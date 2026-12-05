@@ -54,19 +54,31 @@ function ctxOf({ tier = 0, own = [], plots = [], terrainAt = () => [T.GRASSLAND,
 const V = tileHex(0, 0, 30);
 const at = (dq, dr) => { const l = locate(V.q + dq, V.r + dr); return { p: l.p, q: l.q, tile: l.idx }; };
 
-test('Q-BLD-2: the village\'s land (worked radius 1/2/2/3 by tier) + own claimed tiles within 3 of the village; never the village tile', () => {
-  assert.equal(PL.plotLand({ p: 0, q: 0, tile: 30, tier: 0 }).length, 6, 'a hamlet: its 6 neighbours');
-  assert.equal(PL.plotLand({ p: 0, q: 0, tile: 30, tier: 1 }).length, 18);
-  assert.equal(PL.plotLand({ p: 0, q: 0, tile: 30, tier: 3 }).length, 36);
-  assert.ok(PL.plotLand({ p: 0, q: 0, tile: 30, tier: 3 }).every(t => !(t.p === 0 && t.q === 0 && t.tile === 30)));
+test('Q-BLD-2 + Q-BLD-I4 (c): the village\'s own tile, its land (worked radius 1/2/2/3 by tier) + own claimed tiles within 3', () => {
+  assert.equal(PL.plotLand({ p: 0, q: 0, tile: 30, tier: 0 }).length, 7, 'a hamlet: its own tile and its 6 neighbours');
+  assert.equal(PL.plotLand({ p: 0, q: 0, tile: 30, tier: 1 }).length, 19);
+  assert.equal(PL.plotLand({ p: 0, q: 0, tile: 30, tier: 3 }).length, 37);
+  assert.deepEqual(PL.plotLand({ p: 0, q: 0, tile: 30, tier: 3 }).filter(t => t.p === 0 && t.q === 0 && t.tile === 30).map(t => [t.land, t.d]), [['home', 0]], 'the village tile once, first');
   const c3 = at(3, 0), c4 = at(4, 0), c2 = at(0, 2);
   const land = PL.plotLand({ p: 0, q: 0, tile: 30, tier: 0 }, [c3, c4, `${c2.p},${c2.q},${c2.tile}`]);
-  assert.equal(land.length, 8, 'claims at distance 2 and 3 count, at 4 not');
+  assert.equal(land.length, 9, 'claims at distance 2 and 3 count, at 4 not');
   assert.deepEqual(land.filter(t => t.land === 'claim').map(t => t.d).sort(), [2, 3]);
   assert.equal(PL.plotJudge(0, c4, ctxOf({ own: [c4] })).code, 'NotYourLand');
   assert.equal(PL.plotJudge(0, c3, ctxOf({ own: [c3] })).ok, true, 'an own tile 3 away');
   assert.equal(PL.plotJudge(0, at(2, 0), ctxOf()).code, 'NotYourLand', 'a hamlet does not reach 2');
   assert.equal(PL.plotJudge(0, at(2, 0), ctxOf({ tier: 1 })).ok, true, 'a town does');
+});
+
+test('Q-BLD-I4 (c) (r0ze 14:04): ONE building kind may stand on the village tile itself — a site that is no bar there; stacks like any tile', () => {
+  const home = { p: 0, q: 0, tile: 30 }, plots = [];
+  const ctx = ctxOf({ plots, blocked: x => x.p === 0 && x.q === 0 && x.tile === 30 });   // (the village's own site)
+  const j = PL.plotJudge(0, home, ctx);
+  assert.deepEqual([j.ok, j.land, j.d, j.level], [true, 'home', 0, 1]);
+  PL.plotAdd(plots, 0, j, 1);
+  assert.equal(PL.plotJudge(1, home, ctx).code, 'PlotTaken', 'one kind on the village tile');
+  assert.equal(PL.plotJudge(0, home, ctx).level, 2, 'the same kind stacks there');
+  // another village's site stays barred
+  assert.equal(PL.plotJudge(0, at(1, 0), ctxOf({ blocked: x => x.tile === at(1, 0).tile && x.p === at(1, 0).p })).code, 'PlotBlocked');
 });
 
 test('Q-BLD-3/4: one KIND per tile; the same kind stacks to level 2 and 3; a 4th copy goes on another tile', () => {
@@ -81,7 +93,7 @@ test('Q-BLD-3/4: one KIND per tile; the same kind stacks to level 2 and 3; a 4th
   assert.equal(PL.plotCopiesOf(plots, 0), 3);
   assert.equal(PL.plotBonusOf(plots, 0), 9, 'grassland +3 on every copy');
   assert.ok(!PL.plotOptions(0, ctx).some(o => o.tile === t1.tile && o.p === t1.p && o.q === t1.q), 'a full tile is no option');
-  assert.equal(PL.plotOptions(1, ctx).length, 5, 'the other five neighbours');
+  assert.equal(PL.plotOptions(1, ctx).length, 6, 'the village tile and the other five neighbours');
 });
 
 test('the judge refuses water, a mountain (but for a Mine), a village site / camp / castle, an unread tile', () => {
@@ -98,7 +110,7 @@ test('the judge refuses water, a mountain (but for a Mine), a village site / cam
   assert.equal(PL.plotJudge(7, at(1, -1), ctx).code, 'NotPlotItem', 'the promotion too');
   // the best tile (Q-BLD-11): the Mine on the iron hill (+4) before the mountain (+2) before plains (0)
   const mine = PL.plotOptions(3, ctx);
-  assert.deepEqual(mine.map(o => o.bonus), [4, 2, 0, 0]);
+  assert.deepEqual(mine.map(o => o.bonus), [4, 2, 0, 0, 0], 'the village tile (plains) among the plain ones');
   assert.deepEqual(PL.bestPlot(3, ctx) && { p: PL.bestPlot(3, ctx).p, q: PL.bestPlot(3, ctx).q, tile: PL.bestPlot(3, ctx).tile }, hill);
 });
 
@@ -108,7 +120,7 @@ test('Q-BLD-11 best tile: the highest bonus, then a stack of the same kind (keep
   assert.deepEqual(PL.plotOptions(0, ctx).slice(0, 2).map(o => [o.tile, o.bonus]), [[far.tile, 6], [wheat.tile, 5]], 'grassland+wheat (+6) beats plains+wheat (+5) even when farther');
   // a Library (no bonus): first copy on the nearest tile; the 2nd stacks there rather than taking fresh land
   const lib1 = PL.bestPlot(5, ctx);
-  assert.equal(lib1.d, 1);
+  assert.equal(lib1.d, 0, 'no bonus anywhere: the village tile itself, the nearest');
   PL.plotAdd(plots, 5, lib1, 1);
   const lib2 = PL.bestPlot(5, ctx);
   assert.deepEqual([lib2.tile, lib2.level, lib2.stack], [lib1.tile, 2, true]);
@@ -234,6 +246,7 @@ test('page words (EN/JA): the lens line says the tile, the yield and "best"; ref
   assert.equal(P.plotTileWords(FS, 0, o0), 'Tile 1 of 2: Grassland (Wheat), east of the village. Farm here: Food +18/h. Best tile');
   assert.equal(P.plotTileWords(FS, 0, o1), 'Tile 2 of 2: Plains, west of the village. Farm here: Food +14/h, level 2');
   assert.equal(P.plotPickLabel(0)(), 'Build a Farm: choose a tile');
+  assert.equal(P.plotDirection(FS.plots.village, FS.plots.village), 'in the village', 'Q-BLD-I4 (c): the village tile is named');
   for (const c of ['NotYourLand', 'PlotBlocked', 'PlotTerrain', 'PlotTaken', 'PlotFull', 'NoPlot', 'X']) { const s = P.plotRefusalText(c, 0); assert.ok(s && !/[ぁ-んァ-ン一-龯]/.test(s), `${c}: English "${s}"`); assert.ok(!/season|\bAI\b/i.test(s)); }
   setLang('ja');
   assert.equal(P.plotTileWords(FS, 0, o0), 'マス 1/2：草原（小麦）、村の東。ここに農場：食料 +18/時。いちばん良いマス');

@@ -1508,7 +1508,9 @@ export class SpriteArt {
       const pl = villagePlace(t), U = RADIUS * pl.scale, cx = t.x + pl.x, cy = t.y + pl.y;
       // (the viewer's own active village shows what it has built: one addition a kind of building, map/village.mjs annexes)
       // (buildings on tiles, Q-BLD-13 (a): with its buildings on their own tiles the annexes stay only at far zoom)
-      const annex = t.hero && workNow && workNow.p === t.p && workNow.q === t.pq && workNow.tile === t.idx && (!plotsBy || zoom < PLOT_ANNEX_ZOOM) ? workNow.built : null;
+      // (Q-BLD-I4 (c): a building on the village's own tile is drawn as the village's annex of its kind, at any zoom)
+      const mineV = t.hero && workNow && workNow.p === t.p && workNow.q === t.pq && workNow.tile === t.idx;
+      const annex = !mineV ? null : !plotsBy || zoom < PLOT_ANNEX_ZOOM ? workNow.built : homeAnnex();
       const v = villageSprite(U * Math.max(zoom, artZoom) * dpr, { tier: t.tier ?? 0, faction: t.owner, walls: !!t.walls, variant: ((t.q * 7 + t.r * 13) & 1), annex });
       if (!v) return;
       const pic = t.lv === L2 ? mutedSprite(v.cv) : v.cv;
@@ -1522,9 +1524,15 @@ export class SpriteArt {
     // the level of its finished copies, or a staked plot with its scaffold and ring timer while the first is under way
     const plotsBy = Array.isArray(workRec?.plots) && workRec.plots.length ? new Map(workRec.plots.map(x => [`${x.p},${x.q},${x.tile}`, x])) : null;
     const chainNow = plotsBy ? Number(survey.chainNow?.() ?? 0) : 0;
+    // (Q-BLD-I4 (c)) the building on the village's own tile, as an annex list: its kind only, once a copy is finished
+    const homeAnnex = () => {
+      const x = plotsBy?.get(`${workRec.p},${workRec.q},${workRec.tile}`), out = (workNow?.built ?? []).map(() => 0);
+      if (x && x.copies.some(d => Number(d) <= chainNow)) out[x.item] = 1;
+      return out;
+    };
     const plotOf = (t) => {
       const x = plotsBy.get(`${t.p},${t.pq},${t.idx}`);
-      if (!x) return;
+      if (!x || (t.p === workRec.p && t.pq === workRec.q && t.idx === workRec.tile)) return;
       const done = x.copies.filter(d => Number(d) <= chainNow).length, kind = BUILDING_KINDS[x.item];
       const next = x.copies.map(Number).filter(d => d > chainNow).sort((a, b) => a - b)[0] ?? null;
       const q = next !== null ? (workNow?.queue ?? []).find(e => Number(e.doneAt) === next) : null;
@@ -1718,8 +1726,9 @@ export class SpriteArt {
     const explores = !limited ? people?.explores ?? [] : (people?.explores ?? []).filter(x => (x.host && ownHosts.has(String(x.host))) || (x.tiles ?? []).some(idx => lvAt(x.p, x.q, idx) === L3));
     // (a building's ring is a label: drawn upright with the plates, on the scaffold that stands here)
     // the viewer's own village: a scaffold for every item of its queue (the page's list names one a village)
-    const builds = workRec ? [...(people?.constructions ?? []).filter(c => !(c.p === workRec.p && c.q === workRec.q && c.site === workRec.site)), ...scaffoldsOf(workRec, survey.chainNow?.() ?? 0, { oreExtra: this.oreAround(workRec.p, workRec.q, workRec.tile)?.total ?? null }).filter(c => !(plotsBy && c.kind === 'build'))] : people?.constructions ?? [];
-    // (buildings on tiles: a building under way has its scaffold and ring on its own tile — plotOf above —, not beside the village)
+    const builds = workRec ? [...(people?.constructions ?? []).filter(c => !(c.p === workRec.p && c.q === workRec.q && c.site === workRec.site)), ...scaffoldsOf(workRec, survey.chainNow?.() ?? 0, { oreExtra: this.oreAround(workRec.p, workRec.q, workRec.tile)?.total ?? null }).filter(c => !(plotsBy && c.kind === 'build' && !(plotsBy.get(`${workRec.p},${workRec.q},${workRec.tile}`)?.copies ?? []).some(d => Number(d) === Number(c.doneAt))))] : people?.constructions ?? [];
+    // (buildings on tiles: a building under way has its scaffold and ring on its own tile — plotOf above —, not beside the
+    //  village; one going up on the village's own tile, Q-BLD-I4 (c), keeps the village's scaffold)
     // sheaves on its fields, as much as has grown since the last settling
     this.fields = null;
     if (workNow && RADIUS * zoom >= HOST_FIGURE_MIN_R) {

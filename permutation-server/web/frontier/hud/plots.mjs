@@ -30,7 +30,7 @@ export function plotDirection(village, o) {
   const a = village && tileHex(village.p, village.q, village.tile), b = o && tileHex(o.p, o.q, o.tile);
   if (!a || !b) return '';
   const x = Math.sqrt(3) * ((b.q - a.q) + (b.r - a.r) / 2), y = 1.5 * (b.r - a.r);
-  if (!x && !y) return '';
+  if (!x && !y) return L`村の中`;   // (Q-BLD-I4 (c): the village's own tile)
   const k = Math.round(((Math.atan2(y, x) * 180) / Math.PI + 360) % 360 / 45) % 8;
   return DIRS[k]();
 }
@@ -61,7 +61,7 @@ export function plotRefusalText(code, item = null) {
   const name = item === null ? L`建物` : buildingName(item);
   switch (code) {
     case 'NotYourLand': return L`建てられるのは、村の土地と、村から 3 マス以内の自分のマスだけです`;
-    case 'PlotBlocked': return L`村の場所や野営地、旗の城には建てられません`;
+    case 'PlotBlocked': return L`ほかの村の場所や野営地、旗の城には建てられません`;
     case 'PlotTerrain': return L`水のマスには建てられません。山に建てられるのは鉱山だけです`;
     case 'PlotTaken': return L`このマスには別の建物があります。1 マスに建てられるのは 1 種類だけです`;
     case 'PlotFull': return L`このマスの${name}は 3 段目です。次は別のマスに建てます`;

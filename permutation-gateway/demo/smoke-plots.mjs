@@ -113,8 +113,12 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
     check((await pickKind()) === 'build', `${TAG} P1: Farm → the map's lens (data-pick="build")`);
     await sleep(900);   // the camera eases to the lit set
     await shot('02-lens-farm');
-    const farmOpts = (await fsPlots()).options[0], want = farmOpts[1];
-    const at = await tileAt(want);
+    const farmOpts = (await fsPlots()).options[0];
+    // (a toast of the turn may lie over the tiles for a moment — as for a person, it is put away first: its own ×)
+    await page.evaluate(() => document.querySelectorAll('[data-act="feed-dismiss"]').forEach(b => b.click())); await sleep(500);
+    // the first lit tile that is NOT the best one and that the player can see (on the canvas, not under the HUD)
+    let want = farmOpts[1], at = await tileAt(want);
+    for (const o of farmOpts.slice(1)) { const a = await tileAt(o); if ((await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.id ?? null, a)) === 'frontier-map') { want = o; at = a; break; } }
     // (a toast of the turn may lie over the tile for a moment — as for a person, it is put away first: its own ×)
     const hitOf = () => page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.id ?? null, at);
     for (let i = 0; i < 6 && (await hitOf()) !== 'frontier-map'; i++) { await page.evaluate(() => document.querySelectorAll('[data-act="feed-dismiss"]').forEach(b => b.click())); await sleep(500); }

@@ -67,15 +67,16 @@ export const plotAt = (plots, p, q, tile) => (plots ?? []).find(x => x.p === p &
 export const plotLevel = x => (!x ? 0 : Array.isArray(x.copies) ? x.copies.length : Number(x.copies ?? x.level ?? 0));
 
 /**
- * The land a village may build on (Q-BLD-2): `[{p, q, tile, hq, hr, d, land: 'village' | 'claim'}]`, nearest first.
+ * The land a village may build on (Q-BLD-2): `[{p, q, tile, hq, hr, d, land: 'home' | 'village' | 'claim'}]`, nearest first.
  *   village  `{p, q, tile, tier}` (tile: the village's tile index in its province)
  *   own      the player's own claimed tiles `[{p, q, tile}]` (or "p,q,tile" strings)
- * The village's own tile is not land to build on.
+ * (r0ze 2026-12-05 14:04, Q-BLD-I4 (c)) The village's own tile is land too (`home`, d 0): it holds one building kind,
+ * as any tile (the same kind stacks to level 3); a village's site is no bar there, its own village stands on it.
  */
 export function plotLand(village, own = []) {
   const at = village && tileHex(village.p, village.q, village.tile);
   if (!at) return [];
-  const out = [], seen = new Set([`${at.q},${at.r}`]);
+  const out = [{ p: village.p, q: village.q, tile: village.tile, hq: at.q, hr: at.r, d: 0, land: 'home' }], seen = new Set([`${at.q},${at.r}`]);
   const rad = PLOT_LAND_RADIUS[village.tier ?? 0] ?? PLOT_LAND_RADIUS[0];
   for (let dq = -rad; dq <= rad; dq++) for (let dr = Math.max(-rad, -dq - rad); dr <= Math.min(rad, -dq + rad); dr++) {
     const hq = at.q + dq, hr = at.r + dr, k = `${hq},${hr}`;
@@ -111,7 +112,7 @@ export function plotJudge(item, at, ctx) {
   if (!land) return { ok: false, code: 'NotYourLand' };
   const inf = ctx.info(p, q, tile);
   if (!inf) return { ok: false, code: 'PlotUnread' };
-  if (inf.blocked) return { ok: false, code: 'PlotBlocked' };
+  if (inf.blocked && land.land !== 'home') return { ok: false, code: 'PlotBlocked' };
   if (!plotTerrainOk(item, inf.terrain)) return { ok: false, code: 'PlotTerrain', terrain: inf.terrain };
   const here = plotAt(ctx.plots, p, q, tile);
   if (here && here.item !== item) return { ok: false, code: 'PlotTaken', item: here.item };

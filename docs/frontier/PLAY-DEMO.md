@@ -716,9 +716,10 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   Tap or click a lit tile, or a row of the list, to build there. With the keyboard the arrows step from tile to tile
   (starting on the best one) and Enter builds; a screen reader hears each tile ("Tile 1 of 3: Grassland, north-east of
   the village. Farm here: Food +15/h. Best tile"). **Escape** (or **Cancel**) builds nothing and gives the build card back.
-- **Where:** your village's land (the tiles within its worked radius: 1 for a hamlet, 2 for a town and city, 3 for a
-  stronghold) and your own claimed tiles (§5) within 3 of the village. Not on water, a village site, a camp or a flag
-  castle; a mountain only for a Mine.
+- **Where:** the village's own tile (one kind of building there too, owner r0ze Q-BLD-I4 (c); it shows as an addition
+  to the village picture), your village's land (the tiles within its worked radius: 1 for a hamlet, 2 for a town and city,
+  3 for a stronghold) and your own claimed tiles (§5) within 3 of the village. Not on water, another village's site, a
+  camp or a flag castle; a mountain only for a Mine.
 - **One kind to a tile.** A 2nd and 3rd copy of the same kind may go on the same tile (level 2 and 3, the picture
   grows); the 4th goes on another tile. A placed building never moves. A hamlet with few free tiles fills up: promote
   it or claim tiles nearby to make room.
