@@ -59,7 +59,8 @@ test('V2 card (EN) with the science path; the chronicle lines', () => {
   const card = text(UI.render(FS(), { read: 'ok', goals: ok }));
   assert.match(card, /Science path complete: /);
   assert.match(card, /A nation can be world first for at most 2 techs per era/);
-  assert.match(card, /\(effect not built yet\)/);
+  // (era23-effects-2: every era-2/3 effect is built — no card row says "(effect not built yet)")
+  assert.doesNotMatch(card, /\(effect not built yet\)/);
   const rows = researchChronRows(FS(), { read: 'ok', goals: a });
   assert.deepEqual(rows.map(r => [r.bell, r.research]), [[20, 'first'], [21, 'first'], [22, 'era'], [23, 'first']]);
   assert.match(rows[2].text, /Research era 2 opened/);

@@ -253,6 +253,17 @@ pub(crate) fn player_v2_as(p: &Pubkey, a: &[AccountInfo], auth: &super::Auth) ->
 
 /// A present v2 Province at its canonical address: `(P, Q,
 /// resolved_next)`.
+/// [`province_v2`]'s `(p, q)` (fortification's registration, `wide_research::apply`).
+#[cfg(feature = "wide-world-experimental")]
+pub(crate) fn province_v2_pq(
+    p: &Pubkey,
+    ctx: &AddrCtx,
+    sid: u64,
+    ai: &AccountInfo,
+) -> R<(i16, i16)> {
+    province_v2(p, ctx, sid, ai).map(|(pp, pq, _)| (pp, pq))
+}
+
 fn province_v2(p: &Pubkey, ctx: &AddrCtx, sid: u64, ai: &AccountInfo) -> R<(i16, i16, u32)> {
     present_v2(ai, p, K2::Province, sid)?;
     let (pp, pq, rn) = {

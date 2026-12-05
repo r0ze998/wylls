@@ -12,6 +12,8 @@ import { surveyInput } from '../../permutation-server/web/frontier/map/viewer.mj
 import { villagesOf } from '../../permutation-server/web/frontier/map/wideland.mjs';
 import { FOG_RULES, nationAnchors, nationSources } from '../../permutation-server/web/frontier/map/fog.mjs';
 import { toBase64 } from '../../permutation-server/web/sdk/bytes.mjs';
+import { seasonAddresses } from '../../permutation-server/web/frontier/faddr.mjs';
+import { wideProvinceAddress } from '../../permutation-server/web/frontier/flocalplay-wide.mjs';
 
 const RS = readFileSync(new URL('../../permutation-rules/src/frontier/research.rs', import.meta.url), 'utf8');
 const bit = key => 1 << R.TECHS.find(t => t.key === key).id;
@@ -27,12 +29,23 @@ test('wallcraft: the rules crate\'s bps; ×1.1 rounded UP (36→40, 37→41, 60�
   for (const [a, b] of [[36, 40], [37, 41], [60, 66], [50, 55]]) assert.match(RS, new RegExp(`siege_bells\\(p, wc, ${a}\\), ${b}\\)`));
 });
 
-test('the card: wallcraft and cartography live, fortification alone still says "(effect not built yet)"', () => {
+test('the card: wallcraft, cartography and fortification live — no tech says "(effect not built yet)" any more', () => {
   const pending = R.TECHS.filter(t => t.era > 1 && !R.EFFECT_LIVE[t.id]).map(t => t.key);
-  assert.deepEqual(pending, ['fortification']);
+  assert.deepEqual(pending, []);
   const note = '（効果は準備中）';
-  assert.ok(String(RC.techEffectNoted(R.TECHS.find(t => t.key === 'fortification'))).includes(note));
-  for (const k of ['wallcraft', 'cartography']) assert.ok(!String(RC.techEffectNoted(R.TECHS.find(t => t.key === k))).includes(note), k);
+  for (const k of ['wallcraft', 'cartography', 'fortification']) assert.ok(!String(RC.techEffectNoted(R.TECHS.find(t => t.key === k))).includes(note), k);
+});
+
+test('fortification: the rules crate\'s bps; Apply carries the village\'s own Province (legacy Province v2, wide province)', () => {
+  const v1 = RS.slice(RS.indexOf('pub const RESEARCH_V1'), RS.indexOf('pub const RESEARCH_V2'));
+  assert.equal(Number(/fortification_keep_bps: ([0-9_]+),/.exec(v1)?.[1].replaceAll('_', '')), 1000);
+  const PROGRAM = 'FRoNTiERDeVnETPLayab1e1111111111111111111111', WALLET = 'BbPGAbHDvV5U43zQ5E8FmSnEzZ7r2vwWAZWTNAPTTSUT';
+  const A = seasonAddresses(PROGRAM, '7');
+  const legacy = R.researchApplyInstruction(R.researchApplyIntent({ holding: { p: 3, q: -2, site: 4 }, nation: 2 }, {}), { programId: PROGRAM, seasonId: 7, wallet: WALLET });
+  assert.equal(legacy.keys.length, 7);
+  assert.deepEqual([legacy.keys[6].pubkey, legacy.keys[6].isWritable], [A.of('Province', { p: 3, q: -2 }), true]);
+  const wide = R.researchApplyInstruction(R.researchApplyIntent({ wide: { p: '0', q: '140', site: 2 }, nation: 2 }, {}), { programId: PROGRAM, seasonId: 7, wallet: WALLET });
+  assert.equal(wide.keys[6].pubkey, wideProvinceAddress(A.season, PROGRAM, 0n, 140n));
 });
 
 test('cartography: the mask counts only for its own nation; the bit is tech 7', () => {

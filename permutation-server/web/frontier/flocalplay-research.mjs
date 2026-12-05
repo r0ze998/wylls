@@ -19,6 +19,7 @@
 //             with_seed(season, 'wk' ‖ hex(sha256('PSF-RESEARCH-NATION-v1' ‖ faction)[..15]), program)
 import { seasonAddresses, withSeed } from './faddr.mjs';
 import { wideHoldingAddress } from './fwide.mjs';
+import { wideProvinceAddress } from './flocalplay-wide.mjs';
 import { ringPosition } from './map/wide.mjs';
 import { setComputeUnitLimit, setComputeUnitPrice, setLoadedAccountsDataSizeLimit } from '../sdk/frontier/budgets.mjs';
 import { compileMessage } from '../sdk/solana-tx.mjs';
@@ -90,8 +91,8 @@ export const RESEARCH_V1 = Object.freeze({
  * every era open; a nation is world first for at most 2 techs per era — the first passes to the next nation (Q-ERA-2
  * (b)); "science path complete" = the first nation to know 3 era-3 techs, a title and a chronicle line (Q-ERA-3 (b)).
  * Era-2/3 effects in force: iron (era23-impl), writing, currency, administration, navigation (era23-effects), wallcraft
- * and cartography (era23-effects-2, owner Q-ERA-E-1 (a) / Q-ERA-E-3 (a)); fortification waits for owner question
- * Q-ERA-E2-1 (`EFFECT_LIVE`).
+ * cartography and fortification (era23-effects-2, owner Q-ERA-E-1 (a) / Q-ERA-E-3 (a) / Q-ERA-E-2 (b) + Q-ERA-E2-1 (a));
+ * every era-2/3 effect is live (`EFFECT_LIVE`).
  */
 export const RESEARCH_V2 = Object.freeze({ ...RESEARCH_V1, eraCost: Object.freeze([300, 8000, 20000]), openEras: 3, firstCapPerEra: 2, pathTechs: 3, pathEra: 3 });
 /** The numbers of a world record's rule byte (1 V1, 2 V2; anything else: V1's, the page never guesses higher). */
@@ -103,9 +104,10 @@ export const researchParams = rule => (rule === 2 ? RESEARCH_V2 : RESEARCH_V1);
  * −10 %) — design note ERA-2-3-DESIGN §4.2, report era23-effects; wallcraft (a siege on a village that knows it needs
  * its bells × 1.1 rounded up, read at the declaration — owner Q-ERA-E-1 (a)) and cartography (page only: a village of the
  * viewer's, or of a nation-mate's, that knows it sees one tile further — Q-ERA-E-3 (a), map/survey.mjs SIGHT.cartography),
- * report era23-effects-2. Fortification is not built: where the program reads it waits for owner question Q-ERA-E2-1.
+ * report era23-effects-2; fortification (a keep whose holder's village in its province knows it — registered on the keep
+ * by WideResearchApply — needs its bells × 1.1 rounded up to be taken; owner Q-ERA-E-2 (b), Q-ERA-E2-1 (a)).
  */
-export const EFFECT_LIVE_KEYS = Object.freeze(['iron', 'writing', 'currency', 'administration', 'navigation', 'wallcraft', 'cartography']);
+export const EFFECT_LIVE_KEYS = Object.freeze(['iron', 'writing', 'currency', 'administration', 'navigation', 'wallcraft', 'cartography', 'fortification']);
 export const EFFECT_LIVE = Object.freeze(TECHS.map(t => t.era === 1 || EFFECT_LIVE_KEYS.includes(t.key)));
 
 /** The cost of tech `t` under rule `rule` when `others` other nations know it (rounded up), or null. */
@@ -270,7 +272,14 @@ export function researchPledgeInstruction(intent, { programId, seasonId, wallet,
   return { programId, keys, data };
 }
 
-/** The 0xDC op 16 instruction (anyone pays; the village's owner Citizen is `ownerWallet`'s). */
+/** The village's own Province (a wide village's wide province, a legacy village's Province v2). */
+const villageProvinceAddress = (A, programId, s) => (s.wide ? wideProvinceAddress(A.season, programId, BigInt(s.wide.p), BigInt(s.wide.q)) : A.of('Province', { p: s.holding.p, q: s.holding.q }));
+
+/**
+ * The 0xDC op 16 instruction (anyone pays; the village's owner Citizen is `ownerWallet`'s), with the village's own
+ * Province last (fortification, owner Q-ERA-E2-1 (a): a village knowing it is registered on that province's keep when its
+ * nation holds the keep; the same Apply re-registers after a keep changed hands).
+ */
 export function researchApplyInstruction(intent, { programId, seasonId, wallet, ownerWallet = wallet, faction = intent.subject.nation }) {
   check(int(faction, 0, NATIONS - 1), 'LocalActShape');
   const A = seasonAddresses(programId, String(seasonId));
@@ -281,6 +290,7 @@ export function researchApplyInstruction(intent, { programId, seasonId, wallet, 
     { pubkey: nationResearchAddress(A.season, programId, faction), isSigner: false, isWritable: false },
     { pubkey: villageAddress(A, programId, intent.subject), isSigner: false, isWritable: true },
     { pubkey: A.of('Citizen', { wallet: ownerWallet }), isSigner: false, isWritable: true },
+    { pubkey: villageProvinceAddress(A, programId, intent.subject), isSigner: false, isWritable: true },
   ];
   return { programId, keys, data: Uint8Array.of(0xdc, 0xff, 0x01, 0x10) };
 }

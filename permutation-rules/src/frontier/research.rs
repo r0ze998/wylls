@@ -198,6 +198,12 @@ pub struct ResearchParams {
     /// include wallcraft needs its bells × (1 + this), rounded **up**
     /// (36 → 40, 60 → 66). Inert under V1 like iron.
     pub wallcraft_siege_bps: Bps,
+    /// Fortification (Q-RS-9 (2) "keep-take bells +10 %"; owner Q-ERA-E-2
+    /// (b) and Q-ERA-E2-1 (a), 2026-12-05 19:11): a keep whose holder has a
+    /// village in the keep's province knowing fortification (registered on
+    /// the keep) is taken only after its bells × (1 + this), rounded up
+    /// (36 → 40, 72 → 80). Inert under V1 like iron.
+    pub fortification_keep_bps: Bps,
     /// Contribution points: one per this much science pledged (Q-RS-10 (d)).
     pub science_per_point: u32,
     /// Q-ERA-2 (b): a nation is (one of) the world's first for at most this
@@ -270,6 +276,7 @@ pub const RESEARCH_V1: ResearchParams = ResearchParams {
     administration_store_bps: 1_000,
     navigation_settler_bps: 1_000,
     wallcraft_siege_bps: 1_000,
+    fortification_keep_bps: 1_000,
     science_per_point: 10,
     first_cap_per_era: 0,
     path_techs: 0,
@@ -281,10 +288,11 @@ pub const RESEARCH_V1: ResearchParams = ResearchParams {
 /// world firsts per nation per era, the science path at three era-3 techs.
 /// The era-1 effects keep V1's numbers. Era-2/3 effects in force: iron
 /// (era23-impl), writing, currency, administration, navigation
-/// (era23-effects), wallcraft (era23-effects-2, Q-ERA-E-1 (a)) and
-/// cartography (page only, Q-ERA-E-3 (a): `web/frontier/map/survey.mjs`).
-/// Fortification waits for owner question Q-ERA-E2-1 (learnable, no effect
-/// yet: the keep take is judged in Resolve, which reads no village).
+/// (era23-effects), wallcraft (era23-effects-2, Q-ERA-E-1 (a)),
+/// cartography (page only, Q-ERA-E-3 (a): `web/frontier/map/survey.mjs`)
+/// and fortification (Q-ERA-E-2 (b), Q-ERA-E2-1 (a): the village is
+/// registered on its province's keep by WideResearchApply, the take re-checks
+/// the registration against the site mirror: `conquest_model::keep_take_bells`).
 pub const RESEARCH_V2: ResearchParams = ResearchParams {
     era_cost: [300, 8_000, 20_000],
     open_eras: 3,
@@ -638,6 +646,26 @@ pub const fn siege_bells(p: &ResearchParams, techs: u16, bells: u32) -> u32 {
     }
 }
 
+/// Fortification (Q-ERA-E-2 (b), Q-ERA-E2-1 (a), owner 2026-12-05): the
+/// held bells a keep's take needs, `bells` (the keep's `required`, from
+/// `keep_bells` at its opening), × (1 + 10 %) rounded **up** when the keep is
+/// `fortified` (its holder's village in the province, knowing fortification,
+/// is registered on it and still stands): 36 → 40, 72 → 80, 24 → 27; at
+/// most 255 (the record's byte). Not fortified: `bells` unchanged.
+pub const fn keep_bells(p: &ResearchParams, fortified: bool, bells: u8) -> u8 {
+    if fortified {
+        let r =
+            (bells as u64 * (BPS_ONE + p.fortification_keep_bps) as u64).div_ceil(BPS_ONE as u64);
+        if r > u8::MAX as u64 {
+            u8::MAX
+        } else {
+            r as u8
+        }
+    } else {
+        bells
+    }
+}
+
 /// A build item's seconds with masonry (−10 %, rounded down).
 pub const fn build_secs(p: &ResearchParams, techs: u16, secs: i64) -> i64 {
     if has(techs, tech::MASONRY) {
@@ -930,6 +958,22 @@ mod tests {
     /// +10 % (production multipliers like agriculture, rounded down, each only
     /// on its own resource); administration store cap +10 % per tier (exact);
     /// navigation settler base −10 % (800/800/400/200 → 720/720/360/180).
+    #[test]
+    fn fortification_keep_bells_round_up() {
+        // Q-ERA-E-2 (b), Q-ERA-E2-1 (a): ×1.1 rounded UP, only when fortified
+        for p in [&RESEARCH_V1, &RESEARCH_V2] {
+            assert_eq!(keep_bells(p, true, 36), 40);
+            assert_eq!(keep_bells(p, true, 72), 80);
+            assert_eq!(keep_bells(p, true, 24), 27);
+            assert_eq!(keep_bells(p, true, 30), 33);
+            assert_eq!(keep_bells(p, true, 1), 2);
+            assert_eq!(keep_bells(p, true, 255), 255);
+            assert_eq!(keep_bells(p, true, 240), 255);
+            assert_eq!(keep_bells(p, false, 36), 36);
+            assert_eq!(keep_bells(p, false, 72), 72);
+        }
+    }
+
     #[test]
     fn wallcraft_siege_bells_round_up() {
         // Q-ERA-E-1 (a), owner 2026-12-05 16:25: ×1.1 rounded UP, from the
