@@ -217,7 +217,9 @@ async function view({ key, P, lang, w, h, touch }) {
     const since0 = c.since;
     // ---- the chronicle: one end line, naming the path that won; no held-long line after the result's turn
     check(c.ends.length === 1 && c.ends[0].seq === `dg-end:${G.end.bell}` && c.ends[0].bell === G.end.bell && c.ends[0].mine === (state === 'won'), `${tag} the chronicle got one end line at turn ${G.end.bell} (${JSON.stringify(c.ends.map(e => [e.seq, e.mine]))})`);
-    check(G.end.paths.every(p => (c.ends[0]?.words?.[lang] ?? '').includes(END[p.path](t, first).split('\u0001')[1])), `${tag} it names ${G.end.paths.map(p => p.path).join(' + ')}: ${c.ends[0]?.words?.[lang]}`);
+    // (verify-pr496, bug-hunt-goalhud-2: a result on two paths says "The game is over." once, at the end of the line)
+    check(G.end.paths.every(p => (c.ends[0]?.words?.[lang] ?? '').includes(END[p.path](t, first).split('\u0001')[1].replace(t.chronOver, ''))), `${tag} it names ${G.end.paths.map(p => p.path).join(' + ')}: ${c.ends[0]?.words?.[lang]}`);
+    check((c.ends[0]?.words?.[lang] ?? '').split(t.chronOver).length === 2 && (c.ends[0]?.words?.[lang] ?? '').endsWith(t.chronOver), `${tag} the end line says the game is over once, at its end: ${c.ends[0]?.words?.[lang]}`);
     check(c.longs.every(b => b <= G.end.bell), `${tag} no held-long line after the result's turn (${c.longs})`);
     // ---- the page loaded again over the changed world: the same card from the save
     await x.p.reload({ waitUntil: 'load' });

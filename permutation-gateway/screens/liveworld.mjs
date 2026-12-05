@@ -634,7 +634,8 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     return { rules, castles, posted: null, player: null, result: null, wave: -1, log: [], hostSeq: new Map(), waveIds: new Set() };
   }
   // (item ㉑ science, demoscience.mjs: a second win path beside the castles — off unless `science` (the demo turns it on);
-  //  needs the goal. `SCI.reach`: the first judgement that saw a nation know the need's techs)
+  //  needs the goal. `SCI.reach`: the earliest learn bell of a need-th tech and the nations whose need-th tech came then
+  //  — Q-VP436-1 (b))
   const SCI = GOAL && science ? Object.assign(S.createScience(typeof science === 'object' ? { ...S.DEMO_SCIENCE, ...science } : S.DEMO_SCIENCE), { reach: null }) : null;
   /** Research starts with the round (the player's first village): every village's stored science is cut to 0 (the real
    *  Q-RS-3 (b) cut), and an AI nation that favours science gets its extra Libraries (demowin.mjs NATION_PATHS). */
@@ -1148,7 +1149,12 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     if (D.isSession(DIP, b) && !DIP.reach) { D.recheckFavour(DIP, b); const votes = diploVotes(b); D.session(DIP, b, votes, diploSpend(b, votes)); }
   }
   /** The player's aid (POST /gw/f/sample/aid `{request}`): the village's load of the requested material to the requesting nation's village. */
+  // (Q-TG34-1 (a), owner 12-04: once ANY result is in — the council's or another path's — the three council routes answer
+  //  `Done`, as after an election (demodiplo.mjs st.reach). Before, a pledge and an aid were taken after a castle win and
+  //  the caravan never arrived: the world stops judging the council with the result. Nothing leaves the village.)
+  const diploOver = t => (GOAL?.result ? { ok: false, code: 'Done', turn: bellOf(t) } : null);
   function diploAid(body, t) {
+    const over = diploOver(t); if (over) return over;
     if (!ME) return { ok: false, code: 'NoVillage' };
     if (ME.state !== 2) return { ok: false, code: 'NotFinal' };
     const b = bellOf(t), r = DIP.requests.find(x => x.id === body?.request);
@@ -1161,6 +1167,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   }
   /** The player's mediation (POST /gw/f/sample/mediate `{a, b}`). */
   function diploMediate(body, t) {
+    const over = diploOver(t); if (over) return over;
     if (!ME) return { ok: false, code: 'NoVillage' };
     const b = bellOf(t), a = body?.a, c = body?.b;
     const r = D.mediate(DIP, { by: ME.faction, a, b: c, bell: b, accepts: n => diploAccepts(n, n === a ? c : a, b) });
@@ -1168,6 +1175,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   }
   /** The player's council pledge (POST /gw/f/sample/council `{vote?, buy?, counter?}`): kept for the next session. */
   function diploPledge(body, t) {
+    const over = diploOver(t); if (over) return over;
     if (!ME) return { ok: false, code: 'NoVillage' };
     const b = bellOf(t), r = D.pledge(DIP, ME.faction, { vote: body?.vote, buy: body?.buy, counter: body?.counter });
     return r.ok ? { ...r, next: D.nextSession(DIP, b), turn: b } : { ...r, turn: b };
@@ -1192,8 +1200,11 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     if (terr) found.push({ path: 'territory', ...terr });
     if (SCI && SCI.start !== null) {
       S.settle(SCI, b);
-      const now = S.reachedOf(SCI);
-      if (!SCI.reach && now.length) SCI.reach = { bell: b, nations: now.map(x => x.nation) };
+      // (Q-VP436-1 (b), owner 12-04: the judge compares learn bells — only the nations whose need-th tech came at the
+      //  earliest bell win; a learn later than the judged bell b (a pledge or settle of the next turn, landed before this
+      //  judgement ran) is not counted here: its own bell's judgement counts it. A true same bell ties, as the castles do.)
+      const now = S.reachedOf(SCI).filter(x => x.at <= b), first = now.length ? Math.min(...now.map(x => x.at)) : null;
+      if (!SCI.reach && now.length) SCI.reach = { bell: first, nations: now.filter(x => x.at === first).map(x => x.nation) };
       if (SCI.reach) found.push({ path: 'science', ...SCI.reach });
     }
     if (ECO && ECO.start !== null) {
@@ -1275,6 +1286,11 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     // (fix-loop51, loop-play51 BREAK-1) `judgeNext`: the bell the world's next judgement will stamp (the next resolve step's
     //  goalJudge) — display only: the race line reads the turn the judge will give the player's own science learn already in
     //  this record (goalhud.mjs ownReachTurn). Who wins is not touched.
+    // (fix-own-sci-remainder, D-verify-pr455-1) `science.villageEnd`: the player's village science at this turn's last
+    //  second (be(b) − 1, the last a pledge is still stamped b; the same accrual as `village`, its cap included), to the
+    //  milli (not floored: the store carries the fraction into the next turn, and a floor here read ~1 turn long in 1 of
+    //  every 3 looks at 11 an hour) — display only: goalhud.mjs ownSciJudged counts what the village still makes in the rest
+    //  of this turn. Who wins is not touched.
     return { v: 1, kind: 'demo-goal', rules: { ...GOAL.rules }, need: G.needOf(castles.length, GOAL.rules, G.mostOwn(castles)), turn: b, turnSecs, posted: GOAL.posted, player: GOAL.player, judgeNext: st.next.resolve,
       castles, progress: GOAL.posted === null ? [] : goalProgress(b).map(x => ({ nation: x.nation, held: x.held, own: x.own, captured: x.captured, capturedLong: x.capturedLong, reachAt: x.reachAt, castles: x.castles })),
       wave: GOAL.wave, nextWave: GOAL.posted === null || GOAL.result ? null : nextWaveBell(b), waveTroops: G.waveTroops(nextWaveNo(b), GOAL.rules), late: GOAL.posted !== null && G.lateWave(GOAL.rules) !== null && nextWaveNo(b) > G.lateWave(GOAL.rules), leader: GOAL.player === null ? null : G.leaderOf(GOAL.player), result: GOAL.result,
@@ -1282,7 +1298,8 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       ...(DIP ? { diplomacy: diploRecord(b) } : {}),
       ...(EXP ? { exploration: { ...X.recordOf(EXP, GOAL.player, b), legs: exploreLegs(), ...exploreThreat(b) } } : {}),
       ...(ECO ? { economy: { ...E.recordOf(ECO, GOAL.player, b), reach: ECO.reach, village: ME ? E.MATERIALS.map(m => Math.max(0, Math.floor(R.accrualAt(ME.stores[m.res], Math.floor(t)) / MILLI))) : null, roads: econRoads(econHosts(), b) } } : {}),
-      ...(SCI ? { science: { ...S.recordOf(SCI, GOAL.player, b), reach: SCI.reach, village: ME ? Math.max(0, Math.floor(R.accrualAt(ME.stores[R.RES.Science], Math.floor(t)) / MILLI)) : 0, perHour: ME ? ME.stores[R.RES.Science].rate / MILLI : 0 } } : {}) };
+      ...(SCI ? { science: { ...S.recordOf(SCI, GOAL.player, b), reach: SCI.reach, village: ME ? Math.max(0, Math.floor(R.accrualAt(ME.stores[R.RES.Science], Math.floor(t)) / MILLI)) : 0,
+        villageEnd: ME ? Math.max(0, R.accrualAt(ME.stores[R.RES.Science], be(b) - 1)) / MILLI : 0, perHour: ME ? ME.stores[R.RES.Science].rate / MILLI : 0 } } : {}) };
   }
   // the next wave not yet sent: this bell's own until its npc step has run (demo-dgp1-waves: in that part of a wave's
   // bell the card named the wave after it, with this one's troops). The card's "next wave in N turns, about M troops a

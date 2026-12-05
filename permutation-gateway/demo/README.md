@@ -220,12 +220,12 @@ The page (`src/bgmhud.mjs` → `web/frontier/fx/music.mjs`) fetches nothing of i
 fetches the manifest and the one bed the game is in (≈ 2.5–3 MiB), streamed by an `<audio>` element; each change of bed
 is a ~2 s crossfade. Beds follow signals the demo already has: `title` (the title scene), `title_menu` (the nation picker),
 `caravan_trade` (a traveler's panel open; below a fight, also while the viewer's own caravan is on the road to its great work), `castle_siege` / `war` (a clash the viewer fought, on a flag castle's tile /
-elsewhere, for ~19 s after the page lists it, which is ~2 turns after the battle), `research` (the viewer leads in science or contributed in the last 60 s; not after the result), `map_peace` (otherwise); `victory` /
+elsewhere, for ~19 s after the page lists it, which is ~2 turns after the battle), `exploration` (the viewer's nation holds the unexplored marker), `diplomacy` (the council chose the viewer's nation at its last session, the viewer's aid caravan is on the road, or a council act — vote, buy, counter-buy, truce — in the last 60 s), `research` (the viewer leads in science or contributed in the last 60 s; none of the three after the result), `map_peace` (otherwise); `victory` /
 `defeat` once at the goal's result, then the bed again — only when the result is new (r0ze Q-VBGM2-1): a result this
 world has sounded is kept in the save's section `bgm`, so reloading a finished world does not play it again (a fresh
 world has no save, and its own result plays).
-`exploration`, `diplomacy` and `night_ambient` have no signal in the demo: their files stay in the pack,
-unplayed (`UNWIRED` in `src/bgmhud.mjs`). Levels: each file's measured loudness brought to -35 LUFS (non-combat beds), -29 (war, siege) or -23 (the two
+`night_ambient` has no signal in the demo (no day / night): its file stays in the pack, unplayed (`UNWIRED` in
+`src/bgmhud.mjs`). Levels: each file's measured loudness brought to -35 LUFS (non-combat beds), -29 (war, siege) or -23 (the two
 stingers), never boosted. Settings → **Music** on / off (next to **Sound**, the UI sounds' switch) is remembered on this
 device (`wylls-bgm:v1`, kept when the world starts fresh). The top bar's speaker mutes ALL (r0ze Q-BGM-4,
 `web/frontier/fx/speaker.mjs`): it shows on while the UI sound or the music is on; a press turns both off, or both on
@@ -303,6 +303,11 @@ marker and the world council (`demodiplo.mjs`). Their rules are in `docs/frontie
   on a phone held sideways), `fix-loop55-card.mjs` and `fix-desktop-judged-card.mjs` (the frozen goal card keeps its
   ended line and its "at the end (turn N)" rows while a march is drafted, on a phone and on a tight desktop rail; PR CI's
   `walletless-demo` job, nothing signs).
+- `node smoke-recs-a11y.mjs [--view 1440x900,390x844,667x375] [--lang en,ja] [--only a2,a3,a4,a5,r56,s54]` (recs-a11y,
+  owner 2026-12-04): the keyboard / screen-reader answers by real keys — A2 the two-colour ring on the map's controls
+  (Q-A11Y-2), A3 one polite region with a text copy of each notice (Q-A11Y-3), A4 the drawer's Escape / "Close" back to
+  the tab that opened it (Q-A11Y-4), A5 the in-game Motion setting stops CSS animations (Q-A11Y-5), R56 the card's
+  result button after the result screen (Q-LP56-1), S54 the skip links (Q-LP54-1). Joins (the page signs).
 - `node smoke-card-focus.mjs [--view 1440x900,390x844] [--lang en,ja] [--waits 300,1000,2000,3000,5000]` (fix-loop54-kb):
   the goal card by keyboard at a person's pace — Tab to a vote, wait while the card is re-written, Enter: the vote
   lands; the focused button stays the same node across the card's re-render (goalhud.mjs cardMorph patches it in place;
@@ -328,6 +333,7 @@ The page's own keys (`.` `,` hosts, `]` `[` holdings, `1`–`4` the map views, E
 
 Tests:
 
+- `permutation-gateway/test/web-frontier-recs-a11y.test.mjs` (8 tests: Q-A11Y-2 … 5, Q-LP56-1, Q-LP54-1; reviewed, key-free in CI).
 - `permutation-gateway/test/web-frontier-a11y-audit.test.mjs` (11 tests: A11Y-1 … A11Y-8 and fix-458) and
   `permutation-gateway/test/web-frontier-demo-fix-loop54-kb.test.mjs` (14 tests: `cardFocusKey` / `cardRefocus` /
   `cardMorph`). Both are in `scripts/ci/node-key-reviewed.txt`, so they run key-free in push / PR CI.

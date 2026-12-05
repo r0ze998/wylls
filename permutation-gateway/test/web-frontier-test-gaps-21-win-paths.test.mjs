@@ -184,14 +184,17 @@ test('S1 first to 3 of the 4 era-1 techs, in a played world: the result is the f
   assert.deepEqual(res.nations, [...third].filter(([, b]) => b === first).map(([n]) => n).sort((a, b) => a - b), JSON.stringify([...third]));
   assert.deepEqual(res.paths, [{ path: 'science', nations: res.nations }]);
   assert.ok(res.nations.every(n => WP.favours(n, 'science')), 'the science nations');
-  // (test-gaps-21 BREAK-1: the judge of bell b runs after the npc step of bell b+1, so it counts techs the AIs learned AT
-  //  b+1 — the result is dated the bell before its third tech; the test below pins the rule and is a todo until fixed)
-  assert.ok(res.bell === first || res.bell === first - 1, `result ${res.bell}, third tech ${first}`);
+  // (test-gaps-21 BREAK-1: the judge of bell b runs after the npc step of bell b+1, so it counted techs the AIs learned AT
+  //  b+1 — the result was dated the bell before its third tech. Q-VP436-1 (b), owner 12-04: the judge compares learn
+  //  bells — the result is the third tech's own bell)
+  assert.equal(res.bell, first, `result ${res.bell}, third tech ${first}`);
   // the record the card reads at the result: the winners know 3 (not 4), nobody else 3 or more
   g.science.known.forEach((k, n) => assert.ok(res.nations.includes(n) ? k === S.DEMO_SCIENCE.need : k < S.DEMO_SCIENCE.need, `nation ${n} knows ${k}`));
 });
 
-test('S1b (BREAK-1) the science result is never dated before the bell its third tech was learned', { todo: 'test-gaps-21 BREAK-1: liveworld goalJudge(b) counts techs pledged in the npc step of bell b+1 (S.reachedOf ignores learnedAt); the result reads one turn early' }, async () => {
+// (was a todo — test-gaps-21 BREAK-1: goalJudge(b) counted techs pledged in the npc step of bell b+1, S.reachedOf ignored
+//  learnedAt. Fixed by Q-VP436-1 (b), owner 12-04: the judge compares learn bells.)
+test('S1b (BREAK-1) the science result is never dated before the bell its third tech was learned', async () => {
   let L = null;
   await game({ nation: 0, strategy: 'idle', turns: 220, set: {}, science: true, onLook: live => { L = live; } });
   const res = L.goal().result;

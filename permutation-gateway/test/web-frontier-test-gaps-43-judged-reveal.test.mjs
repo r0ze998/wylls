@@ -252,12 +252,16 @@ function cut(src, head) {
   return src.slice(s, i + 1);
 }
 const FIT = cut(SRC, '  function fit() {');
+// (merge-queue-37: #476 recs-race, Q-TG33-2 (a), gave fit() two helpers beside it — railFit (the left column's cap) and
+//  shortRoom (the squeezed card's header + race line); they are cut with it. The stub page has no #rail and the card no
+//  header, so both leave these cases as they were)
+const FIT_HELPERS = ['  function shortRoom(card, mh) {', '  function railFit(mh) {'].filter(h => SRC.includes(h)).map(h => cut(SRC, h)).join('\n');
 function runFit({ tops = [], composing = false, narrowView = false, drawer = 'closed', innerHeight = 900, classes = [], panelTop = 500 } = {}) {
   const cls = new Set(classes);
   const card = {
     style: { maxHeight: '' },
     classList: { contains: c => cls.has(c), toggle: (c, on = !cls.has(c)) => { if (on) cls.add(c); else cls.delete(c); return on; }, add: (...c) => c.forEach(x => cls.add(x)), remove: (...c) => c.forEach(x => cls.delete(x)) },
-    getClientRects: () => [1], getBoundingClientRect: () => ({ top: 112 }),
+    getClientRects: () => [1], getBoundingClientRect: () => ({ top: 112 }), querySelector: () => null,
   };
   const items = tops.map(t => (typeof t === 'number' ? { top: t } : t)).map(t => ({ ...t, getBoundingClientRect: () => ({ top: t.top, height: t.h ?? 30, width: t.w ?? 200 }) }));
   const doc = {
@@ -269,7 +273,7 @@ function runFit({ tops = [], composing = false, narrowView = false, drawer = 'cl
   const getComputedStyle = e => (e === card ? { top: '112px' } : { visibility: e.vis ?? 'visible', display: e.disp ?? 'block' });
   let renders = 0;
   const fit = new Function('card', 'doc', 'narrow', 'phoneMarch', 'sideLift', 'sideWide', 'sideWideRoom', 'render', 'clearFeed', 'pickLine', 'cardTop', 'getComputedStyle', 'innerHeight',
-    `${FIT}\nreturn fit;`)(card, doc, () => narrowView, () => {}, () => {}, () => false, () => 0, () => { renders++; }, () => {}, () => {}, () => 112, getComputedStyle, innerHeight);
+    `${FIT_HELPERS}\n${FIT}\nreturn fit;`)(card, doc, () => narrowView, () => {}, () => {}, () => false, () => 0, () => { renders++; }, () => {}, () => {}, () => 112, getComputedStyle, innerHeight);
   fit();
   return { cls, mh: card.style.maxHeight, renders };
 }

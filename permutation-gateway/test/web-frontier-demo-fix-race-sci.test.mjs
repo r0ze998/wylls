@@ -85,11 +85,11 @@ test('raceModel: a science rival without a count is named "Closest rival" by the
       paths: ['territory', 'science'], favours: ['science', 'science', 'territory', 'territory', 'science', 'territory'] };
   };
   // the player researches (knows agriculture) and lacks bronze / roads, as Borealis does: no count for Borealis; its
-  // soonest (with no one learning again) is its third tech at 151, judged 150 (sciJudgeLeft, fix-sci-estimate): 10 turns,
-  // before Dunmar's castles at 160
+  // soonest (with no one learning again) is its third tech at 151, judged 151 (sciJudgeLeft; Q-VP436-1 (b), owner 12-04:
+  // the judge compares learn bells, lag 0 — 150 under fix-sci-estimate's old judge): 11 turns, before Dunmar's castles at 160
   const g = rec({ turn: 140, mine: [90, null, null, null], rival: [79, 115, null, null], reachAt: 160 });
   const r = H.raceModel(g);
-  assert.deepEqual([r.rival.nation, r.rival.path, r.rival.left, r.rival.soon], [1, 'science', null, 10]);
+  assert.deepEqual([r.rival.nation, r.rival.path, r.rival.left, r.rival.soon], [1, 'science', null, 11]);
   setLang('en');
   assert.equal(H.raceLine(r, H.TEXT.en).split(' · ')[0], 'Closest rival: Borealis (science 2/3)');
   setLang('ja');
@@ -97,11 +97,13 @@ test('raceModel: a science rival without a count is named "Closest rival" by the
   // Dunmar's castles sooner (reachAt 145: 5 turns): Dunmar is named, with its count
   const c = H.raceModel(rec({ turn: 140, mine: [90, null, null, null], rival: [79, 115, null, null], reachAt: 145 }));
   assert.deepEqual([c.rival.nation, c.rival.path, c.rival.left], [3, 'territory', 5]);
-  // the player gives no science: Borealis's count is exact and said, to the judged turn 150
+  // the player gives no science: Borealis's count is exact and said, to the judged turn 151
   const idle = rec({ turn: 140, mine: none(), rival: [79, 115, null, null], reachAt: 160 });
-  assert.deepEqual([H.raceModel(idle).rival.nation, H.raceModel(idle).rival.left], [1, 10]);
+  assert.deepEqual([H.raceModel(idle).rival.nation, H.raceModel(idle).rival.left], [1, 11]);
   setLang('en');
-  assert.match(H.raceLine(H.raceModel(idle), H.TEXT.en), /^Race: Borealis \(science 2\/3\) — about 10 turns to win · /);
+  // (Ember's record is Borealis's: the same path, the same count — named together, #476 recs-race Q-LP50-1 (a); a rival without
+  //  a count is not grouped, as on main: only `left` says "the same turn")
+  assert.match(H.raceLine(H.raceModel(idle), H.TEXT.en), /^Race: Borealis \+ Ember \(science 2\/3\) — about 11 turns to win · /);
 });
 
 // ------------------------------------------------------------------ seeded games of the real sample world
@@ -169,7 +171,7 @@ test('seeded games, the player researching: no count shown is wrong; with no res
 test('pathsOf: an idle player sees no count for a rival whose fitting replays disagree — exact or not shown (verify-pr435 M4b)', () => {
   // test-gaps-33's learns a turn apart (Aster 78 / 110, Borealis and Ember 79 / 109) fit more than one pace; the player is
   // Cinder, who has learned nothing and given nothing (playerMayCut is false): the count is still not shown, Borealis is
-  // ranked by the soonest it may win (lo 25 to the stamp, 24 to the judged turn)
+  // ranked by the soonest it may win (lo 25 to the stamp; the judged turn is the stamp since Q-VP436-1 (b), lag 0: 25)
   const RULES = { need: 3, cost: 60, discountBpsPerNation: 2000, discountMaxNations: 3, aiMinPledge: 5 };
   const a = at({ 0: [78, 110, null, null], 1: [79, 109, null, null], 4: [79, 109, null, null] });
   const g = { v: 1, kind: 'demo-goal', rules: { holdBells: 20, perNation: 1, lateEvery: 5 }, need: 3, turn: 120, turnSecs: 12, posted: 40, player: 2, castles: [],
@@ -180,7 +182,7 @@ test('pathsOf: an idle player sees no count for a rival whose fitting replays di
   assert.equal(H.playerMayCut(sm, 1), false, 'the idle player cannot cut it');
   assert.deepEqual(H.sciRange(sm, 1, 120), { lo: 25, hi: 30, exact: false });
   const p = H.pathsOf(g, 1, 120).find(x => x.path === 'science');
-  assert.deepEqual([p.left, p.soon], [null, 24], JSON.stringify(p));
+  assert.deepEqual([p.left, p.soon], [null, 25], JSON.stringify(p));
   setLang('en');
   assert.doesNotMatch(H.raceLine(H.raceModel(g), H.TEXT.en), /turns? to win/);
 });

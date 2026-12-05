@@ -11,7 +11,8 @@
 // gesture then), the UI sound's switch untouched; a swapped take (another file under title_menu.mp3 + its manifest row)
 // is asked for by the same name and played at the new row's gain.
 // Without --pre-join (signs with the page's in-browser test Dev Wallet: local / key-tests only, like smoke.mjs): join,
-// map_peace; the viewer's clash → war, crossfaded in ~2 s (levels sampled); a clash on a flag castle's tile →
+// map_peace; the player holding the unexplored marker → exploration, chosen at the last council → diplomacy (items-21-24);
+// the viewer's clash → war, crossfaded in ~2 s (levels sampled); a clash on a flag castle's tile →
 // castle_siege; a result → victory once, then the bed again; the title scene → title.
 // (The clashes and the result are put into the page's own signals — FS.ownClashes, the world's goal record — so the
 //  check does not wait 15 minutes of play; the verifier plays it for real. Each clash carries the bell the page really
@@ -150,7 +151,10 @@ check(m?.state === 'title_menu' && m.on, `Music on again: title_menu (${m?.state
   let s2 = null;
   for (let i = 0; i < 40; i++) { await sleep(200); s2 = await p2.evaluate(() => ({ state: __fxMusic.state, level: __fxMusic.level, src: __fxMusic.element?.src ?? '', t: __fxMusic.element?.currentTime ?? 0 })); if (s2.state === 'title_menu' && s2.level >= gainOf(row, -35) - 1e-6 && s2.t > 0.3) break; }
   const got = reqs.slice(mark).filter(x => x.rel === 'frontier/bgm/title_menu.mp3');
-  check(got.length === 1 && got[0].n === war.length && /\/bgm\/title_menu\.mp3$/.test(s2.src), `swapped take: the page asked for title_menu.mp3 and got the new file (${got.map(x => x.n).join(',')} bytes)`);
+  // (Q-CWT-1, owner 2026-12-04 09:02: at least one request, every one of them the NEW file — the point of the check is
+  //  that no old take is served. In 3 of 95 CI runs the browser asked twice, both times the new file ("979014,979014
+  //  bytes"), on the slower runner; a media element may re-request its source. A request that got any other size fails.)
+  check(got.length >= 1 && got.every(x => x.n === war.length) && /\/bgm\/title_menu\.mp3$/.test(s2.src), `swapped take: the page asked for title_menu.mp3 and got the new file every time (${got.map(x => x.n).join(',')} bytes)`);
   check(Math.abs(s2.level - gainOf(row, -35)) < 1e-6 && s2.t > 0.3, `…and plays it at the new row's gain ${s2.level.toFixed(4)} (I ${row.I_lufs_enc})`);
   swap = null;
   await ctx2.close();
@@ -173,6 +177,22 @@ if (!opt['pre-join']) {
   await sleep(2500);
   await shot('04-peace');
   const fs = (expr, arg) => page.evaluate(expr, arg);
+  // (items-21-24) the path beds of the marker and the council, from the world's goal record: the player's nation holds
+  // the unexplored marker → exploration; the council chose it at its last session → diplomacy; then the record as it was
+  const pathBed = async (want, kind) => {
+    await fs(async k => { const live = await globalThis.__wyllsDemo.world(); live.__g0 ??= live.goal.bind(live); const g0 = live.__g0;
+      live.goal = () => { const g = g0(), me = g.player, posted = g.posted ?? g.turn;
+        if (k === 'exploration') return { ...g, posted, exploration: { ...(g.exploration ?? {}), marker: g.exploration?.marker ?? { p: 0, q: 0, tile: 0, hex: { q: 0, r: 0 } }, holder: me, held: 1 } };
+        return { ...g, posted, exploration: g.exploration ? { ...g.exploration, holder: null } : g.exploration, diplomacy: { ...(g.diplomacy ?? {}), streak: { nation: me, count: 1 } } }; }; }, kind);
+    const r = await waitState(want);
+    check(r?.state === want && r.el?.src === `${want}.mp3`, `${kind}: ${want} (${r?.state} ${r?.el?.src ?? ''})`);
+  };
+  await pathBed('exploration', 'exploration');
+  await shot('04a-exploration');
+  await pathBed('diplomacy', 'diplomacy');
+  await fs(async () => { const live = await globalThis.__wyllsDemo.world(); if (live.__g0) { live.goal = live.__g0; delete live.__g0; } });
+  m = await waitState('map_peace');
+  check(m?.state === 'map_peace', `the record as it was: map_peace again (${m?.state})`);
   const at = await fs(async () => { const S = globalThis.__wyllsDemo.modules['fstate.mjs'].FS; const g = (await globalThis.__wyllsDemo.world()).goal(); const h = S.holdings?.[0]; return { home: h ? { p: h.p, q: h.q } : null, turn: g.turn, castle: g.castles[0] }; });
   // a clash the viewer fought in, as the page lists it (hud/feed.mjs ownClashesFrom): ~2 turns after its bell
   const LAG = 2;

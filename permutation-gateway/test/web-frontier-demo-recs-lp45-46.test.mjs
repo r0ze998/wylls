@@ -157,32 +157,41 @@ test('Q-LP46-1 (a) raceModel: the rival that wins soonest — science by sciLeft
   // without learn bells (`at`) has none: no timed rival → the furthest along is the "closest rival" (recs-lp48 Q-LP48-2 (a))
   const g = goalRec();
   const r = raceModel(g);
-  assert.deepEqual([r.rival.nation, r.rival.path, r.rival.left], [5, 'economy', null]);
+  // (recs-race, owner Q-LP51-1 (a)) no timed rival within the hold (20 turns): Dunmar, one capture from a castle
+  //  countdown (2/3), is named with the rule's floor instead of the great work
+  assert.deepEqual([r.rival.nation, r.rival.path, r.rival.left, r.rival.oneMore], [3, 'territory', null, 20]);
+  const noCastle = raceModel({ ...g, progress: g.progress.filter(x => x.nation !== 3) });
+  assert.deepEqual([noCastle.rival.nation, noCastle.rival.path, noCastle.rival.left], [5, 'economy', null]);
   // your best path: science 1/3, the techs' cost left over the village's rate (48 + 50 − 60 = 38 at 2 a turn = 19: the
-  // learn at 139) — counted to the turn the judge posts, one before (fix-loop52, loop-play52 nit-1: goalhud ownSciJudged)
-  assert.equal(r.you.path, 'science'); assert.equal(r.you.left, 18);
+  // learn at 139) — counted to the turn the judge posts (fix-loop52, loop-play52 nit-1: goalhud ownSciJudged), the learn's
+  // own since Q-VP436-1 (b) (owner 12-04: the judge compares learn bells; was one before: 18)
+  assert.equal(r.you.path, 'science'); assert.equal(r.you.left, 19);
   setLang('en');
-  assert.equal(raceLine(r, TEXT.en), 'Closest rival: Fjordal (great work 60%) · You: science 1/3, about 18 turns');
+  assert.equal(raceLine(r, TEXT.en), 'Race: Dunmar (captured 2/3 flag castles) — one more, then 20 turns · You: science 1/3, about 19 turns');
   setLang('ja');
-  assert.equal(raceLine(r, TEXT.ja), 'いちばん近いライバル：フィヨルダル（大建造物 60%） · あなた：科学 1/3（約18ターン）');
+  assert.equal(raceLine(r, TEXT.ja), '競争：ダンマール（旗の城 2/3 を取った）あと1つで、そこから20ターン · あなた：科学 1/3（約19ターン）');
+  assert.equal(raceLine(noCastle, TEXT.ja), 'いちばん近いライバル：フィヨルダル（大建造物 60%） · あなた：科学 1/3（約19ターン）');
   // Borealis learned its first tech at 76 (36 turns after research opened at 40: 10 science an hour): sciLeft (fix-race-sci, a
   // replay of the world's research) — its next two techs at 112 and 148: at turn 100, 48 turns to the stamp, and the judge posts
-  // it one turn before (fix-sci-estimate): 47; a timed rival comes
+  // it on that turn (Q-VP436-1 (b); one turn before under fix-sci-estimate's old judge: 47); a timed rival comes
   // before an untimed great work. (#427's pace said 28 at turn 120 — a turn by which this rival would already have had its
   // second tech: that record gives no count now.) Here the player has not begun research (no tech, nothing given).
   // (its first tech is agriculture, id 0: the world's AI takes the open tech with the least left, the lowest id on a tie)
   const at = [[null, null, null, null], [76, null, null, null], ...Array.from({ length: 4 }, () => [null, null, null, null])];
   const idle = { ...SCIENCE, at, known: [0, 1, 0, 0, 0, 0], techs: SCIENCE.techs.map(x => ({ ...x, known: false, pledged: 0 })) };
+  // (recs-race, owner Q-LP51-1 (a): at turn 100 Dunmar holds 1/3 castles — its second came at 110 — so the one-more rule
+  //  does not name it; at turn 120 (2/3) it would, so the last case below leaves Dunmar out)
+  const noDunmar = rec => ({ ...rec, progress: rec.progress.filter(x => x.nation !== 3) });
   const timed = goalRec({ turn: 100, science: idle });
-  assert.deepEqual([raceModel(timed).rival.nation, raceModel(timed).rival.path, raceModel(timed).rival.left], [1, 'science', 47]);
+  assert.deepEqual([raceModel(timed).rival.nation, raceModel(timed).rival.path, raceModel(timed).rival.left], [1, 'science', 48]);
   setLang('en');
-  assert.match(raceLine(raceModel(timed), TEXT.en), /^Race: Borealis \(science 1\/3\) — about 47 turns to win · /);
+  assert.match(raceLine(raceModel(timed), TEXT.en), /^Race: Borealis \(science 1\/3\) — about 48 turns to win · /);
   // the player researching (agriculture known) could learn a tech Borealis lacks first (20 % cheaper for it): no count —
   // it is named by the soonest it may win (sciRange lo), still before the untimed great work (fix-race-sci)
   const cut = goalRec({ turn: 100, science: { ...SCIENCE, at: [[70, null, null, null], ...at.slice(1)] } });
   assert.deepEqual([raceModel(cut).rival.nation, raceModel(cut).rival.path, raceModel(cut).rival.left], [1, 'science', null]);
   assert.match(raceLine(raceModel(cut), TEXT.en), /^Closest rival: Borealis \(science 1\/3\) · /);
-  assert.equal(raceModel(goalRec({ science: idle })).rival.path, 'economy', 'turn 120: no replay fits (no second tech by 112) — no count, no soonest');
+  assert.equal(raceModel(noDunmar(goalRec({ science: idle }))).rival.path, 'economy', 'turn 120: no replay fits (no second tech by 112) — no count, no soonest');
   // a castle rival at the need wins at its reachAt: sooner than the science
   const full = goalRec({ science: { ...SCIENCE, at }, progress: [{ nation: 3, captured: 3, capturedLong: 1, reachAt: 138, castles: [castle(1, 80, 100), castle(2, 110, 130), castle(4, 118, 138)] }] });
   assert.deepEqual([raceModel(full).rival.nation, raceModel(full).rival.path, raceModel(full).rival.left], [3, 'territory', 18]);
@@ -199,7 +208,7 @@ test('Q-LP46-1 (a) raceModel: the rival that wins soonest — science by sciLeft
   // no rival on any path yet, the player begun: the line is the player's own (fix-429)
   const alone = goalRec({ progress: [], economy: { ...ECONOMY, sites: [site(0, 0)] }, science: { ...SCIENCE, known: [1, 0, 0, 0, 0, 0] } });
   assert.equal(raceModel(alone).rival, null);
-  assert.equal(raceLine(raceModel(alone), TEXT.en), 'You: science 1/3, about 18 turns');
+  assert.equal(raceLine(raceModel(alone), TEXT.en), 'You: science 1/3, about 19 turns');   // (18 under the old judge: Q-VP436-1 (b))
   // not before the goal is posted, not after the result
   assert.equal(raceModel({ ...g, posted: null }), null);
   assert.equal(raceModel(goalRec({ result: { state: 'lost', bell: 120, nations: [5], paths: [{ path: 'economy', nations: [5] }] } })), null);
@@ -211,7 +220,7 @@ test('Q-LP46-1 (a) the race line stands under the card\'s header, outside its fo
     const t = TEXT[l], html = cardHtml(cardModel(goalRec()), t, { folded: true });
     const i = html.indexOf('class="dg-race"'), h = html.indexOf('</header>'), b = html.indexOf('<div class="dg-body">');
     assert.ok(h > 0 && i > h && i < b, `${l}: header < race < body`);
-    assert.match(html, /data-dg-race="5" data-dg-race-path="economy"/);
+    assert.match(html, /data-dg-race="3" data-dg-race-path="territory"/);   // (Q-LP51-1 (a): Dunmar 2/3)
     assert.doesNotMatch(html.slice(i, b), BANNED);
     assert.doesNotMatch(cardHtml(cardModel(goalRec({ result: { state: 'won', bell: 120, nations: [0] } })), t), /dg-race/);
   }
