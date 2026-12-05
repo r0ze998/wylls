@@ -25,7 +25,7 @@
 //! A later change of any number is a new [`ResearchRule`] byte, never a
 //! reinterpretation of a stored one (the territory pattern).
 
-use super::holding::{Resource, RESOURCES};
+use super::holding::{Resource, Tier, RESOURCES};
 use crate::fixed::{Bps, Milli, BPS_ONE, MILLI};
 
 /// Kernel version (not bound by the ruleset hash: research is selected per
@@ -183,6 +183,16 @@ pub struct ResearchParams {
     /// village whose techs in effect include iron. Inert under V1 (iron is an
     /// era-2 tech, never learnable there).
     pub iron_dealt_bps: Bps,
+    /// Era-2/3 effects (design note ERA-2-3-DESIGN §4.2, owner Q-RS-2 (a),
+    /// Q-RS-9 (2); era23-effects). Inert under V1 like iron (era-2/3 techs
+    /// are never learnable there): writing science production up, currency
+    /// gold production up (production multipliers, as agriculture),
+    /// administration the village store cap up (every store, by tier; the
+    /// Vault untouched), navigation the settler (village founding) cost down.
+    pub writing_science_bps: Bps,
+    pub currency_gold_bps: Bps,
+    pub administration_store_bps: Bps,
+    pub navigation_settler_bps: Bps,
     /// Contribution points: one per this much science pledged (Q-RS-10 (d)).
     pub science_per_point: u32,
     /// Q-ERA-2 (b): a nation is (one of) the world's first for at most this
@@ -250,6 +260,10 @@ pub const RESEARCH_V1: ResearchParams = ResearchParams {
     bronze_ore_bps: 1_000,
     roads_travel_bps: 500,
     iron_dealt_bps: 500,
+    writing_science_bps: 1_000,
+    currency_gold_bps: 1_000,
+    administration_store_bps: 1_000,
+    navigation_settler_bps: 1_000,
     science_per_point: 10,
     first_cap_per_era: 0,
     path_techs: 0,
@@ -259,8 +273,10 @@ pub const RESEARCH_V1: ResearchParams = ResearchParams {
 /// V2 (owner 2026-12-05 12:35, Q-ERA-1 (c), Q-ERA-2 (b), Q-ERA-3 (b)):
 /// era 1 as V1, eras 2/3 at 8,000 / 20,000, every era open, at most two
 /// world firsts per nation per era, the science path at three era-3 techs.
-/// The era-1 effects keep V1's numbers. The eight era-2/3 effects are not
-/// built (learnable, no effect yet: report era23-impl).
+/// The era-1 effects keep V1's numbers. Era-2/3 effects in force: iron
+/// (era23-impl), writing, currency, administration, navigation
+/// (era23-effects); wallcraft, cartography and fortification wait for owner
+/// answers Q-ERA-E-1..3 (learnable, no effect yet).
 pub const RESEARCH_V2: ResearchParams = ResearchParams {
     era_cost: [300, 8_000, 20_000],
     open_eras: 3,
@@ -541,6 +557,56 @@ pub const fn food_rate(p: &ResearchParams, techs: u16, r: usize, prod: i64) -> i
         prod + prod * p.agriculture_food_bps as i64 / BPS_ONE as i64
     } else {
         prod
+    }
+}
+
+/// Gross production (milli/h) of resource `r` with the production
+/// multipliers in effect (rounded down, each on the gross production):
+/// agriculture food +10 %, writing science +10 %, currency gold +10 %
+/// (Q-RS-2 (a); design note §4.2). Any other resource unchanged.
+pub const fn prod_rate(p: &ResearchParams, techs: u16, r: usize, prod: i64) -> i64 {
+    // one test for every village without a production tech (every S1
+    // holding, every V1 village but agriculture's): the hot settle path
+    const PROD: u16 = (1 << tech::AGRICULTURE) | (1 << tech::WRITING) | (1 << tech::CURRENCY);
+    if techs & PROD == 0 {
+        return prod;
+    }
+    let bps = if r == Resource::Food as usize && has(techs, tech::AGRICULTURE) {
+        p.agriculture_food_bps
+    } else if r == Resource::Science as usize && has(techs, tech::WRITING) {
+        p.writing_science_bps
+    } else if r == Resource::Gold as usize && has(techs, tech::CURRENCY) {
+        p.currency_gold_bps
+    } else {
+        return prod;
+    };
+    prod + prod * bps as i64 / BPS_ONE as i64
+}
+
+/// Administration (design note §4.2: village store cap +10 % per tier; the
+/// Vault untouched): the store cap (milli, every resource) of a village of
+/// `tier` whose techs in effect are `techs`. Without administration exactly
+/// `Tier::storage_cap` (2,000 / 6,000 / 15,000 / 40,000 units; with it
+/// 2,200 / 6,600 / 16,500 / 44,000, exact).
+pub const fn store_cap(p: &ResearchParams, techs: u16, tier: Tier) -> Milli {
+    let cap = tier.storage_cap();
+    if has(techs, tech::ADMINISTRATION) {
+        cap + cap * p.administration_store_bps as i64 / BPS_ONE as i64
+    } else {
+        cap
+    }
+}
+
+/// Navigation (Q-RS-9 (2): village founding cost −10 %): the settler base
+/// cost (whole units, `catalog::SETTLER_COST`) for a village founded from an
+/// anchor whose techs in effect are `techs`: each item × 0.9, rounded down
+/// (800/800/400/200 → 720/720/360/180); the duplicate scaling of the n-th
+/// village applies on top, as without navigation.
+pub const fn settler_base(p: &ResearchParams, techs: u16, base: i64) -> i64 {
+    if has(techs, tech::NAVIGATION) {
+        scale_down(base, p.navigation_settler_bps)
+    } else {
+        base
     }
 }
 
@@ -830,6 +896,75 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// era23-effects (design note §4.2): writing science +10 %, currency gold
+    /// +10 % (production multipliers like agriculture, rounded down, each only
+    /// on its own resource); administration store cap +10 % per tier (exact);
+    /// navigation settler base −10 % (800/800/400/200 → 720/720/360/180).
+    #[test]
+    fn writing_currency_administration_navigation() {
+        let (wr, cu, ad, nv) = (
+            1u16 << tech::WRITING,
+            1u16 << tech::CURRENCY,
+            1u16 << tech::ADMINISTRATION,
+            1u16 << tech::NAVIGATION,
+        );
+        let (food, sci, gold) = (
+            Resource::Food as usize,
+            Resource::Science as usize,
+            Resource::Gold as usize,
+        );
+        // a Hamlet's science 5/h → 5.5/h (milli)
+        assert_eq!(prod_rate(P, wr, sci, 5_000), 5_500);
+        assert_eq!(prod_rate(P, wr, sci, 5_009), 5_509);
+        assert_eq!(prod_rate(P, cu, gold, 2_000), 2_200);
+        assert_eq!(prod_rate(P, cu, gold, 1_999), 2_198);
+        // only its own resource; nothing else moves
+        assert_eq!(prod_rate(P, wr, gold, 2_000), 2_000);
+        assert_eq!(prod_rate(P, cu, sci, 5_000), 5_000);
+        assert_eq!(prod_rate(P, wr | cu, food, 40_000), 40_000);
+        for r in 0..RESOURCES {
+            if r != sci && r != gold && r != food {
+                assert_eq!(prod_rate(P, 0x0FFF, r, 12_345), 12_345, "resource {r}");
+            }
+        }
+        // agriculture still +10 % food, prod_rate = food_rate for food
+        let ag = 1u16 << tech::AGRICULTURE;
+        assert_eq!(
+            prod_rate(P, ag, food, 40_000),
+            food_rate(P, ag, food, 40_000)
+        );
+        assert_eq!(prod_rate(P, 0x0FFF, sci, 5_000), 5_500);
+        assert_eq!(prod_rate(P, 0x0FFF, gold, 5_000), 5_500);
+        // administration
+        for (t, units) in [
+            (Tier::Hamlet, 2_200),
+            (Tier::Town, 6_600),
+            (Tier::City, 16_500),
+            (Tier::Stronghold, 44_000),
+        ] {
+            assert_eq!(store_cap(P, ad, t), units * MILLI);
+            assert_eq!(store_cap(P, 0x0FFF & !ad, t), t.storage_cap());
+        }
+        // navigation
+        let base = super::super::catalog::SETTLER_COST;
+        let with: [i64; RESOURCES] = core::array::from_fn(|r| settler_base(P, nv, base[r]));
+        assert_eq!(with, [720, 720, 360, 0, 0, 180, 0, 0]);
+        let without: [i64; RESOURCES] =
+            core::array::from_fn(|r| settler_base(P, 0x0FFF & !nv, base[r]));
+        assert_eq!(without, base);
+        // V2 carries the same numbers (inert in V1: era-2/3 techs are never learnable there)
+        let v2 = ResearchRule::V2.params();
+        assert_eq!(
+            (
+                v2.writing_science_bps,
+                v2.currency_gold_bps,
+                v2.administration_store_bps,
+                v2.navigation_settler_bps
+            ),
+            (1_000, 1_000, 1_000, 1_000)
+        );
     }
 
     #[test]

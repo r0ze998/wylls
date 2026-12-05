@@ -2964,6 +2964,59 @@ fn wide_land_open_province_creates_a_whole_province_only_under_an_explicit_confi
     assert!(records().is_empty());
 }
 
+/// Navigation (era23-effects; design note §4.2, Q-RS-9 (2): village founding
+/// cost −10 %): the wide ticket's settler cost is paid from the anchor's
+/// stores at 720/720/360/180 when the anchor's techs in effect include
+/// navigation — 750 of every store is short of the 800 base and enough for
+/// 720. A mask stamped for another nation (a captured village's) is no help.
+#[test]
+fn wide_ticket_settler_cost_takes_navigation_from_the_anchor() {
+    use permutation_rules::frontier::research::{tech, VillageResearch};
+    let _g = begin();
+    at_bell(1);
+    let mut w = Wide::rim();
+    let (coord, site, a, template) = w.land();
+    let payer = w.w.payer.clone();
+    w.fixture_rim_home(&a, &template, 0, 100 * MILLI);
+    w.set_stores(0, 750 * MILLI);
+    let file = |w: &mut Wide| code(w.file(&a, WALLET_A, coord, site, 2, 0, payer.clone(), None));
+    let set_mask = |w: &mut Wide, m: VillageResearch| {
+        let hai = w.w.holding(RIM, 0);
+        let mut hd = hai.try_borrow_mut_data().unwrap();
+        crate::proc::holding::set_research_mask(&mut hd, m).unwrap();
+    };
+    let nav = 1u16 << tech::NAVIGATION;
+    assert_eq!(
+        file(&mut w),
+        Err(E::Insufficient as u32),
+        "no navigation: 800"
+    );
+    set_mask(&mut w, VillageResearch::new(nav, (a.faction + 1) % 6, true));
+    assert_eq!(
+        file(&mut w),
+        Err(E::Insufficient as u32),
+        "another nation's mask: 800"
+    );
+    set_mask(&mut w, VillageResearch::new(nav, a.faction, true));
+    let before = w.w.holding_data(RIM, 0);
+    assert_eq!(file(&mut w), Ok(()), "navigation: 720");
+    let after = w.w.holding_data(RIM, 0);
+    let cost = crate::proc::citizen::settler_cost(1, nav).unwrap();
+    assert_eq!(
+        cost,
+        [720, 720, 360, 0, 0, 180, 0, 0].map(|u: i64| u * MILLI),
+        "the second village's settler cost with navigation"
+    );
+    for r in 0..RESOURCES {
+        let b = rd_i64(&before, H::store(r) + AC::VALUE);
+        let x = rd_i64(&after, H::store(r) + AC::VALUE);
+        assert!(
+            x <= b - cost[r] + 1_000 && x >= b - cost[r],
+            "store {r}: {b} → {x}"
+        );
+    }
+}
+
 /// The wide outpost ticket through the program, over a province the
 /// program opened: the deployed FileOutpost prerequisites in order and the
 /// filing's writes; every deployed ticket path refusing the marker; the
@@ -3118,7 +3171,7 @@ fn wide_land_ticket_is_filed_drawn_settled_and_finalized_as_the_deployed_outpost
         anchor_after, anchor_before,
         "the anchor paid the settler cost"
     );
-    let cost = crate::proc::citizen::settler_cost(1).unwrap();
+    let cost = crate::proc::citizen::settler_cost(1, 0).unwrap();
     for r in 0..RESOURCES {
         let before = rd_i64(&anchor_before, H::store(r) + AC::VALUE);
         let after = rd_i64(&anchor_after, H::store(r) + AC::VALUE);
@@ -13837,6 +13890,78 @@ mod research_tests {
         assert_eq!(w.first_bell[tech::ROADS as usize], bell);
         assert_eq!(w.first_nations[tech::ROADS as usize], 1u8 << b.faction);
         assert_eq!(r.nation_rec(b.faction).pledged[tech::ROADS as usize], 240);
+    }
+
+    /// era23-effects (design note §4.2): under V2 a nation that knows
+    /// writing, currency and administration gets them in its village at
+    /// WideResearchApply — science and gold production +10 % of the gross
+    /// (the rate rises by exactly a tenth of the production), every store cap
+    /// +10 % of its tier's (a Town: 6,600 units). Gated by the village's nation like the
+    /// era-1 effects.
+    #[test]
+    fn v2_apply_brings_writing_currency_and_administration_into_the_village() {
+        let _g = begin();
+        let mut r = R::new();
+        r.w.at(2, 10);
+        let a = r.a.clone_member();
+        assert_eq!(r.start_as(AUTHORITY, 1, 2), Ok(()));
+        r.w.at(4, 0);
+        assert_eq!(r.set_rule_as(AUTHORITY, 2), Ok(()));
+        // the nation knows the three (a fixture: the pledges are another
+        // test's; Apply reads only the nation's known bits)
+        {
+            let ai = &r.nations[a.faction as usize];
+            let mut d = ai.try_borrow_mut_data().unwrap();
+            let mut n = NationResearch::read(&d).unwrap();
+            for t in [tech::WRITING, tech::CURRENCY, tech::ADMINISTRATION] {
+                n.learn(t, 4).unwrap();
+            }
+            n.write(&mut d).unwrap();
+        }
+        let gross = |r: &mut R, res: usize| {
+            let h = r.home(&a);
+            let d = h.try_borrow_data().unwrap();
+            rd_i64(&d, H::PRODUCTION + 8 * res)
+        };
+        let cap = |r: &mut R, res: usize| {
+            let h = r.home(&a);
+            let d = h.try_borrow_data().unwrap();
+            rd_i64(&d, H::store(res) + AC::CAP)
+        };
+        const GOLD: usize = 5;
+        let (sci0, gold0) = (r.rate(&a, SCI), r.rate(&a, GOLD));
+        let (gs, gg) = (gross(&mut r, SCI), gross(&mut r, GOLD));
+        assert!(gs > 0, "the home makes science");
+        // (the rim-home fixture is a Town with a Hamlet's stored caps; the
+        // apply sets the tier's administration cap: 6,000 → 6,600)
+        let tier = Tier::Town;
+        let h0 = r.home(&a);
+        assert_eq!(h0.try_borrow_data().unwrap()[H::TIER], 1, "a Town");
+        r.w.at(5, 0);
+        assert_eq!(r.apply(&a), Ok(()));
+        let m = r.mask(&a);
+        assert_eq!(
+            m.techs(),
+            (1 << tech::WRITING) | (1 << tech::CURRENCY) | (1 << tech::ADMINISTRATION)
+        );
+        assert_eq!(r.rate(&a, SCI) - sci0, gs / 10, "writing: science +10 %");
+        assert_eq!(r.rate(&a, GOLD) - gold0, gg / 10, "currency: gold +10 %");
+        for res in 0..RESOURCES {
+            assert_eq!(
+                cap(&mut r, res),
+                tier.storage_cap() * 11 / 10,
+                "administration: store {res}"
+            );
+        }
+        // a captured village plays without them: the kernel loader reads 0
+        {
+            let h = r.home(&a);
+            let mut d = h.try_borrow_mut_data().unwrap();
+            let f = d[H::FACTION];
+            d[H::FACTION] = (f + 1) % 6;
+            assert_eq!(crate::proc::holding::read_holding(&d).unwrap().research, 0);
+            d[H::FACTION] = f;
+        }
     }
 
     #[test]

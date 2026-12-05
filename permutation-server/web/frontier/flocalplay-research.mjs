@@ -72,6 +72,11 @@ export const RESEARCH_V1 = Object.freeze({
   masonryBuildBps: 1000,
   bronzeOreBps: 1000,
   roadsTravelBps: 500,
+  ironDealtBps: 500,
+  writingScienceBps: 1000,
+  currencyGoldBps: 1000,
+  administrationStoreBps: 1000,
+  navigationSettlerBps: 1000,
   sciencePerPoint: 10,
   firstCapPerEra: 0,
   pathTechs: 0,
@@ -83,17 +88,21 @@ export const RESEARCH_V1 = Object.freeze({
  * reached only by the one-way V1 → V2 switch (Q-ERA-4 (b)). Era 1 as V1; eras 2/3 cost 8,000 / 20,000 (Q-ERA-1 (c));
  * every era open; a nation is world first for at most 2 techs per era — the first passes to the next nation (Q-ERA-2
  * (b)); "science path complete" = the first nation to know 3 era-3 techs, a title and a chronicle line (Q-ERA-3 (b)).
- * The eight era-2/3 effects are not built yet (`EFFECT_LIVE`).
+ * Era-2/3 effects in force: iron (era23-impl), writing, currency, administration, navigation (era23-effects); wallcraft,
+ * cartography and fortification wait for owner answers Q-ERA-E-1..3 (`EFFECT_LIVE`).
  */
 export const RESEARCH_V2 = Object.freeze({ ...RESEARCH_V1, eraCost: Object.freeze([300, 8000, 20000]), openEras: 3, firstCapPerEra: 2, pathTechs: 3, pathEra: 3 });
 /** The numbers of a world record's rule byte (1 V1, 2 V2; anything else: V1's, the page never guesses higher). */
 export const researchParams = rule => (rule === 2 ? RESEARCH_V2 : RESEARCH_V1);
 /**
- * Techs whose effect the program applies: the four era-1 ones and iron (+5 % damage dealt, attack and defence — Q-ERA-I1
- * (b), owner 2026-12-05 12:58: an army leaving, or a host standing at, a village whose techs include iron). The other
- * seven era-2/3 effects are not built (report era23-impl).
+ * Techs whose effect the program applies: the four era-1 ones; iron (+5 % damage dealt, attack and defence — Q-ERA-I1
+ * (b), owner 2026-12-05 12:58: an army leaving, or a host standing at, a village whose techs include iron); writing
+ * (science +10 %), currency (gold +10 %), administration (village store cap +10 %) and navigation (village founding cost
+ * −10 %) — design note ERA-2-3-DESIGN §4.2, report era23-effects. Wallcraft, cartography and fortification are not built:
+ * their readings wait for owner answers Q-ERA-E-1..3.
  */
-export const EFFECT_LIVE = Object.freeze(TECHS.map(t => t.era === 1 || t.key === 'iron'));
+export const EFFECT_LIVE_KEYS = Object.freeze(['iron', 'writing', 'currency', 'administration', 'navigation']);
+export const EFFECT_LIVE = Object.freeze(TECHS.map(t => t.era === 1 || EFFECT_LIVE_KEYS.includes(t.key)));
 
 /** The cost of tech `t` under rule `rule` when `others` other nations know it (rounded up), or null. */
 export function costOf(t, others, rule = 1) {
@@ -168,6 +177,21 @@ export const withRoads = (route, techs) => (route && Number.isFinite(route.secs)
 /** The techs in effect for a host leaving holding `h` (the herald's decoded holding, its non-enumerable researchMask). */
 export const holdingTechs = (h, faction = h?.faction) => effectiveTechs(h?.researchMask ?? null, faction);
 export const foodRateWith = (techs, prod) => (techs & b(0) ? prod + Math.floor((prod * RESEARCH_V1.agricultureFoodBps) / 10_000) : prod);
+/**
+ * The production multipliers (the kernel's research::prod_rate): gross production `prod` (milli/h) of resource index `r`
+ * (RESOURCE_ORDER: 0 food, 5 gold, 6 science) with agriculture food +10 %, writing science +10 %, currency gold +10 %,
+ * rounded down; any other resource unchanged.
+ */
+export function prodRateWith(techs, r, prod) {
+  const bps = r === 0 && (techs & b(0)) ? RESEARCH_V1.agricultureFoodBps
+    : r === 6 && (techs & b(4)) ? RESEARCH_V1.writingScienceBps
+    : r === 5 && (techs & b(8)) ? RESEARCH_V1.currencyGoldBps : 0;
+  return bps ? prod + Math.floor((prod * bps) / 10_000) : prod;
+}
+/** Administration (the kernel's research::store_cap): a store cap (any unit) +10 %, exact for every tier's cap. */
+export const storeCapWith = (techs, cap) => (techs & b(11) ? cap + Math.floor((cap * RESEARCH_V1.administrationStoreBps) / 10_000) : cap);
+/** Navigation (the kernel's research::settler_base): a settler base item (whole units) −10 %, rounded down. */
+export const settlerBaseWith = (techs, base) => (techs & b(10) ? Math.floor((base * (10_000 - RESEARCH_V1.navigationSettlerBps)) / 10_000) : base);
 
 // ---------------------------------------------------------------- addresses
 

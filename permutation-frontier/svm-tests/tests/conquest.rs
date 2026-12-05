@@ -1026,6 +1026,82 @@ fn g13_cq_settle_capture_credited_keeps_the_stores() {
     assert!(gold(&k.c, &k.o.holding) >= g, "the stores stay");
 }
 
+/// fix-512 (Q-VPR512-1 (a), owner 2026-12-05 19:11): retaking a captured
+/// village restores every era effect, administration's store cap too. The
+/// real SettleCapture, the village's research mask set the way an apply leaves
+/// it: (1) the owner's own techs (writing + administration, caps at the tier's
+/// +10 %) stop counting at the capture → the tier's caps; (2) a village
+/// holding the CAPTOR's mask (a recapture by the nation that applied it, caps
+/// at the tier's as the earlier capture left them) gets administration back
+/// at once → the tier's +10 %; (3) no administration on either side (every V1
+/// / S1 village, a writing-only one, a third nation's) → the caps untouched.
+#[test]
+fn g13_cq_settle_capture_moves_administration_caps_with_the_techs_in_effect() {
+    use frontier_abi::layout::player::accrual as AC;
+    use permutation_rules::frontier::research::{tech, VillageResearch};
+    let (admin, writing) = (1u16 << tech::ADMINISTRATION, 1u16 << tech::WRITING);
+    let caps = |c: &Chain, h: &Address| -> Vec<i64> {
+        read_kholding(&c.data(h))
+            .stores
+            .iter()
+            .map(|s| s.cap)
+            .collect()
+    };
+    // mask: (techs, whose: 0 the owner's, 1 the captor's, 2 a third nation's)
+    let run = |mask: Option<(u16, u8)>, cap: Option<i64>| -> (Vec<i64>, Vec<i64>, i64) {
+        let mut k = Cast::new();
+        let owner = k.c.data(&k.o.holding)[H::FACTION];
+        let captor = k.c.data(&k.x.citizen)[C::FACTION];
+        assert_ne!(owner, captor);
+        let tier_cap = read_kholding(&k.c.data(&k.o.holding)).tier.storage_cap();
+        k.c.edit(&k.o.holding, |d| {
+            if let Some((techs, whose)) = mask {
+                let third = (0..6).find(|f| *f != owner && *f != captor).unwrap();
+                let f = [owner, captor, third][whose as usize];
+                let m = VillageResearch::new(techs, f, true).to_le();
+                d[H::RSV_1258..H::RSV_1258 + 2].copy_from_slice(&m);
+            }
+            if let Some(cap) = cap {
+                for i in 0..8 {
+                    let o = H::STORES + i * AC::SIZE + AC::CAP;
+                    d[o..o + 8].copy_from_slice(&cap.to_le_bytes());
+                }
+            }
+        });
+        let before = caps(&k.c, &k.o.holding);
+        complete_capture(&mut k);
+        let anyone = k.c.funded(b"cq-anyone", 1);
+        let ix = capture_ix(&k, &anyone);
+        expect_lands(
+            mc_send(&mut k.c, I2::SettleCapture, ix, &[&anyone]),
+            "capture_ix(",
+        );
+        assert_eq!(k.c.data(&k.o.holding)[H::FACTION], captor);
+        (before, caps(&k.c, &k.o.holding), tier_cap)
+    };
+    // (1) the capture: 1.1× → the tier's
+    let (_, _, tc) = run(None, None);
+    let (before, after, _) = run(Some((writing | admin, 0)), Some(tc * 11 / 10));
+    assert_eq!(before, vec![tc * 11 / 10; 8]);
+    assert_eq!(after, vec![tc; 8], "captured: the tier's caps");
+    // (2) the recapture: the tier's → 1.1× again
+    let (_, after, _) = run(Some((writing | admin, 1)), Some(tc));
+    assert_eq!(
+        after,
+        vec![tc * 11 / 10; 8],
+        "retaken: the tier's +10 % again"
+    );
+    // (3) untouched: no mask (S1), writing only (the owner's), a third nation's administration
+    for (mask, cap) in [
+        (None, None),
+        (Some((writing, 0)), Some(tc * 3)),
+        (Some((writing | admin, 2)), Some(tc * 3)),
+    ] {
+        let (before, after, _) = run(mask, cap);
+        assert_eq!(after, before, "no administration on either side: {mask:?}");
+    }
+}
+
 /// §3.6 Free City capture: the Holding created at its canonical address
 /// from the reservation's rent (Hamlet at the mirror tier, empty stores,
 /// the reserved slot, final), outcome 2; victim positions absent.
