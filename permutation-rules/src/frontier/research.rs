@@ -193,6 +193,11 @@ pub struct ResearchParams {
     pub currency_gold_bps: Bps,
     pub administration_store_bps: Bps,
     pub navigation_settler_bps: Bps,
+    /// Wallcraft (Q-RS-9 (2) "siege bells +10 %"; owner Q-ERA-E-1 (a),
+    /// 2026-12-05 16:25): a siege declared on a village whose techs in effect
+    /// include wallcraft needs its bells × (1 + this), rounded **up**
+    /// (36 → 40, 60 → 66). Inert under V1 like iron.
+    pub wallcraft_siege_bps: Bps,
     /// Contribution points: one per this much science pledged (Q-RS-10 (d)).
     pub science_per_point: u32,
     /// Q-ERA-2 (b): a nation is (one of) the world's first for at most this
@@ -264,6 +269,7 @@ pub const RESEARCH_V1: ResearchParams = ResearchParams {
     currency_gold_bps: 1_000,
     administration_store_bps: 1_000,
     navigation_settler_bps: 1_000,
+    wallcraft_siege_bps: 1_000,
     science_per_point: 10,
     first_cap_per_era: 0,
     path_techs: 0,
@@ -275,8 +281,10 @@ pub const RESEARCH_V1: ResearchParams = ResearchParams {
 /// world firsts per nation per era, the science path at three era-3 techs.
 /// The era-1 effects keep V1's numbers. Era-2/3 effects in force: iron
 /// (era23-impl), writing, currency, administration, navigation
-/// (era23-effects); wallcraft, cartography and fortification wait for owner
-/// answers Q-ERA-E-1..3 (learnable, no effect yet).
+/// (era23-effects), wallcraft (era23-effects-2, Q-ERA-E-1 (a)) and
+/// cartography (page only, Q-ERA-E-3 (a): `web/frontier/map/survey.mjs`).
+/// Fortification waits for owner question Q-ERA-E2-1 (learnable, no effect
+/// yet: the keep take is judged in Resolve, which reads no village).
 pub const RESEARCH_V2: ResearchParams = ResearchParams {
     era_cost: [300, 8_000, 20_000],
     open_eras: 3,
@@ -610,6 +618,26 @@ pub const fn settler_base(p: &ResearchParams, techs: u16, base: i64) -> i64 {
     }
 }
 
+/// Wallcraft (Q-ERA-E-1 (a), owner 2026-12-05 16:25): the bells a siege
+/// needs, `bells` (`siege::required_bells`, walls and a doctrine's extra
+/// included), × (1 + 10 %) rounded **up** when the besieged village's techs
+/// in effect (`techs`, read at the declaration) include wallcraft: 36 → 40,
+/// 37 → 41, 60 → 66, 84 → 93 (≤ `siege::VIGIL_WINDOW_MIN_OUTSIDE` 96).
+/// Any other techs (a Free City has none): `bells` unchanged.
+pub const fn siege_bells(p: &ResearchParams, techs: u16, bells: u32) -> u32 {
+    if has(techs, tech::WALLCRAFT) {
+        let up = bells as u64 * (BPS_ONE + p.wallcraft_siege_bps) as u64;
+        let r = up.div_ceil(BPS_ONE as u64);
+        if r > u32::MAX as u64 {
+            u32::MAX
+        } else {
+            r as u32
+        }
+    } else {
+        bells
+    }
+}
+
 /// A build item's seconds with masonry (−10 %, rounded down).
 pub const fn build_secs(p: &ResearchParams, techs: u16, secs: i64) -> i64 {
     if has(techs, tech::MASONRY) {
@@ -902,6 +930,32 @@ mod tests {
     /// +10 % (production multipliers like agriculture, rounded down, each only
     /// on its own resource); administration store cap +10 % per tier (exact);
     /// navigation settler base −10 % (800/800/400/200 → 720/720/360/180).
+    #[test]
+    fn wallcraft_siege_bells_round_up() {
+        // Q-ERA-E-1 (a), owner 2026-12-05 16:25: ×1.1 rounded UP, from the
+        // besieged village's techs in effect; nothing else changes it
+        use crate::frontier::siege::{
+            required_bells, MAX_REQUIRED_BELLS, VIGIL_WINDOW_MIN_OUTSIDE,
+        };
+        let wc = 1u16 << tech::WALLCRAFT;
+        for p in [&RESEARCH_V1, &RESEARCH_V2] {
+            assert_eq!(siege_bells(p, wc, 36), 40);
+            assert_eq!(siege_bells(p, wc, 37), 41);
+            assert_eq!(siege_bells(p, wc, 60), 66);
+            assert_eq!(siege_bells(p, wc, 50), 55);
+            assert_eq!(siege_bells(p, wc, required_bells(0, 0)), 40);
+            assert_eq!(siege_bells(p, wc, required_bells(1_200, 0)), 66);
+            assert_eq!(siege_bells(p, wc, u32::MAX), u32::MAX);
+            // every other tech (and none) leaves the bells alone
+            assert_eq!(siege_bells(p, 0x0FFF & !wc, 36), 36);
+            assert_eq!(siege_bells(p, 0, 60), 60);
+        }
+        // the largest siege with wallcraft still fits the vigil window bound
+        let max = siege_bells(&RESEARCH_V2, wc, MAX_REQUIRED_BELLS);
+        assert_eq!(max, 93);
+        assert!(max <= VIGIL_WINDOW_MIN_OUTSIDE);
+    }
+
     #[test]
     fn writing_currency_administration_navigation() {
         let (wr, cu, ad, nv) = (

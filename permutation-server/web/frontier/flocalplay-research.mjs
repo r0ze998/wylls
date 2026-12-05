@@ -77,6 +77,7 @@ export const RESEARCH_V1 = Object.freeze({
   currencyGoldBps: 1000,
   administrationStoreBps: 1000,
   navigationSettlerBps: 1000,
+  wallcraftSiegeBps: 1000,
   sciencePerPoint: 10,
   firstCapPerEra: 0,
   pathTechs: 0,
@@ -88,8 +89,9 @@ export const RESEARCH_V1 = Object.freeze({
  * reached only by the one-way V1 → V2 switch (Q-ERA-4 (b)). Era 1 as V1; eras 2/3 cost 8,000 / 20,000 (Q-ERA-1 (c));
  * every era open; a nation is world first for at most 2 techs per era — the first passes to the next nation (Q-ERA-2
  * (b)); "science path complete" = the first nation to know 3 era-3 techs, a title and a chronicle line (Q-ERA-3 (b)).
- * Era-2/3 effects in force: iron (era23-impl), writing, currency, administration, navigation (era23-effects); wallcraft,
- * cartography and fortification wait for owner answers Q-ERA-E-1..3 (`EFFECT_LIVE`).
+ * Era-2/3 effects in force: iron (era23-impl), writing, currency, administration, navigation (era23-effects), wallcraft
+ * and cartography (era23-effects-2, owner Q-ERA-E-1 (a) / Q-ERA-E-3 (a)); fortification waits for owner question
+ * Q-ERA-E2-1 (`EFFECT_LIVE`).
  */
 export const RESEARCH_V2 = Object.freeze({ ...RESEARCH_V1, eraCost: Object.freeze([300, 8000, 20000]), openEras: 3, firstCapPerEra: 2, pathTechs: 3, pathEra: 3 });
 /** The numbers of a world record's rule byte (1 V1, 2 V2; anything else: V1's, the page never guesses higher). */
@@ -98,10 +100,12 @@ export const researchParams = rule => (rule === 2 ? RESEARCH_V2 : RESEARCH_V1);
  * Techs whose effect the program applies: the four era-1 ones; iron (+5 % damage dealt, attack and defence — Q-ERA-I1
  * (b), owner 2026-12-05 12:58: an army leaving, or a host standing at, a village whose techs include iron); writing
  * (science +10 %), currency (gold +10 %), administration (village store cap +10 %) and navigation (village founding cost
- * −10 %) — design note ERA-2-3-DESIGN §4.2, report era23-effects. Wallcraft, cartography and fortification are not built:
- * their readings wait for owner answers Q-ERA-E-1..3.
+ * −10 %) — design note ERA-2-3-DESIGN §4.2, report era23-effects; wallcraft (a siege on a village that knows it needs
+ * its bells × 1.1 rounded up, read at the declaration — owner Q-ERA-E-1 (a)) and cartography (page only: a village of the
+ * viewer's, or of a nation-mate's, that knows it sees one tile further — Q-ERA-E-3 (a), map/survey.mjs SIGHT.cartography),
+ * report era23-effects-2. Fortification is not built: where the program reads it waits for owner question Q-ERA-E2-1.
  */
-export const EFFECT_LIVE_KEYS = Object.freeze(['iron', 'writing', 'currency', 'administration', 'navigation']);
+export const EFFECT_LIVE_KEYS = Object.freeze(['iron', 'writing', 'currency', 'administration', 'navigation', 'wallcraft', 'cartography']);
 export const EFFECT_LIVE = Object.freeze(TECHS.map(t => t.era === 1 || EFFECT_LIVE_KEYS.includes(t.key)));
 
 /** The cost of tech `t` under rule `rule` when `others` other nations know it (rounded up), or null. */
@@ -191,6 +195,8 @@ export function prodRateWith(techs, r, prod) {
 /** Administration (the kernel's research::store_cap): a store cap (any unit) +10 %, exact for every tier's cap. */
 export const storeCapWith = (techs, cap) => (techs & b(11) ? cap + Math.floor((cap * RESEARCH_V1.administrationStoreBps) / 10_000) : cap);
 /** Navigation (the kernel's research::settler_base): a settler base item (whole units) −10 %, rounded down. */
+/** Wallcraft (Q-ERA-E-1 (a)): a siege's bells × 1.1 rounded UP when the besieged village's techs include it (rules siege_bells). */
+export const siegeBellsWith = (techs, bells) => (techs & b(5) ? Math.floor((bells * (10_000 + RESEARCH_V1.wallcraftSiegeBps) + 9_999) / 10_000) : bells);
 export const settlerBaseWith = (techs, base) => (techs & b(10) ? Math.floor((base * (10_000 - RESEARCH_V1.navigationSettlerBps)) / 10_000) : base);
 
 // ---------------------------------------------------------------- addresses

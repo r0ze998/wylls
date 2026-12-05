@@ -401,7 +401,20 @@ fn judge(cx: &Ctx, r: &CqRec) -> Result<(), (&'static str, String)> {
     }
     // 9. Required bells and TooLate.
     let walls = walls_at(&pd, site as usize, b);
-    let required = required_bells(walls, 0).min(u8::MAX as u32) as u8;
+    // Wallcraft (Q-ERA-E-1 (a)): the besieged village's techs in effect
+    // before the declaration (its mask gated by its own faction, the
+    // program's `research_of`), ×1.1 rounded up; a Free City has none.
+    let techs = match (target, before("target_holding")) {
+        (Target::FreeCity, _) => 0,
+        (_, Some((_, th))) if th.len() == H::SIZE => hr::departing_techs(&th, th[H::FACTION]),
+        _ => 0,
+    };
+    let required = permutation_rules::frontier::research::siege_bells(
+        &permutation_rules::frontier::research::RESEARCH_V1,
+        techs,
+        required_bells(walls, 0),
+    )
+    .min(u8::MAX as u32) as u8;
     let from = b + 1;
     let vig = owner.map(|o| o.1);
     let in_time = match vig {

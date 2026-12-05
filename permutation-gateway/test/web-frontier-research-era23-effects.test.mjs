@@ -46,7 +46,7 @@ test('navigation: the settler base 720/720/360/180, then the n-th village\'s sca
   assert.deepEqual(settlerCost(1), [800, 800, 400, 0, 0, 200, 0, 0]);
 });
 
-test('the card says which era-2/3 effects work: the four built here and iron; wallcraft, cartography, fortification wait', () => {
+test('the card says which era-2/3 effects work: the four built here, iron, and since era23-effects-2 wallcraft and cartography; fortification waits', () => {
   const live = R.TECHS.filter(t => t.era > 1 && R.EFFECT_LIVE[t.id]).map(t => t.key).sort();
-  assert.deepEqual(live, ['administration', 'currency', 'iron', 'navigation', 'writing']);
+  assert.deepEqual(live, ['administration', 'cartography', 'currency', 'iron', 'navigation', 'wallcraft', 'writing']);
 });

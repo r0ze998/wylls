@@ -841,7 +841,15 @@ pub(crate) fn declare_siege_as(
         let pd = province.try_borrow_data()?;
         mirror_walls_at(&pd, site, b)?
     };
-    let required = siege::required_bells(walls, 0).min(u8::MAX as u32) as u8;
+    // Wallcraft (Q-ERA-E-1 (a), owner 2026-12-05 16:25): the besieged
+    // village's techs in effect, read once here (the bells are frozen in the
+    // record), ×1.1 rounded up. A Free City has no village and no techs.
+    let techs = if owner.is_some() {
+        hold::research_of(&target_h.try_borrow_data()?)?
+    } else {
+        0
+    };
+    let required = hold::siege_required(techs, siege::required_bells(walls, 0));
     let end_bell = pl.pc.season.end_bell;
     let from = b.checked_add(1).ok_or(OVERFLOW)?;
     let vig = owner.map(|o| o.1);

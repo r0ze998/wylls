@@ -404,6 +404,60 @@ fn g13_cq_declare_siege_on_an_outpost_reserves_a_slot() {
     assert_cq(send_declare(&mut f, &k.x, k.declare_ix()), Cq::SiegeBusy);
 }
 
+/// Wallcraft (Q-ERA-E-1 (a), owner r0ze 2026-12-05 16:25): the besieged
+/// village's techs in effect (its research mask gated by its own faction,
+/// read at the declaration) make the siege need `ceil(bells × 1.1)`: walls
+/// 400 → 36 + 8 = 44 → 49; 0 walls 36 → 40. A mask of another nation (a
+/// village captured since), or a mask without wallcraft, leaves 44. The mask
+/// is crafted (its only writer, WideResearchApply, is absent from S1).
+#[test]
+fn era23_wallcraft_siege_needs_ten_percent_more_bells_rounded_up() {
+    use permutation_rules::frontier::research::{tech, VillageResearch};
+    const WALLCRAFT: u16 = 1 << tech::WALLCRAFT;
+    let required = |walls: u32, mask: Option<VillageResearch>| -> u8 {
+        let mut k = Cast::new();
+        k.c.edit(&k.o.province, |d| {
+            let o = P::site(k.o.site as usize) + SM::WALLS_COMMITTED;
+            d[o..o + 4].copy_from_slice(&walls.to_le_bytes())
+        });
+        if let Some(m) = mask {
+            let o = frontier_abi::v2::layout::player::holding::RSV_1258;
+            k.c.edit(&k.o.holding, |d| d[o..o + 2].copy_from_slice(&m.to_le()));
+        }
+        let l = expect_lands(k.declare(), "declare_on(");
+        let r = k.w.cq_record(&k.c, &k.o.province, k.o.site);
+        assert_eq!(one(&l, CqKind::SIEGE_DECLARED).u8(11), r.required);
+        r.required
+    };
+    // the outpost belongs to V (faction 1)
+    assert_eq!(required(400, None), 44, "no research");
+    assert_eq!(
+        required(400, Some(VillageResearch::new(WALLCRAFT, 1, true))),
+        49
+    );
+    assert_eq!(
+        required(0, Some(VillageResearch::new(WALLCRAFT, 1, true))),
+        40
+    );
+    assert_eq!(
+        required(1_200, Some(VillageResearch::new(WALLCRAFT, 1, true))),
+        66
+    );
+    assert_eq!(
+        required(400, Some(VillageResearch::new(WALLCRAFT, 0, true))),
+        44,
+        "another nation's mask (the village was captured since) counts for nothing"
+    );
+    assert_eq!(
+        required(
+            400,
+            Some(VillageResearch::new(0x0FFF & !WALLCRAFT, 1, true))
+        ),
+        44,
+        "every other tech leaves the bells alone"
+    );
+}
+
 /// §3.4 step 10 / §5.9 "no permissionless freeze" (W2R2-C1): ANY open
 /// ticket (slot 1 included) holds one rent in the escrow, as FileTicket
 /// sizes it, so a reservation made beside a slot-1 ticket tops the escrow up
