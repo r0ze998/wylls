@@ -329,11 +329,11 @@ function fakeDocument() {
   return doc;
 }
 
-/** goalhud.mjs started on the stand-in document, the page world as its world, a phone (≤ 700 px) or a desktop. */
+/** goalhud.mjs started on the stand-in document, the page world as its world, a phone (≤ 759 px) or a desktop. */
 async function goalCard({ narrow = true, language = 'en' } = {}) {
   const frames = [], timers = [];
   let pollFn = null;
-  globalThis.matchMedia = q => ({ matches: narrow && /max-width: 700px/.test(q) });
+  globalThis.matchMedia = q => ({ matches: narrow && /max-width: 759px/.test(q) });
   globalThis.requestAnimationFrame = f => { frames.push(f); return frames.length; };
   globalThis.innerWidth = narrow ? 390 : 1280; globalThis.innerHeight = 844;
   const realInterval = globalThis.setInterval, realTimeout = globalThis.setTimeout;
