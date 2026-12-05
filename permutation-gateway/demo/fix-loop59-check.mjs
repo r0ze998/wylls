@@ -15,7 +15,7 @@
 //   N1  while the notice is up (sampled over 5 s): nothing lies over the race line (centre, left, right) or Show / Fold
 //   N2  the notice is fully reachable: its head and × are the topmost element at their own centres (not under the sheet),
 //       the notices' z above the sheet's, the column ending above the foot (sheet layout: the tabs / village card; wide:
-//       the screen's foot 8 px), and a cut column scrolls inside (a real touch drag) to its last row's View, which is then on top
+//       the screen's foot 8 px), and a cut column scrolls inside (a real touch drag, else a real mouse wheel) to its last row's View, which is then on top
 //   N3  a REAL tap on its × dismisses it; the race line uncovered after
 // Always: no request off the site, no non-GET, no page / console / HTTP error, no signature. Muted (scripts/browser/muted.mjs).
 import { chromium } from 'playwright-core';

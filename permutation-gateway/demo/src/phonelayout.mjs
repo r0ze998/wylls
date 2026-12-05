@@ -448,7 +448,7 @@ export function placeNotices(card, doc = globalThis.document) {
   // (fix-vfl59, Q-VFL59-1 (a), r0ze 2026-12-04 21:13: upright with the drawer closed and the goal card open, the same rule
   //  again — `upCard`: a column too tall for the room between the card and the plate starts under the card, is cut above the
   //  plate and scrolls inside, instead of being lifted over the race line and Fold)
-  // (fix-vfl59v, Q-VFL59V-1 (a) — DRAFT, waits for r0ze's answer: the FOLDED card too — its header and Show; a tall column was
+  // (fix-vfl59v, Q-VFL59V-1 (a) — owner r0ze 2026-12-05 01:27: the FOLDED card too — its header and Show; a tall column was
   //  lifted over the whole folded card at 375x667. `up`, not `open`: the column begins under the folded header instead)
   const upCard = choice !== 'b' && notices && !drawer && upright && up;
   const sheet = choice !== 'b' && notices && (side || upDrawer || upCard);

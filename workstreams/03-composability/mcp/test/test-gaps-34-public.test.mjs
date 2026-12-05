@@ -24,7 +24,7 @@ import { EventEmitter } from 'node:events';
 import { mkdtempSync, readFileSync, readdirSync, unlinkSync, existsSync, writeFileSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { newKey, KeyRing, writeKeyFile } from '../src/api-keys.mjs';
+import { newKey, KeyRing, writeKeyFile, TOKEN } from '../src/api-keys.mjs';
 import { createAudit, RETENTION_CHECK_MS } from '../src/audit.mjs';
 import { applyWorldRecord } from '../src/public-world.mjs';
 import { createPublicMcp, createPublicHandler, PUBLIC_PATH } from '../src/public-mcp.mjs';
@@ -116,7 +116,16 @@ test('P2 key kind / operator through the request handler: a world that is not lo
     const log = lines(audit), text = readFileSync(audit, 'utf8');
     assert.deepEqual(log.map(l => [l.status, l.who.kind, l.outcome ?? null]), [[401, 'none', 'Unauthenticated'], [401, 'none', 'Unauthenticated'], [401, 'none', 'Unauthenticated'], [200, 'key', 'ok'], [401, 'none', 'Unauthenticated']]);
     assert.equal(log[3].who.id, full.entry.id);
-    for (const k of [bare, kindOnly, opOnly, full]) assert.ok(!text.includes(k.token) && !text.includes(k.token.split('_').pop()), 'no key text in the audit log');
+    // (the secret is the token's last 43 base64url characters, read with the server's own TOKEN pattern — base64url has
+    // '_' in its alphabet, so token.split('_').pop() was a 1–3 character tail about 1 run in 20 and could be in the log
+    // by chance: the ③ MCP flake of merge-queue-36 D-1)
+    for (const k of [bare, kindOnly, opOnly, full]) {
+      const secret = TOKEN.exec(k.token)?.[2];
+      assert.equal(secret?.length, 43, 'the token has the server\'s shape');
+      assert.ok(!text.includes(k.token) && !text.includes(secret), 'no key text in the audit log');
+      // (nor any part of it: no 12 characters of the secret in a row — a random 12-character match is ~1e-18 here)
+      for (let i = 0; i + 12 <= secret.length; i++) assert.ok(!text.includes(secret.slice(i, i + 12)), 'no key text in the audit log (a piece of the secret)');
+    }
     // (anonymous reads on: no key reads as anonymous — but a key the world refuses is still refused, never served as anonymous)
     const anon = await start({ record: recordOf(cluster), keys: new KeyRing({ keys: entries }), env: { WYLLS_MCP_PUBLIC_ANONYMOUS: '1' } });
     await served(anon.handler, null, 'anonymous reads on: no key');

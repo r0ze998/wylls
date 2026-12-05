@@ -41,9 +41,10 @@ const CONFIRMING = { en: /its win is being confirmed/, ja: /勝ちを確かめ�
 
 test('fix-loop48 BREAK-2: the turn the player learns its 3rd tech, no rival at 2/3 is "confirming its win" (EN + JA)', () => {
   // the turn before: the player at 2/3, Borealis 2/3 about 6 turns out (loop-play48 game a: "6 turns → 0 in one turn") —
-  // 5 since fix-sci-estimate (to the turn the judge posts, one before the learn's stamp)
+  // 5 since fix-sci-estimate (to the turn the judge posts, one before the learn's stamp); 6 again since Q-VP436-1 (b)
+  // (owner 12-04: the judge compares learn bells — the judged turn is the learn's stamp itself)
   const before = rec({ turn: 132, mine: [60, 80, null, null] });
-  assert.deepEqual([raceModel(before).rival.nation, raceModel(before).rival.path, raceModel(before).rival.left], [1, 'science', 5]);
+  assert.deepEqual([raceModel(before).rival.nation, raceModel(before).rival.path, raceModel(before).rival.left], [1, 'science', 6]);
   // the same turn the player learns its third tech (turn 133): Borealis still knows 2 techs
   const won = rec({ turn: 133, mine: [60, 80, 133, null] });
   assert.equal(H.ownWinReached(won), true);
@@ -339,7 +340,7 @@ test('fix-vfl59 (Q-VFL59-1 (a), r0ze 2026-12-04 21:13): upright with the drawer 
   assert.match(pl, /card open on an upright phone \(fix-vfl59, Q-VFL59-1 \(a\)\)/);
 });
 
-test('fix-vfl59v (Q-VFL59V-1 (a), DRAFT — waits for r0ze): upright, drawer closed, goal card FOLDED: a tall notice begins under the folded card, is cut above the plate and scrolls inside — never over its header or Show', () => {
+test('fix-vfl59v (Q-VFL59V-1 (a), owner 12-05 01:27): upright, drawer closed, goal card FOLDED: a tall notice begins under the folded card, is cut above the plate and scrolls inside — never over its header or Show', () => {
   const pl = src('../demo/src/phonelayout.mjs');
   // the card up (folded or open), not only open; the open card's sizing (choice c) still needs `open`
   assert.match(pl, /const upCard = choice !== 'b' && notices && !drawer && upright && up;/);

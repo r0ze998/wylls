@@ -35,6 +35,12 @@ if (globalThis.document) {
 
 // ㉔-3 関係: the Relations button and card (relhud.mjs) — who is with you, who is against you, what is neutral
 import { startRelationsHud } from './relhud.mjs';
+// recs-a11y (owner Q-LP54-1 (b)): skip links to the goal card and the village tabs, first in the Tab order (skiplinks.mjs)
+import { startSkipLinks } from './skiplinks.mjs';
+if (globalThis.document) {
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => startSkipLinks(document), { once: true });
+  else startSkipLinks(document);
+}
 if (globalThis.document) {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => startRelationsHud(document, { FS: fstate.FS }), { once: true });
   else startRelationsHud(document, { FS: fstate.FS });

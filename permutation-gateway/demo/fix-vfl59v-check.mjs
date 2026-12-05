@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// fix-vfl59v (Q-VFL59V-1, option (a) — DRAFT, waits for r0ze's answer; inbox/2026-12-05-0040-verify-fix-vfl59-questions.md):
+// fix-vfl59v (Q-VFL59V-1, option (a) — answered by r0ze 2026-12-05 01:27; inbox/2026-12-05-0040-verify-fix-vfl59-questions.md):
 // on an UPRIGHT phone (375x667, 390x844) with the drawer CLOSED and the goal card FOLDED (header + "Show" / 「ひらく」 only),
 // a tall stack of warnings was lifted over the whole folded card, "Show" included (verify-fix-vfl59 fold-comb: EN 5 warnings,
 // JA 3 and 5 at 375x667). The rule of #488 (card open) now holds folded too: the column begins under the folded header, is
