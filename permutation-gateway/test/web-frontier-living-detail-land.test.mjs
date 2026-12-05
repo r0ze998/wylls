@@ -1,0 +1,623 @@
+// The living map's detail on the land and on the buildings (permutation-server/web/frontier/living/detail/ground.mjs,
+// town.mjs): what is scattered on which tile, and how finely a building is drawn at a size.
+// Nothing of it stands for a record, so the rule it must keep is the other one: it is left off every tile that carries
+// a picture of something that IS a record, and a tile is the same every time it is drawn.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { RADIUS, hexPoints } from '../../permutation-server/web/map.mjs';
+import { CALM, CELL, CLEAR, CRISP, DRIFT, FLOWERS, INSET, KINDS, LAND_OWNS_LOW, POINTS, SCATTER, SHADE, VARIANTS, clearOf, driftAt, fieldFade, hueAt, inside, landCalm, landDetail, landOver, paintCrops, paintThing, pointTile, scatterOf, setPatchHaze, shadeStep, sheetFor, takesScatter, thickAt } from '../../permutation-server/web/frontier/living/detail/ground.mjs';
+import { ANNEX_YARD, BAY, FURNITURE, MIN_PITCH, STRUCTURE_FROM, TIERS, TOWN_DETAIL, YARD, baysOf, tierOf } from '../../permutation-server/web/frontier/living/detail/town.mjs';
+import { FLATTEN } from '../../permutation-server/web/map.mjs';
+import { VILLAGE } from '../../permutation-server/web/frontier/map/village.mjs';
+import { fieldPlan, paintFields } from '../../permutation-server/web/frontier/map/landuse.mjs';
+
+const tile = (q, r, name, more = {}) => ({ q, r, x: 300 + q * 76 + r * 38, y: 200 + r * 50, name, lv: 3, ...more });
+/**
+ * A tile's things without what lies at the sward's own closer set of places: the sward itself (the ground's own fine
+ * marks) and the flowers the core of a patch sows there (both held in web-frontier-living-flora.test.mjs).
+ */
+const thingsOf = (t, o) => scatterOf(t, o).filter(it => it.kind !== SCATTER[t.name]?.under?.kind && !it.under);
+
+/**
+ * A context that draws nothing and remembers how far what was drawn reached (in its own units, through the moves and
+ * scalings it was given), and every call by name. Gradients and patterns are things that take stops.
+ */
+function recorder() {
+  const stops = { addColorStop() {} };
+  const rec = { box: [Infinity, Infinity, -Infinity, -Infinity], calls: [], lineWidth: 1, fillStyle: null, strokeStyle: null, globalAlpha: 1, lineCap: 'butt', lineJoin: 'miter', lineDashOffset: 0, fills: [] };
+  let m = [1, 1, 0, 0], path = [];   // (x' = a·x + e, y' = d·y + f: the things turn nothing)
+  const stack = [];
+  const at = (x, y) => [m[0] * x + m[2], m[1] * y + m[3]];
+  const reach = (x, y, hx = 0, hy = 0) => { const [px, py] = at(x, y); path.push([px - hx * Math.abs(m[0]), py - hy * Math.abs(m[1]), px + hx * Math.abs(m[0]), py + hy * Math.abs(m[1])]); };
+  const commit = (grow = 0) => { for (const [x0, y0, x1, y1] of path) { rec.box[0] = Math.min(rec.box[0], x0 - grow); rec.box[1] = Math.min(rec.box[1], y0 - grow); rec.box[2] = Math.max(rec.box[2], x1 + grow); rec.box[3] = Math.max(rec.box[3], y1 + grow); } };
+  const log = (name, fn) => (...a) => { rec.calls.push(name); return fn?.(...a); };
+  Object.assign(rec, {
+    save: log('save', () => { stack.push([...m]); }), restore: log('restore', () => { m = stack.pop() ?? m; }),
+    translate: log('translate', (x, y) => { m = [m[0], m[1], m[2] + m[0] * x, m[3] + m[1] * y]; }),
+    scale: log('scale', (sx, sy) => { m = [m[0] * sx, m[1] * sy, m[2], m[3]]; }),
+    setTransform: log('setTransform', (a, b, c, d, e, f) => { m = [a, d, e, f]; }),
+    beginPath: log('beginPath', () => { path = []; }), closePath: log('closePath'),
+    moveTo: log('moveTo', (x, y) => reach(x, y)), lineTo: log('lineTo', (x, y) => reach(x, y)),
+    quadraticCurveTo: log('quadraticCurveTo', (cx, cy, x, y) => { reach(cx, cy); reach(x, y); }),
+    arc: log('arc', (x, y, r) => reach(x, y, r, r)),
+    ellipse: log('ellipse', (x, y, rx, ry, rot = 0) => reach(x, y, Math.hypot(rx * Math.cos(rot), ry * Math.sin(rot)), Math.hypot(rx * Math.sin(rot), ry * Math.cos(rot)))),
+    rect: log('rect'), clip: log('clip'), setLineDash: log('setLineDash'), drawImage: log('drawImage'),
+    fillRect: log('fillRect', () => { rec.fills.push(rec.fillStyle); }), strokeRect: log('strokeRect'),
+    fill: log('fill', () => { rec.fills.push(rec.fillStyle); commit(0); }),
+    stroke: log('stroke', () => commit((rec.lineWidth / 2) * Math.max(Math.abs(m[0]), Math.abs(m[1])))),
+    createRadialGradient: () => stops, createLinearGradient: () => stops,
+  });
+  return rec;
+}
+
+test('the scatter is left off every tile that carries a picture of a record, and off land the viewer has not painted', () => {
+  assert.equal(takesScatter(tile(0, 0, 'grassland')), true);
+  assert.equal(takesScatter(tile(0, 0, 'water')), true);
+  // (a site that is a village, a camp or a free city: nothing. A site nobody holds takes it round its ring: below)
+  for (const more of [{ site: 3, state: 1 }, { site: 3, state: 2 }, { site: 3, state: 5 }, { river: 5 }, { road: true }, { camp: true }, { relic: {} }, { waystone: {} }, { cloud: true }, { centre: true, ring: 1 }]) {
+    assert.equal(takesScatter(tile(0, 0, 'grassland', more)), false, JSON.stringify(more));
+  }
+  const vacant = tile(2, 2, 'grassland', { site: 3 });
+  assert.equal(takesScatter(vacant), true);
+  const round = scatterOf(vacant);
+  // (the sward only — the ground's own fine marks —, and it keeps the ring of stones clear. No thing lies on such a
+  // tile: between the ring's hole and the clear band of a border only a strip along the tile's edge was left, and
+  // the sprigs in it were a row — "planted hedgerows", the fifth check of the photographs)
+  assert.ok(round.length >= 4, `${round.length} marks of the sward round a site nobody holds`);
+  for (const it of round) assert.ok(Math.hypot(it.x - vacant.x, (it.y - vacant.y) / FLATTEN) >= CLEAR.site * RADIUS - 1e-9, 'its ring of stones is kept clear');
+  assert.equal(thingsOf(vacant).length, 0, 'no thing on a site nobody holds');
+  assert.ok(thingsOf(tile(2, 2, 'grassland')).length > 0, 'the same tile without a site has its things');
+  // not surveyed (the chart): nothing. The fringe of the survey is painted land that fades into the chart's paper:
+  // nothing there either (a tuft on it stood on the paper: the second and the third check of the photographs)
+  assert.equal(takesScatter(tile(0, 0, 'plains', { lv: 1 })), false);
+  assert.equal(takesScatter(tile(0, 0, 'plains', { lv: 1, fringe: true })), false);
+  // a tile whose land is worked (a field, a yard, a quarry, a mine) has that picture and no scatter
+  const worked = tile(1, 0, 'plains');
+  assert.equal(takesScatter(worked, new Set([worked])), false);
+  assert.equal(takesScatter(tile(2, 0, 'plains'), new Set([worked])), true);
+  // a kind of land the scatter does not know
+  assert.equal(takesScatter(tile(0, 0, 'lava')), false);
+  assert.equal(takesScatter(null), false);
+});
+
+test('a tile\'s scatter is the same every time, lies inside its hex clear of the edge, and is of its kind of land', () => {
+  for (const name of Object.keys(SCATTER)) {
+    // (a mix names `flowers`; the place's own colour says which flower. A land's patches are of its kinds too)
+    const kinds = new Set([...SCATTER[name].mix, ...(SCATTER[name].patches ?? [])].flatMap(m => (m[0] === 'flowers' ? FLOWERS : [m[0]])));
+    if (SCATTER[name].under) kinds.add(SCATTER[name].under.kind);
+    let all = 0;
+    // (a patch of the country: a tile where the land is sown thin has few things, and the patch as a whole has many)
+    for (let q = 2; q <= 6; q++) for (let r = -5; r <= -1; r++) {
+      const t = tile(q, r, name), a = scatterOf(t), b = scatterOf(t), main = thingsOf(t);
+      assert.deepEqual(a, b, name);
+      all += main.length;
+      const hex = hexPoints(t.x, t.y, INSET * 0.98);
+      for (const it of a) {
+        assert.ok(inside(hex, it.x, it.y), `${name}: a thing outside its hex`);
+        assert.ok(kinds.has(it.kind), `${name}: ${it.kind}`);
+        assert.ok(Number.isInteger(it.v) && it.v >= 0 && it.v < VARIANTS, `${name}: picture ${it.v}`);
+      }
+      // no two nearer than the kind's spacing; laid from the back of the picture to the front
+      for (let i = 0; i < main.length; i++) for (let j = i + 1; j < main.length; j++) assert.ok(Math.hypot(main[i].x - main[j].x, main[i].y - main[j].y) >= SCATTER[name].r - 1e-9);
+      for (let i = 1; i < a.length; i++) assert.ok(a[i].y >= a[i - 1].y);
+    }
+    // (water has few: its glints are its own art's, and only lily pads are laid on it)
+    assert.ok(all >= (name === 'water' ? 8 : 50), `${name}: ${all} things on 25 tiles`);
+  }
+  // two tiles of one kind are not the same meadow, nor a tile and its mirror across the board
+  const at = (q, r) => scatterOf(tile(q, r, 'grassland')).map(it => [Math.round(it.x - tile(q, r, 'grassland').x), Math.round(it.y - tile(q, r, 'grassland').y), it.kind]);
+  assert.notDeepEqual(at(2, 1), at(3, 1));
+  assert.notDeepEqual(at(2, -5), at(-2, 5));
+  // every share of a mix adds up to one
+  for (const [name, S] of Object.entries(SCATTER)) assert.ok(Math.abs(S.mix.reduce((s, m) => s + m[1], 0) - 1) < 1e-9, name);
+});
+
+test('the places are the world\'s, not a hex\'s: one set repeated without a seam, so the scatter runs over a hex\'s edge and draws no grid', () => {
+  // the set: no two places nearer than the spacing, across the square's own edges too; the same every time
+  for (const r of [6, 7.2, 13]) {
+    const T = pointTile(r), n = T.pts.length / 2, S = POINTS.size;
+    assert.equal(pointTile(r), T, 'kept');
+    assert.ok(n * r * r / (S * S) > 0.5, `${n} places at a spacing of ${r}: the square is full`);
+    let min = Infinity;
+    for (let i = 0; i < n; i++) {
+      assert.ok(T.pts[i * 2] >= 0 && T.pts[i * 2] < S && T.pts[i * 2 + 1] >= 0 && T.pts[i * 2 + 1] < S);
+      for (let j = i + 1; j < n; j++) {
+        let dx = Math.abs(T.pts[i * 2] - T.pts[j * 2]), dy = Math.abs(T.pts[i * 2 + 1] - T.pts[j * 2 + 1]);
+        if (dx > S / 2) dx = S - dx;
+        if (dy > S / 2) dy = S - dy;
+        min = Math.min(min, Math.hypot(dx, dy));
+      }
+    }
+    assert.ok(min >= r - 1e-4, `two places ${min} apart at a spacing of ${r}`);
+    assert.equal(T.buckets.reduce((s, b) => s + b.length, 0), n, 'every place is found through one bucket');
+  }
+  // two meadows side by side: their things keep the spacing across the edge between them, and things stand right
+  // up to that edge (no bare band along it)
+  let across = Infinity, atEdge = 0;
+  for (let q = -5; q <= 5; q++) for (let r = -5; r <= 5; r++) {
+    const a = tile(q, r, 'grassland'), A = thingsOf(a), B = thingsOf(tile(q + 1, r, 'grassland'));
+    for (const p of A) { if (a.x + (RADIUS * Math.sqrt(3)) / 2 - p.x < 3) atEdge++; for (const o of B) across = Math.min(across, Math.hypot(p.x - o.x, p.y - o.y)); }
+  }
+  assert.ok(across >= SCATTER.grassland.r - 1e-4, `two things of neighbouring tiles ${across} apart`);
+  assert.ok(atEdge > 20, `${atEdge} things within three px of the edge to the next tile`);
+  assert.ok(INSET < 2, 'a thing may stand a pixel or two from its hex\'s edge');
+});
+
+test('where the scatter keeps clear: a border\'s line, the shore, the rim of what is painted', () => {
+  const t = { ...tile(0, 0, 'plains'), wash: { edges: [1, 0, 0, 0, 0, 0] } };
+  // (the six ways out: [0, −1], [−1, 0], [−1, 1], [0, 1], [1, 0], [1, −1])
+  const nameAt = (q, r) => (q === 1 && r === 0 ? 'water' : q === -1 && r === 0 ? 'cloud' : 'plains'), paints = (q, r) => !(q === 0 && r === 1);
+  const clear = clearOf(t, nameAt, paints);
+  assert.deepEqual(clear.map(c => +(c / RADIUS).toFixed(4)), [CLEAR.border, CLEAR.rim, 0, CLEAR.rim, CLEAR.shore, 0]);
+  assert.ok(CLEAR.rim > CLEAR.shore && CLEAR.shore > CLEAR.border && CLEAR.border * RADIUS > INSET);
+  // nothing known about the land around (no names, everything painted): no edge asks for more
+  assert.deepEqual(clearOf(tile(0, 0, 'plains')), [0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(clearOf(tile(0, 0, 'water'), () => 'cloud', () => false), [0, 0, 0, 0, 0, 0], 'water keeps off its coast in its own way');
+  // the things keep that far from those edges, measured on the board before its flattening
+  const away = [[0, -1], [-1, 0], [-1, 1], [0, 1], [1, 0], [1, -1]].map(([dq, dr]) => { const x = Math.sqrt(3) * (dq + dr / 2), y = 1.5 * dr, d = Math.hypot(x, y); return [x / d, y / d]; });
+  const apothem = (RADIUS * Math.sqrt(3)) / 2;
+  let kept = 0, open = 0;
+  for (let q = -4; q <= 4; q++) for (let r = -4; r <= 4; r++) {
+    const u = tile(q, r, 'plains'), all = scatterOf(u), some = scatterOf(u, { clear });
+    assert.ok(some.length <= all.length);
+    for (const it of some) away.forEach(([ax, ay], e) => { const d = apothem - ((it.x - u.x) * ax + ((it.y - u.y) / FLATTEN) * ay); assert.ok(d >= clear[e] - 1e-9, `a thing ${d.toFixed(2)} px from an edge that asks for ${clear[e].toFixed(2)}`); });
+    kept += some.length; open += all.length;
+  }
+  assert.ok(kept < open && kept > open * 0.4, `${kept} of ${open} things are left`);
+});
+
+test('the sprite\'s own small marks are painted out of a meadow\'s and a plain\'s face only, and a site\'s cleared ground is left as it is', () => {
+  const had = globalThis.OffscreenCanvas, made = [];
+  globalThis.OffscreenCanvas = class { constructor(w, h) { this.width = w; this.height = h; this.g = recorder(); made.push(this); } getContext() { return this.g; } };
+  try {
+    const at = land => ({ w: 176, h: 208, cx: 88, cy: 110, k: 2, land });
+    // other lands: the sprite as it is (a hill's sprite is its mounds; the water's marks are its glints)
+    for (const land of ['hills', 'water', 'forest', 'mountain', undefined]) assert.equal(landCalm({}, at(land)), null, String(land));
+    assert.equal(landCalm(null, at('grassland')), null);
+    assert.equal(landCalm({}, { ...at('grassland'), w: 0 }), null);
+    assert.deepEqual([...CALM.lands], ['grassland', 'plains']);
+    // a meadow: a canvas of the sprite's size — the sprite, then its face reduced and enlarged again, laid back inside the face
+    const img = {}, calm = landCalm(img, at('grassland'));
+    assert.ok(calm && calm.width === 176 && calm.height === 208);
+    assert.equal(landCalm(img, at('grassland')), calm, 'kept by the sprite');
+    const small = made.find(c => c !== calm && c.width < 40);
+    assert.ok(small && small.width === Math.ceil(176 / Math.round(CALM.by * 2)), 'reduced to a px for every CALM.by world px');
+    assert.ok(small.g.calls.includes('clip') && small.g.calls.includes('drawImage'), 'only the face feeds the reduction');
+    assert.equal(calm.g.calls.filter(n => n === 'drawImage').length, 2);
+    assert.ok(calm.g.calls.indexOf('clip') > calm.g.calls.indexOf('drawImage'), 'the sprite first, then the calm face inside a clip');
+    assert.equal(calm.g.calls.filter(n => n === 'save').length, calm.g.calls.filter(n => n === 'restore').length);
+    // a site: another picture of the same sprite, with a round hole about its middle
+    const holed = landCalm(img, at('plains'), 27);
+    assert.ok(holed && holed !== calm);
+    assert.ok(holed.g.calls.includes('ellipse'), 'the hole is cut out of what is laid back');
+    assert.ok(!calm.g.calls.includes('ellipse'));
+    assert.equal(landCalm(img, at('plains'), 27), holed);
+  } finally {
+    if (had === undefined) delete globalThis.OffscreenCanvas; else globalThis.OffscreenCanvas = had;
+  }
+});
+
+test('water keeps what floats on it off its coast, and has no glints laid on it: its own art has them', () => {
+  let open = 0, coast = 0;
+  for (let q = -6; q <= 6; q++) for (let r = -6; r <= 6; r++) {
+    const t = tile(q, r, 'water'), far = scatterOf(t, { open: () => true }), near = scatterOf(t, { open: (dq, dr) => !(dq === 1 && dr === 0) });
+    open += far.length; coast += near.length;
+    const reach = Math.max(0, ...near.map(it => Math.hypot(it.x - t.x, it.y - t.y)));
+    assert.ok(reach < RADIUS * 0.6, `a thing ${reach} px from the middle of a coastal tile`);
+    for (const it of far) assert.equal(it.kind, 'pad');
+  }
+  assert.ok(open > coast * 2, `${open} things on open water, ${coast} on as much coastal water`);
+  // few: a lake is water, not a pond of leaves
+  assert.ok(open / 169 < 2.5, `${(open / 169).toFixed(1)} a tile`);
+  assert.ok(!KINDS.includes('ripple'));
+});
+
+test('the land is sown in patches: thick here and thin there, each kind in drifts, a stone anywhere, flowers of one colour together', () => {
+  // the two slow fields: inside 0..1, the same every time, slow (a step of a few px changes little), and spread
+  // evenly (a share of a mix is that share of the land)
+  let below = 0, bare = 0, n = 0, step = 0;
+  for (let x = -600; x < 600; x += 13) for (let y = -400; y < 400; y += 17) {
+    const a = thickAt(x, y), d = driftAt(x, y);
+    assert.ok(a >= 0 && a <= 1 && d >= 0 && d < 1);
+    assert.equal(a, thickAt(x, y)); assert.equal(d, driftAt(x, y));
+    step += Math.abs(driftAt(x + 3, y) - d); below += d < 0.2 ? 1 : 0; bare += a < 0.25 ? 1 : 0; n++;
+  }
+  assert.ok(step / n < 0.08, `the drift changes ${(step / n).toFixed(3)} in three px`);
+  assert.ok(Math.abs(below / n - 0.2) < 0.06, `${(below / n).toFixed(3)} of the land lies under a fifth`);
+  assert.ok(Math.abs(bare / n - 0.25) < 0.07, `${(bare / n).toFixed(3)} of the land is sown thinner than a quarter`);
+  assert.ok(DRIFT.thin > 0 && DRIFT.thin < 0.2 && DRIFT.thin + DRIFT.span > 1, 'bare ground between the drifts');
+  assert.ok(DRIFT.near > DRIFT.wide && DRIFT.share > 0 && DRIFT.share < 0.5, 'the near noise has the larger say: two or three drifts to a hex');
+  // a meadow: its tiles are not all as full as one another, and a flower's nearest neighbour is far more often a
+  // flower than flowers are common; a stone's is seldom a stone
+  const isFlower = k => FLOWERS.includes(k), kindOf = it => (isFlower(it.kind) ? 'flowers' : it.kind);
+  const counts = [], near = { flowers: [0, 0], stone: [0, 0] }, share = { flowers: 0, stone: 0 };
+  let things = 0, sameHue = 0, pairs = 0;
+  for (let q = -8; q <= 8; q++) for (let r = -8; r <= 8; r++) {
+    const list = thingsOf(tile(q, r, 'grassland'));
+    counts.push(list.length); things += list.length;
+    list.forEach((it, i) => {
+      if (isFlower(it.kind)) assert.equal(FLOWERS.indexOf(it.kind), hueAt(it.x, it.y), 'a flower is of the colour that grows where it stands');
+      const kind = kindOf(it);
+      if (!(kind in near)) return;
+      share[kind]++;
+      let best = null, d0 = Infinity;
+      list.forEach((o, j) => { const d = Math.hypot(o.x - it.x, o.y - it.y); if (j !== i && d < d0) { d0 = d; best = o; } });
+      if (!best) return;
+      near[kind][0] += kindOf(best) === kind ? 1 : 0; near[kind][1]++;
+      if (kind === 'flowers' && isFlower(best.kind)) { pairs++; sameHue += best.kind === it.kind ? 1 : 0; }
+    });
+  }
+  counts.sort((a, b) => a - b);
+  assert.ok(counts[Math.floor(counts.length * 0.9)] >= counts[Math.floor(counts.length * 0.1)] * 2, `the fullest tiles ${counts[Math.floor(counts.length * 0.9)]}, the barest ${counts[Math.floor(counts.length * 0.1)]}`);
+  const of = k => near[k][0] / near[k][1], common = k => share[k] / things;
+  assert.ok(of('flowers') > common('flowers') * 2, `a flower's neighbour is a flower ${of('flowers').toFixed(2)} of the time; flowers are ${common('flowers').toFixed(2)} of the things`);
+  assert.ok(of('stone') < 0.2, `a stone's neighbour is a stone ${of('stone').toFixed(2)} of the time`);
+  assert.ok(sameHue / pairs > 0.7, `${(sameHue / pairs).toFixed(2)} of neighbouring flowers are of one colour`);
+  // what lies singly is marked so in a mix, and is a stone or a fallen trunk
+  for (const S of Object.values(SCATTER)) for (const [kind, , how] of S.mix) { if (how !== undefined) { assert.equal(how, 'even'); assert.ok(['stone', 'sandstone', 'log'].includes(kind), kind); } }
+});
+
+test('a thing in shade is drawn darker: the step of shade is read from the ground under it, against its land\'s usual ground', () => {
+  assert.deepEqual([1.2, 1, SHADE.under[0], SHADE.under[0] - 0.01, SHADE.under[1], SHADE.under[1] - 0.01, 0.2].map(shadeStep), [0, 0, 0, 1, 1, 2, 2]);
+  assert.equal(SHADE.dark[0], 0);
+  assert.ok(SHADE.dark[1] > 0 && SHADE.dark[2] > SHADE.dark[1] && SHADE.dark[2] < 0.5);
+  assert.equal(LAND_OWNS_LOW, true);
+  const had = globalThis.OffscreenCanvas;
+  globalThis.OffscreenCanvas = class { constructor(w, h) { this.width = w; this.height = h; } getContext() { return recorder(); } };
+  try {
+    // the sheets: one a step, the same cells; the dark ones are copies with the shade laid over what is drawn
+    const lit = sheetFor(2, 0), dim = sheetFor(2, 1), dark = sheetFor(2, 2);
+    assert.ok(lit && dim && dark && lit.cv !== dim.cv && dim.cv !== dark.cv);
+    assert.equal(dim.rows, lit.rows); assert.equal(dark.rows, lit.rows);
+    assert.equal(sheetFor(2, 1), dim, 'kept');
+    // a province's bitmap: bright ground, and a strip of deep shade down the right of the tile (a plain: no flowers
+    // grow on it, and a flower in deep shade is not laid at all — below)
+    const t = tile(7, 7, 'plains'), edge = t.x + 14, drawn = [];
+    const ctx = {
+      canvas: { width: 4000, height: 3000 }, globalAlpha: 1,
+      save() {}, restore() {}, setTransform() {}, ellipse() {},
+      getTransform: () => ({ a: 2, b: 0, c: 0, d: 2, e: 0, f: 0 }),
+      getImageData: (x0, y0, w, h) => { const data = new Uint8ClampedArray(w * h * 4); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const v = (x0 + i) / 2 > edge ? 80 : 200, o = (j * w + i) * 4; data[o] = data[o + 1] = data[o + 2] = v; data[o + 3] = 255; } return { data }; },
+      drawImage: (...a) => drawn.push(a),
+    };
+    // (the tile among plains on every side, for the list and for the passes alike: a patch of dry grass runs on over
+    // an edge beyond which the land is the tile's own kind and thins toward any other, so a tile's list is the list
+    // of the tile with those neighbours)
+    const things = scatterOf(t), among = () => 'plains';
+    assert.equal(landDetail(ctx, [t], { kept: true, nameAt: among }), things.length);
+    let inShade = 0;
+    drawn.forEach(([cv], i) => {
+      const x = things[i].x;
+      if (x > edge + 3) { assert.equal(cv, dark.cv, `a thing ${(x - edge).toFixed(1)} px into the shade`); inShade++; } else if (x < edge - 3) assert.equal(cv, lit.cv, `a thing ${(edge - x).toFixed(1)} px out of it`);
+    });
+    assert.ok(inShade >= 2, `${inShade} things stand in the strip`);
+    // the second pass lays them from the same sheets' finer selves: what was dark in the bitmap is dark over it
+    const over = [];
+    const top = { canvas: { width: 1200, height: 800 }, getTransform: () => ({ a: 4.4, b: 0, c: 0, d: 4.4, e: 600 - t.x * 4.4, f: 400 - t.y * 4.4 }), save() {}, restore() {}, setTransform() {}, drawImage: (...a) => over.push(a) };
+    assert.equal(landOver(top, [t], { made: 2, nameAt: among }), things.length);
+    over.forEach(([cv], i) => { if (things[i].x > edge + 3) assert.equal(cv, sheetFor(4.4, 2).cv); else if (things[i].x < edge - 3) assert.equal(cv, sheetFor(4.4, 0).cv); });
+    // a bitmap that is painted with every frame is not read: nothing changes
+    const t2 = tile(9, 7, 'plains'), plainDrawn = [];
+    landDetail({ ...ctx, drawImage: (...a) => plainDrawn.push(a), getImageData() { throw new Error('read'); } }, [t2], {});
+    assert.ok(plainDrawn.length > 0 && plainDrawn.every(([cv]) => cv === lit.cv));
+    // no flower in deep shade: on a meadow with a strip of deep shade down its right, the flowers in the strip are left out
+    let meadow = null;
+    for (let q = 20; q < 400 && !meadow; q++) { const m = tile(q, 3, 'grassland'), list = scatterOf(m); if (list.some(it => FLOWERS.includes(it.kind) && it.x > m.x + 17) && list.filter(it => it.x < m.x + 11).length > list.length * 0.65) meadow = m; }
+    assert.ok(meadow, 'a meadow with a flower near its right edge');
+    const all = scatterOf(meadow), laid = [];
+    // (the meadow in the middle of its bitmap, wherever on the board it was found)
+    const e = 600 - meadow.x * 2, f = 400 - meadow.y * 2;
+    const shady = { ...ctx, canvas: { width: 1200, height: 800 }, getTransform: () => ({ a: 2, b: 0, c: 0, d: 2, e, f }), drawImage: (...a) => laid.push(a), getImageData: (x0, y0, w, h) => { const data = new Uint8ClampedArray(w * h * 4); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const v = (x0 + i - e) / 2 > meadow.x + 14 ? 60 : 200, o = (j * w + i) * 4; data[o] = data[o + 1] = data[o + 2] = v; data[o + 3] = 255; } return { data }; } };
+    const count = landDetail(shady, [meadow], { kept: true, nameAt: () => 'grassland' }), gone = all.filter(it => FLOWERS.includes(it.kind) && it.x > meadow.x + 17).length;
+    assert.ok(gone >= 1 && count <= all.length - gone && count >= all.length - all.filter(it => FLOWERS.includes(it.kind)).length, `${count} of ${all.length} things laid, ${gone} flowers in the dark`);
+  } finally {
+    if (had === undefined) delete globalThis.OffscreenCanvas; else globalThis.OffscreenCanvas = had;
+  }
+});
+
+test('the land\'s detail draws nothing through a context that cannot say its scale, and nothing on an empty list', () => {
+  assert.equal(landDetail(null, [tile(0, 0, 'grassland')]), 0);
+  assert.equal(landDetail({ save() {} }, [tile(0, 0, 'grassland')]), 0);
+  assert.equal(landDetail({ save() {}, getTransform: () => ({ a: 2, b: 0 }) }, []), 0);
+});
+
+test('a patch does not run on toward a site nobody holds: it thins toward that edge as toward a village\'s', () => {
+  const had = globalThis.OffscreenCanvas;
+  globalThis.OffscreenCanvas = class { constructor(w, h) { this.width = w; this.height = h; } getContext() { return recorder(); } };
+  try {
+    const id = (q, r) => `${q},${r}`, WAYS = [[0, -1], [-1, 0], [-1, 1], [0, 1], [1, 0], [1, -1]];
+    // a country of meadow — the board as the map tells it to the detail —, and the same with some hexes changed
+    const country = (changed = new Map()) => {
+      const all = new Map();
+      for (let q = -9; q <= 9; q++) for (let r = -9; r <= 9; r++) all.set(id(q, r), tile(q, r, 'grassland', changed.get(id(q, r)) ?? {}));
+      return { all, o: { nameAt: (q, r) => all.get(id(q, r))?.name ?? null, tileAt: (q, r) => all.get(id(q, r)) ?? null } };
+    };
+    // what is laid on one tile of a country, kind by kind in the order it is laid (a copy a thing: its row on the sheet says its kind)
+    const sheet = sheetFor(2), kindAt = new Map(sheet.rows.map((row, k) => [row.y, KINDS[k]]));
+    const laid = (W, q, r) => {
+      const drawn = [];
+      const n = landDetail({ canvas: { width: 4000, height: 3000 }, globalAlpha: 1, save() {}, restore() {}, setTransform() {}, ellipse() {}, getTransform: () => ({ a: 2, b: 0, c: 0, d: 2, e: 0, f: 0 }), drawImage: (...a) => drawn.push(kindAt.get(a[2])) }, [W.all.get(id(q, r))], W.o);
+      assert.equal(n, drawn.length);
+      return drawn;
+    };
+    // what a tile's list is to be: its own scatter, a patch running on over the edges beyond which the hex carries
+    // what a patch sows — meadow that is no site, held or not
+    const want = (W, q, r) => scatterOf(W.all.get(id(q, r)), { same: e => { const nb = W.all.get(id(q + WAYS[e][0], r + WAYS[e][1])); return !!nb && nb.site === undefined; } });
+    const kinds = list => list.map(it => it.kind), sown = list => list.filter(it => it.haze).length;
+    const plain = country();
+    let tried = 0, full = 0, thinned = 0;
+    for (let q = -5; q <= 5 && tried < 5; q++) for (let r = -5; r <= 5 && tried < 5; r++) {
+      const among = want(plain, q, r);
+      if (sown(among) < 12) continue;
+      tried++;
+      assert.deepEqual(laid(plain, q, r), kinds(among));
+      // four of the hexes round it are sites nobody holds — their tiles take the sward and no thing —: the patch
+      // thins toward those edges and is laid thinner, as it is where they are four villages. (Counted as land a
+      // patch runs on over, it ran to a site's edge at its full and stopped there: the flower tile beside a keep)
+      const four = [0, 1, 2, 3].map(e => id(q + WAYS[e][0], r + WAYS[e][1]));
+      const sites = country(new Map(four.map((k, i) => [k, { site: 3 + i }]))), left = want(sites, q, r);
+      assert.deepEqual(laid(sites, q, r), kinds(left));
+      assert.deepEqual(laid(country(new Map(four.map((k, i) => [k, { site: 3 + i, state: 1 }]))), q, r), kinds(left));
+      full += sown(among); thinned += sown(left);
+      // all six of them: no patch is laid on the hex at all
+      const ringed = country(new Map(WAYS.map(([dq, dr], i) => [id(q + dq, r + dr), { site: 3 + i }])));
+      assert.equal(sown(want(ringed, q, r)), 0);
+      assert.deepEqual(laid(ringed, q, r), kinds(want(ringed, q, r)));
+    }
+    assert.ok(tried >= 3, `${tried} tiles in a patch`);
+    assert.ok(thinned < full * 0.7, `${thinned} of ${full} things of a patch are left where four of the hexes round the tile are sites nobody holds`);
+  } finally {
+    if (had === undefined) delete globalThis.OffscreenCanvas; else globalThis.OffscreenCanvas = had;
+  }
+});
+
+test('the patches\' own tone is left out unless it is asked for', () => {
+  const had = globalThis.OffscreenCanvas;
+  globalThis.OffscreenCanvas = class { constructor(w, h) { this.width = w; this.height = h; } getContext() { return recorder(); } };
+  try {
+    // a tile of meadow with things a patch has sown, among meadow on every side
+    let t = null, sown = 0;
+    for (let q = -6; q <= 6 && !t; q++) for (let r = -6; r <= 6 && !t; r++) { const m = tile(q, r, 'grassland'), n = scatterOf(m).filter(it => it.haze).length; if (n >= 6) { t = m; sown = n; } }
+    assert.ok(t, 'a tile in a patch');
+    // (the tone is a round dab under each thing a patch has sown: the only arcs drawn into the bitmap itself)
+    const dabs = () => {
+      let arcs = 0;
+      landDetail({ canvas: { width: 4000, height: 3000 }, globalAlpha: 1, save() {}, restore() {}, setTransform() {}, ellipse() {}, translate() {}, scale() {}, beginPath() {}, fill() {}, arc: () => { arcs++; }, createRadialGradient: () => ({ addColorStop() {} }), getTransform: () => ({ a: 2, b: 0, c: 0, d: 2, e: 0, f: 0 }), drawImage() {} }, [t], { nameAt: () => 'grassland' });
+      return arcs;
+    };
+    assert.equal(dabs(), 0, 'no tone under a patch: its flowers are seen by themselves');
+    setPatchHaze(true);
+    try { assert.equal(dabs(), sown); } finally { setPatchHaze(false); }
+    assert.equal(dabs(), 0);
+    // (anything but a plain yes leaves it out)
+    setPatchHaze(); assert.equal(dabs(), 0);
+    setPatchHaze(1); assert.equal(dabs(), 0);
+  } finally {
+    setPatchHaze(false);
+    if (had === undefined) delete globalThis.OffscreenCanvas; else globalThis.OffscreenCanvas = had;
+  }
+});
+
+test('every picture of every kind of thing keeps inside its kind\'s cell, and is the same picture whoever draws it', () => {
+  assert.deepEqual([...KINDS].sort(), Object.keys(CELL).sort());
+  // every kind a land scatters has its pictures (`flowers`: one kind a colour)
+  for (const S of Object.values(SCATTER)) for (const [kind] of S.mix) assert.ok(kind === 'flowers' || KINDS.includes(kind), kind);
+  for (const f of FLOWERS) assert.ok(KINDS.includes(f), f);
+  assert.equal(FLOWERS.length, 5);
+  for (const kind of KINDS) for (let v = 0; v < VARIANTS; v++) {
+    const a = recorder(), b = recorder();
+    assert.equal(paintThing(a, kind, v, 0, 0), true);
+    paintThing(b, kind, v, 0, 0);
+    assert.deepEqual(a.calls, b.calls, `${kind} ${v}`);
+    assert.deepEqual(a.box, b.box, `${kind} ${v}`);
+    const [l, u, r, d] = CELL[kind], [x0, y0, x1, y1] = a.box;
+    assert.ok(x0 >= -l && y0 >= -u && x1 <= r && y1 <= d, `${kind} ${v}: reaches ${[x0, y0, x1, y1].map(n => n.toFixed(2))} outside ${[-l, -u, r, d]}`);
+    // (and a cell is not much larger than its largest picture needs: a sheet is not made of air)
+  }
+  for (const kind of KINDS) {
+    const reach = [0, 0, 0, 0];
+    for (let v = 0; v < VARIANTS; v++) { const a = recorder(); paintThing(a, kind, v, 0, 0); reach[0] = Math.max(reach[0], -a.box[0]); reach[1] = Math.max(reach[1], -a.box[1]); reach[2] = Math.max(reach[2], a.box[2]); reach[3] = Math.max(reach[3], a.box[3]); }
+    CELL[kind].forEach((c, i) => assert.ok(c - reach[i] >= 0.3 && c - reach[i] < 1.2, `${kind}: its cell is ${(c - reach[i]).toFixed(2)} px wider than its pictures on side ${i}`));
+  }
+  // moved, the same picture moved; a kind that is not one draws nothing
+  const a = recorder(), b = recorder();
+  paintThing(a, 'bush', 3, 0, 0); paintThing(b, 'bush', 3, 40, -12);
+  b.box.forEach((n, i) => assert.ok(Math.abs(n - a.box[i] - (i % 2 ? -12 : 40)) < 1e-6));
+  assert.equal(paintThing(recorder(), 'dragon', 0, 0, 0), false);
+  assert.equal(paintThing(null, 'tuft', 0, 0, 0), false);
+});
+
+test('the second pass lays one copy a thing at whole pixels, only where the bitmap under it is coarser than the picture, and only on land in sight', () => {
+  // (a spare canvas for the sheet of pictures: a recorder, as a page's would be)
+  const had = globalThis.OffscreenCanvas;
+  globalThis.OffscreenCanvas = class { constructor(w, h) { this.width = w; this.height = h; } getContext() { return recorder(); } };
+  try {
+    const tiles = [tile(0, 0, 'grassland'), tile(1, 0, 'grassland', { lv: 2 }), tile(0, 1, 'plains', { fringe: true, lv: 1 }), tile(1, 1, 'hills', { site: 2, state: 1 }), tile(30, 30, 'grassland')];
+    const ctxAt = (res, more = {}) => {
+      const drawn = [];
+      return { drawn, canvas: { width: 1200, height: 800 }, getTransform: () => ({ a: res, b: 0, c: 0, d: res, e: 14.5, f: -9.25, ...more }), save() {}, restore() {}, setTransform() {}, drawImage: (...a) => drawn.push(a) };
+    };
+    // the bitmap as fine as the picture: nothing
+    assert.equal(landOver(ctxAt(2), tiles, { made: 2 }), 0);
+    assert.equal(landOver(ctxAt(2 * CRISP.from), tiles, { made: 2 }), 0);
+    // travelling: no new sheet of pictures below CRISP.travel (a zoom on its way); one from there; and a pan at the
+    // fineness of the resting picture, whose sheet is here, is laid as the resting picture was
+    assert.equal(landOver(ctxAt(2.3), tiles, { made: 2, passing: true }), 0);
+    assert.ok(landOver(ctxAt(2 * CRISP.travel + 0.1), tiles, { made: 2, passing: true }) > 0);
+    const rested = landOver(ctxAt(2.3), tiles, { made: 2 });
+    assert.ok(rested > 0);
+    assert.equal(landOver(ctxAt(2.3), tiles, { made: 2, passing: true }), rested);
+    // a turned picture, a context without a canvas: nothing
+    assert.equal(landOver(ctxAt(4.4, { b: 0.2 }), tiles, { made: 2 }), 0);
+    assert.equal(landOver({ ...ctxAt(4.4), canvas: null }, tiles, { made: 2 }), 0);
+    assert.equal(landOver(null, tiles), 0);
+    // at rest, shown more than twice as large as it was made: the things of the one tile in sight, in the picture
+    // (no neighbour's land is known here, so a patch thins toward every edge of the hex: `same` false)
+    const c = ctxAt(4.4), want = scatterOf(tiles[0], { same: () => false }), sheet = sheetFor(4.4);
+    assert.equal(landOver(c, tiles, { made: 2 }), want.length);
+    assert.equal(c.drawn.length, want.length);
+    c.drawn.forEach(([cv, sx, sy, sw, sh, dx, dy, dw, dh], i) => {
+      assert.equal(cv, sheet.cv);
+      assert.ok(Number.isInteger(dx) && Number.isInteger(dy), 'a copy lands on whole pixels');
+      assert.equal(dw, sw); assert.equal(dh, sh);
+      const row = sheet.rows[KINDS.indexOf(want[i].kind)];
+      assert.equal(sy, row.y); assert.equal(sx, want[i].v * row.w);
+      // its foot within half a pixel of where the thing stands
+      assert.ok(Math.abs(dx + row.fx - (want[i].x * 4.4 + 14.5)) <= 0.5 + 1e-9 && Math.abs(dy + row.fy - (want[i].y * 4.4 - 9.25)) <= 0.5 + 1e-9);
+    });
+    // the sheet: a row a kind, a cell a variant, each as large as the kind's cell at that fineness
+    assert.equal(sheet.rows.length, KINDS.length);
+    KINDS.forEach((kind, k) => { const [l, u, r, d] = CELL[kind]; assert.equal(sheet.rows[k].w, Math.ceil((l + r) * 4.4) + 2); assert.equal(sheet.rows[k].h, Math.ceil((u + d) * 4.4) + 2); });
+    assert.equal(sheetFor(4.4), sheet, 'kept');
+    // a tile the caller says is bare (something stands on it that the tile does not carry: a province's keep) has
+    // no scatter; the tiles beside it keep theirs
+    // (the tile to the left: inside this picture, as the first is)
+    const b = ctxAt(4.4), beside = tile(-1, 0, 'grassland'), wantBeside = scatterOf(beside, { same: () => false });
+    assert.ok(wantBeside.length > 0);
+    assert.equal(landOver(b, [tiles[0], beside], { made: 2, bare: t => t === tiles[0] }), wantBeside.length);
+    assert.equal(landOver(ctxAt(4.4), [tiles[0]], { made: 2, bare: () => true }), 0);
+    // a tile of fields in sight has its plants, and no scatter
+    const field = tile(0, 0, 'plains'), use = new Map([['0,0', { list: [{ t: field, kind: 'field', seed: 77 }] }]]);
+    const f = ctxAt(4.4);
+    assert.equal(landOver(f, [field], { made: 2, use }), 1);
+    assert.equal(f.drawn.length, 1);
+    assert.ok(f.drawn[0].slice(1).every(Number.isInteger));
+  } finally {
+    if (had === undefined) delete globalThis.OffscreenCanvas; else globalThis.OffscreenCanvas = had;
+  }
+});
+
+test('the fields are drawn more finely from the plan the map paints them from, and melt into the grass as they do', () => {
+  const a = fieldPlan(100, 60, 4242), b = fieldPlan(100, 60, 4242);
+  assert.equal(a.parcels.length, a.cols * a.rows * 2);
+  assert.deepEqual(a.parcels, b.parcels);
+  assert.deepEqual(a.at(3, 4), b.at(3, 4));
+  assert.ok(a.parcels.every(p => Number.isInteger(p.crop) && p.crop >= 0 && p.crop < 6 && Math.abs(p.x1 - p.x0 - a.W) < 1e-9 && Math.abs(p.y1 - p.y0 - a.D) < 1e-9));
+  assert.notDeepEqual(a.parcels.map(p => p.crop), fieldPlan(100, 60, 4243).parcels.map(p => p.crop));
+  // the map's own painter paints that plan's parcels, in its order
+  const g = recorder();
+  paintFields(g, 100, 60, 4242);
+  const crops = g.fills.filter(c => typeof c === 'string' && c.startsWith('#'));
+  assert.equal(crops.length, a.parcels.length);
+  // (one colour a crop, and no two crops one colour)
+  const colourOf = new Map();
+  a.parcels.forEach((p, i) => { if (colourOf.has(p.crop)) assert.equal(colourOf.get(p.crop), crops[i], `parcel ${i}`); else colourOf.set(p.crop, crops[i]); });
+  assert.equal(new Set(colourOf.values()).size, colourOf.size);
+  // the plants: strokes along the rows; nothing through a context that has no dashes
+  const c = recorder();
+  assert.ok(paintCrops(c, 100, 60, 4242) > 100);
+  assert.ok(c.calls.includes('setLineDash') && c.calls.filter(n => n === 'save').length === c.calls.filter(n => n === 'restore').length);
+  assert.equal(paintCrops({ save() {} }, 100, 60, 4242), 0);
+  // they keep inside the tile's own hex box
+  assert.ok(c.box[0] > 100 - RADIUS * 1.1 && c.box[2] < 100 + RADIUS * 1.1);
+  // and fade where the field does
+  assert.equal(fieldFade(0), 1); assert.equal(fieldFade(0.44), 1); assert.equal(fieldFade(0.8), 0); assert.equal(fieldFade(1.2), 0);
+  assert.ok(fieldFade(0.62) > 0.4 && fieldFade(0.62) < 0.6);
+});
+
+test('a building is drawn more finely the larger it is, and never with a texture finer than three pixels', () => {
+  assert.deepEqual([0, TIERS.dots - 1, TIERS.dots, TIERS.openings, TIERS.courses, TIERS.fine, 999].map(tierOf), [0, 0, 1, 2, 3, 4, 4]);
+  assert.ok(TIERS.dots < TIERS.openings && TIERS.openings < TIERS.courses && TIERS.courses < TIERS.fine);
+  assert.equal(MIN_PITCH, 3);
+  // the sizes of the board (1440 × 900, a screen of ratio 2): a cottage of the viewer's own town has its windows and
+  // its roof in rows at the view the page opens at, its joints at the closest view; another village's has its windows
+  const cottage = u => (0.12 + 0.1) * u, hall = u => (0.3 + 0.16) * u;
+  assert.equal(tierOf(cottage(164)), 2);
+  assert.equal(tierOf(cottage(340)), 3);
+  assert.equal(tierOf(hall(340)), 4);
+  assert.ok(tierOf(hall(92)) >= 2);
+});
+
+test('one opening a bay: a cottage has two bays, a hall three', () => {
+  assert.equal(BAY, 1.15);
+  assert.equal(baysOf(0.24, 0.1), 2);
+  assert.equal(baysOf(0.6, 0.17), 3);
+  assert.equal(baysOf(0.05, 0.2), 1, 'a wall is never without a bay');
+});
+
+test('a yard is furnished, not stocked: only furniture stands in it, inside the ring of its village, off the gate\'s road', () => {
+  // (nothing that is stored, sold or worked with: a village's stores are a record, and none says what lies in its yard)
+  // (no box: a water trough was among them, and read as a chest)
+  assert.deepEqual(Object.keys(FURNITURE).sort(), ['bench', 'bush', 'rail', 'stump']);
+  assert.equal(YARD.length, 4);
+  YARD.forEach((list, tier) => {
+    for (const [kind, gx, gy] of list) {
+      assert.equal(typeof FURNITURE[kind], 'function', kind);
+      assert.ok(Math.hypot(gx, gy) < VILLAGE.ring[tier] * 0.92, `tier ${tier}: ${kind} at ${gx},${gy} outside the ring`);
+      assert.ok(!(Math.abs(gx) < 0.035 && gy > 0.2), `tier ${tier}: ${kind} on the gate road`);
+    }
+  });
+  // beside an annex: a piece of furniture where one belongs, nothing of the trade itself; none by the quarry, the mine, the school
+  for (const [i, it] of Object.entries(ANNEX_YARD)) { assert.equal(typeof FURNITURE[it[0]], 'function', `annex ${i}: ${it[0]}`); assert.ok(Number.isFinite(it[1]) && Number.isFinite(it[2])); }
+  assert.deepEqual(Object.keys(ANNEX_YARD).sort(), ['0', '1', '4']);
+  let added = 0;
+  const K = { P: (gx, gy) => [gx * 300, gy * 200], Q: (gx, gy, a, b, z = 0) => [(gx + (a - b) * 0.5) * 300, (gy + (a + b) * 0.5) * 200 - z * 300], tree() {} };
+  for (let i = 0; i < 7; i++) TOWN_DETAIL.annex(i, { g: recorder(), K, u: 300, lw: 1, gx: 0, gy: 0, add: (gy, fn) => { added++; fn(); } });
+  assert.equal(added, Object.keys(ANNEX_YARD).length);
+  // every piece of furniture draws through the kit and leaves the context as it found it
+  for (const [kind, paint] of Object.entries(FURNITURE)) {
+    const g = recorder(); let trees = 0;
+    paint(g, { ...K, tree: () => { trees++; } }, 300, 1, 0.1, 0.1);
+    assert.ok(kind === 'bush' ? trees === 1 : g.calls.includes('fill'), kind);
+    assert.equal(g.calls.filter(n => n === 'save').length, g.calls.filter(n => n === 'restore').length, kind);
+  }
+});
+
+test('a drum that carries no cone has its courses and nothing else: no slit, no door, no roof\'s rows', () => {
+  const at = { u: 300, lw: 1, bx: 100, by: 200, rr: 40, ry: 24, top: 80, er: 48, h: 0.4, roof: {} };
+  const tower = recorder(), drum = recorder();
+  TOWN_DETAIL.tower(tower, { ...at, cone: 0.22 });
+  TOWN_DETAIL.tower(drum, { ...at, cone: 0 });
+  assert.ok(tower.calls.includes('fillRect') && tower.calls.includes('quadraticCurveTo'), 'a tower has its slit and its door');
+  assert.ok(!drum.calls.includes('fillRect') && !drum.calls.includes('quadraticCurveTo'), 'a footing has neither');
+  assert.ok(drum.calls.includes('ellipse') && drum.calls.filter(n => n === 'ellipse').length < tower.calls.filter(n => n === 'ellipse').length);
+  assert.equal(drum.calls.filter(n => n === 'save').length, drum.calls.filter(n => n === 'restore').length);
+});
+
+test('the watchtower, the palisade and the fort are drawn more finely from the geometry their own painter used, and only what they are made of', () => {
+  const P = (gx, gy, z = 0) => [gx * 300, gy * 200 - z * 300], Q = (a, b, z = 0) => P((a - b) * 0.5, (a + b) * 0.5, z);
+  const of = { tower: { P, legs: [[[0, 0], [2, -200]], [[30, 0], [28, -200]], [[30, 20], [28, -180]], [[0, 20], [2, -180]]], top: 0.78, s: 0.15, r0: 0.2, z0: 0.94, apex: [0, -330] }, palisade: { stakes: [[10, 0, 90, 9], [40, 6, 96, 9], [70, 12, 90, 9]], gate: [100, 20, 140, 28, 100] }, fort: { Q, o: 0.4, h: 0.1 } };
+  for (const [kind, o] of Object.entries(of)) {
+    const g = recorder(), small = recorder();
+    TOWN_DETAIL.structure(kind, g, { u: STRUCTURE_FROM + 100, lw: 2, ...o });
+    assert.ok(g.calls.filter(n => n === 'stroke').length >= 6, `${kind}: ${g.calls.filter(n => n === 'stroke').length} strokes`);
+    assert.equal(g.calls.filter(n => n === 'save').length, g.calls.filter(n => n === 'restore').length, kind);
+    // nothing but strokes, and the studs of a gate's band: no thing is added to a structure
+    assert.ok(!g.calls.includes('ellipse') && !g.calls.includes('rect') && !g.calls.includes('fillRect'), kind);
+    assert.equal(g.calls.includes('arc'), kind === 'palisade', kind);
+    TOWN_DETAIL.structure(kind, small, { u: STRUCTURE_FROM - 1, lw: 1, ...o });
+    assert.equal(small.calls.length, 0, `${kind}: nothing on a thing too small for it`);
+  }
+  // a kind it does not know, a context that cannot draw: nothing, and nothing thrown
+  const g = recorder();
+  TOWN_DETAIL.structure('cart', g, { u: 300, lw: 2 });
+  assert.ok(!g.calls.includes('stroke') && !g.calls.includes('fill'));
+  assert.doesNotThrow(() => TOWN_DETAIL.structure('tower', null, { u: 300, lw: 2, ...of.tower }));
+});
+
+test('a stall\'s counter is bare: its posts and planks are drawn, nothing is laid out on it', () => {
+  const g = recorder();
+  TOWN_DETAIL.stall(g, { u: 300, lw: 1, sx: 100, sy: 100, w: 21, h: 25 });
+  assert.ok(g.calls.includes('stroke'));
+  assert.ok(!g.calls.includes('ellipse') && !g.calls.includes('arc'), 'no baskets');
+  const small = recorder();
+  TOWN_DETAIL.stall(small, { u: 60, lw: 1, sx: 100, sy: 100, w: 4, h: 5 });
+  assert.equal(small.calls.length, 0);
+});
+
+test('the detail names only what the village painter draws, and draws nothing where a thing is too small', () => {
+  // (`begin`, `end`, `shape`, `forms`, `gate`: the nations' ways of building — held in web-frontier-living-styles.test.mjs)
+  assert.deepEqual(Object.keys(TOWN_DETAIL).sort(), ['annex', 'begin', 'end', 'field', 'forms', 'gate', 'ground', 'hay', 'house', 'keep', 'ring', 'shape', 'stall', 'structure', 'tower', 'tree', 'village', 'well']);
+  // a recorder that fails the test if anything is drawn (asking the context how it is scaled draws nothing: a painter
+  // asks, to know a thing's size on screen where it is painted straight onto the board)
+  const quiet = new Proxy({}, { get: (t, k) => (k === 'save' || k === 'restore' ? () => {} : k === 'getTransform' ? () => undefined : () => { throw new Error(`drew ${String(k)}`); }) });
+  const q = (a, b, z) => [a * 10, b * 10 - z * 10];
+  assert.doesNotThrow(() => TOWN_DETAIL.house(quiet, { u: 60, lw: 1, q, gx: 0, gy: 0, ha: 0.12, hb: 0.1, h: 0.1, rh: 0.1, along: 'a', roof: {}, wall: {}, door: true, chimney: false, timber: false, near: [[0, 0], [1, 0], [1, 1], [0, 1]] }));
+  assert.doesNotThrow(() => TOWN_DETAIL.ring(quiet, { u: 40, lw: 1, x: 0, y: 0, rx: 10, ry: 6, hh: 3, s: 0, e: 3, n: 6, back: false, stone: false }));
+  assert.doesNotThrow(() => TOWN_DETAIL.ground(quiet, { u: 40, x: 0, y: 0, r: 0.78, paths: [1.57], F: 0.6 }));
+  let added = 0;
+  TOWN_DETAIL.village({ g: quiet, K: {}, u: 60, lw: 1, add: () => { added++; }, tier: 1 });
+  assert.equal(added, 0, 'no yard things on a village drawn small');
+  TOWN_DETAIL.village({ g: quiet, K: {}, u: 200, lw: 1, add: () => { added++; }, tier: 1 });
+  assert.equal(added, YARD[1].length);
+});
