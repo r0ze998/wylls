@@ -35,7 +35,7 @@ a one-way authority op (the WideSetRules precedent). Six owner questions.
 
 | Fact | Where |
 |---|---|
-| 12 techs, eras 1–3, prerequisites (writing←agriculture, wallcraft←masonry, iron←bronze, cartography←roads, currency←writing, fortification←wallcraft+iron, navigation←cartography, administration←writing). Ids are stored; never renumber. | `permutation-rules/src/frontier/research.rs:40-141` |
+| 12 techs, eras 1–3, prerequisites (writing←agriculture, wallcraft←masonry, iron←bronze, cartography←roads, currency←writing, fortification←wallcraft+iron, navigation←cartography, administration←writing). Ids are stored; never renumber. | `permutation-rules/src/frontier/research.rs:37-51` (ids), `:70-143` (table) |
 | `RESEARCH_V1`: era_cost 300/800/2,000, discount 20 %/other nation (max 3), techs_to_advance 3, **open_eras 1**, effects only for agriculture (+10 % food), masonry (−10 % build time), bronze (−10 % training ore), roads (−5 % travel time). | `research.rs:212-225` |
 | `TestAllEras` (rule byte 255): every era open, **no era-2/3 effects**; refused by the program's StartResearch. | `research.rs:186-189, 227-230` |
 | Pledge refusal `EraClosed` when `tech.era > world_era` **or** `> open_eras`. | `research.rs:310-330` |
@@ -48,7 +48,7 @@ a one-way authority op (the WideSetRules precedent). Six owner questions.
 | Siege needs `36 + walls/50` bells (+ doctrine extra). | `permutation-rules/src/frontier/siege.rs:50, 83-86` |
 | Keep hold: 72 bells in today's presets; **world 4 (`pacing_fast`) = 36 bells** (`KEEP_BELLS_FAST`). | `frontier-abi/src/v2/presets.rs:649, 948, 963-975` |
 | Settler (2nd/3rd village) cost food 800, wood 800, stone 400, gold 200. | `catalog.rs:136` |
-| `dealt_bps` (army damage dealt) is written at **61** lines in the program crate (design 02 said "about 15 places"). | `git grep dealt_bps permutation-frontier/src` |
+| `dealt_bps` (army damage dealt) is computed from the faction doctrine at **16** call sites in the program crate (`.dealt_bps(`; 29 non-test lines mention it, 72 with tests). Design 02's "about 15 places" is right. | `git grep -n dealt_bps -- permutation-frontier/src` (e.g. `proc/host.rs:272`, `proc/reveal.rs:1107`, `proc/wide.rs:5578`) |
 | Demo: era 1 only, cost 60, win = the era step. | `permutation-gateway/screens/demoscience.mjs:6-37` |
 | Local goals judge: science `live: false`; the local research view shows techs `≤ world.era` and `≤ openEras`. Prize payout text 5/10/20 % by era. | `permutation-gateway/src/frontier/world-goals.mjs:48`; `world-research.mjs:15, 37, 76-79` |
 | Goal prize program: science is operator-attested with a dispute window "until the game records them". | `permutation-prize/src/goals.rs:130` |
@@ -60,7 +60,7 @@ a one-way authority op (the WideSetRules precedent). Six owner questions.
 | **Civilization VII** | Three Ages per game. An Age Progress meter fills a little each turn and more from Legacy Path milestones (science, military, culture, economy). When it fills, **every player transitions at once**; tech/civic trees reset to the next Age's trees; legacy points carry bonuses. | A **world-wide** step that everyone gets at the same time (our world era already works like this). We do *not* reset trees: in a continuous world a reset would erase what late joiners can still learn. | https://civilization.2k.com/civ-vii/game-guide/gameplay/ages-explanation , https://civilization.2k.com/en-GB/civ-vii/game-guide/dev-diary/ages/ |
 | **Humankind** | Each empire advances **on its own** after 7 Era Stars (of ~21 per era); stars give Fame (the score). Staying longer in an era earns more Fame. A catch-up gives an extra star when several others have already advanced. | Era goals are **not exclusive** in Humankind (every empire can earn its stars). Supports a cap / non-exclusive option for world firsts (Q-ERA-2). Catch-up for laggards ≈ our discount. | https://humankind.fandom.com/wiki/Era , https://www.gamesradar.com/humankind-tips-guide |
 | **Old World** | No era step found (unverified). Techs are drawn as cards: four from the pile, pick one, the rest are discarded — "no golden path". | Shows a tech system can carry choice without eras. Not adopted (our table is fixed by design 01). | https://www.designer-notes.com/?p=1703 |
-| **Unciv** (OSS Civ V clone, commit `26e3243`) | Era is **per civilization** = the era of its most advanced researched tech (`TechManager.kt:497-522`); entering an era fires triggers (`moveToNewEra`, `TechManager.kt:436-495`). Catch-up: a tech's cost is divided by `1 + 0.3 × (major civs that know it ÷ civs alive)` (`TechManager.kt:96-103`, used at `:113`). Civ V tech costs by column: ancient 20–55, classical 105–175, medieval 275–485 (`Techs.json:5-229`), i.e. ×≈2.5–3 per era. | Our 300 → 800 → 2,000 (×2.67, ×2.5) is the same per-era growth. Unciv's catch-up is milder (max −23 % at all civs) than ours (−60 % at 3 nations). | https://github.com/yairm210/Unciv/blob/26e324305685ef7eb742e82354d2bb214c7f151d/core/src/com/unciv/logic/civilization/managers/TechManager.kt#L96-L120 , https://github.com/yairm210/Unciv/blob/26e324305685ef7eb742e82354d2bb214c7f151d/core/src/com/unciv/logic/civilization/managers/TechManager.kt#L436-L522 , https://github.com/yairm210/Unciv/blob/26e324305685ef7eb742e82354d2bb214c7f151d/android/assets/jsons/Civ%20V%20-%20Gods%20%26%20Kings/Techs.json#L1-L230 |
+| **Unciv** (OSS Civ V clone, commit `26e3243`) | Era is **per civilization** = the era of its most advanced researched tech (`TechManager.kt:497-522`); entering an era fires triggers (`moveToNewEra`, `TechManager.kt:436-495`). Catch-up: a tech's cost is divided by `1 + 0.3 × (major civs that know it ÷ civs alive)` (`TechManager.kt:96-103`, used at `:113`). Civ V tech costs by column: ancient 20–55, classical 105–175, medieval 275–485 (`Techs.json:5-229`), i.e. by column means ×≈3.8, then ×≈2.7 per era. | Our 300 → 800 → 2,000 (×2.67, ×2.5) is similar, a little flatter on the first step. Unciv's catch-up is milder (max −23 % at all civs) than ours (−60 % at 3 nations). | https://github.com/yairm210/Unciv/blob/26e324305685ef7eb742e82354d2bb214c7f151d/core/src/com/unciv/logic/civilization/managers/TechManager.kt#L96-L120 , https://github.com/yairm210/Unciv/blob/26e324305685ef7eb742e82354d2bb214c7f151d/core/src/com/unciv/logic/civilization/managers/TechManager.kt#L436-L522 , https://github.com/yairm210/Unciv/blob/26e324305685ef7eb742e82354d2bb214c7f151d/android/assets/jsons/Civ%20V%20-%20Gods%20%26%20Kings/Techs.json#L1-L230 |
 
 Difference that matters: every one of these games **ends**. Civ VII's last Age and Humankind's fame race both have a
 finish line; WYLLS world 4 has none. So eras here are not "chapters before the end" but **steps of a ladder that a
@@ -90,7 +90,7 @@ world event (receipt `PSR1` era step, already logged) shown on the goals card an
 |---|---|---|---|---|---|
 | writing | science +10 % | production multiplier (Q-RS-2 (a)) | `net_rate`, as agriculture (`holding.rs:446` (`food_rate` call)) | 5/h → 5.5/h per Hamlet | small (same path as agriculture) |
 | wallcraft | wall defence +10 % | **siege bells +10 %** (decided) | `siege::required_bells` extra (`siege.rs:83-86`) | 36 + walls/50 → ×1.1 (e.g. 60 → 66 bells) | small |
-| iron | troop strength +5 % | not yet read | `dealt_bps` at 61 program lines | +5 % damage dealt | **large** (Q-ERA-5) |
+| iron | troop strength +5 % | not yet read | `dealt_bps` at 16 doctrine call sites | +5 % damage dealt | **large** (Q-ERA-5) |
 | cartography | fog range +1 | **page only** (decided; chain is public) | `web/frontier/map/survey.mjs` `SIGHT`, `fog.mjs` | +1 ring of sight on the page | page only |
 | currency | gold +10 % | production multiplier | `net_rate` | gold +10 % | small |
 | fortification | keep defence under siege +10 % | **keep-take bells +10 %** (decided; written as 72 → 79) | keep kernel `bells` (`presets.rs:627-630`) | **world 4: 36 → 40** (ceil 39.6), see D-era23-note-1 | small |
@@ -134,8 +134,13 @@ science every hour into the open tech with the least remaining cost; real prereq
 | 3,000 / 8,000 / 20,000 (all ×10) | off | – | 1.6 d | 6.3 d | 11–21.5 d | 21.5 d | 51 d | >400 d | 1 |
 | 300 / 2,400 / 6,000 | on | – | 4 h | 1.4 d | 2.7–5.6 d | 5.6 d | 13 d | 107 d | 1 |
 | **300 / 8,000 / 20,000** | on | – | 4 h | 4.1 d | **8.6–18 d** | 18 d | 42.5 d | 346 d | 1 |
-| 300 / 800 / 2,000 | on | **2/era** | 4 h | 15 h | 1.1–4.7 d | 2.0 d | 4.7 d | 38 d | **3** (big, mid, ten) |
-| **300 / 8,000 / 20,000** | on | **2/era** | 4 h | 4.1 d | **8.6–42.5 d** | 18 d | 42.5 d | 346 d | **3** (big, mid, ten) |
+| 300 / 800 / 2,000 | on | **2/era** | 4 h | 15 h | 1.1–4.7 d | 2.0 d | 4.7 d | 38 d | **2** (big, mid)¹ |
+| **300 / 8,000 / 20,000** | on | **2/era** | 4 h | 4.1 d | **8.6–42.5 d** | 18 d | 42.5 d | 346 d | **2** (big, mid)¹ |
+
+¹ The hourly model first gave a third nation (ten) one era-2 first, but only by list order: mid, wide and ten learn
+that tech in the same hour (often the same bell). In the real rule, nations that learn a tech at the same bell are all
+world firsts (design 01 §3.2), so the honest reading is "at least 2 nations; the catch-up group often ties". An
+independent per-bell re-model (verify-pr501) gives 2 nations and 1.0–4.8 d / 8.5–43.2 d for these two rows.
 
 Readings:
 1. **V1 costs end the science race in about two days** for a grown nation. With a 30-day pass (E2), science world
@@ -143,8 +148,8 @@ Readings:
 2. **One nation takes every world first** under every cost scale. Cost scale changes *when*, not *who*. The headcount
    factor (√(res/10), floor 1) does nothing at ≤ 10 residents: size comes from villages and buildings.
 3. The catch-up discount works: the three middle nations finish all 12 within one hour of each other.
-4. A cap of two world firsts per nation per era spreads them to three nations and stretches the last era-3 first to
-   42.5 days without slowing anyone's learning.
+4. A cap of two world firsts per nation per era spreads them to at least two nations (more when the catch-up group
+   ties at one bell) and stretches the last era-3 first to about 42.5 days without slowing anyone's learning.
 5. writing's +10 % changes the leader's time by about 8 %: small, as design 01 intended.
 
 ## 6. Real-world (world 4, on-chain) constraints
@@ -154,8 +159,12 @@ Readings:
    authority op (Q-ERA-4). Precedent for the later op: the operator's WideSetRules sets the keep-holder rule on an
    existing world (`presets.rs:936-944`, doc comment of `S1_DEVNET_TERRITORY`).
 2. **Program changes** (all one devnet upgrade, needs r0ze's separate OK): `ResearchRule::V2` + params; the eight
-   effects at the knobs in §4.2 (iron is the large one: 61 `dealt_bps` lines, and CU on Reveal was 27,578 of 28,000 in
-   11-28 measurements before #280 — re-measure); the keep-hold and siege effects read the defender village's mask.
+   effects at the knobs in §4.2 (iron is the large one: 16 `dealt_bps` doctrine call sites, and CU on Reveal was 27,578
+   of 28,000 in 11-28 measurements before #280 — re-measure); the keep-hold and siege effects read the defender
+   village's mask. Today the program reads the research effect numbers from the constant `RESEARCH_V1`, not from the
+   world's rule byte (`proc/holding.rs:464, 839, 992`, `proc/wide_economy.rs:314, 417`, `proc/caravan.rs:321`,
+   `permutation-rules/src/frontier/holding.rs:446`); a V2 with its own effect bps needs those sites to get the world's
+   rule (one more account), or the effect numbers must stay rule-independent constants.
 3. **Mirrors first** (design 02 §10 order): page (`flocalplay-research.mjs`), herald, gateway judge, keeper apply,
    operator AI, and the verifier. The verifier does not yet replay research ops at all; the PR that adds eras should
    close that gap for research (as design 02 §10 recommended for territory + research).
@@ -166,10 +175,12 @@ Readings:
 6. **World 3 untouched:** no research record there; nothing changes (item21-science §2 gate).
 7. **Order:** Q-I21-4 (a) marker → economy → council. Eras are a separate track (science). Local build can run in
    parallel; what goes into which devnet upgrade is Q-ERA-6. **Devnet deploy needs a separate r0ze OK.**
-8. **Banked science:** a nation that knows every open tech banks science up to 2,000 per village and spends it the
+8. **Banked science:** a nation that knows every open tech banks science up to its village store cap (2,000 per
+   Hamlet village; 6,000 / 15,000 / 40,000 at Town / City / Stronghold, `holding.rs:135-142`) and spends it the
    moment the next era opens. With era-2 costs of 8,000, a 30-village nation could bank 60,000 — more than all of
    era 2 (32,000). The opener never waits (it opens the era), but the second nation could take three era-2 techs at
-   one bell. Design 02 §5.4 kept this as catch-up; with ×10 costs it is worth a local look (no question yet).
+   one bell. If Q-ERA-4 (b) were chosen, the world era is already 2 under V1, so every nation's bank would be spent
+   the moment V1 → V2 lands: the burst would hit all nations at once, not only the second one. Design 02 §5.4 kept this as catch-up; with ×10 costs it is worth a local look (no question yet).
 
 ## 7. Build order if the questions are answered (all local first)
 
@@ -187,15 +198,16 @@ Readings:
 (a) V1 300 / 800 / 2,000. (b) all ×3. (c) **era 1 300, era 2 8,000, era 3 20,000.** (d) all ×10.
 **Rec (c).** Basis: §5 — V1 ends every world first in ~2 days; (c) keeps era 1 fast for newcomers (hours) and puts
 era-3 world firsts at 8.6–18 days, inside one 30-day pass, so the science treasury pays across its life. (d) also
-slows era 1 (first era-1 tech 13 h instead of 2 h). Civ V (Unciv `Techs.json`) grows ≈ ×2.5–3 per era; our jump is
+slows era 1 (first era-1 tech 13 h instead of 2 h). Civ V (Unciv `Techs.json`) grows ≈ ×3.8 then ×2.7 per era; our jump is
 larger on purpose because there is no end.
 
 **Q-ERA-2 — One nation takes every world first.**
 (a) Keep (a race; others catch up through the discount). (b) **Cap: a nation can be world first for at most 2 techs
 per era**; it still learns the rest, the world first (and prize) goes to the next nation to learn it.
 (c) Non-exclusive era milestones (every nation that reaches an era gets a title; prize split), Humankind-style.
-**Rec (b).** Basis: §5 — 12/12 to one nation in every variant; with (b) 3 nations get firsts and the last era-3
-first moves to 42.5 days, with nobody learning slower. (c) changes the prize model (design 01 §7) more.
+**Rec (b).** Basis: §5 — 12/12 to one nation in every variant; with (b) at least 2 nations get firsts (more when the catch-up group
+ties at one bell) and the last era-3 first moves to about 42.5 days, with nobody learning slower. The cap must also say
+how ties count (does a shared same-bell first count toward a nation's 2?). (c) changes the prize model (design 01 §7) more.
 
 **Q-ERA-3 — What is the "science path" headline in world 4?**
 (a) Only the per-tech world-first events (design 01). (b) **Also "science path complete" = first nation to know 3
@@ -213,8 +225,8 @@ the WideSetRules keep-holder op is the precedent for changing a rule on a live w
 **Q-ERA-5 — iron (+5 % troop strength).**
 (a) **Build as designed, after measuring CU headroom on the wide Reveal/clash paths.** (b) Replace with a one-place
 knob (e.g. training time −10 %). (c) Drop iron's effect (learnable, no effect).
-**Rec (a), with (b) as the fallback if CU headroom is too small.** Basis: `dealt_bps` is written at 61 program lines
-(design 02 said ~15); Reveal was at 27,578/28,000 CU before #280. Design 01 is owner-adopted, so change it only if it
+**Rec (a), with (b) as the fallback if CU headroom is too small.** Basis: `dealt_bps` is computed at 16 doctrine call sites
+(design 02's ~15 is right); Reveal was at 27,578/28,000 CU before #280. Design 01 is owner-adopted, so change it only if it
 does not fit.
 
 **Q-ERA-6 — When do eras go on chain, relative to Q-I21-4 (marker → economy → council)?**
@@ -230,8 +242,8 @@ bundling is decided at that OK.
 - **D-era23-note-2** Design 01 §5.2 table still says wallcraft "wall defence +10 %", fortification "keep defence
   under siege +10 %", navigation "wide-land claim cost −10 %"; the adopted Q-RS-9 (2) readings are siege bells,
   keep-take bells and village founding cost. The table was not annotated.
-- **D-era23-note-3** Design 02 §4.2 says iron's knob is written "at about 15 places"; `dealt_bps` appears on 61 lines
-  in `permutation-frontier/src`.
+- ~~**D-era23-note-3**~~ Withdrawn (verify-pr501): design 02 §4.2's "about 15 places" for iron's knob is right — 16
+  doctrine call sites compute `dealt_bps` in `permutation-frontier/src`. An earlier draft of this note said 61 lines.
 - **D-era23-note-4** `research.rs:17` says eras 2–3 become learnable "under a later rule byte", but the rule byte is
   written once at WideStartResearch and no op changes it, so an existing world cannot get a later byte without a new op.
 - **D-era23-note-5** On chain the world era steps to 2 under V1 (`era_after` ignores `open_eras`) while era 2 stays
