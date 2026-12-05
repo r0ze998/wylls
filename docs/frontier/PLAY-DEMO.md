@@ -4,7 +4,7 @@ The demo is one web page: **https://r0ze998.github.io/wylls/**. It needs no wall
 is sent to a chain or a server. You play a small sample world that runs in your browser, on the real Wylls page.
 Japanese: [PLAY-DEMO.ja.md](PLAY-DEMO.ja.md). How the demo is built and hosted: [permutation-gateway/demo/README.md](../../permutation-gateway/demo/README.md).
 
-Matches main as of 2026-12-04 (through #466: #389, #392, #421, #426, #429, #432, #433, #436, #440, #444, #448, #450, #454, #455, #458, #463, #465, #466 are in; section 7a describes the keys and the goal card's keyboard focus (#458, #460); where the focus lands in the drawer after Join or Build by keyboard (#462) and how the result screen scrolls its focused button into view (#466) are not described here yet). Every number below is read from the code:
+Matches main as of 2026-12-04 (through #476: #389, #392, #421, #426, #429, #432, #433, #436, #440, #444, #446, #448, #450, #454, #455, #458, #462, #463, #465, #466, #469, #476 are in; section 7a describes the keys, the goal card's and the drawer's keyboard focus and the result screen's (#458, #460, #462, #466, #469)). Every number below is read from the code:
 
 - `DEMO_GOAL` in `permutation-gateway/screens/demogoal.mjs` (the flag castles);
 - `WIN_PATHS` / `NATION_PATHS` / `firstWin` in `permutation-gateway/screens/demowin.mjs` (any one path, the tie rule);
@@ -103,7 +103,9 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   record alone, so a reload shows the same line. Your science: your techs'
   research played forward at your village's rate, all of it to your cheapest tech each turn, while the science nations
   learn at their own pace (36 turns a tech) and make each tech cheaper as they learn it, counted to the turn the judge
-  posts (fix-loop52, loop-play52 nit-1: it was the cost left at today's prices, 45 turns too long at the start)
+  posts (fix-loop52, loop-play52 nit-1: it was the cost left at today's prices, 45 turns too long at the start); a tech
+  a rival learns this turn makes yours cheaper from the next turn on, as the judge charges it, so your count holds on a
+  rival's learn turn (fix-loop57, loop-play57 nit-1: it jumped about 10 turns for that one turn)
   ("You: science 1/3, about 40 turns"); your great work: its share, no turns; your
   council path: the same exact facts as a rival's, no turn estimate, with the next council's countdown ("You: council 1/2, 3 votes (3 needed), next council turn
   113 (in 12 turns)"; it counts as begun once the council has chosen you or a nation would vote for you now). "You: nothing started yet" (after you lost the marker or a council streak and have no other path: "You: marker lost (held 64/65)" / "You: council streak lost (chosen 1/2)", and the start row stays hidden — owner Q-LP54-2 (b), recs-race) until you capture
@@ -808,13 +810,24 @@ changes (`demo/src/bgmhud.mjs`):
   goes into it); Enter on the second puts it on the dock's Village tab (Q-LP54-1).
 - **Tab and Enter** reach the page's buttons in order. While the loading cover, the turn-your-phone notice or the result
   screen stands, the keyboard stays on it (section 1, section 2a "On a phone", section 2 "After the result"): the result
-  screen opens with the focus on "Keep looking", Tab goes round its two buttons, and Escape is "Keep looking". When it
-  closes, the focus goes to the goal card's result button ("You won — Play again" / "You lost — Play again"), so the next
-  Tab goes on from the card (Q-LP56-1).
+  screen opens with the focus on "Keep looking", Tab goes round its two buttons, and Escape is "Keep looking". On a
+  short screen (a phone held sideways) the result card scrolls inside so that the button with the focus is in sight —
+  its first focus, each Tab, a click — while the page and the map behind it stay still (fix-loop56). When it closes,
+  the focus goes to the goal card's result button ("You won — Play again" / "You lost — Play again"), so the next Tab
+  goes on from the card (Q-LP56-1).
 - **The goal card keeps your place.** The card re-writes its words about every 1.5 seconds; a button you reached with
   Tab stays the same button, so Enter after a pause still presses it (fix-loop54-kb). While that button is greyed out
   because its order is on the way (Contribute, the caravan, a vote), the focus waits on the card itself and goes back
   to the button when it can be pressed again.
+- **The drawer keeps your place too** (fix-kb2, fix-loop57). When a key press changes the side drawer's view — "Join"
+  turns the join sheet into the "First village" card, the first "Build" turns that card into the village drawer — or
+  takes its own button away (greyed out while its order is on the way), the focus is put back once: on the same button
+  when exactly one button of the drawer now does the same thing, else on the part of the drawer that held it (the build
+  card), else on the drawer itself. That landing is no Tab stop of its own: Tab goes on from there into the new view
+  (after Join: "Choose your first building"), never from the top of the page. While the focus rests on the drawer or a
+  part, a screen reader reads it as a group named by the drawer's title ("First village") or the part's own heading,
+  not as all of its text. While the drawer re-writes itself (the build countdown, about once a second) the focused
+  button stays the same button, so nothing is read out again. After a mouse or touch press nothing is moved.
 - **Screen readers.** The goal card and the travelers' panel are named in the page's language. The card's "Show" / "Fold"
   button says whether the card is open. The speaker button in the top bar is named for what a press does — "Mute
   sound" or "Unmute sound" (section 7) — and is not a pressed / not-pressed switch. A notice is read once, as a short
@@ -832,8 +845,10 @@ Code: `permutation-server/web/frontier/app.mjs:5134`–`5138` (the keys), `hud/m
 `app.mjs:4243` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3469`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:810` (`syncMotionClass`) and `frontier.css:878`,
 `permutation-gateway/demo/src/goalhud.mjs:2158`–`2238` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2297` (`resultClosedFocus`), `goalhud.mjs:2303` (`resultKeys`), `permutation-gateway/demo/src/skiplinks.mjs`,
-`permutation-gateway/demo/src/phonelayout.mjs:186` (`uprightFence`).
+`goalhud.mjs:2277` (`revealInCard`), `goalhud.mjs:2297` (`resultClosedFocus`), `goalhud.mjs:2303` (`resultKeys`),
+`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:189` (`uprightFence`),
+`permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:944`–`953` (the drawer
+write that calls them).
 
 ## 8. Saving, Start over, Play again (#308)
 

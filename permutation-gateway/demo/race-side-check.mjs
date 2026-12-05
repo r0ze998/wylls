@@ -114,16 +114,31 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
   if (side) {
     const up = await page.evaluate(() => { const u = document.getElementById('demo-upright'); return !!u && getComputedStyle(u).display !== 'none'; });
     check(up, `[${tag}] sideways: the page first asks to turn the phone upright`);
-    if (up) { await page.locator('#demo-upright [data-du="go"]').tap(); await sleep(600); }
+    // (fix-r6-flake: a set-up tap, not a check. With 8 browsers at once the tap hung in "performing tap action" for its whole
+    //  30 s in 5 of 40 local runs and took the rest of the run with it; ≤ 3 taps of 10 s, a new one only while the notice
+    //  still stands)
+    for (let k = 0; up && k < 3; k++) {
+      try { await page.locator('#demo-upright [data-du="go"]').tap({ timeout: 10_000 }); break; } catch (e) {
+        const still = await page.evaluate(() => { const u = document.getElementById('demo-upright'); return !!u && getComputedStyle(u).display !== 'none'; });
+        if (!still) break;
+        if (k === 2) throw e;
+      }
+    }
+    if (up) await sleep(600);
   }
   const j = await world(x => x.testPlay.join(1));
   check(j?.ok === true, `[${tag}] joined nation 1 by the world's keyless test join`);
   await turns(12);
   await sleep(1500);
-  for (let i = 0; i < 3 && await page.evaluate(() => document.getElementById('panel')?.dataset.drawer === 'open'); i++) { await page.evaluate(() => document.querySelector('[data-act="drawer-close"]')?.click()); await sleep(400); }
+  // (fix-r6-flake: the drawer closed and STAYING closed — on a loaded machine the page's join opened it after the old three
+  //  quick closes, 2 of 96 wide-view runs at 8 in parallel: its panel then lay over the card and R1/R3/R4/R5/R6 failed
+  //  together. Closed for three looks in a row, ≤ 12 looks; the same before the measurements below)
+  const drawerShut = async () => { for (let i = 0, calm = 0; i < 12 && calm < 3; i++) { if (await page.evaluate(() => document.getElementById('panel')?.dataset.drawer === 'open')) { calm = 0; await page.evaluate(() => document.querySelector('[data-act="drawer-close"]')?.click()); } else calm++; await sleep(400); } };
+  await drawerShut();
   await page.evaluate(() => document.querySelector('.hand [data-act="hand-close"]')?.click());
   await page.evaluate(() => { const f = document.getElementById('feed'); if (f) f.style.display = 'none'; });   // (a notice may lie over the card by design: placeNotices)
   await sleep(1600);
+  await drawerShut();
   let L = await page.evaluate(look);
   check(/^(Race: |Closest rival: |You: |競争：|いちばん近いライバル：|あなた：)/.test(L.text), `[${tag}] R1 the race line is there: "${L.text}" (card ${L.folded ? 'folded' : 'open'})`);
   check(L.hits.length === 3 && L.hits.every(x => x === 'race'), `[${tag}] R1 nothing lies over the race line (centre, left, right: ${L.hits.join(', ')})`);
@@ -154,18 +169,50 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
     await shot('notices');
     if (wideSide) {
       // R6 a column cut at the foot scrolls inside (no notice is out of reach)
-      const sc = await page.evaluate(() => { const f = document.getElementById('feed'); return { sh: f.scrollHeight, ch: f.clientHeight, ov: getComputedStyle(f).overflowY }; });
-      let moved = null;
+      // (fix-r6-flake: the cap is the page's own layout pass — waited for, ≤ 3 s, so a late pass cannot read as "not cut")
+      const col = () => page.evaluate(() => { const f = document.getElementById('feed'); return { sh: f.scrollHeight, ch: f.clientHeight, ov: getComputedStyle(f).overflowY }; });
+      let sc = await col();
+      for (let k = 0; k < 15 && !(sc.sh > sc.ch + 1 && sc.ov === 'auto'); k++) { await sleep(200); sc = await col(); }
+      let moved = null, tries = 0, why = '';
       if (sc.sh > sc.ch + 1) {
-        // (a real wheel over the column's middle: the browser scrolls it — its notices take pointers, the column itself not)
+        // (a real wheel over one of the column's notices: the browser scrolls it — its notices take pointers, the column itself not)
         // (verify-pr446: the page's feed redraw marks these written notices .leaving + inert, which take no pointer — the
         //  wheel then went through to the map, 0 px, in 4 of 18 runs. They take pointers again here, as the page's own do)
-        await page.evaluate(() => { for (const d of document.querySelectorAll('#feed .toast[data-rsc]')) { Object.defineProperty(d, 'inert', { configurable: true, get: () => false, set: () => {} }); d.removeAttribute('inert'); d.style.pointerEvents = 'auto'; } });
-        await page.mouse.move(N.feed.l + N.feed.w / 2, N.feed.t + N.feed.h / 2); await page.mouse.wheel(0, 120); await sleep(500);
-        moved = await page.evaluate(() => document.getElementById('feed').scrollTop);
+        // (fix-r6-flake, CI run 47297555096 "en 852x393 … moved it 0 px": that redraw, every ~2 s, also REMOVES these written
+        //  notices 170 ms later and the observer writes new ones at the end; removed one by one from above a scrolled column,
+        //  the browser's scroll anchoring takes the column back up with them — 86 → 16 → 0 px, measured — so the old read of
+        //  scrollTop 500 ms after the wheel saw 0 when a redraw fell in between. The page's own notices are keyed and kept by
+        //  a redraw. So: the furthest the column scrolled after the wheel (its own scroll events), the wheel aimed at a point
+        //  the browser hit-tests to one of these notices, and a new wheel ONLY when a redraw fell into a try (≤ 3 tries))
+        for (; tries < 3 && !(moved > 0); tries++) {
+          const at = await page.evaluate(() => {
+            const f = document.getElementById('feed'); f.scrollTop = 0;
+            // (and kept still for the try: a node already .leaving is one the page's syncStack passes over — never removed by a
+            //  later redraw — so these are marked so, shown and taking pointers as a kept notice of the page's own is)
+            for (const d of f.querySelectorAll('.toast[data-rsc]')) { Object.defineProperty(d, 'inert', { configurable: true, get: () => false, set: () => {} }); d.removeAttribute('inert'); d.classList.add('leaving'); d.style.pointerEvents = 'auto'; d.style.opacity = '1'; d.style.transform = 'none'; }
+            const w = globalThis.__raceWheel = { max: 0, redraws: 0 };
+            f.onscroll = () => { w.max = Math.max(w.max, f.scrollTop); };
+            w.obs = new MutationObserver(m => { w.redraws += m.length; }); w.obs.observe(f, { childList: true });
+            const c = f.getBoundingClientRect();
+            for (const d of f.querySelectorAll('.toast[data-rsc]')) {
+              const r = d.getBoundingClientRect(), t = Math.max(r.top, c.top), b = Math.min(r.bottom, c.bottom);
+              if (b - t < 8) continue;
+              const x = r.left + r.width / 2, y = (t + b) / 2, e = document.elementFromPoint(x, y);
+              if (e && d.contains(e)) return { x, y };
+            }
+            return null;
+          });
+          if (!at) { why = 'no notice of the column takes the pointer'; await sleep(300); continue; }
+          await page.mouse.move(at.x, at.y); await page.mouse.wheel(0, 120);
+          let w = null;
+          for (let k = 0; k < 10 && !(w?.max > 0); k++) { await sleep(150); w = await page.evaluate(() => ({ max: globalThis.__raceWheel.max, redraws: globalThis.__raceWheel.redraws })); }
+          await page.evaluate(() => { const f = document.getElementById('feed'); globalThis.__raceWheel.obs.disconnect(); f.onscroll = null; });
+          moved = w.max; why = `${w.redraws} feed change(s) in the try`;
+          if (!(moved > 0) && !w.redraws) break;   // nothing redrew under it: the wheel did not scroll the column — a real FAIL
+        }
         await page.evaluate(() => { document.getElementById('feed').scrollTop = 0; });
       }
-      check(sc.sh <= sc.ch + 1 || (sc.ov === 'auto' && moved > 0), `[${tag}] R6 the notices' column, ${sc.sh} px of ${sc.ch} shown, scrolls inside when cut (overflow-y ${sc.ov}; a wheel moved it ${moved ?? '-'} px)`);
+      check(sc.sh <= sc.ch + 1 || (sc.ov === 'auto' && moved > 0), `[${tag}] R6 the notices' column, ${sc.sh} px of ${sc.ch} shown, scrolls inside when cut (overflow-y ${sc.ov}; a wheel moved it ${moved ?? '-'} px${tries > 1 || !(moved > 0) ? `; ${tries} wheel(s), last: ${why}` : ''})`);
     }
     if (!wideSide) {
       // R8 a real tap on Show with the notices up (verify-pr432b: it timed out with two join notices up), and back. (With
