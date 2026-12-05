@@ -49,6 +49,9 @@ import { reducedMotion } from './camera.mjs';
 import { landShape, landTiles } from './ownland.mjs';
 import { HERO, paintPlates, scaffoldAt, villagePlace } from './plates.mjs';
 import { villageSprite } from './village.mjs';
+import { paintBuildingTile, BUILDING_KINDS } from './tilebuild.mjs';
+/** (buildings on tiles, Q-BLD-13) Below this zoom the active village's annexes show again (its tile buildings are small there). */
+const PLOT_ANNEX_ZOOM = 0.75;
 import { OPEN_PASS } from './labelpass.mjs';
 import { RELIEF, paintMountainShadow, paintWoodFloor, reliefSprite, woodOf } from './relief.mjs';
 import { paintBlend, paintSwell, paintShores, forgetShores, spriteColour, waterLoops, clipOutside } from './groundblend.mjs';
@@ -1209,13 +1212,17 @@ export class SpriteArt {
     const work0 = survey && !survey.showAll ? survey.board?.work ?? null : null;
     // (on S1 the village's ore base is its terrain's: board.mjs buildingsOf counts mines over it, or none without it)
     const built0 = work0 ? buildingsOf(work0, { oreExtra: this.oreAround(work0.p, work0.q, work0.tile)?.total ?? null }) : null;
-    const luKey = built0 ? built0.join(',') : '';
+    // (walletless demo, buildings on tiles — bld-impl-1: a village whose record has plots draws each building on its own
+    //  tile — pass 2 below —, so its land use is its tier's fields alone and never on a plot's tile)
+    const plots0 = Array.isArray(work0?.plots) ? work0.plots : null;
+    const plotTiles = plots0 ? new Set(plots0.map(x => `${x.p},${x.q},${x.tile}`)) : null;
+    const luKey = (built0 ? built0.join(',') : '') + (plots0 ? `|${[...plotTiles].join(';')}` : '');
     if (!far && SHORES_DRAWN && (this.luTiles !== tiles || this.luKey !== luKey)) {
       this.luTiles = tiles; this.luKey = luKey;
       const villages = tiles.filter(t => !t.cloud && t.site !== undefined && t.state === 1 && t.owner < 6 && painted(t))
-        .map(t => ({ q: t.q, r: t.r, tier: t.tier ?? 0, own: !!t.hero, built: t.hero && work0 && work0.p === t.p && work0.q === t.pq && work0.tile === t.idx ? built0 : null }));
+        .map(t => ({ q: t.q, r: t.r, tier: t.tier ?? 0, own: !!t.hero, built: t.hero && work0 && work0.p === t.p && work0.q === t.pq && work0.tile === t.idx ? (plots0 ? null : built0) : null }));
       const by = new Map();
-      for (const u of landUse(villages, (q, r) => { const t = byHex.get(keyOf(q, r)); return t && !t.cloud && painted(t) ? t : null; })) {
+      for (const u of landUse(villages, (q, r) => { const t = byHex.get(keyOf(q, r)); return t && !t.cloud && painted(t) && !plotTiles?.has(`${t.p},${t.pq},${t.idx}`) ? t : null; })) {
         const e = by.get(u.t.pk) ?? by.set(u.t.pk, { list: [], sig: '' }).get(u.t.pk);
         e.list.push(u); e.sig += `${u.kind[0]}${u.t.idx}`;
       }
@@ -1452,6 +1459,7 @@ export class SpriteArt {
       }
       if (opening !== null && t.ring === opening && openFrame < 8) { const c = this.image('fog', s.key, `cloud_1_open_${openFrame}`); if (c) draw(c, t); }
       if (t.camp) { const c = this.image('specials', s.key, 'barbarian_1'); if (c) stand(c, t); }
+      if (!far && plotsBy) plotOf(t);
       if (t.site === undefined) return;
       let img = null;
       if (t.state === 1 && t.owner < 6) {
@@ -1499,7 +1507,10 @@ export class SpriteArt {
     const villageOf = (t) => {
       const pl = villagePlace(t), U = RADIUS * pl.scale, cx = t.x + pl.x, cy = t.y + pl.y;
       // (the viewer's own active village shows what it has built: one addition a kind of building, map/village.mjs annexes)
-      const annex = t.hero && workNow && workNow.p === t.p && workNow.q === t.pq && workNow.tile === t.idx ? workNow.built : null;
+      // (buildings on tiles, Q-BLD-13 (a): with its buildings on their own tiles the annexes stay only at far zoom)
+      // (Q-BLD-I4 (c): a building on the village's own tile is drawn as the village's annex of its kind, at any zoom)
+      const mineV = t.hero && workNow && workNow.p === t.p && workNow.q === t.pq && workNow.tile === t.idx;
+      const annex = !mineV ? null : !plotsBy || zoom < PLOT_ANNEX_ZOOM ? workNow.built : homeAnnex();
       const v = villageSprite(U * Math.max(zoom, artZoom) * dpr, { tier: t.tier ?? 0, faction: t.owner, walls: !!t.walls, variant: ((t.q * 7 + t.r * 13) & 1), annex });
       if (!v) return;
       const pic = t.lv === L2 ? mutedSprite(v.cv) : v.cv;
@@ -1509,6 +1520,30 @@ export class SpriteArt {
     const workRec = survey && !survey.showAll ? survey.board?.work ?? null : null;
     let workNow = null;
     if (workRec) { try { workNow = { ...workRec, ...villageWork(workRec, survey.chainNow?.() ?? 0, { oreExtra: this.oreAround(workRec.p, workRec.q, workRec.tile)?.total ?? null }) }; } catch { workNow = null; } }
+    // (walletless demo, buildings on tiles — bld-impl-1) each plot of the active village on its own tile: the building at
+    // the level of its finished copies, or a staked plot with its scaffold and ring timer while the first is under way
+    const plotsBy = Array.isArray(workRec?.plots) && workRec.plots.length ? new Map(workRec.plots.map(x => [`${x.p},${x.q},${x.tile}`, x])) : null;
+    const chainNow = plotsBy ? Number(survey.chainNow?.() ?? 0) : 0;
+    // (Q-BLD-I4 (c)) the building on the village's own tile, as an annex list: its kind only, once a copy is finished
+    const homeAnnex = () => {
+      const x = plotsBy?.get(`${workRec.p},${workRec.q},${workRec.tile}`), out = (workNow?.built ?? []).map(() => 0);
+      if (x && x.copies.some(d => Number(d) <= chainNow)) out[x.item] = 1;
+      return out;
+    };
+    const plotOf = (t) => {
+      const x = plotsBy.get(`${t.p},${t.pq},${t.idx}`);
+      if (!x || (t.p === workRec.p && t.pq === workRec.q && t.idx === workRec.tile)) return;
+      const done = x.copies.filter(d => Number(d) <= chainNow).length, kind = BUILDING_KINDS[x.item];
+      const next = x.copies.map(Number).filter(d => d > chainNow).sort((a, b) => a - b)[0] ?? null;
+      const q = next !== null ? (workNow?.queue ?? []).find(e => Number(e.doneAt) === next) : null;
+      const share = q?.share ?? 0;
+      raise(t.x, t.y + RADIUS * 0.34, () => {
+        g.save();
+        if (t.lv === L2) g.globalAlpha = 0.55;
+        paintBuildingTile(g, t.x, t.y, RADIUS, done > 0 ? { kind, level: done, faction: survey.faction ?? 0, own: true } : { kind: 'plot', share, own: true });
+        g.restore();
+      });
+    };
     // province borders: ink with its halo over painted land, a quiet sepia line on the chart. A line on the ground: laid
     // before what stands on it (it ran across the crowns of a wood and the face of a mountain once those stood upright),
     // and so under the hosts, the people and their labels too
@@ -1691,7 +1726,9 @@ export class SpriteArt {
     const explores = !limited ? people?.explores ?? [] : (people?.explores ?? []).filter(x => (x.host && ownHosts.has(String(x.host))) || (x.tiles ?? []).some(idx => lvAt(x.p, x.q, idx) === L3));
     // (a building's ring is a label: drawn upright with the plates, on the scaffold that stands here)
     // the viewer's own village: a scaffold for every item of its queue (the page's list names one a village)
-    const builds = workRec ? [...(people?.constructions ?? []).filter(c => !(c.p === workRec.p && c.q === workRec.q && c.site === workRec.site)), ...scaffoldsOf(workRec, survey.chainNow?.() ?? 0, { oreExtra: this.oreAround(workRec.p, workRec.q, workRec.tile)?.total ?? null })] : people?.constructions ?? [];
+    const builds = workRec ? [...(people?.constructions ?? []).filter(c => !(c.p === workRec.p && c.q === workRec.q && c.site === workRec.site)), ...scaffoldsOf(workRec, survey.chainNow?.() ?? 0, { oreExtra: this.oreAround(workRec.p, workRec.q, workRec.tile)?.total ?? null }).filter(c => !(plotsBy && c.kind === 'build' && !(plotsBy.get(`${workRec.p},${workRec.q},${workRec.tile}`)?.copies ?? []).some(d => Number(d) === Number(c.doneAt))))] : people?.constructions ?? [];
+    // (buildings on tiles: a building under way has its scaffold and ring on its own tile — plotOf above —, not beside the
+    //  village; one going up on the village's own tile, Q-BLD-I4 (c), keeps the village's scaffold)
     // sheaves on its fields, as much as has grown since the last settling
     this.fields = null;
     if (workNow && RADIUS * zoom >= HOST_FIGURE_MIN_R) {
