@@ -148,7 +148,11 @@ test('1 #325 the late phase in the page\'s world: waves from turn 120 every 5 tu
     const late = waves.filter(w => w.wave >= L);
     assert.ok(late.length >= 10, `${tag}: the late phase was played (${late.length} late wave hosts)`);
     // the schedule, from the goal's posting (D-verify-pr325-2: "from turn 120" is the first wave at or after 120)
-    const bells = [...new Set(waves.map(w => w.bell - posted))];
+    // (Q-RI21-1 (d): a nation in waveDelay — Borealis — marches on the same schedule `waveDelay[n]` turns later)
+    const delay = n => R.waveDelay?.[n] ?? 0;
+    for (const w of waves) assert.equal(G.waveAt(w.bell - posted - delay(w.nation)), w.wave, `${tag}: nation ${w.nation}'s wave ${w.wave} at turn ${w.bell - posted}`);
+    assert.ok(waves.some(w => delay(w.nation)), `${tag}: a delayed nation marched`);
+    const bells = [...new Set(waves.filter(w => !delay(w.nation)).map(w => w.bell - posted))];
     const early = Array.from({ length: L + 1 }, (_, k) => R.graceBells + k * R.waveEvery);
     assert.deepEqual(bells.slice(0, L + 1), early, `${tag}: every 10 turns to the first late wave`);
     assert.equal(bells[L], 128, 'the first late-spaced wave is at turn 128 (wave 10; 118 is the last 10-turn one)');

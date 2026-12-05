@@ -354,6 +354,11 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
 - **Grace.** For 28 turns after your first village no wave comes.
 - **Waves.** Then a wave comes every 10 turns: turns 28, 38, 48 and so on after your village. Each wave's host has
   100 troops × 1.12 for every earlier wave (100, 112, 125, 140 …).
+- **Borealis is one turn later** (owner Q-RI21-1 (d), 2026-12-05): in every game, Borealis marches on the same rhythm one
+  turn after the others (turns 29, 39, 49 …; late waves too), as the leader or as the nation whose turn it is. The card's
+  "Next rival attack wave" is the others' turn, so when Borealis is your rival leader (you play Fjordal) its host comes a
+  turn after the card's wave. (`DEMO_GOAL.waveDelay`; measured in reports/research-i21.md §B.1: Fjordal's science player
+  then ties Borealis's castles at 91 and wins; Dunmar's great-work player loses to Fjordal's castles at 92.)
 - **The rival leader** is the nation two along from yours. It marches every wave with 20 % more troops. It races you
   for castles. It takes back its own castle, stops a nation that has captured 2 or more castles (yours first), strengthens what it holds,
   and otherwise marches on the nearest castle it does not hold.
@@ -409,7 +414,8 @@ that favour science. The header shows "Techs k/3".
   games of these paths ends differently). Left alone,
   Borealis and Ember learn their third tech **107 turns** (≈ 21 min) after your first village. A player who does
   nothing loses by science at 107 only as Aster or Borealis; as the other nations the castle leader wins first:
-  Cinder's player at 92 turns, Dunmar's at 105, Ember's at 73, Fjordal's at 90.
+  Cinder's player at 92 turns, Dunmar's at 92, Ember's at 73, Fjordal's at 91 (Dunmar 105 and Fjordal 90 before
+  Q-RI21-1 (d), Borealis's waves a turn later; re-measured on recs-balance).
 - **The result screen** names the path (§2): "Victory · Win path: Science · Your nation was the first in the world to
   learn 3 techs." or "Defeat · Win path: Science · Borealis + Ember learned 3 techs before you did."
 
@@ -451,9 +457,10 @@ caravans and the rivals' works. The header shows "Work N%".
   sheet gives it no head start (recs-lp41-43, owner Q-LP43-1 a). Warnings: a rival's work at 75 % and at 90 % ("Warning:
   Fjordal's great work is 75% built. …"), your caravan taken. A caravan your host takes is a success notice.
 - **Timing** (headless, as above). A player who builds 2 Lumber camps and 2 Quarries, keeps 200 troops at home, sends
-  caravans and clears blockers (strategy `economy`) wins by the great work in 85 turns as Borealis, 102 as Dunmar, and
-  92 as Cinder (a tie with Ember's castles, so the result names both paths); as Aster, Ember and Fjordal science or the
-  castles end the game first (107, 73, 90). Left alone, no great work is finished before science or the castles end the
+  caravans and clears blockers (strategy `economy`) wins by the great work in 85 turns as Borealis and 92 as Cinder (a
+  tie with Ember's castles, so the result names both paths); as Aster, Dunmar, Ember and Fjordal science or the castles
+  end the game first (107, 92, 73, 91). (Dunmar won at 102 before Q-RI21-1 (d): with Borealis a turn later, Dunmar's
+  rival leader Fjordal takes the castles at 92 — accepted by the owner; research-i21 §B.1: Dunmar's great work 92 → 30 %.) Left alone, no great work is finished before science or the castles end the
   game (this holds however long you read the nations sheet: the rivals' works start from what they held when the page
   opened).
 - **The result screen** (§2): "Victory · Win path: Economy · Your nation was the first in the world to complete its

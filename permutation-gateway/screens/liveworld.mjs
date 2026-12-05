@@ -1223,16 +1223,25 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     if (r) { GOAL.result = { ...r, judgedBell: b, judgedAt: Math.floor(t) }; GOAL.log.push({ bell: b, kind: 'result', ...r }); }
   }
   /** The AI nations' wave at bell b (the npc step): one new host a nation, marched on the target demogoal.mjs picks. */
+  // (Q-RI21-1 (d): a nation in `rules.waveDelay` marches on its own schedule, `waveDelay[n]` turns later: the undelayed
+  //  pass skips it, and its own pass marches it alone — as the leader, or when it is that wave's acting nation. The
+  //  card's wave number and "next wave" stay the undelayed schedule's)
   function goalWave(b, t) {
     if (!GOAL || GOAL.posted === null || GOAL.result) return;
-    const k = G.waveAt(b - GOAL.posted, GOAL.rules);
+    const WD = GOAL.rules.waveDelay ?? {};
+    goalWaveOf(b, t, 0, null, WD);
+    for (const [n, d] of Object.entries(WD)) if (d) goalWaveOf(b, t, d, Number(n), WD);
+  }
+  function goalWaveOf(b, t, shift, only, WD) {
+    const k = G.waveAt(b - GOAL.posted - shift, GOAL.rules);
     if (k === null) return;
-    GOAL.wave = k;
+    if (only === null) GOAL.wave = k;
     const castles = castlesNow(), progress = goalProgress(b), base = G.waveTroops(k, GOAL.rules);
     // who marches: the leader every wave, and `waveActing` of the other AI nations, taking turns (demogoal.mjs waveTarget)
     const leader = G.leaderOf(GOAL.player), ais = all().filter(H => H.npc && H.faction !== GOAL.player).sort((a, c) => a.faction - c.faction);
     const others = ais.filter(H => H.faction !== leader), acting = others.length ? Array.from({ length: Math.min(GOAL.rules.waveActing, others.length) }, (_, i) => others[(k * GOAL.rules.waveActing + i) % others.length]) : [];
     for (const H of ais.filter(X => X.faction === leader || acting.includes(X))) {
+      if (only !== null ? H.faction !== only : WD[H.faction]) continue;
       const troops = H.faction === leader ? Math.min(GOAL.rules.waveCap, Math.round(base * (10_000 + GOAL.rules.leaderBonusBps) / 10_000)) : base;
       const home = tileHex(H.p, H.q, H.tile), dist = c => { const h = tileHex(c.p, c.q, c.tile); return hexDistance(h.q, h.r, home.q, home.r); };
       const strength = c => provinces.get(key(c.p, c.q)).entries.filter(e => e.state === ES.ROSTER && e.tile === c.tile && e.faction === H.faction).reduce((x, e) => x + e.troops, 0);
