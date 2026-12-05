@@ -16,7 +16,10 @@
 //            it would be, it is lifted to fit, over the goal card if need be (that part is not a choice) — except with an
 //            open drawer on an upright phone (fix-lp59-upright, Q-LP59-1 (a)): a notice that would pass the drawer's top
 //            lies under the card and under the drawer's head row (its title and ×), over the top of its content, cut above
-//            the tabs and scrolling inside — never over the race line or Show/Fold; and on a
+//            the tabs and scrolling inside — never over the race line or Show/Fold; with the drawer closed and the goal
+//            card open on an upright phone (fix-vfl59, Q-VFL59-1 (a)): a column too tall for the room down to the plate
+//            begins under the card, is cut above the plate and scrolls inside, never over the race line or Fold — and the
+//            same with the card folded (fix-vfl59v, Q-VFL59V-1 (a)): never over its header or Show; and on a
 //            phone held sideways (fix-landscape-notice, Q-FLN-1 (a)): with the sheet layout (667x375) the notice lies over
 //            the resting sheet's top under the card, with the wide layout (844x390 …) it begins under the card and the
 //            column scrolls inside above the screen's foot; neither goes back over the card's race line or Show (fix-loop59:
@@ -441,14 +444,25 @@ export function placeNotices(card, doc = globalThis.document) {
   //  would throw its scroll back to the top; its whole height is read from scrollHeight instead)
   // (fix-lp59-upright, Q-LP59-1 (a): an upright phone with the drawer open takes the same rule — `upDrawer`)
   const drawer = doc.getElementById('panel')?.dataset.drawer === 'open';
-  const side = sideSheet(doc), upDrawer = choice !== 'b' && notices && drawer && !side && !globalThis.matchMedia?.(SIDEWAYS).matches;
-  const sheet = choice !== 'b' && notices && (side || upDrawer);
+  const side = sideSheet(doc), upright = !side && !globalThis.matchMedia?.(SIDEWAYS).matches, upDrawer = choice !== 'b' && notices && drawer && upright;
+  // (fix-vfl59, Q-VFL59-1 (a), r0ze 2026-12-04 21:13: upright with the drawer closed and the goal card open, the same rule
+  //  again — `upCard`: a column too tall for the room between the card and the plate starts under the card, is cut above the
+  //  plate and scrolls inside, instead of being lifted over the race line and Fold)
+  // (fix-vfl59v, Q-VFL59V-1 (a) — owner r0ze 2026-12-05 01:27: the FOLDED card too — its header and Show; a tall column was
+  //  lifted over the whole folded card at 375x667. `up`, not `open`: the column begins under the folded header instead)
+  const upCard = choice !== 'b' && notices && !drawer && upright && up;
+  const sheet = choice !== 'b' && notices && (side || upDrawer || upCard);
   if (!sheet) capFeed(feed, 0);
   const foot = footTop(doc);
   // (c) the open card ends where one notice still fits above the foot (it scrolls inside)
   if (choice === 'c' && open && !drawer) {
-    const reserve = Math.max(84, notices ? feed.getBoundingClientRect().height : 0);
-    const cap = Math.max(90, Math.floor(foot - card.getBoundingClientRect().top - 6 - reserve - 6));
+    // (fix-vfl59: a cut column's whole height, as before it was cut — the card is sized as it was)
+    const reserve = Math.max(84, notices ? (upCard ? Math.max(feed.getBoundingClientRect().height, feed.scrollHeight) : feed.getBoundingClientRect().height) : 0);
+    // (fix-vfl59, Q-VFL59-1 (a): with `upCard` the notices scroll inside, so the card keeps its whole race line — at 375x667
+    //  the 90-px floor cut a two-line race line's second line, "You: …")
+    const race = upCard ? card.querySelector('.dg-race') : null, ct = card.getBoundingClientRect().top;
+    const floor = race?.getClientRects().length ? Math.max(90, Math.ceil(race.getBoundingClientRect().bottom - ct + card.scrollTop + 2)) : 90;
+    const cap = Math.max(floor, Math.floor(foot - ct - 6 - reserve - 6));
     const v = `${cap}px`;
     if (card.style.getPropertyValue('--dpl-cap') !== v) card.style.setProperty('--dpl-cap', v);
     card.classList.add('dpl-cap');
@@ -486,9 +500,10 @@ export function placeNotices(card, doc = globalThis.document) {
   //  content, cut above the tabs / the hand bar and scrolling inside; nothing is held, so an attack warning is not delayed)
   const crosses = notices && top + mt + h > foot;
   if (notices && top + mt + h > foot) mt = Math.max(8 - top, Math.floor(foot - h - top));
-  const overSheet = upDrawer ? crosses : sheet && (!drawer || (!!cr && sheetMeets(top + mt, h, cr.top, cr.bottom)));
+  // (fix-vfl59, Q-VFL59-1 (a): `upCard` — the column stops above the plate itself, `foot`, not over its top)
+  const overSheet = upDrawer || upCard ? crosses : sheet && (!drawer || (!!cr && sheetMeets(top + mt, h, cr.top, cr.bottom)));
   let cap = 0;
-  if (overSheet) { const sf = footTop(doc, false); mt = sheetNoticeMargin(top, h, cr && { t: cr.top, b: cr.bottom }, headB, sf); cap = sheetNoticeCap(top, mt, h, sf); }
+  if (overSheet) { const sf = upCard ? foot : footTop(doc, false); mt = sheetNoticeMargin(top, h, cr && { t: cr.top, b: cr.bottom }, headB, sf); cap = sheetNoticeCap(top, mt, h, sf); }
   if (sheet) capFeed(feed, cap);
   const v = mt ? `${mt}px` : '';
   if (feed.style.marginTop !== v) feed.style.marginTop = v;
