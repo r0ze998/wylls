@@ -9,18 +9,23 @@
 import { buildClashArgs, resolveArgs } from '../screens/report.mjs';
 import { retreatBps, arrivalStamina, ENGAGE_STAMINA } from '../fmarch.mjs';
 import { sha256 } from '../../sdk/sha256.mjs';
+import { doctrineDealtBps } from '../fdoctrine.mjs';
 
 export const FORECAST_RUNS = 12;
 
 // (fix-loop22, LP22-4: the arrival stamina as the chain counts it lives in fmarch.mjs — the keep list reads it too)
 export { arrivalStamina, ENGAGE_STAMINA };
 
-/** The ClashInputs-shaped input with the viewer's host as the only arrival. */
+/**
+ * The ClashInputs-shaped input with the viewer's host as the only arrival. Its `dealt` is the doctrine's, as the program
+ * writes it at Reveal (fix-forecast-doctrine, Q-FIF-1 (b): `of_faction_v3(faction).dealt_bps(Stance(stance), true)`,
+ * fdoctrine.mjs) — C's arrival × 1.05, A's Brace × 1.10, D's Flank × 1.05; it was × 1.0 for every nation.
+ */
 export function forecastInputs(c, faction) {
   const h = c.host, bell = c.arriveBell;
   const stamina = arrivalStamina(h, c.departBell, bell);
   const retreat = c.retreat === 'never' ? 0 : retreatBps(c.retreat, c.ratio) ?? 0;
-  return { p: c.dest.p, q: c.dest.q, bell, arrivals: [{ present: 1, hostId: BigInt(h.id), faction, unit: h.unit, troops: h.troops * 1000, stamina, tile: c.dest.tile, stance: c.stance ?? 0, retreat, dealt: 0 }] };
+  return { p: c.dest.p, q: c.dest.q, bell, arrivals: [{ present: 1, hostId: BigInt(h.id), faction, unit: h.unit, troops: h.troops * 1000, stamina, tile: c.dest.tile, stance: c.stance ?? 0, retreat, dealt: doctrineDealtBps(faction, c.stance ?? 0) ?? 0 }] };
 }
 
 /**
