@@ -2925,6 +2925,24 @@ body[data-nchat="open"] .panel[data-drawer="open"][data-doc=""] { visibility: hi
   body[data-nchat="open"] .panel[data-doc="wide"] { left: calc((100% - min(380px, calc(100vw - 2 * var(--edge))) - var(--edge)) / 2); width: min(900px, calc(100% - min(380px, calc(100vw - 2 * var(--edge))) - 3 * var(--edge))); }
 }
 
+/* buildings on tiles (walletless demo, bld-impl-1): the lens's card — every lit tile as a row, best first (hud/plots.mjs plotPickCard) */
+#hand-pop .plot-list { list-style: none; margin: 4px 0 6px; padding: 0; display: grid; gap: 4px; max-height: min(34vh, 300px); overflow-y: auto; }
+#hand-pop .plot-row { width: 100%; min-height: 40px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; justify-content: flex-start; text-align: left; }
+#hand-pop .plot-row .plot-where { font-weight: 600; }
+#hand-pop .plot-row .plot-ground { opacity: .85; }
+#hand-pop .plot-row .plot-rate { margin-left: auto; }
+#hand-pop .plot-row.best { box-shadow: inset 0 0 0 2px rgba(250, 222, 128, .85); }
+#hand-pop .plot-row .plot-best { font-size: .8em; padding: 1px 6px; border-radius: 8px; background: rgba(250, 222, 128, .9); color: #2a2010; }
+/* a short screen (a phone held sideways): the card is one row of tile chips and Cancel — the map's tag says what is being built */
+@media (max-height: 500px) {
+  #hand-pop[data-pick="build"] { display: flex; align-items: center; gap: 6px; }
+  #hand-pop[data-pick="build"] > .pop-head { display: none; }
+  #hand-pop[data-pick="build"] .plot-list { display: flex; flex: 1 1 auto; overflow-x: auto; overflow-y: hidden; max-height: none; margin: 0; }
+  #hand-pop[data-pick="build"] .plot-list li { flex: 0 0 auto; }
+  #hand-pop[data-pick="build"] .plot-row { width: auto; flex-wrap: nowrap; white-space: nowrap; }
+  #hand-pop[data-pick="build"] > .pop-foot { margin: 0; padding: 0; border: 0; flex: 0 0 auto; }
+}
+
 /* ================================================================== the film's frame: a laptop's width (1280 × 720)
    The demo is filmed with the page laid out at 1280 × 720 CSS px (device scale 1.5: a 1920 × 1080 picture). What stood
    cut, covered or colliding at that size is set right here, under three conditions and no other: between 1100 and
@@ -2999,3 +3017,4 @@ body[data-nchat="open"] .panel[data-drawer="open"][data-doc=""] { visibility: hi
   .panel[data-doc="wide"] .report.doc .versus-band { margin-bottom: var(--s2); padding: var(--s2) var(--s3); }
   .panel[data-doc="wide"] .report.doc .report-keep { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 0 var(--s1); }
 }
+

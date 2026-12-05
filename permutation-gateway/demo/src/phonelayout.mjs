@@ -99,7 +99,7 @@ export const SIDE_WIDE = `${SIDEWAYS} and (min-width: 760px)`;
  *  the Travelers / Relations buttons' place — and 460 px tall and lower — a 1440x900 window at 200 % (720x450), where
  *  the title's last letter and the progress line went under the sheet. The height rule is for a mouse's window
  *  (pointer: fine): a phone held sideways is 360–414 px tall too, and its card keeps its own owner-decided row
- *  (Q-LP46-1 (a) the race line in sight, Q-BHG-1) — open question Q-FIX503-1 for r0ze. */
+ *  (Q-LP46-1 (a) the race line in sight, Q-BHG-1) — owner Q-FIX503-1 (a), 12-05 17:00: kept. */
 export const PILL_ONLY = '(max-width: 360px), (max-height: 460px) and (pointer: fine)';
 /** (fix-503b, owner Q-FIX503-2 (a), 12-05 18:25) An upright small phone — 375x667 and the like, wider than the pill-only
  *  360 px and up to 740 px tall: with a drawer half open (goalhud.mjs dg-auto-fold: the card folded to its header) the
@@ -116,6 +116,10 @@ export const UPRIGHT_SMALL = '(orientation: portrait) and (min-width: 361px) and
  *  row (SIDE_TOP), right of the map buttons' column, left of World — its one-line pill (PILL_ONLY) and the race line under
  *  it (Q-LP46-1 (a)), so both end above the sheet. A phone held sideways (pointer: coarse) keeps its own rules (SIDE_SHEET). */
 export const SHORT_SHEET = '(max-width: 759px) and (max-height: 460px) and (pointer: fine)';
+/** (fix-360h, owner Q-BHG-1 (a) / Q-VP495-1 (a)) A phone held sideways that is 365 px high or less (740x360, 720x360,
+ *  667x360, 568x320): the card's header ~4 px shorter and the pre-join win rule smaller, nothing else. 375 px and taller
+ *  (667x375, 759x375, 720x400, 844x390) never match. */
+export const SIDE_SHORT = `${SIDEWAYS} and (max-height: 365px)`;
 const CSS = `
 #demo-upright{display:none}
 @media ${SIDEWAYS}{body:not(.dpl-sideways-ok) #demo-upright{display:flex}}
@@ -218,6 +222,16 @@ body:has(#panel:is([data-sheet="half"],[data-sheet="full"])) #demo-goal.folded .
 #demo-goal.dg-high{top:${SIDE_TOP}px;left:58px;max-width:calc(100vw - 153px)}
 #demo-goal.dg-high:not(.folded){width:calc(100vw - 153px)}
 body:has(#panel) #demo-goal.dg-high.folded:not(.dg-off) .dg-race{display:block;padding:1px 8px;font-size:11px;line-height:1.25}
+}
+/* (fix-360h, Q-BHG-1 (a): on a 360 px high phone — 740x360 — the sheet begins at 155 px (JA 153) and a TWO-line race line
+   under the 29 px header ended at 156: 1–3 px into the sheet, over its handle. Here the header is 4 px shorter — the Show
+   button 20 px high, the padding 2 px — so the line ends at 152. Q-VP495-1 (a): the pre-join win rule (goalhud.mjs
+   pickLine) was 3 lines in EN over the nation banners (30 px of them showed, 40 needed): here a size smaller and at most
+   two lines) */
+@media ${SIDE_SHORT}{
+body.dpl-sideways-ok #demo-goal header{padding-top:2px;padding-bottom:2px}
+body.dpl-sideways-ok #demo-goal header button{min-height:20px}
+body.dpl-sideways-ok #panel .dg-pickline{padding:1px 8px;font-size:11px;line-height:1.15}
 }
 #demo-upright svg{display:block;margin:0 auto 10px}
 #demo-upright h2{margin:0 0 6px;font-size:var(--t4);color:#ffd24d}

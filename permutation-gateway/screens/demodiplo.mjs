@@ -64,6 +64,10 @@ export const FAVOUR_NET_OVER_OPINION_WINDOW = true;
 export const OPINION_NET_AID = false;
 /** Q-VDIP-3 (b) → Q-FDIP-1 (c), its Q-DIP2-4 (b) half: the nation that favours diplomacy (Aster) aids from this many turns after the start. As built (Q-DIP2-4 a): 75. */
 export const AI_AID_FROM_BELLS = 50;
+/** Q-I21-2 (b), owner r0ze 2026-12-05 10:03 (measure-i21-2 variant (b)): a tie of the top total goes to the tied nation
+ *  that delivered the most aid units since the start (to anyone), if that is one nation — still chosen only with
+ *  `needVotes` real votes. 'none': an equal top chooses nobody (as built before). */
+export const COUNCIL_TIE_BREAK = 'aid';
 /** Q-VDIP-3 (b) → Q-FDIP-1 (c), its Q-DIP2-2 (c) half: the first council and the turns between councils; then Q-V392B-1 (b) (owner omakase 12-02, verify-pr392b): first council at 50, then every 30 (was [40, 30]: earliest win 70, aid-only wins 39 %). As built (Q-DIP2-2 a): [50, 25]. */
 export const COUNCIL_TURNS = Object.freeze([50, 30]);
 /** The materials a request asks for, as rules.mjs RES indices (Food, Wood, Stone) and keys. */
@@ -75,6 +79,8 @@ export const DEMO_DIPLOMACY = Object.freeze({
   firstSession: COUNCIL_TURNS[0], sessionEvery: COUNCIL_TURNS[1],
   /** Chosen: at least `needVotes` of the other nations' votes; won: chosen at `needStreak` sessions in a row. */
   needVotes: 3, needStreak: 2,
+  /** A tie of the top total (Q-I21-2 b): 'aid' → the tied nation with the most aid delivered, if one; 'none' → nobody. */
+  tieBreak: COUNCIL_TIE_BREAK,
   /** Favour a bought vote or counter-vote costs; at most `maxSpend` of them a nation a session. */
   favourPerVote: 20, maxSpend: 2,
   /** Requests: an AI nation posts one every `requestEvery` turns while it has none open; open `requestLife` turns. */
@@ -366,7 +372,9 @@ export function pledge(st, n, { vote, buy, counter } = {}) {
 
 /**
  * The council's count (pure, no change): `votes` = `{voter: cand|null}`, `spend` = `{nation: {buy, counter}}` →
- * `{base, total, chosen}` (base[c]: how many OTHER nations voted c; chosen: the lone highest total with ≥ needVotes base, or null).
+ * `{base, total, chosen, tied, aidGiven}` (base[c]: how many OTHER nations voted c; chosen: the lone highest total — on a
+ * tie, with `rules.tieBreak` 'aid' (Q-I21-2 b), the tied nation with the most aid delivered if that is one nation — with
+ * ≥ needVotes base, or null; tied: the nations of a top tie, else null; aidGiven[n]: aid units n delivered since the start).
  */
 export function tally(st, votes, spend = {}) {
   const base = Array(NATIONS).fill(0), total = Array(NATIONS).fill(0);
@@ -377,8 +385,17 @@ export function tally(st, votes, spend = {}) {
     for (const [c, k] of Object.entries(s.counter ?? {})) total[Number(c)] -= k;
   }
   const top = Math.max(...total), at = total.map((x, n) => (x === top ? n : -1)).filter(n => n >= 0);
-  const chosen = at.length === 1 && base[at[0]] >= st.rules.needVotes ? at[0] : null;
-  return { base, total, chosen };
+  const aidGiven = Array.from({ length: NATIONS }, (_, n) => aidGivenOf(st, n));
+  const cand = at.length === 1 ? at : st.rules.tieBreak === 'aid' ? mostAid(at, aidGiven) : at;
+  const chosen = cand.length === 1 && base[cand[0]] >= st.rules.needVotes ? cand[0] : null;
+  return { base, total, chosen, tied: at.length > 1 ? at : null, aidGiven };
+}
+/** The aid units nation n delivered since the start, to any nation (Q-I21-2 b's tie-break). */
+export const aidGivenOf = (st, n) => st.aid.filter(x => x.from === n).reduce((s, x) => s + x.units, 0);
+/** Of the tied nations `at`, the one(s) with the most aid delivered (`aidGiven` by nation). Pure. */
+export function mostAid(at, aidGiven) {
+  const most = Math.max(...at.map(n => aidGiven[n] ?? 0));
+  return at.filter(n => (aidGiven[n] ?? 0) === most);
 }
 
 /**
@@ -405,7 +422,7 @@ export function session(st, b, votes, spend = {}) {
   st.streak = t.chosen === null ? null : { nation: t.chosen, count: prev && prev.nation === t.chosen ? prev.count + 1 : 1 };
   const s = { bell: b, no: st.sessions.length + 1, votes: { ...votes }, spend: ok, base: t.base, total: t.total, chosen: t.chosen, streak: st.streak?.count ?? 0 };
   st.sessions.push(s);
-  st.log.push({ bell: b, kind: 'session', chosen: t.chosen, base: [...t.base], total: [...t.total], streak: s.streak, votes: { ...votes }, spend: spendCopy(ok) });
+  st.log.push({ bell: b, kind: 'session', chosen: t.chosen, base: [...t.base], total: [...t.total], tied: t.tied, aidGiven: t.aidGiven, streak: s.streak, votes: { ...votes }, spend: spendCopy(ok) });
   if (st.streak && st.streak.count >= st.rules.needStreak && !st.reach) { st.reach = { bell: b, nations: [st.streak.nation] }; st.log.push({ bell: b, kind: 'elected', nation: st.streak.nation }); }
   for (const n of Object.keys(ok)) { const p = st.pledges.get(Number(n)); if (p) st.pledges.set(Number(n), { ...p, buy: 0, counter: {} }); }
   return s;
@@ -418,7 +435,7 @@ const spendCopy = sp => Object.fromEntries(Object.entries(sp ?? {}).map(([n, x])
 export function recordOf(st, player, b, { votes = null, acceptsOf = () => true } = {}) {
   const others = Array.from({ length: NATIONS }, (_, n) => n).filter(n => n !== player);
   return { rules: { ...st.rules }, start: st.start, reach: st.reach, nextSession: st.reach ? null : nextSession(st, b), streak: st.streak ? { ...st.streak } : null,
-    favour: [...st.favour], earned: [...st.earned],
+    favour: [...st.favour], earned: [...st.earned], aidGiven: Array.from({ length: NATIONS }, (_, n) => aidGivenOf(st, n)),
     opinions: isNation(player) ? Object.fromEntries(others.map(n => [n, opinionOf(st, n, player, b)])) : {},
     leaning: votes ?? {}, pledge: isNation(player) ? { ...(st.pledges.get(player) ?? { vote: null, buy: 0, counter: {} }) } : null,
     requests: st.requests.filter(r => r.state === 'open').map(r => ({ id: r.id, nation: r.nation, mat: r.mat, amount: r.amount, filled: r.filled, lack: lackOf(st, r), until: r.until })),

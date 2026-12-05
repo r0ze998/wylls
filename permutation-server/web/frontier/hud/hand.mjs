@@ -38,6 +38,7 @@ import { directionOf } from '../screens/explore.mjs';
 import { ring } from '../screens/parts.mjs';
 import { icon, RESOURCE_ICON } from './icons.mjs';
 import { tileName, provinceName } from './place.mjs';
+import { plotsOn, plotPickCard } from './plots.mjs';
 import { grownSince, trainCost, maxTrain, shortOf, HOST_TROOPS, WORKED_RADIUS, UNIT_STATS } from './rulebook.mjs';
 import { costChips, costWords, shortWords, took, unitGood, unitStrength, whyText, exploreResultTurn, exploreResultLine } from './orderparts.mjs';
 import * as proto from './proto.mjs';
@@ -526,7 +527,8 @@ export function renderPop(FS, model) {
   if (model.pop === EXPEDITION_POP) return expeditionPop(FS, model);
   if (model.pop === OUTBOUND_POP && model.kind === 'host') return outboundPop(FS, model);
   if (model.kind === 'village') {
-    if (model.pop === 'build') return buildFan(model);
+    // (buildings on tiles, walletless demo: while a tile is picked for a building the card lists the lit tiles — hud/plots.mjs)
+    if (model.pop === 'build') return FS?.buildPick && plotsOn(FS) ? plotPickCard(FS) : buildFan(model);
     if (model.pop === 'train') return trainPop(FS, model);
     if (model.pop === 'muster') return musterPop(FS, model);
     if (model.pop === 'promote') return promotePop(FS, model);

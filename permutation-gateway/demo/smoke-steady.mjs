@@ -34,7 +34,8 @@
 //   S3  the sheet redrawn by the page from inside an animation frame (the same markup, 3 times): nothing moves, the
 //       win-rule line never goes for a frame (goalhud.mjs puts it back before the paint)
 //   S4  (a phone held sideways, e.g. 667x375 — fix-loop43, loop-play43 nit-3) after "Continue sideways anyway": every
-//       nation's banner shows at least SIDE_MIN px above the confirm line, the win rule shows whole, and the start
+//       nation's banner shows at least SIDE_MIN px above the confirm line, the win rule shows whole (or, clamped to two lines —
+//       owner Q-TP-2 (b) — a tap on it and a keyboard's focus in the banners show it whole: Q-VTP5-1 (a)), and the start
 //       button is on screen — with the sheet at its head (no scroll needed); the rest of the checks run sideways after it
 //   S2  a nation pressed: the layout goes from the first state to the last one in one step — no state in between, no
 //       change after it (a line shown for a frame and gone again fails), sampled PRESS_MS after the press
@@ -191,12 +192,35 @@ async function run(view, lang, browser) {
       const scrolled = [...document.querySelectorAll('#panel, #panel *')].filter(e => e.scrollTop > 0).map(e => `${e.id || e.className}:${e.scrollTop}`);
       const hits = (e, b) => { const t = b && document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !!t && (t === e || e.contains(t)); };
       const bannerHits = [...document.querySelectorAll('#panel [data-act="pick-faction"]')].map(e => hits(e, r(e)));
-      return { banners, rule: pl ? { top: Math.round(plr.top - top), bottom: Math.round(foot - plr.bottom), text: pl.textContent.length } : null, button: br ? [Math.round(br.top), Math.round(br.bottom), innerHeight] : null, scroll: (phoneScroller => phoneScroller ? phoneScroller.scrollTop : 0)(panel),
+      return { banners, rule: pl ? { top: Math.round(plr.top - top), bottom: Math.round(foot - plr.bottom), text: pl.textContent.length, cut: pl.scrollHeight > pl.clientHeight + 1 } : null, button: br ? [Math.round(br.top), Math.round(br.bottom), innerHeight] : null, scroll: (phoneScroller => phoneScroller ? phoneScroller.scrollTop : 0)(panel),
         row: bs.length ? Math.round(Math.max(...bs.map(b => b.top)) - Math.min(...bs.map(b => b.top))) : -1, inside: bs.every(b => b.left >= 0 && b.right <= innerWidth) && (!br || (br.left >= 0 && br.right <= innerWidth)),
         scrolled, bannerHits, buttonHit: !!btn && hits(btn, br), buttonH: br ? Math.round(br.height) : 0 };
     });
     check(side.banners.length === 6 && side.banners.every(h => h >= SIDE_MIN), `S4 all 6 banners show ≥ ${SIDE_MIN} px above the confirm line (${side.banners.join(', ')} px)`);
-    check(!!side.rule && side.rule.top >= 0 && side.rule.bottom >= 0 && side.rule.text > 40, `S4 the win rule shows whole (${JSON.stringify(side.rule)})`);
+    // (fix-503d, owner Q-VTP5-1 (a), 12-06 07:06: owner Q-TP-2 (b) clamps the rule to two lines sideways and a tap shows
+    //  it whole. A clamped rule passes only when a tap on it AND a keyboard's focus in the banners show it whole, and a
+    //  second tap / the focus gone clamp it again — the banners' ≥ SIDE_MIN check above is read with it clamped)
+    const ruleNow = () => page.evaluate(() => { const pl = document.querySelector('#panel .dg-pickline'); if (!pl) return null; const b = pl.getBoundingClientRect(); return { cut: pl.scrollHeight > pl.clientHeight + 1, top: Math.round(b.top), bottom: Math.round(b.bottom), inView: b.top >= 0 && b.bottom <= innerHeight }; });
+    let full = null;
+    if (side.rule?.cut) {
+      const pl = page.locator('#panel .dg-pickline');
+      await pl.tap(); await page.waitForTimeout(400);
+      const tap = await ruleNow();
+      await pl.tap(); await page.waitForTimeout(400);
+      const untap = await ruleNow();
+      // (a keyboard's focus: a key pressed, then the first banner focused — :focus-visible, as Tab would give it)
+      await page.keyboard.press('Shift');
+      const fv = await page.evaluate(() => { const b = document.querySelector('#panel [data-act="pick-faction"]'); b?.focus({ preventScroll: true }); return !!b && b.matches(':focus-visible'); });
+      await page.waitForTimeout(200);
+      const focus = await ruleNow();
+      await page.evaluate(() => document.activeElement?.blur?.());
+      await page.waitForTimeout(200);
+      const back = await ruleNow();
+      full = { tap, untap, fv, focus, back };
+    }
+    const wholeAt = x => !!x && !x.cut && x.inView;
+    const shown = !!side.rule && !side.rule.cut || (!!full && wholeAt(full.tap) && !!full.untap?.cut && full.fv && wholeAt(full.focus) && !!full.back?.cut);
+    check(!!side.rule && side.rule.top >= 0 && side.rule.bottom >= 0 && side.rule.text > 40 && shown, `S4 the win rule shows whole — or, clamped (Q-TP-2 (b)), a tap and a keyboard's focus in the banners show it whole (${JSON.stringify(side.rule)}${full ? ` ${JSON.stringify(full)}` : ''})`);
     check(!!side.button && side.button[0] >= 0 && side.button[1] <= side.button[2], `S4 the start button is on screen (${JSON.stringify(side.button)})`);
     // (test-gaps-25: what nit-3 promised and the lines above did not hold — 6 banners in ONE row, all inside the width, no
     //  scroll needed, and each banner and the start button take a tap at their centre; the start button keeps 44 px)
