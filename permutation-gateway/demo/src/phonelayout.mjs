@@ -93,6 +93,10 @@ export const SIDE_SHEET = `${SIDEWAYS} and (max-width: 759px)`;
  *  room for its header only — the race line was cut off under the left column. Sideways it stands right of the column,
  *  under the top row ("Start over", the dial, the lens row), and fit() keeps its foot above the map's controls under it. */
 export const SIDE_WIDE = `${SIDEWAYS} and (min-width: 760px)`;
+/** (fix-360h, owner Q-BHG-1 (a) / Q-VP495-1 (a)) A phone held sideways that is 365 px high or less (740x360, 720x360,
+ *  667x360, 568x320): the card's header ~4 px shorter and the pre-join win rule smaller, nothing else. 375 px and taller
+ *  (667x375, 759x375, 720x400, 844x390) never match. */
+export const SIDE_SHORT = `${SIDEWAYS} and (max-height: 365px)`;
 const CSS = `
 #demo-upright{display:none}
 @media ${SIDEWAYS}{body:not(.dpl-sideways-ok) #demo-upright{display:flex}}
@@ -150,6 +154,16 @@ body.dpl-sideways-ok #demo-goal .dg-race{padding:1px 8px;font-size:11px;line-hei
    never above the top row's controls: sideTop's floor) */
 @media ${SIDE_SHEET}{
 body.dpl-sideways-ok #demo-goal .dg-race{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+}
+/* (fix-360h, Q-BHG-1 (a): on a 360 px high phone — 740x360 — the sheet begins at 155 px (JA 153) and a TWO-line race line
+   under the 29 px header ended at 156: 1–3 px into the sheet, over its handle. Here the header is 4 px shorter — the Show
+   button 20 px high, the padding 2 px — so the line ends at 152. Q-VP495-1 (a): the pre-join win rule (goalhud.mjs
+   pickLine) was 3 lines in EN over the nation banners (30 px of them showed, 40 needed): here a size smaller and at most
+   two lines) */
+@media ${SIDE_SHORT}{
+body.dpl-sideways-ok #demo-goal header{padding-top:2px;padding-bottom:2px}
+body.dpl-sideways-ok #demo-goal header button{min-height:20px}
+body.dpl-sideways-ok #panel .dg-pickline{padding:1px 8px;font-size:11px;line-height:1.15}
 }
 #demo-upright svg{display:block;margin:0 auto 10px}
 #demo-upright h2{margin:0 0 6px;font-size:22px;color:#ffd24d}
@@ -259,7 +273,10 @@ export function startPhoneLayout(doc = globalThis.document, choice = PHONE_LAYOU
   }, true);
   return st;
 }
-const narrow = () => !!globalThis.matchMedia?.('(max-width: 700px)').matches;
+// (bug-hunt-goalhud-1) The page's phone layout — the resting sheet — is frontier.css's `max-width: 759px` (SIDE_SHEET above):
+//  this was 700 px, so a 701–759 px phone (740x360 sideways) had the sheet and the card's sideways place but none of the
+//  notice rules (placeNotices took the wide branch: a notice lay over the card and the sheet). goalhud.mjs reads the same.
+const narrow = () => !!globalThis.matchMedia?.('(max-width: 759px)').matches;
 /** The hand card's order buttons a guide press leads to (hud/hand.mjs: Build, Train, Form). */
 export const GUIDE_ORDER = '.hand-pop [data-act="build"], .hand-pop [data-act="train"], .hand-pop [data-act="muster"]';
 /** How long after the guide's press its card's order still counts as the guide's (ms). */
@@ -623,10 +640,12 @@ export function phoneMarch(doc = globalThis.document) {
     const html = markerHtml(st.marker, host, hostPlace(PAGE_FS, host)) + castlesHtml(st.castles, host, hostPlace(PAGE_FS, host), st.castlesOpen);
     const box = pop.querySelector('.dpl-castles');
     if (html && (!box || box.dataset.html !== html)) {
+      const had = boxFocusKey(box, doc);
       box?.remove();
       const el = doc.createElement('div'); el.className = 'dpl-castles'; el.dataset.html = html; el.innerHTML = html;
       const foot = pop.querySelector('.pop-far');
       if (foot) foot.before(el); else pop.appendChild(el);
+      refocusBox(el, had);
     }
   }
   // the order sheet a castle's "March here" opened: its destination is that castle's tile
@@ -639,6 +658,26 @@ export function phoneMarch(doc = globalThis.document) {
       st.frontier().appendChild(b); b.click(); b.remove();
     }
   }
+}
+/**
+ * (bug-hunt-goalhud-1) The control of the March card's castle box that holds the keyboard's focus, as a key that survives the
+ * box being written anew (`data-dpl`, `data-dpl-castle`, `data-dpl-marker`), or null when the focus is not in `box`. The box
+ * is replaced whole when its markup changes — the fold pressed (aria-expanded), a distance or the list changed by the
+ * 1.5 s castle read — and the focused button went with it: the focus fell to <body>. Pure (reads `doc.activeElement`).
+ */
+export function boxFocusKey(box, doc = globalThis.document) {
+  const a = doc?.activeElement;
+  if (!box || !a || a === box || !box.contains?.(a)) return null;
+  const d = a.dataset ?? {};
+  return d.dpl ? `[data-dpl="${d.dpl}"]` : d.dplCastle !== undefined ? `[data-dpl-castle="${d.dplCastle}"]` : d.dplMarker !== undefined ? `[data-dpl-marker="${d.dplMarker}"]` : '[data-dpl="castles"]';
+}
+/** Focus `key`'s control in the new box (boxFocusKey); a castle row that is gone gives the focus to the list's fold row. */
+export function refocusBox(box, key) {
+  if (!key || !box) return false;
+  const el = box.querySelector?.(key) ?? box.querySelector?.('[data-dpl="castles"]') ?? null;
+  if (!el) return false;
+  el.focus?.({ preventScroll: true });
+  return true;
 }
 /** Q-LP40-2 (a): whether the March card stands folded over a hidden host bar (a phone's March card, `far`: its far ways are in it). Pure. */
 export const marchUp = (choice, far) => choice === 'b' && !!far;

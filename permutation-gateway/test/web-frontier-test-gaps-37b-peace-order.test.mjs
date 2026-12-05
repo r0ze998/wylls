@@ -213,8 +213,8 @@ test('R4 [R17]: a rival whose castles came too late does not hide another rival 
 
 test('T1 [T4 T5 T8–T12]: the council rule\'s numbers each stand in their own place (EN + JA); a call without the first council reads "every N"; a shared win\'s end line is the player\'s whichever winner it is', () => {
   // distinct numbers: 4 votes needed, 3 councils in a row, every 30, first after 50
-  assert.equal(TEXT.en.dipRule(4, 3, 30, 50), 'The world council first meets 50 turns after you found your village, then every 30 turns. Each nation votes for ANOTHER nation, never itself. A nation named by at least 4 of the other five nations, with the most votes of all, is chosen. Chosen at 3 councils in a row, it wins. Only one nation can win.');
-  assert.equal(TEXT.ja.dipRule(4, 3, 30, 50), '世界会議は、あなたが村を開いてから50ターン後に初めて開かれ、そのあとは30ターンごとに開かれます。どの国も、自分以外の国に1票を入れます。自分以外の5国のうち4国以上に選ばれ、票がいちばん多い国が「盟主」に選ばれます。3回続けて選ばれた国の勝ちです。勝つのは1国だけです。');
+  assert.equal(TEXT.en.dipRule(4, 3, 30, 50), 'The world council first meets 50 turns after you found your village, then every 30 turns. Each nation votes for ANOTHER nation, never itself. A nation named by at least 4 of the other five nations, with the most votes of all, is chosen (on a tie, the one that delivered the most aid). Chosen at 3 councils in a row, it wins. Only one nation can win.');
+  assert.equal(TEXT.ja.dipRule(4, 3, 30, 50), '世界会議は、あなたが村を開いてから50ターン後に初めて開かれ、そのあとは30ターンごとに開かれます。どの国も、自分以外の国に1票を入れます。自分以外の5国のうち4国以上に選ばれ、票がいちばん多い国が「盟主」に選ばれます（同票なら、援助をいちばん多く届けた国）。3回続けて選ばれた国の勝ちです。勝つのは1国だけです。');
   // [T4 T5] three arguments (a caller that knows no first council): the plain line, never "first meets 0 turns" / "undefined"
   assert.ok(TEXT.en.dipRule(4, 3, 30).startsWith('Every 30 turns the world council meets. Each nation votes'));
   assert.ok(TEXT.ja.dipRule(4, 3, 30).startsWith('30ターンごとに世界会議が開かれます。どの国も'));
@@ -224,7 +224,7 @@ test('T1 [T4 T5 T8–T12]: the council rule\'s numbers each stand in their own p
   const result = state => ({ state, bell: 90, nations: [1, 4], paths: [{ path: 'territory', nations: [1] }, { path: 'diplomacy', nations: [4] }] });
   const end = (player, state) => goalEvents({ ...base, player, result: result(state) }).find(x => x.key === 'end:90');
   assert.deepEqual([end(1, 'won').mine, end(4, 'won').mine, end(3, 'lost').mine], [true, true, false]);
-  assert.equal(end(4, 'won').words.ja, `ボレアリスの勝利：ほかの国の旗の城を3つ、それぞれ${G.DEMO_GOAL.holdBells}ターン守り切りました。ゲームは終わりました。 エンバーの勝利：世界会議に${R.needStreak}回続けて選ばれました。ゲームは終わりました。`, 'JA: both sentences, the castles\' then the council\'s');
+  assert.equal(end(4, 'won').words.ja, `ボレアリスの勝利：ほかの国の旗の城を3つ、それぞれ${G.DEMO_GOAL.holdBells}ターン守り切りました。エンバーの勝利：世界会議に${R.needStreak}回続けて選ばれました。ゲームは終わりました。`, 'JA: both sentences, the castles\' then the council\'s (bug-hunt-goalhud-2: "the game is over" once, no space)');
 });
 
 test('L1 [L8 L9]: the world\'s peace route — "found your village first" before Join; a press that makes a truce answers with its own turn and the truce\'s end', async () => {

@@ -1247,16 +1247,25 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     if (r) { GOAL.result = { ...r, judgedBell: b, judgedAt: Math.floor(t) }; GOAL.log.push({ bell: b, kind: 'result', ...r }); }
   }
   /** The AI nations' wave at bell b (the npc step): one new host a nation, marched on the target demogoal.mjs picks. */
+  // (Q-RI21-1 (d): a nation in `rules.waveDelay` marches on its own schedule, `waveDelay[n]` turns later: the undelayed
+  //  pass skips it, and its own pass marches it alone — as the leader, or when it is that wave's acting nation. GOAL.wave
+  //  stays the undelayed schedule's; the card's "next wave" is the leader's own (Q-RB-1 (b): cardWaveBell))
   function goalWave(b, t) {
     if (!GOAL || GOAL.posted === null || GOAL.result) return;
-    const k = G.waveAt(b - GOAL.posted, GOAL.rules);
+    const WD = GOAL.rules.waveDelay ?? {};
+    goalWaveOf(b, t, 0, null, WD);
+    for (const [n, d] of Object.entries(WD)) if (d) goalWaveOf(b, t, d, Number(n), WD);
+  }
+  function goalWaveOf(b, t, shift, only, WD) {
+    const k = G.waveAt(b - GOAL.posted - shift, GOAL.rules);
     if (k === null) return;
-    GOAL.wave = k;
+    if (only === null) GOAL.wave = k;
     const castles = castlesNow(), progress = goalProgress(b), base = G.waveTroops(k, GOAL.rules);
     // who marches: the leader every wave, and `waveActing` of the other AI nations, taking turns (demogoal.mjs waveTarget)
     const leader = G.leaderOf(GOAL.player), ais = all().filter(H => H.npc && H.faction !== GOAL.player).sort((a, c) => a.faction - c.faction);
     const others = ais.filter(H => H.faction !== leader), acting = others.length ? Array.from({ length: Math.min(GOAL.rules.waveActing, others.length) }, (_, i) => others[(k * GOAL.rules.waveActing + i) % others.length]) : [];
     for (const H of ais.filter(X => X.faction === leader || acting.includes(X))) {
+      if (only !== null ? H.faction !== only : WD[H.faction]) continue;
       const troops = H.faction === leader ? Math.min(GOAL.rules.waveCap, Math.round(base * (10_000 + GOAL.rules.leaderBonusBps) / 10_000)) : base;
       const home = tileHex(H.p, H.q, H.tile), dist = c => { const h = tileHex(c.p, c.q, c.tile); return hexDistance(h.q, h.r, home.q, home.r); };
       const strength = c => provinces.get(key(c.p, c.q)).entries.filter(e => e.state === ES.ROSTER && e.tile === c.tile && e.faction === H.faction).reduce((x, e) => x + e.troops, 0);
@@ -1310,20 +1319,44 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     // (fix-loop51, loop-play51 BREAK-1) `judgeNext`: the bell the world's next judgement will stamp (the next resolve step's
     //  goalJudge) — display only: the race line reads the turn the judge will give the player's own science learn already in
     //  this record (goalhud.mjs ownReachTurn). Who wins is not touched.
+    // (fix-own-sci-remainder, D-verify-pr455-1) `science.villageEnd`: the player's village science at this turn's last
+    //  second (be(b) − 1, the last a pledge is still stamped b; the same accrual as `village`, its cap included), to the
+    //  milli (not floored: the store carries the fraction into the next turn, and a floor here read ~1 turn long in 1 of
+    //  every 3 looks at 11 an hour) — display only: goalhud.mjs ownSciJudged counts what the village still makes in the rest
+    //  of this turn. Who wins is not touched.
     return { v: 1, kind: 'demo-goal', rules: { ...GOAL.rules }, need: G.needOf(castles.length, GOAL.rules, G.mostOwn(castles)), turn: b, turnSecs, posted: GOAL.posted, player: GOAL.player, judgeNext: st.next.resolve,
       castles, progress: GOAL.posted === null ? [] : goalProgress(b).map(x => ({ nation: x.nation, held: x.held, own: x.own, captured: x.captured, capturedLong: x.capturedLong, reachAt: x.reachAt, castles: x.castles })),
-      wave: GOAL.wave, nextWave: GOAL.posted === null || GOAL.result ? null : nextWaveBell(b), waveTroops: G.waveTroops(nextWaveNo(b), GOAL.rules), late: GOAL.posted !== null && G.lateWave(GOAL.rules) !== null && nextWaveNo(b) > G.lateWave(GOAL.rules), leader: GOAL.player === null ? null : G.leaderOf(GOAL.player), result: GOAL.result,
+      wave: GOAL.wave, nextWave: GOAL.posted === null || GOAL.result ? null : cardWaveBell(b), waveTroops: G.waveTroops(cardWaveNo(b), GOAL.rules), late: GOAL.posted !== null && G.lateWave(GOAL.rules) !== null && cardWaveNo(b) > G.lateWave(GOAL.rules), leader: GOAL.player === null ? null : G.leaderOf(GOAL.player), result: GOAL.result,
       paths: WP.WIN_PATHS.filter(p => p.key === 'territory' || (p.key === 'science' && SCI) || (p.key === 'economy' && ECO) || (p.key === 'exploration' && EXP) || (p.key === 'diplomacy' && DIP)).map(p => p.key), favours: WP.NATION_PATHS.map(x => x.path),
       ...(DIP ? { diplomacy: diploRecord(b) } : {}),
       ...(EXP ? { exploration: { ...X.recordOf(EXP, GOAL.player, b), legs: exploreLegs(), ...exploreThreat(b) } } : {}),
       ...(ECO ? { economy: { ...E.recordOf(ECO, GOAL.player, b), reach: ECO.reach, village: ME ? E.MATERIALS.map(m => Math.max(0, Math.floor(R.accrualAt(ME.stores[m.res], Math.floor(t)) / MILLI))) : null, roads: econRoads(econHosts(), b) } } : {}),
-      ...(SCI ? { science: { ...S.recordOf(SCI, GOAL.player, b), reach: SCI.reach, village: ME ? Math.max(0, Math.floor(R.accrualAt(ME.stores[R.RES.Science], Math.floor(t)) / MILLI)) : 0, perHour: ME ? ME.stores[R.RES.Science].rate / MILLI : 0 } } : {}) };
+      ...(SCI ? { science: { ...S.recordOf(SCI, GOAL.player, b), reach: SCI.reach, village: ME ? Math.max(0, Math.floor(R.accrualAt(ME.stores[R.RES.Science], Math.floor(t)) / MILLI)) : 0,
+        villageEnd: ME ? Math.max(0, R.accrualAt(ME.stores[R.RES.Science], be(b) - 1)) / MILLI : 0, perHour: ME ? ME.stores[R.RES.Science].rate / MILLI : 0 } } : {}) };
   }
   // the next wave not yet sent: this bell's own until its npc step has run (demo-dgp1-waves: in that part of a wave's
   // bell the card named the wave after it, with this one's troops). The card's "next wave in N turns, about M troops a
   // host" is that wave's bell and troops.
   const nextWaveBell = b => { for (let x = b; x < b + 1 + GOAL.rules.graceBells + 2 * GOAL.rules.waveEvery + 1; x++) { const k = G.waveAt(x - GOAL.posted, GOAL.rules); if (k !== null && k > GOAL.wave) return x; } return null; };
   const nextWaveNo = b => { const x = GOAL.posted === null ? null : nextWaveBell(b); return x === null ? Math.max(0, GOAL.wave + 1) : G.waveAt(x - GOAL.posted, GOAL.rules); };
+  // (Q-RB-1 (b), owner r0ze 2026-12-05 11:32, inbox 2026-12-05-1132-r0ze-rb1) The card's "Next rival attack wave in N
+  //  turns, about M troops a host" is the rival LEADER's own next wave: a leader in `rules.waveDelay` (Q-RI21-1 (d):
+  //  Borealis +1) marches `waveDelay[leader]` turns after the undelayed schedule (goalWaveOf), so its card counts to that
+  //  turn and names that wave's troops. Display only: who marches when, and the contest host (nextWaveNo), are unchanged.
+  //  A wave of the delayed leader is still to come while its bell's npc step has not run (st.next.npc).
+  const leaderDelay = () => (GOAL.player === null ? 0 : Number(GOAL.rules.waveDelay?.[G.leaderOf(GOAL.player)]) || 0);
+  const cardWaveBell = b => {
+    const d = leaderDelay();
+    if (!d) return nextWaveBell(b);
+    for (let x = Math.max(b, st.next.npc); x < b + 1 + GOAL.rules.graceBells + 2 * GOAL.rules.waveEvery + 1 + d; x++) if (G.waveAt(x - GOAL.posted - d, GOAL.rules) !== null) return x;
+    return null;
+  };
+  const cardWaveNo = b => {
+    const d = leaderDelay();
+    if (!d) return nextWaveNo(b);
+    const x = GOAL.posted === null ? null : cardWaveBell(b);
+    return x === null ? Math.max(0, GOAL.wave + 1) : G.waveAt(x - GOAL.posted - d, GOAL.rules);
+  };
 
   // ------------------------------------------------------------------ arrival slots, per-bell files
   function slotPut(s) {

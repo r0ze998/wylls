@@ -13,9 +13,11 @@
 // JA phone:
 //   1  once the goal is posted: ONE race line, between the card's header and its body, shown, on screen (on a phone
 //      also the top element at its own centre) — card unfolded AND folded; "Race: … · You: …" / 「競争：… · あなた：…」; no "AI" / "season";
-//   2  the rival science count on the page, read every third turn to the result: one line in its place each time,
+//   2  the rival science count on the page, read every turn to the result: one line in its place each time,
 //      "about N turns" within 3 of the turn the rival's third tech came (exactness is the Node test's: the page's own
-//      clock and poll read 0–2 high — verify-race N1), and it never goes up;
+//      clock and poll read 0–2 high — verify-race N1), and it never goes up from one turn to the next and is lower
+//      after 2 turns or more; a reading that is not that count names a
+//      rival's flag castles that the world's own castle record shows one capture from (or at) the goal (fix-504);
 //   3  the last readings name a nation that won, by science;
 //   4  the result: the result screen's Final standings (6 rows, winners first); after Keep looking NO race line on the
 //      card — at once and 6 turns on — while the card stands frozen at the result's turn (#389);
@@ -114,6 +116,8 @@ async function run(browser, { name, lang, w, h, touch }) {
     const x = await globalThis.__wyllsDemo.world(), g = x.goal(), c = document.getElementById('demo-goal'), ps = c ? [...c.querySelectorAll('.dg-race')] : [];
     const out = { turn: g?.turn ?? null, result: !!g?.result, n: ps.length, cls: c?.className ?? null };
     if (ps.length !== 1) return out;
+    // (fix-504) every nation's castle record, read in the same task: a castle race line is checked against it
+    out.caps = Object.fromEntries((g?.progress ?? []).map(x => [x.nation, { captured: x.captured, need: x.need ?? g.need }]));
     const p = ps[0], r = p.getBoundingClientRect(), cr = c.getBoundingClientRect(), head = c.querySelector('header'), body = c.querySelector('.dg-body'), top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
     return { ...out, text: p.textContent, nation: p.dataset.dgRace, path: p.dataset.dgRacePath, h: Math.round(r.height), w: Math.round(r.width),
       inView: r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth, inCard: r.top >= cr.top - 1 && r.bottom <= cr.bottom + 1, top: !!top && (top === p || p.contains(top)), over: top && top !== p ? `${top.tagName}#${top.id}.${String(top.className).slice(0, 40)} in ${top.closest('[id]')?.id}` : null,
@@ -154,9 +158,14 @@ async function run(browser, { name, lang, w, h, touch }) {
     check(await fold(touch), `the card is ${touch ? 'folded' : 'open'} for the readings`);
     const reads = [];
     let res = null;
+    // (fix-504, PR #504 Q-RI21-1 (d): Borealis's waves a turn later change this seeded game — Cinder, Aster's leader,
+    //  holds 2–3 captured castles from about turn 88 on CI's slower runner (main: from 97), so the race line rightly names
+    //  Cinder's castles (owner Q-LP51-1 (a) / the hold countdown) for up to ~14 of the old every-third-turn readings and
+    //  only 9 science counts were left. Read every turn: the same checks on more readings; "goes down" is now "never up
+    //  turn to turn, lower over 2+ turns" — stricter than the old every-third-turn "lower each reading".)
     for (let i = 0; i < 110 && !res; i++) {
       await turns(1);
-      if (i % 3 === 0) {
+      {
         await sleep(1100);   // (the card's poll: 700 ms)
         const x = await race();
         if (!x.result) reads.push(x);
@@ -175,7 +184,16 @@ async function run(browser, { name, lang, w, h, touch }) {
     const errOf = c => (third[c.nation] === null ? null : c.turn + c.n - third[c.nation]);
     const off = counts.filter(c => { const e = errOf(c); return e === null || Math.abs(e) > 3; });
     check(counts.length >= 12 && counts.filter(c => c.k >= 2).length >= 6 && off.length === 0, `2: ${counts.length} readings "about N turns": each within 3 of the turn the rival's third tech came (t${third.filter(x => x !== null).join('/t')}) (errors ${counts.map(errOf).join(' ')}; ${off.length} off: ${JSON.stringify(off.slice(0, 3))})`);
-    check(counts.every((c, i) => i === 0 || c.nation !== counts[i - 1].nation || c.n < counts[i - 1].n), `2: the count goes down (${counts.map(c => c.n).join(' ')})`);
+    const upOrFlat = counts.flatMap((c, j) => counts.slice(0, j).filter(a => a.nation === c.nation && (c.n > a.n || (c.n === a.n && c.turn - a.turn >= 2))).map(a => `t${a.turn} ${a.n} → t${c.turn} ${c.n}`));
+    check(upOrFlat.length === 0, `2: the count goes down — never up, lower over 2+ turns (${counts.map(c => c.n).join(' ')})${upOrFlat.length ? ` — ${upOrFlat.slice(0, 3).join(', ')}` : ''}`);
+    // (fix-504) every other reading: the science win being confirmed, or a rival's flag castles the world's castle record
+    //  shows one capture short (need − 1 captured, "one more") or at the need (the hold countdown) — never a guess
+    const CASTLE = { en: /flag castles/, ja: /旗の城/ };
+    const others = reads.filter(x => !COUNT[lang].test(x.text) && !DONE[lang].test(x.text));
+    //  (as the count's 0–2: the card draws from its last poll, so the record of this turn or the turn before)
+    const recOk = c => !!c && c.need > 1 && c.captured >= c.need - 1;
+    const castleOk = x => { const prev = reads.filter(y => y.turn < x.turn).at(-1); return x.path === 'territory' && CASTLE[lang].test(x.text) && (recOk(x.caps?.[x.nation]) || (!!prev && x.turn - prev.turn <= 1 && recOk(prev.caps?.[x.nation]))); };
+    check(others.every(castleOk), `2: the ${others.length} other readings name flag castles one capture from (or at) the goal in the world's record (${others.filter(x => !castleOk(x)).slice(0, 2).map(x => `t${x.turn} "${x.text}" ${JSON.stringify(x.caps?.[x.nation] ?? null)}`).join(' | ') || 'all'})`);
     say(`first "${reads[0]?.text}" (t${reads[0]?.turn}); last "${reads[reads.length - 1]?.text}" (t${reads[reads.length - 1]?.turn})`);
     // ---------------------------------------------------------------- 3: the last readings name a winner, by science
     const tail = reads.slice(-4);

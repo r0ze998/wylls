@@ -141,8 +141,9 @@ test('render: the name taken before the write, the focus given back after the ca
   const back = at('if (wasIn && kbKey) cardRefocus(card, kbKey, doc);');
   assert.ok(hold < name && name < write && write < shown && shown < back, 'hold → name → write → shown → focus back');
   // the pointer's hold (demo-goal-polish-1) as it was
-  assert.match(src, /card\.addEventListener\('pointerdown', \(\) => \{ pressing = Date\.now\(\); \}\);/);
-  assert.match(src, /for \(const ev of \['pointerup', 'pointercancel'\]\) card\.addEventListener\(ev, \(\) => setTimeout\(\(\) => \{ pressing = 0; \}, 400\)\);/);
+  // (bug-hunt-goalhud-2: the same hold, one timer at a time — a press clears the last release's timer)
+  assert.match(src, /card\.addEventListener\('pointerdown', \(\) => \{ clearTimeout\(pressEnd\); pressEnd = null; pressing = Date\.now\(\); \}\);/);
+  assert.match(src, /for \(const ev of \['pointerup', 'pointercancel'\]\) card\.addEventListener\(ev, \(\) => \{ clearTimeout\(pressEnd\); pressEnd = setTimeout\(\(\) => \{ pressEnd = null; pressing = 0; \}, 400\); \}\);/);
 });
 
 // ---- fix-460 (verify-pr460 HOLD): the write while the focus is on a control patches the nodes in place (cardMorph) ----
