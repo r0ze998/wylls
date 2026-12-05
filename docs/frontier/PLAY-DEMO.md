@@ -63,15 +63,18 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   and until the result: the rival nation that wins soonest, its path and about how many turns, then your own best path:
   "Race: Borealis (science 2/3) — about 31 turns to win · You: flag castles 1/3 held long". Turns are given only where the record
   tells them: the castles' own hold timers once a rival has captured 3 of 3 (it can still lose one), the marker's hold
-  left, and a rival's science — the science it paid for its techs so far ÷ the turns that took (each tech's cost less 20 %
-  for every nation that knew it before), against its cheapest techs still to learn, less what it has put in since its last
-  tech; from its first tech on, counted to the turn the world JUDGES the win: the turn the record stamps on its third
-  tech (owner Q-VP436-1 (b): the judge compares learn turns), at least 1 while it still lacks a tech (fix-sci-estimate,
-  loop-play50 BREAK-1, had counted to one turn before the stamp under the old judge). The turns
-  are counted from where its research really started: when your village was placed after that turn's rival orders, a
-  rival's first tech takes one turn more (37 turns, then 36 each), and the count does not read that turn as a slower pace;
-  when another nation's tech made one of its techs cheaper, it is counted as before (fix-sci-pace, loop-play52: the count
-  read 1–2 turns high). A great work gets no turns (fix-429): its share grows in caravan steps and can wait short
+  left, and a rival's science from its first tech on — the turn its third tech comes if nobody learns another tech
+  first, worked out from the turns every nation learned each tech (fix-race-sci: the rival's research is replayed at every
+  steady pace and start that fits those turns — so a start placed after that turn's rival orders, whose first tech takes
+  one turn more, is not read as a slower pace (fix-sci-pace); a tech another nation learned first costs it 20 % less from
+  that moment). It is counted to the turn the world JUDGES the win: the turn the record stamps on its third tech (owner
+  Q-VP436-1 (b): the judge compares learn turns), at least 1 while it still lacks a tech (fix-sci-estimate, loop-play50
+  BREAK-1, had counted to one turn before the stamp under the old judge). The count is shown
+  only when every pace that fits gives the same turn, and not while you research (a tech known or science given) and
+  still lack a tech that rival lacks: a tech you learn first makes it 20 % cheaper for the rival, and the rival wins
+  sooner (owner 2026-12-04, Q-FRS-1 (a); a player who has not started research still sees the count, Q-FRS-2 (a)). Then
+  the line names the rival without turns ("Closest rival: Borealis (science 2/3)"), ranked by the soonest turn it may
+  win. A great work gets no turns (fix-429): its share grows in caravan steps and can wait short
   of 100 % for its last material, and no pace read from the shares was right in most of the turns it would have shown
   (reports/fix-429.md). It is named with its share only, and only when no rival has a timed path: "Closest rival: Fjordal
   (great work 47%)" (recs-lp48, owner Q-LP48-2 (a), #427's own fallback words; it said "Fjordal leads", which read as
@@ -90,7 +93,9 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   yours or before (the judge takes the earliest turn; a same turn ties) — fix-loop49, loop-play49 BREAK-3: your 3rd tech
   at 134 and Ember's castles at 135 named Ember with "its win is being confirmed" (in today's words "Race: Ember (holds
   3/3 flag castles) — its win is being confirmed"), and the result was your science
-  alone. **Science is judged at the turn of the 3rd tech** (owner Q-VP436-1 (b), 2026-12-04): the judge compares learn
+  alone. The other way round — a rival's 3rd tech on an earlier turn than yours — your half shows the count only, "You:
+  science 3/3", with no "being confirmed": the rival wins alone (owner Q-LP63-1 (a), fix-lp63; loop-play63 k6: Ember's 3rd
+  tech at 152, yours at 153 read "You: science 3/3, being confirmed", and the result was Ember alone). **Science is judged at the turn of the 3rd tech** (owner Q-VP436-1 (b), 2026-12-04): the judge compares learn
   turns, so only the nations whose 3rd tech came on the earliest turn win by science, and a tech learned on turn 135 is
   judged at 135 — even though the judgement of a turn runs about a turn later, it never counts a tech learned after the
   turn it judges, and a tech whose price fell only through another nation's learn of a later turn is not learned at the
@@ -878,8 +883,8 @@ Code: `permutation-server/web/frontier/app.mjs:5134`–`5138` (the keys), `hud/m
 `app.mjs:3885` (the number in the tooltip), `app.mjs:5114`–`5133` (Escape), `app.mjs:3194`–`3199` (the speaker's name),
 `app.mjs:4243` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3469`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:810` (`syncMotionClass`) and `frontier.css:878`,
-`permutation-gateway/demo/src/goalhud.mjs:2184`–`2259` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2304` (`revealInCard`), `goalhud.mjs:2346` (`resultClosedFocus`), `goalhud.mjs:2352` (`resultKeys`),
+`permutation-gateway/demo/src/goalhud.mjs:2340`–`2415` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2460` (`revealInCard`), `goalhud.mjs:2502` (`resultClosedFocus`), `goalhud.mjs:2508` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:211` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:944`–`953` (the drawer
 write that calls them).
