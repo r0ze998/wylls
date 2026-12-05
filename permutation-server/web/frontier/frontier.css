@@ -2897,6 +2897,15 @@ body[data-nchat="open"] .panel[data-drawer="open"][data-doc=""] { visibility: hi
 #hand-pop .plot-row .plot-rate { margin-left: auto; }
 #hand-pop .plot-row.best { box-shadow: inset 0 0 0 2px rgba(250, 222, 128, .85); }
 #hand-pop .plot-row .plot-best { font-size: .8em; padding: 1px 6px; border-radius: 8px; background: rgba(250, 222, 128, .9); color: #2a2010; }
+/* a short screen (a phone held sideways): the card is one row of tile chips and Cancel — the map's tag says what is being built */
+@media (max-height: 500px) {
+  #hand-pop[data-pick="build"] { display: flex; align-items: center; gap: 6px; }
+  #hand-pop[data-pick="build"] > .pop-head { display: none; }
+  #hand-pop[data-pick="build"] .plot-list { display: flex; flex: 1 1 auto; overflow-x: auto; overflow-y: hidden; max-height: none; margin: 0; }
+  #hand-pop[data-pick="build"] .plot-list li { flex: 0 0 auto; }
+  #hand-pop[data-pick="build"] .plot-row { width: auto; flex-wrap: nowrap; white-space: nowrap; }
+  #hand-pop[data-pick="build"] > .pop-foot { margin: 0; padding: 0; border: 0; flex: 0 0 auto; }
+}
 
 /* ================================================================== the film's frame: a laptop's width (1280 × 720)
    The demo is filmed with the page laid out at 1280 × 720 CSS px (device scale 1.5: a 1920 × 1080 picture). What stood
