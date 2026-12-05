@@ -111,8 +111,11 @@ test('Doctrine::dealt_bps is the formula the page copies (Rust body pinned) and 
   // the march the forecast stands for: a page Reveal (and a wide expedition's), the S1 table, arrival = true
   const rv = src('permutation-frontier/src/proc/reveal.rs');
   assert.ok(rv.includes('use permutation_rules::frontier::doctrine::of_faction_v3 as of_faction;'));
-  assert.ok(rv.includes('let dealt = super::holding::bps16(doctrine.dealt_bps(Posture::Stance(stance), true))?;'));
-  assert.ok(src('permutation-frontier/src/proc/wide_expedition_reveal.rs').includes('dealt_bps: hold::bps16(doctrine.dealt_bps(Posture::Stance(stance), true))?,'));
+  // (the era-2/3 iron rule wraps this number — `dealt_with(techs, ..)`, hud/forecast.mjs `ironDealtBps` — so only the
+  //  doctrine's own call is pinned here)
+  const call = 'doctrine.dealt_bps(Posture::Stance(stance), true)';
+  assert.ok(rv.includes(call), 'proc/reveal.rs');
+  assert.ok(src('permutation-frontier/src/proc/wide_expedition_reveal.rs').includes(call), 'proc/wide_expedition_reveal.rs');
 });
 
 test('every nation × stance: the page\'s number is the chain\'s (arriving and not), and only A Brace, C, D Flank are not × 1.0', () => {
