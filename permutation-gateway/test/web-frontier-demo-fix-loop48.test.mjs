@@ -39,14 +39,25 @@ const rec = ({ turn, mine, rival = [70, 100, null, null], result = null, progres
 };
 const CONFIRMING = { en: /its win is being confirmed/, ja: /勝ちを確かめています/ };
 
+// (fix-race-sci: the rival's count is now a replay of the world's own research (goalhud sciRange); a record a steady AI
+//  cannot make — Borealis at 70 and 100 and nothing by 132, or a player who learned its techs first — gives no count. The
+//  BREAK-2 cases below use the demo's own pace: research from 43, Borealis 10 science an hour = a tech every 36 turns,
+//  the player learning its first two techs 11 turns after it — a learn a turn after the rival's could have been the one that made the rival's tech cheaper, at a slower rate, and gives no count)
+const steady = ({ turn, mine, rival = [79, 115, null, null] }) => {
+  const g = rec({ turn, mine, rival });
+  g.science.start = 43;
+  return g;
+};
 test('fix-loop48 BREAK-2: the turn the player learns its 3rd tech, no rival at 2/3 is "confirming its win" (EN + JA)', () => {
-  // the turn before: the player at 2/3, Borealis 2/3 about 6 turns out (loop-play48 game a: "6 turns → 0 in one turn") —
-  // 5 since fix-sci-estimate (to the turn the judge posts, one before the learn's stamp); 6 again since Q-VP436-1 (b)
-  // (owner 12-04: the judge compares learn bells — the judged turn is the learn's stamp itself)
-  const before = rec({ turn: 132, mine: [60, 80, null, null] });
-  assert.deepEqual([raceModel(before).rival.nation, raceModel(before).rival.path, raceModel(before).rival.left], [1, 'science', 6]);
-  // the same turn the player learns its third tech (turn 133): Borealis still knows 2 techs
-  const won = rec({ turn: 133, mine: [60, 80, 133, null] });
+  // the turn before: the player at 2/3, Borealis 2/3 — its third tech at 151 (115 + 36) if nobody learns again; the player
+  // researches and lacks the techs Borealis lacks (its own third makes Borealis's cheaper), so no count: Borealis is named
+  // by the soonest it may win (fix-race-sci): 151, judged 151 since Q-VP436-1 (b) (owner 12-04: the judge compares learn
+  // bells — lag 0; 150 under fix-sci-estimate's old judge), 12 turns
+  const before = steady({ turn: 139, mine: [90, 126, null, null] });
+  assert.deepEqual([raceModel(before).rival.nation, raceModel(before).rival.path, raceModel(before).rival.left, raceModel(before).rival.soon], [1, 'science', null, 12]);
+  assert.equal(H.sciRange(scienceModel(before), 1, 139).exact, true);
+  // the same turn the player learns its third tech (turn 140): Borealis still knows 2 techs
+  const won = steady({ turn: 140, mine: [90, 126, 140, null] });
   assert.equal(H.ownWinReached(won), true);
   const r = raceModel(won);
   assert.equal(r.you.path, 'science'); assert.equal(r.you.left, 0);
@@ -62,20 +73,21 @@ test('fix-loop48 BREAK-2: the turn the player learns its 3rd tech, no rival at 2
     assert.doesNotMatch(html.slice(html.indexOf('dg-race'), html.indexOf('<div class="dg-body">')), CONFIRMING[l]);
   }
   // the whole stretch from the win to the result screen (≤ 3 turns): never the rival "confirming"
-  for (let t = 133; t <= 137; t++) { setLang('en'); assert.doesNotMatch(raceLine(raceModel({ ...won, turn: t }), TEXT.en), CONFIRMING.en, `turn ${t}`); }
+  for (let t = 140; t <= 144; t++) { setLang('en'); assert.doesNotMatch(raceLine(raceModel({ ...won, turn: t }), TEXT.en), CONFIRMING.en, `turn ${t}`); }
 });
 
 test('fix-loop48 BREAK-2: sciLeft is 0 only for a nation that knows the need — one short of a tech is ≥ 1 turn away', () => {
-  // the player's tech made Borealis's missing one cheaper: its estimate fell below 0 (it read 0 = "being confirmed")
-  const won = rec({ turn: 133, mine: [60, 80, 133, null] });
-  assert.equal(sciLeft(scienceModel(won), 1, 133), 1);
-  // a rival behind its own pace, the player not won (2/3): "about 1 turn to win", not "confirmed" (turn 139: was 0)
+  // the player's tech made Borealis's missing one cheaper (48: 41 of it pledged by 140): ≥ 1 turn, never 0
+  const won = steady({ turn: 140, mine: [90, 126, 140, null] });
+  assert.ok(sciLeft(scienceModel(won), 1, 140) >= 1, String(sciLeft(scienceModel(won), 1, 140)));
+  // a rival "behind its own pace" (70 and 100, nothing by 139: no steady AI does that): no count at all, and never
+  // "confirmed" (turn 139: was 0 before fix-loop48, "about 1 turn" after it)
   const late = rec({ turn: 139, mine: [60, 80, null, null] });
-  assert.equal(sciLeft(scienceModel(late), 1, 139), 1);
+  assert.equal(sciLeft(scienceModel(late), 1, 139), null);
   const r = raceModel(late);
-  assert.deepEqual([r.rival.nation, r.rival.left], [1, 1]);
+  assert.deepEqual([r.rival.nation, r.rival.left], [1, null]);
   setLang('en');
-  assert.match(raceLine(r, TEXT.en), /^Race: Borealis \(science 2\/3\) — about 1 turn to win · /);
+  assert.match(raceLine(r, TEXT.en), /^Closest rival: Borealis \(science 2\/3\) · /);
   setLang('ja');
   assert.doesNotMatch(raceLine(r, TEXT.ja), CONFIRMING.ja);
   // a nation that knows the need: 0, its win is being confirmed (unchanged)
