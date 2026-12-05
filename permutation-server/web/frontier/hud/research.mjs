@@ -7,7 +7,7 @@
 import { html, raw } from '../../util.mjs';
 import { L, fmtNum } from '../../lang.mjs';
 import { factionName } from '../fi18n.mjs';
-import { TECHS, costV1 } from '../flocalplay-research.mjs';
+import { TECHS, costV1, EFFECT_LIVE } from '../flocalplay-research.mjs';
 
 const nation = f => Number.isInteger(f) && f >= 0 && f < 6;
 const int = x => Number.isSafeInteger(x);
@@ -25,6 +25,18 @@ export const techEffect = key => ({
   writing: L`科学の産出 +10%`, wallcraft: L`村の包囲に要るターン +10%`, iron: L`兵の強さ +5%`, cartography: L`霧の見える範囲 +1（ページの表示）`,
   currency: L`金の産出 +10%`, fortification: L`砦を取るのに要るターン +10%`, navigation: L`村を置く費用 −10%`, administration: L`倉庫の上限 +10%`,
 }[key] ?? '');
+
+/**
+ * Whether the program applies tech `id`'s effect — `EFFECT_LIVE` (flocalplay-research.mjs) is the one list: the era-2/3
+ * effects not built yet carry the note "(effect not built yet)" wherever the page lists them (the goals card and the
+ * village card; fix-507, verify-pr507 H2), and an effect that lands flips its entry there, which drops every note.
+ */
+export const effectLive = id => EFFECT_LIVE[id] !== false;
+const notBuilt = () => L`（効果は準備中）`;
+/** The tech's effect, with the note while the program does not apply it. */
+export const techEffectNoted = t => (effectLive(t.id) ? techEffect(t.key) : html`${techEffect(t.key)} ${notBuilt()}`);
+/** The tech's name, with the note while the program does not apply its effect (the village card's tech lists). */
+const techNameNoted = t => (effectLive(t.id) ? techName(t.key) : `${techName(t.key)} ${notBuilt()}`);
 
 const goodTech = t => t && int(t.id) && t.id >= 0 && t.id < TECHS.length && typeof t.key === 'string' && int(t.era) && typeof t.open === 'boolean' && intOrNull(t.firstBell)
   && Array.isArray(t.firstNations) && t.firstNations.every(nation) && Array.isArray(t.knownBy) && t.knownBy.every(nation)
@@ -53,8 +65,9 @@ function techRow(t, view, me, bell) {
       ? html`<span class="tech-mine known" data-known="1">${L`あなたの国は覚えました`}</span>`
       : html`<span class="tech-mine" data-pledged="${t.mine.pledged}" data-cost="${t.mine.cost}"><meter min="0" max="${t.mine.cost}" value="${Math.min(t.mine.pledged, t.mine.cost)}"></meter> ${L`あなたの国 ${fmtNum(t.mine.pledged)} / ${fmtNum(t.mine.cost)}`}${t.mine.cost < (t.base ?? costV1(t.id, 0)) ? html` <small class="muted">${L`（ほかの国が覚えたので安くなっています）`}</small>` : ''}</span>`;
   }
-  // (era23-impl: the era-2/3 effects are not built yet — said so, never shown as working; Q-ERA-2 (b): a capped learn)
-  const fx = t.effectLive === false ? html`${techEffect(t.key)} ${L`（効果は準備中）`}` : techEffect(t.key);
+  // (era23-impl: the era-2/3 effects not built yet are said so, never shown as working — `effectLive`; Q-ERA-2 (b): a
+  //  capped learn)
+  const fx = techEffectNoted(t);
   const cap = t.mine?.capped && !t.mine.known ? html`<br><small class="muted" data-capped="1">${L`あなたの国はこの時代の世界初をもう 2 つ持っています。覚えても世界初にはならず、世界初は次に覚えた国に移ります`}</small>` : '';
   return html`<li class="goal-tech${t.firstNations.includes(me) ? ' mine' : ''}" data-tech="${t.key}" data-first-bell="${t.firstBell ?? ''}"><b>${techName(t.key)}</b> · <small>${fx}</small><br><small class="muted">${first}${known ? ` · ${known}` : ''}</small>${mine ? html`<br>${mine}` : ''}${cap}</li>`;
 }
@@ -130,15 +143,15 @@ export function villageResearchCard(FS, h, { science, busy = false, answer = nul
   const rows = open.map(t => {
     const amount = Math.min(sci, t.mine.left || 1);
     const armed = arm && arm.tech === t.id;
-    const line = html`<span>${techName(t.key)} <small class="muted">${techEffect(t.key)}</small><br><small>${L`あなたの国 ${fmtNum(t.mine.pledged)} / ${fmtNum(t.mine.cost)}（あと ${fmtNum(t.mine.left)}）`}</small></span>`;
+    const line = html`<span>${techName(t.key)} <small class="muted">${techEffectNoted(t)}</small><br><small>${L`あなたの国 ${fmtNum(t.mine.pledged)} / ${fmtNum(t.mine.cost)}（あと ${fmtNum(t.mine.left)}）`}</small></span>`;
     if (armed) return html`<li class="research-armed" data-tech="${t.key}">${line}<p class="warn">${L`科学 ${fmtNum(arm.amount)} を「${techName(t.key)}」に差し出します。差し出した科学は戻りません。`}</p>
       <div class="actions"><button type="button" class="btn small primary" data-act="research-pledge" data-tech="${t.id}" data-amount="${arm.amount}" ${raw(busy ? 'disabled' : '')}>${L`署名して差し出す`}</button>
       <button type="button" class="btn small ghost" data-act="research-cancel">${L`やめる`}</button></div></li>`;
     return html`<li data-tech="${t.key}">${line}<button type="button" class="btn small" data-act="research-arm" data-tech="${t.id}" data-amount="${amount}" aria-label="${L`研究に差し出す`}: ${techName(t.key)}" ${raw(busy || !started || amount < 1 ? 'disabled' : '')}>${L`差し出す（${fmtNum(amount)}）`}</button></li>`;
   });
-  const fx = pending ? html`<p class="research-pending" data-pending="${pending}">${L`国が覚えた技術の効果が、まだこの村に届いていません`}: ${v.techs.filter(t => pending & (1 << t.id)).map(t => techName(t.key)).join(L`、`)}
+  const fx = pending ? html`<p class="research-pending" data-pending="${pending}">${L`国が覚えた技術の効果が、まだこの村に届いていません`}: ${v.techs.filter(t => pending & (1 << t.id)).map(techNameNoted).join(L`、`)}
       <button type="button" class="btn small" data-act="research-apply" ${raw(busy ? 'disabled' : '')}>${L`効果を村に届ける`}</button></p>`
-    : inVillage ? html`<p class="muted small" data-in-village="${inVillage}">${L`この村で効いている技術`}: ${v.techs.filter(t => inVillage & (1 << t.id)).map(t => techName(t.key)).join(L`、`)}</p>` : '';
+    : inVillage ? html`<p class="muted small" data-in-village="${inVillage}">${L`この村で効いている技術`}: ${v.techs.filter(t => inVillage & (1 << t.id)).map(techNameNoted).join(L`、`)}</p>` : '';
   const cut = mask?.rebased ? '' : html`<p class="muted small">${L`研究の始まり（ターン ${fmtNum(v.startBell)}）より前に貯めた科学は数えられません。この村から最初に差し出すときに、始まった後に作った分まで切り下げられます。`}</p>`;
   return html`<section class="vcard village-research" aria-labelledby="hp-research-h" data-science="${sci}">
     <header class="c-head"><span class="c-titles"><h3 id="hp-research-h">${L`研究に差し出す`}</h3><span class="c-sub">${L`村の科学 ${fmtNum(sci)}`}</span></span></header>
