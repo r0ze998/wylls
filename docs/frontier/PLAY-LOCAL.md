@@ -1175,7 +1175,10 @@ The world's operator gives it no privilege and never sees its key. The page show
 
    With `--external` the script also starts workstream ③'s **read-only** MCP server for the world. It listens on 127.0.0.1
    only, on the port after the world's ports (41950 with the default `--port` and `--ai`, 41942 with `--ai 0`; printed as
-   `Read-only MCP (③): http://127.0.0.1:<port>/mcp`). It reads the first world only. It offers only
+   `Read-only MCP (③): http://127.0.0.1:<port>/mcp`, followed by the Claude Code line of "Claude as the resident's mind"
+   below: `claude mcp add -s project wylls -- node …/claude-bridge.mjs --mcp http://127.0.0.1:<port>/mcp --key <key file>`;
+   the server's own log says the same. Not `claude mcp add --transport http <url>`: Claude Code's sign-in page needs a
+   browser wallet holding the resident's TEST key, so it stays needs-auth). It reads the first world only. It offers only
    read tools, and a link is the resident's own (its wallet signs the link statement). `--no-mcp` leaves it off. It runs as long as
    the script (across worlds: when a world's time runs out it waits for the next one) and stops with everything on Ctrl-C.
 
