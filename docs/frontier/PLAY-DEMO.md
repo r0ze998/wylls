@@ -103,7 +103,10 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   record alone, so a reload shows the same line. Your science: your techs'
   research played forward at your village's rate, all of it to your cheapest tech each turn, while the science nations
   learn at their own pace (36 turns a tech) and make each tech cheaper as they learn it, counted to the turn the judge
-  posts (fix-loop52, loop-play52 nit-1: it was the cost left at today's prices, 45 turns too long at the start); a tech
+  posts (fix-loop52, loop-play52 nit-1: it was the cost left at today's prices, 45 turns too long at the start); this
+  turn counts what your village will hold at its end, not only what it holds now, as if you contribute by each turn's end
+  (fix-own-sci-remainder: it read 1 turn long in about half the looks; a player who contributes at random moments can
+  now see it 1 turn early in about 1 look in 6); a tech
   a rival learns this turn makes yours cheaper from the next turn on, as the judge charges it, so your count holds on a
   rival's learn turn (fix-loop57, loop-play57 nit-1: it jumped about 10 turns for that one turn)
   ("You: science 1/3, about 40 turns"); your great work: its share, no turns; your
@@ -883,8 +886,8 @@ Code: `permutation-server/web/frontier/app.mjs:5134`–`5138` (the keys), `hud/m
 `app.mjs:3885` (the number in the tooltip), `app.mjs:5114`–`5133` (Escape), `app.mjs:3194`–`3199` (the speaker's name),
 `app.mjs:4243` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3469`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:810` (`syncMotionClass`) and `frontier.css:878`,
-`permutation-gateway/demo/src/goalhud.mjs:2172`–`2252` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2291` (`revealInCard`), `goalhud.mjs:2311` (`resultClosedFocus`), `goalhud.mjs:2317` (`resultKeys`),
+`permutation-gateway/demo/src/goalhud.mjs:2177`–`2257` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2296` (`revealInCard`), `goalhud.mjs:2316` (`resultClosedFocus`), `goalhud.mjs:2322` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:197` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:944`–`953` (the drawer
 write that calls them).
