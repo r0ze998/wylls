@@ -397,3 +397,95 @@ fn dormant_release_refuses_reverse_occupancy_without_writeback() {
         assert_eq!(*a, b)
     }
 }
+/// fix-512 (Q-VPR512-1 (a), owner 2026-12-05 19:11): retaking a captured
+/// village restores every era effect, administration's +10 % store cap too.
+/// The real SettleCapture twice: the owner's village with administration
+/// (caps at the tier's +10 %) is captured (caps back to the tier's), then the
+/// owner's nation retakes it (caps at the tier's +10 % again). A village with
+/// no administration on either side keeps its caps byte for byte.
+#[test]
+fn capture_resets_and_recapture_restores_administration_caps() {
+    use permutation_rules::frontier::research::{tech, VillageResearch};
+    const RESOURCES_N: usize = permutation_rules::frontier::holding::RESOURCES;
+    let admin = 1u16 << tech::ADMINISTRATION;
+    let writing = 1u16 << tech::WRITING;
+    let caps = |d: &[u8]| -> Vec<i64> {
+        hold::read_holding(d)
+            .unwrap()
+            .stores
+            .iter()
+            .map(|s| s.cap)
+            .collect()
+    };
+    // (the cap bytes alone, as an apply / TierUp leaves them)
+    let set_caps = |d: &mut [u8], cap: i64| {
+        for i in 0..RESOURCES_N {
+            Rw(d)
+                .set_i64(H::store(i) + crate::layout::player::accrual::CAP, cap)
+                .unwrap();
+        }
+    };
+    let base = Input::fixture();
+    let hd0 = base.a[2].1.data().to_vec();
+    let owner = Ro(&hd0).u8(H::FACTION).unwrap();
+    let captor = Ro(base.a[4].1.data()).u8(C::FACTION).unwrap();
+    assert_ne!(owner, captor);
+    let tier = hold::read_holding(&hd0).unwrap().tier;
+    let (cap, cap_admin) = (tier.storage_cap(), tier.storage_cap() * 11 / 10);
+    // 1) the capture: the owner's techs (writing + administration) stop
+    //    counting; caps 1.1× → the tier's
+    let mut f = Input::fixture();
+    f.edit(2, |hd| {
+        hold::set_research_mask(hd, VillageResearch::new(writing | admin, owner, false)).unwrap();
+        set_caps(hd, cap_admin);
+    });
+    assert_eq!(caps(f.a[2].1.data()), vec![cap_admin; RESOURCES_N]);
+    assert_eq!(
+        hold::read_holding(f.a[2].1.data()).unwrap().research,
+        writing | admin
+    );
+    let out = f.run(false);
+    let hd1 = out.accounts[2].data();
+    assert_eq!(Ro(hd1).u8(H::FACTION).unwrap(), captor);
+    assert_eq!(caps(hd1), vec![cap; RESOURCES_N], "captured: the tier's caps");
+    assert_eq!(hold::read_holding(hd1).unwrap().research, 0);
+    // (the mask bytes are the owner's still: no capture path writes them)
+    assert_eq!(
+        hold::research_mask(hd1).unwrap(),
+        VillageResearch::new(writing | admin, owner, false)
+    );
+    // 2) the recapture: the village (now another nation's, the tier's caps)
+    //    holds the mask of the nation retaking it; administration counts
+    //    again at once, caps → the tier's +10 % (no apply needed: the apply
+    //    would be AlreadyDone, the mask being unchanged)
+    let mut g = Input::fixture();
+    g.edit(2, |hd| {
+        hold::set_research_mask(hd, VillageResearch::new(writing | admin, captor, false)).unwrap();
+        set_caps(hd, cap);
+    });
+    assert_eq!(hold::read_holding(g.a[2].1.data()).unwrap().research, 0);
+    let out = g.run(false);
+    let hd2 = out.accounts[2].data();
+    assert_eq!(Ro(hd2).u8(H::FACTION).unwrap(), captor);
+    assert_eq!(caps(hd2), vec![cap_admin; RESOURCES_N], "retaken: 1.1× again");
+    assert_eq!(hold::read_holding(hd2).unwrap().research, writing | admin);
+    // 3) no administration on either side (every V1 village; a writing-only
+    //    village; a village with another nation's administration mask):
+    //    the caps the holding had stay exactly
+    for m in [
+        VillageResearch::default(),
+        VillageResearch::new(writing, owner, false),
+        VillageResearch::new(admin, (captor + 1) % 6, false),
+    ] {
+        let mut h = Input::fixture();
+        h.edit(2, |hd| {
+            hold::set_research_mask(hd, m).unwrap();
+            set_caps(hd, cap * 3);
+        });
+        let out = h.run(false);
+        assert_eq!(caps(out.accounts[2].data()), vec![cap * 3; RESOURCES_N], "{m:?}");
+    }
+    // and the untouched fixture (mask 0) keeps its own caps
+    let out = base.run(false);
+    assert_eq!(caps(out.accounts[2].data()), caps(&hd0));
+}
