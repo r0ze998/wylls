@@ -259,9 +259,21 @@ test('fix-landscape-notice (D-verify-pr432-2, Q-FLN-1 (a)): sideways with the sh
   // the drawer half up (head row 147–191), the card folded to its header 98–129: under the head row, over the drawer's body
   assert.equal(212 + P.sheetNoticeMargin(212, 42, { t: 98, b: 129 }, 191, 316), 212, 'already under both: stays');
   assert.equal(103 + P.sheetNoticeMargin(103, 42, { t: 98, b: 129 }, 191, 316), 197);
-  // lifted only past the tabs / the village card (the foot), never above the screen's top 8 px
-  assert.equal(108 + P.sheetNoticeMargin(108, 200, card, 0, 316) + 200, 316);
-  assert.equal(108 + P.sheetNoticeMargin(108, 400, card, 0, 316), 8);
+  // past the tabs / the village card (the foot): never lifted back over the card (fix-loop59, loop-play59 BREAK-1 — a grouped
+  // "This turn" notice 180 high at 162 under the open card 98–188 was lifted to 136, over the race line 128–144); the column is
+  // cut at the foot and scrolls inside (sheetNoticeCap)
+  assert.equal(108 + P.sheetNoticeMargin(108, 200, card, 0, 316), card.b + 6);
+  assert.equal(108 + P.sheetNoticeMargin(108, 400, card, 0, 316), card.b + 6);
+  assert.equal(162 + P.sheetNoticeMargin(162, 180, { t: 98, b: 188 }, 0, 316), 194, 'loop-play59 x1 t58: under the open card');
+  assert.equal(P.sheetNoticeCap(162, 32, 180, 316), 122, 'cut at the foot');
+  assert.equal(P.sheetNoticeCap(162, 32, 238, 316), 122);
+  assert.equal(P.sheetNoticeCap(108, 43, 62, 316), 0, 'no cut when it fits');
+  assert.equal(P.sheetNoticeCap(108, 200, 300, 316), 40, 'at least 40 px');
+  // under the drawer's head row too, never lifted over it
+  assert.equal(103 + P.sheetNoticeMargin(103, 200, { t: 98, b: 129 }, 191, 316), 197);
+  // with no card or head row it may still rise toward the screen's top 8 px to fit, as before
+  assert.equal(108 + P.sheetNoticeMargin(108, 250, null, 0, 316) + 250, 316);
+  assert.equal(108 + P.sheetNoticeMargin(108, 400, null, 0, 316), 8);
   // no card up: where it stands
   assert.equal(P.sheetNoticeMargin(108, 62, null, 0, 316), 0);
   // meets: the lifted place of main (108–170) meets the card; one that ends above it or starts 6 px under it does not
@@ -271,7 +283,10 @@ test('fix-landscape-notice (D-verify-pr432-2, Q-FLN-1 (a)): sideways with the sh
   // the page: placeNotices takes the sheet rule on SIDE_SHEET only (the foot without the resting sheet), over the sheet's z
   const pl = src('../demo/src/phonelayout.mjs');
   assert.match(pl, /const sheet = choice !== 'b' && notices && sideSheet\(doc\);/);
-  assert.match(pl, /if \(overSheet\) mt = sheetNoticeMargin\(top, h, cr && \{ t: cr\.top, b: cr\.bottom \}, headB, footTop\(doc, false\)\);/);
+  assert.match(pl, /if \(overSheet\) \{ const sf = footTop\(doc, false\); mt = sheetNoticeMargin\(top, h, cr && \{ t: cr\.top, b: cr\.bottom \}, headB, sf\); cap = sheetNoticeCap\(top, mt, h, sf\); \}/);
+  // (fix-loop59, loop-play59 BREAK-1: over the sheet the z is strictly above the sheet's, even where it also meets the card)
+  assert.match(pl, /const z = zc \|\| zs \? String\(Math\.max\(zc, zs\)\) : '';/);
+  assert.match(pl, /const pr = overSheet && notices \? doc\.getElementById\('panel'\)\?\.getBoundingClientRect\(\) : null;/);
   assert.match(pl, /function footTop\(doc, sheet = true\) \{/);
   assert.match(pl, /export const sideSheet = \(doc = globalThis\.document\) => !!globalThis\.matchMedia\?\.\(SIDE_SHEET\)\.matches && !!doc\.body\?\.classList\.contains\('dpl-sideways-ok'\);/);
   // no other size class takes it
