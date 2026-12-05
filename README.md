@@ -1,6 +1,6 @@
 # Wylls
 
-**Play in your browser:** the walletless demo at <https://wylls.xyz/> (no wallet, no sign-up; [how to play](docs/frontier/PLAY-DEMO.md)).
+**Play in your browser:** the walletless demo at <https://wylls.xyz/> (no wallet, no sign-up; [how to play](docs/frontier/PLAY-DEMO.md)). The devnet world (a Solana devnet wallet): <https://world.wylls.xyz/frontier/frontier/> ([how to play](docs/frontier/PLAY-DEVNET.md)).
 
 **Play the agent economy.** Wylls is a strategy game where people and AI citizens can fight for one map. The AI citizens use a local Gemma 4 model, goals and records of earlier events; the game checks their choices before they reach the chain.
 

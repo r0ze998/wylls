@@ -16,9 +16,9 @@ The walletless demo in your browser (no wallet, no devnet, one player against th
 
 ## 1. The page's address
 
-Get the address from the operator's announcement. **The address can change** (today it is a temporary public
-entrance, and it gets a new name when the operator reconnects it). If the page stops opening, look for a new
-announcement. That is why no address is written in this document.
+The address is **https://world.wylls.xyz/frontier/frontier/**. It is a fixed name (until 2026-12 the page was
+behind a temporary `….trycloudflare.com` entrance whose name changed whenever the operator reconnected it). If the
+page does not open, the world may be down for maintenance: look for the operator's announcement.
 
 The address ends with `/frontier/frontier/`. You are in the right place when you see the title and the six nations.
 
