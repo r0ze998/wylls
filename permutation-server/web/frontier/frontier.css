@@ -753,12 +753,13 @@ body[data-stage="none"] :is(.lenses, .map-btn[data-map="home"]) { display: none;
   /* the leader's line (a milestone) stands just above the sheet, never over the map's buttons (app.mjs sets --foot) */
   #mile-banner { top: auto; bottom: var(--foot, calc(var(--tabs) + var(--peek) + 8px)); width: calc(100vw - 16px); }
 }
-/* (typography-2, blocked on r0ze Q-TP2-1: a phone held sideways — 667x375 — has no room for the larger face: at 88 px it
-   stood over the goal card (race-side-check R4, the card over no control). There the face keeps 72 px and only its
-   real-time line keeps 8 px (as before) until the owner decides: grow and move the card, drop the line, or keep this) */
+/* (typography-2, owner Q-TP2-1 (b) 12-05: a phone held sideways — 667x375 — has no room for the larger face: at 88 px it
+   stood over the goal card (race-side-check R4, the card over no control). There the face keeps 72 px and leaves out
+   the real-time line; a tap on the dial shows it in the dial's card (.dial-pop-real), and a screen reader still hears it
+   with the time (the visually-hidden tail)) */
 @media (max-width: 759px) and (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
   .dial { width: var(--dial); height: var(--dial); }
-  .dial-real { font-size: 8px; }
+  .dial-real { display: none; }
   /* (the 11 px 「残り」 / "left" makes the face's lines taller: they stand closer, so 「ターン」 stays off the ring) */
   .dial-num, .dial-left, .dial-word { margin-top: 1px; }
 }
@@ -1913,6 +1914,7 @@ button.dial[aria-expanded="true"] { box-shadow: 0 0 0 1px #06100e, 0 0 0 3px var
 .dial-pop-now .ic { width: 18px; height: 18px; align-self: center; color: var(--brass-hi); }
 .dial-pop-now strong { font: 700 var(--t4)/1.15 var(--display); color: #fffaf0; }
 .dial-pop-left { color: var(--hud-ink); } .dial-pop-left .num { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--brass-hi); font-size: var(--t3); }
+.dial-pop-real { margin-left: 4px; color: var(--hud-ink-2); font-size: var(--t1); }
 .dial-pop-what { padding: 8px 0 2px; color: var(--hud-ink); }
 .dial-pop-h { margin: 8px 0 4px; font: 700 var(--t1)/1.3 var(--ui); letter-spacing: .08em; color: var(--brass-hi); }
 .dial-pop-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }

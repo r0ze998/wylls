@@ -13,6 +13,7 @@
 import { html } from '../../util.mjs';
 import { L, fmtNum } from '../../lang.mjs';
 import { countdown, bellStart } from '../clock.mjs';
+import { realTail } from '../seasonterms.mjs';
 import { unitCount, BUILDINGS, TIERS } from '../fi18n.mjs';
 import { UNIT_ORDER, QUEUE_KIND, hostsIn, queueItem, buildItemOf } from '../fland.mjs';
 import { DEPART_STAMINA } from '../fmarch.mjs';
@@ -85,11 +86,13 @@ export function nextBellItems(FS, { hostInfo = null, decides = null } = {}) {
  * The card: `chip` the dial's own model (clock.mjs bellChip), `items` nextBellItems; `list` the markup of this turn's
  * list (hud/turnlist.mjs renderTurnList), which then stands in place of the plain list of the next bell.
  */
+// (typography-2, owner Q-TP2-1 (b) 12-05: on a faster clock the card says the time's real length too — a phone held
+//  sideways has no room for it on the dial's face at 11 px, so there the dial is tapped to read it)
 export function renderDialCard(chip, items = [], list = '') {
   const running = chip && chip.bell !== null && !chip.beforeGenesis && !chip.ended;
   const head = !chip || (chip.bell === null && !chip.beforeGenesis) ? html`<strong>${L`ターン —`}</strong>`
     : chip.beforeGenesis ? html`<strong>${L`開始まで`}</strong><span class="dial-pop-left"><span class="num" data-dial-left>${countdown(chip.secondsLeft)}</span></span>`
-      : html`<strong>${L`ターン ${fmtNum(chip.bell)}`}</strong>${chip.ended ? html`<span class="dial-pop-left">${L`受付終了`}</span>` : html`<span class="dial-pop-left">${L`次のターンまで`} <span class="num" data-dial-left>${countdown(chip.secondsLeft)}</span></span>`}`;
+      : html`<strong>${L`ターン ${fmtNum(chip.bell)}`}</strong>${chip.ended ? html`<span class="dial-pop-left">${L`受付終了`}</span>` : html`<span class="dial-pop-left">${L`次のターンまで`} <span class="num" data-dial-left>${countdown(chip.secondsLeft)}</span>${realTail(chip.secondsLeft) ? html`<span class="dial-pop-real">${realTail(chip.secondsLeft)}</span>` : ''}</span>`}`;
   return html`<p class="dial-pop-now">${icon('bell')}${head}</p>
     <p class="dial-pop-what">${TERMS.bell.text()}</p>
     ${running && list ? list : running ? html`<h4 class="dial-pop-h">${L`次のターンで`}</h4>${items.length
