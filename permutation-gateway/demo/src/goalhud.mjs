@@ -23,7 +23,7 @@ import { placeNotices, phoneMarch, sideLift, sideWide, sideWideRoom } from './ph
 import { redrawLoop } from './redraw.mjs';
 import { loadOf, lootOf } from '../../screens/demoeconomy.mjs';
 import { troopsOf } from '../../../permutation-server/web/frontier/fmarch.mjs';
-import { progressOf } from '../../screens/demogoal.mjs';
+import { progressOf, leaderOf } from '../../screens/demogoal.mjs';
 import { BASE_PROD, TIER_BONUS_PCT, BUILDINGS, RES } from '../../screens/rules.mjs';
 import { NATION_PATHS } from '../../screens/demowin.mjs';
 import { answerOf } from '../../../permutation-server/web/frontier/hud/outlook.mjs';
@@ -37,6 +37,22 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 export const perTurnOf = perHour => num(Math.round((Number(perHour) || 0) / 6 * 10) / 10);
 const turnsEn = n => `${n} turn${Number(n) === 1 ? '' : 's'}`;
 const num = n => (Number.isFinite(Number(n)) ? fmtNum(Number(n)) : String(n));
+
+/**
+ * (Q-I21-1 (b), owner r0ze 2026-12-05 08:55: display only, no rule change; basis Q-LP41-1 (a) "your best path now", #427)
+ * The nations whose players, in the measured games, win only by the flag castles: by nation index, the turns after the
+ * player's first village (the goal's posting) when the player's own castle rush wins (`own`) and when its castle leader's
+ * does (`rival`). MEASURED, not rules — reports/paths-balance-4.md (main 7cab715fa, 9,000 headless games): §B `active`
+ * Ember 100 % · 56; §C / idle table: Ember's science, scilazy, eco, explore and dip players lose to Aster's castles at 73
+ * (×39 of 40; explore ×36), before science (≈ 91), the marker (≈ 81) or the council (80) can finish. Every other nation
+ * wins some other path ≥ 28 % there. Which nation races it is NOT stored: it is the rule `leaderOf` (demogoal.mjs).
+ */
+export const CASTLE_ONLY = Object.freeze({ 4: Object.freeze({ own: 56, rival: 73 }) });
+/** `CASTLE_ONLY` for a player of nation `n`, with its racing nation from the rule: `{nation, rival, own, rivalAt}` or null. Pure. */
+export function castleOnlyOf(n) {
+  const x = Number.isInteger(n) ? CASTLE_ONLY[n] : null;
+  return x ? { nation: n, rival: leaderOf(n), own: x.own, rivalAt: x.rival } : null;
+}
 
 /** The card's words, English and Japanese (never "season": the world is continuous). */
 /**
@@ -144,6 +160,8 @@ export const TEXT = {
     // (owner r0ze 2026-12-02 Q-V389B-1 yes: the marker as judged too; its end line; plants and losses since)
     chronEndExp: (who, hold) => `${who} won: it held the unexplored marker for ${hold} turns first. The game is over.`,
     chronEndDip: (who, streak) => `${who} won: the world council chose it at ${streak} councils in a row. The game is over.`,
+    // (bug-hunt-goalhud-2: a result on two paths at one turn is one line: "The game is over." once, at its end)
+    chronOver: 'The game is over.', chronJoin: ' ',
     sinceExpPlanted: (who, turn) => `${who} took the marker (turn ${turn})`,
     sinceExpLost: (who, turn) => `${who} lost the marker (turn ${turn})`,
     // item ㉑ win paths (screens/demowin.mjs): any ONE path wins; science = the first nation to learn 3 techs (#232, demoscience.mjs)
@@ -237,7 +255,7 @@ export const TEXT = {
     // item ㉑ diplomacy (screens/demodiplo.mjs): the world council
     anyRule5: 'Win by ONE path before any rival nation does: the flag castles, science, the great work, the unexplored marker, or the world council.',
     dipTitle: 'Diplomacy: be chosen by the world council',
-    dipRule: (need, streak, every, first = every) => `${first === every ? `Every ${every} turns the world council meets.` : `The world council first meets ${first} turns after you found your village, then every ${every} turns.`} Each nation votes for ANOTHER nation, never itself. A nation named by at least ${need} of the other five nations, with the most votes of all, is chosen. Chosen at ${streak} councils in a row, it wins. Only one nation can win.`,
+    dipRule: (need, streak, every, first = every) => `${first === every ? `Every ${every} turns the world council meets.` : `The world council first meets ${first} turns after you found your village, then every ${every} turns.`} Each nation votes for ANOTHER nation, never itself. A nation named by at least ${need} of the other five nations, with the most votes of all, is chosen (on a tie, the one that delivered the most aid). Chosen at ${streak} councils in a row, it wins. Only one nation can win.`,
     dipFavourRule: (per, max, r) => `Earn favour by sending aid to other nations' requests and by making peace between two other nations at war. At a council, ${per} favour buys one more vote for you, or one vote against a rival (at most ${max} a council). ${dipAttackRule(r, 'en')}`,
     dipVoteRule: (rival, min, again) => [rival !== null ? `${rival}, your castle rival, never votes for you.` : '', `A nation votes for the nation it likes most, if it likes it at least +${min}${again > min ? `; for a nation the council already chose, at least +${again}` : ''}.`].filter(Boolean).join(' '),
     dipYours: (fav, next) => `Your favour: ${num(fav)}.${next !== null ? ` Next council in ${turnsEn(next)}.` : ''}`,
@@ -322,6 +340,10 @@ export const TEXT = {
     // Q-LP41-1 (a) "your best path" before any is begun (the race line itself is the one of Q-LP46-1 (a) below: fix-429 unified
     //  the two PRs' lines into one): the measured fastest (paths-balance §1–2)
     bestStart: 'Your best path at the start: the flag castles. In test games it is the fastest win for every nation (about 56 turns; Dunmar about 67); science takes about 90.',
+    // (Q-I21-1 (b), owner r0ze 2026-12-05 08:55: a nation that wins only by the flag castles in test games — CASTLE_ONLY —
+    //  says so before it is chosen and on the card, in place of bestStart; `turn`: the world turn, once the village stands)
+    castleOnlyPick: (rival, at) => `Fastest path for this nation: the flag castles. ${rival} races you there: in test games it wins by them about ${at} turns after your first village, before any other path can finish.`,
+    castleOnlyCard: (rival, own, at, turn) => `Your fastest path: the flag castles (about ${own} turns in test games). ${rival} races you there: in test games it wins by them about ${at} turns after your first village${turn === null ? '' : ` (about turn ${turn})`}, before any other path can finish.`,
     // Q-LP41-2 (b): each path's "How to start" line with a button that opens the village's building cards — the per-path
     //  next step of Unciv's victory columns / Civ VII's milestones (§2), in context (Andersen et al., CHI 2012)
     sciStart: 'How to start: build a Library (+3 science an hour), then contribute your village’s science here.',
@@ -442,6 +464,7 @@ export const TEXT = {
     sinceWork: (who, pct) => `${who}の大建造物が ${pct}% に`,
     chronEndExp: (who, hold) => `${who}の勝利：未踏の印を世界で最初に${hold}ターン守り切りました。ゲームは終わりました。`,
     chronEndDip: (who, streak) => `${who}の勝利：世界会議に${streak}回続けて選ばれました。ゲームは終わりました。`,
+    chronOver: 'ゲームは終わりました。', chronJoin: '',
     sinceExpPlanted: (who, turn) => `${who}が印を取った（ターン ${turn}）`,
     sinceExpLost: (who, turn) => `${who}が印を失った（ターン ${turn}）`,
     titleAny: '目標：どれか一つの道で勝つ',
@@ -526,7 +549,7 @@ export const TEXT = {
     markerLabel: '未踏の印',
     anyRule5: 'ほかの国より先に、どれか一つの道で勝てば勝利です：旗の城、科学、大建造物、未踏の印、または世界会議。',
     dipTitle: '外交：世界会議に選ばれる',
-    dipRule: (need, streak, every, first = every) => `${first === every ? `${every}ターンごとに世界会議が開かれます。` : `世界会議は、あなたが村を開いてから${first}ターン後に初めて開かれ、そのあとは${every}ターンごとに開かれます。`}どの国も、自分以外の国に1票を入れます。自分以外の5国のうち${need}国以上に選ばれ、票がいちばん多い国が「盟主」に選ばれます。${streak}回続けて選ばれた国の勝ちです。勝つのは1国だけです。`,
+    dipRule: (need, streak, every, first = every) => `${first === every ? `${every}ターンごとに世界会議が開かれます。` : `世界会議は、あなたが村を開いてから${first}ターン後に初めて開かれ、そのあとは${every}ターンごとに開かれます。`}どの国も、自分以外の国に1票を入れます。自分以外の5国のうち${need}国以上に選ばれ、票がいちばん多い国が「盟主」に選ばれます（同票なら、援助をいちばん多く届けた国）。${streak}回続けて選ばれた国の勝ちです。勝つのは1国だけです。`,
     dipFavourRule: (per, max, r) => `ほかの国の依頼に荷を届けたり、戦っている2国のあいだを取り持って戦争を止めたりすると「名声」が貯まります。会議では、名声${per}で自分への票を1つ足すか、ライバルへの反対票を1つ入れられます（1回の会議で${max}つまで）。${dipAttackRule(r, 'ja')}`,
     dipVoteRule: (rival, min, again) => `${rival !== null ? `${rival}（城のライバル）は、あなたには票を入れません。` : ''}どの国も、好き度が +${min} 以上の国のうち、いちばん好きな国に票を入れます${again > min ? `（会議に一度選ばれた国には +${again} 以上）` : ''}。`,
     dipYours: (fav, next) => `あなたの名声：${num(fav)}。${next !== null ? `次の会議まで ${next} ターン。` : ''}`,
@@ -599,6 +622,8 @@ export const TEXT = {
     racePathDip: '世界会議',
     raceWhatDip: (k, need) => `続けて選ばれた会議 ${k}/${need}`,
     bestStart: 'はじめのおすすめの道：旗の城。試験対局では、どの国でもいちばん早く勝てる道です（およそ56ターン、ダンマールはおよそ67）。科学はおよそ90ターンかかります。',
+    castleOnlyPick: (rival, at) => `この国のいちばん早い道：旗の城。${rival}も旗の城で競ってきます。試験対局では、最初の村からおよそ${at}ターンで${rival}が旗の城で勝ち、ほかの道はそれまでに間に合いません。`,
+    castleOnlyCard: (rival, own, at, turn) => `あなたのいちばん早い道：旗の城（試験対局でおよそ${own}ターン）。${rival}も旗の城で競ってきます。試験対局では、最初の村からおよそ${at}ターン${turn === null ? '' : `（ターン ${turn} ごろ）`}で${rival}が旗の城で勝ち、ほかの道はそれまでに間に合いません。`,
     sciStart: '始め方：書庫を建て（科学 +3/時）、村の科学をここで差し出します。',
     sciStartGo: '書庫を建てる',
     ecoStart: '始め方：伐採場と石切り場を建て（木材と石材）、ここから隊商を出します。',
@@ -685,7 +710,7 @@ export function scienceModel(g) {
     first: x.first ?? null, knownBy: (x.knownBy ?? []).length }));
   const rivals = (s.known ?? []).map((k, n) => ({ nation: n, k, favours: g.favours?.[n] ?? null })).filter(x => x.nation !== g.player && (x.k > 0 || x.favours === 'science'))
     .sort((a, b) => b.k - a.k || a.nation - b.nation);
-  return { need, cost: s.rules?.cost ?? null, disc: [s.rules?.discountBpsPerNation ?? 0, s.rules?.discountMaxNations ?? 0], at: Array.isArray(s.at) ? s.at : null, started: s.start !== null && s.start !== undefined, start: Number.isInteger(s.start) ? s.start : null, frozen: !!g.frozen, known: mine, village: s.village ?? 0, perHour: s.perHour ?? 0, techs, rivals, reach: s.reach ?? null };
+  return { need, cost: s.rules?.cost ?? null, disc: [s.rules?.discountBpsPerNation ?? 0, s.rules?.discountMaxNations ?? 0], min: s.rules?.aiMinPledge ?? 5, player: Number.isInteger(g.player) ? g.player : null, at: Array.isArray(s.at) ? s.at : null, started: s.start !== null && s.start !== undefined, start: Number.isInteger(s.start) ? s.start : null, frozen: !!g.frozen, known: mine, village: s.village ?? 0, villageEnd: Number.isFinite(s.villageEnd) ? s.villageEnd : null, perHour: s.perHour ?? 0, techs, rivals, reach: s.reach ?? null };
 }
 
 const pct = x => Math.floor(100 * Math.max(0, Math.min(1, Number(x) || 0)));
@@ -819,7 +844,8 @@ export function diplomacyModel(g) {
 /**
  * (recs-race, owner Q-LP50-2 (a), inbox 2026-12-03-0654) Whether the player's own vote decides its nation's council pick,
  * as the votes stand now (the leanings, the player's pledge among them): with it the nation is chosen (the lone most
- * votes, at least needVotes), without it not. `{nation, votes, wins}` — `wins` the next council's turn when that nation
+ * votes — on a tie, with `rules.tieBreak` 'aid' (Q-I21-2 b), the tied nation that delivered the most aid, the record's
+ * `aidGiven` —, at least needVotes), without it not. `{nation, votes, wins}` — `wins` the next council's turn when that nation
  * was chosen need − 1 times in a row (chosen again, it wins) — or null. Favour votes are not known before the council
  * and are not counted. Loop-play50 d: Cinder chosen at t123 by exactly 3 votes, the player's one of them, and nothing
  * said so. Pure.
@@ -831,7 +857,8 @@ export function voteDecides(d, me, turn) {
     const base = Array(6).fill(0);
     for (const [v, c] of Object.entries(votes)) if (Number.isInteger(c) && Number(v) !== c) base[c]++;
     const top = Math.max(...base), at = base.flatMap((k, n) => (k === top ? [n] : []));
-    return { chosen: at.length === 1 && base[at[0]] >= d.rules.needVotes ? at[0] : null, base };
+    const most = Math.max(...at.map(n => d.aidGiven?.[n] ?? 0)), cand = at.length > 1 && d.rules.tieBreak === 'aid' ? at.filter(n => (d.aidGiven?.[n] ?? 0) === most) : at;
+    return { chosen: cand.length === 1 && base[cand[0]] >= d.rules.needVotes ? cand[0] : null, base };
   };
   const now = pick(lean), without = pick({ ...lean, [me]: null });
   if (now.chosen !== x || without.chosen === x) return null;
@@ -937,41 +964,170 @@ export function ecoSaidGone(g, id) {
 }
 
 /**
- * (fix-427, verify-pr427 F2) A science rival's turns left to its `need`-th tech, or null (no tech learned yet, no learn
- * bells in the record, or already at the need). Its village's science goes into research every turn (the AI pledges what
- * it holds, demoscience.mjs aiPledgeOf), but what it has pledged toward the next tech is fogged: the techs come in steps
- * (36 / 72 / 108 turns after the start in test games), so a pace read as "techs so far ÷ turns since the start" grew every
- * turn between steps (52 → 53 → 54 turns left while the rival was 4 turns from winning). Here the pace is the science it
- * PAID up to its last learned tech ÷ the turns that took (each tech's cost at the bell it was learned: −20 % for each
- * other nation that knew it before, at most 3); the science it has pledged since is that pace × the turns since; the rest
- * is its cheapest open techs at today's cost for it. The turns are counted from where its research really started
- * (sciStartOffset, fix-sci-pace: a start placed after its turn's npc step is one turn later). 0 once it knows `need` techs (it wins at the end of the turn), and only
- * then: a nation still short of a tech is at least 1 turn away (fix-loop48, loop-play48 BREAK-2 — the estimate fell to 0 when
- * another nation's tech made its missing one cheaper, or when it fell behind its own pace, and the race line said "its win
- * is being confirmed" of a rival at 2/3). Pure.
+ * (fix-427, verify-pr427 F2; fix-race-sci, Q-TG33-1) A science rival's turns left to its `need`-th tech, or null when the
+ * record cannot tell it EXACTLY (no tech learned yet, no learn bells in the record, or more than one answer fits). 0 once it
+ * knows `need` techs (it wins at the end of the turn), and only then: a nation still short of a tech is at least 1 turn
+ * away (fix-loop48, loop-play48 BREAK-2).
+ * What it has pledged is fogged (Q-F427-1 (a)); what is public is every nation's learn bells (`at`). The rival is an AI
+ * that puts all its village's science into research every turn (demoscience.mjs aiPledgeOf: the open tech with the least
+ * left, once it holds `min`), and its village's science grows at a steady whole number an hour from the research start.
+ * fix-427 read its pace as "the cost it paid ÷ the turns that took", each tech's cost taken at the bell it was learned:
+ * exact only while no other nation learned a tech first. A tech another nation (the player) learns first is 20 % cheaper
+ * for the rival from THAT bell: it had pledged part of it at the full price (or switched to it), and the pace read too slow
+ * — the line said 2–30 turns too many in 30 of 48 science games with a researching player (test-gaps-33).
+ * Here every steady rate (1..SCI_RATE_MAX an hour) and start offset is REPLAYED turn by turn through the world's own rule
+ * (sciReplay: each other nation's learn bells give the discounts at the bells they came), and only those that learn the
+ * rival's techs at exactly the bells it learned them are kept. The count is said only when every one of them gives the
+ * same bell for its `need`-th tech with what the record shows today (no other nation learns another tech before it —
+ * a later learn makes the rival's open tech cheaper and the count is read again the next turn). The count is to the bell
+ * the record STAMPS on that tech; the race line says it to the turn the judge posts (sciJudgeLeft, fix-sci-estimate: the
+ * same bell since Q-VP436-1 (b), SCI_JUDGE_LAG 0), and ranks by sciRank (fix-loop52). The start offsets tried (sciRange) cover fix-sci-pace's start
+ * after the turn's npc step (sciStartOffset). Pure.
  */
+export const SCI_RATE_MAX = 60;
+/** sciLeft gives up (no count) past this many replays of one rival at one look (a record whose timings fit too many ways). */
+export const SCI_PATHS_MAX = 400_000;
+/** sciReplay: how many turns before its stamped bell the player's own learn may take effect (the page's world catches up lazily). */
+export const SCI_PLAYER_EARLY = 2;
+const sciMemo = new Map();
 export function sciLeft(sm, nation, turn, floor = true) {
+  const x = sciRange(sm, nation, turn);
+  // (`floor` false — fix-loop52's unfloored read for sciRank: the one bell's turns less `turn`, ≤ 0 once it is due)
+  if (!floor) return x?.exact ? (x.raw ?? x.lo) : Number.isInteger(x?.raw) ? x.raw : null;
+  return x?.exact ? x.lo : null;
+}
+/**
+ * (fix-race-sci) sciLeft's every answer: `{lo, hi}` — the fewest and the most turns any replay that fits the record gives
+ * (hi Infinity when one does not end within 400 turns), `exact` when every one gives the same bell — or null when none fits (or the record cannot tell). The race line
+ * names a science rival without a count by `lo` (raceModel: it may win that soon). Pure.
+ */
+export function sciRange(sm, nation, turn) {
   const at = sm?.at;
   if (!Array.isArray(at) || !Array.isArray(at[nation]) || !Number.isInteger(sm.start) || !Number.isInteger(turn) || !(sm.cost > 0)) return null;
-  const [bps, max] = sm.disc ?? [0, 0], mine = at[nation];
-  const costAt = (i, before) => Math.ceil((sm.cost * Math.max(0, 10_000 - bps * Math.min(max, at.filter((x, n) => n !== nation && Number.isInteger(x?.[i]) && before(x[i])).length))) / 10_000);
-  const learned = mine.map((b, i) => ({ b, i })).filter(x => Number.isInteger(x.b)).sort((a, b) => a.b - b.b);
-  const k = learned.length;
-  if (k >= sm.need) return 0;   // it wins at the end of this turn (warnSciFull)
+  const k = at[nation].filter(Number.isInteger).length;
+  if (k >= sm.need) return { lo: 0, hi: 0, exact: true };   // it wins at the end of this turn (warnSciFull)
   if (!k) return null;
-  // the start offset only while no other nation's tech made one of its techs cheaper (each other nation's learn came at or
-  // after its own learn of that tech): then every tech cost it the full price and the steady pace is exact; with such a
-  // discount (a researching player, Q-TG33-1) the count stays as before (fix-sci-estimate), never sooner
-  const clean = at.every((x, n) => n === nation || !Array.isArray(x) || x.every((b, i) => !Number.isInteger(b) || (Number.isInteger(mine[i]) && mine[i] <= b)));
-  const first = learned[0], off = clean ? sciStartOffset(nation, first.b - sm.start, sm.cost) : 0;
-  const last = learned[k - 1].b, span = last - sm.start - off;
-  if (!(span > 0)) return null;
-  const paid = learned.reduce((a, x) => a + costAt(x.i, b => b < x.b), 0);
-  const open = mine.map((b, i) => (Number.isInteger(b) ? null : costAt(i, () => true))).filter(x => x !== null).sort((a, b) => a - b).slice(0, sm.need - k);
-  if (!(paid > 0) || open.length < sm.need - k) return null;
-  // whole numbers: (rest × span − paid × turns since) ÷ paid, rounded up — the pace is paid ÷ span science a turn
-  const owe = open.reduce((a, x) => a + x, 0) * span - paid * Math.max(0, turn - last);
-  return floor ? Math.max(1, Math.ceil(owe / paid)) : Math.ceil(owe / paid);   // (fix-loop52: unfloored for sciRank only)
+  const key = JSON.stringify([nation, turn, sm.start, sm.cost, sm.need, sm.disc, sm.min, sm.player ?? null, at]);
+  if (sciMemo.has(key)) return sciMemo.get(key);
+  const ends = new Set(), budget = { left: SCI_PATHS_MAX };
+  const ctx = sciContext(sm, nation, turn);
+  for (let r = 1; r <= SCI_RATE_MAX && budget.left > 0; r++) {
+    for (let a = Math.floor(-0.75 * r); a <= Math.ceil(0.25 * r) && budget.left > 0; a++) sciReplay(sm, nation, turn, r, a, ends, budget, Infinity, ctx);
+  }
+  // (an end at or before this turn: the replay's learn is not in the record yet — at least 1 turn, fix-loop48)
+  const left = [...ends].map(e => (e === null ? Infinity : Math.max(1, e - turn)));
+  // (one bell: `raw` its turns less `turn`, unfloored — sciRank's order, fix-loop52. Exact from this very turn on: a learn
+  //  this turn still to come is stamped this turn and judged the one before, "about 1 turn" (sciJudgeLeft's floor). A
+  //  bell already past that the record does not show — the record lags, or the pace changed — gives no count)
+  const one = budget.left > 0 && ends.size === 1 && [...ends][0] !== null;
+  const exact = one && [...ends][0] >= turn;
+  const out = !left.length ? null : { lo: Math.min(...left), hi: budget.left > 0 ? Math.max(...left) : Infinity, exact, ...(one ? { raw: [...ends][0] - turn } : {}) };
+  if (sciMemo.size > 64) sciMemo.clear();
+  sciMemo.set(key, out);
+  return out;
+}
+/**
+ * Every replay of nation `n`'s research (sciLeft) at the steady rate `r` (whole science an hour) and start offset `a`: its
+ * village holds `floor((r × turns since the start + a) ÷ 6)` less what it gave; each turn it pledges as the world's AI does
+ * (the open tech with the least left at today's cost, once it holds `min`). The world's order (liveworld.mjs) in a turn b:
+ * the AI's turn (150 s in: a settle at bell b, then the pledges), then — late in turn b — the resolve of turn b−1 (a settle
+ * at bell b−1: a learn there is stamped a turn before it happens). Slot 2b is b's AI turn, 2b+1 that resolve.
+ * The cost of a tech for `n` falls `bps` for each other nation that knows it (at most `max`), except the nations that
+ * learned it first at the very bell the cost is for (the tie rule, demoscience.mjs othersOf). The record stamps another
+ * nation's learn with its bell s but not when in the turn it came: a pledge before the AI's turn (slot 2s), after it
+ * (2s+1), after the resolve (2s+2), or a resolve learn (2s+3 / 2s+4) — and the player's own from SCI_PLAYER_EARLY turns
+ * before its stamp (sciContext). Each such learn of a tech `n` had not learned yet is tried every way. A replay must learn `n`'s techs at the record's bells (every bell before turn−1 exactly; at turn−1 and
+ * turn each one the record shows — the rest of those turns may not have come); each that does adds to `ends` the bell it
+ * reaches `need` with the record as it is (null: not within 400 turns). Stops once `ends` holds two or `budget` runs out.
+ * Pure.
+ */
+/**
+ * What every replay of nation `n` at `turn` shares (sciReplay): the other nations' learns that may matter to its timing
+ * (`open`, tried every way) and, for the rest, how many know each tech at each slot (`fixed[i][q − 2·start]`, the tie rule
+ * applied), the price for k knowers, the nation's own learn bells. Pure.
+ */
+export function sciContext(sm, n, turn) {
+  const at = sm.at, mine = at[n], nt = mine.length, [bps, max] = sm.disc ?? [0, 0], q0 = 2 * sm.start, last = 2 * (turn + 400) + 1;
+  const first = mine.map((_, i) => Math.min(...at.map(x => (Number.isInteger(x?.[i]) ? x[i] : Infinity))));
+  const own = mine.map(b => (Number.isInteger(b) && b <= turn ? b : null));
+  const fixedEv = [], open = [];
+  // (the player's own learn is stamped with the bell its contribution LANDED in, and the page's world catches up its turns
+  //  lazily: the learn can take effect up to SCI_PLAYER_EARLY turns before its stamp — seen in the browser: Aster's masonry
+  //  "at 111" made Borealis's "at 109")
+  at.forEach((x, m) => { if (m !== n) (x ?? []).forEach((s, i) => {
+    if (!Number.isInteger(s) || s > turn) return;
+    const lo = 2 * (m === sm.player ? s - SCI_PLAYER_EARLY : s);
+    (own[i] === null || lo <= 2 * own[i] + 3 ? open : fixedEv).push({ i, s, lo });
+  }); });
+  const fixed = mine.map((_, i) => Int8Array.from({ length: Math.max(0, last - q0 + 1) }, (_, d) => {
+    const q = q0 + d, e = (q & 1) === 0 ? q >> 1 : (q >> 1) - 1;
+    return fixedEv.filter(x => x.i === i && x.lo <= q && !(x.s === e && x.s === first[i])).length;
+  }));
+  const price = Array.from({ length: at.length + 1 }, (_, k) => Math.ceil((sm.cost * Math.max(0, 10_000 - bps * Math.min(max, k))) / 10_000));
+  return { nt, q0, last, first, own, open, fixed, price };
+}
+export function sciReplay(sm, n, turn, r, a, ends, budget = { left: Infinity }, cap = 2, ctx = sciContext(sm, n, turn)) {
+  const { nt, q0, last, first, own: owned, open, fixed, price } = ctx, min = Number.isInteger(sm.min) ? sm.min : 5, s0 = sm.start;
+  const own = i => owned[i];
+  const costOf = (i, q, e, known) => {
+    let k = fixed[i][q - q0];
+    for (let j = 0; j < open.length; j++) { const x = open[j]; if (x.i === i && known[j] !== null && known[j] <= q && !(x.s === e && x.s === first[i])) k++; }
+    return price[k];
+  };
+  const bad = (got, s) => {
+    for (let i = 0; i < nt; i++) { const o = own(i); if (s < turn - 1 ? (got[i] === s) !== (o === s) : o === s && got[i] !== s) return true; }
+    return false;
+  };
+  const stack = [{ q: q0, pledged: owned.map(() => 0), got: owned.map(() => null), spent: 0, k: 0, end: null, known: open.map(() => null), from: open.map(x => x.lo) }];
+  while (stack.length && ends.size < cap) {
+    if (--budget.left < 0) return;
+    let st = stack.pop();
+    for (; st && st.q <= last; st.q++) {
+      const q = st.q;
+      // another nation's learn that may come now: now, and (unless now is its last way) later too
+      const e0 = (q & 1) === 0 ? q >> 1 : (q >> 1) - 1;
+      for (let j = 0; j < open.length; j++) {
+        const x = open[j];
+        if (st.known[j] !== null || q < st.from[j]) continue;
+        if (st.got[x.i] !== null) { st.known[j] = q; continue; }   // (n knows it: no way matters)
+        if (x.s === e0 && x.s === first[x.i]) continue;   // (not counted at this slot either way: decided at the next)
+        if (q < 2 * x.s + 4) { const c = { ...st, pledged: [...st.pledged], got: [...st.got], known: [...st.known], from: [...st.from] }; c.from[j] = q + 1; stack.push(c); }
+        st.known[j] = q;
+      }
+      const b = q >> 1, npc = (q & 1) === 0, e = npc ? b : b - 1;
+      if (!npc && b === s0) continue;
+      const learn = i => { st.got[i] = e; st.k++; if (st.k >= sm.need && st.end === null) st.end = e; };
+      for (let i = 0; i < nt; i++) if (st.got[i] === null && st.pledged[i] > 0 && st.pledged[i] >= costOf(i, q, e, st.known)) learn(i);
+      if (npc) {
+        const held = Math.max(0, Math.floor((r * (b - s0) + a) / 6)) - st.spent;
+        if (held >= min && st.k < nt) {
+          let x = -1, left = Infinity, c = 0;
+          for (let i = 0; i < nt; i++) if (st.got[i] === null) { const ci = costOf(i, q, e, st.known), l = Math.max(1, ci - st.pledged[i]); if (l < left) { left = l; x = i; c = ci; } }
+          const amt = Math.min(held, left);
+          st.pledged[x] += amt; st.spent += amt;
+          if (st.pledged[x] >= c) learn(x);
+        }
+      } else {
+        if (b - 1 <= turn && bad(st.got, b - 1)) { st = null; break; }
+        if (b === turn + 1 && bad(st.got, turn)) { st = null; break; }
+        if (st.end !== null && b > turn) { ends.add(st.end); st = null; break; }
+      }
+    }
+    if (st) ends.add(null);
+  }
+}
+/**
+ * (fix-race-sci, Q-TG33-1) Whether the player, researching (a tech known or science given), may learn first a tech the
+ * rival has not learned: that tech is then 20 % cheaper for the rival and it wins sooner than its count, so no count is
+ * said (the race line names it by sciRange's `lo`). "May": any such tech the player does not know yet — its village's rate
+ * today does not bound it (a Library more and it comes sooner: a bound by the rate today was wrong in 24 readings of 144
+ * seeded games). A player who gives no science never cuts a count: the count is exact while nobody learns another tech
+ * first. Pure.
+ */
+export function playerMayCut(sm, n) {
+  if (!sm || !Array.isArray(sm.at?.[n])) return false;
+  const researching = sm.known > 0 || sm.techs.some(x => !x.known && x.pledged > 0);
+  return researching && sm.techs.some((x, i) => !x.known && !Number.isInteger(sm.at[n][i]));
 }
 /**
  * (fix-sci-pace, loop-play50 BREAK-1 cause ②) Where an AI nation's research really starts, in whole turns after the record's
@@ -1077,7 +1233,12 @@ export function ownSciJudged(g, at = Number(g?.turn)) {
     return { n, rate, from: learned.length ? learned.at(-1).b : sm.start + off };
   });
   const pledged = sm.techs.map(x => (x.known ? 0 : x.pledged)), mine = () => L[me].filter(b => b !== null).length;
-  let held = Number(sm.village || 0);
+  // (fix-own-sci-remainder, D-verify-pr455-1) the turn `at` itself: what the village holds at its end (the record's
+  //  `villageEnd`, liveworld.mjs goalRecord: the same accrual at the turn's last second), not only what it banked by
+  //  now — without it the play gave a full turn's growth only from at + 1, and the line read 1 turn long in ~59 % of the
+  //  looks (verify-pr455 §2). Only when the record counts the turn `at` (else the bank: a record without the field,
+  //  or a result's turn); never less than the bank.
+  let held = Math.max(Number(sm.village || 0), at === Number(g.turn) && Number.isFinite(sm.villageEnd) ? sm.villageEnd : 0);
   for (let T = at; T <= at + 400; T++) {
     if (T > at) held += per;
     for (let i; held > 0 && mine() < need && (i = cheapest(me, T, j => costAt(me, j, T) - pledged[j])) >= 0;) {
@@ -1102,7 +1263,19 @@ export function ownSciJudged(g, at = Number(g?.turn)) {
 export function bestStartRow(m, t = T()) {
   // (recs-race, owner Q-LP54-2 (b): hidden too once the player has started a path, even one it lost since)
   if (!m?.posted || m.result || !(m.science || m.economy || m.exploration) || m.race?.you || m.race?.lost) return '';
+  // (Q-I21-1 (b)) a castle-only nation (CASTLE_ONLY): its own line, the racing nation and its turn, in place of bestStart
+  const c = castleOnlyOf(m.player);
+  if (c) return `<p class="dg-me" data-dg-best="start" data-dg-castle-only="${c.nation}">${esc(castleOnlyCardLine(c, m.posted_, t))}</p>`;
   return `<p class="dg-me" data-dg-best="start">${esc(t.bestStart)}</p>`;
+}
+/** (Q-I21-1 (b)) The card's castle-only line for `c` (castleOnlyOf); `posted`: the goal's posting turn (null: not known). Pure. */
+export function castleOnlyCardLine(c, posted, t = T()) {
+  return t.castleOnlyCard(nationName(c.rival), c.own, c.rivalAt, Number.isInteger(posted) ? posted + c.rivalAt : null);
+}
+/** (Q-I21-1 (b)) The nation picker's castle-only line for nation `n`, or '' (not castle-only). Pure. */
+export function castleOnlyPickLine(n, t = T()) {
+  const c = castleOnlyOf(n);
+  return c ? t.castleOnlyPick(nationName(c.rival), c.rivalAt) : '';
 }
 
 /**
@@ -1316,8 +1489,8 @@ export function goalAlerts(prev, g, attacked = []) {
     const all = g.diplomacy.sessions ?? [];
     for (const [i, x] of all.entries()) {
       if (seen.has(x.bell)) continue;
-      // (recs-race, owner Q-LP49-1 (a)) the player's streak broken (1/2 → 0/2) is a notice; a council that chose nobody
-      //  is one too, with what it counted (a council that chose a nation has its own notice below; the card's line counts it)
+      // (recs-race, owner Q-LP49-1 (a); Q-BHG-2 (a) 12-05) the player's streak broken (1/2 → 0/2) is a warning (WARNING below: it flashes
+      //  the card); a council that chose nobody is a notice with what it counted (a chosen nation: its own alert below)
       const before = i > 0 ? all[i - 1] : null;
       if (before && before.chosen === g.player && x.chosen !== g.player) out.push({ key: `dipE:${x.bell}`, kind: 'dipEnded', bell: x.bell, need, castle: null });
       if ((x.chosen === null || x.chosen === undefined) && Array.isArray(x.total)) out.push({ key: `dipN:${x.bell}`, kind: 'dipNobody', bell: x.bell, session: x, me: g.player, rules: g.diplomacy.rules, castle: null });
@@ -1350,7 +1523,14 @@ export function reachTurnOf(g, n, path) {
     return judged(s.reach) ?? (at.length >= need ? at[need - 1] : null);
   }
   if (path === 'economy') { const e = g?.economy, site = (e?.sites ?? []).find(x => x.nation === n); return judged(e?.reach) ?? (Number.isInteger(site?.done) ? site.done : null); }
-  if (path === 'exploration') return judged(g?.exploration?.reach);
+  // (bug-hunt-goalhud-2) the marker held the whole hold while the judge has not run yet (it runs a turn or two after the
+  //  turn: the record's `held` already counts them): demoexplore.mjs judge stamps `reach = {bell: since + holdBells}` — the
+  //  first bell its hold is full — so that is the turn, not null. Before, ownReachTurn had no turn for a player who reached
+  //  the marker's goal and raceModel named a rival whose castles reached LATER as "its win is being confirmed".
+  if (path === 'exploration') {
+    const x = g?.exploration, hold = x?.rules?.holdBells;
+    return judged(x?.reach) ?? (x && x.holder === n && Number.isInteger(x.since) && Number.isInteger(hold) && (x.held ?? 0) >= hold ? x.since + hold : null);
+  }
   if (path === 'diplomacy') return judged(g?.diplomacy?.reach);
   return null;
 }
@@ -1450,7 +1630,7 @@ export function goalEvents(g) {
     // (merge with item ㉑: the line names the path that won — `result.paths`; a result without paths is the castles')
     const paths = Array.isArray(g.result.paths) && g.result.paths.length ? g.result.paths : [{ path: 'territory', nations: g.result.nations }];
     const sciNeed = g.science?.rules?.need ?? 3, expHold = g.exploration?.rules?.holdBells ?? 65, dipStreak = g.diplomacy?.rules?.needStreak ?? 2;
-    const words = inEachLang(() => { const t = T(); return paths.map(p => (p.path === 'science' ? t.chronEndSci(p.nations.map(nationName).join(' + '), sciNeed) : p.path === 'economy' ? t.chronEndEco(p.nations.map(nationName).join(' + ')) : p.path === 'exploration' ? t.chronEndExp(p.nations.map(nationName).join(' + '), expHold) : p.path === 'diplomacy' ? t.chronEndDip(p.nations.map(nationName).join(' + '), dipStreak) : t.chronEnd(p.nations.map(nationName).join(' + '), g.need, hold))).join(' '); });
+    const words = inEachLang(() => { const t = T(); return paths.map(p => (p.path === 'science' ? t.chronEndSci(p.nations.map(nationName).join(' + '), sciNeed) : p.path === 'economy' ? t.chronEndEco(p.nations.map(nationName).join(' + ')) : p.path === 'exploration' ? t.chronEndExp(p.nations.map(nationName).join(' + '), expHold) : p.path === 'diplomacy' ? t.chronEndDip(p.nations.map(nationName).join(' + '), dipStreak) : t.chronEnd(p.nations.map(nationName).join(' + '), g.need, hold))).map((x, i, all) => (i < all.length - 1 && x.endsWith(t.chronOver) ? x.slice(0, -t.chronOver.length).trimEnd() : x)).join(t.chronJoin); });
     out.push({ key: `end:${g.result.bell}`, bell: Number(g.result.bell), nation: null, holder: g.result.nations[0], from: null, mine: g.result.nations.includes(g.player), p: null, q: null, tile: null, words, end: g.result.state });
   }
   return out;
@@ -1837,7 +2017,7 @@ const CSS = `
 #demo-result button.primary{background:#1f4d44;color:#fff;border-color:#1f4d44}
 body[data-doc="wide"] #demo-goal{visibility:hidden}
 #panel .dg-pickline{margin:6px 0 2px;padding:6px 9px;border:1px solid rgba(201,162,74,.6);border-radius:8px;background:rgba(18,38,34,.6);color:#ffd24d;font:600 13px/1.35 system-ui,sans-serif}
-@media (max-width:700px){#demo-goal{top:150px;left:8px;width:calc(100vw - 80px);max-height:52vh}#demo-goal.folded{width:auto;max-width:calc(100vw - 80px)}}
+@media (max-width:759px){#demo-goal{top:150px;left:8px;width:calc(100vw - 80px);max-height:52vh}#demo-goal.folded{width:auto;max-width:calc(100vw - 80px)}}
 `;
 
 function flagSvg(n) {
@@ -1934,9 +2114,10 @@ export function outlookDigest(g, t = T()) {
  * (recs-lp45-46) Every win path nation `n` is on in goal record `g`, as it stands at turn `at` (the result's turn once
  * there is one): `[{path, frac, left, …numbers}]` — `frac` how far along (0..1), `left` about how many turns to the win or
  * null when nothing tells it. Flag castles: the world's own `reachAt` once the need is captured (the card's "wins in N").
- * Marker: the hold left. Science of another nation: sciLeft (fix-427 — the science it paid up to its last tech ÷ the turns
- * that took, from the record's learn bells, so a reload reads the same). The player's science: its techs' cost left over its
- * village's rate. A great work: no turns until it is complete (fix-429, verify-pr429 F1: its share grows in steps of
+ * Marker: the hold left. Science of another nation: sciRange (fix-race-sci — a replay of its research from the record's
+ * learn bells, so a reload reads the same): `left` only when exact and the player cannot cut it (playerMayCut), else
+ * `soon`, the fewest turns it may need; both to the turn the judge posts (sciJudgeLeft, fix-sci-estimate). The player's
+ * science: a forward play of its research to the judged turn (ownSciJudged, fix-loop52). A great work: no turns until it is complete (fix-429, verify-pr429 F1: its share grows in steps of
  * caravans and stalls short of 100 % for its last material; no pace read from the shares — 20 turns, the last 2–4
  * deliveries, a range of the recent gaps, even "one delivery left" — was right in most of the turns it would show,
  * over 720 seeded games: reports/fix-429.md). The record alone: nothing the page remembers. Pure.
@@ -1957,15 +2138,23 @@ export function pathsOf(g, n, at = turnOfCount(g)) {
   if (paths.includes('science') && sc && Array.isArray(sc.known)) {
     const sn = sc.rules?.need ?? 3, k = Math.min(sn, Number(sc.known[n] ?? 0));
     let left = k >= sn ? 0 : null;
+    let soon = null;
     if (left === null && n === g.player) {
       // (fix-loop52, loop-play52 nit-1) to the judge's turn by a forward play of the research (ownSciJudged), not at
       //  today's prices; at least 1 while short of a tech, as before
       const j = ownSciJudged(g, at);
       left = j === null ? null : Math.max(1, j - at);
-    } else if (left === null && k > 0) left = sciJudgeLeft(sciLeft(scienceModel(g), n, at));
-    // (fix-loop52, loop-play52 nit-2) `rank`: the judge's turn less `at`, unfloored — raceModel's order only (sciRank)
-    const rank = n === g.player ? (k >= sn ? 0 : left) : sciRank(scienceModel(g), n, at);
-    out.push({ path: 'science', frac: k / sn, left, k, need: sn, ...(rank !== null && rank !== undefined && rank !== left ? { rank } : {}) });
+    } else if (left === null && k > 0) {
+      // (fix-race-sci, Q-FRS-1/2 (a)) a rival's count only when every replay that fits the record gives the same bell and
+      //  the player cannot cut it (playerMayCut); to the turn the JUDGE posts (sciJudgeLeft, fix-sci-estimate). Else
+      //  `soon`: the fewest turns it may need, to the judged turn too — ranking only, never shown
+      const sm = scienceModel(g), x = sciRange(sm, n, at);
+      if (x?.exact && !playerMayCut(sm, n)) left = sciJudgeLeft(x.lo); else if (x) soon = Math.max(0, x.lo - SCI_JUDGE_LAG);
+    }
+    // (fix-loop52, loop-play52 nit-2) `rank`: the judge's turn less `at`, unfloored — raceModel's order only (sciRank); a
+    //  rival without a count is ranked by `soon` instead
+    const rank = n === g.player ? (k >= sn ? 0 : left) : soon !== null ? null : sciRank(scienceModel(g), n, at);
+    out.push({ path: 'science', frac: k / sn, left, k, need: sn, ...(rank !== null && rank !== undefined && rank !== left ? { rank } : {}), ...(soon !== null ? { soon } : {}) });
   }
   const e = g.economy;
   if (paths.includes('economy') && e && Array.isArray(e.sites)) {
@@ -2015,12 +2204,21 @@ export function raceWords(p, t = T(), you = false) {
 const begun = (g, p) => (p.path === 'territory' ? p.k > 0 : p.path === 'science' ? p.k > 0 || (scienceModel(g)?.techs ?? []).some(x => !x.known && x.pledged > 0) : p.path === 'diplomacy' ? p.k > 0 || p.votes > 0 : p.frac > 0);
 /** (recs-race Q-LP50-1 (a)) Two rivals "about equally close": within this many turns of each other. */
 export const RACE_TIE = 2;
-/** A path's ranking turn (the unfloored judge's turn, else the turns left, else a council's due), or null. */
-const raceKey = p => p.rank ?? p.left ?? p.due ?? null;
+/**
+ * (fix-lp63, owner Q-LP63-1 (a)) The paths on which the player's own reached goal shows the count only when a rival
+ * reached the same goal at an earlier turn (raceModel `you.late`). Science only: the seeded search (fix-lp63 report)
+ * found the false "being confirmed" there alone.
+ */
+export const LATE_PATHS = new Set(['science']);
+/**
+ * A path's ranking turn, or null: `rank` (fix-loop52: the unfloored judge's turn, when the path has one), else `left`, else
+ * `due` (#392), else — a science rival whose count is not shown (fix-race-sci) — `soon`, the fewest turns it may need.
+ */
+const raceKey = p => p.rank ?? p.left ?? p.due ?? (Number.isFinite(p.soon) ? p.soon : null);
 /** (Q-LP50-1) An estimate — a rival's science pace — rather than a fixed turn (castle reach, council, marker hold). */
 const isEstimate = (p, g) => p.path === 'science' && p.left !== 0 && p.nation !== g.player;
-/** The sooner of two paths: a known `left` first, the smaller (fix-loop52: `rank`, the unfloored judge's turn, when the path has one); then the further along. */
-const sooner = (a, b) => { const la = a.rank ?? a.left ?? a.due ?? null, lb = b.rank ?? b.left ?? b.due ?? null; return (la !== null) - (lb !== null) || (la !== null && lb !== null ? lb - la : 0) || a.frac - b.frac; };
+/** The sooner of two paths: by raceKey, one with none last; at the same turn a known `left` first (fix-race-sci); then the further along. */
+const sooner = (a, b) => { const la = raceKey(a), lb = raceKey(b); return (la !== null) - (lb !== null) || (la !== null && lb !== null ? lb - la : 0) || (a.left !== null) - (b.left !== null) || a.frac - b.frac; };
 /**
  * (recs-lp45-46, owner Q-LP46-1 (a)) The card's one race line: `{rival: {nation, …path}, you: path | null}` — the rival
  * nation whose path wins soonest (a known `left`, the smallest; without one, the furthest along) — null while no rival is on
@@ -2091,7 +2289,16 @@ export function raceModel(g) {
   const lost = mine.length ? null : lostOwnPath(g);
   // (fix-429: with no rival on any path yet the line says the player's own path alone; null only with neither)
   if (!rival && !mine.length && !lost) return null;
-  return { rival, you: mine[0] ?? null, ...(lost ? { lost } : {}) };
+  // (fix-lp63, owner Q-LP63-1 (a), inbox 2026-12-05-2228) the player's own path reached, but a rival reached the same
+  //  turn-ordered goal at an EARLIER turn: the judge takes the earliest turn (demowin.mjs firstWin; Q-VP436-1 (b) for
+  //  science learn bells), so the player does not share it — its half shows the count only, no "being confirmed", no
+  //  reason. Loop-play63 k6: Ember's 3rd tech at 152, the player's at 153 — "You: science 3/3, being confirmed", the
+  //  result Ember alone. The mirror of fix-loop49 (a rival reaching after the player is not named).
+  let you = mine[0] ?? null;
+  if (you && you.left === 0 && ownAt !== null && LATE_PATHS.has(you.path)) {
+    for (let n = 0; n < nations; n++) if (n !== g.player && (reachTurnOf(g, n, you.path) ?? Infinity) < ownAt) { you = { ...you, late: true }; break; }
+  }
+  return { rival, you, ...(lost ? { lost } : {}) };
 }
 /**
  * (recs-race, owner Q-LP54-2 (b), inbox 2026-12-03-1756) The path the player lost — its count dropped to 0 after it was
@@ -2114,7 +2321,7 @@ export function lostOwnPath(g) {
 /** The race line's words. Pure. */
 export function raceLine(r, t = T()) {
   if (!r) return '';
-  const you = r.you ? t.raceYou(raceWords(r.you, t, true), r.you.left) : r.lost ? t.raceLost(r.lost) : t.raceNone;
+  const you = r.you ? t.raceYou(raceWords(r.you, t, true), r.you.late ? null : r.you.left) : r.lost ? t.raceLost(r.lost) : t.raceNone;
   return r.rival ? `${rivalWords(r.rival, t)} · ${you}` : you;
 }
 /** (recs-race) The rival's half of the race line. Pure. */
@@ -2345,6 +2552,19 @@ export function resultKeys(doc, { coverId = 'demo-cover', uprightId = 'demo-upri
   return { pull, above };
 }
 /** Start the card, the flags and the result screen (once; the page's document). */
+/**
+ * (bug-hunt-goalhud-2) `fn` (async) run one at a time: a call while a run is going asks for one more run after it (any
+ * number of calls meanwhile: one more) and gets the promise that ends when that run has ended — a caller that awaits it
+ * (an order's `await poll()`) has a read made after its call. Pure.
+ */
+export function oneAtATime(fn) {
+  let running = null, again = false;
+  return () => {
+    if (running) { again = true; return running; }
+    running = (async () => { try { do { again = false; await fn(); } while (again); } finally { running = null; } })();
+    return running;
+  };
+}
 export function startGoalHud(doc = globalThis.document, { FS = null, invalidate = null, read = (p, q, b) => fetch(`/h/clash/${p},${q}/${b}`).then(r => (r.ok ? r.json() : null)) } = {}) {
   if (!doc || doc.getElementById('demo-goal-style')) return;
   const style = doc.createElement('style');
@@ -2353,7 +2573,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   const card = doc.createElement('section');
   card.id = 'demo-goal'; card.setAttribute('aria-label', T().title);
   card.hidden = true;
-  if (globalThis.matchMedia?.('(max-width: 700px)').matches) card.classList.add('folded');
+  if (globalThis.matchMedia?.('(max-width: 759px)').matches) card.classList.add('folded');
   // (fix-loop33, loop-play32 BREAK-10: in the page's <main> and under its notices, the turn's banner and the hand's cards;
   //  from <body> its z-index 40 lay over all of them)
   (doc.getElementById('frontier') ?? doc.body).appendChild(card);
@@ -2376,9 +2596,12 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   // (a tap on the card's buttons must not be lost to the poll's re-render: a button replaced between pointerdown and
   //  click never gets the click — demo-goal-polish-1, the "March here" a phone could not press. While a pointer is down
   //  on the card, the card is not rebuilt; the next poll catches up.)
-  const narrow = () => !!globalThis.matchMedia?.('(max-width: 700px)').matches;
-  card.addEventListener('pointerdown', () => { pressing = Date.now(); });
-  for (const ev of ['pointerup', 'pointercancel']) card.addEventListener(ev, () => setTimeout(() => { pressing = 0; }, 400));
+  // (bug-hunt-goalhud-1: the page's phone layout is ≤ 759 px — frontier.css, phonelayout.mjs SIDE_SHEET; it was 700 here)
+  const narrow = () => !!globalThis.matchMedia?.('(max-width: 759px)').matches;
+  // (bug-hunt-goalhud-2: one timer at a time — a first tap's 400 ms timer cleared the hold of a second tap made within it)
+  let pressEnd = null;
+  card.addEventListener('pointerdown', () => { clearTimeout(pressEnd); pressEnd = null; pressing = Date.now(); });
+  for (const ev of ['pointerup', 'pointercancel']) card.addEventListener(ev, () => { clearTimeout(pressEnd); pressEnd = setTimeout(() => { pressEnd = null; pressing = 0; }, 400); });
   // the page's map instance (its draw is patched once to learn it; the flags are drawn over it)
   const P = FrontierMap.prototype, draw = P.draw;
   P.draw = function (...a) { map = this; return draw.apply(this, a); };
@@ -2642,7 +2865,11 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     }
     if (changed) invalidate?.('panel');
   }
-  async function poll() {
+  // (bug-hunt-goalhud-2) One poll at a time (oneAtATime): the 700 ms tick and the orders' `await poll()` overlapped, and a
+  //  poll waiting in warn (attackedNow reads the clash records) could finish after a newer one — goalAlerts(newer, older),
+  //  prevRec moved back.
+  const poll = oneAtATime(pollOnce);
+  async function pollOnce() {
     try {
       const live = await globalThis.__wyllsDemo?.world?.();
       last = live?.goal ? live.goal() : null;
@@ -2753,12 +2980,27 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   }
   function pickLine() {
     const g = last, head = doc.querySelector('#panel .nations-head');
+    castlePick(g);
     const want = !!g && !!head && narrow() && (g.posted === null || g.posted === undefined) && card.classList.contains('dg-off');
     const text = want ? pickWords(cardModel(g)) : '';
     let el = doc.querySelector('#panel .dg-pickline');
     if (!want) { el?.remove(); return; }
     if (!el || el.previousElementSibling !== head) { el?.remove(); el = doc.createElement('p'); el.className = 'dg-pickline'; el.setAttribute('role', 'note'); head.after(el); }
     if (el.textContent !== text) el.textContent = text;
+  }
+  // (Q-I21-1 (b), owner r0ze 2026-12-05 08:55) In the nation picker, a castle-only nation's (CASTLE_ONLY) own line under
+  //  its doctrine pitch: shown wherever the page shows that nation's line (chosen, or the banner looked at — frontier.css
+  //  .nc-item), before Join only, in a world with more than the flag castles. Put back with the sheet's redraw (pickLine).
+  function castlePick(g) {
+    const on = !!g && (g.posted === null || g.posted === undefined) && !!anyRuleOf(cardModel(g));
+    for (const n of Object.keys(CASTLE_ONLY).map(Number)) {
+      const box = doc.querySelector(`#panel .nc-item[data-n="${n}"] .nc-text`);
+      let el = box?.querySelector('.dg-castle-only') ?? null;
+      if (!on || !box) { el?.remove(); continue; }
+      const text = castleOnlyPickLine(n);
+      if (!el) { el = doc.createElement('span'); el.className = 'nc-pitch dg-castle-only'; el.dataset.dgCastleOnly = String(n); box.appendChild(el); }
+      if (el.textContent !== text) el.textContent = text;
+    }
   }
   // (fix-flicker, D-merge-queue-1-2: the page's own redraw of the sheet — every turn, flushed in a microtask, at a turn's
   //  tick from inside an animation frame — writes the sheet's body anew and so drops this line; the redraw loop put it back
