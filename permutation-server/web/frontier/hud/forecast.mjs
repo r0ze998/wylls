@@ -6,21 +6,20 @@
 // how often each fate came up. Honest about what it cannot know: other
 // arrivals are sealed until their bell, and the defenders are this
 // moment's, not the bell's start.
+// (fix-forecast-doctrine, Q-FIF-1 (b)) The arrival's `dealt` is the doctrine's, as the program writes it at Reveal
+// (`of_faction_v3(faction).dealt_bps(Stance(stance), true)`): C's arrival × 1.05, A's Brace × 1.10, D's Flank × 1.05.
+// It was × 1.0 (`dealt: 0`) for every nation.
+import { doctrineDealtBps } from '../fdoctrine.mjs';
 import { buildClashArgs, resolveArgs } from '../screens/report.mjs';
 import { retreatBps, arrivalStamina, ENGAGE_STAMINA } from '../fmarch.mjs';
 import { sha256 } from '../../sdk/sha256.mjs';
-import { doctrineDealtBps } from '../fdoctrine.mjs';
 
 export const FORECAST_RUNS = 12;
 
 // (fix-loop22, LP22-4: the arrival stamina as the chain counts it lives in fmarch.mjs — the keep list reads it too)
 export { arrivalStamina, ENGAGE_STAMINA };
 
-/**
- * The ClashInputs-shaped input with the viewer's host as the only arrival. Its `dealt` is the doctrine's, as the program
- * writes it at Reveal (fix-forecast-doctrine, Q-FIF-1 (b): `of_faction_v3(faction).dealt_bps(Stance(stance), true)`,
- * fdoctrine.mjs) — C's arrival × 1.05, A's Brace × 1.10, D's Flank × 1.05; it was × 1.0 for every nation.
- */
+/** The ClashInputs-shaped input with the viewer's host as the only arrival. */
 export function forecastInputs(c, faction) {
   const h = c.host, bell = c.arriveBell;
   const stamina = arrivalStamina(h, c.departBell, bell);
