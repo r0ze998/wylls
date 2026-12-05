@@ -30,7 +30,7 @@ import { Auth } from '../src/auth.mjs';
 import { createWyllsMcp } from '../src/server.mjs';
 import { createHandler, listen } from '../src/http.mjs';
 import { LocalPlayGame } from '../src/local-play-game.mjs';
-import { connectLine } from './mcp-settings.mjs';
+import { residentConnectLine } from './resident-connect-line.mjs';
 import { localPlaySettings } from './local-play-settings.mjs';
 import { createCoopReadAdapter } from '../src/coop-read-adapter.mjs';
 
@@ -51,4 +51,4 @@ if (settings.coopRead) {
 const mcp = createWyllsMcp({ auth, game, store, log, readOnly: true, coopRead });
 await listen(createHandler({ auth, mcp, log, allowedHosts }), { port, host });
 log(`listening on http://${host}:${port}/mcp (issuer ${issuer}); world ${settings.herald}; tools: ${mcp.tools.join(', ')}`);
-log(connectLine(resource));
+log(residentConnectLine(resource));

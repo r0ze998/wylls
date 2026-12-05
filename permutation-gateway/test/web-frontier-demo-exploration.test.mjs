@@ -162,7 +162,7 @@ test('the card and the result: EN + JA words, no "AI" in the new words; the aler
   assert.match(src('../demo/src/boot.mjs'), /goal: true, science: true, economy: true, exploration: true,/);
 });
 
-test('world 3 (as #375\'s research gate): exploration lives only in the walletless demo\'s in-page world — no judge, route, page or program reads it', async () => {
+test('world 3 (as #375\'s research gate): exploration lives only in the walletless demo\'s in-page world — no judge, route, page or program reads it (Q-RECS-1: but the local TEST marker judge, behind --unexplored-marker)', async () => {
   const { GOAL_KINDS } = await import('../src/frontier/world-goals.mjs');
   assert.equal(GOAL_KINDS.find(k => k.id === 'unexplored-mark').live, false, 'the real (devnet / local) world-goals judge does not judge the marker');
   // (every module of the real page, the gateway's routes and judges, and the Rust crates' JS: none names the module)
@@ -170,7 +170,10 @@ test('world 3 (as #375\'s research gate): exploration lives only in the walletle
   const root = new URL('../../', import.meta.url).pathname, hits = [];
   const walk = d => { for (const n of readdirSync(root + d)) { const f = `${d}/${n}`; if (n === 'node_modules' || n === 'target' || n.startsWith('.')) continue; if (statSync(root + f).isDirectory()) walk(f); else if (/\.(mjs|js|rs)$/.test(n) && readFileSync(root + f, 'utf8').includes('demoexplore')) hits.push(f); } };
   for (const d of ['permutation-server/web', 'permutation-gateway/src', 'permutation-prize/src']) walk(d);
-  assert.deepEqual(hits, [], 'the real page, the gateway routes and judges and the prize program never name it');
+  // (Q-RECS-1 (1), owner r0ze 2026-12-04 09:02: the LOCAL worlds' TEST marker reuses the demo's judge — one module, and
+  //  only the launcher's world-goals judge reaches it, with `--unexplored-marker` alone; the page and devnet never do)
+  assert.deepEqual(hits, ['permutation-gateway/src/frontier/local-play-marker.mjs'], 'the real page, the gateway routes and judges and the prize program never name it — but the local TEST marker judge');
+  assert.match(src('../src/frontier/local-play-world-goals.mjs'), /if \(marker\) mstate = markerStep\(/, 'the world-goals judge steps the marker only when it was asked for');
   assert.doesNotMatch(src('../demo/src/goalhud.mjs'), /from ['"][^'"]*demoexplore/, 'the card reads the record only (no import)');
   assert.match(src('../screens/liveworld.mjs'), /science = false, economy = false, exploration = false(?:, diplomacy = false)? \}/, 'off unless a caller turns it on (only demo/src/boot.mjs does)');
 });

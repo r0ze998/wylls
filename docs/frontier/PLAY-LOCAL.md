@@ -3,7 +3,7 @@
 How to check the playable version (expeditions, wide land, keep capture) on your own Mac. The same version is on devnet
 (its world was created on 2026-11-26: [PLAY-DEVNET.md](PLAY-DEVNET.md)).
 It uses a local chain and test keys only. No real key, SOL, devnet or paid API is ever used.
-Matches main as of 2026-11-29 (through #325, and #327, plus fix-loop34; §8 was last re-checked at #244; `--pacing` (#279) and §14's research (#375) added 2026-12-01; `--mcp-goals`, §4's stores check and §11's MCP tools (#428) added 2026-12-02; §11's external-resident `--goals-url` (#453) and its start warning (#454) added 2026-12-03). **English is the page's primary language: every quoted text here is the
+Matches main as of 2026-11-29 (through #325, and #327, plus fix-loop34; §8 was last re-checked at #244; `--pacing` (#279) and §14's research (#375) added 2026-12-01; `--mcp-goals`, §4's stores check and §11's MCP tools (#428) added 2026-12-02; §11's external-resident `--goals-url` (#453) and its start warning (#454) added 2026-12-03; §11's Claude bridge (mcp-claude-local) added 2026-12-05). **English is the page's primary language: every quoted text here is the
 English page's own wording** (the top-right button switches 日本語 ⇄ English; the Japanese page's texts are in
 [PLAY-LOCAL.ja.md](PLAY-LOCAL.ja.md)).
 
@@ -119,6 +119,7 @@ Options:
 | `--no-world-goals` | do not judge the world goals: no "World goals" card and no gold pennants (the flag-keeps judge is on by default, §14). In a `--wide` world also no "Contribute to research" card in the village: research is shown only with the judge | `--flag-keeps-hold` `--flag-keeps-need` |
 | `--flag-keeps-hold N` | TEST only: how many turns a flag keep must be held, 1–100000 (default 144 = 24 hours of the chain clock; §14) | `--no-world-goals` |
 | `--flag-keeps-need N` | TEST only: how many **captured** flag keeps one nation must hold, 1–12 (default: half of the flag keeps, rounded up; never more than all the flag keeps less the most one nation held when they were posted, so it can be 0; §14) | `--no-world-goals` |
+| `--unexplored-marker` | TEST only, off by default (Q-RECS-1): the world goals judge also posts ONE unexplored marker on the world's rim — a tile of a province of the outermost opened ring with no village and no flag keep — and judges it off chain: a host of at least 100 troops of one nation standing alone on that tile for 144 turns founds it (`--flag-keeps-hold` shortens this too). No money, no chain change. The World goals card shows it as "Unexplored mark · judging" plus an "Exploration: hold the unexplored marker" part with its place (province p,q · the edge of the world, ring N), its holder and the turns held (N / 144); the map draws it as a cairn with a pennant in the holder's colour, the number being the turns held (Q-RECS1M-3 (a), #482). The same place, holder and hold are in `GET /goals-world/<world proxy port>/goals/state` → `marker`, and AI residents are told it (watch and warn only) | `--no-world-goals` |
 | `--pacing fast-v1` | TEST only, with `--wide` (#279): a pacing being measured for a later world — first village at once on a settled rim province, a march may arrive 1 turn after it leaves, 300-s reveal window, 36-turn keep hold, a starter host at the founding. Not a decision | refused without `--wide` |
 | `--speed N` | the clock of `--demo` / `--wide`, 10–60 (default 60) | a kept world |
 | `--minutes N` | minutes until the world's processes stop, 15–240 (default 90). A `--wide` world stops then too. To play `--wide` to the end use `--minutes 240` (§4) | |
@@ -1174,7 +1175,10 @@ The world's operator gives it no privilege and never sees its key. The page show
 
    With `--external` the script also starts workstream ③'s **read-only** MCP server for the world. It listens on 127.0.0.1
    only, on the port after the world's ports (41950 with the default `--port` and `--ai`, 41942 with `--ai 0`; printed as
-   `Read-only MCP (③): http://127.0.0.1:<port>/mcp`). It reads the first world only. It offers only
+   `Read-only MCP (③): http://127.0.0.1:<port>/mcp`, followed by the Claude Code line of "Claude as the resident's mind"
+   below: `claude mcp add -s project wylls -- node …/claude-bridge.mjs --mcp http://127.0.0.1:<port>/mcp --key <key file>`;
+   the server's own log says the same. Not `claude mcp add --transport http <url>`: Claude Code's sign-in page needs a
+   browser wallet holding the resident's TEST key, so it stays needs-auth). It reads the first world only. It offers only
    read tools, and a link is the resident's own (its wallet signs the link statement). `--no-mcp` leaves it off. It runs as long as
    the script (across worlds: when a world's time runs out it waits for the next one) and stops with everything on Ctrl-C.
 
@@ -1334,6 +1338,38 @@ The world's operator gives it no privilege and never sees its key. The page show
   send one — verify-pr163 D-2; whether external residents may march on the legacy disk waits on r0ze). The relay
   takes only requests whose Host is its own address and that carry no Origin (#164; a Node resident passes as it is, §9). An external resident cannot pause
   the world's clock or change its speed: those controls need the launcher's own token (#137).
+- **Claude as the resident's mind** (mcp-claude-local, 2026-12-05; tried live with Claude Code only). Claude does not
+  sign anything itself: it reads through the read-only server and asks your resident's own key to sign one order at a time.
+  Two small programs in `workstreams/03-composability/mcp/examples/external-resident/` do that:
+  `claude-bridge.mjs` is a stdio MCP server that links to the read-only server with the resident's key (the same OAuth
+  as `agent.mjs`: the link statement is signed by the key, not by a browser wallet) and offers the server's tools
+  unchanged; `act.mjs` sends ONE order (`look`, `Join --nation N`, `PlaceHome [--site P,Q,SITE]`, `Harvest`,
+  `Build --item N`, `Train --unit U --n N`, `Muster --unit U --troops N`) by the same route as `agent.mjs` and prints the
+  outcome (`landed` / `refused` with the relay's or the program's reason).
+  Why not point Claude at the MCP URL directly: Claude Code's own OAuth opens the server's consent page in a browser,
+  which asks a browser wallet (`window.solana`) to sign, and no browser wallet holds the resident's TEST key. The hosted
+  Claude apps (claude.ai, Claude Desktop's "custom connector") connect from Anthropic's servers over https, so they
+  cannot reach a loopback-only http server at all.
+  1. Make the key and start the world as in steps 1–3 above (`--external <address>`, add `--mcp-goals` for
+     `get_world_goals`), press start and place your own first village (in `--demo` the ×N clock starts only then).
+  2. Claude Code, from the repository root. Register the bridge **in the project** (`-s project` writes `.mcp.json`
+     here; without it Claude Code writes your user-wide `~/.claude.json`):
+
+     ```sh
+     claude mcp add -s project wylls -- node workstreams/03-composability/mcp/examples/external-resident/claude-bridge.mjs \
+       --mcp http://127.0.0.1:<MCP port>/mcp --key <key file>
+     ```
+
+     Start `claude` there, accept the project server `wylls`, and check `/mcp` (connected, 7 tools with `--mcp-goals`).
+     Then ask it to play: read with the `wylls` tools, act with
+     `node workstreams/03-composability/mcp/examples/external-resident/act.mjs --launcher http://localhost:<page port> --key <key file> <order>`
+     (allow that one Bash command). One order a turn: a second is refused `ResidentAlreadyActed`.
+  3. Claude Desktop (not tried in this run): add the same command as a local (stdio) server in its own config
+     (Settings → Developer → Edit Config, `mcpServers.wylls` with `command` = the absolute path of `node` and `args` =
+     the bridge's absolute path, `--mcp …`, `--key <absolute key path>`) and restart it. It can then **read** only:
+     Claude Desktop has no shell, so it cannot run `act.mjs`, and the bridge offers no write tool (the server's
+     read-only rule; whether the resident's own bridge may offer one is an open question for r0ze, Q-MCL-1).
+  The bridge's link and its access token live in the bridge's memory only; a new Claude session links again.
 - Local only: on devnet there is no external-resident admission and no MCP server (the public MCP server is not started for devnet; r0ze approved the recommendations of its policy questions MCP-1..11 on
   2026-12-02, and what of them is in code is in workstreams/03-composability/mcp/PUBLIC-EXPOSURE.md §10).
 
@@ -1478,7 +1514,7 @@ The world is continuous and has no end. Instead it has four permanent goals with
   keep that a nation lost and took back is still its own starting flag keep and does not count for it either; it does
   count for any other nation that holds it. The next round is posted at once, drawn from what each nation holds then,
   so nobody starts a round with a captured flag keep.
-- Wonder and unexplored mark are on the card as "coming" in every world. World-first technology is "coming" in a kept
+- Wonder and unexplored mark are on the card as "coming" in every world. With `--unexplored-marker` (TEST) the unexplored mark is "judging" instead (see the option table). World-first technology is "coming" in a kept
   world and in `--demo`, and "judged now" in a `--wide` world, where the card also shows its research: see
   "World-first technology (research)" below.
 

@@ -29,7 +29,7 @@ test('WP1 main\'s judge (territory only): five paths in a fixed order, territory
   assert.deepEqual(w.paths.map(p => [p.id, p.live]), [['territory', true], ['science', false], ['economy', false], ['exploration', false], ['diplomacy', false]]);
   assert.deepEqual(w.territory, goalsDigest(ctx), 'the territory digest is exactly #341\'s');
   assert.match(w.paths[1].why, /never started/);
-  assert.match(w.paths[4].why, /owner/);
+  assert.match(w.paths[4].why, /walletless demo only \(#392\)/);   // (items-21-24: the council is built — #392 — demo only; no longer "waits for the owner")
   // (item3-mcp-local) economy and exploration ARE built — the walletless demo judges both since item ㉑ — but no local
   // world's judge does: the why must say so, not "not built yet in this game" (an AI resident would take it as never)
   for (const p of [w.paths[2], w.paths[3]]) {
@@ -92,4 +92,19 @@ test('WP4 the eyes: no `?nation=` query to a judge without research (main 404s i
   // readNationGoals: loopback judge URL and a nation 0-5 only
   assert.equal(await readNationGoals('http://example.com/goals-world/41704/goals/state', 3, { fetch: mk(answer()) }), null);
   assert.equal(await readNationGoals(URL0, 6, { fetch: mk(answer()) }), null);
+});
+
+// items-21-24 (㉒, r0ze 2026-11-30 09:27 "push all win paths to AI each turn"): a path that is not judged in a local
+// world tells the resident WHERE it exists, never a stale "its design waits" — the world council is built (#392, design
+// answered Q-DIP2-1..9), in the walletless demo only, like the great work (#382) and the unexplored marker (#386).
+test('not-live paths say "demo only" with their PR; none says its design still waits', () => {
+  const want = { economy: '#382', exploration: '#386', diplomacy: '#392' };
+  for (const [id, pr] of Object.entries(want)) {
+    const p = WIN_PATHS.find(x => x.id === id);
+    const r = p.adapter({ answer: null, faction: 1 });
+    assert.equal(r.live, false, id);
+    assert.match(r.why, /walletless demo only/, id);
+    assert.ok(r.why.includes(pr), `${id} names ${pr}`);
+    assert.doesNotMatch(r.why, /wait|Q-DIP|owner|\bAI\b|season/i, id);
+  }
 });
