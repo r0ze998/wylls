@@ -565,6 +565,12 @@ pub const fn food_rate(p: &ResearchParams, techs: u16, r: usize, prod: i64) -> i
 /// agriculture food +10 %, writing science +10 %, currency gold +10 %
 /// (Q-RS-2 (a); design note §4.2). Any other resource unchanged.
 pub const fn prod_rate(p: &ResearchParams, techs: u16, r: usize, prod: i64) -> i64 {
+    // one test for every village without a production tech (every S1
+    // holding, every V1 village but agriculture's): the hot settle path
+    const PROD: u16 = (1 << tech::AGRICULTURE) | (1 << tech::WRITING) | (1 << tech::CURRENCY);
+    if techs & PROD == 0 {
+        return prod;
+    }
     let bps = if r == Resource::Food as usize && has(techs, tech::AGRICULTURE) {
         p.agriculture_food_bps
     } else if r == Resource::Science as usize && has(techs, tech::WRITING) {
