@@ -84,7 +84,7 @@ try {
     await page.screenshot({ path: join(opt.out, 'mock-village-buildings.png') });
     // the placement lens: pick a Farm → the map's own pick highlight on the free tiles + predicted yield badges
     const free = [...plan.ring1, ...plan.ring2].filter(t => t.t !== 'water' && t.t !== 'mountain' && !placed.some(x => x.hq === t.hq && x.hr === t.hr));
-    const YIELD = t => (t.t === 'grassland' ? 15 : t.t === 'plains' ? 14 : 12) + (t.res === 1 ? 6 : 0);
+    const YIELD = t => (t.t === 'grassland' ? 15 : t.t === 'plains' ? 14 : 12) + (t.res === 1 ? 3 : 0);
     const ranked = free.filter(t => Math.max(Math.abs(t.hq - plan.home.hq), Math.abs(t.hr - plan.home.hr), Math.abs(t.hq + t.hr - plan.home.hq - plan.home.hr)) <= 2).map(t => ({ ...t, y: YIELD(t) })).sort((a, b) => b.y - a.y);
     await page.evaluate(async ({ ranked }) => {
       window.__mockBadges = ranked.map((t, i) => ({ hq: t.hq, hr: t.hr, text: `+${t.y} food`, best: i === 0 }));

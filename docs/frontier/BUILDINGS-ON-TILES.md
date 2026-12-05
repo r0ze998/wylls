@@ -5,7 +5,9 @@ moves". A building (a Farm and so on) should stand **on a map tile**, with art o
 picks the tile** (Q-BLD-1, answered: a gameplay change, not visual only). The map should also visibly change every turn
 without clutter. This draft covers the walletless demo only (<https://r0ze998.github.io/wylls/>). Devnet and the
 on-chain program need a separate OK from r0ze. Every rule or balance choice below that is not already decided is a
-**question for r0ze** (§9, Q-BLD-2…Q-BLD-14). Nothing here should be built before those answers.
+**question for r0ze** (§9, Q-BLD-2…Q-BLD-14). **r0ze answered all of them on 2026-12-05 12:37 JST: every
+recommended option** (`wylls-grok-state/inbox/2026-12-05-1237-r0ze-bld-vtp.md`); §9 marks each one. Still nothing built
+by this PR.
 
 Japanese: [BUILDINGS-ON-TILES.ja.md](BUILDINGS-ON-TILES.ja.md). Mock art and the mock renderer:
 [buildings-on-tiles/](buildings-on-tiles/).
@@ -26,8 +28,8 @@ Japanese: [BUILDINGS-ON-TILES.ja.md](BUILDINGS-ON-TILES.ja.md). Mock art and the
 | 3 | Mine / 鉱山 | Ore | 6 | 40 food, 80 wood, 20 stone | same |
 | 4 | Mint / 造幣所 | Gold | 6 | 40 food, 60 wood, 40 stone | same |
 | 5 | Library / 書庫 | Science | 3 | 60 wood, 60 stone, 20 gold | same |
-| 6 | Walls / 城壁 | defence +100 | — | 300 stone (by doctrine) | `permutation-gateway/screens/rules.mjs:206-210` |
-| 7 | Promotion (tier-up) | tier | — | `TIER_UP` | `rules.mjs:202-205` |
+| 6 | Walls / 城壁 | defence +100 | — | 300 stone (by doctrine) | `permutation-gateway/screens/rules.mjs:210-214` |
+| 7 | Promotion (tier-up) | tier | — | `TIER_UP` | `rules.mjs:204-209` |
 
 (The S1 Workshop, item 8, is not in the demo.) Rules that matter for placement (`permutation-gateway/screens/rules.mjs`,
 the demo's transcription of `permutation-rules` `holding.rs`/`catalog.rs`):
@@ -45,15 +47,17 @@ the demo's transcription of `permutation-rules` `holding.rs`/`catalog.rs`):
 
 1. **UI.** Each building is one row of the village's build card, with a **Build** button `data-act="build" data-item=N`
    (`permutation-server/web/frontier/screens/holding.mjs:487-495` `buildRow`). The same order can also come from the
-   hand bar's build fan (`app.mjs:1936-1950` `placeHandPop`), the goal card's lines ("Build: Mine", `app.mjs:4331`) and
-   the guide row (`app.mjs:2782`).
+   hand bar's build fan (`app.mjs:1936-1950` `placeHandPop`) and from the one-tap **"Build: Mine" / "Build: Library"**
+   buttons of the "Looking ahead" outlook (`hud/outlook.mjs:177-179` `outlookActs`). The goal card's "How to start" lines
+   (`app.mjs:4331-4337` `village-build`) and the guide row (`app.mjs:2782`) do **not** send Build: they only open the
+   village's build card.
 2. **Order.** `ACTIONS.build` (`controller.mjs:5201-5215`) sends `Build { item }`. It names **an item, not a place**.
    The instruction's accounts are in `fplay.mjs:120-121`.
 3. **World (demo).** `ORDER.Build` (`permutation-gateway/screens/liveworld.mjs:1340-1373`) prices the item, pays,
    enqueues it and emits record kind 21 `{p, q, site, item, cost_digest, done_at}`.
 4. **Record.** A village (Holding) keeps `tier, stores, production[8], upkeep, queue[4] {doneAt, kind, arg, delta},
    walls` (`liveworld.mjs:1498` `pickKernel`). It keeps **no list of buildings and no tile**. The page counts buildings
-   back from production above the tier's base (`map/board.mjs:322-345` `buildingsOf`; `rules.mjs:198-201` `copyNumber`).
+   back from production above the tier's base (`map/board.mjs:322-345` `buildingsOf`; `rules.mjs:193-197` `copyNumber`).
 5. **The other nations** do not send Build orders. Their extra Libraries and Quarries are added straight to production
    when their path starts (`liveworld.mjs:640-650` `scienceStart`, `735-742` `econStart`).
 
@@ -69,7 +73,7 @@ the demo's transcription of `permutation-rules` `holding.rs`/`catalog.rs`):
 - **Villages** are drawn by code, not sprites (`map/village.mjs:1-37`). The kit has light from the upper left, a shadow
   to the lower right, a thin ink line `rgba(58,44,28,.62)` and roofs in the nation's colour. Palettes are
   `WALL/WOOD/STONE/BRASS` (`village.mjs:39-42`) and `roofOf(faction)` (`village.mjs:46-50`). The ground is flattened
-  by `FLATTEN × 0.8` (FLATTEN 0.76, RADIUS 44: `map.mjs:10-11`). The drawing kit `villageKit` (house, tower, keep,
+  by `FLATTEN × 0.8` (FLATTEN 0.76, RADIUS 44: `permutation-server/web/map.mjs:9-10`). The drawing kit `villageKit` (house, tower, keep,
   banner, ring, tree, field, well, stall, hay) is exported (`village.mjs:264, 272`).
 - **Buildings today** appear in two places, and **neither is on a tile of its own**:
   - **Annexes.** For each kind of building the village has, one small addition joins the village picture
@@ -85,28 +89,34 @@ the demo's transcription of `permutation-rules` `holding.rs`/`catalog.rs`):
 - **A tile-picking mode already exists**: `FrontierMap.pickTile({kind, tiles, label})` (`map/fmap.mjs:1574-1596`;
   model `map/picktile.mjs`). It lights the allowed set as one shape in the kind's colour and shows a label tag. It
   steps from tile to tile with the keyboard and lets go on Escape. Muster and explore use it today. **The placement UI
-  below reuses it** (the mock lens is drawn by this real code).
+  below reuses it** (the mock lens is drawn by this real code, but with the existing kind `muster`, so the mock shows
+  muster's colour, not the wheat-gold contour proposed for the new kind `build` in §5).
 - **Territory claims**: one tile a turn, paid in ore, reach 3 (`TERRITORY_V1`, `flocalplay-territory.mjs:45-53`). Own
   tiles are drawn on the map (`map/territorytiles.mjs`).
 
 ### 1.4 The land round each home village (measured)
 
 Terrain of the known tiles within 1 and 2 of each guest home, read from the demo world (`live.province()`). The script
-and its output are in the evidence folder (`terrain-survey*.json`):
+and its output are in the evidence folder (`terrain-survey*.json`; re-measured independently in
+`evidence/verify-pr505/terrain-remeasure.json`, same counts). A disc of radius 2 has 18 tiles. "Off the demo world"
+counts tiles in ring-3 provinces, which the demo does not generate (it makes rings 0–2 only, `liveworld.mjs:390`), so
+they can never hold a building in the demo:
 
-| guest's nation | centre | radius 1 | radius 2 (incl. 1) | resources ≤ 2 |
-|---|---|---|---|---|
-| Aster | grassland | grass 3, hills 1, mountain 1, water 1 | grass 9, hills 5, mountain 2, forest 1, water 1 | wheat |
-| Borealis | forest | grass 3, forest 2, plains 1 | grass 9, forest 5, plains 2 | — |
-| Cinder | plains | plains 4, grass 2 | plains 11, grass 7 | wheat ×2, horses |
-| Dunmar | grassland | grass 3, hills 2, water 1 | grass 9, hills 5, forest 2, water 2 | iron |
-| Ember | grassland | grass 2, plains 2 | plains 5, grass 6 | — |
-| Fjordal | plains | plains 3, hills 1, mountain 1, grass 1 | plains 7, grass 4, hills 4, mountain 2, forest 1 | — |
+| guest's nation | centre | radius 1 | radius 2 (incl. 1) | off the demo world (≤ 2) | resources ≤ 2 |
+|---|---|---|---|---|---|
+| Aster | grassland | grass 3, hills 1, mountain 1, water 1 | grass 9, hills 5, mountain 2, forest 1, water 1 | 0 | wheat |
+| Borealis | forest | grass 3, forest 2, plains 1 | grass 9, forest 5, plains 2 | 2 (both at radius 2) | — |
+| Cinder | plains | plains 4, grass 2 | plains 11, grass 7 | 0 | wheat ×2, horses |
+| Dunmar | grassland | grass 3, hills 2, water 1 | grass 9, hills 5, forest 2, water 2 | 0 | iron |
+| Ember | grassland | grass 2, plains 2 | plains 5, grass 6 | 7 (2 at radius 1) | — |
+| Fjordal | plains | plains 3, hills 1, mountain 1, grass 1 | plains 7, grass 4, hills 4, mountain 2, forest 1 | 0 | — |
 
-**This decides one rule outright.** Cinder and Ember have **no forest and no hills** within 2 of their home. Borealis
-has **no hills**. A hard rule such as "a Quarry or Mine only on hills, a Lumber camp only on forest" would lock those
-nations out of whole buildings, and with them the great-work path, which needs wood and stone. **Hard terrain gates are
-out.** Terrain can only be a soft bonus (§3).
+**The measurement argues against hard terrain gates.** Cinder and Ember have **no forest and no hills** within 2 of
+their home in the demo. Borealis has **no hills**. A hard rule such as "a Quarry or Mine only on hills, a Lumber camp
+only on forest" would lock those nations out of whole buildings, and with them the great-work path, which needs wood
+and stone. Terrain should only be a soft bonus (§3). Two limits of this measurement: Ember's claim holds for the demo
+only (on devnet/chain ring 3 exists, and 7 of Ember's 18 tiles are there, unmeasured); and it covers radius 2, while
+W2 (§3.1) reaches radius 3, which was not measured.
 
 ## 2. How comparable games do it (r0ze 11-30 rule: compare first)
 
@@ -114,12 +124,12 @@ Full notes with sources: `wylls-grok-state/evidence/bld-design/research-notes.md
 
 | Game | Where a building may go | What the choice changes | How the choice is shown |
 |---|---|---|---|
-| **Civilization VI** districts ([District](https://civilization.fandom.com/wiki/District_(Civ6)), [Adjacency](https://civilization.fandom.com/wiki/Adjacency_bonus_(Civ6))) | own territory within 3 of the city, one per hex, clean land, some kinds tied to terrain (Harbor on coast) | **adjacency** from the 6 neighbours: Campus +1 per Mountain, Industrial Zone +1 per Quarry, every district +0.5 | automatic placement lens: valid tiles green, arrows show where each bonus comes from, "+N" predicted, red "!" if something is removed |
-| **Polytopia** ([Buildings](https://polytopia.fandom.com/wiki/Buildings)) | one per tile. Farm on crop, Mine on metal, Lumber hut on forest (hard gates); Windmill/Sawmill/Forge next to their producers, one each per city | adjacency buildings give +1 per adjacent producer; the sprite levels up | instant, one tap; the city's population bar fills and levels up |
-| **Unciv** (OSS) | `TileImprovements.json` terrain lists ([Farm L3-14](https://github.com/yairm210/Unciv/blob/26e324305685ef7eb742e82354d2bb214c7f151d/android/assets/jsons/Civ%20V%20-%20Gods%20%26%20Kings/TileImprovements.json#L3-L14)); legality is one ordered chain ([TileImprovementFunctions.kt L140-238](https://github.com/yairm210/Unciv/blob/26e324305685ef7eb742e82354d2bb214c7f151d/core/src/com/unciv/logic/map/tile/TileImprovementFunctions.kt#L140-L238); MustBeNextTo L213-215) | tile yield (+1 food etc.); adjacency uniques (Moai, Terrace farm L246-262) | picker shows "Farm – 7⏳" and the yield change before committing ([ImprovementPickerScreen.kt L146-161](https://github.com/yairm210/Unciv/blob/26e324305685ef7eb742e82354d2bb214c7f151d/core/src/com/unciv/ui/screens/pickerscreens/ImprovementPickerScreen.kt#L146-L161)); candidate tiles green/yellow/orange/red ([CityScreen.kt L265-275](https://github.com/yairm210/Unciv/blob/26e324305685ef7eb742e82354d2bb214c7f151d/core/src/com/unciv/ui/screens/cityscreen/CityScreen.kt#L265-L275)); map yields only when toggled |
+| **Civilization VI** districts ([District](https://civilization.fandom.com/wiki/District_(Civ6)), [Adjacency](https://civilization.fandom.com/wiki/Adjacency_bonus_(Civ6))) | own territory within 3 of the city, one per hex, clean land, some kinds tied to terrain (Harbor on coast) | **adjacency** from the 6 neighbours: Campus +1 per Mountain, Industrial Zone +1 per Mine (+0.5 in Gathering Storm), minor bonuses +0.5 | automatic placement lens: valid tiles green (District page); the bonus arrows, "+N" and red "!" are from the research notes, not these two pages |
+| **Polytopia** ([Buildings](https://polytopia.fandom.com/wiki/Buildings)) | one per tile. Farm on crop, Mine on a mountain with metal, Lumber hut on forest (hard gates); Windmill/Sawmill/Forge next to their producers | adjacency buildings give +1 per adjacent producer (Forge +2 per Mine); level sprites exist (file names such as `Sawmill_level_1`) | instant, one tap; the city's population bar fills and levels up |
+| **Unciv** (OSS) | `TileImprovements.json` terrain lists ([Farm L3-14](https://github.com/yairm210/Unciv/blob/26e324305685ef7eb742e82354d2bb214c7f151d/android/assets/jsons/Civ%20V%20-%20Gods%20%26%20Kings/TileImprovements.json#L3-L14)); legality is one ordered chain ([TileImprovementFunctions.kt L140-238](https://github.com/yairm210/Unciv/blob/26e324305685ef7eb742e82354d2bb214c7f151d/core/src/com/unciv/logic/map/tile/TileImprovementFunctions.kt#L140-L238); MustBeNextTo L213-215) | tile yield (+1 food etc.); adjacency uniques (Moai, Terrace farm: [TileImprovements.json L246-262](https://github.com/yairm210/Unciv/blob/26e324305685ef7eb742e82354d2bb214c7f151d/android/assets/jsons/Civ%20V%20-%20Gods%20%26%20Kings/TileImprovements.json#L246-L262)) | picker shows "Farm – 7⏳" and the yield change before committing ([ImprovementPickerScreen.kt L146-161](https://github.com/yairm210/Unciv/blob/26e324305685ef7eb742e82354d2bb214c7f151d/core/src/com/unciv/ui/screens/pickerscreens/ImprovementPickerScreen.kt#L146-L161)); candidate tiles green/yellow/orange/red ([CityScreen.kt L265-275](https://github.com/yairm210/Unciv/blob/26e324305685ef7eb742e82354d2bb214c7f151d/core/src/com/unciv/ui/screens/cityscreen/CityScreen.kt#L265-L275)); map yields only when toggled |
 | **Freeciv** (OSS) | per-terrain build time, 0 = not allowed ([terrain.ruleset L581-629](https://github.com/freeciv/freeciv/blob/3c4b947c3037dce39a2414e17144b6fcad1674a6/data/civ2civ3/terrain.ruleset#L581-L629)); irrigation needs an edge-adjacent water source ([actions.ruleset L1179-1205](https://github.com/freeciv/freeciv/blob/3c4b947c3037dce39a2414e17144b6fcad1674a6/data/civ2civ3/actions.ruleset#L1179-L1205)); `conflicts` = one per tile | +food/+shields by effect ([effects.ruleset L3895-3920](https://github.com/freeciv/freeciv/blob/3c4b947c3037dce39a2414e17144b6fcad1674a6/data/civ2civ3/effects.ruleset#L3895-L3920)) | three separate layers: what may exist / who may build where / what it yields |
-| **Old World** ([Adjacency](https://oldworld.fandom.com/wiki/Adjacency)) | rural improvements on fitting land; urban ones must touch 2 urban tiles | +10 % per identical neighbour for both | specialists on improvements |
-| **Northgard** ([Tile](https://northgard.fandom.com/wiki/Tile)) | zones with 2–4 slots; Fields need Fertile Land (gate); Forest +10 % wood (soft) | **slot scarcity** is the decision more than exact position | claiming a zone costs food that rises with the zones held |
+| **Old World** ([Adjacency](https://oldworld.fandom.com/wiki/Adjacency)) | rural improvements on fitting land; urban ones must touch 2 urban tiles (other pages, see research notes) | +10 % per identical neighbour for both | specialists on improvements |
+| **Northgard** ([Tile](https://northgard.fandom.com/wiki/Tile)) | zones with 2–4 slots, some with Fertile Land; Fields need Fertile Land (gate) and Forest +10 % wood (soft) are from the Fertile Land/Forest pages (research notes) | **slot scarcity** is the decision more than exact position | claiming a zone costs food that rises with the zones held (Colonization page, research notes) |
 
 **What the sources agree on** (synthesis §7 of the notes):
 1. Busywork comes from placements whose result is **forced** (one valid tile) or **invisible** (no visible
@@ -149,8 +159,8 @@ Recommendation **W2** (Q-BLD-2).
 
 | | rule | effect on balance |
 |---|---|---|
-| **C1** | one building per tile, full stop | a hamlet fills at about 5 buildings; then it **cannot build** until it promotes or claims. This changes pacing and win rates. |
-| **C2** | one **kind** per tile; a 2nd/3rd copy of the same kind may go on that kind's tile as **level 2/3** (Polytopia's sprite levels) or on a new tile | no build the rules allow today is ever refused, so **no balance change from capacity**. Stacking concentrates the bonus (§3.3), and spreading uses more tiles. |
+| **C1** | one building per tile, full stop | a hamlet fills at about 4–6 buildings (its open tiles); then it **cannot build** until it promotes or claims. This changes pacing and win rates. |
+| **C2** | one **kind** per tile; a 2nd/3rd copy of the same kind may go on that kind's tile as **level 2/3** (Polytopia's sprite levels) or on a new tile | copies never need a new tile, but each **new kind** does. A hamlet with fewer open tiles than the kinds it wants is refused its next kind: measured open radius-1 tiles are Aster 4 (mountain + water), Ember 4 known, Dunmar 5, Fjordal 5, so under W1 Aster cannot place its 5th and 6th kind until it promotes or claims. **That is a capacity refusal and a pacing change.** Under W2 a claimed tile within 3 lifts it, at the claim's ore cost and food upkeep. Stacking concentrates the bonus (§3.3), and spreading uses more tiles. |
 
 Recommendation **C2** (Q-BLD-3). Level 3 is the cap for drawing. Copies beyond the 3rd go to another tile, or are drawn
 as level 3 (Q-BLD-4).
@@ -168,7 +178,8 @@ Recommendation **Y1 now, Y2 after the headless timing runs** (Q-BLD-5, Q-BLD-6).
 before the player commits (§5) and in the village card after.
 
 Buildings never change hands or burn in this draft: they belong to the village, as production does today. A captured
-village carries them to the captor (Q-BLD-7). Walls and the promotion stay on the village itself and are not tile
+village carries them to the captor (Q-BLD-7). That case exists on the chain (the kernel's village capture in
+`land.rs`); the demo's `liveworld.mjs` captures flag castles but not villages, so in the demo it has no case yet. Walls and the promotion stay on the village itself and are not tile
 buildings.
 
 ### 3.4 The other nations
@@ -202,8 +213,8 @@ Mock of the lens (the map's real `pickTile` highlight + forecast badges):
 
 ![lens](buildings-on-tiles/mock-placement-lens.jpg)
 
-1. **Pick the building**: from the build card, the hand bar's fan, the goal card's "Build: Farm" or the guide row. This
-   is unchanged.
+1. **Pick the building**: from the build card or the hand bar's fan (unchanged), or from a one-tap quick button (step 4).
+   Today the goal card and the guide row only open the build card.
 2. **The map enters the placement lens.** It uses `pickTile` with a new kind, `build`: a wheat-gold contour round the
    allowed tiles, everything else a little darker. The tag reads "Build a Farm: choose a tile". Each allowed tile shows
    one badge with its forecast ("+15 food"). The best tile is marked **Best** with the gold edge and holds the cursor
@@ -211,8 +222,9 @@ Mock of the lens (the map's real `pickTile` highlight + forecast badges):
 3. **Tap a tile** to select it. A short card says "Farm on grassland, north-east of Moby: +15 food/h, 9 turns, 80 wood
    40 stone" with **Build here** and **Back**. A second tap on the same tile also builds. The tile is permanent
    (Q-BLD-10), hence two steps. Escape returns to the build card and nothing is sent.
-4. **Fast path**: the card also has **Build on the best tile** (one tap). The goal card's and guide's quick buttons
-   build on the best tile without the lens unless the player opens it (Q-BLD-11).
+4. **Fast path**: the card also has **Build on the best tile** (one tap). The quick buttons build on the best tile
+   without the lens (Q-BLD-11): the outlook's "Build: X" (one-tap today, now on the best tile) and, **new**, the goal
+   card's and guide's build lines, which today only open the build card.
 5. **Keyboard**: the arrows step through the allowed tiles in `pickTile`'s order, starting on the best. Enter selects,
    Enter again builds, Escape goes back. **Screen reader**: a polite live region reads "Tile 2 of 7: grassland, north-east
    of the village. Farm here: plus 15 food an hour. Best tile." The badges are never the only carrier of the number.
@@ -277,27 +289,30 @@ roofs, mismatched land):
 - **The village mocks are the real demo**, rendered headless and muted ([`mock/render.mjs`](buildings-on-tiles/mock/render.mjs)):
   it builds nothing in the game. It hooks the map's `draw` to paint the mock buildings on the guest's real neighbouring
   tiles. The lens is the map's own `pickTile` over the free tiles of radius ≤ 2, plus forecast badges using the Y1
-  numbers. Run it from `permutation-gateway/demo` after `node build.mjs`:
+  numbers, drawn with `pickTile`'s existing kind `muster` (so the contour is muster's colour, not the proposed `build`
+  colour). Run it from `permutation-gateway/demo` after `node build.mjs`:
   `node ../../docs/frontier/buildings-on-tiles/mock/render.mjs --port 41752 --out <dir>`.
 - The mock places a "Quarry" on a forest tile, because this Borealis home has no hills (§1.4). That is the soft rule
   shown honestly.
 
-## 9. Questions for r0ze
+## 9. Questions for r0ze (decided 2026-12-05)
 
-These are also in `wylls-grok-state/inbox/2026-12-05-*-bld-design-questions.md`, each with options, a recommendation
-and its basis.
+These are also in `wylls-grok-state/inbox/2026-12-05-1205-bld-design-questions.md`, each with options, a recommendation
+and its basis. **r0ze answered on 2026-12-05 12:37 JST: every recommended option**
+(`wylls-grok-state/inbox/2026-12-05-1237-r0ze-bld-vtp.md`). The options stay below for the record; the bold one is the
+decision. Q-BLD-3's and Q-BLD-11's bases were corrected after review (§3.2, §5); the decisions stand.
 
-- **Q-BLD-2** where: W1 village land / **W2 + own claimed tiles within 3** / W3 any own tile
-- **Q-BLD-3** how many per tile: C1 strictly one / **C2 one kind per tile, copies stack as levels**
-- **Q-BLD-4** copies beyond level 3: **must go to another tile** / allowed, drawn as level 3
-- **Q-BLD-5** yield effect of the tile: Y0 none / **Y1 soft terrain bonus (numbers in §3.3)** / other numbers
-- **Q-BLD-6** the Mint and Library adjacency (Y2): **yes after timing runs** / no (Y3) / other rule
-- **Q-BLD-7** buildings when a village is captured: **go with the village** / destroyed / no capture effect at all
-- **Q-BLD-8** the other nations use the same bonuses: **yes** / no (visual only for them)
-- **Q-BLD-9** the turn pulse T6: **yes, own tiles only, at tile zoom** / no
-- **Q-BLD-10** a placed building is permanent: **yes** / may be moved (cost?) / may be demolished
-- **Q-BLD-11** the quick buttons (goal card, guide): **build on the best tile without the lens** / always open the lens
-- **Q-BLD-12** devnet/on-chain later: keep today's auto pictures there until a separate OK (**recommended**) / plan the chain change now
-- **Q-BLD-13** the village's annexes once buildings stand on tiles: keep at far zoom only (**recommended**) / remove / keep
+- **Q-BLD-2** where: W1 village land / **W2 + own claimed tiles within 3** / W3 any own tile — *decided 2026-12-05: W2 (rec)*
+- **Q-BLD-3** how many per tile: C1 strictly one / **C2 one kind per tile, copies stack as levels** — *decided 2026-12-05: C2 (rec)*
+- **Q-BLD-4** copies beyond level 3: **must go to another tile** / allowed, drawn as level 3 — *decided 2026-12-05: another tile (rec)*
+- **Q-BLD-5** yield effect of the tile: Y0 none / **Y1 soft terrain bonus (numbers in §3.3)** / other numbers — *decided 2026-12-05: Y1, any terrain allowed, no hard gate (rec)*
+- **Q-BLD-6** the Mint and Library adjacency (Y2): **yes after timing runs** / no (Y3) / other rule — *decided 2026-12-05: Y2 after the timing runs (rec)*
+- **Q-BLD-7** buildings when a village is captured: **go with the village** / destroyed / no capture effect at all — *decided 2026-12-05: go with the village (rec)*
+- **Q-BLD-8** the other nations use the same bonuses: **yes** / no (visual only for them) — *decided 2026-12-05: yes, AI auto-places on the best tile (rec)*
+- **Q-BLD-9** the turn pulse T6: **yes, own tiles only, at tile zoom** / no — *decided 2026-12-05: yes, off under reduced motion (rec)*
+- **Q-BLD-10** a placed building is permanent: **yes** / may be moved (cost?) / may be demolished — *decided 2026-12-05: permanent (rec)*
+- **Q-BLD-11** the quick buttons (outlook "Build: X", and newly the goal card and guide): **build on the best tile without the lens** / always open the lens — *decided 2026-12-05: best tile at once, new behaviour (rec)*
+- **Q-BLD-12** devnet/on-chain later: keep today's auto pictures there until a separate OK (**recommended**) / plan the chain change now — *decided 2026-12-05: keep until a separate OK (rec)*
+- **Q-BLD-13** the village's annexes once buildings stand on tiles: keep at far zoom only (**recommended**) / remove / keep — *decided 2026-12-05: far zoom only (rec)*
 - **Q-BLD-14** art direction: is the code-drawn village style (this mock) right, or should the tile buildings use the
-  handover pack's "building boards" (not brought in, `art/README.md`)?
+  handover pack's "building boards" (not brought in, `art/README.md`)? — *decided 2026-12-05: code-drawn, like the villages (rec)*
