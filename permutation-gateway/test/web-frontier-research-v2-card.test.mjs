@@ -29,7 +29,7 @@ const answer = (w, viewer = ME) => {
 const FS = () => ({ season: { seasonId: '11' }, citizen: { faction: ME }, wallet: { address: 'W' } });
 const text = h => String(h).replace(/<[^>]+>/g, ' ');
 
-test('V2 card (JA): the cap rule, the capped roads, era-2 techs at 8,000 with their effect not built yet', () => {
+test('V2 card (JA): the cap rule, the capped roads, era-2 techs at 8,000; writing works, wallcraft not built yet', () => {
   setLang('ja');
   const a = answer(world());
   assert.ok(UI.goodAnswer(a));
@@ -40,7 +40,10 @@ test('V2 card (JA): the cap rule, the capped roads, era-2 techs at 8,000 with th
   assert.match(text(card), /時代ごとに 2 つの技術まで/);
   assert.match(card, /data-tech="roads"[^]*?data-capped="1"/, 'roads: the viewer holds 2 era-1 firsts');
   assert.match(text(card), /あなたの国 1,900 \/ 8,000/);
-  assert.match(text(card), /筆記\s+·\s+科学の産出 \+10%\s+（効果は準備中）/);
+  // (era23-effects: writing works now; wallcraft still waits for Q-ERA-E-1)
+  assert.match(text(card), /筆記\s+·\s+科学の産出 \+10%\s+世界初/);
+  assert.doesNotMatch(text(card), /筆記\s+·\s+科学の産出 \+10%\s+（効果は準備中）/);
+  assert.match(text(card), /城壁術\s+·\s+村の包囲に要るターン \+10%\s+（効果は準備中）/);
   assert.doesNotMatch(text(card), /時代 2・3 の技術は準備中/, 'V2: eras open in turn, not "coming"');
   assert.match(text(card), /今の時代の技術を 3 つ覚えると開きます/);
   assert.match(card, /data-path="open"/);

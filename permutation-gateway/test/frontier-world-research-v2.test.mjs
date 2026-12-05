@@ -32,7 +32,9 @@ test('V2 numbers: era 1 as V1, eras 2/3 at 8,000 / 20,000, every era open; V1 un
   assert.equal(R.researchParams(2).firstCapPerEra, 2);
   assert.equal(R.researchParams(1).firstCapPerEra, 0);
   assert.equal(R.researchParams(9), R.RESEARCH_V1, 'an unknown byte is never read as a higher rule');
-  assert.deepEqual(R.EFFECT_LIVE.map((x, i) => [i, x]).filter(([, x]) => x).map(([i]) => i), [0, 1, 2, 3, 6], 'era 1 and iron (Q-ERA-I1 (b))');
+  assert.deepEqual(R.EFFECT_LIVE.map((x, i) => [i, x]).filter(([, x]) => x).map(([i]) => i), [0, 1, 2, 3, 4, 6, 8, 10, 11], 'era 1, iron (Q-ERA-I1 (b)), writing, currency, navigation, administration (era23-effects)');
+  // the three waiting for owner answers Q-ERA-E-1..3
+  for (const k of ['wallcraft', 'cartography', 'fortification']) assert.equal(R.EFFECT_LIVE[R.TECHS.find(t => t.key === k).id], false, k);
 });
 
 test('the view under V2: era 2 open at 8,000, the cap marked for a nation holding two era-1 firsts', () => {
@@ -44,7 +46,8 @@ test('the view under V2: era 2 open at 8,000, the cap marked for a nation holdin
   const writing = v.techs[4];
   assert.equal(writing.open, true);
   assert.equal(writing.base, 8000);
-  assert.equal(writing.effectLive, false);
+  assert.equal(writing.effectLive, true, 'writing: science +10 % (era23-effects)');
+  assert.equal(v.techs[5].effectLive, false, 'wallcraft waits for Q-ERA-E-1');
   assert.equal(writing.mine.refusal, null);
   assert.equal(writing.mine.cost, 8000);
   assert.equal(writing.mine.capped, false, 'era-2 firsts are open to it again');
