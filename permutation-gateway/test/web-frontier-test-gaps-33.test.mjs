@@ -24,10 +24,12 @@
 //       turns of Keep looking, EN + JA; the standings name the winners first;
 //   R8  PR CI runs the browser check (demo/test-gaps-33-race.mjs on the built page joined by the world's keyless test
 //       join: the line's place folded and unfolded, the count to the result, gone after it) — walletless-demo, muted;
-//   R9  two hand cases of sciLeft that no game and no earlier test tells apart: the count is rounded UP (never a turn
-//       sooner than the pace gives), and the pace is all the science paid over all the turns, not the last tech's gap;
-//   R7  (todo, D-test-gaps-33-1 / Q-TG33-1) the same exactness while the PLAYER researches: false today — a tech the
-//       player learns first makes the rivals' techs cheaper, and the count is 2–30 turns too high.
+//   R9  hand cases of sciLeft that no game and no earlier test tells apart: the count is rounded UP (never a turn
+//       sooner than the pace gives) — since fix-race-sci a whole-science replay — and records no AI makes give none;
+//   R7  (was a todo, D-test-gaps-33-1 / Q-TG33-1: a tech the player learns first makes the rivals' techs cheaper, and
+//       #427's count was 2–30 turns too high) while the PLAYER researches a rival's count is exact or not shown: none
+//       while the player may cut it (#435 fix-race-sci; owner 2026-12-04 Q-FRS-1 (a), Q-FRS-2 (a)) — the rival is
+//       named without one, by the soonest it may win.
 // Each assertion fails on a deliberate break (reports/test-gaps-33.md). Nothing signs, no socket, no port.
 import { test, after as afterAll } from 'node:test';
 import assert from 'node:assert/strict';
@@ -52,23 +54,30 @@ const rivalPaths = (g, t) => ALL6.filter(n => n !== g.player).flatMap(n => GH.pa
 // reach turn cannot share the win (the judge compares turns) — it is not a candidate. Seen since settle stopped back-dating
 // learns (verify-pr474 F-1): research/Aster's 3rd tech 144, Borealis/Ember's 145 (they were stamped 144 by the future discount).
 const lateReach = (g, p) => { const own = GH.ownWinReached(g) ? GH.ownReachTurn(g) : null; return own !== null && (p.path === 'territory' || p.path === 'science') && (GH.reachTurnOf(g, p.nation, p.path) ?? -Infinity) > own; };
+// (fix-race-sci: a science rival whose count is not shown is ranked by `soon`, the fewest turns it may need; at the same
+//  turn a counted path first)
 function wantRival(g) {
   const ps = rivalPaths(g, g.turn).filter(p => (p.left !== null || p.frac > 0) && !lateReach(g, p));
   if (!ps.length) return null;
-  const timed = ps.filter(p => p.left !== null);
-  const first = list => { const min = Math.min(...list.map(p => p.left)), tie = list.filter(p => p.left === min), far = Math.max(...tie.map(p => p.frac)); return tie.find(p => p.frac === far); };
+  const key = p => p.left ?? (Number.isFinite(p.soon) ? p.soon : null), hold = g.rules?.holdBells ?? 0;
+  const timed = ps.filter(p => key(p) !== null);
+  const first = list => {
+    const min = Math.min(...list.map(key)), tie0 = list.filter(p => key(p) === min), counted = tie0.filter(p => p.left !== null);
+    const tie = counted.length ? counted : tie0, far = Math.max(...tie.map(p => p.frac));
+    return tie.find(p => p.frac === far);
+  };
+  // (recs-race, owner Q-LP50-1 (a)) a fixed turn within 2 turns of a rival's science estimate (a count, or `soon`): the estimate first
+  const estOf = w => (w.left !== 0 && w.path !== 'science' ? timed.filter(p => p.path === 'science' && p.left !== 0 && Math.abs(key(p) - key(w)) <= 2) : []);
   if (timed.length) {
-    const w = first(timed);
-    // (recs-race, owner Q-LP50-1 (a)) a fixed turn within 2 turns of a rival's science estimate: the estimate first
-    const est = w.left !== 0 && w.path !== 'science' ? timed.filter(p => p.path === 'science' && p.left !== 0 && Math.abs(p.left - w.left) <= 2) : [];
-    if (w.left !== null && w.left <= (g.rules?.holdBells ?? 0)) return est.length ? first(est) : w;
-    if (est.length) { const e = first(est); if (e.left <= (g.rules?.holdBells ?? 0)) return e; }
+    const w = first(timed), est = estOf(w);
+    if (key(w) <= hold) return est.length ? first(est) : w;
+    if (est.length) { const e = first(est); if (key(e) <= hold) return e; }
   }
   // (recs-race, owner Q-LP51-1 (a)) no timed rival within the hold: a rival at need − 1 captured castles (the furthest)
   const two = ps.filter(p => p.path === 'territory' && p.left === null && Math.min(p.need, p.k) === p.need - 1);
   if (two.length) { const far = Math.max(...two.map(p => p.frac)); return two.find(p => p.frac === far); }
   if (timed.length) {
-    const w = first(timed), est = w.left !== 0 && w.path !== 'science' ? timed.filter(p => p.path === 'science' && p.left !== 0 && Math.abs(p.left - w.left) <= 2) : [];
+    const w = first(timed), est = estOf(w);
     return est.length ? first(est) : w;
   }
   const far = Math.max(...ps.map(p => p.frac));
@@ -105,6 +114,9 @@ function checkLook(g, { third, lastTurn, exact, tag, seen }) {
   for (const n of ALL6) for (const p of GH.pathsOf(g, n, t)) {
     if (p.path === 'science' && n !== me) {
       if (p.k === 0) assert.equal(p.left, null, `${who}: ${NAMES.en[n]} knows no tech — no count`);
+      // (fix-race-sci, Q-FRS-1 (a): none while the player researches and lacks a tech this rival lacks — never in the
+      //  idle games of R1, where every rival with a tech has its count)
+      else if (p.left === null && !exact && GH.playerMayCut(GH.scienceModel(g), n)) seen.sciCut = (seen.sciCut ?? 0) + 1;
       else {
         assert.ok(Number.isInteger(p.left) && p.left >= 0, `${who}: ${NAMES.en[n]} science ${p.k}/3 has a count (${p.left})`);
         // (fix-sci-estimate, loop-play50 BREAK-1: the count is to the turn the JUDGE posts — an AI's third tech stamped L is
@@ -303,7 +315,13 @@ test('R5: save.mjs\'s own replay() of a science world — the reloaded world\'s 
     const va = { ...a, player: P }, vb = { ...b, player: P };
     assert.deepEqual(GH.raceModel(vb), GH.raceModel(va), `${NAMES.en[P]}'s view`);
     for (const l of LANGS) assert.equal(lineOf(vb, l), lineOf(va, l), `${NAMES.en[P]}'s view ${l}`);
-    assert.match(lineOf(vb, 'en'), /^Race: \w+ \((science 2\/3|holds 3\/3 flag castles)\) — about \d+ turns? to win · /, `${NAMES.en[P]}'s view: ${lineOf(vb, 'en')}`);
+    // (fix-race-sci, Q-FRS-1 (a): a view whose nation researches and lacks a tech the science rival lacks names it
+    //  without a count)
+    const mb = GH.raceModel(vb);
+    if (mb.rival?.path === 'science' && mb.rival.left === null) {
+      assert.ok(GH.playerMayCut(GH.scienceModel(vb), mb.rival.nation), `${NAMES.en[P]}'s view: no count only when it may cut it`);
+      assert.match(lineOf(vb, 'en'), /^Closest rival: \w+ \(science 2\/3\) · /, `${NAMES.en[P]}'s view: ${lineOf(vb, 'en')}`);
+    } else assert.match(lineOf(vb, 'en'), /^Race: \w+ \((science 2\/3|holds 3\/3 flag castles)\) — about \d+ turns? to win · /, `${NAMES.en[P]}'s view: ${lineOf(vb, 'en')}`);
   }
 });
 
@@ -320,21 +338,40 @@ test('R2–R5 hold while the player researches too (6 seeded games): no great-wo
   assert.ok(own > 150 && s['named:science'] > 80, `the player's own science was on the line ${own} times; ${JSON.stringify(s)}`);
 });
 
-test('R7: a rival\'s science count stays exact while the player researches', { todo: 'D-test-gaps-33-1 / Q-TG33-1: false today — a tech the player learns first makes the rivals\' open techs 20 % cheaper (and what they had pledged counts in full), so the line reads 2–30 turns too high; sciLeft cannot see a rival\'s pledges' }, async () => {
+test('R7: a rival\'s science count, when the line shows one while the player researches, is exact (fix-race-sci, Q-FRS-1/2 (a))', async () => {
   // (verify-tg33: `after: 3` — the record that holds a rival's third tech comes with the result; with `after: 0` the
   //  game stops short of it, no row is read and this test passes without asserting anything)
-  let rows = 0;
+  // D-test-gaps-33-1 / Q-TG33-1 was: a tech the player learns first makes the rivals' open techs 20 % cheaper (and what
+  // they had pledged counts in full), so #427's count read 2–30 turns too high. #435 (fix-race-sci; owner 2026-12-04:
+  // Q-FRS-1 (a), Q-FRS-2 (a)): a count only when every steady replay of the rival's research that fits the record gives
+  // one bell, and none while the player researches and lacks a tech the rival lacks (playerMayCut) — the rival is then
+  // named without one. Every count shown is to the judged turn (fix-sci-estimate), exact.
+  let rows = 0, shown = 0, hidden = 0;
   const off = [];
   for (const nation of ALL6) {
     const { before, last } = await looksOf({ nation, strategy: 'idle', seed: 1, research: true, after: 3 });
     const third = thirdOf(last.science.at);
     for (const g of before) for (const n of ALL6) if (n !== g.player && third[n] !== null) {
       const p = GH.pathsOf(g, n, g.turn).find(x => x.path === 'science');
-      if (p.k > 0) { rows++; if (g.turn + p.left !== third[n]) off.push(`${NAMES.en[nation]} researching, t${g.turn}: ${NAMES.en[n]} science ${p.k}/3 "about ${p.left} turns" — its third tech came at t${third[n]}`); }
+      if (!(p.k > 0)) continue;
+      rows++;
+      if (p.left === null) {
+        hidden++;
+        const sm = GH.scienceModel(g), x = GH.sciRange(sm, n, g.turn);
+        assert.ok(GH.playerMayCut(sm, n) || !x?.exact, `${NAMES.en[nation]} researching, t${g.turn}: ${NAMES.en[n]}'s count is hidden only when the player may cut it or the record cannot tell it`);
+        continue;
+      }
+      shown++;
+      // (the judged turn is the third tech's own stamp since Q-VP436-1 (b), owner 12-04: lag 0, as R1)
+      const want = p.k >= 3 ? 0 : Math.max(1, third[n] - g.turn);
+      if (p.left !== want) off.push(`${NAMES.en[nation]} researching, t${g.turn}: ${NAMES.en[n]} science ${p.k}/3 "about ${p.left} turns" — its third tech came at t${third[n]}, judged t${third[n]}`);
     }
   }
   assert.ok(rows > 200, `rival counts read against a third tech that came: ${rows}`);
-  assert.deepEqual(off.slice(0, 3), [], `${off.length} of ${rows} counts are not exact`);
+  // (seed 1's researching players know a tech from early on: every count of these games is hidden — the shown ones of
+  //  researching games are graded over 5 seeded games in web-frontier-demo-fix-race-sci.test.mjs)
+  assert.ok(hidden > 200, `counts hidden while the player researched: ${hidden} (shown ${shown})`);
+  assert.deepEqual(off.slice(0, 3), [], `${off.length} of ${shown} shown counts are not exact`);
 });
 
 // ------------------------------------------------------------------ R8
@@ -356,14 +393,23 @@ test('R8: PR CI runs the browser check of test-gaps-33 (walletless-demo, muted, 
 // ------------------------------------------------------------------ R9
 // (in the scripted games the AI's techs come at even gaps and the division leaves no rest, so "round to nearest" and
 //  "the last tech's gap alone" read the same there — and #429's hand cases all leave a rest of .8 or none)
-test('R9: sciLeft rounds the count up, and reads the pace from everything paid over all the turns (two hand cases)', () => {
+// (fix-race-sci: sciLeft is now a whole-science replay of the world's research (sciRange), not "paid ÷ turns": the count
+//  rounds no rest, it is the bell the replay's pledges reach the cost. test-gaps-33's two hand records are no AI's —
+//  with techs 2 and 3 cheaper since 90 the AI takes one of them, not tech 1 at 115; techs at 61 and 115 are no steady
+//  rate — and give no count (D-fix-race-sci-4). The same two properties, on records the world's AI makes:)
+test('R9: sciLeft is a count up to the bell the whole-science pledges reach the cost — a discount after its last tech, and records no AI makes (hand cases)', () => {
   const at = rows => ALL6.map(n => rows[n] ?? [null, null, null, null]);
   const sm = rows => ({ start: 43, cost: 60, need: 3, disc: [2000, 3], at: at(rows) });
-  // Borealis learned techs 0 and 1 at 79 and 115 (120 science in 72 turns); three other nations know techs 2 and 3
-  // → its last tech costs 24: 24 × 72 ÷ 120 = 14.4 turns of pledging, d of them done → 15 − d (rounded up), never 14 − d
-  const three = { 1: [79, 115, null, null], 0: [null, null, 90, 91], 2: [null, null, 92, 93], 3: [null, null, 94, 95] };
-  for (const d of [1, 2, 5, 9]) assert.equal(GH.sciLeft(sm(three), 1, 115 + d), 15 - d, `${d} turns after its second tech`);
-  // uneven gaps: techs at 61 and 115 — still 120 science in 72 turns: 60 × 72 ÷ 120 = 36 turns for the last, one done
-  assert.equal(GH.sciLeft(sm({ 1: [61, 115, null, null] }), 1, 116), 35);
-  assert.equal(GH.sciLeft(sm({ 1: [97, 115, null, null] }), 1, 116), 35);
+  // Borealis learned techs 0 and 1 at 79 and 115 (10 science an hour, 60 a tech); three other nations learn techs 2 and 3
+  // at 116–118 → its next tech costs 24: it holds 5 at 118 and pledges 5 at 118, 121, 124, 127 and the last 4 at 130 (the
+  // pace "24 × 72 ÷ 120 = 14.4 turns" rounded UP: 115 + 15) — never 129
+  const three = { 1: [79, 115, null, null], 0: [null, null, 116, 116], 2: [null, null, 117, 117], 3: [null, null, 118, 118] };
+  for (const d of [4, 5, 10, 14]) assert.equal(GH.sciLeft(sm(three), 1, 115 + d), 15 - d, `${d} turns after its second tech`);
+  // and the race line says it to the judged turn, 130 (sciJudgeLeft; the learn bell itself since Q-VP436-1 (b), lag 0 —
+  // 129 under fix-sci-estimate's old judge)
+  assert.equal(GH.sciJudgeLeft(GH.sciLeft(sm(three), 1, 120)), 10);
+  // test-gaps-33's own hand records: no AI makes them — no count, never a guess
+  assert.equal(GH.sciLeft(sm({ 1: [79, 115, null, null], 0: [null, null, 90, 91], 2: [null, null, 92, 93], 3: [null, null, 94, 95] }), 1, 116), null);
+  assert.equal(GH.sciLeft(sm({ 1: [61, 115, null, null] }), 1, 116), null);
+  assert.equal(GH.sciLeft(sm({ 1: [97, 115, null, null] }), 1, 116), null);
 });

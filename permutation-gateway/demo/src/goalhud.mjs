@@ -688,7 +688,7 @@ export function scienceModel(g) {
     first: x.first ?? null, knownBy: (x.knownBy ?? []).length }));
   const rivals = (s.known ?? []).map((k, n) => ({ nation: n, k, favours: g.favours?.[n] ?? null })).filter(x => x.nation !== g.player && (x.k > 0 || x.favours === 'science'))
     .sort((a, b) => b.k - a.k || a.nation - b.nation);
-  return { need, cost: s.rules?.cost ?? null, disc: [s.rules?.discountBpsPerNation ?? 0, s.rules?.discountMaxNations ?? 0], at: Array.isArray(s.at) ? s.at : null, started: s.start !== null && s.start !== undefined, start: Number.isInteger(s.start) ? s.start : null, frozen: !!g.frozen, known: mine, village: s.village ?? 0, villageEnd: Number.isFinite(s.villageEnd) ? s.villageEnd : null, perHour: s.perHour ?? 0, techs, rivals, reach: s.reach ?? null };
+  return { need, cost: s.rules?.cost ?? null, disc: [s.rules?.discountBpsPerNation ?? 0, s.rules?.discountMaxNations ?? 0], min: s.rules?.aiMinPledge ?? 5, player: Number.isInteger(g.player) ? g.player : null, at: Array.isArray(s.at) ? s.at : null, started: s.start !== null && s.start !== undefined, start: Number.isInteger(s.start) ? s.start : null, frozen: !!g.frozen, known: mine, village: s.village ?? 0, villageEnd: Number.isFinite(s.villageEnd) ? s.villageEnd : null, perHour: s.perHour ?? 0, techs, rivals, reach: s.reach ?? null };
 }
 
 const pct = x => Math.floor(100 * Math.max(0, Math.min(1, Number(x) || 0)));
@@ -942,41 +942,170 @@ export function ecoSaidGone(g, id) {
 }
 
 /**
- * (fix-427, verify-pr427 F2) A science rival's turns left to its `need`-th tech, or null (no tech learned yet, no learn
- * bells in the record, or already at the need). Its village's science goes into research every turn (the AI pledges what
- * it holds, demoscience.mjs aiPledgeOf), but what it has pledged toward the next tech is fogged: the techs come in steps
- * (36 / 72 / 108 turns after the start in test games), so a pace read as "techs so far ÷ turns since the start" grew every
- * turn between steps (52 → 53 → 54 turns left while the rival was 4 turns from winning). Here the pace is the science it
- * PAID up to its last learned tech ÷ the turns that took (each tech's cost at the bell it was learned: −20 % for each
- * other nation that knew it before, at most 3); the science it has pledged since is that pace × the turns since; the rest
- * is its cheapest open techs at today's cost for it. The turns are counted from where its research really started
- * (sciStartOffset, fix-sci-pace: a start placed after its turn's npc step is one turn later). 0 once it knows `need` techs (it wins at the end of the turn), and only
- * then: a nation still short of a tech is at least 1 turn away (fix-loop48, loop-play48 BREAK-2 — the estimate fell to 0 when
- * another nation's tech made its missing one cheaper, or when it fell behind its own pace, and the race line said "its win
- * is being confirmed" of a rival at 2/3). Pure.
+ * (fix-427, verify-pr427 F2; fix-race-sci, Q-TG33-1) A science rival's turns left to its `need`-th tech, or null when the
+ * record cannot tell it EXACTLY (no tech learned yet, no learn bells in the record, or more than one answer fits). 0 once it
+ * knows `need` techs (it wins at the end of the turn), and only then: a nation still short of a tech is at least 1 turn
+ * away (fix-loop48, loop-play48 BREAK-2).
+ * What it has pledged is fogged (Q-F427-1 (a)); what is public is every nation's learn bells (`at`). The rival is an AI
+ * that puts all its village's science into research every turn (demoscience.mjs aiPledgeOf: the open tech with the least
+ * left, once it holds `min`), and its village's science grows at a steady whole number an hour from the research start.
+ * fix-427 read its pace as "the cost it paid ÷ the turns that took", each tech's cost taken at the bell it was learned:
+ * exact only while no other nation learned a tech first. A tech another nation (the player) learns first is 20 % cheaper
+ * for the rival from THAT bell: it had pledged part of it at the full price (or switched to it), and the pace read too slow
+ * — the line said 2–30 turns too many in 30 of 48 science games with a researching player (test-gaps-33).
+ * Here every steady rate (1..SCI_RATE_MAX an hour) and start offset is REPLAYED turn by turn through the world's own rule
+ * (sciReplay: each other nation's learn bells give the discounts at the bells they came), and only those that learn the
+ * rival's techs at exactly the bells it learned them are kept. The count is said only when every one of them gives the
+ * same bell for its `need`-th tech with what the record shows today (no other nation learns another tech before it —
+ * a later learn makes the rival's open tech cheaper and the count is read again the next turn). The count is to the bell
+ * the record STAMPS on that tech; the race line says it to the turn the judge posts (sciJudgeLeft, fix-sci-estimate: the
+ * same bell since Q-VP436-1 (b), SCI_JUDGE_LAG 0), and ranks by sciRank (fix-loop52). The start offsets tried (sciRange) cover fix-sci-pace's start
+ * after the turn's npc step (sciStartOffset). Pure.
  */
+export const SCI_RATE_MAX = 60;
+/** sciLeft gives up (no count) past this many replays of one rival at one look (a record whose timings fit too many ways). */
+export const SCI_PATHS_MAX = 400_000;
+/** sciReplay: how many turns before its stamped bell the player's own learn may take effect (the page's world catches up lazily). */
+export const SCI_PLAYER_EARLY = 2;
+const sciMemo = new Map();
 export function sciLeft(sm, nation, turn, floor = true) {
+  const x = sciRange(sm, nation, turn);
+  // (`floor` false — fix-loop52's unfloored read for sciRank: the one bell's turns less `turn`, ≤ 0 once it is due)
+  if (!floor) return x?.exact ? (x.raw ?? x.lo) : Number.isInteger(x?.raw) ? x.raw : null;
+  return x?.exact ? x.lo : null;
+}
+/**
+ * (fix-race-sci) sciLeft's every answer: `{lo, hi}` — the fewest and the most turns any replay that fits the record gives
+ * (hi Infinity when one does not end within 400 turns), `exact` when every one gives the same bell — or null when none fits (or the record cannot tell). The race line
+ * names a science rival without a count by `lo` (raceModel: it may win that soon). Pure.
+ */
+export function sciRange(sm, nation, turn) {
   const at = sm?.at;
   if (!Array.isArray(at) || !Array.isArray(at[nation]) || !Number.isInteger(sm.start) || !Number.isInteger(turn) || !(sm.cost > 0)) return null;
-  const [bps, max] = sm.disc ?? [0, 0], mine = at[nation];
-  const costAt = (i, before) => Math.ceil((sm.cost * Math.max(0, 10_000 - bps * Math.min(max, at.filter((x, n) => n !== nation && Number.isInteger(x?.[i]) && before(x[i])).length))) / 10_000);
-  const learned = mine.map((b, i) => ({ b, i })).filter(x => Number.isInteger(x.b)).sort((a, b) => a.b - b.b);
-  const k = learned.length;
-  if (k >= sm.need) return 0;   // it wins at the end of this turn (warnSciFull)
+  const k = at[nation].filter(Number.isInteger).length;
+  if (k >= sm.need) return { lo: 0, hi: 0, exact: true };   // it wins at the end of this turn (warnSciFull)
   if (!k) return null;
-  // the start offset only while no other nation's tech made one of its techs cheaper (each other nation's learn came at or
-  // after its own learn of that tech): then every tech cost it the full price and the steady pace is exact; with such a
-  // discount (a researching player, Q-TG33-1) the count stays as before (fix-sci-estimate), never sooner
-  const clean = at.every((x, n) => n === nation || !Array.isArray(x) || x.every((b, i) => !Number.isInteger(b) || (Number.isInteger(mine[i]) && mine[i] <= b)));
-  const first = learned[0], off = clean ? sciStartOffset(nation, first.b - sm.start, sm.cost) : 0;
-  const last = learned[k - 1].b, span = last - sm.start - off;
-  if (!(span > 0)) return null;
-  const paid = learned.reduce((a, x) => a + costAt(x.i, b => b < x.b), 0);
-  const open = mine.map((b, i) => (Number.isInteger(b) ? null : costAt(i, () => true))).filter(x => x !== null).sort((a, b) => a - b).slice(0, sm.need - k);
-  if (!(paid > 0) || open.length < sm.need - k) return null;
-  // whole numbers: (rest × span − paid × turns since) ÷ paid, rounded up — the pace is paid ÷ span science a turn
-  const owe = open.reduce((a, x) => a + x, 0) * span - paid * Math.max(0, turn - last);
-  return floor ? Math.max(1, Math.ceil(owe / paid)) : Math.ceil(owe / paid);   // (fix-loop52: unfloored for sciRank only)
+  const key = JSON.stringify([nation, turn, sm.start, sm.cost, sm.need, sm.disc, sm.min, sm.player ?? null, at]);
+  if (sciMemo.has(key)) return sciMemo.get(key);
+  const ends = new Set(), budget = { left: SCI_PATHS_MAX };
+  const ctx = sciContext(sm, nation, turn);
+  for (let r = 1; r <= SCI_RATE_MAX && budget.left > 0; r++) {
+    for (let a = Math.floor(-0.75 * r); a <= Math.ceil(0.25 * r) && budget.left > 0; a++) sciReplay(sm, nation, turn, r, a, ends, budget, Infinity, ctx);
+  }
+  // (an end at or before this turn: the replay's learn is not in the record yet — at least 1 turn, fix-loop48)
+  const left = [...ends].map(e => (e === null ? Infinity : Math.max(1, e - turn)));
+  // (one bell: `raw` its turns less `turn`, unfloored — sciRank's order, fix-loop52. Exact from this very turn on: a learn
+  //  this turn still to come is stamped this turn and judged the one before, "about 1 turn" (sciJudgeLeft's floor). A
+  //  bell already past that the record does not show — the record lags, or the pace changed — gives no count)
+  const one = budget.left > 0 && ends.size === 1 && [...ends][0] !== null;
+  const exact = one && [...ends][0] >= turn;
+  const out = !left.length ? null : { lo: Math.min(...left), hi: budget.left > 0 ? Math.max(...left) : Infinity, exact, ...(one ? { raw: [...ends][0] - turn } : {}) };
+  if (sciMemo.size > 64) sciMemo.clear();
+  sciMemo.set(key, out);
+  return out;
+}
+/**
+ * Every replay of nation `n`'s research (sciLeft) at the steady rate `r` (whole science an hour) and start offset `a`: its
+ * village holds `floor((r × turns since the start + a) ÷ 6)` less what it gave; each turn it pledges as the world's AI does
+ * (the open tech with the least left at today's cost, once it holds `min`). The world's order (liveworld.mjs) in a turn b:
+ * the AI's turn (150 s in: a settle at bell b, then the pledges), then — late in turn b — the resolve of turn b−1 (a settle
+ * at bell b−1: a learn there is stamped a turn before it happens). Slot 2b is b's AI turn, 2b+1 that resolve.
+ * The cost of a tech for `n` falls `bps` for each other nation that knows it (at most `max`), except the nations that
+ * learned it first at the very bell the cost is for (the tie rule, demoscience.mjs othersOf). The record stamps another
+ * nation's learn with its bell s but not when in the turn it came: a pledge before the AI's turn (slot 2s), after it
+ * (2s+1), after the resolve (2s+2), or a resolve learn (2s+3 / 2s+4) — and the player's own from SCI_PLAYER_EARLY turns
+ * before its stamp (sciContext). Each such learn of a tech `n` had not learned yet is tried every way. A replay must learn `n`'s techs at the record's bells (every bell before turn−1 exactly; at turn−1 and
+ * turn each one the record shows — the rest of those turns may not have come); each that does adds to `ends` the bell it
+ * reaches `need` with the record as it is (null: not within 400 turns). Stops once `ends` holds two or `budget` runs out.
+ * Pure.
+ */
+/**
+ * What every replay of nation `n` at `turn` shares (sciReplay): the other nations' learns that may matter to its timing
+ * (`open`, tried every way) and, for the rest, how many know each tech at each slot (`fixed[i][q − 2·start]`, the tie rule
+ * applied), the price for k knowers, the nation's own learn bells. Pure.
+ */
+export function sciContext(sm, n, turn) {
+  const at = sm.at, mine = at[n], nt = mine.length, [bps, max] = sm.disc ?? [0, 0], q0 = 2 * sm.start, last = 2 * (turn + 400) + 1;
+  const first = mine.map((_, i) => Math.min(...at.map(x => (Number.isInteger(x?.[i]) ? x[i] : Infinity))));
+  const own = mine.map(b => (Number.isInteger(b) && b <= turn ? b : null));
+  const fixedEv = [], open = [];
+  // (the player's own learn is stamped with the bell its contribution LANDED in, and the page's world catches up its turns
+  //  lazily: the learn can take effect up to SCI_PLAYER_EARLY turns before its stamp — seen in the browser: Aster's masonry
+  //  "at 111" made Borealis's "at 109")
+  at.forEach((x, m) => { if (m !== n) (x ?? []).forEach((s, i) => {
+    if (!Number.isInteger(s) || s > turn) return;
+    const lo = 2 * (m === sm.player ? s - SCI_PLAYER_EARLY : s);
+    (own[i] === null || lo <= 2 * own[i] + 3 ? open : fixedEv).push({ i, s, lo });
+  }); });
+  const fixed = mine.map((_, i) => Int8Array.from({ length: Math.max(0, last - q0 + 1) }, (_, d) => {
+    const q = q0 + d, e = (q & 1) === 0 ? q >> 1 : (q >> 1) - 1;
+    return fixedEv.filter(x => x.i === i && x.lo <= q && !(x.s === e && x.s === first[i])).length;
+  }));
+  const price = Array.from({ length: at.length + 1 }, (_, k) => Math.ceil((sm.cost * Math.max(0, 10_000 - bps * Math.min(max, k))) / 10_000));
+  return { nt, q0, last, first, own, open, fixed, price };
+}
+export function sciReplay(sm, n, turn, r, a, ends, budget = { left: Infinity }, cap = 2, ctx = sciContext(sm, n, turn)) {
+  const { nt, q0, last, first, own: owned, open, fixed, price } = ctx, min = Number.isInteger(sm.min) ? sm.min : 5, s0 = sm.start;
+  const own = i => owned[i];
+  const costOf = (i, q, e, known) => {
+    let k = fixed[i][q - q0];
+    for (let j = 0; j < open.length; j++) { const x = open[j]; if (x.i === i && known[j] !== null && known[j] <= q && !(x.s === e && x.s === first[i])) k++; }
+    return price[k];
+  };
+  const bad = (got, s) => {
+    for (let i = 0; i < nt; i++) { const o = own(i); if (s < turn - 1 ? (got[i] === s) !== (o === s) : o === s && got[i] !== s) return true; }
+    return false;
+  };
+  const stack = [{ q: q0, pledged: owned.map(() => 0), got: owned.map(() => null), spent: 0, k: 0, end: null, known: open.map(() => null), from: open.map(x => x.lo) }];
+  while (stack.length && ends.size < cap) {
+    if (--budget.left < 0) return;
+    let st = stack.pop();
+    for (; st && st.q <= last; st.q++) {
+      const q = st.q;
+      // another nation's learn that may come now: now, and (unless now is its last way) later too
+      const e0 = (q & 1) === 0 ? q >> 1 : (q >> 1) - 1;
+      for (let j = 0; j < open.length; j++) {
+        const x = open[j];
+        if (st.known[j] !== null || q < st.from[j]) continue;
+        if (st.got[x.i] !== null) { st.known[j] = q; continue; }   // (n knows it: no way matters)
+        if (x.s === e0 && x.s === first[x.i]) continue;   // (not counted at this slot either way: decided at the next)
+        if (q < 2 * x.s + 4) { const c = { ...st, pledged: [...st.pledged], got: [...st.got], known: [...st.known], from: [...st.from] }; c.from[j] = q + 1; stack.push(c); }
+        st.known[j] = q;
+      }
+      const b = q >> 1, npc = (q & 1) === 0, e = npc ? b : b - 1;
+      if (!npc && b === s0) continue;
+      const learn = i => { st.got[i] = e; st.k++; if (st.k >= sm.need && st.end === null) st.end = e; };
+      for (let i = 0; i < nt; i++) if (st.got[i] === null && st.pledged[i] > 0 && st.pledged[i] >= costOf(i, q, e, st.known)) learn(i);
+      if (npc) {
+        const held = Math.max(0, Math.floor((r * (b - s0) + a) / 6)) - st.spent;
+        if (held >= min && st.k < nt) {
+          let x = -1, left = Infinity, c = 0;
+          for (let i = 0; i < nt; i++) if (st.got[i] === null) { const ci = costOf(i, q, e, st.known), l = Math.max(1, ci - st.pledged[i]); if (l < left) { left = l; x = i; c = ci; } }
+          const amt = Math.min(held, left);
+          st.pledged[x] += amt; st.spent += amt;
+          if (st.pledged[x] >= c) learn(x);
+        }
+      } else {
+        if (b - 1 <= turn && bad(st.got, b - 1)) { st = null; break; }
+        if (b === turn + 1 && bad(st.got, turn)) { st = null; break; }
+        if (st.end !== null && b > turn) { ends.add(st.end); st = null; break; }
+      }
+    }
+    if (st) ends.add(null);
+  }
+}
+/**
+ * (fix-race-sci, Q-TG33-1) Whether the player, researching (a tech known or science given), may learn first a tech the
+ * rival has not learned: that tech is then 20 % cheaper for the rival and it wins sooner than its count, so no count is
+ * said (the race line names it by sciRange's `lo`). "May": any such tech the player does not know yet — its village's rate
+ * today does not bound it (a Library more and it comes sooner: a bound by the rate today was wrong in 24 readings of 144
+ * seeded games). A player who gives no science never cuts a count: the count is exact while nobody learns another tech
+ * first. Pure.
+ */
+export function playerMayCut(sm, n) {
+  if (!sm || !Array.isArray(sm.at?.[n])) return false;
+  const researching = sm.known > 0 || sm.techs.some(x => !x.known && x.pledged > 0);
+  return researching && sm.techs.some((x, i) => !x.known && !Number.isInteger(sm.at[n][i]));
 }
 /**
  * (fix-sci-pace, loop-play50 BREAK-1 cause ②) Where an AI nation's research really starts, in whole turns after the record's
@@ -1947,9 +2076,10 @@ export function outlookDigest(g, t = T()) {
  * (recs-lp45-46) Every win path nation `n` is on in goal record `g`, as it stands at turn `at` (the result's turn once
  * there is one): `[{path, frac, left, …numbers}]` — `frac` how far along (0..1), `left` about how many turns to the win or
  * null when nothing tells it. Flag castles: the world's own `reachAt` once the need is captured (the card's "wins in N").
- * Marker: the hold left. Science of another nation: sciLeft (fix-427 — the science it paid up to its last tech ÷ the turns
- * that took, from the record's learn bells, so a reload reads the same). The player's science: its techs' cost left over its
- * village's rate. A great work: no turns until it is complete (fix-429, verify-pr429 F1: its share grows in steps of
+ * Marker: the hold left. Science of another nation: sciRange (fix-race-sci — a replay of its research from the record's
+ * learn bells, so a reload reads the same): `left` only when exact and the player cannot cut it (playerMayCut), else
+ * `soon`, the fewest turns it may need; both to the turn the judge posts (sciJudgeLeft, fix-sci-estimate). The player's
+ * science: a forward play of its research to the judged turn (ownSciJudged, fix-loop52). A great work: no turns until it is complete (fix-429, verify-pr429 F1: its share grows in steps of
  * caravans and stalls short of 100 % for its last material; no pace read from the shares — 20 turns, the last 2–4
  * deliveries, a range of the recent gaps, even "one delivery left" — was right in most of the turns it would show,
  * over 720 seeded games: reports/fix-429.md). The record alone: nothing the page remembers. Pure.
@@ -1970,15 +2100,23 @@ export function pathsOf(g, n, at = turnOfCount(g)) {
   if (paths.includes('science') && sc && Array.isArray(sc.known)) {
     const sn = sc.rules?.need ?? 3, k = Math.min(sn, Number(sc.known[n] ?? 0));
     let left = k >= sn ? 0 : null;
+    let soon = null;
     if (left === null && n === g.player) {
       // (fix-loop52, loop-play52 nit-1) to the judge's turn by a forward play of the research (ownSciJudged), not at
       //  today's prices; at least 1 while short of a tech, as before
       const j = ownSciJudged(g, at);
       left = j === null ? null : Math.max(1, j - at);
-    } else if (left === null && k > 0) left = sciJudgeLeft(sciLeft(scienceModel(g), n, at));
-    // (fix-loop52, loop-play52 nit-2) `rank`: the judge's turn less `at`, unfloored — raceModel's order only (sciRank)
-    const rank = n === g.player ? (k >= sn ? 0 : left) : sciRank(scienceModel(g), n, at);
-    out.push({ path: 'science', frac: k / sn, left, k, need: sn, ...(rank !== null && rank !== undefined && rank !== left ? { rank } : {}) });
+    } else if (left === null && k > 0) {
+      // (fix-race-sci, Q-FRS-1/2 (a)) a rival's count only when every replay that fits the record gives the same bell and
+      //  the player cannot cut it (playerMayCut); to the turn the JUDGE posts (sciJudgeLeft, fix-sci-estimate). Else
+      //  `soon`: the fewest turns it may need, to the judged turn too — ranking only, never shown
+      const sm = scienceModel(g), x = sciRange(sm, n, at);
+      if (x?.exact && !playerMayCut(sm, n)) left = sciJudgeLeft(x.lo); else if (x) soon = Math.max(0, x.lo - SCI_JUDGE_LAG);
+    }
+    // (fix-loop52, loop-play52 nit-2) `rank`: the judge's turn less `at`, unfloored — raceModel's order only (sciRank); a
+    //  rival without a count is ranked by `soon` instead
+    const rank = n === g.player ? (k >= sn ? 0 : left) : soon !== null ? null : sciRank(scienceModel(g), n, at);
+    out.push({ path: 'science', frac: k / sn, left, k, need: sn, ...(rank !== null && rank !== undefined && rank !== left ? { rank } : {}), ...(soon !== null ? { soon } : {}) });
   }
   const e = g.economy;
   if (paths.includes('economy') && e && Array.isArray(e.sites)) {
@@ -2028,12 +2166,15 @@ export function raceWords(p, t = T(), you = false) {
 const begun = (g, p) => (p.path === 'territory' ? p.k > 0 : p.path === 'science' ? p.k > 0 || (scienceModel(g)?.techs ?? []).some(x => !x.known && x.pledged > 0) : p.path === 'diplomacy' ? p.k > 0 || p.votes > 0 : p.frac > 0);
 /** (recs-race Q-LP50-1 (a)) Two rivals "about equally close": within this many turns of each other. */
 export const RACE_TIE = 2;
-/** A path's ranking turn (the unfloored judge's turn, else the turns left, else a council's due), or null. */
-const raceKey = p => p.rank ?? p.left ?? p.due ?? null;
+/**
+ * A path's ranking turn, or null: `rank` (fix-loop52: the unfloored judge's turn, when the path has one), else `left`, else
+ * `due` (#392), else — a science rival whose count is not shown (fix-race-sci) — `soon`, the fewest turns it may need.
+ */
+const raceKey = p => p.rank ?? p.left ?? p.due ?? (Number.isFinite(p.soon) ? p.soon : null);
 /** (Q-LP50-1) An estimate — a rival's science pace — rather than a fixed turn (castle reach, council, marker hold). */
 const isEstimate = (p, g) => p.path === 'science' && p.left !== 0 && p.nation !== g.player;
-/** The sooner of two paths: a known `left` first, the smaller (fix-loop52: `rank`, the unfloored judge's turn, when the path has one); then the further along. */
-const sooner = (a, b) => { const la = a.rank ?? a.left ?? a.due ?? null, lb = b.rank ?? b.left ?? b.due ?? null; return (la !== null) - (lb !== null) || (la !== null && lb !== null ? lb - la : 0) || a.frac - b.frac; };
+/** The sooner of two paths: by raceKey, one with none last; at the same turn a known `left` first (fix-race-sci); then the further along. */
+const sooner = (a, b) => { const la = raceKey(a), lb = raceKey(b); return (la !== null) - (lb !== null) || (la !== null && lb !== null ? lb - la : 0) || (a.left !== null) - (b.left !== null) || a.frac - b.frac; };
 /**
  * (recs-lp45-46, owner Q-LP46-1 (a)) The card's one race line: `{rival: {nation, …path}, you: path | null}` — the rival
  * nation whose path wins soonest (a known `left`, the smallest; without one, the furthest along) — null while no rival is on
