@@ -367,15 +367,16 @@ test('F-2 / Q-VDIP-2 (a): aid favour is net a pair over the opinion window and r
 });
 
 test('F-3 / Q-VDIP-3 (b) by Q-DIP2-4 (b), Q-V392B-1 (b): the AI nation (Aster) is chosen in a full game, and with the first council at 50 an idle player loses to the castles first', async () => {
-  // (Q-V392B-1 (b): councils 50/80/110 — Aster is chosen at 80, but Fjordal's castles at 105 come before the council at 110.
+  // (Q-V392B-1 (b): councils 50/80/110 — Aster is chosen at 80, but Fjordal's castles at 105 come before the council at 110;
+  //  92 since Q-RI21-1 (d), Borealis's waves a turn later: it no longer takes Fjordal's targets first.
   //  At 40/30 (finish-392) Aster won by the council at 100, beating Dunmar's great work in 10 of 20 balance games.
   //  Aster still wins by the council where the castles are slower: the 'AI nation elected' test above)
   const g = await game({ nation: 3, strategy: 'idle', turns: 220, science: true, economy: true, exploration: true, diplomacy: true });
-  assert.deepEqual([g.result, g.by, g.paths, g.turns], ['lost', 'Fjordal', 'territory', 105]);
+  assert.deepEqual([g.result, g.by, g.paths, g.turns], ['lost', 'Fjordal', 'territory', 92]);
   assert.deepEqual(g.dip.sessions.map(s => s.chosen), [null, 0], 'Aster chosen at 80 by the others (councils 50/80)');
   assert.ok(g.dip.sessions.at(-1).base[0] >= D.DEMO_DIPLOMACY.needVotes && g.dip.sessions.at(-1).votes[0] !== 0);
   const old = await game({ nation: 3, strategy: 'idle', turns: 220, science: true, economy: true, exploration: true, diplomacy: { ...AS_BUILT } });
-  assert.deepEqual([old.result, old.by, old.paths, old.turns], ['lost', 'Fjordal', 'territory', 105], 'as built: the castles first (verify-dip F-3)');
+  assert.deepEqual([old.result, old.by, old.paths, old.turns], ['lost', 'Fjordal', 'territory', 92], 'as built: the castles first (verify-dip F-3)');
 });
 
 test('test gaps (verify-dip B3, B18): a no-choice council breaks the streak; a kept mediation raises both sides\' opinion', () => {
