@@ -93,7 +93,9 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   yours or before (the judge takes the earliest turn; a same turn ties) — fix-loop49, loop-play49 BREAK-3: your 3rd tech
   at 134 and Ember's castles at 135 named Ember with "its win is being confirmed" (in today's words "Race: Ember (holds
   3/3 flag castles) — its win is being confirmed"), and the result was your science
-  alone. **Science is judged at the turn of the 3rd tech** (owner Q-VP436-1 (b), 2026-12-04): the judge compares learn
+  alone. The other way round — a rival's 3rd tech on an earlier turn than yours — your half shows the count only, "You:
+  science 3/3", with no "being confirmed": the rival wins alone (owner Q-LP63-1 (a), fix-lp63; loop-play63 k6: Ember's 3rd
+  tech at 152, yours at 153 read "You: science 3/3, being confirmed", and the result was Ember alone). **Science is judged at the turn of the 3rd tech** (owner Q-VP436-1 (b), 2026-12-04): the judge compares learn
   turns, so only the nations whose 3rd tech came on the earliest turn win by science, and a tech learned on turn 135 is
   judged at 135 — even though the judgement of a turn runs about a turn later, it never counts a tech learned after the
   turn it judges, and a tech whose price fell only through another nation's learn of a later turn is not learned at the
@@ -885,8 +887,8 @@ Code: `permutation-server/web/frontier/app.mjs:5134`–`5138` (the keys), `hud/m
 `app.mjs:3885` (the number in the tooltip), `app.mjs:5114`–`5133` (Escape), `app.mjs:3194`–`3199` (the speaker's name),
 `app.mjs:4243` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3469`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:810` (`syncMotionClass`) and `frontier.css:878`,
-`permutation-gateway/demo/src/goalhud.mjs:2350`–`2430` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2469` (`revealInCard`), `goalhud.mjs:2489` (`resultClosedFocus`), `goalhud.mjs:2495` (`resultKeys`),
+`permutation-gateway/demo/src/goalhud.mjs:2365`–`2445` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2484` (`revealInCard`), `goalhud.mjs:2504` (`resultClosedFocus`), `goalhud.mjs:2510` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:211` (`uprightFence`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:211` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:944`–`953` (the drawer
