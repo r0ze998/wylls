@@ -13447,8 +13447,18 @@ mod research_tests {
         }
 
         fn apply(&mut self, m: &Member) -> Result<(), u32> {
+            self.apply_with(m, None)
+        }
+
+        /// WideResearchApply with the optional village Province last
+        /// (fortification's registration, Q-ERA-E2-1 (a)).
+        fn apply_with(
+            &mut self,
+            m: &Member,
+            province: Option<AccountInfo<'static>>,
+        ) -> Result<(), u32> {
             let home = self.home(m);
-            let accts = vec![
+            let mut accts = vec![
                 self.w.w.payer.clone(),
                 self.w.w.season.clone(),
                 with_writable(&self.world, false),
@@ -13456,6 +13466,7 @@ mod research_tests {
                 with_writable(&home, true),
                 with_writable(&m.citizen, true),
             ];
+            accts.extend(province.map(|p| with_writable(&p, true)));
             code(run_tx(&accts, &wix::ResearchApply.to_bytes()))
         }
 
@@ -13962,6 +13973,109 @@ mod research_tests {
             assert_eq!(crate::proc::holding::read_holding(&d).unwrap().research, 0);
             d[H::FACTION] = f;
         }
+    }
+
+    /// Fortification (Q-ERA-E-2 (b), Q-ERA-E2-1 (a), owner r0ze 2026-12-05
+    /// 19:11): WideResearchApply given the village's Province registers a
+    /// village knowing fortification on that province's keep when its nation
+    /// holds the keep (the take then needs ceil(required × 1.1)); the same
+    /// permissionless Apply re-registers when nothing else changes (a keep
+    /// that changed hands); nothing is registered for another nation's keep
+    /// or without fortification; a Province that is not the village's is
+    /// refused.
+    #[test]
+    fn era23_fortification_apply_registers_the_village_on_its_keep() {
+        use frontier_abi::conquest_model::{fort_registration, keep_take_bells, write_keep};
+        let _g = begin();
+        let mut r = R::new();
+        r.w.at(2, 10);
+        let (a, b) = (r.a.clone_member(), r.b.clone_member());
+        assert_eq!(r.start_as(AUTHORITY, 1, 2), Ok(()));
+        r.w.at(4, 0);
+        assert_eq!(r.set_rule_as(AUTHORITY, 2), Ok(()));
+        let learn = |r: &mut R, f: u8, t: u8| {
+            let ai = &r.nations[f as usize];
+            let mut d = ai.try_borrow_mut_data().unwrap();
+            let mut n = NationResearch::read(&d).unwrap();
+            n.learn(t, 4).unwrap();
+            n.write(&mut d).unwrap();
+        };
+        let prov = r.w.w.province(RIM);
+        let holder = |prov: &AccountInfo, f: u8| {
+            let mut d = prov.try_borrow_mut_data().unwrap();
+            let mut k = read_keep(&d).unwrap().expect("the rim province has a keep");
+            k.holder = f;
+            k.required = 36; // world 4's keep_bells (the fixture's keep has none)
+            write_keep(&mut d, &k).unwrap();
+        };
+        let reg = |prov: &AccountInfo| fort_registration(&prov.try_borrow_data().unwrap()).unwrap();
+        let need = |prov: &AccountInfo| {
+            let d = prov.try_borrow_data().unwrap();
+            let k = read_keep(&d).unwrap().unwrap();
+            (k.required, keep_take_bells(&d, &k).unwrap())
+        };
+        {
+            let d = prov.try_borrow_data().unwrap();
+            let m = frontier_abi::layout::province::province::site(0);
+            assert_eq!(
+                d[m + frontier_abi::layout::province::site::STATE],
+                frontier_abi::layout::province::site::STATE_HOLDING
+            );
+            assert_eq!(
+                d[m + frontier_abi::layout::province::site::FACTION],
+                a.faction,
+                "a's village at site 0"
+            );
+        }
+        holder(&prov, a.faction);
+        // a nation without fortification: the mask lands, nothing registers
+        learn(&mut r, a.faction, tech::WRITING);
+        r.w.at(5, 0);
+        assert_eq!(r.apply_with(&a, Some(prov.clone())), Ok(()));
+        assert_eq!(reg(&prov), None);
+        let (base, now) = need(&prov);
+        assert_eq!(now, base);
+        assert_eq!(base, 36);
+        // fortification learned; Apply without the Province: no registration
+        learn(&mut r, a.faction, tech::FORTIFICATION);
+        assert_eq!(r.apply(&a), Ok(()));
+        assert_eq!(reg(&prov), None);
+        // the permissionless re-register: nothing for the village, the keep registers
+        let gen =
+            prov.try_borrow_data().unwrap()[frontier_abi::layout::province::province::site(0)
+                + frontier_abi::layout::province::site::GEN];
+        assert_eq!(r.apply_with(&a, Some(prov.clone())), Ok(()));
+        assert_eq!(reg(&prov), Some((0, gen, a.faction)));
+        assert_eq!(
+            need(&prov),
+            (
+                base,
+                permutation_rules::frontier::research::keep_bells(
+                    &permutation_rules::frontier::research::RESEARCH_V2,
+                    true,
+                    base
+                )
+            )
+        );
+        assert_eq!(need(&prov), (36, 40));
+        assert_eq!(
+            r.apply_with(&a, Some(prov.clone())),
+            Err(E::AlreadyDone as u32)
+        );
+        // the keep changes hands: the registration stops counting at once ...
+        holder(&prov, b.faction);
+        assert_eq!(need(&prov), (base, base));
+        // ... and a's village cannot register on b's keep
+        assert_eq!(
+            r.apply_with(&a, Some(prov.clone())),
+            Err(E::AlreadyDone as u32)
+        );
+        // back to a's nation: the standing registration counts again
+        holder(&prov, a.faction);
+        assert_eq!(need(&prov), (36, 40));
+        // a Province that is not the village's
+        let other = r.w.w.province(ProvinceCoord { p: 127, q: 1 });
+        assert_eq!(r.apply_with(&a, Some(other)), Err(E::BadAccount as u32));
     }
 
     #[test]

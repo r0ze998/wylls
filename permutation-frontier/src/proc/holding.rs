@@ -464,6 +464,14 @@ pub fn defending_techs(d: &[u8], faction: u8) -> R<u16> {
     ))
 }
 
+/// Wallcraft (Q-ERA-E-1 (a)): a siege's stored `required` — `bells`
+/// (`siege::required_bells`) through wallcraft's ×1.1 rounded up when
+/// `techs` (the besieged village's, at the declaration) include it
+/// (`research::siege_bells`), saturated to `u8` as before.
+pub fn siege_required(techs: u16, bells: u32) -> u8 {
+    research::siege_bells(&research::RESEARCH_V1, techs, bells).min(u8::MAX as u32) as u8
+}
+
 /// Iron (Q-ERA-I1 (b)): a fighter's stored `dealt_bps` — the doctrine's
 /// number `bps` through iron's +5 % when `techs` (the village it leaves or
 /// stands at) include iron (`research::dealt_bps`).
