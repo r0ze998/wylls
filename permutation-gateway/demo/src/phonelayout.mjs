@@ -100,6 +100,13 @@ export const SIDE_WIDE = `${SIDEWAYS} and (min-width: 760px)`;
  *  (pointer: fine): a phone held sideways is 360–414 px tall too, and its card keeps its own owner-decided row
  *  (Q-LP46-1 (a) the race line in sight, Q-BHG-1) — open question Q-FIX503-1 for r0ze. */
 export const PILL_ONLY = '(max-width: 360px), (max-height: 460px) and (pointer: fine)';
+/** (fix-503b, owner Q-FIX503-2 (a), 12-05 18:25) An upright small phone — 375x667 and the like, wider than the pill-only
+ *  360 px and up to 740 px tall: with a drawer half open (goalhud.mjs dg-auto-fold: the card folded to its header) the
+ *  card's title no longer fits above the drawer with the race line under it — with the 14 px card type the line ended
+ *  10 px under the drawer's top on macOS, its middle under it on Linux. In this state only the card drops its title:
+ *  flag + progress + Show on one row — one line: the progress ends in "…" when all five paths do not fit, as the
+ *  pill-only card does (Q-TP-4) — the race line under it, always in sight (Q-LP46-1 (a)). 390x844 keeps its title. */
+export const UPRIGHT_SMALL = '(orientation: portrait) and (min-width: 361px) and (max-width: 700px) and (max-height: 740px)';
 const CSS = `
 #demo-upright{display:none}
 @media ${SIDEWAYS}{body:not(.dpl-sideways-ok) #demo-upright{display:flex}}
@@ -184,6 +191,10 @@ body.dpl-sideways-ok :is(#panel .dg-pickline,.nc-what .nc-pitch,#demo-goal .dg-r
    hidden. While the sheet is open the folded card is its one-line pill and its Show button (one line, never broken
    inside the word: 「ひら/く」); the title comes back with the sheet down or the card shown. A tap on the pill shows the
    card, as Show does (the whole pill and the rule are in it)) */
+@media ${UPRIGHT_SMALL}{
+#demo-goal.dg-auto-fold header>span:not(.dg-pill){display:none}
+#demo-goal.dg-auto-fold header .dg-pill{margin-left:0;flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+}
 @media ${PILL_ONLY}{
 body:has(#panel:is([data-sheet="half"],[data-sheet="full"])) #demo-goal.folded{width:auto;max-width:calc(100vw - 16px)}
 body:has(#panel:is([data-sheet="half"],[data-sheet="full"])) #demo-goal.folded header>span:not(.dg-pill){display:none}
