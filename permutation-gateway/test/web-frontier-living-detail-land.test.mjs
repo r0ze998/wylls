@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RADIUS, hexPoints } from '../../permutation-server/web/map.mjs';
-import { CALM, CELL, CLEAR, CRISP, DRIFT, FLOWERS, INSET, KINDS, LAND_OWNS_LOW, POINTS, SCATTER, SHADE, VARIANTS, clearOf, driftAt, fieldFade, hueAt, inside, landCalm, landDetail, landOver, paintCrops, paintThing, pointTile, scatterOf, setPatchHaze, shadeStep, sheetFor, takesScatter, thickAt } from '../../permutation-server/web/frontier/living/detail/ground.mjs';
+import { CALM, CELL, CLEAR, CRISP, DRIFT, FLOWERS, INSET, KINDS, LAND_OWNS_LOW, POINTS, SCATTER, SHADE, VARIANTS, clearOf, driftAt, fieldFade, hueAt, inside, landCalm, landDetail, landOver, paintCrops, paintThing, pointTile, scatterOf, setCentreFree, setPatchHaze, shadeStep, sheetFor, takesScatter, thickAt } from '../../permutation-server/web/frontier/living/detail/ground.mjs';
 import { ANNEX_YARD, BAY, FURNITURE, MIN_PITCH, STRUCTURE_FROM, TIERS, TOWN_DETAIL, YARD, baysOf, tierOf } from '../../permutation-server/web/frontier/living/detail/town.mjs';
 import { FLATTEN } from '../../permutation-server/web/map.mjs';
 import { VILLAGE } from '../../permutation-server/web/frontier/map/village.mjs';
@@ -78,6 +78,21 @@ test('the scatter is left off every tile that carries a picture of a record, and
   // a kind of land the scatter does not know
   assert.equal(takesScatter(tile(0, 0, 'lava')), false);
   assert.equal(takesScatter(null), false);
+  // the middle tile of a first-ring province: the map draws a seat's camp there unless the season says its rings 0–1
+  // are land like any other (whoever puts the detail on the map hands that word over: living/index.mjs). Only a plain
+  // yes makes it land; no word, another answer, or a word that cannot be asked: a camp, and no scatter
+  try {
+    const seat = () => tile(0, 0, 'grassland', { centre: true, ring: 1 });
+    assert.equal(takesScatter(seat()), false, 'no word: a camp');
+    for (const ring of [0, 2]) assert.equal(takesScatter(tile(0, 0, 'grassland', { centre: true, ring })), true, `the middle of a province of ring ${ring}`);
+    assert.equal(takesScatter(tile(1, 0, 'grassland', { ring: 1 })), true, 'another tile of a first-ring province');
+    setCentreFree(() => true);
+    assert.equal(takesScatter(seat()), true, 'the season says it is land');
+    for (const word of [() => 1, () => 'yes', () => { throw new Error('no season'); }, 'true', null]) {
+      setCentreFree(word);
+      assert.equal(takesScatter(seat()), false, String(word));
+    }
+  } finally { setCentreFree(null); }
 });
 
 test('a tile\'s scatter is the same every time, lies inside its hex clear of the edge, and is of its kind of land', () => {
@@ -131,6 +146,14 @@ test('the places are the world\'s, not a hex\'s: one set repeated without a seam
     assert.ok(min >= r - 1e-4, `two places ${min} apart at a spacing of ${r}`);
     assert.equal(T.buckets.reduce((s, b) => s + b.length, 0), n, 'every place is found through one bucket');
   }
+  // a spacing that is no number of at least a world px: no places, every bucket there and empty — not a search
+  // without end (0 first: without the guard it throws at once, where the others would not end)
+  for (const r of [0, -3, 0.5, Infinity, NaN, undefined, 'x']) {
+    const T = pointTile(r);
+    assert.equal(T.pts.length, 0, String(r));
+    assert.ok(T.buckets.length === (POINTS.size / POINTS.bucket) ** 2 && T.buckets.every(b => b.length === 0), String(r));
+  }
+  assert.ok(pointTile(1).pts.length > 0, 'a world px is a spacing');
   // two meadows side by side: their things keep the spacing across the edge between them, and things stand right
   // up to that edge (no bare band along it)
   let across = Infinity, atEdge = 0;
@@ -192,6 +215,17 @@ test('the sprite\'s own small marks are painted out of a meadow\'s and a plain\'
     assert.ok(holed.g.calls.includes('ellipse'), 'the hole is cut out of what is laid back');
     assert.ok(!calm.g.calls.includes('ellipse'));
     assert.equal(landCalm(img, at('plains'), 27), holed);
+    // a sprite of one size stands in for another while that one loads (map/sprites.mjs `image`), asked for at the
+    // size it stands in for: it is calmed at that size, and that leaves what it gives at its own size as it was —
+    // whichever size asks first
+    const half = { w: 88, h: 104, cx: 44, cy: 55, k: 1 };
+    const stand = landCalm(img, { ...half, land: 'grassland' });
+    assert.ok(stand && stand !== calm && stand.width === 88 && stand.height === 104, 'calmed at the size it is drawn at');
+    assert.equal(landCalm(img, at('grassland')), calm, 'its own size still gives its own');
+    assert.equal(landCalm(img, { ...half, land: 'plains' }), stand);
+    const other = {}, first = landCalm(other, { ...half, land: 'plains' }), own = landCalm(other, at('plains'));
+    assert.ok(first.width === 88 && own !== first && own.width === 176 && own.height === 208, 'the larger size asked for second is not given the smaller one');
+    assert.notEqual(landCalm(other, { ...at('plains'), cy: 100 }), own, 'nor a face that lies elsewhere in it');
   } finally {
     if (had === undefined) delete globalThis.OffscreenCanvas; else globalThis.OffscreenCanvas = had;
   }

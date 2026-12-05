@@ -399,12 +399,18 @@ export const hueAt = (x, y) => Math.min(FLOWERS.length - 1, Math.floor(fieldAt(d
 
 // ------------------------------------------------------------------ the places: one set, repeated across the world
 const pointTiles = new Map();
+/** No places: what a spacing that is no number of at least a world px is given. */
+const NO_PLACES = Object.freeze({ pts: new Float32Array(0), buckets: Object.freeze(Array.from({ length: (POINTS.size / POINTS.bucket) ** 2 }, () => Object.freeze([]))), r: 0 });
 /**
  * The places for a spacing of `r` world px: a square of the world POINTS.size wide, sampled so that no two places are
  * nearer than `r` — across the square's own edges too, so it can be laid side by side without a seam (Bridson's
  * Poisson-disc sampling on a torus) — `{pts: Float32Array [x, y, …], buckets: [[index, …], …]}`. The same every time.
+ * A spacing that is no number, or below a world px, has none (`NO_PLACES`).
  */
 export function pointTile(r) {
+  // (with no number the search below never ends — no place is ever too near —, and a spacing toward 0 asks for more
+  // places than any picture holds: a table that lost its spacing would have stopped the page)
+  if (!(r >= 1 && r < Infinity)) return NO_PLACES;
   const key = Math.round(r * 100);
   const had = pointTiles.get(key);
   if (had) return had;
@@ -1233,16 +1239,20 @@ const calmed = new WeakMap();
  * inside the face: its colour, its light and its edge stay, its specks are gone. `at`: `{w, h, cx, cy, k, land}` —
  * the sprite's size, the middle of its top face in it, how many of its px a world px is, and the kind of land it is a
  * picture of (only CALM.lands are calmed); `hole`: a round part about the middle left as it is (world px: the cleared
- * ground of a site). Returns a canvas of the sprite's size, kept by the sprite; null where the sprite is to be drawn
- * as it is (another kind of land, or no canvas can be made).
+ * ground of a site). Returns a canvas of `at`'s size, kept by the sprite for that size and that hole; null where the
+ * sprite is to be drawn as it is (another kind of land, or no canvas can be made).
  */
 export function landCalm(img, at, hole = 0) {
   if (!img || !(at?.w > 0) || !(at.h > 0) || !(at.k > 0) || !CALM.lands.includes(at.land)) return null;
   let by = calmed.get(img);
   if (!by) calmed.set(img, (by = new Map()));
-  const key = Math.round(hole * 8);
+  const { w, h, cx, cy, k } = at;
+  // (kept under the size it is asked for as well as the hole: while a sprite of one size loads, the same sprite of
+  // another size stands in for it — map/sprites.mjs `image` — and is asked for at the size it stands in for. Kept
+  // under the hole alone, the first size it was asked for was what it gave at every size after)
+  const key = [w, h, cx, cy, k, Math.round(hole * 8)].join(' ');
   if (by.has(key)) return by.get(key);
-  const { w, h, cx, cy, k } = at, n = Math.max(2, Math.round(CALM.by * k)), sw = Math.max(2, Math.ceil(w / n)), sh = Math.max(2, Math.ceil(h / n));
+  const n = Math.max(2, Math.round(CALM.by * k)), sw = Math.max(2, Math.ceil(w / n)), sh = Math.max(2, Math.ceil(h / n));
   const cv = spare(w, h), g = cv?.getContext?.('2d'), small = spare(sw, sh), sg = small?.getContext?.('2d');
   let out = null;
   if (g?.clip && sg?.clip && g.drawImage) {

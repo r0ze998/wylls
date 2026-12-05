@@ -94,42 +94,91 @@ test('before the town the figure stands below the sheaves of a field of the town
   assert.deepEqual(figurePlaces([[0, 0]], fields, body, 1), []);
   assert.deepEqual(figurePlaces(spots, [[NaN, 0, 1], 'x', [1.6]], body, scale), [[1.5, 1.0], [-1.5, 1.0]]);
   assert.ok(SHEAF.below > 0 && SHEAF.room > 0);
+  // (SHEAF.below is the foot of the lowest stook map/villagework.mjs paintSheaves sets on a field: its second row,
+  // (1 − 0.3) × 0.09 below the field's middle, and a stook's tilt along the furrow, 0.03 — copied, not read: reading
+  // that painter would draw the board's reader into this test)
+  assert.ok(Math.abs(SHEAF.below - ((1 - 0.3) * 0.09 + 0.03)) < 1e-12);
+});
+
+test('a field moves the figure only where its sheaves stand in the figure\'s column — its own width, the figure\'s and a little room — and level with it or behind', () => {
+  // (the right-hand place stands at x = 0: how far a field lies to its side is the field's own x)
+  const spots = [[1.2, 0.1], [-1.2, 0.1], [0, 1.0], [-1.5, 1.0]], body = { up: 0.8, half: 0.2 }, scale = 1.65, w = 0.4;
+  const moved = f => figurePlaces(spots, [f], body, scale)[0][1] !== 1.0;
+  assert.ok(moved([w + body.half * 0.5, 0.6, w]), 'a field whose edge reaches into the figure\'s half width');
+  assert.ok(moved([-(w + body.half), 0.6, w]), 'a field whose edge just meets the figure\'s side, on either side');
+  assert.ok(!moved([w + body.half + 0.3, 0.6, w]), 'a field a third of a hex radius beyond the figure\'s side');
+  assert.ok(moved([0.1, 1.0, w]), 'a field level with the figure: its sheaves rise behind its head');
+  assert.ok(!moved([0.1, 1.6, w]), 'a field well before the figure');
+  // without the figure's body and the town's scale: a figure of no size, at scale 1
+  assert.deepEqual(figurePlaces(spots), [[0, 1.0], [-1.5, 1.0]]);
+  const [bare] = figurePlaces(spots, [[0.1, 0.95, w]]);
+  assert.ok(Math.abs(bare[1] - (0.95 + SHEAF.below + SHEAF.room)) < 1e-9, `${bare[1]}`);
+  assert.deepEqual(figurePlaces(spots, [[w + 0.1, 0.95, w]])[0], [0, 1.0], 'a figure of no width: a field beside it moves nothing');
+  // a place that is no place is left out, and the other still stands
+  assert.deepEqual(figurePlaces([[0, 0], [0, 0], [NaN, 1.0], [-1.5, 1.0]], [], body, scale), [[-1.5, 1.0]]);
+  // a field that is no field moves nothing: no array, or a number in it that is not finite
+  for (const f of [{ 0: 0.1, 1: 0.95, 2: w, length: 3 }, [0.1, 0.95, Infinity]]) assert.deepEqual(figurePlaces(spots, [f], body, scale)[0], [0, 1.0], String(Array.from(f)));
+  assert.ok(moved([0.1, 0.95, w]), 'the same field, a field: it moves the figure');
 });
 
 test('a dark edge about the figure: its own silhouette laid eight times about its place, the edge\'s width off it', () => {
   const had = globalThis.OffscreenCanvas, made = [];
   globalThis.OffscreenCanvas = class {
-    constructor(w, h) { this.width = w; this.height = h; this.calls = []; made.push(this); }
-    getContext() { const cv = this; return { set globalCompositeOperation(v) { cv.calls.push(['op', v]); }, set fillStyle(v) { cv.calls.push(['colour', v]); }, clearRect() {}, drawImage: (...a) => cv.calls.push(['draw', ...a]), fillRect: (...a) => cv.calls.push(['rect', ...a]) }; }
+    constructor(w, h) { this.width = w; this.height = h; this.calls = []; this.dead = false; made.push(this); }
+    getContext(kind) {
+      const cv = this;
+      if (kind !== '2d' || cv.dead) return null;
+      return {
+        set globalCompositeOperation(v) { cv.calls.push(['op', v]); }, set fillStyle(v) { cv.calls.push(['colour', v]); },
+        set imageSmoothingEnabled(v) { cv.calls.push(['smooth', v]); }, set imageSmoothingQuality(v) { cv.calls.push(['quality', v]); },
+        clearRect: (...a) => cv.calls.push(['clear', ...a]), drawImage: (...a) => cv.calls.push(['draw', ...a]), fillRect: (...a) => cv.calls.push(['rect', ...a]),
+      };
+    }
   };
   try {
     const drawn = [], ctx = { drawImage: (...a) => drawn.push(a) }, image = {};
+    // the silhouette, made afresh each time: cleared, the frame that is about to be drawn laid on it smoothed (at the
+    // figure's size on the device), then the edge's colour kept only where the frame is
+    const silhouette = (sx, n) => [['op', 'source-over'], ['clear', 0, 0, n, n], ['smooth', true], ['quality', 'high'], ['draw', image, sx, 0, 256, 256, 0, 0, n, n], ['op', 'source-in'], ['colour', EDGE.colour], ['rect', 0, 0, n, n]];
     assert.equal(figureEdge(ctx, image, 512, 256, -40, -90, 100, 200), true);
+    assert.equal(made.length, 1);
+    assert.deepEqual(made[0].calls, silhouette(512, 200));
     assert.equal(drawn.length, 8);
     const d = Math.max(EDGE.min, Math.min(EDGE.max, 200 * EDGE.share)) * (100 / 200);
     for (const [cv, x, y, w, h] of drawn) {
       assert.equal(cv, made[0]); assert.equal(w, 100); assert.equal(h, 100);
       assert.ok(Math.abs(Math.hypot(x + 40, y + 90) - d) < d * 0.02 + 1e-9, 'the edge\'s width off the figure\'s place');
     }
-    // the silhouette: the frame that is about to be drawn, then the edge's colour kept only where the frame is
-    const calls = made[0].calls, iDraw = calls.findIndex(c => c[0] === 'draw'), iIn = calls.findIndex(c => c[0] === 'op' && c[1] === 'source-in');
-    assert.ok(iDraw >= 0 && iIn > iDraw);
-    assert.deepEqual(calls[iDraw].slice(1, 6), [image, 512, 0, 256, 256]);
-    assert.ok(calls.some(c => c[0] === 'colour' && c[1] === EDGE.colour));
+    // laid evenly all round: no two of the eight the same, and together they lean no way
+    const offs = drawn.map(([, x, y]) => [x + 40, y + 90]);
+    assert.equal(new Set(offs.map(([x, y]) => `${x.toFixed(6)},${y.toFixed(6)}`)).size, 8);
+    assert.ok(Math.abs(offs.reduce((s, [x]) => s + x, 0)) < 1e-9 && Math.abs(offs.reduce((s, [, y]) => s + y, 0)) < 1e-9, 'as heavy on every side');
+    // one spare canvas, kept, made again at every call as large as the figure is on the device (within its bounds);
     // on the device the edge is never thinner than EDGE.min nor wider than EDGE.max, whatever the figure's size
-    for (const px of [40, 200, 900]) {
-      drawn.length = 0;
-      figureEdge(ctx, image, 0, 256, 0, 0, px, px);
+    for (const [px, n] of [[40, 40], [900, 900], [2000, 1024], [8.5, 9], [200.5, 201], [200, 200]]) {
+      drawn.length = 0; made[0].calls.length = 0;
+      assert.equal(figureEdge(ctx, image, 0, 256, 0, 0, px, px), true, `${px} px`);
+      assert.equal(made.length, 1, 'one spare canvas');
+      assert.ok(made[0].width === n && made[0].height === n, `${px} px: a silhouette of ${made[0].width} by ${made[0].height}`);
+      assert.deepEqual(made[0].calls, silhouette(0, n), `${px} px`);
       const reach = Math.max(...drawn.map(([, x, y]) => Math.hypot(x, y)));
       assert.ok(reach >= EDGE.min - 1e-9 && reach <= EDGE.max + 1e-9, `${px} px: an edge of ${reach}`);
     }
-    // nothing where it cannot be laid: no image, a figure of a few px, a context that cannot draw
+    // nothing where it cannot be laid: no image, a figure of 8 px or less on the device or of no width, a context
+    // that cannot draw, a spare canvas that gives no context
     drawn.length = 0;
     assert.equal(figureEdge(ctx, null, 0, 256, 0, 0, 100, 200), false);
     assert.equal(figureEdge(ctx, image, 0, 256, 0, 0, 100, 6), false);
+    assert.equal(figureEdge(ctx, image, 0, 256, 0, 0, 100, 8), false);
+    assert.equal(figureEdge(ctx, image, 0, 256, 0, 0, 0, 200), false);
     assert.equal(figureEdge({}, image, 0, 256, 0, 0, 100, 200), false);
+    made[0].dead = true;
+    assert.equal(figureEdge(ctx, image, 0, 256, 0, 0, 100, 200), false);
+    made[0].dead = false;
     assert.equal(drawn.length, 0);
-    assert.ok(/^rgba\(/.test(EDGE.colour) && !/^rgba\(0,\s*0,\s*0/.test(EDGE.colour), 'a dark of the board\'s shadows, not black');
+    assert.equal(figureEdge(ctx, image, 0, 256, 0, 0, 100, 9), true, 'a figure of 9 px has its edge');
+    assert.match(EDGE.colour, /^rgba\(\d+,\d+,\d+,(0?\.\d+|1)\)$/);
+    assert.ok(!/^rgba\(0,\s*0,\s*0/.test(EDGE.colour), 'a dark of the board\'s shadows, not black');
   } finally {
     if (had === undefined) delete globalThis.OffscreenCanvas; else globalThis.OffscreenCanvas = had;
   }
@@ -149,8 +198,15 @@ test('under the figure: a shadow, a plinth with the rim of whose it is, the dark
   assert.equal(figureGround(ctx, 100, 200, 40, { own: true, alpha: 1 }), true);
   assert.equal(ctx.depth, 0, 'every save has its restore');
   assert.equal(ctx.globalAlpha, 1);
-  // the plinth's top is an ellipse about the feet, as wide as PLINTH says
+  // the plinth's top is an ellipse about the feet, as wide as PLINTH says; its side reaches as far down as it is thick
   assert.ok(log.some(([k, x, y, rx, ry]) => k === 'ellipse' && x === 100 && y === 200 && Math.abs(rx - 40 * PLINTH.rx) < 1e-9 && Math.abs(ry - 40 * PLINTH.rx * PLINTH.flat) < 1e-9));
+  assert.ok(log.some(([k, x, y, rx]) => k === 'ellipse' && x === 100 && Math.abs(y - (200 + 40 * PLINTH.thick)) < 1e-9 && Math.abs(rx - 40 * PLINTH.rx) < 1e-9), 'the side\'s lower rim');
+  // all of it fades with the figure, and the caller's alpha stands after
+  const alphas = [];
+  const ctx3 = { ...ctx, depth: 0, globalAlpha: 0.8, kept: [], save() { this.kept.push(this.globalAlpha); }, restore() { this.globalAlpha = this.kept.pop(); }, fill() { alphas.push(this.globalAlpha); }, stroke() { alphas.push(this.globalAlpha); } };
+  figureGround(ctx3, 0, 0, 40, { alpha: 0.5 });
+  assert.ok(alphas.length >= 5 && alphas.every(a => Math.abs(a - 0.4) < 1e-12), `${alphas}`);
+  assert.equal(ctx3.globalAlpha, 0.8);
   // gold for the viewer's own, ivory for another player's
   assert.ok(log.some(([k, c]) => k === 'stroke' && c === '#e9b93f'));
   const other = [];

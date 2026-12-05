@@ -686,6 +686,35 @@ test('a shore: reeds are strung along an edge of water toward land, in the shall
   assert.ok(without > 30, `${without} stands beside where no village lies`);
 });
 
+test('what lies on a hex the picture does not paint is not read: a site there moves no reed and no tree', () => {
+  // (the map gives a tile its site only where the viewer has surveyed it — map/sprites.mjs —; a hex it does not paint,
+  // under the cloud or at the survey's fringe, is bare paper beside a tile, whatever lies on it: no reed and no tree
+  // may say where a village lies that the picture does not show)
+  const SITES = [{ site: 2, state: 1 }, { site: 4, state: 0 }, { site: 3, state: 5 }, { site: 1, state: 2 }];
+  let shores = 0, lands = 0, told = 0;
+  for (const name of ['water', 'grassland']) for (let q = 0; q < 240; q++) {
+    const t = tile(q, 25, name), east = (qq, rr) => qq === t.q + 1 && rr === t.r, at = nb => (qq, rr) => (east(qq, rr) ? nb : null);
+    const ways = {
+      unpainted: { nameAt: () => 'grassland', paints: (qq, rr) => !east(qq, rr) },
+      clouded: { nameAt: (qq, rr) => (east(qq, rr) ? null : 'grassland'), paints: () => true },
+      named: { nameAt: (qq, rr) => (east(qq, rr) ? 'cloud' : 'grassland'), paints: () => true },
+    };
+    for (const [way, env] of Object.entries(ways)) {
+      const bare = landStanding(t, { ...env, tileAt: () => null });
+      for (const nb of SITES) assert.deepEqual(landStanding(t, { ...env, tileAt: at(nb) }), bare, `${name} at ${q}, ${way}: ${JSON.stringify(nb)}`);
+      if (bare && way === 'unpainted') (name === 'water' ? shores++ : lands++);
+    }
+    // (the fringe of the survey is painted, and a site may lie on it: it is read as the fringe, as bare paper)
+    const fringe = { nameAt: () => 'grassland', paints: () => true };
+    const rim = landStanding(t, { ...fringe, tileAt: at({ fringe: true }) });
+    for (const nb of SITES) assert.deepEqual(landStanding(t, { ...fringe, tileAt: at({ ...nb, fringe: true }) }), rim, `${name} at ${q}, at the fringe: ${JSON.stringify(nb)}`);
+    // (and the same site on a hex the picture paints IS read: reeds keep off the half of the next edges toward it)
+    if (name === 'water' && JSON.stringify(landStanding(t, { ...fringe, tileAt: at(SITES[0]) })) !== JSON.stringify(landStanding(t, { ...ways.unpainted, tileAt: () => null }))) told++;
+  }
+  assert.ok(shores > 30 && lands > 30, `${shores} shores and ${lands} tiles of land with something on them beside the unpainted hex`);
+  assert.ok(told > 5, `${told} shores where a site that is painted moves the reeds: the comparison above would see it`);
+});
+
 test('the shadows of what stands on open land are laid on the ground, one a thing, none for reeds', () => {
   const env = { nameAt: () => 'grassland', paints: () => true, tileAt: () => null };
   const tiles = [];
