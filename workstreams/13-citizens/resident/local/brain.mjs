@@ -465,7 +465,7 @@ export function localCandidates(obs, mem, { limits = LOCAL_LIMITS } = {}) {
   // (Q-RES2-2 a) ResearchPledge: idle Science to my nation's nearest open technology — only where the world judges science
   { const r = researchCandidate(obs, mem, { bell, a, v }); if (r) out.push(r); }
   // (Q-RECS-5, r0ze 2026-12-02 omakase) ResearchApply: the techs my nation knows that my village does not have yet
-  { const r = researchApplyCandidate(obs, mem, { bell, v }); if (r) out.push(r); }
+  { const r = researchApplyCandidate(obs, mem, { bell, v }); if (r) { r.score = researchApplyScore(out); out.push(r); } }
   // Harvest: the owner's touch, only when the village has not been touched for touchEveryBells turns
   {
     const last = Number.isInteger(mem.lastTouchBell) ? mem.lastTouchBell : -Infinity;
@@ -487,7 +487,9 @@ export const RESEARCH_MIN_SCIENCE = 10;
 /** A ResearchPledge's score. Under `village-first` (and `flag-aware` with no warning): above the idle orders (Train from
  *  idle stock ≤ 0.23, Muster 0.12, Harvest ≤ 0.13), below every build (≥ 0.4). Under `surplus-use` it is NOT above them:
  *  Muster is 0.40 and Train from about 100 idle units up is ≥ 0.30; only the plan's builds that are next (0.45) or in
- *  the plan (0.31) are above it. Under `flag-aware` with a warning, winaware.mjs adds 1.05–1.3 to Train / Muster. */
+ *  the plan (0.31) are above it. Under `flag-aware` with a warning, winaware.mjs adds 1.05–1.3 to Train / Muster.
+ *  (Q-docs-diplo-A (b), owner 12-04: only the free ResearchApply was raised above Train / Muster — researchApplyScore;
+ *  the pledge stays here.) */
 export const RESEARCH_SCORE = 0.3;
 /**
  * (Q-RES2-2 a, r0ze 2026-12-02; basis reports/research-res2.md §3: Unciv picks research every turn for every AI, Freeciv
@@ -524,9 +526,27 @@ export function researchCandidate(obs, mem, { bell = obs?.bell, a = null, v = nu
 }
 
 export const RESEARCH_APPLY = 'ResearchApply';
-/** A ResearchApply's score: just above a pledge (the operator residents apply before they pledge). Below every build
- *  under `village-first` (≥ 0.4); under `surplus-use` below the plan's next build only (0.45; a later build of the plan is 0.31). */
+/** A ResearchApply's base score: just above a pledge (the operator residents apply before they pledge). Below every build
+ *  under `village-first` (≥ 0.4). researchApplyScore lifts it above the idle Train / Muster of the same step. */
 export const RESEARCH_APPLY_SCORE = 0.32;
+/** How far above the best idle Train / Muster a ResearchApply ranks (Q-docs-diplo-A (b)). */
+export const RESEARCH_APPLY_ABOVE_IDLE = 0.01;
+/**
+ * (Q-docs-diplo-A (b), owner r0ze 2026-12-04 09:02 "all remaining = the recommended option"; basis
+ * reports/research-tiebreak.md §Q-docs-diplo-A: Unciv takes free techs / policies in `while` loops before it spends gold
+ * or orders units (NextTurnAutomation.kt L274–L284, L321) and Freeciv does tech as its own step every turn
+ * (daihand.c L773–L792) — a FREE step is taken whenever it is on offer, never weighed against a paid one.) A
+ * ResearchApply costs nothing, so it ranks above the idle orders that spend stock — Train from idle stock and Muster —
+ * under every goal: under `surplus-use` those reach 0.40 (Muster) and up to 0.95 (Train) and beat the old 0.32. The score
+ * is the base RESEARCH_APPLY_SCORE or RESEARCH_APPLY_ABOVE_IDLE over the best Train / Muster candidate of this step,
+ * whichever is higher (computed before winaware.mjs's flag-aware weights, which still lift a war Train / Muster above
+ * it when a flag warning is out). The pledge (ResearchPledge, which spends Science) is NOT moved: Q-docs-diplo-A (c) was
+ * not chosen. Pure.
+ */
+export function researchApplyScore(cands) {
+  const idle = (cands ?? []).filter(c => c.kind === 'train' || c.kind === 'muster').map(c => Number(c.score) || 0);
+  return Math.max(RESEARCH_APPLY_SCORE, ...idle.map(x => Math.round((x + RESEARCH_APPLY_ABOVE_IDLE) * 1e6) / 1e6));
+}
 /** Turns an apply that landed (or whose answer is not known) is not asked again while the village's mask still reads old:
  *  the herald trails the chain (the same lag as recordBehind's). */
 export const RESEARCH_APPLY_WAIT_BELLS = 6;

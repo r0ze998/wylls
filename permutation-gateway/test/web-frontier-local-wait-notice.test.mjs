@@ -42,7 +42,8 @@ test('the "waiting to send" line is a pending state: no "That did not work", no 
     assert.equal(st.retry, false);
     assert.equal(st.what, undefined);
     const out = flat(status.renderStatus(st));
-    assert.match(out, /role="status"/);
+    // (recs-a11y, Q-A11Y-3 (b): a status, never an alert — no role of its own; app.mjs sayFeed says it politely)
+    assert.doesNotMatch(out, /role="alert"/);
     assert.doesNotMatch(text(out), /That did not work|できませんでした|trained|訓練/);
     assert.doesNotMatch(out, /data-act="notice-retry"/);
   }

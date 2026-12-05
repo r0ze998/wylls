@@ -15,7 +15,7 @@
 //   N1  while the notice is up (sampled over 5 s): nothing lies over the race line (centre, left, right) or Show / Fold
 //   N2  the notice is fully reachable: its head and × are the topmost element at their own centres (not under the sheet),
 //       the notices' z above the sheet's, the column ending above the foot (sheet layout: the tabs / village card; wide:
-//       the screen's foot 8 px), and a cut column scrolls inside (a real touch drag) to its last row's View, which is then on top
+//       the screen's foot 8 px), and a cut column scrolls inside (a real touch drag, else a real mouse wheel) to its last row's View, which is then on top
 //   N3  a REAL tap on its × dismisses it; the race line uncovered after
 // Always: no request off the site, no non-GET, no page / console / HTTP error, no signature. Muted (scripts/browser/muted.mjs).
 import { chromium } from 'playwright-core';
@@ -141,8 +141,12 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
       const cdp = await context.newCDPSession(page);
       await cdp.send('Input.synthesizeScrollGesture', { x: Math.round(at.x), y: Math.round(at.y), yDistance: -Math.round(fb.h * 0.6), gestureSourceType: touch ? 'touch' : 'mouse', speed: 600, repeatCount: 2, repeatDelayMs: 100 });
       await cdp.detach(); await sleep(600);
+      // (CI's Linux headless shell did not scroll under the synthesized touch drag — 0 px in all 8 runs, while a Mac's
+      //  Chromium scrolled 73–116 px: then a real mouse wheel over the same point, as race-side-check R6 does there)
+      let how = 'touch drag';
+      if (!(await page.evaluate(() => document.getElementById('feed').scrollTop))) { how = 'mouse wheel (the touch drag moved 0 px)'; await page.mouse.move(at.x, at.y); await page.mouse.wheel(0, 400); await sleep(600); }
       const sc = await page.evaluate(() => { const f = document.getElementById('feed'); const go = [...f.querySelectorAll('.turn-strip .turn-row')].pop()?.querySelector('.turn-acts button'); const r = go?.getBoundingClientRect(); const e = r ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null; return { top: f.scrollTop, last: !!go, hit: go && e && go.contains(e) ? 'self' : e ? e.tagName.toLowerCase() + '.' + String(e.className).split(' ')[0] : 'none', inside: r ? r.bottom <= f.getBoundingClientRect().bottom + 0.5 : false }; });
-      check(L.ov === 'auto' && sc.top > 0 && (!sc.last || (sc.hit === 'self' && sc.inside)), `[${tag} card ${want}] N2 cut (${L.sh} px of ${L.ch} shown): a real drag over it (at ${at.what}) scrolls it inside (${sc.top} px), its last row's View then on top (${sc.hit})`);
+      check(L.ov === 'auto' && sc.top > 0 && (!sc.last || (sc.hit === 'self' && sc.inside)), `[${tag} card ${want}] N2 cut (${L.sh} px of ${L.ch} shown): a real ${how} over it (at ${at.what}) scrolls it inside (${sc.top} px), its last row's View then on top (${sc.hit})`);
       await shot(`${want}-scrolled`);
       await page.evaluate(() => { document.getElementById('feed').scrollTop = 0; }); await sleep(300);
     } else check(true, `[${tag} card ${want}] N2 not cut (${L.sh} px, all shown)`);

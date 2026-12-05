@@ -131,7 +131,8 @@ export function statusOf(FS, { age = 0, canRetry = false } = {}) {
   return { state: 'refused', what, text: textOf(n) ?? failureText(n), share: null, step: null, steps: null, retry: !!canRetry && n.retry !== false, agentLink: !!n.agentLink };
 }
 
-/** The status as the first toast of the map's stack (`role` alert for a refusal, status otherwise). */
+/** The status as the first toast of the map's stack (`role` alert for a refusal; otherwise no role of its own — Q-A11Y-3 (b):
+ *  app.mjs sayFeed says its text in the feed's one polite region). */
 export function renderStatus(st) {
   if (!st) return '';
   if (st.state === 'refused') {
@@ -145,7 +146,7 @@ export function renderStatus(st) {
   // (2026-11-17) sent, outcome not known: a status (not an alert), its own words, no "できませんでした"; close and the
   // retry button as before
   if (st.state === 'unconfirmed') {
-    return html`<div class="toast tx tx-unconfirmed" role="status">
+    return html`<div class="toast tx tx-unconfirmed">
       <span class="toast-icon">${icon('alert')}</span>
       <span class="toast-text"><span class="tx-why">${st.text}</span></span>
       <button type="button" class="toast-x" data-act="notice-close" aria-label="${L`閉じる`}">${icon('close')}</button>
@@ -160,7 +161,7 @@ export function renderStatus(st) {
     </div>`;
   }
   const done = st.state === 'done';
-  return html`<div class="toast tx tx-${st.state}" role="status">
+  return html`<div class="toast tx tx-${st.state}">
     <span class="tx-ring">${done ? raw(`${ring(1)}`) : ring(st.share)}${done ? icon('check', 'tx-mark') : ''}</span>
     <span class="toast-text"><span class="tx-text">${st.text}</span>${st.steps ? html`<span class="toast-stamp">${st.step}/${st.steps}</span>` : ''}</span>
   </div>`;
