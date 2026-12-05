@@ -100,6 +100,9 @@ export const SIDE_WIDE = `${SIDEWAYS} and (min-width: 760px)`;
 export const SIDE_SHORT = `${SIDEWAYS} and (max-height: 365px)`;
 const CSS = `
 #demo-upright{display:none}
+/* (fix-flp66, owner Q-FLP66-1 (a)) the castle-only nation's picker line (goalhud.mjs castlePick): the long line upright,
+   the short one (castleOnlyPickSide) on a phone held sideways, where the line is clamped to two lines */
+.dg-castle-only>.dg-co-side{display:none}
 @media ${SIDEWAYS}{body:not(.dpl-sideways-ok) #demo-upright{display:flex}}
 #demo-upright{position:fixed;inset:0;z-index:1000;align-items:center;justify-content:center;padding:16px;background:#12261f;color:#f3ead2;font:16px/1.45 system-ui,sans-serif;text-align:center}
 #demo-upright .du-card{max-width:520px}
@@ -124,6 +127,7 @@ body.dpl-sideways-ok .nation-confirm>.notice{grid-column:1/-1;margin:0;font-size
 body.dpl-sideways-ok .nc-what{min-height:0}
 body.dpl-sideways-ok .nc-what .nc-pitch{font-size:12px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 body.dpl-sideways-ok .nc-go .nc-btn{min-height:44px;padding-top:4px;padding-bottom:4px}
+body.dpl-sideways-ok .dg-castle-only>.dg-co-full{display:none}body.dpl-sideways-ok .dg-castle-only>.dg-co-side{display:inline}
 }
 @media ${SIDE_SHEET}{
 /* (fix-loop48, loop-play48 BREAK-1: sideways — 667x375 — the goal card stood at the portrait phone's top, 150 px, and the

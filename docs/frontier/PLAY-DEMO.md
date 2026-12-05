@@ -124,7 +124,10 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   first village (about turn N), before any other path can finish." (N = your first village's turn + 73), and the nation
   picker shows "Fastest path for this nation: the flag castles. Aster races you there: …" under Ember's doctrine while
   Ember is chosen or looked at (owner Q-I21-1 (b), recs-i21-ui, display only: in reports/paths-balance-4.md §B/§C Ember
-  wins only by the flag castles; Aster, Ember's castle leader, wins by them at 73 in 39 of 40 games). With no rival on any path yet the line is your own part alone.
+  wins only by the flag castles; Aster, Ember's castle leader, wins by them at 73 in 39 of 40 games). On a phone held
+  sideways that line is clamped to two lines, so there the picker says the shorter "Fastest path: the flag castles. In test
+  games Aster wins by them in about 73 turns, before any other path can finish." (owner Q-FLP66-1 (a), fix-flp66; the goal
+  card after Join keeps the long line). With no rival on any path yet the line is your own part alone.
   It is an estimate: "about". A rival still short of its last tech is always at least "about 1 turn" away, never "its win is
   being confirmed"; once your own win is reached (it is being confirmed) the line names a rival only if its win is reached
   too (fix-loop48, loop-play48 BREAK-2). On a phone held sideways (after "Continue sideways anyway") the card stands in the
