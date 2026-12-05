@@ -252,6 +252,39 @@ test('fix-tool-guards: an unknown option (--dry-run, a typo, a bare word) or a m
   } finally { r.rm(); }
 });
 
+test('test-gaps-45: an option whose value is another option, a --opt=value form, or any refusal prints the usage; nothing written', () => {
+  const r = repo();
+  try {
+    r.write({ [t('a')]: body('a') });
+    r.reviewed(r.entry(t('a'), 'base review of a'));
+    r.relist(); r.commit('base');
+    r.git('checkout', '-q', '-b', 'pr');
+    r.write({ [t('new')]: body('new') });
+    r.reviewed(r.entry(t('a'), 'base review of a'), r.entry(t('new'), 'PR review of new'));
+    r.relist(); r.commit('pr');
+    r.git('checkout', '-q', 'main');
+    r.write({ [t('a')]: body('a') + '// main edit\n' });
+    r.reviewed(r.entry(t('a'), 'main re-pin of a'));
+    r.relist(); r.commit('main');
+    r.git('checkout', '-q', 'pr');
+    mergeConflicted(r);
+    const before = { rv: r.read(RV), list: r.read(LIST) };
+    for (const [args, why] of [
+      [['--main', 'main', '--pr', '--base'], /--pr needs a <ref> value/],
+      [['--main', 'main', '--pr', '-x'], /--pr needs a <ref> value/],
+      [['--pr=pr', 'main'], /unknown argument "--pr=pr"/],
+      [['--main=main', 'pr'], /unknown argument "--main=main"/],
+    ]) {
+      const res = r.node('repin-node-key-reviewed.mjs', args);
+      assert.equal(res.status, 64, `${args.join(' ')}: ${res.stdout}${res.stderr}`);
+      assert.match(res.stderr, why, args.join(' '));
+      assert.match(res.stderr, /: nothing written\nusage: node scripts\/ci\/repin-node-key-reviewed\.mjs \[--main <ref>\] \[--pr <ref>\] \[--base <ref>\]/, `${args.join(' ')}: usage follows`);
+      assert.equal(r.read(RV), before.rv, `${args.join(' ')}: node-key-reviewed.txt untouched`);
+      assert.equal(r.read(LIST), before.list, `${args.join(' ')}: node-key-tests.txt untouched`);
+    }
+  } finally { r.rm(); }
+});
+
 // ---- verify-repin (2026-11-30) F1 / F2 / F3 ----
 const SIGN = '.si' + 'gn(', SPAWN = 'node:child' + '_process';
 /** base: a and b reviewed; PR branch `pr` created; returns to main. */
@@ -764,4 +797,72 @@ test('verify-pr473: scan-node-key-tests.mjs whose git ls-files is killed fails l
     assert.notEqual(res.status, 0, `killed ls-files must not fall back to the walk: ${res.stdout}${res.stderr}`);
     assert.match(res.stderr, /SIGKILL/);
   } finally { r.rm(); rmSync(bin, { recursive: true, force: true }); }
+});
+
+// test-gaps-44: show()'s one legitimate '' (a base commit before the file existed) and the two halves of its guard, each
+// alone — breaks the tests above miss (verify-pr473 M10 / M11, G1). The fake git lies about one thing only.
+test('test-gaps-44: a base before node-key-reviewed.txt existed reads as empty — both sides\' new entries kept (exit 0)', () => {
+  const r = repo();
+  try {
+    r.write({ [t('a')]: body('a') });
+    r.relist(); r.commit('base: no reviewed file yet');
+    assert.equal(r.gitTry('cat-file', '-e', `HEAD:${RV}`).status, 128, 'the fixture base has no reviewed file');
+    r.git('checkout', '-q', '-b', 'pr');
+    r.write({ [t('p')]: body('p') });
+    r.reviewed(r.entry(t('p'), '[PR review] p'));
+    r.relist(); r.commit('pr: first reviewed file');
+    r.git('checkout', '-q', 'main');
+    r.write({ [t('m')]: body('m') });
+    r.reviewed(r.entry(t('m'), '[main review] m'));
+    r.relist(); r.commit('main: first reviewed file');
+    r.git('checkout', '-q', 'pr');
+    mergeConflicted(r);
+    const res = r.node('repin-node-key-reviewed.mjs');
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    finish(r, res);
+    const text = r.read(RV);
+    assert.ok(entryOf(text, t('m'))?.endsWith('[main review] m'), 'main\'s line');
+    assert.ok(entryOf(text, t('p'))?.endsWith('[PR review] p'), 'the PR\'s line');
+    assert.match(res.stdout, /totals: added 1, /);
+  } finally { r.rm(); }
+});
+
+function lyingGit(script) {
+  const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  const bin = mkdtempSync(path.join(os.tmpdir(), 'repin-lyinggit-'));
+  writeFileSync(path.join(bin, 'git'), `#!/bin/sh\n${script}\nexec ${realGit} "$@"\n`, { mode: 0o755 });
+  return { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }, rm: () => rmSync(bin, { recursive: true, force: true }) };
+}
+test('test-gaps-44: git show says "does not exist" but cat-file finds the blob → exit 1, nothing written (not read as empty)', () => {
+  const r = repo();
+  const g = lyingGit(`[ "$1" = show ] && { echo "fatal: path '${RV}' does not exist in 'HEAD'" >&2; exit 128; }`);
+  try {
+    const before = conflictedRepin(r);
+    const res = runTool(r, [], g.env);
+    assert.equal(res.status, 1, res.stdout + res.stderr);
+    assert.match(res.stderr, /git show [0-9a-f]+:scripts\/ci\/node-key-reviewed\.txt exited 128[\s\S]*does not exist[\s\S]*nothing was written/);
+    untouched(r, before, 'show lies');
+  } finally { r.rm(); g.rm(); }
+});
+test('test-gaps-44: git show fails for another reason while cat-file says the blob is missing → exit 1, nothing written', () => {
+  const r = repo();
+  const g = lyingGit('[ "$1" = show ] && { echo "fatal: injected read error" >&2; exit 128; }\n[ "$1" = cat-file ] && exit 1');
+  try {
+    const before = conflictedRepin(r);
+    const res = runTool(r, [], g.env);
+    assert.equal(res.status, 1, res.stdout + res.stderr);
+    assert.match(res.stderr, /injected read error[\s\S]*nothing was written/);
+    untouched(r, before, 'show fails, cat-file lies');
+  } finally { r.rm(); g.rm(); }
+});
+test('test-gaps-44: --base names a commit that does not resolve, git show says "does not exist" → exit 1 (the commit half of the guard)', () => {
+  const r = repo();
+  const g = lyingGit(`for a in "$@"; do case "$a" in no-such-base-44:*) echo "fatal: path '${RV}' does not exist in 'no-such-base-44'" >&2; exit 128;; esac; done`);
+  try {
+    const before = conflictedRepin(r);
+    const res = runTool(r, ['--main', 'main', '--pr', 'HEAD', '--base', 'no-such-base-44'], g.env);
+    assert.equal(res.status, 1, res.stdout + res.stderr);
+    assert.match(res.stderr, /git show no-such-base-44:scripts\/ci\/node-key-reviewed\.txt exited 128[\s\S]*nothing was written/);
+    untouched(r, before, 'unresolvable --base');
+  } finally { r.rm(); g.rm(); }
 });
