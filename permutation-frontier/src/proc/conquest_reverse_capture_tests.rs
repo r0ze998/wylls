@@ -447,7 +447,11 @@ fn capture_resets_and_recapture_restores_administration_caps() {
     let out = f.run(false);
     let hd1 = out.accounts[2].data();
     assert_eq!(Ro(hd1).u8(H::FACTION).unwrap(), captor);
-    assert_eq!(caps(hd1), vec![cap; RESOURCES_N], "captured: the tier's caps");
+    assert_eq!(
+        caps(hd1),
+        vec![cap; RESOURCES_N],
+        "captured: the tier's caps"
+    );
     assert_eq!(hold::read_holding(hd1).unwrap().research, 0);
     // (the mask bytes are the owner's still: no capture path writes them)
     assert_eq!(
@@ -467,7 +471,11 @@ fn capture_resets_and_recapture_restores_administration_caps() {
     let out = g.run(false);
     let hd2 = out.accounts[2].data();
     assert_eq!(Ro(hd2).u8(H::FACTION).unwrap(), captor);
-    assert_eq!(caps(hd2), vec![cap_admin; RESOURCES_N], "retaken: 1.1× again");
+    assert_eq!(
+        caps(hd2),
+        vec![cap_admin; RESOURCES_N],
+        "retaken: 1.1× again"
+    );
     assert_eq!(hold::read_holding(hd2).unwrap().research, writing | admin);
     // 3) no administration on either side (every V1 village; a writing-only
     //    village; a village with another nation's administration mask):
@@ -483,7 +491,11 @@ fn capture_resets_and_recapture_restores_administration_caps() {
             set_caps(hd, cap * 3);
         });
         let out = h.run(false);
-        assert_eq!(caps(out.accounts[2].data()), vec![cap * 3; RESOURCES_N], "{m:?}");
+        assert_eq!(
+            caps(out.accounts[2].data()),
+            vec![cap * 3; RESOURCES_N],
+            "{m:?}"
+        );
     }
     // and the untouched fixture (mask 0) keeps its own caps
     let out = base.run(false);
