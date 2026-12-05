@@ -1105,6 +1105,29 @@ pub mod research {
             );
         }
 
+        /// era23-impl (Q-ERA-1 (c), Q-ERA-4 (b)): after the V1 → V2 switch an
+        /// era-2 tech settles at 8,000 (discounted 6,400 by one knower); under
+        /// V1 the same records never settle it (era 2 closed).
+        #[test]
+        fn under_v2_an_era_two_tech_settles_at_its_world_four_cost() {
+            let mut v = view();
+            v.world.as_mut().unwrap().era = 2;
+            let n = v.nations[3].as_mut().unwrap();
+            n.known = 1; // agriculture: writing's prerequisite
+            n.pledged[4] = 6_400;
+            assert!(plan(&v, 6).is_empty(), "V1: era 2 closed");
+            v.world.as_mut().unwrap().rule = ResearchRule::V2;
+            assert!(plan(&v, 6).is_empty(), "V2: 6,400 < 8,000");
+            v.world.as_mut().unwrap().known_by[4] = 1; // nation 0 knows writing → 6,400
+            assert_eq!(
+                plan(&v, 6),
+                vec![Step::Settle {
+                    faction: 3,
+                    tech: 4
+                }]
+            );
+        }
+
         #[test]
         fn a_village_already_carrying_its_nations_techs_is_left_alone() {
             let mut v = view();
