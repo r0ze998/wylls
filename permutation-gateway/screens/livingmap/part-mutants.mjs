@@ -9,7 +9,7 @@
 //
 //   node permutation-gateway/screens/livingmap/part-mutants.mjs [--parts=budget,room] [--kinds=operator,field] [--pool=6]
 //        [--not-held] [--differ[=<trials, 3000>]] [--differ-all] [--list] [--json=<file>] [--work=<folder>]
-//        [--tests=<test file>,…] [--also=<file>,…]
+//        [--tests=<test file>,…] [--also=<file>,…] [--again=<an earlier run's json>]
 //
 //   --parts     which parts (the table PARTS below; all of them where it is not said)
 //   --kinds     which kinds of rewrite: operator (< ↔ <=, === ↔ !==, && ↔ ||, + ↔ − …), unary (a ! or a − left out),
@@ -27,6 +27,11 @@
 //   --list      the rewrites, and nothing is run
 //   --tests     more files run for every part (a test, or a tool that ends with another code than 0 when it differs);
 //   --also      files whose import closures such a file reads by a path it works out (copied too)
+//   --again     only the rewrites an earlier run (its --json) found NOT HELD or TIMEOUT, of the parts asked for: after
+//               tests were added, which of them the tests catch now. (A rewrite the tests caught then is caught still
+//               as long as no test was taken away or loosened: that is the caller's to say.) Each is found again by
+//               where it stands in the part and what it puts there; where a part's module has changed since, they are
+//               not all found, and it ends with 2: run that part whole
 //
 // A rewrite is CAUGHT when a test that reads the part fails; NOT HELD when every one passes; TIMEOUT when a run did
 // not end in 25 s (told apart: a test that hangs has not asserted anything); INVALID when the rewritten file is no
@@ -61,7 +66,7 @@ const DEALT = ['budget', 'ledger', 'room', 'carts', 'workshop', 'sound', 'actors
 
 const flags = process.argv.slice(2);
 const flag = name => flags.find(f => f.startsWith(`--${name}=`))?.slice(name.length + 3) ?? null;
-const known = ['parts', 'kinds', 'pool', 'json', 'work', 'tests', 'also', 'differ'];
+const known = ['parts', 'kinds', 'pool', 'json', 'work', 'tests', 'also', 'differ', 'again'];
 const unknown = flags.filter(f => !['--not-held', '--list', '--differ', '--differ-all'].includes(f) && !known.some(k => f.startsWith(`--${k}=`)));
 const DIFFER = 'permutation-gateway/screens/livingmap/part-differ.mjs', DIFFER_ALL = flags.includes('--differ-all');
 const TRIALS = DIFFER_ALL || flags.includes('--differ') || flag('differ') !== null ? Math.max(1, Math.floor(Number(flag('differ') ?? 3000)) || 3000) : 0;
@@ -123,6 +128,24 @@ const jobs = [];
 for (const p of parts) {
   const rel = `${LIVING}/${fileOf(p)}`;
   for (const m of rewritesOf(rel, readFileSync(path.join(root, rel), 'utf8'))) if (!KINDS || KINDS.includes(m.kind)) jobs.push({ ...m, part: p });
+}
+if (flag('again')) {
+  // (an earlier run's rewrites that no test caught, found again among this run's by part, place, kind and what they put)
+  let before;
+  try { before = JSON.parse(readFileSync(path.resolve(flag('again')), 'utf8')); } catch (e) { console.error(`part-mutants: --again: ${e.message}`); process.exit(2); }
+  const keyOf = r => `${r.part}|${r.start}|${r.kind}|${r.was}|${r.to}`;
+  const untried = parts.filter(p => !(Array.isArray(before) && before.some(r => r?.part === p)));
+  if (untried.length) { console.error(`part-mutants: --again: the earlier run did not try ${untried.join(', ')}: run ${untried.length > 1 ? 'those parts' : 'that part'} whole, or leave ${untried.length > 1 ? 'them' : 'it'} out`); process.exit(2); }
+  const asked = before.filter(r => parts.includes(r?.part) && (r.verdict === 'NOT HELD' || r.verdict === 'TIMEOUT') && (!KINDS || KINDS.includes(r.kind)));
+  const wanted = new Set(asked.map(keyOf)), found = new Map();
+  for (const j of jobs) { const k = keyOf({ ...j, to: j.replacement.slice(0, 80) }); if (wanted.has(k) && !found.has(k)) found.set(k, j); }
+  if (found.size !== wanted.size) {
+    const lost = [...wanted].filter(k => !found.has(k));
+    console.error(`part-mutants: --again: ${lost.length} of the ${wanted.size} earlier rewrites are not found in the parts as they stand (${[...new Set(lost.map(k => k.split('|')[0]))].join(', ')} changed since): run those parts whole`);
+    process.exit(2);
+  }
+  jobs.length = 0; jobs.push(...found.values());
+  console.error(`part-mutants: --again: the ${jobs.length} rewrites of ${parts.join(', ')} that the earlier run found not held or not ending; that run's other counts stand`);
 }
 const told = j => `${fileOf(j.part)}:${j.line}  ${j.kind.padEnd(9)}  ${j.was}  →  ${j.replacement.slice(0, 60) || '(left out)'}`;
 if (flags.includes('--list')) { for (const j of jobs) console.log(told(j)); console.log(`${jobs.length} rewrites`); process.exit(0); }
