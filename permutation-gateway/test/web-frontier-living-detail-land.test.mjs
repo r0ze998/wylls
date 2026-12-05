@@ -9,7 +9,7 @@ import { CALM, CELL, CLEAR, CRISP, DRIFT, FLOWERS, INSET, KINDS, LAND_OWNS_LOW, 
 import { ANNEX_YARD, BAY, FURNITURE, MIN_PITCH, STRUCTURE_FROM, TIERS, TOWN_DETAIL, YARD, baysOf, tierOf } from '../../permutation-server/web/frontier/living/detail/town.mjs';
 import { FLATTEN } from '../../permutation-server/web/map.mjs';
 import { VILLAGE } from '../../permutation-server/web/frontier/map/village.mjs';
-import { fieldPlan, paintFields } from '../../permutation-server/web/frontier/map/landuse.mjs';
+import { fieldPlan, paintFields, paintMine, paintQuarry, paintTimber } from '../../permutation-server/web/frontier/map/landuse.mjs';
 
 const tile = (q, r, name, more = {}) => ({ q, r, x: 300 + q * 76 + r * 38, y: 200 + r * 50, name, lv: 3, ...more });
 /**
@@ -630,6 +630,49 @@ test('the fields are drawn more finely from the plan the map paints them from, a
   // and fade where the field does
   assert.equal(fieldFade(0), 1); assert.equal(fieldFade(0.44), 1); assert.equal(fieldFade(0.8), 0); assert.equal(fieldFade(1.2), 0);
   assert.ok(fieldFade(0.62) > 0.4 && fieldFade(0.62) < 0.6);
+});
+
+test('a worked tile\'s detail never hides the map\'s own picture of it: a mine\'s bank lies under the map\'s mine, drawn again whole and at its place, and a nearer look\'s picture of a yard of logs, a quarry or a mine starts with the map\'s own', () => {
+  // (a recorder that also keeps each call with what it was given, objects as such, and draws curves)
+  const keeping = (more = {}) => {
+    const g = Object.assign(recorder(), more), seen = [];
+    for (const [k, v] of Object.entries(g)) {
+      if (typeof v !== 'function' || k.startsWith('create') || k === 'getTransform') continue;
+      g[k] = (...a) => { seen.push(JSON.stringify([k, ...a.map(x => (x && typeof x === 'object' ? 'object' : x))])); return v(...a); };
+    }
+    g.bezierCurveTo = (...a) => { seen.push(JSON.stringify(['bezierCurveTo', ...a])); };
+    return { g, seen };
+  };
+  const runAt = (all, part, from = 0) => { for (let i = from; i + part.length <= all.length; i++) if (part.every((s, k) => all[i + k] === s)) return i; return -1; };
+  const lastRun = (all, part) => { let at = -1; for (let i = runAt(all, part); i >= 0; i = runAt(all, part, i + 1)) at = i; return at; };
+  const curves = seen => seen.reduce((at, s, i) => (s.startsWith('["bezierCurveTo"') ? i : at), -1);
+  const had = globalThis.OffscreenCanvas;
+  globalThis.OffscreenCanvas = class { constructor(w, h) { this.width = w; this.height = h; Object.assign(this, keeping()); } getContext() { return this.g; } };
+  try {
+    const t = tile(2, -3, 'hills'), seed = 91, useOf = kind => new Map([['p', { list: [{ t, kind, seed }] }]]);
+    const own = paint => { const k = keeping(); paint(k.g, t.x, t.y, seed); return k.seen; };
+    const mine = own(paintMine);
+    assert.ok(mine.length > 20);
+    // the first pass (into a province's bitmap, which has the map's mine on it already): the bank behind the frame,
+    // then the map's mine once more, whole and at its place, over the bank
+    const first = keeping({ canvas: { width: 4000, height: 3000 }, getTransform: () => ({ a: 2, b: 0, c: 0, d: 2, e: 0, f: 0 }) });
+    landDetail(first.g, [t], { nameAt: () => 'hills', use: useOf('mine') });
+    const bank = curves(first.seen);
+    assert.ok(bank >= 0, 'a bank');
+    assert.ok(runAt(first.seen, mine, bank) > bank, 'the map\'s mine over the bank');
+    // the second pass: the tile's own picture at the fineness it is shown at starts with the map's own picture (what
+    // a nearer look expects lies on it), and a mine's has the map's mine again over the bank
+    const top = () => { const drawn = []; return { drawn, canvas: { width: 1200, height: 800 }, getTransform: () => ({ a: 4.4, b: 0, c: 0, d: 4.4, e: 600 - t.x * 4.4, f: 400 - t.y * 4.4 }), save() {}, restore() {}, setTransform() {}, drawImage: (...a) => drawn.push(a) }; };
+    for (const [kind, paint] of [['timber', paintTimber], ['quarry', paintQuarry], ['mine', paintMine]]) {
+      const c = top();
+      assert.equal(landOver(c, [t], { made: 2, use: useOf(kind) }), 1, kind);
+      const { seen } = c.drawn[0][0], its = own(paint);
+      assert.equal(runAt(seen, its), 1, `${kind}: the map's own picture first, once the fineness is set`);
+      if (kind === 'mine') assert.ok(curves(seen) > 0 && lastRun(seen, its) > curves(seen), 'and the map\'s mine again over the bank');
+    }
+  } finally {
+    if (had === undefined) delete globalThis.OffscreenCanvas; else globalThis.OffscreenCanvas = had;
+  }
 });
 
 test('a building is drawn more finely the larger it is, and never with a texture finer than three pixels', () => {
