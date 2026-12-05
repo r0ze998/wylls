@@ -792,8 +792,7 @@ changes (`demo/src/bgmhud.mjs`):
 - **Nothing is loaded until you touch the page.** Browsers do not play sound before a first press or key, so the page
   fetches no music before it, and nothing while the music is off. After it, the page fetches the one piece it needs
   (about 1–3 MB) and streams it; a new piece is fetched only when the moment changes. The whole pack is 12 files,
-  27 MB; three of them (`exploration`, `diplomacy`, `night_ambient`) are in the pack but never played: the
-  demo has no moment for them yet.
+  27 MB; one of them (`night_ambient`) is in the pack but never played: the demo has no day and night.
 - **Loudness.** Each piece is played at a level set from its measured loudness (calm pieces lower, war louder, the
   result loudest), never boosted.
 
@@ -801,7 +800,10 @@ changes (`demo/src/bgmhud.mjs`):
   lists the science and economy paths: each tech a nation learns (marked "first in the world" when it was), your caravans
   delivered to your great work or taken, and rival caravans your hosts took. Music: while your caravan is on the road you
   hear the caravan theme; while you lead in science (or for about 5 turns after you contribute) the research theme (war
-  and siege beds still come first; none after the result). Before you join, the bell rings and the dial swings each
+  and siege beds still come first; none after the result). Since items-21-24: while your nation holds the unexplored
+  marker you hear the exploration theme, and the diplomacy theme while the world council chose your nation at its last
+  meeting, while your aid caravan is on the road, or for about 5 turns after you vote, buy votes, counter-buy or make a
+  truce. Order when several apply: caravan, exploration, diplomacy, research. Before you join, the bell rings and the dial swings each
   turn, but the "Turn N / A new turn" banner does not cover the nations sheet.
 
 ## 7a. Keyboard and screen readers (a11y-audit #458, fix-loop54-kb #460)
@@ -856,9 +858,9 @@ Code: `permutation-server/web/frontier/app.mjs:5134`–`5138` (the keys), `hud/m
 `app.mjs:3885` (the number in the tooltip), `app.mjs:5114`–`5133` (Escape), `app.mjs:3194`–`3199` (the speaker's name),
 `app.mjs:4243` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3469`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:810` (`syncMotionClass`) and `frontier.css:878`,
-`permutation-gateway/demo/src/goalhud.mjs:2158`–`2238` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2277` (`revealInCard`), `goalhud.mjs:2297` (`resultClosedFocus`), `goalhud.mjs:2303` (`resultKeys`),
-`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:189` (`uprightFence`),
+`permutation-gateway/demo/src/goalhud.mjs:2168`–`2248` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2287` (`revealInCard`), `goalhud.mjs:2307` (`resultClosedFocus`), `goalhud.mjs:2313` (`resultKeys`),
+`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:197` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:944`–`953` (the drawer
 write that calls them).
 
