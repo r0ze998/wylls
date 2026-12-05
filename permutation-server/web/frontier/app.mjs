@@ -202,7 +202,7 @@ import * as feed from './hud/feed.mjs';
 import * as notify from './hud/notify.mjs';
 import * as calendar from './hud/calendar.mjs';
 import { ownLandView } from './flocalplay-territory.mjs';
-import { hostsIn } from './fland.mjs';
+import { hostsIn, holdingByRef } from './fland.mjs';
 import { said, worded, reworded } from './hud/words.mjs';
 import * as status from './hud/status.mjs';
 import * as title from './intro/title.mjs';
@@ -2834,6 +2834,9 @@ function updateForecast({ again = false } = {}) {
   const c = FS.compose;
   // (fix-loop22, LP22-4: the turn the march would be sent in — the arrival stamina is the chain's, read from it: hud/forecast.mjs arrivalStamina)
   if (c && Number.isInteger(FS.nowBell)) c.departBell = FS.nowBell;
+  // (fix-iron-forecast, Q-PK507-3 (a): the techs of the village the march leaves — the Holding the Depart names — so an iron
+  //  village's host is forecast at × 1.05 as the program deals it)
+  if (c) c.departTechs = holdingTechs(c.holding ? holdingByRef(FS.holdings, c.holding) : hud.activeHolding(FS), FS.citizen?.faction ?? c.host?.faction);
   const key = forecastKey(c);
   if (!key || !c.route || c.sending) return;
   if (fcRun && fcRun.c === c && fcRun.key === key && fcRun.dest === c.dest) return;
