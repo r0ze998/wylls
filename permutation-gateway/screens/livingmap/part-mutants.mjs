@@ -20,7 +20,8 @@
 //   --differ    every rewrite no test caught is also handed to part-differ.mjs: the part as it stands and the
 //               rewritten one are dealt the same inputs, some thousands of them, and what they give back is compared.
 //               `same`: no difference in those trials (a measure: the dealers are in part-differ.mjs); `differs`:
-//               the rewrite changes an answer, and no test says so — the first trial that shows it is printed
+//               the rewrite changes an answer, and no test says so — the first trial that shows it is printed. For
+//               the parts it deals for (DEALT below: not yet the modules of the detail)
 //   --differ-all  the rewrites the tests DID catch are handed to it too: how many of them it sees says how sharp
 //               its dealt inputs are
 //   --list      the rewrites, and nothing is run
@@ -43,12 +44,20 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 const LIVING = 'permutation-server/web/frontier/living', TESTS = 'permutation-gateway/test', GUARD = 'permutation-gateway/screens/codex/no-key-node.mjs';
 const test = n => `${TESTS}/web-frontier-living-${n}.test.mjs`;
 /**
- * Each part (a module of living/) and the tests that read it. (actors.mjs reads carts.mjs, and the carts' test asks
- * the cast too: each of the two is tried against both.)
+ * Each part (a module of living/ or of living/detail/) and the tests that read it. (actors.mjs reads carts.mjs, and
+ * the carts' test asks the cast too: each of the two is tried against both. A module of the detail is tried against
+ * every test that reads it, its own first: noise.mjs is read by all five through the others.)
  */
 const PARTS = {
   budget: ['budget'], ledger: ['ledger'], room: ['room'], carts: ['carts', 'actors'], workshop: ['workshop'], sound: ['sound'], actors: ['actors', 'carts'],
+  noise: ['detail', 'detail-land', 'detail-relief', 'flora', 'styles'], figure: ['detail'], ground: ['detail-land', 'flora', 'detail-relief'],
+  town: ['detail-land', 'styles'], styles: ['styles', 'detail-land'], relief: ['detail-relief', 'flora'], flora: ['flora'],
 };
+/** Where a part's module is in living/, where it is not `<part>.mjs`. */
+const PLACE = Object.fromEntries(['noise', 'figure', 'ground', 'town', 'styles', 'relief', 'flora'].map(p => [p, `detail/${p}`]));
+const fileOf = p => `${PLACE[p] ?? p}.mjs`;
+/** The parts part-differ.mjs deals inputs for (`--differ` asks it of these only). */
+const DEALT = ['budget', 'ledger', 'room', 'carts', 'workshop', 'sound', 'actors'];
 
 const flags = process.argv.slice(2);
 const flag = name => flags.find(f => f.startsWith(`--${name}=`))?.slice(name.length + 3) ?? null;
@@ -58,6 +67,7 @@ const DIFFER = 'permutation-gateway/screens/livingmap/part-differ.mjs', DIFFER_A
 const TRIALS = DIFFER_ALL || flags.includes('--differ') || flag('differ') !== null ? Math.max(1, Math.floor(Number(flag('differ') ?? 3000)) || 3000) : 0;
 const parts = flag('parts')?.split(',') ?? Object.keys(PARTS);
 if (unknown.length || parts.some(p => !PARTS[p])) { console.error(`part-mutants: ${unknown.length ? `not understood: ${unknown.join(' ')}` : `no such part: ${parts.filter(p => !PARTS[p]).join(', ')} (the parts: ${Object.keys(PARTS).join(', ')})`}`); process.exit(2); }
+if (TRIALS && parts.some(p => !DEALT.includes(p))) { console.error(`part-mutants: part-differ.mjs deals inputs for ${DEALT.join(', ')} only — not for ${parts.filter(p => !DEALT.includes(p)).join(', ')}: run those without --differ`); process.exit(2); }
 const POOL = Math.max(1, Number(flag('pool') ?? 6) || 6), KINDS = flag('kinds')?.split(',') ?? null, EXTRA = flag('tests')?.split(',') ?? [];
 
 let ts;
@@ -111,10 +121,10 @@ const parses = (rel, text) => !(ts.createSourceFile(rel, text, ts.ScriptTarget.L
 
 const jobs = [];
 for (const p of parts) {
-  const rel = `${LIVING}/${p}.mjs`;
+  const rel = `${LIVING}/${fileOf(p)}`;
   for (const m of rewritesOf(rel, readFileSync(path.join(root, rel), 'utf8'))) if (!KINDS || KINDS.includes(m.kind)) jobs.push({ ...m, part: p });
 }
-const told = j => `${j.part}.mjs:${j.line}  ${j.kind.padEnd(9)}  ${j.was}  →  ${j.replacement.slice(0, 60) || '(left out)'}`;
+const told = j => `${fileOf(j.part)}:${j.line}  ${j.kind.padEnd(9)}  ${j.was}  →  ${j.replacement.slice(0, 60) || '(left out)'}`;
 if (flags.includes('--list')) { for (const j of jobs) console.log(told(j)); console.log(`${jobs.length} rewrites`); process.exit(0); }
 
 // the files the tests read: the walk the key scan makes (relative specifiers, node_modules left out)
