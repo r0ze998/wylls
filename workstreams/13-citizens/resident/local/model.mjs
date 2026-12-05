@@ -49,9 +49,12 @@ const pathLine = p => {
   if (!p.live) return `- ${p.id} (${p.kind}): not live — ${p.why}`;
   const s = p.summary ?? {}, o = p.own;
   const own = !o ? '' : p.id === 'territory' ? ` · mine: captured ${o.captured ?? 0}, held long ${o.capturedLong ?? 0} of ${o.need}${Number.isInteger(o.turnsToNeed) ? `, need reached in ${o.turnsToNeed} turns` : ''}`
-    : p.id === 'science' ? ` · mine: ${o.known} known, ${o.worldFirsts} world firsts${o.nearest ? `, nearest ${o.nearest.tech} (${o.nearest.left} of ${o.nearest.cost} left${o.nearest.firstTaken ? ', first already taken' : ''})` : ''}` : ` · mine: ${JSON.stringify(o)}`;
-  const lead = s.leader ? ` · leader: nation ${s.leader.nation}${p.id === 'territory' ? ` (captured ${s.leader.captured}, held long ${s.leader.capturedLong})` : ` (${s.leader.worldFirsts} world firsts)`}` : ' · no leader yet';
-  return `- ${p.id} (${p.kind}): LIVE — ${s.goal ?? ''}${lead}${own}${s.openTechs ? ` · open techs: ${s.openTechs.join(', ')}` : ''}`;
+    : p.id === 'science' ? ` · mine: ${o.known} known, ${o.worldFirsts} world firsts${o.nearest ? `, nearest ${o.nearest.tech} (${o.nearest.left} of ${o.nearest.cost} left${o.nearest.firstTaken ? ', first already taken' : ''})` : ''}`
+    : p.id === 'exploration' ? ` · mine: ${o.founded ? 'founded' : o.holding ? `holding ${o.held} turns${Number.isInteger(o.turnsLeft) ? `, founded in ${o.turnsLeft}` : ''}` : 'not holding it'}` : ` · mine: ${JSON.stringify(o)}`;
+  const lead = s.leader ? ` · leader: nation ${s.leader.nation}${p.id === 'territory' ? ` (captured ${s.leader.captured}, held long ${s.leader.capturedLong})` : p.id === 'exploration' ? ` (holds it ${s.leader.held} turns)` : ` (${s.leader.worldFirsts} world firsts)`}` : ' · no leader yet';
+  // (Q-RECS-1 (3): the unexplored marker's place — watched only; the resident has no order for it)
+  const mark = p.id === 'exploration' ? (s.marker ? ` · marker at province ${s.marker.p},${s.marker.q} tile ${s.marker.tile} (ring ${s.marker.ring})${s.founded ? ` · founded by nation ${s.founded.nations.join('+')} at turn ${s.founded.bell}` : ''}` : ` · marker not posted yet${s.why ? ` (${s.why})` : ''}`) : '';
+  return `- ${p.id} (${p.kind}): LIVE — ${s.goal ?? ''}${lead}${own}${mark}${s.openTechs ? ` · open techs: ${s.openTechs.join(', ')}` : ''}`;
 };
 const warnLine = w => `- [${w.path}] ${w.kind}${Object.entries(w).filter(([k]) => !['path', 'kind'].includes(k)).map(([k, v]) => ` ${k}=${JSON.stringify(v)}`).join('')}`;
 

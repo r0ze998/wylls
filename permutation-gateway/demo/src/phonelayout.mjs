@@ -13,10 +13,18 @@
 //            'c'  notices go under the card, and the open card is kept short enough that a notice fits above the
 //                 bottom plate (the card scrolls inside)
 //            whichever is chosen, a notice is never left behind the plate, the village/host card or an open drawer: if
-//            it would be, it is lifted to fit, over the goal card if need be (that part is not a choice) — except on a
+//            it would be, it is lifted to fit, over the goal card if need be (that part is not a choice) — except with an
+//            open drawer on an upright phone (fix-lp59-upright, Q-LP59-1 (a)): a notice that would pass the drawer's top
+//            lies under the card and under the drawer's head row (its title and ×), over the top of its content, cut above
+//            the tabs and scrolling inside — never over the race line or Show/Fold; with the drawer closed and the goal
+//            card open on an upright phone (fix-vfl59, Q-VFL59-1 (a)): a column too tall for the room down to the plate
+//            begins under the card, is cut above the plate and scrolls inside, never over the race line or Fold — and the
+//            same with the card folded (fix-vfl59v, Q-VFL59V-1 (a)): never over its header or Show; and on a
 //            phone held sideways (fix-landscape-notice, Q-FLN-1 (a)): with the sheet layout (667x375) the notice lies over
 //            the resting sheet's top under the card, with the wide layout (844x390 …) it begins under the card and the
-//            column scrolls inside above the screen's foot; neither goes back over the card's race line or Show
+//            column scrolls inside above the screen's foot; neither goes back over the card's race line or Show (fix-loop59:
+//            on the sheet layout too a column too tall for the room down to the tabs is cut there and scrolls inside, z
+//            above the sheet's)
 //   march    'a'  the host card's March on a phone puts the cards away and leaves the map to press, with a strip at the
 //                 top ("Press the destination tile" · World chart · Back)
 //            'b'  the March card lists the rival flag castles with "March here" (one press opens the order with that
@@ -400,9 +408,18 @@ export const sheetMeets = (top, h, t, b) => h > 0 && top < b + 6 && top + h > t;
 export const sheetNoticeMargin = (top, h, c, headB, foot) => {
   const under = Math.max(c ? c.b : 0, headB || 0);
   let mt = under > 0 && top < under + 6 ? Math.ceil(under + 6 - top) : 0;
-  if (h > 0 && top + mt + h > foot) mt = Math.max(8 - top, Math.floor(foot - h - top));
+  // (fix-loop59, loop-play59 BREAK-1: a tall grouped "This turn" notice, 180–238 px, was lifted 26–84 px back over the race
+  //  line. Lifted toward the foot only as far as under the card / the drawer's head row; past that the column is cut at the
+  //  foot and scrolls inside: sheetNoticeCap)
+  if (h > 0 && top + mt + h > foot) mt = Math.max(under > 0 ? Math.ceil(under + 6 - top) : 8 - top, Math.floor(foot - h - top));
   return mt;
 };
+/**
+ * (fix-loop59, loop-play59 BREAK-1) The notices' max-height on a phone held sideways with the sheet layout, once moved by
+ * `mt`: cut at `foot` (the tabs, the village/host card) when the column (`top` without the margin, `h` its whole height)
+ * would pass it, else 0 (no cut). At least 40 px. The wide layout's wideNoticeCap. Pure.
+ */
+export const sheetNoticeCap = (top, mt, h, foot) => (h > 0 && top + mt + h > foot ? Math.max(40, Math.floor(foot - top - mt)) : 0);
 /** (fix-landscape-notice) A phone held sideways with the sheet layout (SIDE_SHEET), after "Continue sideways anyway". */
 export const sideSheet = (doc = globalThis.document) => !!globalThis.matchMedia?.(SIDE_SHEET).matches && !!doc.body?.classList.contains('dpl-sideways-ok');
 export function placeNotices(card, doc = globalThis.document) {
@@ -425,14 +442,30 @@ export function placeNotices(card, doc = globalThis.document) {
   holdNotices(feed, !!doc.getElementById('mc-title'));
   const up = card.getClientRects().length > 0 && !card.hidden && !card.classList.contains('dg-off');
   const open = up && !card.classList.contains('folded') && !(card.classList.contains('dg-short') && !card.classList.contains('dg-forced')) && !card.classList.contains('dg-auto-fold');
-  capFeed(feed, 0);
   const notices = feed.childElementCount > 0;
+  // (fix-loop59: sideways with the sheet layout a tall column is cut and scrolls inside — not uncut here each pass, which
+  //  would throw its scroll back to the top; its whole height is read from scrollHeight instead)
+  // (fix-lp59-upright, Q-LP59-1 (a): an upright phone with the drawer open takes the same rule — `upDrawer`)
+  const drawer = doc.getElementById('panel')?.dataset.drawer === 'open';
+  const side = sideSheet(doc), upright = !side && !globalThis.matchMedia?.(SIDEWAYS).matches, upDrawer = choice !== 'b' && notices && drawer && upright;
+  // (fix-vfl59, Q-VFL59-1 (a), r0ze 2026-12-04 21:13: upright with the drawer closed and the goal card open, the same rule
+  //  again — `upCard`: a column too tall for the room between the card and the plate starts under the card, is cut above the
+  //  plate and scrolls inside, instead of being lifted over the race line and Fold)
+  // (fix-vfl59v, Q-VFL59V-1 (a) — owner r0ze 2026-12-05 01:27: the FOLDED card too — its header and Show; a tall column was
+  //  lifted over the whole folded card at 375x667. `up`, not `open`: the column begins under the folded header instead)
+  const upCard = choice !== 'b' && notices && !drawer && upright && up;
+  const sheet = choice !== 'b' && notices && (side || upDrawer || upCard);
+  if (!sheet) capFeed(feed, 0);
   const foot = footTop(doc);
   // (c) the open card ends where one notice still fits above the foot (it scrolls inside)
-  const drawer = doc.getElementById('panel')?.dataset.drawer === 'open';
   if (choice === 'c' && open && !drawer) {
-    const reserve = Math.max(84, notices ? feed.getBoundingClientRect().height : 0);
-    const cap = Math.max(90, Math.floor(foot - card.getBoundingClientRect().top - 6 - reserve - 6));
+    // (fix-vfl59: a cut column's whole height, as before it was cut — the card is sized as it was)
+    const reserve = Math.max(84, notices ? (upCard ? Math.max(feed.getBoundingClientRect().height, feed.scrollHeight) : feed.getBoundingClientRect().height) : 0);
+    // (fix-vfl59, Q-VFL59-1 (a): with `upCard` the notices scroll inside, so the card keeps its whole race line — at 375x667
+    //  the 90-px floor cut a two-line race line's second line, "You: …")
+    const race = upCard ? card.querySelector('.dg-race') : null, ct = card.getBoundingClientRect().top;
+    const floor = race?.getClientRects().length ? Math.max(90, Math.ceil(race.getBoundingClientRect().bottom - ct + card.scrollTop + 2)) : 90;
+    const cap = Math.max(floor, Math.floor(foot - ct - 6 - reserve - 6));
     const v = `${cap}px`;
     if (card.style.getPropertyValue('--dpl-cap') !== v) card.style.setProperty('--dpl-cap', v);
     card.classList.add('dpl-cap');
@@ -449,7 +482,7 @@ export function placeNotices(card, doc = globalThis.document) {
     if (!notices && st.auto === card && card.classList.contains('folded')) { card.classList.remove('folded'); st.auto = null; }
   }
   // the notices move under the card (a, c; b: they lie over it) ... but never past the foot
-  const had = parseFloat(feed.style.marginTop) || 0, top = feed.getBoundingClientRect().top - had, h = notices ? feed.getBoundingClientRect().height : 0;
+  const had = parseFloat(feed.style.marginTop) || 0, top = feed.getBoundingClientRect().top - had, h = notices ? Math.max(feed.getBoundingClientRect().height, sheet ? feed.scrollHeight : 0) : 0;
   const cr = up && notices ? card.getBoundingClientRect() : null;
   let mt = choice !== 'b' && cr && top < cr.bottom + 6 && top > cr.top - 60 ? Math.ceil(cr.bottom + 6 - top) : 0;
   // (fix-loop35, loop-play35 BREAK-2: lifted UP when it must be — over the goal card, never above the screen's top 8 px;
@@ -462,19 +495,32 @@ export function placeNotices(card, doc = globalThis.document) {
   //  foot; the wide layout's own rule, notices begin under the card (wideNoticeMargin). Q-FLN-1 (a), recommended)
   //  With the drawer open there (half up, 146 px, the card folded to its header at 98–129) a notice that would meet the card
   //  goes under the card and under the drawer's head row (its title and ×), over the drawer's content.
-  const sheet = choice !== 'b' && notices && sideSheet(doc);
   const headB = sheet && drawer ? Math.max(0, ...[...doc.querySelectorAll('#panel .panel-head, #panel [data-act="drawer-close"]')].filter(shown).map(e => e.getBoundingClientRect().bottom)) : 0;
+  // (fix-lp59-upright, Q-LP59-1 (a), r0ze 2026-12-04 17:59: upright — 390x844, 375x667 — with the village / host drawer half
+  //  open, a long notice that did not fit between the auto-folded card's foot and the drawer was lifted here over the card's
+  //  race line and "Show" (loop-play59: d 30/1,423 samples, f 34/1,060, k5 18 + 9 on Fold). As sideways (Q-FLN-1 (a)): one
+  //  that would pass the drawer's top goes under the card and under the drawer's head row (title, ×), over the top of its
+  //  content, cut above the tabs / the hand bar and scrolling inside; nothing is held, so an attack warning is not delayed)
+  const crosses = notices && top + mt + h > foot;
   if (notices && top + mt + h > foot) mt = Math.max(8 - top, Math.floor(foot - h - top));
-  const overSheet = sheet && (!drawer || (!!cr && sheetMeets(top + mt, h, cr.top, cr.bottom)));
-  if (overSheet) mt = sheetNoticeMargin(top, h, cr && { t: cr.top, b: cr.bottom }, headB, footTop(doc, false));
+  // (fix-vfl59, Q-VFL59-1 (a): `upCard` — the column stops above the plate itself, `foot`, not over its top)
+  const overSheet = upDrawer || upCard ? crosses : sheet && (!drawer || (!!cr && sheetMeets(top + mt, h, cr.top, cr.bottom)));
+  let cap = 0;
+  if (overSheet) { const sf = upCard ? foot : footTop(doc, false); mt = sheetNoticeMargin(top, h, cr && { t: cr.top, b: cr.bottom }, headB, sf); cap = sheetNoticeCap(top, mt, h, sf); }
+  if (sheet) capFeed(feed, cap);
   const v = mt ? `${mt}px` : '';
   if (feed.style.marginTop !== v) feed.style.marginTop = v;
+  const hs = cap ? Math.min(h, cap) : h;
   // over the goal card wherever the two meet (b always; a and c when lifted to fit)
-  const over = !!cr && top + mt < cr.bottom && top + mt + h > cr.top;
+  const over = !!cr && top + mt < cr.bottom && top + mt + hs > cr.top;
   // (fix-landscape-notice: over the resting sheet where it meets it — the sheet stands over the feed otherwise)
-  const pr = overSheet && notices && !over ? doc.getElementById('panel')?.getBoundingClientRect() : null;
-  const onSheet = !!pr && pr.height > 0 && top + mt + h > pr.top;
-  const z = over ? String((parseInt(getComputedStyle(card).zIndex, 10) || 21) + 1) : onSheet ? String((parseInt(getComputedStyle(doc.getElementById('panel')).zIndex, 10) || 22) + 1) : '';
+  // (fix-loop59, loop-play59 BREAK-1: one that also met the card took the card's z + 1 = 22 = the sheet's own z and sank
+  //  under the sheet by DOM order — its text, View and × hidden. Over the sheet it is always strictly above the sheet)
+  const pr = overSheet && notices ? doc.getElementById('panel')?.getBoundingClientRect() : null;
+  const onSheet = !!pr && pr.height > 0 && top + mt + hs > pr.top;
+  const zc = over ? (parseInt(getComputedStyle(card).zIndex, 10) || 21) + 1 : 0;
+  const zs = onSheet ? (parseInt(getComputedStyle(doc.getElementById('panel')).zIndex, 10) || 22) + 1 : 0;
+  const z = zc || zs ? String(Math.max(zc, zs)) : '';
   if (feed.style.zIndex !== z) feed.style.zIndex = z;
 }
 
