@@ -2172,6 +2172,12 @@ const begun = (g, p) => (p.path === 'territory' ? p.k > 0 : p.path === 'science'
 /** (recs-race Q-LP50-1 (a)) Two rivals "about equally close": within this many turns of each other. */
 export const RACE_TIE = 2;
 /**
+ * (fix-lp63, owner Q-LP63-1 (a)) The paths on which the player's own reached goal shows the count only when a rival
+ * reached the same goal at an earlier turn (raceModel `you.late`). Science only: the seeded search (fix-lp63 report)
+ * found the false "being confirmed" there alone.
+ */
+export const LATE_PATHS = new Set(['science']);
+/**
  * A path's ranking turn, or null: `rank` (fix-loop52: the unfloored judge's turn, when the path has one), else `left`, else
  * `due` (#392), else — a science rival whose count is not shown (fix-race-sci) — `soon`, the fewest turns it may need.
  */
@@ -2250,7 +2256,16 @@ export function raceModel(g) {
   const lost = mine.length ? null : lostOwnPath(g);
   // (fix-429: with no rival on any path yet the line says the player's own path alone; null only with neither)
   if (!rival && !mine.length && !lost) return null;
-  return { rival, you: mine[0] ?? null, ...(lost ? { lost } : {}) };
+  // (fix-lp63, owner Q-LP63-1 (a), inbox 2026-12-05-2228) the player's own path reached, but a rival reached the same
+  //  turn-ordered goal at an EARLIER turn: the judge takes the earliest turn (demowin.mjs firstWin; Q-VP436-1 (b) for
+  //  science learn bells), so the player does not share it — its half shows the count only, no "being confirmed", no
+  //  reason. Loop-play63 k6: Ember's 3rd tech at 152, the player's at 153 — "You: science 3/3, being confirmed", the
+  //  result Ember alone. The mirror of fix-loop49 (a rival reaching after the player is not named).
+  let you = mine[0] ?? null;
+  if (you && you.left === 0 && ownAt !== null && LATE_PATHS.has(you.path)) {
+    for (let n = 0; n < nations; n++) if (n !== g.player && (reachTurnOf(g, n, you.path) ?? Infinity) < ownAt) { you = { ...you, late: true }; break; }
+  }
+  return { rival, you, ...(lost ? { lost } : {}) };
 }
 /**
  * (recs-race, owner Q-LP54-2 (b), inbox 2026-12-03-1756) The path the player lost — its count dropped to 0 after it was
@@ -2273,7 +2288,7 @@ export function lostOwnPath(g) {
 /** The race line's words. Pure. */
 export function raceLine(r, t = T()) {
   if (!r) return '';
-  const you = r.you ? t.raceYou(raceWords(r.you, t, true), r.you.left) : r.lost ? t.raceLost(r.lost) : t.raceNone;
+  const you = r.you ? t.raceYou(raceWords(r.you, t, true), r.you.late ? null : r.you.left) : r.lost ? t.raceLost(r.lost) : t.raceNone;
   return r.rival ? `${rivalWords(r.rival, t)} · ${you}` : you;
 }
 /** (recs-race) The rival's half of the race line. Pure. */
