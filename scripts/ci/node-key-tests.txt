@@ -440,6 +440,7 @@ workstreams/01-national-strategy/test/coop.send.test.mjs
 workstreams/01-national-strategy/test/coop.test.mjs
 workstreams/01-national-strategy/test/coop.ws15.test.mjs
 workstreams/03-composability/mcp/test/capability-command-message.test.mjs
+workstreams/03-composability/mcp/test/claude-bridge-act.test.mjs
 workstreams/03-composability/mcp/test/context-atomic.test.mjs
 workstreams/03-composability/mcp/test/coop-read-adapter.test.mjs
 workstreams/03-composability/mcp/test/coop-read-integration.test.mjs
