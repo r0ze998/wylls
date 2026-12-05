@@ -18,8 +18,9 @@
 //   a crown   from 44 px   leaf in the light on each round's upper left, leaf in the shade on its lower right
 //             from 70 px   rounds of leaf on the crown's rim, so its outline is not a few circles; flecks of leaf
 //
-// Tone, not line. Everything here is a plane or a soft patch that fades at its own edge, in the piece's own colours,
-// lit from the upper left: a plane that ends where it meets another gives the eye an edge without a stroke. (Strokes
+// Tone, not line. Everything on a peak, a massif and a crown is a plane or a soft patch that fades at its own edge, in
+// the piece's own colours, lit from the upper left: a plane that ends where it meets another gives the eye an edge
+// without a stroke. A fir's needles are the one stroke here, each a short dab of tone along its bough. (Strokes
 // were drawn first — lines down the spurs, arcs round the leaves, boughs from stem to hem — and the independent check
 // read them as scratches on the rock, as a crown that had lost its roundness, as firs folded flat.)
 // Nothing here stands for a record; a mountain and a wood are the land's.

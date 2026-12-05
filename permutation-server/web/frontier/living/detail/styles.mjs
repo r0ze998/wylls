@@ -210,13 +210,16 @@ export function toned(c, k) {
   return `rgb(${v.map((x, i) => Math.round(x + (to[i] - x) * t)).join(',')})`;
 }
 const kept = new WeakMap();
-/** A palette (a roof's, a wall's) a step of tone off, kept by the palette and the step: `step` −2 … 2. */
+/** A palette (a roof's, a wall's) a step of tone off, kept by the palette, the step and how much a step is: `step` −2 … 2, `each` a step's share. */
+// (kept under the share too: a roof's step is twice a wall's, and kept under the step alone, one palette given as
+// both would be toned by whichever was asked for first)
 function palette(of, step, each) {
   if (!of || !step) return of;
   let by = kept.get(of);
   if (!by) kept.set(of, (by = new Map()));
-  if (!by.has(step)) by.set(step, Object.freeze(Object.fromEntries(Object.entries(of).map(([key, c]) => [key, toned(c, each * step * (key === 'line' || key === 'deep' || key === 'dark' ? 0.4 : 1))]))));
-  return by.get(step);
+  const at = `${step} ${each}`;
+  if (!by.has(at)) by.set(at, Object.freeze(Object.fromEntries(Object.entries(of).map(([key, c]) => [key, toned(c, each * step * (key === 'line' || key === 'deep' || key === 'dark' ? 0.4 : 1))]))));
+  return by.get(at);
 }
 const stepOf = (tone) => Math.max(-2, Math.min(2, Math.round(tone * 2)));
 

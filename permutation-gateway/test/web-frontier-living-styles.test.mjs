@@ -120,6 +120,22 @@ test('outside a village nothing is re-shaped; inside, a house is its own, the ha
     for (let i = 0; i < 40; i++) { const gx = -0.7 + i * 0.035, o = { ...house, gx, gy: 0.1 }; if (hasLeanTo(o)) assert.ok(gx >= HOUSES.shedFrom, `a lean-to at gx ${gx.toFixed(2)}`); }
     assert.ok([0.3, 0.36, 0.44, 0.5, 0.56, 0.62, 0.7].some(gx => hasLeanTo({ ...house, gx, gy: 0.1 })), 'some house has one');
   } finally { end(); }
+  // a house's roof is a step of half HOUSES.tone off its nation's, its wall a step of a quarter the other way, each
+  // toned by its own share whichever house asked first — a palette given as a roof and as a wall too
+  begin({ tier: 1, faction: 0, look: 1, walls: false });
+  try {
+    const P = Object.freeze({ mid: '#806040', lit: '#c0a070', line: '#302010' }), steps = new Set();
+    for (let i = 0; i < 60; i++) {
+      const o = { ...house, gx: -0.6 + i * 0.02, roof: P, wall: P }, a = shape('house', o), s = Math.max(-2, Math.min(2, Math.round(houseOf(o).tone * 2)));
+      steps.add(s);
+      for (const [key, c] of Object.entries(P)) {
+        const f = key === 'line' ? 0.4 : 1;
+        assert.equal(a.roof[key], s ? toned(c, (HOUSES.tone / 2) * s * f) : c, `the roof's ${key}, a step of ${s}`);
+        assert.equal(a.wall[key], s ? toned(c, (HOUSES.tone / 4) * -s * f) : c, `the wall's ${key}, a step of ${s}`);
+      }
+    }
+    assert.ok(steps.has(1) && steps.has(-1), `steps ${[...steps]}`);
+  } finally { end(); }
   // a province's keep is one building whoever holds it: the kit's own fortress (number 0) is not re-shaped at all, for
   // nobody and for a nation; a keep's own number gives it one of the builds — the same for every holder —, its
   // measures the kit's (the board plants the standard on the great tower's flat head: its height and its cap stay)
