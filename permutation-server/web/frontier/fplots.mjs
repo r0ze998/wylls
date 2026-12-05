@@ -17,8 +17,13 @@
 //            says; water never. See the report's open question Q-BLD-I2.)
 //   Q-BLD-10 a placed building never moves (nothing here moves a plot)
 //   Q-BLD-11 the quick buttons build on the BEST tile: `bestPlot`
-// Slice 2 hooks (not built yet, on purpose): Q-BLD-6 Mint/Library adjacency (`adjacency` below answers 0),
-// Q-BLD-8 the other nations placing by the same rule (`bestPlot` is what they would use), Q-BLD-9 the turn floater.
+// Slice 2 (bld-impl-2; r0ze 12:37 Q-BLD-6/8/9, 14:04 BLD-I5 (a) "slice 2 follows"):
+//   Q-BLD-6  adjacency, "Y2" of the design §3.3: a Mint makes +1 gold for each neighbouring tile (hex distance 1) on
+//            which a Mine or a Quarry stands, a Library +1 science for each neighbouring tile on which any other
+//            building stands; at most +2, for every copy on the tile (as the terrain bonus is). Live: a neighbour built
+//            later lifts the Mint/Library from the turn that neighbour is done (`plotAdjacencyTotals`).
+//   Q-BLD-8  the other nations place their buildings by the same rule (`bestPlot`) and earn the same bonuses.
+//   Q-BLD-9  the turn floater over each own building tile: `plotYield` is the number it shows.
 import { hexDistance, locate, tileHex } from './fgeo.mjs';
 
 /** Terrain in kernel order (wasm.mjs TERRAIN) and the tile resources as the demo world keeps them (0 none, then +1). */
@@ -48,17 +53,70 @@ export function plotTerrainOk(item, terrain) {
  * The tile's bonus to one copy of `item`, units an hour (Q-BLD-5). The parts: `{terrain, resource}` so a card can say
  * where the number comes from.
  */
-export function plotBonusParts(item, terrain, resource = 0) {
+export function plotBonusParts(item, terrain, resource = 0, adjacency = 0) {
   let t = 0, r = 0;
   if (item === 0) { t = terrain === T.GRASSLAND ? 3 : terrain === T.PLAINS ? 2 : 0; r = resource === RESOURCE.WHEAT ? 3 : 0; }
   else if (item === 1) t = terrain === T.FOREST ? 3 : 0;
   else if (item === 2) t = terrain === T.HILLS ? 2 : 0;
   else if (item === MINE) { t = terrain === T.HILLS || terrain === T.MOUNTAIN ? 2 : 0; r = resource === RESOURCE.IRON ? 2 : 0; }
-  return { terrain: t, resource: r, adjacency: adjacency(item) };
+  return { terrain: t, resource: r, adjacency: Number(adjacency) || 0 };
 }
-export const plotBonus = (item, terrain, resource = 0) => { const b = plotBonusParts(item, terrain, resource); return b.terrain + b.resource + b.adjacency; };
-/** HOOK slice 2 (Q-BLD-6, decided after the timing runs): Mint +1 gold per adjacent Mine/Quarry, Library +1 science per adjacent building (max +2). Off: 0. */
-function adjacency(item) { void item; return 0; }
+export const plotBonus = (item, terrain, resource = 0, adjacency = 0) => { const b = plotBonusParts(item, terrain, resource, adjacency); return b.terrain + b.resource + b.adjacency; };
+
+// ------------------------------------------------------------------ adjacency (Q-BLD-6, slice 2)
+export const MINT = 4, LIBRARY = 5;
+/** The most a Mint or a Library takes from its neighbours, a copy (Q-BLD-6). */
+export const PLOT_ADJ_MAX = 2;
+/** Whether a building of kind `other` standing next to a building of kind `item` lifts it (Q-BLD-6). */
+export const plotFeeds = (item, other) => (item === MINT ? other === 2 || other === MINE : item === LIBRARY ? isPlotItem(other) : false);
+const hexOf = x => (Number.isInteger(x?.hq) ? { q: x.hq, r: x.hr } : tileHex(x.p, x.q, x.tile));
+/** Whether a plot stands (at least one copy done) at time `t`; `t` null: every plot counts, done or under way. */
+const standsAt = (x, t) => t === null || t === undefined || (Array.isArray(x.copies) ? x.copies.some(d => d <= t) : plotLevel(x) > 0);
+/** Copies of a plot done at time `t` (`t` null: all of them). */
+export const plotDoneAt = (x, t = null) => (t === null || t === undefined || !Array.isArray(x?.copies) ? plotLevel(x) : x.copies.filter(d => d <= t).length);
+/**
+ * The adjacency bonus of ONE copy of `item` on tile `at` ({p, q, tile} or {hq, hr}), units an hour (Q-BLD-6): the
+ * neighbouring tiles' plots that feed it, at most +2. `t`: only neighbours standing then (null: built or under way).
+ */
+export function plotAdjacency(item, at, plots, t = null) {
+  if (item !== MINT && item !== LIBRARY) return 0;
+  const h = at && hexOf(at);
+  if (!h) return 0;
+  let n = 0;
+  for (const x of plots ?? []) {
+    if (x.p === at.p && x.q === at.q && x.tile === at.tile) continue;
+    if (!plotFeeds(item, x.item) || !standsAt(x, t)) continue;
+    const g = hexOf(x);
+    if (g && hexDistance(h.q, h.r, g.q, g.r) === 1) n++;
+  }
+  return Math.min(PLOT_ADJ_MAX, n);
+}
+/** The adjacency all plots earn together by kind, units an hour: `{4: gold, 5: science}` (copies done at `t`; null: all). */
+export function plotAdjacencyTotals(plots, t = null) {
+  const out = { [MINT]: 0, [LIBRARY]: 0 };
+  for (const x of plots ?? []) if (x.item === MINT || x.item === LIBRARY) out[x.item] += plotDoneAt(x, t) * plotAdjacency(x.item, x, plots, t);
+  return out;
+}
+/**
+ * What one more copy of `item` on tile `j` (a `plotJudge` answer) adds to the adjacency of the village, by kind:
+ * `{4: gold, 5: science}` units an hour — its own (when it is a Mint or a Library) and the lift it gives the Mints and
+ * Libraries already standing (or under way) next to it. The world adds it when the copy is done (the queue is serial:
+ * every plot before it is done by then).
+ */
+export function plotAdjacencyLift(plots, item, j) {
+  const before = plotAdjacencyTotals(plots), next = structuredClone(plots ?? []);
+  plotAdd(next, item, j, 0);
+  const after = plotAdjacencyTotals(next);
+  return { [MINT]: after[MINT] - before[MINT], [LIBRARY]: after[LIBRARY] - before[LIBRARY] };
+}
+/**
+ * What a plot yields an hour now (Q-BLD-9, the turn floater): every copy done at `t` makes the building's own rate
+ * (`perHour`, fland/rules BUILD_ITEMS) plus the tile's bonus plus its adjacency. 0 while nothing on it is done.
+ */
+export function plotYield(x, plots, perHour, t = null) {
+  const n = plotDoneAt(x, t);
+  return n > 0 ? n * ((Number(perHour) || 0) + (Number(x.bonus) || 0) + plotAdjacency(x.item, x, plots, t)) : 0;
+}
 
 const tkey = (p, q, tile) => `${p},${q},${tile}`;
 /** The plot standing on a tile, or null. */
@@ -118,7 +176,7 @@ export function plotJudge(item, at, ctx) {
   if (here && here.item !== item) return { ok: false, code: 'PlotTaken', item: here.item };
   const level = plotLevel(here);
   if (level >= PLOT_MAX_LEVEL) return { ok: false, code: 'PlotFull' };
-  const parts = plotBonusParts(item, inf.terrain, inf.resource ?? 0);
+  const parts = plotBonusParts(item, inf.terrain, inf.resource ?? 0, plotAdjacency(item, { p, q, tile, hq: land.hq, hr: land.hr }, ctx.plots));
   return { ok: true, p, q, tile, hq: land.hq, hr: land.hr, d: land.d, land: land.land, terrain: inf.terrain, resource: inf.resource ?? 0,
     bonus: parts.terrain + parts.resource + parts.adjacency, parts, level: level + 1, stack: level > 0 };
 }
@@ -138,12 +196,16 @@ export const bestPlot = (item, ctx) => plotOptions(item, ctx)[0] ?? null;
 
 /** Copies of `item` on all plots (built and under way). */
 export const plotCopiesOf = (plots, item) => (plots ?? []).filter(x => x.item === item).reduce((n, x) => n + plotLevel(x), 0);
-/** The bonus all copies of `item` carry together, units an hour (built and under way). */
+/** The tile bonus (terrain + resource, not adjacency) all copies of `item` carry together, units an hour (built and under way). */
 export const plotBonusOf = (plots, item) => (plots ?? []).filter(x => x.item === item).reduce((n, x) => n + plotLevel(x) * (Number(x.bonus) || 0), 0);
-/** Record a copy of `item` on tile `j` (a `plotJudge` answer) in `plots` (in place), done at `doneAt`. Returns the plot. */
+/**
+ * Record a copy of `item` on tile `j` (a `plotJudge` answer) in `plots` (in place), done at `doneAt`. Returns the plot.
+ * A plot keeps the tile's own bonus (terrain + resource: it never changes); the adjacency is counted live (slice 2).
+ */
 export function plotAdd(plots, item, j, doneAt) {
   let x = plotAt(plots, j.p, j.q, j.tile);
-  if (!x) { x = { p: j.p, q: j.q, tile: j.tile, item, bonus: j.bonus, terrain: j.terrain, resource: j.resource, copies: [] }; plots.push(x); }
+  const own = j.parts ? (Number(j.parts.terrain) || 0) + (Number(j.parts.resource) || 0) : Number(j.bonus) || 0;
+  if (!x) { x = { p: j.p, q: j.q, tile: j.tile, item, bonus: own, terrain: j.terrain, resource: j.resource, copies: [] }; plots.push(x); }
   x.copies.push(doneAt);
   return x;
 }

@@ -115,6 +115,9 @@ function applyRates(h, t) {
 /** `Holding::apply(t, effect)` (holding.rs:371-396). */
 function applyEffect(h, t, q) {
   if (q.kind === QK.PRODUCTION) h.production[q.arg] = Math.max(0, Math.min(MAX_PRODUCTION_PER_HOUR, h.production[q.arg] + q.delta));
+  // (walletless demo, buildings on tiles slice 2 — Q-BLD-6: a copy that stands next to a Mint or a Library lifts it
+  //  when it is done: `also` [[resource, milli-delta], …], the demo world's own field; the program has no such effect)
+  if (q.kind === QK.PRODUCTION && Array.isArray(q.also)) for (const [r, d] of q.also) h.production[r] = Math.max(0, Math.min(MAX_PRODUCTION_PER_HOUR, h.production[r] + d));
   else if (q.kind === QK.UPKEEP) h.upkeep[q.arg] = Math.max(0, h.upkeep[q.arg] + q.delta);
   else if (q.kind === QK.TIER_UP && h.tier < 3) { h.tier += 1; for (const s of h.stores) { settleAccrual(s, t); s.cap = STORAGE_CAP[h.tier]; } }
 }
@@ -193,14 +196,13 @@ export function enqueue(h, now, secs, item) {
 export function copyNumber(h, item) {
   const bd = BUILDINGS[item], per = bd.perHour * MILLI;
   const queued = h.queue.filter(q => q && q.kind === QK.PRODUCTION && q.arg === bd.resource);
-  // (walletless demo, buildings on tiles — bld-impl-1, Q-BLD-5: a copy on a fitting tile produces more than `per`; the
-  //  tile bonus of the copies already built is taken off before the division, so the count stays the program's)
-  const bonus = Array.isArray(h.plots) ? Math.max(0, plotBonusMilli(h.plots, item) - queued.reduce((n, q) => n + Math.max(0, q.delta - per), 0)) : 0;
-  const built = Math.floor(Math.max(0, h.production[bd.resource] - baseProduction(h.tier)[bd.resource] - bonus) / per);
+  // (walletless demo, buildings on tiles — bld-impl-1/2: every copy stands on a plot, built or under way, so the plots
+  //  count them: the tile bonus and the Mint/Library adjacency (slice 2, Q-BLD-6) ride on production and the queue,
+  //  and no division of production could take them off again. The count is the program's built + queued.)
+  if (Array.isArray(h.plots)) return h.plots.filter(x => x.item === item).reduce((n, x) => n + (Array.isArray(x.copies) ? x.copies.length : Number(x.copies ?? 0)), 0) + 1;
+  const built = Math.floor(Math.max(0, h.production[bd.resource] - baseProduction(h.tier)[bd.resource]) / per);
   return built + queued.length + 1;
 }
-/** (buildings on tiles) The tile bonus of every copy of `item` on `plots`, milli-units an hour (fplots.mjs plotBonusOf). */
-export const plotBonusMilli = (plots, item) => (plots ?? []).filter(x => x.item === item).reduce((n, x) => n + (Array.isArray(x.copies) ? x.copies.length : Number(x.copies ?? 0)) * (Number(x.bonus) || 0) * MILLI, 0);
 /**
  * `catalog::building(item, n, doctrine)` and `tier_up_item(tier)` (catalog.rs:186-221): `{cost (milli), item, secs}`
  * of Build `item` for holding `h` of `faction`, or `{error}` as the program answers it (prog/holding.rs:568-600).
