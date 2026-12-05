@@ -2994,4 +2994,6 @@ body[data-nchat="open"] .panel[data-drawer="open"][data-doc=""] { visibility: hi
 @media (max-width: 759px) and (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
   .dial { width: var(--dial); height: var(--dial); }
   .dial-real { font-size: 8px; }
+  /* (the 11 px 「残り」 / "left" makes the face's lines taller: they stand closer, so 「ターン」 stays off the ring) */
+  .dial-num, .dial-left, .dial-word { margin-top: 1px; }
 }
