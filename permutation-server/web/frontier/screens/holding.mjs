@@ -117,7 +117,9 @@ export function wideClaimModel(FS, m) {
   //  held BEFORE the claim — frontier proc wide.rs reads C::HOLDINGS_N — so a second village costs 800/800/400/200,
   //  not 1,200; asking for `owned + 1` kept the button shut until the stores held 1.5× the price)
   //  (era23-effects: the anchor — this first home — pays it; navigation in its techs takes 10 % off the base)
-  const need = settlerCost(Math.min(2, owned), holdingTechs(h));
+  //  (fix-pk507-1, Q-PK507-1 (a): the techs from the herald's holding — `m.rawHolding`, which carries the non-enumerable
+  //   researchMask; `m.holding` is the settled copy without it, and the card kept quoting 800/800/400/200)
+  const need = settlerCost(Math.min(2, owned), holdingTechs(m.rawHolding ?? h));
   const short = need.map((n, i) => ({ resource: RESOURCE_ORDER[i], need: n, have: m.have[i] ?? 0 })).filter(x => x.need > 0 && x.have < x.need);
   const tried = FS.ui?.wideTried ?? {};
   // (a slot-3 claim names the slot-2 wide village as its previous pair: flocalplay-wide.mjs wideClaimIntent)
