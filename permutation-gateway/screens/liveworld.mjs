@@ -1115,23 +1115,44 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   }
   /** What the AI nations spend at a session: the one that favours diplomacy buys votes for itself once it has one; the castle leader counters whoever is nearest to being elected. */
   function diploSpend(b, votes) {
-    const spend = {}, R0 = DIP.rules, can = n => Math.min(R0.maxSpend, Math.floor(DIP.favour[n] / R0.favourPerVote));
+    const spend = {};
     const p = DIP.pledges.get(GOAL.player);
     if (p && (p.buy || Object.keys(p.counter).length)) spend[GOAL.player] = { buy: p.buy, counter: { ...p.counter } };
     const { base } = D.tally(DIP, votes);
+    Object.assign(spend, diploBuys(base));
+    const c = diploCounter(base, spend);
+    if (c) spend[c.by] = { buy: 0, counter: { [c.against]: c.k } };
+    return spend;
+  }
+  /** The votes the AI nations that favour diplomacy buy for themselves (once one votes for them), as the votes stand (`base`). */
+  function diploBuys(base) {
+    const out = {};
     for (const H of diploVillages()) {
       const n = H.faction;
-      if (WP.favours(n, 'diplomacy') && base[n] >= 1 && can(n)) spend[n] = { buy: can(n), counter: {} };
+      if (WP.favours(n, 'diplomacy') && base[n] >= 1 && diploCan(n)) out[n] = { buy: diploCan(n), counter: {} };
     }
-    const leader = G.leaderOf(GOAL.player);
-    if (leader !== GOAL.player && can(leader) && !spend[leader]) {
-      // (the threat: the nation chosen last time, else the one with the most votes now, if it is near the need)
-      const streak = DIP.streak && DIP.streak.nation !== leader ? DIP.streak.nation : null;
-      const top = base.map((k, n) => ({ k, n })).filter(x => x.n !== leader && x.k >= R0.needVotes - 1).sort((a, c) => c.k - a.k || a.n - c.n)[0]?.n ?? null;
-      const threat = streak ?? top;
-      if (threat !== null) spend[leader] = { buy: 0, counter: { [threat]: can(leader) } };
-    }
-    return spend;
+    return out;
+  }
+  /** The votes nation n's favour pays for at one council: at most `maxSpend`, `favourPerVote` each (demodiplo.mjs session's check). */
+  const diploCan = n => Math.min(DIP.rules.maxSpend, Math.floor(DIP.favour[n] / DIP.rules.favourPerVote));
+  /**
+   * The castle leader's counter-votes as the votes stand (`base`: D.tally's; `spend`: what the AI nations that favour
+   * diplomacy buy for themselves, diploSpend's loop) → `{by, against, k}` or null. diploSpend spends exactly this at a
+   * council; (fix-lp62, owner Q-LP62-1 (b)) the page's race line says it "now" — "3 votes (3 needed; Cinder can vote 2 against)".
+   */
+  function diploCounter(base, spend) {
+    const R0 = DIP.rules, leader = G.leaderOf(GOAL.player);
+    if (leader === GOAL.player || !diploCan(leader) || spend[leader]) return null;
+    // (the threat: the nation chosen last time, else the one with the most votes now, if it is near the need)
+    const streak = DIP.streak && DIP.streak.nation !== leader ? DIP.streak.nation : null;
+    const top = base.map((k, n) => ({ k, n })).filter(x => x.n !== leader && x.k >= R0.needVotes - 1).sort((a, c) => c.k - a.k || a.n - c.n)[0]?.n ?? null;
+    const threat = streak ?? top;
+    return threat === null ? null : { by: leader, against: threat, k: diploCan(leader) };
+  }
+  /** (fix-lp62) diploCounter for the votes `votes`, the AI nations' buys as diploSpend makes them (the player's pledge never stops the leader: it is never the player). */
+  function diploCounterNow(votes) {
+    const { base } = D.tally(DIP, votes);
+    return diploCounter(base, diploBuys(base));
   }
   /** After the bell's resolve: castles taken (opinion), aid delivered (into the recipient's village), truces settled, the council's session. */
   function diploJudge(b, t) {
@@ -1182,7 +1203,10 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   }
   /** The card's diplomacy record: the pure record, the AI nations' leanings now, the player's aid roads (turns a request). */
   function diploRecord(b) {
-    const rec = D.recordOf(DIP, GOAL.player, b, { votes: DIP.start === null ? {} : diploVotes(b), acceptsOf: (n, foe) => diploAccepts(n, foe, b) });
+    const votes = DIP.start === null ? {} : diploVotes(b);
+    const rec = D.recordOf(DIP, GOAL.player, b, { votes, acceptsOf: (n, foe) => diploAccepts(n, foe, b) });
+    // (fix-lp62, owner Q-LP62-1 (b)) the castle leader's counter-votes if the council met now (diploCounter: what diploSpend spends)
+    rec.counter = DIP.start === null || DIP.reach ? null : diploCounterNow(votes);
     rec.village = ME ? D.MATERIALS.map(m => Math.max(0, Math.floor(R.accrualAt(ME.stores[m.res], Math.floor(now())) / MILLI))) : null;
     if (ME) for (const r of rec.requests) { const p = diploRoad(ME, diploVillageOf(r.nation)); r.turns = p ? D.walkTurns(DIP.rules, p.length) : null; }
     for (const c of rec.caravans) { const l = locate(c.at.q, c.at.r); c.at = { p: l.p, q: l.q, tile: l.idx }; }
