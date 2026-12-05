@@ -106,37 +106,51 @@ export function given(g, paint, what = '') {
 // (what a painter of the map sets afresh before each stroke and fill of its own: a painter of the detail may leave them)
 const PAINT = ['fillStyle', 'strokeStyle', 'lineWidth'];
 const held = (g) => JSON.stringify(JSON.parse(g.now()), (k, v) => (PAINT.includes(k) ? undefined : v));
-const hooks = (detail, wrap, name) => (detail && typeof detail === 'object' && !Array.isArray(detail)
-  ? Object.fromEntries(Object.entries(detail).map(([key, v]) => [key, typeof v === 'function' ? wrap(v, `${name}.${key}`) : hooks(v, wrap, `${name}.${key}`)]))
-  : detail);
 // (the context a painter of the detail is called with: one of its arguments, or an argument's `g`)
 const contextOf = (a) => a.find(x => typeof x?.now === 'function') ?? a.find(x => typeof x?.g?.now === 'function')?.g ?? null;
+// (`on(g, paint, what)`: `paint`, drawn through `g`, checked or sealed. A painter of the detail may hand the map's
+// painter things of its own to draw later — `add(gy, fn)` in an argument, map/village.mjs paintVillage: a yard's
+// bench, its rail, a stump —, which the map's painter draws after the detail's painter has returned, in depth order
+// with the houses: each is checked, or sealed, as it is drawn. The AI check of unit 3b, its second: a bench that left
+// the alpha halved was not seen)
+const wrap = (paint, on, what) => (...a) => {
+  const g = contextOf(a);
+  if (!g) return paint(...a);
+  const handing = a.map(x => (x && typeof x === 'object' && Object.getPrototypeOf(x) === Object.prototype && typeof x.add === 'function'
+    ? { ...x, add: (gy, fn) => x.add(gy, typeof fn === 'function' ? on(g, fn, `${what}, a thing it adds`) : fn) }
+    : x));
+  return on(g, paint, what)(...handing);
+};
+const hooks = (detail, on, name) => (detail && typeof detail === 'object' && !Array.isArray(detail)
+  ? Object.fromEntries(Object.entries(detail).map(([key, v]) => [key, typeof v === 'function' ? wrap(v, on, `${name}.${key}`) : hooks(v, on, `${name}.${key}`)]))
+  : detail);
+const checkOn = (g, paint, what) => (...a) => {
+  const before = held(g), out = paint(...a), after = held(g);
+  if (after !== before) throw new Error(`${what}: the context is not given back as it was lent\n  lent:  ${before}\n  given: ${after}`);
+  return out;
+};
+const sealOn = (g, paint) => (...a) => {
+  g.save();
+  try { return paint(...a); } finally { g.restore(); }
+};
 
 /**
  * `detail` (the set of painters a painter of the map calls: map/village.mjs `setVillageDetail`, map/relief.mjs
- * `setReliefDetail`) with each of its painters checked as it is called, between two strokes of the map's own picture:
- * throws (naming the painter) where the context is not given back with its transform, saves, clips, alpha,
- * compositing, dash, line ends and joins, filter, shadow and smoothing as it was lent. Its paint and its line's width a
- * painter of the detail may leave (see `sealed`).
+ * `setReliefDetail`) with each of its painters checked as it is called, between two strokes of the map's own picture,
+ * and each thing a painter hands on to be drawn later (`add`) as it is drawn: throws (naming the painter) where the
+ * context is not given back with its transform, saves, clips, alpha, compositing, dash, line ends and joins, filter,
+ * shadow and smoothing as it was lent. Its paint and its line's width a painter of the detail may leave (see `sealed`).
  */
 export function checked(detail, name = 'the detail') {
-  return hooks(detail, (paint, what) => (...a) => {
-    const g = contextOf(a);
-    if (!g) return paint(...a);
-    const before = held(g), out = paint(...a), after = held(g);
-    if (after !== before) throw new Error(`${what}: the context is not given back as it was lent\n  lent:  ${before}\n  given: ${after}`);
-    return out;
-  }, name);
+  return hooks(detail, checkOn, name);
 }
 
-/** `detail` with each of its painters drawn inside a save and a restore of its own: nothing it sets outlives it. */
+/**
+ * `detail` with each of its painters, and each thing a painter hands on to be drawn later, drawn inside a save and a
+ * restore of its own: nothing it sets outlives it.
+ */
 export function sealed(detail) {
-  return hooks(detail, (paint) => (...a) => {
-    const g = contextOf(a);
-    if (!g) return paint(...a);
-    g.save();
-    try { return paint(...a); } finally { g.restore(); }
-  }, '');
+  return hooks(detail, sealOn, '');
 }
 
 /**

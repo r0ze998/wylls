@@ -791,6 +791,24 @@ test('the town\'s detail gives back the context it is lent as it found it — on
   } finally { setVillageDetail(null); }
 });
 
+test('what the town\'s detail hands the village painter to draw later is checked as it is drawn: a yard\'s furniture that leaves the alpha or the line\'s ends changed is seen, and sealed it changes nothing after it', () => {
+  // (a yard's bench, its rail, a stump: the detail's `village` and `annex` add them — `add(gy, fn)` —, and the village
+  // painter draws them after the detail's painter has returned, in depth order with the houses. They were not checked
+  // one by one as the painters are: a bench that left the alpha halved passed. The AI check of unit 3b, its second)
+  const leaving = (set) => ({ ...TOWN_DETAIL, village: (o) => TOWN_DETAIL.village({ ...o, add: (gy, fn) => o.add(gy, () => { fn(); set(o.g); }) }) });
+  const paint = g => paintVillage(g, 300, 300, 150, { tier: 1, faction: 0 });
+  try {
+    for (const [what, set] of [['alpha', g => { g.globalAlpha *= 0.5; }], ['line ends', g => { g.lineCap = 'butt'; }]]) {
+      setVillageDetail(checked(leaving(set), `a yard that leaves its ${what}`));
+      assert.throws(() => given(lent(), paint, what), new RegExp(`a yard that leaves its ${what}\\.village, a thing it adds: the context is not given back`));
+      setVillageDetail(sealed(TOWN_DETAIL));
+      const plain = given(lent(), paint, 'sealed').map(markKey);
+      setVillageDetail(sealed(leaving(set)));
+      assert.deepEqual(given(lent(), paint, `sealed, ${what}`).map(markKey), plain, `${what}: sealed, what a yard's thing leaves outlives it`);
+    }
+  } finally { setVillageDetail(null); }
+});
+
 test('the board\'s watchtower keeps its stones as the board zooms: they are chosen by where it stands, not by its size on screen', () => {
   // (the joints between the blocks of its footing, in world px. A stream started from the footing's place in device
   // px gave the tower other joints at every step of the zoom: the AI check of unit 3b)
@@ -805,6 +823,29 @@ test('the board\'s watchtower keeps its stones as the board zooms: they are chos
       const at = joints(k);
       assert.equal(at.length, near.length, `at ${k}`);
       at.forEach((box, i) => box.forEach((v, j) => assert.ok(Math.abs(v - near[i][j]) < 1e-6, `at ${k}: joint ${i} moved`)));
+    }
+  } finally { setVillageDetail(null); }
+});
+
+test('a village\'s towers keep their stones at every size the map makes its picture at: they are chosen by where each stands, not by the picture\'s px', () => {
+  // (the map makes a village's picture afresh at each step of its size — map/village.mjs villageSprite, the middle of
+  // its ground at the box's left and top. A stream started from a tower's place in the picture's px gave a walled
+  // town's towers other joints at every step: the AI check of unit 3b, its second. Joints in units of `u` about the
+  // ground's middle: a tower drawn finely enough for them at a step is drawn so at every larger step, with the same)
+  setVillageDetail(TOWN_DETAIL);
+  try {
+    for (let tier = 1; tier < 4; tier++) for (let faction = 0; faction < 6; faction++) {
+      const joints = u => {
+        const x = VILLAGE.box.left * u, y = VILLAGE.box.top * u;
+        return given(lent(), g => paintVillage(g, x, y, u, { tier, faction, walls: true }), `a village of size ${tier}, of nation ${faction}, at ${u}`)
+          .filter(m => m.how === 'stroke' && m.style === 'rgba(70,58,36,.15)')
+          .map(m => m.box.map((v, i) => (v - (i % 2 ? y : x)) / u));
+      };
+      const steps = [216, 280, 340, 420].map(joints);
+      assert.ok(steps[3].length >= 4, `size ${tier}, nation ${faction}: ${steps[3].length} joints`);
+      for (let i = 1; i < steps.length; i++) for (const box of steps[i - 1]) {
+        assert.ok(steps[i].some(b => b.every((v, j) => Math.abs(v - box[j]) < 1e-9)), `size ${tier}, nation ${faction}: a joint at the step ${i} is not at the step ${i + 1}`);
+      }
     }
   } finally { setVillageDetail(null); }
 });
