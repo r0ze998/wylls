@@ -510,7 +510,9 @@ export default {
   '「一歩戻す」を {0} 回押して {1} 歩めまで消し、別の方向に変えると、もう一度確認できます。': 'Press Undo step {0} times to remove steps back to step {1}, choose another direction, then check again.',
   // buildings on tiles (walletless demo, bld-impl-1: frontier/hud/plots.mjs, app.mjs startBuildPick)
   '{0}を建てるマスを選ぶ': 'Build a {0}: choose a tile',
-  'マス {0}/{1}：{2}、{3}。ここに{4}：{5}{6}{7}': 'Tile {0} of {1}: {2}, {3}. {4} here: {5}{6}{7}',
+  'マス {0}/{1}：{2}、{3}。ここに{4}：{5}{6}{7}{8}': 'Tile {0} of {1}: {2}, {3}. {4} here: {5}{6}{7}{8}',
+  // (bld-impl-2, Q-BLD-6: what a copy adds to the Mint / Library beside it)
+  '（となりの建物に {0}）': ' (next door: {0})',
   '、{0}段目': ', level {0}',
   '。いちばん良いマス': '. Best tile',
   '村の東': 'east of the village',
