@@ -5847,7 +5847,9 @@ export async function boot() {
         //  shows the goals as planned until a good answer comes — a relay without the judge answers 404 and is not asked again)
         const goalsDevnet = !cfg.localPlay && worldGoals.devnetGoalsPage(FS);
         if (goalsDevnet && !goalsBase) { try { worldGoals.installWorldGoals({ base: worldGoals.DEVNET_GOALS_BASE, every: worldGoals.DEVNET_GOALS_EVERY_MS, changed: b => { invalidate('panel'); try { goalNews(b); } catch (e) { console.error('frontier world goals news:', e); } } }); } catch (e) { console.error('frontier world goals:', e); } }
-        if (goalsBase) { try { worldGoals.installWorldGoals({ base: goalsBase, query: () => researchQuery(FS), changed: b => { invalidate('panel'); mapRef?.keeps?.setGoalFlags?.(worldGoals.mapFlags(FS, b)); try { goalNews(b); } catch (e) { console.error('frontier world goals news:', e); } } }); } catch (e) { console.error('frontier world goals:', e); } }
+        // (recs1m3-display, Q-RECS1M-3 (a): with the launcher's --unexplored-marker the answer carries `marker` — its place and
+        //  holder on the card (worldGoals.render) and on the map, map/goalmarker.mjs; without it mapMarker is null: nothing drawn)
+        if (goalsBase) { try { worldGoals.installWorldGoals({ base: goalsBase, query: () => researchQuery(FS), changed: b => { invalidate('panel'); mapRef?.keeps?.setGoalFlags?.(worldGoals.mapFlags(FS, b)); mapRef?.setGoalMarker?.(worldGoals.mapMarker(FS, b)); try { goalNews(b); } catch (e) { console.error('frontier world goals news:', e); } } }); } catch (e) { console.error('frontier world goals:', e); } }
         if (!started.play) {
           started.play = true;
           startPlay({ herald, cfg }).catch(e => console.error('frontier play:', e)).then(() => { FS.playReady = true; FS.viewerMissed = !!FS.wallet && !FS.land; invalidate('panel', 'tabs', 'rail', 'chips'); }).finally(() => { viewerKnown = true; map?.invalidate(); });
