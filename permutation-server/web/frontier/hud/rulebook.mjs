@@ -114,7 +114,10 @@ const big = x => { try { return BigInt(x ?? 0); } catch { return 0n; } };
  */
 export function settled(holding, now) {
   if (!holding?.stores?.length) return holding;
-  return { ...projectedHolding(holding, now), settledAt: now };
+  const out = { ...projectedHolding(holding, now), settledAt: now };
+  // (walletless demo, buildings on tiles: the village's plots ride along, not enumerable — controller.mjs plotsFromMe)
+  if (holding.plots) Object.defineProperty(out, 'plots', { value: holding.plots, enumerable: false, configurable: true });
+  return out;
 }
 
 // ------------------------------------------------------------------ building
@@ -149,9 +152,13 @@ export function copyNumber(h, item) {
   const tier = Number(h.tier ?? 0), base = seasonBase(baseProduction(tier), h, { bonusPct: TIER_BONUS_PCT[tier] ?? 0 })[r] ?? baseProduction(tier)[r] ?? 0n;
   const have = h.production?.[r] !== undefined ? big(h.production[r]) : base;
   const above = have > base ? have - base : 0n;
-  const built = Number(above / BigInt(b.perHour * 1000));
-  const queued = (h.queue ?? []).filter(q => Number(q.doneAt) > 0 && queueItem(q) === item).length;
-  return built + queued + 1;
+  const under = (h.queue ?? []).filter(q => Number(q.doneAt) > 0 && queueItem(q) === item);
+  // (walletless demo, buildings on tiles — bld-impl-1, Q-BLD-5: a copy on a fitting tile makes more than one building's
+  //  rate; the bonus of the copies already built comes off first, as the demo world counts — screens/rules.mjs copyNumber)
+  const per = BigInt(b.perHour * 1000);
+  const bonus = Array.isArray(h.plots) ? h.plots.filter(x => x.item === item).reduce((n, x) => n + BigInt((Array.isArray(x.copies) ? x.copies.length : Number(x.copies ?? 0)) * (Number(x.bonus) || 0) * 1000), 0n) - under.reduce((n, q) => n + (big(q.delta ?? 0) > per ? big(q.delta) - per : 0n), 0n) : 0n;
+  const off = bonus > 0n ? bonus : 0n, built = Number((above > off ? above - off : 0n) / per);
+  return built + under.length + 1;
 }
 
 // Walls remain in the queue at their exact completion second; commit_walls
