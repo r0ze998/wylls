@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RELIEF_DETAIL, RELIEF_FINE, tint } from '../../permutation-server/web/frontier/living/detail/relief.mjs';
 import { paintMountain, paintTree, setReliefDetail } from '../../permutation-server/web/frontier/map/relief.mjs';
+import { checked, context, given, lent, markKey, within } from './living-context-fixtures.mjs';
 
 /** A context that takes any call and remembers its name; gradients are things that take stops. */
 function recorder() {
@@ -92,6 +93,31 @@ test('a finer picture does not move the coarser one: the piece draws the same wi
         assert.ok(t1.length > t0.length + 10, `${kind} ${v}`);
         assert.deepEqual(t1, draw(g => paintTree(g, 0, 0, 160, { kind, variant: v })));
       }
+      // and mark for mark: each stroke and fill of the piece's own — where it lies on the device, under which
+      // transform, clips, alpha and compositing, in what paint — is in the finer picture, in its order (the detail
+      // draws between them and over them, and moves none of them)
+      const marks = (detail, paint) => { setReliefDetail(detail); const g = context(); paint(g); return g.marks.map(markKey); };
+      const none = { peak() {}, mountain() {}, fir() {}, leaf() {}, grain: RELIEF_DETAIL.grain };
+      for (const [name, paint] of [['massif', u => g => paintMountain(g, 0, 0, u, { variant: v })], ['fir', u => g => paintTree(g, 0, 0, u, { kind: 'fir', variant: v })], ['leaf', u => g => paintTree(g, 0, 0, u, { kind: 'leaf', variant: v })]]) for (const u of [160, 300]) {
+        const own = marks(none, paint(u)), fine = marks(RELIEF_DETAIL, paint(u));
+        assert.ok(fine.length > own.length, `${name} ${v} at ${u}: the detail draws`);
+        assert.ok(within(own, fine), `${name} ${v} at ${u}: a stroke or a fill of the piece's own is not in the finer picture as it is in its own`);
+      }
+    }
+  } finally { setReliefDetail(null); }
+});
+
+test('the relief\'s detail gives back the context it is lent as it found it, and draws where its massif or its tree stands: moved, the same picture moved', () => {
+  // (all that a canvas keeps between calls: the transform, the saves, the clips, alpha, compositing, the line's ends,
+  // the styles; lent as a caller lends a context, saved once. And each of the detail's painters checked as the relief
+  // painter calls it, between two strokes of the piece's own)
+  setReliefDetail(checked(RELIEF_DETAIL, 'the relief\'s detail'));
+  try {
+    for (const u of [40, 120, 300]) for (const v of [0, 1, 2]) for (const [name, paint] of [['massif', (g, x, y) => paintMountain(g, x, y, u, { variant: v })], ['fir', (g, x, y) => paintTree(g, x, y, u, { kind: 'fir', variant: v })], ['leaf', (g, x, y) => paintTree(g, x, y, u, { kind: 'leaf', variant: v })]]) {
+      const here = given(lent([1.5, 0, 0, 1.5, 3, 2]), g => paint(g, 0, 0), `${name} ${u} ${v}`);
+      const there = given(lent([1.5, 0, 0, 1.5, 3, 2]), g => paint(g, 70, -40), `${name} ${u} ${v}, moved`);
+      assert.equal(there.length, here.length, `${name} ${u} ${v}`);
+      there.forEach((m, i) => m.box.forEach((n, j) => assert.ok(Math.abs(n - here[i].box[j] - (j % 2 ? -60 : 105)) < 1e-6, `${name} ${u} ${v}: a part of it does not move with it`)));
     }
   } finally { setReliefDetail(null); }
 });

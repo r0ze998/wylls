@@ -241,13 +241,15 @@ function house(g, o) {
 
 // ------------------------------------------------------------------ a round tower
 function tower(g, o) {
-  const { u, lw, bx, by, rr, ry, top, er, h, cone, roof, style = null } = o;
+  // (`place`: where the tower stands in the units it was asked in — onDevice below turns `bx`, `by` into device px,
+  // and a seed taken from those gave the board's watchtower other joints at every step of the zoom)
+  const { u, lw, bx, by, rr, ry, top, er, h, cone, roof, style = null, place = [bx, by] } = o;
   const tier = tierOf(rr * 3.4);
   // (a tower in its nation's stone and under its nation's top is its silhouette and its value: drawn at every size
   // — living/detail/styles.mjs. A top that is all the style's own draws its own rows)
   drumWash(g, o);
   if (tier < 2) { towerTop(g, o, tier); return; }
-  const R = rng(hash32(Math.round(bx), Math.round(by), 3)), H = h * u, own = !!style && style !== 'cone' && style !== 'needle';
+  const R = rng(hash32(Math.round(place[0]), Math.round(place[1]), 3)), H = h * u, own = !!style && style !== 'cone' && style !== 'needle';
   g.save();
   // courses of blocks: the painter's two bands become rows, faint, and here and there the joint between two blocks.
   // (Every row drawn firmly and every joint in its place made a running bond: the strongest pattern in the town, and
@@ -625,7 +627,7 @@ const STRUCTURE_GEOMETRY = Object.freeze({
 export const TOWN_DETAIL = Object.freeze({
   // (…and, after it, the brick stack of a plain house of a nation that builds its stacks in brick: living/detail/styles.mjs)
   house: (g, o) => onDevice(g, o, { q: 'f', near: 'pp' }, (c, oo) => { house(c, oo); plainStack(c, oo); }),
-  tower: (g, o) => onDevice(g, o, { bx: 'n', by: 'n', rr: 'n', ry: 'n', top: 'n', er: 'n' }, tower),
+  tower: (g, o) => onDevice(g, { ...o, place: o.place ?? [o.bx, o.by] }, { bx: 'n', by: 'n', rr: 'n', ry: 'n', top: 'n', er: 'n' }, tower),
   keep: (g, o) => onDevice(g, o, { q: 'f' }, keep),
   ring, ground, field, stall, hay, well, tree, village: o => village(o), annex,
   structure: (kind, g, o) => onDevice(g, o, STRUCTURE_GEOMETRY[kind] ?? {}, (c, geometry) => structure(kind, c, geometry)),

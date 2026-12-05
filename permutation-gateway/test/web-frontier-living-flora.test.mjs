@@ -12,6 +12,7 @@ import { FIR_SHAPES, FLOOR, FLORA, FLORA_KINDS, FLORA_SIG, FLORA_VARIANTS, OPEN,
 import { FLOWER_HEAD, HAZE, SCATTER, PATCH_ACROSS, PATCH_CELL, PATCH_CORE, PATCH_DENSE, PATCH_FADE, PATCH_LONG, PATCH_MIDDLE, PATCH_POCKET, SWARD_CLUMP, acrossOf, coreShare, cornerNear, patchAt, scatterOf, slowAt } from '../../permutation-server/web/frontier/living/detail/ground.mjs';
 import { NATION_FILL } from '../../permutation-server/web/frontier/palette.mjs';
 import { RELIEF, reliefSprite, setReliefKinds, woodOf } from '../../permutation-server/web/frontier/map/relief.mjs';
+import { given, lent } from './living-context-fixtures.mjs';
 
 const tile = (q, r, name, more = {}) => ({ q, r, x: 300 + q * 76 + r * 38, y: 200 + r * 50, name, lv: 3, v: 1, ...more });
 /** The two ways out of a hex toward a neighbour with a greater q (to the right, and up to the right), as unit vectors before the flattening. */
@@ -765,6 +766,36 @@ test('the shadows of what stands on open land are laid on the ground, one a thin
   assert.ok(water.some(t => landStanding(t, wet)), 'reeds somewhere');
   assert.equal(floraGround(recorder(), water, wet), 0);
   assert.equal(floraGround(null, tiles, env), 0);
+});
+
+test('the flora\'s pictures, a wood\'s floor and the shadows on open land give back the context they are lent as they found it, lie about their thing or their tile, and a wood out of sight is laid fainter', () => {
+  // (all that a canvas keeps between calls: the transform, the saves, the clips, alpha, compositing, the line's ends,
+  // the styles; lent as a caller lends a context, saved once)
+  for (const kind of FLORA) for (let v = 0; v < FLORA_VARIANTS; v++) for (const u of [30, 90]) {
+    const here = given(lent([2, 0, 0, 2, 5, 3]), g => paintFlora(g, 0, 0, u, { kind, variant: v }), `${kind} ${v} at ${u}`);
+    const there = given(lent([2, 0, 0, 2, 5, 3]), g => paintFlora(g, 40, -25, u, { kind, variant: v }), `${kind} ${v} at ${u}, moved`);
+    assert.equal(there.length, here.length, `${kind} ${v} at ${u}`);
+    there.forEach((m, i) => m.box.forEach((n, j) => assert.ok(Math.abs(n - here[i].box[j] - (j % 2 ? -50 : 80)) < 1e-6, `${kind} ${v} at ${u}: a part of it does not move with it`)));
+  }
+  // (where a mark lies about, in world px: the middle of its reach)
+  const middle = m => [(m.box[0] + m.box[2]) / 2 - 0.5, (m.box[1] + m.box[3]) / 2 - 0.25];
+  // a wood's floor and its trees' shadows: each about a tree of a wood; a wood out of sight fainter than one in sight
+  const trees = woodOf(2, 2, 1), wood = (q, r, lv) => { const t = tile(q, r, 'forest', { lv }); t.wood = woodAt(t, trees, 0.92); return t; };
+  // (two woods well apart: what is laid about one is not near the other)
+  const woods = [wood(2, 2, 3), wood(6, 2, 2)];
+  const floor = given(lent([1, 0, 0, 1, 0.5, 0.25]), g => woodFloor(g, woods, { muted: t => t.lv < 3 }), 'a wood\'s floor');
+  assert.equal(floor.length, 2 * woods.reduce((n, t) => n + t.wood.filter(tr => FLOOR[tr.kind]).length, 0));
+  for (const m of floor) {
+    // (a tree stands inside its hex; its shadow falls a little off it)
+    const [x, y] = middle(m), t = woods.find(w => Math.hypot(x - w.x, y - w.y) < RADIUS * 1.25);
+    assert.ok(t, `a floor or a shadow about ${x.toFixed(0)}, ${y.toFixed(0)}: in no wood`);
+    assert.ok(t.lv < 3 ? m.alpha <= 0.5 : m.alpha > 0.5, `a wood ${t.lv < 3 ? 'out of' : 'in'} sight laid at ${m.alpha}`);
+  }
+  // the shadows of what stands on open land: each about the tile its thing stands on
+  const open = Array.from({ length: 20 }, (_, q) => tile(q, 0, 'hills'));
+  const shadows = given(lent([1, 0, 0, 1, 0.5, 0.25]), g => floraGround(g, open, { nameAt: () => 'grassland', paints: () => true, tileAt: () => null }), 'the shadows on open land');
+  assert.ok(shadows.length > 3);
+  for (const m of shadows) { const [x, y] = middle(m); assert.ok(open.some(t => Math.hypot(x - t.x, y - t.y) < RADIUS * 1.25), `a shadow about ${x.toFixed(0)}, ${y.toFixed(0)}: on no tile`); }
 });
 
 test('the land\'s patches and its sward: a stretch of country that is one thing sown thick, and the ground\'s own fine marks under everything', () => {

@@ -344,6 +344,7 @@ test('a house under a hipped roof, a lean-to, a tower\'s and a keep\'s top, a wa
   assert.equal(draw(c => gateSpan(c, { ...gate, stone: false })).length, 0, 'nothing across a palisade\'s gate');
   assert.ok(draw(c => gateSpan(c, { ...gate, stone: true })).includes('fill'));
   assert.ok(draw(c => gateSpan(c, { ...gate, stone: true, style: 'sand' })).filter(k => k === 'fill').length > draw(c => gateSpan(c, { ...gate, stone: true })).filter(k => k === 'fill').length, 'its posts in the nation\'s stone');
+  for (const style of [null, 'sand']) { const calls = draw(c => gateSpan(c, { ...gate, stone: true, style })); assert.equal(calls.filter(k => k === 'save').length, calls.filter(k => k === 'restore').length, `a gate${style ? ` of ${style}` : ''}: every save restored`); }
   assert.equal(draw(c => gateSpan(c, { ...gate, stone: true, u: 30 })).length, 0, 'none on a village drawn small');
   // a walled town's gate stands between two towers; a hamlet's and a town's palisade has none
   for (const tier of [0, 1, 2, 3]) { const added = []; assert.equal(gateTowers({ K: { tower() {} }, add: (gy, fn) => added.push(gy), tier, r: 0.9, roof }), tier >= 2 ? 2 : 0); assert.equal(added.length, tier >= 2 ? 2 : 0); }
