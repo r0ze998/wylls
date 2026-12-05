@@ -144,6 +144,8 @@ export const TEXT = {
     // (owner r0ze 2026-12-02 Q-V389B-1 yes: the marker as judged too; its end line; plants and losses since)
     chronEndExp: (who, hold) => `${who} won: it held the unexplored marker for ${hold} turns first. The game is over.`,
     chronEndDip: (who, streak) => `${who} won: the world council chose it at ${streak} councils in a row. The game is over.`,
+    // (bug-hunt-goalhud-2: a result on two paths at one turn is one line: "The game is over." once, at its end)
+    chronOver: 'The game is over.', chronJoin: ' ',
     sinceExpPlanted: (who, turn) => `${who} took the marker (turn ${turn})`,
     sinceExpLost: (who, turn) => `${who} lost the marker (turn ${turn})`,
     // item ㉑ win paths (screens/demowin.mjs): any ONE path wins; science = the first nation to learn 3 techs (#232, demoscience.mjs)
@@ -442,6 +444,7 @@ export const TEXT = {
     sinceWork: (who, pct) => `${who}の大建造物が ${pct}% に`,
     chronEndExp: (who, hold) => `${who}の勝利：未踏の印を世界で最初に${hold}ターン守り切りました。ゲームは終わりました。`,
     chronEndDip: (who, streak) => `${who}の勝利：世界会議に${streak}回続けて選ばれました。ゲームは終わりました。`,
+    chronOver: 'ゲームは終わりました。', chronJoin: '',
     sinceExpPlanted: (who, turn) => `${who}が印を取った（ターン ${turn}）`,
     sinceExpLost: (who, turn) => `${who}が印を失った（ターン ${turn}）`,
     titleAny: '目標：どれか一つの道で勝つ',
@@ -685,7 +688,7 @@ export function scienceModel(g) {
     first: x.first ?? null, knownBy: (x.knownBy ?? []).length }));
   const rivals = (s.known ?? []).map((k, n) => ({ nation: n, k, favours: g.favours?.[n] ?? null })).filter(x => x.nation !== g.player && (x.k > 0 || x.favours === 'science'))
     .sort((a, b) => b.k - a.k || a.nation - b.nation);
-  return { need, cost: s.rules?.cost ?? null, disc: [s.rules?.discountBpsPerNation ?? 0, s.rules?.discountMaxNations ?? 0], at: Array.isArray(s.at) ? s.at : null, started: s.start !== null && s.start !== undefined, start: Number.isInteger(s.start) ? s.start : null, frozen: !!g.frozen, known: mine, village: s.village ?? 0, perHour: s.perHour ?? 0, techs, rivals, reach: s.reach ?? null };
+  return { need, cost: s.rules?.cost ?? null, disc: [s.rules?.discountBpsPerNation ?? 0, s.rules?.discountMaxNations ?? 0], at: Array.isArray(s.at) ? s.at : null, started: s.start !== null && s.start !== undefined, start: Number.isInteger(s.start) ? s.start : null, frozen: !!g.frozen, known: mine, village: s.village ?? 0, villageEnd: Number.isFinite(s.villageEnd) ? s.villageEnd : null, perHour: s.perHour ?? 0, techs, rivals, reach: s.reach ?? null };
 }
 
 const pct = x => Math.floor(100 * Math.max(0, Math.min(1, Number(x) || 0)));
@@ -1077,7 +1080,12 @@ export function ownSciJudged(g, at = Number(g?.turn)) {
     return { n, rate, from: learned.length ? learned.at(-1).b : sm.start + off };
   });
   const pledged = sm.techs.map(x => (x.known ? 0 : x.pledged)), mine = () => L[me].filter(b => b !== null).length;
-  let held = Number(sm.village || 0);
+  // (fix-own-sci-remainder, D-verify-pr455-1) the turn `at` itself: what the village holds at its end (the record's
+  //  `villageEnd`, liveworld.mjs goalRecord: the same accrual at the turn's last second), not only what it banked by
+  //  now — without it the play gave a full turn's growth only from at + 1, and the line read 1 turn long in ~59 % of the
+  //  looks (verify-pr455 §2). Only when the record counts the turn `at` (else the bank: a record without the field,
+  //  or a result's turn); never less than the bank.
+  let held = Math.max(Number(sm.village || 0), at === Number(g.turn) && Number.isFinite(sm.villageEnd) ? sm.villageEnd : 0);
   for (let T = at; T <= at + 400; T++) {
     if (T > at) held += per;
     for (let i; held > 0 && mine() < need && (i = cheapest(me, T, j => costAt(me, j, T) - pledged[j])) >= 0;) {
@@ -1346,7 +1354,14 @@ export function reachTurnOf(g, n, path) {
     return judged(s.reach) ?? (at.length >= need ? at[need - 1] : null);
   }
   if (path === 'economy') { const e = g?.economy, site = (e?.sites ?? []).find(x => x.nation === n); return judged(e?.reach) ?? (Number.isInteger(site?.done) ? site.done : null); }
-  if (path === 'exploration') return judged(g?.exploration?.reach);
+  // (bug-hunt-goalhud-2) the marker held the whole hold while the judge has not run yet (it runs a turn or two after the
+  //  turn: the record's `held` already counts them): demoexplore.mjs judge stamps `reach = {bell: since + holdBells}` — the
+  //  first bell its hold is full — so that is the turn, not null. Before, ownReachTurn had no turn for a player who reached
+  //  the marker's goal and raceModel named a rival whose castles reached LATER as "its win is being confirmed".
+  if (path === 'exploration') {
+    const x = g?.exploration, hold = x?.rules?.holdBells;
+    return judged(x?.reach) ?? (x && x.holder === n && Number.isInteger(x.since) && Number.isInteger(hold) && (x.held ?? 0) >= hold ? x.since + hold : null);
+  }
   if (path === 'diplomacy') return judged(g?.diplomacy?.reach);
   return null;
 }
@@ -1446,7 +1461,7 @@ export function goalEvents(g) {
     // (merge with item ㉑: the line names the path that won — `result.paths`; a result without paths is the castles')
     const paths = Array.isArray(g.result.paths) && g.result.paths.length ? g.result.paths : [{ path: 'territory', nations: g.result.nations }];
     const sciNeed = g.science?.rules?.need ?? 3, expHold = g.exploration?.rules?.holdBells ?? 65, dipStreak = g.diplomacy?.rules?.needStreak ?? 2;
-    const words = inEachLang(() => { const t = T(); return paths.map(p => (p.path === 'science' ? t.chronEndSci(p.nations.map(nationName).join(' + '), sciNeed) : p.path === 'economy' ? t.chronEndEco(p.nations.map(nationName).join(' + ')) : p.path === 'exploration' ? t.chronEndExp(p.nations.map(nationName).join(' + '), expHold) : p.path === 'diplomacy' ? t.chronEndDip(p.nations.map(nationName).join(' + '), dipStreak) : t.chronEnd(p.nations.map(nationName).join(' + '), g.need, hold))).join(' '); });
+    const words = inEachLang(() => { const t = T(); return paths.map(p => (p.path === 'science' ? t.chronEndSci(p.nations.map(nationName).join(' + '), sciNeed) : p.path === 'economy' ? t.chronEndEco(p.nations.map(nationName).join(' + ')) : p.path === 'exploration' ? t.chronEndExp(p.nations.map(nationName).join(' + '), expHold) : p.path === 'diplomacy' ? t.chronEndDip(p.nations.map(nationName).join(' + '), dipStreak) : t.chronEnd(p.nations.map(nationName).join(' + '), g.need, hold))).map((x, i, all) => (i < all.length - 1 && x.endsWith(t.chronOver) ? x.slice(0, -t.chronOver.length).trimEnd() : x)).join(t.chronJoin); });
     out.push({ key: `end:${g.result.bell}`, bell: Number(g.result.bell), nation: null, holder: g.result.nations[0], from: null, mine: g.result.nations.includes(g.player), p: null, q: null, tile: null, words, end: g.result.state });
   }
   return out;
@@ -2341,6 +2356,19 @@ export function resultKeys(doc, { coverId = 'demo-cover', uprightId = 'demo-upri
   return { pull, above };
 }
 /** Start the card, the flags and the result screen (once; the page's document). */
+/**
+ * (bug-hunt-goalhud-2) `fn` (async) run one at a time: a call while a run is going asks for one more run after it (any
+ * number of calls meanwhile: one more) and gets the promise that ends when that run has ended — a caller that awaits it
+ * (an order's `await poll()`) has a read made after its call. Pure.
+ */
+export function oneAtATime(fn) {
+  let running = null, again = false;
+  return () => {
+    if (running) { again = true; return running; }
+    running = (async () => { try { do { again = false; await fn(); } while (again); } finally { running = null; } })();
+    return running;
+  };
+}
 export function startGoalHud(doc = globalThis.document, { FS = null, invalidate = null, read = (p, q, b) => fetch(`/h/clash/${p},${q}/${b}`).then(r => (r.ok ? r.json() : null)) } = {}) {
   if (!doc || doc.getElementById('demo-goal-style')) return;
   const style = doc.createElement('style');
@@ -2374,8 +2402,10 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   //  on the card, the card is not rebuilt; the next poll catches up.)
   // (bug-hunt-goalhud-1: the page's phone layout is ≤ 759 px — frontier.css, phonelayout.mjs SIDE_SHEET; it was 700 here)
   const narrow = () => !!globalThis.matchMedia?.('(max-width: 759px)').matches;
-  card.addEventListener('pointerdown', () => { pressing = Date.now(); });
-  for (const ev of ['pointerup', 'pointercancel']) card.addEventListener(ev, () => setTimeout(() => { pressing = 0; }, 400));
+  // (bug-hunt-goalhud-2: one timer at a time — a first tap's 400 ms timer cleared the hold of a second tap made within it)
+  let pressEnd = null;
+  card.addEventListener('pointerdown', () => { clearTimeout(pressEnd); pressEnd = null; pressing = Date.now(); });
+  for (const ev of ['pointerup', 'pointercancel']) card.addEventListener(ev, () => { clearTimeout(pressEnd); pressEnd = setTimeout(() => { pressEnd = null; pressing = 0; }, 400); });
   // the page's map instance (its draw is patched once to learn it; the flags are drawn over it)
   const P = FrontierMap.prototype, draw = P.draw;
   P.draw = function (...a) { map = this; return draw.apply(this, a); };
@@ -2639,7 +2669,11 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     }
     if (changed) invalidate?.('panel');
   }
-  async function poll() {
+  // (bug-hunt-goalhud-2) One poll at a time (oneAtATime): the 700 ms tick and the orders' `await poll()` overlapped, and a
+  //  poll waiting in warn (attackedNow reads the clash records) could finish after a newer one — goalAlerts(newer, older),
+  //  prevRec moved back.
+  const poll = oneAtATime(pollOnce);
+  async function pollOnce() {
     try {
       const live = await globalThis.__wyllsDemo?.world?.();
       last = live?.goal ? live.goal() : null;

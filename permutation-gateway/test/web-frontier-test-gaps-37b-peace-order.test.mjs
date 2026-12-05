@@ -224,7 +224,7 @@ test('T1 [T4 T5 T8–T12]: the council rule\'s numbers each stand in their own p
   const result = state => ({ state, bell: 90, nations: [1, 4], paths: [{ path: 'territory', nations: [1] }, { path: 'diplomacy', nations: [4] }] });
   const end = (player, state) => goalEvents({ ...base, player, result: result(state) }).find(x => x.key === 'end:90');
   assert.deepEqual([end(1, 'won').mine, end(4, 'won').mine, end(3, 'lost').mine], [true, true, false]);
-  assert.equal(end(4, 'won').words.ja, `ボレアリスの勝利：ほかの国の旗の城を3つ、それぞれ${G.DEMO_GOAL.holdBells}ターン守り切りました。ゲームは終わりました。 エンバーの勝利：世界会議に${R.needStreak}回続けて選ばれました。ゲームは終わりました。`, 'JA: both sentences, the castles\' then the council\'s');
+  assert.equal(end(4, 'won').words.ja, `ボレアリスの勝利：ほかの国の旗の城を3つ、それぞれ${G.DEMO_GOAL.holdBells}ターン守り切りました。エンバーの勝利：世界会議に${R.needStreak}回続けて選ばれました。ゲームは終わりました。`, 'JA: both sentences, the castles\' then the council\'s (bug-hunt-goalhud-2: "the game is over" once, no space)');
 });
 
 test('L1 [L8 L9]: the world\'s peace route — "found your village first" before Join; a press that makes a truce answers with its own turn and the truce\'s end', async () => {

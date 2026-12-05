@@ -4,7 +4,7 @@ The demo is one web page: **https://r0ze998.github.io/wylls/**. It needs no wall
 is sent to a chain or a server. You play a small sample world that runs in your browser, on the real Wylls page.
 Japanese: [PLAY-DEMO.ja.md](PLAY-DEMO.ja.md). How the demo is built and hosted: [permutation-gateway/demo/README.md](../../permutation-gateway/demo/README.md).
 
-Matches main as of 2026-12-04 (through #466: #389, #392, #421, #426, #429, #432, #433, #436, #440, #444, #448, #450, #454, #455, #458, #463, #465, #466 are in; section 7a describes the keys and the goal card's keyboard focus (#458, #460); where the focus lands in the drawer after Join or Build by keyboard (#462) and how the result screen scrolls its focused button into view (#466) are not described here yet). Every number below is read from the code:
+Matches main as of 2026-12-04 (through #476: #389, #392, #421, #426, #429, #432, #433, #436, #440, #444, #446, #448, #450, #454, #455, #458, #462, #463, #465, #466, #469, #476 are in; section 7a describes the keys, the goal card's and the drawer's keyboard focus and the result screen's (#458, #460, #462, #466, #469)). Every number below is read from the code:
 
 - `DEMO_GOAL` in `permutation-gateway/screens/demogoal.mjs` (the flag castles);
 - `WIN_PATHS` / `NATION_PATHS` / `firstWin` in `permutation-gateway/screens/demowin.mjs` (any one path, the tie rule);
@@ -103,7 +103,12 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   record alone, so a reload shows the same line. Your science: your techs'
   research played forward at your village's rate, all of it to your cheapest tech each turn, while the science nations
   learn at their own pace (36 turns a tech) and make each tech cheaper as they learn it, counted to the turn the judge
-  posts (fix-loop52, loop-play52 nit-1: it was the cost left at today's prices, 45 turns too long at the start)
+  posts (fix-loop52, loop-play52 nit-1: it was the cost left at today's prices, 45 turns too long at the start); this
+  turn counts what your village will hold at its end, not only what it holds now, as if you contribute by each turn's end
+  (fix-own-sci-remainder: it read 1 turn long in about half the looks; a player who contributes at random moments can
+  now see it 1 turn early in about 1 look in 6); a tech
+  a rival learns this turn makes yours cheaper from the next turn on, as the judge charges it, so your count holds on a
+  rival's learn turn (fix-loop57, loop-play57 nit-1: it jumped about 10 turns for that one turn)
   ("You: science 1/3, about 40 turns"); your great work: its share, no turns; your
   council path: the same exact facts as a rival's, no turn estimate, with the next council's countdown ("You: council 1/2, 3 votes (3 needed), next council turn
   113 (in 12 turns)"; it counts as begun once the council has chosen you or a nation would vote for you now). "You: nothing started yet" (after you lost the marker or a council streak and have no other path: "You: marker lost (held 64/65)" / "You: council streak lost (chosen 1/2)", and the start row stays hidden — owner Q-LP54-2 (b), recs-race) until you capture
@@ -123,7 +128,8 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   under it, and notices begin under it (fix-432b); with many notices up their column stops above the screen's foot and
   the tabs and scrolls inside, so they never go back over the card (fix-landscape-notice). On the phone layout held
   sideways (667x375) a notice appears under the card, over the top of the resting sheet (or of a half-open drawer, under its
-  title and ×), never over the race line or "Show" (fix-landscape-notice, Q-FLN-1 (a)). Sideways the race line is set in
+  title and ×), never over the race line or "Show" (fix-landscape-notice, Q-FLN-1 (a)); a tall one (this turn's results
+  in one card, two or more rows) is cut above the tabs and scrolls inside, its × at the top (fix-loop59). Sideways the race line is set in
   11 px, so that the longer lines fit the two lines (recs-lp48). On a screen 365 px high or less (740x360) the header is
   4 px shorter (the Show button 20 px high), so a two-line race line still ends above the sheet (fix-360h, Q-BHG-1 (a)).
 - **Before you pick a nation** the card shows the pick sentence and the same "Win by ONE path …" line.
@@ -321,7 +327,15 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
     banners keep their names in view (fix-360h, Q-VP495-1 (a)). While the notice stands, the keyboard stays on "Continue sideways anyway"
     (Tab reaches nothing hidden under it; a11y-audit).
   - With the goal card open, notices appear under it, and the open card is kept short enough that a notice still fits
-    above the bottom plate (scroll inside the card for the rest). While you are choosing where a host marches (the
+    above the bottom plate (scroll inside the card for the rest). With the village or host drawer half open (upright,
+    e.g. 390x844 or 375x667), a notice that does not fit between the card and the drawer appears under the card and under
+    the drawer's title and ×, over the top of the drawer's content, for its 45 s or until you press ×: never over the
+    card's race line or "Show"/"Fold"; the rest of the drawer still scrolls, a tall notice is cut above the tabs and
+    scrolls inside, and nothing waits — an attack warning is not delayed (fix-lp59-upright, Q-LP59-1 (a)). With the drawer closed (upright), notices that
+    do not fit between the open card and the bottom plate (several warnings of one turn, a tall "This turn" card) begin
+    under the card and are cut above the plate; scroll inside the notice for the rest. They never cover the race line or
+    "Fold", and nothing waits (fix-vfl59, Q-VFL59-1 (a)). The same with the card folded: a tall notice begins under the
+    folded card and never covers its header or "Show" (fix-vfl59v, Q-VFL59V-1 (a), owner 2026-12-05 01:27). While you are choosing where a host marches (the
     order sheet up), notices wait: they come back when the order is sent or cancelled (Q-LP37-5 a). Their 45 s on
     screen does not run while they wait, so a long choice loses none of them (Q-LP39-1 a). When more than 3 came while
     you chose, one line says so: "While you chose: N notices — More → Notifications" (Q-LP39-1 b).
@@ -393,8 +407,8 @@ that favour science. The header shows "Techs k/3".
   science grows on its own (+1.8 a turn). Nothing is lost by waiting: …"), and "While you wait" → **Looking ahead** says
   when the next tech is in reach ("Science: 34 in your village (+1.8 a turn). Next tech (Masonry, 48 to go): about turn
   127. …"; "within reach now (one press of Contribute)" when your village already holds enough, "not at your village's
-  output now" when it makes no science). Measured: one press a tech wins at turn ~85 with 3 presses, a press every turn at ~90 with 29
-  (reports/paths-balance-2 §D).
+  output now" when it makes no science). Measured: one press a tech wins at turn ~85 with 3 presses, a press every turn at ~91 with 29
+  (reports/paths-balance-2 §D, reports/paths-balance-4).
 - **In this demo a tech only counts toward the win**: its effect (food +10 %, build time −10 %, …) is not applied.
 - **The rivals.** **Borealis and Ember favour science.** Each starts with one extra Library and, every turn, contributes
   its village's science (5 or more at a time) to the open tech with the least left to pay. Your own nation's village
@@ -405,8 +419,8 @@ that favour science. The header shows "Techs k/3".
 - **Timing** (headless, `demo/goal-playtest.mjs`, the page's world with the castles, science, the great work and
   the marker; measured at main ef9fa734f, before the world council was added — §2e: with the council on, none of 720
   games of these paths ends differently). Left alone,
-  Borealis and Ember learn their third tech **107 turns** (≈ 21 min) after your first village. A player who does
-  nothing loses by science at 107 only as Aster or Borealis; as the other nations the castle leader wins first:
+  Borealis and Ember learn their third tech **108 turns** (≈ 21 min) after your first village. A player who does
+  nothing loses by science at 108 only as Aster or Borealis; as the other nations the castle leader wins first:
   Cinder's player at 92 turns, Dunmar's at 105, Ember's at 73, Fjordal's at 90.
 - **The result screen** names the path (§2): "Victory · Win path: Science · Your nation was the first in the world to
   learn 3 techs." or "Defeat · Win path: Science · Borealis + Ember learned 3 techs before you did."
@@ -451,9 +465,10 @@ caravans and the rivals' works. The header shows "Work N%".
 - **Timing** (headless, as above). A player who builds 2 Lumber camps and 2 Quarries, keeps 200 troops at home, sends
   caravans and clears blockers (strategy `economy`) wins by the great work in 85 turns as Borealis, 102 as Dunmar, and
   92 as Cinder (a tie with Ember's castles, so the result names both paths); as Aster, Ember and Fjordal science or the
-  castles end the game first (107, 73, 90). Left alone, no great work is finished before science or the castles end the
-  game (this holds however long you read the nations sheet: the rivals' works start from what they held when the page
-  opened).
+  castles end the game first (108, 73, 90). Left alone, a great work is almost never finished before science or the
+  castles end the game: in 240 idle games (seeds 1–40, reports/paths-balance-4) only Fjordal's work won first, at 101 in
+  6 of them, as Aster, Borealis and Dunmar (this holds however long you read the nations sheet: the rivals' works start
+  from what they held when the page opened).
 - **The result screen** (§2): "Victory · Win path: Economy · Your nation was the first in the world to complete its
   great work." / "Defeat · Win path: Economy · Fjordal completed its great work before you did."
 - **In this demo the great work only counts toward the win.** It changes nothing else.
@@ -490,7 +505,8 @@ claims. The header shows "Marker N/65" (your own hold).
   claim on the marker, a rival has held it half the time ("… it wins in N turns"), your host lost it, no host of yours
   holds it any more. Your own claim planted is a success notice.
 - **Timing** (headless, as above). A player who builds, trains and sends every host to the marker (strategy
-  `explore`) wins by exploration in **74 turns** with every nation, Ember's player at 73 in a tie with Aster's castles.
+  `explore`) wins by exploration in **74 turns** with every nation, Ember's player at 73 in a tie with Aster's castles (seed 1;
+  over 40 seeds, with the first order 0–15 turns late, the win comes at 81 [77–85], reports/paths-balance-4).
   Left alone, Dunmar's claim does not found before science or the castles end the game.
 - **The result screen** (§2): "Victory · Win path: Exploration · Your nation was the first to hold the unexplored marker
   for 65 turns." / "Defeat · Win path: Exploration · Dunmar held the unexplored marker for 65 turns before you did."
@@ -603,7 +619,7 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
     wins **44 %** (34 %), all at 80, most often as Aster, Borealis or Fjordal. Aid on top of castle play: 30 % wins, none by
     diplomacy. The earliest diplomacy win in any game is turn 80.
   - `demo/goal-playtest.mjs`: the scripted diplomat wins at **80** as Aster, Borealis and Fjordal and loses as Cinder and
-    Dunmar (science at 107) and Ember (Aster's castles at 73); with Aster aiding from the start in a castles-only world,
+    Dunmar (science at 108) and Ember (Aster's castles at 73); with Aster aiding from the start in a castles-only world,
     Aster wins by the council at 80.
 - **After the result** (Q-V392B-2 (a)) the council part stands as it was judged, like the rest of the card (#389): "Your
   nation at the end (turn N): chosen at k / 2 councils in a row; favour F.", the rival the council had chosen then ("At
@@ -781,8 +797,7 @@ changes (`demo/src/bgmhud.mjs`):
 - **Nothing is loaded until you touch the page.** Browsers do not play sound before a first press or key, so the page
   fetches no music before it, and nothing while the music is off. After it, the page fetches the one piece it needs
   (about 1–3 MB) and streams it; a new piece is fetched only when the moment changes. The whole pack is 12 files,
-  27 MB; three of them (`exploration`, `diplomacy`, `night_ambient`) are in the pack but never played: the
-  demo has no moment for them yet.
+  27 MB; one of them (`night_ambient`) is in the pack but never played: the demo has no day and night.
 - **Loudness.** Each piece is played at a level set from its measured loudness (calm pieces lower, war louder, the
   result loudest), never boosted.
 
@@ -790,7 +805,10 @@ changes (`demo/src/bgmhud.mjs`):
   lists the science and economy paths: each tech a nation learns (marked "first in the world" when it was), your caravans
   delivered to your great work or taken, and rival caravans your hosts took. Music: while your caravan is on the road you
   hear the caravan theme; while you lead in science (or for about 5 turns after you contribute) the research theme (war
-  and siege beds still come first; none after the result). Before you join, the bell rings and the dial swings each
+  and siege beds still come first; none after the result). Since items-21-24: while your nation holds the unexplored
+  marker you hear the exploration theme, and the diplomacy theme while the world council chose your nation at its last
+  meeting, while your aid caravan is on the road, or for about 5 turns after you vote, buy votes, counter-buy or make a
+  truce. Order when several apply: caravan, exploration, diplomacy, research. Before you join, the bell rings and the dial swings each
   turn, but the "Turn N / A new turn" banner does not cover the nations sheet.
 
 ## 7a. Keyboard and screen readers (a11y-audit #458, fix-loop54-kb #460)
@@ -804,18 +822,31 @@ changes (`demo/src/bgmhud.mjs`):
   wider screen puts the side drawer away (never out of a field you are typing in). When the drawer closes by Escape, or
   by its "Close" button pressed with the keyboard (on a phone too), the focus goes back to what opened it — the dock's
   tab, the map, the hand's button — not to the map or the top of the page (Q-A11Y-4).
-- **Skip links.** Once you have joined, the first Tab on the page shows "Skip to the goal card" and the second "Skip to the
-  village tabs" (each hidden until it has the focus). Enter on the first puts the focus on the goal card (the next Tab
-  goes into it); Enter on the second puts it on the dock's Village tab (Q-LP54-1).
+- **Skip links.** From the top of the page (nothing has the focus, e.g. after a reload) the first Tab shows "Skip to
+  the goal card" and the second "Skip to the village tabs" (each hidden until it has the focus). After joining with the
+  keyboard the focus rests on the "First village" group (#462), so Tab goes on from there into the card and the skip
+  links are behind it: 15–54 Shift+Tabs back (reports/loop-play61). Enter on the first puts the focus on the goal card
+  (the next Tab goes into it); Enter on the second puts it on the dock's Village tab (Q-LP54-1).
 - **Tab and Enter** reach the page's buttons in order. While the loading cover, the turn-your-phone notice or the result
   screen stands, the keyboard stays on it (section 1, section 2a "On a phone", section 2 "After the result"): the result
-  screen opens with the focus on "Keep looking", Tab goes round its two buttons, and Escape is "Keep looking". When it
-  closes, the focus goes to the goal card's result button ("You won — Play again" / "You lost — Play again"), so the next
-  Tab goes on from the card (Q-LP56-1).
+  screen opens with the focus on "Keep looking", Tab goes round its two buttons, and Escape is "Keep looking". On a
+  short screen (a phone held sideways) the result card scrolls inside so that the button with the focus is in sight —
+  its first focus, each Tab, a click — while the page and the map behind it stay still (fix-loop56). When it closes,
+  the focus goes to the goal card's result button ("You won — Play again" / "You lost — Play again"), so the next Tab
+  goes on from the card (Q-LP56-1).
 - **The goal card keeps your place.** The card re-writes its words about every 1.5 seconds; a button you reached with
   Tab stays the same button, so Enter after a pause still presses it (fix-loop54-kb). While that button is greyed out
   because its order is on the way (Contribute, the caravan, a vote), the focus waits on the card itself and goes back
   to the button when it can be pressed again.
+- **The drawer keeps your place too** (fix-kb2, fix-loop57). When a key press changes the side drawer's view — "Join"
+  turns the join sheet into the "First village" card, the first "Build" turns that card into the village drawer — or
+  takes its own button away (greyed out while its order is on the way), the focus is put back once: on the same button
+  when exactly one button of the drawer now does the same thing, else on the part of the drawer that held it (the build
+  card), else on the drawer itself. That landing is no Tab stop of its own: Tab goes on from there into the new view
+  (after Join: "Choose your first building"), never from the top of the page. While the focus rests on the drawer or a
+  part, a screen reader reads it as a group named by the drawer's title ("First village") or the part's own heading,
+  not as all of its text. While the drawer re-writes itself (the build countdown, about once a second) the focused
+  button stays the same button, so nothing is read out again. After a mouse or touch press nothing is moved.
 - **Screen readers.** The goal card and the travelers' panel are named in the page's language. The card's "Show" / "Fold"
   button says whether the card is open. The speaker button in the top bar is named for what a press does — "Mute
   sound" or "Unmute sound" (section 7) — and is not a pressed / not-pressed switch. A notice is read once, as a short
@@ -832,9 +863,11 @@ Code: `permutation-server/web/frontier/app.mjs:5134`–`5138` (the keys), `hud/m
 `app.mjs:3885` (the number in the tooltip), `app.mjs:5114`–`5133` (Escape), `app.mjs:3194`–`3199` (the speaker's name),
 `app.mjs:4243` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3469`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:810` (`syncMotionClass`) and `frontier.css:878`,
-`permutation-gateway/demo/src/goalhud.mjs:2158`–`2238` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2297` (`resultClosedFocus`), `goalhud.mjs:2303` (`resultKeys`), `permutation-gateway/demo/src/skiplinks.mjs`,
-`permutation-gateway/demo/src/phonelayout.mjs:203` (`uprightFence`).
+`permutation-gateway/demo/src/goalhud.mjs:2168`–`2248` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2287` (`revealInCard`), `goalhud.mjs:2307` (`resultClosedFocus`), `goalhud.mjs:2313` (`resultKeys`),
+`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:211` (`uprightFence`),
+`permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:944`–`953` (the drawer
+write that calls them).
 
 ## 8. Saving, Start over, Play again (#308)
 

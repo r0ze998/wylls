@@ -27,28 +27,42 @@
 //                 not per device: a fresh world (Start over, Play again, a new world build) has no save and so no
 //                 `told`, and its own result plays. Not in `wylls-bgm:v1`: every demo world has the same guest wallet
 //                 and the same seeded rivals, so a key there could not tell two worlds' equal results apart.
-// Not chosen (no signal in the demo; the files stay in the pack): exploration, diplomacy, night_ambient.
-// Neither path bed plays once the game has a result (the stinger, then map_peace).
+//   exploration   the player's nation holds the unexplored marker (goal record exploration.holder; items-21-24, the
+//                 ㉓ brief r0ze 2026-11-30 09:44 "wire states only to signals the demo already has … exploration",
+//                 demo/bgm/README.md — the marker exists since #386; the same shape as Q-LP41-5: the path's own bed
+//                 while the player is at that path's place) — below caravan_trade, above diplomacy
+//   diplomacy     the world council chose the player's nation at its last session (streak alive), the player's aid caravan
+//                 is on the road, or the player acted at the council (a vote named or changed, votes bought or
+//                 counter-bought, a truce it mediated) within DIPLOMACY_HOLD_MS (items-21-24; the same brief's
+//                 "diplomacy" signal, the council exists since #392; Q-LP41-5 (a)'s lead-or-just-acted shape)
+//                 — below exploration, above research
+// Not chosen (no signal in the demo; the file stays in the pack): night_ambient (no day / night in the demo).
+// No path bed plays once the game has a result (the stinger, then map_peace).
 import { createMusic } from '../../../permutation-server/web/frontier/fx/music.mjs';
 
 /** 0 A.D. BattleDetection (template_player.xml): AlertnessMax 8, one step per RecordLength 12 × TimerInterval 200 ms. */
 export const WAR_HOLD_MS = 8 * 12 * 200;
-export const WIRED = Object.freeze(['title', 'title_menu', 'map_peace', 'war', 'castle_siege', 'caravan_trade', 'research', 'victory', 'defeat']);
-export const UNWIRED = Object.freeze(['exploration', 'diplomacy', 'night_ambient']);
+export const WIRED = Object.freeze(['title', 'title_menu', 'map_peace', 'war', 'castle_siege', 'caravan_trade', 'exploration', 'diplomacy', 'research', 'victory', 'defeat']);
+export const UNWIRED = Object.freeze(['night_ambient']);
 /** How long the research bed stays after the player's Contribute (5 turns of 12 s). */
 export const RESEARCH_HOLD_MS = 60_000;
+/** How long the diplomacy bed stays after the player's own council act (5 turns of 12 s, as RESEARCH_HOLD_MS). */
+export const DIPLOMACY_HOLD_MS = 60_000;
 
 /**
  * The bed for what the page shows now (pure). `combat`: null | 'war' | 'siege'; `caravan`: the player's caravan is on
- * the road; `research`: the player leads in science or has just contributed (pathCues).
+ * the road; `exploration`: the player's nation holds the marker; `diplomacy`: chosen at the last council, an aid caravan
+ * on the road or a council act just now; `research`: the player leads in science or has just contributed (pathCues).
  */
-export function bedFor({ titleUp = false, joined = false, trader = false, combat = null, caravan = false, research = false } = {}) {
+export function bedFor({ titleUp = false, joined = false, trader = false, combat = null, caravan = false, exploration = false, diplomacy = false, research = false } = {}) {
   if (titleUp) return 'title';
   if (!joined) return 'title_menu';
   if (trader) return 'caravan_trade';
   if (combat === 'siege') return 'castle_siege';
   if (combat === 'war') return 'war';
   if (caravan) return 'caravan_trade';
+  if (exploration) return 'exploration';
+  if (diplomacy) return 'diplomacy';
   if (research) return 'research';
   return 'map_peace';
 }
@@ -59,20 +73,42 @@ export function bedFor({ titleUp = false, joined = false, trader = false, combat
  * or the player's pledged science rose within `hold` ms (the first look is the baseline). Both false once there is a
  * result or before the goal is posted.
  */
-export function pathCues({ hold = RESEARCH_HOLD_MS } = {}) {
-  let pledged = null, lastAt = -Infinity, world = null;
+export function pathCues({ hold = RESEARCH_HOLD_MS, dipHold = DIPLOMACY_HOLD_MS } = {}) {
+  let pledged = null, lastAt = -Infinity, world = null, dip = null, dipAt = -Infinity;
+  const none = Object.freeze({ caravan: false, exploration: false, diplomacy: false, research: false });
   return function step(goal, now = Date.now()) {
-    if (!goal || goal.posted === null || goal.posted === undefined || goal.result) return { caravan: false, research: false };
+    if (!goal || goal.posted === null || goal.posted === undefined || goal.result) return { ...none };
     const me = goal.player, sci = goal.science;
     const p = (sci?.techs ?? []).reduce((a, x) => a + (Number(x.pledged) || 0), 0);
+    const d = dipActs(goal.diplomacy, me);
     const id = `${goal.posted}:${me}`;
-    if (world !== id) { world = id; pledged = p; lastAt = -Infinity; }
+    if (world !== id) { world = id; pledged = p; lastAt = -Infinity; dip = d; dipAt = -Infinity; }
     if (p > pledged) lastAt = now;
     pledged = p;
+    // a council act: a vote named or changed to another nation, more votes bought or counter-bought (the session's reset
+    // of buy/counter to 0 is not an act), a truce of the player's not seen before
+    if (d.vote !== null && d.vote !== dip.vote) dipAt = now;
+    if (d.buy > dip.buy || d.counter > dip.counter) dipAt = now;
+    if ([...d.truces].some(k => !dip.truces.has(k))) dipAt = now;
+    dip = { ...d, truces: new Set([...dip.truces, ...d.truces]) };
     const known = Array.isArray(sci?.known) ? sci.known : [], mine = Number(known[me]) || 0;
     const lead = mine > 0 && known.every((k, n) => n === me || (Number(k) || 0) <= mine);
-    return { caravan: (Number(goal.economy?.onRoad) || 0) > 0, research: lead || now - lastAt < hold };
+    const x = goal.exploration, dg = goal.diplomacy;
+    const chosen = !!dg?.streak && dg.streak.nation === me && (Number(dg.streak.count) || 0) > 0;
+    const aid = (dg?.caravans ?? []).some(c => c && c.from === me);
+    return { caravan: (Number(goal.economy?.onRoad) || 0) > 0,
+      exploration: !!x?.marker && x.holder !== null && x.holder !== undefined && x.holder === me,
+      diplomacy: chosen || aid || now - dipAt < dipHold,
+      research: lead || now - lastAt < hold };
   };
+}
+
+/** The player's council acts as the goal record shows them (pure): its vote, votes bought, counter-bought, own truces. */
+function dipActs(dg, me) {
+  const pl = dg?.pledge ?? null;
+  const counter = Object.values(pl?.counter ?? {}).reduce((a, v) => a + (Number(v) || 0), 0);
+  const truces = new Set((dg?.recent ?? []).filter(r => r && r.kind === 'truce' && r.by === me).map(r => `${r.bell}:${r.a}:${r.b}`));
+  return { vote: Number.isInteger(pl?.vote) ? pl.vote : null, buy: Number(pl?.buy) || 0, counter, truces };
 }
 
 /** The one-shot for the goal's result (pure): `{state, key}` or null. */
@@ -143,7 +179,7 @@ export function musicDriver({ FS, music, doc = globalThis.document, demo = () =>
       const panel = doc?.getElementById?.('demo-trav-panel');
       const fight = combat({ ownClashes: FS?.ownClashes, castles: goal?.castles ?? [], turn: goal?.turn ?? null, now: Date.now() });
       const path = cues(goal, Date.now());
-      const bed = bedFor({ titleUp: !!FS?.titleUp, joined: (FS?.land?.stage ?? 'none') !== 'none', trader: !!panel && !panel.hidden, combat: fight, caravan: path.caravan, research: path.research });
+      const bed = bedFor({ titleUp: !!FS?.titleUp, joined: (FS?.land?.stage ?? 'none') !== 'none', trader: !!panel && !panel.hidden, combat: fight, caravan: path.caravan, exploration: path.exploration, diplomacy: path.diplomacy, research: path.research });
       told ??= new Set(toldOf(section()?.get?.(SECTION)));
       const sting = stingFor(goal);
       music.want({ bed, sting: sting && !told.has(sting.key) ? sting : null });

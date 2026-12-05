@@ -1532,6 +1532,53 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 6
         run: node race-side-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+      # fix-loop59 (loop-play59 BREAK-1): sideways 667x375 a tall grouped "This turn" notice (the page's own card, put up by its
+      # ?fx= effects test handle) stays under the goal card — race line and Show uncovered —, lies over the resting sheet with z
+      # above it, is cut above the tabs and scrolls inside (a real touch drag), and a real tap on × dismisses it; 844x390 the
+      # same. EN + JA. Keyless test join (nothing signs). Muted (scripts/browser/muted.mjs).
+      - name: Walletless demo, a tall grouped notice sideways never covers the race line and stays above the sheet (Playwright; nothing signs)
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 6
+        run: node fix-loop59-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+      # fix-lp59-upright (Q-LP59-1 (a), r0ze 2026-12-04 17:59): upright 390x844 / 375x667 with the village / host drawer half
+      # open, a tall grouped "This turn" notice (the page's own, via its ?fx= effects test handle) is never over the goal card's
+      # race line or Show/Fold; the drawer's title and × stay on top and a real tap on × closes it; the drawer's content still
+      # scrolls (a real touch drag); nothing is held. EN + JA. Keyless test join (nothing signs). Muted (scripts/browser/muted.mjs).
+      - name: Walletless demo, upright with the drawer half open a tall notice never covers the race line (Playwright; nothing signs)
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 8
+        run: node fix-lp59-upright-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+      # fix-vfl59 (Q-VFL59-1 (a), r0ze 2026-12-04 21:13): upright 375x667 / 390x844 with the drawer CLOSED and the goal card
+      # open, stacked world-goal warnings (one notice, pushed into the page's FS.feed as goalhud.mjs does) or a tall grouped
+      # "This turn" card (?fx=) begin under the card, are cut above the plate and scroll inside — never over the race line or
+      # Fold; a real tap on the notice's × dismisses it; nothing is held. EN + JA. Keyless test join (nothing signs). Muted.
+      - name: Walletless demo, upright with the drawer closed stacked warnings never cover the race line (Playwright; nothing signs)
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 8
+        run: node fix-vfl59-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+      # fix-vfl59v (Q-VFL59V-1 (a), owner 12-05 01:27): the same with the goal card FOLDED — stacked world-goal warnings
+      # (3 and 5) begin under the folded card, are cut above the plate and scroll inside, never over its header or Show; a real
+      # tap on Show with the notice up opens the card (race line and Fold uncovered), a real tap on × dismisses it. EN + JA.
+      - name: Walletless demo, upright with the goal card folded stacked warnings never cover its header or Show (Playwright; nothing signs)
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 8
+        run: node fix-vfl59v-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
       # fix-360h (owner Q-BHG-1 (a), Q-VP495-1 (a)): a phone held sideways that is 360 px high (740x360, 720x360, 667x360 —
       # the sheet layout, none of them a CI view above): a TWO-line race line ended 1–3 px into the resting sheet (R4/R7),
       # and the pre-join win rule #495 turned on there lay over the nation banners (S4: 30 px of them, 40 needed; S2 two

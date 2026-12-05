@@ -200,8 +200,11 @@ test('G4: the chronicle\'s goal lines of every real game — one end line naming
       assert.equal(e.mine, G.end.nations.includes(P), `${tag}: the winners' own line only`);
       assert.equal(e.end, g.result.state);
       // English names every winner and the path; Japanese the same sentence (the nation's name follows the language)
-      assert.equal(e.words.en, G.end.paths.map(p => END[p.path](GH.TEXT.en, p.nations.map(n => NAMES[n]).join(' + '), g)).join(' '), `${tag}: the English end line`);
-      for (const p of G.end.paths) assert.ok(e.words.ja.includes(END[p.path](GH.TEXT.ja, '\u0001', g).split('\u0001')[1]), `${tag}: the Japanese end line names ${p.path}: ${e.words.ja}`);
+      // (bug-hunt-goalhud-2: a result on two paths says "The game is over." once, at the end of the line)
+      const once = (xs, t) => xs.map((x, i) => (i < xs.length - 1 ? x.slice(0, -t.chronOver.length).trimEnd() : x));
+      assert.equal(e.words.en, once(G.end.paths.map(p => END[p.path](GH.TEXT.en, p.nations.map(n => NAMES[n]).join(' + '), g)), GH.TEXT.en).join(' '), `${tag}: the English end line`);
+      for (const p of G.end.paths) assert.ok(e.words.ja.includes(END[p.path](GH.TEXT.ja, '\u0001', g).split('\u0001')[1].replace(GH.TEXT.ja.chronOver, '')), `${tag}: the Japanese end line names ${p.path}: ${e.words.ja}`);
+      assert.equal(e.words.ja.split(GH.TEXT.ja.chronOver).length, 2, `${tag}: the Japanese line says the game is over once: ${e.words.ja}`);
       assert.doesNotMatch(e.words.ja, /[A-Za-z]{3,}/, `${tag}: no English in the Japanese line`);
       assert.doesNotMatch(`${e.words.en}${e.words.ja}`, /season|シーズン|\bAI\b/i);
       said.add(e.words.en);
