@@ -1301,8 +1301,19 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     //  milli (not floored: the store carries the fraction into the next turn, and a floor here read ~1 turn long in 1 of
     //  every 3 looks at 11 an hour) — display only: goalhud.mjs ownSciJudged counts what the village still makes in the rest
     //  of this turn. Who wins is not touched.
+    // (fix-lp65-2, owner Q-FLP652-1 (a), inbox 2026-12-06-0730) `arriving`: a castle with a revealed arrival of a nation
+    //  that does not hold it, whose turn is not resolved yet — the battle (and so the castle's next holder) comes only at
+    //  that turn's resolve, two turns after it (the reveal window and the seed, resolveAt). Public as the arrival slots are
+    //  (/h/province); display only: the race line shows the player's castle count without a countdown meanwhile. Who wins is
+    //  not touched.
+    const arriving = [];
+    for (const c of castles) {
+      const pv = provinces.get(key(c.p, c.q));
+      if (!pv) continue;
+      for (let ab = pv.resolvedNext; ab <= b; ab++) for (const s of slotsOf(c.p, c.q, ab)) if (s.tile === c.tile && s.faction !== c.holder) arriving.push({ p: c.p, q: c.q, tile: c.tile, bell: ab, nation: s.faction });
+    }
     return { v: 1, kind: 'demo-goal', rules: { ...GOAL.rules }, need: G.needOf(castles.length, GOAL.rules, G.mostOwn(castles)), turn: b, turnSecs, posted: GOAL.posted, player: GOAL.player, judgeNext: st.next.resolve,
-      castles, progress: GOAL.posted === null ? [] : goalProgress(b).map(x => ({ nation: x.nation, held: x.held, own: x.own, captured: x.captured, capturedLong: x.capturedLong, reachAt: x.reachAt, castles: x.castles })),
+      castles, arriving, progress: GOAL.posted === null ? [] : goalProgress(b).map(x => ({ nation: x.nation, held: x.held, own: x.own, captured: x.captured, capturedLong: x.capturedLong, reachAt: x.reachAt, castles: x.castles })),
       wave: GOAL.wave, nextWave: GOAL.posted === null || GOAL.result ? null : cardWaveBell(b), waveTroops: G.waveTroops(cardWaveNo(b), GOAL.rules), late: GOAL.posted !== null && G.lateWave(GOAL.rules) !== null && cardWaveNo(b) > G.lateWave(GOAL.rules), leader: GOAL.player === null ? null : G.leaderOf(GOAL.player), result: GOAL.result,
       paths: WP.WIN_PATHS.filter(p => p.key === 'territory' || (p.key === 'science' && SCI) || (p.key === 'economy' && ECO) || (p.key === 'exploration' && EXP) || (p.key === 'diplomacy' && DIP)).map(p => p.key), favours: WP.NATION_PATHS.map(x => x.path),
       ...(DIP ? { diplomacy: diploRecord(b) } : {}),

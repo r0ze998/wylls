@@ -294,7 +294,12 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   counts for Aster." (Q-LP39-2 a). When a rival that was told to win in N turns drops back below 3, a quiet notice (no
   flash) says its race stops: "Dunmar lost Aster's castle: its race to win stops (2/3)." (Q-LP39-3 a). The turn in a loss (and in a capture) is the
   turn the castle changed hands. The notice itself comes once the page has read that turn's battle, usually 1–2 turns
-  later; until then the card still shows the castle as yours. A reload in that window does not lose it: the page keeps
+  later; until then the card still shows the castle as yours. (A battle is resolved two turns after its arrival turn: the
+  march is sealed, revealed after its turn ends, and judged a turn later, when the reveal window and the seed are done —
+  turn 143's at about a tenth into turn 145.) Meanwhile, once a rival host's arrival on a castle you count is revealed,
+  your half of the race line shows the count only — "You: hold 3/3 flag castles", no "about 1 turn" or "being
+  confirmed" — until that turn is resolved (owner Q-FLP652-1 (a), fix-lp65-2; loop-play65 j3/p7: Ember reached
+  Borealis's castle on 143, the line said "about 1 turn" on 144 and "being confirmed" on 145, then "2/3"). A reload in that window does not lose it: the page keeps
   the last goal state it told in the save, and the first look after the reload tells what changed since (once). Warnings of the same moment come as one notice, the most
   urgent first; on a phone (one notice at a time) a warning comes before the turn's own card.
   Taking a castle is not an attack on it: the turn you capture one, a plain notice says "You took Borealis's castle
@@ -918,8 +923,8 @@ Code: `permutation-server/web/frontier/app.mjs:5134`–`5138` (the keys), `hud/m
 `app.mjs:3885` (the number in the tooltip), `app.mjs:5114`–`5133` (Escape), `app.mjs:3194`–`3199` (the speaker's name),
 `app.mjs:4243` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3469`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:810` (`syncMotionClass`) and `frontier.css:878`,
-`permutation-gateway/demo/src/goalhud.mjs:2369`–`2449` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2488` (`revealInCard`), `goalhud.mjs:2508` (`resultClosedFocus`), `goalhud.mjs:2514` (`resultKeys`),
+`permutation-gateway/demo/src/goalhud.mjs:2387`–`2467` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2506` (`revealInCard`), `goalhud.mjs:2526` (`resultClosedFocus`), `goalhud.mjs:2532` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:211` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:944`–`953` (the drawer
 write that calls them).
