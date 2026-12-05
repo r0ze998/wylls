@@ -1465,7 +1465,14 @@ export function goalAlerts(prev, g, attacked = []) {
       const bell = Number.isInteger(x.since) ? x.since : g.turn;
       out.push(x.holder === g.player ? { key: `expP:${bell}`, kind: 'expPlanted', bell, hold, castle: null } : { key: `expR:${x.holder}:${bell}`, kind: 'expRival', nation: x.holder, bell, hold, castle: null });
     }
-    if (w.holder === g.player && x.holder !== g.player) out.push({ key: `expL:${g.turn}`, kind: 'expLost', nation: x.holder, bell: g.turn, castle: null });
+    // (Q-LP64-1 (a), owner r0ze 2026-12-06 00:01: the notice names the turn the RECORD says the hold ended — its own
+    //  `lost` entry for the player — not the turn the page noticed it (the judge runs ~2 turns behind), so it reads, and
+    //  sorts, before a rival's plant on the next turn; the turn the page saw it only when the record has no such entry)
+    if (w.holder === g.player && x.holder !== g.player) {
+      const rec = [...(x.recent ?? [])].reverse().find(y => y.kind === 'lost' && y.nation === g.player && Number.isInteger(y.bell) && (!Number.isInteger(w.since) || y.bell >= w.since));
+      const bell = rec ? rec.bell : g.turn;
+      out.push({ key: `expL:${bell}`, kind: 'expLost', nation: x.holder, bell, castle: null });
+    }
     if (x.holder !== null && x.holder !== undefined && x.holder !== g.player && x.holder === w.holder && (w.held ?? 0) * 2 < hold && x.held * 2 >= hold) out.push({ key: `expH:${x.holder}:${x.since}`, kind: 'expHalf', nation: x.holder, left: Math.max(0, hold - x.held), bell: g.turn, castle: null });
   }
   // (recs-lp41-43, owner Q-LP43-2 (a): a rival host sets out for the marker the player holds — once a host, as the

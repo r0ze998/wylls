@@ -143,6 +143,9 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   11 px, so that the longer lines fit the two lines (recs-lp48). On a screen 365 px high or less (740x360) the header is
   4 px shorter (the Show button 20 px high), so a two-line race line still ends above the sheet (fix-360h, Q-BHG-1 (a)).
 - **Before you pick a nation** the card shows the pick sentence and the same "Win by ONE path …" line.
+  The picker's note ends with "A game takes about 15–25 minutes." — not the join close ("Joining is open until turn
+  756 (about 2 h 20 min left)"), which a newcomer read as the game's length (owner Q-LP64-2 (a), loop-play64 FT-1;
+  `seasonterms.mjs` `deadlineLine`). A closed join is still said; the wallet and devnet pages keep the join line.
 - **Each rival nation favours one path** (`NATION_PATHS`, by nation): Aster diplomacy (the world council), Borealis science, Cinder
   the great work, Dunmar exploration, Ember science, Fjordal the great work. No nation favours the flag castles; the castle **leader** (the nation two along
   from yours, §2a) marches every castle wave whatever path it favours. The other paths' rivals are listed in their
@@ -504,7 +507,10 @@ claims. The header shows "Marker N/65" (your own hold).
   holds it, its holder's colour and count ("12/65") while one does — but its land stays under the fog until a host of
   yours sees it. March a host of at least **100 troops** onto it: when your nation's hosts are the only ones standing
   there after a turn's battles, your nation **holds** it. Held **65 turns in a row**, you win.
-  Leaving it, or losing the fight there, starts the count again. (Design 01 §4.4: "the first nation to place a village
+  Leaving it, or losing the fight there, starts the count again. The notice names the turn the record says the hold
+  ended — "No host of yours holds the unexplored marker any more (turn 117)." — so it comes before a rival's plant on the
+  next turn, even when the page learns of it a turn or two later (owner Q-LP64-1 (a), loop-play64 nit-1); the "Marker N/65"
+  count may run on those turns and then shows the turns held. (Design 01 §4.4: "the first nation to place a village
   in the marker's district"; the demo has one village a player, so a host that holds the tile stands for it.)
 - **Where.** The marker is the rim tile whose walk from your village is nearest **24 steps** (one long march; a march
   is at most 32), whatever nation you play; among such tiles, the one whose distances from the nations differ least
@@ -749,7 +755,7 @@ hour for each tile, plus 0.48 for each province beyond 3 from your first village
 cannot be paid you cannot claim more. 24 turns later your farthest tiles start being let go, one a turn. The village
 card's land lines and the logistics horizon follow every claim. Only castle tiles change hands by battle.
 
-## 5a. Buildings on tiles (bld-impl-1)
+## 5a. Buildings on tiles (bld-impl-1, bld-impl-2)
 
 Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) stands **on a map tile you choose**
 (owner r0ze 2026-12-05; design: docs/frontier/BUILDINGS-ON-TILES.md in draft PR #505).
@@ -768,11 +774,21 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   it or claim tiles nearby to make room.
 - **The tile adds a little** to each copy on it: Farm on grassland +3 food an hour (12 → 15), on plains +2, on Wheat
   +3 more; Lumber camp on forest +3; Quarry on hills +2; Mine on hills or a mountain +2, on Iron +2 more. Any other
-  allowed tile gives the base rate. The Mint and the Library have no tile bonus yet.
+  allowed tile gives the base rate.
+- **Neighbours help the Mint and the Library** (bld-impl-2, owner Q-BLD-6): a Mint makes +1 gold an hour for each
+  neighbouring tile with a Mine or a Quarry, a Library +1 science for each neighbouring tile with any other building;
+  at most +2, for every copy on the tile. A neighbour built later adds its +1 from the turn it is finished. The lens
+  shows it ("Mint here: Gold +7/h"), and a tile beside a Mint or a Library says what it would add there
+  ("(next door: Gold +1/h)").
 - **Quick buttons build on the best tile at once**: the "While you wait" lines' **Build: Farm** / **Build: Mine** /
   **Build: Library**, and the science part's **Build a Library**.
-- Building copies cost and take as long as before (the n-th copy: ×1, ×1.5, ×3, ×5.5). The other nations' buildings
-  are not on tiles yet. Devnet and local play keep today's automatic pictures.
+- **At each turn's toll** every building tile of yours that is finished shows what it makes an hour ("+15") for about
+  a second (owner Q-BLD-9). More than six fold into one at the village. Not shown with reduced motion, nor at far zoom;
+  a screen reader does not hear these captions.
+- Building copies cost and take as long as before (the n-th copy: ×1, ×1.5, ×3, ×5.5). **The other nations** place
+  their buildings (a science nation's extra Library, an economy nation's extra Quarry) on their best tile by the same
+  rule and get the same bonuses (owner Q-BLD-8); their tiles are not drawn on the map yet. Devnet and local play keep
+  today's automatic pictures.
 
 ## 6. Travelers (#318)
 
@@ -918,8 +934,8 @@ Code: `permutation-server/web/frontier/app.mjs:5134`–`5138` (the keys), `hud/m
 `app.mjs:3885` (the number in the tooltip), `app.mjs:5114`–`5133` (Escape), `app.mjs:3194`–`3199` (the speaker's name),
 `app.mjs:4243` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3469`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:810` (`syncMotionClass`) and `frontier.css:878`,
-`permutation-gateway/demo/src/goalhud.mjs:2374`–`2454` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2493` (`revealInCard`), `goalhud.mjs:2513` (`resultClosedFocus`), `goalhud.mjs:2519` (`resultKeys`),
+`permutation-gateway/demo/src/goalhud.mjs:2381`–`2461` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2500` (`revealInCard`), `goalhud.mjs:2520` (`resultClosedFocus`), `goalhud.mjs:2526` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:211` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:944`–`953` (the drawer
 write that calls them).

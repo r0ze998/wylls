@@ -647,9 +647,18 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       const s = H.stores[R.RES.Science];
       s.value = 0; s.frac = 0;
       const libs = H.npc && H.faction !== GOAL.player && WP.favours(H.faction, 'science') ? WP.NATION_PATHS[H.faction].libraries ?? 0 : 0;
-      if (libs > 0) { H.production[R.RES.Science] += libs * R.BUILDINGS[5].perHour * MILLI; s.rate = H.production[R.RES.Science] - Math.max(0, H.upkeep[R.RES.Science]); }
+      // (`plots`, slice 2 Q-BLD-8: the Libraries stand on the village's best tiles, with the same bonus as the player's)
+      if (libs > 0 && plots) npcGrant(H, npcPlotBuild(H, 5, libs, t));
+      else if (libs > 0) { H.production[R.RES.Science] += libs * R.BUILDINGS[5].perHour * MILLI; s.rate = H.production[R.RES.Science] - Math.max(0, H.upkeep[R.RES.Science]); }
     }
     SCI.log.push({ bell: b, kind: 'start', player: GOAL.player });
+  }
+  /** (slice 2) Add a granted production `{res: milli}` to a settled village, and its stores' rates. */
+  function npcGrant(H, add) {
+    for (const [r, m] of Object.entries(add)) {
+      H.production[r] += m;
+      H.stores[r].rate = H.production[r] - Math.max(0, H.upkeep[r]);
+    }
   }
   const scienceOf = (H, t) => { R.settleHolding(H, Math.floor(t)); return Math.max(0, Math.floor(H.stores[R.RES.Science].value / MILLI)); };
   /** The AI nations that favour science contribute every turn (the npc step; not the player's own nation's village). */
@@ -739,7 +748,9 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       if (!(H.npc && H.faction !== GOAL.player && WP.favours(H.faction, 'economy'))) continue;
       R.settleHolding(H, Math.floor(t));
       const k = WP.NATION_PATHS[H.faction].quarries ?? ECO.rules.quarries ?? 0, s = H.stores[R.RES.Stone];
-      if (k > 0) { H.production[R.RES.Stone] += k * R.BUILDINGS[2].perHour * MILLI; s.rate = H.production[R.RES.Stone] - Math.max(0, H.upkeep[R.RES.Stone]); }
+      // (`plots`, slice 2 Q-BLD-8: the Quarries stand on the village's best tiles, with the same bonus as the player's)
+      if (k > 0 && plots) npcGrant(H, npcPlotBuild(H, 2, k, t));
+      else if (k > 0) { H.production[R.RES.Stone] += k * R.BUILDINGS[2].perHour * MILLI; s.rate = H.production[R.RES.Stone] - Math.max(0, H.upkeep[R.RES.Stone]); }
       // (its budget for the work: the stock it has now, then `aiShareBps` of every turn's production — econStep;
       //  recs-lp41-43, owner Q-LP43-1 (a): at most the stock it had when the page's load turn ended (econOpen) — as
       //  science is cut to 0 here — so a player who reads the nations sheet for N turns gives no rival a head start;
@@ -1402,14 +1413,53 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       const blocked = x.sites.slice(0, x.siteCount).includes(tile) || (x.camp.state === 1 && x.camp.tile === tile) || (castleTiles.get(key(p, q)) ?? []).includes(tile);
       return { terrain: x.terrain[tile], resource: x.resource[tile], blocked };
     };
-    const own = H === ME ? [...LAND.tiles.values()] : [];
+    // (slice 2, Q-BLD-8: another nation's village builds on its own land by the same rule — its nation's claimed tiles,
+    //  `npcClaims`, are its own tiles; plotLand keeps those within 3 of the village)
+    const own = H === ME ? [...LAND.tiles.values()] : npcOwnTiles(H);
     return { village: { p: H.p, q: H.q, tile: pv.sites[H.site], tier: H.tier }, own, plots: H.plots, info };
   }
+  /** (slice 2) The tiles another nation holds in and next to a village's province (the land record's owners). */
+  function npcOwnTiles(H) {
+    const out = [];
+    for (const pv of provinces.values()) {
+      if (hexDistance(pv.p, pv.q, H.p, H.q) > 1 || !territories.has(key(pv.p, pv.q))) continue;
+      territories.get(key(pv.p, pv.q)).owners.forEach((o, tile) => { if (o === H.faction) out.push({ p: pv.p, q: pv.q, tile }); });
+    }
+    return out;
+  }
+  /**
+   * (slice 2, Q-BLD-8) Another nation's village gets `n` copies of `item` at time `t` (its path's extra Libraries and
+   * Quarries, granted at the round's start): each on its best tile by the player's own rule (`bestPlot`), with the same
+   * tile bonus and adjacency. A copy that finds no tile is not built (the rule refuses it, as it would the player's).
+   * Returns the production it adds, milli-units an hour, by resource `{res: milli}`.
+   */
+  function npcPlotBuild(H, item, n, t) {
+    const add = {};
+    const put = (r, m) => { if (m) add[r] = (add[r] ?? 0) + m; };
+    for (let i = 0; i < n; i++) {
+      const ctx = plotCtx(H), j = PL.bestPlot(item, ctx);
+      if (!j) { PLOT_NPC_LOG.push({ nation: H.faction, item, ok: false, t: Math.floor(t) }); continue; }
+      const lift = PL.plotAdjacencyLift(H.plots, item, j), res = R.BUILDINGS[item].resource;
+      // (its own rate and tile bonus; the adjacency it earns and gives — lift covers its own adjacency too)
+      put(res, (R.BUILDINGS[item].perHour + j.parts.terrain + j.parts.resource) * MILLI);
+      put(R.RES.Gold, lift[PL.MINT] * MILLI); put(R.RES.Science, lift[PL.LIBRARY] * MILLI);
+      PL.plotAdd(H.plots, item, j, Math.floor(t));
+      PLOT_NPC_LOG.push({ nation: H.faction, item, ok: true, p: j.p, q: j.q, tile: j.tile, bonus: j.bonus, t: Math.floor(t) });
+    }
+    return add;
+  }
+  const PLOT_NPC_LOG = [];
   /** The tile one Build of `d.item` goes on: `d.tile` ({p, q, tile}: tests, headless), the page's choice just made, else the best. */
   function plotFor(H, d) {
     const ctx = plotCtx(H), pick = d.tile ?? (H.plotNext && H.plotNext.item === d.item ? H.plotNext : null);
     if (pick) { const j = PL.plotJudge(d.item, pick, ctx); if (j.ok || d.tile) return j; }
     return PL.bestPlot(d.item, ctx) ?? { ok: false, code: 'NoPlot' };
+  }
+  /** (slice 2, Q-BLD-6) What one more copy of `item` on `j` adds to the gold/science of the Mints and Libraries beside it, beyond its own bonus: `{also: [[res, milli]]}` or {}. */
+  function plotAlso(H, item, j) {
+    const lift = PL.plotAdjacencyLift(H.plots, item, j), own = item === PL.MINT || item === PL.LIBRARY ? j.parts.adjacency : 0;
+    const also = [[R.RES.Gold, lift[PL.MINT] - (item === PL.MINT ? own : 0)], [R.RES.Science, lift[PL.LIBRARY] - (item === PL.LIBRARY ? own : 0)]].filter(([, n]) => n !== 0).map(([r, n]) => [r, n * R.MILLI]);
+    return also.length ? { also } : {};
   }
   /** POST /gw/f/sample/plot `{item, p, q, tile}`: the tile the viewer's next Build of `item` stands on (judged now; the signed Build follows). */
   function plotChoose(body) {
@@ -1423,9 +1473,11 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   }
   /** The viewer's plots and every item's options (best first), as /h/me carries them for the page. */
   function plotsRecord(H) {
-    const ctx = plotCtx(H), slim = j => ({ p: j.p, q: j.q, tile: j.tile, terrain: j.terrain, resource: j.resource, bonus: j.bonus, parts: j.parts, level: j.level, stack: j.stack, land: j.land, d: j.d });
+    // (slice 2, Q-BLD-6: `lift` — what the copy would add to the Mints/Libraries beside it, {Gold, Science} units an hour)
+    const lift = (i, j) => { const a = plotAlso(H, i, j).also ?? []; return a.length ? Object.fromEntries(a.map(([r, m]) => [r === R.RES.Gold ? 'Gold' : 'Science', m / R.MILLI])) : null; };
+    const ctx = plotCtx(H), slim = (j, i) => ({ p: j.p, q: j.q, tile: j.tile, terrain: j.terrain, resource: j.resource, bonus: j.bonus, parts: j.parts, level: j.level, stack: j.stack, land: j.land, d: j.d, ...(lift(i, j) ? { lift: lift(i, j) } : {}) });
     return { v: 1, village: ctx.village, plots: H.plots.map(x => ({ p: x.p, q: x.q, tile: x.tile, item: x.item, bonus: x.bonus, terrain: x.terrain, resource: x.resource, copies: [...x.copies] })),
-      options: Object.fromEntries(PL.PLOT_ITEMS.map(i => [i, PL.plotOptions(i, ctx).map(slim)])) };
+      options: Object.fromEntries(PL.PLOT_ITEMS.map(i => [i, PL.plotOptions(i, ctx).map(j => slim(j, i))])) };
   }
 
   const ORDER = {
@@ -1448,7 +1500,9 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
         if (spot) k.plots = H.plots;
         const o = R.buildOrder(k, d.item, H.faction);
         if (o.error) return no(o.error, o.sub);
-        if (spot) o.item = { ...o.item, delta: o.item.delta + spot.bonus * R.MILLI };
+        // (slice 2, Q-BLD-6: the copy's own adjacency is in `spot.bonus`; the lift it gives the Mints/Libraries next to it
+        //  — or, for a Mint/Library, nothing more — comes with it when it is done, `also`)
+        if (spot) o.item = { ...o.item, delta: o.item.delta + spot.bonus * R.MILLI, ...plotAlso(H, d.item, spot) };
         if (!R.pay(k, o.cost)) return no('Insufficient');
         const intro = opening && (H.flags & 2) && d.item < 6;
         const q = R.enqueue(k, t, intro ? 60 : o.secs, o.item);
@@ -2187,6 +2241,8 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     province: (p, q) => { settle(); const pv = provinces.get(key(p, q)); return pv ? structuredClone(pv) : null; },
     /** (`plots`, bld-impl-1) The viewer's plots and options (the record /h/me carries), or null when off or before the village. */
     plots: () => { settle(); return plots && ME ? plotsRecord(ME) : null; },
+    /** (`plots`, slice 2 Q-BLD-8) The other nations' villages' plots `[{nation, p, q, site, plots}]` and their placement log, or null when off. */
+    nationPlots: () => { settle(); return plots ? { villages: all().filter(H => H !== ME && H.plots?.length).map(H => ({ nation: H.faction, p: H.p, q: H.q, site: H.site, tile: H.tile, tier: H.tier, production: [...H.production], plots: structuredClone(H.plots) })), log: [...PLOT_NPC_LOG] } : null; },
     npcLog: st.npcLog,
     // (demo-npc-camps; kept apart from the goal's hooks below `proto`, so the two PRs merge without a conflict here)
     /** The demo's NPC camps (`camps`): their record and log; null when it is off. */
