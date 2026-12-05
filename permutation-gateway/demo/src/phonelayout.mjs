@@ -121,7 +121,9 @@ body.dpl-sideways-ok .nc-go .nc-btn{min-height:44px;padding-top:4px;padding-bott
    stand under its last line. Each name has a dark plate of its own) */
 body.dpl-sideways-ok #panel .dg-pickline{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 body.dpl-sideways-ok .banners{padding-top:18px}
-body.dpl-sideways-ok .bn-name{position:relative;z-index:1;justify-self:center;padding:0 5px;border-radius:4px;background:rgba(10,24,20,.86);text-shadow:none}
+body.dpl-sideways-ok .bn-name{position:relative;z-index:1;justify-self:center;margin:0 -4px;padding:0 4px;border-radius:4px;background:rgba(10,24,20,.86);text-shadow:none}
+/* (the leader's hex stood 7 px over the name's top — it paints above the banner's cloth: 36 px, not 44, ends above the name) */
+body.dpl-sideways-ok .bn-hex .leader-hex{width:36px;height:36px}
 }
 @media ${SIDE_SHEET}{
 /* (fix-loop48, loop-play48 BREAK-1: sideways — 667x375 — the goal card stood at the portrait phone's top, 150 px, and the

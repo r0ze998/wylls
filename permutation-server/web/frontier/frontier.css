@@ -2988,3 +2988,10 @@ body[data-nchat="open"] .panel[data-drawer="open"][data-doc=""] { visibility: hi
   .panel[data-doc="wide"] .report.doc .versus-band { margin-bottom: var(--s2); padding: var(--s2) var(--s3); }
   .panel[data-doc="wide"] .report.doc .report-keep { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 0 var(--s1); }
 }
+/* (typography-2, blocked on r0ze Q-TP2-1: a phone held sideways — 667x375 — has no room for the larger face: at 88 px it
+   stood over the goal card (race-side-check R4, the card over no control). There the face keeps 72 px and only its
+   real-time line keeps 8 px (as before) until the owner decides: grow and move the card, drop the line, or keep this) */
+@media (max-width: 759px) and (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
+  .dial { width: var(--dial); height: var(--dial); }
+  .dial-real { font-size: 8px; }
+}
