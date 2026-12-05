@@ -75,22 +75,22 @@ test('V2 card (EN) with the science path; the chronicle lines', () => {
 // EFFECT_LIVE (an effect that lands flips its entry there and loses the note everywhere).
 import * as RC from '../../permutation-server/web/frontier/hud/research.mjs';
 import { EFFECT_LIVE, TECHS } from '../../permutation-server/web/frontier/flocalplay-research.mjs';
-function villageCard({ mask }) {
+function villageCard({ mask, extra = {} }) {
   const V = 3;
   const wb = worldBytes({ era: 3, startBell: 10, first: { 0: 40, 1: 41, 2: 42, 4: 60, 5: 61, 7: 70 }, firstNations: { 0: 0b1000, 1: 0b1000, 2: 0b1000, 4: 0b1000, 5: 0b1000, 7: 0b1 }, known: { 0: 0b1000, 1: 0b1000, 2: 0b1000, 4: 0b1000, 5: 0b1000, 7: 0b1 } });
   wb[18] = 2; const dv = new DataView(wb.buffer); dv.setUint32(72, 42, true); dv.setUint32(76, 62, true);
   const w = decodeResearchWorld(wb);
-  const nations = Array.from({ length: 6 }, (_, f) => nation(f, f === V ? { learned: { 0: 40, 1: 41, 2: 42, 4: 60, 5: 61 } } : f === 0 ? { learned: { 7: 70 } } : {}));
+  const nations = Array.from({ length: 6 }, (_, f) => nation(f, f === V ? { learned: { 0: 40, 1: 41, 2: 42, 4: 60, 5: 61, ...extra } } : f === 0 ? { learned: { 7: 70 } } : {}));
   const goals = { bell: 80, research: { view: J.viewOf(w, nations, V, { bell: 80 }), history: [] } };
   const fs = { season: { seasonId: '11' }, citizen: { faction: V }, wallet: { address: 'W' } };
   return text(RC.villageResearchCard(fs, { p: 2, q: 0, site: 1, faction: V }, { science: 500, answer: { read: 'ok', goals }, mask: { techs: mask, nation: V, rebased: true } })).replace(/\s+/g, ' ');
 }
 
-test('village card (JA): unbuilt era-2/3 effects in the pledge list and the tech lists carry 「（効果は準備中）」', () => {
+test('village card (JA): only the unbuilt era-2/3 effects (wallcraft, cartography, fortification) carry 「（効果は準備中）」', () => {
   setLang('ja');
   const NOTE = '（効果は準備中）';
   const pledge = villageCard({ mask: 0b111 });
-  // pledge rows: roads (era 1), iron, currency and administration (built, era23-effects) have no note
+  // pledge rows: roads (era 1), iron (era23-impl), currency and administration (era23-effects) are built: no note
   assert.match(pledge, /道 隊商・行軍の時間 −5% あなたの国/);
   assert.match(pledge, /鉄 兵の強さ \+5% あなたの国/);
   assert.match(pledge, /通貨 金の産出 \+10% あなたの国/);
@@ -99,6 +99,11 @@ test('village card (JA): unbuilt era-2/3 effects in the pledge list and the tech
   assert.match(pledge, /まだこの村に届いていません: 筆記、城壁術 効果を村に届ける/);
   const here = villageCard({ mask: 0b11_0111 });
   assert.match(here, /この村で効いている技術: 農耕、石工、青銅、筆記、城壁術(?! （効果は準備中）)/);
+  // era23-effects-2: fortification is built too (Q-ERA-E2-1 (a)); with iron learned it is offered for pledging, no note
+  const fort = villageCard({ mask: 0b111, extra: { 6: 62 } });
+  assert.match(fort, /築城 [^（]* あなたの国/);
+  assert.doesNotMatch(fort, /（効果は準備中）/);
+  assert.deepEqual(TECHS.filter(t => !EFFECT_LIVE[t.id]).map(t => t.key), []);
   // the one list: every tech whose EFFECT_LIVE entry is false is noted, none other
   for (const t of TECHS) assert.equal(String(RC.techEffectNoted(t)).includes(NOTE), !EFFECT_LIVE[t.id], t.key);
 });
@@ -107,9 +112,13 @@ test('village card (EN): the same notes in English', () => {
   setLang('en');
   const pledge = villageCard({ mask: 0b111 });
   assert.match(pledge, /Currency gold production \+10% Your nation/);
-  assert.match(pledge, /Writing, Wallcraft Bring the effects/);
-  assert.doesNotMatch(pledge, /Roads \(effect not built yet\)|Iron [^(]*\(effect not built yet\)/);
+  assert.match(pledge, /Administration storage cap \+10% Your nation/);
+  assert.match(pledge, /yet: Writing, Wallcraft Bring the effects/);
+  assert.doesNotMatch(pledge, /\(effect not built yet\)/);
   const here = villageCard({ mask: 0b11_0111 });
   assert.match(here, /Techs in effect in this village: Agriculture, Masonry, Bronze Working, Writing, Wallcraft(?! \(effect not built yet\))/);
+  const fort = villageCard({ mask: 0b111, extra: { 6: 62 } });
+  assert.match(fort, /Fortification [^(]* Your nation/);
+  assert.doesNotMatch(fort, /\(effect not built yet\)/);
   setLang('ja');
 });
