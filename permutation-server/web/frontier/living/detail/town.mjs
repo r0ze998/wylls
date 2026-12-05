@@ -240,21 +240,27 @@ function house(g, o) {
 }
 
 // ------------------------------------------------------------------ a round tower
+// (a count taken from the ratio of two of a tower's sizes, which is the same at every size: rounded the same at every
+// size. A walled town's towers of size 2 are seven and a half of their half-widths high, and had seven rows of stones
+// at some sizes of the town's picture and eight at others, by the last bit of a division)
+const countOf = (ratio) => Math.round(ratio + 1e-9);
 function tower(g, o) {
-  // (`place`: where the tower stands in the units it was asked in — onDevice below turns `bx`, `by` into device px,
-  // and a seed taken from those gave the board's watchtower other joints at every step of the zoom)
-  const { u, lw, bx, by, rr, ry, top, er, h, cone, roof, style = null, place = [bx, by] } = o;
+  // (`place`: where the tower stands, in units of `u` — the same on the board at every zoom, where onDevice below
+  // turns `bx`, `by` into device px, and on a village's picture at every size the map makes it at. A seed taken from
+  // device px gave the board's watchtower other joints at every step of the zoom, and one from the picture's px a
+  // walled town's towers others at every step of its picture: the AI check of unit 3b, its first and its second)
+  const { u, lw, bx, by, rr, ry, top, er, h, cone, roof, style = null, place = [bx / u, by / u] } = o;
   const tier = tierOf(rr * 3.4);
   // (a tower in its nation's stone and under its nation's top is its silhouette and its value: drawn at every size
   // — living/detail/styles.mjs. A top that is all the style's own draws its own rows)
   drumWash(g, o);
   if (tier < 2) { towerTop(g, o, tier); return; }
-  const R = rng(hash32(Math.round(place[0]), Math.round(place[1]), 3)), H = h * u, own = !!style && style !== 'cone' && style !== 'needle';
+  const R = rng(hash32(Math.round(place[0] * 64), Math.round(place[1] * 64), 3)), H = h * u, own = !!style && style !== 'cone' && style !== 'needle';
   g.save();
   // courses of blocks: the painter's two bands become rows, faint, and here and there the joint between two blocks.
   // (Every row drawn firmly and every joint in its place made a running bond: the strongest pattern in the town, and
   // it read as brick. A tower is of rough stone: its courses are hinted at, a joint shows on one block in two or three)
-  const rows = Math.max(3, Math.min(10, Math.round(H / Math.max(MIN_PITCH * 1.6, rr * 0.5))));
+  const rows = Math.max(3, Math.min(10, countOf(H / Math.max(MIN_PITCH * 1.6, rr * 0.5))));
   g.lineWidth = Math.max(0.5, lw * 0.5);
   for (let i = 1; i < rows; i++) {
     const yy = by - (H * i) / rows;
@@ -280,7 +286,7 @@ function tower(g, o) {
   }
   // the cone's rows (the kit's own cone: a top of the style's own has drawn over it)
   if (cone > 0 && !own) {
-    const C = cone * u, bands = Math.max(2, Math.min(5, Math.round(C / Math.max(MIN_PITCH * 1.5, er * 0.5))));
+    const C = cone * u, bands = Math.max(2, Math.min(5, countOf(C / Math.max(MIN_PITCH * 1.5, er * 0.5))));
     g.strokeStyle = 'rgba(30,14,8,.26)'; g.lineWidth = Math.max(0.6, lw * 0.6);
     for (let i = 1; i < bands; i++) { const k = i / bands; g.beginPath(); g.ellipse?.(bx, top - C * k, er * (1 - k), er * (1 - k) * (ry / rr), 0, 0.1, Math.PI - 0.1); g.stroke(); }
     if (tier >= 3) { g.strokeStyle = 'rgba(30,14,8,.16)'; for (const k of [-0.5, 0.05, 0.55]) { g.beginPath(); g.moveTo(bx + er * k, top + er * (ry / rr) * Math.sqrt(Math.max(0, 1 - k * k))); g.lineTo(bx, top - C); g.stroke(); } }
@@ -627,7 +633,7 @@ const STRUCTURE_GEOMETRY = Object.freeze({
 export const TOWN_DETAIL = Object.freeze({
   // (…and, after it, the brick stack of a plain house of a nation that builds its stacks in brick: living/detail/styles.mjs)
   house: (g, o) => onDevice(g, o, { q: 'f', near: 'pp' }, (c, oo) => { house(c, oo); plainStack(c, oo); }),
-  tower: (g, o) => onDevice(g, { ...o, place: o.place ?? [o.bx, o.by] }, { bx: 'n', by: 'n', rr: 'n', ry: 'n', top: 'n', er: 'n' }, tower),
+  tower: (g, o) => onDevice(g, { ...o, place: o.place ?? [o.bx / o.u, o.by / o.u] }, { bx: 'n', by: 'n', rr: 'n', ry: 'n', top: 'n', er: 'n' }, tower),
   keep: (g, o) => onDevice(g, o, { q: 'f' }, keep),
   ring, ground, field, stall, hay, well, tree, village: o => village(o), annex,
   structure: (kind, g, o) => onDevice(g, o, STRUCTURE_GEOMETRY[kind] ?? {}, (c, geometry) => structure(kind, c, geometry)),
