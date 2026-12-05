@@ -55,6 +55,10 @@ export function pledgeableTechs(g) {
   return (g?.research?.view?.techs ?? []).filter(t => t.mine && t.mine.refusal === null);
 }
 
+/** Whether tech `t` is known by some nation yet has no world first: under a cap (rule V2) every nation that learned it
+ * already held the era's firsts (the judge names a first only for a learner within the cap). */
+const allLearnersCapped = (t, view) => int(view?.firstCap) && view.firstCap > 0 && t.firstBell === null && t.knownBy.length > 0;
+
 function techRow(t, view, me, bell) {
   const firstNames = t.firstNations.map(n => factionName(n)).join(L`、`);
   const first = t.firstBell !== null ? L`世界初：${firstNames}（ターン ${fmtNum(t.firstBell)}）` : L`世界初はまだです`;
@@ -69,7 +73,10 @@ function techRow(t, view, me, bell) {
   //  capped learn)
   const fx = techEffectNoted(t);
   const cap = t.mine?.capped && !t.mine.known ? html`<br><small class="muted" data-capped="1">${L`あなたの国はこの時代の世界初をもう 2 つ持っています。覚えても世界初にはならず、世界初は次に覚えた国に移ります`}</small>` : '';
-  return html`<li class="goal-tech${t.firstNations.includes(me) ? ' mine' : ''}" data-tech="${t.key}" data-first-bell="${t.firstBell ?? ''}"><b>${techName(t.key)}</b> · <small>${fx}</small><br><small class="muted">${first}${known ? ` · ${known}` : ''}</small>${mine ? html`<br>${mine}` : ''}${cap}</li>`;
+  // (fix-lp507, Q-LP507-2 (a): learned, yet no first — the judge leaves a tech open while only capped nations know it,
+  //  world-research.mjs firstsOf — so the row says why instead of 「世界初はまだです」 alone)
+  const allCapped = allLearnersCapped(t, view) ? html`<br><small class="muted" data-all-capped="1">${L`覚えた国はどれも、この時代の世界初をすでに ${fmtNum(view.firstCap)} つ持っていました（世界初は、まだ持っていない国が覚えたときに付きます）`}</small>` : '';
+  return html`<li class="goal-tech${t.firstNations.includes(me) ? ' mine' : ''}" data-tech="${t.key}" data-first-bell="${t.firstBell ?? ''}"><b>${techName(t.key)}</b> · <small>${fx}</small><br><small class="muted">${first}${known ? ` · ${known}` : ''}</small>${allCapped}${mine ? html`<br>${mine}` : ''}${cap}</li>`;
 }
 
 /** The research part of the card for an answer `g` (the world goals' judge), '' when research never started. */
@@ -89,7 +96,7 @@ export function renderResearch(FS, g) {
   const capRule = int(v.firstCap) && v.firstCap > 0 ? html`<p class="muted small" data-first-cap="${v.firstCap}">${L`1 つの国が世界初になれるのは、時代ごとに ${fmtNum(v.firstCap)} つの技術までです。それより多く覚えても世界初にはならず、世界初は次に覚えた国に移ります`}</p>` : '';
   const pathNations = Array.isArray(v.path?.nations) && v.path.nations.every(nation) && v.path.nations.length ? v.path.nations : null;
   const path = pathNations ? html`<p class="goal-path" data-path-bell="${v.path.bell}" data-path-nations="${pathNations.join(',')}">🏛 ${L`学術の道を極めた：${pathNations.map(n => factionName(n)).join(L`、`)}（ターン ${fmtNum(v.path.bell)}）`}</p>`
-    : int(v.pathTechs) && v.pathTechs > 0 ? html`<p class="muted small" data-path="open">${L`時代 3 の技術を最初に 3 つ覚えた国が「学術の道を極めた」の称号を得ます（年代記に残ります。賞金や勝ち負けには関わりません）`}</p>` : '';
+    : int(v.pathTechs) && v.pathTechs > 0 ? html`<p class="muted small" data-path="open">${L`時代 3 の技術を最初に 3 つ覚えた国が「学術の道を極めた」として年代記に残ります（称号ではないので「称号と記録」には入りません。賞金や勝ち負けには関わりません）`}</p>` : '';
   const mine = r.history.filter(h => nation(me) && h.nations.includes(me));
   const hist = r.history.length ? html`<ul class="goal-research-firsts">${[...r.history].reverse().slice(0, 6).map(h => {
     const row = typeof FS?.wallet?.address === 'string' ? h.prize.rows.find(x => x.wallet === FS.wallet.address) : null;
@@ -143,7 +150,9 @@ export function villageResearchCard(FS, h, { science, busy = false, answer = nul
   const rows = open.map(t => {
     const amount = Math.min(sci, t.mine.left || 1);
     const armed = arm && arm.tech === t.id;
-    const line = html`<span>${techName(t.key)} <small class="muted">${techEffectNoted(t)}</small><br><small>${L`あなたの国 ${fmtNum(t.mine.pledged)} / ${fmtNum(t.mine.cost)}（あと ${fmtNum(t.mine.left)}）`}</small></span>`;
+    // (fix-lp507, Q-LP507-3 (a): the goals card's cap note, here where the science is pledged)
+    const capped = t.mine.capped ? html`<br><small class="muted" data-capped="1">${L`世界初にはなりません（あなたの国はこの時代の世界初をもう ${fmtNum(v.firstCap)} つ持っています。覚えることはできます）`}</small>` : '';
+    const line = html`<span>${techName(t.key)} <small class="muted">${techEffectNoted(t)}</small><br><small>${L`あなたの国 ${fmtNum(t.mine.pledged)} / ${fmtNum(t.mine.cost)}（あと ${fmtNum(t.mine.left)}）`}</small>${capped}</span>`;
     if (armed) return html`<li class="research-armed" data-tech="${t.key}">${line}<p class="warn">${L`科学 ${fmtNum(arm.amount)} を「${techName(t.key)}」に差し出します。差し出した科学は戻りません。`}</p>
       <div class="actions"><button type="button" class="btn small primary" data-act="research-pledge" data-tech="${t.id}" data-amount="${arm.amount}" ${raw(busy ? 'disabled' : '')}>${L`署名して差し出す`}</button>
       <button type="button" class="btn small ghost" data-act="research-cancel">${L`やめる`}</button></div></li>`;
