@@ -316,7 +316,8 @@ test('fix-lp59-upright (Q-LP59-1 (a), r0ze 2026-12-04 17:59): upright with the d
 test('fix-vfl59 (Q-VFL59-1 (a), r0ze 2026-12-04 21:13): upright with the drawer closed and the goal card open, a tall notice begins under the card, is cut above the plate and scrolls inside — never lifted over the race line or Fold', () => {
   const pl = src('../demo/src/phonelayout.mjs');
   // upright (not the sideways sheet, not SIDEWAYS), drawer closed, the card open, notices up, option not 'b'
-  assert.match(pl, /const upCard = choice !== 'b' && notices && !drawer && upright && open;/);
+  // (fix-vfl59v, Q-VFL59V-1 (a), draft: `up` — the folded card too; see the next test)
+  assert.match(pl, /const upCard = choice !== 'b' && notices && !drawer && upright && up;/);
   assert.match(pl, /const sheet = choice !== 'b' && notices && \(side \|\| upDrawer \|\| upCard\);/);
   // taken only when the column would pass the foot (one that fits stays where it was), cut at the plate itself (`foot`)
   assert.match(pl, /const overSheet = upDrawer \|\| upCard \? crosses : /);
@@ -337,4 +338,21 @@ test('fix-vfl59 (Q-VFL59-1 (a), r0ze 2026-12-04 21:13): upright with the drawer 
   assert.equal(P.sheetNoticeCap(162, P.sheetNoticeMargin(162, 300, { t: 150, b: 261 }, 0, 462), 300, 462), 195);
   // the header's rule text says so
   assert.match(pl, /card open on an upright phone \(fix-vfl59, Q-VFL59-1 \(a\)\)/);
+});
+
+test('fix-vfl59v (Q-VFL59V-1 (a), owner 12-05 01:27): upright, drawer closed, goal card FOLDED: a tall notice begins under the folded card, is cut above the plate and scrolls inside — never over its header or Show', () => {
+  const pl = src('../demo/src/phonelayout.mjs');
+  // the card up (folded or open), not only open; the open card's sizing (choice c) still needs `open`
+  assert.match(pl, /const upCard = choice !== 'b' && notices && !drawer && upright && up;/);
+  assert.doesNotMatch(pl, /const upCard = [^\n]*&& open;/);
+  assert.match(pl, /if \(choice === 'c' && open && !drawer\) \{/);
+  assert.doesNotMatch(pl, /upCard[^\n]*holdNotices/);
+  // verify-fix-vfl59 fold-comb / fix-vfl59v-check, 375x667 JA, 5 warnings: folded card 150–264 (header 151–223), plate 460;
+  // the column (427 high, natural top 162) was lifted by 130 to 32–459, over the header and Show. Now under the card, 270,
+  // cut at the plate: 189 shown, the rest scrolls inside
+  assert.equal(Math.max(8 - 162, Math.floor(460 - 427 - 162)), -129, 'the old lift: over the folded header and Show');
+  assert.equal(162 + P.sheetNoticeMargin(162, 427, { t: 150, b: 264 }, 0, 460), 270);
+  assert.equal(P.sheetNoticeCap(162, 108, 427, 460), 190);
+  // the header's rule text says so
+  assert.match(pl, /same with the card folded \(fix-vfl59v, Q-VFL59V-1 \(a\)\): never over its header or Show/);
 });
