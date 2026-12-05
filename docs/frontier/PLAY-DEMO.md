@@ -133,6 +133,9 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   11 px, so that the longer lines fit the two lines (recs-lp48). On a screen 365 px high or less (740x360) the header is
   4 px shorter (the Show button 20 px high), so a two-line race line still ends above the sheet (fix-360h, Q-BHG-1 (a)).
 - **Before you pick a nation** the card shows the pick sentence and the same "Win by ONE path …" line.
+  The picker's note ends with "A game takes about 15–25 minutes." — not the join close ("Joining is open until turn
+  756 (about 2 h 20 min left)"), which a newcomer read as the game's length (owner Q-LP64-2 (a), loop-play64 FT-1;
+  `seasonterms.mjs` `deadlineLine`). A closed join is still said; the wallet and devnet pages keep the join line.
 - **Each rival nation favours one path** (`NATION_PATHS`, by nation): Aster diplomacy (the world council), Borealis science, Cinder
   the great work, Dunmar exploration, Ember science, Fjordal the great work. No nation favours the flag castles; the castle **leader** (the nation two along
   from yours, §2a) marches every castle wave whatever path it favours. The other paths' rivals are listed in their
@@ -484,7 +487,10 @@ claims. The header shows "Marker N/65" (your own hold).
   holds it, its holder's colour and count ("12/65") while one does — but its land stays under the fog until a host of
   yours sees it. March a host of at least **100 troops** onto it: when your nation's hosts are the only ones standing
   there after a turn's battles, your nation **holds** it. Held **65 turns in a row**, you win.
-  Leaving it, or losing the fight there, starts the count again. (Design 01 §4.4: "the first nation to place a village
+  Leaving it, or losing the fight there, starts the count again. The notice names the turn the record says the hold
+  ended — "No host of yours holds the unexplored marker any more (turn 117)." — so it comes before a rival's plant on the
+  next turn, even when the page learns of it a turn or two later (owner Q-LP64-1 (a), loop-play64 nit-1); the "Marker N/65"
+  count may run on those turns and then shows the turns held. (Design 01 §4.4: "the first nation to place a village
   in the marker's district"; the demo has one village a player, so a host that holds the tile stands for it.)
 - **Where.** The marker is the rim tile whose walk from your village is nearest **24 steps** (one long march; a march
   is at most 32), whatever nation you play; among such tiles, the one whose distances from the nations differ least
