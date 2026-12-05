@@ -1526,7 +1526,7 @@ pub(crate) fn claim_site_as(p: &Pubkey, a: &[AccountInfo], d: &[u8], auth: &Auth
         let tile = r.u8(PV::SITES + x.site as usize)?;
         hold::site_terrain_ore(&pd, tile)?;
     }
-    let cost = cz::settler_cost(holdings_n)?;
+    let cost = cz::settler_cost(holdings_n, h.research)?;
     h.pay(now.ts, &cost).map_err(hold::holding_err)?;
     // The escrow (FileOutpost's K-25 rule over the record): one wide rent;
     // the payer covers the shortfall and becomes the funder only then.

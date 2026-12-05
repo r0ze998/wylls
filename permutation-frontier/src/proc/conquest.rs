@@ -1540,6 +1540,16 @@ pub fn settle_capture(p: &Pubkey, a: &[AccountInfo], d: &[u8]) -> R<()> {
         let eff = capture_effects(&h, doctrine);
         h.walls = eff.walls;
         h.lent_workshops = eff.lent_workshops;
+        // Administration (era23-effects): the captor plays without the
+        // village's techs (Q-RS-10 (a)), so a village whose techs in effect
+        // included administration gets the tier's caps back (every other
+        // village, every V1 world's: untouched).
+        if h.research & (1 << permutation_rules::frontier::research::tech::ADMINISTRATION) != 0 {
+            let base_cap = h.tier.storage_cap();
+            for s in h.stores.iter_mut() {
+                s.cap = base_cap;
+            }
+        }
         if !credited {
             for s in h.stores.iter_mut() {
                 s.value = 0;
