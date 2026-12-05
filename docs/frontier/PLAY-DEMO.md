@@ -394,8 +394,8 @@ that favour science. The header shows "Techs k/3".
   science grows on its own (+1.8 a turn). Nothing is lost by waiting: …"), and "While you wait" → **Looking ahead** says
   when the next tech is in reach ("Science: 34 in your village (+1.8 a turn). Next tech (Masonry, 48 to go): about turn
   127. …"; "within reach now (one press of Contribute)" when your village already holds enough, "not at your village's
-  output now" when it makes no science). Measured: one press a tech wins at turn ~85 with 3 presses, a press every turn at ~90 with 29
-  (reports/paths-balance-2 §D).
+  output now" when it makes no science). Measured: one press a tech wins at turn ~85 with 3 presses, a press every turn at ~91 with 29
+  (reports/paths-balance-2 §D, reports/paths-balance-4).
 - **In this demo a tech only counts toward the win**: its effect (food +10 %, build time −10 %, …) is not applied.
 - **The rivals.** **Borealis and Ember favour science.** Each starts with one extra Library and, every turn, contributes
   its village's science (5 or more at a time) to the open tech with the least left to pay. Your own nation's village
@@ -406,8 +406,8 @@ that favour science. The header shows "Techs k/3".
 - **Timing** (headless, `demo/goal-playtest.mjs`, the page's world with the castles, science, the great work and
   the marker; measured at main ef9fa734f, before the world council was added — §2e: with the council on, none of 720
   games of these paths ends differently). Left alone,
-  Borealis and Ember learn their third tech **107 turns** (≈ 21 min) after your first village. A player who does
-  nothing loses by science at 107 only as Aster or Borealis; as the other nations the castle leader wins first:
+  Borealis and Ember learn their third tech **108 turns** (≈ 21 min) after your first village. A player who does
+  nothing loses by science at 108 only as Aster or Borealis; as the other nations the castle leader wins first:
   Cinder's player at 92 turns, Dunmar's at 105, Ember's at 73, Fjordal's at 90.
 - **The result screen** names the path (§2): "Victory · Win path: Science · Your nation was the first in the world to
   learn 3 techs." or "Defeat · Win path: Science · Borealis + Ember learned 3 techs before you did."
@@ -452,9 +452,10 @@ caravans and the rivals' works. The header shows "Work N%".
 - **Timing** (headless, as above). A player who builds 2 Lumber camps and 2 Quarries, keeps 200 troops at home, sends
   caravans and clears blockers (strategy `economy`) wins by the great work in 85 turns as Borealis, 102 as Dunmar, and
   92 as Cinder (a tie with Ember's castles, so the result names both paths); as Aster, Ember and Fjordal science or the
-  castles end the game first (107, 73, 90). Left alone, no great work is finished before science or the castles end the
-  game (this holds however long you read the nations sheet: the rivals' works start from what they held when the page
-  opened).
+  castles end the game first (108, 73, 90). Left alone, a great work is almost never finished before science or the
+  castles end the game: in 240 idle games (seeds 1–40, reports/paths-balance-4) only Fjordal's work won first, at 101 in
+  6 of them, as Aster, Borealis and Dunmar (this holds however long you read the nations sheet: the rivals' works start
+  from what they held when the page opened).
 - **The result screen** (§2): "Victory · Win path: Economy · Your nation was the first in the world to complete its
   great work." / "Defeat · Win path: Economy · Fjordal completed its great work before you did."
 - **In this demo the great work only counts toward the win.** It changes nothing else.
@@ -491,7 +492,8 @@ claims. The header shows "Marker N/65" (your own hold).
   claim on the marker, a rival has held it half the time ("… it wins in N turns"), your host lost it, no host of yours
   holds it any more. Your own claim planted is a success notice.
 - **Timing** (headless, as above). A player who builds, trains and sends every host to the marker (strategy
-  `explore`) wins by exploration in **74 turns** with every nation, Ember's player at 73 in a tie with Aster's castles.
+  `explore`) wins by exploration in **74 turns** with every nation, Ember's player at 73 in a tie with Aster's castles (seed 1;
+  over 40 seeds, with the first order 0–15 turns late, the win comes at 81 [77–85], reports/paths-balance-4).
   Left alone, Dunmar's claim does not found before science or the castles end the game.
 - **The result screen** (§2): "Victory · Win path: Exploration · Your nation was the first to hold the unexplored marker
   for 65 turns." / "Defeat · Win path: Exploration · Dunmar held the unexplored marker for 65 turns before you did."
@@ -604,7 +606,7 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
     wins **44 %** (34 %), all at 80, most often as Aster, Borealis or Fjordal. Aid on top of castle play: 30 % wins, none by
     diplomacy. The earliest diplomacy win in any game is turn 80.
   - `demo/goal-playtest.mjs`: the scripted diplomat wins at **80** as Aster, Borealis and Fjordal and loses as Cinder and
-    Dunmar (science at 107) and Ember (Aster's castles at 73); with Aster aiding from the start in a castles-only world,
+    Dunmar (science at 108) and Ember (Aster's castles at 73); with Aster aiding from the start in a castles-only world,
     Aster wins by the council at 80.
 - **After the result** (Q-V392B-2 (a)) the council part stands as it was judged, like the rest of the card (#389): "Your
   nation at the end (turn N): chosen at k / 2 councils in a row; favour F.", the rival the council had chosen then ("At
@@ -805,9 +807,11 @@ changes (`demo/src/bgmhud.mjs`):
   wider screen puts the side drawer away (never out of a field you are typing in). When the drawer closes by Escape, or
   by its "Close" button pressed with the keyboard (on a phone too), the focus goes back to what opened it — the dock's
   tab, the map, the hand's button — not to the map or the top of the page (Q-A11Y-4).
-- **Skip links.** Once you have joined, the first Tab on the page shows "Skip to the goal card" and the second "Skip to the
-  village tabs" (each hidden until it has the focus). Enter on the first puts the focus on the goal card (the next Tab
-  goes into it); Enter on the second puts it on the dock's Village tab (Q-LP54-1).
+- **Skip links.** From the top of the page (nothing has the focus, e.g. after a reload) the first Tab shows "Skip to
+  the goal card" and the second "Skip to the village tabs" (each hidden until it has the focus). After joining with the
+  keyboard the focus rests on the "First village" group (#462), so Tab goes on from there into the card and the skip
+  links are behind it: 15–54 Shift+Tabs back (reports/loop-play61). Enter on the first puts the focus on the goal card
+  (the next Tab goes into it); Enter on the second puts it on the dock's Village tab (Q-LP54-1).
 - **Tab and Enter** reach the page's buttons in order. While the loading cover, the turn-your-phone notice or the result
   screen stands, the keyboard stays on it (section 1, section 2a "On a phone", section 2 "After the result"): the result
   screen opens with the focus on "Keep looking", Tab goes round its two buttons, and Escape is "Keep looking". On a
