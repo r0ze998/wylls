@@ -114,3 +114,17 @@ test('nit-3: the lost line names the turn the judged count is of (EN + JA); a re
   // the council streak's line is unchanged
   assert.equal(TEXT.en.raceLost({ path: 'diplomacy', k: 1, need: 2 }), 'You: council streak lost (chosen 1/2)');
 });
+
+// fix-489 (reports/merge-queue-42.md D-merge-queue-42-1): with the race line sticky, the phone card's `dpl-cap` floor
+// (fix-vfl59 upCard: the whole race line in the open card) must not add the card's scrollTop back — the race line no longer
+// moves up with the body, so each wheel step raised the cap by what it scrolled (390x844: card 151–1767 vs main 151–542).
+// A race line that scrolls with the body (no sticky: main's rule) still adds it. The browser half: fix-loop60-card.mjs C2/C3
+// at 390x844 and fix-vfl59-check / fix-vfl59v-check (the phone caps unchanged).
+test('fix-489: the phone card cap reads the sticky race line where it stands, without adding scrollTop', () => {
+  const PL = readFileSync(new URL('../demo/src/phonelayout.mjs', import.meta.url), 'utf8');
+  assert.ok(PL.includes("const pinned = !!race && globalThis.getComputedStyle?.(race).position === 'sticky';"));
+  assert.ok(PL.includes('race.getBoundingClientRect().bottom - ct + (pinned ? 0 : card.scrollTop) + 2'));
+  assert.doesNotMatch(PL, /race\.getBoundingClientRect\(\)\.bottom - ct \+ card\.scrollTop/);
+  // the rule's premise: the race line is the sticky one, right under the sticky header
+  assert.ok(SRC.includes('#demo-goal > .dg-race{position:sticky;top:var(--dg-hh,0px)'));
+});
