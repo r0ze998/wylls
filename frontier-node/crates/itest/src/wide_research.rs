@@ -31,8 +31,67 @@ use serde_json::{json, Value};
 pub const RESEARCH_SCHEMA: &str = "frontier-localnet-wide-research-v1";
 /// Transactions sent per bell at most (the rest wait for the next bell).
 pub const SENDS_PER_BELL: usize = 24;
-/// The research rule a local wide world plays (V1, the owner's 08:56 answers).
+/// The research rule a local wide world starts with (V1, the owner's 08:56 answers).
 pub const RULE: u8 = 1;
+/// TEST-ONLY (era23-impl; owner 2026-12-05 12:35, Q-ERA-4 (b) / Q-ERA-6 (c): eras 2/3 built locally, played locally by
+/// the owner first): with this variable set to `1` the world's preparation switches research V1 → V2 right after the
+/// start (the one-way WideSetResearchRule): eras 2/3 open at 8,000 / 20,000, 2 world firsts per nation per era, the
+/// science path. Unset (the default): V1, as before. The walletless demo never reads it (it stays era 1, Q-I21-3 (a)).
+pub const RESEARCH_V2_ENV: &str = "FRONTIER_LOCAL_RESEARCH_V2";
+/// Rule V2's byte.
+pub const RULE_V2: u8 = 2;
+
+/// TEST-ONLY (era23-impl): with this variable set to a whole number of science (1–100,000), the duty tops every final
+/// village's science store up to that much (never above the store's cap) once a bell, after the research start — so
+/// a local session can climb eras 2/3 (8,000 / 20,000 per tech) in minutes instead of weeks. It writes the store's
+/// value directly into the in-process test chain (the itest fixtures' `set_account`), never a rule: every pledge,
+/// learn, era step, cap and science path is still the program's own. Unset (the default): nothing is written.
+pub const SCIENCE_TOPUP_ENV: &str = "FRONTIER_LOCAL_RESEARCH_SCIENCE";
+
+/// The top-up asked for ([`SCIENCE_TOPUP_ENV`]), in milli science.
+pub fn science_topup() -> Option<i64> {
+    std::env::var(SCIENCE_TOPUP_ENV)
+        .ok()
+        .and_then(|v| v.parse::<i64>().ok())
+        .filter(|n| (1..=100_000).contains(n))
+        .map(|n| n * 1_000)
+}
+
+/// Tops the science store of every village of `v` up to `milli` (capped by the store's own cap); → villages written.
+fn top_up(c: &mut Chain, v: &View, milli: i64) -> usize {
+    use frontier_abi::layout::player::accrual as AC;
+    let sci = permutation_rules::frontier::holding::Resource::Science as usize;
+    let at = H2::store(sci);
+    let mut n = 0;
+    for vil in &v.villages {
+        let Some(mut acc) = c.account(&vil.address) else {
+            continue;
+        };
+        let rd = |d: &[u8], o: usize| {
+            d.get(o..o + 8)
+                .and_then(|b| b.try_into().ok())
+                .map(i64::from_le_bytes)
+        };
+        let (Some(value), Some(cap)) = (rd(&acc.data, at + AC::VALUE), rd(&acc.data, at + AC::CAP))
+        else {
+            continue;
+        };
+        let want = milli.min(cap);
+        if value >= want {
+            continue;
+        }
+        acc.data[at + AC::VALUE..at + AC::VALUE + 8].copy_from_slice(&want.to_le_bytes());
+        if c.set_account(vil.address, acc).is_ok() {
+            n += 1;
+        }
+    }
+    n
+}
+
+/// Whether this process asks for V2 ([`RESEARCH_V2_ENV`] = `1` exactly).
+pub fn v2_asked() -> bool {
+    std::env::var(RESEARCH_V2_ENV).is_ok_and(|v| v == "1")
+}
 
 fn ctx_of(a: &Addresses) -> AddrCtx {
     AddrCtx {
@@ -105,6 +164,11 @@ pub fn start_ix(a: &Addresses, authority: fclient::Address, start_bell: u32) -> 
     kr::start(a, authority, RULE, start_bell)
 }
 
+/// The one-way V1 → V2 switch (the Season authority), sent after [`start_ix`] when [`v2_asked`].
+pub fn set_v2_ix(a: &Addresses, authority: fclient::Address) -> Instruction {
+    kr::set_rule(a, authority, RULE_V2)
+}
+
 /// The duty (module doc), until `stop`.
 pub async fn run(
     state: Shared,
@@ -122,14 +186,24 @@ pub async fn run(
             return Ok(());
         }
         let (bell, work) = {
-            let c = lock(&state);
+            let mut c = lock(&state);
             let clock = crate::local_keeper::season_clock(&c, &a)?;
             let now = c.unix_timestamp();
             let bell = clock.bell_at(now).unwrap_or(0);
             if last_bell == Some(bell) {
                 (bell, vec![])
             } else {
-                let mut steps = kr::plan(&scan(&c, &a), bell);
+                let view = scan(&c, &a);
+                if let (Some(milli), Some(w)) = (science_topup(), view.world.as_ref()) {
+                    if bell >= w.start_bell {
+                        let n = top_up(&mut c, &view, milli);
+                        out(
+                            json!({"schema": RESEARCH_SCHEMA, "wide_research_step": "science_topup", "test_only": true,
+                            "bell": bell, "villages": n, "milli": milli}),
+                        );
+                    }
+                }
+                let mut steps = kr::plan(&view, bell);
                 if steps.len() > SENDS_PER_BELL {
                     let k = (bell as usize).wrapping_mul(SENDS_PER_BELL) % steps.len();
                     steps.rotate_left(k);

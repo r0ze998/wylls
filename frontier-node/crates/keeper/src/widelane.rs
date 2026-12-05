@@ -913,6 +913,25 @@ pub mod research {
         )
     }
 
+    /// 0xDB op 3 WideSetResearchRule (the Season authority; Q-ERA-4 (b): the
+    /// program takes only V1 → V2): `[authority s] [season r]
+    /// [research_world w] [nation_research w] × 6`.
+    pub fn set_rule(a: &Addresses, authority: Address, rule: u8) -> Instruction {
+        let c = ctx(a);
+        let mut accounts = vec![
+            AccountMeta::new_readonly(authority, true),
+            AccountMeta::new_readonly(a.season, false),
+            AccountMeta::new(adr(wre::world_address(&c)), false),
+        ];
+        accounts
+            .extend((0..NATIONS).map(|f| AccountMeta::new(adr(wre::nation_address(&c, f)), false)));
+        ix(
+            a,
+            accounts,
+            wix::SetResearchRule { rule }.to_bytes().to_vec(),
+        )
+    }
+
     /// 0xDC op 15 WideResearchSettle: `[payer s,w] [season r] [research_world w] [nation_research w]`.
     pub fn settle(a: &Addresses, payer: Address, faction: u8, tech: u8) -> Instruction {
         let c = ctx(a);
@@ -1082,6 +1101,29 @@ pub mod research {
                 vec![Step::Settle {
                     faction: 3,
                     tech: 0
+                }]
+            );
+        }
+
+        /// era23-impl (Q-ERA-1 (c), Q-ERA-4 (b)): after the V1 → V2 switch an
+        /// era-2 tech settles at 8,000 (discounted 6,400 by one knower); under
+        /// V1 the same records never settle it (era 2 closed).
+        #[test]
+        fn under_v2_an_era_two_tech_settles_at_its_world_four_cost() {
+            let mut v = view();
+            v.world.as_mut().unwrap().era = 2;
+            let n = v.nations[3].as_mut().unwrap();
+            n.known = 1; // agriculture: writing's prerequisite
+            n.pledged[4] = 6_400;
+            assert!(plan(&v, 6).is_empty(), "V1: era 2 closed");
+            v.world.as_mut().unwrap().rule = ResearchRule::V2;
+            assert!(plan(&v, 6).is_empty(), "V2: 6,400 < 8,000");
+            v.world.as_mut().unwrap().known_by[4] = 1; // nation 0 knows writing → 6,400
+            assert_eq!(
+                plan(&v, 6),
+                vec![Step::Settle {
+                    faction: 3,
+                    tech: 4
                 }]
             );
         }

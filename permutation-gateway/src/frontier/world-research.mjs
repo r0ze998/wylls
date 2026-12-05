@@ -14,10 +14,16 @@
 //   prize     (SIMULATED, no money moves) the science vault = 20 % of what the passes paid into the prize (design 01 §7.2;
 //             the kinds not built yet go to hegemony); one achievement pays 5 % (era 1), 10 % (era 2), 20 % (era 3) of it,
 //             split as the flag keeps' (world-goals.mjs splitPrize: eligible persons by points).
+//   eras 2/3  (owner r0ze 2026-12-05 12:35, every Q-ERA recommendation) under rule V2 — reached by the authority's one-way
+//             V1 → V2 switch (Q-ERA-4 (b)) — every era is open at 300 / 8,000 / 20,000 (Q-ERA-1 (c)); a nation is world
+//             first for at most 2 techs per era and the first passes to the next nation (Q-ERA-2 (b)): the world
+//             record, not the earliest learner, names the first, checked to be learners of that bell within the cap;
+//             "science path complete" (Q-ERA-3 (b)) = the first nation(s) to know 3 era-3 techs, a title and a
+//             chronicle line, no prize and no win (`pathOf`, `chronicleOf`).
 //   fog       Q-RS-9 (1) (b): every nation's KNOWN techs and the world-first records are public; the pledged totals
 //             ("how far") are given for the asking nation only (`viewOf(…, nation)`), the flag keeps' line.
 import { createHash } from 'node:crypto';
-import { NATIONS, TECHS, RESEARCH_V1, TECH_COUNT, costV1, othersDiscounting, refusalOf, decodeResearchReceipt } from '../../../permutation-server/web/frontier/flocalplay-research.mjs';
+import { NATIONS, TECHS, TECH_COUNT, EFFECT_LIVE, costOf, firstsInEra, othersDiscounting, refusalOf, researchParams, decodeResearchReceipt } from '../../../permutation-server/web/frontier/flocalplay-research.mjs';
 import { FLAG_KEEPS_DEFAULTS, splitPrize, units } from './world-goals.mjs';
 
 export const RESEARCH_RULESET = 'research-v1';
@@ -34,35 +40,126 @@ const isNation = n => Number.isInteger(n) && n >= 0 && n < NATIONS;
 
 /** The posting of the world's era: `{era, techs: [{id, key, era, cost}], hash}` (cost: the first nation's, undiscounted). */
 export function postingOf(world) {
-  const techs = TECHS.filter(t => t.era <= world.era && t.era <= RESEARCH_V1.openEras && world.techs[t.id].firstBell === null)
-    .map(t => ({ id: t.id, key: t.key, era: t.era, cost: costV1(t.id, 0) }));
+  const P = researchParams(world.rule);
+  const techs = TECHS.filter(t => t.era <= world.era && t.era <= P.openEras && world.techs[t.id].firstBell === null)
+    .map(t => ({ id: t.id, key: t.key, era: t.era, cost: costOf(t.id, 0, world.rule) }));
   const posting = { kind: 'world-first-tech', ruleset: RESEARCH_RULESET, rule: world.rule, era: world.era, techs: techs.map(t => [t.id, t.cost]) };
   return { era: world.era, techs, hash: sha256(JSON.stringify(posting)) };
 }
 
 /**
  * The world firsts: `[{tech, key, era, bell, nations}]` (nations sorted), from the nations' own learned bells, checked
- * against the world record. → `{firsts, problems: [{tech, why}]}`.
+ * against the world record. → `{firsts, problems: [{tech, why}], switchBell}`.
+ *
+ * Without a cap (V1) the first is the earliest learner (a same-bell tie: all of them). With Q-ERA-2 (b)'s cap (V2) an
+ * earlier learner may have been past its cap, so the world record names the first: it must be learners of that very
+ * bell, no earlier learner may have been within its cap then (by the world's own record of firsts), and the named
+ * nations must have been within the cap at that bell. A tech learned only by capped nations has no first yet (open).
+ *
+ * The switch (Q-ERA-4 (b), V1 → V2, one way): the program checks the cap only when a nation learns, under the rule of
+ * that moment (`ResearchWorld::learn`, frontier-abi research.rs), so the firsts taken under V1 stay — a nation may hold
+ * 3+ firsts of an era from V1 — and they count toward the cap after the switch. The judge mirrors that: every learn
+ * before the switch bell `switchBell` is read under V1, every one after under V2, one AT the switch bell under either
+ * (the bell does not order the switch against learns in it). `switchBell` is the RULE receipt's bell (the caller's);
+ * without it (null) the judge accepts the record when SOME switch bell explains it (every V2 world was V1 first; a
+ * world switched before any learn is plain V2) and returns the bell it used (null: before or after every learn).
  */
-export function firstsOf(world, nations) {
-  const firsts = [], problems = [];
+export function firstsOf(world, nations, { switchBell = null } = {}) {
+  const cap = researchParams(world.rule).firstCapPerEra;
+  const rows = [];
   for (let t = 0; t < TECH_COUNT; t++) {
     const learned = nations.filter(Boolean).map(n => ({ nation: n.nation, bell: n.techs[t].learnedBell })).filter(x => x.bell !== null);
     const w = world.techs[t];
     if (!learned.length) {
-      if (w.firstBell !== null || w.knownBy.length) problems.push({ tech: t, why: 'ResearchMismatch: the world record names a learner no nation record has' });
+      rows.push((w.firstBell !== null || w.knownBy.length) ? { problem: 'ResearchMismatch: the world record names a learner no nation record has' } : {});
       continue;
     }
+    const known = learned.map(x => x.nation).sort((a, b) => a - b);
+    if (JSON.stringify(w.knownBy) !== JSON.stringify(known)) { rows.push({ problem: 'ResearchMismatch: the world record and the nations\' records disagree' }); continue; }
+    rows.push({ learned });
+  }
+  if (!cap) return judgeAt(world, rows, Infinity, 0);
+  if (Number.isInteger(switchBell)) return judgeAt(world, rows, switchBell, cap);
+  // (no RULE receipt: every bell a learn or a first happened at, and "before / after them all", is a candidate switch)
+  const bells = new Set([-Infinity, Infinity]);
+  for (const r of rows) for (const x of r.learned ?? []) bells.add(x.bell);
+  let best = null;
+  for (const s of [...bells].sort((a, b) => a - b)) {
+    const j = judgeAt(world, rows, s, cap);
+    if (!j.problems.length) return j;
+    if (!best || j.problems.length < best.problems.length) best = j;
+  }
+  return best;
+}
+
+/** `firstsOf` for one switch bell `s` (−∞: V2 from the start; +∞: no learn after the switch, or V1). */
+function judgeAt(world, rows, s, cap) {
+  const firsts = [], problems = [];
+  // the nation's firsts of `era` other than tech `t` at bells `test(bell)` (the world record's, as the program counts)
+  const firstsAt = (n, era, t, test) => world.techs.filter(r => TECHS[r.id].era === era && r.id !== t && r.firstBell !== null && test(r.firstBell) && r.firstNations.includes(n)).length;
+  const v1 = (w, learned) => {
     const bell = Math.min(...learned.map(x => x.bell));
     const at = learned.filter(x => x.bell === bell).map(x => x.nation).sort((a, b) => a - b);
-    const known = learned.map(x => x.nation).sort((a, b) => a - b);
-    if (w.firstBell !== bell || JSON.stringify(w.firstNations) !== JSON.stringify(at) || JSON.stringify(w.knownBy) !== JSON.stringify(known)) {
-      problems.push({ tech: t, why: 'ResearchMismatch: the world record and the nations\' records disagree' });
+    return w.firstBell === bell && JSON.stringify(w.firstNations) === JSON.stringify(at);
+  };
+  const v2 = (w, learned, t, era) => {
+    const at = learned.filter(x => x.bell === w.firstBell).map(x => x.nation);
+    // an earlier learner would have been first: under V1 (before the switch) always, under V2 if within its cap then
+    const earlierFree = learned.some(x => x.bell < w.firstBell && (x.bell < s || firstsAt(x.nation, era, t, b => b <= x.bell) < cap));
+    // each named nation was within the cap when it learned: fewer than `cap` firsts before this bell, and this bell's
+    // firsts (this one included) do not take it past the cap
+    const within = n => firstsAt(n, era, t, b => b < w.firstBell) < cap && firstsAt(n, era, t, b => b <= w.firstBell) + 1 <= cap;
+    return w.firstNations.length > 0 && w.firstNations.every(n => at.includes(n)) && !earlierFree && w.firstNations.every(within);
+  };
+  for (let t = 0; t < TECH_COUNT; t++) {
+    const r = rows[t];
+    if (r.problem) { problems.push({ tech: t, why: r.problem }); continue; }
+    if (!r.learned) continue;
+    const w = world.techs[t], era = TECHS[t].era;
+    if (w.firstBell === null) {
+      // (every learner so far was past its cap: the first is still open — impossible for a learn before the switch)
+      if (cap && r.learned.some(x => x.bell < s)) problems.push({ tech: t, why: 'ResearchMismatch: a tech learned under V1 has no world first' });
+      else if (!cap) problems.push({ tech: t, why: 'ResearchMismatch: the world record and the nations\' records disagree' });
       continue;
     }
-    firsts.push({ tech: t, key: TECHS[t].key, era: TECHS[t].era, bell, nations: at });
+    const ok = w.firstBell < s ? v1(w, r.learned) : w.firstBell > s ? v2(w, r.learned, t, era) : (v1(w, r.learned) || v2(w, r.learned, t, era));
+    if (!ok) {
+      problems.push({ tech: t, why: cap ? 'ResearchMismatch: the world record\'s first is not a learner of its bell within the cap' : 'ResearchMismatch: the world record and the nations\' records disagree' });
+      continue;
+    }
+    firsts.push({ tech: t, key: TECHS[t].key, era, bell: w.firstBell, nations: [...w.firstNations].sort((a, b) => a - b) });
   }
-  return { firsts, problems };
+  return { firsts, problems, switchBell: cap && Number.isFinite(s) ? s : null };
+}
+
+/**
+ * Q-ERA-3 (b): "science path complete" — the nations that first knew the rule's `pathTechs` techs of `pathEra`, from
+ * their own learned bells, checked against the world record. → `{bell, nations, title}` or null (nobody yet, or a rule
+ * without it). A title and a chronicle line only: no prize, no win.
+ */
+export function pathOf(world, nations) {
+  const P = researchParams(world.rule);
+  if (!P.pathTechs) return null;
+  const done = nations.filter(Boolean).map(n => {
+    const bells = TECHS.filter(t => t.era === P.pathEra).map(t => n.techs[t.id].learnedBell).filter(b => b !== null).sort((a, b) => a - b);
+    return { nation: n.nation, bell: bells.length >= P.pathTechs ? bells[P.pathTechs - 1] : null };
+  }).filter(x => x.bell !== null);
+  if (!done.length) return world.path ? { bell: world.path.bell, nations: world.path.nations, title: 'science-path-complete', problem: 'ResearchMismatch: the world record\'s science path names nations no record supports' } : null;
+  const bell = Math.min(...done.map(x => x.bell));
+  const at = done.filter(x => x.bell === bell).map(x => x.nation).sort((a, b) => a - b);
+  if (!world.path || world.path.bell !== bell || JSON.stringify(world.path.nations) !== JSON.stringify(at)) return { bell, nations: at, title: 'science-path-complete', problem: 'ResearchMismatch: the world record\'s science path disagrees' };
+  return { bell, nations: at, title: 'science-path-complete' };
+}
+
+/**
+ * The research lines for the chronicle (oldest first): each world first, each era opening, the science path (Q-ERA-3
+ * (b)). `{bell, kind: 'growth', what: 'first'|'era'|'path', tech?, era?, nations}`; the page words them.
+ */
+export function chronicleOf(world, firsts, path) {
+  const out = firsts.map(f => ({ bell: f.bell, kind: 'growth', what: 'first', tech: f.tech, era: f.era, nations: f.nations }));
+  for (let e = 2; e <= 3; e++) if (world.eraBell?.[e - 1] !== null && world.eraBell?.[e - 1] !== undefined && researchParams(world.rule).openEras >= e) out.push({ bell: world.eraBell[e - 1], kind: 'growth', what: 'era', era: e, nations: [] });
+  if (path && !path.problem) out.push({ bell: path.bell, kind: 'growth', what: 'path', era: researchParams(world.rule).pathEra, nations: path.nations });
+  return out.sort((a, b) => a.bell - b.bell);
 }
 
 /**
@@ -72,15 +169,20 @@ export function firstsOf(world, nations) {
  */
 export function viewOf(world, nations, viewer = null, { bell = null } = {}) {
   const mine = isNation(viewer) ? nations[viewer] : null;
+  const P = researchParams(world.rule);
   return {
-    era: world.era, eraBell: world.eraBell, startBell: world.startBell, paused: world.paused, rule: world.rule, openEras: RESEARCH_V1.openEras,
+    era: world.era, eraBell: world.eraBell, startBell: world.startBell, paused: world.paused, rule: world.rule, openEras: P.openEras,
+    // (Q-ERA-2 (b): the cap of world firsts per nation per era, 0 = none; Q-ERA-3 (b): the science path, null = nobody yet)
+    firstCap: P.firstCapPerEra, path: world.path ?? null, pathTechs: P.pathTechs,
     techs: TECHS.map(t => {
       const w = world.techs[t.id];
-      const row = { id: t.id, key: t.key, era: t.era, open: t.era <= world.era && t.era <= RESEARCH_V1.openEras, firstBell: w.firstBell, firstNations: w.firstNations, knownBy: w.knownBy };
+      const row = { id: t.id, key: t.key, era: t.era, open: t.era <= world.era && t.era <= P.openEras, firstBell: w.firstBell, firstNations: w.firstNations, knownBy: w.knownBy, base: costOf(t.id, 0, world.rule), effectLive: EFFECT_LIVE[t.id] };
       if (mine) {
         const others = othersDiscounting(w, viewer, bell);
-        const cost = costV1(t.id, others), m = mine.techs[t.id];
-        row.mine = { known: m.known, pledged: m.pledged, cost, left: m.known ? 0 : Math.max(0, cost - m.pledged), learnedBell: m.learnedBell, refusal: refusalOf(t.id, world.era, mine.known) };
+        const cost = costOf(t.id, others, world.rule), m = mine.techs[t.id];
+        // (Q-ERA-2 (b): learning it now would not be a world first — the first is open but this nation holds the era's cap)
+        const capped = P.firstCapPerEra > 0 && w.firstBell === null && firstsInEra(world.techs, viewer, t.era) >= P.firstCapPerEra;
+        row.mine = { known: m.known, pledged: m.pledged, cost, left: m.known ? 0 : Math.max(0, cost - m.pledged), learnedBell: m.learnedBell, refusal: refusalOf(t.id, world.era, mine.known, world.rule), ...(P.firstCapPerEra ? { capped } : {}) };
       }
       return row;
     }),
@@ -121,7 +223,7 @@ export function pointsOfReceipts(receipts, { tech, nations, bell, citizenWallet 
     sum.set(wallet, w);
   }
   const out = new Map();
-  for (const [wallet, w] of sum) out.set(wallet, { ...w, points: Math.floor(w.science / RESEARCH_V1.sciencePerPoint) });
+  for (const [wallet, w] of sum) out.set(wallet, { ...w, points: Math.floor(w.science / researchParams(1).sciencePerPoint) });
   return out;
 }
 
@@ -155,12 +257,15 @@ export function settleFirst({ first, receipts, members, operators = [], external
 }
 
 /**
- * One step of the research judge over its kept state `st` (null at first) and a reading `{world, nations}`. → `{state,
+ * One step of the research judge over its kept state `st` (null at first) and a reading `{world, nations, switchBell?}`
+ * (`switchBell`: the bell of the world's RULE receipt, V1 → V2, when the caller found it; see `firstsOf`). → `{state,
  * fresh: [first]}`: the world firsts not yet in the history (the caller settles each, which needs the receipts).
  */
-export function researchStep(st, { world, nations }) {
+export function researchStep(st, { world, nations, switchBell = null }) {
   const state = st ?? { history: [] };
-  const { firsts, problems } = firstsOf(world, nations);
+  const { firsts, problems } = firstsOf(world, nations, { switchBell });
+  const path = pathOf(world, nations);
+  if (path?.problem) problems.push({ tech: null, why: path.problem });
   const done = new Set(state.history.map(h => h.tech));
-  return { state, fresh: firsts.filter(f => !done.has(f.tech)).sort((a, b) => a.bell - b.bell || a.tech - b.tech), firsts, problems, posting: postingOf(world) };
+  return { state, fresh: firsts.filter(f => !done.has(f.tech)).sort((a, b) => a.bell - b.bell || a.tech - b.tech), firsts, problems, posting: postingOf(world), path: path && !path.problem ? path : null, chronicle: chronicleOf(world, firsts, path) };
 }
