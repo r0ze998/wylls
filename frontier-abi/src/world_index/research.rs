@@ -779,6 +779,13 @@ mod tests {
         let b = t.learn(6, 5, 201, 0).unwrap();
         assert!(b.first, "an uncapped nation at the same bell takes it");
         assert_eq!(t.first_nations[6], 0b10_0000);
+        // (fix-507c, the verifier's break B17) a capped nation learning it
+        // later in that same bell does not join the tie: the cap holds for a
+        // first already taken at this bell too
+        let c = t.learn(6, 1, 201, 0).unwrap();
+        assert!(!c.first && c.capped, "a capped same-bell learner is no tie");
+        assert_eq!(t.first_nations[6], 0b10_0000);
+        assert_eq!(t.known_by[6], 0b10_0011);
         // the record round-trips
         let mut d = [0u8; research_world::SIZE];
         w.write(&mut d).unwrap();
