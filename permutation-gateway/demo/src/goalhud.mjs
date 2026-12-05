@@ -373,7 +373,8 @@ export const TEXT = {
       //  the nations voting for it now, the next council's turn; no "about N turns" — being chosen is not certain)
       // (recs-race, owner Q-LP49-2 (a): the next council's turn AND its countdown — "next council turn 161 (in 12 turns)" —
       //  as the card's "Next council in 12 turns" and the rivals' "about N turns": one unit next to the other)
-      diplomacy: (k, need, votes, needVotes, next, now, you = false) => `council ${k}/${need}, ${votes} vote${votes === 1 ? '' : 's'} (${needVotes} needed)${next === null ? '' : next < now ? `, the council of turn ${next} is being counted` : `, next council turn ${next}${!you ? '' : ` (${next === now ? 'this turn' : `in ${turnsEn(next - now)}`})`}`}`,
+      // (fix-lp62, owner Q-LP62-1 (b)) `against` = [the castle rival, its counter-votes] when its favour pays for them now
+      diplomacy: (k, need, votes, needVotes, next, now, you = false, against = null) => `council ${k}/${need}, ${votes} vote${votes === 1 ? '' : 's'} (${needVotes} needed${against ? `; ${against[0]} can vote ${against[1]} against` : ''})${next === null ? '' : next < now ? `, the council of turn ${next} is being counted` : `, next council turn ${next}${!you ? '' : ` (${next === now ? 'this turn' : `in ${turnsEn(next - now)}`})`}`}`,
       // (Q-LP49-2 (a)) a rival chosen at need − 1 councils in a row: its streak alone in the brackets, the council after
       dipDue: (k, need) => `council ${k}/${need}`,
     },
@@ -639,7 +640,7 @@ export const TEXT = {
       science: (k, need) => `科学 ${k}/${need}`,
       economy: pct => `大建造物 ${pct}%`,
       exploration: (held, hold) => `未踏の印 ${held}/${hold}`,
-      diplomacy: (k, need, votes, needVotes, next, now, you = false) => `世界会議 ${k}/${need}・票 ${votes}（${needVotes}票で選ばれる）${next === null ? '' : next < now ? `・ターン ${next} の会議を数えています` : `・次の会議 ターン ${next}${!you ? '' : `（${next === now ? 'このターン' : `あと${next - now}ターン`}）`}`}`,
+      diplomacy: (k, need, votes, needVotes, next, now, you = false, against = null) => `世界会議 ${k}/${need}・票 ${votes}（${needVotes}票で選ばれる${against ? `・${against[0]}が反対票を${against[1]}つ入れられます` : ''}）${next === null ? '' : next < now ? `・ターン ${next} の会議を数えています` : `・次の会議 ターン ${next}${!you ? '' : `（${next === now ? 'このターン' : `あと${next - now}ターン`}）`}`}`,
       dipDue: (k, need) => `世界会議 ${k}/${need}`,
     },
     raceDip: (who, path, next, now) => `競争：${who}（${path}）${next < now ? `ターン ${next} の会議で選ばれると勝ち（数えています）` : `ターン ${next} の会議で選ばれると勝ち（${next === now ? 'このターン' : `あと${next - now}ターン`}）`}`,
@@ -2185,7 +2186,11 @@ export function pathsOf(g, n, at = turnOfCount(g)) {
     // `due`: for ranking only (never shown as a turn count) — a nation chosen once that holds enough votes now is one council
     //  from winning, at the council's own (exact) turn
     const due = k === need - 1 && votes >= nv && next !== null ? Math.max(0, next - at) : null;
-    if (k > 0 || votes > 0) out.push({ path: 'diplomacy', frac: Math.min(1, (k + (votes >= nv ? 0.5 : 0)) / need), left: k >= need ? 0 : null, due, k, need, votes, needVotes: nv, next, now: at });
+    // (fix-lp62, owner Q-LP62-1 (b), inbox 2026-12-05-1808) the castle rival's counter-votes against this nation if the
+    //  council met now — the world's own pick (liveworld.mjs diploCounter, the votes diploSpend spends; its favour pays
+    //  `min(maxSpend, favour / favourPerVote)` of them, demodiplo.mjs session) — told as "can", never subtracted (Q-LP62-1 (c) not chosen)
+    const cv = d.counter, against = !g.result && cv && cv.against === n && cv.by !== n && Number.isInteger(cv.by) && cv.k > 0 ? { by: cv.by, k: cv.k } : null;
+    if (k > 0 || votes > 0) out.push({ path: 'diplomacy', frac: Math.min(1, (k + (votes >= nv ? 0.5 : 0)) / need), left: k >= need ? 0 : null, due, k, need, votes, needVotes: nv, next, now: at, ...(against ? { against } : {}) });
   }
   return out;
 }
@@ -2197,7 +2202,7 @@ export function raceWords(p, t = T(), you = false) {
   if (p.path === 'territory') return t.race.territory(p.long, p.need, Math.min(p.need, p.k), p.left !== null, you);
   if (p.path === 'science') return t.race.science(p.k, p.need);
   if (p.path === 'economy') return t.race.economy(p.pct);
-  if (p.path === 'diplomacy') return t.race.diplomacy(p.k, p.need, p.votes, p.needVotes, p.next, p.now, you);
+  if (p.path === 'diplomacy') return t.race.diplomacy(p.k, p.need, p.votes, p.needVotes, p.next, p.now, you, p.against ? [nationName(p.against.by), p.against.k] : null);
   return t.race.exploration(p.held, p.hold);
 }
 /** A path the player has begun: a castle taken, a tech known or science given, any of its great work, the marker held. */
