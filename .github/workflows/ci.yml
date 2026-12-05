@@ -1544,6 +1544,30 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 6
         run: node fix-loop59-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+      # fix-lp59-upright (Q-LP59-1 (a), r0ze 2026-12-04 17:59): upright 390x844 / 375x667 with the village / host drawer half
+      # open, a tall grouped "This turn" notice (the page's own, via its ?fx= effects test handle) is never over the goal card's
+      # race line or Show/Fold; the drawer's title and × stay on top and a real tap on × closes it; the drawer's content still
+      # scrolls (a real touch drag); nothing is held. EN + JA. Keyless test join (nothing signs). Muted (scripts/browser/muted.mjs).
+      - name: Walletless demo, upright with the drawer half open a tall notice never covers the race line (Playwright; nothing signs)
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 8
+        run: node fix-lp59-upright-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+      # fix-vfl59 (Q-VFL59-1 (a), r0ze 2026-12-04 21:13): upright 375x667 / 390x844 with the drawer CLOSED and the goal card
+      # open, stacked world-goal warnings (one notice, pushed into the page's FS.feed as goalhud.mjs does) or a tall grouped
+      # "This turn" card (?fx=) begin under the card, are cut above the plate and scroll inside — never over the race line or
+      # Fold; a real tap on the notice's × dismisses it; nothing is held. EN + JA. Keyless test join (nothing signs). Muted.
+      - name: Walletless demo, upright with the drawer closed stacked warnings never cover the race line (Playwright; nothing signs)
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 8
+        run: node fix-vfl59-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
       # test-gaps-33 (#429 recs-lp45-46 + #427, merged over #389's freeze): the goal card's ONE race line as the PAGE draws
       # it, joined by the world's keyless test join (#429's own browser check, smoke-recs-lp45-46, joins through the page
       # and signs: key-tests / by hand only) — one line between header and body, inside the card and on screen, card
