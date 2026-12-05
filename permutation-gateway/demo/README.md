@@ -110,12 +110,22 @@ It works from any static host and any path prefix (`/`, `/play/`, `/wylls/`). It
   it signs with the page's test Dev Wallet like `--loop` (manual key-tests job). `--pre-join` checks the camps are on
   the map and signs nothing.
 
-## GitHub Pages (https://r0ze998.github.io/wylls/)
+## GitHub Pages (https://wylls.xyz/, formerly https://r0ze998.github.io/wylls/)
 
 `.github/workflows/pages-demo.yml` builds `dist/` with `--base /<repo>/` and deploys it with `actions/deploy-pages`
 on every push to `main` that touches the demo's sources (and by hand: Actions → "Walletless demo → GitHub Pages" →
 Run workflow). It needs no secret. One-time: Settings → Pages → Source = "GitHub Actions". The repository variable
 `DEMO_LIVE_URL` (optional, an `https://` page) becomes the tag's live-world link; empty = no link.
+
+**Custom domain (domain-prep, owner decision 2026-12-05: wylls.xyz).** The repository variable `DEMO_DOMAIN` (a bare
+host name, e.g. `wylls.xyz`) switches the build to the root of that domain: `--base /`, `--site-url https://<domain>/`,
+and `dist/CNAME` with the name. Empty = the `/<repo>/` build above. GitHub ignores a `CNAME` file in an Actions artifact;
+the domain itself is set in Settings → Pages → Custom domain, after the DNS records resolve. Set the variable and the
+setting together, then run the workflow by hand: the order, DNS records, checks and rollback are in
+[docs/ops/DOMAIN-WYLLS-XYZ.md](../../docs/ops/DOMAIN-WYLLS-XYZ.md). CI (`walletless-demo`) checks both shapes on every PR:
+the `/<repo>/` build at the github.io host and the root build at `https://wylls.xyz/` (check.mjs, test-gaps-15-ogp.mjs,
+two `smoke.mjs --pre-join` runs). Try the root layout locally: `node build.mjs --out dist-domain --base / --site-url
+https://wylls.xyz/ && node smoke.mjs --dir dist-domain --origin https://wylls.xyz --prefix / --pre-join`.
 
 **Link previews (demo-ogp).** With `--site-url https://<owner>.github.io/<repo>/` (pages-demo.yml passes it; its
 path must be `--base`) every page a link can land on — each top-level page (`index.html`, `404.html`, `spectate.html`) and each

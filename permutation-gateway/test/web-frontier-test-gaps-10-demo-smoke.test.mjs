@@ -214,9 +214,13 @@ test('#309 CI wiring: the PR job runs the smoke at the real Pages host, 2 entrie
   assert.doesNotMatch(travPre, /join-go|pick-faction/, 'its --pre-join branch never joins');
   assert.match(travPre, /s\[0\] === 0 && s\[1\] <= 1/, 'and counts the load-time preflight apart (0 other signatures)');
   const pages = text('.github/workflows/pages-demo.yml');
-  assert.match(pages, /BASE: \/\$\{\{ github\.event\.repository\.name \}\}\//);
+  // domain-prep: without the DEMO_DOMAIN variable the github.io build is the one CI checks above (BASE = REPO_BASE,
+  // SITE_URL = REPO_SITE_URL = ORIGIN + BASE); with it the site is the root of that domain (ci.yml's custom-domain step)
+  assert.match(pages, /REPO_BASE: \/\$\{\{ github\.event\.repository\.name \}\}\/\n/);
+  assert.match(pages, /REPO_SITE_URL: https:\/\/\$\{\{ github\.repository_owner \}\}\.github\.io\/\$\{\{ github\.event\.repository\.name \}\}\/\n/, 'pages-demo.yml: the site URL is ORIGIN + BASE, as in ci.yml');
+  assert.match(pages, /DOMAIN: \$\{\{ vars\.DEMO_DOMAIN \}\}\n/, 'pages-demo.yml: the custom domain comes only from the DEMO_DOMAIN variable');
+  assert.match(pages, /\n {12}BASE=\/\n {12}SITE_URL="https:\/\/\$DOMAIN\/"\n {10}else\n {12}BASE="\$REPO_BASE"\n {12}SITE_URL="\$REPO_SITE_URL"\n {10}fi\n/, 'pages-demo.yml: domain = root build, else the github.io build');
   assert.match(pages, /node build\.mjs --base "\$BASE" --live-url "\$LIVE_URL" --site-url "\$SITE_URL"\n/, 'pages-demo.yml: the same build arguments');
-  assert.match(pages, /SITE_URL: https:\/\/\$\{\{ github\.repository_owner \}\}\.github\.io\/\$\{\{ github\.event\.repository\.name \}\}\/\n/, 'pages-demo.yml: the site URL is ORIGIN + BASE, as in ci.yml');
   assert.match(pages, /node check\.mjs --site-url "\$SITE_URL"\n/, 'pages-demo.yml: the deployed bundle\'s link-preview tags are checked');
   // the smoke under --pre-join stops before the start button is pressed
   const preJoin = SMOKE.slice(SMOKE.indexOf('if (opt[\'pre-join\']) {\n  check(true'), SMOKE.indexOf('} else {\nconst tReady'));
