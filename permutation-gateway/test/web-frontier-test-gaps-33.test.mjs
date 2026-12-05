@@ -280,7 +280,8 @@ test('R5: a world made again with nothing read in between (a reload\'s replay) h
     for (const g of rows) checkLook(g, { third, lastTurn, exact: true, tag, seen: s });
     assert.ok(s.sciExact + s.sciOpen > 10, `${tag}: ${JSON.stringify(s)}`);
   }
-  assert.ok(lines > 120, `${lines} looks compared`);
+  // (Q-RI21-1 (d): Dunmar's idle game ends at Fjordal's castles 92, not 105 — 116 looks today, was > 120)
+  assert.ok(lines > 110, `${lines} looks compared`);
 });
 
 test('R5: save.mjs\'s own replay() of a science world — the reloaded world\'s record gives every view the same race line', async () => {
@@ -333,8 +334,8 @@ test('R2–R5 hold while the player researches too (6 seeded games): no great-wo
     for (const g of before) { checkLook(g, { third: thirdOf(last.science.at), lastTurn: before[before.length - 1].turn, exact: false, tag: `research/${NAMES.en[nation]}`, seen: s }); if (GH.raceModel(g)?.you?.path === 'science') own++; }
   }
   // (recs-race Q-LP51-1 (a): far science estimates give way to 2/3-castles rivals beyond the hold — 124 of these looks
-  //  name science today, was > 150)
-  assert.ok(own > 150 && s['named:science'] > 100, `the player's own science was on the line ${own} times; ${JSON.stringify(s)}`);
+  //  name science today, was > 150; 88 since Q-RI21-1 (d), Borealis's waves a turn later: the castles end some of these games sooner)
+  assert.ok(own > 150 && s['named:science'] > 80, `the player's own science was on the line ${own} times; ${JSON.stringify(s)}`);
 });
 
 test('R7: a rival\'s science count, when the line shows one while the player researches, is exact (fix-race-sci, Q-FRS-1/2 (a))', async () => {
