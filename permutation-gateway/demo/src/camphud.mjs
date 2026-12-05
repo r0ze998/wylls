@@ -15,7 +15,7 @@ import { redrawLoop } from './redraw.mjs';
 import { topUnderCover } from './loadcover.mjs';
 
 const CSS = `
-.demo-camp{position:fixed;z-index:2;pointer-events:none;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;font:700 11px/1 system-ui,sans-serif}
+.demo-camp{position:fixed;z-index:2;pointer-events:none;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;font:700 11px/1 var(--ui)}
 .demo-camp svg{filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
 .demo-camp span{margin-top:1px;padding:1px 4px;border-radius:4px;background:rgba(58,20,14,.9);color:#ffd9c2;white-space:nowrap}
 `;

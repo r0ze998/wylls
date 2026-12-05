@@ -93,6 +93,29 @@ export const SIDE_SHEET = `${SIDEWAYS} and (max-width: 759px)`;
  *  room for its header only — the race line was cut off under the left column. Sideways it stands right of the column,
  *  under the top row ("Start over", the dial, the lens row), and fit() keeps its foot above the map's controls under it. */
 export const SIDE_WIDE = `${SIDEWAYS} and (min-width: 760px)`;
+/** (typography-2, owner Q-TP-4 (a)) The screens where the folded goal card is its one-line pill while the sheet is open:
+ *  340 px wide and narrower (320 px = a 1280 px window at 400 %, WCAG 1.4.10).
+ *  (fix-503, owner Q-VTP2-1 (b), 12-05 15:16) also 360 px wide and narrower — a 360x740 phone, where the folded card took
+ *  the Travelers / Relations buttons' place — and 460 px tall and lower — a 1440x900 window at 200 % (720x450), where
+ *  the title's last letter and the progress line went under the sheet. The height rule is for a mouse's window
+ *  (pointer: fine): a phone held sideways is 360–414 px tall too, and its card keeps its own owner-decided row
+ *  (Q-LP46-1 (a) the race line in sight, Q-BHG-1) — owner Q-FIX503-1 (a), 12-05 17:00: kept. */
+export const PILL_ONLY = '(max-width: 360px), (max-height: 460px) and (pointer: fine)';
+/** (fix-503b, owner Q-FIX503-2 (a), 12-05 18:25) An upright small phone — 375x667 and the like, wider than the pill-only
+ *  360 px and up to 740 px tall: with a drawer half open (goalhud.mjs dg-auto-fold: the card folded to its header) the
+ *  card's title no longer fits above the drawer with the race line under it — with the 14 px card type the line ended
+ *  10 px under the drawer's top on macOS, its middle under it on Linux. In this state only the card drops its title:
+ *  flag + progress + Show on one row — one line: the progress ends in "…" when all five paths do not fit, as the
+ *  pill-only card does (Q-TP-4) — the race line under it, always in sight (Q-LP46-1 (a)). 390x844 keeps its title.
+ *  (fix-503c) Up to 759 px wide: the page's phone layout since bug-hunt-goalhud-1 (#495, SIDE_SHEET), not 700. */
+export const UPRIGHT_SMALL = '(orientation: portrait) and (min-width: 361px) and (max-width: 759px) and (max-height: 740px)';
+/** (fix-503c, owner Q-VTP4-1 (a), 12-05 21:33) A mouse's window with the phone layout (759 px wide and narrower, #495)
+ *  and 460 px tall or lower — 1440x900 at 200 % = 720x450, 1280x800 at 200 % = 640x400. The card's phone place (150 px)
+ *  left 24 px above the open village sheet (180 px): the card was away (dg-off), its race line out of sight. While a
+ *  drawer is open there after Join (goalhud.mjs sheetFold(): dg-high) the card stands where a phone held sideways has it — under the top
+ *  row (SIDE_TOP), right of the map buttons' column, left of World — its one-line pill (PILL_ONLY) and the race line under
+ *  it (Q-LP46-1 (a)), so both end above the sheet. A phone held sideways (pointer: coarse) keeps its own rules (SIDE_SHEET). */
+export const SHORT_SHEET = '(max-width: 759px) and (max-height: 460px) and (pointer: fine)';
 /** (fix-360h, owner Q-BHG-1 (a) / Q-VP495-1 (a)) A phone held sideways that is 365 px high or less (740x360, 720x360,
  *  667x360, 568x320): the card's header ~4 px shorter and the pre-join win rule smaller, nothing else. 375 px and taller
  *  (667x375, 759x375, 720x400, 844x390) never match. */
@@ -100,7 +123,7 @@ export const SIDE_SHORT = `${SIDEWAYS} and (max-height: 365px)`;
 const CSS = `
 #demo-upright{display:none}
 @media ${SIDEWAYS}{body:not(.dpl-sideways-ok) #demo-upright{display:flex}}
-#demo-upright{position:fixed;inset:0;z-index:1000;align-items:center;justify-content:center;padding:16px;background:#12261f;color:#f3ead2;font:16px/1.45 system-ui,sans-serif;text-align:center}
+#demo-upright{position:fixed;inset:0;z-index:1000;align-items:center;justify-content:center;padding:16px;background:#12261f;color:#f3ead2;font:var(--t3)/1.45 var(--ui);text-align:center}
 #demo-upright .du-card{max-width:520px}
 #demo-upright :focus-visible,#dpl-held :focus-visible{outline-color:#f0d48a}
 /* (fix-loop43, loop-play43 nit-3: a phone held sideways after "Continue sideways anyway" — 667x375 — left the nation
@@ -123,6 +146,16 @@ body.dpl-sideways-ok .nation-confirm>.notice{grid-column:1/-1;margin:0;font-size
 body.dpl-sideways-ok .nc-what{min-height:0}
 body.dpl-sideways-ok .nc-what .nc-pitch{font-size:12px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 body.dpl-sideways-ok .nc-go .nc-btn{min-height:44px;padding-top:4px;padding-bottom:4px}
+/* (typography-2, owner Q-TP-2: (a) "banners down" if S4 still passes, else (b). The leaders' portraits stood 6–10 px over
+   the win rule's last line, and the white names lay on the portraits' light art — 1.3–2.8:1. With the banners 9 px lower
+   alone, English (a three-line rule at 667x375) left 36 px of banner above the confirm line: S4 (≥ 40) failed, so (b):
+   the rule is two lines sideways (a tap shows it whole, below; the goal card has it whole after Join) and the banners
+   stand under its last line. Each name has a dark plate of its own) */
+body.dpl-sideways-ok #panel .dg-pickline{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+body.dpl-sideways-ok .banners{padding-top:18px}
+body.dpl-sideways-ok .bn-name{position:relative;z-index:1;justify-self:center;margin:0 -4px;padding:0 4px;border-radius:4px;background:rgba(10,24,20,.86);text-shadow:none}
+/* (the leader's hex stood 7 px over the name's top — it paints above the banner's cloth: 36 px, not 44, ends above the name) */
+body.dpl-sideways-ok .bn-hex .leader-hex{width:36px;height:36px}
 }
 @media ${SIDE_SHEET}{
 /* (fix-loop48, loop-play48 BREAK-1: sideways — 667x375 — the goal card stood at the portrait phone's top, 150 px, and the
@@ -155,6 +188,41 @@ body.dpl-sideways-ok #demo-goal .dg-race{padding:1px 8px;font-size:11px;line-hei
 @media ${SIDE_SHEET}{
 body.dpl-sideways-ok #demo-goal .dg-race{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 }
+/* (typography-2, owner Q-TP-3 (b), 12-05: sideways the room is the limit, so these lines stay clamped — but a reader's own
+   spacing (WCAG 1.4.12) cut their words. A tap on the line shows it whole (sideFull: a class on <body>, so the page's
+   redraws keep it; a second tap clamps it again); a keyboard's focus in its block shows it whole as well) */
+@media ${SIDEWAYS}{
+body.dpl-sideways-ok #panel:is(.dpl-full-pick *) .dg-pickline,body.dpl-sideways-ok #panel:has(.banners :focus-visible) .dg-pickline{display:block;overflow:visible}
+body.dpl-sideways-ok .nc-what:is(.dpl-full-pitch *) .nc-pitch,body.dpl-sideways-ok .nation-confirm:has(:focus-visible) .nc-what .nc-pitch{display:block;overflow:visible}
+body.dpl-sideways-ok #demo-goal:is(.dpl-full-race *) .dg-race,body.dpl-sideways-ok #demo-goal:has(:focus-visible) .dg-race{display:block;overflow:visible}
+body.dpl-sideways-ok #demo-goal:is(.dpl-full-head *) header,body.dpl-sideways-ok #demo-goal:has(:focus-visible) header{flex-wrap:wrap}
+body.dpl-sideways-ok #demo-goal:is(.dpl-full-head *) header>span,body.dpl-sideways-ok #demo-goal:has(:focus-visible) header>span{white-space:normal;overflow:visible}
+body.dpl-sideways-ok :is(#panel .dg-pickline,.nc-what .nc-pitch,#demo-goal .dg-race,#demo-goal header>span){cursor:pointer}
+}
+/* (typography-2, owner Q-TP-4 (a) with Q-VTP-2 (b), 12-05: 320 px wide — a 1280 px window at 400 % — with the sheet open
+   (half or full), the folded card's three-column header ran under the sheet: "Council 0/2" and the title's last line were
+   hidden. While the sheet is open the folded card is its one-line pill and its Show button (one line, never broken
+   inside the word: 「ひら/く」); the title comes back with the sheet down or the card shown. A tap on the pill shows the
+   card, as Show does (the whole pill and the rule are in it)) */
+@media ${UPRIGHT_SMALL}{
+#demo-goal.dg-auto-fold header>span:not(.dg-pill){display:none}
+#demo-goal.dg-auto-fold header .dg-pill{margin-left:0;flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+}
+@media ${PILL_ONLY}{
+body:has(#panel:is([data-sheet="half"],[data-sheet="full"])) #demo-goal.folded{width:auto;max-width:calc(100vw - 16px)}
+body:has(#panel:is([data-sheet="half"],[data-sheet="full"])) #demo-goal.folded header>span:not(.dg-pill){display:none}
+body:has(#panel:is([data-sheet="half"],[data-sheet="full"])) #demo-goal.folded header .dg-pill{margin-left:0;flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+body:has(#panel:is([data-sheet="half"],[data-sheet="full"])) #demo-goal.folded header button{flex:none;white-space:nowrap}
+body:has(#panel:is([data-sheet="half"],[data-sheet="full"])) #demo-goal.folded .dg-race{display:none}
+}
+/* (fix-503c, owner Q-VTP4-1 (a)) 720x450 / 640x400 (a window at 200 %) with a drawer open: the card under the top row,
+   as sideways (SIDE_TOP, left of World), its pill and the race line under it, a size smaller (whole: one line at 720 px,
+   two at most at 640 px; it ends 20+ px above the sheet; the card's max-height is fit()'s room, so nothing goes under) */
+@media ${SHORT_SHEET}{
+#demo-goal.dg-high{top:${SIDE_TOP}px;left:58px;max-width:calc(100vw - 153px)}
+#demo-goal.dg-high:not(.folded){width:calc(100vw - 153px)}
+body:has(#panel) #demo-goal.dg-high.folded:not(.dg-off) .dg-race{display:block;padding:1px 8px;font-size:11px;line-height:1.25}
+}
 /* (fix-360h, Q-BHG-1 (a): on a 360 px high phone — 740x360 — the sheet begins at 155 px (JA 153) and a TWO-line race line
    under the 29 px header ended at 156: 1–3 px into the sheet, over its handle. Here the header is 4 px shorter — the Show
    button 20 px high, the padding 2 px — so the line ends at 152. Q-VP495-1 (a): the pre-join win rule (goalhud.mjs
@@ -166,15 +234,15 @@ body.dpl-sideways-ok #demo-goal header button{min-height:20px}
 body.dpl-sideways-ok #panel .dg-pickline{padding:1px 8px;font-size:11px;line-height:1.15}
 }
 #demo-upright svg{display:block;margin:0 auto 10px}
-#demo-upright h2{margin:0 0 6px;font-size:22px;color:#ffd24d}
+#demo-upright h2{margin:0 0 6px;font-size:var(--t4);color:#ffd24d}
 #demo-upright p{margin:0 0 14px}
 #demo-upright button{min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid rgba(243,234,210,.5);background:none;color:inherit;font:inherit;cursor:pointer}
 body.dpl-pick .hand,body.dpl-pick .hand-pop,body.dpl-pick #demo-goal{visibility:hidden!important}
-#dpl-pick{position:fixed;left:8px;right:8px;top:96px;z-index:40;display:flex;align-items:center;gap:8px;padding:6px 8px;background:rgba(18,38,34,.94);color:#f3ead2;border:1px solid #c9a24a;border-radius:10px;font:13px/1.3 system-ui,sans-serif}
+#dpl-pick{position:fixed;left:8px;right:8px;top:96px;z-index:40;display:flex;align-items:center;gap:8px;padding:6px 8px;background:rgba(18,38,34,.94);color:#f3ead2;border:1px solid #c9a24a;border-radius:10px;font:var(--t2)/1.3 var(--ui)}
 #dpl-pick p{margin:0;flex:1;min-width:0}
 #dpl-pick button{flex:none;min-height:44px;padding:4px 10px;border-radius:8px;border:1px solid rgba(243,234,210,.45);background:none;color:inherit;font:inherit;font-weight:600;cursor:pointer}
 #dpl-pick button.primary{background:#c9a24a;color:#1a1408;border-color:#c9a24a}
-.hand-pop .dpl-castles{margin:6px 10px 2px;padding:0;list-style:none;font:13px/1.3 system-ui,sans-serif}
+.hand-pop .dpl-castles{margin:6px 10px 2px;padding:0;list-style:none;font:var(--t2)/1.3 var(--ui)}
 .hand-pop .dpl-castles p{margin:0 0 4px;font-weight:600}
 .hand-pop .dpl-castles li{display:flex;align-items:center;gap:8px;padding:2px 0}
 .hand-pop .dpl-castles li span{flex:1;min-width:0}
@@ -184,13 +252,13 @@ body.dpl-pick .hand,body.dpl-pick .hand-pop,body.dpl-pick #demo-goal{visibility:
 .hand-pop .dpl-castles li button{flex:none;min-height:44px;padding:4px 12px;border-radius:8px;border:0;background:#c9a24a;color:#1a1408;font:inherit;font-weight:700;cursor:pointer;touch-action:manipulation}
 #demo-goal.dpl-cap:not(.folded){max-height:var(--dpl-cap)!important}
 #feed[data-dpl-hold]{visibility:hidden!important}
-#dpl-held{position:fixed;left:8px;right:8px;z-index:41;display:flex;align-items:center;gap:8px;padding:6px 8px;background:rgba(18,38,34,.94);color:#f3ead2;border:1px solid #c9a24a;border-radius:10px;font:13px/1.3 system-ui,sans-serif}
+#dpl-held{position:fixed;left:8px;right:8px;z-index:41;display:flex;align-items:center;gap:8px;padding:6px 8px;background:rgba(18,38,34,.94);color:#f3ead2;border:1px solid #c9a24a;border-radius:10px;font:var(--t2)/1.3 var(--ui)}
 #dpl-held p{margin:0;flex:1;min-width:0}
 #dpl-held button{flex:none;min-width:44px;min-height:44px;border-radius:8px;border:1px solid rgba(243,234,210,.45);background:none;color:inherit;font:inherit;cursor:pointer}
 .hand-pop.dpl-march .pop-far{display:flex;flex-wrap:wrap;gap:6px;align-items:stretch}
 .hand-pop.dpl-march .pop-far>.btn{flex:1 1 130px;min-width:0;margin:0;justify-content:center}
 .hand-pop.dpl-march .pop-far>.pop-rule,.hand-pop.dpl-march>.pop-rule{flex-basis:100%;font-size:12px;line-height:1.3}
-@media (max-height:700px){.hand-pop.dpl-march .pop-line{font-size:13px;line-height:1.3}.hand-pop.dpl-march .pop-rule{display:none}.hand-pop.dpl-march .pop-far>.btn{min-height:44px;padding-top:4px;padding-bottom:4px}}
+@media (max-height:700px){.hand-pop.dpl-march .pop-line{font-size:var(--t2);line-height:1.3}.hand-pop.dpl-march .pop-rule{display:none}.hand-pop.dpl-march .pop-far>.btn{min-height:44px;padding-top:4px;padding-bottom:4px}}
 body.dpl-marchup .hand{visibility:hidden!important}
 body.dpl-marchup .hand-pop.dpl-march[data-mode="card"]{bottom:calc(var(--tabs, 56px) + env(safe-area-inset-bottom) + 6px)!important;max-height:46vh}
 body.dpl-marchup .hand-pop.dpl-march>:not(.pop-head):not(.dpl-castles){display:none!important}
@@ -229,6 +297,24 @@ export function uprightFence(doc, up, { coverId = 'demo-cover', sideways = SIDEW
 
 let started = null;
 /** Once per page: the style, the upright notice and the press handlers of the chosen options. */
+/** (typography-2, owner Q-TP-3 (b)) The lines a phone held sideways clamps (two lines or one with "…"), each a key of
+ *  the <body> class that shows it whole: the win rule before Join, the nation's pitch in the confirm line, the goal
+ *  card's rival line, the card's one-row header (its title and progress pill). */
+/** (Q-TP-4) A tap on the pill of a folded card in pill-only mode (PILL_ONLY, the sheet open) → the card's Show button,
+ *  or null. */
+export function pillShow(target, doc = globalThis.document) {
+  if (!target?.closest?.('#demo-goal.folded header .dg-pill') || !globalThis.matchMedia?.(PILL_ONLY).matches) return null;
+  const sheet = doc.getElementById('panel')?.dataset.sheet;
+  return sheet === 'half' || sheet === 'full' ? doc.querySelector('#demo-goal [data-dg="fold"]') : null;
+}
+export const SIDE_FULL = { pick: '#panel .dg-pickline', pitch: '.nc-what .nc-pitch', race: '#demo-goal .dg-race', head: '#demo-goal header>span' };
+/** The SIDE_FULL key of the clamped line a tap at `target` is on, or null: only after "Continue sideways anyway" on a
+ *  phone held sideways (elsewhere these lines are not clamped). */
+export function sideFull(target, doc = globalThis.document) {
+  if (!target?.closest || !doc?.body?.classList.contains('dpl-sideways-ok') || !globalThis.matchMedia?.(SIDEWAYS).matches) return null;
+  for (const [k, sel] of Object.entries(SIDE_FULL)) if (target.closest(sel)) return k;
+  return null;
+}
 export function startPhoneLayout(doc = globalThis.document, choice = PHONE_LAYOUT) {
   if (!doc || started) return started;
   const st = { doc, choice, auto: null, seen: new WeakSet(), castles: [], marker: null, castlesAt: 0, castlesOpen: false, pending: null, guideAt: 0, frontier: () => doc.getElementById('frontier') ?? doc.body };
@@ -248,6 +334,10 @@ export function startPhoneLayout(doc = globalThis.document, choice = PHONE_LAYOU
   // (the page's language may be switched: the notice follows it)
   new MutationObserver(() => { if (up.lang !== (lang() === 'en' ? 'en' : 'ja')) fillUp(); }).observe(doc.documentElement, { attributes: true, attributeFilter: ['lang'] });
 
+  // (typography-2, Q-TP-3 (b)) sideways, a tap on a clamped line shows it whole / clamps it again
+  doc.addEventListener('click', e => { const k = sideFull(e.target, doc); if (k) doc.body.classList.toggle(`dpl-full-${k}`); }, true);
+  // (Q-TP-4) a tap on the pill-only card's pill shows the card
+  doc.addEventListener('click', e => { const b = pillShow(e.target, doc); if (b) b.click(); });
   // the goal card's own Show / Fold: the player's choice, an automatic fold is no longer undone
   doc.addEventListener('click', e => { if (e.target.closest?.('#demo-goal [data-dg="fold"]')) st.auto = null; }, true);
   // Q-LPP-2 (c): on a phone, the host card's March opens the order sheet of that host (the Hosts → March sheet)
