@@ -59,7 +59,7 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   count is your own hold, 0 while a rival holds it; the council count is your own councils in a row, 0 while the last
   council chose another nation or nobody).
 - **The race line** (recs-lp45-46, owner Q-LP46-1 (a); also recs-lp41-43's Q-LP41-1 (a) "nearest rival win and your best
-  path" — the two PRs' lines are ONE line since fix-429). It stands under the header, folded or not (on a short desktop window with "While you wait" open, the squeezed card is its header and this line, and the left column starts under it — owner Q-TG33-2 (a), recs-race), once you have joined
+  path" — the two PRs' lines are ONE line since fix-429). It stands under the header, folded or not, and the two stay at the card's top while the rest of the card scrolls under them (wheel or keyboard; a control you Tab to is shown below them — fix-loop60, loop-play60 BREAK-1: one wheel step used to scroll both out of sight) (on a short desktop window with "While you wait" open, the squeezed card is its header and this line, and the left column starts under it — owner Q-TG33-2 (a), recs-race), once you have joined
   and until the result: the rival nation that wins soonest, its path and about how many turns, then your own best path:
   "Race: Borealis (science 2/3) — about 31 turns to win · You: flag castles 1/3 held long". Turns are given only where the record
   tells them: the castles' own hold timers once a rival has captured 3 of 3 (it can still lose one), the marker's hold
@@ -116,7 +116,7 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   rival's learn turn (fix-loop57, loop-play57 nit-1: it jumped about 10 turns for that one turn)
   ("You: science 1/3, about 40 turns"); your great work: its share, no turns; your
   council path: the same exact facts as a rival's, no turn estimate, with the next council's countdown ("You: council 1/2, 3 votes (3 needed), next council turn
-  113 (in 12 turns)"; it counts as begun once the council has chosen you or a nation would vote for you now). "You: nothing started yet" (after you lost the marker or a council streak and have no other path: "You: marker lost (held 64/65)" / "You: council streak lost (chosen 1/2)", and the start row stays hidden — owner Q-LP54-2 (b), recs-race) until you capture
+  113 (in 12 turns)"; it counts as begun once the council has chosen you or a nation would vote for you now). "You: nothing started yet" (after you lost the marker or a council streak and have no other path: "You: marker lost at turn 120 (held 64/65)" — the turn the hold ended: the count you saw goes on for about 2 turns until the world judges the capture, so the held count is the one of that turn (fix-loop60, loop-play60 nit-3) — / "You: council streak lost (chosen 1/2)", and the start row stays hidden — owner Q-LP54-2 (b), recs-race) until you capture
   a castle, give science, deliver to your work, hold the marker or have a council vote; then the card's body also drops its "Your best path at
   the start: the flag castles. In test games it is the fastest win for every nation (about 56 turns; Dunmar about 67);
   science takes about 90." (reports/paths-balance.md §1–2). Playing Ember, that row says instead "Your fastest path: the flag
@@ -576,7 +576,8 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
 - **What each council counted** (owner Q-LP49-1 (a), recs-race). The card's last-events lines give each council's count:
   "Turn 123 council: you 2 votes (+2 bought, −2 against by Cinder) · Cinder 2 → nobody chosen (3 nations needed)" — your
   votes with the favour votes you bought and those cast against you (by whom), the other nation(s) with the most votes,
-  and who was chosen. A council that chose nobody brings the same line as a notice (one that chose a nation has its own
+  and who was chosen. A council that chose nobody brings the same line as a notice, without its own "Turn 123" — the notice is stamped
+  with its turn already: "Council: you 2 votes …" (fix-loop60, loop-play60 nit-1; one that chose a nation has its own
   notice), and when the council had chosen you and the next one does not: "Your council streak ended (0/2)."
 - **Favour.** Earned only by deeds that cost you something and help another nation:
   - **Aid**: the other nations post requests under "Requests from other nations" — "Cinder needs 60 stone (22 turns
@@ -918,8 +919,8 @@ Code: `permutation-server/web/frontier/app.mjs:5134`–`5138` (the keys), `hud/m
 `app.mjs:3885` (the number in the tooltip), `app.mjs:5114`–`5133` (Escape), `app.mjs:3194`–`3199` (the speaker's name),
 `app.mjs:4243` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3469`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:810` (`syncMotionClass`) and `frontier.css:878`,
-`permutation-gateway/demo/src/goalhud.mjs:2369`–`2449` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2488` (`revealInCard`), `goalhud.mjs:2508` (`resultClosedFocus`), `goalhud.mjs:2514` (`resultKeys`),
+`permutation-gateway/demo/src/goalhud.mjs:2385`–`2460` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2505` (`revealInCard`), `goalhud.mjs:2547` (`resultClosedFocus`), `goalhud.mjs:2553` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:211` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:944`–`953` (the drawer
 write that calls them).
