@@ -313,6 +313,11 @@ jobs:
       - name: Six-nation map timelapse tool tests (key-free)
         working-directory: .
         run: scripts/ci/node-keyfree.sh scripts/demo/sixnation/map test/lib.test.mjs
+      # Local quotable-moment engine (scripts/demo/engine): argument refusals, the mock provider's promise log,
+      # keep-flip detection and the ffmpeg line. No world, no browser, no paid call.
+      - name: Quotable-moment engine tests (key-free)
+        working-directory: .
+        run: scripts/ci/node-keyfree.sh scripts/demo/engine test/lib.test.mjs
       # The AI-player metrics (scripts/ai-metrics, civbench-mcp-plan): pure counting over hand-made decision logs —
       # monitoring per domain and plan follow-through (RAG@N). No world, no network, no key. test-gaps-15: the definitions at
       # their edges + verify-pr339's edge cases; its only child process is the tool itself on a temp dir (exit codes).

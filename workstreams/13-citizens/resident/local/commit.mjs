@@ -1,5 +1,6 @@
 // ⑬ local resident: the COMMITMENT LOG of a model resident (civbench-impl, 2026-11-29; plan P3; owner Q-CB-4: at most 3
-// open, due within 10 turns, RECORDED ONLY — never shown on the page or in a chronicle). KEY-FREE and pure.
+// open, due within 10 turns). The page and the chronicle do not show it. r0ze 2026-12-06: a missed promise may be quoted
+// in a draft for X, approved like any other draft. This file does not post. KEY-FREE and pure.
 //
 // CivBench made its agents write free-text plans every turn and matched keywords afterwards (48–66 % "followed"); its own
 // notes say forced text did not produce follow-through. Here a decision of an injected provider (live/decide.mjs
