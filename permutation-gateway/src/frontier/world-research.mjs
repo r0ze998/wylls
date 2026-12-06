@@ -155,12 +155,20 @@ export function settleFirst({ first, receipts, members, operators = [], external
 }
 
 /**
- * One step of the research judge over its kept state `st` (null at first) and a reading `{world, nations}`. → `{state,
- * fresh: [first]}`: the world firsts not yet in the history (the caller settles each, which needs the receipts).
+ * One step of the research judge over its kept state `st` (null at first) and a reading `{world, nations}` taken at or
+ * after the chain clock's bell `bell`. → `{state, fresh: [first]}`: the world firsts not yet in the history whose bell
+ * has CLOSED (`first.bell < bell`); the caller settles each, which needs the receipts.
+ *
+ * (fix-b3-firsts, loop-play-507 B3: the chain's world record adds every nation that learns at the first bell to its
+ *  first nations — a same-bell tie, frontier-abi world_index/research.rs `learn` — and the program stamps a learn with
+ *  the clock's bell (permutation-frontier proc/wide_research.rs `now_bell`), so a first's nations are final only once
+ *  the clock has passed that bell. A first settled while its bell was still open lost the nations that tied later in
+ *  the same bell. `bell` must be the clock bell read BEFORE the reading; without it nothing is settled.)
  */
-export function researchStep(st, { world, nations }) {
+export function researchStep(st, { world, nations }, { bell = null } = {}) {
   const state = st ?? { history: [] };
   const { firsts, problems } = firstsOf(world, nations);
   const done = new Set(state.history.map(h => h.tech));
-  return { state, fresh: firsts.filter(f => !done.has(f.tech)).sort((a, b) => a.bell - b.bell || a.tech - b.tech), firsts, problems, posting: postingOf(world) };
+  const closed = f => Number.isSafeInteger(bell) && f.bell < bell;
+  return { state, fresh: firsts.filter(f => !done.has(f.tech) && closed(f)).sort((a, b) => a.bell - b.bell || a.tech - b.tech), firsts, problems, posting: postingOf(world) };
 }
