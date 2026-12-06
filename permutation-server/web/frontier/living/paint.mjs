@@ -126,8 +126,8 @@ export const AWAIT = Object.freeze({ r: 19, swell: 3.5 });
  */
 export const LANDED = Object.freeze({ r: 10.5, split: 0.36, ring: 1.85, lift: 0.08, aside: 0.46 });
 /**
- * Where an opened seal lies at `px` world px a screen px: `{x, y, r, tile}`, or null for a place the board does
- * not have. It lies beside the tile's middle when that is taken: `cast` — the viewer's own march whose road ends
+ * Where an opened seal lies at `px` world px a screen px: `{x, y, r, tile}` (never null: map/opening.mjs placePoint
+ * gives every place a point, one the board does not have too). It lies beside the tile's middle when that is taken: `cast` — the viewer's own march whose road ends
  * on that tile has its seal and its marker there, and then its host —, `tokens` — a host the map draws there (a
  * village's own host stands in front of its houses, which is the middle of the next tile: the first photographs
  * had the opened seal under a soldier's feet).
@@ -158,7 +158,7 @@ export function sealSlots(cast) {
 }
 /**
  * Where a seal lies and how large it is at `px` world px a screen px: `{x, y, r, due, tile}` (`tile`: the middle of
- * the tile it lies over), or null for a place the board does not have. `slot` `{i, n}`: which of that place's seals it is.
+ * the tile it lies over; never null: map/opening.mjs placePoint gives every place a point, one the board does not have too). `slot` `{i, n}`: which of that place's seals it is.
  */
 export function sealSpot(actor, px = 1, slot = null) {
   const p = placePoint(actor?.place);
@@ -187,7 +187,7 @@ export function reserveSpots(tiles, actor, zoom, tokens = []) {
  * The figures of the cast, in the map's world space: `paintStanding(ctx, st, cast, {standAt, drawn})`.
  * `st` is the effects engine's painter state (`{t, zoom, tiles, mode, view, size}`); `standAt(x, y)` what the tilt asks
  * of a figure there (map.standAt), `drawn` an array that takes `{id, part, x, y}` of each figure drawn.
- * Returns how many figures were drawn.
+ * Returns how many of what it drew moves by the frame: a forge that burns or shows its sign, a threat's sign, a worker, a cart (not the seals, the rings round them or the reserve).
  */
 export function paintStanding(ctx, st, cast, { standAt = () => null, drawn = null, tokens = [], bell = null, turnShare = 0 } = {}) {
   if (RADIUS * st.zoom < PEOPLE_MIN_R) return 0;
@@ -351,7 +351,7 @@ export function paintStanding(ctx, st, cast, { standAt = () => null, drawn = nul
 /**
  * Where the ring of the viewer's own host that waits lies (a `pending` actor): `{cx, cy, rx, ry, share, x, y}`, world
  * px — round the host's own figure where the map draws it (`tokens`: `map.art.tokens`), else round the middle of
- * its tile; `x`, `y` the ground point the host stands on. Null for a place the board does not have.
+ * its tile; `x`, `y` the ground point the host stands on. Never null: map/opening.mjs placePoint gives every place a point, one the board does not have too.
  */
 export function waitRingOf(actor, tokens = []) {
   const tok = (tokens ?? []).find(t => (t.hosts ?? []).includes(String(actor?.id ?? '').slice('pending:'.length))), p = tok ?? placePoint(actor?.place);
