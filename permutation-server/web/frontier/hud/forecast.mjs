@@ -6,6 +6,10 @@
 // how often each fate came up. Honest about what it cannot know: other
 // arrivals are sealed until their bell, and the defenders are this
 // moment's, not the bell's start.
+// (fix-forecast-doctrine, Q-FIF-1 (b)) The arrival's `dealt` is the doctrine's, as the program writes it at Reveal
+// (`of_faction_v3(faction).dealt_bps(Stance(stance), true)`): C's arrival × 1.05, A's Brace × 1.10, D's Flank × 1.05.
+// It was × 1.0 (`dealt: 0`) for every nation.
+import { doctrineDealtBps } from '../fdoctrine.mjs';
 import { buildClashArgs, resolveArgs } from '../screens/report.mjs';
 import { retreatBps, arrivalStamina, ENGAGE_STAMINA } from '../fmarch.mjs';
 import { sha256 } from '../../sdk/sha256.mjs';
@@ -20,7 +24,7 @@ export function forecastInputs(c, faction) {
   const h = c.host, bell = c.arriveBell;
   const stamina = arrivalStamina(h, c.departBell, bell);
   const retreat = c.retreat === 'never' ? 0 : retreatBps(c.retreat, c.ratio) ?? 0;
-  return { p: c.dest.p, q: c.dest.q, bell, arrivals: [{ present: 1, hostId: BigInt(h.id), faction, unit: h.unit, troops: h.troops * 1000, stamina, tile: c.dest.tile, stance: c.stance ?? 0, retreat, dealt: 0 }] };
+  return { p: c.dest.p, q: c.dest.q, bell, arrivals: [{ present: 1, hostId: BigInt(h.id), faction, unit: h.unit, troops: h.troops * 1000, stamina, tile: c.dest.tile, stance: c.stance ?? 0, retreat, dealt: doctrineDealtBps(faction, c.stance ?? 0) ?? 0 }] };
 }
 
 /**
