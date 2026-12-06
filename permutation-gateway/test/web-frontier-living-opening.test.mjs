@@ -75,6 +75,11 @@
 //     figures and the worker stand is living/paint.mjs reserveSpots' and workerSpot's to say, which the painter
 //     asks too: that is not held here);
 //   - a record that names no nation is never called by the name of nation "null";
+//   - each painter of the tile view — the ground's and the figures' — and each piece of an opening, drawn as the
+//     effects engine draws it (inside a save and a restore of the engine's own), gives the context it was lent back
+//     as it was: it restores as often as it saves — for each kind of actor the cast holds, as it is and as it may
+//     also be, at each motion level, near and far, on the flat map and the tilted one (2026-12-06: a `save` or a
+//     `restore` taken out of them was noticed by no test);
 //   - in English the earliest turn is of what is still to come.
 // (This file reads living/moments.mjs and living/paint.mjs, whose imports reach the page's own modules: the key-free
 // CI job leaves it out, as it leaves out web-frontier-living-figure-place.test.mjs. Run it under the guard:
@@ -96,6 +101,7 @@ import { landedText, paintGroundMarks, paintStanding, pendingText, sealText } fr
 import { UNRESOLVED } from '../../permutation-server/web/frontier/living/actors.mjs';
 import { WAIT_RING } from '../../permutation-server/web/frontier/living/rings.mjs';
 import { SEAL_LIFT, sealShards, sealWax, tone } from '../../permutation-server/web/frontier/living/seal.mjs';
+import { given, lent } from './living-context-fixtures.mjs';
 
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
 
@@ -853,6 +859,12 @@ const OTHERS = [
   // the tile view draws nothing of it)
   { id: 'trace:0,0,0', kind: 'trace', own: true, faction: null, place: PLACE, bell: 44, age: 0 },
 ];
+/**
+ * An actor of the cast as it stands, and as it may also be: its wait whole, its wait not begun, a seal still on the
+ * road, a building that waits its turn, a stage of the turn's pipeline set on it — which only a host that waits
+ * has —, the viewer's own made another's and another's the viewer's.
+ */
+const also = a => [a, { ...a, share: 1 }, { ...a, share: 0 }, { ...a, due: false }, { ...a, queued: true, worker: false }, { ...a, stage: 'resolving' }, { ...a, own: !a.own }];
 
 test('of the kinds of actor the cast is made of, only the viewer\'s own host that waits has the ring of a wait: it lies on the ground; among the figures nothing of it is painted, and another nation\'s rings there are in that nation\'s colour', () => {
   // (a `pending` actor is made of the viewer's own march alone: living/actors.mjs, held by
@@ -863,10 +875,7 @@ test('of the kinds of actor the cast is made of, only the viewer\'s own host tha
   assert.deepEqual(kinds, [...OTHERS.map(a => a.kind), 'pending'].sort(), 'every kind the cast can hold is tried below');
   // (how often something is painted in `colour`: a line stroked in it, or a shape filled with it)
   const inks = (g, colour) => g.inked.filter(i => (i.op === 'stroke' ? i.colour : i.fill) === colour).length;
-  // (each kind as it stands above, and as it may also be: its wait whole, its wait not begun, a seal still on the
-  // road, a building that waits its turn, a stage of the turn's pipeline set on it — which only a host that waits
-  // has —, the viewer's own made another's and another's the viewer's — none of these makes it a host that waits)
-  const also = a => [a, { ...a, share: 1 }, { ...a, share: 0 }, { ...a, due: false }, { ...a, queued: true, worker: false }, { ...a, stage: 'resolving' }, { ...a, own: !a.own }];
+  // (each kind as it stands above, and as it may also be — `also` —: none of these makes it a host that waits)
   for (const a of OTHERS.flatMap(also)) {
     const { drawn: marks, g } = groundAt(1.1, [HOST], [a]), say = `${a.kind} ${JSON.stringify({ share: a.share, due: a.due, queued: a.queued, stage: a.stage, own: a.own })}`;
     assert.deepEqual(marks.filter(d => d.part === 'wait'), [], `${say}: no ring of a wait on the ground`);
@@ -1053,6 +1062,60 @@ test('of the kinds of actor the cast is made of, only the viewer\'s own host tha
   const sizes = Array.from({ length: 601 }, (_, i) => awaitRing({ bell: 47, turnShare: 0.1 }, { mode: 'full', t: i * 0.02 })[2].a[2]);
   const turns = sizes.filter((v, i) => i > 0 && i < 600 && (v - sizes[i - 1]) * (sizes[i + 1] - v) < 0).length;
   assert.ok(turns >= 12 && turns <= 14, `it turns ${turns} times in twelve seconds`);
+});
+
+/**
+ * A painter of the tile view, or a piece, drawn as the effects engine draws it (fx/engine.mjs runPainters and
+ * drawLayer): inside a save and a restore of the engine's own, which undo whatever it sets. What it can still leave
+ * is an odd save or restore of its own: one restore more than it saves takes the engine's save, and the engine's
+ * restore then takes the map's own — the rest of the map's picture is drawn through a state that is not the map's;
+ * one save more leaves a level on the map's context, frame after frame.
+ */
+const asEngine = draw => g => { g.save(); try { draw(g); } finally { g.restore(); } };
+
+test('each painter of the tile view and each piece of an opening, drawn as the effects engine draws it, gives the context back as it was lent — each kind of actor the cast holds, as it is and as it may also be, at each motion level, from the farthest view the figures are painted at to close, on the flat map and the tilted one', () => {
+  // (2026-12-06: the rewriting tool — permutation-gateway/screens/livingmap/part-mutants.mjs — took out one `save` or
+  // one `restore` at a time in living/paint.mjs paintStanding, paintGroundMarks and the ring of a wait, and in
+  // living/moments.mjs the ring on the tile an opened host arrived on and its spark: no test noticed any of them)
+  // the viewer's own village on the board's tile 0, as its larger picture (map/sprites.mjs: where `project` puts it):
+  // the forge, the reserve's row, the worker's scaffold and the caravan's gate are there
+  const village = { p: 0, pq: 0, idx: 0, site: 0, state: 1, tier: 1, owner: 0, q: 0, r: 0, hero: true, ...project(0, 0) };
+  // the map's world space as the tile painter lends it, flat and tilted (map/tilt.mjs); and what the tilt says of a
+  // figure that stands there: nothing, or the slant it stands with
+  const LENT = [[1.1, 0, 0, 1.1, 720, 450], [1.1, 0, 0.33, 0.77, 690, 410]], TILTS = [() => null, () => ({ sh: 0.25, vs: 0.7 })];
+  const cast = [...OTHERS, WAITS[0]], drew = { ground: new Set(), over: new Set() };
+  for (const zoom of [0.55, 1.1, 2.2]) for (const mode of ['full', 'reduced', 'off']) for (const t of [0.4, 1.7, 3.3]) {
+    const st = { t, zoom, px: 1 / zoom, tiles: [village], mode, view: { x: 0, y: 0 }, size: { width: 1440, height: 900 } };
+    // (each actor alone, as it is and as it may also be, and then all of them together)
+    for (const c of [...cast.flatMap(also).map(a => [a]), cast]) for (const m of LENT) {
+      const who = c.length > 1 ? 'the whole cast' : `${c[0].kind} ${JSON.stringify({ share: c[0].share, due: c[0].due, queued: c[0].queued, stage: c[0].stage, own: c[0].own })}`;
+      const say = `${who} at zoom ${zoom}, motion ${mode} @${t}, ${m[2] ? 'tilted' : 'flat'}`;
+      const ground = given(lent(m), asEngine(g => paintGroundMarks(g, st, c, { tokens: [HOST], drawn: [] })), `the ground's painter: ${say}`);
+      if (c.length === 1 && ground.length) drew.ground.add(c[0].kind);
+      for (const standAt of TILTS) {
+        const over = given(lent(m), asEngine(g => paintStanding(g, st, c, { standAt, drawn: [], tokens: [HOST], bell: 46, turnShare: 0.4 })), `the figures' painter: ${say}${standAt(0, 0) ? ', its figures standing on the tilt' : ''}`);
+        if (c.length === 1 && over.length) drew.over.add(c[0].kind);
+      }
+    }
+  }
+  // (and each painter had something of each kind it paints to draw through the context it was lent. Not among them:
+  // the figures of a reserve, of a worker and of a caravan's driver — Node has no images, and a figure whose sheet is
+  // not at hand is not drawn —, and a host that waits among the figures, which has nothing there)
+  assert.deepEqual([[...drew.ground].sort(), [...drew.over].sort()], [['cart', 'forming', 'pending', 'reserve', 'threat'], ['await', 'cart', 'landed', 'seal', 'threat', 'workshop']]);
+  // the pieces of an opening — the seal that breaks, the ring on the tile its host arrived on, the spark between them
+  // —, through their seconds, from afar (where the seal that breaks is a point), near the distance the page opens at
+  // (1.15) and close, at each motion level that adds them
+  const pieces = new Set();
+  for (const level of ['full', 'reduced']) {
+    const e = engineOf(level);
+    playOpening(e, opened(TO), { spot: spotOf(), where: '草原' });
+    for (const piece of e.added) for (const zoom of [0.3, 1.1, 2.2]) for (const t of [0, ...Array.from({ length: 24 }, (_, i) => (piece.dur * (i + 0.5)) / 24)]) for (const m of LENT) {
+      const s = { t, k: piece.dur > 0 ? t / piece.dur : 1, dur: piece.dur, px: 1 / zoom, zoom, mode: level };
+      const marks = given(lent(m), asEngine(g => piece.draw(g, s)), `${piece.name}, motion ${level}, at zoom ${zoom} @${t.toFixed(3)}, ${m[2] ? 'tilted' : 'flat'}`);
+      if (marks.length) pieces.add(`${piece.name} ${level}`);
+    }
+  }
+  assert.deepEqual([...pieces].sort(), ['living:landing full', 'living:landing reduced', 'living:opening full', 'living:unseal full', 'living:unseal reduced']);
 });
 
 test('the line beside an opened seal and the line under the viewer\'s own host that waits are told the turn now: the earliest turn is said while it is ahead, and no longer once it has come', () => {

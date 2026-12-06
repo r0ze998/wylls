@@ -17,7 +17,12 @@
 //   - a building done: the yard's dust and — only where the village's picture has that building — a light from the
 //     yard to it that shines there once; with motion reduced nothing (the page's own caption says it);
 //   - a caravan's arrival: one line where its road ended, naming what it carried most of (the first of equals) or
-//     only that it arrived; over the village it arrived at where it names one; heard once.
+//     only that it arrived; over the village it arrived at where it names one; heard once;
+//   - each piece these moments draw — a training's figure, a building's glint, a building done —, drawn as the
+//     effects engine draws it (inside a save and a restore of the engine's own), gives the context it was lent back
+//     as it was: it restores as often as it saves — through its seconds, at each motion level, at three distances
+//     the village is drawn at (the page plays these moments only then), on the flat map and the tilted one
+//     (2026-12-06: a `save` or a `restore` taken out of them was noticed by no test).
 // (The file reads living/moments.mjs, whose imports reach modules that name key APIs — fx/rand.mjs, map/tilt.mjs, and
 // the vendored curves the page's seal.mjs loads on demand —: where the key-free CI job leaves it out —
 // scripts/ci/node-key-tests.txt lists it —, run it under the guard:
@@ -32,6 +37,7 @@ import { ANNEX_AT, VILLAGE, VILLAGE_PALETTE, setWorkshopPlace } from '../../perm
 import { FORGE_PLACE, forgeAt } from '../../permutation-server/web/frontier/living/forge.mjs';
 import { chipWidth } from '../../permutation-server/web/frontier/living/room.mjs';
 import { LEDGER, MAKER_OF, RAISED, TRAIN_ENTRY, gateOf, ledgerWords, makerSpot, playArrival, playLedger, playRaised, playTraining, trainEntryAt } from '../../permutation-server/web/frontier/living/moments.mjs';
+import { given, lent } from './living-context-fixtures.mjs';
 
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
 /** The zoom the page opens at (map/fmap.mjs HOME_ZOOM, a number held here: that module is not read). */
@@ -327,4 +333,42 @@ test('a caravan\'s arrival: one line where its road ended, naming what it carrie
     assert.equal(playArrival(engine, { cargo: [1], order: RESOURCE_ORDER, ...o }), false, what);
     if (engine?.played) assert.deepEqual(engine.played, [], what);
   }
+});
+
+/**
+ * A piece drawn as the effects engine draws it (fx/engine.mjs drawLayer): inside a save and a restore of the engine's
+ * own, which undo whatever it sets. What it can still leave is an odd save or restore of its own: one restore more
+ * than it saves takes the engine's save, and the engine's restore then takes the map's own — the rest of the picture
+ * is drawn through a state that is not the map's; one save more leaves a level on the context, frame after frame.
+ */
+const asEngine = draw => g => { g.save(); try { draw(g); } finally { g.restore(); } };
+
+test('each piece of these moments — a training\'s figure, a building\'s glint, a building done —, drawn as the effects engine draws it, gives the context back as it was lent: through its seconds, at each motion level, at three distances the village is drawn at, on the flat map and the tilted one', () => {
+  // (2026-12-06: the rewriting tool — permutation-gateway/screens/livingmap/part-mutants.mjs — took out one `save` or
+  // one `restore` at a time in living/moments.mjs: of the glint of light, and of the dust, the light and the shine of
+  // a building done; no test noticed any of them)
+  // the map's world space as the tile painter lends it, flat and tilted (map/tilt.mjs); and what the tilt says of a
+  // figure that stands there: nothing, or the slant it stands with
+  const LENT = [[1.15, 0, 0, 1.15, 120, 60], [1.15, 0, 0.33, 0.8, 100, 40]], TILTS = [() => null, () => ({ sh: 0.25, vs: 0.7 })];
+  const drew = new Set();
+  for (const standAt of TILTS) {
+    const e = engineOf();
+    playTraining(e, { tile: HOME, unit: 2, faction: 1, standAt, seed: 3 });
+    // (each store's maker a building the village's picture has: each number glints)
+    playLedger(e, LINES, { u: HOME, turn: 44, spotOf: store => makerSpot(HOME, store, [1, 1, 1, 1, 1, 1, 1], standAt), standAt, seed: 5 });
+    playRaised(e, { plot: { x: 470, y: 380, s: 26 }, spot: makerSpot(HOME, 0, [1], standAt), standAt, seed: 4 });
+    const pieces = e.added.filter(a => typeof a.draw === 'function');
+    assert.deepEqual([...new Set(pieces.map(a => a.name))].sort(), ['living:glint', 'living:raised', 'living:train']);
+    for (const piece of pieces) for (const mode of ['full', 'reduced']) for (const zoom of [0.5, OPENS, 2.3]) for (const m of LENT) {
+      for (const t of [0, ...Array.from({ length: 24 }, (_, i) => (piece.dur * (i + 0.5)) / 24)]) {
+        const s = { t, k: piece.dur > 0 ? t / piece.dur : 1, dur: piece.dur, px: 1 / zoom, zoom, mode };
+        const marks = given(lent(m), asEngine(g => piece.draw(g, s)), `${piece.name}, motion ${mode}, at zoom ${zoom} @${t.toFixed(3)}, ${m[2] ? 'tilted' : 'flat'}${standAt(0, 0) ? ', standing on the tilt' : ''}`);
+        if (marks.length) drew.add(`${piece.name} ${mode}`);
+      }
+    }
+  }
+  // (and each piece that paints had something to paint through the context it was lent: with motion full the glint
+  // and a building done — with motion reduced neither paints —; a training's figure is not among them: Node has no
+  // images, and a figure whose sheet is not at hand is not drawn)
+  assert.deepEqual([...drew].sort(), ['living:glint full', 'living:raised full']);
 });
