@@ -133,6 +133,63 @@ requires that).
 Try the Pages layout locally: `node build.mjs --base /wylls/ && node serve.mjs --port 41850 --prefix /wylls/` →
 http://127.0.0.1:41850/wylls/ (`serve.mjs` answers a missing path with `dist/404.html`, as Pages does).
 
+## Trailer / director
+
+A scripted take of the **live** demo, for a trailer made only of in-game pictures. There is no second renderer.
+The address opts in; without it the page, the save and the camera behave as they always have (the director module
+is not even fetched).
+
+```
+frontier/index.html?trailer=1
+frontier/index.html?director=castle-storm&nation=0&hold=1
+```
+
+`?trailer=1` and `?director=castle-storm` play the same take. `nation` is the nation joined (0–5). `hold=1` waits
+on the first frame until `window.__wyllsDirector.roll()` — the capture script uses that so the recording starts
+on the action. A saved world is dropped for that load only, so the take is the fixed demo seed again.
+
+What plays (`src/trailer/script.mjs`, 48 s, the same frame for the same second every run):
+
+| Shot | Master take | Picture |
+|---|---|---|
+| establish | 0–5 s | the valley, a slow push in |
+| village | 5–11 s | the village and its tile buildings (farm, lumber, quarry, mine, mint, library) |
+| march | 11–20 s | a column marches on the nearest rival flag castle |
+| siege | 20–28 s | the storm; the castle's banner falls and rises in the attacker's colour |
+| counter | 28–36 s | the defenders march back in |
+| retake | 36–44 s | the banner falls again and the castle's own colour returns |
+| hold | 44–48 s | a pull back to the valley |
+
+The camera is the map's own (`FrontierMap.flyTo`, eased inside each shot). Troops are the game's miniatures
+(`people/units.mjs`), buildings are `paintBuildingTile` (`map/tilebuild.mjs`, the painter from the buildings-on-tiles
+work), and the castle standard is `paintBanner`. The HUD, the turn dial, castle timers and every other text
+overlay are hidden for the take. The land, villages and fog under the shot are the running demo (six nations,
+five of them played by the AI).
+
+The fall and the retake are the script's timing on that world, not a rules resolve. A real flag-castle hold in
+this demo is many 12-second turns, so a 48-second take cannot wait for the judge and still cut on the same frame
+twice. The standard is the map's own banner painter, planted on the enemy village nearest that nation's flag
+castle (the castle tile itself is often open ground beside the town). The goal record is not rewritten, and with
+the mode off nothing about castles changes. The sheet's compass rose is part of the map, not a HUD dial; there
+is no turn counter and no caption.
+
+Record and cut (Playwright + Chrome screencast + ffmpeg). Build first, as for any other demo check:
+
+```sh
+cd permutation-gateway/demo
+npm ci --ignore-scripts
+node build.mjs
+node test-trailer.mjs          # the script: deterministic, 30–60 s cut, opt-in only
+node capture-trailer.mjs       # → trailer-out/take.mp4, trailer-out/trailer.mp4, trailer-out/shots/
+```
+
+`capture-trailer.mjs` serves `dist/`, opens the page at 1920×1080, and cuts `EDIT` in `script.mjs` action-first
+(siege, march, counterattack, retake, then short looks at the village and the valley). The cut is about 44 s and
+has no titles and no audio. `trailer-out/` is gitignored. Chrome is `--mute-audio`.
+
+`__wyllsDirector` on the page: `{ t, shot, ready, roll(), seek(t), duration, edit }`. `seek` freezes one frame,
+which is how the stills in `trailer-out/` are taken.
+
 ## The saved world, and browsers without Ed25519 (demo-polish-2; owner Q-WD-6, Q-WD-8)
 
 - **Save / resume** (`src/save.mjs`): the world survives a reload. What is kept in `localStorage`
