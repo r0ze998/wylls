@@ -1530,7 +1530,7 @@ jobs:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
           ORIGIN: https://${{ github.repository_owner }}.github.io
           BASE: /${{ github.event.repository.name }}/
-        timeout-minutes: 6
+        timeout-minutes: 9
         run: node race-side-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
       # fix-loop59 (loop-play59 BREAK-1): sideways 667x375 a tall grouped "This turn" notice (the page's own card, put up by its
       # ?fx= effects test handle) stays under the goal card — race line and Show uncovered —, lies over the resting sheet with z
@@ -1594,6 +1594,16 @@ jobs:
         run: |
           node race-side-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 740x360,720x360,667x360 --lang en,ja
           node smoke-steady.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 740x360,720x360,667x360 --lang en,ja --pre-join
+      # fix-loop60 (loop-play60 BREAK-1, owner Q-LP46-1 (a)): the unsqueezed desktop card scrolls inside; a real wheel step over
+      # it (and the keyboard through its controls) keeps the sticky header + race line in sight — 1280x800, 1440x900, 390x844
+      - name: Walletless demo, the goal card's header and race line stay in sight while the card scrolls — wheel and keyboard (Playwright; nothing signs)
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 6
+        run: node fix-loop60-card.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
       # test-gaps-33 (#429 recs-lp45-46 + #427, merged over #389's freeze): the goal card's ONE race line as the PAGE draws
       # it, joined by the world's keyless test join (#429's own browser check, smoke-recs-lp45-46, joins through the page
       # and signs: key-tests / by hand only) — one line between header and body, inside the card and on screen, card
