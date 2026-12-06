@@ -505,6 +505,12 @@ Twilight Imperium の議題フェーズ。）
   兵が要る警告のものです、§2a）。あなたの会議の数が 1/2 のあいだは、ほかの警告の続きに「あなたの道は続いています：会議 1/2。」と出ます。
 - **競争の行**（§2）では、会議は確かな数だけで、見込みのターン数は出しません：「競争：アステル（世界会議 1/2）ターン 113 の会議で選ばれると勝ち
   （あと21ターン）」、あなたは「あなた：世界会議 1/2・票 3（3票で選ばれる）・次の会議 ターン 113（あと12ターン）」（オーナー Q-LP49-2 (a)、recs-race）。
+  城のライバルの名声でその国への反対票が払え、いまの票のままなら会議でその国に使うときは、かっこの中にそう出ます：
+  「あなた：世界会議 0/2・票 3（3票で選ばれる・シンダーが反対票を2つ入れられます）・次の会議 ターン 123（このターン）」
+  （オーナー Q-LP62-1 (b)、fix-lp62。loop-play62 s3 では「票 3（3票で選ばれる）…（このターン）」と 2 回出て、結果は
+  「あなた 1票（シンダーの反対票 −2）」で選ばれませんでした）。数は世界そのものの選び方（`screens/liveworld.mjs` diploCounter、
+  会議で実際に使う票。1 回の会議で 2 つまで、1 つ名声 20）で、「入れられます」と書くだけで票の数からは引きません：会議までに
+  票は動きますし、自分の票を足すか、もう 1 国味方につければ応えられます。
 - **ほかの国。** **アステルは外交が得意**です（`screens/demowin.mjs`）。始まって **50 ターン**から（Q-FDIP-1 (c)）5 ターンごとに、
   自分をいちばん好きでない国から先に援助を送り、自分に票を入れる国が 1 つでもある会議では、名声で払えるだけ自分に票を足します
   （2 つまで）。あなたの城のライバル（あなたの国から 2 つ先の国）は、始めから**張り合い**ます：6 ターンごとに援助を送りますが、いま
@@ -763,8 +769,8 @@ Q-LP42-1 a）。下の「地図の印」で 4 つの印の意味が読めます�
 `app.mjs:3885`（吹き出しの番号）、`app.mjs:5114`〜`5133`（Esc）、`app.mjs:3194`〜`3199`（スピーカーの名前）、
 `app.mjs:4243`（`giveBackDrawerFocus`）と `hud/kbfocus.mjs:228`〜`237`（`nameOpener`・`findOpener`）、`app.mjs:3469`
 （`sayFeed`）と `hud/feed.mjs:444`（`said`）、`app.mjs:810`（`syncMotionClass`）と `frontier.css:878`、
-`permutation-gateway/demo/src/goalhud.mjs:2369`〜`2449`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
-`goalhud.mjs:2488`（`revealInCard`）、`goalhud.mjs:2508`（`resultClosedFocus`）、`goalhud.mjs:2514`（`resultKeys`）、
+`permutation-gateway/demo/src/goalhud.mjs:2381`〜`2461`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
+`goalhud.mjs:2500`（`revealInCard`）、`goalhud.mjs:2520`（`resultClosedFocus`）、`goalhud.mjs:2526`（`resultKeys`）、
 `permutation-gateway/demo/src/skiplinks.mjs`、`permutation-gateway/demo/src/phonelayout.mjs:211`（`uprightFence`）、
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`〜`139`（`landFocus`・`nameRest`）、`app.mjs:944`〜`953`
 （それを呼ぶ引き出しの書き込み）。
