@@ -134,7 +134,7 @@ test('Q-LP67-2 (a): a strict caption stands over its tile, else under it, else n
 
 test('Q-LP67-2: the page asks for the turn that just ended (from its start bell), and for the real gains', () => {
   const app = src(`${WEB}app.mjs`);
-  assert.ok(app.includes("import { plotsOn, plotOptions, plotPickLabel, plotTileWords, plotRefusalText, plotMissText, plotTurnGains } from './hud/plots.mjs';"));
+  assert.ok(app.includes("import { plotTurnGains } from './hud/plots.mjs';"));
   assert.match(app, /const chips = plotTurnGains\(FS, [^;]+\); if \(chips\.length\) fxEmit\('plots:yield', \{ turn: bell, chips, home: FS\.plots\?\.village \?\? null \}\)/);
   assert.ok(app.includes('bellStart(FS.clock.genesisTs, bell)'));
 });

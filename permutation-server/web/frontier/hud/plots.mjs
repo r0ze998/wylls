@@ -57,6 +57,66 @@ export function plotYieldChips(FS, now) {
     .filter(c => c.n > 0 && c.resource);
 }
 
+/** The lens's tag over the lit tiles (a function: asked at every paint, in the page's language of that moment). */
+export const plotPickLabel = item => () => L`${buildingName(item)}を建てるマスを選ぶ`;
+
+/** One tile of the lens, said in full (the live line while the keyboard steps; the tile's own name on the map). */
+export function plotTileWords(FS, item, o) {
+  const list = plotOptions(FS, item), i = list.findIndex(x => x.p === o.p && x.q === o.q && x.tile === o.tile);
+  const where = plotDirection(FS.plots?.village, o), res = plotResourceName(o.resource);
+  const ground = res ? L`${plotTerrainName(o.terrain)}（${res}）` : plotTerrainName(o.terrain);
+  const rate = L`${RESOURCES[BUILD_ITEMS[item].resource]} +${fmtNum(plotPerHour(item, o))}/時`;
+  const lvl = o.stack ? L`、${fmtNum(o.level)}段目` : '';
+  const best = i === 0 ? L`。いちばん良いマス` : '';
+  return L`マス ${fmtNum(i + 1)}/${fmtNum(list.length)}：${ground}、${where}。ここに${buildingName(item)}：${rate}${plotLiftWords(o)}${lvl}${best}`;
+}
+/** The words once a copy is ordered on a tile. */
+export const plotPlacedWords = (item, o) => L`${buildingName(item)}を${plotTerrainName(o.terrain)}のマスに建て始めました（${RESOURCES[BUILD_ITEMS[item].resource]} +${fmtNum(plotPerHour(item, o))}/時）`;
+/** The build card's line for a building: where the next copy would go at best, and what it gives there. */
+export function plotBestLine(FS, item) {
+  const o = plotOptions(FS, item)[0];
+  if (!o) return L`空いているマスがありません`;
+  return L`いちばん良いマス：${plotTerrainName(o.terrain)} +${fmtNum(plotPerHour(item, o))}/時`;
+}
+/** Why the world refused a tile (fplots.mjs plotJudge codes), in words. */
+export function plotRefusalText(code, item = null) {
+  const name = item === null ? L`建物` : buildingName(item);
+  switch (code) {
+    case 'NotYourLand': return L`建てられるのは、村の土地と、村から 3 マス以内の自分のマスだけです`;
+    case 'PlotBlocked': return L`ほかの村の場所や野営地、旗の城には建てられません`;
+    case 'PlotTerrain': return L`水のマスには建てられません。山に建てられるのは鉱山だけです`;
+    case 'PlotTaken': return L`このマスには別の建物があります。1 マスに建てられるのは 1 種類だけです`;
+    case 'PlotFull': return L`このマスの${name}は 3 段目です。次は別のマスに建てます`;
+    case 'NoPlot': return L`${name}を建てられる空いたマスがありません。昇格するか、近くのマスを取りましょう`;
+    default: return L`このマスには建てられません`;
+  }
+}
+/** A tap outside the lit set while a tile is picked for a building. */
+export const plotMissText = item => L`光っているマスを押すと、そこに${buildingName(item)}を建てます（Esc でやめます）`;
+
+/**
+ * The card that stands with the lens (the hand's build card, while a tile is picked — app.mjs startBuildPick): every lit
+ * tile as a row, best first, with what it gives, and Cancel. A tap on a row builds there, as a tap on the tile does; on a
+ * phone the rows are easier to hit than the hexes, and a sighted player reads each tile's yield here (the map shows it
+ * for the tile the cursor is on). Rows are buttons: Tab reaches them, and the screen reader names each in full.
+ */
+export function plotPickCard(FS) {
+  const item = FS.buildPick?.item;
+  const list = plotOptions(FS, item);
+  if (!Number.isInteger(item)) return '';
+  const res = RESOURCES[BUILD_ITEMS[item].resource];
+  const row = (o, i) => {
+    const ground = o.resource ? L`${plotTerrainName(o.terrain)}（${plotResourceName(o.resource)}）` : plotTerrainName(o.terrain);
+    return html`<li><button type="button" class="btn small plot-row${i === 0 ? ' best' : ''}" data-act="plot-here" data-item="${item}" data-plot="${o.p},${o.q},${o.tile}" aria-label="${plotTileWords(FS, item, o)}">
+      <span class="plot-where">${plotDirection(FS.plots?.village, o)}</span><span class="plot-ground">${ground}${o.stack ? L`、${fmtNum(o.level)}段目` : ''}</span>
+      <strong class="plot-rate">${res} +${fmtNum(plotPerHour(item, o))}${plotLiftWords(o)}</strong>${i === 0 ? html`<span class="plot-best">${L`いちばん良い`}</span>` : ''}</button></li>`;
+  };
+  return html`<div class="pop-head"><strong class="pop-title">${plotPickLabel(item)()}</strong><span class="pop-sub">${L`地図の光っているマスか、下の行を押します`}</span></div>
+    <ol class="plot-list" aria-label="${L`${buildingName(item)}を建てられるマス`}">${list.map(row)}</ol>
+    <div class="pop-foot"><button type="button" class="btn pop-quiet" data-act="plot-cancel">${L`やめる`}</button></div>`;
+}
+
+// ------------------------------------------------------------------ fix-lp67 (owner r0ze 2026-12-06 15:06, Q-LP67-2 unit, Q-LP67-3 (a))
 /**
  * (fix-lp67, owner r0ze 2026-12-06 15:06, Q-LP67-2 unit) What store `index` of `holding` gained over the turn that ended
  * at chain time `t` (the `secs` before it), in whole units as the HUD's store chip shows them (hud/hud.mjs: storesAt
@@ -132,62 +192,3 @@ export function rivalBuildingNames(FS, { p, q, site } = {}, now = FS?.chain?.now
 }
 /** (fix-lp67) The rival village card's line: 「建物：図書館、石切り場」 / "Buildings: Library, Quarry", or '' with none. */
 export const rivalBuildingsLine = names => (names?.length ? L`建物：${names.join(L`、`)}` : '');
-
-/** The lens's tag over the lit tiles (a function: asked at every paint, in the page's language of that moment). */
-export const plotPickLabel = item => () => L`${buildingName(item)}を建てるマスを選ぶ`;
-
-/** One tile of the lens, said in full (the live line while the keyboard steps; the tile's own name on the map). */
-export function plotTileWords(FS, item, o) {
-  const list = plotOptions(FS, item), i = list.findIndex(x => x.p === o.p && x.q === o.q && x.tile === o.tile);
-  const where = plotDirection(FS.plots?.village, o), res = plotResourceName(o.resource);
-  const ground = res ? L`${plotTerrainName(o.terrain)}（${res}）` : plotTerrainName(o.terrain);
-  const rate = L`${RESOURCES[BUILD_ITEMS[item].resource]} +${fmtNum(plotPerHour(item, o))}/時`;
-  const lvl = o.stack ? L`、${fmtNum(o.level)}段目` : '';
-  const best = i === 0 ? L`。いちばん良いマス` : '';
-  return L`マス ${fmtNum(i + 1)}/${fmtNum(list.length)}：${ground}、${where}。ここに${buildingName(item)}：${rate}${plotLiftWords(o)}${lvl}${best}`;
-}
-/** The words once a copy is ordered on a tile. */
-export const plotPlacedWords = (item, o) => L`${buildingName(item)}を${plotTerrainName(o.terrain)}のマスに建て始めました（${RESOURCES[BUILD_ITEMS[item].resource]} +${fmtNum(plotPerHour(item, o))}/時）`;
-/** The build card's line for a building: where the next copy would go at best, and what it gives there. */
-export function plotBestLine(FS, item) {
-  const o = plotOptions(FS, item)[0];
-  if (!o) return L`空いているマスがありません`;
-  return L`いちばん良いマス：${plotTerrainName(o.terrain)} +${fmtNum(plotPerHour(item, o))}/時`;
-}
-/** Why the world refused a tile (fplots.mjs plotJudge codes), in words. */
-export function plotRefusalText(code, item = null) {
-  const name = item === null ? L`建物` : buildingName(item);
-  switch (code) {
-    case 'NotYourLand': return L`建てられるのは、村の土地と、村から 3 マス以内の自分のマスだけです`;
-    case 'PlotBlocked': return L`ほかの村の場所や野営地、旗の城には建てられません`;
-    case 'PlotTerrain': return L`水のマスには建てられません。山に建てられるのは鉱山だけです`;
-    case 'PlotTaken': return L`このマスには別の建物があります。1 マスに建てられるのは 1 種類だけです`;
-    case 'PlotFull': return L`このマスの${name}は 3 段目です。次は別のマスに建てます`;
-    case 'NoPlot': return L`${name}を建てられる空いたマスがありません。昇格するか、近くのマスを取りましょう`;
-    default: return L`このマスには建てられません`;
-  }
-}
-/** A tap outside the lit set while a tile is picked for a building. */
-export const plotMissText = item => L`光っているマスを押すと、そこに${buildingName(item)}を建てます（Esc でやめます）`;
-
-/**
- * The card that stands with the lens (the hand's build card, while a tile is picked — app.mjs startBuildPick): every lit
- * tile as a row, best first, with what it gives, and Cancel. A tap on a row builds there, as a tap on the tile does; on a
- * phone the rows are easier to hit than the hexes, and a sighted player reads each tile's yield here (the map shows it
- * for the tile the cursor is on). Rows are buttons: Tab reaches them, and the screen reader names each in full.
- */
-export function plotPickCard(FS) {
-  const item = FS.buildPick?.item;
-  const list = plotOptions(FS, item);
-  if (!Number.isInteger(item)) return '';
-  const res = RESOURCES[BUILD_ITEMS[item].resource];
-  const row = (o, i) => {
-    const ground = o.resource ? L`${plotTerrainName(o.terrain)}（${plotResourceName(o.resource)}）` : plotTerrainName(o.terrain);
-    return html`<li><button type="button" class="btn small plot-row${i === 0 ? ' best' : ''}" data-act="plot-here" data-item="${item}" data-plot="${o.p},${o.q},${o.tile}" aria-label="${plotTileWords(FS, item, o)}">
-      <span class="plot-where">${plotDirection(FS.plots?.village, o)}</span><span class="plot-ground">${ground}${o.stack ? L`、${fmtNum(o.level)}段目` : ''}</span>
-      <strong class="plot-rate">${res} +${fmtNum(plotPerHour(item, o))}${plotLiftWords(o)}</strong>${i === 0 ? html`<span class="plot-best">${L`いちばん良い`}</span>` : ''}</button></li>`;
-  };
-  return html`<div class="pop-head"><strong class="pop-title">${plotPickLabel(item)()}</strong><span class="pop-sub">${L`地図の光っているマスか、下の行を押します`}</span></div>
-    <ol class="plot-list" aria-label="${L`${buildingName(item)}を建てられるマス`}">${list.map(row)}</ol>
-    <div class="pop-foot"><button type="button" class="btn pop-quiet" data-act="plot-cancel">${L`やめる`}</button></div>`;
-}

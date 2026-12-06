@@ -67,8 +67,11 @@ const seededNow = () => seededRings(worldNow());
 const rosterRingsNow = () => { const counts = worldNow().ringProvinces; return seededNow().filter(d => !Number.isInteger(counts?.[d]) || counts[d] > 0); };
 import { readOverviews, forgetOverviewRefusals, ringMissMarks } from './map/overviews.mjs';
 import * as hand from './hud/hand.mjs';
-import { plotsOn, plotOptions, plotPickLabel, plotTileWords, plotRefusalText, plotMissText, plotTurnGains } from './hud/plots.mjs';
+import { plotsOn, plotOptions, plotPickLabel, plotTileWords, plotRefusalText, plotMissText, plotYieldChips } from './hud/plots.mjs';
 import { isPlotItem } from './fplots.mjs';
+// (fix-lp67, owner Q-LP67-2 unit: the turn captions say what each building brought this turn — a line of its own, so the
+//  open PRs that edit the line above merge cleanly)
+import { plotTurnGains } from './hud/plots.mjs';
 import * as turnlist from './hud/turnlist.mjs';
 import * as waitPanel from './hud/waitpanel.mjs';
 import { demoOutlook, outlookNext } from './hud/outlook.mjs';
