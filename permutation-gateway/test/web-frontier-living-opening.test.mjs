@@ -39,12 +39,12 @@
 //     are flags —, round its own host whichever the map drew first, up to the picture's edge, at every stage of its
 //     turn that is short of resolved, and nothing of it is left for another canvas; it is the viewer's gold on the
 //     dark keyline, in the widths living/rings.mjs gives, the same on screen at each of eight zooms from the
-//     farthest to the nearest and at each of twenty-four shares of the wait, square-ended, its arcs from the ring's
-//     top, painted over what is there with nothing that would dim it; the dashes of what is to come keep their
-//     places while it fills, whatever an earlier painter left set — at four zooms, farther out than the page opens
-//     at as nearer in; whole, it beats by the tone of its gold alone, once in some two and a half seconds, with
-//     motion full — its lines, its size and its place do not move —, near and far, and stands with motion reduced
-//     and with effects off; of the kinds of actor the cast is made of — each tried as it is and in other states of
+//     farthest to the nearest and at each of twenty-four shares of the wait, square-ended whatever an earlier
+//     painter left set, its arcs from the ring's top, painted over what is there with nothing that would dim it;
+//     the dashes of what is to come keep their places while it fills, whatever an earlier painter left set — at
+//     four zooms, farther out than the page opens at as nearer in; whole, it beats by the tone of its gold alone,
+//     once in some two and a half seconds, with motion full — its lines, its size and its place do not move —,
+//     near and far, and stands with motion reduced and with effects off; of the kinds of actor the cast is made of — each tried as it is and in other states of
 //     it —, only `pending`, the viewer's own host that waits, has one; among the figures nothing of it is painted,
 //     token or none, and another nation's seals there — shut and whole, opened and in two halves that lie apart —
 //     lie on their own tile in their nation's wax, their rings in that nation's colour and in the widths held
@@ -728,7 +728,7 @@ test('the ring of the viewer\'s own wait is one ring, painted with the ground: w
   assert.deepEqual(movesOf(whole.g).map(m => m.op), []);
 });
 
-test('the ring is the viewer\'s gold on the dark keyline, in the widths the ring is given — the same on screen at each of eight zooms and twenty-four shares of the wait —, square-ended, its arcs from the ring\'s top; it inks its own lines and no others, sets no opacity, no other way of laying paint and no filter, and makes no call on the context but its arcs and its dots', () => {
+test('the ring is the viewer\'s gold on the dark keyline, in the widths the ring is given — the same on screen at each of eight zooms and twenty-four shares of the wait —, square-ended whatever was left set, its arcs from the ring\'s top; it inks its own lines and no others, sets no opacity, no other way of laying paint and no filter, and makes no call on the context but its arcs and its dots', () => {
   // (the viewer's mark, palette.mjs: this gold, this keyline. A ring in the cream of the page's own ring round an own
   // host's base, or on a white line, is not the ring the owner was shown)
   assert.deepEqual([YOURS_MARK.gold, YOURS_MARK.key], ['#ffd24d', '#171006']);
@@ -775,6 +775,15 @@ test('the ring is the viewer\'s gold on the dark keyline, in the widths the ring
     for (const c of solid) assert.ok(near(c.a[5], TOP) && near(c.a[6], end) && !c.a[7], `${say}: what is over, from the top`);
     if (track) assert.ok(near(track.a[5], TOP + WHOLE) && near(track.a[6], end) && track.a[7] === true && track.offset === 0, `${say}: what is to come, from the top back to the filling's end`);
     for (const d of dots) assert.ok(near(d.a[0], arcs[0].a[0] + Math.cos(end) * arcs[0].a[2]) && near(d.a[1], arcs[0].a[1] + Math.sin(end) * arcs[0].a[3]), `${say}: its end, on its line`);
+  }
+  // (2026-12-06: square-ended whatever an earlier painter of the canvas left set. The ground's marks are painted on
+  // the context the map's own ground is painted on, right after it (map/fmap.mjs); every ring above was drawn on a
+  // context as a fresh one is, where a line is square-ended already, and the rewriting tool took away the ring's own
+  // square ends with no check here seeing it)
+  for (const zoom of [0.5, 1.1, 2.2]) for (const share of [0.005, 0.35, 0.999, 1]) {
+    const { arcs } = groundAt(zoom, [HOST], waiting(share), { left: { lineCap: 'round', lineJoin: 'bevel' } }), say = `zoom ${zoom}, share ${share}, round ends left set`;
+    assert.equal(arcs.length, share < 1 ? 3 : 2, say);
+    for (const c of arcs) assert.deepEqual([c.cap, c.join], ['butt', 'round'], say);
   }
 });
 
