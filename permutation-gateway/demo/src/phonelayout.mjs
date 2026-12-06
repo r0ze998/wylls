@@ -568,7 +568,12 @@ export function placeNotices(card, doc = globalThis.document) {
     // (fix-vfl59, Q-VFL59-1 (a): with `upCard` the notices scroll inside, so the card keeps its whole race line — at 375x667
     //  the 90-px floor cut a two-line race line's second line, "You: …")
     const race = upCard ? card.querySelector('.dg-race') : null, ct = card.getBoundingClientRect().top;
-    const floor = race?.getClientRects().length ? Math.max(90, Math.ceil(race.getBoundingClientRect().bottom - ct + card.scrollTop + 2)) : 90;
+    // (fix-489, D-merge-queue-42-1: the race line's foot in the card's content — where it lies with the card scrolled to its
+    //  top. A race line that scrolls with the body (main before fix-loop60) is up by scrollTop on screen; fix-loop60's sticky
+    //  race line (goalhud.mjs, under the sticky header) stays at that foot, so scrollTop is not added back: it was, and every
+    //  wheel step raised the cap by what it scrolled — the open card at 390x844 grew 151–542 → 151–1767)
+    const pinned = !!race && globalThis.getComputedStyle?.(race).position === 'sticky';
+    const floor = race?.getClientRects().length ? Math.max(90, Math.ceil(race.getBoundingClientRect().bottom - ct + (pinned ? 0 : card.scrollTop) + 2)) : 90;
     const cap = Math.max(floor, Math.floor(foot - ct - 6 - reserve - 6));
     const v = `${cap}px`;
     if (card.style.getPropertyValue('--dpl-cap') !== v) card.style.setProperty('--dpl-cap', v);
