@@ -1594,6 +1594,18 @@ jobs:
         run: |
           node race-side-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 740x360,720x360,667x360 --lang en,ja
           node smoke-steady.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 740x360,720x360,667x360 --lang en,ja --pre-join
+      # fix-b1-picker (loop-play-507 B1): the same phone sizes with the PAGE's own layout (a local world, devnet; here a
+      # window without touch, so the demo's touch-only sideways layout is off, and its own pre-join win rule taken out): the
+      # sticky confirm line covered every banner — six banners in one row, all of them and the start button tappable with
+      # the sheet at its head, a click on Dunmar chooses it; upright and desktop banner grids unchanged. Nothing signs. Muted.
+      - name: Nation picker on a sideways phone with the page's own layout (local world, devnet) — every banner and the start button tappable (Playwright; nothing signs)
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 6
+        run: node fix-b1-picker-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
       # fix-loop60 (loop-play60 BREAK-1, owner Q-LP46-1 (a)): the unsqueezed desktop card scrolls inside; a real wheel step over
       # it (and the keyboard through its controls) keeps the sticky header + race line in sight — 1280x800, 1440x900, 390x844
       - name: Walletless demo, the goal card's header and race line stay in sight while the card scrolls — wheel and keyboard (Playwright; nothing signs)
