@@ -1,11 +1,14 @@
 # War-round results (off chain, read only)
 
-Status: **draft, rules provisional** (r0ze 2026-12-07 00:17 JST, inbox `2026-12-07-0017-r0ze-round-results-script.md`).
+Status: **draft PR #547, review only (not merged); rules decided by r0ze 2026-12-07 00:53/00:55 JST** (request inbox
+`2026-12-07-0017-r0ze-round-results-script.md`, scope `0036-r0ze-war-round-scope.md`, answers `0053-r0ze-rr.md`,
+`0055-r0ze-rr-assign.md`).
 A weekly, invite-only "war round" on devnet World 3 is judged after the fact from what the chain already records
 between two turns. The script **only reads**: no key, no signature, no transaction, no write, no rule or speed change, no
-tunnel or endpoint. Owner questions **Q-RR-1 (tie rule), Q-RR-2 (which castles / what score), Q-RR-3 (which nations can
-win), Q-RR-4 (round 1's exact turns)** are open; every provisional choice is one value in `ROUND_RULES_DEFAULTS`
-(`permutation-gateway/src/frontier/round-results.mjs`) or a CLI flag.
+tunnel or endpoint. r0ze chose option (a) for Q-RR-1..4: tie → most captures → earliest to the final count → shared
+win; contestable castles; score = castles gained; only nations with a resident can win (invitees pick their nation
+freely, no cap); round 1 = turns 2356–2367. These are the defaults of `ROUND_RULES_DEFAULTS`
+(`permutation-gateway/src/frontier/round-results.mjs`); each is also a CLI flag.
 
 Code: `permutation-gateway/src/frontier/round-results-read.mjs` (reads), `.../round-results.mjs` (the judge, pure),
 `permutation-gateway/scripts/round-results.mjs` (CLI). Tests: `permutation-gateway/test/frontier-round-results.test.mjs`
@@ -38,21 +41,24 @@ Known limits (also printed in `notes`):
 - **Wide keeps**: the wide resolve logs digests only (PSW1 `WIDE_RESOLVE`), so only a wide keep's **last** capture is on
   chain (from the account + captor record); earlier ones in the round are not listed (`onlyLastCaptureVisible`). World 3
   has no wide land open (2026-12-07: 0 wide Provinces).
-- **Unresolved provinces**: the chain writes a capture when the province is resolved. A castle province not resolved
-  through the end turn with hosts or a contest on it is `pending` and the status is `provisional`: re-run after the
-  keeper has resolved it.
+- **Unresolved provinces**: the chain writes a capture only when the province is resolved. **Any** castle province not
+  resolved through the end turn (quiet or not) is listed in `read.unresolved` (`resolvedThrough`, `hostsOrContest`),
+  marked `pending` with `unresolvedTurns`, a `notes` line starts with `UNRESOLVED:`, both summaries end with an
+  "UNRESOLVED / 未解決" line, and the status is `provisional`. Re-run after the keeper has resolved them. On 2026-12-07
+  every World 3 province was unresolved since 11-28 (resolved through turns 26–89; keeper-w3, inbox
+  `2026-12-07-0105-keeper-w3.md`, owner question Q-KW3-1).
 - The turn ↔ time mapping is genesis + turn × 600 s; the devnet Clock can run a few minutes off wall time.
 
-## The judgement (round-results-v1, PROVISIONAL)
+## The judgement (round-results-v1, r0ze's rules)
 
 | Step | Rule | Flag / value | Question |
 |---|---|---|---|
-| Castles | `contestable` (default): every keep without the heartland flag (World 3: 14 legacy keeps — Aster 2, Borealis 3, Cinder 3, Dunmar 2, Ember 2, Fjordal 2) and every wide keep; `wide-flags`: only the World goals judge's flags (wide keeps; 0 in World 3); `all`: also heartland keeps (never contested) | `--castles` | Q-RR-2 |
+| Castles | `contestable` (default, Q-RR-2 (a)): every keep without the heartland flag (World 3: 14 legacy keeps — Aster 2, Borealis 3, Cinder 3, Dunmar 2, Ember 2, Fjordal 2) and every wide keep; `wide-flags`: only the World goals judge's flags (wide keeps; 0 in World 3); `all`: also heartland keeps (never contested) | `--castles` | Q-RR-2 |
 | Holder at a turn | the `to` of the castle's last capture at or before that turn, else the `from` of its first capture after it, else its holder now | — | — |
-| Score | `held` (default, the brief's words): castles held at the end of the end turn; `gained`: held at the end − held at the start | `--score` | Q-RR-2 |
-| Eligible | `with-residents` (default): nations with ≥ 1 resident who joined by the end turn; `all`: all six (nations hold castles from the opening whether anyone plays them) | `--eligible` | Q-RR-3 |
+| Score | `gained` (default, Q-RR-2 (a)): castles held at the end − held at the start (World 3 nations start with 2 or 3); `held`: castles held at the end of the end turn | `--score` | Q-RR-2 |
+| Eligible | `with-residents` (default, Q-RR-3 (a)): nations with ≥ 1 resident who joined by the end turn (invitees pick their nation freely, no cap); `all`: all six | `--eligible` | Q-RR-3 |
 | Winner | the eligible nation with the highest score | — | — |
-| **Tie step** | **default: none — a tie is reported as `result.tie = true` with `result.tied`, no winner is named.** Pluggable steps, applied in order: `captures` (most captures in the round), `earliest` (earliest to reach its final castle count and keep it), `shared` (every remaining nation wins) | `--tie-break captures,earliest,shared` | **Q-RR-1** |
+| **Tie step** | **default (Q-RR-1 (a)): `captures` (most captures in the round) → `earliest` (earliest to reach its final castle count and keep it to the end) → `shared` (every remaining nation wins).** `result.tied` and `result.tieStep.applied` show which step decided; the summaries say it ("Tie between … decided by: …"). `--tie-break none` reports a tie without a winner | `--tie-break` | Q-RR-1 |
 
 Captures are credited to the **wallet** that owned the donor host (the host that became the keep's garrison) when the
 chain still links it (Holding generation unchanged); otherwise `captor: null` and a note.
@@ -65,8 +71,9 @@ chain still links it (Holding generation unchanged); otherwise `captor: null` an
   "effects": { "money": "none", "chain": "none (read only)" },
   "world":  { "programId", "seasonId", "seasonAddress", "genesisTs", "bellSecs" },
   "round":  { "startTurn", "endTurn", "turns", "startsAt", "endsAt" },          // ISO UTC; endsAt = start of endTurn + 1
-  "read":   { "chainTurn", "status": "final" | "provisional" | "in-progress", "source": {kind, url|dir}, "rpcCalls" },
-  "rules":  { "castles", "score", "eligible", "tieBreak": [], "provisional": true, "questions": ["Q-RR-1", "Q-RR-2", "Q-RR-3"] },
+  "read":   { "chainTurn", "status": "final" | "provisional" | "in-progress",
+              "unresolved": [{ "castle", "resolvedThrough", "hostsOrContest" }], "source": {kind, url|dir}, "rpcCalls" },
+  "rules":  { "castles", "score", "eligible", "tieBreak": ["captures", "earliest", "shared"], "decided": "r0ze 2026-12-07 …" },
   "result": { "decided", "winners": [nation], "tie", "tied": [nation], "shared"?, "reason"?, "tieStep"? },
   "nations": [{ "nation", "eligible", "score", "castlesHeldAtEnd", "castlesHeldAtStart", "capturesInRound",
                 "castlesLostInRound", "finalCountSinceTurn", "residents": [wallet], "castlesAtEnd": ["l:p,q" | "w:p,q"] }],
@@ -74,7 +81,7 @@ chain still links it (Holding generation unchanged); otherwise `captor: null` an
   "captures": [{ "castle", "kind": "legacy" | "wide", "p", "q", "turn", "from", "to", "captor": {wallet, citizen, nation} | null,
                  "donorHost", "garrison", "gen", "signature", "slot", "evidence": "conquest-log" | "account" }],
   "castles": [{ "key", "kind", "p", "q", "ring", "heartland", "holderAtStart", "holderAtEnd", "holderNow", "since", "gen",
-                "capturesInRound", "resolvedThrough", "pending", "evidence", "problems"?, "onlyLastCaptureVisible"?, "uncertain"? }],
+                "capturesInRound", "resolvedThrough", "pending", "unresolvedTurns"?, "hostsOrContest"?, "evidence", "problems"?, "onlyLastCaptureVisible"?, "uncertain"? }],
   "notes": [string],
   "digest": "sha256 of the answer (without the read source)"
 }
@@ -82,7 +89,8 @@ chain still links it (Holding generation unchanged); otherwise `captor: null` an
 
 Nations are faction numbers 0–5 = Aster, Borealis, Cinder, Dunmar, Ember, Fjordal (アステル, ボレアリス, シンダー,
 ダンマール, エンバー, フィヨルダル). `status`: `in-progress` while the chain is at or before the end turn; `provisional`
-when a castle is `pending` or the log disagrees with an account (`problems`); else `final`. The summaries (`--summary
+when a castle province is unresolved through the end turn (`read.unresolved`) or the log disagrees with an account
+(`problems`); else `final`. The summaries (`--summary
 en|ja|both`) are a few lines for a recap post: the window in JST, the winner or the tie, the standings, the captures.
 
 ## Usage
@@ -100,9 +108,10 @@ node scripts/round-results.mjs --start S --end E --replay rpc-dir
 node scripts/round-results.mjs --start S --end E --scan-all
 ```
 
-Dry run on real World 3 data (2026-12-07 00:41 JST, turns 1502–1513, 6 reads, status final): no captures; Aster "wins"
-with 2 castles only because it is the only nation with a resident (`with-residents`); with `--eligible all` it is a reported tie (Borealis, Cinder
-at 3). Evidence: `wylls-grok-state/evidence/round-results/`.
+Dry run on real World 3 data with r0ze's rules (2026-12-07 02:05 JST, turns 1510–1521, chain turn 1522, 6 reads):
+status **provisional** — all 14 castle provinces UNRESOLVED (resolved through turns 26–89); no captures; Aster is the only
+nation with a resident, so it is the winner at +0 (2→2). With `--eligible all` the six-way 0 tie runs captures → earliest
+→ shared. Evidence: `wylls-grok-state/evidence/round-results/dryrun-1510-1521/` (command + output).
 
 ## Round 1 runbook (Saturday 2026-12-12, 21:00 JST, ≈ 2 h / 12 turns) — commands only, all read only
 
@@ -110,7 +119,7 @@ Nobody sends anything to devnet for this; every command below only reads.
 
 1. **Before (any time on 12-12 before 20:50 JST)** — the turns of the round. Turn boundaries are at :01, :11, …: 21:00
    JST falls in turn 2355 (20:51–21:01); the first whole turn after 21:00 is **2356** (21:01–21:11), so 12 turns are
-   **2356–2367** (21:01–23:01 JST) — pending Q-RR-4.
+   **2356–2367** (21:01–23:01 JST) — decided (Q-RR-4 (a)).
    ```sh
    node scripts/round-results.mjs --turn-at 2026-12-12T21:00:00+09:00
    node scripts/round-results.mjs --turn-at 2026-12-12T23:00:00+09:00
@@ -125,12 +134,16 @@ Nobody sends anything to devnet for this; every command below only reads.
    ```sh
    node scripts/round-results.mjs --start 2356 --end 2367 --record round1-rpc --out round1-results.json --summary both
    ```
-   If `status` is `provisional` (a castle province not resolved through turn 2367 yet, or `problems`), wait 10–20 min and
-   run it again; post when it says `final`. The JSON's `digest` and `round1-rpc/` let anyone re-check the answer offline
+   If `status` is `provisional`, read the `UNRESOLVED` line / `read.unresolved` (a castle province not resolved through
+   turn 2367 yet) or `castles[].problems`; wait 10–20 min and run it again; post when it says `final`. If provinces
+   stay unresolved (the keeper is not resolving), do not post a winner: the captures may not be on chain yet. The JSON's `digest` and `round1-rpc/` let anyone re-check the answer offline
    (`--replay round1-rpc`).
-4. **If tied**: the JSON says `result.tie: true` with `result.tied`; no winner is named until Q-RR-1 is answered. Once
-   answered, re-run with the chosen `--tie-break` (or change `ROUND_RULES_DEFAULTS.tieBreak`).
+4. **If tied on score**: the default tie step decides (most captures → earliest to the final count → shared win); the
+   summary names the step ("Tie between … decided by: …" / 「同点（…）の決め方: …」).
 
-Readiness item (operator, read only): every World 3 Province's `resolved_next` was 27–90 on 2026-12-07 while the chain
-was at turn 1514 (no Province transaction since 2026-11-27). Captures are only written when the keeper (or a player's
-transaction) resolves the province; check keeper A is running and landing resolves before Saturday.
+**Readiness (blocking for a meaningful result):** World 3's provinces have not been resolved since 2026-11-28
+(resolved_next 27–90 while the chain was at turn 1522 on 12-07; keeper-w3 report, inbox `2026-12-07-0105-keeper-w3.md`,
+owner question **Q-KW3-1** open; r0ze OK'd running keeper A for resolves only at 00:53). Captures are only written when
+the keeper (or a player's transaction) resolves the province. Before Saturday, check (read only) that resolved_next has
+caught up: the dry-run command above must print no `UNRESOLVED` line for a recent window. Until then every result is
+`provisional`.

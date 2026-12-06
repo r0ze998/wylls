@@ -6,8 +6,9 @@
 //   node scripts/round-results.mjs --start <turn> --end <turn>
 //        [--rpc https://api.devnet.solana.com]      a PUBLIC devnet RPC (https, host naming devnet; never mainnet/testnet)
 //        [--program GGFRJr9d…] [--season 3]           the world (default: devnet World 3)
-//        [--castles contestable|wide-flags|all] [--score held|gained] [--eligible with-residents|all]
-//        [--tie-break captures,earliest,shared]      the tie step (default: none — a tie is reported, Q-RR-1)
+//        [--castles contestable|wide-flags|all] [--score gained|held] [--eligible with-residents|all]
+//        [--tie-break captures,earliest,shared|none] the tie step (default: captures,earliest,shared — r0ze Q-RR-1 (a);
+//                                                    none = report a tie without a winner)
 //        [--out results.json] [--summary en|ja|both|none] [--scan-all] [--gap-ms 350]
 //        [--record DIR]                              keep every RPC exchange (fixtures)
 //        [--replay DIR]                              answer from a recorded DIR, no network
@@ -20,7 +21,7 @@ import { judgeRound, ROUND_RULES_DEFAULTS, summaryOf } from '../src/frontier/rou
 
 export function parseArgs(argv) {
   const o = { rpc: DEFAULT_RPC, program: WORLD3.programId, season: WORLD3.seasonId, start: null, end: null, out: null, summary: 'both', record: null, replay: null, scanAll: false, gapMs: 350, turnAt: null,
-    rules: { ...ROUND_RULES_DEFAULTS, tieBreak: [] } };
+    rules: { ...ROUND_RULES_DEFAULTS, tieBreak: [...ROUND_RULES_DEFAULTS.tieBreak] } };
   const need = (i, a) => { if (i + 1 >= argv.length) throw new Error(`${a} needs a value`); return argv[i + 1]; };
   const int = (v, a) => { if (!/^\d{1,9}$/.test(v)) throw new Error(`${a}: a turn number`); return Number(v); };
   for (let i = 0; i < argv.length; i++) {

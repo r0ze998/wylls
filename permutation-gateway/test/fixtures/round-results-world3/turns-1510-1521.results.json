@@ -14,15 +14,87 @@
     "bellSecs": 600
   },
   "round": {
-    "startTurn": 1502,
-    "endTurn": 1513,
+    "startTurn": 1510,
+    "endTurn": 1521,
     "turns": 12,
-    "startsAt": "2026-12-06T13:41:00.000Z",
-    "endsAt": "2026-12-06T15:41:00.000Z"
+    "startsAt": "2026-12-06T15:01:00.000Z",
+    "endsAt": "2026-12-06T17:01:00.000Z"
   },
   "read": {
-    "chainTurn": 1514,
-    "status": "final",
+    "chainTurn": 1522,
+    "status": "provisional",
+    "unresolved": [
+      {
+        "castle": "l:1,3",
+        "resolvedThrough": 47,
+        "hostsOrContest": false
+      },
+      {
+        "castle": "l:2,2",
+        "resolvedThrough": 55,
+        "hostsOrContest": false
+      },
+      {
+        "castle": "l:2,3",
+        "resolvedThrough": 26,
+        "hostsOrContest": false
+      },
+      {
+        "castle": "l:3,1",
+        "resolvedThrough": 47,
+        "hostsOrContest": false
+      },
+      {
+        "castle": "l:3,2",
+        "resolvedThrough": 48,
+        "hostsOrContest": false
+      },
+      {
+        "castle": "l:4,-3",
+        "resolvedThrough": 60,
+        "hostsOrContest": false
+      },
+      {
+        "castle": "l:4,-2",
+        "resolvedThrough": 47,
+        "hostsOrContest": false
+      },
+      {
+        "castle": "l:4,-1",
+        "resolvedThrough": 60,
+        "hostsOrContest": false
+      },
+      {
+        "castle": "l:4,0",
+        "resolvedThrough": 54,
+        "hostsOrContest": false
+      },
+      {
+        "castle": "l:4,1",
+        "resolvedThrough": 60,
+        "hostsOrContest": false
+      },
+      {
+        "castle": "l:5,-3",
+        "resolvedThrough": 55,
+        "hostsOrContest": false
+      },
+      {
+        "castle": "l:5,-2",
+        "resolvedThrough": 47,
+        "hostsOrContest": false
+      },
+      {
+        "castle": "l:5,-1",
+        "resolvedThrough": 55,
+        "hostsOrContest": false
+      },
+      {
+        "castle": "l:5,0",
+        "resolvedThrough": 26,
+        "hostsOrContest": false
+      }
+    ],
     "source": {
       "kind": "rpc",
       "url": "https://api.devnet.solana.com/"
@@ -31,15 +103,14 @@
   },
   "rules": {
     "castles": "contestable",
-    "score": "held",
+    "score": "gained",
     "eligible": "with-residents",
-    "tieBreak": [],
-    "provisional": true,
-    "questions": [
-      "Q-RR-1",
-      "Q-RR-2",
-      "Q-RR-3"
-    ]
+    "tieBreak": [
+      "captures",
+      "earliest",
+      "shared"
+    ],
+    "decided": "r0ze 2026-12-07 00:53/00:55 (Q-RR-1..4 (a))"
   },
   "result": {
     "decided": true,
@@ -54,12 +125,12 @@
     {
       "nation": 0,
       "eligible": true,
-      "score": 2,
+      "score": 0,
       "castlesHeldAtEnd": 2,
       "castlesHeldAtStart": 2,
       "capturesInRound": 0,
       "castlesLostInRound": 0,
-      "finalCountSinceTurn": 1502,
+      "finalCountSinceTurn": 1510,
       "residents": [
         "AFyXebSzrh1Lbbin2db45veLXwv588APAui4sxHr88nq"
       ],
@@ -71,12 +142,12 @@
     {
       "nation": 1,
       "eligible": false,
-      "score": 3,
+      "score": 0,
       "castlesHeldAtEnd": 3,
       "castlesHeldAtStart": 3,
       "capturesInRound": 0,
       "castlesLostInRound": 0,
-      "finalCountSinceTurn": 1502,
+      "finalCountSinceTurn": 1510,
       "residents": [],
       "castlesAtEnd": [
         "l:1,3",
@@ -87,12 +158,12 @@
     {
       "nation": 2,
       "eligible": false,
-      "score": 3,
+      "score": 0,
       "castlesHeldAtEnd": 3,
       "castlesHeldAtStart": 3,
       "capturesInRound": 0,
       "castlesLostInRound": 0,
-      "finalCountSinceTurn": 1502,
+      "finalCountSinceTurn": 1510,
       "residents": [],
       "castlesAtEnd": [
         "l:2,3",
@@ -103,12 +174,12 @@
     {
       "nation": 3,
       "eligible": false,
-      "score": 2,
+      "score": 0,
       "castlesHeldAtEnd": 2,
       "castlesHeldAtStart": 2,
       "capturesInRound": 0,
       "castlesLostInRound": 0,
-      "finalCountSinceTurn": 1502,
+      "finalCountSinceTurn": 1510,
       "residents": [],
       "castlesAtEnd": [
         "l:4,-1",
@@ -118,12 +189,12 @@
     {
       "nation": 4,
       "eligible": false,
-      "score": 2,
+      "score": 0,
       "castlesHeldAtEnd": 2,
       "castlesHeldAtStart": 2,
       "capturesInRound": 0,
       "castlesLostInRound": 0,
-      "finalCountSinceTurn": 1502,
+      "finalCountSinceTurn": 1510,
       "residents": [],
       "castlesAtEnd": [
         "l:4,0",
@@ -133,12 +204,12 @@
     {
       "nation": 5,
       "eligible": false,
-      "score": 2,
+      "score": 0,
       "castlesHeldAtEnd": 2,
       "castlesHeldAtStart": 2,
       "capturesInRound": 0,
       "castlesLostInRound": 0,
-      "finalCountSinceTurn": 1502,
+      "finalCountSinceTurn": 1510,
       "residents": [],
       "castlesAtEnd": [
         "l:3,1",
@@ -172,7 +243,9 @@
       "gen": 0,
       "capturesInRound": 0,
       "resolvedThrough": 47,
-      "pending": false,
+      "pending": true,
+      "unresolvedTurns": 1474,
+      "hostsOrContest": false,
       "evidence": "account-not-taken-since-start"
     },
     {
@@ -189,7 +262,9 @@
       "gen": 0,
       "capturesInRound": 0,
       "resolvedThrough": 55,
-      "pending": false,
+      "pending": true,
+      "unresolvedTurns": 1466,
+      "hostsOrContest": false,
       "evidence": "account-not-taken-since-start"
     },
     {
@@ -206,7 +281,9 @@
       "gen": 0,
       "capturesInRound": 0,
       "resolvedThrough": 26,
-      "pending": false,
+      "pending": true,
+      "unresolvedTurns": 1495,
+      "hostsOrContest": false,
       "evidence": "account-not-taken-since-start"
     },
     {
@@ -223,7 +300,9 @@
       "gen": 0,
       "capturesInRound": 0,
       "resolvedThrough": 47,
-      "pending": false,
+      "pending": true,
+      "unresolvedTurns": 1474,
+      "hostsOrContest": false,
       "evidence": "account-not-taken-since-start"
     },
     {
@@ -240,7 +319,9 @@
       "gen": 0,
       "capturesInRound": 0,
       "resolvedThrough": 48,
-      "pending": false,
+      "pending": true,
+      "unresolvedTurns": 1473,
+      "hostsOrContest": false,
       "evidence": "account-not-taken-since-start"
     },
     {
@@ -257,7 +338,9 @@
       "gen": 0,
       "capturesInRound": 0,
       "resolvedThrough": 60,
-      "pending": false,
+      "pending": true,
+      "unresolvedTurns": 1461,
+      "hostsOrContest": false,
       "evidence": "account-not-taken-since-start"
     },
     {
@@ -274,7 +357,9 @@
       "gen": 0,
       "capturesInRound": 0,
       "resolvedThrough": 47,
-      "pending": false,
+      "pending": true,
+      "unresolvedTurns": 1474,
+      "hostsOrContest": false,
       "evidence": "account-not-taken-since-start"
     },
     {
@@ -291,7 +376,9 @@
       "gen": 0,
       "capturesInRound": 0,
       "resolvedThrough": 60,
-      "pending": false,
+      "pending": true,
+      "unresolvedTurns": 1461,
+      "hostsOrContest": false,
       "evidence": "account-not-taken-since-start"
     },
     {
@@ -308,7 +395,9 @@
       "gen": 0,
       "capturesInRound": 0,
       "resolvedThrough": 54,
-      "pending": false,
+      "pending": true,
+      "unresolvedTurns": 1467,
+      "hostsOrContest": false,
       "evidence": "account-not-taken-since-start"
     },
     {
@@ -325,7 +414,9 @@
       "gen": 0,
       "capturesInRound": 0,
       "resolvedThrough": 60,
-      "pending": false,
+      "pending": true,
+      "unresolvedTurns": 1461,
+      "hostsOrContest": false,
       "evidence": "account-not-taken-since-start"
     },
     {
@@ -342,7 +433,9 @@
       "gen": 0,
       "capturesInRound": 0,
       "resolvedThrough": 55,
-      "pending": false,
+      "pending": true,
+      "unresolvedTurns": 1466,
+      "hostsOrContest": false,
       "evidence": "account-not-taken-since-start"
     },
     {
@@ -359,7 +452,9 @@
       "gen": 0,
       "capturesInRound": 0,
       "resolvedThrough": 47,
-      "pending": false,
+      "pending": true,
+      "unresolvedTurns": 1474,
+      "hostsOrContest": false,
       "evidence": "account-not-taken-since-start"
     },
     {
@@ -376,7 +471,9 @@
       "gen": 0,
       "capturesInRound": 0,
       "resolvedThrough": 55,
-      "pending": false,
+      "pending": true,
+      "unresolvedTurns": 1466,
+      "hostsOrContest": false,
       "evidence": "account-not-taken-since-start"
     },
     {
@@ -393,10 +490,14 @@
       "gen": 0,
       "capturesInRound": 0,
       "resolvedThrough": 26,
-      "pending": false,
+      "pending": true,
+      "unresolvedTurns": 1495,
+      "hostsOrContest": false,
       "evidence": "account-not-taken-since-start"
     }
   ],
-  "notes": [],
-  "digest": "e0aa2b675e979f3d2909ee904014b97a345a6d8d43503d86babe1ffd9fbc08f3"
+  "notes": [
+    "UNRESOLVED: 14 of 14 castle province(s) not resolved through turn 1521 (furthest behind: resolved through turn 26); a capture is written on chain only when its province is resolved, so captures may be missing: re-run after the keeper resolves them"
+  ],
+  "digest": "8bd6ee940e8adc8c97ea7b90fa0da7a0d3037923784c329579c3abde9949baa9"
 }
