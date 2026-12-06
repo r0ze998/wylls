@@ -325,7 +325,9 @@ permutation-gateway/test/web-frontier-live.test.mjs
 permutation-gateway/test/web-frontier-living-afar.test.mjs
 permutation-gateway/test/web-frontier-living-figure-place.test.mjs
 permutation-gateway/test/web-frontier-living-fog.test.mjs
+permutation-gateway/test/web-frontier-living-forge.test.mjs
 permutation-gateway/test/web-frontier-living-mainline.test.mjs
+permutation-gateway/test/web-frontier-living-moments.test.mjs
 permutation-gateway/test/web-frontier-living-off.test.mjs
 permutation-gateway/test/web-frontier-living-opening-board.test.mjs
 permutation-gateway/test/web-frontier-living-opening.test.mjs
