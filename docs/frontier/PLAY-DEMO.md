@@ -783,13 +783,21 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   ("(next door: Gold +1/h)").
 - **Quick buttons build on the best tile at once**: the "While you wait" lines' **Build: Farm** / **Build: Mine** /
   **Build: Library**, and the science part's **Build a Library**.
-- **At each turn's toll** every building tile of yours that is finished shows what it makes an hour ("+15") for about
-  a second (owner Q-BLD-9). More than six fold into one at the village. Not shown with reduced motion, nor at far zoom;
-  a screen reader does not hear these captions.
+- **At each turn's toll** every building tile of yours that is finished shows what it brought into your stores over the
+  turn that just ended ("Food +3") for about a second (owner Q-BLD-9; fix-lp67, owner Q-LP67-2: the turn's real gain,
+  not the hourly rate — six turns of a "+15/h" Farm say 3, 2, 3, 2, 3, 2, and never more than the store chip went up).
+  On a phone (upright or sideways) they fold into **one caption at the village** with each resource's sum ("Food +3 ·
+  Ore +1 · Gold +1"); on a larger screen too when two would touch, and always past six. A caption is never moved onto the
+  top rows or the goal card: it stands over its tile, or under it, or — when the HUD leaves no room there (often on a
+  phone held sideways, with the goal card and a notice up) — not at all. Not shown with reduced motion, nor at far
+  zoom; a screen reader does not hear these captions.
 - Building copies cost and take as long as before (the n-th copy: ×1, ×1.5, ×3, ×5.5). **The other nations** place
   their buildings (a science nation's extra Library, an economy nation's extra Quarry) on their best tile by the same
-  rule and get the same bonuses (owner Q-BLD-8); their tiles are not drawn on the map yet. Devnet and local play keep
-  today's automatic pictures.
+  rule and get the same bonuses (owner Q-BLD-8). **Their buildings are drawn on their tiles** (owner Q-LP67-3) with the
+  same tile art as yours, in their nation's roof colour, without your gold ring and slightly dimmed — only on tiles in
+  sight now (the fog is unchanged; a village seen before shows its remembered picture without them). A building on a
+  village's own tile is drawn as that village's annex. **Their village's card names them** while it is in sight:
+  "Buildings: Library" / "Buildings: Quarry ×2, Library". Devnet and local play keep today's automatic pictures.
 
 ## 6. Travelers (#318)
 

@@ -25,7 +25,7 @@ import { L, fmtNum, onLangChange } from '../../lang.mjs';
 import { project, RADIUS as R } from '../../map.mjs';
 import { tileHex, hexDistance, locate } from '../fgeo.mjs';
 import { keyHex } from '../map/survey.mjs';
-import { factionName, TIERS } from '../fi18n.mjs';
+import { factionName, TIERS, RESOURCES } from '../fi18n.mjs';
 import { FACTION_FILL, FACTION_DARK, FACTION_LIGHT } from '../people/avatar.mjs';
 import { UNIT_KINDS, routePoints } from '../people/units.mjs';
 import { bus as defaultBus } from './bus.mjs';
@@ -106,34 +106,78 @@ export function playToll(fx, { turn, home = null, wait = 0, banner = true } = {}
 }
 
 // ------------------------------------------------------------------ the turn floater (buildings on tiles, slice 2)
-/** (Q-BLD-9) How long each "+15" stands (s), the most shown one by one (more fold into one at the village), the least zoom (tile zoom). */
+/** (Q-BLD-9) How long each caption stands (s), the most shown one by one (more fold into one at the village), the least zoom (tile zoom). */
 export const PLOT_FLOAT_SECS = 1.2, PLOT_FLOAT_MAX = 6, PLOT_FLOAT_ZOOM = 0.75;
+/** (fix-lp67, Q-LP67-2 (a)) Below this height of the map (a phone held sideways: 667×375, 740×360) the captions fold too, as below NARROW wide. */
+export const PLOT_FOLD_HEIGHT = 500;
 const PLOT_ICON = Object.freeze({ Food: 'grain', Wood: 'wood', Stone: 'stone', Ore: 'ore', Gold: 'coin', Science: 'tome' });
+/** (fix-lp67, Q-LP67-2 unit) One resource's gain of the turn in words: "Food +3" (「食料 +3」) — never a bare "+17", never an hourly rate. */
+export const plotGainWords = (resource, n) => L`${RESOURCES[resource] ?? resource} +${fmtNum(n)}`;
 /**
- * The chips the turn floater shows (pure): one a tile `{p, q, tile, text, icon}` — "+15" over each own building tile —,
- * or, past PLOT_FLOAT_MAX tiles, one at the village with every resource's sum ("+27 · +8"). Its icon carries the resource.
+ * The chips the turn floater shows (pure): one a tile `{p, q, tile, text, icon}` — "Food +3" over each own building tile
+ * (`n`: what that building brought into the stores this turn, hud/plots.mjs plotTurnGains) —, or, folded (`fold`, or past
+ * PLOT_FLOAT_MAX tiles), ONE at the village with every resource's sum, largest first ("Food +3 · Gold +1"). Its icon
+ * carries the first resource.
  */
-export function plotFloatChips(chips, home = null) {
+export function plotFloatChips(chips, home = null, { fold = false } = {}) {
   const list = (chips ?? []).filter(c => c && c.n > 0 && [c.p, c.q, c.tile].every(Number.isInteger));
-  if (list.length <= PLOT_FLOAT_MAX || !home) return list.map(c => ({ p: c.p, q: c.q, tile: c.tile, text: `+${fmtNum(c.n)}`, icon: PLOT_ICON[c.resource] ?? 'crate' }));
+  if (!list.length) return [];
+  if ((!fold && list.length <= PLOT_FLOAT_MAX) || !home || ![home.p, home.q, home.tile].every(Number.isInteger)) return list.map(c => ({ p: c.p, q: c.q, tile: c.tile, text: plotGainWords(c.resource, c.n), icon: PLOT_ICON[c.resource] ?? 'crate' }));
   const by = new Map();
   for (const c of list) by.set(c.resource, (by.get(c.resource) ?? 0) + c.n);
   const top = [...by.entries()].sort((a, b) => b[1] - a[1]);
-  return [{ p: home.p, q: home.q, tile: home.tile, text: top.map(([, n]) => `+${fmtNum(n)}`).join(' · '), icon: PLOT_ICON[top[0][0]] ?? 'crate' }];
+  return [{ p: home.p, q: home.q, tile: home.tile, text: top.map(([r, n]) => plotGainWords(r, n)).join(' · '), icon: PLOT_ICON[top[0][0]] ?? 'crate' }];
+}
+/** (fix-lp67) Whether the map on screen is a small one (a phone, upright or sideways): its captions fold into one a village. */
+export function plotSmallStage(size) {
+  const w = Number(size?.width), h = Number(size?.height);
+  return (Number.isFinite(w) && w > 0 && w < NARROW) || (Number.isFinite(h) && h > 0 && h < PLOT_FOLD_HEIGHT);
+}
+/** (fix-lp67) The screen box a plot caption would take (its tag stands `lift` tiles over its tile: effects.mjs tag), or null off a map. */
+function plotBox(fx, c, lift) {
+  if (typeof fx.anchor !== 'function') return null;
+  const at = spot(c.tile !== undefined ? { p: c.p, q: c.q, tile: c.tile } : c), w = worldOf(at);
+  if (!w) return null;
+  const A = fx.anchor(w.x, w.y - 0.3 * R), P = fx.anchor(w.x, w.y - lift * R);
+  if (![A?.x, A?.y, P?.x, P?.y].every(Number.isFinite)) return null;
+  // (the plate: 14 px serif, an icon and its padding; a wide character is a full em)
+  const width = 40 + [...String(c.text)].reduce((n, ch) => n + (/[\u3000-\u9fff\uff00-\uffef]/.test(ch) ? 14 : 8), 0);
+  // (a village's tile: the tag stands above its name plate — effects.mjs tag `pileRise`)
+  const pile = fx.pileRise?.({ p: c.p, q: c.q, tile: c.tile }), C = pile > 0 ? fx.anchor(w.x, w.y) : null;
+  return { x: P.x, y: Math.min(P.y, A.y - 20, C && Number.isFinite(C.y) ? C.y - pile - 6 : Infinity) - 15, w: width, h: 30 };
+}
+/** (fix-lp67) Whether any two of the captions would stand on each other where they are drawn (4 px of air). */
+function plotCollide(fx, shown, lift) {
+  const boxes = shown.map(c => plotBox(fx, c, lift));
+  if (boxes.some(b => !b)) return false;
+  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+    const a = boxes[i], b = boxes[j];
+    if (Math.abs(a.x - b.x) < (a.w + b.w) / 2 + 4 && Math.abs(a.y - b.y) < (a.h + b.h) / 2 + 4) return true;
+  }
+  return false;
 }
 /**
- * (Q-BLD-9) At the turn's toll (as its banner clears) each own building tile shows what it yields an hour, "+15", for about 1.2 s, then fades:
- * only in full motion (never under prefers-reduced-motion or the player's calmer setting), only at tile zoom. The
- * captions stand on the effects' own aria-hidden layer: a screen reader hears none of them (no live region).
+ * (Q-BLD-9) At the turn's toll (as its banner clears) each own building tile shows what it brought this turn, "Food +3",
+ * for about 1.2 s, then fades: only in full motion (never under prefers-reduced-motion or the player's calmer setting),
+ * only at tile zoom. The captions stand on the effects' own aria-hidden layer: a screen reader hears none of them (no
+ * live region).
+ * (fix-lp67, owner r0ze 2026-12-06 15:06, Q-LP67-2 (a)) On a small screen (a phone upright or sideways) they fold into ONE
+ * caption at the village; on a larger one they fold too when two would stand on each other. Every one is `strict`: it is
+ * never moved aside onto the HUD's rows or the goal card (fx/effects.mjs tag) — it stands over its tile, or under it, or
+ * not at all.
  */
 export function playPlotYields(fx, { chips = [], home = null, turn = null } = {}) {
   if ((fx.motionLevel?.() ?? 'full') !== 'full') return 0;
   const zoom = fx.view?.()?.zoom ?? 1;
   if (!(zoom >= PLOT_FLOAT_ZOOM)) return 0;
-  const shown = plotFloatChips(chips, home);
+  const LIFT = 0.9;
+  let size = null;
+  try { size = fx.size?.() ?? null; } catch { size = null; }
+  let shown = plotFloatChips(chips, home, { fold: plotSmallStage(size) });
+  if (shown.length > 1 && plotCollide(fx, shown, LIFT)) shown = plotFloatChips(chips, home, { fold: true });
   // (after the toll's banner has cleared — TOLL_CLEAR —: on a short phone a caption pushed aside by the village sheet
   //  stood over 「Turn N / A new turn」; the smoke's 667×375 shot of 2026-12-05)
-  shown.forEach((c, i) => fx.play('tag', { p: c.p, q: c.q, tile: c.tile, text: c.text, icon: c.icon, tone: 'gold', lift: 0.9, rise: 18, dur: PLOT_FLOAT_SECS, delay: TOLL_CLEAR + 0.05 * i, seed: `plotyield|${turn}|${c.p},${c.q},${c.tile}` }));
+  shown.forEach((c, i) => fx.play('tag', { p: c.p, q: c.q, tile: c.tile, text: c.text, icon: c.icon, tone: 'gold', lift: LIFT, rise: 18, strict: true, dur: PLOT_FLOAT_SECS, delay: TOLL_CLEAR + 0.05 * i, seed: `plotyield|${turn}|${c.p},${c.q},${c.tile}` }));
   return shown.length;
 }
 
