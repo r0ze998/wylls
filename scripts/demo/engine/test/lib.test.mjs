@@ -40,8 +40,10 @@ test('a mock resident breaks a promise and the detector quotes the reason', asyn
   assert.deepEqual(report.skipped.map(s => s.code), ['E5', 'E6']);
   const md = draftsMarkdown(report, { source: 'free dry-run' });
   assert.match(md, /local test world/i);
-  assert.match(md, /Q-CB-4/);
+  assert.match(md, /ordinary draft/);
+  assert.doesNotMatch(md, /Q-CB-4/);
   assert.match(md, /save Ore for walls/);
+  assert.match(md, /mock said/);
   assert.doesNotMatch(md, /on chain live|onchain live/i);
   assert.match(weeklyLine(report), /^Week 1: 0 keeps changed hands\./);
 });

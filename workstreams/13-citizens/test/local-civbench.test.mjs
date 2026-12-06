@@ -1,6 +1,6 @@
 // civbench-impl (2026-11-29; owner answers Q-CB-1..8): ⑬'s local resident with the world's goals pushed each turn
 // (--goals), the local-only goal `flag-aware` (Q-CB-3 b), and the commitment log of a model resident (--commit-log,
-// Q-CB-4: ≤ 3 open, due ≤ 10 turns, recorded only). All OFF by default: without them the step is the one before.
+// Q-CB-4: ≤ 3 open, due ≤ 10 turns; the page does not show the log. A missed promise may be posted on X, 2026-12-06). All OFF by default: without them the step is the one before.
 // No process, no port, no network, no key.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

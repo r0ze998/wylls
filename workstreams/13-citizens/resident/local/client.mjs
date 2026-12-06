@@ -34,7 +34,8 @@
 // a `goals` line once per turn (--goals-url: the judge under the WORLD's proxy port — the launcher does not serve it under
 // an external resident's own proxy; without it, under the resident's proxy port). --goal flag-aware (needs --goals, owner Q-CB-3 b): village-first plus defend/prepare
 // weights from the digest's warnings (winaware.mjs). --commit-log (owner Q-CB-4): an injected provider's commitments are
-// recorded and checked against landed orders (commit.mjs), in the log and the state only; --provider rule-commit is a
+// recorded and checked against landed orders (commit.mjs), in the log and the state only (not on the page). A missed
+// promise may be quoted in a draft for X (r0ze 2026-12-06); this process does not post. --provider rule-commit is a
 // TEST stand-in for a model (the local rule's choice + one commitment to its plan's next build; no network, no charge).
 //
 // --plan: multi-turn plans run by workstream 04's plan store (executor.mjs; `runexec plan …`, its SQLite in

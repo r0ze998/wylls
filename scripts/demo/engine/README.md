@@ -49,7 +49,9 @@ WYLLS_ENGINE_PAID=1 node scripts/demo/engine/run-week.mjs --out /absolute/path/r
 
 `--provider claude --model <id> --allow-paid-model` is the existing Anthropic path, with the same extra environment gate. The key is `OPENAI_API_KEY` or `WYLLS_MODEL_API_KEY` in the environment, never on the command line. A loopback `--base-url` (`http://127.0.0.1:<port>/v1`) is the free local server and does not take `--allow-paid-model`.
 
-OpenAI-compatible calls use temperature 0. Claude keeps its `effort` (default `low`). Both send the same system prompt and the same answer schema. In the game the resident does not say that it is a model. The draft uses the model name you configured.
+OpenAI-compatible calls use temperature 0. Claude keeps its `effort` (default `low`). Both send the same system prompt and the same answer schema. In the game the resident does not say that it is a model. Drafts show the model name from the start.
+
+A missed promise may be posted on X (r0ze 2026-12-06). It is an ordinary draft: a person approves it the same way as every other line. The tool does not post, and the draft does not carry an extra flag. The promise log is still not shown on the game page or in the chronicle.
 
 Cost is whatever that host charges. A week of one call a turn is on the order of a thousand calls per resident. The default cap is raised to the turn count, and never above 2000.
 

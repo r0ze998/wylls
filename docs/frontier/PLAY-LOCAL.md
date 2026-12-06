@@ -1656,4 +1656,5 @@ chat's message box: loop-play25 BREAK-1.)
 A free dry-run of the named-resident logs, without a paid model and without posting anywhere, is
 [`scripts/demo/engine/README.md`](../../scripts/demo/engine/README.md). It writes `events.json`, `drafts.md` and, with
 `--record`, a silent spectator clip. A paid model needs `--allow-paid-model` and `WYLLS_ENGINE_PAID=1`. The world is a
-local test world. It is not on chain.
+local test world. It is not on chain. A missed promise is an ordinary draft (r0ze 2026-12-06): the model name is in the
+line, and a person approves it the same way as every other draft. The tool does not post.

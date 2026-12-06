@@ -318,8 +318,8 @@ export function draftsMarkdown(report, { source = 'local test world' } = {}) {
   const lines = [];
   lines.push(`# Week ${report.week} drafts`, '');
   lines.push(`Source: ${source}. Local test world. Nothing here is on chain, and nothing is posted automatically.`);
-  lines.push('Commitments are recorded only (Q-CB-4). A missed promise in a draft needs an explicit yes before it is posted.');
-  lines.push('Model names are the names configured for the run. In the game, residents do not say that they are AI.');
+  lines.push('A missed promise is an ordinary draft (r0ze 2026-12-06). A person approves every draft the same way.');
+  lines.push('Model names are shown. In the game, residents do not say that they are AI.');
   lines.push('');
   lines.push('## Week recap', '', weeklyLine(report), '');
   lines.push('## Not detected', '');
@@ -330,7 +330,6 @@ export function draftsMarkdown(report, { source = 'local test world' } = {}) {
     lines.push(`## ${i + 1}. ${ev.kind} (${ev.code})`, '');
     lines.push(ev.line, '');
     lines.push(`Legibility ${ev.legibility}/5. Rank ${ev.rank}. Confidence ${ev.confidence}. Clip: ${ev.clip ?? (ev.visible ? 'pending' : 'none (no keep change)')}.`);
-    if (ev.code === 'E1') lines.push('Review: Q-CB-4 applies to this line.');
     if (ev.code === 'E2') lines.push('Review: reason-versus-action is a dictionary match. Read the lines before posting.');
     lines.push('', 'Evidence:', '', '```json');
     for (const row of ev.evidence ?? []) lines.push(JSON.stringify(row));
