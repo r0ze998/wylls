@@ -17,7 +17,8 @@
 import fs from 'node:fs';
 import { DEFAULT_RPC, readRound, rpcClient, WORLD3 } from '../src/frontier/round-results-read.mjs';
 import { chainReader } from '../src/frontier/local-play-world-goals.mjs';
-import { judgeRound, ROUND_RULES_DEFAULTS, summaryOf } from '../src/frontier/round-results.mjs';
+import { CASTLE_SETS, ELIGIBLE, judgeRound, ROUND_RULES_DEFAULTS, SCORES, summaryOf, TIE_STEPS } from '../src/frontier/round-results.mjs';
+import { checkRpcUrl } from '../src/frontier/round-results-read.mjs';
 
 export function parseArgs(argv) {
   const o = { rpc: DEFAULT_RPC, program: WORLD3.programId, season: WORLD3.seasonId, start: null, end: null, out: null, summary: 'both', record: null, replay: null, scanAll: false, gapMs: 350, turnAt: null,
@@ -38,7 +39,7 @@ export function parseArgs(argv) {
     else if (a === '--summary') { if (!['en', 'ja', 'both', 'none'].includes(v)) throw new Error('--summary en|ja|both|none'); o.summary = v; }
     else if (a === '--record') o.record = v;
     else if (a === '--replay') o.replay = v;
-    else if (a === '--gap-ms') o.gapMs = Number(v);
+    else if (a === '--gap-ms') { if (!/^\d{1,6}$/.test(v)) throw new Error('--gap-ms: milliseconds (an integer)'); o.gapMs = Number(v); }
     else if (a === '--castles') o.rules.castles = v;
     else if (a === '--score') o.rules.score = v;
     else if (a === '--eligible') o.rules.eligible = v;
@@ -46,7 +47,13 @@ export function parseArgs(argv) {
     else if (a === '--turn-at') { if (Number.isNaN(Date.parse(v))) throw new Error('--turn-at: an ISO time'); o.turnAt = v; }
     else throw new Error(`unknown argument ${a}`);
   }
+  // (checked before any read: a bad value must not cost a round of RPC calls)
+  if (!o.replay) checkRpcUrl(o.rpc);
   if (o.turnAt) return o;
+  if (!CASTLE_SETS.includes(o.rules.castles)) throw new Error(`--castles: one of ${CASTLE_SETS.join(', ')}`);
+  if (!SCORES.includes(o.rules.score)) throw new Error(`--score: one of ${SCORES.join(', ')}`);
+  if (!ELIGIBLE.includes(o.rules.eligible)) throw new Error(`--eligible: one of ${ELIGIBLE.join(', ')}`);
+  for (const t of o.rules.tieBreak) if (!TIE_STEPS[t]) throw new Error(`--tie-break: steps among ${Object.keys(TIE_STEPS).join(', ')} (or none)`);
   if (o.start === null || o.end === null) throw new Error('--start and --end (turns) are required');
   if (o.end < o.start) throw new Error('--end must be ≥ --start');
   return o;

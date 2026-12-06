@@ -13,7 +13,7 @@ import { breakTie, holderAt, isCastle, judgeRound, ROUND_RULES_DEFAULTS, summary
 import { main, parseArgs } from '../scripts/round-results.mjs';
 
 const FIX = new URL('./fixtures/round-results-world3/', import.meta.url).pathname;
-const DRY = `${FIX}turns-1510-1521`;
+const DRY = `${FIX}turns-1536-1547`;
 const HIST = `${FIX}turns-48-59-history`;
 const A = new FrontierAddresses({ programId: WORLD3.programId, seasonId: 3n });
 /** World 3's one resident (public chain data): Aster (nation 0), village (2,0) site 10 gen 1. */
@@ -71,7 +71,7 @@ function scripted({ keeps = {}, captures = [], bell = null, resolvedAll = null, 
     }
     return r;
   };
-  return Object.assign(call, { stats: base.stats, source: { kind: 'scripted', dir: 'turns-1510-1521' } });
+  return Object.assign(call, { stats: base.stats, source: { kind: 'scripted', dir: 'turns-1536-1547' } });
 }
 
 /** The scripted war of the round 1502–1513 (World 3's real starting holders: Cinder (2) holds 5,-3 and 2,3; Dunmar (3) 4,-1). */
@@ -91,11 +91,11 @@ const WAR = {
   ],
 };
 
-test('the real World 3 dry run (turns 1510–1521) replays offline: 14 contestable castles, no capture, every castle province UNRESOLVED → provisional', async () => {
-  const read = await readRound({ call: rpcClient({ replay: DRY }), start: 1510, end: 1521 });
+test('the real World 3 dry run (turns 1536–1547) replays offline: 14 contestable castles, no capture, every castle province UNRESOLVED → provisional, NO winner named', async () => {
+  const read = await readRound({ call: rpcClient({ replay: DRY }), start: 1536, end: 1547 });
   assert.equal(read.season.genesisTs, GENESIS_TS);
   assert.equal(read.season.bellSecs, 600);
-  assert.equal(read.bell, 1522);
+  assert.equal(read.bell, 1548);
   assert.equal(read.keeps.filter(k => k.kind === 'legacy').length, 44);
   assert.equal(read.keeps.filter(k => k.kind === 'wide').length, 0, 'no wide land opened in World 3');
   assert.deepEqual(read.members, [{ wallet: RESIDENT, nation: 0, joinBell: 1 }]);
@@ -107,23 +107,31 @@ test('the real World 3 dry run (turns 1510–1521) replays offline: 14 contestab
   assert.equal(res.read.status, 'provisional', 'the keeper has not resolved World 3 since 11-28');
   assert.equal(res.read.unresolved.length, 14);
   assert.ok(res.read.unresolved.every(u => u.resolvedThrough < 100 && u.hostsOrContest === false));
-  assert.ok(res.notes.some(n => /^UNRESOLVED: 14 of 14 castle province\(s\) not resolved through turn 1521/.test(n)));
+  assert.ok(res.notes.some(n => /^UNRESOLVED: 14 of 14 castle province\(s\) not resolved through turn 1547/.test(n)));
   assert.equal(res.castles.length, 14);
   assert.deepEqual(res.nations.map(n => n.castlesHeldAtEnd), [2, 3, 3, 2, 2, 2]);
   assert.deepEqual(res.nations.map(n => n.score), [0, 0, 0, 0, 0, 0]);
   assert.deepEqual(res.captures, []);
-  assert.deepEqual(res.result.winners, [0], 'Aster is the only nation with a resident (Q-RR-3)');
-  assert.match(summaryOf(res, 'en'), /^Note \(UNRESOLVED\): 14 castle province\(s\) are not resolved through turn 1521/m);
-  assert.match(summaryOf(res, 'ja'), /^注意（未解決）: 城のある地方 14 か所がターン 1521 まで解決されていません/m);
-  // the recorded live answer (evidence/round-results/dryrun-1510-1521/results.json) is reproduced byte for byte
-  assert.equal(res.digest, JSON.parse(fs.readFileSync(`${FIX}turns-1510-1521.results.json`, 'utf8')).digest);
+  // provisional: no winner (r0ze 06:19) — Aster (the only nation with a resident, Q-RR-3) is the provisional leader
+  assert.deepEqual([res.result.decided, res.result.provisional, res.result.winners, res.result.provisionalLeaders, res.result.reasonCode], [false, true, [], [0], 'provisional']);
+  const en = summaryOf(res, 'en'), ja = summaryOf(res, 'ja');
+  assert.match(en, /^Provisional leader: Aster \(2 castles at the end, \+0 in the round, 0 capture\(s\); provisional — not a winner yet\)$/m);
+  assert.match(ja, /^暫定首位: アステル（終了時の城 2、ラウンド中 \+0、占領 0 件。暫定のため、まだ勝者ではありません）$/m);
+  assert.doesNotMatch(en, /Winner/);
+  assert.doesNotMatch(ja, /勝者:/);
+  assert.match(en, /^Note \(UNRESOLVED\): 14 castle province\(s\) are not resolved through turn 1547/m);
+  assert.match(ja, /^注意（未解決）: 城のある地方 14 か所がターン 1547 まで解決されていません/m);
+  // the recorded live answer (evidence/round-results/dryrun-1536-1547/results.json) is reproduced byte for byte
+  assert.equal(res.digest, JSON.parse(fs.readFileSync(`${FIX}turns-1536-1547.results.json`, 'utf8')).digest);
 });
 
-test('every nation eligible and nothing happened: a 6-way 0-gain tie goes through captures → earliest → shared; with --tie-break none it is reported', async () => {
-  const read = await readRound({ call: rpcClient({ replay: DRY }), start: 1510, end: 1521 });
+test('every nation eligible and nothing happened: a 6-way 0-gain tie goes through captures → earliest → shared (provisional: shared provisional leaders); with --tie-break none it is reported', async () => {
+  const read = await readRound({ call: rpcClient({ replay: DRY }), start: 1536, end: 1547 });
   const res = judgeRound(read, { eligible: 'all' });
-  assert.deepEqual([res.result.decided, res.result.shared, res.result.winners], [true, true, [0, 1, 2, 3, 4, 5]]);
+  assert.deepEqual([res.result.decided, res.result.shared, res.result.winners, res.result.provisionalLeaders], [false, true, [], [0, 1, 2, 3, 4, 5]]);
   assert.deepEqual(res.result.tieStep.applied.map(a => [a.step, a.kept.length]), [['captures', 6], ['earliest', 6], ['shared', 6]]);
+  assert.match(summaryOf(res, 'en'), /^Provisional leaders \(shared\): Aster, Borealis, Cinder, Dunmar, Ember, Fjordal \(provisional — not a winner yet\)$/m);
+  assert.match(summaryOf(res, 'ja'), /^暫定首位（同率）: アステル・ボレアリス・シンダー・ダンマール・エンバー・フィヨルダル（暫定。まだ勝者ではありません）$/m);
   assert.match(summaryOf(res, 'en'), /^Tie between Aster, Borealis, Cinder, Dunmar, Ember, Fjordal decided by: most captures in the round → earliest to reach its final count and hold it → shared win$/m);
   const none = judgeRound(read, { eligible: 'all', tieBreak: [] });
   assert.deepEqual([none.result.decided, none.result.tie, none.result.tied, none.result.winners], [false, true, [0, 1, 2, 3, 4, 5], []]);
@@ -205,6 +213,7 @@ test('a keep the account says was taken in the round with no capture record is a
   assert.equal(res.read.status, 'provisional');
   assert.deepEqual(res.read.unresolved, []);
   assert.match(res.castles.find(x => x.key === 'l:5,-1').problems.join(' '), /no capture record of that bell was found/);
+  assert.deepEqual([res.result.decided, res.result.winners, res.result.provisionalLeaders], [false, [], [0]], 'a problem: no winner named');
   assert.match(summaryOf(res, 'en'), /log and account disagree/);
 });
 
@@ -217,11 +226,16 @@ test('a castle province not resolved through the end is listed as unresolved (wi
   assert.deepEqual(busy.read.unresolved, [{ castle: 'l:4,0', resolvedThrough: 1510, hostsOrContest: true }]);
   const early = judgeRound(await readRound({ call: scripted({ ...WAR, bell: 1512 }), start: 1502, end: 1513 }));
   assert.equal(early.read.status, 'in-progress');
+  assert.deepEqual([early.result.decided, early.result.winners, early.result.provisionalLeaders, early.result.reasonCode], [false, [], [0], 'in-progress'], 'in progress: no winner either');
+  assert.match(summaryOf(early, 'en'), /^Provisional leader: Aster \(.*; in progress — not a winner yet\)$/m);
+  assert.match(summaryOf(early, 'ja'), /^暫定首位: アステル（.*進行中のため、まだ勝者ではありません）$/m);
   assert.match(summaryOf(early, 'en'), /the round is not over yet/);
+  assert.deepEqual(quiet.result.provisionalLeaders, [0]);
+  assert.deepEqual(quiet.result.winners, []);
 });
 
 test('castle sets: wide-flags counts only wide keeps (none in World 3), all counts heartland keeps too', async () => {
-  const read = await readRound({ call: rpcClient({ replay: DRY }), start: 1510, end: 1521 });
+  const read = await readRound({ call: rpcClient({ replay: DRY }), start: 1536, end: 1547 });
   const wide = judgeRound(read, { castles: 'wide-flags' });
   assert.equal(wide.castles.length, 0);
   assert.ok(wide.notes.some(x => /no castle under the 'wide-flags' set/.test(x)));
@@ -261,10 +275,39 @@ test('the CLI on a recorded fixture: JSON plus EN and JA summaries, no network; 
   assert.deepEqual(parseArgs(['--start', '1', '--end', '2']).rules, { castles: 'contestable', score: 'gained', eligible: 'with-residents', tieBreak: ['captures', 'earliest', 'shared'] });
   assert.deepEqual(parseArgs(['--start', '1', '--end', '2', '--tie-break', 'none']).rules.tieBreak, []);
   let out = '', err = '';
-  const res = await main(['--start', '1510', '--end', '1521', '--replay', DRY, '--summary', 'both'], { stdout: s => { out += s; }, stderr: s => { err += s; }, fetchImpl: () => { throw new Error('network used'); } });
+  const res = await main(['--start', '1536', '--end', '1547', '--replay', DRY, '--summary', 'both'], { stdout: s => { out += s; }, stderr: s => { err += s; }, fetchImpl: () => { throw new Error('network used'); } });
   assert.equal(res.read.status, 'provisional');
   assert.equal(JSON.parse(out.slice(0, out.indexOf('\n}\n') + 2)).digest, res.digest);
-  assert.match(out, /War round results — turns 1510–1521 \(12 turns, 2026-12-07 00:01 JST to 2026-12-07 02:01 JST\) \[PROVISIONAL\]/);
-  assert.match(out, /【戦争ラウンド結果】ターン 1510–1521/);
+  assert.match(out, /War round results — turns 1536–1547 \(12 turns, 2026-12-07 04:21 JST to 2026-12-07 06:21 JST\) \[PROVISIONAL\]/);
+  assert.match(out, /【戦争ラウンド結果】ターン 1536–1547/);
   assert.match(err, /round-results: provisional; 5 RPC reads/);
+});
+
+test('verify-pr547 F2/F3/F4: the JA summary has no English reason; the RPC URL may not carry a key; bad flags fail before any read', async () => {
+  // F2: no eligible nation (nobody joined by the end) → a Japanese reason in the JA summary
+  const read = await readRound({ call: rpcClient({ replay: DRY }), start: 1536, end: 1547 });
+  const none = judgeRound({ ...read, members: [] });
+  assert.equal(none.result.reasonCode, 'no-eligible');
+  assert.match(summaryOf(none, 'ja'), /^勝者なし: 勝てる国がありません（終了までに住民が入った国がない）$/m);
+  assert.doesNotMatch(summaryOf(none, 'ja'), /no eligible/);
+  assert.match(summaryOf(none, 'en'), /^No winner: no eligible nation/m);
+  const stillTied = judgeRound(read, { eligible: 'all', tieBreak: ['captures'] });
+  assert.equal(stillTied.result.reasonCode, 'still-tied');
+  assert.match(summaryOf(stillTied, 'ja'), /^引き分け: /m);
+  // F3: keys in the path or query, any query at all, a host that does not name devnet → refused; the error names the host only
+  for (const bad of ['https://solana-devnet.g.alchemy.com/v2/AbCdEfGhIjKlMnOpQrStUv12', 'https://api.devnet.solana.com/?key=x', 'https://api.devnet.solana.com/?cluster=devnet',
+    'https://evil.example/devnet', 'https://devnetx.example.com', 'https://api.devnet.solana.com/#frag']) {
+    let msg = '';
+    try { checkRpcUrl(bad); } catch (e) { msg = e.message; }
+    assert.ok(msg, `${bad} must be refused`);
+    assert.doesNotMatch(msg, /AbCdEf|key=x|\/v2\//, 'the URL (and a key in it) is never echoed');
+  }
+  for (const ok of ['https://api.devnet.solana.com', 'https://api.devnet.solana.com/', 'https://rpc.devnet.example.org/rpc']) assert.doesNotThrow(() => checkRpcUrl(ok), ok);
+  const out = await main(['--start', '1536', '--end', '1547', '--replay', DRY, '--summary', 'none'], { stdout: () => {}, stderr: () => {} });
+  assert.deepEqual(out.read.source, { kind: 'replay', dir: 'turns-1536-1547' });
+  const live = rpcClient({ url: 'https://api.devnet.solana.com/', fetchImpl: async () => { throw new Error('no'); } });
+  assert.deepEqual(live.source, { kind: 'rpc', url: 'https://api.devnet.solana.com' }, 'only the origin is written into the JSON');
+  // F4: rejected by parseArgs, before any RPC call
+  for (const [flag, v] of [['--castles', 'flags'], ['--score', 'most'], ['--eligible', 'some'], ['--tie-break', 'captures,coin'], ['--gap-ms', 'abc'], ['--rpc', 'https://api.mainnet-beta.solana.com']])
+    assert.throws(() => parseArgs(['--start', '1', '--end', '2', flag, v]), new RegExp(flag === '--rpc' ? 'refused' : flag), `${flag} ${v}`);
 });

@@ -4,8 +4,8 @@
 // is a pure function of what it read (no clock, no network), so two readers of the same chain get the same answer.
 //
 //   castles   the keeps that count (`rules.castles`; r0ze 2026-12-07 00:53 Q-RR-2 (a): contestable):
-//               contestable  every keep that can change hands: legacy keeps without the heartland flag (World 3: 18,
-//                            three per nation) and every wide keep (ring ≥ 129; none opened in World 3 on 2026-12-07)
+//               contestable  every keep that can change hands: legacy keeps without the heartland flag (World 3: 14 —
+//                            2/3/3/2/2/2 for nations 0–5) and every wide keep (ring ≥ 129; none opened in World 3 on 2026-12-07)
 //               wide-flags   only the devnet World goals judge's flags (wide-flags.mjs: wide keeps; Free Cities cannot be
 //                            taken on devnet, P14 (b)) — every nation 0 while no wide land is open
 //               all          every keep, heartland keeps too (they are never contested)
@@ -18,11 +18,14 @@
 //             can win (World 3's nations hold castles from the opening whether anyone plays them); `all` = all six
 //             (r0ze Q-RR-3 (a): with-residents; 00:55: invitees pick their nation freely, no cap).
 //   winner    the eligible nation with the highest score. Several at the top: the TIE STEP — `rules.tieBreak`, a list of
-//             step names from TIE_STEPS applied in order. The default is the EMPTY list: a tie is reported as a tie with
-//             the tied nations. r0ze Q-RR-1 (a): most captures in the round → earliest to reach the final count and
-//             hold it to the end → shared win (the DEFAULT list).
+//             step names from TIE_STEPS applied in order. The DEFAULT list (r0ze Q-RR-1 (a)): most captures in the round →
+//             earliest to reach the final count and hold it to the end → shared win. An empty list (`--tie-break none`)
+//             reports a tie with the tied nations and no winner.
 //   resolved  the chain writes a capture only when the castle's province is resolved: a castle province not resolved
 //             through the end turn makes the result PROVISIONAL (listed in `read.unresolved`), however quiet it is.
+//   provisional  while the result is not FINAL (round in progress, an unresolved castle province, or a log/account
+//             problem) NO WINNER IS NAMED (r0ze 2026-12-07 06:19): `result.decided` is false, `result.winners` is empty
+//             and the would-be winner(s) are `result.provisionalLeaders` ("Provisional leader" / 「暫定首位」).
 import { createHash } from 'node:crypto';
 
 export const ROUND_RESULTS_KIND = 'wylls-round-results';
@@ -176,18 +179,22 @@ export function judgeRound(read, rules = ROUND_RULES_DEFAULTS) {
   const top = eligible.length ? Math.max(...eligible.map(n => n.score)) : null;
   const tiedTop = eligible.filter(n => n.score === top).map(n => n.nation);
   let result;
-  if (!eligible.length) result = { decided: false, reason: 'no eligible nation (no resident joined by the end)', winners: [], tie: false, tied: [] };
+  if (!eligible.length) result = { decided: false, reasonCode: 'no-eligible', reason: 'no eligible nation (no resident joined by the end)', winners: [], tie: false, tied: [] };
   else if (tiedTop.length === 1) result = { decided: true, winners: tiedTop, tie: false, tied: [], tieStep: null };
   else {
     const t = breakTie(tiedTop, { nations }, r.tieBreak);
     result = t.tie
-      ? { decided: false, tie: true, tied: t.tied, winners: [], reason: r.tieBreak.length ? 'still tied after the tie steps' : 'tie: no tie step given (--tie-break none); no winner is named', tieStep: { steps: r.tieBreak, applied: t.applied } }
+      ? { decided: false, tie: true, tied: t.tied, winners: [], reasonCode: r.tieBreak.length ? 'still-tied' : 'no-tie-step', reason: r.tieBreak.length ? 'still tied after the tie steps' : 'tie: no tie step given (--tie-break none); no winner is named', tieStep: { steps: r.tieBreak, applied: t.applied } }
       : { decided: true, tie: false, tied: tiedTop, winners: t.winners, shared: t.shared, tieStep: { steps: r.tieBreak, applied: t.applied } };
   }
   const pending = castles.filter(c => c.pending).map(c => c.key);
   const problems = castles.filter(c => c.problems).map(c => ({ castle: c.key, problems: c.problems }));
   const over = read.bell !== null && read.bell > end;
   const status = !over ? 'in-progress' : pending.length || problems.length ? 'provisional' : 'final';
+  // (not final: no winner is named; the leader(s) are provisional — r0ze 06:19)
+  if (status !== 'final') result = result.decided
+    ? { ...result, decided: false, provisional: true, provisionalLeaders: result.winners, winners: [], reasonCode: status, reason: status === 'in-progress' ? 'the round is not over' : 'provisional: an unresolved castle province or a log/account problem' }
+    : { ...result, provisional: true };
   if (!over) notes.push(`the chain is at turn ${read.bell}: the round (to turn ${end}) is not over; holders are those of now`);
   if (pending.length) notes.push(`UNRESOLVED: ${pending.length} of ${castles.length} castle province(s) not resolved through turn ${end} (furthest behind: resolved through turn ${Math.min(...castles.filter(c => c.pending).map(c => c.resolvedThrough))}); a capture is written on chain only when its province is resolved, so captures may be missing: re-run after the keeper resolves them`);
   if (castles.some(c => c.onlyLastCaptureVisible)) notes.push('wide keeps: only each keep\'s last capture is on chain (the wide resolve logs digests only); earlier captures in the round are not listed');
@@ -220,6 +227,7 @@ export const isoOf = (season, turn) => new Date((season.genesisTs + turn * seaso
 const jstOf = iso => { const d = new Date(Date.parse(iso) + 9 * 3600_000); return `${d.toISOString().slice(0, 16).replace('T', ' ')} JST`; };
 const short = w => `${w.slice(0, 4)}…${w.slice(-4)}`;
 
+const REASON_JA = Object.freeze({ 'no-eligible': '勝てる国がありません（終了までに住民が入った国がない）', 'still-tied': '同点の決め方をすべて使っても同点です', 'no-tie-step': '同点です（同点の決め方を指定していないため勝者は決めていません）', 'in-progress': 'ラウンドはまだ終わっていません', provisional: '暫定の結果です' });
 const TIE_EN = Object.freeze({ captures: 'most captures in the round', earliest: 'earliest to reach its final count and hold it', shared: 'shared win' });
 const TIE_JA = Object.freeze({ captures: 'ラウンド中の占領数', earliest: '最終の城の数に早く到達して保った国', shared: '同率優勝' });
 const sign = (v, res) => (res.rules.score === 'gained' && v > 0 ? `+${v}` : String(v));
@@ -236,9 +244,11 @@ export function summaryOf(res, lang = 'en') {
   const status = { en: { final: 'FINAL', provisional: 'PROVISIONAL', 'in-progress': 'IN PROGRESS' }, ja: { final: '確定', provisional: '暫定', 'in-progress': '進行中' } }[lang === 'ja' ? 'ja' : 'en'][res.read.status];
   if (lang === 'ja') {
     lines.push(`【戦争ラウンド結果】ターン ${res.round.startTurn}–${res.round.endTurn}（${res.round.turns}ターン、${jstOf(res.round.startsAt)} 〜 ${jstOf(res.round.endsAt)}）[${status}]`);
+    const L = R.provisionalLeaders ?? [];
     if (R.decided) lines.push(R.shared ? `勝者（同率優勝）: ${R.winners.map(nm).join('・')}` : `勝者: ${nm(R.winners[0])}（${scoreJa(res.nations[R.winners[0]])}）`);
+    else if (L.length) lines.push(L.length > 1 ? `暫定首位（同率）: ${L.map(nm).join('・')}（${res.read.status === 'in-progress' ? '進行中' : '暫定'}。まだ勝者ではありません）` : `暫定首位: ${nm(L[0])}（${scoreJa(res.nations[L[0]])}。${res.read.status === 'in-progress' ? '進行中' : '暫定'}のため、まだ勝者ではありません）`);
     else if (R.tie) lines.push(`引き分け: ${R.tied.map(nm).join('・')}（同点。勝者は決めていません）`);
-    else lines.push(`勝者なし: ${R.reason}`);
+    else lines.push(`勝者なし: ${REASON_JA[R.reasonCode] ?? R.reason}`);
     if (R.tieStep?.applied?.length && R.tied.length > 1) lines.push(`同点（${R.tied.map(nm).join('・')}）の決め方: ${R.tieStep.applied.map(a => TIE_JA[a.step]).join(' → ')}`);
     lines.push(`順位（${res.rules.score === 'gained' ? '城の増減＝終了時 − 開始時' : '終了時に保持している城の数'}）: ${ranked.map(n => `${nm(n.nation)} ${sign(n.score, res)}（${n.castlesHeldAtStart}→${n.castlesHeldAtEnd}）`).join(' / ') || 'なし'}`);
     lines.push(res.captures.length ? `占領 ${res.captures.length} 件:` : '期間中の占領: なし');
@@ -246,7 +256,9 @@ export function summaryOf(res, lang = 'en') {
     if (res.captures.length > 20) lines.push(`  …ほか ${res.captures.length - 20} 件`);
   } else {
     lines.push(`War round results — turns ${res.round.startTurn}–${res.round.endTurn} (${res.round.turns} turns, ${jstOf(res.round.startsAt)} to ${jstOf(res.round.endsAt)}) [${status}]`);
+    const L = R.provisionalLeaders ?? [];
     if (R.decided) lines.push(R.shared ? `Winners (shared): ${R.winners.map(nm).join(', ')}` : `Winner: ${nm(R.winners[0])} (${scoreEn(res.nations[R.winners[0]])})`);
+    else if (L.length) lines.push(L.length > 1 ? `Provisional leaders (shared): ${L.map(nm).join(', ')} (${res.read.status === 'in-progress' ? 'in progress' : 'provisional'} — not a winner yet)` : `Provisional leader: ${nm(L[0])} (${scoreEn(res.nations[L[0]])}; ${res.read.status === 'in-progress' ? 'in progress' : 'provisional'} — not a winner yet)`);
     else if (R.tie) lines.push(`Tie: ${R.tied.map(nm).join(', ')} (same score; no winner is named)`);
     else lines.push(`No winner: ${R.reason}`);
     if (R.tieStep?.applied?.length && R.tied.length > 1) lines.push(`Tie between ${R.tied.map(nm).join(', ')} decided by: ${R.tieStep.applied.map(a => TIE_EN[a.step]).join(' → ')}`);

@@ -46,14 +46,20 @@ export const OFF = Object.freeze({ N_ENTRIES: 120, KEEPS_TAKEN_BY: 4644, WIDE_SO
 export const NO_FACTION = 255;
 const KEEP_FLAG_HEARTLAND = 1;
 
-/** Refuses an RPC URL that is not https on a host (or path) naming devnet, or that names mainnet / testnet. */
+/**
+ * Refuses an RPC URL that could carry a credential or reach anything but a public devnet RPC: https only; the HOST must
+ * name devnet (not only the path) and not mainnet / testnet; no user:password, no query, no fragment, and no path
+ * segment that looks like a key (20+ letters, digits, '-' or '_'). Errors name the host only, never the URL.
+ */
 export function checkRpcUrl(url) {
   let u;
-  try { u = new URL(url); } catch { throw new Error(`--rpc ${url}: not a URL`); }
-  if (u.protocol !== 'https:') throw new Error(`--rpc ${url}: https only`);
-  if (/mainnet|testnet/i.test(`${u.hostname}${u.pathname}`) || u.hostname === 'api.solana.com') throw new Error(`--rpc ${url}: refused (not devnet)`);
-  if (!/devnet/i.test(`${u.hostname}${u.pathname}`)) throw new Error(`--rpc ${url}: the host or path must name devnet`);
-  if (u.username || u.password || /api[-_]?key|token|secret/i.test(u.search)) throw new Error(`--rpc ${url}: no credentials in the URL (this tool uses public RPC only)`);
+  try { u = new URL(url); } catch { throw new Error('--rpc: not a URL'); }
+  const host = u.hostname;
+  if (u.protocol !== 'https:') throw new Error(`--rpc ${host}: https only`);
+  if (/mainnet|testnet/i.test(`${host}${u.pathname}`) || host === 'api.solana.com') throw new Error(`--rpc ${host}: refused (not devnet)`);
+  if (!/(^|[.-])devnet([.-]|$)/i.test(host)) throw new Error(`--rpc ${host}: the host must name devnet`);
+  if (u.username || u.password || u.search || u.hash || u.pathname.split('/').some(seg => /^[A-Za-z0-9_-]{20,}$/.test(seg)))
+    throw new Error(`--rpc ${host}: no credentials, query or key-like path in the URL (this tool uses a public RPC only)`);
   return u;
 }
 
@@ -115,7 +121,7 @@ export function rpcClient({ url = null, replay = null, record = null, gapMs = 35
     if (record) fs.writeFileSync(path.join(record, `${method}-${exchangeKey(method, params)}.json`), `${JSON.stringify({ method, params, result })}\n`);
     return result;
   };
-  return Object.assign(call, { stats, source: { kind: 'rpc', url: `${new URL(url).origin}${new URL(url).pathname}` } });
+  return Object.assign(call, { stats, source: { kind: 'rpc', url: new URL(url).origin } });
 }
 
 const bytesOfRow = row => Uint8Array.from(Buffer.from(row.account.data[0], 'base64'));
@@ -203,7 +209,7 @@ export async function legacyCapturesOf({ call, address, p, q, fromTs, pageLimit 
     for (const s of sigs) {
       if (s.blockTime !== null && s.blockTime !== undefined && s.blockTime < fromTs) { complete = true; break; }
       if (s.err) continue;
-      if (++txs > maxTxs) throw new Error(`more than ${maxTxs} transactions on ${p},${q} in the window: refused (raise --max-txs)`);
+      if (++txs > maxTxs) throw new Error(`more than ${maxTxs} transactions on ${p},${q} in the window: refused (the reader's maxTxs limit; read a shorter window or right after the round)`);
       const t = await call('getTransaction', [s.signature, { encoding: 'json', commitment: 'confirmed', maxSupportedTransactionVersion: 0 }]);
       if (!t || t.meta?.err) continue;
       const recs = recordsOf(t.meta?.logMessages ?? []);
