@@ -18,7 +18,8 @@
 //     the map draws it) — its fire in the hearth's door, a path of its own —, and
 //     stands upright under the tilt about the village's middle, as that picture does; among the figures, on the
 //     viewer's own village only (its larger picture, the one that shows what a village has built), and only in the
-//     picture;
+//     picture; its line stands a little under the forge's foot, tied to the village's middle — under the tilt, where
+//     the tilt stands that point, asked about the forge's middle as the forge itself is —;
 //   - it gives the context it is handed back as it found it: every `save` has its `restore`, and nothing is set,
 //     moved or turned of the context outside them — in every state, at both motion levels, under the tilt or not;
 //   - in English the lines say the same (three of the entries unit 3c adds to the English dictionary).
@@ -126,7 +127,7 @@ const DARK = '#2a2521', DULL = 'rgba(204,78,30,', HOT = 'rgba(255,240,186,';
 /** The painter state of the effects engine at the default view over HOME. */
 const st = (more = {}) => ({ t: 0.7, zoom: OPENS, px: 1 / OPENS, tiles: [HOME, MIRRORED], mode: 'full', view: { x: HOME.x, y: HOME.y }, size: { width: 1440, height: 900 }, ...more });
 
-test('forgeLook: the full and the cold look are its table\'s; any other state is cold; a short fire grows with its share and stays below the full one', () => {
+test('forgeLook: the full and the cold look are its table\'s; any other state is cold; a short fire grows with its share and stays below the full one, and its smoke is seen and thinner', () => {
   assert.equal(forgeLook({ state: 'full' }), FORGE.full);
   assert.equal(forgeLook({ state: 'cold' }), FORGE.cold);
   for (const k of ['fire', 'sparks', 'puffs', 'pace', 'rise', 'drift', 'r0', 'r1', 'dense']) assert.equal(FORGE.cold[k], 0, k);
@@ -139,7 +140,9 @@ test('forgeLook: the full and the cold look are its table\'s; any other state is
     assert.equal(l.sparks, 0, `no spark at ${bps}`);
     assert.ok(l.fire > 0 && l.fire < FORGE.full.fire, `fire at ${bps}`);
     assert.ok(l.puffs >= 2 && l.puffs < FORGE.full.puffs, `puffs at ${bps}`);
-    for (const k of ['pace', 'rise', 'dense']) assert.ok(l[k] > 0 && l[k] < FORGE.full[k], `${k} at ${bps}`);
+    // (its smoke is seen, and thinner: puffs of a size, smaller than the full forge's — 2026-12-06: until then a short
+    // forge whose puffs had no size, which reads as no smoke at all, passed)
+    for (const k of ['pace', 'rise', 'dense', 'r0', 'r1']) assert.ok(l[k] > 0 && l[k] < FORGE.full[k], `${k} at ${bps}`);
     if (last) {
       for (const k of ['fire', 'pace', 'rise', 'dense']) assert.ok(l[k] > last[k], `${k} grows with the share (${bps})`);
       assert.ok(l.puffs >= last.puffs, `puffs grow with the share (${bps})`);
@@ -292,7 +295,7 @@ test('among the figures: the forge of a workshop on the viewer\'s own village in
   }
 });
 
-test('the forge\'s line: what holds it back, from the distance the page opens at, never giving way, in its sign\'s colour; what it makes, only from close', () => {
+test('the forge\'s line: what holds it back, from the distance the page opens at, never giving way, in its sign\'s colour; what it makes, only from close; under the forge\'s foot, standing as the forge stands under the tilt', () => {
   assert.ok(RADIUS * OPENS >= PEOPLE_FULL_R && RADIUS * OPENS < DETAIL_R && RADIUS * CLOSE >= DETAIL_R, 'the two zooms are what they are said to be');
   const line = (a, zoom, tiles = [HOME]) => tagsOf([a], { tiles, zoom }).filter(t => t.id === a.id);
   for (const a of [workshop('short', { bps: 4200 }), workshop('cold')]) for (const zoom of [OPENS, CLOSE]) {
@@ -309,6 +312,17 @@ test('the forge\'s line: what holds it back, from the distance the page opens at
   assert.equal(full[0].accent, undefined);
   assert.equal(full[0].yields, true);
   for (const a of [workshop('cold'), workshop('full')]) assert.deepEqual(line(a, CLOSE, [{ ...HOME, hero: false }]), [], `none on the smaller picture: ${a.state}`);
+  // (2026-12-06: until then where the line stands was asked of no test) where it stands: a little under the forge's
+  // foot — a point of the village's own upright picture —, tied to the village's middle, the line under its point;
+  // under the tilt, where the tilt stands that point, asked about the forge's middle as the forge itself is
+  const f = forgeAt(HOME), m = Object.freeze({ sh: 0.25, vs: 0.7 });
+  for (const a of [workshop('cold'), workshop('full')]) {
+    const [l] = line(a, CLOSE), asked = [];
+    assert.deepEqual([l.x, l.y > f.foot.y && l.y < f.foot.y + f.U * 0.25, l.anchor, l.place], [f.foot.x, true, { x: HOME.x, y: HOME.y }, 'below'], a.state);
+    const [t] = tagsOf([a], { tiles: [HOME], zoom: CLOSE, standAt: (x, y) => { asked.push({ x, y }); return m; } }).filter(x => x.id === a.id);
+    assert.deepEqual(asked, [{ x: f.cx, y: f.cy }], `${a.state}: the tilt is asked about the forge's middle, once`);
+    assert.ok(near(t.x, l.x + m.sh * (l.y - f.cy)) && near(t.y, f.cy + m.vs * (l.y - f.cy)), `${a.state}: where the tilt stands that point`);
+  }
 });
 
 test('the forge\'s line says the state and nothing more — at full speed what it makes an hour; short, of what and how fast; cold, of what it has none and that it stopped — in Japanese and in English', () => {

@@ -1,6 +1,7 @@
 // The near painters of the living map beside a village (permutation-server/web/frontier/living/paint.mjs): the worker at
 // a scaffold, the reserve before the gate, a caravan and its driver on its road, a threat at the gates — whether each is
-// shown, whose it is and where it stands — and the lines said of them. What web-frontier-living-opening.test.mjs holds
+// shown, whose it is and where it stands —, what lies on the ground under them, how they move, and the lines said of
+// them. What web-frontier-living-opening.test.mjs holds
 // of the same painters is not held again here: every figure's box, the seals' lines and boxes, the line under the
 // viewer's own host that waits, and the order of the lines of those kinds. The rules held here:
 //   - another nation's building going up is shown — its worker, his box and its line — only where the viewer sees
@@ -9,36 +10,69 @@
 //   - whose a figure is: the worker and the reserve are of the nation the viewer's own record names, else of the
 //     village's owner — another nation's worker is of the village's owner whatever its record says —; the driver of
 //     a caravan is of the caravan's nation; a figure of no nation is not painted (a cart of none is, without him);
+//     each is painted from its own nation's sheet and as what it is — the worker and the driver as the Settler, each
+//     of the reserve as its unit —, turned as it stands (the worker to his scaffold, the driver the way his cart
+//     goes); a cart is the map's own picture of one, for its caravan: its nation's pennon, the viewer's gold ring at
+//     the foot of the viewer's own, what it carries, turned the way it goes; a threat's toothed ring under each of its
+//     hosts is in that host's nation's colour, and a caravan's road ahead — dashed — and its end are in its owner's
+//     colour, the viewer's gold for the viewer's own;
 //   - where they stand: the worker beside his scaffold, on its outer side, nearer it than any other scaffold of the
-//     village, turned to it and a little in front of it; the reserve in a level row to the left of the gate road and in
-//     front of the gate, the largest kind nearest the road (of equals, the first unit), a step nearer the viewer only
-//     for a host of the village's own that stands at the row's head; a caravan's road begins and ends before the gate
-//     of a village at either end, and runs through the middle of every other tile; the driver walks a step behind his
-//     cart, on the side it comes from; each figure is as large as the map's crowds are at that zoom;
+//     village, turned to it and a little in front of it — the yard the building goes up in (where its completion is
+//     played) is that scaffold's foot, as large as the map draws the scaffold, smaller for an item that waits its
+//     turn —; the reserve in a level row to the left of the gate road and in front of the gate, the largest kind
+//     nearest the road (of equals, the first unit), a step nearer the viewer only for a host of the village's own that
+//     stands at the row's head; a caravan's road begins and
+//     ends before the gate of a village at either end, and runs through the middle of every other tile; the driver
+//     walks a step behind his cart, on the side it comes from; each figure is as large as the map's crowds are at that
+//     zoom;
+//   - on the ground: under the reserve, its yard; under each host of a threat, its toothed ring; round the token of a
+//     host that is forming, its ring — the whole turn a faint dashed track, the part of it gone a solid arc from the
+//     ring's top, as far round as its share of the turn —; a caravan's road — the way it has come in ink, from the
+//     road's start to the cart; the way ahead from the cart along the road to its end, in ink and over that dashed; its
+//     end a point; a bar across the road where the cart stands as each turn begins, across the step it is on, whole —.
+//     A caravan of two tiles has its road, its cart and driver, its line and its box, as one of more has; one of a
+//     single tile none;
 //   - the lines: a building's name and the turn it is done in, over the ring over its scaffold (in that turn itself,
 //     and where the turn now is not known, the time left); the item next in the queue under its staked plot, from close
 //     only — the one after it never, one with no name never —; the reserve's whole count under the middle of its row,
 //     each kind from close; a threat's 来襲の恐れ, who and how many, beside the largest host that threatens and beyond
 //     its warning sign (else on that host's other side, else under the gate; with no host on the board, under the
-//     gate); a caravan's load, where it goes and when, over the cart — the word for what it is from close only —; who
-//     marches, over the viewer's own column and at the end of its ribbon once it has arrived, never another nation's.
-//     A threat's line stands first; the building's, and the reserve's from close, are never left out; the rest yield.
-//     None of them is said from farther out than a hex radius of 34 screen px;
+//     gate); a caravan's load — what it carries most of, the first of equals —, where it goes — a village by that
+//     village's own name — and when, over the cart — the word for what it is from close only —; who marches, over the
+//     viewer's own column (the point of its road the map's own marker of it stands on) and at the end of its ribbon
+//     once it has arrived — the unit's name alone where no count is said —, never another nation's. None is said of a
+//     village the board does not have. A threat's line stands first; the building's, and the reserve's from close, are
+//     never left out; the rest yield. None of them is said from farther out than a hex radius of 34 screen px;
 //   - a figure is asked of the tilt where it stands, once (map.standAt, before it is painted): nothing is painted from
-//     farther out than a hex radius of 22 screen px, nor out of the picture; on the ground, the yard under the reserve
-//     is painted and not counted, a threat is counted once whether or not a host of it is in the picture, a caravan's
-//     road is counted with its steps and its turns.
-// (Node has no images: no sheet of the miniatures is ever at hand here, and a figure asked of the tilt is one the painter
-// set out to draw. The file reads living/paint.mjs, whose imports reach modules that name key APIs — map/tilt.mjs,
-// fx/rand.mjs, and the vendored curves the page's seal.mjs loads on demand —: where the key-free CI job leaves it out —
-// scripts/ci/node-key-tests.txt lists it —, run it under the guard:
+//     farther out than a hex radius of 22 screen px, nor out of the picture — a figure whose foot is in it is, to the
+//     picture's very edge —; what is painted is recorded as drawn, and what moves is counted (the page asks for frames
+//     for it: the worker, a cart, the warning sign beside each host of a threat; the reserve stands), and a figure
+//     whose sheet is not at hand yet is neither; on the ground, the yard under the reserve is painted and not counted,
+//     a threat is counted once whether or not a host of it is in the picture, a forming host's ring where it is drawn
+//     (none where its token is not in the picture), a caravan's road with its steps and its turns;
+//   - with motion reduced, or off, nothing of them moves: two moments paint the same. In full motion what is counted
+//     moves — the worker and the driver walk (the two steps of their sheet's walk), the cart rocks on its road, the
+//     warning sign bobs, a threat's ring beats —, and the reserve stands.
+// (Node has no images: no sheet of the miniatures is at hand here but in the one test that stands an image in for
+// Node — `withSheets`, which loads each sheet of the art pack's folder at once and is taken off after —, and a figure
+// asked of the tilt is one the painter set out to draw. The file reads living/paint.mjs, whose imports reach modules
+// that name key APIs — map/tilt.mjs, fx/rand.mjs, and the vendored curves the page's seal.mjs loads on demand —:
+// where the key-free CI job leaves it out — scripts/ci/node-key-tests.txt lists it —, run it under the guard:
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs --test permutation-gateway/test/web-frontier-living-near.test.mjs)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { isDeepStrictEqual } from 'node:util';
 import { RADIUS, project } from '../../permutation-server/web/map.mjs';
+import { FACTION_COLORS } from '../../permutation-server/web/frontier/fi18n.mjs';
+import { UNIT_ORDER } from '../../permutation-server/web/frontier/fland.mjs';
+import { forceArtPack } from '../../permutation-server/web/frontier/art/pack.mjs';
+import { YOURS } from '../../permutation-server/web/frontier/map/chart.mjs';
+import { paintSealedMarch } from '../../permutation-server/web/frontier/map/hostmarks.mjs';
 import { scaffoldAt, villageName } from '../../permutation-server/web/frontier/map/plates.mjs';
+import { paintCartArt } from '../../permutation-server/web/frontier/map/structures.mjs';
 import { FOG_OF_LEVEL, L3 } from '../../permutation-server/web/frontier/map/survey.mjs';
 import { PEOPLE_FULL_R, PEOPLE_MIN_R, zoomBoost } from '../../permutation-server/web/frontier/people/crowds.mjs';
+import { MINI_KINDS, preloadMinis } from '../../permutation-server/web/frontier/people/minis.mjs';
 import { pointOn } from '../../permutation-server/web/frontier/living/carts.mjs';
 import { gateOf } from '../../permutation-server/web/frontier/living/moments.mjs';
 import * as PAINT from '../../permutation-server/web/frontier/living/paint.mjs';
@@ -60,13 +94,16 @@ const AFTER = Object.freeze({ ...BUILD, id: 'build:0,0,0:2', slot: 2, item: 2, q
 const THEIR_BUILD = Object.freeze({ ...BUILD, id: 'build:0,0,1:0', own: false, faction: 4, place: at(THEIRS) });
 /** The viewer's own reserve: four kinds of troops, 505 in all. */
 const YARD = Object.freeze({ id: 'reserve:0,0,0', kind: 'reserve', own: true, faction: 0, place: at(MINE), units: [{ unit: 0, n: 300 }, { unit: 2, n: 120 }, { unit: 1, n: 80 }, { unit: 3, n: 5 }], total: 505 });
-/** The viewer's own caravan, from its village to the storehouse, half way along its first step. */
-const CART = Object.freeze({ id: 'cart:9:1', kind: 'cart', own: true, faction: 0, cargo: [0, 0, 200, 0], hexes: [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }], k: 0, f: 0.5, marks: [], arriveBell: 47, to: { kind: 'vault' } });
+/** The viewer's own caravan, from its village to the storehouse, half way along its first step; its cargo the feed's eight amounts (herald.mjs parseCaravans: until 2026-12-06 four stood here, which the map's cart reads as nothing said of its load). */
+const CART = Object.freeze({ id: 'cart:9:1', kind: 'cart', own: true, faction: 0, cargo: [0, 0, 200, 0, 0, 0, 0, 0], hexes: [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }], k: 0, f: 0.5, marks: [], arriveBell: 47, to: { kind: 'vault' } });
 /** Two hosts of nations at war by the viewer's own village, the larger listed second. */
 const THREAT = Object.freeze({ id: 'threat:0,0,0', kind: 'threat', own: true, faction: 0, place: at(MINE), factions: [2, 3], troops: 1000, at: [{ x: -70, y: 80, faction: 3, troops: 100 }, { x: 60, y: 30, faction: 2, troops: 900 }] });
 /** The viewer's own march on the road, and one that has arrived and is still sealed. */
 const MARCH = Object.freeze({ id: 'march:77', kind: 'march', own: true, faction: 0, unit: 0, troops: 300, hexes: [{ q: 0, r: 0 }, { q: 1, r: 0 }], share: 0.5, departBell: 45, arriveBell: 47 });
 const AWAITS = Object.freeze({ id: 'await:78', kind: 'await', own: true, faction: 0, unit: 2, troops: 120, hexes: [{ q: 0, r: 0 }, { q: 1, r: 0 }], place: at(MINE), arriveBell: 46 });
+/** The viewer's own host forming by the village, 0.6 of its turn gone, and the map's token of it (map.art.tokens: the hosts it stands for, where, how large). */
+const FORMING = Object.freeze({ id: 'forming:79', kind: 'forming', own: true, faction: 0, place: at(MINE), unit: 0, troops: 300, fromBell: 47, turnsLeft: 1, share: 0.6 });
+const TOKEN = Object.freeze({ hosts: ['79'], x: 30, y: 40, size: 29 });
 
 /** A canvas that takes every call. */
 function recorder() {
@@ -85,6 +122,83 @@ function figures(cast, tiles, look = {}) {
   return { n, asked, drawn };
 }
 const lines = (cast, zoom, more = {}) => PAINT.tagsOf(cast, { tiles: [MINE], zoom, bell: 43, ...more });
+
+/**
+ * The figures' painter with its sheets at hand, as in a browser once they have loaded (Node has no images): while `fn`
+ * runs, an image stand-in takes each sheet people/minis.mjs asks for and has it loaded at once, of the layout's own
+ * size (six columns, a row a kind: cells of 160 px at @1x, of 320 at @2x). The sheets asked for are the art pack's
+ * folder's — art/pack.mjs's switch held on —, so the ones loaded here are none of those the rest of this file asks
+ * for (the switch is off there, and there is no image to load them with). The stand-in is taken off, and the switch
+ * given back to the season, after.
+ */
+function withSheets(fn) {
+  const had = Object.hasOwn(globalThis, 'Image'), was = globalThis.Image;
+  globalThis.Image = class {
+    set src(v) { this.url = v; const cell = v.includes('/@2x/') ? 320 : 160; this.width = cell * 6; this.height = cell * MINI_KINDS.length; this.onload?.(); }
+    get src() { return this.url; }
+  };
+  forceArtPack(true);
+  try { for (let f = 0; f < 6; f++) preloadMinis(f); return fn(); } finally { forceArtPack(null); if (had) globalThis.Image = was; else delete globalThis.Image; }
+}
+/** What was drawn of the sheets: each figure's nation (its sheet's: art/units/…/units_<nation>.webp), its kind (its cell's row) and its cell's column (the facing and the step). */
+const sheetFigures = calls => calls.filter(c => c[0] === 'drawImage' && typeof c[1]?.src === 'string').map(([, img, sx, sy]) => ({ nation: Number(img.src.match(/units_(\d+)\.webp$/)?.[1]), kind: MINI_KINDS[sy / (img.width / 6)], col: sx / (img.width / 6) }));
+/** The figures painted with their sheets at hand and motion reduced (each in its first frame): what was drawn of the sheets, what was recorded as drawn, and the count. */
+const sheeted = (cast, tiles) => withSheets(() => { const g = recorder(), drawn = []; const n = PAINT.paintStanding(g, stOf(tiles, { mode: 'reduced' }), cast, { drawn }); return { n, drawn, figures: sheetFigures(g.calls) }; });
+
+/**
+ * A canvas that keeps each fill and stroke with the colour it is made in (a gradient as such), the pieces of its path
+ * and, for a stroke, whether it is dashed; and each scale it is drawn under (a picture turned the other way). It gives
+ * gradients, so the map's pictures in the villages' hand paint on it (map/structures.mjs paints on no canvas without).
+ */
+function inks() {
+  const marks = [], s = { fillStyle: '', strokeStyle: '', globalAlpha: 1, lineWidth: 1 };
+  const PATH = new Set(['moveTo', 'lineTo', 'arc', 'arcTo', 'ellipse', 'rect', 'roundRect', 'bezierCurveTo', 'quadraticCurveTo']);
+  const colour = c => (typeof c === 'string' ? c : 'a gradient');
+  let parts = 0, dashed = false;
+  return new Proxy(s, {
+    get(t, k) {
+      if (k === 'marks') return marks;
+      if (k in t) return t[k];
+      if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({ addColorStop() {} });
+      if (k === 'beginPath') return () => { parts = 0; };
+      if (PATH.has(k)) return () => { parts++; };
+      if (k === 'setLineDash') return d => { dashed = d.length > 0; };
+      if (k === 'fill') return () => { marks.push({ op: 'fill', colour: colour(t.fillStyle), parts }); };
+      if (k === 'stroke') return () => { marks.push({ op: 'stroke', colour: colour(t.strokeStyle), parts, dashed }); };
+      if (k === 'scale') return (x, y) => { marks.push({ op: 'scale', x, y }); };
+      return typeof k === 'string' ? () => {} : undefined;
+    },
+    set(t, k, v) { t[k] = v; return true; },
+  });
+}
+/**
+ * A canvas that keeps each fill and stroke with its colour, its alpha, whether it is dashed, and its path as it was
+ * asked — each point moved and drawn to (`['moveTo'|'lineTo', x, y]`), each arc and ellipse with what it was given
+ * (`['arc', x, y, r, from, to]`, `['ellipse', x, y, rx, ry, turn, from, to]`) —, its state kept and given back by
+ * `save` and `restore` as a canvas keeps it: what the marks on the ground are made of — where a road runs, how far
+ * round a ring goes. A gradient is one stand-in, whatever it is asked for, so that what two moments paint compares.
+ */
+const GRADIENT = Object.freeze({ addColorStop() {} });
+function pen() {
+  const marks = [], kept = [], s = { fillStyle: '', strokeStyle: '', globalAlpha: 1, lineWidth: 1 };
+  let path = [], dash = [];
+  return new Proxy(s, {
+    get(t, k) {
+      if (k === 'marks') return marks;
+      if (k in t) return t[k];
+      if (k === 'save') return () => { kept.push({ state: { ...t }, dash }); };
+      if (k === 'restore') return () => { const was = kept.pop(); if (was) { Object.assign(t, was.state); dash = was.dash; } };
+      if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => GRADIENT;
+      if (k === 'beginPath') return () => { path = []; };
+      if (k === 'moveTo' || k === 'lineTo') return (x, y) => { path.push([k, x, y]); };
+      if (k === 'arc' || k === 'ellipse') return (...a) => { path.push([k, ...a]); };
+      if (k === 'setLineDash') return d => { dash = [...d]; };
+      if (k === 'fill' || k === 'stroke') return () => { marks.push({ op: k, colour: k === 'fill' ? t.fillStyle : t.strokeStyle, alpha: t.globalAlpha, dashed: k === 'stroke' && dash.length > 0, path: [...path] }); };
+      return typeof k === 'string' ? () => {} : undefined;
+    },
+    set(t, k, v) { t[k] = v; return true; },
+  });
+}
 
 test('another nation\'s building going up — its worker, his box and its line — is shown only where the viewer sees that village, asked as the map\'s own idle life asks it; the viewer\'s own whatever the fog', () => {
   const SEEN = [
@@ -151,6 +265,60 @@ test('whose a figure is: the worker and the reserve are of the nation the viewer
   assert.deepEqual([both.drawn, alone.drawn, both.n, alone.n], [[{ id: CART.id, part: 'cart', x: both.asked[0].x, y: both.asked[0].y, k: 0, f: 0.5 }], [{ id: CART.id, part: 'cart', x: both.asked[0].x, y: both.asked[0].y, k: 0, f: 0.5 }], 1, 1]);
 });
 
+// (2026-12-06: until then no test had a sheet at hand, and which nation's sheet a figure was painted from, as what, was
+// asked of no test — a figure painted from nation 0's sheet whatever its nation, or the worker as a spearman, passed)
+test('with the figures\' sheets at hand, as in a browser once they have loaded: each figure is painted from its own nation\'s sheet and as what it is — the worker and the driver as the Settler, each of the reserve as its unit —, turned as it stands; what is painted is recorded as drawn and what moves is counted, and a figure whose sheet is not at hand yet is neither', () => {
+  // the worker: of the nation the viewer's own record names; another nation's, of the village's owner (nation 2; its
+  // record names nation 4); turned to his scaffold (the first column: facing right, standing)
+  const mine = { ...BUILD, faction: 3 }, w = PAINT.workerSpot([MINE], mine, OPEN);
+  assert.deepEqual(sheeted([mine], [MINE]), { n: 1, drawn: [{ id: mine.id, part: 'worker', x: w.x, y: w.y }], figures: [{ nation: 3, kind: 'settler', col: 0 }] });
+  assert.deepEqual(sheeted([THEIR_BUILD], [MINE, THEIRS]).figures, [{ nation: 2, kind: 'settler', col: 0 }]);
+  // the reserve: of its nation, one figure a kind — the three largest: 槍兵 300, 騎兵 120, 弓兵 80 —, each as its unit
+  // (fland.mjs UNIT_ORDER, the rules' order of the units), facing right; each recorded as drawn, none counted (they stand)
+  const yard = { ...YARD, faction: 5 }, row = PAINT.reserveSpots([MINE], yard, OPEN);
+  assert.deepEqual(row.map(s => UNIT_ORDER[s.unit]), ['Spearman', 'Horseman', 'Archer']);
+  assert.deepEqual(sheeted([yard], [MINE]), { n: 0, drawn: row.map(s => ({ id: yard.id, part: 'reserve', unit: s.unit, n: s.n, x: s.x, y: s.y })), figures: row.map(s => ({ nation: 5, kind: UNIT_ORDER[s.unit].toLowerCase(), col: 0 })) });
+  // the driver: of the caravan's nation, turned the way his cart goes (going west, the column of the other facing)
+  for (const [say, cart, col] of [['going east', { ...CART, own: false, faction: 4 }, 0], ['going west', { ...CART, own: false, faction: 4, hexes: [...CART.hexes].reverse() }, 3]]) {
+    const c = pointOn(PAINT.cartRoute(cart, [MINE]), cart);
+    assert.deepEqual(sheeted([cart], [MINE]), { n: 1, drawn: [{ id: cart.id, part: 'cart', x: c.x, y: c.y, k: 0, f: 0.5 }], figures: [{ nation: 4, kind: 'settler', col }] }, say);
+  }
+  // counted with no sheet at all: the warning sign beside each of a threat's two hosts (it beats)
+  assert.equal(figures([THREAT], [MINE]).n, 2);
+  // a figure whose sheet is not at hand yet (on its way: the map draws again when it is here) is neither recorded as
+  // drawn nor counted
+  for (const a of [mine, yard]) assert.deepEqual((({ n, drawn }) => ({ n, drawn }))(figures([a], [MINE])), { n: 0, drawn: [] }, a.kind);
+});
+
+// (2026-12-06: until then no test asked whether what is counted moves, or whether anything moves with motion reduced —
+// a worker who stood still in full motion, or walked with motion reduced, passed; so did a threat's ring that beat
+// with motion reduced)
+test('in full motion what is counted moves — the worker and the driver walk, the cart rocks on its road, the warning sign bobs, a threat\'s ring beats —, and the reserve stands; with motion reduced, or off, two moments paint the same', () => {
+  // (eleven moments a tenth of a second apart, each figure painted with its sheet at hand, as in a browser)
+  const T = Array.from({ length: 11 }, (_, i) => i / 10);
+  const calls = (a, mode, t) => withSheets(() => { const g = recorder(); PAINT.paintStanding(g, { ...stOf([MINE], { mode }), t }, [a]); return g.calls; });
+  const ring = (mode, t) => { const g = pen(); PAINT.paintGroundMarks(g, { ...stOf([MINE], { mode }), t }, [THREAT]); return g.marks; };
+  const stands = (paint, mode) => T.every(t => isDeepStrictEqual(paint(mode, t), paint(mode, T[0])));
+  for (const a of [BUILD, YARD, CART, THREAT]) {
+    const paint = (mode, t) => calls(a, mode, t);
+    for (const mode of ['reduced', 'off']) assert.ok(stands(paint, mode), `${a.kind}, motion ${mode}: it stands`);
+    assert.equal(stands(paint, 'full'), a === YARD, `${a.kind}, full motion: ${a === YARD ? 'it stands' : 'it moves'}`);
+  }
+  for (const mode of ['reduced', 'off']) assert.ok(stands(ring, mode), `a threat's ring, motion ${mode}: it stands`);
+  assert.equal(stands(ring, 'full'), false, 'a threat\'s ring, full motion: it beats');
+  // the cart itself rocks: its picture is drawn where a context can paint it (`pen`; its driver's sheet is not at hand
+  // there, so what moves is the cart alone). (2026-12-06: until then the driver's walk was all that moved the caravan
+  // here — a cart that rocked with motion reduced and stood still in full motion passed)
+  const cart = (mode, t) => { const g = pen(); PAINT.paintStanding(g, { ...stOf([MINE], { mode }), t }, [CART]); return g.marks; };
+  assert.ok(cart('full', 0).length > 0, 'the cart is drawn');
+  for (const mode of ['reduced', 'off']) assert.ok(stands(cart, mode), `the cart, motion ${mode}: it stands`);
+  assert.equal(stands(cart, 'full'), false, 'the cart, full motion: it rocks');
+  // the worker and the driver walk: over a second, the two steps of their sheet's walk, facing as they face (the
+  // sheet's columns 1 and 2); with motion reduced, the frame they stand in (its column 0)
+  const steps = (a, mode) => [...new Set(T.flatMap(t => sheetFigures(calls(a, mode, t)).filter(f => f.kind === 'settler').map(f => f.col)))].sort();
+  assert.deepEqual([steps(BUILD, 'full'), steps(BUILD, 'reduced'), steps(CART, 'full'), steps(CART, 'reduced')], [[1, 2], [0], [1, 2], [0]]);
+});
+
 test('where they stand: the worker by his scaffold on its outer side, turned to it; the reserve in a row left of the gate road, in front of the gate; a caravan\'s road from and to the ground before a village\'s gate; the driver a step behind his cart — each asked of the tilt where it stands, once, and as large as the map\'s crowds', () => {
   // ---- the worker: at the one scaffold of the smaller picture, and at each of the four of the larger one
   const scaffolds = [0, 1, 2, 3].map(slot => scaffoldAt(HERO, { slot }));
@@ -168,6 +336,18 @@ test('where they stand: the worker by his scaffold on its outer side, turned to 
     }
     assert.deepEqual(figures([a], [u]).asked, [{ x: w.x, y: w.y }], `${say}: painted there`);
   }
+  // (2026-12-06: until then the yard was asked of no test) the yard the building goes up in — where its completion is
+  // played (living/moments.mjs playRaised) —: its scaffold's foot, as large as the map draws that scaffold
+  // (people/crowds.mjs paintPeople: a figure a hex radius × 0.66, grown as the crowds are, the scaffold 0.9 of that —
+  // numbers held here —, and smaller for an item that waits its turn: map/plates.mjs scaffoldAt `scale`); none where
+  // the worker is not
+  assert.ok(scaffoldAt(HERO, { slot: 3, queued: true }).scale < 1, 'the scaffold of an item that waits is drawn smaller');
+  for (const zoom of [OPEN, CLOSE]) for (const [u, a] of [[MINE, BUILD], [HERO, { ...BUILD, slot: 2 }], [HERO, { ...BUILD, slot: 3, queued: true }]]) {
+    const sc = scaffoldAt(u, { slot: a.slot, queued: a.queued }), plot = PAINT.plotOf([u], a, zoom), say = `zoom ${zoom}, ${u.hero ? 'larger' : 'smaller'} picture, slot ${a.slot}${a.queued ? ', waiting its turn' : ''}`;
+    assert.deepEqual({ ...plot, s: 0 }, { x: sc.x, y: sc.y, s: 0, tile: u }, say);
+    assert.ok(near(plot.s, RADIUS * 0.66 * zoomBoost(RADIUS * zoom) * 0.9 * sc.scale), `${say}: as large as the scaffold`);
+  }
+  assert.deepEqual([PAINT.plotOf([MINE], THEIR_BUILD, OPEN), PAINT.plotOf([MINE, { ...THEIRS, lv: 2 }], THEIR_BUILD, OPEN), PAINT.plotOf([], BUILD, OPEN)], [null, null, null]);
   // as large as the map's crowds at that zoom (people/crowds.mjs zoomBoost), whatever the motion level
   const grow = zoomBoost(RADIUS * CLOSE) / zoomBoost(RADIUS * OPEN);
   assert.ok(grow > 1.2);
@@ -212,6 +392,10 @@ test('where they stand: the worker by his scaffold on its outer side, turned to 
   const cast = [BUILD, YARD, CART, THREAT];
   assert.deepEqual([figures(cast, [MINE], { zoom: (PEOPLE_MIN_R / RADIUS) * 0.999 }).asked.length, figures(cast, [MINE], { zoom: PEOPLE_MIN_R / RADIUS }).asked.length], [0, 8]);
   assert.deepEqual(figures(cast, [MINE], { view: { x: 9000, y: 9000 } }), { n: 0, asked: [], drawn: [] });
+  // (and a figure whose foot is in the picture is painted, to its very edge: the worker a world px inside the
+  // picture's right edge, and inside its bottom edge. 2026-12-06: until then a picture a third as wide passed)
+  const w = PAINT.workerSpot([MINE], BUILD, OPEN), { size } = stOf([MINE]), half = { x: size.width / 2 / OPEN, y: size.height / 2 / OPEN };
+  for (const view of [{ x: w.x - half.x + 1, y: w.y }, { x: w.x, y: w.y - half.y + 1 }]) assert.deepEqual(figures([BUILD], [MINE], { view }).asked, [{ x: w.x, y: w.y }], `the picture's middle at ${view.x}, ${view.y}`);
 });
 
 test('on the ground: the yard under the reserve is painted and not counted; a threat is counted once, whether or not a host of it is in the picture; a caravan\'s road is counted with its steps and the turns marked on it', () => {
@@ -224,6 +408,113 @@ test('on the ground: the yard under the reserve is painted and not counted; a th
   const marked = { ...CART, marks: [{ bell: 44, k: 0, f: 0.7 }, { bell: 45, k: 1, f: 0.4 }] };
   assert.deepEqual([ground([marked]).n, ground([marked]).drawn], [1, [{ id: CART.id, part: 'road', steps: 2, turns: 2 }]]);
   assert.deepEqual(ground([{ ...CART, hexes: [{ q: 0, r: 0 }] }]), { n: 0, drawn: [], calls: 0 });
+});
+
+// (2026-12-06: until then no test drew the ring of a host that is forming — gone, or filling the wrong way round, it
+// passed)
+test('round a host that is forming, the ring of its turn: the whole turn a faint dashed track, the part of it gone a solid arc from the ring\'s top, as far round as its share of the turn — about its token\'s foot, flat on the ground; none where its token is not in the picture; counted where it is drawn', () => {
+  const ground = (cast, { tokens = [TOKEN], view } = {}) => { const g = pen(), drawn = []; const n = PAINT.paintGroundMarks(g, stOf([MINE], view ? { view } : {}), cast, { tokens, drawn }); return { n, drawn, marks: g.marks }; };
+  const TOP = -Math.PI / 2;
+  for (const share of [0.6, 0.25, 1]) {
+    const { n, drawn, marks } = ground([{ ...FORMING, share }]), say = `share ${share}`;
+    assert.deepEqual([n, drawn], [1, [{ id: FORMING.id, part: 'ring', share }]], say);
+    // the track, and the part gone on its dark keyline: three strokes, each one ellipse
+    assert.deepEqual(marks.map(m => [m.op, m.dashed, m.path.map(p => p[0])]), [['stroke', true, ['ellipse']], ['stroke', false, ['ellipse']], ['stroke', false, ['ellipse']]], say);
+    const [track, key, gone] = marks.map(m => m.path[0]);
+    // (['ellipse', x, y, rx, ry, turn, from, to]: about the token's foot, wider than high, one ring for the three)
+    assert.ok(track[1] === TOKEN.x && Math.abs(track[2] - TOKEN.y) < RADIUS * 0.05 && track[4] > 0 && track[4] < track[3], `${say}: about the token's foot, flat on the ground`);
+    assert.deepEqual([key.slice(1, 6), gone.slice(1, 6)], [track.slice(1, 6), track.slice(1, 6)], `${say}: one ring`);
+    assert.ok(near(track[6], 0) && near(track[7], Math.PI * 2), `${say}: the track the whole way round`);
+    for (const arc of [key, gone]) assert.ok(near(arc[6], TOP) && near(arc[7], TOP + Math.PI * 2 * share), `${say}: from the ring's top, as far round as the share`);
+  }
+  // nothing of the turn gone yet: the track alone
+  assert.deepEqual(ground([{ ...FORMING, share: 0 }]).marks.map(m => [m.op, m.dashed]), [['stroke', true]]);
+  // none where its token is not in the picture: no token of it, a token of another host, its token out of the picture
+  for (const [say, tokens, view] of [['no token', []], ['another host\'s token', [{ ...TOKEN, hosts: ['80'] }]], ['its token out of the picture', [TOKEN], { x: 9000, y: 9000 }]]) {
+    assert.deepEqual(ground([FORMING], { tokens, view }), { n: 0, drawn: [], marks: [] }, say);
+  }
+});
+
+// (2026-12-06: until then whose colours these were drawn in was asked of no test — a cart of any nation with nation 0's
+// pennon, a threat's rings in the dark of the ring under them, a road ahead in ink passed)
+test('in whose colours: a cart is the map\'s own picture of one, for its caravan — its nation\'s pennon, the viewer\'s gold ring at the foot of the viewer\'s own, what it carries, turned the way it goes —; a threat\'s ring under each of its hosts is in that host\'s nation\'s colour; a caravan\'s road ahead, dashed, and its end are in its owner\'s colour — the viewer\'s gold for the viewer\'s own', () => {
+  // ---- the cart: drawn as map/structures.mjs paintCartArt draws one for the caravan's nation, its being the viewer's
+  // own, its load and its way — step for step, in the same colours (where it stands and how large: the tests above)
+  const painted = a => { const g = inks(); PAINT.paintStanding(g, stOf([MINE], { mode: 'reduced' }), [a]); return g.marks; };
+  const art = o => { const g = inks(); paintCartArt(g, 0, 0, RADIUS, o); return g.marks; };
+  for (const [say, a, o] of [
+    ['another nation\'s, going east with stone', { ...CART, own: false, faction: 4 }, { faction: 4, own: false, load: 'stone', dir: 1 }],
+    ['the viewer\'s own, of nation 3, going west', { ...CART, faction: 3, hexes: [...CART.hexes].reverse() }, { faction: 3, own: true, load: 'stone', dir: -1 }],
+    ['… with ore', { ...CART, faction: 3, cargo: [0, 0, 0, 90, 0, 0, 0, 0] }, { faction: 3, own: true, load: 'ore', dir: 1 }],
+  ]) {
+    const marks = painted(a);
+    assert.ok(marks.filter(m => m.op === 'fill').length > 10, `${say}: a picture`);
+    assert.deepEqual(marks, art(o), say);
+  }
+  // (and the picture tells each of those apart: of nation 0, not the viewer's, with nothing said of its load, turned)
+  const own = { faction: 3, own: true, load: 'stone', dir: -1 };
+  for (const other of [{ faction: 0 }, { own: false }, { load: null }, { dir: 1 }]) assert.notDeepEqual(art({ ...own, ...other }), art(own), JSON.stringify(other));
+  // ---- a threat at the gates: under each of its hosts in the picture, a toothed ring in that host's nation's colour
+  // (nation 3's host, then nation 2's), over a dark one
+  const ground = cast => { const g = inks(); PAINT.paintGroundMarks(g, stOf([MINE]), cast); return g.marks.filter(m => m.parts > 0); };
+  assert.deepEqual(ground([THREAT]).filter(m => FACTION_COLORS.includes(m.colour)).map(m => [m.op, m.colour]), [['stroke', FACTION_COLORS[3]], ['stroke', FACTION_COLORS[2]]]);
+  // ---- a caravan's road: the way ahead dashed in its owner's colour and its end a point in it — the viewer's gold for
+  // the viewer's own —, and nothing in another nation's colour
+  for (const [say, a, colour] of [['another nation\'s, of nation 4', { ...CART, own: false, faction: 4 }, FACTION_COLORS[4]], ['the viewer\'s own, of nation 3', { ...CART, faction: 3 }, YOURS.gold]]) {
+    const marks = ground([a]);
+    assert.deepEqual(marks.filter(m => m.colour === colour).map(m => (m.op === 'stroke' ? (m.dashed ? 'dashed line' : 'line') : 'filled')), ['dashed line', 'filled'], say);
+    assert.deepEqual(marks.filter(m => FACTION_COLORS.includes(m.colour) && m.colour !== colour), [], `${say}: no other nation's colour`);
+  }
+});
+
+// (2026-12-06: until then where each part of a road runs was asked of no test — the way ahead drawn from the road's
+// start, cut straight across the road's turn, or ending a step short, and the bars of the turns anywhere along it or
+// dashed, passed; and a caravan of two tiles had no test at all)
+test('a caravan\'s road, where each part runs: the way it has come in ink, from the road\'s start to the cart; the way ahead from the cart along the road to its end, in ink and over that dashed in its owner\'s colour; its end a point; a bar across the road where the cart stood as each turn began, across the step it stood on — drawn while any of it is in the picture; and a caravan of two tiles has all of it', () => {
+  const road = (a, view) => { const g = pen(); PAINT.paintGroundMarks(g, stOf([MINE], view ? { view } : {}), [a]); return g.marks; };
+  const xy = p => [p.x, p.y];
+  // a road that turns — from before the village's gate east, then on to the south-east —, the cart a quarter of the
+  // way along its second step, the turns begun on each of the two steps
+  const bent = { ...CART, hexes: [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 1, r: 1 }], k: 1, f: 0.25, marks: [{ bell: 44, k: 0, f: 0.75 }, { bell: 45, k: 1, f: 0.5 }] };
+  const pts = PAINT.cartRoute(bent, [MINE]), c = pointOn(pts, bent), marks = road(bent);
+  const step = i => ({ x: pts[i + 1].x - pts[i].x, y: pts[i + 1].y - pts[i].y });
+  assert.ok(Math.abs(step(0).x * step(1).y - step(0).y * step(1).x) > 1, 'the road turns (the bars of its two steps lie two ways)');
+  const strokes = marks.filter(m => m.op === 'stroke'), [behind, under, ahead] = strokes;
+  assert.deepEqual(behind.path, [['moveTo', ...xy(pts[0])], ['lineTo', ...xy(pts[1])], ['lineTo', ...xy(c)]], 'the way it has come: from the start, through the tile it has passed, to the cart');
+  assert.deepEqual([under.path, ahead.path], [[['moveTo', ...xy(c)], ['lineTo', ...xy(pts[2])]], [['moveTo', ...xy(c)], ['lineTo', ...xy(pts[2])]]], 'the way ahead: from the cart to the end, in ink and over that');
+  assert.deepEqual([behind.dashed, under.dashed, ahead.dashed, ahead.colour], [false, false, true, YOURS.gold]);
+  assert.ok(![behind.colour, under.colour].includes(YOURS.gold), 'the ink is not the owner\'s colour');
+  // its end: a point of ink, and one of the owner's colour on it
+  const dots = marks.filter(m => m.op === 'fill');
+  assert.deepEqual(dots.map(m => m.path.map(p => p.slice(0, 3))), [[['arc', ...xy(pts[2])]], [['arc', ...xy(pts[2])]]]);
+  assert.equal(dots[1].colour, YOURS.gold);
+  // each turn begun on the road: two bars, one over the other, through where the cart stood then, across the step
+  // it stood on, short
+  const bars = strokes.slice(3);
+  assert.equal(bars.length, bent.marks.length * 2);
+  bent.marks.forEach((m, i) => {
+    const p = pointOn(pts, m), s = step(m.k), len = Math.hypot(s.x, s.y);
+    for (const bar of bars.slice(i * 2, i * 2 + 2)) {
+      const [[, x0, y0], [, x1, y1]] = bar.path, half = Math.hypot(x1 - x0, y1 - y0) / 2;
+      assert.ok(near((x0 + x1) / 2, p.x, 1e-6) && near((y0 + y1) / 2, p.y, 1e-6), `turn ${m.bell}: through where the cart stood`);
+      assert.ok(near(((x1 - x0) * s.x + (y1 - y0) * s.y) / len, 0, 1e-6), `turn ${m.bell}: across its step`);
+      assert.ok(half > 0 && half < RADIUS * 0.2, `turn ${m.bell}: a short bar`);
+    }
+  });
+  assert.ok(bars.every(b => !b.dashed), 'the bars are whole, not dashed as the way ahead is');
+  // the cart still on the road's first step: the way it has come is that step's start to the cart; the way ahead turns
+  // as the road does — through the tile where it turns — to the end
+  const early = { ...bent, k: 0, f: 0.5, marks: [] }, c0 = pointOn(pts, early), [b0, u0, a0] = road(early).filter(m => m.op === 'stroke');
+  const along = [['moveTo', ...xy(c0)], ['lineTo', ...xy(pts[1])], ['lineTo', ...xy(pts[2])]];
+  assert.deepEqual([b0.path, u0.path, a0.path], [[['moveTo', ...xy(pts[0])], ['lineTo', ...xy(c0)]], along, along], 'the way ahead turns as the road does');
+  // drawn while any of it is in the picture: a road of five steps whose start is just inside the picture's right edge
+  const long = { ...CART, hexes: [0, 1, 2, 3, 4, 5].map(q => ({ q, r: 0 })) }, first = PAINT.cartRoute(long, [MINE])[0], { size } = stOf([MINE]);
+  assert.ok(road(long, { x: first.x - size.width / 2 / OPEN + 1, y: first.y }).some(m => m.dashed), 'its start in the picture, its end far out of it');
+  // a caravan of two tiles — to the next tile — has all of it: its road, its cart and driver, its line and its box;
+  // one of a single tile, none of them
+  const two = { ...CART, hexes: CART.hexes.slice(0, 2) }, one = { ...CART, hexes: CART.hexes.slice(0, 1) };
+  const all = a => [road(a).filter(m => m.dashed).length, figures([a], [MINE]).asked.length, lines([a], OPEN).length, PAINT.figureBoxes([a], { tiles: [MINE], zoom: OPEN }).length];
+  assert.deepEqual([all(two), all(one)], [[1, 2, 1, 1], [0, 0, 0, 0]]);
 });
 
 test('the lines beside a village: a building going up and the item next in its queue, the reserve, a threat at the gates, a caravan, the viewer\'s own march — what each says, where it stands, which yield, and their order', () => {
@@ -254,6 +545,7 @@ test('the lines beside a village: a building going up and the item next in its q
   for (const t of [afar, close]) assert.ok(near(t.x, middle) && t.y > row[0].y && t.y < row[0].y + RADIUS * 0.2 && near(t.anchor.x, middle) && t.anchor.y === row[0].y && t.place === 'below' && t.size === 10.5);
   assert.deepEqual([OPEN, CLOSE].map(zoom => lines([{ ...YARD, units: [{ unit: 0, n: 300 }], total: 300 }], zoom)[0].text), ['控え 槍兵 300', '控え 槍兵 300']);
   assert.deepEqual(lines([{ ...YARD, units: [], total: 0 }], CLOSE), []);
+  assert.deepEqual(PAINT.tagsOf([YARD], { tiles: [], zoom: CLOSE }), [], 'none for a village the board does not have');
   // ---- a threat at the gates: 来襲の恐れ, who and how many, beside the largest host that threatens, right of — and
   // beyond — its warning sign and level with it; else on that host's other side, else under the gate. With no host on
   // the board, under the gate, for the village. In the colour of the alarm; it stands first
@@ -265,7 +557,7 @@ test('the lines beside a village: a building going up and the item next in its q
   assert.deepEqual([th.alts.length, th.alts[0].side, th.alts[0].x < by.x, th.alts[0].y, th.alts[1].x, th.alts[1].y > gate.y, th.alts[1].place], [2, -1, true, th.y, gate.x, true, 'below']);
   assert.equal(lines([{ ...THREAT, factions: [2], troops: 900, at: [by] }], OPEN)[0].text, '来襲の恐れ · シンダー 900');
   const [lone] = lines([{ ...THREAT, at: [] }], OPEN);
-  assert.deepEqual([lone.x, lone.y > gate.y, lone.place, lone.anchor, 'alts' in lone, lone.stay], [gate.x, true, 'below', { x: MINE.x, y: MINE.y }, false, true]);
+  assert.deepEqual([lone.id, lone.text, lone.accent, lone.x, lone.y > gate.y, lone.place, lone.anchor, 'alts' in lone, lone.stay], [THREAT.id, th.text, PAINT.THREAT_COLOUR, gate.x, true, 'below', { x: MINE.x, y: MINE.y }, false, true]);
   assert.deepEqual(PAINT.tagsOf([THREAT], { tiles: [], zoom: OPEN }), [], 'none for a village the board does not have');
   // ---- a caravan: over the cart, for the cart; it yields. Its load (what it carries most of, the first of equals),
   // where it goes — a village by its name, a storehouse as one — and when; the word for what it is from close only, or
@@ -273,21 +565,35 @@ test('the lines beside a village: a building going up and the item next in its q
   const c = pointOn(PAINT.cartRoute(CART, [MINE]), CART), [far] = lines([CART], OPEN), [nigh] = lines([CART], CLOSE);
   assert.deepEqual([far.text, nigh.text], ['石材 200 → 貯蔵庫 · ターン 47 に到着', '隊商 · 石材 200 → 貯蔵庫 · ターン 47 に到着']);
   for (const t of [far, nigh]) assert.ok(t.x === c.x && t.y < c.y && t.anchor.x === c.x && t.anchor.y === c.y && t.place === 'above' && t.yields === true);
-  const named = villageName({ p: 0, q: 0, site: 0 });
-  assert.ok(named.length > 0);
+  const named = villageName({ p: 0, q: 0, site: 0 }), other = villageName({ p: 0, q: 0, site: 1 });
+  assert.ok(named.length > 0 && other.length > 0 && other !== named && other !== villageName({ p: 0, q: 0 }), 'the second village of the province has a name of its own');
   assert.deepEqual([
     PAINT.cartText({ cargo: [0, 300, 300, 0], to: { kind: 'village', p: 0, q: 0, site: 0 }, arriveBell: 47 }, { named: false }),
+    // (2026-12-06: until then the most of a load was never the first store, and the village gone to was the first of
+    // its province — the load of a cart that carried most food, and the name of any village but the first, passed)
+    PAINT.cartText({ cargo: [300, 200, 0, 0, 0, 0, 0, 0], to: { kind: 'village', p: 0, q: 0, site: 1 }, arriveBell: 47 }, { named: false }),
     PAINT.cartText({ cargo: [0, 0, 0, 0], to: { kind: 'village' }, arriveBell: 47 }, { named: false }),
     PAINT.cartText({ cargo: [0, 0, 0, 0], arriveBell: 47 }, { named: false }),
     PAINT.cartText({ cargo: [] }, { named: false }),
-  ], [`木材 300 → ${named} · ターン 47 に到着`, '→ 村 · ターン 47 に到着', 'ターン 47 に到着', '隊商']);
+  ], [`木材 300 → ${named} · ターン 47 に到着`, `食料 300 → ${other} · ターン 47 に到着`, '→ 村 · ターン 47 に到着', 'ターン 47 に到着', '隊商']);
   // ---- who marches: over the viewer's own column — 「槍兵 300」, the unit's name alone where no count is said —, and,
   // once it has arrived and is still sealed, over the end of its ribbon; never another nation's
   const col = PAINT.marchPoint(MARCH), [m] = lines([MARCH], OPEN);
   assert.deepEqual([m.text, m.anchor, m.x, m.y < col.y, m.place, m.yields, m.gap, m.reach], ['槍兵 300', { x: col.x, y: col.y }, col.x, true, 'above', true, PAINT.MARCH_TAG_OVER, PAINT.MARCH_TAG_REACH]);
   assert.equal(lines([{ ...MARCH, troops: 0 }], OPEN)[0].text, '槍兵');
+  // (the column's point is the one the map's own marker of the march stands on — map/hostmarks.mjs paintSealedMarch,
+  // given its road and how far along it is —: never on the seal at its end, never before its first step. 2026-12-06:
+  // until then a point past the seal, or before the road, passed)
+  const bentMarch = [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 1, r: 1 }];
+  for (const share of [0, 0.01, 0.3, 0.97, 1]) {
+    const marker = paintSealedMarch(inks(), bentMarch, { share }), p = PAINT.marchPoint({ hexes: bentMarch, share });
+    assert.ok(near(p.x, marker.x) && near(p.y, marker.y), `share ${share}: where the map's marker stands`);
+  }
   const end = PAINT.marchPoint({ hexes: AWAITS.hexes, share: 1 }), [aw] = lines([AWAITS], OPEN);
-  assert.deepEqual([aw.text, aw.anchor], ['騎兵 120', { x: end.x, y: end.y }]);
+  // (arrived: over the end of its ribbon as it stood on the road — the same line, yielding as far. 2026-12-06: until
+  // then only its words and the point it is tied to were asked)
+  assert.deepEqual([aw.id, aw.text, aw.anchor, aw.x, aw.y < end.y, aw.place, aw.yields, aw.gap, aw.reach], [AWAITS.id, '騎兵 120', { x: end.x, y: end.y }, end.x, true, 'above', true, PAINT.MARCH_TAG_OVER, PAINT.MARCH_TAG_REACH]);
+  assert.equal(lines([{ ...AWAITS, troops: 0 }], OPEN)[0].text, '騎兵');
   assert.deepEqual([lines([{ ...MARCH, own: false, faction: 2 }], OPEN), lines([{ ...AWAITS, own: false, faction: 2 }], OPEN)], [[], []]);
   // ---- the order: the threat first, then the lines never left out (the building's; the reserve's from close), then
   // the ones that yield, each in the cast's order — whatever that is
