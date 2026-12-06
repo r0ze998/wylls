@@ -885,6 +885,31 @@ export default {
   'このターンに衝突がありました': 'A clash this turn',
   '編成中（ターン {0} から使えます）': 'Forming up (ready from turn {0})',
   '城壁を建設中（ターン {0} に完成）': 'Raising walls (finished on turn {0})',
+  // (2026-11-19, workstream 07 living/: the tags of the living map — a building and the turn it is done in, the items
+  // that wait their turn, the viewer's own workshop short of an input or cold)
+  '{0} · ターン {1} に完成': '{0} · done on turn {1}',
+  '次：{0}': 'Next: {0}',
+  '{0} 番目：{1}': 'No. {0}: {1}',
+  '{0}不足で速さ {1}%': 'short of {0}: {1}% speed',
+  '{0}がなく停止中': 'no {0}: stopped',
+  '{0}と{1}': '{0} and {1}',
+  // (2026-11-22, workstream 07 living/words.mjs: the lines beside another nation's seal — on the road, its turn
+  // come, opened, arrived — and under the viewer's own host that waits. These nine replace nine of the ten entries
+  // of 2026-11-21 (the tenth, the last of this group, stays), which were up to half as long again. A host is
+  // 「シンダー 900」 / "Cinder 900", as in the caption of an opening and the line of a threat; no line names a place
+  // but the caption of an opening, and that one only a tile the viewer sees)
+  '{0}の軍勢': '{0}\'s host',
+  '{0} の軍勢': 'A host of {0}',
+  'ある軍勢': 'A host',
+  '{0} 出発 · ターン {1} に到着 · 行き先は封印中': '{0} departed · arrives turn {1} · destination sealed',
+  '{0} · どこかに到着 · 開封待ち': '{0} · arrived somewhere · seal still closed',
+  // (2026-11-23: it said "Resolved turn {0} or later", which reads as done — the Japanese is of what is still to
+  // come, the earliest turn it can be decided in: the independent review of 2026-11-22)
+  'ターン {0} 以降に決着': 'Resolves turn {0} or later',
+  'ほかの開封待ち': 'Waiting on other seals',
+  '{0}が{1}に到着': (h, a) => `{0} arrived ${atPlace(a)}`,
+  'あなたの{0}': a => `your ${inText(a).replace(/^the /, '')}`,
+  '決着はこのターンが終わってから': 'Decided after this turn has ended',
   '守備隊を増員中（ターン {0} から +{1}）': 'Reinforcing the garrison (+{1} from turn {0})',
   '休息中（ターン {0} に回復）': 'Resting (ready on turn {0})',
   '保護中（ターン {0} まで攻撃されません）': 'Shielded (cannot be attacked until turn {0})',
