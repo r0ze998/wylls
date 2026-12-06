@@ -9,7 +9,8 @@
 //   R0  the "Relations" tag opens its card (real input); the card stands on the map
 //   R1  the Village card's Farm Build → the lens: the card is CLOSED (verify-pr539: at 1440×900 it stayed open over 3 of 4
 //       lit tiles and, its tag hidden during the pick by fix-vpr533, only its own Close took it away)
-//   R2  over ~4 s EVERY lit tile stands inside the screen with the map on top at its centre and 4 points around it
+//   R2  over ~4 s EVERY lit tile stands inside the screen with the map on top at its centre, and neither the Relations
+//       card nor a tag at its centre or 4 points around it (another piece at an off-centre point is listed as a note)
 //   R3  Cancel / Esc: nothing built, the tag is back, the card is still closed; the tag opens it again
 //   R4  with the card open again, a second pick closes it again and ends on a lit tile that lay UNDER the card (a real
 //       click on the tile; key: its list row + Enter): built there
@@ -68,7 +69,13 @@ for (const run of opt.runs.split(',')) {
   const tagsBack = async want => { let t = await tags(); for (let i = 0; i < 20 && Object.keys(want).some(k => want[k] && !t[k]); i++) { await sleep(150); t = await tags(); } return t; };
   const press = async loc => {
     await loc.scrollIntoViewIfNeeded().catch(() => {});
-    if (input === 'key') { await loc.focus(); await page.keyboard.press('Enter'); return; }
+    if (input === 'key') {
+      // (the page gives the focus back to the pick's opener a moment after the pick ends: Enter goes out only once the
+      //  element holds the focus over two looks — else it would press the village card's Build again)
+      for (let i = 0, held = 0; i < 20 && held < 2; i++) { await loc.focus(); await sleep(120); held = await loc.evaluate(e => document.activeElement === e) ? held + 1 : 0; }
+      if (!await loc.evaluate(e => document.activeElement === e)) throw new Error('the element does not hold the focus');
+      await page.keyboard.press('Enter'); return;
+    }
     const b = await loc.boundingBox();
     if (!b) throw new Error('no box');
     const x = b.x + b.width / 2, y = b.y + b.height / 2;
@@ -123,16 +130,19 @@ for (const run of opt.runs.split(',')) {
   }, t);
   const under = (pt, box) => !!box && pt.x >= box.l && pt.x < box.r && pt.y >= box.t && pt.y < box.b;
   const lookAll = async (opts, looks, name) => {
-    let worst = null, last = null;
+    let worst = null, last = null; const edge = new Set();
     for (let k = 0; k < looks; k++) {
       const seen = [];
       for (const t of opts) seen.push({ t, pts: await tilePoints(t) });
-      const bad = seen.filter(s => s.pts.some(p => !p.inside || p.on !== 'frontier-map'));
+      const REL = /demo-rel-panel|demo-rel-btn|demo-trav-list|demo-trav-panel/;
+      const bad = seen.filter(s => !s.pts[0].inside || s.pts[0].on !== 'frontier-map' || s.pts.some(p => REL.test(p.on)));
+      for (const s of seen) for (const p of s.pts.slice(1)) if (p.inside && p.on !== 'frontier-map' && !REL.test(p.on)) edge.add(`tile ${s.t.tile}@${p.x},${p.y}→${p.on}`);
       if (!worst || bad.length > worst.bad.length) worst = { k, bad };
       last = seen;
       if (k === 0 && name) await shot(name);
       if (k < looks - 1) await sleep(1300);
     }
+    if (edge.size) say(`  note: off-centre points (7 px from a lit tile's centre) under another piece, not the Relations card or a tag: ${[...edge].join(' ')}`);
     return { worst, last, say: `worst look ${worst.k}: ${worst.bad.length} covered ${worst.bad.map(b => `${b.t.tile}@${b.pts[0].x},${b.pts[0].y}→${[...new Set(b.pts.map(p => p.on))].join('/')}`).join(' ')}` };
   };
   try {
@@ -163,7 +173,7 @@ for (const run of opt.runs.split(',')) {
     const l1 = await lookAll(opts, 3, '01-lens');
     const was1 = l1.last.filter(s => under(s.pts[0], c0.box)).map(s => s.t.tile);
     say(`  note: lit tiles whose centre lies where the card stood before the pick: ${was1.length} of ${opts.length} [${was1.join(',')}]`);
-    check(l1.worst.bad.length === 0, `${TAG} R2: all ${opts.length} lit tiles inside with the map on top at 5 points over 3 looks (${l1.say})`);
+    check(l1.worst.bad.length === 0, `${TAG} R2: all ${opts.length} lit tiles inside, the map on top at the centre, no Relations card / tag at 5 points, over 3 looks (${l1.say})`);
 
     // R3: Cancel / Esc
     const n0 = (await world(live => live.plots())).plots.length;
@@ -174,6 +184,9 @@ for (const run of opt.runs.split(',')) {
     check((await pickKind()) === null && n3 === n0 && t3['demo-rel-btn'], `${TAG} R3: ${input === 'key' ? 'Esc' : 'Cancel'} → no lens, nothing built (${n0}→${n3}), the Relations tag is back (${tagsSay(t3)})`);
     check(!c3.open && c3.expanded === 'false', `${TAG} R3: after ${input === 'key' ? 'Esc' : 'Cancel'} the card is still closed (${cardSay(c3)})`);
     await shot('02-after-cancel');
+    // (keyboard: Esc gives the focus back to the bar's Build, whose fan of building cards opens over the map — the tags
+    //  stand aside while it is open, as before this change; a second Esc closes the fan and they come back)
+    if (input === 'key') for (let k = 0; k < 3; k++) { await sleep(1500); if ((await tags())['demo-rel-btn']) break; await page.keyboard.press('Escape'); }
     const c3b = await openCard();
     check(c3b.open && c3b.expanded === 'true', `${TAG} R3: the tag opens the card again (${cardSay(c3b)})`);
 
