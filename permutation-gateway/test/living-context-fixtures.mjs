@@ -110,7 +110,7 @@ const held = (g) => JSON.stringify(JSON.parse(g.now()), (k, v) => (PAINT.include
 const contextOf = (a) => a.find(x => typeof x?.now === 'function') ?? a.find(x => typeof x?.g?.now === 'function')?.g ?? null;
 // (`on(g, paint, what)`: `paint`, drawn through `g`, checked or sealed. A painter of the detail may hand the map's
 // painter things of its own to draw later — `add(gy, fn)` in an argument, map/village.mjs paintVillage: a yard's
-// bench, its rail, a stump —, which the map's painter draws after the detail's painter has returned, in depth order
+// bench, rail, stump and bush —, which the map's painter draws after the detail's painter has returned, in depth order
 // with the houses: each is checked, or sealed, as it is drawn. The AI check of unit 3b, its second: a bench that left
 // the alpha halved was not seen)
 const wrap = (paint, on, what) => (...a) => {

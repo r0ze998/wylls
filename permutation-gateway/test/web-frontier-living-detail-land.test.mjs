@@ -792,7 +792,7 @@ test('the town\'s detail gives back the context it is lent as it found it — on
 });
 
 test('what the town\'s detail hands the village painter to draw later is checked as it is drawn: a yard\'s furniture that leaves the alpha or the line\'s ends changed is seen, and sealed it changes nothing after it', () => {
-  // (a yard's bench, its rail, a stump: the detail's `village` and `annex` add them — `add(gy, fn)` —, and the village
+  // (a yard's bench, rail, stump and bush: the detail's `village` and `annex` add them — `add(gy, fn)` —, and the village
   // painter draws them after the detail's painter has returned, in depth order with the houses. They were not checked
   // one by one as the painters are: a bench that left the alpha halved passed. The AI check of unit 3b, its second)
   const leaving = (set) => ({ ...TOWN_DETAIL, village: (o) => TOWN_DETAIL.village({ ...o, add: (gy, fn) => o.add(gy, () => { fn(); set(o.g); }) }) });
@@ -827,7 +827,7 @@ test('the board\'s watchtower keeps its stones as the board zooms: they are chos
   } finally { setVillageDetail(null); }
 });
 
-test('a village\'s towers keep their stones at every size the map makes its picture at: they are chosen by where each stands, not by the picture\'s px', () => {
+test('a village\'s towers keep their stones as the map makes its picture larger (216, 280, 340 and 420 px of u): a smaller picture\'s joints are where a larger one has them, chosen by where each tower stands, not by the picture\'s px', () => {
   // (the map makes a village's picture afresh at each step of its size — map/village.mjs villageSprite, the middle of
   // its ground at the box's left and top. A stream started from a tower's place in the picture's px gave a walled
   // town's towers other joints at every step: the AI check of unit 3b, its second. Joints in units of `u` about the

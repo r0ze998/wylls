@@ -241,8 +241,8 @@ function house(g, o) {
 
 // ------------------------------------------------------------------ a round tower
 // (a count taken from the ratio of two of a tower's sizes, which is the same at every size: rounded the same at every
-// size. A walled town's towers of size 2 are seven and a half of their half-widths high, and had seven rows of stones
-// at some sizes of the town's picture and eight at others, by the last bit of a division)
+// size. A walled town's towers of size 2 stand seven and a half courses high, a course half their radius, and had
+// seven rows of stones at some sizes of the town's picture and eight at others, by the last bit of a division)
 const countOf = (ratio) => Math.round(ratio + 1e-9);
 function tower(g, o) {
   // (`place`: where the tower stands, in units of `u` — the same on the board at every zoom, where onDevice below
