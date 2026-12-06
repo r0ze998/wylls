@@ -2,7 +2,8 @@
 // on a phone held sideways (the sheet layout's two-line clamp, phonelayout.mjs SIDE_SHEET) the council race line — the
 // player's council half with #513's counter-vote clause, the rival's half before it — needed three lines and its turns
 // left were cut 「（あ…」. Sideways only, JA says the council in short words that keep the turns left; upright and the goal
-// card's council part keep the long words. EN was measured whole in the two lines, so it keeps its words. The browser
+// card's council part keep the long words. EN was cut too with CI's Linux fonts (19 of 162 cases), so it says the same
+// short form. The browser
 // check (2 lines whole, turns left visible, every castle rival, with and without the clause) is demo/fix-lp69-check.mjs.
 // KEY-FREE: hand-made race models only. No world, no network, no browser.
 import test from 'node:test';
@@ -33,14 +34,15 @@ test('Q-LP69-1 (a): the sideways JA council line — short words, the turns left
   assert.doesNotMatch(H.raceLine({ you: you(), rival: oneMore }, t, true), BANNED);
 });
 
-test('Q-LP69-1 (a): EN measured whole sideways — its words everywhere; non-council lines one text', () => {
+test('Q-LP69-1 (a): EN short form sideways (cut with CI\'s Linux fonts); non-council lines one text', () => {
   setLang('en');
   const t = H.TEXT.en;
-  assert.equal(t.race.diplomacySide, undefined);
-  for (const r of [{ you: you() }, { you: you(), rival: oneMore }]) {
-    assert.equal(H.raceLine(r, t, true), H.raceLine(r, t));
-    assert.equal(H.raceHtml(r, t), H.raceLine(r, t).replace(/'/g, '&#39;'), 'no second span');
-  }
+  assert.equal(H.raceLine({ you: you() }, t, true), 'You: council 1/2 · votes 2/3 (Fjordal −2) · next turn 123 (in 10)');
+  assert.equal(H.raceLine({ you: you(), rival: oneMore }, t, true), 'Race: Fjordal (captured 2/3 flag castles) — one more, then 20 turns · You: council 1/2 · votes 2/3 (Fjordal −2) · next turn 123 (in 10)');
+  assert.equal(H.raceLine({ you: you(113, null) }, t, true), 'You: council 1/2 · votes 2/3 · next turn 113 (this turn)');
+  assert.equal(H.raceLine({ you: you(112) }, t, true), 'You: council 1/2 · votes 2/3 (Fjordal −2) · turn 112 counting');
+  assert.equal(H.raceLine({ you: you() }, t), 'You: council 1/2, 2 votes (3 needed; Fjordal can vote 2 against), next council turn 123 (in 10 turns)', 'upright: unchanged');
+  assert.doesNotMatch(H.raceLine({ you: you(), rival: oneMore }, t, true), BANNED);
   setLang('ja');
   const castles = { you: { path: 'territory', nation: 3, k: 3, need: 3, long: 0, left: 12 }, rival: oneMore };
   assert.equal(H.raceHtml(castles, H.TEXT.ja), H.raceLine(castles, H.TEXT.ja), 'no council: one text, no spans');

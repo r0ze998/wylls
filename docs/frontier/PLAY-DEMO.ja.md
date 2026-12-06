@@ -516,7 +516,8 @@ Twilight Imperium の議題フェーズ。）
   言い、残りのターンを必ず残します：「あなた：会議 1/2・票2/3（フィヨルダル反対2）・次 t123（あと10）」（このターンなら
   「（このターン）」、数えている会議は「・t122 集計中」。ライバルの会議も「会議 0/2・票3/3・次 t123」）。縦向きと目標カードの
   会議の欄は長い言葉のままです（オーナー Q-LP69-1 (a)、fix-lp69。loop-play69 では長い言葉が 3 行になり、最後の
-  「（あと10ターン）」が「（あ…」で切れていました）。英語は横向きでも 2 行に収まると測ったので、言葉は変えていません。
+  「（あと10ターン）」が「（あ…」で切れていました）。英語も CI の Linux のフォントでは切れたので、同じ短い形です：
+  「You: council 1/2 · votes 2/3 (Fjordal −2) · next turn 123 (in 10)」。
 - **ほかの国。** **アステルは外交が得意**です（`screens/demowin.mjs`）。始まって **50 ターン**から（Q-FDIP-1 (c)）5 ターンごとに、
   自分をいちばん好きでない国から先に援助を送り、自分に票を入れる国が 1 つでもある会議では、名声で払えるだけ自分に票を足します
   （2 つまで）。あなたの城のライバル（あなたの国から 2 つ先の国）は、始めから**張り合い**ます：6 ターンごとに援助を送りますが、いま
@@ -775,8 +776,8 @@ Q-LP42-1 a）。下の「地図の印」で 4 つの印の意味が読めます�
 `app.mjs:3885`（吹き出しの番号）、`app.mjs:5114`〜`5133`（Esc）、`app.mjs:3194`〜`3199`（スピーカーの名前）、
 `app.mjs:4243`（`giveBackDrawerFocus`）と `hud/kbfocus.mjs:228`〜`237`（`nameOpener`・`findOpener`）、`app.mjs:3469`
 （`sayFeed`）と `hud/feed.mjs:444`（`said`）、`app.mjs:810`（`syncMotionClass`）と `frontier.css:878`、
-`permutation-gateway/demo/src/goalhud.mjs:2436`〜`2511`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
-`goalhud.mjs:2556`（`revealInCard`）、`goalhud.mjs:2598`（`resultClosedFocus`）、`goalhud.mjs:2604`（`resultKeys`）、
+`permutation-gateway/demo/src/goalhud.mjs:2437`〜`2512`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
+`goalhud.mjs:2557`（`revealInCard`）、`goalhud.mjs:2599`（`resultClosedFocus`）、`goalhud.mjs:2605`（`resultKeys`）、
 `permutation-gateway/demo/src/skiplinks.mjs`、`permutation-gateway/demo/src/phonelayout.mjs:214`（`uprightFence`）、
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`〜`139`（`landFocus`・`nameRest`）、`app.mjs:944`〜`953`
 （それを呼ぶ引き出しの書き込み）。

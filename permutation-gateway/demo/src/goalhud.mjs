@@ -378,9 +378,10 @@ export const TEXT = {
       diplomacy: (k, need, votes, needVotes, next, now, you = false, against = null) => `council ${k}/${need}, ${votes} vote${votes === 1 ? '' : 's'} (${needVotes} needed${against ? `; ${against[0]} can vote ${against[1]} against` : ''})${next === null ? '' : next < now ? `, the council of turn ${next} is being counted` : `, next council turn ${next}${!you ? '' : ` (${next === now ? 'this turn' : `in ${turnsEn(next - now)}`})`}`}`,
       // (Q-LP49-2 (a)) a rival chosen at need − 1 councils in a row: its streak alone in the brackets, the council after
       dipDue: (k, need) => `council ${k}/${need}`,
-      // (fix-lp69, owner Q-LP69-1 (a), r0ze 2026-12-06 22:05: a phone held sideways says the council in short words — JA
-      //  `diplomacySide` — only where the long words are cut; EN measured whole in the two-line clamp at 667x375 / 667x360 /
-      //  740x360 — fix-lp69-check.mjs — so it has none: raceLine(r, t, true) falls back to `diplomacy`)
+      // (fix-lp69, owner Q-LP69-1 (a), r0ze 2026-12-06 22:05) a phone held sideways (the race line clamped to two lines):
+      //  the council in short words that always keep the turns left — raceLine(r, t, true); upright and the card keep
+      //  `diplomacy`. EN too: whole in the two lines with macOS fonts, but CI's Linux fonts cut 19 of 162 cases (run 47658036408)
+      diplomacySide: (k, need, votes, needVotes, next, now, you = false, against = null) => `council ${k}/${need} · votes ${votes}/${needVotes}${against ? ` (${against[0]} −${against[1]})` : ''}${next === null ? '' : next < now ? ` · turn ${next} counting` : ` · next turn ${next}${!you ? '' : ` (${next === now ? 'this turn' : `in ${next - now}`})`}`}`,
     },
     // (Q-LP49-2 (a)) "Race: Aster (council 1/2) — wins if chosen at turn 157 (in 21 turns)": one council from winning, no
     //  "leads" and no nested brackets; still no turn estimate — being chosen is not certain

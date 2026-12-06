@@ -4,8 +4,9 @@
 // council half with #513's counter-vote clause and the rival's half before it — needed three: its end, the turns left
 // 「（あと10ターン）」, was cut. Sideways the race line now says the council in short words (goalhud.mjs
 // race.diplomacySide, raceHtml's .dg-race-side), e.g. 「あなた：会議 1/2・票2/3（フィヨルダル反対2）・次 t123（あと10）」;
-// upright and the card's own council part keep the long words. EN was measured WHOLE in the two lines (the longest EN
-// council line 931 px of ~1,140 px; main's words cut 0 of 162 cases), so EN keeps its words everywhere (no short form).
+// upright and the card's own council part keep the long words. EN: main's words were whole with macOS fonts but cut in
+// 19 of 162 cases with CI's Linux fonts (667x375 / 667x360), so EN says the same short form
+// ("You: council 1/2 · votes 2/3 (Fjordal −2) · next turn 123 (in 10)").
 //
 //   node fix-lp69-check.mjs [--dir dist-pages] [--origin https://r0ze998.github.io] [--prefix /wylls/] [--shots DIR] [--view 667x375,667x360,740x360,390x844] [--lang ja,en]
 //
@@ -14,10 +15,10 @@
 // and no clause; the next council in 29 turns, this turn, and being counted) alone and after each kind of rival half
 // (castles one more / held, co-winners, science, great work, marker, a rival's council, a rival one council from
 // winning) — the race line's inside is written as the page writes it (goalhud.mjs raceHtml) and measured at once:
-//   S1  sideways: the short words show (JA; the long ones hidden — EN: its only words), the line is still clamped to two lines, and it is WHOLE in
+//   S1  sideways: the short words show (the long ones hidden), the line is still clamped to two lines, and it is WHOLE in
 //       at most two lines (scrollHeight ≤ clientHeight + 1), its last character inside the line's box
 //   S2  sideways: the turns left are visible — the shown text ends with the countdown 「（あとN）」/「（このターン）」 /
-//       "(in N turns)" / "(this turn)" when the player's next council is ahead
+//       "(in N)" / "(this turn)" when the player's next council is ahead
 //   S3  upright: the long words show (the short ones hidden), whole
 // Always: no request off the site, no non-GET, no page / console / HTTP error, no signature. Muted (scripts/browser/muted.mjs).
 import { chromium } from 'playwright-core';
@@ -147,7 +148,7 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
       const whole = x.sh <= x.ch + 1 && (!x.last || x.last.inside);
       worst = Math.max(worst, x.lines);
       const ok = x.text === want && whole && (side ? String(x.clamp) === '2' && x.lines <= 2 : true);
-      const turns = !side || !ahead || (lang === 'ja' ? /（(?:あと\d+|このターン)）$/ : /\((?:in \d+ turns?|this turn)\)$/).test(x.text);
+      const turns = !side || !ahead || (lang === 'ja' ? /（(?:あと\d+|このターン)）$/ : /\((?:in \d+|this turn)\)$/).test(x.text);
       if (!ok || !turns) bad++;
       if (!ok || !turns || i % 9 === 1 || i % 9 === 2) {
         check(ok, `[${tag}] ${side ? 'S1' : 'S3'} case ${i + 1}: ${side && shorts[i] !== longs[i] ? 'short' : 'long'} words shown (${x.which}), ${x.lines} line(s), scroll ${x.sh} / client ${x.ch}, last char ${x.last ? (x.last.inside ? 'inside' : 'CUT') : '-'}${side ? `, clamp ${x.clamp}` : ''} — "${x.text}"`);
@@ -161,7 +162,7 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
       const cut = (B ?? []).filter(x => x.sh > x.ch + 1).length;
       console.log(`note [${tag}] main's long words sideways: ${cut} of ${B?.length} council race lines cut by the two-line clamp (most lines ${Math.max(...(B ?? []).map(x => x.lines))})`);
     }
-    check(!bad, `[${tag}] ${side ? 'S1/S2' : 'S3'} all ${M.length} council race lines: ${side ? `${lang === 'ja' ? 'short' : 'its own'} words, whole in ≤ 2 lines, turns left visible` : 'long words, whole'} (${M.length - bad} ok; most lines ${worst})`);
+    check(!bad, `[${tag}] ${side ? 'S1/S2' : 'S3'} all ${M.length} council race lines: ${side ? 'short words, whole in ≤ 2 lines, turns left visible' : 'long words, whole'} (${M.length - bad} ok; most lines ${worst})`);
   }
   if (opt.shots) {
     // (the shot: the turn banner gone, the drawer closed; the case: Fjordal's counter-votes, co-winners on one more castle)
