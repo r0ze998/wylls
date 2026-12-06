@@ -20,8 +20,14 @@ export { arrivalStamina, ENGAGE_STAMINA };
 // deals × 1.05 — the program writes it at Depart and Reveal (proc/holding.rs `dealt_with` over `departing_techs` of the
 // Holding the Depart names). The forecast sent `dealt: 0` (× 1.0) whatever the village knew.
 const IRON_BIT = 1 << TECHS.find(t => t.key === 'iron').id;
-/** permutation-rules research::dealt_bps: `bps` × (10,000 + 500) / 10,000 rounded down when `techs` include iron, else `bps`. */
-export const ironDealtBps = (techs, bps) => ((techs & IRON_BIT) ? Math.floor((bps * (10_000 + RESEARCH_V1.ironDealtBps)) / 10_000) : bps);
+/** permutation-rules doctrine::bounds::COMBAT_MAX_BPS: the clash kernel refuses a fighter dealing more (BadMultiplier). */
+export const COMBAT_MAX_BPS = 11_500;
+/**
+ * permutation-rules research::dealt_bps: `bps` × (10,000 + 500) / 10,000 rounded down when `techs` include iron, never
+ * past COMBAT_MAX_BPS (fix-ffd, owner Q-FFD-1 (a) 2026-12-06: C Ember Assault 11,025 and A Wardens Brace 11,000 would be
+ * 11,576 / 11,550 and the whole clash refused — both cap at 11,500), else `bps`.
+ */
+export const ironDealtBps = (techs, bps) => ((techs & IRON_BIT) ? Math.min(Math.floor((bps * (10_000 + RESEARCH_V1.ironDealtBps)) / 10_000), COMBAT_MAX_BPS) : bps);
 /**
  * The arrival's `dealt` for the forecast from `techs`, the techs in effect at the village it leaves
  * (flocalplay-research.mjs `holdingTechs`): 0 (the kernel reads 0 as × 1.0, as before) without iron, else
