@@ -110,7 +110,9 @@ const captured = new Set();
 let lastGoal = null;
 function noteCaptures(g) {
   if (!g) return;
-  if (lastGoal && lastGoal.posted === g.posted) for (const c of g.castles) { const w = lastGoal.castles.find(x => x.nation === c.nation); if (w && w.holder !== g.player && c.holder === g.player) captured.add(`${c.nation}:${c.since}`); }
+  // (fix-smoke-goal: not a capture first seen in a record that has the result — the 4th castle taken in the winning turn:
+  //  the page tells nothing once the game is decided, goalhud.mjs `goalAlerts` returns none with g.result)
+  if (lastGoal && lastGoal.posted === g.posted && !g.result) for (const c of g.castles) { const w = lastGoal.castles.find(x => x.nation === c.nation); if (w && w.holder !== g.player && c.holder === g.player) captured.add(`${c.nation}:${c.since}`); }
   lastGoal = g;
 }
 const WALLET_PROMPT = /connect a wallet|No wallet found|Install a Solana wallet|ウォレットをつな|ウォレットが見つかりません|ウォレットを入れて/;
@@ -208,7 +210,9 @@ const t0 = Date.now();
 await page.goto(base + `?lang=${opt.lang}`);
 await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 30_000 });
 await noWalletPrompt('the nation picker');
-const preCard = (await page.locator('#demo-goal').innerText().catch(() => '')).replace(/\s+/g, ' ');
+// (fix-smoke-goal: all of the card's text, as at the village below — a phone shows the card folded on the picker too
+//  ("Goal: win by any one path · Show"), and --mobile failed here on the visible text alone)
+const preCard = (await page.locator('#demo-goal').textContent().catch(() => '')).replace(/\s+/g, ' ');
 check(JA ? /旗の城/.test(preCard) : /flag castles/.test(preCard), `the goal card is on the picker: "${preCard.slice(0, 120)}"`);
 check(!/season|シーズン/i.test(preCard), 'the goal card never says "season"');
 await shot(page, '01-picker');
