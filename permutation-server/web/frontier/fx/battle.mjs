@@ -31,7 +31,7 @@ import { PHASE, BATTLE_HITS, HIT_POWER, BATTLE_ABOVE, battlePlan, battleStage, b
 import { span, lerp, inQuad, outCubic, outExpo, outBack, envelope } from './ease.mjs';
 import { REDUCED_FADE } from './motion.mjs';
 import { noise1, hashSeed } from './rand.mjs';
-import { TONE, rgba } from './effects.mjs';
+import { TONE, rgba, pageCovers } from './effects.mjs';
 import { NARROW } from './safe.mjs';
 import { hexMix } from './draw.mjs';
 
@@ -53,15 +53,66 @@ const NEUTRAL_DUST = Object.freeze({ of: sideColors(-1).fill, colors: Object.fre
 const standOf = () => { const map = globalThis.__wyllsMap; return typeof map?.standAt === 'function' ? (x, y) => map.standAt(x, y) : null; };
 
 /**
+ * (fix-fml1b — owner r0ze 2026-12-06 22:05, Q-VPR541-1 (a)) The pieces of the page a battle the camera flies to is framed
+ * clear of on a wide screen: the walletless demo's goal card. It is on no list of the HUD's (the effects ask the page what
+ * lies at a word's place and never move it: #541), so the fight was framed in the middle of the map and the attacker's
+ * final number and result tag ("−58 troops", "Bounced home"), wider than the running numbers, fell on the open card's
+ * right edge and were not drawn (1440 × 900, verify-pr541 play-battle2). A phone, upright or held sideways, is left as
+ * it was decided (Q-FML-2 (a)): a page under NARROW wide, and one under BATTLE_CLEAR_HEIGHT high (a large phone held
+ * sideways, 844 × 390 or 932 × 430, has the wide layout with the card at the left: it is a phone all the same).
+ */
+export const BATTLE_CLEAR = Object.freeze(['#demo-goal']);
+/** The air between such a piece and the stage cut clear of it, and the least width of a stage that is cut (screen px). */
+export const BATTLE_CLEAR_GAP = 12, BATTLE_CLEAR_MIN = 520;
+/** Below this height a page is a phone held sideways (the same line as fx/stage.mjs PLOT_FOLD_HEIGHT and the page's own SIDEWAYS rule, max-height 500 px). */
+export const BATTLE_CLEAR_HEIGHT = 500;
+
+/**
+ * Stage `st` without the side columns that `boxes` (rectangles, client px) stand in, where a box reaches into the band
+ * of heights `top`..`bottom` (the scene's numbers, figures and bars): a box left of the stage's middle cuts the left off,
+ * one right of it the right. The stage itself when nothing reaches in, or when less than `min` px would be left.
+ */
+export function stageClearOf(st, boxes, { top, bottom, gap = BATTLE_CLEAR_GAP, min = BATTLE_CLEAR_MIN } = {}) {
+  let left = st.left, right = st.left + st.width;
+  const mid = (left + right) / 2;
+  for (const b of boxes ?? []) {
+    if (!b || !(b.right > st.left && b.left < st.left + st.width && b.bottom > top && b.top < bottom)) continue;
+    if ((b.left + b.right) / 2 < mid) left = Math.max(left, b.right + gap); else right = Math.min(right, b.left - gap);
+  }
+  if ((left === st.left && right === st.left + st.width) || right - left < min) return st;
+  return { ...st, left, right, width: right - left };
+}
+
+/** The shown boxes of BATTLE_CLEAR on a wide page (client px); none on a phone (narrow, or held sideways: short) or without a page. */
+function clearBoxes(doc) {
+  const view = doc?.defaultView;
+  if (!doc?.querySelectorAll || !view || !((view.innerWidth ?? 0) >= NARROW) || !((view.innerHeight ?? 0) >= BATTLE_CLEAR_HEIGHT)) return [];
+  const out = [];
+  for (const sel of BATTLE_CLEAR) {
+    let els = [];
+    try { els = [...doc.querySelectorAll(sel)]; } catch { els = []; }
+    for (const el of els) {
+      if (!el || el.hidden) continue;
+      let cs = null;
+      try { cs = view.getComputedStyle?.(el) ?? null; } catch { cs = null; }
+      if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) continue;
+      const r = el.getBoundingClientRect?.();
+      if (r && r.width > 2 && r.height > 2) out.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+    }
+  }
+  return out;
+}
+
+/**
  * The stage a focused battle is sized to and where its tile's centre belongs on it (client px): the part of
  * the map the HUD leaves free while a set piece plays (its corner pieces step back: fx.css), with room for
- * the title over the scene and the strength bars under it. Null without a page.
+ * the title over the scene and the strength bars under it — and, on a wide screen, beside the demo's open goal
+ * card (`stageClearOf`; `clear`: that part's `{left, right}` when it was cut, for the title). Null without a page.
  */
 export function battleFrame(fx) {
   const free = fx.free?.();
-  const st = free?.stage ?? free?.centre;
-  if (!st || !(st.width > 40) || !(st.height > 40)) return null;
-  const title = st.width < 520 ? TITLE_ROOM.narrow : TITLE_ROOM.wide;
+  const whole = free?.stage ?? free?.centre;
+  if (!whole || !(whole.width > 40) || !(whole.height > 40)) return null;
   // (a tilted board draws what lies under a point of the picture larger than the layout's flat count: on the film's
   // frame, 1280 × 720, where the block fills the stage, the strength bars' names ran 15 px under the tab bar. Measured
   // there on the local test chain, 2026-10-11: 100 world px under the scene's centre were 229 screen px at zoom 2.1,
@@ -69,13 +120,26 @@ export function battleFrame(fx) {
   // of the room is under it, where the board stretches it)
   let tilted = false;
   try { const v = fx.view?.(); tilted = !!(v && fx.map?.standAt?.(v.x, v.y)); } catch { tilted = false; }
-  const room = tilted ? Math.min(TILT_ROOM, st.height / 8) : 0;
-  const layout = battleLayout(room > 0 ? { width: st.width, height: st.height - room } : st, { title });
-  if (!layout) return null;
-  const used = title + layout.above + layout.below;
-  // the whole block (title, numbers, figures, bars) in the middle of the stage
-  const top = st.top + Math.max(0, (st.height - used) / 2);
-  return { stage: st, layout, title, x: (st.left + st.right) / 2, y: top + title + layout.above - room / 4, titleY: top + title / 2 };
+  const frameIn = st => {
+    const title = st.width < 520 ? TITLE_ROOM.narrow : TITLE_ROOM.wide;
+    const room = tilted ? Math.min(TILT_ROOM, st.height / 8) : 0;
+    const layout = battleLayout(room > 0 ? { width: st.width, height: st.height - room } : st, { title });
+    if (!layout) return null;
+    const used = title + layout.above + layout.below;
+    // the whole block (title, numbers, figures, bars) in the middle of the stage
+    const top = st.top + Math.max(0, (st.height - used) / 2);
+    return { stage: st, layout, title, x: st.left + st.width / 2, y: top + title + layout.above - room / 4, titleY: top + title / 2 };
+  };
+  const frame = frameIn(whole);
+  if (!frame) return null;
+  let boxes = [];
+  try { boxes = clearBoxes(fx.doc ?? fx.map?.canvas?.ownerDocument ?? globalThis.document); } catch { boxes = []; }
+  if (!boxes.length) return frame;
+  // (the band the scene's own words and figures stand in: from the tops of the numbers to the names under the bars)
+  const st = stageClearOf(whole, boxes, { top: frame.y - frame.layout.above, bottom: frame.y + frame.layout.below });
+  if (st === whole) return frame;
+  const cut = frameIn(st);
+  return cut ? { ...cut, clear: { left: st.left, right: st.left + st.width } } : frame;
 }
 /** How dark the rest of the map goes: when the camera was sent there, and when the scene plays where the viewer already looks. */
 export const BATTLE_DIM = Object.freeze({ focus: 0.66, passing: 0.42 });
@@ -329,7 +393,9 @@ export function stageBattle(fx, play, { focus = false, zoom = null, viewerFactio
   // a number keeps on the free part of the screen (people/battle.mjs paintLosses asks)
   // (a scene that has the stage keeps off what stays, not off the pieces that stepped back for it: on a phone the
   // numbers were pushed under the figures by the hidden card of the turn)
-  const placer = s => (x, y, hw, hh) => { const a = s.anchor(x, y), put = takes && s.free.placeStage ? s.free.placeStage : s.free.place, at = put(a.x, a.y, hw * 2 * s.zoom, hh * 2 * s.zoom, 4); return at.moved ? s.unanchor(at.x, at.y) : { x, y }; };
+  // (fix-maplabels — owner r0ze 2026-12-06 16:31, Q-FLP67-3 (a): a number is never moved aside onto the HUD's rows, the
+  //  goal card, a notice or the drawer: it stands where it is struck, or is not drawn (null: people/battle.mjs paintLosses))
+  const placer = s => (x, y, hw, hh) => { const a = s.anchor(x, y), w = hw * 2 * s.zoom, h = hh * 2 * s.zoom, put = takes && s.free.placeStage ? s.free.placeStage : s.free.place, at = put(a.x, a.y, w, h, 4); return at.moved || numberCovered(fx.doc, a, w, h, takes) ? null : { x, y }; };
   // the map's labels on the fight's tiles make way for as long as it plays; a battle the camera was sent to has the whole
   // stage (every other label goes and the HUD's corner pieces step back), one that plays in passing does not take it
   const tiles = plan.tiles.map(T => `${scene.p},${scene.q},${T.idx}`);
@@ -355,7 +421,7 @@ export function stageBattle(fx, play, { focus = false, zoom = null, viewerFactio
       else paintBattle(ctx, play, { zoom: s.zoom, at: PHASE.fates + 1.5, top: true, fit: battleFit(s.stage?.width ?? s.size.width), layout, place: placer(s), up: standOf(), live: onStageFor(hold), ...texts });
     } }));
     keep(fx.piece('battle', { dur: hold, tiles, stage: takes }));
-    if (title) keep(fx.play('banner', { title: title.title, sub: title.sub, color: title.color, tone: title.tone, vy: titleY, room: takes ? 'stage' : null, dur: Math.min(hold, 2.8), seed: `${id}|title`, mode: level }));
+    if (title) keep(fx.play('banner', { title: title.title, sub: title.sub, color: title.color, tone: title.tone, vy: titleY, room: takes ? 'stage' : null, within: frame?.clear ?? null, dur: Math.min(hold, 2.8), seed: `${id}|title`, mode: level }));
     const h = { play, cancel() { off = true; handles.forEach(x => x.cancel?.()); staged.delete(key); } };
     staged.set(key, h);
     return h;
@@ -407,7 +473,7 @@ export function stageBattle(fx, play, { focus = false, zoom = null, viewerFactio
   }
   // 4. the verdict across the map, in the holder's colour
   if (title) {
-    keep(fx.play('banner', { title: title.title, sub: title.sub, color: title.color, tone: title.tone, vy: titleY, room: takes ? 'stage' : null, dur: Math.max(1.6, 2.5 / speed), delay: at(PHASE.fates + 0.3), seed: `${id}|title` }));
+    keep(fx.play('banner', { title: title.title, sub: title.sub, color: title.color, tone: title.tone, vy: titleY, room: takes ? 'stage' : null, within: frame?.clear ?? null, dur: Math.max(1.6, 2.5 / speed), delay: at(PHASE.fates + 0.3), seed: `${id}|title` }));
     if (title.won) fx.sound('shimmer', { delay: at(PHASE.fates + 0.3), seed: id });
     // 5. the aftermath: the tile and the land around it pulse in that colour
     if (title.verdict.winner !== null) {
@@ -425,4 +491,14 @@ export function stageBattle(fx, play, { focus = false, zoom = null, viewerFactio
   const h = { play, cancel() { off = true; handles.forEach(x => x.cancel?.()); staged.delete(key); }, title, dur };
   staged.set(key, h);
   return h;
+}
+
+/**
+ * (fix-maplabels, Q-FLP67-3 (a)) Whether anything of the page but the map stands under a battle number's box (client px,
+ * middle `a`, `w` × `h`): its corners, edges and middle. `stage`: the scene has the stage (the stepped-back pieces do not count).
+ */
+export function numberCovered(doc, a, w, h, stage = false) {
+  if (!doc?.elementsFromPoint || !a) return false;
+  const xs = [a.x - w / 2 + 2, a.x, a.x + w / 2 - 2], ys = [a.y - h / 2 + 2, a.y, a.y + h / 2 - 2];
+  return xs.some(x => ys.some(y => pageCovers(doc, x, y, { stage })));
 }

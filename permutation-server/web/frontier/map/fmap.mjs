@@ -972,6 +972,14 @@ export class FrontierMap {
     this.nogoNow = out; this.nogoAt = now; this.nogoSrc = this.nogoFed;
     return out;
   }
+  /**
+   * (fix-fml1) The labels the last frame placed (name plates, host pills, build-ring tags, the guide's words), as seen:
+   * `[{x, y, width, height, moved}]` in client px (`moved`: px the pass nudged it). For checks; the map does not read it.
+   */
+  labelBoxes() {
+    const r = this.canvas?.getBoundingClientRect?.();
+    return r ? (this.passNow?.placed ?? []).map(b => ({ x: b.x + r.left, y: b.y + r.top, width: b.w, height: b.h, moved: b.moved })) : [];
+  }
   /** The label pass of a frame at zoom `z` (`screen`: the labels stand upright on the flat canvas over the tilted board). */
   labelPass(z, screen = true) {
     const size = this.size(), hidden = this.hiddenLabels;
@@ -2756,6 +2764,7 @@ export class FrontierMap {
       o.setTransform(...(w ?? world));
       // where this frame's words may stand (map/labelpass.mjs): clear of the HUD, of each other, and not on a tile whose pile is put away
       const pass = F.pass = this.labelPass(z, !!w);
+      if (w) this.passNow = pass;
       realm?.(o);
       // (the wide land's name, one tag a direction, from afar: nearer, the land itself says where it is)
       if (wideLand && lod !== 'tile') paintWideTags(o, wideLand, { seen, zoom: z });

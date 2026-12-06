@@ -793,13 +793,41 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   ("(next door: Gold +1/h)").
 - **Quick buttons build on the best tile at once**: the "While you wait" lines' **Build: Farm** / **Build: Mine** /
   **Build: Library**, and the science part's **Build a Library**.
-- **At each turn's toll** every building tile of yours that is finished shows what it makes an hour ("+15") for about
-  a second (owner Q-BLD-9). More than six fold into one at the village. Not shown with reduced motion, nor at far zoom;
-  a screen reader does not hear these captions.
+- **At each turn's toll** every building tile of yours that is finished shows what it brought into your stores over the
+  turn that just ended ("Food +3") for about a second (owner Q-BLD-9; fix-lp67, owner Q-LP67-2: the turn's real gain,
+  not the hourly rate — six turns of a "+15/h" Farm say 3, 2, 3, 2, 3, 2, and never more than the store chip went up).
+  On a phone (upright or sideways) they fold into **one caption at the village** with each resource's sum ("Food +3 ·
+  Ore +1 · Gold +1"); on a larger screen too when two would touch, and always past six. A caption is never moved onto the
+  top rows or the goal card: it stands over its tile, or under it, or — when the HUD leaves no room there (often on a
+  phone held sideways, with the goal card and a notice up) — not at all. Not shown with reduced motion, nor at far
+  zoom; a screen reader does not hear these captions.
+- **Every other caption of the map follows the same rule** (fix-maplabels, owner Q-FLP67-3 (a)): "+61 tiles surveyed",
+  a moment's caption ("Building finished", "Arrival", "Host formed"…), "Not sent", "Sending…",
+  "Seal opened", "Possible attack", the village's name as it lands, "Recruits have entered the village", a promotion's
+  line ("Your village's land has grown"), the sealed march's tag by its seal and a battle's loss numbers. Each stands over its tile (a tag: or under it); it is never moved
+  aside onto the top rows, the goal card, a notice or toast, or the drawer. Where neither place is free it is not shown
+  (often on a phone held sideways, where the goal card leaves a thin band of map; a battle's numbers there show only when
+  the fight stands low enough). A caption that is up moves under its tile or goes when a notice comes over it or the map
+  is panned under the HUD. Reduced motion shows them as before (no motion), with the same rule.
+- **The map's own names keep clear of the goal card** (fix-fml1, owner Q-FML-1 (a)): a village's name plate, a host's
+  pill, a build spot's tag and the guide's words are drawn on the map itself, under every card. They still slide up to
+  96 px (your own village's plate: 150 px) out from under the top rows, a notice, the dock or the open drawer — and now
+  out from under the goal card too (folded or shown), so a name is no longer cut in half by it. A name with no free
+  place that near is left out until the map is moved (the pill of your own host is never left out: it stays where it is).
+- **A battle you open from a notice is framed beside the goal card on a PC** (fix-fml1b, owner Q-VPR541-1 (a)): when
+  you press "View" on a clash notice the camera flies to the fight. On a screen at least 760 px wide and 500 px high, with the goal card
+  open and reaching down to the fight, the fight is now placed in the part of the map to the right of the card (12 px
+  clear of it) instead of the middle of the map, and the title stands over it. So your side's final loss number
+  ("−58 troops") and its result tag ("Bounced home") show at 1440 × 900 and 1280 × 800; before, they fell on the card's
+  edge and were not drawn. The rule above is unchanged (a number is never moved aside). With the card folded nothing
+  changes. Phones, upright or held sideways, are as before.
 - Building copies cost and take as long as before (the n-th copy: ×1, ×1.5, ×3, ×5.5). **The other nations** place
   their buildings (a science nation's extra Library, an economy nation's extra Quarry) on their best tile by the same
-  rule and get the same bonuses (owner Q-BLD-8); their tiles are not drawn on the map yet. Devnet and local play keep
-  today's automatic pictures.
+  rule and get the same bonuses (owner Q-BLD-8). **Their buildings are drawn on their tiles** (owner Q-LP67-3) with the
+  same tile art as yours, in their nation's roof colour, without your gold ring and slightly dimmed — only on tiles in
+  sight now (the fog is unchanged; a village seen before shows its remembered picture without them). A building on a
+  village's own tile is drawn as that village's annex. **Their village's card names them** while it is in sight:
+  "Buildings: Library" / "Buildings: Quarry ×2, Library". Devnet and local play keep today's automatic pictures.
 
 ## 6. Travelers (#318)
 

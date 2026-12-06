@@ -1460,6 +1460,7 @@ export class SpriteArt {
       if (opening !== null && t.ring === opening && openFrame < 8) { const c = this.image('fog', s.key, `cloud_1_open_${openFrame}`); if (c) draw(c, t); }
       if (t.camp) { const c = this.image('specials', s.key, 'barbarian_1'); if (c) stand(c, t); }
       if (!far && plotsBy) plotOf(t);
+      if (!far && rivalBy && t.lv === L3) rivalOf(t);
       if (t.site === undefined) return;
       let img = null;
       if (t.state === 1 && t.owner < 6) {
@@ -1510,7 +1511,8 @@ export class SpriteArt {
       // (buildings on tiles, Q-BLD-13 (a): with its buildings on their own tiles the annexes stay only at far zoom)
       // (Q-BLD-I4 (c): a building on the village's own tile is drawn as the village's annex of its kind, at any zoom)
       const mineV = t.hero && workNow && workNow.p === t.p && workNow.q === t.pq && workNow.tile === t.idx;
-      const annex = !mineV ? null : !plotsBy || zoom < PLOT_ANNEX_ZOOM ? workNow.built : homeAnnex();
+      // (fix-lp67, Q-LP67-3 (a): another nation's village in sight now shows the buildings on its own tile the same way)
+      const annex = !mineV ? (t.lv === L3 ? rivalHome?.get(`${t.p},${t.pq},${t.idx}`) ?? null : null) : !plotsBy || zoom < PLOT_ANNEX_ZOOM ? workNow.built : homeAnnex();
       const v = villageSprite(U * Math.max(zoom, artZoom) * dpr, { tier: t.tier ?? 0, faction: t.owner, walls: !!t.walls, variant: ((t.q * 7 + t.r * 13) & 1), annex });
       if (!v) return;
       const pic = t.lv === L2 ? mutedSprite(v.cv) : v.cv;
@@ -1541,6 +1543,29 @@ export class SpriteArt {
         g.save();
         if (t.lv === L2) g.globalAlpha = 0.55;
         paintBuildingTile(g, t.x, t.y, RADIUS, done > 0 ? { kind, level: done, faction: survey.faction ?? 0, own: true } : { kind: 'plot', share, own: true });
+        g.restore();
+      });
+    };
+    // (fix-lp67, owner r0ze 2026-12-06 15:06 Q-LP67-3 (a)) the other nations' buildings: the same tile art as the player's,
+    // in their nation's roof colour, without the gold "yours" ring and a little dimmed — whose it is reads at a glance. Only
+    // on tiles in sight now (L3; Q-BLD3-5 (a): the fog rule unchanged, nothing remembered), finished copies only; the
+    // building on a village's own tile is that village's annex, as the player's own is
+    const rivalNow = Number(survey?.chainNow?.() ?? 0);
+    const rivalRecs = survey && !survey.showAll && Array.isArray(survey.board?.others) ? survey.board.others : null;
+    let rivalBy = null, rivalHome = null;
+    if (rivalRecs) for (const v of rivalRecs) for (const x of v.plots ?? []) {
+      const done = (x.copies ?? []).filter(d => Number(d) <= rivalNow).length;
+      if (!done || !BUILDING_KINDS[x.item]) continue;
+      const k = `${x.p},${x.q},${x.tile}`;
+      if (x.p === v.p && x.q === v.q && x.tile === v.tile) { rivalHome ??= new Map(); const a = rivalHome.get(k) ?? [0, 0, 0, 0, 0, 0]; a[x.item] = done; rivalHome.set(k, a); }
+      else { rivalBy ??= new Map(); rivalBy.set(k, { item: x.item, done, nation: v.nation }); }
+    }
+    const rivalOf = (t) => {
+      const x = rivalBy.get(`${t.p},${t.pq},${t.idx}`);
+      if (!x || t.site !== undefined) return;
+      raise(t.x, t.y + RADIUS * 0.34, () => {
+        g.save(); g.globalAlpha = 0.85;
+        paintBuildingTile(g, t.x, t.y, RADIUS, { kind: BUILDING_KINDS[x.item], level: x.done, faction: x.nation ?? 0, own: false });
         g.restore();
       });
     };

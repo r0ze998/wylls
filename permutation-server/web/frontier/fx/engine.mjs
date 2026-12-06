@@ -599,6 +599,8 @@ export function createEngine({ clock = defaultClock, motion = defaultMotion, bus
     get top() { return m?.top ?? null; },
     view, size,
     toScreen: (x, y) => toScreen(view(), size(), x, y),
+    /** (fix-lp67) How far above a village's tile its name plate pile reaches on screen (px), or null (a frame's `pileRise`). */
+    pileRise: at => { try { return m?.map?.pileRise?.(at, m.map.cam?.drawn?.zoom ?? view().zoom) ?? null; } catch { return null; } },
     /** Whether a world point is on the map on screen (through `anchor`, so under a tilt too); `margin` px of grace. */
     onStage(x, y, margin = 0) { const p = anchor(x, y), sz = size(), r = m?.rect ?? { left: 0, top: 0, width: sz.width, height: sz.height }; return p.x >= r.left - margin && p.y >= r.top - margin && p.x <= r.left + r.width + margin && p.y <= r.top + r.height + margin; },
     destroy() { offBus?.(); unmount(); },
