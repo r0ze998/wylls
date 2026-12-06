@@ -16,6 +16,8 @@
 // controller `wide-host-step`: train, muster, march), and the header says so
 // there (fix-loop6 LP6-6, localWideNote). And on a devnet season the page plays itself, the wide village's own acts
 // card (devnet-p17, 「この遠方の村への命令」: harvest, build, train, muster — wallet-paid, two presses; devnetWideNote).
+// And wherever the world judge answers research (local play), the village's research card (fix-wide-research-page,
+// Q-LP507-4 (a): pledge its science, deliver the nation's tech effects — wideResearchCard, researchSendsNote).
 import { html, raw } from '../../util.mjs';
 import { fogNow } from '../map/fog.mjs';
 import { L, fmtNum } from '../../lang.mjs';
