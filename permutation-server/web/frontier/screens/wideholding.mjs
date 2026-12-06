@@ -30,6 +30,9 @@ import { devnetWideVillageOn } from '../fdevnetplay.mjs';
 import { solText } from '../fdevnet-outpost.mjs';
 import { WIDE_HARVEST, WIDE_BUILD, WIDE_TRAIN, WIDE_MUSTER, WIDE_UNITS, WIDE_VILLAGE_MAX_TROOPS } from '../fdevnet-wide-village.mjs';
 import { WIDE_BUILD_ITEM_MAX, WIDE_MIN_HOST_TROOPS } from '../flocalplay-wide-host.mjs';
+import { accrualAt } from '../fland.mjs';
+import { villageResearchCard } from '../hud/research.mjs';
+import { current as currentGoals } from '../hud/worldgoals.mjs';
 
 /** An exact amount of stored milli-units as "123.456" (never a Number: 2^53 and above survive). */
 export function formatMilli(s) {
@@ -39,6 +42,28 @@ export function formatMilli(s) {
   const whole = v / 1000n, frac = v % 1000n;
   return `${neg ? '−' : ''}${whole.toString()}.${frac.toString().padStart(3, '0')}`;
 }
+/**
+ * (fix-wide-research-page, Q-LP507-4 (a) second half, owner r0ze 2026-12-06 07:06) The wide village's research part:
+ * the same card as the first home's (hud/research.mjs villageResearchCard — pledge rows with their cap notes, the
+ * two-press pledge, 「効果を村に届ける」), for THIS village: its mask from the captured bytes, its science at the chain's
+ * clock from the record's own rate (the program settles the store before a pledge — load_touched — so the amount the
+ * row offers is never more than the chain then holds), and the record's rates and caps, which the program's
+ * set_research rewrites when an apply delivers the techs (every transaction that writes the record is captured again).
+ * '' without the judge's research answer or a nation (as the first home's card). The program takes both from a final
+ * wide village (proc/wide_research.rs `village`: WidePledge "the first home or a wide village", WideResearchApply).
+ */
+export function wideResearchCard(FS, m, { answer = currentGoals(), now = FS?.chain?.now?.() ?? 0, busy = !!FS?.homeActionBusy || (FS?.inFlight ?? 0) > 0 } = {}) {
+  if (m?.kind !== 'wide' || !m.holding) return '';
+  const h = m.holding, x = h.economy, at = i => x.stores[i];
+  const SCI = RESOURCE_ORDER.indexOf('Science'), GOLD = RESOURCE_ORDER.indexOf('Gold'), FOOD = RESOURCE_ORDER.indexOf('Food');
+  const sci = at(SCI) ? Number(accrualAt(at(SCI), now) / 1000n) : 0;
+  const per = i => (at(i) ? Number(BigInt(at(i).rate)) / 1000 : 0);
+  const rates = { food: per(FOOD), science: per(SCI), gold: per(GOLD), cap: at(SCI) ? Number(BigInt(at(SCI).cap) / 1000n) : 0 };
+  return villageResearchCard(FS, { p: h.p, q: h.q, site: h.site, faction: x.faction }, {
+    science: sci, busy, answer, mask: x.researchMask ?? null, wide: true, notFinal: HOLDING_STATE[x.state] !== 'final', rates,
+  });
+}
+
 /** A recorded chain time (seconds) as its UTC clock text, or the raw figure when it is not a plausible time. */
 export function recordedTime(s) {
   const v = BigInt(String(s));
@@ -85,6 +110,8 @@ export const localWideNote = () => html`<p class="blocked wide-noexec">${icon('a
 export const devnetWideNote = () => html`<p class="blocked wide-noexec">${icon('alert')}${L`この村の記録の表示は読み取り専用です。命令は、下の「この遠方の村への命令」だけが送ります（収穫・建設・訓練・編成）。進軍・隊商・追いつかせる は、この村には送れません。`}</p>`;
 
 /** (devnet-p17) Whether the devnet wide village acts card stands on this page (devnet play carries all four acts). */
+/** (fix-wide-research-page) Beside the notes above: the research card below sends too (pledge, deliver the effects). */
+export const researchSendsNote = () => html`<p class="muted wide-research-sends">${L`下の「研究に差し出す」からは、この村の科学の差し出しと、国の技術の効果を届ける命令も送れます。`}</p>`;
 export const wideActsOn = FS => !!FS?.devnetPlay && !FS.localPlay && devnetWideVillageOn(FS.devnetPlay);
 
 const unitName = u => UNITS[UNIT_ORDER[u]] ?? String(u);
@@ -329,14 +356,15 @@ export function render(FS) {
       : html`<button type="button" class="btn" data-act="wide-host-step">${L`次の一手（広い土地）`}</button>`}</div></section>` : '';
   // (devnet-p17: on a devnet season the page plays itself, the village's own four acts — harvest, build, train, muster)
   const actsCard = hostCard ? '' : wideActsCard(FS, m);
+  const researchCard = wideResearchCard(FS, m);
   const head = html`<section class="vcard village-head wide-village" aria-labelledby="wide-v-title">
     ${cardHead({ id: 'wide-v-title', ic: 'home', title: m.title, sub: `${coordText(h.p, h.q)} · ${L`村の場所 ${fmtNum(h.site)} · 世代 ${fmtNum(h.generation)}`}`, side: stamp(L`捕捉・未検証`, 'warn') })}
     <ul class="fact-chips">
-      <li>${hostCard || actsCard ? chip(L`記録は読み取り専用`, 'info', 'eye') : chip(L`読み取り専用`, 'info', 'eye')}</li>
+      <li>${hostCard || actsCard || researchCard ? chip(L`記録は読み取り専用`, 'info', 'eye') : chip(L`読み取り専用`, 'info', 'eye')}</li>
       <li>${chip(L`現在性：未確認`, 'warn', 'hourglass')}</li>
       <li>${chip(L`経過時間：不明`, '', 'moon')}</li>
     </ul>
-    ${hostCard ? localWideNote() : actsCard ? devnetWideNote() : noExecutionNote()}${fogNow().on ? '' : html`<div class="actions"><button type="button" class="btn" data-act="wide-map">${L`記録の地図で場所を見る（未検証・読み取り専用）`}</button></div>`}${back}</section>`;
+    ${hostCard ? localWideNote() : actsCard ? devnetWideNote() : noExecutionNote()}${researchCard ? researchSendsNote() : ''}${fogNow().on ? '' : html`<div class="actions"><button type="button" class="btn" data-act="wide-map">${L`記録の地図で場所を見る（未検証・読み取り専用）`}</button></div>`}${back}</section>`;
 
   const provenance = html`<section class="vcard wide-village" aria-labelledby="wide-v-prov">
     ${cardHead({ id: 'wide-v-prov', ic: 'scroll', title: L`出どころ` })}
@@ -391,7 +419,7 @@ export function render(FS) {
       ${fact(L`生産（記録上の毎時）`, x.production.map((v, i) => `${RESOURCES[x.stores[i].resource]} ${formatMilli(v)}`).join(' · '))}
       ${fact(L`維持費（記録上の毎時）`, x.upkeep.map((v, i) => `${RESOURCES[x.stores[i].resource]} ${formatMilli(v)}`).join(' · '))}
     </dl>`)}</section>`;
-  return [head, ...(hostCard ? [hostCard] : []), ...(actsCard ? [actsCard] : []), provenance, stores, build, troops, more];
+  return [head, ...(hostCard ? [hostCard] : []), ...(actsCard ? [actsCard] : []), ...(researchCard ? [researchCard] : []), provenance, stores, build, troops, more];
 }
 
 /** Failed or unavailable wide reads are visible beside both layouts, never silently an empty inventory. */
