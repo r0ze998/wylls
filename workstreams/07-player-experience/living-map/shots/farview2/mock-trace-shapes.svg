@@ -1,0 +1,269 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="880" viewBox="0 0 1200 880" font-family="Hiragino Sans, Hiragino Kaku Gothic ProN, Noto Sans JP, system-ui, sans-serif">
+  <!-- 案の絵（説明のための絵。ゲームの画面ではない）。2026-12-07 に、点検役（AI）の指摘で描き直した：
+       旗の幅と印の大きさをコードに合わせ、州の段には出ない村の札を消し、案 A の旗の印を足した。
+       2 回目の点検のあと：印を地図の描き方（縁の太さは大きさで変えない）に、軍事の見方の旗を 2 倍・字 12 に、
+       体力の帯の色をコードの色に直した。印を旗の端にはみ出させると、数の字と、隣の旗に重なるので、
+       旗を 18 広げて、印を左の端の内側に置く形に改め、同じマスに旗が 2 本並ぶ見本を足した。
+       3 回目の点検のあと：数を、もとの旗（44）の真ん中に書くことにした（1 本目の旗の数は、いまと同じマスの真ん中に立ち、
+       旗だけが左へ延びる）。
+       コードから写した値：
+       紙 #e6d9b8・格子 rgba(110,94,60,.26)（本線 map/chart.mjs CHART）、
+       敵対・味方の印（本線 map/relation.mjs paintRelationBadge：円 rgba(15,32,29,.96)、縁 1.2、敵対は内側の輪〔半径 −2.2〕0.8、
+       印は大きさの 0.74 倍の 24 の格子に線 2.2。本線の大きさは、村の札 18・軍の札 16。旗には 13 で描く案）、
+       このターンの衝突の印（本線 map/sprites.mjs：半径 7、rgba(120,28,18,.85)、× は #ffe2d8）、
+       軍事の見方の旗（本線 map/sprites.mjs paintWarLens：26×16、角 4、縁 #1b1a16 の 1.2、字 #fffaf0 の 12 の太字）、
+       州の段の旗（生きた層 living/farflags.mjs FLAG：44×15、角 5、旗の間 3。裏地 #1a1d22 を 1.5 広く・下に 7。
+       数は 12 の太字。体力の帯 3、色 #5fbf6a〔farflags.mjs staminaColour〕。軍 2 つ以上は角に半径 8 の点と数、
+       数は 5 左へ。自分の縁は金 #f3d58a の 1.6：living/afar.mjs paintFarFlags）、
+       国の色と、その上の字の色（本線 palette.mjs NATION_FILL・NATION_ON）、
+       いまの戦いの跡（生きた層 living/afar.mjs TRACE：r 8、縁 5、墨 2／自分は墨 3.2 に金 1.5）、
+       自分の金 #ffd24d（本線 palette.mjs YOURS_MARK）。
+       地面（見えている土地・自分の土地）の形と色は、簡単にした見立て。 -->
+  <defs>
+    <pattern id="hex" width="60" height="34.64" patternUnits="userSpaceOnUse">
+      <path d="M10 0H30L40 17.32L30 34.64H10L0 17.32Z M40 17.32H60" fill="none" stroke="rgba(110,94,60,0.26)" stroke-width="1"/>
+    </pattern>
+    <!-- A：いまの形（2 本の刃と、そのつば） -->
+    <path id="blades" d="M-5.92 5.92L5.92 -5.92M-0.67 4.07L-4.07 0.67M5.92 5.92L-5.92 -5.92M4.07 0.67L0.67 4.07"/>
+    <!-- B：墨のはじけ（8 つの先。長さを少しずつ変えた） -->
+    <path id="burst" d="M0 -8L1.15 -2.77L4.53 -4.53L2.77 -1.15L7.8 0L2.77 1.15L4.24 4.24L1.15 2.77L0 8L-1.15 2.77L-4.38 4.38L-2.77 1.15L-7.6 0L-2.77 -1.15L-4.31 -4.31L-1.15 -2.77Z"/>
+    <!-- 本線の剣の印（24 の格子） -->
+    <g id="swords24" fill="none" stroke="#f4efe0" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4.5 4.5l10.8 10.8M4.5 4.5v3M4.5 4.5h3"/><path d="M19.5 4.5L8.7 15.3M19.5 4.5v3M19.5 4.5h-3"/><path d="M13.3 17.5l4.2-4.2M16.3 16.3l3.2 3.2"/><path d="M10.7 17.5l-4.2-4.2M7.7 16.3l-3.2 3.2"/>
+    </g>
+    <!-- 本線の敵対の印（24 の格子。中心 12,12） -->
+    <g id="hostile24">
+      <circle cx="12" cy="12" r="11.3" fill="rgba(15,32,29,.96)" stroke="#ff9a7a" stroke-width="1.3"/>
+      <circle cx="12" cy="12" r="9.2" fill="none" stroke="#ff9a7a" stroke-width="0.9"/>
+      <use href="#swords24" transform="translate(3.1 3.1) scale(.74)"/>
+    </g>
+    <!-- 本線の味方の印 -->
+    <g id="ally24">
+      <circle cx="12" cy="12" r="11.3" fill="rgba(15,32,29,.96)" stroke="#9fd3c7" stroke-width="1.3"/>
+      <g transform="translate(3.1 3.1) scale(.74)" fill="none" stroke="#f4efe0" stroke-width="2.2"><circle cx="9" cy="12" r="5.2"/><circle cx="15" cy="12" r="5.2"/></g>
+    </g>
+    <!-- 地図の上の関係の印（本線 paintRelationBadge の描き方。中心 0,0）：18（村の札）と 13（案 A の旗） -->
+    <g id="hostile18">
+      <circle r="9" fill="rgba(15,32,29,.96)" stroke="#ff9a7a" stroke-width="1.2"/>
+      <circle r="6.8" fill="none" stroke="#ff9a7a" stroke-width="0.8"/>
+      <use href="#swords24" transform="translate(-6.66 -6.66) scale(.555)"/>
+    </g>
+    <g id="ally18">
+      <circle r="9" fill="rgba(15,32,29,.96)" stroke="#9fd3c7" stroke-width="1.2"/>
+      <g transform="translate(-6.66 -6.66) scale(.555)" fill="none" stroke="#f4efe0" stroke-width="2.2" stroke-linecap="round"><circle cx="9" cy="12" r="5.2"/><circle cx="15" cy="12" r="5.2"/></g>
+    </g>
+    <g id="hostile13">
+      <circle r="6.5" fill="rgba(15,32,29,.96)" stroke="#ff9a7a" stroke-width="1.2"/>
+      <circle r="4.3" fill="none" stroke="#ff9a7a" stroke-width="0.8"/>
+      <use href="#swords24" transform="translate(-4.81 -4.81) scale(.4008)"/>
+    </g>
+    <g id="ally13">
+      <circle r="6.5" fill="rgba(15,32,29,.96)" stroke="#9fd3c7" stroke-width="1.2"/>
+      <g transform="translate(-4.81 -4.81) scale(.4008)" fill="none" stroke="#f4efe0" stroke-width="2.2" stroke-linecap="round"><circle cx="9" cy="12" r="5.2"/><circle cx="15" cy="12" r="5.2"/></g>
+    </g>
+    <!-- 本線の「このターンの衝突」の印（中心 0,0） -->
+    <g id="clashDisc">
+      <circle r="7" fill="rgba(120,28,18,.85)"/>
+      <path d="M-3.5 -3.5L3.5 3.5M3.5 -3.5L-3.5 3.5" stroke="#ffe2d8" stroke-width="1.6" stroke-linecap="round"/>
+    </g>
+    <!-- 州の段の旗（生きた層。左上が 0,0。体力の帯つき）。自分（国 0、金の縁。いまのまま 44） -->
+    <!-- 案 A の、印のある旗：旗を左へ 18 延ばして（44 → 62）、印（13）をその内側に。数は、もとの旗（44）の真ん中
+         （x = 18 + 22 = 40。数の点のある旗では 5 左の 35：生きた層の living/afar.mjs:515 と同じ）。
+         本線の軍の札と同じやり方（札を 17 広げ、印を内側に。本線の札は右の端：people/units.mjs pillSize・unitPill）。
+         シンダー（国 2）・自分の国のほかの村（国 0、味方）・軍 2 つのシンダー（角に「2」の点）・国 1 -->
+    <g id="flagCinderA">
+      <rect x="-1.5" y="-1.5" width="65" height="22" rx="6" fill="#1a1d22"/>
+      <rect width="62" height="15" rx="5" fill="#eac21b"/>
+      <use href="#hostile13" transform="translate(8 7.5)"/>
+      <text x="40" y="12" font-size="12" font-weight="700" fill="#3b2f06" text-anchor="middle">⚔200</text>
+      <rect y="16.5" width="62" height="3" fill="rgba(255,255,255,.18)"/>
+      <rect y="16.5" width="50" height="3" fill="#5fbf6a"/>
+    </g>
+    <g id="flagMateA">
+      <rect x="-1.5" y="-1.5" width="65" height="22" rx="6" fill="#1a1d22"/>
+      <rect width="62" height="15" rx="5" fill="#cc303b"/>
+      <use href="#ally13" transform="translate(8 7.5)"/>
+      <text x="40" y="12" font-size="12" font-weight="700" fill="#fffaf0" text-anchor="middle">⚔300</text>
+      <rect y="16.5" width="62" height="3" fill="rgba(255,255,255,.18)"/>
+      <rect y="16.5" width="42" height="3" fill="#5fbf6a"/>
+    </g>
+    <g id="flagCinder2A">
+      <rect x="-1.5" y="-1.5" width="65" height="22" rx="6" fill="#1a1d22"/>
+      <rect width="62" height="15" rx="5" fill="#eac21b"/>
+      <use href="#hostile13" transform="translate(8 7.5)"/>
+      <text x="35" y="12" font-size="12" font-weight="700" fill="#3b2f06" text-anchor="middle">⚔400</text>
+      <circle cx="61" cy="1" r="8" fill="#1a1d22"/>
+      <text x="61" y="1.5" font-size="12" font-weight="700" fill="#fffaf0" text-anchor="middle" dominant-baseline="central">2</text>
+      <rect y="16.5" width="62" height="3" fill="rgba(255,255,255,.18)"/>
+      <rect y="16.5" width="46" height="3" fill="#5fbf6a"/>
+    </g>
+    <g id="flagBlueA">
+      <rect x="-1.5" y="-1.5" width="65" height="22" rx="6" fill="#1a1d22"/>
+      <rect width="62" height="15" rx="5" fill="#31bedb"/>
+      <use href="#hostile13" transform="translate(8 7.5)"/>
+      <text x="40" y="12" font-size="12" font-weight="700" fill="#0e3a46" text-anchor="middle">⚔450</text>
+      <rect y="16.5" width="62" height="3" fill="rgba(255,255,255,.18)"/>
+      <rect y="16.5" width="54" height="3" fill="#5fbf6a"/>
+    </g>
+    <g id="flagOwn">
+      <rect x="-1.5" y="-1.5" width="47" height="22" rx="6" fill="#1a1d22"/>
+      <rect width="44" height="15" rx="5" fill="#cc303b" stroke="#f3d58a" stroke-width="1.6"/>
+      <text x="22" y="12" font-size="12" font-weight="700" fill="#fffaf0" text-anchor="middle">⚔739</text>
+      <rect y="16.5" width="44" height="3" fill="rgba(255,255,255,.18)"/>
+      <rect y="16.5" width="40" height="3" fill="#5fbf6a"/>
+    </g>
+    <!-- 跡の 3 つの形（ほか／自分） -->
+    <g id="traceA">
+      <use href="#blades" fill="none" stroke="rgba(250,246,232,.8)" stroke-width="5" stroke-linecap="round"/>
+      <use href="#blades" fill="none" stroke="rgba(20,14,6,.92)" stroke-width="2" stroke-linecap="round"/>
+    </g>
+    <g id="traceAown">
+      <use href="#blades" fill="none" stroke="rgba(250,246,232,.8)" stroke-width="5" stroke-linecap="round"/>
+      <use href="#blades" fill="none" stroke="rgba(20,14,6,.92)" stroke-width="3.2" stroke-linecap="round"/>
+      <use href="#blades" fill="none" stroke="#ffd24d" stroke-width="1.5" stroke-linecap="round"/>
+    </g>
+    <g id="traceB">
+      <use href="#burst" fill="none" stroke="rgba(250,246,232,.85)" stroke-width="3.6" stroke-linejoin="round"/>
+      <use href="#burst" fill="rgba(20,14,6,.88)"/>
+    </g>
+    <g id="traceBown">
+      <use href="#burst" fill="none" stroke="rgba(250,246,232,.85)" stroke-width="4.4" stroke-linejoin="round"/>
+      <use href="#burst" fill="#ffd24d" stroke="rgba(20,14,6,.92)" stroke-width="1.3" stroke-linejoin="round"/>
+    </g>
+    <g id="traceC">
+      <use href="#clashDisc"/>
+    </g>
+    <g id="traceCown">
+      <circle r="8.4" fill="none" stroke="rgba(20,14,6,.92)" stroke-width="2.6"/>
+      <circle r="8.4" fill="none" stroke="#ffd24d" stroke-width="1.5"/>
+      <use href="#clashDisc"/>
+    </g>
+    <!-- 1 つの場面（州の段・実寸）。どの案でも同じ。跡だけが替わる。村の札は、州の段には出ないので描かない -->
+    <g id="sceneBase">
+      <rect width="360" height="240" fill="#e6d9b8"/>
+      <rect width="360" height="240" fill="url(#hex)"/>
+      <!-- 見えている土地（色を落とした絵の代わり） -->
+      <path d="M40 58L148 36L238 66L262 160L176 214L58 196Z" fill="rgba(96,120,62,0.30)"/>
+      <!-- 自分の土地（国の色の帯と金の線） -->
+      <path d="M14 150L112 138L134 232L14 236Z" fill="rgba(204,48,59,0.16)" stroke="#ffd24d" stroke-width="1.4"/>
+      <!-- シンダーの軍の旗と、案 A の敵対の印（13 画素。旗を左へ 18 延ばし、その内側に。数は、もとの旗の真ん中） -->
+      <g transform="translate(240 104)"><use href="#flagCinderA"/></g>
+      <!-- 自分の軍の旗（金の縁。印は付けない） -->
+      <g transform="translate(40 178)"><use href="#flagOwn"/></g>
+      <!-- 本線の「このターンの衝突」の印（州の真ん中） -->
+      <use href="#clashDisc" transform="translate(318 206)"/>
+    </g>
+  </defs>
+
+  <rect width="1200" height="880" fill="#d8c9a3"/>
+  <text x="24" y="38" font-size="21" font-weight="700" fill="#2f281b">戦いの跡（引いた地図）の形の案</text>
+  <text x="24" y="62" font-size="13" fill="#4a3f2a">案の絵です（ゲームの画面ではありません）。旗・印・跡・衝突の円は、コードの寸法と色で描きました（地面は簡単にした見立て）。上の場面は州の段の実寸、その下は 3 倍。</text>
+
+  <!-- A -->
+  <g transform="translate(20 80)">
+    <rect width="380" height="540" rx="10" fill="#efe5c9" stroke="#b8a77f"/>
+    <text x="14" y="26" font-size="15" font-weight="700" fill="#2f281b">A　いまの形（墨の交差した刃）</text>
+    <g transform="translate(10 40)">
+      <use href="#sceneBase"/>
+      <use href="#traceA" transform="translate(212 118)"/>
+      <use href="#traceAown" transform="translate(110 172)"/>
+    </g>
+    <text x="14" y="300" font-size="11" fill="#5b4e33">右下の赤い円＝本線の「このターンの衝突」（州の真ん中）</text>
+    <use href="#traceA" transform="translate(60 350) scale(3)"/>
+    <use href="#traceAown" transform="translate(170 350) scale(3)"/>
+    <use href="#hostile13" transform="translate(280 350) scale(3)"/>
+    <text x="60" y="398" font-size="11" fill="#4a3f2a" text-anchor="middle">ほかの戦い</text>
+    <text x="170" y="398" font-size="11" fill="#4a3f2a" text-anchor="middle">自分の戦い</text>
+    <text x="280" y="398" font-size="11" fill="#4a3f2a" text-anchor="middle">旗に付ける敵対の印</text>
+    <text x="14" y="428" font-size="12" fill="#2f281b">・本線は剣を「戦い」の仲間に使う（敵対の印・攻める印・</text>
+    <text x="24" y="446" font-size="12" fill="#2f281b">戦いの演出・旗の数の ⚔）。</text>
+    <text x="14" y="468" font-size="12" fill="#2f281b">・敵対の印の剣（円の中）と、地面の剣（円なし）が、</text>
+    <text x="24" y="486" font-size="12" fill="#2f281b">小さいと見分けにくい。</text>
+    <text x="14" y="508" font-size="12" fill="#2f281b">・「このターン」（赤い円の ×）と「跡」（剣）で、</text>
+    <text x="24" y="526" font-size="12" fill="#2f281b">同じ戦いに 2 つの形。</text>
+  </g>
+
+  <!-- B -->
+  <g transform="translate(410 80)">
+    <rect width="380" height="540" rx="10" fill="#efe5c9" stroke="#b8a77f"/>
+    <text x="14" y="26" font-size="15" font-weight="700" fill="#2f281b">B　墨の「はじけ」（剣を使わない）</text>
+    <g transform="translate(10 40)">
+      <use href="#sceneBase"/>
+      <use href="#traceB" transform="translate(212 118)"/>
+      <use href="#traceBown" transform="translate(110 172)"/>
+    </g>
+    <text x="14" y="300" font-size="11" fill="#5b4e33">右下の赤い円＝本線の「このターンの衝突」（州の真ん中）</text>
+    <use href="#traceB" transform="translate(60 350) scale(3)"/>
+    <use href="#traceBown" transform="translate(170 350) scale(3)"/>
+    <use href="#hostile13" transform="translate(280 350) scale(3)"/>
+    <text x="60" y="398" font-size="11" fill="#4a3f2a" text-anchor="middle">ほかの戦い</text>
+    <text x="170" y="398" font-size="11" fill="#4a3f2a" text-anchor="middle">自分の戦い</text>
+    <text x="280" y="398" font-size="11" fill="#4a3f2a" text-anchor="middle">旗に付ける敵対の印</text>
+    <text x="14" y="428" font-size="12" fill="#2f281b">・剣を使わないので、敵対の印・旗の数の ⚔ と混ざらない。</text>
+    <text x="14" y="450" font-size="12" fill="#2f281b">・「ここで何かがぶつかった」と読める。火事や爆発に</text>
+    <text x="24" y="468" font-size="12" fill="#2f281b">見えるおそれ。</text>
+    <text x="14" y="490" font-size="12" fill="#2f281b">・地図の形が 1 つ増える（凡例に 1 行）。「このターン」</text>
+    <text x="24" y="508" font-size="12" fill="#2f281b">（赤い円の ×）とは、別の形のまま。</text>
+  </g>
+
+  <!-- C -->
+  <g transform="translate(800 80)">
+    <rect width="380" height="540" rx="10" fill="#efe5c9" stroke="#b8a77f"/>
+    <text x="14" y="26" font-size="15" font-weight="700" fill="#2f281b">C　本線の「衝突」の円を、マスに置く</text>
+    <g transform="translate(10 40)">
+      <use href="#sceneBase"/>
+      <use href="#traceC" transform="translate(212 118)"/>
+      <use href="#traceCown" transform="translate(110 172)"/>
+    </g>
+    <text x="14" y="300" font-size="11" fill="#5b4e33">右下の赤い円＝本線の「このターンの衝突」（州の真ん中）</text>
+    <use href="#traceC" transform="translate(60 350) scale(3)"/>
+    <use href="#traceCown" transform="translate(170 350) scale(3)"/>
+    <use href="#hostile13" transform="translate(280 350) scale(3)"/>
+    <text x="60" y="398" font-size="11" fill="#4a3f2a" text-anchor="middle">ほかの戦い</text>
+    <text x="170" y="398" font-size="11" fill="#4a3f2a" text-anchor="middle">自分の戦い（金の輪）</text>
+    <text x="280" y="398" font-size="11" fill="#4a3f2a" text-anchor="middle">旗に付ける敵対の印</text>
+    <text x="14" y="428" font-size="12" fill="#2f281b">・本線の「このターンの衝突」と同じ形。ターンが進むと</text>
+    <text x="24" y="446" font-size="12" fill="#2f281b">薄れて、3 ターンで消える。新しい形は増えない。</text>
+    <text x="14" y="468" font-size="12" fill="#2f281b">・そのターンは、州の真ん中とマスに、同じ印が 2 つ出る。</text>
+    <text x="14" y="490" font-size="12" fill="#2f281b">・暗い円の中の印なので、敵対の印（暗い円に剣）と</text>
+    <text x="24" y="508" font-size="12" fill="#2f281b">似る（色と中身は違う）。</text>
+  </g>
+
+  <!-- 本線の印（いま地図に出ているもの）と、案 A の旗の印 -->
+  <g transform="translate(20 636)">
+    <rect width="1160" height="232" rx="10" fill="#efe5c9" stroke="#b8a77f"/>
+    <text x="14" y="26" font-size="14" font-weight="700" fill="#2f281b">本線の印（いま地図に出ているもの。2 倍）</text>
+    <use href="#hostile18" transform="translate(42 58) scale(2)"/>
+    <text x="70" y="54" font-size="12" fill="#2f281b">敵対（協定の無い国）</text>
+    <text x="70" y="72" font-size="12" fill="#4a3f2a">寄ったときの札だけ（村 18・軍 16 画素）</text>
+    <use href="#ally18" transform="translate(338 58) scale(2)"/>
+    <text x="366" y="54" font-size="12" fill="#2f281b">味方（自分の国・協定のある国）</text>
+    <text x="366" y="72" font-size="12" fill="#4a3f2a">同じく、寄ったときの札だけ</text>
+    <use href="#clashDisc" transform="translate(624 58) scale(2)"/>
+    <text x="648" y="54" font-size="12" fill="#2f281b">このターンの衝突（州の真ん中）</text>
+    <text x="648" y="72" font-size="12" fill="#4a3f2a">既定の描き方では、州の段だけ</text>
+    <g transform="translate(900 42) scale(2)">
+      <rect width="26" height="16" rx="4" fill="#eac21b" stroke="#1b1a16" stroke-width="1.2"/>
+      <text x="13" y="8.5" font-size="12" font-weight="700" fill="#fffaf0" text-anchor="middle" dominant-baseline="central">⚔3</text>
+    </g>
+    <text x="966" y="54" font-size="12" fill="#2f281b">軍事の見方</text>
+    <text x="966" y="72" font-size="12" fill="#4a3f2a">（州ごとの軍の数の旗）</text>
+
+    <text x="14" y="112" font-size="14" font-weight="700" fill="#2f281b">案 A：州の段の、ほかの国の旗に付ける本線の印（13 画素。旗を左へ 18 延ばして内側に。数はもとの旗の真ん中。2 倍）</text>
+    <g transform="translate(40 128) scale(2)"><use href="#flagCinderA"/></g>
+    <text x="182" y="146" font-size="12" fill="#2f281b">敵対（協定の無い国）</text>
+    <text x="182" y="164" font-size="12" fill="#4a3f2a">デモでは、ほかの国の旗はすべてこれ</text>
+    <g transform="translate(446 128) scale(2)"><use href="#flagMateA"/></g>
+    <text x="588" y="146" font-size="12" fill="#2f281b">味方（自分の国のほかの村の軍・協定のある国）</text>
+    <text x="588" y="164" font-size="12" fill="#4a3f2a">自分の軍の旗（金の縁）には付けない</text>
+    <!-- 同じマスに、ほかの国の旗が 2 本。旗ごとの幅で並べ、「2」の点（半径 8。右の角から 7 はみ出す）のある旗のあとは、
+         間を 3 から 10 に（点の端と、次の旗の黒い縁のあいだが 1.5 あく） -->
+    <text x="880" y="112" font-size="12" font-weight="700" fill="#2f281b">同じマスに 2 本（点のあとは間 10）</text>
+    <g transform="translate(880 134) scale(2)">
+      <use href="#flagCinder2A"/>
+      <g transform="translate(72 0)"><use href="#flagBlueA"/></g>
+    </g>
+    <text x="14" y="198" font-size="12" fill="#2f281b">国の無い軍（野営地など）と、観戦の人には付けません。全体図の小旗（高さ 12 画素）にも付けません。旗の数の ⚔ と、敵対の印の剣が並びます。</text>
+    <text x="14" y="218" font-size="12" fill="#4a3f2a">本線は、交差した剣を、敵対の印・攻めるマス・戦いの演出・軍の数の旗（⚔）にも使っています（「戦い」の仲間の形）。</text>
+  </g>
+</svg>
