@@ -85,7 +85,7 @@ try {
     await page.evaluate(tt => window.__wyllsDirector.present(tt), t);
     const buf = await page.screenshot({ type: 'jpeg', quality: 86, animations: 'disabled' });
     await writeFrame(buf);
-    if (i === Math.round(1 * fps) || i === Math.round(4 * fps) || i === Math.round(9 * fps) || i === Math.round(14 * fps) || i === Math.round(18 * fps)) {
+    if (i === Math.round(1 * fps) || i === Math.round(4 * fps) || i === Math.round(6.6 * fps) || i === Math.round(9 * fps) || i === Math.round(15 * fps) || i === Math.round(18 * fps)) {
       await writeFile(join(outDir, `still-${t.toFixed(0)}.jpg`), buf);
     }
     if (i === 0 || i === frames - 1 || (i + 1) % 120 === 0) {
@@ -115,7 +115,7 @@ try {
   await shareable(take, preview, 0, DURATION, fps);
   shared.push(['take-preview', await sizeOf(preview)]);
 
-  for (const [name, t] of [['fall', 1], ['swallow', 4], ['counter', 9], ['retake', 14], ['payoff', 18]]) {
+  for (const [name, t] of [['border', 1], ['march', 4], ['clash', 6.6], ['fall', 9], ['retake', 15], ['payoff', 18]]) {
     await page.evaluate(tt => window.__wyllsDirector.present(tt), t);
     await page.screenshot({ path: join(outDir, `${name}.png`), type: 'png', animations: 'disabled' });
   }

@@ -152,13 +152,15 @@ What plays (`src/trailer/script.mjs`, 20 s, the same frame for the same second e
 
 | Shot | Master take | Picture |
 |---|---|---|
-| fall | 0–2.2 s | opens on the castle already falling; its land starts turning the attacker's colour |
-| swallow | 2.2–7.4 s | that colour spreads across the defender's provinces |
-| counter | 7.4–12 s | the defender's army comes out of the land it still holds |
-| retake | 12–16.6 s | the land and the standard are pushed back |
-| payoff | 16.6–20 s | wide: the defender's colour restored, the attacker thrown off it |
+| border | 0–2 s | the border, held: red on its side of the line, purple on the castle |
+| march | 2–5.6 s | the red army steps hex by hex up to the castle |
+| clash | 5.6–7.6 s | the two lines meet on neighbouring hexes |
+| fall | 7.6–10.4 s | red stays on the tile and its colour spreads out from it |
+| counter | 10.4–13.8 s | the purple army marches back in from its own land |
+| retake | 13.8–17.2 s | they meet again, and red leaves the tile |
+| payoff | 17.2–20 s | the camera eases out; purple holds |
 
-The whole film is 20 seconds. Troops are blocks of colour with no pennants and no gold rings. The thing that changes meaning is the land.
+The whole film is 20 seconds. The camera holds on the border through the march and both fights, and pulls out only after the retake. Troops are the game's miniatures, drawn large, with the nation's colour under them and a banner. The castle is the game's keep, walls and towers, not only a flagpole.
 
 The camera is the map's own (`FrontierMap.flyTo`, eased inside each shot). Troops are the game's miniatures
 (`people/units.mjs`), buildings are `paintBuildingTile` (`map/tilebuild.mjs`, the painter from the buildings-on-tiles
@@ -189,17 +191,17 @@ node capture-timelapse.mjs     # → trailer-out/timelapse.mp4 (22.000 s at 60 f
 each of the 1,200 frames it calls `__wyllsDirector.present(i/60)`, which sets the script clock, the effects
 clock and `performance.now` to that second and paints once, then screenshots. Frame `i` is the same picture
 on every run. ffmpeg encodes those frames at 60 fps, so `take.mp4` is exactly 20 seconds. The cut follows
-`EDIT` in `script.mjs`: the castle already falling, the attacker's colour swallowing the defender's land,
-the counterattack, the land pushed back (20 s). No titles, no audio. `trailer.mp4` and each shot are encoded
+`EDIT` in `script.mjs`: the border, the march, the clash, the colour spreading from the tile, the purple march back, the retake (20 s). No titles, no audio. `trailer.mp4` and each shot are encoded
 to stay under 15 MB (a 720p pass if 1080p will not fit); `take.mp4` is the full-quality master and
 `take-preview.mp4` is the shareable copy of it. `trailer-out/` is gitignored. Chrome is `--mute-audio`.
 `--fps 30` writes half as many frames.
 
 `capture-timelapse.mjs` is a different film, the whole map from above. Dunmar sits the game out; the other
-five nations are the demo's own AI, and the picture is whatever that game actually does. Castle provinces
-take the colour of whoever holds them, claimed tiles take the rules' owner, and the crown in the middle
-stays unclaimed land. Turns are blended, with the late game (where castles change hands) given most of the
-22 seconds. No text, no units, no HUD. It writes `trailer-out/timelapse.mp4`.
+five nations are the demo's own AI, and the picture is whatever that game actually does. A castle's colour
+is whoever held it across several turns, so a one-turn flicker does not repaint the province, and a change
+spreads from the middle of the province outward. Claimed tiles are drawn as one band on the border of a
+province, not as specks. The crown in the middle stays unclaimed. No text, no units, no HUD. It writes
+`trailer-out/timelapse.mp4`.
 
 `__wyllsDirector` on the page: `{ t, shot, ready, roll(), present(t), seek(t), duration, edit }`. `present`
 paints that second and leaves the clock there. A watched page (`?trailer=1` without `hold=1`) still plays

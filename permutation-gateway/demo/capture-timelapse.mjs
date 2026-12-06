@@ -32,27 +32,77 @@ const sim = await simulate({ turns: Number(opt.turns) || 180, nation: Number(opt
 console.log(`timelapse: ${sim.turns} turns, ${sim.flips.length} castle flips, result ${JSON.stringify(sim.result)}`);
 for (const f of sim.flips) console.log(`  t${f.turn} ${f.castle}: ${f.from} → ${f.to}`);
 
+function hysteresis(raw, span, lead) {
+  const out = [];
+  let cur = raw[0];
+  for (let i = 0; i < raw.length; i++) {
+    const counts = new Map();
+    for (let k = i; k < Math.min(raw.length, i + span); k++) {
+      const v = raw[k];
+      if (!(v >= 0)) continue;
+      counts.set(v, (counts.get(v) ?? 0) + 1);
+    }
+    let best = cur, bestN = counts.get(cur) ?? 0;
+    for (const [v, n] of counts) if (n > bestN) { best = v; bestN = n; }
+    if (best !== cur && bestN >= (counts.get(cur) ?? 0) + lead) cur = best;
+    out.push(cur ?? -1);
+  }
+  return out;
+}
+
+const mid = poly => {
+  let x = 0, y = 0;
+  for (const p of poly) { x += p[0]; y += p[1]; }
+  return [x / poly.length, y / poly.length];
+};
+
 const provinces = [];
 for (let d = 0; d <= 2; d++) for (const pr of ringProvinces(d)) {
   const nation = wedgeOf(pr.p, pr.q);
   const polys = [];
+  const centres = [];
   for (let i = 0; i < PROVINCE_TILES; i++) {
     const h = tileHex(pr.p, pr.q, i);
     if (!h) continue;
     const c = project(h.q, h.r);
-    polys.push(hexPoints(c.x, c.y, 0));
+    const poly = hexPoints(c.x, c.y, 0);
+    polys.push(poly);
+    centres.push(mid(poly));
   }
-  provinces.push({ p: pr.p, q: pr.q, nation, polys });
+  let sx = 0, sy = 0;
+  for (const c of centres) { sx += c[0]; sy += c[1]; }
+  const ox = sx / centres.length, oy = sy / centres.length;
+  const near = centres.map((c, i) => ({ i, d: Math.hypot(c[0] - ox, c[1] - oy) })).sort((a, b) => a.d - b.d).map(x => x.i);
+  const castle = sim.snaps.some(s => s.castles.some(c => c.p === pr.p && c.q === pr.q));
+  const base = nation === null || nation === undefined ? -1 : nation;
+  const rawHold = sim.snaps.map(s => {
+    const row = s.castles.find(c => c.p === pr.p && c.q === pr.q);
+    return row ? (row.holder ?? row.nation) : base;
+  });
+  const hold = castle ? hysteresis(rawHold, 8, 3) : rawHold.map(() => base);
+  const rawEdge = sim.snaps.map(s => {
+    const pv = s.territory.find(t => t.p === pr.p && t.q === pr.q);
+    const counts = [0, 0, 0, 0, 0, 0];
+    for (const n of pv?.owners ?? []) if (n >= 0 && n < 6) counts[n] += 1;
+    let best = -1, bestN = 5;
+    counts.forEach((n, f) => { if (n > bestN) { best = f; bestN = n; } });
+    return { nation: best, count: best < 0 ? 0 : Math.min(18, bestN) };
+  });
+  const edgeNation = castle ? rawEdge.map(() => -1) : hysteresis(rawEdge.map(e => e.nation), 8, 4);
+  const edgeCount = [];
+  let shown = 0;
+  rawEdge.forEach((e, i) => {
+    const count = edgeNation[i] < 0 ? 0 : e.count;
+    if (Math.abs(count - shown) >= 4 || edgeNation[i] !== edgeNation[Math.max(0, i - 1)]) shown = count;
+    edgeCount.push(shown);
+  });
+  provinces.push({
+    nation: base, castle, polys, near, far: [...near].reverse(), hold, edgeNation, edgeCount,
+  });
 }
-const pack = {
-  colors: NATION_LAND,
-  seconds: TIMELAPSE_S,
-  provinces,
-  snaps: sim.snaps.map(s => ({
-    castles: s.castles.map(c => [c.p, c.q, c.holder ?? c.nation]),
-    owners: s.territory.map(pv => [pv.p, pv.q, pv.owners]),
-  })),
-};
+const pack = { colors: NATION_LAND, seconds: TIMELAPSE_S, provinces };
+const shownFlips = provinces.filter(p => p.castle).map(p => p.hold.filter((h, i) => i > 0 && h !== p.hold[i - 1]).length);
+console.log(`timelapse: smoothed castle flips ${shownFlips.reduce((a, b) => a + b, 0)} (raw ${sim.flips.length})`);
 
 const html = `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;background:#1a1410}canvas{display:block}</style><canvas id="c" width="1920" height="1080"></canvas><script>
 const PACK = ${JSON.stringify(pack)};
@@ -69,66 +119,46 @@ const PAPER = [228, 211, 176];
 const CROWN = [176, 146, 98];
 const mix = (a, b, u) => a.map((v, i) => Math.round(v + (b[i] - v) * u));
 const css = c => 'rgb(' + c.join(',') + ')';
-function holder(snap, p, q) {
-  const row = snap.castles.find(c => c[0] === p && c[1] === q);
-  return row ? row[2] : null;
-}
-function owned(snap, p, q, tile) {
-  const row = snap.owners.find(o => o[0] === p && o[1] === q);
-  const n = row ? row[2][tile] : 255;
-  return n >= 0 && n < 6 ? n : null;
-}
-function path(poly) {
+const ink = nation => nation >= 0 && nation < 6 ? mix(PAPER, rgb[nation], 0.82) : CROWN;
+function paint(poly, nation) {
   g.beginPath();
   poly.forEach(([x, y], k) => k ? g.lineTo(x, y) : g.moveTo(x, y));
   g.closePath();
-}
-function grow(poly, s) {
-  let sx = 0, sy = 0;
-  for (const [x, y] of poly) { sx += x; sy += y; }
-  sx /= poly.length; sy /= poly.length;
-  return poly.map(([x, y]) => [sx + (x - sx) * s, sy + (y - sy) * s]);
-}
-function ground(nation, hold) {
-  if (hold !== null && hold !== undefined) return rgb[hold];
-  if (nation === null || nation === undefined) return CROWN;
-  return mix(PAPER, rgb[nation], 0.7);
+  g.fillStyle = css(ink(nation));
+  g.fill();
+  g.stroke();
 }
 function draw(t) {
-  const snaps = PACK.snaps;
+  const nSnaps = PACK.provinces[0].hold.length;
   const along = Math.max(0, Math.min(1, t / PACK.seconds));
-  // Castle flips sit in the back half of the game. Ease so that stretch is most of the film,
-  // and the last seconds rest on the conquered map.
   const eased = 1 - Math.pow(1 - along, 1.25);
-  const f = Math.min(0.9999, eased) * (snaps.length - 1);
-  const i0 = Math.floor(f), u = f - i0, i1 = Math.min(snaps.length - 1, i0 + 1);
+  const f = Math.min(0.9999, eased) * (nSnaps - 1);
+  const i0 = Math.floor(f);
   const z = fit * (1 + 0.05 * along);
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.fillStyle = '#e4d3b0';
   g.fillRect(0, 0, W, H);
   g.setTransform(z, 0, 0, z, W / 2 - cx * z, H / 2 - cy * z);
-  g.lineWidth = 2.4;
-  g.strokeStyle = 'rgba(70,48,24,0.28)';
-  const claims = [];
+  g.lineWidth = 2.2;
+  g.strokeStyle = 'rgba(70,48,24,0.22)';
+  g.lineJoin = 'round';
   for (const pr of PACK.provinces) {
-    const h0 = holder(snaps[i0], pr.p, pr.q), h1 = holder(snaps[i1], pr.p, pr.q);
-    pr.polys.forEach((poly, tile) => {
-      path(poly);
-      g.fillStyle = css(mix(ground(pr.nation, h0), ground(pr.nation, h1 ?? h0), u));
-      g.fill();
-      g.stroke();
-      const o0 = owned(snaps[i0], pr.p, pr.q, tile), o1 = owned(snaps[i1], pr.p, pr.q, tile);
-      if (o0 === null && o1 === null) return;
-      if (h0 !== null && o0 === h0 && (o1 === null || o1 === (h1 ?? h0))) return;
-      const c0 = o0 === null ? ground(pr.nation, h0) : rgb[o0];
-      const c1 = o1 === null ? ground(pr.nation, h1 ?? h0) : rgb[o1];
-      claims.push([poly, mix(c0, c1, u)]);
-    });
-  }
-  for (const [poly, col] of claims) {
-    path(grow(poly, 1.22));
-    g.fillStyle = css(col);
-    g.fill();
+    const series = pr.hold;
+    let from = series[i0], to = series[i0], sweep = 1;
+    for (let k = i0; k > 0 && i0 - k < 3; k--) {
+      if (series[k] !== series[k - 1]) {
+        const age = f - k;
+        if (age >= 0 && age < 1.8) { from = series[k - 1]; to = series[k]; sweep = age / 1.8; }
+        break;
+      }
+    }
+    const cut = from === to ? pr.near.length : Math.round(sweep * pr.near.length);
+    pr.near.forEach((idx, rank) => paint(pr.polys[idx], from === to || rank < cut ? to : from));
+    const edge = pr.edgeNation[i0];
+    const count = pr.edgeCount[i0];
+    if (edge >= 0 && count > 0) {
+      for (let r = 0; r < count && r < pr.far.length; r++) paint(pr.polys[pr.far[r]], edge);
+    }
   }
 }
 draw(0);

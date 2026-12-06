@@ -14,11 +14,12 @@ import { forceMotion } from '../../../../permutation-server/web/frontier/fx/moti
 import { FrontierMap } from '../../../../permutation-server/web/frontier/map/fmap.mjs';
 import { paintBuildingTile } from '../../../../permutation-server/web/frontier/map/tilebuild.mjs';
 import { paintBanner } from '../../../../permutation-server/web/frontier/map/protoland.mjs';
+import { paintKeepFortress } from '../../../../permutation-server/web/frontier/map/keeps.mjs';
 import { standing } from '../../../../permutation-server/web/frontier/map/tilt.mjs';
 import { paintToken } from '../../../../permutation-server/web/frontier/people/units.mjs';
 import { tileHex, ringOf, locate, ringProvinces, wedgeOf, PROVINCE_TILES } from '../../../../permutation-server/web/frontier/fgeo.mjs';
 import { project, hexPoints, RADIUS } from '../../../../permutation-server/web/map.mjs';
-import { NATION_LAND } from '../../../../permutation-server/web/frontier/palette.mjs';
+import { NATION_FILL, NATION_LAND } from '../../../../permutation-server/web/frontier/palette.mjs';
 import { DURATION, EDIT, SCRIPT_ID, SHOTS, editDuration, frameAt, hexLine, scriptId, wantsDirector } from './script.mjs';
 
 const CSS = `
@@ -195,14 +196,15 @@ function landsOf() {
   return lands;
 }
 
-function fillLand(ctx, pts, nation, alpha) {
+function fillHex(ctx, p, nation, alpha) {
   const colour = NATION_LAND[nation] ?? '#8a8f86';
   ctx.save();
-  ctx.globalCompositeOperation = 'soft-light';
-  ctx.globalAlpha = Math.min(1, alpha * 2.1);
-  ctx.fillStyle = colour;
   ctx.beginPath();
-  for (const p of pts) hexPoints(p.x, p.y, 0).forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+  hexPoints(p.x, p.y, 0).forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+  ctx.closePath();
+  ctx.globalCompositeOperation = 'soft-light';
+  ctx.globalAlpha = Math.min(1, alpha * 1.7);
+  ctx.fillStyle = colour;
   ctx.fill();
   ctx.globalCompositeOperation = 'source-over';
   ctx.globalAlpha = alpha;
@@ -335,21 +337,22 @@ export function startDirector({ FS, search = globalThis.location?.search ?? '', 
       map.arrivalEase = () => { map.arrivalWant = null; };
       try { map.setPiece(true); } catch { /* labels stay if the map has no set piece */ }
       let latest = frameAt(0, world);
-      let shook = false, lastDust = -1;
       const up = (x, y) => map.standAt?.(x, y) ?? null;
       const paintLands = ctx => {
-        const hold = latest.hold ?? 0;
-        const spread = latest.spread ?? 0;
+        const wave = latest.wave ?? latest.hold ?? 0;
+        const origin = world.castle;
+        const cells = [];
+        let maxD = 1;
         for (const land of world.lands ?? []) {
-          let taken = 0;
-          if (land.nation === world.defender) taken = land.key === world.castleKey ? hold : Math.max(0, spread - (land.rank ?? 1) * 0.33);
-          if (taken > 0.03 && taken < 0.97) {
-            fillLand(ctx, land.pts, land.nation, 0.52 * (1 - taken));
-            fillLand(ctx, land.pts, world.attacker, 0.52 * taken);
-          } else {
-            const nation = taken >= 0.5 ? world.attacker : land.nation;
-            fillLand(ctx, land.pts, nation, nation === 3 ? 0.56 : 0.44);
+          for (const p of land.pts) {
+            const d = Math.hypot(p.x - origin.x, p.y - origin.y);
+            if (land.nation === world.defender && d > maxD) maxD = d;
+            cells.push({ p, d, nation: land.nation });
           }
+        }
+        for (const c of cells) {
+          const nation = c.nation === world.defender && c.d / maxD <= wave ? world.attacker : c.nation;
+          fillHex(ctx, c.p, nation, nation === 3 ? 0.66 : 0.58);
         }
       };
       const drawGround = (ctx) => {
@@ -358,41 +361,58 @@ export function startDirector({ FS, search = globalThis.location?.search ?? '', 
       const drawTop = (ctx, s) => {
         const zoom = s?.zoom ?? map.cam?.drawn?.zoom ?? 1;
         const time = latest.t;
+        const keep = world.castle;
+        const holder = latest.banner?.nation ?? world.defender;
+        standing(ctx, up(keep.x, keep.y), keep.x, keep.y, () => {
+          paintKeepFortress(ctx, keep.x, keep.y, RADIUS * 3.1, { faction: holder, zoom, dpr: 1 });
+        });
         for (const tok of latest.tokens) {
-          if (!(tok.alpha > 0.05)) continue;
+          if (!(tok.alpha > 0.04)) continue;
+          const height = tok.s ?? 112;
           ctx.save();
           ctx.globalAlpha = tok.alpha;
-          if (tok.down) ctx.translate(0, 8);
-          paintToken(ctx, { ...tok, pennon: false, own: false }, { s: tok.down ? 30 : 44, k: 1 / zoom, t: time, label: false, up });
+          if (tok.down) ctx.translate(0, height * 0.12);
+          ctx.fillStyle = NATION_FILL[tok.faction] ?? '#fffaf0';
+          ctx.beginPath();
+          ctx.ellipse(tok.x, tok.y - 2, height * 0.42, height * 0.2, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.lineWidth = height * 0.07;
+          ctx.strokeStyle = '#1a120c';
+          ctx.stroke();
+          paintToken(ctx, { ...tok, pennon: true, own: false }, { s: height, k: 1 / zoom, t: time, label: false, up });
+          ctx.restore();
+        }
+        for (const shot of latest.shots ?? []) {
+          const x = shot.x0 + (shot.x1 - shot.x0) * shot.u;
+          const y = shot.y0 + (shot.y1 - shot.y0) * shot.u - Math.sin(shot.u * Math.PI) * 36;
+          ctx.save();
+          ctx.strokeStyle = NATION_FILL[shot.faction] ?? '#fffaf0';
+          ctx.lineWidth = 5;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(shot.x0, shot.y0);
+          ctx.lineTo(x, y);
+          ctx.stroke();
+          ctx.fillStyle = '#fffaf0';
+          ctx.beginPath();
+          ctx.arc(x, y, 5, 0, Math.PI * 2);
+          ctx.fill();
           ctx.restore();
         }
         const b = latest.banner;
-        // Above the village's own pennant, so the fall and the new colour are the standard that reads.
         if (b) {
-          const x = b.x, y = b.y - RADIUS * 0.35;
-          standing(ctx, up(x, y), x, y, () => paintBanner(ctx, x, y, { u: RADIUS * 1.7, zoom, nation: b.nation, mine: b.mine, fall: b.fall, rise: b.rise, firm: b.fall < 0.2 }));
+          const x = b.x, y = b.y - RADIUS * 1.15;
+          standing(ctx, up(x, y), x, y, () => paintBanner(ctx, x, y, { u: RADIUS * 2.1, zoom, nation: b.nation, mine: false, fall: b.fall, rise: b.rise, firm: b.fall < 0.2 }));
         }
-        if (latest.fire) {
+        if (latest.clash && latest.meet) {
           ctx.save();
-          for (let i = 0; i < 6; i++) {
-            const x = world.castle.x + (i - 2.5) * 16, y = world.castle.y - 6 + (i % 2) * 10;
-            ctx.globalAlpha = 0.55;
-            ctx.fillStyle = i % 2 ? '#f19232' : '#cc303b';
+          const m = latest.meet;
+          for (let i = 0; i < 8; i++) {
+            const a = time * 9 + i * 0.8;
+            ctx.globalAlpha = 0.28 + 0.2 * (i % 2);
+            ctx.fillStyle = i % 2 ? '#fffaf0' : '#e7c56a';
             ctx.beginPath();
-            ctx.ellipse(x, y, 7, 16 + (i % 3) * 4, 0, 0, Math.PI * 2);
-            ctx.fill();
-          }
-          ctx.restore();
-        }
-        if (latest.dust) {
-          ctx.save();
-          const n = 7;
-          for (let i = 0; i < n; i++) {
-            const a = time * 6 + i;
-            ctx.globalAlpha = 0.35;
-            ctx.fillStyle = i % 2 ? '#f4efe0' : '#e7d7a8';
-            ctx.beginPath();
-            ctx.arc(world.castle.x + Math.cos(a) * (18 + i * 6), world.castle.y + Math.sin(a) * (10 + i * 4), 8 + (i % 3) * 3, 0, Math.PI * 2);
+            ctx.arc(m.x + Math.cos(a) * (12 + i * 7), m.y + Math.sin(a) * (6 + i * 3), 7 + (i % 3) * 3, 0, Math.PI * 2);
             ctx.fill();
           }
           ctx.restore();
@@ -412,8 +432,10 @@ export function startDirector({ FS, search = globalThis.location?.search ?? '', 
       };
       const origDraw = map.draw.bind(map);
       map.draw = now => { origDraw(now); stampLands(); };
-      fx.add({ layer: 'ground', dur: 1e6, mode: 'full', name: 'trailer-ground', seed: 'trailer-ground', draw: drawGround });
-      fx.add({ layer: 'top', dur: 1e6, mode: 'full', name: 'trailer-top', seed: 'trailer-top', draw: drawTop });
+      // `at: 0` so the drawings exist from the first script second. Without it they are born at the
+      // wall-clock reading and pop in only once the film clock catches that reading.
+      fx.add({ layer: 'ground', dur: 1e6, at: 0, mode: 'full', name: 'trailer-ground', seed: 'trailer-ground', draw: drawGround });
+      fx.add({ layer: 'top', dur: 1e6, at: 0, mode: 'full', name: 'trailer-top', seed: 'trailer-top', draw: drawTop });
       const place = () => {
         const cam = latest.cam;
         try { map.flyTo({ x: cam.x, y: cam.y, zoom: cam.zoom }, 0, { auto: true, exact: true }); } catch { /* camera not ready */ }
@@ -465,12 +487,6 @@ export function startDirector({ FS, search = globalThis.location?.search ?? '', 
         api.shot = latest.shot;
         doc.body.dataset.trailerT = latest.t.toFixed(3);
         doc.body.dataset.trailerShot = latest.shot;
-        if (latest.dust) {
-          const tick = Math.floor(latest.t * 4);
-          if (tick !== lastDust) { lastDust = tick; try { fx.emit('dust', { x: world.castle.x, y: world.castle.y, n: 8, seed: tick }); } catch { /* no particles */ } }
-        }
-        if (latest.shake && !shook) { shook = true; try { fx.shake(5, 220, { seed: 24 }); } catch { /* no shake */ } }
-        if (!latest.shake) shook = false;
         place();
         hideHud(doc);
         try { map.wordsShown = 0; map.pieces = Math.max(map.pieces ?? 0, 1); } catch { /* no label gate */ }

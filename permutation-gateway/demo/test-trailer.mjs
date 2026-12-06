@@ -38,36 +38,50 @@ test('the page and the world bundle gate the mode on the same address keys', () 
   assert.match(boot, /LS\.removeItem\(SAVE_KEY\)/);
 });
 
-test('the film is 15 to 25 seconds and opens on the castle falling', () => {
+const mean = (tokens, axis) => tokens.reduce((n, t) => n + t[axis], 0) / tokens.length;
+
+test('the film is 15 to 25 seconds and opens on the border, before anyone has reached the castle', () => {
   const a = frameAt(1, world), b = frameAt(1, world);
   assert.deepEqual(a, b);
-  assert.equal(a.shot, 'fall');
+  assert.equal(a.shot, 'border');
   assert.ok(editDuration() >= 15 && editDuration() <= 25, `edit is ${editDuration()}s`);
   assert.equal(DURATION, 20);
-  assert.equal(EDIT[0].id, 'fall');
+  assert.equal(EDIT[0].id, 'border');
   assert.equal(EDIT.at(-1).id, 'payoff');
   assert.ok(SHOTS.every(s => s.t1 <= DURATION && s.t1 > s.t0));
-  assert.equal(shotAt(0).id, 'fall');
+  assert.equal(shotAt(0).id, 'border');
   assert.equal(shotAt(DURATION).id, 'payoff');
 });
 
-test('the land is swallowed and then pushed back, and the troops carry no little flags', () => {
-  const open = frameAt(0.3, world);
-  const taken = frameAt(4, world);
-  const back = frameAt(18, world);
+test('the red army marches onto the castle, the land follows, and the purple army marches it back', () => {
+  const open = frameAt(1, world);
+  const marching = frameAt(4, world);
+  const standing = frameAt(9, world);
+  const back = frameAt(19, world);
   const reds = f => f.tokens.filter(t => t.faction === 0);
-  assert.ok(reds(open).length >= 16);
-  assert.ok(reds(open).every(t => t.pennon === false && t.own === false));
-  assert.ok(open.hold > 0.2 && open.hold < 0.8);
-  assert.equal(taken.hold, 1);
-  assert.equal(taken.banner.nation, 0);
-  assert.ok(spreadOf(6) > 0.7);
+  const purple = f => f.tokens.filter(t => t.faction === 3);
+  assert.ok(reds(open).length >= 8);
+  assert.ok(purple(open).length >= 8, 'the defenders and their relief are in the picture from the first frame');
+  assert.equal(open.tokens.length, marching.tokens.length);
+  assert.equal(open.tokens.length, standing.tokens.length);
+  assert.equal(open.tokens.length, back.tokens.length);
+  assert.ok(open.tokens.every(t => t.alpha >= 0.9 && t.pennon === true && t.own === false && t.s >= 100));
+  assert.ok(mean(reds(open), 'x') < mean(reds(marching), 'x'), 'the attackers have moved toward the castle');
+  assert.ok(Math.hypot(mean(reds(open), 'x') - world.castle.x, mean(reds(open), 'y') - world.castle.y) > 200);
+  assert.equal(open.hold, 0);
+  assert.equal(open.banner.nation, 3);
+  assert.equal(bannerOf(4, 0, 3).nation, 3);
+  assert.ok(standing.hold > 0.45);
+  assert.equal(standing.banner.nation, 0);
+  const dist = (frame) => Math.hypot(mean(reds(frame), 'x') - world.castle.x, mean(reds(frame), 'y') - world.castle.y);
+  assert.ok(dist(standing) < dist(marching));
+  assert.ok(dist(standing) < dist(open));
+  assert.equal(spreadOf(6), 0);
+  assert.ok(spreadOf(10) > 0.7);
   assert.equal(back.hold, 0);
   assert.equal(back.banner.nation, 3);
-  assert.equal(spreadOf(18), 0);
-  assert.equal(bannerOf(0.1, 0, 3).nation, 3);
-  assert.equal(bannerOf(4, 0, 3).nation, 0);
-  assert.equal(bannerOf(18, 0, 3).nation, 3);
+  assert.equal(spreadOf(19), 0);
+  assert.ok(mean(reds(back), 'x') < mean(reds(standing), 'x'), 'the attackers have left the tile');
   assert.equal(back.buildings.length, 3);
 });
 
@@ -78,9 +92,10 @@ test('a stepped capture is exactly 20 seconds at 60 fps', () => {
   assert.equal(frameTime(frameCount() - 1), (frameCount() - 1) / 60);
   assert.ok(frameTime(frameCount() - 1) < DURATION);
   assert.equal(frameCount() / FPS, DURATION);
-  assert.equal(frameAt(frameTime(0), world).shot, 'fall');
-  assert.equal(frameAt(frameTime(3 * 60), world).banner.nation, 0);
-  assert.equal(frameAt(frameTime(18 * 60), world).banner.nation, 3);
+  assert.equal(frameAt(frameTime(0), world).shot, 'border');
+  assert.equal(frameAt(frameTime(3 * 60), world).banner.nation, 3);
+  assert.equal(frameAt(frameTime(9 * 60), world).banner.nation, 0);
+  assert.equal(frameAt(frameTime(19 * 60), world).banner.nation, 3);
 });
 
 test('the hex line stays on the grid and does not repeat a cell', () => {
