@@ -1583,7 +1583,8 @@ jobs:
       # the sheet layout, none of them a CI view above): a TWO-line race line ended 1–3 px into the resting sheet (R4/R7),
       # and the pre-join win rule #495 turned on there lay over the nation banners (S4: 30 px of them, 40 needed; S2 two
       # steps). Screens 365 px high or less only (phonelayout.mjs SIDE_SHORT): the card's header 4 px shorter, the win rule a
-      # size smaller and never cut. Joined by the world's keyless test join (nothing signs). Muted (scripts/browser/muted.mjs).
+      # size smaller (sideways it is clamped to two lines, owner Q-TP-2 (b): S4 passes a clamped rule only when a tap and a
+      # keyboard's focus show it whole, Q-VTP5-1 (a)). Joined by the world's keyless test join (nothing signs). Muted (scripts/browser/muted.mjs).
       - name: Walletless demo, a 360 px high phone held sideways — the race line above the sheet, the nation banners under the win rule (Playwright; nothing signs)
         working-directory: permutation-gateway/demo
         env:
