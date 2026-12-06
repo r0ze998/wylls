@@ -111,7 +111,8 @@ for (const { view, lang, reduced } of runs) {
     say(`  village put at ${JSON.stringify(await putVillage())}`);
     const tolls = Number(opt.tolls);
     const t0 = await world(live => live.turn());
-    for (let k = 0; k < 400 && (await world(live => live.turn())) < t0 + tolls; k++) await sleep(100);
+    // (the camera may follow the world's news between tolls: the village is put back in view now and then, as a player pans)
+    for (let k = 0; k < 400 && (await world(live => live.turn())) < t0 + tolls; k++) { if (k % 15 === 14) await putVillage(); await sleep(100); }
     await sleep(2500);
     await shot('captions');
     const tags = await page.evaluate(() => (globalThis.__tags ?? []).map(x => ({ text: x.text, rect: x.rect, under: [...x.under], at: Math.round(x.at), hidden: x.hidden })));
