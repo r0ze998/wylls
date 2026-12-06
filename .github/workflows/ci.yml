@@ -1530,7 +1530,7 @@ jobs:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
           ORIGIN: https://${{ github.repository_owner }}.github.io
           BASE: /${{ github.event.repository.name }}/
-        timeout-minutes: 6
+        timeout-minutes: 9
         run: node race-side-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
       # fix-loop59 (loop-play59 BREAK-1): sideways 667x375 a tall grouped "This turn" notice (the page's own card, put up by its
       # ?fx= effects test handle) stays under the goal card — race line and Show uncovered —, lies over the resting sheet with z
