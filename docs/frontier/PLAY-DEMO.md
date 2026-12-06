@@ -820,7 +820,9 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   clear of it) instead of the middle of the map, and the title stands over it. So your side's final loss number
   ("−58 troops") and its result tag ("Bounced home") show at 1440 × 900 and 1280 × 800; before, they fell on the card's
   edge and were not drawn. The rule above is unchanged (a number is never moved aside). With the card folded nothing
-  changes. Phones, upright or held sideways, are as before.
+  changes. Phones, upright or held sideways, are as before. In a narrow PC window (about 1024–1100 px wide) the goal
+  card starts in its short form; if you open it by hand, a battle you view may sit partly under it, so fold the card
+  to see the whole fight (owner Q-VPR542-1 (a)).
 - Building copies cost and take as long as before (the n-th copy: ×1, ×1.5, ×3, ×5.5). **The other nations** place
   their buildings (a science nation's extra Library, an economy nation's extra Quarry) on their best tile by the same
   rule and get the same bonuses (owner Q-BLD-8). **Their buildings are drawn on their tiles** (owner Q-LP67-3) with the
