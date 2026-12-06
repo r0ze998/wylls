@@ -208,6 +208,7 @@ import { hostsIn } from './fland.mjs';
 import { said, worded, reworded } from './hud/words.mjs';
 import * as status from './hud/status.mjs';
 import * as title from './intro/title.mjs';
+import { nextRoundLine } from './nextround.mjs';
 import { mountTitleScene } from './intro/scene.mjs';
 import * as marchCard from './hud/marchcard.mjs';
 import * as minimap from './hud/minimap.mjs';
@@ -3994,7 +3995,9 @@ function renderIntro() {
   if (!el || el.hidden) return;
   // the button says where it leads once the viewer's stage is known (intro/title.mjs ctaText)
   const stage = FS.mode === 'play' && FS.playReady && viewerState(FS) === 'known' ? FS.land?.stage ?? 'none' : null;
-  setHtmlIfChanged(el, title.render({ mode: FS.mode, live: introLive(), stage }));
+  // (war-round-ui item 4: the walletless demo's "Join the next round" line under the button — hidden while nextround.mjs's URL is empty)
+  const nextRound = FS.sample?.demo ? nextRoundLine({ words: L`次のラウンドに参加する（Telegram）`, where: 'title' }) : '';
+  setHtmlIfChanged(el, title.render({ mode: FS.mode, live: introLive(), stage, nextRound }));
   // the scene's picture (intro/scene.mjs) is painted into the markup's canvas while the title stands (a new canvas when the words changed)
   const cv = el.querySelector('.intro-scene');
   if (cv && cv !== titleCanvas) { stopTitleScene?.(); titleCanvas = cv; stopTitleScene = mountTitleScene(cv, { calm }); }

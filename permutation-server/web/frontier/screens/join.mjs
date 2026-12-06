@@ -9,6 +9,7 @@
 import { activeHolding } from '../fstate.mjs';
 import { territoryEnabled } from '../territory.mjs';
 import { html, raw } from '../../util.mjs';
+import { nextRoundLine } from '../nextround.mjs';
 import { L, Lh, fmtNum, lang } from '../../lang.mjs';
 import { factionName, DOCTRINE_NAMES, HOLDING_STATES, failureText } from '../fi18n.mjs';
 import { freeByNation, ticketTimes, accrualAt } from '../fland.mjs';
@@ -165,7 +166,7 @@ export function renderNations(FS) {
     ${FS.prize && !FS.citizen ? renderJoinTerms(FS) : ''}
   </div>`;
   return html`<section class="nations" aria-labelledby="join-faction">
-    <header class="nations-head"><h3 id="join-faction">${L`国を選ぶ`}</h3>${FS.sample?.demo ? html`<span class="nh-demo" data-demo-label="1">${L`体験版・ウォレット不要`}</span>` : ''}<p>${L`六つの国が、果てのない辺境を分け合っています。国で決まるのは、村を置く土地と教義、そしてあなたの姿です。`}</p></header>
+    <header class="nations-head"><h3 id="join-faction">${L`国を選ぶ`}</h3>${FS.sample?.demo ? html`<span class="nh-demo" data-demo-label="1">${L`体験版・ウォレット不要`}</span>` : ''}<p>${L`六つの国が、果てのない辺境を分け合っています。国で決まるのは、村を置く土地と教義、そしてあなたの姿です。`}</p>${FS.sample?.demo ? raw(nextRoundLine({ words: L`次のラウンドに参加する（Telegram）`, where: 'join' })) : ''}</header>
     <ul class="banners" data-stable="join-banners">${banners}</ul>
     ${confirm}
   </section>`;

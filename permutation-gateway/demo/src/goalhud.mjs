@@ -28,6 +28,7 @@ import { BASE_PROD, TIER_BONUS_PCT, BUILDINGS, RES } from '../../screens/rules.m
 import { NATION_PATHS } from '../../screens/demowin.mjs';
 import { answerOf } from '../../../permutation-server/web/frontier/hud/outlook.mjs';
 import { pathEvents } from './pathchron.mjs';
+import { nextRoundLine } from '../../../permutation-server/web/frontier/nextround.mjs';
 
 const KEYS = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
 const nationName = n => (Number.isInteger(n) && n >= 0 && n < 6 ? CIV_NAMES[KEYS[n]] : '—');
@@ -106,6 +107,13 @@ export const TEXT = {
     alsoWon: (who, paths) => `${who} also won on the same turn (${paths}).`,
     lostText: (who, need, hold) => `${who} held ${need} flag castles for ${hold} turns each before you did.`,
     time: (real, turns, clock) => `Time: ${real} (${turns} turns, ${clock} on the demo clock)`,
+    // (war-round-ui items 2–4, r0ze 2026-12-07: the result screen's summary — one screenshot is the result)
+    sumNation: n => `Your nation: ${n}`,
+    sumCastles: (k, long, need) => `Flag castles at the end: ${k} captured · ${long}/${need} held long`,
+    sumTurns: n => `Turns played: ${num(n)}`,
+    challenge: id => `Challenge ${id}`,
+    challengeNote: 'Same map and same start for every player: compare with players of the same nation.',
+    nextRound: 'Join the next round (Telegram)',
     again: 'Play again', look: 'Keep looking',
     mins: (m, s) => `${m} min ${String(s).padStart(2, '0')} s`, hours: (h, m) => (h ? `${h} h ${m} min` : `${m} min`),
     pill: (long, need) => `Held long ${long}/${need}`,
@@ -429,6 +437,12 @@ export const TEXT = {
     alsoWon: (who, paths) => `同じターンに${who}も勝ちました（${paths}）。`,
     lostText: (who, need, hold) => `${who}が先に、旗の城を${need}つ、それぞれ${hold}ターン守り切りました。`,
     time: (real, turns, clock) => `かかった時間：${real}（${turns}ターン、体験版の時計で${clock}）`,
+    sumNation: n => `あなたの国：${n}`,
+    sumCastles: (k, long, need) => `最後の旗の城：取った城 ${k}・守り切った城 ${long}/${need}`,
+    sumTurns: n => `遊んだターン：${num(n)}`,
+    challenge: id => `チャレンジ ${id}`,
+    challengeNote: '全員が同じ地図・同じ開始位置です。同じ国を選んだ人と結果を比べられます。',
+    nextRound: '次のラウンドに参加する（Telegram）',
     again: 'もう一度遊ぶ', look: 'このまま見る',
     mins: (m, s) => `${m}分${String(s).padStart(2, '0')}秒`, hours: (h, m) => (h ? `${h}時間${m}分` : `${m}分`),
     pill: (long, need) => `守り切った ${long}/${need}`,
@@ -2043,6 +2057,16 @@ const CSS = `
 #demo-result .dr-what{flex:1;min-width:0}
 #demo-result .dr-note{margin:10px 0 0;font-size:13px;opacity:.85}
 #demo-result .dr-acts{display:flex;gap:10px;justify-content:center;margin-top:14px;flex-wrap:wrap}
+/* war-round-ui: the result's summary and the next-round line (after the card's own rules: the short-screen padding wins) */
+#demo-result .dr-sum{margin:0 0 10px;padding:8px 10px;border:1px solid rgba(201,162,74,.7);border-radius:10px;background:rgba(255,255,255,.55);text-align:left;font-size:14px;line-height:1.35}
+#demo-result .dr-sum p{margin:2px 0}
+#demo-result .dr-sum .dr-me{font-weight:700;display:flex;align-items:center;gap:6px}
+#demo-result .dr-sum .dr-chal{margin-top:5px;font-size:12.5px}
+#demo-result .dr-sum .dr-chal b{font-variant-numeric:tabular-nums;letter-spacing:.04em;white-space:nowrap}
+#demo-result .dr-sum .dr-chal span{opacity:.8}
+#demo-result .next-round{margin:10px 0 0;font-size:13px}
+#demo-result .next-round a{color:#1f4d44;font-weight:600}
+@media (max-height:500px){#demo-result .dr-card{padding:0 18px 12px}#demo-result .dr-top{position:sticky;top:0;z-index:1;background:#f6efdc;padding-top:8px;box-shadow:0 6px 6px -6px rgba(0,0,0,.25)}#demo-result .dr-top>svg{display:none}#demo-result h2{font-size:22px;margin-bottom:4px}#demo-result .dr-sum{margin-bottom:6px;padding:5px 8px;font-size:13px}}
 #demo-result button{border-radius:8px;padding:9px 16px;font:inherit;font-weight:700;cursor:pointer;border:1px solid #1d2a26;background:#fff}
 #demo-result button.primary{background:#1f4d44;color:#fff;border-color:#1f4d44}
 body[data-doc="wide"] #demo-goal{visibility:hidden}
@@ -2387,6 +2411,32 @@ function rivalWords(rv, t) {
   return t.raceRival(who, raceWords(rv, t), rv.left);
 }
 /**
+ * (war-round-ui item 3) The same-start challenge's id: the demo world's version (`worldId`: build.mjs, the first 16 hex
+ * of the world bundle's sha256 — the save's world id; every world of one version has the same map, the same fixed seed
+ * and each nation the same first village) cut to 6 hex, and the player's nation's initial (Aster A … Fjordal F): two
+ * results with the same id started from the same position. An unbuilt page's world ('dev') is "DEV". Pure.
+ */
+export function challengeId(worldId, player) {
+  const v = typeof worldId === 'string' && /^[0-9a-f]{16}$/.test(worldId) ? worldId.slice(0, 6).toUpperCase() : 'DEV';
+  return Number.isInteger(player) && player >= 0 && player < KEYS.length ? `${v}-${KEYS[player][0]}` : v;
+}
+/**
+ * (war-round-ui item 2, r0ze 2026-12-07) The result screen's summary, right under "Victory" / "Defeat", so that one
+ * screenshot carries the result: the player's nation, its flag castles at the end (captured and held long, as the
+ * card's own row at the result's turn: `m` = cardModel of the judged record), the turns played (posting → result) and
+ * the challenge id. No crypto words: the demo is a single-player game. Pure.
+ */
+export function resultSummaryHtml(m, turns, worldId, t = T()) {
+  const me = Number.isInteger(m?.player) ? m.player : null;
+  const rows = [];
+  if (me !== null) rows.push(`<p class="dr-me" data-dr-nation="${me}"><span class="dr-flag" style="background:${NATION_FILL[me]}"></span>${esc(t.sumNation(nationName(me)))}</p>`);
+  if (me !== null) rows.push(`<p data-dr-castles="${m.captured ?? 0},${m.capturedLong ?? 0},${m.need ?? 0}">${esc(t.sumCastles(m.captured ?? 0, m.capturedLong ?? 0, m.need ?? 0))}</p>`);
+  if (Number.isInteger(turns)) rows.push(`<p data-dr-turns="${turns}">${esc(t.sumTurns(turns))}</p>`);
+  const id = challengeId(worldId, me);
+  rows.push(`<p class="dr-chal" data-dr-challenge="${esc(id)}"><b>${esc(t.challenge(id))}</b> <span>${esc(t.challengeNote)}</span></p>`);
+  return `<div class="dr-sum" data-dr-sum="1">${rows.join('')}</div>`;
+}
+/**
  * (recs-lp45-46, owner Q-LP46-2 (a)) The result screen's "Final standings": every nation's best path at the result's turn —
  * a winner's the path it won by —, winners first, then the furthest along. `[{nation, you, won, best: path | null}]`; []
  * without a result. Pure.
@@ -2609,7 +2659,8 @@ export function resultKeys(doc, { coverId = 'demo-cover', uprightId = 'demo-upri
     if (!b || above()) return;
     if (e.key === 'Escape') { e.preventDefault(); look(b)?.click(); return; }
     if (e.key !== 'Tab') return;
-    const all = [...b.querySelectorAll('button:not([disabled])')];
+    // (war-round-ui item 4: the "Join the next round" link, when shown, is in the ring too — after the two buttons)
+    const all = [...b.querySelectorAll('button:not([disabled])'), ...b.querySelectorAll('.next-round a[href]')];
     if (!all.length) return;
     const i = all.indexOf(doc.activeElement);
     e.preventDefault();
@@ -2806,8 +2857,10 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
       box.id = 'demo-result'; box.className = won ? 'won' : 'lost';
       box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-labelledby', 'demo-result-title'); box.dataset.result = m.result.state;
       const rw = resultWords(m, t); box.dataset.path = rw.paths.join('+');
-      box.innerHTML = `<div class="dr-card">${flagSvg(won ? m.player : m.result.nations[0])}<h2 id="demo-result-title">${esc(won ? t.won : t.lost)}</h2><p class="dr-path" data-dr-path="${esc(rw.paths.join('+'))}">${esc(rw.line)}</p><p>${esc(m.result.paths ? rw.text : won ? t.wonText(m.need, m.hold) : t.lostText(who, m.need, m.hold))}</p>
-        <p data-dr-time="${turns}">${esc(t.time(e.real, e.turns, e.clock))}</p>${standingsHtml(standingsModel(g), t)}<p class="dr-note" data-dr-note="1">${esc(t.lookNote)}</p><div class="dr-acts"><button type="button" class="primary" data-demo-reset="now">${esc(t.again)}</button><button type="button" data-dr="look">${esc(t.look)}</button></div></div>`;
+      // (war-round-ui: the result word and the summary in one block — on a short screen, a phone held sideways, it stays at
+      //  the card's top while the card scrolls to its buttons, so a screenshot still shows the result)
+      box.innerHTML = `<div class="dr-card"><div class="dr-top">${flagSvg(won ? m.player : m.result.nations[0])}<h2 id="demo-result-title">${esc(won ? t.won : t.lost)}</h2>${resultSummaryHtml(m, turns, globalThis.__wyllsDemo?.config?.worldId)}</div><p class="dr-path" data-dr-path="${esc(rw.paths.join('+'))}">${esc(rw.line)}</p><p>${esc(m.result.paths ? rw.text : won ? t.wonText(m.need, m.hold) : t.lostText(who, m.need, m.hold))}</p>
+        <p data-dr-time="${turns}">${esc(t.time(e.real, e.turns, e.clock))}</p>${standingsHtml(standingsModel(g), t)}<p class="dr-note" data-dr-note="1">${esc(t.lookNote)}</p><div class="dr-acts"><button type="button" class="primary" data-demo-reset="now">${esc(t.again)}</button><button type="button" data-dr="look">${esc(t.look)}</button></div>${nextRoundLine({ words: t.nextRound, where: 'result' })}</div>`;
       doc.body.appendChild(box);
       // (a11y-audit A11Y-6: the modal result takes the focus — on "Keep looking", the action that loses nothing: "Play again"
       //  starts a new world, and the APG modal dialog pattern puts the first focus on the least destructive action —
