@@ -14,6 +14,8 @@ import * as G from '../src/frontier/world-goals.mjs';
 import * as W from '../src/frontier/local-play-world-goals.mjs';
 import * as UI from '../../permutation-server/web/frontier/hud/worldgoals.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
+import { nationResearchAddress, researchWorldAddress } from '../../permutation-server/web/frontier/flocalplay-research.mjs';
+import { worldBytes, nationBytes } from './research-fixtures.mjs';
 
 const SEED = new Uint8Array(32).fill(7);
 const SEED_HEX = Buffer.from(SEED).toString('hex');
@@ -274,7 +276,7 @@ test('split: share_amount floor by points among eligible people; operator AI ear
 });
 
 // ------------------------------------------------------------------ the chain reader, over a fake RPC
-function fakeChain({ keeps, citizens = [], bell = 200, seasonId = 11n }) {
+function fakeChain({ keeps, citizens = [], bell = 200, seasonId = 11n, more = A => [] }) {
   const programId = base58(new Uint8Array(32).fill(0x45));
   const A = new FrontierAddresses({ programId, seasonId });
   const accounts = new Map();
@@ -284,6 +286,7 @@ function fakeChain({ keeps, citizens = [], bell = 200, seasonId = 11n }) {
   accounts.set(W.CLOCK_SYSVAR, clock);
   const fr = Buffer.alloc(80); fr.writeUInt16LE(5, 64); accounts.set(A.frontier, fr);
   for (const x of keeps) accounts.set(A.province(x.p, x.q), encodeAccount('Province', { SEASON_ID: seasonId, LAYOUT_VERSION: 2, P: x.p, Q: x.q, RING: x.ring, KEEP: [{ TILE: x.tile, HOLDER: x.holder, SINCE_BELL: x.since, FLAGS: x.heartland ? 1 : 0, CONTENDER: x.contender, TROOPS: x.troops, REQUIRED: 72 }] }, { profile: 2 }));
+  for (const [a, d] of more(A, programId)) accounts.set(a, d);
   const cits = citizens.map(c => ({ pubkey: A.citizen(c.wallet), account: { data: b64(encodeAccount('Citizen', { SEASON_ID: seasonId, LAYOUT_VERSION: 2, WALLET: Array.from(Buffer.from(new Uint8Array(32).fill(c.n))), FACTION: c.nation, JOIN_BELL: c.joinBell }, { profile: 2 })) } }));
   const calls = [];
   const call = async (method, params) => {
@@ -523,4 +526,46 @@ test('page: probeGoals reads <base>/goals/state; a 404 is "absent", a bad answer
   assert.equal((await UI.probeGoals({ fetch: async () => resp(200, answer()) })).read, 'ok');
   assert.deepEqual(await UI.probeGoals({ fetch: async () => resp(200, { ok: true }) }), { read: 'unread', code: 'BadGoals' });
   assert.deepEqual(await UI.probeGoals({ fetch: async () => { throw new Error('x'); } }), { read: 'unread', code: 'network' });
+});
+
+// fix-b3-firsts (loop-play-507 B3, seeded, key-free): four nations learn tech 0 at the SAME bell 158, but the judge's
+// first reading (still inside bell 158) sees only two of them. The chain's world record adds every same-bell learner to
+// the first nations (frontier-abi world_index/research.rs `learn`), so the settled first must name all four. On main
+// the first was settled at the first reading and the two late tie nations never joined it (history [1, 4]).
+test('B3: a same-bell tie read one reading later joins the world first (settled only after its bell closed)', async t => {
+  const dir = await fsp.realpath(await fsp.mkdtemp(path.join(os.tmpdir(), 'wylls-goals-b3-')));
+  t.after(() => fsp.rm(dir, { recursive: true, force: true }));
+  const people = [1, 2, 4, 5].map(n => ({ wallet: wallet(20 + n), n: 20 + n, nation: n, joinBell: 0 }));
+  const research = tie => (A, programId) => [
+    [researchWorldAddress(A.season, programId), worldBytes({ first: { 0: 158 }, firstNations: { 0: tie }, known: { 0: tie } })],
+    ...Array.from({ length: 6 }, (_, f) => [nationResearchAddress(A.season, programId, f), nationBytes(f, { learned: tie & (1 << f) ? { 0: 158 } : {} })]),
+  ];
+  const EARLY = 0b010010, ALL = 0b110110;
+  let chain = fakeChain({ keeps: KEEPS, citizens: people, bell: 158, more: research(EARLY) });
+  const meta = { program: chain.programId, season_id: 11, rpc_url: 'http://127.0.0.1:41999' };
+  const deps = { noTimer: true, call: (...a) => chain.call(...a), fetch: async () => ({ ok: false }) };
+  const g = await W.openWorldGoals({ dir, meta, heraldPort: 41649, rules: W.goalRulesOf({ hold: '20', need: '2', member: '0' }), deps });
+  await g.tick();
+  let a = g.answer();
+  assert.deepEqual(a.research.firsts.map(f => [f.tech, f.bell, f.nations]), [[0, 158, [1, 4]]], 'the world record so far');
+  assert.deepEqual(a.research.history, [], 'bell 158 is still open: another nation may still tie, nothing is settled');
+  // still bell 158: two more nations learn it — the chain's record now names four first nations
+  chain = fakeChain({ keeps: KEEPS, citizens: people, bell: 158, more: research(ALL) });
+  await g.tick();
+  assert.deepEqual(g.answer().research.history, []);
+  // the clock passes bell 158: the first is final and settled with the whole tie
+  chain = fakeChain({ keeps: KEEPS, citizens: people, bell: 159, more: research(ALL) });
+  await g.tick();
+  a = g.answer();
+  assert.deepEqual(a.research.firsts.map(f => f.nations), [[1, 2, 4, 5]]);
+  assert.equal(a.research.history.length, 1);
+  const h = a.research.history[0];
+  assert.deepEqual([h.tech, h.bell, h.nations], [0, 158, [1, 2, 4, 5]], 'the history equals the chain record');
+  assert.deepEqual(h.attest.nations, [1, 2, 4, 5]);
+  assert.deepEqual([...new Set(h.prize.rows.map(r => r.nation))].sort(), [1, 2, 4, 5], 'the prize split covers every tie nation');
+  // settled once: a later reading does not settle it again
+  chain = fakeChain({ keeps: KEEPS, citizens: people, bell: 170, more: research(ALL) });
+  await g.tick();
+  assert.equal(g.answer().research.history.length, 1);
+  g.stop();
 });
