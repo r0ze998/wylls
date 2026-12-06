@@ -15,12 +15,14 @@ import { wideResearchCard, researchSendsNote } from '../../permutation-server/we
 import { readFileSync } from 'node:fs';
 import { researchVillageOf } from '../../permutation-server/web/frontier/controller.mjs';
 import { localActIntentOf } from '../../permutation-server/web/frontier/flocalplay-act.mjs';
-import { localActIntent } from '../src/frontier/local-play-act.mjs';
+import { localActIntent, localActAccountsCheck, localActHoldingAt } from '../src/frontier/local-play-act.mjs';
+import { LOCAL_PLAY_PROGRAM, LOCAL_PLAY_RULESET_HASH } from '../src/frontier/local-play-relay.mjs';
+import { seasonAddresses } from '../../permutation-server/web/frontier/faddr.mjs';
 import * as R from '../../permutation-server/web/frontier/flocalplay-research.mjs';
 import * as J from '../src/frontier/world-research.mjs';
 import { worldIdOf } from '../../permutation-server/web/frontier/map/wide.mjs';
 import { encodeAccount } from '../../permutation-server/web/sdk/frontier/codec.mjs';
-import { encode as toB58 } from '../../permutation-server/web/sdk/base58.mjs';
+import { encode as toB58, decode as require58 } from '../../permutation-server/web/sdk/base58.mjs';
 import { fromHex, utf8 } from '../../permutation-server/web/sdk/bytes.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 import { worldBytes, nationBytes } from './research-fixtures.mjs';
@@ -33,11 +35,11 @@ const V = 3, P = 129n, Q = 0n, SITE = 4;
 const T0 = 1_800_000_000;
 
 /** Synthetic WideHolding bytes (the deployed Holding v2 head under the wide magic and trailer) with a research mask. */
-function wideBytes({ mask = 0, state = 2, sci = { value: 1_000_000n, rate: 5_500n, cap: 2_200_000n } } = {}) {
+function wideBytes({ mask = 0, state = 2, sci = { value: 1_000_000n, rate: 5_500n, cap: 2_200_000n }, season = 5n, owner = new Uint8Array(32).fill(7), site = SITE, at = [P, Q] } = {}) {
   const stores = Array.from({ length: 8 }, (_, i) => ({ VALUE: 100_000n, RATE: BigInt([40, 30, 25, 10, 5, 16, 0, 0][i] * 1000), CAP: 2_000_000n, T0: BigInt(T0), FRAC: 0n }));
   stores[6] = { VALUE: sci.value, RATE: sci.rate, CAP: sci.cap, T0: BigInt(T0), FRAC: 0n };
   stores[5] = { ...stores[5], RATE: 16_500n, CAP: 2_200_000n };
-  const prefix = encodeAccount('Holding', { SEASON_ID: 5n, SITE, GEN: 1, OWNER_CITIZEN: new Uint8Array(32).fill(7), TIER: 1, STATE: state, FACTION: V, ORDER: 2,
+  const prefix = encodeAccount('Holding', { SEASON_ID: season, SITE: site, GEN: 1, OWNER_CITIZEN: owner, TIER: 1, STATE: state, FACTION: V, ORDER: 2,
     STORES: stores, PRODUCTION: stores.map(s => s.RATE), UPKEEP: stores.map(() => 0n) }, { profile: 2 });
   const b = new Uint8Array(WIDE_HOLDING_SIZE);
   b.set(prefix, 0);
@@ -48,7 +50,7 @@ function wideBytes({ mask = 0, state = 2, sci = { value: 1_000_000n, rate: 5_500
   dv.setUint16(TRAILER.FAMILY_VERSION, 1, true);
   b[TRAILER.STATUS] = 1; b[TRAILER.SLOT] = 2;
   b.set(fromHex(WORLD), TRAILER.WORLD);
-  b.set(sortKeyOf(P, Q), TRAILER.SORT_KEY);
+  b.set(sortKeyOf(at[0], at[1]), TRAILER.SORT_KEY);
   dv.setUint16(RESEARCH_MASK_OFFSET, mask, true);
   return b;
 }
@@ -171,4 +173,36 @@ test('the wide screen says the research card sends, beside the read-only notes (
   assert.match(src, /noExecutionNote\(\)\}\$\{researchCard \? researchSendsNote\(\) : ''\}/);
   assert.match(src, /hostCard \|\| actsCard \|\| researchCard \? chip\(L`記録は読み取り専用`/);
   assert.match(src, /\.\.\.\(actsCard \? \[actsCard\] : \[\]\), \.\.\.\(researchCard \? \[researchCard\] : \[\]\), provenance/);
+});
+
+// The relay (src/frontier/local-play-act.mjs step 3) read no village for a WIDE research subject and dereferenced it: a
+// live wide pledge came back 500 LocalPlayUnavailable (fix-wide-research-page, own world 12-06). It now reads the wide
+// holding at its canonical address and checks it is the program's wide record of this Season, coordinate, site and Citizen.
+test('relay step 3: a wide research act reads the wide holding at its canonical address and checks family, place and owner', () => {
+  const pins = { program: LOCAL_PLAY_PROGRAM, seasonId: 11, wallet: WALLET, rulesetHash: LOCAL_PLAY_RULESET_HASH };
+  const A = seasonAddresses(pins.program, '11');
+  const citizenAt = A.of('Citizen', { wallet: WALLET }), OWNER = Uint8Array.from(Buffer.from(require58(citizenAt)));
+  const citizenBytes = () => { const b = new Uint8Array(384), v = new DataView(b.buffer); b.set(Buffer.from('PSF1CITZ'), 0); v.setBigUint64(8, 11n, true); v.setUint16(16, 2, true); b.set(require58(WALLET), 64); b.set(require58(citizenAt).subarray(0, 8), 208); return b; };
+  const citizen = { owner: LOCAL_PLAY_PROGRAM, bytes: citizenBytes() };
+  for (const name of ['ResearchPledge', 'ResearchApply']) {
+    const intent = localActIntent({ name, subject: { wide: { p: '129', q: '0', site: SITE }, nation: V }, fields: name === 'ResearchPledge' ? { tech: 0, amount: 5 } : {} }, { wallet: WALLET });
+    const at = localActHoldingAt(intent, A, pins);
+    assert.equal(at, wideHoldingAddress(A.season, LOCAL_PLAY_PROGRAM, P, Q, SITE), 'the wide holding\'s canonical address is read');
+    const good = { owner: LOCAL_PLAY_PROGRAM, bytes: wideBytes({ season: 11n, owner: OWNER }) };
+    const run = holding => localActAccountsCheck(intent, pins, { citizenAt, holdingAt: at }, [citizen, holding]);
+    assert.doesNotThrow(() => run(good), name);
+    const code = holding => { try { run(holding); return null; } catch (e) { return e.code; } };
+    assert.equal(code(null), 'LocalActHolding', 'absent');
+    assert.equal(code(undefined), 'LocalActHolding', 'not read: refused, never a 500');
+    assert.equal(code({ ...good, owner: WALLET }), 'LocalActHolding', 'another program\'s account');
+    assert.equal(code({ owner: LOCAL_PLAY_PROGRAM, bytes: wideBytes({ season: 12n, owner: OWNER }) }), 'LocalActHolding', 'another Season');
+    assert.equal(code({ owner: LOCAL_PLAY_PROGRAM, bytes: wideBytes({ season: 11n, owner: OWNER, site: SITE + 1 }) }), 'LocalActHolding', 'another site');
+    assert.equal(code({ owner: LOCAL_PLAY_PROGRAM, bytes: wideBytes({ season: 11n, owner: OWNER, at: [130n, 0n] }) }), 'LocalActHolding', 'another coordinate');
+    assert.equal(code({ owner: LOCAL_PLAY_PROGRAM, bytes: wideBytes({ season: 11n, owner: new Uint8Array(32).fill(9) }) }), 'LocalActNotYourVillage', 'another Citizen\'s');
+    const legacy = wideBytes({ season: 11n, owner: OWNER }); legacy.set(utf8('PSF1HOLD'), 0);
+    assert.equal(code({ owner: LOCAL_PLAY_PROGRAM, bytes: legacy }), 'LocalActHolding', 'not the wide family');
+  }
+  // the first home's research act still reads its legacy Holding
+  const home = localActIntent({ name: 'ResearchApply', subject: { holding: { p: 2, q: 0, site: 3 }, nation: V }, fields: {} }, { wallet: WALLET });
+  assert.equal(localActHoldingAt(home, A, pins), A.of('Holding', { p: 2, q: 0, site: 3 }));
 });
