@@ -44,7 +44,7 @@ const num = n => (Number.isFinite(Number(n)) ? fmtNum(Number(n)) : String(n));
  * player's first village (the goal's posting) when the player's own castle rush wins (`own`) and when its castle leader's
  * does (`rival`). MEASURED, not rules — reports/paths-balance-4.md (main 7cab715fa, 9,000 headless games): §B `active`
  * Ember 100 % · 56; §C / idle table: Ember's science, scilazy, eco, explore and dip players lose to Aster's castles at 73
- * (×39 of 40; explore ×36), before science (≈ 91), the marker (≈ 81) or the council (80) can finish. Every other nation
+ * (×40 of 40 since fix-vpr524; explore ×37), before science (≈ 91), the marker (≈ 81) or the council (80) can finish. Every other nation
  * wins some other path ≥ 28 % there. Which nation races it is NOT stored: it is the rule `leaderOf` (demogoal.mjs).
  */
 export const CASTLE_ONLY = Object.freeze({ 4: Object.freeze({ own: 56, rival: 73 }) });
@@ -339,7 +339,7 @@ export const TEXT = {
     // (recs-lp41-43, owner r0ze 2026-12-02 omakase = each question's recommended option; basis reports/research-path-guidance.md)
     // Q-LP41-1 (a) "your best path" before any is begun (the race line itself is the one of Q-LP46-1 (a) below: fix-429 unified
     //  the two PRs' lines into one): the measured fastest (paths-balance §1–2)
-    bestStart: 'Your best path at the start: the flag castles. In test games it is the fastest win for every nation (about 56 turns; Dunmar about 67); science takes about 90.',
+    bestStart: 'Your best path at the start: the flag castles. In test games it is the fastest win for every nation (about 56 turns; Dunmar about 58); science takes about 90.',
     // (Q-I21-1 (b), owner r0ze 2026-12-05 08:55: a nation that wins only by the flag castles in test games — CASTLE_ONLY —
     //  says so before it is chosen and on the card, in place of bestStart; `turn`: the world turn, once the village stands)
     castleOnlyPick: (rival, at) => `Fastest path for this nation: the flag castles. ${rival} races you there: in test games it wins by them about ${at} turns after your first village, before any other path can finish.`,
@@ -622,7 +622,7 @@ export const TEXT = {
     ownDip: (k, need) => `会議 ${k}/${need}`,
     racePathDip: '世界会議',
     raceWhatDip: (k, need) => `続けて選ばれた会議 ${k}/${need}`,
-    bestStart: 'はじめのおすすめの道：旗の城。試験対局では、どの国でもいちばん早く勝てる道です（およそ56ターン、ダンマールはおよそ67）。科学はおよそ90ターンかかります。',
+    bestStart: 'はじめのおすすめの道：旗の城。試験対局では、どの国でもいちばん早く勝てる道です（およそ56ターン、ダンマールはおよそ58）。科学はおよそ90ターンかかります。',
     castleOnlyPick: (rival, at) => `この国のいちばん早い道：旗の城。${rival}も旗の城で競ってきます。試験対局では、最初の村からおよそ${at}ターンで${rival}が旗の城で勝ち、ほかの道はそれまでに間に合いません。`,
     castleOnlyCard: (rival, own, at, turn) => `あなたのいちばん早い道：旗の城（試験対局でおよそ${own}ターン）。${rival}も旗の城で競ってきます。試験対局では、最初の村からおよそ${at}ターン${turn === null ? '' : `（ターン ${turn} ごろ）`}で${rival}が旗の城で勝ち、ほかの道はそれまでに間に合いません。`,
     sciStart: '始め方：書庫を建て（科学 +3/時）、村の科学をここで差し出します。',
@@ -1258,7 +1258,7 @@ export function ownSciJudged(g, at = Number(g?.turn)) {
 /**
  * (recs-lp41-43 Q-LP41-1 (a) + recs-lp45-46 Q-LP46-1 (a), unified by fix-429) The card's body keeps only the "best path at
  * the start" line — the measured fastest (the flag castles: reports/paths-balance.md §1–2, every nation's castle rush wins
- * in about 56 turns, Dunmar's in about 67; science about 90) — while the race line under the header (raceModel/raceLine)
+ * in about 56 turns, Dunmar's in about 58 since fix-vpr524; science about 90) — while the race line under the header (raceModel/raceLine)
  * says "You: nothing started yet". The rival's race and the player's best path once begun are that one line. HTML. Pure.
  */
 export function bestStartRow(m, t = T()) {
