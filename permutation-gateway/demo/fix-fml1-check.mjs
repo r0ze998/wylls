@@ -18,7 +18,8 @@
 import { chromium } from 'playwright-core';
 import { muted } from '../../scripts/browser/muted.mjs';
 import { parseArgs } from 'node:util';
-import { readFile, stat, appendFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
+import { appendFileSync } from 'node:fs';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { TYPES } from './serve.mjs';
 
@@ -27,7 +28,7 @@ const { values: opt } = parseArgs({ options: {
   lang: { type: 'string', default: 'ja,en' }, view: { type: 'string', default: '390x844,667x375,740x360,1440x900' }, shots: { type: 'string' }, log: { type: 'string' },
   measure: { type: 'boolean', default: false },
 } });
-const say = (...a) => { console.log(...a); if (opt.log) appendFile(opt.log, a.join(' ') + '\n').catch(() => {}); };
+const say = (...a) => { console.log(...a); if (opt.log) try { appendFileSync(opt.log, a.join(' ') + '\n'); } catch { /* the log is extra */ } };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const fails = [];
 const check = (ok, what) => { say(`  ${ok ? 'ok  ' : opt.measure ? 'MEAS' : 'FAIL'} ${what}`); if (!ok && !opt.measure) fails.push(what); };
