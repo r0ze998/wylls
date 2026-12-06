@@ -198,11 +198,12 @@ export async function openWorldGoals({ dir, stateDir = dir, meta, heraldPort, pa
       const g = await reader.season();
       const bell = await reader.bell();
       if (bell === null) { error = 'BeforeGenesis'; return; }
-      // (world goal ②, research: judged before the keeps and whatever they say — a world first is settled once)
+      // (world goal ②, research: judged before the keeps and whatever they say — a world first is settled once, after
+      //  its bell has closed: `bell` is the clock read before this reading, so every same-bell tie is in it (B3))
       try {
         const rr = await reader.research();
         if (rr) {
-          const st = researchStep(rstate, rr);
+          const st = researchStep(rstate, rr, { bell });
           let hist = st.state.history;
           if (st.fresh.length) {
             const ops = (await readJson(path.join(dir, 'operators.json')))?.wallets ?? [];
