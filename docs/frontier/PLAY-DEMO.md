@@ -631,7 +631,13 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
   warnings name it ("Your own race goes on: council 1/2.").
 - **In the race line** (§2) the council gives exact facts and never a turn estimate: "Race: Aster (council 1/2) — wins if
   chosen at turn 113 (in 21 turns)"; yours "You: council 1/2, 3 votes (3 needed), next council turn 113 (in 12 turns)"
-  (owner Q-LP49-2 (a), recs-race).
+  (owner Q-LP49-2 (a), recs-race). When your castle rival's favour pays for votes against the nation on that line and
+  the council would spend them on it as the votes stand now, the brackets say so: "You: council 0/2, 3 votes (3 needed;
+  Cinder can vote 2 against), next council turn 123 (this turn)" (owner Q-LP62-1 (b), fix-lp62; loop-play62 s3 read
+  "3 votes (3 needed) … (this turn)" twice and was not chosen: "you 1 vote (−2 against by Cinder)"). The number is the
+  world's own pick (`screens/liveworld.mjs` diploCounter, what the council then spends; at most 2, 20 favour each) and
+  is "can", never taken off the count: the votes can still move before the council, and you can answer it with votes
+  of your own or one more nation.
 - **The other nations.** **Aster favours diplomacy** (`screens/demowin.mjs`): from **50 turns** after the start
   (Q-FDIP-1 (c)) it sends aid every 5 turns, to the nation that likes it least first, and at each council where at
   least one nation votes for it, it buys as many votes for itself as its favour pays (at most 2). Your castle rival
@@ -929,8 +935,8 @@ Code: `permutation-server/web/frontier/app.mjs:5134`–`5138` (the keys), `hud/m
 `app.mjs:3885` (the number in the tooltip), `app.mjs:5114`–`5133` (Escape), `app.mjs:3194`–`3199` (the speaker's name),
 `app.mjs:4243` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3469`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:810` (`syncMotionClass`) and `frontier.css:878`,
-`permutation-gateway/demo/src/goalhud.mjs:2385`–`2460` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2505` (`revealInCard`), `goalhud.mjs:2547` (`resultClosedFocus`), `goalhud.mjs:2553` (`resultKeys`),
+`permutation-gateway/demo/src/goalhud.mjs:2390`–`2465` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2510` (`revealInCard`), `goalhud.mjs:2552` (`resultClosedFocus`), `goalhud.mjs:2558` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:211` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:944`–`953` (the drawer
 write that calls them).
