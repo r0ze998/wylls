@@ -4,18 +4,26 @@
 // web-frontier-living-opening.test.mjs's):
 //   - a training: ONE figure of the unit trained in ONE effect of a few seconds — never a column, never a loop — that
 //     walks up the gate road and goes in at the village's gate, there for its moment and gone; with motion reduced it
-//     stands at the gate for its moment and does not walk; nothing for a nation that is not one of the six;
+//     stands at the gate for its moment and does not walk; nothing for a nation that is not one of the six; it is
+//     painted from its nation's own sheet, as the unit trained, facing the gate;
 //   - the turn's making: a plate a store, each with the store's own picture and the number given — as given, one
 //     after the other —, under the turn's own heading (none without a turn); the building that made a store glints
 //     once as its number comes, and only a building the village's picture has: on the viewer's own, larger picture,
 //     where the village has built it (map/village.mjs); the glint is drawn only with motion full; nothing is carried
 //     anywhere — no particle, no caption, no sound —; the village's own labels make way for the block, once; with
-//     effects off nothing is said of it;
-//   - where a building that makes a store stands: in the village's picture where the map draws it (map/village.mjs
-//     ANNEX_AT, at the village's size and with its flattening; the forge where living/forge.mjs paints it), mirrored
-//     as that picture is, upright under the tilt about the village's middle;
-//   - a building done: the yard's dust and — only where the village's picture has that building — a light from the
-//     yard to it that shines there once; with motion reduced nothing (the page's own caption says it);
+//     effects off nothing is said of it; the block stands over the village's own label pile, where its name plate
+//     stood — its lowest row there, the rows above it, the heading over them for as long as any of them stands, the
+//     plates of a row side by side about the village's middle —, moved only as the page leaves room, there for its
+//     moment; it climbs a little as it comes in full motion and stands still with motion reduced; it is not shown while
+//     its village is out of the picture or the map is covered;
+//   - which building makes a store: the one of the build catalog that produces it (fland.mjs BUILD_ITEMS), the
+//     workshop for the arms an S1 season keeps in the Horses slot (fs1.mjs WORKSHOP), none for a store no building
+//     makes; where it stands: in the village's picture where the map draws it (map/village.mjs ANNEX_AT, at the
+//     village's size and with its flattening; the forge where living/forge.mjs paints it), mirrored as that picture
+//     is, upright under the tilt about the village's middle;
+//   - a building done: a moment after the page's own flash the yard's dust, then — only where the village's picture
+//     has that building — a light from over the yard to it that shines there once; with motion reduced nothing (the
+//     page's own caption says it);
 //   - a caravan's arrival: one line where its road ended, naming what it carried most of (the first of equals) or
 //     only that it arrived; over the village it arrived at where it names one; heard once;
 //   - each piece these moments draw — a training's figure, a building's glint, a building done —, drawn as the
@@ -23,20 +31,25 @@
 //     as it was: it restores as often as it saves — through its seconds, at each motion level, at three distances
 //     the village is drawn at (the page plays these moments only then), on the flat map and the tilted one
 //     (2026-12-06: a `save` or a `restore` taken out of them was noticed by no test).
-// (The file reads living/moments.mjs, whose imports reach modules that name key APIs — fx/rand.mjs, map/tilt.mjs, and
-// the vendored curves the page's seal.mjs loads on demand —: where the key-free CI job leaves it out —
+// (Node has no images: a figure's sheet is at hand only in the one test that stands an image in for Node —
+// `withSheets`, which loads each sheet of the art pack's folder at once and is taken off after. The file reads
+// living/moments.mjs, whose imports reach modules that name key APIs — fx/rand.mjs, map/tilt.mjs, and the vendored
+// curves the page's seal.mjs loads on demand —: where the key-free CI job leaves it out —
 // scripts/ci/node-key-tests.txt lists it —, run it under the guard:
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs --test permutation-gateway/test/web-frontier-living-moments.test.mjs)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RADIUS } from '../../permutation-server/web/map.mjs';
 import { RESOURCE_ORDER } from '../../permutation-server/web/frontier/fi18n.mjs';
+import { BUILD_ITEMS, UNIT_ORDER, WORKSHOP } from '../../permutation-server/web/frontier/fland.mjs';
+import { forceArtPack } from '../../permutation-server/web/frontier/art/pack.mjs';
 import { RESOURCE_ICON, resourceIcon } from '../../permutation-server/web/frontier/hud/icons.mjs';
 import { villagePlace } from '../../permutation-server/web/frontier/map/plates.mjs';
 import { ANNEX_AT, VILLAGE, VILLAGE_PALETTE, setWorkshopPlace } from '../../permutation-server/web/frontier/map/village.mjs';
+import { MINI_KINDS, preloadMinis } from '../../permutation-server/web/frontier/people/minis.mjs';
 import { FORGE_PLACE, forgeAt } from '../../permutation-server/web/frontier/living/forge.mjs';
-import { chipWidth } from '../../permutation-server/web/frontier/living/room.mjs';
-import { LEDGER, MAKER_OF, RAISED, TRAIN_ENTRY, gateOf, ledgerWords, makerSpot, playArrival, playLedger, playRaised, playTraining, trainEntryAt } from '../../permutation-server/web/frontier/living/moments.mjs';
+import { blockSlots, chipWidth } from '../../permutation-server/web/frontier/living/room.mjs';
+import { LEDGER, MAKER_OF, RAISED, TRAIN_ENTRY, gateOf, ledgerBase, ledgerWords, makerSpot, playArrival, playLedger, playRaised, playTraining, trainEntryAt } from '../../permutation-server/web/frontier/living/moments.mjs';
 import { given, lent } from './living-context-fixtures.mjs';
 
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
@@ -80,10 +93,29 @@ function recorder() {
   });
 }
 const ops = (g, op) => g.calls.filter(c => c.op === op);
-/** A document that keeps the elements made of it (enough for the plates of the effects' HUD layer: fx/effects.mjs node). */
+/**
+ * The figures' painter with its sheets at hand, as in a browser once they have loaded (Node has no images): while `fn`
+ * runs, an image stand-in takes each sheet people/minis.mjs asks for and has it loaded at once, of the layout's own
+ * size (six columns, a row a kind: cells of 160 px at @1x, of 320 at @2x). The sheets asked for are the art pack's
+ * folder's — art/pack.mjs's switch held on —, so the ones loaded here are none of those the rest of this file asks
+ * for (the switch is off there, and there is no image to load them with). The stand-in is taken off, and the switch
+ * given back to the season, after.
+ */
+function withSheets(fn) {
+  const had = Object.hasOwn(globalThis, 'Image'), was = globalThis.Image;
+  globalThis.Image = class {
+    set src(v) { this.url = v; const cell = v.includes('/@2x/') ? 320 : 160; this.width = cell * 6; this.height = cell * MINI_KINDS.length; this.onload?.(); }
+    get src() { return this.url; }
+  };
+  forceArtPack(true);
+  try { for (let f = 0; f < 6; f++) preloadMinis(f); return fn(); } finally { forceArtPack(null); if (had) globalThis.Image = was; else delete globalThis.Image; }
+}
+/** What was drawn of the sheets: each figure's nation (its sheet's: art/units/…/units_<nation>.webp), its kind (its cell's row) and its cell's column (the facing and the step). */
+const sheetFigures = g => ops(g, 'drawImage').filter(c => typeof c.a[0]?.src === 'string').map(({ a: [img, sx, sy] }) => ({ nation: Number(img.src.match(/units_(\d+)\.webp$/)?.[1]), kind: MINI_KINDS[sy / (img.width / 6)], col: sx / (img.width / 6) }));
+/** A document that keeps the elements made of it (enough for the plates of the effects' HUD layer: fx/effects.mjs node, and the variables set on them, setVars). */
 const doc = {
   createElement(tag) {
-    return { tag, className: '', textContent: '', dataset: {}, style: {}, children: [], html: null,
+    return { tag, className: '', textContent: '', dataset: {}, style: { setProperty(k, v) { this[k] = v; } }, children: [], html: null,
       append(...c) { this.children.push(...c); }, insertAdjacentHTML(at, html) { this.html = html; }, get firstElementChild() { return null; } };
   },
 };
@@ -127,6 +159,23 @@ test('a training: one effect of a few seconds — never a loop —, one figure i
   // every one of the six nations has its figure — the first of them too (a check of `> 0` for `>= 0` passed until
   // 2026-12-06: no test trained nation 0)
   for (const faction of [0, 1, 2, 3, 4, 5]) { const one = engineOf(); assert.ok(playTraining(one, { tile: HOME, unit: 2, faction }), `nation ${faction}`); assert.equal(one.added.length, 1, `nation ${faction}`); }
+  // whose and which the figure is: painted from its nation's own sheet, as the unit the record trained (fland.mjs
+  // UNIT_ORDER, the rules' order of the units), facing the gate (the first column: facing right, standing with motion
+  // reduced) — with its sheets at hand, as in a browser once they have loaded. (Until 2026-12-06 no test had a sheet at
+  // hand: a figure painted from nation 0's sheet whatever the record's nation passed)
+  for (const [faction, unit] of [[3, 2], [5, 0], [1, 5], [0, 4]]) {
+    const one = engineOf();
+    playTraining(one, { tile: HOME, unit, faction });
+    const drawn = withSheets(() => { const g = recorder(); one.added[0].draw(g, { mode: 'reduced', k: 0.5, t: 1.2, zoom: OPENS }); return sheetFigures(g); });
+    assert.deepEqual(drawn, [{ nation: faction, kind: UNIT_ORDER[unit].toLowerCase(), col: 0 }], `nation ${faction}, unit ${unit}`);
+  }
+  // and it walks: in full motion, over its way up the road, the two steps of its sheet's walk (columns 1 and 2, facing
+  // right); with motion reduced it stands, at every moment (column 0). (2026-12-06: until then a figure that went up
+  // the road without a step passed)
+  const walker = engineOf();
+  playTraining(walker, { tile: HOME, unit: 0, faction: 1 });
+  const cols = mode => withSheets(() => [...new Set(Array.from({ length: 11 }, (_, i) => { const g = recorder(), k = (i / 10) * TRAIN_ENTRY.walk; walker.added[0].draw(g, { mode, k, t: k * TRAIN_ENTRY.dur, zoom: OPENS }); return sheetFigures(g).map(f => f.col); }).flat())].sort());
+  assert.deepEqual([cols('full'), cols('reduced')], [[1, 2], [0]]);
 });
 
 test('the trained figure walks up the gate road and goes in at the village\'s gate, there for its moment and gone; with motion reduced it stands at the gate and does not walk', () => {
@@ -183,6 +232,13 @@ test('where what a village makes is made: the building that makes it, where the 
       assert.ok(Math.hypot(s.x - (middleOf(u).x + flipOf(u) * ANNEX_AT[6][0] * (VILLAGE.ring[tier] / 0.78) * RADIUS * villagePlace(u).scale), s.y - (middleOf(u).y + ANNEX_AT[6][1] * (VILLAGE.ring[tier] / 0.78) * VILLAGE_PALETTE.F * RADIUS * villagePlace(u).scale)) > 1, `and not where the table put it: ${at}`);
     }
   } finally { setWorkshopPlace(null); }
+  // which building makes each store: the one of the build catalog that produces it (fland.mjs BUILD_ITEMS, items 0–5,
+  // whose index is that of the village's picture's addition for it: map/village.mjs ANNEX_AT), and the workshop — the
+  // seventh, where map/board.mjs buildingsOf counts it and the picture draws the forge — for the arms an S1 season keeps
+  // in the Horses slot (fs1.mjs WORKSHOP); none for a store no building makes. (Until 2026-12-06 only the forge's was
+  // held: the six others could be swapped among themselves, and no test said so)
+  const makes = RESOURCE_ORDER.map(r => (r === WORKSHOP.resource ? 6 : BUILD_ITEMS.find(b => b.resource === r && b.perHour > 0)?.item));
+  assert.deepEqual({ ...MAKER_OF }, Object.fromEntries(makes.flatMap((m, i) => (m === undefined ? [] : [[i, m]]))));
   assert.equal(MAKER_OF[RESOURCE_ORDER.indexOf('Horses')], 6, 'arms are made at the forge');
   for (const [what, u, i, b] of [
     ['not built', HOME, 0, [0, 1, 1, 1, 1, 1, 1]],
@@ -262,7 +318,77 @@ test('the turn\'s making says nothing without its lines, its village or an engin
   assert.deepEqual(off.hushed, [], 'effects off: nothing makes way');
 });
 
-test('a building done: the yard\'s dust and — only where the village\'s picture has that building — a light from the yard to it that shines there; with motion reduced nothing', () => {
+// (2026-12-06: until then no test stood a plate of the block anywhere — they were made, and never placed: a block that
+// climbed with motion reduced and stood still in full motion passed, as did one standing anywhere, one whose heading
+// went before its last plate, and one shown while its village was out of the picture or the map was covered)
+test('the turn\'s making, where it stands: over the village\'s own label pile — its lowest row where the village\'s name plate stood, the rows above it, the heading over them while any of them stands, the plates of a row side by side about the village\'s middle —, moved only as the page leaves room; there for its moment; it climbs a little as it comes in full motion and stands still with motion reduced; not shown while its village is out of the picture or the map is covered', () => {
+  const lines = [...LINES, { store: 1, resource: 'Wood', n: 7 }], e = engineOf();
+  playLedger(e, lines, { u: HOME, turn: 44 });
+  const [head, ...plates] = e.added.filter(a => a.name === 'living:made'), { pitch } = ledgerWords(lines), last = plates[plates.length - 1];
+  assert.deepEqual(blockSlots(lines.length).map(s => [s.col, s.row]), [[-0.5, 0], [0.5, 0], [-0.5, 1], [0.5, 1]], 'four numbers: two rows of two');
+  assert.ok(head.delay < plates[0].delay && near(head.delay + head.dur, last.delay + last.dur), 'the heading comes first and goes with the last plate');
+  // one frame of a plate, as the effects engine gives it (fx/engine.mjs stateOf): the map's box in the page (`stage`),
+  // the village's middle as it is seen there (`anchor`), the village's label pile (`pileRise`), and what the page
+  // leaves free (fx/safe.mjs: `covered`, and `place`, which here moves a plate a little)
+  const STAGE = Object.freeze({ left: 100, top: 50, width: 1200, height: 800 }), IN = Object.freeze({ x: 700, y: 400 });
+  const frame = (spec, { el = spec.dom.make(doc), A = IN, t = 1, mode = 'reduced', covered = false, pile = 80, zoom = OPENS } = {}) => {
+    const anchored = [], piles = [], asked = [];
+    spec.dom.update(el, { t, dur: spec.dur, mode, zoom, stage: STAGE,
+      anchor: (x, y) => { anchored.push({ x, y }); return A; },
+      pileRise: at => { piles.push(at); return pile; },
+      free: { covered, place: (x, y, w, h) => { asked.push({ x, y, w, h }); return { x: x + 3, y: y - 5 }; } } });
+    return { el, anchored, piles, asked, at: asked[0], vars: el.style };
+  };
+  // of the village it speaks of: its middle, and the label pile of its own place
+  for (const spec of [head, ...plates]) assert.deepEqual((({ anchored, piles }) => ({ anchored, piles }))(frame(spec)), { anchored: [middleOf(HOME)], piles: [{ p: 1, q: 0, tile: 7 }] });
+  // the lowest row where the village's name plate stood (ledgerBase of the pile), the other a row above it, the
+  // plates of a row a pitch apart about the village's middle; the heading over the top row, in the middle
+  const base = IN.y - ledgerBase(80, OPENS), [a, b, c, d] = plates.map(p => frame(p).at), h = frame(head).at;
+  assert.deepEqual([[a.x, a.y], [b.x, b.y], [c.x, c.y], [d.x, d.y], [h.x, h.y]], [[IN.x - pitch / 2, base - LEDGER.row], [IN.x + pitch / 2, base - LEDGER.row], [IN.x - pitch / 2, base], [IN.x + pitch / 2, base], [IN.x, base - 2 * LEDGER.row]]);
+  // the higher the pile, the higher the block, by as much; with none — the map does not say it —, over the roofs,
+  // the higher as the map draws them larger
+  assert.equal(frame(plates[2], { pile: 120 }).at.y, c.y - 40);
+  const roofs = zoom => frame(plates[2], { pile: null, zoom }).at.y;
+  assert.ok(roofs(2) < roofs(OPENS) && roofs(OPENS) < IN.y);
+  // a village whose place is not whole has no pile to ask (its plates stand over its roofs), and nothing makes way
+  const e2 = engineOf();
+  playLedger(e2, LINES, { u: { ...HOME, idx: undefined }, turn: 44 });
+  assert.deepEqual([frame(e2.added[1]).piles, frame(e2.added[1]).at.y, e2.hushed], [[], IN.y - ledgerBase(null, OPENS), []]);
+  // moved only as the page leaves room: it stands where the page put it, and asks room as large as its plate — as its
+  // words make it before the page has laid it out
+  const f = frame(plates[0]);
+  assert.ok(near(parseFloat(f.vars['--fx-x']), a.x + 3, 0.051) && near(parseFloat(f.vars['--fx-y']), a.y - 5, 0.051), 'where the page put it');
+  assert.ok([f.vars['--fx-x'], f.vars['--fx-y']].every(v => /^-?\d+(\.\d+)?px$/.test(v)), 'in px');
+  assert.ok(f.at.w === chipWidth('+12') && f.at.h > 0, 'before the page has laid it out');
+  const laid = plates[0].dom.make(doc);
+  Object.assign(laid.plate, { offsetWidth: 64, offsetHeight: 22 });
+  assert.deepEqual((({ w, h: high }) => [w, high])(frame(plates[0], { el: laid }).at), [64, 22], 'laid out: its own size');
+  // there for its moment, at either motion level: whole in the middle of it, gone at its end
+  for (const mode of ['full', 'reduced']) assert.deepEqual([1, LEDGER.dur].map(t => Number(frame(plates[0], { mode, t }).vars['--fx-o'])), [1, 0], `${mode}: there for its moment`);
+  // motion reduced: every plate stands still where it stands, at its own size
+  for (const spec of [head, ...plates]) {
+    const seen = [0.1, 0.5, 1, 2, 2.6].map(t => { const g = frame(spec, { t }); return [g.at, g.vars['--fx-x'], g.vars['--fx-y'], Number(g.vars['--fx-s']), Number(g.vars['--fx-po'])]; });
+    for (const s of seen) assert.deepEqual(s, seen[0], 'motion reduced: it stands still');
+    assert.deepEqual(seen[0].slice(3), [1, 1], 'motion reduced: it does not grow');
+  }
+  // full motion: it comes where it stands with motion reduced and climbs, as far as the block climbs, and stands there;
+  // larger as it comes, its own size soon after
+  const y = t => frame(plates[0], { t, mode: 'full' }).at.y, grow = t => Number(frame(plates[0], { t, mode: 'full' }).vars['--fx-s']);
+  assert.ok(near(y(0), a.y) && y(0.5) < y(0), 'full motion: it climbs');
+  assert.ok(near(y(LEDGER.dur * 0.7), a.y - LEDGER.rise) && near(y(LEDGER.dur), a.y - LEDGER.rise), 'full motion: as far as the block climbs, and stands there');
+  assert.ok(grow(0) > 1 && grow(1) === 1, 'full motion: larger as it comes');
+  // not shown while its village is out of the picture — on any side — or the map is covered; no room is asked for it
+  // then, and it is shown again once its village is back in sight
+  for (const [what, A, covered] of [['left of the picture', { x: STAGE.left - 40, y: IN.y }], ['right of it', { x: STAGE.left + STAGE.width + 40, y: IN.y }], ['above it', { x: IN.x, y: STAGE.top - 40 }], ['below it', { x: IN.x, y: STAGE.top + STAGE.height + 40 }], ['the map covered', IN, true]]) {
+    const el = plates[0].dom.make(doc);
+    assert.equal(frame(plates[0], { el }).el.hidden, false, `${what}: shown while it is in sight`);
+    const out = frame(plates[0], { el, A, covered });
+    assert.deepEqual([out.el.hidden, Number(out.vars['--fx-o']), out.asked], [true, 0, []], `${what}: not shown`);
+    assert.equal(frame(plates[0], { el }).el.hidden, false, `${what}: shown again once it is back`);
+  }
+});
+
+test('a building done: a moment after the page\'s own flash the yard\'s dust, then — only where the village\'s picture has that building — a light from over the yard to it that shines there; with motion reduced nothing', () => {
   const plot = { x: 300, y: 200, s: 26 }, spot = { x: 340, y: 170, at: 'building' };
   for (const [what, to] of [['to the building', spot], ['a building the picture does not have', { ...spot, at: 'village' }], ['no spot', null]]) {
     const e = engineOf();
@@ -283,9 +409,20 @@ test('a building done: the yard\'s dust and — only where the village\'s pictur
       if (i === 45) shine = ops(g, 'arc');
     }
     assert.ok(dust > 0, `${what}: the yard's dust`);
+    // first nothing (the page's own flash is there), then the dust alone, and only then the light (2026-12-06: until
+    // then a dust and a light drawn out of their times passed, and so did a light from anywhere)
+    const seen = k => { const g = recorder(); spec.draw(g, { mode: 'full', k, px: 1 }); return [ops(g, 'ellipse').length > 0, ops(g, 'arc').length > 0]; };
+    assert.deepEqual([seen(RAISED.dust[0] / 2), seen((RAISED.dust[0] + RAISED.fly[0]) / 2)], [[false, false], [true, false]], `${what}: nothing at first, then the dust alone`);
     if (to?.at === 'building') {
       assert.ok(light > 0, 'the light');
       assert.ok(shine.length > 0 && near(shine[0].a[0], spot.x) && near(shine[0].a[1], spot.y - RADIUS * 0.34), 'it shines over the building');
+      // its way: it leaves from over the yard — over its middle, within the scaffold's height — and comes to where it
+      // shines
+      const head = k => { const g = recorder(); spec.draw(g, { mode: 'full', k, px: 1 }); return ops(g, 'arc')[0]?.a; };
+      const way = q => RAISED.fly[0] + (RAISED.fly[1] - RAISED.fly[0]) * q;
+      const [x0, y0] = head(way(0.01)), [x1, y1] = head(way(0.99));
+      assert.ok(near(x0, plot.x, 0.01) && y0 < plot.y && y0 > plot.y - plot.s, 'it leaves from over the yard');
+      assert.ok(near(x1, spot.x, 0.01) && near(y1, spot.y - RADIUS * 0.34, 0.01), 'and comes to where it shines');
     } else assert.equal(light, 0, `${what}: no light goes anywhere`);
     assert.deepEqual(e.played, [], what);
     assert.deepEqual(e.emitted, [], what);
