@@ -163,6 +163,8 @@ const entry = o => ({ id: 0n, faction: 0, unit: 0, tile: 0, state: 0, troops: 0,
 const mirror = o => ({ state: 0, faction: 6, order: 0, tier: 0, gen: 0, garrison: 0, pend0Bell: NO_BELL, pend0Delta: 0, pend1Bell: NO_BELL, pend1Delta: 0, wallsCommitted: 0, wallItem0Bell: NO_BELL, wallItem0Delta: 0, wallItem1Bell: NO_BELL, wallItem1Delta: 0, shieldUntilBell: 0, ...o });
 const FREE_TRANSIT = Object.freeze({ state: 0, unit: 0, faction: 0, originTile: 0, originP: 0, originQ: 0, hostId: 0n, departBell: 0, arriveBell: 0, departTs: 0, depMass: 0, marchStamina: 0, dealtBps: 0, troopsAfter: 0, staminaAfter: 0, readyBellOff: 0, sealRoot: '00'.repeat(32), tip: 0n, flags: 0, destP: 0, destQ: 0 });
 const FREE_QUEUE = Object.freeze({ doneAt: 0, kind: 0, arg: 0, delta: 0 });
+/** A queue item as the Holding record holds it: the sample world's own extras (slice 2's `also`, the lift a building gives its neighbours) stay off the wire — W.encode refuses unknown fields (hotfix-511). */
+const queueItem = ({ doneAt, kind, arg, delta }) => ({ doneAt, kind, arg, delta });
 /** `bell_from` (prog/citizen.rs:728-731): the first bell at or after `t`. */
 const bellFrom = t => Math.floor((Math.max(0, t - GENESIS_TS) + 599) / 600);
 /** The fixture roster's tag of a held site (world.mjs `rosterBytes`): the neighbours are people of the roster. */
@@ -2081,7 +2083,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   function holdingBytes(H) {
     return W.encode('Holding', { flags: H.flags ?? 0, p: H.p, q: H.q, site: H.site, gen: H.gen, tile: H.tile, state: H.state, ownerCitizen: fromBase58(viewer.citizen), faction: H.faction, order: H.order, tier: H.tier, ticketBell: H.ticketBell,
       foundedTs: H.foundedTs, foundedDay: H.foundedDay, hostSeq: H.hostSeq, lastOwnerAction: Math.floor(H.lastOwnerAction), shieldUntil: H.shieldUntil,
-      stores: H.stores.map(s => ({ ...s, t0: Math.floor(s.t0) })), production: H.production, upkeep: H.upkeep, queue: H.queue.map(q => q ?? FREE_QUEUE), walls: H.walls, wallsCommittedBefore: Math.floor(H.wallsCommittedBefore),
+      stores: H.stores.map(s => ({ ...s, t0: Math.floor(s.t0) })), production: H.production, upkeep: H.upkeep, queue: H.queue.map(q => (q ? queueItem(q) : FREE_QUEUE)), walls: H.walls, wallsCommittedBefore: Math.floor(H.wallsCommittedBefore),
       foodShortfall: H.foodShortfall, reserve: H.reserve, transit: H.transit.map(x => x ?? FREE_TRANSIT), ...(H.explore ? { explore: H.explore } : {}), escrow: H.escrow, finalTs: H.finalTs, poolOwed: H.poolOwed });
   }
   function me() {
