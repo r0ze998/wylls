@@ -16,8 +16,9 @@ import { paintBuildingTile } from '../../../../permutation-server/web/frontier/m
 import { paintBanner } from '../../../../permutation-server/web/frontier/map/protoland.mjs';
 import { standing } from '../../../../permutation-server/web/frontier/map/tilt.mjs';
 import { paintToken } from '../../../../permutation-server/web/frontier/people/units.mjs';
-import { tileHex, hexDistance } from '../../../../permutation-server/web/frontier/fgeo.mjs';
-import { project, RADIUS } from '../../../../permutation-server/web/map.mjs';
+import { tileHex, ringOf, locate, ringProvinces, wedgeOf, PROVINCE_TILES } from '../../../../permutation-server/web/frontier/fgeo.mjs';
+import { project, hexPoints, RADIUS } from '../../../../permutation-server/web/map.mjs';
+import { NATION_LAND } from '../../../../permutation-server/web/frontier/palette.mjs';
 import { DURATION, EDIT, SCRIPT_ID, SHOTS, editDuration, frameAt, hexLine, scriptId, wantsDirector } from './script.mjs';
 
 const CSS = `
@@ -46,7 +47,15 @@ body.wylls-trailer .map-tools,
 body.wylls-trailer .sample-reset,
 body.wylls-trailer .strip-r,
 body.wylls-trailer .lens,
-body.wylls-trailer .lens-toggle { display: none !important; }
+body.wylls-trailer .lens-toggle,
+body.wylls-trailer .toast,
+body.wylls-trailer .tx,
+body.wylls-trailer .demo-castle,
+body.wylls-trailer .demo-caravan,
+body.wylls-trailer #attn-pill,
+body.wylls-trailer #prov-strip,
+body.wylls-trailer #search-btn,
+body.wylls-trailer #map-search { display: none !important; }
 body.wylls-trailer { background: #0e1612; }
 `;
 
@@ -62,6 +71,11 @@ function installCss(doc) {
 
 function hideHud(doc) {
   doc.body.classList.add('wylls-trailer');
+  // A joined nation posts a "sent" chip (a check in a ring) into the feed, and the goal
+  // paints castle pennants on the map. Both are information a first viewing cannot read.
+  for (const el of doc.querySelectorAll('.toast, .tx, #feed, #feed-say, #attn-pill, #demo-castles, .demo-castle, .demo-caravan, #topbar, #rail, #panel, #prov-strip, nav.tabs')) {
+    el.style.setProperty('display', 'none', 'important');
+  }
 }
 
 /** The map, once it has drawn. FrontierMap is not published; the first draw is. */
@@ -143,22 +157,57 @@ function buildingSpots(map, home) {
   return picked.map((t, i) => ({ x: t.x, y: t.y, kind: kinds[i % kinds.length], level: 1 + (i % 3) }));
 }
 
-/** Keep the castle and the march in sight: the live survey stays, with these hexes opened. Trailer only. */
-function openSight(map, hexes) {
+/** Open the whole demo map (rings 0–2) so every nation's land, including the purple wedge, is painted. Trailer only. */
+function openSight(map) {
   const src = map.source?.();
   const sv = src?.survey;
   if (!sv || sv.showAll || sv.__trailerSight) return;
   const base = sv.levelAt.bind(sv);
-  sv.levelAt = (q, r) => (hexes.some(h => hexDistance(q, r, h.q, h.r) <= 2) ? 3 : base(q, r));
+  const seen = (q, r) => {
+    try { const at = locate(q, r); if (at && ringOf(at.p, at.q) <= 2) return true; } catch { /* off the grid */ }
+    return false;
+  };
+  sv.levelAt = (q, r) => (seen(q, r) ? 3 : base(q, r));
   if (typeof sv.levelOf === 'function') {
     const levelOf = sv.levelOf.bind(sv);
-    sv.levelOf = (p, q, idx) => {
-      const h = tileHex(p, q, idx);
-      return h && hexes.some(c => hexDistance(h.q, h.r, c.q, c.r) <= 2) ? 3 : levelOf(p, q, idx);
-    };
+    sv.levelOf = (p, q, idx) => (ringOf(p, q) <= 2 ? 3 : levelOf(p, q, idx));
   }
   sv.__trailerSight = true;
   map.invalidate?.();
+}
+
+/** One coloured land per province of rings 1–2, in that wedge's nation colour. Nation 3 is purple. */
+function landsOf() {
+  const lands = [];
+  for (let d = 1; d <= 2; d++) {
+    for (const pr of ringProvinces(d)) {
+      const nation = wedgeOf(pr.p, pr.q);
+      if (nation === null || nation === undefined) continue;
+      const pts = [];
+      for (let i = 0; i < PROVINCE_TILES; i++) {
+        const h = tileHex(pr.p, pr.q, i);
+        if (!h) continue;
+        pts.push(project(h.q, h.r));
+      }
+      lands.push({ key: `${pr.p},${pr.q}`, nation, pts });
+    }
+  }
+  return lands;
+}
+
+function fillLand(ctx, pts, nation, alpha) {
+  const colour = NATION_LAND[nation] ?? '#8a8f86';
+  ctx.save();
+  ctx.globalCompositeOperation = 'soft-light';
+  ctx.globalAlpha = Math.min(1, alpha * 2.1);
+  ctx.fillStyle = colour;
+  ctx.beginPath();
+  for (const p of pts) hexPoints(p.x, p.y, 0).forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+  ctx.fill();
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = alpha;
+  ctx.fill();
+  ctx.restore();
 }
 
 /** The enemy village sprite nearest the castle tile, after the camera has drawn that ground. */
@@ -182,9 +231,27 @@ function worldOf(map, home, castle, attacker, defender) {
   const reliefHex = [];
   for (let i = 4; i >= 0; i--) reliefHex.push({ q: last.q + dq * i, r: last.r + dr * i });
   const relief = reliefHex.map(h => project(h.q, h.r));
+  const castleKey = `${castle.p ?? ''},${castle.pq ?? ''}`;
+  const lands = landsOf().map(land => {
+    let sx = 0, sy = 0;
+    for (const p of land.pts) { sx += p.x; sy += p.y; }
+    const cx = sx / land.pts.length, cy = sy / land.pts.length;
+    return { ...land, d: Math.hypot(cx - castle.x, cy - castle.y) };
+  });
+  lands.filter(l => l.nation === defender).sort((a, b) => a.d - b.d).forEach((l, i) => { l.rank = l.key === castleKey ? 0 : i; });
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const land of lands) for (const p of land.pts) {
+    if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+  }
+  const span = Math.max(maxX - minX, maxY - minY, 1);
+  // Fill the frame with the six wedges. A smaller zoom leaves them as a speck on the parchment;
+  // the tilt sits the land high, so the centre is biased down a little.
+  const overview = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 + span * 0.04, zoom: Math.max(0.38, Math.min(0.52, 1680 / span)) };
   return {
     home, castle, path: path.length > 1 ? path : [home, castle], relief: relief.length > 1 ? relief : [castle, castle],
     attacker, defender, buildings: buildingSpots(map, home), sight: line,
+    lands, castleKey, overview,
   };
 }
 
@@ -263,17 +330,30 @@ export function startDirector({ FS, search = globalThis.location?.search ?? '', 
         if (!(api._castleD > 0) || dTown >= api._castleD * 0.72) castle = planted;
       }
       const world = worldOf(map, home, castle, player, defender);
-      openSight(map, world.sight);
+      openSight(map);
       map.cam.userMoved = true;
       map.arrivalEase = () => { map.arrivalWant = null; };
       try { map.setPiece(true); } catch { /* labels stay if the map has no set piece */ }
       let latest = frameAt(0, world);
       let shook = false, lastDust = -1;
       const up = (x, y) => map.standAt?.(x, y) ?? null;
-      const drawGround = (ctx, s) => {
-        const zoom = s?.zoom ?? map.cam?.drawn?.zoom ?? 1;
+      const paintLands = ctx => {
+        const hold = latest.hold ?? 0;
+        const spread = latest.spread ?? 0;
+        for (const land of world.lands ?? []) {
+          let taken = 0;
+          if (land.nation === world.defender) taken = land.key === world.castleKey ? hold : Math.max(0, spread - (land.rank ?? 1) * 0.33);
+          if (taken > 0.03 && taken < 0.97) {
+            fillLand(ctx, land.pts, land.nation, 0.52 * (1 - taken));
+            fillLand(ctx, land.pts, world.attacker, 0.52 * taken);
+          } else {
+            const nation = taken >= 0.5 ? world.attacker : land.nation;
+            fillLand(ctx, land.pts, nation, nation === 3 ? 0.56 : 0.44);
+          }
+        }
+      };
+      const drawGround = (ctx) => {
         for (const b of latest.buildings) paintBuildingTile(ctx, b.x, b.y, RADIUS, { kind: b.kind, level: b.level, faction: player, own: true });
-        void zoom;
       };
       const drawTop = (ctx, s) => {
         const zoom = s?.zoom ?? map.cam?.drawn?.zoom ?? 1;
@@ -282,16 +362,56 @@ export function startDirector({ FS, search = globalThis.location?.search ?? '', 
           if (!(tok.alpha > 0.05)) continue;
           ctx.save();
           ctx.globalAlpha = tok.alpha;
-          paintToken(ctx, tok, { s: 34, k: 1 / zoom, t: time, label: false, up });
+          if (tok.down) ctx.translate(0, 8);
+          paintToken(ctx, { ...tok, pennon: false, own: false }, { s: tok.down ? 30 : 44, k: 1 / zoom, t: time, label: false, up });
           ctx.restore();
         }
         const b = latest.banner;
         // Above the village's own pennant, so the fall and the new colour are the standard that reads.
         if (b) {
           const x = b.x, y = b.y - RADIUS * 0.35;
-          standing(ctx, up(x, y), x, y, () => paintBanner(ctx, x, y, { u: RADIUS * 1.55, zoom, nation: b.nation, mine: b.mine, fall: b.fall, rise: b.rise, firm: b.fall < 0.2 }));
+          standing(ctx, up(x, y), x, y, () => paintBanner(ctx, x, y, { u: RADIUS * 1.7, zoom, nation: b.nation, mine: b.mine, fall: b.fall, rise: b.rise, firm: b.fall < 0.2 }));
+        }
+        if (latest.fire) {
+          ctx.save();
+          for (let i = 0; i < 6; i++) {
+            const x = world.castle.x + (i - 2.5) * 16, y = world.castle.y - 6 + (i % 2) * 10;
+            ctx.globalAlpha = 0.55;
+            ctx.fillStyle = i % 2 ? '#f19232' : '#cc303b';
+            ctx.beginPath();
+            ctx.ellipse(x, y, 7, 16 + (i % 3) * 4, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+        if (latest.dust) {
+          ctx.save();
+          const n = 7;
+          for (let i = 0; i < n; i++) {
+            const a = time * 6 + i;
+            ctx.globalAlpha = 0.35;
+            ctx.fillStyle = i % 2 ? '#f4efe0' : '#e7d7a8';
+            ctx.beginPath();
+            ctx.arc(world.castle.x + Math.cos(a) * (18 + i * 6), world.castle.y + Math.sin(a) * (10 + i * 4), 8 + (i % 3) * 3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
         }
       };
+      const stampLands = () => {
+        const gcv = map.ground || map.canvas;
+        const ctx = gcv?.getContext?.('2d');
+        if (!ctx) return;
+        const v = map.groundView?.() ?? map.cam.drawn;
+        const sz = map.groundSize?.() ?? map.size();
+        const dpr = map.groundRatio?.() ?? map.dpr?.() ?? 1;
+        ctx.save();
+        ctx.setTransform(dpr * v.zoom, 0, 0, dpr * v.zoom, dpr * (sz.width / 2 - v.x * v.zoom), dpr * (sz.height / 2 - v.y * v.zoom));
+        paintLands(ctx);
+        ctx.restore();
+      };
+      const origDraw = map.draw.bind(map);
+      map.draw = now => { origDraw(now); stampLands(); };
       fx.add({ layer: 'ground', dur: 1e6, mode: 'full', name: 'trailer-ground', seed: 'trailer-ground', draw: drawGround });
       fx.add({ layer: 'top', dur: 1e6, mode: 'full', name: 'trailer-top', seed: 'trailer-top', draw: drawTop });
       const place = () => {
@@ -300,7 +420,7 @@ export function startDirector({ FS, search = globalThis.location?.search ?? '', 
         map.arrivalWant = null;
         map.reachFly = null;
         map.landingFly = null;
-        openSight(map, world.sight);
+        openSight(map);
       };
       place();
       hideHud(doc);
@@ -352,6 +472,8 @@ export function startDirector({ FS, search = globalThis.location?.search ?? '', 
         if (latest.shake && !shook) { shook = true; try { fx.shake(5, 220, { seed: 24 }); } catch { /* no shake */ } }
         if (!latest.shake) shook = false;
         place();
+        hideHud(doc);
+        try { map.wordsShown = 0; map.pieces = Math.max(map.pieces ?? 0, 1); } catch { /* no label gate */ }
         try { map.draw(virt); } catch { /* canvas not ready */ }
         try { fx.frame?.(); } catch { /* top canvas not mounted */ }
       };

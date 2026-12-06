@@ -148,17 +148,17 @@ frontier/index.html?director=castle-storm&nation=0&hold=1
 on the first frame until `window.__wyllsDirector.roll()` — the capture script uses that so the recording starts
 on the action. A saved world is dropped for that load only, so the take is the fixed demo seed again.
 
-What plays (`src/trailer/script.mjs`, 48 s, the same frame for the same second every run):
+What plays (`src/trailer/script.mjs`, 20 s, the same frame for the same second every run):
 
 | Shot | Master take | Picture |
 |---|---|---|
-| establish | 0–5 s | the valley, a slow push in |
-| village | 5–11 s | the village and its tile buildings (farm, lumber, quarry, mine, mint, library) |
-| march | 11–20 s | a column advances on the farthest enemy town |
-| siege | 20–28 s | the storm; the castle's banner falls and rises in the attacker's colour |
-| counter | 28–36 s | the defenders march back in |
-| retake | 36–44 s | the banner falls again and the castle's own colour returns |
-| hold | 44–48 s | a pull back to the valley |
+| fall | 0–2.2 s | opens on the castle already falling; its land starts turning the attacker's colour |
+| swallow | 2.2–7.4 s | that colour spreads across the defender's provinces |
+| counter | 7.4–12 s | the defender's army comes out of the land it still holds |
+| retake | 12–16.6 s | the land and the standard are pushed back |
+| payoff | 16.6–20 s | wide: the defender's colour restored, the attacker thrown off it |
+
+The whole film is 20 seconds. Troops are blocks of colour with no pennants and no gold rings. The thing that changes meaning is the land.
 
 The camera is the map's own (`FrontierMap.flyTo`, eased inside each shot). Troops are the game's miniatures
 (`people/units.mjs`), buildings are `paintBuildingTile` (`map/tilebuild.mjs`, the painter from the buildings-on-tiles
@@ -167,7 +167,7 @@ overlay are hidden for the take. The land, villages and fog under the shot are t
 five of them played by the AI).
 
 The fall and the retake are the script's timing on that world, not a rules resolve. A real flag-castle hold in
-this demo is many 12-second turns, so a 48-second take cannot wait for the judge and still cut on the same frame
+this demo is many 12-second turns, so a 20-second take cannot wait for the judge and still cut on the same frame
 twice. The standard is the map's own banner painter, planted on the village of the farthest flag castle (a nearer
 castle sits on the first village's doorstep, so the march would not read as an advance; the castle tile
 itself is often open ground beside its town). The goal record is not rewritten, and with
@@ -180,19 +180,26 @@ Record and cut (Playwright steps the director, one screenshot a frame, then ffmp
 cd permutation-gateway/demo
 npm ci --ignore-scripts
 node build.mjs
-node test-trailer.mjs          # the script: deterministic, 30–60 s cut, 60 fps × 48 s, opt-in only
-node capture-trailer.mjs       # → trailer-out/take.mp4 (48.000 s at 60 fps), trailer.mp4, shots/
+node test-trailer.mjs          # the script: deterministic, 20 s cut, 60 fps × 20 s, opt-in only
+node capture-trailer.mjs       # → trailer-out/take.mp4 (20.000 s at 60 fps), trailer.mp4, shots/
+node capture-timelapse.mjs     # → trailer-out/timelapse.mp4 (22.000 s at 60 fps)
 ```
 
 `capture-trailer.mjs` serves `dist/` and opens the page at 1920×1080. It does not record the wall clock. For
-each of the 2,880 frames it calls `__wyllsDirector.present(i/60)`, which sets the script clock, the effects
+each of the 1,200 frames it calls `__wyllsDirector.present(i/60)`, which sets the script clock, the effects
 clock and `performance.now` to that second and paints once, then screenshots. Frame `i` is the same picture
-on every run. ffmpeg encodes those frames at 60 fps, so `take.mp4` is exactly 48 seconds. The cut follows
-`EDIT` in `script.mjs` with no time scaling: siege, march, counterattack, retake, then short looks at the
-village and the valley (about 44 s). No titles, no audio. `trailer.mp4` and each shot are encoded to stay
-under 15 MB (a 720p pass if 1080p will not fit); `take.mp4` is the full-quality master and `take-preview.mp4`
-is the shareable copy of it. `trailer-out/` is gitignored. Chrome is `--mute-audio`. `--fps 30` writes
-1,440 frames instead.
+on every run. ffmpeg encodes those frames at 60 fps, so `take.mp4` is exactly 20 seconds. The cut follows
+`EDIT` in `script.mjs`: the castle already falling, the attacker's colour swallowing the defender's land,
+the counterattack, the land pushed back (20 s). No titles, no audio. `trailer.mp4` and each shot are encoded
+to stay under 15 MB (a 720p pass if 1080p will not fit); `take.mp4` is the full-quality master and
+`take-preview.mp4` is the shareable copy of it. `trailer-out/` is gitignored. Chrome is `--mute-audio`.
+`--fps 30` writes half as many frames.
+
+`capture-timelapse.mjs` is a different film, the whole map from above. Dunmar sits the game out; the other
+five nations are the demo's own AI, and the picture is whatever that game actually does. Castle provinces
+take the colour of whoever holds them, claimed tiles take the rules' owner, and the crown in the middle
+stays unclaimed land. Turns are blended, with the late game (where castles change hands) given most of the
+22 seconds. No text, no units, no HUD. It writes `trailer-out/timelapse.mp4`.
 
 `__wyllsDirector` on the page: `{ t, shot, ready, roll(), present(t), seek(t), duration, edit }`. `present`
 paints that second and leaves the clock there. A watched page (`?trailer=1` without `hold=1`) still plays

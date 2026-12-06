@@ -7,7 +7,7 @@
 // Opens frontier/index.html?trailer=1&director=castle-storm&hold=1 at 1920×1080, waits until the
 // director is ready, then calls __wyllsDirector.present(t) for every frame and screenshots it.
 // Time does not run on the wall clock: frame i is script second i/fps, and the file is exactly
-// DURATION seconds at that fps (60 → 2880 frames → 48.000 s). The same frame index is the same
+// DURATION seconds at that fps (60 → 1200 frames → 20.000 s). The same frame index is the same
 // picture. ffmpeg encodes the master; the cut and the shot files are kept shareable (≤ 15 MB,
 // with a preview copy when a file will not fit).
 //
@@ -85,7 +85,7 @@ try {
     await page.evaluate(tt => window.__wyllsDirector.present(tt), t);
     const buf = await page.screenshot({ type: 'jpeg', quality: 86, animations: 'disabled' });
     await writeFrame(buf);
-    if (i === Math.round(8 * fps) || i === Math.round(16 * fps) || i === Math.round(26 * fps) || i === Math.round(41 * fps)) {
+    if (i === Math.round(1 * fps) || i === Math.round(4 * fps) || i === Math.round(9 * fps) || i === Math.round(14 * fps) || i === Math.round(18 * fps)) {
       await writeFile(join(outDir, `still-${t.toFixed(0)}.jpg`), buf);
     }
     if (i === 0 || i === frames - 1 || (i + 1) % 120 === 0) {
@@ -115,7 +115,7 @@ try {
   await shareable(take, preview, 0, DURATION, fps);
   shared.push(['take-preview', await sizeOf(preview)]);
 
-  for (const [name, t] of [['village', 8], ['march', 16], ['siege', 26], ['retake', 41]]) {
+  for (const [name, t] of [['fall', 1], ['swallow', 4], ['counter', 9], ['retake', 14], ['payoff', 18]]) {
     await page.evaluate(tt => window.__wyllsDirector.present(tt), t);
     await page.screenshot({ path: join(outDir, `${name}.png`), type: 'png', animations: 'disabled' });
   }
