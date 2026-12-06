@@ -25,7 +25,13 @@
 //     moved or turned of the context outside them — in every state, at both motion levels, under the tilt or not;
 //     and it begins its own path, whatever path an earlier painter left (a path is no part of what `save` and
 //     `restore` keep): over such a path it draws what it draws on a fresh canvas — and so does its sign alone, as a
-//     threat's sign is drawn;
+//     threat's sign is drawn; each of its shapes is on a fresh path of its own and painted (2026-12-06: a later fresh
+//     path, or a fill, taken out — of the halo, a spark, the smoke — was noticed by no test: the shape painted before
+//     was painted again, or the smoke and the sparks the forge counts were not painted at all); and it hands the
+//     canvas only what a browser takes — finite numbers, no negative radius or dash, colours a browser reads,
+//     gradient stops at 0…1 — (2026-12-06: smoke at no point — its drift taken out of the table, or a puff's course
+//     outside 0…1 —, a puff of a negative size, a fire or a halo that flickers to no number, and stops of its light
+//     and its smoke set past 1 were noticed by no test);
 //   - in English the lines say the same (three of the entries unit 3c adds to the English dictionary).
 // (The file reads living/paint.mjs, whose imports reach the page's wallet modules: where the key-free CI job leaves it
 // out — scripts/ci/node-key-tests.txt lists it —, run it under the guard:
@@ -95,6 +101,44 @@ function recorder(left = []) {
 }
 /** A path an earlier painter of the canvas left, far across the picture and beyond it (`recorder(LEFT)`). */
 const LEFT = Object.freeze([{ op: 'moveTo', a: [-4000, -3000] }, { op: 'lineTo', a: [5200, 4100] }]);
+/** Which numbers of a call of the canvas are radii, by the call's name: a browser throws at a negative one. */
+const RADII = Object.freeze({ arc: [2], arcTo: [4], ellipse: [2, 3], createRadialGradient: [2, 5] });
+/** A colour that names a number that is not one: a browser keeps the paint it had, and throws at a gradient stop in it. */
+const BAD_COLOUR = /NaN|Infinity|undefined/;
+/**
+ * Whether a browser takes all that recorder `g` was handed: every number finite — a point, a size, a turn, a
+ * transform's, a dash's, a width or an alpha set (a browser draws nothing of such a path, takes no such transform,
+ * width, alpha or dash, and throws at such a gradient) —, no negative radius or dash (a browser throws at the radius,
+ * and takes no such dash), no colour set that names a number that is not one, and each gradient's stops at 0…1 in
+ * colours a browser reads (it throws at another). A forge that throws stops the figures' painter for the frame
+ * (fx/engine.mjs runPainters). This recorder takes any of them.
+ */
+const drawable = g => g.calls.every(c => {
+  const nums = [...(c.a ?? []).flatMap(x => (Array.isArray(x) ? x : [x])), c.v].filter(x => typeof x === 'number');
+  return nums.every(Number.isFinite) && !(RADII[c.op] ?? []).some(i => c.a[i] < 0) && !(c.op === 'setLineDash' && nums.some(x => x < 0)) && !(typeof c.v === 'string' && BAD_COLOUR.test(c.v));
+}) && g.gradients.every(x => x.stops.every(([at, colour]) => Number.isFinite(at) && at >= 0 && at <= 1 && !BAD_COLOUR.test(String(colour))));
+/** The calls of the canvas that add to the path being built, and those that paint it (or clip by it). */
+const BUILDS = new Set(['moveTo', 'lineTo', 'arc', 'arcTo', 'ellipse', 'rect', 'roundRect', 'quadraticCurveTo', 'bezierCurveTo', 'closePath']);
+const PAINTS = new Set(['fill', 'stroke', 'clip']);
+/**
+ * What is wrong with the shapes recorder `g` was handed, or null when nothing is: a shape added to a path already
+ * painted (no fresh path was begun: the next fill or stroke paints what was painted again, in its own paint), or a
+ * shape built and never painted (its fill or its stroke left out) before a fresh path is begun or the calls end. A
+ * browser takes both, and draws what was not meant; so does this recorder.
+ */
+const pathFault = g => {
+  let built = false, painted = false;
+  for (const [i, c] of g.calls.entries()) {
+    if (c.op === 'beginPath') {
+      if (built && !painted) return `call ${i}: the shape built before it was never painted`;
+      built = painted = false;
+    } else if (BUILDS.has(c.op)) {
+      if (painted) return `call ${i}, ${c.op}: added to a shape already painted`;
+      built = true;
+    } else if (PAINTS.has(c.op)) painted = true;
+  }
+  return built && !painted ? 'the last shape built was never painted' : null;
+};
 /** The paints of a picture's fills, in order. */
 const fills = g => g.inked.filter(i => i.op === 'fill').map(i => i.paint);
 const starts = (list, head) => list.some(p => typeof p === 'string' && p.startsWith(head));
@@ -262,13 +306,20 @@ test('the forge is painted where the map\'s own picture has it — mirrored as t
   }
 });
 
-test('a forge gives the context it is handed back as it found it, and begins its own path, in every state, at both motion levels, tilted or not; under the tilt it stands upright about the village\'s middle, as the map\'s picture does', () => {
+test('a forge gives the context it is handed back as it found it, begins a fresh path for each shape it draws and paints each shape it builds, and hands the canvas only what a browser takes, in every state, at both motion levels, tilted or not; under the tilt it stands upright about the village\'s middle, as the map\'s picture does', () => {
   // (2026-12-06: a path is no part of what save and restore keep, and a forge is painted among the figures, after
   // whatever was painted before it. The rewriting tool took away the fresh path of the light a burning forge throws
   // on the ground — the first thing it draws — and that of its sign, which is also the sign of a threat and can be the
   // first thing drawn among the figures, with no check seeing it: each then inked over again, in its own colours,
   // whatever path an earlier painter had left. Now each is drawn over such a path too, and must draw there what it
-  // draws on a fresh canvas)
+  // draws on a fresh canvas. It also took the drift out of the full and the short look of the table, FORGE, with no
+  // check seeing it: each puff of smoke then stood at a point that is not a number, a browser throws at the gradient
+  // made there, and the recorder took it. Now all a forge hands the canvas must be what a browser takes. And it took
+  // away a later fresh path — of the halo at the hearth's mouth, of a spark, of the smoke's root, of a puff or of its
+  // shade, of the dot of the sign —, or the fill of the light, the halo, a spark, the root, a puff or its shade, with
+  // no check seeing it: the shape painted before was then painted again in the next one's paint, or the shape was
+  // not painted at all while the forge still counted its puffs and its sparks. Now each shape must be on a fresh path
+  // of its own and painted)
   const m = Object.freeze({ sh: 0.25, vs: 0.7 });
   for (const u of PLACES) {
     const pl = villagePlace(u), cx = u.x + pl.x, cy = u.y + pl.y;
@@ -277,6 +328,8 @@ test('a forge gives the context it is handed back as it found it, and begins its
         const asked = [], g = recorder(), at = `${u.q},${u.r} ${a.state} ${mode} t=${t}${tilted ? ' tilted' : ''}`;
         paintForge(g, { t, mode }, a, u, tilted ? { standAt: (x, y) => { asked.push({ x, y }); return m; } } : {});
         givenBack(g, at);
+        assert.ok(drawable(g), `a browser takes all it is drawn with: ${at}`);
+        assert.equal(pathFault(g), null, `each shape on a fresh path, and painted: ${at}`);
         const over = recorder(LEFT);
         paintForge(over, { t, mode }, a, u, tilted ? { standAt: () => m } : {});
         assert.ok(g.inked.length > 0, `drawn: ${at}`);
@@ -300,6 +353,8 @@ test('a forge gives the context it is handed back as it found it, and begins its
     const fresh = recorder(), over = recorder(LEFT), at = `the sign in ${colour}${still ? ', still' : ''}`;
     for (const g of [fresh, over]) warnSign(g, 300, 200, 9, colour, 0.4, still);
     assert.ok(fresh.inked.length > 0, `drawn: ${at}`);
+    assert.ok(drawable(fresh), `a browser takes all it is drawn with: ${at}`);
+    assert.equal(pathFault(fresh), null, `each shape on a fresh path, and painted: ${at}`);
     assert.deepEqual(over.inked, fresh.inked, `drawn over a path an earlier painter left, as on a fresh canvas: ${at}`);
   }
 });
