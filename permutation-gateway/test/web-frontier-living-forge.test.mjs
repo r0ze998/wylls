@@ -38,8 +38,9 @@
 //     the table, or a puff's course outside 0…1 —, a puff of a negative size, a fire or a halo that flickers to no
 //     number, and stops of its light and its smoke set past 1 were noticed by no test);
 //   - in English the lines say the same (three of the entries unit 3c adds to the English dictionary).
-// (The file reads living/paint.mjs, whose imports reach the page's wallet modules: where the key-free CI job leaves it
-// out — scripts/ci/node-key-tests.txt lists it —, run it under the guard:
+// (The file reads living/paint.mjs, whose imports reach the page's wallet modules. The key-free CI job,
+// scripts/ci/node-keyfree.sh, runs it with its guard where scripts/ci/node-key-reviewed.txt has a row for it, and
+// leaves it out where scripts/ci/node-key-tests.txt lists it instead; alone, run it under the guard:
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs --test permutation-gateway/test/web-frontier-living-forge.test.mjs)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

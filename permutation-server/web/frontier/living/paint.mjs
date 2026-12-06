@@ -339,7 +339,11 @@ export function paintStanding(ctx, st, cast, { standAt = () => null, drawn = nul
     const u = RADIUS * 0.95 * 1.25, size = RADIUS * 0.66 * zoomBoost(RADIUS * st.zoom);
     // (the cart rocks a little as it rolls; with motion reduced it stands as it is)
     const rock = still ? 0 : Math.sin(st.t * 7 + hash01(a.id) * 6) * RADIUS * 0.008;
-    standing(ctx, standAt(at.x, at.y), at.x, at.y, () => paintCartArt(ctx, at.x, at.y + rock, u, { faction: a.faction ?? 0, own: a.own, load: loadOf(a.cargo), dir: at.dir }));
+    // (a cart whose record names no nation of the six flies no nation's pennon: map/structures.mjs paintCartArt takes
+    // a nation left out for nation 0, so it is handed null, which it draws in the colour of none — as the map's own
+    // caravans of none are drawn, map/s1marks.mjs. Until 2026-12-06 it was nation 0's: the independent review)
+    const flag = isNation(a.faction) ? a.faction : null;
+    standing(ctx, standAt(at.x, at.y), at.x, at.y, () => paintCartArt(ctx, at.x, at.y + rock, u, { faction: flag, own: a.own, load: loadOf(a.cargo), dir: at.dir }));
     const dx = at.x - at.dir * RADIUS * 0.46, dy = at.y + RADIUS * 0.1;
     if (isNation(a.faction)) standing(ctx, standAt(dx, dy), dx, dy, () => paintMini(ctx, dx, dy, size * WORKER.height, 'settler', { faction: a.faction, face: at.dir, walking: !still, step: st.t * 1.9 + hash01(a.id), shade: 0.75 }));
     drawn?.push({ id: a.id, part: 'cart', x: at.x, y: at.y, k: a.k, f: a.f });
@@ -761,8 +765,10 @@ export function tagsOf(cast, { tiles = [], zoom = 1, g = null, centre = null, to
     } else if (a.kind === 'threat') {
       const u = villageTile(tiles, a.place);
       if (!u) continue;
-      // in the colour of an alarm: who stands at the gates and how many (the page's own word for it)
-      const g = gateOf(u), who = (a.factions ?? []).map(f => factionName(f)).filter(Boolean);
+      // in the colour of an alarm: who stands at the gates and how many (the page's own word for it). Only a nation of
+      // the six is named: fi18n.mjs factionName says "#null" of a host of none (until 2026-12-06 the line said it too:
+      // the independent review)
+      const g = gateOf(u), who = (a.factions ?? []).filter(isNation).map(f => factionName(f));
       const names = who.length > 1 ? L`${who[0]}と${who[1]}` : who[0] ?? '';
       const text = [L`来襲の恐れ`, `${names} ${fmtNum(a.troops)}`.trim()].filter(Boolean).join(' · ');
       // Beside the host that threatens (the largest of them), right of its warning sign: the toothed ring, the sign
