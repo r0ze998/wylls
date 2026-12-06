@@ -47,7 +47,7 @@ const secsTo = (have, perHour, need) => (have >= need ? 0 : perHour > 0 ? Math.c
  * building (affordable now, a free slot) gets there sooner, else null. `m`: holdingModel's `{have, stores, offers}`. Pure.
  */
 export function troopOutlook(m, { unit = 0, n = NEXT_TROOPS, programVersion = 1 } = {}) {
-  const cost = trainCost(unit, n, programVersion);
+  const cost = trainCost(unit, n, programVersion, m?.techs ?? 0);
   if (!m || !cost) return null;
   const rate = r => Number(m.stores?.[r]?.perHour ?? 0);
   const parts = cost.map((need, r) => ({ r, have: Number(m.have?.[r] ?? 0), need })).filter(x => x.need > 0).map(x => ({ ...x, secs: secsTo(x.have, rate(x.r), x.need) }));
