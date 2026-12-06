@@ -3,10 +3,11 @@
 // The rules held here: unasked, the character's places are as they were; the words the map lays by the player's
 // figure are never laid over it.
 // (This file reads living/paint.mjs, whose imports reach modules that name key APIs — the page's wallet and signing
-// modules through hud/hud.mjs, fx/rand.mjs, and the vendored curves the page's seal.mjs loads on demand —, and
-// people/onboard.mjs, whose imports reach another, map/tilt.mjs. The key-free CI job, scripts/ci/node-keyfree.sh,
-// runs it with its guard where scripts/ci/node-key-reviewed.txt has a row for it, and leaves it out where
-// scripts/ci/node-key-tests.txt lists it instead; alone, run it under the guard:
+// modules through hud/hud.mjs, fx/rand.mjs, map/tilt.mjs, and the vendored curves the page's seal.mjs loads on demand
+// —, and people/onboard.mjs, whose imports reach two of them: map/tilt.mjs, and the curves through map/board.mjs
+// (until 2026-12-06 this said map/tilt.mjs alone: the independent review). The key-free CI job,
+// scripts/ci/node-keyfree.sh, runs it with its guard where scripts/ci/node-key-reviewed.txt has a row for it, and
+// leaves it out where scripts/ci/node-key-tests.txt lists it instead; alone, run it under the guard:
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs --test permutation-gateway/test/web-frontier-living-figure-place.test.mjs)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
