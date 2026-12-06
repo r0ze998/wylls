@@ -29,9 +29,9 @@
 //     host that is forming, its ring — the whole turn a faint dashed track, the part of it gone a solid arc from the
 //     ring's top, as far round as its share of the turn —; a caravan's road — the way it has come in ink, from the
 //     road's start to the cart; the way ahead from the cart along the road to its end, in ink and over that dashed; its
-//     end a point; a bar across the road where the cart stands as each turn begins, across the step it is on, whole —.
-//     A caravan of two tiles has its road, its cart and driver, its line and its box, as one of more has; one of a
-//     single tile none;
+//     end a point; a bar across the road where the cart stands as each turn begins, across the step it is on, whole —,
+//     only the way ahead dashed whatever dash an earlier painter left set. A caravan of two tiles has its road, its
+//     cart and driver, its line and its box, as one of more has; one of a single tile none;
 //   - the lines: a building's name and the turn it is done in, over the ring over its scaffold (in that turn itself,
 //     and where the turn now is not known, the time left); the item next in the queue under its staked plot, from close
 //     only — the one after it never, one with no name never —; the reserve's whole count under the middle of its row,
@@ -470,7 +470,7 @@ test('in whose colours: a cart is the map\'s own picture of one, for its caravan
 // (2026-12-06: until then where each part of a road runs was asked of no test — the way ahead drawn from the road's
 // start, cut straight across the road's turn, or ending a step short, and the bars of the turns anywhere along it or
 // dashed, passed; and a caravan of two tiles had no test at all)
-test('a caravan\'s road, where each part runs: the way it has come in ink, from the road\'s start to the cart; the way ahead from the cart along the road to its end, in ink and over that dashed in its owner\'s colour; its end a point; a bar across the road where the cart stood as each turn began, across the step it stood on — drawn while any of it is in the picture; and a caravan of two tiles has all of it', () => {
+test('a caravan\'s road, where each part runs: the way it has come in ink, from the road\'s start to the cart; the way ahead from the cart along the road to its end, in ink and over that dashed in its owner\'s colour; its end a point; a bar across the road where the cart stood as each turn began, across the step it stood on — drawn while any of it is in the picture, only the way ahead dashed whatever dash was left set; and a caravan of two tiles has all of it', () => {
   const road = (a, view) => { const g = pen(); PAINT.paintGroundMarks(g, stOf([MINE], view ? { view } : {}), [a]); return g.marks; };
   const xy = p => [p.x, p.y];
   // a road that turns — from before the village's gate east, then on to the south-east —, the cart a quarter of the
@@ -502,6 +502,14 @@ test('a caravan\'s road, where each part runs: the way it has come in ink, from 
     }
   });
   assert.ok(bars.every(b => !b.dashed), 'the bars are whole, not dashed as the way ahead is');
+  // (2026-12-06: whatever dash an earlier painter of the canvas left set. The ground's marks are painted on the
+  // context the map's own ground is painted on, right after it (map/fmap.mjs); every road above was drawn on a canvas
+  // as a fresh one is, with no dash set, and the rewriting tool took away the road's own undoing of a dash left set
+  // with no check here seeing it)
+  const leftDashed = pen();
+  leftDashed.setLineDash([3, 3]);
+  PAINT.paintGroundMarks(leftDashed, stOf([MINE]), [bent]);
+  assert.deepEqual(leftDashed.marks.filter(m => m.op === 'stroke').map(m => m.dashed), strokes.map(m => m.dashed), 'a dash left set dashes none of it but the way ahead');
   // the cart still on the road's first step: the way it has come is that step's start to the cart; the way ahead turns
   // as the road does — through the tile where it turns — to the end
   const early = { ...bent, k: 0, f: 0.5, marks: [] }, c0 = pointOn(pts, early), [b0, u0, a0] = road(early).filter(m => m.op === 'stroke');
