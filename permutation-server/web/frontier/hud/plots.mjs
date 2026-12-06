@@ -9,7 +9,7 @@ import { BUILDINGS, RESOURCES } from '../fi18n.mjs';
 import { BUILD_ITEMS } from '../fland.mjs';
 import { tileHex } from '../fgeo.mjs';
 import { TERRAIN_TEXT } from './place.mjs';
-import { isPlotItem } from '../fplots.mjs';
+import { isPlotItem, plotYield } from '../fplots.mjs';
 
 /** Whether the page plays buildings on tiles now: a sample world that says so, and its record read. */
 export const plotsOn = FS => FS?.sample?.plots === true && FS?.plots?.v === 1;
@@ -35,6 +35,26 @@ export function plotDirection(village, o) {
   return DIRS[k]();
 }
 
+/**
+ * (slice 2, Q-BLD-6) What a copy on tile `o` adds to the Mints/Libraries beside it (the world's `lift`: `{Gold, Science}`
+ * units an hour), in words, or ''.
+ */
+export function plotLiftWords(o) {
+  const parts = Object.entries(o?.lift ?? {}).filter(([, n]) => n > 0).map(([r, n]) => L`${RESOURCES[r] ?? r} +${fmtNum(n)}/時`);
+  return parts.length ? L`（となりの建物に ${parts.join(' · ')}）` : '';
+}
+
+/**
+ * (slice 2, Q-BLD-9: the turn floater) Every own plot that yields now — at least one copy done at `now` (chain seconds) —:
+ * `[{p, q, tile, item, resource, n}]`, `n` its whole yield an hour (each done copy's rate + the tile's bonus + its
+ * adjacency, fplots.mjs plotYield). [] off the sample world's plots.
+ */
+export function plotYieldChips(FS, now) {
+  const plots = plotsNow(FS);
+  return plots.map(x => ({ p: x.p, q: x.q, tile: x.tile, item: x.item, resource: BUILD_ITEMS[x.item]?.resource ?? null, n: plotYield(x, plots, BUILD_ITEMS[x.item]?.perHour ?? 0, Number.isFinite(now) ? now : null) }))
+    .filter(c => c.n > 0 && c.resource);
+}
+
 /** The lens's tag over the lit tiles (a function: asked at every paint, in the page's language of that moment). */
 export const plotPickLabel = item => () => L`${buildingName(item)}を建てるマスを選ぶ`;
 
@@ -46,7 +66,7 @@ export function plotTileWords(FS, item, o) {
   const rate = L`${RESOURCES[BUILD_ITEMS[item].resource]} +${fmtNum(plotPerHour(item, o))}/時`;
   const lvl = o.stack ? L`、${fmtNum(o.level)}段目` : '';
   const best = i === 0 ? L`。いちばん良いマス` : '';
-  return L`マス ${fmtNum(i + 1)}/${fmtNum(list.length)}：${ground}、${where}。ここに${buildingName(item)}：${rate}${lvl}${best}`;
+  return L`マス ${fmtNum(i + 1)}/${fmtNum(list.length)}：${ground}、${where}。ここに${buildingName(item)}：${rate}${plotLiftWords(o)}${lvl}${best}`;
 }
 /** The words once a copy is ordered on a tile. */
 export const plotPlacedWords = (item, o) => L`${buildingName(item)}を${plotTerrainName(o.terrain)}のマスに建て始めました（${RESOURCES[BUILD_ITEMS[item].resource]} +${fmtNum(plotPerHour(item, o))}/時）`;
@@ -87,7 +107,7 @@ export function plotPickCard(FS) {
     const ground = o.resource ? L`${plotTerrainName(o.terrain)}（${plotResourceName(o.resource)}）` : plotTerrainName(o.terrain);
     return html`<li><button type="button" class="btn small plot-row${i === 0 ? ' best' : ''}" data-act="plot-here" data-item="${item}" data-plot="${o.p},${o.q},${o.tile}" aria-label="${plotTileWords(FS, item, o)}">
       <span class="plot-where">${plotDirection(FS.plots?.village, o)}</span><span class="plot-ground">${ground}${o.stack ? L`、${fmtNum(o.level)}段目` : ''}</span>
-      <strong class="plot-rate">${res} +${fmtNum(plotPerHour(item, o))}</strong>${i === 0 ? html`<span class="plot-best">${L`いちばん良い`}</span>` : ''}</button></li>`;
+      <strong class="plot-rate">${res} +${fmtNum(plotPerHour(item, o))}${plotLiftWords(o)}</strong>${i === 0 ? html`<span class="plot-best">${L`いちばん良い`}</span>` : ''}</button></li>`;
   };
   return html`<div class="pop-head"><strong class="pop-title">${plotPickLabel(item)()}</strong><span class="pop-sub">${L`地図の光っているマスか、下の行を押します`}</span></div>
     <ol class="plot-list" aria-label="${L`${buildingName(item)}を建てられるマス`}">${list.map(row)}</ol>

@@ -2100,7 +2100,8 @@ function viewerOwnCitizen(citizen) {
  * (walletless demo, buildings on tiles — bld-impl-1) A sample world with `plots` sends the village's plots and every
  * building's tiles with its /h/me record (`demoPlots`, screens/liveworld.mjs plotsRecord): kept as `FS.plots`, and on
  * the village's holding (not enumerable: the holding's own fields are compared and copied elsewhere) so the next copy's
- * number takes the tile bonus out of production (hud/rulebook.mjs copyNumber). Nothing else carries it.
+ * number is counted from the plots (hud/rulebook.mjs copyNumber; the tile bonus and, slice 2, the Mint/Library adjacency
+ * ride on production). Nothing else carries it.
  */
 function plotsFromMe(me) {
   const rec = me?.record?.demoPlots ?? null;

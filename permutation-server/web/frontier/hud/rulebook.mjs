@@ -160,11 +160,11 @@ export function copyNumber(h, item) {
   const have = h.production?.[r] !== undefined ? big(h.production[r]) : base;
   const above = have > base ? have - base : 0n;
   const under = (h.queue ?? []).filter(q => Number(q.doneAt) > 0 && queueItem(q) === item);
-  // (walletless demo, buildings on tiles — bld-impl-1, Q-BLD-5: a copy on a fitting tile makes more than one building's
-  //  rate; the bonus of the copies already built comes off first, as the demo world counts — screens/rules.mjs copyNumber)
-  const per = BigInt(b.perHour * 1000);
-  const bonus = Array.isArray(h.plots) ? h.plots.filter(x => x.item === item).reduce((n, x) => n + BigInt((Array.isArray(x.copies) ? x.copies.length : Number(x.copies ?? 0)) * (Number(x.bonus) || 0) * 1000), 0n) - under.reduce((n, q) => n + (big(q.delta ?? 0) > per ? big(q.delta) - per : 0n), 0n) : 0n;
-  const off = bonus > 0n ? bonus : 0n, built = Number((above > off ? above - off : 0n) / per);
+  // (walletless demo, buildings on tiles — bld-impl-1/2: every copy stands on a plot, built or under way, so the plots
+  //  count them — the tile bonus and the Mint/Library adjacency ride on production; as the demo world counts,
+  //  screens/rules.mjs copyNumber)
+  if (Array.isArray(h.plots)) return h.plots.filter(x => x.item === item).reduce((n, x) => n + (Array.isArray(x.copies) ? x.copies.length : Number(x.copies ?? 0)), 0) + 1;
+  const per = BigInt(b.perHour * 1000), built = Number(above / per);
   return built + under.length + 1;
 }
 
