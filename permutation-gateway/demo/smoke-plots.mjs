@@ -15,8 +15,8 @@
 //   P4  the words: never "season", never "AI" in the live line; no page error, no request off the host
 //   (slice 2, bld-impl-2; owner Q-BLD-6/8/9)
 //   P5  ADJACENCY: once a Mine stands, the Mint's lens offers a tile beside it at +1 gold (Gold +7), and its row says so
-//   P6  FLOATER: at a turn's toll a "+N" caption stands over an own building tile (the effects' aria-hidden layer, no live
-//       region), about 1.2 s, then is gone; the number is that tile's yield
+//   P6  FLOATER: at a turn's toll a "Food +N" caption stands over an own building tile (the effects' aria-hidden layer, no
+//       live region), about 1.2 s, then is gone; the number is what that tile brought this turn (fix-lp67, Q-LP67-2 unit)
 //   P7  REDUCED MOTION (once, --reduced view): with prefers-reduced-motion no "+N" caption ever stands
 import { chromium } from 'playwright-core';
 import { muted } from '../../scripts/browser/muted.mjs';
@@ -97,7 +97,7 @@ for (const { view, lang, reduced } of runs) {
     // (P6/P7) every "+N" caption the effects layer shows: its text, whether it stands in an aria-hidden layer, when it came and went
     await page.evaluate(() => {
       const seen = globalThis.__plotFloats = [];
-      const look = () => { for (const el of document.querySelectorAll('#fx-hud .fx-tag')) { const t = el.querySelector('.fx-tag-text')?.textContent ?? ''; if (!/^\+[\d,]+(?: · \+[\d,]+)*$/.test(t)) continue; let rec = seen.find(x => x.el === el); if (!rec) { rec = { el, text: t, hidden: !!el.closest('[aria-hidden="true"]'), live: !!el.closest('[aria-live],[role="status"],[role="alert"]'), from: performance.now(), to: null, shown: false }; seen.push(rec); } const on = !el.hidden && Number(getComputedStyle(el).opacity) > 0.05 && el.isConnected; if (on) { rec.shown = true; rec.to = performance.now(); } } };
+      const look = () => { for (const el of document.querySelectorAll('#fx-hud .fx-tag')) { const t = el.querySelector('.fx-tag-text')?.textContent ?? ''; if (!/^\S[^+]* \+[\d,]+(?: · \S[^+]* \+[\d,]+)*$/.test(t) || /マス測量|surveyed/.test(t)) continue; let rec = seen.find(x => x.el === el); if (!rec) { rec = { el, text: t, hidden: !!el.closest('[aria-hidden="true"]'), live: !!el.closest('[aria-live],[role="status"],[role="alert"]'), from: performance.now(), to: null, shown: false }; seen.push(rec); } const on = !el.hidden && Number(getComputedStyle(el).opacity) > 0.05 && el.isConnected; if (on) { rec.shown = true; rec.to = performance.now(); } } };
       new MutationObserver(look).observe(document.body, { subtree: true, childList: true, attributes: true });
       setInterval(look, 50);
     });
@@ -225,7 +225,10 @@ for (const { view, lang, reduced } of runs) {
       return (FS.plots?.plots ?? []).flatMap(x => { const n = x.copies.filter(d => d <= now).length; return n ? [0, 1, 2].map(a => `+${n * (PER[x.item] + (x.bonus || 0) + a)}`) : []; }); });
     check(fl.length > 0 && fl.every(x => x.hidden && !x.live), `${TAG} P6: "+N" over own building tiles at the toll, on the aria-hidden layer, no live region: ${fl.map(x => `${x.text}${x.hidden ? '' : '(NOT hidden)'}`).join(' ') || 'none'} (zoom ${zoom})`);
     check(fl.length > 0 && fl.every(x => x.secs === null || x.secs <= 2.0) && fl.every(x => x.gone), `${TAG} P6: each stands about 1.2 s and is gone (${fl.map(x => x.secs?.toFixed(2)).join(' ')})`);
-    check(fl.length > 0 && fl.every(x => yields.includes(x.text) || /·/.test(x.text)), `${TAG} P6: the numbers are the tiles' yields (${yields.join(' ')})`);
+    // (fix-lp67, owner Q-LP67-2 unit: each number is what the building brought this turn — at most a turn of its hourly yield,
+    //  rounded up — with its resource named; fix-lp67-check.mjs compares it with the store's own change)
+    const most = Math.max(0, ...yields.map(y => Math.ceil(Number(y.slice(1)) / 6)));
+    check(fl.length > 0 && fl.every(x => x.text.split(' · ').every(part => { const n = Number(/\+([\d,]+)$/.exec(part)?.[1]?.replace(/,/g, '')); return n > 0 && (/·/.test(x.text) || n <= most); })), `${TAG} P6: the numbers are a turn's gain, not the hourly yields (${fl.map(x => x.text).join(' | ')}; hourly ${yields.join(' ')})`);
 
     // P5: adjacency — the Mine stood in P2b (or stands now): the Mint's tiles beside it read +1 gold (Gold +7)
     if (!(await plotsW()).plots.some(x => x.item === 3)) await world(live => live.order('Build', { item: 3 }, null));
