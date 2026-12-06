@@ -124,7 +124,10 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   first village (about turn N), before any other path can finish." (N = your first village's turn + 73), and the nation
   picker shows "Fastest path for this nation: the flag castles. Aster races you there: …" under Ember's doctrine while
   Ember is chosen or looked at (owner Q-I21-1 (b), recs-i21-ui, display only: in reports/paths-balance-4.md §B/§C Ember
-  wins only by the flag castles; Aster, Ember's castle leader, wins by them at 73 in 39 of 40 games). With no rival on any path yet the line is your own part alone.
+  wins only by the flag castles; Aster, Ember's castle leader, wins by them at 73 in 39 of 40 games). On a phone held
+  sideways that line is clamped to two lines, so there the picker says the shorter "Fastest path: the flag castles. In test
+  games Aster wins by them in about 73 turns, before any other path can finish." (owner Q-FLP66-1 (a), fix-flp66; the goal
+  card after Join keeps the long line). With no rival on any path yet the line is your own part alone.
   It is an estimate: "about". A rival still short of its last tech is always at least "about 1 turn" away, never "its win is
   being confirmed"; once your own win is reached (it is being confirmed) the line names a rival only if its win is reached
   too (fix-loop48, loop-play48 BREAK-2). On a phone held sideways (after "Continue sideways anyway") the card stands in the
@@ -344,7 +347,11 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
     e.g. 390x844 or 375x667), a notice that does not fit between the card and the drawer appears under the card and under
     the drawer's title and ×, over the top of the drawer's content, for its 45 s or until you press ×: never over the
     card's race line or "Show"/"Fold"; the rest of the drawer still scrolls, a tall notice is cut above the tabs and
-    scrolls inside, and nothing waits — an attack warning is not delayed (fix-lp59-upright, Q-LP59-1 (a)). With the drawer closed (upright), notices that
+    scrolls inside, and nothing waits — an attack warning is not delayed (fix-lp59-upright, Q-LP59-1 (a)). With a drawer open — upright, or sideways at
+    667x375, 667x360, 740x360 — the drawer's content moves down under the notice, so a notice never covers the drawer's
+    buttons (the Village card's "Build" among them): a band in the drawer's head colour lies under the notice and the
+    content scrolls beneath it; a tall notice is cut so that one row (52 px) of the drawer still shows, and scrolls inside;
+    when the notice goes, the content moves back up (fix-lp66, loop-play66 BREAK-3). With the drawer closed (upright), notices that
     do not fit between the open card and the bottom plate (several warnings of one turn, a tall "This turn" card) begin
     under the card and are cut above the plate; scroll inside the notice for the rest. They never cover the race line or
     "Fold", and nothing waits (fix-vfl59, Q-VFL59-1 (a)). The same with the card folded: a tall notice begins under the

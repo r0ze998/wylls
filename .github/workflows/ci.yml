@@ -1579,6 +1579,30 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 8
         run: node fix-vfl59v-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+      # fix-lp66 (loop-play66 BREAK-3): with the Village drawer open — sideways 667x375 / 667x360 / 740x360, upright 390x844 /
+      # 375x667 — a warning never lies over the drawer's controls (each Build button also checked at the drawer's foot): the
+      # drawer's content starts under the notice; a real tap on Build opens the map's lens with the notice up; the notice's ×
+      # closes it and the content moves back. EN + JA. Keyless test join (nothing signs). Muted (scripts/browser/muted.mjs).
+      - name: Walletless demo, a notice never covers the open drawer's buttons (Build) sideways or upright (Playwright; nothing signs)
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 10
+        run: node fix-lp66-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+      # fix-flp66 (owner Q-FLP66-1 (a), loop-play66 BREAK-2): sideways (667x375 / 667x360 / 740x360) the nation picker's line
+      # for a castle-only nation (Ember) is clamped to two lines and needed three: its key clause was cut before Join. Sideways
+      # it says the short line (row A), whole in exactly two lines; upright 375x667 keeps the long one. EN + JA. Pre-join: the
+      # banner is tapped, the start button never pressed; only the load-time self-test signs. Muted (scripts/browser/muted.mjs).
+      - name: Walletless demo, the castle-only nation's picker line whole in two lines sideways (Playwright; pre-join)
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 6
+        run: node fix-flp66-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
       # fix-360h (owner Q-BHG-1 (a), Q-VP495-1 (a)): a phone held sideways that is 360 px high (740x360, 720x360, 667x360 —
       # the sheet layout, none of them a CI view above): a TWO-line race line ended 1–3 px into the resting sheet (R4/R7),
       # and the pre-join win rule #495 turned on there lay over the nation banners (S4: 30 px of them, 40 needed; S2 two
