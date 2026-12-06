@@ -51,12 +51,17 @@ const test = n => `${TESTS}/web-frontier-living-${n}.test.mjs`;
 /**
  * Each part (a module of living/ or of living/detail/) and the tests that read it. (actors.mjs reads carts.mjs, and
  * the carts' test asks the cast too: each of the two is tried against both. A module of the detail is tried against
- * every test that reads it, its own first: noise.mjs is read by all five through the others.)
+ * every test that reads it, its own first: noise.mjs is read by all five through the others. The near painters, the
+ * moments and their words and seals — unit 3c — are tried against the tests of that unit that read them: the seal's
+ * three pure modules against the seal's test and the two that use them; the forge against its own test and the
+ * moments', whose maker of arms stands at the forge's foot; paint.mjs against the three that run it.)
  */
 const PARTS = {
   budget: ['budget'], ledger: ['ledger'], room: ['room'], carts: ['carts', 'actors'], workshop: ['workshop'], sound: ['sound'], actors: ['actors', 'carts'],
   noise: ['detail', 'detail-land', 'detail-relief', 'flora', 'styles'], figure: ['detail'], ground: ['detail-land', 'flora', 'detail-relief'],
   town: ['detail-land', 'styles'], styles: ['styles', 'detail-land'], relief: ['detail-relief', 'flora'], flora: ['flora'],
+  words: ['seal', 'opening', 'figure-place'], rings: ['seal', 'opening', 'figure-place'], seal: ['seal', 'opening', 'figure-place'],
+  forge: ['forge', 'moments'], moments: ['moments', 'opening', 'figure-place'], paint: ['opening', 'figure-place', 'forge'],
 };
 /** Where a part's module is in living/, where it is not `<part>.mjs`. */
 const PLACE = Object.fromEntries(['noise', 'figure', 'ground', 'town', 'styles', 'relief', 'flora'].map(p => [p, `detail/${p}`]));
@@ -113,7 +118,9 @@ function rewritesOf(rel, text) {
       case K.ObjectLiteralExpression: if (node.properties.length >= 2) node.properties.forEach((_, i) => add(...dropOf(node.properties, i), '', 'field')); break;
       case K.ArrayLiteralExpression: if (node.elements.length >= 2) node.elements.forEach((_, i) => add(...dropOf(node.elements, i), '', 'element')); break;
       case K.PropertyAccessExpression:
-        if (CALLS[node.name.getText(sf)] && ts.isCallExpression(node.parent) && node.parent.expression === node) add(node.name.getStart(sf), node.name.getEnd(), CALLS[node.name.getText(sf)], 'call');
+        // (the table's own names only: `.toString(16)` is no call it turns — read through the table's prototype, the
+        // name gave a function for the text to put, and the tool stopped at living/seal.mjs, the first part that has one)
+        if (Object.hasOwn(CALLS, node.name.getText(sf)) && ts.isCallExpression(node.parent) && node.parent.expression === node) add(node.name.getStart(sf), node.name.getEnd(), CALLS[node.name.getText(sf)], 'call');
         break;
       default:
     }
