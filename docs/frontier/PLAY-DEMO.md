@@ -799,6 +799,11 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   (often on a phone held sideways, where the goal card leaves a thin band of map; a battle's numbers there show only when
   the fight stands low enough). A caption that is up moves under its tile or goes when a notice comes over it or the map
   is panned under the HUD. Reduced motion shows them as before (no motion), with the same rule.
+- **The map's own names keep clear of the goal card** (fix-fml1, owner Q-FML-1 (a)): a village's name plate, a host's
+  pill, a build spot's tag and the guide's words are drawn on the map itself, under every card. They still slide up to
+  96 px (your own village's plate: 150 px) out from under the top rows, a notice, the dock or the open drawer — and now
+  out from under the goal card too (folded or shown), so a name is no longer cut in half by it. A name with no free
+  place that near is left out until the map is moved (the pill of your own host is never left out: it stays where it is).
 - Building copies cost and take as long as before (the n-th copy: ×1, ×1.5, ×3, ×5.5). **The other nations** place
   their buildings (a science nation's extra Library, an economy nation's extra Quarry) on their best tile by the same
   rule and get the same bonuses (owner Q-BLD-8). **Their buildings are drawn on their tiles** (owner Q-LP67-3) with the
