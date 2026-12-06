@@ -1516,11 +1516,29 @@ mod iron_tests {
     fn dealt_with_adds_five_percent_only_with_iron() {
         let iron = 1u16 << tech::IRON;
         assert_eq!(dealt_with(iron, 10_000), Ok(10_500));
-        assert_eq!(dealt_with(iron, 12_000), Ok(12_600));
+        // Q-FFD-1 (a): never past the clash kernel's COMBAT_MAX_BPS 11,500
+        assert_eq!(dealt_with(iron, 12_000), Ok(11_500));
         assert_eq!(dealt_with(0, 12_000), Ok(12_000));
         assert_eq!(dealt_with(0x0FFF & !iron, 12_000), Ok(12_000));
         // the stored field is a u16: out of range refuses, never wraps
-        assert!(dealt_with(iron, 65_000).is_err());
+        assert!(dealt_with(0, 70_000).is_err());
+    }
+
+    /// Q-FFD-1 (a) (owner 2026-12-06 08:04): C Ember Assault (11,025) and
+    /// A Wardens Brace (11,000) × 1.05 would be 11,576 / 11,550 — past the
+    /// clash kernel's `COMBAT_MAX_BPS` (`BadMultiplier`, whole clash refused);
+    /// iron caps them at 11,500. A normal case keeps the full +5 %.
+    #[test]
+    fn dealt_with_caps_iron_at_the_clash_bound() {
+        use permutation_rules::frontier::doctrine::bounds::COMBAT_MAX_BPS;
+        let iron = 1u16 << tech::IRON;
+        assert_eq!(COMBAT_MAX_BPS, 11_500);
+        assert_eq!(dealt_with(iron, 11_025), Ok(11_500));
+        assert_eq!(dealt_with(iron, 11_000), Ok(11_500));
+        assert_eq!(dealt_with(iron, 10_500), Ok(11_025));
+        // a stored capped number still matches its doctrine number
+        assert_eq!(dealt_matches(11_500, 11_025), Ok(true));
+        assert_eq!(dealt_matches(11_576, 11_025), Ok(false));
     }
 
     #[test]

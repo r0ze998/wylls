@@ -5,7 +5,9 @@
 //
 // Rounding: permutation-rules research::dealt_bps = bps × (10,000 + iron_dealt_bps 500) / 10,000, rounded down (u64).
 // Worked numbers (the Rust tests' own, holding.rs `dealt_with_adds_five_percent_only_with_iron`, plus one that rounds):
-//   10,000 → 10,500   12,000 → 12,600   11,025 → 11,576 (11,576.25 rounded down)
+//   10,000 → 10,500   10,952 → 11,499 (11,499.6 rounded down)
+// fix-ffd (owner Q-FFD-1 (a), r0ze 2026-12-06 08:04): never past the clash kernel's COMBAT_MAX_BPS 11,500 —
+//   12,000 → 11,500   11,025 (C Ember Assault) → 11,500 (was 11,576)   11,000 (A Wardens Brace) → 11,500 (was 11,550)
 // Without iron nothing changes: `dealt` stays 0 and the forecast's key is the old one.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -47,10 +49,10 @@ test('iron\'s number is the rules crate\'s: + 500 bps, rounded down, only with i
   // the Rust test's vectors (permutation-frontier/src/proc/holding.rs dealt_with_adds_five_percent_only_with_iron)
   const hr = src('permutation-frontier/src/proc/holding.rs');
   assert.ok(hr.includes('assert_eq!(dealt_with(iron, 10_000), Ok(10_500));'));
-  assert.ok(hr.includes('assert_eq!(dealt_with(iron, 12_000), Ok(12_600));'));
+  assert.ok(hr.includes('assert_eq!(dealt_with(iron, 12_000), Ok(11_500));'));
   assert.equal(FC.ironDealtBps(IRON, 10_000), 10_500);
-  assert.equal(FC.ironDealtBps(IRON, 12_000), 12_600);
-  assert.equal(FC.ironDealtBps(IRON, 11_025), 11_576, '11,576.25 rounds down');
+  assert.equal(FC.ironDealtBps(IRON, 12_000), 11_500, 'capped at COMBAT_MAX_BPS (Q-FFD-1 (a))');
+  assert.equal(FC.ironDealtBps(IRON, 10_952), 11_499, '11,499.6 rounds down, under the cap');
   assert.equal(FC.ironDealtBps(0, 12_000), 12_000);
   assert.equal(FC.ironDealtBps(0x0fff & ~IRON, 12_000), 12_000, 'every other tech: unchanged');
   assert.equal(FC.arrivalDealt(0), 0);
@@ -113,6 +115,33 @@ test('attack: the model forecast with iron is the kernel resolving a ClashInputs
   const me = decodeClashOut(r.value).outcome.fighters.find(f => f.arrival && String(f.id) === String(ARR.hostId));
   assert.equal(fc.troops.min, Math.floor(Number(me.troops) / 1000));
   assert.equal(new DataView(inputsBytes(a0).buffer).getUint16(fld(CIL, 'ARRIVALS') + pos * AR.size + fld(AR, 'DEALT'), true), 10_500);
+});
+
+// fix-ffd (owner Q-FFD-1 (a), r0ze 2026-12-06 08:04): iron × the strongest doctrine numbers went past the clash kernel's
+// COMBAT_MAX_BPS (permutation-rules doctrine::bounds, 11,500) — check_fighter answered BadMultiplier and the whole clash was
+// refused (evidence/fix-forecast-doctrine/sim-iron-c-assault-refused.log). Iron's result is capped at 11,500 in the program
+// (research::dealt_bps) and here, so page and chain agree.
+test('iron is capped at the clash kernel\'s COMBAT_MAX_BPS 11,500 (Q-FFD-1 (a)); the S1 kernel accepts the capped number', async () => {
+  // the bound and the cap as the crates write them
+  assert.match(src('permutation-rules/src/frontier/doctrine.rs'), /pub const COMBAT_MAX_BPS: Bps = 11_500;/);
+  const rs = src('permutation-rules/src/frontier/research.rs');
+  assert.ok(rs.includes('if with > COMBAT_MAX_BPS {'));
+  assert.ok(rs.includes('assert_eq!(dealt_bps(P, fe, 11_025), COMBAT_MAX_BPS);'));
+  assert.ok(src('permutation-frontier/src/proc/holding.rs').includes('assert_eq!(dealt_with(iron, 11_025), Ok(11_500));'));
+  assert.equal(FC.COMBAT_MAX_BPS, 11_500);
+  // the two over-cap cases (C Ember Assault 11,025; A Wardens Brace 11,000) and a normal one
+  assert.equal(FC.ironDealtBps(IRON, 11_025), 11_500, 'was 11,576');
+  assert.equal(FC.ironDealtBps(IRON, 11_000), 11_500, 'was 11,550');
+  assert.equal(FC.ironDealtBps(IRON, 10_500), 11_025, 'under the cap: the full + 5 %');
+  assert.equal(FC.ironDealtBps(0, 11_025), 11_025, 'no iron: unchanged');
+  // turn 619 (nation C, Assault): the S1 rules module refuses the uncapped 11,576 and resolves the capped 11,500
+  const k = await s1;
+  const { inputsBytes, withoutEntry } = await import('../../permutation-server/web/frontier/hud/forecastmodel.mjs');
+  const a0 = FC.forecastInputs(composed({ departTechs: IRON }), ARR.faction).arrivals[0];
+  const run = dealt => k.call('resolve_from_inputs', { province: withoutEntry(PB, ARR.hostId), inputs: inputsBytes({ ...a0, dealt }, { p: PV.p, q: PV.q, bell: 619 }), bell: 619, seed: new Uint8Array(32) });
+  assert.equal(run(11_576).ok, false, 'over the bound: the kernel refuses the clash');
+  assert.equal(run(11_501).ok, false);
+  assert.equal(run(FC.ironDealtBps(IRON, 11_025)).ok, true, 'capped: resolved');
 });
 
 test('defence: a resident mustered at an iron village (Entry dealt_bps 10,500) hurts the arrival more, in both paths', async () => {

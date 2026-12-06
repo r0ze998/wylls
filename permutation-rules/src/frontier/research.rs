@@ -714,9 +714,21 @@ pub const fn march_secs(p: &ResearchParams, techs: u16, travel_bps: Bps, raw: u6
 /// (the doctrine's, by posture) × (1 + 5 %), rounded down, when the techs in
 /// effect for it include iron — the village it leaves (attack) or stands at
 /// (defence). Any other techs: the doctrine's number unchanged.
+///
+/// Q-FFD-1 (a) (owner 2026-12-06 08:04): the result never goes past the clash
+/// kernel's [`COMBAT_MAX_BPS`](super::doctrine::bounds::COMBAT_MAX_BPS)
+/// (11,500) — above it `check_fighter` answers `BadMultiplier` and the whole
+/// clash is refused (C Ember Assault 11,025 → 11,576; A Wardens Brace 11,000
+/// → 11,550 both cap at 11,500).
 pub const fn dealt_bps(p: &ResearchParams, techs: u16, bps: Bps) -> Bps {
+    use super::doctrine::bounds::COMBAT_MAX_BPS;
     if has(techs, tech::IRON) {
-        (bps as u64 * (BPS_ONE + p.iron_dealt_bps) as u64 / BPS_ONE as u64) as Bps
+        let with = (bps as u64 * (BPS_ONE + p.iron_dealt_bps) as u64 / BPS_ONE as u64) as Bps;
+        if with > COMBAT_MAX_BPS {
+            COMBAT_MAX_BPS
+        } else {
+            with
+        }
     } else {
         bps
     }
@@ -937,7 +949,10 @@ mod tests {
         let fe = 1 << tech::IRON;
         assert_eq!(dealt_bps(P, fe, BPS_ONE), 10_500);
         assert_eq!(dealt_bps(P, fe, 9_999), 10_498);
-        assert_eq!(dealt_bps(P, fe, 12_000), 12_600);
+        // Q-FFD-1 (a): capped at COMBAT_MAX_BPS
+        assert_eq!(dealt_bps(P, fe, 12_000), 11_500);
+        assert_eq!(dealt_bps(P, fe, 10_952), 11_499);
+        assert_eq!(dealt_bps(P, fe, 10_954), 11_500);
         assert_eq!(dealt_bps(P, 0, 12_000), 12_000);
         assert_eq!(dealt_bps(P, 0x0FFF & !fe, 12_000), 12_000);
         assert_eq!(ResearchRule::V2.params().iron_dealt_bps, 500);
@@ -1063,6 +1078,44 @@ mod tests {
             ),
             (1_000, 1_000, 1_000, 1_000)
         );
+    }
+
+    /// Q-FFD-1 (a): iron never pushes a fighter past the clash kernel's
+    /// `COMBAT_MAX_BPS` (C Ember Assault and A Wardens Brace would be
+    /// 11,576 / 11,550 → `BadMultiplier`); every other doctrine × posture keeps
+    /// the full +5 %.
+    #[test]
+    fn iron_is_capped_at_the_clash_multiplier_bound() {
+        use super::super::doctrine::bounds::COMBAT_MAX_BPS;
+        use super::super::doctrine::DOCTRINES_V3;
+        use super::super::stance::{Posture, Stance};
+        let fe = 1 << tech::IRON;
+        // the two over-cap cases
+        assert_eq!(dealt_bps(P, fe, 11_025), COMBAT_MAX_BPS);
+        assert_eq!(dealt_bps(P, fe, 11_000), COMBAT_MAX_BPS);
+        // a normal case: the full +5 %
+        assert_eq!(dealt_bps(P, fe, 10_500), 11_025);
+        let mut capped = 0;
+        for d in DOCTRINES_V3.iter() {
+            for st in [Stance::Hold, Stance::Assault, Stance::Flank, Stance::Brace] {
+                for arrival in [false, true] {
+                    let base = d.dealt_bps(Posture::Stance(st), arrival);
+                    let with = dealt_bps(P, fe, base);
+                    assert!(
+                        (BPS_ONE..=COMBAT_MAX_BPS).contains(&with),
+                        "{base} → {with}"
+                    );
+                    let full = (base as u64 * 10_500 / BPS_ONE as u64) as Bps;
+                    if full > COMBAT_MAX_BPS {
+                        capped += 1;
+                        assert_eq!(with, COMBAT_MAX_BPS);
+                    } else {
+                        assert_eq!(with, full);
+                    }
+                }
+            }
+        }
+        assert!(capped > 0, "C Assault / A Brace must hit the cap");
     }
 
     #[test]
