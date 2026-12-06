@@ -2993,6 +2993,11 @@ export default {
   "今の時代で、あなたの国が差し出せる技術はありません": "Your nation has no tech of this era left to contribute to",
   "科学 {0} を「{1}」に差し出しました（残りの費用を超える分は村に残ります）。": "You contributed {0} science to “{1}” (anything over the remaining cost stays in the village).",
   "国が覚えた技術の効果が、この村に届きました。": "The effects of the techs your nation learned now apply in this village.",
+  // (fix-wide-research-page, Q-LP507-4 (a) second half: a wide (second) village's research part)
+  "この村はまだ確定していません。確定すると、ここから研究に差し出したり、効果を届けたりできます。": "This village is not confirmed yet. Once it is, you can contribute its science to research and bring the effects here.",
+  "この村の記録の値（効いている技術の効果を含む）：食料 毎時 {0} · 科学 毎時 {1} · 金 毎時 {2} · 蔵の上限 {3}": "This village's record (with the techs in effect): food {0}/h · science {1}/h · gold {2}/h · store cap {3}",
+  "下の「研究に差し出す」からは、この村の科学の差し出しと、国の技術の効果を届ける命令も送れます。": "The “Contribute to research” card below also sends: this village's science to research, and bringing your nation's tech effects here.",
+  "この村の科学も、国の研究に差し出せます。国が覚えた技術の効果は、村ごとに届きます。": "This village's science can go to your nation's research too. Your nation's techs take effect village by village.",
   // (lp44-display, owner Q-LP44-1 (a) / Q-LP44-2 (c): the wait panel's outlook, hud/outlook.mjs)
   "この先の見込み": "Looking ahead",
   "いま訓練できます": "you can train them now",
