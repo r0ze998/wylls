@@ -2691,15 +2691,20 @@ pub const RESEARCH_SETTLE: &[Group] = &[one(&[
 
 /// WideResearchApply: `[payer s,w] [season r] [research_world r]
 /// [nation_research r] [holding w] [citizen w]` (the village and its owner
-/// Citizen: the village's `HARVEST` record chains into it).
-pub const RESEARCH_APPLY: &[Group] = &[one(&[
-    s("payer", Acc::Wallet, true, Wr::W),
-    s("season", Acc::Kind(K::Season), false, Wr::R),
-    s("research_world", WIDE, false, Wr::R),
-    s("nation_research", WIDE, false, Wr::R),
-    s("holding", WIDE, false, Wr::W),
-    s("citizen", Acc::Kind(K::Citizen), false, Wr::W),
-])];
+/// Citizen: the village's `HARVEST` record chains into it), then optionally
+/// `[province w]`: the village's own Province, on whose keep a village
+/// knowing fortification is registered (Q-ERA-E2-1 (a), era23-effects-2).
+pub const RESEARCH_APPLY: &[Group] = &[
+    one(&[
+        s("payer", Acc::Wallet, true, Wr::W),
+        s("season", Acc::Kind(K::Season), false, Wr::R),
+        s("research_world", WIDE, false, Wr::R),
+        s("nation_research", WIDE, false, Wr::R),
+        s("holding", WIDE, false, Wr::W),
+        s("citizen", Acc::Kind(K::Citizen), false, Wr::W),
+    ]),
+    opt(&[s("province", WIDE, false, Wr::W)]),
+];
 
 /// WideStartResearch: `[authority s,w] [season r] [research_world w]`, the
 /// six `[nation_research w]` (factions 0–5), `[system]`.

@@ -29,7 +29,7 @@ const answer = (w, viewer = ME) => {
 const FS = () => ({ season: { seasonId: '11' }, citizen: { faction: ME }, wallet: { address: 'W' } });
 const text = h => String(h).replace(/<[^>]+>/g, ' ');
 
-test('V2 card (JA): the cap rule, the capped roads, era-2 techs at 8,000; writing works, wallcraft not built yet', () => {
+test('V2 card (JA): the cap rule, the capped roads, era-2 techs at 8,000; writing and wallcraft work', () => {
   setLang('ja');
   const a = answer(world());
   assert.ok(UI.goodAnswer(a));
@@ -40,10 +40,11 @@ test('V2 card (JA): the cap rule, the capped roads, era-2 techs at 8,000; writin
   assert.match(text(card), /時代ごとに 2 つの技術まで/);
   assert.match(card, /data-tech="roads"[^]*?data-capped="1"/, 'roads: the viewer holds 2 era-1 firsts');
   assert.match(text(card), /あなたの国 1,900 \/ 8,000/);
-  // (era23-effects: writing works now; wallcraft still waits for Q-ERA-E-1)
+  // (era23-effects: writing works now; era23-effects-2: wallcraft too, owner Q-ERA-E-1 (a))
   assert.match(text(card), /筆記\s+·\s+科学の産出 \+10%\s+世界初/);
   assert.doesNotMatch(text(card), /筆記\s+·\s+科学の産出 \+10%\s+（効果は準備中）/);
-  assert.match(text(card), /城壁術\s+·\s+村の包囲に要るターン \+10%\s+（効果は準備中）/);
+  assert.match(text(card), /城壁術\s+·\s+村の包囲に要るターン \+10%/);
+  assert.doesNotMatch(text(card), /城壁術\s+·\s+村の包囲に要るターン \+10%\s+（効果は準備中）/);
   assert.doesNotMatch(text(card), /時代 2・3 の技術は準備中/, 'V2: eras open in turn, not "coming"');
   assert.match(text(card), /今の時代の技術を 3 つ覚えると開きます/);
   assert.match(card, /data-path="open"/);
@@ -58,7 +59,8 @@ test('V2 card (EN) with the science path; the chronicle lines', () => {
   const card = text(UI.render(FS(), { read: 'ok', goals: ok }));
   assert.match(card, /Science path complete: /);
   assert.match(card, /A nation can be world first for at most 2 techs per era/);
-  assert.match(card, /\(effect not built yet\)/);
+  // (era23-effects-2: every era-2/3 effect is built — no card row says "(effect not built yet)")
+  assert.doesNotMatch(card, /\(effect not built yet\)/);
   const rows = researchChronRows(FS(), { read: 'ok', goals: a });
   assert.deepEqual(rows.map(r => [r.bell, r.research]), [[20, 'first'], [21, 'first'], [22, 'era'], [23, 'first']]);
   assert.match(rows[2].text, /Research era 2 opened/);
@@ -93,16 +95,15 @@ test('village card (JA): only the unbuilt era-2/3 effects (wallcraft, cartograph
   assert.match(pledge, /鉄 兵の強さ \+5% あなたの国/);
   assert.match(pledge, /通貨 金の産出 \+10% あなたの国/);
   assert.match(pledge, /行政 倉庫の上限 \+10% あなたの国/);
-  // the nation's learned techs not yet in this village: writing (built) has no note, wallcraft (not built) has it
-  assert.match(pledge, /まだこの村に届いていません: 筆記、城壁術 （効果は準備中）/);
+  // the nation's learned techs not yet in this village: writing and wallcraft are built (era23-effects, -2): no note
+  assert.match(pledge, /まだこの村に届いていません: 筆記、城壁術 効果を村に届ける/);
   const here = villageCard({ mask: 0b11_0111 });
-  assert.match(here, /この村で効いている技術: 農耕、石工、青銅、筆記、城壁術 （効果は準備中）/);
-  // the note stays only on the three unbuilt effects (wallcraft, cartography, fortification): with iron learned,
-  // fortification is offered for pledging and carries it
+  assert.match(here, /この村で効いている技術: 農耕、石工、青銅、筆記、城壁術(?! （効果は準備中）)/);
+  // era23-effects-2: fortification is built too (Q-ERA-E2-1 (a)); with iron learned it is offered for pledging, no note
   const fort = villageCard({ mask: 0b111, extra: { 6: 62 } });
-  assert.match(fort, /築城 [^（]*（効果は準備中） あなたの国/);
-  assert.doesNotMatch(fort, /(通貨|行政|鉄|道) [^（]*（効果は準備中）/);
-  assert.deepEqual(TECHS.filter(t => !EFFECT_LIVE[t.id]).map(t => t.key), ['wallcraft', 'cartography', 'fortification']);
+  assert.match(fort, /築城 [^（]* あなたの国/);
+  assert.doesNotMatch(fort, /（効果は準備中）/);
+  assert.deepEqual(TECHS.filter(t => !EFFECT_LIVE[t.id]).map(t => t.key), []);
   // the one list: every tech whose EFFECT_LIVE entry is false is noted, none other
   for (const t of TECHS) assert.equal(String(RC.techEffectNoted(t)).includes(NOTE), !EFFECT_LIVE[t.id], t.key);
 });
@@ -112,11 +113,12 @@ test('village card (EN): the same notes in English', () => {
   const pledge = villageCard({ mask: 0b111 });
   assert.match(pledge, /Currency gold production \+10% Your nation/);
   assert.match(pledge, /Administration storage cap \+10% Your nation/);
-  assert.match(pledge, /yet: Writing, Wallcraft \(effect not built yet\)/);
-  assert.doesNotMatch(pledge, /(Roads|Iron|Currency|Administration|Writing) [^(]*\(effect not built yet\)/);
+  assert.match(pledge, /yet: Writing, Wallcraft Bring the effects/);
+  assert.doesNotMatch(pledge, /\(effect not built yet\)/);
   const here = villageCard({ mask: 0b11_0111 });
-  assert.match(here, /Techs in effect in this village: Agriculture, Masonry, Bronze Working, Writing, Wallcraft \(effect not built yet\)/);
+  assert.match(here, /Techs in effect in this village: Agriculture, Masonry, Bronze Working, Writing, Wallcraft(?! \(effect not built yet\))/);
   const fort = villageCard({ mask: 0b111, extra: { 6: 62 } });
-  assert.match(fort, /Fortification [^(]*\(effect not built yet\) Your nation/);
+  assert.match(fort, /Fortification [^(]* Your nation/);
+  assert.doesNotMatch(fort, /\(effect not built yet\)/);
   setLang('ja');
 });

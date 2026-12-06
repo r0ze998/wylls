@@ -156,11 +156,20 @@ fn scan_accounts(
             if owner == [0; 32] || d[H2::FACTION] >= wre::NATIONS {
                 continue;
             }
+            // (fortification, Q-ERA-E2-1 (a): the village's own Province, where Apply registers it on the keep)
+            let province = match WideHolding::read(d) {
+                Ok(w) => frontier_abi::world_index::land::province_address(&ctx, w.coord),
+                Err(_) => ctx.province(
+                    i16::from_le_bytes([d[H2::P], d[H2::P + 1]]) as i32,
+                    i16::from_le_bytes([d[H2::Q], d[H2::Q + 1]]) as i32,
+                ),
+            };
             v.villages.push(Village {
                 address: k,
                 owner,
                 faction: d[H2::FACTION],
                 mask: VillageResearch::from_le([d[H2::RSV_1258], d[H2::RSV_1258 + 1]]),
+                province: Some(fclient::Address::new_from_array(province)),
             });
         }
     }
@@ -174,7 +183,8 @@ fn ixs_of(a: &Addresses, payer: fclient::Address, s: &Step) -> Vec<Instruction> 
             holding,
             owner,
             faction,
-        } => vec![kr::apply(a, payer, *faction, *holding, owner)],
+            province,
+        } => vec![kr::apply(a, payer, *faction, *holding, owner, *province)],
     }
 }
 
