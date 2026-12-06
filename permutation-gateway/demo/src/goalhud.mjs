@@ -300,9 +300,10 @@ export const TEXT = {
     dipBrokenLine: (a, b, turn) => `Turn ${turn}: the truce ${a} – ${b} was broken.`,
     dipSessionLine: (n, turn) => (n === null ? `Turn ${turn}: the council chose nobody.` : `Turn ${turn}: the council chose ${n}.`),
     // (recs-race, owner Q-LP49-1 (a)) what the council counted; `chosen` 'you', a name, or null
-    dipCountLine: (turn, mine, buy, against, tops, chosen, k, need, needVotes) => {
+    // (fix-lp65, owner Q-LP65-3 (a)) `tie`: the chosen nation was picked by the tie-break (Q-I21-2 b: the most aid delivered)
+    dipCountLine: (turn, mine, buy, against, tops, chosen, k, need, needVotes, tie = false) => {
       const parts = [...(buy ? [`+${buy} bought`] : []), ...[].concat(against ?? []).filter(Array.isArray).map(([n, v]) => `−${v} against by ${n}`)];
-      return `${turn === null ? 'Council' : `Turn ${turn} council`}: you ${mine} vote${mine === 1 ? '' : 's'}${parts.length ? ` (${parts.join(', ')})` : ''}${tops?.length ? ` · ${[].concat(tops).filter(Array.isArray).map(([n, v]) => `${n} ${v}`).join(', ')}` : ''} → ${chosen === null ? `nobody chosen (${needVotes} nations needed)` : chosen === 'you' ? `your nation chosen (${k}/${need})` : `${chosen} chosen (${k}/${need})`}`;
+      return `${turn === null ? 'Council' : `Turn ${turn} council`}: you ${mine} vote${mine === 1 ? '' : 's'}${parts.length ? ` (${parts.join(', ')})` : ''}${tops?.length ? ` · ${[].concat(tops).filter(Array.isArray).map(([n, v]) => `${n} ${v}`).join(', ')}` : ''} → ${chosen === null ? `nobody chosen (${needVotes} nations needed)` : chosen === 'you' ? `your nation chosen (${k}/${need})` : `${chosen} chosen (${k}/${need})`}${chosen !== null && tie ? ' (tie: most aid delivered)' : ''}`;
     },
     dipStreakEnded: (need) => `Your council streak ended (0/${need}).`,
     dipNote: 'In this demo the council only counts toward the win. Aid really leaves your village.',
@@ -592,9 +593,9 @@ export const TEXT = {
     dipKeptLine: (a, b, f, turn) => `ターン ${turn}：${a}と${b}の休戦が守られました（名声 +${f}）。`,
     dipBrokenLine: (a, b, turn) => `ターン ${turn}：${a}と${b}の休戦が破られました。`,
     dipSessionLine: (n, turn) => (n === null ? `ターン ${turn}：会議はだれも選びませんでした。` : `ターン ${turn}：会議は${n}を選びました。`),
-    dipCountLine: (turn, mine, buy, against, tops, chosen, k, need, needVotes) => {
+    dipCountLine: (turn, mine, buy, against, tops, chosen, k, need, needVotes, tie = false) => {
       const parts = [...(buy ? [`買った票 +${buy}`] : []), ...[].concat(against ?? []).filter(Array.isArray).map(([n, v]) => `${n}の反対票 −${v}`)];
-      return `${turn === null ? '会議' : `ターン ${turn} の会議`}：あなた ${mine}票${parts.length ? `（${parts.join('・')}）` : ''}${tops?.length ? `・${[].concat(tops).filter(Array.isArray).map(([n, v]) => `${n} ${v}票`).join('、')}` : ''} → ${chosen === null ? `だれも選ばれず（${needVotes}国の票が必要）` : chosen === 'you' ? `あなたの国が選ばれた（${k}/${need}）` : `${chosen}が選ばれた（${k}/${need}）`}`;
+      return `${turn === null ? '会議' : `ターン ${turn} の会議`}：あなた ${mine}票${parts.length ? `（${parts.join('・')}）` : ''}${tops?.length ? `・${[].concat(tops).filter(Array.isArray).map(([n, v]) => `${n} ${v}票`).join('、')}` : ''} → ${chosen === null ? `だれも選ばれず（${needVotes}国の票が必要）` : chosen === 'you' ? `あなたの国が選ばれた（${k}/${need}）` : `${chosen}が選ばれた（${k}/${need}）`}${chosen !== null && tie ? '（同票：援助がいちばん多い）' : ''}`;
     },
     dipStreakEnded: (need) => `世界会議に続けて選ばれていたのが途切れました（0/${need}）。`,
     dipNote: 'この体験版では、世界会議は勝ちに数えるだけです。届けた荷は本当にあなたの村から出ていきます。',
@@ -883,7 +884,21 @@ export function councilCountLine(x, me, rules, t = T(), { stamped = false } = {}
   const others = total.map((v, n) => [n, v]).filter(([n]) => n !== me), top = others.length ? Math.max(...others.map(([, v]) => v)) : 0;
   const tops = top > 0 ? others.filter(([, v]) => v === top).map(([n, v]) => [nationName(n), v]) : [];
   const chosen = x.chosen === null || x.chosen === undefined ? null : x.chosen === me ? 'you' : nationName(x.chosen);
-  return t.dipCountLine(stamped ? null : x.bell, mine, buy, against.map(([n, k]) => [nationName(n), k]), tops, chosen, x.streak ?? 0, rules?.needStreak ?? 2, rules?.needVotes ?? 3);
+  return t.dipCountLine(stamped ? null : x.bell, mine, buy, against.map(([n, k]) => [nationName(n), k]), tops, chosen, x.streak ?? 0, rules?.needStreak ?? 2, rules?.needVotes ?? 3, councilTie(x));
+}
+/**
+ * (fix-lp65, owner Q-LP65-3 (a), inbox 2026-12-06-0352) Whether session `x` chose its nation by the tie-break — the chosen
+ * nation's total equal to another nation's at the top (demodiplo.mjs tallyOf `tied`; Q-I21-2 (b): the most aid
+ * delivered). The record's `tied` when it has one, else read from `total`. Loop-play65 k4: "you 4 votes · Aster 4 votes →
+ * your nation chosen (2/2)" said no reason. Pure.
+ */
+export function councilTie(x) {
+  const c = x?.chosen;
+  if (!Number.isInteger(c)) return false;
+  if (Array.isArray(x.tied)) return x.tied.length > 1 && x.tied.includes(c);
+  const total = Array.isArray(x.total) ? x.total : [];
+  const top = Math.max(...total.filter(Number.isFinite));
+  return total[c] === top && total.filter(v => v === top).length > 1;
 }
 
 /** The council's rows (HTML): the nations' leanings, the requests with their aid buttons, the wars with their peace buttons, the player's vote and favour spend, the last events. Pure. */
@@ -2224,11 +2239,12 @@ const begun = (g, p) => (p.path === 'territory' ? p.k > 0 : p.path === 'science'
 /** (recs-race Q-LP50-1 (a)) Two rivals "about equally close": within this many turns of each other. */
 export const RACE_TIE = 2;
 /**
- * (fix-lp63, owner Q-LP63-1 (a)) The paths on which the player's own reached goal shows the count only when a rival
- * reached the same goal at an earlier turn (raceModel `you.late`). Science only: the seeded search (fix-lp63 report)
- * found the false "being confirmed" there alone.
+ * (fix-lp63, owner Q-LP63-1 (a); widened by fix-lp65, owner Q-LP65-1 (a)) The paths whose reach turn is compared with the
+ * player's own: when any rival reached ANY of them at an earlier turn than the player's own reach turn (ownReachTurn), the
+ * player's own reached goal shows the count only (raceModel `you.late`). The judge takes the earliest turn over all paths
+ * (demowin.mjs firstWin), so a rival's castles one turn before the player's 3rd tech win alone (loop-play65 BREAK-1).
  */
-export const LATE_PATHS = new Set(['science']);
+export const LATE_PATHS = new Set(['territory', 'science', 'economy', 'exploration', 'diplomacy']);
 /**
  * A path's ranking turn, or null: `rank` (fix-loop52: the unfloored judge's turn, when the path has one), else `left`, else
  * `due` (#392), else — a science rival whose count is not shown (fix-race-sci) — `soon`, the fewest turns it may need.
@@ -2313,9 +2329,13 @@ export function raceModel(g) {
   //  science learn bells), so the player does not share it — its half shows the count only, no "being confirmed", no
   //  reason. Loop-play63 k6: Ember's 3rd tech at 152, the player's at 153 — "You: science 3/3, being confirmed", the
   //  result Ember alone. The mirror of fix-loop49 (a rival reaching after the player is not named).
+  //  (fix-lp65, owner Q-LP65-1 (a), inbox 2026-12-06-0352) not only the same path: a rival that reached ANY path at an
+  //  earlier turn wins alone too (firstWin takes the earliest turn over all paths). Loop-play65 p6: Borealis's castles at
+  //  134, the player's 3rd tech at 135 — "You: science 3/3, being confirmed" → Defeat. Now "You: science 3/3".
   let you = mine[0] ?? null;
-  if (you && you.left === 0 && ownAt !== null && LATE_PATHS.has(you.path)) {
-    for (let n = 0; n < nations; n++) if (n !== g.player && (reachTurnOf(g, n, you.path) ?? Infinity) < ownAt) { you = { ...you, late: true }; break; }
+  if (you && you.left === 0 && ownAt !== null) {
+    const earlier = n => [...LATE_PATHS].some(p => (reachTurnOf(g, n, p) ?? Infinity) < ownAt);
+    for (let n = 0; n < nations; n++) if (n !== g.player && earlier(n)) { you = { ...you, late: true }; break; }
   }
   // (fix-lp65-2, owner Q-FLP652-1 (a), inbox 2026-12-06-0730) a revealed rival arrival stands on a castle the player's
   //  count holds and its turn is not resolved yet (the record's `arriving`; the battle is resolved two turns after the
