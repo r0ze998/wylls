@@ -95,7 +95,11 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   3/3 flag castles) — its win is being confirmed"), and the result was your science
   alone. The other way round — a rival's 3rd tech on an earlier turn than yours — your half shows the count only, "You:
   science 3/3", with no "being confirmed": the rival wins alone (owner Q-LP63-1 (a), fix-lp63; loop-play63 k6: Ember's 3rd
-  tech at 152, yours at 153 read "You: science 3/3, being confirmed", and the result was Ember alone). **Science is judged at the turn of the 3rd tech** (owner Q-VP436-1 (b), 2026-12-04): the judge compares learn
+  tech at 152, yours at 153 read "You: science 3/3, being confirmed", and the result was Ember alone). The same holds for
+  ANY path: when any rival reached any goal (castles, science, great work, marker, council) on an earlier turn than you
+  reached yours, your half shows the count only — the judge takes the earliest turn over all paths (owner Q-LP65-1 (a),
+  fix-lp65; loop-play65 p6: Borealis's castles at 134, Fjordal's 3rd tech at 135 read "You: science 3/3, being
+  confirmed", and the result was Borealis alone). **Science is judged at the turn of the 3rd tech** (owner Q-VP436-1 (b), 2026-12-04): the judge compares learn
   turns, so only the nations whose 3rd tech came on the earliest turn win by science, and a tech learned on turn 135 is
   judged at 135 — even though the judgement of a turn runs about a turn later, it never counts a tech learned after the
   turn it judges, and a tech whose price fell only through another nation's learn of a later turn is not learned at the
@@ -118,13 +122,13 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   council path: the same exact facts as a rival's, no turn estimate, with the next council's countdown ("You: council 1/2, 3 votes (3 needed), next council turn
   113 (in 12 turns)"; it counts as begun once the council has chosen you or a nation would vote for you now). "You: nothing started yet" (after you lost the marker or a council streak and have no other path: "You: marker lost at turn 120 (held 64/65)" — the turn the hold ended: the count you saw goes on for about 2 turns until the world judges the capture, so the held count is the one of that turn (fix-loop60, loop-play60 nit-3) — / "You: council streak lost (chosen 1/2)", and the start row stays hidden — owner Q-LP54-2 (b), recs-race) until you capture
   a castle, give science, deliver to your work, hold the marker or have a council vote; then the card's body also drops its "Your best path at
-  the start: the flag castles. In test games it is the fastest win for every nation (about 56 turns; Dunmar about 67);
+  the start: the flag castles. In test games it is the fastest win for every nation (about 56 turns; Dunmar about 58);
   science takes about 90." (reports/paths-balance.md §1–2). Playing Ember, that row says instead "Your fastest path: the flag
   castles (about 56 turns in test games). Aster races you there: in test games it wins by them about 73 turns after your
   first village (about turn N), before any other path can finish." (N = your first village's turn + 73), and the nation
   picker shows "Fastest path for this nation: the flag castles. Aster races you there: …" under Ember's doctrine while
   Ember is chosen or looked at (owner Q-I21-1 (b), recs-i21-ui, display only: in reports/paths-balance-4.md §B/§C Ember
-  wins only by the flag castles; Aster, Ember's castle leader, wins by them at 73 in 39 of 40 games). With no rival on any path yet the line is your own part alone.
+  wins only by the flag castles; Aster, Ember's castle leader, wins by them at 73 in 39 of 40 games; 40 of 40 since fix-vpr524, the demo's Fjordal at × 1.0). With no rival on any path yet the line is your own part alone.
   It is an estimate: "about". A rival still short of its last tech is always at least "about 1 turn" away, never "its win is
   being confirmed"; once your own win is reached (it is being confirmed) the line names a rival only if its win is reached
   too (fix-loop48, loop-play48 BREAK-2). On a phone held sideways (after "Continue sideways anyway") the card stands in the
@@ -294,7 +298,12 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   counts for Aster." (Q-LP39-2 a). When a rival that was told to win in N turns drops back below 3, a quiet notice (no
   flash) says its race stops: "Dunmar lost Aster's castle: its race to win stops (2/3)." (Q-LP39-3 a). The turn in a loss (and in a capture) is the
   turn the castle changed hands. The notice itself comes once the page has read that turn's battle, usually 1–2 turns
-  later; until then the card still shows the castle as yours. A reload in that window does not lose it: the page keeps
+  later; until then the card still shows the castle as yours. (A battle is resolved two turns after its arrival turn: the
+  march is sealed, revealed after its turn ends, and judged a turn later, when the reveal window and the seed are done —
+  turn 143's at about a tenth into turn 145.) Meanwhile, once a rival host's arrival on a castle you count is revealed,
+  your half of the race line shows the count only — "You: hold 3/3 flag castles", no "about 1 turn" or "being
+  confirmed" — until that turn is resolved (owner Q-FLP652-1 (a), fix-lp65-2; loop-play65 j3/p7: Ember reached
+  Borealis's castle on 143, the line said "about 1 turn" on 144 and "being confirmed" on 145, then "2/3"). A reload in that window does not lose it: the page keeps
   the last goal state it told in the save, and the first look after the reload tells what changed since (once). Warnings of the same moment come as one notice, the most
   urgent first; on a phone (one notice at a time) a warning comes before the turn's own card.
   Taking a castle is not an attack on it: the turn you capture one, a plain notice says "You took Borealis's castle
@@ -538,7 +547,7 @@ claims. The header shows "Marker N/65" (your own hold).
   for 65 turns." / "Defeat · Win path: Exploration · Dunmar held the unexplored marker for 65 turns before you did."
 - **In this demo the marker only counts toward the win.** It changes nothing else.
 
-The castle player (strategy `active`) still wins by castles in 54 turns with every nation but Dunmar (76). The
+The castle player (strategy `active`) still wins by castles in 54 turns with every nation but Dunmar (55; 76 before fix-vpr524, when the demo's Fjordal hosts hit × 1.10 — owner Q-VPR524-1 (a): the demo now deals the program's × 1.0). The
 numbers are one seed each, from `game({nation, strategy, world: 'page', science: true, economy: true, exploration: true})`
 of `demo/goal-playtest.mjs` (strategies `idle`, `active`, `economy`, `explore`) — without `diplomacy: true`: they were
 measured before the world council (§2e has the games with it).
@@ -576,7 +585,8 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
 - **What each council counted** (owner Q-LP49-1 (a), recs-race). The card's last-events lines give each council's count:
   "Turn 123 council: you 2 votes (+2 bought, −2 against by Cinder) · Cinder 2 → nobody chosen (3 nations needed)" — your
   votes with the favour votes you bought and those cast against you (by whom), the other nation(s) with the most votes,
-  and who was chosen. A council that chose nobody brings the same line as a notice, without its own "Turn 123" — the notice is stamped
+  and who was chosen. A council decided by the tie-break says so at the end: "Turn 123 council: you 4 votes · Aster 4 →
+  your nation chosen (2/2) (tie: most aid delivered)" (owner Q-LP65-3 (a), fix-lp65). A council that chose nobody brings the same line as a notice, without its own "Turn 123" — the notice is stamped
   with its turn already: "Council: you 2 votes …" (fix-loop60, loop-play60 nit-1; one that chose a nation has its own
   notice), and when the council had chosen you and the next one does not: "Your council streak ended (0/2)."
 - **Favour.** Earned only by deeds that cost you something and help another nation:
@@ -649,7 +659,7 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
 - **Timing (headless playtests: the paths-balance-2 harness and `demo/goal-playtest.mjs`; finish-392b, 2026-12-02).**
   - With the council on, **none of 720** games of the other paths (idle, castle rush, human-paced castles, science,
     great work, marker; 6 nations × 20 world seeds) ends differently: Aster is chosen at turn 80 in some, but the next
-    council (110) comes after those games end. The castle rush still wins 116 of 120 at 56, the marker (81), science (90)
+    council (110) comes after those games end. The castle rush still wins 116 of 120 at 56 (118 since fix-vpr524: Dunmar's castle rush, median 66 → 58 turns over 40 seeds), the marker (81), science (90)
     and Dunmar's great work are untouched. (At 40/30 Aster won 20 idle games at 100 and beat Dunmar's great work in 10.)
   - A player who sends aid to **every request** and offers every peace, and does nothing else, wins by diplomacy at 80 in
     **15 %** of games (7 % looking every 3 turns), nearly all as Aster; the scripted diplomat (it also builds and votes)
@@ -943,8 +953,8 @@ Code: `permutation-server/web/frontier/app.mjs:5134`–`5138` (the keys), `hud/m
 `app.mjs:3885` (the number in the tooltip), `app.mjs:5114`–`5133` (Escape), `app.mjs:3194`–`3199` (the speaker's name),
 `app.mjs:4243` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3469`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:810` (`syncMotionClass`) and `frontier.css:878`,
-`permutation-gateway/demo/src/goalhud.mjs:2390`–`2465` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2510` (`revealInCard`), `goalhud.mjs:2552` (`resultClosedFocus`), `goalhud.mjs:2558` (`resultKeys`),
+`permutation-gateway/demo/src/goalhud.mjs:2421`–`2496` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2541` (`revealInCard`), `goalhud.mjs:2583` (`resultClosedFocus`), `goalhud.mjs:2589` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:211` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:944`–`953` (the drawer
 write that calls them).
