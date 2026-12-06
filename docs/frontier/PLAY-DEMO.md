@@ -752,7 +752,7 @@ In this demo (buildings on tiles, §5a) the claim in your first village's provin
 first village** outside the village's own land (ties: the lowest tile number), so each claim adds building land (owner
 r0ze Q-LP66-2 (a)); the claim's cost preview names the tile.
 
-## 5a. Buildings on tiles (bld-impl-1, bld-impl-2)
+## 5a. Buildings on tiles (bld-impl-1, bld-impl-2, bld-impl-3)
 
 Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) stands **on a map tile you choose**
 (owner r0ze 2026-12-05; design: docs/frontier/BUILDINGS-ON-TILES.md in draft PR #505).
@@ -763,11 +763,21 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   (starting on the best one) and Enter builds; a screen reader hears each tile ("Tile 1 of 3: Grassland, north-east of
   the village. Farm here: Food +15/h. Best tile"). **Escape** (or **Cancel**) builds nothing and gives the build card back.
   On a phone (upright or sideways) the list is one row of tile chips beside **Cancel**, and the map frames the lit tiles
-  between the notices and the goal card above and that row (owner Q-LP66-4 (a)).
+  between the notices and the goal card above and that row (owner Q-LP66-4 (a)). A chip too long for the row takes two
+  lines. The map's tag at the cursor's tile is short ("Grassland · Food +15 · Best"); the screen reader still hears the
+  whole sentence.
+- **One press builds, and a building stays where it is placed**: the list says so in one line, "A building cannot be
+  moved once placed." (over the chips on an upright phone, beside them on a sideways one; owner Q-BLD3-2 (b)).
+- **Where the number comes from** (owner Q-BLD3-3 (a)): each row whose tile adds something shows the sum, "Food +18
+  (12 + 3 grassland + 3 wheat)", and so does the notice once building starts: "Started a Farm on a Grassland tile (Food
+  +18/h = 12 + 3 grassland + 3 wheat)". A Mint or a Library beside other buildings shows "+ 2 from neighbours". A tile that
+  adds nothing shows the number alone.
 - **Each building's row on the village card** says where its next copy would go: "Best tile: Grassland +15/h", or
   **"No free tile"** in red. Its Build button stays: pressed then, it says why in a notice ("That did not work. Building
   has not started. No free tile left for Library. …", as the quick button does), and "While you wait" stops offering
-  that building (owner Q-LP66-1 (a)).
+  that building (owner Q-LP66-1 (a)). When every building slot is taken, each building's row says so instead: "Queue
+  full (a slot frees in 1 h 24 min)" (owner Q-BLD3-1 (a)). The bar's Build fan says it in short on each building:
+  "Best: Grassland +15" or "No free tile".
 - **Which tile is "best"**: the most it makes there; on a tie, a tile where that building already stands (a stack);
   then a tile no other building gets a bonus on; then the nearest. When the best tile makes the same as the next one
   and won only by being nearer, it says so: **"Best: nearest"** ("Best tile (nearest): Grassland +15/h"; owner
@@ -787,8 +797,9 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   at most +2, for every copy on the tile. A neighbour built later adds its +1 from the turn it is finished. The lens
   shows it ("Mint here: Gold +7/h"), and a tile beside a Mint or a Library says what it would add there
   ("(next door: Gold +1/h)").
-- **Quick buttons build on the best tile at once**: the "While you wait" lines' **Build: Farm** / **Build: Mine** /
-  **Build: Library**, and the science part's **Build a Library**.
+- **Quick buttons build on the best tile at once**, and say so (owner Q-BLD3-4 (a)): the "While you wait" lines'
+  **Build: Farm (best tile)** / **Build: Mine (best tile)** / **Build: Library (best tile)**, and the science part's
+  **Build a Library**. (The village card's own **Build** opens the tile choice.)
 - **At each turn's toll** every building tile of yours that is finished shows what it makes an hour ("+15") for about
   a second (owner Q-BLD-9). More than six fold into one at the village. Not shown with reduced motion, nor at far zoom;
   a screen reader does not hear these captions.

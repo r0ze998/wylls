@@ -67,7 +67,7 @@ const seededNow = () => seededRings(worldNow());
 const rosterRingsNow = () => { const counts = worldNow().ringProvinces; return seededNow().filter(d => !Number.isInteger(counts?.[d]) || counts[d] > 0); };
 import { readOverviews, forgetOverviewRefusals, ringMissMarks } from './map/overviews.mjs';
 import * as hand from './hud/hand.mjs';
-import { plotsOn, plotOptions, plotPickLabel, plotTileWords, plotMissText, plotYieldChips } from './hud/plots.mjs';
+import { plotsOn, plotOptions, plotPickLabel, plotTileWords, plotTileTag, plotMissText, plotYieldChips } from './hud/plots.mjs';
 import { isPlotItem } from './fplots.mjs';
 import * as turnlist from './hud/turnlist.mjs';
 import * as waitPanel from './hud/waitpanel.mjs';
@@ -1600,8 +1600,10 @@ function hoverPlan(hit, { redraw = true } = {}) {
 }
 
 /** The map's own answer on a tile (a refusal never fails silently): drawn there for a moment, and said in the map's live line. */
-function mapNote(hit, say) {
-  FS.mapNote = { p: hit.p, q: hit.q, tile: hit.idx, say, get text() { return say(); }, at: fxNow() };
+function mapNote(hit, say, short = null) {
+  // (bld-impl-3: `short` — the words the map's one-line tag paints, when the full sentence is too long for a phone's width;
+  //  the live line still says `say` in full)
+  FS.mapNote = { p: hit.p, q: hit.q, tile: hit.idx, say, get text() { return (short ?? say)(); }, at: fxNow() };
   summary(say);
   mapRef?.tick();
 }
@@ -2254,7 +2256,7 @@ async function startBuildPick(item) {
   FS.buildPick = { item, token };
   renderHand();
   // (each tile the cursor is on is said on the map at that tile and in the live line — the forecast is never only a picture)
-  const say = t => { const o = opts.find(x => x.p === t.p && x.q === t.q && x.tile === t.tile) ?? opts[0]; mapNote({ p: o.p, q: o.q, idx: o.tile }, () => plotTileWords(FS, item, o)); };
+  const say = t => { const o = opts.find(x => x.p === t.p && x.q === t.q && x.tile === t.tile) ?? opts[0]; mapNote({ p: o.p, q: o.q, idx: o.tile }, () => plotTileWords(FS, item, o), () => plotTileTag(FS, item, o)); };
   say(opts[0]);
   // (the keyboard goes to the board: the arrows step through the lit tiles there)
   try { mapRef.canvas?.focus?.({ preventScroll: true }); } catch { /* no focus to give */ }
