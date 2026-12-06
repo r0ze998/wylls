@@ -344,9 +344,8 @@ test('a caravan\'s arrival: one line where its road ended, naming what it carrie
 const asEngine = draw => g => { g.save(); try { draw(g); } finally { g.restore(); } };
 
 test('each piece of these moments — a training\'s figure, a building\'s glint, a building done —, drawn as the effects engine draws it, gives the context back as it was lent: through its seconds, at each motion level, at three distances the village is drawn at, on the flat map and the tilted one', () => {
-  // (2026-12-06: the rewriting tool — permutation-gateway/screens/livingmap/part-mutants.mjs — took out one `save` or
-  // one `restore` at a time in living/moments.mjs: of the glint of light, and of the dust, the light and the shine of
-  // a building done; no test noticed any of them)
+  // (2026-12-06: with one `save` or one `restore` taken out at a time in living/moments.mjs — of the glint of light,
+  // and of the dust, the light and the shine of a building done — every test still passed)
   // the map's world space as the tile painter lends it, flat and tilted (map/tilt.mjs); and what the tilt says of a
   // figure that stands there: nothing, or the slant it stands with
   const LENT = [[1.15, 0, 0, 1.15, 120, 60], [1.15, 0, 0.33, 0.8, 100, 40]], TILTS = [() => null, () => ({ sh: 0.25, vs: 0.7 })];
