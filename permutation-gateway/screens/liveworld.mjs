@@ -1451,7 +1451,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   function plotsRecord(H) {
     // (slice 2, Q-BLD-6: `lift` — what the copy would add to the Mints/Libraries beside it, {Gold, Science} units an hour)
     const lift = (i, j) => { const a = plotAlso(H, i, j).also ?? []; return a.length ? Object.fromEntries(a.map(([r, m]) => [r === R.RES.Gold ? 'Gold' : 'Science', m / R.MILLI])) : null; };
-    const ctx = plotCtx(H), slim = (j, i) => ({ p: j.p, q: j.q, tile: j.tile, terrain: j.terrain, resource: j.resource, bonus: j.bonus, parts: j.parts, level: j.level, stack: j.stack, contested: j.contested, land: j.land, d: j.d, ...(lift(i, j) ? { lift: lift(i, j) } : {}) });
+    const ctx = plotCtx(H), slim = (j, i) => ({ p: j.p, q: j.q, tile: j.tile, terrain: j.terrain, resource: j.resource, bonus: j.bonus, parts: j.parts, level: j.level, stack: j.stack, contested: j.contested, cost: j.cost, land: j.land, d: j.d, ...(lift(i, j) ? { lift: lift(i, j) } : {}) });
     return { v: 1, village: ctx.village, plots: H.plots.map(x => ({ p: x.p, q: x.q, tile: x.tile, item: x.item, bonus: x.bonus, terrain: x.terrain, resource: x.resource, copies: [...x.copies] })),
       options: Object.fromEntries(PL.PLOT_ITEMS.map(i => [i, PL.plotOptions(i, ctx).map(j => slim(j, i))])) };
   }

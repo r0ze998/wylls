@@ -769,9 +769,10 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   has not started. No free tile left for Library. …", as the quick button does), and "While you wait" stops offering
   that building (owner Q-LP66-1 (a)).
 - **Which tile is "best"**: the most it makes there; on a tie, a tile where that building already stands (a stack);
-  then a tile no other building gets a bonus on; then the nearest. When the best tile makes the same as the next one
-  and won only by being nearer, it says so: **"Best: nearest"** ("Best tile (nearest): Grassland +15/h"; owner
-  Q-LP66-3 (a)).
+  then the tile whose loss costs the other buildings least (for each other building with a bonus there: its bonus there
+  minus its best bonus on any other tile; so a Quarry takes a spare Grassland before the village's only Forest); then
+  the nearest. When the best tile makes the same as the next one and won only by being nearer, it says so:
+  **"Best: nearest"** ("Best tile (nearest): Grassland +15/h"; owner Q-LP66-3 (a), Q-FLP66B-1 (a)).
 - **Where:** the village's own tile (one kind of building there too, owner r0ze Q-BLD-I4 (c); it shows as an addition
   to the village picture), your village's land (the tiles within its worked radius: 1 for a hamlet, 2 for a town and city,
   3 for a stronghold) and your own claimed tiles (§5) within 3 of the village. Not on water, another village's site, a

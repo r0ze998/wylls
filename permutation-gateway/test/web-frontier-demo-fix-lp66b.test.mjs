@@ -4,6 +4,7 @@
 //                 "Best tile: Grassland +15/h"; "While you wait" stops offering that kind
 //   Q-LP66-2 (a)  in a world with plots the demo claim takes the free tile NEAREST to the first village (ties: lowest index)
 //   Q-LP66-3 (a)  when the bonus ties, "best" prefers a tile where no other kind gets a bonus; "Best: nearest" when yields tie
+//   Q-FLP66B-1 (a) (r0ze 09:59, verify-pr531) that tie-break is the least loss to the other kinds (bonus there minus best elsewhere)
 //   Q-LP66-4 (a)  phone portrait: the lens card is one row of chips, and the top notices / goal card count as covering the
 //                 map while a tile is picked (the browser check is demo/fix-lp66b-check.mjs)
 import test from 'node:test';
@@ -58,22 +59,60 @@ test('Q-LP66-3 (a): on a bonus tie a tile no other kind gets a bonus on comes fi
   assert.equal(PL.bestPlot(3, ctxOf({ terrainAt: h => [iron(h) ? T.GRASSLAND : T.HILLS, 0] })).terrain, T.HILLS);
 });
 
-test('Q-LP66-3 (a) as decided leaves the loop-play66 k1 Quarry as it was: the only Forest and the grassland are both another kind\'s (Q-FLP66B-1)', () => {
-  // k1 (Borealis): the village tile the only Forest (the Lumber camp\'s only +3), grassland around (a Farm\'s +3)
+test('Q-FLP66B-1 (a): the loop-play66 k1 Quarry takes a spare grassland, not the only Forest (least loss to the other kinds)', () => {
+  // k1 (Borealis): the village tile the only Forest (the Lumber camp's only +3), grassland around (a Farm's +3 on each)
   const ctx = ctxOf({ terrainAt: h => [h.q === V.q && h.r === V.r ? T.FOREST : T.GRASSLAND, 0] });
   const q = PL.plotOptions(2, ctx);
-  assert.ok(q.every(x => x.bonus === 0 && x.contested));
-  assert.equal(q[0].d, 0, 'every tile ties and every tile is contested: the nearest (the forest) — open owner question Q-FLP66B-1');
-  assert.equal(PL.plotBestWhy(q), 'nearest', 'and the row now says why: "Best: nearest"');
+  assert.ok(q.every(x => x.bonus === 0 && x.contested), 'every tile is another kind\'s bonus land (why Q-LP66-3 (a) alone changed nothing)');
+  assert.equal(q[0].terrain, T.GRASSLAND, 'the Quarry goes on grassland');
+  assert.equal(q[0].cost, 0, 'a spare grassland costs the Farm 0 (it has more grassland)');
+  assert.equal(q[0].d, 1);
+  const forest = q.find(x => x.d === 0);
+  assert.deepEqual([forest.terrain, forest.cost], [T.FOREST, 3], 'the only Forest costs the Lumber camp 3');
+  assert.equal(q[q.length - 1].d, 0, 'the forest comes last');
+  assert.equal(PL.plotBestWhy(q), 'nearest', 'among equal-cost grassland the nearest wins: the row still says "Best: nearest"');
+  // the same for a Mint and a Library (their adjacency bonus aside, no ground bonus anywhere)
+  for (const item of [4, 5]) assert.equal(PL.bestPlot(item, ctx).terrain, T.GRASSLAND);
+  // the Lumber camp itself still takes its forest (bonus first)
+  assert.equal(PL.bestPlot(1, ctx).terrain, T.FOREST);
 });
 
-test('Q-LP66-3 (a): why the best is the best — "nearest" only when it won on distance alone', () => {
-  assert.equal(PL.plotBestWhy([{ bonus: 3, stack: false, contested: false }, { bonus: 3, stack: false, contested: true }]), null, 'won by keeping another kind\'s land');
-  assert.equal(PL.plotBestWhy([{ bonus: 3, stack: true, contested: false }, { bonus: 3, stack: false, contested: false }]), null, 'won by stacking (the row says "level 2")');
+test('Q-FLP66B-1 (a): the loss is "its bonus there minus its best bonus on any other tile", summed over the other kinds', () => {
+  // two forests (one the village's own tile, one at d 1), the rest grassland: a forest costs the Lumber camp 3 - 3 = 0 now
+  const two = h => (h.q === V.q && h.r === V.r) || (h.q === V.q + 1 && h.r === V.r);
+  const ctx = ctxOf({ terrainAt: h => [two(h) ? T.FOREST : T.GRASSLAND, 0] });
+  const q = PL.plotOptions(2, ctx);
+  assert.equal(q[0].d, 0, 'every tile costs 0: the nearest (the village\'s forest) again');
+  assert.ok(q.every(x => x.cost === 0));
+  // one grassland among forests: the grassland costs the Farm 3 (its only +3), a forest 0 → a Quarry takes a forest
+  const one = ctxOf({ terrainAt: h => [h.q === V.q + 1 && h.r === V.r ? T.GRASSLAND : T.FOREST, 0] });
+  const g = PL.plotOptions(2, one);
+  assert.equal(g[0].terrain, T.FOREST);
+  assert.deepEqual([g[g.length - 1].terrain, g[g.length - 1].cost], [T.GRASSLAND, 3]);
+  // plains under a Farm: grassland +3 there vs plains +2 elsewhere: the lone grassland costs 3 - 2 = 1
+  const pl = ctxOf({ terrainAt: h => [h.q === V.q + 1 && h.r === V.r ? T.GRASSLAND : T.PLAINS, 0] });
+  const lone = PL.plotOptions(5, pl).find(x => x.terrain === T.GRASSLAND);
+  assert.equal(lone.cost, 1);
+  // a resource: a lone Iron hill costs the Mine 4 - 2 (plain hills elsewhere) = 2, plus 0 for the Quarry (hills elsewhere)
+  const ih = h => h.q === V.q && h.r === V.r;
+  const hills = ctxOf({ terrainAt: h => [T.HILLS, ih(h) ? PL.RESOURCE.IRON : 0] });
+  const f = PL.plotOptions(0, hills);
+  assert.equal(f.find(x => x.d === 0).cost, 2);
+  assert.equal(f[f.length - 1].d, 0, 'the Farm keeps off the Iron hill');
+  // a stack costs nothing (the tile is already the kind's)
+  const plots = [];
+  PL.plotAdd(plots, 2, PL.plotJudge(2, at(0, 0), ctx), 1);
+  assert.deepEqual([PL.plotOptions(2, { ...ctx, plots })[0].stack, PL.plotOptions(2, { ...ctx, plots })[0].cost], [true, 0]);
+});
+
+test('Q-LP66-3 (a) / Q-FLP66B-1 (a): why the best is the best — "nearest" only when it won on distance alone', () => {
+  assert.equal(PL.plotBestWhy([{ bonus: 3, stack: false, cost: 0 }, { bonus: 3, stack: false, cost: 2 }]), null, 'won by costing the other kinds less');
+  assert.equal(PL.plotBestWhy([{ bonus: 3, stack: true, cost: 0 }, { bonus: 3, stack: false, cost: 0 }]), null, 'won by stacking (the row says "level 2")');
   assert.equal(PL.plotBestWhy([{ bonus: 6 }, { bonus: 3 }]), null, 'more yield: no tie');
   assert.equal(PL.plotBestWhy([{ bonus: 3 }]), null, 'one tile: no tie');
-  assert.equal(PL.plotBestWhy([{ bonus: 0, contested: true }, { bonus: 0, contested: true }]), 'nearest');
-  assert.match(src('../../permutation-server/web/frontier/fplots.mjs'), /Number\(b\.stack\) - Number\(a\.stack\) \|\| Number\(a\.contested\) - Number\(b\.contested\) \|\| a\.d - b\.d/, 'the sort: bonus, stack, not contested, nearest');
+  assert.equal(PL.plotBestWhy([{ bonus: 0, cost: 1 }, { bonus: 0, cost: 1 }]), 'nearest');
+  assert.match(src('../../permutation-server/web/frontier/fplots.mjs'), /Number\(b\.stack\) - Number\(a\.stack\) \|\| a\.cost - b\.cost \|\| a\.d - b\.d/, 'the sort: bonus, stack, least loss, nearest');
+  assert.match(src('../screens/liveworld.mjs'), /contested: j\.contested, cost: j\.cost,/, 'the world record carries the cost (the page reads its options from it)');
 });
 
 // ------------------------------------------------------------------ Q-LP66-3 (a) / Q-LP66-1 (a): the page's words
