@@ -2940,6 +2940,19 @@ body[data-nchat="open"] .panel[data-drawer="open"][data-doc=""] { visibility: hi
 @media (max-height: 500px) {
   #hand-pop[data-pick="build"] { flex-wrap: nowrap; }
   #hand-pop[data-pick="build"] > .plot-perm { flex: 0 0 8.5em; font-size: 11px; line-height: 1.25; }
+  /* (fix-bi3, owner Q-VPR531-1 (a), r0ze 2026-12-06 11:55: while a building's tile is picked the Village bar's buttons fold
+     away — they stood 163 px tall under the chip row and left the map a ~55 px strip at 667 x 375, most lit tiles under the
+     top bar or the chips. The whole bar folds (its head alone still took 60 px; the chip row has Cancel and the map's tag
+     says what is being built), and the chip row stands on the dock; the bar comes back with the pick's end, picked or
+     cancelled, a moment later (app.mjs pickFold: `data-pick-fold` on the body; measureHand reads its height, 0 while
+     folded). hud/insets.mjs frames the lit tiles between the row under the top bar and the chip row) */
+  body[data-pick-fold="build"] #hand { display: none; }
+}
+/* (fix-bi3) a short screen 760 px wide or more (e.g. 844 x 390): the dock is a strip tucked behind the bar's top corner
+   (--hand-t); with the bar folded it had no corner and stood at the top of the page — the camera read the map as covered
+   from there down. It folds with the bar (the chip row keeps Cancel) and comes back with it */
+@media (max-height: 500px) and (min-width: 760px) {
+  body[data-pick-fold="build"] .tabs { display: none; }
 }
 
 /* ================================================================== the film's frame: a laptop's width (1280 × 720)

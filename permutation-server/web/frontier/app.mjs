@@ -1875,6 +1875,7 @@ function renderHand() {
     // (a card's kept view: gone back to when the selection simply went; forgotten when an order card took over)
     if (FS.compose) camKeep.drop('pop'); else camKeep.back('pop', { ms: calm() ? 0 : 260 });
     if (!handPopEl.hidden) handPopEl.hidden = true;
+    pickFold(false);
     handLast = { bar: '', pop: '', key: null, reserve: null };
     if (handPopEl.dataset.pop) { handPopEl.dataset.pop = ''; setHtml(handPopEl, ''); }
     return;
@@ -1898,7 +1899,7 @@ function renderHand() {
   if (handPopEl.hidden !== !pop) handPopEl.hidden = !pop;
   if ((handPopEl.dataset.pop ?? '') !== (model.pop ?? '')) handPopEl.dataset.pop = model.pop ?? '';
   // (a tile is being picked on the board for the card — the prototype's widening —: the card counts as covering the map's foot, hud/insets.mjs)
-  { const pk = FS.hand?.pick?.kind === 'dress' ? 'dress' : FS.buildPick && model.pop === 'build' ? 'build' : ''; if ((handPopEl.dataset.pick ?? '') !== pk) handPopEl.dataset.pick = pk; }
+  { const pk = FS.hand?.pick?.kind === 'dress' ? 'dress' : FS.buildPick && model.pop === 'build' ? 'build' : ''; if ((handPopEl.dataset.pick ?? '') !== pk) handPopEl.dataset.pick = pk; pickFold(pk === 'build'); }
   // (a press on the card is under way: its write waits for the release, as the bar's)
   // (round 20: right after the card is written, the forts card's wait slot takes the tallest height it has had for this
   //  host at this width — keephand.steadySlot; it does nothing on any other card)
@@ -1920,6 +1921,30 @@ function scrollOutboundResult() {
   outboundSeen = now;
   const el = handPopEl?.querySelector?.('.outbound-context-report, .outbound-route-report, .outbound-read-dropped');
   try { el?.scrollIntoView?.({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' }); } catch { /* an old engine: the card still scrolls by hand */ }
+}
+/**
+ * (fix-bi3, owner Q-VPR531-1 (a), r0ze 2026-12-06 11:55) While a building's tile is picked the body says so
+ * (`data-pick-fold="build"`): on a short screen — a phone held sideways — the stylesheet folds the bar away, so the lit
+ * tiles have the map between the top row and the chip row; it comes back with the pick's end (picked or let go).
+ */
+function pickFold(on) {
+  const body = globalThis.document?.body;
+  if (!body || (body.dataset.pickFold === 'build') === on) return;
+  if (on) body.dataset.pickFold = 'build'; else delete body.dataset.pickFold;
+  measureHand(); mapRef?.tick?.(); publishNoGo();
+}
+/**
+ * (fix-bi3) A tap on a lit tile ends the pick at its pointerup; the click that follows it (some ms later, at the same point)
+ * went to what stood there once the pick's card and the folded bar had changed under the finger — on a phone held sideways
+ * the bar's "Form a host", or the build card's own Build (a second lens). That one click, outside the map, is let fall.
+ */
+const GHOST_CLICK_MS = 450;
+function dropGhostClick(doc = globalThis.document) {
+  if (!doc?.addEventListener) return;
+  const until = Date.now() + GHOST_CLICK_MS;
+  const drop = e => { doc.removeEventListener('click', drop, true); if (Date.now() <= until && e.target?.id !== 'frontier-map') { e.preventDefault(); e.stopPropagation(); } };
+  doc.addEventListener('click', drop, true);
+  setTimeout(() => doc.removeEventListener('click', drop, true), GHOST_CLICK_MS);
 }
 /** Where the bar stands, told to the stylesheet (`--hand-h`, `--hand-l`, `--hand-t` on the body): the cards stand above it, and the dock tucks behind its top left corner. */
 function measureHand() {
@@ -2266,6 +2291,7 @@ async function startBuildPick(item) {
       first: { p: opts[0].p, q: opts[0].q, tile: opts[0].tile }, onCursor: say, miss: hit => { if (FS.buildPick?.token === token && hit && Number.isInteger(hit.idx)) mapNote(hit, () => plotMissText(item)); } });
   } catch { r = null; }
   if (FS.buildPick?.token !== token) return null;
+  if (r) dropGhostClick();
   FS.buildPick = null;
   FS.mapNote = null;
   renderHand();
