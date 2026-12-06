@@ -2337,6 +2337,12 @@ export function raceModel(g) {
     const earlier = n => [...LATE_PATHS].some(p => (reachTurnOf(g, n, p) ?? Infinity) < ownAt);
     for (let n = 0; n < nations; n++) if (n !== g.player && earlier(n)) { you = { ...you, late: true }; break; }
   }
+  // (fix-lp65-2, owner Q-FLP652-1 (a), inbox 2026-12-06-0730) a revealed rival arrival stands on a castle the player's
+  //  count holds and its turn is not resolved yet (the record's `arriving`; the battle is resolved two turns after the
+  //  arrival — the program's reveal window and seed): the player's castle half shows the count only, no "about N turns" /
+  //  "being confirmed", until that turn is resolved. Loop-play65 j3/p7: Ember reached Borealis's castle at 143; t144 read
+  //  "You: hold 3/3 flag castles, about 1 turn", t145 "being confirmed", then "flag castles 2/3 held long".
+  if (you && you.path === 'territory' && you.left !== null && !you.late && castleUnderArrival(g)) you = { ...you, late: true };
   return { rival, you, ...(lost ? { lost } : {}) };
 }
 /**
@@ -2358,6 +2364,11 @@ export function lostOwnPath(g) {
   const di = ss.findLastIndex(y => y.chosen === me);
   if (di >= 0 && di < ss.length - 1 && !(g.diplomacy.streak && g.diplomacy.streak.nation === me)) return { path: 'diplomacy', k: ss[di].streak ?? 1, need: g.diplomacy.rules?.needStreak ?? 2 };
   return null;
+}
+/** (fix-lp65-2) A castle counted for the player has a revealed arrival of another nation whose turn is not resolved yet. Pure. */
+export function castleUnderArrival(g) {
+  const mine = (g?.progress ?? []).find(x => x.nation === g.player)?.castles ?? [];
+  return (g?.arriving ?? []).some(a => a.nation !== g.player && mine.some(c => c.p === a.p && c.q === a.q && c.tile === a.tile));
 }
 /** The race line's words. Pure. */
 export function raceLine(r, t = T()) {
