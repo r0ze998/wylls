@@ -182,6 +182,7 @@ permutation-gateway/test/agent-wallet-run-facts.test.mjs
 permutation-gateway/test/agent-wallet-sender-capability.test.mjs
 permutation-gateway/test/citizens-audit-slice4.test.mjs
 permutation-gateway/test/citizens-eosfix.test.mjs
+permutation-gateway/test/citizens-g11.test.mjs
 permutation-gateway/test/citizens-injection.test.mjs
 permutation-gateway/test/citizens-run-check.test.mjs
 permutation-gateway/test/citizens-seat-live-run.test.mjs
@@ -238,9 +239,11 @@ permutation-gateway/test/web-frontier-portrait-art.test.mjs
 permutation-gateway/test/web-frontier-practice.test.mjs
 permutation-gateway/test/web-frontier-s1-fort-checks.test.mjs
 permutation-gateway/test/web-frontier-s1.test.mjs
+permutation-gateway/test/web-frontier-seal-wide.test.mjs
 permutation-gateway/test/web-frontier-territory.test.mjs
 permutation-gateway/test/web-frontier-trace.test.mjs
 permutation-gateway/test/web-frontier-wide-holding-ui.test.mjs
+permutation-gateway/test/web-frontier-world-sparse.test.mjs
 permutation-gateway/test/web-frontier-ws07-nft.test.mjs
 permutation-gateway/test/web-frontier-ws07-s1walk.test.mjs
 permutation-gateway/test/web-play.test.mjs
