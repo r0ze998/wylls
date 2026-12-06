@@ -792,7 +792,7 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   phone held sideways, with the goal card and a notice up) — not at all. Not shown with reduced motion, nor at far
   zoom; a screen reader does not hear these captions.
 - **Every other caption of the map follows the same rule** (fix-maplabels, owner Q-FLP67-3 (a)): "+61 tiles surveyed",
-  "Surveyed N new tiles", a moment's caption ("Building finished", "Arrival", "Host formed"…), "Not sent", "Sending…",
+  a moment's caption ("Building finished", "Arrival", "Host formed"…), "Not sent", "Sending…",
   "Seal opened", "Possible attack", the village's name as it lands, "Recruits have entered the village", a promotion's
   line ("Your village's land has grown"), the sealed march's tag by its seal and a battle's loss numbers. Each stands over its tile (a tag: or under it); it is never moved
   aside onto the top rows, the goal card, a notice or toast, or the drawer. Where neither place is free it is not shown
