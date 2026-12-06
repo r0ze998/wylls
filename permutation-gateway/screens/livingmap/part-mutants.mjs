@@ -54,16 +54,18 @@ const test = n => `${TESTS}/web-frontier-living-${n}.test.mjs`;
  * every test that reads it, its own first: noise.mjs is read by all five through the others. The near painters, the
  * moments and their words and seals — unit 3c — are tried against the tests of that unit that read them: the seal's
  * three pure modules against the seal's test and the two that use them, and seal.mjs against the near painters' test
- * too, which asks it whose a figure is; the forge against its own test and the moments', whose maker of arms stands
- * at the forge's foot; moments.mjs against the near painters' test too, which asks it where a village's gate is;
- * paint.mjs against the four that run it, the near painters' test first.)
+ * too, which asks it whose a figure is; the forge against its own test, the moments', whose maker of arms stands at
+ * the forge's foot, and the two that run it through living/paint.mjs — the near painters' (a threat's warning sign)
+ * and the opening's (a workshop's forge; until 2026-12-06 the forge was not tried against these two: the independent
+ * review); moments.mjs against the near painters' test too, which asks it where a village's gate is; paint.mjs
+ * against the four that run it, the near painters' test first.)
  */
 const PARTS = {
   budget: ['budget'], ledger: ['ledger'], room: ['room'], carts: ['carts', 'actors'], workshop: ['workshop'], sound: ['sound'], actors: ['actors', 'carts'],
   noise: ['detail', 'detail-land', 'detail-relief', 'flora', 'styles'], figure: ['detail'], ground: ['detail-land', 'flora', 'detail-relief'],
   town: ['detail-land', 'styles'], styles: ['styles', 'detail-land'], relief: ['detail-relief', 'flora'], flora: ['flora'],
   words: ['seal', 'opening', 'figure-place'], rings: ['seal', 'opening', 'figure-place'], seal: ['seal', 'opening', 'figure-place', 'near'],
-  forge: ['forge', 'moments'], moments: ['moments', 'opening', 'figure-place', 'near'], paint: ['near', 'opening', 'figure-place', 'forge'],
+  forge: ['forge', 'moments', 'near', 'opening'], moments: ['moments', 'opening', 'figure-place', 'near'], paint: ['near', 'opening', 'figure-place', 'forge'],
 };
 /** Where a part's module is in living/, where it is not `<part>.mjs`. */
 const PLACE = Object.fromEntries(['noise', 'figure', 'ground', 'town', 'styles', 'relief', 'flora'].map(p => [p, `detail/${p}`]));

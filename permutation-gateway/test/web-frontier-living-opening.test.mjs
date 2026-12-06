@@ -91,8 +91,11 @@
 //     gradient stops at 0…1 (2026-12-06: a stop of a breaking seal's flash left without its place or its colour, a
 //     stop of the wax set past 1 and a reserve's yard given a negative radius were noticed by no test);
 //   - in English the earliest turn is of what is still to come.
-// (This file reads living/moments.mjs and living/paint.mjs, whose imports reach the page's own modules: where the
-// key-free CI job leaves it out — scripts/ci/node-key-tests.txt lists it —, run it under the guard:
+// (This file reads living/moments.mjs and living/paint.mjs, whose imports reach modules that name key APIs — the
+// page's wallet and signing modules through hud/hud.mjs, fx/rand.mjs, map/tilt.mjs, and the vendored curves the page's
+// seal.mjs loads on demand —. The key-free CI job, scripts/ci/node-keyfree.sh, runs it with its guard where
+// scripts/ci/node-key-reviewed.txt has a row for it, and leaves it out where scripts/ci/node-key-tests.txt lists it
+// instead; alone, run it under the guard:
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs --test permutation-gateway/test/web-frontier-living-opening.test.mjs)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -1139,14 +1142,15 @@ const UNPAINTED = Symbol('the last shape built, not painted');
  * number that is not finite — a point, a size, a turn, a transform's, a dash's — or a width or an alpha set to one (a
  * browser draws nothing of such a path, image or text, takes no such transform, width or dash, and throws at such a
  * gradient); a negative radius or dash (a browser throws at the radius, and takes no such dash). A painter that throws
- * in a browser is stopped for the frame (fx/engine.mjs runPainters and drawLayer). It throws, too, where a shape is
- * not on a path of its own or not painted — a browser takes both, and draws what was not meant —: a shape added to a
- * path already painted (no fresh path was begun: the next fill or stroke paints what was painted again, in its own
- * paint), a fresh path begun over a shape built and never painted (its fill or its stroke left out; `strictly` asks
- * the same of the last shape), a fill, a stroke or a clip of a path with no shape on it (a shape's own call left out
- * — its arc, its ellipse, a line of it —: a browser paints nothing there, and a clip by it leaves nothing to draw on),
- * and a fill or a clip of a path with nothing inside it (a point of a shape left out, or two set on one: its lines
- * then run along one line, and a browser fills nothing there). The context the fixtures lend takes any of them.
+ * in a browser is stopped for that frame (fx/engine.mjs runPainters), a piece that throws is not drawn again
+ * (drawLayer). It throws, too, where a shape is not on a path of its own or not painted — a browser takes both, and
+ * draws what was not meant —: a shape added to a path already painted (no fresh path was begun: the next fill or
+ * stroke paints what was painted again, in its own paint), a fresh path begun over a shape built and never painted
+ * (its fill or its stroke left out; `strictly` asks the same of the last shape), a fill, a stroke or a clip of a path
+ * with no shape on it (a shape's own call left out — its arc, its ellipse, a line of it —: a browser paints nothing
+ * there, and a clip by it leaves nothing to draw on), and a fill or a clip of a path with nothing inside it (a point
+ * of a shape left out, or two set on one: its lines then run along one line, and a browser fills nothing there). The
+ * context the fixtures lend takes any of them.
  */
 const refusing = g => {
   // (the path being built — `trace` —, whether anything is on it yet, and whether it was painted since it was begun)

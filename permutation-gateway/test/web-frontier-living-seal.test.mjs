@@ -457,8 +457,10 @@ test('the caption of an opening: where it arrived only when it is given a place;
   assert.equal(openedLine(SAY, { who: null, n: 900, where: '草原' }), '開封されました · 900', 'a host of no nation: as before, and no place');
 });
 
-test('no line that stands on the board names a place: only the caption of an opening can', () => {
-  // (a sealed host's destination is never said — and a line that took a place could be given one by mistake)
+test('no line beside a seal or under a waiting host names a place: of these lines, only the caption of an opening can', () => {
+  // (a sealed host's destination is never said — and a line that took a place could be given one by mistake. A
+  // caravan's line over its cart, living/paint.mjs, does say where it goes: a caravan is public — its test is
+  // web-frontier-living-near.test.mjs)
   const lines = [roadLine(SAY, { ...CINDER, turn: 47, where: '草原', to: '草原', place: '草原' }), dueLine(SAY, { ...CINDER, where: '草原', to: '草原' }),
     landedLine(SAY, { ...CINDER, earliest: 49, bell: 47, where: '草原' }), waitLine(SAY, { stage: 'revealing', earliest: 49, bell: 48, where: '草原' })];
   for (const line of lines) assert.equal(line.includes('草原'), false, line);

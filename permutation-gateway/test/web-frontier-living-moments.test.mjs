@@ -47,8 +47,9 @@
 // (Node has no images: a figure's sheet is at hand only in the one test that stands an image in for Node —
 // `withSheets`, which loads each sheet of the art pack's folder at once and is taken off after. The file reads
 // living/moments.mjs, whose imports reach modules that name key APIs — fx/rand.mjs, map/tilt.mjs, and the vendored
-// curves the page's seal.mjs loads on demand —: where the key-free CI job leaves it out —
-// scripts/ci/node-key-tests.txt lists it —, run it under the guard:
+// curves the page's seal.mjs loads on demand —. The key-free CI job, scripts/ci/node-keyfree.sh, runs it with its
+// guard where scripts/ci/node-key-reviewed.txt has a row for it, and leaves it out where
+// scripts/ci/node-key-tests.txt lists it instead; alone, run it under the guard:
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs --test permutation-gateway/test/web-frontier-living-moments.test.mjs)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

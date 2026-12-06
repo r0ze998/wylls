@@ -12,10 +12,10 @@
 //     a caravan is of the caravan's nation; a figure of no nation is not painted (a cart of none is, without him);
 //     each is painted from its own nation's sheet and as what it is — the worker and the driver as the Settler, each
 //     of the reserve as its unit —, turned as it stands (the worker to his scaffold, the driver the way his cart
-//     goes); a cart is the map's own picture of one, for its caravan: its nation's pennon, the viewer's gold ring at
-//     the foot of the viewer's own, what it carries, turned the way it goes; a threat's toothed ring under each of its
-//     hosts is in that host's nation's colour, and a caravan's road ahead — dashed — and its end are in its owner's
-//     colour, the viewer's gold for the viewer's own;
+//     goes); a cart is the map's own picture of one, for its caravan: its nation's pennon — a cart of none flies the
+//     pennon of none, no nation's —, the viewer's gold ring at the foot of the viewer's own, what it carries, turned
+//     the way it goes; a threat's toothed ring under each of its hosts is in that host's nation's colour, and a
+//     caravan's road ahead — dashed — and its end are in its owner's colour, the viewer's gold for the viewer's own;
 //   - where they stand: the worker beside his scaffold, on its outer side, nearer it than any other scaffold of the
 //     village, turned to it and a little in front of it — the yard the building goes up in (where its completion is
 //     played) is that scaffold's foot, as large as the map draws the scaffold, smaller for an item that waits its
@@ -36,14 +36,15 @@
 //   - the lines: a building's name and the turn it is done in, over the ring over its scaffold (in that turn itself,
 //     and where the turn now is not known, the time left); the item next in the queue under its staked plot, from close
 //     only — the one after it never, one with no name never —; the reserve's whole count under the middle of its row,
-//     each kind from close; a threat's 来襲の恐れ, who and how many, beside the largest host that threatens and beyond
-//     its warning sign (else on that host's other side, else under the gate; with no host on the board, under the
-//     gate); a caravan's load — what it carries most of, the first of equals —, where it goes — a village by that
-//     village's own name — and when, over the cart — the word for what it is from close only —; who marches, over the
-//     viewer's own column (the point of its road the map's own marker of it stands on) and at the end of its ribbon
-//     once it has arrived — the unit's name alone where no count is said —, never another nation's. None is said of a
-//     village the board does not have. A threat's line stands first; the building's, and the reserve's from close, are
-//     never left out; the rest yield. None of them is said from farther out than a hex radius of 34 screen px;
+//     each kind from close; a threat's 来襲の恐れ, who — a nation of the six, none else named — and how many, beside
+//     the largest host that threatens and beyond its warning sign (else on that host's other side, else under the
+//     gate; with no host on the board, under the gate); a caravan's load — what it carries most of, the first of
+//     equals —, where it goes — a village by that village's own name — and when, over the cart — the word for what
+//     it is from close only —; who marches, over the viewer's own column (the point of its road the map's own marker
+//     of it stands on) and at the end of its ribbon once it has arrived — the unit's name alone where no count is
+//     said —, never another nation's. None is said of a village the board does not have. A threat's line stands
+//     first; the building's, and the reserve's from close, are never left out; the rest yield. None of them is said
+//     from farther out than a hex radius of 34 screen px;
 //   - a figure is asked of the tilt where it stands, once (map.standAt, before it is painted): nothing is painted from
 //     farther out than a hex radius of 22 screen px, nor out of the picture — a figure whose foot is in it is, to the
 //     picture's very edge —; what is painted is recorded as drawn, and what moves is counted (the page asks for frames
@@ -57,8 +58,10 @@
 // (Node has no images: no sheet of the miniatures is at hand here but in the one test that stands an image in for
 // Node — `withSheets`, which loads each sheet of the art pack's folder at once and is taken off after —, and a figure
 // asked of the tilt is one the painter set out to draw. The file reads living/paint.mjs, whose imports reach modules
-// that name key APIs — map/tilt.mjs, fx/rand.mjs, and the vendored curves the page's seal.mjs loads on demand —:
-// where the key-free CI job leaves it out — scripts/ci/node-key-tests.txt lists it —, run it under the guard:
+// that name key APIs — the page's wallet and signing modules through hud/hud.mjs, map/tilt.mjs, fx/rand.mjs, and the
+// vendored curves the page's seal.mjs loads on demand —. The key-free CI job, scripts/ci/node-keyfree.sh, runs it
+// with its guard where scripts/ci/node-key-reviewed.txt has a row for it, and leaves it out where
+// scripts/ci/node-key-tests.txt lists it instead; alone, run it under the guard:
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs --test permutation-gateway/test/web-frontier-living-near.test.mjs)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -454,8 +457,9 @@ test('round a host that is forming, the ring of its turn: the whole turn a faint
 });
 
 // (2026-12-06: until then whose colours these were drawn in was asked of no test — a cart of any nation with nation 0's
-// pennon, a threat's rings in the dark of the ring under them, a road ahead in ink passed)
-test('in whose colours: a cart is the map\'s own picture of one, for its caravan — its nation\'s pennon, the viewer\'s gold ring at the foot of the viewer\'s own, what it carries, turned the way it goes —; a threat\'s ring under each of its hosts is in that host\'s nation\'s colour; a caravan\'s road ahead, dashed, and its end are in its owner\'s colour — the viewer\'s gold for the viewer\'s own', () => {
+// pennon, a threat's rings in the dark of the ring under them, a road ahead in ink passed. And a cart whose record
+// names no nation still flew nation 0's pennon, which no test asked: the independent review of the same day)
+test('in whose colours: a cart is the map\'s own picture of one, for its caravan — its nation\'s pennon (a caravan of no nation\'s, the pennon of none), the viewer\'s gold ring at the foot of the viewer\'s own, what it carries, turned the way it goes —; a threat\'s ring under each of its hosts is in that host\'s nation\'s colour; a caravan\'s road ahead, dashed, and its end are in its owner\'s colour — the viewer\'s gold for the viewer\'s own', () => {
   // ---- the cart: drawn as map/structures.mjs paintCartArt draws one for the caravan's nation, its being the viewer's
   // own, its load and its way — step for step, in the same colours (where it stands and how large: the tests above)
   const painted = a => { const g = inks(); PAINT.paintStanding(g, stOf([MINE], { mode: 'reduced' }), [a]); return g.marks; };
@@ -469,6 +473,11 @@ test('in whose colours: a cart is the map\'s own picture of one, for its caravan
     assert.ok(marks.filter(m => m.op === 'fill').length > 10, `${say}: a picture`);
     assert.deepEqual(marks, art(o), say);
   }
+  // a caravan whose record names no nation of the six — none at all, or a value that is none of them —: the picture of
+  // a cart of none, its pennon in no nation's colour (not nation 0's, which paintCartArt takes a nation left out for)
+  const none = { faction: null, own: false, load: 'stone', dir: 1 };
+  for (const f of [null, undefined, 6, -1, 2.5, '3']) assert.deepEqual(painted({ ...CART, own: false, faction: f }), art(none), `a caravan of ${String(f)}`);
+  for (const f of [0, 1, 2, 3, 4, 5]) assert.notDeepEqual(art(none), art({ ...none, faction: f }), `not nation ${f}'s pennon`);
   // (and the picture tells each of those apart: of nation 0, not the viewer's, with nothing said of its load, turned)
   const own = { faction: 3, own: true, load: 'stone', dir: -1 };
   for (const other of [{ faction: 0 }, { own: false }, { load: null }, { dir: 1 }]) assert.notDeepEqual(art({ ...own, ...other }), art(own), JSON.stringify(other));
@@ -585,6 +594,10 @@ test('the lines beside a village: a building going up and the item next in its q
   assert.equal(th.y, by.y - RADIUS * sign.dy, 'level with the sign\'s middle');
   assert.deepEqual([th.alts.length, th.alts[0].side, th.alts[0].x < by.x, th.alts[0].y, th.alts[1].x, th.alts[1].y > gate.y, th.alts[1].place], [2, -1, true, th.y, gate.x, true, 'below']);
   assert.equal(lines([{ ...THREAT, factions: [2], troops: 900, at: [by] }], OPEN)[0].text, '来襲の恐れ · シンダー 900');
+  // (only a nation of the six is named — of a host of none the line said "#null" until 2026-12-06: the independent
+  // review —; with none named, how many alone)
+  assert.deepEqual([[null, 2], [undefined], [6, 3, -1]].map(factions => lines([{ ...THREAT, factions, troops: 900, at: [by] }], OPEN)[0].text),
+    ['来襲の恐れ · シンダー 900', '来襲の恐れ · 900', '来襲の恐れ · ダンマール 900']);
   const [lone] = lines([{ ...THREAT, at: [] }], OPEN);
   assert.deepEqual([lone.id, lone.text, lone.accent, lone.x, lone.y > gate.y, lone.place, lone.anchor, 'alts' in lone, lone.stay], [THREAT.id, th.text, PAINT.THREAT_COLOUR, gate.x, true, 'below', { x: MINE.x, y: MINE.y }, false, true]);
   assert.deepEqual(PAINT.tagsOf([THREAT], { tiles: [], zoom: OPEN }), [], 'none for a village the board does not have');
