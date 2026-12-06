@@ -2,8 +2,8 @@
 // frontier/living/detail/figure.mjs through the seams in people/onboard.mjs, map/hostmarks.mjs and living/paint.mjs).
 // The rules held here: unasked, the character's places are as they were; the words the map lays by the player's
 // figure are never laid over it.
-// (This file reads people/onboard.mjs, whose imports reach the page's wallet code: the key-free CI job leaves it out
-// as it leaves out the other tests of the characters. Run it under the guard:
+// (This file reads people/onboard.mjs, whose imports reach the page's wallet code: where the key-free CI job leaves it
+// out — scripts/ci/node-key-tests.txt lists it —, run it under the guard:
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs --test permutation-gateway/test/web-frontier-living-figure-place.test.mjs)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

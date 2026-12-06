@@ -81,8 +81,8 @@
 //     also be, at each motion level, near and far, on the flat map and the tilted one (2026-12-06: a `save` or a
 //     `restore` taken out of them was noticed by no test);
 //   - in English the earliest turn is of what is still to come.
-// (This file reads living/moments.mjs and living/paint.mjs, whose imports reach the page's own modules: the key-free
-// CI job leaves it out, as it leaves out web-frontier-living-figure-place.test.mjs. Run it under the guard:
+// (This file reads living/moments.mjs and living/paint.mjs, whose imports reach the page's own modules: where the
+// key-free CI job leaves it out — scripts/ci/node-key-tests.txt lists it —, run it under the guard:
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs --test permutation-gateway/test/web-frontier-living-opening.test.mjs)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -1074,9 +1074,9 @@ test('of the kinds of actor the cast is made of, only the viewer\'s own host tha
 const asEngine = draw => g => { g.save(); try { draw(g); } finally { g.restore(); } };
 
 test('each painter of the tile view and each piece of an opening, drawn as the effects engine draws it, gives the context back as it was lent — each kind of actor the cast holds, as it is and as it may also be, at each motion level, from the farthest view the figures are painted at to close, on the flat map and the tilted one', () => {
-  // (2026-12-06: the rewriting tool — permutation-gateway/screens/livingmap/part-mutants.mjs — took out one `save` or
-  // one `restore` at a time in living/paint.mjs paintStanding, paintGroundMarks and the ring of a wait, and in
-  // living/moments.mjs the ring on the tile an opened host arrived on and its spark: no test noticed any of them)
+  // (2026-12-06: with one `save` or one `restore` taken out at a time — in living/paint.mjs paintStanding,
+  // paintGroundMarks and the ring of a wait, and in living/moments.mjs the ring on the tile an opened host arrived on
+  // and its spark — every test still passed)
   // the viewer's own village on the board's tile 0, as its larger picture (map/sprites.mjs: where `project` puts it):
   // the forge, the reserve's row, the worker's scaffold and the caravan's gate are there
   const village = { p: 0, pq: 0, idx: 0, site: 0, state: 1, tier: 1, owner: 0, q: 0, r: 0, hero: true, ...project(0, 0) };
