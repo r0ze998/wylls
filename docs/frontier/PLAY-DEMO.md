@@ -350,7 +350,7 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
     scrolls inside, and nothing waits — an attack warning is not delayed (fix-lp59-upright, Q-LP59-1 (a)). With a drawer open — upright, or sideways at
     667x375, 667x360, 740x360 — the drawer's content moves down under the notice, so a notice never covers the drawer's
     buttons (the Village card's "Build" among them): a band in the drawer's head colour lies under the notice and the
-    content scrolls beneath it; a tall notice is cut so that one row (52 px) of the drawer still shows, and scrolls inside;
+    content scrolls beneath it; a tall notice is cut so that one row of the drawer (about 45 px, one 44-px button) still shows, and scrolls inside;
     when the notice goes, the content moves back up (fix-lp66, loop-play66 BREAK-3). With the drawer closed (upright), notices that
     do not fit between the open card and the bottom plate (several warnings of one turn, a tall "This turn" card) begin
     under the card and are cut above the plate; scroll inside the notice for the rest. They never cover the race line or
@@ -941,8 +941,8 @@ Code: `permutation-server/web/frontier/app.mjs:5134`–`5138` (the keys), `hud/m
 `app.mjs:3885` (the number in the tooltip), `app.mjs:5114`–`5133` (Escape), `app.mjs:3194`–`3199` (the speaker's name),
 `app.mjs:4243` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3469`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:810` (`syncMotionClass`) and `frontier.css:878`,
-`permutation-gateway/demo/src/goalhud.mjs:2381`–`2461` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2500` (`revealInCard`), `goalhud.mjs:2520` (`resultClosedFocus`), `goalhud.mjs:2526` (`resultKeys`),
+`permutation-gateway/demo/src/goalhud.mjs:2388`–`2468` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2507` (`revealInCard`), `goalhud.mjs:2527` (`resultClosedFocus`), `goalhud.mjs:2533` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:211` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:944`–`953` (the drawer
 write that calls them).
