@@ -17,16 +17,25 @@ import { dueLine, hostHead, landedLine, openedLine, roadLine, soonestLine, waitL
 import { NATION_DARK, NATION_FILL, NATION_INK, NATION_ON, contrast } from '../../permutation-server/web/frontier/palette.mjs';
 
 const NATIONS = [0, 1, 2, 3, 4, 5];
-/** A context that keeps what was drawn: every call by name, every colour it was given. */
+/**
+ * A context that keeps what was drawn: every call by name (`[name, ...args]`), every colour it was given, and every
+ * thing set on it, in its turn among the calls, as `['=name', value]` (a gradient as 'gradient'). Its `globalAlpha`
+ * begins at 1, as a canvas's does.
+ */
 function recorder() {
   const calls = [], colours = [], stops = [];
-  const g = new Proxy({ calls, colours, stops }, {
+  const g = new Proxy({ calls, colours, stops, globalAlpha: 1 }, {
     get(t, k) {
       if (k in t) return t[k];
-      if (k === 'createRadialGradient') return () => ({ addColorStop: (at, c) => stops.push(c) });
+      if (k === 'createRadialGradient') return (...a) => { calls.push([k, ...a]); return { addColorStop: (at, c) => stops.push(c) }; };
       return typeof k === 'string' ? (...a) => { calls.push([k, ...a]); } : undefined;
     },
-    set(t, k, v) { if (k === 'fillStyle' || k === 'strokeStyle') colours.push(typeof v === 'string' ? v : 'gradient'); t[k] = v; return true; },
+    set(t, k, v) {
+      if (k === 'fillStyle' || k === 'strokeStyle') colours.push(typeof v === 'string' ? v : 'gradient');
+      calls.push([`=${String(k)}`, typeof v === 'object' && v !== null ? 'gradient' : v]);
+      t[k] = v;
+      return true;
+    },
   });
   return g;
 }
@@ -67,6 +76,16 @@ test('what is not a nation has grey wax and a ring, and never a nation\'s colour
     assert.equal(w.sigil, 'ring');
     assert.ok(!NATION_FILL.includes(w.mid));
   }
+  // its wax is grey — its red, green and blue within a few steps of each other —, its mark ivory, and each of them a
+  // colour (#rrggbb) and none of them a nation's (until 2026-12-06 only the wax's middle was held: a mark or a shade
+  // of no colour at all passed)
+  const w = sealWax(null), nations = [...NATION_FILL, ...NATION_DARK, ...NATION_INK, ...NATION_ON];
+  for (const [k, c] of Object.entries({ mid: w.mid, hi: w.hi, lo: w.lo, edge: w.edge, shine: w.shine, mark: w.mark })) {
+    assert.match(c, /^#[0-9a-f]{6}$/, `${k}: ${c}`);
+    assert.ok(!nations.includes(c), `${k} is no nation's: ${c}`);
+    const n = parseInt(c.slice(1), 16), rgb = [n >> 16, (n >> 8) & 255, n & 255];
+    if (k !== 'mark') assert.ok(Math.max(...rgb) - Math.min(...rgb) <= 12, `${k} is grey: ${c}`);
+  }
 });
 
 test('tone: toward white, toward black, clamped', () => {
@@ -98,6 +117,25 @@ test('the sigils\' paths: a circle, three corners, four, four, twelve, six; the 
   assert.deepEqual(cornersOf('diamond'), [[0, -10], [10, 0], [0, 10], [-10, 0]]);
   assert.deepEqual(cornersOf('hexagon'), [[0, -10], [8.66, -5], [8.66, 5], [0, 10], [-8.66, 5], [-8.66, -5]]);
   assert.deepEqual(cornersOf('cross'), [[-3.8, -10], [3.8, -10], [3.8, -3.8], [10, -3.8], [10, 3.8], [3.8, 3.8], [3.8, 10], [-3.8, 10], [-3.8, 3.8], [-10, 3.8], [-10, -3.8], [-3.8, -3.8]]);
+  // the square's corners by their signs too, each in its own quarter: a check of how far out they lie (above) passed a
+  // "square" whose four corners lay two and two on one diagonal — a line, filled as nothing (the rewrites of
+  // 2026-12-06: `(x + y)` for `(x - y)` was not noticed)
+  assert.deepEqual(cornersOf('square'), [[6.2, -6.2], [6.2, 6.2], [-6.2, 6.2], [-6.2, -6.2]]);
+  // each a path of its own, laid from its first corner round to it again: a new path, a move to the first corner,
+  // a line to each of the others, closed — not a line from wherever the context's pen was (a missing `beginPath`
+  // filled the pressed ring's arc with the sigil's shade), nor moves alone (corners kept and `moveTo`, `lineTo`
+  // swapped: nothing filled). The circle and the ring of no nation: one whole circle about the middle, 0.9 of the reach
+  const opsOf = shape => { const c = recorder(); sigilPath(c, shape, 10); return c.calls.map(x => x[0]); };
+  for (const [shape, n] of [['triangle', 3], ['square', 4], ['diamond', 4], ['cross', 12], ['hexagon', 6]]) {
+    assert.deepEqual(opsOf(shape), ['beginPath', 'moveTo', ...Array(n - 1).fill('lineTo'), 'closePath'], shape);
+  }
+  const same = (a, b) => Math.abs(a - b) < 1e-9;
+  for (const shape of ['circle', 'ring']) {
+    const c = recorder(); sigilPath(c, shape, 10);
+    assert.deepEqual(c.calls.map(x => x[0]), ['beginPath', 'arc'], shape);
+    const [, x, y, r, a0, a1] = c.calls[1];
+    assert.ok(same(x, 0) && same(y, 0) && same(r, 9) && same(a0, 0) && same(a1, 2 * Math.PI), `${shape}: a whole circle about the middle (${c.calls[1].slice(1)})`);
+  }
 });
 
 test('the painted seal: the nation\'s wax and its sigil; an opened one in two halves; a small one without the sigil; nothing for nothing', () => {
@@ -157,6 +195,108 @@ test('the painted seal: the nation\'s wax and its sigil; an opened one in two ha
   assert.deepEqual({ ...SEAL_KEY }, { colour: 'rgba(23,16,6,.92)', share: 0.13, px: 1.5 });
   assert.ok(Object.isFrozen(SEAL_KEY));
   assert.ok(Math.abs(widths(13.5, 1) - 1.755) < 1e-9, 'round a seal 27 px across: 1.755 px beyond the wax');
+});
+
+/** The colour `hex` at opacity `a`, as the seal's painter writes it. */
+const rgbaOf = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
+/** What a painter does to a context that stays done after it: what it sets, and how it moves, turns and cuts it. */
+const KEPT = Object.freeze(['translate', 'scale', 'rotate', 'transform', 'setTransform', 'resetTransform', 'clip', 'setLineDash']);
+/** That `calls` give the context back as they found it: every `save` has its `restore`, and nothing is set, moved, turned or cut outside them. */
+function givenBack(calls, at) {
+  let depth = 0;
+  for (const [op] of calls) {
+    if (op === 'save') depth++;
+    else if (op === 'restore') { depth--; assert.ok(depth >= 0, `a restore with no save: ${at}`); }
+    else if (op.startsWith('=') || KEPT.includes(op)) assert.ok(depth > 0, `${op} outside a save: ${at}`);
+  }
+  assert.equal(depth, 0, `every save has its restore: ${at}`);
+}
+
+test('a painted seal gives the context back as it found it; it fades with what it is painted in, and its squash is its own', () => {
+  // (the board's painters lay a seal among everything else they paint: a seal that left the context moved, turned, cut
+  // or faded moved, turned, cut or faded all that came after it. Until 2026-12-06 nothing held this: a seal with
+  // any one of its saves or restores taken out passed every test — the rewrites of that day)
+  const LOOKS = [
+    ['whole', { faction: 1 }], ['of no nation', { faction: null }], ['opened', { faction: 2, split: 0.36 }], ['fallen apart', { faction: 4, split: 1 }],
+    ['without its sigil', { faction: 3, crest: false }], ['too small for its sigil', { faction: 0, px: 2 }], ['fading', { faction: 5, alpha: 0.4 }],
+    ['shivering', { faction: 2, sx: 1.06, sy: 1 }],
+  ];
+  for (const [what, o] of LOOKS) { const g = recorder(); assert.equal(paintSeal(g, 30, 40, 10, o), true, what); givenBack(g.calls, what); }
+  // how clear it is: what it is painted in times its own — a seal that fades in a moment that fades fades with it
+  // (the opening's seal, living/moments.mjs) —, set inside its own save
+  const fading = recorder();
+  fading.globalAlpha = 0.5;
+  const from = fading.calls.length;
+  paintSeal(fading, 30, 40, 10, { faction: 5, alpha: 0.4 });
+  assert.equal(fading.calls[from][0], 'save');
+  assert.deepEqual(fading.calls.slice(from).filter(c => c[0] === '=globalAlpha').map(c => +c[1].toFixed(9)), [0.2]);
+  // its squash — the shiver of a seal whose turn has come, the swell of one that breaks — is laid on the seal alone
+  const shiver = recorder();
+  paintSeal(shiver, 30, 40, 10, { faction: 2, sx: 1.06, sy: 0.9 });
+  assert.deepEqual(shiver.calls.filter(c => c[0] === 'scale').map(c => c.slice(1)), [[1.06, 0.9]]);
+});
+
+test('the seal as the owner was shown it: its shadow, its keyline, its wax, its edge, its pressed ring, its sigil pressed a hair deep, its wet highlight — in that order and by those measures', () => {
+  // (as it was tried on the sample world and shown, 2026-11-22. Until 2026-12-06 its colours, its keyline and its
+  // sigil's corners were held, and a seal with no pressed ring, no highlight or no shadow, a sigil drawn as an outline,
+  // a body of no points, or halves cut on the wrong sides of the break passed — the rewrites of that day)
+  const r = 13.5, f = 1, w = sealWax(f), TAU = 2 * Math.PI, n6 = v => (typeof v === 'number' ? +v.toFixed(6) : v);
+  const look = g => g.calls.filter(c => c[0] !== 'moveTo' && c[0] !== 'lineTo').map(c => c.map(n6));
+  const g = recorder();
+  paintSeal(g, 0, 0, r, { faction: f, px: 1 });
+  assert.deepEqual(look(g), [
+    ['save'], ['translate', 0, 0], ['=globalAlpha', 1],
+    // its shadow on the ground
+    ['=fillStyle', 'rgba(12,22,20,.35)'], ['beginPath'], ['ellipse', r * 0.06, r * 0.12, r * 1.02, r * 0.98, 0, 0, TAU], ['fill'],
+    // pressed a little askew
+    ['scale', 1, 1], ['rotate', -0.14],
+    // its scalloped body: the dark keyline outside it, then the wax, light to shade, then its edge
+    ['beginPath'], ['closePath'], ['=strokeStyle', SEAL_KEY.colour], ['=lineWidth', r * SEAL_KEY.share * 2], ['=lineJoin', 'round'], ['stroke'],
+    ['createRadialGradient', -r * 0.3, -r * 0.35, r * 0.1, 0, 0, r * 1.05], ['=fillStyle', 'gradient'], ['fill'],
+    ['=strokeStyle', rgbaOf(w.edge, 0.9)], ['=lineWidth', r * 0.08], ['=lineJoin', 'round'], ['stroke'],
+    // the pressed ring: dark below, light above
+    ['=lineWidth', r * 0.06], ['=strokeStyle', rgbaOf(w.edge, 0.6)], ['beginPath'], ['arc', 0, r * 0.02, r * 0.68, 0, TAU], ['stroke'],
+    ['=strokeStyle', rgbaOf(w.shine, 0.6)], ['beginPath'], ['arc', 0, -r * 0.02, r * 0.68, Math.PI * 1.05, Math.PI * 1.95], ['stroke'],
+    // the sigil: its shade a hair below it, then the mark itself — both filled
+    ['save'], ['translate', 0, r * 0.04], ['beginPath'], ['closePath'], ['=fillStyle', rgbaOf(w.edge, 0.5)], ['fill'], ['restore'],
+    ['beginPath'], ['closePath'], ['=fillStyle', w.mark], ['fill'],
+    // a wet highlight
+    ['=strokeStyle', rgbaOf(w.shine, 0.55)], ['=lineWidth', r * 0.05], ['=lineCap', 'round'], ['beginPath'], ['arc', 0, 0, r * 0.82, Math.PI * 1.12, Math.PI * 1.42], ['stroke'],
+    ['restore'],
+  ].map(c => c.map(n6)));
+  // of no nation: its ring is pressed in it as a line, its shade and its mark — a filled ring is nation 0's circle
+  const none = recorder(), p = sealWax(null), rs = r * 0.36;
+  paintSeal(none, 0, 0, r, { faction: null, px: 1 });
+  const deep = none.calls.findIndex(c => c[0] === 'translate' && c[2] !== 0);
+  assert.deepEqual(none.calls.slice(deep - 1, deep + 12).map(c => c.map(n6)), [
+    ['save'], ['translate', 0, r * 0.04], ['beginPath'], ['arc', 0, 0, rs * 0.9, 0, TAU], ['=strokeStyle', rgbaOf(p.edge, 0.5)], ['=lineWidth', rs * 0.36], ['stroke'], ['restore'],
+    ['beginPath'], ['arc', 0, 0, rs * 0.9, 0, TAU], ['=strokeStyle', p.mark], ['=lineWidth', rs * 0.36], ['stroke'],
+  ].map(c => c.map(n6)));
+  // its body's outline: fourteen scallops from its right-hand point round once to it again — 57 points, each at its
+  // angle, at the whole radius, 0.93 of it, 0.86 of it, 0.93 of it and so on —, a move to the first, a line to each other, closed
+  const bare = recorder();
+  paintSeal(bare, 0, 0, r, { faction: f, crest: false });
+  const outline = bare.calls.filter(c => c[0] === 'moveTo' || c[0] === 'lineTo');
+  assert.deepEqual(outline.map(c => c[0]), ['moveTo', ...Array(56).fill('lineTo')]);
+  outline.forEach((c, i) => {
+    const a = (i / 56) * TAU, k = [1, 0.93, 0.86, 0.93][i % 4];
+    assert.ok(Math.abs(c[1] - Math.cos(a) * r * k) < 1e-9 && Math.abs(c[2] - Math.sin(a) * r * k) < 1e-9, `point ${i}: ${c.slice(1)}`);
+  });
+  assert.equal(bare.calls[bare.calls.indexOf(outline[56]) + 1][0], 'closePath');
+  // opened: each half is cut on its own side of the break — the left half to the left of it, the right to the right —,
+  // the side it is moved to (two halves cut on the wrong sides lie across each other: an opened seal that looks shut)
+  const opened = recorder();
+  paintSeal(opened, 0, 0, r, { faction: f, split: 0.36, px: 1 });
+  assert.deepEqual(opened.calls.filter(c => c[0] === 'rect').map(c => c.slice(1).map(n6)), [[-r * 1.4, -r * 1.4, r * 1.4, r * 2.8], [0, -r * 1.4, r * 1.4, r * 2.8]].map(c => c.map(n6)));
+  assert.deepEqual(opened.calls.filter(c => c[0] === 'translate' && c[1] !== 0).map(c => (c[1] < 0 ? 'left' : 'right')), ['left', 'right'], 'the left half moved left, the right half right (the seal itself lies at 0, and its sigil is moved only down)');
+});
+
+test('the sigil is pressed from SIGIL_FROM screen px of radius — at that size itself too —, and at any size where no screen px is told; a seal of any size is laid', () => {
+  const marked = (r, o) => { const g = recorder(); assert.equal(paintSeal(g, 0, 0, r, { faction: 2, ...o }), true, `a seal of radius ${r}`); return g.colours.includes(sealWax(2).mark); };
+  assert.equal(marked(SIGIL_FROM * 0.5, { px: 0.5 }), true, 'SIGIL_FROM screen px itself: with its sigil');
+  assert.equal(marked(SIGIL_FROM * 0.5 * 0.999, { px: 0.5 }), false, 'a hair less: the wax alone');
+  for (const r of [0.4, 3, 6.9]) assert.equal(marked(r, {}), true, `no screen px told, radius ${r}: the sigil is left out only when that is asked`);
+  assert.equal(marked(6.9, { crest: false }), false);
 });
 
 // ------------------------------------------------------------------ the ring of a wait
@@ -232,6 +372,23 @@ test('a host is said by whose it is and how many', () => {
   assert.equal(hostHead(SAY, { who: 'シンダー', n: 0 }), 'シンダーの軍勢');
   assert.equal(hostHead(SAY, { who: null, n: 900 }), '900 の軍勢');
   assert.equal(hostHead(SAY, {}), 'ある軍勢');
+});
+
+test('a count is said when there is one — a host of one too —, never when there is none, and never when none is given', () => {
+  // (no line makes up a number: a record that gives no count says none. Until 2026-12-06 a host of one was held
+  // nowhere, nor a line given no count: a count of one dropped, or one made up where none was given, passed)
+  assert.equal(hostHead(SAY, { who: 'シンダー', n: 1 }), 'シンダー 1');
+  assert.equal(hostHead(SAY, { who: null, n: 1 }), '1 の軍勢');
+  assert.equal(roadLine(SAY, { who: 'シンダー', turn: 47 }), 'シンダーの軍勢 出発 · ターン 47 に到着 · 行き先は封印中');
+  assert.equal(landedLine(SAY, { who: 'シンダー', earliest: 49, bell: 47 }), 'シンダーの軍勢 · ターン 49 以降に決着');
+  // the caption of an opening: whose and how many, as given — the number alone for a host of no nation, the word
+  // alone for a host of no nation and no count
+  assert.equal(openedLine(SAY, { who: 'シンダー', n: 1 }), '開封されました · シンダー 1');
+  assert.equal(openedLine(SAY, { who: 'シンダー', n: 0 }), '開封されました · シンダー');
+  assert.equal(openedLine(SAY, { who: 'シンダー' }), '開封されました · シンダー');
+  assert.equal(openedLine(SAY, { who: 'シンダー', where: '草原' }), '開封されました · シンダーの軍勢が草原に到着');
+  assert.equal(openedLine(SAY, { who: null, n: 900 }), '開封されました · 900');
+  for (const o of [{ who: null, n: 0 }, { who: null }, {}]) assert.equal(openedLine(SAY, o), '開封されました', JSON.stringify(o));
 });
 
 test('on the road: it LEFT here, the turn it arrives in, and that where it goes is sealed — in that order', () => {

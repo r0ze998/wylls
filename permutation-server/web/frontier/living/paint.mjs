@@ -297,10 +297,13 @@ export function paintStanding(ctx, st, cast, { standAt = () => null, drawn = nul
   }
   // the reserve: the troops trained and not in a host stand before the gate, one figure a kind (they stand: nothing
   // here says they drill)
+  // (a figure's nation — the reserve's here, the worker's and the driver's below — is asked as the seal's wax asks it,
+  // living/seal.mjs isNation: `null >= 0` is true, and until 2026-12-06 a figure of no nation sent the figure's painter
+  // after a sheet of nation "null", which does not exist)
   for (const a of cast) {
     if (a.kind !== 'reserve') continue;
     for (const s of reserveSpots(st.tiles, a, st.zoom, tokens) ?? []) {
-      if (!(s.faction >= 0 && s.faction < 6) || !inView(st, s.x, s.y, RADIUS * 2)) continue;
+      if (!isNation(s.faction) || !inView(st, s.x, s.y, RADIUS * 2)) continue;
       const ok = standing(ctx, standAt(s.x, s.y), s.x, s.y, () => paintMini(ctx, s.x, s.y, s.h, MINI_KINDS[s.unit] ?? MINI_KINDS[0], { faction: s.faction, face: 1, shade: 0.75 }));
       if (ok !== false) drawn?.push({ id: a.id, part: 'reserve', unit: s.unit, n: s.n, x: s.x, y: s.y });
     }
@@ -320,7 +323,7 @@ export function paintStanding(ctx, st, cast, { standAt = () => null, drawn = nul
     if (a.kind !== 'build' || !a.worker) continue;
     const at = workerSpot(st.tiles, a, st.zoom);
     if (!at || !inView(st, at.x, at.y, RADIUS * 2)) continue;
-    if (!(at.faction >= 0 && at.faction < 6)) continue;
+    if (!isNation(at.faction)) continue;
     // the worker's own unhurried beat: a step in place, turned to the work
     const step = still ? 0 : st.t * WORKER.beat + hash01(a.id);
     const ok = standing(ctx, standAt(at.x, at.y), at.x, at.y, () => paintMini(ctx, at.x, at.y, at.h, 'settler', { faction: at.faction, face: at.face, walking: !still, step, shade: 0.75 }));
@@ -338,7 +341,7 @@ export function paintStanding(ctx, st, cast, { standAt = () => null, drawn = nul
     const rock = still ? 0 : Math.sin(st.t * 7 + hash01(a.id) * 6) * RADIUS * 0.008;
     standing(ctx, standAt(at.x, at.y), at.x, at.y, () => paintCartArt(ctx, at.x, at.y + rock, u, { faction: a.faction ?? 0, own: a.own, load: loadOf(a.cargo), dir: at.dir }));
     const dx = at.x - at.dir * RADIUS * 0.46, dy = at.y + RADIUS * 0.1;
-    if (a.faction >= 0 && a.faction < 6) standing(ctx, standAt(dx, dy), dx, dy, () => paintMini(ctx, dx, dy, size * WORKER.height, 'settler', { faction: a.faction, face: at.dir, walking: !still, step: st.t * 1.9 + hash01(a.id), shade: 0.75 }));
+    if (isNation(a.faction)) standing(ctx, standAt(dx, dy), dx, dy, () => paintMini(ctx, dx, dy, size * WORKER.height, 'settler', { faction: a.faction, face: at.dir, walking: !still, step: st.t * 1.9 + hash01(a.id), shade: 0.75 }));
     drawn?.push({ id: a.id, part: 'cart', x: at.x, y: at.y, k: a.k, f: a.f });
     n++;
   }

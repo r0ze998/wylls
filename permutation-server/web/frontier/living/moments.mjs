@@ -75,7 +75,9 @@ export function trainEntryAt(gate, k) {
  * (map.standAt). Returns the effect's handle, or null when nothing was added (effects off, no engine).
  */
 export function playTraining(engine, { tile, unit = 0, faction = 0, standAt = () => null, seed = 0 } = {}) {
-  if (!engine?.add || !tile || !(faction >= 0 && faction < 6)) return null;
+  // (a nation is asked as the seal's wax asks it — living/seal.mjs isNation —: `null >= 0` is true, and until
+  // 2026-12-06 a record of no nation sent the figure's painter after a sheet of nation "null", which does not exist)
+  if (!engine?.add || !tile || !isNation(faction)) return null;
   const gate = gateOf(tile), kind = MINI_KINDS[unit] ?? MINI_KINDS[0];
   return engine.add({ layer: 'top', name: 'living:train', dur: TRAIN_ENTRY.dur, seed, draw(ctx, s) {
     const still = s.mode !== 'full';

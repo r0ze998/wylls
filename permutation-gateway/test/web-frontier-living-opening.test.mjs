@@ -245,6 +245,16 @@ test('the caption names a place only for a tile that is given: a name without a 
     assert.equal(captionOf(e2), '開封されました · シンダー 900', say);
     assert.deepEqual([ringOf(e2), e2.played.some(p => p.name === 'ripple')], [null, false], say);
   }
+  // what is not handed is not said: a caller that gives no name — of a tile in sight too — has none said, a tile is
+  // not called the viewer's unless it is said to be, and a record that gives no count has none said (until
+  // 2026-12-06 what is said when nothing is handed was held nowhere: a made-up name, 「あなたの」 by default, or a
+  // made-up count passed)
+  const plain = engineOf('full');
+  playOpening(plain, opened(TO), { spot: spotOf() });
+  assert.equal(captionOf(plain), '開封されました · シンダー 900');
+  assert.equal(openingWords(opened(TO)), '開封されました · シンダー 900');
+  assert.equal(openingWords(opened(TO), '草原'), '開封されました · シンダー 900が草原に到着');
+  for (const o of [{ faction: 2 }, { faction: 2, troops: 0 }, { faction: 2, troops: null }]) assert.equal(openingWords(o), '開封されました · シンダー', JSON.stringify(o));
 });
 
 test('in sight: the caption says where, a spark goes there, and the ring opens on that tile as the spark arrives and stands its seconds — in the same province and in another', () => {
@@ -364,6 +374,14 @@ test('the piece that breaks the seal is drawn where the seal lay, in its nation\
   const calm = engineOf('reduced');
   playOpening(calm, opened(), { where: '草原', spot: spotOf() });
   assert.equal(drawn(pieceOf(calm, 'living:unseal'), 1.25, 'reduced').inked.length, 0);
+  // from afar: where things move, the page's own point — not the seal, whose halves would lie there at the size of
+  // the near view —; with motion reduced, nothing at all (until 2026-12-06 only the near view was read)
+  const AFAR = Object.freeze({ zoom: 0.1, px: 10 });
+  for (const t of [0, OPENING.over, 0.5, 1.1]) { const g = drawn(pieceOf(calm, 'living:unseal'), t, 'reduced', AFAR); assert.deepEqual([g.calls.length, g.inked.length], [0, 0], `motion reduced, from afar @${t}`); }
+  for (const t of [0.1, 0.5, 1.2]) {
+    const g = drawn(pieceOf(calm, 'living:unseal'), t, 'full', AFAR);
+    assert.ok(g.inked.length > 0 && g.inked.every(i => !Array.isArray(i.fill?.stops)) && g.calls.every(c => c.op !== 'clip'), `from afar, motion full @${t}: the page's own point (${inksOf(g).join(' | ')})`);
+  }
   // with motion full it begins as the seal that lay: at that size (its shadow is 1.02 of its radius across) — in
   // screen px, whatever the zoom — and swells to the size a breaking seal has
   const spot = spotOf(), e = engineOf('full');

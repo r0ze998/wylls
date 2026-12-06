@@ -28,8 +28,9 @@ import { RADIUS } from '../../permutation-server/web/map.mjs';
 import { RESOURCE_ORDER } from '../../permutation-server/web/frontier/fi18n.mjs';
 import { RESOURCE_ICON, resourceIcon } from '../../permutation-server/web/frontier/hud/icons.mjs';
 import { villagePlace } from '../../permutation-server/web/frontier/map/plates.mjs';
-import { ANNEX_AT, VILLAGE, VILLAGE_PALETTE } from '../../permutation-server/web/frontier/map/village.mjs';
-import { forgeAt } from '../../permutation-server/web/frontier/living/forge.mjs';
+import { ANNEX_AT, VILLAGE, VILLAGE_PALETTE, setWorkshopPlace } from '../../permutation-server/web/frontier/map/village.mjs';
+import { FORGE_PLACE, forgeAt } from '../../permutation-server/web/frontier/living/forge.mjs';
+import { chipWidth } from '../../permutation-server/web/frontier/living/room.mjs';
 import { LEDGER, MAKER_OF, RAISED, TRAIN_ENTRY, gateOf, ledgerWords, makerSpot, playArrival, playLedger, playRaised, playTraining, trainEntryAt } from '../../permutation-server/web/frontier/living/moments.mjs';
 
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
@@ -43,6 +44,8 @@ const OPENS = 1.15;
 const HOME = Object.freeze({ x: 520, y: 340, q: 2, r: 0, tier: 2, hero: true, p: 1, pq: 0, site: 4, idx: 7, state: 1, owner: 1 });
 const MIRRORED = Object.freeze({ x: -260, y: 90, q: 2, r: -1, tier: 1, hero: true, p: 1, pq: 0, site: 5, idx: 8, state: 1, owner: 1 });
 const flipOf = u => ((u.q * 7 + u.r * 13) & 1 ? -1 : 1);
+/** More places for the mirror: odd columns of both signs, rows of both signs (by the rule above, (3,0) and (-1,2) mirrored, (3,1) and (-3,-1) not). */
+const PLACES = Object.freeze([HOME, MIRRORED, { ...HOME, q: 3, r: 0 }, { ...HOME, q: 3, r: 1 }, { ...HOME, q: -1, r: 2 }, { ...HOME, q: -3, r: -1 }]);
 const middleOf = u => { const pl = villagePlace(u); return { x: u.x + pl.x, y: u.y + pl.y }; };
 
 /** An effects engine that keeps what it is asked for: `level` its motion level; with 'off' it adds nothing (fx/engine.mjs add). */
@@ -104,11 +107,20 @@ test('a training: one effect of a few seconds — never a loop —, one figure i
     ['no village', engineOf(), { faction: 1 }],
     ['nation 6', engineOf(), { tile: HOME, faction: 6 }],
     ['nation -1', engineOf(), { tile: HOME, faction: -1 }],
+    // (a record that names no nation: `null >= 0` is true, and until 2026-12-06 such a record had its figure painted
+    // — the figure's painter went after a sheet of nation "null", which does not exist —, as had one of nation 1.5)
+    ['no nation', engineOf(), { tile: HOME, faction: null }],
+    ['nation 1.5', engineOf(), { tile: HOME, faction: 1.5 }],
+    ['nation "2"', engineOf(), { tile: HOME, faction: '2' }],
+    ['nation NaN', engineOf(), { tile: HOME, faction: NaN }],
   ]) {
     assert.equal(playTraining(engine, o), null, what);
     if (engine?.added) assert.equal(engine.added.length, 0, what);
   }
   assert.equal(playTraining(engineOf('off'), { tile: HOME, faction: 1 }), null, 'effects off');
+  // every one of the six nations has its figure — the first of them too (a check of `> 0` for `>= 0` passed until
+  // 2026-12-06: no test trained nation 0)
+  for (const faction of [0, 1, 2, 3, 4, 5]) { const one = engineOf(); assert.ok(playTraining(one, { tile: HOME, unit: 2, faction }), `nation ${faction}`); assert.equal(one.added.length, 1, `nation ${faction}`); }
 });
 
 test('the trained figure walks up the gate road and goes in at the village\'s gate, there for its moment and gone; with motion reduced it stands at the gate and does not walk', () => {
@@ -142,7 +154,9 @@ test('the trained figure walks up the gate road and goes in at the village\'s ga
 
 test('where what a village makes is made: the building that makes it, where the village\'s picture draws it, mirrored as it is — only where the village has built it, on the picture that shows what is built', () => {
   const built = [1, 2, 1, 1, 1, 1, 3];
-  for (const tile of [HOME, MIRRORED]) for (const tier of [0, 1, 2, 3]) {
+  // (on villages of odd columns and of rows of both signs too: until 2026-12-06 only two villages of column 2 were
+  // tried, and a mirror asked by the row alone passed)
+  for (const tile of PLACES) for (const tier of [0, 1, 2, 3]) {
     const u = { ...tile, tier }, pl = villagePlace(u), U = RADIUS * pl.scale, { x: cx, y: cy } = middleOf(u), k = VILLAGE.ring[tier] / 0.78, flip = flipOf(u);
     for (let i = 0; i < 7; i++) {
       const m = MAKER_OF[i], s = makerSpot(u, i, built), at = `${u.q},${u.r} tier ${tier} store ${RESOURCE_ORDER[i]}`;
@@ -151,6 +165,18 @@ test('where what a village makes is made: the building that makes it, where the 
       else assert.ok(near(s.x, cx + flip * ANNEX_AT[m][0] * k * U) && near(s.y, cy + ANNEX_AT[m][1] * k * VILLAGE_PALETTE.F * U), at);
     }
   }
+  assert.deepEqual(PLACES.map(flipOf), [1, -1, -1, 1, -1, 1], 'both ways, on both kinds of column');
+  // the forge where the living map has moved it, beside the standard (living/forge.mjs FORGE_PLACE): the arms are made
+  // there, not where the annexes' table puts it — which is where the forge stands only while it is not moved, so a
+  // spot asked of that table passed until 2026-12-06
+  try {
+    setWorkshopPlace(FORGE_PLACE);
+    for (const tile of PLACES) for (const tier of [0, 1, 2, 3]) {
+      const u = { ...tile, tier }, s = makerSpot(u, RESOURCE_ORDER.indexOf('Horses'), built), f = forgeAt(u).foot, at = `${u.q},${u.r} tier ${tier}`;
+      assert.ok(near(s.x, f.x) && near(s.y, f.y), `the moved forge's foot: ${at}`);
+      assert.ok(Math.hypot(s.x - (middleOf(u).x + flipOf(u) * ANNEX_AT[6][0] * (VILLAGE.ring[tier] / 0.78) * RADIUS * villagePlace(u).scale), s.y - (middleOf(u).y + ANNEX_AT[6][1] * (VILLAGE.ring[tier] / 0.78) * VILLAGE_PALETTE.F * RADIUS * villagePlace(u).scale)) > 1, `and not where the table put it: ${at}`);
+    }
+  } finally { setWorkshopPlace(null); }
   assert.equal(MAKER_OF[RESOURCE_ORDER.indexOf('Horses')], 6, 'arms are made at the forge');
   for (const [what, u, i, b] of [
     ['not built', HOME, 0, [0, 1, 1, 1, 1, 1, 1]],
@@ -183,6 +209,11 @@ test('the turn\'s making: a plate a store with its picture and the number given,
     { tone: 'gold', icon: String(resourceIcon('Horses', 'fx-tag-ic')), text: '+0.5' },
   ]);
   assert.deepEqual(ledgerWords(LINES).texts, ['+12', '+3.5', '+0.5']);
+  // two plates of a row stand the widest plate and the room between apart — never on each other (a pitch of the
+  // narrowest, or of none, passed until 2026-12-06)
+  assert.equal(ledgerWords(LINES).pitch, Math.max(...['+12', '+3.5', '+0.5'].map(chipWidth)) + LEDGER.room);
+  assert.ok(chipWidth('+3.5') > chipWidth('+12'), 'the widest is not the first');
+  assert.equal(ledgerWords([]).pitch, 0);
   assert.deepEqual(made.slice(1).map(a => a.delay), LINES.map((_, i) => LEDGER.at + i * LEDGER.gap), 'one after the other');
   assert.ok(made.slice(1).every(a => a.dur === LEDGER.dur));
   // the building that made the food glints, once, as its number comes; the ore's maker is not in the picture, the arms' has no spot
@@ -281,7 +312,13 @@ test('a caravan\'s arrival: one line where its road ended, naming what it carrie
   }
   const over = said({ x: 10, y: 20, cargo: [5, 0, 0, 0, 0, 0, 0, 0], village: { p: 1, q: 0, tile: 7 } });
   assert.equal(over.text, '到着 · 食料 5');
+  assert.equal(over.icon, RESOURCE_ICON.Food, 'the first store has its picture too');
   assert.deepEqual([over.p, over.q, over.tile, over.x, over.y], [1, 0, 7, undefined, undefined], 'over the village it arrived at');
+  // most of: the largest wherever it stands — the first store too, before a smaller one —, and a load of one is a load
+  // (until 2026-12-06 the largest stood after the smaller in every cargo tried: a choice of the LAST store carried passed)
+  const first = said({ x: 10, y: 20, cargo: [100, 50, 0, 0, 0, 0, 0, 0] });
+  assert.deepEqual([first.text, first.icon], ['到着 · 食料 100', RESOURCE_ICON.Food]);
+  assert.equal(said({ x: 10, y: 20, cargo: [0, 0, 0, 1, 0, 0, 0, 0] }).text, '到着 · 鉱石 1');
   for (const [what, engine, o] of [
     ['no engine', null, { x: 1, y: 2 }],
     ['an engine that cannot play', { add() {} }, { x: 1, y: 2 }],
