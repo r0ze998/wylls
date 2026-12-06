@@ -193,24 +193,65 @@ export function plotContested(item, terrain, resource = 0) {
 
 /**
  * Every tile `item` may go on now, best first (the order `bestPlot` takes): the highest bonus; then a tile where the
- * same kind already stands (a stack keeps fresh land for other kinds); then (Q-LP66-3 (a)) a tile where no other kind
- * gets a bonus (`contested` false: that kind's bonus land is kept for it); then the nearest; then a fixed order.
+ * same kind already stands (a stack keeps fresh land for other kinds); then (owner Q-FLP66B-1 (a), r0ze 2026-12-06 09:59,
+ * refining Q-LP66-3 (a)) the tile whose loss costs the other buildings least (`cost`, plotLossCost); then the nearest;
+ * then a fixed order.
  */
 export function plotOptions(item, ctx) {
   if (!isPlotItem(item)) return [];
-  const out = [];
-  for (const t of plotLand(ctx.village, ctx.own)) { const j = plotJudge(item, t, ctx); if (j.ok) out.push(j); }
-  return out.sort((a, b) => b.bonus - a.bonus || Number(b.stack) - Number(a.stack) || Number(a.contested) - Number(b.contested) || a.d - b.d || a.hr - b.hr || a.hq - b.hq);
+  const land = plotLand(ctx.village, ctx.own), out = [];
+  for (const t of land) { const j = plotJudge(item, t, ctx); if (j.ok) out.push(j); }
+  const best = plotOtherBest(item, land, ctx);
+  for (const j of out) j.cost = j.stack ? 0 : plotLossCost(item, j, best);
+  return out.sort((a, b) => b.bonus - a.bonus || Number(b.stack) - Number(a.stack) || a.cost - b.cost || a.d - b.d || a.hr - b.hr || a.hq - b.hq);
+}
+/** A kind's own tile bonus on a tile (terrain + resource, Q-BLD-5; adjacency is not a property of the ground). */
+const groundBonus = (k, terrain, resource) => { const b = plotBonusParts(k, terrain, resource); return b.terrain + b.resource; };
+/**
+ * (Q-FLP66B-1 (a)) For every OTHER kind: its two best ground bonuses over the tiles it may go on now, with the tile key of
+ * the first — so "its best bonus on any other free tile" is the second one when the first is the tile asked about.
+ */
+function plotOtherBest(item, land, ctx) {
+  const out = new Map();
+  for (const k of PLOT_ITEMS) {
+    if (k === item) continue;
+    let b1 = 0, k1 = null, b2 = 0;
+    for (const t of land) {
+      const j = plotJudge(k, t, ctx);
+      if (!j.ok) continue;
+      const b = groundBonus(k, j.terrain, j.resource);
+      if (b > b1) { b2 = b1; b1 = b; k1 = tkey(j.p, j.q, j.tile); } else if (b > b2) b2 = b;
+    }
+    out.set(k, { b1, k1, b2 });
+  }
+  return out;
+}
+/**
+ * (owner Q-FLP66B-1 (a)) What taking fresh tile `j` for `item` costs the other buildings: for each other kind with a
+ * ground bonus there, its bonus there minus its best bonus on any other tile it may go on (never below 0), summed.
+ * loop-play66 k1: the only Forest costs the Lumber camp 3, a spare Grassland costs the Farm 0 → the Quarry takes the
+ * grassland. Pure.
+ */
+export function plotLossCost(item, j, best) {
+  let cost = 0;
+  for (const [k, { b1, k1, b2 }] of best) {
+    if (k === item || !plotTerrainOk(k, j.terrain)) continue;
+    const here = groundBonus(k, j.terrain, j.resource);
+    if (here <= 0) continue;
+    const elsewhere = k1 === tkey(j.p, j.q, j.tile) ? b2 : b1;
+    cost += Math.max(0, here - elsewhere);
+  }
+  return cost;
 }
 /**
  * (Q-LP66-3 (a)) Why the first of `opts` (plotOptions, best first) is the best when the next one yields the same:
- * 'nearest' — it won on distance alone (same bonus, both a stack or neither, both kept or neither); null — it yields
- * more, or it won by stacking or by keeping another kind's bonus land (the row says "level N" for a stack). Pure.
+ * 'nearest' — it won on distance alone (same bonus, both a stack or neither, the same loss cost to other kinds); null —
+ * it yields more, or it won by stacking or by costing the other kinds less (the row says "level N" for a stack). Pure.
  */
 export function plotBestWhy(opts) {
   const [a, b] = opts ?? [];
   if (!a || !b || Number(a.bonus) !== Number(b.bonus)) return null;
-  return !!a.stack === !!b.stack && !!a.contested === !!b.contested ? 'nearest' : null;
+  return !!a.stack === !!b.stack && Number(a.cost ?? 0) === Number(b.cost ?? 0) ? 'nearest' : null;
 }
 /** The best tile for `item` (Q-BLD-11: the quick buttons), or null when none is free. */
 export const bestPlot = (item, ctx) => plotOptions(item, ctx)[0] ?? null;
