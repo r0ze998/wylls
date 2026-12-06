@@ -327,7 +327,7 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   work." A science player's piled-up food (recs-lp45-46, owner Q-LP45-2 (a)): "Idle in your village: Food 816. It can
   pay for: Mine, Library, 200 Spearmen as a guard against a rival's castle win."
 - **The lines act** (recs-lp45-46, owner Q-LP45-1 (a)): "Another Farm …" has a **Build: Farm** button; the idle line has
-  one button per use (**Build: Mine**, **Build: Library**, **Train 200 Spearmen**, **Send a caravan**); the science line
+  one button per use (**Build: Mine**, **Build: Library**, **Train 200 Spearmen**, **Send a caravan**; in this demo the Build buttons add "(best tile)", §5a); the science line
   has **Contribute N** while the next tech is within reach now. They send the same orders as the village's own cards and
   the goal card. On a phone, while the guide row only says "Open the build list", it carries the first line with a
   Build or Train button instead ("Guide 5/6 · Build: Mine"). The line of your own path comes first: your next host when you have hosts, the science when you have none
@@ -419,8 +419,8 @@ that favour science. The header shows "Techs k/3".
   press gives N science (what your village holds, up to what is left to pay). Contributed science does not come back.
   The card says what happened ("You contributed 7 science to Masonry. Your nation learned Masonry.").
 - **How to start** (recs-lp41-43, owner Q-LP41-2 b). Until you contribute anything, the part says "How to start: build a
-  Library (+3 science an hour), then contribute your village's science here." with a **"Build a Library"** button that
-  builds one on the best tile at once (§5a).
+  Library (+3 science an hour), then contribute your village's science here." with a **"Build a Library (best tile)"**
+  button that builds one on the best tile at once (§5a; owner Q-BI3-1 (a)).
 - **Waiting loses nothing** (owner Q-LP44-2 c). Science grows on its own, and one press gives all your village holds, so
   pressing every turn gains nothing; each other nation that learns a tech first makes it 20 % cheaper. From your first
   village until the game has a result, the card says so ("Your
@@ -770,7 +770,11 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   (starting on the best one) and Enter builds; a screen reader hears each tile ("Tile 1 of 3: Grassland, north-east of
   the village. Farm here: Food +15/h. Best tile"). **Escape** (or **Cancel**) builds nothing and gives the build card back.
   On a phone (upright or sideways) the list is one row of tile chips beside **Cancel**, and the map frames the lit tiles
-  between the notices and the goal card above and that row (owner Q-LP66-4 (a)). A chip too long for the row takes two
+  between the notices and the goal card above and that row (owner Q-LP66-4 (a)). Sideways (a screen at most 500 px
+  high) the Village bar folds away while you pick, the row stands right on the tab bar, and the turn's notices wait
+  until the pick ends (as while a march is composed); the lit tiles are framed between the row under the top bar (the
+  demo tag and the goal card) and the chips. The bar comes back as soon as you pick a tile or press **Cancel** (owner
+  Q-VPR531-1 (a)). A chip too long for the row takes two
   lines. The map's tag at the cursor's tile is short ("Grassland · Food +15 · Best"); the screen reader still hears the
   whole sentence.
 - **One press builds, and a building stays where it is placed**: the list says so in one line, "A building cannot be
@@ -807,7 +811,7 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   ("(next door: Gold +1/h)").
 - **Quick buttons build on the best tile at once**, and say so (owner Q-BLD3-4 (a)): the "While you wait" lines'
   **Build: Farm (best tile)** / **Build: Mine (best tile)** / **Build: Library (best tile)**, and the science part's
-  **Build a Library**. (The village card's own **Build** opens the tile choice.)
+  **Build a Library (best tile)** (owner Q-BI3-1 (a)). (The village card's own **Build** opens the tile choice.)
 - **At each turn's toll** every building tile of yours that is finished shows what it makes an hour ("+15") for about
   a second (owner Q-BLD-9). More than six fold into one at the village. Not shown with reduced motion, nor at far zoom;
   a screen reader does not hear these captions.
@@ -960,8 +964,8 @@ Code: `permutation-server/web/frontier/app.mjs:5134`–`5138` (the keys), `hud/m
 `app.mjs:3885` (the number in the tooltip), `app.mjs:5114`–`5133` (Escape), `app.mjs:3194`–`3199` (the speaker's name),
 `app.mjs:4243` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3469`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:810` (`syncMotionClass`) and `frontier.css:878`,
-`permutation-gateway/demo/src/goalhud.mjs:2390`–`2465` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2510` (`revealInCard`), `goalhud.mjs:2552` (`resultClosedFocus`), `goalhud.mjs:2558` (`resultKeys`),
+`permutation-gateway/demo/src/goalhud.mjs:2395`–`2470` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2515` (`revealInCard`), `goalhud.mjs:2557` (`resultClosedFocus`), `goalhud.mjs:2563` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:211` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:944`–`953` (the drawer
 write that calls them).
