@@ -127,13 +127,26 @@ for (const { view, lang, reduced } of runs) {
       const out = {};
       if (g && g.width > 0) out['under the goal card'] = { x: Math.round((g.left + g.right) / 2), y: Math.round(g.bottom + 36) };
       if (d && d.width > 0) out['under the dial'] = { x: Math.round((d.left + d.right) / 2), y: Math.round(Math.max(d.bottom, top?.bottom ?? 0) + 30) };
-      const m = document.getElementById('frontier-map').getBoundingClientRect();
-      out['open map'] = { x: Math.round(m.left + m.width / 2), y: Math.round(m.top + m.height * (h < 500 ? 0.78 : 0.6)) };
+      // the open map: the tallest stretch of a column where the map is the first thing under the point (a sideways phone
+      // has the village's sheet, the goal card and the guide up: a thin band); the tile two thirds down it
+      const mapAt = (x, y) => { for (const el of document.elementsFromPoint(x, y)) { if (el.closest('#fx-hud, .fx-hud, #fx-top')) continue; return el.id === 'frontier-map' || el.tagName === 'CANVAS'; } return false; };
+      const strip = [...document.querySelectorAll('#topbar .strip-l, #topbar .strip-r, #topbar .strip-side')].map(e => e.getBoundingClientRect().bottom).filter(Number.isFinite);
+      const top0 = strip.length ? Math.max(...strip) : 0;
+      let best = null;
+      for (let x = Math.round(w * (h < 500 ? 0.2 : 0.38)); x <= Math.round(w * (h < 500 ? 0.8 : 0.62)); x += 16) {
+        let run = null;
+        for (let y = Math.ceil(top0) + 2; y < h; y += 4) {
+          if (mapAt(x, y)) { run ??= { x, t: y }; run.b = y; } else { if (run && (!best || run.b - run.t > best.b - best.t)) best = run; run = null; }
+        }
+        if (run && (!best || run.b - run.t > best.b - best.t)) best = run;
+      }
+      out['open map'] = best ? { x: best.x, y: Math.round(best.t + (best.b - best.t) * 0.7), room: best.b - best.t } : null;
       return out;
     }, [vw, vh]);
     say(`  places ${JSON.stringify(places)}`);
     let n = 0;
     for (const [place, at] of Object.entries(places)) {
+      if (!at) { say(`  (${place}: no free map on this screen)`); continue; }
       for (const [kind, events] of KINDS) {
         if (opt.only && !kind.includes(opt.only)) continue;
         n++;
@@ -152,11 +165,15 @@ for (const { view, lang, reduced } of runs) {
         if (place === 'under the goal card' && kind === 'survey gain') await shot('goalcard-survey-gain');
         const texts = [...new Set(seen.map(s => s.text))];
         const onHud = seen.filter(s => s.under.length);
-        const moved = seen.filter(s => s.tag && Number.isFinite(s.ax) && Math.abs(s.x - s.ax) > 2);
+        // (a tag's plate stands over the point `lift` tiles above its tile; on the tilted board that point leans away from the
+        //  screen's middle — up to ~7 % of the tile's distance from it —: a move-aside shifts it by half a plate or more)
+        const moved = seen.filter(s => s.tag && Number.isFinite(s.ax) && Math.abs(s.x - s.ax) > Math.max(2, 0.1 * Math.abs(s.ax - vw / 2)));
         if (process.env.FML_PROBE && onHud.length) say('   PROBE', JSON.stringify(onHud.slice(0, 3)));
         check(put && !onHud.length, `${TAG} M1 ${place} / ${kind}: on no piece of the HUD (${onHud.length ? [...new Set(onHud.map(s => `"${s.text}" on ${s.under.join(',')} @${s.l},${s.t}`))].slice(0, 3).join(' | ') : `${texts.length ? texts.join(' | ') : 'not shown'}`})`);
         check(!moved.length, `${TAG} M2 ${place} / ${kind}: never moved aside (${moved.length ? [...new Set(moved.map(s => `"${s.text}" x ${Math.round(s.x)} vs tile ${Math.round(s.ax)}`))].slice(0, 2).join(' | ') : 'over / under its tile'})`);
-        if (place === 'open map') check(seen.length > 0, `${TAG} M3 open map / ${kind}: shown (${texts.join(' | ') || 'none'})`);
+        // (a band of free map under ~110 px leaves no room over or under the tile for a caption with its leader: the rule
+        //  kept, as owner Q-FLP67-1 (a) took for the turn captions sideways — said, not failed)
+        if (place === 'open map') { if (at.room >= 110) check(seen.length > 0, `${TAG} M3 open map (${at.room} px of free map) / ${kind}: shown (${texts.join(' | ') || 'none'})`); else say(`  info ${TAG} open map only ${at.room} px tall / ${kind}: ${texts.join(' | ') || 'not shown (no room)'}`); }
         check(!texts.some(t => /season|シーズン|\bAI\b/i.test(t)), `${TAG} M5 ${kind}: no "season"/"AI"`);
       }
     }
