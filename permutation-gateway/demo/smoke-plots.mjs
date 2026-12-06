@@ -13,6 +13,11 @@
 //       the Lumber camp stands on the tile the cursor was on
 //   P3  ESC: Quarry → the lens; Escape → no order, the lens is gone, the focus is back on the Quarry's Build button
 //   P4  the words: never "season", never "AI" in the live line; no page error, no request off the host
+//   (slice 2, bld-impl-2; owner Q-BLD-6/8/9)
+//   P5  ADJACENCY: once a Mine stands, the Mint's lens offers a tile beside it at +1 gold (Gold +7), and its row says so
+//   P6  FLOATER: at a turn's toll a "+N" caption stands over an own building tile (the effects' aria-hidden layer, no live
+//       region), about 1.2 s, then is gone; the number is that tile's yield
+//   P7  REDUCED MOTION (once, --reduced view): with prefers-reduced-motion no "+N" caption ever stands
 import { chromium } from 'playwright-core';
 import { muted } from '../../scripts/browser/muted.mjs';
 import { parseArgs } from 'node:util';
@@ -23,6 +28,7 @@ import { TYPES } from './serve.mjs';
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, origin: { type: 'string', default: 'https://r0ze998.github.io' }, prefix: { type: 'string', default: '/wylls/' },
   lang: { type: 'string', default: 'en,ja' }, view: { type: 'string', default: '1440x900,390x844,667x375,740x360' }, shots: { type: 'string' }, nation: { type: 'string', default: '0' },
+  reduced: { type: 'string', default: '1440x900' },
 } });
 const say = (...a) => console.log(...a);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -41,11 +47,12 @@ const route = async r => {
 };
 const browser = await chromium.launch(muted({ headless: true }));
 
-for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) {
+const runs = [...opt.view.split(',').flatMap(view => opt.lang.split(',').map(lang => ({ view, lang, reduced: false }))), ...(opt.reduced ? [{ view: opt.reduced, lang: 'en', reduced: true }] : [])];
+for (const { view, lang, reduced } of runs) {
   const [vw, vh] = view.split('x').map(Number), phone = vw < 800 || vh < 500;
-  const TAG = `${lang}-${view}`;
+  const TAG = `${lang}-${view}${reduced ? '-reduced' : ''}`;
   say(`\n== ${TAG}`);
-  const ctx = await browser.newContext({ viewport: { width: vw, height: vh }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
+  const ctx = await browser.newContext({ viewport: { width: vw, height: vh }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', serviceWorkers: 'block', reducedMotion: reduced ? 'reduce' : 'no-preference' });
   await ctx.route('**/*', route);
   const page = await ctx.newPage();
   const problems = [];
@@ -86,6 +93,24 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
     await sleep(1500);
     for (let i = 0; i < 4 && await page.evaluate(() => document.getElementById('panel')?.dataset.drawer === 'open' || document.body.dataset.drawer === 'open'); i++) {
       await page.locator('[data-act="drawer-close"]').first().click({ timeout: 2_000 }).catch(() => {}); await sleep(600);
+    }
+    // (P6/P7) every "+N" caption the effects layer shows: its text, whether it stands in an aria-hidden layer, when it came and went
+    await page.evaluate(() => {
+      const seen = globalThis.__plotFloats = [];
+      const look = () => { for (const el of document.querySelectorAll('#fx-hud .fx-tag')) { const t = el.querySelector('.fx-tag-text')?.textContent ?? ''; if (!/^\+[\d,]+(?: · \+[\d,]+)*$/.test(t)) continue; let rec = seen.find(x => x.el === el); if (!rec) { rec = { el, text: t, hidden: !!el.closest('[aria-hidden="true"]'), live: !!el.closest('[aria-live],[role="status"],[role="alert"]'), from: performance.now(), to: null, shown: false }; seen.push(rec); } const on = !el.hidden && Number(getComputedStyle(el).opacity) > 0.05 && el.isConnected; if (on) { rec.shown = true; rec.to = performance.now(); } } };
+      new MutationObserver(look).observe(document.body, { subtree: true, childList: true, attributes: true });
+      setInterval(look, 50);
+    });
+    if (reduced) {
+      // P7: the world builds a Farm on its best tile (a quick button's route), the turns pass: no caption
+      await world(live => live.order('Build', { item: 0 }, null));
+      await sleep(30_000);
+      const fl = await page.evaluate(() => (globalThis.__plotFloats ?? []).filter(x => x.shown).map(x => x.text));
+      const built = (await plotsW()).plots.some(x => x.copies.some(d => d <= Date.now()) || x.copies.length);
+      check(built && fl.length === 0, `${TAG} P7: reduced motion — a Farm stands, two tolls passed, no "+N" caption (${fl.join(' ') || 'none'})`);
+      check(!problems.length, `${TAG} P7: no page error (${problems.slice(0, 3).join(' | ') || 'none'})`);
+      await ctx.close();
+      continue;
     }
     const P0 = await fsPlots();
     check(!!P0 && P0.v === 1 && (P0.options?.[0]?.length ?? 0) > 1, `${TAG}: the page holds the world's plot record (Farm tiles: ${P0?.options?.[0]?.length ?? 0})`);
@@ -185,6 +210,37 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
         check(n > 0 && (os.includes('PlotChoose')) && (mine ? `${mine.p},${mine.q},${mine.tile}` === last : os.some(x => /^Build!/.test(x))), `${TAG} P2b: a row of the card → ${last}: ${os.join(' ')}${mine ? ` (Mine on ${mine.p},${mine.q},${mine.tile})` : ''}`);
       }
     }
+
+    // P6: the turn floater over an own building tile (the Farm of P1 is done by now: its first copy is the opening's minute)
+    await page.evaluate(() => { document.querySelectorAll('[data-act="plot-cancel"]').forEach(b => b.click()); });
+    await page.keyboard.press('Escape').catch(() => {});
+    for (let i = 0; i < 160 && !(await page.evaluate(() => (globalThis.__plotFloats ?? []).some(x => x.shown))); i++) await sleep(125);
+    await sleep(250);
+    await shot('06-floater');
+    await sleep(2_500);
+    const fl = await page.evaluate(() => (globalThis.__plotFloats ?? []).filter(x => x.shown).map(x => ({ text: x.text, hidden: x.hidden, live: x.live, secs: x.to !== null ? (x.to - x.from) / 1000 : null, gone: !x.el.isConnected || x.el.hidden || Number(getComputedStyle(x.el).opacity) < 0.05 })));
+    const zoom = await page.evaluate(() => globalThis.__wyllsMap?.cam?.drawn?.zoom ?? globalThis.__wyllsMap?.zoom ?? null);
+    // (each own plot's yield as the page's record says: done copies × (rate + tile bonus + adjacency 0–2))
+    const yields = await page.evaluate(() => { const FS = globalThis.__wyllsDemo.modules['fstate.mjs'].FS, now = FS.chain?.now?.() ?? Infinity, PER = [12, 10, 8, 6, 6, 3];
+      return (FS.plots?.plots ?? []).flatMap(x => { const n = x.copies.filter(d => d <= now).length; return n ? [0, 1, 2].map(a => `+${n * (PER[x.item] + (x.bonus || 0) + a)}`) : []; }); });
+    check(fl.length > 0 && fl.every(x => x.hidden && !x.live), `${TAG} P6: "+N" over own building tiles at the toll, on the aria-hidden layer, no live region: ${fl.map(x => `${x.text}${x.hidden ? '' : '(NOT hidden)'}`).join(' ') || 'none'} (zoom ${zoom})`);
+    check(fl.length > 0 && fl.every(x => x.secs === null || x.secs <= 2.0) && fl.every(x => x.gone), `${TAG} P6: each stands about 1.2 s and is gone (${fl.map(x => x.secs?.toFixed(2)).join(' ')})`);
+    check(fl.length > 0 && fl.every(x => yields.includes(x.text) || /·/.test(x.text)), `${TAG} P6: the numbers are the tiles' yields (${yields.join(' ')})`);
+
+    // P5: adjacency — the Mine stood in P2b (or stands now): the Mint's tiles beside it read +1 gold (Gold +7)
+    if (!(await plotsW()).plots.some(x => x.item === 3)) await world(live => live.order('Build', { item: 3 }, null));
+    for (let i = 0; i < 40 && !(await fsPlots())?.plots?.some(x => x.item === 3); i++) await sleep(250);
+    const mintOpts = (await fsPlots())?.options?.[4] ?? [];
+    const adj = mintOpts.find(o => o.parts?.adjacency === 1);
+    if (await openBuildCard()) {
+      await page.locator('[data-act="build"][data-item="4"]').first().evaluate(e => { e.removeAttribute('disabled'); e.removeAttribute('aria-disabled'); e.click(); });
+      for (let i = 0; i < 20 && (await pickKind()) !== 'build'; i++) await sleep(150);
+      await sleep(400);
+      const row = adj ? await page.evaluate(k => document.querySelector(`#hand-pop [data-act="plot-here"][data-plot="${k}"]`)?.getAttribute('aria-label') ?? '', `${adj.p},${adj.q},${adj.tile}`) : '';
+      await shot('07-mint-adjacent');
+      check(!!adj && adj.bonus === 1 && (lang === 'en' ? /Gold \+7\/h/.test(row) : /金 \+7\/時/.test(row)), `${TAG} P5: a Mint tile beside the Mine reads +1 gold: "${row}"`);
+      await page.keyboard.press('Escape'); await sleep(500);
+    } else check(false, `${TAG} P5: the build card did not open`);
 
     // P4: words
     const words = `${l1} ${l2} ${await live()}`;
