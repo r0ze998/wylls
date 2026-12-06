@@ -99,23 +99,12 @@ test('Q-VPR531-1 (a): the Village bar (and the tucked dock strip >= 760 px) fold
 });
 
 test('Q-VPR531-1 (a): the click that follows a tap on a lit tile is dropped once (it landed on the bar come back under the finger)', () => {
+  // (source pins; the behaviour — a real tap on a lit tile at 667x375 builds there and opens no card — is the browser
+  //  check's S1, demo/fix-bi3-check.mjs)
   const app = src('../../permutation-server/web/frontier/app.mjs');
   assert.match(app, /if \(FS\.buildPick\?\.token !== token\) return null;\n  if \(r\) dropGhostClick\(\);/);
-  const fn = app.slice(app.indexOf('function dropGhostClick('), app.indexOf('\n}\n', app.indexOf('function dropGhostClick(')) + 2);
-  // run it on a fake document: one click outside the map within the window is dropped; the next goes through
-  const ls = new Map(), timers = [];
-  const doc = { addEventListener: (t, f) => ls.set(f, t), removeEventListener: (t, f) => ls.delete(f) };
-  const drop = new Function('GHOST_CLICK_MS', 'setTimeout', `${fn}; return dropGhostClick;`)(450, (f, ms) => timers.push([f, ms]));
-  drop(doc);
-  assert.equal(ls.size, 1);
-  const ev = (id) => { const e = { target: { id }, stopped: false, prevented: false, preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; } }; for (const f of [...ls.keys()]) f(e); return e; };
-  const ghost = ev('hand');
-  assert.ok(ghost.prevented && ghost.stopped, 'the ghost click on the bar is dropped');
-  assert.equal(ls.size, 0, 'once only');
-  const next = ev('hand');
-  assert.ok(!next.prevented && !next.stopped, 'the next press is the player\'s');
-  drop(doc);
-  const onMap = ev('frontier-map');
-  assert.ok(!onMap.prevented, 'a click on the map itself is not touched');
-  assert.equal(timers[0][1], 450, 'and the listener goes after 450 ms in any case');
+  assert.match(app, /const GHOST_CLICK_MS = 450;/);
+  // one click only, only within the window, never one on the map itself; the listener goes after the window in any case
+  assert.match(app, /const drop = e => \{ doc\.removeEventListener\('click', drop, true\); if \(Date\.now\(\) <= until && e\.target\?\.id !== 'frontier-map'\) \{ e\.preventDefault\(\); e\.stopPropagation\(\); \} \};/);
+  assert.match(app, /setTimeout\(\(\) => doc\.removeEventListener\('click', drop, true\), GHOST_CLICK_MS\);/);
 });

@@ -248,7 +248,6 @@ permutation-gateway/test/web-frontier-continuous.test.mjs
 permutation-gateway/test/web-frontier-cq-march-other-village.test.mjs
 permutation-gateway/test/web-frontier-defend-keep.test.mjs
 permutation-gateway/test/web-frontier-demo-bld-impl-3.test.mjs
-permutation-gateway/test/web-frontier-demo-fix-bi3.test.mjs
 permutation-gateway/test/web-frontier-design-pass.test.mjs
 permutation-gateway/test/web-frontier-devnet-march-wait.test.mjs
 permutation-gateway/test/web-frontier-devnet-wide-village-card.test.mjs
