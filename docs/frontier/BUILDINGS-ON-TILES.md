@@ -1,5 +1,8 @@
 # Buildings on tiles: design draft (walletless demo)
 
+> Status: slices 1–2 are built (#508, #511); the rest is planned in docs/frontier/BLD-SLICE3.md (PR #527).
+> 状況：スライス 1〜2 は実装済み（#508、#511）。残りは docs/frontier/BLD-SLICE3.md（PR #527）で計画しています。
+
 Status: **DESIGN DRAFT, nothing built.** Requested by r0ze on 2026-12-05 11:33/11:34 JST. The early village "barely
 moves". A building (a Farm and so on) should stand **on a map tile**, with art of its own for each kind. **The player
 picks the tile** (Q-BLD-1, answered: a gameplay change, not visual only). The map should also visibly change every turn
