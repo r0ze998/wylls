@@ -29,9 +29,10 @@
 //     host that is forming, its ring — the whole turn a faint dashed track, the part of it gone a solid arc from the
 //     ring's top, as far round as its share of the turn —; a caravan's road — the way it has come in ink, from the
 //     road's start to the cart; the way ahead from the cart along the road to its end, in ink and over that dashed; its
-//     end a point; a bar across the road where the cart stands as each turn begins, across the step it is on, whole —,
-//     only the way ahead dashed whatever dash an earlier painter left set. A caravan of two tiles has its road, its
-//     cart and driver, its line and its box, as one of more has; one of a single tile none;
+//     end a point; a bar across the road where the cart stands as each turn begins, across the step it is on, whole,
+//     each a line of its own —, only the way ahead dashed whatever dash an earlier painter left set. Each mark begins
+//     its own path, whatever path an earlier painter left. A caravan of two tiles has its road, its cart and driver,
+//     its line and its box, as one of more has; one of a single tile none;
 //   - the lines: a building's name and the turn it is done in, over the ring over its scaffold (in that turn itself,
 //     and where the turn now is not known, the time left); the item next in the queue under its staked plot, from close
 //     only — the one after it never, one with no name never —; the reserve's whole count under the middle of its row,
@@ -177,11 +178,12 @@ function inks() {
  * (`['arc', x, y, r, from, to]`, `['ellipse', x, y, rx, ry, turn, from, to]`) —, its state kept and given back by
  * `save` and `restore` as a canvas keeps it: what the marks on the ground are made of — where a road runs, how far
  * round a ring goes. A gradient is one stand-in, whatever it is asked for, so that what two moments paint compares.
+ * `left`: a path an earlier painter of the canvas left (a path is no part of what `save` and `restore` keep).
  */
 const GRADIENT = Object.freeze({ addColorStop() {} });
-function pen() {
+function pen(left = []) {
   const marks = [], kept = [], s = { fillStyle: '', strokeStyle: '', globalAlpha: 1, lineWidth: 1 };
-  let path = [], dash = [];
+  let path = [...left], dash = [];
   return new Proxy(s, {
     get(t, k) {
       if (k === 'marks') return marks;
@@ -214,6 +216,11 @@ test('another nation\'s building going up — its worker, his box and its line �
     ...[0, 1, 2].map(lv => [`the survey's level ${lv} (${FOG_OF_LEVEL[lv]})`, { fog: FOG_OF_LEVEL[lv], lv }]),
     ['no survey: a province on the chart only', { fog: 'distant', lv: L3 }],
     ['a level under 3, with no word of the fog', { lv: 2 }],
+    // (2026-12-06: "unopened" on its own, with no cloud and at level 3. The map makes no such tile — one it says is
+    // unopened is under the cloud at level 0 —, but the rule is the idle life's, and until then "unopened" stood here
+    // only beside the cloud and level 0: the rewriting tool made the painters blind to the word, with no check here
+    // seeing it)
+    ['unopened, with nothing else said of it', { fog: 'unopened', lv: L3 }],
   ];
   const shown = (tile, a = THEIR_BUILD, others = [MINE]) => {
     const tiles = [...others, tile];
@@ -398,7 +405,7 @@ test('where they stand: the worker by his scaffold on its outer side, turned to 
   for (const view of [{ x: w.x - half.x + 1, y: w.y }, { x: w.x, y: w.y - half.y + 1 }]) assert.deepEqual(figures([BUILD], [MINE], { view }).asked, [{ x: w.x, y: w.y }], `the picture's middle at ${view.x}, ${view.y}`);
 });
 
-test('on the ground: the yard under the reserve is painted and not counted; a threat is counted once, whether or not a host of it is in the picture; a caravan\'s road is counted with its steps and the turns marked on it', () => {
+test('on the ground: the yard under the reserve is painted and not counted; a threat is counted once, whether or not a host of it is in the picture; a caravan\'s road is counted with its steps and the turns marked on it; each mark begins its own path, whatever path an earlier painter left', () => {
   const ground = (cast, tiles = [MINE], view = { x: 150, y: 0 }) => { const drawn = [], g = recorder(); const n = PAINT.paintGroundMarks(g, stOf(tiles, { view }), cast, { drawn }); return { n, drawn, calls: g.calls.length }; };
   const yard = ground([YARD]);
   assert.deepEqual([yard.n, yard.drawn, yard.calls > 0, ground([YARD], []).calls], [0, [], true, 0]);
@@ -408,6 +415,17 @@ test('on the ground: the yard under the reserve is painted and not counted; a th
   const marked = { ...CART, marks: [{ bell: 44, k: 0, f: 0.7 }, { bell: 45, k: 1, f: 0.4 }] };
   assert.deepEqual([ground([marked]).n, ground([marked]).drawn], [1, [{ id: CART.id, part: 'road', steps: 2, turns: 2 }]]);
   assert.deepEqual(ground([{ ...CART, hexes: [{ q: 0, r: 0 }] }]), { n: 0, drawn: [], calls: 0 });
+  // (2026-12-06: each mark begins its own path. A path is no part of what save and restore keep, and the ground's
+  // marks are painted on the context the map's own ground is painted on, right after it (map/fmap.mjs): what that
+  // painter drew last is still the path. The rewriting tool took away the fresh paths of the yard, of a threat's ring
+  // and of a forming host's ring, with no check here seeing it: each then inked what was drawn before it over again.
+  // Each is drawn alone here, so that it is the first thing drawn over what was left)
+  for (const a of [YARD, THREAT, FORMING, marked]) {
+    const fresh = pen(), left = pen([['moveTo', -400, -300], ['lineTo', 400, 300]]);
+    for (const g of [fresh, left]) PAINT.paintGroundMarks(g, stOf([MINE]), [a], { tokens: [TOKEN] });
+    assert.ok(fresh.marks.length > 0, `${a.kind}: drawn`);
+    assert.deepEqual(left.marks, fresh.marks, `${a.kind}: drawn over a path an earlier painter left, as on a fresh canvas`);
+  }
 });
 
 // (2026-12-06: until then no test drew the ring of a host that is forming — gone, or filling the wrong way round, it
@@ -502,6 +520,9 @@ test('a caravan\'s road, where each part runs: the way it has come in ink, from 
     }
   });
   assert.ok(bars.every(b => !b.dashed), 'the bars are whole, not dashed as the way ahead is');
+  // (2026-12-06: each bar is its own line — the one over it is not drawn along the one under it too, which the
+  // rewriting tool's taking away of the upper bar's fresh path did, with no check here seeing it)
+  assert.ok(bars.every(b => b.path.length === 2), 'each bar a line of its own');
   // (2026-12-06: whatever dash an earlier painter of the canvas left set. The ground's marks are painted on the
   // context the map's own ground is painted on, right after it (map/fmap.mjs); every road above was drawn on a canvas
   // as a fresh one is, with no dash set, and the rewriting tool took away the road's own undoing of a dash left set

@@ -9,8 +9,9 @@
 //     has stopped, names no rate, is said from the distance the page opens at and never gives way, edged in red;
 //   - short: a fire lower than the full fire and smoke thinner, both growing with the share; no spark at any moment;
 //     a dull red door; an amber sign; its line says which input it is short of and how fast it still runs, in amber;
-//   - full: a white-hot door, ten puffs of smoke, sparks at the hammer's blows (and moments between them without);
-//     no sign; its line says what it makes an hour, and only from close (its fire says that much from afar);
+//   - full: a white-hot door, ten puffs of smoke, sparks that fly from the hammer's blows — a little after a blow
+//     every spark of it is in the air, just before the next none —; no sign; its line says what it makes an hour,
+//     and only from close (its fire says that much from afar);
 //   - a state that is none of the three burns nothing;
 //   - with motion reduced nothing flies and the picture stands still: the same at every moment, in every state;
 //   - the forge is painted where the map's own picture has it (map/village.mjs workshopSpots — also where the living
@@ -34,7 +35,7 @@ import { setS1 } from '../../permutation-server/web/frontier/fs1.mjs';
 import { villagePlace } from '../../permutation-server/web/frontier/map/plates.mjs';
 import { setWorkshopPlace, workshopSpots } from '../../permutation-server/web/frontier/map/village.mjs';
 import { PEOPLE_FULL_R } from '../../permutation-server/web/frontier/people/crowds.mjs';
-import { FORGE, FORGE_PLACE, FORGE_WARN, forgeAt, forgeLook, paintForge } from '../../permutation-server/web/frontier/living/forge.mjs';
+import { FORGE, FORGE_PLACE, FORGE_WARN, HAMMER_BEAT, forgeAt, forgeLook, hammerPhase, paintForge } from '../../permutation-server/web/frontier/living/forge.mjs';
 import { DETAIL_R, paintStanding, tagsOf, workshopText } from '../../permutation-server/web/frontier/living/paint.mjs';
 
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
@@ -188,7 +189,7 @@ test('a short forge: a low fire and a dull red door, puffs that grow with its sh
   assert.ok(puffs(600) < puffs(9000), 'the shorter it runs, the fewer its puffs');
 });
 
-test('a forge at full speed: a white-hot door, its ten puffs, sparks at the hammer\'s blows (and moments between them without), no sign', () => {
+test('a forge at full speed: a white-hot door, its ten puffs, sparks that fly from the hammer\'s blows (a little after a blow all of them, just before the next none), no sign', () => {
   const a = workshop('full');
   let sparks = 0, without = 0;
   for (let i = 0; i < 125; i++) {
@@ -205,6 +206,13 @@ test('a forge at full speed: a white-hot door, its ten puffs, sparks at the hamm
   }
   assert.ok(sparks > 0, 'sparks fly');
   assert.ok(without > 0, 'and not at every moment: at the blows');
+  // (2026-12-06: they fly FROM a blow. Until then this test asked only that some moments have sparks and some do not;
+  // the rewriting tool turned the forge's choice of which sparks are in the air — it then threw them just before a
+  // blow and none after it — and let them fly on past their fall, with no check here seeing it. `beat`: how far the
+  // hammer is from its last blow to its next, 0..1, as the forge counts it)
+  const when = beat => ((((beat - hammerPhase(0, MIRRORED)) % 1) + 1) % 1) / HAMMER_BEAT;
+  assert.equal(paintForge(recorder(), { t: when(0.3), mode: 'full' }, a, MIRRORED).sparks, FORGE.full.sparks, 'a little after a blow: every spark of it in the air');
+  assert.equal(paintForge(recorder(), { t: when(0.99), mode: 'full' }, a, MIRRORED).sparks, 0, 'just before the next blow: none');
 });
 
 test('with motion reduced nothing flies from a forge and its picture stands still — the same at every moment, in every state; with things moving it does not', () => {

@@ -283,12 +283,20 @@ test('the seal as the owner was shown it: its shadow, its keyline, its wax, its 
     assert.ok(Math.abs(c[1] - Math.cos(a) * r * k) < 1e-9 && Math.abs(c[2] - Math.sin(a) * r * k) < 1e-9, `point ${i}: ${c.slice(1)}`);
   });
   assert.equal(bare.calls[bare.calls.indexOf(outline[56]) + 1][0], 'closePath');
-  // opened: each half is cut on its own side of the break — the left half to the left of it, the right to the right —,
-  // the side it is moved to (two halves cut on the wrong sides lie across each other: an opened seal that looks shut)
+  // opened: each half is cut on its own side of the break, and by it alone — the left half to the left of it, the
+  // right to the right —, the side it is moved to (two halves cut on the wrong sides lie across each other: an opened
+  // seal that looks shut)
   const opened = recorder();
   paintSeal(opened, 0, 0, r, { faction: f, split: 0.36, px: 1 });
   assert.deepEqual(opened.calls.filter(c => c[0] === 'rect').map(c => c.slice(1).map(n6)), [[-r * 1.4, -r * 1.4, r * 1.4, r * 2.8], [0, -r * 1.4, r * 1.4, r * 2.8]].map(c => c.map(n6)));
   assert.deepEqual(opened.calls.filter(c => c[0] === 'translate' && c[1] !== 0).map(c => (c[1] < 0 ? 'left' : 'right')), ['left', 'right'], 'the left half moved left, the right half right (the seal itself lies at 0, and its sigil is moved only down)');
+  // (2026-12-06: and by that side alone: what each half is clipped to is its rect, in a path begun afresh. The
+  // rewriting tool took away the fresh path the rect is made in — the first half was then clipped to the seal's
+  // shadow and its side together, the second to the first half's last line and its side: two whole seals, one over
+  // the other — with no check here seeing it)
+  const names = opened.calls.map(c => c[0]);
+  const clippedTo = names.flatMap((n, i) => (n === 'clip' ? [names.slice(names.lastIndexOf('beginPath', i) + 1, i)] : []));
+  assert.deepEqual(clippedTo, [['rect'], ['rect']], 'each half is clipped to its own side alone');
 });
 
 test('the sigil is pressed from SIGIL_FROM screen px of radius — at that size itself too —, and at any size where no screen px is told; a seal of any size is laid', () => {
