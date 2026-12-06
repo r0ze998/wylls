@@ -304,6 +304,16 @@ export function startRelationsHud(doc = globalThis.document, { FS = null } = {})
     btn.setAttribute('aria-expanded', String(open));
     render(); placedAt = 0; loop.wake();
   }, true);
+  // (fix-vpr539, owner Q-VPR539-1 (a), r0ze 2026-12-06 19:57) a build-tile pick starts (app.mjs pickFold: data-pick-fold on
+  //  the body) → the open card closes: on a desktop it lay over lit tiles, and its tag is hidden during the pick (fix-vpr533),
+  //  so only its own Close took it away. It stays closed after the pick; the tag is back then and opens it again.
+  //  (Run by the redraw loop: the body's changed attribute wakes it, redraw.mjs — the frame after the pick starts.)
+  function closeForPick() {
+    if (!open || doc.body?.dataset?.pickFold !== 'build') return;
+    open = false;
+    btn.setAttribute('aria-expanded', 'false');
+    render(); placedAt = 0;
+  }
   async function poll() {
     try {
       const live = await globalThis.__wyllsDemo?.world?.();
@@ -314,6 +324,7 @@ export function startRelationsHud(doc = globalThis.document, { FS = null } = {})
     } catch { /* the world is not made yet (or is reloading): the next poll */ }
     render(); loop.wake();
   }
+  loop.add(closeForPick);
   loop.add(place);
   setInterval(poll, 1000);
   poll();
