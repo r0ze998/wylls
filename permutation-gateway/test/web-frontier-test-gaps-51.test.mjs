@@ -1,0 +1,159 @@
+// test-gaps-51: deliberate breaks of code merged 12-06 early that every existing test let through —
+//   #515 fix-lp63 (owner Q-LP63-1 (a)): the player's own science 3/3 reached a turn AFTER a rival's shows the count only
+//        (raceModel `you.late`, LATE_PATHS);
+//   #502 recs-i21-ui (owner Q-I21-1 (b)): Ember's castle-only line on the card (bestStartRow) and in the nation picker
+//        (castlePick, run from pickLine); (owner Q-BHG-2 (a)) "Your council streak ended" stays a warning.
+// Breaks and results: ~/Projects/wylls-grok-state/reports/test-gaps-51.md (evidence/test-gaps-51/scripts/muts.mjs).
+// Same-path science only. NOT asserted here: the player's own half after a rival reached ANOTHER path earlier (open owner
+// question Q-LP65-1), any race-line wording other than the merged count-only / "being confirmed" forms.
+// Key-free: no browser, no network, no key. castlePick is run from its own source text against a tiny fake document.
+import { test, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { setLang } from '../../permutation-server/web/lang.mjs';
+import * as S from '../screens/demoscience.mjs';
+import * as E from '../screens/demoeconomy.mjs';
+import * as GL from '../screens/demogoal.mjs';
+import * as WP from '../screens/demowin.mjs';
+import * as DD from '../screens/demodiplo.mjs';
+import * as H from '../demo/src/goalhud.mjs';
+
+afterEach(() => setLang('ja'));
+const { raceModel, raceLine, ownReachTurn, TEXT } = H;
+
+// ---- #515 -------------------------------------------------------------------------------------------------------------
+// The fix-lp63 fixture (seeded game #618: Aster the player, its 3rd tech at 146; Borealis + Ember at 145), with the learn
+// bells moved to other nations / another player / a later turn. `known` follows the bells.
+const F = JSON.parse(readFileSync(new URL('./fixtures/fix-lp63-race-g618-aster-t146.json', import.meta.url), 'utf8'));
+const N = [null, null, null, null], EARLY = [79, 111, 145, null], MINE = [80, 110, 146, null];
+function look(at, { player = F.look.player, turn = F.look.turn } = {}) {
+  const known = at.map(x => x.filter(b => Number.isInteger(b) && b <= turn).length);
+  return { ...F.look, player, turn, science: { ...F.look.science, at, known } };
+}
+const COUNT_ONLY = { en: 'You: science 3/3', ja: 'あなた：科学 3/3' };
+const CONFIRMING = { en: 'You: science 3/3, being confirmed', ja: 'あなた：科学 3/3（確かめています）' };
+const youHalf = (g, l) => raceLine(raceModel(g), TEXT[l]).split(' · ').at(-1);
+
+test('#515: a rival at ANY nation index that reached science a turn earlier makes the player\'s half count only', () => {
+  // the player is Aster (0): every other nation alone in turn, incl. the last one (Fjordal 5)
+  for (let n = 1; n < 6; n++) {
+    const g = look([MINE, N, N, N, N, N].map((x, i) => (i === n ? EARLY : x)));
+    assert.equal(ownReachTurn(g), 146, `rival ${n}`);
+    assert.equal(raceModel(g).you.late, true, `rival ${n}`);
+    for (const l of ['en', 'ja']) assert.equal(youHalf(g, l), COUNT_ONLY[l], `${l} rival ${n}`);
+  }
+  // the player is another nation and the earlier rival is Aster (0), the first index
+  for (const p of [3, 5]) {
+    const g = look([EARLY, N, N, N, N, N].map((x, i) => (i === p ? MINE : x)), { player: p });
+    assert.equal(ownReachTurn(g), 146, `player ${p}`);
+    assert.equal(raceModel(g).you.late, true, `player ${p}`);
+    for (const l of ['en', 'ja']) assert.equal(youHalf(g, l), COUNT_ONLY[l], `${l} player ${p}`);
+  }
+});
+
+test('#515: "earlier" is against the player\'s own reach turn, not the record\'s turn (a rival after the player, read later)', () => {
+  // the player's 3rd tech at 146, Borealis's at 147, the record read at 148 with no result yet: Borealis does not share
+  // (fix-loop49 drops it), the player's win stays "being confirmed"
+  const after = look([MINE, [79, 111, 147, null], N, N, N, N], { turn: 148 });
+  assert.equal(ownReachTurn(after), 146);
+  const r = raceModel(after);
+  assert.equal(r.you.late, undefined);
+  assert.equal(r.rival, null);
+  for (const l of ['en', 'ja']) assert.equal(raceLine(r, TEXT[l]), CONFIRMING[l], l);
+  // the same read at 148 with Borealis at 145: count only
+  const before = look([MINE, EARLY, N, N, N, N], { turn: 148 });
+  for (const l of ['en', 'ja']) assert.equal(youHalf(before, l), COUNT_ONLY[l], l);
+});
+
+// ---- #502 -------------------------------------------------------------------------------------------------------------
+const castles = [0, 1, 2, 3, 4, 5].map(n => ({ nation: n, p: n, q: 1, tile: 7, holder: n, since: 0 }));
+/** A goal record at turn 50 (as web-frontier-recs-i21-ui): the player `player`; science and economy on unless `castlesOnly`. */
+function record({ player = 4, posted = 12, castlesOnly = false } = {}) {
+  const g = { posted, player, turn: 50, need: 3, rules: GL.DEMO_GOAL, castles, progress: posted === null ? [] : GL.progressOf({ castles, bell: 50, postedBell: posted, rules: GL.DEMO_GOAL }),
+    nextWave: null, waveTroops: 0, late: false, leader: GL.leaderOf(player), turnSecs: 12, result: null, favours: WP.NATION_PATHS.map(x => x.path) };
+  if (castlesOnly) return g;
+  g.science = { rules: S.DEMO_SCIENCE, start: 12, village: 25, perHour: 5, known: [0, 0, 0, 0, 0, 0],
+    techs: [0, 1, 2, 3].map(id => ({ id, key: `t${id}`, cost: 60, pledged: 0, known: false, first: null, knownBy: [] })) };
+  g.economy = { rules: E.DEMO_ECONOMY, start: 12, sites: [0, 1, 2, 3, 4, 5].map(n => ({ nation: n, share: 0 })), village: [300, 300, 100], lack: [...E.DEMO_ECONOMY.cost],
+    delivered: [0, 0, 0], onRoad: 0, caravans: [], recent: [], roads: [], reach: null };
+  return g;
+}
+
+test('#502: Ember\'s card row follows bestStart\'s hide rules (a path begun, a path lost, a castles-only world)', () => {
+  for (const l of ['en', 'ja']) {
+    setLang(l);
+    const t = TEXT[l], m = H.cardModel(record());
+    assert.match(H.bestStartRow(m, t), /data-dg-castle-only="4"/, `${l}: shown while nothing is begun`);
+    // (recs-race Q-LP54-2 (b)) gone once the player has begun a path, or lost one
+    assert.equal(H.bestStartRow({ ...m, race: { rival: null, you: { path: 'science', k: 1, need: 3, left: null, frac: 0.3 } } }, t), '', `${l}: a path begun`);
+    assert.equal(H.bestStartRow({ ...m, race: { rival: null, you: null, lost: { path: 'exploration', held: 4, hold: 20 } } }, t), '', `${l}: a path lost`);
+    // a world with the flag castles only: no "fastest path" line (there is no other path)
+    const only = H.cardModel(record({ castlesOnly: true }));
+    assert.equal(H.anyRuleOf(only, t), '');
+    assert.equal(H.bestStartRow(only, t), '', `${l}: castles-only world`);
+  }
+});
+
+// castlePick, as written in goalhud.mjs, against a fake document with the nation picker's line boxes
+const SRC = readFileSync(new URL('../demo/src/goalhud.mjs', import.meta.url), 'utf8');
+const at0 = SRC.indexOf('  function castlePick(g) {');
+const castlePickOf = doc => new Function('doc', 'CASTLE_ONLY', 'castleOnlyPickLine', 'anyRuleOf', 'cardModel',
+  `${SRC.slice(at0, SRC.indexOf('\n  }\n', at0) + 4)}\nreturn castlePick;`)(doc, H.CASTLE_ONLY, H.castleOnlyPickLine, H.anyRuleOf, H.cardModel);
+function fakeDoc() {
+  const mk = tag => ({ tag, className: '', dataset: {}, textContent: '', kids: [], parent: null,
+    appendChild(c) { c.parent = this; this.kids.push(c); return c; },
+    remove() { if (this.parent) this.parent.kids = this.parent.kids.filter(k => k !== this); this.parent = null; },
+    querySelector(sel) { const cls = sel.replace(/^\./, ''); return this.kids.find(k => k.className.split(' ').includes(cls)) ?? null; } });
+  const boxes = Object.fromEntries([0, 1, 2, 3, 4, 5].map(n => [n, mk('div')]));
+  return { boxes, createElement: mk,
+    querySelector(sel) { const m = /^#panel \.nc-item\[data-n="(\d+)"\] \.nc-text$/.exec(sel); return m ? boxes[m[1]] ?? null : null; } };
+}
+
+test('#502: the picker line — in Ember\'s own line box with the pitch style, before Join, never in a castles-only world, gone after Join', () => {
+  assert.ok(at0 > 0, 'castlePick is in goalhud.mjs');
+  for (const l of ['en', 'ja']) {
+    setLang(l);
+    const doc = fakeDoc(), pick = castlePickOf(doc);
+    pick(record({ posted: null }));
+    const el = doc.boxes[4].kids.find(k => k.className.split(' ').includes('dg-castle-only'));
+    assert.ok(el, `${l}: in Ember's line box`);
+    assert.deepEqual(el.className.split(' ').sort(), ['dg-castle-only', 'nc-pitch'], `${l}: styled as the nation's pitch`);
+    assert.equal(el.dataset.dgCastleOnly, '4');
+    assert.equal(el.textContent, H.castleOnlyPickLine(4, TEXT[l]), l);
+    for (const n of [0, 1, 2, 3, 5]) assert.equal(doc.boxes[n].kids.length, 0, `${l}: none for nation ${n}`);
+    pick(record({ posted: null }));
+    assert.equal(doc.boxes[4].kids.length, 1, `${l}: put once, not again at every redraw`);
+    // joined (the goal posted): gone
+    pick(record({ posted: 12 }));
+    assert.equal(doc.boxes[4].kids.length, 0, `${l}: gone after Join`);
+    // a castles-only world: never
+    const only = fakeDoc(), pickOnly = castlePickOf(only);
+    pickOnly(record({ posted: null, castlesOnly: true }));
+    assert.equal(only.boxes[4].kids.length, 0, `${l}: none in a castles-only world`);
+    // no record yet
+    pickOnly(null);
+    assert.equal(only.boxes[4].kids.length, 0, `${l}: none without a record`);
+  }
+});
+
+// ---- #502 Q-BHG-2 (a): the broken council streak ------------------------------------------------------------------------
+const dipRec = (sessions, needStreak) => ({ player: 1, turn: 130, need: 3, posted: 0, result: null, castles: [], progress: [], rules: { holdBells: 20 },
+  diplomacy: { rules: { ...DD.DEMO_DIPLOMACY, needStreak }, sessions, streak: null, recent: [] } });
+const chosen = (bell, streak) => ({ bell, chosen: 1, streak, total: [0, 3, 0, 0, 0, 0], spend: {} });
+const rivalChosen = bell => ({ bell, chosen: 4, streak: 1, total: [0, 0, 0, 0, 3, 0], spend: {} });
+
+test('#502 Q-BHG-2 (a): "Your council streak ended" says the world\'s own need, is a warning, and each break is its own notice', () => {
+  // a world needing 3 councils in a row: chosen twice (2/3), then a rival chosen
+  const two = [chosen(25, 1), chosen(50, 2)], broken = [...two, rivalChosen(75)];
+  const a = H.goalAlerts(dipRec(two, 3), dipRec(broken, 3)).find(x => x.kind === 'dipEnded');
+  assert.ok(a, 'a streak of 2 broken is told');
+  assert.equal(H.WARNING(a), true);
+  assert.deepEqual(H.alertNotice(a).words, { en: 'Your council streak ended (0/3).', ja: '世界会議に続けて選ばれていたのが途切れました（0/3）。' });
+  // chosen again later and broken again: a second notice with its own id (not the first one's)
+  const again = [...broken, chosen(100, 1)], again2 = [...again, rivalChosen(125)];
+  const b = H.goalAlerts(dipRec(again, 3), dipRec(again2, 3)).find(x => x.kind === 'dipEnded');
+  assert.ok(b);
+  // (the card tells an alert once per key: goalhud.mjs mount, `told`)
+  assert.notEqual(b.key, a.key);
+  assert.notEqual(H.alertNotice(b).id, H.alertNotice(a).id);
+});
