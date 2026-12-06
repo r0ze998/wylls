@@ -169,6 +169,8 @@ const CSS = `
 #demo-rel-btn{position:fixed;left:12px;top:150px;z-index:4;visibility:hidden;white-space:nowrap;touch-action:manipulation;background:rgba(15,32,29,.94);color:#f4efe0;border:1px solid #c9a24a;border-radius:18px;padding:6px 12px;min-height:32px;font:600 13px/1.2 system-ui,sans-serif;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.35);display:inline-flex;align-items:center;gap:6px}
 #demo-rel-btn.placed{visibility:visible}
 body[data-doc="wide"] #demo-rel-btn{visibility:hidden}
+/* (fix-vpr533, owner Q-VPR533-1 (a)) hidden while a building's tile is picked, with the Travelers tag (travelhud.mjs) */
+body[data-pick-fold="build"] #demo-rel-btn{visibility:hidden}
 /* recs-a11y (owner Q-A11Y-2 (c)): on the map, light ground and dark tiles alike — the two-colour ring of WCAG C40, as the page's own map tools (frontier.css .map-btn:focus-visible) */
 #demo-rel-btn:focus-visible{outline:3px solid #f0d48a;outline-offset:2px;box-shadow:0 0 0 7px rgba(8,18,16,.8)}
 #demo-rel-panel{position:fixed;left:12px;top:190px;z-index:41;width:330px;max-width:calc(100vw - 24px);max-height:62vh;overflow:auto;background:#f6efdc;color:#2a2214;border:2px solid #c9a24a;border-radius:12px;font:13px/1.45 system-ui,sans-serif;box-shadow:0 8px 26px rgba(0,0,0,.45)}
