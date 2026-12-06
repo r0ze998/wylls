@@ -334,12 +334,14 @@ export function buildingsOf(holding, { oreExtra = null } = {}) {
     // (a fixture or an older record may keep the building's production alone, without the base; not on S1, whose
     // record always carries its base)
     let over = p >= base[i] ? p - base[i] : s1 ? 0n : p;
-    // (walletless demo, buildings on tiles — bld-impl-1: the tile bonus of the built copies comes off first; the plots
-    //  ride on the holding, controller.mjs plotsFromMe; queued copies carry their bonus in their own delta)
+    // (walletless demo, buildings on tiles — bld-impl-1/2: every copy stands on a plot, so the plots count the built
+    //  ones — all copies but those still queued; the tile bonus and the Mint/Library adjacency ride on production. The
+    //  plots ride on the holding, controller.mjs plotsFromMe)
     if (Array.isArray(holding.plots)) {
-      const per = BigInt(b.perHour * 1000), queued = (holding.queue ?? []).filter(q => q && Number(q.kind) === 1 && Number(q.arg) === i && Number(q.doneAt) > 0);
-      const bonus = holding.plots.filter(x => x.item === b.item).reduce((n, x) => n + BigInt((Array.isArray(x.copies) ? x.copies.length : 0) * (Number(x.bonus) || 0) * 1000), 0n) - queued.reduce((n, q) => n + ((big(q.delta) ?? 0n) > per ? big(q.delta) - per : 0n), 0n);
-      if (bonus > 0n) over = over > bonus ? over - bonus : 0n;
+      const queued = (holding.queue ?? []).filter(q => q && Number(q.kind) === 1 && Number(q.arg) === i && Number(q.doneAt) > 0).length;
+      const all = holding.plots.filter(x => x.item === b.item).reduce((n, x) => n + (Array.isArray(x.copies) ? x.copies.length : 0), 0);
+      out[b.item] = Math.max(0, Math.min(12, all - queued));
+      continue;
     }
     out[b.item] = Math.max(0, Math.min(12, Number(over / BigInt(b.perHour * 1000))));
   }

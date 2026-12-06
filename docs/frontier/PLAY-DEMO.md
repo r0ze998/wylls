@@ -635,7 +635,13 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
   warnings name it ("Your own race goes on: council 1/2.").
 - **In the race line** (§2) the council gives exact facts and never a turn estimate: "Race: Aster (council 1/2) — wins if
   chosen at turn 113 (in 21 turns)"; yours "You: council 1/2, 3 votes (3 needed), next council turn 113 (in 12 turns)"
-  (owner Q-LP49-2 (a), recs-race).
+  (owner Q-LP49-2 (a), recs-race). When your castle rival's favour pays for votes against the nation on that line and
+  the council would spend them on it as the votes stand now, the brackets say so: "You: council 0/2, 3 votes (3 needed;
+  Cinder can vote 2 against), next council turn 123 (this turn)" (owner Q-LP62-1 (b), fix-lp62; loop-play62 s3 read
+  "3 votes (3 needed) … (this turn)" twice and was not chosen: "you 1 vote (−2 against by Cinder)"). The number is the
+  world's own pick (`screens/liveworld.mjs` diploCounter, what the council then spends; at most 2, 20 favour each) and
+  is "can", never taken off the count: the votes can still move before the council, and you can answer it with votes
+  of your own or one more nation.
 - **The other nations.** **Aster favours diplomacy** (`screens/demowin.mjs`): from **50 turns** after the start
   (Q-FDIP-1 (c)) it sends aid every 5 turns, to the nation that likes it least first, and at each council where at
   least one nation votes for it, it buys as many votes for itself as its favour pays (at most 2). Your castle rival
@@ -754,7 +760,7 @@ hour for each tile, plus 0.48 for each province beyond 3 from your first village
 cannot be paid you cannot claim more. 24 turns later your farthest tiles start being let go, one a turn. The village
 card's land lines and the logistics horizon follow every claim. Only castle tiles change hands by battle.
 
-## 5a. Buildings on tiles (bld-impl-1)
+## 5a. Buildings on tiles (bld-impl-1, bld-impl-2)
 
 Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) stands **on a map tile you choose**
 (owner r0ze 2026-12-05; design: docs/frontier/BUILDINGS-ON-TILES.md in draft PR #505).
@@ -773,11 +779,21 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   it or claim tiles nearby to make room.
 - **The tile adds a little** to each copy on it: Farm on grassland +3 food an hour (12 → 15), on plains +2, on Wheat
   +3 more; Lumber camp on forest +3; Quarry on hills +2; Mine on hills or a mountain +2, on Iron +2 more. Any other
-  allowed tile gives the base rate. The Mint and the Library have no tile bonus yet.
+  allowed tile gives the base rate.
+- **Neighbours help the Mint and the Library** (bld-impl-2, owner Q-BLD-6): a Mint makes +1 gold an hour for each
+  neighbouring tile with a Mine or a Quarry, a Library +1 science for each neighbouring tile with any other building;
+  at most +2, for every copy on the tile. A neighbour built later adds its +1 from the turn it is finished. The lens
+  shows it ("Mint here: Gold +7/h"), and a tile beside a Mint or a Library says what it would add there
+  ("(next door: Gold +1/h)").
 - **Quick buttons build on the best tile at once**: the "While you wait" lines' **Build: Farm** / **Build: Mine** /
   **Build: Library**, and the science part's **Build a Library**.
-- Building copies cost and take as long as before (the n-th copy: ×1, ×1.5, ×3, ×5.5). The other nations' buildings
-  are not on tiles yet. Devnet and local play keep today's automatic pictures.
+- **At each turn's toll** every building tile of yours that is finished shows what it makes an hour ("+15") for about
+  a second (owner Q-BLD-9). More than six fold into one at the village. Not shown with reduced motion, nor at far zoom;
+  a screen reader does not hear these captions.
+- Building copies cost and take as long as before (the n-th copy: ×1, ×1.5, ×3, ×5.5). **The other nations** place
+  their buildings (a science nation's extra Library, an economy nation's extra Quarry) on their best tile by the same
+  rule and get the same bonuses (owner Q-BLD-8); their tiles are not drawn on the map yet. Devnet and local play keep
+  today's automatic pictures.
 
 ## 6. Travelers (#318)
 
@@ -923,8 +939,8 @@ Code: `permutation-server/web/frontier/app.mjs:5134`–`5138` (the keys), `hud/m
 `app.mjs:3885` (the number in the tooltip), `app.mjs:5114`–`5133` (Escape), `app.mjs:3194`–`3199` (the speaker's name),
 `app.mjs:4243` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3469`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:810` (`syncMotionClass`) and `frontier.css:878`,
-`permutation-gateway/demo/src/goalhud.mjs:2387`–`2467` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2506` (`revealInCard`), `goalhud.mjs:2526` (`resultClosedFocus`), `goalhud.mjs:2532` (`resultKeys`),
+`permutation-gateway/demo/src/goalhud.mjs:2392`–`2472` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2511` (`revealInCard`), `goalhud.mjs:2531` (`resultClosedFocus`), `goalhud.mjs:2537` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:211` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:944`–`953` (the drawer
 write that calls them).

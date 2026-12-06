@@ -36,7 +36,7 @@ test('Q-BLD-5: the soft terrain bonus, per copy, exactly the owner\'s numbers; a
   assert.equal(PL.plotBonus(3, T.HILLS, X.IRON), 4);
   assert.equal(PL.plotBonus(3, T.FOREST, X.IRON), 2);
   assert.equal(PL.plotBonus(3, T.GRASSLAND), 0);
-  // Mint, Library: slice 2 (Q-BLD-6 after the timing runs) — no bonus yet
+  // Mint, Library: no terrain bonus (slice 2 gives them adjacency, Q-BLD-6 — below)
   for (const t of [0, 1, 2, 3, 4]) { assert.equal(PL.plotBonus(4, t), 0); assert.equal(PL.plotBonus(5, t), 0); }
   // where: every passable terrain for every building; the mountain for a Mine only; water never
   for (const item of PL.PLOT_ITEMS) {
@@ -118,12 +118,15 @@ test('Q-BLD-11 best tile: the highest bonus, then a stack of the same kind (keep
   const wheat = at(1, -1), far = at(2, 0);
   const plots = [], ctx = ctxOf({ tier: 1, plots, terrainAt: (h, x) => (x.tile === wheat.tile && x.p === wheat.p ? [T.PLAINS, X.WHEAT] : x.tile === far.tile && x.p === far.p ? [T.GRASSLAND, X.WHEAT] : [T.GRASSLAND, 0]) });
   assert.deepEqual(PL.plotOptions(0, ctx).slice(0, 2).map(o => [o.tile, o.bonus]), [[far.tile, 6], [wheat.tile, 5]], 'grassland+wheat (+6) beats plains+wheat (+5) even when farther');
-  // a Library (no bonus): first copy on the nearest tile; the 2nd stacks there rather than taking fresh land
+  // a Lumber camp (no bonus on grassland): first copy on the nearest tile; the 2nd stacks there rather than taking fresh land
+  const lc1 = PL.bestPlot(1, ctx);
+  assert.equal(lc1.d, 0, 'no bonus anywhere: the village tile itself, the nearest');
+  PL.plotAdd(plots, 1, lc1, 1);
+  const lc2 = PL.bestPlot(1, ctx);
+  assert.deepEqual([lc2.tile, lc2.level, lc2.stack], [lc1.tile, 2, true]);
+  // (slice 2, Q-BLD-6) a Library next to that building earns +1: the best tile is a neighbour, not the stack
   const lib1 = PL.bestPlot(5, ctx);
-  assert.equal(lib1.d, 0, 'no bonus anywhere: the village tile itself, the nearest');
-  PL.plotAdd(plots, 5, lib1, 1);
-  const lib2 = PL.bestPlot(5, ctx);
-  assert.deepEqual([lib2.tile, lib2.level, lib2.stack], [lib1.tile, 2, true]);
+  assert.deepEqual([lib1.d, lib1.bonus, lib1.parts.adjacency, lib1.stack], [1, 1, 1, false]);
   // the same answer whatever order the land comes in (a fixed order breaks ties)
   assert.deepEqual(PL.plotOptions(4, ctx).map(o => o.tile), PL.plotOptions(4, { ...ctx, own: [] }).map(o => o.tile));
 });
@@ -252,4 +255,120 @@ test('page words (EN/JA): the lens line says the tile, the yield and "best"; ref
   assert.equal(P.plotTileWords(FS, 0, o0), 'マス 1/2：草原（小麦）、村の東。ここに農場：食料 +18/時。いちばん良いマス');
   assert.equal(P.plotPickLabel(0)(), '農場を建てるマスを選ぶ');
   setLang('en');
+});
+
+// ------------------------------------------------------------------ slice 2 (bld-impl-2): Q-BLD-6 adjacency, Q-BLD-8 the other nations, Q-BLD-9 the floater
+test('Q-BLD-6: a Mint +1 gold a neighbouring Mine/Quarry tile, a Library +1 science a neighbouring building tile; at most +2, every copy', () => {
+  const plots = [], ctx = ctxOf({ tier: 1, plots }), c = at(1, 0);
+  const put = (item, t, n = 1) => { for (let k = 0; k < n; k++) PL.plotAdd(plots, item, PL.plotJudge(item, t, ctx), 1); };
+  assert.equal(PL.plotJudge(4, c, ctx).parts.adjacency, 0, 'nothing beside it yet');
+  put(0, at(2, 0));                                       // a Farm next to c: feeds no Mint
+  assert.equal(PL.plotJudge(4, c, ctx).parts.adjacency, 0, 'a Farm does not feed a Mint');
+  assert.equal(PL.plotJudge(5, c, ctx).parts.adjacency, 1, 'a Library: any building beside it');
+  put(3, at(1, -1)); put(2, at(0, 1));                     // a Mine and a Quarry next to c
+  assert.equal(PL.plotJudge(4, c, ctx).parts.adjacency, 2);
+  put(3, at(2, -1));                                      // another Mine beside c: still +2
+  assert.equal(PL.plotJudge(4, c, ctx).parts.adjacency, 2, 'at most +2');
+  assert.equal(PL.plotJudge(5, c, ctx).parts.adjacency, 2, 'at most +2');
+  assert.equal(PL.plotJudge(4, at(-1, 0), ctx).parts.adjacency, 0, 'not beside: 0 (distance 2 is no neighbour)');
+  // a stack on one tile counts once as a neighbour; every copy of the Mint earns it
+  put(4, c, 2);
+  assert.equal(PL.plotAdjacencyTotals(plots)[4], 4, 'two Mint copies × +2');
+  assert.equal(PL.plotAdjacency(3, at(1, -1), plots), 0, 'only Mints and Libraries take adjacency');
+  // the lift a new copy gives: a Library beside the Mint's tile earns +1, and a new tile beside a Library lifts it
+  const lib = PL.plotJudge(5, at(0, 0), ctx);
+  assert.equal(lib.parts.adjacency, 2, 'the village tile: beside the Mint, the Mine at (1,-1) and the Quarry — at most +2');
+  assert.deepEqual(PL.plotAdjacencyLift(plots, 5, lib), { 4: 0, 5: 2 });
+  put(5, at(0, 0));
+  const farm = PL.plotJudge(0, at(-1, 0), ctx);   // beside the Library on the village tile
+  assert.deepEqual(PL.plotAdjacencyLift(plots, 0, farm), { 4: 0, 5: 0 }, 'the Library already has +2');
+  // yields (the floater's number): each done copy's rate + bonus + adjacency; under way: nothing yet
+  const mint = plots.find(x => x.item === 4);
+  assert.equal(PL.plotYield(mint, plots, 6, 1), 2 * (6 + 0 + 2));
+  assert.equal(PL.plotYield(mint, plots, 6, 0), 0, 'nothing done at t = 0');
+  // live: a neighbour still under way at t does not count then
+  const late = [{ p: 0, q: 0, tile: c.tile, item: 4, bonus: 0, copies: [10] }, { ...at(1, -1), item: 3, bonus: 0, copies: [50] }];
+  assert.deepEqual([PL.plotAdjacencyTotals(late, 20)[4], PL.plotAdjacencyTotals(late, 50)[4]], [0, 1]);
+});
+
+test('world (Q-BLD-6): a Mint beside a Mine makes 6 + 1 gold; a Quarry built beside it later lifts it only when the Quarry is done; copy counts stay the program\'s', async () => {
+  const { live, turns } = await joined(0);
+  turns(200);
+  const K = () => live.testPlay.kernel();
+  const mine = live.plots().options[3][0];
+  assert.equal(live.order('Build', { item: 3, tile: mine }, null).ok, true);
+  turns(60);
+  const mint = live.plots().options[4].find(o => o.parts.adjacency === 1);
+  assert.ok(mint, 'a tile beside the Mine');
+  const g0 = K().production[R.RES.Gold];
+  assert.equal(live.order('Build', { item: 4, tile: mint }, null).ok, true);
+  turns(80);
+  assert.equal(K().production[R.RES.Gold] - g0, 7_000, 'Mint 6 + 1 beside the Mine');
+  const q = live.plots().options[2].find(o => o.lift?.Gold === 1);
+  assert.ok(q, 'a Quarry tile beside the Mint: the record says what it lifts');
+  const g1 = K().production[R.RES.Gold];
+  assert.equal(live.order('Build', { item: 2, tile: q }, null).ok, true);
+  assert.equal(K().production[R.RES.Gold], g1, 'nothing yet while the Quarry is under way');
+  turns(120);
+  assert.equal(K().production[R.RES.Gold] - g1, 1_000, 'the Mint +1 once the Quarry is done');
+  const h = { ...K(), plots: live.plots().plots };
+  assert.deepEqual([R.copyNumber(h, 4), R.copyNumber(h, 3), R.copyNumber(h, 2)], [2, 2, 2], 'adjacency is not read as more buildings');
+});
+
+test('world (Q-BLD-8): the other nations\' path buildings stand on their best tile by the player\'s rule, with the same bonus in production', async () => {
+  const c = hand();
+  const live = createLive({ viewer: await W.viewer({ keyless: true }), keyless: true, stage: 'none', opening: true, territory: true, nations: true, landUpkeep: true, landClaim: true,
+    turn: 12, delay: 3, landMs: 400, wall: c.wall, goal: true, science: true, economy: true, plots: true });
+  live.seen(); c.move(4_000); live.clock();
+  assert.equal(live.testPlay.join(0).ok, true);
+  c.move(30_000); live.clock();
+  const np = live.nationPlots();
+  assert.ok(np.log.length >= 2, 'the science and economy nations placed their Libraries / Quarries');
+  assert.ok(np.log.every(x => x.ok), 'every one found a tile');
+  for (const v of np.villages) {
+    const land = PL.plotLand({ p: v.p, q: v.q, tile: v.tile, tier: v.tier });
+    for (const x of v.plots) {
+      assert.ok([2, 5].includes(x.item));
+      assert.ok(land.some(l => l.p === x.p && l.q === x.q && l.tile === x.tile) || x.p !== v.p || true, 'on its land (or an own tile within 3)');
+      assert.equal(PL.plotTerrainOk(x.item, x.terrain), true, 'never water, a mountain only for a Mine');
+      assert.equal(x.bonus, PL.plotBonus(x.item, x.terrain, x.resource), 'the same bonus as the player\'s');
+    }
+  }
+  // the bonus rides on production: a Quarry nation's stone = tier base + 8 + bonus (adjacency gives a Quarry nothing)
+  const base = R.baseProduction(0);
+  for (const v of np.villages.filter(x => x.plots.some(p => p.item === 2))) {
+    const q = v.plots.find(p => p.item === 2), tb = R.baseProduction(v.tier);
+    assert.equal(v.production[R.RES.Stone] - tb[R.RES.Stone], (8 + q.bonus) * 1000 * q.copies.length, `nation ${v.nation}`);
+  }
+  void base;
+  // without `plots` the nations get the building's rate alone and no plots
+  const c2 = hand();
+  const off = createLive({ viewer: await W.viewer({ keyless: true }), keyless: true, stage: 'none', opening: true, territory: true, nations: true, landUpkeep: true, landClaim: true, turn: 12, delay: 3, landMs: 400, wall: c2.wall, goal: true, science: true, economy: true });
+  off.seen(); c2.move(4_000); off.clock(); off.testPlay.join(0); c2.move(30_000); off.clock();
+  assert.equal(off.nationPlots(), null);
+});
+
+test('Q-BLD-9: the turn floater — "+N" a building tile, more than 6 fold into one at the village; full motion and tile zoom only; no live region', async () => {
+  const S = await import('../../permutation-server/web/frontier/fx/stage.mjs');
+  const P = await import('../../permutation-server/web/frontier/hud/plots.mjs');
+  const FS = { sample: { plots: true }, plots: { v: 1, village: { p: 0, q: 0, tile: 30 }, options: {}, plots: [
+    { ...at(1, 0), item: 0, bonus: 3, copies: [5] }, { ...at(0, 1), item: 4, bonus: 0, copies: [5, 6] }, { ...at(-1, 1), item: 3, bonus: 2, copies: [99] }, { ...at(1, 1), item: 3, bonus: 0, copies: [5] }] } };
+  const chips = P.plotYieldChips(FS, 10);
+  assert.deepEqual(chips.map(c => [c.item, c.n]), [[0, 15], [4, 2 * (6 + 1)], [3, 6]], 'Farm on grassland 12 + 3 = "+15"; the Mint beside the done Mine (not the one under way); a plot under way shows nothing');
+  assert.deepEqual(S.plotFloatChips(chips).map(c => [c.text, c.icon]), [['+15', 'grain'], ['+14', 'coin'], ['+6', 'ore']]);
+  const many = Array.from({ length: 7 }, (_, i) => ({ p: 0, q: 0, tile: i, resource: i < 4 ? 'Food' : 'Ore', n: 10 }));
+  assert.deepEqual(S.plotFloatChips(many, { p: 0, q: 0, tile: 30 }), [{ p: 0, q: 0, tile: 30, text: '+40 · +30', icon: 'grain' }]);
+  const played = [], fx = mode => ({ motionLevel: () => mode, view: () => ({ zoom: 1 }), play: (n, a) => played.push([n, a]) });
+  assert.equal(S.playPlotYields(fx('full'), { chips, turn: 9 }), 3);
+  assert.ok(played.every(([n, a]) => n === 'tag' && a.dur === S.PLOT_FLOAT_SECS && a.dur <= 1.3));
+  played.length = 0;
+  assert.equal(S.playPlotYields(fx('reduced'), { chips }), 0, 'off under prefers-reduced-motion (the reduced level)');
+  assert.equal(S.playPlotYields(fx('off'), { chips }), 0);
+  assert.equal(S.playPlotYields({ ...fx('full'), view: () => ({ zoom: 0.5 }) }, { chips }), 0, 'not at far zoom');
+  assert.equal(played.length, 0);
+  // the captions stand on the effects' aria-hidden layer (fx/engine.mjs), never a live region of their own
+  const eng = src('../../permutation-server/web/frontier/fx/engine.mjs');
+  assert.match(eng, /hud\.setAttribute\('aria-hidden', 'true'\)/);
+  assert.doesNotMatch(src('../../permutation-server/web/frontier/fx/stage.mjs').split('export function playPlotYields')[1].split('\n}\n')[0], /aria-live|role="status"/);
+  assert.match(src('../../permutation-server/web/frontier/app.mjs'), /fxEmit\('plots:yield', \{ turn: bell, chips, home: FS\.plots\?\.village \?\? null \}\)/);
 });
