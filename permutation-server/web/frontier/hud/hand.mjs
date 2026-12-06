@@ -134,7 +134,7 @@ function villageModel(FS, sub) {
   const hv = harvestModel(m);
   const running = m.queue.find(q => q.running) ?? m.queue[0] ?? null;
   const freeIn = m.queue.length >= m.slots ? Math.min(...m.queue.map(q => q.doneIn)) : 0;
-  const cheapest = shortOf(trainCost(0, 100, FS.season?.programVersion), m.have);
+  const cheapest = shortOf(trainCost(0, 100, FS.season?.programVersion, m.techs), m.have);
   const musterBlock = m.blocks.Muster.includes('NotFinal') ? 'NotFinal' : !reserve.some(r => r.troops >= HOST_TROOPS.min) ? 'NoReserve' : m.blocks.Muster[0] ?? null;
   // (every troop already in a host — the first host forming or standing: the idle muster reads as done, not as an error)
   let hostsNow = 0;
@@ -378,9 +378,9 @@ const countRow = (act, n, { min = 100, max = 0, presets = [], label }) => html`<
 /** The draft of a training order: `{unit, n, max, cost, short}` (the kind chosen, the count within what the stores pay for). */
 export function trainDraft(FS, model) {
   const unit = int(FS.hand?.unit) && FS.hand.unit >= 0 && FS.hand.unit <= 6 ? FS.hand.unit : 0;
-  const max = maxTrain(unit, model.m.have, FS.season?.programVersion);
+  const max = maxTrain(unit, model.m.have, FS.season?.programVersion, model.m.techs);
   const n = Math.max(100, Math.min(Math.max(100, max), int(FS.hand?.n) ? FS.hand.n : 100));
-  const cost = trainCost(unit, n, FS.season?.programVersion);
+  const cost = trainCost(unit, n, FS.season?.programVersion, model.m.techs);
   return { unit, n, max, cost, short: shortOf(cost, model.m.have) };
 }
 
@@ -390,7 +390,7 @@ function trainPop(FS, model) {
   const why = blocked ? whyText(blocked) : d.short.length ? shortWords(d.short) : null;
   const who = unitCount(UNIT_ORDER[d.unit], d.n);
   const tok = unit => {
-    const c = trainCost(unit, 100, FS.season?.programVersion), can = maxTrain(unit, model.m.have, FS.season?.programVersion) >= 100;
+    const c = trainCost(unit, 100, FS.season?.programVersion, model.m.techs), can = maxTrain(unit, model.m.have, FS.season?.programVersion, model.m.techs) >= 100;
     return html`<button type="button" class="unit-tok${can ? '' : ' short'}" data-act="hand-unit" data-unit="${unit}" aria-pressed="${unit === d.unit ? 'true' : 'false'}">
       ${unitPic(f, unit, 44)}<strong class="unit-tok-name">${UNITS[UNIT_ORDER[unit]]}</strong><span class="unit-tok-str">${unitStrength(unit)}</span>
       <span class="unit-tok-good">${unitGood(unit)}</span><span class="unit-tok-cost">${L`100人`}${costChips(c, model.m.have)}</span></button>`;
