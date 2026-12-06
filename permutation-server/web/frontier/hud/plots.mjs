@@ -6,7 +6,9 @@
 import { L, fmtNum } from '../../lang.mjs';
 import { html } from '../../util.mjs';
 import { BUILDINGS, RESOURCES } from '../fi18n.mjs';
-import { BUILD_ITEMS } from '../fland.mjs';
+import { BUILD_ITEMS, storeExactAt } from '../fland.mjs';
+import { RESOURCE_ORDER } from '../resources.mjs';
+import { BELL_SECS } from '../clock.mjs';
 import { tileHex } from '../fgeo.mjs';
 import { TERRAIN_TEXT } from './place.mjs';
 import { isPlotItem, plotYield } from '../fplots.mjs';
@@ -54,6 +56,82 @@ export function plotYieldChips(FS, now) {
   return plots.map(x => ({ p: x.p, q: x.q, tile: x.tile, item: x.item, resource: BUILD_ITEMS[x.item]?.resource ?? null, n: plotYield(x, plots, BUILD_ITEMS[x.item]?.perHour ?? 0, Number.isFinite(now) ? now : null) }))
     .filter(c => c.n > 0 && c.resource);
 }
+
+/**
+ * (fix-lp67, owner r0ze 2026-12-06 15:06, Q-LP67-2 unit) What store `index` of `holding` gained over the turn that ended
+ * at chain time `t` (the `secs` before it), in whole units as the HUD's store chip shows them (hud/hud.mjs: storesAt
+ * floors the same settled store, fland.mjs). The store's own accrual is read — its rate, its carried remainder, its cap —
+ * so the number is what arrived, net of upkeep, not the hourly rate. When the holding was settled during that turn (an
+ * order), its value before the turn is taken back from the end at the rate (the carried remainder is exact for a rate
+ * that held all turn); a store that stopped at its cap counts at most what it gained since that settling.
+ */
+export function storeTurnGain(holding, t, index, secs = BELL_SECS) {
+  const a0 = holding?.stores?.[index];
+  if (!a0 || !Number.isFinite(Number(t))) return 0;
+  const t1 = Math.floor(Number(t)), t0 = t1 - secs;
+  const end = storeExactAt(holding, t1, index);
+  if (!end) return 0;
+  let before;
+  if (Number(a0.t0) <= t0) before = storeExactAt(holding, t0, index)?.value ?? end.value;
+  else {
+    if (!(end.rate > 0)) return 0;
+    const num = end.rate * secs, f0 = (((end.frac - num) % 3600) + 3600) % 3600;
+    before = end.value - (f0 + num - end.frac) / 3600;
+    if (end.value >= end.cap) before = Math.max(before, Number(a0.value));
+  }
+  return Math.max(0, Math.floor(end.value / 1000) - Math.floor(before / 1000));
+}
+
+/**
+ * (fix-lp67, Q-LP67-2 unit (r0ze 15:06): "show the TURN'S REAL GAIN") Every own building tile that brought something into
+ * the village's stores over the turn that ended at `now`: `[{p, q, tile, item, resource, n}]`, `n` whole units. Each
+ * building's part is its own output over that turn counted as a store counts it — whole units, the remainder carried
+ * from turn to turn (so six turns of a "+15 an hour" Farm say 3, 2, 3, 2, 3, 2) — and all of a resource's buildings
+ * together never say more than that store really gained over the turn (storeTurnGain: a full store, upkeep or a
+ * dormant village's halved production); when they would, the store's gain is shared out by their rates, largest
+ * remainders first. A building with nothing this turn shows nothing. Without the village's stores (a test's bare
+ * record) the buildings' own output alone.
+ */
+export function plotTurnGains(FS, now, secs = BELL_SECS) {
+  const t1 = Math.floor(Number(now)), t0 = t1 - secs;
+  if (!Number.isFinite(t1)) return [];
+  const chips = plotYieldChips(FS, now);
+  if (!chips.length) return [];
+  const v = FS.plots?.village;
+  const h = v ? (FS.holdings ?? []).find(x => x && x.p === v.p && x.q === v.q && Array.isArray(x.stores) && x.stores.length) ?? null : null;
+  const out = [];
+  for (const res of [...new Set(chips.map(c => c.resource))]) {
+    const mine = chips.filter(c => c.resource === res), idx = RESOURCE_ORDER.indexOf(res);
+    const own = mine.map(c => Math.floor(c.n * t1 / 3600) - Math.floor(c.n * t0 / 3600));
+    let n = own;
+    if (h && idx >= 0 && h.stores[idx]) {
+      const gain = storeTurnGain(h, t1, idx, secs), sum = own.reduce((a, b) => a + b, 0);
+      if (sum > gain) {
+        const rate = mine.reduce((a, c) => a + c.n, 0), parts = mine.map(c => (gain * c.n) / rate);
+        n = parts.map(Math.floor);
+        let left = gain - n.reduce((a, b) => a + b, 0);
+        for (const k of parts.map((x, k) => k).sort((a, b) => (parts[b] - n[b]) - (parts[a] - n[a]) || a - b)) { if (left <= 0) break; n[k]++; left--; }
+      }
+    }
+    mine.forEach((c, k) => { if (n[k] > 0) out.push({ ...c, n: n[k] }); });
+  }
+  return out;
+}
+
+/**
+ * (fix-lp67, owner r0ze 2026-12-06 15:06 Q-LP67-3 (a)) The buildings another nation's village has finished, by name, in
+ * building order (one name a kind, "Library ×2" for more than one copy), from the sample world's plot record
+ * (`FS.plots.others`); [] when it has none or the page has no record. Whether the village is in sight is the caller's.
+ */
+export function rivalBuildingNames(FS, { p, q, site } = {}, now = FS?.chain?.now?.() ?? null) {
+  const v = (plotsOn(FS) ? FS.plots.others ?? [] : []).find(x => x && x.p === p && x.q === q && x.site === site);
+  if (!v) return [];
+  const t = Number.isFinite(Number(now)) ? Number(now) : Infinity, by = new Map();
+  for (const x of v.plots ?? []) { const n = (x.copies ?? []).filter(d => Number(d) <= t).length; if (n > 0 && isPlotItem(x.item)) by.set(x.item, (by.get(x.item) ?? 0) + n); }
+  return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([item, n]) => (n > 1 ? L`${buildingName(item)} ×${fmtNum(n)}` : buildingName(item)));
+}
+/** (fix-lp67) The rival village card's line: 「建物：図書館、石切り場」 / "Buildings: Library, Quarry", or '' with none. */
+export const rivalBuildingsLine = names => (names?.length ? L`建物：${names.join(L`、`)}` : '');
 
 /** The lens's tag over the lit tiles (a function: asked at every paint, in the page's language of that moment). */
 export const plotPickLabel = item => () => L`${buildingName(item)}を建てるマスを選ぶ`;

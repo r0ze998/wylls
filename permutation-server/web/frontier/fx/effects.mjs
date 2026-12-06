@@ -384,7 +384,14 @@ function tag(a, env) {
       const pile = Number.isInteger(a.tile) ? s.pileRise?.({ p: a.p, q: a.q, tile: a.tile }) : null;
       const over = pile > 0 ? s.anchor(x, y).y - pile - 6 : Infinity;
       const want = { x: P.x, y: Math.min(P.y, A.y - 20, over) - box.h / 2 - lifted };
-      const at = s.free.place(want.x, want.y, box.w, box.h, 5, A);
+      // (`strict`, fix-lp67 — owner r0ze 2026-12-06 Q-LP67-2 (a): "never place a caption on the HUD rows or the goal
+      //  card"): the tag is never moved aside — moving aside put the turn's captions on top of each other and onto the top
+      //  row and the goal card on a phone (loop-play67 BREAK-2/3). It stands above its tile, else below it, else not at all)
+      //  (decided once, at its first frame: a caption that rises never jumps from above its tile to below it, nor blinks)
+      const spots = [want, { x: A.x, y: A.y + 20 + box.h / 2 - lifted }];
+      if (a.strict && el.strictSpot === undefined) { const k = strictTagPlace(el, s, A, spots, box, a.rise > 0 && full ? a.rise : 0); el.strictSpot = k; }
+      const strictAt = a.strict && el.strictSpot !== null && el.strictSpot !== undefined ? spots[el.strictSpot] : null;
+      const at = a.strict ? strictAt ?? want : s.free.place(want.x, want.y, box.w, box.h, 5, A);
       // the leader runs from the tile to the nearest point of the tag's edge
       const ex = Math.min(at.x + box.w / 2 - 6, Math.max(at.x - box.w / 2 + 6, A.x)), ey = Math.min(at.y + box.h / 2, Math.max(at.y - box.h / 2, A.y));
       // (its tile lies under a kept place — the sample world's tag, the chip of the prototype rule —: no dot is drawn
@@ -396,7 +403,7 @@ function tag(a, env) {
       // (nor when a sheet, a drawer or the strip lies over its tile: on a phone with the order card open the refusal's
       // tag stood on the sheet's title, its leader pointing into the sheet; the card says it there)
       const covered = !!s.free.covered || (!!fb && fb.width > 0 && (A.x < fb.left - GRACE || A.x > fb.right + GRACE || A.y < fb.top - GRACE || A.y > fb.bottom + GRACE));
-      const off = covered || A.x < st.left - 24 || A.x > st.left + st.width + 24 || A.y < st.top - 24 || A.y > st.top + st.height + 24;
+      const off = covered || (a.strict && !strictAt) || A.x < st.left - 24 || A.x > st.left + st.width + 24 || A.y < st.top - 24 || A.y > st.top + st.height + 24;
       // (not on the map on screen: the tag takes no place on the page at all, so its leader never reaches past the screen's edge)
       if (el.hidden !== off) el.hidden = off;
       if (off) { setVars(el, { '--fx-o': '0.000' }); return; }
@@ -414,6 +421,40 @@ function tag(a, env) {
       });
     },
   } };
+}
+
+/**
+ * (fix-lp67) Where a `strict` tag may stand: the index of the first of `spots` (box middles) whose box — and the way it rises — lies
+ * inside the map the HUD leaves free and on no piece of it, and whose tile `A` itself is in sight (not under a piece:
+ * the leader would start under the goal card), or null. Besides the HUD's own list (`s.free`) the page itself is asked
+ * what lies at the box's corners, edges and middle (`elementsFromPoint`): anything there but the map or the effects —
+ * the demo's goal card, its chip row, a notice — is in the way.
+ */
+export function strictTagPlace(el, s, A, spots, box, rise = 0) {
+  const fr = s.free, b = fr?.bounds;
+  const doc = el?.ownerDocument, map = doc?.getElementById?.('frontier-map') ?? null, layer = el?.parentElement ?? null;
+  const pageHas = (x, y) => {
+    if (!doc?.elementsFromPoint) return false;
+    let list = [];
+    try { list = doc.elementsFromPoint(x, y); } catch { return false; }
+    for (const e of list) {
+      if (e === el || el.contains?.(e) || (layer && (layer === e || layer.contains?.(e)))) continue;
+      if (e.closest?.('.fx-tag, .fx-word')) continue;
+      return !(map && (e === map || e.contains?.(map)));
+    }
+    return false;
+  };
+  const hits = (l, t, r, bt) => [...(fr?.boxes ?? []), ...(fr?.kept ?? [])].some(o => l < o.right && r > o.left && t < o.bottom && bt > o.top);
+  if (pageHas(A.x, A.y)) return null;
+  for (const c of spots) {
+    const l = c.x - box.w / 2, r = c.x + box.w / 2, t = c.y - box.h / 2 - rise, bt = c.y + box.h / 2;
+    if (b && b.width > 0 && (l < b.left + 2 || r > b.right - 2 || t < b.top + 2 || bt > b.bottom - 2)) continue;
+    if (hits(l, t, r, bt)) continue;
+    const xs = [l + 2, c.x, r - 2], ys = [t + 2, (t + bt) / 2, bt - 2];
+    if (xs.some(x => ys.some(y => pageHas(x, y)))) continue;
+    return spots.indexOf(c);
+  }
+  return null;
 }
 
 // ------------------------------------------------------------------ glow: a set of tiles lights up

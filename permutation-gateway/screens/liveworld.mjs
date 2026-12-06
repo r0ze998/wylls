@@ -1479,7 +1479,12 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     const lift = (i, j) => { const a = plotAlso(H, i, j).also ?? []; return a.length ? Object.fromEntries(a.map(([r, m]) => [r === R.RES.Gold ? 'Gold' : 'Science', m / R.MILLI])) : null; };
     const ctx = plotCtx(H), slim = (j, i) => ({ p: j.p, q: j.q, tile: j.tile, terrain: j.terrain, resource: j.resource, bonus: j.bonus, parts: j.parts, level: j.level, stack: j.stack, land: j.land, d: j.d, ...(lift(i, j) ? { lift: lift(i, j) } : {}) });
     return { v: 1, village: ctx.village, plots: H.plots.map(x => ({ p: x.p, q: x.q, tile: x.tile, item: x.item, bonus: x.bonus, terrain: x.terrain, resource: x.resource, copies: [...x.copies] })),
-      options: Object.fromEntries(PL.PLOT_ITEMS.map(i => [i, PL.plotOptions(i, ctx).map(j => slim(j, i))])) };
+      options: Object.fromEntries(PL.PLOT_ITEMS.map(i => [i, PL.plotOptions(i, ctx).map(j => slim(j, i))])),
+      // (fix-lp67, owner r0ze 2026-12-06 15:06 Q-LP67-3 (a): the other nations' buildings, drawn on their tiles and named on
+      //  their village's card. The page draws only what is in sight now — the fog rule is the page's, unchanged (Q-BLD3-5
+      //  (a)) —, as it does the villages and garrisons this world already serves it)
+      others: all().filter(X => X !== H && X.plots?.length).map(X => ({ nation: X.faction, p: X.p, q: X.q, site: X.site, tile: X.tile,
+        plots: X.plots.map(x => ({ p: x.p, q: x.q, tile: x.tile, item: x.item, copies: [...x.copies] })) })) };
   }
 
   const ORDER = {
