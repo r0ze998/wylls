@@ -6,6 +6,7 @@ import * as fstate from '../../../permutation-server/web/frontier/fstate.mjs';
 import * as fmap from '../../../permutation-server/web/frontier/map/fmap.mjs';
 import * as fgeo from '../../../permutation-server/web/frontier/fgeo.mjs';
 import * as map from '../../../permutation-server/web/map.mjs';
+import * as fxbus from '../../../permutation-server/web/frontier/fx/bus.mjs';
 // the demo's bandit camps: a tent and its defenders over every standing camp (camphud.mjs, demo-npc-camps; before the
 // app's import line, apart from the goal card's lines after it, so the two PRs merge without a conflict here)
 import './freshstart.mjs';
@@ -23,6 +24,8 @@ import { startLoadCover } from './loadcover.mjs';
 import { startMusic } from './bgmhud.mjs';
 
 if (globalThis.__wyllsDemo?.modules) Object.assign(globalThis.__wyllsDemo.modules, { 'fstate.mjs': fstate, 'map/fmap.mjs': fmap, 'fgeo.mjs': fgeo, '../map.mjs': map });
+// (fix-maplabels: the effects' bus too — demo/fix-maplabels-check.mjs plays each caption of the map through it, as the page does)
+if (globalThis.__wyllsDemo?.modules) Object.assign(globalThis.__wyllsDemo.modules, { 'fx/bus.mjs': fxbus });
 
 // the demo's single-player goal (its card, the castle flags on the map and the result screen: goalhud.mjs) and its
 // travelers (their markers on the map, the list and the talk / trade panel: travelhud.mjs) and its background music

@@ -329,7 +329,7 @@ function label(a, env) {
       //  rows, the goal card, a notice or the drawer: it stands where it rises from, or is not shown; asked again every
       //  STRICT_RECHECK s, as a tag is)
       if (el.strictOk === undefined || !(t - (el.strictAt ?? -Infinity) < STRICT_RECHECK)) {
-        el.strictOk = strictTagPlace(el, s, s.anchor(x, y), [{ x: p.x, y: p.y - up }], { w: box.w * scale, h: box.h * scale }, full ? Math.max(0, rise - up) : 0) === 0;
+        el.strictOk = strictTagPlace(el, s, s.anchor(x, y), [{ x: p.x, y: p.y - up }], { w: box.w * scale + 4, h: box.h * scale + 4 }, full ? Math.max(0, rise - up) : 0) === 0;
         el.strictAt = t;
       }
       if (el.hidden !== !el.strictOk) el.hidden = !el.strictOk;
@@ -403,7 +403,9 @@ function tag(a, env) {
       const riseBy = a.rise > 0 && full ? Math.max(0, a.rise - lifted) : 0;
       if (el.strictSpot === undefined || !(t - (el.strictAt ?? -Infinity) < STRICT_RECHECK)) {
         const order = Number.isInteger(el.strictSpot) ? [spots[el.strictSpot], ...spots.filter((_, i) => i !== el.strictSpot)] : spots;
-        const k = strictTagPlace(el, s, A, order, box, riseBy);
+        // (the plate lands 1.18 times its size — `pop` below — and the page is asked a little outside its edge: a plate that
+        //  popped over the goal card's top by a pixel was on it, the 390×844 check of fix-maplabels)
+        const k = strictTagPlace(el, s, A, order, full ? { w: box.w * TAG_POP + 4, h: box.h * TAG_POP + 4 } : { w: box.w + 4, h: box.h + 4 }, riseBy);
         el.strictSpot = k === null ? null : spots.indexOf(order[k]);
         el.strictAt = t;
       }
@@ -429,7 +431,7 @@ function tag(a, env) {
         const out = span(t, dur - 0.22, dur);
         o = 1 - inQuad(out);
         lead = outCubic(span(t, 0, 0.12));
-        pop = lerp(1.18, 1, outCubic(span(t, 0.04, 0.04 + POP_SECS)));
+        pop = lerp(TAG_POP, 1, outCubic(span(t, 0.04, 0.04 + POP_SECS)));
       } else o = envelope(t, dur, REDUCED_FADE, REDUCED_FADE);
       setVars(el, {
         '--fx-x': `${at.x.toFixed(1)}px`, '--fx-y': `${at.y.toFixed(1)}px`, '--fx-ax': `${L0.x.toFixed(1)}px`, '--fx-ay': `${L0.y.toFixed(1)}px`,
@@ -491,6 +493,8 @@ export function strictTagPlace(el, s, A, spots, box, rise = 0, { doc = null, fre
   }
   return null;
 }
+/** How large a tag lands before it settles (its first 0.12 s, full motion). */
+export const TAG_POP = 1.18;
 /** (fix-maplabels) How often a standing caption asks again whether its place is still free (s): the camera may have moved it onto a piece. */
 export const STRICT_RECHECK = 0.2;
 
