@@ -79,7 +79,10 @@
 //     effects engine draws it (inside a save and a restore of the engine's own), gives the context it was lent back
 //     as it was: it restores as often as it saves — for each kind of actor the cast holds, as it is and as it may
 //     also be, at each motion level, near and far, on the flat map and the tilted one (2026-12-06: a `save` or a
-//     `restore` taken out of them was noticed by no test);
+//     `restore` taken out of them was noticed by no test); and each begins its own path, whatever path an earlier
+//     painter left (a path is no part of what `save` and `restore` keep): over such a path it draws what it draws on
+//     a fresh canvas (2026-12-06: the first fresh path of a figure, or of an opening's spark, taken out was noticed
+//     by no test);
 //   - in English the earliest turn is of what is still to come.
 // (This file reads living/moments.mjs and living/paint.mjs, whose imports reach the page's own modules: where the
 // key-free CI job leaves it out — scripts/ci/node-key-tests.txt lists it —, run it under the guard:
@@ -101,7 +104,7 @@ import { landedText, paintGroundMarks, paintStanding, pendingText, sealText } fr
 import { UNRESOLVED } from '../../permutation-server/web/frontier/living/actors.mjs';
 import { WAIT_RING } from '../../permutation-server/web/frontier/living/rings.mjs';
 import { SEAL_LIFT, sealShards, sealWax, tone } from '../../permutation-server/web/frontier/living/seal.mjs';
-import { given, lent } from './living-context-fixtures.mjs';
+import { given, lent, markKey } from './living-context-fixtures.mjs';
 
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
 
@@ -1081,11 +1084,20 @@ test('of the kinds of actor the cast is made of, only the viewer\'s own host tha
  * one save more leaves a level on the map's context, frame after frame.
  */
 const asEngine = draw => g => { g.save(); try { draw(g); } finally { g.restore(); } };
+/**
+ * `g` with a path an earlier painter of the canvas left on it, far across the picture and beyond it: a path is no
+ * part of what `save` and `restore` keep, so the engine's own save and restore do not take it away.
+ */
+const leftWith = g => { g.moveTo(-4000, -3000); g.lineTo(5200, 4100); return g; };
 
-test('each painter of the tile view and each piece of an opening, drawn as the effects engine draws it, gives the context back as it was lent — each kind of actor the cast holds, as it is and as it may also be, at each motion level, from the farthest view the figures are painted at to close, on the flat map and the tilted one', () => {
+test('each painter of the tile view and each piece of an opening, drawn as the effects engine draws it, gives the context back as it was lent and begins its own path — each kind of actor the cast holds, as it is and as it may also be, at each motion level, from the farthest view the figures are painted at to close, on the flat map and the tilted one', () => {
   // (2026-12-06: with one `save` or one `restore` taken out at a time — in living/paint.mjs paintStanding,
   // paintGroundMarks and the ring of a wait, and in living/moments.mjs the ring on the tile an opened host arrived on
-  // and its spark — every test still passed)
+  // and its spark — every test still passed. Nor did any see the first fresh path of a figure or of a piece taken
+  // away — of the ring round a seal whose turn has come, round an opened seal, round the viewer's own arrived seal, of
+  // the light a forge throws, of a threat's sign, of the tail of an opening's spark —: each then inked over again, in
+  // its own colours, whatever path an earlier painter had left. Now each is drawn over such a path too, and must draw
+  // there what it draws on a fresh canvas)
   // the viewer's own village on the board's tile 0, as its larger picture (map/sprites.mjs: where `project` puts it):
   // the forge, the reserve's row, the worker's scaffold and the caravan's gate are there
   const village = { p: 0, pq: 0, idx: 0, site: 0, state: 1, tier: 1, owner: 0, q: 0, r: 0, hero: true, ...project(0, 0) };
@@ -1099,11 +1111,16 @@ test('each painter of the tile view and each piece of an opening, drawn as the e
     for (const c of [...cast.flatMap(also).map(a => [a]), cast]) for (const m of LENT) {
       const who = c.length > 1 ? 'the whole cast' : `${c[0].kind} ${JSON.stringify({ share: c[0].share, due: c[0].due, queued: c[0].queued, stage: c[0].stage, own: c[0].own })}`;
       const say = `${who} at zoom ${zoom}, motion ${mode} @${t}, ${m[2] ? 'tilted' : 'flat'}`;
-      const ground = given(lent(m), asEngine(g => paintGroundMarks(g, st, c, { tokens: [HOST], drawn: [] })), `the ground's painter: ${say}`);
+      const groundOn = g => given(g, asEngine(h => paintGroundMarks(h, st, c, { tokens: [HOST], drawn: [] })), `the ground's painter: ${say}`);
+      const ground = groundOn(lent(m));
       if (c.length === 1 && ground.length) drew.ground.add(c[0].kind);
+      assert.deepEqual(groundOn(leftWith(lent(m))).map(markKey), ground.map(markKey), `the ground's painter: ${say}: drawn over a path an earlier painter left, as on a fresh canvas`);
       for (const standAt of TILTS) {
-        const over = given(lent(m), asEngine(g => paintStanding(g, st, c, { standAt, drawn: [], tokens: [HOST], bell: 46, turnShare: 0.4 })), `the figures' painter: ${say}${standAt(0, 0) ? ', its figures standing on the tilt' : ''}`);
+        const sayOver = `the figures' painter: ${say}${standAt(0, 0) ? ', its figures standing on the tilt' : ''}`;
+        const overOn = g => given(g, asEngine(h => paintStanding(h, st, c, { standAt, drawn: [], tokens: [HOST], bell: 46, turnShare: 0.4 })), sayOver);
+        const over = overOn(lent(m));
         if (c.length === 1 && over.length) drew.over.add(c[0].kind);
+        assert.deepEqual(overOn(leftWith(lent(m))).map(markKey), over.map(markKey), `${sayOver}: drawn over a path an earlier painter left, as on a fresh canvas`);
       }
     }
   }
@@ -1120,8 +1137,10 @@ test('each painter of the tile view and each piece of an opening, drawn as the e
     playOpening(e, opened(TO), { spot: spotOf(), where: '草原' });
     for (const piece of e.added) for (const zoom of [0.3, 1.1, 2.2]) for (const t of [0, ...Array.from({ length: 24 }, (_, i) => (piece.dur * (i + 0.5)) / 24)]) for (const m of LENT) {
       const s = { t, k: piece.dur > 0 ? t / piece.dur : 1, dur: piece.dur, px: 1 / zoom, zoom, mode: level };
-      const marks = given(lent(m), asEngine(g => piece.draw(g, s)), `${piece.name}, motion ${level}, at zoom ${zoom} @${t.toFixed(3)}, ${m[2] ? 'tilted' : 'flat'}`);
+      const say = `${piece.name}, motion ${level}, at zoom ${zoom} @${t.toFixed(3)}, ${m[2] ? 'tilted' : 'flat'}`;
+      const marks = given(lent(m), asEngine(g => piece.draw(g, s)), say);
       if (marks.length) pieces.add(`${piece.name} ${level}`);
+      assert.deepEqual(given(leftWith(lent(m)), asEngine(g => piece.draw(g, s)), say).map(markKey), marks.map(markKey), `${say}: drawn over a path an earlier painter left, as on a fresh canvas`);
     }
   }
   assert.deepEqual([...pieces].sort(), ['living:landing full', 'living:landing reduced', 'living:opening full', 'living:unseal full', 'living:unseal reduced']);

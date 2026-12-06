@@ -30,7 +30,10 @@
 //     effects engine draws it (inside a save and a restore of the engine's own), gives the context it was lent back
 //     as it was: it restores as often as it saves — through its seconds, at each motion level, at three distances
 //     the village is drawn at (the page plays these moments only then), on the flat map and the tilted one
-//     (2026-12-06: a `save` or a `restore` taken out of them was noticed by no test).
+//     (2026-12-06: a `save` or a `restore` taken out of them was noticed by no test); and each begins its own path,
+//     whatever path an earlier painter left (a path is no part of what `save` and `restore` keep): over such a path
+//     it draws what it draws on a fresh canvas (2026-12-06: the first fresh path of the glint, of the dust or of the
+//     shine taken out was noticed by no test).
 // (Node has no images: a figure's sheet is at hand only in the one test that stands an image in for Node —
 // `withSheets`, which loads each sheet of the art pack's folder at once and is taken off after. The file reads
 // living/moments.mjs, whose imports reach modules that name key APIs — fx/rand.mjs, map/tilt.mjs, and the vendored
@@ -50,7 +53,7 @@ import { MINI_KINDS, preloadMinis } from '../../permutation-server/web/frontier/
 import { FORGE_PLACE, forgeAt } from '../../permutation-server/web/frontier/living/forge.mjs';
 import { blockSlots, chipWidth } from '../../permutation-server/web/frontier/living/room.mjs';
 import { LEDGER, MAKER_OF, RAISED, TRAIN_ENTRY, gateOf, ledgerBase, ledgerWords, makerSpot, playArrival, playLedger, playRaised, playTraining, trainEntryAt } from '../../permutation-server/web/frontier/living/moments.mjs';
-import { given, lent } from './living-context-fixtures.mjs';
+import { given, lent, markKey } from './living-context-fixtures.mjs';
 
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
 /** The zoom the page opens at (map/fmap.mjs HOME_ZOOM, a number held here: that module is not read). */
@@ -479,10 +482,18 @@ test('a caravan\'s arrival: one line where its road ended, naming what it carrie
  * is drawn through a state that is not the map's; one save more leaves a level on the context, frame after frame.
  */
 const asEngine = draw => g => { g.save(); try { draw(g); } finally { g.restore(); } };
+/**
+ * `g` with a path an earlier painter of the canvas left on it, far across the picture and beyond it: a path is no
+ * part of what `save` and `restore` keep, so the engine's own save and restore do not take it away.
+ */
+const leftWith = g => { g.moveTo(-4000, -3000); g.lineTo(5200, 4100); return g; };
 
-test('each piece of these moments — a training\'s figure, a building\'s glint, a building done —, drawn as the effects engine draws it, gives the context back as it was lent: through its seconds, at each motion level, at three distances the village is drawn at, on the flat map and the tilted one', () => {
+test('each piece of these moments — a training\'s figure, a building\'s glint, a building done —, drawn as the effects engine draws it, gives the context back as it was lent and begins its own path: through its seconds, at each motion level, at three distances the village is drawn at, on the flat map and the tilted one', () => {
   // (2026-12-06: with one `save` or one `restore` taken out at a time in living/moments.mjs — of the glint of light,
-  // and of the dust, the light and the shine of a building done — every test still passed)
+  // and of the dust, the light and the shine of a building done — every test still passed. Nor did any see the first
+  // fresh path of the glint, of the dust or of the shine taken away: each then inked over again, in its own colours,
+  // whatever path an earlier painter had left — now each piece is drawn over such a path too, and must draw there
+  // what it draws on a fresh canvas)
   // the map's world space as the tile painter lends it, flat and tilted (map/tilt.mjs); and what the tilt says of a
   // figure that stands there: nothing, or the slant it stands with
   const LENT = [[1.15, 0, 0, 1.15, 120, 60], [1.15, 0, 0.33, 0.8, 100, 40]], TILTS = [() => null, () => ({ sh: 0.25, vs: 0.7 })];
@@ -498,8 +509,11 @@ test('each piece of these moments — a training\'s figure, a building\'s glint,
     for (const piece of pieces) for (const mode of ['full', 'reduced']) for (const zoom of [0.5, OPENS, 2.3]) for (const m of LENT) {
       for (const t of [0, ...Array.from({ length: 24 }, (_, i) => (piece.dur * (i + 0.5)) / 24)]) {
         const s = { t, k: piece.dur > 0 ? t / piece.dur : 1, dur: piece.dur, px: 1 / zoom, zoom, mode };
-        const marks = given(lent(m), asEngine(g => piece.draw(g, s)), `${piece.name}, motion ${mode}, at zoom ${zoom} @${t.toFixed(3)}, ${m[2] ? 'tilted' : 'flat'}${standAt(0, 0) ? ', standing on the tilt' : ''}`);
+        const say = `${piece.name}, motion ${mode}, at zoom ${zoom} @${t.toFixed(3)}, ${m[2] ? 'tilted' : 'flat'}${standAt(0, 0) ? ', standing on the tilt' : ''}`;
+        const marks = given(lent(m), asEngine(g => piece.draw(g, s)), say);
         if (marks.length) drew.add(`${piece.name} ${mode}`);
+        const over = given(leftWith(lent(m)), asEngine(g => piece.draw(g, s)), `${say}, over a path an earlier painter left`);
+        assert.deepEqual(over.map(markKey), marks.map(markKey), `${say}: drawn over a path an earlier painter left, as on a fresh canvas`);
       }
     }
   }

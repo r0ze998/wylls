@@ -23,6 +23,9 @@
 //     the tilt stands that point, asked about the forge's middle as the forge itself is —;
 //   - it gives the context it is handed back as it found it: every `save` has its `restore`, and nothing is set,
 //     moved or turned of the context outside them — in every state, at both motion levels, under the tilt or not;
+//     and it begins its own path, whatever path an earlier painter left (a path is no part of what `save` and
+//     `restore` keep): over such a path it draws what it draws on a fresh canvas — and so does its sign alone, as a
+//     threat's sign is drawn;
 //   - in English the lines say the same (three of the entries unit 3c adds to the English dictionary).
 // (The file reads living/paint.mjs, whose imports reach the page's wallet modules: where the key-free CI job leaves it
 // out — scripts/ci/node-key-tests.txt lists it —, run it under the guard:
@@ -35,7 +38,7 @@ import { setS1 } from '../../permutation-server/web/frontier/fs1.mjs';
 import { villagePlace } from '../../permutation-server/web/frontier/map/plates.mjs';
 import { setWorkshopPlace, workshopSpots } from '../../permutation-server/web/frontier/map/village.mjs';
 import { PEOPLE_FULL_R } from '../../permutation-server/web/frontier/people/crowds.mjs';
-import { FORGE, FORGE_PLACE, FORGE_WARN, HAMMER_BEAT, forgeAt, forgeLook, hammerPhase, paintForge } from '../../permutation-server/web/frontier/living/forge.mjs';
+import { FORGE, FORGE_PLACE, FORGE_WARN, HAMMER_BEAT, forgeAt, forgeLook, hammerPhase, paintForge, warnSign } from '../../permutation-server/web/frontier/living/forge.mjs';
 import { DETAIL_R, paintStanding, tagsOf, workshopText } from '../../permutation-server/web/frontier/living/paint.mjs';
 
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
@@ -64,11 +67,12 @@ const workshop = (state, more = {}) => ({
  * A context that keeps what is painted: every call by name with what it was made with, in order, with what was set
  * between them (`calls`); every `fill` and `stroke` with the calls of the path it painted and the paint set at that
  * moment (`inked`: a colour, or `gradient N`, the Nth gradient made); every gradient made, with its stops
- * (`gradients`). Whatever else is asked of it is a call, kept when it is made.
+ * (`gradients`). Whatever else is asked of it is a call, kept when it is made. `left`: a path an earlier painter of
+ * the canvas left, as calls (a path is no part of what `save` and `restore` keep).
  */
-function recorder() {
+function recorder(left = []) {
   const calls = [], inked = [], gradients = [], stack = [];
-  let s = { fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1, lineJoin: 'miter', lineCap: 'butt' }, path = [];
+  let s = { fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1, lineJoin: 'miter', lineCap: 'butt' }, path = [...left];
   const paint = v => (v && typeof v === 'object' ? `gradient ${gradients.indexOf(v)}` : v);
   const own = {
     calls, inked, gradients,
@@ -89,6 +93,8 @@ function recorder() {
     set(_, k, v) { s[k] = v; calls.push({ op: `=${String(k)}`, v: paint(v) }); return true; },
   });
 }
+/** A path an earlier painter of the canvas left, far across the picture and beyond it (`recorder(LEFT)`). */
+const LEFT = Object.freeze([{ op: 'moveTo', a: [-4000, -3000] }, { op: 'lineTo', a: [5200, 4100] }]);
 /** The paints of a picture's fills, in order. */
 const fills = g => g.inked.filter(i => i.op === 'fill').map(i => i.paint);
 const starts = (list, head) => list.some(p => typeof p === 'string' && p.startsWith(head));
@@ -256,7 +262,13 @@ test('the forge is painted where the map\'s own picture has it — mirrored as t
   }
 });
 
-test('a forge gives the context it is handed back as it found it, in every state, at both motion levels, tilted or not; under the tilt it stands upright about the village\'s middle, as the map\'s picture does', () => {
+test('a forge gives the context it is handed back as it found it, and begins its own path, in every state, at both motion levels, tilted or not; under the tilt it stands upright about the village\'s middle, as the map\'s picture does', () => {
+  // (2026-12-06: a path is no part of what save and restore keep, and a forge is painted among the figures, after
+  // whatever was painted before it. The rewriting tool took away the fresh path of the light a burning forge throws
+  // on the ground — the first thing it draws — and that of its sign, which is also the sign of a threat and can be the
+  // first thing drawn among the figures, with no check seeing it: each then inked over again, in its own colours,
+  // whatever path an earlier painter had left. Now each is drawn over such a path too, and must draw there what it
+  // draws on a fresh canvas)
   const m = Object.freeze({ sh: 0.25, vs: 0.7 });
   for (const u of PLACES) {
     const pl = villagePlace(u), cx = u.x + pl.x, cy = u.y + pl.y;
@@ -265,6 +277,10 @@ test('a forge gives the context it is handed back as it found it, in every state
         const asked = [], g = recorder(), at = `${u.q},${u.r} ${a.state} ${mode} t=${t}${tilted ? ' tilted' : ''}`;
         paintForge(g, { t, mode }, a, u, tilted ? { standAt: (x, y) => { asked.push({ x, y }); return m; } } : {});
         givenBack(g, at);
+        const over = recorder(LEFT);
+        paintForge(over, { t, mode }, a, u, tilted ? { standAt: () => m } : {});
+        assert.ok(g.inked.length > 0, `drawn: ${at}`);
+        assert.deepEqual(over.inked, g.inked, `drawn over a path an earlier painter left, as on a fresh canvas: ${at}`);
         const turned = g.calls.filter(c => c.op === 'transform');
         if (!tilted) { assert.deepEqual(turned, [], `not tilted, not turned: ${at}`); continue; }
         assert.equal(asked.length, 1, `the tilt is asked once: ${at}`);
@@ -278,6 +294,13 @@ test('a forge gives the context it is handed back as it found it, in every state
         assert.equal(answered(g), g.calls.length - 1, `given back last: ${at}`);
       }
     }
+  }
+  // the sign alone, as a threat's is drawn (living/paint.mjs): over a path an earlier painter left, as on a fresh canvas
+  for (const colour of [FORGE_WARN.short, FORGE_WARN.cold]) for (const still of [false, true]) {
+    const fresh = recorder(), over = recorder(LEFT), at = `the sign in ${colour}${still ? ', still' : ''}`;
+    for (const g of [fresh, over]) warnSign(g, 300, 200, 9, colour, 0.4, still);
+    assert.ok(fresh.inked.length > 0, `drawn: ${at}`);
+    assert.deepEqual(over.inked, fresh.inked, `drawn over a path an earlier painter left, as on a fresh canvas: ${at}`);
   }
 });
 
