@@ -344,6 +344,10 @@ export const TEXT = {
     // (Q-I21-1 (b), owner r0ze 2026-12-05 08:55: a nation that wins only by the flag castles in test games — CASTLE_ONLY —
     //  says so before it is chosen and on the card, in place of bestStart; `turn`: the world turn, once the village stands)
     castleOnlyPick: (rival, at) => `Fastest path for this nation: the flag castles. ${rival} races you there: in test games it wins by them about ${at} turns after your first village, before any other path can finish.`,
+    // (fix-flp66, owner Q-FLP66-1 (a), r0ze 2026-12-06 08:04) a phone held sideways: the picker's line is clamped to two
+    //  lines and this EN line needed three too (measured 667x375 / 667x360 / 740x360: "EN unchanged unless measured cut"),
+    //  so it says row A in English — two lines whole at 12 px
+    castleOnlyPickSide: (rival, at) => `Fastest path: the flag castles. In test games ${rival} wins by them in about ${at} turns, before any other path can finish.`,
     castleOnlyCard: (rival, own, at, turn) => `Your fastest path: the flag castles (about ${own} turns in test games). ${rival} races you there: in test games it wins by them about ${at} turns after your first village${turn === null ? '' : ` (about turn ${turn})`}, before any other path can finish.`,
     // Q-LP41-2 (b): each path's "How to start" line with a button that opens the village's building cards — the per-path
     //  next step of Unciv's victory columns / Civ VII's milestones (§2), in context (Andersen et al., CHI 2012)
@@ -625,6 +629,8 @@ export const TEXT = {
     raceWhatDip: (k, need) => `続けて選ばれた会議 ${k}/${need}`,
     bestStart: 'はじめのおすすめの道：旗の城。試験対局では、どの国でもいちばん早く勝てる道です（およそ56ターン、ダンマールはおよそ67）。科学はおよそ90ターンかかります。',
     castleOnlyPick: (rival, at) => `この国のいちばん早い道：旗の城。${rival}も旗の城で競ってきます。試験対局では、最初の村からおよそ${at}ターンで${rival}が旗の城で勝ち、ほかの道はそれまでに間に合いません。`,
+    // (fix-flp66, owner Q-FLP66-1 (a)) a phone held sideways: two lines whole at 12 px (667x375, 667x360, 740x360)
+    castleOnlyPickSide: (rival, at) => `いちばん早い道：旗の城。試験対局では${rival}が約${at}ターンで旗の城で勝ち、ほかの道は間に合いません。`,
     castleOnlyCard: (rival, own, at, turn) => `あなたのいちばん早い道：旗の城（試験対局でおよそ${own}ターン）。${rival}も旗の城で競ってきます。試験対局では、最初の村からおよそ${at}ターン${turn === null ? '' : `（ターン ${turn} ごろ）`}で${rival}が旗の城で勝ち、ほかの道はそれまでに間に合いません。`,
     sciStart: '始め方：書庫を建て（科学 +3/時）、村の科学をここで差し出します。',
     sciStartGo: '書庫を建てる',
@@ -1290,10 +1296,11 @@ export function bestStartRow(m, t = T()) {
 export function castleOnlyCardLine(c, posted, t = T()) {
   return t.castleOnlyCard(nationName(c.rival), c.own, c.rivalAt, Number.isInteger(posted) ? posted + c.rivalAt : null);
 }
-/** (Q-I21-1 (b)) The nation picker's castle-only line for nation `n`, or '' (not castle-only). Pure. */
-export function castleOnlyPickLine(n, t = T()) {
+/** (Q-I21-1 (b)) The nation picker's castle-only line for nation `n`, or '' (not castle-only); `side`: the shorter line
+ *  of a phone held sideways (fix-flp66, owner Q-FLP66-1 (a): castleOnlyPickSide, or castleOnlyPick where it is null). Pure. */
+export function castleOnlyPickLine(n, t = T(), side = false) {
   const c = castleOnlyOf(n);
-  return c ? t.castleOnlyPick(nationName(c.rival), c.rivalAt) : '';
+  return c ? ((side && t.castleOnlyPickSide) || t.castleOnlyPick)(nationName(c.rival), c.rivalAt) : '';
 }
 
 /**
@@ -3063,9 +3070,16 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
       const box = doc.querySelector(`#panel .nc-item[data-n="${n}"] .nc-text`);
       let el = box?.querySelector('.dg-castle-only') ?? null;
       if (!on || !box) { el?.remove(); continue; }
-      const text = castleOnlyPickLine(n);
+      // (fix-flp66, owner Q-FLP66-1 (a)) both lines, the sideways one shown only on a phone held sideways (phonelayout.mjs
+      //  .dg-co-side): the CSS picks, so turning the phone needs no redraw
+      const text = castleOnlyPickLine(n), side = castleOnlyPickLine(n, T(), true);
       if (!el) { el = doc.createElement('span'); el.className = 'nc-pitch dg-castle-only'; el.dataset.dgCastleOnly = String(n); box.appendChild(el); }
-      if (el.textContent !== text) el.textContent = text;
+      const [full, short] = [el.querySelector(':scope > .dg-co-full'), el.querySelector(':scope > .dg-co-side')];
+      if (full?.textContent !== text || short?.textContent !== side || el.childElementCount !== 2) {
+        const a = doc.createElement('span'), b = doc.createElement('span');
+        a.className = 'dg-co-full'; a.textContent = text; b.className = 'dg-co-side'; b.textContent = side;
+        el.replaceChildren(a, b);
+      }
     }
   }
   // (fix-flicker, D-merge-queue-1-2: the page's own redraw of the sheet — every turn, flushed in a microtask, at a turn's
