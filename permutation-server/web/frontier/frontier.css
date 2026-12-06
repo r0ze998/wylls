@@ -1309,6 +1309,10 @@ p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2)
 .nations-head h3 { margin: 0; font: 700 var(--t3)/1.4 var(--display); letter-spacing: .14em; color: var(--brass-hi); white-space: nowrap; }
 .nations-head p { margin: 0; font-size: var(--t1); line-height: 1.5; color: var(--hud-ink); }
 .nations-head .nh-demo { align-self: center; padding: 1px 9px; border: 1px solid var(--brass-lo); border-radius: 999px; background: var(--metal); color: var(--brass-hi); font-size: var(--t1); font-weight: 600; line-height: 1.5; letter-spacing: .02em; white-space: nowrap; }   /* walletless demo: what this is, on the pre-join screen */
+.nations-head .next-round { flex-basis: 100%; margin: 2px 0 0; font-size: var(--t1); line-height: 1.5; }   /* walletless demo: "Join the next round" (nextround.mjs; hidden while its URL is empty) */
+.nations-head .next-round a, .intro-card .next-round a { color: var(--brass-hi); text-decoration: underline; text-underline-offset: 2px; }
+.intro-card .next-round { margin: 10px 0 0; font-size: var(--t1); line-height: 1.5; text-shadow: 0 1px 4px rgba(0,0,0,.85); }
+.intro-card .next-round a { color: #f3d58a; }
 .banners { list-style: none; margin: 0; padding: 14px 0 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--s3); position: relative; }
 /* the rail the banners hang from */
 .banners::before { content: ""; position: absolute; left: -8px; right: -8px; top: 5px; height: 7px; border-radius: 4px; background: linear-gradient(180deg, var(--brass-hi), var(--brass) 45%, var(--brass-lo)); box-shadow: 0 2px 5px rgba(0,0,0,.5), inset 0 -1px 0 rgba(0,0,0,.3); }

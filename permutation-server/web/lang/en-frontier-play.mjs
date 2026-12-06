@@ -28,6 +28,7 @@ export default {
   "保存されていた体験版の世界を読み込めなかったので、新しい世界で始めます。": "Your saved demo world couldn't be loaded, so a new world starts here.",
   "体験版": "Playable demo",
   "体験版・ウォレット不要": "Playable demo · no wallet needed",
+  "次のラウンドに参加する（Telegram）": "Join the next round (Telegram)",
   // (walletless demo, demo-claim-1: land is claimed one tile at a time by territory rule V1, not taken on arrival)
   "近くの州のマスを、村の画面の「1マス取る」で鉱石を払って1つずつ自分の土地にします。": "Claim tiles in nearby provinces one at a time, paying ore: \"Claim a tile\" on the village screen.",
   "小さな旗は、軍勢がいま立っている場所です。領地の所有は国の色で示します。軍勢が着いても土地は増えません。土地は「1マス取る」で取ります。": "Small flags show where hosts are standing. National colours show territory ownership. A host arriving does not add land: land is claimed with \"Claim a tile\".",

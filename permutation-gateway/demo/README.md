@@ -20,6 +20,11 @@ node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --pre-join   
 
 `npm run build:demo` in `permutation-gateway/` does the install, build and check in one go.
 
+`node war-round-fit.mjs [--link URL]` (war-round-ui): the result screen's summary (nation, flag castles at the end, turns,
+challenge id) and the "Join the next round" line at 390×844, 667×375 and 1440×900, EN and JA, on the Pages host name
+(no socket). Without `--link` the line must be hidden everywhere (the shipped empty `NEXT_ROUND_URL` in
+`permutation-server/web/frontier/nextround.mjs`); with it, `dist` must have been built with that URL in the constant.
+
 ## What is in `dist/`
 
 - A copy of `permutation-server/web/` — the same HTML, JS modules, CSS, art, Japanese/English text and

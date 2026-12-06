@@ -185,6 +185,17 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
     other forms: "Exploration: held the marker 34/65 turns". A nation's council standing at the end is its councils in
     a row only; who would vote for whom is not counted after the result.)
   - Under it: "Keep looking: the rival nations stay stopped as they are now."
+  - **The summary** (war-round-ui, r0ze 2026-12-07): right under "Victory" / "Defeat", one box made for a screenshot:
+    "Your nation: Borealis", "Flag castles at the end: 2 captured · 1/3 held long" (your castle row at the result's
+    turn), "Turns played: 108" (the same count as the Time line) and "Challenge B97D68-B Same map and same start for every
+    player: compare with players of the same nation." The challenge id is the demo version (the first 6 hex of the save's
+    world id) and your nation's initial (Aster A … Fjordal F): two results with the same id started from the same
+    position (section 8). On a short screen (a phone held sideways) "Victory" / "Defeat" and the box stay at the top of the
+    card while it scrolls to its buttons.
+  - **"Join the next round (Telegram)"** under the two buttons, also under the title scene's button and in the nation
+    picker's header — only when `NEXT_ROUND_URL` in `permutation-server/web/frontier/nextround.mjs` holds an https
+    `t.me` / `telegram.me` address. It ships EMPTY (no group yet), and then none of the three lines is shown. When shown,
+    it opens in a new tab and is in the result screen's Tab ring after the two buttons.
 - **After the result** (#373, #388; owner r0ze 2026-11-30 Q-LP38-1 (a), Q-V373-1 (a)):
   - "Play again" starts a new world at once. "Keep looking" closes the screen and leaves the finished world on the map.
     A reload shows the result screen again. With a keyboard, the screen opens with the focus on "Keep looking"; Tab
@@ -966,6 +977,10 @@ write that calls them).
 - **A full store.** If the browser refuses to store more, or the save grows past 2 million characters, the save is
   dropped. The tag then stops offering "Start over" and says that reloading starts over. A short session is a few KB.
 - Every new world is the same map and the same start: the demo's world has a fixed seed.
+  Each nation always gets the same first village, and the rival nations' races (castle waves, science, the great work,
+  the marker, the council) all start at your first village, so every player of one demo version who picks the same
+  nation starts from the same position: the result screen's "Challenge" id (section 2) says which. Only the battle rolls
+  are tied to the world's turn number, not to your start.
 
 ## 9. Browsers that cannot run the demo
 
