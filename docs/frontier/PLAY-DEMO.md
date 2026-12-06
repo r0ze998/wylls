@@ -95,7 +95,11 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   3/3 flag castles) — its win is being confirmed"), and the result was your science
   alone. The other way round — a rival's 3rd tech on an earlier turn than yours — your half shows the count only, "You:
   science 3/3", with no "being confirmed": the rival wins alone (owner Q-LP63-1 (a), fix-lp63; loop-play63 k6: Ember's 3rd
-  tech at 152, yours at 153 read "You: science 3/3, being confirmed", and the result was Ember alone). **Science is judged at the turn of the 3rd tech** (owner Q-VP436-1 (b), 2026-12-04): the judge compares learn
+  tech at 152, yours at 153 read "You: science 3/3, being confirmed", and the result was Ember alone). The same holds for
+  ANY path: when any rival reached any goal (castles, science, great work, marker, council) on an earlier turn than you
+  reached yours, your half shows the count only — the judge takes the earliest turn over all paths (owner Q-LP65-1 (a),
+  fix-lp65; loop-play65 p6: Borealis's castles at 134, Fjordal's 3rd tech at 135 read "You: science 3/3, being
+  confirmed", and the result was Borealis alone). **Science is judged at the turn of the 3rd tech** (owner Q-VP436-1 (b), 2026-12-04): the judge compares learn
   turns, so only the nations whose 3rd tech came on the earliest turn win by science, and a tech learned on turn 135 is
   judged at 135 — even though the judgement of a turn runs about a turn later, it never counts a tech learned after the
   turn it judges, and a tech whose price fell only through another nation's learn of a later turn is not learned at the
@@ -294,7 +298,12 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   counts for Aster." (Q-LP39-2 a). When a rival that was told to win in N turns drops back below 3, a quiet notice (no
   flash) says its race stops: "Dunmar lost Aster's castle: its race to win stops (2/3)." (Q-LP39-3 a). The turn in a loss (and in a capture) is the
   turn the castle changed hands. The notice itself comes once the page has read that turn's battle, usually 1–2 turns
-  later; until then the card still shows the castle as yours. A reload in that window does not lose it: the page keeps
+  later; until then the card still shows the castle as yours. (A battle is resolved two turns after its arrival turn: the
+  march is sealed, revealed after its turn ends, and judged a turn later, when the reveal window and the seed are done —
+  turn 143's at about a tenth into turn 145.) Meanwhile, once a rival host's arrival on a castle you count is revealed,
+  your half of the race line shows the count only — "You: hold 3/3 flag castles", no "about 1 turn" or "being
+  confirmed" — until that turn is resolved (owner Q-FLP652-1 (a), fix-lp65-2; loop-play65 j3/p7: Ember reached
+  Borealis's castle on 143, the line said "about 1 turn" on 144 and "being confirmed" on 145, then "2/3"). A reload in that window does not lose it: the page keeps
   the last goal state it told in the save, and the first look after the reload tells what changed since (once). Warnings of the same moment come as one notice, the most
   urgent first; on a phone (one notice at a time) a warning comes before the turn's own card.
   Taking a castle is not an attack on it: the turn you capture one, a plain notice says "You took Borealis's castle
@@ -576,7 +585,8 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
 - **What each council counted** (owner Q-LP49-1 (a), recs-race). The card's last-events lines give each council's count:
   "Turn 123 council: you 2 votes (+2 bought, −2 against by Cinder) · Cinder 2 → nobody chosen (3 nations needed)" — your
   votes with the favour votes you bought and those cast against you (by whom), the other nation(s) with the most votes,
-  and who was chosen. A council that chose nobody brings the same line as a notice, without its own "Turn 123" — the notice is stamped
+  and who was chosen. A council decided by the tie-break says so at the end: "Turn 123 council: you 4 votes · Aster 4 →
+  your nation chosen (2/2) (tie: most aid delivered)" (owner Q-LP65-3 (a), fix-lp65). A council that chose nobody brings the same line as a notice, without its own "Turn 123" — the notice is stamped
   with its turn already: "Council: you 2 votes …" (fix-loop60, loop-play60 nit-1; one that chose a nation has its own
   notice), and when the council had chosen you and the next one does not: "Your council streak ended (0/2)."
 - **Favour.** Earned only by deeds that cost you something and help another nation:
@@ -935,8 +945,8 @@ Code: `permutation-server/web/frontier/app.mjs:5134`–`5138` (the keys), `hud/m
 `app.mjs:3885` (the number in the tooltip), `app.mjs:5114`–`5133` (Escape), `app.mjs:3194`–`3199` (the speaker's name),
 `app.mjs:4243` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3469`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:810` (`syncMotionClass`) and `frontier.css:878`,
-`permutation-gateway/demo/src/goalhud.mjs:2390`–`2465` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2510` (`revealInCard`), `goalhud.mjs:2552` (`resultClosedFocus`), `goalhud.mjs:2558` (`resultKeys`),
+`permutation-gateway/demo/src/goalhud.mjs:2421`–`2496` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2541` (`revealInCard`), `goalhud.mjs:2583` (`resultClosedFocus`), `goalhud.mjs:2589` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:211` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:944`–`953` (the drawer
 write that calls them).
