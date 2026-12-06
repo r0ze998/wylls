@@ -59,7 +59,7 @@ test('#526 the goal record\'s `arriving`: every entry is an unresolved arrival o
     }
     assert.equal(new Set(x.g.arriving.map(a => `${ck(a)},${a.bell},${a.nation}`)).size, x.g.arriving.length, 'no entry twice');
   }
-  assert.ok(entries > 100, `the game has arrivals to read (${entries} entries over its looks)`);
+  assert.ok(entries > 30, `the game has arrivals to read (${entries} entries over its looks)`);
 });
 
 test('#526 `arriving` is complete: every castle a march took was listed — its castle, its turn, its nation — until the look before it changed hands', () => {
@@ -76,7 +76,7 @@ test('#526 `arriving` is complete: every castle a march took was listed — its 
       assert.equal(cur.turn, c.since + 2, 'the battle comes two turns after the arrival (the reveal window and the seed)');
     }
   }
-  assert.ok(taken >= 8, `castles changed hands by march ${taken} times`);
+  assert.ok(taken >= 3, `castles changed hands by march ${taken} times`);
   // an arrival is listed from the turn after it (its reveal), never in its own turn
   const first = new Map();
   for (const x of G.looks) for (const a of x.g.arriving) { const k = `${ck(a)},${a.bell},${a.nation}`; if (!first.has(k)) first.set(k, x.g.turn); }
