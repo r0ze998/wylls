@@ -11,6 +11,22 @@ export const SCRIPT_ID = 'castle-storm';
 /** Seconds of the master take, from roll() to the last frame. */
 export const DURATION = 48;
 
+/** Frames per second of a stepped capture. The file is exactly DURATION seconds. */
+export const FPS = 60;
+
+/** How many frames a stepped capture writes: FPS × DURATION, so the file is exactly DURATION seconds. */
+export function frameCount(fps = FPS) {
+  const n = Math.round(DURATION * fps);
+  return n > 0 ? n : 1;
+}
+
+/** Script time of frame `i` (0 .. frameCount−1). The last frame is one step before DURATION. */
+export function frameTime(i, fps = FPS) {
+  const n = frameCount(fps);
+  const k = Math.max(0, Math.min(n - 1, i | 0));
+  return k / fps;
+}
+
 /**
  * Master-take shots, in play order. `t0`/`t1` are seconds from roll.
  * The camera eases inside each shot; the cut list below drops the slow open.

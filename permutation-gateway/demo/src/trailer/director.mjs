@@ -237,15 +237,16 @@ export function startDirector({ FS, search = globalThis.location?.search ?? '', 
       const castles = (goal?.castles ?? []).filter(c => c.nation !== player && Number.isInteger(c.tile));
       let castle = null, defender = (player + 1) % 6;
       if (castles.length) {
-        // The nearest castle can sit on the village's own doorstep, so the march never reads.
-        // Take the closest one that is far enough to cross open ground; else the farthest.
+        // The nearest castle sits on the village's doorstep, so the march never reads as an advance.
+        // Take the farthest flag castle; the town planted on it is rejected if that pulls the target back home.
         const ranked = castles.map(c => ({ c, at: pointOf(c.p, c.q, c.tile) })).filter(x => x.at)
           .map(x => ({ ...x, d: Math.hypot(x.at.x - home.x, x.at.y - home.y) }))
           .sort((a, b) => a.d - b.d);
-        const pick = ranked.find(x => x.d >= 320) ?? ranked[ranked.length - 1];
+        const pick = ranked[ranked.length - 1];
         defender = pick?.c.holder ?? pick?.c.nation ?? defender;
         if (defender === player) defender = pick.c.nation === player ? (player + 1) % 6 : pick.c.nation;
         castle = pick?.at ?? null;
+        api._castleD = pick?.d ?? 0;
       }
       if (!castle) {
         const h = tileHex(home.p, home.pq, home.tile);
@@ -255,7 +256,12 @@ export function startDirector({ FS, search = globalThis.location?.search ?? '', 
       }
       // The flag-castle tile is often an open hex; the picture of the castle is the nation's village
       // on that ground. Plant the storm on that village so the banner falls on the building.
-      castle = await townAt(map, castle, defender, player) ?? castle;
+      const planted = await townAt(map, castle, defender, player);
+      if (planted) {
+        const dTown = Math.hypot(planted.x - home.x, planted.y - home.y);
+        // A village of that nation that sits next to the player is not the far castle's town.
+        if (!(api._castleD > 0) || dTown >= api._castleD * 0.72) castle = planted;
+      }
       const world = worldOf(map, home, castle, player, defender);
       openSight(map, world.sight);
       map.cam.userMoved = true;
@@ -271,7 +277,7 @@ export function startDirector({ FS, search = globalThis.location?.search ?? '', 
       };
       const drawTop = (ctx, s) => {
         const zoom = s?.zoom ?? map.cam?.drawn?.zoom ?? 1;
-        const time = (globalThis.performance?.now?.() ?? 0) / 1000;
+        const time = latest.t;
         for (const tok of latest.tokens) {
           if (!(tok.alpha > 0.05)) continue;
           ctx.save();
@@ -302,15 +308,39 @@ export function startDirector({ FS, search = globalThis.location?.search ?? '', 
       doc.body.dataset.trailerShot = latest.shot;
       doc.body.dataset.trailerT = '0';
       api.ready = true;
-      api.world = { attacker: player, defender, buildings: world.buildings.length };
+      api.world = {
+        attacker: player, defender, buildings: world.buildings.length,
+        march: Math.round(Math.hypot(world.castle.x - world.home.x, world.castle.y - world.home.y)),
+      };
       let origin = null;
-      const step = () => {
-        const t = api.frozen !== null && api.frozen !== undefined ? api.frozen : (origin === null ? 0 : Math.min(DURATION, (performance.now() - origin) / 1000));
+      let virt = 0;
+      const realPerf = globalThis.performance?.now?.bind(globalThis.performance);
+      const realRAF = globalThis.requestAnimationFrame?.bind(globalThis);
+      const realDate = Date.now.bind(Date);
+      /** Capture drives time. performance.now, rAF timestamps and the effects clock all read the script second. */
+      const arm = () => {
+        if (api.stepped) return;
+        api.stepped = true;
+        api.playing = false;
+        const frozenDate = realDate();
+        Date.now = () => frozenDate;
+        if (realPerf) globalThis.performance.now = () => virt;
+        if (realRAF) {
+          try { if (map.raf) globalThis.cancelAnimationFrame?.(map.raf); } catch { /* already run */ }
+          const run = map.frame?.bind(map);
+          if (run) map.frame = () => run(virt);
+          globalThis.requestAnimationFrame = cb => realRAF(() => cb(virt));
+        }
+      };
+      const apply = t => {
+        const time = Math.max(0, Math.min(DURATION, Number(t) || 0));
+        virt = time * 1000;
+        try { fx.clock?.seek?.(time); } catch { /* effects clock missing */ }
         if (!world.buildings.length) {
           const spots = buildingSpots(map, home);
           if (spots.length) world.buildings = spots;
         }
-        latest = frameAt(t, world);
+        latest = frameAt(time, world);
         api.t = latest.t;
         api.shot = latest.shot;
         doc.body.dataset.trailerT = latest.t.toFixed(3);
@@ -322,6 +352,24 @@ export function startDirector({ FS, search = globalThis.location?.search ?? '', 
         if (latest.shake && !shook) { shook = true; try { fx.shake(5, 220, { seed: 24 }); } catch { /* no shake */ } }
         if (!latest.shake) shook = false;
         place();
+        try { map.draw(virt); } catch { /* canvas not ready */ }
+        try { fx.frame?.(); } catch { /* top canvas not mounted */ }
+      };
+      /**
+       * Paint the frame at script second `t` and return. Time does not advance by itself:
+       * the capture calls this once per frame, then takes the picture. The same `t` is the same picture.
+       */
+      api.present = t => {
+        arm();
+        apply(t);
+        doc.body.dataset.trailer = 'live';
+        return { t: api.t, shot: api.shot, march: api.world.march };
+      };
+      api.seek = t => api.present(t);
+      const step = () => {
+        if (api.stepped) return;
+        const t = origin === null ? 0 : Math.min(DURATION, (performance.now() - origin) / 1000);
+        apply(t);
         if (api.playing && origin === null) origin = performance.now();
         if (origin !== null && latest.t >= DURATION - 1e-3) {
           api.done = true;

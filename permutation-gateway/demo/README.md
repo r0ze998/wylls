@@ -154,7 +154,7 @@ What plays (`src/trailer/script.mjs`, 48 s, the same frame for the same second e
 |---|---|---|
 | establish | 0–5 s | the valley, a slow push in |
 | village | 5–11 s | the village and its tile buildings (farm, lumber, quarry, mine, mint, library) |
-| march | 11–20 s | a column marches on the nearest rival flag castle |
+| march | 11–20 s | a column advances on the farthest enemy town |
 | siege | 20–28 s | the storm; the castle's banner falls and rises in the attacker's colour |
 | counter | 28–36 s | the defenders march back in |
 | retake | 36–44 s | the banner falls again and the castle's own colour returns |
@@ -168,27 +168,35 @@ five of them played by the AI).
 
 The fall and the retake are the script's timing on that world, not a rules resolve. A real flag-castle hold in
 this demo is many 12-second turns, so a 48-second take cannot wait for the judge and still cut on the same frame
-twice. The standard is the map's own banner painter, planted on the enemy village nearest that nation's flag
-castle (the castle tile itself is often open ground beside the town). The goal record is not rewritten, and with
+twice. The standard is the map's own banner painter, planted on the village of the farthest flag castle (a nearer
+castle sits on the first village's doorstep, so the march would not read as an advance; the castle tile
+itself is often open ground beside its town). The goal record is not rewritten, and with
 the mode off nothing about castles changes. The sheet's compass rose is part of the map, not a HUD dial; there
 is no turn counter and no caption.
 
-Record and cut (Playwright + Chrome screencast + ffmpeg). Build first, as for any other demo check:
+Record and cut (Playwright steps the director, one screenshot a frame, then ffmpeg). Build first, as for any other demo check:
 
 ```sh
 cd permutation-gateway/demo
 npm ci --ignore-scripts
 node build.mjs
-node test-trailer.mjs          # the script: deterministic, 30–60 s cut, opt-in only
-node capture-trailer.mjs       # → trailer-out/take.mp4, trailer-out/trailer.mp4, trailer-out/shots/
+node test-trailer.mjs          # the script: deterministic, 30–60 s cut, 60 fps × 48 s, opt-in only
+node capture-trailer.mjs       # → trailer-out/take.mp4 (48.000 s at 60 fps), trailer.mp4, shots/
 ```
 
-`capture-trailer.mjs` serves `dist/`, opens the page at 1920×1080, and cuts `EDIT` in `script.mjs` action-first
-(siege, march, counterattack, retake, then short looks at the village and the valley). The cut is about 44 s and
-has no titles and no audio. `trailer-out/` is gitignored. Chrome is `--mute-audio`.
+`capture-trailer.mjs` serves `dist/` and opens the page at 1920×1080. It does not record the wall clock. For
+each of the 2,880 frames it calls `__wyllsDirector.present(i/60)`, which sets the script clock, the effects
+clock and `performance.now` to that second and paints once, then screenshots. Frame `i` is the same picture
+on every run. ffmpeg encodes those frames at 60 fps, so `take.mp4` is exactly 48 seconds. The cut follows
+`EDIT` in `script.mjs` with no time scaling: siege, march, counterattack, retake, then short looks at the
+village and the valley (about 44 s). No titles, no audio. `trailer.mp4` and each shot are encoded to stay
+under 15 MB (a 720p pass if 1080p will not fit); `take.mp4` is the full-quality master and `take-preview.mp4`
+is the shareable copy of it. `trailer-out/` is gitignored. Chrome is `--mute-audio`. `--fps 30` writes
+1,440 frames instead.
 
-`__wyllsDirector` on the page: `{ t, shot, ready, roll(), seek(t), duration, edit }`. `seek` freezes one frame,
-which is how the stills in `trailer-out/` are taken.
+`__wyllsDirector` on the page: `{ t, shot, ready, roll(), present(t), seek(t), duration, edit }`. `present`
+paints that second and leaves the clock there. A watched page (`?trailer=1` without `hold=1`) still plays
+on the wall clock.
 
 ## The saved world, and browsers without Ed25519 (demo-polish-2; owner Q-WD-6, Q-WD-8)
 

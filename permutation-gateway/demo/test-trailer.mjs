@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DURATION, EDIT, SHOTS, SCRIPT_ID, bannerOf, editDuration, frameAt, hexLine, scriptId, shotAt, wantsDirector } from './src/trailer/script.mjs';
+import { DURATION, EDIT, FPS, SHOTS, SCRIPT_ID, bannerOf, editDuration, frameAt, frameCount, frameTime, hexLine, scriptId, shotAt, wantsDirector } from './src/trailer/script.mjs';
 
 const world = {
   home: { x: 0, y: 0 },
@@ -67,6 +67,17 @@ test('armies leave home, the castle falls, and the defenders take it back', () =
   assert.equal(bannerOf(45, 0, 3).nation, 3);
   assert.equal(back.buildings.length, 3);
   assert.equal(back.buildings[0].kind, 'farm');
+});
+
+test('a stepped capture is exactly 48 seconds at 60 fps', () => {
+  assert.equal(FPS, 60);
+  assert.equal(frameCount(), 48 * 60);
+  assert.equal(frameTime(0), 0);
+  assert.equal(frameTime(frameCount() - 1), (frameCount() - 1) / 60);
+  assert.ok(frameTime(frameCount() - 1) < DURATION);
+  assert.equal(frameCount() / FPS, DURATION);
+  assert.equal(frameAt(frameTime(16 * 60), world).shot, 'march');
+  assert.equal(frameAt(frameTime(26 * 60), world).banner.nation, 0);
 });
 
 test('the hex line stays on the grid and does not repeat a cell', () => {
