@@ -30,11 +30,13 @@
 //     was painted again, or the smoke and the sparks the forge counts were not painted at all); it paints no path with
 //     no shape on it (2026-12-06: the arc of the light it throws, of the halo, of a spark, of the smoke's root, of a
 //     puff or of its shade, or of the dot of its sign's mark, taken out was noticed by no test: the fill after it
-//     painted nothing — the sparks and the smoke the forge counts not drawn at all); and it hands the
-//     canvas only what a browser takes — finite numbers, no negative radius or dash, colours a browser reads,
-//     gradient stops at 0…1 — (2026-12-06: smoke at no point — its drift taken out of the table, or a puff's course
-//     outside 0…1 —, a puff of a negative size, a fire or a halo that flickers to no number, and stops of its light
-//     and its smoke set past 1 were noticed by no test);
+//     painted nothing — the sparks and the smoke the forge counts not drawn at all), nor fills one with nothing
+//     inside it (2026-12-06: a corner of its sign's triangle taken out, or two of its corners set on one, was
+//     noticed by no test: the triangle was then a line, and the red or the amber it is filled with filled
+//     nothing); and it hands the canvas only what a browser takes — finite numbers, no negative radius or dash,
+//     colours a browser reads, gradient stops at 0…1 — (2026-12-06: smoke at no point — its drift taken out of
+//     the table, or a puff's course outside 0…1 —, a puff of a negative size, a fire or a halo that flickers to no
+//     number, and stops of its light and its smoke set past 1 were noticed by no test);
 //   - in English the lines say the same (three of the entries unit 3c adds to the English dictionary).
 // (The file reads living/paint.mjs, whose imports reach the page's wallet modules: where the key-free CI job leaves it
 // out — scripts/ci/node-key-tests.txt lists it —, run it under the guard:
@@ -124,34 +126,60 @@ const drawable = g => g.calls.every(c => {
 const BUILDS = new Set(['moveTo', 'lineTo', 'arc', 'arcTo', 'ellipse', 'rect', 'roundRect', 'quadraticCurveTo', 'bezierCurveTo', 'closePath']);
 const PAINTS = new Set(['fill', 'stroke', 'clip']);
 /**
- * Those of the calls that add to the path which put a shape on it that a paint draws; a line (or `arcTo`) puts one
- * there only from a point already on the path — on an empty path it only puts the point there. A point moved to, or
- * a path closed, is no shape.
+ * The path being built, as the calls that build it say: `add(op, a)` takes a call that adds to it; `shape` is whether
+ * a shape a paint draws is on it — an arc, an ellipse, a rectangle or a curve, or a line from a point already on the
+ * path (on an empty path a line only puts its point there; a point moved to, or a path closed, is no shape) —; and
+ * `inside()` whether it holds anything a fill fills: an arc, an ellipse, a rectangle or a curve — of whatever size:
+ * one that grows from nothing is drawn so (fx/draw.mjs farPip) —, or a run of lines round some area, or of no size
+ * at all (all its points at one: a shape that grows from nothing, as such an arc). A fill closes each run; lines that
+ * run along one line hold nothing — a point of the shape was left out, or two set on one.
  */
-const SHAPES = new Set(['arc', 'ellipse', 'rect', 'roundRect', 'quadraticCurveTo', 'bezierCurveTo']);
-const JOINS = new Set(['lineTo', 'arcTo']);
+const trace = () => {
+  let point = false, shape = false, inside = false, run = [];
+  const area = pts => Math.abs(pts.reduce((s, [x, y], i) => { const [u, v] = pts[(i + 1) % pts.length]; return s + x * v - u * y; }, 0)) / 2;
+  const close = () => {
+    if (run.length < 2) return;
+    const [x0, y0] = run[0];
+    if (area(run) > 1e-9 || run.every(([x, y]) => Math.abs(x - x0) < 1e-9 && Math.abs(y - y0) < 1e-9)) inside = true;
+  };
+  return {
+    add(op, a) {
+      if (op === 'moveTo') { close(); run = [[a[0], a[1]]]; point = true; return; }
+      if (op === 'lineTo') { if (point) shape = true; run.push([a[0], a[1]]); point = true; return; }
+      if (op === 'closePath') { close(); run = run.slice(0, 1); return; }
+      if (op === 'arcTo') { if (point) shape = true; point = true; return; }
+      shape = point = inside = true;
+      // (the lines after it are a run of their own, for what they hold: what the arc holds is said above)
+      run = [];
+    },
+    get shape() { return shape; },
+    inside() { close(); return inside; },
+  };
+};
 /**
  * What is wrong with the shapes recorder `g` was handed, or null when nothing is: a shape added to a path already
  * painted (no fresh path was begun: the next fill or stroke paints what was painted again, in its own paint), a
- * shape built and never painted (its fill or its stroke left out) before a fresh path is begun or the calls end, or
- * a fill, a stroke or a clip of a path with no shape on it (a shape's own call left out — its arc, a line of it —: a
- * browser paints nothing there). A browser takes all three, and draws what was not meant; so does this recorder.
+ * shape built and never painted (its fill or its stroke left out) before a fresh path is begun or the calls end, a
+ * fill, a stroke or a clip of a path with no shape on it (a shape's own call left out — its arc, a line of it —: a
+ * browser paints nothing there), or a fill or a clip of a path with nothing inside it (a point of a shape left out,
+ * or two set on one: its lines then run along one line, and a browser fills nothing there). A browser takes all
+ * four, and draws what was not meant; so does this recorder.
  */
 const pathFault = g => {
-  // (the path being built: whether anything is on it yet, whether a shape is, whether a point is — a line from it is
-  // a shape —, and whether it has been painted since it was begun)
-  let built = false, shaped = false, point = false, painted = false;
+  // (the path being built — `trace` —, whether anything is on it yet, and whether it was painted since it was begun)
+  let built = false, path = trace(), painted = false;
   for (const [i, c] of g.calls.entries()) {
     if (c.op === 'beginPath') {
       if (built && !painted) return `call ${i}: the shape built before it was never painted`;
-      built = shaped = point = painted = false;
+      built = painted = false;
+      path = trace();
     } else if (BUILDS.has(c.op)) {
       if (painted) return `call ${i}, ${c.op}: added to a shape already painted`;
       built = true;
-      if (SHAPES.has(c.op) || (JOINS.has(c.op) && point)) shaped = true;
-      if (c.op !== 'closePath') point = true;
+      path.add(c.op, c.a ?? []);
     } else if (PAINTS.has(c.op)) {
-      if (!shaped) return `call ${i}, ${c.op}: a path with no shape on it is painted`;
+      if (!path.shape) return `call ${i}, ${c.op}: a path with no shape on it is painted`;
+      if (c.op !== 'stroke' && !path.inside()) return `call ${i}, ${c.op}: a path with nothing inside it is filled`;
       painted = true;
     }
   }
@@ -324,7 +352,7 @@ test('the forge is painted where the map\'s own picture has it — mirrored as t
   }
 });
 
-test('a forge gives the context it is handed back as it found it, begins a fresh path for each shape it draws, paints each shape it builds and no path with no shape on it, and hands the canvas only what a browser takes, in every state, at both motion levels, tilted or not; under the tilt it stands upright about the village\'s middle, as the map\'s picture does', () => {
+test('a forge gives the context it is handed back as it found it, begins a fresh path for each shape it draws, paints each shape it builds and no path with no shape on it, fills no path with nothing inside it, and hands the canvas only what a browser takes, in every state, at both motion levels, tilted or not; under the tilt it stands upright about the village\'s middle, as the map\'s picture does', () => {
   // (2026-12-06: a path is no part of what save and restore keep, and a forge is painted among the figures, after
   // whatever was painted before it. The rewriting tool took away the fresh path of the light a burning forge throws
   // on the ground — the first thing it draws — and that of its sign, which is also the sign of a threat and can be the
@@ -340,7 +368,10 @@ test('a forge gives the context it is handed back as it found it, begins a fresh
   // of its own and painted. And it took away the arc of the light, of the halo, of a spark, of the root, of a puff or
   // of its shade, or of the sign's dot, with no check seeing it: the path was then empty, and the fill after it
   // painted nothing — the sparks and the smoke the forge counts were not drawn. Now no path with no shape on it may be
-  // painted)
+  // painted. And it took a corner of the sign's triangle away — its first point, or one of its two lines —, or set
+  // its left corner on its right one, with no check seeing it: the triangle was then a line, which holds nothing,
+  // and the red or the amber it is filled with filled nothing, while the test's words spoke of a red sign and an
+  // amber one. Now no path with nothing inside it may be filled)
   const m = Object.freeze({ sh: 0.25, vs: 0.7 });
   for (const u of PLACES) {
     const pl = villagePlace(u), cx = u.x + pl.x, cy = u.y + pl.y;
@@ -350,7 +381,7 @@ test('a forge gives the context it is handed back as it found it, begins a fresh
         paintForge(g, { t, mode }, a, u, tilted ? { standAt: (x, y) => { asked.push({ x, y }); return m; } } : {});
         givenBack(g, at);
         assert.ok(drawable(g), `a browser takes all it is drawn with: ${at}`);
-        assert.equal(pathFault(g), null, `each shape on a fresh path, and painted; no path with no shape on it painted: ${at}`);
+        assert.equal(pathFault(g), null, `each shape on a fresh path, and painted; no path with no shape on it painted, none with nothing inside it filled: ${at}`);
         const over = recorder(LEFT);
         paintForge(over, { t, mode }, a, u, tilted ? { standAt: () => m } : {});
         assert.ok(g.inked.length > 0, `drawn: ${at}`);
@@ -375,7 +406,7 @@ test('a forge gives the context it is handed back as it found it, begins a fresh
     for (const g of [fresh, over]) warnSign(g, 300, 200, 9, colour, 0.4, still);
     assert.ok(fresh.inked.length > 0, `drawn: ${at}`);
     assert.ok(drawable(fresh), `a browser takes all it is drawn with: ${at}`);
-    assert.equal(pathFault(fresh), null, `each shape on a fresh path, and painted; no path with no shape on it painted: ${at}`);
+    assert.equal(pathFault(fresh), null, `each shape on a fresh path, and painted; no path with no shape on it painted, none with nothing inside it filled: ${at}`);
     assert.deepEqual(over.inked, fresh.inked, `drawn over a path an earlier painter left, as on a fresh canvas: ${at}`);
   }
 });
