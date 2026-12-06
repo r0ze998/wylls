@@ -37,8 +37,10 @@
 //     (2026-12-06: a later fresh path, or a fill or a stroke, taken out — of the glint, the dust, the light that
 //     flies, the shine — was noticed by no test); it paints no path with no shape on it (2026-12-06: the points of
 //     the glint, the dust or its shade, the head and the tail of the light that flies, or the ring at the building's
-//     foot, taken out was noticed by no test: the fill or the stroke after it painted nothing); and it draws — and
-//     the trained figure, with its sheets at hand, is drawn — only with what a browser takes: finite numbers, no
+//     foot, taken out was noticed by no test: the fill or the stroke after it painted nothing), nor fills one with
+//     nothing inside it (2026-12-06: the glint's points set along one line through its middle — the angle of each
+//     reckoned wrong — was noticed by no test: its fill filled nothing); and it draws — and the trained figure,
+//     with its sheets at hand, is drawn — only with what a browser takes: finite numbers, no
 //     negative radius or dash, colours a browser reads (2026-12-06: a figure of no height, or at no point as it sets
 //     off, dust at no point or of a negative size, a glint of no size as it begins, a light that flies through no
 //     point, and a tail and a shine of a negative size were noticed by no test).
@@ -517,12 +519,36 @@ const leftWith = g => { g.moveTo(-4000, -3000); g.lineTo(5200, 4100); return g; 
 const BUILDS = new Set(['moveTo', 'lineTo', 'arc', 'arcTo', 'ellipse', 'rect', 'roundRect', 'quadraticCurveTo', 'bezierCurveTo', 'closePath']);
 const PAINTS = new Set(['fill', 'stroke', 'clip']);
 /**
- * Those of the calls that add to the path which put a shape on it that a paint draws; a line (or `arcTo`) puts one
- * there only from a point already on the path — on an empty path it only puts the point there. A point moved to, or
- * a path closed, is no shape.
+ * The path being built, as the calls that build it say: `add(op, a)` takes a call that adds to it; `shape` is whether
+ * a shape a paint draws is on it — an arc, an ellipse, a rectangle or a curve, or a line from a point already on the
+ * path (on an empty path a line only puts its point there; a point moved to, or a path closed, is no shape) —; and
+ * `inside()` whether it holds anything a fill fills: an arc, an ellipse, a rectangle or a curve — of whatever size:
+ * one that grows from nothing is drawn so (fx/draw.mjs farPip) —, or a run of lines round some area, or of no size
+ * at all (all its points at one: a shape that grows from nothing, as such an arc). A fill closes each run; lines that
+ * run along one line hold nothing — a point of the shape was left out, or two set on one.
  */
-const SHAPES = new Set(['arc', 'ellipse', 'rect', 'roundRect', 'quadraticCurveTo', 'bezierCurveTo']);
-const JOINS = new Set(['lineTo', 'arcTo']);
+const trace = () => {
+  let point = false, shape = false, inside = false, run = [];
+  const area = pts => Math.abs(pts.reduce((s, [x, y], i) => { const [u, v] = pts[(i + 1) % pts.length]; return s + x * v - u * y; }, 0)) / 2;
+  const close = () => {
+    if (run.length < 2) return;
+    const [x0, y0] = run[0];
+    if (area(run) > 1e-9 || run.every(([x, y]) => Math.abs(x - x0) < 1e-9 && Math.abs(y - y0) < 1e-9)) inside = true;
+  };
+  return {
+    add(op, a) {
+      if (op === 'moveTo') { close(); run = [[a[0], a[1]]]; point = true; return; }
+      if (op === 'lineTo') { if (point) shape = true; run.push([a[0], a[1]]); point = true; return; }
+      if (op === 'closePath') { close(); run = run.slice(0, 1); return; }
+      if (op === 'arcTo') { if (point) shape = true; point = true; return; }
+      shape = point = inside = true;
+      // (the lines after it are a run of their own, for what they hold: what the arc holds is said above)
+      run = [];
+    },
+    get shape() { return shape; },
+    inside() { close(); return inside; },
+  };
+};
 /** What `refusing` is asked to say whether the last shape built is still not painted. */
 const UNPAINTED = Symbol('the last shape built, not painted');
 /**
@@ -532,14 +558,15 @@ const UNPAINTED = Symbol('the last shape built, not painted');
  * shape is not on a path of its own or not painted — a browser takes both, and draws what was not meant —: a shape
  * added to a path already painted (no fresh path was begun: the next fill or stroke paints what was painted again,
  * in its own paint), a fresh path begun over a shape built and never painted (its fill or its stroke left out;
- * `strictly` asks the same of the last shape), and a fill, a stroke or a clip of a path with no shape on it (a
- * shape's own call left out — its arc, its ellipse, a line of it —: a browser paints nothing there, and a clip by it
- * leaves nothing to draw on). The context the fixtures lend takes any of them.
+ * `strictly` asks the same of the last shape), a fill, a stroke or a clip of a path with no shape on it (a shape's
+ * own call left out — its arc, its ellipse, a line of it —: a browser paints nothing there, and a clip by it leaves
+ * nothing to draw on), and a fill or a clip of a path with nothing inside it (a point of a shape left out, or two
+ * set on one: its lines then run along one line, and a browser fills nothing there). The context the fixtures lend
+ * takes any of them.
  */
 const refusing = g => {
-  // (the path being built: whether anything is on it yet, whether a shape is, whether a point is — a line from it is
-  // a shape —, and whether it has been painted since it was begun)
-  let built = false, shaped = false, point = false, painted = false;
+  // (the path being built — `trace` —, whether anything is on it yet, and whether it was painted since it was begun)
+  let built = false, path = trace(), painted = false;
   return new Proxy(g, {
     get(t, k) {
       if (k === UNPAINTED) return built && !painted;
@@ -551,14 +578,15 @@ const refusing = g => {
         if ((RADII[k] ?? []).some(i => a[i] < 0) || (k === 'setLineDash' && nums.some(x => x < 0))) throw new RangeError(`${String(k)}(${a.join(', ')}): a negative radius or dash, which a browser does not take`);
         if (k === 'beginPath') {
           if (built && !painted) throw new RangeError('beginPath(): the shape built before it was never painted — its fill or its stroke was left out');
-          built = shaped = point = painted = false;
+          built = painted = false;
+          path = trace();
         } else if (BUILDS.has(k)) {
           if (painted) throw new RangeError(`${String(k)}(${a.join(', ')}): added to a shape already painted — no fresh path was begun, and the next fill or stroke paints that shape again`);
           built = true;
-          if (SHAPES.has(k) || (JOINS.has(k) && point)) shaped = true;
-          if (k !== 'closePath') point = true;
+          path.add(k, a);
         } else if (PAINTS.has(k)) {
-          if (!shaped) throw new RangeError(`${String(k)}(): a path with no shape on it — a shape's own call (its arc, its ellipse, a line of it) was left out, and a browser paints nothing there`);
+          if (!path.shape) throw new RangeError(`${String(k)}(): a path with no shape on it — a shape's own call (its arc, its ellipse, a line of it) was left out, and a browser paints nothing there`);
+          if (k !== 'stroke' && !path.inside()) throw new RangeError(`${String(k)}(): a path with nothing inside it — its lines run along one line, with no arc, ellipse or rectangle of any size on it (a point of a shape left out, or two set on one?), and a browser fills nothing there`);
           painted = true;
         }
         return v.apply(t, a);
@@ -580,7 +608,7 @@ const strictly = (g, draw) => {
 /** Whether a browser takes the paints the marks were made in: no colour, and no gradient stop, as `drawable` says. */
 const paintsTaken = marks => marks.every(({ style: p }) => (typeof p === 'string' ? !BAD_COLOUR.test(p) : !p || typeof p !== 'object' || (p.stops ?? []).every(([at, c]) => Number.isFinite(at) && at >= 0 && at <= 1 && !BAD_COLOUR.test(String(c)))));
 
-test('each piece of these moments — a training\'s figure, a building\'s glint, a building done —, drawn as the effects engine draws it, gives the context back as it was lent, begins a fresh path for each shape it draws, paints each shape it builds and no path with no shape on it, and draws only with what a browser takes: through its seconds, at each motion level, at three distances the village is drawn at, on the flat map and the tilted one', () => {
+test('each piece of these moments — a training\'s figure, a building\'s glint, a building done —, drawn as the effects engine draws it, gives the context back as it was lent, begins a fresh path for each shape it draws, paints each shape it builds and no path with no shape on it, fills no path with nothing inside it, and draws only with what a browser takes: through its seconds, at each motion level, at three distances the village is drawn at, on the flat map and the tilted one', () => {
   // (2026-12-06: with one `save` or one `restore` taken out at a time in living/moments.mjs — of the glint of light,
   // and of the dust, the light and the shine of a building done — every test still passed. Nor did any see the first
   // fresh path of the glint, of the dust or of the shine taken away: each then inked over again, in its own colours,
@@ -594,7 +622,10 @@ test('each piece of these moments — a training\'s figure, a building\'s glint,
   // speaks of. Now a shape added to a path already painted, and a shape built and never painted, throw here too. Nor
   // did any see the points of the glint taken away, or the ellipse of the dust or of its shade, the arc of the head
   // and the tail of the light that flies, or the ellipse of the ring at the building's foot: the path was then empty,
-  // and the fill or the stroke after it painted nothing. Now a path with no shape on it, painted, throws here too)
+  // and the fill or the stroke after it painted nothing. Now a path with no shape on it, painted, throws here too. Nor
+  // did any see the angle of the glint's points reckoned wrong — a `/` made `*` in it, or in the quarter turn of
+  // either of its two coordinates —: its points then stood along one line through its middle, which holds nothing,
+  // and its fill filled nothing. Now a fill or a clip of a path with nothing inside it throws here too)
   // the map's world space as the tile painter lends it, flat and tilted (map/tilt.mjs); and what the tilt says of a
   // figure that stands there: nothing, or the slant it stands with
   const LENT = [[1.15, 0, 0, 1.15, 120, 60], [1.15, 0, 0.33, 0.8, 100, 40]], TILTS = [() => null, () => ({ sh: 0.25, vs: 0.7 })];
