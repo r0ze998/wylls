@@ -9,7 +9,7 @@ import { BUILDINGS, RESOURCES } from '../fi18n.mjs';
 import { BUILD_ITEMS } from '../fland.mjs';
 import { tileHex } from '../fgeo.mjs';
 import { TERRAIN_TEXT } from './place.mjs';
-import { isPlotItem, plotYield } from '../fplots.mjs';
+import { isPlotItem, plotYield, plotBestWhy } from '../fplots.mjs';
 
 /** Whether the page plays buildings on tiles now: a sample world that says so, and its record read. */
 export const plotsOn = FS => FS?.sample?.plots === true && FS?.plots?.v === 1;
@@ -65,17 +65,24 @@ export function plotTileWords(FS, item, o) {
   const ground = res ? L`${plotTerrainName(o.terrain)}（${res}）` : plotTerrainName(o.terrain);
   const rate = L`${RESOURCES[BUILD_ITEMS[item].resource]} +${fmtNum(plotPerHour(item, o))}/時`;
   const lvl = o.stack ? L`、${fmtNum(o.level)}段目` : '';
-  const best = i === 0 ? L`。いちばん良いマス` : '';
+  const best = i === 0 ? (plotBestWhy(list) === 'nearest' ? L`。いちばん良いマス：いちばん近い` : L`。いちばん良いマス`) : '';
   return L`マス ${fmtNum(i + 1)}/${fmtNum(list.length)}：${ground}、${where}。ここに${buildingName(item)}：${rate}${plotLiftWords(o)}${lvl}${best}`;
 }
 /** The words once a copy is ordered on a tile. */
 export const plotPlacedWords = (item, o) => L`${buildingName(item)}を${plotTerrainName(o.terrain)}のマスに建て始めました（${RESOURCES[BUILD_ITEMS[item].resource]} +${fmtNum(plotPerHour(item, o))}/時）`;
-/** The build card's line for a building: where the next copy would go at best, and what it gives there. */
+/**
+ * The build card's line for a building: where the next copy would go at best, and what it gives there (fix-lp66b, owner
+ * Q-LP66-1 (a): shown on the Village card's row; Q-LP66-3 (a): "nearest" when the next tile yields the same).
+ */
 export function plotBestLine(FS, item) {
-  const o = plotOptions(FS, item)[0];
+  const list = plotOptions(FS, item), o = list[0];
   if (!o) return L`空いているマスがありません`;
-  return L`いちばん良いマス：${plotTerrainName(o.terrain)} +${fmtNum(plotPerHour(item, o))}/時`;
+  const ground = o.resource ? L`${plotTerrainName(o.terrain)}（${plotResourceName(o.resource)}）` : plotTerrainName(o.terrain);
+  return plotBestWhy(list) === 'nearest' ? L`いちばん良いマス（いちばん近い）：${ground} +${fmtNum(plotPerHour(item, o))}/時`
+    : L`いちばん良いマス：${ground} +${fmtNum(plotPerHour(item, o))}/時`;
 }
+/** (fix-lp66b, Q-LP66-1 (a)) Whether `item` stands on a tile in this world and none is free for it now. */
+export const plotNoTile = (FS, item) => plotsOn(FS) && isPlotItem(item) && plotOptions(FS, item).length === 0;
 /** Why the world refused a tile (fplots.mjs plotJudge codes), in words. */
 export function plotRefusalText(code, item = null) {
   const name = item === null ? L`建物` : buildingName(item);
@@ -102,12 +109,12 @@ export function plotPickCard(FS) {
   const item = FS.buildPick?.item;
   const list = plotOptions(FS, item);
   if (!Number.isInteger(item)) return '';
-  const res = RESOURCES[BUILD_ITEMS[item].resource];
+  const res = RESOURCES[BUILD_ITEMS[item].resource], near = plotBestWhy(list) === 'nearest';
   const row = (o, i) => {
     const ground = o.resource ? L`${plotTerrainName(o.terrain)}（${plotResourceName(o.resource)}）` : plotTerrainName(o.terrain);
     return html`<li><button type="button" class="btn small plot-row${i === 0 ? ' best' : ''}" data-act="plot-here" data-item="${item}" data-plot="${o.p},${o.q},${o.tile}" aria-label="${plotTileWords(FS, item, o)}">
       <span class="plot-where">${plotDirection(FS.plots?.village, o)}</span><span class="plot-ground">${ground}${o.stack ? L`、${fmtNum(o.level)}段目` : ''}</span>
-      <strong class="plot-rate">${res} +${fmtNum(plotPerHour(item, o))}${plotLiftWords(o)}</strong>${i === 0 ? html`<span class="plot-best">${L`いちばん良い`}</span>` : ''}</button></li>`;
+      <strong class="plot-rate">${res} +${fmtNum(plotPerHour(item, o))}${plotLiftWords(o)}</strong>${i === 0 ? html`<span class="plot-best">${near ? L`いちばん良い：いちばん近い` : L`いちばん良い`}</span>` : ''}</button></li>`;
   };
   return html`<div class="pop-head"><strong class="pop-title">${plotPickLabel(item)()}</strong><span class="pop-sub">${L`地図の光っているマスか、下の行を押します`}</span></div>
     <ol class="plot-list" aria-label="${L`${buildingName(item)}を建てられるマス`}">${list.map(row)}</ol>

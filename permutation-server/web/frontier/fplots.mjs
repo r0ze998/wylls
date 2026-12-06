@@ -178,18 +178,39 @@ export function plotJudge(item, at, ctx) {
   if (level >= PLOT_MAX_LEVEL) return { ok: false, code: 'PlotFull' };
   const parts = plotBonusParts(item, inf.terrain, inf.resource ?? 0, plotAdjacency(item, { p, q, tile, hq: land.hq, hr: land.hr }, ctx.plots));
   return { ok: true, p, q, tile, hq: land.hq, hr: land.hr, d: land.d, land: land.land, terrain: inf.terrain, resource: inf.resource ?? 0,
-    bonus: parts.terrain + parts.resource + parts.adjacency, parts, level: level + 1, stack: level > 0 };
+    bonus: parts.terrain + parts.resource + parts.adjacency, parts, level: level + 1, stack: level > 0,
+    contested: level === 0 && plotContested(item, inf.terrain, inf.resource ?? 0) };
+}
+
+/**
+ * (fix-lp66b, owner Q-LP66-3 (a), r0ze 2026-12-06 07:00) Whether ANOTHER building kind would get a tile bonus (terrain or
+ * resource, Q-BLD-5) on a tile of this terrain/resource: such a tile is kept for that kind when the bonus of `item` ties
+ * (loop-play66 k1: the Quarry's "best" was the village's only Forest, the Lumber camp's only +3 tile).
+ */
+export function plotContested(item, terrain, resource = 0) {
+  return PLOT_ITEMS.some(k => k !== item && plotTerrainOk(k, terrain) && (({ terrain: t, resource: r }) => t + r)(plotBonusParts(k, terrain, resource)) > 0);
 }
 
 /**
  * Every tile `item` may go on now, best first (the order `bestPlot` takes): the highest bonus; then a tile where the
- * same kind already stands (a stack keeps fresh land for other kinds); then the nearest; then a fixed order.
+ * same kind already stands (a stack keeps fresh land for other kinds); then (Q-LP66-3 (a)) a tile where no other kind
+ * gets a bonus (`contested` false: that kind's bonus land is kept for it); then the nearest; then a fixed order.
  */
 export function plotOptions(item, ctx) {
   if (!isPlotItem(item)) return [];
   const out = [];
   for (const t of plotLand(ctx.village, ctx.own)) { const j = plotJudge(item, t, ctx); if (j.ok) out.push(j); }
-  return out.sort((a, b) => b.bonus - a.bonus || Number(b.stack) - Number(a.stack) || a.d - b.d || a.hr - b.hr || a.hq - b.hq);
+  return out.sort((a, b) => b.bonus - a.bonus || Number(b.stack) - Number(a.stack) || Number(a.contested) - Number(b.contested) || a.d - b.d || a.hr - b.hr || a.hq - b.hq);
+}
+/**
+ * (Q-LP66-3 (a)) Why the first of `opts` (plotOptions, best first) is the best when the next one yields the same:
+ * 'nearest' — it won on distance alone (same bonus, both a stack or neither, both kept or neither); null — it yields
+ * more, or it won by stacking or by keeping another kind's bonus land (the row says "level N" for a stack). Pure.
+ */
+export function plotBestWhy(opts) {
+  const [a, b] = opts ?? [];
+  if (!a || !b || Number(a.bonus) !== Number(b.bonus)) return null;
+  return !!a.stack === !!b.stack && !!a.contested === !!b.contested ? 'nearest' : null;
 }
 /** The best tile for `item` (Q-BLD-11: the quick buttons), or null when none is free. */
 export const bestPlot = (item, ctx) => plotOptions(item, ctx)[0] ?? null;

@@ -748,6 +748,9 @@ province with a village of your nation. Every tile costs food upkeep from your f
 hour for each tile, plus 0.48 for each province beyond 3 from your first village. One turn is 10 game minutes. If the upkeep
 cannot be paid you cannot claim more. 24 turns later your farthest tiles start being let go, one a turn. The village
 card's land lines and the logistics horizon follow every claim. Only castle tiles change hands by battle.
+In this demo (buildings on tiles, §5a) the claim in your first village's province takes the free tile **nearest to your
+first village** outside the village's own land (ties: the lowest tile number), so each claim adds building land (owner
+r0ze Q-LP66-2 (a)); the claim's cost preview names the tile.
 
 ## 5a. Buildings on tiles (bld-impl-1, bld-impl-2)
 
@@ -759,6 +762,16 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   Tap or click a lit tile, or a row of the list, to build there. With the keyboard the arrows step from tile to tile
   (starting on the best one) and Enter builds; a screen reader hears each tile ("Tile 1 of 3: Grassland, north-east of
   the village. Farm here: Food +15/h. Best tile"). **Escape** (or **Cancel**) builds nothing and gives the build card back.
+  On a phone (upright or sideways) the list is one row of tile chips beside **Cancel**, and the map frames the lit tiles
+  between the notices and the goal card above and that row (owner Q-LP66-4 (a)).
+- **Each building's row on the village card** says where its next copy would go: "Best tile: Grassland +15/h", or
+  **"No free tile"** in red. Its Build button stays: pressed then, it says why in a notice ("That did not work. Building
+  has not started. No free tile left for Library. …", as the quick button does), and "While you wait" stops offering
+  that building (owner Q-LP66-1 (a)).
+- **Which tile is "best"**: the most it makes there; on a tie, a tile where that building already stands (a stack);
+  then a tile no other building gets a bonus on; then the nearest. When the best tile makes the same as the next one
+  and won only by being nearer, it says so: **"Best: nearest"** ("Best tile (nearest): Grassland +15/h"; owner
+  Q-LP66-3 (a)).
 - **Where:** the village's own tile (one kind of building there too, owner r0ze Q-BLD-I4 (c); it shows as an addition
   to the village picture), your village's land (the tiles within its worked radius: 1 for a hamlet, 2 for a town and city,
   3 for a stronghold) and your own claimed tiles (§5) within 3 of the village. Not on water, another village's site, a
