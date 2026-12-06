@@ -814,6 +814,13 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   96 px (your own village's plate: 150 px) out from under the top rows, a notice, the dock or the open drawer — and now
   out from under the goal card too (folded or shown), so a name is no longer cut in half by it. A name with no free
   place that near is left out until the map is moved (the pill of your own host is never left out: it stays where it is).
+- **A battle you open from a notice is framed beside the goal card on a PC** (fix-fml1b, owner Q-VPR541-1 (a)): when
+  you press "View" on a clash notice the camera flies to the fight. On a screen at least 760 px wide, with the goal card
+  open and reaching down to the fight, the fight is now placed in the part of the map to the right of the card (12 px
+  clear of it) instead of the middle of the map, and the title stands over it. So your side's final loss number
+  ("−58 troops") and its result tag ("Bounced home") show at 1440 × 900 and 1280 × 800; before, they fell on the card's
+  edge and were not drawn. The rule above is unchanged (a number is never moved aside). With the card folded nothing
+  changes. Phones, upright or held sideways, are as before.
 - Building copies cost and take as long as before (the n-th copy: ×1, ×1.5, ×3, ×5.5). **The other nations** place
   their buildings (a science nation's extra Library, an economy nation's extra Quarry) on their best tile by the same
   rule and get the same bonuses (owner Q-BLD-8). **Their buildings are drawn on their tiles** (owner Q-LP67-3) with the
