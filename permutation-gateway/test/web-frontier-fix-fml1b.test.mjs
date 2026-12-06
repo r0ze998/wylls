@@ -97,6 +97,9 @@ const SCREENS = {
   '1280x800': { hud: { '#topbar': [0, 0, 1280, 48], '#bell-pill': [598, 3, 682, 87], '#hud-tl': [12, 60, 316, 96], '#rail': [12, 602, 300, 788], '#minimap': [1100, 620, 1268, 788], 'nav.tabs': [451, 726, 829, 788], '#feed': [936, 112, 1268, 300] } },
   '390x844': { hud: { '#topbar': [0, 0, 390, 48], '#bell-pill': [160, 4, 230, 70], 'nav.tabs': [0, 785, 390, 844] }, card: [8, 56, 382, 150] },
   '667x375': { hud: { '#topbar': [0, 0, 667, 40], '#bell-pill': [300, 2, 366, 60], 'nav.tabs': [0, 335, 667, 375] }, card: [60, 44, 607, 120] },
+  // (large phones held sideways: 760 px wide or more, so the page lays them out as a wide screen, the card at the left)
+  '844x390': { hud: { '#topbar': [0, 0, 844, 40], '#bell-pill': [389, 2, 455, 60], 'nav.tabs': [233, 340, 611, 386] }, card: [12, 60, 322, 330] },
+  '932x430': { hud: { '#topbar': [0, 0, 932, 40], '#bell-pill': [433, 2, 499, 60], 'nav.tabs': [277, 380, 655, 426] }, card: [12, 60, 322, 370] },
   '740x360': { hud: { '#topbar': [0, 0, 740, 40], '#bell-pill': [337, 2, 403, 60], 'nav.tabs': [0, 320, 740, 360] }, card: [70, 44, 670, 118] },
 };
 const TILE = { p: 2, q: 0, tile: 7 };
@@ -186,8 +189,9 @@ test('Q-VPR541-1 (a): the card folded or absent on a PC — nothing reaches into
 });
 
 test('Q-FML-2 (a) stays: a phone, upright or held sideways, is not framed round the card (the strict rule alone decides there)', () => {
-  for (const view of ['390x844', '667x375', '740x360']) {
-    assert.ok(Number(view.split('x')[0]) < NARROW);
+  for (const view of ['390x844', '667x375', '740x360', '844x390', '932x430']) {
+    const [w, h] = view.split('x').map(Number);
+    assert.ok(w < NARROW || h < FB.BATTLE_CLEAR_HEIGHT);
     const r = played(view);
     assert.equal(r.frame.clear, undefined, `${view}: not cut`);
     assert.equal(r.frame.stage, r.whole, `${view}: the whole stage`);
@@ -206,6 +210,7 @@ test('stageClearOf: a piece in the scene\'s band cuts its side off the stage; no
   assert.equal(FB.stageClearOf(st, [{ left: 12, top: 112, right: 600, bottom: 407 }], band), st, 'less than the least width left');
   assert.equal(FB.stageClearOf(st, [], band), st);
   assert.deepEqual(FB.BATTLE_CLEAR, ['#demo-goal']);
+  assert.equal(FB.BATTLE_CLEAR_HEIGHT, S.PLOT_FOLD_HEIGHT, 'a phone held sideways: the same line as the captions\' fold');
 });
 
 test('Q-VPR541-1 (a): the strict rule of #541 is kept (source): a number is not moved aside, and the goal card is on no list of the effects', () => {

@@ -815,7 +815,7 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   out from under the goal card too (folded or shown), so a name is no longer cut in half by it. A name with no free
   place that near is left out until the map is moved (the pill of your own host is never left out: it stays where it is).
 - **A battle you open from a notice is framed beside the goal card on a PC** (fix-fml1b, owner Q-VPR541-1 (a)): when
-  you press "View" on a clash notice the camera flies to the fight. On a screen at least 760 px wide, with the goal card
+  you press "View" on a clash notice the camera flies to the fight. On a screen at least 760 px wide and 500 px high, with the goal card
   open and reaching down to the fight, the fight is now placed in the part of the map to the right of the card (12 px
   clear of it) instead of the middle of the map, and the title stands over it. So your side's final loss number
   ("−58 troops") and its result tag ("Bounced home") show at 1440 × 900 and 1280 × 800; before, they fell on the card's

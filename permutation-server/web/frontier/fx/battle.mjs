@@ -58,11 +58,14 @@ const standOf = () => { const map = globalThis.__wyllsMap; return typeof map?.st
  * lies at a word's place and never move it: #541), so the fight was framed in the middle of the map and the attacker's
  * final number and result tag ("−58 troops", "Bounced home"), wider than the running numbers, fell on the open card's
  * right edge and were not drawn (1440 × 900, verify-pr541 play-battle2). A phone, upright or held sideways, is left as
- * it was decided (Q-FML-2 (a)): there the card spans the map and no stage is left beside it.
+ * it was decided (Q-FML-2 (a)): a page under NARROW wide, and one under BATTLE_CLEAR_HEIGHT high (a large phone held
+ * sideways, 844 × 390 or 932 × 430, has the wide layout with the card at the left: it is a phone all the same).
  */
 export const BATTLE_CLEAR = Object.freeze(['#demo-goal']);
 /** The air between such a piece and the stage cut clear of it, and the least width of a stage that is cut (screen px). */
 export const BATTLE_CLEAR_GAP = 12, BATTLE_CLEAR_MIN = 520;
+/** Below this height a page is a phone held sideways (the same line as fx/stage.mjs PLOT_FOLD_HEIGHT and the page's own SIDEWAYS rule, max-height 500 px). */
+export const BATTLE_CLEAR_HEIGHT = 500;
 
 /**
  * Stage `st` without the side columns that `boxes` (rectangles, client px) stand in, where a box reaches into the band
@@ -80,10 +83,10 @@ export function stageClearOf(st, boxes, { top, bottom, gap = BATTLE_CLEAR_GAP, m
   return { ...st, left, right, width: right - left };
 }
 
-/** The shown boxes of BATTLE_CLEAR on a wide page (client px); none on a phone or without a page. */
+/** The shown boxes of BATTLE_CLEAR on a wide page (client px); none on a phone (narrow, or held sideways: short) or without a page. */
 function clearBoxes(doc) {
   const view = doc?.defaultView;
-  if (!doc?.querySelectorAll || !view || !((view.innerWidth ?? 0) >= NARROW)) return [];
+  if (!doc?.querySelectorAll || !view || !((view.innerWidth ?? 0) >= NARROW) || !((view.innerHeight ?? 0) >= BATTLE_CLEAR_HEIGHT)) return [];
   const out = [];
   for (const sel of BATTLE_CLEAR) {
     let els = [];
