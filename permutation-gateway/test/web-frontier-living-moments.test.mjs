@@ -33,7 +33,13 @@
 //     (2026-12-06: a `save` or a `restore` taken out of them was noticed by no test); and each begins its own path,
 //     whatever path an earlier painter left (a path is no part of what `save` and `restore` keep): over such a path
 //     it draws what it draws on a fresh canvas (2026-12-06: the first fresh path of the glint, of the dust or of the
-//     shine taken out was noticed by no test).
+//     shine taken out was noticed by no test); each of its shapes is on a fresh path of its own and painted
+//     (2026-12-06: a later fresh path, or a fill or a stroke, taken out — of the glint, the dust, the light that
+//     flies, the shine — was noticed by no test); and it draws — and the trained figure, with its sheets at hand, is
+//     drawn — only with what a browser takes: finite numbers, no negative radius or dash, colours a browser reads
+//     (2026-12-06: a figure of no height, or at no point as it sets off, dust at no point or of a negative size, a
+//     glint of no size as it begins, a light that flies through no point, and a tail and a shine of a negative size
+//     were noticed by no test).
 // (Node has no images: a figure's sheet is at hand only in the one test that stands an image in for Node —
 // `withSheets`, which loads each sheet of the art pack's folder at once and is taken off after. The file reads
 // living/moments.mjs, whose imports reach modules that name key APIs — fx/rand.mjs, map/tilt.mjs, and the vendored
@@ -96,6 +102,21 @@ function recorder() {
   });
 }
 const ops = (g, op) => g.calls.filter(c => c.op === op);
+/** Which numbers of a call of the canvas are radii, by the call's name: a browser throws at a negative one. */
+const RADII = Object.freeze({ arc: [2], arcTo: [4], ellipse: [2, 3], createRadialGradient: [2, 5] });
+/** A colour that names a number that is not one: a browser keeps the paint it had, and throws at a gradient stop in it. */
+const BAD_COLOUR = /NaN|Infinity|undefined/;
+/**
+ * Whether a browser takes all that `recorder` `g` was handed: every number finite — a point, a size, a turn, a
+ * transform's, a dash's, a width or an alpha set (a browser draws nothing of such a path, image or text, takes no such
+ * transform, width, alpha or dash, and throws at such a gradient) —, no negative radius or dash (a browser throws at
+ * the radius, and takes no such dash), no colour set that names a number that is not one. A stand-in of a test takes
+ * any of them.
+ */
+const drawable = g => g.calls.every(c => {
+  const nums = [...(c.a ?? []).flatMap(x => (Array.isArray(x) ? x : [x])), c.v].filter(x => typeof x === 'number');
+  return nums.every(Number.isFinite) && !(RADII[c.op] ?? []).some(i => c.a[i] < 0) && !(c.op === 'setLineDash' && nums.some(x => x < 0)) && !(typeof c.v === 'string' && BAD_COLOUR.test(c.v));
+});
 /**
  * The figures' painter with its sheets at hand, as in a browser once they have loaded (Node has no images): while `fn`
  * runs, an image stand-in takes each sheet people/minis.mjs asks for and has it loaded at once, of the layout's own
@@ -165,19 +186,22 @@ test('a training: one effect of a few seconds — never a loop —, one figure i
   // whose and which the figure is: painted from its nation's own sheet, as the unit the record trained (fland.mjs
   // UNIT_ORDER, the rules' order of the units), facing the gate (the first column: facing right, standing with motion
   // reduced) — with its sheets at hand, as in a browser once they have loaded. (Until 2026-12-06 no test had a sheet at
-  // hand: a figure painted from nation 0's sheet whatever the record's nation passed)
+  // hand: a figure painted from nation 0's sheet whatever the record's nation passed. And a figure whose height, taken
+  // out of TRAIN_ENTRY, was not a number passed: a browser draws no image of such a size; all it is drawn with must
+  // now be what a browser takes)
   for (const [faction, unit] of [[3, 2], [5, 0], [1, 5], [0, 4]]) {
     const one = engineOf();
     playTraining(one, { tile: HOME, unit, faction });
-    const drawn = withSheets(() => { const g = recorder(); one.added[0].draw(g, { mode: 'reduced', k: 0.5, t: 1.2, zoom: OPENS }); return sheetFigures(g); });
+    const drawn = withSheets(() => { const g = recorder(); one.added[0].draw(g, { mode: 'reduced', k: 0.5, t: 1.2, zoom: OPENS }); assert.ok(drawable(g), `a browser takes all it is drawn with: nation ${faction}, unit ${unit}`); return sheetFigures(g); });
     assert.deepEqual(drawn, [{ nation: faction, kind: UNIT_ORDER[unit].toLowerCase(), col: 0 }], `nation ${faction}, unit ${unit}`);
   }
   // and it walks: in full motion, over its way up the road, the two steps of its sheet's walk (columns 1 and 2, facing
   // right); with motion reduced it stands, at every moment (column 0). (2026-12-06: until then a figure that went up
-  // the road without a step passed)
+  // the road without a step passed; so did one that set off from no point — its way divided by how far it had gone,
+  // nothing at the start —, where a browser draws nothing)
   const walker = engineOf();
   playTraining(walker, { tile: HOME, unit: 0, faction: 1 });
-  const cols = mode => withSheets(() => [...new Set(Array.from({ length: 11 }, (_, i) => { const g = recorder(), k = (i / 10) * TRAIN_ENTRY.walk; walker.added[0].draw(g, { mode, k, t: k * TRAIN_ENTRY.dur, zoom: OPENS }); return sheetFigures(g).map(f => f.col); }).flat())].sort());
+  const cols = mode => withSheets(() => [...new Set(Array.from({ length: 11 }, (_, i) => { const g = recorder(), k = (i / 10) * TRAIN_ENTRY.walk; walker.added[0].draw(g, { mode, k, t: k * TRAIN_ENTRY.dur, zoom: OPENS }); assert.ok(drawable(g), `a browser takes all it is drawn with: ${mode} @${k}`); return sheetFigures(g).map(f => f.col); }).flat())].sort());
   assert.deepEqual([cols('full'), cols('reduced')], [[1, 2], [0]]);
 });
 
@@ -487,13 +511,70 @@ const asEngine = draw => g => { g.save(); try { draw(g); } finally { g.restore()
  * part of what `save` and `restore` keep, so the engine's own save and restore do not take it away.
  */
 const leftWith = g => { g.moveTo(-4000, -3000); g.lineTo(5200, 4100); return g; };
+/** The calls of the canvas that add to the path being built, and those that paint it (or clip by it). */
+const BUILDS = new Set(['moveTo', 'lineTo', 'arc', 'arcTo', 'ellipse', 'rect', 'roundRect', 'quadraticCurveTo', 'bezierCurveTo', 'closePath']);
+const PAINTS = new Set(['fill', 'stroke', 'clip']);
+/** What `refusing` is asked to say whether the last shape built is still not painted. */
+const UNPAINTED = Symbol('the last shape built, not painted');
+/**
+ * `g` taking what it is handed as a browser takes it, or throwing here where a browser would not: a call made with a
+ * number that is not finite, or a width or an alpha set to one; a negative radius or dash (as `drawable` says of a
+ * `recorder`). A piece that throws in a browser is not drawn again (fx/engine.mjs drawLayer). It throws, too, where a
+ * shape is not on a path of its own or not painted — a browser takes both, and draws what was not meant —: a shape
+ * added to a path already painted (no fresh path was begun: the next fill or stroke paints what was painted again,
+ * in its own paint), and a fresh path begun over a shape built and never painted (its fill or its stroke left out;
+ * `strictly` asks the same of the last shape). The context the fixtures lend takes any of them.
+ */
+const refusing = g => {
+  // (the path being built: whether anything is on it yet, and whether it has been painted since it was begun)
+  let built = false, painted = false;
+  return new Proxy(g, {
+    get(t, k) {
+      if (k === UNPAINTED) return built && !painted;
+      const v = t[k];
+      if (typeof v !== 'function') return v;
+      return (...a) => {
+        const nums = a.flatMap(x => (Array.isArray(x) ? x : [x])).filter(x => typeof x === 'number');
+        if (!nums.every(Number.isFinite)) throw new RangeError(`${String(k)}(${a.join(', ')}): a number that is not finite, which a browser does not draw with`);
+        if ((RADII[k] ?? []).some(i => a[i] < 0) || (k === 'setLineDash' && nums.some(x => x < 0))) throw new RangeError(`${String(k)}(${a.join(', ')}): a negative radius or dash, which a browser does not take`);
+        if (k === 'beginPath') {
+          if (built && !painted) throw new RangeError('beginPath(): the shape built before it was never painted — its fill or its stroke was left out');
+          built = painted = false;
+        } else if (BUILDS.has(k)) {
+          if (painted) throw new RangeError(`${String(k)}(${a.join(', ')}): added to a shape already painted — no fresh path was begun, and the next fill or stroke paints that shape again`);
+          built = true;
+        } else if (PAINTS.has(k)) painted = true;
+        return v.apply(t, a);
+      };
+    },
+    set(t, k, v) {
+      if (typeof v === 'number' && !Number.isFinite(v)) throw new RangeError(`${String(k)} = ${v}: a number that is not finite, which a browser does not take`);
+      t[k] = v;
+      return true;
+    },
+  });
+};
+/** What `draw` makes of `g` taken as `refusing` takes it — and the last shape it built painted too. */
+const strictly = (g, draw) => {
+  const r = refusing(g), out = draw(r);
+  if (r[UNPAINTED]) throw new RangeError('the last shape built was never painted — its fill or its stroke was left out');
+  return out;
+};
+/** Whether a browser takes the paints the marks were made in: no colour, and no gradient stop, as `drawable` says. */
+const paintsTaken = marks => marks.every(({ style: p }) => (typeof p === 'string' ? !BAD_COLOUR.test(p) : !p || typeof p !== 'object' || (p.stops ?? []).every(([at, c]) => Number.isFinite(at) && at >= 0 && at <= 1 && !BAD_COLOUR.test(String(c)))));
 
-test('each piece of these moments — a training\'s figure, a building\'s glint, a building done —, drawn as the effects engine draws it, gives the context back as it was lent and begins its own path: through its seconds, at each motion level, at three distances the village is drawn at, on the flat map and the tilted one', () => {
+test('each piece of these moments — a training\'s figure, a building\'s glint, a building done —, drawn as the effects engine draws it, gives the context back as it was lent, begins a fresh path for each shape it draws and paints each shape it builds, and draws only with what a browser takes: through its seconds, at each motion level, at three distances the village is drawn at, on the flat map and the tilted one', () => {
   // (2026-12-06: with one `save` or one `restore` taken out at a time in living/moments.mjs — of the glint of light,
   // and of the dust, the light and the shine of a building done — every test still passed. Nor did any see the first
   // fresh path of the glint, of the dust or of the shine taken away: each then inked over again, in its own colours,
   // whatever path an earlier painter had left — now each piece is drawn over such a path too, and must draw there
-  // what it draws on a fresh canvas)
+  // what it draws on a fresh canvas. Nor did any see the return of the dust's own spread taken away: each puff then
+  // stood at a point that is not a number, where a browser draws nothing, and the context the fixtures lend took it
+  // — now all a piece draws with must be what a browser takes. Nor did any see a later fresh path taken away — of the
+  // glint's points, of a puff of dust, of the head or the tail of the light that flies —, or the fill or the stroke
+  // of the glint, the dust, the light or the shine: the shape painted before was then painted again in the next
+  // one's paint, or the shape built was not painted at all — the dust and the light the order of a building done
+  // speaks of. Now a shape added to a path already painted, and a shape built and never painted, throw here too)
   // the map's world space as the tile painter lends it, flat and tilted (map/tilt.mjs); and what the tilt says of a
   // figure that stands there: nothing, or the slant it stands with
   const LENT = [[1.15, 0, 0, 1.15, 120, 60], [1.15, 0, 0.33, 0.8, 100, 40]], TILTS = [() => null, () => ({ sh: 0.25, vs: 0.7 })];
@@ -510,8 +591,9 @@ test('each piece of these moments — a training\'s figure, a building\'s glint,
       for (const t of [0, ...Array.from({ length: 24 }, (_, i) => (piece.dur * (i + 0.5)) / 24)]) {
         const s = { t, k: piece.dur > 0 ? t / piece.dur : 1, dur: piece.dur, px: 1 / zoom, zoom, mode };
         const say = `${piece.name}, motion ${mode}, at zoom ${zoom} @${t.toFixed(3)}, ${m[2] ? 'tilted' : 'flat'}${standAt(0, 0) ? ', standing on the tilt' : ''}`;
-        const marks = given(lent(m), asEngine(g => piece.draw(g, s)), say);
+        const marks = strictly(lent(m), g => given(g, asEngine(h => piece.draw(h, s)), say));
         if (marks.length) drew.add(`${piece.name} ${mode}`);
+        assert.ok(paintsTaken(marks), `${say}: in paints a browser takes`);
         const over = given(leftWith(lent(m)), asEngine(g => piece.draw(g, s)), `${say}, over a path an earlier painter left`);
         assert.deepEqual(over.map(markKey), marks.map(markKey), `${say}: drawn over a path an earlier painter left, as on a fresh canvas`);
       }
