@@ -163,6 +163,8 @@ const entry = o => ({ id: 0n, faction: 0, unit: 0, tile: 0, state: 0, troops: 0,
 const mirror = o => ({ state: 0, faction: 6, order: 0, tier: 0, gen: 0, garrison: 0, pend0Bell: NO_BELL, pend0Delta: 0, pend1Bell: NO_BELL, pend1Delta: 0, wallsCommitted: 0, wallItem0Bell: NO_BELL, wallItem0Delta: 0, wallItem1Bell: NO_BELL, wallItem1Delta: 0, shieldUntilBell: 0, ...o });
 const FREE_TRANSIT = Object.freeze({ state: 0, unit: 0, faction: 0, originTile: 0, originP: 0, originQ: 0, hostId: 0n, departBell: 0, arriveBell: 0, departTs: 0, depMass: 0, marchStamina: 0, dealtBps: 0, troopsAfter: 0, staminaAfter: 0, readyBellOff: 0, sealRoot: '00'.repeat(32), tip: 0n, flags: 0, destP: 0, destQ: 0 });
 const FREE_QUEUE = Object.freeze({ doneAt: 0, kind: 0, arg: 0, delta: 0 });
+/** A queue item as the Holding record holds it: the sample world's own extras (slice 2's `also`, the lift a building gives its neighbours) stay off the wire — W.encode refuses unknown fields (hotfix-511). */
+const queueItem = ({ doneAt, kind, arg, delta }) => ({ doneAt, kind, arg, delta });
 /** `bell_from` (prog/citizen.rs:728-731): the first bell at or after `t`. */
 const bellFrom = t => Math.floor((Math.max(0, t - GENESIS_TS) + 599) / 600);
 /** The fixture roster's tag of a held site (world.mjs `rosterBytes`): the neighbours are people of the roster. */
@@ -1127,23 +1129,44 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   }
   /** What the AI nations spend at a session: the one that favours diplomacy buys votes for itself once it has one; the castle leader counters whoever is nearest to being elected. */
   function diploSpend(b, votes) {
-    const spend = {}, R0 = DIP.rules, can = n => Math.min(R0.maxSpend, Math.floor(DIP.favour[n] / R0.favourPerVote));
+    const spend = {};
     const p = DIP.pledges.get(GOAL.player);
     if (p && (p.buy || Object.keys(p.counter).length)) spend[GOAL.player] = { buy: p.buy, counter: { ...p.counter } };
     const { base } = D.tally(DIP, votes);
+    Object.assign(spend, diploBuys(base));
+    const c = diploCounter(base, spend);
+    if (c) spend[c.by] = { buy: 0, counter: { [c.against]: c.k } };
+    return spend;
+  }
+  /** The votes the AI nations that favour diplomacy buy for themselves (once one votes for them), as the votes stand (`base`). */
+  function diploBuys(base) {
+    const out = {};
     for (const H of diploVillages()) {
       const n = H.faction;
-      if (WP.favours(n, 'diplomacy') && base[n] >= 1 && can(n)) spend[n] = { buy: can(n), counter: {} };
+      if (WP.favours(n, 'diplomacy') && base[n] >= 1 && diploCan(n)) out[n] = { buy: diploCan(n), counter: {} };
     }
-    const leader = G.leaderOf(GOAL.player);
-    if (leader !== GOAL.player && can(leader) && !spend[leader]) {
-      // (the threat: the nation chosen last time, else the one with the most votes now, if it is near the need)
-      const streak = DIP.streak && DIP.streak.nation !== leader ? DIP.streak.nation : null;
-      const top = base.map((k, n) => ({ k, n })).filter(x => x.n !== leader && x.k >= R0.needVotes - 1).sort((a, c) => c.k - a.k || a.n - c.n)[0]?.n ?? null;
-      const threat = streak ?? top;
-      if (threat !== null) spend[leader] = { buy: 0, counter: { [threat]: can(leader) } };
-    }
-    return spend;
+    return out;
+  }
+  /** The votes nation n's favour pays for at one council: at most `maxSpend`, `favourPerVote` each (demodiplo.mjs session's check). */
+  const diploCan = n => Math.min(DIP.rules.maxSpend, Math.floor(DIP.favour[n] / DIP.rules.favourPerVote));
+  /**
+   * The castle leader's counter-votes as the votes stand (`base`: D.tally's; `spend`: what the AI nations that favour
+   * diplomacy buy for themselves, diploSpend's loop) → `{by, against, k}` or null. diploSpend spends exactly this at a
+   * council; (fix-lp62, owner Q-LP62-1 (b)) the page's race line says it "now" — "3 votes (3 needed; Cinder can vote 2 against)".
+   */
+  function diploCounter(base, spend) {
+    const R0 = DIP.rules, leader = G.leaderOf(GOAL.player);
+    if (leader === GOAL.player || !diploCan(leader) || spend[leader]) return null;
+    // (the threat: the nation chosen last time, else the one with the most votes now, if it is near the need)
+    const streak = DIP.streak && DIP.streak.nation !== leader ? DIP.streak.nation : null;
+    const top = base.map((k, n) => ({ k, n })).filter(x => x.n !== leader && x.k >= R0.needVotes - 1).sort((a, c) => c.k - a.k || a.n - c.n)[0]?.n ?? null;
+    const threat = streak ?? top;
+    return threat === null ? null : { by: leader, against: threat, k: diploCan(leader) };
+  }
+  /** (fix-lp62) diploCounter for the votes `votes`, the AI nations' buys as diploSpend makes them (the player's pledge never stops the leader: it is never the player). */
+  function diploCounterNow(votes) {
+    const { base } = D.tally(DIP, votes);
+    return diploCounter(base, diploBuys(base));
   }
   /** After the bell's resolve: castles taken (opinion), aid delivered (into the recipient's village), truces settled, the council's session. */
   function diploJudge(b, t) {
@@ -1194,7 +1217,10 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   }
   /** The card's diplomacy record: the pure record, the AI nations' leanings now, the player's aid roads (turns a request). */
   function diploRecord(b) {
-    const rec = D.recordOf(DIP, GOAL.player, b, { votes: DIP.start === null ? {} : diploVotes(b), acceptsOf: (n, foe) => diploAccepts(n, foe, b) });
+    const votes = DIP.start === null ? {} : diploVotes(b);
+    const rec = D.recordOf(DIP, GOAL.player, b, { votes, acceptsOf: (n, foe) => diploAccepts(n, foe, b) });
+    // (fix-lp62, owner Q-LP62-1 (b)) the castle leader's counter-votes if the council met now (diploCounter: what diploSpend spends)
+    rec.counter = DIP.start === null || DIP.reach ? null : diploCounterNow(votes);
     rec.village = ME ? D.MATERIALS.map(m => Math.max(0, Math.floor(R.accrualAt(ME.stores[m.res], Math.floor(now())) / MILLI))) : null;
     if (ME) for (const r of rec.requests) { const p = diploRoad(ME, diploVillageOf(r.nation)); r.turns = p ? D.walkTurns(DIP.rules, p.length) : null; }
     for (const c of rec.caravans) { const l = locate(c.at.q, c.at.r); c.at = { p: l.p, q: l.q, tile: l.idx }; }
@@ -1312,8 +1338,19 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     //  milli (not floored: the store carries the fraction into the next turn, and a floor here read ~1 turn long in 1 of
     //  every 3 looks at 11 an hour) — display only: goalhud.mjs ownSciJudged counts what the village still makes in the rest
     //  of this turn. Who wins is not touched.
+    // (fix-lp65-2, owner Q-FLP652-1 (a), inbox 2026-12-06-0730) `arriving`: a castle with a revealed arrival of a nation
+    //  that does not hold it, whose turn is not resolved yet — the battle (and so the castle's next holder) comes only at
+    //  that turn's resolve, two turns after it (the reveal window and the seed, resolveAt). Public as the arrival slots are
+    //  (/h/province); display only: the race line shows the player's castle count without a countdown meanwhile. Who wins is
+    //  not touched.
+    const arriving = [];
+    for (const c of castles) {
+      const pv = provinces.get(key(c.p, c.q));
+      if (!pv) continue;
+      for (let ab = pv.resolvedNext; ab <= b; ab++) for (const s of slotsOf(c.p, c.q, ab)) if (s.tile === c.tile && s.faction !== c.holder) arriving.push({ p: c.p, q: c.q, tile: c.tile, bell: ab, nation: s.faction });
+    }
     return { v: 1, kind: 'demo-goal', rules: { ...GOAL.rules }, need: G.needOf(castles.length, GOAL.rules, G.mostOwn(castles)), turn: b, turnSecs, posted: GOAL.posted, player: GOAL.player, judgeNext: st.next.resolve,
-      castles, progress: GOAL.posted === null ? [] : goalProgress(b).map(x => ({ nation: x.nation, held: x.held, own: x.own, captured: x.captured, capturedLong: x.capturedLong, reachAt: x.reachAt, castles: x.castles })),
+      castles, arriving, progress: GOAL.posted === null ? [] : goalProgress(b).map(x => ({ nation: x.nation, held: x.held, own: x.own, captured: x.captured, capturedLong: x.capturedLong, reachAt: x.reachAt, castles: x.castles })),
       wave: GOAL.wave, nextWave: GOAL.posted === null || GOAL.result ? null : cardWaveBell(b), waveTroops: G.waveTroops(cardWaveNo(b), GOAL.rules), late: GOAL.posted !== null && G.lateWave(GOAL.rules) !== null && cardWaveNo(b) > G.lateWave(GOAL.rules), leader: GOAL.player === null ? null : G.leaderOf(GOAL.player), result: GOAL.result,
       paths: WP.WIN_PATHS.filter(p => p.key === 'territory' || (p.key === 'science' && SCI) || (p.key === 'economy' && ECO) || (p.key === 'exploration' && EXP) || (p.key === 'diplomacy' && DIP)).map(p => p.key), favours: WP.NATION_PATHS.map(x => x.path),
       ...(DIP ? { diplomacy: diploRecord(b) } : {}),
@@ -2081,7 +2118,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   function holdingBytes(H) {
     return W.encode('Holding', { flags: H.flags ?? 0, p: H.p, q: H.q, site: H.site, gen: H.gen, tile: H.tile, state: H.state, ownerCitizen: fromBase58(viewer.citizen), faction: H.faction, order: H.order, tier: H.tier, ticketBell: H.ticketBell,
       foundedTs: H.foundedTs, foundedDay: H.foundedDay, hostSeq: H.hostSeq, lastOwnerAction: Math.floor(H.lastOwnerAction), shieldUntil: H.shieldUntil,
-      stores: H.stores.map(s => ({ ...s, t0: Math.floor(s.t0) })), production: H.production, upkeep: H.upkeep, queue: H.queue.map(q => q ?? FREE_QUEUE), walls: H.walls, wallsCommittedBefore: Math.floor(H.wallsCommittedBefore),
+      stores: H.stores.map(s => ({ ...s, t0: Math.floor(s.t0) })), production: H.production, upkeep: H.upkeep, queue: H.queue.map(q => (q ? queueItem(q) : FREE_QUEUE)), walls: H.walls, wallsCommittedBefore: Math.floor(H.wallsCommittedBefore),
       foodShortfall: H.foodShortfall, reserve: H.reserve, transit: H.transit.map(x => x ?? FREE_TRANSIT), ...(H.explore ? { explore: H.explore } : {}), escrow: H.escrow, finalTs: H.finalTs, poolOwed: H.poolOwed });
   }
   function me() {
