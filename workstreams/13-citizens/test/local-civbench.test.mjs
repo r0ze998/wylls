@@ -42,7 +42,7 @@ test('CB1 arguments: everything off by default; flag-aware needs --goals; --prov
   for (const bad of ['http://localhost:41999/goals-world/41704/goals/state', 'http://localhost:41700/goals-world/41704/goals/state#x', 'http://localhost:41700/x']) assert.throws(() => parseArgs([...LAUNCH, '--goals', '--goals-url', bad]), /--goals-url/, bad);
   // (item ㉒: `claude` is a provider now, but PAID: refused without --allow-paid-model)
   assert.throws(() => parseArgs([...LAUNCH, '--commit-log', '--provider', 'claude']), /needs --allow-paid-model/);
-  assert.throws(() => parseArgs([...LAUNCH, '--provider', 'gpt']), /--provider: rule-commit \| dry-model \| claude/);
+  assert.throws(() => parseArgs([...LAUNCH, '--provider', 'gpt']), /--provider: rule-commit \| dry-model \| mock \| claude \| openai-compat/);
   assert.deepEqual([parseArgs([...LAUNCH, '--commit-log', '--provider', 'rule-commit']).commitLog, parseArgs([...LAUNCH, '--commit-log', '--provider', 'rule-commit']).provider], [true, 'rule-commit']);
 });
 

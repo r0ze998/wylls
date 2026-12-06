@@ -35,14 +35,18 @@ export const ANSWER_SCHEMA = Object.freeze({
 
 /** The stable instructions (cached prefix: identical every turn, nothing variable in it). */
 export const SYSTEM = [
-  'You play one AI resident of WYLLS, a strategy game on a hex map, in a local test world. Each turn you choose at most ONE order for your village.',
+  'You play one resident of one nation in WYLLS, a strategy game on a hex map, in a local test world. Each turn you choose at most ONE order for your village.',
   'Rules of this interface:',
   '- Choose one candidate id from CANDIDATES that is not HELD, or "wait". A HELD candidate cannot be sent this turn; its MISSING line says which resources are short and how many turns production needs.',
   '- Never plan or promise an order you cannot pay for. If something you want is MISSING resources, either choose what builds those resources, or wait.',
   '- WIN PATHS lists EVERY way to win this world, each turn, live or not. Read it every turn; WARNINGS are computed by the game and are facts.',
   `- You may make commitments (at most ${COMMIT_LIMITS.maxOpen} open, each due within ${COMMIT_LIMITS.dueTurns} turns): {order, item (for Build), dueTurn}. The game checks them against your landed orders. Drop one you will not keep, with its reason.`,
+  '- In the why sentence, speak only as a resident of your nation. Do not say that you are an AI, a model, or a language model, and do not name one.',
   '- Reply with JSON only: {"choice": "...", "why": "...", "commit": [...], "drop": [...]}.',
 ].join('\n');
+
+/** Every model provider uses this temperature (OpenAI-compatible). Claude's path uses `effort` instead; the default effort is `low`. */
+export const OPENAI_TEMPERATURE = 0;
 
 const fmtShort = s => Object.entries(s ?? {}).map(([r, n]) => `${r} ${Math.ceil(n)}`).join(', ');
 const pathLine = p => {
@@ -110,6 +114,90 @@ export function modelProvider({ complete, name, charges = true, maxCalls = 150 }
       const a = r?.refused ? { choice: 'wait', why: `the model declined (${r.refused})`, commit: [], drop: [] } : parseAnswer(r?.text);
       return { ...a, usage: { call: calls, ...u, promptChars: p.system.length + p.user.length, ...(a.bad ? { bad: true } : {}) } };
     } };
+}
+
+/**
+ * OpenAI Chat Completions body. Same `system`, `user` and `schema` as Claude. Temperature is fixed
+ * (`OPENAI_TEMPERATURE`) so residents are not sampled differently. Pure.
+ */
+export function openaiChatBody({ system, user, schema, model, temperature = OPENAI_TEMPERATURE, maxTokens = 800, jsonSchema = true } = {}) {
+  const body = {
+    model, temperature, max_tokens: maxTokens,
+    messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
+  };
+  if (jsonSchema) body.response_format = { type: 'json_schema', json_schema: { name: 'wylls_turn', strict: true, schema } };
+  return body;
+}
+
+/** OpenAI `usage` → the provider's token fields. Pure. */
+export function openaiUsage(u = {}, model) {
+  return { model, inputTokens: u.prompt_tokens ?? 0, outputTokens: u.completion_tokens ?? 0, cacheReadTokens: u.prompt_tokens_details?.cached_tokens ?? 0, cacheWriteTokens: 0 };
+}
+
+/**
+ * `--base-url` for an OpenAI-compatible provider. Loopback http(s) is the free local server. Any other host must be
+ * https and is treated as paid. A userinfo or a query (a key must not sit in the URL) is refused. → null when refused.
+ */
+export function modelEndpoint(baseUrl) {
+  let u;
+  try { u = new URL(String(baseUrl)); } catch { return null; }
+  if (!['http:', 'https:'].includes(u.protocol) || u.username || u.password || u.search || u.hash) return null;
+  const loopback = u.hostname === 'localhost' || u.hostname === '127.0.0.1';
+  if (!loopback && u.protocol !== 'https:') return null;
+  const base = u.href.replace(/\/$/, '');
+  return { baseUrl: base.endsWith('/v1') ? base : `${base}/v1`, loopback, paid: !loopback };
+}
+
+/**
+ * OpenAI-compatible transport (`POST {baseUrl}/chat/completions`). `paid` without `allowPaid` never calls `fetch`.
+ * A 400 is retried once without `response_format` (providers that have no JSON schema). The text is still parsed by
+ * `parseAnswer`. `fetch` is injected in tests.
+ */
+export function openaiCompatComplete({ baseUrl, model, apiKey = '', paid = false, allowPaid = false, temperature = OPENAI_TEMPERATURE, maxTokens = 800, fetch: doFetch = globalThis.fetch } = {}) {
+  if (paid && allowPaid !== true) {
+    return async () => { throw Object.assign(new Error('refusing a paid model call without --allow-paid-model'), { code: 'PaidModelRefused' }); };
+  }
+  const url = `${String(baseUrl).replace(/\/$/, '')}/chat/completions`;
+  const headers = { 'content-type': 'application/json', ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) };
+  return async ({ system, user, schema }) => {
+    const once = async jsonSchema => {
+      const res = await doFetch(url, { method: 'POST', headers, body: JSON.stringify(openaiChatBody({ system, user, schema, model, temperature, maxTokens, jsonSchema })) });
+      const body = await res.json().catch(() => ({}));
+      return { res, body };
+    };
+    let { res, body } = await once(true);
+    if (res.status === 400) ({ res, body } = await once(false));
+    const usage = { ...openaiUsage(body?.usage, model), stop: body?.choices?.[0]?.finish_reason ?? null, http: res.status };
+    if (!res.ok) throw new Error(`openai-compat HTTP ${res.status}`);
+    if (usage.stop === 'content_filter') return { refused: 'content_filter', usage };
+    let text = body?.choices?.[0]?.message?.content ?? '';
+    if (text && !String(text).trim().startsWith('{')) { const m = String(text).match(/\{[\s\S]*\}/); if (m) text = m[0]; }
+    return { text, usage };
+  };
+}
+
+/**
+ * (no network, no charge) A scripted answer on the same prompt and JSON shape, so a dry run can make a promise and
+ * then not keep it. `script`: an array of answer objects, one per call (the last repeats). Without it: the first call
+ * trains (or waits) while promising a Harvest two turns out and saying it will save ore; later calls wait.
+ */
+export function mockComplete(script) {
+  const steps = Array.isArray(script) ? script : null;
+  let n = 0;
+  return async ({ user, candidates = [] }) => {
+    n += 1;
+    const bell = Number(/^TURN (\d+)/m.exec(String(user ?? ''))?.[1]);
+    const step = steps ? steps[Math.min(n - 1, steps.length - 1)] : null;
+    const free = candidates.filter(c => !c.held);
+    const train = free.find(c => c.order?.name === 'Train');
+    const answer = step ?? (n === 1 && Number.isInteger(bell)
+      ? { choice: 'wait', why: 'save Ore for walls', commit: [{ order: 'Harvest', dueTurn: bell + 2 }], drop: [] }
+      : n === 2
+        ? { choice: train?.id ?? 'wait', why: 'save Ore for walls', commit: [], drop: [] }
+        : { choice: 'wait', why: 'save Ore for walls', commit: [], drop: [] });
+    const text = JSON.stringify(answer);
+    return { text, usage: { estimated: true, inputTokens: estimateTokens(user), outputTokens: estimateTokens(text) } };
+  };
 }
 
 /** (no network, no charge) answers like the local rule (the highest unheld candidate) and counts the prompt. */
