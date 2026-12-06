@@ -111,7 +111,7 @@ export function castleNewHost(FS, h = activeHolding(FS)) {
   try { m = holdingModel(FS); } catch { m = null; }
   if (!m || m.blocks?.Train?.length) return null;
   let n = 0;
-  try { n = maxTrain(0, m.have ?? [], FS.season?.programVersion); } catch { n = 0; }
+  try { n = maxTrain(0, m.have ?? [], FS.season?.programVersion, m.techs ?? 0); } catch { n = 0; }
   return n >= CASTLE_NEW_HOST ? { kind: 'train', n } : null;
 }
 
