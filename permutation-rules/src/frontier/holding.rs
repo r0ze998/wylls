@@ -442,8 +442,9 @@ impl Holding {
         // fields directly cannot push a rate out of range.
         let prod = self.production[r].clamp(0, MAX_PRODUCTION_PER_HOUR);
         // research (agriculture): food +10 %; 0 = unchanged
+        // (era23-effects: writing science +10 %, currency gold +10 %)
         let prod =
-            super::research::food_rate(&super::research::RESEARCH_V1, self.research, r, prod);
+            super::research::prod_rate(&super::research::RESEARCH_V1, self.research, r, prod);
         let p = if dormant {
             prod * DORMANT_PRODUCTION_BPS as i64 / BPS_ONE as i64
         } else {
@@ -622,9 +623,10 @@ impl Holding {
             Effect::TierUp => {
                 if let Some(n) = self.tier.next() {
                     self.tier = n;
+                    let cap = self.store_cap_of(n);
                     for s in self.stores.iter_mut() {
                         s.settle(t);
-                        s.cap = n.storage_cap();
+                        s.cap = cap;
                     }
                 }
             }
@@ -786,9 +788,34 @@ impl Holding {
     /// action: the dormancy clock is not touched.
     pub fn set_research(&mut self, now: i64, techs: u16) -> Result<(), HoldingError> {
         self.settle(now)?;
+        let admin = 1u16 << super::research::tech::ADMINISTRATION;
+        let moved = (self.research ^ techs) & admin != 0;
         self.research = techs;
+        // administration (era23-effects): the store caps follow the techs —
+        // only when administration comes or goes, so a village of a V1 world
+        // (no era-3 tech ever) keeps its stored caps byte for byte. Settled
+        // above, so no store grew past the old cap at the new one.
+        if moved {
+            self.sync_store_caps();
+        }
         self.apply_rates(now);
         Ok(())
+    }
+
+    /// The store cap (every resource) of this village at `tier` with its
+    /// techs in effect (`research::store_cap`: administration +10 %).
+    pub const fn store_cap_of(&self, tier: Tier) -> Milli {
+        super::research::store_cap(&super::research::RESEARCH_V1, self.research, tier)
+    }
+
+    /// Sets every store's cap to [`Holding::store_cap_of`] its tier. A store
+    /// already above a lowered cap keeps its value (an `Accrual` never lowers
+    /// a value; it just stops growing), as after any cap change.
+    pub fn sync_store_caps(&mut self) {
+        let cap = self.store_cap_of(self.tier);
+        for s in self.stores.iter_mut() {
+            s.cap = cap;
+        }
     }
 
     /// Queue `effect` to finish `duration` seconds after the last queued
@@ -1192,6 +1219,40 @@ mod tests {
         assert_eq!(duplicate_cost(100, 2), Some(150));
         assert_eq!(duplicate_cost(100, 3), Some(300));
         assert_eq!(duplicate_cost(100, 0), Some(100));
+    }
+
+    /// era23-effects: a village's techs move its store caps (administration,
+    /// at apply and at every later tier-up) and its science/gold rates
+    /// (writing, currency); losing them lowers the cap without taking stock.
+    #[test]
+    fn research_caps_and_rates() {
+        use super::super::research::tech;
+        let ad = 1u16 << tech::ADMINISTRATION;
+        let mut h = Holding::found(0, 0, 1);
+        assert!(h.stores.iter().all(|s| s.cap == 2_000 * MILLI));
+        h.production[Resource::Science as usize] = 5_000;
+        h.production[Resource::Gold as usize] = 2_000;
+        h.set_research(10, 0).unwrap();
+        assert_eq!(h.stores[Resource::Science as usize].rate, 5_000);
+        h.set_research(20, ad | (1 << tech::WRITING) | (1 << tech::CURRENCY))
+            .unwrap();
+        assert!(h.stores.iter().all(|s| s.cap == 2_200 * MILLI));
+        assert_eq!(h.stores[Resource::Science as usize].rate, 5_500);
+        assert_eq!(h.stores[Resource::Gold as usize].rate, 2_200);
+        // fill science past 2,000 units, then a tier-up keeps the +10 %
+        h.stores[Resource::Science as usize].add(30, 2_150 * MILLI);
+        h.apply(40, Effect::TierUp);
+        assert_eq!(h.tier, Tier::Town);
+        assert!(h.stores.iter().all(|s| s.cap == 6_600 * MILLI));
+        // the techs go (a capture's gate, a re-apply without them): base cap
+        h.set_research(50, 0).unwrap();
+        assert!(h.stores.iter().all(|s| s.cap == 6_000 * MILLI));
+        assert_eq!(h.stores[Resource::Science as usize].rate, 5_000);
+        // V1 (no administration): caps exactly the tier's, as before
+        let mut v = Holding::found(0, 0, 1);
+        v.set_research(10, 0x000F).unwrap();
+        v.apply(20, Effect::TierUp);
+        assert!(v.stores.iter().all(|s| s.cap == Tier::Town.storage_cap()));
     }
 
     #[test]

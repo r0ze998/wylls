@@ -41,6 +41,7 @@ import { unreadHostPlaces } from './host.mjs';
 import { villageDrawn, provinceCoords } from '../hud/place.mjs';
 import * as wideHolding from './wideholding.mjs';
 import { claimTargets, settlerCost, mergeOpened, nationLandsOfCells } from '../flocalplay-wide.mjs';
+import { holdingTechs } from '../flocalplay-research.mjs';
 import { expeditionHoldsOf } from '../flocalplay-expedition.mjs';
 import { wideSlots } from '../fwide.mjs';
 import { outpostCard } from './outpostcard.mjs';
@@ -115,7 +116,10 @@ export function wideClaimModel(FS, m) {
   // (loop-play11 / D-verify-pr177-1: the program charges `settler_cost(holdings_n)` with holdings_n = the villages
   //  held BEFORE the claim — frontier proc wide.rs reads C::HOLDINGS_N — so a second village costs 800/800/400/200,
   //  not 1,200; asking for `owned + 1` kept the button shut until the stores held 1.5× the price)
-  const need = settlerCost(Math.min(2, owned));
+  //  (era23-effects: the anchor — this first home — pays it; navigation in its techs takes 10 % off the base)
+  //  (fix-pk507-1, Q-PK507-1 (a): the techs from the herald's holding — `m.rawHolding`, which carries the non-enumerable
+  //   researchMask; `m.holding` is the settled copy without it, and the card kept quoting 800/800/400/200)
+  const need = settlerCost(Math.min(2, owned), holdingTechs(m.rawHolding ?? h));
   const short = need.map((n, i) => ({ resource: RESOURCE_ORDER[i], need: n, have: m.have[i] ?? 0 })).filter(x => x.need > 0 && x.have < x.need);
   const tried = FS.ui?.wideTried ?? {};
   // (a slot-3 claim names the slot-2 wide village as its previous pair: flocalplay-wide.mjs wideClaimIntent)
