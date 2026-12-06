@@ -1594,6 +1594,19 @@ jobs:
         run: |
           node race-side-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 740x360,720x360,667x360 --lang en,ja
           node smoke-steady.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 740x360,720x360,667x360 --lang en,ja --pre-join
+      # fix-lp69 (owner Q-LP69-1 (a), loop-play69 BREAK-1): sideways (667x375 / 667x360 / 740x360, the sheet layout's two-line
+      # clamp) a JA council race line — your half with the castle rival's counter-vote clause, the rival's half before it —
+      # needed three lines and its turns left were cut. Sideways JA now says the council in short words: 162 cases each (every
+      # castle rival, with and without the clause, every kind of rival half) whole in two lines with the turns left visible;
+      # EN keeps its words (measured whole); upright 390x844 the long words. Keyless test join (nothing signs). Muted.
+      - name: Walletless demo, the council race line whole in two lines with its turns left on a sideways phone (Playwright; nothing signs)
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 8
+        run: node fix-lp69-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
       # fix-b1-picker (loop-play-507 B1): the same phone sizes with the PAGE's own layout (a local world, devnet; here a
       # window without touch, so the demo's touch-only sideways layout is off, and its own pre-join win rule taken out): the
       # sticky confirm line covered every banner — six banners in one row, all of them and the start button tappable with
