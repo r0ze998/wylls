@@ -316,7 +316,9 @@ export async function residentTurn(r, { homes, deps, bell = null, wideTargets = 
     //  after a wide village settles and the third village was priced as a second — 800 for a 1,200 cost, refused
     //  Insufficient (Custom 21) live; the resident's own record of its wide villages counts too)
     const wideHeld = Math.max(Number.isInteger(view?.wide) ? view.wide : 0, (r.memory.wideVillages ?? []).length);
-    wide = { targets, canClaim: !!v && Number.isSafeInteger(secs) && coversSettlerCost(v.decoded, secs, 1 + wideHeld, anchorTechs(v, faction)), ore: oreAt(v?.decoded, secs), stores: storesNow(v?.decoded, secs) };
+    const techs = anchorTechs(v, faction);
+    // (fix-fpk507-1: `need` — the price it saves for, said in the claim's why: 720/720/360/180 with navigation)
+    wide = { targets, need: settlerCost(1 + wideHeld, techs).filter(n => n > 0), canClaim: !!v && Number.isSafeInteger(secs) && coversSettlerCost(v.decoded, secs, 1 + wideHeld, techs), ore: oreAt(v?.decoded, secs), stores: storesNow(v?.decoded, secs) };
     // (owner-answers-logic, Q-LP19-1 (a): its own land — the food surplus a far target is weighed against — and the tiles
     //  the world let go leave its memory; pruneOwnTiles / landTooDear in the policy)
     if (v && territoryWorld(targets, r.memory)) {

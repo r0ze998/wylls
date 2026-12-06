@@ -38,7 +38,7 @@ test('the operator AI gates its wide claim on the same price (villages held befo
   // (expansion-gameplay-1: the wide villages held are view.wide or the resident's own record of them, whichever is more —
   //  /h/me lists legacy villages only, so view.wide alone stayed 0 and a third village was priced as a second)
   assert.match(src, /const wideHeld = Math\.max\(Number\.isInteger\(view\?\.wide\) \? view\.wide : 0, \(r\.memory\.wideVillages \?\? \[\]\)\.length\);/);
-  assert.match(src, /coversSettlerCost\(v\.decoded, secs, 1 \+ wideHeld, anchorTechs\(v, faction\)\)/);   // (fix-fpk507-1: + the anchor's techs)
+  assert.match(src, /coversSettlerCost\(v\.decoded, secs, 1 \+ wideHeld, techs\)/);   // (fix-fpk507-1: + the anchor's techs)
   assert.doesNotMatch(src, /coversSettlerCost\(v\.decoded, secs, 2 \+/);
 });
 

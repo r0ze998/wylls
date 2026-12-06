@@ -6,6 +6,7 @@
 // nation's, unread) gives the full price.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { coversSettlerCost, anchorTechs } from '../src/frontier/local-play-operator-residents.mjs';
 import { residentView } from '../src/frontier/local-play-operator-policy.mjs';
 import { createWideEyes, claimCost, anchorTechs as externalTechs } from '../../workstreams/13-citizens/resident/local/wide.mjs';
@@ -111,4 +112,21 @@ test('external resident never claims what the chain refuses: affordable ⇒ stor
     const navInEffect = !!mask && (mask.techs & NV) !== 0 && mask.nation === FACTION;
     assert.equal(claimCost({ ...o, wideLand: w }).affordable, covers(units, chainCharge(1 + bound, navInEffect)), `${JSON.stringify(mask)} bound ${bound} food ${food}`);
   }
+});
+
+test('operator AI: the claim says the price it saved for (720/720/360/180 with navigation; none given: as before)', async () => {
+  const { decideNext, createResidentMemory } = await import('../src/frontier/local-play-operator-policy.mjs');
+  const v1 = { joined: true, faction: 1, holding: { p: 128, q: 0, site: 0, tile: 5 }, wide: 0 };
+  const t = { p: '129', q: '0', free: [0] };
+  const nav = decideNext(createResidentMemory(0), v1, { homes: [], wide: { targets: [t], canClaim: true, need: settlerCost(1, NV).filter(n => n > 0) }, nowSecs: 1 });
+  assert.equal(nav.name, 'WideClaim');
+  assert.match(nav.why, /^stores cover the settler cost \(720\/720\/360\/180\): claim wide land at 129,0 site 0/);
+  const plain = decideNext(createResidentMemory(0), v1, { homes: [], wide: { targets: [t], canClaim: true }, nowSecs: 1 });
+  assert.match(plain.why, /^stores cover the settler cost: claim wide land/);
+});
+
+test('source pin: the round prices the claim with the anchor\'s techs (one value for the gate and the price it says)', () => {
+  const src = readFileSync(new URL('../src/frontier/local-play-operator-residents.mjs', import.meta.url), 'utf8');
+  assert.match(src, /const techs = anchorTechs\(v, faction\);/);
+  assert.match(src, /need: settlerCost\(1 \+ wideHeld, techs\)\.filter\(n => n > 0\), canClaim: [^\n]*coversSettlerCost\(v\.decoded, secs, 1 \+ wideHeld, techs\)/);
 });
