@@ -114,7 +114,10 @@ const big = x => { try { return BigInt(x ?? 0); } catch { return 0n; } };
  */
 export function settled(holding, now) {
   if (!holding?.stores?.length) return holding;
-  return { ...projectedHolding(holding, now), settledAt: now };
+  const out = { ...projectedHolding(holding, now), settledAt: now };
+  // (walletless demo, buildings on tiles: the village's plots ride along, not enumerable — controller.mjs plotsFromMe)
+  if (holding.plots) Object.defineProperty(out, 'plots', { value: holding.plots, enumerable: false, configurable: true });
+  return out;
 }
 
 // ------------------------------------------------------------------ building
@@ -149,9 +152,13 @@ export function copyNumber(h, item) {
   const tier = Number(h.tier ?? 0), base = seasonBase(baseProduction(tier), h, { bonusPct: TIER_BONUS_PCT[tier] ?? 0 })[r] ?? baseProduction(tier)[r] ?? 0n;
   const have = h.production?.[r] !== undefined ? big(h.production[r]) : base;
   const above = have > base ? have - base : 0n;
-  const built = Number(above / BigInt(b.perHour * 1000));
-  const queued = (h.queue ?? []).filter(q => Number(q.doneAt) > 0 && queueItem(q) === item).length;
-  return built + queued + 1;
+  const under = (h.queue ?? []).filter(q => Number(q.doneAt) > 0 && queueItem(q) === item);
+  // (walletless demo, buildings on tiles — bld-impl-1/2: every copy stands on a plot, built or under way, so the plots
+  //  count them — the tile bonus and the Mint/Library adjacency ride on production; as the demo world counts,
+  //  screens/rules.mjs copyNumber)
+  if (Array.isArray(h.plots)) return h.plots.filter(x => x.item === item).reduce((n, x) => n + (Array.isArray(x.copies) ? x.copies.length : Number(x.copies ?? 0)), 0) + 1;
+  const per = BigInt(b.perHour * 1000), built = Number(above / per);
+  return built + under.length + 1;
 }
 
 // Walls remain in the queue at their exact completion second; commit_walls

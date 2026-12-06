@@ -59,19 +59,22 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   count is your own hold, 0 while a rival holds it; the council count is your own councils in a row, 0 while the last
   council chose another nation or nobody).
 - **The race line** (recs-lp45-46, owner Q-LP46-1 (a); also recs-lp41-43's Q-LP41-1 (a) "nearest rival win and your best
-  path" — the two PRs' lines are ONE line since fix-429). It stands under the header, folded or not (on a short desktop window with "While you wait" open, the squeezed card is its header and this line, and the left column starts under it — owner Q-TG33-2 (a), recs-race), once you have joined
+  path" — the two PRs' lines are ONE line since fix-429). It stands under the header, folded or not, and the two stay at the card's top while the rest of the card scrolls under them (wheel or keyboard; a control you Tab to is shown below them — fix-loop60, loop-play60 BREAK-1: one wheel step used to scroll both out of sight) (on a short desktop window with "While you wait" open, the squeezed card is its header and this line, and the left column starts under it — owner Q-TG33-2 (a), recs-race), once you have joined
   and until the result: the rival nation that wins soonest, its path and about how many turns, then your own best path:
   "Race: Borealis (science 2/3) — about 31 turns to win · You: flag castles 1/3 held long". Turns are given only where the record
   tells them: the castles' own hold timers once a rival has captured 3 of 3 (it can still lose one), the marker's hold
-  left, and a rival's science — the science it paid for its techs so far ÷ the turns that took (each tech's cost less 20 %
-  for every nation that knew it before), against its cheapest techs still to learn, less what it has put in since its last
-  tech; from its first tech on, counted to the turn the world JUDGES the win: the turn the record stamps on its third
-  tech (owner Q-VP436-1 (b): the judge compares learn turns), at least 1 while it still lacks a tech (fix-sci-estimate,
-  loop-play50 BREAK-1, had counted to one turn before the stamp under the old judge). The turns
-  are counted from where its research really started: when your village was placed after that turn's rival orders, a
-  rival's first tech takes one turn more (37 turns, then 36 each), and the count does not read that turn as a slower pace;
-  when another nation's tech made one of its techs cheaper, it is counted as before (fix-sci-pace, loop-play52: the count
-  read 1–2 turns high). A great work gets no turns (fix-429): its share grows in caravan steps and can wait short
+  left, and a rival's science from its first tech on — the turn its third tech comes if nobody learns another tech
+  first, worked out from the turns every nation learned each tech (fix-race-sci: the rival's research is replayed at every
+  steady pace and start that fits those turns — so a start placed after that turn's rival orders, whose first tech takes
+  one turn more, is not read as a slower pace (fix-sci-pace); a tech another nation learned first costs it 20 % less from
+  that moment). It is counted to the turn the world JUDGES the win: the turn the record stamps on its third tech (owner
+  Q-VP436-1 (b): the judge compares learn turns), at least 1 while it still lacks a tech (fix-sci-estimate, loop-play50
+  BREAK-1, had counted to one turn before the stamp under the old judge). The count is shown
+  only when every pace that fits gives the same turn, and not while you research (a tech known or science given) and
+  still lack a tech that rival lacks: a tech you learn first makes it 20 % cheaper for the rival, and the rival wins
+  sooner (owner 2026-12-04, Q-FRS-1 (a); a player who has not started research still sees the count, Q-FRS-2 (a)). Then
+  the line names the rival without turns ("Closest rival: Borealis (science 2/3)"), ranked by the soonest turn it may
+  win. A great work gets no turns (fix-429): its share grows in caravan steps and can wait short
   of 100 % for its last material, and no pace read from the shares was right in most of the turns it would have shown
   (reports/fix-429.md). It is named with its share only, and only when no rival has a timed path: "Closest rival: Fjordal
   (great work 47%)" (recs-lp48, owner Q-LP48-2 (a), #427's own fallback words; it said "Fjordal leads", which read as
@@ -90,7 +93,9 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   yours or before (the judge takes the earliest turn; a same turn ties) — fix-loop49, loop-play49 BREAK-3: your 3rd tech
   at 134 and Ember's castles at 135 named Ember with "its win is being confirmed" (in today's words "Race: Ember (holds
   3/3 flag castles) — its win is being confirmed"), and the result was your science
-  alone. **Science is judged at the turn of the 3rd tech** (owner Q-VP436-1 (b), 2026-12-04): the judge compares learn
+  alone. The other way round — a rival's 3rd tech on an earlier turn than yours — your half shows the count only, "You:
+  science 3/3", with no "being confirmed": the rival wins alone (owner Q-LP63-1 (a), fix-lp63; loop-play63 k6: Ember's 3rd
+  tech at 152, yours at 153 read "You: science 3/3, being confirmed", and the result was Ember alone). **Science is judged at the turn of the 3rd tech** (owner Q-VP436-1 (b), 2026-12-04): the judge compares learn
   turns, so only the nations whose 3rd tech came on the earliest turn win by science, and a tech learned on turn 135 is
   judged at 135 — even though the judgement of a turn runs about a turn later, it never counts a tech learned after the
   turn it judges, and a tech whose price fell only through another nation's learn of a later turn is not learned at the
@@ -103,15 +108,23 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   record alone, so a reload shows the same line. Your science: your techs'
   research played forward at your village's rate, all of it to your cheapest tech each turn, while the science nations
   learn at their own pace (36 turns a tech) and make each tech cheaper as they learn it, counted to the turn the judge
-  posts (fix-loop52, loop-play52 nit-1: it was the cost left at today's prices, 45 turns too long at the start); a tech
+  posts (fix-loop52, loop-play52 nit-1: it was the cost left at today's prices, 45 turns too long at the start); this
+  turn counts what your village will hold at its end, not only what it holds now, as if you contribute by each turn's end
+  (fix-own-sci-remainder: it read 1 turn long in about half the looks; a player who contributes at random moments can
+  now see it 1 turn early in about 1 look in 6); a tech
   a rival learns this turn makes yours cheaper from the next turn on, as the judge charges it, so your count holds on a
   rival's learn turn (fix-loop57, loop-play57 nit-1: it jumped about 10 turns for that one turn)
   ("You: science 1/3, about 40 turns"); your great work: its share, no turns; your
   council path: the same exact facts as a rival's, no turn estimate, with the next council's countdown ("You: council 1/2, 3 votes (3 needed), next council turn
-  113 (in 12 turns)"; it counts as begun once the council has chosen you or a nation would vote for you now). "You: nothing started yet" (after you lost the marker or a council streak and have no other path: "You: marker lost (held 64/65)" / "You: council streak lost (chosen 1/2)", and the start row stays hidden — owner Q-LP54-2 (b), recs-race) until you capture
+  113 (in 12 turns)"; it counts as begun once the council has chosen you or a nation would vote for you now). "You: nothing started yet" (after you lost the marker or a council streak and have no other path: "You: marker lost at turn 120 (held 64/65)" — the turn the hold ended: the count you saw goes on for about 2 turns until the world judges the capture, so the held count is the one of that turn (fix-loop60, loop-play60 nit-3) — / "You: council streak lost (chosen 1/2)", and the start row stays hidden — owner Q-LP54-2 (b), recs-race) until you capture
   a castle, give science, deliver to your work, hold the marker or have a council vote; then the card's body also drops its "Your best path at
   the start: the flag castles. In test games it is the fastest win for every nation (about 56 turns; Dunmar about 67);
-  science takes about 90." (reports/paths-balance.md §1–2). With no rival on any path yet the line is your own part alone.
+  science takes about 90." (reports/paths-balance.md §1–2). Playing Ember, that row says instead "Your fastest path: the flag
+  castles (about 56 turns in test games). Aster races you there: in test games it wins by them about 73 turns after your
+  first village (about turn N), before any other path can finish." (N = your first village's turn + 73), and the nation
+  picker shows "Fastest path for this nation: the flag castles. Aster races you there: …" under Ember's doctrine while
+  Ember is chosen or looked at (owner Q-I21-1 (b), recs-i21-ui, display only: in reports/paths-balance-4.md §B/§C Ember
+  wins only by the flag castles; Aster, Ember's castle leader, wins by them at 73 in 39 of 40 games). With no rival on any path yet the line is your own part alone.
   It is an estimate: "about". A rival still short of its last tech is always at least "about 1 turn" away, never "its win is
   being confirmed"; once your own win is reached (it is being confirmed) the line names a rival only if its win is reached
   too (fix-loop48, loop-play48 BREAK-2). On a phone held sideways (after "Continue sideways anyway") the card stands in the
@@ -125,11 +138,14 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   under it, and notices begin under it (fix-432b); with many notices up their column stops above the screen's foot and
   the tabs and scrolls inside, so they never go back over the card (fix-landscape-notice). On the phone layout held
   sideways (667x375) a notice appears under the card, over the top of the resting sheet (or of a half-open drawer, under its
-  title and ×), so it does not cover the race line or "Show" (fix-landscape-notice, Q-FLN-1 (a)); a notice column too
-  tall to end above the tabs or the village/host card is still lifted to fit, up to 8 px under the screen's top, and then
-  lies over the card (loop-play59 BREAK-1). Sideways the race line is set in
-  11 px, so that the longer lines fit the two lines (recs-lp48).
+  title and ×), never over the race line or "Show" (fix-landscape-notice, Q-FLN-1 (a)); a tall one (this turn's results
+  in one card, two or more rows) is cut above the tabs and scrolls inside, its × at the top (fix-loop59). Sideways the race line is set in
+  11 px, so that the longer lines fit the two lines (recs-lp48). On a screen 365 px high or less (740x360) the header is
+  4 px shorter (the Show button 20 px high), so a two-line race line still ends above the sheet (fix-360h, Q-BHG-1 (a)).
 - **Before you pick a nation** the card shows the pick sentence and the same "Win by ONE path …" line.
+  The picker's note ends with "A game takes about 15–25 minutes." — not the join close ("Joining is open until turn
+  756 (about 2 h 20 min left)"), which a newcomer read as the game's length (owner Q-LP64-2 (a), loop-play64 FT-1;
+  `seasonterms.mjs` `deadlineLine`). A closed join is still said; the wallet and devnet pages keep the join line.
 - **Each rival nation favours one path** (`NATION_PATHS`, by nation): Aster diplomacy (the world council), Borealis science, Cinder
   the great work, Dunmar exploration, Ember science, Fjordal the great work. No nation favours the flag castles; the castle **leader** (the nation two along
   from yours, §2a) marches every castle wave whatever path it favours. The other paths' rivals are listed in their
@@ -320,10 +336,19 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   - Hold it upright. Held sideways (a short landscape touch screen), the demo shows "Please turn your phone upright";
     "Continue sideways anyway" closes it until you reload. Sideways, the nation picker shows the six banners in one row
     (no doctrine line on them, no intro paragraph), the whole win rule and a short confirm line beside its start button,
-    all on one screen at 667x375 (fix-loop43). While the notice stands, the keyboard stays on "Continue sideways anyway"
+    all on one screen at 667x375 (fix-loop43); 365 px high or less (740x360) the win rule is a size smaller, so the
+    banners keep their names in view (fix-360h, Q-VP495-1 (a)). While the notice stands, the keyboard stays on "Continue sideways anyway"
     (Tab reaches nothing hidden under it; a11y-audit).
   - With the goal card open, notices appear under it, and the open card is kept short enough that a notice still fits
-    above the bottom plate (scroll inside the card for the rest). While you are choosing where a host marches (the
+    above the bottom plate (scroll inside the card for the rest). With the village or host drawer half open (upright,
+    e.g. 390x844 or 375x667), a notice that does not fit between the card and the drawer appears under the card and under
+    the drawer's title and ×, over the top of the drawer's content, for its 45 s or until you press ×: never over the
+    card's race line or "Show"/"Fold"; the rest of the drawer still scrolls, a tall notice is cut above the tabs and
+    scrolls inside, and nothing waits — an attack warning is not delayed (fix-lp59-upright, Q-LP59-1 (a)). With the drawer closed (upright), notices that
+    do not fit between the open card and the bottom plate (several warnings of one turn, a tall "This turn" card) begin
+    under the card and are cut above the plate; scroll inside the notice for the rest. They never cover the race line or
+    "Fold", and nothing waits (fix-vfl59, Q-VFL59-1 (a)). The same with the card folded: a tall notice begins under the
+    folded card and never covers its header or "Show" (fix-vfl59v, Q-VFL59V-1 (a), owner 2026-12-05 01:27). While you are choosing where a host marches (the
     order sheet up), notices wait: they come back when the order is sent or cancelled (Q-LP37-5 a). Their 45 s on
     screen does not run while they wait, so a long choice loses none of them (Q-LP39-1 a). When more than 3 came while
     you chose, one line says so: "While you chose: N notices — More → Notifications" (Q-LP39-1 b).
@@ -354,6 +379,13 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
 - **Grace.** For 28 turns after your first village no wave comes.
 - **Waves.** Then a wave comes every 10 turns: turns 28, 38, 48 and so on after your village. Each wave's host has
   100 troops × 1.12 for every earlier wave (100, 112, 125, 140 …).
+- **Borealis is one turn later** (owner Q-RI21-1 (d), 2026-12-05): in every game, Borealis marches on the same rhythm one
+  turn after the others (turns 29, 39, 49 …; late waves too), as the leader or as the nation whose turn it is. The card's
+  "Next rival attack wave in N turns (about M troops a host)" is your rival LEADER's own wave (owner Q-RB-1 (b),
+  2026-12-05): when Borealis is your rival leader (you play Fjordal) it counts to Borealis's turn — on turn 38 it says
+  "in 1 turn", the troops of Borealis's wave. With another leader it is the others' turn; when Borealis marches there
+  as the nation whose turn it is, its host still comes a turn after the card's wave. (`DEMO_GOAL.waveDelay`; measured in reports/research-i21.md §B.1: Fjordal's science player
+  then ties Borealis's castles at 91 and wins; Dunmar's great-work player loses to Fjordal's castles at 92.)
 - **The rival leader** is the nation two along from yours. It marches every wave with 20 % more troops. It races you
   for castles. It takes back its own castle, stops a nation that has captured 2 or more castles (yours first), strengthens what it holds,
   and otherwise marches on the nearest castle it does not hold.
@@ -388,7 +420,7 @@ that favour science. The header shows "Techs k/3".
   The card says what happened ("You contributed 7 science to Masonry. Your nation learned Masonry.").
 - **How to start** (recs-lp41-43, owner Q-LP41-2 b). Until you contribute anything, the part says "How to start: build a
   Library (+3 science an hour), then contribute your village's science here." with a **"Build a Library"** button that
-  opens your village's building cards (nothing is ordered until you press one).
+  builds one on the best tile at once (§5a).
 - **Waiting loses nothing** (owner Q-LP44-2 c). Science grows on its own, and one press gives all your village holds, so
   pressing every turn gains nothing; each other nation that learns a tech first makes it 20 % cheaper. From your first
   village until the game has a result, the card says so ("Your
@@ -409,7 +441,8 @@ that favour science. The header shows "Techs k/3".
   games of these paths ends differently). Left alone,
   Borealis and Ember learn their third tech **108 turns** (≈ 21 min) after your first village. A player who does
   nothing loses by science at 108 only as Aster or Borealis; as the other nations the castle leader wins first:
-  Cinder's player at 92 turns, Dunmar's at 105, Ember's at 73, Fjordal's at 90.
+  Cinder's player at 92 turns, Dunmar's at 92, Ember's at 73, Fjordal's at 91 (Dunmar 105 and Fjordal 90 before
+  Q-RI21-1 (d), Borealis's waves a turn later; re-measured on recs-balance).
 - **The result screen** names the path (§2): "Victory · Win path: Science · Your nation was the first in the world to
   learn 3 techs." or "Defeat · Win path: Science · Borealis + Ember learned 3 techs before you did."
 
@@ -451,11 +484,13 @@ caravans and the rivals' works. The header shows "Work N%".
   sheet gives it no head start (recs-lp41-43, owner Q-LP43-1 a). Warnings: a rival's work at 75 % and at 90 % ("Warning:
   Fjordal's great work is 75% built. …"), your caravan taken. A caravan your host takes is a success notice.
 - **Timing** (headless, as above). A player who builds 2 Lumber camps and 2 Quarries, keeps 200 troops at home, sends
-  caravans and clears blockers (strategy `economy`) wins by the great work in 85 turns as Borealis, 102 as Dunmar, and
-  92 as Cinder (a tie with Ember's castles, so the result names both paths); as Aster, Ember and Fjordal science or the
-  castles end the game first (108, 73, 90). Left alone, a great work is almost never finished before science or the
-  castles end the game: in 240 idle games (seeds 1–40, reports/paths-balance-4) only Fjordal's work won first, at 101 in
-  6 of them, as Aster, Borealis and Dunmar (this holds however long you read the nations sheet: the rivals' works start
+  caravans and clears blockers (strategy `economy`) wins by the great work in 85 turns as Borealis and 92 as Cinder (a
+  tie with Ember's castles, so the result names both paths); as Aster, Dunmar, Ember and Fjordal science or the castles
+  end the game first (108, 92, 73, 91). (Dunmar won at 102 before Q-RI21-1 (d): with Borealis a turn later, Dunmar's
+  rival leader Fjordal takes the castles at 92 — accepted by the owner; research-i21 §B.1: Dunmar's great work 92 → 30 %.)
+  Left alone, a great work is almost never finished before science or the castles end the game: in 240 idle games
+  (seeds 1–40, recs-balance M3; 6 before Q-RI21-1 (d), reports/paths-balance-4) only Fjordal's work won first, at 101 in
+  4 of them, as Aster and Borealis (this holds however long you read the nations sheet: the rivals' works start
   from what they held when the page opened).
 - **The result screen** (§2): "Victory · Win path: Economy · Your nation was the first in the world to complete its
   great work." / "Defeat · Win path: Economy · Fjordal completed its great work before you did."
@@ -472,7 +507,10 @@ claims. The header shows "Marker N/65" (your own hold).
   holds it, its holder's colour and count ("12/65") while one does — but its land stays under the fog until a host of
   yours sees it. March a host of at least **100 troops** onto it: when your nation's hosts are the only ones standing
   there after a turn's battles, your nation **holds** it. Held **65 turns in a row**, you win.
-  Leaving it, or losing the fight there, starts the count again. (Design 01 §4.4: "the first nation to place a village
+  Leaving it, or losing the fight there, starts the count again. The notice names the turn the record says the hold
+  ended — "No host of yours holds the unexplored marker any more (turn 117)." — so it comes before a rival's plant on the
+  next turn, even when the page learns of it a turn or two later (owner Q-LP64-1 (a), loop-play64 nit-1); the "Marker N/65"
+  count may run on those turns and then shows the turns held. (Design 01 §4.4: "the first nation to place a village
   in the marker's district"; the demo has one village a player, so a host that holds the tile stands for it.)
 - **Where.** The marker is the rim tile whose walk from your village is nearest **24 steps** (one long march; a march
   is at most 32), whatever nation you play; among such tiles, the one whose distances from the nations differ least
@@ -518,8 +556,12 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
 - **Rule.** The world council first meets **50 turns** after you place your first village, then every **30 turns**
   (turns 50, 80, 110 … after your village; Q-V392B-1 (b)). Every nation casts ONE vote for **another** nation (never
   itself) or abstains. A nation named by **at least 3 of the other five nations**, with the most votes of all, alone,
-  is **chosen** (an equal top chooses nobody; votes bought with favour count for "the most", but the 3 must be real
-  votes of other nations). Chosen at **2 councils in a row**, it wins — so the earliest diplomacy win is turn 80, level
+  is **chosen** (votes bought with favour count for "the most", but the 3 must be real votes of other nations).
+  **A tie at the top** (owner Q-I21-2 (b), 2026-12-05) goes to the tied nation that has **delivered the most aid** since
+  the start (to any nation) — and it is still chosen only with its 3 real votes; when the tied nations delivered the
+  same aid (usually none), nobody is chosen. (It was "an equal top chooses nobody". measure-i21-2 variant (b): the
+  scripted diplomat as Cinder 0 → 5 %, Dunmar 5 → 5 %; no game outside the council strategies changes, and no rival
+  wins by the council: most council-50 ties are 2 real votes against 2, under the 3.) Chosen at **2 councils in a row**, it wins — so the earliest diplomacy win is turn 80, level
   with the marker's 81. A council that chooses another nation, or nobody, starts the count again.
   **Only one nation can win** by the council; the nations that voted for it win nothing.
   - The card's own rule line says it the same way: "The world council first meets 50 turns after you found your
@@ -528,13 +570,14 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
 - **Your vote.** Under "Your vote" the card has one button per other nation ("Vote Cinder") and "Abstain". You abstain
   until you press one ("You abstain at the next council." / "At the next council you vote for Cinder."); the choice
   stays for the following councils until you change it. You cannot vote for your own nation. When your vote decides the pick as the votes stand
-  now (with it that nation has the lone most votes and at least 3; without it, not), one more line says so: "Your vote is
+  now (with it that nation has the most votes — on a tie, the most aid delivered — and at least 3; without it, not), one more line says so: "Your vote is
   one of Cinder's 3 votes: without it Cinder is not chosen." and, for a nation chosen once already, "Chosen again at turn
   153, Cinder wins." (owner Q-LP50-2 (a), recs-race; favour votes are not known before the council and are not counted).
 - **What each council counted** (owner Q-LP49-1 (a), recs-race). The card's last-events lines give each council's count:
   "Turn 123 council: you 2 votes (+2 bought, −2 against by Cinder) · Cinder 2 → nobody chosen (3 nations needed)" — your
   votes with the favour votes you bought and those cast against you (by whom), the other nation(s) with the most votes,
-  and who was chosen. A council that chose nobody brings the same line as a notice (one that chose a nation has its own
+  and who was chosen. A council that chose nobody brings the same line as a notice, without its own "Turn 123" — the notice is stamped
+  with its turn already: "Council: you 2 votes …" (fix-loop60, loop-play60 nit-1; one that chose a nation has its own
   notice), and when the council had chosen you and the next one does not: "Your council streak ended (0/2)."
 - **Favour.** Earned only by deeds that cost you something and help another nation:
   - **Aid**: the other nations post requests under "Requests from other nations" — "Cinder needs 60 stone (22 turns
@@ -588,7 +631,13 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
   warnings name it ("Your own race goes on: council 1/2.").
 - **In the race line** (§2) the council gives exact facts and never a turn estimate: "Race: Aster (council 1/2) — wins if
   chosen at turn 113 (in 21 turns)"; yours "You: council 1/2, 3 votes (3 needed), next council turn 113 (in 12 turns)"
-  (owner Q-LP49-2 (a), recs-race).
+  (owner Q-LP49-2 (a), recs-race). When your castle rival's favour pays for votes against the nation on that line and
+  the council would spend them on it as the votes stand now, the brackets say so: "You: council 0/2, 3 votes (3 needed;
+  Cinder can vote 2 against), next council turn 123 (this turn)" (owner Q-LP62-1 (b), fix-lp62; loop-play62 s3 read
+  "3 votes (3 needed) … (this turn)" twice and was not chosen: "you 1 vote (−2 against by Cinder)"). The number is the
+  world's own pick (`screens/liveworld.mjs` diploCounter, what the council then spends; at most 2, 20 favour each) and
+  is "can", never taken off the count: the votes can still move before the council, and you can answer it with votes
+  of your own or one more nation.
 - **The other nations.** **Aster favours diplomacy** (`screens/demowin.mjs`): from **50 turns** after the start
   (Q-FDIP-1 (c)) it sends aid every 5 turns, to the nation that likes it least first, and at each council where at
   least one nation votes for it, it buys as many votes for itself as its favour pays (at most 2). Your castle rival
@@ -707,6 +756,41 @@ hour for each tile, plus 0.48 for each province beyond 3 from your first village
 cannot be paid you cannot claim more. 24 turns later your farthest tiles start being let go, one a turn. The village
 card's land lines and the logistics horizon follow every claim. Only castle tiles change hands by battle.
 
+## 5a. Buildings on tiles (bld-impl-1, bld-impl-2)
+
+Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) stands **on a map tile you choose**
+(owner r0ze 2026-12-05; design: docs/frontier/BUILDINGS-ON-TILES.md in draft PR #505).
+
+- **Choose a building, then a tile.** Press a building on the build card (or the bar's Build fan). The map lights the tiles
+  it may stand on in wheat gold, and the card lists them, best first ("North-east of the village · Grassland · Food +15").
+  Tap or click a lit tile, or a row of the list, to build there. With the keyboard the arrows step from tile to tile
+  (starting on the best one) and Enter builds; a screen reader hears each tile ("Tile 1 of 3: Grassland, north-east of
+  the village. Farm here: Food +15/h. Best tile"). **Escape** (or **Cancel**) builds nothing and gives the build card back.
+- **Where:** the village's own tile (one kind of building there too, owner r0ze Q-BLD-I4 (c); it shows as an addition
+  to the village picture), your village's land (the tiles within its worked radius: 1 for a hamlet, 2 for a town and city,
+  3 for a stronghold) and your own claimed tiles (§5) within 3 of the village. Not on water, another village's site, a
+  camp or a flag castle; a mountain only for a Mine.
+- **One kind to a tile.** A 2nd and 3rd copy of the same kind may go on the same tile (level 2 and 3, the picture
+  grows); the 4th goes on another tile. A placed building never moves. A hamlet with few free tiles fills up: promote
+  it or claim tiles nearby to make room.
+- **The tile adds a little** to each copy on it: Farm on grassland +3 food an hour (12 → 15), on plains +2, on Wheat
+  +3 more; Lumber camp on forest +3; Quarry on hills +2; Mine on hills or a mountain +2, on Iron +2 more. Any other
+  allowed tile gives the base rate.
+- **Neighbours help the Mint and the Library** (bld-impl-2, owner Q-BLD-6): a Mint makes +1 gold an hour for each
+  neighbouring tile with a Mine or a Quarry, a Library +1 science for each neighbouring tile with any other building;
+  at most +2, for every copy on the tile. A neighbour built later adds its +1 from the turn it is finished. The lens
+  shows it ("Mint here: Gold +7/h"), and a tile beside a Mint or a Library says what it would add there
+  ("(next door: Gold +1/h)").
+- **Quick buttons build on the best tile at once**: the "While you wait" lines' **Build: Farm** / **Build: Mine** /
+  **Build: Library**, and the science part's **Build a Library**.
+- **At each turn's toll** every building tile of yours that is finished shows what it makes an hour ("+15") for about
+  a second (owner Q-BLD-9). More than six fold into one at the village. Not shown with reduced motion, nor at far zoom;
+  a screen reader does not hear these captions.
+- Building copies cost and take as long as before (the n-th copy: ×1, ×1.5, ×3, ×5.5). **The other nations** place
+  their buildings (a science nation's extra Library, an economy nation's extra Quarry) on their best tile by the same
+  rule and get the same bonuses (owner Q-BLD-8); their tiles are not drawn on the map yet. Devnet and local play keep
+  today's automatic pictures.
+
 ## 6. Travelers (#318)
 
 Three travelers walk the map:
@@ -785,8 +869,7 @@ changes (`demo/src/bgmhud.mjs`):
 - **Nothing is loaded until you touch the page.** Browsers do not play sound before a first press or key, so the page
   fetches no music before it, and nothing while the music is off. After it, the page fetches the one piece it needs
   (about 1–3 MB) and streams it; a new piece is fetched only when the moment changes. The whole pack is 12 files,
-  27 MB; three of them (`exploration`, `diplomacy`, `night_ambient`) are in the pack but never played: the
-  demo has no moment for them yet.
+  27 MB; one of them (`night_ambient`) is in the pack but never played: the demo has no day and night.
 - **Loudness.** Each piece is played at a level set from its measured loudness (calm pieces lower, war louder, the
   result loudest), never boosted.
 
@@ -794,7 +877,10 @@ changes (`demo/src/bgmhud.mjs`):
   lists the science and economy paths: each tech a nation learns (marked "first in the world" when it was), your caravans
   delivered to your great work or taken, and rival caravans your hosts took. Music: while your caravan is on the road you
   hear the caravan theme; while you lead in science (or for about 5 turns after you contribute) the research theme (war
-  and siege beds still come first; none after the result). Before you join, the bell rings and the dial swings each
+  and siege beds still come first; none after the result). Since items-21-24: while your nation holds the unexplored
+  marker you hear the exploration theme, and the diplomacy theme while the world council chose your nation at its last
+  meeting, while your aid caravan is on the road, or for about 5 turns after you vote, buy votes, counter-buy or make a
+  truce. Order when several apply: caravan, exploration, diplomacy, research. Before you join, the bell rings and the dial swings each
   turn, but the "Turn N / A new turn" banner does not cover the nations sheet.
 
 ## 7a. Keyboard and screen readers (a11y-audit #458, fix-loop54-kb #460)
@@ -849,9 +935,9 @@ Code: `permutation-server/web/frontier/app.mjs:5134`–`5138` (the keys), `hud/m
 `app.mjs:3885` (the number in the tooltip), `app.mjs:5114`–`5133` (Escape), `app.mjs:3194`–`3199` (the speaker's name),
 `app.mjs:4243` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3469`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:810` (`syncMotionClass`) and `frontier.css:878`,
-`permutation-gateway/demo/src/goalhud.mjs:2158`–`2238` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2277` (`revealInCard`), `goalhud.mjs:2297` (`resultClosedFocus`), `goalhud.mjs:2303` (`resultKeys`),
-`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:189` (`uprightFence`),
+`permutation-gateway/demo/src/goalhud.mjs:2390`–`2465` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2510` (`revealInCard`), `goalhud.mjs:2552` (`resultClosedFocus`), `goalhud.mjs:2558` (`resultKeys`),
+`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:211` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:944`–`953` (the drawer
 write that calls them).
 

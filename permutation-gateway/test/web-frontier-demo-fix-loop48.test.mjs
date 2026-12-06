@@ -39,14 +39,25 @@ const rec = ({ turn, mine, rival = [70, 100, null, null], result = null, progres
 };
 const CONFIRMING = { en: /its win is being confirmed/, ja: /勝ちを確かめています/ };
 
+// (fix-race-sci: the rival's count is now a replay of the world's own research (goalhud sciRange); a record a steady AI
+//  cannot make — Borealis at 70 and 100 and nothing by 132, or a player who learned its techs first — gives no count. The
+//  BREAK-2 cases below use the demo's own pace: research from 43, Borealis 10 science an hour = a tech every 36 turns,
+//  the player learning its first two techs 11 turns after it — a learn a turn after the rival's could have been the one that made the rival's tech cheaper, at a slower rate, and gives no count)
+const steady = ({ turn, mine, rival = [79, 115, null, null] }) => {
+  const g = rec({ turn, mine, rival });
+  g.science.start = 43;
+  return g;
+};
 test('fix-loop48 BREAK-2: the turn the player learns its 3rd tech, no rival at 2/3 is "confirming its win" (EN + JA)', () => {
-  // the turn before: the player at 2/3, Borealis 2/3 about 6 turns out (loop-play48 game a: "6 turns → 0 in one turn") —
-  // 5 since fix-sci-estimate (to the turn the judge posts, one before the learn's stamp); 6 again since Q-VP436-1 (b)
-  // (owner 12-04: the judge compares learn bells — the judged turn is the learn's stamp itself)
-  const before = rec({ turn: 132, mine: [60, 80, null, null] });
-  assert.deepEqual([raceModel(before).rival.nation, raceModel(before).rival.path, raceModel(before).rival.left], [1, 'science', 6]);
-  // the same turn the player learns its third tech (turn 133): Borealis still knows 2 techs
-  const won = rec({ turn: 133, mine: [60, 80, 133, null] });
+  // the turn before: the player at 2/3, Borealis 2/3 — its third tech at 151 (115 + 36) if nobody learns again; the player
+  // researches and lacks the techs Borealis lacks (its own third makes Borealis's cheaper), so no count: Borealis is named
+  // by the soonest it may win (fix-race-sci): 151, judged 151 since Q-VP436-1 (b) (owner 12-04: the judge compares learn
+  // bells — lag 0; 150 under fix-sci-estimate's old judge), 12 turns
+  const before = steady({ turn: 139, mine: [90, 126, null, null] });
+  assert.deepEqual([raceModel(before).rival.nation, raceModel(before).rival.path, raceModel(before).rival.left, raceModel(before).rival.soon], [1, 'science', null, 12]);
+  assert.equal(H.sciRange(scienceModel(before), 1, 139).exact, true);
+  // the same turn the player learns its third tech (turn 140): Borealis still knows 2 techs
+  const won = steady({ turn: 140, mine: [90, 126, 140, null] });
   assert.equal(H.ownWinReached(won), true);
   const r = raceModel(won);
   assert.equal(r.you.path, 'science'); assert.equal(r.you.left, 0);
@@ -62,20 +73,21 @@ test('fix-loop48 BREAK-2: the turn the player learns its 3rd tech, no rival at 2
     assert.doesNotMatch(html.slice(html.indexOf('dg-race'), html.indexOf('<div class="dg-body">')), CONFIRMING[l]);
   }
   // the whole stretch from the win to the result screen (≤ 3 turns): never the rival "confirming"
-  for (let t = 133; t <= 137; t++) { setLang('en'); assert.doesNotMatch(raceLine(raceModel({ ...won, turn: t }), TEXT.en), CONFIRMING.en, `turn ${t}`); }
+  for (let t = 140; t <= 144; t++) { setLang('en'); assert.doesNotMatch(raceLine(raceModel({ ...won, turn: t }), TEXT.en), CONFIRMING.en, `turn ${t}`); }
 });
 
 test('fix-loop48 BREAK-2: sciLeft is 0 only for a nation that knows the need — one short of a tech is ≥ 1 turn away', () => {
-  // the player's tech made Borealis's missing one cheaper: its estimate fell below 0 (it read 0 = "being confirmed")
-  const won = rec({ turn: 133, mine: [60, 80, 133, null] });
-  assert.equal(sciLeft(scienceModel(won), 1, 133), 1);
-  // a rival behind its own pace, the player not won (2/3): "about 1 turn to win", not "confirmed" (turn 139: was 0)
+  // the player's tech made Borealis's missing one cheaper (48: 41 of it pledged by 140): ≥ 1 turn, never 0
+  const won = steady({ turn: 140, mine: [90, 126, 140, null] });
+  assert.ok(sciLeft(scienceModel(won), 1, 140) >= 1, String(sciLeft(scienceModel(won), 1, 140)));
+  // a rival "behind its own pace" (70 and 100, nothing by 139: no steady AI does that): no count at all, and never
+  // "confirmed" (turn 139: was 0 before fix-loop48, "about 1 turn" after it)
   const late = rec({ turn: 139, mine: [60, 80, null, null] });
-  assert.equal(sciLeft(scienceModel(late), 1, 139), 1);
+  assert.equal(sciLeft(scienceModel(late), 1, 139), null);
   const r = raceModel(late);
-  assert.deepEqual([r.rival.nation, r.rival.left], [1, 1]);
+  assert.deepEqual([r.rival.nation, r.rival.left], [1, null]);
   setLang('en');
-  assert.match(raceLine(r, TEXT.en), /^Race: Borealis \(science 2\/3\) — about 1 turn to win · /);
+  assert.match(raceLine(r, TEXT.en), /^Closest rival: Borealis \(science 2\/3\) · /);
   setLang('ja');
   assert.doesNotMatch(raceLine(r, TEXT.ja), CONFIRMING.ja);
   // a nation that knows the need: 0, its win is being confirmed (unchanged)
@@ -259,9 +271,21 @@ test('fix-landscape-notice (D-verify-pr432-2, Q-FLN-1 (a)): sideways with the sh
   // the drawer half up (head row 147–191), the card folded to its header 98–129: under the head row, over the drawer's body
   assert.equal(212 + P.sheetNoticeMargin(212, 42, { t: 98, b: 129 }, 191, 316), 212, 'already under both: stays');
   assert.equal(103 + P.sheetNoticeMargin(103, 42, { t: 98, b: 129 }, 191, 316), 197);
-  // lifted only past the tabs / the village card (the foot), never above the screen's top 8 px
-  assert.equal(108 + P.sheetNoticeMargin(108, 200, card, 0, 316) + 200, 316);
-  assert.equal(108 + P.sheetNoticeMargin(108, 400, card, 0, 316), 8);
+  // past the tabs / the village card (the foot): never lifted back over the card (fix-loop59, loop-play59 BREAK-1 — a grouped
+  // "This turn" notice 180 high at 162 under the open card 98–188 was lifted to 136, over the race line 128–144); the column is
+  // cut at the foot and scrolls inside (sheetNoticeCap)
+  assert.equal(108 + P.sheetNoticeMargin(108, 200, card, 0, 316), card.b + 6);
+  assert.equal(108 + P.sheetNoticeMargin(108, 400, card, 0, 316), card.b + 6);
+  assert.equal(162 + P.sheetNoticeMargin(162, 180, { t: 98, b: 188 }, 0, 316), 194, 'loop-play59 x1 t58: under the open card');
+  assert.equal(P.sheetNoticeCap(162, 32, 180, 316), 122, 'cut at the foot');
+  assert.equal(P.sheetNoticeCap(162, 32, 238, 316), 122);
+  assert.equal(P.sheetNoticeCap(108, 43, 62, 316), 0, 'no cut when it fits');
+  assert.equal(P.sheetNoticeCap(108, 200, 300, 316), 40, 'at least 40 px');
+  // under the drawer's head row too, never lifted over it
+  assert.equal(103 + P.sheetNoticeMargin(103, 200, { t: 98, b: 129 }, 191, 316), 197);
+  // with no card or head row it may still rise toward the screen's top 8 px to fit, as before
+  assert.equal(108 + P.sheetNoticeMargin(108, 250, null, 0, 316) + 250, 316);
+  assert.equal(108 + P.sheetNoticeMargin(108, 400, null, 0, 316), 8);
   // no card up: where it stands
   assert.equal(P.sheetNoticeMargin(108, 62, null, 0, 316), 0);
   // meets: the lifted place of main (108–170) meets the card; one that ends above it or starts 6 px under it does not
@@ -270,10 +294,77 @@ test('fix-landscape-notice (D-verify-pr432-2, Q-FLN-1 (a)): sideways with the sh
   assert.equal(P.sheetMeets(151, 62, 98, 145), false);
   // the page: placeNotices takes the sheet rule on SIDE_SHEET only (the foot without the resting sheet), over the sheet's z
   const pl = src('../demo/src/phonelayout.mjs');
-  assert.match(pl, /const sheet = choice !== 'b' && notices && sideSheet\(doc\);/);
-  assert.match(pl, /if \(overSheet\) mt = sheetNoticeMargin\(top, h, cr && \{ t: cr\.top, b: cr\.bottom \}, headB, footTop\(doc, false\)\);/);
+  assert.match(pl, /const sheet = choice !== 'b' && notices && \(side \|\| upDrawer \|\| upCard\);/);
+  assert.match(pl, /const side = sideSheet\(doc\), upright = !side && !globalThis\.matchMedia\?\.\(SIDEWAYS\)\.matches, upDrawer = choice !== 'b' && notices && drawer && upright;/);
+  assert.match(pl, /if \(overSheet\) \{ const sf = upCard \? foot : footTop\(doc, false\); mt = sheetNoticeMargin\(top, h, cr && \{ t: cr\.top, b: cr\.bottom \}, headB, sf\); cap = sheetNoticeCap\(top, mt, h, sf\); \}/);
+  // (fix-loop59, loop-play59 BREAK-1: over the sheet the z is strictly above the sheet's, even where it also meets the card)
+  assert.match(pl, /const z = zc \|\| zs \? String\(Math\.max\(zc, zs\)\) : '';/);
+  assert.match(pl, /const pr = overSheet && notices \? doc\.getElementById\('panel'\)\?\.getBoundingClientRect\(\) : null;/);
   assert.match(pl, /function footTop\(doc, sheet = true\) \{/);
   assert.match(pl, /export const sideSheet = \(doc = globalThis\.document\) => !!globalThis\.matchMedia\?\.\(SIDE_SHEET\)\.matches && !!doc\.body\?\.classList\.contains\('dpl-sideways-ok'\);/);
   // no other size class takes it
   for (const v of [...WIDE_SIDE_SIZES, ...UPRIGHT_AND_PC]) assert.ok(!matches(SIDE_SHEET, v), `${v.w}x${v.h}`);
+});
+
+test('fix-lp59-upright (Q-LP59-1 (a), r0ze 2026-12-04 17:59): upright with the drawer open, a notice that would pass the drawer\'s top lies under the card and the drawer\'s head row, over its content — never lifted over the race line', () => {
+  const pl = src('../demo/src/phonelayout.mjs');
+  // the upright drawer takes the sheet rule only when the notice would pass the drawer's top (one that fits above stays)
+  assert.match(pl, /const crosses = notices && top \+ mt \+ h > foot;\n  if \(notices && top \+ mt \+ h > foot\) mt = Math\.max\(8 - top, Math\.floor\(foot - h - top\)\);/);
+  assert.match(pl, /const overSheet = upDrawer \|\| upCard \? crosses : sheet && \(!drawer \|\| \(!!cr && sheetMeets\(top \+ mt, h, cr\.top, cr\.bottom\)\)\);/);
+  // the head row is read for the upright drawer too (sheet && drawer), and no hold is added: nothing is delayed
+  assert.match(pl, /const headB = sheet && drawer \? /);
+  assert.doesNotMatch(pl, /upDrawer[^\n]*holdNotices/);
+  // loop-play59 d (390x844, village drawer half: head row 365–409, card folded 150–260, tabs 785): a 238-px grouped notice
+  // whose natural top is 212 went to 126 (over the race line 219–259); now 415, whole above the tabs
+  assert.equal(212 + P.sheetNoticeMargin(212, 238, { t: 150, b: 260 }, 409, 785), 415);
+  assert.equal(P.sheetNoticeCap(212, 203, 238, 785), 0);
+  // 375x667 hosts (head row 391–435, tabs 608): under the head row, cut at the tabs and scrolling inside
+  assert.equal(214 + P.sheetNoticeMargin(214, 238, { t: 150, b: 277 }, 435, 608), 441);
+  assert.equal(P.sheetNoticeCap(214, 227, 238, 608), 167);
+  // the header's rule text says so
+  assert.match(pl, /open drawer on an upright phone \(fix-lp59-upright, Q-LP59-1 \(a\)\)/);
+});
+
+test('fix-vfl59 (Q-VFL59-1 (a), r0ze 2026-12-04 21:13): upright with the drawer closed and the goal card open, a tall notice begins under the card, is cut above the plate and scrolls inside — never lifted over the race line or Fold', () => {
+  const pl = src('../demo/src/phonelayout.mjs');
+  // upright (not the sideways sheet, not SIDEWAYS), drawer closed, the card open, notices up, option not 'b'
+  // (fix-vfl59v, Q-VFL59V-1 (a), draft: `up` — the folded card too; see the next test)
+  assert.match(pl, /const upCard = choice !== 'b' && notices && !drawer && upright && up;/);
+  assert.match(pl, /const sheet = choice !== 'b' && notices && \(side \|\| upDrawer \|\| upCard\);/);
+  // taken only when the column would pass the foot (one that fits stays where it was), cut at the plate itself (`foot`)
+  assert.match(pl, /const overSheet = upDrawer \|\| upCard \? crosses : /);
+  assert.match(pl, /const sf = upCard \? foot : footTop\(doc, false\);/);
+  // the card is sized from the column's whole height (not its cut height: no creep pass by pass), and keeps its race line
+  assert.match(pl, /const reserve = Math\.max\(84, notices \? \(upCard \? Math\.max\(feed\.getBoundingClientRect\(\)\.height, feed\.scrollHeight\) : feed\.getBoundingClientRect\(\)\.height\) : 0\);/);
+  assert.match(pl, /const race = upCard \? card\.querySelector\('\.dg-race'\) : null/);
+  assert.match(pl, /const cap = Math\.max\(floor, Math\.floor\(foot - ct - 6 - reserve - 6\)\);/);
+  // nothing is held for it
+  assert.doesNotMatch(pl, /upCard[^\n]*holdNotices/);
+  // verify-fix-loop59 / fix-vfl59-check, 375x667 EN: card top 150, race line 219–259, plate 462; the grouped "This turn" card
+  // (238 high, natural top 162) was lifted by 62 to 224–462, over the race line. Now the card keeps the line (150–261) and
+  // the column begins under it, 267, cut at the plate: 195 shown, the rest scrolls inside
+  assert.equal(Math.max(8 - 162, Math.floor(462 - 238 - 162)), 62, 'the old lift: 224, over the race line');
+  assert.equal(162 + P.sheetNoticeMargin(162, 238, { t: 150, b: 261 }, 0, 462), 267);
+  assert.equal(P.sheetNoticeCap(162, 105, 238, 462), 195);
+  // the stacked warnings (verify-fix-loop59 real play t90–96: 228–461, 233 high) the same way
+  assert.equal(P.sheetNoticeCap(162, P.sheetNoticeMargin(162, 300, { t: 150, b: 261 }, 0, 462), 300, 462), 195);
+  // the header's rule text says so
+  assert.match(pl, /card open on an upright phone \(fix-vfl59, Q-VFL59-1 \(a\)\)/);
+});
+
+test('fix-vfl59v (Q-VFL59V-1 (a), owner 12-05 01:27): upright, drawer closed, goal card FOLDED: a tall notice begins under the folded card, is cut above the plate and scrolls inside — never over its header or Show', () => {
+  const pl = src('../demo/src/phonelayout.mjs');
+  // the card up (folded or open), not only open; the open card's sizing (choice c) still needs `open`
+  assert.match(pl, /const upCard = choice !== 'b' && notices && !drawer && upright && up;/);
+  assert.doesNotMatch(pl, /const upCard = [^\n]*&& open;/);
+  assert.match(pl, /if \(choice === 'c' && open && !drawer\) \{/);
+  assert.doesNotMatch(pl, /upCard[^\n]*holdNotices/);
+  // verify-fix-vfl59 fold-comb / fix-vfl59v-check, 375x667 JA, 5 warnings: folded card 150–264 (header 151–223), plate 460;
+  // the column (427 high, natural top 162) was lifted by 130 to 32–459, over the header and Show. Now under the card, 270,
+  // cut at the plate: 189 shown, the rest scrolls inside
+  assert.equal(Math.max(8 - 162, Math.floor(460 - 427 - 162)), -129, 'the old lift: over the folded header and Show');
+  assert.equal(162 + P.sheetNoticeMargin(162, 427, { t: 150, b: 264 }, 0, 460), 270);
+  assert.equal(P.sheetNoticeCap(162, 108, 427, 460), 190);
+  // the header's rule text says so
+  assert.match(pl, /same with the card folded \(fix-vfl59v, Q-VFL59V-1 \(a\)\): never over its header or Show/);
 });

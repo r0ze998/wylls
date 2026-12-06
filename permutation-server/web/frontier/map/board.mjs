@@ -333,7 +333,16 @@ export function buildingsOf(holding, { oreExtra = null } = {}) {
     if (base[i] === null) continue;   // (S1 ore without the terrain: not known, not drawn)
     // (a fixture or an older record may keep the building's production alone, without the base; not on S1, whose
     // record always carries its base)
-    const over = p >= base[i] ? p - base[i] : s1 ? 0n : p;
+    let over = p >= base[i] ? p - base[i] : s1 ? 0n : p;
+    // (walletless demo, buildings on tiles — bld-impl-1/2: every copy stands on a plot, so the plots count the built
+    //  ones — all copies but those still queued; the tile bonus and the Mint/Library adjacency ride on production. The
+    //  plots ride on the holding, controller.mjs plotsFromMe)
+    if (Array.isArray(holding.plots)) {
+      const queued = (holding.queue ?? []).filter(q => q && Number(q.kind) === 1 && Number(q.arg) === i && Number(q.doneAt) > 0).length;
+      const all = holding.plots.filter(x => x.item === b.item).reduce((n, x) => n + (Array.isArray(x.copies) ? x.copies.length : 0), 0);
+      out[b.item] = Math.max(0, Math.min(12, all - queued));
+      continue;
+    }
     out[b.item] = Math.max(0, Math.min(12, Number(over / BigInt(b.perHour * 1000))));
   }
   // S1: the workshops, as the rules count them (permutation-rules arms.rs `workshops_built`: the arms production over
@@ -425,7 +434,9 @@ export function boardRecords(fs) {
   }
   // the active village at work: what `villageWork` reads, as plain data (the painters ask it for the time on screen)
   const work = active ? { p: active.p, q: active.q, site: active.site, tile: active.tile, tier: active.tier ?? 0, walls: Number(active.walls ?? 0), production: Array.from(active.production ?? [], String),
-    queue: Array.from(active.queue ?? [], q => ({ doneAt: String(q?.doneAt ?? 0), kind: q?.kind ?? 0, arg: q?.arg ?? 0 })),
+    queue: Array.from(active.queue ?? [], q => ({ doneAt: String(q?.doneAt ?? 0), kind: q?.kind ?? 0, arg: q?.arg ?? 0, delta: String(q?.delta ?? 0) })),
+    // (walletless demo, buildings on tiles — bld-impl-1: the village's plots, when its world has them; map/sprites.mjs draws them)
+    ...(Array.isArray(active.plots) ? { plots: active.plots.map(x => ({ p: x.p, q: x.q, tile: x.tile, item: x.item, bonus: x.bonus, copies: [...(x.copies ?? [])] })) } : {}),
     stores: Array.from(active.stores ?? [], a => ({ value: String(a.value ?? 0), rate: String(a.rate ?? 0), cap: String(a.cap ?? 0), t0: String(a.t0 ?? 0), frac: String(a.frac ?? 0) })) } : null;
   return { nowBell, hosts, marches, lead: place?.host ?? null, place, village, explores, routes, arrivals, work };
 }
