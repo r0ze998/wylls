@@ -58,6 +58,8 @@ export async function localStep({ store, observe, send, follow, bellNow, halted 
     if (r === 'landed' || r === 'failed') {
       line.state = r; line.settledBy = 'follow';
       noteOutcome(st, { kind: l.kind, order: { name: l.order, fields: l.fields }, ...(l.site ? { site: l.site } : {}), ...(l.meta ? { meta: l.meta } : {}) }, r, { bell: l.kind === 'tile' ? l.bell : obs.bell, limits });
+      // (Q4 a: a caravan order whose answer was not known at the send is remembered when it is seen landing)
+      noteCaravan(st, { kind: l.kind, order: { name: l.order }, ...(l.meta ? { meta: l.meta } : {}) }, r, { bell: obs.bell });
       log('reconcile', { line: l.key, order: l.order, outcome: r, signature: l.signature });
       if (commits && r === 'landed') { const k = landedCommit(st, { name: l.order, fields: l.fields }, obs.bell); if (k) log('commit', { what: 'kept', bell: obs.bell, id: k.id, order: k.order, lag: k.lag, by: 'reconcile' }); }
     } else if (nowMs() - (line.signedAtMs ?? 0) >= OPEN_LINE_MS) {

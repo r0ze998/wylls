@@ -137,10 +137,15 @@ export function caravanSteps(obs, mem, limits = CARAVAN_LIMITS) {
   if (!obs?.coexist || !c) return none('not a coexist world');
   if (c.read === 'failed' && !c.vaults.length && !c.moving.length) return none('my caravans and storehouses are not read');
   const delivered = new Set(Object.keys(mem?.caravans?.settled ?? {}).map(Number));
+  // (an order the chain refused is held by the brain's failure memory, failHeld: while held it is no plan step — a held
+  //  step at a plan's head would block the village's own steps behind it)
+  const held = name => { const f = mem?.failures?.[name]; return f && Number.isInteger(f.until) && f.until > obs.bell; };
   const owed = c.moving.find(x => !x.raided && !delivered.has(x.seq) && x.dst && Array.isArray(x.provinces) && x.provinces.length);
-  if (owed) return [settleStep(owed.seq, feedPlace(owed.dst), owed.provinces, 'deliver my caravan on the road')];
+  if (owed) return held('SettleCaravan') ? none('my last delivery was refused: held') : [settleStep(owed.seq, feedPlace(owed.dst), owed.provinces, 'deliver my caravan on the road')];
+  if (held('SendCaravan')) return none('my last caravan was refused: held');
   // (a send of mine landed and the feed does not show it yet: no new caravan until it does — it may be the owed one)
-  if (mem?.caravans?.sent && !c.moving.some(x => x.seq === mem.caravans.sent.seq) && Number.isInteger(c.seq) && c.seq <= mem.caravans.sent.seq) return none('my last caravan is not in the feed yet');
+  const sent = mem?.caravans?.sent;
+  if (sent && !delivered.has(sent.seq) && !c.moving.some(x => x.seq === sent.seq) && obs.bell - sent.bell <= limits.feedLagBells) return none('my last caravan is not in the feed yet');
   const h = obs.holding;
   if (!h || !Number.isInteger(h.tile) || !Number.isInteger(c.seq) || !obs.province?.land) return none('my village, its tile, my caravan number or my province\'s land is not read');
   const vault = c.vaults.find(v => same(v, h) && Array.isArray(v.stores));
@@ -208,6 +213,9 @@ export function checkCaravanStep(step, obs, mem, { patience = 36, limits = CARAV
       const sent = mem?.caravans?.sent;
       // (the herald trails the chain: a send of mine that landed shows in the feed some turns later)
       if (sent?.seq === seq && obs.bell - sent.bell <= limits.feedLagBells) return { wait: `caravan ${seq} is not in the feed yet (sent in turn ${sent.bell})` };
+      // (my Citizen counted it — sent — and I have no landed delivery of it: the herald trails; the executor's patience
+      //  (PLAN_LIMITS.maxWaitBells) bounds the wait. Not counted: it was never sent, the plan is remade)
+      if (Number.isInteger(c.seq) && c.seq > seq && !sent) return { wait: `caravan ${seq} was sent (my caravan number is ${c.seq}) and is not in the feed yet` };
       return { replan: `caravan ${seq} is not on the road (delivered, or never sent)` };
     }
     if (cv.raided) return { replan: `caravan ${seq} was raided on the road` };

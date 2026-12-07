@@ -135,6 +135,12 @@ test('C4 the caravan steps: none outside a coexist world or without a storehouse
   const m = mem(); noteCaravan(m, { kind: 'caravan', order: { name: 'SettleCaravan' }, meta: { seq: 4 } }, 'landed', { bell: 9 });
   assert.equal(caravanSteps(obsOf({ caravan: { seq: 5, moving } }), m)[0].name, 'SendCaravan');
   assert.equal(caravanSteps(obsOf({ caravan: { seq: 5, moving: [{ ...moving[0], raided: true }] } }), mem())[0].name, 'SendCaravan');
+  // a refused send or delivery, still held by the failure memory, is no plan step meanwhile
+  const h = mem(); h.failures = { SendCaravan: { count: 1, until: 20 } };
+  assert.match(caravanSteps(obsOf(), h).why, /refused: held/);
+  assert.equal(caravanSteps(obsOf({ bell: 21 }), h)[0].name, 'SendCaravan');
+  const hs = mem(); hs.failures = { SettleCaravan: { count: 1, until: 20 } };
+  assert.match(caravanSteps(obsOf({ caravan: { seq: 5, moving } }), hs).why, /delivery was refused/);
   // a send of mine landed that the feed does not show yet: no second caravan meanwhile
   const s = mem(); noteCaravan(s, { kind: 'caravan', order: { name: 'SendCaravan' }, meta: { seq: 0 } }, 'landed', { bell: 9 });
   assert.match(caravanSteps(obsOf({ caravan: { seq: 0 } }), s).why, /not in the feed yet/);
@@ -158,6 +164,9 @@ test('C5 a step is checked as the page checks a person\'s caravan: the send and 
   const sent = mem(); noteCaravan(sent, g.go, 'landed', { bell: 10 });
   assert.match(checkStep(settle, obsOf({ bell: 11, caravan: { seq: 1 } }), sent).wait, /not in the feed yet/);
   assert.match(checkStep(settle, obsOf({ bell: 30, caravan: { seq: 1 } }), sent).replan, /not on the road/);
+  // (the send's answer was not known — no memory of it — but my Citizen counted it: wait for the feed; not counted: replan)
+  assert.match(checkStep(settle, obsOf({ bell: 30, caravan: { seq: 1 } }), mem()).wait, /was sent/);
+  assert.match(checkStep(settle, obsOf({ bell: 30, caravan: { seq: 0 } }), mem()).replan, /not on the road/);
   const road = arriveBell => [{ seq: 0, raided: false, dst: { kind: 2, p: 2, q: 0, at: 9, gen: 0 }, arriveTs: GEN0 + arriveBell * BELL_SECS + 5, provinces: [{ p: 2, q: 0 }], cargo: [0, 4000, 0, 0, 0, 0, 0, 0] }];
   assert.match(checkStep(settle, obsOf({ bell: 11, caravan: { seq: 1, moving: road(13) } }), sent).wait, /on the road/);
   const arrived = obsOf({ bell: 13, caravan: { seq: 1, moving: road(12) } });
@@ -272,4 +281,23 @@ test('C9 the land of my province is the page\'s landOfProvince (the road\'s mask
   const policy = await import('../../../permutation-gateway/src/frontier/local-play-operator-policy.mjs');
   assert.equal(policy.BELL_SECS, 600, 'caravan.mjs keeps a copy of BELL_SECS 600'); assert.equal(policy.bellOf(GEN0, GEN0 + 3 * 600 + 5), 3);
   assert.deepEqual(landOfProvince({ p: 1, q: 2, passableMask: '7', roughMask: '1', roadMask: '0' }), { p: 1, q: 2, passable: '7', rough: '1', road: '0' });
+});
+
+test('C10 a send whose answer was not known is remembered when the journal sees it landing: the delivery waits for the feed, no second caravan is planned', { skip }, async () => {
+  const t = tmp(); const clock = { t: 2_000_000 };
+  try {
+    const plans = createPlansClient({ bin: BIN, db: t.db, nowMs: () => clock.t });
+    const plan = createPlanExecutor({ plans, owner: OWNER, holder: 'h1', goal: GOALS['village-first'], goalName: 'village-first', limits: { ...PLAN_LIMITS, steps: 4 }, leaseMs: 20_000, log: () => {}, nowMs: () => clock.t });
+    const st = mem(); const store = memStore(st); const w = world();
+    let followed = 'pending', sends = 0;
+    // the send is signed, submitted and lands, but the answer is lost: unknown
+    const send = async (order, { onSigned }) => { sends++; await onSigned(fakeSig(sends)); w.apply(order); return { outcome: 'unknown', signature: fakeSig(sends) }; };
+    await localStep({ store, observe: w.observe, send, follow: async () => followed, bellNow: async () => w.bell, plan, nowMs: () => clock.t });
+    assert.equal(sends, 1); assert.equal(st.caravans, undefined, 'not remembered while unknown');
+    w.bell += 1; clock.t += 10_000; followed = 'landed';
+    w.moving = [];   // the herald does not show it yet
+    await localStep({ store, observe: w.observe, send: async () => { throw new Error('nothing may be sent before the reconcile'); }, follow: async () => followed, bellNow: async () => w.bell, plan, nowMs: () => clock.t }).catch(() => null);
+    assert.deepEqual(st.caravans?.sent, { seq: 0, bell: 11 }, 'remembered by the reconcile');
+    assert.match(caravanSteps(await w.observe(), st).why ?? '', /not in the feed yet/);
+  } finally { t.done(); }
 });
