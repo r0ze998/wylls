@@ -41,6 +41,8 @@ import { extname, join, normalize, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { TYPES } from './serve.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
+import { setLang } from '../../permutation-server/web/lang.mjs';
+import { TEXT, raceLine, raceModel } from './src/goalhud.mjs';
 
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist-pages', import.meta.url).pathname }, origin: { type: 'string', default: 'https://r0ze998.github.io' },
@@ -90,6 +92,20 @@ function look() {
     hits: rr ? [at(rr.l + rr.w / 2, rr.t + rr.h / 2), at(rr.l + 6, rr.t + rr.h / 2), at(rr.r - 6, rr.t + rr.h / 2)] : [], ctl,
     foldHit: fr ? (e => (e && fold.contains(e)) ? 'fold' : e ? e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') : 'none')(document.elementFromPoint(fr.l + fr.w / 2, fr.t + fr.h / 2)) : 'none',
     wide: matchMedia('(min-width: 760px)').matches, notices: document.getElementById('feed')?.childElementCount ?? 0, feed: R(document.getElementById('feed')), foot: feet.length ? Math.min(...feet) : innerHeight, vh: innerHeight, tabs: R(document.getElementById('tabs')), top: R(document.getElementById('topbar'))?.b ?? 0 };
+}
+/**
+ * (fix-lp62, R9) The council race lines with the castle rival's counter-votes, as the page writes them for the joined
+ * nation 1 (Borealis; its castle rival Dunmar): goalhud.mjs raceLine over hand-made council records — `counter` against
+ * the player (its own half), then against Aster (a rival's half before the player's); `counter` false: the same records
+ * without it (main's words). The longest council words: a council 12 turns away, "in 12 turns".
+ */
+function councilLines(lang, counter = true) {
+  const rec = (counter, leaning, streak = null) => ({ turn: 111, posted: 43, player: 1, leader: 3, need: 0, castles: [], progress: [], paths: ['diplomacy'], result: null,
+    diplomacy: { rules: { needStreak: 2, needVotes: 3, sessionEvery: 30, firstSession: 50, maxSpend: 2, favourPerVote: 20 }, start: 43, nextSession: 123, streak, leaning, sessions: [{ bell: 93 }], favour: [0, 0, 0, 40, 0, 0], counter } });
+  setLang(lang);
+  try {
+    return [rec(counter ? { by: 3, against: 1, k: 2 } : null, { 0: 1, 2: 1, 4: 1, 5: 0, 3: 0 }, { nation: 1, count: 1 }), rec(counter ? { by: 3, against: 0, k: 2 } : null, { 1: 0, 2: 0, 4: 0, 5: 1, 3: 1 })].map(g => raceLine(raceModel(g), TEXT[lang]));
+  } finally { setLang('en'); }
 }
 const meets = (a, b, e = 1) => !!a && !!b && a.l < b.r - e && b.l < a.r - e && a.t < b.b - e && b.t < a.b - e;
 
@@ -272,6 +288,34 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
       await shot('two');
     }
     await shot('long');
+  }
+  // R9 (fix-lp62, owner Q-LP62-1 (b)) the council line with the castle rival's counter-votes — the page's own words
+  //  (goalhud.mjs raceLine over a council record whose `counter` names the line's nation): your half alone, and a rival's
+  //  half with it before yours — each measured with main's words (no counter) first, then with the clause. The clause
+  //  line: nothing over it, above the sheet / window, under the top row, the card over no control the old words' card
+  //  does not cover (fix-lp62 measured: at 390x844 a race line of 2+ lines meets the layers button with main's words
+  //  too), and whole — or, sideways in the sheet layout, R4's rule for a line past two lines (two shown, clamped; JA
+  //  rival + you, Q-FLP62-1 for r0ze), printed as a note.
+  const putLine = async (text, key) => {
+    await page.evaluate(([t, k]) => {
+      const put = () => { const r = document.querySelector('#demo-goal .dg-race'); if (r && r.textContent !== t) r.textContent = t; };
+      globalThis[k] = new MutationObserver(put); globalThis[k].observe(document.getElementById('demo-goal'), { childList: true, subtree: true, characterData: true }); put();
+    }, [text, key]);
+    let D = null;
+    for (let k = 0; k < 6 && !D; k++) { await sleep(1000); const x = await page.evaluate(look); if (x.text === text && k >= 1) D = x; }
+    await page.evaluate(k => globalThis[k]?.disconnect(), key);
+    return D;
+  };
+  const lines = councilLines(lang), olds = councilLines(lang, false);
+  for (const [i, text] of lines.entries()) {
+    const O = await putLine(olds[i], '__raceDipOld'), D = await putLine(text, '__raceDip');
+    const n = D?.race ? Math.round((D.race.h - D.pad) / D.lh) : 0, e = wideSide ? 3 : 1;
+    const was = new Set((O ? O.ctl.filter(c => meets(c, O.card, e)) : []).map(c => c.what)), hit = D ? D.ctl.filter(c => meets(c, D.card, e) && !was.has(c.what)) : [];
+    const clamp = side && !wideSide && !!D?.cut && n === 2;
+    check(!!O && !!D && text !== olds[i] && (!D.cut || clamp) && D.hits.every(x => x === 'race') && D.race.b <= Math.min(D.foot, D.vh) + 0.5 && D.race.t >= D.top - 0.5 && !hit.length,
+      `[${tag}] R9 council line ${i + 1} with the rival's counter-votes: ${D?.cut ? (clamp ? 'two lines shown, clamped (R4; Q-FLP62-1)' : 'CUT') : `whole, ${n} line${n === 1 ? '' : 's'}`} (main's words: ${O?.cut ? 'clamped' : 'whole'}), nothing over it (${D?.hits.join(', ')}), line ${Math.round(D?.race?.t)}–${Math.round(D?.race?.b)}, foot ${Math.round(D?.foot)}${was.size ? `; main's words meet too: ${[...was].join(', ')}` : ''}${hit.length ? `; NEW over: ${hit.map(c => c.what).join(', ')}` : ''} — "${text}"`);
+    if (clamp) console.log(`note [${tag}] R9 council line ${i + 1}: sideways sheet layout clamps it to two lines (main's words ${O?.cut ? 'clamped too' : 'whole'}) — Q-FLP62-1`);
+    await shot(`council-${i + 1}`);
   }
   // R5 Show / Fold
   for (const step of ['toggled', 'back']) {

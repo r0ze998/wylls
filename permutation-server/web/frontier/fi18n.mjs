@@ -348,6 +348,15 @@ const CLIENT_TEXT = {
   NoFreeHome: () => L`この州には空いている村の場所がありません。`,
   NoTerritory: () => L`この州ではマスを取れません（自分の土地のない世界か、州が読めませんでした）。`,
   NoFreeTile: () => L`この州に取れるマスは残っていません。`,
+  // (walletless demo, buildings on tiles — bld-impl-1: the in-page world's plot rule, fplots.mjs plotJudge; nothing was built)
+  PlotRule: () => L`このマスには建てられません`,
+  NotPlotItem: () => L`城壁と昇格は村そのものに建ちます（マスは選びません）。`,
+  NotYourLand: () => L`建てられるのは、村の土地と、村から 3 マス以内の自分のマスだけです`,
+  PlotUnread: () => L`このマスはまだ読めていません。もう一度選んでください。`,
+  PlotBlocked: () => L`ほかの村の場所や野営地、旗の城には建てられません`,
+  PlotTerrain: () => L`水のマスには建てられません。山に建てられるのは鉱山だけです`,
+  PlotTaken: () => L`このマスには別の建物があります。1 マスに建てられるのは 1 種類だけです`,
+  PlotFull: () => L`このマスの建物は 3 段目です。次は別のマスに建てます。`,
   ExploreChanged: () => L`準備の間に、世界・ウォレット・選んでいる村のどれかが変わりました。探索の結果は受け取っていません。もう一度確かめてから受け取ってください。`,
   S1PrepChanged: () => L`準備の間に、世界・ウォレット・選んでいる村のどれかが変わりました。隊商は送っていません。もう一度確かめてから送ってください。`,
   // The code of a failure that named none (`e?.code ?? 'Error'`: a province read, a march reread, a thrown order).

@@ -93,6 +93,10 @@ export const SIDE_SHEET = `${SIDEWAYS} and (max-width: 759px)`;
  *  room for its header only — the race line was cut off under the left column. Sideways it stands right of the column,
  *  under the top row ("Start over", the dial, the lens row), and fit() keeps its foot above the map's controls under it. */
 export const SIDE_WIDE = `${SIDEWAYS} and (min-width: 760px)`;
+/** (fix-360h, owner Q-BHG-1 (a) / Q-VP495-1 (a)) A phone held sideways that is 365 px high or less (740x360, 720x360,
+ *  667x360, 568x320): the card's header ~4 px shorter and the pre-join win rule smaller, nothing else. 375 px and taller
+ *  (667x375, 759x375, 720x400, 844x390) never match. */
+export const SIDE_SHORT = `${SIDEWAYS} and (max-height: 365px)`;
 const CSS = `
 #demo-upright{display:none}
 @media ${SIDEWAYS}{body:not(.dpl-sideways-ok) #demo-upright{display:flex}}
@@ -150,6 +154,19 @@ body.dpl-sideways-ok #demo-goal .dg-race{padding:1px 8px;font-size:11px;line-hei
    never above the top row's controls: sideTop's floor) */
 @media ${SIDE_SHEET}{
 body.dpl-sideways-ok #demo-goal .dg-race{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+/* (fix-lp69, owner Q-LP69-1 (a), r0ze 2026-12-06 22:05; loop-play69 BREAK-1: a council race line needed three lines and its
+   turns left were cut) here the race line says the council in short words — goalhud.mjs raceHtml's .dg-race-side */
+body.dpl-sideways-ok #demo-goal .dg-race>.dg-race-full{display:none}body.dpl-sideways-ok #demo-goal .dg-race>.dg-race-side{display:inline}
+}
+/* (fix-360h, Q-BHG-1 (a): on a 360 px high phone — 740x360 — the sheet begins at 155 px (JA 153) and a TWO-line race line
+   under the 29 px header ended at 156: 1–3 px into the sheet, over its handle. Here the header is 4 px shorter — the Show
+   button 20 px high, the padding 2 px — so the line ends at 152. Q-VP495-1 (a): the pre-join win rule (goalhud.mjs
+   pickLine) was 3 lines in EN over the nation banners (30 px of them showed, 40 needed): here a size smaller and at most
+   two lines) */
+@media ${SIDE_SHORT}{
+body.dpl-sideways-ok #demo-goal header{padding-top:2px;padding-bottom:2px}
+body.dpl-sideways-ok #demo-goal header button{min-height:20px}
+body.dpl-sideways-ok #panel .dg-pickline{padding:1px 8px;font-size:11px;line-height:1.15}
 }
 #demo-upright svg{display:block;margin:0 auto 10px}
 #demo-upright h2{margin:0 0 6px;font-size:22px;color:#ffd24d}
@@ -464,7 +481,12 @@ export function placeNotices(card, doc = globalThis.document) {
     // (fix-vfl59, Q-VFL59-1 (a): with `upCard` the notices scroll inside, so the card keeps its whole race line — at 375x667
     //  the 90-px floor cut a two-line race line's second line, "You: …")
     const race = upCard ? card.querySelector('.dg-race') : null, ct = card.getBoundingClientRect().top;
-    const floor = race?.getClientRects().length ? Math.max(90, Math.ceil(race.getBoundingClientRect().bottom - ct + card.scrollTop + 2)) : 90;
+    // (fix-489, D-merge-queue-42-1: the race line's foot in the card's content — where it lies with the card scrolled to its
+    //  top. A race line that scrolls with the body (main before fix-loop60) is up by scrollTop on screen; fix-loop60's sticky
+    //  race line (goalhud.mjs, under the sticky header) stays at that foot, so scrollTop is not added back: it was, and every
+    //  wheel step raised the cap by what it scrolled — the open card at 390x844 grew 151–542 → 151–1767)
+    const pinned = !!race && globalThis.getComputedStyle?.(race).position === 'sticky';
+    const floor = race?.getClientRects().length ? Math.max(90, Math.ceil(race.getBoundingClientRect().bottom - ct + (pinned ? 0 : card.scrollTop) + 2)) : 90;
     const cap = Math.max(floor, Math.floor(foot - ct - 6 - reserve - 6));
     const v = `${cap}px`;
     if (card.style.getPropertyValue('--dpl-cap') !== v) card.style.setProperty('--dpl-cap', v);

@@ -9,7 +9,7 @@
 import { conquestEnabled, kernelFile, territoryStandings, keepFromProvince, applyControl, outpostOffer, mergeKeepEvents } from './fconquest.mjs';
 import { mergeDonorReturns } from './fconquest.mjs';
 import { holdingByRef } from './fland.mjs';
-import { withRoads, holdingTechs } from './flocalplay-research.mjs';
+import { withRoads, holdingTechs, buildSecsWith } from './flocalplay-research.mjs';
 import { createPollLoop } from './poll-loop.mjs';
 import * as fwide from './fwide.mjs';
 import * as expedition from './fexpedition.mjs';
@@ -44,6 +44,8 @@ import { researchRefusalText, techName } from './hud/research.mjs';
 import { TECHS } from './flocalplay-research.mjs';
 import { territoryOfRoute, nearerOwnVillage, tileStillMine } from './flocalplay-territory.mjs';
 import { landClaimOn } from './territory.mjs';
+import { plotsOn, plotRefusalText, plotPlacedWords } from './hud/plots.mjs';
+import { isPlotItem } from './fplots.mjs';
 import { sampleClaimRows, nextClaimOre, tileUpkeepV1 } from './sampleland.mjs';
 // (territory-card, owner Q-PDT-1 (a): the viewer's own territory summary, read-only, for the village card's land line)
 import { territoryPlayerAddress, decodeTerritoryPlayer, citizenTagOf, heraldTerritoryPlayer } from './flocalplay-territory.mjs';
@@ -2114,6 +2116,20 @@ function viewerOwnCitizen(citizen) {
   return FS.resident ? !!mark && toBase58(mark) === FS.resident.asset : mark === undefined;
 }
 
+/**
+ * (walletless demo, buildings on tiles — bld-impl-1) A sample world with `plots` sends the village's plots and every
+ * building's tiles with its /h/me record (`demoPlots`, screens/liveworld.mjs plotsRecord): kept as `FS.plots`, and on
+ * the village's holding (not enumerable: the holding's own fields are compared and copied elsewhere) so the next copy's
+ * number is counted from the plots (hud/rulebook.mjs copyNumber; the tile bonus and, slice 2, the Mint/Library adjacency
+ * ride on production). Nothing else carries it.
+ */
+function plotsFromMe(me) {
+  const rec = me?.record?.demoPlots ?? null;
+  FS.plots = rec && rec.v === 1 ? rec : null;
+  if (!FS.plots) return;
+  const v = rec.village;
+  for (const h of me.holdings ?? []) if (h && h.p === v.p && h.q === v.q && Object.isExtensible(h)) { try { Object.defineProperty(h, 'plots', { value: rec.plots, enumerable: false, configurable: true }); } catch { /* a frozen view */ } }
+}
 /** Apply one /h/me read to the viewer. A missing Citizen is ready; a failed read is an error. */
 export function applyMeResult(me) {
   // (another kind of Citizen than the viewer's: refused like any other Citizen of another key, never adopted)
@@ -2127,6 +2143,7 @@ export function applyMeResult(me) {
     const before = FS.land?.stage;
     FS.citizen = me.citizen;
     FS.holdings = me.holdings;
+    plotsFromMe(me);
     // (the world these holdings were read for: the moments wait for it after a change of world — app.mjs checkMoments)
     FS.holdingsWorld = providerWorld();
     mySlots = me.slots ?? [];
@@ -5218,18 +5235,31 @@ export const ACTIONS = {
   'wide-host-stop': () => { const mem = FS.ui?.wideHost; if (mem) wideHostStopWait(mem); invalidate('panel'); },
   harvest: () => { const h = activeHolding(FS); return act('Harvest', { v: { holding: h }, order: orderOf('harvest', 'Harvest', { grown: h ? grownSince(h, now()) : [], say: () => L`収穫を蔵に納めました` }) }); },
   // Build(item): a building (0–5), the walls (6) or the promotion to the next tier (7: the program's ITEM_TIER_UP)
-  build: d => homeAction(() => {
+  build: d => homeAction(async () => {
     const h = activeHolding(FS), item = num(d.item);
+    // (walletless demo, buildings on tiles — bld-impl-1: the tile goes first, to the in-page world — `plot` "p,q,tile"
+    //  from the lens, or `best` from a quick button, Q-BLD-11 —; the world judges it and the signed Build follows. A Build
+    //  with neither stands on the best tile too: the world takes the best when nothing was chosen)
+    let spot = null;
+    if (plotsOn(FS) && isPlotItem(item) && (d.plot || d.best)) {
+      const [p, q, tile] = String(d.plot ?? '').split(',').map(Number);
+      let r;
+      try { r = await io.request('POST', '/f/sample/plot', { body: d.plot ? { item, p, q, tile } : { item, best: true } }); } catch (e) { return failed({ code: e?.code ?? 'Unavailable' }); }
+      if (!r || r.ok === false) return failed({ code: 'PlotRule', retry: false, text: () => plotRefusalText(r?.refused, item) });
+      spot = r;
+    }
     const hs = h ? settled(h, now()) : null;
     let order;
     if (item === ITEM_TIER_UP) {
-      const tier = Number(hs?.tier ?? 0), secs = TIER_UP[tier]?.secs ?? 0, to = tier + 1;
+      const tier = Number(hs?.tier ?? 0), secs = buildSecsWith(holdingTechs(h), TIER_UP[tier]?.secs ?? 0), to = tier + 1;
       order = orderOf('promote', 'Build', { item, from: tier, to, secs, doneAt: hs ? doneAfterQueue(hs, now(), secs) : null, say: () => L`${TIERS[to] ?? ''}への昇格を始めました` });
     } else if (item === ITEM_WALLS) {
-      order = orderOf('walls', 'Build', { item, secs: WALLS.secs, doneAt: hs ? doneAfterQueue(hs, now(), WALLS.secs) : null, say: () => L`城壁の工事を始めました` });
+      const secs = buildSecsWith(holdingTechs(h), WALLS.secs);
+      order = orderOf('walls', 'Build', { item, secs, doneAt: hs ? doneAfterQueue(hs, now(), secs) : null, say: () => L`城壁の工事を始めました` });
     } else {
-      const n = hs ? copyNumber(hs, item) : 1, secs = item < 6 && (Number(h?.flags ?? 0) & 2) ? 60 : buildSecs(n);
-      order = orderOf('build', 'Build', { item, n, secs, doneAt: hs ? doneAfterQueue(hs, now(), secs) : null, say: () => L`${BUILDINGS[buildItemOf(item)?.resource] ?? ''}の建設を始めました` });
+      const n = hs ? copyNumber(hs, item) : 1, secs = item < 6 && (Number(h?.flags ?? 0) & 2) ? 60 : buildSecsWith(holdingTechs(h), buildSecs(n));
+      const o = spot ? (FS.plots?.options?.[item] ?? []).find(x => x.p === spot.p && x.q === spot.q && x.tile === spot.tile) ?? { ...spot, terrain: null } : null;
+      order = orderOf('build', 'Build', { item, n, secs, doneAt: hs ? doneAfterQueue(hs, now(), secs) : null, say: o && o.terrain !== null ? () => plotPlacedWords(item, o) : () => L`${BUILDINGS[buildItemOf(item)?.resource] ?? ''}の建設を始めました` });
     }
     return act('Build', { v: { holding: h, item }, fields: { item }, order });
   }),

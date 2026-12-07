@@ -311,7 +311,7 @@ function waitingSuggestion(FS, r, t) {
   if (!m) return null;
   const reserve = Number(activeHolding(FS)?.reserve?.[r.unit] ?? 0);
   let canTrain = 0;
-  try { canTrain = maxTrain(r.unit, m.have ?? [], FS.season?.programVersion); } catch { canTrain = 0; }
+  try { canTrain = maxTrain(r.unit, m.have ?? [], FS.season?.programVersion, m.techs ?? 0); } catch { canTrain = 0; }
   return whileWaiting({ need: t?.need ?? null, troops: Number(r.troops) || 0, reserve, canTrain: m.blocks?.Train?.length ? 0 : canTrain,
     freeSlots: Math.max(0, (m.slots ?? 0) - (m.queue?.length ?? 0)), buildBlocked: !!m.blocks?.Build?.length });
 }
