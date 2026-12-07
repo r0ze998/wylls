@@ -1,0 +1,223 @@
+// item 25-2: the bridge from the walletless demo into the real world (r0ze 2026-12-07 14:20, Q1 b: the operator pays
+// the Join; Q2 a: no wallet is shown until a payment or prize moment). What the "Join the real world" press carries
+// (the guest's language and nation, nothing of the demo's key or save), how the real page reads it, the guest entry on
+// the nation screen (no wallet until the guest asks; the walletless Join is item 25-1's and stays closed here), the demo's
+// three places for the press (title, tag, result screen), and the words (EN + JA, no crypto words for the guest, no
+// "season", nobody called an AI). Keyless: no key is derived or used here.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import * as RW from '../../permutation-server/web/frontier/realworld.mjs';
+import { renderNations, guestJoin } from '../../permutation-server/web/frontier/screens/join.mjs';
+import { render as titleRender } from '../../permutation-server/web/frontier/intro/title.mjs';
+import { setLang } from '../../permutation-server/web/lang.mjs';
+import EN from '../../permutation-server/web/lang/en-frontier-play.mjs';
+import { DEV_SEED, SESSION_SEED } from '../screens/world.mjs';
+
+const web = f => readFileSync(new URL(`../../permutation-server/web/${f}`, import.meta.url), 'utf8');
+const demoSrc = f => readFileSync(new URL(`../demo/${f}`, import.meta.url), 'utf8');
+const LIVE = 'https://play.example.org/frontier/frontier/';
+const hex = b => Buffer.from(b).toString('hex');
+
+test('the real world\'s address: https only, no credentials, no fragment; anything else gives no button', () => {
+  assert.equal(RW.realWorldUrl(LIVE), LIVE);
+  assert.equal(RW.realWorldUrl(`${LIVE}#old`), LIVE);
+  assert.equal(RW.realWorldUrl(' https://a.example/x?y=1 '), 'https://a.example/x?y=1');
+  for (const bad of ['', null, undefined, 'http://a.example/', 'javascript:alert(1)', '/frontier/', 'https://', 'https://u:p@a.example/', 'https://u@a.example/', 'ftp://a.example/']) assert.equal(RW.realWorldUrl(bad), null, String(bad));
+  assert.equal(RW.bridgeHref('', { nation: 1, lang: 'en' }), null);
+});
+
+test('the bridge carries the language and the nation only — never the demo\'s key, session, save or world', () => {
+  const href = RW.bridgeHref(LIVE, { nation: 4, lang: 'ja' });
+  assert.equal(href, `${LIVE}#wylls-from=demo&nation=4&lang=ja`);
+  const u = new URL(href);
+  assert.equal(u.search, '', 'nothing in the query: a fragment is never sent to a server');
+  assert.deepEqual([...new URLSearchParams(u.hash.slice(1)).keys()], ['wylls-from', 'nation', 'lang']);
+  assert.deepEqual(RW.CARRIED, ['lang', 'nation']);
+  for (const k of RW.NEVER_CARRIED) assert.ok(!href.includes(k), k);
+  for (const seed of [DEV_SEED, SESSION_SEED]) assert.ok(!href.includes(hex(seed)), 'no demo key seed');
+  // invalid choices are left out, never guessed
+  assert.equal(RW.bridgeHref(LIVE, { nation: 6, lang: 'fr' }), `${LIVE}#wylls-from=demo`);
+  assert.equal(RW.bridgeHref(LIVE, { nation: -1 }), `${LIVE}#wylls-from=demo`);
+  assert.equal(RW.bridgeHref(LIVE, { nation: '2' }), `${LIVE}#wylls-from=demo`, 'a string is not a nation');
+  assert.equal(RW.bridgeHref(`${LIVE}?w=3#x`, { nation: 0, lang: 'en' }), `${LIVE}?w=3#wylls-from=demo&nation=0&lang=en`, 'the live address keeps its query, loses its old fragment');
+});
+
+test('readArrival: strict — the demo\'s own fragment only; any unknown, repeated or out-of-range key makes it no arrival', () => {
+  assert.deepEqual(RW.readArrival('#wylls-from=demo&nation=2&lang=en'), { from: 'demo', nation: 2, lang: 'en' });
+  assert.deepEqual(RW.readArrival('wylls-from=demo'), { from: 'demo', nation: null, lang: null });
+  assert.deepEqual(RW.readArrival(new URL(RW.bridgeHref(LIVE, { nation: 5, lang: 'ja' })).hash), { from: 'demo', nation: 5, lang: 'ja' }, 'round trip');
+  for (const bad of ['', '#', '#owner=abc', '#wylls-from=other', '#wylls-from=demo&nation=6', '#wylls-from=demo&nation=1.0', '#wylls-from=demo&nation=01', '#wylls-from=demo&lang=fr',
+    '#wylls-from=demo&nation=1&nation=2', '#wylls-from=demo&wallet=abc', '#wylls-from=demo&ps-dev-wallet=11', `#wylls-from=demo&x=${'a'.repeat(200)}`]) assert.equal(RW.readArrival(bad), null, bad);
+  assert.equal(RW.withoutArrival(`${LIVE}?a=1#wylls-from=demo&nation=1`), `${LIVE}?a=1`);
+});
+
+test('sponsorStatus (item 25-1 stub): only an answer that says open, with Joins left, is open; every failure is closed', async () => {
+  const asked = [];
+  const req = answer => async (m, p) => { asked.push([m, p]); if (answer instanceof Error) throw answer; return answer; };
+  assert.deepEqual(await RW.sponsorStatus(req({ ok: true, open: true, left: 12 })), { open: true, left: 12, code: null });
+  assert.deepEqual(asked[0], ['GET', RW.SPONSOR_PATH]);
+  assert.deepEqual(await RW.sponsorStatus(req({ ok: true, open: true })), { open: true, left: null, code: null });
+  assert.deepEqual(await RW.sponsorStatus(req({ ok: true, open: true, left: 0 })), { open: false, left: 0, code: 'SponsorCapReached' });
+  assert.deepEqual(await RW.sponsorStatus(req({ ok: true, open: false, left: 5 })), { open: false, left: 5, code: 'SponsorClosed' });
+  assert.deepEqual(await RW.sponsorStatus(req({ ok: true, open: 'yes' })), { open: false, left: null, code: 'SponsorClosed' });
+  assert.deepEqual(await RW.sponsorStatus(req({ ok: false, code: 'HTTP404', httpStatus: 404 })), { open: false, left: null, code: 'HTTP404' }, 'the endpoint does not exist yet');
+  assert.deepEqual(await RW.sponsorStatus(req({ ok: false, code: 'NoRelay' })), { open: false, left: null, code: 'NoRelay' });
+  assert.deepEqual(await RW.sponsorStatus(req({ ok: false, code: '"><b>x' })), { open: false, left: null, code: 'Unavailable' }, 'a code that is not a plain word');
+  assert.deepEqual(await RW.sponsorStatus(req(new Error('x'))), { open: false, left: null, code: 'network' });
+  assert.deepEqual(await RW.sponsorStatus(req(null)), { open: false, left: null, code: 'Unavailable' });
+});
+
+test('guestEntry: only a demo arrival on a real world\'s play page, without a wallet, before joining; closed while the walletless Join is not wired', () => {
+  const arrival = { from: 'demo', nation: 3, lang: 'en' };
+  assert.equal(RW.GUEST_JOIN_READY, false, 'this slice does not send the walletless Join (item 25-1 / 25-3)');
+  assert.deepEqual(RW.guestEntry({ arrival }), { show: true, nation: 3, asking: false, open: false, why: 'NotYet', walletShown: false });
+  for (const not of [{ arrival: null }, { arrival, mode: 'spectate' }, { arrival, sample: { demo: {} } }, { arrival, localPlay: {} }, { arrival, wallet: { address: 'w' } }, { arrival, joined: true }, { arrival: { from: 'x', nation: 1 } }]) assert.equal(RW.guestEntry(not).show, false, JSON.stringify(not));
+  // once wired (ready): asking → open / closed by the relay's answer
+  assert.equal(RW.guestEntry({ arrival, ready: true }).asking, true);
+  assert.deepEqual(RW.guestEntry({ arrival, ready: true, sponsor: { open: true, left: 3 } }), { show: true, nation: 3, asking: false, open: true, why: null, walletShown: false });
+  assert.equal(RW.guestEntry({ arrival, ready: true, sponsor: { open: false, code: 'SponsorCapReached' } }).why, 'SponsorCapReached');
+  assert.equal(RW.guestEntry({ arrival: { from: 'demo', nation: null, lang: null } }).nation, null);
+});
+
+const season = { programVersion: 3 };
+const base = { mode: 'play', clock: { genesisTs: 1000 }, chain: { now: () => 2000 }, season, overviews: new Map(), walletList: [{ name: 'Phantom' }, { name: 'Solflare' }] };
+
+test('the nation screen: a guest from the demo sees a welcome, the demo\'s nation and no wallet — the wallet only after "Join with a wallet instead"', () => {
+  for (const l of ['ja', 'en']) {
+    setLang(l);
+    const page = String(renderNations({ ...base, arrival: { from: 'demo', nation: 1, lang: l }, joinDraft: { faction: 1 } }));
+    assert.match(page, /data-guest-entry="closed"/);
+    assert.match(page, /data-guest-why="NotYet"/);
+    assert.doesNotMatch(page, /data-act="connect"/, 'no wallet button before the guest asks');
+    assert.doesNotMatch(page, /Phantom|Solflare/);
+    assert.match(page, /data-act="guest-join" disabled/, 'the walletless Join is not open in this slice');
+    assert.match(page, /data-act="guest-wallet"/);
+    assert.match(page, l === 'en' ? /Welcome from the demo\. Borealis is chosen, as in the demo/ : /体験版からようこそ。体験版と同じボレアリスを選んであります/);
+    assert.match(page, l === 'en' ? /Join with a wallet instead/ : /代わりにウォレットで参加する/);
+    assert.doesNotMatch(page, l === 'en' ? /signs each command|in-game key|SOL/ : /ゲーム内の鍵|SOL/, 'the guest\'s note says no wallet or fee words');
+    const asked = String(renderNations({ ...base, arrival: { from: 'demo', nation: 1, lang: l }, joinDraft: { faction: 1 }, guestWallet: true }));
+    assert.match(asked, /data-act="connect"/);
+    assert.match(asked, /Phantom/);
+    assert.doesNotMatch(asked, /data-act="guest-wallet"/);
+  }
+  setLang('ja');
+});
+
+test('the nation screen: everyone else sees what they saw before (no arrival, a wallet, the demo itself, local play)', () => {
+  setLang('ja');
+  const plain = String(renderNations({ ...base, joinDraft: { faction: 1 } }));
+  assert.doesNotMatch(plain, /data-guest-entry/);
+  assert.match(plain, /始めるには、先にウォレットをつなぎます。/);
+  assert.match(plain, /data-act="connect"/);
+  const withWallet = String(renderNations({ ...base, wallet: { address: 'w' }, arrival: { from: 'demo', nation: 1 }, joinDraft: { faction: 1 } }));
+  assert.doesNotMatch(withWallet, /data-guest-entry/);
+  assert.match(withWallet, /data-act="home-confirm"/);
+  const demo = String(renderNations({ ...base, wallet: { address: 'w' }, sample: { demo: { save: { on: true } } }, arrival: { from: 'demo', nation: 1 }, joinDraft: { faction: 1 } }));
+  assert.doesNotMatch(demo, /data-guest-entry/);
+});
+
+test('guestJoin: open (once wired) enables "Join <nation>"; a nation not the demo\'s, or none, changes the welcome; the cap says come back tomorrow', () => {
+  setLang('en');
+  const pick = { faction: 2, name: 'Cinder' };
+  const open = String(guestJoin({}, { show: true, nation: 2, open: true, asking: false, why: null, walletShown: false }, pick));
+  assert.match(open, /data-guest-entry="open"/);
+  assert.doesNotMatch(open, /data-act="guest-join" disabled/);
+  assert.match(open, /No sign-up, nothing to install/);
+  assert.match(String(guestJoin({}, { show: true, nation: 2, open: true }, pick, true)), /data-act="guest-join" disabled/, 'busy');
+  assert.match(String(guestJoin({}, { show: true, nation: 2, open: true }, null)), /data-act="guest-join" disabled/, 'no nation picked');
+  assert.match(String(guestJoin({}, { show: true, nation: 4, open: false, why: 'NotYet' }, pick)), /<p class="nc-guest-hi">Welcome from the demo\.<\/p>/, 'another nation picked: no "as in the demo"');
+  assert.match(String(guestJoin({}, { show: true, nation: 4, open: false, why: 'NotYet' }, null)), /Welcome from the demo\. Choose a banner\./);
+  assert.match(String(guestJoin({}, { show: true, nation: 2, open: false, why: '"><img src=x onerror=alert(1)>' }, pick)), /data-guest-why="&quot;&gt;&lt;img/, 'escaped, whatever the code');
+  assert.match(String(guestJoin({}, { show: true, nation: 2, open: false, why: 'SponsorCapReached' }, pick)), /come back tomorrow/);
+  assert.match(String(guestJoin({}, { show: true, nation: 2, asking: true }, pick)), /data-guest-entry="asking"/);
+  setLang('ja');
+});
+
+test('the title: the demo\'s "Join the real world" line under the one button, only when given', () => {
+  for (const l of ['ja', 'en']) {
+    setLang(l);
+    const href = RW.bridgeHref(LIVE, { nation: 0, lang: l });
+    const on = String(titleRender({ mode: 'play', real: href }));
+    assert.ok(on.includes(`<a class="intro-real" href="${href.replaceAll('&', '&amp;')}" data-real-world="title">`), 'the bridge address, escaped');
+    assert.match(on, l === 'en' ? /Join the real world/ : /本物の世界に参加する/);
+    assert.ok(on.indexOf('intro-go') < on.indexOf('intro-real'), 'under the one button');
+    assert.doesNotMatch(String(titleRender({ mode: 'play' })), /intro-real/);
+  }
+  setLang('ja');
+});
+
+test('the demo\'s three places: the title (app renderIntro), the tag\'s live link and the result screen use the bridge address', async () => {
+  const app = web('frontier/app.mjs');
+  assert.match(app, /title\.render\(\{ mode: FS\.mode, live: introLive\(\), stage, real: demoBridge\(\) \}\)/);
+  assert.match(app, /<a class="sample-live" href="\$\{demoBridge\(\) \?\? live\}"/);
+  assert.match(app, /FS\.mode = cfg\.mode;\n\s+takeArrival\(\);/, 'the arrival is read before anything renders');
+  assert.match(app, /e\.key === 'Enter' && e\.target\?\.closest\?\.\('\.intro-real'\)\) return;/, 'Enter on the link follows it');
+  const hud = await import('../demo/src/goalhud.mjs');
+  setLang('en');
+  const FS = { sample: { demo: { live: LIVE } }, citizen: { faction: 5 } };
+  assert.equal(hud.realHref(FS, 2), `${LIVE}#wylls-from=demo&nation=2&lang=en`, 'the result\'s player');
+  assert.equal(hud.realHref(FS), `${LIVE}#wylls-from=demo&nation=5&lang=en`, 'else the guest\'s citizen');
+  assert.equal(hud.realHref({ sample: { demo: { live: '' } } }), null, 'no --live-url: no button');
+  assert.equal(hud.realHref({ sample: { demo: { live: 'http://x.example/' } } }), null);
+  assert.equal(hud.realHref({ sample: {} }), null, 'not the demo');
+  const box = hud.realWorldHtml(hud.realHref(FS, 2));
+  assert.match(box, /<div class="dr-real" data-real-world="result"><p>The same six nations, shared with other rulers, in a world that never ends\.<\/p><button type="button" class="dr-real-go" data-real-href="https:\/\/play\.example\.org\/frontier\/frontier\/#wylls-from=demo&amp;nation=2&amp;lang=en">Join the real world<\/button><\/div>/);
+  // the press: the bridge address in this tab; nothing for any other press or a non-https address
+  const went = [], loc = { assign: u => went.push(u) };
+  const press = (href, inResult = true) => ({ prevented: false, preventDefault() { this.prevented = true; }, target: { closest: sel => (sel === '#demo-result [data-real-href]' && inResult ? { getAttribute: () => href } : null) } });
+  const ev = press(hud.realHref(FS, 2));
+  assert.equal(hud.realGo(ev, loc), true);
+  assert.deepEqual(went, [`${LIVE}#wylls-from=demo&nation=2&lang=en`]);
+  assert.equal(ev.prevented, true);
+  assert.equal(hud.realGo(press('javascript:alert(1)'), loc), false);
+  assert.equal(hud.realGo(press(LIVE, false), loc), false, 'not a press on the result screen\'s button');
+  assert.equal(went.length, 1);
+  assert.equal(hud.realWorldHtml(null), '');
+  setLang('ja');
+  assert.match(hud.realWorldHtml(hud.realHref(FS, 2)), /本物の世界に参加する/);
+  const src = demoSrc('src/goalhud.mjs');
+  assert.match(src, /<\/div>\$\{realWorldHtml\(realHref\(FS, m\.player\), t\)\}<\/div>`;/, 'after the result\'s two buttons');
+  assert.match(src, /b\.querySelectorAll\('button:not\(\[disabled\]\)'\)/, 'a button: in the result screen\'s Tab ring as it is');
+  assert.match(src, /doc\.addEventListener\('click', e => \{ realGo\(e\); \}\);/);
+});
+
+test('the words: EN for every new line; no crypto words for the guest, no "season", nobody called an AI', async () => {
+  const keys = ['本物の世界に参加する', '体験版からようこそ。体験版と同じ{0}を選んであります。ほかの旗を押せば変えられます。', '体験版からようこそ。旗を一つ選んでください。', '体験版からようこそ。', '準備なしで参加できるか確かめています…',
+    '登録もインストールもいりません。参加の手続きは運営が引き受けます。', '今日の分の、準備なしの参加はいっぱいになりました。明日また来てください。', '国を選ぶだけで始められます。最初の村の場所は自動で決まります。'];
+  // (the wallet's own fallback lines say "wallet": they stand only after the guest asks for one, or say that they can)
+  const fallback = ['準備なしの参加は、まだ開いていません。開くまでは、ウォレットを使って参加できます。', '代わりにウォレットで参加する', 'ウォレットで参加する：'];
+  for (const k of [...keys, ...fallback]) assert.ok(typeof EN[k] === 'string' && EN[k].length, `EN for ${k}`);
+  const hud = await import('../demo/src/goalhud.mjs');
+  setLang('en'); const en = hud.realWorldHtml('https://x.example/');
+  setLang('ja'); const ja = hud.realWorldHtml('https://x.example/');
+  const guestJa = [...keys, ja].join(' '), guestEn = [...keys.map(k => EN[k]), en].join(' ');
+  assert.doesNotMatch(guestEn, /\b(season|AI|wallet|crypto|token|SOL|NFT|chain|devnet|blockchain)\b|\bsign(?!-up)(ed|ing)?\b/i);
+  assert.doesNotMatch(guestJa, /ウォレット|シーズン|季|AI|ＡＩ|暗号|トークン|チェーン|SOL|NFT|署名|devnet/);
+  assert.doesNotMatch([...fallback.map(k => EN[k])].join(' '), /\b(season|AI|crypto|token|SOL|devnet)\b/i);
+});
+
+test('the page code: arrival → language and nation; the wallet one press away; no network ask while the walletless Join is not wired', async () => {
+  const app = web('frontier/app.mjs');
+  assert.match(app, /'guest-wallet': \(\) => \{ FS\.guestWallet = true; invalidate\('panel'\); \},/);
+  assert.match(app, /if \(GUEST_JOIN_READY && FS\.sponsor === undefined && !FS\.wallet\) \{/);
+  assert.match(app, /ACTIONS\['pick-faction'\]\?\.\(\{ f: String\(n\) \}\)/, 'the controller\'s own pick: the land is read as for a press');
+  const { takeArrival, demoBridge } = await import('../../permutation-server/web/frontier/app.mjs');
+  const { FS } = await import('../../permutation-server/web/frontier/fstate.mjs');
+  const { lang } = await import('../../permutation-server/web/lang.mjs');
+  setLang('ja');
+  const replaced = [];
+  const hist = { state: { s: 1 }, replaceState: (st, _t, url) => replaced.push([st, url]) };
+  const a = takeArrival({ hash: '#wylls-from=demo&nation=3&lang=en', href: `${LIVE}?x=1#wylls-from=demo&nation=3&lang=en` }, hist);
+  assert.deepEqual(a, { from: 'demo', nation: 3, lang: 'en' });
+  assert.deepEqual(FS.arrival, a);
+  assert.equal(lang(), 'en', 'the demo\'s language');
+  assert.deepEqual(replaced, [[{ s: 1 }, `${LIVE}?x=1`]], 'the fragment leaves the address bar');
+  delete FS.arrival;
+  assert.equal(takeArrival({ hash: '#owner=abc', href: `${LIVE}#owner=abc` }, hist), null, 'another fragment is left alone');
+  assert.equal(replaced.length, 1);
+  assert.equal(FS.arrival, undefined);
+  assert.equal(demoBridge({ sample: { demo: { live: LIVE } }, joinDraft: { faction: 4 } }), `${LIVE}#wylls-from=demo&nation=4&lang=en`);
+  assert.equal(demoBridge({ sample: null }), null);
+  setLang('ja');
+});
