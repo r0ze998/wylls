@@ -27,6 +27,11 @@
 // the keys in plaintext, so it is refused at start (http stays fine on 127.0.0.1 / localhost / [::1]).
 //   WYLLS_MCP_PUBLIC_TRUST_PROXY=1            the client address is the right-most X-Forwarded-For entry. Off
 //   WYLLS_MCP_PUBLIC_ORIGINS=https://a,…      browser Origins not refused 403 besides the public origin (no CORS headers are sent: PUBLIC-EXPOSURE §5)
+// (mcp-devnet) The world pin: the server starts only when the herald's world record (/h/season) carries these values,
+// and every tool answers WrongWorld while it does not (a swapped herald). Any of the three may be set; unset = not pinned.
+//   WYLLS_MCP_PUBLIC_EXPECT_PROGRAM=<base58>  the program id (devnet World 3: GGFRJr9dwzq5g4Dj4w1gN9DdSwhVz1McfUGtekiECMrr)
+//   WYLLS_MCP_PUBLIC_EXPECT_CLUSTER=devnet    the record's cluster name
+//   WYLLS_MCP_PUBLIC_EXPECT_WORLD=3           the record's world id (the "season" field)
 import { mcpSettings } from './mcp-settings.mjs';
 import { parseRate } from '../src/rate-limit.mjs';
 import { PUBLIC_DEFAULTS } from '../src/public-mcp.mjs';
@@ -89,5 +94,23 @@ export function publicSettings(env = {}) {
     try { u = new URL(o); } catch { /* refused below */ }
     if (!u || !['http:', 'https:'].includes(u.protocol) || u.origin !== o) return { error: 'WYLLS_MCP_PUBLIC_ORIGINS: comma-separated origins (scheme://host[:port], no path)' };
   }
+  out.expect = null;
+  const ex = {};
+  if (given('WYLLS_MCP_PUBLIC_EXPECT_PROGRAM')) {
+    const v = String(env.WYLLS_MCP_PUBLIC_EXPECT_PROGRAM);
+    if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(v)) return { error: 'WYLLS_MCP_PUBLIC_EXPECT_PROGRAM: a base58 program id (32–44 characters)' };
+    ex.programId = v;
+  }
+  if (given('WYLLS_MCP_PUBLIC_EXPECT_CLUSTER')) {
+    const v = String(env.WYLLS_MCP_PUBLIC_EXPECT_CLUSTER);
+    if (!/^[a-z][a-z0-9-]{0,31}$/.test(v)) return { error: 'WYLLS_MCP_PUBLIC_EXPECT_CLUSTER: a cluster name such as devnet (lower case letters, digits, -)' };
+    ex.cluster = v;
+  }
+  if (given('WYLLS_MCP_PUBLIC_EXPECT_WORLD')) {
+    const v = String(env.WYLLS_MCP_PUBLIC_EXPECT_WORLD);
+    if (!/^\d{1,19}$/.test(v)) return { error: 'WYLLS_MCP_PUBLIC_EXPECT_WORLD: the world id, a whole number' };
+    ex.season = String(BigInt(v));
+  }
+  if (Object.keys(ex).length) out.expect = ex;
   return out;
 }

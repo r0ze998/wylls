@@ -1,0 +1,22 @@
+# (mcp-devnet) cloudflared NAMED tunnel for the devnet public MCP server ONLY (owner OK r0ze 2026-12-07 18:55: a named
+# tunnel is allowed for this server and nothing else). It exposes exactly one path, /public/mcp, of one loopback port;
+# every other path answers 404 at Cloudflare's edge and never reaches this Mac. The herald keeps its own quick tunnel
+# (~/wylls-devnet-run/run-tunnel.sh); this file does not touch it.
+#
+# One-time setup on the operator's Cloudflare account (needs r0ze's login and a domain on that account; DEVNET-RUNBOOK.md §3):
+#   cloudflared tunnel login                                   # browser login → ~/.cloudflared/cert.pem
+#   cloudflared tunnel create wylls-devnet-mcp                 # → ~/.cloudflared/<TUNNEL-UUID>.json (a credential: never commit/print)
+#   cloudflared tunnel route dns wylls-devnet-mcp mcp.<your domain>
+# Then copy this file outside the repository, fill the three CHANGE-ME values and run deploy/devnet/run-devnet-mcp-tunnel.sh named <file>.
+tunnel: CHANGE-ME-TUNNEL-UUID
+credentials-file: /Users/CHANGE-ME/.cloudflared/CHANGE-ME-TUNNEL-UUID.json
+no-autoupdate: true
+ingress:
+  - hostname: mcp.CHANGE-ME.example
+    path: ^/public/mcp$
+    service: http://127.0.0.1:41146
+    originRequest:
+      connectTimeout: 10s
+      # the server checks Host against WYLLS_MCP_PUBLIC_ORIGIN's host; cloudflared forwards the public Host as is
+      httpHostHeader: mcp.CHANGE-ME.example
+  - service: http_status:404
