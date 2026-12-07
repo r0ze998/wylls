@@ -20,18 +20,12 @@
 // A departure is its origin and nothing more here too: no line, no heading (the badge is the page's own "departed"
 // flag, the one its tooltips use). Sizes are in screen px, so a mark is as large on any zoom.
 //
-// The nations' borders (2026-11-24: until then every nation's land had the same rim, and whom the viewer's nation
-// is at war with was said in a list of the village's screen alone):
-//   at both               round the land of each other nation, just inside its rim, lines about that nation and the
-//                         viewer's: war a line with teeth, passage a dotted line, alliance a plain line. Two lines —
-//                         the outer in that nation's colour: what it has declared of the viewer's nation; the inner
-//                         in the colour of the viewer's nation: what the viewer's has declared of it —, but where
-//                         each lets the other pass, one dotted line; and from so far off that two lines could not be
-//                         told apart, one line of the harsher stance (living/borders.mjs: which lines, where, and
-//                         what the zoom leaves of them). Made of two public records — who holds each Province's
-//                         keep, the nations' table — and of nothing the viewer's survey says. On the ground, under
-//                         every other far mark, with the map's lens of the realms alone (living/index.mjs). What
-//                         the lines mean is said in words at the middle distance: below.
+// (No border is drawn here. From 2026-11-24 to 2026-12-07 a line round each other nation's land told what the
+// nations' table says of it and of the viewer's nation — war, passage, alliance —, with words saying what the lines
+// meant. The owner's answer to the far view's proposal of 2026-12-07 (FARVIEW-2.ja.md, option A) took them out of
+// the far views: the table is another record than the one the map's own marks of a relation are made of, says
+// another thing — whether a palisade lets a host through, whether a tower watches it —, and was on no page anyone
+// plays. How another nation stands to the viewer's is said by the map's own mark, on its flags: below.)
 //
 // The armies (2026-11-24: until then every host was gone the moment the viewer stepped back past the tile view, the
 // viewer's own among them, and its own march with them):
@@ -45,36 +39,42 @@
 //                         from the other hosts of their nation, with a gold rim, and the brass pip when one can be
 //                         given an order this turn; one that is forming, or has arrived and waits, has a dashed
 //                         rim; no bar is drawn where no record says the stamina; and a tile's row of flags that
-//                         would lie on another tile's hangs a row lower or higher, tied to its tile (the map's own
-//                         are never moved). Which hosts, in what order, in which row: living/farflags.mjs. On the
-//                         label canvas, upright
-//   the world chart       the same hosts as small pennons (no number; none for one that is forming)
+//                         would lie on another tile's — or on a battle's trace, a departure's badge or an opened
+//                         seal of the ground (`flagBlocks`, 2026-12-07) — hangs a row lower or higher, tied to its
+//                         tile (the map's own are never moved). Another nation's flag carries the map's own mark of how that nation
+//                         stands to the viewer's — an ally's linked rings, a foe's crossed swords: map/relation.mjs,
+//                         the mark the map's own pill of a host carries near, of the same public record (a
+//                         Province's relations) —, in a pocket at its left: the flag is that much wider, its figures
+//                         where they were (2026-12-07, FARVIEW-2.ja.md option A: until then the far flags told the
+//                         nations by colour alone, which the map's own marks of a relation were made not to). None on
+//                         a host of no nation, none for a viewer of no nation. Which hosts, in what order, which
+//                         carry a mark, where they sit, in which row: living/farflags.mjs. On the label canvas,
+//                         upright. While the map's lens of the armies is open — it counts every nation's hosts by
+//                         Province itself — another's hosts have no flag here; the viewer's own keep theirs
+//   the world chart       the same hosts as small pennons (no number, no mark; none for one that is forming)
 // A host is in the cast only if it is the viewer's own or stands on a tile the viewer sees (living/actors.mjs): no
 // flag here is made of a count.
 //
 // The traces of battles (2026-11-24: until then a fight that was decided left nothing on the far views — the map's
 // own mark there is one disc at a Province's middle while a clash is due in it, whichever tile it is on):
-//   at both               on the tile a fight was decided on, two crossed blades in ink on the ground — in gold over
-//                         ink where a host of the viewer's own fought, or on the viewer's own village —, paler with
-//                         each turn since, gone after three (on the world chart a small cross, beside where a pennon
-//                         stands). Which tiles, whose to see and for how long is the memory's to say (living/
-//                         traces.mjs): a tile the viewer saw when the page first held the clash's record, the
-//                         viewer's own village, a tile the viewer's own host fought on. Nothing of who fought is
-//                         drawn.
+//   at both               on the tile a fight was decided on, a burst of ink on the ground — of gold rimmed in ink
+//                         where a host of the viewer's own fought, or on the viewer's own village —, paler with each
+//                         turn since, gone after three (on the world chart smaller, beside where a pennon stands).
+//                         Which tiles, whose to see and for how long is the memory's to say (living/traces.mjs): the
+//                         viewer's own village, a tile the viewer's own host fought on — those always —, and a tile
+//                         the viewer saw when the page first held the clash's record, while the viewer sees it NOW
+//                         (living/facts.mjs hands the memory that rule). Nothing of who fought is drawn.
+//                         (Until 2026-12-07 two crossed blades: the map's own marks have crossed swords for a foe,
+//                         for an attack and on a host's flag — a fourth pair on the ground was the same shape for
+//                         another thing, hard to tell apart this small. FARVIEW-2.ja.md 6-4, the shape B.)
 //
 // The words (2026-11-24: until then the middle distance said one thing in words, the turn the viewer's own march
-// arrives in; what a border's lines mean was said nowhere on the map):
-//   the middle distance   a land's border in words, once a land in the picture, under the middle of the Province of
-//                         it that is nearest the picture's middle: whose land, and what that nation and the viewer's
-//                         have declared of each other — one line where both have declared the same, two where they
-//                         differ (both or neither), each marked in the bright colour of the nation whose stance it
-//                         says: the hue of that nation's line on the ground, which is drawn in its dark shade
-//                         (living/farwords.mjs). Quieter where each lets the other pass. Only of a border this
-//                         picture has drawn. Over another nation's departure, the tile view's own line of it (who,
-//                         how many, the turn it arrives in, that where it goes is sealed) — of the three nearest the
-//                         picture's middle among those in the picture. Over a caravan of the viewer's own that is
-//                         in the picture, the tile view's line of it (what it carries, where to, the turn it
-//                         arrives in).
+// arrives in):
+//   the middle distance   over another nation's departure, the tile view's own line of it (who, how many, the turn
+//                         it arrives in, that where it goes is sealed) — of the three nearest the picture's middle
+//                         among those in the picture. Over a caravan of the viewer's own that is in the picture, the
+//                         tile view's line of it (what it carries, where to, the turn it arrives in). (A border's
+//                         lines were said in words here too, until the borders were taken out: above.)
 //   the world chart       no words.
 // Every line but the march's own YIELDS: it is laid only where a place near enough is free of what the frame's label
 // pass knows — the labels the map places through it (a village's plate), the flags, the HUD —, of what the ground
@@ -83,26 +83,24 @@
 // told, a line may still lie on: the map's own pictures on the ground, and the words the map writes without its
 // pass (a nation's name, a pin, a provisional village's tag). No word is new: each is a sentence or a name the page
 // already says. And none is of anything the cast does not hold: a seal is in the cast only where the viewer sees
-// the tile it left (living/actors.mjs), a border is public.
-import { L } from '../../lang.mjs';
+// the tile it left (living/actors.mjs).
 import { RADIUS, project } from '../../map.mjs';
-import { FACTION_COLORS, factionName } from '../fi18n.mjs';
+import { FACTION_COLORS } from '../fi18n.mjs';
 import { smoothPath, tracePath } from '../fx/draw.mjs';
 import { YOURS } from '../map/chart.mjs';
 import { marchTagText, paintActPip, paintBellTag } from '../map/hostmarks.mjs';
 import { placePoint } from '../map/opening.mjs';
+import { paintRelationBadge, relationOf } from '../map/relation.mjs';
 import { paintS1Marks } from '../map/s1marks.mjs';
 import { loadOf, paintCartArt } from '../map/structures.mjs';
 import { standing, upright } from '../map/tilt.mjs';
 import { NATION_ON } from '../palette.mjs';
 import { paintBadge } from '../people/activity.mjs';
 import { FACTION_FILL, FACTION_DARK } from '../people/avatar.mjs';
-import { BORDER, depthOf, dotGapAt, insetLoop, landLoops, linesOf, onBoard, teethAt, teethOf, twoFit } from './borders.mjs';
 import { pointOn, routePoints } from './carts.mjs';
-import { FLAG, FLAG_ROWS, flagTroops, flagsOf, hangFlags, staminaColour } from './farflags.mjs';
-import { borderLines, provincesOf, wordSpots } from './farwords.mjs';
+import { FLAG, FLAG_MARK, FLAG_ROWS, flagTroops, flagWidth, flagsOf, hangFlags, staminaColour } from './farflags.mjs';
 import { SEAL_TAGS, cartText, marchPoint, sealText } from './paint.mjs';
-import { paintSeal } from './seal.mjs';
+import { isNation, paintSeal } from './seal.mjs';
 
 const TAU = Math.PI * 2;
 export { FLAG, FLAG_ROWS };
@@ -116,36 +114,40 @@ export const AFAR = Object.freeze({ cart: 30, badge: 9, forge: 4.2, bead: 3.4, s
 /**
  * A battle's trace from afar, screen px: its half-size at the middle distance (`r`) and on the world chart
  * (`rWorld`); how far over its tile's middle it lies (`up`, `upWorld`: a host's flag hangs under the middle) and how
- * far to the left of it on the world chart (`leftWorld`: a pennon's pole stands on the middle); the widths of its
- * strokes — the pale halo, the ink, the ink under the viewer's own gold, that gold — at the two distances; and how
- * it pales with each turn of its age (`fade`: the first turn, the second, the third).
+ * far to the left of it on the world chart (`leftWorld`: a pennon's pole stands on the middle); the widths of the
+ * pale halo round its burst — of another's fight (`halo`), of the viewer's own (`haloOwn`: round more, for the gold
+ * is lighter than the ink) — and of the ink round the viewer's own gold (`rim`), at the two distances; and how it
+ * pales with each turn of its age (`fade`: the first turn, the second, the third).
  * (The first numbers — half-size 7, the third turn at 0.46 of the first — were seen on the sample world's page: in
- * its third turn the viewer's own trace was all but lost on brown land beside its village's ring. Hence these.)
+ * its third turn the viewer's own trace was all but lost on brown land beside its village's ring. Hence these. The
+ * burst's widths at the middle distance are the proposal's picture's, which the owner was shown on 2026-12-07:
+ * FARVIEW-2.ja.md, shots/farview2/mock-trace-shapes.svg; on the world chart they are four fifths of those, as the
+ * blades' were.)
  */
 export const TRACE = Object.freeze({ r: 8, rWorld: 4.4, up: 8, upWorld: 3, leftWorld: 6.5,
-  halo: Object.freeze([5, 3.8]), ink: Object.freeze([2, 1.6]), under: Object.freeze([3.2, 2.6]), gold: Object.freeze([1.5, 1.2]), fade: Object.freeze([1, 0.8, 0.6]) });
-const TRACE_HALO = 'rgba(250,246,232,.8)', TRACE_INK = 'rgba(20,14,6,.92)';
+  halo: Object.freeze([3.6, 2.9]), haloOwn: Object.freeze([4.4, 3.5]), rim: Object.freeze([1.3, 1.05]), fade: Object.freeze([1, 0.8, 0.6]) });
+/**
+ * The burst's outline at half-size 8 (`TRACE.r`): eight points, their lengths a little uneven so that it is ink
+ * that struck and not a star, between eight hollows a third of the way out — clockwise from the top. Of the same
+ * picture as the widths above.
+ */
+export const BURST = Object.freeze([[0, -8], [1.15, -2.77], [4.53, -4.53], [2.77, -1.15], [7.8, 0], [2.77, 1.15], [4.24, 4.24], [1.15, 2.77],
+  [0, 8], [-1.15, 2.77], [-4.38, 4.38], [-2.77, 1.15], [-7.6, 0], [-2.77, -1.15], [-4.31, -4.31], [-1.15, -2.77]].map(p => Object.freeze(p)));
+const TRACE_HALO = 'rgba(250,246,232,.85)', TRACE_INK = 'rgba(20,14,6,.88)', TRACE_RIM = 'rgba(20,14,6,.92)';
 /**
  * The far words, screen px: their size (the march's own line has it too); how far a line that yields may stand from
- * where it is asked (`reach`: as a line of the tile view that yields, living/index.mjs YIELD_REACH); a land's words —
- * how far under the middle of a Province they are asked (`under`: what the map draws ON that middle, and on the
- * tiles beside it, stays in sight — a keep drawn at the middle distance reaches some 20 px under the middle of its
- * tile: at 14 the plate lay on the foot of a keep, seen on the sample world's page), the room between its two lines
- * (`stack`), how far inside the picture's sides that middle must lie (`margin`) and how many of the land's Provinces
- * are tried (`tries`), and how clear they are written where the two nations let each other pass (`quiet`: the
- * quiet case of the borders, one dotted line; war and alliance are written whole) —; and how far over a departure's
- * badge (`seal`) and over a cart (`cart`) its line is asked.
+ * where it is asked (`reach`: as a line of the tile view that yields, living/index.mjs YIELD_REACH); and how far over
+ * a departure's badge (`seal`) and over a cart (`cart`) its line is asked. (A land's words had five numbers of their
+ * own here until the borders were taken out, 2026-12-07.)
  * (No far line is tied to what it names by a thin line, as a line of the tile view that stands away is: none stands
  * farther than `reach` from where it is asked — and what makes a line stand aside is most often another line of
  * the same place, which a tie would cross. A first version tied them. On the sample world's page two hosts had left
  * one tile and their lines stood one over the other: by that version's rule the tie of the upper ran through the
  * lower — worked out from the code then; the picture of that moment was too small to show it.)
  */
-export const FAR_WORDS = Object.freeze({ size: 11.5, reach: 34, under: 22, stack: 3, margin: 80, tries: 3, quiet: 0.78, seal: 13, cart: 22 });
+export const FAR_WORDS = Object.freeze({ size: 11.5, reach: 34, seal: 13, cart: 22 });
 /** The face of a tag's words, as the map's tag painter sets it (map/hostmarks.mjs paintBellTag; a test holds the two together as text): a plate is measured with it before it is asked a place. */
 const WORD_FACE = '"Hiragino Mincho ProN", "Yu Mincho", "YuMincho", "Noto Serif JP", "Noto Serif CJK JP", Georgia, "Times New Roman", serif';
-/** The page's translator, for the lines made in living/farwords.mjs. */
-const SAY = Object.freeze({ L });
 
 /** A caravan's road and where its cart is, world px: `{pts, at}` (the tiles' middles: from afar a village's gate is the village). */
 const roadOf = a => { const pts = routePoints(a.hexes); return { pts, at: pointOn(pts, a) }; };
@@ -170,16 +172,23 @@ export function shareOn(path, at) {
  * takes `{id, part: 'far:…'}` of each mark. `flags`: this picture's hosts get their flags (`paintFarFlags`, laid
  * later on the canvas of the words — the caller says whether that step runs for this picture): the opened seal of a
  * host that has a flag is then left out, so that one host is not two marks on one tile; with no flags laid the
- * opened seal is its mark. `warn(e)`: told of a mark that could not be drawn (the others are drawn).
+ * opened seal is its mark. `lens`: the map's lens this picture is drawn with (`model.lens`) — with its lens of the
+ * armies ('war') another's host has no flag (`farFlags`), and so keeps its opened seal. `warn(e)`: told of a mark that
+ * could not be drawn (the others are drawn).
  * Returns how many marks of the cast were drawn.
  */
-export function paintAfar(ctx, st, cast, { marks = null, faction = null, standAt = () => null, drawn = null, flags = false, warn = null } = {}) {
+export function paintAfar(ctx, st, cast, { marks = null, faction = null, standAt = () => null, drawn = null, flags = false, lens = null, warn = null } = {}) {
   const z = st.zoom, px = 1 / z, mid = st.lod === 'province';
   let n = 0;
   const note = e => { try { warn?.(e); } catch { /* the caller's own note failed */ } };
-  const stand = (x, y, fn) => standing(ctx, standAt(x, y), x, y, fn);
+  // (the map's own painters drawn here — its S1 marks, the cart's art, the page's badges, the seal — are handed a
+  // canvas that dashes no line: they draw theirs whole, and dash what they dash themselves. This picture is drawn on
+  // the map's ground canvas after what the map draws there, and a dash that painter leaves is given back by every
+  // `restore` here. Until 2026-12-07 the cart's art was drawn in such a dash: the test of what a painter before left)
+  const clean = fn => { ctx.save(); try { ctx.setLineDash?.([]); return fn(); } finally { ctx.restore(); } };
+  const stand = (x, y, fn) => clean(() => standing(ctx, standAt(x, y), x, y, fn));
   // the S1 things the map draws near, at the middle distance too (its own painter, its own art)
-  if (mid && marks) { try { paintS1Marks(ctx, marks, { zoom: z, faction, stand }); } catch { /* a mark that cannot be drawn is left out */ } }
+  if (mid && marks) { try { clean(() => paintS1Marks(ctx, marks, { zoom: z, faction, stand })); } catch { /* a mark that cannot be drawn is left out */ } }
 
   // ---- caravans: the road, the turns along it, the cart (a bead on the world chart)
   for (const a of cast) {
@@ -219,8 +228,11 @@ export function paintAfar(ctx, st, cast, { marks = null, faction = null, standAt
     ctx.restore();
     if (mid) {
       // the cart itself, at a size that reads (never smaller than it stands on its tile)
+      // (a cart whose record names no nation of the six flies no nation's pennon, as near — living/paint.mjs: it is
+      // handed null, which map/structures.mjs paintCartArt draws in the colour of none. Until 2026-12-07 it was
+      // nation 0's here: a nation left out is nation 0 to that painter)
       const u = Math.max(RADIUS * 0.95 * 1.25, AFAR.cart * px);
-      stand(at.x, at.y, () => paintCartArt(ctx, at.x, at.y, u, { faction: a.faction ?? 0, own: a.own, load: loadOf(a.cargo), dir: at.dir }));
+      stand(at.x, at.y, () => paintCartArt(ctx, at.x, at.y, u, { faction: isNation(a.faction) ? a.faction : null, own: a.own, load: loadOf(a.cargo), dir: at.dir }));
     } else {
       ctx.save();
       ctx.fillStyle = 'rgba(20,14,6,.7)'; ctx.beginPath(); ctx.arc(at.x, at.y, (AFAR.bead + 1.2) * px, 0, TAU); ctx.fill();
@@ -307,9 +319,9 @@ export function paintAfar(ctx, st, cast, { marks = null, faction = null, standAt
   // (No pennon with a count of hosts stands in a province: living/facts.mjs says why. The armies from afar are the
   // hosts of the cast, each on its own tile: `paintFarFlags`, below.)
 
-  // ---- where a fight was decided (living/traces.mjs): two crossed blades on its tile, on the ground — pale under
-  // ink, the viewer's own fight in gold over ink —, paler with each turn of its age. At the middle distance each
-  // blade has its guard; on the world chart it is a small cross beside where a pennon stands
+  // ---- where a fight was decided (living/traces.mjs): a burst of ink on its tile, on the ground — on a pale halo; the
+  // viewer's own fight of gold rimmed in ink —, paler with each turn of its age; on the world chart smaller, beside
+  // where a pennon stands
   // (a trace that cannot be drawn is left out and told of — `warn` —: the marks after it are drawn all the same)
   for (const a of cast) {
     if (a.kind !== 'trace') continue;
@@ -317,24 +329,15 @@ export function paintAfar(ctx, st, cast, { marks = null, faction = null, standAt
       const p = placePoint(a.place);
       if (!p) continue;
       const i = mid ? 0 : 1, r = (mid ? TRACE.r : TRACE.rWorld) * px, x = p.x - (mid ? 0 : TRACE.leftWorld * px), y = p.y - (mid ? TRACE.up : TRACE.upWorld) * px;
-      const age = Number.isInteger(a.age) && a.age > 0 ? a.age : 0;
-      const blades = () => {
-        ctx.beginPath();
-        for (const s of [-1, 1]) {
-          // a blade from its hilt (low, on side s) to its point (high, on the other side); its guard across it, a
-          // third of the way up
-          const hx = x + s * r * 0.74, hy = y + r * 0.74, tx = x - s * r * 0.74, ty = y - r * 0.74;
-          ctx.moveTo(hx, hy); ctx.lineTo(tx, ty);
-          if (mid) { const gx = hx + (tx - hx) * 0.3, gy = hy + (ty - hy) * 0.3, nx = -Math.SQRT1_2 * r * 0.3, ny = s * Math.SQRT1_2 * r * 0.3; ctx.moveTo(gx - nx, gy - ny); ctx.lineTo(gx + nx, gy + ny); }
-        }
-      };
+      const age = Number.isInteger(a.age) && a.age > 0 ? a.age : 0, s = r / TRACE.r;
+      const burst = () => { ctx.beginPath(); BURST.forEach(([bx, by], j) => (j ? ctx.lineTo(x + bx * s, y + by * s) : ctx.moveTo(x + bx * s, y + by * s))); ctx.closePath(); };
       ctx.save();
       try {
         ctx.globalAlpha *= TRACE.fade[Math.min(age, TRACE.fade.length - 1)];
         ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.setLineDash?.([]);
-        blades(); ctx.strokeStyle = TRACE_HALO; ctx.lineWidth = TRACE.halo[i] * px; ctx.stroke();
-        blades(); ctx.strokeStyle = TRACE_INK; ctx.lineWidth = (a.own ? TRACE.under[i] : TRACE.ink[i]) * px; ctx.stroke();
-        if (a.own) { blades(); ctx.strokeStyle = YOURS.gold; ctx.lineWidth = TRACE.gold[i] * px; ctx.stroke(); }
+        burst(); ctx.strokeStyle = TRACE_HALO; ctx.lineWidth = (a.own ? TRACE.haloOwn[i] : TRACE.halo[i]) * px; ctx.stroke();
+        if (a.own) { burst(); ctx.fillStyle = YOURS.gold; ctx.fill(); ctx.strokeStyle = TRACE_RIM; ctx.lineWidth = TRACE.rim[i] * px; ctx.stroke(); }
+        else { burst(); ctx.fillStyle = TRACE_INK; ctx.fill(); }
       } finally { ctx.restore(); }
       drawn?.push({ id: a.id, part: 'far:trace', x, y, r, age, own: !!a.own, bell: a.bell });
       n++;
@@ -364,99 +367,55 @@ export function paintAfar(ctx, st, cast, { marks = null, faction = null, standAt
   // stands while this opened seal is still told for a while — living/facts.mjs LANDED_GRACE. Where this picture
   // gives that host a flag, the flag is its mark and the seal is left out: `flags`. Near, the map's own token of the
   // host does the same through the facts — `standing`.)
-  const flagged = flags ? new Set(farFlags(cast).filter(f => mid || f.state !== 'forming').flatMap(f => f.hosts)) : null;
+  const flagged = flags ? new Set(farFlags(cast, { lens }).filter(f => mid || f.state !== 'forming').flatMap(f => f.hosts)) : null;
   for (const a of cast) {
     if (a.kind !== 'landed' || flagged?.has(`host:${a.id.slice('landed:'.length)}`)) continue;
     const p = placePoint(a.place);
     if (!p) continue;
     const colour = FACTION_FILL[a.faction ?? 6] ?? '#8a8a80', rr = (mid ? AFAR.landed * 1.6 : AFAR.seal + 1.8) * px;
     ctx.save();
+    ctx.setLineDash?.([]);
     ctx.strokeStyle = 'rgba(20,14,6,.72)'; ctx.lineWidth = (mid ? 3.6 : 2.8) * px; ctx.beginPath(); ctx.arc(p.x, p.y, rr, 0, TAU); ctx.stroke();
     ctx.strokeStyle = colour; ctx.lineWidth = (mid ? 1.9 : 1.5) * px; ctx.beginPath(); ctx.arc(p.x, p.y, rr, 0, TAU); ctx.stroke();
     ctx.restore();
     // (the seal in its nation's own wax, as it lies near — living/seal.mjs —; at this size it carries no sigil)
-    if (mid) paintSeal(ctx, p.x, p.y, AFAR.landed * px, { faction: a.faction, split: 0.36, crest: false });
+    if (mid) clean(() => paintSeal(ctx, p.x, p.y, AFAR.landed * px, { faction: a.faction, split: 0.36, crest: false }));
     drawn?.push({ id: a.id, part: 'far:landed', x: p.x, y: p.y, wax: Number.isInteger(a.faction) ? a.faction : null });
     n++;
   }
   return n;
 }
 
-/** A border's line on the ground: the pale halo under a line, and the gap between two dots of a dotted line as a share of a tile's edge. */
-const BORDER_HALO = 'rgba(250,246,232,.74)';
 /**
- * Paint the nations' borders of the cast into `ctx` (the map's world space, on the ground, under every other far
- * mark): round the land of each other nation, just inside its rim, the lines living/borders.mjs gives — the outer in
- * that nation's colour (what it has declared of the viewer's nation), the inner in the colour of the viewer's nation
- * `faction` (what the viewer's has declared of it): war a line with teeth, passage a dotted line, alliance a plain
- * line; where each lets the other pass, one dotted line for both. `how`: 'two' — both lines always —, 'one' — a
- * single line of the harsher stance (the other ways to draw it). At a zoom at which two lines cannot be told apart
- * a border is that single line (living/borders.mjs twoFit). `drawn` takes `{id, part: 'far:border', nation, theirs,
- * ours, provinces, loops, lines: [{of, kind, by}]}` of each; `warn(e)` is told of a border that could not be drawn.
- * Made of the two public records the cast's `border` actors carry, and of nothing the viewer's survey says.
- * Returns how many borders were drawn.
+ * The hosts of the cast as the far views tell them — living/farflags.mjs `flagsOf`, each on the middle of its tile as
+ * the board has it. `lens`: the map's lens of the picture — with its lens of the armies ('war'), which counts every
+ * nation's hosts by Province itself (map/sprites.mjs paintWarLens), the viewer's own alone: two marks would tell
+ * another's hosts twice, in two ways. `viewer`, `relationsAt(p, q)`: the viewer's nation as the map's own marks of a
+ * relation take it, and a Province's public relations (living/facts.mjs `relations`) — each flag of another then
+ * carries the mark the map's own relation gives it there (map/relation.mjs relationOf); without them, none does.
  */
-export function paintBorders(ctx, st, cast, { faction = null, how = '', drawn = null, warn = null } = {}) {
-  const z = st.zoom, px = 1 / z, mid = st.lod === 'province';
-  let n = 0;
-  if (!(z > 0)) return 0;
-  // (what the zoom leaves of the lines' sizes: living/borders.mjs — the same for every border of this picture)
-  const fit = twoFit(z), teeth = teethAt(z, mid), gap = dotGapAt(z, mid);
-  for (const a of cast ?? []) {
-    if (a.kind !== 'border') continue;
-    try {
-      const loops = landLoops(a.land), lines = linesOf({ nation: a.faction, theirs: a.theirs, ours: a.ours }, faction, { how, fit });
-      if (!loops.length) continue;
-      ctx.save();
-      try {
-        // (round ends: a dot of a dotted line is a dash of no length with a round end — with a flat end there is no dot)
-        ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-        for (const line of lines) {
-          const colour = FACTION_DARK[line.by] ?? '#3a3a34', dots = line.kind === 'dots', deep = depthOf(line.inset, z);
-          for (const loop of loops) {
-            // (the line on the plane the board is drawn from, then as the board shows it)
-            const on = insetLoop(loop, deep), path = on.map(onBoard);
-            const trace = () => { ctx.beginPath(); path.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); ctx.closePath(); };
-            // (a dotted line: dots a share of a tile's edge apart, and never nearer than BORDER.gap on screen)
-            ctx.setLineDash?.(dots ? [0.01 * px, gap] : []);
-            ctx.strokeStyle = BORDER_HALO; ctx.lineWidth = (dots ? BORDER.dot + 1.8 : BORDER.halo) * px; trace(); ctx.stroke();
-            ctx.strokeStyle = colour; ctx.lineWidth = (dots ? BORDER.dot : BORDER.width) * px; trace(); ctx.stroke();
-            ctx.setLineDash?.([]);
-            if (line.kind === 'teeth') {
-              // the teeth: all of a loop's in one shape — their feet on the line, their points off it, made on the
-              // plane with the line (a tooth that points out of the land is no higher than its line is deep: its
-              // point stays inside the land's rim)
-              const h = line.out ? Math.min(BORDER.tooth * px, deep) : BORDER.tooth * px;
-              ctx.beginPath();
-              // (no tooth on a side shorter than half a tile's edge, one where two would be narrower than BORDER.foot on screen)
-              for (const tooth of teethOf(on, { per: teeth.per, every: teeth.every, h, out: line.out, short: RADIUS / 2, foot: BORDER.foot * px })) { const [f0, tip, f1] = tooth.map(onBoard); ctx.moveTo(f0.x, f0.y); ctx.lineTo(tip.x, tip.y); ctx.lineTo(f1.x, f1.y); ctx.closePath(); }
-              ctx.fillStyle = colour; ctx.fill();
-            }
-          }
-        }
-      } finally { ctx.restore(); }
-      drawn?.push({ id: a.id, part: 'far:border', nation: a.faction, theirs: a.theirs, ours: a.ours, provinces: a.land.length, loops: loops.length, lines: lines.map(l => ({ of: l.of, kind: l.kind, by: l.by })) });
-      n++;
-    } catch (e) { try { warn?.(e); } catch { /* the caller's own note failed */ } }
-  }
-  return n;
+export function farFlags(cast, { lens = null, viewer = null, relationsAt = null } = {}) {
+  const shown = lens === 'war' ? (cast ?? []).filter(a => a?.own) : cast;
+  const relation = typeof relationsAt === 'function' ? f => relationOf(viewer, f.faction, relationsAt(f.at.p, f.at.q)) : null;
+  return flagsOf(shown, placePoint, { relationOf: relation });
 }
-
-/** The hosts of the cast as the far views tell them — living/farflags.mjs `flagsOf`, each on the middle of its tile as the board has it. */
-export const farFlags = cast => flagsOf(cast, placePoint);
 
 /**
  * Paint the hosts of the cast from afar into `g` — the map's upright label canvas, in the map's world space, armed
  * upright (map/tilt.mjs) —: at the middle distance each as a flag in the form of the map's own of the tile view, on
- * its tile (living/farflags.mjs: which hosts, their order, the row a tile's flags hang in); on the world chart as a
- * small pennon. `pass`: the frame's label pass (map/labelpass.mjs): a flag's box is taken in it, so that no line of
- * the cast is laid over a flag. `drawn` takes `{id, part: 'far:host', …}` of each. Returns how many.
+ * its tile (living/farflags.mjs: which hosts, their order, which carry a mark, where they sit, the row a tile's flags
+ * hang in), another nation's with the map's own mark of how it stands to the viewer's in a pocket at its left; on the
+ * world chart as a small pennon, with no mark. `viewer`, `relationsAt`, `lens`: as `farFlags` takes them. `pass`: the
+ * frame's label pass (map/labelpass.mjs): a flag's box is taken in it, so that no line of the cast is laid over a
+ * flag. `drawn`: what this picture's ground has had drawn of the cast (`paintAfar` fills it, before) — at the middle
+ * distance no row of flags hangs over a battle's trace, a departure or an opened seal among it (`flagBlocks`) —; it
+ * takes `{id, part: 'far:host', …}` of each flag. Returns how many.
  */
-export function paintFarFlags(g, cast, { zoom = 1, lod = 'province', drawn = null, pass = null } = {}) {
+export function paintFarFlags(g, cast, { zoom = 1, lod = 'province', drawn = null, pass = null, viewer = null, relationsAt = null, lens = null } = {}) {
   if (!g?.save || !(zoom > 0)) return 0;
   const k = 1 / zoom, mid = lod === 'province';
   let n = 0;
-  const flags = farFlags(cast), { drops, ties } = mid ? hangFlags(flags, k) : { drops: new Map(), ties: [] };
+  const flags = farFlags(cast, { lens, viewer, relationsAt }), { drops, ties } = mid ? hangFlags(flags, k, { blocks: flagBlocks(drawn, cast, zoom) }) : { drops: new Map(), ties: [] };
   // a row that hangs away from its tile is tied to it: a thin line from the tile's middle to the row's near edge,
   // and a dot on the tile (as a line of the cast that stands away from what it names, living/index.mjs)
   for (const t of ties) {
@@ -495,8 +454,10 @@ export function paintFarFlags(g, cast, { zoom = 1, lod = 'province', drawn = nul
       n++;
       continue;
     }
-    // the middle distance: the map's own flag (map/sprites.mjs `flags`), on the same tile and at the same size
-    const w = FLAG.w * k, h = FLAG.h * k, hung = drops.get(f.tile), x = f.x - w / 2 + f.i * (w + FLAG.gap * k), y = f.y + (hung?.y ?? FLAG.drop * k);
+    // the middle distance: the map's own flag (map/sprites.mjs `flags`), on the same tile and at the same size — `x`,
+    // `w` the whole flag, `body`, `wb` the map's own flag in it (another nation's has the pocket of its mark to the
+    // left of that: living/farflags.mjs seatsOf, FLAG_MARK)
+    const hung = drops.get(f.tile), x = f.x + f.left * k, body = f.x + f.body * k, w = flagWidth(f) * k, wb = FLAG.w * k, h = FLAG.h * k, y = f.y + (hung?.y ?? FLAG.drop * k);
     const text = `⚔${flagTroops(f.troops)}`, dashed = f.state !== null;
     // (its figures — and the dashed rim of one that is not the viewer's own — in the nation's own "on" colour, as the
     //  map's own flag writes them: ivory could not be read on a pale flag, least of all a near-white one. palette.mjs)
@@ -511,8 +472,11 @@ export function paintFarFlags(g, cast, { zoom = 1, lod = 'province', drawn = nul
       if (dashed) g.globalAlpha /= 0.78;
       // the viewer's own: a gold rim (gold is the viewer's own: UX brief §5.3); not standing yet: the rim dashed
       if (f.own || dashed) { if (dashed) g.setLineDash?.([3 * k, 2 * k]); g.strokeStyle = f.own ? gold : on; g.lineWidth = (f.own ? FLAG.rim : 1.2) * k; g.stroke(); g.setLineDash?.([]); }
+      // another nation's: the map's own mark of how it stands to the viewer's, in the pocket at its left — drawn
+      // whole on one that does not stand yet, as the map's own pill draws it (map/relation.mjs)
+      if (f.rel) paintRelationBadge(g, f.rel, x + FLAG_MARK.at * k, y + h / 2, FLAG_MARK.size * k, { k });
       g.fillStyle = on; g.font = `700 ${FLAG.font * k}px system-ui, sans-serif`;
-      g.fillText?.(text, x + w / 2 - (f.n > 1 ? 5 * k : 0), y + h / 2 + 0.5 * k);
+      g.fillText?.(text, body + wb / 2 - (f.n > 1 ? 5 * k : 0), y + h / 2 + 0.5 * k);
       // more than one host: their number in a small dot at the flag's corner
       if (f.n > 1) { g.fillStyle = '#1a1d22'; g.beginPath(); g.arc(x + w - 1 * k, y + 1 * k, 8 * k, 0, TAU); g.fill(); g.fillStyle = '#fffaf0'; g.fillText?.(String(f.n), x + w - 1 * k, y + 1.5 * k); }
       if (f.stamina !== null) {
@@ -527,7 +491,7 @@ export function paintFarFlags(g, cast, { zoom = 1, lod = 'province', drawn = nul
     const box = { x: x - FLAG.back * k, y: y - FLAG.back * k, w: w + 2 * FLAG.back * k, h: h + FLAG.foot * k };
     try { pass?.block?.(f.x, f.y, box); } catch { /* a pass that takes no boxes */ }
     drawn?.push({ id: f.id, part: 'far:host', form: 'flag', x, y, w, h, at: f.at, text, faction: f.faction, own: f.own, n: f.n, troops: f.troops, stamina: f.stamina, ready: f.own && f.ready && f.state === null, state: f.state, hosts: [...f.hosts],
-      ...(hung?.row ? { row: hung.row } : {}) });
+      rel: f.rel, ...(f.rel ? { body } : {}), ...(hung?.row ? { row: hung.row } : {}) });
     n++;
   }
   return n;
@@ -552,7 +516,7 @@ export function farMarkBoxes(drawn, zoom) {
     if (!Number.isFinite(d?.x) || !Number.isFinite(d?.y)) continue;
     if (d.part === 'far:seal') disc(d, d.part, d.x, d.y - RADIUS * 0.5, (AFAR.badge + 1) * k);
     else if (d.part === 'far:landed') disc(d, d.part, d.x, d.y, (AFAR.landed * 1.6 + 2) * k);
-    else if (d.part === 'far:trace') disc(d, d.part, d.x, d.y, (Number.isFinite(d.r) ? d.r : TRACE.r * k) + TRACE.halo[0] / 2 * k);
+    else if (d.part === 'far:trace') disc(d, d.part, d.x, d.y, (Number.isFinite(d.r) ? d.r : TRACE.r * k) + TRACE.haloOwn[0] / 2 * k);
     else if (d.part === 'far:build') disc(d, d.part, d.x, d.y, (AFAR.badge + 4 + 2) * k);
     else if (d.part === 'far:forge') disc(d, d.part, d.x, d.y, (AFAR.forge + 2) * k);
     else if (d.part === 'far:cart') {
@@ -567,6 +531,33 @@ export function farMarkBoxes(drawn, zoom) {
     }
   }
   return out;
+}
+
+/** The marks of the ground that no row of flags hangs over (`flagBlocks`): a battle's trace, another nation's departure, another's host that has arrived. */
+export const FLAG_KEEPS = Object.freeze(['far:trace', 'far:seal', 'far:landed']);
+/**
+ * The marks of a middle-distance picture's ground that no row of flags hangs over (living/farflags.mjs hangFlags,
+ * `blocks`), world px: of the marks `paintAfar` says it drew (`drawn`, as it fills it — before the flags are laid),
+ * a battle's trace, another nation's departure and the opened seal of another's host that has arrived — where a fight
+ * was decided, and what another nation did at a place, which nothing else on the picture tells there (the plan's
+ * acceptance 7 and 8) —, each in the box the far words keep clear of (`farMarkBoxes`), with the tile it marks
+ * ("p,q,tile", its actor's in `cast`; of a mark whose actor the cast does not hold, none — every row keeps clear of
+ * it): `[{id, part, tile, x, y, w, h}]`.
+ * The rest of what the ground shows is not kept clear of. A cart and the arrowhead of the viewer's own march move: a
+ * row that stepped aside for them would move with no fact moving. The ring at the end of the viewer's own road is said
+ * by that march's own line. A building's badge and the forge's point are the viewer's own village's life, which is
+ * the near view's to tell (the plan's principle 4: near, life; from afar, the war).
+ * (Until 2026-12-07 no row kept clear of any mark: on the sample world's page the viewer's own trace lay under the
+ * flag of a host on the tile above it.)
+ */
+export function flagBlocks(drawn, cast, zoom) {
+  const tiles = new Map();
+  for (const a of cast ?? []) {
+    const at = a?.place;
+    if (at && [at.p, at.q, at.tile].every(Number.isInteger)) tiles.set(a.id, `${at.p},${at.q},${at.tile}`);
+  }
+  return farMarkBoxes((drawn ?? []).filter(d => FLAG_KEEPS.includes(d?.part)), zoom)
+    .map(b => ({ id: b.id, part: b.part, tile: tiles.get(b.id) ?? null, x: b.x, y: b.y, w: b.w, h: b.h }));
 }
 
 /**
@@ -594,7 +585,8 @@ export function warningBoxes(threats, { zoom = 1, label = null, g = null } = {})
     let tw = 0;
     try {
       const text = typeof label === 'function' ? label(w) : null;
-      if (text && g?.measureText) { g.save?.(); g.font = `700 ${12 * k}px system-ui, sans-serif`; tw = g.measureText(text).width + 12 * k; g.restore?.(); }
+      // (the canvas is given back whatever its measure does — one that throws as well)
+      if (text && g?.measureText) { g.save?.(); try { g.font = `700 ${12 * k}px system-ui, sans-serif`; tw = g.measureText(text).width + 12 * k; } finally { g.restore?.(); } }
     } catch { tw = 0; }
     const half = Math.max(r, tw / 2);
     // (from the ring's top to the foot of its words — they hang 4 px under the dashed ring, 18 px high —; with no
@@ -616,36 +608,35 @@ export function warningBoxes(threats, { zoom = 1, label = null, g = null } = {})
  *     the `SEAL_TAGS` nearest the picture's middle among those whose badge is IN the picture (in the cast's order
  *     where the caller does not say `seen`);
  *   - a caravan of the viewer's own: the tile view's line of it (living/paint.mjs cartText) over its cart — where
- *     the cart is IN the picture (wherever it is, where the caller does not say `seen`);
- *   - a nation's border: living/farwords.mjs `borderLines`, under the middle of the Province of its land that is
- *     nearest the picture's middle (of the first `FAR_WORDS.tries` such, the first that has room) — all its lines or
- *     none. Only of a border this picture has drawn — `borders`: the ids of those (a Set) — and only where the
- *     caller says how the picture shows the world: `seen(x, y)` → where world point (x, y) is seen, px from the
- *     picture's corner; `size` `{w, h}`, the picture's, in the same px. `faction`: the viewer's nation. Where the
- *     two nations let each other pass the words are quieter (`FAR_WORDS.quiet`), as their one dotted line is.
+ *     the cart is IN the picture (wherever it is, where the caller does not say `seen`).
+ * How the picture shows the world is the caller's to say: `seen(x, y)` → where world point (x, y) is seen, px from
+ * the picture's corner; `size` `{w, h}`, the picture's, in the same px.
  * Every line but the march's yields: it is laid only where a place within `FAR_WORDS.reach` of where it is asked is
  * free of the labels the pass knows, of the HUD and of `marks` — boxes (`[{ax, ay, x, y, w, h}]`, world px) that
  * are taken in the pass before any line is laid: what the ground shows (`farMarkBoxes`), the map's own warnings
  * (`warningBoxes`) —, and is left out otherwise; so is one the picture would cut. "Within reach" is the pass's own
  * measure, as for every label of the map: how far it slides a plate in from the picture's side is not counted as
  * standing aside (the plate still stands over what it names). They are laid in the order above, so that what is
- * laid first has the room: a departure and a cart — what moves, and has its turn — before a land's words.
- * `drawn` takes `{id, part: 'far:tag', text}` of a march's, a departure's or a cart's line and `{id, part:
- * 'far:words', of, by, text}` of each line of a border. `warn(e)` is told of words that could not be laid (the
- * others are). Returns how many lines were laid.
+ * laid first has the room.
+ * `drawn` takes `{id, part: 'far:tag', text}` of each line. `warn(e)` is told of words that could not be laid (the
+ * others are). Returns how many lines were laid. (Until 2026-12-07 a nation's border was said in words here too, under
+ * the middle of a Province of its land: the borders were taken out of the far views — FARVIEW-2.ja.md, option A.)
  * (What the pass does not know, the words may still lie on: the map's own pictures on the ground — a village, a
  * keep, a storehouse —, and those of the map's own words it writes without its pass: a nation's name, a pin, the
  * tag of a provisional village.)
  */
-export function paintFarWords(g, cast, { zoom = 1, lod = 'province', drawn = null, pass = null, seen = null, size = null, faction = null, borders = null, marks = null, warn = null } = {}) {
+export function paintFarWords(g, cast, { zoom = 1, lod = 'province', drawn = null, pass = null, seen = null, size = null, marks = null, warn = null } = {}) {
   if (!g?.save || !(zoom > 0) || lod !== 'province') return 0;
   const k = 1 / zoom, sized = typeof seen === 'function' && size?.w > 0 && size?.h > 0;
   let n = 0;
   const note = e => { try { warn?.(e); } catch { /* the caller's own note failed */ } };
   // what the ground shows, and the map's warnings, keep their place: taken in the pass before any line is laid
   if (pass?.block) for (const b of marks ?? []) { try { if (b) pass.block(b.ax, b.ay, { x: b.x, y: b.y, w: b.w, h: b.h }); } catch (e) { note(e); } }
-  /** A plate's size, world px, as the map's tag painter makes it of this text. */
-  const plate = text => { g.save(); g.font = `600 ${FAR_WORDS.size * k}px ${WORD_FACE}`; const tw = (g.measureText?.(text)?.width ?? String(text).length * FAR_WORDS.size * k) + 22 * k; g.restore(); return { tw, th: (FAR_WORDS.size + 10) * k }; };
+  /** A plate's size, world px, as the map's tag painter makes it of this text (the canvas given back whatever its measure does). */
+  const plate = text => {
+    g.save();
+    try { g.font = `600 ${FAR_WORDS.size * k}px ${WORD_FACE}`; return { tw: (g.measureText?.(text)?.width ?? String(text).length * FAR_WORDS.size * k) + 22 * k, th: (FAR_WORDS.size + 10) * k }; } finally { g.restore(); }
+  };
   /**
    * Whether a plate that yields may stand: `box` (world px) about `anchor`, the point of the board it belongs to.
    * The frame's pass is asked, without taking the place; the answer — how far it is to be moved, world px — or null:
@@ -670,11 +661,11 @@ export function paintFarWords(g, cast, { zoom = 1, lod = 'province', drawn = nul
    * Lay a line that yields: `place` 'above' or 'below' (x, y) by `gap` screen px, as the map's tag painter places a
    * tag — where `room` says it may stand; else nothing is drawn. Returns the tag's box (world px), or null.
    */
-  const lay = (x, y, text, { place = 'above', gap = 8, anchor = { x, y }, accent = null } = {}) => {
+  const lay = (x, y, text, { place = 'above', gap = 8, anchor = { x, y } } = {}) => {
     if (!text) return null;
     const p = plate(text);
     if (!room(anchor, { x: x - p.tw / 2, y: place === 'below' ? y + gap * k : y - gap * k - p.th, w: p.tw, h: p.th })) return null;
-    return paintBellTag(g, x, y, text, { zoom, place, gap, anchor, pass, size: FAR_WORDS.size, ...(accent ? { accent } : {}) });
+    return paintBellTag(g, x, y, text, { zoom, place, gap, anchor, pass, size: FAR_WORDS.size });
   };
   /** Whether a mark is in the picture: the point of the board it stands on, as the picture shows it (`s`: what `seen` gave). */
   const inPicture = s => !!s && s.x >= 0 && s.y >= 0 && s.x <= size.w && s.y <= size.h;
@@ -692,7 +683,7 @@ export function paintFarWords(g, cast, { zoom = 1, lod = 'province', drawn = nul
   }
 
   // (what is laid first has the room: after the march's own line the lines of what moves and has its turn — a
-  // departure, a cart —, and the borders' words last: a land's words can stand under another of its Provinces)
+  // departure, then a cart)
   // ---- another nation's departure: the tile view's own line, over its badge — of the nearest to the picture's
   // middle, as near (living/paint.mjs tagsOf: SEAL_TAGS)
   const seals = [];
@@ -736,36 +727,6 @@ export function paintFarWords(g, cast, { zoom = 1, lod = 'province', drawn = nul
       if (!box) continue;
       drawn?.push({ id: a.id, part: 'far:tag', text });
       n++;
-    } catch (e) { note(e); }
-  }
-
-  // ---- the nations' borders: what the lines round a land mean, once a land in the picture
-  if (sized && borders?.size) for (const a of cast ?? []) {
-    if (a.kind !== 'border' || !borders.has(a.id)) continue;
-    try {
-      const lines = borderLines(SAY, { who: factionName(a.faction), nation: a.faction, viewer: faction, theirs: a.theirs, ours: a.ours });
-      if (!lines.length) continue;
-      // (the middles of the land's Provinces, where the picture shows them: the nearest to the picture's middle first)
-      const middles = provincesOf(a.land).map(pv => { const at = placePoint(pv), s = at ? seen(at.x, at.y) : null; return s ? { x: s.x, y: s.y, at } : null; });
-      // (where each lets the other pass — the quiet case, one dotted line on the ground — the words are quiet too:
-      // of four lands that all said the same in one weight, the one at war did not stand out)
-      const alpha = lines.length === 1 && a.theirs === 1 && a.ours === 1 ? FAR_WORDS.quiet : 1;
-      for (const spot of wordSpots(middles, { x: size.w / 2, y: size.h / 2, w: size.w, h: size.h }, FAR_WORDS.margin).slice(0, FAR_WORDS.tries)) {
-        const at = spot.at, plates = lines.map(line => plate(line.text));
-        // (all the lines of a border or none: they are asked a place as ONE block — its first line alone would say
-        // what one nation has declared and nothing of the other —; no room for the block: the next Province)
-        const wide = Math.max(...plates.map(p => p.tw)), high = plates.reduce((sum, p) => sum + p.th, 0) + FAR_WORDS.stack * k * (lines.length - 1);
-        const move = room(at, { x: at.x - wide / 2, y: at.y + FAR_WORDS.under * k, w: wide, h: high });
-        if (!move) continue;
-        let y = at.y + FAR_WORDS.under * k + move.dy;
-        for (const line of lines) {
-          const box = paintBellTag(g, at.x + move.dx, y, line.text, { zoom, place: 'below', gap: 0, anchor: at, pass, size: FAR_WORDS.size, alpha, ...(FACTION_COLORS[line.by] ? { accent: FACTION_COLORS[line.by] } : {}) });
-          if (!box) break;
-          drawn?.push({ id: a.id, part: 'far:words', of: line.of, by: line.by, text: line.text });
-          y = box.y + box.h + FAR_WORDS.stack * k; n++;
-        }
-        break;
-      }
     } catch (e) { note(e); }
   }
   return n;

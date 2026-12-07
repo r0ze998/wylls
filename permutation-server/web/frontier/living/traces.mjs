@@ -28,7 +28,8 @@
 //   whose to see   a tile of a clash is the viewer's to see when
 //                    - it was in the viewer's sight (survey level 3) at the first look at which the page held the
 //                      clash's record — judged ONCE: a tile that comes into sight after that does not get its
-//                      trace, and one that goes out of sight keeps it (it was seen) —, or
+//                      trace, and one that goes out of sight is still one that was seen (whether its trace is TOLD
+//                      while it is out of sight is the caller's to say: `offered`) —, or
 //                    - it is a village of the viewer's own: the page lists it as one at the look at which the clash
 //                      is judged, or at any look since — in or out of the turns its trace is told in —, and once it
 //                      was, it stays so. A village that FELL in that fight keeps its trace as the viewer's own
@@ -128,9 +129,13 @@ export function foughtTiles(inputs) {
   const byTile = new Map();
   for (const a of inputs?.arrivals ?? []) {
     if (!present(a) || !int(a.tile) || a.tile < 0 || a.tile >= TILES) continue;
-    const came = Number(a.troops), left = Number(a.troopsAfter), said = Number.isFinite(came) && Number.isFinite(left);
-    // (destroyed: it fought — unless it came with less than half a troop: the rules break such a host without a fight)
-    if (!(int(a.fate) && a.fate > 0 && (a.fate === DESTROYED ? !(said && came < HALF) : said && left < came))) continue;
+    const came = Number(a.troops), left = Number(a.troopsAfter);
+    // (destroyed: it fought — unless it came with less than half a troop: the rules break such a host without a fight,
+    // and what it came with says that alone, whatever the record says it left with. Not destroyed: it fought where it
+    // left with fewer troops than it came with. A number the record does not say — not a number — is never less than
+    // another, nor another than it: destroyed, it fought; else, it did not. Until 2026-12-07 a destroyed host that
+    // came with less than half a troop fought where the record did not say what it left with)
+    if (!(int(a.fate) && a.fate > 0 && (a.fate === DESTROYED ? !(came < HALF) : left < came))) continue;
     if (!byTile.has(a.tile)) byTile.set(a.tile, { tile: a.tile, fought: [] });
     byTile.get(a.tile).fought.push(String(a.hostId));
   }
@@ -161,8 +166,9 @@ export function foughtTiles(inputs) {
  *   ownTiles    the tiles of the viewer's own villages, `"p,q,tile"`
  *   ownLands    the Provinces a village, a host or a march's end of the viewer's own is in, `"p,q"`
  *   offered     (p, q, tile) → whether a fight of OTHERS on that tile may be told at this look, besides its having
- *               been seen when it was judged — or nothing: every such fight may. (The fog of war: no ghost is kept
- *               of what the viewer does not see now — living/facts.mjs. It is asked here, as the trace of a tile is
+ *               been seen when it was judged — or nothing: every such fight may. (No ghost is kept of what the
+ *               viewer does not see now: the page's facts offer another's fight only while its tile is in sight now,
+ *               and under the fog of war only while the fog offers it too — living/facts.mjs. It is asked here, as the trace of a tile is
  *               chosen, and not of the list this gives back: of two fights on one tile the newer is told, and a
  *               newer fight of others that may not be told now must not hide an older one that is the viewer's own.
  *               Only a plain yes offers; the viewer's own is never asked.)
@@ -336,6 +342,11 @@ export function createTraces({ turns = TRACE_TURNS } = {}) {
     /** How many clashes' records are waited for, and how many records are put away unjudged (a test reads them). */
     waiting: () => asked.size,
     kept: () => held.size,
+    /**
+     * How many clashes are remembered as judged (a test reads it: each is let go after the last turn its record could
+     * still be asked for — the memory of a page left open for a season does not grow with it).
+     */
+    remembered: () => judged.size,
     /** How many clashes the last look held back until the page's clock comes to the turn they were decided in. */
     ahead: () => ahead,
   };

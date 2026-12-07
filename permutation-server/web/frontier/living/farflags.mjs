@@ -1,8 +1,9 @@
 // The hosts of the cast as flags from afar (workstream 07, living/): WHICH hosts make a flag, in what order the flags
-// of one tile sit, and where a tile's row of flags hangs. No canvas and no page here: the painter is living/afar.mjs
+// of one tile sit, which carry the map's own mark of how their nation stands to the viewer's, where they sit across
+// their tile, and where a tile's row of flags hangs. No canvas and no page here: the painter is living/afar.mjs
 // (paintFarFlags), and it has no rule of its own about any of these. This part reads no other part of the page —
-// where a place is on the board is asked of the function it is handed —, so the test that holds these rules is one
-// the CI runs (a test that loads the painter is not among those).
+// where a place is on the board, and how a nation stands to the viewer's, are asked of the functions it is handed —,
+// so the test that holds these rules is one the CI runs (a test that loads the painter is not among those).
 //
 // What a flag from afar is made of is the cast alone (living/actors.mjs): a host that is not in the cast — one the
 // viewer does not see — has no part in any flag, in no count and in no order.
@@ -22,6 +23,26 @@ export const FLAG = Object.freeze({ w: 44, h: 15, gap: 3, drop: 4, home: 12, bac
  * neighbour, as the map's own flags of the tile view do (they are never moved).
  */
 export const FLAG_ROWS = Object.freeze([0, 1, -1, 2, -2, 3, -3]);
+/**
+ * Another nation's flag that carries the map's own mark of how that nation stands to the viewer's (map/relation.mjs
+ * paintRelationBadge: an ally's linked rings, a foe's crossed swords — FARVIEW-2.ja.md 6-2, option A, the owner's
+ * answer of 2026-12-07), screen px: the flag is `pocket` wider at its LEFT, and the mark — a disc `size` across — has
+ * its middle `at` from the flag's left edge; the figures stay in the middle of the map's own flag, which is the rest
+ * (so the first flag of a tile keeps its figures over the tile's middle, and only grows to the left). The map's own
+ * pill of a host carries its mark the same way, at its right end (people/units.mjs unitPill: 17 px wider); here at
+ * the left, because a flag of more than one host has the dot that counts them at its right corner. The mark is
+ * smaller than the pill's (16 there): the flag is 15 high.
+ * `afterDot`: the room after a flag with that dot before the next flag of its tile — the dot (radius 8, at the
+ * corner) reaches 7 px past the flag's right edge, and the next flag's dark back begins 1.5 px out of it.
+ */
+export const FLAG_MARK = Object.freeze({ pocket: 18, size: 13, at: 8, afterDot: 10 });
+/**
+ * The relations that put a mark on a flag: an ally's and a foe's, as on the map's own pill of a host (people/units.mjs
+ * RELATION_MARKED). The viewer's own has its gold rim; a host of no nation (a camp) is 'neutral' and has none — the
+ * map draws no mark of it on the map either —; for nobody (a viewer of no nation, one who looks on) there is no
+ * relation, and no mark.
+ */
+export const MARKED = Object.freeze(['ally', 'hostile']);
 /** The place in the order of a flag of the viewer's own that has no place in a roster (forming, arrived): after every host that has one. */
 const AFTER = 1e9;
 /** The tiles of a Province (fgeo.mjs PROVINCE_TILES — a test holds the two together: this part reads no other). */
@@ -34,8 +55,14 @@ export const TILES = 61;
  * troops, stamina (the weakest's; null where no record says it), ready (one of them can be given an order this turn),
  * home (the viewer's own, on its own village), state (null: they stand | 'forming' | 'sealed': arrived, the seal not
  * yet open | 'waiting': arrived and open, the turn not yet decided), i (its place among the flags of its tile),
- * hosts: [the actors' ids]}]`, in a stable order.
+ * hosts: [the actors' ids], rel (the mark it carries: 'ally' | 'hostile' | null), left, body (where it sits
+ * across: its left edge and the left edge of the map's own flag in it, screen px from the tile's middle — `seatsOf`)}]`,
+ * in a stable order.
  * `pointOf({p, q, tile})`: the world point of a tile's middle (map/opening.mjs placePoint), or nothing.
+ * `relationOf({faction, at})`: how a flag's nation stands to the viewer's where it stands (map/relation.mjs relationOf,
+ * of that Province's public relations), or nothing: no flag carries a mark. Asked of another's flags alone; only an
+ * ally and a foe are marked (`MARKED`). A flag that carries a mark is wider (`FLAG_MARK`), and the flags after it on
+ * its tile sit further right.
  * The flags of one tile sit in the order the map's own flags of the tile view sit: by the first of their hosts in
  * the roster's order (`order` of a host: living/facts.mjs); the viewer's own that the cast holds with no place in a
  * roster — arrived, or forming — after them. (The map's own flags tell a host of the viewer's that has arrived after
@@ -45,7 +72,7 @@ export const TILES = 61;
  * that village's plate, and from afar the village is its mark. A host with nothing to count (no troops said, and
  * standing) has none either, as near.
  */
-export function flagsOf(cast, pointOf) {
+export function flagsOf(cast, pointOf, { relationOf = null } = {}) {
   const groups = new Map();
   const add = (a, state, order) => {
     const at = a.place;
@@ -76,7 +103,43 @@ export function flagsOf(cast, pointOf) {
   const out = [...groups.values()].filter(g => g.troops > 0 || g.state === 'sealed' || g.state === 'waiting')
     .sort((a, b) => text(a.tile, b.tile) || a.order - b.order || (a.own === b.own ? 0 : a.own ? -1 : 1) || (a.faction ?? 9) - (b.faction ?? 9) || text(a.id, b.id));
   const seats = new Map();
-  for (const g of out) { g.i = seats.get(g.tile) ?? 0; seats.set(g.tile, g.i + 1); delete g.order; }
+  for (const g of out) {
+    g.i = seats.get(g.tile) ?? 0; seats.set(g.tile, g.i + 1); delete g.order;
+    // (the mark: of another's flag only, and only an ally's or a foe's — a relation that cannot be asked is none)
+    let rel = null;
+    if (!g.own && typeof relationOf === 'function') { try { rel = relationOf({ faction: g.faction, at: { ...g.at } }) ?? null; } catch { rel = null; } }
+    g.rel = MARKED.includes(rel) ? rel : null;
+  }
+  // (where each flag sits across its tile: the flags of a tile are together in `out`, in their order)
+  for (let from = 0; from < out.length;) {
+    let to = from;
+    while (to < out.length && out[to].tile === out[from].tile) to++;
+    seatsOf(out.slice(from, to)).forEach((s, j) => { out[from + j].left = s.left; out[from + j].body = s.body; });
+    from = to;
+  }
+  return out;
+}
+
+/** A flag's width, screen px: the map's own flag, and the pocket of the mark where it carries one (`rel`). */
+export const flagWidth = f => FLAG.w + (f?.rel ? FLAG_MARK.pocket : 0);
+/** The room after a flag before the next of its tile, screen px: wider after one whose hosts are counted in a dot at its corner (`n` over one). */
+export const flagGap = f => (f?.n > 1 ? FLAG_MARK.afterDot : FLAG.gap);
+/**
+ * Where the flags of ONE tile sit across, in the order given: `[{left, body}]` — the flag's left edge and the left
+ * edge of the map's own flag in it (its figures are written in the middle of that), screen px from the tile's
+ * middle. The first flag's own part stands where the map's own first flag stands — centred on the tile's middle —
+ * and the pocket of its mark, if it has one, is to the left of it; each next flag begins after the one before and
+ * the room after that one (`flagGap`). With no marks and no dots this is the map's own: flag i at i × (44 + 3) from
+ * the first.
+ */
+export function seatsOf(flags) {
+  const out = [];
+  let next = null;
+  for (const f of flags ?? []) {
+    const pocket = f?.rel ? FLAG_MARK.pocket : 0, left = next === null ? -FLAG.w / 2 - pocket : next;
+    out.push({ left, body: left + pocket });
+    next = left + flagWidth(f) + flagGap(f);
+  }
   return out;
 }
 
@@ -92,18 +155,33 @@ export function flagsOf(cast, pointOf) {
  * from the top of the picture down. A tile that is a village of the viewer's own hangs its row under the village's
  * picture, whoever stands there with the viewer's own hosts.
  * A row that hangs away from its tile is tied to it: `ties` — a line from the tile's middle to the row's near edge.
+ * A row is as wide as its flags sit (`seatsOf`, in the order given: a flag with a mark is wider, and so is the room
+ * after one with a dot).
+ * `blocks`: `[{x, y, w, h, tile}]` world px — marks of the picture's ground that a row does not hang over either
+ * (living/afar.mjs flagBlocks: a battle's trace, another nation's departure, another's host that has arrived), each
+ * with the tile it marks ("p,q,tile"). A mark is not tried against its own tile's row in that row's own place: the
+ * tile's own flags hang there by the map's own rule, under the tile's middle — a trace and a departure's badge stand
+ * over it, an opened seal on it. It is tried against that tile's rows that hang away, and against every row of the
+ * others. A crowd that leaves a row no place free of the flags and of the marks leaves it in its own place, as above.
+ * (Until 2026-12-07 a row hung where it would: on the sample world's page the viewer's own trace lay under the flag
+ * of a host on the tile above it — FARVIEW-2.ja.md, shots/farview2.)
  */
-export function hangFlags(flags, k) {
+export function hangFlags(flags, k, { blocks = null } = {}) {
   const drops = new Map(), ties = [], placed = [];
   if (!(k > 0)) return { drops, ties };
-  const w = FLAG.w * k, h = (FLAG.h + FLAG.foot) * k, pitch = (FLAG.h + FLAG.foot + 2) * k;
-  const lies = b => placed.some(o => b.x < o.x + o.w && b.x + b.w > o.x && b.y < o.y + o.h && b.y + b.h > o.y);
+  const h = (FLAG.h + FLAG.foot) * k, pitch = (FLAG.h + FLAG.foot + 2) * k;
+  const over = (b, o) => b.x < o.x + o.w && b.x + b.w > o.x && b.y < o.y + o.h && b.y + b.h > o.y;
+  // (a mark that gives no box of numbers is none)
+  const marks = (blocks ?? []).filter(o => [o?.x, o?.y, o?.w, o?.h].every(Number.isFinite));
+  const lies = (b, tile, row) => placed.some(o => over(b, o)) || marks.some(o => (row !== 0 || o.tile !== tile) && over(b, o));
   const tiles = new Map();
-  for (const f of flags ?? []) { const t = tiles.get(f.tile) ?? { tile: f.tile, x: f.x, y: f.y, n: 0, own: false, home: false }; t.n++; t.own ||= !!f.own; t.home ||= !!f.home; tiles.set(f.tile, t); }
+  for (const f of flags ?? []) { const t = tiles.get(f.tile) ?? { tile: f.tile, x: f.x, y: f.y, flags: [], own: false, home: false }; t.flags.push(f); t.own ||= !!f.own; t.home ||= !!f.home; tiles.set(f.tile, t); }
   for (const t of [...tiles.values()].sort((a, b) => (a.own === b.own ? 0 : a.own ? -1 : 1) || a.y - b.y || a.x - b.x)) {
-    const drop = (t.home ? FLAG.home : FLAG.drop) * k;
-    const box = { x: t.x - w / 2 - FLAG.back * k, y: t.y + drop - FLAG.back * k, w: t.n * w + (t.n - 1) * FLAG.gap * k + 2 * FLAG.back * k, h };
-    const row = FLAG_ROWS.find(r => !lies({ ...box, y: box.y + r * pitch })) ?? 0;
+    const drop = (t.home ? FLAG.home : FLAG.drop) * k, seats = seatsOf(t.flags);
+    // (from the first flag's left edge to the last one's right edge, its dark back round them)
+    const from = seats[0].left, to = seats[seats.length - 1].left + flagWidth(t.flags[t.flags.length - 1]);
+    const box = { x: t.x + (from - FLAG.back) * k, y: t.y + drop - FLAG.back * k, w: (to - from + 2 * FLAG.back) * k, h };
+    const row = FLAG_ROWS.find(r => !lies({ ...box, y: box.y + r * pitch }, t.tile, r)) ?? 0;
     drops.set(t.tile, { y: drop + row * pitch, row });
     placed.push({ ...box, y: box.y + row * pitch });
     // (the near edge of a row that hangs lower is its top; of one that hangs higher, its foot)

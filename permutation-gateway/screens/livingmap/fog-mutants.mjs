@@ -29,6 +29,12 @@
 //   RN…   the same check's rewrites of the mended code, at its re-check (24; 16 were caught then).
 //   RT…   …and of the second mending, at its third look (16; 11 were caught then).
 //
+// On 2026-12-07 the far views were made anew (FARVIEW-2.ja.md, option A): the nations' borders left them — the facts
+// read no land and no border any more —, and without the fog too another's trace is told only while its tile is in
+// sight now. The three rewrites of the borders' reading are kept in the lists as the record and are not run
+// (RETIRED, below: F24, RA07 and N03 of NOT_HELD); those of the question the memory of fights is handed are worded
+// for it as it stands, with two more of its way without the fog (F46, F47).
+//
 // What the list says is that THESE rewrites are caught, not that every rewrite is — every independent check of the
 // living map's tests so far brought rewrites that passed. And it finds no defect the page has as it stands: the
 // fog's rules were never looked at on a page (which is why the stop is on).
@@ -46,7 +52,8 @@
 // Prints one line a rewrite with its verdict and the first test that failed. Exit 0 when every chosen rewrite is
 // CAUGHT (`--not-held`: when each is MISSED, as recorded; `--stale`: when none is stale; `--wider`: when each ends as
 // recorded); 1 when one is MISSED, STALE or NO VERDICT (`--wider`: when one ends otherwise than recorded); 2 when a
-// file does not pass as it stands, or a number is in the lists twice; 3 when the words choose no rewrite.
+// file does not pass as it stands, or a number is in the lists twice, or a retired number is in none of them; 3 when
+// the words choose no rewrite.
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { FRONTIER, ROOT, runner } from './mutant-runner.mjs';
@@ -57,7 +64,10 @@ const FA = 'living/facts.mjs', IX = 'living/index.mjs', GR = 'living/detail/grou
 // (texts more than one rewrite replaces)
 const SIGHT_GUARD = 'if (!view || !survey?.levelOf || !int(p) || !int(q) || !int(tile) || tile < 0 || tile >= PROVINCE_TILES) return 0;';
 const SIGHT_BOTH = 'return Math.min(Number(survey.levelOf(p, q, tile)) || 0, Number(view.survey.levelOf(p, q, tile)) || 0);';
-const OFFERED = 'offered: fog ? (p, q, tile) => !!view && sight(p, q, tile) >= 3 && view.clashSeen({ p, q, keepTile: keepTileIn(fs.overviews, p, q) }) === true : null });';
+// (the question the facts hand the memory of fights, both its ways: since 2026-12-07 another's trace is told without
+// the fog too only while its tile is in sight now — FARVIEW-2.ja.md 7; until then every trace was, without the fog)
+const OFFERED = 'offered: fog\n          ? (p, q, tile) => !!view && sight(p, q, tile) >= 3 && view.clashSeen({ p, q, keepTile: keepTileIn(fs.overviews, p, q) }) === true\n          : (p, q, tile) => sight(p, q, tile) >= 3 });';
+const UNFOGGED = ': (p, q, tile) => sight(p, q, tile) >= 3 });', CLASH_SEEN = 'view.clashSeen({ p, q, keepTile: keepTileIn(fs.overviews, p, q) }) === true';
 const CART_MARK = 'if (fog && !(mark?.own === true) && !(view && mark)) continue;';
 const CART_ROAD = 'if (fog && !(mark?.own === true)) { let seen = false; try { seen = roadSeen(hexes); } catch { seen = false; } if (!seen) continue; }';
 const ROAD_SEEN = 'const roadSeen = hexes => hexes.every(h => { const at = locate(h.q, h.r); return sight(at.p, at.q, at.idx) >= 3; });';
@@ -79,7 +89,7 @@ const ASK_ON = '    if (now === null) {\n      held.stop();\n';
 const PUT_ON = "      try { startLiving({ map, engine, fs }); } catch (e) { globalThis.console?.warn?.('living map:', e); }";
 const TRAIN_CUT = 'if (facts.fog && !(facts.sight(tile.p, tile.pq, tile.idx) >= 3)) continue;';
 const LAID = 'const blind = fogOf(fs)?.on === false, laid = x => !blind || x?.own === true;';
-const SHUT = 'cast = []; castBell = null; walked = new Set(); held.clear(); landing.clear(); sealWas.clear();';
+const SHUT = 'cast = []; castBell = null; relations = null; walked = new Set(); held.clear(); landing.clear(); sealWas.clear();';
 const SEAT = 'try { return centreFree() !== true; } catch { return true; } };';
 const TRACE_CHOSEN = "          if (!mine && !toldNow(c.p, c.q, t.tile)) continue;\n          // (`age`: the clock has come to the turn of the decision — above —, so it is never below nothing)\n          if (!was || was.bell < c.bell) out.set(at, { p: c.p, q: c.q, tile: t.tile, bell: c.bell, age: bell - c.from, own: mine });\n        }\n      }\n      return [...out.values()].sort(";
 
@@ -114,14 +124,18 @@ const LIST = [
   ['F23', FA, 'a garrison is read from the raw rings', 'for (const o of rings?.values?.() ?? []) {', 'for (const o of fs.overviews?.values?.() ?? []) {'],
   ['F24', FA, 'a border is read from the raw rings', 'const lands = [...(rings?.values?.() ?? [])].flatMap(', 'const lands = [...(fs.overviews?.values?.() ?? [])].flatMap('],
   // ---- traces (what the facts hand the memory to ask, and how the memory asks it: living/traces.mjs)
-  ['F25', FA, 'under the fog every trace the memory has is told', OFFERED, 'offered: null });'],
+  ['F25', FA, 'under the fog every trace the memory has is told', OFFERED, OFFERED.replace(`? (p, q, tile) => !!view && sight(p, q, tile) >= 3 && ${CLASH_SEEN}`, '? null')],
   ['F26', TR, 'under the fog no trace is the viewer\'s own to keep: its own is asked of the fog as another\'s is', '          if (!mine && !toldNow(c.p, c.q, t.tile)) continue;\n', '          if (!toldNow(c.p, c.q, t.tile)) continue;\n'],
-  ['F27', FA, 'a trace is told while the fog offers its clash, its tile in sight now or not', OFFERED, 'offered: fog ? (p, q, tile) => !!view && view.clashSeen({ p, q, keepTile: keepTileIn(fs.overviews, p, q) }) === true : null });'],
-  ['F28', FA, 'a trace is told while its tile is in sight, the clash offered or not', OFFERED, 'offered: fog ? (p, q, tile) => !!view && sight(p, q, tile) >= 3 : null });'],
-  ['F29', FA, 'any answer of the fog that is not nothing offers a clash', OFFERED, 'offered: fog ? (p, q, tile) => !!view && sight(p, q, tile) >= 3 && !!view.clashSeen({ p, q, keepTile: keepTileIn(fs.overviews, p, q) }) : null });'],
-  ['F30', FA, 'the fog is asked without the Province\'s keep tile', OFFERED, 'offered: fog ? (p, q, tile) => !!view && sight(p, q, tile) >= 3 && view.clashSeen({ p, q, keepTile: null }) === true : null });'],
-  ['F31', FA, 'the keep tile is read from the fog\'s rings, not the page\'s', OFFERED, 'offered: fog ? (p, q, tile) => !!view && sight(p, q, tile) >= 3 && view.clashSeen({ p, q, keepTile: keepTileIn(rings, p, q) }) === true : null });'],
-  ['F32', FA, 'a trace is told from a tile that was seen before (level 2)', OFFERED, 'offered: fog ? (p, q, tile) => !!view && sight(p, q, tile) >= 2 && view.clashSeen({ p, q, keepTile: keepTileIn(fs.overviews, p, q) }) === true : null });'],
+  ['F27', FA, 'a trace is told while the fog offers its clash, its tile in sight now or not', OFFERED, OFFERED.replace('!!view && sight(p, q, tile) >= 3 && view.clashSeen', '!!view && view.clashSeen')],
+  ['F28', FA, 'a trace is told while its tile is in sight, the clash offered or not', OFFERED, OFFERED.replace(` && ${CLASH_SEEN}`, '')],
+  ['F29', FA, 'any answer of the fog that is not nothing offers a clash', OFFERED, OFFERED.replace(CLASH_SEEN, '!!view.clashSeen({ p, q, keepTile: keepTileIn(fs.overviews, p, q) })')],
+  ['F30', FA, 'the fog is asked without the Province\'s keep tile', OFFERED, OFFERED.replace('keepTile: keepTileIn(fs.overviews, p, q)', 'keepTile: null')],
+  ['F31', FA, 'the keep tile is read from the fog\'s rings, not the page\'s', OFFERED, OFFERED.replace('keepTileIn(fs.overviews, p, q)', 'keepTileIn(rings, p, q)')],
+  ['F32', FA, 'a trace is told from a tile that was seen before (level 2)', OFFERED, OFFERED.replace('!!view && sight(p, q, tile) >= 3', '!!view && sight(p, q, tile) >= 2')],
+  // (since 2026-12-07, FARVIEW-2.ja.md 7: without the fog too another's trace is told only while its tile is in sight
+  // now — no ghost of a fight is kept on a tile the viewer no longer sees, nor told of a tile the viewer never saw)
+  ['F46', FA, 'without the fog every trace the memory has is told (the rule until 2026-12-07)', OFFERED, OFFERED.replace(UNFOGGED, ': null });')],
+  ['F47', FA, 'without the fog a trace is told from a tile that was seen before (level 2)', OFFERED, OFFERED.replace(UNFOGGED, ': (p, q, tile) => sight(p, q, tile) >= 2 });')],
   ['F33', TR, 'a fog that cannot say offers every clash', 'try { return offered(p, q, tile) === true; } catch { return false; } };', 'try { return offered(p, q, tile) === true; } catch { return true; } };'],
   ['F45', FA, 'while the fog has no view the memory of fights JUDGES as ever: a fight is judged by a sight that sees nothing, "not seen" for good', 'judging: !(fog && !view),', 'judging: true,'],
   // ---- caravans
@@ -296,7 +310,7 @@ const LIST = [
   ['RB12', IX, 'held off, the page is asked again every ten minutes (not once a second)', 'export const HELD_EVERY_MS = 1000;', 'export const HELD_EVERY_MS = 600000;'],
   ['RB13', IX, 'the look that takes the living map off a page comes every five seconds', "castAt = -Infinity; map.tick?.(); } } } catch (e) { warn(e); }\n  }, 1000) ?? null;", "castAt = -Infinity; map.tick?.(); } } } catch (e) { warn(e); }\n  }, 5000) ?? null;"],
   ['RB14', IX, 'a hidden page that turns out to be under the fog keeps the living map on', TICK, TICK.replace('if (why !== null) {', 'if (why !== null && !hidden()) {')],
-  ['RB15', IX, 'emptied, the map is still not given the marks of the caravans the cast had walked (they are drawn by nobody)', SHUT, 'cast = []; castBell = null; held.clear(); landing.clear(); sealWas.clear();'],
+  ['RB15', IX, 'emptied, the map is still not given the marks of the caravans the cast had walked (they are drawn by nobody)', SHUT, 'cast = []; castBell = null; relations = null; held.clear(); landing.clear(); sealWas.clear();'],
   ['RB16', IX, 'the reader evidence() reads the cast as it was made: it does not ask whether the living map may be on the page', 'evidence: () => evidenceOf(showing()),', 'evidence: () => evidenceOf(cast),'],
   ['RB17', IX, 'with ?items=0, the kept pictures of the ground are not made anew when the season\'s word for the middle tile changes', 'return `${LAND_DETAIL_SIG}${hazeSig}${centreSig()}|${keepSig}`; } });', 'return `${LAND_DETAIL_SIG}${hazeSig}|${keepSig}`; } });'],
   ['RB18', IX, 'a page that cannot be asked is NOT held (the stop fails open)', HELD_WHY, HELD_WHY.replace("catch { return 'fog'; }", 'catch { return null; }')],
@@ -343,7 +357,7 @@ const NOT_HELD_LIST = [
     'nothing differs: without a view the fog\'s rings are none, so no host has a nation and no seal is made of a DEPART record; and no tile is in sight, so no host stands to be taken off its tile by one'],
   ['N03', FA, 'before the fog has a view a border is asked for', '&& (!fog || view)) {', ') {',
     'nothing differs: without a view the fog\'s rings are none, and no land is listed'],
-  ['N05', IX, 'emptied, what was held of the cast is kept', SHUT, 'cast = []; castBell = null; walked = new Set();',
+  ['N05', IX, 'emptied, what was held of the cast is kept', SHUT, 'cast = []; castBell = null; relations = null; walked = new Set();',
     'nothing is shown of it: every showing of the cast asks `shut` first and gives the emptied cast; what is kept is let go when the living map is taken off, a second later'],
   ['N06', IX, 'held off, the hold is not stopped before the living map is put on', ASK_ON, '    if (now === null) {\n',
     'nothing differs: `startLiving` stops a hold it finds on the map before it puts the living map on'],
@@ -399,8 +413,15 @@ const WIDER_LIST = [
   ['RD16', 'map/fmap.mjs', 'by default the far marks\' hook is called when it is not set', "if (lod !== 'tile' && this.afar) {", "if (lod !== 'tile' && this.afar !== null) {", 'no verdict',
     'the rewrite throws wherever the map is drawn from afar: tests that draw it fail — by the throw, not by an assertion, which is why the tool gives no verdict'],
 ];
+/**
+ * Rewrites of code the living map no longer has (2026-12-07, FARVIEW-2.ja.md option A: the nations' borders left the
+ * far views, and the facts read no land or border any more): kept in the lists above as the record, neither run nor
+ * asked (`--stale` too). Each was caught, or left so with why, while that code was there.
+ */
+const RETIRED = new Set(['F24', 'RA07', 'N03']);
 const shape = ([id, file, name, find, put, why, note]) => ({ id, file, name, find, put, why, note });
-const MUTANTS = LIST.map(shape), NOT_HELD = NOT_HELD_LIST.map(shape), WIDER = WIDER_LIST.map(shape);
+const live = ([id]) => !RETIRED.has(id);
+const MUTANTS = LIST.filter(live).map(shape), NOT_HELD = NOT_HELD_LIST.filter(live).map(shape), WIDER = WIDER_LIST.filter(live).map(shape);
 
 const RUN = runner(TESTS);
 const line = (m, v) => `${m.id.padEnd(4)} ${`${v.verdict}${v.by.length ? ` by ${v.by.join(' + ')}` : ''}`.padEnd(28)} ${m.file.replace(/^living\//, '').padEnd(18)} ${m.name}${v.why ? `  — ${v.why}` : ''}${v.first ? `  — ${v.first.slice(0, 64)}…` : ''}`;
@@ -408,6 +429,8 @@ const args = process.argv.slice(2), notHeld = args.includes('--not-held'), stale
 const words = args.filter(a => a !== '--not-held' && a !== '--stale' && a !== '--wider').map(w => w.toLowerCase());
 const twice = [...MUTANTS, ...NOT_HELD, ...WIDER].map(m => m.id).filter((id, i, all) => all.indexOf(id) !== i);
 if (twice.length) { console.log(`a number is in the list twice: ${twice.join(' ')}`); process.exit(2); }
+const astray = [...RETIRED].filter(id => ![...LIST, ...NOT_HELD_LIST, ...WIDER_LIST].some(([i]) => i === id));
+if (astray.length) { console.log(`a retired number is in no list: ${astray.join(' ')}`); process.exit(2); }
 if (wider) {
   // (every test file that names the module, each run by itself; a file that does not pass as it stands under the
   // guard — it needs a key, or is one of those known to fail — says nothing, and is left out)

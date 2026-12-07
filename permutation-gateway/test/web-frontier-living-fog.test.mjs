@@ -84,6 +84,8 @@ const idOf = (home, seq) => hostId({ p: home.p, q: home.q, site: home.site, gen:
 /** The marches of the public log these tests read (each a host of a village): see `fill`. */
 const A1 = idOf(THEIRS, 7), A2 = idOf(THEIRS, 8), A3 = idOf(THEIRS, 9), A4 = idOf(THEIRS, 10), A5 = idOf(THEIRS, 12), B1 = idOf(STRANGE, 7), B2 = idOf(STRANGE, 8), B3 = idOf(STRANGE, 11);
 const ALL = ((1n << 61n) - 1n).toString();
+/** S's public relations (map/relation.mjs: bit a·8+b set, nations a and b at peace there): the viewer's nation (0) and nation 2 — so that from afar host 31 carries an ally's mark, and host 51, in E, a foe's. */
+const S_PEACE = (1n << 2n) | (1n << 16n);
 
 const depart = (host, from, departBell, arriveBell, mass = 900000) => ({ record: { name: 'DEPART', host_id: host, origin_p: from.p, origin_q: from.q, origin_tile: from.tile, dep_mass: mass, depart_bell: departBell, arrive_bell: arriveBell } });
 const reveal = (host, to, arrive) => ({ record: { name: 'REVEAL', host_id: host, arrive, p: to.p, q: to.q, tile: to.tile } });
@@ -140,8 +142,8 @@ function page({ fog = 'view' } = {}) {
     return x;
   };
   x.overview = (prov, o) => { const ring = ringOf(prov.p, prov.q), ov = fs.overviews.get(ring) ?? { ring, bell: TURN, provinces: [] }; fs.overviews.set(ring, { ...ov, provinces: [...ov.provinces.filter(r => !(r.p === prov.p && r.q === prov.q)), rec(prov, o)] }); };
-  /** The page holds Province `prov`: its roster, and — `fight` — the turn it was last resolved through with an engagement. */
-  x.province = (prov, { entries = [], fight = null } = {}) => fs.provinces.set(keyOf(prov), { world: 'w', bell: TURN, province: { p: prov.p, q: prov.q, entries, sites: [...LAYOUT], passableMask: ALL, roughMask: '0', roadMask: '0', ...(fight === null ? {} : { resolveSummary: { bell: fight, engagements: 1 } }) } });
+  /** The page holds Province `prov`: its roster, and — `fight` — the turn it was last resolved through with an engagement; `relations`: its public relations (map/relation.mjs), or none. */
+  x.province = (prov, { entries = [], fight = null, relations } = {}) => fs.provinces.set(keyOf(prov), { world: 'w', bell: TURN, province: { p: prov.p, q: prov.q, entries, sites: [...LAYOUT], passableMask: ALL, roughMask: '0', roadMask: '0', ...(fight === null ? {} : { resolveSummary: { bell: fight, engagements: 1 } }), ...(relations === undefined ? {} : { relations }) } });
   /** The public record of Province `prov`'s clash of turn `bell`, decided two turns later: the arrivals that fought, `[[host, tile], …]`. */
   x.clash = (prov, bell, rows) => clashes.set(keyOf(prov), { p: prov.p, q: prov.q, bell, resolvedTs: (bell + 2) * BELL_SECS + 30, arrivals: rows.map(([host, tile]) => ({ hostId: host, tile, troops: 500000, troopsAfter: 200000, fate: 1, present: 1 })) });
   x.log = (...records) => { fs.chronicle = [...fs.chronicle, ...records]; };
@@ -176,15 +178,17 @@ const TILES = Object.freeze({ inSight: [at(S, 3), at(S, 4), at(S, 5), at(S, 6), 
  *   marches   B1 (on the road) and B2 (due) from U; the REVEAL of A4 (it arrived in U); B3 — a host of U's village,
  *             which the viewer has never seen — from U to S tile 14, opened
  *   trainings in U's village
- *   land      who holds U, and who holds W (W's keep is on a tile out of sight)
+ *   land      who holds U, and who holds W (W's keep is on a tile out of sight) — no far view draws land since
+ *             2026-12-07 (FARVIEW-2.ja.md): kept, so that nothing of it can show
  *   fights    in W on tile 5 (in sight; W's keep is not: the fog does not offer that clash), in U
  *   caravans  y4 inside S (the map's model has no mark of it), z5 inside U, x3 from S to N's middle (out of sight)
  *   marks     a vault of another's in U
+ *   relations U's (a Province's public relations, which the far flags' marks are read by)
  * and always, of others, in sight: a build, a training and the marches A1 (on the road), A2 (due), A3 (opened: it
  * arrived on S tile 12), A4 (due; left S tile 6), A5 (left N tile 40, out of sight; opened: it arrived on S tile 16)
  * of nation 2's village in S; a training in nation 4's village in E (the log tells it: E has tiles in sight; its own
  * tile is not); hosts in S and — round the scout — in E; fights in S (tile 12) and in E (tile 22 another's, tile 23
- * the scout's own); the caravan x2 inside S; a structure of another's in S. The viewer's own: its reserve, a host
+ * the scout's own); the caravan x2 inside S; a structure of another's in S; S's relations (S_PEACE). The viewer's own: its reserve, a host
  * that forms, a march on the road, the scout, the caravan me1 from S into N, a vault.
  */
 function fill(x, { hidden = true } = {}) {
@@ -195,13 +199,13 @@ function fill(x, { hidden = true } = {}) {
   x.overview(N, { control: 2, keepTile: 5, villages: { 4: 2 } });
   x.overview(W, hidden ? { control: 5, keepTile: 50 } : { keepTile: 50 });
   if (hidden) x.overview(U, { control: 3, keepTile: 30, villages: { 0: 3 } });
-  x.province(S, { entries: [entry('31', 20, 2)], fight: TURN - 2 });
+  x.province(S, { entries: [entry('31', 20, 2)], fight: TURN - 2, relations: S_PEACE });
   x.clash(S, TURN - 2, [['601', 12]]);
   x.province(E, { entries: [entry('51', 21, 4), ...(hidden ? [entry('52', 50, 4)] : [])], fight: TURN - 2 });
   x.clash(E, TURN - 2, [['602', 22], [SCOUT_ID, 23]]);
   x.province(N, { entries: [] });
   x.province(W, { entries: [], fight: hidden ? TURN - 2 : null });
-  if (hidden) { x.clash(W, TURN - 2, [['603', 5]]); x.province(U, { entries: [entry('41', 20, 3)], fight: TURN - 2 }); x.clash(U, TURN - 2, [['604', 9]]); }
+  if (hidden) { x.clash(W, TURN - 2, [['603', 5]]); x.province(U, { entries: [entry('41', 20, 3)], fight: TURN - 2, relations: 7n }); x.clash(U, TURN - 2, [['604', 9]]); }
   x.build(THEIRS);
   if (hidden) { x.build(STRANGE); x.build({ ...Q, site: 4 }); x.build(BEYOND); }
   x.log(depart(A1, at(S, 3), TURN - 1, TURN + 1), depart(A2, at(S, 4), TURN - 2, TURN), depart(A3, at(S, 5), TURN - 2, TURN), depart(A4, at(S, 6), TURN - 2, TURN), depart(A5, at(N, 40), TURN - 2, TURN),
@@ -226,9 +230,9 @@ function fill(x, { hidden = true } = {}) {
 }
 /** The viewer's own, and what is in sight of others — under the fog with the scout in E, far facts: the whole cast. */
 const OWN = Object.freeze(['await:912', 'cart:me:1', 'forming:910', `host:${SCOUT_ID}`, 'march:911', 'pending:913', 'reserve:1,0,2', 'trace:2,-1,23']);
-const SEEN = Object.freeze(['border:1', 'border:2', 'border:4', 'build:1,0,0:0', 'cart:x:2', 'host:31', 'host:51', `landed:${A3}`, `landed:${A5}`, `seal:${A1}`, `seal:${A2}`, `seal:${A4}`, 'trace:1,0,12', 'trace:2,-1,22']);
+const SEEN = Object.freeze(['build:1,0,0:0', 'cart:x:2', 'host:31', 'host:51', `landed:${A3}`, `landed:${A5}`, `seal:${A1}`, `seal:${A2}`, `seal:${A4}`, 'trace:1,0,12', 'trace:2,-1,22']);
 /** What the same records give besides WITHOUT the fog — none of it in sight —, and the one actor they do not give then (A4's seal: without the fog the page reads that it was opened). */
-const UNFOGGED = Object.freeze(['border:3', 'border:5', 'cart:x:3', 'cart:y:4', 'cart:z:5', `landed:${B3}`, 'trace:1,1,5']);
+const UNFOGGED = Object.freeze(['cart:x:3', 'cart:y:4', 'cart:z:5', `landed:${B3}`, 'trace:1,1,5']);
 
 test('the ground these tests stand on: which tiles are in sight, and which pages are under the fog', () => {
   const x = fill(page()).look({ scout: true }), lv = o => x.model.survey.levelOf(o.p, o.q, o.tile);
@@ -297,9 +301,13 @@ test('under the fog, with a view: the cast is the viewer\'s own and what is in s
   assert.deepEqual(ids(castA), [...OWN, ...SEEN].sort());
   assert.deepEqual(castA, castB, 'what is out of sight is in no field of any actor');
   assert.equal(A.facts().fog, 'view');
-  // the tile view's cast (no borders, no traces: marks of the far views) is cut the same
-  assert.deepEqual(ids(A.cast({ far: false })), [...OWN, ...SEEN].filter(id => !/^(border|trace):/.test(id)).sort());
+  // the tile view's cast (no traces: a mark of the far views) is cut the same
+  assert.deepEqual(ids(A.cast({ far: false })), [...OWN, ...SEEN].filter(id => !/^trace:/.test(id)).sort());
   assert.deepEqual(A.cast({ far: false }), B.cast({ far: false }));
+  // the relations the far flags' marks are read by: of the Provinces where another nation's host is listed — S's, and
+  // E's round the scout —, the same in both worlds (U's host, and E's on a tile never in sight, are not listed)
+  assert.deepEqual([A.facts().relations.viewer, [...A.facts().relations.of].sort()], [0, [['1,0', S_PEACE], ['2,-1', 0]]]);
+  assert.deepEqual(A.facts().relations, B.facts().relations);
   // an actor names no place out of sight, in any field
   const never = new Set(TILES.never.map(o => `${o.p},${o.q},${o.tile}`));
   for (const a of castA) if (!a.own && a.place) assert.ok(!never.has(`${a.place.p},${a.place.q},${a.place.tile}`), a.id);
@@ -330,17 +338,18 @@ test('under the fog: a devnet play page is cut as a local test world is', () => 
   assert.deepEqual(A.cast(), B.cast());
 });
 
-test('under the fog, before the fog has a view (no village yet: no vision): nothing of anyone is told — borders and caravans neither, which the survey alone does not cut', () => {
+test('under the fog, before the fog has a view (no village yet: no vision): nothing of anyone is told — caravans neither, which the survey alone does not cut', () => {
   const A = fill(page({ fog: 'blind' })).look(), B = fill(page({ fog: 'blind' }), { hidden: false }).look();
   assert.equal(A.fs.fog.on, false); assert.equal(A.facts().fog, 'blind');
   assert.deepEqual(A.cast(), []);
   assert.deepEqual(A.cast({ far: false }), []);
   assert.deepEqual(B.cast(), []);
-  assert.deepEqual(newOpenings(A.facts()), []); assert.deepEqual(A.facts().trains, []); assert.deepEqual(A.facts().due, []); assert.deepEqual(A.facts().borders, []); assert.deepEqual(A.facts().carts, []);
-  // the same page without the fog: the survey has nothing in sight either, and still the borders and the caravans are told
+  assert.deepEqual(newOpenings(A.facts()), []); assert.deepEqual(A.facts().trains, []); assert.deepEqual(A.facts().due, []); assert.deepEqual(A.facts().carts, []);
+  assert.deepEqual([...A.facts().relations.of], [], 'and no Province\'s relations are read');
+  // the same page without the fog: the survey has nothing in sight either, and still the caravans are told
   const C = fill(page({ fog: null })).look();
   C.fs.holdings = []; C.look();
-  assert.deepEqual(ids(C.cast()).filter(id => /^(border|cart):/.test(id)), ['border:1', 'border:2', 'border:3', 'border:4', 'border:5', 'cart:me:1', 'cart:x:2', 'cart:x:3', 'cart:y:4', 'cart:z:5']);
+  assert.deepEqual(ids(C.cast()).filter(id => /^cart:/.test(id)), ['cart:me:1', 'cart:x:2', 'cart:x:3', 'cart:y:4', 'cart:z:5']);
   // a view that is not one (the page's fog says on, and has no survey): as none — and the facts say so
   A.fs.fog = { on: true }; assert.deepEqual(A.cast(), []); assert.equal(A.facts().fog, 'blind');
   A.fs.fog = undefined; assert.deepEqual(A.cast(), []); assert.equal(A.facts().fog, 'blind');
@@ -424,30 +433,39 @@ test('under the fog a tile is in sight only where BOTH surveys say so — the ma
   assert.deepEqual(standing(L), ['31']);
 });
 
-test('under the fog a border rings the land as the fog shows it: a Province in sight by its holder now, one seen before by its holder then, one never seen by none', () => {
-  const lands = c => c.filter(a => a.kind === 'border').map(a => [a.faction, a.land]);
-  const A = fill(page()).look({ scout: true });
-  assert.deepEqual(lands(A.cast()), [[1, ['0,0']], [2, ['2,0']], [4, ['2,-1']]]);
-  // the scout leaves E; then E's keep falls to nation 3, out of sight
+test('under the fog the relations a far flag\'s mark is read by are those of a Province where another nation\'s host is listed now — on a tile in sight —: not of one never seen, nor of one only seen before; none before the fog has a view (no land is drawn from afar since 2026-12-07: FARVIEW-2.ja.md)', () => {
+  const rel = x => { const r = x.facts().relations; return [r.viewer, [...r.of].sort()]; };
+  // (each Province's own relations — map/relation.mjs: bit a·8+b set, nations a and b at peace there —: of S, of E — a
+  // host of nation 4 round the scout, another on a tile never in sight —, and of U, never seen)
+  const withRelations = x => {
+    x.province(S, { entries: [entry('31', 20, 2)], fight: TURN - 2, relations: 5n });
+    x.province(E, { entries: [entry('51', 21, 4), entry('52', 50, 4)], fight: TURN - 2, relations: 9n });
+    x.province(U, { entries: [entry('41', 20, 3)], fight: TURN - 2, relations: 7n });
+    return x;
+  };
+  const A = withRelations(fill(page())).look({ scout: true });
+  assert.deepEqual(rel(A), [0, [['1,0', 5n], ['2,-1', 9n]]]);
+  // the scout leaves E: host 51 stands on a tile seen before, and is not listed — E's relations are not read
   A.look({ scout: false });
-  A.overview(E, { control: 3, keepTile: 21, villages: { 1: 4 } });
-  A.look();
-  assert.deepEqual(lands(A.cast()), [[1, ['0,0']], [2, ['2,0']], [4, ['2,-1']]], 'E as it was last seen: nation 4\'s');
-  // the scout comes back: E is nation 3's
+  assert.deepEqual(rel(A), [0, [['1,0', 5n]]]);
+  // …and are read again when it is back
   A.look({ scout: true });
-  assert.deepEqual(lands(A.cast()), [[1, ['0,0']], [2, ['2,0']], [3, ['2,-1']]]);
-  // without the fog the same page says who holds every Province the rings list, seen or not
-  const C = fill(page({ fog: null })).look({ scout: true });
-  C.look({ scout: false }); C.overview(E, { control: 3, keepTile: 21, villages: { 1: 4 } }); C.look();
-  assert.deepEqual(lands(C.cast()), [[1, ['0,0']], [2, ['2,0']], [3, ['2,-1', '3,-1']], [5, ['1,1']]]);
-  // …and when it leaves again, E stays as it was seen THEN: nation 3's
-  A.look({ scout: false });
-  assert.deepEqual(lands(A.cast()), [[1, ['0,0']], [2, ['2,0']], [3, ['2,-1']]]);
-  // the map's own holder of a Province (its keeps' book) is taken where it has one, under the fog too
-  assert.deepEqual(lands(castOf(A.facts({ holderOf: (p, q) => (p === N.p && q === N.q ? 5 : null) }))), [[1, ['0,0']], [3, ['2,-1']], [5, ['2,0']]]);
-  // no border in a cast made for the tile view, and none where the nations' table was not read
-  assert.deepEqual(lands(A.cast({ far: false })), []);
-  A.fs.s1.nations.stances = null; assert.deepEqual(lands(A.cast()), []);
+  assert.deepEqual(rel(A), [0, [['1,0', 5n], ['2,-1', 9n]]]);
+  // a fog whose survey cannot be asked lists nobody: no relations
+  const view = A.fs.fog;
+  A.fs.fog = { ...view, survey: { ...view.survey, levelOf: () => { throw new Error('no survey'); } } };
+  assert.deepEqual(rel(A)[1], []);
+  A.fs.fog = view;
+  // before the fog has a view: none
+  const blind = withRelations(fill(page({ fog: 'blind' }))).look();
+  assert.deepEqual(rel(blind)[1], []);
+  // a page that names no nation of the viewer's, and whose survey names none: no viewer to mark for (who the viewer is,
+  // in every case: the far painter's test)
+  A.model.viewerFaction = null;
+  assert.equal(A.facts().relations.viewer, null);
+  // (without the fog the survey cuts the hosts as it does under it: the same Provinces)
+  const C = withRelations(fill(page({ fog: null }))).look({ scout: true });
+  assert.deepEqual(rel(C), [0, [['1,0', 5n], ['2,-1', 9n]]]);
 });
 
 test('under the fog no ghost of a fight is kept: another\'s trace is told only while its tile is in sight now and the fog offers that clash now; the viewer\'s own stays', () => {
@@ -455,12 +473,16 @@ test('under the fog no ghost of a fight is kept: another\'s trace is told only w
   const fogged = fill(page()).look({ scout: true }), plain = fill(page({ fog: null })).look({ scout: true });
   const mf = createTraces(), mp = createTraces();
   assert.deepEqual(traces(fogged, mf), [['trace:2,-1,23', true], ['trace:1,0,12', false], ['trace:2,-1,22', false]]);
-  // (without the fog W's fight is told too: its tile was in sight when the page first held the record. Under the fog W's keep is out of sight, and the fog does not offer that clash)
+  // (without the fog W's fight is told too: its tile is in sight now, and was when the page first held the record. Under the fog W's keep is out of sight, and the fog does not offer that clash)
   assert.deepEqual(traces(plain, mp), [['trace:2,-1,23', true], ['trace:1,0,12', false], ['trace:1,1,5', false], ['trace:2,-1,22', false]]);
   // the scout leaves E: its tiles are seen before, not in sight
   fogged.look({ scout: false }); plain.look({ scout: false });
   assert.deepEqual(traces(fogged, mf), [['trace:2,-1,23', true], ['trace:1,0,12', false]], 'the fight on E tile 22 is no longer told; the scout\'s own on tile 23 is');
-  assert.deepEqual(traces(plain, mp), [['trace:2,-1,23', true], ['trace:1,0,12', false], ['trace:1,1,5', false], ['trace:2,-1,22', false]], 'without the fog a trace that was seen stays');
+  // (…and without the fog the same: another's trace is told only while its tile is in sight now — since 2026-12-07,
+  // FARVIEW-2.ja.md. Until then a trace that was seen stayed without the fog)
+  assert.deepEqual(traces(plain, mp), [['trace:2,-1,23', true], ['trace:1,0,12', false], ['trace:1,1,5', false]], 'without the fog: E tile 22 is out of sight now');
+  plain.look({ scout: true });
+  assert.deepEqual(traces(plain, mp), [['trace:2,-1,23', true], ['trace:1,0,12', false], ['trace:1,1,5', false], ['trace:2,-1,22', false]], 'and told again once it is in sight');
   // (the tile's own sight is asked besides the fog's rule of a clash: a fog that offers every clash still tells nothing of a tile out of sight)
   const gone = fogged.fs.fog;
   fogged.fs.fog = { ...gone, clashSeen: () => true };
@@ -568,9 +590,9 @@ test('under the fog, before the fog has a view, no clash is judged and the map\'
     x.look({ scout: false });
     return [own, both, traces(x, m)];
   };
-  // (of two fights on one tile the newer is told. Under the fog the newer one — others' — may not be told once its tile is out of sight: the viewer's own is told again, not nothing)
-  assert.deepEqual(story('view'), [[['trace:2,-1,23', true]], [['trace:2,-1,23', false]], [['trace:2,-1,23', true]]]);
-  assert.deepEqual(story(null), [[['trace:2,-1,23', true]], [['trace:2,-1,23', false]], [['trace:2,-1,23', false]]]);
+  // (of two fights on one tile the newer is told. The newer one — others' — is not told once its tile is out of sight,
+  // under the fog and — since 2026-12-07 — without it: the viewer's own is told again, not nothing)
+  for (const fog of ['view', null]) assert.deepEqual(story(fog), [[['trace:2,-1,23', true]], [['trace:2,-1,23', false]], [['trace:2,-1,23', true]]], String(fog));
 });
 
 test('under the fog a caravan is walked only where it is the viewer\'s own, or the map itself is shown it and every tile of its road is in sight now', () => {
@@ -681,9 +703,9 @@ test('under the fog what the log tells is what the fog tells: a REVEAL out of si
   const rings = G.fs.fog;
   G.fs.fog = { ...rings, overviews: new Map() };
   assert.deepEqual(garrisons(G), [['31', false], ['32', false], ['51', false]]);
-  // (a view that carries no rings at all is one that shows nobody's land: no garrison, no seal — nobody is known to hold a village —, no border)
-  const whose = x => ids(x.cast()).filter(id => /^(seal|landed|border):/.test(id));
-  assert.ok(whose(fill(page(), { hidden: false }).look({ scout: true })).length > 5);
+  // (a view that carries no rings at all is one that shows nobody's land: no garrison, no seal — nobody is known to hold a village)
+  const whose = x => ids(x.cast()).filter(id => /^(seal|landed):/.test(id));
+  assert.deepEqual(whose(fill(page(), { hidden: false }).look({ scout: true })), [`landed:${A3}`, `landed:${A5}`, `seal:${A1}`, `seal:${A2}`, `seal:${A4}`].sort());
   for (const none of [null, undefined]) {
     G.fs.fog = { ...rings, overviews: none };
     assert.deepEqual(garrisons(G), [['31', false], ['32', false], ['51', false]]);
@@ -1287,9 +1309,12 @@ test('THE RULES in the pictures: under the fog the things out of sight change no
   // are the soldiers' pictures, and no picture loads here: their actors are in the cast, their lines are written),
   // and the forge, near and far (the viewer's own workshop: the head of this file)
   const parts = [...new Set(A.shots.flatMap(s => s.drawn.map(d => d.part)))].sort();
-  assert.deepEqual(parts, ['await', 'cart', 'far:border', 'far:build', 'far:cart', 'far:host', 'far:landed', 'far:march', 'far:seal', 'far:tag', 'far:trace', 'far:words', 'landed', 'ring', 'road', 'seal', 'tag', 'threat', 'wait']);
+  assert.deepEqual(parts, ['await', 'cart', 'far:build', 'far:cart', 'far:host', 'far:landed', 'far:march', 'far:seal', 'far:tag', 'far:trace', 'landed', 'ring', 'road', 'seal', 'tag', 'threat', 'wait']);
   const kinds = [...new Set(A.shots.flatMap(s => s.cast.map(a => a.kind)))].sort();
-  assert.deepEqual(kinds, ['await', 'border', 'build', 'cart', 'forming', 'host', 'landed', 'march', 'pending', 'reserve', 'seal', 'threat', 'trace']);
+  assert.deepEqual(kinds, ['await', 'build', 'cart', 'forming', 'host', 'landed', 'march', 'pending', 'reserve', 'seal', 'threat', 'trace']);
+  // (the flags from the middle distance carry the marks of how their nations stand to the viewer's: an ally's — S's
+  // relations —, a foe's; U's relations are of the things out of sight)
+  assert.deepEqual([...new Set(A.shots.flatMap(s => s.drawn.filter(d => d.part === 'far:host' && d.rel).map(d => `${d.hosts.join()} ${d.rel}`)))].sort(), ['host:31 ally', 'host:51 hostile']);
   assert.ok(A.shots.every(s => s.ground.length > 0), 'every picture lays something');
   assert.deepEqual(A.shots[6].moments.filter(m => m.kind === 'opening').map(m => [m.host, m.played, m.to ?? null]), [[A3, true, at(S, 12)]], 'one opening is played: A3\'s, in sight');
   assert.deepEqual(A.shots[6].moments.filter(m => m.kind === 'train').map(m => [m.seq, m.played]).sort(), [['t0', true], ['t1', true]], 'the trainings played: in the viewer\'s own village and in the village in sight');

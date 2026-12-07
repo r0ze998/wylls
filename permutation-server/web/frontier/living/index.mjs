@@ -62,7 +62,7 @@ import { armUpright, disarmUpright, upright } from '../map/tilt.mjs';
 import { setVillageDetail, setWorkshopPlace } from '../map/village.mjs';
 import { TOLL_CLEAR } from '../fx/stage.mjs';
 import { castOf, evidenceOf, newOpenings, newTrainings } from './actors.mjs';
-import { farMarkBoxes, paintAfar, paintBorders, paintFarFlags, paintFarWords, warningBoxes } from './afar.mjs';
+import { farMarkBoxes, paintAfar, paintFarFlags, paintFarWords, warningBoxes } from './afar.mjs';
 import { cacheBudget, machineNow } from './budget.mjs';
 import { LIVING_UNDER_FOG, asksLocalPlay, fogBars, fogOf, marchRecords, markFound, readFacts, techsOf, tierBaseOf, turnNow, worldKnown } from './facts.mjs';
 import { FORGE_HALF, FORGE_PLACE, forgeAt, hammerPhase } from './forge.mjs';
@@ -475,8 +475,10 @@ export function startLiving({ map, engine: pageEngine = fx, fs = FS, fogTrial = 
   // (`castBell`: the turn the cast was last made in; `traceBell`: the turn of the cast the traces of the picture
   // that is on the map now were drawn from — null while no trace is on it: a tile picture, a far one without any)
   let castBell = null, traceBell = null;
-  /** The holder the map's own far colours show for Province (p, q) where the map keeps one of its own (the keeps' book: map/keeps.mjs farHolder), else null — as map/fmap.mjs asks it. */
-  const shownHolder = (p, q) => { const ks = map.keeps, k = `${p},${q}`; return ks?.on && ks.rows?.has?.(k) ? ks.farHolder?.(k) ?? null : null; };
+  // (`relations`: of the facts the cast was last made from, how another nation's host stands to the viewer — the
+  // viewer the map's own marks take, and the public relations of the Provinces of the hosts listed: living/facts.mjs
+  // `relations` —, for the marks on the far views' flags; null with no cast)
+  let relations = null;
   /**
    * The page has turned out to be one the living map may not be on, while it is on it (`barred`): from the very
    * picture in which the page says so, nothing of the cast is drawn, said or played. The cast is emptied; what was
@@ -493,7 +495,7 @@ export function startLiving({ map, engine: pageEngine = fx, fs = FS, fogTrial = 
   function shut() {
     if (!barred()) return false;
     if (cast.length || walked.size || held.size || landing.size || sealWas.size || drawn.length || moments.length || pieces.size || waits.size || timer || farTimer) {
-      cast = []; castBell = null; walked = new Set(); held.clear(); landing.clear(); sealWas.clear();
+      cast = []; castBell = null; relations = null; walked = new Set(); held.clear(); landing.clear(); sealWas.clear();
       drawn = []; moments.length = 0;
       letGo();
       // (the frames a moving figure asked for are asked no more)
@@ -515,14 +517,15 @@ export function startLiving({ map, engine: pageEngine = fx, fs = FS, fogTrial = 
     try {
       // (`tokens`: the hosts the map shows now, for a threat at the gates — only while the near view draws them:
       // from afar the map makes no tokens, and the last ones it made are not looked at)
-      const facts = readFacts(fs, model, { oreAt: (p, q, tile) => map.art?.oreAround?.(p, q, tile)?.total ?? null, tokens: near ? map.art?.tokens ?? null : null, warn, holderOf: shownHolder, far: !near, fought });
+      const facts = readFacts(fs, model, { oreAt: (p, q, tile) => map.art?.oreAround?.(p, q, tile)?.total ?? null, tokens: near ? map.art?.tokens ?? null : null, warn, far: !near, fought });
       cast = facts ? castOf(facts) : [];
       castBell = facts ? facts.bell : null;
+      relations = facts?.relations ?? null;
       walked = new Set(cast.filter(a => a.kind === 'cart').map(a => a.id.slice('cart:'.length)));
       if (facts) { remember(facts); trainings(facts); arrivals(facts); completions(facts); departures(facts); openings(facts); }
       sealWas.clear();
       for (const a of cast) if (a.kind === 'seal') sealWas.set(a.id, a);
-    } catch (e) { warn(e); cast = []; castBell = null; walked = new Set(); }
+    } catch (e) { warn(e); cast = []; castBell = null; relations = null; walked = new Set(); }
     try { if (map.canvas?.dataset) map.canvas.dataset.living = String(cast.length); } catch { /* no element */ }
   };
   /** The trainings that are news (living/actors.mjs newTrainings): each plays once at its village, when that village is drawn and in sight. */
@@ -605,11 +608,6 @@ export function startLiving({ map, engine: pageEngine = fx, fs = FS, fogTrial = 
   // ---- from afar (the middle distance, the world chart): the same cast as small marks, with the map's own far marks
   // (living/afar.mjs; the tile painter and with it the painters above do not run there)
   let farTimer = null;
-  // (the borders, the other ways to draw them, for the owner to compare: `?borders=two` draws both lines round every
-  // land, also where the two nations let each other pass; `?borders=one` a single line of the harsher of the two
-  // stances; `?borders=0` leaves the borders out. FARVIEW.ja.md 8, number 7)
-  let bordersHow = '';
-  try { bordersHow = new URLSearchParams(globalThis.location?.search ?? '').get('borders') ?? ''; } catch { bordersHow = ''; }
   /** Whether a far picture made now gets its flags and its line of words: not while the opening holds the board or a set piece has the stage (as the tile view's lines). */
   const farWordsNow = () => !!map.stage && !map.openHold && !map.piece;
   const afarWas = map.afar;
@@ -627,16 +625,12 @@ export function startLiving({ map, engine: pageEngine = fx, fs = FS, fogTrial = 
     const s1 = model?.s1 ?? null, marks = s1 ? { vaults: (s1.vaults ?? []).filter(laid), structures: (s1.structures ?? []).filter(laid), caravans: (s1.caravans ?? []).filter(c => laid(c) && !walked.has(`${c.ownerTag}:${c.seq}`)) } : null;
     let n = 0;
     ctx.save?.();
-    // (the nations' borders by their stances lie on the ground under every other far mark: living/borders.mjs. A
-    // border rings the land a nation's keeps hold: it is drawn in the one picture in which the map colours that land
-    // by its holder — its lens of the realms (map/sprites.mjs paintControlWash, `realm` alone) —, and in no other.
-    // (Until the independent check of 2026-11-24 it was drawn with the lens of the hosts too, where it ringed land
-    // the picture does not colour.) Whether a set piece has the stage or the opening holds the board is not asked:
-    // the borders are of the ground, as the map's own colours are)
-    const lens = model?.lens ?? 'realm';
-    if (bordersHow !== '0' && lens === 'realm') { try { paintBorders(ctx, st, cast, { faction: Number.isInteger(model?.viewerFaction) ? model.viewerFaction : null, how: bordersHow === 'one' || bordersHow === 'two' ? bordersHow : '', drawn, warn }); } catch (e) { warn(e); } }
-    // (`flags`: whether this picture's hosts get their flags, later, on the canvas of the words — `paintFarOver`)
-    try { n = paintAfar(ctx, st, cast, { marks, faction: Number.isInteger(model?.viewerFaction) ? model.viewerFaction : null, standAt: (x, y) => map.standAt?.(x, y) ?? null, drawn, flags: farWordsNow(), warn }); } catch (e) { warn(e); }
+    // (`flags`: whether this picture's hosts get their flags, later, on the canvas of the words — `paintFarOver`;
+    // `lens`: the map's lens of the picture, by which the flags are chosen there — with its lens of the armies, the
+    // viewer's own alone: living/afar.mjs farFlags)
+    // (No nation's border is drawn: from 2026-11-24 to 2026-12-07 a line round each other nation's land told, by its
+    // shape, what the two nations had declared of each other — FARVIEW-2.ja.md, option A took it out)
+    try { n = paintAfar(ctx, st, cast, { marks, faction: Number.isInteger(model?.viewerFaction) ? model.viewerFaction : null, standAt: (x, y) => map.standAt?.(x, y) ?? null, drawn, flags: farWordsNow(), lens: model?.lens ?? null, warn }); } catch (e) { warn(e); }
     ctx.restore?.();
     // (a trace pales by the turn: which turn's cast this picture's traces are of — the look of a second, below, asks
     // for another picture when that is no longer the turn. So it does while the memory holds a trace back until the
@@ -758,9 +752,10 @@ export function startLiving({ map, engine: pageEngine = fx, fs = FS, fogTrial = 
     finally { try { paintTags(v, size, lod); } catch (e) { warn(e); } }
   };
   // ---- from afar, on the same upright label canvas, after the map's own words: the hosts that stand, each as the
-  // map's own flag of the tile view on its tile (the world chart: a pennon), and — at the middle distance — the far
-  // words: the line of the viewer's own march, a border's lines said in words, the line of another nation's
-  // departure and of a caravan of the viewer's own (living/afar.mjs paintFarFlags, paintFarWords). The cast is the
+  // map's own flag of the tile view on its tile (the world chart: a pennon) — another nation's with the map's own
+  // mark of how it stands to the viewer's —, and — at the middle distance — the far words: the line of the viewer's
+  // own march, the line of another nation's departure and of a caravan of the viewer's own (living/afar.mjs
+  // paintFarFlags, paintFarWords). The cast is the
   // one `afar` made for this picture; as near, nothing is laid while the opening holds the board or a set piece has
   // the stage.
   // (a second step round the one above, which is left as it was: the tags of the tile view are not this step's)
@@ -782,15 +777,16 @@ export function startLiving({ map, engine: pageEngine = fx, fs = FS, fogTrial = 
       framePass = null;
       const farPass = mapped ?? map.labelPass?.(z, true) ?? null;
       framePass = null;
-      paintFarFlags(g, cast, { zoom: z, lod, drawn, pass: farPass });
-      // (a land's border is said in words only where this picture has drawn that border on the ground — `afar`, above,
-      // with the lens of the realms —: the words explain lines that are there)
-      const lined = new Set(drawn.filter(d => d.part === 'far:border').map(d => d.id));
-      // (…and the words keep clear of what this picture's ground shows of the cast, and of the map's own warnings
-      // of an attack, which the map writes without its label pass — its source's `threats`, and its words for one)
+      // (the marks of how another nation's hosts stand to the viewer's: of the facts this cast was made from; with
+      // none, no flag carries one)
+      const rel = relations;
+      paintFarFlags(g, cast, { zoom: z, lod, drawn, pass: farPass, lens: model?.lens ?? null,
+        viewer: rel?.viewer ?? null, relationsAt: rel?.of ? (p, q) => rel.of.get(`${p},${q}`) ?? 0 : null });
+      // (the words keep clear of what this picture's ground shows of the cast, and of the map's own warnings of an
+      // attack, which the map writes without its label pass — its source's `threats`, and its words for one)
       let marks = [];
       try { marks = lod === 'province' ? [...farMarkBoxes(drawn, z), ...warningBoxes(model?.threats, { zoom: z, label: model?.threatLabel, g })] : []; } catch (e) { warn(e); }
-      paintFarWords(g, cast, { zoom: z, lod, drawn, pass: farPass, seen: seenAt, size: { w: W, h: H }, faction: Number.isInteger(model?.viewerFaction) ? model.viewerFaction : null, borders: lined, marks, warn });
+      paintFarWords(g, cast, { zoom: z, lod, drawn, pass: farPass, seen: seenAt, size: { w: W, h: H }, marks, warn });
     } finally {
       g.restore();
       disarmUpright(g);
@@ -1034,11 +1030,10 @@ export function startLiving({ map, engine: pageEngine = fx, fs = FS, fogTrial = 
      * until its turn is decided: the whole ring, on the ground) | 'threat' | 'road' | 'tag'; from afar: 'far:cart' |
      * 'far:build' | 'far:forge' | 'far:seal' | 'far:landed' | 'far:march' (the viewer's own march: its road and its
      * arrowhead) | 'far:host' (the hosts of one nation on one tile: `form` 'flag' at the middle distance, 'pennon'
-     * on the world chart; `hosts`: the actors it stands for) | 'far:tag' (a line at the middle distance: of the
-     * viewer's own march, of another nation's departure, of a caravan of the viewer's own — `text`) | 'far:words'
-     * (a line of a border said in words: `text`, `of` 'both' | 'theirs' | 'ours', `by` the nation whose colour marks
-     * it) | 'far:border' (a nation's border by its stances) | 'far:trace' (the tile a fight was decided on: `age` in
-     * turns, `own`). A 'seal' and a 'landed' say whose wax they are (`wax`: the nation).
+     * on the world chart; `hosts`: the actors it stands for; `rel`: of a flag, the mark of how its nation stands to
+     * the viewer's — 'ally' | 'hostile' —, or null) | 'far:tag' (a line at the middle distance: of the viewer's own
+     * march, of another nation's departure, of a caravan of the viewer's own — `text`) | 'far:trace' (the tile a
+     * fight was decided on: `age` in turns, `own`). A 'seal' and a 'landed' say whose wax they are (`wax`: the nation).
      */
     drawn: () => { shut(); return drawn.map(d => ({ ...d })); },
     /** The caps this machine was given for the map's kept pictures (pixels; nulls: the map's own). */

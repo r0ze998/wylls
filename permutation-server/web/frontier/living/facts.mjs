@@ -8,7 +8,8 @@
 // (One thing here may make the page read: the memory of fights is handed the map's own reader of a Province's last
 // clash, and asking it may start that reader's read of the clash's public record — which Provinces, and when, is
 // said where it is handed over, below. And one thing is not cut by the cast: whose a battle's trace is to see is
-// judged by that memory, once, with the same `sight` — living/traces.mjs.)
+// judged by that memory — once, with the same `sight`; and another's is told only while its tile is in sight NOW —
+// living/traces.mjs, and `offered` below.)
 //
 // UNDER THE FOG OF WAR (map/fog.mjs: a local test world, a devnet play page — `fogOf`, below) the page keeps its raw
 // records and every surface that shows the map reads the fog's copies. So do these facts, each by the fog's own rule:
@@ -24,15 +25,16 @@
 //                A REVEAL out of sight is not read: nothing says that a seal was opened somewhere. One the fog has
 //                told ONCE stays read (`toldOpen`): a seal the viewer saw opened is not sealed again when the tile it
 //                arrived on goes out of sight — the host on that tile is cut by the sight of now, as ever;
-//   whose        who holds a Province (a border) and who holds the village a host is of (a seal's wax) from the fog's
-//                copies of the rings: what is in sight live, what was seen before as it was last seen, nothing else.
+//   whose        who holds the village a host is of (a seal's wax) from the fog's copies of the rings: what is in
+//                sight live, what was seen before as it was last seen, nothing else.
 //                (Whose village a host STANDS in — a garrison — is asked of a tile in sight: of the Province's own
 //                record first, as without the fog, then of the fog's copies);
 //   carts        the viewer's own; another's only where the map itself is shown that caravan (the fog's rule: both
 //                ends of its road in sight) AND every tile of its road is in sight now — else it is left to the map;
-//   traces       the viewer's own; another's only while its tile is in sight NOW and the fog offers that clash now
-//                (no ghosts are kept of what the viewer no longer sees) — asked by the memory itself as it chooses
-//                what to tell of a tile, so that a fight of others that is not told does not hide the viewer's own;
+//   traces       the viewer's own; another's only while its tile is in sight NOW — as without the fog — and the fog
+//                offers that clash now (no ghosts are kept of what the viewer no longer sees) — asked by the memory
+//                itself as it chooses what to tell of a tile, so that a fight of others that is not told does not
+//                hide the viewer's own;
 //   no vision    while the fog has no view (before the viewer's first village; after its last has fallen): nothing
 //                of anyone else's at all, and no clash is judged — the viewer's own trace that was judged before
 //                is still told, one that would be judged now waits for the view.
@@ -47,8 +49,6 @@ import { TIER_BONUS_PCT, baseProduction, hostsIn } from '../fland.mjs';
 import { seasonBase } from '../fs1.mjs';
 import { holdingTechs } from '../flocalplay-research.mjs';
 import { activeHolding } from '../fstate.mjs';
-import { territoryEnabled } from '../territory.mjs';
-import { bordersOf } from './borders.mjs';
 import { routeHexes, turnsOnRoad, unpackPath } from './carts.mjs';
 import { workshopAt } from './workshop.mjs';
 import { canAct, isForming, isStanding, marchShare } from '../map/board.mjs';
@@ -256,8 +256,12 @@ export function turnNow(fs) {
  * around a village (S1: a queued mine's start counts the mines it has; map/sprites.mjs oreAround), or nothing.
  * `fought`: the page's memory of where a fight was decided (living/traces.mjs createTraces), or nothing — it is
  * shown the page's records at every reading, near or far; its traces are in the facts of a far picture alone.
+ * (Until 2026-12-07 the facts of a far picture held the nations' borders too, made from the stances' table and the
+ * holder of each Province's land — `holderOf(p, q)` was the map's own holder of it. The borders were taken out of
+ * the far views — FARVIEW-2.ja.md, option A —; how another nation's host stands to the viewer's is told on its flag
+ * instead, by the map's own mark: `relations`, below.)
  */
-export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null, holderOf = null, far = true, fought = null } = {}) {
+export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null, far = true, fought = null } = {}) {
   const now = fs?.chain?.now?.() ?? null, genesisTs = fs?.clock?.genesisTs ?? null;
   if (!(now > 0) || genesisTs === null) return null;
   markFound(fs, now);
@@ -377,8 +381,16 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
   // hosts listed HERE of its Province, in the roster's order — the hosts of one tile are told in the order the map's
   // own flags tell them. Not its place in the roster: that counts the hosts that are not listed here, unseen ones
   // among them; `arrived`: of the viewer's own, in no roster yet — its seal is open and it stands where it arrived)
-  // (A slip in what follows leaves this list empty and nothing else: the near view's cast does not hang on it.)
+  // (A slip in what follows leaves this list empty — and the relations read for its hosts, below — and nothing else:
+  // the near view's cast does not hang on it.)
   const standing = [], nowBell = int(board?.nowBell) ? board.nowBell : bell;
+  // ---- how another's host stands to the viewer (map/relation.mjs: the mark the map's own pills carry), for the far
+  // views' flags: `viewer` the nation the map's own marks take as the viewer's — the viewer's nation; on a page that
+  // names none, the survey's, where the survey is not the spectator's (map/sprites.mjs, ㉔-3: no relation is drawn for
+  // nobody) —, and `of` the public `relations` of each Province that has a host of another in the list below
+  // ("p,q" → its bits), as the map's own tiles read it (map/sprites.mjs `rel`). Of those Provinces alone: nothing is
+  // read for it that the list has not read already.
+  const relations = { viewer: int(viewerFaction) ? viewerFaction : survey && !survey.showAll && int(survey.faction) ? survey.faction : null, of: new Map() };
   try {
     const onTile = t => int(t) && t >= 0 && t < PROVINCE_TILES;
     // (a host that is in no roster the page holds — the viewer's own that has just arrived — comes after those that
@@ -505,6 +517,7 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
         listed.push([{ id: String(h.id), p: pv.p, q: pv.q, tile: h.tile, faction: int(h.faction) ? h.faction : null, unit: int(h.unit) ? h.unit : null, troops, stamina: steady(h.staminaValue),
           own: false, ready: false, home: false, garrison: lord !== null && lord === h.faction,
           forming: h.state === 2 && !(int(h.fromBell) && h.fromBell > 0 && h.fromBell <= bell) }, place]);
+        relations.of.set(`${pv.p},${pv.q}`, pv.relations ?? 0);
       });
     }
     const byProvince = new Map();
@@ -513,34 +526,7 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
       rows.sort((a, b) => a[1] - b[1] || (a[0].id < b[0].id ? -1 : a[0].id > b[0].id ? 1 : 0));
       rows.forEach(([h], i) => { h.order = i; standing.push(h); });
     }
-  } catch (e) { standing.length = 0; try { warn?.(e); } catch { /* the caller's own note failed */ } }
-
-  // ---- the nations' borders by their stances (living/borders.mjs): the land every other nation holds, and what it
-  // and the viewer's nation have declared of each other. Two PUBLIC records and nothing of the viewer's survey: the
-  // holder of each Province's keep (the rings' overviews' `control`), and the nations' table. No table read: no
-  // border — an unread table is not war (the walk reads it so, s1walk.mjs stanceOf, for a road must be safe; a line
-  // on the map would say something is so that is not known to be). A herald that has no table YET is another
-  // matter: the page then holds a fresh season's table, which it stands up itself — every stance war, as the rules
-  // have a fresh season: controller.mjs s1Fresh —, and that table's lines are drawn. None on a sample world that tells its land
-  // tile by tile (territory.mjs): its Provinces' `control` is not what its land is drawn from.
-  // (`holderOf(p, q)`: the holder the MAP shows for a Province's land where it keeps one of its own — a season with
-  // keeps: the keeps' book, which holds a capture's old holder until the capture's own picture has run, map/keeps.mjs
-  // farHolder —, so that a border rings the land as the map colours it; null where the map keeps none: the
-  // overview's `control`, as the map itself falls back — map/fmap.mjs. Both are the same public record.)
-  // (`far`: the facts are for a far picture. A border is a line of the far views alone, and is in no cast made for
-  // the tile view: that cast, and what the tile view's painters are handed, is as it was before there were borders.)
-  // (Under the fog of war the land is the fog's copy of the rings — `rings` —, which is what the map colours there:
-  // a Province in sight by its holder now, one seen before by the holder it had when it was last seen, one never
-  // seen by none — and so no border rings land the viewer has not seen. `holderOf` is the map's own book of keeps,
-  // which is made of the fog's keeps there: map/keepmount.mjs. Before the fog has a view there is no border.)
-  let borders = [];
-  try {
-    const stances = fs.s1?.nations?.stances ?? null;
-    if (far && viewerFaction !== null && stances && !territoryEnabled(fs) && (!fog || view)) {
-      const lands = [...(rings?.values?.() ?? [])].flatMap(o => o?.provinces ?? []).map(r => { const shown = int(r?.p) && int(r?.q) ? holderOf?.(r.p, r.q) : null; return { p: r?.p, q: r?.q, control: int(shown) ? shown : r?.control }; });
-      borders = bordersOf(lands, stances, viewerFaction);
-    }
-  } catch (e) { borders = []; try { warn?.(e); } catch { /* the caller's own note failed */ } }
+  } catch (e) { standing.length = 0; relations.of.clear(); try { warn?.(e); } catch { /* the caller's own note failed */ } }
 
   // ---- where a fight was decided (living/traces.mjs): the tiles of the clashes the page has learned of on which an
   // arrival fought, for some turns after. The page's memory (`fought`) is shown what the page holds at this moment —
@@ -589,14 +575,19 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
         turnOf: s => bellAt(genesisTs, genesisTs + s),
         clashOf: typeof model?.clashOf === 'function' ? (p, q) => model.clashOf(p, q) : null, sight,
         reads: (p, q) => (typeof survey?.province === 'function' ? survey.province(p, q)?.max >= 3 : !fog), ownHosts, ownTiles, ownLands,
-        // (Under the fog of war no ghost is kept of what the viewer no longer sees — map/fog.mjs, "units": the
-        // trace of another's fight is told only while its tile is in sight NOW and the fog offers that clash now —
-        // its `clashSeen`: the keep's tile in sight where the Province has a keep, else the whole Province. The
-        // memory's own judgement, made once by the sight of the look it was made at, stands under that: a trace
-        // never comes to a tile that was not in sight then. The viewer's own — its village, a tile a host of its
-        // own fought on — is told as without the fog: the fog always offers the viewer its own clashes. The memory
-        // asks this as it chooses the trace of a tile — living/traces.mjs `offered` says why there and not here.)
-        offered: fog ? (p, q, tile) => !!view && sight(p, q, tile) >= 3 && view.clashSeen({ p, q, keepTile: keepTileIn(fs.overviews, p, q) }) === true : null });
+        // (No ghost is kept of what the viewer no longer sees: the trace of another's fight is told only while its
+        // tile is in sight NOW (survey level 3) — as the map's own picture of a Province's last clash in the tile
+        // view, which it draws on a tile in sight alone (map/sprites.mjs) —, and under the fog of war only while the
+        // fog offers that clash now too — map/fog.mjs, "units": its `clashSeen`: the keep's tile in sight where the
+        // Province has a keep, else the whole Province. The memory's own judgement, made once by the sight of the
+        // look it was made at, stands under that: a trace never comes to a tile that was not in sight then. The
+        // viewer's own — its village, a tile a host of its own fought on — is told wherever it is: the fog always
+        // offers the viewer its own clashes. The memory asks this as it chooses the trace of a tile —
+        // living/traces.mjs `offered` says why there and not here. (Until 2026-12-07 a page without the fog kept
+        // another's trace for its turns after the tile had gone out of sight: FARVIEW-2.ja.md, 7.))
+        offered: fog
+          ? (p, q, tile) => !!view && sight(p, q, tile) >= 3 && view.clashSeen({ p, q, keepTile: keepTileIn(fs.overviews, p, q) }) === true
+          : (p, q, tile) => sight(p, q, tile) >= 3 });
       if (far) traces = all;
     }
   } catch (e) { traces = []; try { warn?.(e); } catch { /* the caller's own note failed */ } }
@@ -658,6 +649,11 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
   // ---- a threat at the gates: hosts of a nation at war with the viewer's that stand on the viewer's own village's
   // tile or the next one. From the map's own tokens of this frame (`tokens`: only what the viewer sees is a token)
   // and the nations' public stances (S1; a season without stances has no peace: every other nation counts).
+  // (Not the record the flags' marks read — `relations`, above. Read at 2026-12-07: the stances are the nations'
+  // table, which the rules read for who a palisade stops and a tower watches (permutation-rules structure.rs
+  // `stops`); a Province's `relations` are what a clash reads (clash.rs), and no instruction of the program writes
+  // them — every pair of nations fights there. So a host of a nation the viewer's lets pass is no threat here while
+  // its flag from afar, as the map's own pill near, carries the hostile mark: DISCREPANCIES.ja.md, 880.)
   const threats = [];
   if (mine && int(mine.tile) && viewerFaction !== null && tokens?.length) {
     const st = fs.s1?.nations?.stances ?? null;
@@ -676,5 +672,5 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
   // `standing`, above.)
 
   // (`fog`: null on a page without the fog of war; else whether the fog has a view — `'view'` — or none yet — `'blind'`)
-  return { now, genesisTs, bell, turnShare, viewerFaction, sight, fog: fog ? (view ? 'view' : 'blind') : null, builds, reserve, workshop, trains, hosts, marches, departures, due, carts, threats, standing, borders, traces };
+  return { now, genesisTs, bell, turnShare, viewerFaction, sight, fog: fog ? (view ? 'view' : 'blind') : null, builds, reserve, workshop, trains, hosts, marches, departures, due, carts, threats, standing, relations, traces };
 }

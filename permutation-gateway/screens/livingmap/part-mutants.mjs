@@ -58,7 +58,12 @@ const test = n => `${TESTS}/web-frontier-living-${n}.test.mjs`;
  * the forge's foot, and the two that run it through living/paint.mjs — the near painters' (a threat's warning sign)
  * and the opening's (a workshop's forge; until 2026-12-06 the forge was not tried against these two: the independent
  * review); moments.mjs against the near painters' test too, which asks it where a village's gate is; paint.mjs
- * against the four that run it, the near painters' test first.)
+ * against the four that run it, the near painters' test first. The reader of the facts and the far view — unit 3d,
+ * after the far view was rebuilt (FARVIEW-2.ja.md, option A) — against the tests of that unit that read them: the far
+ * painters and the flags against the far view's test and the flags' test, each its own first; the traces against
+ * their own test and the far view's, which draws them; the facts against the far view's test alone, the one of that
+ * unit that reads them. The four tests of the wiring — unit 4: the fog's, the opening board's, the switch's off and
+ * the main line's — read the facts too, and the fog's the traces: `--tests=` adds them, for a measure of the main line.)
  */
 const PARTS = {
   budget: ['budget'], ledger: ['ledger'], room: ['room'], carts: ['carts', 'actors'], workshop: ['workshop'], sound: ['sound'], actors: ['actors', 'carts'],
@@ -66,6 +71,21 @@ const PARTS = {
   town: ['detail-land', 'styles'], styles: ['styles', 'detail-land'], relief: ['detail-relief', 'flora'], flora: ['flora'],
   words: ['seal', 'opening', 'figure-place'], rings: ['seal', 'opening', 'figure-place'], seal: ['seal', 'opening', 'figure-place', 'near'],
   forge: ['forge', 'moments', 'near', 'opening'], moments: ['moments', 'opening', 'figure-place', 'near'], paint: ['near', 'opening', 'figure-place', 'forge'],
+  afar: ['afar', 'farflags'], farflags: ['farflags', 'afar'], traces: ['traces', 'afar'], facts: ['afar'],
+};
+/**
+ * Files a test reads as text, by a path it works out and not by importing them — to hold a number or a line of them
+ * to its own: copied to the work folders with their import closures, as `--also` copies. (Until 2026-12-07 there was
+ * no such table: the far view's test read map/fmap.mjs so, and in the work folders, which hold what the tests import,
+ * it did not pass before any rewrite.)
+ */
+const READS = {
+  afar: ['permutation-server/web/frontier/map/hostmarks.mjs', 'permutation-server/web/frontier/map/fmap.mjs',
+    'permutation-server/web/frontier/map/sprites.mjs', 'permutation-server/web/frontier/people/units.mjs', 'permutation-server/web/frontier/controller.mjs'],
+  farflags: ['permutation-server/web/frontier/map/sprites.mjs', 'permutation-server/web/frontier/people/units.mjs', 'permutation-server/web/frontier/fgeo.mjs'],
+  traces: ['permutation-server/web/frontier/fgeo.mjs', 'permutation-server/web/frontier/people/battle.mjs', 'permutation-rules/src/frontier/host.rs',
+    'permutation-server/web/frontier/hud/forecastmodel.mjs', 'permutation-server/web/frontier/abi.mjs', 'permutation-server/web/frontier/map/sprites.mjs',
+    'permutation-frontier/src/proc/clash.rs'],
 };
 /** Where a part's module is in living/, where it is not `<part>.mjs`. */
 const PLACE = Object.fromEntries(['noise', 'figure', 'ground', 'town', 'styles', 'relief', 'flora'].map(p => [p, `detail/${p}`]));
@@ -170,7 +190,7 @@ function closure(file, seen) {
   return seen;
 }
 const all = new Set();
-for (const n of new Set(parts.flatMap(p => PARTS[p]))) closure(path.join(root, test(n)), all);
+for (const n of new Set(parts.flatMap(p => PARTS[p]))) { closure(path.join(root, test(n)), all); for (const f of READS[n] ?? []) closure(path.join(root, f), all); }
 for (const t of [...EXTRA, ...(flag('also')?.split(',') ?? []), GUARD]) closure(path.join(root, t), all);
 const testsOf = part => [...PARTS[part].map(test), ...EXTRA];
 
