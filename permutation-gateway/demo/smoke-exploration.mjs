@@ -67,6 +67,8 @@ const page = await context.newPage();
 //  map — is noted as it happens, so that a short-lived toast is not missed between two looks)
 const problems = [];
 page.on('pageerror', e => problems.push(`page error: ${e.message}`));
+const warnings = [];
+page.on('console', m => { if (m.type() === 'warning') { warnings.push(m.text()); if (warnings.length > 40) warnings.shift(); } });
 page.on('console', m => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
 page.on('response', r => { if (r.status() >= 400) problems.push(`HTTP ${r.status()} ${r.url()}`); });
 page.on('dialog', d => { problems.push(`dialog: ${d.message()}`); d.dismiss().catch(() => {}); });
@@ -245,7 +247,12 @@ if (fxWatch) clearInterval(fxWatch);
 const PN = JA ? { territory: '旗の城', science: '科学', economy: '経済', exploration: '探検' } : { territory: 'Flag castles', science: 'Science', economy: 'Economy', exploration: 'Exploration' };
 const wantPaths = (result?.paths ?? []).filter(p => p.nations.includes(Number(opt.nation))).map(p => p.path);
 const box = page.locator('#demo-result');
-check(await box.waitFor({ state: 'visible', timeout: 15_000 }).then(() => true, () => false), 'the result screen is shown');
+const shown = await box.waitFor({ state: 'visible', timeout: 15_000 }).then(() => true, () => false);
+if (!shown) {
+  await shot(page, '07-result-missing');
+  say(`    (diagnosis: #demo-result ${await box.count()}, card hidden ${await page.evaluate(() => document.getElementById('demo-goal')?.hidden)}, last warnings: ${JSON.stringify(warnings.slice(-8))})`);
+}
+check(shown, 'the result screen is shown');
 const txt = (await box.innerText().catch(() => '')).replace(/\s+/g, ' ');
 check((JA ? /勝利/ : /Victory/).test(txt) && txt.includes((JA ? '勝った道：' : 'Win path: ') + wantPaths.map(p => PN[p]).join(' + ')) && (JA ? txt.includes('未踏の印を65ターン守り切りました') : /\b(?:hold|held) the unexplored marker for 65 turns\b/.test(txt)) && !txt.includes(JA ? '村を開' : 'found the unexplored'), `the result screen names the path (${wantPaths}): "${txt}"`);
 check(await box.getAttribute('data-path') === wantPaths.join('+'), `data-path="${await box.getAttribute('data-path')}"`);
