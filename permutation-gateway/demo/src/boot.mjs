@@ -54,6 +54,11 @@ function freshStorage() {
   // stage none: no Citizen yet (the page shows the nation picker); W.storageFor reads the viewer only for later stages
   for (const [k, v] of Object.entries(W.storageFor(null, { stage: 'none', lang, live: true }))) LS.setItem(k, v);
 }
+// A director take (?trailer=1 or ?director=) is always a new world of the fixed seed. A saved
+// game would move the villages, and the shot would not match the last one. Any other load is unchanged.
+if ((page.searchParams.has('trailer') || page.searchParams.has('director')) && LS) {
+  try { LS.removeItem(SAVE_KEY); } catch { /* the load below still starts fresh when the save cannot be read */ }
+}
 const FOUND = readSave(LS, WORLD_ID);
 /** What happened to the save at this load: 'none' | 'resume' | 'old' | 'corrupt' | 'failed' (a replay that differed) | 'unavailable'. */
 let RESTORE = FOUND.status;

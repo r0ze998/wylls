@@ -133,6 +133,80 @@ requires that).
 Try the Pages layout locally: `node build.mjs --base /wylls/ && node serve.mjs --port 41850 --prefix /wylls/` →
 http://127.0.0.1:41850/wylls/ (`serve.mjs` answers a missing path with `dist/404.html`, as Pages does).
 
+## Trailer / director
+
+A scripted take of the **live** demo, for a trailer made only of in-game pictures. There is no second renderer.
+The address opts in; without it the page, the save and the camera behave as they always have (the director module
+is not even fetched).
+
+```
+frontier/index.html?trailer=1
+frontier/index.html?director=castle-storm&nation=0&hold=1
+```
+
+`?trailer=1` and `?director=castle-storm` play the same take. `nation` is the nation joined (0–5). `hold=1` waits
+on the first frame until `window.__wyllsDirector.roll()` — the capture script uses that so the recording starts
+on the action. A saved world is dropped for that load only, so the take is the fixed demo seed again.
+
+What plays (`src/trailer/script.mjs`, 20 s, the same frame for the same second every run):
+
+| Shot | Master take | Picture |
+|---|---|---|
+| border | 0–2 s | the border, held: red on its side of the line, purple on the castle |
+| march | 2–5.6 s | the red army steps hex by hex up to the castle |
+| clash | 5.6–7.6 s | the two lines meet on neighbouring hexes |
+| fall | 7.6–10.4 s | red stays on the tile and its colour spreads out from it |
+| counter | 10.4–13.8 s | the purple army marches back in from its own land |
+| retake | 13.8–17.2 s | they meet again, and red leaves the tile |
+| payoff | 17.2–20 s | the camera eases out; purple holds |
+
+The whole film is 20 seconds. The camera holds on the border through the march and both fights, and pulls out only after the retake. Troops are the game's miniatures, drawn large, with the nation's colour under them and a banner. The castle is the game's keep, walls and towers, not only a flagpole.
+
+The camera is the map's own (`FrontierMap.flyTo`, eased inside each shot). Troops are the game's miniatures
+(`people/units.mjs`), buildings are `paintBuildingTile` (`map/tilebuild.mjs`, the painter from the buildings-on-tiles
+work), and the castle standard is `paintBanner`. The HUD, the turn dial, castle timers and every other text
+overlay are hidden for the take. The land, villages and fog under the shot are the running demo (six nations,
+five of them played by the AI).
+
+The fall and the retake are the script's timing on that world, not a rules resolve. A real flag-castle hold in
+this demo is many 12-second turns, so a 20-second take cannot wait for the judge and still cut on the same frame
+twice. The standard is the map's own banner painter, planted on the village of the farthest flag castle (a nearer
+castle sits on the first village's doorstep, so the march would not read as an advance; the castle tile
+itself is often open ground beside its town). The goal record is not rewritten, and with
+the mode off nothing about castles changes. The sheet's compass rose is part of the map, not a HUD dial; there
+is no turn counter and no caption.
+
+Record and cut (Playwright steps the director, one screenshot a frame, then ffmpeg). Build first, as for any other demo check:
+
+```sh
+cd permutation-gateway/demo
+npm ci --ignore-scripts
+node build.mjs
+node test-trailer.mjs          # the script: deterministic, 20 s cut, 60 fps × 20 s, opt-in only
+node capture-trailer.mjs       # → trailer-out/take.mp4 (20.000 s at 60 fps), trailer.mp4, shots/
+node capture-timelapse.mjs     # → trailer-out/timelapse.mp4 (22.000 s at 60 fps)
+```
+
+`capture-trailer.mjs` serves `dist/` and opens the page at 1920×1080. It does not record the wall clock. For
+each of the 1,200 frames it calls `__wyllsDirector.present(i/60)`, which sets the script clock, the effects
+clock and `performance.now` to that second and paints once, then screenshots. Frame `i` is the same picture
+on every run. ffmpeg encodes those frames at 60 fps, so `take.mp4` is exactly 20 seconds. The cut follows
+`EDIT` in `script.mjs`: the border, the march, the clash, the colour spreading from the tile, the purple march back, the retake (20 s). No titles, no audio. `trailer.mp4` and each shot are encoded
+to stay under 15 MB (a 720p pass if 1080p will not fit); `take.mp4` is the full-quality master and
+`take-preview.mp4` is the shareable copy of it. `trailer-out/` is gitignored. Chrome is `--mute-audio`.
+`--fps 30` writes half as many frames.
+
+`capture-timelapse.mjs` is a different film, the whole map from above. Dunmar sits the game out; the other
+five nations are the demo's own AI, and the picture is whatever that game actually does. A castle's colour
+is whoever held it across several turns, so a one-turn flicker does not repaint the province, and a change
+spreads from the middle of the province outward. Claimed tiles are drawn as one band on the border of a
+province, not as specks. The crown in the middle stays unclaimed. No text, no units, no HUD. It writes
+`trailer-out/timelapse.mp4`.
+
+`__wyllsDirector` on the page: `{ t, shot, ready, roll(), present(t), seek(t), duration, edit }`. `present`
+paints that second and leaves the clock there. A watched page (`?trailer=1` without `hold=1`) still plays
+on the wall clock.
+
 ## The saved world, and browsers without Ed25519 (demo-polish-2; owner Q-WD-6, Q-WD-8)
 
 - **Save / resume** (`src/save.mjs`): the world survives a reload. What is kept in `localStorage`
