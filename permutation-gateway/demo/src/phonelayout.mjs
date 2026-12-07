@@ -122,6 +122,8 @@ body.dpl-sideways-ok .nation-confirm>.nc-deadline{grid-area:note;margin:0;font-s
 body.dpl-sideways-ok .nation-confirm>.notice{grid-column:1/-1;margin:0;font-size:11px;line-height:1.3}
 body.dpl-sideways-ok .nc-what{min-height:0}
 body.dpl-sideways-ok .nc-what .nc-pitch{font-size:12px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+/* (fix-lp70, Q-LP70-3 (a): sideways the doctrine's numbers take the flavour line's place, so the strip does not rise over the banners' names) */
+body.dpl-sideways-ok .nc-what .nc-pitch:has(+ .nc-bonus){display:none}
 body.dpl-sideways-ok .nc-go .nc-btn{min-height:44px;padding-top:4px;padding-bottom:4px}
 }
 @media ${SIDE_SHEET}{

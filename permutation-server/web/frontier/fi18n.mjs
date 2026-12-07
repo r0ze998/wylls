@@ -373,6 +373,8 @@ const CLIENT_TEXT = {
   NoDestination: () => L`行き先を選んでください`,
   // (B14, loop-play3: a destination whose Province is not on chain — the centre of a season with the centre, land not open)
   DestinationNotOpen: () => L`そこには州がないので、進軍の行き先にできません`,
+  // (fix-lp70, Q-LP70-1 (a): screens/march.mjs arrivalTaken — said before the seal; the card offers the next free turn)
+  ArrivalTaken: () => L`このターンには、あなたの別の軍勢もこの州に着きます。この世界では、同じターンにひとつの州へ着けるのは、ひとりにつき1軍勢です（2つ目は封を開けるときに断られ、兵の半分を失って戻ります）。到着のターンを変えてください。`,
   RouteNotOpen: () => L`道のりに、まだ州が開かれていない土地があります。そこを通る進軍は封を開けられないので、別の行き先を選んでください`,
   // the S1 fort form's own reasons (screens/s1.mjs fortGarrisonProblem; FortFull says the room there)
   NoFort: () => L`要塞を選んでください`,
