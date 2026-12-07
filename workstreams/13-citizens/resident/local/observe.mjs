@@ -14,7 +14,8 @@
 // own Holding says its terrain ore (TERRAIN_ORE, `holding.oreExtra`): the rulebook counts mines above it, as the program.
 //   /h/caravans.json   (Q4 a, a local --coexist world only) the public S1 feed the page's trade card reads: only the
 //                      resident's OWN Vaults and caravans are kept (caravan.mjs ownCaravans), once a turn and while a
-//                      caravan of its own is on the road
+//                      caravan of its own is on the road; of anyone else's storehouse only that its tile in the
+//                      resident's own province is taken (Q-I4C-1 a: where its own storehouse cannot go)
 // KEY-FREE.
 import { createHerald } from '../../../../permutation-server/web/frontier/herald.mjs';
 import { RESOURCE_ORDER } from '../../../../permutation-server/web/frontier/resources.mjs';
@@ -25,7 +26,7 @@ import { knowVillageOre, terrainOreExtra } from './brain.mjs';
 import { bellOf } from '../../../../permutation-gateway/src/frontier/local-play-operator-policy.mjs';
 import { chainSecondsOf, publicHomes, publicWideHomes, getJson } from '../../../03-composability/mcp/examples/external-resident/public.mjs';
 import { wideInventory } from './wide.mjs';
-import { createCaravanEyes, landOfProvince } from './caravan.mjs';
+import { createCaravanEyes, landOfProvince, vaultSitesOf } from './caravan.mjs';
 
 const ring = (p, q) => Math.max(Math.abs(p), Math.abs(q), Math.abs(p + q));
 
@@ -108,6 +109,8 @@ export function createObserver({ base, wallet, wide = false, identity = null, co
         province = { resolvedNext: Number(pv.province.resolvedNext), passableMask: pv.province.passableMask };
         // (Q4 a: the caravan road's masks of its own province — the page's landOfProvince)
         if (coexist) { try { province.land = landOfProvince(pv.province); } catch { /* no road planned without it */ } }
+        // (Q-I4C-1 a: the tiles of its own province a storehouse may stand on — the page's siteProblem, caravan.mjs)
+        if (coexist) { try { province.vaultSites = vaultSitesOf(pv.province); } catch { /* no storehouse planned without it */ } }
         // (Q-RES2-1 a: my village's own hosts standing in its own province — its guard, with the reserve; plan.mjs guardOf.
         //  The same province read, the page's own reader; unread stays null: never guessed)
         try { hosts = hostsIn(pv.province, raw, bell).map(x => ({ troops: Number(x.troops), tile: Number(x.tile), state: Number(x.state) })); } catch { hosts = null; }
@@ -117,7 +120,7 @@ export function createObserver({ base, wallet, wide = false, identity = null, co
     // (external-wide-orders: the page's land stage of its first village — a wide claim needs it final: NotFinal, Custom 24)
     let landStage = null; try { landStage = landState(me.citizen).stage; } catch { landStage = null; }
     let caravan;
-    if (caravanEyes) { reads.push('/h/caravans.json (own entries only)'); try { caravan = await caravanEyes.look({ ...base0 }, me.citizen); } catch { caravan = undefined; } }
+    if (caravanEyes) { reads.push('/h/caravans.json (own entries only)'); try { caravan = await caravanEyes.look({ ...base0, holding }, me.citizen); } catch { caravan = undefined; } }
     return { ...base0, joined: true, faction, holding, settled: st, stores, province, ...(hosts ? { hosts } : {}), landStage, ...(wideInv ? { wideInv } : {}), ...(caravan ? { caravan } : {}) };
   };
 }

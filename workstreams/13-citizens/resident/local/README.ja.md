@@ -86,7 +86,7 @@ r0ze 09:27（inbox 2026-11-30-0927-r0ze-items-21-22.md）。CivBench（arXiv 260
 
 ## できないこと
 
-- 隊商・掲示板の返答と送り・環の砦への行軍・投票：住民は送らない（送るのは 6 つの命令、次の行の広い土地の命令、自分の土地のマス `TerritoryClaim`、`--goals` で科学を判定している世界での `ResearchPledge`・`ResearchApply` だけ。`brain.mjs` `ORDER_KINDS`）。隊商は Q4 (a)（r0ze 12-07）：`--coexist` の世界で `--plan` のときだけ、計画の手として自分の村から自分の貯蔵庫へ送り（`SendCaravan`）、着いたら自分で届ける（`SettleCaravan`）。`caravan.mjs`、試験 `test/local-caravan.test.mjs`。貯蔵庫は建てない。
+- 隊商・掲示板の返答と送り・環の砦への行軍・投票：住民は送らない（送るのは 6 つの命令、次の行の広い土地の命令、自分の土地のマス `TerritoryClaim`、`--goals` で科学を判定している世界での `ResearchPledge`・`ResearchApply` だけ。`brain.mjs` `ORDER_KINDS`）。隊商は Q4 (a)（r0ze 12-07）：`--coexist` の世界で `--plan` のときだけ、計画の手として自分の村から自分の貯蔵庫へ送り（`SendCaravan`）、着いたら自分で届ける（`SettleCaravan`）。`caravan.mjs`、試験 `test/local-caravan.test.mjs`。村の州に自分の貯蔵庫がなく、村の蔵のどれかが上限の 90% 以上なら、まず自分の貯蔵庫を建てる（`BuildVault`、木材 200・石材 200・金 50。Q-I4C-1 (a)。マスは村にいちばん近い空きマス、Q-VPR568-2 (a) は r0ze の確認待ち）。
 - 広い土地（`--wide`）：（external-wide 以降）住民は入れる。最初の村はページと同じく外側から選び、中心地より外は一か所の申し込み（`FileTicket`）で頼んで、ターンの終わりの決着を待つ（最大 72 ターン。`brain.mjs` `TICKET_WAIT_BELLS`）。（external-wide-orders 以降）広い土地の命令もページと同じに使う：辺境の村 → 入植の費用を貯める → 広い土地の取得 → 広い村 → 訓練・編成 → となりの州の砦への進軍、また接する広い土地への遠征（通れる道があるときだけ）。どれも 1 ターン 1 行動で、中継とプログラムがページと同じに判定する。中継はもう `--no-wide-orders` を付けられない（ランチャーが付けない。中継の選択肢としては残る）。`--plan` では ④ の計画の手にもなる（`workstreams/04-execution` `WIDE_ORDERS`）。
 
 ## 建物を先に・科学を差し出す・計画の手が約束（recs-res2-mcp2、2026-12-02、Q-RES2-1・2・4・5 のおすすめ案）

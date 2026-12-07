@@ -159,9 +159,10 @@ export async function main(argv = process.argv.slice(2), { print = s => process.
   const wide = !!found.world?.wideLand;
   if (wide) out('world', { what: 'wide-land', scale: found.world.wideLand.scale ?? null, firstVillage: 'outward, a rim site by request (FileTicket) past the heartland, as the page' });
   // (Q4 a, r0ze 2026-12-07: a local --coexist world — read from the Season's ruleset hash, as the page chooses its lane —
-  //  lets a plan haul the resident's own goods to its own storehouse: SendCaravan, then SettleCaravan on arrival)
+  //  lets a plan haul the resident's own goods to its own storehouse — built by the plan when it has none, Q-I4C-1 a:
+  //  BuildVault, then SendCaravan, then SettleCaravan on arrival)
   const coexist = coexistWorld(info?.rulesetHash);
-  if (coexist) out('world', { what: 'coexist', caravans: o.plan ? 'my own village → my own storehouse in its province (plan steps SendCaravan, SettleCaravan; what would overflow my stores)' : 'none (caravans are plan steps: --plan)' });
+  if (coexist) out('world', { what: 'coexist', caravans: o.plan ? 'my own village → my own storehouse in its province (plan steps BuildVault when I have none there and a store is near its cap, SendCaravan, SettleCaravan; what would overflow my stores)' : 'none (caravans are plan steps: --plan)' });
   const observeRaw = createObserver({ base: herald, wallet: key.address, wide, identity, coexist });
   // (external-wide-orders: the wide land's own orders — wide.mjs — read through its own world proxy with the launcher's
   //  Origin, as its page posts: the herald's public reads and its own relay's read-only wide read)

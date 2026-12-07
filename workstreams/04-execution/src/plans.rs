@@ -6,10 +6,11 @@
 //!
 //! A plan is an ordered list of steps, each one of the six orders a
 //! person's page has in local play (Join, PlaceHome, Harvest, Build, Train,
-//! Muster). (Q4 a, r0ze 2026-12-07, inbox 2026-12-07-1516-q4-sheet.md) A
-//! caravan's two orders, `SendCaravan` and `SettleCaravan`, are steps only in
-//! a plan whose spec says `"lane": "coexist"` — a local `--coexist` world, the
-//! one lane whose relay carries caravans; anywhere else they stay refused
+//! Muster). (Q4 a, r0ze 2026-12-07, inbox 2026-12-07-1516-q4-sheet.md;
+//! Q-I4C-1 a) A resident's own caravan orders — `BuildVault` (its own
+//! storehouse), `SendCaravan` and `SettleCaravan` — are steps only in a plan
+//! whose spec says `"lane": "coexist"` — a local `--coexist` world, the one
+//! lane whose relay carries them; anywhere else they stay refused
 //! (`NotLocalOrder`), as does every other caravan order (raids).
 //!
 //! The same five rules as the caravan runs (README.ja.md 中心となる考え方),
@@ -56,10 +57,11 @@ pub const LOCAL_ORDERS: [&str; 6] = ["Join", "PlaceHome", "Harvest", "Build", "T
 /// page's depart route; ⑬'s journal names it `Expedition`). Which world allows them is the relay's and the program's
 /// to say; the store only keeps the steps. Caravans and the ordinary march stay out (owner question Q4).
 pub const WIDE_ORDERS: [&str; 5] = ["WideClaim", "WideTrain", "WideMuster", "WideDepart", "Expedition"];
-/// (Q4 a, r0ze 2026-12-07) a resident's own caravan, in a LOCAL `--coexist` world only: the send and, once it has
+/// (Q4 a, r0ze 2026-12-07; Q-I4C-1 a) a resident's own caravan, in a LOCAL `--coexist` world only: its own storehouse
+/// (`BuildVault`, when its village has none in its province and a store is near its cap), the send and, once it has
 /// arrived, its delivery (local play has no keeper that settles S1 caravans: the sender settles its own). The relay and
 /// the program say what is allowed; the store keeps the steps only for a spec of that lane.
-pub const CARAVAN_ORDERS: [&str; 2] = ["SendCaravan", "SettleCaravan"];
+pub const CARAVAN_ORDERS: [&str; 3] = ["BuildVault", "SendCaravan", "SettleCaravan"];
 /// The spec's `lane` word for a local `--coexist` world (the launcher's start answer `lane: 'coexist'`).
 pub const COEXIST_LANE: &str = "coexist";
 pub const MAX_STEPS: usize = 64;
@@ -243,7 +245,7 @@ fn check_spec(spec: &Value) -> Result<(String, String, String, Option<String>, u
             return Err(err(2, "NotLocalOrder", format!("steps[{i}]: {name} is a step only in a local --coexist world's plan (lane \"{COEXIST_LANE}\"; owner Q4 a)")));
         }
         if !caravan && name.contains("Caravan") {
-            return Err(err(2, "NotLocalOrder", format!("steps[{i}]: {name} is not a plan's order (only a resident's own SendCaravan and SettleCaravan, in a --coexist world)")));
+            return Err(err(2, "NotLocalOrder", format!("steps[{i}]: {name} is not a plan's order (only a resident's own BuildVault, SendCaravan and SettleCaravan, in a --coexist world)")));
         }
         if !caravan && !LOCAL_ORDERS.contains(&name) && !WIDE_ORDERS.contains(&name) {
             return Err(err(2, "NotLocalOrder", format!("steps[{i}]: name must be one of {}, {}", LOCAL_ORDERS.join(", "), WIDE_ORDERS.join(", "))));

@@ -5,8 +5,9 @@
 // from the trained reserve — and workstream 04's plan store (workstreams/04-execution src/plans.rs) runs it, one
 // step per turn, through restarts (executor.mjs). Only the six local orders — and, in a local wide-land world, the wide
 // land's own (external-wide-orders: WideClaim, WideTrain/WideMuster/WideDepart, the rim → wide Expedition; wide.mjs);
-// and — in a local `--coexist` world only (owner Q4 a, r0ze 2026-12-07) — the resident's own caravan: SendCaravan to its
-// own storehouse and SettleCaravan once it has arrived (caravan.mjs). Never a caravan in any other world.
+// and — in a local `--coexist` world only (owner Q4 a, r0ze 2026-12-07; Q-I4C-1 a) — the resident's own caravan:
+// BuildVault (its own storehouse, when it has none in its village's province and a store is near its cap), SendCaravan
+// to it and SettleCaravan once it has arrived (caravan.mjs). Never a caravan in any other world.
 //
 // (Q-RES2-1 a + b, r0ze 2026-12-02) BUILD FIRST: a plan never lets a Train spend what a left-out Build is missing once a
 // host guards the village, and plans the Food building first when Food is what is missing (buildFirst).
@@ -22,7 +23,7 @@ import { planBuildsReal, PLAN_ITEMS, LOCAL_LIMITS, recordBehind, refusalHold, bu
 import { buildOffers, trainCost, HOST_TROOPS, TRANSIT_SLOTS, copyNumber, duplicateCost } from '../../../../permutation-server/web/frontier/hud/rulebook.mjs';
 import { BUILD_ITEMS } from '../../../../permutation-server/web/frontier/fland.mjs';
 import { RESOURCE_ORDER } from '../../../../permutation-server/web/frontier/resources.mjs';
-import { CARAVAN_ORDERS, PLAN_LANE, caravanSteps, checkCaravanStep } from './caravan.mjs';
+import { CARAVAN_ORDERS, CARAVAN_LIMITS, PLAN_LANE, caravanSteps, checkCaravanStep } from './caravan.mjs';
 import { WIDE_ORDERS, WIDE_HOST_ORDERS, WIDE_LIMITS, EXPEDITION, saveHold, claimNotDue, claimSettling, claimNotFinal, claimCost, claimOrder, expeditionNotDue, wideHostDecision, departMeta, expeditionFields } from './wide.mjs';
 
 export const PLAN_SCHEMA = 'p04-plan/0.1';
@@ -128,9 +129,13 @@ export function makePlan(obs, goal, { limits = PLAN_LIMITS, mem = null } = {}) {
   const threat = threatOf(obs);
   const { kept, left } = limits.buildFirst === false ? affordable(obs, steps, { limits, front, threat }) : buildFirst(obs, steps, { limits, front, held, threat });
   // (Q4 a: a coexist world's caravan — the send first, its delivery after the village's next two steps, so the road's
-  //  turns are not waited out idle; a caravan already on the road is delivered at once when it has arrived)
-  const cv = mem ? caravanSteps(obs, mem) : [];
-  if (!kept.some(st => st.name === 'Build' || st.name === 'Train') && !front.length && !cv.length) return { steps: [], left };
+  //  turns are not waited out idle; a caravan already on the road is delivered at once when it has arrived.
+  //  Q-I4C-1 a: a new storehouse first, then the village's next two steps while the herald comes to show it, then the
+  //  send and, two village steps later, the delivery)
+  const all = mem ? caravanSteps(obs, mem) : [];
+  const vaultStep = all[0]?.name === 'BuildVault' ? all[0] : null;
+  const cv = vaultStep ? all.slice(1) : all;
+  if (!kept.some(st => st.name === 'Build' || st.name === 'Train') && !front.length && !all.length) return { steps: [], left };
   // (a touch before its claim stays next to it: builds between them would spend the saved cost — live run2)
   if (front[0]?.name === 'Harvest') kept.unshift(...front); else front.forEach((w, k) => kept.splice(k * 3, 0, w));
   if (cv.length) {
@@ -138,6 +143,17 @@ export function makePlan(obs, goal, { limits = PLAN_LIMITS, mem = null } = {}) {
     const arrived = !send && checkCaravanStep({ ...settle, idx: 0 }, obs, mem).go;
     if (send) kept.unshift(send);
     kept.splice(arrived ? 0 : Math.min(kept.length, send ? 3 : 2), 0, settle);
+  }
+  if (vaultStep) {
+    // (the send moves back behind the storehouse and the village's next steps; its delivery stays two steps after it)
+    const lead = CARAVAN_LIMITS.buildLeadSteps;
+    if (cv.length) {
+      const send = kept.shift(), settle = kept.splice(kept.indexOf(cv[cv.length - 1]), 1)[0];
+      const at = Math.min(kept.length, lead);
+      kept.splice(at, 0, send);
+      kept.splice(Math.min(kept.length, at + 1 + 2), 0, settle);
+    }
+    kept.unshift(vaultStep);
   }
   return { steps: kept, left };
 }

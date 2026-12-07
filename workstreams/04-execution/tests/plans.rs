@@ -288,8 +288,8 @@ fn wide_land_orders_are_plan_steps() {
     }
 }
 
-/// (Q4 a, r0ze 2026-12-07) A resident's own caravan — SendCaravan, then SettleCaravan once it has arrived — is a plan
-/// step only in a local `--coexist` world's plan (`lane: "coexist"`); each is one action of its own turn, and the plan
+/// (Q4 a, r0ze 2026-12-07; Q-I4C-1 a) A resident's own caravan — BuildVault (its own storehouse), SendCaravan, then
+/// SettleCaravan once it has arrived — is a plan step only in a local `--coexist` world's plan (`lane: "coexist"`); each is one action of its own turn, and the plan
 /// keeps every rule of the other steps (intent first, the signature before the submit, one open step at a time).
 #[test]
 fn caravans_are_plan_steps_only_in_a_coexist_plan() {
@@ -306,8 +306,17 @@ fn caravans_are_plan_steps_only_in_a_coexist_plan() {
     let mut x = spec("bad", haul.clone());
     x["lane"] = json!("plain");
     assert_eq!(code(plans::accept(&s, &x, 0)), "BadRequest");
+    // (Q-I4C-1 a) the resident's own storehouse is a step of the same lane only
+    let vault = json!([{ "name": "BuildVault", "fields": { "holding": { "p": 1, "q": 0, "site": 2 }, "at": { "p": 1, "q": 0, "tile": 8 }, "tile": 8 } }]);
+    let r = plans::accept(&s, &spec("vplain", vault.clone()), 0);
+    assert_eq!(r.as_ref().unwrap_err().code, "NotLocalOrder");
+    assert!(r.unwrap_err().message.contains("--coexist"));
+    let mut x = spec("vco", vault);
+    x["lane"] = json!(plans::COEXIST_LANE);
+    x["world"] = json!("s1:vault");
+    assert_eq!(plans::accept(&s, &x, 0).unwrap()["steps"][0]["name"], "BuildVault");
     // other caravan orders stay out, also in a coexist plan
-    for n in ["RaidCaravan", "RaidDomestic", "BuildVault", "March"] {
+    for n in ["RaidCaravan", "RaidDomestic", "SeizeVault", "March"] {
         let mut x = spec(&format!("c{n}"), json!([{ "name": n, "fields": {} }]));
         x["lane"] = json!(plans::COEXIST_LANE);
         assert_eq!(code(plans::accept(&s, &x, 0)), "NotLocalOrder", "{n}");

@@ -12,7 +12,10 @@ import path from 'node:path';
 import { mkdtempSync, rmSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { makePlan, checkStep, planSpec, PLAN_LIMITS } from '../resident/local/plan.mjs';
-import { CARAVAN_LIMITS, placeData, tagOfCitizen, coexistWorld, ownCaravans, createCaravanEyes, surplusCargo, caravanSteps, checkCaravanStep, noteCaravan, landOfProvince } from '../resident/local/caravan.mjs';
+import { CARAVAN_LIMITS, CARAVAN_ORDERS, NEW_VAULT_GEN, placeData, tagOfCitizen, coexistWorld, ownCaravans, createCaravanEyes, surplusCargo, caravanSteps, checkCaravanStep, noteCaravan, landOfProvince, vaultSiteProblem, vaultSitesOf, vaultTile, takenTiles, nearCap } from '../resident/local/caravan.mjs';
+import { siteProblem } from '../../../permutation-server/web/frontier/screens/s1.mjs';
+import { MAX_VAULTS, VAULT_COST } from '../../../permutation-server/web/frontier/fcaravan.mjs';
+import { tileHex, hexDistance } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { createPlanExecutor } from '../resident/local/executor.mjs';
 import { localStep } from '../resident/local/runner.mjs';
 import { freshState } from '../resident/local/journal.mjs';
@@ -41,6 +44,12 @@ const OTHER_TAG = '12345';
 const GEN0 = 1_800_000_000;
 const ALL = ((1n << 61n) - 1n).toString();
 const LAND = { p: 2, q: 0, passable: ALL, rough: '0', road: '0' };
+/** My province's record (the herald's decoded Province, the fields a storehouse's tile depends on): my village on site
+ *  tile 7, two other sites on 1 and 2, the keep on 6, a standing camp on 8, tile 13 impassable — every tile next to my
+ *  village but 14 is closed; 14 carries another's storehouse in the tests that need it. */
+const PROVREC = { p: 2, q: 0, layoutVersion: 2, passableMask: (((1n << 61n) - 1n) & ~(1n << 13n)).toString(), siteCount: 3, sites: [7, 1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  keep: { tile: 6, holder: 3, troops: 0, flags: 0 }, camp: { state: 1, tile: 8 } };
+const VAULT_SITES = vaultSitesOf(PROVREC);
 const PROD = [40, 30, 20, 15, 10, 15, 5, 0];
 const CAP = 9000;
 
@@ -54,8 +63,8 @@ function obsOf({ bell = 10, stores, caravan = {}, coexist = true, raw = null } =
   const nowSecs = GEN0 + bell * BELL_SECS + 1;
   const r = raw ?? village({ stores, nowSecs });
   return { bell, nowSecs, genesisTs: GEN0, seasonId: SEASON, programVersion: 1, joined: true, faction: 3, holding: { p: 2, q: 0, site: 3, tile: 7, gen: 0 },
-    province: { resolvedNext: bell - 1, land: LAND }, settled: settled(r, nowSecs), stores: storesAt(r, nowSecs, RESOURCE_ORDER).map(s => ({ resource: s.resource, value: s.value, perHour: s.perHour, cap: s.cap })),
-    ...(coexist ? { coexist: true, caravan: { tag: TAG, seq: 0, vaults: [vault()], moving: [], read: 'ok', ...caravan } } : {}) };
+    province: { resolvedNext: bell - 1, land: LAND, vaultSites: VAULT_SITES }, settled: settled(r, nowSecs), stores: storesAt(r, nowSecs, RESOURCE_ORDER).map(s => ({ resource: s.resource, value: s.value, perHour: s.perHour, cap: s.cap })),
+    ...(coexist ? { coexist: true, caravan: { tag: TAG, seq: 0, vaultsHeld: 1, vaults: [vault()], moving: [], taken: [9], read: 'ok', ...caravan } } : {}) };
 }
 const mem = () => ({ ...freshState({ wallet: OWNER, goal: 'village-first', nation: 3 }) });
 const memStore = st => ({ state: st, saves: [], save() { this.saves.push(JSON.parse(JSON.stringify(this.state))); } });
@@ -91,8 +100,11 @@ test('C2 FOG: of the public S1 feed only my own storehouses and caravans are kep
   let reads = 0, answer = { ok: true, caravans: feed };
   const eyes = createCaravanEyes({ herald: { caravans: async () => { reads++; return answer; } }, identity: { programId: PROGRAM }, wallet: OWNER });
   const o = obsOf();
-  const a = await eyes.look(o, { caravans: 2 });
+  const a = await eyes.look(o, { caravans: 2, vaults: 1 });
   assert.equal(a.tag, TAG); assert.equal(a.seq, 2); assert.equal(a.read, 'ok'); assert.equal(a.vaults.length, 1);
+  // (Q-I4C-1 a: of another's storehouse only its tile in my village's province — no owner, no stores)
+  assert.deepEqual(a.taken, [9, 11]); assert.equal(a.vaultsHeld, 1);
+  assert.deepEqual(takenTiles(feed, { p: 3, q: 0 }), []); assert.deepEqual(takenTiles(feed, null), []);
   await eyes.look(o, { caravans: 2 });
   assert.equal(reads, 1, 'once a turn');
   answer = { ok: true, caravans: { ...feed, moving: [{ ...feed.moving[0], ownerTag: TAG, seq: 2 }] } };
@@ -114,8 +126,9 @@ test('C3 what is hauled: only what is at 90 % of the store cap or more, down to 
 
 test('C4 the caravan steps: none outside a coexist world or without a storehouse of mine; send then deliver with a planned road; a caravan of mine on the road is delivered first', () => {
   assert.match(caravanSteps(obsOf({ coexist: false }), mem()).why, /not a coexist world/);
-  assert.match(caravanSteps(obsOf({ caravan: { vaults: [] } }), mem()).why, /no storehouse of mine/);
-  assert.match(caravanSteps(obsOf({ caravan: { vaults: [{ ...vault(), p: 5 }] } }), mem()).why, /no storehouse of mine/);
+  // (Q-I4C-1 a: no storehouse of mine in my village's province → the plan builds one first; C11)
+  assert.equal(caravanSteps(obsOf({ caravan: { vaults: [], taken: [] } }), mem())[0].name, 'BuildVault');
+  assert.equal(caravanSteps(obsOf({ caravan: { vaults: [{ ...vault(), p: 5 }], taken: [] } }), mem())[0].name, 'BuildVault');
   assert.match(caravanSteps(obsOf({ stores: [5000, 5000, 5000, 5000, 5000, 5000, 0, 0] }), mem()).why, /near its store cap/);
   const [send, settle] = caravanSteps(obsOf(), mem());
   assert.equal(send.name, 'SendCaravan');
@@ -268,6 +281,12 @@ test('C8 the store keeps a caravan step only in a coexist spec: the executor\'s 
     const plans = createPlansClient({ bin: BIN, db: t.db, nowMs: () => 1 });
     const steps = caravanSteps(obsOf(), mem());
     await assert.rejects(plans.accept(planSpec({ planId: 'p', owner: OWNER, world: 'w', goal: 'g', steps })), e => e.code === 'NotLocalOrder' && /--coexist/.test(e.message));
+    // (Q-I4C-1 a) the storehouse too: only in a coexist spec
+    const vsteps = caravanSteps(bare(), mem());
+    await assert.rejects(plans.accept(planSpec({ planId: 'pv', owner: OWNER, world: 'w2', goal: 'g', steps: vsteps })), e => e.code === 'NotLocalOrder' && /--coexist/.test(e.message));
+    const vv = await plans.accept(planSpec({ planId: 'cv', owner: OWNER, world: 'w2', goal: 'g', steps: vsteps, coexist: true }));
+    assert.deepEqual(vv.steps.map(s => s.name), ['BuildVault', 'SendCaravan', 'SettleCaravan']);
+    assert.deepEqual(vv.steps[0].fields, vsteps[0].fields);
     const v = await plans.accept(planSpec({ planId: 'c', owner: OWNER, world: 'w', goal: 'g', steps, coexist: true }));
     assert.deepEqual(v.steps.map(s => s.name), ['SendCaravan', 'SettleCaravan']);
     assert.deepEqual(v.steps[0].fields, steps[0].fields);
@@ -299,5 +318,171 @@ test('C10 a send whose answer was not known is remembered when the journal sees 
     await localStep({ store, observe: w.observe, send: async () => { throw new Error('nothing may be sent before the reconcile'); }, follow: async () => followed, bellNow: async () => w.bell, plan, nowMs: () => clock.t }).catch(() => null);
     assert.deepEqual(st.caravans?.sent, { seq: 0, bell: 11 }, 'remembered by the reconcile');
     assert.match(caravanSteps(await w.observe(), st).why ?? '', /not in the feed yet/);
+  } finally { t.done(); }
+});
+
+// ---- Q-I4C-1 a (fix-568): the resident builds its OWN storehouse (BuildVault) when it has none in its village's province
+
+/** No storehouse of mine yet; another's on tile 14 (next to my village). */
+const bare = (o = {}) => obsOf({ ...o, caravan: { vaults: [], taken: [14], ...(o.caravan ?? {}) } });
+
+test('C11 the storehouse\'s tile: the page\'s own site rule (siteProblem), the free tile nearest my village with a road, never another\'s', () => {
+  // the page's rule, tile by tile, on the fixture and on edge records
+  for (const rec of [PROVREC, { ...PROVREC, layoutVersion: 1 }, { ...PROVREC, camp: { state: 0, tile: 8 } }, { ...PROVREC, keep: { tile: 255 } }, null]) {
+    for (let i = -1; i <= 61; i++) assert.equal(vaultSiteProblem(rec, i), siteProblem(rec, i), `tile ${i} of ${JSON.stringify(rec?.keep)}`);
+  }
+  assert.ok(!VAULT_SITES.some(t => [1, 2, 6, 7, 8, 13].includes(t)));
+  // every tile next to my village is closed (sites, keep, camp, impassable, another's storehouse on 14): the nearest
+  // free tile two steps away, the lowest number among equals — 0
+  const pick = vaultTile(bare());
+  const dist = t => { const a = tileHex(2, 0, 7), b = tileHex(2, 0, t); return hexDistance(a.q, a.r, b.q, b.r); };
+  const best = VAULT_SITES.filter(t => t !== 14).sort((a, b) => dist(a) - dist(b) || a - b)[0];
+  assert.equal(pick.tile, best); assert.equal(pick.tile, 0); assert.equal(dist(0), 2);
+  assert.ok(pick.road.dirs.length >= 2);
+  // not another's: with 14 free it is 14 (distance 1)
+  assert.equal(vaultTile(bare({ caravan: { taken: [] } })).tile, 14);
+  // not read → none
+  assert.equal(vaultTile({ ...bare(), province: { ...bare().province, vaultSites: undefined } }), null);
+});
+
+test('C12 the plan builds my storehouse only when a store is at 90 % of its cap, the village can pay 200 wood / 200 stone / 50 gold and I hold fewer than 3', () => {
+  assert.deepEqual([...VAULT_COST], [0, 200, 200, 0, 0, 50, 0, 0]); assert.equal(MAX_VAULTS, 3);
+  assert.deepEqual(CARAVAN_ORDERS, ['BuildVault', 'SendCaravan', 'SettleCaravan']);
+  const steps = caravanSteps(bare(), mem());
+  assert.deepEqual(steps.map(s => s.name), ['BuildVault', 'SendCaravan', 'SettleCaravan']);
+  const [build, send, settle] = steps;
+  assert.deepEqual(build.fields, { holding: { p: 2, q: 0, site: 3, gen: 0 }, at: { p: 2, q: 0, tile: 0 }, tile: 0 });
+  // the send goes to the NEW storehouse (generation 1), with what the village still would lose once it has paid
+  assert.deepEqual(send.fields.dst, { kind: 'vault', p: 2, q: 0, tile: 0, gen: NEW_VAULT_GEN });
+  assert.deepEqual(send.fields.cargo, [0, 3800, 0, 0, 0, 0, 0, 0], 'wood 8500 − 200 for the storehouse, down to half the cap 4500, in hundreds');
+  assert.deepEqual(settle.fields, { seq: 0, dst: send.fields.dst, provinces: [{ p: 2, q: 0 }] });
+  // only near the cap
+  assert.equal(nearCap(bare({ stores: [5000, 5000, 5000, 5000, 5000, 5000, 0, 0] })), false);
+  assert.match(caravanSteps(bare({ stores: [5000, 5000, 5000, 5000, 5000, 5000, 0, 0] }), mem()).why, /nothing in my village near its store cap/);
+  // the village pays: short → none
+  assert.match(caravanSteps(bare({ stores: [5000, 8500, 100, 5000, 5000, 5000, 0, 0] }), mem()).why, /cannot pay a storehouse \(short Stone 100\)/);
+  // three held already (elsewhere) → none; not read → none
+  assert.match(caravanSteps(bare({ caravan: { vaultsHeld: 3 } }), mem()).why, /hold 3 already/);
+  assert.match(caravanSteps(bare({ caravan: { vaultsHeld: null } }), mem()).why, /how many storehouses I hold is not read/);
+  // no free tile a road reaches → none
+  assert.match(caravanSteps({ ...bare(), province: { ...bare().province, vaultSites: [] } }, mem()).why, /no free tile/);
+  // just at 90 %: the storehouse, but once paid nothing is at 90 % any more → the storehouse alone
+  const edge = caravanSteps(bare({ stores: [5000, 8100, 5000, 5000, 5000, 5000, 0, 0] }), mem());
+  assert.deepEqual(edge.map(s => s.name), ['BuildVault']);
+  // a refused storehouse, while held, is no step; a landed one not in the feed yet: no second one
+  const h = mem(); h.failures = { BuildVault: { count: 1, until: 20 } };
+  assert.match(caravanSteps(bare(), h).why, /storehouse was refused: held/);
+  const b = mem(); noteCaravan(b, { kind: 'caravan', order: { name: 'BuildVault' }, meta: { p: 2, q: 0, tile: 0 } }, 'landed', { bell: 9 });
+  assert.deepEqual(b.caravans.built, { p: 2, q: 0, tile: 0, bell: 9 });
+  assert.match(caravanSteps(bare(), b).why, /new storehouse is not in the feed yet/);
+  assert.equal(caravanSteps(bare({ bell: 30 }), b)[0].name, 'BuildVault', 'past the feed lag: built again only if it never showed');
+  // a storehouse of mine in the province: no BuildVault ever
+  assert.ok(!caravanSteps(obsOf(), mem()).some(s => s.name === 'BuildVault'));
+  // not a coexist world: nothing
+  assert.match(caravanSteps(bare({ coexist: false }), mem()).why, /not a coexist world/);
+});
+
+test('C13 the storehouse step is the page\'s own BuildVault intent, rebuilt by a coexist relay and refused by a plain one; the send waits for the new storehouse to show', () => {
+  const o = bare();
+  const [build, send] = caravanSteps(o, mem()).map((s, idx) => ({ ...s, idx }));
+  const g = checkStep(build, o, mem());
+  assert.equal(g.go.kind, 'caravan'); assert.equal(g.go.id, 'caravan:vault:2,0,0');
+  assert.deepEqual(bothSides(g.go.order), { name: 'BuildVault', subject: { holding: { p: 2, q: 0, site: 3 }, at: { p: 2, q: 0, tile: 0 } }, fields: { tile: 0 } });
+  // changed world → replan
+  assert.match(checkStep(build, bare({ caravan: { taken: [0] } }), mem()).replan, /tile 0 has a storehouse/);
+  assert.match(checkStep(build, obsOf({ caravan: { vaults: [{ ...vault(), tile: 30 }] } }), mem()).replan, /storehouse in my village's province already/);
+  assert.match(checkStep(build, bare({ caravan: { vaultsHeld: 3 } }), mem()).replan, /hold 3/);
+  assert.match(checkStep(build, bare({ stores: [5000, 8500, 5000, 5000, 5000, 10, 0, 0] }), mem()).replan, /short Gold 40/);
+  assert.match(checkStep(build, { ...o, province: { ...o.province, vaultSites: [3] } }, mem()).replan, /can take no storehouse/);
+  assert.match(checkStep(build, { ...o, holding: { ...o.holding, gen: 2 } }, mem()).replan, /rebuilt/);
+  assert.match(checkStep(build, bare({ caravan: { read: 'failed' } }), mem()).wait, /not read/);
+  assert.match(checkStep(build, bare({ coexist: false }), mem()).replan, /not a coexist world/);
+  // built: never asked again
+  const b = mem(); noteCaravan(b, g.go, 'landed', { bell: 10 });
+  assert.match(checkStep(build, o, b).replan, /built already/);
+  // the send: the new storehouse not in the feed yet → wait (within the feed lag), then it is gone → replan
+  assert.match(checkStep(send, bare({ bell: 12 }), b).wait, /new storehouse \(tile 0, built in turn 10\) is not in the feed yet/);
+  assert.match(checkStep(send, bare({ bell: 30 }), b).replan, /storehouse is gone/);
+  // it shows (generation 1, empty): the send is the page's own SendCaravan to it
+  const shown = bare({ bell: 13, stores: [5000, 8300, 4800, 5000, 5000, 4950, 0, 0], caravan: { vaults: [{ p: 2, q: 0, tile: 0, gen: 1, stores: Array(8).fill(0), cap: 5000 }] } });
+  const s = checkStep(send, shown, b);
+  assert.equal(s.go.order.name, 'SendCaravan');
+  const wire = bothSides(s.go.order);
+  assert.equal(wire.fields.dst_at, 0); assert.equal(wire.fields.dst_gen, 1); assert.deepEqual(wire.fields.cargo, [0, 3800, 0, 0, 0, 0, 0, 0]);
+});
+
+test('C14 a coexist plan with no storehouse: BuildVault first, the village\'s next two steps, the send, two more, the delivery', () => {
+  const { steps } = makePlan(bare(), GOALS['village-first'], { mem: mem() });
+  const names = steps.map(s => s.name);
+  assert.equal(names[0], 'BuildVault', names.join(','));
+  assert.equal(names.indexOf('SendCaravan'), 1 + CARAVAN_LIMITS.buildLeadSteps, names.join(','));
+  assert.equal(names.indexOf('SettleCaravan'), names.indexOf('SendCaravan') + 3, names.join(','));
+  assert.equal(names.filter(n => CARAVAN_ORDERS.includes(n)).length, 3);
+  assert.ok(steps.length <= PLAN_LIMITS.steps + 3);
+  // a plain world's plan: never a storehouse
+  assert.ok(!makePlan(bare({ coexist: false }), GOALS['village-first'], { mem: mem() }).steps.some(s => CARAVAN_ORDERS.includes(s.name)));
+  // nothing else affordable: the storehouse (and its haul) alone is still a plan
+  const p = makePlan(bare({ stores: [0, 8500, 300, 0, 0, 100, 0, 0] }), GOALS['village-first'], { mem: mem() });
+  assert.equal(p.steps[0]?.name, 'BuildVault', JSON.stringify(p.steps.map(s => s.name)));
+});
+
+/** C7's world without a storehouse: a landed BuildVault pays the village and the storehouse shows in the feed a turn later. */
+function bareWorld() {
+  const w = world();
+  w.vault = null; w.held = 1; w.builtAt = null;
+  const look = w.observe;
+  w.observe = async () => {
+    const o = await look();
+    const shown = w.vault && w.builtAt !== null && w.bell > w.builtAt;
+    o.caravan.vaults = shown ? [w.vault] : [];
+    o.caravan.vaultsHeld = w.held + (w.vault ? 1 : 0);
+    o.caravan.taken = [14, ...(shown ? [w.vault.tile] : [])];
+    return o;
+  };
+  const apply = w.apply;
+  w.apply = order => {
+    if (order.name === 'BuildVault') {
+      w.intents.push(bothSides(order));
+      w.landed.push({ bell: w.bell, name: order.name, fields: order.fields });
+      w.stores = w.stores.map((v, r) => v - (VAULT_COST[r] ?? 0));
+      w.vault = { p: 2, q: 0, tile: order.fields.tile, gen: 1, stores: Array(8).fill(0), cap: 5000 };
+      w.builtAt = w.bell;
+      return;
+    }
+    if (order.name === 'SendCaravan') {
+      assert.ok(w.vault && w.bell > w.builtAt, 'the send goes only to a storehouse that exists');
+      assert.equal(order.fields.dst_gen, w.vault.gen);
+    }
+    apply(order);
+  };
+  return w;
+}
+
+test('C15 the whole haul from no storehouse in workstream 04\'s store: BuildVault, village steps, the send, village steps, the delivery — one action a turn, nothing twice', { skip }, async () => {
+  const t = tmp(); const clock = { t: 3_000_000 };
+  try {
+    const logs = [];
+    const plans = createPlansClient({ bin: BIN, db: t.db, nowMs: () => clock.t });
+    const plan = createPlanExecutor({ plans, owner: OWNER, holder: 'h1', goal: GOALS['village-first'], goalName: 'village-first', limits: { ...PLAN_LIMITS, steps: 4 }, leaseMs: 20_000, log: (s, f) => logs.push({ s, ...f }), nowMs: () => clock.t });
+    const st = mem(); const store = memStore(st); const w = bareWorld();
+    let n = 0; const saved = [], submitted = [];
+    const send = async (order, { onSigned }) => { const sig = fakeSig(++n); await onSigned(sig); saved.push(sig); submitted.push(sig); w.apply(order); return { outcome: 'landed', signature: sig }; };
+    for (let i = 0; i < 16 && !w.landed.some(x => x.name === 'SettleCaravan'); i++) {
+      await localStep({ store, observe: w.observe, send, follow: async () => 'landed', bellNow: async () => w.bell, plan, nowMs: () => clock.t });
+      await localStep({ store, observe: w.observe, send, follow: async () => 'landed', bellNow: async () => w.bell, plan, nowMs: () => clock.t });
+      w.bell += 1; clock.t += 10_000;
+    }
+    const names = w.landed.map(x => x.name);
+    assert.equal(names[0], 'BuildVault', names.join(','));
+    for (const k of ['BuildVault', 'SendCaravan', 'SettleCaravan']) assert.equal(names.filter(x => x === k).length, 1, `${k} once: ${names.join(',')}`);
+    assert.ok(names.indexOf('SendCaravan') - names.indexOf('BuildVault') >= 3, names.join(','));
+    assert.ok(names.indexOf('SettleCaravan') - names.indexOf('SendCaravan') >= 3, names.join(','));
+    assert.equal(new Set(w.landed.map(x => x.bell)).size, w.landed.length, 'one action per turn');
+    assert.deepEqual(saved, submitted);
+    assert.equal(w.vault.tile, 0);
+    assert.deepEqual(w.vault.stores.slice(0, 2), [0, 3800], 'the load is in my new storehouse');
+    const spec = await plans.view({ plan: (await plans.current({ owner: OWNER, world: `${SEASON}:${GEN0}` })).latest.planId });
+    assert.ok(spec.steps.some(s => s.name === 'BuildVault' && s.state === 'landed'), JSON.stringify(spec.steps.map(s => [s.name, s.state])));
+    assert.ok(logs.some(l => l.what === 'made' && l.steps.includes('BuildVault')));
   } finally { t.done(); }
 });

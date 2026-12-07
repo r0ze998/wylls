@@ -1,5 +1,7 @@
 // ⑬ local resident's OWN CARAVANS in a local `--coexist` world (owner Q4 a, r0ze 2026-12-07 18:55; the re-ask sheet
-// inbox/2026-12-07-1516-q4-sheet.md ★(a)): workstream 04's plan store runs a resident's caravan as two plan steps —
+// inbox/2026-12-07-1516-q4-sheet.md ★(a); Q-I4C-1..3 a): workstream 04's plan store runs a resident's caravan as plan
+// steps —
+//   BuildVault     its OWN storehouse in its village's province, once, when it has none there (Q-I4C-1 a, below)
 //   SendCaravan    from the resident's own village to its own storehouse (Vault) in the same province
 //   SettleCaravan  the delivery of that caravan once it has arrived (local play has no keeper that settles S1 caravans:
 //                  the sender delivers its own, as the page's 「隊商を届ける」 does — screens/rights.mjs deliveries)
@@ -11,15 +13,21 @@
 // WHAT IS HAULED (Q-I4C-2, a default until r0ze says otherwise): what the village would otherwise lose — a resource at
 // `fullAt` of its store cap or more is hauled down to `keepShare` of the cap, in whole hundreds, as far as the Vault has
 // room (VAULT_CAP 5,000 a resource); nothing else. The Vault keeps it; nothing is hauled back by a plan.
-// WHERE (Q-I4C-1): the resident's OWN Vault only — it builds none itself (BuildVault is not a plan step); with no Vault
-// of its own in its village's province no caravan is planned.
+// WHERE (Q-I4C-1 a): the resident's OWN Vault in its village's province only. With none there, a plan builds one first
+// (BuildVault, the page's 「貯蔵庫を建てる」: wood 200 / stone 200 / gold 50 from the village) — only when a store of the
+// village is at `fullAt` of its cap or more, the village can pay, and the Citizen holds fewer than MAX_VAULTS (3). The
+// tile (Q-VPR568-2, the verifier's ★(a), NOT yet confirmed by r0ze): the passable free tile of the village's own
+// province nearest the village (hex distance; equal distance → the lower tile number) that the program takes for a
+// storehouse (caravan.rs build_vault: not a site, not the keep, not a standing camp, no storehouse already on it) and
+// that a caravan road reaches. The send to it follows in the same plan (a new storehouse is generation 1).
 //
 // FOG: what a person's page reads about itself — the public S1 feed /h/caravans.json the page's trade card reads, of
 // which only the resident's OWN entries (its Citizen's tag) are kept: its Vaults and its moving caravans. Another
 // player's Vault or caravan is never kept, counted or used. The road is planned over its own province's record (the
 // one it already reads); a road the program refuses (`Path`) is a chain refusal that stops the plan, like any other.
 // KEY-FREE and pure except createCaravanEyes (reads only).
-import { fastestPath, pack, landOfProvince, CARAVAN_FEE } from '../../../../permutation-server/web/frontier/fcaravan.mjs';
+import { fastestPath, pack, landOfProvince, CARAVAN_FEE, MAX_VAULTS, VAULT_COST } from '../../../../permutation-server/web/frontier/fcaravan.mjs';
+import { tileHex, hexDistance } from '../../../../permutation-server/web/frontier/fgeo.mjs';
 import { seasonAddresses, citizenTag } from '../../../../permutation-server/web/frontier/faddr.mjs';
 import { laneOfRuleset, COEXIST_LANE } from '../../../../permutation-server/web/frontier/flocalplay-lane.mjs';
 // (kept KEY-FREE by its imports too: the page's caravan builder modules — fplay.mjs, flocalplay-rights.mjs — reach the
@@ -34,7 +42,10 @@ export const tagOfCitizen = citizenAddress => citizenTag(citizenAddress).toStrin
 const BELL_SECS = 600;
 const bellOf = (genesisTs, secs) => (!Number.isSafeInteger(genesisTs) || genesisTs < 0 || !Number.isSafeInteger(secs) || secs <= 0 || secs < genesisTs ? null : Math.floor((secs - genesisTs) / BELL_SECS));
 
-export const CARAVAN_ORDERS = Object.freeze(['SendCaravan', 'SettleCaravan']);
+/** The caravan plan steps (workstreams/04-execution src/plans.rs CARAVAN_ORDERS): the storehouse, the send, the delivery. */
+export const CARAVAN_ORDERS = Object.freeze(['BuildVault', 'SendCaravan', 'SettleCaravan']);
+/** caravan.rs build_vault: a new storehouse's generation (VA::GEN 1). */
+export const NEW_VAULT_GEN = 1;
 /** The plan spec's lane word (workstreams/04-execution src/plans.rs COEXIST_LANE). */
 export const PLAN_LANE = 'coexist';
 export const CARAVAN_LIMITS = Object.freeze({
@@ -48,9 +59,30 @@ export const CARAVAN_LIMITS = Object.freeze({
   vaultCap: 5000,
   /** the resources a caravan of the resident may carry: the six of a village's stores (never science or influence) */
   resources: 6,
-  /** turns after a landed send in which the herald may still not show the caravan before the plan is remade */
+  /** turns after a landed send (or storehouse) in which the herald may still not show it before the plan is remade */
   feedLagBells: 6,
+  /** the village's turns between a new storehouse and the send to it (the herald shows the storehouse meanwhile) */
+  buildLeadSteps: 2,
 });
+
+/**
+ * (the page's screens/s1.mjs siteProblem, kept here KEY-FREE — that module draws the card; pinned by
+ * test/local-caravan.test.mjs) Why tile `idx` of a province record can take no storehouse: 'Unknown' | 'Impassable' |
+ * 'Site' | 'Keep' | 'Camp' | null (it can). The keep is any keep tile the record names (the program reads it whatever
+ * its holder). Pure.
+ */
+export function vaultSiteProblem(prov, idx) {
+  if (!prov || !Number.isInteger(idx) || idx < 0 || idx >= 61) return 'Unknown';
+  if ((BigInt(prov.passableMask ?? 0) & (1n << BigInt(idx))) === 0n) return 'Impassable';
+  const n = Math.min(Number(prov.siteCount ?? 0), 12);
+  if (Array.from(prov.sites ?? []).slice(0, n).includes(idx)) return 'Site';
+  const k = prov.keep;
+  if (Number(prov.layoutVersion) === 2 && k && Number.isInteger(k.tile) && k.tile < 61 && k.tile === idx) return 'Keep';
+  if (prov.camp?.state === 1 && prov.camp.tile === idx) return 'Camp';
+  return null;
+}
+/** The tiles of a province record that can take a storehouse (vaultSiteProblem null), ascending. Pure. */
+export const vaultSitesOf = prov => Array.from({ length: 61 }, (_, i) => i).filter(i => vaultSiteProblem(prov, i) === null);
 
 /** Whether a Season's ruleset hash is the coexist lane's (the page's own test, flocalplay-act.mjs localLaneFor). */
 export const coexistWorld = rulesetHash => laneOfRuleset(rulesetHash) === COEXIST_LANE;
@@ -72,10 +104,17 @@ export function ownCaravans(feed, myTag) {
   return { vaults, moving };
 }
 
+/** The storehouse tiles (any owner's) standing in the province of `holding` — positions only. Pure. */
+export function takenTiles(feed, holding) {
+  if (!holding) return [];
+  return (feed?.vaults ?? []).filter(v => Number(v.p) === Number(holding.p) && Number(v.q) === Number(holding.q) && Number.isInteger(Number(v.tile))).map(v => Number(v.tile)).sort((a, b) => a - b);
+}
+
 /**
  * The reader (a coexist world only): its own Citizen's tag, and its own entries of /h/caravans.json — read at most once
  * a turn, and again each round while a caravan of its own is on the road (its delivery waits on it). → `look(obs)`
- * returning `obs.caravan` = `{tag, seq, vaults, moving, read}` (`read`: 'ok' | 'missing' (no feed written yet: nothing
+ * returning `obs.caravan` = `{tag, seq, vaultsHeld, vaults, moving, taken, read}` (`taken`: storehouse tiles of anyone's in
+ * `obs.holding`'s province; `vaultsHeld`: the Citizen's storehouse count) (`read`: 'ok' | 'missing' (no feed written yet: nothing
  * built, nothing moving) | 'failed' (kept from before, or nothing)). `herald`: the page's herald client (its
  * `caravans()`). Reads only.
  */
@@ -91,12 +130,14 @@ export function createCaravanEyes({ herald, identity, wallet }) {
       if (due) {
         let r = null;
         try { r = await herald.caravans(); } catch { r = null; }
-        if (r?.ok) last = { bell: obs.bell, own: ownCaravans(r.caravans, tagOf.tag), read: 'ok' };
-        else if (r?.code === 'NotFound') last = { bell: obs.bell, own: { vaults: [], moving: [] }, read: 'missing' };
-        else last = { bell: obs.bell, own: last?.own ?? { vaults: [], moving: [] }, read: 'failed' };
+        // (Q-I4C-1 a: of another's storehouse only that its tile in MY village's province is taken — the page's tile card
+        //  says 「Taken」 for it; never its owner, stores or anything else)
+        if (r?.ok) last = { bell: obs.bell, own: { ...ownCaravans(r.caravans, tagOf.tag), taken: takenTiles(r.caravans, obs.holding) }, read: 'ok' };
+        else if (r?.code === 'NotFound') last = { bell: obs.bell, own: { vaults: [], moving: [], taken: [] }, read: 'missing' };
+        else last = { bell: obs.bell, own: last?.own ?? { vaults: [], moving: [], taken: [] }, read: 'failed' };
       }
-      const seq = Number(citizen?.caravans);
-      return { tag: tagOf.tag, seq: Number.isSafeInteger(seq) && seq >= 0 ? seq : null, ...last.own, read: last.read };
+      const seq = Number(citizen?.caravans), held = Number(citizen?.vaults);
+      return { tag: tagOf.tag, seq: Number.isSafeInteger(seq) && seq >= 0 ? seq : null, vaultsHeld: Number.isSafeInteger(held) && held >= 0 ? held : null, ...last.own, read: last.read };
     },
   });
 }
@@ -149,7 +190,7 @@ export function caravanSteps(obs, mem, limits = CARAVAN_LIMITS) {
   const h = obs.holding;
   if (!h || !Number.isInteger(h.tile) || !Number.isInteger(c.seq) || !obs.province?.land) return none('my village, its tile, my caravan number or my province\'s land is not read');
   const vault = c.vaults.find(v => same(v, h) && Array.isArray(v.stores));
-  if (!vault) return none(c.vaults.some(v => same(v, h)) ? 'my storehouse\'s stores are not read yet' : 'no storehouse of mine in my village\'s province (I build none myself)');
+  if (!vault) return c.vaults.some(v => same(v, h)) ? none('my storehouse\'s stores are not read yet') : buildSteps(obs, mem, limits, none);
   const cargo = surplusCargo(obs, vault, limits);
   if (!cargo.some(n => n > 0)) return none('nothing in my village near its store cap');
   const road = fastestPath({ p: h.p, q: h.q, tile: h.tile }, { p: vault.p, q: vault.q, tile: vault.tile }, [obs.province.land]);
@@ -159,6 +200,59 @@ export function caravanSteps(obs, mem, limits = CARAVAN_LIMITS) {
     { name: 'SendCaravan', fields: { src, dst, provinces, steps: road.dirs.length, path: Array.from(pack(road.dirs)), cargo }, expect: { seq: c.seq }, note: `haul ${loadText(cargo)} to my storehouse (tile ${vault.tile}) before my village's stores overflow` },
     settleStep(c.seq, dst, provinces, `deliver caravan ${c.seq} into my storehouse once it has arrived`),
   ];
+}
+
+/** Whether a store of the village is at `fullAt` of its cap or more (the storehouse's condition, Q-I4C-1 a). Pure. */
+export const nearCap = (obs, limits = CARAVAN_LIMITS) => (obs?.stores ?? []).slice(0, limits.resources)
+  .some(s => Number(s?.cap ?? 0) > 0 && Math.floor(Number(s?.value ?? 0)) >= Number(s.cap) * limits.fullAt);
+const shortFor = (obs, cost) => cost.map((n, r) => Math.max(0, n - Math.floor(Number(obs?.stores?.[r]?.value ?? 0))));
+
+/**
+ * (Q-I4C-1 a) The tile for my own storehouse: the free tile of my village's province nearest my village (see the
+ * header) with a caravan road from the village. → {tile, road} | null. Pure.
+ */
+export function vaultTile(obs) {
+  const h = obs?.holding, land = obs?.province?.land, open = obs?.province?.vaultSites;
+  if (!h || !Number.isInteger(h.tile) || !land || !Array.isArray(open)) return null;
+  const taken = new Set(obs.caravan?.taken ?? []);
+  const at = tileHex(h.p, h.q, h.tile);
+  if (!at) return null;
+  const byDistance = open.filter(t => t !== h.tile && !taken.has(t)).map(t => { const x = tileHex(h.p, h.q, t); return { t, d: hexDistance(at.q, at.r, x.q, x.r) }; }).sort((a, b) => a.d - b.d || a.t - b.t);
+  for (const { t } of byDistance) {
+    const road = fastestPath({ p: h.p, q: h.q, tile: h.tile }, { p: h.p, q: h.q, tile: t }, [land]);
+    if (road && road.dirs.length) return { tile: t, road };
+  }
+  return null;
+}
+
+/**
+ * (Q-I4C-1 a) No storehouse of mine in my village's province: [BuildVault] — and, when the village would still lose
+ * goods once it has paid the storehouse, the send to it and its delivery: [BuildVault, SendCaravan, SettleCaravan].
+ */
+function buildSteps(obs, mem, limits, none) {
+  const c = obs.caravan, h = obs.holding;
+  const built = mem?.caravans?.built;
+  if (built && same(built, h) && obs.bell - built.bell <= limits.feedLagBells) return none('my new storehouse is not in the feed yet');
+  const held = name => { const f = mem?.failures?.[name]; return f && Number.isInteger(f.until) && f.until > obs.bell; };
+  if (held('BuildVault')) return none('my last storehouse was refused: held');
+  if (c.read !== 'ok' && c.read !== 'missing') return none('no storehouse of mine is known: the feed is not read');
+  if (!Number.isInteger(c.vaultsHeld)) return none('how many storehouses I hold is not read');
+  if (c.vaultsHeld >= MAX_VAULTS) return none(`no storehouse of mine in my village's province, and I hold ${MAX_VAULTS} already`);
+  if (!nearCap(obs, limits)) return none('no storehouse of mine in my village\'s province, and nothing in my village near its store cap');
+  const short = shortFor(obs, VAULT_COST);
+  if (short.some(n => n > 0)) return none(`my village cannot pay a storehouse (short ${loadText(short)})`);
+  const pick = vaultTile(obs);
+  if (!pick) return none('no free tile for a storehouse that a caravan road reaches in my village\'s province');
+  const at = { p: h.p, q: h.q, tile: pick.tile };
+  const build = { name: 'BuildVault', fields: { holding: { p: h.p, q: h.q, site: h.site, gen: Number(h.gen ?? 0) }, at, tile: pick.tile }, expect: { vaults: c.vaultsHeld }, note: `build my storehouse on tile ${pick.tile}, the free tile nearest my village, before its stores overflow` };
+  // (what the village would lose once it has paid the storehouse, into the empty new one)
+  const after = { ...obs, stores: obs.stores.map((s, r) => ({ ...s, value: Math.floor(Number(s?.value ?? 0)) - (VAULT_COST[r] ?? 0) })) };
+  const cargo = surplusCargo(after, { stores: Array(8).fill(0) }, limits);
+  if (!cargo.some(n => n > 0) || !Number.isInteger(c.seq)) return [build];
+  const src = villagePlace(h), dst = { kind: 'vault', p: h.p, q: h.q, tile: pick.tile, gen: NEW_VAULT_GEN }, provinces = pick.road.provinces.map(x => ({ p: x.p, q: x.q }));
+  return [build,
+    { name: 'SendCaravan', fields: { src, dst, provinces, steps: pick.road.dirs.length, path: Array.from(pack(pick.road.dirs)), cargo }, expect: { seq: c.seq }, note: `haul ${loadText(cargo)} to my new storehouse (tile ${pick.tile})` },
+    settleStep(c.seq, dst, provinces, `deliver caravan ${c.seq} into my new storehouse once it has arrived`)];
 }
 const settleStep = (seq, dst, provinces, note) => ({ name: 'SettleCaravan', fields: { seq, dst, provinces }, expect: {}, note });
 
@@ -185,6 +279,23 @@ export function checkCaravanStep(step, obs, mem, { patience = 36, limits = CARAV
   if (!c || (c.read === 'failed' && !c.vaults.length && !c.moving.length)) return { wait: 'my caravans and storehouses are not read this turn' };
   const why = `plan step ${step.idx}: ${step.note ?? step.name}`;
   const f = step.fields ?? {};
+  if (step.name === 'BuildVault') {
+    const h = obs.holding, at = f.at ?? {};
+    if (!h || h.p !== f.holding?.p || h.q !== f.holding?.q || h.site !== f.holding?.site) return { replan: 'state changed: the storehouse\'s village is not my village' };
+    if (Number(h.gen ?? 0) !== f.holding.gen) return { replan: 'state changed: my village was rebuilt since the plan' };
+    const built = mem?.caravans?.built;
+    if (built && built.p === at.p && built.q === at.q && built.tile === at.tile) return { replan: `my storehouse on tile ${at.tile} is built already` };
+    if (c.vaults.some(v => same(v, h))) return { replan: 'I have a storehouse in my village\'s province already' };
+    if (c.read !== 'ok' && c.read !== 'missing') return { wait: 'the storehouse feed is not read this turn' };
+    if ((c.taken ?? []).includes(at.tile)) return { replan: `tile ${at.tile} has a storehouse on it now` };
+    if (Array.isArray(obs.province?.vaultSites) && !obs.province.vaultSites.includes(at.tile)) return { replan: `tile ${at.tile} can take no storehouse any more` };
+    if (!Number.isInteger(c.vaultsHeld)) return { wait: 'how many storehouses I hold is not read' };
+    if (c.vaultsHeld >= MAX_VAULTS) return { replan: `I hold ${MAX_VAULTS} storehouses already` };
+    const short = shortFor(obs, VAULT_COST);
+    if (short.some(n => n > 0)) return { replan: `my village cannot pay the storehouse (short ${loadText(short)})` };
+    const order = { name: 'BuildVault', v: { holding: { p: h.p, q: h.q, site: h.site }, at: { p: at.p, q: at.q, tile: at.tile } }, fields: { tile: at.tile } };
+    return { go: { id: `caravan:vault:${at.p},${at.q},${at.tile}`, kind: 'caravan', order, meta: { p: at.p, q: at.q, tile: at.tile }, score: 1, why } };
+  }
   if (step.name === 'SendCaravan') {
     if (!Number.isInteger(c.seq)) return { wait: 'my caravan number is not read' };
     if (c.seq !== step.expect?.seq) return { replan: `state changed: my next caravan is number ${c.seq}, the plan has ${step.expect?.seq}` };
@@ -192,7 +303,11 @@ export function checkCaravanStep(step, obs, mem, { patience = 36, limits = CARAV
     if (!h || h.p !== f.src?.p || h.q !== f.src?.q || h.site !== f.src?.site) return { replan: 'state changed: the caravan\'s village is not my village' };
     if (Number(h.gen ?? 0) !== f.src.gen) return { replan: 'state changed: my village was rebuilt since the plan' };
     const vault = c.vaults.find(v => v.p === f.dst?.p && v.q === f.dst?.q && v.tile === f.dst?.tile);
+    // (Q-I4C-1 a: a storehouse of mine that landed in this plan — the herald shows it some turns later)
+    const built = mem?.caravans?.built;
+    if (!vault && built && built.p === f.dst?.p && built.q === f.dst?.q && built.tile === f.dst?.tile && obs.bell - built.bell <= limits.feedLagBells) return { wait: `my new storehouse (tile ${built.tile}, built in turn ${built.bell}) is not in the feed yet` };
     if (!vault) return c.read === 'ok' ? { replan: 'my storehouse is gone' } : { wait: 'my storehouse is not read this turn' };
+    if (!Array.isArray(vault.stores)) return { wait: 'my storehouse\'s stores are not read yet' };
     if (vault.gen !== f.dst.gen) return { replan: 'state changed: my storehouse was rebuilt since the plan' };
     const have = (obs.stores ?? []).map(s => Math.floor(Number(s?.value ?? 0)));
     const short = (f.cargo ?? []).map((n, r) => Math.max(0, n - (have[r] ?? 0)));
@@ -233,13 +348,19 @@ export function checkCaravanStep(step, obs, mem, { patience = 36, limits = CARAV
 }
 
 /**
- * The resident's memory of its caravans (runner: after an order's outcome): a send that landed (its number and turn:
- * the delivery waits for the feed), a delivery that landed (never asked again). Mutates `mem`.
+ * The resident's memory of its caravans (runner: after an order's outcome): a storehouse that landed (where and when:
+ * the send waits for the feed, no second one is planned meanwhile), a send that landed (its number and turn: the
+ * delivery waits for the feed), a delivery that landed (never asked again). Mutates `mem`.
  */
 export function noteCaravan(mem, cand, outcome, { bell }) {
   if (cand?.kind !== 'caravan' || outcome !== 'landed') return mem;
   mem.caravans ??= { sent: null, settled: {} };
   mem.caravans.settled ??= {};
+  if (cand.order.name === 'BuildVault') {
+    const m = cand.meta ?? {};
+    mem.caravans.built = { p: Number(m.p), q: Number(m.q), tile: Number(m.tile), bell };
+    return mem;
+  }
   const seq = Number(cand.meta?.seq);
   if (cand.order.name === 'SendCaravan') mem.caravans.sent = { seq, bell };
   if (cand.order.name === 'SettleCaravan') {
