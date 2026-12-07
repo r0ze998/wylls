@@ -70,6 +70,7 @@ import { localStep } from './runner.mjs';
 import { BRAIN_KIND, ORDER_KINDS, WIDE_HOME_ORDER, localRule } from './brain.mjs';
 import { createPlanExecutor } from './executor.mjs';
 import { PLAN_LIMITS } from './plan.mjs';
+import { coexistWorld } from './caravan.mjs';
 import { createPlansClient } from '../../../04-execution/clients/plans.mjs';
 import { randomBytes } from 'node:crypto';
 
@@ -157,7 +158,11 @@ export async function main(argv = process.argv.slice(2), { print = s => process.
   // (external-wide: a local wide-land world — the launcher's start answer says so as it says so to the page)
   const wide = !!found.world?.wideLand;
   if (wide) out('world', { what: 'wide-land', scale: found.world.wideLand.scale ?? null, firstVillage: 'outward, a rim site by request (FileTicket) past the heartland, as the page' });
-  const observeRaw = createObserver({ base: herald, wallet: key.address, wide, identity });
+  // (Q4 a, r0ze 2026-12-07: a local --coexist world — read from the Season's ruleset hash, as the page chooses its lane —
+  //  lets a plan haul the resident's own goods to its own storehouse: SendCaravan, then SettleCaravan on arrival)
+  const coexist = coexistWorld(info?.rulesetHash);
+  if (coexist) out('world', { what: 'coexist', caravans: o.plan ? 'my own village → my own storehouse in its province (plan steps SendCaravan, SettleCaravan; what would overflow my stores)' : 'none (caravans are plan steps: --plan)' });
+  const observeRaw = createObserver({ base: herald, wallet: key.address, wide, identity, coexist });
   // (external-wide-orders: the wide land's own orders — wide.mjs — read through its own world proxy with the launcher's
   //  Origin, as its page posts: the herald's public reads and its own relay's read-only wide read)
   const originFetch = (url, init = {}) => globalThis.fetch(url, { ...init, headers: { ...(init.headers ?? {}), origin: o.launcher } });

@@ -33,6 +33,7 @@
 //                                  a charging provider needs `allowModel` (the client's explicit flag).
 import { localCandidates, decideLocal, noteOutcome, seenOf, trackVillage, villageOre, refusedForResources, LOCAL_LIMITS, BELLS_PER_DAY } from './brain.mjs';
 import { territorySeen } from './territory.mjs';
+import { noteCaravan } from './caravan.mjs';
 import { blockedWhy, beginLine, openLines, enterWorld, prune, OPEN_LINE_MS } from './journal.mjs';
 import { expire as expireCommits, take as takeCommits, landed as landedCommit, openView as openCommits, commitStats, affordCheck } from './commit.mjs';
 import { digestLine } from '../../../../permutation-gateway/src/frontier/local-play-goals-digest.mjs';
@@ -217,6 +218,8 @@ export async function localStep({ store, observe, send, follow, bellNow, halted 
   const holdNotSent = line.state === 'not-sent' && r.holdNotSent === true;
   if (r.signature && line.signature && r.signature !== line.signature) log('warning', { why: 'the relay named another signature than the one saved', saved: line.signature, relay: r.signature });
   if (outcome !== 'refused-turn-used') noteOutcome(st, cand, holdNotSent ? 'refused' : line.state === 'unknown' ? 'unknown' : outcome, { bell: obs.bell, code: r.code ?? null, limits, resources: refusedForResources(r), obs, programCode: Number.isInteger(r.programCode) ? r.programCode : null });
+  // (Q4 a: a coexist world's own caravan — a landed send waits for the feed, a landed delivery is never asked again)
+  noteCaravan(st, cand, line.state, { bell: obs.bell });
   if (planned) {
     const outcome4 = line.state === 'refused' && r.code === 'ResidentAlreadyActed' ? 'not-sent' : line.state;
     try { await plan.settle(planned, { outcome: outcome4, signature: line.signature ?? null, code: r.code ?? null, bookedBell: line.signature ? st.lastActBell : null }); }

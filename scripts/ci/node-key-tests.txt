@@ -319,6 +319,7 @@ workstreams/13-citizens/test/live-initial.test.mjs
 workstreams/13-citizens/test/live-once.test.mjs
 workstreams/13-citizens/test/live-owner-mode.test.mjs
 workstreams/13-citizens/test/live-resident-state.test.mjs
+workstreams/13-citizens/test/local-caravan.test.mjs
 workstreams/13-citizens/test/local-civbench.test.mjs
 workstreams/13-citizens/test/local-item22-client.test.mjs
 workstreams/13-citizens/test/local-plan.test.mjs

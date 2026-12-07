@@ -87,9 +87,9 @@ fn caravans_and_unknown_orders_are_not_plan_steps() {
     let s = Store::open(&db("caravan")).unwrap();
     let r = plans::accept(&s, &spec("c", json!([{ "name": "SendCaravan", "fields": {} }])), 0);
     assert_eq!(r.as_ref().unwrap_err().code, "NotLocalOrder");
-    assert!(r.unwrap_err().message.contains("Q4"));
+    assert!(r.unwrap_err().message.contains("Q4 a"));
     assert_eq!(code(plans::accept(&s, &spec("c", json!([{ "name": "March", "fields": {} }])), 0)), "NotLocalOrder");
-    // (external-wide-orders: the wide land's orders are plan steps; the ordinary march and caravans are not)
+    // (external-wide-orders: the wide land's orders are plan steps; the ordinary march is not; caravans only with lane coexist)
     assert_eq!(code(plans::accept(&s, &spec("c", json!([{ "name": "Depart", "fields": {} }])), 0)), "NotLocalOrder");
     assert_eq!(code(plans::accept(&s, &spec("c", json!([])), 0)), "BadRequest");
     let mut x = spec("c", three());
@@ -286,4 +286,60 @@ fn wide_land_orders_are_plan_steps() {
     for n in ["WideHarvest", "WideBuild", "SendCaravan", "Reveal"] {
         assert_eq!(code(plans::accept(&s, &spec(&format!("x{n}"), json!([{ "name": n, "fields": {} }])), 0)), "NotLocalOrder", "{n}");
     }
+}
+
+/// (Q4 a, r0ze 2026-12-07) A resident's own caravan — SendCaravan, then SettleCaravan once it has arrived — is a plan
+/// step only in a local `--coexist` world's plan (`lane: "coexist"`); each is one action of its own turn, and the plan
+/// keeps every rule of the other steps (intent first, the signature before the submit, one open step at a time).
+#[test]
+fn caravans_are_plan_steps_only_in_a_coexist_plan() {
+    let s = Store::open(&db("coexist")).unwrap();
+    let haul = json!([
+        { "name": "SendCaravan", "fields": { "src": { "kind": "holding", "p": 1, "q": 0, "site": 2, "gen": 0 }, "dst": { "kind": "vault", "p": 1, "q": 0, "tile": 9, "gen": 0 }, "cargo": [0, 300, 0, 0, 0, 0, 0, 0] }, "expect": { "seq": 0 } },
+        { "name": "SettleCaravan", "fields": { "seq": 0 } }
+    ]);
+    // without the lane: refused, by name, with the owner's answer named
+    let r = plans::accept(&s, &spec("plain", haul.clone()), 0);
+    assert_eq!(r.as_ref().unwrap_err().code, "NotLocalOrder");
+    assert!(r.unwrap_err().message.contains("--coexist"));
+    // another lane word is no lane
+    let mut x = spec("bad", haul.clone());
+    x["lane"] = json!("plain");
+    assert_eq!(code(plans::accept(&s, &x, 0)), "BadRequest");
+    // other caravan orders stay out, also in a coexist plan
+    for n in ["RaidCaravan", "RaidDomestic", "BuildVault", "March"] {
+        let mut x = spec(&format!("c{n}"), json!([{ "name": n, "fields": {} }]));
+        x["lane"] = json!(plans::COEXIST_LANE);
+        assert_eq!(code(plans::accept(&s, &x, 0)), "NotLocalOrder", "{n}");
+    }
+    // with the lane: the two steps, beside the village's own
+    let mut c = spec("co", json!([haul[0], haul[1], { "name": "Harvest", "fields": {} }]));
+    c["lane"] = json!(plans::COEXIST_LANE);
+    let v = plans::accept(&s, &c, 0).unwrap();
+    let names: Vec<&str> = v["steps"].as_array().unwrap().iter().map(|x| x["name"].as_str().unwrap()).collect();
+    assert_eq!(names, vec!["SendCaravan", "SettleCaravan", "Harvest"]);
+    let e = plans::claim(&s, "co", "h", 30_000, 0).unwrap()["epoch"].as_i64().unwrap();
+    // the send: intent, signature recorded, then landed
+    land(&s, "co", "h", e, 0, 5, SIG_A, 10);
+    // the delivery is an action of its own: not in the send's turn
+    assert_eq!(code(plans::intend(&s, "co", "h", e, 1, 5, 20)), "TurnUsed");
+    plans::intend(&s, "co", "h", e, 1, 9, 21).unwrap();
+    plans::signed(&s, "co", "h", e, 1, SIG_B, 22).unwrap();
+    // while its fate is unknown nothing else of the owner may be intended (no second delivery)
+    assert_eq!(code(plans::intend(&s, "co", "h", e, 2, 10, 23)), "NotDue");
+    plans::settle(&s, "co", "h", e, 1, "landed", Some(SIG_B), None, Some(9), 24).unwrap();
+    land(&s, "co", "h", e, 2, 10, SIG_C, 30);
+    assert_eq!(plans::view(&s, "co").unwrap()["state"], "done");
+    // a chain refusal of a delivery (not arrived yet) stops the plan like any other refusal
+    let mut d = spec("co2", haul.clone());
+    d["lane"] = json!(plans::COEXIST_LANE);
+    plans::accept(&s, &d, 100).unwrap();
+    let e = plans::claim(&s, "co2", "h", 30_000, 100).unwrap()["epoch"].as_i64().unwrap();
+    land(&s, "co2", "h", e, 0, 20, "5VERYLONGSIGNATUREdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd", 110);
+    plans::intend(&s, "co2", "h", e, 1, 21, 120).unwrap();
+    plans::signed(&s, "co2", "h", e, 1, "5VERYLONGSIGNATUREeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", 121).unwrap();
+    plans::settle(&s, "co2", "h", e, 1, "failed", Some("5VERYLONGSIGNATUREeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"), Some("NotArrived"), None, 122).unwrap();
+    let v = plans::view(&s, "co2").unwrap();
+    assert_eq!(v["state"], "stopped");
+    assert!(v["stopReason"].as_str().unwrap().contains("SettleCaravan"), "{v}");
 }
