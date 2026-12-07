@@ -169,9 +169,13 @@ import { createEngine } from '../../permutation-server/web/frontier/fx/engine.mj
 import { TOLL_CLEAR } from '../../permutation-server/web/frontier/fx/stage.mjs';
 import { tileWhat } from '../../permutation-server/web/frontier/hud/place.mjs';
 import { createLabelPass } from '../../permutation-server/web/frontier/map/labelpass.mjs';
+import { marcherUnit } from '../../permutation-server/web/frontier/map/marcher.mjs';
 import { placePoint } from '../../permutation-server/web/frontier/map/opening.mjs';
 import { TILT, armUpright, tiltGeo } from '../../permutation-server/web/frontier/map/tilt.mjs';
+import { villageDetailStamp, workshopSpots } from '../../permutation-server/web/frontier/map/village.mjs';
+import { characterShare, villageShare } from '../../permutation-server/web/frontier/people/onboard.mjs';
 import { departuresAt } from '../../permutation-server/web/frontier/people/scene.mjs';
+import { scaffoldStages } from '../../permutation-server/web/frontier/people/units.mjs';
 import { FAR_WORDS } from '../../permutation-server/web/frontier/living/afar.mjs';
 import { LANDED_GRACE, readFacts } from '../../permutation-server/web/frontier/living/facts.mjs';
 import { HELD_WORLD_MS, LEADER_FROM, LEDGER_EVERY_MS, LIVING_FRAME_MS, OWN_ORDER_MS, OWN_TRAIN_MS, YIELD_REACH, startLiving } from '../../permutation-server/web/frontier/living/index.mjs';
@@ -262,9 +266,11 @@ const LAND = Object.freeze({ names: ['Grassland', 'Forest', 'Hills', 'Plains'], 
  * sight). `nogo`: the rectangles of the page's own things over the map, screen px — no line stands in one
  * (map/labelpass.mjs); the list may be added to while the page lives. `intervals`: the page's repeating timers run
  * too (by default the test world has none: the frame a second of the lines, the stores' ledger and what is heard
- * do not tick — and the map is asked to paint only by what a test looks at).
+ * do not tick — and the map is asked to paint only by what a test looks at). `machine`: what the page's navigator
+ * says of its machine (living/budget.mjs machineNow: the caps of the map's kept pictures) — by default whatever the
+ * test's own runtime has (Node 20 has no navigator: the map's own caps).
  */
-function world({ motion = 'full', search = '', sight = () => 3, breaks = false, nogo = [], intervals = false } = {}) {
+function world({ motion = 'full', search = '', sight = () => 3, breaks = false, nogo = [], intervals = false, machine = null } = {}) {
   const kept = new Map();
   const put = (k, v) => { kept.set(k, Object.getOwnPropertyDescriptor(globalThis, k)); Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true }); };
   const back = () => { for (const [k, d] of kept) { if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; } kept.clear(); };
@@ -278,6 +284,7 @@ function world({ motion = 'full', search = '', sight = () => 3, breaks = false, 
     put('clearInterval', id => { if (id && timers[id - 1]) timers[id - 1].dead = true; });
     put('location', { search });
     put('document', { get hidden() { return hidden; } });
+    if (machine) put('navigator', machine);
     // (`breaks`: the making of the page fails here, with the page's clock and timers already the test's)
     if (breaks) throw new Error('the page cannot be made');
     const engine = createEngine({ clock: { now: () => fxNow, wall: () => wall, frozen: false, rate: 1 }, motion: () => motion, audio: () => ({ play: () => true }) });
@@ -2651,7 +2658,8 @@ test('the connection lays the tile view\'s lines in the far words\' numbers: a f
 
 /**
  * The viewer's own village on `OURS`, in the page's records and on the board, in the world `w`; and a training of
- * that village in the public log, done a second before the chain's time — `seq` —, as a record of it.
+ * that village in the public log — `seq` —, as a record of it: done at `at` on the chain's clock, by default a second
+ * before the chain's time that `ourVillage` sets.
  */
 const ourVillage = w => {
   const at = placePoint(OURS), hex = tileHex(OURS.p, OURS.q, OURS.tile);
@@ -2660,9 +2668,9 @@ const ourVillage = w => {
   w.map.art.tiles = [{ p: OURS.p, pq: OURS.q, idx: OURS.tile, site: 2, state: 1, tier: 1, owner: 0, hero: true, lv: 3, q: hex.q, r: hex.r, x: at.x, y: at.y }];
   w.setChain(4 * BELL_SECS + 100);
 };
-const trainedAt = seq => ({ seq, record: { name: 'TRAIN', p: OURS.p, q: OURS.q, site: 2, unit: 0, n: 100, done_at: 4 * BELL_SECS + 99 } });
+const trainedAt = (seq, at = 4 * BELL_SECS + 99) => ({ seq, record: { name: 'TRAIN', p: OURS.p, q: OURS.q, site: 2, unit: 0, n: 100, done_at: at } });
 
-test('a training at a village of the viewer\'s own is played here once. Where an order of this browser\'s own to train at that very village has been set out or sent and has had no last word yet, its record waits for that word: played here once the order is refused — before it was sent, or after —, the stage\'s once it lands — the stage walks those recruits in —, and so for OWN_TRAIN_MS after a landing. Each order by its own mark; one with no last word is waited for OWN_ORDER_MS at most, longer than the page follows a sent order to train', () => {
+test('a training at a village of the viewer\'s own is played here once, while it is news — 45 s of the viewer\'s own time, in a world whose clock runs faster too. Where an order of this browser\'s own to train at that very village has been set out or sent and has had no last word yet, its record waits for that word: played here once the order is refused — before it was sent, or after —, the stage\'s once it lands — the stage walks those recruits in —, and so for OWN_TRAIN_MS after a landing. Each order by its own mark; one with no last word is waited for OWN_ORDER_MS at most, longer than the page follows a sent order to train. Sixteen orders and sixteen landings are kept at most, the oldest forgotten first', () => {
   // (until 2026-12-08 only the landing was listened for: the screen check of that day read a training's record before
   // the page's bus said its order had landed, and the training was played twice — here, and by the stage. The guard
   // by village that came next — any word of an order there, within OWN_TRAIN_MS — left the record of a refused order
@@ -2672,16 +2680,18 @@ test('a training at a village of the viewer\'s own is played here once. Where an
   const word = ([type, name = 'Train', tile = VIL, id = `${name}#1`]) => busEmit(type, { id, name, faction: 0, tile });
   /**
    * The page's bus saying `before` (a number among its words: so many ms go by there), `wait` ms on the public log
-   * holding a training of the viewer's own village, read a second after it was done; the bus saying `after`, and a
-   * look a moment on: what the living map noted of the training, and how many entries it asked of the engine.
+   * holding a training of the viewer's own village, read `age` seconds of the chain's clock after it was done (by
+   * default one), in a world whose clock runs `rate` times the viewer's own time; the bus saying `after`, and a look a
+   * moment on: what the living map noted of the training, and how many entries it asked of the engine.
    */
-  const read = (before = [], wait = 300, after = []) => {
+  const read = (before = [], wait = 300, after = [], { age = 1, rate = 1 } = {}) => {
     const w = world({ motion: 'full' });
     try {
       ourVillage(w);
+      w.fs.chain.rate = rate;
       for (const x of before) { if (typeof x === 'number') w.pass(x); else word(x); }
       w.pass(wait);
-      w.fs.chronicle = [trainedAt(41)];
+      w.fs.chronicle = [trainedAt(41, 4 * BELL_SECS + 100 - age)];
       w.picture();
       // (what the page's bus says of the order after the read, and a look a moment on: the cast is made anew)
       for (const x of after) word(x);
@@ -2691,8 +2701,16 @@ test('a training at a village of the viewer\'s own is played here once. Where an
     } finally { w.end(); }
   };
   const here = { trains: [{ seq: '41', played: true, by: null }], entries: 1 }, stage = { trains: [{ seq: '41', played: false, by: 'stage' }], entries: 0 };
-  const waits = { trains: [], entries: 0 };
+  const waits = { trains: [], entries: 0 }, old = { trains: [], entries: 0 };
   assert.deepEqual(read(), here, 'no order of this browser\'s own: played here, once');
+  // while it is news: 45 s of the viewer's own time (living/index.mjs trainings, `fresh`), in a world whose clock runs
+  // faster too — one whose turn is thirty seconds runs at twenty times the viewer's own time: 900 s of its clock. (A
+  // world more than 26⅔ times as fast keeps less: the facts hold two turns of trainings — living/facts.mjs
+  // TRAIN_WINDOW —, and that is shorter there: in the demo's world, fifty times as fast, 24 s. Not held here)
+  assert.deepEqual(read([], 300, [], { age: 45 }), here, 'done 45 s before: news');
+  assert.deepEqual(read([], 300, [], { age: 46 }), old, 'done 46 s before: no news, noted nowhere');
+  assert.deepEqual(read([], 300, [], { age: 45 * 20, rate: 20 }), here, 'a world twenty times as fast, done 900 s of its clock before: news');
+  assert.deepEqual(read([], 300, [], { age: 46 * 20, rate: 20 }), old, '…920 s before: no news');
   // an order of this browser's own to train at the village that has had no last word: the record waits for it
   assert.deepEqual(read([['action:busy']]), waits, 'set out');
   assert.deepEqual(read([['action:busy'], ['action:sent']]), waits, 'sent');
@@ -2713,6 +2731,14 @@ test('a training at a village of the viewer\'s own is played here once. Where an
   const one = ['Train', VIL, 'Train#1'], two = ['Train', VIL, 'Train#2'];
   assert.deepEqual(read([['action:busy', ...one], ['action:busy', ...two], ['action:refused', ...one]]), waits, 'one refused, the other with no last word');
   assert.deepEqual(read([['action:busy', ...one], ['action:busy', ...two], ['action:refused', ...one]], 300, [['action:landed', ...two]]), stage, 'and then the other lands');
+  // sixteen orders and sixteen landings are kept at most, the oldest forgotten first: with fifteen more at other
+  // villages heard since, the one at this village is kept; with sixteen more, it is forgotten
+  const others = n => Array.from({ length: n }, (_, i) => ['Train', { ...VIL, tile: VIL.tile + 1 + i }, `Train#${i + 2}`]);
+  for (const [type, kept] of [['action:busy', waits], ['action:landed', stage]]) {
+    assert.deepEqual(read([[type], ...others(1).map(o => [type, ...o])]), kept, `${type} here, and then at another village`);
+    assert.deepEqual(read([[type], ...others(15).map(o => [type, ...o])]), kept, `${type} here, and then at fifteen other villages`);
+    assert.deepEqual(read([[type], ...others(16).map(o => [type, ...o])]), here, `${type} here, and then at sixteen other villages: the one here is forgotten`);
+  }
   // an order of another kind, or to train at another village: the training here is played here
   for (const type of ['action:busy', 'action:landed']) {
     assert.deepEqual(read([[type, 'Build']]), here, `${type}: a building`);
@@ -2720,33 +2746,65 @@ test('a training at a village of the viewer\'s own is played here once. Where an
     assert.deepEqual(read([[type, 'Train', { ...VIL, q: VIL.q + 1 }]]), here, `${type}: the same tile of another province`);
     assert.deepEqual(read([[type, 'Train', null]]), here, `${type}: an order of no village`);
   }
-  // (OWN_TRAIN_MS is longer than a record is news here — `fresh`, in living/index.mjs trainings: seconds of the
-  // viewer's own time —, so a record read after a landing while it is news is read within it. OWN_ORDER_MS is longer
-  // than the page follows a sent order on the chain, as its own defaults say: frontier/fplay.mjs track, each of its
-  // reads one the relay may take frontier/fchainio.mjs's time for; an order to train is not sent a second time after
-  // a catch-up — frontier/controller.mjs CATCH_UP_RETRY —. A page of local play holds the living map off: `heldWhy`)
+  // (OWN_TRAIN_MS is longer than a record is news here — one done 46 s before is none, above —, so a record read after
+  // a landing while it is news is read within it. OWN_ORDER_MS is longer than the page follows a sent order on the
+  // chain, as its own defaults say: frontier/fplay.mjs track, each of its reads one the relay may take
+  // frontier/fchainio.mjs's time for; an order to train is not sent a second time after a catch-up —
+  // frontier/controller.mjs CATCH_UP_RETRY, its names in any quotes —. A page of local play holds the living map off:
+  // `heldWhy`. Until the second round of unit 4's review the time a record is news was read here from the text of
+  // living/index.mjs — the first `fresh: N * rate` there, which is the first look's, not the one the news is read with)
+  assert.ok(OWN_TRAIN_MS > 46_000, 'longer than a record is news here');
   const text = file => readFileSync(new URL(`../../permutation-server/web/frontier/${file}`, import.meta.url), 'utf8');
-  const fresh = /\bfresh: (\d+) \* rate\b/.exec(text('living/index.mjs'));
-  assert.ok(fresh && OWN_TRAIN_MS > Number(fresh[1]) * 1000, `a record is news for ${fresh?.[1]} s`);
   const head = /export async function track\(signature, \{[^}]*\btries = (\d+), every = (\d+)/.exec(text('fplay.mjs'));
   const get = /const TIMEOUT = \{ GET: ([\d_]+),/.exec(text('fchainio.mjs'));
   assert.ok(head && get, 'fplay.mjs track: its tries and the time between them; fchainio.mjs: the time a read may take');
   const follows = Number(head[1]) * (Number(head[2]) + Number(get[1].replace(/_/g, '')));
   assert.ok(OWN_ORDER_MS > follows, `the page follows a sent order for ${follows} ms at most`);
   const again = /export const CATCH_UP_RETRY = Object\.freeze\(\[([^\]]*)\]\)/.exec(text('controller.mjs'));
-  assert.ok(again && !/'Train'/.test(again[1]), `sent again after a catch-up: ${again?.[1]}`);
+  assert.ok(again && !/['"`]Train['"`]/.test(again[1]), `sent again after a catch-up: ${again?.[1]}`);
 });
 
-test('put back on after its page held it — the page\'s world changed under it, and was then known again —, the living map takes its first look at the trainings as a look only: one a living map before it played is not played again, and one after that look is; where the page has not read its public log again yet, the first reading of it is that look. A handle of one taken off, stopped again, leaves the one put back on as it is; stopped while the page holds it, it ends the hold. Stopped twice, a living map does nothing the second time', () => {
+test('put back on after its page held it — the page\'s world changed under it, and was then known again —, the living map takes its first look at the trainings as a look only: one a living map before it played is not played again, and one after that look is; where the page has not read its public log again yet, the first reading of it is that look. A handle of one taken off, stopped again, leaves the one put back on as it is — what the map and the board\'s painters hold for it —; stopped while the page holds it, it ends the hold. Stopped a second time, the last one leaves the map and the painters as they are, with nothing of a living map on them', () => {
   // (unit 4's review: a living map put back on took the trainings it found as news, and played again one that the
   // one before it had played, or had left to the page's stage; and a stop of the old handle took the seams, the
   // source and the hooks of the one put back on off the map, and `map.living` with them. The page as it stands keeps
   // no handle — app.mjs —; the page's console has `__wyllsLiving`. This world has the page's repeating timers:
-  // the look of a second that finds the page held, and the hold's own asking)
-  const w = world({ motion: 'full', intervals: true, search: '?sound=0' });
+  // the look of a second that finds the page held, and the hold's own asking. Its machine has 8 GB — the caps of
+  // the map's kept pictures are the living map's own, living/budget.mjs —, and its map has keeps, whose forts the
+  // living map gives a look. The second round of that review: what the old handle's stop leaves was held by the
+  // map's source, its far marks and `map.living`, not by the label pass, the land's detail, the seams or the caps)
+  const w = world({ motion: 'full', intervals: true, search: '?sound=0', machine: { deviceMemory: 8 } });
+  w.map.keeps = { fortLook: null };
   const entries = () => w.added.filter(s => s.name === 'living:train').length;
   const trains = living => living.moments().filter(m => m.kind === 'train').map(m => [m.seq, m.played, m.by ?? null]);
   const clock = w.fs.clock;
+  /**
+   * What the map, the board's painters and the page hold at this moment for whichever living map is on: the map's
+   * source, its hooks, its far marks, its label pass, the art's land detail and the look of the keeps' forts, the caps
+   * of its kept pictures, its mark on the canvas; the seams of the painters that can be read back here — the
+   * scaffolds by stages, the figures' size, the forge's place, the stamp of the village's detail —; how many pictures
+   * the map was asked for; how many repeating timers run. (The other seams — the smoke's rule, the character's place,
+   * ground and edge, the march's edge, the relief's detail and kinds, the patches' haze, the middle tile's word —
+   * have no reader that does not draw: the switch's test draws with them.) One level, by name: the art's by `art.`.
+   */
+  const holds = () => ({
+    living: w.map.living, page: globalThis.__wyllsLiving, hold: w.map.livingHeld ?? null,
+    source: w.map.source, onDraw: w.map.onDraw, labelPass: w.map.labelPass, afar: w.map.afar,
+    ...Object.fromEntries(Object.keys(w.map.art).map(k => [`art.${k}`, w.map.art[k]])), fortLook: w.map.keeps.fortLook, stillMax: w.map.stillMax, apronMax: w.map.apronMax, mark: w.map.canvas.dataset.living,
+    stages: scaffoldStages(), character: characterShare(), village: [villageShare(true), villageShare(false)], marcher: marcherUnit(1.15), forge: JSON.stringify(workshopSpots(2)), stamp: villageDetailStamp(),
+    pictures: w.ticks.length, repeating: w.repeating,
+  });
+  /**
+   * The names of what is not as it was (`holds`, at two moments): a function or an object of the page's is the very
+   * one; a number, a word or a list of them, the same (the forge's spots are read as words: the reader makes a new
+   * object of them each time). Names, and not the two pictures: a failed comparison of values that hold functions
+   * reaches the runner's report as no failed assertion — the tool that puts rewrites to this file could not count
+   * it, and called it no verdict.
+   */
+  const changed = (was, now) => [...new Set([...Object.keys(was), ...Object.keys(now)])].filter(k => {
+    const a = was[k], b = now[k], own = v => typeof v === 'function' || (v !== null && typeof v === 'object' && !Array.isArray(v));
+    return own(a) || own(b) ? !Object.is(a, b) : JSON.stringify(a) !== JSON.stringify(b);
+  }).sort();
   /** The page's world changes under the living map — it is taken off, and held —, and is then known again: the living map put back on. */
   const putBack = ({ log = true } = {}) => {
     const was = w.map.living, chronicle = w.fs.chronicle;
@@ -2762,7 +2820,8 @@ test('put back on after its page held it — the page\'s world changed under it,
   };
   try {
     ourVillage(w);
-    w.fs.chronicle = [trainedAt(41)];
+    // (40: done 46 s before the chain's time — no news, to any of them; 41: a second before)
+    w.fs.chronicle = [trainedAt(40, 4 * BELL_SECS + 54), trainedAt(41)];
     w.pass(300); w.picture();
     assert.equal(entries(), 1, 'the living map plays the training');
     const first = w.living;
@@ -2774,11 +2833,12 @@ test('put back on after its page held it — the page\'s world changed under it,
     w.fs.chronicle = [...w.fs.chronicle, trainedAt(42)];
     w.pass(300); w.picture();
     assert.equal(entries(), 2, 'a training after the first look is played');
-    // the old handle stopped again: the one put back on is as it was — on the map, its source and its far marks, its
-    // timers — and plays on
-    const source = w.map.source, afar = w.map.afar, repeating = w.repeating;
+    // the old handle stopped again: the one put back on is as it was — what the map and the painters hold for it, its
+    // timers; no picture is asked for — and plays on
+    const was = holds();
+    assert.ok(was.living === back && was.page === back && was.stages === true && typeof was['art.landDetail'] === 'function' && typeof was.fortLook === 'function' && was.stillMax > 0 && was.apronMax > 0 && was.labelPass !== w.was.labelPass && typeof was.onDraw === 'function', 'the one put back on holds them');
     first.stop();
-    assert.deepEqual([w.map.living === back, globalThis.__wyllsLiving === back, w.map.source === source, w.map.afar === afar, w.repeating], [true, true, true, true, repeating], 'the old handle leaves the one put back on');
+    assert.deepEqual(changed(was, holds()), [], 'the old handle leaves the one put back on as it is');
     w.fs.chronicle = [...w.fs.chronicle, trainedAt(43)];
     w.pass(300); w.picture();
     assert.equal(entries(), 3, 'and it plays on');
@@ -2801,9 +2861,13 @@ test('put back on after its page held it — the page\'s world changed under it,
     w.fs.clock = clock;
     w.pass(10 * HELD_WORLD_MS + 1000);
     assert.ok(!w.map.living && !w.map.livingHeld && w.repeating === 0, 'nothing is put on again, and nothing ticks');
-    // the last one put back on, stopped a second time: the map stays what it was
+    // the last one put back on, stopped a second time: the map and the painters stay as they are — with nothing of a
+    // living map on them
+    const off = holds();
     next.stop();
-    assert.deepEqual([w.map.source === w.was.source, w.map.labelPass === w.was.labelPass, 'afar' in w.map, 'living' in w.map, '__wyllsLiving' in globalThis], [true, true, false, false, false]);
+    assert.deepEqual(changed(off, holds()), [], 'the second stop changes nothing');
+    assert.deepEqual([w.map.source === w.was.source, w.map.labelPass === w.was.labelPass, w.map.onDraw === w.was.onDraw, 'afar' in w.map, 'living' in w.map, '__wyllsLiving' in globalThis, 'landDetail' in w.map.art, 'stillMax' in w.map, off.fortLook, off.stages, off.mark],
+      [true, true, true, false, false, false, false, false, null, false, undefined]);
   } finally { w.map.living?.stop(); w.map.livingHeld?.stop?.(); w.end(); }
 });
 

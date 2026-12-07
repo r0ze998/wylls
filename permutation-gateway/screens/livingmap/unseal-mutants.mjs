@@ -17,7 +17,8 @@
 // another reviewer wrote when it checked that mending (18 of the 25 passed all four files then; two more of those,
 // with nothing for a player to see, are in NOT_HELD — the 17th here, R17, was there until 2026-12-08), and —
 // 2026-12-08, with the mending of what the check of unit 4 (the join) found — 22 the implementer wrote for the lines
-// of that mending ([U01]–[U22]; two more, [U23] and [U24], are in NOT_HELD):
+// of that mending ([U01]–[U22]; two more, [U23] and [U24], are in NOT_HELD), and eight from the second round of
+// that check ([U25]–[U32]: its M1, M2, M3, M3b and M4 — each passed every test then —, M4 here in three parts):
 //   web-frontier-living-seal.test.mjs            three pure modules (in the key-free CI job): "CI" below
 //   web-frontier-living-actors.test.mjs          the cast: which records make which actors, and what is told of a
 //                                                host only where the viewer sees (in that job too): "cast"
@@ -65,8 +66,10 @@
 // 2026-11-24 (UNSEAL.ja.md 6-13), and nine rewrites of the lines that mending wrote are near the end of the list —
 // the implementer's own; [Y01] is the defect itself, put back. The check of that mending brought 25 of its own,
 // and 18 of them passed: what is said above of every check held of this one too. The tests were mended for
-// those ([Z01]–[Z16]), and THAT mending has had no independent look. Nor, when this was written, had the mending of
-// what the check of unit 4 found ([U01]–[U24], 2026-12-08: the implementer's rewrites of the lines it wrote).
+// those ([Z01]–[Z16]), and THAT mending has had no independent look. The mending of what the check of unit 4 found
+// ([U01]–[U24], 2026-12-08: the implementer's rewrites of the lines it wrote) had its second round: five rewrites
+// that round wrote passed every test, and the tests were mended for them ([U25]–[U32]) — a mending that, when this
+// was written, had had no independent look.
 //
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/unseal-mutants.mjs [words]
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/unseal-mutants.mjs --self
@@ -633,6 +636,18 @@ const MUTANTS = [
   // ---- living/index.mjs: `stop` of a handle that is no longer on
   ['handle', IX, 'the `stop` of a living map no longer on (a handle kept from before its page held it) gives the map back as it was before THAT one: the living map put back on since loses its handle, its source, its far view, while its layers go on [U21]', 'if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }', ''],
   ['handle', IX, 'the `stop` of a living map no longer on does not end the hold its page is in: a living map is put on again when the page is no longer held, though the handle was told to stop [U22]', '{ if (!map.living) map.livingHeld?.stop?.(); return; }', '{ return; }'],
+  // ---- the second round of that check (2026-12-08): what no test held — how many orders and landings are kept, how
+  // long a training is news, what a living map put back on notes of its first look, and what the stop of an old
+  // handle leaves of the one put back on besides its source, its far marks and `map.living` ([U25], [U26], [U28] and
+  // [U29] are the check's own M1, M3, M3b and M2; [U30]–[U32] its M4 in three)
+  ['order', IX, 'one order and one landing are kept, not sixteen: an order to train at another village heard since makes the one here forgotten — a training read here is played at once, and by the stage again when its order lands [U25]', 'if (m.size > 16) m.delete(m.keys().next().value);', 'if (m.size > 1) m.delete(m.keys().next().value);'],
+  ['order', IX, 'a training is news here for 90 seconds of the viewer\'s own time, not 45 — longer than a landing is kept (75): read 75 to 90 seconds after its order landed, a training the stage played is played again here [U26]', 'fresh: 45 * rate })) {', 'fresh: 90 * rate })) {'],
+  ['order', IX, 'a training is news here for 45 seconds of the world\'s clock, whatever it runs at: in a world faster than the viewer\'s own time — the demo\'s runs fifty times as fast, a turn of twelve seconds — a training made elsewhere, read more than a second after it was done, is played by no one [U27]', 'fresh: 45 * rate })) {', 'fresh: 45 })) {'],
+  ['putback', IX, 'a living map put back on notes, of the trainings at its first look, those of the last 90 seconds as there at that look, not those of 45: what it reads back (`moments()`) holds some that were no news [U28]', 'fresh: 45 * rate })) note(', 'fresh: 90 * rate })) note('],
+  ['handle', IX, 'the `stop` of a living map no longer on gives the map back its own label pass: the lines of the living map put back on since are placed without the map\'s own words of the frame — one may stand over a village\'s plate [U29]', 'if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }', 'if (labelPassWas) map.labelPass = labelPassWas; else delete map.labelPass;\n      if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }'],
+  ['handle', IX, 'the `stop` of a living map no longer on gives the board\'s painters their seams back: while the living map put back on since stays on, the board draws as it did without it — every village smokes again, the scaffolds no longer rise by stages, the forge and the figures are where and as large as they were, the towns are the kit\'s [U30]', 'if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }', 'setScaffoldStages(false); setSmokeRule(null); setWorkshopPlace(null); setCharacterBeside(null);\n      setVillageDetail(null); setReliefDetail(null); setReliefKinds(null); setPatchHaze(false); setCentreFree(null);\n      setCharacterShare(1); setMarcherShare(1); setCharacterGround(null); setCharacterEdge(null); setMarcherEdge(null);\n      if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }'],
+  ['handle', IX, 'the `stop` of a living map no longer on takes the land\'s detail off the map\'s art, and the look of the keeps\' forts: while the living map put back on since stays on, the land is drawn without its detail, every fort the kit\'s one [U31]', 'if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }', 'if (map.art) { delete map.art.landDetail; delete map.art.landDetailSig; delete map.art.landOwnsLow; delete map.art.landCalm; delete map.art.landOver; delete map.art.woodKinds; delete map.art.landStanding; delete map.art.standSig; delete map.art.villageLook; }\n      if (map.keeps) map.keeps.fortLook = null;\n      if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }'],
+  ['handle', IX, 'the `stop` of a living map no longer on takes off the caps of the map\'s kept pictures: while the living map put back on since stays on, a large window paints the whole land on every frame again [U32]', 'if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }', 'delete map.stillMax; delete map.apronMax;\n      if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }'],
 ].map(([kind, file, name, find, put]) => ({ kind, file, name, find, put }));
 
 // `--not-held`: rewrites a check brought that the tests do NOT catch, each with why it is left so. The tool runs them
