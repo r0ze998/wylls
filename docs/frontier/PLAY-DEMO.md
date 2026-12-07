@@ -655,6 +655,12 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
   world's own pick (`screens/liveworld.mjs` diploCounter, what the council then spends; at most 2, 20 favour each) and
   is "can", never taken off the count: the votes can still move before the council, and you can answer it with votes
   of your own or one more nation.
+  On a phone held sideways (the sheet layout — 667x375, 667x360, 740x360 — where the race line has two lines) the
+  council is said in short words that always keep the turns left: "You: council 1/2 · votes 2/3 (Fjordal −2) · next turn
+  123 (in 10)" (Japanese 「あなた：会議 1/2・票2/3（フィヨルダル反対2）・次 t123（あと10）」; this turn "(this turn)", a council
+  being counted "· turn 122 counting"); upright and the goal card's council part keep the long words (owner Q-LP69-1 (a),
+  fix-lp69; loop-play69 saw the long Japanese line need three lines, its 「（あと10ターン）」 cut; the English one was cut
+  too with CI's Linux fonts).
 - **The other nations.** **Aster favours diplomacy** (`screens/demowin.mjs`): from **50 turns** after the start
   (Q-FDIP-1 (c)) it sends aid every 5 turns, to the nation that likes it least first, and at each council where at
   least one nation votes for it, it buys as many votes for itself as its favour pays (at most 2). Your castle rival
@@ -952,9 +958,9 @@ Code: `permutation-server/web/frontier/app.mjs:5134`–`5138` (the keys), `hud/m
 `app.mjs:3885` (the number in the tooltip), `app.mjs:5114`–`5133` (Escape), `app.mjs:3194`–`3199` (the speaker's name),
 `app.mjs:4243` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3469`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:810` (`syncMotionClass`) and `frontier.css:878`,
-`permutation-gateway/demo/src/goalhud.mjs:2428`–`2503` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2548` (`revealInCard`), `goalhud.mjs:2590` (`resultClosedFocus`), `goalhud.mjs:2596` (`resultKeys`),
-`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:219` (`uprightFence`),
+`permutation-gateway/demo/src/goalhud.mjs:2444`–`2519` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2564` (`revealInCard`), `goalhud.mjs:2606` (`resultClosedFocus`), `goalhud.mjs:2612` (`resultKeys`),
+`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:222` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:944`–`953` (the drawer
 write that calls them).
 
