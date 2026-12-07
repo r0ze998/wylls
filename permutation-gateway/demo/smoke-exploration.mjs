@@ -174,6 +174,17 @@ check(!/season|シーズン|\bAI\b/i.test(expPart), 'the exploration part never 
 check((await page.locator('#demo-goal [data-dg-exp-go]').count()) === 0, 'no "march here" button while no march is composed');
 await shot(page, '02-village');
 
+// (path-exploration, --shots only: a picture as each exploration effect fires — the plant's banner, a beat's tag, a reveal's
+//  shimmer — from the effects' own trace, read every 400 ms)
+let fxSeen = 0, fxShots = 0, fxReveals = 0;
+const fxWatch = opt.shots ? setInterval(async () => {
+  try {
+    const t = await page.evaluate(() => { const x = globalThis.__wyllsExploreFx; return x ? { n: x.log.length, last: x.log.at(-1)?.kind ?? '', r: x.reveals } : null; });
+    if (!t || fxShots >= 8) return;
+    if (t.n > fxSeen) { fxSeen = t.n; await sleep(700); await shot(page, `fx-${String(++fxShots).padStart(2, '0')}-${t.last}`); }
+    else if (t.r > fxReveals && fxReveals < 2) { fxReveals = t.r; await sleep(900); await shot(page, `fx-reveal-${t.r}`); }
+  } catch { /* the page is reloading */ }
+}, 400) : null;
 const deadline = Date.now() + Number(opt.minutes) * 60_000;
 const BUILDS = [0, 3, 0];
 let result = null, built = 0, tries = 0, sent = 0, reloadedAt = 0, markerSeen = 0, heldMax = 0, planted = null;
@@ -230,6 +241,7 @@ check(!!efx && (efx.kinds.includes('half') || efx.kinds.includes('final') || efx
 check(!!efx && efx.reveals >= 1 && efx.tiles >= 1, `effects: the fog lifted over newly explored tiles (${efx?.reveals} reveals, ${efx?.tiles} tiles)`);
 check(!!efx && efx.played > 0, `effects: the engine took them (${efx?.played} entries)`);
 check((await page.locator('#demo-castles .demo-marker .dg-standard').count()) <= 1, 'the marker is drawn as its standard (at most one)');
+if (fxWatch) clearInterval(fxWatch);
 const PN = JA ? { territory: '旗の城', science: '科学', economy: '経済', exploration: '探検' } : { territory: 'Flag castles', science: 'Science', economy: 'Economy', exploration: 'Exploration' };
 const wantPaths = (result?.paths ?? []).filter(p => p.nations.includes(Number(opt.nation))).map(p => p.path);
 const box = page.locator('#demo-result');
