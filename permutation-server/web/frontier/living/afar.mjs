@@ -191,15 +191,15 @@ export function paintAfar(ctx, st, cast, { marks = null, faction = null, standAt
   // (what that painter cannot draw is left out and told of — `warn` —: the cast's marks are drawn all the same.
   // Until 2026-12-07 it was left out and not told of)
   if (mid && marks) { try { clean(() => paintS1Marks(ctx, marks, { zoom: z, faction, stand })); } catch (e) { note(e); } }
-  // (Each mark of the cast below is drawn on its own: one that cannot be drawn — an actor that cannot be read, a canvas
-  // that fails while it draws — is told of (`warn`), is not counted and is not in `drawn`, and the marks after it are
-  // drawn all the same; what this painter saves of the canvas for a mark is given back however its drawing ends. A
-  // mark that fails part-way may leave on the canvas what it drew before it failed, with no box: no row of flags and
-  // no line keeps clear of it. Until 2026-12-07 only the viewer's own march and a battle's trace were drawn so: a cart,
-  // a building, the forge, a departure or an opened seal that failed ended the whole picture there, with what it had
-  // saved not given back — the independent review of unit 3d. What the map's own painters save while they draw a mark
-  // here — its badge, its cart, its seal — is theirs to give back: one that fails after it saved leaves that on the
-  // canvas (the second round of that review).)
+  // (Each mark of the cast below is drawn on its own: one that cannot be drawn — a field of its actor that cannot be
+  // read, a canvas that fails while it draws — is told of (`warn`), is not counted and is not in `drawn`, and the marks
+  // after it are drawn all the same; what this painter saves of the canvas for a mark is given back however its drawing
+  // ends. A mark that fails part-way may leave what it drew before it failed, with no box. Not so an actor that cannot
+  // be read at all — not an object, or one whose `kind`, or a cart's or a march's `hexes`, or a march's `own` throws —:
+  // the marks are picked outside the guards, and it ends the painter (the cast makes none; living/index.mjs catches it).
+  // Until 2026-12-07 a cart, a building, the forge, a departure or an opened seal that failed ended the whole picture;
+  // what the map's own painters save while they draw a mark here — its badge, its cart, its seal, and the stand they
+  // are drawn on (map/tilt.mjs standing) — is theirs to give back: the independent review of unit 3d, its 3 rounds.)
 
   // ---- caravans: the road, the turns along it, the cart (a bead on the world chart)
   for (const a of cast) {
@@ -448,10 +448,10 @@ export function farFlags(cast, { lens = null, viewer = null, relationsAt = null 
  * laid then: `paintAfar` works them out the same way, and leaves each opened seal its host's mark. Returns how many.
  * (What this painter saves of the canvas for a flag or a tie is given back however its drawing ends. A flag that
  * fails part-way may leave on the canvas what it drew before it failed: it is not counted, not in `drawn`, and its
- * box is not taken in the pass, so nothing keeps clear of it. What the map's own painters save while they draw on
- * a flag — the mark of a relation (map/relation.mjs paintRelationBadge), the brass pip — is theirs to give back. Until
- * 2026-12-07 one flag that could not be drawn ended them all, with what it had saved not given back, and hosts that
- * could not be worked out ended the painter: the independent review of unit 3d, its second round.)
+ * box is not taken in the pass. What the map's own painters save while they draw a flag or a tie — the mark of a
+ * relation (map/relation.mjs paintRelationBadge), the brass pip, and the stand the upright canvas draws them on
+ * (map/tilt.mjs armUpright) — is theirs to give back. Until 2026-12-07 one flag that could not be drawn ended them all,
+ * and hosts that could not be worked out ended the painter: the independent review of unit 3d, its second round.)
  */
 export function paintFarFlags(g, cast, { zoom = 1, lod = 'province', drawn = null, pass = null, viewer = null, relationsAt = null, lens = null, warn = null } = {}) {
   if (!g?.save || !(zoom > 0)) return 0;
@@ -738,8 +738,8 @@ export function paintFarWords(g, cast, { zoom = 1, lod = 'province', drawn = nul
 
   // ---- the viewer's own march: the turn it arrives in (never left out; clear of the marks taken above — its own
   // road's end among them — where a place near is free)
-  // (a march whose line cannot be laid — its road cannot be read, the canvas fails — is told of, and the lines after
-  // it are laid all the same)
+  // (a march whose line cannot be laid — a hole in its road, a canvas that fails — is told of, and the lines after it
+  // are laid all the same; an actor that cannot be read at all ends the words where the lines are picked: paintAfar)
   for (const a of cast ?? []) {
     if (a.kind !== 'march' || !a.own || !(a.hexes?.length > 1)) continue;
     try {
