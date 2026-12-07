@@ -67,6 +67,8 @@ const seededNow = () => seededRings(worldNow());
 const rosterRingsNow = () => { const counts = worldNow().ringProvinces; return seededNow().filter(d => !Number.isInteger(counts?.[d]) || counts[d] > 0); };
 import { readOverviews, forgetOverviewRefusals, ringMissMarks } from './map/overviews.mjs';
 import * as hand from './hud/hand.mjs';
+import { plotsOn, plotOptions, plotPickLabel, plotTileWords, plotRefusalText, plotMissText, plotYieldChips } from './hud/plots.mjs';
+import { isPlotItem } from './fplots.mjs';
 import * as turnlist from './hud/turnlist.mjs';
 import * as waitPanel from './hud/waitpanel.mjs';
 import { demoOutlook, outlookNext } from './hud/outlook.mjs';
@@ -1854,6 +1856,8 @@ function renderHand() {
   renderLocalRevealStrip();
   reconcileExpedition();
   const model = handNow();
+  // (buildings on tiles: the lens goes with its card — the build card closed, another village or host chosen)
+  if (FS.buildPick && model?.pop !== 'build' && mapRef?.picking) { try { mapRef.pickCancel(); } catch { /* the board's own */ } }
   syncRaisePreview(model);
   keepMarchBest(model);
   syncKeepLights(model);
@@ -1892,7 +1896,7 @@ function renderHand() {
   if (handPopEl.hidden !== !pop) handPopEl.hidden = !pop;
   if ((handPopEl.dataset.pop ?? '') !== (model.pop ?? '')) handPopEl.dataset.pop = model.pop ?? '';
   // (a tile is being picked on the board for the card — the prototype's widening —: the card counts as covering the map's foot, hud/insets.mjs)
-  { const pk = FS.hand?.pick?.kind === 'dress' ? 'dress' : ''; if ((handPopEl.dataset.pick ?? '') !== pk) handPopEl.dataset.pick = pk; }
+  { const pk = FS.hand?.pick?.kind === 'dress' ? 'dress' : FS.buildPick && model.pop === 'build' ? 'build' : ''; if ((handPopEl.dataset.pick ?? '') !== pk) handPopEl.dataset.pick = pk; }
   // (a press on the card is under way: its write waits for the release, as the bar's)
   // (round 20: right after the card is written, the forts card's wait slot takes the tallest height it has had for this
   //  host at this width — keephand.steadySlot; it does nothing on any other card)
@@ -1936,7 +1940,7 @@ export const FAN = Object.freeze({ from: 205, to: -25, rx: 288, ry: 240, tok: { 
 function placeHandPop(model = handNow()) {
   if (!handPopEl || handPopEl.hidden || !model) return;
   let mode = 'card';
-  if (model.pop === 'build' && !phone() && mapRef && FS.view.lod === 'tile') {
+  if (model.pop === 'build' && !FS.buildPick && !phone() && mapRef && FS.view.lod === 'tile') {
     const h = model.subject.holding, c = (x => project(x.q, x.r))(tileHex(h.p, h.q, h.tile));
     const at = mapRef.project(c.x, c.y), ins = hudInsets(), W = globalThis.innerWidth ?? 1440, H = globalThis.innerHeight ?? 900;
     const barTop = handEl.getBoundingClientRect().top || H;
@@ -2226,6 +2230,54 @@ function pickModel(pick) {
   pickMemo.key = key; pickMemo.model = model;
   return model;
 }
+// ---- buildings on tiles (walletless demo, bld-impl-1; owner r0ze 2026-12-05 12:37, rule fplots.mjs)
+/**
+ * A building chosen on the build card or the hand's fan, in a world whose record says `plots`: the map lights the tiles
+ * it may stand on (the world's own list, hud/plots.mjs) as a pick of kind `build`, the keyboard's cursor on the best
+ * one; a tap, a click or Enter on a lit tile builds there (the tile first, then the signed Build: controller.mjs
+ * ACTIONS.build `plot`). Escape (or a tap that lets the pick go) builds nothing and gives the build card back, with the
+ * focus on the same building's button. Without a board that picks, the best tile is taken (as a quick button does).
+ */
+let buildPickSeq = 0;
+async function startBuildPick(item) {
+  const opts = plotOptions(FS, item), v = FS.plots?.village;
+  if (!opts.length || !v) { summary(() => plotRefusalText('NoPlot', item)); return { ok: false, code: 'PlotRule' }; }
+  if (typeof mapRef?.pickTile !== 'function') return buildOnBest(item);
+  const token = ++buildPickSeq, back = { tab: FS.tab };
+  // (the map is the place to choose: the village in view at tile detail; its build card stays, as a card above the bar
+  //  that lists the lit tiles — hud/plots.mjs plotPickCard —, counted as covering the map's foot while the lens frames)
+  const hi = Math.max(0, (FS.holdings ?? []).findIndex(h => h.p === v.p && h.q === v.q && h.tile === v.tile));
+  if (FS.hand?.pop !== 'build' || FS.tab !== 'map') selectVillage(hi, 'build');
+  FS.buildPick = { item, token };
+  renderHand();
+  // (each tile the cursor is on is said on the map at that tile and in the live line — the forecast is never only a picture)
+  const say = t => { const o = opts.find(x => x.p === t.p && x.q === t.q && x.tile === t.tile) ?? opts[0]; mapNote({ p: o.p, q: o.q, idx: o.tile }, () => plotTileWords(FS, item, o)); };
+  say(opts[0]);
+  // (the keyboard goes to the board: the arrows step through the lit tiles there)
+  try { mapRef.canvas?.focus?.({ preventScroll: true }); } catch { /* no focus to give */ }
+  let r = null;
+  try {
+    r = await mapRef.pickTile({ kind: 'build', tiles: opts.map(o => ({ p: o.p, q: o.q, tile: o.tile })), origin: { p: v.p, q: v.q, tile: v.tile }, label: plotPickLabel(item), max: 1,
+      first: { p: opts[0].p, q: opts[0].q, tile: opts[0].tile }, onCursor: say, miss: hit => { if (FS.buildPick?.token === token && hit && Number.isInteger(hit.idx)) mapNote(hit, () => plotMissText(item)); } });
+  } catch { r = null; }
+  if (FS.buildPick?.token !== token) return null;
+  FS.buildPick = null;
+  FS.mapNote = null;
+  renderHand();
+  const o = r ? opts.find(x => x.p === r.p && x.q === r.q && x.tile === r.tile) : null;
+  if (!o) {
+    // (let go: nothing is built; the card it came from comes back, the focus on the same building — #458/#460 focus rule)
+    summary(() => L`建設をやめました`);
+    if (back.tab && back.tab !== 'map') { FS.tab = back.tab; invalidate('panel', 'tabs', 'rail'); }
+    renderHand();
+    setTimeout(() => { const b = globalThis.document?.querySelector?.(`[data-act="build"][data-item="${item}"]:not([disabled])`); if (b) b.focus({ preventScroll: true }); }, 60);
+    return null;
+  }
+  return handOrder(() => ACTIONS.build({ item: String(item), plot: `${o.p},${o.q},${o.tile}` }));
+}
+/** A quick button (Q-BLD-11: the goal card's "Build a Library"): the best tile at once, no lens. */
+function buildOnBest(item) { return handOrder(() => ACTIONS.build({ item: String(item), best: '1' })); }
+
 /** A control that cannot be pressed now was pressed: it shakes its head and its reason is said in the map's live line (the reason stands on the control too). */
 function refuseInPlace(el) {
   const why = el.querySelector?.('.hand-why, .fan-why')?.textContent?.trim() || el.closest?.('#hand-pop')?.querySelector?.('.pop-why')?.textContent?.trim() || el.title || '';
@@ -4007,6 +4059,8 @@ function ringToll(bell, left = null) {
     const h = hud.activeHolding(FS);
     // (recs-lp41-43, Q-LP43-3 (a): before Join — no nation yet, the nations sheet up — no banner; the bell and the dial only)
     fxEmit('bell', { turn: bell, home: h && Number.isInteger(h.tile) ? { p: h.p, q: h.q, tile: h.tile } : null, banner: tollBanner(FS) });
+    // (buildings on tiles slice 2, Q-BLD-9: "+15" over each own building tile — fx/stage.mjs playPlotYields)
+    if (plotsOn(FS)) { const chips = plotYieldChips(FS, FS.chain?.now?.() ?? null); if (chips.length) fxEmit('plots:yield', { turn: bell, chips, home: FS.plots?.village ?? null }); }
     const dial = $('bell-pill');
     if (dial?.classList) { dial.classList.remove('toll'); void dial.offsetWidth; dial.classList.add('toll'); }
     // (a clock that runs fast: the page reads again now and when the turn before last is resolved)
@@ -4333,8 +4387,13 @@ export const HUD_ACTIONS = {
   },
   // (recs-lp41-43, owner Q-LP41-2 (b): the demo goal card's "How to start" — "Build a Library" / "Build a Lumber camp or
   //  Quarry": the active village with its building cards open. Opens the card only; nothing is ordered)
-  'village-build': () => {
+  // (buildings on tiles: the lens's card — a row is the tile it names, as a tap on the map; Cancel lets the pick go)
+  'plot-here': d => { const [p, q, tile] = String(d.plot ?? '').split(',').map(Number); if (FS.buildPick && mapRef?.picking && [p, q, tile].every(Number.isInteger)) mapRef.pickEnd({ p, q, tile }); },
+  'plot-cancel': () => { if (FS.buildPick && mapRef?.picking) mapRef.pickCancel(); else { FS.buildPick = null; renderHand(); } },
+  'village-build': d => {
     if (FS.mode !== 'play' || !(FS.holdings ?? []).length) return;
+    // (buildings on tiles, Q-BLD-11 (a): a quick button that names ONE building builds it on the best tile at once)
+    if (plotsOn(FS) && isPlotItem(Number(d?.item))) return buildOnBest(Number(d.item));
     leaveReport(); if (FS.compose) ACTIONS['compose-close'](); FS.guideOpen = false;
     selectVillage(Math.max(0, Math.min(FS.holdings.length - 1, FS.activeHolding ?? 0)), 'build');
   },
@@ -4411,7 +4470,11 @@ export const HUD_ACTIONS = {
   // every building greyed — the queue counts the one just ordered — and the 「送信中…」 tag across its cards. A refusal is
   // said by the status notice and on the map, as for every order. The promotion's card, which also orders a build, stays
   // until its order has landed, as before.)
-  build: d => { if (FS.hand?.pop === 'build') { endPick(); FS.hand = { ...FS.hand, pop: null }; invalidate('map', 'panel'); renderHand(); } return handOrder(() => ACTIONS.build(d)); },
+  build: d => {
+    // (buildings on tiles, walletless demo: a building is placed on a tile the player picks — startBuildPick)
+    if (plotsOn(FS) && isPlotItem(Number(d.item)) && !d.plot && !d.best) return startBuildPick(Number(d.item));
+    if (FS.hand?.pop === 'build') { endPick(); FS.hand = { ...FS.hand, pop: null }; invalidate('map', 'panel'); renderHand(); } return handOrder(() => ACTIONS.build(d));
+  },
   train: d => handOrder(() => ACTIONS.train(d)),
   muster: d => { const m = handNow(); protoPromise(m?.kind === 'village' ? hand.musterPlace(FS, m) : null); return handOrder(() => ACTIONS.muster(d)); },
   dissolve: d => handOrder(() => ACTIONS.dissolve(d)),

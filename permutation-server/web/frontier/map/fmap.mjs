@@ -1574,7 +1574,7 @@ export class FrontierMap {
   pickTile(opts = {}) {
     this.pickCancel();
     if (opts === null) return Promise.resolve(null);
-    const { kind = 'move', tiles = [], max = 1, label = '', origin = null, chosen = [], miss = null } = opts;
+    const { kind = 'move', tiles = [], max = 1, label = '', origin = null, chosen = [], miss = null, first = null, onCursor = null } = opts;
     const src = this.source?.() ?? {}, sv = src.survey && !src.survey.showAll ? src.survey : null;
     const levelOf = sv ? (p, q, idx) => sv.levelOf(p, q, idx) : () => 3;
     const key = `${kind}|${max}|${tiles.map(t => `${t.p ?? ''}.${t.q}.${t.tile ?? t.r}`).join(',')}`;
@@ -1583,7 +1583,11 @@ export class FrontierMap {
     const model = pickModel({ kind, tiles, origin, max, label, t0: again?.t0 ?? fxNow(), levelOf, picked: chosen ?? [] });
     return new Promise(resolve => {
       if (!model.tiles.length) { resolve(null); return; }
-      this.pick = { model, resolve, levelOf, cursor: null, key, miss: typeof miss === 'function' ? miss : null, args: { kind, tiles, origin, max, label }, memo: again?.memo ?? this.viewMemo() };
+      this.pick = { model, resolve, levelOf, cursor: null, key, miss: typeof miss === 'function' ? miss : null, args: { kind, tiles, origin, max, label }, memo: again?.memo ?? this.viewMemo(), onCursor: typeof onCursor === 'function' ? onCursor : null };
+      // (`first` {p, q, tile}: the keyboard's cursor starts there — buildings on tiles: the best tile, so Enter at once
+      //  takes it; `onCursor(tile)` is told of every tile the keyboard steps to, for the page's live line)
+      const f0 = first ? model.tiles.find(t => t.p === first.p && t.q === first.q && t.tile === first.tile) : null;
+      if (f0) { this.pick.cursor = { q: f0.hq, r: f0.hr }; this.setHover({ tileQ: f0.hq, tileR: f0.hr, p: f0.p, q: f0.q, idx: f0.tile }); }
       if (this.canvas.dataset) this.canvas.dataset.pick = model.kind;
       // Escape lets go wherever the focus is (the action bar, the canvas), and lets go of the pick alone: the selection under it stays
       this.pickEsc = ev => { if (ev.key === 'Escape' && this.pick) { ev.preventDefault?.(); ev.stopImmediatePropagation?.(); this.pickCancel(); } };
@@ -1650,6 +1654,7 @@ export class FrontierMap {
         P.cursor = { q: t.hq, r: t.hr };
         this.mouse = null;
         this.setHover({ tileQ: t.hq, tileR: t.hr, p: t.p, q: t.q, idx: t.tile });
+        if (P.onCursor) { try { P.onCursor({ p: t.p, q: t.q, tile: t.tile }); } catch { /* the page's own words */ } }
         // the tile stepped to stays in the picture
         const c = project(t.hq, t.hr), s = this.size(), at = this.project(c.x, c.y, { logical: true, box: true });
         if (at.x < 40 || at.y < 90 || at.x > s.width - 40 || at.y > s.height - 110) this.flyTo({ x: c.x, y: c.y }, MOVE_MS.pan, { auto: true });

@@ -1443,6 +1443,30 @@ p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2)
      is reached by scrolling; the short line of a connected wallet, the one button, stays held to the foot) */
   .nation-confirm:has(.nc-wallet) { position: static; }
 }
+/* (fix-b1-picker, loop-play-507 B1) the same sheet in a short landscape window — a phone held sideways, 667x375, 740x360,
+   667x360 — is ~260 px high and the confirm line held to its foot (~150-200 px) stood over every banner: none could be
+   tapped with the sheet at its head, some never (a local world; the walletless demo in a mouse window). The walletless
+   demo's own sideways layout (demo/src/phonelayout.mjs, fix-loop43: touch phones only) for every page: the six banners in
+   one row, the head's lines short, the confirm line one short row beside its button — banners and button on screen
+   together. The same values as the demo's, so its sideways layout is unchanged; portrait and 760 px and wider never match */
+@media (max-width: 759px) and (orientation: landscape) and (max-height: 500px) {
+  .panel[data-kind="nation"] #panel-body { padding-top: 2px; }
+  .nations-head, .nations-head .nh-demo { margin-bottom: 2px; }
+  .nations-head p, .bn-creed { display: none; }
+  .banners { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; padding-top: 9px; }
+  .bn-field { padding-top: 16px; padding-bottom: calc(var(--tail) + 2px); }
+  .nation-confirm { grid-template-columns: minmax(0, 1fr) minmax(0, auto); grid-template-areas: 'what go' 'note note'; align-items: center; gap: 0 10px; margin-top: 4px; padding: 4px 12px calc(4px + env(safe-area-inset-bottom)); }
+  /* (no wallet connected: the wallet list and its reasons take the whole width under the words, as on an upright phone —
+     beside the words they would squeeze them; the line lies in the sheet's flow, the phone block's exception above) */
+  .nation-confirm:has(.nc-wallet) { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'what' 'go' 'note'; }
+  .nation-confirm > .nc-what { grid-area: what; } .nation-confirm > .nc-go { grid-area: go; }
+  .nation-confirm > .nc-deadline { grid-area: note; margin: 0; font-size: 11px; line-height: 1.25; text-align: right; }
+  .nation-confirm > .notice { grid-column: 1 / -1; margin: 0; font-size: 11px; line-height: 1.3; }
+  .nation-confirm > .ws07-world { grid-column: 1 / -1; }
+  .nc-what { min-height: 0; }
+  .nc-what .nc-pitch { font-size: 12px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .nc-go .nc-btn { min-height: 44px; padding-top: 4px; padding-bottom: 4px; }
+}
 /* the wait for the village: who was joined and the state in one line; one clock; a refusal as one clear state; the candidate places; practice offered */
 .wait-who { min-width: 0; display: grid; gap: 3px; }
 .wait-nation { display: inline-flex; align-items: center; gap: 6px; font-size: var(--t1); font-weight: 650; color: var(--ink-2); }
@@ -2889,6 +2913,24 @@ body[data-nchat="open"] .panel[data-drawer="open"][data-doc=""] { visibility: hi
   body[data-nchat="open"] .panel[data-doc="wide"] { left: calc((100% - min(380px, calc(100vw - 2 * var(--edge))) - var(--edge)) / 2); width: min(900px, calc(100% - min(380px, calc(100vw - 2 * var(--edge))) - 3 * var(--edge))); }
 }
 
+/* buildings on tiles (walletless demo, bld-impl-1): the lens's card — every lit tile as a row, best first (hud/plots.mjs plotPickCard) */
+#hand-pop .plot-list { list-style: none; margin: 4px 0 6px; padding: 0; display: grid; gap: 4px; max-height: min(34vh, 300px); overflow-y: auto; }
+#hand-pop .plot-row { width: 100%; min-height: 40px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; justify-content: flex-start; text-align: left; }
+#hand-pop .plot-row .plot-where { font-weight: 600; }
+#hand-pop .plot-row .plot-ground { opacity: .85; }
+#hand-pop .plot-row .plot-rate { margin-left: auto; }
+#hand-pop .plot-row.best { box-shadow: inset 0 0 0 2px rgba(250, 222, 128, .85); }
+#hand-pop .plot-row .plot-best { font-size: .8em; padding: 1px 6px; border-radius: 8px; background: rgba(250, 222, 128, .9); color: #2a2010; }
+/* a short screen (a phone held sideways): the card is one row of tile chips and Cancel — the map's tag says what is being built */
+@media (max-height: 500px) {
+  #hand-pop[data-pick="build"] { display: flex; align-items: center; gap: 6px; }
+  #hand-pop[data-pick="build"] > .pop-head { display: none; }
+  #hand-pop[data-pick="build"] .plot-list { display: flex; flex: 1 1 auto; overflow-x: auto; overflow-y: hidden; max-height: none; margin: 0; }
+  #hand-pop[data-pick="build"] .plot-list li { flex: 0 0 auto; }
+  #hand-pop[data-pick="build"] .plot-row { width: auto; flex-wrap: nowrap; white-space: nowrap; }
+  #hand-pop[data-pick="build"] > .pop-foot { margin: 0; padding: 0; border: 0; flex: 0 0 auto; }
+}
+
 /* ================================================================== the film's frame: a laptop's width (1280 × 720)
    The demo is filmed with the page laid out at 1280 × 720 CSS px (device scale 1.5: a 1920 × 1080 picture). What stood
    cut, covered or colliding at that size is set right here, under three conditions and no other: between 1100 and
@@ -2963,3 +3005,4 @@ body[data-nchat="open"] .panel[data-drawer="open"][data-doc=""] { visibility: hi
   .panel[data-doc="wide"] .report.doc .versus-band { margin-bottom: var(--s2); padding: var(--s2) var(--s3); }
   .panel[data-doc="wide"] .report.doc .report-keep { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 0 var(--s1); }
 }
+

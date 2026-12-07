@@ -63,7 +63,7 @@ const goalRec = ({ turn = 120, result = null, progress = null, science = SCIENCE
 test('Q-LP45-1 (a) outlookActs: the lever line builds its building, idle stores one press a use, science within reach Contributes', () => {
   setLang('en');
   const lever = { kind: 'troops', unit: 0, n: 200, parts: [], secs: 9000, lever: { item: 0, resource: 'Food', perHour: 12, secs: 5000 }, turn: 135, leverTurn: 128 };
-  assert.deepEqual(outlookActs(lever), [{ act: 'build', data: { item: 0 }, label: 'Build: Farm' }]);
+  assert.deepEqual(outlookActs(lever), [{ act: 'build', data: { item: 0, best: 1 }, label: 'Build: Farm' }]);
   assert.deepEqual(outlookActs({ ...lever, lever: null }), [], 'no lever: no press');
   const idle = { kind: 'idle', idle: [{ r: 1, value: 640 }], items: [0, 3, 5], caravan: true, train: null };
   assert.deepEqual(outlookActs(idle).map(a => [a.act ?? `dg:${a.dg}`, a.data.item ?? '', a.label]), [['build', 0, 'Build: Farm'], ['build', 3, 'Build: Mine'], ['build', 5, 'Build: Library'], ['dg:eco', '', 'Send a caravan']]);
@@ -85,7 +85,8 @@ test('Q-LP45-1 (a) the wait panel renders the presses: page orders as data-act (
     setLang(l);
     const html = String(renderWaitPanel(fs, wm, { open: true }));
     assert.match(html, /<button type="button" class="btn small waitp-do-b" data-dg-act="sci" data-tech="1" data-amount="48" data-wait-do="science" data-wait-key="science-sci-1">/, `${l}: Contribute 48 on the science line`);
-    assert.match(html, /data-act="build" data-item="3" data-wait-do="idle" data-wait-key="idle-build-3">/, `${l}: Build: Mine on the idle line`);
+    // (bld-impl-1, owner Q-BLD-11 (a): the quick buttons carry `best` — in a world with buildings on tiles they build on the best tile)
+    assert.match(html, /data-act="build" data-item="3" data-best="1" data-wait-do="idle" data-wait-key="idle-build-3">/, `${l}: Build: Mine on the idle line`);
     assert.doesNotMatch(html, /data-act="build" data-item="0"/, `${l}: no Farm while food is the idle store (Q-LP45-2 (a))`);
     assert.doesNotMatch(html, BANNED);
   }
@@ -105,7 +106,7 @@ test('Q-LP45-1 (a) on a phone the guide row stuck on "Open the build list" carri
   const idle = { kind: 'idle', idle: [{ r: 1, value: 640 }], items: [3], caravan: false, train: null };
   const n = outlookNext(next, [sci, idle]);
   // (the science press is the goal card's own — not a page action — so the row takes the first PAGE action: Build: Mine)
-  assert.equal(n.act, 'build'); assert.deepEqual(n.data, { item: 3 }); assert.equal(n.label, 'Build: Mine'); assert.equal(n.kicker, 'Guide 5/6');
+  assert.equal(n.act, 'build'); assert.deepEqual(n.data, { item: 3, best: 1 }); assert.equal(n.label, 'Build: Mine'); assert.equal(n.kicker, 'Guide 5/6');
   assert.equal(n.outlook, 'idle');
   assert.match(n.title, /^Idle in your village: Wood 640\./);
   // other guide steps, a to-do item, nothing to act on: as it was
@@ -171,17 +172,27 @@ test('Q-LP46-1 (a) raceModel: the rival that wins soonest — science by sciLeft
   setLang('ja');
   assert.equal(raceLine(r, TEXT.ja), '競争：ダンマール（旗の城 2/3 を取った）あと1つで、そこから20ターン · あなた：科学 1/3（約19ターン）');
   assert.equal(raceLine(noCastle, TEXT.ja), 'いちばん近いライバル：フィヨルダル（大建造物 60%） · あなた：科学 1/3（約19ターン）');
-  // Borealis learned its tech at 76 (36 turns after research opened at 40): sciLeft — 120 science for its 2 cheapest open
-  // techs at 60 / 36 a turn, 44 turns of it pledged since → 28 turns to its learn, and the judge posts it on that turn
-  // (Q-VP436-1 (b); one turn before under fix-sci-estimate's old judge: 27); a timed rival comes before an untimed great work
-  const at = [[70, null, null, null], [null, 76, null, null], ...Array.from({ length: 4 }, () => [null, null, null, null])];
-  // (recs-race, owner Q-LP51-1 (a): 28 turns is beyond the hold (20), so Dunmar's 2/3 castles are named first; without
-  //  them, Borealis)
-  assert.deepEqual([raceModel(goalRec({ science: { ...SCIENCE, at } })).rival.nation, raceModel(goalRec({ science: { ...SCIENCE, at } })).rival.path], [3, 'territory']);
-  const g0 = goalRec({ science: { ...SCIENCE, at } }), timed = { ...g0, progress: g0.progress.filter(x => x.nation !== 3) };
-  assert.deepEqual([raceModel(timed).rival.nation, raceModel(timed).rival.path, raceModel(timed).rival.left], [1, 'science', 28]);
+  // Borealis learned its first tech at 76 (36 turns after research opened at 40: 10 science an hour): sciLeft (fix-race-sci, a
+  // replay of the world's research) — its next two techs at 112 and 148: at turn 100, 48 turns to the stamp, and the judge posts
+  // it on that turn (Q-VP436-1 (b); one turn before under fix-sci-estimate's old judge: 47); a timed rival comes
+  // before an untimed great work. (#427's pace said 28 at turn 120 — a turn by which this rival would already have had its
+  // second tech: that record gives no count now.) Here the player has not begun research (no tech, nothing given).
+  // (its first tech is agriculture, id 0: the world's AI takes the open tech with the least left, the lowest id on a tie)
+  const at = [[null, null, null, null], [76, null, null, null], ...Array.from({ length: 4 }, () => [null, null, null, null])];
+  const idle = { ...SCIENCE, at, known: [0, 1, 0, 0, 0, 0], techs: SCIENCE.techs.map(x => ({ ...x, known: false, pledged: 0 })) };
+  // (recs-race, owner Q-LP51-1 (a): at turn 100 Dunmar holds 1/3 castles — its second came at 110 — so the one-more rule
+  //  does not name it; at turn 120 (2/3) it would, so the last case below leaves Dunmar out)
+  const noDunmar = rec => ({ ...rec, progress: rec.progress.filter(x => x.nation !== 3) });
+  const timed = goalRec({ turn: 100, science: idle });
+  assert.deepEqual([raceModel(timed).rival.nation, raceModel(timed).rival.path, raceModel(timed).rival.left], [1, 'science', 48]);
   setLang('en');
-  assert.match(raceLine(raceModel(timed), TEXT.en), /^Race: Borealis \(science 1\/3\) — about 28 turns to win · /);
+  assert.match(raceLine(raceModel(timed), TEXT.en), /^Race: Borealis \(science 1\/3\) — about 48 turns to win · /);
+  // the player researching (agriculture known) could learn a tech Borealis lacks first (20 % cheaper for it): no count —
+  // it is named by the soonest it may win (sciRange lo), still before the untimed great work (fix-race-sci)
+  const cut = goalRec({ turn: 100, science: { ...SCIENCE, at: [[70, null, null, null], ...at.slice(1)] } });
+  assert.deepEqual([raceModel(cut).rival.nation, raceModel(cut).rival.path, raceModel(cut).rival.left], [1, 'science', null]);
+  assert.match(raceLine(raceModel(cut), TEXT.en), /^Closest rival: Borealis \(science 1\/3\) · /);
+  assert.equal(raceModel(noDunmar(goalRec({ science: idle }))).rival.path, 'economy', 'turn 120: no replay fits (no second tech by 112) — no count, no soonest');
   // a castle rival at the need wins at its reachAt: sooner than the science
   const full = goalRec({ science: { ...SCIENCE, at }, progress: [{ nation: 3, captured: 3, capturedLong: 1, reachAt: 138, castles: [castle(1, 80, 100), castle(2, 110, 130), castle(4, 118, 138)] }] });
   assert.deepEqual([raceModel(full).rival.nation, raceModel(full).rival.path, raceModel(full).rival.left], [3, 'territory', 18]);

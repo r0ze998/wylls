@@ -95,10 +95,12 @@ test('fix-427: a science rival\'s turns left come from the science it paid up to
   assert.equal(H.sciLeft(sm(bor), 1, 150), 1);
   assert.equal(H.sciLeft(sm(bor), 1, 116), 35);
   assert.equal(H.sciLeft(sm({ 1: [79, null, null, null] }), 1, 100), 51, 'two techs to go: 120 science at 60 / 36 a turn, 21 turns paid');
-  // a tech another nation knows costs it 20 % less (48): 120 paid in 72 turns, 25 turns since → 48 − 41.7 → 4 turns
-  assert.equal(H.sciLeft(sm({ ...bor, 0: [null, null, 100, null] }), 1, 140), 4);
-  // what it paid counts the discount it had: Aster knew tech 1 before Borealis → 60 + 48 in 72 turns (1.5 a turn)
-  assert.equal(H.sciLeft(sm({ ...bor, 0: [null, 90, null, null] }), 1, 120), 35, '(60 × 72 − 108 × 5) ÷ 108');
+  // a tech another nation knows costs it 20 % less (48): 168 science by its third tech at 10 an hour → turn 144, and the
+  // world's AI gives only once it holds 5 (demoscience aiMinPledge): turn 145 (fix-race-sci: #427's pace said 4)
+  assert.equal(H.sciLeft(sm({ ...bor, 0: [null, null, 100, null] }), 1, 140), 5);
+  // a record no steady rate makes (Aster knew tech 1 from 90: at Borealis's pace of 79 it would have had it by 109, not
+  // 115): no count (fix-race-sci: #427 read a pace of 1.5 a turn from it and said 35)
+  assert.equal(H.sciLeft(sm({ ...bor, 0: [null, 90, null, null] }), 1, 120), null);
   // a same-bell tie paid the full price (Q-VR232-1 (a)); 3 techs known: it wins at the end of this turn
   assert.equal(H.sciLeft(sm({ ...bor, 4: [79, 115, null, null] }), 1, 147), 4);
   assert.equal(H.sciLeft(sm({ 1: [79, 115, 151, null] }), 1, 151), 0);

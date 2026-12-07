@@ -60,16 +60,18 @@ test('iron\'s number is the rules crate\'s: + 500 bps, rounded down, only with i
   assert.equal(FC.arrivalDealt(IRON | ROADS), 10_500);
 });
 
-test('the arrival of a host leaving an iron village deals × 1.05; any other village: dealt 0 and the old key', () => {
+// (era-stack-refresh merge with main's fix-forecast-doctrine, Q-FIF-1 (b)): the arrival's base is now the doctrine's number —
+// nation C (Ember) on Assault deals 11,025 — and iron goes on top of it as the program does (dealt_with), capped at 11,500.
+test('the arrival of a host leaving an iron village deals × 1.05 over its doctrine (capped); any other village: the doctrine number and the old key', () => {
   const plain = composed({ departBell: 610 });
   const before = FC.forecastInputs(plain, ARR.faction);
-  assert.equal(before.arrivals[0].dealt, 0);
+  assert.equal(before.arrivals[0].dealt, 11_025, 'C Assault: the doctrine number');
   assert.deepEqual(FC.forecastInputs({ ...plain, departTechs: ROADS }, ARR.faction), before, 'roads alone: the same input as before');
   assert.equal(FC.forecastKey({ ...plain, departTechs: ROADS }), FC.forecastKey(plain));
   assert.equal(FC.compareKey({ ...plain, departTechs: ROADS }), FC.compareKey(plain));
   assert.match(FC.forecastKey(plain), /\|d610$/, 'the key without iron is the old one');
   const iron = { ...plain, departTechs: IRON };
-  assert.deepEqual(FC.forecastInputs(iron, ARR.faction), { ...before, arrivals: [{ ...before.arrivals[0], dealt: 10_500 }] });
+  assert.deepEqual(FC.forecastInputs(iron, ARR.faction), { ...before, arrivals: [{ ...before.arrivals[0], dealt: 11_500 }] }, 'iron × 1.05 over 11,025, capped at 11,500 (Q-FFD-1 (a))');
   assert.match(FC.forecastKey(iron), /\|d610\|iron$/, 'learning iron makes a new forecast');
   assert.match(FC.compareKey(iron), /\|iron$/);
 });
@@ -94,7 +96,7 @@ test('attack: the iron host takes the tile more often than the same host without
   }
 });
 
-test('attack: the model forecast with iron is the kernel resolving a ClashInputs whose arrival carries DEALT 10,500', async () => {
+test('attack: the model forecast with iron is the kernel resolving a ClashInputs whose arrival carries DEALT 11,500 (C Assault 11,025 + iron, capped)', async () => {
   const k = await s1;
   // the recorded ClashInputs with its arrival's DEALT rewritten to what an iron Depart/Reveal writes; the forecast's
   // first seed must give the same troops as the kernel run straight on it with that seed
@@ -106,7 +108,7 @@ test('attack: the model forecast with iron is the kernel resolving a ClashInputs
   assert.equal(fc.ok, true);
   const { inputsBytes, withoutEntry } = await import('../../permutation-server/web/frontier/hud/forecastmodel.mjs');
   const a0 = FC.forecastInputs(composed({ departTechs: IRON }), ARR.faction).arrivals[0];
-  assert.equal(a0.dealt, 10_500);
+  assert.equal(a0.dealt, 11_500);
   const { sha256 } = await import('../../permutation-server/web/sdk/sha256.mjs');
   const { decodeClashOut } = await import('../../permutation-server/web/frontier/screens/report.mjs');
   const seed = sha256('PS-FRONTIER-FORECAST', new TextEncoder().encode(`${ARR.hostId}:${PV.p},${PV.q},${ARR.tile}:619:0`));
@@ -114,7 +116,7 @@ test('attack: the model forecast with iron is the kernel resolving a ClashInputs
   assert.ok(r.ok);
   const me = decodeClashOut(r.value).outcome.fighters.find(f => f.arrival && String(f.id) === String(ARR.hostId));
   assert.equal(fc.troops.min, Math.floor(Number(me.troops) / 1000));
-  assert.equal(new DataView(inputsBytes(a0).buffer).getUint16(fld(CIL, 'ARRIVALS') + pos * AR.size + fld(AR, 'DEALT'), true), 10_500);
+  assert.equal(new DataView(inputsBytes(a0).buffer).getUint16(fld(CIL, 'ARRIVALS') + pos * AR.size + fld(AR, 'DEALT'), true), 11_500);
 });
 
 // fix-ffd (owner Q-FFD-1 (a), r0ze 2026-12-06 08:04): iron × the strongest doctrine numbers went past the clash kernel's

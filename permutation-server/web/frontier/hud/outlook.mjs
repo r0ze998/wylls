@@ -47,7 +47,7 @@ const secsTo = (have, perHour, need) => (have >= need ? 0 : perHour > 0 ? Math.c
  * building (affordable now, a free slot) gets there sooner, else null. `m`: holdingModel's `{have, stores, offers}`. Pure.
  */
 export function troopOutlook(m, { unit = 0, n = NEXT_TROOPS, programVersion = 1 } = {}) {
-  const cost = trainCost(unit, n, programVersion);
+  const cost = trainCost(unit, n, programVersion, m?.techs ?? 0);
   if (!m || !cost) return null;
   const rate = r => Number(m.stores?.[r]?.perHour ?? 0);
   const parts = cost.map((need, r) => ({ r, have: Number(m.have?.[r] ?? 0), need })).filter(x => x.need > 0).map(x => ({ ...x, secs: secsTo(x.have, rate(x.r), x.need) }));
@@ -174,9 +174,11 @@ export function demoOutlook(FS, { ready = false } = {}) {
  */
 export function outlookActs(x) {
   if (!x) return [];
-  if (x.kind === 'troops') return x.lever && x.leverTurn !== null ? [{ act: 'build', data: { item: x.lever.item }, label: L`${BUILDINGS[x.lever.resource]}を建てる` }] : [];
+  // (buildings on tiles, bld-impl-1 — owner Q-BLD-11 (a): these "Build: Farm" presses are quick buttons: in a world with
+  //  plots they build on the best tile at once, `best` — app.mjs; elsewhere `best` changes nothing)
+  if (x.kind === 'troops') return x.lever && x.leverTurn !== null ? [{ act: 'build', data: { item: x.lever.item, best: 1 }, label: L`${BUILDINGS[x.lever.resource]}を建てる` }] : [];
   if (x.kind === 'idle') {
-    return [...x.items.map(i => ({ act: 'build', data: { item: i }, label: L`${BUILDINGS[BUILD_ITEMS[i].resource]}を建てる` })),
+    return [...x.items.map(i => ({ act: 'build', data: { item: i, best: 1 }, label: L`${BUILDINGS[BUILD_ITEMS[i].resource]}を建てる` })),
       ...(x.train ? [{ act: 'train', data: { unit: x.train.unit, n: x.train.n }, label: L`${unitCount(UNIT_ORDER[x.train.unit], x.train.n)} を訓練する` }] : []),
       ...(x.caravan ? [{ dg: 'eco', data: {}, label: L`隊商を送る` }] : [])];
   }
