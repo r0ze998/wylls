@@ -1997,6 +1997,10 @@ const CSS = `
 #demo-goal{scroll-padding-top:calc(var(--dg-stuck,0px) + 8px)}
 #demo-goal > header{position:sticky;top:0;z-index:2;background:#122622}
 #demo-goal > .dg-race{position:sticky;top:var(--dg-hh,0px);z-index:2;background:#122622}
+/* (fix-503e, owner Q-MQ54-1 (a), r0ze 2026-12-07 18:55) a judged card whose room is less than its sticky part + the ended
+   line (1440x900 rail with "While you wait" long: 229 px; the 14 px header wraps to 99 px, the EN ended line 105 px on
+   macOS and a line more on Linux) lets the header scroll too, so the ended line can come into view whole — goalUnstick */
+#demo-goal.dg-unstick > header{position:static}
 #demo-goal :focus-visible{outline-color:#f0d48a}
 #demo-goal .dg-race{margin:0;padding:4px 10px;border-bottom:1px solid rgba(201,162,74,.3);font-size:12px;line-height:1.3;color:#ffd2c8}
 #demo-goal .dg-race>.dg-race-side{display:none}
@@ -2582,7 +2586,27 @@ export function revealInCard(card, el, pad = 8, inset = 0) {
 export function stuckOf(card) {
   const h = card?.querySelector?.(':scope > header'), r = card?.querySelector?.(':scope > .dg-race');
   const hh = h?.getBoundingClientRect ? h.getBoundingClientRect().height : 0, rh = r?.getBoundingClientRect ? r.getBoundingClientRect().height : 0;
+  // (fix-503e) a card that let its header scroll (goalUnstick) has nothing stuck: the focus needs no inset
+  if (card?.classList?.contains?.('dg-unstick')) return { hh: 0, stuck: 0 };
   return { hh: Math.ceil(hh), stuck: Math.ceil(hh + rh) };
+}
+/**
+ * (fix-503e, owner Q-MQ54-1 (a), r0ze 2026-12-07 18:55; merge-queue-54: #503's 14 px type × #489's sticky header) Whether
+ * the judged goal card lets its header scroll with the body (`dg-unstick`): when the card scrolls inside and its room
+ * (clientHeight) is less than the sticky part (header + race line: a judged card has no race line) + the ended line + the
+ * 8 px of scroll-padding, the ended line could never stand whole under it (1440x900, "While you wait" 16 rows: room 229,
+ * header 99, EN ended line 105 on macOS, more with Linux fonts). Not a short or folded card (its room is the header and
+ * race line by design: Q-TG33-2 (a)). Read from the boxes as they are, whatever `dg-unstick` is now (position does not
+ * change their heights), so it does not flip back and forth. Pure but for the reads.
+ */
+export function goalUnstick(card) {
+  const e = card?.querySelector?.('.dg-ended');
+  if (!e?.getBoundingClientRect || !card.classList?.contains?.('dg-judged')) return false;
+  if (card.classList.contains('dg-short') || card.classList.contains('folded')) return false;
+  if (!(card.scrollHeight > card.clientHeight + 1)) return false;
+  const h = card.querySelector(':scope > header'), r = card.querySelector(':scope > .dg-race');
+  const part = (h?.getBoundingClientRect?.().height ?? 0) + (r?.getBoundingClientRect?.().height ?? 0);
+  return Math.ceil(part) + Math.ceil(e.getBoundingClientRect().height) + 8 > card.clientHeight;
 }
 /**
  * (fix-loop60) A control of the goal card that took the focus comes into the card's view clear of the sticky header and
@@ -2590,7 +2614,7 @@ export function stuckOf(card) {
  * are always in sight: nothing moves. → the scrollTop change asked.
  */
 export function revealInGoal(card, el) {
-  if (!card || !el || el.closest?.('#demo-goal > header, #demo-goal > .dg-race')) return 0;
+  if (!card || !el || (el.closest?.('#demo-goal > header, #demo-goal > .dg-race') && !card.classList?.contains?.('dg-unstick'))) return 0;
   return revealInCard(card, el, 8, stuckOf(card).stuck);
 }
 /**
@@ -3131,6 +3155,9 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   // drawer, a march composed, the hand's card), the window (redraw.mjs; demo-overlay-perf — it was every frame)
   // (fix-loop60 BREAK-1: the race line sticks under the header — its height —, and the focus scrolls clear of both)
   function stick() {
+    // (fix-503e, Q-MQ54-1 (a)) first whether the header sticks at all (goalUnstick), then what is stuck
+    const un = goalUnstick(card);
+    if (card.classList?.contains?.('dg-unstick') !== un) card.classList?.toggle?.('dg-unstick', un);
     const so = stuckOf(card), hv = `${so.hh}px`, sv = `${so.stuck}px`;
     if (!card.style?.setProperty) return;
     if (card.style.getPropertyValue('--dg-hh') !== hv) card.style.setProperty('--dg-hh', hv);
