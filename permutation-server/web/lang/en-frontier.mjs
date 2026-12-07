@@ -184,7 +184,6 @@ export default {
   '木材': 'Wood',
   '石材': 'Stone',
   '鉱石': 'Ore',
-  '学術': 'Science',
   '兵器': 'Arms',
   '工房': 'Workshop',
   '隊商・構造物・国家の最新情報を取得できませんでした。': 'Could not load the latest caravans, structures and nations.',
