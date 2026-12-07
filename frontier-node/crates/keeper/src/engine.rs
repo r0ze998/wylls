@@ -178,6 +178,31 @@ pub struct EngineParams {
     /// since, the whole kind waits for one probe at a time (W writes,
     /// beacon kinds and payer care are exempt). `0` turns it off.
     pub refusal_group_min: u32,
+    /// keeper-skip-fix: class N versions (seed-cache and float closes) one
+    /// send call puts out at most, after every game write and the archive
+    /// ([`send_rank`]); `0` = no cap. On a paced public RPC each send
+    /// is seconds: World 3's 3,031 queued CloseSeedCache made one pass
+    /// last ~2 h, so a province's SkipQuiet was planned once per pass.
+    pub housekeeping_sends_per_call: u32,
+}
+
+/// keeper-skip-fix: the default of
+/// [`EngineParams::housekeeping_sends_per_call`].
+pub const HOUSEKEEPING_SENDS_PER_CALL: u32 = 48;
+
+/// keeper-skip-fix: the order one send call walks its writes in (stable by
+/// key inside a rank): window-closing and player writes, then the game's
+/// delay writes (beacon, gathers, resolves, skips, settles, …), then the
+/// archive (class D, but rent recovery) and class N housekeeping last.
+/// Before, the walk was by key alone: every `close-seed:*` and `archive:*`
+/// key went out before any `skip:*` one.
+pub fn send_rank(kind: &str, class: Class) -> u8 {
+    match class {
+        Class::W | Class::P => 0,
+        Class::D if kind == "archive" => 2,
+        Class::D | Class::O | Class::Test => 1,
+        Class::N => 3,
+    }
 }
 
 impl Default for EngineParams {
@@ -200,6 +225,7 @@ impl Default for EngineParams {
             refusal_max_slots: REFUSAL_MAX_SLOTS,
             refusal_max_passes: 0,
             refusal_group_min: 0,
+            housekeeping_sends_per_call: HOUSEKEEPING_SENDS_PER_CALL,
         }
     }
 }
@@ -680,12 +706,16 @@ impl Engine {
     /// Feed/kind eligible queue entries; the send loop performs its usual
     /// timing, budget and payer checks only after this fail-safe filter.
     pub fn send_candidates(&self, kinds: Option<&[&str]>) -> Vec<String> {
-        self.pending
+        let mut c: Vec<(u8, &String)> = self
+            .pending
             .iter()
             .filter(|(_, p)| self.allows_write_kind(p.spec.kind))
             .filter(|(_, p)| kinds.is_none_or(|ks| ks.contains(&p.spec.kind)))
-            .map(|(k, _)| k.clone())
-            .collect()
+            .map(|(k, p)| (send_rank(p.spec.kind, p.spec.class), k))
+            .collect();
+        // (stable: key order inside a rank, as before)
+        c.sort_by_key(|(r, _)| *r);
+        c.into_iter().map(|(_, k)| k.clone()).collect()
     }
 
     pub fn persist_feed_block(&self, journal: Option<&Journal>) -> Result<(), String> {
@@ -1854,6 +1884,8 @@ impl Engine {
         // it was fetched. A long pass refreshes both the hash and the slot.
         let mut sends_on_hash: u32 = 0;
         let mut hash_at = crate::clock::now();
+        let mut housekeeping_sent: u32 = 0;
+        let housekeeping_cap = self.params.housekeeping_sends_per_call;
         for k in keys {
             if blockhash.is_some()
                 && (sends_on_hash >= BLOCKHASH_REFRESH_SENDS
@@ -1869,6 +1901,13 @@ impl Engine {
             };
             if p.provisional.is_some() || !p.journal_blocked.is_empty() {
                 continue;
+            }
+            // (class N only: capping the archive too left ArchiveAnchors
+            // batches to re-plan over bells an earlier version archived:
+            // `NoAnchor` refusals in tests/dup_seed_caches.rs)
+            let housekeeping = send_rank(p.spec.kind, p.spec.class) >= 3;
+            if housekeeping && housekeeping_cap > 0 && housekeeping_sent >= housekeeping_cap {
+                continue; // the next call goes on (keys stay pending)
             }
             if slot < p.spec.not_before_slot
                 || p.versions.last().is_some_and(|v| v.sent_slot >= slot)
@@ -2161,6 +2200,9 @@ impl Engine {
             }
             let send_result = port.send(&wire).await;
             sends_on_hash += 1;
+            if housekeeping {
+                housekeeping_sent += 1;
+            }
             // Reserve the fee even if RPC returned an error: the chain may
             // have received the exact signature, and it can still land.
             payers.note_spend(&ctx.payer, fee);
@@ -2482,6 +2524,76 @@ mod tests {
 
     fn priority_of(t: &fclient::Transaction) -> u64 {
         tx::priority(&t.message).0
+    }
+
+    /// keeper-skip-fix (World 3, 12-07): with thousands of CloseSeedCache
+    /// queued, a send call went through them in key order before the
+    /// `skip:*` writes and took ~2 h on the paced RPC. Game writes go
+    /// first, then the archive (not capped); class N sends at most
+    /// `housekeeping_sends_per_call` versions a call, the rest next call.
+    #[tokio::test]
+    async fn game_writes_go_first_and_housekeeping_is_capped_per_call() {
+        let port = Script::default();
+        let mut payers = payers();
+        payers.refresh(&port, 0).await.unwrap();
+        let mut e = Engine::new(Budgets::placeholder(), EngineParams::default());
+        let mut sp = |key: String, kind: &'static str, class: Class| {
+            let mut s = spec(&key, class, abi::tag::SKIP_QUIET);
+            s.kind = kind;
+            assert!(e.ensure(s, 10));
+        };
+        for i in 0..60 {
+            sp(format!("close-seed:{i:03}"), "close-seed", Class::N);
+        }
+        for i in 0..10 {
+            sp(format!("archive:{i:03}"), "archive", Class::D);
+        }
+        sp("skip:2,0:50:24".into(), "skip", Class::D);
+        sp("reveal:1:2".into(), "reveal", Class::W);
+        assert_eq!(send_rank("skip", Class::D), 1);
+        assert_eq!(send_rank("archive", Class::D), 2);
+        let order = e.send_candidates(None);
+        assert_eq!(order[0], "reveal:1:2");
+        assert_eq!(order[1], "skip:2,0:50:24");
+        assert!(order[2].starts_with("archive:") && order[11].starts_with("archive:"));
+        assert!(order[12..].iter().all(|k| k.starts_with("close-seed:")));
+        let r = e.step(&port, &mut payers, None, 10).await;
+        let versions = |k: &str| e.pending.get(k).map_or(0, |p| p.versions.len());
+        assert_eq!(versions("reveal:1:2"), 1);
+        assert_eq!(versions("skip:2,0:50:24"), 1);
+        let hk = |e: &Engine| {
+            e.pending
+                .iter()
+                .filter(|(_, p)| p.spec.class == Class::N && !p.versions.is_empty())
+                .count()
+        };
+        assert_eq!(hk(&e), HOUSEKEEPING_SENDS_PER_CALL as usize);
+        assert_eq!(r.sent, 2 + 10 + HOUSEKEEPING_SENDS_PER_CALL as usize);
+        assert!(
+            (0..10).all(|i| versions(&format!("archive:{i:03}")) == 1),
+            "archive: before class N, not capped"
+        );
+        // The next call goes on with the rest.
+        e.step(&port, &mut payers, None, 11).await;
+        assert_eq!(hk(&e), 60);
+        // 0 = no cap (the old behaviour).
+        let mut e2 = Engine::new(
+            Budgets::placeholder(),
+            EngineParams {
+                housekeeping_sends_per_call: 0,
+                ..EngineParams::default()
+            },
+        );
+        for i in 0..60 {
+            let mut s = spec(
+                &format!("close-seed:{i:03}"),
+                Class::N,
+                abi::tag::SKIP_QUIET,
+            );
+            s.kind = "close-seed";
+            e2.ensure(s, 10);
+        }
+        assert_eq!(e2.step(&port, &mut payers, None, 10).await.sent, 60);
     }
 
     #[tokio::test]

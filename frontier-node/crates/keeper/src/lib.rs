@@ -1772,6 +1772,11 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 for (sig, units, meter) in self.play.index.failed_meta.drain(..) {
                     self.engine.note_tx_meta(sig, units, meter);
                 }
+                // keeper-skip-fix: anchors provinces wait for that no one
+                // posted go to the beacon duty's backfill (next tick).
+                for (b, r) in std::mem::take(&mut self.play.anchor_wanted) {
+                    self.beacon.want(b, r);
+                }
                 r2.map_err(|e| e.to_string())?;
                 r3.map_err(|e| e.to_string())?;
                 r4.map_err(|e| e.to_string())?;
@@ -2131,6 +2136,11 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             })),
             "duties": {
                 "next_bell": self.beacon.next_bell,
+                "anchor_backfill": {
+                    "wanted": self.beacon.wanted.iter().map(|(r, b)| json!([b, r])).collect::<Vec<_>>(),
+                    "read": self.beacon.backfill_read,
+                    "planned": self.beacon.backfill_planned,
+                },
                 "anchors_known": self.beacon.anchors.len(),
                 "caches_known": self.beacon.anchors.values().filter(|a| a.cache.is_some()).count(),
                 "contested_bells": self.beacon.contested_bells.iter().collect::<Vec<_>>(),
