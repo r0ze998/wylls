@@ -57,6 +57,7 @@ import { RELIEF, paintMountainShadow, paintWoodFloor, reliefSprite, woodOf } fro
 import { paintBlend, paintSwell, paintShores, forgetShores, spriteColour, waterLoops, clipOutside } from './groundblend.mjs';
 import { landUse, paintLandUse } from './landuse.mjs';
 import { SEA_DRAWN } from './cloudsea.mjs';
+import { cosmeticsNow, paintHostCosmetic, paintVillageCosmetic } from '../fcosmetics.mjs';
 
 /** The tile view's land is painted as one country (map/groundblend.mjs: blended kinds of land, whole coasts); `?country=0` shows the hexagons as they were. */
 const SHORES_DRAWN = !/[?&]country=0(?:&|$)/.test(globalThis.location?.search ?? '');
@@ -1515,6 +1516,9 @@ export class SpriteArt {
       if (!v) return;
       const pic = t.lv === L2 ? mutedSprite(v.cv) : v.cv;
       raise(cx, cy, () => { const was = g.imageSmoothingEnabled; g.imageSmoothingEnabled = true; g.drawImage(pic, cx - v.ox * U, cy - v.oy * U, v.w * U, v.h * U); g.imageSmoothingEnabled = was; });
+      // (item 25-4) a look the viewer put on their OWN village: asked of the one gate (fcosmetics.mjs), null for every other village
+      const look = cosmeticsNow().village(t);
+      if (look) raise(cx, cy, () => paintVillageCosmetic(g, cx, cy, U, look));
     };
     // the viewer's active village at work (map/board.mjs through the survey; map/villagework.mjs): what it has built, its queue, its fields
     const workRec = survey && !survey.showAll ? survey.board?.work ?? null : null;
@@ -1686,7 +1690,9 @@ export class SpriteArt {
         // in front: the two tiles below (lower left, lower right); the Engine and a Seat reach further up
         const front = h ? [byHex.get(keyOf(h.q - 1, h.r + 1)), byHex.get(keyOf(h.q, h.r + 1)), byHex.get(keyOf(h.q - 1, h.r + 2))].filter((u, i) => tall(u) && (i < 2 || u.centre)) : [];
         tok.size = size;
-        if (!front.length || !sg) { paintToken(ctx, tok, { s: size, k: 1 / zoom, t, label: false, up }); if (!tok.character) pills.push({ tok, s: size }); continue; }
+        // (item 25-4) a look the viewer put on their OWN hosts: every host of the token must be the viewer's own (`ownHosts`), never a nation-mate's
+        const hostLook = tok.character ? null : cosmeticsNow().host(tok.hosts, ownHosts);
+        if (!front.length || !sg) { paintToken(ctx, tok, { s: size, k: 1 / zoom, t, label: false, up }); if (hostLook) standing(ctx, up?.(tok.x, tok.y) ?? null, tok.x, tok.y, () => paintHostCosmetic(ctx, tok.x, tok.y, size, hostLook)); if (!tok.character) pills.push({ tok, s: size }); continue; }
         // the scratch holds the miniature's whole cell (its cast shadow too) and the lunge of a fight
         // (a figure that stands upright on the tilted board is drawn taller and leaning in the plane: room for that)
         // (a character's picture is larger than a host's: its own cell and anchor)
@@ -1697,6 +1703,7 @@ export class SpriteArt {
         sg.setTransform(1, 0, 0, 1, 0, 0); sg.globalCompositeOperation = 'source-over'; sg.clearRect(0, 0, sc.width, sc.height);
         sg.setTransform(m.a, 0, 0, m.d, m.e - x0, m.f - y0);
         paintToken(sg, tok, { s: size, k: 1 / zoom, t, label: false, up });
+        if (hostLook) standing(sg, up?.(tok.x, tok.y) ?? null, tok.x, tok.y, () => paintHostCosmetic(sg, tok.x, tok.y, size, hostLook));
         sg.globalCompositeOperation = 'destination-out';
         g = sg; for (const u of front) propsOf(u); g = ctx;
         ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(sc, 0, 0, w, hgt, x0, y0, w, hgt); ctx.restore();

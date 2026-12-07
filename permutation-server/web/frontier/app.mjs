@@ -190,6 +190,7 @@ import { kernel as loadKernel } from './wasm.mjs';
 import { kernelRulesetFor } from './flocalplay-lane.mjs';
 import { createRouteCache } from './map/routecache.mjs';
 import { scope } from './fchainio.mjs';
+import { COSMETICS, cosKey, installCosmetics } from './fcosmetics.mjs';
 import { hostParts } from './faddr.mjs';
 import { RETREAT_CHOICES, retreatBps, DEPART_STAMINA, departMargin, planRoute, earliestBell, arrivalWindow, marchCosts } from './fmarch.mjs';
 import { minLeadOf } from './fpacing.mjs';
@@ -248,6 +249,15 @@ const setText = (id, text) => { const el = $(id); if (el && el.textContent !== t
  * replaced `FS.ui` with the stored preferences alone, wiping that memory just as a tab press did (loop-play10 LP10-1).
  */
 const saveUiOver = (sc, patch) => ({ ...(FS.ui ?? {}), ...saveUi(uiStorage, uiKey(sc), patch) });
+
+// Looks only their owner sees (item 25 slice 4; fcosmetics.mjs, docs/frontier/COSMETICS-OWNER-ONLY.md): the page gives
+// the one gate who the viewer is (the address this page plays as), which villages are that viewer's own and whether
+// this is the player's own live view. The choice is stored in this browser under the world and that address; it is
+// never sent anywhere.
+const cosmetics = installCosmetics({ read: () => {
+  const sc = scope(), viewer = FS.resident?.asset ?? FS.wallet?.address ?? null;
+  return { key: sc && viewer ? cosKey(sc, viewer) : null, viewer, holdings: FS.holdings, mode: FS.mode, showAll: !!FS.view?.showAll };
+} });
 
 /**
  * The turn dial's text in one line: "ターン 1,034 · 残り 6:12" / "Turn 1,034 · 6:12 left".
@@ -4846,6 +4856,8 @@ export const HUD_ACTIONS = {
   'fx-sound': d => { fxAudio().setMuted(d.v !== 'on'); renderSound(); invalidate('panel'); },
   // the background music's own on / off (fx/music.mjs; only a page with a music pack has `__fxMusic`: the walletless demo)
   'fx-music': d => { globalThis.__fxMusic?.setOn(d.v === 'on'); invalidate('panel'); },
+  // (item 25-4) a look for the viewer's own village, hosts or name plate: stored in this browser only; the map is painted again
+  cosmetic: d => { const look = d.look || null; if (!(d.slot in COSMETICS) || (look !== null && !COSMETICS[d.slot].includes(look))) return; if (cosmetics.choose(d.slot, look)) invalidate('panel', 'map'); },
   'battle-fx': d => { if (!['normal', 'fast', 'off'].includes(d.v)) return; const sc = scope(); FS.ui = sc ? saveUiOver(sc, { battleFx: d.v }) : { ...(FS.ui ?? {}), battleFx: d.v }; invalidate('panel'); },
   attn: () => {
     const items = pillItems();

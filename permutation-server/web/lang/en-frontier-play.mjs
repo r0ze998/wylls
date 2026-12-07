@@ -2999,4 +2999,9 @@ export default {
   "今の産出では届きません": "not at your village's output now",
   "ターン {0} ごろに届きます": "about turn {0}",
   "科学：村に {0}（1ターン +{1}）。次の技術（{2}、あと {3}）は{4}。科学はひとりでに増え、待っても損はしません。": "Science: {0} in your village (+{1} a turn). Next tech ({2}, {3} to go): {4}. Science grows on its own; nothing is lost by waiting.",
+  // (item 25-4) looks only their owner sees: screens/cosmetics.mjs
+  "飾り（あなたにだけ見えます）": "Looks (only you can see these)",
+  "ここで選んだ飾りは、この端末のあなたの画面にだけ描かれます。ほかのプレイヤーの画面には出ません。無料です。": "A look you choose here is drawn only on your own screen, on this device. No other player's screen shows it. It is free.",
+  "村の飾り": "Village look", "軍勢の飾り": "Host look", "名札の飾り": "Name plate look",
+  "ちょうちん": "Lanterns", "旗飾り": "Bunting", "羽飾り": "Plume", "小旗": "Pennon", "金縁": "Gilt edge", "月桂": "Laurel",
 };
