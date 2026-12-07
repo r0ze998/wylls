@@ -1530,7 +1530,7 @@ jobs:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
           ORIGIN: https://${{ github.repository_owner }}.github.io
           BASE: /${{ github.event.repository.name }}/
-        timeout-minutes: 6
+        timeout-minutes: 9
         run: node race-side-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
       # fix-loop59 (loop-play59 BREAK-1): sideways 667x375 a tall grouped "This turn" notice (the page's own card, put up by its
       # ?fx= effects test handle) stays under the goal card — race line and Show uncovered —, lies over the resting sheet with z
@@ -1579,6 +1579,56 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 8
         run: node fix-vfl59v-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+      # fix-360h (owner Q-BHG-1 (a), Q-VP495-1 (a)): a phone held sideways that is 360 px high (740x360, 720x360, 667x360 —
+      # the sheet layout, none of them a CI view above): a TWO-line race line ended 1–3 px into the resting sheet (R4/R7),
+      # and the pre-join win rule #495 turned on there lay over the nation banners (S4: 30 px of them, 40 needed; S2 two
+      # steps). Screens 365 px high or less only (phonelayout.mjs SIDE_SHORT): the card's header 4 px shorter, the win rule a
+      # size smaller and never cut. Joined by the world's keyless test join (nothing signs). Muted (scripts/browser/muted.mjs).
+      - name: Walletless demo, a 360 px high phone held sideways — the race line above the sheet, the nation banners under the win rule (Playwright; nothing signs)
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 8
+        run: |
+          node race-side-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 740x360,720x360,667x360 --lang en,ja
+          node smoke-steady.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 740x360,720x360,667x360 --lang en,ja --pre-join
+      # fix-lp69 (owner Q-LP69-1 (a), loop-play69 BREAK-1): sideways (667x375 / 667x360 / 740x360, the sheet layout's two-line
+      # clamp) a council race line — your half with the castle rival's counter-vote clause, the rival's half before it —
+      # needed three lines and its turns left were cut (EN too, with these Linux fonts). Sideways it now says the council in
+      # short words: 162 cases each (every castle rival, with and without the clause, every kind of rival half) whole in two
+      # lines with the turns left visible; upright 390x844 the long words. Keyless test join (nothing signs). Muted.
+      - name: Walletless demo, the council race line whole in two lines with its turns left on a sideways phone (Playwright; nothing signs)
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 8
+        run: node fix-lp69-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+      # fix-b1-picker (loop-play-507 B1): the same phone sizes with the PAGE's own layout (a local world, devnet; here a
+      # window without touch, so the demo's touch-only sideways layout is off, and its own pre-join win rule taken out): the
+      # sticky confirm line covered every banner — six banners in one row, all of them and the start button tappable with
+      # the sheet at its head, a click on Dunmar chooses it; upright and desktop banner grids unchanged. Nothing signs. Muted.
+      - name: Nation picker on a sideways phone with the page's own layout (local world, devnet) — every banner and the start button tappable (Playwright; nothing signs)
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 6
+        run: node fix-b1-picker-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+      # fix-loop60 (loop-play60 BREAK-1, owner Q-LP46-1 (a)): the unsqueezed desktop card scrolls inside; a real wheel step over
+      # it (and the keyboard through its controls) keeps the sticky header + race line in sight — 1280x800, 1440x900, 390x844
+      - name: Walletless demo, the goal card's header and race line stay in sight while the card scrolls — wheel and keyboard (Playwright; nothing signs)
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 6
+        run: node fix-loop60-card.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
       # test-gaps-33 (#429 recs-lp45-46 + #427, merged over #389's freeze): the goal card's ONE race line as the PAGE draws
       # it, joined by the world's keyless test join (#429's own browser check, smoke-recs-lp45-46, joins through the page
       # and signs: key-tests / by hand only) — one line between header and body, inside the card and on screen, card

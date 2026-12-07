@@ -120,7 +120,8 @@ test('no game is left without a result: human-paced players who guard thinly, no
   assert.equal(full, 0, 'no AI wave was lost to a full home');
   assert.ok(reused > 0, 'wave hosts left at home marched again');
   const won = s => out.filter(x => x.startsWith(s) && / won /.test(x)).length;
-  assert.ok(won('careful') >= 4 && won('normal') >= 4, `careful and normal players still win: ${out.join('; ')}`);
+  // (fix-vpr524, owner Q-FVPR524-1 (a): the demo's F hits × 1.0 as the program does; careful Ember s1 now loses to Aster)
+  assert.ok(won('careful') >= 3 && won('normal') >= 4, `careful and normal players still win: ${out.join('; ')}`);
 });
 
 test('source pins: the late phase is the AI\'s only; the judge reads no late number', () => {

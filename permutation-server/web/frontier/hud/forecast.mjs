@@ -6,6 +6,10 @@
 // how often each fate came up. Honest about what it cannot know: other
 // arrivals are sealed until their bell, and the defenders are this
 // moment's, not the bell's start.
+// (fix-forecast-doctrine, Q-FIF-1 (b)) The arrival's `dealt` is the doctrine's, as the program writes it at Reveal
+// (`of_faction_v3(faction).dealt_bps(Stance(stance), true)`): C's arrival × 1.05, A's Brace × 1.10, D's Flank × 1.05.
+// It was × 1.0 (`dealt: 0`) for every nation.
+import { doctrineDealtBps } from '../fdoctrine.mjs';
 import { buildClashArgs, resolveArgs } from '../screens/report.mjs';
 import { retreatBps, arrivalStamina, ENGAGE_STAMINA } from '../fmarch.mjs';
 import { sha256 } from '../../sdk/sha256.mjs';
@@ -30,11 +34,13 @@ export const COMBAT_MAX_BPS = 11_500;
 export const ironDealtBps = (techs, bps) => ((techs & IRON_BIT) ? Math.min(Math.floor((bps * (10_000 + RESEARCH_V1.ironDealtBps)) / 10_000), COMBAT_MAX_BPS) : bps);
 /**
  * The arrival's `dealt` for the forecast from `techs`, the techs in effect at the village it leaves
- * (flocalplay-research.mjs `holdingTechs`): 0 (the kernel reads 0 as × 1.0, as before) without iron, else
- * `ironDealtBps(techs, 10,000)` = 10,500. The base stays the forecast's × 1.0 (the doctrine's arrival/stance numbers are
- * not in the forecast — Q-FIF-1).
+ * (flocalplay-research.mjs `holdingTechs`), over `base`, the doctrine's number for the nation and stance
+ * (fdoctrine.mjs `doctrineDealtBps`, main's fix-forecast-doctrine Q-FIF-1 (b)) — as the program writes it,
+ * proc/holding.rs `dealt_with(departing_techs, doctrine dealt_bps)`: `ironDealtBps(techs, base)`, capped at 11,500.
+ * No nation known (`base` null): 0 (the kernel reads 0 as × 1.0) without iron, else `ironDealtBps(techs, 10,000)` = 10,500.
+ * (era-stack-refresh: the merge of #514's iron and main's doctrine forecast.)
  */
-export const arrivalDealt = techs => ((techs & IRON_BIT) ? ironDealtBps(techs, 10_000) : 0);
+export const arrivalDealt = (techs, base = null) => (base == null ? ((techs & IRON_BIT) ? ironDealtBps(techs, 10_000) : 0) : ironDealtBps(techs, base));
 /** Whether `techs` include iron (the forecast's key changes with it, so a newly learned iron recomputes the forecast). */
 export const hasIron = techs => ((techs ?? 0) & IRON_BIT) !== 0;
 
@@ -43,7 +49,7 @@ export function forecastInputs(c, faction) {
   const h = c.host, bell = c.arriveBell;
   const stamina = arrivalStamina(h, c.departBell, bell);
   const retreat = c.retreat === 'never' ? 0 : retreatBps(c.retreat, c.ratio) ?? 0;
-  return { p: c.dest.p, q: c.dest.q, bell, arrivals: [{ present: 1, hostId: BigInt(h.id), faction, unit: h.unit, troops: h.troops * 1000, stamina, tile: c.dest.tile, stance: c.stance ?? 0, retreat, dealt: arrivalDealt(c.departTechs ?? 0) }] };
+  return { p: c.dest.p, q: c.dest.q, bell, arrivals: [{ present: 1, hostId: BigInt(h.id), faction, unit: h.unit, troops: h.troops * 1000, stamina, tile: c.dest.tile, stance: c.stance ?? 0, retreat, dealt: arrivalDealt(c.departTechs ?? 0, doctrineDealtBps(faction, c.stance ?? 0)) }] };
 }
 
 /**
