@@ -310,7 +310,13 @@ marker and the world council (`demodiplo.mjs`). Their rules are in `docs/frontie
   `peace-check.mjs` (the "Make peace" button stands only while a press would work), `race-side-check.mjs` (the race line
   on a phone held sideways), `fix-loop55-card.mjs` and `fix-desktop-judged-card.mjs` (the frozen goal card keeps its
   ended line and its "at the end (turn N)" rows while a march is drafted, on a phone and on a tight desktop rail; PR CI's
-  `walletless-demo` job, nothing signs).
+  `walletless-demo` job, nothing signs). Also in that job, nothing signs: `fix-loop59-check.mjs`,
+  `fix-lp59-upright-check.mjs`, `fix-vfl59-check.mjs`, `fix-vfl59v-check.mjs` (tall notices and stacked warnings never
+  cover the race line or the folded card's header), `fix-lp69-check.mjs` (the council race line whole in two lines
+  sideways), `fix-b1-picker-check.mjs` (the nation picker on a sideways phone with the page's own layout) and
+  `fix-loop60-card.mjs` (the card's header and race line stay while the card scrolls). Buildings on tiles have their own
+  checks, not in CI (they join through the page): `smoke-plots.mjs`, `fix-lp66b-check.mjs`, `bld-impl-3-check.mjs`,
+  `fix-bi3-check.mjs`. The full list of CI steps is the `walletless-demo` job in `.github/workflows/ci.yml`.
 - `node smoke-recs-a11y.mjs [--view 1440x900,390x844,667x375] [--lang en,ja] [--only a2,a3,a4,a5,r56,s54]` (recs-a11y,
   owner 2026-12-04): the keyboard / screen-reader answers by real keys — A2 the two-colour ring on the map's controls
   (Q-A11Y-2), A3 one polite region with a text copy of each notice (Q-A11Y-3), A4 the drawer's Escape / "Close" back to
