@@ -1392,6 +1392,16 @@ p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2)
 .nc-wallet { grid-template-columns: minmax(0, 1fr); min-width: 0; max-width: 100%; }
 .nc-wallet .wallet-list { justify-content: flex-end; min-width: 0; max-width: 100%; }
 .nc-wallet .wallet-list li { min-width: 0; max-width: 100%; }
+/* (item 25-2) the guest who came from the walletless demo: a welcome line, the one button, its status, the wallet one press away */
+.nc-guest { display: grid; gap: 4px; justify-items: end; min-width: 0; max-width: 100%; }
+.nc-guest-hi { margin: 0; font-size: var(--t2); line-height: 1.45; color: var(--hud-ink); text-align: right; overflow-wrap: anywhere; }
+.nc-guest .nc-early { margin: 0; text-align: right; }
+.nc-guest .nc-wallet { justify-items: inherit; }
+/* (the same sideways window as fix-b1-picker's block below — written in another order so that block stays the one on its
+   condition: the guest's lines take the whole width under the words, as the wallet list does there) */
+@media (orientation: landscape) and (max-width: 759px) and (max-height: 500px) {
+  .nation-confirm:has(.nc-guest) { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'what' 'go' 'note'; }
+}
 /* a refusal is a line of its own across the plaque, not a cell of the words' column */
 .nation-confirm > .notice { grid-column: 1 / -1; min-width: 0; }
 @media (min-width: 760px) {
@@ -1442,6 +1452,8 @@ p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2)
      the foot it stood over the banners — a tap on a banner landed on the wallets — so it lies in the sheet's flow and
      is reached by scrolling; the short line of a connected wallet, the one button, stays held to the foot) */
   .nation-confirm:has(.nc-wallet) { position: static; }
+  .nation-confirm:has(.nc-guest) { position: static; }
+  .nc-guest { justify-items: stretch; } .nc-guest-hi, .nc-guest .nc-early { text-align: left; } .nc-guest-alt { justify-self: start; }
 }
 /* (fix-b1-picker, loop-play-507 B1) the same sheet in a short landscape window — a phone held sideways, 667x375, 740x360,
    667x360 — is ~260 px high and the confirm line held to its foot (~150-200 px) stood over every banner: none could be
@@ -1628,6 +1640,8 @@ p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2)
 /* (fix-lp66b, Q-LP66-1 (a)) buildings on tiles: where the next copy would stand, or that no tile is free for it */
 .br-plot { flex-basis: 100%; font-size: var(--t1); color: var(--ink-2); }
 .br-plot-none { font-weight: 650; color: var(--err-ink); }
+/* (bld-impl-3, Q-BLD3-1 (a)) the row is off because every building slot is taken: said on the row itself */
+.br-plot-queue { font-weight: 650; color: var(--err-ink); }
 .br-meta { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; font-size: var(--t1); line-height: 1.4; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .br-meta .ic { width: 13px; height: 13px; }
 .br-short { grid-column: 2; font-size: var(--t1); font-weight: 650; color: var(--err-ink); }
@@ -1756,6 +1770,11 @@ button.rose-d3:active { transform: translate(-66px, 0) scale(.94); } button.rose
 .btn.primary.intro-go:active { transform: translateY(2px); box-shadow: inset 0 2px 4px rgba(90,64,10,.6), 0 0 0 3px rgba(10,22,20,.9), 0 0 0 4px var(--brass-lo), 0 0 20px rgba(240,212,138,.3); }
 .intro-go .ic { width: 20px; height: 20px; }
 .intro-go:focus-visible { outline: 3px solid #fffaf0; outline-offset: 6px; }
+/* (item 25-2) the walletless demo's way into the real world: a quiet line under the title's one button */
+.intro-real { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; padding: 6px 10px; min-height: 44px; border-radius: 6px; font: 600 15px/1.2 var(--ui); letter-spacing: .04em; color: var(--brass-hi, #f0d48a); text-decoration: underline; text-underline-offset: 4px; }
+.intro-real .ic { width: 16px; height: 16px; }
+.intro-real:hover { color: #fffbe8; }
+.intro-real:focus-visible { outline: 3px solid #fffaf0; outline-offset: 3px; }
 @keyframes intro-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 @keyframes intro-pulse { 0% { box-shadow: 0 0 0 0 rgba(127,209,168,.7); } 70% { box-shadow: 0 0 0 8px rgba(127,209,168,0); } 100% { box-shadow: 0 0 0 0 rgba(127,209,168,0); } }
 /* while the title stands, nothing of the game is on screen (app.mjs markTitle also makes the map and the dock inert) */
@@ -2333,6 +2352,14 @@ body[data-kind="wait"] .plate .plate-go[data-act="join-open"] { display: none; }
 .fan-time { display: inline-flex; align-items: center; gap: 3px; color: var(--hud-ink-2); white-space: nowrap; }
 .fan-time .ic { width: 13px; height: 13px; }
 .fan-why { padding: 0 2px; color: var(--amber); font-weight: 600; line-height: 1.2; }
+/* (bld-impl-3, owner Q-BLD3-1 (a)) buildings on tiles: the token's best tile ("Best: Grassland +15"), or that none is free */
+.fan-plot { padding: 0 2px; color: #f0dc9a; font-size: 11px; line-height: 1.25; text-align: center; white-space: nowrap; }
+.fan-plot-none { color: var(--amber); font-weight: 650; }
+/* the fan over the village is an arc of fixed places (app.mjs FAN, tokens 116 × 128): with the tile line the token keeps its
+   height — a smaller coin and tighter spacing pay for the line (it made two neighbours overlap at 1440 × 900) */
+.hand-pop[data-mode="fan"] .fan-tok:has(.fan-plot) { padding-top: 5px; padding-bottom: 5px; gap: 1px; }
+.hand-pop[data-mode="fan"] .fan-tok:has(.fan-plot) .fan-coin { width: 28px; height: 28px; }
+.hand-pop[data-mode="fan"] .fan-tok:has(.fan-plot) .fan-coin .ic { width: 17px; height: 17px; }
 .fan-tok.off { cursor: not-allowed; border-color: rgba(201,162,74,.34); background: linear-gradient(180deg, #1a2f2a, #0f1e1a); }
 .fan-tok.off .fan-coin { filter: saturate(.35) brightness(.8); }
 .fan-tok.off:hover { transform: none; }
@@ -2451,7 +2478,8 @@ body[data-kind="wait"] .plate .plate-go[data-act="join-open"] { display: none; }
   .fan-coin { grid-row: 1 / 3; }
   .fan-name { grid-column: 2; grid-row: 1; } .fan-yield { grid-column: 2; grid-row: 2; }
   .fan-cost { grid-column: 3; grid-row: 1; justify-self: end; } .fan-time { grid-column: 3; grid-row: 2; justify-self: end; }
-  .fan-why { grid-column: 2 / 4; grid-row: 3; padding: 0; }
+  .fan-plot { grid-column: 2 / 4; grid-row: 3; padding: 0; text-align: left; }
+  .fan-why { grid-column: 2 / 4; grid-row: 4; padding: 0; }
   .fan-tok:hover { transform: none; }
   .unit-toks { grid-template-columns: 1fr; gap: 4px; }
   .unit-tok { grid-template-columns: 44px minmax(0, 1fr) auto; grid-template-rows: auto auto; justify-items: start; align-items: center; column-gap: 10px; padding: 4px 10px 4px 6px; text-align: left; min-height: 60px; }
@@ -2923,6 +2951,9 @@ body[data-nchat="open"] .panel[data-drawer="open"][data-doc=""] { visibility: hi
 #hand-pop .plot-row .plot-ground { opacity: .85; }
 #hand-pop .plot-row .plot-rate { margin-left: auto; }
 #hand-pop .plot-row.best { box-shadow: inset 0 0 0 2px rgba(250, 222, 128, .85); }
+/* (bld-impl-3, Q-BLD3-3 (a) / Q-BLD3-2 (b)) the number's breakdown, and the line that a building stays where it is placed */
+#hand-pop .plot-row .plot-sum { font-weight: 500; opacity: .85; }
+#hand-pop .plot-perm { margin: 0 0 6px; font-size: var(--t1); opacity: .9; }
 #hand-pop .plot-row .plot-best { font-size: .8em; padding: 1px 6px; border-radius: 8px; background: rgba(250, 222, 128, .9); color: #2a2010; }
 /* a short screen (a phone held sideways): the card is one row of tile chips and Cancel — the map's tag says what is being built.
    (fix-lp66b, owner Q-LP66-4 (a): a phone held upright too — the list card stood over every lit tile at 390x844, y 205–623;
@@ -2934,6 +2965,35 @@ body[data-nchat="open"] .panel[data-drawer="open"][data-doc=""] { visibility: hi
   #hand-pop[data-pick="build"] .plot-list li { flex: 0 0 auto; }
   #hand-pop[data-pick="build"] .plot-row { width: auto; flex-wrap: nowrap; white-space: nowrap; }
   #hand-pop[data-pick="build"] > .pop-foot { margin: 0; padding: 0; border: 0; flex: 0 0 auto; }
+  /* (bld-impl-3, Q-BLD3-2 (b)) the cannot-be-moved line: a full-width line over the chips */
+  #hand-pop[data-pick="build"] { flex-wrap: wrap; row-gap: 2px; }
+  #hand-pop[data-pick="build"] > .plot-perm { order: -1; flex: 1 0 100%; margin: 0; font-size: 12px; line-height: 1.3; }
+  #hand-pop[data-pick="build"] .plot-list { flex: 1 1 0; min-width: 0; }
+  /* (bld-impl-3) a chip never wider than the row (with the breakdown it was 435 px on a 390 px phone, its end cut by the
+     row's edge): its parts wrap to a second line, each part whole */
+  #hand-pop[data-pick="build"] .plot-list li { max-width: 100%; }
+  #hand-pop[data-pick="build"] .plot-row { max-width: 100%; flex-wrap: wrap; white-space: normal; row-gap: 0; }
+  #hand-pop[data-pick="build"] .plot-row > * { white-space: nowrap; }
+  #hand-pop[data-pick="build"] .plot-row .plot-rate { margin-left: 0; }
+}
+/* (bld-impl-3) a phone held sideways has no height for a line over the chips (the card's top went under the top HUD at
+   667 × 375): the line stands beside them, narrow, before the first chip */
+@media (max-height: 500px) {
+  #hand-pop[data-pick="build"] { flex-wrap: nowrap; }
+  #hand-pop[data-pick="build"] > .plot-perm { flex: 0 0 8.5em; font-size: 11px; line-height: 1.25; }
+  /* (fix-bi3, owner Q-VPR531-1 (a), r0ze 2026-12-06 11:55: while a building's tile is picked the Village bar's buttons fold
+     away — they stood 163 px tall under the chip row and left the map a ~55 px strip at 667 x 375, most lit tiles under the
+     top bar or the chips. The whole bar folds (its head alone still took 60 px; the chip row has Cancel and the map's tag
+     says what is being built), and the chip row stands on the dock; the bar comes back with the pick's end, picked or
+     cancelled, a moment later (app.mjs pickFold: `data-pick-fold` on the body; measureHand reads its height, 0 while
+     folded). hud/insets.mjs frames the lit tiles between the row under the top bar and the chip row) */
+  body[data-pick-fold="build"] #hand { display: none; }
+}
+/* (fix-bi3) a short screen 760 px wide or more (e.g. 844 x 390): the dock is a strip tucked behind the bar's top corner
+   (--hand-t); with the bar folded it had no corner and stood at the top of the page — the camera read the map as covered
+   from there down. It folds with the bar (the chip row keeps Cancel) and comes back with it */
+@media (max-height: 500px) and (min-width: 760px) {
+  body[data-pick-fold="build"] .tabs { display: none; }
 }
 
 /* ================================================================== the film's frame: a laptop's width (1280 × 720)
