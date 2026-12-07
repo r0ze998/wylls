@@ -138,22 +138,31 @@ test('the real world: a caravan sent, walked and delivered plays depart, glide, 
   assert.ok(n >= 6, `drew ${n} things`);
 });
 
-test('the moment: a rival completing plays its banner, and the result screen waits HOLD_S for it — not with effects off; reduced: no glide', async () => {
-  const run = async mode => {
+test('the moment: a rival completing plays its banner once the turn\'s toll has cleared, and the result screen waits for it — not with effects off; reduced: no glide', async () => {
+  const run = async (mode, bell = true) => {
     const { live, turn } = await joined(0, { science: false });
-    let ms = 0;
-    const fx = recorder(), eco = F.createEconomyFx({ fx, motion: () => mode, now: () => ms, doc: null });
+    let ms = 0, bellFn = null;
+    const fx = recorder(), eco = F.createEconomyFx({ fx, motion: () => mode, now: () => ms, doc: null, onBus: (type, fn) => { if (type === 'bell') bellFn = fn; return () => {}; }, timer: () => {} });
     let g = live.goal(), n = 0;
     eco.step(g);
-    while (!g.result && n++ < 300) { turn(); ms += 700; g = live.goal(); eco.step(g); }
-    return { g, fx, eco, ms: () => ms, tick: d => { ms += d; } };
+    while (!g.result && n++ < 300) { turn(); ms += 700; g = live.goal(); if (bell) bellFn?.({ turn: g.turn - 1 }); eco.step(g); }
+    return { g, fx, eco, bellFn, tick: d => { ms += d; } };
   };
   const full = await run('full');
   assert.deepEqual(full.g.result.paths, [{ path: 'economy', nations: [5] }]);
-  const bn = full.fx.calls.filter(c => c.name === 'banner');
-  assert.equal(bn.length, 1); assert.equal(bn[0].args.tone, 'loss'); assert.match(bn[0].args.title, /great work complete|大建造物が完成/);
-  assert.equal(full.eco.holding(), true, 'the result screen waits');
-  full.tick(F.HOLD_S * 1000 + 1); assert.equal(full.eco.holding(), false);
+  const banners = () => full.fx.calls.filter(c => c.name === 'banner');
+  assert.equal(banners().length, 0, 'not over the turn\'s own banner: it waits for that turn\'s bell');
+  assert.equal(full.eco.holding(), true, 'the result screen waits meanwhile');
+  full.tick(1200); full.bellFn({ turn: full.g.turn }); full.tick(500); assert.equal(full.eco.flush(), true);
+  assert.equal(banners().length, 1); const b = banners()[0].args;
+  assert.equal(b.tone, 'loss'); assert.match(b.title, /great work complete|大建造物が完成/);
+  assert.ok(Math.abs(b.delay - (F.MOMENT_DELAY - 0.5)) < 1e-6, `starts when the toll has cleared (${b.delay})`);
+  assert.equal(full.eco.holding(), true);
+  full.tick((b.delay + F.MOMENT_SECS) * 1000); assert.equal(full.eco.holding(), false, 'then the result screen');
+  const nobell = await run('full', false);
+  assert.equal(nobell.fx.calls.filter(c => c.name === 'banner').length, 0);
+  nobell.tick(F.BELL_WAIT_S * 1000); assert.equal(nobell.eco.flush(), true, 'no bell within the wait: at once');
+  assert.equal(nobell.fx.calls.find(c => c.name === 'banner').args.delay, 0);
   const off = await run('off');
   assert.equal(off.eco.holding(), false, 'effects off: the result at once');
   const red = await run('reduced');

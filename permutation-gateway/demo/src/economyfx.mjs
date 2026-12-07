@@ -14,7 +14,8 @@
 //                 amplified, immediate, tied to the cause); a new stage: a caption; a taken caravan: a red spark.
 //   the moment    a great work completed: light, coins, a short shake (Vlambeer "the art of screenshake": small and
 //                 brief; Q-W16R-8 shake on) and a banner (the Civ VI/VII wonder-completed moment, Unciv's WonderBuilt
-//                 alert, MPL-2.0, idea only); the result screen waits HOLD_S for it (not with effects off).
+//                 alert, MPL-2.0, idea only) once the turn's own banner has cleared; the result screen waits for it (not with
+//                 effects off).
 //
 // Effects follow fx/motion.mjs: full = all of it; reduced = no travel, particles or shake (states and words at once);
 // off = only the information effects (the "+N %" words, captions and the banner) and the still tile states. Sound goes
@@ -22,6 +23,7 @@
 import { fx as pageFx } from '../../../permutation-server/web/frontier/fx/engine.mjs';
 import { motion as pageMotion } from '../../../permutation-server/web/frontier/fx/motion.mjs';
 import { TOLL_CLEAR } from '../../../permutation-server/web/frontier/fx/stage.mjs';
+import { on as busOn } from '../../../permutation-server/web/frontier/fx/bus.mjs';
 import { project } from '../../../permutation-server/web/map.mjs';
 import { tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { NATION_FILL, NATION_DARK } from '../../../permutation-server/web/frontier/palette.mjs';
@@ -43,13 +45,14 @@ export const GLIDE_S = 1.6;
 export const PULSE_S = 1.4;
 /**
  * A great work is completed at a turn's bell, when the turn's own banner ("Turn N") stands in the same place: the site's
- * light and coins play at once (the impact), the completion banner when the toll's banner has cleared (TOLL_CLEAR).
+ * light and coins play at once (the impact), the completion banner when the toll's banner has cleared — TOLL_CLEAR after
+ * the page's `bell` for that turn (fx/bus.mjs), which can come a second or two after the card's poll saw the result; with
+ * no bell within BELL_WAIT_S, at once.
  */
 export const MOMENT_DELAY = TOLL_CLEAR;
+export const BELL_WAIT_S = 3;
 /** The completion banner's seconds. */
 export const MOMENT_SECS = 2.6;
-/** Seconds the result screen waits for a completion moment that was seen happen (not with effects off): its banner. */
-export const HOLD_S = Math.round((MOMENT_DELAY + MOMENT_SECS - 0.3) * 10) / 10;
 
 /** The state of a site of `share` (0..1) built, `done` the bell it was completed (or null). Pure. */
 export function siteStage(share, done = null) {
@@ -179,8 +182,10 @@ const posOf = e => (e.at ? e.at : e.hex ? { q: e.hex.q, r: e.hex.r } : null);
  * Play the events on an fx engine (`fx`: play / emit / shake / sound — the page's engine, or a test's recorder). Every
  * effect is seeded by its cause. Returns the number of the effects asked for. Never reads or writes the world.
  */
-export function playEconomy(fx, events, { words = wordsOf(), mode = 'full' } = {}) {
+export function playEconomy(fx, events, { words = wordsOf(), mode = 'full', banner = null } = {}) {
   let n = 0;
+  // (the banner: through `banner(args)` when given — the page waits for the turn's toll —, else after MOMENT_DELAY)
+  const title = args => { n++; if (banner) banner(args); else { try { fx.play('banner', { ...args, delay: MOMENT_DELAY }); } catch { /* no banner */ } } };
   const ask = (name, args) => { n++; try { fx.play(name, args); } catch { /* an engine without that effect */ } };
   for (const e of events) {
     const at = posOf(e);
@@ -204,13 +209,13 @@ export function playEconomy(fx, events, { words = wordsOf(), mode = 'full' } = {
         ask('dust', { ...at, ring: 1, power: 1.3, seed: `${seed}|ring` });
         ask('burst', { ...at, kind: 'coin', n: 36, height: 0.8, power: 1.4, radius: 0.3, seed: `${seed}|coin` });
         ask('burst', { ...at, kind: 'ember', n: 18, height: 1.2, power: 0.8, color: GOLD, seed: `${seed}|ember` });
-        ask('banner', { title: words.doneMine, sub: words.subMine(nationName(e.nation)), tone: 'win', dur: MOMENT_SECS, delay: MOMENT_DELAY, seed: `${seed}|banner` });
+        title({ title: words.doneMine, sub: words.subMine(nationName(e.nation)), tone: 'win', dur: MOMENT_SECS, seed: `${seed}|banner` });
         try { if (mode === 'full') fx.shake?.(6, 220, { seed }); } catch { /* no shake */ }
         try { fx.sound?.('shimmer', { seed }); } catch { /* no sound */ }
       } else {
         ask('flash', { ...at, color, seed: `${seed}|f` });
         ask('dust', { ...at, ring: 0.9, color, seed: `${seed}|ring` });
-        ask('banner', { title: words.doneRival(nationName(e.nation)), sub: words.subRival, tone: 'loss', dur: MOMENT_SECS, delay: MOMENT_DELAY, seed: `${seed}|banner` });
+        title({ title: words.doneRival(nationName(e.nation)), sub: words.subRival, tone: 'loss', dur: MOMENT_SECS, seed: `${seed}|banner` });
       }
     } else if (e.kind === 'taken') {
       ask('spark', { ...at, color: e.mine ? RED : GOLD, power: 0.8, height: 0.25, seed });
@@ -227,14 +232,31 @@ const hk = h => `${h.q},${h.r}`;
 const ease = k => (k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2);
 const DASH_OWN = Object.freeze([7, 5]), DASH_RIVAL = Object.freeze([2, 4]), NO_DASH = Object.freeze([]);
 const DASH = [0, 0];   // the one dash array the painter fills (no allocation per frame)
+/** The yard's blocks round a site: [dx, dy, w, h] in tile radii (the last ones only once it is complete: paving). */
+const YARD = Object.freeze([[0.42, 0.22, 0.14, 0.1], [0.5, 0.06, 0.1, 0.08], [-0.2, 0.5, 0.12, 0.09], [-0.7, -0.05, 0.08, 0.08], [0.62, -0.18, 0.08, 0.08], [0.1, -0.62, 0.08, 0.08], [-0.42, -0.5, 0.08, 0.08]].map(Object.freeze));
 
 /**
  * The page's economy presentation: `step(g)` at every poll (the goal record), `siteHtml(x, player)` and `cart(c, map)`
  * for the card's map markers, `holding()` while a completion moment plays before the result screen. `fx`, `motion`,
  * `now` (ms), `doc` and `wake(ms)` (the overlays' redraw loop) can be given (tests).
  */
-export function createEconomyFx({ fx = pageFx, motion = pageMotion, now = () => globalThis.performance?.now?.() ?? Date.now(), doc = globalThis.document ?? null, wake = null } = {}) {
+export function createEconomyFx({ fx = pageFx, motion = pageMotion, now = () => globalThis.performance?.now?.() ?? Date.now(), doc = globalThis.document ?? null, wake = null, onBus = busOn, timer = (f, ms) => setTimeout(f, ms) } = {}) {
   let prev = null, holdUntil = 0, painterOff = null;
+  // the page's last turn bell (the toll's banner clears TOLL_CLEAR after it) and a completion banner waiting for it
+  let lastBell = { turn: -Infinity, at: -Infinity }, pending = null;
+  const offBell = typeof onBus === 'function' ? onBus('bell', p => { const t = Number(p?.turn); if (Number.isFinite(t)) lastBell = { turn: t, at: now() }; }) : null;
+  function flush() {
+    if (!pending) return false;
+    const t = now(), b = pending;
+    let delay = null;
+    if (lastBell.turn >= b.turn) delay = Math.max(0, MOMENT_DELAY - (t - lastBell.at) / 1000);
+    else if (t - b.since >= BELL_WAIT_S * 1000) delay = 0;
+    if (delay === null) { timer(flush, 200); return false; }
+    pending = null;
+    try { fx.play('banner', { ...b.args, delay }); } catch { /* no banner */ }
+    if (b.hold) holdUntil = Math.max(holdUntil, t + (delay + MOMENT_SECS - 0.3) * 1000);
+    return true;
+  }
   const lit = new Map();        // nation → ms until its % chip is lit
   const glides = new Map();     // caravan id → {pts: [{x, y}], t0, key}
   const lastHex = new Map();    // caravan id → "q,r"
@@ -275,6 +297,13 @@ export function createEconomyFx({ fx = pageFx, motion = pageMotion, now = () => 
         ctx.strokeStyle = x.mine ? GOLD : x.color; ctx.lineWidth = (x.mine ? 4 : 3) * px; ctx.stroke();
       }
       if (x.stage === 'complete') { ctx.beginPath(); ctx.ellipse?.(x.x, x.y, R * 0.9, R * 0.9 * FLATTEN, 0, 0, TAU); ctx.strokeStyle = 'rgba(255,210,77,.5)'; ctx.lineWidth = 1.2 * px; ctx.stroke(); }
+      // the yard round the work: stone blocks waiting (scaffold on), a timber stack (rising), paving studs (complete)
+      if (x.stage !== 'foundation') {
+        ctx.fillStyle = x.stage === 'complete' ? 'rgba(232,206,140,.85)' : 'rgba(185,174,147,.95)'; ctx.strokeStyle = 'rgba(74,66,50,.8)'; ctx.lineWidth = 0.8 * px;
+        const k = x.stage === 'complete' ? YARD.length : x.stage === 'rising' ? 3 : 2;
+        for (let i = 0; i < k; i++) { const y = YARD[i]; ctx.beginPath(); ctx.rect(x.x + y[0] * R, x.y + y[1] * R * FLATTEN, y[2] * R, y[3] * R * FLATTEN); ctx.fill(); ctx.stroke(); }
+        if (x.stage === 'rising') { ctx.strokeStyle = 'rgba(138,90,43,.95)'; ctx.lineWidth = 2 * px; for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(x.x - R * 0.62, x.y + R * (0.18 + i * 0.07) * FLATTEN); ctx.lineTo(x.x - R * 0.34, x.y + R * (0.24 + i * 0.07) * FLATTEN); ctx.stroke(); } }
+      }
       n++;
       if (shown < x.share && s.mode === 'full') s.invalidate?.();
     }
@@ -299,10 +328,10 @@ export function createEconomyFx({ fx = pageFx, motion = pageMotion, now = () => 
     player = g.player;
     const ws = wordsOf();
     if (events.length) {
-      playEconomy(fx, events, { words: ws, mode });
+      // (the result screen waits for a completion seen happen — its banner —: not after a reload, not with effects off)
+      const hold = mode !== 'off' && !!g.result && events.some(ev => ev.kind === 'complete' && (g.result.nations ?? []).includes(ev.nation));
+      playEconomy(fx, events, { words: ws, mode, banner: args => { pending = { args, turn: Number(g.turn), since: t, hold }; flush(); } });
       for (const ev of events) if (ev.kind === 'pct' && mode === 'full') lit.set(ev.nation, t + PULSE_S * 1000);
-      // (the result screen waits for a completion seen happen: not after a reload, not with effects off)
-      if (mode !== 'off' && g.result && events.some(ev => ev.kind === 'complete' && (g.result.nations ?? []).includes(ev.nation))) holdUntil = t + HOLD_S * 1000;
       if (lit.size) wake?.(PULSE_S * 1000 + 50);
     }
     // the carts: a glide over the tiles walked since the last poll (full motion only)
@@ -387,11 +416,13 @@ export function createEconomyFx({ fx = pageFx, motion = pageMotion, now = () => 
     step, siteHtml, cart, glide,
     /** A cart's `data-eco`: the player's (gold rim) or a rival's. */
     cartOf: c => (c.nation === player ? 'mine' : 'rival'),
-    /** True while a completion moment plays before the result screen. */
-    holding: () => now() < holdUntil,
+    /** True while a completion moment plays (or waits for the turn's toll) before the result screen. */
+    holding: () => !!pending?.hold || now() < holdUntil,
+    /** (tests) the waiting completion banner, if its turn's bell has come or the wait is over. */
+    flush,
     /** (tests) what the ground draws now. */
     get ground() { return { sites, roads, ownRoad }; },
     painter,
-    stop() { painterOff?.(); painterOff = null; },
+    stop() { painterOff?.(); painterOff = null; offBell?.(); },
   };
 }
