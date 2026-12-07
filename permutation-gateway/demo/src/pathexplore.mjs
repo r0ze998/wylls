@@ -49,6 +49,8 @@ export const EXPLORE_FX = Object.freeze({
   tilesMax: 120,           // at most this many tiles shimmer per reveal (a long march's first look)
   finalTurns: 5,           // "N turns left" from here
 });
+/** A banner of ours waits this long (s): the turn's own banner (fx/stage.mjs, 1.6 s at the bell) is read first. */
+const BANNER_AFTER_TOLL = 1.7;
 
 /** The words (EN / JA): tags and banners only; the card's own lines stay in goalhud.mjs TEXT. */
 export const EXPLORE_TEXT = {
@@ -159,7 +161,7 @@ export function momentPlan(m, at, hold, t = T()) {
     if (m.own) {
       out.push({ play: 'dust', args: { ...pos, ring: true, seed: `${seed}|d` } });
       out.push({ shake: [3, 160, { seed }] });
-      out.push({ play: 'banner', args: { title: t.plantedYou, sub: t.plantedYouSub(hold), tone: 'win', dur: 2.6, seed } });
+      out.push({ play: 'banner', args: { title: t.plantedYou, sub: t.plantedYouSub(hold), tone: 'win', dur: 2.6, seed, delay: BANNER_AFTER_TOLL } });
     } else out.push({ play: 'tag', args: { ...pos, text: t.planted(nationName(m.nation)), tone: m.against ? 'ember' : 'brass', lift: 1.6, dur: 2.6, seed } });
   } else if (m.kind === 'lost') {
     out.push({ play: 'ripple', args: { ...pos, color: m.own ? '#e2553d' : col, radius: 2.2, seed } });
@@ -167,7 +169,7 @@ export function momentPlan(m, at, hold, t = T()) {
     if (m.own) {
       out.push({ play: 'burst', args: { ...pos, kind: 'smoke', n: 6, power: 0.5, seed: `${seed}|m` } });
       out.push({ shake: [6, 220, { seed }] });
-      out.push({ play: 'banner', args: { title: t.lostYou, sub: t.lostYouSub(isNation(m.by) ? nationName(m.by) : '', m.held ?? 0), tone: 'loss', dur: 2.6, seed } });
+      out.push({ play: 'banner', args: { title: t.lostYou, sub: t.lostYouSub(isNation(m.by) ? nationName(m.by) : '', m.held ?? 0), tone: 'loss', dur: 2.6, seed, delay: BANNER_AFTER_TOLL } });
     } else out.push({ play: 'tag', args: { ...pos, text: t.lost(nationName(m.nation)), tone: 'brass', lift: 1.6, dur: 2.4, seed } });
   } else if (m.kind === 'contest') {
     out.push({ play: 'spark', args: { ...pos, color: '#e2553d', power: 0.7, seed } });
@@ -176,7 +178,7 @@ export function momentPlan(m, at, hold, t = T()) {
     out.push({ play: 'ripple', args: { ...pos, color: col, radius: 3.6, seed } });
     out.push({ play: 'ripple', args: { ...pos, color: '#fff6dc', radius: 2.4, delay: 0.25, seed: `${seed}|2` } });
     out.push({ play: 'burst', args: { ...pos, kind: m.own ? 'coin' : 'spark', n: m.own ? 18 : 8, height: 0.6, power: 1.1, up: 1.3, colors: [col, '#ffd24d'], seed: `${seed}|c` } });
-    if (m.own) { out.push({ shake: [5, 200, { seed }] }); out.push({ play: 'banner', args: { title: t.foundedYou, sub: t.foundedYouSub, tone: 'win', dur: 3.2, seed } }); }
+    if (m.own) { out.push({ shake: [5, 200, { seed }] }); out.push({ play: 'banner', args: { title: t.foundedYou, sub: t.foundedYouSub, tone: 'win', dur: 3.2, seed, delay: BANNER_AFTER_TOLL } }); }
     else out.push({ play: 'tag', args: { ...pos, text: t.founded(nationName(m.nation)), tone: 'ember', lift: 1.6, dur: 3, seed } });
   }
   return out;
@@ -189,7 +191,11 @@ export function beatPlan(beat, at, held, hold, holder, t = T()) {
   const col = isNation(holder) ? NATION_FILL[holder] : EXPLORE_FX.sky;
   if (beat === 'tick') return [{ play: 'ripple', args: { ...pos, color: col, radius: 1.3, seed } }];
   const out = [{ play: 'ripple', args: { ...pos, color: col, radius: 2.2, seed } }, { play: 'burst', args: { ...pos, kind: 'spark', n: 6, height: 0.6, power: 0.5, colors: [col, '#ffd24d'], seed: `${seed}|s` } }];
-  out.push({ play: 'tag', args: { ...pos, text: beat === 'half' ? t.half(held, hold) : t.final(hold - held), tone: 'gold', lift: 1.6, dur: 2.2, seed } });
+  const words = beat === 'half' ? t.half(held, hold) : t.final(hold - held);
+  // (halfway and the first of the last turns are told as a brass banner — the marker is often off screen, where a tag is
+  //  not seen; the other last turns as a tag on the marker)
+  if (beat === 'half' || hold - held === EXPLORE_FX.finalTurns) out.push({ play: 'banner', args: { title: words, sub: t.marker, tone: 'brass', dur: 2.2, delay: BANNER_AFTER_TOLL, seed } });
+  else out.push({ play: 'tag', args: { ...pos, text: words, tone: 'gold', lift: 1.6, dur: 2.2, seed } });
   return out;
 }
 
@@ -252,7 +258,7 @@ export function settleSpec(tiles, mode = 'full') {
       const k = c.corners;
       ctx.beginPath(); ctx.moveTo(k[0], k[1]); for (let i = 2; i < 12; i += 2) ctx.lineTo(k[i], k[i + 1]); ctx.closePath();
       if (f >= 0.01) { ctx.fillStyle = at01(sheen, f); ctx.fill(); }
-      if (r >= 0.01) { ctx.strokeStyle = at01(rim, 0.85 * r); ctx.lineWidth = 2 * s.px; ctx.stroke(); }
+      if (r >= 0.01) { ctx.strokeStyle = at01(rim, 0.3 * r); ctx.lineWidth = 7 * s.px; ctx.stroke(); ctx.strokeStyle = at01(rim, 0.9 * r); ctx.lineWidth = 2.5 * s.px; ctx.stroke(); }
     }
   } };
 }

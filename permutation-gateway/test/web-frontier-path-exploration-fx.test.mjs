@@ -73,8 +73,12 @@ test('the plans: the player\'s plant / loss / founding are big (banner + shake),
   assert.deepEqual(X.momentPlan(null, AT, 65), []); assert.deepEqual(X.momentPlan({ kind: 'planted' }, null, 65), []);
   // the counter's beats
   assert.deepEqual(what(X.beatPlan('tick', AT, 11, 65, 1)), ['ripple'], 'a quiet turn: one small ring, no words');
-  assert.equal(X.beatPlan('half', AT, 33, 65, 1, X.EXPLORE_TEXT.en).find(x => x.play === 'tag').args.text, 'Halfway: 33 / 65');
+  const half = X.beatPlan('half', AT, 33, 65, 1, X.EXPLORE_TEXT.en).find(x => x.play === 'banner');
+  assert.equal(half.args.title, 'Halfway: 33 / 65', 'halfway: a banner (the marker may be off screen)');
+  assert.ok(half.args.delay >= 1.6, 'after the turn\'s own banner');
+  assert.equal(X.beatPlan('final', AT, 60, 65, 1, X.EXPLORE_TEXT.en).find(x => x.play === 'banner').args.title, '5 turns left');
   assert.equal(X.beatPlan('final', AT, 62, 65, 1, X.EXPLORE_TEXT.ja).find(x => x.play === 'tag').args.text, 'あと3ターン');
+  for (const k of ['planted', 'lost', 'founded']) assert.ok(plan(k, true).find(x => x.play === 'banner').args.delay >= 1.6, `${k}: after the turn banner`);
   assert.deepEqual(X.beatPlan(null, AT, 1, 65, 1), []);
   // words
   for (const l of ['en', 'ja']) for (const [k, v] of Object.entries(X.EXPLORE_TEXT[l])) {
@@ -162,7 +166,7 @@ test('the page wiring plays on the right events and never changes the world or i
       await new Promise(r => setTimeout(r, 0)); await h.poll(true);
       assert.equal(snap(), before);
     }
-    assert.ok(played.some(([n, a]) => n === 'tag' && /33 \/ 65/.test(a.text)), 'the halfway tag');
+    assert.ok(played.some(([n, a]) => n === 'banner' && /33 \/ 65/.test(a.title)), 'the halfway banner');
     // land comes out of the chart: the settle and the edge's mist
     const reveals = new Map([[hexKey(0, 0), 10_000], [hexKey(1, 0), 10_080]]);
     SURVEY = { reveals, tiles: new Map([[hexKey(0, 0), L3], [hexKey(1, 0), L3]]) };
