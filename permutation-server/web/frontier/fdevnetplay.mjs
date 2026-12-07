@@ -4,8 +4,9 @@
 //
 // The page SENDS ONLY ITS OWN PLAYER COMMANDS, signed by the player's connected wallet (Wallet Standard
 // `solana:signTransaction`, chain `solana:devnet`), with that wallet as fee payer AND actor: it pays its own fees and
-// rent; no relay key co-signs and the operator pays nothing (owner question O11 — whether a sponsor pays instead — is
-// still r0ze's; this path needs no answer to it). The Join registers the wallet itself as the session key (no in-game
+// rent; no relay key co-signs and the operator pays nothing. (item25-1, r0ze 2026-12-07 Q1 b: the operator pays the JOIN — a
+// gateway running --sponsor-join says so in its info, `sponsoredJoin`, and the page then sends that one command through the
+// relay's POST /f/join, inside the operator's daily caps; every other command stays wallet-paid here.) The Join registers the wallet itself as the session key (no in-game
 // key is made), so every command is one wallet signature. Everything a turn needs besides — the bell's anchor and
 // seed, SettleTicket (#104 `tickets`), the rim and the wide rings (#104 `rim_per_wedge`, #107 `wide_rings`),
 // WideSettleTicket / WideFinalize (#107 `wide-tickets`), the feed guard (#108) — is keeper A's, not the page's.
@@ -55,7 +56,13 @@ export function devnetPlayOf(v, { origin, programId, season, seasonId, rulesetHa
   if (!Array.isArray(v.commands) || !DEVNET_ACT_NAMES.every(n => v.commands.includes(n))) return null;
   // (devnet-page-outpost: an optional command — FileOutpost — joins the lane only when the gateway lists it)
   let lane; try { lane = devnetLane(seasonId, { extra: v.commands }); } catch { return null; }
-  return Object.freeze({ relay: origin, programId, seasonAddress: season, seasonId, rulesetHash, lane });
+  // (item25-1, r0ze Q1 b: the gateway runs --sponsor-join — the Join goes to the relay's POST /f/join and a pool payer pays
+  //  its fee and the Citizen's rent; every other command stays wallet-paid on this lane)
+  const sponsoredJoin = object(v.join) && v.join.sponsored === true;
+  // (item25-1-village, r0ze Q-I25-1-2 b: and the player's FIRST village — PlaceHome, or the rim FileTicket — once per
+  //  wallet, through the relay's POST /f/relay in the same daily caps; only with the sponsored Join)
+  const sponsoredVillage = sponsoredJoin && object(v.first_village) && v.first_village.sponsored === true;
+  return Object.freeze({ relay: origin, programId, seasonAddress: season, seasonId, rulesetHash, lane, sponsoredJoin, sponsoredVillage });
 }
 
 /**

@@ -5,7 +5,13 @@ import { profileForSeason } from '../../../client/src/frontier/profile.mjs';
 //   POST /f/relay {tx, requester?, requesterSig?, citizen?}   one player shape (not Join) or one settle shape → {ok, signature}
 //                   (a settle is charged to `citizen` when `requester` signed the message and is, on chain,
 //                   that Citizen's wallet or unexpired session key; else to the client-address bucket)
-//   POST /f/join  {tx, invite?}                     the wallet-signed Join → {ok, signature}
+//   POST /f/join  {tx, invite?, guest?, guestSig?}  the wallet-signed Join → {ok, signature}
+//                   (item25-1: with --sponsor-join, inside the operator's daily caps and per-wallet / per-address /
+//                   per-guest-key limits, join-sponsor.mjs; without it a live cluster's public listener pays for none)
+//   GET  /f/sponsor/join                            {on, day, resetsAt, available, requireGuest, firstVillage?} | {on: false}
+//   (item25-1-village: with --sponsor-first-village too, POST /f/relay's PlaceHome / FileTicket of a Citizen that has no
+//    holding yet — the player's FIRST village — goes through the same book: once per wallet and per guest key, in the
+//    same daily caps; body {tx, guest?, guestSig?}. Any other village keeps the ordinary path, as before.)
 //
 // Order of checks (each refusal costs nobody anything): exact parse → shape
 // allowlist (sdk shapes.mjs: prefix, CU price 0, L(kind), accounts, signers;
@@ -24,7 +30,7 @@ import { createHash } from 'node:crypto';
 import { PublicKey } from '@solana/web3.js';
 import { encode as base58 } from '../../../client/src/base58.mjs';
 import { fromBase64 } from '../../../client/src/bytes.mjs';
-import { classify, JOIN_TAG } from '../../../client/src/frontier/shapes.mjs';
+import { classify, FILE_TICKET_TAG, JOIN_TAG, PLACE_HOME_TAG } from '../../../client/src/frontier/shapes.mjs';
 import { pubkeyBytes, wireTransaction } from '../../../client/src/solana-tx.mjs';
 import { signTalk as signEd25519, verifyTalk as verifyEd25519 } from '../../../client/src/talk-node.mjs';
 import { parseWire, signatureOf, signedBy } from '../../cosign.mjs';
@@ -32,7 +38,8 @@ import { RouteError } from '../../routes/errors.mjs';
 import { simulateWatching } from '../chain.mjs';
 import { markOperatorMember } from './prize.mjs';
 import { dailyTxs, dayEnd, gameDay } from '../quota.mjs';
-import { allowanceFor, checkRelayShape, drainGuard, feeOf, lamportsPerDay, quotaKeyOf } from '../shapes.mjs';
+import { allowanceFor, checkRelayShape, CITIZEN_RENT, drainGuard, feeOf, HOLDING_RENT, lamportsPerDay, quotaKeyOf } from '../shapes.mjs';
+import { layoutOf } from '../../../client/src/frontier/codec.mjs';
 import { bellAt, residentTurnOf, ResidentTurnError, RESIDENT_ALREADY_ACTED } from '../resident-turns.mjs';
 export { residentTurnOf };
 
@@ -293,6 +300,137 @@ async function parseAndClassify(ctx, b) {
   return { wire, tx, shape };
 }
 
+/**
+ * A device guest key's proof (item25-1, optional): `guest` (base58 public key) and `guestSig` (base64 ed25519 signature
+ * of THIS transaction's message), so a proof cannot be moved to another Join. The page's demo guest key (item 25-2) or a
+ * walletless page's own key; it may equal the Join's authority. Absent → null; present and wrong → 400 SponsorGuestProof.
+ */
+export function guestOf(tx, b) {
+  if (b.guest === undefined && b.guestSig === undefined) return null;
+  let ok = false;
+  try {
+    const sig = fromBase64(String(b.guestSig ?? ''));
+    ok = typeof b.guest === 'string' && sig.length === 64 && verifyEd25519(tx.message, sig, pubkeyBytes(b.guest));
+  } catch { ok = false; }
+  if (!ok) throw new RouteError(400, 'join refused: guestSig must be the guest key\'s ed25519 signature of this transaction\'s message', 'SponsorGuestProof');
+  return String(b.guest);
+}
+
+/**
+ * The operator's money limits around one sponsored Join (join-sponsor.mjs). Without the book (no --sponsor-join): on a
+ * live cluster's PUBLIC listener the relay pays for no Join (403 SponsorJoinOff — before item25-1 any funded devnet pool
+ * would have paid for every Join within the per-citizen quota); on localnet, or the operator listener, as before.
+ * With it: the authority's signature first (a forged Join naming someone's wallet spends nothing of theirs), the guest
+ * proof, then one reservation at the worst case (fee + allowance), committed in `beforeSend`, settled to what the
+ * simulation really moved in `onSent`, released on any refusal before the commit.
+ */
+const CITIZEN_BYTES = layoutOf('Citizen').size;
+const HOLDING_BYTES = layoutOf('Holding').size;
+/** How much the cluster's rent of `bytes` exceeds the model's `model` (0n when it does not, or the read fails); cached 10 min per size. */
+async function clusterRentExtra(ctx, bytes, model) {
+  const now = Date.now();
+  const cache = ctx.clusterRentCache ??= new Map();
+  const c = cache.get(bytes);
+  if (c && now - c.at < 600_000) return c.extra;
+  let extra = 0n;
+  try {
+    const r = await ctx.connection.getMinimumBalanceForRentExemption?.(bytes, 'confirmed');
+    if (Number.isSafeInteger(r) && r > 0 && BigInt(r) > model) extra = BigInt(r) - model;
+  } catch { /* the model figure stands: a too-small allowance can only refuse, never overpay */ }
+  cache.set(bytes, { at: now, extra });
+  return extra;
+}
+/** How much the cluster's rent of a Citizen exceeds the model's (0n when it does not, or the read fails); cached 10 min. */
+export const clusterCitizenRentExtra = ctx => clusterRentExtra(ctx, CITIZEN_BYTES, CITIZEN_RENT);
+/** item25-1-village: the same for a Holding (the first village's record, or the FileTicket escrow that pays for it). */
+export const clusterHoldingRentExtra = ctx => clusterRentExtra(ctx, HOLDING_BYTES, HOLDING_RENT);
+
+/** A copy of a transaction already sent is answered as one (409 Duplicate), before any sponsor limit is looked at. */
+function refuseKnownCopy(ctx, tx, shape) {
+  const replayKey = `sig:${base58(tx.signatures[tx.signers.indexOf(shape.authority)])}`;
+  const pending = ctx.store.state.relayPending?.[replayKey];
+  if (pending || ctx.relayed.has(replayKey)) {
+    throw new RouteError(409, 'this exact transaction was already submitted or remains unresolved', 'Duplicate', pending ? { signature: pending.signature } : {});
+  }
+}
+
+export async function withJoinSponsor(ctx, req, { b, tx, shape, season }, run) {
+  const book = ctx.joinSponsor;
+  if (!book) {
+    if (req.surface === 'public' && ctx.cfg.cluster !== 'localnet') {
+      throw new RouteError(403, 'join refused: this relay does not pay for Joins on this cluster (the operator has not turned on --sponsor-join)', 'SponsorJoinOff');
+    }
+    return run({});
+  }
+  if (!signedBy(tx, shape.authority)) throw new RouteError(400, 'the wallet\'s signature is missing or invalid', 'BadSignature');
+  // Replay first, so a copy of a Join already sent is answered as one (409 Duplicate), not as a used-up wallet; the
+  // sponsor path's own claim below stays the barrier for copies that arrive together.
+  refuseKnownCopy(ctx, tx, shape);
+  const guest = guestOf(tx, b);
+  const fee = feeOf(shape);
+  // The drain guard's Join allowance is the MODEL rent of a Citizen (fees.mjs, 5,080 lamports a byte); a cluster whose
+  // rent is higher (devnet's rate moves in steps, SIMD-0437) would refuse every sponsored Join. The cluster's own
+  // figure, when larger, is allowed on top (and counted against the operator's cap like the rest).
+  const extraAllowance = await clusterCitizenRentExtra(ctx);
+  const worst = fee + allowanceFor(shape, { season }) + extraAllowance;
+  const ticket = book.reserve({ wallet: shape.authority, ip: req.surface === 'public' ? req.ip : null, guest, worstLamports: worst });
+  try {
+    return await run({ extraAllowance, beforeSend: () => ticket.commit(), onSent: ({ moved }) => ticket.settle(fee + BigInt(moved)) });
+  } finally {
+    ticket.release();   // (a no-op once committed: a Join whose bytes may have left stays counted)
+  }
+}
+
+/**
+ * item25-1-village: the player's FIRST village, when this relay sponsors it — `{citizen, wallet}` for a PlaceHome or
+ * FileTicket (not wrapped: an NFT resident's keeps the ordinary path) whose Citizen is this season's canonical Citizen of
+ * its stored wallet and holds no village yet (HOLDINGS_N 0); else null (the ordinary path, as before). The wallet read
+ * from the chain — not the signing key, which may be a session key — is what "once per wallet" counts.
+ */
+export async function firstVillageOf(ctx, shape) {
+  if (!ctx.joinSponsor?.limits?.firstVillage || shape.wrapper) return null;
+  if (shape.tag !== PLACE_HOME_TAG && shape.tag !== FILE_TICKET_TAG) return null;
+  const addr = shape.accounts?.citizen;
+  if (typeof addr !== 'string') return null;
+  let c;
+  try { c = await ctx.chain.citizen(addr); } catch { return null; }
+  if (!c) return null;
+  const wallet = base58(c.WALLET);
+  if (ctx.addresses.citizen(wallet) !== addr) return null;
+  if (Number(c.HOLDINGS_N) !== 0) return null;
+  return { citizen: c, wallet };
+}
+
+/**
+ * item25-1-village: the operator's limits around one sponsored first village (join-sponsor.mjs, kind 'village'): the
+ * authority's signature first, a copy already sent answered as such, the guest proof, the cluster's Holding rent when
+ * above the model, then one reservation at the worst case — committed in `beforeSend`, settled in `onSent`, released on
+ * any refusal before the commit (as withJoinSponsor).
+ */
+export async function withVillageSponsor(ctx, req, { b, tx, shape, first }, run) {
+  if (!signedBy(tx, shape.authority)) throw new RouteError(400, 'the authority\'s signature is missing or invalid', 'BadSignature');
+  refuseKnownCopy(ctx, tx, shape);
+  const guest = guestOf(tx, b);
+  const season = await ctx.chain.season();
+  const fee = feeOf(shape);
+  // The drain guard's allowance is the MODEL rent of a Holding (PlaceHome), or its shortfall over the Citizen's ticket
+  // escrow (FileTicket); a cluster whose rent is higher is allowed the difference, counted against the cap like the rest.
+  const holdingExtra = await clusterHoldingRentExtra(ctx);
+  const model = allowanceFor(shape, { season, citizen: first.citizen });
+  const extraAllowance = shape.tag === PLACE_HOME_TAG ? holdingExtra : (() => {
+    const escrow = BigInt(first.citizen.TICKET_ESCROW);
+    const cluster = HOLDING_RENT + holdingExtra;
+    return (cluster > escrow ? cluster - escrow : 0n) - model;
+  })();
+  const worst = fee + model + extraAllowance;
+  const ticket = ctx.joinSponsor.reserve({ kind: 'village', wallet: first.wallet, ip: req.surface === 'public' ? req.ip : null, guest, worstLamports: worst });
+  try {
+    return await run({ extraAllowance, beforeSend: () => ticket.commit(), onSent: ({ moved }) => ticket.settle(fee + BigInt(moved)) });
+  } finally {
+    ticket.release();   // (a no-op once committed)
+  }
+}
+
 export const relayRoutes = {
   'GET /f/relay': async (ctx, req) => {
     const { blockhash, lastValidBlockHeight } = await ctx.blockhashes.latest();
@@ -308,10 +446,17 @@ export const relayRoutes = {
     return { body: { feePayer: ctx.pool.draw().publicKey.toBase58(), blockhash, lastValidBlockHeight, programId: ctx.programId, quota: quotaView } };
   },
 
+  'GET /f/sponsor/join': async ctx => ({ body: ctx.joinSponsor ? ctx.joinSponsor.publicView() : { on: false } }),
+
   'POST /f/relay': async (ctx, req) => {
     const b = await req.json();
     const { wire, tx, shape } = await parseAndClassify(ctx, b);
     if (shape.tag === JOIN_TAG || shape.wrapper === 'JoinResident') throw new RouteError(400, 'relay refused: a Join goes through POST /f/join', 'RelayRejected');
+    // item25-1-village: the player's first village, when the operator pays for it (else the ordinary path, unchanged)
+    const first = await firstVillageOf(ctx, shape);
+    if (first) {
+      return { body: await withVillageSponsor(ctx, req, { b, tx, shape, first }, hooks => sponsor(ctx, req, { tx, wire, shape, lastValidBlockHeight: b.lastValidBlockHeight, ...hooks })) };
+    }
     const requester = shape.kind === 'settle' ? requesterOf(tx, b) : null;
     return { body: await sponsor(ctx, req, { tx, wire, shape, requester, requesterCitizenAddr: b.citizen ?? null, lastValidBlockHeight: b.lastValidBlockHeight }) };
   },
@@ -328,7 +473,7 @@ export const relayRoutes = {
     const named = shape.accounts.join_gate;
     if (!gated) {
       if (named !== undefined) throw new RouteError(400, 'relay refused: this season has no join gate; leave the gate account out', 'RelayRejected');
-      return { body: await sponsor(ctx, req, { tx, wire, shape, limitKind: 'join', lastValidBlockHeight: b.lastValidBlockHeight }) };
+      return { body: await withJoinSponsor(ctx, req, { b, tx, shape, season }, hooks => sponsor(ctx, req, { tx, wire, shape, limitKind: 'join', lastValidBlockHeight: b.lastValidBlockHeight, ...hooks })) };
     }
     if (named !== gate) throw new RouteError(400, 'relay refused: the Join must name the season\'s join gate as its last account (GET /f/season)', 'RelayRejected');
     if (!ctx.gateKey || ctx.gateKey.publicKey.toBase58() !== gate) throw new RouteError(503, 'this relay does not hold the season\'s join-gate key', 'GateUnavailable');
@@ -339,8 +484,10 @@ export const relayRoutes = {
     try {
       // ⑰ no AI residents in paid periods: an invite admits an operator member, marked on chain first.
       await markOperatorMember(ctx, shape.authority);
-      return { body: await sponsor(ctx, req, { tx, wire, shape, extraSigners: [ctx.gateKey], limitKind: 'join', lastValidBlockHeight: b.lastValidBlockHeight,
-        beforeSend: () => ctx.invites.consume(nonce) }) };
+      return { body: await withJoinSponsor(ctx, req, { b, tx, shape, season }, hooks => sponsor(ctx, req, { tx, wire, shape, extraSigners: [ctx.gateKey], limitKind: 'join', lastValidBlockHeight: b.lastValidBlockHeight,
+        onSent: hooks.onSent, extraAllowance: hooks.extraAllowance ?? 0n,
+        // (item25-1: the free Join is counted first; an invite whose consume fails after it leaves one Join over-counted, never under)
+        beforeSend: () => { hooks.beforeSend?.(); ctx.invites.consume(nonce); } })) };
     } finally {
       ctx.invites.release(nonce);
     }

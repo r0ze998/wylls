@@ -36,6 +36,7 @@ import { errorResponse, RouteError } from '../routes/errors.mjs';
 import { BlockhashBook } from '../send.mjs';
 import { ChainView } from './chain.mjs';
 import { QuotaBook } from './quota.mjs';
+import { JoinSponsorBook, sponsorJoinLimits } from './join-sponsor.mjs';
 import { keeperRoutes } from './routes/keeper.mjs';
 import { KeeperGuard } from './keeper-guard.mjs';
 import { operatorRoutes } from './routes/operator.mjs';
@@ -59,6 +60,8 @@ export const FRONTIER_ROUTES = Object.freeze({ ...seasonRoutes, ...relayRoutes, 
 /** What the public listener serves ('GET /f/tx/' is a prefix: /f/tx/{signature}). */
 export const FRONTIER_PUBLIC_ROUTES = Object.freeze([
   'GET /f/season', 'GET /f/relay', 'GET /f/quota', 'GET /f/tx/',
+  // (item25-1: whether a free Join is likely now — no counts, addresses or keys)
+  'GET /f/sponsor/join',
   'POST /f/relay', 'POST /f/join', 'POST /f/reveal', 'POST /f/nudge',
   'GET /f/prize', 'GET /f/prize/ledger', 'POST /f/faucet', 'POST /f/x402/join', 'POST /f/prize/claim',
   // The agent wallet (404 AgentWalletDisabled unless --agent-wallet); the operator's reconcile is not public.
@@ -89,6 +92,7 @@ export const FRONTIER_IP_LIMITS = Object.freeze({
   [WORLD_GOALS_ROUTE]: { burst: 20, perSecond: 1 },
   'POST /f/relay': { burst: 40, perSecond: 2 },
   'POST /f/join': { burst: 10, perSecond: 0.2 },
+  'GET /f/sponsor/join': { burst: 20, perSecond: 1 },
   // fix-gw-highs: a page reveals a march once (again after 60 s at most ten times) and nudges once a bell.
   'POST /f/reveal': { burst: 12, perSecond: 0.5 },
   'POST /f/nudge': { burst: 10, perSecond: 0.5 },
@@ -196,7 +200,7 @@ function readJson(req, limit, signal) {
  * @param {object} [o.store]     `{state, save()}` for quotas and used invites
  */
 export function createFrontierContext({ cfg, connection, pool, keeper = null, invites = null, gateKey = null, faucetKey = null, store = { state: {}, save() {} }, now = Date.now,
-  log = console.log, limiter, funds, blockhashes, expeditionPreview, expeditionPrepare, expeditionDepartPrepare, devnetPlay }) {
+  log = console.log, limiter, funds, blockhashes, expeditionPreview, expeditionPrepare, expeditionDepartPrepare, devnetPlay, joinSponsor }) {
   const addresses = new FrontierAddresses({ programId: cfg.programId, seasonId: BigInt(cfg.seasonId) });
   return {
     cfg, connection, pool, keeper, invites, gateKey, faucetKey, store, log, now, addresses,
@@ -208,6 +212,8 @@ export function createFrontierContext({ cfg, connection, pool, keeper = null, in
     programId: addresses.programId,
     chain: new ChainView({ connection, addresses, now }),
     quota: new QuotaBook({ store }),
+    /** item25-1: the operator's daily caps and per-key limits of sponsored Joins (join-sponsor.mjs), or null (no --sponsor-join). */
+    joinSponsor: joinSponsor !== undefined ? joinSponsor : (lim => (lim ? new JoinSponsorBook({ limits: lim, store, now, log }) : null))(sponsorJoinLimits(cfg)),
     limiter: limiter ??= new RateLimiter({ now }),
     /** fix-gw-highs: global buckets, dedupe and refusal counters of keeper A's public routes. */
     keeperGuard: new KeeperGuard({ limiter, now, log }),

@@ -1,0 +1,249 @@
+// item25-1-village (r0ze 2026-12-07 Q-I25-1-2 = b): the operator-paid FIRST village, key-free — the book's `kind:
+// 'village'` (the same daily caps as the Joins, once per wallet and per guest key EVER, per network per day, fail-closed
+// writes of both records), its config switch and resume check, the relay's first-village test (firstVillageOf) over a
+// stub chain, the devnet play info and the page's flag, routing and texts. No key is made, nothing is signed or sent.
+import { test, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { DEVNET_WORST, JoinSponsorBook, SPONSOR_VILLAGE_CODES, sponsorJoinConfigProblems, sponsorJoinLimits } from '../src/frontier/join-sponsor.mjs';
+import { checkFrontierConfig, loadFrontierConfig, validateRelayRecords } from '../src/frontier/config.mjs';
+import { firstVillageOf } from '../src/frontier/routes/relay.mjs';
+import { CITIZEN_RENT, HOLDING_RENT } from '../src/frontier/shapes.mjs';
+import { baseFee, rentAt } from '../client/src/frontier/fees.mjs';
+import { layoutOf } from '../client/src/frontier/codec.mjs';
+import { encode as base58 } from '../client/src/base58.mjs';
+import { FILE_TICKET_TAG, JOIN_TAG, PLACE_HOME_TAG } from '../client/src/frontier/shapes.mjs';
+import { createDevnetPlayAct } from '../src/frontier/devnet-play-act.mjs';
+import { devnetPlayOf } from '../../permutation-server/web/frontier/fdevnetplay.mjs';
+import { failureText } from '../../permutation-server/web/frontier/fi18n.mjs';
+import { setLang } from '../../permutation-server/web/lang.mjs';
+import { seasonAddresses } from '../../permutation-server/web/frontier/faddr.mjs';
+import { encode } from '../../permutation-server/web/sdk/base58.mjs';
+
+afterEach(() => setLang('ja'));
+
+const W1 = '11111111111111111111111111111112';
+const W2 = 'SysvarC1ock11111111111111111111111111111111';
+const G1 = 'Vote111111111111111111111111111111111111111';
+const T0 = Date.UTC(2026, 11, 7, 5, 0, 0);   // 14:00 JST
+
+function book({ limits = {}, now = () => T0, save, state = {} } = {}) {
+  const store = { state, save() { if (save) save(store); } };
+  const logs = [];
+  const lim = Object.freeze({ dailyCount: 3, dailyLamports: 100_000, perWallet: 1, perIp: 2, perGuest: 1, requireGuest: false, dayOffsetMinutes: 540, firstVillage: true, ...limits });
+  return { b: new JoinSponsorBook({ limits: lim, store, now, log: l => logs.push(l) }), store, logs };
+}
+const code = fn => { try { fn(); } catch (e) { return e.code; } return null; };
+
+test('a first village is one unit of the SAME daily count and lamports as the Joins', () => {
+  const { b, store } = book({ limits: { dailyCount: 2 } });
+  b.reserve({ wallet: W1, ip: '203.0.113.1', worstLamports: 10_000 }).commit();
+  const v = b.reserve({ kind: 'village', wallet: W1, ip: '203.0.113.1', worstLamports: 30_000 });
+  assert.equal(v.kind, 'village');
+  v.commit();
+  v.settle(25_000);
+  assert.equal(store.state.sponsorJoin.count, 2);
+  assert.equal(store.state.sponsorJoin.lamports, 35_000);
+  assert.equal(store.state.sponsorJoin.villages.count, 1);
+  assert.deepEqual(store.state.sponsorJoin.wallets, { [W1]: 1 }, 'the Join\'s per-wallet day count is not touched by the village');
+  const err = (() => { try { b.reserve({ kind: 'village', wallet: W2, ip: '203.0.113.2', worstLamports: 1 }); } catch (e) { return e; } })();
+  assert.equal(err.status, 429);
+  assert.equal(err.code, 'SponsorVillageDailyCount');
+  assert.equal(err.extra.retryAt, Date.UTC(2026, 11, 7, 15) / 1000);
+  assert.equal(code(() => b.reserve({ wallet: W2, ip: '203.0.113.2', worstLamports: 1 })), 'SponsorDailyCount', 'and the next Join by the same count');
+  const s = book({ limits: { dailyLamports: 40_000, dailyCount: 10 } }).b;
+  s.reserve({ wallet: W1, worstLamports: 15_000 }).commit();
+  assert.equal(code(() => s.reserve({ kind: 'village', wallet: W1, worstLamports: 30_000 })), 'SponsorVillageDailySol');
+  assert.ok(s.reserve({ kind: 'village', wallet: W1, worstLamports: 25_000 }));
+});
+
+test('once per wallet and once per guest key EVER (not per day); in-flight counts; release gives it back', () => {
+  let t = T0;
+  const { b, store } = book({ limits: { dailyCount: 50, dailyLamports: 10_000_000, perIp: 50 }, now: () => t });
+  const a = b.reserve({ kind: 'village', wallet: W1, guest: G1, worstLamports: 1 });
+  assert.equal(code(() => b.reserve({ kind: 'village', wallet: W1, worstLamports: 1 })), 'SponsorVillageUsed', 'one in flight holds the wallet');
+  assert.equal(code(() => b.reserve({ kind: 'village', wallet: W2, guest: G1, worstLamports: 1 })), 'SponsorVillageGuestUsed', 'and the guest key');
+  a.release();
+  const c = b.reserve({ kind: 'village', wallet: W1, guest: G1, worstLamports: 1 });
+  c.commit();
+  assert.deepEqual(store.state.sponsorVillageDone, { wallets: { [W1]: '2026-12-07' }, guests: { [G1]: '2026-12-07' } });
+  t += 3 * 86_400_000;
+  assert.equal(code(() => b.reserve({ kind: 'village', wallet: W1, worstLamports: 1 })), 'SponsorVillageUsed', 'days later: still used');
+  assert.equal(code(() => b.reserve({ kind: 'village', wallet: W2, guest: G1, worstLamports: 1 })), 'SponsorVillageGuestUsed');
+  assert.equal(store.state.sponsorJoin.day, '2026-12-10');
+  assert.equal(store.state.sponsorJoin.count, 0, 'the day ledger rolled over; the once-ever record did not');
+  // a Join of the same wallet is still its own (per day) limit
+  assert.ok(b.reserve({ wallet: W1, worstLamports: 1 }));
+});
+
+test('per network per day: the first villages\' own count beside the Joins\'', () => {
+  const { b } = book({ limits: { dailyCount: 50, dailyLamports: 10_000_000, perIp: 1 } });
+  b.reserve({ wallet: W1, ip: '198.51.100.1', worstLamports: 1 }).commit();
+  b.reserve({ kind: 'village', wallet: W1, ip: '198.51.100.1', worstLamports: 1 }).commit();
+  assert.equal(code(() => b.reserve({ kind: 'village', wallet: W2, ip: '198.51.100.1', worstLamports: 1 })), 'SponsorVillageIpLimit');
+  // IPv6: the /64 is one network
+  b.reserve({ kind: 'village', wallet: W2, ip: '2001:db8:1:2::5', worstLamports: 1 }).commit();
+  assert.equal(code(() => b.reserve({ kind: 'village', wallet: G1, ip: '2001:db8:1:2::9', worstLamports: 1 })), 'SponsorVillageIpLimit');
+});
+
+test('requireGuest refuses with the village\'s own code; a village without --sponsor-first-village is a programming error', () => {
+  assert.equal(code(() => book({ limits: { requireGuest: true } }).b.reserve({ kind: 'village', wallet: W1, worstLamports: 1 })), 'SponsorVillageGuestRequired');
+  assert.throws(() => book({ limits: { firstVillage: undefined } }).b.reserve({ kind: 'village', wallet: W1, worstLamports: 1 }), /not sponsored/);
+  assert.throws(() => book().b.reserve({ kind: 'outpost', wallet: W1, worstLamports: 1 }), /unknown sponsor kind/);
+});
+
+test('fail closed: a failed write restores the day ledger AND the once-ever record; nothing kept', () => {
+  let fail = false;
+  const { b, store } = book({ save: () => { if (fail) throw new Error('disk full'); } });
+  const t = b.reserve({ kind: 'village', wallet: W1, guest: G1, ip: '203.0.113.5', worstLamports: 9 });
+  fail = true;
+  assert.equal(code(() => t.commit()), 'SponsorVillageBookUnavailable');
+  assert.equal(store.state.sponsorJoin.count, 0);
+  assert.equal(store.state.sponsorJoin.villages.count, 0);
+  assert.deepEqual(store.state.sponsorVillageDone, { wallets: {}, guests: {} });
+  t.release();
+  fail = false;
+  assert.ok(b.reserve({ kind: 'village', wallet: W1, guest: G1, worstLamports: 9 }), 'the wallet still has its one sponsored village');
+});
+
+test('metrics and the public view: first villages counted, no addresses or keys', () => {
+  const { b, logs } = book();
+  b.reserve({ kind: 'village', wallet: W1, ip: '203.0.113.77', worstLamports: 10 }).settle?.(0);
+  const t = b.reserve({ kind: 'village', wallet: W2, ip: '203.0.113.78', worstLamports: 10 });
+  t.commit(); t.settle(8);
+  const s = b.snapshot();
+  assert.equal(s.used.villages, 1);
+  assert.equal(s.used.villageNetworks, 1);
+  assert.equal(s.used.villageWalletsEver, 1);
+  assert.equal(s.limits.firstVillage, true);
+  assert.doesNotMatch(JSON.stringify(s), /203\.0\.113|SysvarC1ock/);
+  assert.deepEqual(b.publicView().firstVillage, { on: true, available: true });
+  assert.ok(logs.some(l => /^f\/relay first village sponsored \(wallet Sysv…1111;/.test(l)));
+  assert.ok(logs.every(l => !l.includes('203.0.113')));
+  assert.equal(book({ limits: { firstVillage: undefined } }).b.publicView().firstVillage, undefined, 'absent when off (the #554 view unchanged)');
+});
+
+test('config: --sponsor-first-village (or FRONTIER_SPONSOR_FIRST_VILLAGE=1) needs --sponsor-join; limits carry it only when on', () => {
+  const PIN = ['--program', W1, '--season', '7'];
+  assert.equal(loadFrontierConfig([...PIN, '--sponsor-join'], {}).sponsorFirstVillage, false);
+  assert.equal(loadFrontierConfig([...PIN, '--sponsor-join', '--sponsor-first-village'], {}).sponsorFirstVillage, true);
+  assert.equal(loadFrontierConfig(PIN, { FRONTIER_SPONSOR_JOIN: '1', FRONTIER_SPONSOR_FIRST_VILLAGE: '1' }).sponsorFirstVillage, true);
+  assert.throws(() => loadFrontierConfig([...PIN, '--sponsor-first-village'], {}), /--sponsor-first-village needs --sponsor-join/);
+  assert.ok(sponsorJoinConfigProblems({ cluster: 'devnet', sponsorJoin: false, sponsorFirstVillage: true }).some(p => /needs --sponsor-join/.test(p)));
+  assert.ok(checkFrontierConfig({ ...loadFrontierConfig(PIN, {}), sponsorFirstVillage: true }).some(p => /--sponsor-first-village needs --sponsor-join/.test(p)));
+  assert.deepEqual(sponsorJoinConfigProblems({ cluster: 'devnet', sponsorJoin: true, sponsorFirstVillage: true, sponsorJoinDailyCount: 60, sponsorJoinDailySol: 0.41 }), []);
+  assert.equal(sponsorJoinLimits({ cluster: 'localnet', sponsorJoin: true, sponsorFirstVillage: true }).firstVillage, true);
+  assert.equal('firstVillage' in sponsorJoinLimits({ cluster: 'localnet', sponsorJoin: true }), false);
+});
+
+test('resume: the day\'s first villages and the once-ever record are checked; a broken one refuses resume', () => {
+  const ok = { quota: {}, invitesUsed: {}, relayPending: {}, sponsorJoin: { day: '2026-12-07', count: 2, lamports: 5, wallets: {}, ips: {}, guests: {}, villages: { count: 1, ips: { '0123456789abcdef': 1 } } },
+    sponsorVillageDone: { wallets: { [W1]: '2026-12-07' }, guests: {} } };
+  const v = s => { try { validateRelayRecords(s); return null; } catch (e) { return e.message; } };
+  assert.equal(v(ok), null);
+  for (const bad of [
+    { ...ok, sponsorJoin: { ...ok.sponsorJoin, villages: { count: -1, ips: {} } } },
+    { ...ok, sponsorJoin: { ...ok.sponsorJoin, villages: { count: 1, ips: { x: 0 } } } },
+    { ...ok, sponsorVillageDone: { wallets: { [W1]: 'yesterday' }, guests: {} } },
+    { ...ok, sponsorVillageDone: { wallets: {} } },
+    { ...ok, sponsorVillageDone: [] },
+  ]) assert.match(v(bad) ?? '', /sponsored/);
+});
+
+test('firstVillageOf: PlaceHome / FileTicket of this wallet\'s canonical Citizen holding no village; anything else → null', async () => {
+  const wallet = new Uint8Array(32).fill(7), w58 = base58(wallet), cit = `CIT:${w58}`;
+  const ctxOf = (c, firstVillage = true) => ({ joinSponsor: { limits: { firstVillage } }, addresses: { citizen: k => `CIT:${k}` }, chain: { citizen: async a => (a === cit ? c : null) } });
+  const C = { WALLET: wallet, HOLDINGS_N: 0, TICKET_ESCROW: 0n };
+  const shape = (tag, extra = {}) => ({ tag, accounts: { citizen: cit }, ...extra });
+  assert.deepEqual(await firstVillageOf(ctxOf(C), shape(PLACE_HOME_TAG)), { citizen: C, wallet: w58 });
+  assert.equal((await firstVillageOf(ctxOf(C), shape(FILE_TICKET_TAG))).wallet, w58);
+  assert.equal(await firstVillageOf(ctxOf({ ...C, HOLDINGS_N: 1 }), shape(PLACE_HOME_TAG)), null, 'a later village');
+  assert.equal(await firstVillageOf(ctxOf(C, false), shape(PLACE_HOME_TAG)), null, 'not sponsored');
+  assert.equal(await firstVillageOf({ ...ctxOf(C), joinSponsor: null }, shape(PLACE_HOME_TAG)), null, 'no book');
+  assert.equal(await firstVillageOf(ctxOf(C), shape(JOIN_TAG)), null);
+  assert.equal(await firstVillageOf(ctxOf(C), shape(PLACE_HOME_TAG, { wrapper: 'ResidentAct' })), null, 'an NFT resident\'s keeps the ordinary path');
+  assert.equal(await firstVillageOf(ctxOf({ ...C, WALLET: new Uint8Array(32).fill(8) }), shape(PLACE_HOME_TAG)), null, 'not the canonical Citizen of its wallet');
+  assert.equal(await firstVillageOf({ ...ctxOf(C), chain: { citizen: async () => { throw new Error('rpc down'); } } }, shape(PLACE_HOME_TAG)), null);
+});
+
+test('the proposed cap\'s figures: the devnet worst case of a Join, a first village and one onboarding', () => {
+  const at = (n, rate) => rentAt(layoutOf(n).size, rate);
+  // devnet today (5,080 a byte, SIMD-0437-2) = the model rate
+  assert.equal(DEVNET_WORST.join, Number(baseFee(2) + CITIZEN_RENT));
+  assert.equal(DEVNET_WORST.village, Number(baseFee(2) + HOLDING_RENT));
+  assert.equal(DEVNET_WORST.join, Number(baseFee(2) + at('Citizen', 5_080)));
+  assert.equal(DEVNET_WORST.onboarding, DEVNET_WORST.join + DEVNET_WORST.village);
+  // the old 6,960 (if SIMD-0438 activates)
+  assert.equal(DEVNET_WORST.at6960.join, Number(baseFee(2) + at('Citizen', 6_960)));
+  assert.equal(DEVNET_WORST.at6960.village, Number(baseFee(2) + at('Holding', 6_960)));
+  assert.equal(DEVNET_WORST.at6960.onboarding, DEVNET_WORST.at6960.join + DEVNET_WORST.at6960.village);
+  // 30 onboardings a day (the 30 players of #554's cap) = 0.293208 SOL → the proposed 0.3 SOL and 60 transactions;
+  // #554's 0.1 SOL holds 30 Joins (0.0783288) but only 10 onboardings
+  assert.equal(30 * DEVNET_WORST.onboarding, 293_208_000);
+  assert.ok(30 * DEVNET_WORST.onboarding <= 0.3e9 && 31 * DEVNET_WORST.onboarding > 0.3e9);
+  assert.equal(Math.floor(0.1e9 / DEVNET_WORST.onboarding), 10);
+  assert.equal(Math.floor(0.3e9 / DEVNET_WORST.at6960.onboarding), 22, 'at 6,960 the same cap stops after 22: the cap holds, fewer players');
+  assert.deepEqual(sponsorJoinConfigProblems({ cluster: 'devnet', sponsorJoin: true, sponsorFirstVillage: true, sponsorJoinDailyCount: 60, sponsorJoinDailySol: 0.3 }), []);
+});
+
+// ---- the page side
+const PROGRAM = encode(new Uint8Array(32).fill(0x61)), SEASON_ID = '1', A = seasonAddresses(PROGRAM, SEASON_ID);
+const HASH = 'c3'.repeat(32), ORIGIN = 'http://127.0.0.1:41705';
+const cfg = { cluster: 'devnet', rpc: 'https://rpc.devnet.example', programId: PROGRAM, seasonId: SEASON_ID, devnetPlay: true, devnetPlayRulesetHash: HASH };
+const noRpc = async () => { throw new Error('no RPC in this test'); };
+const pinned = { origin: ORIGIN, programId: PROGRAM, season: A.season, seasonId: SEASON_ID, rulesetHash: HASH };
+
+test('the page reads sponsoredVillage from the gateway info: only with the sponsored Join and --sponsor-first-village', () => {
+  const info = c => createDevnetPlayAct({ cfg: { ...cfg, ...c }, rpc: noRpc }).info();
+  assert.equal(devnetPlayOf(info({}), pinned).sponsoredVillage, false);
+  assert.equal(devnetPlayOf(info({ sponsorJoin: true }), pinned).sponsoredVillage, false);
+  assert.equal(devnetPlayOf(info({ sponsorFirstVillage: true }), pinned).sponsoredVillage, false);
+  const on = devnetPlayOf(info({ sponsorJoin: true, sponsorFirstVillage: true }), pinned);
+  assert.equal(on.sponsoredVillage, true);
+  assert.equal(on.sponsoredJoin, true);
+  const { first_village: _fv, ...older } = info({ sponsorJoin: true, sponsorFirstVillage: true });
+  assert.equal(devnetPlayOf(older, pinned).sponsoredVillage, false, 'a gateway from before this change: wallet-paid village');
+  assert.equal(devnetPlayOf({ ...older, first_village: { sponsored: 1 } }, pinned).sponsoredVillage, false);
+  assert.equal(devnetPlayOf({ ...older, join: { sponsored: false }, first_village: { sponsored: true } }, pinned).sponsoredVillage, false, 'never without the sponsored Join');
+});
+
+test('every refusal of the first village has its own Japanese and English text; only "already used" offers the wallet-paid press', () => {
+  const used = ['SponsorVillageUsed', 'SponsorVillageGuestUsed'];
+  for (const c of SPONSOR_VILLAGE_CODES) {
+    setLang('ja');
+    const ja = failureText({ code: c, httpStatus: 429 });
+    assert.doesNotMatch(ja, /不明なエラー|今日送れる操作/, c);
+    assert.equal(/もう一度押すと、ウォレットから/.test(ja), used.includes(c), c);
+    setLang('en');
+    const en = failureText({ code: c, httpStatus: 429 });
+    assert.doesNotMatch(en, /[ぁ-んァ-ン一-龥]/, `${c}: English text has no Japanese left`);
+    assert.equal(/Press again to place your village with your wallet paying/.test(en), used.includes(c), c);
+    assert.notEqual(en, ja);
+  }
+  // (r0ze Q-I25-1-5 a: at a cap the page stops and says when it resets)
+  setLang('en');
+  assert.match(failureText({ code: 'SponsorVillageDailyCount' }), /midnight/);
+});
+
+test('controller: the first village takes the relay only when sponsored, signed by the wallet, noted as relay-sent; "already used" turns the next press wallet-paid', () => {
+  const src = readFileSync(new URL('../../permutation-server/web/frontier/controller.mjs', import.meta.url), 'utf8');
+  const via = src.slice(src.indexOf('function firstVillageVia() {'), src.indexOf('/** The relay\'s answer that this wallet\'s (or device\'s) one operator-paid first village is used'));
+  assert.ok(via.length > 0 && via.length < 1_000);
+  assert.match(via, /devnetPlay\?\.sponsoredVillage !== true/);
+  assert.match(via, /localPlay \|\|/, 'never in local play');
+  assert.match(via, /FS\.holdings\?\.length/, 'only while the wallet holds no village');
+  assert.match(via, /sponsorVillageRefused\.has\(FS\.wallet\.address\)/);
+  assert.match(via, /return \{ via: 'relay', signer: 'wallet', actor: FS\.wallet\.address \};/);
+  // only "already used" turns this wallet's next press wallet-paid; a cap stops (r0ze Q-I25-1-5 a)
+  const list = src.slice(src.indexOf('export const SPONSOR_VILLAGE_REFUSALS'), src.indexOf('function firstVillageVia() {'));
+  for (const c of SPONSOR_VILLAGE_CODES) assert.equal(list.includes(`'${c}'`), ['SponsorVillageUsed', 'SponsorVillageGuestUsed'].includes(c), c);
+  // PlaceHome and both FileTicket sends ask firstVillageVia and note the route
+  assert.equal((src.match(/const fv = firstVillageVia\(\);/g) ?? []).length, 3);
+  assert.match(src, /pending: \{ kind: 'PlaceHome', signature: r\.signature, \.\.\.\(fv \? \{ via: 'relay' \}/);
+  assert.match(src, /pending: \{ kind: 'FileTicket', signature: r\.signature, \.\.\.\(fv \? \{ via: 'relay' \}/);
+  assert.equal((src.match(/if \(fv && !(placed|filed|out)\?\.ok\) noteVillageRefusal\((placed|filed|out)\);/g) ?? []).length, 3);
+  // a relay-sent rim request is followed by the ordinary tracker until its ticket shows
+  assert.match(src, /if \(saved\.pending\.kind === 'FileTicket'\) \{\n\s+if \(tracked\.ok && !ticketShown\(\)/);
+  const card = readFileSync(new URL('../../permutation-server/web/frontier/screens/join.mjs', import.meta.url), 'utf8');
+  assert.match(card, /FS\.devnetPlay\?\.sponsoredVillage === true \? L`devnet では、参加と最初の村の手数料と家賃は運営が立て替えます/);
+});
