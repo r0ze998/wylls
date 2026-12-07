@@ -287,7 +287,7 @@ export default {
   "同じネットワークからの今日の手数料なしの操作が上限に達しました。": "Fee-paid actions from this network have reached today's limit.",
   "この命令の手数料は運営が立て替えません。ウォレットで払って送ってください。": "The operator does not pay the fee of this command. Send it paid by your wallet.",
   "この命令は新しい記録の家賃がかかるため、運営は立て替えません。ウォレットで払って送ってください。": "This command creates a record that needs rent, so the operator does not pay for it. Send it paid by your wallet.",
-  "手数料を払う運営の口座が正しくありません。ページを読み直してから、もう一度押してください。": "The operator's fee payer in this transaction is not valid. Reload the page and press again.",
+  "この取引の手数料の払い手が、運営のものではありません。ページを読み直してから、もう一度押してください。": "The operator's fee payer in this transaction is not valid. Reload the page and press again.",
   "この端末の鍵は、いまこの住民の操作の鍵ではありません（別の端末で設定した可能性があります）。この端末で遊ぶには、ウォレットで鍵を設定し直してください。": "This device's key is not this resident's action key now (another device may have set it). To play on this device, set the key again with your wallet.",
   "この端末の操作の鍵は期限が切れました。ウォレットで鍵を設定し直してください。": "This device's action key has expired. Set it again with your wallet.",
   "運営の記録が書けなかったため、操作を送りませんでした。少し待ってからもう一度押してください。": "The operator could not record the fee-paid action, so nothing was sent. Wait a moment and press again.",
