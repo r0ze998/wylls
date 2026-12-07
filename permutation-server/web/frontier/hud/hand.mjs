@@ -38,7 +38,7 @@ import { directionOf } from '../screens/explore.mjs';
 import { ring } from '../screens/parts.mjs';
 import { icon, RESOURCE_ICON } from './icons.mjs';
 import { tileName, provinceName } from './place.mjs';
-import { plotsOn, plotPickCard } from './plots.mjs';
+import { plotsOn, plotPickCard, plotBestShort, plotBestLine, plotNoTile } from './plots.mjs';
 import { grownSince, trainCost, maxTrain, shortOf, HOST_TROOPS, WORKED_RADIUS, UNIT_STATS } from './rulebook.mjs';
 import { costChips, costWords, shortWords, took, unitGood, unitStrength, whyText, exploreResultTurn, exploreResultLine } from './orderparts.mjs';
 import * as proto from './proto.mjs';
@@ -341,8 +341,10 @@ const popHead = (title, sub = '') => html`<div class="pop-head"><strong class="p
   <button type="button" class="hand-tool pop-x" data-act="hand-pop" data-pop="" aria-label="${L`閉じる`}">${icon('close')}</button></div>`;
 
 /** The build fan: the six buildings and the walls, each with the next copy's real cost, what it adds and how long it takes; one tap orders. */
-function buildFan(model) {
+function buildFan(model, FS = null) {
   const { m, tier } = model;
+  // (bld-impl-3, owner Q-BLD3-1 (a): in a world with buildings on tiles each building's token says its best tile)
+  const plots = FS && plotsOn(FS);
   const blockedAll = m.blocks.Build[0] ?? null;
   const freeIn = m.queue.length >= m.slots ? Math.min(...m.queue.map(q => q.doneIn)) : 0;
   const tok = o => {
@@ -353,12 +355,13 @@ function buildFan(model) {
     const own = code === 'QueueFull' ? null : why;
     const gives = o.kind === 'walls' ? L`守り +100` : L`${RESOURCES[o.resource]} +${fmtNum(o.perHour)}/時`;
     return html`<button type="button" class="fan-tok${why ? ' off' : ''}${o.short.length ? ' short' : ''}" data-act="build" data-item="${o.item}" ${raw(why ? 'aria-disabled="true"' : '')}
-      aria-label="${L`${name}を建てる：${gives}、${took(o.secs)}、${costWords(o.cost)}`}${why ? ` — ${why}` : ''}">
+      aria-label="${L`${name}を建てる：${gives}、${took(o.secs)}、${costWords(o.cost)}`}${plots && o.kind === 'building' ? L`。${plotBestLine(FS, o.item)}` : ''}${why ? ` — ${why}` : ''}">
       <span class="fan-coin">${icon(o.kind === 'walls' ? 'wall' : RESOURCE_ICON[o.resource] ?? 'crate', `res-c-${o.resource}`)}</span>
       <strong class="fan-name">${name}${o.kind === 'building' && o.n > 1 ? html`<span class="fan-nth">${L`${fmtNum(o.n)}つ目`}</span>` : ''}</strong>
       <span class="fan-yield">${gives}</span>
       <span class="fan-cost">${costChips(o.cost, m.have)}</span>
       <span class="fan-time">${icon('hourglass')}${took(o.secs)}</span>
+      ${plots && o.kind === 'building' ? html`<span class="fan-plot${plotNoTile(FS, o.item) ? ' fan-plot-none' : ''}" title="${plotBestLine(FS, o.item)}">${plotBestShort(FS, o.item)}</span>` : ''}
       ${own ? html`<span class="fan-why">${own}</span>` : ''}</button>`;
   };
   const full = (blockedAll ?? (m.queue.length >= m.slots ? 'QueueFull' : null)) === 'QueueFull' ? whyText('QueueFull', { tier, freeIn }) : null;
@@ -528,7 +531,7 @@ export function renderPop(FS, model) {
   if (model.pop === OUTBOUND_POP && model.kind === 'host') return outboundPop(FS, model);
   if (model.kind === 'village') {
     // (buildings on tiles, walletless demo: while a tile is picked for a building the card lists the lit tiles — hud/plots.mjs)
-    if (model.pop === 'build') return FS?.buildPick && plotsOn(FS) ? plotPickCard(FS) : buildFan(model);
+    if (model.pop === 'build') return FS?.buildPick && plotsOn(FS) ? plotPickCard(FS) : buildFan(model, FS);
     if (model.pop === 'train') return trainPop(FS, model);
     if (model.pop === 'muster') return musterPop(FS, model);
     if (model.pop === 'promote') return promotePop(FS, model);
