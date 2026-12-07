@@ -170,6 +170,8 @@ async function view({ lang, w, h, phone, when, open: drawerOpen }) {
     }
     await show(x.p, viewOf(G.after[0], P));
     let c = await read(x.p);
+    // #587: the economy completion banner holds the result screen (bell wait ≤ 3 s + 2.6 s moment) — poll up to 10 s.
+    for (let i = 0; !c.result && i < 40; i++) { await new Promise(r => setTimeout(r, 250)); c = await read(x.p); }
     check(!!c.result, `${tag}: the result screen (${c.result})`);
     if (when === 'before') judged(c, `${tag} at the result, behind the result screen`, t, phone);
     await x.p.click('#demo-result [data-dr="look"]');
