@@ -64,6 +64,7 @@ test('the judge\'s own posted reach counts: rivals judged at 145 → count only'
   assert.ok(raceLine(raceModel(judged), TEXT.en).endsWith('You: science 3/3'));
 });
 
-test('science only (the seeded search found no other path)', () => {
-  assert.deepEqual([...(H.LATE_PATHS ?? [])], ['science']);
+test('LATE_PATHS: every path since fix-lp65 (owner Q-LP65-1 (a): a rival\'s earlier reach on ANY path; see fix-lp65 test)', () => {
+  assert.ok(H.LATE_PATHS.has('science'));
+  assert.equal(H.LATE_PATHS.size, 5);
 });

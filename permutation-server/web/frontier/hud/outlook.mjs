@@ -23,6 +23,7 @@ import { waitOf } from './keephand.mjs';
 import { holdingModel } from '../screens/holding.mjs';
 import { hostRows } from '../screens/host.mjs';
 import { demoEnded } from '../onboarding.mjs';
+import { plotNoTile } from './plots.mjs';
 
 /** The next host the outlook counts toward (the castle step's new host: hud/guide.mjs CASTLE_NEW_HOST). */
 export const NEXT_TROOPS = 200;
@@ -47,7 +48,7 @@ const secsTo = (have, perHour, need) => (have >= need ? 0 : perHour > 0 ? Math.c
  * building (affordable now, a free slot) gets there sooner, else null. `m`: holdingModel's `{have, stores, offers}`. Pure.
  */
 export function troopOutlook(m, { unit = 0, n = NEXT_TROOPS, programVersion = 1 } = {}) {
-  const cost = trainCost(unit, n, programVersion);
+  const cost = trainCost(unit, n, programVersion, m?.techs ?? 0);
   if (!m || !cost) return null;
   const rate = r => Number(m.stores?.[r]?.perHour ?? 0);
   const parts = cost.map((need, r) => ({ r, have: Number(m.have?.[r] ?? 0), need })).filter(x => x.need > 0).map(x => ({ ...x, secs: secsTo(x.have, rate(x.r), x.need) }));
@@ -82,9 +83,10 @@ export function idleStores(m, out = null) {
  * the `idle` stores (Q-LP45-2 (a)) —, `caravan` (the goal digest), and `train` `{unit, n}` while food is idle and the next
  * troops (`out`, troopOutlook) can be trained now: what food buys in the demo, a guard against a rival's castle win. Pure.
  */
-export function idleUses(m, digest = null, { idle = [], out = null } = {}) {
+export function idleUses(m, digest = null, { idle = [], out = null, noTile = () => false } = {}) {
   const food = idle.some(s => s.r === 0);
-  const items = USE_ITEMS.filter(i => !(food && i === FARM)).filter(i => { const o = (m?.offers ?? []).find(x => x.item === i); return o && !(o.short ?? []).length && !(o.blocks ?? []).includes('AboveCap'); });
+  // (fix-lp66b, owner Q-LP66-1 (a): `noTile(item)` — buildings on tiles, no free tile for it: not offered)
+  const items = USE_ITEMS.filter(i => !(food && i === FARM)).filter(i => !noTile(i)).filter(i => { const o = (m?.offers ?? []).find(x => x.item === i); return o && !(o.short ?? []).length && !(o.blocks ?? []).includes('AboveCap'); });
   const train = food && out && out.secs === 0 ? { unit: out.unit, n: out.n } : null;
   return { items, caravan: !!digest?.economy?.caravan, train };
 }
@@ -156,11 +158,14 @@ export function demoOutlook(FS, { ready = false } = {}) {
   //  own next host was below the fold of the raised sheet)
   if (sciItem && !rows.length) out.push(sciItem);
   const unit = rows[0]?.unit ?? 0;
-  const t = troopOutlook(m, { unit, programVersion: Number(FS.season?.programVersion ?? 1) });
+  // (fix-lp66b, owner Q-LP66-1 (a): a building with no free tile is not offered — "Another Farm …" / "Build: Library")
+  const noTile = i => plotNoTile(FS, i);
+  const t0 = troopOutlook(m, { unit, programVersion: Number(FS.season?.programVersion ?? 1) });
+  const t = t0?.lever && noTile(t0.lever.item) ? { ...t0, lever: null } : t0;
   if (t && !ready) out.push({ kind: 'troops', ...t, turn: t.secs === null ? null : turnAt(FS, t.secs), leverTurn: t.lever ? turnAt(FS, t.lever.secs) : null });
   if (sciItem && rows.length) out.push(sciItem);
   const idle = idleStores(m, t);
-  if (idle.length) { const u = idleUses(m, digest, { idle, out: t }); if (u.items.length || u.caravan || u.train) out.push({ kind: 'idle', idle, ...u }); }
+  if (idle.length) { const u = idleUses(m, digest, { idle, out: t, noTile }); if (u.items.length || u.caravan || u.train) out.push({ kind: 'idle', idle, ...u }); }
   return out;
 }
 
