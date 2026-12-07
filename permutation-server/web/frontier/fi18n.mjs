@@ -23,7 +23,7 @@ export const factionName = f => (f === 6 ? L`中立` : CIV_NAMES[['Aster', 'Bore
 export const RESOURCES = lazyTable({
   Food: () => L`食料`, Wood: () => L`木材`, Stone: () => L`石材`, Ore: () => L`鉱石`,
   // S1: the Horses slot holds arms (fs1.mjs).
-  Horses: () => (s1On() ? L`兵器` : L`馬`), Gold: () => L`金`, Science: () => L`学術`, Influence: () => L`影響力`,
+  Horses: () => (s1On() ? L`兵器` : L`馬`), Gold: () => L`金`, Science: () => L`科学`, Influence: () => L`影響力`,
 });
 export { RESOURCE_ORDER };
 
