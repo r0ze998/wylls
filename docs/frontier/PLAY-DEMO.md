@@ -4,7 +4,7 @@ The demo is one web page: **https://r0ze998.github.io/wylls/**. It needs no wall
 is sent to a chain or a server. You play a small sample world that runs in your browser, on the real Wylls page.
 Japanese: [PLAY-DEMO.ja.md](PLAY-DEMO.ja.md). How the demo is built and hosted: [permutation-gateway/demo/README.md](../../permutation-gateway/demo/README.md).
 
-Matches main as of 2026-12-04 (through #476: #389, #392, #421, #426, #429, #432, #433, #436, #440, #444, #446, #448, #450, #454, #455, #458, #462, #463, #465, #466, #469, #476 are in; section 7a describes the keys, the goal card's and the drawer's keyboard focus and the result screen's (#458, #460, #462, #466, #469)). Every number below is read from the code:
+Matches main as of 2026-12-07 (through #536: #389, #392, #421, #426, #429, #432, #433, #436, #440, #444, #446, #448, #450, #454, #455, #458, #462, #463, #465, #466, #469, #476, then #480, #484, #485, #488, #489, #492, #493, #496, #500, #502, #504, #508, #511, #513, #515, #517, #525, #526, #531, #532, #536, #544 are in; section 7a describes the keys, the goal card's and the drawer's keyboard focus and the result screen's (#458, #460, #462, #466, #469)). Every number below is read from the code:
 
 - `DEMO_GOAL` in `permutation-gateway/screens/demogoal.mjs` (the flag castles);
 - `WIN_PATHS` / `NATION_PATHS` / `firstWin` in `permutation-gateway/screens/demowin.mjs` (any one path, the tie rule);
@@ -79,7 +79,7 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   (reports/fix-429.md). It is named with its share only, and only when no rival has a timed path: "Closest rival: Fjordal
   (great work 47%)" (recs-lp48, owner Q-LP48-2 (a), #427's own fallback words; it said "Fjordal leads", which read as
   "ahead of you"). Every rival named without a turn count begins "Closest rival:" and not "Race:" — a great work, castles
-  still short of 3 captured ("Closest rival: Dunmar (flag castles 1/3 held long)"), the council. Castles (owner Q-LP48-1 (a)): while a countdown is shown the count is the castles held, the warning's
+  still short of 3 captured ("Closest rival: Dunmar (flag castles 1/3 held long)"), the council. One exception: a rival one capture short of its 3 castles (2/3 captured), while no rival has a timed path within 20 turns, is named with the rule's own number and no guessed turn — "Race: Ember (captured 2/3 flag castles) — one more, then 20 turns" (owner Q-LP51-1 (a), Q-LP51-1R (a), fix-lp51r). Castles (owner Q-LP48-1 (a)): while a countdown is shown the count is the castles held, the warning's
   own words — "Race: Cinder (holds 3/3 flag castles) — about 17 turns to win", yours "You: hold 3/3 flag castles, about
   11 turns"; otherwise the castles held long, labelled so: "flag castles 1/3 held long". The world council (merge of #392
   into this line, verify-pr392c) gives exact facts only and never a turn estimate. A rival chosen once (one council from winning) reads "Race: Aster
@@ -87,7 +87,7 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   streak yet "Closest rival: Aster (council 0/2, 3 votes (3 needed), next council turn 113)" — councils in a row, the
   nations voting for it now, the next council's turn ("… by the council of turn 113 (being counted)" / "the council of
   turn 113 is being counted" for the turn or so before that council's choice is in the record). A rival chosen once that holds
-  enough votes ranks by that council's turn; with fewer votes it ranks by how far along it is. Rivals are ranked by the turn the judge would post (fix-loop52, loop-play52 nit-2: a rival's science that is learned this very turn read "about 1 turn" until its turn's orders, tied a council or castle reach of the next turn and lost the tie for ~4 s; and a castle reach of this turn outranked a science win the judge had already given the turn before). When a fixed turn (a castle reach, a council, the marker's hold) and a rival's science estimate are within 2 turns of each other, the estimate is named first — it may come sooner; nations on the same path at the same count and turns win together and are named together: "Race: Borealis + Ember (science 2/3) — about 27 turns to win" (owner Q-LP50-1 (a), recs-race; loop-play50 game d named Cinder's council turn 153 for 26 turns while Borealis and Ember won by science at 151). A path that is already reached and only waits for the result reads "Race: Cinder (holds 3/3 flag
+  enough votes ranks by that council's turn; with fewer votes it ranks by how far along it is. Rivals are ranked by the turn the judge would post (fix-loop52, loop-play52 nit-2: a rival's science that is learned this very turn read "about 1 turn" until its turn's orders, tied a council or castle reach of the next turn and lost the tie for ~4 s; and a castle reach of this turn outranked a science win the judge had already given the turn before). When a fixed turn (a castle reach, a council, the marker's hold) and a rival's science estimate are within 2 turns of each other, the estimate is named first — it may come sooner; nations on the same path at the same count and turns win together and are named together: "Race: Borealis + Ember (science 2/3) — about 27 turns to win" (nations named together take "they / their / them" in the English page's lines: "Race: Borealis + Ember (science 3/3) — their win is being confirmed", the chronicle's "Borealis + Ember won: they learned 3 techs first." — fix-en-their, #536; one nation keeps "it / its") (owner Q-LP50-1 (a), recs-race; loop-play50 game d named Cinder's council turn 153 for 26 turns while Borealis and Ember won by science at 151). A path that is already reached and only waits for the result reads "Race: Cinder (holds 3/3 flag
   castles) — its win is being confirmed". Once your own win is reached ("You: science 3/3, being confirmed") a rival is still
   named only if it reached its own win too, and its castles or its science only if they reached on the same turn as
   yours or before (the judge takes the earliest turn; a same turn ties) — fix-loop49, loop-play49 BREAK-3: your 3rd tech
@@ -523,7 +523,7 @@ claims. The header shows "Marker N/65" (your own hold).
   in the marker's district"; the demo has one village a player, so a host that holds the tile stands for it.)
 - **Where.** The marker is the rim tile whose walk from your village is nearest **24 steps** (one long march; a march
   is at most 32), whatever nation you play; among such tiles, the one whose distances from the nations differ least
-  (the design's rule for a map with no centre). A long march tires a host for some 60 turns, so the marker is never
+  (the design's rule for a map with no centre). After a march a host cannot march again for about 28 turns (§3), so the marker is never
   two marches away from your village. The card says how far it is ("The marker is N steps from your village: one long
   march."); while you compose a march, **"March here: the marker"** sends the host onto it (when a rival holds it,
   "March here: take the marker from …"; while you hold it, "March here: reinforce the marker").
@@ -778,7 +778,7 @@ r0ze Q-LP66-2 (a)); the claim's cost preview names the tile.
 ## 5a. Buildings on tiles (bld-impl-1, bld-impl-2)
 
 Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) stands **on a map tile you choose**
-(owner r0ze 2026-12-05; design: docs/frontier/BUILDINGS-ON-TILES.md in draft PR #505).
+(owner r0ze 2026-12-05; design: [BUILDINGS-ON-TILES.md](BUILDINGS-ON-TILES.md), merged with #505).
 
 - **Choose a building, then a tile.** Press a building on the build card (or the bar's Build fan). The map lights the tiles
   it may stand on in wheat gold, and the card lists them, best first ("North-east of the village · Grassland · Food +15").
@@ -880,6 +880,8 @@ changes (`demo/src/bgmhud.mjs`):
 | you are fighting: a clash of yours on a flag castle's tile | `castle_siege` |
 | you are fighting: a clash of yours anywhere else | `war` |
 | a caravan of yours is on the road to your great work | `caravan_trade` |
+| your nation holds the unexplored marker | `exploration` |
+| the world council chose your nation at its last meeting, your aid caravan is on the road, or you acted at the council in the last 5 turns (a vote, bought votes, a truce) | `diplomacy` |
 | you lead in science (you know at least one tech and no nation knows more), or you contributed science in the last 5 turns | `research` |
 | otherwise | `map_peace` |
 | the result: once | `victory` or `defeat` |
@@ -961,14 +963,14 @@ changes (`demo/src/bgmhud.mjs`):
   resource bump, the card's warning flash, a visiting traveler's bob), as the system's "reduce motion" setting does
   (Q-A11Y-5).
 
-Code: `permutation-server/web/frontier/app.mjs:5134`–`5138` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
-`app.mjs:3885` (the number in the tooltip), `app.mjs:5114`–`5133` (Escape), `app.mjs:3194`–`3199` (the speaker's name),
-`app.mjs:4243` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3469`
-(`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:810` (`syncMotionClass`) and `frontier.css:878`,
+Code: `permutation-server/web/frontier/app.mjs:5200`–`5204` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
+`app.mjs:3940` (the number in the tooltip), `app.mjs:5180`–`5199` (Escape), `app.mjs:3248`–`3253` (the speaker's name),
+`app.mjs:4300` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3524`
+(`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:812` (`syncMotionClass`) and `frontier.css:878`,
 `permutation-gateway/demo/src/goalhud.mjs:2441`–`2516` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
 `goalhud.mjs:2561` (`revealInCard`), `goalhud.mjs:2603` (`resultClosedFocus`), `goalhud.mjs:2609` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:214` (`uprightFence`),
-`permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:944`–`953` (the drawer
+`permutation-server/web/frontier/hud/kbfocus.mjs:89`–`138` (`landFocus` / `nameRest`), `app.mjs:946`–`955` (the drawer
 write that calls them).
 
 ## 8. Saving, Start over, Play again (#308)

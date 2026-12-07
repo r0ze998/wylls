@@ -255,7 +255,7 @@ marker and the world council (`demodiplo.mjs`). Their rules are in `docs/frontie
   only captured castles (never your own nation's), each from when it was taken, a capture resets that castle's timer.
   Need = half of the 6 castles (the real `needOf`) = half of the 5 rivals' rounded up.
 - **Lose**: another nation meets the same rule first, or wins by one of the other four paths first (a same-turn tie is your win).
-- **The AI**: 28 turns of grace after your village, then a wave every 10 turns (100 troops ×1.12 a wave); after the first wave at or after turn 120
+- **The AI**: 28 turns of grace after your village, then a wave every 10 turns (100 troops ×1.12 a wave; Borealis's whole wave schedule runs 1 turn later, `waveDelay`, Q-RI21-1 (d)); after the first wave at or after turn 120
   (`lateWave`: the wave of turn 128; Q-DGP-1 (c): the AI only, so that every game ends) a wave every 5 turns (133, 138, …), ×1.2 a wave (capped at 30,000), a wave host
   left at home marches again with the next wave, and the other AI nations no longer take their castles back from the
   leader (the card says "The rival waves now come every 5 turns…"). The rival leader (two nations along from yours)
@@ -329,12 +329,12 @@ The focus helpers, by who holds the keyboard (top of the stacking order first):
   disabled: the focus waits on the card, `tabindex="-1"`, and goes back when the control is enabled).
 
 The page's own keys (`.` `,` hosts, `]` `[` holdings, `1`–`4` the map views, Escape) are in
-`permutation-server/web/frontier/app.mjs` (the document `keydown` listener, about line 5060).
+`permutation-server/web/frontier/app.mjs` (the document `keydown` listener, about line 5180).
 
 Tests:
 
 - `permutation-gateway/test/web-frontier-recs-a11y.test.mjs` (8 tests: Q-A11Y-2 … 5, Q-LP56-1, Q-LP54-1; reviewed, key-free in CI).
-- `permutation-gateway/test/web-frontier-a11y-audit.test.mjs` (11 tests: A11Y-1 … A11Y-8 and fix-458) and
+- `permutation-gateway/test/web-frontier-a11y-audit.test.mjs` (12 tests: A11Y-1 … A11Y-8, fix-458 and fix-loop56) and
   `permutation-gateway/test/web-frontier-demo-fix-loop54-kb.test.mjs` (14 tests: `cardFocusKey` / `cardRefocus` /
   `cardMorph`). Both are in `scripts/ci/node-key-reviewed.txt`, so they run key-free in push / PR CI.
 - `node smoke-cover-keys.mjs … --pre-join`: the keyboard under the load cover, 4 sizes × EN/JA (`walletless-demo` job,
