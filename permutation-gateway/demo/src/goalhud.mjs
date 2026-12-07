@@ -31,6 +31,7 @@ import { NATION_PATHS } from '../../screens/demowin.mjs';
 import { answerOf } from '../../../permutation-server/web/frontier/hud/outlook.mjs';
 import { plotsOn } from '../../../permutation-server/web/frontier/hud/plots.mjs';
 import { pathEvents } from './pathchron.mjs';
+import { markerStandardSvg } from './pathexplore.mjs';
 
 const KEYS = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
 const nationName = n => (Number.isInteger(n) && n >= 0 && n < 6 ? CIV_NAMES[KEYS[n]] : '—');
@@ -2073,11 +2074,10 @@ function flagSvg(n) {
   return `<svg width="26" height="30" viewBox="0 0 26 30" aria-hidden="true"><rect x="3" y="2" width="2.4" height="27" rx="1" fill="#3a2a10"/><path d="M5.4 3h17l-4 5 4 5h-17z" fill="${fill}" stroke="${dark}" stroke-width="1.2"/><path d="M11 6.2l1.1 2.2 2.4.3-1.7 1.7.4 2.4-2.2-1.2-2.2 1.2.4-2.4-1.7-1.7 2.4-.3z" fill="#ffd24d" stroke="#5a4208" stroke-width=".5"/></svg>`;
 }
 
-/** The unexplored marker: a cairn with a pennant — grey while nobody holds it, its holder's colour while one does. */
-function markerSvg(n) {
-  const fill = Number.isInteger(n) ? NATION_FILL[n] : '#d8d2c0', dark = Number.isInteger(n) ? NATION_DARK[n] : '#5a5446';
-  return `<svg width="24" height="26" viewBox="0 0 24 26" aria-hidden="true"><path d="M4 24h16l-2-5H6zM7 19h10l-1.5-4h-7zM9 15h6l-1-3h-4z" fill="#b9ae93" stroke="#4a4232" stroke-width="1.1" stroke-linejoin="round"/><path d="M12 12V1.5" stroke="#3a2a10" stroke-width="1.4"/><path d="M12.7 2h8l-2.2 2.6 2.2 2.6h-8z" fill="${fill}" stroke="${dark}" stroke-width="1.1"/></svg>`;
-}
+/** The unexplored marker: a cairn with a pennant — grey while nobody holds it, its holder's colour while one does — drawn as a
+ *  standard with its tile's survey ring and the hold as an arc (path-exploration: pathexplore.mjs markerStandardSvg; the
+ *  launcher's canvas copy, map/goalmarker.mjs, keeps the plain mark). */
+function markerSvg(n, held = 0, hold = 0) { return markerStandardSvg(Number.isInteger(n) ? n : null, held, hold); }
 
 /**
  * The card's HTML from its model `m` and the words `t` (pure: the tests read it): `composing` a march, the castles that
@@ -2871,7 +2871,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     const xm = m.exploration;
     if (xm?.marker) {
       const h = tileHex(xm.marker.p, xm.marker.q, xm.marker.tile), w = project(h.q, h.r), sc = map.project(w.x, w.y);
-      if (sc && Number.isFinite(sc.x) && sc.x >= 0 && sc.y >= 132 && sc.x <= innerWidth && sc.y <= innerHeight) out.push(`<div class="demo-castle demo-marker" data-marker="${xm.holder ?? ''}" title="${esc(T().markerLabel)}" style="left:${Math.round(sc.x)}px;top:${Math.round(sc.y)}px">${markerSvg(xm.holder)}<span>${esc(xm.holder === null ? '?' : `${xm.held}/${xm.hold}`)}</span></div>`);
+      if (sc && Number.isFinite(sc.x) && sc.x >= 0 && sc.y >= 132 && sc.x <= innerWidth && sc.y <= innerHeight) out.push(`<div class="demo-castle demo-marker" data-marker="${xm.holder ?? ''}" title="${esc(T().markerLabel)}" style="left:${Math.round(sc.x)}px;top:${Math.round(sc.y)}px">${markerSvg(xm.holder, xm.held, xm.hold)}<span>${esc(xm.holder === null ? '?' : `${xm.held}/${xm.hold}`)}</span></div>`);
     }
     // (compared with what was written: the browser writes the flag's <rect/> back as <rect></rect>, so innerHTML never
     //  matched and the flags were made anew every frame — demo-overlay-perf)

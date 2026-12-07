@@ -53,3 +53,10 @@ if (globalThis.document) {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => startRelationsHud(document, { FS: fstate.FS }), { once: true });
   else startRelationsHud(document, { FS: fstate.FS });
 }
+// path-effects / exploration (owner r0ze 2026-12-07 23:41): the fog lifting, newly explored tiles, the marker's moments
+// and its holding counter on the map — effects only (pathexplore.mjs)
+import { startExploreFx } from './pathexplore.mjs';
+if (globalThis.document) {
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => startExploreFx(), { once: true });
+  else startExploreFx();
+}
