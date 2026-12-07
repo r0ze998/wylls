@@ -49,3 +49,17 @@ export function motion() {
 
 /** True when things may travel, scatter and shake. */
 export const fullMotion = () => motion() === 'full';
+
+// (wyl16-playback, r0ze WYL-16 「揺れはオフにできるように」) The screen shake has its own switch, apart from the motion
+// level: a player may want the battles' travel and particles and not the shake (Nijman 2013 and Eiserloh 2016 both
+// treat shake as the strongest and most tiring of the cheap tricks; WCAG 2.2 SC 2.3.3: motion from an interaction
+// can be turned off). The shake still needs full motion; this only takes it away from full motion too.
+let shakeSource = () => true;
+/** Where the player's shake setting is read from (`() => boolean | null`; null = on); the app wires FS.ui.shake. */
+export function setShakeSource(fn) { shakeSource = typeof fn === 'function' ? fn : () => fn; }
+/** Whether the player lets the world shake (default: yes). */
+export function shakeOn() {
+  let v = null;
+  try { v = shakeSource(); } catch { v = null; }
+  return v !== false;
+}

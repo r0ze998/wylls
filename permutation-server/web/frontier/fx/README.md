@@ -22,6 +22,7 @@ Rule of the house: **an effect is driven by a real record**. The one exception i
 | `speaker.mjs` | The top bar's speaker (r0ze 2026-11-30 Q-BGM-4: mute ALL): `speakerOn(audio, music)` = UI sound unmuted or music on; `speakerPress` turns both off, or both on. Pure; the settings rows Sound / Music still set one each. |
 | `stage.mjs` | **The set pieces** (brief §8.3): subscribes to the bus and plays what the page reports: the bell, this turn's own results, own actions, seal and depart, moments. `playToll`, `playResult`, `playBusy / Sent / Landed / Refused`, `playSealed`, `playMoment` are the compositions (the demo calls the same ones). |
 | `battle.mjs` | The battle on the page: `stageBattle(fx, play, opts)` puts `people/battle.mjs`'s painter above the dimmed map and adds particles, shake, sound, the verdict title, the aftermath, a burning camp and the far view's crossed swords. `verdictTitle(scene, viewerFaction)`. |
+| `playback.mjs` | (WYL-16) The Skip of the short battle playback: a real `<button>` in the bottom-right corner of the free stage (`skipSpot`, through `free.place`), Escape, or a press on the map. The playback itself is `people/battle.mjs PLAYBACK` on the bent clock of `people/warp.mjs`; its beats from the record, `people/playback.mjs playbackBeats`. Design and sources: `docs/frontier/ux/BATTLE-PLAYBACK.md`. |
 | `pieces.mjs` | The parts of the set pieces: `mark`, `pending`, `pulse`, `stamp`, `route`, `sealed`, `walker`, `unseal`, `swords`, `alarm`, `pillar`, `forming`, `raise`, `fly`, `pip`, `burn`. |
 | `draw.mjs` | Shared drawing: the wax seal, the flat ribbon of a route (`ribbonEdges`, `ribbon`), a caption tag on the canvas (`canvasTag`, for what rests on the land), the round mark (a tick, or an ember ring with a bar, on a chip of bell metal), the far view's pip, a standard. What stands on the board is drawn through `stood(ctx, x, y, draw)`: upright on the tilted map (`map.standAt`). |
 | `idle.mjs` | Idle life at the near view: water glints, cloud shadows, chimney smoke. Painted inside the tile painter; nothing in reduced motion. |
@@ -56,6 +57,8 @@ audio().play('clash', { seed: eventId, delay: 0.1 });
 ```
 
 Your own effect: `fx.add({layer, dur, draw(ctx, s), seed, info, dom})`, or `fx.define(name, (args, env) => spec | [specs])`. `s` gives `t` (seconds since start), `k` (0..1), `zoom`, `px` (one screen pixel in world units), `mode`, `size`, `view`, `stage`, `anchor(x, y)` / `unanchor(x, y)` (world ↔ client px), `free` (the HUD-free rectangle). Always pass the id of the causing record as `seed`.
+
+(WYL-16) `fx.emit(kind, {tag})` and `fx.shake(px, ms, {tag})` carry a tag; `fx.cut(tag)` takes off everything launched with it, live or still to come (a skipped playback). `fx.shake` also does nothing when the player turned 画面の揺れ / Screen shake off (`motion.mjs shakeOn`, `FS.ui.shake`).
 
 Rules for a new effect:
 

@@ -229,7 +229,8 @@ import { holdingRentNow, rentNow, rentSource } from './frent.mjs';
 import { UNIT_KINDS } from './people/units.mjs';
 import { momentSnapshot, detectMoments, liveMoments, mergeNewVillages } from './people/moments.mjs';
 import * as pins from './hud/pins.mjs';
-import { battleScene, startBattle, battleLive, endBattle, BATTLE_SPEEDS, PHASE } from './people/battle.mjs';
+import { battleScene, startBattle, battleLive, endBattle, BATTLE_SPEEDS, PHASE, PLAYBACK } from './people/battle.mjs';
+import { warpEnd } from './people/warp.mjs';
 import { decode as decodeAccount } from './fcodec.mjs';
 import { fromBase64 } from '../sdk/bytes.mjs';
 import { tileHex, ringProvinces, homeNation, locate } from './fgeo.mjs';
@@ -461,6 +462,7 @@ function settingsMarkup(FS) {
     <div class="choice-row" role="group" aria-label="${L`ガイドの強さ`}"><span class="choice-k">${L`ガイドの強さ`}</span><span class="seg">${guide.GUIDE_LEVELS.map(v => html`<button type="button" class="seg-btn" data-act="guide-level" data-v="${v}" aria-pressed="${guide.guideLevel(FS) === v ? 'true' : 'false'}">${guide.GUIDE_TEXT[v]()}</button>`)}</span></div>
     <div class="choice-row" role="group" aria-label="${L`戦いの演出`}"><span class="choice-k">${L`戦いの演出`}</span><span class="seg">${['normal', 'fast', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="battle-fx" data-v="${v}" aria-pressed="${(FS.ui?.battleFx ?? 'normal') === v ? 'true' : 'false'}">${BATTLE_FX_TEXT[v]()}</button>`)}</span></div>
     <div class="choice-row" role="group" aria-label="${L`動きの演出`}"><span class="choice-k">${L`動きの演出`}</span><span class="seg">${['full', 'reduced', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-level" data-v="${v}" aria-pressed="${(FS.ui?.effects ?? 'full') === v ? 'true' : 'false'}">${FX_LEVEL_TEXT[v]()}</button>`)}</span></div>
+    <div class="choice-row" role="group" aria-label="${L`画面の揺れ`}"><span class="choice-k">${L`画面の揺れ`}</span><span class="seg">${['on', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-shake" data-v="${v}" aria-pressed="${((FS.ui?.shake !== false) ? 'on' : 'off') === v ? 'true' : 'false'}">${v === 'on' ? L`オン` : L`オフ`}</button>`)}</span></div>
     <div class="choice-row" role="group" aria-label="${L`音`}"><span class="choice-k">${L`音`}</span><span class="seg">${['on', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-sound" data-v="${v}" aria-pressed="${(fxAudio().muted ? 'off' : 'on') === v ? 'true' : 'false'}">${v === 'on' ? L`オン` : L`オフ`}</button>`)}</span></div>
     ${globalThis.__fxMusic ? html`<div class="choice-row" role="group" aria-label="${L`音楽`}"><span class="choice-k">${L`音楽`}</span><span class="seg">${['on', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-music" data-v="${v}" aria-pressed="${(globalThis.__fxMusic.on ? 'on' : 'off') === v ? 'true' : 'false'}">${v === 'on' ? L`オン` : L`オフ`}</button>`)}</span></div>` : ''}
     ${onboardingCard.renderRestore(FS)}
@@ -3810,7 +3812,7 @@ function endOtherWorldBattles(world) {
   mapRef?.invalidate();
 }
 /** Load a clash and play its scene on the map; `focus` moves the camera to it first. */
-export async function playBattle(p, q, bell, { focus = false, auto = false, still = null, asked = null } = {}) {
+export async function playBattle(p, q, bell, { focus = false, auto = false, still = null, asked = null, short = false } = {}) {
   const fx = FS.ui?.battleFx ?? 'normal';
   if (auto && fx === 'off') return false;
   if (!heraldRef || ![p, q, bell].every(Number.isInteger)) return false;
@@ -3862,7 +3864,8 @@ export async function playBattle(p, q, bell, { focus = false, auto = false, stil
     battleKeepWorld = world;
     if (camKeep.keep('battle')) battleTouched = mapRef.touchedAt ?? null;
     mapRef.flyTo({ p, q, tile: scene.tiles[0].idx, zoom: 2.1 }, 500);
-    const secs = PHASE.end / (BATTLE_SPEEDS[fx] || 1) + 0.9;
+    // (wyl16-playback: the short playback's own length — people/battle.mjs PLAYBACK)
+    const secs = (short ? warpEnd(PLAYBACK.knots) : PHASE.end / (BATTLE_SPEEDS[fx] || 1)) + 0.9;
     clearTimeout(battleBack);
     // (the flights to the scene are the page's and the effects layer's own; a place the player goes to meanwhile is
     // reported by name: goToItem, the plate, a selection that flies)
@@ -3872,7 +3875,10 @@ export async function playBattle(p, q, bell, { focus = false, auto = false, stil
       camKeep.back('battle', { ms: calm() ? 0 : 420, slack: Infinity });
     }, secs * 1000);
   }
-  const play = startBattle(scene, performance.now() / 1000, BATTLE_SPEEDS[fx] || 1);
+  // (wyl16-playback, r0ze WYL-16: a clash asked for by name — the notice's 見る / View, a report's replay — is the short
+  //  playback, move → attack → hit → kill in ≤ 2.5 s on the scene's bent clock, skippable; the record and the scene are
+  //  the same. A scene the page stages by itself keeps the setting's pace)
+  const play = startBattle(scene, performance.now() / 1000, BATTLE_SPEEDS[fx] || 1, short ? { warp: PLAYBACK.knots } : {});
   play.world = world;
   FS.battles = [...(FS.battles ?? []).filter(b => !(b.scene.p === p && b.scene.q === q)), play];
   // staged by the effects layer (fx/battle.mjs): the dimmed map, the scene on its own canvas, the title
@@ -4108,7 +4114,7 @@ async function playAsked(p, q, bell) {
   //  person's replay of an older clash is not called off by a newer scene there)
   const asked = () => req === playAskSeq && (FS.report ?? null) === rep && reportWorld() === world;
   let ok = false;
-  try { ok = await playBattle(p, q, bell, { focus: true, asked }); } catch (e) { console.error('frontier battle play:', e); ok = false; }
+  try { ok = await playBattle(p, q, bell, { focus: true, asked, short: true }); } catch (e) { console.error('frontier battle play:', e); ok = false; }
   if (req !== playAskSeq) return;
   if (rep) rep.playing = false;
   // (outside a report: the scene plays → the notice goes; "no scene" (false, or a throw) with nothing changed since →
@@ -4845,6 +4851,8 @@ export const HUD_ACTIONS = {
     el.scrollIntoView?.({ block: 'start', behavior: calm() ? 'auto' : 'smooth' });
   },
   // how much may move (fx/motion.mjs reads FS.ui.effects) and the sound's mute (fx/audio.mjs, remembered on this device)
+  // (wyl16-playback: the screen shake's own switch — fx/motion.mjs shakeOn)
+  'fx-shake': d => { if (!['on', 'off'].includes(d.v)) return; const sc = scope(); FS.ui = sc ? saveUiOver(sc, { shake: d.v === 'on' }) : { ...(FS.ui ?? {}), shake: d.v === 'on' }; invalidate('panel'); },
   'fx-level': d => { if (!['full', 'reduced', 'off'].includes(d.v)) return; const sc = scope(); FS.ui = sc ? saveUiOver(sc, { effects: d.v }) : { ...(FS.ui ?? {}), effects: d.v }; invalidate('panel', 'map'); },
   'fx-sound': d => { fxAudio().setMuted(d.v !== 'on'); renderSound(); invalidate('panel'); },
   // the background music's own on / off (fx/music.mjs; only a page with a music pack has `__fxMusic`: the walletless demo)
@@ -5842,7 +5850,7 @@ export async function boot() {
     iconizeMapTools(globalThis.document);
     // (fix-loop5, B-13: an illustrated icon that failed to load — the server out of reach for a moment — is asked again)
     watchArtIcons(globalThis.document);
-    startFx({ map, canvas, effects: () => FS.ui?.effects });   // the effects layer and, with ?fx=, its demo switch (fx/index.mjs)
+    startFx({ map, canvas, effects: () => FS.ui?.effects, shake: () => FS.ui?.shake !== false });   // the effects layer and, with ?fx=, its demo switch (fx/index.mjs)
     // `?fx=hand-…`: the conquest panels alone, from records of finished runs, under the demo tag (hud/handdemo.mjs; loaded on demand)
     try { const q = new URLSearchParams(globalThis.location?.search ?? ''); if (/(^|,)\s*hand-/.test(q.get('fx') ?? '')) import('./hud/handdemo.mjs').then(m => m.startHandDemo({ params: q })).catch(e => console.warn('hand demo:', e)); } catch { /* no address */ }
     renderLenses();

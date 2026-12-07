@@ -28,13 +28,13 @@ const ask = fnOf('async function playAsked(p, q, bell) {');
 const NULL_CHECK = 'if (momentWorld() !== world || heraldRef !== source || (still && !still()) || (asked && !asked())) return null;';
 
 test('C1–C6 the request\'s validity is asked before any effect', () => {
-  order(pb, '{ focus = false, auto = false, still = null, asked = null } = {}) {', 'const r = await source.clash(p, q, bell).catch(() => null);', NULL_CHECK,
+  order(pb, '{ focus = false, auto = false, still = null, asked = null, short = false } = {}) {', 'const r = await source.clash(p, q, bell).catch(() => null);', NULL_CHECK,
     'syncBattleWorld();', 'const scene = battleScene({', 'if (focus && mapRef) {', 'mapRef.flyTo({', 'FS.battles = [', "fxEmit('battle', {");
   const before = pb.slice(0, pb.indexOf(NULL_CHECK));
   assert.doesNotMatch(before.split('\n').filter(l => !l.trim().startsWith('//')).join('\n'), /mapRef\.flyTo|FS\.battles =|fxEmit\(|camKeep\./, 'no effect before the check');
   order(ask, 'const req = ++playAskSeq;', 'const rep = FS.report ?? null, world = reportWorld();',
     'const asked = () => req === playAskSeq && (FS.report ?? null) === rep && reportWorld() === world;',
-    'try { ok = await playBattle(p, q, bell, { focus: true, asked }); }', 'if (req !== playAskSeq) return;', 'if (rep) rep.playing = false;');
+    'try { ok = await playBattle(p, q, bell, { focus: true, asked, short: true }); }', 'if (req !== playAskSeq) return;', 'if (rep) rep.playing = false;');
 });
 
 test('C7 asked is not still: a person\'s replay of an older clash plays', () => {
@@ -51,6 +51,7 @@ test('C8 the outcome for the last press', () => {
 });
 
 test('the other callers pass no asked (unchanged)', () => {
-  assert.equal((app.match(/\basked \}\)/g) ?? []).length, 1, 'only playAsked passes it');
+  // (wyl16-playback: playAsked passes `asked` with `short: true`, the notice's short playback)
+  assert.equal((app.match(/\basked, short: true \}\)/g) ?? []).length, 1, 'only playAsked passes it');
   assert.doesNotMatch(pb + ask, /prize|faucet|payAndJoin|paidJoin|claim/i);
 });

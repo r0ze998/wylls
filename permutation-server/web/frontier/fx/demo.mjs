@@ -23,7 +23,7 @@
 import { L, onLangChange } from '../../lang.mjs';
 import { inverseHex, project } from '../../map.mjs';
 import { tileHex, locate, DIRECTIONS } from '../fgeo.mjs';
-import { startBattle } from '../people/battle.mjs';
+import { startBattle, PLAYBACK } from '../people/battle.mjs';
 import { clock } from './clock.mjs';
 import { bus } from './bus.mjs';
 import { forceMotion, motion, MOTION_LEVELS } from './motion.mjs';
@@ -60,7 +60,7 @@ export const DEMO_SCENES = Object.freeze({
 });
 // (`c.village`: the demo tile is the viewer's own village, as it is by default: the sample fight is staged before it, as the page's is)
 const demoScene = (name, c) => { const l = locate(c.at.q, c.at.r), d = DEMO_SCENES[name](c.at); return { p: l.p, q: l.q, bell: 43, tiles: [{ idx: l.idx, hex: d.at, attackers: d.attackers, defenders: d.defenders, ...(c.village ? { village: c.village } : {}) }] }; };
-const battle = (name, opts = {}) => ({ secs: 7.6, run: (c, fx) => { stageBattle(fx, startBattle(demoScene(name, c), 0, opts.speed ?? 1), { focus: c.cam, zoom: c.cam ? BATTLE_ZOOM : null, viewerFaction: 0, seed: `demo|battle|${name}`, ...opts }); } });
+const battle = (name, opts = {}) => ({ secs: 7.6, run: (c, fx) => { stageBattle(fx, startBattle(demoScene(name, c), 0, opts.speed ?? 1, opts.warp ? { warp: opts.warp } : {}), { focus: c.cam, zoom: c.cam ? BATTLE_ZOOM : null, viewerFaction: 0, seed: `demo|battle|${name}`, ...opts }); } });
 const tileOf = (c, dq = 0, dr = 0) => { const l = locate(c.at.q + dq, c.at.r + dr); return { p: l.p, q: l.q, tile: l.idx }; };
 /** A sample route of four steps from the demo tile (east, north-east, east, east). */
 const demoRoute = c => ({ ...tileOf(c), dirs: [0, 1, 0, 0] });
@@ -208,6 +208,9 @@ export const SAMPLES = Object.freeze({
   'battle-held': battle('held'),
   'battle-others': battle('others', { viewerFaction: null }),
   'battle-fast': { ...battle('win', { speed: 2.5 }), secs: 3.4 },
+  // (wyl16-playback) the notice's short playback, move → attack → hit → kill on its bent clock (people/battle.mjs PLAYBACK)
+  'battle-playback': { ...battle('win', { warp: PLAYBACK.knots }), secs: 3.8 },
+  'battle-playback-held': { ...battle('held', { warp: PLAYBACK.knots }), secs: 3.8 },
   // the turn: the toll, then this turn's own results one after another
   turn: { secs: 6.6, run: (c, fx, later) => {
     const turn = turnOf(c);
