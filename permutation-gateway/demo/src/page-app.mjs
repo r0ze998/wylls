@@ -45,3 +45,10 @@ if (globalThis.document) {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => startRelationsHud(document, { FS: fstate.FS }), { once: true });
   else startRelationsHud(document, { FS: fstate.FS });
 }
+// path-diplomacy: the world council's, aid's and peace's effects and tiles on the map (diplomacyfx.mjs, visual only)
+import { startDiplomacyFx } from './diplomacyfx.mjs';
+import { fx as pathFx } from '../../../permutation-server/web/frontier/fx/engine.mjs';
+if (globalThis.document) {
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => startDiplomacyFx(document, { fx: pathFx }), { once: true });
+  else startDiplomacyFx(document, { fx: pathFx });
+}
