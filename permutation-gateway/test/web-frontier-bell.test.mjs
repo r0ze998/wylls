@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  createAudio, setBellVoice, getBellVoice, strikerGain, STRIKER_TAU, TEMPLE_BELL_PARTIALS, TEMPLE_BELL_HZ,
+  createAudio, setBellVoice, getBellVoice, setBellChoice, getBellChoice, BELL_KEY, MUTE_KEY, strikerGain, STRIKER_TAU, TEMPLE_BELL_PARTIALS, TEMPLE_BELL_HZ,
   BELL_PARTIALS, BELL_HZ, SOUND_NAMES, SOUND_SECS,
 } from '../../permutation-server/web/frontier/fx/audio.mjs';
 
@@ -30,7 +30,7 @@ function fakeContext(log) {
 function withContext(fn) {
   const AC = globalThis.AudioContext, log = [];
   globalThis.AudioContext = fakeContext(log);
-  try { return fn(log); } finally { if (AC) globalThis.AudioContext = AC; else delete globalThis.AudioContext; setBellVoice('tower'); }
+  try { return fn(log); } finally { if (AC) globalThis.AudioContext = AC; else delete globalThis.AudioContext; setBellVoice('tower'); setBellChoice(false); }
 }
 /** One strike: the oscillator frequencies and the gain levels it set. */
 function strike(seed, voice = 'temple') {
@@ -112,4 +112,60 @@ test('temple bell keeps the UI sound\'s rules: silent before a gesture and when 
   a.setMuted(true); ms += 2000; assert.equal(a.play('bell'), false, 'muted');
   assert.equal(createAudio({ storage: { getItem: k => mem.get(k) ?? null, setItem() {} } }).muted, true, 'the mute is remembered (ps-ffx:v1)');
   a.toggle(); ms += 2000; assert.equal(a.play('bell'), true, 'unmuted');
+}));
+
+test('the demo\'s turn bell is OFF by default: it sounds only after the player turns it on, remembered; the live page has no such switch', () => withContext(log => {
+  // the live page (no `setBellChoice`): no switch, the bell follows the UI sound's mute alone, nothing new is stored
+  assert.equal(getBellChoice(), false, 'the default (the live page): no switch');
+  const live = new Map(); let ms = 0;
+  const store = mem => ({ getItem: k => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) });
+  const l = createAudio({ storage: store(live), now: () => ms });
+  assert.equal(l.bellChoice, false); assert.equal(l.bellOn, true);
+  l.unlock(); assert.equal(l.play('bell', { seed: 'bell|1' }), true, 'the live page\'s bell sounds as before');
+  assert.equal(live.size, 0);
+  // the demo chooses the switch once, at load, in its own entry module (never in the shared page code)
+  assert.match(src('demo/src/page-app.mjs'), /^fxaudio\.setBellChoice\(true\);$/m);
+  for (const f of ['../permutation-server/web/frontier/fx/stage.mjs', '../permutation-server/web/frontier/fx/engine.mjs']) assert.doesNotMatch(src(f), /setBellChoice/);
+  const app = src('../permutation-server/web/frontier/app.mjs');
+  assert.doesNotMatch(app, /setBellChoice\(/, 'app.mjs does not turn the switch on');
+  assert.match(app, /\$\{fxAudio\(\)\.bellChoice \? html`<div class="choice-row" role="group" aria-label="\$\{L`ターンの合図音`\}">/, 'the settings row only on a page with the switch');
+  assert.match(app, /'fx-bell': d => \{ fxAudio\(\)\.setBellOn\?\.\(d\.v === 'on'\); invalidate\('panel'\); \},/);
+  assert.match(src('../permutation-server/web/lang/en-frontier-play.mjs'), /'ターンの合図音': 'Turn chime'/);
+  // the demo: off with nothing stored, while every other sound plays
+  assert.equal(setBellChoice(true), true); setBellVoice('temple');
+  const mem = new Map(); ms = 0;
+  const a = createAudio({ storage: store(mem), now: () => ms });
+  assert.equal(a.bellChoice, true); assert.equal(a.bellOn, false, 'off by default'); assert.equal(a.muted, false);
+  a.unlock();
+  assert.equal(a.play('bell', { seed: 'bell|1' }), false, 'the turn bell does not sound by default');
+  for (const n of ['tick', 'seal', 'clash', 'drum', 'confirm', 'refuse', 'shimmer']) assert.equal(a.play(n), true, `${n} still sounds`);
+  assert.equal(mem.size, 0, 'nothing is stored until the player chooses');
+  // a silent toll does not use up the bell's 1.5 s spacing: turned on, the very next one sounds
+  let told = 0; a.onChange(() => told++);
+  assert.equal(a.setBellOn(true), true); assert.equal(told, 1, 'the settings row hears of it');
+  assert.deepEqual(JSON.parse(mem.get(BELL_KEY)), { v: 1, on: true }); assert.equal(mem.has(MUTE_KEY), false, 'the UI mute is not touched');
+  assert.equal(a.play('bell', { seed: 'bell|2' }), true, 'on: the bell sounds');
+  // remembered on this device; the UI sound's mute still rules over it
+  const b = createAudio({ storage: store(mem), now: () => ms });
+  assert.equal(b.bellOn, true, 'remembered (wylls-bell:v1)');
+  a.setMuted(true); ms += 2000; assert.equal(a.play('bell'), false, 'Sound off silences the bell whatever its own switch');
+  assert.equal(a.bellOn, true, 'and leaves the bell\'s own choice');
+  a.setMuted(false); ms += 2000; assert.equal(a.play('bell', { seed: 'bell|3' }), true);
+  // off again: the strike that is ringing is cut (its own two gains), remembered off
+  log.length = 0; let cut = 0;
+  const AC = globalThis.AudioContext;
+  globalThis.AudioContext = class extends AC { createGain() { const n = super.createGain(); n.gain.setTargetAtTime = v => { if (v === 0) cut++; }; return n; } };
+  const c = createAudio({ storage: store(mem), now: () => ms });
+  c.unlock(); assert.equal(c.play('bell', { seed: 'bell|4' }), true);
+  assert.equal(c.setBellOn(false), false); assert.equal(cut, 2, 'the ringing strike\'s dry and wet gains go to 0');
+  assert.deepEqual(JSON.parse(mem.get(BELL_KEY)), { v: 1, on: false });
+  ms += 2000; assert.equal(c.play('bell'), false); assert.equal(c.play('tick'), true, 'other sounds play on');
+  // a stored value that is not exactly {on: true} is off (a damaged or foreign value never turns the bell on)
+  for (const bad of ['{"on":"yes"}', '{"v":1}', 'true', 'not json', '{"on":1}']) {
+    const m2 = new Map([[BELL_KEY, bad]]);
+    assert.equal(createAudio({ storage: store(m2) }).bellOn, false, bad);
+  }
+  // a storage that throws: off, and choosing still works for this visit
+  const d = createAudio({ storage: { getItem() { throw new Error('no'); }, setItem() { throw new Error('no'); } }, now: () => ms });
+  assert.equal(d.bellOn, false); d.unlock(); assert.equal(d.setBellOn(true), true); assert.equal(d.play('bell'), true);
 }));

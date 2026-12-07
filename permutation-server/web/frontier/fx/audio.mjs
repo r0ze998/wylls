@@ -119,6 +119,18 @@ let bellVoice = 'tower';
 export function setBellVoice(v) { bellVoice = v === 'temple' ? 'temple' : 'tower'; return bellVoice; }
 export const getBellVoice = () => bellVoice;
 
+/**
+ * The turn bell's own switch (item ㉓, r0ze 2026-12-07 18:55: the demo's bell ships "muted by default"). A page that
+ * calls `setBellChoice(true)` (the walletless demo, src/page-app.mjs) has a turn bell that is OFF until the player
+ * turns it on (Settings "Turn chime"), remembered on this device under `BELL_KEY`; every other sound is as before. A
+ * page that never calls it (the live page) has no such switch: its bell follows the UI sound's mute alone.
+ * (not a `ps-` key: the demo clears every `ps-` key but the language and the UI mute when its world starts fresh)
+ */
+export const BELL_KEY = 'wylls-bell:v1';
+let bellChoice = false;
+export function setBellChoice(v) { bellChoice = v === true; return bellChoice; }
+export const getBellChoice = () => bellChoice;
+
 // ------------------------------------------------------------------ small graph helpers
 const noiseBuffers = new WeakMap();
 function noise(ac) {
@@ -441,6 +453,9 @@ export function createAudio({ storage = null, now = () => globalThis.performance
   const listeners = new Set();
   const store = () => { try { return storage ?? globalThis.localStorage ?? null; } catch { return null; } };
   try { muted = JSON.parse(store()?.getItem(MUTE_KEY) ?? 'null')?.muted === true; } catch { muted = false; }
+  // the turn bell's own choice (only on a page with `setBellChoice(true)`): on only when the player has said so
+  let bellOn = false, bellGate = null;
+  try { bellOn = JSON.parse(store()?.getItem(BELL_KEY) ?? 'null')?.on === true; } catch { bellOn = false; }
   const save = () => { try { store()?.setItem(MUTE_KEY, JSON.stringify({ v: 1, muted })); } catch { /* a storage that refuses only costs the preference */ } };
   const tell = () => { for (const fn of listeners) { try { fn(muted); } catch { /* a listener's own fault */ } } };
 
@@ -462,12 +477,20 @@ export function createAudio({ storage = null, now = () => globalThis.performance
    */
   function play(name, { delay = 0, seed = 0, level = 1 } = {}) {
     if (muted || !unlocked || !ac || !BUILD[name]) return false;
+    if (name === 'bell' && bellChoice && !bellOn) return false;
     const t = now() + delay * 1000, last = lastAt.get(name) ?? -Infinity;
     if (t - last < (MIN_GAP[name] ?? 60)) return false;
     lastAt.set(name, t);
     try {
       if (ac.state === 'suspended') ac.resume?.()?.catch?.(() => {});
-      BUILD[name](ac, nodes, ac.currentTime + 0.012 + Math.max(0, delay), { seed, level });
+      let into = nodes;
+      // (a page with the bell's own switch: the strike goes through its own two gains, so "off" can stop it alone)
+      if (name === 'bell' && bellChoice) {
+        const dry = ac.createGain(), wet = ac.createGain();
+        dry.connect(nodes.dry); wet.connect(nodes.wet);
+        bellGate = [dry, wet]; into = { ...nodes, dry, wet };
+      }
+      BUILD[name](ac, into, ac.currentTime + 0.012 + Math.max(0, delay), { seed, level });
       return true;
     } catch (e) { globalThis.console?.warn?.('fx audio:', name, e); return false; }
   }
@@ -477,6 +500,16 @@ export function createAudio({ storage = null, now = () => globalThis.performance
     // muting cuts what is ringing (a nine-second bell must stop when asked)
     try { if (nodes) nodes.out.gain.setTargetAtTime(muted ? 0 : MASTER, ac.currentTime, 0.03); } catch { /* no context yet */ }
     return muted;
+  }
+
+  /** The turn bell's own switch (a page with `setBellChoice(true)`): remembered, and a bell that is ringing stops. */
+  function setBellOn(v) {
+    bellOn = !!v;
+    try { store()?.setItem(BELL_KEY, JSON.stringify({ v: 1, on: bellOn })); } catch { /* a storage that refuses only costs the preference */ }
+    // turning it off cuts the strike that is ringing (a nine-second bell must stop when asked); other sounds play on
+    try { if (!bellOn) { for (const g of bellGate ?? []) g.gain.setTargetAtTime(0, ac.currentTime, 0.03); bellGate = null; } } catch { /* no context yet */ }
+    tell();
+    return bellOn;
   }
 
   /** Wire a document: the first gesture unlocks; every press of a control answers with a tick. */
@@ -506,6 +539,11 @@ export function createAudio({ storage = null, now = () => globalThis.performance
     toggle: () => setMuted(!muted),
     setMuted,
     get muted() { return muted; },
+    /** Whether this page's turn bell has its own switch (`setBellChoice(true)`: the walletless demo). */
+    get bellChoice() { return bellChoice; },
+    /** Whether a turn bell may sound as far as its own switch goes (a page without the switch: always). */
+    get bellOn() { return !bellChoice || bellOn; },
+    setBellOn,
     get ready() { return unlocked; },
     names: SOUND_NAMES,
     /** Hear about mute changes (the speaker button's icon): returns the unsubscribe. */

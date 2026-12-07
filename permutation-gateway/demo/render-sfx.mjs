@@ -12,6 +12,7 @@ import { dirname, resolve, join, extname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { chromium } from 'playwright-core';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const { values: opt } = parseArgs({ options: {
@@ -39,7 +40,7 @@ for (; port < 41600; port++) {
 }
 if (port >= 41600) throw new Error('no free port in 41550–41599');
 
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch(muted({ headless: true }));
 try {
   const page = await browser.newPage();
   await page.goto(`http://127.0.0.1:${port}/`);

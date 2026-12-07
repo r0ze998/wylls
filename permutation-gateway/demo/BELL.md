@@ -19,6 +19,15 @@ new voice. The bundle has one copy of `fx/audio.mjs`, and `smoke-bell.mjs` check
 Mute is unchanged: Settings → Sound, and the top-bar speaker (`fx/speaker.mjs`), remembered as `ps-ffx:v1`. The UI
 sound has no volume slider; the master level (`MASTER`) and limiter are unchanged.
 
+**The turn bell is off by default** (owner r0ze 2026-12-07 18:55: ship this bell "muted by default"; the taste may
+still change later). The demo's `src/page-app.mjs` calls `setBellChoice(true)`, which gives the bell its own switch:
+More → Settings → **Turn chime: On / Off**, under Sound and Music, remembered as `wylls-bell:v1` (`{v: 1, on}`; only an
+exact `on: true` turns it on). All five rows above go through the same `play('bell')`, so with the switch off none of
+them sounds, the developer preview `?fx=toll` included. Sound off (or the speaker) silences the bell whatever its own
+switch says and does not change it. Turning the bell off stops a strike that is still ringing. The toll's picture
+(ripple, banner, the dial) is the same on or off. The other seven sounds and the music are not affected. The live
+page never calls `setBellChoice`: it has no such row and its tower bell follows Sound alone, as before.
+
 ## Synth or file? Synth
 
 - **Variation.** A game sound played every 12 s must not be one sample. The sources below say so: the footstep
@@ -69,5 +78,5 @@ evidence for r0ze to hear: **open question Q-BELL-2**.
 node render-sfx.mjs --voice temple --seed 'bell|43' --out /tmp/bell.wav     # one strike (Chromium, OfflineAudioContext)
 node render-sfx.mjs --voice temple --repeat 5 --every 12 --seed bell --out /tmp/bell5.wav
 ffmpeg -nostats -i /tmp/bell.wav -af ebur128=peak=true -f null -              # I, LRA, true peak
-node build.mjs && node smoke-bell.mjs [--lang ja --mobile]                    # clean browser: toll, mute, 20-strike level
+node build.mjs && node smoke-bell.mjs [--lang ja --mobile]                    # clean browser: off by default, Turn chime on / off, mute, 20-strike level
 ```
