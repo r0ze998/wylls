@@ -250,8 +250,9 @@ const CLIENT_TEXT = {
   QuotaExceeded: () => L`今日送れる操作の回数を使い切りました。ゲーム内の日付が変わると、また送れます。`,
   InviteRequired: () => L`この世界に参加するには招待が必要です`,
   OperatorLowFunds: () => L`手数料を立て替える資金が足りません。しばらくしてから試してください。`,
-  // (fix-relay-403: the public POST /f/relay with --sponsor-join on a live cluster; the same code and text as item25-actions)
-  SponsorActOff: () => L`今は運営が操作の手数料を立て替えていません。ウォレットで払って送れます。`,
+  // (fix-relay-403: the public POST /f/relay with --sponsor-join on a live cluster; item25-actions answers the same code.
+  //  Its own wording, so the English table never names one key twice when both are merged)
+  SponsorActOff: () => L`今は運営がこの命令の手数料を立て替えていません。ウォレットで払って送ってください。`,
   BadSignature: () => L`署名を確認できませんでした`,
   Duplicate: () => L`同じ取引はすでに送られています`,
   AlreadyProcessed: () => L`同じ取引はすでに送られています`,
