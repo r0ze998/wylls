@@ -157,6 +157,18 @@ test('Q-BH7-7 (a): no top tie — the votes needed, as before', () => {
   assert.equal(x.tied, null);
   assert.equal(EN(t => H.councilCountLine(x, 3, st.rules, t)), 'Turn 50 council: you 2 votes → nobody chosen (3 nations needed)');
   assert.equal(H.nobodyWhy(x, 3, st.rules), null);
+  // nobody voted: all six "tie" at 0 — no tie reason
+  const st0 = started();
+  D.session(st0, 50, { 0: null, 1: null, 2: null, 3: null, 4: null, 5: null });
+  const x0 = lastSession(st0, 3);
+  assert.equal(x0.tied?.length, 6);
+  assert.equal(EN(t => H.councilCountLine(x0, 3, st0.rules, t)), 'Turn 50 council: you 0 votes → nobody chosen (3 nations needed)');
+  // equal aid, tied at 2 real votes each: short of the votes anyway — the votes needed
+  const st2 = started();
+  D.session(st2, 50, { 0: 3, 1: 3, 2: 0, 4: 0, 3: null, 5: null });
+  const x2 = lastSession(st2, 3);
+  assert.deepEqual(x2.tied, [0, 3]);
+  assert.match(EN(t => H.councilCountLine(x2, 3, st2.rules, t)), /nobody chosen \(3 nations needed\)$/);
 });
 
 // ------------------------------------------------------------------ Q-BH7-4 (a) notices over a drawer opened high

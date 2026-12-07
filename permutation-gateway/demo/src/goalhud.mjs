@@ -911,8 +911,12 @@ export function councilCountLine(x, me, rules, t = T(), { stamped = false } = {}
 export function nobodyWhy(x, me, rules) {
   if (!x || (x.chosen !== null && x.chosen !== undefined) || !Array.isArray(x.tied) || x.tied.length < 2 || !Array.isArray(x.aidGiven)) return null;
   if ((rules?.tieBreak ?? 'aid') !== 'aid') return null;
+  // (a tie at 0 votes — nobody voted — is no tie that decided anything: the votes needed, as before)
+  if (!(Math.max(...x.tied.map(n => x.total?.[n] ?? 0)) > 0)) return null;
   const most = Math.max(...x.tied.map(n => x.aidGiven[n] ?? 0)), top = x.tied.filter(n => (x.aidGiven[n] ?? 0) === most);
-  if (top.length > 1) return { aid: true };
+  const real = n => (Array.isArray(x.base) ? (x.base[n] ?? 0) >= (rules?.needVotes ?? 3) : true);
+  // equal aid: the tie is the reason only when a tied nation had the real votes (else nobody was short of a tie-break only)
+  if (top.length > 1) return top.some(real) ? { aid: true } : null;
   return { short: top[0] === me ? 'you' : nationName(top[0]) };
 }
 /**
