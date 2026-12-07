@@ -481,8 +481,10 @@ async function campsPlay(result) {
   check(after[3] >= storesBefore[3] + (cleared?.loot.ore ?? 1) - 1 && after[5] >= storesBefore[5] + (cleared?.loot.gold ?? 1) - 1, `the loot reached the village's stores (ore ${storesBefore[3]} → ${after[3]}, gold ${storesBefore[5]} → ${after[5]})`);
   await sleep(2500);
   // (WYL-16) the clash leaves its aftermath on the camp's tile (fx/aftermath.mjs): a burnt-out camp mark of that turn
-  const aft = await page.evaluate(([p, q, t]) => { const b = globalThis.__wyllsAftermath, m = b?.at?.(`${p},${q},${t}`); return m ? { bell: m.bell, camp: m.camp, debris: m.debris, mounts: m.mounts.length, now: b.now() } : null; }, [near.p, near.q, near.tile]);
+  const aft = await page.evaluate(([p, q, t]) => { const b = globalThis.__wyllsAftermath, m = b?.at?.(`${p},${q},${t}`); return m ? { bell: m.bell, shown: m.shown, camp: m.camp, debris: m.debris, mounts: m.mounts.length, now: b.now() } : null; }, [near.p, near.q, near.tile]);
   check(!!aft && aft.camp === true && aft.bell === cleared?.bell, `the camp's tile keeps the battle's aftermath (${JSON.stringify(aft)})`);
+  // (verify-pr576 F1) its age counts from the turn it first shows, not the clash's own turn (heard of two turns late)
+  check(!!aft && aft.now - aft.shown <= 1, `the aftermath is fresh when it first shows (age ${aft ? aft.now - aft.shown : '?'}, clash turn ${aft?.bell}, shown at ${aft?.shown})`);
   if (opt.shots) {
     // (the picture once the staged battle has played: the marks show at its end; the host's card is closed first — a
     // selected host's tile is drawn lifted, over what lies on it)

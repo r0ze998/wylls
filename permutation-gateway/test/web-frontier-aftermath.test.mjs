@@ -219,7 +219,81 @@ test('screen shake: a switch of its own (default on), and never outside full mot
 
 test('wiring: the page reports every scene it builds; the stage installs the aftermath; the demo has a sample', () => {
   const app = readFileSync(`${WEB}app.mjs`, 'utf8');
-  assert.match(app, /if \(!scene\) return false;\n.*\n  fxEmit\('aftermath', \{ scene, world \}\);/);
+  assert.match(app, /if \(!scene\) return false;\n.*\n.*\n  fxEmit\('aftermath', \{ scene, world, turn: tollBell \}\);\n  if \(unstaged\) return false;/);
+  // (verify-pr576 F2) "clash scenes only on request" no longer returns before the scene is built
+  assert.ok(!/if \(auto && fx === 'off'\) return false;/.test(app), 'the aftermath is laid with clash scenes off too');
+  assert.match(app, /const unstaged = auto && fx === 'off';/);
+  // (F4) the page's first turn reaches the book before any toll
+  assert.match(app, /if \(tollBell === null\) fxEmit\('turn:known', \{ turn: bell \}\);/);
   assert.match(readFileSync(`${WEB}fx/stage.mjs`, 'utf8'), /fx\.aftermath = installAftermath\(fx, \{ bus \}\)/);
   assert.equal(typeof SAMPLES.aftermath?.run, 'function');
+});
+
+// verify-pr576 F1: in real play the page hears of a clash two turns after it was fought (turn 49 → announced at 51)
+// and stages it for 7 s. The marks must first show at age 0 then — riderless mounts and smoke included — and last
+// AFTERMATH_TURNS turns from there. (Before the fix the age counted from turn 49: smoke never, mounts gone at 52.)
+test('real resolve timing: a clash heard of two turns late shows at age 0 when its staged scene ends, for 6 turns', () => {
+  const { c: clock, tick } = handClock();
+  const bus = createBus();
+  const fx = createEngine({ clock, motion: () => 'reduced', bus });
+  const { book } = A.installAftermath(fx, { bus });
+  fx.mount({ map: { view: { x: at.x, y: at.y, zoom: 1.4 }, size: () => ({ width: 1440, height: 900 }), invalidate() {} }, canvas: null });
+  const FOUGHT = 49;
+  // the page loads at turn 50 (no toll yet: turn:known), then tolls 51 and hears of the turn-49 clash
+  bus.emit('turn:known', { turn: FOUGHT + 1 });
+  const known = book.now();
+  bus.emit('bell', { turn: FOUGHT + 2 });
+  const scene = sceneOf({ attackers: [{ id: 'a1', faction: 3, unit: 2, before: 600, after: 420, fate: 'Stays', kind: 'arrival' }] });
+  scene.bell = FOUGHT;
+  // app playBattle: the aftermath with the page's turn, then the staged scene
+  bus.emit('aftermath', { scene, world: 'w', turn: FOUGHT + 2 });
+  bus.emit('battle', { play: { scene, world: 'w', t0: 0, speed: 1 } });
+  const layers = () => {
+    const st = { t: clock.now(), zoom: 1.4, tiles, mode: 'reduced', view: { x: at.x, y: at.y, zoom: 1.4 }, size: { width: 1440, height: 900 }, now: book.now() };
+    const items = A.marksInView(book, st);
+    if (!items.length) return '-';
+    const m = items[0].m, now = book.now();
+    return ['smoke', 'mounts', 'debris', 'scorch'].filter(l => A.layerShows(l, m.shown ?? m.bell, now)).join('+') + `@${items[0].level.toFixed(1)}`;
+  };
+  assert.equal(layers(), '-', 'nothing while the scene plays');
+  // a turn tolls while the 7 s scene plays (12-second demo turns): the marks still start at age 0
+  bus.emit('bell', { turn: FOUGHT + 3 });
+  tick(7100);
+  const seen = [layers()];
+  for (let t = FOUGHT + 4; t <= FOUGHT + 10; t++) { bus.emit('bell', { turn: t }); seen.push(layers()); }
+  assert.deepEqual(seen, [
+    'smoke+mounts+debris+scorch@1.0', // turn 52: first shown, age 0
+    'smoke+mounts+debris+scorch@1.0', // 53
+    'mounts+debris+scorch@0.8',       // 54
+    'debris+scorch@0.6',              // 55
+    'debris+scorch@0.4',              // 56
+    'scorch@0.2',                     // 57
+    '-',                              // 58: gone after 6 turns
+    '-',
+  ]);
+  assert.equal(known, FOUGHT + 1, 'the book knew the page turn before any toll (F4)');
+  // a clash older than the whole aftermath when first heard of (an old report's 見る) lays nothing new
+  const old = { ...sceneOf(), p: 2, bell: FOUGHT };
+  assert.deepEqual(book.add(old, { turn: FOUGHT + 10 }), []);
+  // a clash heard of without a staged scene (out of sight, or clash scenes off: F2) counts from the page turn too
+  const quiet = { ...sceneOf(), p: 3, bell: FOUGHT + 8 };
+  const [m] = book.add(quiet, { turn: FOUGHT + 10 });
+  assert.equal(m.shown, FOUGHT + 10);
+  assert.equal(A.aftermathLevel(m.shown, book.now()), 1);
+});
+
+test('the demo sample takes the page turn: the next toll ages it one turn instead of wiping it (F3)', () => {
+  const { c: clock } = handClock();
+  const bus = createBus();
+  const fx = createEngine({ clock, motion: () => 'reduced', bus });
+  fx.aftermath = A.installAftermath(fx, { bus });
+  const book = fx.aftermath.book;
+  book.bell(120);
+  const c = { at: { q: hx.q, r: hx.r } };
+  fx.play = () => {};
+  SAMPLES.aftermath.run(c, fx, () => {});
+  const ages = () => book.list().map(m => book.now() - m.shown).sort();
+  assert.deepEqual(ages(), [0, 0, 1, 2, 3, 4, 5]);
+  book.bell(121);
+  assert.deepEqual(ages(), [1, 1, 2, 3, 4, 5]);
 });

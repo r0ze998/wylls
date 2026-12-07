@@ -15,10 +15,15 @@
 // canvas above) and the whole HUD (DOM over the viewport) are all painted later or on top: an aftermath
 // mark can never cover a unit, a label or a HUD piece. It costs nothing when no mark is in view.
 //
-// How long: AFTERMATH_TURNS (6). The battle's turn and the next look the same (a keep is fought over two
+// How long: AFTERMATH_TURNS (6), counted from the turn the marks first show (`shown`), not from the clash's own turn:
+// the page hears of a clash a turn or two after it was fought (it is resolved, then read, then staged for 7 s), and
+// counting from the clash's turn left only the faded last turns on screen (verify-pr576 F1). `shown` is the page's turn
+// when the scene is built, moved on to the page's turn when the staged scene ends and the marks are first painted.
+// A clash older than AFTERMATH_TURNS when the page first builds it (an old report's 見る) lays nothing.
+// The first turn shown and the next look the same (a keep is fought over two
 // turns, map/ownclash.mjs: both turns read as one battlefield), then the marks fade by one step a turn and
-// leave in layers — horses are gone after turn 3 (rounded up), the smoke after turn 2, debris and the
-// damaged walls after turn 4, the scorch last. The fade is by the TURN, not by the clock: between two turns
+// leave in layers — the smoke shows at ages 0–1, the horses 0–2, debris and the damaged walls 0–4, the
+// scorch 0–5. The fade is by the TURN, not by the clock: between two turns
 // the picture is still, so the marks never ask the map for a frame, and reduced motion shows exactly the
 // same static marks (only the smoke column's drift is dropped; effects "off" hides the decoration, as
 // every decoration does: fx/motion.mjs).
@@ -42,7 +47,7 @@ import { stood } from './draw.mjs';
 import { PHASE } from '../people/battle.mjs';
 
 const R = RADIUS, TAU = Math.PI * 2;
-/** Turns a battle's marks stay on its tile (the battle's own turn is age 0; at age AFTERMATH_TURNS they are gone). */
+/** Turns a battle's marks stay on its tile (the turn they first show is age 0; at age AFTERMATH_TURNS they are gone). */
 export const AFTERMATH_TURNS = 6;
 /** Turns each layer lasts (exclusive upper bound of its age). */
 export const LAYER_TURNS = Object.freeze({ smoke: 2, mounts: 3, debris: 5, walls: 5, scorch: AFTERMATH_TURNS });
@@ -71,7 +76,7 @@ export function aftermathLevel(bell, now, turns = AFTERMATH_TURNS) {
   if (age < HOLD_TURNS) return 1;
   return 1 - (age - HOLD_TURNS + 1) / (turns - HOLD_TURNS + 1);
 }
-/** Whether one layer of a mark still shows at turn `now`. Pure. */
+/** Whether one layer of a mark still shows at turn `now` (`bell`: the turn its age counts from — a mark's `shown`). Pure. */
 export const layerShows = (layer, bell, now) => aftermathLevel(bell, now) > 0 && now - bell < (LAYER_TURNS[layer] ?? AFTERMATH_TURNS);
 
 /**
@@ -103,13 +108,13 @@ export function marksFromScene(scene) {
     const hx = tileHex(scene.p, scene.q, t.idx);
     if (!hx) continue;
     const losers = sides.filter(x => (lostOf(x) ?? 0) > 0 || x.fate === 'Destroyed').map(x => x.faction);
-    out.push({ key: `${scene.p},${scene.q},${t.idx}`, p: scene.p, q: scene.q, tile: t.idx, bell: scene.bell, q2: hx.q, r2: hx.r, losses, debris, mounts, walls, camp, losers: [...new Set(losers)], village: t.village ?? null, seed: hashSeed(`aftermath|${scene.p},${scene.q},${t.idx}@${scene.bell}`) });
+    out.push({ key: `${scene.p},${scene.q},${t.idx}`, p: scene.p, q: scene.q, tile: t.idx, bell: scene.bell, shown: scene.bell, q2: hx.q, r2: hx.r, losses, debris, mounts, walls, camp, losers: [...new Set(losers)], village: t.village ?? null, seed: hashSeed(`aftermath|${scene.p},${scene.q},${t.idx}@${scene.bell}`) });
   }
   return out;
 }
 
 /**
- * The marks on the map: `add(scene, {from})`, `list()`, `at(key)`, `now()` (the turn), `bell(n)`, `clear()`.
+ * The marks on the map: `add(scene, {from, world, turn})` (`turn`: the page's turn now — a mark's age counts from it), `list()`, `at(key)`, `now()` (the turn), `bell(n)`, `clear()`.
  * A new battle on a tile with a mark replaces it and deepens its scorch (up to MAX_DEPTH). `from`: the effects-clock
  * second the marks may show (the end of the staged battle). Marks past their turns, or from a later turn than the
  * page's (a world started over), are dropped.
@@ -118,21 +123,26 @@ export function createAftermath() {
   const marks = new Map();
   let turn = null, world;
   const prune = () => {
-    for (const [k, m] of marks) if (turn !== null && aftermathLevel(m.bell, turn) <= 0) marks.delete(k);
+    for (const [k, m] of marks) if (turn !== null && aftermathLevel(m.shown, turn) <= 0) marks.delete(k);
     while (marks.size > MAX_MARKS) marks.delete(marks.keys().next().value);
   };
   return {
-    add(scene, { from = 0, world: w } = {}) {
+    add(scene, { from = 0, world: w, turn: pageTurn = null } = {}) {
       if (w !== undefined && world !== undefined && w !== world) marks.clear();
       if (w !== undefined) world = w;
+      if (Number.isInteger(pageTurn) && (turn === null || pageTurn > turn)) turn = pageTurn;
       const added = [];
       for (const m of marksFromScene(scene)) {
         const old = marks.get(m.key);
         if (old && old.bell === m.bell) { old.from = Math.max(old.from, from); added.push(old); continue; }
         if (old && old.bell > m.bell) continue;
-        const depth = old && aftermathLevel(old.bell, m.bell) > 0 ? Math.min(MAX_DEPTH, old.depth + 1) : 1;
+        // (verify-pr576 F1) the age counts from the page's turn when it first hears of the clash; a clash older than
+        // the whole aftermath by then (an old report's 見る) lays nothing new
+        const shown = turn === null ? m.bell : Math.max(m.bell, turn);
+        if (shown - m.bell >= AFTERMATH_TURNS) continue;
+        const depth = old && aftermathLevel(old.shown, shown) > 0 ? Math.min(MAX_DEPTH, old.depth + 1) : 1;
         marks.delete(m.key);
-        const mark = { ...m, depth, from };
+        const mark = { ...m, shown, depth, from };
         marks.set(m.key, mark);
         added.push(mark);
         if (turn === null || m.bell > turn) turn = m.bell;
@@ -157,14 +167,19 @@ const visible = t => !t.cloud && t.fog !== 'unopened' && t.fog !== 'distant' && 
 const inView = (st, x, y, pad) => Math.abs(x - st.view.x) < st.size.width / 2 / st.zoom + pad && Math.abs(y - st.view.y) < st.size.height / 2 / st.zoom + pad;
 const rgba = (hex, a) => { const n = parseInt(String(hex).slice(1), 16); return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${Math.max(0, Math.min(1, a)).toFixed(3)})`; };
 
-/** The marks to paint this frame: `[{m, x, y, level, tile}]`, only on visible tiles in view, once their battle has ended. */
+/**
+ * The marks to paint this frame: `[{m, x, y, level, tile}]`, only on visible tiles in view, once their battle has ended.
+ * A mark whose staged battle has just ended (`staged`, not yet painted) takes the page's turn now as its first turn
+ * shown: a turn that tolled while the scene played does not age it.
+ */
 export function marksInView(book, st) {
   const now = book.now();
   if (now === null || !book.size || !(st.zoom * R >= AFTERMATH_MIN_R)) return [];
   const want = new Map();
   for (const m of book.list()) {
     if (st.t < (m.from ?? 0)) continue;
-    const level = aftermathLevel(m.bell, now);
+    if (!m.seen) { m.seen = true; if (m.staged && now > m.shown && now - m.bell < AFTERMATH_TURNS) m.shown = now; }
+    const level = aftermathLevel(m.shown, now);
     if (level > 0) want.set(`${m.q2},${m.r2}`, { m, level });
   }
   if (!want.size) return [];
@@ -183,7 +198,7 @@ export function marksInView(book, st) {
 export function paintScorch(ctx, st, items) {
   let n = 0;
   for (const { m, x, y, level } of items) {
-    if (!layerShows('scorch', m.bell, st.now ?? m.bell)) continue;
+    if (!layerShows('scorch', m.shown, st.now ?? m.shown)) continue;
     n++;
     const r = rng(m.seed), a = 0.36 * level * (0.85 + 0.15 * m.depth), rad = R * (0.46 + 0.08 * m.depth);
     // a few overlapping soft blots: an uneven edge, never a clean circle (and never a stamp: seeded by the record)
@@ -272,7 +287,7 @@ function paintWalls(ctx, m, x, y, level, tile, st) {
   }
   ctx.globalAlpha = 1;
   // a thin smoke column for the first turns: it drifts in full motion, stands still otherwise
-  if (layerShows('smoke', m.bell, st.now ?? m.bell)) {
+  if (layerShows('smoke', m.shown, st.now ?? m.shown)) {
     const drift = st.mode === 'full' ? st.t : 0;
     stood(ctx, cx, cy, () => {
       for (let i = 0; i < 4; i++) {
@@ -321,10 +336,10 @@ export function paintRemains(ctx, st, items) {
   const now = st.now;
   for (const { m, x, y, level, tile } of items) {
     let any = false;
-    if (m.camp && layerShows('debris', m.bell, now)) { paintCamp(ctx, m, x, y, level); any = true; }
-    if (m.walls && layerShows('walls', m.bell, now)) { paintWalls(ctx, m, x, y, level, tile, st); any = true; }
-    if (layerShows('debris', m.bell, now)) { paintDebris(ctx, m, x, y, level, tile); any = true; }
-    if (m.mounts.length && layerShows('mounts', m.bell, now)) { paintMounts(ctx, m, x, y, level); any = true; }
+    if (m.camp && layerShows('debris', m.shown, now)) { paintCamp(ctx, m, x, y, level); any = true; }
+    if (m.walls && layerShows('walls', m.shown, now)) { paintWalls(ctx, m, x, y, level, tile, st); any = true; }
+    if (layerShows('debris', m.shown, now)) { paintDebris(ctx, m, x, y, level, tile); any = true; }
+    if (m.mounts.length && layerShows('mounts', m.shown, now)) { paintMounts(ctx, m, x, y, level); any = true; }
     if (any) n++;
   }
   return n;
@@ -346,16 +361,18 @@ export function installAftermath(fx, { bus } = {}) {
   const now = () => { try { return fx.clock.now(); } catch { return 0; } };
   const offs = [];
   const on = (type, fn) => { if (bus?.on) offs.push(bus.on(type, p => { try { fn(p ?? {}); } catch (e) { globalThis.console?.warn?.('fx aftermath:', e); } })); };
-  on('aftermath', p => { if (p.scene) { book.add(p.scene, { from: now(), world: p.world }); try { fx.map?.invalidate?.(); } catch { /* no map */ } } });
+  on('aftermath', p => { if (p.scene) { book.add(p.scene, { from: now(), world: p.world, turn: p.turn }); try { fx.map?.invalidate?.(); } catch { /* no map */ } } });
   on('battle', p => {
     const play = p.play;
     if (!play?.scene) return;
     // the marks appear once the staged battle has played (people/battle.mjs PHASE.end at its playback speed)
     const secs = PHASE.end / (play.speed > 0 ? play.speed : 1);
-    book.add(play.scene, { from: now() + secs, world: play.world });
+    for (const m of book.add(play.scene, { from: now() + secs, world: play.world, turn: play.turn })) if (!m.seen) m.staged = true;
     wake(secs);
   });
   on('bell', p => { book.bell(p.turn); });
+  // (the page's turn as soon as it has one, before any toll: verify-pr576 F4)
+  on('turn:known', p => { book.bell(p.turn); });
   const st0 = st => ({ ...st, now: book.now() });
   const shows = st => st.mode !== 'off';
   // (`book.painted`: what the last tile paint drew — the demo's checks read it)

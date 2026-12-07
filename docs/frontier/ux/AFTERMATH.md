@@ -2,11 +2,11 @@
 
 r0ze, 2026-12-07 (inbox `2026-12-07-2021-r0ze-characters-effects.md`, item 2): "battle aftermath that stays on tiles for a while (debris, scorched ground, damaged castles, riderless mounts)". Visual only: no damage, balance or other number changes.
 
-Code: `permutation-server/web/frontier/fx/aftermath.mjs` (installed by `fx/stage.mjs installStage`). Tests: `permutation-gateway/test/web-frontier-aftermath.test.mjs`. Demo sample: `?fx=aftermath` (`&fxage=N` moves the turn N on; `&fxmotion=reduced`). Real play-through check: `permutation-gateway/demo/smoke.mjs --camps` (the camp the guest clears keeps its aftermath mark).
+Code: `permutation-server/web/frontier/fx/aftermath.mjs` (installed by `fx/stage.mjs installStage`). Tests: `permutation-gateway/test/web-frontier-aftermath.test.mjs`. Demo sample: `?fx=aftermath` (laid at the page's own turn; `&fxage=N` makes every sample mark N turns older; `&fxmotion=reduced`). Real play-through check: `permutation-gateway/demo/smoke.mjs --camps` (the camp the guest clears keeps its aftermath mark).
 
 ## What is drawn, and from what
 
-Every mark is read from the scene the page already builds from the clash record (`people/battle.mjs battleScene`). The page reports each scene it builds (`app.mjs playBattle` → bus `aftermath {scene, world}`, also when the scene itself is not staged because it is off screen), and a staged scene again (`battle {play}`: its marks appear when its 7 s phase has played).
+Every mark is read from the scene the page already builds from the clash record (`people/battle.mjs battleScene`). The page reports each scene it builds (`app.mjs playBattle` → bus `aftermath {scene, world, turn}`, also when the scene itself is not staged — off screen, or "Clash scenes: only on request", which still builds the scene for its marks), and a staged scene again (`battle {play}`: its marks appear when its 7 s phase has played). `turn` is the page's own turn; the page also sends `turn:known {turn}` once, at its first turn before any toll, so the marks' age is right after a reload.
 
 | Mark | When | Layer | Lasts (turns of age) |
 |---|---|---|---|
@@ -24,9 +24,11 @@ The marks are painted only inside the map's tile painter (`fx.onPaint('ground' |
 
 ## How long: N = 6 turns, faded by the turn
 
+* **Age counts from the turn the marks first show** (`shown`), not from the clash's own turn (verify-pr576 F1, owner A-3 a: 6 turns). The page hears of a clash a turn or two after it was fought (the clash of turn 49 is announced at turn 51 in the demo) and stages it for 7 s; counted from turn 49 the marks first showed at age 3, so horses and smoke never reached the screen. Now `shown` = the page's turn when it builds the scene, moved on to the page's turn when a staged scene ends (a toll during the 7 s does not age it). A clash already 6 or more turns old when the page first builds it (an old report's 見る) lays nothing new.
+
 * **Hold 2 turns.** A keep is fought over two turns (`map/ownclash.mjs`: the arrival's clash, then the next turn's); the battle's turn and the next look the same, so the two read as one battlefield.
 * **Then one equal step a turn** (0.8, 0.6, 0.4, 0.2) and gone at age 6. In the natural world a turn is 10 min (`docs/frontier/PLAY-LOCAL.md`), so a battlefield stays about an hour — a player who checks in once an hour still finds it; in the walletless demo (12 s turns) it is about 72 s, long enough to see it after the result card sequence and the next turn's notices.
-* **Layers leave in order** (after Mindustry's decals, opaque most of their life, then gone — here in stages, so the tile reads as a battlefield that is being cleared): horses after turn 2 (rounded up), smoke after turn 1, debris and walls after turn 4, the scorch last.
+* **Layers leave in order** (after Mindustry's decals, opaque most of their life, then gone — here in stages, so the tile reads as a battlefield that is being cleared): smoke shows at ages 0–1, horses 0–2, debris and walls 0–4, the scorch 0–5.
 * **By the turn, not the clock.** Between two turns the picture is still: the marks never ask the map for a frame (no timers, no animation loop), and reduced motion shows exactly the same static marks. Only the smoke column drifts, in full motion, when the map repaints anyway (idle life asks ~6 frames a second at the near view); in reduced motion it stands still. Effects "off" hides the marks, as every decoration (`fx/motion.mjs`).
 
 ## Sources and the approaches compared
@@ -54,4 +56,4 @@ Headless Chromium 1208 with the GPU (Metal) on the owner's Mac, `devicePixelRati
 ## Open
 
 * A real **damaged castle sprite** (a ruined variant of the village and keep art) needs new art in the pack; until then the damage is an overlay (soot, fallen stones, smoke) on the existing building. Question for r0ze in the run report.
-* The marks live in the page's memory: a reload shows none until the next battle (the clash records of the past six turns could be re-read; not done).
+* The marks live in the page's memory: a reload shows none until the next battle (owner A-2 a, 2026-12-07 22:40: no reload persistence). Overlay only, no damaged sprites (A-1 a); effects "off" hides the marks (A-4 a).

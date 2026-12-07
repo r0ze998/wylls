@@ -3813,7 +3813,9 @@ function endOtherWorldBattles(world) {
 /** Load a clash and play its scene on the map; `focus` moves the camera to it first. */
 export async function playBattle(p, q, bell, { focus = false, auto = false, still = null, asked = null } = {}) {
   const fx = FS.ui?.battleFx ?? 'normal';
-  if (auto && fx === 'off') return false;
+  // (verify-pr576 F2: with clash scenes "only on request" a scene the page would stage by itself is not staged, but
+  //  the scene is still built so its aftermath lies on the tiles — fx/aftermath.mjs; the return is after the emit below)
+  const unstaged = auto && fx === 'off';
   if (!heraldRef || ![p, q, bell].every(Number.isInteger)) return false;
   // (2026-11-17, ⑦: a clash belongs to the herald and the pinned world — with its generation — it was asked of. One the
   //  change overtakes is not staged: its inputs are another world's and this world's province would stand beside them,
@@ -3844,7 +3846,9 @@ export async function playBattle(p, q, bell, { focus = false, auto = false, stil
   const scene = battleScene({ p, q, bell, inputs: r.inputs, before, after: after && after.resolvedNext > bell ? after : null, ownTiles });
   if (!scene) return false;
   // (WYL-16) what the fight leaves on its tiles for a few turns — also when the scene itself is not staged below (fx/aftermath.mjs)
-  fxEmit('aftermath', { scene, world });
+  // (`turn`: the page's turn now — the marks' age counts from it, not from the clash's own turn: verify-pr576 F1)
+  fxEmit('aftermath', { scene, world, turn: tollBell });
+  if (unstaged) return false;
   // (a scene the page stages by itself, with no flight to it — "pan to combat" is the player's to switch on — plays
   // only where it can be seen whole: staged at the edge of the picture it was cut by the screen. Out of sight, the
   // turn's notice keeps its 見る, which flies there and plays it)
@@ -4070,6 +4074,8 @@ function ringToll(bell, left = null) {
     if (FS.mode === 'play') tolled();
   }
   if (Number.isFinite(left) && left <= 30 && left >= 0 && urgentBell !== bell) { urgentBell = bell; fxEmit('turn:urgent', { turn: bell, secondsLeft: left }); }
+  // (verify-pr576 F4: the page's first turn, with no toll — the battle aftermath counts its marks' age from it)
+  if (tollBell === null) fxEmit('turn:known', { turn: bell });
   tollBell = bell;
 }
 
