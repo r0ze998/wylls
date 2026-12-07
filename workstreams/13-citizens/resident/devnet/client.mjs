@@ -25,7 +25,7 @@ import { pathToFileURL } from 'node:url';
 import { existsSync, appendFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { createKeyFile, loadKeyFile } from '../../../03-composability/mcp/examples/external-resident/key.mjs';
-import { getJson, chainSecondsOf } from '../../../03-composability/mcp/examples/external-resident/public.mjs';
+import { chainSecondsOf } from '../../../03-composability/mcp/examples/external-resident/public.mjs';
 import { bellOf } from '../../../../permutation-gateway/src/frontier/local-play-operator-policy.mjs';
 import { GOALS } from '../goals.mjs';
 import { goalOf } from '../local/winaware.mjs';
@@ -33,7 +33,7 @@ import { createObserver } from '../local/observe.mjs';
 import { openState, settleIntendedOnOpen } from '../local/journal.mjs';
 import { localStep } from '../local/runner.mjs';
 import { BRAIN_KIND, LOCAL_LIMITS } from '../local/brain.mjs';
-import { discoverDevnet, createDevnetTransport, createBudget, createSigMap, WORST_LAMPORTS } from './transport.mjs';
+import { discoverDevnet, createDevnetTransport, createBudget, createSigMap, heraldGetJson, WORST_LAMPORTS } from './transport.mjs';
 
 const LAMPORTS_PER_SOL = 1_000_000_000;
 /** The resident's own ceiling on its limits (a typo cannot make it spend more of the operator's money than this a day). */
@@ -102,7 +102,8 @@ export async function main(argv = process.argv.slice(2), { print = s => process.
   out('start', { brain: BRAIN_KIND, wallet: wallet.address, session: session.address, walletFunded: false, goal: o.goal, goalWords: goalOf(o.goal).words, nation: o.nation,
     limits: budget.limits, budgetToday: budget.view(), restartSettled: settledOnOpen });
   let lastObs = null;
-  const observeRaw = (deps.createObserver ?? createObserver)({ base: o.herald, wallet: wallet.address, wide: false, identity: world.identity });
+  const getJson = heraldGetJson(o.herald);
+  const observeRaw = (deps.createObserver ?? createObserver)({ base: o.herald, wallet: wallet.address, wide: false, identity: world.identity, deps: { getJson } });
   const observe = async () => { const x = await observeRaw(); if (!x.unreadable) lastObs = x; return x; };
   let stopWhy = null;
   const transport = createDevnetTransport({ gateway: o.gateway, world, wallet, session, budget, sigs: createSigMap(o.dir), hasHolding: () => !!lastObs?.holding, log: out, fetch: deps.fetch,

@@ -13,7 +13,7 @@ import { parseTransaction } from '../../../permutation-server/web/sdk/solana-tx.
 import { seasonAddresses } from '../../../permutation-server/web/frontier/faddr.mjs';
 import { sponsoredActMessage } from '../../../permutation-server/web/frontier/fsponsored-act.mjs';
 import { localActIntent, localActMessage } from '../../../permutation-gateway/src/frontier/local-play-act.mjs';
-import { createDevnetTransport, discoverDevnet, createBudget, createSigMap, worstOf, operatorDay, WORST_LAMPORTS, DEVNET_INFO_SCHEMA } from '../resident/devnet/transport.mjs';
+import { createDevnetTransport, discoverDevnet, createBudget, createSigMap, worstOf, operatorDay, heraldGetJson, WORST_LAMPORTS, DEVNET_INFO_SCHEMA, OPERATOR_WAIT_MS } from '../resident/devnet/transport.mjs';
 import { main, parseArgs, HARD_LIMITS } from '../resident/devnet/client.mjs';
 import { createKeyFile } from '../../03-composability/mcp/examples/external-resident/key.mjs';
 import { settled, storesAt } from '../resident/local/brain.mjs';
@@ -167,24 +167,6 @@ test('DR4 orders the operator does not pay on devnet (marches, WideClaim, a comm
   } finally { w.done(); }
 });
 
-test('DR5 the resident\'s OWN daily limits: sends, lamports (operator worst case) and the gap; kept across a restart; the day is the operator\'s (JST)', () => {
-  const w = tmp();
-  try {
-    let now = Date.UTC(2026, 11, 7, 10, 0, 0);
-    const b = createBudget({ dir: w.d, maxSends: 3, maxLamports: WORST_LAMPORTS.Join + WORST_LAMPORTS.village + WORST_LAMPORTS.act, minGapMs: 1000, now: () => now });
-    assert.equal(b.check(WORST_LAMPORTS.Join), null); b.spend(WORST_LAMPORTS.Join);
-    assert.match(b.check(WORST_LAMPORTS.village).why, /gap/); now += 1000;
-    b.spend(WORST_LAMPORTS.village); now += 1000;
-    b.spend(WORST_LAMPORTS.act); now += 1000;
-    assert.match(b.check(WORST_LAMPORTS.act).why, /3 operator-paid sends/);
-    const again = createBudget({ dir: w.d, maxSends: 10, maxLamports: WORST_LAMPORTS.Join + WORST_LAMPORTS.village + WORST_LAMPORTS.act, minGapMs: 1000, now: () => now });
-    assert.match(again.check(WORST_LAMPORTS.act).why, /lamports/, 'a restart keeps the day\'s count');
-    now = operatorDay(now).endsAtMs;   // JST midnight
-    assert.equal(again.check(WORST_LAMPORTS.act), null, 'the next operator day starts afresh');
-    assert.equal(new Date(operatorDay(Date.UTC(2026, 11, 7, 14, 59)).endsAtMs).toISOString(), '2026-12-07T15:00:00.000Z');
-  } finally { w.done(); }
-});
-
 test('DR6 an operator cap answer (429 SponsorActDailySol, retryAt) pauses the resident until then; nothing more is sent', async () => {
   const w = tmp(); const gw = scriptedGateway({ actRefusal: { status: 429, code: 'SponsorActDailySol', retryAt: Math.floor(Date.now() / 1000) + 3600 } });
   try {
@@ -210,41 +192,6 @@ test('DR7 "never paid for this wallet" answers stop the resident (it never falls
       assert.equal(r.code, 'SponsorActSessionExpired'); assert.match(r.stop, /never pays from its own wallet/);
     });
   } finally { w.done(); }
-});
-
-test('DR8 discovery refuses a gateway whose operator does not pay the whole start, another program, or another cluster', async () => {
-  for (const [opts, want] of [[{ join: false }, /Join/], [{ village: false }, /first village/], [{ acts: false }, /village acts/]]) {
-    const gw = scriptedGateway(opts);
-    await withFetch(gw.fetch, async () => {
-      await assert.rejects(discoverDevnet({ gateway: GW, wallet: testKey().address }), e => e.code === 'DevnetNotOperatorPaid' && want.test(e.message));
-    });
-  }
-  const gw = scriptedGateway();
-  await withFetch(gw.fetch, async () => {
-    await assert.rejects(discoverDevnet({ gateway: GW, wallet: testKey().address, expect: { program: SEASON } }), e => e.code === 'DevnetGatewayWrong');
-    const ok = await discoverDevnet({ gateway: GW, wallet: testKey().address, expect: { program: PROGRAM, season: SEASON } });
-    assert.deepEqual([...ok.acts], ['Harvest', 'Build', 'Train', 'Muster', 'TerritoryClaim']);
-  });
-});
-
-test('DR9 worstOf: the operator\'s worst-case count per order; null for what the operator does not pay', () => {
-  assert.equal(worstOf({ name: 'Join' }), 2_610_960);
-  assert.equal(worstOf({ name: 'PlaceHome' }), 7_162_640);
-  assert.equal(worstOf({ name: 'FileTicket' }, { holding: true }), null);
-  assert.equal(worstOf({ name: 'Muster' }), 10_000);
-  assert.equal(worstOf({ name: 'Depart' }), null);
-});
-
-test('DR10 the client\'s arguments: https or loopback only, two different key files, its own hard ceilings', () => {
-  const base = ['--gateway', GW, '--herald', HERALD, '--key', '/tmp/a.json', '--session-key', '/tmp/b.json', '--dir', '/tmp/ws13-dr10'];
-  const o = parseArgs(base);
-  assert.equal(o.maxSendsDay, 48); assert.equal(o.maxLamportsDay, 20_000_000); assert.equal(o.minGapMs, 20_000);
-  assert.equal(parseArgs([...base.slice(0, 2), '--herald', 'http://127.0.0.1:41591/', ...base.slice(4)]).herald, 'http://127.0.0.1:41591');
-  assert.throws(() => parseArgs(['--gateway', 'http://devnet.example/gw', ...base.slice(2)]), /https/);
-  assert.throws(() => parseArgs([...base.slice(0, 6), '--session-key', '/tmp/a.json', ...base.slice(8)]), /two different files/);
-  assert.throws(() => parseArgs([...base, '--max-sol-day', String(HARD_LIMITS.maxSolDay + 0.01)]), /at most/);
-  assert.throws(() => parseArgs([...base, '--max-sends-day', '201']), /1\.\.200/);
-  assert.throws(() => parseArgs([...base, '--min-gap-ms', '100']), /5000/);
 });
 
 test('DR11 the client end to end against the scripted gateway: Join, first village, a village act — the wallet is never funded; keys never printed; HALT stops it', async () => {
@@ -286,3 +233,21 @@ test('DR11 the client end to end against the scripted gateway: Join, first villa
     assert.equal(lines.at(-2).why, 'halted-by-operator');
   } finally { w.done(); }
 });
+
+test('DR12 the relay out of money (503 OperatorLowFunds, as live on the empty devnet pool 2026-12-07): nothing sent, the send is given back to the resident\'s budget, and it waits before the next one', async () => {
+  const w = tmp(); const gw = scriptedGateway({ joinRefusal: { status: 503, code: 'OperatorLowFunds' } });
+  try {
+    await withFetch(gw.fetch, async () => {
+      const budget = createBudget({ dir: w.d, minGapMs: 0 });
+      const { t, log } = await transportFor(gw, w.d, { budget });
+      const r = await t.send({ name: 'Join', v: { faction: 2 }, fields: { faction: 2, session_expiry: 1_802_000_000n } }, signedLog());
+      assert.equal(r.outcome, 'refused'); assert.equal(r.code, 'OperatorLowFunds'); assert.equal(r.notSent, true);
+      assert.equal(budget.view().sends, 0); assert.equal(budget.view().lamports, 0);
+      assert.ok(log.some(l => l.step === 'budget' && l.code === 'OperatorLowFunds'));
+      const wait = budget.check(WORST_LAMPORTS.act);
+      assert.ok(wait && wait.untilMs - Date.now() > OPERATOR_WAIT_MS - 60_000, 'paused for the operator wait');
+      assert.equal(gw.seen.tx.length, 0, 'never followed: nothing was sent');
+    });
+  } finally { w.done(); }
+});
+

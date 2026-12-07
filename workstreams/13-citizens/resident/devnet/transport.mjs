@@ -57,6 +57,9 @@ export const DAILY_CAP_CODES = Object.freeze(['SponsorDailyCount', 'SponsorDaily
 /** Refusal codes that mean "the operator will not pay this, ever, for this wallet": the resident stops (it never pays itself). */
 export const NEVER_PAID_CODES = Object.freeze(['SponsorJoinOff', 'SponsorActOff', 'SponsorVillageUsed', 'SponsorVillageGuestUsed', 'SponsorGuestRequired',
   'SponsorVillageGuestRequired', 'SponsorActNotSession', 'SponsorActSessionExpired']);
+/** The operator's relay is out of money or busy: nothing was sent; the resident waits `OPERATOR_WAIT_MS` before its next send. */
+export const OPERATOR_WAIT_CODES = Object.freeze(['OperatorLowFunds', 'RateLimited', 'SponsorBookUnavailable', 'SponsorActBookUnavailable', 'SponsorVillageBookUnavailable']);
+export const OPERATOR_WAIT_MS = 30 * 60_000;
 /** The JST operator day of the gateway's book (join-sponsor.mjs `operatorDay`, default offset +540 min). */
 export const DAY_OFFSET_MINUTES = 540;
 export function operatorDay(ms, offsetMinutes = DAY_OFFSET_MINUTES) {
@@ -66,6 +69,21 @@ export function operatorDay(ms, offsetMinutes = DAY_OFFSET_MINUTES) {
 
 const isAddress = s => typeof s === 'string' && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s);
 const err = (code, message = code, extra = {}) => Object.assign(new Error(message), { code, ...extra });
+
+/**
+ * The herald's public reads for a devnet resident (observe.mjs `deps.getJson`): only under the ONE herald base it was
+ * given (https, or loopback http), no redirects, bounded. The ③ helper (public.mjs `getJson`) stays loopback-only for
+ * local worlds.
+ */
+export function heraldGetJson(base, { fetch: f = (...a) => globalThis.fetch(...a), ms = 10_000 } = {}) {
+  const root = String(base).replace(/\/+$/, '');
+  return async (url, opts = {}) => {
+    if (typeof url !== 'string' || !(url === root || url.startsWith(`${root}/`))) throw new Error('not this resident\'s herald');
+    const r = await (opts.fetch ?? f)(url, { signal: AbortSignal.timeout(opts.ms ?? ms), redirect: 'error', credentials: 'omit' });
+    if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status}`), { status: r.status });
+    return r.json();
+  };
+}
 
 /** One bounded JSON request to the gateway (no credentials, no redirects); a refusal throws `{code, status, refused, retryAt?}`. */
 export async function gatewayJson(base, p, { method = 'GET', body, fetch: f = (...a) => globalThis.fetch(...a), timeoutMs = 30_000 } = {}) {
@@ -144,6 +162,8 @@ export function createBudget({ dir, maxSends = 48, maxLamports = 20_000_000, min
     },
     /** Count one send (before its bytes leave: a crash after this over-counts, the safe direction). */
     spend(worst) { today(); s.sends += 1; s.lamports += worst; s.lastSendMs = now(); save(); },
+    /** Give one send back: the gateway answered a refusal BEFORE sending anything (the gap stays: no hammering). */
+    refund(worst) { today(); s.sends = Math.max(0, s.sends - 1); s.lamports = Math.max(0, s.lamports - worst); save(); },
     pause(untilMs, why) { today(); s.pausedUntilMs = Math.max(s.pausedUntilMs, untilMs); s.why = why; save(); },
     view() { today(); return { day: s.day, sends: s.sends, lamports: s.lamports, pausedUntilMs: s.pausedUntilMs, why: s.pausedUntilMs > now() ? s.why : null }; },
   };
@@ -193,7 +213,7 @@ export function createDevnetTransport({ gateway, world, wallet, session, budget,
     if (!r.ok) {
       // (a refusal the relay answered before sending: nothing reached the chain; a signature made and no answer: unknown)
       if (provisional && !r.httpStatus && !['MessageRefused', 'BuildFailed', 'TooLarge', 'NoPin'].includes(r.code)) return { outcome: 'unknown', code: r.code ?? 'RelayNoAnswer', signature: provisional, detail: r.error ?? null };
-      return { outcome: 'refused', code: r.code ?? 'RelayRefused', signature: provisional, detail: r.error ? String(r.error).slice(0, 300) : null, holdNotSent: !provisional, ...(Number.isSafeInteger(r.retryAt) ? { retryAt: r.retryAt } : {}) };
+      return { outcome: 'refused', code: r.code ?? 'RelayRefused', signature: provisional, detail: r.error ? String(r.error).slice(0, 300) : null, holdNotSent: !provisional, notSent: true, ...(Number.isSafeInteger(r.retryAt) ? { retryAt: r.retryAt } : {}) };
     }
     sigs.set(provisional, r.signature);
     return { outcome: 'sent', code: null, signature: provisional, txSignature: r.signature, detail: null };
@@ -209,7 +229,7 @@ export function createDevnetTransport({ gateway, world, wallet, session, budget,
       if (ctx.fee !== undefined && Number(ctx.fee) > WORST_LAMPORTS.act) throw err('BadSponsoredContext', `the gateway names a fee of ${ctx.fee} lamports`);
       const walletMessage = localActMessage(intent, identity, rulesetHash, ctx.blockhash.hash, lane);
       message = sponsoredActMessage(walletMessage, { programId: identity.programId, wallet: wallet.address, session: session.address, feePayer: ctx.fee_payer });
-    } catch (e) { return no(e.code ?? 'SponsoredActBuildFailed', String(e.message ?? e).slice(0, 300), Number.isSafeInteger(e.retryAt) ? { retryAt: e.retryAt } : {}); }
+    } catch (e) { return no(e.code ?? 'SponsoredActBuildFailed', String(e.message ?? e).slice(0, 300), { notSent: true, ...(Number.isSafeInteger(e.retryAt) ? { retryAt: e.retryAt } : {}) }); }
     const sig = session.signMessage(message), provisional = encode(sig);
     await onSigned(provisional);   // (a throw: nothing is submitted)
     const wire = wireTransaction(message, { [session.address]: sig });
@@ -224,7 +244,7 @@ export function createDevnetTransport({ gateway, world, wallet, session, budget,
       //  a failed simulation; anything else after the POST began may have reached the chain: unknown, never re-sent)
       const before = e.refused === true && (String(e.code).startsWith('Sponsor') || ['LocalActInvalid', 'LocalActSigner', 'LocalActMessageMismatch', 'LocalActMessageUsed', 'LocalActRejected',
         'LocalActRpcUnavailable', 'LocalActNotAllowed', 'LocalActShape', 'BadRequest', 'RateLimited', 'OperatorLowFunds', 'NotFound'].includes(e.code));
-      if (before) return { outcome: 'refused', code: e.code, signature: provisional, detail: String(e.message ?? '').slice(0, 300), ...(Number.isSafeInteger(e.retryAt) ? { retryAt: e.retryAt } : {}),
+      if (before) return { outcome: 'refused', code: e.code, signature: provisional, notSent: true, detail: String(e.message ?? '').slice(0, 300), ...(Number.isSafeInteger(e.retryAt) ? { retryAt: e.retryAt } : {}),
         ...(e.code === 'LocalActRejected' && e.detail ? { detail: JSON.stringify(e.detail).slice(0, 300) } : {}) };
       return { outcome: 'unknown', code: e.code ?? 'GatewayNoAnswer', signature: provisional, detail: String(e.message ?? '').slice(0, 300) };
     }
@@ -254,6 +274,12 @@ export function createDevnetTransport({ gateway, world, wallet, session, budget,
       const until = Number.isSafeInteger(r.retryAt) ? r.retryAt * 1000 : operatorDay(Date.now()).endsAtMs;
       budget.pause(until, `the operator's cap: ${r.code}`);
       log('budget', { what: 'paused', code: r.code, until: new Date(until).toISOString(), why: 'the operator\'s daily cap answered: nothing is sent before it resets' });
+    }
+    if (r.notSent) budget.refund(worst);
+    if (r.outcome === 'refused' && OPERATOR_WAIT_CODES.includes(r.code)) {
+      const until = Date.now() + OPERATOR_WAIT_MS;
+      budget.pause(until, `the operator's relay: ${r.code}`);
+      log('budget', { what: 'paused', code: r.code, until: new Date(until).toISOString(), why: 'the operator\'s relay cannot pay now (nothing was sent): the next send waits' });
     }
     if (r.outcome === 'refused' && NEVER_PAID_CODES.includes(r.code)) r.stop = `the operator does not pay this for my wallet (${r.code}); a devnet resident never pays from its own wallet`;
     if (r.outcome !== 'sent') return r;
