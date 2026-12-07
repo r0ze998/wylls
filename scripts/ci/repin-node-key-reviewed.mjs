@@ -27,15 +27,20 @@
 //      body itself, a src file) and that the PR's own version of the test reads, while the PR has no valid entry for the
 //      test (its own CI rejects it or never cleared it) — main's review read main's bytes and vouches for nothing the PR
 //      wrote (verify-repin2 R4) — UNLESS all of these hold on the merged tree (R4a, fix-repin-r4 2026-12-07, merge-queue-60
-//      Q-MQ60-1 option (a)): (1) the count gate above passes against main's review; (2) every merged closure file is one
-//      main's reviewed closure already listed, and every import edge (`--closure-report` imports: relative and package
-//      specifiers) is one main's reviewed closure already had; (3) the entry's targets= are main's reviewed targets= and
-//      all exist. Then it is re-pinned with the note `[… merged-tree closure; R4a: PR bytes inside main's reviewed
-//      closure, no new file/import edge/key name]` and listed under `of which R4a auto re-pins`; any failed condition is
-//      named in the NEEDS REVIEW line `(no R4 auto re-pin: …)`. This loosens nothing about key use: the key gate is
-//      static (a key-API name or unfollowed code in the closure), R4a demands those counts do not grow AND the file/edge
-//      set is main's reviewed one, so no new path to a key-API file can appear; a new call into a file the closure
-//      already had is the A1 case main's own changes always had (listed, caught at run time by no-keys-guard.mjs).
+//      Q-MQ60-1 option (a), tightened after verify-pr552): (1) the count gate above passes against main's review;
+//      (2) every merged closure file is one main's reviewed closure already listed, and every import edge
+//      (`--closure-report` imports: relative, package and backtick import() specifiers) is one it already had; (3) the
+//      entry's targets= are main's reviewed targets=, all exist, and the PR changed none of them; (4) the PR did not edit
+//      the test file itself, and for every closure file whose merged bytes differ from main's tree, the closure reachable
+//      from it (itself included) names no key API, has no child process / worker / computed import, no template-literal
+//      import(), no package import other than node: builtins and no relative edge the closure walk does not follow.
+//      Then it is re-pinned with the note `[… merged-tree closure; R4a: PR bytes inside main's reviewed closure, no new
+//      file/import edge/key name]` and listed under `of which R4a auto re-pins`; any failed condition is named in the
+//      NEEDS REVIEW line `(no R4 auto re-pin: …)`. Why this keeps R4's point: (1)–(2) alone could not see a new CALL
+//      into key code the closure already had (verify-pr552 C1/C2/C7/C8/C10); (4) means the bytes main's review never
+//      read cannot reach any key-API file, child-process / worker code or package at all, so they cannot call one.
+//      Limits (the same as the scanner's everywhere, not new): text the regexes cannot see (e.g. globalThis lookups,
+//      eval of a string) — no-keys-guard.mjs stays the run-time backstop.
 //      A change one side made that only the other side's change brings into a test (main's new
 //      test or import reaching a src file the PR changed, and the reverse) is reviewed by neither: count gate + list.
 //      Otherwise closure= comes from `scan-node-key-tests.mjs --digest <path> [targets]` on the merged tree, with the
@@ -327,9 +332,15 @@ for (const r of rows) {
   }
   // fix-repin-r4 (R4a): an R4 case is re-pinned (dated note naming it) ONLY when, on the merged tree, (1) the count gate
   // passed (no key-API name / child process / worker / computed import gained over main's review), (2) every merged
-  // closure file is one main's review already listed and every import edge (relative or package) is one main's
-  // reviewed closure already had — the PR changed bytes inside the reviewed file set and wired nothing new — and (3) the
-  // entry's targets= are main's reviewed targets= and all exist. Anything else stays NEEDS REVIEW, the reason named.
+  // closure file is one main's review already listed and every import edge (relative, package or template-literal
+  // import()) is one main's reviewed closure already had — the PR changed bytes inside the reviewed file set and wired
+  // nothing new —, (3) the entry's targets= are main's reviewed targets=, all exist, and the PR changed none of them, and
+  // (4) (verify-pr552) the PR did not edit the test file itself, and for EVERY closure file whose merged bytes differ
+  // from main's tree, the closure reachable from it (itself included, through its relative import edges) names no key
+  // API, has no child process / worker / computed import, imports no package other than node: builtins, has no
+  // template-literal import() and no relative edge the closure walk does not follow: bytes main's review never read
+  // cannot even reach key code, so a new CALL into key code already in the closure (invisible to (1)–(2)) cannot be
+  // among them. Anything else stays NEEDS REVIEW, the reason named.
   let r4a = null;
   const r4Why = [];
   if (unreviewedPr.length && sides.length && !gainedKey.length && !gainedUnf.length) {
@@ -339,6 +350,7 @@ for (const r of rows) {
     else {
       const mainEdges = new Set([...mainFiles.values()].flatMap(f => (f.imports ?? []).map(i => `${f.file} -> ${i}`)));
       const mergedFiles = rMerged[spec(r.path, r.entry.targets)] ?? [];
+      const mergedBy = new Map(mergedFiles.map(f => [f.file, f]));
       const newFiles = mergedFiles.filter(f => !mainFiles.has(f.file)).map(f => f.file);
       const newEdges = mergedFiles.flatMap(f => (f.imports ?? []).map(i => `${f.file} -> ${i}`)).filter(e => !mainEdges.has(e));
       if (mergedFiles.some(f => !Array.isArray(f.imports)) || [...mainFiles.values()].some(f => !Array.isArray(f.imports))) r4Why.push('the scanner reported no import edges (old scan-node-key-tests.mjs)');
@@ -346,6 +358,28 @@ for (const r of rows) {
       if (newEdges.length) r4Why.push(`import edges main's review did not have: ${newEdges.join(', ')}`);
       const mainTargets = by[mainAt][1].targets;
       if (mainTargets.join(',') !== r.entry.targets.join(',')) r4Why.push(`targets= ${r.entry.targets.join(',') || '(none)'} differ from main's reviewed ${mainTargets.join(',') || '(none)'}`);
+      const prChanged = mergedFiles.filter(f => f.sha256 !== mainHash(f.file)).map(f => f.file);
+      if (prChanged.includes(r.path)) r4Why.push('the PR edited the test file itself');
+      const tChanged = r.entry.targets.filter(t => prChanged.includes(t));
+      if (tChanged.length) r4Why.push(`the PR changed targets= file(s) ${tChanged.join(', ')}`);
+      for (const c of prChanged) {
+        const hits = new Set(), seen = new Set(), todo2 = [c];
+        while (todo2.length) {
+          const x = todo2.pop();
+          if (seen.has(x)) continue;
+          seen.add(x);
+          const f = mergedBy.get(x);
+          if (!f) { hits.add(`${x} (not followed by the closure walk)`); continue; }
+          if (f.key) hits.add(`${x} (key-API names ${f.key})`);
+          if (f.unfollowed) hits.add(`${x} (child process / worker / computed import ${f.unfollowed})`);
+          for (const i of f.imports ?? []) {
+            if (i.startsWith('template:')) hits.add(`${x} (template-literal import())`);
+            else if (i.startsWith('module:')) { if (!i.startsWith('module:node:')) hits.add(`${x} (package ${i.slice(7)})`); }
+            else todo2.push(i);
+          }
+        }
+        if (hits.size) r4Why.push(`the PR changed ${c}, whose own closure reaches ${[...hits].join(', ')}`);
+      }
       if (!r4Why.length) { r4a = [...unreviewedPr]; unreviewedPr.length = 0; }
     }
   }

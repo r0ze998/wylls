@@ -116,11 +116,12 @@
 - どの行も、**その側の CI が認めたレビュー**でなければなりません。main と PR の commit 済みの木を `git archive` で取り出し、それぞれの木の `scan-node-key-tests.mjs --check` を走らせます。その側で古い・形が違う・`targets=` のファイルが無い行（たとえば `closure=000…0  # TODO review`）は REFUSED です。
 - マージ後の木で古くなった行を、`scan-node-key-tests.mjs --digest <path> [targets]` で re-pin します。理由の先頭に `[YYYY-MM-DD re-pin on merge of origin/main <sha9>; merged-tree closure]` が付きます（日付は日本時間）。ただし、次のときは re-pin せず NEEDS REVIEW にします。
   - closure のどれかのファイルで、鍵の API の名前、または辿れないもの（`child_process`・`worker_threads`・計算した import・`new Function`）の数が、レビュー済みのどの側よりも増えた（`--closure-report` で数えます）。
-  - PR が変えたファイルを PR 自身の版の試験が読むのに、PR にその試験の有効な行が無い（verify-repin2 R4）。ただし、マージ後の木で次の 3 つが**すべて**成り立つときだけは、自動で re-pin します（R4a、2026-12-07 fix-repin-r4、merge-queue-60 の Q-MQ60-1 案 (a)）。理由の先頭の印は `[YYYY-MM-DD re-pin on merge of origin/main <sha9>; merged-tree closure; R4a: PR bytes inside main's reviewed closure, no new file/import edge/key name]` になり、出力の `of which R4a auto re-pins` に、試験と PR が変えたファイルが並びます。
+  - PR が変えたファイルを PR 自身の版の試験が読むのに、PR にその試験の有効な行が無い（verify-repin2 R4）。ただし、マージ後の木で次の 4 つが**すべて**成り立つときだけは、自動で re-pin します（R4a、2026-12-07 fix-repin-r4、merge-queue-60 の Q-MQ60-1 案 (a)。verify-pr552 の指摘で (4) を足した）。理由の先頭の印は `[YYYY-MM-DD re-pin on merge of origin/main <sha9>; merged-tree closure; R4a: PR bytes inside main's reviewed closure, no new file/import edge/key name]` になり、出力の `of which R4a auto re-pins` に、試験と PR が変えたファイルが並びます。
     1. 上の数の関門を通る（main のレビューより、鍵の API の名前・`child_process`・`worker_threads`・計算した import・`new Function` が増えていない）。
-    2. マージ後の closure のファイルが、すべて main のレビューの closure にもともとあったもの。しかも、どのファイルの import の辺（相対 import も、`node:fs` のようなパッケージ名の import も。`--closure-report` の `imports`）も、main のレビューの closure にもともとあったもの。つまり PR は、main がレビューしたファイルの中身を変えただけで、新しいファイルも新しいつながりも足していない。
-    3. 行の `targets=` が main のレビューの `targets=` と同じで、どれもマージ後の木にある。
-    1 つでも外れると NEEDS REVIEW のままで、どれが外れたかが `(no R4 auto re-pin: …)` に出ます。なぜ鍵の使い方について何も緩めないか：CI の鍵の関門（`node-key-tests.txt` に載る・載らない）は、静的には「closure に鍵の API の名前・辿れない実行があるか」だけを見ています。R4a はその数が増えないことを条件にし、さらにファイルとつながりの集合が main のレビューと同じことを求めるので、鍵の API を名指すファイルに新しく届く道はできません。届いていたファイルへの**新しい呼び出し**は数では見えませんが、これは R4a 以前から main 側の変更の re-pin（`closure files changed since its review:`）と同じ扱いで、実行時には `no-keys-guard.mjs` が止めます。
+    2. マージ後の closure のファイルが、すべて main のレビューの closure にもともとあったもの。しかも、どのファイルの import の辺も、main のレビューの closure にもともとあったもの（相対 import、`node:fs` のようなパッケージ名の import、バッククォートの `import(…)` を含む。`--closure-report` の `imports`）。
+    3. 行の `targets=` が main のレビューの `targets=` と同じで、どれもマージ後の木にあり、PR はどれも変えていない。
+    4. PR は試験ファイル自体を変えていない。しかも、マージ後のバイトが main の木と違う closure のファイルのどれについても、そのファイルから import で届く範囲（そのファイル自身を含む）に、鍵の API の名前・辿れないもの（`child_process`・`worker_threads`・計算した import・`new Function`）・バッククォートの `import(…)`・`node:` 以外のパッケージの import・closure の walk が辿らない相対の辺が、1 つも無い。
+    1 つでも外れると NEEDS REVIEW のままで、どれが外れたかが `(no R4 auto re-pin: …)` に出ます。なぜ R4 の意味が保たれるか：(1)(2) だけでは、closure にすでにある鍵のファイルや child process の helper への**新しい呼び出し**が見えません（verify-pr552 の C1・C2・C7・C8・C10）。(4) があるので、main のレビューが読んでいないバイトからは、鍵の API のファイルにも、辿れないコードにも、パッケージにも、そもそも届きません。だから呼び出すこともできません。限界は scanner 全体と同じで、正規表現に見えない書き方（`globalThis` から引く、文字列を `eval` する等）は見えません。実行時の `no-keys-guard.mjs` が最後の守りです。
   - どちらの側にも有効なレビューが無い。`targets=` のファイルが無い。`--digest` が失敗した。
 - 試験ファイルがマージ後の木に無い行は、落とします（dropped）。
 - `node-key-tests.txt`（生成物）は scanner が書き直します。衝突の印があれば、main の写しに、PR だけにあった `# seen by the guard` の行を足したものから始めます。
@@ -132,7 +133,7 @@
 |---|---|---|
 | `added` / `taken from the PR` / `both changed` / `removed` | 3 方向のマージの結果 | 数が PR の変更と合うかを見る |
 | `re-pinned (stale on the merged tree)` | 機械的に re-pin した行。`closure files changed since its review:` に、どのレビューも読んでいないバイトのファイルが並ぶ（`(new)` = どの側の closure にも無かったファイル） | 並んだファイルを見る。すでに closure にある鍵の API のファイルへの**新しい呼び出し**は、数では見つからないので、ここを読むしかない |
-| `of which R4a auto re-pins` | re-pinned のうち、R4 を上の 3 条件で自動で re-pin した行と、PR が変えたファイル（2026-12-07 R4a） | 並んだファイルの PR の差分を読む（新しいファイル・つながり・鍵の名前は無いことを道具が確かめ済み） |
+| `of which R4a auto re-pins` | re-pinned のうち、R4 を上の 3 条件で自動で re-pin した行と、PR が変えたファイル（2026-12-07 R4a） | 並んだファイルの PR の差分を読む（道具が確かめたのは上の 4 条件だけ。正規表現に見えない書き方までは見ていない） |
 | `HAND-MERGED closure files` | マージ後のバイトが main の木にも PR の木にも無いファイル（衝突を手で解いた・両側の変更が自動で合わさった・作業木で直した）と、それを通って re-pin した試験 | **commit の前に、そのファイルを読む**。終了コードは変わらない（Q-VR3-1） |
 | `dropped (test file gone)` | 試験ファイルが無くなった行 | 消したのが意図どおりかを見る |
 | `warnings` | main の行を残したが、PR の側にも変更があった | 理由の文・`targets=` を手で確かめる |

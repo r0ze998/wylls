@@ -177,14 +177,15 @@ if (process.argv.includes('--digest')) {
 // {"<arg>": [{file, sha256, key, unfollowed, imports}]} written to out.json (a file: stdout to a pipe is asynchronous on
 // macOS and would be cut at process.exit); key / unfollowed = how many PAT / UNFOLLOWED matches the file has; imports =
 // every literal import / export-from / import() / require() specifier the file names, sorted: a relative one resolved to
-// a root-relative path (whether or not it exists or is followed), any other as `module:<specifier>` (fix-repin-r4: the
+// a root-relative path (whether or not it exists or is followed), a backtick import(`…`) as `template:<text>` (neither
+// followed nor counted UNFOLLOWED by this scan, verify-pr552 C4), any other as `module:<specifier>` (fix-repin-r4: the
 // R4 auto re-pin needs "no new import edge", bare packages included, which the closure walk itself never follows).
 // Writes nothing else (repin-node-key-reviewed.mjs compares it across the merged tree and each reviewed side).
 if (process.argv.includes('--closure-report')) {
   const count = (re, src) => [...src.matchAll(new RegExp(re.source, 'g'))].length;
-  const SPECS = /(?:import|export)[^'"]*?from\s*['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)|(?:^|[;\s])import\s*['"]([^'"]+)['"]|\brequire\(\s*['"]([^'"]+)['"]\s*\)/gm;
-  const edges = (f, src) => [...new Set([...src.matchAll(SPECS)].map(m => m[1] ?? m[2] ?? m[3] ?? m[4])
-    .map(s => (s.startsWith('.') ? relative(root, resolve(dirname(f), s)) : `module:${s}`)))].sort();
+  const SPECS = /(?:import|export)[^'"]*?from\s*['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)|(?:^|[;\s])import\s*['"]([^'"]+)['"]|\brequire\(\s*['"]([^'"]+)['"]\s*\)|\bimport\(\s*`([^`]*)`/gm;
+  const edges = (f, src) => [...new Set([...src.matchAll(SPECS)].map(m => (m[5] !== undefined ? `template:${m[5]}` : m[1] ?? m[2] ?? m[3] ?? m[4]))
+    .map(s => (s.startsWith('template:') ? s : s.startsWith('.') ? relative(root, resolve(dirname(f), s)) : `module:${s}`)))].sort();
   const report = {};
   const [out, ...args] = process.argv.slice(process.argv.indexOf('--closure-report') + 1);
   for (const arg of args) {
