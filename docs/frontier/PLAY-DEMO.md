@@ -460,14 +460,14 @@ that favour science. The header shows "Techs k/3".
 The card's part "Great work: be the first to complete it" shows your work's materials, your village's stock, your
 caravans and the rivals' works. The header shows "Work N%".
 
-- **Rule.** Every nation has one great-work site, a stepped monument on the map in its nation's colour with its share
-  built ("42%"), in the province of its own flag castle. The work needs **700 wood, 525 stone and 175 gold** (design
+- **Rule.** Every nation has one great-work site on the map in its nation's colour — foundations that rise to a stepped monument as it is
+  built ("What you see" below) — with its share built ("42%"), in the province of its own flag castle. The work needs **700 wood, 525 stone and 175 gold** (design
   01 §4.3's 20,000 : 15,000 : 5,000, compressed; provisional). Materials reach the site **only by caravan**. The first
   nation whose site holds all of it wins. It starts when you place your first village.
 - **How.** The card's **"Send caravan: … (N turns)"** loads up to 240 units from your village — the material the work
   lacks most (as a share of its cost) first, never more than the work still lacks after the caravans already on the
-  road — and the caravan walks the shortest road to the site, 3 tiles a turn, in plain sight (a small square in your
-  colour with a ★). At most 2 of your caravans are on the road at once. On arrival its whole cargo goes into the work.
+  road — and the caravan walks the shortest road to the site, 3 tiles a turn, in plain sight (a small cart in your
+  colour with a ★ and a gold rim). At most 2 of your caravans are on the road at once. On arrival its whole cargo goes into the work.
   Lumber camps and Quarries (village → Build) make the materials. Until your first caravan, the part says "How to start:
   build a Lumber camp and a Quarry (wood and stone), then send caravans from here." with a **"Build a Lumber camp or
   Quarry"** button that opens your village's building cards (recs-lp41-43, owner Q-LP41-2 b).
