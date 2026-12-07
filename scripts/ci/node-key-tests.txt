@@ -168,6 +168,7 @@ workstreams/05-ai-participation/model-api/test/no-keys-guard.test.mjs
 workstreams/06-creation/test/roles.test.mjs
 workstreams/13-citizens/test/abuse.test.mjs
 workstreams/13-citizens/test/assembly.test.mjs
+workstreams/13-citizens/test/devnet-resident.test.mjs
 workstreams/13-citizens/test/keyless.test.mjs
 workstreams/13-citizens/test/live-enact-read-once.test.mjs
 workstreams/13-citizens/test/live-enact-read.test.mjs

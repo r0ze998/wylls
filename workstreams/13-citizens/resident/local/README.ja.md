@@ -104,3 +104,7 @@ r0ze 12:04（inbox 2026-12-02-1204-r0ze-omakase.md）。根拠は `reports/resea
 - **平時の軍の上限（finish-428、Q-RECS-4 b、`PLAN_LIMITS.peaceGuardTroops` 200）**：村の守り（予備兵＋自分の州に立っている自分の部隊）がすでに 200（部隊 2 つ分）あり、兵が要る警告（上の 2 つと `rival-near-need`）が見えていないあいだ、計画に村の訓練を入れない（`left` に「peace cap …」）。広い土地の遠征のための訓練（`wideSteps`）は守りではないので数えない。計画が無いターンの頭脳（`brain.mjs`）の訓練は変えていない（おすすめ案の文が「計画の訓練」のため）。`peaceGuardTroops: null` は測るときだけの前の動き。机上の再現（出発の村を変えた 20 回・480 ターン、`evidence/finish-428/sim/games.mjs`）：訓練 49.9 → 15.6、部隊 45.6 → 15.5、建物 24.7 → 26.1、最後の建物 461 → 455 ターン目、計画の停止 0 → 0、払えない命令 0 → 0（前＝上限なし、後＝上限 200）。
 - **広い土地の取得は計画の窓の中だけ（finish-428、Q-L428-1 a、`PLAN_LIMITS.claimInWindow`）**：入植の費用が在庫にあるか、生産で 10 ターン（`affordWithinBells`、建物と同じ窓）以内に貯まるときだけ、`WideClaim` を計画の手にする。それより先なら計画を作らず（`left` に「saving for the settler cost … no plan, my brain saves meanwhile」）、頭脳が貯める（費用を使ってしまう建物と訓練は頭脳が止める。`wide.mjs` `saveHold`）。前は 240 ターン先まで計画に入れ、48 ターンの我慢を過ぎて止まり、同じ計画をまた作っていた（live-428：92 ターンで収穫 1・訓練 1）。`claimInWindow: false` は測るときだけの前の動き。
 - **広い村の訓練は蔵を確かめてから（Q-RES2-5 a）**：ページ・運営の住民・この住民が共に使う計画（`permutation-server/web/frontier/flocalplay-wide-plan.mjs`）が、広い村の蔵で訓練の費用を払えないとき、命令を出さずに `wait: 'stores'`（足りない資源付き）で待つ。この住民の計画の手はそのあいだ待つ。
+
+## devnet で運営が払う住民（item13-devnet-residents、2026-12-07）
+
+r0ze 18:55（item 13 の devnet 外部住民、item 25 と同じ形の1日の上限の中で運営が払う）。同じ頭脳とランナー（`localStep`）を、devnet の世界 3 で動かす入口が `../devnet/client.mjs`、書く道が `../devnet/transport.mjs`。住民のウォレットは SOL を持たない。参加・最初の村・村の命令だけを、item 25 の運営払いの道（#554 / #562 / #561）で送り、それ以外（行軍など）は署名する前に断る。運営の上限に加えて自分の1日の上限を持つ。手順と上限：`docs/frontier/devnet/RESIDENT-DEVNET-RUNBOOK.md`。

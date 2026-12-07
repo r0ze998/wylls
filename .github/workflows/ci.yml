@@ -361,6 +361,12 @@ jobs:
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/ci/mcp-sdk-absent.mjs
         run: scripts/ci/node-keyfree.sh workstreams/13-citizens 'test/local-fix-sweep5-*.test.mjs' 'test/local-test-gaps-40-*.test.mjs'
+      # item13-devnet-residents: the operator-paid devnet resident's key-free half (its own daily limits, the operator's
+      # worst-case counts, its arguments, the herald pin, discovery's refusals). Stand-in fetch only: no network, no key,
+      # no process. The signing half (devnet-resident.test.mjs, throwaway keys) is on the key tests list.
+      - name: Workstream 13 devnet resident, operator-paid limits and discovery (key-free)
+        working-directory: .
+        run: scripts/ci/node-keyfree.sh workstreams/13-citizens 'test/devnet-resident-config.test.mjs'
 
   # Workstream 12 (memory): its audited key-free test files (workstreams/12-memory/tools/keyfree-tests.txt) through
   # the same runner and guard as the gateway job. Node 22: node:sqlite (reading workstream 4's store) and JSON.parse
