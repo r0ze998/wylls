@@ -4,7 +4,8 @@
 // function name (calls, sync ms). One jsonl row every 5 s to $PP_OUT. Optional: a CPU profile of $PP_PROF_S s at
 // $PP_PROF_AT s ($PP_OUT.cpuprofile), a trace of $PP_TRACE_S s at $PP_TRACE_AT s (task ms per frame by thread and top
 // events → $PP_OUT.trace.json), an extra init script $PP_INIT_FILE (ablation switches). Names need an unminified build
-// (esbuild minify off + keepNames). The smokes' own launch is muted (scripts/browser/muted.mjs). Read-only on the game.
+// (esbuild minify off + keepNames). The smokes' own launch is muted (scripts/browser/muted.mjs). Not read-only:
+// after each Build click it picks a plot (the adapter at the bottom; smoke-science.mjs never does).
 import { chromium } from 'playwright-core';
 import { appendFileSync, writeFileSync } from 'node:fs';
 const OUT = process.env.PP_OUT; if (!OUT) throw new Error('pperf: set PP_OUT');
@@ -50,7 +51,6 @@ if (TR_AT > 0) setTimeout(async () => {
   try {
     const s = await p.context().newCDPSession(p), ev = [];
     s.on('Tracing.dataCollected', e => { for (const x of e.value) if ((x.ph === 'X' && x.dur) || x.ph === 'M') ev.push(x); });
-    const f0 = await p.evaluate(() => globalThis.__pp.d.length + (globalThis.__ppFrames || 0)).catch(() => 0);
     await p.evaluate(() => { globalThis.__ppAll = 0; const t = () => { globalThis.__ppAll++; requestAnimationFrame(t); }; requestAnimationFrame(t); });
     await s.send('Tracing.start', { categories: 'toplevel,viz,cc,disabled-by-default-devtools.timeline', transferMode: 'ReportEvents' });
     await new Promise(r => setTimeout(r, TR_S * 1000));
