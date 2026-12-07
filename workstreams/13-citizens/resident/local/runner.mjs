@@ -33,7 +33,7 @@
 //                                  a charging provider needs `allowModel` (the client's explicit flag).
 import { localCandidates, decideLocal, noteOutcome, seenOf, trackVillage, villageOre, refusedForResources, LOCAL_LIMITS, BELLS_PER_DAY } from './brain.mjs';
 import { territorySeen } from './territory.mjs';
-import { noteCaravan } from './caravan.mjs';
+import { noteCaravan, noteCaravanFeed } from './caravan.mjs';
 import { blockedWhy, beginLine, openLines, enterWorld, prune, OPEN_LINE_MS } from './journal.mjs';
 import { expire as expireCommits, take as takeCommits, landed as landedCommit, openView as openCommits, commitStats, affordCheck } from './commit.mjs';
 import { digestLine } from '../../../../permutation-gateway/src/frontier/local-play-goals-digest.mjs';
@@ -70,6 +70,8 @@ export async function localStep({ store, observe, send, follow, bellNow, halted 
   if (plan) { try { await plan.reconcile({ obs, follow }); } catch (e) { log('plan', { what: 'reconcile-failed', code: e.code ?? null, why: String(e.message ?? e).slice(0, 200) }); } }
   // (LP9-4: my village's record of landed builds, after the reconcile has counted what landed; on S1 its terrain ore
   //  said to the rulebook before any copy is counted — said in the log once, when it changes)
+  // (F1: a landed storehouse of mine that the feed now shows no longer blocks another one)
+  noteCaravanFeed(st, obs);
   const vnote = trackVillage(st, obs);
   if (vnote) log('village', { why: vnote });
   const ore = villageOre(obs, st);

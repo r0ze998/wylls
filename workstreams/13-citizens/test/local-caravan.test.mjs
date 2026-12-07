@@ -12,7 +12,7 @@ import path from 'node:path';
 import { mkdtempSync, rmSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { makePlan, checkStep, planSpec, PLAN_LIMITS } from '../resident/local/plan.mjs';
-import { CARAVAN_LIMITS, CARAVAN_ORDERS, NEW_VAULT_GEN, placeData, tagOfCitizen, coexistWorld, ownCaravans, createCaravanEyes, surplusCargo, caravanSteps, checkCaravanStep, noteCaravan, landOfProvince, vaultSiteProblem, vaultSitesOf, vaultTile, takenTiles, nearCap } from '../resident/local/caravan.mjs';
+import { CARAVAN_LIMITS, CARAVAN_ORDERS, NEW_VAULT_GEN, placeData, tagOfCitizen, coexistWorld, ownCaravans, createCaravanEyes, surplusCargo, caravanSteps, checkCaravanStep, noteCaravan, noteCaravanFeed, landOfProvince, vaultSiteProblem, vaultSitesOf, vaultTile, takenTiles, nearCap } from '../resident/local/caravan.mjs';
 import { siteProblem } from '../../../permutation-server/web/frontier/screens/s1.mjs';
 import { MAX_VAULTS, VAULT_COST } from '../../../permutation-server/web/frontier/fcaravan.mjs';
 import { tileHex, hexDistance } from '../../../permutation-server/web/frontier/fgeo.mjs';
@@ -375,7 +375,8 @@ test('C12 the plan builds my storehouse only when a store is at 90 % of its cap,
   const b = mem(); noteCaravan(b, { kind: 'caravan', order: { name: 'BuildVault' }, meta: { p: 2, q: 0, tile: 0 } }, 'landed', { bell: 9 });
   assert.deepEqual(b.caravans.built, { p: 2, q: 0, tile: 0, bell: 9 });
   assert.match(caravanSteps(bare(), b).why, /new storehouse is not in the feed yet/);
-  assert.equal(caravanSteps(bare({ bell: 30 }), b)[0].name, 'BuildVault', 'past the feed lag: built again only if it never showed');
+  // (F1, verify-pr568b: past the feed lag it is still no second storehouse while the feed has never shown it; C16)
+  assert.match(caravanSteps(bare({ bell: 30 }), b).why, /still not in the feed/);
   // a storehouse of mine in the province: no BuildVault ever
   assert.ok(!caravanSteps(obsOf(), mem()).some(s => s.name === 'BuildVault'));
   // not a coexist world: nothing
@@ -485,4 +486,30 @@ test('C15 the whole haul from no storehouse in workstream 04\'s store: BuildVaul
     assert.ok(spec.steps.some(s => s.name === 'BuildVault' && s.state === 'landed'), JSON.stringify(spec.steps.map(s => [s.name, s.state])));
     assert.ok(logs.some(l => l.what === 'made' && l.steps.includes('BuildVault')));
   } finally { t.done(); }
+});
+
+test('C16 (F1) a landed storehouse the feed has not shown yet blocks a second one for as long as the feed lags; once shown and later lost, one may be built again', () => {
+  const o = bare();
+  const [build] = caravanSteps(o, mem()).map((s, idx) => ({ ...s, idx }));
+  const g = checkStep(build, o, mem());
+  const b = mem(); noteCaravan(b, g.go, 'landed', { bell: 10 });
+  // within the feed lag and long past it (the herald still has not shown it): no BuildVault, no plan churn
+  for (const bell of [13, 16, 17, 40, 200]) {
+    const s = caravanSteps(bare({ bell }), b);
+    assert.equal(s.length, 0, `turn ${bell}: ${JSON.stringify(s.map(x => x.name))}`);
+    assert.match(s.why, bell - 10 <= CARAVAN_LIMITS.feedLagBells ? /not in the feed yet/ : /tile 0, built in turn 10\) is still not in the feed/);
+    assert.match(checkStep(build, bare({ bell }), b).replan, /built already/);
+  }
+  // an unrelated feed (no storehouse of mine) marks nothing
+  noteCaravanFeed(b, bare({ bell: 41 }));
+  assert.equal(b.caravans.built.seen, undefined);
+  // the feed shows it: seen, and the plan goes on to the send (not a second storehouse)
+  const shown = bare({ bell: 42, caravan: { vaults: [{ p: 2, q: 0, tile: 0, gen: 1, stores: Array(8).fill(0), cap: 5000 }] } });
+  noteCaravanFeed(b, shown);
+  assert.equal(b.caravans.built.seen, 42);
+  assert.ok(!caravanSteps(shown, b).some(s => s.name === 'BuildVault'));
+  // later the storehouse is gone from the feed (lost): it no longer blocks a new one
+  const again = caravanSteps(bare({ bell: 60 }), b);
+  assert.equal(again[0]?.name, 'BuildVault', JSON.stringify(again.why ?? again.map(x => x.name)));
+  assert.equal(checkStep({ ...again[0], idx: 0 }, bare({ bell: 60 }), b).go?.order.name, 'BuildVault');
 });

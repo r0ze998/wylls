@@ -1277,7 +1277,7 @@ The world's operator gives it no privilege and never sees its key. The page show
      the page's "Build: Storehouse": wood 200 / stone 200 / gold 50 from the village) — only when one of the village's stores is at
      90% of its cap or more, the village can pay, and it holds fewer than 3 storehouses. It builds on the free tile of its
      village's province nearest the village (not a site, the keep or a standing camp, no storehouse on it, reachable by a caravan
-     road; equal distance → the lower tile number — the verifier's recommendation Q-VPR568-2 (a), still to be confirmed by r0ze).
+     road; equal distance → the lower tile number — Q-VPR568-2 (a), chosen by r0ze on 12-07).
      Then come the village's next two steps (the herald shows the new storehouse meanwhile), the send to it, two more village
      steps and the delivery. The caravan steps (up to three) come on top of `--plan-steps` (a plan of up to 15).
      Each is one action of a turn,

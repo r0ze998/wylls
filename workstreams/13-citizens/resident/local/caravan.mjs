@@ -16,7 +16,7 @@
 // WHERE (Q-I4C-1 a): the resident's OWN Vault in its village's province only. With none there, a plan builds one first
 // (BuildVault, the page's 「貯蔵庫を建てる」: wood 200 / stone 200 / gold 50 from the village) — only when a store of the
 // village is at `fullAt` of its cap or more, the village can pay, and the Citizen holds fewer than MAX_VAULTS (3). The
-// tile (Q-VPR568-2, the verifier's ★(a), NOT yet confirmed by r0ze): the passable free tile of the village's own
+// tile (Q-VPR568-2 (a), chosen by r0ze 12-07 23:33): the passable free tile of the village's own
 // province nearest the village (hex distance; equal distance → the lower tile number) that the program takes for a
 // storehouse (caravan.rs build_vault: not a site, not the keep, not a standing camp, no storehouse already on it) and
 // that a caravan road reaches. The send to it follows in the same plan (a new storehouse is generation 1).
@@ -231,8 +231,12 @@ export function vaultTile(obs) {
  */
 function buildSteps(obs, mem, limits, none) {
   const c = obs.caravan, h = obs.holding;
-  const built = mem?.caravans?.built;
-  if (built && same(built, h) && obs.bell - built.bell <= limits.feedLagBells) return none('my new storehouse is not in the feed yet');
+  // (F1, verify-pr568b: a storehouse of mine that landed here and has never shown in the feed blocks a second one for
+  //  as long as the feed lags — not only feedLagBells — or the plan would be BuildVault on the same tile, which the
+  //  first-step check answers "built already", every turn. Once the feed has shown it, `seen` lifts this: a storehouse
+  //  later lost may be built again)
+  const built = unseenBuilt(mem, h);
+  if (built) return none(obs.bell - built.bell <= limits.feedLagBells ? 'my new storehouse is not in the feed yet' : `my new storehouse (tile ${built.tile}, built in turn ${built.bell}) is still not in the feed`);
   const held = name => { const f = mem?.failures?.[name]; return f && Number.isInteger(f.until) && f.until > obs.bell; };
   if (held('BuildVault')) return none('my last storehouse was refused: held');
   if (c.read !== 'ok' && c.read !== 'missing') return none('no storehouse of mine is known: the feed is not read');
@@ -253,6 +257,11 @@ function buildSteps(obs, mem, limits, none) {
   return [build,
     { name: 'SendCaravan', fields: { src, dst, provinces, steps: pick.road.dirs.length, path: Array.from(pack(pick.road.dirs)), cargo }, expect: { seq: c.seq }, note: `haul ${loadText(cargo)} to my new storehouse (tile ${pick.tile})` },
     settleStep(c.seq, dst, provinces, `deliver caravan ${c.seq} into my new storehouse once it has arrived`)];
+}
+/** My landed storehouse in province {p, q} that the feed has not shown yet (noteCaravanFeed sets `seen`), or null. */
+function unseenBuilt(mem, at) {
+  const b = mem?.caravans?.built;
+  return b && !Number.isInteger(b.seen) && at && b.p === at.p && b.q === at.q ? b : null;
 }
 const settleStep = (seq, dst, provinces, note) => ({ name: 'SettleCaravan', fields: { seq, dst, provinces }, expect: {}, note });
 
@@ -283,8 +292,8 @@ export function checkCaravanStep(step, obs, mem, { patience = 36, limits = CARAV
     const h = obs.holding, at = f.at ?? {};
     if (!h || h.p !== f.holding?.p || h.q !== f.holding?.q || h.site !== f.holding?.site) return { replan: 'state changed: the storehouse\'s village is not my village' };
     if (Number(h.gen ?? 0) !== f.holding.gen) return { replan: 'state changed: my village was rebuilt since the plan' };
-    const built = mem?.caravans?.built;
-    if (built && built.p === at.p && built.q === at.q && built.tile === at.tile) return { replan: `my storehouse on tile ${at.tile} is built already` };
+    const built = unseenBuilt(mem, at);
+    if (built && built.tile === at.tile) return { replan: `my storehouse on tile ${at.tile} is built already` };
     if (c.vaults.some(v => same(v, h))) return { replan: 'I have a storehouse in my village\'s province already' };
     if (c.read !== 'ok' && c.read !== 'missing') return { wait: 'the storehouse feed is not read this turn' };
     if ((c.taken ?? []).includes(at.tile)) return { replan: `tile ${at.tile} has a storehouse on it now` };
@@ -369,6 +378,17 @@ export function noteCaravan(mem, cand, outcome, { bell }) {
     const keys = Object.keys(mem.caravans.settled).map(Number).sort((a, b) => a - b);
     for (const k of keys.slice(0, Math.max(0, keys.length - 16))) delete mem.caravans.settled[k];
   }
+  return mem;
+}
+
+/**
+ * (F1) The feed has shown my landed storehouse: `seen` = this turn (runner: every turn, after the reconcile). From then
+ * on it no longer blocks a storehouse in that province (buildSteps, the BuildVault check). Mutates `mem`.
+ */
+export function noteCaravanFeed(mem, obs) {
+  const b = mem?.caravans?.built, c = obs?.caravan;
+  if (!b || Number.isInteger(b.seen) || !c || !Array.isArray(c.vaults)) return mem;
+  if (c.vaults.some(v => v.p === b.p && v.q === b.q && v.tile === b.tile)) b.seen = obs.bell;
   return mem;
 }
 
