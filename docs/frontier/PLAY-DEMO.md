@@ -122,13 +122,13 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   council path: the same exact facts as a rival's, no turn estimate, with the next council's countdown ("You: council 1/2, 3 votes (3 needed), next council turn
   113 (in 12 turns)"; it counts as begun once the council has chosen you or a nation would vote for you now). "You: nothing started yet" (after you lost the marker or a council streak and have no other path: "You: marker lost at turn 120 (held 64/65)" — the turn the hold ended: the count you saw goes on for about 2 turns until the world judges the capture, so the held count is the one of that turn (fix-loop60, loop-play60 nit-3) — / "You: council streak lost (chosen 1/2)", and the start row stays hidden — owner Q-LP54-2 (b), recs-race) until you capture
   a castle, give science, deliver to your work, hold the marker or have a council vote; then the card's body also drops its "Your best path at
-  the start: the flag castles. In test games it is the fastest win for every nation (about 56 turns; Dunmar about 67);
+  the start: the flag castles. In test games it is the fastest win for every nation (about 56 turns; Dunmar about 58);
   science takes about 90." (reports/paths-balance.md §1–2). Playing Ember, that row says instead "Your fastest path: the flag
   castles (about 56 turns in test games). Aster races you there: in test games it wins by them about 73 turns after your
   first village (about turn N), before any other path can finish." (N = your first village's turn + 73), and the nation
   picker shows "Fastest path for this nation: the flag castles. Aster races you there: …" under Ember's doctrine while
   Ember is chosen or looked at (owner Q-I21-1 (b), recs-i21-ui, display only: in reports/paths-balance-4.md §B/§C Ember
-  wins only by the flag castles; Aster, Ember's castle leader, wins by them at 73 in 39 of 40 games). With no rival on any path yet the line is your own part alone.
+  wins only by the flag castles; Aster, Ember's castle leader, wins by them at 73 in 39 of 40 games; 40 of 40 since fix-vpr524, the demo's Fjordal at × 1.0). With no rival on any path yet the line is your own part alone.
   It is an estimate: "about". A rival still short of its last tech is always at least "about 1 turn" away, never "its win is
   being confirmed"; once your own win is reached (it is being confirmed) the line names a rival only if its win is reached
   too (fix-loop48, loop-play48 BREAK-2). On a phone held sideways (after "Continue sideways anyway") the card stands in the
@@ -547,7 +547,7 @@ claims. The header shows "Marker N/65" (your own hold).
   for 65 turns." / "Defeat · Win path: Exploration · Dunmar held the unexplored marker for 65 turns before you did."
 - **In this demo the marker only counts toward the win.** It changes nothing else.
 
-The castle player (strategy `active`) still wins by castles in 54 turns with every nation but Dunmar (76). The
+The castle player (strategy `active`) still wins by castles in 54 turns with every nation but Dunmar (55; 76 before fix-vpr524, when the demo's Fjordal hosts hit × 1.10 — owner Q-VPR524-1 (a): the demo now deals the program's × 1.0). The
 numbers are one seed each, from `game({nation, strategy, world: 'page', science: true, economy: true, exploration: true})`
 of `demo/goal-playtest.mjs` (strategies `idle`, `active`, `economy`, `explore`) — without `diplomacy: true`: they were
 measured before the world council (§2e has the games with it).
@@ -648,6 +648,12 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
   world's own pick (`screens/liveworld.mjs` diploCounter, what the council then spends; at most 2, 20 favour each) and
   is "can", never taken off the count: the votes can still move before the council, and you can answer it with votes
   of your own or one more nation.
+  On a phone held sideways (the sheet layout — 667x375, 667x360, 740x360 — where the race line has two lines) the
+  council is said in short words that always keep the turns left: "You: council 1/2 · votes 2/3 (Fjordal −2) · next turn
+  123 (in 10)" (Japanese 「あなた：会議 1/2・票2/3（フィヨルダル反対2）・次 t123（あと10）」; this turn "(this turn)", a council
+  being counted "· turn 122 counting"); upright and the goal card's council part keep the long words (owner Q-LP69-1 (a),
+  fix-lp69; loop-play69 saw the long Japanese line need three lines, its 「（あと10ターン）」 cut; the English one was cut
+  too with CI's Linux fonts).
 - **The other nations.** **Aster favours diplomacy** (`screens/demowin.mjs`): from **50 turns** after the start
   (Q-FDIP-1 (c)) it sends aid every 5 turns, to the nation that likes it least first, and at each council where at
   least one nation votes for it, it buys as many votes for itself as its favour pays (at most 2). Your castle rival
@@ -659,7 +665,7 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
 - **Timing (headless playtests: the paths-balance-2 harness and `demo/goal-playtest.mjs`; finish-392b, 2026-12-02).**
   - With the council on, **none of 720** games of the other paths (idle, castle rush, human-paced castles, science,
     great work, marker; 6 nations × 20 world seeds) ends differently: Aster is chosen at turn 80 in some, but the next
-    council (110) comes after those games end. The castle rush still wins 116 of 120 at 56, the marker (81), science (90)
+    council (110) comes after those games end. The castle rush still wins 116 of 120 at 56 (118 since fix-vpr524: Dunmar's castle rush, median 66 → 58 turns over 40 seeds), the marker (81), science (90)
     and Dunmar's great work are untouched. (At 40/30 Aster won 20 idle games at 100 and beat Dunmar's great work in 10.)
   - A player who sends aid to **every request** and offers every peace, and does nothing else, wins by diplomacy at 80 in
     **15 %** of games (7 % looking every 3 turns), nearly all as Aster; the scripted diplomat (it also builds and votes)
@@ -959,9 +965,9 @@ Code: `permutation-server/web/frontier/app.mjs:5134`–`5138` (the keys), `hud/m
 `app.mjs:3885` (the number in the tooltip), `app.mjs:5114`–`5133` (Escape), `app.mjs:3194`–`3199` (the speaker's name),
 `app.mjs:4243` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3469`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:810` (`syncMotionClass`) and `frontier.css:878`,
-`permutation-gateway/demo/src/goalhud.mjs:2421`–`2496` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2541` (`revealInCard`), `goalhud.mjs:2583` (`resultClosedFocus`), `goalhud.mjs:2589` (`resultKeys`),
-`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:211` (`uprightFence`),
+`permutation-gateway/demo/src/goalhud.mjs:2437`–`2512` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2557` (`revealInCard`), `goalhud.mjs:2599` (`resultClosedFocus`), `goalhud.mjs:2605` (`resultKeys`),
+`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:214` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:944`–`953` (the drawer
 write that calls them).
 
