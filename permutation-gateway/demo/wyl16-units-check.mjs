@@ -10,8 +10,10 @@
 // on a rival village and on buildings (`testPlay.plotsFill`) near the viewer's village; fog is switched off by the
 // player's own setting (FS.ui.fog) so every figure is in sight.
 //
-//   U1  FILL: a host alone on open ground fills 76–96 % of its hex as drawn (figure height over the hex's projected
-//       height, on the tilted board), at zoom 1, 1.4 and 2.2 (before: about 45–60 %)
+//   U1  FILL: a host alone on open ground fills 76–96 % of its hex (the figure's height BY MINI_EXTENT over the hex's
+//       projected height, on the tilted board), at zoom 1, 1.4 and 2.2 (before: about 45–60 %). This is the token's
+//       size times a constant, not the drawn pixels: the sheets' figures measure 72–101 % at zoom 1 and 76–107 % at 2.2
+//       by kind (61–78 % / 62–84 % with the mobs-v1 pack) — verify-pr575 F-2, numbers in people/hoststage.mjs HOST_FILL
 //   U2  SHARED: a host beside a village or a building, or sharing its tile, is drawn smaller than one alone (≤ 70 %),
 //       and one on a building's tile stands off its centre (in front of the building)
 //   U3  IDLE: with full motion the standing figures breathe (the canvas is asked for a breath's stretch, about the feet,

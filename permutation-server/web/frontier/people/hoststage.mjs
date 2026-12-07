@@ -35,8 +35,15 @@ import { MINI_CELL_U } from './minis.mjs';
 /**
  * A host's figure fills this share of its hex on the flat plane (its larger side: height against the hex's height, width
  * against its width). The figure stands upright on the tilted board (map/tilt.mjs) while the hex lies on it and is
- * foreshortened, so on the screen it fills more: measured in the demo at 1440×900 (wyl16-units-check.mjs), 0.72 here is
- * about 85 % of the drawn hex at zoom 1 and 90 % at the nearest zoom (2.2) — the reference's 80–90 %.
+ * foreshortened, so on the screen it fills more — and by a different amount per kind, because MINI_EXTENT is one box
+ * per kind for both sheet families and no sheet's figure is exactly that box. Drawn pixels (verify-pr575 / -575b,
+ * 1440×900, a host alone on open ground, the figure's opaque height over the drawn hex's height; the kinds the demo
+ * stands): the demo's sheets (units/@1x|@2x) at zoom 1 — spearman 72, scout 79, knight 80, settler 87, pikeman 101 %;
+ * at the nearest zoom (2.2) — scout 76, spearman 78, knight 81, settler 94, pikeman 107 %. The handover pack
+ * (units/mobs-v1) at zoom 1 — spearman 61, pikeman 61, scout 66, knight 66, settler 78 %; at 2.2 — 62–84 %. Beside a
+ * village, on a building or on a shared tile: 47–62 %. (wyl16-units-check.mjs U1's 76–96 % is this constant times
+ * MINI_EXTENT on the projected hex — a computed number, not the drawn pixels. Owner r0ze 2026-12-07 22:40 kept the
+ * build as it is; Q-VPR575B-1 (a): the build stays, the written numbers are the measured ones.)
  */
 export const HOST_FILL = 0.72;
 /**
@@ -67,7 +74,11 @@ export function hostSize(kind, { R = RADIUS, groups = 1, village = false } = {})
   return s * share;
 }
 
-/** The figure's top over its feet (world px) for a token of height `s`: where its pill sits (map/plates.mjs). */
+/**
+ * The figure's top over its feet (world px) for a token of height `s`, by MINI_EXTENT: where its pill sits
+ * (map/plates.mjs) and how far up the host's press area reaches (map/fmap.mjs hostAt). As MINI_EXTENT is one box per
+ * kind, the pill is a little over a spearman's head and a pikeman's pike crosses it (verify-pr575 D-2).
+ */
 export function hostTop(kind, s) {
   const [h] = MINI_EXTENT[kind] ?? MINI_EXTENT.spearman;
   // (the extent runs from the base's lower rim, MINI_FOOT_DROP of a cell under the feet, to the figure's top)
