@@ -70,8 +70,10 @@ test('Q-LP38-2 a: a guide press, then its card\'s order: the hand bar is closed 
 test('Q-LP37-5 a: while a march is composed on a phone the notices are held, and shown again after', () => {
   const s = src(PL_SRC);
   assert.match(s, /#feed\[data-dpl-hold\]\{visibility:hidden!important\}/);
-  assert.match(s, /holdNotices\(feed, !!doc\.getElementById\('mc-title'\)\);/);
-  assert.match(s, /card\.classList\.remove\('dpl-cap'\); holdNotices\(feed, false\); return; \}/, 'never on a wide page');
+  assert.match(s, /holdNotices\(feed, !!doc\.getElementById\('mc-title'\)(?: \|\| buildPickShort\(doc\))?\);/);
+  // (fix-bi3, owner Q-VPR531-1 (a): a wide page never holds them for a march; only while a building's tile is picked on a
+  //  short screen — a phone held sideways at 760 px or more — web-frontier-demo-fix-bi3.test.mjs)
+  assert.match(s, /card\.classList\.remove\('dpl-cap'\); holdNotices\(feed, buildPickShort\(doc\)\); return; \}/, 'never for a march on a wide page');
   assert.doesNotMatch(s, /feed\.(innerHTML|replaceChildren|removeChild)|FS\.feed\s*=/, 'held, not dropped');
 });
 
