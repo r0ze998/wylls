@@ -740,12 +740,15 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     return path;
   }
   /** The rival hosts standing within reach of a road: `[{hex, nation, troops, host}]` (the blockade). */
-  const econBlock = (H, road, hosts) => !road ? [] : hosts.filter(h => h.nation !== H.faction && h.troops >= ECO.rules.raidMinTroops && road.some(x => hexDistance(h.hex.q, h.hex.r, x.q, x.r) <= ECO.rules.reach));
+  // (econ-levers `escort`: nothing blocks the player's road — its caravans cannot be taken)
+  const econBlock = (H, road, hosts) => !road ? [] : hosts.filter(h => h.nation !== H.faction && h.troops >= ECO.rules.raidMinTroops && !(H === ME && E.escorted(ECO, H.faction, h.troops)) && road.some(x => hexDistance(h.hex.q, h.hex.r, x.q, x.r) <= ECO.rules.reach));
   const econStores = (H, t) => { R.settleHolding(H, Math.floor(t)); return E.MATERIALS.map(m => Math.max(0, Math.floor(H.stores[m.res].value / MILLI))); };
   const econTake = (H, cargo) => E.MATERIALS.forEach((m, i) => { H.stores[m.res].value -= cargo[i] * MILLI; });
   /** The great works start with the round: an AI nation that favours economy gets its extra Quarries (demowin.mjs NATION_PATHS). */
   function econStart(b, t) {
     ECO.start = b;
+    // (econ-levers, Q-FRWP-1 (b): the player-only levers, when the world has any, apply to the player's nation from now)
+    if (ECO.levers) ECO.levers.player = GOAL.player;
     for (const H of all()) {
       if (!(H.npc && H.faction !== GOAL.player && WP.favours(H.faction, 'economy'))) continue;
       R.settleHolding(H, Math.floor(t));
@@ -852,7 +855,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     return { ok: true, caravan: r.caravan.id, cargo: r.cargo, arrive: r.caravan.arrive, turn: b };
   }
   /** Every nation's road: where a host stands to raid (or guard) it — its middle tile — and how long it is. */
-  const econRoads = (hosts = econHosts(), b = null) => all().filter(H => H.npc ? H.faction !== GOAL.player : H === ME).map(H => { const r = econRoad(H); if (!r || r.length < 3) return null; const m = r[Math.floor(r.length / 2)], l = locate(m.q, m.r); return { nation: H.faction, own: H === ME, mid: { p: l.p, q: l.q, tile: l.idx }, length: r.length, turns: E.walkTurns(ECO.rules, r.length), blocked: econBlock(H, r, hosts).map(h => ({ nation: h.nation, troops: h.troops, ...(() => { const a = locate(h.hex.q, h.hex.r); return { p: a.p, q: a.q, tile: a.idx }; })() })), ...(H === ME && b !== null ? { risk: econRisk(H, r, hosts, b) } : {}) }; }).filter(Boolean);
+  const econRoads = (hosts = econHosts(), b = null) => all().filter(H => H.npc ? H.faction !== GOAL.player : H === ME).map(H => { const r = econRoad(H); if (!r || r.length < 3) return null; const m = r[Math.floor(r.length / 2)], l = locate(m.q, m.r); return { nation: H.faction, own: H === ME, mid: { p: l.p, q: l.q, tile: l.idx }, length: r.length, turns: E.walkTurns(E.rulesFor(ECO, H.faction), r.length), blocked: econBlock(H, r, hosts).map(h => ({ nation: h.nation, troops: h.troops, ...(() => { const a = locate(h.hex.q, h.hex.r); return { p: a.p, q: a.q, tile: a.idx }; })() })), ...(H === ME && b !== null ? { risk: econRisk(H, r, hosts, b) } : {}) }; }).filter(Boolean);
   /**
    * (recs-lp41-43, owner Q-LP41-3 (a): "risky" before a caravan goes — display only, no rule) The rival hosts that can
    * reach the player's road: an ambush march on its way to it (econMarch 'ambush', with its arrival turn), and the
@@ -860,9 +863,9 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
    */
   const RISK_TILES = 3;
   function econRisk(H, road, hosts, b) {
-    const out = ECO.log.filter(x => x.kind === 'ambush' && x.ok && Number.isInteger(x.arrive) && x.arrive >= b).map(x => ({ nation: x.nation, troops: x.troops, arrive: x.arrive }));
+    const out = ECO.log.filter(x => x.kind === 'ambush' && x.ok && Number.isInteger(x.arrive) && x.arrive >= b).map(x => ({ nation: x.nation, troops: x.troops, arrive: x.arrive })).filter(x => !E.escorted(ECO, H.faction, x.troops));
     const near = h => road.some(x => hexDistance(h.hex.q, h.hex.r, x.q, x.r) <= RISK_TILES), on = h => road.some(x => hexDistance(h.hex.q, h.hex.r, x.q, x.r) <= ECO.rules.reach);
-    for (const h of hosts) if (h.nation !== H.faction && h.troops >= ECO.rules.raidMinTroops && near(h) && !on(h)) out.push({ nation: h.nation, troops: h.troops, arrive: null });
+    for (const h of hosts) if (h.nation !== H.faction && h.troops >= ECO.rules.raidMinTroops && !E.escorted(ECO, H.faction, h.troops) && near(h) && !on(h)) out.push({ nation: h.nation, troops: h.troops, arrive: null });
     return out;
   }
 

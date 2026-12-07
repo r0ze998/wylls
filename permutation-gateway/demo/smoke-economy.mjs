@@ -3,7 +3,9 @@
 // (playwright-core): the built dist/ AT the Pages host name (routed in the browser, as smoke-science.mjs), a fresh profile,
 // no wallet extension.
 //
-//   node smoke-economy.mjs [--nation 1] [--lang en|ja] [--fast 6] [--shots DIR] [--reload] [--mobile]
+//   node smoke-economy.mjs [--nation 1] [--lang en|ja] [--fast 6] [--shots DIR] [--reload] [--mobile] [--lever escort,share]
+// --lever (econ-levers, owner Q-FRWP-1 (b)): opens the page with ?econ-lever=… — player-only economy levers for a
+//   measurement (screens/demoeconomy.mjs LEVERS); the smoke checks the goal record lists them.
 //
 // The page's own controls only: build 2 Lumber camps and 2 Quarries (village drawer → Build), train and form a host of
 // 200 at home (the escort), press the goal card's "Send caravan" whenever it loads 120 or more and the road is clear;
@@ -24,7 +26,7 @@ const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, path: { type: 'string', default: 'economy' }, nation: { type: 'string', default: '1' },
   lang: { type: 'string', default: 'en' }, fast: { type: 'string', default: '4' }, shots: { type: 'string' }, reload: { type: 'boolean', default: false },
   origin: { type: 'string', default: 'https://r0ze998.github.io' }, prefix: { type: 'string', default: '/wylls/' }, url: { type: 'string' },
-  minutes: { type: 'string', default: '60' }, headed: { type: 'boolean', default: false }, mobile: { type: 'boolean', default: false }, view: { type: 'string', default: '390x844' }, 
+  minutes: { type: 'string', default: '60' }, headed: { type: 'boolean', default: false }, mobile: { type: 'boolean', default: false }, view: { type: 'string', default: '390x844' }, lever: { type: 'string', default: '' }, 
 } });
 const JA = opt.lang === 'ja', FAST = Math.max(1, Number(opt.fast) || 1);
 const say = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
@@ -160,7 +162,8 @@ const showGoal = async () => { if (await page.evaluate(() => document.getElement
 
 say(`demo economy smoke (${opt.lang}, nation ${opt.nation}, fast x${FAST}): ${base}`);
 const t0 = Date.now();
-await page.goto(base + `?lang=${opt.lang}`);
+// (econ-levers: the root page's meta refresh drops the query, so a lever opens frontier/index.html itself)
+await page.goto(opt.lever ? `${base}frontier/index.html?lang=${opt.lang}&econ-lever=${encodeURIComponent(opt.lever)}` : base + `?lang=${opt.lang}`);
 await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 30_000 });
 await noWalletPrompt('the nation picker');
 const preCard = (await page.locator('#demo-goal').innerText().catch(() => '')).replace(/\s+/g, ' ');
@@ -171,6 +174,8 @@ await page.locator('[data-stable="join-go"]:not([disabled])').first().click({ ti
 let start = null;
 for (let i = 0; i < 120 && !(start?.g.posted); i++) { await sleep(250); start = await W(); }
 check(start?.g.posted !== null && start?.g.economy?.start === start?.g.posted, `joined: castles, research and the great works start at turn ${start?.g.posted}`);
+if (opt.lever) check(JSON.stringify(start?.g.economy?.levers ?? []) === JSON.stringify(opt.lever.split(',').map(x => x.split(':')[0])), `the player's economy levers are on: ${JSON.stringify(start?.g.economy?.levers ?? null)}`);
+else check(!('levers' in (start?.g.economy ?? {})), 'no economy lever without ?econ-lever=');
 await sleep(2500);
 await noWalletPrompt('the village');
 await showGoal();
@@ -267,7 +272,7 @@ const errors = await page.evaluate(() => globalThis.__wyllsDemo.log.errors);
 check(offsite.length === 0, `no request left the host (${offsite.length})`);
 check(blocked.length === 0 && errors.length === 0, `the in-page world answered every read (${errors.join(' | ')})`);
 check(problems.length === 0, `no console / page / HTTP errors / dialogs${problems.length ? `: ${[...new Set(problems)].slice(0, 5).join(' | ')}` : ''}`);
-const out = { path: 'economy', lang: opt.lang, nation: Number(opt.nation), result, turns: result ? result.bell - start.g.posted : null, built, sent, cleared, sitesSeen, caravansSeen, wallMs: Date.now() - t0, fails };
+const out = { path: 'economy', lang: opt.lang, nation: Number(opt.nation), lever: opt.lever || null, result, turns: result ? result.bell - start.g.posted : null, built, sent, cleared, sitesSeen, caravansSeen, wallMs: Date.now() - t0, fails };
 if (opt.shots) writeFileSync(`${opt.shots}/${TAG}-result.json`, JSON.stringify(out, null, 1));
 say(JSON.stringify(out));
 await browser.close();

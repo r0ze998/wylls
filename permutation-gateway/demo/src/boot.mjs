@@ -20,6 +20,10 @@ import { DEMO } from 'demo:config';
 const CLOCK = createClock();
 // (a browser without Ed25519: the world is made keyless — it shows the nation picker and its notice, and signs nothing)
 let NO_KEYS = false;
+// (econ-levers, owner Q-FRWP-1 (b): a measurement only — `?econ-lever=escort,share` turns player-only economy levers on
+//  for a browser smoke (screens/demoeconomy.mjs LEVERS); without it the page plays the economy exactly as before)
+const ECON_LEVERS = new URL(globalThis.location.href).searchParams.get('econ-lever') || null;
+const ECON_OPT = ECON_LEVERS ? { economy: { levers: ECON_LEVERS } } : {};
 const createLive = opts => makeLive({ ...opts, wall: CLOCK.wall, ...(NO_KEYS ? { keyless: true } : {}) });
 
 const realFetch = globalThis.fetch.bind(globalThis);
@@ -109,7 +113,7 @@ function world() {
     await initKernel(new URL('wasm/frontier.wasm', import.meta.url).href, realFetch);
     const v = await W.viewer({ keyless: NO_KEYS });
     W.setLiveStorage(true);
-    const live = createLive({ viewer: v, stage: 'none', opening: true, territory: true, nations: true, landUpkeep: true, landClaim: true, travelers: true, camps: true, goal: true, science: true, economy: true, exploration: true, diplomacy: true, plots: true, turn: DEMO.turnSecs, delay: DEMO.delaySecs, landMs: DEMO.landMs });
+    const live = createLive({ viewer: v, stage: 'none', opening: true, territory: true, nations: true, landUpkeep: true, landClaim: true, travelers: true, camps: true, goal: true, science: true, economy: true, exploration: true, diplomacy: true, plots: true, turn: DEMO.turnSecs, delay: DEMO.delaySecs, landMs: DEMO.landMs, ...ECON_OPT });
     return { v, live };
   })();
   return made;
