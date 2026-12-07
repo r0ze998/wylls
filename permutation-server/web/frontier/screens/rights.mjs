@@ -140,7 +140,7 @@ export function renderRights(FS) {
     <p class="muted">${L`相手は自分の鉱石 ${fmtNum(ORE_PER_ARM)} と木材 ${fmtNum(WOOD_PER_ARM)} につき、あなたの工房がすでに作った兵器 1 を受け取れます。兵器は相手の貯蔵庫に入り、隊商でしか運び出せません。`}</p>
     <div class="actions"><button type="submit" class="btn primary">${L`権利を出す`}</button></div></form>`
     : html`<p class="muted">${m.facilities.length ? L`工房のある村の州に、ほかの人の貯蔵庫が見えていません。相手がこの州に貯蔵庫を建てると、権利を出せます。` : L`権利を出すには、工房のある村が要ります。`}</p>`;
-  const RES = [L`食料`, L`木材`, L`石材`, L`鉱石`, L`兵器`, L`金`, L`学術`, L`影響力`];
+  const RES = [L`食料`, L`木材`, L`石材`, L`鉱石`, L`兵器`, L`金`, L`科学`, L`影響力`];
   const cargoText = c => c.map((n, i) => (Number(n) > 0 ? `${RES[i]} ${fmtNum(n)}` : '')).filter(Boolean).join(' · ');
   const deliver = m.deliveries.length ? html`${label(L`着いた隊商（あなたが届けます）`)}<ul class="list rights-deliveries">${m.deliveries.map(c => {
     const kind = Number(c.dst.kind) === 2 ? 'vault' : 'holding', at = Number(c.dst.at ?? c.dst.tile ?? c.dst.site);
