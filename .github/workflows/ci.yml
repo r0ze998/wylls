@@ -1581,8 +1581,9 @@ jobs:
         run: node fix-vfl59v-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
       # fix-lp66 (loop-play66 BREAK-3): with the Village drawer open — sideways 667x375 / 667x360 / 740x360, upright 390x844 /
       # 375x667 — a warning never lies over the drawer's controls (each Build button also checked at the drawer's foot): the
-      # drawer's content starts under the notice; a real tap on Build opens the map's lens with the notice up; the notice's ×
-      # closes it and the content moves back. EN + JA. Keyless test join (nothing signs). Muted (scripts/browser/muted.mjs).
+      # drawer's content starts under the notice; a real tap on Build opens the map's lens — upright with the notice up,
+      # sideways (innerHeight <= 500) with the notices held until Escape (#533 fix-bi3, owner Q-VPR531-1 (a)); the notice's
+      # × closes it and the content moves back. EN + JA. Keyless test join (nothing signs). Muted (scripts/browser/muted.mjs).
       - name: Walletless demo, a notice never covers the open drawer's buttons (Build) sideways or upright (Playwright; nothing signs)
         working-directory: permutation-gateway/demo
         env:

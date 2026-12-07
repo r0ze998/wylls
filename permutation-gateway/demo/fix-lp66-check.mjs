@@ -15,7 +15,9 @@
 //       foot): no point of any control of the drawer's content (centre, left, right) has the notice on top
 //   B2  the notice's head and × and the drawer's × are on top at their centres; the goal card's header / race line
 //       uncovered; the notice ends above the tabs; a cut column scrolls inside on real input
-//   B3  a REAL tap on the first enabled Build button opens the map's lens (data-pick="build") and leaves the notice up
+//   B3  a REAL tap on the first enabled Build button opens the map's lens (data-pick="build"); upright the notice stays up;
+//       on a short screen (innerHeight <= 500: sideways) the notices are HELD while the lens is open (#533 fix-bi3,
+//       buildPickShort / holdNotices, owner Q-VPR531-1 (a): #feed[data-dpl-hold], no notice shown) and back after Escape
 //   B4  a REAL tap on the notice's × dismisses it, and the drawer's content moves back up (no band left)
 // Always: no request off the site, no non-GET, no page / console / HTTP error, no signature, no "season" / "AI" in the
 // notice column or the drawer's band. Muted (scripts/browser/muted.mjs).
@@ -182,10 +184,18 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
     try { await go.tap({ timeout: 3000 }); } catch (e) { t1 = `FAILED: ${String(e.message).split('\n')[0]}`; }
     for (let i = 0; i < 20 && (await pickKind()) !== 'build'; i++) await sleep(150);
   }
-  const A3 = await page.evaluate(look);
-  check(t1 === 'ok' && (await pickKind()) === 'build' && !!A3.toast, `[${tag}] B3 a real tap on Build (${t1}) opens the lens (${await pickKind()}); the notice still up (${A3.toast ? 'yes' : 'no'})`);
+  const held = () => page.evaluate(() => !!document.getElementById('feed')?.hasAttribute('data-dpl-hold'));
+  const short = await page.evaluate(() => innerHeight <= 500);
+  const A3 = await page.evaluate(look), h3 = await held(), k3 = await pickKind();
+  if (short) check(t1 === 'ok' && k3 === 'build' && h3 && !A3.toast, `[${tag}] B3 a real tap on Build (${t1}) opens the lens (${k3}); short screen: the notices held (${h3 ? 'held' : 'not held'}, notice ${A3.toast ? 'shown' : 'hidden'})`);
+  else check(t1 === 'ok' && k3 === 'build' && !h3 && !!A3.toast, `[${tag}] B3 a real tap on Build (${t1}) opens the lens (${k3}); the notice still up (${A3.toast ? 'yes' : 'no'}, ${h3 ? 'held' : 'not held'})`);
   await shot('lens');
   if ((await pickKind()) === 'build') { await page.keyboard.press('Escape'); await sleep(700); }
+  if (short) {
+    for (let i = 0; i < 20 && await held(); i++) await sleep(150);
+    const E3 = await page.evaluate(look), h3e = await held(), k3e = await pickKind();
+    check(k3e !== 'build' && !h3e && !!E3.toast, `[${tag}] B3 after Escape the lens is closed (${k3e ?? 'none'}) and the notice is back (${h3e ? 'held' : 'not held'}, notice ${E3.toast ? 'shown' : 'hidden'})`);
+  }
   // B4 the notice's ×
   if ((await page.evaluate(() => document.getElementById('panel')?.dataset.drawer)) !== 'open') { await page.locator('#tabs [data-tab="holding"]').tap(); await sleep(1200); }
   let t2 = 'ok';
