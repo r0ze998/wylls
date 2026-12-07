@@ -10,8 +10,11 @@
 //   territory    (hegemony, flag keeps)        live: goalsDigest of local-play-goals-digest.mjs, unchanged
 //   science      (world-first technology)      live when the judge's answer carries `research` (PR #375); else said
 //                                              "not in this world"
-//   economy      (great work / wonder)         not judged in a local world: said so (item ㉑ built it in the walletless
-//                                              demo only, #382, permutation-gateway/screens/demowin.mjs; no local judge yet)
+//   economy      (great work / wonder)         live when the judge's answer carries `greatWork` (item ㉑, Q-I21-4 (a), the
+//                                              launcher's TEST flag --great-work with --coexist, local-play-great-work.mjs);
+//                                              else said "not in this world" (the demo has it, #382). WATCH AND WARN ONLY,
+//                                              as the marker: the resident is told its site, its store and the rivals'
+//                                              shares; it is given no new order (no caravan or storehouse of its own)
 //   exploration  (unexplored marker)           live when the judge's answer carries `marker` (Q-RECS-1 (1), the
 //                                              launcher's TEST flag --unexplored-marker, local-play-marker.mjs); else
 //                                              said "not in this world" (the demo has it, #386). WATCH AND WARN ONLY
@@ -119,13 +122,52 @@ function exploration({ answer, faction }) {
     warnings };
 }
 
+/** A rival's great work at least this share done is a warning (the demo's 75 % / 90 % warnings, goalhud.mjs). */
+export const WORK_WARN_SHARES = Object.freeze([0.75, 0.9]);
+
+/**
+ * economy: the launcher's great work (`answer.greatWork`, item ㉑; absent without --great-work). Every site, its nation's
+ * share and the completion are public (the demo shows every site with its share, goalhud.mjs; a site is a monument in
+ * plain sight — Q-GW-4). Warnings, computed here (watch and warn, no new action):
+ *   work-rival-near        a rival's work is at least 75 % (then 90 %) done — the demo's two warnings (WORK_WARN_SHARES)
+ *   work-site-seized       the nation's own site storehouse was taken by another nation (it counts for nobody now)
+ *   work-completed-rival   another nation completed its great work (the path is closed for this nation in this world)
+ */
+function economy({ answer, faction }) {
+  const w = answer?.greatWork;
+  // (without --great-work: main's words, unchanged — a world without the flag tells its residents exactly what main does)
+  if (!w) return { live: false, why: 'not judged in this world yet, not in local worlds: the great work (wood, stone and gold hauled to your nation\'s site by caravan) is in the walletless demo only (#382)' };
+  const cost = Array.isArray(w.cost) ? w.cost : [];
+  const goal = `haul ${cost[0] ?? '?'} wood, ${cost[1] ?? '?'} stone and ${cost[2] ?? '?'} gold by caravan into a storehouse on your nation's great-work site, first`;
+  const me = nation(faction) ? faction : null;
+  const sites = (Array.isArray(w.sites) ? w.sites : []).filter(s => s && nation(s.nation));
+  const completed = w.completed && Array.isArray(w.completed.nations) ? { bell: w.completed.bell, nations: w.completed.nations.filter(nation) } : null;
+  const mine = me === null ? null : sites.find(s => s.nation === me) ?? null;
+  const rivals = sites.filter(s => s.nation !== me);
+  const warnings = [];
+  if (me !== null && completed && !completed.nations.includes(me)) warnings.push(Object.freeze({ kind: 'work-completed-rival', by: completed.nations, bell: completed.bell }));
+  else if (me !== null && !completed) {
+    for (const r of rivals) {
+      const at = [...WORK_WARN_SHARES].reverse().find(x => (r.share ?? 0) >= x);
+      if (at !== undefined) warnings.push(Object.freeze({ kind: 'work-rival-near', by: r.nation, share: r.share, level: at, at: { p: r.p, q: r.q, tile: r.tile } }));
+    }
+    if (mine && mine.built && !mine.counted && nation(mine.holder) && mine.holder !== me) warnings.push(Object.freeze({ kind: 'work-site-seized', by: mine.holder, at: { p: mine.p, q: mine.q, tile: mine.tile } }));
+  }
+  const leader = [...sites].filter(s => s.counted && s.share > 0).sort((a, b) => b.share - a.share || a.nation - b.nation)[0] ?? null;
+  return { live: true,
+    own: me === null ? null : mine ? { site: { p: mine.p, q: mine.q, tile: mine.tile }, built: !!mine.built, counted: !!mine.counted, stock: Array.isArray(mine.stock) ? [...mine.stock] : null, lack: Array.isArray(mine.lack) ? [...mine.lack] : null, share: mine.share ?? 0, completed: !!completed?.nations.includes(me) } : { site: null },
+    summary: { goal, cost: [...cost], sites: sites.map(s => ({ nation: s.nation, p: s.p, q: s.q, tile: s.tile, built: !!s.built, share: s.share ?? 0 })), completed,
+      leader: leader ? { nation: leader.nation, share: leader.share } : null, ...(sites.length ? {} : { why: w.why ?? 'no site posted yet' }) },
+    warnings };
+}
+
 const notBuilt = why => () => ({ live: false, why });
 
 /** The win paths, in the order a prompt shows them. Add a path here (and its adapter) to push it to every AI resident. */
 export const WIN_PATHS = Object.freeze([
   Object.freeze({ id: 'territory', goal: 'flag-keeps', kind: 'hegemony', adapter: territory }),
   Object.freeze({ id: 'science', goal: 'world-first-tech', kind: 'science', adapter: science }),
-  Object.freeze({ id: 'economy', goal: 'wonder', kind: 'construction', adapter: notBuilt('not judged in this world yet, not in local worlds: the great work (wood, stone and gold hauled to your nation\'s site by caravan) is in the walletless demo only (#382)') }),
+  Object.freeze({ id: 'economy', goal: 'wonder', kind: 'construction', adapter: economy }),
   Object.freeze({ id: 'exploration', goal: 'unexplored-mark', kind: 'exploration', adapter: exploration }),
   Object.freeze({ id: 'diplomacy', goal: null, kind: 'diplomacy', adapter: notBuilt('not judged in this world yet, not in local worlds: the world council (every few turns each nation votes for another; chosen at enough councils in a row wins) is in the walletless demo only (#392)') }),
 ]);

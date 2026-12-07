@@ -50,11 +50,14 @@ const pathLine = p => {
   const s = p.summary ?? {}, o = p.own;
   const own = !o ? '' : p.id === 'territory' ? ` · mine: captured ${o.captured ?? 0}, held long ${o.capturedLong ?? 0} of ${o.need}${Number.isInteger(o.turnsToNeed) ? `, need reached in ${o.turnsToNeed} turns` : ''}`
     : p.id === 'science' ? ` · mine: ${o.known} known, ${o.worldFirsts} world firsts${o.nearest ? `, nearest ${o.nearest.tech} (${o.nearest.left} of ${o.nearest.cost} left${o.nearest.firstTaken ? ', first already taken' : ''})` : ''}`
-    : p.id === 'exploration' ? ` · mine: ${o.founded ? 'founded' : o.holding ? `holding ${o.held} turns${Number.isInteger(o.turnsLeft) ? `, founded in ${o.turnsLeft}` : ''}` : 'not holding it'}` : ` · mine: ${JSON.stringify(o)}`;
-  const lead = s.leader ? ` · leader: nation ${s.leader.nation}${p.id === 'territory' ? ` (captured ${s.leader.captured}, held long ${s.leader.capturedLong})` : p.id === 'exploration' ? ` (holds it ${s.leader.held} turns)` : ` (${s.leader.worldFirsts} world firsts)`}` : ' · no leader yet';
+    : p.id === 'exploration' ? ` · mine: ${o.founded ? 'founded' : o.holding ? `holding ${o.held} turns${Number.isInteger(o.turnsLeft) ? `, founded in ${o.turnsLeft}` : ''}` : 'not holding it'}`
+    // (item ㉑ economy, --great-work: the nation's site and its storehouse there — watched only; the resident has no order for it)
+    : p.id === 'economy' ? ` · mine: ${!o.site ? 'no site yet' : o.completed ? 'completed' : `site at province ${o.site.p},${o.site.q} tile ${o.site.tile}, ${!o.built ? 'no storehouse there yet' : !o.counted ? 'its storehouse was taken' : `${Math.round((o.share ?? 0) * 100)}% done${Array.isArray(o.lack) ? ` (lacks wood ${o.lack[0]}, stone ${o.lack[1]}, gold ${o.lack[2]})` : ''}`}`}` : ` · mine: ${JSON.stringify(o)}`;
+  const lead = s.leader ? ` · leader: nation ${s.leader.nation}${p.id === 'territory' ? ` (captured ${s.leader.captured}, held long ${s.leader.capturedLong})` : p.id === 'exploration' ? ` (holds it ${s.leader.held} turns)` : p.id === 'economy' ? ` (${Math.round((s.leader.share ?? 0) * 100)}% done)` : ` (${s.leader.worldFirsts} world firsts)`}` : ' · no leader yet';
   // (Q-RECS-1 (3): the unexplored marker's place — watched only; the resident has no order for it)
   const mark = p.id === 'exploration' ? (s.marker ? ` · marker at province ${s.marker.p},${s.marker.q} tile ${s.marker.tile} (ring ${s.marker.ring})${s.founded ? ` · founded by nation ${s.founded.nations.join('+')} at turn ${s.founded.bell}` : ''}` : ` · marker not posted yet${s.why ? ` (${s.why})` : ''}`) : '';
-  return `- ${p.id} (${p.kind}): LIVE — ${s.goal ?? ''}${lead}${own}${mark}${s.openTechs ? ` · open techs: ${s.openTechs.join(', ')}` : ''}`;
+  const work = p.id === 'economy' && s.completed ? ` · completed by nation ${s.completed.nations.join('+')} at turn ${s.completed.bell}` : '';
+  return `- ${p.id} (${p.kind}): LIVE — ${s.goal ?? ''}${lead}${own}${mark}${work}${s.openTechs ? ` · open techs: ${s.openTechs.join(', ')}` : ''}`;
 };
 const warnLine = w => `- [${w.path}] ${w.kind}${Object.entries(w).filter(([k]) => !['path', 'kind'].includes(k)).map(([k, v]) => ` ${k}=${JSON.stringify(v)}`).join('')}`;
 

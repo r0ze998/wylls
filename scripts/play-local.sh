@@ -160,6 +160,12 @@ scripts/play-local.sh [options]     TEST-ONLY local play-check (local in-memory 
                         world's rim (a province with no village and no flag keep) — a host of at least 100 troops of one
                         nation standing alone on its tile for 144 turns founds it (--flag-keeps-hold shortens this too);
                         judged off chain, no money (launcher option --unexplored-marker local-v1)
+  --great-work    TEST only, off by default, only with --coexist (item 21 economy): the world goals judge also posts ONE
+                  great-work site per nation (a free tile of the province with most of its villages); build a storehouse
+                  there and haul wood, stone and gold into it by caravan — the first nation whose storehouse there holds
+                  2000 wood, 1500 stone and 500 gold completes the great work. Raids and seizures are the game's own;
+                  judged off chain, no money (launcher option --great-work local-v1)
+  --great-work-cost W,S,G  TEST only, with --great-work: the work's wood, stone and gold (each 1-5000)
   --rebuild       build even when the sources are unchanged
   --no-build      never build; use what is there (refused if a binary is missing)
   --no-open       print the address only, do not open a browser
@@ -171,7 +177,7 @@ EOF
 }
 
 # ------------------------------------------------------------------ arguments
-AI=2 PEACEFUL=0 AI_NEAR=0 SPEED=60 MINUTES=90 PORT=41920 DEMO=0 WIDE=0 PORT_SET=0 AI_SET=0 SPEED_SET=0 FRESH=0 RESUME=0 RANDOM_MAP=0 REBUILD=0 NOBUILD=0 NOOPEN=0 CHECKONLY=0 PLAN=0 CLUSTER=localnet TWO=0 TWO_SET=0 COEXIST=0 COEXIST_NODE=0 EXTERNAL='' NO_MCP=0 MCP_GOALS=0 COOP=1 GOALS=1 FK_HOLD='' FK_NEED='' MARKER=0
+AI=2 PEACEFUL=0 AI_NEAR=0 SPEED=60 MINUTES=90 PORT=41920 DEMO=0 WIDE=0 PORT_SET=0 AI_SET=0 SPEED_SET=0 FRESH=0 RESUME=0 RANDOM_MAP=0 REBUILD=0 NOBUILD=0 NOOPEN=0 CHECKONLY=0 PLAN=0 CLUSTER=localnet TWO=0 TWO_SET=0 COEXIST=0 COEXIST_NODE=0 EXTERNAL='' NO_MCP=0 MCP_GOALS=0 COOP=1 GOALS=1 FK_HOLD='' FK_NEED='' MARKER=0 GREAT_WORK=0 GW_COST=''
 case "${LANG:-}${LC_ALL:-}" in ja*|*ja_JP*) LANG_UI=ja ;; *) LANG_UI=en ;; esac
 
 need_val() { [ $# -ge 2 ] && [ -n "$2" ] && [ "${2#--}" = "$2" ] || { err "$1 には値が必要です" "$1 needs a value"; exit 2; }; }
@@ -212,6 +218,8 @@ while [ $# -gt 0 ]; do
     --flag-keeps-hold) need_val "$@"; FK_HOLD="$2"; shift 2 ;;
     --flag-keeps-need) need_val "$@"; FK_NEED="$2"; shift 2 ;;
     --unexplored-marker) MARKER=1; shift ;;
+    --great-work) GREAT_WORK=1; shift ;;
+    --great-work-cost) need_val "$@"; GW_COST="$2"; shift 2 ;;
     --rebuild) REBUILD=1; shift ;;
     --no-build) NOBUILD=1; shift ;;
     --no-open) NOOPEN=1; shift ;;
@@ -344,6 +352,11 @@ if [ -n "$FK_NEED" ]; then is_int "$FK_NEED" && [ "$FK_NEED" -ge 1 ] && [ "$FK_N
 if { [ -n "$FK_HOLD" ] || [ -n "$FK_NEED" ]; } && [ "$GOALS" = 0 ]; then err "--flag-keeps-hold / --flag-keeps-need は --no-world-goals と一緒には使えません" "--flag-keeps-hold / --flag-keeps-need cannot be combined with --no-world-goals"; exit 2; fi
 if [ "$MARKER" = 1 ] && [ "$GOALS" = 0 ]; then err "--unexplored-marker は --no-world-goals と一緒には使えません (印は世界の目標の判定が判定します)" "--unexplored-marker cannot be combined with --no-world-goals (the marker is judged by the world goals judge)"; exit 2; fi
 if [ "$MARKER" = 1 ] && ! grep -q "MARKER_MODE" "$LAUNCHER" 2>/dev/null; then err "--unexplored-marker: このチェックアウトのランチャーには未踏の印がまだありません。" "--unexplored-marker: the launcher on this checkout has no unexplored marker yet."; exit 5; fi
+if [ -n "$GW_COST" ] && [ "$GREAT_WORK" = 0 ]; then err "--great-work-cost は --great-work と一緒に使います" "--great-work-cost needs --great-work"; exit 2; fi
+gw_cost_ok() { printf '%s' "$1" | grep -Eq '^[0-9]{1,4},[0-9]{1,4},[0-9]{1,4}$' || return 1; for v in $(printf '%s' "$1" | tr ',' ' '); do [ "$((10#$v))" -ge 1 ] && [ "$((10#$v))" -le 5000 ] || return 1; done; }
+if [ -n "$GW_COST" ]; then gw_cost_ok "$GW_COST" || { err "--great-work-cost は 木,石,金 で、それぞれ 1〜5000 です" "--great-work-cost is W,S,G, each 1-5000"; exit 2; }; fi
+if [ "$GREAT_WORK" = 1 ] && [ "$GOALS" = 0 ]; then err "--great-work は --no-world-goals と一緒には使えません (大建造物は世界の目標の判定が判定します)" "--great-work cannot be combined with --no-world-goals (the great work is judged by the world goals judge)"; exit 2; fi
+if [ "$GREAT_WORK" = 1 ] && ! grep -q "GREAT_WORK_MODE" "$LAUNCHER" 2>/dev/null; then err "--great-work: このチェックアウトのランチャーには大建造物がまだありません。" "--great-work: the launcher on this checkout has no great work yet."; exit 5; fi
 AI=$((10#$AI)); SPEED=$((10#$SPEED)); MINUTES=$((10#$MINUTES))
 
 # (persistence: only when the launcher on this checkout knows it — PR #38; refused, never faked, otherwise)
@@ -398,6 +411,8 @@ if [ "$RESUME" = 1 ]; then
   if [ "$K_LANE" = coexist ]; then COEXIST=1; fi
   PORT="$K_PORT"; AI="$K_AI"; TWO="$K_TWO"
 fi
+# (item 21 economy: the great work's caravans and storehouse are the coexist lane's — no other local lane carries them)
+if [ "$GREAT_WORK" = 1 ] && [ "$COEXIST" = 0 ]; then err "--great-work は --coexist と一緒に使います (倉庫と隊商は ②⑨⑩ の世界にだけあります)" "--great-work needs --coexist (storehouses and caravans exist only in the coexist world)"; exit 2; fi
 if [ "$WAR" = 1 ] && [ "$AI" -gt 0 ] 2>/dev/null && [ "$WAR_OK" = 0 ]; then
   err "このチェックアウトのランチャーでは、AI の戦争はデモの世界でしか使えません。--ai-peaceful を付けるか、新しいチェックアウトで試してください。" \
       "the launcher on this checkout runs the AI war only in the capture demo: add --ai-peaceful, or use a newer checkout."
@@ -491,6 +506,8 @@ launcher_args() {  # the launcher command line (artifact hash filled in at start
     if [ -n "$FK_HOLD" ]; then printf '%s\n' --flag-keeps-hold "$FK_HOLD"; fi
     if [ -n "$FK_NEED" ]; then printf '%s\n' --flag-keeps-need "$FK_NEED"; fi
     if [ "$MARKER" = 1 ]; then printf '%s\n' --unexplored-marker local-v1; fi
+    if [ "$GREAT_WORK" = 1 ]; then printf '%s\n' --great-work local-v1; fi
+    if [ -n "$GW_COST" ]; then printf '%s\n' --great-work-cost "$GW_COST"; fi
   fi
 }
 # (the read-only MCP server reads the first world slot's first external resident's public proxy: its own /h/* and /gw)
