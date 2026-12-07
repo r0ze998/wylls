@@ -181,7 +181,8 @@ export const shareOf = (st, n) => sum(st.nations[n].delivered) / sum(st.rules.co
 /**
  * What the page reads (the goal record's `economy`): the rules, every site with its nation's share done (a site is
  * a building in plain sight), the player's own delivered/lacking numbers, every caravan on the road (where it is now,
- * its nation and load — caravans are seen on the map), and the player's last caravans' fates.
+ * its nation and load — caravans are seen on the map — and its `route`: the tiles ahead of it to its site, for the page's
+ * drawing only, path-economy), and the player's last caravans' fates.
  */
 export function recordOf(st, player, b) {
   const mine = isNation(player) ? st.nations[player] : null;
@@ -189,7 +190,7 @@ export function recordOf(st, player, b) {
     sites: st.sites.map(s => ({ nation: s.nation, p: s.p, q: s.q, tile: s.tile, share: Math.round(shareOf(st, s.nation) * 1000) / 1000, done: st.nations[s.nation].doneAt })),
     delivered: mine ? [...mine.delivered] : null, lack: mine ? lackOf(st, player) : null, onRoad: mine ? st.caravans.filter(c => c.nation === player && c.state === 'road').length : 0,
     sent: mine?.sent ?? 0, taken: mine?.taken ?? 0, raided: mine?.raided ?? 0,
-    caravans: st.caravans.filter(c => c.state === 'road').map(c => { const i = indexAt(st, c, b); return { id: c.id, nation: c.nation, hex: { ...c.path[i] }, load: sum(c.cargo), cargo: c.nation === player ? [...c.cargo] : null, arrive: c.arrive, dest: { ...c.path.at(-1) } }; }),
+    caravans: st.caravans.filter(c => c.state === 'road').map(c => { const i = indexAt(st, c, b); return { id: c.id, nation: c.nation, hex: { ...c.path[i] }, load: sum(c.cargo), cargo: c.nation === player ? [...c.cargo] : null, arrive: c.arrive, dest: { ...c.path.at(-1) }, route: c.path.slice(i).map(h => ({ q: h.q, r: h.r })) }; }),
     recent: st.log.filter(x => (x.kind === 'taken' && (x.nation === player || x.mine === true)) || (x.kind === 'delivered' && x.nation === player)).slice(-6).map(x => ({ ...x, cargo: [...x.cargo] })) };
 }
 
