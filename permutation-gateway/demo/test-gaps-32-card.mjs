@@ -132,6 +132,9 @@ const read = p => p.evaluate(() => {
   const card = document.getElementById('demo-goal'), res = document.getElementById('demo-result');
   const clone = card ? card.cloneNode(true) : null;
   clone?.querySelectorAll('.dg-since').forEach(e => e.remove());
+  // (fix-rwp, owner Q-RWP-1 (a): after "Keep looking" the card offers "Show the result" — a way back to the screen, not a
+  //  count; the card as judged is the rest)
+  clone?.querySelectorAll('.dg-reopen').forEach(e => e.remove());
   const btns = card ? [...card.querySelectorAll('button')].map(b => b.getAttribute('data-act') || b.getAttribute('data-dg') || (b.hasAttribute('data-dg-exp-go') ? 'exp-go' : '') || (b.hasAttribute('data-dg-raid') ? 'raid' : '') || b.className || b.textContent.trim().slice(0, 20)) : [];
   const q = sel => card?.querySelector(sel);
   return { core: clone?.textContent.replace(/\s+/g, ' ').trim() ?? '', card: card?.textContent ?? '',
