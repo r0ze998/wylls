@@ -12,12 +12,13 @@ import { renderNations, guestJoin } from '../../permutation-server/web/frontier/
 import { render as titleRender } from '../../permutation-server/web/frontier/intro/title.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 import EN from '../../permutation-server/web/lang/en-frontier-play.mjs';
-import { DEV_SEED, SESSION_SEED } from '../screens/world.mjs';
 
 const web = f => readFileSync(new URL(`../../permutation-server/web/${f}`, import.meta.url), 'utf8');
 const demoSrc = f => readFileSync(new URL(`../demo/${f}`, import.meta.url), 'utf8');
 const LIVE = 'https://play.example.org/frontier/frontier/';
-const hex = b => Buffer.from(b).toString('hex');
+// the demo's guest key seeds (screens/world.mjs DEV_SEED / SESSION_SEED, read as text: this file imports no key code)
+const WORLD = readFileSync(new URL('../screens/world.mjs', import.meta.url), 'utf8');
+const SEEDS = [...WORLD.matchAll(/export const (?:DEV|SESSION)_SEED = new Uint8Array\(32\)\.fill\((0x[0-9a-f]{2})\);/g)].map(m => Number(m[1]).toString(16).padStart(2, '0').repeat(32));
 
 test('the real world\'s address: https only, no credentials, no fragment; anything else gives no button', () => {
   assert.equal(RW.realWorldUrl(LIVE), LIVE);
@@ -35,7 +36,8 @@ test('the bridge carries the language and the nation only — never the demo\'s 
   assert.deepEqual([...new URLSearchParams(u.hash.slice(1)).keys()], ['wylls-from', 'nation', 'lang']);
   assert.deepEqual(RW.CARRIED, ['lang', 'nation']);
   for (const k of RW.NEVER_CARRIED) assert.ok(!href.includes(k), k);
-  for (const seed of [DEV_SEED, SESSION_SEED]) assert.ok(!href.includes(hex(seed)), 'no demo key seed');
+  assert.equal(SEEDS.length, 2, 'both demo seeds found in screens/world.mjs');
+  for (const seed of SEEDS) assert.ok(!href.includes(seed), 'no demo key seed');
   // invalid choices are left out, never guessed
   assert.equal(RW.bridgeHref(LIVE, { nation: 6, lang: 'fr' }), `${LIVE}#wylls-from=demo`);
   assert.equal(RW.bridgeHref(LIVE, { nation: -1 }), `${LIVE}#wylls-from=demo`);
