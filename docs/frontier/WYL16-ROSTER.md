@@ -192,7 +192,7 @@ GitHub のソースを `gh` で読んで確かめたものには ✔、記憶だ
 
 ## 7. 性能：いまの測定と、足すときの予算
 
-**いまの戦闘の場面を、変更なしで測りました**（main `506aae3fa`、体験版 `dist/`、**体験版のふだんの絵**、`?fx=battle&fxrate=1&fxcam=1.5`、参加前の地図、ヘッドレス Chromium（ソフトウェア描画、120 Hz）、6 秒待ってから 10 秒の `requestAnimationFrame` の間隔。ほかの作業が同じ Mac で動いている中での 1 回の測定）。記録：`wylls-grok-state/evidence/wyl16-roster/baseline-frames-default-art.json`（引き継ぎパックの絵 `&art=on` で測ったもの：`baseline-frames-artpack-on.json`。デスクトップの戦闘は 36.9 fps、スマホは 70.4 fps で、ほぼ同じ）、スクリプト `measure-default.mjs`・`measure.mjs`。
+**いまの戦闘の場面を、変更なしで測りました**（main `506aae3fa`、体験版 `dist/`、**体験版のふだんの絵**、`?fx=battle&fxrate=1&fxcam=1.5`、参加前の地図、ヘッドレス Chromium（120 Hz。描画の経路は確かめていません：実機の GPU と違うはずです）、6 秒待ってから 10 秒の `requestAnimationFrame` の間隔。ほかの作業が同じ Mac で動いている中での 1 回の測定）。記録：`wylls-grok-state/evidence/wyl16-roster/baseline-frames-default-art.json`（引き継ぎパックの絵 `&art=on` で測ったもの：`baseline-frames-artpack-on.json`。デスクトップの戦闘は 36.9 fps、スマホは 70.4 fps で、ほぼ同じ）、スクリプト `measure-default.mjs`・`measure.mjs`。
 
 | 画面 | 場面 | 演出 | 平均 fps | 中央値 ms | p95 ms | 25 ms 超のコマ | 50 ms 超 | 長いタスク |
 |---|---|---|---:|---:|---:|---:|---:|---:|
@@ -203,7 +203,7 @@ GitHub のソースを `gh` で読んで確かめたものには ✔、記憶だ
 | 390×844（×2） | 戦闘（7 秒） | フル | 69.5 | 15.9 | 25.8 | 53 | 0 | 0 |
 | 390×844（×2） | 戦闘 | 控えめ | 98.6 | 8.4 | 16.9 | 7 | 0 | 0 |
 
-読み方：**この環境では、いまの戦闘の場面がデスクトップ（1440×900、フル）ですでに 60 fps を下回ります**（平均 38.5 fps、中央値 24.9 ms）。ソフトウェア描画なので、実機の GPU ではもっと速いはずですが、**余裕はない**と見るべきです。スマホの大きさは 60 fps を保っています。UX-DESIGN §9 の予算（1440 px で 1 コマ 12 ms）とも合いません（食い違い D-6）。
+読み方：**この環境では、いまの戦闘の場面がデスクトップ（1440×900、フル）ですでに 60 fps を下回ります**（平均 38.5 fps、中央値 24.9 ms）。ヘッドレスなので、実機の Chrome ではもっと速いかもしれませんが、**余裕はない**と見るべきです。スマホの大きさは 60 fps を保っています。UX-DESIGN §9 の予算（1440 px で 1 コマ 12 ms）とも合いません（食い違い D-6）。
 
 足すときの決まり（提案）：
 
@@ -256,7 +256,7 @@ GitHub のソースを `gh` で読んで確かめたものには ✔、記憶だ
 | D-wyl16-roster-3 | `fx/README.md`：「no asset files: everything is drawn by code」 | `fx/sheetfx.mjs` が `art/vfx/first-v1/` のシート 22 枚を再生する |
 | D-wyl16-roster-4 | `UX-DESIGN.md` §8.3：「white hit flash」 | `fx/README.md` 決まり 6 と `people/battle.mjs HIT_TINT`：白いシルエットにしない（光を 0.6 足す） |
 | D-wyl16-roster-5 | `docs/frontier/art/units/README.md`：シートは `art/units/@1x`（style A）、国は Stone／Tide／Flame…。`DESIGN.md` §4.1：教義 C は「Ember」 | 絵は 2 組ある：体験版と基本のゲームは `art/units/@1x`（style A）、征服シーズンは `art/units/mobs-v1/`（引き継ぎパック。`art/pack.mjs`）。国の名前は画面では「Cinder — Doctrine: Flame」「Ember — Doctrine: Lumen」（`fi18n.mjs` I-34） |
-| D-wyl16-roster-6 | `UX-DESIGN.md` §9：1 コマ 12 ms（1440 px）／8 ms（390 px） | 測定（§7）：いまの戦闘の場面は 1440×900 で中央値 25.1 ms（ヘッドレス、ソフトウェア描画） |
+| D-wyl16-roster-6 | `UX-DESIGN.md` §9：1 コマ 12 ms（1440 px）／8 ms（390 px） | 測定（§7）：いまの戦闘の場面は 1440×900 で中央値 24.9 ms（ヘッドレス Chromium） |
 | D-wyl16-roster-7 | `UNITS-REDESIGN.md` 決まり 7・8：「群衆は描かない」「戦いは同じ駒で」 | `people/battle.mjs`：カメラを送る戦いは片側 12 体までの隊列（`SIDE_FIGURES_MAX`）とリーダーを描く |
 
 ---
@@ -275,7 +275,7 @@ GitHub のソースを `gh` で読んで確かめたものには ✔、記憶だ
 
 **Roster by unit type (§5).** Spear (lunge; the pikeman only thrusts; the chain beam at the deciding blow), cavalry (charge through and back in 420 ms; on death the rider fades and the horse stays, which needs a horse-only sprite), ranged (no lunge; arrows at 75 ms a hex), siege (not a unit: a ram shown as the attacker's prop only when the record is an assault on a walled village or flag castle; needs one new prop), scout (200 ms a hex, small), leader (today's six leaders are the heroes; no death clip).
 
-**Performance (§7), measured on unchanged main `506aae3fa`** in headless Chromium (software rendering, one run, other workers on the same Mac): the existing staged battle with the demo's own art averages **38.5 fps at 1440 × 900** (median frame 24.9 ms, p95 66.7 ms, 28 long tasks) and 69.5 fps at 390 × 844 (36.9 and 70.4 fps with the handover pack forced on); the idle map runs at 98 and 112 fps. A real GPU will be faster, but there is no headroom on desktop, so the first step is to bring the existing battle to 60 fps there before adding anything. Evidence: `wylls-grok-state/evidence/wyl16-roster/`.
+**Performance (§7), measured on unchanged main `506aae3fa`** in headless Chromium (rendering path not verified, one run, other workers on the same Mac): the existing staged battle with the demo's own art averages **38.5 fps at 1440 × 900** (median frame 24.9 ms, p95 66.7 ms, 28 long tasks) and 69.5 fps at 390 × 844 (36.9 and 70.4 fps with the handover pack forced on); the idle map runs at 98 and 112 fps. A real browser on a GPU may be faster, but no headroom is shown on desktop, so the first step is to bring the existing battle to 60 fps there before adding anything. Evidence: `wylls-grok-state/evidence/wyl16-roster/`.
 
 **Cost (§8).** A — code only, no new art: 3–4 worker runs plus one performance run, 0 bytes. B — extra frames for the eight existing kinds and a horse-only row: sheets roughly double (the demo's set: 1.1 → about 2.2 MB at 160 px, 2.2 → about 4.4 MB at 320 px; the pack's set: 1.37 → about 2.7 MB and 3.97 → about 7.9 MB); a worker can render the demo's set with `docs/frontier/art/units/_src/units3d.py`, while the `mobs-v1` sheets came from the owner's handover pack, whose tool is not in this repository. C — new characters (six signature units, a ram, heroes): new models, about 0.7 MB for six, and siege or hero units would be rule questions. Recommended order: performance, then A, then B if the owner can supply frames, then C one nation at a time.
 
