@@ -1311,7 +1311,7 @@ async function sampleTileClaim(d) {
   await loadEnvelope(Number(target.p), Number(target.q)).catch(() => null);
   const provinces = [...(FS.provinces?.values?.() ?? [])].filter(env => env?.province && env.sampleTerritory).map(env => ({ p: env.province.p, q: env.province.q, province: env.province, owners: env.sampleTerritory.owners }));
   const mine = FS.ui?.ownTiles ?? {};
-  const row = sampleClaimRows({ provinces, home: { p: h.p, q: h.q }, faction: FS.citizen.faction, ownTiles: new Set(Object.keys(mine)) }).find(r => String(r.p) === target.p && String(r.q) === target.q) ?? null;
+  const row = sampleClaimRows({ provinces, home: { p: h.p, q: h.q }, faction: FS.citizen.faction, ownTiles: new Set(Object.keys(mine)), near: plotsOn(FS) ? FS.plots?.village ?? null : null }).find(r => String(r.p) === target.p && String(r.q) === target.q) ?? null;
   if (!row) return failed({ code: 'OutpostRule', programCode: 75, text: L`この州ではマスを取れません（自分の土地のない世界か、州が読めませんでした）。` });
   if (row.tile === null) return failed({ code: 'NoFreeTile', retry: false, text: L`この州に取れるマスは残っていません。` });
   const pv = FS.tilePreview;
