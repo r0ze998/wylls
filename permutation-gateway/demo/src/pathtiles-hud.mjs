@@ -6,10 +6,12 @@
 import { pathMemory, pathTilesFromGoal, setPathLayer } from '../../../permutation-server/web/frontier/map/pathtiles.mjs';
 
 /** Start following the goal record (not with ?pathtiles=off in the address). `invalidate` is the page's (fstate.mjs): the map is asked to redraw when the art changes. Returns stop. */
-export function startPathTiles({ invalidate = null, every = 1000 } = {}) {
+export function startPathTiles({ FS = null, invalidate = null, every = 1000 } = {}) {
   // (?pathtiles=off: the map without the path art — the way back if a sprite reads badly, and the perf "before")
   try { if (new URLSearchParams(globalThis.location?.search ?? '').get('pathtiles') === 'off') return () => {}; } catch { /* no address */ }
   const mem = pathMemory();
+  // (the page's terrain, FS.terrainOf: a library, the council or a peace banner is not put on water or a mountain)
+  const buildable = t => { const x = FS?.terrainOf?.(t.p, t.q), n = x?.names?.[x.terrain?.[t.tile]]; return !n || !/^(water|mountain)/i.test(String(n)); };
   let busy = false;
   const tick = async () => {
     if (busy) return;
@@ -17,7 +19,7 @@ export function startPathTiles({ invalidate = null, every = 1000 } = {}) {
     try {
       const live = await globalThis.__wyllsDemo?.world?.();
       const g = live?.goal ? live.goal() : null;
-      if (g && setPathLayer('goal', pathTilesFromGoal(g, mem))) invalidate?.('map');
+      if (g && setPathLayer('goal', pathTilesFromGoal(g, mem, { buildable }))) invalidate?.('map');
     } catch { /* the world is not made yet (or is reloading): the next tick */ } finally { busy = false; }
   };
   const id = setInterval(tick, every);

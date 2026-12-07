@@ -69,6 +69,12 @@ test('the default art comes from the record: works by stage, the held marker, li
   const open = pathTilesFromGoal({ ...record(), exploration: { ...record().exploration, holder: null } });
   assert.ok(open.some(e => e.id === 'marker_open'));
   assert.deepEqual(pathTilesFromGoal(null), []);
+  // the feed's own places skip what is not buildable (water, mountain); the world's own places stay
+  const wet = new Set(list.filter(e => /^library_|^council_|^peace$/.test(e.id)).map(e => `${e.p},${e.q},${e.tile}`));
+  const dry = pathTilesFromGoal(g, null, { buildable: t => !wet.has(`${t.p},${t.q},${t.tile}`) });
+  for (const e of dry) if (/^library_|^council_|^peace$/.test(e.id)) assert.ok(!wet.has(`${e.p},${e.q},${e.tile}`), `${e.id} moved off the unbuildable tile`);
+  assert.ok(dry.some(e => e.id === 'library_1') && dry.some(e => e.id === 'council_4') && dry.some(e => e.id === 'peace'));
+  assert.ok(dry.some(e => e.id === 'marker_3') && dry.some(e => e.id === 'work_2_2'), 'the world\'s own places are kept');
   assert.deepEqual(pathTilesFromGoal({ player: 0 }), []);
 });
 
@@ -132,7 +138,7 @@ test('the painter draws path art from the store, big art instead of the props, n
   assert.match(s, /if \(t && !\(t\.site !== undefined && t\.state\)\) t\.path = ids;/);
   assert.match(s, /this\.image\('paths', s\.key, id\)/);
   const hud = src('../demo/src/pathtiles-hud.mjs');
-  assert.match(hud, /setPathLayer\('goal', pathTilesFromGoal\(g, mem\)\)\) invalidate\?\.\('map'\)/);
+  assert.match(hud, /setPathLayer\('goal', pathTilesFromGoal\(g, mem, \{ buildable \}\)\)\) invalidate\?\.\('map'\)/);
   assert.doesNotMatch(hud, /testPlay|\.march\(|POST|fetch\(/, 'the hud only reads');
-  assert.match(src('../demo/src/page-app.mjs'), /startPathTiles\(\{ invalidate: fstate\.invalidate \}\)/);
+  assert.match(src('../demo/src/page-app.mjs'), /startPathTiles\(\{ FS: fstate\.FS, invalidate: fstate\.invalidate \}\)/);
 });

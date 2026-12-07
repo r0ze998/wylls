@@ -141,7 +141,10 @@ def ziggurat(K, tiers, top_done):
     z = Z0
     for i in range(tiers):
         s, h = sizes[i], 0.075 if i < 3 else 0.065
-        cube(K, "masonry", 0, 0, z, s, s * 0.9, h, STONE_L if i % 2 == 0 else hx("#b5a27e"))
+        cube(K, "masonry", 0, 0, z, s, s * 0.9, h, hx("#c7b48e") if i % 2 == 0 else hx("#a8936c"))
+        # the courses: a shadowed joint half-way up each step, and a lighter coping on its top edge
+        cube(K, "masonry", 0, 0, z + h * 0.48, s + 0.006, s * 0.9 + 0.006, 0.008, hx("#7d6a4e"))
+        cube(K, "masonry", 0, 0, z + h - 0.008, s + 0.008, s * 0.9 + 0.008, 0.008, hx("#ddd0b2"))
         # a stair up the front of each step
         cube(K, "masonry", 0, -s * 0.45 - 0.02, z, 0.07, 0.04, h * 0.6, STONE_D)
         # a darker course at each step's foot
@@ -205,12 +208,14 @@ def route(K, f, rng):
     """Economy: a caravan route mark — a waymark post with the nation's ribbon and two sacks, beside the track."""
     col = hx(FILL[f])
     x, y = 0.2, -0.12
-    cube(K, "masonry", x, y, Z0, 0.035, 0.03, 0.1, STONE_L)
-    cube(K, "fabric", x, y, Z0 + 0.07, 0.04, 0.034, 0.018, col)
-    ball(K, "fabric", x - 0.06, y - 0.01, Z0 + 0.018, 0.022, CANVAS, rng, sz=0.9)
-    ball(K, "fabric", x - 0.04, y + 0.03, Z0 + 0.016, 0.019, C.mul(CANVAS, 0.9), rng, sz=0.9)
-    for i in range(4):
-        cube(K, "masonry", -0.12 + 0.07 * i, 0.08 - 0.05 * i, Z0, 0.02, 0.016, 0.006, STONE_D, rot=0.6)
+    cube(K, "masonry", x, y, Z0, 0.05, 0.045, 0.15, STONE_L)
+    cyl(K, "masonry", x, y, Z0 + 0.15, 0.032, 0.02, STONE, seg=6, r2=0.012)
+    cube(K, "fabric", x, y, Z0 + 0.1, 0.056, 0.05, 0.026, col)
+    ball(K, "fabric", x - 0.08, y - 0.01, Z0 + 0.026, 0.032, CANVAS, rng, sz=0.9)
+    ball(K, "fabric", x - 0.05, y + 0.045, Z0 + 0.022, 0.027, C.mul(CANVAS, 0.9), rng, sz=0.9)
+    # the cart track: two worn ruts across the tile
+    for off in (-0.035, 0.035):
+        cube(K, "masonry", -0.05, 0.02 + off, Z0, 0.5, 0.018, 0.004, hx("#6e5a40"), rot=0.52)
 
 def cairn(K, rng, h=0.16):
     z = Z0
@@ -238,7 +243,7 @@ def marker(K, f, rng):
         col, dark = hx(FILL[f]), hx(DARK[f])
         flag(K, 0.0, 0.0, 0.38, col, w=0.14, fh=0.07, z=Z0, dark=dark)
         # a small explorer's tent, a fire
-        cyl(K, "fabric", -0.25, 0.05, Z0, 0.09, 0.1, CANVAS, seg=4, r2=0.0)
+        cyl(K, "fabric", -0.25, 0.05, Z0, 0.09, 0.11, hx("#b89a68"), seg=4, r2=0.0)
         cube(K, "fabric", -0.25, -0.012, Z0 + 0.06, 0.03, 0.004, 0.012, col)
         cyl(K, "wood", 0.22, -0.12, Z0, 0.03, 0.012, WOOD_D, seg=6)
         ball(K, "lamp", 0.22, -0.12, Z0 + 0.02, 0.018, hx("#ff9a3a"), rng, sz=1.4, jit=0.2)

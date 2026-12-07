@@ -140,8 +140,10 @@ const parse = k => { const [p, q, tile] = k.split(',').map(Number); return { p, 
  *                banner midway between the two castles of every truce
  * `mem` (pathMemory()) keeps the caravans' trails between calls; without it only the caravans' tiles now are marked.
  * Tiles in `avoid` ("p,q,tile" strings: the villages, the castles) get no art; neither does a tile already holding big art.
+ * `buildable(t)` (optional, `{p, q, tile}` → boolean: the page's terrain, not water or mountain) is asked for the art the
+ * feed places itself (a library, the council site, a peace banner); the world's own places (sites, marker) are kept.
  */
-export function pathTilesFromGoal(g, mem = null, { avoid = null } = {}) {
+export function pathTilesFromGoal(g, mem = null, { avoid = null, buildable = null } = {}) {
   if (!g || typeof g !== 'object') return [];
   const out = [], big = new Set(), small = new Set();
   const blocked = new Set(avoid ?? []);
@@ -161,6 +163,7 @@ export function pathTilesFromGoal(g, mem = null, { avoid = null } = {}) {
   const x = g.exploration;
   const marker = tileOf(x?.marker);
   if (marker) put(marker, isNation(x.holder) ? `marker_${x.holder}` : 'marker_open');
+  const okLand = t => { try { return typeof buildable !== 'function' || buildable(t) !== false; } catch { return true; } };
   // a free tile beside a nation's castle (the six neighbours in a fixed order, skipping what is taken)
   const castleOf = n => castles.find(c => c.nation === n) ?? null;
   const beside = (n, start) => {
@@ -168,7 +171,7 @@ export function pathTilesFromGoal(g, mem = null, { avoid = null } = {}) {
     if (!h) return null;
     for (let i = 0; i < 6; i++) {
       const [dq, dr] = DIRECTIONS[(start + i) % 6], t = hexTile({ q: h.q + dq, r: h.r + dr }), k = keyOf(t.p, t.q, t.tile);
-      if (!blocked.has(k) && !big.has(k)) return t;
+      if (!blocked.has(k) && !big.has(k) && okLand(t)) return t;
     }
     return null;
   };
@@ -200,7 +203,10 @@ export function pathTilesFromGoal(g, mem = null, { avoid = null } = {}) {
     const a = castleOf(t.a), b = castleOf(t.b);
     if (!a || !b) continue;
     const ha = tileHex(a.p, a.q, a.tile), hb = tileHex(b.p, b.q, b.tile);
-    put(hexTile({ q: Math.round((ha.q + hb.q) / 2), r: Math.round((ha.r + hb.r) / 2) }), 'peace');
+    const mid = { q: Math.round((ha.q + hb.q) / 2), r: Math.round((ha.r + hb.r) / 2) };
+    // (the midpoint, else the first land tile round it)
+    const spots = [mid, ...DIRECTIONS.map(([dq, dr]) => ({ q: mid.q + dq, r: mid.r + dr }))].map(hexTile);
+    put(spots.find(okLand) ?? spots[0], 'peace');
   }
   return out;
 }
