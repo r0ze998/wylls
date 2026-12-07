@@ -8,7 +8,7 @@
 // Joins a nation, fast-forwards the demo clock until the player takes or loses a
 // flag castle, then calls the same encode the Share button runs.
 import { spawn } from 'node:child_process';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium } from 'playwright-core';
@@ -47,45 +47,94 @@ try {
   await page.goto(pageUrl, { waitUntil: 'domcontentloaded', timeout: 120_000 });
   await page.locator('[data-act="pick-faction"]').nth(Number(opt.nation) || 0).click({ timeout: 60_000 });
   await page.locator('[data-stable="join-go"]:not([disabled])').click({ timeout: 30_000 });
-  await page.waitForFunction(() => {
-    const card = document.getElementById('demo-goal');
-    return card && !card.hidden;
-  }, null, { timeout: 60_000 });
-  console.log('joined, goal card is up');
+  const joined = await page.evaluate(async () => {
+    for (let i = 0; i < 80; i++) {
+      const w = await globalThis.__wyllsDemo.world();
+      const g = w.goal?.();
+      const me = w.summary?.().me;
+      if (g && Number.isInteger(g.player) && g.posted != null && me?.village) return { player: g.player, hosts: me.hosts?.length ?? 0, garrison: me.garrison ?? 0 };
+      await new Promise(r => setTimeout(r, 250));
+    }
+    return null;
+  });
+  if (!joined) throw new Error('the player never got a village');
+  console.log('joined', JSON.stringify(joined));
+  const marched = await page.evaluate(() => globalThis.__wyllsDemo.world().then(world => {
+    const s = world.summary?.();
+    const g = s?.goal;
+    const me = s?.me;
+    const hosts = me?.hosts ?? [];
+    const castles = (g?.castles ?? []).filter(c => c.holder !== g.player);
+    if (!world.testPlay?.march || !me || !castles.length) return { ok: false, why: !me ? 'no village' : 'no castle', hosts: hosts.length, castles: castles.length };
+    const tried = [];
+    for (const castle of castles) {
+      for (let tile = 0; tile < 12; tile++) {
+        if (tile === castle.tile) continue;
+        const placed = world.testPlay.placeHost({ p: castle.p, q: castle.q, tile }, 500);
+        if (!placed?.ok) { tried.push(placed?.code ?? 'place'); continue; }
+        const r = world.testPlay.march(placed.host, { p: castle.p, q: castle.q, tile: castle.tile });
+        if (r?.ok) return { ok: true, arrive: r.arrive ?? null, castle: castle.nation, fromTile: tile };
+        tried.push(r?.code ?? 'march');
+        if (tried.length > 8) return { ok: false, why: tried.join(',') };
+      }
+    }
+    return { ok: false, why: tried.join(',') || 'none' };
+  }));
+  console.log('march', JSON.stringify(marched));
 
   const cap = Number(opt.turns) || 220;
-  let found = null;
-  for (let turn = 0; turn < cap && !found; turn += 8) {
-    await page.evaluate(ms => globalThis.__wyllsDemo.skip(ms), 8 * 12_000);
-    await page.waitForTimeout(900);
-    found = await page.evaluate(() => {
-      const jobs = globalThis.__wyllsCastleClip?.jobs?.() ?? [];
-      return jobs.find(j => j.state === 'offered' || j.state === 'ready' || j.state === 'preparing') ?? null;
-    });
-    if (turn % 40 === 0) console.log(`turn ~${turn} jobs ${found ? found.key : 'none'}`);
+  const seen = new Map();
+  for (let turn = 0; turn < cap; turn += 6) {
+    await page.evaluate(ms => globalThis.__wyllsDemo.skip(ms), 6 * 12_000);
+    await page.waitForTimeout(700);
+    const jobs = await page.evaluate(() => globalThis.__wyllsCastleClip?.jobs?.() ?? []);
+    for (const j of jobs) seen.set(j.key, j);
+    const kinds = new Set([...seen.values()].map(j => j.key.split(':')[0]));
+    if (turn % 36 === 0) console.log(`turn ~${turn} clips ${[...seen.keys()].join(' ') || 'none'}`);
+    if (seen.size >= 3 && kinds.has('lost') && (kinds.has('took') || kinds.has('retaken'))) break;
   }
-  if (!found) throw new Error(`no castle clip within ${cap} turns\n${log.slice(0, 8).join('\n')}`);
-  console.log(`clip ${found.key} ${found.text}`);
-  const b64 = await page.evaluate(async (key) => {
-    const blob = await globalThis.__wyllsCastleClip.record(key);
-    if (!blob) return null;
-    const bytes = new Uint8Array(await blob.arrayBuffer());
-    const chunk = 0x8000;
-    let s = '';
-    for (let i = 0; i < bytes.length; i += chunk) s += String.fromCharCode(...bytes.subarray(i, i + chunk));
-    const job = globalThis.__wyllsCastleClip.jobs().find(j => j.key === key);
-    return { b64: btoa(s), text: job?.text ?? '', error: job?.error ?? null, bytes: bytes.length };
-  }, found.key);
-  if (!b64?.b64) throw new Error(`encode failed: ${b64?.error ?? 'no blob'}\n${log.slice(0, 12).join('\n')}`);
-  const file = join(outDir, 'castle-clip.mp4');
-  await writeFile(file, Buffer.from(b64.b64, 'base64'));
-  await writeFile(join(outDir, 'castle-clip.json'), JSON.stringify({ key: found.key, text: b64.text, bytes: b64.bytes, error: b64.error, log: log.slice(0, 20) }, null, 2));
-  console.log(`wrote ${file} ${b64.bytes} bytes`);
-  console.log(b64.text);
+  const picked = pickClips([...seen.values()]);
+  if (!picked.length) throw new Error(`no castle clip within ${cap} turns\n${log.slice(0, 8).join('\n')}`);
+  const written = [];
+  for (const job of picked) {
+    console.log(`record ${job.key} ${job.text}`);
+    const b64 = await page.evaluate(async (key) => {
+      const blob = await globalThis.__wyllsCastleClip.record(key);
+      if (!blob) return null;
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      const chunk = 0x8000;
+      let s = '';
+      for (let i = 0; i < bytes.length; i += chunk) s += String.fromCharCode(...bytes.subarray(i, i + chunk));
+      const row = globalThis.__wyllsCastleClip.jobs().find(j => j.key === key);
+      return { b64: btoa(s), text: row?.text ?? '', error: row?.error ?? null, bytes: bytes.length };
+    }, job.key);
+    if (!b64?.b64) throw new Error(`encode failed ${job.key}: ${b64?.error ?? 'no blob'}\n${log.slice(0, 12).join('\n')}`);
+    const name = `castle-${job.key.replace(/:/g, '-')}.mp4`;
+    const file = join(outDir, name);
+    await writeFile(file, Buffer.from(b64.b64, 'base64'));
+    written.push({ key: job.key, text: b64.text, bytes: b64.bytes, file: name });
+    console.log(`wrote ${file} ${b64.bytes} bytes`);
+    console.log(b64.text);
+  }
+  await writeFile(join(outDir, 'castle-clips.json'), JSON.stringify({ clips: written, log: log.slice(0, 20) }, null, 2));
   if (log.length) console.log(log.slice(0, 8).join('\n'));
+  globalThis.__clips = written.map(w => w.file);
 } finally {
   await browser.close();
   await srv.close();
+}
+
+function pickClips(jobs) {
+  const loss = jobs.filter(j => j.key.startsWith('lost:'));
+  const take = jobs.filter(j => j.key.startsWith('took:') || j.key.startsWith('retaken:'));
+  const out = [];
+  if (loss[0]) out.push(loss[0]);
+  if (take[0]) out.push(take[0]);
+  for (const j of [...loss.slice(1), ...take.slice(1), ...jobs]) {
+    if (out.length >= 3) break;
+    if (!out.some(x => x.key === j.key)) out.push(j);
+  }
+  return out.slice(0, 3);
 }
 
 function ff(args) {
@@ -96,15 +145,19 @@ function ff(args) {
     p.on('close', c => (c === 0 ? resolve() : reject(new Error(err.slice(-500)))));
   });
 }
-const file = join(outDir, 'castle-clip.mp4');
-const probe = await new Promise(resolve => {
-  const p = spawn('ffprobe', ['-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name,width,height,avg_frame_rate,nb_read_frames,duration', '-of', 'default=nw=1', file], { stdio: ['ignore', 'pipe', 'pipe'] });
-  let out = '', err = '';
-  p.stdout.on('data', d => { out += d; });
-  p.stderr.on('data', d => { err += d; });
-  p.on('close', c => resolve(c === 0 ? out.trim() : err));
-});
-console.log(probe);
-for (const [name, t] of [['before', '0.4'], ['battle', '4.0'], ['after', '8.4'], ['mark', '9.7']]) {
-  await ff(['-y', '-loglevel', 'error', '-ss', t, '-i', file, '-frames:v', '1', join(outDir, `${name}.png`)]);
+const files = (await readdir(outDir)).filter(f => f.endsWith('.mp4'));
+for (const name of files) {
+  const file = join(outDir, name);
+  const probe = await new Promise(resolve => {
+    const p = spawn('ffprobe', ['-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name,width,height,avg_frame_rate,nb_read_frames,duration', '-of', 'default=nw=1', file], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '', err = '';
+    p.stdout.on('data', d => { out += d; });
+    p.stderr.on('data', d => { err += d; });
+    p.on('close', c => resolve(c === 0 ? out.trim() : err));
+  });
+  console.log(`\n${name}\n${probe}`);
+  const stem = name.replace(/\.mp4$/, '');
+  for (const [shot, t] of [['before', '0.4'], ['battle', '4.0'], ['after', '8.4'], ['mark', '9.7']]) {
+    await ff(['-y', '-loglevel', 'error', '-ss', t, '-i', file, '-frames:v', '1', join(outDir, `${stem}-${shot}.png`)]);
+  }
 }

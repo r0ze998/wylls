@@ -41,10 +41,19 @@ export const MARK_AT = CLIP_BEFORE + CLIP_BATTLE + 1;
 
 export const SHARE_URL = 'https://r0ze998.github.io/wylls/';
 /**
- * The post. One sentence, no hashtags. Placeholders: {taker} {castle} {from} {url}.
- * {castle} is the game's own label ("Aster's castle"). {from} is the nation that held it, or "nobody".
+ * The post. Edit these. No hashtags.
+ * {castle} is the game's own name ("Aster's castle", place.mjs / the goal card).
+ * {taker} took it, {from} held it, {loser} is who lost it, {url} is the demo.
+ * When a name would be said twice ("Aster's castle from Aster", "Aster lost Aster's castle"),
+ * the shorter line is used: "took Aster's castle" or "lost its castle".
  */
-export const SHARE_TEXT = '{taker} took {castle} from {from}. {url}';
+export const SHARE_TEXT = Object.freeze({
+  took: '{taker} took {castle} from {from}. {url}',
+  tookHome: '{taker} took {castle}. {url}',
+  tookOwn: '{taker} took its castle from {from}. {url}',
+  lost: '{loser} lost {castle} to {taker}. {url}',
+  lostOwn: '{loser} lost its castle to {taker}. {url}',
+});
 
 /** What the desktop path tells the player, because an X web intent cannot attach the file. */
 export const SHARE_NOTE = {
@@ -64,17 +73,24 @@ const nationEn = n => (Number.isInteger(n) && n >= 0 && n < 6 ? NATION_EN[n] : n
 /** The game's English castle label (`castle: n => `${n}'s castle``). */
 export const castleLabel = nation => (nationEn(nation) ? `${nationEn(nation)}'s castle` : 'a castle');
 
+const fillShare = (tpl, moment) => tpl
+  .replaceAll('{taker}', nationEn(moment?.to) ?? 'A nation')
+  .replaceAll('{from}', nationEn(moment?.from) ?? 'nobody')
+  .replaceAll('{loser}', nationEn(moment?.from) ?? 'A nation')
+  .replaceAll('{castle}', castleLabel(moment?.castle))
+  .replaceAll('{url}', SHARE_URL);
+
 /**
- * The post for one moment `{to, from, castle}`. `to` took it; `from` held it (null: nobody).
+ * The post for one moment. A loss is "{loser} lost {castle} to {taker}".
+ * A take is "{taker} took {castle} from {from}". A name that the castle already carries is not said again.
  */
 export function shareText(moment) {
-  const taker = nationEn(moment?.to) ?? 'A nation';
-  const from = nationEn(moment?.from) ?? 'nobody';
-  return SHARE_TEXT
-    .replaceAll('{taker}', taker)
-    .replaceAll('{castle}', castleLabel(moment?.castle))
-    .replaceAll('{from}', from)
-    .replaceAll('{url}', SHARE_URL);
+  const lost = moment?.kind === 'lost' || moment?.kind === 'lostOwn';
+  const ownCastle = Number.isInteger(moment?.castle) && moment.castle === (lost ? moment.from : moment.to);
+  const homeHeld = !nationEn(moment?.from) || moment?.from === moment?.castle;
+  if (lost) return fillShare(ownCastle || moment?.kind === 'lostOwn' ? SHARE_TEXT.lostOwn : SHARE_TEXT.lost, moment);
+  if (ownCastle && nationEn(moment?.from)) return fillShare(SHARE_TEXT.tookOwn, moment);
+  return fillShare(homeHeld ? SHARE_TEXT.tookHome : SHARE_TEXT.took, moment);
 }
 
 export function frameCount(fps = CLIP_FPS) {
@@ -209,19 +225,24 @@ export function paintClipFrame(ctx, { index, still, scene, play, from, to, view 
   ctx.fillRect(0, 0, w, h);
   if (still) ctx.drawImage(still, 0, 0, w, h);
   if (fr.phase === 'battle') {
-    ctx.fillStyle = 'rgba(8,16,14,0.62)';
+    // A light veil, not a black field: the town and the land stay readable behind the fight.
+    ctx.fillStyle = 'rgba(8,16,14,0.28)';
     ctx.fillRect(0, 0, w, h);
     if (scene && play && view?.zoom > 0) {
       const z = view.zoom;
-      ctx.setTransform(z, 0, 0, z, w / 2 - view.x * z, h / 2 - view.y * z);
-      const layout = battleLayout({ width: w, height: h - 48 }, { title: 72 });
+      // The still is centred on the town. The clash is recorded on the castle tile, which is often
+      // a different hex. Draw the fight on the town so the clip reads as that castle changing hands.
+      const fight = view.fight ?? { x: view.x, y: view.y };
+      ctx.setTransform(z, 0, 0, z, w / 2 - fight.x * z, h / 2 - fight.y * z);
+      const layout = battleLayout({ width: Math.round(w * 0.7), height: Math.round(h * 0.7) }, { title: 20 });
       paintBattle(ctx, play, {
         zoom: z, at: fr.battleT, top: true, fit: 1, layout,
         lossText: n => `−${n}`, numText: n => String(n),
       });
     }
   } else {
-    paintPennant(ctx, w / 2, h / 2 + 8, fr.phase === 'before' ? from : to, Math.round(h * 0.16));
+    // The demo's pennant, foot on the town (the frame is centred on its roofs), large enough that the colour reads at once.
+    paintPennant(ctx, w / 2, h * 0.5, fr.phase === 'before' ? from : to, Math.round(h * 0.17));
   }
   if (fr.mark > 0) paintMark(ctx, w, h, fr.mark);
   return fr;
@@ -493,25 +514,60 @@ function encodeMediaRecorder(canvas, paint, { fps, frames, mime }) {
 
 // ------------------------------------------------------------------ the map still
 
+/** Closest the map camera will go (map/fmap.mjs ZOOM_MAX). The crop then tightens further, still from those pixels. */
+export const CLIP_CAM_ZOOM = 2.2;
 /**
- * One picture of the live map, framed on the castle, without leaving the camera there.
+ * World px across the 1280-wide frame. A town is about two hex radii (~88 px) wide, so this puts the
+ * building and its flag in the middle of the picture with a little revealed land around them.
+ */
+export const CLIP_WORLD_W = 300;
+
+/**
+ * The town to frame: a standing, surveyed village in the castle's province, nearest the castle tile.
+ * The castle tile itself is open ground and is often still under fog; the town is the picture of the castle.
+ * `tiles` are the map's `art.tiles` (`{x, y, p, pq, site, state, cloud, lv}`). Pure.
+ */
+export function townPoint(tiles, { p, q, tile }) {
+  const hex = Number.isInteger(tile) ? tileHex(p, q, tile) : null;
+  const castle = hex ? project(hex.q, hex.r) : null;
+  const villages = (tiles ?? []).filter(t => t && !t.cloud && t.site !== undefined && t.state === 1 && (t.lv === undefined || t.lv >= 2));
+  const home = villages.filter(t => t.p === p && t.pq === q);
+  const pool = home.length ? home : villages;
+  if (!castle) return pool[0] ? { x: pool[0].x, y: pool[0].y } : null;
+  let best = null, bd = Infinity;
+  for (const t of pool) {
+    const d = Math.hypot((t.x ?? 0) - castle.x, (t.y ?? 0) - castle.y);
+    if (d < bd) { bd = d; best = t; }
+  }
+  // A village of another province only stands in when it is close; otherwise the castle tile is all we have.
+  if (!home.length && !(bd < 480)) return { x: castle.x, y: castle.y };
+  if (!best) return { x: castle.x, y: castle.y };
+  // The sprite rises above the tile. Aim a little above the foot so the roofs, not the ground, sit in the middle.
+  return { x: best.x, y: best.y - 26 };
+}
+
+/**
+ * One picture of the live map, framed on the castle's town, without leaving the camera there.
  * Returns `{canvas, x, y, zoom}`: world point (x, y) is the centre, `zoom` is output px per world px.
- * Null when the map has not drawn. One extra draw, then the player's view is put back, both before paint.
+ * Null when the map has not drawn. The player's view is put back before the browser paints.
  */
 export function captureKeepStill(map, { p, q, tile }, { width = CLIP_W, height = CLIP_H } = {}) {
   if (!map?.draw || !map.cam) return Promise.resolve(null);
   const hex = tileHex(p, q, tile);
   if (!hex) return Promise.resolve(null);
-  const world = project(hex.q, hex.r);
   const saved = { ...map.cam.view };
   const moved = map.cam.userMoved;
   const raf = globalThis.requestAnimationFrame ?? (fn => Promise.resolve().then(() => fn(0)));
   return new Promise(resolve => {
     raf(() => {
       try {
-        map.flyTo({ p, q, tile, zoom: Math.max(map.cam.view.zoom, 1.35) }, 0, { auto: true, exact: true });
+        const castle = project(hex.q, hex.r);
+        map.flyTo({ x: castle.x, y: castle.y, zoom: CLIP_CAM_ZOOM }, 0, { auto: true, exact: true });
         map.draw();
-        const still = cropKeep(map, world.x, world.y, width, height);
+        const at = townPoint(map.art?.tiles, { p, q, tile }) ?? castle;
+        map.flyTo({ x: at.x, y: at.y, zoom: CLIP_CAM_ZOOM }, 0, { auto: true, exact: true });
+        map.draw();
+        const still = cropKeep(map, at.x, at.y, width, height);
         map.setView(saved, { auto: true, ms: 0 });
         map.cam.userMoved = moved;
         map.draw();
@@ -528,14 +584,14 @@ function cropKeep(map, wx, wy, width, height) {
   const ratio = map.groundRatio?.() ?? map.dpr?.() ?? 1;
   const cx = ((wx - v.x) * v.zoom + sz.width / 2) * ratio;
   const cy = ((wy - v.y) * v.zoom + sz.height / 2) * ratio;
+  // Tighten past the camera's own limit so the town fills the frame. The pixels are still the map's.
+  const rw = Math.max(32, Math.min(src.width || width, CLIP_WORLD_W * v.zoom * ratio));
+  const rh = rw * height / width;
   const out = map.canvas.ownerDocument.createElement('canvas');
   out.width = width;
   out.height = height;
   const g = out.getContext('2d');
-  const maxW = src.width || width, maxH = src.height || height;
-  let rw = Math.min(width, maxW), rh = Math.min(height, maxH);
-  if (rw / rh > width / height) rw = rh * width / height;
-  else rh = rw * height / width;
+  g.imageSmoothingEnabled = true;
   g.drawImage(src, cx - rw / 2, cy - rh / 2, rw, rh, 0, 0, width, height);
   const zoom = (width / rw) * v.zoom * ratio;
   return { canvas: out, x: wx, y: wy, zoom, width, height };
@@ -759,7 +815,9 @@ async function recordJob(job) {
     film.width = CLIP_W;
     film.height = CLIP_H;
     const ctx = film.getContext('2d', { alpha: false });
-    const view = { x: still.x, y: still.y, zoom: still.zoom, width: CLIP_W, height: CLIP_H };
+    const fightHex = scene ? tileHex(scene.p, scene.q, scene.tiles.find(t => t.idx === job.moment.tile)?.idx ?? scene.tiles[0].idx) : null;
+    const fight = fightHex ? project(fightHex.q, fightHex.r) : null;
+    const view = { x: still.x, y: still.y, zoom: still.zoom, width: CLIP_W, height: CLIP_H, fight };
     const paint = i => paintClipFrame(ctx, { index: i, still: still.canvas, scene, play, from: job.moment.from, to: job.moment.to, view });
     const blob = await encodeClip(film, paint);
     job.blob = blob;

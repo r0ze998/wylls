@@ -126,7 +126,8 @@ can encode). On a phone that can share a file, the button uses the Web Share API
 and a one-line post. Otherwise it downloads the MP4 and opens an X post with the text only — an
 X intent cannot attach the video, and the button says to attach the downloaded file.
 
-The sentence is `SHARE_TEXT` in `src/castleclip.mjs`.
+The sentence is `SHARE_TEXT` in `src/castleclip.mjs` (a take, or a loss, without naming one nation twice).
+The picture is framed on that province's town, close enough that the pennant's colour is the thing you see.
 
 ## GitHub Pages (https://r0ze998.github.io/wylls/)
 

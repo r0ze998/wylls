@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {
   CLIP_AFTER, CLIP_BATTLE, CLIP_BEFORE, CLIP_FPS, CLIP_H, CLIP_SECONDS, CLIP_W, MARK_AT, NATION_EN, SHARE_TEXT, SHARE_URL,
   annexBToAvcc, avcDecoderConfig, castleLabel, clashBells, frameAt, frameCount, isAnnexB, isCastleClip, momentFromAlert,
-  muxAvc, shareKind, shareText,
+  muxAvc, shareKind, shareText, townPoint,
 } from '../demo/src/castleclip.mjs';
 
 const alert = (over) => ({
@@ -37,17 +37,39 @@ test('ten seconds at 720p30: previous flag, the battle, the new flag, mark on th
   assert.ok(frameAt(frameCount() - 1).t < CLIP_SECONDS);
 });
 
-test('the post is one factual sentence: castle, rival, link, no hashtag', () => {
-  assert.equal(SHARE_TEXT, '{taker} took {castle} from {from}. {url}');
-  assert.equal((SHARE_TEXT.match(/#/g) ?? []).length, 0);
-  assert.ok(!SHARE_TEXT.includes('?'));
-  const took = shareText({ to: 0, from: 1, castle: 3 });
-  assert.equal(took, `Aster took Dunmar's castle from Borealis. ${SHARE_URL}`);
-  const lost = shareText({ to: 2, from: 0, castle: 0 });
-  assert.equal(lost, `Cinder took Aster's castle from Aster. ${SHARE_URL}`);
-  assert.equal(shareText({ to: 4, from: null, castle: 5 }), `Ember took Fjordal's castle from nobody. ${SHARE_URL}`);
+test('the post names the castle once: took X from Y, or lost X to Y', () => {
+  for (const line of Object.values(SHARE_TEXT)) {
+    assert.equal((line.match(/#/g) ?? []).length, 0);
+    assert.ok(!line.includes('?'));
+  }
+  // A third nation held it: both names stay.
+  assert.equal(shareText({ kind: 'captured', to: 0, from: 2, castle: 3 }), `Aster took Dunmar's castle from Cinder. ${SHARE_URL}`);
+  // The nation the castle is named for still held it: do not say that nation twice.
+  assert.equal(shareText({ kind: 'captured', to: 0, from: 1, castle: 1 }), `Aster took Borealis's castle. ${SHARE_URL}`);
+  assert.equal(shareText({ kind: 'captured', to: 4, from: null, castle: 5 }), `Ember took Fjordal's castle. ${SHARE_URL}`);
+  // The player took their own castle back.
+  assert.equal(shareText({ kind: 'retaken', to: 0, from: 1, castle: 0 }), `Aster took its castle from Borealis. ${SHARE_URL}`);
+  // The player lost their own castle, and a castle of another nation they held.
+  assert.equal(shareText({ kind: 'lostOwn', to: 1, from: 0, castle: 0 }), `Aster lost its castle to Borealis. ${SHARE_URL}`);
+  assert.equal(shareText({ kind: 'lost', to: 2, from: 0, castle: 1 }), `Aster lost Borealis's castle to Cinder. ${SHARE_URL}`);
+  for (const line of [
+    shareText({ kind: 'captured', to: 1, from: 0, castle: 0 }),
+    shareText({ kind: 'lostOwn', to: 1, from: 0, castle: 0 }),
+    shareText({ kind: 'retaken', to: 0, from: 1, castle: 0 }),
+  ]) assert.equal(line.split('Aster').length, 2, line);
   assert.equal(castleLabel(0), "Aster's castle");
   assert.deepEqual(NATION_EN, ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal']);
+});
+
+test('the frame aims at the province town, not the open castle tile', () => {
+  const tiles = [
+    { x: 0, y: 0, p: 1, pq: 0, site: 0, state: 1, cloud: true, lv: 0 },
+    { x: 80, y: 40, p: 1, pq: 0, site: 1, state: 1, cloud: false, lv: 3 },
+    { x: 400, y: 400, p: 2, pq: 0, site: 0, state: 1, cloud: false, lv: 3 },
+  ];
+  const at = townPoint(tiles, { p: 1, q: 0, tile: 4 });
+  assert.equal(at.x, 80);
+  assert.ok(at.y < 40, 'the aim sits above the tile so the roofs are in the picture');
 });
 
 test('only a castle the player took or lost becomes a clip', () => {
