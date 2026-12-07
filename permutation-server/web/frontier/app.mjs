@@ -122,6 +122,7 @@ import { audio as fxAudio } from './fx/audio.mjs';
 import { speakerOn, speakerPress } from './fx/speaker.mjs';
 import { emit as fxEmit } from './fx/bus.mjs';
 import { tollBanner } from './fx/stage.mjs';
+import { recordMarks } from './fx/aftermath.mjs';
 import * as keephand from './hud/keephand.mjs';
 import * as provstrip from './hud/provstrip.mjs';
 import './fx/sheetfx.mjs';   // [uxs-art] the handover pack's sprite-sheet effects: they hang themselves on the effects bus (conquest seasons only)
@@ -3426,6 +3427,8 @@ function tickFeed() {
   // the toll's banner and beside its own mark, the first time a real turn was seen.
   const speed = BATTLE_SPEEDS[FS.ui?.battleFx ?? 'normal'] || 0;
   if (fresh.length) fxEmit('feed', { turn: snap.bell, fresh: fresh.map(x => ({ ...x, tile: feedTile(x), faction: FS.citizen?.faction ?? null, ...(x.battle && speed > 0 ? { scene: PHASE.end / speed, focus: !!FS.ui?.autoPan } : {}) })) });
+  // (WYL-16, verify-pr576b F2) a battle no scene will be staged for still leaves its aftermath, read from its record
+  for (const c of recordMarks(fresh, speed)) layAftermath(c.p, c.q, c.bell);
   items = [...items, ...protoNews()];
   if (!items.length) return;
   FS.feed = feed.pushFeed(FS.feed ?? [], items);
@@ -3439,13 +3442,13 @@ function tickFeed() {
  */
 async function clashTold(x) {
   const { p, q, bell } = x.battle;
-  let item = { ...x };
+  let item = { ...x }, scene = null;
   try {
     const r = await heraldRef?.clash(p, q, bell).catch(() => null);
     let before = null;
     try { before = r?.report?.province_before_b64 ? decodeAccount('Province', fromBase64(r.report.province_before_b64)) : null; } catch { before = null; }
     const after = FS.provinces.get(`${p},${q}`)?.province ?? null;
-    const scene = r?.ok && r.inputs ? battleScene({ p, q, bell, inputs: r.inputs, before, after: after && after.resolvedNext > bell ? after : null }) : null;
+    scene = r?.ok && r.inputs ? battleScene({ p, q, bell, inputs: r.inputs, before, after: after && after.resolvedNext > bell ? after : null }) : null;
     const mine = id => { try { const h = hostParts(id); return !!h && (FS.holdings ?? []).some(o => o.p === h.p && o.q === h.q && o.site === h.site); } catch { return false; } };
     const sides = t => [...(t.attackers ?? []), ...(t.defenders ?? [])];
     const tile = scene ? scene.tiles.find(t => sides(t).some(s0 => mine(s0.id))) ?? null : null;
@@ -3468,6 +3471,9 @@ async function clashTold(x) {
     }
   } catch (e) { console.error('frontier feed:', e); }
   const speed = BATTLE_SPEEDS[FS.ui?.battleFx ?? 'normal'] || 0;
+  // (WYL-16, verify-pr576b F2) a battle that is not staged — clash scenes only on request, or a battle among others,
+  // never staged here — leaves its aftermath from the report just read
+  if (scene && (!(speed > 0) || item.quiet)) fxEmit('aftermath', { scene, world: momentWorld(), turn: tollBell });
   if (!item.quiet) fxEmit('feed', { turn: FS.nowBell ?? item.bell, fresh: [{ ...item, tile: feedTile(item), faction: FS.citizen?.faction ?? null, ...(speed > 0 ? { scene: PHASE.end / speed, focus: !!FS.ui?.autoPan } : {}) }] });
   FS.feed = feed.pushFeed(FS.feed ?? [], [item]);
   invalidate('panel');
@@ -3913,6 +3919,23 @@ export async function playBattle(p, q, bell, { focus = false, auto = false, stil
   // staged by the effects layer (fx/battle.mjs): the dimmed map, the scene on its own canvas, the title
   fxEmit('battle', { play, focus, zoom: focus ? 2.1 : null, viewerFaction: FS.citizen?.faction ?? null, lossText: n => L`−${fmtNum(n)} 兵`, numText: n => fmtNum(n) });
   mapRef?.invalidate();
+  return true;
+}
+/**
+ * (WYL-16, verify-pr576b F2, owner Q-VPR576-1 a) Lay a clash's aftermath from its record, without staging a scene:
+ * the same scene playBattle builds, reported to fx/aftermath.mjs with the page's turn (its age counts from it).
+ */
+async function layAftermath(p, q, bell) {
+  if (!heraldRef || ![p, q, bell].every(Number.isInteger)) return false;
+  const world = momentWorld(), source = heraldRef;
+  const r = await source.clash(p, q, bell).catch(() => null);
+  if (momentWorld() !== world || heraldRef !== source || !r?.ok || !r.inputs) return false;
+  let before = null;
+  try { before = r.report?.province_before_b64 ? decodeAccount('Province', fromBase64(r.report.province_before_b64)) : null; } catch { before = null; }
+  const after = FS.provinces.get(`${p},${q}`)?.province ?? null;
+  const scene = battleScene({ p, q, bell, inputs: r.inputs, before, after: after && after.resolvedNext > bell ? after : null });
+  if (!scene) return false;
+  fxEmit('aftermath', { scene, world, turn: tollBell });
   return true;
 }
 /** A clash that resolved in a province the page has loaded plays once, when it is new. */

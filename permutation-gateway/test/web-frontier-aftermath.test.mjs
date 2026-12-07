@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createClock } from '../../permutation-server/web/frontier/fx/clock.mjs';
 import { createBus } from '../../permutation-server/web/frontier/fx/bus.mjs';
 import { createEngine } from '../../permutation-server/web/frontier/fx/engine.mjs';
-import { setShakeSource, shakeOn } from '../../permutation-server/web/frontier/fx/motion.mjs';
+import { setShakeSource, shakeOn, shakeWanted, resolveShake, SHAKE_LEVELS } from '../../permutation-server/web/frontier/fx/motion.mjs';
 import * as A from '../../permutation-server/web/frontier/fx/aftermath.mjs';
 import { SAMPLES } from '../../permutation-server/web/frontier/fx/demo.mjs';
 import { loadUi, saveUi, DEFAULTS } from '../../permutation-server/web/frontier/fui.mjs';
@@ -296,4 +296,76 @@ test('the demo sample takes the page turn: the next toll ages it one turn instea
   assert.deepEqual(ages(), [0, 0, 1, 2, 3, 4, 5]);
   book.bell(121);
   assert.deepEqual(ages(), [1, 1, 2, 3, 4, 5]);
+});
+
+// verify-pr576b F2 / owner Q-VPR576-1 (a): with Settings "Clash scenes: only on request" the page stages no scene of the
+// viewer's own battles (the feed item has no `scene`, playBattle is never called), and the marks must still be laid —
+// from the clash record (app.mjs tickFeed → recordMarks → layAftermath; clashTold for a battle in the viewer's province).
+test('clash scenes off: the turn\'s battles still lay their marks from the record (not from the staged scene)', () => {
+  assert.equal(typeof A.recordMarks, 'function', 'the feed path has its own way to the marks');
+  const fresh = [
+    { id: 'm:1', kind: 'battle', battle: { p: 1, q: 0, bell: 49 } },
+    { id: 'm:2', kind: 'battle', battle: { p: 1, q: 0, bell: 49 } },   // two marches into one clash: one record
+    { id: 'm:3', kind: 'arrival' },
+    { id: 'm:4', kind: 'battle', battle: { p: 2, q: -1, bell: 49 } },
+  ];
+  assert.deepEqual(A.recordMarks(fresh, 0), [{ p: 1, q: 0, bell: 49 }, { p: 2, q: -1, bell: 49 }], 'scenes off: every battle, once');
+  assert.deepEqual(A.recordMarks(fresh, 1), [], 'scenes on: each is staged and lays its marks when it plays');
+  assert.deepEqual(A.recordMarks(fresh, 2.5), []);
+  assert.deepEqual(A.recordMarks(null, 0), []);
+  const app = readFileSync(`${WEB}app.mjs`, 'utf8');
+  // tickFeed: after the feed is reported, the clashes no scene will be staged for are laid from their records
+  const tick = app.slice(app.indexOf('function tickFeed()'), app.indexOf('async function clashTold('));
+  assert.match(tick, /const speed = BATTLE_SPEEDS\[FS\.ui\?\.battleFx \?\? 'normal'\] \|\| 0;/);
+  assert.match(tick, /for \(const c of recordMarks\(fresh, speed\)\) layAftermath\(c\.p, c\.q, c\.bell\);/);
+  // clashTold: the scene read for the line is reported when it is not staged (scenes off, or a battle among others)
+  const told = app.slice(app.indexOf('async function clashTold('), app.indexOf('function feedTile('));
+  assert.match(told, /if \(scene && \(!\(speed > 0\) \|\| item\.quiet\)\) fxEmit\('aftermath', \{ scene, world: momentWorld\(\), turn: tollBell \}\);/);
+  // layAftermath: the record, not the scene setting — it reads no battleFx and stages nothing
+  const lay = app.slice(app.indexOf('async function layAftermath('), app.indexOf('function autoBattles('));
+  assert.match(lay, /source\.clash\(p, q, bell\)/);
+  assert.match(lay, /fxEmit\('aftermath', \{ scene, world, turn: tollBell \}\);/);
+  assert.ok(!/battleFx|fxEmit\('battle'/.test(lay), 'no scene setting and no staged scene on this path');
+});
+
+test('clash scenes off, end to end on the bus: a record-laid mark is fresh at once and lasts 6 turns', () => {
+  const { c: clock } = handClock();
+  const bus = createBus();
+  const fx = createEngine({ clock, motion: () => 'reduced', bus });
+  const { book } = A.installAftermath(fx, { bus });
+  fx.mount({ map: { view: { x: at.x, y: at.y, zoom: 1.4 }, size: () => ({ width: 1440, height: 900 }), invalidate() {} }, canvas: null });
+  bus.emit('turn:known', { turn: 50 });
+  bus.emit('bell', { turn: 51 });
+  // what layAftermath sends (no `battle` event follows: nothing is staged)
+  for (const c of A.recordMarks([{ kind: 'battle', battle: { p: P, q: Q, bell: 49 } }], 0)) bus.emit('aftermath', { scene: { ...sceneOf(), p: c.p, q: c.q, bell: c.bell }, world: 'w', turn: 51 });
+  const painted = () => fx.paintGround(recCtx(), { zoom: 1.4, tiles }) + fx.paintOver(recCtx(), { zoom: 1.4, tiles });
+  assert.equal(painted(), 2, 'drawn at once on the turn it is heard of');
+  assert.equal(book.at(`${P},${Q},${IDX}`).shown, 51);
+  bus.emit('bell', { turn: 56 });
+  assert.equal(painted(), 1, 'age 5: the scorch only');
+  bus.emit('bell', { turn: 57 });
+  assert.equal(painted(), 0, 'gone after 6 turns');
+});
+
+// One screen-shake switch for #575 / #576 / #577: fx/motion.mjs carries the union of their APIs, so every one of their
+// engine call shapes gives the same answer and the PR landing second only drops its own copy of the block.
+test('one shake switch: the union API answers #575\'s, #576\'s and #577\'s call shapes alike', () => {
+  assert.deepEqual(SHAKE_LEVELS, ['on', 'off']);
+  let sw = null;
+  setShakeSource(() => sw);
+  try {
+    for (const [v, want] of [[null, true], ['on', true], ['off', false], [false, false]]) {
+      sw = v;
+      assert.equal(shakeWanted(), want, `#575 shakeWanted() for ${v}`);
+      for (const level of ['full', 'reduced', 'off']) {
+        const ok = level === 'full' && want;
+        assert.equal(shakeOn(level), ok, `#576 shakeOn('${level}') for ${v}`);
+        assert.equal(level === 'full' && shakeOn(level), ok, `#577 motion() === 'full' && shakeOn() for ${v}`);
+        assert.equal(resolveShake(level, v), ok, `resolveShake('${level}', ${v})`);
+      }
+    }
+  } finally { setShakeSource(null); }
+  const store = new Map(), storage = { get: k => store.get(k) ?? null, set: (k, v) => store.set(k, v) };
+  store.set('k', JSON.stringify({ v: 1, shake: false }));
+  assert.equal(loadUi(storage, 'k').shake, 'off', '#577\'s first stored form (false) reads as off');
 });

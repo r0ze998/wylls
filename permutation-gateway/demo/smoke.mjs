@@ -4,7 +4,7 @@
 //
 //   node smoke.mjs [--dir dist] [--port 0] [--prefix /play/] [--lang en|ja] [--shots DIR] [--loop] [--headed]
 //                  [--origin https://r0ze998.github.io --prefix /wylls/ --path frontier/index.html] [--mobile] [--act]
-//                  [--pre-join] [--camps [--reload]] [--cpu-throttle N]
+//                  [--pre-join] [--camps [--reload] [--battle-fx off]] [--cpu-throttle N]
 //
 // --origin: no server; the browser fetches dist/ AT THAT ORIGIN (Playwright routes it, a missing path gets dist/404.html
 // as GitHub Pages answers): the page runs on the real host name, not a loopback one, in a secure context. Every other
@@ -61,7 +61,7 @@ const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, port: { type: 'string', default: '0' }, prefix: { type: 'string', default: '/play/' },
   lang: { type: 'string', default: 'en' }, shots: { type: 'string' }, loop: { type: 'boolean', default: false }, claim: { type: 'boolean', default: false }, headed: { type: 'boolean', default: false },
   origin: { type: 'string' }, path: { type: 'string', default: '' }, mobile: { type: 'boolean', default: false }, act: { type: 'boolean', default: false }, 'pre-join': { type: 'boolean', default: false },
-  camps: { type: 'boolean', default: false }, reload: { type: 'boolean', default: false },
+  camps: { type: 'boolean', default: false }, reload: { type: 'boolean', default: false }, 'battle-fx': { type: 'string', default: '' },
   width: { type: 'string', default: '1440' }, height: { type: 'string', default: '900' }, budget: { type: 'string', default: '10000' }, nation: { type: 'string', default: '1' },
   'cpu-throttle': { type: 'string', default: '' },
 } });
@@ -458,6 +458,18 @@ async function campsPlay(result) {
   const markers = await page.locator('.demo-camp').count();
   check(marker !== null && marker.trim() === String(near.troops), `a tent marker with its defenders (${marker?.trim()}) stands over the camp (${markers} markers on screen)`);
   await shot(page, 'c1-camp-marker');
+  if (opt['battle-fx']) {
+    // (--battle-fx off: Settings "Clash scenes" pressed like a player — the battle is then not staged by itself, and its
+    // aftermath must still be laid from the record: verify-pr576b F2)
+    const btn = `[data-act="battle-fx"][data-v="${opt['battle-fx']}"]`;
+    for (let i = 0; i < 8 && !(await page.locator(btn).count()); i++) { await page.evaluate(() => { const S = globalThis.__wyllsDemo?.modules?.['fstate.mjs']; if (S) { S.FS.tab = 'more'; S.invalidate('panel', 'tabs'); } }); await sleep(800); }
+    await page.locator(btn).first().scrollIntoViewIfNeeded().catch(() => {});
+    await press(btn, { timeout: 4_000 });
+    const set = await page.evaluate(() => globalThis.__wyllsDemo?.modules?.['fstate.mjs']?.FS.ui?.battleFx ?? null);
+    check(set === opt['battle-fx'], `Settings "Clash scenes" set to ${opt['battle-fx']} (${set})`);
+    await press('[data-act="drawer-close"]', { timeout: 1_500 });
+    await tileAt(near);
+  }
   await muster(0, 500);
   let host = null;
   for (let i = 0; i < 400 && !host; i++) { const m = (await summary()).me; host = m.hosts.find(h => h.unit === 0 && h.state === 1 && h.troops === 500) ?? null; if (!host) await sleep(250); }

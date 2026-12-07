@@ -114,6 +114,26 @@ export function marksFromScene(scene) {
 }
 
 /**
+ * The clashes of this turn's results (hud/feed.mjs items with `battle: {p, q, bell}`) whose marks the page lays from
+ * the clash record itself (app.mjs layAftermath), because no scene of them will be staged: all of them when clash
+ * scenes are not played by themselves (`speed` 0: Settings "Clash scenes: only on request"). With a speed, each is
+ * staged in the turn's order and lays its marks when it plays (app.mjs playBattle). verify-pr576b F2, owner
+ * Q-VPR576-1 (a): the marks follow the record, not the scene setting. Pure; one entry per clash.
+ */
+export function recordMarks(fresh, speed) {
+  if (speed > 0) return [];
+  const seen = new Set(), out = [];
+  for (const x of fresh ?? []) {
+    const b = x?.battle;
+    if (!b || ![b.p, b.q, b.bell].every(Number.isInteger)) continue;
+    const k = `${b.p},${b.q},${b.bell}`;
+    if (seen.has(k)) continue;
+    seen.add(k); out.push({ p: b.p, q: b.q, bell: b.bell });
+  }
+  return out;
+}
+
+/**
  * The marks on the map: `add(scene, {from, world, turn})` (`turn`: the page's turn now — a mark's age counts from it), `list()`, `at(key)`, `now()` (the turn), `bell(n)`, `clear()`.
  * A new battle on a tile with a mark replaces it and deepens its scorch (up to MAX_DEPTH). `from`: the effects-clock
  * second the marks may show (the end of the staged battle). Marks past their turns, or from a later turn than the

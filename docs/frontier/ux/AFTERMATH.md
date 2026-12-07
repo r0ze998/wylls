@@ -6,7 +6,10 @@ Code: `permutation-server/web/frontier/fx/aftermath.mjs` (installed by `fx/stage
 
 ## What is drawn, and from what
 
-Every mark is read from the scene the page already builds from the clash record (`people/battle.mjs battleScene`). The page reports each scene it builds (`app.mjs playBattle` → bus `aftermath {scene, world, turn}`, also when the scene itself is not staged — off screen, or "Clash scenes: only on request", which still builds the scene for its marks), and a staged scene again (`battle {play}`: its marks appear when its 7 s phase has played). `turn` is the page's own turn; the page also sends `turn:known {turn}` once, at its first turn before any toll, so the marks' age is right after a reload.
+Every mark is read from the scene the page already builds from the clash record (`people/battle.mjs battleScene`). The marks follow the clash record, not the scene setting (owner Q-VPR576-1 a). Every way the page reads a clash reports its scene on the bus as `aftermath {scene, world, turn}`:
+- `app.mjs playBattle`, for a scene it stages, and also for one it does not stage because it is off screen. A staged scene is reported again as `battle {play}`, and its marks appear when its 7 s phase has played.
+- `tickFeed` → `recordMarks` → `layAftermath`, for the viewer's own battles of the turn when "Clash scenes: only on request" is set. The page then stages no scene and never calls `playBattle`, so `layAftermath` reads the clash record and builds the same scene for the marks alone (verify-pr576b F2).
+- `clashTold`, for a battle in the viewer's province: its report is read for the notice line, and the scene is reported when it is not staged (scenes off, or a battle among other nations). `turn` is the page's own turn; the page also sends `turn:known {turn}` once, at its first turn before any toll, so the marks' age is right after a reload.
 
 | Mark | When | Layer | Lasts (turns of age) |
 |---|---|---|---|
@@ -56,4 +59,5 @@ Headless Chromium 1208 with the GPU (Metal) on the owner's Mac, `devicePixelRati
 ## Open
 
 * A real **damaged castle sprite** (a ruined variant of the village and keep art) needs new art in the pack; until then the damage is an overlay (soot, fallen stones, smoke) on the existing building. Question for r0ze in the run report.
+* The screen-shake switch was added by #575, #576 and #577 alike. `fx/motion.mjs` here holds the union of the three APIs (`SHAKE_LEVELS`, `setShakeSource`, `resolveShake`, `shakeWanted`, `shakeOn`), so the PR that lands second deletes its own copy of that block and keeps its call sites. The settings row, its handler, `fui.mjs` `shake` ('on' / 'off'; `false` reads as off) and the `startFx` wiring are the same in all three.
 * The marks live in the page's memory: a reload shows none until the next battle (owner A-2 a, 2026-12-07 22:40: no reload persistence). Overlay only, no damaged sprites (A-1 a); effects "off" hides the marks (A-4 a).

@@ -48,18 +48,27 @@ export function motion() {
 }
 
 /**
- * Screen shake on or off (WYL-16): the player's own switch under settings (fui.mjs `shake`), apart from the motion
- * level: some players want the particles and travel but not a moving screen. Shake also needs full motion.
+ * Screen shake on or off (WYL-16): the player's own switch under settings (fui.mjs `shake`, stored 'on' | 'off'), apart
+ * from the motion level: some players want the particles and travel but not a moving screen. Shake also needs full
+ * motion. ONE switch for the three WYL-16 PRs (#575 units, #576 aftermath, #577 playback each added it): this block
+ * is the union of their APIs — `SHAKE_LEVELS`, `setShakeSource`, `resolveShake`, `shakeWanted` (#575's engine) and
+ * `shakeOn` (full motion and the switch; #576's `shakeOn(level)`, #577's `motion() === 'full' && shakeOn()` give the
+ * same answer) — so the PR that lands second deletes its own copy of this block and keeps its call sites.
  */
+export const SHAKE_LEVELS = Object.freeze(['on', 'off']);
 let shakeSource = () => null;
-/** Where the player's shake switch is read from (`() => 'on' | 'off' | null`); the app wires FS.ui.shake. */
+/** Where the player's shake switch is read from (`() => 'on' | 'off' | null`, null = on); the app wires FS.ui.shake. */
 export function setShakeSource(fn) { shakeSource = typeof fn === 'function' ? fn : () => fn; }
-/** Whether the world may shake now: full motion and the switch not off. */
-export function shakeOn(level = motion()) {
+/** Pure: whether the world may shake for a motion level and a shake setting (false, as an old stored value, is off). */
+export const resolveShake = (level, pref) => level === 'full' && pref !== 'off' && pref !== false;
+/** Whether the player lets the world shake (their switch alone; the motion level is checked apart). */
+export function shakeWanted() {
   let v = null;
   try { v = shakeSource(); } catch { v = null; }
-  return level === 'full' && v !== 'off';
+  return v !== 'off' && v !== false;
 }
+/** Whether the world may shake now: full motion and the switch not off. */
+export function shakeOn(level = motion()) { return resolveShake(level, shakeWanted() ? 'on' : 'off'); }
 
 /** True when things may travel, scatter and shake. */
 export const fullMotion = () => motion() === 'full';
