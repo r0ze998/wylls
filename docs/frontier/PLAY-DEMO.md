@@ -648,6 +648,12 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
   world's own pick (`screens/liveworld.mjs` diploCounter, what the council then spends; at most 2, 20 favour each) and
   is "can", never taken off the count: the votes can still move before the council, and you can answer it with votes
   of your own or one more nation.
+  On a phone held sideways (the sheet layout — 667x375, 667x360, 740x360 — where the race line has two lines) the
+  council is said in short words that always keep the turns left: "You: council 1/2 · votes 2/3 (Fjordal −2) · next turn
+  123 (in 10)" (Japanese 「あなた：会議 1/2・票2/3（フィヨルダル反対2）・次 t123（あと10）」; this turn "(this turn)", a council
+  being counted "· turn 122 counting"); upright and the goal card's council part keep the long words (owner Q-LP69-1 (a),
+  fix-lp69; loop-play69 saw the long Japanese line need three lines, its 「（あと10ターン）」 cut; the English one was cut
+  too with CI's Linux fonts).
 - **The other nations.** **Aster favours diplomacy** (`screens/demowin.mjs`): from **50 turns** after the start
   (Q-FDIP-1 (c)) it sends aid every 5 turns, to the nation that likes it least first, and at each council where at
   least one nation votes for it, it buys as many votes for itself as its favour pays (at most 2). Your castle rival
@@ -765,6 +771,9 @@ province with a village of your nation. Every tile costs food upkeep from your f
 hour for each tile, plus 0.48 for each province beyond 3 from your first village. One turn is 10 game minutes. If the upkeep
 cannot be paid you cannot claim more. 24 turns later your farthest tiles start being let go, one a turn. The village
 card's land lines and the logistics horizon follow every claim. Only castle tiles change hands by battle.
+In this demo (buildings on tiles, §5a) the claim in your first village's province takes the free tile **nearest to your
+first village** outside the village's own land (ties: the lowest tile number), so each claim adds building land (owner
+r0ze Q-LP66-2 (a)); the claim's cost preview names the tile.
 
 ## 5a. Buildings on tiles (bld-impl-1, bld-impl-2)
 
@@ -776,6 +785,17 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   Tap or click a lit tile, or a row of the list, to build there. With the keyboard the arrows step from tile to tile
   (starting on the best one) and Enter builds; a screen reader hears each tile ("Tile 1 of 3: Grassland, north-east of
   the village. Farm here: Food +15/h. Best tile"). **Escape** (or **Cancel**) builds nothing and gives the build card back.
+  On a phone (upright or sideways) the list is one row of tile chips beside **Cancel**, and the map frames the lit tiles
+  between the notices and the goal card above and that row (owner Q-LP66-4 (a)).
+- **Each building's row on the village card** says where its next copy would go: "Best tile: Grassland +15/h", or
+  **"No free tile"** in red. Its Build button stays: pressed then, it says why in a notice ("That did not work. Building
+  has not started. No free tile left for Library. …", as the quick button does), and "While you wait" stops offering
+  that building (owner Q-LP66-1 (a)).
+- **Which tile is "best"**: the most it makes there; on a tie, a tile where that building already stands (a stack);
+  then the tile whose loss costs the other buildings least (for each other building with a bonus there: its bonus there
+  minus its best bonus on any other tile; so a Quarry takes a spare Grassland before the village's only Forest); then
+  the nearest. When the best tile makes the same as the next one and won only by being nearer, it says so:
+  **"Best: nearest"** ("Best tile (nearest): Grassland +15/h"; owner Q-LP66-3 (a), Q-FLP66B-1 (a)).
 - **Where:** the village's own tile (one kind of building there too, owner r0ze Q-BLD-I4 (c); it shows as an addition
   to the village picture), your village's land (the tiles within its worked radius: 1 for a hamlet, 2 for a town and city,
   3 for a stronghold) and your own claimed tiles (§5) within 3 of the village. Not on water, another village's site, a
@@ -953,9 +973,9 @@ Code: `permutation-server/web/frontier/app.mjs:5134`–`5138` (the keys), `hud/m
 `app.mjs:3885` (the number in the tooltip), `app.mjs:5114`–`5133` (Escape), `app.mjs:3194`–`3199` (the speaker's name),
 `app.mjs:4243` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3469`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:810` (`syncMotionClass`) and `frontier.css:878`,
-`permutation-gateway/demo/src/goalhud.mjs:2421`–`2496` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2541` (`revealInCard`), `goalhud.mjs:2583` (`resultClosedFocus`), `goalhud.mjs:2589` (`resultKeys`),
-`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:211` (`uprightFence`),
+`permutation-gateway/demo/src/goalhud.mjs:2437`–`2512` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2557` (`revealInCard`), `goalhud.mjs:2599` (`resultClosedFocus`), `goalhud.mjs:2605` (`resultKeys`),
+`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:214` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:944`–`953` (the drawer
 write that calls them).
 
