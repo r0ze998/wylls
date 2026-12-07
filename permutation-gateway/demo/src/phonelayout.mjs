@@ -154,6 +154,9 @@ body.dpl-sideways-ok #demo-goal .dg-race{padding:1px 8px;font-size:11px;line-hei
    never above the top row's controls: sideTop's floor) */
 @media ${SIDE_SHEET}{
 body.dpl-sideways-ok #demo-goal .dg-race{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+/* (fix-lp69, owner Q-LP69-1 (a), r0ze 2026-12-06 22:05; loop-play69 BREAK-1: a council race line needed three lines and its
+   turns left were cut) here the race line says the council in short words — goalhud.mjs raceHtml's .dg-race-side */
+body.dpl-sideways-ok #demo-goal .dg-race>.dg-race-full{display:none}body.dpl-sideways-ok #demo-goal .dg-race>.dg-race-side{display:inline}
 }
 /* (fix-360h, Q-BHG-1 (a): on a 360 px high phone — 740x360 — the sheet begins at 155 px (JA 153) and a TWO-line race line
    under the 29 px header ended at 156: 1–3 px into the sheet, over its handle. Here the header is 4 px shorter — the Show
@@ -436,6 +439,13 @@ export const sheetNoticeMargin = (top, h, c, headB, foot) => {
 export const sheetNoticeCap = (top, mt, h, foot) => (h > 0 && top + mt + h > foot ? Math.max(40, Math.floor(foot - top - mt)) : 0);
 /** (fix-landscape-notice) A phone held sideways with the sheet layout (SIDE_SHEET), after "Continue sideways anyway". */
 export const sideSheet = (doc = globalThis.document) => !!globalThis.matchMedia?.(SIDE_SHEET).matches && !!doc.body?.classList.contains('dpl-sideways-ok');
+/**
+ * (fix-bi3, owner Q-VPR531-1 (a)) A building's tile is being picked on a short screen (a phone held sideways, at most 500 px
+ * high): the page's chip row (`#hand-pop[data-pick="build"]`, app.mjs renderHand) stands. The notices are held meanwhile.
+ */
+export function buildPickShort(doc = globalThis.document) {
+  return (doc.defaultView?.innerHeight ?? 900) <= 500 && !!doc.querySelector?.('#hand-pop[data-pick="build"]:not([hidden])');
+}
 export function placeNotices(card, doc = globalThis.document) {
   const st = started, feed = doc.getElementById('feed');
   if (!feed || !st) return;
@@ -449,11 +459,13 @@ export function placeNotices(card, doc = globalThis.document) {
     if (feed.style.marginTop !== v) feed.style.marginTop = v;
     capFeed(feed, cap);
     if (feed.style.zIndex) feed.style.zIndex = '';
-    card.classList.remove('dpl-cap'); holdNotices(feed, false); return; }
+    card.classList.remove('dpl-cap'); holdNotices(feed, buildPickShort(doc)); return; }
   // Q-LP37-5 (a): while a march is being composed (the order sheet is up), the notices are held — hidden, not dropped —
   // until the order is sent or put away: they lay over the goal card's castle rows ("March here"), the only way to
   // reinforce a held castle on a phone (loop-play37 BREAK-1; 375x667: the whole card). They come back as they were.
-  holdNotices(feed, !!doc.getElementById('mc-title'));
+  // (fix-bi3, owner Q-VPR531-1 (a), r0ze 2026-12-06 11:55: so they are while a building's tile is picked on a short screen —
+  //  a phone held sideways —, where the turn's notice stood over the lit tiles between the top row and the chip row)
+  holdNotices(feed, !!doc.getElementById('mc-title') || buildPickShort(doc));
   const up = card.getClientRects().length > 0 && !card.hidden && !card.classList.contains('dg-off');
   const open = up && !card.classList.contains('folded') && !(card.classList.contains('dg-short') && !card.classList.contains('dg-forced')) && !card.classList.contains('dg-auto-fold');
   const notices = feed.childElementCount > 0;
