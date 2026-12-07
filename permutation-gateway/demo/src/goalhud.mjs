@@ -2078,7 +2078,8 @@ function siteSvg(n) {
 }
 
 /** The unexplored marker: a cairn with a pennant — grey while nobody holds it, its holder's colour while one does — drawn as a
- *  standard with its tile's survey ring and the hold as an arc (path-exploration: pathexplore.mjs markerStandardSvg). */
+ *  standard with its tile's survey ring and the hold as an arc (path-exploration: pathexplore.mjs markerStandardSvg; the
+ *  launcher's canvas copy, map/goalmarker.mjs, keeps the plain mark). */
 function markerSvg(n, held = 0, hold = 0) { return markerStandardSvg(Number.isInteger(n) ? n : null, held, hold); }
 
 /**
