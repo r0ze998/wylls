@@ -11,8 +11,10 @@
 //     1 pass, 2 ally (herald.mjs), either way; a season without them has no peace —, with troops, within
 //     THREAT_REACH hex radii of the village's middle on the unflattened board; no other host is one;
 //   - the buildings going up: the viewer's own in the order of their times, the first being built and the others
-//     waiting their turn; another village's from its public BUILD record while it is not done; the viewer's own
-//     village never twice;
+//     waiting their turn; another village's from its public BUILD record while it is not done, of the nation that
+//     holds that village as the rings' overviews say (under the fog, the fog's copies); the viewer's own village
+//     never twice;
+//   - what is in sight: the survey's level of a tile, and nothing of a page with no survey or one that cannot say;
 //   - the TRAIN records of the last two turns, and whose they are;
 //   - the viewer's own hosts and marches with the board's own numbers — a marching host's kind and number from the
 //     roster —, and of a march that has arrived: whether its seal is open, the stage of its turn, the earliest turn
@@ -194,6 +196,22 @@ test('the buildings going up: the viewer\'s own in the order of their times — 
   const none = page();
   none.fs.life = new Map([['2,0,3', { build: { item: 0, doneAt: NOW + 1800, bell: TURN } }]]);
   assert.deepEqual(none.facts().builds.map(b => [b.own, b.p, b.q, b.site]), [[false, 2, 0, 3]]);
+  // whose village another's is: the nation that holds it, as the rings' overviews say — nation 0 too —; none where
+  // they say the site is not held or name no nation of the six (a number that is none: 6, 255, under 0, not whole),
+  // say nothing of its Province, or hold a record of it that cannot be read (no sites)
+  const held = page(), at = { item: 1, doneAt: NOW + 600, bell: TURN - 1 };
+  const sites = ['5,1,4', '5,1,0', '5,1,3', '5,1,2', '5,1,1', '5,1,5', '5,1,6', '6,1,0', '7,1,0'];
+  held.fs.life = new Map(sites.map(k => [k, { build: at }]));
+  held.fs.overviews.set(1, { provinces: [{ p: 5, q: 1, sites: [1, 1, 0, 1, 1, 1, 1], owners: [0, 6, 3, 255, 4, -1, 2.5] }, { p: 7, q: 1, owners: [3] }] });
+  const whose = x => x.facts().builds.map(b => [`${b.p},${b.q},${b.site}`, b.faction]);
+  assert.deepEqual(whose(held), [['5,1,4', 4], ['5,1,0', 0], ['5,1,3', null], ['5,1,2', null], ['5,1,1', null], ['5,1,5', null], ['5,1,6', null], ['6,1,0', null], ['7,1,0', null]]);
+  // under the fog of war, by the fog's copies of the rings (`whose`, the head of facts.mjs): what its view says, not
+  // the page's own; with no view yet, none
+  held.fs.localPlay = true;
+  held.fs.fog = { on: true, survey: { levelOf: () => 3 }, seen: () => true, clashSeen: () => true, overviews: new Map([[1, { provinces: [{ p: 5, q: 1, sites: [0, 0, 0, 0, 1], owners: [255, 255, 255, 255, 2] }] }]]) };
+  assert.deepEqual(whose(held), sites.map(k => [k, k === '5,1,4' ? 2 : null]));
+  delete held.fs.fog;
+  assert.deepEqual(whose(held), sites.map(k => [k, null]));
 });
 
 test('the troops trained: the TRAIN records of the last two turns, each named by its number in the log, and whether it is the viewer\'s own village\'s', () => {
@@ -415,6 +433,24 @@ test('under the fog of war: the first tile of a Province is a tile like any othe
   blind.fs.localPlay = true;
   assert.equal(blind.facts().fog, 'blind');
   assert.deepEqual(others(blind), []);
+});
+
+test('what is in sight is the survey\'s to say, tile by tile: a tile it says less of than in sight is not seen, and another nation\'s host stands only on a tile in sight — a page with no survey, or with one that cannot say, sees no tile', () => {
+  /** A page that holds Province (1, 0) with a host of nation 2 on tile 4 and one of nation 3 on tile 5, its survey as `survey` makes it: the ids of the hosts that stand, and the sight of tiles 4 and 5. */
+  const seen = survey => {
+    const x = page();
+    x.fs.provinces.set('1,0', { province: { p: 1, q: 0, sites: [], relations: 0, entries: [
+      { id: '31', state: 1, tile: 4, faction: 2, unit: 1, troops: 5000 }, { id: '32', state: 1, tile: 5, faction: 3, unit: 1, troops: 1000 },
+    ] } });
+    survey(x.model);
+    const f = x.facts();
+    return [f.standing.map(h => h.id), [4, 5].map(tile => f.sight(1, 0, tile))];
+  };
+  assert.deepEqual(seen(() => {}), [['31', '32'], [3, 3]], 'every tile in sight');
+  assert.deepEqual(seen(m => { m.survey.levelOf = (p, q, tile) => (p === 1 && q === 0 && tile === 5 ? 3 : 2); }), [['32'], [2, 3]], 'tile 5 alone in sight');
+  assert.deepEqual(seen(m => { m.survey.levelOf = () => 2; }), [[], [2, 2]], 'no tile in sight');
+  assert.deepEqual(seen(m => { delete m.survey.levelOf; }), [[], [0, 0]], 'a survey that cannot say');
+  assert.deepEqual(seen(m => { m.survey = null; }), [[], [0, 0]], 'no survey');
 });
 
 test('another nation\'s departures, as the page folds them from the public log: the host, the place it left, its nation, its size and its arrival turn — as the page hands them over, and nothing else', () => {

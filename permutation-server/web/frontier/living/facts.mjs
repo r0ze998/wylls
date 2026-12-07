@@ -25,8 +25,9 @@
 //                A REVEAL out of sight is not read: nothing says that a seal was opened somewhere. One the fog has
 //                told ONCE stays read (`toldOpen`): a seal the viewer saw opened is not sealed again when the tile it
 //                arrived on goes out of sight — the host on that tile is cut by the sight of now, as ever;
-//   whose        who holds the village a host is of (a seal's wax) from the fog's copies of the rings: what is in
-//                sight live, what was seen before as it was last seen, nothing else.
+//   whose        who holds the village a host is of (a seal's wax), and the village another's building goes up in
+//                (the colour of its badge from afar), from the fog's copies of the rings: what is in sight live,
+//                what was seen before as it was last seen, nothing else.
 //                (Whose village a host STANDS in — a garrison — is asked of a tile in sight: of the Province's own
 //                record first, as without the fog, then of the fog's copies);
 //   carts        the viewer's own; another's only where the map itself is shown that caravan (the fog's rule: both
@@ -280,7 +281,10 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
         if (!view || !survey?.levelOf || !int(p) || !int(q) || !int(tile) || tile < 0 || tile >= PROVINCE_TILES) return 0;
         return Math.min(Number(survey.levelOf(p, q, tile)) || 0, Number(view.survey.levelOf(p, q, tile)) || 0);
       }
-      return survey?.levelOf ? survey.levelOf(p, q, int(tile) ? tile : undefined) : 3;
+      // (a page with no survey that can say sees nothing of another's: no sight is nothing seen — as the cast asks it,
+      // living/actors.mjs. Until 2026-12-07 such a page saw every tile; the page always has one — app.mjs —: the
+      // independent review of unit 3d)
+      return survey?.levelOf ? survey.levelOf(p, q, int(tile) ? tile : undefined) : 0;
     } catch { return 0; }
   };
 
@@ -293,6 +297,13 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
     // (the items that wait their turn, in the order they will be built: the one that ends first is next)
     builds.filter(b => b.own && b.queued).sort((a, b) => a.doneAt - b.doneAt || a.slot - b.slot).forEach((b, i) => { b.order = i + 1; });
   }
+  // (whose village another's is: the nation that holds it, as the rings' overviews tell it — people/scene.mjs
+  // ownerFaction, as a host's wax is asked below; under the fog the fog's copies —, one of the six or none. It is the
+  // nation the near view's worker at it is drawn in — living/paint.mjs workerSpot, the map's tile's owner —, and its
+  // badge from afar is in that nation's colour: living/afar.mjs. Until 2026-12-07 it was none for every other village,
+  // and that badge was grey: the independent review of unit 3d. ownerFaction names no holder of 6 or over; one that is
+  // no whole number or is under 0 — no record has one — is none here; a record it cannot read, none)
+  const holder = (p, q, site) => { try { const f = ownerFaction(rings, p, q, site); return int(f) && f >= 0 ? f : null; } catch { return null; } };
   for (const [k, rec] of fs.life ?? []) {
     const b = rec?.build;
     if (!b || !(Number(b.doneAt) > now)) continue;
@@ -301,7 +312,7 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
     const tile = fs.provinces?.get?.(`${p},${q}`)?.province?.sites?.[site];
     // (the record has no start: the turn it was logged in began the work, to within that turn)
     const start = bellStart(genesisTs, Number(b.bell)), doneAt = Number(b.doneAt);
-    builds.push({ own: false, p, q, site, tile: int(tile) ? tile : null, slot: 0, item: b.item, what: 'build', queued: false, share: clamp01((now - start) / Math.max(60, doneAt - start)), doneAt, doneBell: bellAt(genesisTs, doneAt), bell: Number(b.bell), faction: null });
+    builds.push({ own: false, p, q, site, tile: int(tile) ? tile : null, slot: 0, item: b.item, what: 'build', queued: false, share: clamp01((now - start) / Math.max(60, doneAt - start)), doneAt, doneBell: bellAt(genesisTs, doneAt), bell: Number(b.bell), faction: holder(p, q, site) });
   }
 
   // ---- the viewer's own village: troops trained and not in a host; the TRAIN records of the last two turns
