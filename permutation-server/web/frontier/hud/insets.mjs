@@ -46,12 +46,24 @@ export function hudInsets(doc = globalThis.document) {
   if (k && shown(card, view) && card.dataset.mode === 'card' && (card.dataset.pop === 'muster' || card.dataset.pop === 'keeps' || card.dataset.pop === 'expedition-compose' || card.dataset.pick === 'dress' || card.dataset.pick === 'build' || (CARDS_OVER_BOARD.includes(card.dataset.pop) && (view?.innerWidth ?? 1440) >= 760)) && k.height > 0 && k.top < c.bottom) out.bottom = Math.max(out.bottom, c.bottom - k.top);
   // The phone's notices span the board. A boundary editor must frame its
   // next tile between those notices and the compact route card.
-  if ((view?.innerWidth ?? 1440) < 760 && shown(card, view) && card?.dataset.pop === 'expedition-compose') {
-    for (const el of doc.querySelectorAll?.('#feed > *') ?? []) {
+  // (fix-lp66b, owner Q-LP66-4 (a): so must the tile pick of a building — loop-play66 BREAK-1: at 390x844 every lit tile
+  //  stood under the turn's notice and the demo's goal card, #demo-goal; both are counted as covering the top here)
+  const buildPick = shown(card, view) && card?.dataset.pick === 'build';
+  if ((view?.innerWidth ?? 1440) < 760 && shown(card, view) && (card?.dataset.pop === 'expedition-compose' || buildPick)) {
+    for (const el of [...(doc.querySelectorAll?.('#feed > *') ?? []), ...(buildPick ? [doc.getElementById?.('demo-goal')] : [])]) {
       const r = rectOf(el);
       if (r && shown(el, view) && r.width >= c.width * 0.5 && r.height > 0) {
         out.top = Math.max(out.top, Math.min(r.bottom - c.top, c.height - out.bottom - 96));
       }
+    }
+  }
+  // (fix-bi3, owner Q-VPR531-1 (a): a short screen — a phone held sideways — too. Its row under the top bar is the demo's
+  //  tag ("Playable demo … Start over"), the folded goal card and the notices, none half the map wide: each is counted as
+  //  covering the top while a building's tile is picked, so the lit tiles stand between that row and the chip row)
+  if (buildPick && (view?.innerHeight ?? 900) <= 500) {
+    for (const el of [doc.getElementById?.('sample-tag'), doc.getElementById?.('demo-goal'), ...(doc.querySelectorAll?.('#feed > *') ?? [])]) {
+      const r = rectOf(el);
+      if (r && shown(el, view) && r.height > 0 && r.top < c.top + c.height / 2) out.top = Math.max(out.top, Math.min(r.bottom - c.top, c.height - out.bottom - 96));
     }
   }
   // a phone with the prototype rule "banners" on: its chip, its score and the notices under them stand across the top
