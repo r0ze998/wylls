@@ -57,6 +57,28 @@ export function plotYieldChips(FS, now) {
     .filter(c => c.n > 0 && c.resource);
 }
 
+/**
+ * (bld-impl-3, owner Q-BLD3-3 (a), r0ze 2026-12-06 09:15) Where one copy's number on tile `o` comes from, from the world's
+ * `parts` ({terrain, resource, adjacency}, fplots.mjs plotBonusParts): "12 + 3 grassland + 3 wheat" / 「12＋草原3＋小麦3」.
+ * '' when the tile adds nothing (the number is the building's own) or the record carries no parts.
+ */
+export function plotBreakdown(item, o) {
+  const b = o?.parts, base = BUILD_ITEMS[item]?.perHour;
+  if (!b || !Number.isFinite(base)) return '';
+  const t = Number(b.terrain) || 0, r = Number(b.resource) || 0, a = Number(b.adjacency) || 0;
+  if (!t && !r && !a) return '';
+  // (names in lower case: English reads "3 grassland"; Japanese has no case and is left as it is)
+  const bits = [fmtNum(base)];
+  if (t) bits.push(L`＋${plotTerrainName(o.terrain).toLowerCase()}${fmtNum(t)}`);
+  if (r) bits.push(L`＋${plotResourceName(o.resource).toLowerCase()}${fmtNum(r)}`);
+  if (a) bits.push(L`＋となり${fmtNum(a)}`);
+  return bits.join('');
+}
+/** The breakdown in parentheses after a number (" (12 + 3 grassland)" / 「（12＋草原3）」), or ''. */
+const breakdownTail = (item, o) => { const s = plotBreakdown(item, o); return s ? L`（${s}）` : ''; };
+/** (bld-impl-3, owner Q-BLD3-2 (b)) The one line under the tile list: the press builds, and the building stays there. */
+export const plotPermanentText = () => L`建てたあとは動かせません。`;
+
 /** The lens's tag over the lit tiles (a function: asked at every paint, in the page's language of that moment). */
 export const plotPickLabel = item => () => L`${buildingName(item)}を建てるマスを選ぶ`;
 
@@ -65,13 +87,29 @@ export function plotTileWords(FS, item, o) {
   const list = plotOptions(FS, item), i = list.findIndex(x => x.p === o.p && x.q === o.q && x.tile === o.tile);
   const where = plotDirection(FS.plots?.village, o), res = plotResourceName(o.resource);
   const ground = res ? L`${plotTerrainName(o.terrain)}（${res}）` : plotTerrainName(o.terrain);
-  const rate = L`${RESOURCES[BUILD_ITEMS[item].resource]} +${fmtNum(plotPerHour(item, o))}/時`;
+  const rate = L`${RESOURCES[BUILD_ITEMS[item].resource]} +${fmtNum(plotPerHour(item, o))}/時` + breakdownTail(item, o);
   const lvl = o.stack ? L`、${fmtNum(o.level)}段目` : '';
   const best = i === 0 ? (plotBestWhy(list) === 'nearest' ? L`。いちばん良いマス：いちばん近い` : L`。いちばん良いマス`) : '';
   return L`マス ${fmtNum(i + 1)}/${fmtNum(list.length)}：${ground}、${where}。ここに${buildingName(item)}：${rate}${plotLiftWords(o)}${lvl}${best}`;
 }
+/**
+ * (bld-impl-3) The same tile in a few words for the map's one-line tag at the tile ("Grassland (Wheat) · Food +18 · Best"):
+ * the full sentence (plotTileWords, with the breakdown) ran off both edges of a phone held upright. The live line and the
+ * list's rows keep the full words.
+ */
+export function plotTileTag(FS, item, o) {
+  const list = plotOptions(FS, item), best = list.length && list[0].p === o.p && list[0].q === o.q && list[0].tile === o.tile;
+  const ground = o.resource ? L`${plotTerrainName(o.terrain)}（${plotResourceName(o.resource)}）` : plotTerrainName(o.terrain);
+  const rate = `${RESOURCES[BUILD_ITEMS[item].resource]} +${fmtNum(plotPerHour(item, o))}`;
+  return best ? L`${ground} · ${rate} · いちばん良い` : `${ground} · ${rate}`;
+}
 /** The words once a copy is ordered on a tile. */
-export const plotPlacedWords = (item, o) => L`${buildingName(item)}を${plotTerrainName(o.terrain)}のマスに建て始めました（${RESOURCES[BUILD_ITEMS[item].resource]} +${fmtNum(plotPerHour(item, o))}/時）`;
+export const plotPlacedWords = (item, o) => {
+  // (bld-impl-3, Q-BLD3-3 (a): with the number's breakdown when the tile adds to it)
+  const sum = plotBreakdown(item, o), res = RESOURCES[BUILD_ITEMS[item].resource], n = fmtNum(plotPerHour(item, o));
+  return sum ? L`${buildingName(item)}を${plotTerrainName(o.terrain)}のマスに建て始めました（${res} +${n}/時＝${sum}）`
+    : L`${buildingName(item)}を${plotTerrainName(o.terrain)}のマスに建て始めました（${res} +${n}/時）`;
+};
 /**
  * The build card's line for a building: where the next copy would go at best, and what it gives there (fix-lp66b, owner
  * Q-LP66-1 (a): shown on the Village card's row; Q-LP66-3 (a): "nearest" when the next tile yields the same).
@@ -82,6 +120,17 @@ export function plotBestLine(FS, item) {
   const ground = o.resource ? L`${plotTerrainName(o.terrain)}（${plotResourceName(o.resource)}）` : plotTerrainName(o.terrain);
   return plotBestWhy(list) === 'nearest' ? L`いちばん良いマス（いちばん近い）：${ground} +${fmtNum(plotPerHour(item, o))}/時`
     : L`いちばん良いマス：${ground} +${fmtNum(plotPerHour(item, o))}/時`;
+}
+/**
+ * (bld-impl-3, owner Q-BLD3-1 (a)) The same in a few words for the hand's build fan, whose tokens are narrow: "Best:
+ * Grassland +15" / "No free tile". The fan's token names the resource already.
+ */
+export function plotBestShort(FS, item) {
+  // (one line in a 116 px token: the terrain and the number only — the resource and "nearest" made it two lines and the
+  //  fan's tokens overlapped; the token's spoken label and title carry plotBestLine in full)
+  const o = plotOptions(FS, item)[0];
+  if (!o) return L`空きマスなし`;
+  return L`最良：${plotTerrainName(o.terrain)} +${fmtNum(plotPerHour(item, o))}`;
 }
 /** (fix-lp66b, Q-LP66-1 (a)) Whether `item` stands on a tile in this world and none is free for it now. */
 export const plotNoTile = (FS, item) => plotsOn(FS) && isPlotItem(item) && plotOptions(FS, item).length === 0;
@@ -116,10 +165,11 @@ export function plotPickCard(FS) {
     const ground = o.resource ? L`${plotTerrainName(o.terrain)}（${plotResourceName(o.resource)}）` : plotTerrainName(o.terrain);
     return html`<li><button type="button" class="btn small plot-row${i === 0 ? ' best' : ''}" data-act="plot-here" data-item="${item}" data-plot="${o.p},${o.q},${o.tile}" aria-label="${plotTileWords(FS, item, o)}">
       <span class="plot-where">${plotDirection(FS.plots?.village, o)}</span><span class="plot-ground">${ground}${o.stack ? L`、${fmtNum(o.level)}段目` : ''}</span>
-      <strong class="plot-rate">${res} +${fmtNum(plotPerHour(item, o))}${plotLiftWords(o)}</strong>${i === 0 ? html`<span class="plot-best">${near ? L`いちばん良い：いちばん近い` : L`いちばん良い`}</span>` : ''}</button></li>`;
+      <strong class="plot-rate">${res} +${fmtNum(plotPerHour(item, o))}${plotBreakdown(item, o) ? html`<span class="plot-sum">${breakdownTail(item, o)}</span>` : ''}${plotLiftWords(o)}</strong>${i === 0 ? html`<span class="plot-best">${near ? L`いちばん良い：いちばん近い` : L`いちばん良い`}</span>` : ''}</button></li>`;
   };
   return html`<div class="pop-head"><strong class="pop-title">${plotPickLabel(item)()}</strong><span class="pop-sub">${L`地図の光っているマスか、下の行を押します`}</span></div>
     <ol class="plot-list" aria-label="${L`${buildingName(item)}を建てられるマス`}">${list.map(row)}</ol>
+    ${list.length ? html`<p class="plot-perm">${plotPermanentText()}</p>` : ''}
     <div class="pop-foot"><button type="button" class="btn pop-quiet" data-act="plot-cancel">${L`やめる`}</button></div>`;
 }
 
