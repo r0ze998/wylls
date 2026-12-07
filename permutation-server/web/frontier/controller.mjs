@@ -404,7 +404,7 @@ export const sendKey = (name, fields) => `${name}|${JSON.stringify(fields ?? {},
 const sending = new Set();
 
 /** One sponsored action, tracked to its landing; the notice says how it went. */
-async function act(name, { v = {}, fields = {}, signer, requester = null, label, after, onSent, onLost, order = null, say = null } = {}) {
+async function act(name, { v = {}, fields = {}, signer, requester = null, label, after, onSent, onLost, order = null, say = null, via = null } = {}) {
   // `signer: null` = a settle shape (no authority signs; the session key signs the request only);
   // `signer: 'wallet'` = the wallet signs a shape the session key may not (a caravan to another player).
   // (a refusal before anything is sent is an answer to the order too)
@@ -416,7 +416,9 @@ async function act(name, { v = {}, fields = {}, signer, requester = null, label,
   // (devnet play, fdevnetplay.mjs: the same page-signed transport for the devnet lane's commands — the connected wallet
   //  signs and pays; every other order keeps the ordinary path, as before)
   const pl = playLane();
-  const route = localAct.localOrderRoute({ localPlay: pl?.identity ?? null, name, v, signer, requester, names: pl?.lane.names, otherwise: pl?.otherwise });
+  // (item25-1: `via: 'relay'` — the devnet Join the operator pays for — takes the ordinary sponsored path, POST /f/join)
+  const route = via === 'relay' && pl?.otherwise === 'general' ? 'general'
+    : localAct.localOrderRoute({ localPlay: pl?.identity ?? null, name, v, signer, requester, names: pl?.lane.names, otherwise: pl?.otherwise });
   if (route === 'refuse') return early(localPlayReadOnly());
   // LOCAL PLAY: one order at a time per SCOPE (this wallet, world and relay) and per STABLE key (the command, its
   // village, its fields — for Join only the nation: its expiry is re-made from the clock at every press). The ordinary
@@ -2952,7 +2954,7 @@ export async function confirmHome() {
     if (FS.meStatus !== 'ready') { await refresh(); if (FS.meStatus !== 'ready') return; }
     if (!mine()) return;
     const saved = readHome();
-    if (saved.pending && playLane()) {
+    if (saved.pending && playLane() && saved.pending.via !== 'relay') {
       // LOCAL PLAY: the note is of a page-signed Join or PlaceHome. It is asked about as every local order is — ONCE, at
       // the relay of this scope (wallet, world, relay), only while the page is still that scope (flocalplay-act.mjs
       // `recheckLocalPending`) — never through the ordinary tracker. The note is cleared ONLY on the chain's own word
@@ -4937,6 +4939,16 @@ export const ACTIONS = {
     // (DEVNET PLAY: the same — the connected wallet signs the Join and is its session key; no key is derived or kept)
     if (localPlay || devnetPlay) {
       if (FS.prize || FS.season?.joinGate?.some?.(x => x !== 0)) return failed(localPlayReadOnly());
+      // (item25-1, r0ze Q1 b: a devnet gateway running --sponsor-join — the relay's pool payer pays the Join's fee and
+      //  rent, inside the operator's daily caps. Still no in-game key: the wallet signs the Join and is its session key.
+      //  The note says the Join went through the relay, so a later re-check follows it with the ordinary tracker.)
+      if (!localPlay && devnetPlay?.sponsoredJoin === true) {
+        const noteAt = FS.homeChoice?.busy ? homeNoteNow() : null, noteSent = new Set();
+        return act('Join', { v: { faction: FS.joinDraft.faction }, via: 'relay',
+          fields: { faction: FS.joinDraft.faction, session: fromBase58(FS.wallet.address), session_expiry: BigInt(Math.floor(now()) + SESSION_DAYS - 600) },
+          onSent: r => { if (noteAt) { noteSent.add(r.signature); saveHomeAt(noteAt, { pending: { kind: 'Join', signature: r.signature, via: 'relay' } }); } },
+          onLost: () => dropHomeNote(noteAt, noteSent) });
+      }
       return act('Join', { v: { faction: FS.joinDraft.faction }, fields: { faction: FS.joinDraft.faction, session_expiry: BigInt(Math.floor(now()) + SESSION_DAYS - 600) },
         // (the note carries the scope the Join was SENT under: it is asked about again only at that relay, for that wallet and world)
         onSent: (r, sentUnder) => { if (FS.homeChoice?.busy) saveHomePatch({ pending: { kind: 'Join', signature: r.signature, ...(typeof sentUnder?.scope === 'string' ? { scope: sentUnder.scope } : {}) } }); },
