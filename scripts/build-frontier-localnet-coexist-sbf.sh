@@ -51,7 +51,7 @@ ovf="$(count 'attempt to (add|subtract|multiply) with overflow' "$so")"
 for m in PSF_LOCALNET_EXPEDITION_SBF_BUILD PSF_LOCALNET_CONQUEST_SBF_BUILD PSF_LOCALNET_COEXIST_SBF_BUILD PSF_RIGHTS_EXPERIMENTAL_BUILD PSF_CUSTODY_PREVIEW_BUILD; do
   [ "$(count "$m" "$so")" -gt 0 ] || { echo "$so: marker $m missing" >&2; bad=1; }
 done
-for m in PSF_ORACLE_BUILD PSF_TRACE_BUILD PSF_TEST_BEACON_BUILD PSF_DEVNET_PLAYABLE_BUILD PSF_NFT_EXPERIMENTAL_BUILD PSF_LOCALNET_NFT_SBF_BUILD; do
+for m in PSF_ORACLE_BUILD PSF_TRACE_BUILD PSF_TEST_BEACON_BUILD PSF_DEVNET_PLAYABLE_BUILD PSF_NFT_EXPERIMENTAL_BUILD PSF_LOCALNET_NFT_SBF_BUILD PSF_LOCALNET_EXT_SBF_BUILD; do
   [ "$(count "$m" "$so")" -eq 0 ] || { echo "$so: carries $m (a test, devnet or NFT build); refused" >&2; bad=1; }
 done
 [ "$bad" = 0 ] || exit 3

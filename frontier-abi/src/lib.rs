@@ -86,3 +86,10 @@ pub mod feature_registry;
 /// build; nothing routes it (`scripts/ci/flag-off.py` holds the gate).
 #[cfg(feature = "creation-experimental")]
 pub mod creation;
+
+/// ⑪(b) declarative extensions, slice 5 (LOCALNET ONLY, the feature below):
+/// the six extension instructions 0xE8–0xED, their accounts and records.
+/// Absent from every default build; only `permutation-frontier`
+/// `localnet-ext-sbf` (and its host tests) reads it.
+#[cfg(feature = "ext-lane")]
+pub mod ext_lane;

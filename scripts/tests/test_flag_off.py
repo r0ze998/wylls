@@ -27,6 +27,10 @@ HERALD_SRV, HERALD_CREATION = 'frontier-node/crates/herald/src/server.rs', 'fron
 VERIFY_TOML, VERIFY_LIB = 'frontier-node/crates/verify/Cargo.toml', 'frontier-node/crates/verify/src/lib.rs'
 VERIFY_RULES, VERIFY_TEST = 'frontier-node/crates/verify/src/creation_rules.rs', 'frontier-node/crates/verify/tests/creation_rules.rs'
 VE_SRC, VE_TEST = 'frontier-node/crates/verify/src/ext_effects.rs', 'frontier-node/crates/verify/tests/ext_effects.rs'
+# ⑪(b) slice 5: the localnet extension lane
+LANE_TOML, LANE_MOD, LANE_SRC = 'permutation-frontier/Cargo.toml', 'permutation-frontier/src/proc/mod.rs', 'permutation-frontier/src/proc/ext.rs'
+LANE_ABI_SRC, LANE_TEST = 'frontier-abi/src/ext_lane.rs', 'permutation-frontier/svm-tests/tests/ext_lane.rs'
+LANE_SVM_TOML = 'permutation-frontier/svm-tests/Cargo.toml'
 
 
 def tracked():
@@ -39,6 +43,7 @@ def wanted(f):
             or f.startswith('scripts/build-') or f.startswith('workstreams/06-creation/proto/')
             or f in (MOD, EFFECTS, ABI_LIB, CREATION, PARITY, LOG_PARITY, HERALD_LIB, HERALD_SRV, HERALD_CREATION,
                      VERIFY_LIB, VERIFY_RULES, VERIFY_TEST, VE_SRC, VE_TEST,
+                     LANE_MOD, LANE_SRC, LANE_ABI_SRC, LANE_TEST,
                      WASM_LIB, PREVIEW, 'scripts/play-local.sh', 'scripts/ci/flag-off.py', 'workstreams/06-creation/src/registry.mjs',
                      'permutation-server/web/frontier/app.mjs', 'permutation-gateway/demo/package.json'))
 
@@ -286,6 +291,40 @@ class Static(Tree):
         self.sub_job('frontier-node-creation', '--features ext-effects --test ext_effects', '--test ext_effects'); self.named('no longer runs the verifier ext-effects tests')
         self.sub_job('frontier-node-creation', '-p verify --features ext-effects\n', '-p verify\n'); self.named('no longer proves that the poison stops a ext-effects verifier')
 
+    def test_the_localnet_extension_lane_stays_localnet_only(self):
+        # item11b-slice5: permutation-frontier `ext-lane-experimental` = exactly its three items, turned on only by
+        # `localnet-ext-sbf` (exactly the land lane + it), nothing turns that on; frontier-abi `ext-lane` stays empty
+        lane = '    "permutation-rules/declarative-effects",\n]\n# The localnet land lane'
+        self.sub(LANE_TOML, lane, '    "permutation-rules/declarative-effects",\n    "land-preview",\n]\n# The localnet land lane')
+        self.named('[features] ext-lane-experimental must be exactly')
+        sbf = 'localnet-ext-sbf = ["localnet-land-sbf", "ext-lane-experimental"]'
+        self.sub(LANE_TOML, sbf, 'localnet-ext-sbf = ["localnet-coexist-sbf", "ext-lane-experimental"]'); self.named('[features] localnet-ext-sbf must be exactly')
+        self.sub(LANE_TOML, 'devnet-playable-sbf = ["expedition-dispatch-experimental", "land-preview"]',
+                 'devnet-playable-sbf = ["expedition-dispatch-experimental", "land-preview", "ext-lane-experimental"]')
+        self.named('feature `devnet-playable-sbf` turns ext-lane-experimental on')
+        self.sub(LANE_TOML, 'devnet-playable-sbf = ["expedition-dispatch-experimental", "land-preview"]',
+                 'devnet-playable-sbf = ["expedition-dispatch-experimental", "land-preview", "localnet-ext-sbf"]')
+        self.named('feature `devnet-playable-sbf` turns localnet-ext-sbf on')
+        self.sub(LANE_TOML, 'devnet-playable-sbf = ["expedition-dispatch-experimental", "land-preview"]',
+                 'devnet-playable-sbf = ["expedition-dispatch-experimental", "land-preview", "frontier-abi/ext-lane"]')
+        self.named('feature `devnet-playable-sbf` turns frontier-abi/ext-lane on')
+        self.sub(ABI, 'ext-lane = []', 'ext-lane = ["permutation-rules/declarative-effects"]'); self.named('[features] ext-lane must be exactly []')
+        self.sub(LANE_SVM_TOML, 'ext-lane = ["frontier-abi/ext-lane", "permutation-rules/declarative-effects"]',
+                 'ext-lane = ["frontier-abi/ext-lane", "permutation-rules/declarative-effects", "frontier-abi/land-preview"]')
+        self.named('svm-tests/Cargo.toml: [features] ext-lane must be exactly')
+        self.write('x/Cargo.toml', '[package]\nname = "x"\n[features]\next-lane-experimental = []\n'); self.named('x/Cargo.toml: [features] ext-lane-experimental may only be defined in')
+        self.write('x/Cargo.toml', '[package]\nname = "x"\n[dependencies]\npermutation-frontier = { path = "../p", features = ["localnet-ext-sbf"] }\n')
+        self.named('x/Cargo.toml: [dependencies] permutation-frontier turns localnet-ext-sbf on')
+        self.sub('scripts/play-local.sh', 'expedition-records-experimental --bin frontier-herald"', 'expedition-records-experimental --bin frontier-herald" # localnet-ext-sbf')
+        self.named('scripts/play-local.sh: names the localnet extension lane')
+        # the gates
+        self.sub(LANE_MOD, '#[cfg(feature = "ext-lane-experimental")]\npub mod ext;', 'pub mod ext;'); self.named('`pub mod ext;` must stand once')
+        self.sub(ABI_LIB, '#[cfg(feature = "ext-lane")]\npub mod ext_lane;', 'pub mod ext_lane;'); self.named('`pub mod ext_lane;` must stand once, last')
+        self.sub(LANE_TEST, '#![cfg(feature = "ext-lane")]', ''); self.named('tests/ext_lane.rs: the whole test crate must stand under')
+        # not a shipped feature set (frontier-program does not type-check it on the poisoned tree), but every OTHER
+        # lane script still is
+        self.write('scripts/build-frontier-localnet-ext2-sbf.sh', 'cargo-build-sbf --features localnet-ext2-sbf -- --locked\n'); self.named('shipped feature set `localnet-ext2-sbf` is not checked')
+
     def test_ci_keeps_the_poison_first_in_every_shipping_job(self):
         for name in ('program', 'frontier-program', 'frontier-node', 'frontier-wasm', 'frontier-wasm-reference', 'prize-program', 'exec-native'):
             self.sub_job(name, POISON, '        run: "true"\n'); self.named(f'job {name} does not poison')
@@ -322,6 +361,9 @@ class Poison(Tree):
         self.assertIn('#![cfg(feature = "creation-rules")]', self.read(VERIFY_TEST))  # (cfg'd out, not poisoned)
         self.assertEqual(self.read(VE_SRC), 'compile_error!("WYLLS-FLAG-OFF-POISON: ext-effects is test-only");\n')
         self.assertIn('#![cfg(feature = "ext-effects")]', self.read(VE_TEST))
+        self.assertEqual(self.read(LANE_SRC), 'compile_error!("WYLLS-FLAG-OFF-POISON: ext-lane-experimental is localnet-only");\n')
+        self.assertEqual(self.read(LANE_ABI_SRC), 'compile_error!("WYLLS-FLAG-OFF-POISON: ext-lane-experimental is localnet-only");\n')
+        self.assertIn('#![cfg(feature = "ext-lane")]', self.read(LANE_TEST))
         self.assertIn('#![cfg(feature = "creation-experimental")]', self.read(PARITY))  # (the test crate stays: it is cfg'd out)
         self.assertNotIn('POISON', self.read(CHAIN + 'flag.mjs'))
         code, out = self.run_script('poison', 'rust', 'js', env={'CI': 'true'})
