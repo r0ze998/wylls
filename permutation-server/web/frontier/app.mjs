@@ -67,7 +67,7 @@ const seededNow = () => seededRings(worldNow());
 const rosterRingsNow = () => { const counts = worldNow().ringProvinces; return seededNow().filter(d => !Number.isInteger(counts?.[d]) || counts[d] > 0); };
 import { readOverviews, forgetOverviewRefusals, ringMissMarks } from './map/overviews.mjs';
 import * as hand from './hud/hand.mjs';
-import { plotsOn, plotOptions, plotPickLabel, plotTileWords, plotRefusalText, plotMissText, plotYieldChips } from './hud/plots.mjs';
+import { plotsOn, plotOptions, plotPickLabel, plotTileWords, plotMissText, plotYieldChips } from './hud/plots.mjs';
 import { isPlotItem } from './fplots.mjs';
 import * as turnlist from './hud/turnlist.mjs';
 import * as waitPanel from './hud/waitpanel.mjs';
@@ -2241,7 +2241,10 @@ function pickModel(pick) {
 let buildPickSeq = 0;
 async function startBuildPick(item) {
   const opts = plotOptions(FS, item), v = FS.plots?.village;
-  if (!opts.length || !v) { summary(() => plotRefusalText('NoPlot', item)); return { ok: false, code: 'PlotRule' }; }
+  // (fix-lp66b, owner Q-LP66-1 (a): no free tile — the press asks the world for the best tile as a quick button does, and
+  //  its refusal is the same visible notice: "That did not work. … No free tile left for Library. …". It was said only
+  //  in the hidden live line, and the press looked like nothing — loop-play66 BREAK-4)
+  if (!opts.length || !v) return buildOnBest(item);
   if (typeof mapRef?.pickTile !== 'function') return buildOnBest(item);
   const token = ++buildPickSeq, back = { tab: FS.tab };
   // (the map is the place to choose: the village in view at tile detail; its build card stays, as a card above the bar
