@@ -61,7 +61,8 @@ const standOf = () => { const map = globalThis.__wyllsMap; return typeof map?.st
  * the title over the scene and the strength bars under it. Null without a page.
  */
 export function battleFrame(fx) {
-  const free = fx.free?.();
+  // (measured now, not the quarter-second-old answer: the page may have just changed, e.g. a report left for the replay)
+  const free = fx.free?.(true);
   const st = free?.stage ?? free?.centre;
   if (!st || !(st.width > 40) || !(st.height > 40)) return null;
   const title = st.width < 520 ? TITLE_ROOM.narrow : TITLE_ROOM.wide;

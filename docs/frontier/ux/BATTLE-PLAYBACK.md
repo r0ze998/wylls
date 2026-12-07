@@ -95,3 +95,26 @@ draws with the report's.
   stack and the UI uses the system sans (see the discrepancy in the report). The Skip button uses the page's own
   `.btn` style.
 - **Sound.** Unchanged and still muted by default.
+
+## Framing and the camera (wyl16-panlimit, owner #577 P-4 (a))
+
+A playback is framed in the part of the map the HUD leaves free while it plays, wherever the clash is, including the
+outermost open ring.
+
+- **A flight is not held by the pan's limit.** The limit (`map/camera.mjs clampCentre`: the cloud sea never takes more
+  than about a third of the picture) applies to a person's pans, wheel and keys only. `map.flyTo` carries no clamp, so
+  the page's flight to the clash and the effects layer's own (`fx/battle.mjs`, `flyTo(to, ms, { exact: true })`) end
+  exactly where the scene asks, also past the limit.
+- **Replay pressed in a report.** The report is a dialog in the middle of the map. It used to be still open when the
+  scene measured its stage, so the scene was aimed at the strip under the dialog (y ≈ 998 on a 900 px screen) and
+  played half under the dock, on any tile. `app.mjs playBattle` now leaves the report once the clash is read and there
+  is a scene, and draws the page without it, before the flight and the staging. This happens in the same stretch as
+  the request's validity check (no second wait). `battleFrame` measures the free stage afresh (`fx.free(true)`) instead
+  of taking the answer of up to a quarter of a second ago.
+- **After the playback** the camera goes back to where it was (`hud/camkeep.mjs`, unchanged). When there is no way back
+  and the camera is still where the scene's flights left it, `map.settleInside()` brings a view that rests past the
+  limit back inside it, with the same short settle a released drag uses. A place the player went to meanwhile is
+  theirs and is left alone.
+
+Tests: `permutation-gateway/test/web-frontier-wyl16-panlimit.test.mjs` (L1–L5). The browser check is
+`permutation-gateway/demo/wyl16-panlimit-check.mjs`.

@@ -29,7 +29,7 @@ import { createWorldWatch, worldStateOf, worldEndedWord } from './flocalplay-end
 import { createLauncherWatch } from './flocalplay-ended.mjs';
 import { sessionNoticeOf } from './flocalplay-session.mjs';
 import { launcherLostBannerView } from './stale-banner.mjs';
-import { FS, invalidate, registerRenderers } from './fstate.mjs';
+import { FS, flush, invalidate, registerRenderers } from './fstate.mjs';
 import { clearWideSelect, selectedWide } from './fwide.mjs';
 import { EXPEDITION_POP, clearInspection } from './fexpedition.mjs';
 import { OUTBOUND_POP, clearOutbound } from './fexpedition-compose.mjs';
@@ -3803,6 +3803,8 @@ let battleBack = null;
 //  a touch that only stops a flight, which the map's move count does not see —, the wheel, the map's keys). The way
 //  back is not taken into another world, nor after a person touched the map since: the kept place is let go instead)
 let battleKeepWorld, battleTouched = null;
+/** (wyl16-panlimit) The map's count of moves once a focused scene's own flights were made: the camera is still where they left it while it is the same. */
+let battleMoves = null;
 /** Scenes of another pinned world are ended where they are drawn: the map's own (FS.battles) and the effects layer's. */
 function endOtherWorldBattles(world) {
   const gone = (FS.battles ?? []).filter(b => b.world !== undefined && b.world !== world);
@@ -3856,6 +3858,14 @@ export async function playBattle(p, q, bell, { focus = false, auto = false, stil
       if (!whole) return false;
     }
   }
+  // (wyl16-panlimit, owner #577 P-4: a replay pressed in a report framed its scene around the report's own dialog. It
+  //  stood in the middle of the map when the stage was measured and was gone a moment later, so the battle played in
+  //  the strip under it, half under the dock — on any tile, not only at the open land's edge. The report is left here:
+  //  still only once the clash is read and there is a scene (`asked` has just answered that the open report is the one
+  //  the press was made in), and the page is drawn without it now, in this same stretch — no second wait —, so the
+  //  flight and the effects layer's stage (fx/battle.mjs battleFrame, measured afresh) are those of the page as it is
+  //  while the scene plays)
+  if (focus && asked && FS.report) { leaveReport(); flush(); }
   // the camera flies in, to the part of the map no sheet covers (map/fmap.mjs flyTo)
   if (focus && mapRef) {
     // (and comes back when the scene is over, unless the player has moved it: hud/camkeep.mjs)
@@ -3872,7 +3882,11 @@ export async function playBattle(p, q, bell, { focus = false, auto = false, stil
     battleBack = setTimeout(() => {
       battleBack = null;
       if (momentWorld() !== world || (mapRef?.touchedAt ?? null) !== battleTouched) { camKeep.drop('battle'); return; }
-      camKeep.back('battle', { ms: calm() ? 0 : 420, slack: Infinity });
+      const went = camKeep.back('battle', { ms: calm() ? 0 : 420, slack: Infinity });
+      // (wyl16-panlimit, owner #577 P-4 (a): the flight to a battle is not held by the pan's limit — a clash on the
+      //  open land's edge is framed like any other — and the camera is inside the limit again once the scene is over:
+      //  it goes back to where it was, or, with no way back and still where the scene's flights left it, settles inside)
+      if (!went && (mapRef?.moves ?? 0) === battleMoves) mapRef?.settleInside?.(calm() ? 0 : undefined);
     }, secs * 1000);
   }
   // (wyl16-playback, r0ze WYL-16: a clash asked for by name — the notice's 見る / View, a report's replay — is the short
@@ -3883,6 +3897,8 @@ export async function playBattle(p, q, bell, { focus = false, auto = false, stil
   FS.battles = [...(FS.battles ?? []).filter(b => !(b.scene.p === p && b.scene.q === q)), play];
   // staged by the effects layer (fx/battle.mjs): the dimmed map, the scene on its own canvas, the title
   fxEmit('battle', { play, focus, zoom: focus ? 2.1 : null, viewerFaction: FS.citizen?.faction ?? null, lossText: n => L`−${fmtNum(n)} 兵`, numText: n => fmtNum(n) });
+  // (the map's count of moves once the scene's own flights are made: the page's above and the effects layer's)
+  if (focus && mapRef) battleMoves = mapRef.moves ?? 0;
   mapRef?.invalidate();
   return true;
 }

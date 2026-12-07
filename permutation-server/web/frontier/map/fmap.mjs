@@ -1059,6 +1059,18 @@ export class FrontierMap {
     return Math.max(0, Math.min(ZOOM_GIVE, centreReach(this.cam.view, { ringsOpen: this.ringsNow(), size, inset: this.inset() }).len - 1));
   }
 
+  /**
+   * A view that rests past the pan's limit comes back inside it (wyl16-panlimit: a flight is not held by that limit —
+   * a battle on the open land's edge is framed whole — and the scene's end brings the camera in again). An automatic
+   * move, not the player's. True when the camera moved.
+   */
+  settleInside(ms = MOVE_MS.settle) {
+    if (!(this.pastLimit() > 0)) return false;
+    this.cam.set(this.cam.view, { clamp: true, ms, tag: 'settle' });
+    this.sync();
+    return true;
+  }
+
   /** Centre on a province (and zoom to its LOD); with `ms` the picture flies there. */
   focus(p, q, zoom = 0.2, ms = 0) { const c = provincePixel(p, q); this.setView({ x: c.x, y: c.y, zoom }, { ms, kind: 'fly' }); }
 

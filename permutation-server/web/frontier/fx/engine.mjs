@@ -109,9 +109,10 @@ export function createEngine({ clock = defaultClock, motion = defaultMotion, bus
    * What the HUD leaves free of the map, in client px (fx/safe.mjs): `{bounds, centre, boxes, place}`.
    * Measured at most four times a second (and again after a resize).
    */
-  function free() {
+  function free(fresh = false) {
+    // (`fresh`: measured now — a scene that sizes itself to the stage once, as it is staged: fx/battle.mjs battleFrame)
     const w = clock.wall?.() ?? 0;
-    if (freeNow && w - freeAt < 250) return freeNow;
+    if (!fresh && freeNow && w - freeAt < 250) return freeNow;
     freeAt = w;
     const doc = m?.canvas?.ownerDocument ?? null;
     const sz = size(), st = m?.rect ?? { left: 0, top: 0, width: sz.width, height: sz.height };
