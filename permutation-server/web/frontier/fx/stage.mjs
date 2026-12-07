@@ -83,8 +83,13 @@ export function orderResults(list) {
 }
 
 // ------------------------------------------------------------------ the compositions
-/** Whether the toll writes its banner (Q-LP43-3 (a)): not before Join — no nation chosen, `FS.land.stage` 'none'. Pure. */
-export const tollBanner = FS => FS?.land?.stage !== 'none';
+/**
+ * Whether the toll writes its banner (Q-LP43-3 (a)): not before Join — no nation chosen, `FS.land.stage` 'none'. Nor while
+ * the demo's result screen stands (fix-rwp, owner Q-RWP-6 (a), inbox 2026-12-07-2240: the world ticks on behind the dimmed
+ * Victory / Defeat card, and 「ターン 125 / 新しいターン」 played over it every turn — `FS.resultScreen`, kept by the demo's
+ * goal card, demo/src/goalhud.mjs). Pure.
+ */
+export const tollBanner = FS => FS?.land?.stage !== 'none' && FS?.resultScreen !== true;
 /**
  * The bell tolls: `{turn, home: {p, q, tile} | null, banner}`. `banner` false: the ripple, the chip and the bell only, no
  * 「ターン N / 新しいターン」 (recs-lp41-43, owner Q-LP43-3 (a): before Join it covered the nations sheet's top on phones for

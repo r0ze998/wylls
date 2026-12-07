@@ -114,6 +114,19 @@ async function press(sel, { timeout = 8_000 } = {}) {
     try { await l.waitFor({ state: 'attached', timeout: 1_000 }); await l.evaluate(el => el.scrollIntoView({ block: 'center' })); await l.click({ timeout: 1_500 }); return true; } catch { if (Date.now() - t0 > timeout) return false; await sleep(150); }
   }
 }
+// (fix-rwp, D-rec-winpaths-1: since bld-impl-1 (12-05) a Build button opens the map's tile lens and sends nothing; the lens
+//  card's first row — "plot-here", the best tile, the quick buttons' own choice (Q-BLD-11) — places it, as smoke-plots.mjs
+//  P2b does. Before, every Build here logged "NOT SENT" and the smoke played without buildings.)
+async function pressBuild(sel, timeout = 2_000) {
+  if (!(await press(sel, { timeout }))) return false;
+  return press('#hand-pop [data-act="plot-here"]', { timeout: 4_000 });
+}
+// (fix-rwp, owner Q-RWP-1: the result screen takes Escape as "Keep looking" — an Escape meant for a drawer, sent as the game
+//  was judged, closed rec-winpaths' Defeat screen before the smoke could see it. No Escape while it stands.)
+async function escKey() {
+  if (await page.locator('#demo-result').count().catch(() => 0)) return;
+  await page.keyboard.press('Escape').catch(() => {});
+}
 const tab = async name => {
   const open = await page.evaluate(n => { const FS = globalThis.__wyllsDemo.modules['fstate.mjs']?.FS; return FS?.tab === n && document.getElementById('panel')?.dataset.drawer === 'open'; }, name);
   return open || press(`#tabs [data-tab="${name}"]`);
@@ -124,7 +137,7 @@ async function order(what, name, doIt) {
   const before = (await orders()).length;
   let pressed = false;
   for (let attempt = 0; attempt < 3 && !pressed; attempt++) {
-    if (attempt) { await page.keyboard.press('Escape').catch(() => {}); await press('[data-act="drawer-close"]', { timeout: 1_500 }); await sleep(600); }
+    if (attempt) { await escKey(); await press('[data-act="drawer-close"]', { timeout: 1_500 }); await sleep(600); }
     pressed = await doIt();
   }
   if (!pressed) { say(`    ${what}: NOT PRESSED`); return false; }
@@ -239,7 +252,7 @@ while (Date.now() < deadline) {
   if (WIN && me) {
     // the economy and the army, through the village drawer: a farm and an ore mine first, then Spearmen
     // (an ore mine first: ore pays for Spearmen; then a farm. A build the page will not take now is tried again next turn, 6 times at most)
-    if (built < 2 && tries++ < 6) { const item = built === 0 ? 3 : 0; if (await order(`build ${item === 0 ? 'a farm' : 'an ore mine'}`, 'Build', async () => { await tab('holding'); await unfold('v-build'); return press(`#hp-build [data-act="build"][data-item="${item}"]:not([disabled])`, { timeout: 3_000 }); })) built++; }
+    if (built < 2 && tries++ < 6) { const item = built === 0 ? 3 : 0; if (await order(`build ${item === 0 ? 'a farm' : 'an ore mine'}`, 'Build', async () => { await tab('holding'); await unfold('v-build'); return pressBuild(`#hp-build [data-act="build"][data-item="${item}"]:not([disabled])`, 3_000); })) built++; }
     const food = me.stores[0], ore = me.stores[3], gold = me.stores[5];
     const can = Math.floor(Math.min(food / 60, ore / 20, gold / 10)) * 100;
     if (can >= 200) await train(Math.min(can, 1000));
