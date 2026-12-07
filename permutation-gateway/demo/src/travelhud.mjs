@@ -18,6 +18,7 @@ import { tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { project } from '../../../permutation-server/web/map.mjs';
 import { LINES } from '../../screens/travelers.mjs';
 import { redrawLoop } from './redraw.mjs';
+import { inCover } from './loadcover.mjs';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -90,6 +91,19 @@ export function panelModel(rec, id, talk = {}, l = 'en') {
 /** Where the Travelers button stands: the first of `slots` ({left, top}) whose w × h box is inside `view` ({w, h}), clear of
  *  every `taken` box ({l, t, r, b}) by `gap`, and free by `hit` (the browser's own answer there); null = nowhere (hidden).
  *  Pure (tests read it). fix-loop33, loop-play33 BREAK-1: at a fixed place over the page it lay on the phone's March button. */
+/**
+ * Whether the map is the first thing under a point once the HUD's own pieces are set aside: `stack` is
+ * `elementsFromPoint` (topmost first), `own` the elements to look through — each WITH everything inside it (merge-live-381:
+ * the Relations button skipped itself but not its own <svg> and <span>, so it found itself "covered" at its own slot and
+ * fled to the next one every 200 ms; clicks missed it and fell to the map). Pure.
+ */
+export function mapUnder(stack, isMap, ...own) {
+  // (the load cover too — loadcover.mjs inCover: it stands over the page for the first second, and a button placed only
+  //  once it went popped in after it; verify-pr408 D-1)
+  const mine = e => inCover(e) || own.some(o => !!o && (e === o || !!o.contains?.(e)));
+  return isMap((stack ?? []).find(e => !mine(e)));
+}
+
 export function pickSlot(slots, w, h, view, taken = [], hit = () => true, gap = 4) {
   for (const s of slots) {
     if (!s || !Number.isFinite(s.left) || !Number.isFinite(s.top)) continue;
@@ -98,6 +112,30 @@ export function pickSlot(slots, w, h, view, taken = [], hit = () => true, gap = 
     if (taken.some(x => l < x.r + gap && r > x.l - gap && t < x.b + gap && b > x.t - gap)) continue;
     if (!hit({ l, t, r, b })) continue;
     return { left: l, top: t };
+  }
+  return null;
+}
+
+/**
+ * (recs-lp41-43, owner Q-LP42-2 (b)) The Travelers button and the Relations button as ONE group, placed by one slot
+ * finder (loop-play42: on phones Relations took 12–14 places a game, on PC it parted from Travelers). `shapes`: the
+ * group's layouts to try, in order — a row (Travelers, 8 px, Relations; centred on one line) and a column (Relations
+ * 8 px under Travelers) — each `{kind, w, h, parts: [{dx, dy, w, h}, …]}` (part 0 Travelers, part 1 Relations); `slotsFor`
+ * gives the slots for a w × h box. Every slot of the first shape is tried before the next shape; `hit` is asked of each
+ * part's own box (the gap between them is map). → `{kind, left, top, parts: [{left, top}, …]}` or null. Pure.
+ */
+export function groupShapes(tw, th, rw, rh, gap = 8) {
+  const H = Math.max(th, rh), W = Math.max(tw, rw);
+  return [
+    { kind: 'row', w: tw + gap + rw, h: H, parts: [{ dx: 0, dy: Math.round((H - th) / 2), w: tw, h: th }, { dx: tw + gap, dy: Math.round((H - rh) / 2), w: rw, h: rh }] },
+    { kind: 'col', w: W, h: th + gap + rh, parts: [{ dx: 0, dy: 0, w: tw, h: th }, { dx: 0, dy: th + gap, w: rw, h: rh }] },
+  ];
+}
+export function pickGroup(shapes, slotsFor, view, taken = [], hit = () => true, gap = 4) {
+  for (const sh of shapes) {
+    const partsHit = b => sh.parts.every(p => hit({ l: b.l + p.dx, t: b.t + p.dy, r: b.l + p.dx + p.w, b: b.t + p.dy + p.h }));
+    const at = pickSlot(slotsFor(sh), sh.w, sh.h, view, taken, partsHit, gap);
+    if (at) return { kind: sh.kind, left: at.left, top: at.top, parts: sh.parts.map(p => ({ left: at.left + p.dx, top: at.top + p.dy })) };
   }
   return null;
 }
@@ -115,6 +153,8 @@ const CSS = `
 #demo-trav-list{position:fixed;left:12px;top:112px;z-index:4;visibility:hidden;white-space:nowrap;touch-action:manipulation;background:rgba(40,28,12,.94);color:#f6e7bf;border:1px solid #c9a24a;border-radius:18px;padding:6px 12px;font:600 13px/1.2 system-ui,sans-serif;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.35)}
 #demo-trav-list.placed{visibility:visible}
 body[data-doc="wide"] #demo-trav-list{visibility:hidden}
+/* recs-a11y (owner Q-A11Y-2 (c)): on the map, light ground and dark tiles alike — the two-colour ring of WCAG C40, as the page's own map tools (frontier.css .map-btn:focus-visible) */
+#demo-trav-list:focus-visible,.demo-trav:focus-visible{outline:3px solid #f0d48a;outline-offset:2px;box-shadow:0 0 0 7px rgba(8,18,16,.8)}
 #demo-trav-list.visiting{background:#c9a24a;color:#1a1408}
 #demo-trav-panel{position:fixed;left:12px;top:150px;z-index:41;width:300px;max-width:calc(100vw - 24px);max-height:60vh;overflow:auto;background:#f6efdc;color:#2a2214;border:2px solid #c9a24a;border-radius:12px;font:13px/1.4 system-ui,sans-serif;box-shadow:0 8px 26px rgba(0,0,0,.45)}
 #demo-trav-panel header{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid rgba(201,162,74,.5);font-weight:700}
@@ -154,7 +194,10 @@ export function startTravelHud(doc = globalThis.document) {
   // (fix-loop33: in the page's <main>, under its HUD — the drawer, the cards, the notices and the tabs are drawn over it)
   (doc.getElementById('frontier') ?? doc.body).appendChild(list);
   const panel = doc.createElement('section');
-  panel.id = 'demo-trav-panel'; panel.hidden = true; panel.setAttribute('aria-label', 'traveler');
+  panel.id = 'demo-trav-panel'; panel.hidden = true; panel.setAttribute('aria-label', T().listTitle);
+  // (a11y-audit A11Y-3: the panel's name in the page's language — it was the English word 'traveler' in Japanese too —
+  //  and the Travelers button says whether its panel is open, as the Relations button does: SC 4.1.2, SC 3.1.2)
+  list.setAttribute('aria-controls', 'demo-trav-panel'); list.setAttribute('aria-expanded', 'false');
   doc.body.appendChild(panel);
 
   let map = null, last = null, polledAt = 0, open = null, msg = null, busy = false, html = '', recKey = '';
@@ -179,17 +222,24 @@ export function startTravelHud(doc = globalThis.document) {
   const box = e => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
   const seen = e => { if (!e || !e.getClientRects().length) return false; const s = getComputedStyle(e); return s.visibility !== 'hidden' && Number(s.opacity) > 0.05; };
   const isMap = e => !!e && (e.id === 'frontier-map' || e.id === 'frontier' || !!e.closest?.('#map-clip,#demo-castles,#demo-camps,#demo-travelers'));
-  const hit = b => { for (const fx of [0.04, 0.5, 0.96]) for (const fy of [0.1, 0.5, 0.9]) { const top = doc.elementsFromPoint(b.l + (b.r - b.l) * fx, b.t + (b.b - b.t) * fy).find(e => e !== list && !panel.contains(e)); if (!isMap(top)) return false; } return true; };
-  let placedAt = 0;
+  const relBtn = () => doc.getElementById('demo-rel-btn'), relPanel = () => doc.getElementById('demo-rel-panel');
+  const hit = b => { for (const fx of [0.04, 0.5, 0.96]) for (const fy of [0.1, 0.5, 0.9]) { if (!mapUnder(doc.elementsFromPoint(b.l + (b.r - b.l) * fx, b.t + (b.b - b.t) * fy), isMap, list, panel, relBtn(), relPanel())) return false; } return true; };
+  let placedAt = 0, lastSizes = '';
   function placeList() {
-    if (list.hidden) return;
+    // (Q-LP42-2 (b): with no Travelers button the Relations button places itself alone — relhud.mjs)
+    if (list.hidden) { const rb = relBtn(); if (rb?.dataset.group) delete rb.dataset.group; return; }
     // (at most every 200 ms: a change inside that time is placed when it is up)
-    if (Date.now() - placedAt < 200) { loop.wakeIn(200 - (Date.now() - placedAt)); return; }
-    placedAt = Date.now();
+    // (Q-LP42-2 (b): a new width of either button — "Travelers · 1 visiting", "Relations · 2 fighting you" — is placed at
+    //  once, not up to 200 ms later: the browser showed the two buttons overlapping for that frame)
+    const rb0 = relBtn(), sizes = `${list.offsetWidth},${list.offsetHeight},${rb0 && !rb0.hidden ? `${rb0.offsetWidth},${rb0.offsetHeight}` : '-'}`;
+    if (sizes === lastSizes && Date.now() - placedAt < 200) { loop.wakeIn(200 - (Date.now() - placedAt)); return; }
+    placedAt = Date.now(); lastSizes = sizes;
     const w = Math.ceil(list.offsetWidth), h = Math.ceil(list.offsetHeight);
     const tag = doc.getElementById('sample-tag'), card = doc.getElementById('demo-goal'), edge = innerWidth <= 700 ? 8 : 12;
     const beside = seen(tag) ? { left: box(tag).r + 8, top: (box(tag).t + box(tag).b - h) / 2 } : null;
-    const under = seen(card) ? { left: edge, top: box(card).b + 8 } : { left: edge, top: 150 };
+    // (fix-432b: on a wide page "under the card" is under its left edge — the left edge of the screen but on a phone held
+    //  sideways with the wide layout, where the card stands right of the left column: phonelayout.mjs SIDE_WIDE)
+    const under = seen(card) ? { left: innerWidth >= 760 ? Math.max(edge, Math.round(box(card).l)) : edge, top: box(card).b + 8 } : { left: edge, top: 150 };
     const taken = [...doc.querySelectorAll(HUD)].filter(seen).map(box).filter(b => b.r > b.l && b.b > b.t);
     // (just above whatever stands at the bottom left: the phone's card or sheet, the desktop's plate, else the tabs)
     const low = Math.min(innerHeight, ...taken.filter(b => b.l < edge + w + 4 && b.b > innerHeight - 140 && b.t > 0).map(b => b.t));
@@ -197,7 +247,32 @@ export function startTravelHud(doc = globalThis.document) {
     // (a tablet's left column can be full from the goal card down to the plate: then beside that column, from low to high)
     const col = Math.max(edge, ...taken.filter(b => b.l < edge + 4 && b.r < innerWidth / 2).map(b => b.r)) + 8;
     const next = innerWidth < 760 ? [] : Array.from({ length: 8 }, (_, i) => ({ left: col, top: innerHeight - 170 - h - i * 44 }));
-    const at = pickSlot(innerWidth < 760 ? [above, under, beside] : [beside, under, above, ...next], w, h, { w: innerWidth, h: innerHeight }, taken, hit);
+    // (recs-lp41-43, owner Q-LP42-2 (b): the Relations button is placed here WITH this one — one group, one slot finder —
+    //  so it keeps its place beside Travelers. Where the group stands now comes first while it is still free map: it
+    //  moves only when it must (fix-relations2's rule, now for both). The slots are this button's own, for the group's box)
+    const rel = relBtn(), grouped = !!rel && !rel.hidden;
+    let at;
+    if (grouped) {
+      const rw = Math.ceil(rel.offsetWidth), rh = Math.ceil(rel.offsetHeight);
+      const cur = list.classList.contains('placed') && rel.dataset.group ? { left: parseFloat(list.style.left), top: parseFloat(rel.dataset.gtop) } : null;
+      const slotsFor = sh => {
+        const ab = { left: edge, top: low - sh.h - 8 };
+        const nx = innerWidth < 760 ? [] : Array.from({ length: 8 }, (_, i) => ({ left: col, top: innerHeight - 170 - sh.h - i * 44 }));
+        const bs = seen(tag) ? { left: box(tag).r + 8, top: (box(tag).t + box(tag).b - sh.h) / 2 } : null;
+        const now = cur && rel.dataset.group === sh.kind && Number.isFinite(cur.left) && Number.isFinite(cur.top) ? cur : null;
+        return [now, ...(innerWidth < 760 ? [ab, under, bs] : [bs, under, ab, ...nx])];
+      };
+      const g = pickGroup(groupShapes(w, h, rw, rh), slotsFor, { w: innerWidth, h: innerHeight }, taken, hit);
+      at = g ? g.parts[0] : null;
+      if (g) {
+        const rl = `${g.parts[1].left}px`, rt = `${g.parts[1].top}px`;
+        if (rel.style.left !== rl) rel.style.left = rl;
+        if (rel.style.top !== rt) rel.style.top = rt;
+        if (rel.dataset.group !== g.kind) rel.dataset.group = g.kind;
+        if (rel.dataset.gtop !== String(g.top)) rel.dataset.gtop = String(g.top);
+        rel.classList.add('placed');
+      } else if (rel.dataset.group) delete rel.dataset.group;
+    } else at = pickSlot(innerWidth < 760 ? [above, under, beside] : [beside, under, above, ...next], w, h, { w: innerWidth, h: innerHeight }, taken, hit);
     list.classList.toggle('placed', !!at);
     if (at) { const l = `${at.left}px`, t = `${at.top}px`; if (list.style.left !== l) list.style.left = l; if (list.style.top !== t) list.style.top = t; }
     if (!panel.hidden) {   // the open panel: under the button where that is clear of the bottom card and the tabs, else above it
@@ -223,15 +298,17 @@ export function startTravelHud(doc = globalThis.document) {
   }
 
   function renderPanel(force = false) {
+    if (list.getAttribute('aria-expanded') !== String(!!(open && last))) list.setAttribute('aria-expanded', String(!!(open && last)));
     if (!open || !last) { if (!panel.hidden) { panel.hidden = true; html = ''; } return; }
     const t = T(), l = LANG();
-    let next;
+    let next, name = t.listTitle;
     if (open === '*') {
       const items = last.travelers.map(x => `<li><button type="button" data-dt="open" data-id="${esc(x.id)}">${esc(x.name[l])}${x.visiting ? ` · ${esc(t.visitingShort)}` : ''}</button></li>`).join('');
       next = `<header><span>${esc(t.listTitle)}</span><button type="button" data-dt="close">${esc(t.close)}</button></header><div class="dt-body"><ul>${items}</ul><p class="dt-muted">${esc(t.notice)}</p></div>`;
     } else {
       const m = panelModel(last, open, talk, l);
       if (!m) { open = null; return renderPanel(); }
+      name = m.name;
       const rec = last.travelers.find(x => x.id === open);
       const trade = m.visiting && m.rates ? `<div class="dt-acts" data-dt-trade="${m.left}">
           <button type="button" class="primary" data-dt="trade" data-side="buy" ${m.left && !busy ? '' : 'disabled'}>${esc(t.buy(m.lot, m.rates.buy))}</button>
@@ -246,6 +323,7 @@ export function startTravelHud(doc = globalThis.document) {
     }
     // (new content = a new height: placed again on the next frame, not up to 200 ms later — a tap in between missed, verify-pr332)
     if (next !== html || force) { panel.innerHTML = next; html = next; placedAt = 0; }
+    if (panel.getAttribute('aria-label') !== name) panel.setAttribute('aria-label', name);
     panel.hidden = false;
   }
 

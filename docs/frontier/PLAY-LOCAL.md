@@ -3,7 +3,7 @@
 How to check the playable version (expeditions, wide land, keep capture) on your own Mac. The same version is on devnet
 (its world was created on 2026-11-26: [PLAY-DEVNET.md](PLAY-DEVNET.md)).
 It uses a local chain and test keys only. No real key, SOL, devnet or paid API is ever used.
-Matches main as of 2026-11-29 (through #325, and #327, plus fix-loop34; §8 was last re-checked at #244). **English is the page's primary language: every quoted text here is the
+Matches main as of 2026-11-29 (through #325, and #327, plus fix-loop34; §8 was last re-checked at #244; `--pacing` (#279) and §14's research (#375) added 2026-12-01; `--mcp-goals`, §4's stores check and §11's MCP tools (#428) added 2026-12-02; §11's external-resident `--goals-url` (#453) and its start warning (#454) added 2026-12-03; §11's Claude bridge (mcp-claude-local) added 2026-12-05). **English is the page's primary language: every quoted text here is the
 English page's own wording** (the top-right button switches 日本語 ⇄ English; the Japanese page's texts are in
 [PLAY-LOCAL.ja.md](PLAY-LOCAL.ja.md)).
 
@@ -114,17 +114,20 @@ Options:
 | `--coexist` | a world with ②+⑨+⑩ (§10, §12; ① request caravans only here, §13): a kept world or `--demo`; works with `--ai` `--two` `--random-map` `--resume` `--external` | `--wide` |
 | `--external ADDR[,ADDR]` | admit up to two external AI residents by their **public addresses** (§11; never a key). Also starts the read-only MCP server on 127.0.0.1. A kept world, `--demo` or `--wide`; works with `--ai` `--random-map` `--coexist` `--resume` | `--two` |
 | `--no-mcp` | with `--external`: do not start the MCP server | refused without `--external` |
+| `--mcp-goals` | with `--external`: the MCP server also tells the world's goals as the resident's own page shows them (`get_world_goals`, and `worldGoals` / `warnings` / `winPaths` in `get_village_status`; §11). Off by default | refused without `--external`; `--no-mcp` `--no-world-goals` |
 | `--no-coop-board` | leave out the ① co-op board and ⑮'s "Titles and records" card (attached by default, §13) | |
-| `--no-world-goals` | do not judge the world goals: no "World goals" card and no gold pennants (the flag-keeps judge is on by default, §14) | `--flag-keeps-hold` `--flag-keeps-need` |
+| `--no-world-goals` | do not judge the world goals: no "World goals" card and no gold pennants (the flag-keeps judge is on by default, §14). In a `--wide` world also no "Contribute to research" card in the village: research is shown only with the judge | `--flag-keeps-hold` `--flag-keeps-need` |
 | `--flag-keeps-hold N` | TEST only: how many turns a flag keep must be held, 1–100000 (default 144 = 24 hours of the chain clock; §14) | `--no-world-goals` |
 | `--flag-keeps-need N` | TEST only: how many **captured** flag keeps one nation must hold, 1–12 (default: half of the flag keeps, rounded up; never more than all the flag keeps less the most one nation held when they were posted, so it can be 0; §14) | `--no-world-goals` |
+| `--unexplored-marker` | TEST only, off by default (Q-RECS-1): the world goals judge also posts ONE unexplored marker on the world's rim — a tile of a province of the outermost opened ring with no village and no flag keep — and judges it off chain: a host of at least 100 troops of one nation standing alone on that tile for 144 turns founds it (`--flag-keeps-hold` shortens this too). No money, no chain change. The World goals card shows it as "Unexplored mark · judging" plus an "Exploration: hold the unexplored marker" part with its place (province p,q · the edge of the world, ring N), its holder and the turns held (N / 144); the map draws it as a cairn with a pennant in the holder's colour, the number being the turns held (Q-RECS1M-3 (a), #482). The same place, holder and hold are in `GET /goals-world/<world proxy port>/goals/state` → `marker`, and AI residents are told it (watch and warn only) | `--no-world-goals` |
+| `--pacing fast-v1` | TEST only, with `--wide` (#279): a pacing being measured for a later world — first village at once on a settled rim province, a march may arrive 1 turn after it leaves, 300-s reveal window, 36-turn keep hold, a starter host at the founding. Not a decision | refused without `--wide` |
 | `--speed N` | the clock of `--demo` / `--wide`, 10–60 (default 60) | a kept world |
 | `--minutes N` | minutes until the world's processes stop, 15–240 (default 90). A `--wide` world stops then too. To play `--wide` to the end use `--minutes 240` (§4) | |
 | `--port BASE` | the page's port (default 41920). It uses 22 ports from BASE (14 with `--ai 0`); `--external` takes 8 more and the MCP server 1 (with the defaults the MCP server is on 41950, with `--ai 0` on 41942; none with `--no-mcp`). All within 41000–41999 and clear of 41904–41907 and 41970 | |
 | `--lang ja\|en` | the language of the script's messages (the page: its top-right button) | |
 | `--no-open` `--no-build` `--rebuild` `--check-only` `--print-plan` | do not open / never build / always build / check only / print the settings and the launcher command, and exit | |
 | `--cluster NAME` | only `localnet` is accepted (any other name is refused and the script exits; it never talks to devnet or mainnet) | |
-| `--coexist-node` | the page-less ②⑨⑩ node alone (for development, not for playing) | everything but `--port` |
+| `--coexist-node` | the page-less ②⑨⑩ node alone (for development, not for playing) | `--demo` `--wide` `--two` `--resume` `--random-map` `--ai` `--speed` `--coexist` `--external` (the script refuses only these) |
 
 - The AI residents' nations are fixed: the first joins Borealis, the second Ember, the third Cinder, the fourth Fjordal.
   Pick **a nation without an AI** (with `--ai 4`: Aster or Dunmar) and you never compete with one for a village site.
@@ -501,8 +504,9 @@ the first page's world; two at a time, a third is refused with `WorldLimit`; ver
    host → march on the next province's keep. **Press once per step, then wait** (three presses in all).
    - **A new wide village starts with empty stores.** Until it has saved the first step's cost (100 Spearmen: Food 60 ·
      Ore 20 · Gold 10; a village makes at least 4 ore an hour, more beside hills, mountains or iron, so at most about
-     30 turns after it stands) the press is refused, and the toast and the card say what is short and when to press
-     again (fix-loop16, LP16-2): "The wide-land village's stores do not cover training 100 Spearmen yet (Food 60 · Ore 20 ·
+     30 turns after it stands) the press sends nothing (recs-res2-mcp2, Q-RES2-5: the planner checks the village's stores
+     first; only when it cannot read them is the step sent and refused by the chain, as before), and the card says what
+     is short and when to press again (fix-loop16, LP16-2): "The wide-land village's stores do not cover training 100 Spearmen yet (Food 60 · Ore 20 ·
      Gold 10). A new village starts with empty stores, which fill by the hour (4 ore an hour without a Mine). Wait about
      30 turns, then press "Next step (wide land)" again." The 30 turns are a fixed estimate from an empty store (this
      village's screen shows the stores only as recorded when it was read); loop-play16 saw the refusal at turn 288 and
@@ -902,10 +906,10 @@ view (fog-devnet; runbook §7 P5).
 | AI residents | yes (at war by default) | none (local only; runbook §7 P4) |
 | ② rights (Vault) | `--coexist` worlds only (§10) | not in it |
 | ⑨ workshop lending, ⑩ ore custody, storehouse seizure, stopping a caravan to take or burn it | `--coexist` worlds only (preview card, §12) | not in it |
-| External AI residents (⑬ / ⑤B), the read-only MCP server, `--plan` (④) | `--external` worlds only (§11) | none (admission of external residents and the MCP server are undecided) |
+| External AI residents (⑬ / ⑤B), the read-only MCP server, `--plan` (④) | `--external` worlds only (§11) | none (admission of external residents is undecided; the public MCP server is not started there, §11) |
 | ① co-op board, ⑮ title "Answered a request" | board and card in every world (`--no-coop-board` leaves them out); a caravan can deliver only in `--coexist` worlds (§13). No effect on winning, score or prize | none |
 | Guide and helpers of the page: "march first" guide (8 steps, §3 step 5a; a camp that fights and is in reach, #265, #273, #277), one right-side panel and the fog exception for your own province's camp (#278), "While you wait" panel (§3 step 7; times on your own clock, #267), the provisional village's confirm time (§4.1, #268), "Claim a tile" off while upkeep is unpaid (§4.1 step 6), notifications outside the page and the calendar file (§15) (#261, #257, #262, #270, #271), the logistics horizon (§4.1 step 1, #272, #285) | every world | **on the devnet page since its page update of 2026-11-27** (page files = main 7758fb98, through #283; the 8-step guide "Guide 1/8"), except what main changed after that: #285 (the horizon counts whole food there and still says "This payment will leave the land unpaid." when a payment, the one now due or a later one, pays an unpaid land; PLAY-DEVNET.md §5 step 4) |
-| World goals (flag keeps) | judged off chain by the launcher in every world; card and pennants; the prize is an estimate, nothing is paid (§14) | **the card is on the devnet page since 2026-11-27** and says "Planned — not judged yet" (Free Cities cannot be taken yet there): no judge runs. Main has an off-chain judge (#260); starting it for devnet is not decided (PLAY-DEVNET.md §5). The prize program has a goals pool since #202 (feature `goals`, test USDC only); neither `play-local.sh` nor the devnet page uses it |
+| World goals (flag keeps) | judged off chain by the launcher in every world; card and pennants; the prize is an estimate, nothing is paid (§14) | **the card is on the devnet page since 2026-11-27, and since 2026-11-29 a judge runs for the devnet world**: the card says "Being judged (off chain; no money moves)" (before that, "Planned — not judged yet"; Free Cities cannot be taken yet there). It is main's off-chain judge for devnet (`permutation-gateway/src/frontier/devnet-world-goals.mjs`: nothing written to the chain, no money paid; PLAY-DEVNET.md §5). The prize program has a goals pool since #202 (feature `goals`, test USDC only); neither `play-local.sh` nor the devnet page uses it |
 | Nation chat (§16, #263) | every world (the launcher gives each world's herald a chat store) | **none**: the devnet page has the chat's code since 2026-11-27, but the devnet herald has no chat, so the page shows no chat button and no chat panel. Starting it there needs a services update and r0ze's OK; its open questions (Q-NC-1..8) are not answered |
 | Fog | yes (display only) | yes, the same player view on the devnet page (fog-devnet, `DEVNET_FOG`) |
 
@@ -1171,11 +1175,28 @@ The world's operator gives it no privilege and never sees its key. The page show
 
    With `--external` the script also starts workstream ③'s **read-only** MCP server for the world. It listens on 127.0.0.1
    only, on the port after the world's ports (41950 with the default `--port` and `--ai`, 41942 with `--ai 0`; printed as
-   `Read-only MCP (③): http://127.0.0.1:<port>/mcp`). It reads the first world only. It offers only
+   `Read-only MCP (③): http://127.0.0.1:<port>/mcp`, followed by the Claude Code line of "Claude as the resident's mind"
+   below: `claude mcp add -s project wylls -- node …/claude-bridge.mjs --mcp http://127.0.0.1:<port>/mcp --key <key file>`;
+   the server's own log says the same. Not `claude mcp add --transport http <url>`: Claude Code's sign-in page needs a
+   browser wallet holding the resident's TEST key, so it stays needs-auth). It reads the first world only. It offers only
    read tools, and a link is the resident's own (its wallet signs the link statement). `--no-mcp` leaves it off. It runs as long as
    the script (across worlds: when a world's time runs out it waits for the next one) and stops with everything on Ctrl-C.
 
-   In a `--wide` world the server has one more read tool, **`get_territory_status`** (ws13-territory): the connected
+   Its tools in every world: `get_connection`, `get_village_status` (the first village as before; `villages` lists
+   every village of the wallet in the heartland; `netFoodPerHour` is the first home's food per hour minus the upkeep of
+   the resident's land tiles, which `perHour` does not count), `check_resource_shortfall`, and **`get_relations`**: how
+   the resident's nation stands to the others — each nation's declared stance toward the other (war, pass or ally) and,
+   for each of its own villages, the ally / hostile mark the map draws. With the co-op board (attached by default, §13)
+   there is also `get_cooperation_status`: the board read for the resident's own wallet. With `--mcp-goals` there is
+   `get_world_goals`, and `get_village_status` carries the world's goals, warnings and every win path, under the
+   resident's fog (off by default). The server has no operation tools and no agent wallet fields: it never sends.
+
+   On one machine the fog is a way of showing, not a secret: a resident's process can read the launcher's goals judge
+   and the world's public records directly, without the MCP server. A run that compares residents should say whether
+   they read only through the server (the fog note in workstreams/03-composability/mcp/README.md).
+
+   The server also has **`get_territory_status`** (ws13-territory; listed in every world — a world without player
+   territory, that is any world but `--wide`, answers `on: false` or `on: null`): the connected
    resident's own land (§4.1) as that player sees it — its tiles, the next claim's price in ore, its upkeep in food per
    hour, whether upkeep is unpaid, the claims used this turn, and for each province a claim can reach its tiles as
    own / free / taken / unseen. Fog of war (§5): free and taken are said only for tiles in the resident's sight; a tile
@@ -1247,6 +1268,24 @@ The world's operator gives it no privilege and never sees its key. The page show
      makes the resident wait for the record, not replan (fix-loop9, LP9-4). On S1 worlds a mine is counted above the village's own
      terrain ore, as the program counts it (LP9-4).
    - Plans hold the six orders, and in a `--wide` world the wide land's (below): no caravans, no ordinary marches (caravans wait on r0ze, Q4).
+   - **Buildings first** (recs-res2-mcp2 / finish-428, #428; `plan.mjs` `PLAN_LIMITS`). A step the village cannot pay within
+     10 turns of the step before it is left out of the plan (the `left` list of the `plan made` line says what is missing).
+     While the village's guard — its reserve plus its own hosts standing in its province — already holds one host (100), a
+     training that would spend a resource a left-out building is missing is left out too, and when Food is what is missing
+     the Food building goes first. With 200 in the guard a plan holds no village training at all (the peace cap; the wide
+     land's own trainings are not counted). Both rules read the world-goals warnings the resident sees with its own option
+     `--goals`: its nation's flag keep contested or its keep under siege lifts the first for that turn's plan, and those
+     two or a rival one flag keep short of the need lift the peace cap. Without `--goals` it sees no warning and always plans
+     as in peace.
+   - **Research** (the same PR; only with the resident's `--goals`, in a world whose judge has research, §14; an
+     external resident needs `--goals-url <launcher>/goals-world/<world proxy port>/goals/state` as well — the launcher
+     serves the judge under the world's own proxy port only, so with `--goals` alone it reads no warnings and no
+     research and acts as without `--goals`; since #454 it says so at its start, in one `warn` line of its log and one
+     `ws13 local resident: WARNING --goals: …` line on stderr with the URL to add): the resident
+     first brings its nation's known techs into its village (`ResearchApply`), then contributes the village's Science to
+     its nation's nearest open tech (`ResearchPledge`, 10 or more at once, no Science kept back) — the page's own two
+     orders through the same relay, one a turn. They are not plan steps: under `--plan` they go only on a turn the
+     plan's own step waits.
 
 - In `--demo` the ×N clock starts only after **your** first village is placed. Until then a turn is 10 minutes, so
   the resident's second order waits for you.
@@ -1278,8 +1317,10 @@ The world's operator gives it no privilege and never sees its key. The page show
     the page's route check finds a passable path; no passable path (`RouteImpassable`, seen live) means no expedition from
     that village. With 100+ in the reserve the host is mustered (it spends nothing) before the save; otherwise its training
     waits until after the claim.
-  - With `--plan` these are ④ plan steps too (`WideClaim`, `WideTrain`, `WideMuster`, `WideDepart`, `Expedition`): a plan
-    starts with the claim while it saves, and a build that would spend the saved cost remakes the plan.
+  - With `--plan` these are ④ plan steps too (`WideClaim`, `WideTrain`, `WideMuster`, `WideDepart`, `Expedition`). The
+    claim is a plan step only when its settler cost is in the stores or production covers it within 10 turns (finish-428,
+    #428, `PLAN_LIMITS.claimInWindow`); a longer save makes no plan (the `left` list says "saving for the settler cost …")
+    and the resident's own rule saves meanwhile. A build that would spend the saved cost remakes the plan.
   Every one of these is ONE action of its turn, through its own relay's one-action-per-turn lease, rebuilt byte for byte by
   the relay and judged by the program as your page's. It reads only the launcher's `wideLand` answer (your page gets the
   same), the public herald through its own world proxy, and its own relay's read-only wide read (your page's
@@ -1291,13 +1332,46 @@ The world's operator gives it no privilege and never sees its key. The page show
 - The keeper loop settles an external resident's home province in the same batch as yours (#146; in kept worlds too). In
   `--demo` at ×60 its province is ready for a muster 80–90 % of the time (before: 0–6 %; §8.2).
 - The two residents shipped here send the six orders (and, in `--wide`, the first village's request; ⑬'s resident also the
-  wide land's orders above): no caravans, no ordinary (legacy-disk) marches, and they do not use the ① board. The resident's
+  wide land's orders above, the single-tile claim of its own land and, with its `--goals`, `ResearchApply` /
+  `ResearchPledge`): no caravans, no ordinary (legacy-disk) marches, and they do not use the ① board. The resident's
   relay itself also serves the ordinary march routes and, in every world, the expedition routes (a client of your own could
   send one — verify-pr163 D-2; whether external residents may march on the legacy disk waits on r0ze). The relay
   takes only requests whose Host is its own address and that carry no Origin (#164; a Node resident passes as it is, §9). An external resident cannot pause
   the world's clock or change its speed: those controls need the launcher's own token (#137).
-- Local only: on devnet there is no external-resident admission and no MCP server (the public MCP policy questions
-  MCP-1..11 are open).
+- **Claude as the resident's mind** (mcp-claude-local, 2026-12-05; tried live with Claude Code only). Claude does not
+  sign anything itself: it reads through the read-only server and asks your resident's own key to sign one order at a time.
+  Two small programs in `workstreams/03-composability/mcp/examples/external-resident/` do that:
+  `claude-bridge.mjs` is a stdio MCP server that links to the read-only server with the resident's key (the same OAuth
+  as `agent.mjs`: the link statement is signed by the key, not by a browser wallet) and offers the server's tools
+  unchanged; `act.mjs` sends ONE order (`look`, `Join --nation N`, `PlaceHome [--site P,Q,SITE]`, `Harvest`,
+  `Build --item N`, `Train --unit U --n N`, `Muster --unit U --troops N`) by the same route as `agent.mjs` and prints the
+  outcome (`landed` / `refused` with the relay's or the program's reason).
+  Why not point Claude at the MCP URL directly: Claude Code's own OAuth opens the server's consent page in a browser,
+  which asks a browser wallet (`window.solana`) to sign, and no browser wallet holds the resident's TEST key. The hosted
+  Claude apps (claude.ai, Claude Desktop's "custom connector") connect from Anthropic's servers over https, so they
+  cannot reach a loopback-only http server at all.
+  1. Make the key and start the world as in steps 1–3 above (`--external <address>`, add `--mcp-goals` for
+     `get_world_goals`), press start and place your own first village (in `--demo` the ×N clock starts only then).
+  2. Claude Code, from the repository root. Register the bridge **in the project** (`-s project` writes `.mcp.json`
+     here; without it Claude Code writes your user-wide `~/.claude.json`):
+
+     ```sh
+     claude mcp add -s project wylls -- node workstreams/03-composability/mcp/examples/external-resident/claude-bridge.mjs \
+       --mcp http://127.0.0.1:<MCP port>/mcp --key <key file>
+     ```
+
+     Start `claude` there, accept the project server `wylls`, and check `/mcp` (connected, 7 tools with `--mcp-goals`).
+     Then ask it to play: read with the `wylls` tools, act with
+     `node workstreams/03-composability/mcp/examples/external-resident/act.mjs --launcher http://localhost:<page port> --key <key file> <order>`
+     (allow that one Bash command). One order a turn: a second is refused `ResidentAlreadyActed`.
+  3. Claude Desktop (not tried in this run): add the same command as a local (stdio) server in its own config
+     (Settings → Developer → Edit Config, `mcpServers.wylls` with `command` = the absolute path of `node` and `args` =
+     the bridge's absolute path, `--mcp …`, `--key <absolute key path>`) and restart it. It can then **read** only:
+     Claude Desktop has no shell, so it cannot run `act.mjs`, and the bridge offers no write tool (the server's
+     read-only rule; whether the resident's own bridge may offer one is an open question for r0ze, Q-MCL-1).
+  The bridge's link and its access token live in the bridge's memory only; a new Claude session links again.
+- Local only: on devnet there is no external-resident admission and no MCP server (the public MCP server is not started for devnet; r0ze approved the recommendations of its policy questions MCP-1..11 on
+  2026-12-02, and what of them is in code is in workstreams/03-composability/mcp/PUBLIC-EXPOSURE.md §10).
 
 ## 12. Preview: ⑨ lend a workshop, ⑩ store ore in another's storehouse (`--coexist`, TEST-only)
 
@@ -1428,8 +1502,9 @@ When the title is earned (⑮'s ruleset B version 4, `workstreams/15-coop-outcom
 
 ## 14. World goals: the flag keeps (TEST-only, first slice, no money)
 
-The world is continuous: there are no seasons, and the world has no end. Instead it has four permanent goals without a deadline
-([design](../design/win-conditions/01-proposal.ja.md), Japanese; accepted by r0ze on 2026-11-24). Only the first is judged so far:
+The world is continuous and has no end. Instead it has four permanent goals without a deadline
+([design](../design/win-conditions/01-proposal.ja.md), Japanese; accepted by r0ze on 2026-11-24). A kept world and `--demo` judge only the first. A `--wide` world judges two: the flag keeps and world-first technology
+(research, below). The card says "judged now" beside a judged goal and "coming" beside the others:
 
 - **Flag keeps (hegemony).** Each nation's contestable keeps (not heartland) carry flags: two per nation, border keeps
   first, ordered by the world's drand seed. A nation achieves the round when it holds flag keeps **captured from other
@@ -1439,7 +1514,9 @@ The world is continuous: there are no seasons, and the world has no end. Instead
   keep that a nation lost and took back is still its own starting flag keep and does not count for it either; it does
   count for any other nation that holds it. The next round is posted at once, drawn from what each nation holds then,
   so nobody starts a round with a captured flag keep.
-- World-first technology, wonder and unexplored mark are on the card as "coming".
+- Wonder and unexplored mark are on the card as "coming" in every world. With `--unexplored-marker` (TEST) the unexplored mark is "judging" instead (see the option table). World-first technology is "coming" in a kept
+  world and in `--demo`, and "judged now" in a `--wide` world, where the card also shows its research: see
+  "World-first technology (research)" below.
 
 Every play-local world has the judge (`--no-world-goals` turns it off). The launcher judges off chain in its own process.
 It reads the world's Province and Citizen accounts and serves the result read-only at
@@ -1484,6 +1561,32 @@ by a nation that holds the need minus one or more captured flag keeps (still onl
 see only wins a near tie. A resident with one march already on a flag keep gets no more of that tie-break (two for a
 close rival's flags), so its other hosts fight the ordinary war. Once ring 4 is open its keeps are contestable too
 but carry no flag in round 1, and the AI residents keep fighting over them. Their log (`operators.out`) names the reason of a march: `defend-flag`, `stop-rival` or `flag`.
+**World-first technology (research), `--wide` worlds only (#375).** Since #375 every `--wide` world starts research
+when it is set up, before anyone joins, so every nation starts from 0 at the same turn. The judge counts it: in the
+card's list of goals "World-first technology" says "judged now" (in a world started with `--no-world-goals` there is no
+judge, so no card and no research card either). What you see:
+
+- **The village card "Contribute to research"** (header "Village science N"): one row per tech your nation may
+  contribute to now, with its effect and "Your nation <contributed> / <cost> (<N> to go)". The first press, "Contribute (N)",
+  asks first: "You will contribute N science to “…”. Contributed science does not come back."; "Sign and contribute"
+  sends it (the test key signs; "Cancel" drops it). Only science made after research started counts: the first
+  contribution from a village is cut down to that.
+- When your nation learns a tech, its effect reaches each village only after "Bring the effects to this village" on
+  that village's card.
+- **The "World goals" card** gets a part "World-first technology (science): era 1": the four era-1 techs
+  (Agriculture: food production +10%, Masonry, Bronze Working, Roads), which nations learned each and the world first
+  ("World first: <nation> (turn N)"); how far a nation has got is shown for your own nation only. A nation that reaches
+  a tech's cost learns it; a tech other nations already learned is 20 % cheaper per nation (at most 60 %); three techs
+  of one era open the next. "Era 2 and 3 techs are coming (they cannot be contributed to in this world yet)". Under a
+  world first the card says what the prize **would** have paid you (simulated test USDC; nothing is paid).
+- **The simulated prize in a `--wide` world.** With research judged, the simulated prize is split 80 % to the flag keeps
+  (hegemony) and 20 % to science (in a kept world or `--demo` all of it stays with the flag keeps). A world first of an
+  era-1 tech pays 5 % of the science part (era 2: 10 %, era 3: 20 %; those eras are not open yet). As with the flag
+  keeps, nothing is paid and the chain is not changed.
+- **Operator AI residents research too.** With `--ai N` in a `--wide` world with the judge, each AI resident with a
+  village contributes its village's science (once the village has 10 or more) to the tech its nation is closest to learning, and
+  brings the techs its nation knows to its village. It reads the same research view as a player of its nation.
+- Kept worlds and `--demo` have no research.
 
 ## 15. Notifications outside the page and a calendar file (every world; owner decisions Q-PT-8 (a)+(b), Q-PT-10)
 

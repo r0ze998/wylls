@@ -94,8 +94,21 @@ export function pledge(st, { nation, tech, amount, science, bell }) {
 }
 
 /**
+ * The cost a catch-up settle at `bell` prices with: only the OTHER nations that learned the tech BEFORE `bell` discount it
+ * (fix-474, verify-pr474 F-1). The judge of bell b runs a turn or two late (goalJudge in turn b+2) and by then `knownBy`
+ * can hold learns of b+1; pricing from them back-dated a learn to b that was only affordable at b+1 — and under
+ * Q-VP436-1 (b) the earliest learn bell decides the science winner. Learns before `bell` is what `othersOf` reads when
+ * the settle runs on time (scienceStep at the turn's start, before any pledge of that bell).
+ */
+export function settleCostOf(st, t, nation, bell) {
+  const k = Math.min(st.nations.filter((y, m) => m !== nation && y.learnedAt[t] !== null && y.learnedAt[t] < bell).length, st.rules.discountMaxNations);
+  return Math.ceil((st.rules.cost * Math.max(0, 10_000 - st.rules.discountBpsPerNation * k)) / 10_000);
+}
+
+/**
  * A catch-up settle (the real WideResearchSettle, anyone, every turn): a tech whose cost fell to or below what a nation
- * already pledged is learned at `bell` without a new pledge. Mutates `st`; → the `[nation, tech]` pairs learned.
+ * already pledged is learned at `bell` without a new pledge. Priced by `settleCostOf` (learns before `bell` only), so a
+ * late settle for an earlier bell stamps no learn its bell could not pay. Mutates `st`; → the `[nation, tech]` pairs learned.
  */
 export function settle(st, bell) {
   const out = [];
@@ -103,7 +116,7 @@ export function settle(st, bell) {
   for (let n = 0; n < NATIONS; n++) for (const t of DEMO_TECHS) {
     const x = st.nations[n];
     if (x.known & bit(t.id) || x.pledged[t.id] <= 0) continue;
-    if (x.pledged[t.id] >= costOf(st, t.id, n, bell)) { x.known |= bit(t.id); x.learnedAt[t.id] = bell; out.push([n, t.id]); st.log.push({ bell, kind: 'settle', nation: n, tech: t.id }); }
+    if (x.pledged[t.id] >= settleCostOf(st, t.id, n, bell)) { x.known |= bit(t.id); x.learnedAt[t.id] = bell; out.push([n, t.id]); st.log.push({ bell, kind: 'settle', nation: n, tech: t.id }); }
   }
   return out;
 }
@@ -149,5 +162,9 @@ export function recordOf(st, viewer, bell) {
         ...(isNation(viewer) ? { cost: costOf(st, t.id, viewer, bell), pledged: st.nations[viewer].pledged[t.id], known: !!(st.nations[viewer].known & bit(t.id)) } : {}) };
     }),
     known: st.nations.map((_, n) => knownCount(st, n)),
+    // (fix-427, verify-pr427 F2) the bell each nation learned each tech (null: not yet) — public timing: every nation's
+    // known techs (knownBy) are shown and a page that looks each turn sees them change; the goal card's race line reads a
+    // rival's science pace from it (goalhud.mjs sciLeft). Pledged totals stay fogged.
+    at: st.nations.map(x => [...x.learnedAt]),
   };
 }

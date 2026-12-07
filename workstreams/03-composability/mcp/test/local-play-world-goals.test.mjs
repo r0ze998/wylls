@@ -12,7 +12,7 @@ import { Auth } from '../src/auth.mjs';
 import { createWyllsMcp } from '../src/server.mjs';
 import { createHandler, listen } from '../src/http.mjs';
 import { LocalPlayGame } from '../src/local-play-game.mjs';
-import { TOOLS, WORLD_GOALS_TOOL } from '../src/tools.mjs';
+import { TOOLS, WORLD_GOALS_TOOL, READ_ONLY_HIDDEN } from '../src/tools.mjs';
 import { narrate, NARRATION_MAX_LINES } from '../src/narrate.mjs';
 import { localPlaySettings } from '../bin/local-play-settings.mjs';
 
@@ -29,7 +29,8 @@ async function server(w, { worldGoals = false, narrate: nar = false, pageOrigin 
   const season = seasonAddresses(fx.PROGRAM, fx.SEASON_ID).season;
   const fetch = async (url, init = {}) => {
     const u = new URL(url);
-    sent.push(`${init.method ?? 'GET'} ${u.origin === PAGE ? 'PAGE' : ''}${u.pathname}`);
+    // (test-gaps-23: with the query string — the "no ?nation= query" check below could not fail on the path alone)
+    sent.push(`${init.method ?? 'GET'} ${u.origin === PAGE ? 'PAGE' : ''}${u.pathname}${u.search}`);
     if (u.origin === RELAY && u.pathname === '/gw/f/local-play/info') return { status: 200, ok: true, json: async () => ({ localPlay: true, cluster: 'localnet', program: fx.PROGRAM, season, wallet: w.o }) };
     if (u.origin === PAGE && /^\/goals-world\/\d{5}\/goals\/state$/.test(u.pathname)) return { status: 200, ok: true, json: async () => judge(faction ?? 0) };
     if (u.origin === RELAY) return { status: 404, ok: false, json: async () => ({ error: 'not a local-play route' }) };
@@ -49,7 +50,8 @@ async function server(w, { worldGoals = false, narrate: nar = false, pageOrigin 
   s.c = client(s, tok.access_token);
   return s;
 }
-const READ_NAMES = TOOLS.filter(t => t.annotations.readOnlyHint === true && t.name !== 'prepare_caravan').map(t => t.name);
+// (Q-MCP2-5 (b) / Q-MCP2-4 (b), 2026-12-02: no operation tools on the read-only server; get_relations is there)
+const READ_NAMES = [...TOOLS.filter(t => t.annotations.readOnlyHint === true && t.name !== 'prepare_caravan' && !READ_ONLY_HIDDEN.includes(t.name)).map(t => t.name), 'get_relations'];
 const strip = v => JSON.parse(JSON.stringify(v, (k, x) => (k === 'asOf' ? undefined : x)));
 
 test('WG1 off (the default): tools/list and get_village_status are as before, and nothing is read from the goals judge', async () => {
@@ -91,7 +93,12 @@ test('WG2 on: get_village_status carries worldGoals + warnings (pushed, unasked)
     assert.ok(!('territory' in st.winPaths), 'the territory digest is worldGoals, not repeated');
     assert.ok(!s.sent.some(x => x.includes('?nation=')), 'no nation query to a judge without research');
     const g = (await s.c.tool('get_world_goals')).structuredContent;
-    assert.deepEqual(strip({ ...g, owner: undefined }), strip(st.worldGoals));
+    assert.deepEqual(strip({ ...g, owner: undefined, winPaths: undefined }), strip(st.worldGoals));
+    // (item3-mcp-local) the dedicated tool answers every win path too, not only the flag keeps: a resident that asks
+    // get_world_goals (its description says it answers the world's goals) must not miss science / economy / …
+    assert.deepEqual(strip(g.winPaths), strip(st.winPaths), 'get_world_goals carries the same winPaths as get_village_status');
+    assert.ok(!('territory' in g.winPaths), 'the territory digest is the answer itself, not repeated');
+    assert.match(WORLD_GOALS_TOOL.description, /winPaths/, 'the description names winPaths');
     assert.equal((await s.c.tool('get_world_goals', { wallet: w.stranger })).structuredContent.error.code, 'BadRequest');
     assert.ok(s.sent.every(x => x.startsWith('GET ')), s.sent.join('\n'));
     assert.ok(s.sent.some(x => x.startsWith('GET PAGE/goals-world/41704/goals/state')), s.sent.join('\n'));

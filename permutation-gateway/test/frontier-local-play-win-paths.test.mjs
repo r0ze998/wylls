@@ -29,7 +29,14 @@ test('WP1 main\'s judge (territory only): five paths in a fixed order, territory
   assert.deepEqual(w.paths.map(p => [p.id, p.live]), [['territory', true], ['science', false], ['economy', false], ['exploration', false], ['diplomacy', false]]);
   assert.deepEqual(w.territory, goalsDigest(ctx), 'the territory digest is exactly #341\'s');
   assert.match(w.paths[1].why, /never started/);
-  assert.match(w.paths[4].why, /owner/);
+  assert.match(w.paths[4].why, /walletless demo only \(#392\)/);   // (items-21-24: the council is built — #392 — demo only; no longer "waits for the owner")
+  // (item3-mcp-local) economy and exploration ARE built — the walletless demo judges both since item ㉑ — but no local
+  // world's judge does: the why must say so, not "not built yet in this game" (an AI resident would take it as never)
+  for (const p of [w.paths[2], w.paths[3]]) {
+    assert.doesNotMatch(p.why, /not built yet in this game/, p.id);
+    assert.match(p.why, /not judged in this world/, p.id);
+    assert.match(p.why, /demo/, p.id);
+  }
   assert.deepEqual(w.paths[0].own, { captured: 0, capturedLong: 0, need: 2, turnsToNeed: null });
   assert.deepEqual(w.paths[0].summary.leader, { nation: 2, captured: 1, capturedLong: 0 });
   assert.deepEqual(pathsLine(w), { on: true, paths: ['territory:live', 'science:off', 'economy:off', 'exploration:off', 'diplomacy:off'], warnings: w.warnings.map(x => `${x.path}/${x.kind}`) });
@@ -40,7 +47,7 @@ test('WP2 a judge with research (#375): science live — own known/world firsts/
   const w = winPathsDigest({ answer: answer({ research }), faction: 3, hasVillage: true, seenKeeps: new Map(), bell: 100 });
   const s = w.paths.find(p => p.id === 'science');
   assert.equal(s.live, true);
-  assert.deepEqual(s.own, { known: 1, worldFirsts: 1, nearest: { tech: 'masonry', left: 50, cost: 300, firstTaken: false } });
+  assert.deepEqual(s.own, { known: 1, worldFirsts: 1, knownMask: 4, nearest: { tech: 'masonry', id: 1, left: 50, cost: 300, firstTaken: false } });   // (recs-res2-mcp2: + id, the tech's number; finish-428 Q-RECS-5: + knownMask, the known techs by number — tech 2 here)
   assert.deepEqual(s.summary.openTechs, ['masonry']);
   assert.deepEqual(w.warnings.filter(x => x.path === 'science'), [{ path: 'science', kind: 'tech-first-taken', tech: 'agriculture', by: [1] }]);
   // a viewer-less view (no `mine`): public facts only, no own, no warning
@@ -85,4 +92,19 @@ test('WP4 the eyes: no `?nation=` query to a judge without research (main 404s i
   // readNationGoals: loopback judge URL and a nation 0-5 only
   assert.equal(await readNationGoals('http://example.com/goals-world/41704/goals/state', 3, { fetch: mk(answer()) }), null);
   assert.equal(await readNationGoals(URL0, 6, { fetch: mk(answer()) }), null);
+});
+
+// items-21-24 (㉒, r0ze 2026-11-30 09:27 "push all win paths to AI each turn"): a path that is not judged in a local
+// world tells the resident WHERE it exists, never a stale "its design waits" — the world council is built (#392, design
+// answered Q-DIP2-1..9), in the walletless demo only, like the great work (#382) and the unexplored marker (#386).
+test('not-live paths say "demo only" with their PR; none says its design still waits', () => {
+  const want = { economy: '#382', exploration: '#386', diplomacy: '#392' };
+  for (const [id, pr] of Object.entries(want)) {
+    const p = WIN_PATHS.find(x => x.id === id);
+    const r = p.adapter({ answer: null, faction: 1 });
+    assert.equal(r.live, false, id);
+    assert.match(r.why, /walletless demo only/, id);
+    assert.ok(r.why.includes(pr), `${id} names ${pr}`);
+    assert.doesNotMatch(r.why, /wait|Q-DIP|owner|\bAI\b|season/i, id);
+  }
 });

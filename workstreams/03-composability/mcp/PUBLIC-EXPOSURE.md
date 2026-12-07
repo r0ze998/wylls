@@ -1,8 +1,8 @@
 # ③ MCP public exposure for a devnet season (policy + what is implemented)
 
 2026-11-20. Status: **design + implementation behind settings, default OFF, loopback only. Nothing is exposed.**
-The decisions only r0ze can take are listed at the end (§9) with recommendations; until they are taken the code
-keeps the safest choice (keys only, no anonymous access, public scope only, loopback bind).
+The decisions only r0ze can take are listed at the end (§9) with recommendations; all were approved on 2026-12-02
+and §10 says what of them is in code. The defaults stay the safest choice (keys only, no anonymous access, public scope only, loopback bind).
 
 Code wins over this text. Files: `src/public-mcp.mjs`, `src/public-tools.mjs`, `src/api-keys.mjs`,
 `src/rate-limit.mjs`, `src/audit.mjs`, `src/exposure.mjs`, `bin/wylls-mcp-public.mjs`, `bin/public-settings.mjs`,
@@ -16,11 +16,11 @@ Code wins over this text. Files: `src/public-mcp.mjs`, `src/public-tools.mjs`, `
 |---|---|---|---|---|
 | **P — public world data** | `bin/wylls-mcp-public.mjs` (new, separate process) | any agent with a public API key (anonymous only if r0ze allows it) | read the public herald: season, standings, nations, sieges, final results, one Holding by coordinates | **may be public** (§9 Q1). It serves nothing the herald does not already serve to anyone |
 | **O-read — an owner's own view** | `bin/wylls-mcp.mjs` (existing) | an OAuth link the **owner's wallet signed** | the owner's village, storehouses, operations, the agent's budget (off-chain data of the relay and this server) | owner-only, never public |
-| **O-write — acting** | `bin/wylls-mcp.mjs`, `send_caravan` only | the same link **plus** `wylls.caravan`, the owner-signed grant limits and the owner-signed relay capability command | send a caravan between the owner's own places through the agent wallet | **not reachable on devnet today**: the relay refuses `--agent-wallet` off localnet (`permutation-gateway/src/frontier/config.mjs:249`), and the playable lane's page actions are localnet-only (devnet runbook P1/P4) |
+| **O-write — acting** | `bin/wylls-mcp.mjs`, `send_caravan` only | the same link **plus** `wylls.caravan`, the owner-signed grant limits and the owner-signed relay capability command | send a caravan between the owner's own places through the agent wallet | **not reachable on devnet today**: the relay refuses `--agent-wallet` off localnet (`permutation-gateway/src/frontier/config.mjs`: "--agent-wallet: the test custody exists on localnet only"), and the playable lane's page actions are localnet-only (devnet runbook P1/P4) |
 
 Never through MCP, on any surface: anything signed with a player's key (the servers hold no player key: the owner
 server holds a sealed relay *capability*, not a session key), any `NEVER_DELEGATED` action (`Join`, `SetSession`,
-`PlaceHome`, `FileTicket`, `FileOutpost`, `DeclareSiege`, `RetireHost` — refused by the agent policy whatever a policy
+`PlaceHome`, `FileTicket`, `FileOutpost`, `DeclareSiege`, `RetireHost`, `IssueGrant`, `RevokeGrant`, `GrantCapacity`, `RevokeCapacity`, `OpenLot` (`permutation-gateway/src/frontier/agent/contract.mjs` `NEVER_DELEGATED`) — refused by the agent policy whatever a policy
 lists: `policy.mjs` `normalisePolicy`/`checkAllowed`, re-checked by test E10), relay sponsorship, operator or time
 controls. An external AI (⑤ B) acts only by signing its own transactions with its own wallet, under the same rules as a
 person; MCP only lets it observe.
@@ -29,6 +29,19 @@ person; MCP only lets it observe.
 runbook P5). The chain and the herald serve every account to everyone by design. The public tools therefore reveal
 nothing secret and promise to hide nothing; a scraper could read the same data from the herald directly. What the
 public server adds is attribution, quotas and a smaller surface, not secrecy.
+
+**The public server applies no fog (Q-MCP2-3, owner 2026-12-02: keep, and say so).** Any key holder can read any
+Holding by its coordinates (`get_public_holding`: its owner Citizen, order, generation), every siege and keep of the
+latest turn (`get_sieges`), every nation's standings (`get_standings`) and the stances between all nations
+(`get_nations`) — whether or not a village of theirs could see them on the page. This is public chain data and stays
+so; a world whose fog must hold against outside readers must not be served by this server (and its herald must not be
+public either). The per-player fog exists only on the read-only local-play server (`get_territory_status`,
+`get_world_goals`), and there it is advisory too: README "Fog is advisory on loopback".
+
+**Wording (Q-MCP2-10, owner 2026-12-02).** Seasons were abolished on 2026-11-23: the world is continuous. The tool
+names `get_world_season` and `get_season_final` and the answers' fields (`season`, `final`) are kept so that clients
+do not break; their titles, descriptions and error texts speak of the world. Where this document says "season" below
+it means the period the server is exposed for a devnet world, not a round of the game.
 
 ## 2. Authentication
 
@@ -50,6 +63,7 @@ static secret; API keys with acting scopes (refused at load: `api-keys.mjs` `KEY
 | `get_world_season`, `get_season_final`, `get_public_holding` | public | `wylls.public` | 1 |
 | `get_standings`, `get_nations`, `get_sieges` | public | `wylls.public` | 2 |
 | `get_connection`, `get_village_status`, `check_resource_shortfall`, `prepare_caravan`, `get_operation_status`, `get_run_status`, `list_operations`, `get_cooperation_status` (opt-in) | owner | `wylls.read` | 1 call |
+| `get_connection`, `get_village_status`, `check_resource_shortfall`, `get_relations`, and opt-in `get_cooperation_status`, `get_territory_status`, `get_world_goals` (no operation tools: it never sends) | read-only local-play (loopback only, never public) | `wylls.read` | 1 call |
 | `send_caravan` | owner | `wylls.read` + `wylls.caravan` + signed grant | 1 call |
 
 The public server checks each tool's scopes before it runs; a missing one is HTTP 403 with
@@ -111,8 +125,19 @@ public directly, so these limits do not protect it from direct scraping: the rev
 (no query; a path the server does not serve is written `(other)`), status, duration, who (`key` + the key's id, or `link` + an HMAC of the link id), client address as an
 HMAC (or nothing with `…_AUDIT_IP=off`), JSON-RPC method, tool name (a name that is not one of the server's tools is written `(unknown)`), outcome code, answer size. Never: the
 Authorization header, tokens, codes, signatures, bodies, tool arguments, an owner's wallet address, a raw address.
-The HMAC salt is random per process unless `…_AUDIT_SALT` is set (then hashes link across restarts). Mode 0600; one
-rotation to `<file>.1` past 10 MB (a size bound, not a time bound: retention in days is not implemented). Retention is r0ze's (§9 Q6). Checked in the real-HTTP run: the owner wallet, the public key's token, `Bearer` and
+The HMAC salt is random per process unless `…_AUDIT_SALT` is set (then hashes link across restarts); the public server's is fixed per world when it reads the world record at start (§10). Mode 0600; one
+rotation to `<file>.1` past 10 MB (a size bound). **Retention in days (public server, 2026-12-02, §9 Q6):**
+`WYLLS_MCP_PUBLIC_AUDIT_RETENTION_DAYS` — at start and then at most once an hour, a rotated file last written before
+the limit is deleted and older lines of the live file are dropped; the default is **14 days when the public origin is
+not loopback** and off on loopback (a number 1–366 or `off` overrides). The owner server has no retention setting.
+**The public server's salt is fixed per world (finish-428, §10 item 6):** unless `…_AUDIT_SALT` is set, it is a 0600
+file beside the audit log, `<audit>.salt.<programId>.<seasonAddress>` (the herald's `/h/season`, read once at start;
+`src/public-world.mjs`), made with 32 random bytes the first time and read again on every start in that world. A herald
+that does not answer within 10 s at start, or a salt file that cannot be made or read (its content must be 64 hex
+characters): random per process, as before (the start log says which: `salt per world (<file>)`, `per process (the
+world record was not read)`, `per process (the per-world salt file could not be made)` or `configured`). A salt file
+found readable by group or others is set back to 0600. No audit file (`…_AUDIT` unset): no salt file. The owner server's
+salt is still random per process unless `WYLLS_MCP_AUDIT_SALT` is set. Checked in the real-HTTP run: the owner wallet, the public key's token, `Bearer` and
 `127.0.0.1` appear 0 times in either log.
 
 ## 7. TLS and reverse proxy (assumptions for a season)
@@ -121,7 +146,9 @@ rotation to `<file>.1` past 10 MB (a size bound, not a time bound: retention in 
   herald is public, behind a TLS reverse proxy"). No `…_ALLOW_REMOTE_BIND`.
 - Public server: proxy `https://<herald origin>/public/mcp` → `127.0.0.1:<port>/public/mcp`; set
   `WYLLS_MCP_PUBLIC_ORIGIN=https://<herald origin>` (its host name joins the Host allow-list), or keep the proxy's
-  `Host` and add the internal name with `WYLLS_MCP_PUBLIC_ALLOWED_HOSTS`.
+  `Host` and add the internal name with `WYLLS_MCP_PUBLIC_ALLOWED_HOSTS`. Since 2026-12-02 the server refuses to
+  start with an **http** `WYLLS_MCP_PUBLIC_ORIGIN` on a host that is not loopback (§9 Q11's https rule, the public
+  server's part); http stays accepted on `127.0.0.1`, `localhost` and `[::1]`.
 - `WYLLS_MCP_PUBLIC_TRUST_PROXY=1` / `WYLLS_MCP_TRUST_PROXY=1` only when the proxy **appends** the client address to
   `X-Forwarded-For`; the server trusts only the right-most entry. Without it every caller is the proxy's address.
 - The proxy also caps body size and time, adds HSTS, and rate-limits `/h/*` itself.
@@ -162,3 +189,28 @@ rotation to `<file>.1` past 10 MB (a size bound, not a time bound: retention in 
 11. **The owner server's "TEST" authorization server on a public origin**: is the wallet-signed consent the
     production identity (no external identity provider)? Recommend: yes, after an independent review, with an https
     issuer, `claude`/`chatgpt` redirect profiles chosen explicitly, and the DCR caps re-sized.
+
+## 10. What of §9 is in code (2026-12-02)
+
+Owner 2026-12-02: every recommendation above is approved. In code and tested (`test/public-exposure.test.mjs`,
+`test/public-adversarial.test.mjs`, `test/public-recs-mcp.test.mjs`, `test/public-finish-428.test.mjs`, `test/test-gaps-34-public.test.mjs`): 1, 2, 3, 4, 5, 8, 9 as before, and now
+
+- **6, retention**: 14 days on a public origin (§6). **Salt fixed per world** (finish-428, owner Q-RECS-7 (1), the
+  recommended option): a random value in a 0600 file beside the audit log, named by program + world record address
+  (`<audit>.salt.<programId>.<seasonAddress>`; never derived from the world's id, which is public). The herald down at
+  start → per process (logged). **The operator destroys it** by deleting the file when the world is retired; hashes
+  after that cannot be linked to earlier ones. `WYLLS_MCP_PUBLIC_AUDIT_SALT` still overrides.
+- **7, declared kind and operator**: `bin/wylls-mcp-key.mjs add --kind ai|human|service --operator <name>`; stored
+  with the key (`kind`, `operator`; absent = not declared), shown by `list`. Not written to the audit log (the key's
+  id is). **Required outside a local world** (finish-428, owner Q-RECS-7 (2), the recommended option "required once
+  keys are issued for devnet"): when the herald's `/h/season` names a cluster other than `localnet` / `fixture` (devnet
+  first), or the record is not read at start, a key without both is refused (`invalid_token`, "this world needs a key
+  issued with --kind and --operator"); the start log lists such keys. The rule is decided **once, at start** (the
+  record is waited for 10 s): a herald that was down then keeps the server on "required" until a restart, also for a
+  local world. `--operator` is 1–64 printable ASCII characters with no space at either end (`api-keys.mjs` `OPERATOR`);
+  `list` prints `kind=… operator=…` (`-` when not declared). Anonymous access, where it is on, is not affected. Nothing else is allowed or refused by them. (This
+  section's Q7 said `ai`/`tool`; the kinds built are `ai`, `human`, `service`.)
+- **11, https**: the public server's public URL only (§7). The owner server's issuer is unchanged
+  (`bin/mcp-settings.mjs` still decides no scheme policy: it is the local TEST authorization server, loopback unless
+  opted in), and the DCR caps are not re-sized: both wait for the independent review Q11 names.
+- 10 (hosting) is not code.

@@ -19,6 +19,7 @@ import { startGoalHud } from './goalhud.mjs';
 import { startTravelHud } from './travelhud.mjs';
 import { startClashKeep } from './clashkeep.mjs';
 import { startPhoneLayout } from './phonelayout.mjs';
+import { startLoadCover } from './loadcover.mjs';
 import { startMusic } from './bgmhud.mjs';
 import * as fxaudio from '../../../permutation-server/web/frontier/fx/audio.mjs';
 
@@ -33,7 +34,20 @@ if (globalThis.__wyllsDemo?.modules) Object.assign(globalThis.__wyllsDemo.module
 // travelers (their markers on the map, the list and the talk / trade panel: travelhud.mjs) and its background music
 // (bgmhud.mjs: a bed per game state from frontier/bgm/, after the first gesture, its own on / off in the settings)
 if (globalThis.document) {
-  const start = () => { startPhoneLayout(); startGoalHud(document, { FS: fstate.FS, invalidate: fstate.invalidate }); startTravelHud(); startClashKeep({ FS: fstate.FS, invalidate: fstate.invalidate }); startMusic({ FS: fstate.FS, invalidate: fstate.invalidate }); };
+  const start = () => { startLoadCover({ FS: fstate.FS }); startPhoneLayout(); startGoalHud(document, { FS: fstate.FS, invalidate: fstate.invalidate }); startTravelHud(); startClashKeep({ FS: fstate.FS, invalidate: fstate.invalidate }); startMusic({ FS: fstate.FS, invalidate: fstate.invalidate }); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
   else start();
+}
+
+// ㉔-3 関係: the Relations button and card (relhud.mjs) — who is with you, who is against you, what is neutral
+import { startRelationsHud } from './relhud.mjs';
+// recs-a11y (owner Q-LP54-1 (b)): skip links to the goal card and the village tabs, first in the Tab order (skiplinks.mjs)
+import { startSkipLinks } from './skiplinks.mjs';
+if (globalThis.document) {
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => startSkipLinks(document), { once: true });
+  else startSkipLinks(document);
+}
+if (globalThis.document) {
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => startRelationsHud(document, { FS: fstate.FS }), { once: true });
+  else startRelationsHud(document, { FS: fstate.FS });
 }

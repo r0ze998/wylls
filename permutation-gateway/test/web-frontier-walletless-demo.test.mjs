@@ -56,7 +56,7 @@ test('the page reads the land summary in a sample world only when its record say
   assert.match(c, /const g = local \? localDepartGate\(\) : devnetGate\(\);\n\s+if \(g\?\.ok !== true\) return undefined;/, 'no devnet gate in a sample world: the relay fallback asks nothing');
 });
 
-test('demo-polish-1: a demo world says nothing of the test-world end turn (1,008) while it is ahead; the join line and other worlds are unchanged', async () => {
+test('demo-polish-1: a demo world says nothing of the test-world end turn (1,008) while it is ahead, nor (Q-LP64-2) the open join; other worlds are unchanged', async () => {
   const { deadlineLine, setTermsPace } = await import('../../permutation-server/web/frontier/seasonterms.mjs');
   const { setLang } = await import('../../permutation-server/web/lang.mjs');
   const FS = { season: { genesisTs: 0, endBell: 1008, joinCloseBell: 756 }, clock: { genesisTs: 0 }, chain: { now: () => 150 * 600 } };
@@ -64,9 +64,16 @@ test('demo-polish-1: a demo world says nothing of the test-world end turn (1,008
   try {
     setLang('en');
     assert.match(deadlineLine(FS), /until turn 1,008/, 'a test world (not a demo) still says its limit');
-    assert.equal(deadlineLine({ ...FS, sample: { demo: { live: '' } } }), 'Joining is open until turn 756 (about 1 h 40 min left). ', 'the EN table keeps its trailing space (the end line used to follow)');
+    // (Q-LP64-2 (a), owner r0ze 2026-12-06: the demo picker says how long a game takes, not the join close ~2 h away)
+    assert.equal(deadlineLine({ ...FS, sample: { demo: { live: '' } } }), 'A game takes about 15–25 minutes.');
+    assert.equal(deadlineLine(FS).split('. ')[0], 'Joining is open until turn 756 (about 1 h 40 min left)', 'a wallet / devnet / test world keeps the join line');
+    assert.equal(deadlineLine({ ...FS, sample: { demo: {} }, chain: { now: () => 760 * 600 } }), 'Joining closed at turn 756.', 'a closed join is still said in the demo');
+    setTermsPace(() => null);
+    assert.equal(deadlineLine({ ...FS, sample: { demo: {} } }), 'A game takes about 15–25 minutes.', 'said before the pace is known (nothing to measure)');
+    setTermsPace(() => 60);
     setLang('ja');
-    assert.equal(deadlineLine({ ...FS, sample: { demo: {} } }), '参加の受付は第756ターンまで（あと約 1 時間 40 分）。');
+    assert.equal(deadlineLine({ ...FS, sample: { demo: {} } }), '1 ゲームは約 15〜25 分です。');
+    assert.match(deadlineLine(FS), /^参加の受付は第756ターンまで（あと約 1 時間 40 分）。/);
     // once the end turn has passed the demo says so as every test world does (the program refuses new orders then)
     assert.match(deadlineLine({ ...FS, sample: { demo: {} }, chain: { now: () => 1010 * 600 } }), /第1,008ターンで新しい命令の受付を終えました/);
   } finally { setLang('ja'); setTermsPace(() => 1); }

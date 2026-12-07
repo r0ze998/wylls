@@ -69,7 +69,8 @@ test('Q-LP38-1 (a) after the result: the pill is "You lost — Play again" (the 
     }
   }
   setLang('en');
-  assert.equal(TEXT.en.ended('lost', 'Dunmar'), 'The game is over: Dunmar won. Orders still go through, but they no longer change the result.');
+  // (recs-lp45-46, owner Q-LP46-3 (a): the rival nations' stop is said too)
+  assert.equal(TEXT.en.ended('lost', 'Dunmar'), 'The game is over: Dunmar won. The rival nations have stopped, and every count stands as it was at the result. Orders still go through, but they no longer change the result.');
   assert.equal(TEXT.en.result('lost'), 'You lost — Play again');
 });
 
@@ -217,7 +218,7 @@ test('Q-LP37-2 (c) "under attack" says it held, with the defenders left once the
   setLang('ja');
   assert.match(cardHtml(cardModel(g), TEXT.ja, { guards: castleGuards(FS, g) }), /守り手 305/);
   // the page passes the read defenders to the attack (goalhud attackedNow)
-  assert.match(read('../demo/src/goalhud.mjs'), /out\.push\(\{ p, q, tile: c\.tile, bell, left: castleGuards\(FS, g, bell\)\.get\(c\.nation\) \?\? null \}\)/);
+  assert.match(read('../demo/src/goalhud.mjs'), /out\.push\(\{ p, q, tile: c\.tile, bell, left: castleGuards\(FS, g, bell\)\.get\(c\.nation\) \?\? null, by: tileFactions\(scene, c\.tile\) \}\)/);
 });
 
 test('Q-V365-1 (b) the last told record in the save\'s section: after a reload a castle lost since is told once; an older save (no section) tells nothing old', () => {

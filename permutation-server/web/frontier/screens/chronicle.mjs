@@ -75,7 +75,8 @@ export function placeOf(r) {
 
 /**
  * (㉔-4 歴史) A line's kind for the chronicle's filter: 'war' (marches, opened seals, clashes, march results, camps, keeps
- * and castles changing hands) or 'growth' (lands opening, newcomers, villages founded, explorations). Diplomacy has no
+ * and castles changing hands) or 'growth' (lands opening, newcomers, villages founded, explorations; and the lines a
+ * world hands in with kind 'growth' — the walletless demo's science and economy lines, chronicleRows below). Diplomacy has no
  * record in the log yet (no pact or treaty kind: flog.mjs KINDS), so no line is 'diplomacy' and the filter does not offer it.
  */
 export const CHRON_KIND = Object.freeze({
@@ -117,7 +118,8 @@ export function chronicleRows(records, mine = () => false, limit = 60, FS = null
     const at = out.findIndex(r => Number(r.bell) <= Number(e.bell));
     // (㉔-4: the castle's own tile, so a tap on "X took Y's castle" lands on the castle, not only its province)
     const tile = Number(e.tile), place = Number.isInteger(e.p) && Number.isInteger(e.q) ? (Number.isInteger(tile) && tile >= 0 && tile < 61 ? { p: e.p, q: e.q, tile } : { p: e.p, q: e.q }) : null;
-    out.splice(at < 0 ? out.length : at, 0, { seq: e.seq, bell: Number(e.bell), text, mine: !!e.mine, keep: 'castle', at: place, clash: false, kind: 'war' });
+    // (recs-lp41-43, Q-LP41-4 (a): the demo's science and economy lines (demo pathchron.mjs) come the same way, kind 'growth')
+    out.splice(at < 0 ? out.length : at, 0, { seq: e.seq, bell: Number(e.bell), text, mine: !!e.mine, keep: 'castle', at: place, clash: false, kind: e.kind === 'growth' ? 'growth' : 'war' });
   }
   // (㉔-4: newest turn first, always. The log's records come in their sequence, and a record's turn is its block's stamp:
   //  an opened seal stamped turn 77 could follow a clash stamped 76, and the card grouped turns by neighbours — the

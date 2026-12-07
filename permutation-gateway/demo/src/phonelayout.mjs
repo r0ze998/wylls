@@ -13,7 +13,18 @@
 //            'c'  notices go under the card, and the open card is kept short enough that a notice fits above the
 //                 bottom plate (the card scrolls inside)
 //            whichever is chosen, a notice is never left behind the plate, the village/host card or an open drawer: if
-//            it would be, it is lifted to fit, over the goal card if need be (that part is not a choice)
+//            it would be, it is lifted to fit, over the goal card if need be (that part is not a choice) — except with an
+//            open drawer on an upright phone (fix-lp59-upright, Q-LP59-1 (a)): a notice that would pass the drawer's top
+//            lies under the card and under the drawer's head row (its title and ×), over the top of its content, cut above
+//            the tabs and scrolling inside — never over the race line or Show/Fold; with the drawer closed and the goal
+//            card open on an upright phone (fix-vfl59, Q-VFL59-1 (a)): a column too tall for the room down to the plate
+//            begins under the card, is cut above the plate and scrolls inside, never over the race line or Fold — and the
+//            same with the card folded (fix-vfl59v, Q-VFL59V-1 (a)): never over its header or Show; and on a
+//            phone held sideways (fix-landscape-notice, Q-FLN-1 (a)): with the sheet layout (667x375) the notice lies over
+//            the resting sheet's top under the card, with the wide layout (844x390 …) it begins under the card and the
+//            column scrolls inside above the screen's foot; neither goes back over the card's race line or Show (fix-loop59:
+//            on the sheet layout too a column too tall for the room down to the tabs is cut there and scrolls inside, z
+//            above the sheet's)
 //   march    'a'  the host card's March on a phone puts the cards away and leaves the map to press, with a strip at the
 //                 top ("Press the destination tile" · World chart · Back)
 //            'b'  the March card lists the rival flag castles with "March here" (one press opens the order with that
@@ -38,6 +49,10 @@ export const TEXT = {
     castles: 'Or march on a flag castle:',
     // (demo-phone-layout2, owner r0ze 2026-11-30 Q-LP36-1 a: the castle list folded behind one row, so the map shows)
     castlesFold: n => `March on a flag castle (${n})`,
+    // (recs-lp41-43, owner Q-LP42-4 (a): the unexplored marker in the March card's quick list — Freeciv's goto list of
+    //  destinations, research-path-guidance §7; the flag-castle list's own pattern)
+    marker: 'The unexplored marker', markerTake: n => `Take the marker from ${n}`, markerReinforce: 'Reinforce the marker',
+    markerStop: (k, n) => `stop ${k} of ${n} on the way`,
     castle: n => `${n}'s castle`, march: 'March here',
     away: n => (n === 1 ? '1 tile away' : `${n} tiles away`),
     // (owner r0ze 2026-11-30 14:55 Q-LP39-1 (a) + (b): more than 3 notices came while the order sheet was up)
@@ -52,6 +67,8 @@ export const TEXT = {
     chart: '全体図', back: '戻る',
     castles: '旗の城へ進軍する：',
     castlesFold: n => `旗の城へ進軍する（${n}）`,
+    marker: '未踏の印', markerTake: n => `${n}から印を奪う`, markerReinforce: '印の守りを増やす',
+    markerStop: (k, n) => `途中の${n}か所のうち${k}つ目`,
     castle: n => `${n}の城`, march: 'ここへ進軍',
     away: n => `${n} マス先`,
     heldMany: n => `選んでいるあいだに：知らせ ${n} 件 — その他 → お知らせ`,
@@ -64,11 +81,93 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 
 // a phone held sideways: touch, landscape, short. A tablet (768+ px high) and a desktop (a fine pointer) never match.
 export const SIDEWAYS = '(orientation: landscape) and (max-height: 500px) and (pointer: coarse)';
+/** (fix-loop48) The goal card's top on a phone held sideways (under the top row: search, the demo tag, World), and the
+ *  highest goalhud.mjs fit() may lift it to so that a long race line ends above the resting sheet (the topbar's foot). */
+export const SIDE_TOP = 98, SIDE_TOP_MIN = 56;
+/** (fix-432b, verify-pr432 HOLD) The same phone with the page's phone layout — the resting sheet at the foot (frontier.css's
+ *  breakpoint: 759 px and narrower; 667x375, 740x360, 568x320). The card's sideways place and sideLift belong to it only:
+ *  844x390, 852x393, 896x414 have the wide layout (no sheet, the left column) and kept the card over "Start over". */
+export const SIDE_SHEET = `${SIDEWAYS} and (max-width: 759px)`;
+/** (fix-432b) The same phone with the wide layout (no sheet; the left column — "While you wait", the to-do tab, the plate —
+ *  and the map's own buttons at the right): 844x390, 852x393, 896x414. There the card at its wide place (12, 112) had
+ *  room for its header only — the race line was cut off under the left column. Sideways it stands right of the column,
+ *  under the top row ("Start over", the dial, the lens row), and fit() keeps its foot above the map's controls under it. */
+export const SIDE_WIDE = `${SIDEWAYS} and (min-width: 760px)`;
+/** (fix-360h, owner Q-BHG-1 (a) / Q-VP495-1 (a)) A phone held sideways that is 365 px high or less (740x360, 720x360,
+ *  667x360, 568x320): the card's header ~4 px shorter and the pre-join win rule smaller, nothing else. 375 px and taller
+ *  (667x375, 759x375, 720x400, 844x390) never match. */
+export const SIDE_SHORT = `${SIDEWAYS} and (max-height: 365px)`;
 const CSS = `
 #demo-upright{display:none}
 @media ${SIDEWAYS}{body:not(.dpl-sideways-ok) #demo-upright{display:flex}}
 #demo-upright{position:fixed;inset:0;z-index:1000;align-items:center;justify-content:center;padding:16px;background:#12261f;color:#f3ead2;font:16px/1.45 system-ui,sans-serif;text-align:center}
 #demo-upright .du-card{max-width:520px}
+#demo-upright :focus-visible,#dpl-held :focus-visible{outline-color:#f0d48a}
+/* (fix-loop43, loop-play43 nit-3: a phone held sideways after "Continue sideways anyway" — 667x375 — left the nation
+   banners a ~40 px strip between the sheet's head and the confirm line held to its foot, and the win rule needed a scroll.
+   Sideways the six banners stand in one row, the confirm line is one short row beside its button, the head's lines are
+   short: the banners, the win rule and the start button are on screen together) */
+@media ${SIDEWAYS}{
+body.dpl-sideways-ok .panel[data-kind="nation"] #panel-body{padding-top:2px}
+body.dpl-sideways-ok .nations-head{margin-bottom:2px}
+body.dpl-sideways-ok .nations-head .nh-demo{margin-bottom:2px}
+body.dpl-sideways-ok .nations-head p{display:none}
+body.dpl-sideways-ok .bn-creed{display:none}
+body.dpl-sideways-ok #panel .dg-pickline{margin:0;padding:3px 8px;font-size:12px;line-height:1.25}
+body.dpl-sideways-ok .banners{grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;padding-top:9px}
+body.dpl-sideways-ok .bn-field{padding-top:16px;padding-bottom:calc(var(--tail) + 2px)}
+body.dpl-sideways-ok .nation-confirm{grid-template-columns:minmax(0,1fr) minmax(0,auto);grid-template-areas:'what go' 'note note';align-items:center;gap:0 10px;margin-top:4px;padding:4px 12px calc(4px + env(safe-area-inset-bottom))}
+body.dpl-sideways-ok .nation-confirm>.nc-what{grid-area:what}body.dpl-sideways-ok .nation-confirm>.nc-go{grid-area:go}
+body.dpl-sideways-ok .nation-confirm>.nc-deadline{grid-area:note;margin:0;font-size:11px;line-height:1.25;text-align:right}
+body.dpl-sideways-ok .nation-confirm>.notice{grid-column:1/-1;margin:0;font-size:11px;line-height:1.3}
+body.dpl-sideways-ok .nc-what{min-height:0}
+body.dpl-sideways-ok .nc-what .nc-pitch{font-size:12px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+body.dpl-sideways-ok .nc-go .nc-btn{min-height:44px;padding-top:4px;padding-bottom:4px}
+}
+@media ${SIDE_SHEET}{
+/* (fix-loop48, loop-play48 BREAK-1: sideways — 667x375 — the goal card stood at the portrait phone's top, 150 px, and the
+   resting sheet begins at 170 px: the sheet covered the header's lower half and the whole race line, the one line #429
+   keeps on screen with the card folded. Sideways the card stands in the map's strip between the top row (search, the demo
+   tag, World) and the sheet: right of the map buttons' column, left of World, its header one compact row, the race line
+   under it. goalhud.mjs fit() lifts it if a long race line would still reach the sheet (SIDE_TOP_MIN) */
+body.dpl-sideways-ok #demo-goal{top:${SIDE_TOP}px;left:58px;width:calc(100vw - 153px);max-width:calc(100vw - 153px)}
+}
+/* (fix-432b, verify-pr432 HOLD: the rules above were for every phone held sideways; 844x390, 852x393, 896x414 have the
+   wide layout — no sheet — and the card went to (58, 56) over "Start over". With the wide layout the card stands right of
+   the left column, under the top row, its header the same compact row and the race line under it) */
+@media ${SIDE_WIDE}{
+body.dpl-sideways-ok #demo-goal{top:${SIDE_TOP}px;left:calc(var(--edge) + var(--plate-w) + 6px);width:calc(100vw - var(--plate-w) - 2 * var(--edge) - 6px);max-width:calc(100vw - var(--plate-w) - 2 * var(--edge) - 6px)}
+}
+@media ${SIDEWAYS}{
+body.dpl-sideways-ok #demo-goal.folded{width:auto}
+body.dpl-sideways-ok #demo-goal header{padding:3px 8px;font-size:12px;line-height:1.25}
+body.dpl-sideways-ok #demo-goal header>span:not(.dg-pill){flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.dpl-sideways-ok #demo-goal header .dg-pill{white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
+body.dpl-sideways-ok #demo-goal header button{min-height:22px;padding:0 7px;flex:none;white-space:nowrap}
+/* (recs-lp48, kept on top of fix-432b: the race line a size smaller, so the longer words — "holds 3/3 flag castles",
+   「いちばん近いライバル：…」 — fit fix-432b's two lines on the sheet layout and are not cut by its clamp) */
+body.dpl-sideways-ok #demo-goal .dg-race{padding:1px 8px;font-size:11px;line-height:1.15}
+}
+/* (fix-432b, CI on Linux: with the council's "· 会議 0/2" in the pill, JA 667x375 squeezed "ひらく" into two lines, the
+   header grew, the lift took the card over "最初から". The header is one row — the pill ends in "…", the button never
+   wraps — and the race line at most two lines, so it ends above the sheet without a lift; the lift stays as a fallback,
+   never above the top row's controls: sideTop's floor) */
+@media ${SIDE_SHEET}{
+body.dpl-sideways-ok #demo-goal .dg-race{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+/* (fix-lp69, owner Q-LP69-1 (a), r0ze 2026-12-06 22:05; loop-play69 BREAK-1: a council race line needed three lines and its
+   turns left were cut) here the race line says the council in short words — goalhud.mjs raceHtml's .dg-race-side */
+body.dpl-sideways-ok #demo-goal .dg-race>.dg-race-full{display:none}body.dpl-sideways-ok #demo-goal .dg-race>.dg-race-side{display:inline}
+}
+/* (fix-360h, Q-BHG-1 (a): on a 360 px high phone — 740x360 — the sheet begins at 155 px (JA 153) and a TWO-line race line
+   under the 29 px header ended at 156: 1–3 px into the sheet, over its handle. Here the header is 4 px shorter — the Show
+   button 20 px high, the padding 2 px — so the line ends at 152. Q-VP495-1 (a): the pre-join win rule (goalhud.mjs
+   pickLine) was 3 lines in EN over the nation banners (30 px of them showed, 40 needed): here a size smaller and at most
+   two lines) */
+@media ${SIDE_SHORT}{
+body.dpl-sideways-ok #demo-goal header{padding-top:2px;padding-bottom:2px}
+body.dpl-sideways-ok #demo-goal header button{min-height:20px}
+body.dpl-sideways-ok #panel .dg-pickline{padding:1px 8px;font-size:11px;line-height:1.15}
+}
 #demo-upright svg{display:block;margin:0 auto 10px}
 #demo-upright h2{margin:0 0 6px;font-size:22px;color:#ffd24d}
 #demo-upright p{margin:0 0 14px}
@@ -95,14 +194,47 @@ body.dpl-pick .hand,body.dpl-pick .hand-pop,body.dpl-pick #demo-goal{visibility:
 .hand-pop.dpl-march .pop-far>.btn{flex:1 1 130px;min-width:0;margin:0;justify-content:center}
 .hand-pop.dpl-march .pop-far>.pop-rule,.hand-pop.dpl-march>.pop-rule{flex-basis:100%;font-size:12px;line-height:1.3}
 @media (max-height:700px){.hand-pop.dpl-march .pop-line{font-size:13px;line-height:1.3}.hand-pop.dpl-march .pop-rule{display:none}.hand-pop.dpl-march .pop-far>.btn{min-height:44px;padding-top:4px;padding-bottom:4px}}
+body.dpl-marchup .hand{visibility:hidden!important}
+body.dpl-marchup .hand-pop.dpl-march[data-mode="card"]{bottom:calc(var(--tabs, 56px) + env(safe-area-inset-bottom) + 6px)!important;max-height:46vh}
+body.dpl-marchup .hand-pop.dpl-march>:not(.pop-head):not(.dpl-castles){display:none!important}
 `;
 const PHONE_SVG = '<svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><rect x="22" y="8" width="20" height="36" rx="3" fill="none" stroke="#ffd24d" stroke-width="3"/><circle cx="32" cy="39" r="1.8" fill="#ffd24d"/><path d="M12 50a22 22 0 0 0 36 4" fill="none" stroke="#f3ead2" stroke-width="2.5"/><path d="M44 49l5 5-7 2" fill="none" stroke="#f3ead2" stroke-width="2.5"/></svg>';
+
+/**
+ * (a11y-audit A11Y-1) The upright notice is a modal dialog (role="dialog" aria-modal="true"), but it is shown by the media
+ * query alone and left the keyboard behind it: Tab went to the brand, the turn dial, the sound button… every one of them
+ * hidden under the notice (WCAG 2.2 SC 2.4.3 Focus Order, SC 2.4.11 Focus Not Obscured (Minimum)). While the notice is
+ * shown, the focus is held on its one button, as the WAI-ARIA APG modal dialog pattern does
+ * (https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/): it goes there when the notice shows, a Tab or Shift+Tab keeps
+ * it there, and a focus() of anything behind the notice is sent back. Not while the load cover stands: the cover fences the
+ * keyboard itself until it goes (loadcover.mjs coverFence, #408/#411) — the button takes the focus when the cover goes.
+ * No `inert` here: the page sets and clears `inert` on <main> and the tabs itself (app.mjs, the title), and the notice
+ * must not clear the page's own. → `{shown, pull}`, or null without a browser window.
+ */
+export function uprightFence(doc, up, { coverId = 'demo-cover', sideways = SIDEWAYS } = {}) {
+  const win = doc?.defaultView;
+  if (!win?.getComputedStyle || !win.MutationObserver || !doc.addEventListener) return null;
+  const shown = () => up.isConnected && win.getComputedStyle(up).display !== 'none';
+  const covered = () => !!doc.getElementById(coverId);
+  const go = () => up.querySelector('[data-du="go"]');
+  const pull = () => { if (shown() && !covered() && !up.contains(doc.activeElement)) go()?.focus({ preventScroll: true }); };
+  doc.addEventListener('focusin', e => { if (!up.contains(e.target)) pull(); }, true);
+  doc.addEventListener('keydown', e => { if (e.key === 'Tab' && shown() && !covered()) { e.preventDefault(); go()?.focus({ preventScroll: true }); } }, true);
+  win.matchMedia?.(sideways)?.addEventListener?.('change', pull);
+  // (the cover going is a change of <body>'s children; the notice's own words rewritten — the language switched — drop the
+  //  focused button with them)
+  const mo = new win.MutationObserver(pull);
+  mo.observe(doc.body, { childList: true });
+  mo.observe(up, { childList: true });
+  pull();
+  return { shown, pull };
+}
 
 let started = null;
 /** Once per page: the style, the upright notice and the press handlers of the chosen options. */
 export function startPhoneLayout(doc = globalThis.document, choice = PHONE_LAYOUT) {
   if (!doc || started) return started;
-  const st = { doc, choice, auto: null, seen: new WeakSet(), castles: [], castlesAt: 0, castlesOpen: false, pending: null, guideAt: 0, frontier: () => doc.getElementById('frontier') ?? doc.body };
+  const st = { doc, choice, auto: null, seen: new WeakSet(), castles: [], marker: null, castlesAt: 0, castlesOpen: false, pending: null, guideAt: 0, frontier: () => doc.getElementById('frontier') ?? doc.body };
   started = st;
   const style = doc.createElement('style');
   style.id = 'demo-phone-style'; style.textContent = CSS;
@@ -115,6 +247,7 @@ export function startPhoneLayout(doc = globalThis.document, choice = PHONE_LAYOU
   fillUp();
   doc.body.appendChild(up);
   up.addEventListener('click', e => { if (e.target.closest?.('[data-du="go"]')) doc.body.classList.add('dpl-sideways-ok'); });
+  uprightFence(doc, up);
   // (the page's language may be switched: the notice follows it)
   new MutationObserver(() => { if (up.lang !== (lang() === 'en' ? 'en' : 'ja')) fillUp(); }).observe(doc.documentElement, { attributes: true, attributeFilter: ['lang'] });
 
@@ -125,7 +258,7 @@ export function startPhoneLayout(doc = globalThis.document, choice = PHONE_LAYOU
     if (!narrow()) return;
     const m = e.target.closest?.('[data-act="hand-march"]');
     if (m && choice.march === 'c' && m.dataset.host && m.getAttribute('aria-disabled') !== 'true') { m.dataset.act = 'compose'; m.dataset.stay = 'map'; }
-    const c = e.target.closest?.('[data-dpl-castle]');
+    const c = e.target.closest?.('[data-dpl-castle], [data-dpl-marker]');
     if (c) st.pending = { p: c.dataset.p, q: c.dataset.q, tile: c.dataset.tile, at: Date.now() };
     const b = e.target.closest?.('[data-dpl]');
     if (b?.dataset.dpl === 'back') pressAct(doc, '.hand [data-act="hand-march"]');
@@ -143,7 +276,10 @@ export function startPhoneLayout(doc = globalThis.document, choice = PHONE_LAYOU
   }, true);
   return st;
 }
-const narrow = () => !!globalThis.matchMedia?.('(max-width: 700px)').matches;
+// (bug-hunt-goalhud-1) The page's phone layout — the resting sheet — is frontier.css's `max-width: 759px` (SIDE_SHEET above):
+//  this was 700 px, so a 701–759 px phone (740x360 sideways) had the sheet and the card's sideways place but none of the
+//  notice rules (placeNotices took the wide branch: a notice lay over the card and the sheet). goalhud.mjs reads the same.
+const narrow = () => !!globalThis.matchMedia?.('(max-width: 759px)').matches;
 /** The hand card's order buttons a guide press leads to (hud/hand.mjs: Build, Train, Form). */
 export const GUIDE_ORDER = '.hand-pop [data-act="build"], .hand-pop [data-act="train"], .hand-pop [data-act="muster"]';
 /** How long after the guide's press its card's order still counts as the guide's (ms). */
@@ -169,24 +305,154 @@ const shown = e => !!e && e.getClientRects().length > 0 && getComputedStyle(e).v
 /** Press a control of the page (its own click handler runs, as for a tap). */
 function pressAct(doc, sel) { const e = doc.querySelector(sel); if (e) e.click(); return !!e; }
 
-/** The top of what stands at the foot of a phone's screen: the plate (the resting sheet) or an open drawer, the village/host card, the tabs. */
-function footTop(doc) {
+/** The top of what stands at the foot of a phone's screen: the plate (the resting sheet) or an open drawer, the village/host card, the tabs.
+ *  (fix-landscape-notice) `sheet` false: the resting sheet does not count (sideways, a notice may lie over its top: sideSheet). */
+function footTop(doc, sheet = true) {
   let top = globalThis.innerHeight;
   // (on a phone the plate is the page's resting sheet, #panel with its drawer closed: its top counts, open or not)
-  const els = doc.querySelectorAll('#panel, #rail > *, .hand, #tabs');
+  const els = doc.querySelectorAll(sheet ? '#panel, #rail > *, .hand, #tabs' : '#rail > *, .hand, #tabs');
   for (const e of els) { if (!shown(e)) continue; const r = e.getBoundingClientRect(); if (r.height > 0 && r.width > 0 && r.top > 120) top = Math.min(top, r.top); }
   return top;
+}
+
+/**
+ * (fix-loop48, loop-play48 BREAK-1) Where the goal card's top goes so that its race line ends above the resting sheet:
+ * `cur` the card's top now, `raceBottom` the race line's foot now, `foot` the sheet's top (screen px). Its sideways place
+ * (SIDE_TOP) when the line fits, else lifted by what reaches the sheet, never above SIDE_TOP_MIN (the topbar's foot). Pure.
+ */
+export const sideTop = (cur, raceBottom, foot, floor = SIDE_TOP_MIN) => (Number.isFinite(cur) && Number.isFinite(raceBottom) && foot > 0
+  ? Math.max(floor, Math.min(SIDE_TOP, Math.round(cur - (raceBottom - (foot - 2))))) : SIDE_TOP);
+/** (fix-432b) The highest the lift may take the card: SIDE_TOP_MIN, or 4 px under the top row's controls ("Start over",
+ *  the dial, the lens row …: `boxes` {l, t, r, b}, only those beginning above SIDE_TOP + 40) that meet its columns. Pure. */
+export const rowFloor = (cardL, cardR, boxes) => Math.max(SIDE_TOP_MIN, ...boxes.filter(b => b.t < SIDE_TOP + 40 && b.l < cardR && b.r > cardL).map(b => Math.ceil(b.b) + 4));
+/**
+ * (fix-loop48) On a phone held sideways (after "Continue sideways anyway"), the goal card's top follows sideTop: a race line
+ * of three lines (a long rival and a long path of yours) is lifted over the map's strip instead of going under the sheet.
+ * Anywhere else — upright, wide, a sideways phone with the wide layout (SIDE_SHEET: no sheet), the drawer open, no race
+ * line — the card keeps its CSS top.
+ */
+/** (fix-432b) A phone held sideways with the wide layout, after "Continue sideways anyway" (SIDE_WIDE). */
+export const sideWide = (doc = globalThis.document) => !!globalThis.matchMedia?.(SIDE_WIDE).matches && !!doc.body?.classList.contains('dpl-sideways-ok');
+/**
+ * (fix-432b) The card's max-height there: down to the first of the map's controls under it (the World and home buttons,
+ * the minimap, the tabs) less 8 px — an open card scrolls inside instead of lying on them. `cardTop` its top, `cardL`/`cardR`
+ * its left and right, `boxes` those controls' boxes {l, t, r}. At least 40 px (its header). Pure.
+ */
+export const wideRoom = (cardTop, cardL, cardR, boxes, vh) => {
+  const under = boxes.filter(b => b.t > cardTop && b.l < cardR && b.r > cardL).map(b => b.t);
+  return Math.max(40, Math.floor(Math.min(vh, ...under) - cardTop - 8));
+};
+/** wideRoom over the page (the controls' boxes measured now). */
+export function sideWideRoom(card, doc = globalThis.document) {
+  const c = card.getBoundingClientRect();
+  const boxes = [...doc.querySelectorAll('.map-tools > *, #minimap, .minimap, #tabs')].filter(shown).map(e => e.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0).map(r => ({ l: r.left, t: r.top, r: r.right }));
+  return wideRoom(parseFloat(getComputedStyle(card).top) || c.top, c.left, c.right, boxes, globalThis.innerHeight);
+}
+/**
+ * (fix-432b) The card's top on a sideways phone with the wide layout: SIDE_TOP, or under the lowest of the top row's
+ * controls above it (`boxes` {l, t, r, b}: "Start over", the dial, the lens row — it stands lower on a taller phone:
+ * 84–120 at 896x414) that meet the card's columns `cardL`–`cardR`, + 4 px. Only boxes beginning above SIDE_TOP + 40
+ * count (the row, not the map's buttons further down). Pure.
+ */
+export const wideTop = (cardL, cardR, boxes) => Math.max(SIDE_TOP, rowFloor(cardL, cardR, boxes));
+/** The controls wideTop keeps the card under. */
+export const WIDE_TOP_ROW = '.sample-reset, .dial, .lens, .lens-toggle, .hud-tl > *';
+export function sideLift(card, doc = globalThis.document) {
+  const side = !!globalThis.matchMedia?.(SIDE_SHEET).matches && !!doc.body?.classList.contains('dpl-sideways-ok');
+  const panel = doc.getElementById('panel'), race = card.querySelector?.('.dg-race');
+  let top = '';
+  const row = () => [...doc.querySelectorAll(WIDE_TOP_ROW)].filter(shown).map(e => e.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0).map(r => ({ l: r.left, t: r.top, r: r.right, b: r.bottom }));
+  if (!side && sideWide(doc)) {
+    const c = card.getBoundingClientRect();
+    const t = wideTop(c.left, c.right, row());
+    if (t !== SIDE_TOP) top = `${t}px`;
+  } else if (side && race && race.getClientRects().length && panel && panel.dataset.drawer !== 'open' && panel.getClientRects().length) {
+    const c = card.getBoundingClientRect();
+    const t = sideTop(c.top, race.getBoundingClientRect().bottom, panel.getBoundingClientRect().top, Math.min(SIDE_TOP, rowFloor(c.left, c.right, row())));
+    if (t !== SIDE_TOP) top = `${t}px`;
+  }
+  if (card.style.top !== top) card.style.top = top;
 }
 
 /**
  * Q-LPP-1: where a phone's notices stand while the goal card is up (called from the goal card's placement).
  * `card` is #demo-goal. Wide pages are left as they are.
  */
+/**
+ * (fix-432b) The notices' margin-top on a sideways phone with the wide layout: under the card (+ 6 px) where the two would
+ * meet, but never past the screen's foot (8 px). `f` {l, r, t, h} the feed's box without its margin, `c` {l, r, t, b} the
+ * card's (null: no card up), `vh` the screen's height. Pure.
+ */
+/**
+ * (fix-landscape-notice, verify-pr432b gap 2: with three notices up they were lifted back over the card — the race line under
+ * a notice in 292/896 samples at 844x390) Never back over the card now: `vh` no longer limits the margin; the column scrolls
+ * inside instead (wideNoticeCap — the card's own "scrolls inside instead of lying on them", option 'c' / wideRoom). `vh` is
+ * kept in the signature (callers and tests pass it). Pure.
+ */
+export const wideNoticeMargin = (f, c, vh) => {
+  if (!c || !(f.h > 0) || f.l >= c.r || f.r <= c.l || f.t >= c.b + 6 || f.t + f.h <= c.t) return 0;
+  return Math.max(0, Math.ceil(c.b + 6 - f.t));
+};
+/**
+ * (fix-landscape-notice) The notices' max-height once moved down by `mt`: to `vh` less 8 px (the screen's foot, or the tabs'
+ * top + 2 where the tabs share the feed's columns) when the column (`f` {t, h}: its top without the margin, its whole height)
+ * would pass it, else 0 (no cap). At least 40 px. Pure.
+ */
+export const wideNoticeCap = (f, mt, vh) => (f.h > 0 && f.t + mt + f.h > vh - 8 ? Math.max(40, Math.floor(vh - 8 - f.t - mt)) : 0);
+function wideNoticeTop(card, feed) {
+  if (!feed.childElementCount) return { mt: 0, cap: 0 };
+  const up = card.getClientRects().length > 0 && !card.hidden && !card.classList.contains('dg-off'), r = feed.getBoundingClientRect(), had = parseFloat(feed.style.marginTop) || 0;
+  const c = up ? card.getBoundingClientRect() : null, f = { l: r.left, r: r.right, t: r.top - had, h: Math.max(r.height, feed.scrollHeight) };
+  const mt = wideNoticeMargin(f, c && { l: c.left, r: c.right, t: c.top, b: c.bottom }, globalThis.innerHeight);
+  // (the tabs, centred at the foot, stand over the feed: the column ends above them where the two share columns, 6 px)
+  const tabs = [...doc0(feed).querySelectorAll('#tabs')].filter(shown).map(e => e.getBoundingClientRect()).find(t => t.height > 0 && t.left < f.r && t.right > f.l);
+  return { mt, cap: wideNoticeCap(f, mt, tabs ? Math.min(globalThis.innerHeight, tabs.top + 2) : globalThis.innerHeight) };
+}
+const doc0 = e => e.ownerDocument ?? globalThis.document;
+/** (fix-landscape-notice) The feed's max-height (px, 0: none); a capped column scrolls inside. */
+function capFeed(feed, cap) {
+  const v = cap ? `${cap}px` : '';
+  if (feed.style.maxHeight !== v) { feed.style.maxHeight = v; feed.style.overflowY = cap ? 'auto' : ''; }
+}
+/** (fix-landscape-notice) Whether a notice column at `top`, `h` high, meets the card `t`–`b` (or ends less than 6 px under it). Pure. */
+export const sheetMeets = (top, h, t, b) => h > 0 && top < b + 6 && top + h > t;
+/**
+ * (fix-landscape-notice, Q-FLN-1 (a)) The notices' margin-top on a phone held sideways with the sheet layout (667x375): they
+ * begin under the card `c` {t, b} (null: none up) and under `headB` (an open drawer's head row foot, 0: none) + 6 px, over
+ * the resting sheet / the drawer; lifted only when they would pass `foot` (the tabs, the village/host card), never above
+ * the screen's top 8 px. `top` the column's top without the margin, `h` its height. Pure.
+ */
+export const sheetNoticeMargin = (top, h, c, headB, foot) => {
+  const under = Math.max(c ? c.b : 0, headB || 0);
+  let mt = under > 0 && top < under + 6 ? Math.ceil(under + 6 - top) : 0;
+  // (fix-loop59, loop-play59 BREAK-1: a tall grouped "This turn" notice, 180–238 px, was lifted 26–84 px back over the race
+  //  line. Lifted toward the foot only as far as under the card / the drawer's head row; past that the column is cut at the
+  //  foot and scrolls inside: sheetNoticeCap)
+  if (h > 0 && top + mt + h > foot) mt = Math.max(under > 0 ? Math.ceil(under + 6 - top) : 8 - top, Math.floor(foot - h - top));
+  return mt;
+};
+/**
+ * (fix-loop59, loop-play59 BREAK-1) The notices' max-height on a phone held sideways with the sheet layout, once moved by
+ * `mt`: cut at `foot` (the tabs, the village/host card) when the column (`top` without the margin, `h` its whole height)
+ * would pass it, else 0 (no cut). At least 40 px. The wide layout's wideNoticeCap. Pure.
+ */
+export const sheetNoticeCap = (top, mt, h, foot) => (h > 0 && top + mt + h > foot ? Math.max(40, Math.floor(foot - top - mt)) : 0);
+/** (fix-landscape-notice) A phone held sideways with the sheet layout (SIDE_SHEET), after "Continue sideways anyway". */
+export const sideSheet = (doc = globalThis.document) => !!globalThis.matchMedia?.(SIDE_SHEET).matches && !!doc.body?.classList.contains('dpl-sideways-ok');
 export function placeNotices(card, doc = globalThis.document) {
   const st = started, feed = doc.getElementById('feed');
   if (!feed || !st) return;
   const choice = st.choice.notices;
-  if (!narrow()) { if (feed.style.marginTop) feed.style.marginTop = ''; if (feed.style.zIndex) feed.style.zIndex = ''; card.classList.remove('dpl-cap'); holdNotices(feed, false); return; }
+  if (!narrow()) {
+    // (fix-432b: a phone held sideways with the wide layout — the card in the map's strip, SIDE_WIDE — the notices, at the
+    //  top right, lay over the card's right half: its Show button and the race line's end. They begin under the card there,
+    //  lifted back over it only when they would pass the screen's foot)
+    // (fix-landscape-notice: never back over the card; the column scrolls inside above the screen's foot)
+    const { mt, cap } = sideWide(doc) ? wideNoticeTop(card, feed) : { mt: 0, cap: 0 }, v = mt ? `${mt}px` : '';
+    if (feed.style.marginTop !== v) feed.style.marginTop = v;
+    capFeed(feed, cap);
+    if (feed.style.zIndex) feed.style.zIndex = '';
+    card.classList.remove('dpl-cap'); holdNotices(feed, false); return; }
   // Q-LP37-5 (a): while a march is being composed (the order sheet is up), the notices are held — hidden, not dropped —
   // until the order is sent or put away: they lay over the goal card's castle rows ("March here"), the only way to
   // reinforce a held castle on a phone (loop-play37 BREAK-1; 375x667: the whole card). They come back as they were.
@@ -194,12 +460,34 @@ export function placeNotices(card, doc = globalThis.document) {
   const up = card.getClientRects().length > 0 && !card.hidden && !card.classList.contains('dg-off');
   const open = up && !card.classList.contains('folded') && !(card.classList.contains('dg-short') && !card.classList.contains('dg-forced')) && !card.classList.contains('dg-auto-fold');
   const notices = feed.childElementCount > 0;
+  // (fix-loop59: sideways with the sheet layout a tall column is cut and scrolls inside — not uncut here each pass, which
+  //  would throw its scroll back to the top; its whole height is read from scrollHeight instead)
+  // (fix-lp59-upright, Q-LP59-1 (a): an upright phone with the drawer open takes the same rule — `upDrawer`)
+  const drawer = doc.getElementById('panel')?.dataset.drawer === 'open';
+  const side = sideSheet(doc), upright = !side && !globalThis.matchMedia?.(SIDEWAYS).matches, upDrawer = choice !== 'b' && notices && drawer && upright;
+  // (fix-vfl59, Q-VFL59-1 (a), r0ze 2026-12-04 21:13: upright with the drawer closed and the goal card open, the same rule
+  //  again — `upCard`: a column too tall for the room between the card and the plate starts under the card, is cut above the
+  //  plate and scrolls inside, instead of being lifted over the race line and Fold)
+  // (fix-vfl59v, Q-VFL59V-1 (a) — owner r0ze 2026-12-05 01:27: the FOLDED card too — its header and Show; a tall column was
+  //  lifted over the whole folded card at 375x667. `up`, not `open`: the column begins under the folded header instead)
+  const upCard = choice !== 'b' && notices && !drawer && upright && up;
+  const sheet = choice !== 'b' && notices && (side || upDrawer || upCard);
+  if (!sheet) capFeed(feed, 0);
   const foot = footTop(doc);
   // (c) the open card ends where one notice still fits above the foot (it scrolls inside)
-  const drawer = doc.getElementById('panel')?.dataset.drawer === 'open';
   if (choice === 'c' && open && !drawer) {
-    const reserve = Math.max(84, notices ? feed.getBoundingClientRect().height : 0);
-    const cap = Math.max(90, Math.floor(foot - card.getBoundingClientRect().top - 6 - reserve - 6));
+    // (fix-vfl59: a cut column's whole height, as before it was cut — the card is sized as it was)
+    const reserve = Math.max(84, notices ? (upCard ? Math.max(feed.getBoundingClientRect().height, feed.scrollHeight) : feed.getBoundingClientRect().height) : 0);
+    // (fix-vfl59, Q-VFL59-1 (a): with `upCard` the notices scroll inside, so the card keeps its whole race line — at 375x667
+    //  the 90-px floor cut a two-line race line's second line, "You: …")
+    const race = upCard ? card.querySelector('.dg-race') : null, ct = card.getBoundingClientRect().top;
+    // (fix-489, D-merge-queue-42-1: the race line's foot in the card's content — where it lies with the card scrolled to its
+    //  top. A race line that scrolls with the body (main before fix-loop60) is up by scrollTop on screen; fix-loop60's sticky
+    //  race line (goalhud.mjs, under the sticky header) stays at that foot, so scrollTop is not added back: it was, and every
+    //  wheel step raised the cap by what it scrolled — the open card at 390x844 grew 151–542 → 151–1767)
+    const pinned = !!race && globalThis.getComputedStyle?.(race).position === 'sticky';
+    const floor = race?.getClientRects().length ? Math.max(90, Math.ceil(race.getBoundingClientRect().bottom - ct + (pinned ? 0 : card.scrollTop) + 2)) : 90;
+    const cap = Math.max(floor, Math.floor(foot - ct - 6 - reserve - 6));
     const v = `${cap}px`;
     if (card.style.getPropertyValue('--dpl-cap') !== v) card.style.setProperty('--dpl-cap', v);
     card.classList.add('dpl-cap');
@@ -216,18 +504,45 @@ export function placeNotices(card, doc = globalThis.document) {
     if (!notices && st.auto === card && card.classList.contains('folded')) { card.classList.remove('folded'); st.auto = null; }
   }
   // the notices move under the card (a, c; b: they lie over it) ... but never past the foot
-  const had = parseFloat(feed.style.marginTop) || 0, top = feed.getBoundingClientRect().top - had, h = notices ? feed.getBoundingClientRect().height : 0;
+  const had = parseFloat(feed.style.marginTop) || 0, top = feed.getBoundingClientRect().top - had, h = notices ? Math.max(feed.getBoundingClientRect().height, sheet ? feed.scrollHeight : 0) : 0;
   const cr = up && notices ? card.getBoundingClientRect() : null;
   let mt = choice !== 'b' && cr && top < cr.bottom + 6 && top > cr.top - 60 ? Math.ceil(cr.bottom + 6 - top) : 0;
   // (fix-loop35, loop-play35 BREAK-2: lifted UP when it must be — over the goal card, never above the screen's top 8 px;
   //  it was clamped at 0 and could only move down, so on a 375x667 phone with the village sheet at half a notice standing
   //  at 212..314 kept its last 34 px and "View" under the sheet's top at 280)
+  // (fix-landscape-notice, D-verify-pr432-2: a phone held sideways with the sheet layout — 667x375 — has 25 px between the
+  //  card's race line (foot 145) and the resting sheet (170): every notice was lifted back over the card, the race line under
+  //  it in 127/200 samples and a real tap on Show timed out. There the notice stays under the card and lies over the resting
+  //  sheet's top instead — the sheet's head, not its buttons, the tabs or the village/host card, which still count as the
+  //  foot; the wide layout's own rule, notices begin under the card (wideNoticeMargin). Q-FLN-1 (a), recommended)
+  //  With the drawer open there (half up, 146 px, the card folded to its header at 98–129) a notice that would meet the card
+  //  goes under the card and under the drawer's head row (its title and ×), over the drawer's content.
+  const headB = sheet && drawer ? Math.max(0, ...[...doc.querySelectorAll('#panel .panel-head, #panel [data-act="drawer-close"]')].filter(shown).map(e => e.getBoundingClientRect().bottom)) : 0;
+  // (fix-lp59-upright, Q-LP59-1 (a), r0ze 2026-12-04 17:59: upright — 390x844, 375x667 — with the village / host drawer half
+  //  open, a long notice that did not fit between the auto-folded card's foot and the drawer was lifted here over the card's
+  //  race line and "Show" (loop-play59: d 30/1,423 samples, f 34/1,060, k5 18 + 9 on Fold). As sideways (Q-FLN-1 (a)): one
+  //  that would pass the drawer's top goes under the card and under the drawer's head row (title, ×), over the top of its
+  //  content, cut above the tabs / the hand bar and scrolling inside; nothing is held, so an attack warning is not delayed)
+  const crosses = notices && top + mt + h > foot;
   if (notices && top + mt + h > foot) mt = Math.max(8 - top, Math.floor(foot - h - top));
+  // (fix-vfl59, Q-VFL59-1 (a): `upCard` — the column stops above the plate itself, `foot`, not over its top)
+  const overSheet = upDrawer || upCard ? crosses : sheet && (!drawer || (!!cr && sheetMeets(top + mt, h, cr.top, cr.bottom)));
+  let cap = 0;
+  if (overSheet) { const sf = upCard ? foot : footTop(doc, false); mt = sheetNoticeMargin(top, h, cr && { t: cr.top, b: cr.bottom }, headB, sf); cap = sheetNoticeCap(top, mt, h, sf); }
+  if (sheet) capFeed(feed, cap);
   const v = mt ? `${mt}px` : '';
   if (feed.style.marginTop !== v) feed.style.marginTop = v;
+  const hs = cap ? Math.min(h, cap) : h;
   // over the goal card wherever the two meet (b always; a and c when lifted to fit)
-  const over = !!cr && top + mt < cr.bottom && top + mt + h > cr.top;
-  const z = over ? String((parseInt(getComputedStyle(card).zIndex, 10) || 21) + 1) : '';
+  const over = !!cr && top + mt < cr.bottom && top + mt + hs > cr.top;
+  // (fix-landscape-notice: over the resting sheet where it meets it — the sheet stands over the feed otherwise)
+  // (fix-loop59, loop-play59 BREAK-1: one that also met the card took the card's z + 1 = 22 = the sheet's own z and sank
+  //  under the sheet by DOM order — its text, View and × hidden. Over the sheet it is always strictly above the sheet)
+  const pr = overSheet && notices ? doc.getElementById('panel')?.getBoundingClientRect() : null;
+  const onSheet = !!pr && pr.height > 0 && top + mt + hs > pr.top;
+  const zc = over ? (parseInt(getComputedStyle(card).zIndex, 10) || 21) + 1 : 0;
+  const zs = onSheet ? (parseInt(getComputedStyle(doc.getElementById('panel')).zIndex, 10) || 22) + 1 : 0;
+  const z = zc || zs ? String(Math.max(zc, zs)) : '';
   if (feed.style.zIndex !== z) feed.style.zIndex = z;
 }
 
@@ -321,15 +636,24 @@ export function phoneMarch(doc = globalThis.document) {
   //  its two far ways side by side, the march rule in small type — so the map shows above it)
   if (!far) st.castlesOpen = false;
   if (pop && pop.classList.contains('dpl-march') !== (choice === 'b' && !!far)) pop.classList.toggle('dpl-march', choice === 'b' && !!far);
+  // (owner r0ze 2026-11-30 Q-LP40-2 (a), loop-play40 BREAK-2: on a 375x667 phone the March card (175–425 px) and the host
+  //  bar under it (425–609 px) covered the whole map, under "Press the destination tile", and a blind press in the strip
+  //  left composed an order to a tile no one could see. While the March card stands on a phone the host bar steps aside —
+  //  as on the guide's own path — and the card folds to its title row (its × leads back) and the castle row, at the foot;
+  //  the goal card folds to its header (goalhud.mjs fit, `marchUp`). Layout only.)
+  const up = marchUp(choice, !!far);
+  if (doc.body.classList.contains('dpl-marchup') !== up) doc.body.classList.toggle('dpl-marchup', up);
   if (choice === 'b' && far && host) {
     if (Date.now() - st.castlesAt > 1500) { st.castlesAt = Date.now(); loadCastles(st); }
-    const html = castlesHtml(st.castles, host, hostPlace(PAGE_FS, host), st.castlesOpen);
+    const html = markerHtml(st.marker, host, hostPlace(PAGE_FS, host)) + castlesHtml(st.castles, host, hostPlace(PAGE_FS, host), st.castlesOpen);
     const box = pop.querySelector('.dpl-castles');
     if (html && (!box || box.dataset.html !== html)) {
+      const had = boxFocusKey(box, doc);
       box?.remove();
       const el = doc.createElement('div'); el.className = 'dpl-castles'; el.dataset.html = html; el.innerHTML = html;
       const foot = pop.querySelector('.pop-far');
       if (foot) foot.before(el); else pop.appendChild(el);
+      refocusBox(el, had);
     }
   }
   // the order sheet a castle's "March here" opened: its destination is that castle's tile
@@ -343,10 +667,33 @@ export function phoneMarch(doc = globalThis.document) {
     }
   }
 }
+/**
+ * (bug-hunt-goalhud-1) The control of the March card's castle box that holds the keyboard's focus, as a key that survives the
+ * box being written anew (`data-dpl`, `data-dpl-castle`, `data-dpl-marker`), or null when the focus is not in `box`. The box
+ * is replaced whole when its markup changes — the fold pressed (aria-expanded), a distance or the list changed by the
+ * 1.5 s castle read — and the focused button went with it: the focus fell to <body>. Pure (reads `doc.activeElement`).
+ */
+export function boxFocusKey(box, doc = globalThis.document) {
+  const a = doc?.activeElement;
+  if (!box || !a || a === box || !box.contains?.(a)) return null;
+  const d = a.dataset ?? {};
+  return d.dpl ? `[data-dpl="${d.dpl}"]` : d.dplCastle !== undefined ? `[data-dpl-castle="${d.dplCastle}"]` : d.dplMarker !== undefined ? `[data-dpl-marker="${d.dplMarker}"]` : '[data-dpl="castles"]';
+}
+/** Focus `key`'s control in the new box (boxFocusKey); a castle row that is gone gives the focus to the list's fold row. */
+export function refocusBox(box, key) {
+  if (!key || !box) return false;
+  const el = box.querySelector?.(key) ?? box.querySelector?.('[data-dpl="castles"]') ?? null;
+  if (!el) return false;
+  el.focus?.({ preventScroll: true });
+  return true;
+}
+/** Q-LP40-2 (a): whether the March card stands folded over a hidden host bar (a phone's March card, `far`: its far ways are in it). Pure. */
+export const marchUp = (choice, far) => choice === 'b' && !!far;
 async function loadCastles(st) {
   try {
     const g = (await globalThis.__wyllsDemo?.world?.())?.goal?.();
-    if (!g || g.player === null || g.player === undefined) { st.castles = []; return; }
+    if (!g || g.player === null || g.player === undefined) { st.castles = []; st.marker = null; return; }
+    st.marker = markerOf(g);
     // (demo-design-batch, Q-LP33-1: the own nation's castle too while a rival holds it — it counts for that rival)
     st.castles = g.castles.filter(c => c.holder !== g.player).map(c => ({ nation: c.nation, holder: c.holder, p: c.p, q: c.q, tile: c.tile }));
   } catch { /* the world is reloading: the next look */ }
@@ -370,6 +717,26 @@ export function castlesByDistance(castles, from) {
   const a = from ? tileHex(from.p, from.q, from.tile) : null;
   const rows = castles.map((c, i) => { const b = a ? tileHex(c.p, c.q, c.tile) : null; return { ...c, away: a && b ? hexDistance(a.q, a.r, b.q, b.r) : null, i }; });
   return a ? rows.sort((x, y) => (x.away ?? 1e9) - (y.away ?? 1e9) || x.i - y.i) : rows;
+}
+/**
+ * (recs-lp41-43, owner Q-LP42-4 (a)) The unexplored marker as the March card's quick list reads it, from goal record `g`:
+ * its tile (or, when it is more than one march from the village, the first stop on the way — the goal card's own legs),
+ * who holds it, and the stop count. Null without the exploration path, before the marker is posted, or after a result. Pure.
+ */
+export function markerOf(g) {
+  const x = g?.exploration;
+  if (!x?.marker || g.result) return null;
+  const legs = Array.isArray(x.legs) ? x.legs : [], stops = legs.filter(l => !l.last);
+  const to = stops.length ? stops[0] : x.marker;
+  return { p: to.p, q: to.q, tile: to.tile, stop: stops.length ? 1 : 0, legs: legs.length, holder: x.holder ?? null, mine: x.holder !== null && x.holder !== undefined && x.holder === g.player };
+}
+/** The March card's marker row (HTML): "The unexplored marker · N tiles away" (or "Take the marker from X", "Reinforce the marker"; "stop 1 of 2 on the way") and "March here". '' without it. Pure. */
+export function markerHtml(mk, host, from = null) {
+  if (!mk) return '';
+  const t = T(), a = from ? tileHex(from.p, from.q, from.tile) : null, b = tileHex(mk.p, mk.q, mk.tile), away = a ? hexDistance(a.q, a.r, b.q, b.r) : null;
+  const name = mk.mine ? t.markerReinforce : mk.holder !== null ? t.markerTake(CIV_NAMES[KEYS[mk.holder]] ?? '—') : t.marker;
+  const sub = [mk.stop ? t.markerStop(mk.stop, mk.legs - 1) : null, Number.isInteger(away) ? t.away(away) : null].filter(Boolean).join(' · ');
+  return `<ul class="dpl-marker-list" style="list-style:none;margin:0 0 4px;padding:0"><li data-marker="${mk.stop}"${Number.isInteger(away) ? ` data-away="${away}"` : ''}><span>${esc(name)}${sub ? `<small class="dpl-away"> · ${esc(sub)}</small>` : ''}</span><button type="button" data-act="compose" data-host="${esc(host)}" data-stay="map" data-dpl-marker="1" data-p="${mk.p}" data-q="${mk.q}" data-tile="${mk.tile}">${esc(t.march)}</button></li></ul>`;
 }
 /**
  * The March card's castles (Q-LPP-2 b). Folded (owner r0ze 2026-11-30 Q-LP36-1 a, loop-play36 BREAK-1: the list made the

@@ -19,6 +19,7 @@ import { Deriver } from './achievements.mjs';
 import { FLAG_KEEPS_DEFAULTS, FLAG_KEEPS_RULESET, FLAG_KEEPS_RULESET_V1, GOAL_KINDS, NATIONS, WORLD_GOALS_KIND, WORLD_GOALS_VERSION, keepFromProvince, pointsOf, simulatedVault, splitPrize, step, units } from './world-goals.mjs';
 import { RESEARCH_DEFAULTS, RESEARCH_RULESET, receiptsOfLogs, researchStep, settleFirst, viewOf } from './world-research.mjs';
 import { decodeNationResearch, decodeResearchWorld, nationResearchAddress, researchWorldAddress } from '../../../permutation-server/web/frontier/flocalplay-research.mjs';
+import { markerAnswerOf, markerStep, provinceFacts } from './local-play-marker.mjs';
 
 export const WORLD_GOALS_MODE = FLAG_KEEPS_RULESET;
 /** The words `--world-goals` takes: the ruleset, and its older name (scripts written before the v2 count; the judge is the same one). */
@@ -82,14 +83,16 @@ export function chainReader({ call, programId, seasonId, herald, fetchImpl = glo
       const at = [];
       for (let p = -rings; p <= rings; p++) for (let q = -rings; q <= rings; q++) if (ringOf(p, q) < rings) at.push([p, q]);
       const data = await many(at.map(([p, q]) => A.province(p, q)));
-      const out = [], provinces = new Map();
+      const out = [], provinces = new Map(), all = [];
       data.forEach((d, i) => {
         if (!d) return;
         const province = decodeAccount('Province', d, { seasonId: A.seasonId, profile });
+        all.push(province);
         const k = keepFromProvince(province);
         if (k) { out.push(k); provinces.set(`${k.p},${k.q}`, { address: A.province(at[i][0], at[i][1]), province }); }
       });
-      return { keeps: out, provinces };
+      // (`rings` / `all`: the opened ring count and every open Province — read by the unexplored marker only, Q-RECS-1)
+      return { keeps: out, provinces, rings, all };
     },
     /** Every Citizen of the season: `[{wallet, nation, joinBell}]`. */
     async members() {
@@ -172,7 +175,7 @@ export async function settle({ achieved, reader, provinces, members, operators, 
  * One world's judge: reads every `every` ms, keeps its state in `<dir>/world-goals.json`. → `{answer(), tick(), stop(),
  * ports}`. `deps.call` / `deps.fetch` / `deps.now` for tests.
  */
-export async function openWorldGoals({ dir, stateDir = dir, meta, heraldPort, pairPort = null, rules = FLAG_KEEPS_DEFAULTS, every = GOALS_EVERY_MS, deps = {} }) {
+export async function openWorldGoals({ dir, stateDir = dir, meta, heraldPort, pairPort = null, rules = FLAG_KEEPS_DEFAULTS, marker = null, every = GOALS_EVERY_MS, deps = {} }) {
   if (typeof meta?.program !== 'string' || !Number.isSafeInteger(meta?.season_id) || typeof meta?.rpc_url !== 'string' || !/^http:\/\/127\.0\.0\.1:\d{4,5}$/.test(meta.rpc_url)) throw Object.assign(new Error('WorldGoalsNotReady'), { code: 'WorldGoalsNotReady', status: 503 });
   const reader = chainReader({ call: deps.call ?? rpcCaller(meta.rpc_url), programId: meta.program, seasonId: meta.season_id, herald: `http://127.0.0.1:${heraldPort}`, fetchImpl: deps.fetch ?? globalThis.fetch });
   // (verify-pr198: the state lives in `stateDir` — a kept world's own home, which every start of that world shares; `dir`
@@ -185,6 +188,8 @@ export async function openWorldGoals({ dir, stateDir = dir, meta, heraldPort, pa
   // (world goal ②: the research judge's own kept state — its settled world firsts)
   let rstate = kept && kept.world?.program === world.program && kept.world?.seasonId === world.seasonId ? kept.research ?? null : null;
   let research = null;
+  // (Q-RECS-1 (1), TEST-ONLY `--unexplored-marker`: the marker judge's kept state — null and never written while off)
+  let mstate = marker && kept && kept.world?.program === world.program && kept.world?.seasonId === world.seasonId ? kept.marker ?? null : null;
   let last = null, error = null, busy = false, stopped = false;
   const tick = async () => {
     if (busy || stopped) return;
@@ -193,11 +198,12 @@ export async function openWorldGoals({ dir, stateDir = dir, meta, heraldPort, pa
       const g = await reader.season();
       const bell = await reader.bell();
       if (bell === null) { error = 'BeforeGenesis'; return; }
-      // (world goal ②, research: judged before the keeps and whatever they say — a world first is settled once)
+      // (world goal ②, research: judged before the keeps and whatever they say — a world first is settled once, after
+      //  its bell has closed: `bell` is the clock read before this reading, so every same-bell tie is in it (B3))
       try {
         const rr = await reader.research();
         if (rr) {
-          const st = researchStep(rstate, rr);
+          const st = researchStep(rstate, rr, { bell });
           let hist = st.state.history;
           if (st.fresh.length) {
             const ops = (await readJson(path.join(dir, 'operators.json')))?.wallets ?? [];
@@ -216,9 +222,10 @@ export async function openWorldGoals({ dir, stateDir = dir, meta, heraldPort, pa
           research = { rr, posting: st.posting, firsts: st.firsts, problems: st.problems };
         } else research = null;
       } catch (e) { research = research ? { ...research, error: String(e?.code ?? e?.message ?? e).slice(0, 200) } : null; }
-      const { keeps, provinces } = await reader.keeps();
+      const { keeps, provinces, rings, all } = await reader.keeps();
       if (!keeps.length) { error = 'NoKeeps'; return; }
       const r = step(state, { bell, keeps, genesisSeed: g.seed }, rules);
+      if (marker) mstate = markerStep(mstate, { facts: all.map(provinceFacts), rings, flags: r.state.rounds.at(-1)?.flags ?? [], seed: Buffer.from(g.seed).toString('hex'), postedBell: bell }, marker).state;
       let next = r.state;
       if (r.achieved) {
         const ops = (await readJson(path.join(dir, 'operators.json')))?.wallets ?? [];
@@ -232,19 +239,19 @@ export async function openWorldGoals({ dir, stateDir = dir, meta, heraldPort, pa
       state = next;
       last = { bell, keeps, progress: r.progress, at: (deps.now ?? Date.now)(), genesisRound: g.round };
       error = null;
-      await fs.writeFile(file + '.tmp', jsonOut({ v: 1, kind: WORLD_GOALS_KIND, ruleset: FLAG_KEEPS_RULESET, world, rules, state, ...(rstate ? { research: rstate } : {}) }));
+      await fs.writeFile(file + '.tmp', jsonOut({ v: 1, kind: WORLD_GOALS_KIND, ruleset: FLAG_KEEPS_RULESET, world, rules, state, ...(rstate ? { research: rstate } : {}), ...(marker ? { marker: mstate } : {}) }));
       await fs.rename(file + '.tmp', file);
     } catch (e) { error = String(e?.code ?? e?.message ?? e).slice(0, 200); } finally { busy = false; }
   };
   const timer = deps.noTimer ? null : setInterval(() => { tick(); }, every);
   timer?.unref?.();
   if (!deps.noTimer) tick();
-  const answer = (viewer = null) => answerOf({ meta, rules, state, last, error, research: research ? { ...research, history: rstate?.history ?? [] } : null, viewer });
+  const answer = (viewer = null) => answerOf({ meta, rules, state, last, error, research: research ? { ...research, history: rstate?.history ?? [] } : null, viewer, ...(marker ? { marker: { rules: marker, state: mstate } } : {}) });
   return Object.freeze({ answer, tick, ports: Object.freeze([heraldPort, ...(pairPort !== null ? [pairPort] : [])]), stop: () => { stopped = true; if (timer) clearInterval(timer); } });
 }
 
 /** The public answer (`GET …/goals/state`). */
-export function answerOf({ meta, rules, state, last, error, research = null, viewer = null }) {
+export function answerOf({ meta, rules, state, last, error, research = null, viewer = null, marker = null }) {
   const cur = state?.rounds?.at(-1) ?? null;
   const byKey = new Map((last?.keeps ?? []).map(k => [`${k.p},${k.q}`, k]));
   const flags = (cur?.flags ?? []).map(f => {
@@ -262,12 +269,14 @@ export function answerOf({ meta, rules, state, last, error, research = null, vie
     effects: { money: 'none', chain: 'none' },
     bell: last?.bell ?? null, error,
     rules: { perNation: rules.perNation, need: rules.need, holdBells: rules.holdBells, memberBells: rules.memberBells, contribution: rules.contribution, prize: rules.prize },
-    goals: GOAL_KINDS.map(g => ({ id: g.id, kind: g.kind, live: g.live || (g.id === 'world-first-tech' && !!research) })),
+    goals: GOAL_KINDS.map(g => ({ id: g.id, kind: g.kind, live: g.live || (g.id === 'world-first-tech' && !!research) || (g.id === 'unexplored-mark' && !!marker) })),
     // (world goal ②: null in a world where research never started. Q-RS-9 (1) (b): the pledged totals only for `?nation=`)
     research: research ? { ruleset: RESEARCH_RULESET, posting: research.posting, firsts: research.firsts, problems: research.problems, ...(research.error ? { error: research.error } : {}),
       view: viewOf(research.rr.world, research.rr.nations, viewer, { bell: last?.bell ?? null }), viewer, history: research.history } : null,
     flagKeeps: cur ? { round: cur.round, postedBell: cur.postedBell, seed: cur.seed, hash: cur.hash, need: cur.need, holdBells: cur.holdBells, flags, progress: (last?.progress ?? []).map(x => ({ nation: x.nation, held: x.held, own: x.own, captured: x.captured, capturedLong: x.capturedLong, need: x.need, reachAt: x.reachAt })) } : null,
     achievements: state?.history ?? [],
+    // (Q-RECS-1 (1): only with `--unexplored-marker` — without it the answer has no `marker` key at all, as on main)
+    ...(marker ? { marker: { rules: { holdBells: marker.rules.holdBells, minTroops: marker.rules.minTroops }, ...markerAnswerOf(marker.state) } } : {}),
   }));
 }
 

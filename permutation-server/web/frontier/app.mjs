@@ -67,8 +67,11 @@ const seededNow = () => seededRings(worldNow());
 const rosterRingsNow = () => { const counts = worldNow().ringProvinces; return seededNow().filter(d => !Number.isInteger(counts?.[d]) || counts[d] > 0); };
 import { readOverviews, forgetOverviewRefusals, ringMissMarks } from './map/overviews.mjs';
 import * as hand from './hud/hand.mjs';
+import { plotsOn, plotOptions, plotPickLabel, plotTileWords, plotMissText, plotYieldChips } from './hud/plots.mjs';
+import { isPlotItem } from './fplots.mjs';
 import * as turnlist from './hud/turnlist.mjs';
 import * as waitPanel from './hud/waitpanel.mjs';
+import { demoOutlook, outlookNext } from './hud/outlook.mjs';
 import { battleOffer, ownEngagements } from './hud/firstbattle.mjs';
 import { createCamKeep } from './hud/camkeep.mjs';
 import { openCoop as coopEntryOpen } from './hud/coopentry.mjs';
@@ -118,6 +121,7 @@ import { startFx, motion as fxMotion, on as fxOn } from './fx/index.mjs';
 import { audio as fxAudio } from './fx/audio.mjs';
 import { speakerOn, speakerPress } from './fx/speaker.mjs';
 import { emit as fxEmit } from './fx/bus.mjs';
+import { tollBanner } from './fx/stage.mjs';
 import * as keephand from './hud/keephand.mjs';
 import * as provstrip from './hud/provstrip.mjs';
 import './fx/sheetfx.mjs';   // [uxs-art] the handover pack's sprite-sheet effects: they hang themselves on the effects bus (conquest seasons only)
@@ -233,6 +237,7 @@ import { project, RADIUS } from '../map.mjs';
 import { identityOf, displayName, withProfile, tagKey } from './people/identity.mjs';
 import { lifeAt, lordLine } from './people/life.mjs';
 import { instantHomeEnabled, homeSites, homeRingsOpen, seasonPlace, homePlaceOf, homeRingsOf, sameHome } from './home.mjs';
+import * as kbfocus from './hud/kbfocus.mjs';
 
 const $ = id => globalThis.document?.getElementById(id);
 const setText = (id, text) => { const el = $(id); if (el && el.textContent !== text) el.textContent = text; };
@@ -515,7 +520,17 @@ function moreFolds(FS) {
 export function restMarkup(FS) {
   // (without a village the plate carries its own one button: no second prompt beside it; the wide pips stand with the
   // plate here as they do in the desktop rail — hud/hud.mjs renderRest is the one composition for both widths)
-  return hud.renderRest(FS, { next: holdsLand(FS) ? hud.renderNextRow(nextNow()) : '', todoMax: 8, wait: waitMarkup(FS) });
+  return hud.renderRest(FS, { next: holdsLand(FS) ? hud.renderNextRow(restNext()) : '', todoMax: 8, wait: waitMarkup(FS) });
+}
+/**
+ * (recs-lp45-46, owner Q-LP45-1 (a)) The phone row's next thing: in the walletless demo, while the guide only says "Open the
+ * build list", the wait panel's first outlook line that can act (hud/outlook.mjs outlookNext) — the panel itself is a swipe
+ * and a scroll away on a phone (loop-play45). Elsewhere, the page's one next thing as before.
+ */
+function restNext() {
+  const next = nextNow();
+  if (!FS.sample?.demo || next?.kind !== 'guide') return next;
+  try { return outlookNext(next, demoOutlook(FS), { buildTarget: guideNow()?.kind === 'build' }); } catch { return next; }
 }
 
 /**
@@ -791,6 +806,14 @@ let sheetRef = null;
 const phone = () => !!globalThis.matchMedia?.(`(max-width: ${PHONE_MAX}px)`).matches;
 // (one answer for everything that moves: fx/motion.mjs, the system's setting and the player's own)
 const calm = () => fxMotion() !== 'full';
+/** (recs-a11y, owner Q-A11Y-5 (b)) The player's own "Motion: Reduced / Off" stills the page's CSS animations as the
+ *  system's reduce-motion setting does: a class on <html> (frontier.css `html.motion-calm`, the same rule as its
+ *  `prefers-reduced-motion: reduce` block) — WCAG 2.2 SC 2.2.2 Pause, Stop, Hide (the visiting traveler's bob loops). */
+function syncMotionClass() {
+  const root = globalThis.document?.documentElement;
+  const on = ['reduced', 'off'].includes(FS.ui?.effects);
+  if (root && root.classList.contains('motion-calm') !== on) root.classList.toggle('motion-calm', on);
+}
 let drawerKind;            // the kind applied last (undefined before the first render)
 let drawerClear = null;    // the timer that empties a closed drawer after it has slid away
 /** Where the camera was before a drawer or a battle took it (hud/camkeep.mjs). */
@@ -861,6 +884,11 @@ export function makePressGate({ maxHoldMs = 2000, now = () => Date.now() } = {})
   };
 }
 const drawerPress = makePressGate();
+// (fix-kb2: the name of the drawer control the keyboard was on, carried across a write — hud/kbfocus.mjs)
+let drawerKb = null;
+const kbModality = kbfocus.trackModality();
+// (recs-a11y, owner Q-A11Y-4 (b)) the control that opened the drawer: Escape and "Close" give the keyboard back to it
+let drawerOpener = null;
 globalThis.document?.addEventListener?.('pointerdown', e => { if (e.target?.closest?.('#panel-body')) drawerPress.down(); }, true);
 for (const ev of ['pointerup', 'pointercancel']) globalThis.document?.addEventListener?.(ev, () => { const redraw = drawerPress.up(); if (redraw) setTimeout(redraw, 0); }, true);
 // (the hand's bar and its card — the forts' list, the muster — are written by renderHand, outside the drawer: each has a
@@ -884,6 +912,11 @@ export function drawerHeadFor(d, selected, shown, fromDrawer = false) {
   const selection = d && (d.kind === 'spectate' || d.kind === 'inspect') ? selected ?? null : null;
   return { selection, toHead: selection !== null && selection !== shown && !fromDrawer };
 }
+/** (fix-462) setHtml's write, patched in place (hud/kbfocus.mjs morphHtml) — setHtml's cache follows. */
+function morphDrawer(el, markup) {
+  const s = String(html`${markup}`);
+  if (el.__html !== s) { if (!kbfocus.morphHtml(el, s)) el.innerHTML = s; el.__html = s; }
+}
 /** Write the drawer: its state, title and body (the same view keeps its scroll and typed values). */
 function renderDrawer(markupOf) {
   // (a press in the drawer is under way: this write waits for its release, so the pressed button is not replaced)
@@ -896,6 +929,8 @@ function renderDrawer(markupOf) {
   const view = `${d?.kind ?? ''}|${FS.mode}`;
   const same = view === lastPanelView;
   lastPanelView = view;
+  // (Q-A11Y-4: a drawer that opens, or opens another view, learns its opener — the control the focus was on outside it)
+  if (d && !same) drawerOpener = kbfocus.nameOpener($('panel'), drawerOpener);
   // (round 21: a card's entrance plays when the drawer's view is new, not on each rewrite of the same view — the first
   //  village's welcome fades in from nothing, and a rewrite while an order was being sent restarted it again and again: the
   //  recorded ×30 world showed the drawer's paper blank under its title; frontier.css [data-fresh])
@@ -905,10 +940,19 @@ function renderDrawer(markupOf) {
   clearTimeout(drawerClear); drawerClear = null;
   if (body) {
     const scroller = phone() ? $('panel') : body;
-    if (d || phone()) keepState(body, () => setHtml(body, markupOf(d)), same ? scroller : null);
+    // (fix-kb2, LP21 KB-2: a press that changes the drawer's view — Join, a first Build — or disables its button left the
+    //  keyboard on <body>; the control is found again in the new view, else the part that held it, else the body —
+    //  hud/kbfocus.mjs. The keyboard only: after a pointer press nothing moves)
+    const kbWas = d && kbModality() === 'key' ? kbfocus.carryName(body, drawerKb) : null;
+    // (fix-462, verify-pr462 F2: with the keyboard's focus inside the drawer, a write of the same view is patched into the
+    //  nodes on the page — kbfocus.morphHtml — so the focused node stays the same node: no focus event each second)
+    const act = globalThis.document?.activeElement;
+    const morph = !!kbWas && same && !!act && act !== body && body.contains(act);
+    if (d || phone()) keepState(body, () => (morph ? morphDrawer(body, markupOf(d)) : setHtml(body, markupOf(d))), same ? scroller : null);
     // desktop, closed: the content leaves once the drawer has slid away (at once without motion)
     else if (calm()) setHtml(body, '');
     else drawerClear = setTimeout(() => { if (!drawerOf(FS)) { setHtml(body, ''); setText('panel-title', drawerTitle(null)); } }, 200);
+    drawerKb = kbWas && d ? kbfocus.landFocus(body, kbWas).name : null;
     if (!same && scroller) scroller.scrollTop = 0;
     // (a new choice's card heads this view: the scroll's owner — the sheet itself on a phone, the paper under the bar on a
     // desktop — starts at its head, at once and without a glide: a later re-render must never find it half-way)
@@ -926,6 +970,7 @@ function renderDrawer(markupOf) {
 
 function renderPlay() {
   nationChatTick();
+  syncMotionClass();
   wideModeRef?.validateFocus();
   // (the stage mark of the page follows the same answer as the plate, in the same render: never a village's plate over a waiting dock)
   renderChips();
@@ -983,6 +1028,7 @@ function focusDrawerHead() {
 }
 
 function renderMode() {
+  syncMotionClass();
   renderDrawer(() => modePanel(FS));
   renderRail();
   renderMinimap();
@@ -1810,6 +1856,8 @@ function renderHand() {
   renderLocalRevealStrip();
   reconcileExpedition();
   const model = handNow();
+  // (buildings on tiles: the lens goes with its card — the build card closed, another village or host chosen)
+  if (FS.buildPick && model?.pop !== 'build' && mapRef?.picking) { try { mapRef.pickCancel(); } catch { /* the board's own */ } }
   syncRaisePreview(model);
   keepMarchBest(model);
   syncKeepLights(model);
@@ -1848,7 +1896,7 @@ function renderHand() {
   if (handPopEl.hidden !== !pop) handPopEl.hidden = !pop;
   if ((handPopEl.dataset.pop ?? '') !== (model.pop ?? '')) handPopEl.dataset.pop = model.pop ?? '';
   // (a tile is being picked on the board for the card — the prototype's widening —: the card counts as covering the map's foot, hud/insets.mjs)
-  { const pk = FS.hand?.pick?.kind === 'dress' ? 'dress' : ''; if ((handPopEl.dataset.pick ?? '') !== pk) handPopEl.dataset.pick = pk; }
+  { const pk = FS.hand?.pick?.kind === 'dress' ? 'dress' : FS.buildPick && model.pop === 'build' ? 'build' : ''; if ((handPopEl.dataset.pick ?? '') !== pk) handPopEl.dataset.pick = pk; }
   // (a press on the card is under way: its write waits for the release, as the bar's)
   // (round 20: right after the card is written, the forts card's wait slot takes the tallest height it has had for this
   //  host at this width — keephand.steadySlot; it does nothing on any other card)
@@ -1892,7 +1940,7 @@ export const FAN = Object.freeze({ from: 205, to: -25, rx: 288, ry: 240, tok: { 
 function placeHandPop(model = handNow()) {
   if (!handPopEl || handPopEl.hidden || !model) return;
   let mode = 'card';
-  if (model.pop === 'build' && !phone() && mapRef && FS.view.lod === 'tile') {
+  if (model.pop === 'build' && !FS.buildPick && !phone() && mapRef && FS.view.lod === 'tile') {
     const h = model.subject.holding, c = (x => project(x.q, x.r))(tileHex(h.p, h.q, h.tile));
     const at = mapRef.project(c.x, c.y), ins = hudInsets(), W = globalThis.innerWidth ?? 1440, H = globalThis.innerHeight ?? 900;
     const barTop = handEl.getBoundingClientRect().top || H;
@@ -2182,6 +2230,57 @@ function pickModel(pick) {
   pickMemo.key = key; pickMemo.model = model;
   return model;
 }
+// ---- buildings on tiles (walletless demo, bld-impl-1; owner r0ze 2026-12-05 12:37, rule fplots.mjs)
+/**
+ * A building chosen on the build card or the hand's fan, in a world whose record says `plots`: the map lights the tiles
+ * it may stand on (the world's own list, hud/plots.mjs) as a pick of kind `build`, the keyboard's cursor on the best
+ * one; a tap, a click or Enter on a lit tile builds there (the tile first, then the signed Build: controller.mjs
+ * ACTIONS.build `plot`). Escape (or a tap that lets the pick go) builds nothing and gives the build card back, with the
+ * focus on the same building's button. Without a board that picks, the best tile is taken (as a quick button does).
+ */
+let buildPickSeq = 0;
+async function startBuildPick(item) {
+  const opts = plotOptions(FS, item), v = FS.plots?.village;
+  // (fix-lp66b, owner Q-LP66-1 (a): no free tile — the press asks the world for the best tile as a quick button does, and
+  //  its refusal is the same visible notice: "That did not work. … No free tile left for Library. …". It was said only
+  //  in the hidden live line, and the press looked like nothing — loop-play66 BREAK-4)
+  if (!opts.length || !v) return buildOnBest(item);
+  if (typeof mapRef?.pickTile !== 'function') return buildOnBest(item);
+  const token = ++buildPickSeq, back = { tab: FS.tab };
+  // (the map is the place to choose: the village in view at tile detail; its build card stays, as a card above the bar
+  //  that lists the lit tiles — hud/plots.mjs plotPickCard —, counted as covering the map's foot while the lens frames)
+  const hi = Math.max(0, (FS.holdings ?? []).findIndex(h => h.p === v.p && h.q === v.q && h.tile === v.tile));
+  if (FS.hand?.pop !== 'build' || FS.tab !== 'map') selectVillage(hi, 'build');
+  FS.buildPick = { item, token };
+  renderHand();
+  // (each tile the cursor is on is said on the map at that tile and in the live line — the forecast is never only a picture)
+  const say = t => { const o = opts.find(x => x.p === t.p && x.q === t.q && x.tile === t.tile) ?? opts[0]; mapNote({ p: o.p, q: o.q, idx: o.tile }, () => plotTileWords(FS, item, o)); };
+  say(opts[0]);
+  // (the keyboard goes to the board: the arrows step through the lit tiles there)
+  try { mapRef.canvas?.focus?.({ preventScroll: true }); } catch { /* no focus to give */ }
+  let r = null;
+  try {
+    r = await mapRef.pickTile({ kind: 'build', tiles: opts.map(o => ({ p: o.p, q: o.q, tile: o.tile })), origin: { p: v.p, q: v.q, tile: v.tile }, label: plotPickLabel(item), max: 1,
+      first: { p: opts[0].p, q: opts[0].q, tile: opts[0].tile }, onCursor: say, miss: hit => { if (FS.buildPick?.token === token && hit && Number.isInteger(hit.idx)) mapNote(hit, () => plotMissText(item)); } });
+  } catch { r = null; }
+  if (FS.buildPick?.token !== token) return null;
+  FS.buildPick = null;
+  FS.mapNote = null;
+  renderHand();
+  const o = r ? opts.find(x => x.p === r.p && x.q === r.q && x.tile === r.tile) : null;
+  if (!o) {
+    // (let go: nothing is built; the card it came from comes back, the focus on the same building — #458/#460 focus rule)
+    summary(() => L`建設をやめました`);
+    if (back.tab && back.tab !== 'map') { FS.tab = back.tab; invalidate('panel', 'tabs', 'rail'); }
+    renderHand();
+    setTimeout(() => { const b = globalThis.document?.querySelector?.(`[data-act="build"][data-item="${item}"]:not([disabled])`); if (b) b.focus({ preventScroll: true }); }, 60);
+    return null;
+  }
+  return handOrder(() => ACTIONS.build({ item: String(item), plot: `${o.p},${o.q},${o.tile}` }));
+}
+/** A quick button (Q-BLD-11: the goal card's "Build a Library"): the best tile at once, no lens. */
+function buildOnBest(item) { return handOrder(() => ACTIONS.build({ item: String(item), best: '1' })); }
+
 /** A control that cannot be pressed now was pressed: it shakes its head and its reason is said in the map's live line (the reason stands on the control too). */
 function refuseInPlace(el) {
   const why = el.querySelector?.('.hand-why, .fan-why')?.textContent?.trim() || el.closest?.('#hand-pop')?.querySelector?.('.pop-why')?.textContent?.trim() || el.title || '';
@@ -3148,7 +3247,11 @@ function renderSound() {
   const on = speakerOn(a, m);
   const label = on ? L`音を消す` : L`音を出す`;
   if (b.getAttribute('aria-label') !== label) { b.setAttribute('aria-label', label); b.title = label; }
-  if (b.getAttribute('aria-pressed') !== String(on)) b.setAttribute('aria-pressed', String(on));
+  // (a11y-audit A11Y-4: the label says the action — "Mute sound" / "Unmute sound" — so the button carries no aria-pressed
+  //  too: "Mute sound, pressed" read as muted while the sound played. A toggle's label must not change with its state
+  //  (WAI-ARIA APG button pattern, https://www.w3.org/WAI/ARIA/apg/patterns/button/); SC 4.1.2. The icon follows data-on)
+  if (b.hasAttribute('aria-pressed')) b.removeAttribute('aria-pressed');
+  if (b.dataset.on !== String(on)) b.dataset.on = String(on);
 }
 
 // ------------------------------------------------------------------ notifications (hud/feed.mjs)
@@ -3406,8 +3509,38 @@ function renderFeed() {
     ...(FS.replayAsk ? [{ id: 'replay', markup: replayNotice(FS.replayAsk) }] : []),
     ...feed.stackOrder(stripItem, toasts, { alarmsFirst: phone() })];
   syncStack(el, items);
+  sayFeed(el);
   publishNoGo();
   renderAwayEntry();
+}
+/**
+ * (recs-a11y, owner Q-A11Y-3 (b)) The notices' one live region: #feed-say (visually hidden, aria-live="polite"), beside the
+ * stack. A notice that comes — or whose words change (the order's progress) — is said there as a text copy: its words
+ * with the separators only a reader sees (hud/feed.mjs `said`), without its buttons, its icons or a hidden part, as a new
+ * line of the region. A refusal
+ * (role="alert", hud/status.mjs) still speaks for itself, at once. Nothing is said twice: the copy said last per notice is kept.
+ */
+const feedSaid = new Map();
+function sayFeed(el) {
+  const out = $('feed-say');
+  if (!out || !el?.children) return;
+  const fresh = [], seen = new Set();
+  for (const node of el.children) {
+    const id = node.dataset?.key;
+    if (!id || node.classList.contains('leaving') || node.getAttribute('aria-hidden') === 'true') continue;
+    seen.add(id);
+    if (node.getAttribute('role') === 'alert') { feedSaid.set(id, null); continue; }
+    const copy = node.cloneNode(true);
+    for (const x of copy.querySelectorAll('button, a, svg, [aria-hidden="true"], .toast-acts, .turn-acts')) x.remove();
+    const text = (copy.textContent ?? '').replace(/\s+/g, ' ').trim();
+    if (text && feedSaid.get(id) !== text) fresh.push(text);
+    feedSaid.set(id, text);
+  }
+  for (const id of [...feedSaid.keys()]) if (!seen.has(id)) feedSaid.delete(id);
+  // (each copy is a line ADDED to the region — a polite region says additions; a second notice in the same moment does not
+  //  replace the first before it was said — and only the last few lines are kept)
+  for (const text of fresh) { const p = globalThis.document.createElement('p'); p.textContent = text; out.append(p); }
+  while (out.children.length > 4) out.firstElementChild.remove();
 }
 /** How long a notice of how a fight ended waits for that fight's battle to be told (ms), and the timer that shows it. */
 const OUTCOME_BEAT_MS = 1500;
@@ -3491,7 +3624,7 @@ function syncStack(el, items) {
       const tpl = globalThis.document.createElement('template');
       tpl.innerHTML = markup;
       const next = tpl.content.firstElementChild;
-      if (next) { node.className = `${next.className} shown`; node.setAttribute('role', next.getAttribute('role') ?? 'status'); node.replaceChildren(...next.childNodes); stackHtml.set(node, markup);
+      if (next) { node.className = `${next.className} shown`; if (next.hasAttribute('role')) node.setAttribute('role', next.getAttribute('role')); else node.removeAttribute('role'); node.replaceChildren(...next.childNodes); stackHtml.set(node, markup);
         // (verify-pr137: and its hover title — a caravan's careful account, LP7-8 — follows a change of language too;
         //  it stayed in the first language while the toast's words changed)
         if (next.hasAttribute('title')) node.setAttribute('title', next.getAttribute('title')); else node.removeAttribute('title'); }
@@ -3516,6 +3649,8 @@ let waitRefocus = false;
 const waitFocusSel = () => {
   const a = globalThis.document?.activeElement;
   if (!a?.closest?.('.waitp')) return null;
+  // (recs-lp45-46: an outlook line's press by its `data-wait-key`)
+  if (a.dataset?.waitKey) return `[data-wait-key="${String(a.dataset.waitKey).replace(/[^\w-]/g, '')}"]`;
   return a.classList?.contains('waitp-tab') ? '.waitp-tab' : a.dataset?.waitSuggest ? `[data-wait-suggest="${String(a.dataset.waitSuggest).replace(/[^\w-]/g, '')}"]` : '.waitp-tab';
 };
 const waitRefocusTo = sel => { if (!sel) return; const d = globalThis.document; if (d?.activeElement?.closest?.('.waitp')) return; d?.querySelector?.(`.waitp ${sel}`)?.focus?.({ preventScroll: true }); };
@@ -3922,7 +4057,10 @@ function ringToll(bell, left = null) {
   if (!Number.isInteger(bell)) return;
   if (tollBell !== null && bell > tollBell) {
     const h = hud.activeHolding(FS);
-    fxEmit('bell', { turn: bell, home: h && Number.isInteger(h.tile) ? { p: h.p, q: h.q, tile: h.tile } : null });
+    // (recs-lp41-43, Q-LP43-3 (a): before Join — no nation yet, the nations sheet up — no banner; the bell and the dial only)
+    fxEmit('bell', { turn: bell, home: h && Number.isInteger(h.tile) ? { p: h.p, q: h.q, tile: h.tile } : null, banner: tollBanner(FS) });
+    // (buildings on tiles slice 2, Q-BLD-9: "+15" over each own building tile — fx/stage.mjs playPlotYields)
+    if (plotsOn(FS)) { const chips = plotYieldChips(FS, FS.chain?.now?.() ?? null); if (chips.length) fxEmit('plots:yield', { turn: bell, chips, home: FS.plots?.village ?? null }); }
     const dial = $('bell-pill');
     if (dial?.classList) { dial.classList.remove('toll'); void dial.offsetWidth; dial.classList.add('toll'); }
     // (a clock that runs fast: the page reads again now and when the turn before last is resolved)
@@ -3984,7 +4122,7 @@ async function playAsked(p, q, bell) {
 /** The notice of a replay asked for outside a report (FS.replayAsk): being read, or not read with the way to ask again. */
 function replayNotice(a) {
   const again = html`<button type="button" class="btn small primary" data-act="battle-play" data-p="${a.p}" data-q="${a.q}" data-bell="${a.bell}">${icon('return')}${L`もう一度読み込む`}</button>`;
-  return html`<div class="toast replay-ask" role="status" data-state="${a.state}"><span class="toast-icon">${icon(a.state === 'failed' ? 'alert' : 'hourglass')}</span>
+  return html`<div class="toast replay-ask" data-state="${a.state}"><span class="toast-icon">${icon(a.state === 'failed' ? 'alert' : 'hourglass')}</span>
     <span class="toast-text">${a.state === 'failed' ? L`戦いを読み込めませんでした（ターン ${fmtNum(a.bell)}）。戦いがなかったという意味ではありません。記録はそのままです。` : L`戦いを読み込んでいます…`}</span>
     ${a.state === 'failed' ? html`<span class="toast-acts">${again}</span>` : ''}
     <button type="button" class="toast-x" data-act="replay-dismiss" aria-label="${L`閉じる`}">${icon('close')}</button></div>`;
@@ -4155,7 +4293,15 @@ function shutDrawer({ focus = false } = {}) {
   if (!FS.selected) { FS.actor = null; FS.mapNote = null; }
   if (FS.mode === 'play') ACTIONS.tab({ tab: 'map' }); else invalidate('panel');
   invalidate('map', 'panel', 'tabs', 'rail');
-  if (focus) $('frontier-map')?.focus({ preventScroll: true });
+  if (focus) giveBackDrawerFocus();
+}
+/** (recs-a11y, owner Q-A11Y-4 (b), loop-play57 nit-2) The drawer closed by Escape or its "Close": the keyboard goes back
+ *  to the control that opened it (APG dialog pattern, SC 2.4.3); the map when that control is not on the page any more. */
+function giveBackDrawerFocus() {
+  const doc = globalThis.document, to = kbfocus.findOpener(drawerOpener, $('panel'), doc);
+  drawerOpener = null;
+  if (to) { to.focus({ preventScroll: true }); if (doc?.activeElement === to) return; }
+  $('frontier-map')?.focus({ preventScroll: true });
 }
 
 const LOCAL_RETURN_ACTS = Object.freeze(['local-return-prepare', 'local-return-send', 'local-return-reconcile']);
@@ -4239,6 +4385,18 @@ export const HUD_ACTIONS = {
     leaveReport(); if (FS.compose) ACTIONS['compose-close'](); FS.guideOpen = false;
     selectVillage(hi, [0, 1, 2, 3, 4, 5].some(u => Number(h.reserve?.[u] ?? 0) >= 100) ? 'muster' : 'train');
   },
+  // (recs-lp41-43, owner Q-LP41-2 (b): the demo goal card's "How to start" — "Build a Library" / "Build a Lumber camp or
+  //  Quarry": the active village with its building cards open. Opens the card only; nothing is ordered)
+  // (buildings on tiles: the lens's card — a row is the tile it names, as a tap on the map; Cancel lets the pick go)
+  'plot-here': d => { const [p, q, tile] = String(d.plot ?? '').split(',').map(Number); if (FS.buildPick && mapRef?.picking && [p, q, tile].every(Number.isInteger)) mapRef.pickEnd({ p, q, tile }); },
+  'plot-cancel': () => { if (FS.buildPick && mapRef?.picking) mapRef.pickCancel(); else { FS.buildPick = null; renderHand(); } },
+  'village-build': d => {
+    if (FS.mode !== 'play' || !(FS.holdings ?? []).length) return;
+    // (buildings on tiles, Q-BLD-11 (a): a quick button that names ONE building builds it on the best tile at once)
+    if (plotsOn(FS) && isPlotItem(Number(d?.item))) return buildOnBest(Number(d.item));
+    leaveReport(); if (FS.compose) ACTIONS['compose-close'](); FS.guideOpen = false;
+    selectVillage(Math.max(0, Math.min(FS.holdings.length - 1, FS.activeHolding ?? 0)), 'build');
+  },
   // the conquest guide's press (screens/conquestguide.mjs): the village with the step's card open, or a host with its list of keeps
   'cg-go': d => {
     if (FS.mode !== 'play' || !keephand.conquestOn(FS)) return;
@@ -4312,7 +4470,11 @@ export const HUD_ACTIONS = {
   // every building greyed — the queue counts the one just ordered — and the 「送信中…」 tag across its cards. A refusal is
   // said by the status notice and on the map, as for every order. The promotion's card, which also orders a build, stays
   // until its order has landed, as before.)
-  build: d => { if (FS.hand?.pop === 'build') { endPick(); FS.hand = { ...FS.hand, pop: null }; invalidate('map', 'panel'); renderHand(); } return handOrder(() => ACTIONS.build(d)); },
+  build: d => {
+    // (buildings on tiles, walletless demo: a building is placed on a tile the player picks — startBuildPick)
+    if (plotsOn(FS) && isPlotItem(Number(d.item)) && !d.plot && !d.best) return startBuildPick(Number(d.item));
+    if (FS.hand?.pop === 'build') { endPick(); FS.hand = { ...FS.hand, pop: null }; invalidate('map', 'panel'); renderHand(); } return handOrder(() => ACTIONS.build(d));
+  },
   train: d => handOrder(() => ACTIONS.train(d)),
   muster: d => { const m = handNow(); protoPromise(m?.kind === 'village' ? hand.musterPlace(FS, m) : null); return handOrder(() => ACTIONS.muster(d)); },
   dissolve: d => handOrder(() => ACTIONS.dissolve(d)),
@@ -4345,7 +4507,8 @@ export const HUD_ACTIONS = {
     ACTIONS.tab(d);
     invalidate('rail');
   },
-  'drawer-close': () => shutDrawer({ focus: !phone() }),
+  // (Q-A11Y-4, loop-play57 nit-2: on a phone too when "Close" is pressed by key — after a tap nothing is moved)
+  'drawer-close': () => shutDrawer({ focus: !phone() || kbModality() === 'key' }),
   // an order is written on the map, whatever screen it was started from: the drawer shows the order, the map its reach
   compose: d => {
     // (2026-11-17, ⑦: the draft the entry returned, or nothing — a host that is not there any more opens none, and the
@@ -4412,11 +4575,19 @@ export const HUD_ACTIONS = {
   },
   'home-begin': () => {
     ACTIONS['home-begin']();
-    requestAnimationFrame(() => {
+    // (fix-462: the frame may come before the drawer's write that brings the build card — then the press landed on the
+    //  drawer's body, timing-dependent (D-fix-kb2-4). A few frames are waited for the card; the focus is taken only while
+    //  it still rests where the press left it: <body>, the pressed button, or the drawer's body / a part kbfocus put it on)
+    const go = tries => requestAnimationFrame(() => {
       const panel = $('hp-build');
+      const b = panel?.querySelector?.('button:not(:disabled)');
+      if (!b) { if (tries > 0) go(tries - 1); return; }
+      const a = globalThis.document?.activeElement;
+      if (a && a !== globalThis.document.body && a.isConnected && a.dataset?.act !== 'home-begin' && a.dataset?.kbLand !== '1') return;
       panel?.scrollIntoView?.({ block: 'nearest', behavior: 'auto' });
-      panel?.querySelector?.('button:not(:disabled)')?.focus({ preventScroll: true });
+      b.focus({ preventScroll: true });
     });
+    go(8);
   },
   lens: d => setLens(d.lens),
   'lens-menu': () => setLensMenu($('lenses')?.dataset.open !== 'true'),
@@ -5742,7 +5913,9 @@ export async function boot() {
         //  shows the goals as planned until a good answer comes — a relay without the judge answers 404 and is not asked again)
         const goalsDevnet = !cfg.localPlay && worldGoals.devnetGoalsPage(FS);
         if (goalsDevnet && !goalsBase) { try { worldGoals.installWorldGoals({ base: worldGoals.DEVNET_GOALS_BASE, every: worldGoals.DEVNET_GOALS_EVERY_MS, changed: b => { invalidate('panel'); try { goalNews(b); } catch (e) { console.error('frontier world goals news:', e); } } }); } catch (e) { console.error('frontier world goals:', e); } }
-        if (goalsBase) { try { worldGoals.installWorldGoals({ base: goalsBase, query: () => researchQuery(FS), changed: b => { invalidate('panel'); mapRef?.keeps?.setGoalFlags?.(worldGoals.mapFlags(FS, b)); try { goalNews(b); } catch (e) { console.error('frontier world goals news:', e); } } }); } catch (e) { console.error('frontier world goals:', e); } }
+        // (recs1m3-display, Q-RECS1M-3 (a): with the launcher's --unexplored-marker the answer carries `marker` — its place and
+        //  holder on the card (worldGoals.render) and on the map, map/goalmarker.mjs; without it mapMarker is null: nothing drawn)
+        if (goalsBase) { try { worldGoals.installWorldGoals({ base: goalsBase, query: () => researchQuery(FS), changed: b => { invalidate('panel'); mapRef?.keeps?.setGoalFlags?.(worldGoals.mapFlags(FS, b)); mapRef?.setGoalMarker?.(worldGoals.mapMarker(FS, b)); try { goalNews(b); } catch (e) { console.error('frontier world goals news:', e); } } }); } catch (e) { console.error('frontier world goals:', e); } }
         if (!started.play) {
           started.play = true;
           startPlay({ herald, cfg }).catch(e => console.error('frontier play:', e)).then(() => { FS.playReady = true; FS.viewerMissed = !!FS.wallet && !FS.land; invalidate('panel', 'tabs', 'rail', 'chips'); }).finally(() => { viewerKnown = true; map?.invalidate(); });

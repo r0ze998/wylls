@@ -9,7 +9,7 @@
 import { conquestEnabled, kernelFile, territoryStandings, keepFromProvince, applyControl, outpostOffer, mergeKeepEvents } from './fconquest.mjs';
 import { mergeDonorReturns } from './fconquest.mjs';
 import { holdingByRef } from './fland.mjs';
-import { withRoads, holdingTechs } from './flocalplay-research.mjs';
+import { withRoads, holdingTechs, buildSecsWith } from './flocalplay-research.mjs';
 import { createPollLoop } from './poll-loop.mjs';
 import * as fwide from './fwide.mjs';
 import * as expedition from './fexpedition.mjs';
@@ -44,6 +44,8 @@ import { researchRefusalText, techName } from './hud/research.mjs';
 import { TECHS } from './flocalplay-research.mjs';
 import { territoryOfRoute, nearerOwnVillage, tileStillMine } from './flocalplay-territory.mjs';
 import { landClaimOn } from './territory.mjs';
+import { plotsOn, plotRefusalText, plotPlacedWords } from './hud/plots.mjs';
+import { isPlotItem } from './fplots.mjs';
 import { sampleClaimRows, nextClaimOre, tileUpkeepV1 } from './sampleland.mjs';
 // (territory-card, owner Q-PDT-1 (a): the viewer's own territory summary, read-only, for the village card's land line)
 import { territoryPlayerAddress, decodeTerritoryPlayer, citizenTagOf, heraldTerritoryPlayer } from './flocalplay-territory.mjs';
@@ -107,7 +109,7 @@ import { fogNow, viewTile, guideKeeps } from './map/fog.mjs';
 // (fix-lp29-fog-fort, Q-LP29-1 (b): the TEST-ONLY capture demo's prepared fort, once its launcher named it: the lists ask again)
 import { onDemoFort } from './fdemofort.mjs';
 import * as fprize from './fprize.mjs';
-import { instantHomeEnabled, heartlandFull, noFreeHome, HOME_GRANTED, planHomes, homeSites, homeRingsOpen, seasonPlace, homePlaceOf, homeRingsOf, sameHome, homeKey, loadHome, saveHome, grantId } from './home.mjs';
+import { instantHomeEnabled, heartlandFull, noFreeHome, HOME_GRANTED, planHomes, homeSites, homeRingsOpen, seasonPlace, homePlaceOf, homeRingsOf, sameHome, homeKey, loadHome, saveHome, grantId, HOME_LOADING_LINE_MS, homesLoadingLine } from './home.mjs';
 // the prototype rule "banners" (a design tried in the sample world, never sent to a chain): its routes and the reading of its records
 import * as protoIo from './proto/orders.mjs';
 import * as pm from './proto/hand-model.mjs';
@@ -1307,7 +1309,7 @@ async function sampleTileClaim(d) {
   await loadEnvelope(Number(target.p), Number(target.q)).catch(() => null);
   const provinces = [...(FS.provinces?.values?.() ?? [])].filter(env => env?.province && env.sampleTerritory).map(env => ({ p: env.province.p, q: env.province.q, province: env.province, owners: env.sampleTerritory.owners }));
   const mine = FS.ui?.ownTiles ?? {};
-  const row = sampleClaimRows({ provinces, home: { p: h.p, q: h.q }, faction: FS.citizen.faction, ownTiles: new Set(Object.keys(mine)) }).find(r => String(r.p) === target.p && String(r.q) === target.q) ?? null;
+  const row = sampleClaimRows({ provinces, home: { p: h.p, q: h.q }, faction: FS.citizen.faction, ownTiles: new Set(Object.keys(mine)), near: plotsOn(FS) ? FS.plots?.village ?? null : null }).find(r => String(r.p) === target.p && String(r.q) === target.q) ?? null;
   if (!row) return failed({ code: 'OutpostRule', programCode: 75, text: L`この州ではマスを取れません（自分の土地のない世界か、州が読めませんでした）。` });
   if (row.tile === null) return failed({ code: 'NoFreeTile', retry: false, text: L`この州に取れるマスは残っていません。` });
   const pv = FS.tilePreview;
@@ -2094,6 +2096,20 @@ function viewerOwnCitizen(citizen) {
   return FS.resident ? !!mark && toBase58(mark) === FS.resident.asset : mark === undefined;
 }
 
+/**
+ * (walletless demo, buildings on tiles — bld-impl-1) A sample world with `plots` sends the village's plots and every
+ * building's tiles with its /h/me record (`demoPlots`, screens/liveworld.mjs plotsRecord): kept as `FS.plots`, and on
+ * the village's holding (not enumerable: the holding's own fields are compared and copied elsewhere) so the next copy's
+ * number is counted from the plots (hud/rulebook.mjs copyNumber; the tile bonus and, slice 2, the Mint/Library adjacency
+ * ride on production). Nothing else carries it.
+ */
+function plotsFromMe(me) {
+  const rec = me?.record?.demoPlots ?? null;
+  FS.plots = rec && rec.v === 1 ? rec : null;
+  if (!FS.plots) return;
+  const v = rec.village;
+  for (const h of me.holdings ?? []) if (h && h.p === v.p && h.q === v.q && Object.isExtensible(h)) { try { Object.defineProperty(h, 'plots', { value: rec.plots, enumerable: false, configurable: true }); } catch { /* a frozen view */ } }
+}
 /** Apply one /h/me read to the viewer. A missing Citizen is ready; a failed read is an error. */
 export function applyMeResult(me) {
   // (another kind of Citizen than the viewer's: refused like any other Citizen of another key, never adopted)
@@ -2107,6 +2123,7 @@ export function applyMeResult(me) {
     const before = FS.land?.stage;
     FS.citizen = me.citizen;
     FS.holdings = me.holdings;
+    plotsFromMe(me);
     // (the world these holdings were read for: the moments wait for it after a change of world — app.mjs checkMoments)
     FS.holdingsWorld = providerWorld();
     mySlots = me.slots ?? [];
@@ -2705,7 +2722,10 @@ export async function refreshHomes({ force = false } = {}) {
   //  the candidates are places of that world's map)
   const request = ++homesRefresh, world = providerWorld();
   // (`reading`: whose "loading" mark this is. Only this reading takes it off again, and only while it is still its own)
-  FS.homeChoice = { ...old, faction, selected: old.selected?.faction === faction ? old.selected : null, loading: true, reading: request, error: null };
+  FS.homeChoice = { ...old, faction, selected: old.selected?.faction === faction ? old.selected : null, loading: true, reading: request, error: null,
+    loadingAt: Date.now(), quiet: old.loadedBell !== undefined && old.loadedBell !== null && old.faction === faction && !old.error && !!old.candidates?.length };
+  // (fix-flicker: the reading's line is told only once it has lasted HOME_LOADING_LINE_MS — home.mjs homesLoadingLine)
+  setTimeout(() => { const c = FS.homeChoice; if (c?.reading === request && homesLoadingLine(c)) invalidate('panel'); }, HOME_LOADING_LINE_MS);
   // (corrected 2026-11-17: an answer is applied to the choice AS IT STANDS at the answer, never to the copy taken when the
   //  reading began — that copy put an older selection back and wiped the busy / pending / error of a join or placing
   //  begun meanwhile.
@@ -4740,7 +4760,8 @@ function wideHostSayOf(w) {
     to: d.to ? { p: String(d.to.p), q: String(d.to.q), holder: d.to.holder ?? null } : null, village: d.v?.wide ? { p: String(d.v.wide.p), q: String(d.v.wide.q) } : null,
     // (fix-loop9, LP9-1: a new host after a lost march — the last march's result and the troops that came home)
     ...(d.rebuild ? { rebuild: true, march: w.march ?? null, home: w.home ?? null, ...(w.ended ? { ended: w.ended } : {}) } : {}) };
-  return { kind: 'wait', wait: w?.wait ?? null, lag: w?.lag ?? null, march: w?.march ?? null, why: w?.why ?? null, ...(w?.cap ? { cap: w.cap } : {}) };
+  // (Q-RES2-5 a: the planner held a training for the village's stores — the batch and its cost, for the card's own words)
+  return { kind: 'wait', wait: w?.wait ?? null, lag: w?.lag ?? null, march: w?.march ?? null, why: w?.why ?? null, ...(w?.cap ? { cap: w.cap } : {}), ...(w?.wait === 'stores' ? { n: w.n ?? 100, cost: w.cost ?? [] } : {}) };
 }
 // (fix-loop5, L5-1) the wide village card's waiting (TEST-ONLY wide -> wide play): one timer, about one turn apart
 // (10–60 s of real time), at most WIDE_HOST_WAIT_MAX asks; stopped by 「待つのをやめる」, a sent step, or another answer.
@@ -5194,18 +5215,31 @@ export const ACTIONS = {
   'wide-host-stop': () => { const mem = FS.ui?.wideHost; if (mem) wideHostStopWait(mem); invalidate('panel'); },
   harvest: () => { const h = activeHolding(FS); return act('Harvest', { v: { holding: h }, order: orderOf('harvest', 'Harvest', { grown: h ? grownSince(h, now()) : [], say: () => L`収穫を蔵に納めました` }) }); },
   // Build(item): a building (0–5), the walls (6) or the promotion to the next tier (7: the program's ITEM_TIER_UP)
-  build: d => homeAction(() => {
+  build: d => homeAction(async () => {
     const h = activeHolding(FS), item = num(d.item);
+    // (walletless demo, buildings on tiles — bld-impl-1: the tile goes first, to the in-page world — `plot` "p,q,tile"
+    //  from the lens, or `best` from a quick button, Q-BLD-11 —; the world judges it and the signed Build follows. A Build
+    //  with neither stands on the best tile too: the world takes the best when nothing was chosen)
+    let spot = null;
+    if (plotsOn(FS) && isPlotItem(item) && (d.plot || d.best)) {
+      const [p, q, tile] = String(d.plot ?? '').split(',').map(Number);
+      let r;
+      try { r = await io.request('POST', '/f/sample/plot', { body: d.plot ? { item, p, q, tile } : { item, best: true } }); } catch (e) { return failed({ code: e?.code ?? 'Unavailable' }); }
+      if (!r || r.ok === false) return failed({ code: 'PlotRule', retry: false, text: () => plotRefusalText(r?.refused, item) });
+      spot = r;
+    }
     const hs = h ? settled(h, now()) : null;
     let order;
     if (item === ITEM_TIER_UP) {
-      const tier = Number(hs?.tier ?? 0), secs = TIER_UP[tier]?.secs ?? 0, to = tier + 1;
+      const tier = Number(hs?.tier ?? 0), secs = buildSecsWith(holdingTechs(h), TIER_UP[tier]?.secs ?? 0), to = tier + 1;
       order = orderOf('promote', 'Build', { item, from: tier, to, secs, doneAt: hs ? doneAfterQueue(hs, now(), secs) : null, say: () => L`${TIERS[to] ?? ''}への昇格を始めました` });
     } else if (item === ITEM_WALLS) {
-      order = orderOf('walls', 'Build', { item, secs: WALLS.secs, doneAt: hs ? doneAfterQueue(hs, now(), WALLS.secs) : null, say: () => L`城壁の工事を始めました` });
+      const secs = buildSecsWith(holdingTechs(h), WALLS.secs);
+      order = orderOf('walls', 'Build', { item, secs, doneAt: hs ? doneAfterQueue(hs, now(), secs) : null, say: () => L`城壁の工事を始めました` });
     } else {
-      const n = hs ? copyNumber(hs, item) : 1, secs = item < 6 && (Number(h?.flags ?? 0) & 2) ? 60 : buildSecs(n);
-      order = orderOf('build', 'Build', { item, n, secs, doneAt: hs ? doneAfterQueue(hs, now(), secs) : null, say: () => L`${BUILDINGS[buildItemOf(item)?.resource] ?? ''}の建設を始めました` });
+      const n = hs ? copyNumber(hs, item) : 1, secs = item < 6 && (Number(h?.flags ?? 0) & 2) ? 60 : buildSecsWith(holdingTechs(h), buildSecs(n));
+      const o = spot ? (FS.plots?.options?.[item] ?? []).find(x => x.p === spot.p && x.q === spot.q && x.tile === spot.tile) ?? { ...spot, terrain: null } : null;
+      order = orderOf('build', 'Build', { item, n, secs, doneAt: hs ? doneAfterQueue(hs, now(), secs) : null, say: o && o.terrain !== null ? () => plotPlacedWords(item, o) : () => L`${BUILDINGS[buildItemOf(item)?.resource] ?? ''}の建設を始めました` });
     }
     return act('Build', { v: { holding: h, item }, fields: { item }, order });
   }),

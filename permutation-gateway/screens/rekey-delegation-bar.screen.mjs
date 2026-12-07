@@ -13,6 +13,7 @@ import * as W from './world.mjs';
 import { encode as toBase58, decode as fromBase58 } from '../../permutation-server/web/sdk/base58.mjs';
 import { fromBase64, toBase64 } from '../../permutation-server/web/sdk/bytes.mjs';
 import { CONTRAST } from './contrast.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const PORT = Number(process.env.REKEY_BAR_PORT ?? 0); // (0: the system's; a run held to a range sets it)
 const OUT = process.env.REKEY_OUT ?? null;
@@ -26,7 +27,7 @@ async function openVillage(lang) {
   srv.stage('holding');
   const state = { registered: COURIER, posts: [] };
   srv.live(true, { landMs: 500 });
-  browser ??= await chromium.launch();
+  browser ??= await chromium.launch(muted());
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const storage = W.storageFor(srv.viewer, { stage: 'holding', lang });
   await ctx.addInitScript(values => { if (localStorage.getItem('ps-lang') === null) for (const [k, v] of Object.entries(values)) localStorage.setItem(k, v); }, storage);

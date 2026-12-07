@@ -18,6 +18,10 @@ import { sealWideRequest } from './seal-wide.mjs';
 import { WIDE_TRAIN, WIDE_MUSTER, WIDE_DEPART, wideVillageAccounts, readWideHolding, readWideProvince, wideHostsIn, prepareWideOutboundPlain } from './flocalplay-wide-host.mjs';
 import { wideProvinceAddress } from './flocalplay-wide.mjs';
 import { fromHex, toHex } from '../sdk/bytes.mjs';
+import { storesAt, trainingCost } from './fland.mjs';
+import { RESOURCE_ORDER } from './resources.mjs';
+import { villageMaskOf, effectiveTechs } from './fresearch-effects.mjs';
+import { ACCOUNTS, RECORDS } from './abi.mjs';
 
 export const WIDE_HOST_SCHEMA = 'frontier-local-play-wide-host-v1';
 /** At most this many wide -> wide marches per resident (a TEST world: enough to contest a keep). */
@@ -35,6 +39,37 @@ const STATE_FINAL = 2;
 const fail = (code, detail) => { throw Object.assign(new Error(detail ? `${code}: ${detail}` : code), { code }); };
 const ring = (p, q) => ringPosition(BigInt(p), BigInt(q)).ring;
 const dist = (a, b) => { const dp = BigInt(a.p) - BigInt(b.p), dq = BigInt(a.q) - BigInt(b.q), ds = -dp - dq; const ab = x => (x < 0n ? -x : x); return Number([ab(dp), ab(dq), ab(ds)].reduce((x, y) => (x > y ? x : y))); };
+
+const HOLDING_FIELD = name => ACCOUNTS.Holding.fields.find(f => f[0] === name)[1];
+/**
+ * (Q-RES2-5 a, r0ze 2026-12-02; basis reports/research-res2.md §6: Unciv, Freeciv, FreeCol and UAlbertaBot all check
+ * that a thing can be paid in the decision code every caller shares, and say what is short. Live, item13 g2: 4 WideTrain
+ * sent and refused Custom(21) Insufficient.) What a training of `n` Spearmen is SHORT of in a wide village's own stores
+ * at chain time `nowTs` — read from the village's account bytes (the Holding layout's stores, production and upkeep; the
+ * page's own projection, fland storesAt) against the page's own price (fland trainingCost).
+ * → null when the stores pay for it (or cannot be read: nothing is guessed, the program judges), else
+ *   `{n, cost: [by resource], short: {Food: 12, …}}` in whole units.
+ */
+export function wideTrainShort(holdingBytes, { n = 100, nowTs, programVersion = 1 } = {}) {
+  try {
+    const v = new DataView(holdingBytes.buffer, holdingBytes.byteOffset, holdingBytes.byteLength);
+    const A = RECORDS.Accrual, at = Object.fromEntries(A.fields.map(f => [f[0], f[1]])), so = HOLDING_FIELD('STORES');
+    const i64s = name => Array.from({ length: 8 }, (_, i) => v.getBigInt64(HOLDING_FIELD(name) + 8 * i, true));
+    const stores = Array.from({ length: 8 }, (_, i) => { const o = so + A.size * i; return { value: v.getBigInt64(o + at.VALUE, true), rate: v.getBigInt64(o + at.RATE, true), cap: v.getBigInt64(o + at.CAP, true), t0: v.getBigInt64(o + at.T0, true), frac: v.getBigInt64(o + at.FRAC, true) }; });
+    // (a record with no store at all — every cap 0 — is not a village's stores: not read, nothing is guessed)
+    if (stores.every(x => x.cap === 0n)) return null;
+    const have = storesAt({ stores, production: i64s('PRODUCTION'), upkeep: i64s('UPKEEP'), queue: [] }, nowTs, RESOURCE_ORDER).map(x => x.value);
+    // (Q-FPK507-2 (a): the village's own bronze takes 10 % off the ore, as the program's research::train_cost does —
+    //  the record's research mask gated by the record's own nation)
+    const techs = effectiveTechs(villageMaskOf(holdingBytes), holdingBytes[HOLDING_FIELD('FACTION')]);
+    const cost = trainingCost(0, n, programVersion, techs);
+    if (!Array.isArray(cost) || have.length < cost.length || have.some(x => !Number.isFinite(x))) return null;
+    const short = {};
+    cost.forEach((c, r) => { if (c > have[r]) short[RESOURCE_ORDER[r]] = Math.ceil(c - have[r]); });
+    return Object.keys(short).length ? { n, cost: [...cost], short } : null;
+  } catch { return null; }
+}
+const shortText = sh => Object.entries(sh.short).map(([r, x]) => `${r} ${x}`).join(', ');
 
 /** The opened wide provinces next to a wide village (province distance 1), nearest-first order is irrelevant: all six. */
 export function neighbourTargets(village, wideTargets) {
@@ -192,6 +227,7 @@ export function createWideHostPlanner({ herald, read, chainNow, chainRate = () =
       const [hb, pb, ...tb] = await read([acc.holding, acc.province, ...acc.transits]);
       if (!hb || !pb) continue;
       const holding = readWideHolding(hb), province = readWideProvince(pb);
+      const trainShort = n => wideTrainShort(hb, { n, nowTs, programVersion: Number(season.programVersion ?? 1) });
       if (holding.state !== STATE_FINAL) return { why: `the wide village ${village.p},${village.q} is not final yet`, wait: 'village' };
       // (fix-loop5, L5-1) a province that has not caught up with the chain refuses EVERY act of its village (the
       //  muster's NotResident in loop-play5, 120–180 turns behind for ~40 min): nothing is planned — nothing is sent —
@@ -229,6 +265,8 @@ export function createWideHostPlanner({ herald, read, chainNow, chainRate = () =
               why: `a new host of ${troops} Spearmen at the wide village ${village.p},${village.q} (${was})` } };
           }
           const n = 100;
+          // (Q-RES2-5 a: the village's own stores first — short: held with what is short, nothing is sent)
+          { const sh = trainShort(n); if (sh) return { ...after, why: `the wide village's stores are short for training ${n} Spearmen: ${shortText(sh)}`, wait: 'stores', n, cost: sh.cost, short: sh.short }; }
           return { ...after, decision: { name: WIDE_TRAIN, v: { wide: village }, fields: { unit: 0, n }, wideHostAct: true, rebuild: true,
             why: `train ${n} Spearmen at the wide village ${village.p},${village.q} toward a new host (reserve ${holding.reserve[0]}; ${was})` } };
         }
@@ -239,6 +277,8 @@ export function createWideHostPlanner({ herald, read, chainNow, chainRate = () =
         }
         // (the cost is per started batch of 100 — fland trainingCost — so a smaller batch saves nothing: 100)
         const n = 100;
+        // (Q-RES2-5 a: the village's own stores first — short: held with what is short, nothing is sent)
+        { const sh = trainShort(n); if (sh) return { why: `the wide village's stores are short for training ${n} Spearmen: ${shortText(sh)}`, wait: 'stores', n, cost: sh.cost, short: sh.short }; }
         return { decision: { name: WIDE_TRAIN, v: { wide: village }, fields: { unit: 0, n }, wideHostAct: true, why: `train ${n} Spearmen at the wide village ${village.p},${village.q} (reserve ${holding.reserve[0]})` } };
       }
       const host = hosts.find(h => h.entry.state === 1 && h.entry.pendOp === 0 && h.entry.readyBell <= nowBell && h.entry.troops >= MIN_HOST_MILLI);
@@ -259,6 +299,8 @@ export function createWideHostPlanner({ herald, read, chainNow, chainRate = () =
             why: `a new host of ${troops} Spearmen at the wide village ${village.p},${village.q} (the ${home.troops} at home are under the march minimum ${WIDE_MIN_HOST_TROOPS})` } };
         }
         const n = 100;
+        // (Q-RES2-5 a: the village's own stores first — short: held with what is short, nothing is sent)
+        { const sh = trainShort(n); if (sh) return { ...after, why: `the wide village's stores are short for training ${n} Spearmen: ${shortText(sh)}`, wait: 'stores', n, cost: sh.cost, short: sh.short }; }
         return { ...after, decision: { name: WIDE_TRAIN, v: { wide: village }, fields: { unit: 0, n }, wideHostAct: true, rebuild: true,
           why: `train ${n} Spearmen at the wide village ${village.p},${village.q} toward a new host (reserve ${holding.reserve[0]}; the ${home.troops} at home are under the march minimum ${WIDE_MIN_HOST_TROOPS})` } };
       }

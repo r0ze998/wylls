@@ -246,7 +246,8 @@ test('fix-loop33 (loop-play33 BREAK-1): the Travelers button stands only on free
   assert.match(s, /#demo-trav-list\{[^}]*visibility:hidden/, 'not shown before it has a place');
   // (verify-pr332: the open panel is not "taken map" for the button — it blinked on a phone held sideways — and with no room
   //  under or above the button the panel goes on the side with more room, shorter, never up under the top bar)
-  assert.match(s, /find\(e => e !== list && !panel\.contains\(e\)\)/);
+  // (fix-relations2: through the button WITH its children and through its panel — travelhud.mjs mapUnder)
+  assert.match(s, /mapUnder\(doc\.elementsFromPoint\([^;]*\), isMap, list, panel, relBtn\(\), relPanel\(\)\)/);   // (recs-lp41-43 Q-LP42-2 (b): and through the Relations button and card, placed with it)
   assert.match(s, /querySelectorAll\('\.topbar,\.dial'\)/, 'the panel stays below the top bar and its dial');
   assert.match(s, /y = Math\.round\(Math\.max\(ceil, y\)\);/);
   assert.doesNotMatch(s, /: floor - ph\)/);

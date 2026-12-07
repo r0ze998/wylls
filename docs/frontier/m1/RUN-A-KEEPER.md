@@ -2,7 +2,7 @@
 
 A keeper is the program that keeps a Frontier season moving: it posts the drand beacons the rules need, reveals sealed marches after their timelock opens, gathers and resolves clashes, skips quiet bells, settles transits and tickets, archives old anchors and closes what can be closed. **Anyone may run one.** Nothing a keeper does needs a privilege: every keeper write is a permissionless instruction, the first valid write wins, and a second keeper's copy of the same write is refused as `AlreadyDone` (or lands as a no-op). A keeper that reveals a march earns that march's tip; the keeper that resolves a province-bell earns the march fees of its arrivals; every account a keeper creates pays its rent back to the fee payer that paid it when it closes.
 
-This guide describes the keeper built in M1 (`frontier-node/crates/keeper`, binary `frontier-keeper`) as of contract v1.12 (the wave-6 base, v1.9, plus the `w6-s7` triage fixes of unit U2; the triage changes are marked **v1.12**). The design reasons are in `../DESIGN.md` §6.4 and §8.6; the normative rules are the M1 contract §8.2 (duties, bid policy, payers) and §5 (the instructions). Everything below runs on the local stack only: **M1 has no devnet or mainnet keeper**, and §9 lists what is missing for one (the reveal-floor pricing gap listed there before was fixed in integ-W6r, DECISIONS R9: the `w6-s7` keepers showed `pools.reveal.floor` 215,076,060).
+This guide describes the keeper built in M1 (`frontier-node/crates/keeper`, binary `frontier-keeper`) as of contract v1.12 (the wave-6 base, v1.9, plus the `w6-s7` triage fixes of unit U2; the triage changes are marked **v1.12**). The design reasons are in `../DESIGN.md` §6.4 and §8.6; the normative rules are the M1 contract §8.2 (duties, bid policy, payers) and §5 (the instructions). Everything below runs on the local stack only: **M1 has no devnet or mainnet keeper** (2026-12-01: the *playable-lane* keeper A has run on devnet since 2026-11-26 for world 3 — [`../devnet/NEW-WORLD-RUNBOOK.md`](../devnet/NEW-WORLD-RUNBOOK.md); this M1 guide's statement is about the M1 release), and §9 lists what is missing for one (the reveal-floor pricing gap listed there before was fixed in integ-W6r, DECISIONS R9: the `w6-s7` keepers showed `pools.reveal.floor` 215,076,060).
 
 ---
 
@@ -22,7 +22,7 @@ This guide describes the keeper built in M1 (`frontier-node/crates/keeper`, bina
 
 `roles` in `keeper.toml` selects duties. The stack runs keeper A with every role (the operator's keeper) and keeper B with the **public profile** `["reveal", "settle-departure", "settle", "claims"]` (the duties that earn tips and fees, and the ones whose liveness matters to players).
 
-"Every role" is the 16 roles of `keeper/src/config.rs` `ROLES`. The playable lane (devnet, `program_version` 0x4804) adds three roles outside that list, `wide-tickets`, `expeditions` and `wide-resolve` (`WIDE_ROLES`, only in a keeper built with `--features playable-lane`), and the `rings` duty's `rim_per_wedge`, `provinces_reach` and `wide_rings` keys; the devnet keeper A's full `keeper.toml` is in [`../devnet/DEVNET-DEPLOY-RUNBOOK.md`](../devnet/DEVNET-DEPLOY-RUNBOOK.md) §8.
+"Every role" is the 16 roles of `keeper/src/config.rs` `ROLES`. The playable lane (devnet, `program_version` 0x4804) adds four roles outside that list, `wide-tickets`, `expeditions`, `wide-resolve` and `territory` (`WIDE_ROLES`; `territory` is needed by the devnet world 3, `S1_DEVNET_TERRITORY`, only in a keeper built with `--features playable-lane`), and the `rings` duty's `rim_per_wedge`, `provinces_reach` and `wide_rings` keys; the devnet keeper A's full `keeper.toml` is in [`../devnet/DEVNET-DEPLOY-RUNBOOK.md`](../devnet/DEVNET-DEPLOY-RUNBOOK.md) §8 (printed there with season 2's values; for world 3 follow the ⚠ comments in that block: `season = 3`, `api` 41150, `"territory"` appended to `roles`).
 
 | Role | Duty (contract §8.2) | Instructions | Class |
 |---|---|---|---|
@@ -129,7 +129,7 @@ token_file = "keeper.token"              # bearer token for the API
 master_seed_file = "keeper.seed"
 journal = "keeper.journal.sqlite"
 beneficiary_key_file = "beneficiary.key" # needed for the `claims` role
-# race_jitter_slots = 2                  # random 0..n-slot start on play writes when several keepers race
+# race_jitter_slots = 0                  # random 0..n-slot start on play writes when several keepers race (default 0 = off)
 # backup_delay_slots = 0                 # v1.12: settles wait n slots after first eligible, then re-read the transit (a backup keeper: 8)
 # contested_slots = 2
 # nonce_switch_slots = 2

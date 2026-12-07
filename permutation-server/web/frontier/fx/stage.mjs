@@ -83,8 +83,14 @@ export function orderResults(list) {
 }
 
 // ------------------------------------------------------------------ the compositions
-/** The bell tolls: `{turn, home: {p, q, tile} | null}`. */
-export function playToll(fx, { turn, home = null, wait = 0 } = {}) {
+/** Whether the toll writes its banner (Q-LP43-3 (a)): not before Join — no nation chosen, `FS.land.stage` 'none'. Pure. */
+export const tollBanner = FS => FS?.land?.stage !== 'none';
+/**
+ * The bell tolls: `{turn, home: {p, q, tile} | null, banner}`. `banner` false: the ripple, the chip and the bell only, no
+ * 「ターン N / 新しいターン」 (recs-lp41-43, owner Q-LP43-3 (a): before Join it covered the nations sheet's top on phones for
+ * ~1.2 s every turn, loop-play43).
+ */
+export function playToll(fx, { turn, home = null, wait = 0, banner = true } = {}) {
   const engineInView = fx.onStage(0, 0);
   const h = worldOf(home), v = fx.view();
   // from the Engine when it is in view; else from the viewer's own village; else from the middle of what is looked at
@@ -95,8 +101,40 @@ export function playToll(fx, { turn, home = null, wait = 0 } = {}) {
   // under the dial, at the top of the stage the HUD leaves free (a phone: between its two columns of buttons, on two lines)
   // (`wait`: a battle is on stage and its verdict stands where this banner would: the stroke and the bell are now, the
   // banner's words come when the scene has ended)
-  fx.play('banner', { title: L`ターン ${fmtNum(turn)}`, sub: L`新しいターン`, into: fx.doc?.getElementById?.('bell-toll') ?? '#bell-toll', y: 0, dur: TOLL_BANNER_SECS, delay: TOLL_BANNER_AT + Math.max(0, wait), seed });
+  if (banner !== false) fx.play('banner', { title: L`ターン ${fmtNum(turn)}`, sub: L`新しいターン`, into: fx.doc?.getElementById?.('bell-toll') ?? '#bell-toll', y: 0, dur: TOLL_BANNER_SECS, delay: TOLL_BANNER_AT + Math.max(0, wait), seed });
   fx.sound('bell', { delay: 0.2, seed });
+}
+
+// ------------------------------------------------------------------ the turn floater (buildings on tiles, slice 2)
+/** (Q-BLD-9) How long each "+15" stands (s), the most shown one by one (more fold into one at the village), the least zoom (tile zoom). */
+export const PLOT_FLOAT_SECS = 1.2, PLOT_FLOAT_MAX = 6, PLOT_FLOAT_ZOOM = 0.75;
+const PLOT_ICON = Object.freeze({ Food: 'grain', Wood: 'wood', Stone: 'stone', Ore: 'ore', Gold: 'coin', Science: 'tome' });
+/**
+ * The chips the turn floater shows (pure): one a tile `{p, q, tile, text, icon}` — "+15" over each own building tile —,
+ * or, past PLOT_FLOAT_MAX tiles, one at the village with every resource's sum ("+27 · +8"). Its icon carries the resource.
+ */
+export function plotFloatChips(chips, home = null) {
+  const list = (chips ?? []).filter(c => c && c.n > 0 && [c.p, c.q, c.tile].every(Number.isInteger));
+  if (list.length <= PLOT_FLOAT_MAX || !home) return list.map(c => ({ p: c.p, q: c.q, tile: c.tile, text: `+${fmtNum(c.n)}`, icon: PLOT_ICON[c.resource] ?? 'crate' }));
+  const by = new Map();
+  for (const c of list) by.set(c.resource, (by.get(c.resource) ?? 0) + c.n);
+  const top = [...by.entries()].sort((a, b) => b[1] - a[1]);
+  return [{ p: home.p, q: home.q, tile: home.tile, text: top.map(([, n]) => `+${fmtNum(n)}`).join(' · '), icon: PLOT_ICON[top[0][0]] ?? 'crate' }];
+}
+/**
+ * (Q-BLD-9) At the turn's toll (as its banner clears) each own building tile shows what it yields an hour, "+15", for about 1.2 s, then fades:
+ * only in full motion (never under prefers-reduced-motion or the player's calmer setting), only at tile zoom. The
+ * captions stand on the effects' own aria-hidden layer: a screen reader hears none of them (no live region).
+ */
+export function playPlotYields(fx, { chips = [], home = null, turn = null } = {}) {
+  if ((fx.motionLevel?.() ?? 'full') !== 'full') return 0;
+  const zoom = fx.view?.()?.zoom ?? 1;
+  if (!(zoom >= PLOT_FLOAT_ZOOM)) return 0;
+  const shown = plotFloatChips(chips, home);
+  // (after the toll's banner has cleared — TOLL_CLEAR —: on a short phone a caption pushed aside by the village sheet
+  //  stood over 「Turn N / A new turn」; the smoke's 667×375 shot of 2026-12-05)
+  shown.forEach((c, i) => fx.play('tag', { p: c.p, q: c.q, tile: c.tile, text: c.text, icon: c.icon, tone: 'gold', lift: 0.9, rise: 18, dur: PLOT_FLOAT_SECS, delay: TOLL_CLEAR + 0.05 * i, seed: `plotyield|${turn}|${c.p},${c.q},${c.tile}` }));
+  return shown.length;
 }
 
 /** One own result on the map: `{result: 'arrival' | 'battle' | 'incoming', p, q, tile, faction}`. */
@@ -551,6 +589,7 @@ export function installStage(fx, { bus = defaultBus } = {}) {
     results = orderResults([...results, ...ordered]);
     bus.emit('turn:results', { turn, items: results.map(pubResult), fresh: ordered.map(pubResult), startsIn: wait, gap: RESULT_GAP });
   });
+  on('plots:yield', a => playPlotYields(fx, a));
   on('turn:urgent', () => {
     fx.play('chip', { el: '#bell-chip', color: TONE.ember, fill: 0.4, seed: `urgent|${turn}` });
     fx.sound('tick', { seed: 'urgent' });

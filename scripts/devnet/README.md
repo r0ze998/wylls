@@ -1,6 +1,20 @@
 # scripts/devnet: the devnet dry run (DRAFT, 2026-11-18)
 
-**The PLAYABLE profile (`devnet-playable-profile.json`) is deployed on devnet since 2026-11-23 (devnet-deploy-2); the S1 profile (`devnet-profile.json`) is not.** The dry run checks the deployable `permutation-frontier` `.so`, computes
+> **Status 2026-12-01 (docs-ops-fix) — the live devnet world is world 3, not the playable profile's season 2.** The
+> program `GGFRJr9d…` (deployed 2026-11-23 from `devnet-playable-profile.json`) has been upgraded three times; it runs
+> `.so` **245ce1ab…0d34** since 2026-11-26 (fixture `frontier-node/fixtures/verify/devnet-playable-245ce1ab.so.gz`).
+> The world is on-chain season **3** (`5iDH2fZy…`), preset **`S1_DEVNET_TERRITORY`**, keep holder
+> `NeutralTerritoryV1`: its profile is **`devnet-new-world-profile.json`** (`operator.seasonId` 3, keeper A with role
+> `territory`). Season 2 was aborted. The live host's ports are herald 41140, gateway 41130/41133, keeper A 41150.
+> **Since scripts-ops-fix (#400) these scripts follow world 3:** `preflight.mjs` and `health.mjs` read the world
+> from a profile and default to `devnet-new-world-profile.json` (`.so` 245ce1ab…0d34 / program_hash 96c8e677…9056,
+> season 3, ports 41140/41150/41130/41133), and `health-loop.sh` with no `UNTIL` runs until its stop file; see
+> "Which world the tools check" below. `devnet-playable-profile.json` (season 2) stays as history. The live health
+> monitor runs from the operator's own copy: **check with the operator** before relying on any value below. Steps,
+> history and rollback: [`docs/frontier/devnet/NEW-WORLD-RUNBOOK.md`](../../docs/frontier/devnet/NEW-WORLD-RUNBOOK.md).
+
+**The PLAYABLE profile (`devnet-playable-profile.json`) was deployed on devnet on 2026-11-23 (devnet-deploy-2; the
+live world now uses `devnet-new-world-profile.json`, above); the S1 profile (`devnet-profile.json`) is not.** The dry run checks the deployable `permutation-frontier` `.so`, computes
 what a devnet deploy and one season cost in SOL, and prints the plan and the exact commands. It sends nothing unless
 its gate is open, and only r0ze opens it.
 
@@ -9,10 +23,15 @@ its gate is open, and only r0ze opens it.
 | `devnet-profile.json` | Cluster URL, allowed RPC hosts, program-id and upgrade-authority **placeholders**, rent rates, the season cost lines (sizes from `frontier-abi/vectors/v2/layouts.json`), the `operator` block read by `frontier-operator` |
 | `plan.mjs` | The cost model, the `.so` checks (ported from `scripts/build-frontier.sh`), the send gate and the command list; no side effects of its own |
 | `dry-run.mjs` | The command line: wires the real file system and processes into `plan.mjs` |
-| `devnet-playable-profile.json` | The **playable lane**'s profile (owner decision B7: expedition / wide land + the land preview, version 0x4804; no Free City conquest kinds since P14 b, 2026-11-22): its own program-id placeholder, build `scripts/build-frontier-devnet-playable-sbf.sh`, required marker `PSF_DEVNET_PLAYABLE_BUILD`, cap = the loader's 10 MiB, measured devnet rent 5,080, and the `operator` block read by `frontier-operator` (preset `S1_DEVNET_WIDE_CONTINUOUS` since devnet-continuous-1: the continuous world, season 2; `S1_DEVNET_WIDE_7D` before) |
+| `devnet-playable-profile.json` | The **playable lane**'s profile (owner decision B7: expedition / wide land + the land preview, version 0x4804; no Free City conquest kinds since P14 b, 2026-11-22): its `programId` and `upgradeAuthority` are filled since the 2026-11-23 deploy and are the LIVE program's (the same id as the world-3 profile, so a send through this profile would touch the live program), build `scripts/build-frontier-devnet-playable-sbf.sh`, required marker `PSF_DEVNET_PLAYABLE_BUILD`, cap = the loader's 10 MiB, measured devnet rent 5,080, and the `operator` block read by `frontier-operator` (preset `S1_DEVNET_WIDE_CONTINUOUS` since devnet-continuous-1: the continuous world, season 2; `S1_DEVNET_WIDE_7D` before) |
 | `test/dry-run.test.mjs` | 40 tests (33 + 7 of ⑰ `--with-prize` / `prize.enabled`) with a fake file system and a fake Solana CLI (CI job `devnet-dry-run`, key-free) |
 | `test/playable-profile.test.mjs` | 10 tests of the playable profile (marker drift guard both ways, cap, build wiring, gate) |
-| `preflight.mjs`, `preflight-checks.mjs`, `test/preflight.test.mjs` | The **deploy-day preflight** (runbook §8 step 0): every MUST item checked read-only, one PASS / FAIL / WARN / SKIP line each with the fix; 34 tests with fakes (CI job `devnet-dry-run`) |
+| `preflight.mjs`, `preflight-checks.mjs`, `test/preflight.test.mjs` | The **deploy-day preflight** (runbook §8 step 0): every MUST item checked read-only, one PASS / FAIL / WARN / SKIP line each with the fix; 42 tests with fakes (CI job `devnet-dry-run`) |
+| `devnet-new-world-profile.json`, `test/new-world-profile.test.mjs` | **World 3's profile** (the live world): season 3, preset `S1_DEVNET_TERRITORY`, `wide.keepHolder` `NeutralTerritoryV1`, keeper A's 17 roles incl. `territory` (NEW-WORLD-RUNBOOK). Its own note line (rewritten by #400) says it is the live world: announced 2026-11-25 05:29 JST, created 2026-11-26 12:14 JST |
+| `health.mjs`, `health-loop.sh`, `test/health.test.mjs` | The read-only health monitor of the live stack (below, "Live-stack health check") |
+| `abort-season-1.mjs`, `abort-season-2.mjs` (+ tests) | One-off AbortSeason senders for seasons 1 and 2; both are done (seasons 1 and 2 aborted 11-24) and now refuse |
+| `verify-watch.mjs`, `verify-watch-lib.mjs` (+ 4 test files, 24 tests) | The verifier watch that re-verifies the live world on a timer |
+| `keeper-journal-drop-expired.py` | A keeper-journal maintenance helper (see its header) |
 | `readonly-guard.mjs`, `test/readonly-guard.test.mjs` | The loopback guard of the read-only devnet runs (B5, #123): a read-method allow-list, batches refused, devnet-only upstream with a genesis check, spacing, a hard request budget, a JSONL log; and its tests |
 
 ```sh
@@ -25,7 +44,7 @@ node scripts/devnet/dry-run.mjs --with-prize      # ⑰ (devnet/test USDC only):
 node scripts/devnet/dry-run.mjs --nft-resident      # ⑳ (devnet/local only, no sale): plan the nft-experimental build; the send gate stays closed
 ```
 
-**The playable lane** (B7) is a second program with its own profile:
+**The playable lane** (B7) is a second program with its own profiles — the live world 3's is `devnet-new-world-profile.json`; the lines below use the season-2 history profile and only plan (the gate stays closed). Never open the send gate with either for a routine run: both name the live program, so a send is an in-place upgrade (that goes by NEW-WORLD-RUNBOOK §4, with r0ze's OK for the exact sha256):
 
 ```sh
 scripts/build-frontier-devnet-playable-sbf.sh --twice                                   # reproducible, key-free
@@ -57,6 +76,9 @@ without starting any process:
   path to a regular file with mode 600, owned by you and outside the repository. The script never reads these files;
   the Solana CLI does;
 - `--approved-sha256 HEX`, equal to the `.so`'s `file_sha256`. The approval is for one artefact;
+- when the profile records `program.expectedSha256` (both playable-lane profiles do), the `.so`'s `file_sha256` must
+  equal it too: a different build needs a reviewed profile change, not just another `--approved-sha256`;
+- if given, `--upgrade-existing-program PROGRAM_ID` must name the profile's `programId` (see step 3 below);
 - `programId` and `upgradeAuthority` filled in the profile with real base58 addresses;
 - an `https` RPC URL whose host is in `allowedRpcHosts`. Hosts naming mainnet or testnet are refused by the code
   itself, whatever a `--profile` file allows;
@@ -68,13 +90,19 @@ With the gate open, it runs these steps in order and stops at the first failure:
    (`sol_curve_decompress`, `sol_curve_pairing_map`) and would stop with an ELF error. The build stays on
    `cargo-build-sbf` 3.1.9.
 2. `solana address` on both key files. Each address must match the profile.
-3. `solana balance`.
-4. `solana program deploy … --max-len <round_up(1.25 × .so, 4 KiB)> --max-sign-attempts 50` (no `--use-rpc`: the public endpoint throttles `sendTransaction`, so the buffer writes go to the TPUs; runbook §5).
-5. `solana program show`.
-6. `solana program dump`. The dumped bytes, with trailing zeros removed, must hash to the `.so`'s `program_hash`.
+3. `solana program show <programId>`, the existence probe (the only network read before the deploy; a dry run never
+   makes it). A program that already exists is refused, because `solana program deploy` onto it **upgrades it in
+   place** with the `.so` on disk — unless `--upgrade-existing-program <programId>` was given (an upgrade r0ze
+   approved). That flag on a program that does not exist is refused too, and so is a probe that fails without the
+   CLI's `Unable to find the account` (RPC error, throttling, closed program). Both playable-lane profiles name the
+   LIVE world-3 program, so with them only an approved upgrade can pass.
+4. `solana balance`.
+5. `solana program deploy … --max-len <round_up(1.25 × .so, 4 KiB)> --max-sign-attempts 50` (no `--use-rpc`: the public endpoint throttles `sendTransaction`, so the buffer writes go to the TPUs; runbook §5).
+6. `solana program show`.
+7. `solana program dump`. The dumped bytes, with trailing zeros removed, must hash to the `.so`'s `program_hash`.
 
-**Cost.** A first deploy needs ProgramData rent + Program rent + fees at its peak (8.99 SOL at 5,080 lamports per
-byte, devnet's rate as read on 2026-11-18, for today's `.so`; 12.31 SOL at the old 6,960), not twice that: the CLI funds the buffer with the ProgramData rent and the deploy returns it
+**Cost.** A first deploy needs ProgramData rent + Program rent + fees at its peak (9.01 SOL at 5,080 lamports per
+byte, devnet's rate as read on 2026-11-18, for the S1 release `.so` of runbook §1; 12.33 SOL at the old 6,960), not twice that: the CLI funds the buffer with the ProgramData rent and the deploy returns it
 before the ProgramData is paid. A later upgrade holds a returned buffer float (`upgrade(temp)` in the plan).
 
 There is no airdrop, no `--final` (the upgrade authority is the only `AnnounceSeason` signer, I-51, so an immutable
@@ -82,7 +110,7 @@ program could never start a season) and no season step. The season setup (Announ
 InitBeaconLogs, InitShards) is a separate tool, `frontier-operator` (`frontier-node/crates/stack`), run **after** r0ze
 has confirmed the deploy. It reads this profile (`rpcUrl`, the host lists, `programId`, `upgradeAuthority`,
 `rent.assume`, `season.preset` and the `operator` block) and is a dry run unless given `--yes-send`. See the
-runbook §6. The playable lane's season (`devnet-playable-profile.json`, preset `S1_DEVNET_WIDE_CONTINUOUS` (season 2, no end; was `S1_DEVNET_WIDE_7D`), version 0x4804,
+runbook §6. The playable lane's season (`devnet-playable-profile.json`, preset `S1_DEVNET_WIDE_CONTINUOUS` (season 2, no end; was `S1_DEVNET_WIDE_7D`; season 2 was aborted — world 3 uses `devnet-new-world-profile.json`, `S1_DEVNET_TERRITORY`), version 0x4804,
 plus WideSetRules) is the same tool built with `--features playable-lane`; on devnet a send also needs
 `--i-have-r0ze-approval` and `--approved-sha256` (runbook §6b).
 
@@ -114,15 +142,15 @@ their host, env assignments in the services file by name).
 | `tool.solana4` | 3 | `--solana4` (default `~/solana-4x/bin/solana`) `--version` | ≥ 4.0.0 (`plan.mjs` `MIN_SOLANA_CLI`) |
 | `tool.build-sbf` | 3/6 | `active_release/bin/cargo-build-sbf --version` | `3.1.9` + `platform-tools v1.52` (what `build-frontier.sh` requires) |
 | `tool.node`, `tool.cargo` | 3/6 | `node --version`, `cargo --version`, `rustup toolchain list` | node ≥ 20; toolchains 1.89.0 and 1.95.0 installed (the two `rust-toolchain.toml`) |
-| `profile.shape` | 4 | the profile | cluster devnet, lane playable, 0x4804, marker, preset, keeper A roles + rings duty = runbook §8 step 5 |
+| `profile.shape` | 4 | the profile | cluster devnet, lane playable, 0x4804, marker, preset, keeper A roles + rings duty = runbook §8 step 5 (for `S1_DEVNET_TERRITORY`, the default profile: those 16 roles plus `territory`); every service has a port and no two services share one (#407: FAIL "… is also …") |
 | `profile.keys` | 4 | `programId`, `upgradeAuthority` | both filled with different 32-byte base58 addresses |
 | `keys.files` (+ `keys.dir` WARN) | 4 | `--keys-dir` (default `~/wylls-devnet-keys`) `deployer.json`, `program-playable.json`, `authority.json` | stat only: present, regular, mode 600, owned, outside the repo, three different files |
 | `so.build` | 6 | `--build`: the profile's build script `--twice` | exit 0 (else SKIP: the .so on disk is checked) |
-| `so.checks`, `so.sha256`, `so.program_hash`, `so.size` | 6 | `plan.mjs` `checkSo` on the .so | checks pass; sha256 / program_hash = `67a33c92…06b3` / `8dcaef87…74bb` (or `--expect-*`, or the profile's `program.expectedSha256` / `expectedProgramHash`); so_len ≤ cap, ProgramData ≤ 10 MiB |
-| `rpc.*` | 2/3/5 | `--rpc` only | devnet genesis; rent = a SIMD-0437 step (WARN if ≠ 5,080: the planner adds that rate); BLS + SBPF v2 active, SIMD-0500 inactive; program id free; authority ≥ 57.14 SOL (WARN), `--deployer-address` ≥ the planner's deploy peak at the rate just read (21.93 at 5,080, 30.03 at 6,960; WARN) |
+| `so.checks`, `so.sha256`, `so.program_hash`, `so.size` | 6 | `plan.mjs` `checkSo` on the .so | checks pass; sha256 / program_hash = the profile's `program.expectedSha256` / `expectedProgramHash` (world 3: `245ce1ab…0d34` / `96c8e677…9056`; the season-2 profile: the first deploy's `67a33c92…06b3` / `8dcaef87…74bb`), or `--expect-*`; neither = FAIL; so_len ≤ cap, ProgramData ≤ 10 MiB |
+| `rpc.*` | 2/3/5 | `--rpc` only | devnet genesis; rent = a SIMD-0437 step (WARN if ≠ 5,080: the planner adds that rate); BLS + SBPF v2 active, SIMD-0500 inactive; **first-deploy checks:** program id free (with the default world-3 profile the program already exists, so `rpc.program` is a WARN on every run: "already exists … for an upgrade follow runbook §5" — expected, not a fault); authority ≥ 57.14 SOL (WARN; the cost of creating a world, which the world-3 profile's note says already happened — for what the authority should hold now, check with the operator), `--deployer-address` ≥ the planner's deploy peak at the rate just read (21.93 at 5,080, 30.03 at 6,960; WARN) |
 | `plan.<rate>` | 2/5 | `plan.mjs`'s own dry run, offline, `--json` | totals and faucet request counts at 5,080 (and at `--measured-rate` / the rate read with `--rpc`) |
 | `faucet` | 5 | — | always SKIP (funding is r0ze's) |
-| `ep.tls`, `ep.hsts` (WARN), `ep.season`, `ep.game`, `ep.root` (WARN), `ep.xff`, `ep.ports` | 7/7b | `--public-url` only | https with a valid certificate (`--ca` for a test CA); `/h/season` cluster devnet + the profile's program (WARN `NoSeasonYet` before §6b); `/frontier/frontier/` is the game page; §8a: 15 `POST /gw/f/nudge {}` each with a forged `X-Forwarded-For` → 10 × non-429 then 429s; 41040/41050/41030/41033 closed on the public name (SKIP for a loopback URL) |
+| `ep.tls`, `ep.hsts` (WARN), `ep.season`, `ep.game`, `ep.root` (WARN), `ep.xff`, `ep.ports` | 7/7b | `--public-url` only | https with a valid certificate (`--ca` for a test CA); `/h/season` cluster devnet + the profile's program (WARN `NoSeasonYet` before §6b); `/frontier/frontier/` is the game page; §8a: 15 `POST /gw/f/nudge {}` each with a forged `X-Forwarded-For` → 10 × non-429 then 429s; the profile's service ports closed on the public name (default profile = world 3: 41140/41150/41130/41133, read from `services.*`; the season-2 profile: 41040/41050/41030/41033; `--private-ports` only for another set) (SKIP for a loopback URL) |
 | `cfg.herald`, `cfg.gateway`, `cfg.keeper` | 7b | `--services FILE` (any shell script holding the §8 step 5–7 lines), `--keeper-config FILE` | herald `--source rpc --cluster devnet --rpc-min-gap-ms 100 --poll-ms 1000`, loopback `--listen`, `--public-host`, no test flags; gateway `--public-proxy xff`, no `--dev`, `--devnet-play` + ruleset hash, pool ≥ 150, ports, and the gateway's own `loadFrontierConfig` accepts it (when its `node_modules` exist); keeper `rpc_min_gap_ms` ≥ 250, roles + rings duty = profile, api loopback, seed / token mode 600 (a relative `token_file` / `master_seed_file` is looked up from the repository root: the keeper's working directory in runbook §8) |
 | `witness` | 8 | — | always SKIP (retention is the provider's) |
 
@@ -135,6 +163,38 @@ herald could not reach the gateway) is its own FAIL: the bucket cannot be judged
 Exit codes: 0 no FAIL, 1 at least one FAIL (or the run stopped on an unexpected error: "NOT READY (no verdict)"), 2 bad
 arguments (including any send flag of `dry-run.mjs`).
 
+
+## Which world the tools check (scripts-ops-fix, 2026-12-01)
+
+`preflight.mjs` and `health.mjs` pin no world of their own any more: both read it from a profile, by default
+**`devnet-new-world-profile.json` = the live world 3** (season id 3, Season `5iDH2fZy…`, `.so` 245ce1ab).
+`devnet-playable-profile.json` is season 2's (aborted) and stays only as history; pass it with `--profile` to
+reproduce an old check. What is read from the profile (and overrides this README's older lines where they differ):
+
+| Profile field | `preflight.mjs` | `health.mjs` |
+|---|---|---|
+| `program.expectedSha256`, `expectedProgramHash` (+ `expectedSoLen`, `expectedFixture`) | `so.sha256` / `so.program_hash` (`--expect-*` still win; neither given = FAIL, never a built-in hash) | — |
+| `operator.seasonId` | `--season` / `season =` of the service lines | the `world` line |
+| `operator.seasonAddress` (the Season PDA of `seasonId`) | — | the account `season.phase` reads (`--season ADDRESS` overrides) |
+| `programId` | the service lines' `--program` | the Season account's owner |
+| `services.herald.listen`, `services.relay.port` / `publicPort`, `services.keeperA.api` | `cfg.herald` / `cfg.gateway` / `cfg.keeper` ports, `ep.ports` probe list | the probe ports and the process patterns |
+
+World 3's profile records the live host's ports, herald 41140, gateway 41130 / 41133, keeper A 41150. This follows
+Q-OAU-1's recommendation, "move code to the live set". The season-2 profile keeps the runbook's first set, 41040 / 41030 /
+41033 / 41050. `test/new-world-profile.test.mjs` re-derives every pinned value: the sha256 / program_hash / so_len
+from the committed fixture `.so`, and the season address from the PDA rule.
+
+`health.mjs` options: `--profile FILE` (default: the new-world profile beside `health.mjs`; a missing, non-devnet or
+incomplete profile is exit 2), `--season ADDRESS`, `--create-at UNIX` (the CreateSeason time to quote before the
+chain was read; once read, the chain's `t_create_min` is kept in `--state`). The first output line is
+`world  season id N <address>… of program …, herald :P, gateway :P/:P, keeper A :P (profile <file>)`.
+A copy installed away from `scripts/devnet/` needs the profile beside it or `--profile`.
+
+`health-loop.sh`: with no `UNTIL` it runs until the stop file, because the world is continuous. A past `UNTIL` is
+refused (exit 2) instead of exiting silently. There is no fast window unless both `FAST_FROM` and `FAST_TO` are given.
+
+Both tools refuse a profile in which two services share one port (#407): `preflight.mjs` prints `profile.shape` FAIL,
+`health.mjs` exits 2 (`HEALTH_CONFIG`) before any check.
 
 ## Live-stack health check (`health.mjs`, `health-loop.sh`)
 
@@ -224,9 +284,15 @@ It never stops, signals or starts a process, never reads a key, `keeper.seed` or
 a transaction. Devnet RPC: only getGenesisHash / getSlot / getBalance / getAccountInfo to
 `https://api.devnet.solana.com` (the genesis hash is checked first), one call per 1.1 s, 9 calls a run.
 
-`health-loop.sh` runs it every 10 min (every 2 min inside 02:12–03:30 JST 11-25, the scheduled CreateSeason window)
-until 05:00 JST 11-25 (env `UNTIL`, `INTERVAL`, `FAST_FROM`, `FAST_TO`, `FAST_INTERVAL`; `HEALTH_ARGS` = extra
-`health.mjs` options such as `--no-world-yet` — a marker file needs no option and no restart of the loop), appending
+`health-loop.sh` runs it every 10 min (`INTERVAL`, seconds) **until it is stopped**: with no `UNTIL` it has no end,
+because the world is continuous (since #400; the old default end, 05:00 JST 11-25, and the old default fast window,
+02:12–03:30 JST 11-25, are gone). Stop it with `touch ~/Projects/wylls-grok-state/logs/devnet-health.stop` (it exits
+before its next run). Env: `UNTIL` = an optional unix time to end at; `FAST_FROM` + `FAST_TO` = an optional window of
+unix times with a run every `FAST_INTERVAL` s (default 120); `HEALTH_ARGS` = extra `health.mjs` options, split on
+spaces, such as `--no-world-yet` (a marker file needs no option and no restart of the loop) or
+`--profile /path/to/devnet-new-world-profile.json` for a loop installed away from `scripts/devnet/`. It refuses to
+start (exit 2, before the first run) when `UNTIL` is not a number or is in the past, when only one of `FAST_FROM` /
+`FAST_TO` is given or one is not a number, or when `INTERVAL` / `FAST_INTERVAL` is not a number above 0. It writes by appending
 to `~/Projects/wylls-grok-state/logs/devnet-health.log`, keeping first-seen milestone times in
 `evidence/devnet-health/state.json` and an `ALERT` line at the top of `reports/devnet-health.md` after a FAIL.
 Stop it with `touch ~/Projects/wylls-grok-state/logs/devnet-health.stop` (or `kill $(cat …/logs/devnet-health-loop.pid)`).

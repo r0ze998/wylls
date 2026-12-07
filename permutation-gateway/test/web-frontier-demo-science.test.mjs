@@ -91,8 +91,9 @@ test('win paths: any one path wins; the earliest bell; a same-turn tie counts ev
   const one = WP.firstWin([{ path: 'science', bell: 70, nations: [1] }, { path: 'territory', bell: 70, nations: [1] }]);
   assert.deepEqual(one.paths.map(p => p.path), ['territory', 'science'], 'one nation by two paths in one turn: both named');
   assert.equal(WP.firstWin([{ path: 'nonsense', bell: 1, nations: [0] }]), null);
-  // the registry: the later paths are named but not live yet; data says which AI nations favour science
-  assert.deepEqual(WP.WIN_PATHS.filter(p => p.live).map(p => p.key), ['territory', 'science']);
+  // the registry: the later paths are named but not live yet (economy is live since item ㉑ economy,
+  // web-frontier-demo-economy); data says which AI nations favour science
+  assert.deepEqual(WP.WIN_PATHS.filter(p => p.live).map(p => p.key), ['territory', 'science', 'economy', 'exploration', 'diplomacy']);
   assert.ok(WP.PATH_KEYS.includes('economy') && WP.PATH_KEYS.includes('exploration') && WP.PATH_KEYS.includes('diplomacy'));
   assert.deepEqual(WP.NATION_PATHS.map((x, n) => (x.path === 'science' ? n : null)).filter(n => n !== null), [1, 4]);
 });

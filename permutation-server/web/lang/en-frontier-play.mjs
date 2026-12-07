@@ -573,6 +573,13 @@ export default {
 
   // ---- the minimap and the lenses (hud/minimap.mjs)
   '国の色': 'Nations',
+  // ㉔-3 関係 (map/relation.mjs): the relation marks' words and key
+  '味方': 'Ally',
+  '敵対': 'Hostile',
+  'あなたの村と軍勢。金の二重線で囲みます。': 'Your villages and hosts. Ruled twice in gold.',
+  'あなたの国の村と軍勢、または協定のある国。つながった輪の印です。戦いません。': 'Your nation\u2019s villages and hosts, or a nation with a pact. Two linked rings. You do not fight.',
+  '協定のない国。交差した剣の印です。出会えば戦います。': 'A nation with no pact. Crossed swords. You fight when you meet.',
+  'どの国にも属さないもの（蛮族の野営地、旅人、まだ誰のものでもない土地）。棒の入った輪の印です。': 'Nobody\u2019s: bandit camps, travelers, land no one holds yet. A ring with a bar.',
   '世界の小さな地図：押すとその場所へ移動します': 'Minimap of the world: press to move the map there',
 
   // ---- map search (hud/search.mjs)
@@ -866,6 +873,7 @@ export default {
   'ゲーム内の {0}（この世界では実時間で約 {1}）': '{0} of game time (in this world about {1} of real time)',
   '参加の受付は第{0}ターンで締め切られました。': 'Joining closed at turn {0}.',
   '参加の受付は第{0}ターンまで（あと約 {1}）。': 'Joining is open until turn {0} (about {1} left). ',
+  '1 ゲームは約 15〜25 分です。': 'A game takes about 15–25 minutes.',
   '進軍の戦い方です。突撃は側撃に、側撃は迎撃に、迎撃は突撃に強く、待機の構えには相性がありません。': 'How a march fights. Assault beats Flank, Flank beats Brace and Brace beats Assault; Hold has no edge either way.',
   '撤退の倍率': 'Retreat ratio',
   '守り手の兵が自軍のこの倍率を超えていたら、戦わずに引き返します（損失なし）。': 'If the defenders outnumber your host by more than this ratio, it turns back without a fight (no loss).',
@@ -1466,6 +1474,9 @@ export default {
   '+{0} ターン': n => plural(n, '+{0} turn', '+{0} turns'),
   // (a keep line of the chronicle is the viewer's NATION's, not the viewer's own: screens/chronicle.mjs)
   '（あなたの国）': '(your nation)',
+  // (fix-loop40, loop-play40 nit-2: a clash report's side that holds the nation's other hosts too, and the viewer's own part of it)
+  '（あなたの国の全軍勢）': ' (your nation, all its hosts)',
+  'うちあなたの軍勢 {0} → {1}': 'of which your hosts: {0} → {1}',
   // ---- the visual uplift (docs/design/uplift): the order's outlook, the stances compared, the states
   '{0}〜{1}': '{0}–{1}',
   'この命令の見通し': 'This order at a glance',
@@ -2574,6 +2585,24 @@ export default {
   "世界の目標を読み込めませんでした（{0}）": "Could not load the world goals ({0})",
   "判定中": "judged now",
   "準備中": "coming",
+  // (recs1m3-display, Q-RECS1M-3 (a): the unexplored marker on the world goals card of a local world started with
+  //  --unexplored-marker — hud/worldgoals.mjs markerMarkup; the walletless demo's words, demo/src/goalhud.mjs TEXT.en exp*)
+  "探検：未踏の印を守り切る": "Exploration: hold the unexplored marker",
+  "未踏の印はまだ立っていません。最初の村ができると、世界の端に立ちます": "The unexplored marker is not posted yet. It is posted at the edge of the world once the first village is founded",
+  "世界の端に「未踏の印」が立てられています。{0}兵以上の軍勢を印の上へ進め、ほかの国の軍勢がいない状態で{1}続けて守りましょう。最初にそうした国が達成します": "An unexplored marker is posted at the edge of the world. March a host of at least {0} troops onto it and hold it alone for {1} in a row: the first nation to do so achieves this goal",
+  "場所：": "Where: ",
+  "世界の端（第 {0} 環）": "the edge of the world (ring {0})",
+  "あなたの国が、世界で最初に未踏の印を{0}ターン守り切りました（ターン {1}）": "Your nation was the first to hold the unexplored marker for {0} turns (turn {1}).",
+  "{0}が先に、未踏の印を{1}ターン守り切りました（ターン {2}）": "{0} held the unexplored marker for {1} turns first (turn {2}).",
+  "まだだれも印を守っていません。": "Nobody holds the marker yet.",
+  "あなたの国の印：{0} / {1} ターン守った": "Your nation's marker: {0} / {1} turns held",
+  "このまま守れば あと {0} で達成": "Hold it and you achieve it in {0}",
+  "あなたの軍勢が印を守っています。ライバルが奪いに来ます。兵を送り続けましょう。": "Your host holds the marker. Rivals will try to take it: keep sending troops.",
+  "{0}が印を守っています：{1} / {2} ターン。": "{0} holds the marker: {1} / {2} turns.",
+  "ターン {0}：{1}が印に旗を立てました。": "Turn {0}: {1} planted a claim on the marker.",
+  "ターン {0}：{1}が {2} ターン守った印を失いました。": "Turn {0}: {1} lost the marker after {2} turns.",
+  "未踏の印は地図に石塚と旗で出ています（持っている国の色。数は守ったターン）。達成は記録だけで、お金もチェーンも動きません": "The unexplored marker is on the map as a cairn with a pennant (in its holder's colour; the number is the turns held). An achievement is only recorded: no money moves and nothing is written to the chain",
+  "未踏の印": "Unexplored marker",
   // (pt-world-goals-devnet: the devnet world's goals card — planned, then judged off chain — hud/worldgoals.mjs)
   "予定 — まだ判定していません": "Planned — not judged yet",
   "予定": "planned",
@@ -2954,4 +2983,20 @@ export default {
   "今の時代で、あなたの国が差し出せる技術はありません": "Your nation has no tech of this era left to contribute to",
   "科学 {0} を「{1}」に差し出しました（残りの費用を超える分は村に残ります）。": "You contributed {0} science to “{1}” (anything over the remaining cost stays in the village).",
   "国が覚えた技術の効果が、この村に届きました。": "The effects of the techs your nation learned now apply in this village.",
+  // (lp44-display, owner Q-LP44-1 (a) / Q-LP44-2 (c): the wait panel's outlook, hud/outlook.mjs)
+  "この先の見込み": "Looking ahead",
+  "いま訓練できます": "you can train them now",
+  "今の産出では貯まりません": "not at your village's output now",
+  "ターン {0} ごろにそろいます": "ready about turn {0}",
+  "{0}をもう1つ建てると、ターン {1} ごろに早まります（{2} +{3}/時）。": "Another {0} brings it to about turn {1} ({2} +{3} an hour).",
+  "次の {0}：{1} — {2}。": "Next {0}: {1} — {2}.",
+  "大建造物への隊商": "a caravan to your great work",
+  // (recs-lp45-46, Q-LP45-2 (a) / Q-LP45-1 (a): what idle food buys, and the outlook's Contribute press)
+  "ライバルの城の勝ちに備える {0}": "{0} as a guard against a rival's castle win",
+  "{0} を差し出す": "Contribute {0}",
+  "使われずに貯まっています：{0}。使い道：{1}。": "Idle in your village: {0}. It can pay for: {1}.",
+  "いま覚えられます（「差し出す」を1回）": "within reach now (one press of Contribute)",
+  "今の産出では届きません": "not at your village's output now",
+  "ターン {0} ごろに届きます": "about turn {0}",
+  "科学：村に {0}（1ターン +{1}）。次の技術（{2}、あと {3}）は{4}。科学はひとりでに増え、待っても損はしません。": "Science: {0} in your village (+{1} a turn). Next tech ({2}, {3} to go): {4}. Science grows on its own; nothing is lost by waiting.",
 };

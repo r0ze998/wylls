@@ -13,7 +13,7 @@ import { AGENT_PRICE_NOT_READ, prepareNotice } from './confirm.mjs';
 import { LocalReceiptPort, assertReceiptPort, WS04_UNQUERYABLE, readViaOf, ws04ActAfterRead, ws04ActAfterFailedRead } from './receipt-port.mjs';
 import { budgetOf, refusalOf } from './budget-port.mjs';
 import { KINDS, SETTLE_OUTCOME, RAID_CHOICE, caravanEvent, cargoOf, placeOfLog } from './events.mjs';
-import { COOP_TOOL, TERRITORY_TOOL, WORLD_GOALS_TOOL, REQUEST_ID, RUN_ID, SERVER_INSTRUCTIONS, READ_ONLY_INSTRUCTIONS, TOOLS } from './tools.mjs';
+import { COOP_TOOL, TERRITORY_TOOL, WORLD_GOALS_TOOL, RELATIONS_TOOL, READ_ONLY_HIDDEN, READ_ONLY_DESCRIPTIONS, REQUEST_ID, RUN_ID, SERVER_INSTRUCTIONS, READ_ONLY_INSTRUCTIONS, TOOLS } from './tools.mjs';
 import { toolNamed, unknownToolText } from './dispatch.mjs';
 import { narrate } from './narrate.mjs';
 
@@ -136,12 +136,24 @@ export function createWyllsMcp({ auth, game, store, now = Date.now, log = () => 
       village: { placeId: v.village.placeId, p: v.village.p, q: v.village.q, site: v.village.site, stores: v.village.stores },
       storehouses: v.places.filter(pl => pl.kind === 'vault').map(pl => ({ placeId: pl.placeId, p: pl.p, q: pl.q, tile: pl.tile, cap: pl.cap, stores: pl.stores, known: pl.known })),
       caravansOnTheRoad: v.caravans, caravanFeed: v.feedOk ? 'ok' : 'unavailable',
+      // (Q-MCP2-5 (b)) the three blocks below are the agent wallet's: the read-only local-play server has no agent wallet
+      // (the owner is the resident itself), so it does not answer them at all — removed after the body is built
       agent: { agentId: a.agentId, mode: a.mode, modeEpoch: a.modeEpoch, policyVersion: a.policy?.version, allowed: a.policy?.allowed ?? [],
         delegation: a.delegation ?? null, caravansAllowed: (a.policy?.allowed ?? []).includes('SendCaravan') },
       // ⑤'s budget, as the agent wallet reports it (this server keeps no balance of its own).
       budget: budgetOf(a),
       recentAgentHistory: (a.history ?? []).slice(-5).map(h => ({ at: h.at, name: h.name, status: h.status, code: h.code ?? null, source: h.source ?? null, ...(h.reason ? { reason: untrusted('agent history (a model\'s or a person\'s words)', h.reason) } : {}) })),
     };
+    if (readOnly) {
+      delete body.agent; delete body.budget; delete body.recentAgentHistory;
+      // (Q-MCP2-6 (b) / Q-MCP2-8 (b)) every heartland village of the owner, and the first home's food net of its land's
+      // upkeep (local-play-game.mjs villageExtras). The fields above stay as they were (the first village). A failed extra
+      // read never fails the answer: it is said (villages: null with villagesWhy), never a made-up list.
+      if (typeof game.villageExtras === 'function') {
+        try { Object.assign(body, await game.villageExtras(principal, v)); }
+        catch (e) { body.villages = null; body.villagesWhy = `${e?.code ?? 'Error'}: ${scrub(e?.message ?? e).slice(0, 160)}`; body.netFoodPerHour = null; body.tileUpkeep = { known: false, why: 'the owner\'s villages could not be read again' }; }
+      }
+    }
     // (civbench-impl P1/P2, off by default: the read-only local-play server with WYLLS_MCP_WORLD_GOALS=1) the world's goals
     // pushed into the answer every resident reads first, so a resident that never asks for them still sees them (CivBench:
     // "not asking" was the failure). A failed goals read is said, never a stale or made-up digest.
@@ -913,20 +925,39 @@ export function createWyllsMcp({ auth, game, store, now = Date.now, log = () => 
   const worldGoalsOn = readOnly && game.worldGoalsOn === true && typeof game.worldGoals === 'function';
   async function worldGoals(principal, args) {
     if (args !== undefined && args !== null && (typeof args !== 'object' || Array.isArray(args) || Object.keys(args).length)) return fail('BadRequest', 'get_world_goals takes no arguments: the owner is this connection\'s');
-    let g;
-    try { g = await game.worldGoals(principal); } catch (e) { return gameFail(e); }
+    // (item3-mcp-local) every win path too, from the same one read as get_village_status (item ㉒): the flag keeps alone
+    // left science (and later paths) out of the tool whose name says "the world's goals"
+    let g, w = null;
+    try {
+      if (typeof game.goalsAndPaths === 'function') ({ worldGoals: g, winPaths: w } = await game.goalsAndPaths(principal)); else g = await game.worldGoals(principal);
+    } catch (e) { return gameFail(e); }
+    if (w) { const { territory, ...rest } = w; return ok({ owner: principal.owner, ...g, winPaths: rest }); }
     return ok({ owner: principal.owner, ...g });
   }
 
+  /**
+   * get_relations (Q-MCP2-4 (b); only on the read-only local-play server): the owner's nation's stances and its own
+   * villages' ally / hostile marks (local-play-game.mjs relations). No arguments; reads only.
+   */
+  const relationsOn = readOnly && typeof game.relations === 'function';
+  async function relations(principal, args) {
+    if (args !== undefined && args !== null && (typeof args !== 'object' || Array.isArray(args) || Object.keys(args).length)) return fail('BadRequest', 'get_relations takes no arguments: the owner is this connection\'s');
+    try { return ok({ owner: principal.owner, ...(await game.relations(principal)) }); } catch (e) { return gameFail(e); }
+  }
+
   const all = { get_connection: connection, get_village_status: status, check_resource_shortfall: shortfall, prepare_caravan: prepare, send_caravan: send, get_operation_status: opStatus, get_run_status: runStatus, list_operations: listOps,
-    ...(coop ? { get_cooperation_status: cooperation } : {}), ...(territoryOn ? { get_territory_status: territory } : {}), ...(worldGoalsOn ? { get_world_goals: worldGoals } : {}) };
+    ...(coop ? { get_cooperation_status: cooperation } : {}), ...(territoryOn ? { get_territory_status: territory } : {}), ...(worldGoalsOn ? { get_world_goals: worldGoals } : {}), ...(relationsOn ? { get_relations: relations } : {}) };
   // (2026-11-18, ⑤ option B) `readOnly`: the observation server of a local-play world (bin/wylls-mcp-local-play.mjs).
   // Only tools annotated readOnlyHint, and not prepare_caravan (a plan for a send this server cannot make), are listed
   // AND dispatched: a write tool's name is an unknown tool there. Off (the default): every tool, as before.
-  const readable = t => t.annotations?.readOnlyHint === true && t.name !== 'prepare_caravan';
-  const tools = readOnly ? Object.fromEntries(Object.entries(all).filter(([n]) => readable([...TOOLS, COOP_TOOL, TERRITORY_TOOL, WORLD_GOALS_TOOL].find(t => t.name === n) ?? {}))) : all;
-  // What tools/list answers agrees with what tools/call dispatches: the cooperation tool only when it is on.
-  const listed = readOnly ? Object.freeze([...(coop ? [...TOOLS, COOP_TOOL] : TOOLS), ...(territoryOn ? [TERRITORY_TOOL] : []), ...(worldGoalsOn ? [WORLD_GOALS_TOOL] : [])].filter(readable)) : coop ? Object.freeze([...TOOLS, COOP_TOOL]) : TOOLS;
+  // (Q-MCP2-5 (b), 2026-12-02) nor the three operation tools there (READ_ONLY_HIDDEN): that server never sends, so they
+  // could only ever answer empty. Their names are unknown tools on it; the owner server is unchanged.
+  const readable = t => t.annotations?.readOnlyHint === true && t.name !== 'prepare_caravan' && !READ_ONLY_HIDDEN.includes(t.name);
+  const tools = readOnly ? Object.fromEntries(Object.entries(all).filter(([n]) => readable([...TOOLS, COOP_TOOL, TERRITORY_TOOL, WORLD_GOALS_TOOL, RELATIONS_TOOL].find(t => t.name === n) ?? {}))) : all;
+  // What tools/list answers agrees with what tools/call dispatches: the cooperation tool only when it is on. The
+  // read-only server words three tools for what it is (READ_ONLY_DESCRIPTIONS: no agent wallet, no write tool).
+  const worded = t => (Object.hasOwn(READ_ONLY_DESCRIPTIONS, t.name) ? Object.freeze({ ...t, description: READ_ONLY_DESCRIPTIONS[t.name] }) : t);
+  const listed = readOnly ? Object.freeze([...TOOLS, ...(relationsOn ? [RELATIONS_TOOL] : []), ...(coop ? [COOP_TOOL] : []), ...(territoryOn ? [TERRITORY_TOOL] : []), ...(worldGoalsOn ? [WORLD_GOALS_TOOL] : [])].filter(readable).map(worded)) : coop ? Object.freeze([...TOOLS, COOP_TOOL]) : TOOLS;
 
   /** One JSON-RPC message for `principal` (null: unauthenticated) → the response (null for a notification). */
   async function handle(msg, principal) {

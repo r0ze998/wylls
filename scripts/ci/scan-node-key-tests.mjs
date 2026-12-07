@@ -2,10 +2,14 @@
 // derive or sign with a key, by a static scan that follows relative imports
 // into the package's own test helpers (not into src/: what a test reaches in
 // src is caught at run time by no-keys-guard.mjs, and such files are added
-// below `# seen by the guard` by hand). Read-only except the list.
+// below `# seen by the guard` by hand). Read-only except the list (and --closure-report's out.json).
 //   node scripts/ci/scan-node-key-tests.mjs [--check]   (--check: fail if the list is not current)
+//   node scripts/ci/scan-node-key-tests.mjs --digest <test> [targets...]
+//     (prints `closure=<sha256>[  targets=a,b]` for the test's line in node-key-reviewed.txt; writes nothing)
 //   node scripts/ci/scan-node-key-tests.mjs --covers <repo-relative file>...
 //     (exit 4 naming every file the scan does not examine: node-keyfree.sh runs only examined files)
+//   node scripts/ci/scan-node-key-tests.mjs --closure-report <out.json> <test[=t1,t2]>...  (JSON: per closure file sha256
+//     and key-API / unfollowed match counts, written to out.json; used by repin-node-key-reviewed.mjs)
 //   WS04_SCAN_ROOT=<dir>: scan another tree (the scan's own fixture test); the list is then neither read nor written there
 //     unless --check or the default mode is given.
 //
@@ -69,8 +73,10 @@ function keyedIn(file, base, seen = new Set()) {
 }
 const inSets = rel => SETS.some(([dir]) => rel.startsWith(dir + '/'));
 const tracked = () => {
-  try { return execFileSync('git', ['ls-files', '-z', '--', '*.test.mjs'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean); }
-  catch { return walk(root, ''); }
+  // maxBuffer: Node's 1 MiB default overflows silently into the walk below (ENOBUFS); only "not a git checkout" (the
+  // side trees repin-node-key-reviewed.mjs extracts, GIT_DIR pointed nowhere) falls back to the walk
+  try { return execFileSync('git', ['ls-files', '-z', '--', '*.test.mjs'], { cwd: root, encoding: 'utf8', maxBuffer: 256 << 20, stdio: ['ignore', 'pipe', 'pipe'] }).split('\0').filter(Boolean); }
+  catch (e) { if (e.code === 'ENOBUFS' || e.signal) throw e; return walk(root, ''); }
 };
 function walk(dir, pre) {
   const out = [];
@@ -108,7 +114,8 @@ for (const rel of tracked().filter(f => !inSets(f)).sort()) {
 // Through src/ (2026-11-08, ④): every relative import, src/ and other packages included (not node_modules). A test
 // whose import closure reaches a file that names a key API is a CONSERVATIVE exclusion: the closure names one, a call is
 // not proven (definitions and mentions count too). A test shown by a static call-path review not to call it stays
-// runnable only when named in scripts/ci/node-key-reviewed.txt with its reason (`<path>  # <why>`); a direct or helper
+// runnable only when named in scripts/ci/node-key-reviewed.txt with its closure digest and its reason
+// (`<path>  closure=<sha256>  [targets=a,b]  # <why>`; a line without closure= is refused below); a direct or helper
 // hit above can never be reviewed away.
 // Code a test runs that the literal-import walk cannot follow: a child process (node:child_process), a worker
 // (node:worker_threads), or an import() whose argument is not a string literal (⑯'s finding, 2026-11-08). A test whose
@@ -164,6 +171,26 @@ export function reviewDigest(rel, targets = []) {
 if (process.argv.includes('--digest')) {
   const [rel, ...targets] = process.argv.slice(process.argv.indexOf('--digest') + 1);
   console.log(`closure=${reviewDigest(rel, targets)}${targets.length ? `  targets=${targets.join(',')}` : ''}`);
+  process.exit(0);
+}
+// --closure-report <out.json> <rel[=t1,t2]>...: for each test (and its targets=) the files closure= hashes, as JSON
+// {"<arg>": [{file, sha256, key, unfollowed}]} written to out.json (a file: stdout to a pipe is asynchronous on macOS
+// and would be cut at process.exit); key / unfollowed = how many PAT / UNFOLLOWED matches the file has. Writes nothing
+// else (repin-node-key-reviewed.mjs compares it across the merged tree and each reviewed side).
+if (process.argv.includes('--closure-report')) {
+  const count = (re, src) => [...src.matchAll(new RegExp(re.source, 'g'))].length;
+  const report = {};
+  const [out, ...args] = process.argv.slice(process.argv.indexOf('--closure-report') + 1);
+  for (const arg of args) {
+    const [rel, ts] = arg.split('=');
+    const all = new Set();
+    for (const f of [rel, ...(ts ? ts.split(',') : [])]) closureFiles(join(root, f), all);
+    report[arg] = [...all].map(f => {
+      const buf = readFileSync(f), src = buf.toString('utf8');
+      return { file: relative(root, f), sha256: createHash('sha256').update(buf).digest('hex'), key: count(PAT, src), unfollowed: count(UNFOLLOWED, src) };
+    }).sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
+  }
+  writeFileSync(out, JSON.stringify(report));
   process.exit(0);
 }
 const reviewedPath = join(root, 'scripts/ci/node-key-reviewed.txt');

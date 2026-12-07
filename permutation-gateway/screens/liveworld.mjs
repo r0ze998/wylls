@@ -86,10 +86,15 @@ import { settleUpkeep } from '../../permutation-server/web/frontier/landhorizon.
 import { TERRITORY_V1, territoryPlayerAddress, citizenTagOf, claimCostV1 } from '../../permutation-server/web/frontier/flocalplay-territory.mjs';
 import * as G from './demogoal.mjs';
 import * as S from './demoscience.mjs';
+import * as E from './demoeconomy.mjs';
+import * as X from './demoexplore.mjs';
+import * as D from './demodiplo.mjs';
+import { SIGHT } from '../../permutation-server/web/frontier/map/survey.mjs';
 import * as WP from './demowin.mjs';
 import { judgeTileClaim, keepTileOf, nationVillageIn, provinceDistance, tileUpkeepV1 } from '../../permutation-server/web/frontier/sampleland.mjs';
 import * as TV from './travelers.mjs';
 import * as DC from '../../permutation-server/web/frontier/democamps.mjs';
+import * as PL from '../../permutation-server/web/frontier/fplots.mjs';
 
 const { GENESIS_TS, BELL, LATEST_UNIX, LATEST_SLOT, HOME, CAMP_TILE, HOSTS, PROGRAM, SEASON_ID } = W;
 const { ES, OP, TS, TF, QK, FATE, OUTCOME, NO_BELL, NO_TILE, MILLI } = R;
@@ -158,6 +163,8 @@ const entry = o => ({ id: 0n, faction: 0, unit: 0, tile: 0, state: 0, troops: 0,
 const mirror = o => ({ state: 0, faction: 6, order: 0, tier: 0, gen: 0, garrison: 0, pend0Bell: NO_BELL, pend0Delta: 0, pend1Bell: NO_BELL, pend1Delta: 0, wallsCommitted: 0, wallItem0Bell: NO_BELL, wallItem0Delta: 0, wallItem1Bell: NO_BELL, wallItem1Delta: 0, shieldUntilBell: 0, ...o });
 const FREE_TRANSIT = Object.freeze({ state: 0, unit: 0, faction: 0, originTile: 0, originP: 0, originQ: 0, hostId: 0n, departBell: 0, arriveBell: 0, departTs: 0, depMass: 0, marchStamina: 0, dealtBps: 0, troopsAfter: 0, staminaAfter: 0, readyBellOff: 0, sealRoot: '00'.repeat(32), tip: 0n, flags: 0, destP: 0, destQ: 0 });
 const FREE_QUEUE = Object.freeze({ doneAt: 0, kind: 0, arg: 0, delta: 0 });
+/** A queue item as the Holding record holds it: the sample world's own extras (slice 2's `also`, the lift a building gives its neighbours) stay off the wire — W.encode refuses unknown fields (hotfix-511). */
+const queueItem = ({ doneAt, kind, arg, delta }) => ({ doneAt, kind, arg, delta });
 /** `bell_from` (prog/citizen.rs:728-731): the first bell at or after `t`. */
 const bellFrom = t => Math.floor((Math.max(0, t - GENESIS_TS) + 599) / 600);
 /** The fixture roster's tag of a held site (world.mjs `rosterBytes`): the neighbours are people of the roster. */
@@ -193,7 +200,7 @@ const REFUSED_TEXT = Object.freeze({
 /** (workstream 07) The keyless sample world's fee payer: a 32-byte name made from no key. */
 export const KEYLESS_FEE_PAYER = toBase58(new Uint8Array(32).fill(0x5c));
 
-export function createLive({ viewer, stage = 'holding', territory = false, turn = LIVE.TURN_SECS, delay = LIVE.DELAY, landMs = LIVE.LAND_MS, wall = () => Date.now(), seed = LIVE.SEED, neighbours = true, paused = false, stores = null, opening = false, claims = false , keyless = false, nations = false, landUpkeep = false, landClaim = false, goal = false, camps = false, travelers = false, science = false } = {}) {
+export function createLive({ viewer, stage = 'holding', territory = false, turn = LIVE.TURN_SECS, delay = LIVE.DELAY, landMs = LIVE.LAND_MS, wall = () => Date.now(), seed = LIVE.SEED, neighbours = true, paused = false, stores = null, opening = false, claims = false , keyless = false, nations = false, landUpkeep = false, landClaim = false, goal = false, camps = false, travelers = false, plots = false, science = false, economy = false, exploration = false, diplomacy = false } = {}) {
   // (`landClaim` plays on the land of `landUpkeep`)
   if (landClaim) landUpkeep = true;
   const K = kernel();
@@ -630,7 +637,8 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     return { rules, castles, posted: null, player: null, result: null, wave: -1, log: [], hostSeq: new Map(), waveIds: new Set() };
   }
   // (item ㉑ science, demoscience.mjs: a second win path beside the castles — off unless `science` (the demo turns it on);
-  //  needs the goal. `SCI.reach`: the first judgement that saw a nation know the need's techs)
+  //  needs the goal. `SCI.reach`: the earliest learn bell of a need-th tech and the nations whose need-th tech came then
+  //  — Q-VP436-1 (b))
   const SCI = GOAL && science ? Object.assign(S.createScience(typeof science === 'object' ? { ...S.DEMO_SCIENCE, ...science } : S.DEMO_SCIENCE), { reach: null }) : null;
   /** Research starts with the round (the player's first village): every village's stored science is cut to 0 (the real
    *  Q-RS-3 (b) cut), and an AI nation that favours science gets its extra Libraries (demowin.mjs NATION_PATHS). */
@@ -641,9 +649,18 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       const s = H.stores[R.RES.Science];
       s.value = 0; s.frac = 0;
       const libs = H.npc && H.faction !== GOAL.player && WP.favours(H.faction, 'science') ? WP.NATION_PATHS[H.faction].libraries ?? 0 : 0;
-      if (libs > 0) { H.production[R.RES.Science] += libs * R.BUILDINGS[5].perHour * MILLI; s.rate = H.production[R.RES.Science] - Math.max(0, H.upkeep[R.RES.Science]); }
+      // (`plots`, slice 2 Q-BLD-8: the Libraries stand on the village's best tiles, with the same bonus as the player's)
+      if (libs > 0 && plots) npcGrant(H, npcPlotBuild(H, 5, libs, t));
+      else if (libs > 0) { H.production[R.RES.Science] += libs * R.BUILDINGS[5].perHour * MILLI; s.rate = H.production[R.RES.Science] - Math.max(0, H.upkeep[R.RES.Science]); }
     }
     SCI.log.push({ bell: b, kind: 'start', player: GOAL.player });
+  }
+  /** (slice 2) Add a granted production `{res: milli}` to a settled village, and its stores' rates. */
+  function npcGrant(H, add) {
+    for (const [r, m] of Object.entries(add)) {
+      H.production[r] += m;
+      H.stores[r].rate = H.production[r] - Math.max(0, H.upkeep[r]);
+    }
   }
   const scienceOf = (H, t) => { R.settleHolding(H, Math.floor(t)); return Math.max(0, Math.floor(H.stores[R.RES.Science].value / MILLI)); };
   /** The AI nations that favour science contribute every turn (the npc step; not the player's own nation's village). */
@@ -671,6 +688,544 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     ME.stores[R.RES.Science].value -= r.accepted * MILLI;
     return { ...r, tech, science: science - r.accepted, turn: b };
   }
+
+  // (item ㉑ economy, demoeconomy.mjs: the great work, a third win path — off unless `economy` (the demo turns it on);
+  //  needs the goal. One site a nation, in the province of its flag castle; materials come only by caravan)
+  const ECO = GOAL && economy ? createEcon(typeof economy === 'object' ? { ...E.DEMO_ECONOMY, ...economy } : E.DEMO_ECONOMY) : null;
+  function createEcon(rules) {
+    const sites = [];
+    for (const c of GOAL.castles) {
+      const pv = provinces.get(key(c.p, c.q)), co = TILE_OFFSETS[c.tile];
+      // the site: a free passable tile of the castle's province at least 3 tiles from the castle and more than 3 from any
+      // other nation's village, nearest the province's centre (else the free tile farthest from those villages)
+      const rivals = [...holdings.values()].filter(H => H.faction !== c.nation).map(H => tileHex(H.p, H.q, H.tile));
+      const gap = x => { const h = tileHex(pv.p, pv.q, x); return Math.min(99, ...rivals.map(v => hexDistance(v.q, v.r, h.q, h.r))); };
+      const free = [...Array(61).keys()].filter(x => passable(pv, x) && siteOfTile(pv, x) < 0 && x !== c.tile && !(pv.camp.state === 1 && pv.camp.tile === x)
+        && hexDistance(TILE_OFFSETS[x].q, TILE_OFFSETS[x].r, co.q, co.r) >= 3)
+        .sort((a, b) => (gap(a) > 3 ? 0 : 1) - (gap(b) > 3 ? 0 : 1) || (gap(a) > 3 ? 0 : gap(b) - gap(a)) || hexDistance(TILE_OFFSETS[a].q, TILE_OFFSETS[a].r, 0, 0) - hexDistance(TILE_OFFSETS[b].q, TILE_OFFSETS[b].r, 0, 0) || a - b);
+      if (free.length) sites.push({ nation: c.nation, p: pv.p, q: pv.q, tile: free[0], hex: tileHex(pv.p, pv.q, free[0]) });
+    }
+    const open = TV.passableSet((p, q, t) => { const pv = provinces.get(key(p, q)); return !!pv && passable(pv, t); });
+    return Object.assign(E.createEconomy(rules, sites), { reach: null, open, roads: new Map(), ambushSeq: 0, marched: new Map(), budget: new Map(), opening: null });
+  }
+  /** The standing hosts of the world (not on the march): `[{hex, nation, troops, host}]` — who raids or escorts a caravan. */
+  function econHosts() {
+    const list = [];
+    for (const pv of provinces.values()) for (const e of pv.entries) {
+      if (e.state !== ES.ROSTER || e.troops <= 0) continue;
+      const H = holdingOfHost(BigInt(e.id));
+      if (H && inTransit(H, e.id)) continue;
+      list.push({ hex: tileHex(pv.p, pv.q, e.tile), nation: e.faction, troops: Math.floor(e.troops / MILLI), host: String(e.id) });
+    }
+    return list;
+  }
+  /**
+   * A village's road to its nation's site: the shortest passable path that keeps out of the reach of every OTHER nation's
+   * village and flag castle (their standing guards), else the shortest passable path. Fixed for the game and public — every
+   * caravan of the village walks it, so a host standing on it is a blockade (Q-ECO-3). Cached; null when unreachable.
+   */
+  function econRoad(H) {
+    const id = `${H.p},${H.q},${H.site}`;
+    if (ECO.roads.has(id)) return ECO.roads.get(id);
+    const site = ECO.sites.find(s => s.nation === H.faction), from = tileHex(H.p, H.q, H.tile);
+    let path = null;
+    if (site) {
+      const open = new Set(ECO.open); open.add(`${from.q},${from.r}`);
+      const keep = [...all().filter(X => X.faction !== H.faction).map(X => tileHex(X.p, X.q, X.tile)), ...GOAL.castles.filter(c => c.nation !== H.faction).map(c => tileHex(c.p, c.q, c.tile))];
+      const safe = new Set([...open].filter(k => { const [q, r] = k.split(',').map(Number); return !keep.some(h => hexDistance(h.q, h.r, q, r) <= ECO.rules.reach); }));
+      safe.add(`${from.q},${from.r}`); safe.add(`${site.hex.q},${site.hex.r}`);
+      path = E.pathOn(safe, from, site.hex) ?? E.pathOn(open, from, site.hex);
+    }
+    ECO.roads.set(id, path);
+    return path;
+  }
+  /** The rival hosts standing within reach of a road: `[{hex, nation, troops, host}]` (the blockade). */
+  const econBlock = (H, road, hosts) => !road ? [] : hosts.filter(h => h.nation !== H.faction && h.troops >= ECO.rules.raidMinTroops && road.some(x => hexDistance(h.hex.q, h.hex.r, x.q, x.r) <= ECO.rules.reach));
+  const econStores = (H, t) => { R.settleHolding(H, Math.floor(t)); return E.MATERIALS.map(m => Math.max(0, Math.floor(H.stores[m.res].value / MILLI))); };
+  const econTake = (H, cargo) => E.MATERIALS.forEach((m, i) => { H.stores[m.res].value -= cargo[i] * MILLI; });
+  /** The great works start with the round: an AI nation that favours economy gets its extra Quarries (demowin.mjs NATION_PATHS). */
+  function econStart(b, t) {
+    ECO.start = b;
+    for (const H of all()) {
+      if (!(H.npc && H.faction !== GOAL.player && WP.favours(H.faction, 'economy'))) continue;
+      R.settleHolding(H, Math.floor(t));
+      const k = WP.NATION_PATHS[H.faction].quarries ?? ECO.rules.quarries ?? 0, s = H.stores[R.RES.Stone];
+      // (`plots`, slice 2 Q-BLD-8: the Quarries stand on the village's best tiles, with the same bonus as the player's)
+      if (k > 0 && plots) npcGrant(H, npcPlotBuild(H, 2, k, t));
+      else if (k > 0) { H.production[R.RES.Stone] += k * R.BUILDINGS[2].perHour * MILLI; s.rate = H.production[R.RES.Stone] - Math.max(0, H.upkeep[R.RES.Stone]); }
+      // (its budget for the work: the stock it has now, then `aiShareBps` of every turn's production — econStep;
+      //  recs-lp41-43, owner Q-LP43-1 (a): at most the stock it had when the page's load turn ended (econOpen) — as
+      //  science is cut to 0 here — so a player who reads the nations sheet for N turns gives no rival a head start;
+      //  loop-play43 / paths-balance-2 §E: 11 picker turns brought Fjordal's work 101 → 88 turns after the village)
+      const open = ECO.opening?.get(H.faction);
+      ECO.budget.set(H.faction, econStores(H, t).map((k, i) => (open ? Math.min(k, open[i]) : k)));
+    }
+    ECO.log.push({ bell: b, kind: 'start', player: GOAL.player });
+  }
+  /**
+   * (recs-lp41-43, owner Q-LP43-1 (a)) The economy AIs' stock at the end of the page's load turn (the first npc step after
+   * turn LIVE.TURN, while no village has started the round): what econStart lets them spend at most. A village placed in
+   * the load turn finds no record, so its game is as before.
+   */
+  function econOpen(b, t) {
+    if (!ECO || ECO.start !== null || ECO.opening || b <= LIVE.TURN) return;
+    ECO.opening = new Map(all().filter(H => H.npc && WP.favours(H.faction, 'economy')).map(H => [H.faction, econStores(H, t)]));
+  }
+  /** The npc step: the economy AIs send caravans (or, with their road blocked, march to clear it); once the player's work is `raidFrom` done, a rival ambushes its road. */
+  function econStep(b, t) {
+    if (!ECO || ECO.start === null || GOAL.result) return;
+    const hosts = econHosts();
+    for (const H of all().filter(X => X.npc && X.faction !== GOAL.player && WP.favours(X.faction, 'economy')).sort((a, c) => a.faction - c.faction)) {
+      const path = econRoad(H);
+      if (!path) continue;
+      const block = econBlock(H, path, hosts);
+      if (block.length) {
+        // (a blockade: no caravan walks into it; every `raidEvery` turns a host marches on the strongest blocker)
+        const x = [...block].sort((p, q) => q.troops - p.troops)[0], at = locate(x.hex.q, x.hex.r);
+        econMarch(H, `clear:${H.faction}`, { p: at.p, q: at.q, tile: at.idx }, Math.max(ECO.rules.raidTroops, Math.ceil(x.troops * 1.5)), b, t, 'clear');
+        continue;
+      }
+      const budget = ECO.budget.get(H.faction) ?? E.MATERIALS.map(() => 0);
+      E.MATERIALS.forEach((m, i) => { budget[i] += (H.stores[m.res].rate * 600 * ECO.rules.aiShareBps) / (3_600 * MILLI * 10_000); });
+      ECO.budget.set(H.faction, budget);
+      const stores = econStores(H, t).map((k, i) => Math.min(k, Math.floor(budget[i]))), lack = E.lackOf(ECO, H.faction);
+      const load = E.loadOf(ECO.rules, lack, stores), n = load.reduce((x, y) => x + y, 0), left = lack.reduce((x, y) => x + y, 0);
+      if (!n || (n < ECO.rules.aiMinLoad && n < left)) continue;
+      const r = E.send(ECO, { nation: H.faction, from: { p: H.p, q: H.q, tile: H.tile }, path, stores, bell: b });
+      if (r.ok) { econTake(H, r.cargo); r.cargo.forEach((k, i) => { budget[i] -= k; }); }
+    }
+    if (ME && E.shareOf(ECO, GOAL.player) >= ECO.rules.raidFrom) {
+      const road = econRoad(ME);
+      if (road && road.length >= 3 && !econBlock(ME, road, hosts).length) {
+        const mid = road[Math.floor(road.length / 2)], at = locate(mid.q, mid.r);
+        const d = X => { const h = tileHex(X.p, X.q, X.tile); return hexDistance(h.q, h.r, mid.q, mid.r); };
+        const H = all().filter(X => X.npc && X.faction !== GOAL.player).sort((a, c) => d(a) - d(c) || a.faction - c.faction)[0];
+        if (H) econMarch(H, 'ambush', { p: at.p, q: at.q, tile: at.idx }, ECO.rules.raidTroops, b, t, 'ambush');
+      }
+    }
+  }
+  /** One host of an AI village marched on `dest` (an ambush of the player's road, or clearing a blockade), at most once every `raidEvery` turns per `slot`. */
+  function econMarch(H, slot, dest, troops, b, t, kind) {
+    const last = ECO.marched.get(slot);
+    if (last !== undefined && b - last < ECO.rules.raidEvery) return;
+    if (!provinces.get(key(dest.p, dest.q))) return;
+    ECO.marched.set(slot, b);
+    const pv = provinces.get(key(H.p, H.q)), roster = pv.entries.filter(e => e.state === ES.ROSTER || e.state === ES.MUSTER_PENDING);
+    if (roster.length >= R.PROVINCE_HOST_CAP || roster.filter(e => e.faction === H.faction).length >= R.FACTION_RESIDENT_CAP || !pv.entries.some(e => e.state === ES.FREE) || !H.transit.some(x => !x)) {
+      ECO.log.push({ bell: b, kind, nation: H.faction, dest, ok: false, code: 'Full' }); return;
+    }
+    const id = hostId({ p: H.p, q: H.q, site: H.site, gen: 0, seq: 300 + ECO.ambushSeq++ });
+    const i = put(pv, { id, faction: H.faction, unit: 0, tile: H.tile, state: ES.ROSTER, troops: troops * MILLI, staminaValue: R.STAMINA_CAP, staminaBell: b, dealtBps: R.dealtBps(H.faction, false), readyBell: b, fromBell: b });
+    pv.rosterEpoch++;
+    const r = scriptMarch(H, id, pv, pv.entries[i], dest, b, t);
+    ECO.log.push({ bell: b, kind, nation: H.faction, dest, troops, ok: r.ok, code: r.code ?? null, arrive: r.arrive ?? null });
+  }
+  /** The judgement after the bell's resolve: the caravans walk, are raided (loot to the raider's village) or deliver. */
+  function econJudge(b, t) {
+    const list = econHosts();
+    const r = E.step(ECO, b, E.nearFrom(list));
+    for (const x of r.taken) {
+      const H = x.host ? holdingOfHost(BigInt(x.host)) : null;
+      if (!H) continue;
+      R.settleHolding(H, Math.floor(t));
+      E.MATERIALS.forEach((m, i) => { const s = H.stores[m.res]; s.value = Math.min(Math.max(s.value, s.cap), s.value + E.lootOf(ECO.rules, x.caravan.cargo)[i] * MILLI); });
+      if (ECO.budget.has(H.faction) && H.npc) E.lootOf(ECO.rules, x.caravan.cargo).forEach((k, i) => { ECO.budget.get(H.faction)[i] += k; });
+      // (the log says whether the raider was the player's own host — not an AI village of the player's nation)
+      const rec = ECO.log.findLast(y => y.kind === 'taken' && y.caravan === x.caravan.id);
+      if (rec) rec.mine = H === ME;
+    }
+    const now = E.reachedOf(ECO);
+    if (!ECO.reach && now.length) ECO.reach = { bell: b, nations: now.map(x => x.nation) };
+  }
+  /** The player's caravan (POST /gw/f/sample/caravan `{}`): the village's load to its nation's site. */
+  function econSend(body, t) {
+    const no = code => ({ ok: false, code });
+    if (!ECO) return no('BadData');
+    if (!ME) return no('NoVillage');
+    if (ME.state !== 2) return no('NotFinal');
+    const b = bellOf(t), path = econRoad(ME);
+    R.touchHolding(ME, Math.floor(t));
+    const stores = E.MATERIALS.map(m => Math.max(0, Math.floor(ME.stores[m.res].value / MILLI)));
+    const r = E.send(ECO, { nation: ME.faction, from: { p: ME.p, q: ME.q, tile: ME.tile }, path, stores, bell: b });
+    if (!r.ok) return { ...r, turn: b };
+    econTake(ME, r.cargo);
+    return { ok: true, caravan: r.caravan.id, cargo: r.cargo, arrive: r.caravan.arrive, turn: b };
+  }
+  /** Every nation's road: where a host stands to raid (or guard) it — its middle tile — and how long it is. */
+  const econRoads = (hosts = econHosts(), b = null) => all().filter(H => H.npc ? H.faction !== GOAL.player : H === ME).map(H => { const r = econRoad(H); if (!r || r.length < 3) return null; const m = r[Math.floor(r.length / 2)], l = locate(m.q, m.r); return { nation: H.faction, own: H === ME, mid: { p: l.p, q: l.q, tile: l.idx }, length: r.length, turns: E.walkTurns(ECO.rules, r.length), blocked: econBlock(H, r, hosts).map(h => ({ nation: h.nation, troops: h.troops, ...(() => { const a = locate(h.hex.q, h.hex.r); return { p: a.p, q: a.q, tile: a.idx }; })() })), ...(H === ME && b !== null ? { risk: econRisk(H, r, hosts, b) } : {}) }; }).filter(Boolean);
+  /**
+   * (recs-lp41-43, owner Q-LP41-3 (a): "risky" before a caravan goes — display only, no rule) The rival hosts that can
+   * reach the player's road: an ambush march on its way to it (econMarch 'ambush', with its arrival turn), and the
+   * standing rival hosts of `raidMinTroops` or more within `RISK_TILES` of it that do not block it yet.
+   */
+  const RISK_TILES = 3;
+  function econRisk(H, road, hosts, b) {
+    const out = ECO.log.filter(x => x.kind === 'ambush' && x.ok && Number.isInteger(x.arrive) && x.arrive >= b).map(x => ({ nation: x.nation, troops: x.troops, arrive: x.arrive }));
+    const near = h => road.some(x => hexDistance(h.hex.q, h.hex.r, x.q, x.r) <= RISK_TILES), on = h => road.some(x => hexDistance(h.hex.q, h.hex.r, x.q, x.r) <= ECO.rules.reach);
+    for (const h of hosts) if (h.nation !== H.faction && h.troops >= ECO.rules.raidMinTroops && near(h) && !on(h)) out.push({ nation: h.nation, troops: h.troops, arrive: null });
+    return out;
+  }
+
+  // ------------------------------------------------------------------ (item ㉑ exploration, demoexplore.mjs: the unexplored marker)
+  // (a fourth win path — off unless `exploration` (the demo turns it on); needs the goal. ONE marker, posted with the
+  //  round at the rim, out of every village's sight; a nation's expedition that holds it `holdBells` turns founds it)
+  const EXP = GOAL && exploration ? Object.assign(X.createExploration(typeof exploration === 'object' ? { ...X.DEMO_EXPLORATION, ...exploration } : X.DEMO_EXPLORATION),
+    { hosts: new Map(), sent: new Map(), contested: null, seq: 0, legsOf: new Map() }) : null;
+  /** The marker is posted with the round: the rim's empty provinces' free tiles, judged by demoexplore.mjs chooseMarker. */
+  function exploreStart(b) {
+    const villages = all().map(H => ({ nation: H.faction, hex: tileHex(H.p, H.q, H.tile), sight: SIGHT.village(H.tier ?? 0) }));
+    // (the walk from the player's village to every tile: one search over the passable tiles)
+    EXP.open ??= TV.passableSet((p, q, t) => { const pv = provinces.get(key(p, q)); return !!pv && passable(pv, t); });
+    const home = tileHex(ME.p, ME.q, ME.tile), walk = new Map([[`${home.q},${home.r}`, 0]]), queue = [home];
+    for (let i = 0; i < queue.length; i++) for (const [dq, dr] of DIRECTIONS) {
+      const n = { q: queue[i].q + dq, r: queue[i].r + dr }, k = `${n.q},${n.r}`;
+      if (EXP.open.has(k) && !walk.has(k)) { walk.set(k, walk.get(`${queue[i].q},${queue[i].r}`) + 1); queue.push(n); }
+    }
+    // (nor beside a caravan road: a host holding the marker there would be a blockade every caravan nation clears)
+    const roads = ECO ? all().filter(H => H.npc || H === ME).flatMap(H => econRoad(H) ?? []) : [];
+    const candidates = [];
+    for (const { p, q } of ringProvinces(EXP.rules.ring)) {
+      const pv = provinces.get(key(p, q));
+      if (!pv || all().some(H => H.p === p && H.q === q) || castleTiles.has(key(p, q))) continue;
+      for (let x = 0; x < 61; x++) {
+        if (!passable(pv, x) || siteOfTile(pv, x) >= 0 || (pv.camp.state === 1 && pv.camp.tile === x)) continue;
+        const hex = tileHex(p, q, x);
+        if (roads.some(h => hexDistance(h.q, h.r, hex.q, hex.r) <= 2)) continue;
+        candidates.push({ p, q, tile: x, hex, centre: hexDistance(TILE_OFFSETS[x].q, TILE_OFFSETS[x].r, 0, 0), walk: walk.get(`${hex.q},${hex.r}`) ?? null });
+      }
+    }
+    // (the first the kernel routes one march to from the village: a march is at most MAX_PATH_STEPS)
+    const m = X.rankMarkers(candidates, villages, EXP.rules).find(c => { const plan = K.call('plan_path', { start: home, dest: c.hex, unit: 0, blocked: [], seeds: RINGS }); return plan.ok && plan.value && plan.value.dirs.length <= R.MAX_PATH_STEPS; }) ?? null;
+    EXP.marker = m ? { p: m.p, q: m.q, tile: m.tile, hex: m.hex } : null;
+    EXP.start = b;
+    EXP.log.push({ bell: b, kind: 'posted', marker: EXP.marker, spread: m?.spread ?? null, distances: m?.distances ?? null });
+  }
+  /** Where a nation's expedition keeps out of the way: near another nation's village or flag castle (3 tiles), beside its caravan road. */
+  function exploreAvoid(faction) {
+    if (faction === null) return () => false;
+    const near = [...all().filter(H => H.faction !== faction).map(H => tileHex(H.p, H.q, H.tile)), ...GOAL.castles.filter(c => c.nation !== faction).map(c => tileHex(c.p, c.q, c.tile))];
+    const roads = !ECO ? [] : all().filter(H => H.faction !== faction && (H.npc || H === ME)).flatMap(H => econRoad(H) ?? []);
+    return h => near.some(v => hexDistance(v.q, v.r, h.q, h.r) <= 3) || roads.some(x => hexDistance(x.q, x.r, h.q, h.r) <= ECO.rules.reach);
+  }
+  /** The hexes of the shortest passable walk from a tile to the marker (both ends included) that keeps out of the way, else the shortest; or null. */
+  function explorePath(from, faction = null) {
+    if (!EXP.marker) return null;
+    // (a walk over the passable tiles, as the caravans' roads: the kernel's plan_path is one march's, at most 32 steps)
+    EXP.open ??= TV.passableSet((p, q, t) => { const pv = provinces.get(key(p, q)); return !!pv && passable(pv, t); });
+    const open = new Set(EXP.open); open.add(`${from.q},${from.r}`);
+    const avoid = exploreAvoid(faction), m = EXP.marker.hex;
+    const safe = new Set([...open].filter(k => { const [q, r] = k.split(',').map(Number); return !avoid({ q, r }); }));
+    safe.add(`${from.q},${from.r}`); safe.add(`${m.q},${m.r}`);
+    return E.pathOn(safe, from, m) ?? E.pathOn(open, from, m);
+  }
+  /** A tile a march from `from` may end on toward the marker: the marker within reach, else a free tile up to `steps` along (a staging tile). */
+  function exploreLeg(from, steps = R.MAX_PATH_STEPS - 4, faction = null) {
+    if (!EXP.marker) return null;
+    // (the marker itself when one march reaches it)
+    const direct = K.call('plan_path', { start: from, dest: EXP.marker.hex, unit: 0, blocked: [], seeds: RINGS });
+    if (direct.ok && direct.value && direct.value.dirs.length <= Math.min(steps + 4, R.MAX_PATH_STEPS)) return { p: EXP.marker.p, q: EXP.marker.q, tile: EXP.marker.tile, last: true, steps: direct.value.dirs.length, total: direct.value.dirs.length };
+    const path = explorePath(from, faction);
+    if (!path) return null;
+    const inWay = exploreAvoid(faction), top = Math.min(path.length - 1, steps);
+    // (a staging tile out of the way and at least 9 steps along, else the farthest tile a march may end on)
+    for (const strict of [true, false]) for (let k = top; k > (strict ? Math.min(8, Math.floor(top / 2)) : 0); k--) {
+      const h = path[k], at = locate(h.q, h.r), pv = provinces.get(key(at.p, at.q));
+      if (!pv || !passable(pv, at.idx)) continue;
+      if (k < path.length - 1 && (siteOfTile(pv, at.idx) >= 0 || (pv.camp.state === 1 && pv.camp.tile === at.idx) || (strict && inWay(h)))) continue;
+      // (a leg is one march: the kernel's own route to it must be within MAX_PATH_STEPS, as scriptMarch and the page check)
+      const plan = K.call('plan_path', { start: from, dest: h, unit: 0, blocked: [], seeds: RINGS });
+      if (!plan.ok || !plan.value || plan.value.dirs.length > R.MAX_PATH_STEPS) continue;
+      return { p: at.p, q: at.q, tile: at.idx, last: k === path.length - 1, steps: k, total: path.length - 1 };
+    }
+    return null;
+  }
+  /** The staging tiles from the player's village to the marker (the card's "march here" buttons): one a march. */
+  function exploreLegs() {
+    if (!ME || !EXP.marker) return [];
+    const id = `${ME.p},${ME.q},${ME.tile}`;
+    if (EXP.legsOf.has(id)) return EXP.legsOf.get(id);
+    const out = [];
+    let from = tileHex(ME.p, ME.q, ME.tile);
+    for (let i = 0; i < 4; i++) {
+      const l = exploreLeg(from, R.MAX_PATH_STEPS - 4, ME.faction);
+      if (!l) break;
+      out.push(l);
+      if (l.last) break;
+      from = tileHex(l.p, l.q, l.tile);
+    }
+    EXP.legsOf.set(id, out);
+    return out;
+  }
+  /** The standing hosts on the marker tile `[{nation, troops}]` (a march's host is on no tile). */
+  const exploreStanding = () => { const m = EXP.marker; return !m ? [] : econHosts().filter(h => h.hex.q === m.hex.q && h.hex.r === m.hex.r); };
+  function exploreJudge(b) {
+    X.judge(EXP, b, exploreStanding());
+  }
+  /** A new host of an AI village sent toward the marker (an expedition, or a contest of a rival's claim); it walks its legs in exploreStep. */
+  function exploreSend(H, troops, b, t, kind) {
+    const pv = provinces.get(key(H.p, H.q)), roster = pv.entries.filter(e => e.state === ES.ROSTER || e.state === ES.MUSTER_PENDING);
+    if (roster.length >= R.PROVINCE_HOST_CAP || roster.filter(e => e.faction === H.faction).length >= R.FACTION_RESIDENT_CAP || !pv.entries.some(e => e.state === ES.FREE) || !H.transit.some(x => !x)) {
+      EXP.log.push({ bell: b, kind, nation: H.faction, ok: false, code: 'Full' }); return null;
+    }
+    const id = hostId({ p: H.p, q: H.q, site: H.site, gen: 0, seq: 600 + EXP.seq++ });
+    put(pv, { id, faction: H.faction, unit: 0, tile: H.tile, state: ES.ROSTER, troops: troops * MILLI, staminaValue: R.STAMINA_CAP, staminaBell: b, dealtBps: R.dealtBps(H.faction, false), readyBell: b, fromBell: b });
+    pv.rosterEpoch++;
+    EXP.hosts.set(String(id), { H, kind, troops, bell: b });
+    EXP.log.push({ bell: b, kind, nation: H.faction, troops, ok: true });
+    return String(id);
+  }
+  /** The npc step: AI expeditions set out, walk their legs, and contest a rival's claim. */
+  function exploreStep(b, t) {
+    if (!EXP || EXP.start === null || !EXP.marker || GOAL.result) return;
+    const g = b - EXP.start;
+    // the expeditions under way: a host standing anywhere but on the marker walks its next leg (stamina allowing)
+    for (const [id, x] of [...EXP.hosts]) {
+      const at = [...provinces.values()].find(pv => entryOf(pv, BigInt(id))), e = at && entryOf(at, BigInt(id));
+      if (!e || e.state !== ES.ROSTER) { if (!e) EXP.hosts.delete(id); continue; }
+      if (inTransit(x.H, e.id)) continue;
+      const here = tileHex(at.p, at.q, e.tile);
+      if (here.q === EXP.marker.hex.q && here.r === EXP.marker.hex.r) continue;
+      if (R.staminaAt(e.staminaValue, e.staminaBell, b) < R.DEPART_STAMINA || b < e.readyBell) continue;
+      // (the kernel's own route may be longer than the walk: a shorter leg when a march of this one is refused)
+      for (const steps of [R.MAX_PATH_STEPS - 4, 22, 16, 10]) {
+        const leg = exploreLeg(here, steps, x.H.faction);
+        if (!leg || scriptMarch(x.H, BigInt(id), at, e, { p: leg.p, q: leg.q, tile: leg.tile }, b, t).ok) break;
+      }
+    }
+    const alive = n => [...EXP.hosts.values()].some(x => x.H.faction === n);
+    // the AI nations that favour exploration send an expedition from `aiFromBells`, again every `aiEvery` while they have none
+    for (const H of all().filter(Y => Y.npc && Y.faction !== GOAL.player && WP.favours(Y.faction, 'exploration')).sort((a, c) => a.faction - c.faction)) {
+      if (g < EXP.rules.aiFromBells || EXP.holder === H.faction || alive(H.faction)) continue;
+      const last = EXP.sent.get(H.faction);
+      if (last !== undefined && b - last < EXP.rules.aiEvery) continue;
+      EXP.sent.set(H.faction, b);
+      exploreSend(H, EXP.rules.aiTroops, b, t, 'expedition');
+    }
+    // the player's claim is contested (as only the player's caravan road is ambushed — Q-ECO-6): an AI nation that
+    // favours exploration (else the AI village nearest the marker) marches on it
+    if (EXP.holder === GOAL.player && X.heldOf(EXP, b) >= EXP.rules.contestFrom && (EXP.contested === null || b - EXP.contested >= EXP.rules.contestEvery)) {
+      const m = EXP.marker.hex, d = Y => { const h = tileHex(Y.p, Y.q, Y.tile); return hexDistance(h.q, h.r, m.q, m.r); };
+      const ais = all().filter(Y => Y.npc && Y.faction !== GOAL.player);
+      const by = ais.filter(Y => WP.favours(Y.faction, 'exploration')).sort((a, c) => d(a) - d(c) || a.faction - c.faction)[0] ?? [...ais].sort((a, c) => d(a) - d(c) || a.faction - c.faction)[0];
+      if (by) {
+        EXP.contested = b;
+        const troops = Math.round((G.waveTroops(nextWaveNo(b), GOAL.rules) * EXP.rules.contestBps) / 10_000);
+        exploreSend(by, Math.max(EXP.rules.minTroops, troops), b, t, 'contest');
+      }
+    }
+  }
+  /**
+   * (recs-lp41-43, owner Q-LP43-2 (a): warn before a rival host reaches the marker — display only, no rule) The rival
+   * hosts sent toward the marker (expeditions and contests, exploreSend) that are not on it yet: nation, troops, whether
+   * it is on the march now (`moving`; a new host stands at its village until its first march), and the turn its march
+   * arrives when the march under way ends on the marker (null between legs); and the player's own troops
+   * standing on the marker (`guard`).
+   */
+  function exploreThreat(b) {
+    const m = EXP.marker?.hex, inbound = [];
+    let guard = 0;
+    if (!m) return { inbound, guard };
+    for (const pv of provinces.values()) for (const e of pv.entries) {
+      if (e.state !== ES.ROSTER || e.troops <= 0 || e.faction !== GOAL.player) continue;
+      const h = tileHex(pv.p, pv.q, e.tile);
+      if (h.q === m.q && h.r === m.r && !(ME && inTransit(ME, e.id))) guard += Math.floor(e.troops / MILLI);
+    }
+    for (const [id, x] of EXP.hosts) {
+      if (x.H.faction === GOAL.player) continue;
+      const at = [...provinces.values()].find(pv => entryOf(pv, BigInt(id))), e = at && entryOf(at, BigInt(id));
+      if (!e || e.troops <= 0) continue;
+      const here = tileHex(at.p, at.q, e.tile), moving = inTransit(x.H, e.id);
+      if (!moving && here.q === m.q && here.r === m.r) continue;
+      const plan = moving ? [...x.H.plans].reverse().find(p => String(p.host) === String(id) && p.arrive >= b) : null;
+      inbound.push({ nation: x.H.faction, troops: Math.floor(e.troops / MILLI), kind: x.kind, moving, arrive: plan && (d => d.destP === EXP.marker.p && d.destQ === EXP.marker.q && d.destTile === EXP.marker.tile)(unpack(plan.plain)) ? plan.arrive : null, host: id });
+    }
+    return { inbound, guard };
+  }
+  // ------------------------------------------------------------------ (item ㉑ diplomacy, demodiplo.mjs: the world council)
+  // (a fifth win path — off unless `diplomacy` (the demo turns it on); needs the goal. The AI nations post requests,
+  //  aid caravans fill them, mediators end real wars; a council every few turns elects; chosen twice in a row wins)
+  const DIP = GOAL && diplomacy ? Object.assign(D.createDiplomacy(typeof diplomacy === 'object' ? { ...D.DEMO_DIPLOMACY, ...diplomacy } : D.DEMO_DIPLOMACY),
+    { roads: new Map(), budget: new Map(), aided: new Map(), holders: null }) : null;
+  /** The AI villages, one a nation (not the player's nation's): who posts requests, who receives aid. */
+  const diploVillages = () => all().filter(H => H.npc && H.faction !== GOAL.player).sort((a, c) => a.faction - c.faction);
+  const diploVillageOf = n => (n === GOAL.player ? ME : diploVillages().find(H => H.faction === n)) ?? null;
+  const diploStores = (H, t) => { R.settleHolding(H, Math.floor(t)); return D.MATERIALS.map(m => Math.max(0, Math.floor(H.stores[m.res].value / MILLI))); };
+  /** The council starts with the round; the AI nations that aid get their budget (the stock they have now). */
+  function diploStart(b, t) {
+    DIP.start = b;
+    for (const H of diploVillages()) DIP.budget.set(H.faction, diploStores(H, t).map(k => Math.floor(k / 2)));
+    DIP.holders = castlesNow().map(c => c.holder);
+    DIP.log.push({ bell: b, kind: 'start', player: GOAL.player });
+  }
+  /** An aid road: the shortest passable path from one village to another's (cached; null when unreachable). */
+  function diploRoad(from, to) {
+    if (!from || !to) return null;
+    const id = `${from.p},${from.q},${from.site}>${to.p},${to.q},${to.site}`;
+    if (DIP.roads.has(id)) return DIP.roads.get(id);
+    DIP.open ??= TV.passableSet((p, q, t) => { const pv = provinces.get(key(p, q)); return !!pv && passable(pv, t); });
+    const a = tileHex(from.p, from.q, from.tile), z = tileHex(to.p, to.q, to.tile), open = new Set(DIP.open);
+    open.add(`${a.q},${a.r}`); open.add(`${z.q},${z.r}`);
+    const path = E.pathOn(open, a, z);
+    DIP.roads.set(id, path);
+    return path;
+  }
+  /** The clash's losses, nation to nation (after a resolve): on each tile, a nation's loss goes to the other nations engaged there, by their strength. */
+  function diploClash(b, residents, arrivals, fighters) {
+    const of = (f, arrival) => fighters.find(x => x.arrival === arrival && same(x.id, f.id));
+    const list = [...residents.map(f => [f, of(f, false)]), ...arrivals.map(f => [f, of(f, true)])].filter(([f, fr]) => fr && fr.engaged && f.faction < D.NATIONS)
+      .map(([f, fr]) => ({ tile: f.tile, nation: f.faction, before: f.troops / MILLI, lost: Math.max(0, (f.troops - (fr.fate.kind === 'Destroyed' ? 0 : fr.troops)) / MILLI) }));
+    for (const tile of new Set(list.map(x => x.tile))) {
+      const here = list.filter(x => x.tile === tile), by = new Map();
+      for (const x of here) { const y = by.get(x.nation) ?? { before: 0, lost: 0 }; y.before += x.before; y.lost += x.lost; by.set(x.nation, y); }
+      for (const [v, y] of by) {
+        const foes = [...by].filter(([n]) => n !== v), all = foes.reduce((a, [, z]) => a + z.before, 0);
+        if (!y.lost || !all) continue;
+        for (const [n, z] of foes) D.recordLoss(DIP, b, n, v, (y.lost * z.before) / all);
+      }
+    }
+  }
+  /** The AI's choice of a request to aid: the open request of another nation that likes the sender least (it courts the
+   *  votes it lacks), then the oldest. The castle leader CONTESTS: only the requests of nations that would vote for the player now. */
+  function diploPick(n, b) {
+    const contest = n === G.leaderOf(GOAL.player) && !WP.favours(n, 'diplomacy');
+    return DIP.requests.filter(r => r.state === 'open' && r.nation !== n && r.nation !== GOAL.player && D.lackOf(DIP, r) > 0 && (!contest || diploVoteOf(r.nation, b) === GOAL.player))
+      .sort((a, c) => D.opinionOf(DIP, a.nation, n, b) - D.opinionOf(DIP, c.nation, n, b) || a.id - c.id)[0] ?? null;
+  }
+  /** An AI nation's aid caravan from its budget (the budget grows `aiShareBps` of its production a turn). */
+  function diploAiAid(H, b, t) {
+    const r = diploPick(H.faction, b);
+    if (!r) return;
+    const stores = diploStores(H, t), budget = DIP.budget.get(H.faction) ?? D.MATERIALS.map(() => 0);
+    const r2 = D.sendAid(DIP, { from: H.faction, request: r.id, path: diploRoad(H, diploVillageOf(r.nation)), stores: stores.map((k, i) => Math.min(k, Math.floor(budget[i]))), bell: b });
+    if (r2.ok) { H.stores[D.MATERIALS[r2.mat].res].value -= r2.units * MILLI; budget[r2.mat] -= r2.units; }
+  }
+  /** The npc step: requests are posted; the nation that favours diplomacy aids every `aiAidEvery` turns, the castle leader every `rivalAidEvery`. */
+  function diploStep(b, t) {
+    if (!DIP || DIP.start === null || GOAL.result) return;
+    D.postRequests(DIP, b, diploVillages().map(H => H.faction));
+    const leader = G.leaderOf(GOAL.player);
+    for (const H of diploVillages()) {
+      const budget = DIP.budget.get(H.faction) ?? D.MATERIALS.map(() => 0);
+      D.MATERIALS.forEach((m, i) => { budget[i] += (Math.max(0, H.stores[m.res].rate) * 600 * DIP.rules.aiShareBps) / (3_600 * MILLI * 10_000); });
+      DIP.budget.set(H.faction, budget);
+      const every = WP.favours(H.faction, 'diplomacy') ? DIP.rules.aiAidEvery : H.faction === leader ? DIP.rules.rivalAidEvery : null;
+      if (every === null || (b - DIP.start) % every !== every - 1 || (every === DIP.rules.aiAidEvery && b - DIP.start < DIP.rules.aiFromBells)) continue;
+      diploAiAid(H, b, t);
+    }
+  }
+  /** Whether an AI nation takes a mediation of its war with `foe` (design §4 D): unless it favours territory and is winning that war. */
+  function diploAccepts(n, foe, b) {
+    if (n === GOAL.player || !WP.favours(n, 'territory')) return true;
+    const w = D.warsOf(DIP, b).find(x => (x.a === n && x.b === foe) || (x.b === n && x.a === foe));
+    return !w || (w.a === n ? w.lostA : w.lostB) >= (w.a === n ? w.lostB : w.lostA);
+  }
+  /** An AI nation's vote now: from its opinions; the castle leader (the player's rival) never names the player (Q-VDIP-1 b, `rivalShunsPlayer`). */
+  const diploVoteOf = (n, b) => D.aiVoteOf(DIP, n, b, { shun: DIP.rules.rivalShunsPlayer && n === G.leaderOf(GOAL.player) ? GOAL.player : null });
+  /** Every nation's vote if the council met now (the AI's from its opinions; the player's from its pledge). */
+  function diploVotes(b) {
+    const out = {};
+    for (let n = 0; n < D.NATIONS; n++) out[n] = n === GOAL.player ? (DIP.pledges.get(n)?.vote ?? null) : diploVoteOf(n, b);
+    return out;
+  }
+  /** What the AI nations spend at a session: the one that favours diplomacy buys votes for itself once it has one; the castle leader counters whoever is nearest to being elected. */
+  function diploSpend(b, votes) {
+    const spend = {};
+    const p = DIP.pledges.get(GOAL.player);
+    if (p && (p.buy || Object.keys(p.counter).length)) spend[GOAL.player] = { buy: p.buy, counter: { ...p.counter } };
+    const { base } = D.tally(DIP, votes);
+    Object.assign(spend, diploBuys(base));
+    const c = diploCounter(base, spend);
+    if (c) spend[c.by] = { buy: 0, counter: { [c.against]: c.k } };
+    return spend;
+  }
+  /** The votes the AI nations that favour diplomacy buy for themselves (once one votes for them), as the votes stand (`base`). */
+  function diploBuys(base) {
+    const out = {};
+    for (const H of diploVillages()) {
+      const n = H.faction;
+      if (WP.favours(n, 'diplomacy') && base[n] >= 1 && diploCan(n)) out[n] = { buy: diploCan(n), counter: {} };
+    }
+    return out;
+  }
+  /** The votes nation n's favour pays for at one council: at most `maxSpend`, `favourPerVote` each (demodiplo.mjs session's check). */
+  const diploCan = n => Math.min(DIP.rules.maxSpend, Math.floor(DIP.favour[n] / DIP.rules.favourPerVote));
+  /**
+   * The castle leader's counter-votes as the votes stand (`base`: D.tally's; `spend`: what the AI nations that favour
+   * diplomacy buy for themselves, diploSpend's loop) → `{by, against, k}` or null. diploSpend spends exactly this at a
+   * council; (fix-lp62, owner Q-LP62-1 (b)) the page's race line says it "now" — "3 votes (3 needed; Cinder can vote 2 against)".
+   */
+  function diploCounter(base, spend) {
+    const R0 = DIP.rules, leader = G.leaderOf(GOAL.player);
+    if (leader === GOAL.player || !diploCan(leader) || spend[leader]) return null;
+    // (the threat: the nation chosen last time, else the one with the most votes now, if it is near the need)
+    const streak = DIP.streak && DIP.streak.nation !== leader ? DIP.streak.nation : null;
+    const top = base.map((k, n) => ({ k, n })).filter(x => x.n !== leader && x.k >= R0.needVotes - 1).sort((a, c) => c.k - a.k || a.n - c.n)[0]?.n ?? null;
+    const threat = streak ?? top;
+    return threat === null ? null : { by: leader, against: threat, k: diploCan(leader) };
+  }
+  /** (fix-lp62) diploCounter for the votes `votes`, the AI nations' buys as diploSpend makes them (the player's pledge never stops the leader: it is never the player). */
+  function diploCounterNow(votes) {
+    const { base } = D.tally(DIP, votes);
+    return diploCounter(base, diploBuys(base));
+  }
+  /** After the bell's resolve: castles taken (opinion), aid delivered (into the recipient's village), truces settled, the council's session. */
+  function diploJudge(b, t) {
+    const now = castlesNow().map(c => c.holder);
+    (DIP.holders ?? now).forEach((h, i) => { const x = now[i]; if (x !== h && D.NATIONS > x && D.NATIONS > h) D.recordCastle(DIP, b, x, h); });
+    DIP.holders = now;
+    for (const { caravan: c } of D.deliver(DIP, b)) {
+      const H = diploVillageOf(c.to);
+      if (!H) continue;
+      R.settleHolding(H, Math.floor(t));
+      const s = H.stores[D.MATERIALS[c.mat].res];
+      s.value = Math.min(Math.max(s.value, s.cap), s.value + c.units * MILLI);
+    }
+    D.settleTruces(DIP, b);
+    if (D.isSession(DIP, b) && !DIP.reach) { D.recheckFavour(DIP, b); const votes = diploVotes(b); D.session(DIP, b, votes, diploSpend(b, votes)); }
+  }
+  /** The player's aid (POST /gw/f/sample/aid `{request}`): the village's load of the requested material to the requesting nation's village. */
+  // (Q-TG34-1 (a), owner 12-04: once ANY result is in — the council's or another path's — the three council routes answer
+  //  `Done`, as after an election (demodiplo.mjs st.reach). Before, a pledge and an aid were taken after a castle win and
+  //  the caravan never arrived: the world stops judging the council with the result. Nothing leaves the village.)
+  const diploOver = t => (GOAL?.result ? { ok: false, code: 'Done', turn: bellOf(t) } : null);
+  function diploAid(body, t) {
+    const over = diploOver(t); if (over) return over;
+    if (!ME) return { ok: false, code: 'NoVillage' };
+    if (ME.state !== 2) return { ok: false, code: 'NotFinal' };
+    const b = bellOf(t), r = DIP.requests.find(x => x.id === body?.request);
+    R.touchHolding(ME, Math.floor(t));
+    const stores = D.MATERIALS.map(m => Math.max(0, Math.floor(ME.stores[m.res].value / MILLI)));
+    const x = D.sendAid(DIP, { from: ME.faction, request: body?.request, path: r ? diploRoad(ME, diploVillageOf(r.nation)) : null, stores, bell: b });
+    if (!x.ok) return { ...x, turn: b };
+    ME.stores[D.MATERIALS[x.mat].res].value -= x.units * MILLI;
+    return { ok: true, caravan: x.caravan.id, to: x.caravan.to, mat: x.mat, units: x.units, arrive: x.caravan.arrive, turn: b };
+  }
+  /** The player's mediation (POST /gw/f/sample/mediate `{a, b}`). */
+  function diploMediate(body, t) {
+    const over = diploOver(t); if (over) return over;
+    if (!ME) return { ok: false, code: 'NoVillage' };
+    const b = bellOf(t), a = body?.a, c = body?.b;
+    const r = D.mediate(DIP, { by: ME.faction, a, b: c, bell: b, accepts: n => diploAccepts(n, n === a ? c : a, b) });
+    return r.ok ? { ok: true, a: r.truce.a, b: r.truce.b, end: r.truce.end, turn: b } : { ...r, turn: b };
+  }
+  /** The player's council pledge (POST /gw/f/sample/council `{vote?, buy?, counter?}`): kept for the next session. */
+  function diploPledge(body, t) {
+    const over = diploOver(t); if (over) return over;
+    if (!ME) return { ok: false, code: 'NoVillage' };
+    const b = bellOf(t), r = D.pledge(DIP, ME.faction, { vote: body?.vote, buy: body?.buy, counter: body?.counter });
+    return r.ok ? { ...r, next: D.nextSession(DIP, b), turn: b } : { ...r, turn: b };
+  }
+  /** The card's diplomacy record: the pure record, the AI nations' leanings now, the player's aid roads (turns a request). */
+  function diploRecord(b) {
+    const votes = DIP.start === null ? {} : diploVotes(b);
+    const rec = D.recordOf(DIP, GOAL.player, b, { votes, acceptsOf: (n, foe) => diploAccepts(n, foe, b) });
+    // (fix-lp62, owner Q-LP62-1 (b)) the castle leader's counter-votes if the council met now (diploCounter: what diploSpend spends)
+    rec.counter = DIP.start === null || DIP.reach ? null : diploCounterNow(votes);
+    rec.village = ME ? D.MATERIALS.map(m => Math.max(0, Math.floor(R.accrualAt(ME.stores[m.res], Math.floor(now())) / MILLI))) : null;
+    if (ME) for (const r of rec.requests) { const p = diploRoad(ME, diploVillageOf(r.nation)); r.turns = p ? D.walkTurns(DIP.rules, p.length) : null; }
+    for (const c of rec.caravans) { const l = locate(c.at.q, c.at.r); c.at = { p: l.p, q: l.q, tile: l.idx }; }
+    return rec;
+  }
   /** The castles as the judge reads them now: `[{nation, p, q, tile, holder, since}]`. */
   const castlesNow = () => GOAL.castles.map(c => { const fs = territoryFor(provinces.get(key(c.p, c.q))); return { ...c, holder: fs.owners[c.tile], since: fs.since[c.tile] ?? 0 }; });
   const goalProgress = b => G.progressOf({ castles: castlesNow(), bell: b, postedBell: GOAL.posted ?? b, rules: GOAL.rules });
@@ -683,30 +1238,57 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     if (terr) found.push({ path: 'territory', ...terr });
     if (SCI && SCI.start !== null) {
       S.settle(SCI, b);
-      const now = S.reachedOf(SCI);
-      if (!SCI.reach && now.length) SCI.reach = { bell: b, nations: now.map(x => x.nation) };
+      // (Q-VP436-1 (b), owner 12-04: the judge compares learn bells — only the nations whose need-th tech came at the
+      //  earliest bell win; a learn later than the judged bell b (a pledge or settle of the next turn, landed before this
+      //  judgement ran) is not counted here: its own bell's judgement counts it. A true same bell ties, as the castles do.)
+      const now = S.reachedOf(SCI).filter(x => x.at <= b), first = now.length ? Math.min(...now.map(x => x.at)) : null;
+      if (!SCI.reach && now.length) SCI.reach = { bell: first, nations: now.filter(x => x.at === first).map(x => x.nation) };
       if (SCI.reach) found.push({ path: 'science', ...SCI.reach });
+    }
+    if (ECO && ECO.start !== null) {
+      econJudge(b, t);
+      if (ECO.reach) found.push({ path: 'economy', ...ECO.reach });
+    }
+    if (EXP && EXP.start !== null) {
+      exploreJudge(b);
+      if (EXP.reach) found.push({ path: 'exploration', ...EXP.reach });
+    }
+    if (DIP && DIP.start !== null) {
+      diploJudge(b, t);
+      if (DIP.reach) found.push({ path: 'diplomacy', ...DIP.reach });
     }
     const r = WP.resultOf(WP.firstWin(found), GOAL.player);
     if (r) { GOAL.result = { ...r, judgedBell: b, judgedAt: Math.floor(t) }; GOAL.log.push({ bell: b, kind: 'result', ...r }); }
   }
   /** The AI nations' wave at bell b (the npc step): one new host a nation, marched on the target demogoal.mjs picks. */
+  // (Q-RI21-1 (d): a nation in `rules.waveDelay` marches on its own schedule, `waveDelay[n]` turns later: the undelayed
+  //  pass skips it, and its own pass marches it alone — as the leader, or when it is that wave's acting nation. GOAL.wave
+  //  stays the undelayed schedule's; the card's "next wave" is the leader's own (Q-RB-1 (b): cardWaveBell))
   function goalWave(b, t) {
     if (!GOAL || GOAL.posted === null || GOAL.result) return;
-    const k = G.waveAt(b - GOAL.posted, GOAL.rules);
+    const WD = GOAL.rules.waveDelay ?? {};
+    goalWaveOf(b, t, 0, null, WD);
+    for (const [n, d] of Object.entries(WD)) if (d) goalWaveOf(b, t, d, Number(n), WD);
+  }
+  function goalWaveOf(b, t, shift, only, WD) {
+    const k = G.waveAt(b - GOAL.posted - shift, GOAL.rules);
     if (k === null) return;
-    GOAL.wave = k;
+    if (only === null) GOAL.wave = k;
     const castles = castlesNow(), progress = goalProgress(b), base = G.waveTroops(k, GOAL.rules);
     // who marches: the leader every wave, and `waveActing` of the other AI nations, taking turns (demogoal.mjs waveTarget)
     const leader = G.leaderOf(GOAL.player), ais = all().filter(H => H.npc && H.faction !== GOAL.player).sort((a, c) => a.faction - c.faction);
     const others = ais.filter(H => H.faction !== leader), acting = others.length ? Array.from({ length: Math.min(GOAL.rules.waveActing, others.length) }, (_, i) => others[(k * GOAL.rules.waveActing + i) % others.length]) : [];
     for (const H of ais.filter(X => X.faction === leader || acting.includes(X))) {
+      if (only !== null ? H.faction !== only : WD[H.faction]) continue;
       const troops = H.faction === leader ? Math.min(GOAL.rules.waveCap, Math.round(base * (10_000 + GOAL.rules.leaderBonusBps) / 10_000)) : base;
       const home = tileHex(H.p, H.q, H.tile), dist = c => { const h = tileHex(c.p, c.q, c.tile); return hexDistance(h.q, h.r, home.q, home.r); };
       const strength = c => provinces.get(key(c.p, c.q)).entries.filter(e => e.state === ES.ROSTER && e.tile === c.tile && e.faction === H.faction).reduce((x, e) => x + e.troops, 0);
       const target = G.waveTarget({ castles, progress, n: H.faction, player: GOAL.player, leader, dist, strength, wave: k, rules: GOAL.rules });
-      const dests = target.castles.map(c => ({ p: c.p, q: c.q, tile: c.tile }));
+      // (item ㉑ diplomacy: a truce a mediator made holds — a wave passes over the castles the truce partner holds)
+      const truce = c => !!DIP && c.holder !== null && c.holder !== 255 && D.truceOn(DIP, H.faction, c.holder, b);
+      const dests = target.castles.filter(c => !truce(c)).map(c => ({ p: c.p, q: c.q, tile: c.tile }));
       if (target.kind === 'raid') { const x = raidTile(home); if (x) dests.push(x); }
+      if (!dests.length && target.castles.some(truce)) { GOAL.log.push({ bell: b, kind: 'wave', nation: H.faction, wave: k, target: target.kind, ok: false, code: 'Truce' }); continue; }
       if (!dests.length) { GOAL.log.push({ bell: b, kind: 'wave', nation: H.faction, wave: k, target: target.kind, ok: false, code: 'NoTarget' }); continue; }
       const pv = provinces.get(key(H.p, H.q)), roster = pv.entries.filter(e => e.state === ES.ROSTER || e.state === ES.MUSTER_PENDING);
       // a wave host left at home (no destination reached) is the next wave's: it is brought up to the wave's troops and
@@ -748,17 +1330,58 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   function goalRecord() {
     const t = now(), b = bellOf(t);
     const castles = castlesNow().map(c => ({ nation: c.nation, p: c.p, q: c.q, tile: c.tile, holder: c.holder === 255 ? null : c.holder, since: c.since }));
-    return { v: 1, kind: 'demo-goal', rules: { ...GOAL.rules }, need: G.needOf(castles.length, GOAL.rules, G.mostOwn(castles)), turn: b, turnSecs, posted: GOAL.posted, player: GOAL.player,
-      castles, progress: GOAL.posted === null ? [] : goalProgress(b).map(x => ({ nation: x.nation, held: x.held, own: x.own, captured: x.captured, capturedLong: x.capturedLong, reachAt: x.reachAt, castles: x.castles })),
-      wave: GOAL.wave, nextWave: GOAL.posted === null || GOAL.result ? null : nextWaveBell(b), waveTroops: G.waveTroops(nextWaveNo(b), GOAL.rules), late: GOAL.posted !== null && G.lateWave(GOAL.rules) !== null && nextWaveNo(b) > G.lateWave(GOAL.rules), leader: GOAL.player === null ? null : G.leaderOf(GOAL.player), result: GOAL.result,
-      paths: WP.WIN_PATHS.filter(p => p.key === 'territory' || (p.key === 'science' && SCI)).map(p => p.key), favours: WP.NATION_PATHS.map(x => x.path),
-      ...(SCI ? { science: { ...S.recordOf(SCI, GOAL.player, b), reach: SCI.reach, village: ME ? Math.max(0, Math.floor(R.accrualAt(ME.stores[R.RES.Science], Math.floor(t)) / MILLI)) : 0, perHour: ME ? ME.stores[R.RES.Science].rate / MILLI : 0 } } : {}) };
+    // (fix-loop51, loop-play51 BREAK-1) `judgeNext`: the bell the world's next judgement will stamp (the next resolve step's
+    //  goalJudge) — display only: the race line reads the turn the judge will give the player's own science learn already in
+    //  this record (goalhud.mjs ownReachTurn). Who wins is not touched.
+    // (fix-own-sci-remainder, D-verify-pr455-1) `science.villageEnd`: the player's village science at this turn's last
+    //  second (be(b) − 1, the last a pledge is still stamped b; the same accrual as `village`, its cap included), to the
+    //  milli (not floored: the store carries the fraction into the next turn, and a floor here read ~1 turn long in 1 of
+    //  every 3 looks at 11 an hour) — display only: goalhud.mjs ownSciJudged counts what the village still makes in the rest
+    //  of this turn. Who wins is not touched.
+    // (fix-lp65-2, owner Q-FLP652-1 (a), inbox 2026-12-06-0730) `arriving`: a castle with a revealed arrival of a nation
+    //  that does not hold it, whose turn is not resolved yet — the battle (and so the castle's next holder) comes only at
+    //  that turn's resolve, two turns after it (the reveal window and the seed, resolveAt). Public as the arrival slots are
+    //  (/h/province); display only: the race line shows the player's castle count without a countdown meanwhile. Who wins is
+    //  not touched.
+    const arriving = [];
+    for (const c of castles) {
+      const pv = provinces.get(key(c.p, c.q));
+      if (!pv) continue;
+      for (let ab = pv.resolvedNext; ab <= b; ab++) for (const s of slotsOf(c.p, c.q, ab)) if (s.tile === c.tile && s.faction !== c.holder) arriving.push({ p: c.p, q: c.q, tile: c.tile, bell: ab, nation: s.faction });
+    }
+    return { v: 1, kind: 'demo-goal', rules: { ...GOAL.rules }, need: G.needOf(castles.length, GOAL.rules, G.mostOwn(castles)), turn: b, turnSecs, posted: GOAL.posted, player: GOAL.player, judgeNext: st.next.resolve,
+      castles, arriving, progress: GOAL.posted === null ? [] : goalProgress(b).map(x => ({ nation: x.nation, held: x.held, own: x.own, captured: x.captured, capturedLong: x.capturedLong, reachAt: x.reachAt, castles: x.castles })),
+      wave: GOAL.wave, nextWave: GOAL.posted === null || GOAL.result ? null : cardWaveBell(b), waveTroops: G.waveTroops(cardWaveNo(b), GOAL.rules), late: GOAL.posted !== null && G.lateWave(GOAL.rules) !== null && cardWaveNo(b) > G.lateWave(GOAL.rules), leader: GOAL.player === null ? null : G.leaderOf(GOAL.player), result: GOAL.result,
+      paths: WP.WIN_PATHS.filter(p => p.key === 'territory' || (p.key === 'science' && SCI) || (p.key === 'economy' && ECO) || (p.key === 'exploration' && EXP) || (p.key === 'diplomacy' && DIP)).map(p => p.key), favours: WP.NATION_PATHS.map(x => x.path),
+      ...(DIP ? { diplomacy: diploRecord(b) } : {}),
+      ...(EXP ? { exploration: { ...X.recordOf(EXP, GOAL.player, b), legs: exploreLegs(), ...exploreThreat(b) } } : {}),
+      ...(ECO ? { economy: { ...E.recordOf(ECO, GOAL.player, b), reach: ECO.reach, village: ME ? E.MATERIALS.map(m => Math.max(0, Math.floor(R.accrualAt(ME.stores[m.res], Math.floor(t)) / MILLI))) : null, roads: econRoads(econHosts(), b) } } : {}),
+      ...(SCI ? { science: { ...S.recordOf(SCI, GOAL.player, b), reach: SCI.reach, village: ME ? Math.max(0, Math.floor(R.accrualAt(ME.stores[R.RES.Science], Math.floor(t)) / MILLI)) : 0,
+        villageEnd: ME ? Math.max(0, R.accrualAt(ME.stores[R.RES.Science], be(b) - 1)) / MILLI : 0, perHour: ME ? ME.stores[R.RES.Science].rate / MILLI : 0 } } : {}) };
   }
   // the next wave not yet sent: this bell's own until its npc step has run (demo-dgp1-waves: in that part of a wave's
   // bell the card named the wave after it, with this one's troops). The card's "next wave in N turns, about M troops a
   // host" is that wave's bell and troops.
   const nextWaveBell = b => { for (let x = b; x < b + 1 + GOAL.rules.graceBells + 2 * GOAL.rules.waveEvery + 1; x++) { const k = G.waveAt(x - GOAL.posted, GOAL.rules); if (k !== null && k > GOAL.wave) return x; } return null; };
   const nextWaveNo = b => { const x = GOAL.posted === null ? null : nextWaveBell(b); return x === null ? Math.max(0, GOAL.wave + 1) : G.waveAt(x - GOAL.posted, GOAL.rules); };
+  // (Q-RB-1 (b), owner r0ze 2026-12-05 11:32, inbox 2026-12-05-1132-r0ze-rb1) The card's "Next rival attack wave in N
+  //  turns, about M troops a host" is the rival LEADER's own next wave: a leader in `rules.waveDelay` (Q-RI21-1 (d):
+  //  Borealis +1) marches `waveDelay[leader]` turns after the undelayed schedule (goalWaveOf), so its card counts to that
+  //  turn and names that wave's troops. Display only: who marches when, and the contest host (nextWaveNo), are unchanged.
+  //  A wave of the delayed leader is still to come while its bell's npc step has not run (st.next.npc).
+  const leaderDelay = () => (GOAL.player === null ? 0 : Number(GOAL.rules.waveDelay?.[G.leaderOf(GOAL.player)]) || 0);
+  const cardWaveBell = b => {
+    const d = leaderDelay();
+    if (!d) return nextWaveBell(b);
+    for (let x = Math.max(b, st.next.npc); x < b + 1 + GOAL.rules.graceBells + 2 * GOAL.rules.waveEvery + 1 + d; x++) if (G.waveAt(x - GOAL.posted - d, GOAL.rules) !== null) return x;
+    return null;
+  };
+  const cardWaveNo = b => {
+    const d = leaderDelay();
+    if (!d) return nextWaveNo(b);
+    const x = GOAL.posted === null ? null : cardWaveBell(b);
+    return x === null ? Math.max(0, GOAL.wave + 1) : G.waveAt(x - GOAL.posted - d, GOAL.rules);
+  };
 
   // ------------------------------------------------------------------ arrival slots, per-bell files
   function slotPut(s) {
@@ -791,6 +1414,85 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   }
   const done = (records = 1, extra = {}) => ({ ok: true, records, ...extra });
 
+  // ------------------------------------------------------------------ buildings on tiles (`plots`, bld-impl-1)
+  /** The rule's view of a village (fplots.mjs): its land, the viewer's claimed tiles, its plots, and what stands on a tile. */
+  function plotCtx(H) {
+    H.plots ??= [];
+    const pv = provinces.get(key(H.p, H.q));
+    const info = (p, q, tile) => {
+      const x = provinces.get(key(p, q));
+      if (!x || !(tile >= 0 && tile < 61)) return null;
+      // (no building on a village's site — taken or free: a village may still be placed there —, the camp's tile or a flag castle)
+      const blocked = x.sites.slice(0, x.siteCount).includes(tile) || (x.camp.state === 1 && x.camp.tile === tile) || (castleTiles.get(key(p, q)) ?? []).includes(tile);
+      return { terrain: x.terrain[tile], resource: x.resource[tile], blocked };
+    };
+    // (slice 2, Q-BLD-8: another nation's village builds on its own land by the same rule — its nation's claimed tiles,
+    //  `npcClaims`, are its own tiles; plotLand keeps those within 3 of the village)
+    const own = H === ME ? [...LAND.tiles.values()] : npcOwnTiles(H);
+    return { village: { p: H.p, q: H.q, tile: pv.sites[H.site], tier: H.tier }, own, plots: H.plots, info };
+  }
+  /** (slice 2) The tiles another nation holds in and next to a village's province (the land record's owners). */
+  function npcOwnTiles(H) {
+    const out = [];
+    for (const pv of provinces.values()) {
+      if (hexDistance(pv.p, pv.q, H.p, H.q) > 1 || !territories.has(key(pv.p, pv.q))) continue;
+      territories.get(key(pv.p, pv.q)).owners.forEach((o, tile) => { if (o === H.faction) out.push({ p: pv.p, q: pv.q, tile }); });
+    }
+    return out;
+  }
+  /**
+   * (slice 2, Q-BLD-8) Another nation's village gets `n` copies of `item` at time `t` (its path's extra Libraries and
+   * Quarries, granted at the round's start): each on its best tile by the player's own rule (`bestPlot`), with the same
+   * tile bonus and adjacency. A copy that finds no tile is not built (the rule refuses it, as it would the player's).
+   * Returns the production it adds, milli-units an hour, by resource `{res: milli}`.
+   */
+  function npcPlotBuild(H, item, n, t) {
+    const add = {};
+    const put = (r, m) => { if (m) add[r] = (add[r] ?? 0) + m; };
+    for (let i = 0; i < n; i++) {
+      const ctx = plotCtx(H), j = PL.bestPlot(item, ctx);
+      if (!j) { PLOT_NPC_LOG.push({ nation: H.faction, item, ok: false, t: Math.floor(t) }); continue; }
+      const lift = PL.plotAdjacencyLift(H.plots, item, j), res = R.BUILDINGS[item].resource;
+      // (its own rate and tile bonus; the adjacency it earns and gives — lift covers its own adjacency too)
+      put(res, (R.BUILDINGS[item].perHour + j.parts.terrain + j.parts.resource) * MILLI);
+      put(R.RES.Gold, lift[PL.MINT] * MILLI); put(R.RES.Science, lift[PL.LIBRARY] * MILLI);
+      PL.plotAdd(H.plots, item, j, Math.floor(t));
+      PLOT_NPC_LOG.push({ nation: H.faction, item, ok: true, p: j.p, q: j.q, tile: j.tile, bonus: j.bonus, t: Math.floor(t) });
+    }
+    return add;
+  }
+  const PLOT_NPC_LOG = [];
+  /** The tile one Build of `d.item` goes on: `d.tile` ({p, q, tile}: tests, headless), the page's choice just made, else the best. */
+  function plotFor(H, d) {
+    const ctx = plotCtx(H), pick = d.tile ?? (H.plotNext && H.plotNext.item === d.item ? H.plotNext : null);
+    if (pick) { const j = PL.plotJudge(d.item, pick, ctx); if (j.ok || d.tile) return j; }
+    return PL.bestPlot(d.item, ctx) ?? { ok: false, code: 'NoPlot' };
+  }
+  /** (slice 2, Q-BLD-6) What one more copy of `item` on `j` adds to the gold/science of the Mints and Libraries beside it, beyond its own bonus: `{also: [[res, milli]]}` or {}. */
+  function plotAlso(H, item, j) {
+    const lift = PL.plotAdjacencyLift(H.plots, item, j), own = item === PL.MINT || item === PL.LIBRARY ? j.parts.adjacency : 0;
+    const also = [[R.RES.Gold, lift[PL.MINT] - (item === PL.MINT ? own : 0)], [R.RES.Science, lift[PL.LIBRARY] - (item === PL.LIBRARY ? own : 0)]].filter(([, n]) => n !== 0).map(([r, n]) => [r, n * R.MILLI]);
+    return also.length ? { also } : {};
+  }
+  /** POST /gw/f/sample/plot `{item, p, q, tile}`: the tile the viewer's next Build of `item` stands on (judged now; the signed Build follows). */
+  function plotChoose(body) {
+    if (!ME) return { ok: false, code: 'NotOwner' };
+    // (`best: true`: the quick buttons, Q-BLD-11 — the best tile by the rule, as a Build without a choice would take)
+    const item = Number(body?.item), ctx = plotCtx(ME);
+    const j = body?.best === true ? PL.bestPlot(item, ctx) ?? { ok: false, code: PL.isPlotItem(item) ? 'NoPlot' : 'NotPlotItem' } : PL.plotJudge(item, { p: Number(body?.p), q: Number(body?.q), tile: Number(body?.tile) }, ctx);
+    if (!j.ok) return { ok: false, code: 'PlotRule', refused: j.code };
+    ME.plotNext = { item, p: j.p, q: j.q, tile: j.tile };
+    return { ok: true, item, p: j.p, q: j.q, tile: j.tile, bonus: j.bonus, level: j.level };
+  }
+  /** The viewer's plots and every item's options (best first), as /h/me carries them for the page. */
+  function plotsRecord(H) {
+    // (slice 2, Q-BLD-6: `lift` — what the copy would add to the Mints/Libraries beside it, {Gold, Science} units an hour)
+    const lift = (i, j) => { const a = plotAlso(H, i, j).also ?? []; return a.length ? Object.fromEntries(a.map(([r, m]) => [r === R.RES.Gold ? 'Gold' : 'Science', m / R.MILLI])) : null; };
+    const ctx = plotCtx(H), slim = (j, i) => ({ p: j.p, q: j.q, tile: j.tile, terrain: j.terrain, resource: j.resource, bonus: j.bonus, parts: j.parts, level: j.level, stack: j.stack, contested: j.contested, cost: j.cost, land: j.land, d: j.d, ...(lift(i, j) ? { lift: lift(i, j) } : {}) });
+    return { v: 1, village: ctx.village, plots: H.plots.map(x => ({ p: x.p, q: x.q, tile: x.tile, item: x.item, bonus: x.bonus, terrain: x.terrain, resource: x.resource, copies: [...x.copies] })),
+      options: Object.fromEntries(PL.PLOT_ITEMS.map(i => [i, PL.plotOptions(i, ctx).map(j => slim(j, i))])) };
+  }
+
   const ORDER = {
     /** 0x40 Harvest: the settle and the owner touch (prog/holding.rs:539-562). */
     Harvest(H, d, pv, t) {
@@ -804,8 +1506,16 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       return player(H, t, walls ? pv : null, b => {
         const k = structuredClone(pickKernel(H));
         R.touchHolding(k, t);
+        // (`plots`, buildings on tiles — bld-impl-1: the copy stands on a tile — the one named, the one the page chose
+        //  just before (POST /gw/f/sample/plot), else the best — and the tile's bonus rides on its production)
+        const spot = plots && PL.isPlotItem(d.item) ? plotFor(H, d) : null;
+        if (spot && !spot.ok) return no('PlotRule', spot.code);
+        if (spot) k.plots = H.plots;
         const o = R.buildOrder(k, d.item, H.faction);
         if (o.error) return no(o.error, o.sub);
+        // (slice 2, Q-BLD-6: the copy's own adjacency is in `spot.bonus`; the lift it gives the Mints/Libraries next to it
+        //  — or, for a Mint/Library, nothing more — comes with it when it is done, `also`)
+        if (spot) o.item = { ...o.item, delta: o.item.delta + spot.bonus * R.MILLI, ...plotAlso(H, d.item, spot) };
         if (!R.pay(k, o.cost)) return no('Insufficient');
         const intro = opening && (H.flags & 2) && d.item < 6;
         const q = R.enqueue(k, t, intro ? 60 : o.secs, o.item);
@@ -821,8 +1531,10 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
           m.wallsCommitted = committed;
           items.forEach((x, i) => { m[`wallItem${i}Bell`] = x.bell; m[`wallItem${i}Delta`] = x.delta; });
         }
+        delete k.plots;
         Object.assign(H, k);
         if (intro) H.flags &= ~2;
+        if (spot) { PL.plotAdd(H.plots, d.item, spot, q.doneAt); H.plotNext = null; }
         emit(21, b, { p: H.p, q: H.q, site: H.site, item: d.item, cost_digest: sha256(...o.cost.map(c => { const x = new Uint8Array(8); new DataView(x.buffer).setBigInt64(0, BigInt(c), true); return x; })), done_at: q.doneAt });
         return done(1, { doneAt: q.doneAt });
       });
@@ -1056,6 +1768,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     const garrisons = built.args.garrisons.map(g => ({ ...g, site: g.faction === R.NEUTRAL && same(g.id, campId(pv.camp.gen)) ? R.CAMP_SITE : hostParts(g.id).site }));
     const camp = { ...pv.camp };
     const ap = R.applyOutcome(pv, { bell: b, residents: built.args.residents, arrivals, garrisons, arrPos, camp }, outcome, { withdrawalRestarts: !!proto });
+    if (DIP && DIP.start !== null) diploClash(b, built.args.residents, built.args.arrivals, outcome.fighters);
     R.settleBell(pv, b);
     const battleTiles = [...built.args.residents, ...built.args.arrivals].filter(f => outcome.fighters.some(x => same(x.id, f.id) && x.engaged)).map(f => f.tile);
     resolveField(fieldState, pv, b, { battleTiles,
@@ -1278,7 +1991,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       for (const H of all()) if (H.explore && H.explore.bell <= b) settleExplore(H, t);
       goalJudge(b, t);
     }],
-    ['npc', b => bs(b) + LIVE.NPC_AT, (b, t) => { npcOrders(b, t); proto?.script(b, t); goalWave(b, t); scienceStep(b, t); }],
+    ['npc', b => bs(b) + LIVE.NPC_AT, (b, t) => { npcOrders(b, t); proto?.script(b, t); goalWave(b, t); scienceStep(b, t); econOpen(b, t); econStep(b, t); exploreStep(b, t); diploStep(b, t); }],
     // (`landUpkeep`: once a turn, after the turn's resolve, as a keeper settles the land's upkeep)
     ...(landUpkeep ? [['land', b => bs(b) + LIVE.NPC_AT + 10, (b, t) => { settleLand(b, t); npcClaims(b, t); }]] : []),
   ];
@@ -1333,7 +2046,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       ME = village({ p: d.p, q: d.q, site: d.site, faction: JOINED.faction, tier: 0, k, state: 2, ticketBell: b, finalTs: t, hostSeq: 0 });
       ME.flags = 2; ME.citizen.flags |= 32; ME.gen = pv.siteMirror[d.site].gen;
       JOINED.flags = ME.citizen.flags; land = true;
-      if (GOAL && GOAL.posted === null) { GOAL.posted = b; GOAL.player = ME.faction; GOAL.log.push({ bell: b, kind: 'posted', player: ME.faction }); if (SCI) scienceStart(b, t); }
+      if (GOAL && GOAL.posted === null) { GOAL.posted = b; GOAL.player = ME.faction; GOAL.log.push({ bell: b, kind: 'posted', player: ME.faction }); if (SCI) scienceStart(b, t); if (ECO) econStart(b, t); if (EXP) exploreStart(b, t); if (DIP) diploStart(b, t); }
       emit(17, b, { p: ME.p, q: ME.q, site: ME.site, citizen_tag: VIEWER_TAG, gen: ME.gen, final_ts: t });
       return done();
     }
@@ -1405,7 +2118,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   function holdingBytes(H) {
     return W.encode('Holding', { flags: H.flags ?? 0, p: H.p, q: H.q, site: H.site, gen: H.gen, tile: H.tile, state: H.state, ownerCitizen: fromBase58(viewer.citizen), faction: H.faction, order: H.order, tier: H.tier, ticketBell: H.ticketBell,
       foundedTs: H.foundedTs, foundedDay: H.foundedDay, hostSeq: H.hostSeq, lastOwnerAction: Math.floor(H.lastOwnerAction), shieldUntil: H.shieldUntil,
-      stores: H.stores.map(s => ({ ...s, t0: Math.floor(s.t0) })), production: H.production, upkeep: H.upkeep, queue: H.queue.map(q => q ?? FREE_QUEUE), walls: H.walls, wallsCommittedBefore: Math.floor(H.wallsCommittedBefore),
+      stores: H.stores.map(s => ({ ...s, t0: Math.floor(s.t0) })), production: H.production, upkeep: H.upkeep, queue: H.queue.map(q => (q ? queueItem(q) : FREE_QUEUE)), walls: H.walls, wallsCommittedBefore: Math.floor(H.wallsCommittedBefore),
       foodShortfall: H.foodShortfall, reserve: H.reserve, transit: H.transit.map(x => x ?? FREE_TRANSIT), ...(H.explore ? { explore: H.explore } : {}), escrow: H.escrow, finalTs: H.finalTs, poolOwed: H.poolOwed });
   }
   function me() {
@@ -1417,7 +2130,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     for (const list of st.slots.values()) for (const s of list) if (s.citizenTag === VIEWER_TAG && !s.settled) slots.push({ key: slotJson(s).key, slot: s.slot, bytes_b64: slotJson(s).bytes });
     return { v: 1, wallet: viewer.wallet, citizen: { address: viewer.citizen, bytes_b64: toBase64(citizen) }, holdings: [{ address: myHolding(), bytes_b64: toBase64(holdingBytes(ME)) }], hosts,
       transits: ME.transit.map((x, slot) => (x ? { slot, host: String(x.hostId), state: x.state, departBell: x.departBell, arriveBell: x.arriveBell } : null)).filter(Boolean), slots, seals: [],
-      quota: { left: st.quota.left, resetsAt: GENESIS_TS + (st.quota.day + 1) * R.DAY }, latestSlot: slotNow() };
+      quota: { left: st.quota.left, resetsAt: GENESIS_TS + (st.quota.day + 1) * R.DAY }, latestSlot: slotNow(), ...(plots ? { demoPlots: plotsRecord(ME) } : {}) };
   }
   // (a record of the prototype is no PS2 record and has no body: `{seq, kind: 'PROTO_LAND', proto: true, ...}`; `slot` is its banner's slot)
   const eventJson = x => { if (x.proto) return { seq: String(x.seq), chainSlot: x.slot, kind: 'PROTO_LAND', proto: true, ...x.fields }; x.body ??= toBase64(W.record(x.kind, x.bell, x.fields)); return { seq: String(x.seq), slot: x.slot, sig: String((x.seq % 9) + 1).repeat(64), body_b64: x.body }; };
@@ -1432,7 +2145,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   /** What the season record says of the sample world (the hook for the page: the clock's rate, 0 while it stands). */
   // (verify-pr327: the goal's castles carry their holder now — the goal card's own castlesNow — so that the guide's castle
   //  step follows a castle lost where the page no longer reads the province: it has no host left there)
-  const sampleNow = () => ({ world: 'sample', ...(territory ? { territory: { mode: 'arrival-control', authority: 'local-preview' } } : {}), turnSecs, rate: frozen ? 0 : rate, paused: frozen, seed, simpler: opening ? SIMPLER.filter(x => !x.startsWith('no joining')).concat(landClaim ? ['first-home is a local development rule; land is claimed one tile at a time by territory rule V1 (every province of this map is territory land, the camp tile is the keep tile); no chain transactions or funds'] : 'first-home and arrival-control are local development rules; no chain transactions or funds') : proto ? [...SIMPLER, ...SIMPLER_CLAIMS] : SIMPLER, ...(stores ? { stores: [...stores] } : {}), ...(proto ? { proto: { claims: proto.season() } } : {}), ...(landUpkeep ? { landUpkeep: true } : {}), ...(landClaim ? { landClaim: true } : {}), ...(GOAL ? { goal: { kind: 'flag-castles', perNation: GOAL.rules.perNation, need: G.needOf(GOAL.castles.length, GOAL.rules, G.mostOwn(GOAL.castles)), holdBells: GOAL.rules.holdBells, castles: castlesNow().map(c => ({ nation: c.nation, p: c.p, q: c.q, tile: c.tile, holder: c.holder === 255 ? null : c.holder })) } } : {}) });
+  const sampleNow = () => ({ world: 'sample', ...(territory ? { territory: { mode: 'arrival-control', authority: 'local-preview' } } : {}), turnSecs, rate: frozen ? 0 : rate, paused: frozen, seed, simpler: opening ? SIMPLER.filter(x => !x.startsWith('no joining')).concat(landClaim ? ['first-home is a local development rule; land is claimed one tile at a time by territory rule V1 (every province of this map is territory land, the camp tile is the keep tile); no chain transactions or funds'] : 'first-home and arrival-control are local development rules; no chain transactions or funds') : proto ? [...SIMPLER, ...SIMPLER_CLAIMS] : SIMPLER, ...(stores ? { stores: [...stores] } : {}), ...(proto ? { proto: { claims: proto.season() } } : {}), ...(landUpkeep ? { landUpkeep: true } : {}), ...(landClaim ? { landClaim: true } : {}), ...(plots ? { plots: true } : {}), ...(GOAL ? { goal: { kind: 'flag-castles', perNation: GOAL.rules.perNation, need: G.needOf(GOAL.castles.length, GOAL.rules, G.mostOwn(GOAL.castles)), holdBells: GOAL.rules.holdBells, castles: castlesNow().map(c => ({ nation: c.nation, p: c.p, q: c.q, tile: c.tile, holder: c.holder === 255 ? null : c.holder })) } } : {}) });
 
   return {
     orders, reveals,
@@ -1512,7 +2225,12 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       if (method === 'GET' && path === '/gw/f/quota') return answer({ ...quota, lamportsLeft: '400000000' });
       if (proto && method === 'POST' && path === '/gw/f/proto/land') return answer(proto.route(body, Math.floor(now()), orders));
       if (TRAVEL && method === 'POST' && path === '/gw/f/sample/trade') { const r = travelTrade(body, now()); orders.push({ name: 'TravelerTrade', ok: r.ok, code: r.code ?? null, turn: bellOf(now()) }); return answer(r); }
+      if (ECO && method === 'POST' && path === '/gw/f/sample/caravan') { const r = econSend(body, now()); orders.push({ name: 'CaravanSend', ok: r.ok, code: r.code ?? null, turn: bellOf(now()) }); return answer(r); }
+      if (DIP && method === 'POST' && path === '/gw/f/sample/aid') { const r = diploAid(body, now()); orders.push({ name: 'AidSend', ok: r.ok, code: r.code ?? null, turn: bellOf(now()) }); return answer(r); }
+      if (DIP && method === 'POST' && path === '/gw/f/sample/mediate') { const r = diploMediate(body, now()); orders.push({ name: 'Mediate', ok: r.ok, code: r.code ?? null, turn: bellOf(now()) }); return answer(r); }
+      if (DIP && method === 'POST' && path === '/gw/f/sample/council') { const r = diploPledge(body, now()); orders.push({ name: 'CouncilPledge', ok: r.ok, code: r.code ?? null, turn: bellOf(now()) }); return answer(r); }
       if (SCI && method === 'POST' && path === '/gw/f/sample/research') { const r = sciencePledge(body, now()); orders.push({ name: 'ResearchPledge', ok: r.ok, code: r.code ?? null, turn: bellOf(now()) }); return answer(r); }
+      if (plots && method === 'POST' && path === '/gw/f/sample/plot') { const r = plotChoose(body); orders.push({ name: 'PlotChoose', ok: r.ok, code: r.refused ?? null, turn: bellOf(now()) }); return answer(r); }
       if (landClaim && method === 'POST' && path === '/gw/f/sample/territory') { const r = claimTile(body, now()); orders.push({ name: 'TerritoryClaim', ok: r.ok, code: r.code ?? null, turn: bellOf(now()) }); return answer(r); }
       if (method === 'GET' && path.startsWith('/gw/f/tx/')) {
         const s = st.sent.get(decodeURIComponent(path.slice('/gw/f/tx/'.length)));
@@ -1534,6 +2252,10 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     travelers: TRAVEL ? () => { settle(); return travelRecord(); } : null,
     travelLog: TRAVEL ? () => TRAVEL.log : null,
     province: (p, q) => { settle(); const pv = provinces.get(key(p, q)); return pv ? structuredClone(pv) : null; },
+    /** (`plots`, bld-impl-1) The viewer's plots and options (the record /h/me carries), or null when off or before the village. */
+    plots: () => { settle(); return plots && ME ? plotsRecord(ME) : null; },
+    /** (`plots`, slice 2 Q-BLD-8) The other nations' villages' plots `[{nation, p, q, site, plots}]` and their placement log, or null when off. */
+    nationPlots: () => { settle(); return plots ? { villages: all().filter(H => H !== ME && H.plots?.length).map(H => ({ nation: H.faction, p: H.p, q: H.q, site: H.site, tile: H.tile, tier: H.tier, production: [...H.production], plots: structuredClone(H.plots) })), log: [...PLOT_NPC_LOG] } : null; },
     npcLog: st.npcLog,
     // (demo-npc-camps; kept apart from the goal's hooks below `proto`, so the two PRs merge without a conflict here)
     /** The demo's NPC camps (`camps`): their record and log; null when it is off. */
@@ -1567,6 +2289,12 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     goalLog: GOAL ? () => GOAL.log : null,
     /** The science path (`science`): its log of starts and pledges; null when it is off. */
     scienceLog: SCI ? () => SCI.log : null,
+    /** The economy path (`economy`): its log of starts, caravans, raids, deliveries and ambushes; null when it is off. */
+    economyLog: ECO ? () => ECO.log : null,
+    /** The exploration path (`exploration`): its log of the posting, expeditions, contests, plants and losses; null when it is off. */
+    explorationLog: EXP ? () => EXP.log : null,
+    /** The diplomacy path (`diplomacy`): its log of requests, aid, truces and council sessions; null when it is off. */
+    diplomacyLog: DIP ? () => DIP.log : null,
     /**
      * For tests and headless playtests only (never reached by the page): the viewer joins `faction` and places its
      * first village on the first free site of its ring-2 provinces, by the same startOrder the relay runs after the
@@ -1574,6 +2302,23 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
      * and revealed by the keeper, as the neighbours' are).
      */
     testPlay: {
+      /** (bld-impl-1) The viewer's village's kernel fields settled to now (a copy): production, stores, queue. */
+      kernel() { const t = Math.floor(settle()); if (!ME) return null; const k = structuredClone(pickKernel(ME)); R.touchHolding(k, t); return k; },
+      /**
+       * (fix-lp66b, `plots`) A test's premise: every tile `item` could stand on now is taken by another kind (one copy, done
+       * now; no cost, no production) — the village has no free tile for `item`. Returns the tiles taken.
+       */
+      plotsFill(item) {
+        if (!plots || !ME) return no('BadData');
+        const t = Math.floor(settle()), ctx = plotCtx(ME), out = [];
+        for (const j of PL.plotOptions(item, ctx)) {
+          const other = PL.PLOT_ITEMS.find(k => k !== item && PL.plotJudge(k, j, ctx).ok);
+          if (other === undefined) continue;
+          PL.plotAdd(ME.plots, other, PL.plotJudge(other, j, ctx), t);
+          out.push({ p: j.p, q: j.q, tile: j.tile, item: other });
+        }
+        return { ok: true, tiles: out, left: PL.plotOptions(item, plotCtx(ME)).length };
+      },
       /** (fix-tg11-since) Every province's land record as the world keeps it (not as a read shows it), `p,q` → a copy. */
       land() { settle(); return Object.fromEntries([...territories].map(([k, t]) => [k, structuredClone({ ...t, withdrawn: [...t.withdrawn].sort() })])); },
       join(faction, at = null) {
@@ -1588,6 +2333,22 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
         const t = Math.floor(settle()), b = bellOf(t), at = [...provinces.values()].find(pv => entryOf(pv, host)), e = at && entryOf(at, host);
         if (!e) return no('NotResident');
         return scriptMarch(ME, BigInt(host), at, e, dest, b, t);
+      },
+      /** (item ㉑ economy) A host of the viewer's village of `troops` standing on `{p, q, tile}` now (a test's premise: where a march would have brought it). */
+      placeHost(dest, troops) {
+        const t = Math.floor(settle()), b = bellOf(t), pv = provinces.get(key(dest.p, dest.q));
+        if (!ME || !pv || !pv.entries.some(e => e.state === ES.FREE)) return no('BadData');
+        const id = hostId({ p: ME.p, q: ME.q, site: ME.site, gen: ME.gen ?? 0, seq: 500 + (ME.placed = (ME.placed ?? 0) + 1) });
+        put(pv, { id, faction: ME.faction, unit: 0, tile: dest.tile, state: ES.ROSTER, troops: troops * MILLI, staminaValue: R.STAMINA_CAP, staminaBell: b, dealtBps: R.dealtBps(ME.faction, false), readyBell: b, fromBell: b });
+        pv.rosterEpoch++;
+        return { ok: true, host: String(id) };
+      },
+      /** (item ㉑ economy) The viewer's nation's great work set to `share` of its cost (a test's premise). */
+      economyShare(share) {
+        if (!ECO || !ME) return no('BadData');
+        settle();
+        ECO.nations[ME.faction].delivered = ECO.rules.cost.map(c => Math.floor(c * share));
+        return { ok: true };
       },
     },
   };

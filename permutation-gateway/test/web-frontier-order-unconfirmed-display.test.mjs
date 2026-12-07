@@ -44,7 +44,8 @@ test('the status toast: an unknown outcome is its own state, not a refusal and n
     assert.equal(st.retry, true, 'offered as before');
     assert.equal(statusOf({ notice: n, lastAct }, { canRetry: false }).retry, false);
     const html = String(renderStatus(st));
-    assert.match(html, /tx-unconfirmed/); assert.match(html, /role="status"/);
+    // (recs-a11y, Q-A11Y-3 (b): a status, not an alert — no role of its own; app.mjs sayFeed says its text politely)
+    assert.match(html, /tx-unconfirmed/); assert.doesNotMatch(html, /role="alert"/);
     // Not the refusal toast: no alert, and no refusal headline (hud/status.mjs: <span class="toast-kind">できませんでした</span>).
     // The headline is what is pinned, not the bare phrase: TxUnqueryable's own text (fi18n, since 3b3ddecf) says
     // "取引の状態を照会できませんでした。失敗したという意味ではなく…", which is the code's sentence the toast is meant to show.

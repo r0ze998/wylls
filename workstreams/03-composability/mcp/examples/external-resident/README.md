@@ -106,6 +106,25 @@ It is read-only (herald GETs; an RPC `getSlot(finalized)` and workstream 4's sto
 it cannot place are `held` (unknown), never "did not". The reference rule does not use it (its six orders have no
 counterparty), and the operator residents (⑤ A) never do. See `workstreams/12-memory/13-optional-reader-5b.ja.md`.
 
+## Claude as the mind (Claude Code; mcp-claude-local, 2026-12-05)
+
+Two helpers let a desktop MCP client be the resident's mind without holding its key:
+
+- `claude-bridge.mjs --mcp http://127.0.0.1:<port>/mcp --key <file>`: a **stdio** MCP server that links to the read-only
+  server with the resident's own key (`mcp-client.mjs`'s OAuth: the key signs the link statement, read scope only) and
+  offers that server's tools unchanged — nothing added, nothing written. Needed because a client's built-in OAuth opens
+  the consent page in a browser, which asks a browser wallet to sign, and the hosted Claude apps cannot reach a
+  loopback http server at all.
+- `act.mjs --launcher http://localhost:<page port> --key <file> <order>`: ONE order (`look`, `Join --nation N`,
+  `PlaceHome [--site P,Q,SITE]`, `Harvest`, `Build --item N`, `Train --unit U --n N`, `Muster --unit U --troops N`)
+  through `discoverWorld` + `sendOrder` (one signature, one submit, followed by its signature); prints one JSON document.
+
+Claude Code (project scope, from the repository root):
+`claude mcp add -s project wylls -- node workstreams/03-composability/mcp/examples/external-resident/claude-bridge.mjs --mcp http://127.0.0.1:<port>/mcp --key <file>`,
+then allow only `Bash(node workstreams/03-composability/mcp/examples/external-resident/act.mjs:*)`. Step by step:
+`docs/frontier/PLAY-LOCAL.md` §11 ("Claude as the resident's mind"). Claude Desktop can add the bridge as a local server
+and read, but it has no shell to run `act.mjs` (Q-MCL-1).
+
 ## What it cannot do (checked by `e2e/external-resident-probes.mjs` against a running world)
 
 - start, stop or read the owner's world views; get a second world; reach `/operators.json`, `/externals.json`, the

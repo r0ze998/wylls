@@ -115,15 +115,20 @@ scripts/play-local.sh [options]     TEST-ONLY local play-check (local in-memory 
                   (seize a storehouse, stop a caravan and take or burn it): PLAY-LOCAL §12
   --coexist-node  TEST-ONLY, no page: the node localnet-coexist-play alone serves a ②+⑨+⑩ chain on 127.0.0.1:BASE
                   (RPC) and BASE+1 (WebSocket), lands a StockSwap, a capacity loan and a custody lot in it, prints its
-                  metadata (one JSON line) and runs until Ctrl-C. Memory-only, alone (no other option but --port)
+                  metadata (one JSON line) and runs until Ctrl-C. Memory-only; not with --demo, --wide, --two, --resume,
+                  --random-map, --ai, --speed, --coexist or --external (--port chooses BASE)
   --external ADDR[,ADDR]
                   TEST-ONLY: admit up to two EXTERNAL AI residents (⑬ independent residents, ⑤ option B; launcher
                   option --external-residents) by their PUBLIC addresses. Each runs in its own process with its own
                   TEST key (never given to this script) and joins the next world like a newcomer: the player's own
                   funding amount, a relay pinned to its wallet, a public world proxy of its own; same rules, same
                   refusals, no AI mark on the page. With it the ③ MCP server for the world starts READ-ONLY on
-                  loopback (127.0.0.1, after the world's ports; only read tools, a link is the resident's own wallet;
-                  in a --wide world also get_territory_status: its own land, tiles and upkeep, under its fog).
+                  loopback (127.0.0.1, after the world's ports; only read tools, a link is the resident's own wallet).
+                  Its tools in every world: get_connection, get_village_status, check_resource_shortfall,
+                  get_relations (its nation's stances and its villages' ally / hostile marks) and
+                  get_territory_status (its own land, tiles and upkeep, under its fog; a world without player
+                  territory — any world but --wide — answers on: false or on: null). With the co-op board (on by
+                  default) also get_cooperation_status; with --mcp-goals also get_world_goals.
                   Reference resident: workstreams/03-composability/mcp/examples/external-resident/ (README "plug in
                   your own AI"). Workstream ⑬'s resident is another client of the same path, and its own option
                   --plan lets ④'s plan store run multi-turn plans (workstreams/13-citizens/resident/local/client.mjs;
@@ -132,6 +137,11 @@ scripts/play-local.sh [options]     TEST-ONLY local play-check (local in-memory 
                   train / muster / march, expedition, and the single-tile claim of its own land — the tile of its
                   next village's site first), --ai, --random-map, --coexist, --resume; not --two
   --no-mcp        with --external: do not start the read-only MCP server
+  --mcp-goals     with --external: the read-only MCP server also tells the world's goals as the resident's own page
+                  shows them (same fog): get_village_status carries worldGoals, warnings and winPaths, and the tool
+                  get_world_goals answers them alone (the server is started with WYLLS_MCP_WORLD_GOALS=1 and
+                  WYLLS_MCP_GOALS_URL = this world's goals judge on the page's port). Off by default; not with
+                  --no-mcp or --no-world-goals
   --no-coop-board do not attach workstream 01's co-op board (requests across nations; launcher option
                   --coop-board ws01-board-v1, on by default) and its ⑮ titles card. With the board, Village → Trade and defences (村 → 交易と防備) →
                   "Open requests across nations" (「国をまたぐ依頼を開く」) opens it; a caravan to a request you accepted ("① Request destination") is sent from
@@ -146,6 +156,10 @@ scripts/play-local.sh [options]     TEST-ONLY local play-check (local in-memory 
   --flag-keeps-hold N   TEST only: the hold time of the flag keeps in turns (default 144 = 24 hours of the chain clock)
   --flag-keeps-need N   TEST only: how many CAPTURED flag keeps a nation must hold (default: half of them, rounded up;
                         never more than the flag keeps of the other nations)
+  --unexplored-marker   TEST only, off by default: the world goals judge also posts ONE unexplored marker on the
+                        world's rim (a province with no village and no flag keep) — a host of at least 100 troops of one
+                        nation standing alone on its tile for 144 turns founds it (--flag-keeps-hold shortens this too);
+                        judged off chain, no money (launcher option --unexplored-marker local-v1)
   --rebuild       build even when the sources are unchanged
   --no-build      never build; use what is there (refused if a binary is missing)
   --no-open       print the address only, do not open a browser
@@ -157,7 +171,7 @@ EOF
 }
 
 # ------------------------------------------------------------------ arguments
-AI=2 PEACEFUL=0 AI_NEAR=0 SPEED=60 MINUTES=90 PORT=41920 DEMO=0 WIDE=0 PORT_SET=0 AI_SET=0 SPEED_SET=0 FRESH=0 RESUME=0 RANDOM_MAP=0 REBUILD=0 NOBUILD=0 NOOPEN=0 CHECKONLY=0 PLAN=0 CLUSTER=localnet TWO=0 TWO_SET=0 COEXIST=0 COEXIST_NODE=0 EXTERNAL='' NO_MCP=0 COOP=1 GOALS=1 FK_HOLD='' FK_NEED=''
+AI=2 PEACEFUL=0 AI_NEAR=0 SPEED=60 MINUTES=90 PORT=41920 DEMO=0 WIDE=0 PORT_SET=0 AI_SET=0 SPEED_SET=0 FRESH=0 RESUME=0 RANDOM_MAP=0 REBUILD=0 NOBUILD=0 NOOPEN=0 CHECKONLY=0 PLAN=0 CLUSTER=localnet TWO=0 TWO_SET=0 COEXIST=0 COEXIST_NODE=0 EXTERNAL='' NO_MCP=0 MCP_GOALS=0 COOP=1 GOALS=1 FK_HOLD='' FK_NEED='' MARKER=0
 case "${LANG:-}${LC_ALL:-}" in ja*|*ja_JP*) LANG_UI=ja ;; *) LANG_UI=en ;; esac
 
 need_val() { [ $# -ge 2 ] && [ -n "$2" ] && [ "${2#--}" = "$2" ] || { err "$1 には値が必要です" "$1 needs a value"; exit 2; }; }
@@ -192,10 +206,12 @@ while [ $# -gt 0 ]; do
     --coexist-node) COEXIST_NODE=1; shift ;;
     --external) need_val "$@"; EXTERNAL="$2"; shift 2 ;;
     --no-mcp) NO_MCP=1; shift ;;
+    --mcp-goals) MCP_GOALS=1; shift ;;
     --no-coop-board) COOP=0; shift ;;
     --no-world-goals) GOALS=0; shift ;;
     --flag-keeps-hold) need_val "$@"; FK_HOLD="$2"; shift 2 ;;
     --flag-keeps-need) need_val "$@"; FK_NEED="$2"; shift 2 ;;
+    --unexplored-marker) MARKER=1; shift ;;
     --rebuild) REBUILD=1; shift ;;
     --no-build) NOBUILD=1; shift ;;
     --no-open) NOOPEN=1; shift ;;
@@ -279,6 +295,19 @@ fi
 if [ "$NO_MCP" = 1 ] && [ "$EXTERNAL_SET" = 0 ]; then
   err "--no-mcp は --external と一緒にだけ使えます (MCP は外部の AI 住民のためだけに起動します)" "--no-mcp works only with --external (the MCP server is started only for external AI residents)"; exit 2
 fi
+# (Q-MCP2-1 (b): the world's goals in the read-only MCP server — only where that server and the goals judge both run)
+if [ "$MCP_GOALS" = 1 ] && [ "$EXTERNAL_SET" = 0 ]; then
+  err "--mcp-goals は --external と一緒にだけ使えます (MCP は外部の住民のためだけに起動します)" "--mcp-goals works only with --external (the MCP server is started only for external residents)"; exit 2
+fi
+if [ "$MCP_GOALS" = 1 ] && [ "$NO_MCP" = 1 ]; then
+  err "--mcp-goals は --no-mcp と一緒には使えません" "--mcp-goals cannot be combined with --no-mcp"; exit 2
+fi
+if [ "$MCP_GOALS" = 1 ] && [ "$GOALS" = 0 ]; then
+  err "--mcp-goals は --no-world-goals と一緒には使えません (世界の目標の判定がありません)" "--mcp-goals cannot be combined with --no-world-goals (the world's goals are not judged)"; exit 2
+fi
+if [ "$MCP_GOALS" = 1 ] && ! grep -q "WORLD_GOALS_MODE" "$LAUNCHER" 2>/dev/null; then
+  err "--mcp-goals: このチェックアウトのランチャーには世界の目標 (--world-goals) がまだありません。" "--mcp-goals: the launcher on this checkout has no world goals (--world-goals) yet."; exit 5
+fi
 if [ "$EXTERNAL_SET" = 1 ]; then
   # (the shape only: up to two distinct base58 addresses; the launcher checks each decodes to exactly 32 bytes)
   EXT_OK=1
@@ -313,6 +342,8 @@ is_int "$MINUTES" && [ "$MINUTES" -ge 15 ] && [ "$MINUTES" -le 240 ] || { err "-
 if [ -n "$FK_HOLD" ]; then is_int "$FK_HOLD" && [ "$FK_HOLD" -ge 1 ] && [ "$FK_HOLD" -le 100000 ] || { err "--flag-keeps-hold は 1〜100000 です" "--flag-keeps-hold must be 1-100000"; exit 2; }; fi
 if [ -n "$FK_NEED" ]; then is_int "$FK_NEED" && [ "$FK_NEED" -ge 1 ] && [ "$FK_NEED" -le 12 ] || { err "--flag-keeps-need は 1〜12 です" "--flag-keeps-need must be 1-12"; exit 2; }; fi
 if { [ -n "$FK_HOLD" ] || [ -n "$FK_NEED" ]; } && [ "$GOALS" = 0 ]; then err "--flag-keeps-hold / --flag-keeps-need は --no-world-goals と一緒には使えません" "--flag-keeps-hold / --flag-keeps-need cannot be combined with --no-world-goals"; exit 2; fi
+if [ "$MARKER" = 1 ] && [ "$GOALS" = 0 ]; then err "--unexplored-marker は --no-world-goals と一緒には使えません (印は世界の目標の判定が判定します)" "--unexplored-marker cannot be combined with --no-world-goals (the marker is judged by the world goals judge)"; exit 2; fi
+if [ "$MARKER" = 1 ] && ! grep -q "MARKER_MODE" "$LAUNCHER" 2>/dev/null; then err "--unexplored-marker: このチェックアウトのランチャーには未踏の印がまだありません。" "--unexplored-marker: the launcher on this checkout has no unexplored marker yet."; exit 5; fi
 AI=$((10#$AI)); SPEED=$((10#$SPEED)); MINUTES=$((10#$MINUTES))
 
 # (persistence: only when the launcher on this checkout knows it — PR #38; refused, never faked, otherwise)
@@ -459,6 +490,7 @@ launcher_args() {  # the launcher command line (artifact hash filled in at start
     printf '%s\n' --world-goals flag-keeps-v2
     if [ -n "$FK_HOLD" ]; then printf '%s\n' --flag-keeps-hold "$FK_HOLD"; fi
     if [ -n "$FK_NEED" ]; then printf '%s\n' --flag-keeps-need "$FK_NEED"; fi
+    if [ "$MARKER" = 1 ]; then printf '%s\n' --unexplored-marker local-v1; fi
   fi
 }
 # (the read-only MCP server reads the first world slot's first external resident's public proxy: its own /h/* and /gw)
@@ -466,6 +498,14 @@ MCP_HERALD="http://localhost:$EXT_BASE"
 mcp_env() {
   # (ws13-territory: the page origin lets get_territory_status make the page's own read-only account read on that relay)
   printf '%s\n' WYLLS_MCP_TEST_AS=1 "WYLLS_MCP_PORT=$MCP_PORT" WYLLS_MCP_HOST=127.0.0.1 "WYLLS_MCP_HERALD=$MCP_HERALD" "WYLLS_MCP_RELAY=$MCP_HERALD/gw" "WYLLS_MCP_PAGE_ORIGIN=http://localhost:$PORT"
+  # (the launcher serves a world's judge and its co-op board on the PAGE's port, under the WORLD's own public proxy port —
+  #  launcher worldPorts: the first world slot's proxy is the world port + 2 —, not under an external resident's proxy)
+  # (Q-MCP2-1 (b), --mcp-goals: get_world_goals, and worldGoals / warnings / winPaths in get_village_status)
+  if [ "$MCP_GOALS" = 1 ]; then printf '%s\n' WYLLS_MCP_WORLD_GOALS=1 "WYLLS_MCP_GOALS_URL=http://localhost:$PORT/goals-world/$((WORLD_PORT + 2))/goals/state"; fi
+  # (Q-MCP2-9 (b): get_cooperation_status, only when the launcher attaches workstream 01's board to the world)
+  if [ "$COOP" = 1 ] && grep -q "COOP_BOARD_MODE" "$LAUNCHER" 2>/dev/null; then
+    printf '%s\n' WYLLS_MCP_COOP_PUBLIC_BOARD=1 "WYLLS_MCP_COOP_BOARD=http://localhost:$PORT/coop-world/$((WORLD_PORT + 2))" WYLLS_MCP_COOP_CLUSTER=localnet
+  fi
 }
 
 CO_SO_DIR="$ROOT/permutation-frontier/target/deploy-localnet-coexist-sbf"
@@ -832,6 +872,8 @@ if [ "$EXTERNAL_SET" = 1 ]; then
   if [ "$MCP" = 1 ]; then
     say "   読み取り専用の MCP (③): http://127.0.0.1:$MCP_PORT/mcp (この機械だけ、読むツールだけ、つなぐのは住民自身の財布の署名)。" \
         "   Read-only MCP (③): http://127.0.0.1:$MCP_PORT/mcp (this machine only, read tools only, linked by the resident's own wallet signature)."
+    say "   Claude Code を住民の頭にするなら (リポジトリのいちばん上で、住民の鍵でつなぐブリッジをプロジェクトに登録): claude mcp add -s project wylls -- node workstreams/03-composability/mcp/examples/external-resident/claude-bridge.mjs --mcp http://127.0.0.1:$MCP_PORT/mcp --key <鍵ファイル> (--transport http では同意ページが試験用の鍵を持つブラウザの財布を求めるのでつながりません。PLAY-LOCAL §11)" \
+        "   Claude Code as the resident's mind (from the repository root; a bridge linked by the resident's key, in the project): claude mcp add -s project wylls -- node workstreams/03-composability/mcp/examples/external-resident/claude-bridge.mjs --mcp http://127.0.0.1:$MCP_PORT/mcp --key <key file> (not --transport http: its sign-in page needs a browser wallet holding the TEST key; PLAY-LOCAL §11)"
   fi
 fi
 if [ "$TWO" = 1 ]; then

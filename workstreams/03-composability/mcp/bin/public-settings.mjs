@@ -17,7 +17,14 @@
 //   WYLLS_MCP_PUBLIC_GLOBAL_RATE=200/0.02     the whole server (protects the herald)
 //   WYLLS_MCP_PUBLIC_AUDIT=<file>             the audit log (JSON lines, 0600). Off when unset
 //   WYLLS_MCP_PUBLIC_AUDIT_IP=hash|off        client addresses as salted hashes (default) or not at all
-//   WYLLS_MCP_PUBLIC_AUDIT_SALT=<text>        a fixed salt (hashes link across restarts); default random per process
+//   WYLLS_MCP_PUBLIC_AUDIT_SALT=<text>        a fixed salt (hashes link across restarts); default per WORLD: a 0600 file
+//                                             beside the audit log (<audit>.salt.<program>.<world record>, Q-RECS-7),
+//                                             per process when the world record is not read at start
+//   WYLLS_MCP_PUBLIC_AUDIT_RETENTION_DAYS=14  (MCP-6) audit lines and the rotated file older than this are dropped
+//                                             (1–366, or `off`). Default: 14 when the public origin is not loopback,
+//                                             off on loopback (a local run keeps its log as before)
+// (MCP-11) WYLLS_MCP_PUBLIC_ORIGIN on a host that is not loopback must be https: an http public URL there would carry
+// the keys in plaintext, so it is refused at start (http stays fine on 127.0.0.1 / localhost / [::1]).
 //   WYLLS_MCP_PUBLIC_TRUST_PROXY=1            the client address is the right-most X-Forwarded-For entry. Off
 //   WYLLS_MCP_PUBLIC_ORIGINS=https://a,…      browser Origins not refused 403 besides the public origin (no CORS headers are sent: PUBLIC-EXPOSURE §5)
 import { mcpSettings } from './mcp-settings.mjs';
@@ -34,9 +41,12 @@ export function publicSettings(env = {}) {
   for (const [k, v] of Object.entries(map)) if (given(k)) inner[v] = env[k];
   const s = mcpSettings(inner);
   // the owner server's messages name its own settings: say ours
-  if (s.error?.startsWith('WYLLS_MCP_HOST: a loopback host')) return { error: 'WYLLS_MCP_PUBLIC_HOST: a loopback host (127.0.0.1, localhost, ::1); behind a reverse proxy or tunnel keep it on loopback; to listen elsewhere set WYLLS_MCP_PUBLIC_ALLOW_REMOTE_BIND=1 (an owner decision for a public season)' };
+  if (s.error?.startsWith('WYLLS_MCP_HOST: a loopback host')) return { error: 'WYLLS_MCP_PUBLIC_HOST: a loopback host (127.0.0.1, localhost, ::1); behind a reverse proxy or tunnel keep it on loopback; to listen elsewhere set WYLLS_MCP_PUBLIC_ALLOW_REMOTE_BIND=1 (an owner decision for a public world)' };
   if (s.error) return { error: Object.entries(map).reduce((m, [ours, theirs]) => m.replaceAll(theirs, ours), s.error) };
   if (!given('WYLLS_MCP_PUBLIC_HERALD')) return { error: 'WYLLS_MCP_PUBLIC_HERALD: the public herald\'s http or https URL is required' };
+  // (MCP-11, owner 2026-12-02) the public URL: https unless its host is this machine
+  const pub = new URL(s.issuer), publicLoopback = ['127.0.0.1', 'localhost', '[::1]'].includes(pub.hostname);
+  if (!publicLoopback && pub.protocol !== 'https:') return { error: 'WYLLS_MCP_PUBLIC_ORIGIN: https is required for a host that is not loopback (an http public URL would carry the keys in plaintext); http is accepted on 127.0.0.1, localhost and [::1] only' };
   const out = { port: s.port, host: s.host, origin: s.issuer, endpoint: `${s.issuer}/public/mcp`, remoteBind: s.remoteBind, allowedHosts: s.allowedHosts, herald: s.herald, limits: {} };
   for (const [k, name] of [['keyRate', 'WYLLS_MCP_PUBLIC_RATE'], ['anonRate', 'WYLLS_MCP_PUBLIC_ANON_RATE'], ['globalRate', 'WYLLS_MCP_PUBLIC_GLOBAL_RATE']]) {
     if (!given(name)) { out.limits[k] = PUBLIC_DEFAULTS[k]; continue; }
@@ -65,6 +75,14 @@ export function publicSettings(env = {}) {
   out.auditIp = given('WYLLS_MCP_PUBLIC_AUDIT_IP') ? String(env.WYLLS_MCP_PUBLIC_AUDIT_IP) : 'hash';
   if (!['hash', 'off'].includes(out.auditIp)) return { error: 'WYLLS_MCP_PUBLIC_AUDIT_IP: hash or off' };
   out.auditSalt = given('WYLLS_MCP_PUBLIC_AUDIT_SALT') ? String(env.WYLLS_MCP_PUBLIC_AUDIT_SALT) : null;
+  // (MCP-6) retention: 14 days on a public (non-loopback) origin, off on loopback, unless set
+  out.auditRetentionDays = publicLoopback ? null : 14;
+  if (given('WYLLS_MCP_PUBLIC_AUDIT_RETENTION_DAYS')) {
+    const v = String(env.WYLLS_MCP_PUBLIC_AUDIT_RETENTION_DAYS);
+    if (v === 'off') out.auditRetentionDays = null;
+    else if (/^\d{1,3}$/.test(v) && Number(v) >= 1 && Number(v) <= 366) out.auditRetentionDays = Number(v);
+    else return { error: 'WYLLS_MCP_PUBLIC_AUDIT_RETENTION_DAYS: a whole number of days from 1 to 366, or off' };
+  }
   out.origins = given('WYLLS_MCP_PUBLIC_ORIGINS') ? String(env.WYLLS_MCP_PUBLIC_ORIGINS).split(',').map(x => x.trim()).filter(Boolean) : [];
   for (const o of out.origins) {
     let u = null;
