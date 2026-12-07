@@ -97,6 +97,22 @@ function horse(ctx, x, y, s, face, step, walking, barding = null) {
 }
 
 /**
+ * A horse without its rider, hooves at (x, y), `s` a token's height (world px): the same horse the riders sit on
+ * (`horse` above), standing, with its saddle cloth in `cloth` (the colour of the side that lost the rider). Drawn by
+ * the battle aftermath (fx/aftermath.mjs) where cavalry fell. Pure canvas drawing.
+ */
+export function riderlessHorse(ctx, x, y, s, { face = 1, cloth = null } = {}) {
+  ctx.save?.();
+  try {
+    const saddle = horse(ctx, x, y, s, face < 0 ? -1 : 1, 0, false, cloth);
+    // the empty saddle: a dark seat and a stirrup hanging loose
+    ctx.fillStyle = LEATHER; ln(ctx, s * 0.02, INK);
+    ctx.beginPath(); ctx.ellipse?.(saddle.x, saddle.y + s * 0.005, s * 0.09, s * 0.03, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ln(ctx, s * 0.018, STEEL_D); ctx.beginPath(); ctx.moveTo(saddle.x, saddle.y + s * 0.03); ctx.lineTo(saddle.x + s * 0.01, saddle.y + s * 0.15); ctx.stroke();
+  } finally { ctx.restore?.(); }
+}
+
+/**
  * One soldier of a unit type, feet at (x, y), `s` the token's height (world px).
  * `{faction, face (±1), step (0..1), walking, alpha, lunge (0..1)}`.
  */

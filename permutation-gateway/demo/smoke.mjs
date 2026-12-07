@@ -480,6 +480,22 @@ async function campsPlay(result) {
   const after = (await summary()).me.stores;
   check(after[3] >= storesBefore[3] + (cleared?.loot.ore ?? 1) - 1 && after[5] >= storesBefore[5] + (cleared?.loot.gold ?? 1) - 1, `the loot reached the village's stores (ore ${storesBefore[3]} → ${after[3]}, gold ${storesBefore[5]} → ${after[5]})`);
   await sleep(2500);
+  // (WYL-16) the clash leaves its aftermath on the camp's tile (fx/aftermath.mjs): a burnt-out camp mark of that turn
+  const aft = await page.evaluate(([p, q, t]) => { const b = globalThis.__wyllsAftermath, m = b?.at?.(`${p},${q},${t}`); return m ? { bell: m.bell, camp: m.camp, debris: m.debris, mounts: m.mounts.length, now: b.now() } : null; }, [near.p, near.q, near.tile]);
+  check(!!aft && aft.camp === true && aft.bell === cleared?.bell, `the camp's tile keeps the battle's aftermath (${JSON.stringify(aft)})`);
+  if (opt.shots) {
+    // (the picture once the staged battle has played: the marks show at its end; the host's card is closed first — a
+    // selected host's tile is drawn lifted, over what lies on it)
+    for (let i = 0, calm = 0; i < 160 && calm < 12; i++) { calm = (await page.evaluate(() => !!document.body.dataset.fxPiece)) ? 0 : calm + 1; await sleep(250); }
+    await press('.hand [data-act="hand-close"]', { timeout: 1_500 });
+    await page.keyboard.press('Escape').catch(() => {});
+    await sleep(1200);
+    await tileAt(near);
+    await shot(page, 'c2c-aftermath');
+    await page.evaluate(([p, q, t]) => globalThis.__wyllsMap?.flyTo?.({ p, q, tile: t, zoom: 2.4 }, 1), [near.p, near.q, near.tile]);
+    await sleep(1500);
+    await shot(page, 'c2d-aftermath-near');
+  }
   // the report: from the notice, else by the page's own report-open action on the clash's province and turn
   let opened = await press(`[data-act="report-open"][data-p="${near.p}"][data-q="${near.q}"], #feed [data-act*="report"]`, { timeout: 8_000 });
   let doc = '';

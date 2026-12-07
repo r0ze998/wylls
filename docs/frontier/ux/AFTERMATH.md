@@ -1,0 +1,57 @@
+# Battle aftermath on the tiles (WYL-16)
+
+r0ze, 2026-12-07 (inbox `2026-12-07-2021-r0ze-characters-effects.md`, item 2): "battle aftermath that stays on tiles for a while (debris, scorched ground, damaged castles, riderless mounts)". Visual only: no damage, balance or other number changes.
+
+Code: `permutation-server/web/frontier/fx/aftermath.mjs` (installed by `fx/stage.mjs installStage`). Tests: `permutation-gateway/test/web-frontier-aftermath.test.mjs`. Demo sample: `?fx=aftermath` (`&fxage=N` moves the turn N on; `&fxmotion=reduced`). Real play-through check: `permutation-gateway/demo/smoke.mjs --camps` (the camp the guest clears keeps its aftermath mark).
+
+## What is drawn, and from what
+
+Every mark is read from the scene the page already builds from the clash record (`people/battle.mjs battleScene`). The page reports each scene it builds (`app.mjs playBattle` → bus `aftermath {scene, world}`, also when the scene itself is not staged because it is off screen), and a staged scene again (`battle {play}`: its marks appear when its 7 s phase has played).
+
+| Mark | When | Layer | Lasts (turns of age) |
+|---|---|---|---|
+| Scorched ground: 3–4 overlapping soft soot blots + ash flecks, seeded by the record id; bigger and darker for each repeat battle on the tile (`depth` 1–3) | any tile where troops were lost or a side was destroyed | ground pass (under trees, buildings, hosts) | 0–5 |
+| Debris: broken spear shafts, round shields lying flat in the cloth of a side that lost men, helmets; count = 1 + log2(1 + losses), 2–7 | the same | over the props, under the hosts | 0–4 |
+| Riderless mounts: the token art's own horse (`people/units.mjs riderlessHorse`, the horse the riders sit on) with an empty saddle and the losing side's saddle cloth; one per cavalry side (Horseman, Knight) that lost riders, two if it was destroyed, at most 3 | cavalry losses the record states | over the props, under the hosts (upright on the tilted board, `fx/draw.mjs stood`) | 0–2 |
+| Damaged castle: soot multiplied over the walls, a fallen-stone pile at the foot, a thin smoke column | a village tile or a keep whose defenders took losses | over the props | 0–4 (smoke 0–1) |
+| Burnt-out camp: charred tent poles over the scorch | a camp destroyed | over the props | 0–4 |
+
+A side whose losses the record does not give (`after: null`) adds no horse and no debris. A mark under fog (`unopened` / `distant` / not in sight) is not drawn, the same rule as idle life (`fx/idle.mjs`). Nothing is drawn at the far view (hex radius < 22 screen px).
+
+## Never over the HUD, units or labels
+
+The marks are painted only inside the map's tile painter (`fx.onPaint('ground' | 'over')`): the ground pass is the map's `between` hook, the over pass is `map/sprites.mjs fxOver`, called after the props and before "pass 2b: hosts on their tiles". Hosts and people are drawn after them; the map's words lie on the flat label canvas above; the HUD is DOM over the viewport. The module adds no top-canvas, screen or HUD effect and touches no DOM (both pinned by the test). A standing host on a marked tile covers the middle of the mark; debris and horses lie on the tile's rim so they show beside it.
+
+## How long: N = 6 turns, faded by the turn
+
+* **Hold 2 turns.** A keep is fought over two turns (`map/ownclash.mjs`: the arrival's clash, then the next turn's); the battle's turn and the next look the same, so the two read as one battlefield.
+* **Then one equal step a turn** (0.8, 0.6, 0.4, 0.2) and gone at age 6. In the natural world a turn is 10 min (`docs/frontier/PLAY-LOCAL.md`), so a battlefield stays about an hour — a player who checks in once an hour still finds it; in the walletless demo (12 s turns) it is about 72 s, long enough to see it after the result card sequence and the next turn's notices.
+* **Layers leave in order** (after Mindustry's decals, opaque most of their life, then gone — here in stages, so the tile reads as a battlefield that is being cleared): horses after turn 2 (rounded up), smoke after turn 1, debris and walls after turn 4, the scorch last.
+* **By the turn, not the clock.** Between two turns the picture is still: the marks never ask the map for a frame (no timers, no animation loop), and reduced motion shows exactly the same static marks. Only the smoke column drifts, in full motion, when the map repaints anyway (idle life asks ~6 frames a second at the near view); in reduced motion it stands still. Effects "off" hides the marks, as every decoration (`fx/motion.mjs`).
+
+## Sources and the approaches compared
+
+* Hicks, Dickinson, Holopainen & Gerling, "Good Game Feel: An Empirically Grounded Framework for Juicy Design", DiGRA 2018 (https://dl.digra.org/index.php/dl/article/view/936). Used: **E4 Ambient Feedback** ("feedback about the state of the world that is available without explicit player input", framework table p. ~11) — the marks tell where fighting happened without opening a report; **D4 Meaningful Actions** ("consequences within the game"); **thematic coherence** (renamed from "worldness", p. ~12) — the marks reuse the map's own art (the token horse, the soot colours of the camp fire, the nation cloth colours); and the paper's warning that redundant juice becomes **overwhelming** (Table 5, p. ~9) — hence still, low-contrast marks under everything rather than more motion.
+* Jan Willem Nijman (Vlambeer), "The Art of Screenshake", 2013 (https://www.youtube.com/watch?v=AJdEqssNZ-U): **permanence** — what a fight leaves (shells, bodies) stays on screen. The only written list of the talk's steps I could reach is a community recreation's list naming "Permanence" (DK Liao, itch.io; the page now answers 404) and the Game Developer write-up (https://gamedeveloper.com/design/vlambeer-co-founder-shares-advice-on-building-better-action-games), which describes the 30 tweaks but does not list this one; the citation is to the talk itself.
+* OSS, compared (no code copied; both are GPL-3.0, this repo is MIT):
+  * **OpenRA `SmudgeLayer`** (https://github.com/OpenRA/OpenRA/blob/bleed/OpenRA.Mods.Common/Traits/World/SmudgeLayer.cs, GPL-3.0): per-cell scorch/crater sprites in a terrain sprite layer drawn under units; a new hit on a smudged cell **deepens** it (`Depth`++ up to the sequence length); optional smoke on creation; smudges are permanent until removed. Taken: one mark per cell, repeat hits deepen it (`depth` 1–3), drawn in the ground layer.
+  * **Mindustry `Decal` / `Fx.decal`** (https://github.com/Anuken/Mindustry/blob/master/core/src/mindustry/entities/comp/DecalComp.java, GPL-3.0): pooled, not serialised entities on `Layer.scorch` (under units) with a lifetime (3600 ticks = 60 s by default) and alpha `1 − curve(fin, 0.98)`: fully opaque, then a short fade at the very end. Taken: a lifetime and a hold-then-fade, marks kept in memory only; changed: the lifetime is counted in game turns (the game's own clock), not frames, and the fade is in steps so the picture is still between turns.
+  * Considered and not taken: per-frame tweened fades (Unciv's libGDX `Actions` / Interpolation in its battle table, MPL-2.0, https://github.com/yairm210/Unciv) — a fade by wall-clock would need a repaint loop for an hour-long mark and would not hold still in reduced motion.
+* Wylls art direction: the effects brief `docs/frontier/ux/UX-DESIGN.md` §8 (rules of the house in `permutation-server/web/frontier/fx/README.md`: driven by a real record, seeded by its id, context-tolerant, nothing in reduced motion travels) and the art pack's own figures (`people/units.mjs` horse, nation fills from `people/avatar.mjs`). No separate "visual style" document exists under `docs/` (see the run report).
+
+## Cost (measured, walletless demo, 7 marks in view, the map forced to repaint every frame for 5 s)
+
+Headless Chromium 1208 with the GPU (Metal) on the owner's Mac, `devicePixelRatio` 2 (1440×900) and 3 (390×844); `book.painted.ms` times the two painters themselves:
+
+| View | Frames/s with marks | Frames/s without | Painters per frame |
+|---|---:|---:|---:|
+| 1440×900 | 120.0 | 121.7 | 0.29 ms |
+| 390×844 | 120.8 | 121.8 | 0.23 ms |
+| 390×844, CPU ×4 slower | 92.7 | 97.7 | 1.14 ms |
+
+(120 = the display's refresh: every frame within budget; no frame over 33.4 ms at 1×.) Without the GPU (software raster) the base map itself runs ~17 frames/s under a forced repaint at 1440×900@2× with or without marks — the marks are not the cost there either.
+
+## Open
+
+* A real **damaged castle sprite** (a ruined variant of the village and keep art) needs new art in the pack; until then the damage is an overlay (soot, fallen stones, smoke) on the existing building. Question for r0ze in the run report.
+* The marks live in the page's memory: a reload shows none until the next battle (the clash records of the past six turns could be re-read; not done).

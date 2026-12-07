@@ -826,12 +826,12 @@ test('ps-fui: season-scoped preferences, defaults for anything damaged, the last
   assert.equal(key, 'ps-fui:localnet:P:1');
   assert.deepEqual(fui.loadUi(s, key), { ...fui.DEFAULTS, dismissed: [] });
   fui.saveUi(s, key, { fog: false, tab: 'marches', lastTicket: [{ p: 3, q: 0, site: 2 }] });
-  assert.deepEqual(fui.loadUi(s, key), { v: 1, fog: false, lod: 'world', tab: 'marches', dismissed: [], lastTicket: [{ p: 3, q: 0, site: 2 }], ticketSeen: true, lastTicketBell: null, autoPan: false, battleFx: 'normal', guide: 'all', effects: 'full', waitPanel: 'open' });
+  assert.deepEqual(fui.loadUi(s, key), { v: 1, fog: false, lod: 'world', tab: 'marches', dismissed: [], lastTicket: [{ p: 3, q: 0, site: 2 }], ticketSeen: true, lastTicketBell: null, autoPan: false, battleFx: 'normal', guide: 'all', effects: 'full', waitPanel: 'open', shake: 'on' });
   // the effects level (fx/motion.mjs): a chosen level is kept, anything else reads as 'full'
   assert.equal(fui.saveUi(s, key, { effects: 'reduced' }).effects, 'reduced');
   assert.equal(fui.saveUi(s, key, { effects: 'off' }).effects, 'off');
   s.set(key, JSON.stringify({ v: 1, fog: 'no', tab: 'evil', lod: 'x', lastTicket: [{ p: 1, q: 0, site: 99 }], dismissed: [1, 'a'], ticketSeen: 'x', lastTicketBell: -3, effects: 'loud' }));
-  assert.deepEqual(fui.loadUi(s, key), { v: 1, fog: true, lod: 'world', tab: 'map', dismissed: ['a'], lastTicket: null, ticketSeen: true, lastTicketBell: null, autoPan: false, battleFx: 'normal', guide: 'all', effects: 'full', waitPanel: 'open' });
+  assert.deepEqual(fui.loadUi(s, key), { v: 1, fog: true, lod: 'world', tab: 'map', dismissed: ['a'], lastTicket: null, ticketSeen: true, lastTicketBell: null, autoPan: false, battleFx: 'normal', guide: 'all', effects: 'full', waitPanel: 'open', shake: 'on' });
   // (pt-first-battle, Q-PT-13) the "While you wait" panel's fold: 'open' | 'closed', anything else reads as 'open'
   assert.equal(fui.saveUi(s, key, { waitPanel: 'closed' }).waitPanel, 'closed');
   assert.equal(fui.saveUi(s, key, { waitPanel: 'gone' }).waitPanel, 'open');

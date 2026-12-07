@@ -47,5 +47,19 @@ export function motion() {
   return resolveMotion(pref, systemReduced());
 }
 
+/**
+ * Screen shake on or off (WYL-16): the player's own switch under settings (fui.mjs `shake`), apart from the motion
+ * level: some players want the particles and travel but not a moving screen. Shake also needs full motion.
+ */
+let shakeSource = () => null;
+/** Where the player's shake switch is read from (`() => 'on' | 'off' | null`); the app wires FS.ui.shake. */
+export function setShakeSource(fn) { shakeSource = typeof fn === 'function' ? fn : () => fn; }
+/** Whether the world may shake now: full motion and the switch not off. */
+export function shakeOn(level = motion()) {
+  let v = null;
+  try { v = shakeSource(); } catch { v = null; }
+  return level === 'full' && v !== 'off';
+}
+
 /** True when things may travel, scatter and shake. */
 export const fullMotion = () => motion() === 'full';

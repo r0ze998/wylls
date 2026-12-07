@@ -208,6 +208,29 @@ export const SAMPLES = Object.freeze({
   'battle-held': battle('held'),
   'battle-others': battle('others', { viewerFaction: null }),
   'battle-fast': { ...battle('win', { speed: 2.5 }), secs: 3.4 },
+  // (WYL-16) the battle aftermath (fx/aftermath.mjs): sample scenes laid on the demo tile and five tiles round it at
+  // ages 0..5 turns (the demo tile is the newest: a damaged village); `&fxage=N` moves the turn N on, to watch them fade
+  aftermath: { secs: STANDS, run: (c, fx) => {
+    const book = fx.aftermath?.book;
+    if (!book) return;
+    book.clear();
+    const age = Number(new URLSearchParams(globalThis.location?.search ?? '').get('fxage')) || 0, now = 43;
+    const lay = (name, dq, dr, ago, village = null) => {
+      const l = locate(c.at.q + dq, c.at.r + dr), d = DEMO_SCENES[name]({ q: c.at.q + dq, r: c.at.r + dr });
+      book.add({ p: l.p, q: l.q, bell: now - ago, tiles: [{ idx: l.idx, attackers: d.attackers, defenders: d.defenders, ...(village ? { village } : {}) }] }, { from: 0 });
+    };
+    lay('win', 0, 0, 0, c.village ?? { tier: 1, own: true });
+    lay('camp', 1, 0, 0);
+    lay('others', -1, 1, 1);
+    lay('held', 0, -1, 2);
+    lay('others', 1, -1, 3);
+    lay('win', -1, 0, 4);
+    lay('camp', 0, 1, 5);
+    book.bell(now + age);
+    try { fx.map?.invalidate?.(); } catch { /* no map */ }
+    // (a caption on the demo tile: these marks are a sample, not a record)
+    fx.play('tag', { q: c.at.q, r: c.at.r, text: L`戦いの跡 · 見本`, tone: 'gold', seed: 'demo|aftermath' });
+  } },
   // the turn: the toll, then this turn's own results one after another
   turn: { secs: 6.6, run: (c, fx, later) => {
     const turn = turnOf(c);

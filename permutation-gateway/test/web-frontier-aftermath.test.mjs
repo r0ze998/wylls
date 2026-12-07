@@ -1,0 +1,225 @@
+// WYL-16 battle aftermath (permutation-server/web/frontier/fx/aftermath.mjs): marks a battle leaves on its tile —
+// scorch, debris, riderless mounts, damaged walls — fading over AFTERMATH_TURNS turns; and the screen-shake switch.
+// Key-free and DOM-free: the painters draw into a recording proxy, the engine runs on a hand clock.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { createClock } from '../../permutation-server/web/frontier/fx/clock.mjs';
+import { createBus } from '../../permutation-server/web/frontier/fx/bus.mjs';
+import { createEngine } from '../../permutation-server/web/frontier/fx/engine.mjs';
+import { setShakeSource, shakeOn } from '../../permutation-server/web/frontier/fx/motion.mjs';
+import * as A from '../../permutation-server/web/frontier/fx/aftermath.mjs';
+import { SAMPLES } from '../../permutation-server/web/frontier/fx/demo.mjs';
+import { loadUi, saveUi, DEFAULTS } from '../../permutation-server/web/frontier/fui.mjs';
+import { RADIUS, project } from '../../permutation-server/web/map.mjs';
+import { tileHex } from '../../permutation-server/web/frontier/fgeo.mjs';
+
+const WEB = fileURLToPath(new URL('../../permutation-server/web/frontier/', import.meta.url));
+
+/** A context that records every call by name, in order (with its first two numeric arguments rounded). */
+function recCtx() {
+  const ops = [];
+  const noop = () => {};
+  const ctx = new Proxy({}, {
+    get: (o, k) => {
+      if (k in o) return o[k];
+      if (k === 'ops') return ops;
+      if (k === 'createRadialGradient' || k === 'createLinearGradient') return () => ({ addColorStop: noop });
+      return (...a) => { ops.push(`${String(k)}(${a.slice(0, 2).map(v => (typeof v === 'number' ? v.toFixed(2) : '')).join(',')})`); };
+    },
+    set: (o, k, v) => { o[k] = v; ops.push(`${String(k)}=${typeof v === 'number' ? v.toFixed(3) : String(v)}`); return true; },
+  });
+  return ctx;
+}
+function handClock() {
+  let ms = 1000;
+  const c = createClock({ now: () => ms });
+  c.now();
+  return { c, tick: d => { ms += d; } };
+}
+
+// a battle on tile 12 of province (1, 0) at turn 40: riders (unit 2) lose men, a garrisoned village is broken
+const P = 1, Q = 0, IDX = 12, BELL = 40;
+const sceneOf = (over = {}) => ({ p: P, q: Q, bell: BELL, tiles: [{ idx: IDX, village: { tier: 1, own: false },
+  attackers: [{ id: 'a1', faction: 3, unit: 2, before: 600, after: 420, fate: 'Stays', kind: 'arrival' }],
+  defenders: [{ id: 'g0', faction: 1, stance: 3, before: 300, after: 0, fate: 'Destroyed', kind: 'garrison' }], ...over }] });
+const hx = tileHex(P, Q, IDX), at = project(hx.q, hx.r);
+const tiles = [{ q: hx.q, r: hx.r, x: at.x, y: at.y, name: 'grassland', lv: 3 }];
+const stOf = (t, extra = {}) => ({ t, zoom: 1.4, px: 1 / 1.4, tiles, mode: 'full', view: { x: at.x, y: at.y, zoom: 1.4 }, size: { width: 1440, height: 900 }, invalidate() {}, ...extra });
+
+test('decal lifetime by turn: held two turns, one step down a turn, gone at AFTERMATH_TURNS; layers leave in order', () => {
+  assert.equal(A.AFTERMATH_TURNS, 6);
+  const levels = Array.from({ length: 8 }, (_, age) => A.aftermathLevel(BELL, BELL + age));
+  assert.deepEqual(levels.map(v => +v.toFixed(2)), [1, 1, 0.8, 0.6, 0.4, 0.2, 0, 0]);
+  for (let i = 1; i < levels.length; i++) assert.ok(levels[i] <= levels[i - 1], 'never brighter later');
+  assert.equal(A.aftermathLevel(BELL, BELL - 1), 0, 'a mark from a later turn than the page (a world started over) is not drawn');
+  assert.equal(A.aftermathLevel(null, BELL), 0);
+  // the layers: smoke 0–1, mounts 0–2, debris and walls 0–4, scorch 0–5
+  const shows = layer => Array.from({ length: 7 }, (_, age) => A.layerShows(layer, BELL, BELL + age) ? 1 : 0).join('');
+  assert.equal(shows('smoke'), '1100000');
+  assert.equal(shows('mounts'), '1110000');
+  assert.equal(shows('debris'), '1111100');
+  assert.equal(shows('walls'), '1111100');
+  assert.equal(shows('scorch'), '1111110');
+});
+
+test('marks come from the scene the page built: cavalry losses → horses, a broken village → walls, unknown losses claim nothing', () => {
+  const [m] = A.marksFromScene(sceneOf());
+  assert.equal(m.key, `${P},${Q},${IDX}`);
+  assert.equal(m.bell, BELL);
+  assert.equal(m.losses, 480);
+  assert.deepEqual(m.mounts, [{ faction: 3 }], 'one horse in the colours of the riders that lost men');
+  assert.equal(m.walls, true);
+  assert.ok(m.debris >= 2 && m.debris <= A.MAX_DEBRIS);
+  assert.deepEqual(m.losers.sort(), [1, 3]);
+  // a destroyed cavalry side leaves two horses; never more than MAX_MOUNTS on a tile
+  const many = A.marksFromScene(sceneOf({ attackers: [1, 2, 3].map(i => ({ id: `k${i}`, faction: 4, unit: 5, before: 300, after: 0, fate: 'Destroyed', kind: 'arrival' })) }))[0];
+  assert.equal(many.mounts.length, A.MAX_MOUNTS);
+  // infantry only: no horse
+  assert.equal(A.marksFromScene(sceneOf({ attackers: [{ id: 'a', faction: 3, unit: 0, before: 600, after: 420, fate: 'Stays', kind: 'arrival' }] }))[0].mounts.length, 0);
+  // riders whose losses the record does not give (after: null) leave no horse
+  const unknown = A.marksFromScene(sceneOf({ attackers: [{ id: 'a', faction: 3, unit: 2, before: 600, after: null, fate: null, kind: 'arrival' }] }))[0];
+  assert.equal(unknown.mounts.length, 0);
+  // no troops lost and nobody destroyed: no mark at all
+  assert.deepEqual(A.marksFromScene(sceneOf({ attackers: [{ id: 'a', faction: 3, unit: 2, before: 600, after: 600, fate: 'Stays' }], defenders: [{ id: 'd', faction: 1, unit: 0, before: 50, after: 50, fate: 'Stays' }] })), []);
+  // a camp burnt out
+  const camp = A.marksFromScene(sceneOf({ village: undefined, defenders: [{ id: 'camp', faction: 6, before: 400, after: 0, fate: 'Destroyed', kind: 'camp' }] }))[0];
+  assert.equal(camp.camp, true);
+  assert.equal(camp.walls, false);
+  assert.deepEqual(A.marksFromScene(null), []);
+});
+
+test('the book: a repeat battle deepens the scorch; marks past their turns go; a world started over clears', () => {
+  const b = A.createAftermath();
+  b.add(sceneOf());
+  assert.equal(b.size, 1);
+  assert.equal(b.now(), BELL);
+  assert.equal(b.at(`${P},${Q},${IDX}`).depth, 1);
+  b.add({ ...sceneOf(), bell: BELL + 2 });
+  assert.equal(b.at(`${P},${Q},${IDX}`).depth, 2, 'OpenRA-style smudge depth');
+  assert.equal(b.at(`${P},${Q},${IDX}`).bell, BELL + 2);
+  b.add({ ...sceneOf(), bell: BELL + 2 }, { from: 9 });
+  assert.equal(b.at(`${P},${Q},${IDX}`).depth, 2, 'the same battle twice is one battle');
+  assert.equal(b.at(`${P},${Q},${IDX}`).from, 9);
+  for (let i = 0; i < 6; i++) b.add({ ...sceneOf(), bell: BELL + 3 + i });
+  assert.equal(b.at(`${P},${Q},${IDX}`).depth, A.MAX_DEPTH);
+  b.bell(BELL + 8 + A.AFTERMATH_TURNS - 1);
+  assert.equal(b.size, 1, 'still there on its last turn');
+  b.bell(BELL + 8 + A.AFTERMATH_TURNS);
+  assert.equal(b.size, 0, 'gone after AFTERMATH_TURNS');
+  b.add(sceneOf()); b.bell(BELL + 1);
+  b.bell(3);
+  assert.equal(b.size, 0, 'the turn went backwards: another world');
+  b.add(sceneOf(), { world: 'a' });
+  b.add({ ...sceneOf(), p: 2 }, { world: 'b' });
+  assert.equal(b.list().length, 1, 'a scene of another world clears the old world\'s marks');
+});
+
+test('never over the HUD: painted only inside the tile painter (ground and over the props), under the hosts and words', () => {
+  const { c: clock, tick } = handClock();
+  const bus = createBus();
+  const fx = createEngine({ clock, motion: () => 'full', bus });
+  const ins = A.installAftermath(fx, { bus });
+  fx.mount({ map: { view: { x: at.x, y: at.y, zoom: 1.4 }, size: () => ({ width: 1440, height: 900 }), invalidate() {} }, canvas: null });
+  bus.emit('battle', { play: { scene: sceneOf(), t0: 0, speed: 1 } });
+  // during the staged battle nothing of the aftermath shows; after its 7 s phase it does
+  assert.equal(fx.paintGround(recCtx(), { zoom: 1.4, tiles }) + fx.paintOver(recCtx(), { zoom: 1.4, tiles }), 0, 'hidden while the battle plays');
+  tick(7100);
+  const g = recCtx(), o = recCtx();
+  assert.equal(fx.paintGround(g, { zoom: 1.4, tiles }), 1, 'scorch in the ground pass');
+  assert.equal(fx.paintOver(o, { zoom: 1.4, tiles }), 1, 'remains over the props');
+  // nothing on the top canvas, the screen layer or the HUD: no effect added, nothing live
+  assert.equal(fx.live().live, 0, 'no live effect (the top canvas never runs for it)');
+  const top = recCtx();
+  fx.drawTop(top, { t: clock.now(), view: { x: at.x, y: at.y, zoom: 1.4 }, size: { width: 1440, height: 900 } });
+  assert.ok(!top.ops.some(s => s.startsWith('arc(') || s.startsWith('ellipse(')), 'the top pass draws no aftermath');
+  // the source: the painters are registered only on the tile painter's two layers, and the module touches no DOM
+  const src = readFileSync(`${WEB}fx/aftermath.mjs`, 'utf8');
+  assert.deepEqual([...src.matchAll(/fx\.onPaint\('(\w+)'/g)].map(m => m[1]).sort(), ['ground', 'over']);
+  assert.ok(!/document|createElement|querySelector|fx\.add\(|fx\.play\(|layer: 'top'|layer: 'screen'/.test(src), 'no DOM, no top/screen effect');
+  // the map paints the 'over' pass before the hosts (map/sprites.mjs), and the words and HUD lie above the tile canvas
+  const art = readFileSync(`${WEB}map/sprites.mjs`, 'utf8');
+  assert.ok(art.indexOf('fxOver(ctx, { zoom, tiles })') < art.indexOf('// pass 2b: hosts on their tiles'), 'over pass before the hosts');
+  // a tile under fog, or out of view, or the far view: nothing
+  assert.equal(fx.paintOver(recCtx(), { zoom: 1.4, tiles: [{ ...tiles[0], fog: 'unopened' }] }), 0);
+  assert.equal(fx.paintOver(recCtx(), { zoom: (A.AFTERMATH_MIN_R - 2) / RADIUS, tiles }), 0);
+  ins.off();
+  assert.equal(fx.paintGround(recCtx(), { zoom: 1.4, tiles }), 0);
+});
+
+test('reduced motion still shows the static decals (the same picture at any time); effects off hides them', () => {
+  const { c: clock, tick } = handClock();
+  const bus = createBus();
+  let level = 'reduced';
+  const fx = createEngine({ clock, motion: () => level, bus });
+  A.installAftermath(fx, { bus });
+  fx.mount({ map: { view: { x: at.x, y: at.y, zoom: 1.4 }, size: () => ({ width: 1440, height: 900 }), invalidate() {} }, canvas: null });
+  bus.emit('aftermath', { scene: sceneOf() });
+  const frame = () => { const g = recCtx(), o = recCtx(); const n = fx.paintGround(g, { zoom: 1.4, tiles }) + fx.paintOver(o, { zoom: 1.4, tiles }); return { n, ops: [...g.ops, ...o.ops].join(';') }; };
+  const a = frame();
+  assert.equal(a.n, 2, 'scorch and remains in reduced motion');
+  assert.ok(a.ops.includes('ellipse('), 'horses and shields drawn');
+  tick(3700);
+  assert.equal(frame().ops, a.ops, 'still: nothing moves in reduced motion (the smoke column stands)');
+  level = 'full';
+  const f1 = frame().ops; tick(900); const f2 = frame().ops;
+  assert.notEqual(f1, f2, 'in full motion only the smoke column drifts');
+  level = 'off';
+  assert.equal(frame().n, 0, 'effects off: no decoration');
+  // the bell moves the turn: the marks step down, then go
+  level = 'reduced';
+  bus.emit('bell', { turn: BELL + 5 });
+  assert.equal(frame().n, 1, 'turn 5: only the scorch is left');
+  bus.emit('bell', { turn: BELL + 6 });
+  assert.equal(frame().n, 0, 'turn 6: gone');
+});
+
+test('the painters: each layer draws only while its turns last', () => {
+  const book = A.createAftermath();
+  book.add(sceneOf());
+  const counts = age => {
+    book.bell(BELL + age);
+    const st = stOf(0, { now: book.now() }), items = A.marksInView(book, st);
+    return [A.paintScorch(recCtx(), st, items), A.paintRemains(recCtx(), st, items)];
+  };
+  assert.deepEqual(counts(0), [1, 1]);
+  assert.deepEqual(counts(4), [1, 1]);
+  assert.deepEqual(counts(5), [1, 0]);
+  // horses: drawn at age 2, not at age 3 (riderlessHorse draws the saddle seat with ellipse; count the horse's legs' hooves)
+  const hooves = age => { const b = A.createAftermath(); b.add(sceneOf()); b.bell(BELL + age); const st = stOf(0, { now: b.now() }); const c = recCtx(); A.paintRemains(c, st, A.marksInView(b, st)); return c.ops.filter(s => s.startsWith('ellipse(')).length; };
+  assert.ok(hooves(2) > hooves(3), 'the horse is gone at turn 3');
+});
+
+test('screen shake: a switch of its own (default on), and never outside full motion', () => {
+  assert.equal(DEFAULTS.shake, 'on');
+  const store = new Map(), storage = { get: k => store.get(k) ?? null, set: (k, v) => store.set(k, v) };
+  assert.equal(loadUi(storage, 'k').shake, 'on');
+  assert.equal(saveUi(storage, 'k', { shake: 'off' }).shake, 'off');
+  assert.equal(saveUi(storage, 'k', { shake: 'bogus' }).shake, 'on', 'unknown values fall back');
+  let sw = 'on';
+  setShakeSource(() => sw);
+  try {
+    assert.equal(shakeOn('full'), true);
+    assert.equal(shakeOn('reduced'), false);
+    sw = 'off';
+    assert.equal(shakeOn('full'), false);
+    const { c: clock } = handClock();
+    const fx = createEngine({ clock, motion: () => 'full', bus: createBus() });
+    assert.equal(fx.shake(6, 200), false, 'the engine does not shake with the switch off');
+    sw = 'on';
+    assert.equal(fx.shake(6, 200), true);
+  } finally { setShakeSource(null); }
+  const app = readFileSync(`${WEB}app.mjs`, 'utf8');
+  assert.match(app, /data-act="fx-shake"/, 'a settings row');
+  assert.match(app, /'fx-shake': d =>/, 'its handler');
+  assert.match(app, /startFx\(\{ map, canvas, effects: \(\) => FS\.ui\?\.effects, shake: \(\) => FS\.ui\?\.shake \}\)/);
+  assert.match(readFileSync(fileURLToPath(new URL('../../permutation-server/web/lang/en-frontier-play.mjs', import.meta.url)), 'utf8'), /'画面の揺れ': 'Screen shake'/);
+});
+
+test('wiring: the page reports every scene it builds; the stage installs the aftermath; the demo has a sample', () => {
+  const app = readFileSync(`${WEB}app.mjs`, 'utf8');
+  assert.match(app, /if \(!scene\) return false;\n.*\n  fxEmit\('aftermath', \{ scene, world \}\);/);
+  assert.match(readFileSync(`${WEB}fx/stage.mjs`, 'utf8'), /fx\.aftermath = installAftermath\(fx, \{ bus \}\)/);
+  assert.equal(typeof SAMPLES.aftermath?.run, 'function');
+});
