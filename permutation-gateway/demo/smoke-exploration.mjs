@@ -79,6 +79,10 @@ async function noWalletPrompt(step) {
   const hit = WALLET_PROMPT.exec(text)?.[0] ?? null, buttons = await page.locator('[data-act="connect"]').count();
   check(!hit && buttons === 0, `${step}: no wallet prompt${hit || buttons ? ` (FOUND "${hit}", ${buttons})` : ''}`);
 }
+// (path-exploration, D-path-exploration-5: Escape on the result screen is its "Keep looking" — goalhud.mjs resultKeys —, so a
+//  result that came in the middle of an iteration was dismissed by the next order's Escape and "the result screen is shown"
+//  failed now and then. No Escape while the result screen stands.)
+const escape = async () => { if (await page.locator('#demo-result').count().catch(() => 0)) return; await page.keyboard.press('Escape').catch(() => {}); };
 async function press(sel, { timeout = 8_000 } = {}) {
   const l = page.locator(sel).first(), t0 = Date.now();
   for (;;) {
@@ -95,7 +99,7 @@ async function order(what, name, doIt) {
   const before = (await orders()).length;
   let pressed = false;
   for (let attempt = 0; attempt < 3 && !pressed; attempt++) {
-    if (attempt) { await page.keyboard.press('Escape').catch(() => {}); await press('[data-act="drawer-close"]', { timeout: 1_500 }); await sleep(600); }
+    if (attempt) { await escape(); await press('[data-act="drawer-close"]', { timeout: 1_500 }); await sleep(600); }
     pressed = await doIt();
   }
   if (!pressed) { say(`    ${what}: NOT PRESSED`); return false; }
@@ -196,12 +200,12 @@ while (!result && Date.now() < deadline) {
   if (built < BUILDS.length && tries++ < 40) {
     const item = BUILDS[built];
     if (await order(`build item ${item}`, 'Build', async () => { await tab('holding'); await unfold('v-build'); return press(`#hp-build [data-act="build"][data-item="${item}"]:not([disabled])`, { timeout: 2_000 }); })) built++;
-    await page.keyboard.press('Escape').catch(() => {});
+    await escape();
   }
   // train what the stores pay for (100 Spearmen: 60 food, 20 ore, 10 gold), form every 200 at home
   const st = m.stores, can = Math.floor(Math.min(st[0] / 0.6, st[3] / 0.2, st[5] / 0.1) / 100) * 100;
-  if (can >= 200) { await train(Math.min(can, 1000)); await page.keyboard.press('Escape').catch(() => {}); }
-  else if ((m.reserve?.[0] ?? 0) >= 200) { await muster(m.reserve[0]); await page.keyboard.press('Escape').catch(() => {}); }
+  if (can >= 200) { await train(Math.min(can, 1000)); await escape(); }
+  else if ((m.reserve?.[0] ?? 0) >= 200) { await muster(m.reserve[0]); await escape(); }
   const mk = x.marker, onMarker = h => h.province[0] === mk.p && h.province[1] === mk.q && h.tile === mk.tile;
   const atHome = h => h.province[0] === m.village[0] && h.province[1] === m.village[1];
   const ready = m.hosts.filter(h => h.state === 1 && h.unit === 0 && h.stamina >= 74 && h.readyBell <= g.turn && !m.marches.some(z => z.host === h.id) && atHome(h) && !onMarker(h)).sort((a, b) => b.troops - a.troops);
@@ -209,7 +213,7 @@ while (!result && Date.now() < deadline) {
   for (const h of ready) {
     if (!(sent === 0 ? home >= 300 : h.troops >= 150)) break;
     if (await marchMarker(h.id)) sent++;
-    await page.keyboard.press('Escape').catch(() => {});
+    await escape();
   }
   markerSeen = Math.max(markerSeen, await page.locator('#demo-castles .demo-marker').count());
   if (x.holder === g.player) { heldMax = Math.max(heldMax, x.held); planted ??= g.turn; }
