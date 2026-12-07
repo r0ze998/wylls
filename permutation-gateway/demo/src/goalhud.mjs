@@ -2613,7 +2613,7 @@ export function realHref(FS, nation = null) {
  * ring and its focus fence go round its buttons (resultKeys); the press opens the address in this tab (realGo).
  */
 export function realWorldHtml(href, t = T()) {
-  return href ? `<div class="dr-real" data-real-world="result"><p>${esc(t.realLine)}</p><button type="button" class="dr-real-go" data-real-href="${esc(href)}">${esc(t.realGo)}</button></div>` : '';
+  return href ? `<div class="dr-real" data-real-world="result"><p>${esc(t.realLine)}</p><button type="button" class="dr-real-go" data-dr="real" data-real-href="${esc(href)}">${esc(t.realGo)}</button></div>` : '';
 }
 /** (item 25-2) A press on the result screen's "Join the real world": the bridge address, in this tab. → whether it went. */
 export function realGo(e, loc = globalThis.location) {

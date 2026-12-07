@@ -164,7 +164,7 @@ test('the demo\'s three places: the title (app renderIntro), the tag\'s live lin
   assert.equal(hud.realHref({ sample: { demo: { live: 'http://x.example/' } } }), null);
   assert.equal(hud.realHref({ sample: {} }), null, 'not the demo');
   const box = hud.realWorldHtml(hud.realHref(FS, 2));
-  assert.match(box, /<div class="dr-real" data-real-world="result"><p>The same six nations, shared with other rulers, in a world that never ends\.<\/p><button type="button" class="dr-real-go" data-real-href="https:\/\/play\.example\.org\/frontier\/frontier\/#wylls-from=demo&amp;nation=2&amp;lang=en">Join the real world<\/button><\/div>/);
+  assert.match(box, /<div class="dr-real" data-real-world="result"><p>The same six nations, shared with other rulers, in a world that never ends\.<\/p><button type="button" class="dr-real-go" data-dr="real" data-real-href="https:\/\/play\.example\.org\/frontier\/frontier\/#wylls-from=demo&amp;nation=2&amp;lang=en">Join the real world<\/button><\/div>/);
   // the press: the bridge address in this tab; nothing for any other press or a non-https address
   const went = [], loc = { assign: u => went.push(u) };
   const press = (href, inResult = true) => ({ prevented: false, preventDefault() { this.prevented = true; }, target: { closest: sel => (sel === '#demo-result [data-real-href]' && inResult ? { getAttribute: () => href } : null) } });
