@@ -28,6 +28,7 @@ import { BASE_PROD, TIER_BONUS_PCT, BUILDINGS, RES } from '../../screens/rules.m
 import { NATION_PATHS } from '../../screens/demowin.mjs';
 import { answerOf } from '../../../permutation-server/web/frontier/hud/outlook.mjs';
 import { pathEvents } from './pathchron.mjs';
+import { isCastleClip, queueCastleClip } from './castleclip.mjs';
 
 const KEYS = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
 const nationName = n => (Number.isInteger(n) && n >= 0 && n < 6 ? CIV_NAMES[KEYS[n]] : '—');
@@ -1434,14 +1435,14 @@ export function goalAlerts(prev, g, attacked = []) {
     const was = prev.castles.find(k => k.p === c.p && k.q === c.q && k.tile === c.tile);
     if (was && was.holder !== g.player && c.holder === g.player) {
       const bell = Number.isFinite(Number(c.since)) && Number(c.since) > 0 ? Number(c.since) : g.turn;
-      out.push({ key: `took:${c.nation}:${bell}`, kind: c.nation === g.player ? 'retaken' : 'captured', castle: c, bell, hold: g.rules?.holdBells ?? null });
+      out.push({ key: `took:${c.nation}:${bell}`, kind: c.nation === g.player ? 'retaken' : 'captured', castle: c, bell, hold: g.rules?.holdBells ?? null, from: was.holder ?? null });
     }
     // (fix-loop37, loop-play37 nit-1: a loss is told with the turn the castle changed hands — the new holder's `since`, as a
     //  capture is — not the turn the page looked: the clash is resolved ~2 turns after its arrivals, so "turn 96" was said
     //  for a castle lost at 94)
     if (was && was.holder === g.player && c.holder !== g.player && c.holder !== null && c.holder !== undefined) {
       const bell = Number.isFinite(Number(c.since)) && Number(c.since) > 0 ? Number(c.since) : g.turn;
-      out.push({ key: `lost:${c.nation}:${bell}`, kind: c.nation === g.player ? 'lostOwn' : 'lost', castle: c, holder: c.holder, bell });
+      out.push({ key: `lost:${c.nation}:${bell}`, kind: c.nation === g.player ? 'lostOwn' : 'lost', castle: c, holder: c.holder, bell, from: was.holder });
     }
     // (Q-LP39-2 (a): the own nation's castle from one rival to another — 'lostOwn' told only the first take)
     if (was && c.nation === g.player && isHeld(was.holder) && was.holder !== g.player && isHeld(c.holder) && c.holder !== g.player && c.holder !== was.holder) {
@@ -2932,6 +2933,8 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     if (rec && k !== toldKey) { toldKey = k; try { section?.set?.(TOLD_SECTION, rec); } catch { /* no save: as before */ } }
     if (!fresh.length) return;
     for (const a of fresh) told.add(a.key);
+    // A castle the player took or lost: record a clip of that clash (castleclip.mjs). Nothing is encoded for any other notice.
+    for (const a of fresh) if (isCastleClip(a.kind)) queueCastleClip(doc, a, { player: g.player, read, live, map: () => map });
     // (loop-play35 BREAK-1: only a warning flashes the card and marks its row; a capture is a success notice of its own)
     const warns = fresh.filter(WARNING), took = fresh.filter(a => !WARNING(a));
     for (const a of warns) if (a.castle) alertAt.set(a.castle.nation, Date.now() + FLASH_MS);
