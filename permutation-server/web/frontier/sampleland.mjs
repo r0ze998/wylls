@@ -18,7 +18,8 @@
 // transaction is signed or sent); nothing else of the program's territory (conquest of tiles with a keep) is played.
 import { mayClaim, SRC_HOME, SRC_OWN, SRC_NATION_LAND } from './territory-rules.mjs';
 import { TERRITORY_V1, claimCostV1, tileUpkeepV1 } from './flocalplay-territory.mjs';
-import { hexDistance, ringOf } from './fgeo.mjs';
+import { hexDistance, ringOf, tileHex } from './fgeo.mjs';
+import { PLOT_LAND_RADIUS } from './fplots.mjs';
 
 export const PROVINCE_TILES = 61;
 /** TERRITORY_V1's kernel parameters in territory-rules.mjs `mayClaim`'s shape (frontier-abi TERRITORY_V1.kernel). */
@@ -75,8 +76,14 @@ export const nationVillageIn = (pr, faction) => Number.isInteger(faction) && (pr
  *
  * `provinces`: `[{p, q, province, owners}]` (owners: the 61 tile owners of the map's read, 255 = none);
  * `home`: `{p, q}`; `faction`; `ownTiles`: Set of "p,q,tile" this page claimed.
+ * `near` (fix-lp66b, owner Q-LP66-2 (a)): `{p, q, tile, tier}` of the first village in a world with buildings on tiles —
+ * each row then names the free tile NEAREST to it (hex distance; ties: the lowest index) outside the village's own land
+ * (its worked radius by tier, fplots.mjs PLOT_LAND_RADIUS: that is building land already), so a claim adds building land
+ * (own tiles within 3 of the village). Without it: the lowest free index, as before.
  */
-export function sampleClaimRows({ provinces, home, faction, ownTiles = new Set() }) {
+export function sampleClaimRows({ provinces, home, faction, ownTiles = new Set(), near: village = null }) {
+  const nh = village ? tileHex(Number(village.p), Number(village.q), Number(village.tile)) : null;
+  const landR = PLOT_LAND_RADIUS[Number(village?.tier ?? 0)] ?? PLOT_LAND_RADIUS[0];
   const list = (provinces ?? []).filter(x => x && x.province && Array.isArray(x.owners) && x.owners.length === PROVINCE_TILES);
   const mineIn = x => [...ownTiles].some(k => k.startsWith(`${x.p},${x.q},`) && x.owners[Number(k.split(',')[2])] === faction);
   const own = list.filter(mineIn), nation = list.filter(x => nationVillageIn(x.province, faction));
@@ -91,8 +98,16 @@ export function sampleClaimRows({ provinces, home, faction, ownTiles = new Set()
     const from = src === 'own' ? own : src === 'nation' ? nation : [];
     const w = src ? from.reduce((b, y) => (provinceDistance(x, y) < provinceDistance(x, b) ? y : b)) : null;
     const blocked = blockedTiles(x.province);
-    let tile = null;
-    for (let i = 0; i < PROVINCE_TILES; i++) if (!blocked.has(i) && x.owners[i] === 255 && !ownTiles.has(`${x.p},${x.q},${i}`)) { tile = i; break; }
+    let tile = null, best = Infinity, inLand = null;
+    for (let i = 0; i < PROVINCE_TILES; i++) {
+      if (blocked.has(i) || x.owners[i] !== 255 || ownTiles.has(`${x.p},${x.q},${i}`)) continue;
+      if (!nh) { tile = i; break; }
+      const h = tileHex(Number(x.p), Number(x.q), i), d = h ? hexDistance(nh.q, nh.r, h.q, h.r) : Infinity;
+      // (a free tile of the village's own land: taken only when the province has no other — it is still a tile to claim)
+      if (d <= landR) { inLand ??= i; continue; }
+      if (tile === null || d < best) { tile = i; best = d; }
+    }
+    if (tile === null) tile = inLand;
     rows.push({ p: x.p, q: x.q, tile, home: nearest.home, mine: mineIn(x), witness: w ? { kind: src, p: w.p, q: w.q } : null,
       upkeepMilli: tileUpkeepV1(nearest.home), ring: ringOf(Number(x.p), Number(x.q)) });
   }
