@@ -17,7 +17,10 @@
 //!   user's session key takes the whole escrow back, the instance keeps its account with `closed = 1`
 //!   (Q-11B2-4 = B) and its head equals the verifier VE's transcription of the exit step; no second exit, no call
 //!   after it;
-//! - Holding + escrow is conserved at every step.
+//! - Holding + escrow is conserved at every step;
+//! - escrow and grants never cross Seasons (Q-VPR560-1 = A): the grant and the instance carry the Season id in
+//!   their seeds, a Season-11 escrow is not released into the same wallet's Season-12 Holding, and comes back in
+//!   Season 11.
 //!
 //! Input: `PSF_SO_LOCALNET_EXT` (else `permutation-frontier/target/deploy-localnet-ext-sbf/`). CU per instruction
 //! is printed as `ext-cu …` lines (run with `--nocapture`). No key file: derived test keys in memory.
@@ -197,11 +200,38 @@ fn buffer_of(c: &Chain, author: &Address) -> Address {
 fn reg_of(c: &Chain, mid: &[u8; 32]) -> Address {
     pda(c, &[xp::SEED_REGISTRATION, mid])
 }
-fn grant_of(c: &Chain, wallet: &Address, mid: &[u8; 32]) -> Address {
-    pda(c, &[xp::SEED_GRANT, wallet.as_ref(), mid])
+/// The season every test but the cross-Season one plays in (`world()`).
+const S11: u64 = 11;
+
+fn season_of(c: &Chain, id: u64) -> Address {
+    pda(c, &[b"season", &id.to_le_bytes()])
 }
-fn inst_of(c: &Chain, wallet: &Address, mid: &[u8; 32]) -> Address {
-    pda(c, &[xp::SEED_INSTANCE, wallet.as_ref(), mid])
+/// The Season id a Citizen account carries.
+fn citizen_season(c: &Chain, citizen: &Address) -> u64 {
+    u64::from_le_bytes(
+        c.data(citizen)[C::SEASON_ID..C::SEASON_ID + 8]
+            .try_into()
+            .unwrap(),
+    )
+}
+/// `xg‖le64(season id)‖wallet‖manifest id` (Q-VPR560-1 = A).
+fn grant_of(c: &Chain, season: u64, wallet: &Address, mid: &[u8; 32]) -> Address {
+    pda(
+        c,
+        &[xp::SEED_GRANT, &season.to_le_bytes(), wallet.as_ref(), mid],
+    )
+}
+/// `xi‖le64(season id)‖wallet‖manifest id` (Q-VPR560-1 = A).
+fn inst_of(c: &Chain, season: u64, wallet: &Address, mid: &[u8; 32]) -> Address {
+    pda(
+        c,
+        &[
+            xp::SEED_INSTANCE,
+            &season.to_le_bytes(),
+            wallet.as_ref(),
+            mid,
+        ],
+    )
 }
 
 fn write(c: &mut Chain, author: &Keypair, offset: u16, part: &[u8]) -> SendResult {
@@ -264,13 +294,24 @@ fn set_status(c: &mut Chain, who: &Keypair, mid: &[u8; 32], to: u8) -> SendResul
 }
 
 fn grant(c: &mut Chain, wallet: &Keypair, mid: &[u8; 32], g: &xix::Grant) -> SendResult {
+    grant_in(c, S11, wallet, mid, g)
+}
+
+fn grant_in(
+    c: &mut Chain,
+    season: u64,
+    wallet: &Keypair,
+    mid: &[u8; 32],
+    g: &xix::Grant,
+) -> SendResult {
     let w = wallet.pubkey();
     let i = ix(
         c,
         &[
             (w, true, true),
+            (season_of(c, season), false, false),
             (reg_of(c, mid), false, false),
-            (grant_of(c, &w, mid), false, true),
+            (grant_of(c, season, &w, mid), false, true),
             (sys(), false, false),
         ],
         xix::grant(g),
@@ -290,6 +331,7 @@ fn call(
     seq: u64,
 ) -> SendResult {
     let wallet = e.wallet.pubkey();
+    let s = citizen_season(c, &e.citizen);
     let i = ix(
         c,
         &[
@@ -299,8 +341,8 @@ fn call(
             (e.citizen, false, true),
             (e.holding, false, true),
             (reg_of(c, mid), false, true),
-            (grant_of(c, &wallet, mid), false, true),
-            (inst_of(c, &wallet, mid), false, true),
+            (grant_of(c, s, &wallet, mid), false, true),
+            (inst_of(c, s, &wallet, mid), false, true),
             (sys(), false, false),
         ],
         xix::call(entry, args, seq),
@@ -310,6 +352,7 @@ fn call(
 
 fn withdraw(c: &mut Chain, e: &Estate, actor: &Keypair, mid: &[u8; 32], seq: u64) -> SendResult {
     let wallet = e.wallet.pubkey();
+    let s = citizen_season(c, &e.citizen);
     let i = ix(
         c,
         &[
@@ -317,8 +360,8 @@ fn withdraw(c: &mut Chain, e: &Estate, actor: &Keypair, mid: &[u8; 32], seq: u64
             (e.citizen, false, false),
             (e.holding, false, true),
             (reg_of(c, mid), false, false),
-            (grant_of(c, &wallet, mid), false, false),
-            (inst_of(c, &wallet, mid), false, true),
+            (grant_of(c, s, &wallet, mid), false, false),
+            (inst_of(c, s, &wallet, mid), false, true),
         ],
         xix::withdraw(seq),
     );
@@ -596,7 +639,7 @@ fn call_and_withdraw_end_to_end() {
     expect_lands(r, "ExtPublish");
     let operator = c.upgrade_authority.insecure_clone();
     c.airdrop(&operator.pubkey(), 1_000_000_000);
-    let inst = inst_of(&c, &a.wallet.pubkey(), &mid);
+    let inst = inst_of(&c, S11, &a.wallet.pubkey(), &mid);
 
     // Pending: no call.
     assert_ext(
@@ -614,7 +657,14 @@ fn call_and_withdraw_end_to_end() {
     );
     let g = open_grant(&c);
     let l = expect_lands(grant(&mut c, &a.wallet, &mid, &g), "ExtGrant");
-    assert!(record(&l, xp::REC_GRANT).is_some());
+    let rec = record(&l, xp::REC_GRANT).expect("EXT_GRANT record");
+    assert_eq!(&rec[1..33], &mid);
+    assert_eq!(&rec[33..65], a.wallet.pubkey().as_ref());
+    assert_eq!(
+        &rec[65..73],
+        &S11.to_le_bytes(),
+        "the grant names its Season"
+    );
     // The grant does not allow entry 2.
     assert_ext(
         call(&mut c, &w, &a, &a.wallet, &mid, 2, &[1_000], 0),
@@ -627,9 +677,12 @@ fn call_and_withdraw_end_to_end() {
     );
     assert!(c.is_absent(&inst));
 
-    // deposit(20 wood): the program writes exactly what the kernel computes on the pre-state.
-    let pre = read_kholding(&c.data(&a.holding));
+    // deposit(20 wood): the program writes exactly what the kernel computes on the pre-state. The clock moves
+    // first, so a touch of the dormancy clock would write a different value (verify-pr560 T-1).
     let dormancy = last_owner_action(&c, &a);
+    c.advance(600);
+    assert!(c.now > dormancy);
+    let pre = read_kholding(&c.data(&a.holding));
     let want = fx::run(&body, 0, &[20_000], c.now, &Instance::fresh(&body), &pre).unwrap();
     let wood0 = stock(&c, &a, WOOD);
     let l = expect_lands(
@@ -847,8 +900,8 @@ fn the_exit_opens_when_the_grant_ends_and_the_cap_counts_instances() {
             (a.citizen, false, true),
             (b.holding, false, true),
             (reg_of(&c, &mid), false, true),
-            (grant_of(&c, &a.wallet.pubkey(), &mid), false, true),
-            (inst_of(&c, &a.wallet.pubkey(), &mid), false, true),
+            (grant_of(&c, S11, &a.wallet.pubkey(), &mid), false, true),
+            (inst_of(&c, S11, &a.wallet.pubkey(), &mid), false, true),
             (sys(), false, false),
         ],
         xix::call(0, &[1_000], 1),
@@ -873,8 +926,8 @@ fn the_exit_opens_when_the_grant_ends_and_the_cap_counts_instances() {
     // A session key cannot write the wallet's grant (it would only write a grant of its own key).
     let session = c.funded(b"ext-session-b", 1);
     expect_lands(grant(&mut c, &session, &mid, &g), "a session's own grant");
-    assert!(c.is_absent(&inst_of(&c, &session.pubkey(), &mid)));
-    let gd = c.data(&grant_of(&c, &a.wallet.pubkey(), &mid));
+    assert!(c.is_absent(&inst_of(&c, S11, &session.pubkey(), &mid)));
+    let gd = c.data(&grant_of(&c, S11, &a.wallet.pubkey(), &mid));
     assert_eq!(gd[xp::grant::REVOKED], 1, "the wallet's grant is untouched");
 }
 
@@ -904,4 +957,276 @@ fn a_manifest_pinned_to_another_core_never_runs_and_its_escrow_is_never_stuck() 
         withdraw(&mut c, &a, &a.wallet, &mid, 0),
         ExtError::InstanceClosed,
     );
+}
+
+/// A program refusal with a Frontier code, raised by the lane's program (`assert_code` checks the default id).
+#[track_caller]
+fn assert_lane_code(program: Address, r: SendResult, e: E) {
+    use permutation_frontier_svm_tests::chain::AnyCode;
+    match r {
+        Ok(l) => panic!("expected {}, landed:\n{}", e.name(), l.logs.join("\n")),
+        Err(f) => {
+            assert_eq!(
+                f.code,
+                Some(e.code()),
+                "{}: {}\n{}",
+                e.name(),
+                f.err,
+                f.logs.join("\n")
+            );
+            let line = format!(
+                "Program {} failed: custom program error: {:#x}",
+                program,
+                e.code()
+            );
+            assert!(f.logs.iter().any(|l| l == &line), "{}", f.logs.join("\n"));
+        }
+    }
+}
+
+/// A raw ExtCall / ExtWithdraw naming any grant and instance address (the helpers derive this world's).
+#[allow(clippy::too_many_arguments)]
+fn call_at(
+    c: &mut Chain,
+    season: Address,
+    e: &Estate,
+    mid: &[u8; 32],
+    grant_at: Address,
+    inst_at: Address,
+    entry: u8,
+    args: &[i64],
+    seq: u64,
+) -> SendResult {
+    let wk = e.wallet.pubkey();
+    let i = ix(
+        c,
+        &[
+            (wk, true, false),
+            (wk, true, true),
+            (season, false, false),
+            (e.citizen, false, true),
+            (e.holding, false, true),
+            (reg_of(c, mid), false, true),
+            (grant_at, false, true),
+            (inst_at, false, true),
+            (sys(), false, false),
+        ],
+        xix::call(entry, args, seq),
+    );
+    send(c, "ExtCall (raw)", i, &[&e.wallet])
+}
+
+fn withdraw_at(
+    c: &mut Chain,
+    citizen: Address,
+    holding: Address,
+    wallet: &Keypair,
+    mid: &[u8; 32],
+    grant_at: Address,
+    inst_at: Address,
+    seq: u64,
+) -> SendResult {
+    let i = ix(
+        c,
+        &[
+            (wallet.pubkey(), true, false),
+            (citizen, false, false),
+            (holding, false, true),
+            (reg_of(c, mid), false, false),
+            (grant_at, false, false),
+            (inst_at, false, true),
+        ],
+        xix::withdraw(seq),
+    );
+    send(c, "ExtWithdraw (raw)", i, &[wallet])
+}
+
+/// Q-VPR560-1 = A (r0ze 12-07 18:57; verify-pr560 F-1): an escrow locked from a Holding of Season 11 is never
+/// released into the same wallet's Holding of Season 12 on the same program, and a grant given for Season 11
+/// authorises nothing there. Before the fix the grant and the instance were program-rooted (`xg‖wallet‖id`,
+/// `xi‖wallet‖id`) and the Season-12 release landed (+20,000 wood). The Season-11 escrow still comes back in
+/// Season 11.
+#[test]
+fn escrow_and_grants_never_cross_seasons() {
+    let (mut c, w, a, _b) = world();
+    let author = c.funded(b"ext-author-xs", 10);
+    let body = box_body(4);
+    let bytes = manifest(
+        &author.pubkey(),
+        "deposit box",
+        LANE_VERSION,
+        &body.encode(),
+    );
+    let (mid, r) = register(&mut c, &author, &bytes);
+    expect_lands(r, "ExtPublish");
+    let operator = c.upgrade_authority.insecure_clone();
+    c.airdrop(&operator.pubkey(), 1_000_000_000);
+    expect_lands(
+        set_status(&mut c, &operator, &mid, xp::STATUS_ACTIVE),
+        "activate",
+    );
+    let g = open_grant(&c);
+    expect_lands(grant(&mut c, &a.wallet, &mid, &g), "ExtGrant (Season 11)");
+    let wood11 = stock(&c, &a, WOOD);
+    expect_lands(
+        call(&mut c, &w, &a, &a.wallet, &mid, 0, &[20_000], 0),
+        "deposit in Season 11",
+    );
+    assert_eq!(stock(&c, &a, WOOD), wood11 - 20_000);
+    let wk = a.wallet.pubkey();
+    let inst11 = inst_of(&c, S11, &wk, &mid);
+    let grant11 = grant_of(&c, S11, &wk, &mid);
+    assert_eq!(read_instance(&c, &inst11, 1).0.escrow[WOOD], 20_000);
+
+    // A second world (Season 12) on the same program: Season 11's account at Season 12's PDA with id 12 and its
+    // bump (the harness has one genesis round), as verify-pr560's probe built it.
+    let mut p = params_for(&c);
+    p.program_version = LANE_VERSION;
+    let w2 = World::with_params(&mut c, 12, p);
+    let (s12, bump12) =
+        Address::find_program_address(&[b"season", &12u64.to_le_bytes()], &c.program);
+    assert_eq!(s12, w2.a.season, "season seed");
+    assert_eq!(s12, season_of(&c, 12));
+    let mut sd = c.data(&w.a.season);
+    sd[8..16].copy_from_slice(&12u64.to_le_bytes());
+    sd[65] = bump12;
+    c.put_program_account(s12, sd);
+    c.advance(60);
+    // The same wallet's Citizen + Holding in Season 12 (a crafted estate re-keyed to wallet a).
+    let x = w2.craft_estate(&mut c, "xs", 0, (2, 0), 0);
+    let cit12 = w2.a.citizen(&wk);
+    let mut cd = c.data(&x.citizen);
+    cd[C::WALLET..C::WALLET + 32].copy_from_slice(wk.as_ref());
+    cd[C::RENT_PAYER..C::RENT_PAYER + 32].copy_from_slice(wk.as_ref());
+    cd[C::JOIN_SHARD] = fclient::addr::join_shard_of(&wk.to_bytes());
+    let tag = fclient::addr::citizen_tag_u64(&cit12);
+    cd[C::CITIZEN_TAG..C::CITIZEN_TAG + 8].copy_from_slice(&tag.to_le_bytes());
+    c.put_program_account(cit12, cd);
+    let mut hd = c.data(&x.holding);
+    hd[HV::OWNER_CITIZEN..HV::OWNER_CITIZEN + 32].copy_from_slice(cit12.as_ref());
+    c.set_data(&x.holding, hd);
+    let a12 = Estate {
+        wallet: a.wallet.insecure_clone(),
+        faction: x.faction,
+        p: x.p,
+        q: x.q,
+        site: x.site,
+        gen: x.gen,
+        tile: x.tile,
+        holding: x.holding,
+        province: x.province,
+        citizen: cit12,
+    };
+    assert_eq!(citizen_season(&c, &a12.citizen), 12);
+    let wood12 = stock(&c, &a12, WOOD);
+    // Season 11's Holding produced during the minute; no send below moves the clock.
+    let wood11_now = stock(&c, &a, WOOD);
+    let inst12 = inst_of(&c, 12, &wk, &mid);
+    let grant12 = grant_of(&c, 12, &wk, &mid);
+    // The addresses the program-rooted seeds gave (what verify-pr560's probe used).
+    let inst_old = pda(&c, &[xp::SEED_INSTANCE, wk.as_ref(), &mid]);
+    let grant_old = pda(&c, &[xp::SEED_GRANT, wk.as_ref(), &mid]);
+
+    // 1. Season 12's own addresses: no grant there.
+    assert_ext(
+        call(&mut c, &w2, &a12, &a.wallet, &mid, 1, &[20_000], 1),
+        ExtError::NoGrant,
+    );
+    // 2. Season 11's grant and instance with a Season-12 Holding: not this world's addresses.
+    assert_lane_code(
+        c.program,
+        call_at(&mut c, s12, &a12, &mid, grant11, inst11, 1, &[20_000], 1),
+        E::BadAddress,
+    );
+    // 3. The old program-rooted addresses: refused too.
+    assert_lane_code(
+        c.program,
+        call_at(
+            &mut c,
+            s12,
+            &a12,
+            &mid,
+            grant_old,
+            inst_old,
+            1,
+            &[20_000],
+            1,
+        ),
+        E::BadAddress,
+    );
+    // 4. The exit from Season 12: Season 11's instance is not this world's; Season 12 has none.
+    assert_lane_code(
+        c.program,
+        withdraw_at(
+            &mut c,
+            cit12,
+            a12.holding,
+            &a.wallet,
+            &mid,
+            grant11,
+            inst11,
+            1,
+        ),
+        E::BadAddress,
+    );
+    assert_ext(
+        withdraw(&mut c, &a12, &a.wallet, &mid, 0),
+        ExtError::InstanceClosed,
+    );
+    // 5. A Season-11 Citizen cannot send its escrow into a Season-12 Holding.
+    assert!(
+        withdraw_at(
+            &mut c,
+            a.citizen,
+            a12.holding,
+            &a.wallet,
+            &mid,
+            grant11,
+            inst11,
+            1
+        )
+        .is_err(),
+        "Season-11 Citizen with a Season-12 Holding"
+    );
+    // 6. A grant for Season 12 is Season 12's: its fresh instance holds nothing of Season 11's escrow.
+    let l = expect_lands(
+        grant_in(&mut c, 12, &a.wallet, &mid, &g),
+        "ExtGrant (Season 12)",
+    );
+    assert_eq!(
+        &record(&l, xp::REC_GRANT).expect("EXT_GRANT")[65..73],
+        &12u64.to_le_bytes()
+    );
+    assert!(c.is_absent(&inst12));
+    assert_ext(
+        call(&mut c, &w2, &a12, &a.wallet, &mid, 1, &[20_000], 0),
+        ExtError::RulesRefuse,
+    );
+    assert!(c.is_absent(&inst12));
+    assert_ne!(grant12, grant11);
+    assert_ne!(inst12, inst11);
+
+    // Nothing moved between the worlds.
+    assert_eq!(stock(&c, &a12, WOOD), wood12, "Season-12 wood unchanged");
+    let (i11, closed11) = read_instance(&c, &inst11, 1);
+    assert_eq!(i11.escrow[WOOD], 20_000, "Season-11 escrow intact");
+    assert!(!closed11);
+    assert_eq!(stock(&c, &a, WOOD), wood11_now, "Season-11 wood unchanged");
+
+    // The Season-11 escrow comes back in Season 11 (the exit is never stuck by the binding).
+    expect_lands(
+        set_status(&mut c, &operator, &mid, xp::STATUS_PAUSED),
+        "pause",
+    );
+    expect_lands(
+        withdraw(&mut c, &a, &a.wallet, &mid, 1),
+        "ExtWithdraw in Season 11",
+    );
+    assert_eq!(
+        stock(&c, &a, WOOD),
+        wood11_now + 20_000,
+        "the whole escrow back in Season 11"
+    );
+    assert_eq!(stock(&c, &a12, WOOD), wood12);
+    assert!(read_instance(&c, &inst11, 1).1, "closed");
 }

@@ -27,7 +27,9 @@
 //! operator, the program's upgrade authority, activates it; the operator can
 //! pause or revoke; the user's own escrow can always be withdrawn once the
 //! extension stops, the grant ends or the core changes), Q-11B2-4 = B (the
-//! instance account is never closed; the exit sets a 1-byte `closed` flag).
+//! instance account is never closed; the exit sets a 1-byte `closed` flag),
+//! Q-VPR560-1 = A (an escrow and a grant never cross worlds: both carry the
+//! Season id in their seeds).
 
 /// The six instruction tags.
 pub const TAG_WRITE_MANIFEST: u8 = 0xE8;
@@ -52,8 +54,14 @@ pub const KIND_GRANT: u8 = 28;
 pub const KIND_INSTANCE: u8 = 29;
 pub const KIND_BUFFER: u8 = 30;
 
-/// PDA seed prefixes (program-rooted, not Season-rooted: an extension's
-/// state outlives a Season, `workstreams/11-extensions/09-continuing-world.ja.md`).
+/// PDA seed prefixes. The registration (`xr‖manifest id`) and the buffer
+/// (`xb‖author`) are program-wide. The grant and the instance are one
+/// world's each (Q-VPR560-1 = A, r0ze 12-07 18:57): `xg‖le64(season
+/// id)‖wallet‖manifest id` and `xi‖le64(season id)‖wallet‖manifest id`, so
+/// an escrow locked from a Holding of Season S is only ever released into a
+/// Holding of Season S. (In the continuous world a Season is the world, not
+/// a period; `workstreams/11-extensions/09-continuing-world.ja.md` r4 wrote
+/// "not Season-rooted" when a Season was still a period.)
 pub const SEED_REGISTRATION: &[u8] = b"xr";
 pub const SEED_GRANT: &[u8] = b"xg";
 pub const SEED_INSTANCE: &[u8] = b"xi";
@@ -204,7 +212,7 @@ pub mod registration {
     }
 }
 
-/// ExtGrant (kind 28, `xg‖wallet‖manifest id`): 216 B (ext-kernel `grant.rs`).
+/// ExtGrant (kind 28, `xg‖le64(season id)‖wallet‖manifest id`): 216 B (ext-kernel `grant.rs`).
 pub mod grant {
     pub const MAGIC: [u8; 8] = *b"PSF1XGRT";
     pub const WALLET: usize = 8;
@@ -218,7 +226,7 @@ pub mod grant {
     pub const SIZE: usize = 216;
 }
 
-/// ExtInstance (kind 29, `xi‖wallet‖manifest id`): the plan's §6.2 layout
+/// ExtInstance (kind 29, `xi‖le64(season id)‖wallet‖manifest id`): the plan's §6.2 layout
 /// (240 B with the step-chain head, Q-FTG13-1 = A) plus the exit's `closed`
 /// byte (Q-11B2-4 = B): 241 B.
 pub mod instance {

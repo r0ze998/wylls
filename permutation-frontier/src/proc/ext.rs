@@ -22,18 +22,20 @@
 //!   key that announces Seasons, I-51) sets Active / Paused / Revoked; the
 //!   author may only pause or revoke its own. Revocation is final; nothing
 //!   goes back to Pending.
-//! * **ExtGrant** 0xEB `[wallet s,w] [registration r] [grant w] [system]`:
-//!   the user's permission `xg‖wallet‖id` (entries, per-call and total caps,
-//!   calls, expiry, revoked), written only by the wallet (a session key
-//!   signs for its own key, which is no Citizen's wallet).
+//! * **ExtGrant** 0xEB `[wallet s,w] [season r] [registration r] [grant w]
+//!   [system]`: the user's permission `xg‖le64(season id)‖wallet‖id`
+//!   (entries, per-call and total caps, calls, expiry, revoked), written
+//!   only by the wallet (a session key signs for its own key, which is no
+//!   Citizen's wallet). The Season is read at its recomputed PDA in any
+//!   status (a revocation is never blocked by the world's state).
 //! * **ExtCall** 0xEC `[actor s] [payer s,w] [season r] [citizen w] [holding
 //!   w] [registration w] [grant w] [instance w] [system]`: the player
 //!   prologue (wallet or live session, Running Season, action bucket), then
 //!   ext-kernel `Host::call`'s checks in its order, then `effects::run` on
 //!   the caller's own Holding after the tier-aware settle. **Not an owner
 //!   action** (Q-11B-3 = A): the dormancy clock is not touched. The
-//!   instance `xi‖wallet‖id` is created on the first call (payer pays its
-//!   rent; `max_instances` caps the count ever created).
+//!   instance `xi‖le64(season id)‖wallet‖id` is created on the first call
+//!   (payer pays its rent; `max_instances` caps the count ever created).
 //! * **ExtWithdraw** 0xED `[actor s] [citizen r] [holding w] [registration
 //!   r] [grant r] [instance w]`: the core-defined exit (ext-kernel
 //!   `run_withdraw`, transcribed as the verifier's VE does): open when the
@@ -41,6 +43,14 @@
 //!   Season status is read (an exit is never closed by the world's state,
 //!   r4). The whole escrow back to the caller's Holding, the instance's
 //!   `closed` byte set (Q-11B2-4 = B: never closed as an account).
+//!
+//! **One world each (Q-VPR560-1 = A, r0ze 12-07 18:57):** the grant and the
+//! instance carry the Season id in their seeds, and ExtCall / ExtWithdraw
+//! derive both from the Season of the Citizen and Holding they act on. So an
+//! escrow locked from a Holding of Season S is only ever released into a
+//! Holding of Season S, and a grant given for Season S authorises nothing in
+//! another world on the same program. Registrations stay program-wide (a
+//! manifest is content; the operator activates it for the program).
 //!
 //! Each accepted instruction logs one `PSX1` record (`ext_lane::REC_*`):
 //! a local form, not a PS2 record (no entity chain; the PS2 kinds are part
@@ -128,6 +138,16 @@ fn pda(seeds: &[&[u8]], p: &Pubkey) -> R<Pubkey> {
     Pubkey::try_find_program_address(seeds, p)
         .map(|x| x.0)
         .ok_or(BAD_ACCOUNT)
+}
+
+/// The grant's seeds: `xg‖le64(season id)‖wallet‖manifest id`.
+fn grant_seeds<'a>(season: &'a [u8; 8], wallet: &'a [u8; 32], mid: &'a [u8; 32]) -> [&'a [u8]; 4] {
+    [xp::SEED_GRANT, season, wallet, mid]
+}
+
+/// The instance's seeds: `xi‖le64(season id)‖wallet‖manifest id`.
+fn inst_seeds<'a>(season: &'a [u8; 8], wallet: &'a [u8; 32], mid: &'a [u8; 32]) -> [&'a [u8]; 4] {
+    [xp::SEED_INSTANCE, season, wallet, mid]
 }
 
 fn expect_pda(ai: &AccountInfo, seeds: &[&[u8]], p: &Pubkey) -> R<()> {
@@ -541,15 +561,21 @@ fn grant(p: &Pubkey, a: &[AccountInfo], d: &[u8]) -> R<()> {
     if g.per_call.iter().chain(g.budget.iter()).any(|v| *v < 0) {
         return Err(err(ExtError::BadData));
     }
-    let [wallet, reg_ai, grant_ai, _system] = a else {
+    let [wallet, season_ai, reg_ai, grant_ai, _system] = a else {
         return Err(FrontierError::TooManyAccounts.into());
     };
     signer(wallet)?;
     writable(wallet)?;
     writable(grant_ai)?;
+    let now = prologue::now()?.ts;
+    // The Season at its recomputed PDA, any status (Q-VPR560-1 = A: the
+    // grant is this world's only).
+    let sid = prologue::season(season_ai, p, None, &[0, 1, 2, 3, 4, 5, 6], now)?
+        .id
+        .to_le_bytes();
     let r = read_reg(reg_ai, p)?;
     let wk = key(wallet);
-    let seeds: [&[u8]; 3] = [xp::SEED_GRANT, &wk, &r.manifest_id];
+    let seeds = grant_seeds(&sid, &wk, &r.manifest_id);
     expect_pda(grant_ai, &seeds, p)?;
     if !present(grant_ai, p, &XG::MAGIC)? {
         init::init_nft_pda(wallet, grant_ai, &seeds, XG::SIZE, p)?;
@@ -564,10 +590,9 @@ fn grant(p: &Pubkey, a: &[AccountInfo], d: &[u8]) -> R<()> {
     gd[XG::EXPIRES_TS..XG::EXPIRES_TS + 8].copy_from_slice(&g.expires_ts.to_le_bytes());
     put_i64s(&mut gd, XG::PER_CALL, &g.per_call);
     put_i64s(&mut gd, XG::BUDGET, &g.budget);
-    let now = prologue::now()?.ts;
     log(
         xp::REC_GRANT,
-        &[&r.manifest_id, &wk, &d[1..], &now.to_le_bytes()],
+        &[&r.manifest_id, &wk, &sid, &d[1..], &now.to_le_bytes()],
     );
     Ok(())
 }
@@ -591,9 +616,12 @@ fn call(p: &Pubkey, a: &[AccountInfo], d: &[u8]) -> R<()> {
     let pl = player_as(p, a, &super::Auth::Wallet)?;
     let now = pl.now.ts;
     let wallet = xp::rd_32(&citizen.try_borrow_data()?, C::WALLET).ok_or(BAD_ACCOUNT)?;
-    let iseeds: [&[u8]; 3] = [xp::SEED_INSTANCE, &wallet, &r.manifest_id];
+    // This world's grant and instance only (Q-VPR560-1 = A): the Season the
+    // prologue checked, which the Holding must also be in (`owned_holding`).
+    let sid = pl.pc.season.id.to_le_bytes();
+    let iseeds = inst_seeds(&sid, &wallet, &r.manifest_id);
     expect_pda(inst_ai, &iseeds, p)?;
-    expect_pda(grant_ai, &[xp::SEED_GRANT, &wallet, &r.manifest_id], p)?;
+    expect_pda(grant_ai, &grant_seeds(&sid, &wallet, &r.manifest_id), p)?;
     let body = Body::decode(&r.body_bytes).map_err(rules)?;
     let prev = read_inst(inst_ai, p, body.fields.len())?;
     // ext-kernel `Host::call`, in its order.
@@ -783,9 +811,11 @@ fn withdraw(p: &Pubkey, a: &[AccountInfo], d: &[u8]) -> R<()> {
             return Err(err(ExtError::NotOwner));
         }
     }
-    let iseeds: [&[u8]; 3] = [xp::SEED_INSTANCE, &wallet, &r.manifest_id];
-    expect_pda(inst_ai, &iseeds, p)?;
-    expect_pda(grant_ai, &[xp::SEED_GRANT, &wallet, &r.manifest_id], p)?;
+    // This world's instance and grant only (Q-VPR560-1 = A): the Citizen's
+    // Season, which the Holding was just checked to be in.
+    let sid = season_id.to_le_bytes();
+    expect_pda(inst_ai, &inst_seeds(&sid, &wallet, &r.manifest_id), p)?;
+    expect_pda(grant_ai, &grant_seeds(&sid, &wallet, &r.manifest_id), p)?;
     let nfields = Body::decode(&r.body_bytes).map_err(rules)?.fields.len();
     let i = read_inst(inst_ai, p, nfields)?.ok_or(err(ExtError::InstanceClosed))?;
     if seq < i.inst.seq {
