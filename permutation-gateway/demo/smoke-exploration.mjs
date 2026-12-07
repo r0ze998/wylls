@@ -222,6 +222,14 @@ check(markerSeen >= 1, `the map drew the unexplored marker (${markerSeen})`);
 check(heldMax >= 1, `the player's host held the marker (best ${heldMax} turns, planted turn ${planted})`);
 check(!!result, `the game ended: ${JSON.stringify(result)}`);
 check(result?.state === 'won' && result?.paths?.some(p => p.path === 'exploration' && p.nations.includes(Number(opt.nation))), `a win by exploration (${JSON.stringify(result?.paths)})`);
+// (path-exploration, owner r0ze 2026-12-07 23:41: the exploration path's effects — pathexplore.mjs — fired on the game's own
+//  events: the player's plant, the holding counter's beats, land coming out of the chart; read from its trace, never state)
+const efx = await page.evaluate(() => { const t = globalThis.__wyllsExploreFx; return t ? { kinds: t.log.map(x => `${x.kind}${x.own ? '*' : ''}`), ticks: t.ticks, reveals: t.reveals, tiles: t.tiles, played: t.log.reduce((a, x) => a + (x.played ?? 0), 0) } : null; });
+check(!!efx && efx.kinds.includes('planted*'), `effects: the player's plant played (${JSON.stringify(efx?.kinds)})`);
+check(!!efx && (efx.kinds.includes('half') || efx.kinds.includes('final') || efx.ticks > 0), 'effects: the holding counter beat on the map');
+check(!!efx && efx.reveals >= 1 && efx.tiles >= 1, `effects: the fog lifted over newly explored tiles (${efx?.reveals} reveals, ${efx?.tiles} tiles)`);
+check(!!efx && efx.played > 0, `effects: the engine took them (${efx?.played} entries)`);
+check((await page.locator('#demo-castles .demo-marker .dg-standard').count()) <= 1, 'the marker is drawn as its standard (at most one)');
 const PN = JA ? { territory: '旗の城', science: '科学', economy: '経済', exploration: '探検' } : { territory: 'Flag castles', science: 'Science', economy: 'Economy', exploration: 'Exploration' };
 const wantPaths = (result?.paths ?? []).filter(p => p.nations.includes(Number(opt.nation))).map(p => p.path);
 const box = page.locator('#demo-result');
