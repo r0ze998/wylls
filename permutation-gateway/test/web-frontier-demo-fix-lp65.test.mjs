@@ -142,14 +142,15 @@ test('Q-LP65-3 (a): no tie, or a tie that chose nobody — unchanged', () => {
   assert.equal(councilTie(log), false);
   assert.equal(EN(t => councilCountLine(log, 3, st.rules, t)), 'Turn 50 council: you 3 votes · Aster 2 → your nation chosen (1/2)');
   assert.equal(councilCountLine(log, 3, st.rules, TEXT.ja), 'ターン 50 の会議：あなた 3票・アステル 2票 → あなたの国が選ばれた（1/2）');
-  // a tie with equal aid: nobody chosen, no tie reason
+  // a tie with equal aid: nobody chosen; councilTie (the chosen-by-tie-break reason) stays false — the reason for nobody
+  //  is the tie's own since fix-bh7 (owner Q-BH7-7 (a): "(tie: equal aid)", test/web-frontier-demo-fix-bh7.test.mjs)
   const st2 = started({ firstSession: 50, sessionEvery: 25 });
   const s2 = D.session(st2, 50, { 0: 3, 1: 3, 2: 3, 3: 0, 4: 0, 5: 0 });
   assert.equal(s2.chosen, null);
   const log2 = D.recordOf(st2, 3, 51).recent.find(x => x.kind === 'session');
   assert.equal(councilTie(log2), false);
-  assert.doesNotMatch(councilCountLine(log2, 3, st2.rules, TEXT.en), /tie/);
-  assert.doesNotMatch(councilCountLine(log2, 3, st2.rules, TEXT.ja), /同票/);
+  assert.doesNotMatch(councilCountLine(log2, 3, st2.rules, TEXT.en), /most aid delivered/);
+  assert.doesNotMatch(councilCountLine(log2, 3, st2.rules, TEXT.ja), /援助がいちばん多い/);
   // the old count-line records (test-gaps-47 shape: no `tied`): a lone top is no tie
   assert.equal(councilTie({ total: [3, 0, 1, 0, 0, 0], chosen: 0 }), false);
   assert.equal(councilTie({ total: [3, 0, 3, 0, 0, 0], chosen: 0 }), true);
