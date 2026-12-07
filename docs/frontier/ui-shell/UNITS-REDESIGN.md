@@ -47,6 +47,10 @@ object of its own (a builder hammering beside a town is not a building going up)
    for the viewer's own. A status mark before it: marching ➜, exploring ⌖, fighting ⚔,
    resting ☾ (stamina below a march), arriving (dashed rim). Rich details stay in the
    hover tip and the inspector.
+   (㉔-5, 2026-12-07: the pill also carries its nation's sigil — the plate's and the
+   banner's shape on a disc in the nation's colour — after the status mark and before the
+   number, so two nations' pills differ without colour: `people/units.mjs` `pillSigil`.
+   The code draws no unit glyph in the pill; the figure under it shows the unit.)
 4. **Movement is the token moving.** The viewer's own march: the token walks its planned
    route (stored with the sealed order in this browser) from the departure bell to the
    arrival bell, along a dashed path in the faction's colour, to a ring at the
