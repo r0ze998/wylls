@@ -27,6 +27,10 @@ const page = new URL(globalThis.location.href);
 // (file:// pages have the origin "null": the page then asks for "null/h/…" relative to itself)
 const WORLD = /^(?:.*\/null)?\/(h|gw|coop)\/.*$/;
 const log = { requests: [], blocked: [], errors: [] };
+// (path-map-changes, owner r0ze 2026-12-08 07:02: each win path's lasting map change — screens/demomapchanges.mjs — is a rule
+//  change waiting on r0ze's numbers (Q-PMC-*): OFF unless the page is opened with ?mapchanges=1. A save made with it on
+//  replays only on a page opened with it on.)
+const MAP_CHANGES = page.searchParams.get('mapchanges') === '1';
 
 // ------------------------------------------------------------------ storage: the saved guest, or a fresh one
 function chooseLang() {
@@ -109,7 +113,7 @@ function world() {
     await initKernel(new URL('wasm/frontier.wasm', import.meta.url).href, realFetch);
     const v = await W.viewer({ keyless: NO_KEYS });
     W.setLiveStorage(true);
-    const live = createLive({ viewer: v, stage: 'none', opening: true, territory: true, nations: true, landUpkeep: true, landClaim: true, travelers: true, camps: true, goal: true, science: true, economy: true, exploration: true, diplomacy: true, plots: true, turn: DEMO.turnSecs, delay: DEMO.delaySecs, landMs: DEMO.landMs });
+    const live = createLive({ viewer: v, stage: 'none', opening: true, territory: true, nations: true, landUpkeep: true, landClaim: true, travelers: true, camps: true, goal: true, science: true, economy: true, exploration: true, diplomacy: true, plots: true, turn: DEMO.turnSecs, delay: DEMO.delaySecs, landMs: DEMO.landMs, mapChanges: MAP_CHANGES });
     return { v, live };
   })();
   return made;

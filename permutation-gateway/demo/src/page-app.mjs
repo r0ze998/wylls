@@ -14,6 +14,12 @@ if (globalThis.document) {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => startCampHud(), { once: true });
   else startCampHud();
 }
+// (path-map-changes: each win path's lasting map tiles, drawn only when the world has the default-OFF flag — maphud.mjs)
+import { startMapHud } from './maphud.mjs';
+if (globalThis.document) {
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => startMapHud(), { once: true });
+  else startMapHud();
+}
 import '../../../permutation-server/web/frontier/app.mjs';
 import { startGoalHud } from './goalhud.mjs';
 import { startTravelHud } from './travelhud.mjs';

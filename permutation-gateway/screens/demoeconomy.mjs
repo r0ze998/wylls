@@ -117,7 +117,15 @@ export function send(st, { nation, from, path, stores, bell }) {
 }
 
 /** Where a caravan stands at bell b: its index along the path (0 = the village, last = the site). */
-export const indexAt = (st, c, b) => Math.max(0, Math.min(c.path.length - 1, (b - c.depart) * st.rules.speed));
+// (path-map-changes, demomapchanges.mjs: a caravan sent with highways on its road carries `cum`, the cumulative step cost
+//  along its path — a highway step costs less — and walks `speed` of that a turn; without `cum`, one tile a step as before)
+export const indexAt = (st, c, b) => {
+  if (!Array.isArray(c.cum)) return Math.max(0, Math.min(c.path.length - 1, (b - c.depart) * st.rules.speed));
+  const budget = Math.max(0, (b - c.depart) * st.rules.speed);
+  let i = 0;
+  while (i + 1 < c.cum.length && c.cum[i + 1] <= budget + 1e-9) i++;
+  return i;
+};
 
 /**
  * The judgement of bell b: every caravan on the road walks to its place at b, tile by tile; on each tile it is raided as
