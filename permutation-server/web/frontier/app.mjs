@@ -5683,6 +5683,8 @@ export async function boot() {
     startFx({ map, canvas, effects: () => FS.ui?.effects });   // the effects layer and, with ?fx=, its demo switch (fx/index.mjs)
     // `?fx=hand-…`: the conquest panels alone, from records of finished runs, under the demo tag (hud/handdemo.mjs; loaded on demand)
     try { const q = new URLSearchParams(globalThis.location?.search ?? ''); if (/(^|,)\s*hand-/.test(q.get('fx') ?? '')) import('./hud/handdemo.mjs').then(m => m.startHandDemo({ params: q })).catch(e => console.warn('hand demo:', e)); } catch { /* no address */ }
+    // `?living=1`: the living map (workstream 07, living/index.mjs; loaded on demand, nothing of it is fetched without the flag)
+    try { if (new URLSearchParams(globalThis.location?.search ?? '').get('living') === '1') import('./living/index.mjs').then(m => m.startLiving({ map })).catch(e => console.warn('living map:', e)); } catch { /* no address */ }
     renderLenses();
     const mini = $('minimap-canvas');
     mini?.addEventListener('pointerup', e => {
