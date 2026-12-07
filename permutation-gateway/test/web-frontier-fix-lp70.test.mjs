@@ -221,18 +221,21 @@ test('Q-LP70-3 the stance buttons: only the nation\'s drilled stance carries the
   assert.deepEqual(tags(MC.stancePicks(0, { faction: 0 })), [null, null, null, 'Doctrine +10%']);
 });
 
-test('Q-LP70-3 a phone: the nation with the demo\'s castle-only line under the doctrine\'s numbers lets its flavour line go (verify-pr572)', () => {
-  // (verify-pr572, measured in the built demo, EN 390x844, Ember chosen — the castle-only nation, three lines: with all of
-  //  them the confirm strip grew 227 → 246 px, the goal card lost its room and put its win rule into the sheet, and the
-  //  lower row of banners went under the strip; on main none did. Sideways the flavour line already goes for every nation.)
+test('Q-LP70-3 a phone, upright as sideways: the doctrine\'s numbers take every nation\'s flavour line\'s place (fix-lp70b)', () => {
+  // (fix-lp70b, inbox 2026-12-08-0115 option (a): upright with both lines the looked-at nation's item was 96 px, over the
+  //  78 px min-height of .nc-what — the sheet grew 18 px and test-gaps-25-cover 390x844 C's taps recorded under the cover
+  //  missed. Earlier (verify-pr572) only Ember's flavour line went, when the demo's castle-only line followed the numbers.)
   const css = src('frontier.css');
-  const rule = '  .nc-what .nc-pitch:has(+ .nc-bonus + .dg-castle-only) { display: none; }';
-  assert.equal(css.split(rule).length - 1, 1, 'the rule stands once');
-  // in the phone block (max-width: 759px) of the picker's confirm line: after its .nc-pitch size, before its .nc-note
+  const rule = '  .nc-what .nc-pitch:has(+ .nc-bonus) { display: none; }';
+  assert.equal(css.split(rule).length - 1, 2, 'the rule stands twice: upright phone and sideways');
+  assert.ok(!css.includes('.dg-castle-only) { display: none; }'), 'the Ember-only rule is gone');
+  // the first: in the phone block (max-width: 759px) of the picker's confirm line, after its .nc-pitch size, before its .nc-note
   const at = css.indexOf(rule), size = css.lastIndexOf('  .nc-pitch { font-size: var(--t1); line-height: 1.5; }', at), note = css.indexOf('  .nc-note { display: none; }', at);
   assert.ok(size > 0 && note > at && !css.slice(size, note).includes('@media') && !css.slice(size, note).includes('\n}\n'), 'inside the phone block, between the pitch\'s size and the note');
   assert.equal(css.slice(css.lastIndexOf('@media', at), css.indexOf('{', css.lastIndexOf('@media', at))).trim(), '@media (max-width: 759px)');
-  // flavour + numbers alone (two lines) stay both: the rule needs the demo's castle-only line after the numbers
-  assert.ok(src('../../../permutation-gateway/demo/src/goalhud.mjs').includes("el.className = 'nc-pitch dg-castle-only'"), 'the class the demo gives that line');
-  assert.ok(!css.includes('.nc-what .nc-pitch:has(+ .nc-bonus) { display: none; }\n  .nc-pitch {'), 'the every-nation rule stays the sideways block\'s');
+  // the second: the sideways block's own
+  const at2 = css.indexOf(rule, at + 1);
+  assert.equal(css.slice(css.lastIndexOf('@media', at2), css.indexOf('{', css.lastIndexOf('@media', at2))).trim(), '@media (max-width: 759px) and (orientation: landscape) and (max-height: 500px)');
+  // a desktop keeps both lines: no hiding rule outside a max-width block
+  for (const i of [at, at2]) assert.ok(css.slice(css.lastIndexOf('@media', i), i).includes('max-width: 759px'));
 });
