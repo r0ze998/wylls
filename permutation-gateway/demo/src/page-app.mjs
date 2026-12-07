@@ -14,11 +14,10 @@ if (globalThis.document) {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => startCampHud(), { once: true });
   else startCampHud();
 }
-// (path-map-changes: each win path's lasting map tiles, drawn only when the world has the default-OFF flag — maphud.mjs)
-import { startMapHud } from './maphud.mjs';
-if (globalThis.document) {
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => startMapHud(), { once: true });
-  else startMapHud();
+// (path-map-changes: each win path's lasting map tiles, drawn only when the world has the default-OFF flag — maphud.mjs,
+//  loaded only on a page opened with ?mapchanges=1: never part of the first load)
+if (globalThis.document && new URL(globalThis.location.href).searchParams.get('mapchanges') === '1') {
+  import('./maphud.mjs').then(m => { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => m.startMapHud(), { once: true }); else m.startMapHud(); }).catch(() => {});
 }
 import '../../../permutation-server/web/frontier/app.mjs';
 // WYL-16 path-tiles: the win paths' tile art on the map (pathtiles-hud.mjs; its own lines, apart from the HUDs' start line)

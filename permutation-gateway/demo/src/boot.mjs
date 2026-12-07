@@ -112,8 +112,11 @@ function world() {
   made ??= (async () => {
     await initKernel(new URL('wasm/frontier.wasm', import.meta.url).href, realFetch);
     const v = await W.viewer({ keyless: NO_KEYS });
+    // (path-map-changes: the world side of the default-OFF map changes is its own file — build.mjs bundles it as
+    //  frontier/demo-mapchanges.js — fetched only with ?mapchanges=1, so the first load is the same without it)
+    const mc = MAP_CHANGES ? await import('./demo-mapchanges.js') : null, mapChanges = mc ? { attach: mc.attachMapChanges } : false;
     W.setLiveStorage(true);
-    const live = createLive({ viewer: v, stage: 'none', opening: true, territory: true, nations: true, landUpkeep: true, landClaim: true, travelers: true, camps: true, goal: true, science: true, economy: true, exploration: true, diplomacy: true, plots: true, turn: DEMO.turnSecs, delay: DEMO.delaySecs, landMs: DEMO.landMs, mapChanges: MAP_CHANGES });
+    const live = createLive({ viewer: v, stage: 'none', opening: true, territory: true, nations: true, landUpkeep: true, landClaim: true, travelers: true, camps: true, goal: true, science: true, economy: true, exploration: true, diplomacy: true, plots: true, turn: DEMO.turnSecs, delay: DEMO.delaySecs, landMs: DEMO.landMs, mapChanges });
     return { v, live };
   })();
   return made;

@@ -9,13 +9,14 @@ import * as W from '../screens/world.mjs';
 import { createLive } from '../screens/liveworld.mjs';
 import * as MCH from '../screens/demomapchanges.mjs';
 import * as E from '../screens/demoeconomy.mjs';
+import { attachMapChanges } from '../screens/demomapchanges-world.mjs';
 
 const R = MCH.DEMO_MAP_CHANGES;
 const hand = () => { let real = 1_000_000; return { wall: () => real, move: ms => { real += ms; } }; };
 async function world(nation, mapChanges) {
   const c = hand();
   const live = createLive({ viewer: await W.viewer({ keyless: true }), keyless: true, stage: 'none', opening: true, territory: true, nations: true, landUpkeep: true, landClaim: true,
-    turn: 12, delay: 3, landMs: 400, wall: c.wall, goal: true, science: true, economy: true, exploration: true, diplomacy: true, plots: true, camps: true, travelers: true, ...(mapChanges === undefined ? {} : { mapChanges }) });
+    turn: 12, delay: 3, landMs: 400, wall: c.wall, goal: true, science: true, economy: true, exploration: true, diplomacy: true, plots: true, camps: true, travelers: true, ...(mapChanges === undefined ? {} : { mapChanges: mapChanges ? { attach: attachMapChanges } : false }) });
   live.seen(); c.move(4_000); live.clock();
   assert.equal(live.testPlay.join(nation).ok, true);
   return { live, turns: n => { for (let i = 0; i < n; i++) { c.move(12_000); live.clock(); } } };

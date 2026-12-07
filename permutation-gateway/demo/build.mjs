@@ -94,12 +94,21 @@ const res = await build({
   entryPoints: [join(HERE, 'src', 'boot.mjs')],
   bundle: true, format: 'esm', platform: 'browser', target: 'es2022', minify: true, legalComments: 'none', charset: 'utf8',
   outfile: join(OUT, 'frontier', 'demo-world.js'),
+  // (path-map-changes: boot.mjs fetches the default-OFF map changes' world side at run time, only with ?mapchanges=1)
+  external: ['./demo-mapchanges.js'],
   inject: [join(HERE, 'src', 'shim-globals.mjs')],
   nodePaths: [join(HERE, 'node_modules')],
   plugins: [virtual], metafile: true, logLevel: 'warning',
   // (test-gaps-17, D-verify-pr345-1: esbuild reads the nearest tsconfig.json up the directory tree, also OUTSIDE the
   //  repo — a "strict" one above a checkout added "use strict" and so another world id. The bundles take no tsconfig)
   tsconfigRaw: {},
+});
+// (path-map-changes) the world side of the default-OFF path map changes (screens/demomapchanges-world.mjs), its own file:
+// boot.mjs imports it only on a page opened with ?mapchanges=1, so it is no part of the first load
+await build({
+  entryPoints: [join(HERE, '..', 'screens', 'demomapchanges-world.mjs')],
+  bundle: true, format: 'esm', platform: 'browser', target: 'es2022', minify: true, legalComments: 'none', charset: 'utf8',
+  outfile: join(OUT, 'frontier', 'demo-mapchanges.js'), logLevel: 'warning', tsconfigRaw: {},
 });
 // the world's id: sha256 of the bundle as built (with the slot in it), first 16 hex
 const worldFile = join(OUT, 'frontier', 'demo-world.js');
