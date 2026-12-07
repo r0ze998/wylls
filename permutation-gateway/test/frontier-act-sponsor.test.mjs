@@ -181,6 +181,10 @@ test('refusals before anything is held or sent: off, not on the list, rent, a fo
   const bad = Buffer.from(V.cases['harvest-9'].session_sig_b64, 'base64'); bad[5] ^= 1;
   await code(h.flow.sponsoredSubmit(bodyOf('harvest-9', { sig: bad })), 'LocalActSigner');
   await code(h.flow.sponsoredSubmit(bodyOf('harvest-10', { sig: Buffer.from(V.cases['harvest-9'].session_sig_b64, 'base64') })), 'LocalActSigner');
+  // a session "key" that is no curve point (32 bytes of 0xff): a bad signature, not a crash
+  const offCurve = encode(new Uint8Array(32).fill(0xff));
+  const offMsg = sponsoredActMessage(localActMessage(localActIntent(V.cases['harvest-9'].body, { wallet: WALLET }), PINS, V.cases['harvest-9'].blockhash).message, { programId: PROGRAM, wallet: WALLET, session: offCurve, feePayer: PAYER });
+  await code(h.flow.sponsoredSubmit(bodyOf('harvest-9', { message: offMsg })), 'LocalActSigner');
   await code(h.flow.sponsoredSubmit({ ...bodyOf('harvest-9'), extra: 1 }), 'LocalActInvalid');
   await code(h.flow.sponsoredSubmit({ ...bodyOf('harvest-9'), schema: 'frontier-devnet-play-act-submit-v1' }), 'LocalActInvalid');
   assert.equal(h.sent.length + h.sims.length, 0, 'nothing simulated or sent');

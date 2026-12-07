@@ -422,7 +422,9 @@ export function createDevnetPlayAct({ cfg, rpc = (m, p) => fetchRpc(cfg.rpc, m, 
       const walletMessage = localActMessage(intent, pins, tx.recentBlockhash).message;
       let expected; try { expected = sponsoredActMessage(walletMessage, { programId: pins.program, wallet: pins.wallet, session, feePayer }); } catch { fail('LocalActMessageMismatch'); }
       check(Buffer.from(tx.message).equals(Buffer.from(expected)), 'LocalActMessageMismatch');
-      check(edVerify(null, tx.message, edKey(decode(session)), tx.signatures[1]), 'LocalActSigner');
+      let verified = false;   // (a session "key" that is no curve point is a bad signature, not a crash)
+      try { verified = edVerify(null, tx.message, edKey(decode(session)), tx.signatures[1]); } catch { verified = false; }
+      check(verified, 'LocalActSigner');
       const digest = sha(tx.message);
       check(!seen.has(digest), 'LocalActMessageUsed');
       const citizen = await readChecked(intent, pins);
