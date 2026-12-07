@@ -1272,7 +1272,8 @@ The world's operator gives it no privilege and never sees its key. The page show
      province and one of the village's stores is at 90% of its cap or more, the plan's first step sends it down to half the cap
      (in hundreds, up to the storehouse's room of 5,000) from its own village to its own storehouse (`SendCaravan`), and after the
      village's next two steps it delivers the arrived caravan itself (`SettleCaravan`; local play has no keeper that delivers
-     caravans, as the page's "Deliver the caravan"). The resident never builds a storehouse itself. Each is one action of a turn,
+     caravans, as the page's "Deliver the caravan"). The resident never builds a storehouse itself. The two caravan steps come on top of `--plan-steps` (a plan of up to 14).
+     Each is one action of a turn,
      and its signature is written to ④ before the send. In any other world no plan holds a caravan and ④ refuses one
      (`NotLocalOrder`). It reads the same public `/h/caravans.json` as the page's trade card, keeping only its own storehouses and caravans.
    - **Buildings first** (recs-res2-mcp2 / finish-428, #428; `plan.mjs` `PLAN_LIMITS`). A step the village cannot pay within
