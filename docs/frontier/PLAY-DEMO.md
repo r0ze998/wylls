@@ -188,7 +188,7 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
 - **After the result** (#373, #388; owner r0ze 2026-11-30 Q-LP38-1 (a), Q-V373-1 (a)):
   - "Play again" starts a new world at once. "Keep looking" closes the screen and leaves the finished world on the map.
     A reload shows the result screen again. With a keyboard, the screen opens with the focus on "Keep looking"; Tab
-    goes between its two buttons only, and Escape is "Keep looking" (a11y-audit). After a reload the focus comes there
+    goes between its two buttons only (and "Join the real world" when it stands, §11), and Escape is "Keep looking" (a11y-audit). After a reload the focus comes there
     once the loading cover has gone — on a phone held sideways, once the turn-your-phone notice has gone too (fix-458).
   - The card keeps the result: its folded line is a "You lost — Play again" (or "You won — Play again") button, and
     under the rule it says "The game is over: Cinder won. The rival nations have stopped, and every count stands as it
@@ -992,10 +992,10 @@ changes (`demo/src/bgmhud.mjs`):
 
 Code: `permutation-server/web/frontier/app.mjs:5134`–`5138` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
 `app.mjs:3885` (the number in the tooltip), `app.mjs:5114`–`5133` (Escape), `app.mjs:3194`–`3199` (the speaker's name),
-`app.mjs:4243` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3469`
-(`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:810` (`syncMotionClass`) and `frontier.css:878`,
-`permutation-gateway/demo/src/goalhud.mjs:2443`–`2518` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2563` (`revealInCard`), `goalhud.mjs:2605` (`resultClosedFocus`), `goalhud.mjs:2611` (`resultKeys`),
+`app.mjs:4333` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3557`
+(`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:816` (`syncMotionClass`) and `frontier.css:878`,
+`permutation-gateway/demo/src/goalhud.mjs:2453`–`2528` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2573` (`revealInCard`), `goalhud.mjs:2642` (`resultClosedFocus`), `goalhud.mjs:2648` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:214` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:944`–`953` (the drawer
 write that calls them).
@@ -1059,3 +1059,25 @@ Nothing is saved or replayed then.
 - **Known rough edge** (loop-play32): when the turn changes while the march order card is open, "Seal and depart" can
   answer "Time has moved on: the host now arrives on turn N (until a moment ago it was turn M)." instead of sending:
   the host has not left, so press again.
+
+## 11. Join the real world (item 25-2)
+
+Only when the demo was built with the real world's address (`--live-url https://…`, the `DEMO_LIVE_URL` variable of the
+Pages build; empty = none of this shows), three places offer to go there (owner r0ze 2026-12-07, Q1 b and Q2 a):
+
+- the title scene: "Join the real world" under its one button;
+- the result screen: under its buttons, "The same six nations, shared with other rulers, in a world that never ends."
+  and "Join the real world" (in the screen's Tab ring after "Keep looking");
+- the demo tag's "The live world" link (it opens a new tab, as before).
+
+The press opens the real world in the same tab (the demo's save stays in this browser). It carries two things only: the
+language you played in and the nation you played (address fragment `#wylls-from=demo&nation=N&lang=xx`; a fragment is
+never sent to a server). It carries nothing of the demo's guest key — that key is the page's test Dev Wallet with a fixed
+seed, the same for every guest, and it never leaves the demo — nor the save, the world or the result.
+
+On the real world's page you see your language, your nation already chosen on the nation screen ("Welcome from the demo.
+Cinder is chosen, as in the demo; press another banner to change it.") and **no wallet**. The join without a wallet is
+paid by the operator (item 25-1) and is **not open yet**: the button "Join Cinder" stays off, and the line says "Joining
+without any setup is not open yet. Until it opens, you can join with a wallet." The wallets show only after "Join with a
+wallet instead". The fragment leaves the address bar at once, so a reload or a copied address is an ordinary visit.
+
