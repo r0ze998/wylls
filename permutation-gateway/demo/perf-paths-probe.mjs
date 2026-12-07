@@ -22,9 +22,10 @@ const INIT = `(() => {
 })();`;
 const pages = new Set();
 const EXTRA = process.env.PP_INIT_FILE ? (await import('node:fs')).readFileSync(process.env.PP_INIT_FILE, 'utf8') : null;
-const watch = ctx => { if (EXTRA) ctx.addInitScript({ content: EXTRA }).catch(() => {}); ctx.addInitScript(INIT).catch(() => {}); ctx.on('page', p => { pages.add(p); p.on('close', () => pages.delete(p)); }); for (const p of ctx.pages()) pages.add(p); };
-const wrapBrowser = b => { const nc = b.newContext.bind(b); b.newContext = async (...a) => { const c = await nc(...a); watch(c); return c; }; const np = b.newPage.bind(b); b.newPage = async (...a) => { const p = await np(...a); watch(p.context()); pages.add(p); return p; }; return b; };
-const L = chromium.launch.bind(chromium); chromium.launch = async (...a) => wrapBrowser(await L(...a));
+const watch = async ctx => { if (EXTRA) await ctx.addInitScript({ content: EXTRA }).catch(() => {}); await ctx.addInitScript(INIT).catch(() => {}); ctx.on('page', p => { pages.add(p); p.on('close', () => pages.delete(p)); }); for (const p of ctx.pages()) pages.add(p); };
+// every new context (browser.newContext / newPage / launchPersistentContext), via Playwright's client instrumentation:
+// the smokes' own muted launch is left as it is (no launch alias: scripts/ci/browser-mute.mjs).
+chromium._instrumentation.addListener({ runAfterCreateBrowserContext: watch });
 setInterval(async () => {
   for (const p of pages) {
     const r = await p.evaluate(() => globalThis.__ppTake?.() ?? null).catch(() => null);
