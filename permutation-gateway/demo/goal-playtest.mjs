@@ -14,6 +14,8 @@
 // --pace normal|slow (fix-rwp, Q-RWP-2): the economy / explore / diplomacy players at a human pace — the first look after
 //   PACE[0] turns (±3, by --seeds), then a look every PACE[1] turns (jittered by --seeds) — so each seed is another game
 //   (the scripted path players look every turn by default, and the demo world is the same game for every world seed).
+// --eco key=value,… (fix-rwp, Q-FRWP-1): DEMO_ECONOMY overrides for a measurement only (arrays as a/b/c, e.g.
+//   --eco cost=560/420/140); the page's own rules are untouched.
 // --world-seeds (fix-rwp, Q-RWP-2): the world's own seed (liveworld `seed`: the bell seeds and the AI nations' script; the map
 //   is the round's and stays the same) — one game a seed; --seeds stays the scripted player's own jitter.
 // --world page (demo-design-batch; goal-tune.mjs plays it by default): the page's own world — the bandit camps and the
@@ -33,7 +35,7 @@ import { TILE_OFFSETS, tileHex, hexDistance } from '../../permutation-server/web
 const { values: opt } = parseArgs({ strict: false, args: import.meta.url === `file://${process.argv[1]}` ? process.argv.slice(2) : [], options: {
   games: { type: 'string', default: '6' }, strategy: { type: 'string', default: 'all' }, nation: { type: 'string', default: 'all' },
   turns: { type: 'string', default: '220' }, seeds: { type: 'string', default: '1' }, log: { type: 'boolean', default: false }, set: { type: 'string', default: '' }, json: { type: 'string' },
-  world: { type: 'string', default: 'bare' }, paths: { type: 'string', default: '' }, pace: { type: 'string', default: '' }, plots: { type: 'boolean', default: false }, 'world-seeds': { type: 'string', default: '' },
+  world: { type: 'string', default: 'bare' }, paths: { type: 'string', default: '' }, pace: { type: 'string', default: '' }, eco: { type: 'string', default: '' }, plots: { type: 'boolean', default: false }, 'world-seeds': { type: 'string', default: '' },
 } });
 const over = Object.fromEntries(opt.set.split(',').filter(Boolean).map(kv => { const [k, v] = kv.split('='); return [k, Number(v)]; }));
 const TURN_SECS = 12;
@@ -305,6 +307,8 @@ async function main() {
   const wseeds = opt['world-seeds'] ? opt['world-seeds'].split(',').map(Number) : [null];
   const P = opt.paths === 'all' ? ['science', 'economy', 'exploration', 'diplomacy'] : opt.paths.split(',').filter(Boolean);
   const paths = Object.fromEntries(P.map(k => [k, true]));
+  const ecoSet = Object.fromEntries(opt.eco.split(',').filter(Boolean).map(kv => { const [k, v] = kv.split('='); return [k, v.includes('/') ? v.split('/').map(Number) : Number(v)]; }));
+  if (Object.keys(ecoSet).length) paths.economy = ecoSet;
   const out = [];
   let n = 0;
   for (const strategy of strategies) for (const worldSeed of wseeds) for (const seed of seeds) for (const nation of nations.slice(0, Number(opt.games))) {

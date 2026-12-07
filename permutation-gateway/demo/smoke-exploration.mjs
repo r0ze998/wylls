@@ -196,6 +196,9 @@ while (!result && Date.now() < deadline) {
   if (built < BUILDS.length && tries++ < 40) {
     const item = BUILDS[built];
     if (await order(`build item ${item}`, 'Build', async () => { await tab('holding'); await unfold('v-build'); return pressBuild(`#hp-build [data-act="build"][data-item="${item}"]:not([disabled])`, 2_000); })) built++;
+    // (fix-rwp: a Build the world takes after order()'s 6 s wait — "NOT SENT" — still stands; counted from the world's own
+    //  orders, else the smoke asked again for a building whose tile was taken, "NOT PRESSED" for the rest of the game)
+    built = Math.max(built, (await orders()).filter(o => o.name === 'Build' && o.ok).length);
     await escKey();
   }
   // train what the stores pay for (100 Spearmen: 60 food, 20 ore, 10 gold), form every 200 at home

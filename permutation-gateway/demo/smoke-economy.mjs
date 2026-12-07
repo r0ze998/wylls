@@ -190,6 +190,9 @@ while (!result && Date.now() < deadline) {
   if (built < BUILDS.length && tries++ < 60) {
     const item = BUILDS[built];
     if (await order(`build item ${item}`, 'Build', async () => { await tab('holding'); await unfold('v-build'); return pressBuild(`#hp-build [data-act="build"][data-item="${item}"]:not([disabled])`, 2_000); })) built++;
+    // (fix-rwp: a Build the world takes after order()'s 6 s wait — "NOT SENT" — still stands; counted from the world's own
+    //  orders, else the smoke asked again for a building whose tile was taken, "NOT PRESSED" for the rest of the game)
+    built = Math.max(built, (await orders()).filter(o => o.name === 'Build' && o.ok).length);
     await escKey();
   } else if (!guard && built >= 2) {
     if ((m?.reserve?.[0] ?? 0) < 200) { const st = m.stores; if (st[0] >= 120 && st[3] >= 40 && st[5] >= 20) await train(200 - (m.reserve[0] ?? 0)); }
