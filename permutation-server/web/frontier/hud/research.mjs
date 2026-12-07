@@ -64,7 +64,7 @@ export function renderResearch(FS, g) {
   const open = v.techs.filter(t => t.open);
   const state = v.paused ? html`<p class="warn" data-research="paused">${L`研究は止まっています（運営の安全弁）。覚えた技術と効果はそのままです`}</p>`
     : int(bell) && bell < v.startBell ? html`<p class="muted" data-research="soon">${L`研究はターン ${fmtNum(v.startBell)} に始まります。それまでに作った科学は差し出せません（始まった後に作った科学だけが数えられます）`}</p>` : '';
-  const head = html`<h4 class="goal-research-title">${L`世界初の技術（学術）：時代 ${fmtNum(v.era)}`}</h4>`;
+  const head = html`<h4 class="goal-research-title">${L`世界初の技術（科学）：時代 ${fmtNum(v.era)}`}</h4>`;
   const rule = html`<p class="muted small">${L`村の科学を国の研究に差し出し（村のカード）、費用に届いた国がその技術を覚えます。世界で最初に覚えた国が「世界初」です（同じターンに割引なしの費用を払い終えた国は同点）。ほかの国が前のターンまでに覚えた技術は、1 国につき 20% 安くなります（最大 60%）。国が同じ時代の技術を 3 つ覚えると、次の時代が開きます`}</p>`;
   const later = v.techs.some(t => !t.open) ? html`<p class="muted small">${L`時代 2・3 の技術は準備中です（この世界では、まだ差し出せません）`}</p>` : '';
   const mine = r.history.filter(h => nation(me) && h.nations.includes(me));
