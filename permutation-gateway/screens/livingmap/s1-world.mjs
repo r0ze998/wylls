@@ -7,9 +7,11 @@
 //   /h/season            the fixture's own record with its Season re-encoded at layout 2, program_version 4 (S1) — as
 //                        ws07-s1-pure.screen.mjs does; the clock and everything else of the record are the fixture's
 //   /h/me/{wallet}       the viewer's Citizen and Holding re-encoded at layout 2 by the SDK's own encoder, with a
-//                        WORKSHOP in the village: arms production of one workshop, and the ore, wood and arms stores
-//                        as a workshop at full speed leaves them — or, with `dry`, an ore store that stands at 0 and
-//                        arms made at the share the village's own ore sustains (holding.rs: the conversion rule)
+//                        WORKSHOP in the village: arms production of one workshop, and every store's rate the one the
+//                        rules give that production (holding.rs apply_rates) — the workshop at full speed, or, with
+//                        `dry`, an ore store that stands at 0 and the workshop at the share the village's own ore
+//                        sustains: a record the program could have written, which the rules' reading reads from the
+//                        first look (s1-world.check.mjs)
 //   /h/province/…        every Province re-encoded at layout 2; the viewer's home Province also carries the caravans'
 //                        slots (the tile each stands on at the start of each turn: caravan.rs `schedule`) and the
 //                        structures' entries; the home Province and the three opened ones beside it carry the
@@ -268,13 +270,26 @@ export function s1World({ fixture, now = () => W.LATEST_UNIX, dry = false, neigh
       // 'cold': it makes no ore at all, which S1 gives no village: only for looking at the cold forge)
       if (dry) production[3] = dry === 'cold' ? 0n : 6_000n;
       production[4] = WORKSHOP.arms;
-      const share = production[3] >= WORKSHOP.ore ? 1000n : (production[3] * 1000n) / WORKSHOP.ore;   // thousandths of full speed when the ore store is empty
+      // Every store's rate is the one the rules give that production, as the program writes it (holding.rs
+      // apply_rates: full_rates; with `dry`, the ore store standing empty, limited_rates — the workshop runs at the
+      // share, in basis points rounded down, that the scarcer input's own net production sustains, and uses its
+      // inputs at that share). The fixture's own rates are not the rules' for this production, nor were the ones this
+      // wrote until 2026-12-07 (the fixture's, with the workshop's use taken off two of them): the rules' reading said
+      // nothing of the village until the queue's item set its rates anew, 25 minutes in (DISCREPANCIES.ja.md 760 (b);
+      // decided by the owner 2026-12-07, UNITS.ja.md 5-11). (The fixture writes no upkeep, no techs and no workshop
+      // lent. Its caps stay, one a store: the program gives every store its tier's, and the rules' reading does not
+      // look at them)
+      const upkeep = Array.from({ length: production.length }, (_, i) => big(h.UPKEEP?.[i]));
+      const rates = production.map((p, i) => p - upkeep[i]), BPS = 10_000n;
+      const inputs = [[3, WORKSHOP.ore], [1, WORKSHOP.wood]];
+      const share = !dry ? BPS : inputs.reduce((least, [r, need]) => { const own = rates[r] > 0n ? rates[r] : 0n, s = (own * BPS) / need; return s < least ? s : least; }, BPS);
+      for (const [r, need] of inputs) rates[r] -= (need * share) / BPS;
+      rates[4] -= WORKSHOP.arms - (WORKSHOP.arms * share) / BPS;
       const stores = (h.STORES ?? []).map((a, i) => {
-        const s = { ...a };
-        // (short of ore the workshop uses its inputs at the same share it runs at: holding.rs limited_rates)
-        if (i === 1) s.RATE = big(a.RATE) - (dry ? (WORKSHOP.wood * share) / 1000n : WORKSHOP.wood);
-        if (i === 3) { if (dry) { s.VALUE = 0n; s.RATE = production[3] - (WORKSHOP.ore * share) / 1000n; s.FRAC = 0n; } else s.RATE = production[3] - WORKSHOP.ore; }
-        if (i === 4) { s.VALUE = 60_000n; s.CAP = 2_000_000n; s.RATE = dry ? (WORKSHOP.arms * share) / 1000n : WORKSHOP.arms; }
+        const s = { ...a, RATE: rates[i] };
+        // (short of ore, the ore store stands empty — what has the rules run the workshop at its share)
+        if (i === 3 && dry) { s.VALUE = 0n; s.FRAC = 0n; }
+        if (i === 4) { s.VALUE = 60_000n; s.CAP = 2_000_000n; }
         return s;
       });
       return { ...h, PRODUCTION: production, STORES: stores, TERRAIN_ORE: dry ? 4_000n : 14_000n };

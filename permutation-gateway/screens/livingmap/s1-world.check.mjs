@@ -5,13 +5,18 @@
 //
 // What it holds: the sample's things stand where a thing can stand. Seen 2026-11-19 in the photographs: a storehouse
 // stood on a lake (the fixture's Province record says every tile is passable; the page's own terrain has three tiles
-// of water there), and its caravan set out across the water.
+// of water there), and its caravan set out across the water. And the viewer's village is a record the program could
+// have written: the rules' reading speaks of it from the first look (DISCREPANCIES.ja.md 760 (b), 2026-12-07).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer } from '../server.mjs';
 import { HOME_WATER, KEEPS, NEIGHBOURS, controlRecord, s1World } from './s1-world.mjs';
+import { decode } from '../../../permutation-server/web/frontier/fcodec.mjs';
 import { decodeControl } from '../../../permutation-server/web/frontier/herald.mjs';
 import { locate, tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
+import { villageMaskOf } from '../../../permutation-server/web/frontier/flocalplay-research.mjs';
+import { techsOf, tierBaseOf } from '../../../permutation-server/web/frontier/living/facts.mjs';
+import { settleS1, workshopAt } from '../../../permutation-server/web/frontier/living/workshop.mjs';
 import * as W from '../world.mjs';
 
 const HOME_KEY = `${W.HOME.p},${W.HOME.q}`;
@@ -59,6 +64,31 @@ test('a caravan of the sample keeps to the land, and goes round the keep', async
       }
     }
     assert.ok(seen.size >= 2, `both caravans were on the road (${[...seen].join(', ')})`);
+  } finally { await srv.close(); }
+});
+
+test('the viewer\'s village is a record the program could have written: the rules\' reading reads it from its first second — its workshop at full speed; short of ore with `dry`; cold with `cold` —, through the second its queue\'s item is done, and hours on', async () => {
+  // (until 2026-12-07 the sample wrote rates the rules do not give, and the rules' reading — the workshop's fire, its
+  // smoke, "no ore" — said nothing of the village for its first 25 minutes: DISCREPANCIES.ja.md 760 (b))
+  const srv = await startServer({ keyless: true });
+  try {
+    srv.stage('holding');
+    const fixture = W.meRecord(srv.viewer, 'holding');
+    for (const [dry, state, lacking] of [[false, 'full', []], ['dry', 'short', ['Ore']], ['cold', 'cold', ['Ore']]]) {
+      const s = s1World({ fixture: srv, now: () => W.LATEST_UNIX, dry });
+      const me = await s.answer({ method: 'GET' }, new URL(`http://sample.test/h/me/${srv.viewer.wallet}`), { inner: async () => ({ ok: true, status: 200, type: 'application/json', text: JSON.stringify(fixture) }) });
+      // (the village as the page reads it: the page's own decoding, with the research mask beside it — herald.mjs)
+      const bytes = Uint8Array.from(Buffer.from(me.body.holdings[0].bytes_b64, 'base64')), h = decode('Holding', bytes);
+      Object.defineProperty(h, 'researchMask', { value: villageMaskOf(bytes), enumerable: false });
+      const how = { tierBase: tierBaseOf(h), techs: techsOf(h, 0) }, first = Number(h.stores[0].t0);
+      const done = Math.min(...h.queue.filter(q => q && Number(q.kind) !== 0).map(q => Number(q.doneAt)));
+      assert.ok(Number.isFinite(done) && done > first, `the fixture's queue holds an item still to be done (${done})`);
+      for (const t of [first, W.LATEST_UNIX, done, done + 600, W.LATEST_UNIX + 6 * 3600]) {
+        assert.ok(settleS1(h, t, how), `${dry || 'at full speed'}: the rules' reading reads it ${t - first} s after its stores' second`);
+        const w = workshopAt(h, t, how);
+        assert.deepEqual([w?.state, w?.lacking], [state, lacking], `${dry || 'at full speed'}: its workshop ${t - first} s after its stores' second`);
+      }
+    }
   } finally { await srv.close(); }
 });
 
