@@ -70,8 +70,16 @@ test('settle: the simulated science vault (20 %) pays 5 % in era 1, split by poi
 
 test('researchStep: only the firsts not yet settled are fresh', () => {
   const r = read({ first: { 0: 4, 1: 6 }, firstNations: { 0: 1, 1: 1 }, known: { 0: 1, 1: 1 } }, { 0: { learned: { 0: 4, 1: 6 } } });
-  const s = J.researchStep({ history: [{ tech: 0 }] }, r);
+  const s = J.researchStep({ history: [{ tech: 0 }] }, r, { bell: 7 });
   assert.deepEqual(s.fresh.map(f => f.tech), [1]);
+});
+
+test('researchStep (B3): a first is fresh only after its bell closed — a same-bell tie may still join it', () => {
+  const r = read({ first: { 0: 4, 1: 6 }, firstNations: { 0: 1, 1: 1 }, known: { 0: 1, 1: 1 } }, { 0: { learned: { 0: 4, 1: 6 } } });
+  assert.deepEqual(J.researchStep(null, r, { bell: 6 }).fresh.map(f => f.tech), [0], 'bell 6 is open: tech 1 waits');
+  assert.deepEqual(J.researchStep(null, r, { bell: 7 }).fresh.map(f => f.tech), [0, 1]);
+  assert.deepEqual(J.researchStep(null, r).fresh, [], 'no clock bell: nothing is settled');
+  assert.deepEqual(J.researchStep(null, r, { bell: 6 }).firsts.map(f => f.tech), [0, 1], 'the firsts themselves stay visible');
 });
 
 test('receipts from the log lines', () => {

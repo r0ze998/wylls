@@ -22,9 +22,9 @@ test('nit-1: a science tie the player shares says "the same turn as", names the 
     const t = TEXT[lang];
     const w = resultWords({ result: res('won', [{ path: 'science', nations: [0, 1, 4] }]), player: 0, need: 3, hold: 20, science: { need: 3 } }, t);
     assert.deepEqual(w.paths, ['science']);
-    assert.equal(w.text, t.wonSciTie(lang === 'en' ? 'Borealis + Ember' : 'ボレアリス + エンバー', 3));
+    assert.equal(w.text, t.wonSciTie(lang === 'en' ? 'Borealis + Ember' : 'ボレアリスとエンバー', 3));
     assert.doesNotMatch(w.text, /first in the world|世界で最初に/);
-    assert.match(w.text, lang === 'en' ? /Borealis \+ Ember: a shared win/ : /ボレアリス \+ エンバーと同じターン.*いっしょの勝ち/);
+    assert.match(w.text, lang === 'en' ? /Borealis \+ Ember: a shared win/ : /ボレアリスとエンバーと同じターン.*いっしょの勝ち/);
     // alone: the "first" sentence stays (it is true then)
     const solo = resultWords({ result: res('won', [{ path: 'science', nations: [0] }]), player: 0, need: 3, hold: 20, science: { need: 3 } }, t);
     assert.equal(solo.text, t.wonSci(3));
@@ -48,7 +48,7 @@ test('nit-1: economy, exploration and castle ties too; a co-winner on another pa
     assert.equal(two.text, `${t.wonSci(3)} ${t.alsoWon(lang === 'en' ? 'Fjordal' : 'フィヨルダル', t.pathName.economy)}`);
     // a loss is as before (the winners named)
     const lost = resultWords(m(res('lost', [{ path: 'science', nations: [1, 4] }])), t);
-    assert.equal(lost.text, t.lostSci(lang === 'en' ? 'Borealis + Ember' : 'ボレアリス + エンバー', 3));
+    assert.equal(lost.text, t.lostSci(lang === 'en' ? 'Borealis + Ember' : 'ボレアリスとエンバー', 3));
   }
   for (const k of ['wonSciTie', 'wonEcoTie', 'wonExpTie', 'wonTextTie', 'alsoWon']) assert.equal(typeof TEXT.en[k], 'function', `EN ${k}`), assert.equal(typeof TEXT.ja[k], 'function', `JA ${k}`);
   // no "AI" and no season in the new words

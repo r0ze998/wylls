@@ -144,7 +144,8 @@ test('a recorded V1 → V2 world: the V1 firsts (3 of one nation in era 1) stay 
     assert.deepEqual(a.problems, [], JSON.stringify(opt));
     assert.deepEqual(a.firsts.map(f => [f.tech, f.bell, f.nations]), FIRSTS, JSON.stringify(opt));
   }
-  const st = J.researchStep(null, { world: r.world, nations: r.nations, switchBell: r.switchBell });
+  // (merge with main fix-b3-firsts: a first is fresh only once its bell has closed — read after every first's bell)
+  const st = J.researchStep(null, { world: r.world, nations: r.nations, switchBell: r.switchBell }, { bell: Math.max(...FIRSTS.map(f => f[1])) + 1 });
   assert.deepEqual(st.problems, []);
   assert.deepEqual(st.chronicle.filter(l => l.what === 'first').map(l => [l.tech, l.bell, l.nations]), FIRSTS);
   assert.deepEqual(st.fresh.map(f => f.tech), [0, 1, 2, 3, 4, 5, 6]);

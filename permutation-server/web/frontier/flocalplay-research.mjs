@@ -24,6 +24,8 @@ import { setComputeUnitLimit, setComputeUnitPrice, setLoadedAccountsDataSizeLimi
 import { compileMessage } from '../sdk/solana-tx.mjs';
 import { toHex, utf8 } from '../sdk/bytes.mjs';
 import { sha256 } from '../sdk/sha256.mjs';
+import { MASONRY_BUILD_BPS, BRONZE_ORE_BPS } from './fresearch-effects.mjs';
+export { buildSecsWith, trainOreWith, trainCostWith, villageMaskOf, effectiveTechs, holdingTechs, HOLDING_RESEARCH_OFFSET } from './fresearch-effects.mjs';
 
 export const RESEARCH_PLEDGE = 'ResearchPledge';
 export const RESEARCH_APPLY = 'ResearchApply';
@@ -69,8 +71,8 @@ export const RESEARCH_V1 = Object.freeze({
   openEras: 1,
   pledgeAfterStartOnly: true,
   agricultureFoodBps: 1000,
-  masonryBuildBps: 1000,
-  bronzeOreBps: 1000,
+  masonryBuildBps: MASONRY_BUILD_BPS,
+  bronzeOreBps: BRONZE_ORE_BPS,
   roadsTravelBps: 500,
   ironDealtBps: 500,
   writingScienceBps: 1000,
@@ -148,20 +150,8 @@ export function eraAfter(era, known) {
   return n >= RESEARCH_V1.techsToAdvance ? era + 1 : era;
 }
 
-/** Village mask (Holding RSV_1258): techs bits 0–11, nation + 1 bits 12–14, the banked-science cut bit 15. */
-export const HOLDING_RESEARCH_OFFSET = 1258;
-export function villageMaskOf(holdingBytes) {
-  if (!(holdingBytes instanceof Uint8Array) || holdingBytes.length < HOLDING_RESEARCH_OFFSET + 2) return null;
-  const m = holdingBytes[HOLDING_RESEARCH_OFFSET] | (holdingBytes[HOLDING_RESEARCH_OFFSET + 1] << 8);
-  const f = (m >> 12) & 7;
-  return { techs: m & 0x0fff, nation: f === 0 || f > 6 ? null : f - 1, rebased: (m & 0x8000) !== 0 };
-}
-/** The techs in effect for a village of `faction` (gated by the stored nation: a captured village plays without them). */
-export const effectiveTechs = (mask, faction) => (mask && mask.nation === faction ? mask.techs : 0);
-
-/** Masonry: a build's seconds (rounded down); bronze: a training cost's ore (milli, rounded down); agriculture: food. */
-export const buildSecsWith = (techs, secs) => (techs & b(1) ? Math.floor((secs * (10_000 - RESEARCH_V1.masonryBuildBps)) / 10_000) : secs);
-export const trainOreWith = (techs, ore) => (techs & b(2) ? Math.floor((ore * (10_000 - RESEARCH_V1.bronzeOreBps)) / 10_000) : ore);
+// (masonry buildSecsWith, bronze trainOreWith, villageMaskOf, effectiveTechs, holdingTechs: the leaf fresearch-effects.mjs,
+//  re-exported above, so the page's price tables read the same rule — Q-FPK507-2 (a))
 /**
  * Roads (Q-RI-1 (a)): a speed knob — the doctrine's march `travel_bps` or caravan `caravan_time_bps` — × 0.95, rounded
  * down, for a host or caravan leaving a village whose techs in effect include roads (the kernel's research::speed_bps).
@@ -174,8 +164,6 @@ export const speedBpsWith = (techs, bps) => (techs & b(3) ? Math.floor((bps * (1
 export const roadsSecs = (techs, secs) => (techs & b(3) ? Math.floor((secs * (10_000 - RESEARCH_V1.roadsTravelBps)) / 10_000) : secs);
 /** A planner route with roads applied to its secs (`rawSecs` keeps the planner's own), or the route unchanged. */
 export const withRoads = (route, techs) => (route && Number.isFinite(route.secs) && (techs & b(3)) ? { ...route, secs: roadsSecs(techs, route.secs), rawSecs: route.secs } : route);
-/** The techs in effect for a host leaving holding `h` (the herald's decoded holding, its non-enumerable researchMask). */
-export const holdingTechs = (h, faction = h?.faction) => effectiveTechs(h?.researchMask ?? null, faction);
 export const foodRateWith = (techs, prod) => (techs & b(0) ? prod + Math.floor((prod * RESEARCH_V1.agricultureFoodBps) / 10_000) : prod);
 /**
  * The production multipliers (the kernel's research::prod_rate): gross production `prod` (milli/h) of resource index `r`

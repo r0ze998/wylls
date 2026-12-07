@@ -198,7 +198,8 @@ export async function openWorldGoals({ dir, stateDir = dir, meta, heraldPort, pa
       const g = await reader.season();
       const bell = await reader.bell();
       if (bell === null) { error = 'BeforeGenesis'; return; }
-      // (world goal ②, research: judged before the keeps and whatever they say — a world first is settled once)
+      // (world goal ②, research: judged before the keeps and whatever they say — a world first is settled once, after
+      //  its bell has closed: `bell` is the clock read before this reading, so every same-bell tie is in it (B3))
       try {
         const rr = await reader.research();
         if (rr) {
@@ -206,7 +207,7 @@ export async function openWorldGoals({ dir, stateDir = dir, meta, heraldPort, pa
           // then kept; not found (null: older than the newest 1,000 transactions) = the judge infers it, see firstsOf)
           let switchBell = rstate?.switchBell;
           if (rr.world.rule !== 1 && switchBell === undefined) switchBell = (await reader.researchReceipts(rr.addresses[0])).find(r => r.kind === 'rule')?.bell ?? null;
-          const st = researchStep(rstate, { ...rr, switchBell: switchBell ?? null });
+          const st = researchStep(rstate, { ...rr, switchBell: switchBell ?? null }, { bell });
           let hist = st.state.history;
           if (st.fresh.length) {
             const ops = (await readJson(path.join(dir, 'operators.json')))?.wallets ?? [];
