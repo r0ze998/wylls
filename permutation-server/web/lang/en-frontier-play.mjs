@@ -3000,4 +3000,16 @@ export default {
   "今の産出では届きません": "not at your village's output now",
   "ターン {0} ごろに届きます": "about turn {0}",
   "科学：村に {0}（1ターン +{1}）。次の技術（{2}、あと {3}）は{4}。科学はひとりでに増え、待っても損はしません。": "Science: {0} in your village (+{1} a turn). Next tech ({2}, {3} to go): {4}. Science grows on its own; nothing is lost by waiting.",
+  // (item 25-2: the bridge from the walletless demo into the real world — plain words for the guest: frontier/realworld.mjs)
+  "本物の世界に参加する": "Join the real world",
+  "体験版からようこそ。体験版と同じ{0}を選んであります。ほかの旗を押せば変えられます。": "Welcome from the demo. {0} is chosen, as in the demo; press another banner to change it.",
+  "体験版からようこそ。旗を一つ選んでください。": "Welcome from the demo. Choose a banner.",
+  "体験版からようこそ。": "Welcome from the demo.",
+  "準備なしで参加できるか確かめています…": "Checking whether you can join without any setup…",
+  "登録もインストールもいりません。参加の手続きは運営が引き受けます。": "No sign-up, nothing to install: the people who run the world take care of joining.",
+  "今日の分の、準備なしの参加はいっぱいになりました。明日また来てください。": "Today's joins without setup are all taken. Please come back tomorrow.",
+  "準備なしの参加は、まだ開いていません。開くまでは、ウォレットを使って参加できます。": "Joining without any setup is not open yet. Until it opens, you can join with a wallet.",
+  "代わりにウォレットで参加する": "Join with a wallet instead",
+  "ウォレットで参加する：": "Join with a wallet:",
+  "国を選ぶだけで始められます。最初の村の場所は自動で決まります。": "Just choose a nation to begin. Your first village's place is chosen for you.",
 };
