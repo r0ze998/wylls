@@ -135,7 +135,7 @@ AI かは、地図を見てもわかりません。参加したあとは、地�
 - **結果が出たあと**（#373・#388。オーナー r0ze 2026-11-30、Q-LP38-1 (a)・Q-V373-1 (a)）：
   - 「もう一度遊ぶ」は、すぐに新しい世界を始めます。「このまま見る」は画面を閉じ、終わった世界を地図に残します。
     読み込み直すと結果の画面がもう一度出ます。キーボードでは、画面が出たときフォーカスは「このまま見る」にあります。Tab は
-    この 2 つのボタンの間だけを動き、Esc は「このまま見る」と同じです（a11y-audit）。読み込み直したときは、読み込みの覆いが消えてから
+    この 2 つのボタン（「本物の世界に参加する」が出ているときはそれも。§11）の間だけを動き、Esc は「このまま見る」と同じです（a11y-audit）。読み込み直したときは、読み込みの覆いが消えてから
     フォーカスがそこへ来ます。横向きのスマホでは、縦向きの案内も消えてからです（fix-458）。
   - カードは結果を出したままです。たたんだ行は「敗北 — もう一度遊ぶ」（または「勝利 — もう一度遊ぶ」）のボタンになり、ルールの
     下に「ゲームは終わりました：シンダーの勝ちです。ライバルの国々は止まり、数はすべて結果が出たときのままです。命令はまだ通りますが、
@@ -814,11 +814,11 @@ Q-LP42-1 a）。下の「地図の印」で 4 つの印の意味が読めます�
 
 コード：`permutation-server/web/frontier/app.mjs:5134`〜`5138`（キー）、`hud/minimap.mjs:22`〜`23`（4 つの表示）、
 `app.mjs:3885`（吹き出しの番号）、`app.mjs:5114`〜`5133`（Esc）、`app.mjs:3194`〜`3199`（スピーカーの名前）、
-`app.mjs:4243`（`giveBackDrawerFocus`）と `hud/kbfocus.mjs:228`〜`237`（`nameOpener`・`findOpener`）、`app.mjs:3469`
-（`sayFeed`）と `hud/feed.mjs:444`（`said`）、`app.mjs:810`（`syncMotionClass`）と `frontier.css:878`、
-`permutation-gateway/demo/src/goalhud.mjs:2446`〜`2521`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
-`goalhud.mjs:2566`（`revealInCard`）、`goalhud.mjs:2608`（`resultClosedFocus`）、`goalhud.mjs:2614`（`resultKeys`）、
-`permutation-gateway/demo/src/skiplinks.mjs`、`permutation-gateway/demo/src/phonelayout.mjs:214`（`uprightFence`）、
+`app.mjs:4333`（`giveBackDrawerFocus`）と `hud/kbfocus.mjs:228`〜`237`（`nameOpener`・`findOpener`）、`app.mjs:3557`
+（`sayFeed`）と `hud/feed.mjs:444`（`said`）、`app.mjs:816`（`syncMotionClass`）と `frontier.css:878`、
+`permutation-gateway/demo/src/goalhud.mjs:2456`〜`2531`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
+`goalhud.mjs:2576`（`revealInCard`）、`goalhud.mjs:2645`（`resultClosedFocus`）、`goalhud.mjs:2651`（`resultKeys`）、
+`permutation-gateway/demo/src/skiplinks.mjs`、`permutation-gateway/demo/src/phonelayout.mjs:216`（`uprightFence`）、
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`〜`139`（`landFocus`・`nameRest`）、`app.mjs:944`〜`953`
 （それを呼ぶ引き出しの書き込み）。
 
@@ -876,3 +876,25 @@ Q-LP42-1 a）。下の「地図の印」で 4 つの印の意味が読めます�
 - **知られているざらつき**（loop-play32）：進軍の札を開いているあいだにターンが変わると、「封をして出発する」が送らずに
   「時間が進んだので、到着はターン N になりました（さきほどまではターン M）。」と答えることがあります。軍勢は出ていないので、
   もう一度押します。
+
+## 11. 本物の世界に参加する（item 25-2）
+
+体験版を本物の世界の住所つき（`--live-url https://…`、Pages のビルドでは変数 `DEMO_LIVE_URL`。空なら以下はどれも出ません）で
+作ったときだけ、3 か所から本物の世界へ行けます（オーナー r0ze 2026-12-07、Q1 b・Q2 a）。
+
+- タイトルの場面：ひとつだけのボタンの下に「本物の世界に参加する」
+- 結果の画面：ボタンの下に「同じ六つの国を、ほかの領主たちと分け合う、終わらない世界があります。」と「本物の世界に参加する」
+  （画面の Tab の輪では「このまま見る」の次）
+- 体験版の札の「本物の世界へ」（これまでどおり新しいタブで開きます）
+
+押すと、同じタブで本物の世界を開きます（体験版の保存はこのブラウザに残ります）。持っていくのは、遊んだ言語と遊んだ国の
+2 つだけです（住所のフラグメント `#wylls-from=demo&nation=N&lang=xx`。フラグメントはサーバーに送られません）。体験版の
+ゲストの鍵は持っていきません。あの鍵はページのテスト用 Dev Wallet で、種が固定され、どのゲストでも同じなので、体験版の外へは
+出しません。保存・世界・結果も持っていきません。
+
+本物の世界のページでは、言語がそのまま、国の画面では遊んだ国が選ばれた状態（「体験版からようこそ。体験版と同じシンダーを
+選んであります。ほかの旗を押せば変えられます。」）で、**ウォレットは出ません**。運営が払うウォレットなしの参加（item 25-1）は
+**まだ開いていません**。「シンダーで始める」は押せず、「準備なしの参加は、まだ開いていません。開くまでは、ウォレットを使って
+参加できます。」と出ます。ウォレットは「代わりにウォレットで参加する」を押したときだけ出ます。フラグメントはすぐに住所欄から
+消えるので、読み込み直しや住所のコピーはふつうの訪問になります。
+

@@ -22,6 +22,12 @@ announcement. That is why no address is written in this document.
 
 The address ends with `/frontier/frontier/`. You are in the right place when you see the title and the six nations.
 
+**Coming from the walletless demo** (item 25-2, not on the devnet page yet: it comes with a page update): the demo's
+"Join the real world" opens this page with your language and the nation you played (nothing else; [PLAY-DEMO.md](PLAY-DEMO.md)
+§11). The nation screen then shows that nation chosen and no wallet. Joining without a wallet (the operator pays,
+item 25-1) is not open yet, so its button stays off; "Join with a wallet instead" shows the wallets, and from there
+everything below applies.
+
 ## 2. Set your wallet to devnet
 
 Install a Solana wallet in your browser (Phantom, Solflare, Backpack, …) and switch its network to devnet. The game

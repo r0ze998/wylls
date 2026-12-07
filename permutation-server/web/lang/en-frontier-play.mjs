@@ -3022,4 +3022,16 @@ export default {
   "城壁の石 {0}%": "{0}% stone for walls",
   "教義の効果：{0}": "Doctrine: {0}",
   "教義の効果：数値の上乗せはありません": "Doctrine: no bonus to the numbers",
+  // (item 25-2: the bridge from the walletless demo into the real world — plain words for the guest: frontier/realworld.mjs)
+  "本物の世界に参加する": "Join the real world",
+  "体験版からようこそ。体験版と同じ{0}を選んであります。ほかの旗を押せば変えられます。": "Welcome from the demo. {0} is chosen, as in the demo; press another banner to change it.",
+  "体験版からようこそ。旗を一つ選んでください。": "Welcome from the demo. Choose a banner.",
+  "体験版からようこそ。": "Welcome from the demo.",
+  "準備なしで参加できるか確かめています…": "Checking whether you can join without any setup…",
+  "登録もインストールもいりません。参加の手続きは運営が引き受けます。": "No sign-up, nothing to install: the people who run the world take care of joining.",
+  "今日の分の、準備なしの参加はいっぱいになりました。明日また来てください。": "Today's joins without setup are all taken. Please come back tomorrow.",
+  "準備なしの参加は、まだ開いていません。開くまでは、ウォレットを使って参加できます。": "Joining without any setup is not open yet. Until it opens, you can join with a wallet.",
+  "代わりにウォレットで参加する": "Join with a wallet instead",
+  "ウォレットで参加する：": "Join with a wallet:",
+  "国を選ぶだけで始められます。最初の村の場所は自動で決まります。": "Just choose a nation to begin. Your first village's place is chosen for you.",
 };
