@@ -49,13 +49,18 @@ On devnet your wallet signs each command once and pays its fees and rent (a depo
 **Join's** fee and rent instead, within a daily limit, and the nation card says “On devnet the operator pays the fee and
 rent of your Join (within a daily limit). …”. Everything after the Join is still paid by your wallet. Operator side:
 [devnet/SPONSORED-JOIN-RUNBOOK.md](devnet/SPONSORED-JOIN-RUNBOOK.md).)
+(item 25, first-village slice, not switched on yet: with `--sponsor-first-village` as well, the operator also pays your
+**first village** once — the heartland village, or the request for a rim village — inside the same daily limit, and
+the nation card says “On devnet the operator pays the fee and rent of your Join and of your first village (once each,
+within a daily limit). …”. Once per wallet ever: if that village is lost later, the next one is paid by your wallet.
+When today's limit is used up the page says so and sends nothing; it does not switch to your wallet.)
 The page says: “On devnet your wallet signs each command once and pays its fees and rent itself (devnet SOL, of no
 value; no in-game key is made).”
 
 | Act | Devnet SOL | What it is |
 |---|---|---|
 | Join | 0.0026 (0 when the operator pays: above) | the fee and the rent of your resident record |
-| First village (a heartland village, or the request for a rim village) | 0.0072 | the fee and the rent of the village's record. The join press sends it right after the Join (§5 step 2), so joining takes 0.0098 in all |
+| First village (a heartland village, or the request for a rim village) | 0.0072 (0 once when the operator pays: above) | the fee and the rent of the village's record. The join press sends it right after the Join (§5 step 2), so joining takes 0.0098 in all |
 | Harvest, build, train, muster | 0.000005 each | the fee only |
 | One march (the march back home counts as one more) | 0.00005 | the fee and the seal's deposit |
 | A second or third village | 0.0072 | the fee and the rent of the village's record |

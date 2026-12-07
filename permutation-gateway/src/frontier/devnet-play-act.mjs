@@ -275,7 +275,10 @@ export function createDevnetPlayAct({ cfg, rpc = (m, p) => fetchRpc(cfg.rpc, m, 
       expedition: { commands: [...DEVNET_EXPEDITION_COMMANDS], reveal: 'keeper', cu_limit: DEVNET_DEPART_CU_LIMIT, loaded_limit: DEVNET_DEPART_LOADED_LIMIT },
       // (item25-1, r0ze Q1 b: with --sponsor-join the page's Join goes to the relay's POST /f/join — a pool payer pays the
       //  fee and the Citizen's rent inside the operator's daily caps — instead of the wallet-paid act; GET /f/sponsor/join)
-      join: { sponsored: cfg.sponsorJoin === true, route: cfg.sponsorJoin === true ? 'POST /f/join' : 'act' } }),
+      join: { sponsored: cfg.sponsorJoin === true, route: cfg.sponsorJoin === true ? 'POST /f/join' : 'act' },
+      // (item25-1-village, r0ze Q-I25-1-2 b: with --sponsor-first-village too, the page's FIRST village — PlaceHome, or the
+      //  rim FileTicket — goes to the relay's POST /f/relay once per wallet, in the same daily caps; later villages stay acts)
+      first_village: { sponsored: cfg.sponsorJoin === true && cfg.sponsorFirstVillage === true, route: cfg.sponsorJoin === true && cfg.sponsorFirstVillage === true ? 'POST /f/relay' : 'act' } }),
 
     async context(body) {
       if (exact(body, ['schema']) && body.schema === DEVNET_ACT_INFO_SCHEMA) return this.info();

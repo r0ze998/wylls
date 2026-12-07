@@ -59,7 +59,10 @@ export function devnetPlayOf(v, { origin, programId, season, seasonId, rulesetHa
   // (item25-1, r0ze Q1 b: the gateway runs --sponsor-join — the Join goes to the relay's POST /f/join and a pool payer pays
   //  its fee and the Citizen's rent; every other command stays wallet-paid on this lane)
   const sponsoredJoin = object(v.join) && v.join.sponsored === true;
-  return Object.freeze({ relay: origin, programId, seasonAddress: season, seasonId, rulesetHash, lane, sponsoredJoin });
+  // (item25-1-village, r0ze Q-I25-1-2 b: and the player's FIRST village — PlaceHome, or the rim FileTicket — once per
+  //  wallet, through the relay's POST /f/relay in the same daily caps; only with the sponsored Join)
+  const sponsoredVillage = sponsoredJoin && object(v.first_village) && v.first_village.sponsored === true;
+  return Object.freeze({ relay: origin, programId, seasonAddress: season, seasonId, rulesetHash, lane, sponsoredJoin, sponsoredVillage });
 }
 
 /**

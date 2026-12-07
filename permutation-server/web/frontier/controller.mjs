@@ -450,6 +450,27 @@ async function act(name, { v = {}, fields = {}, signer, requester = null, label,
   finally { sending.delete(key); }
 }
 
+/**
+ * (item25-1-village, r0ze Q-I25-1-2 b) The devnet page's FIRST village through the relay, paid by the operator once per
+ * wallet inside its daily caps: `{via: 'relay', signer: 'wallet', actor}` while the gateway sponsors it, the wallet holds no
+ * village and the relay has not answered that this wallet (or device) already had its one sponsored village; else null
+ * (wallet-paid, as before). Only that answer turns the next press wallet-paid (the refusal's text says so): the one gift
+ * is used, a village lost later is the player's own. A daily cap or the network limit only stops, until the operator's
+ * midnight (r0ze Q-I25-1-5 a: no switch to wallet-paid at the cap).
+ */
+const sponsorVillageRefused = new Set();
+export const SPONSOR_VILLAGE_REFUSALS = Object.freeze(['SponsorVillageUsed', 'SponsorVillageGuestUsed']);
+function firstVillageVia() {
+  if (localPlay || devnetPlay?.sponsoredVillage !== true || FS.resident || FS.holdings?.length || !FS.wallet?.address) return null;
+  if (sponsorVillageRefused.has(FS.wallet.address)) return null;
+  return { via: 'relay', signer: 'wallet', actor: FS.wallet.address };
+}
+/** The relay's answer that this wallet's (or device's) one operator-paid first village is used: its next press is wallet-paid. */
+function noteVillageRefusal(r) {
+  const code = r?.code ?? (FS.notice?.ok === false ? FS.notice.code : null);
+  if (SPONSOR_VILLAGE_REFUSALS.includes(code) && FS.wallet?.address) sponsorVillageRefused.add(FS.wallet.address);
+}
+
 /** Local play's orders that were sent and are not confirmed yet (flocalplay-act.mjs `createLocalActLedger`): page memory only. */
 const localActLedger = localAct.createLocalActLedger();
 /** The scope the ledger is asked under: this page's verified identity (wallet, program, Season) and the relay its gate allows now; null when the gate is closed. */
@@ -2998,6 +3019,12 @@ export async function confirmHome() {
       const tracked = await tx.track(saved.pending.signature);
       await refresh();
       if (FS.homeGrant) return;
+      // (item25-1-village: a rim village request the operator paid for, sent through the relay — its ticket shown, the
+      //  request's own view takes it from here; landed and not shown yet, waited for as right after the send)
+      if (saved.pending.kind === 'FileTicket') {
+        if (tracked.ok && !ticketShown() && !await waitForOwn(ticketShown, { what: 'ticket', still: mine })) return notShown('ticket');
+        if (ticketShown()) { saveHomePatch({ pending: null }); return; }
+      }
       // (fix-devnet-join-wait: landed and not shown yet — the herald's finalized lag — is waited for, as above)
       if (tracked.ok && saved.pending.kind === 'Join' && !FS.citizen) {
         if (!await waitForOwn(() => !!FS.citizen, { what: 'join', still: mine })) return notShown('join');
@@ -3078,11 +3105,15 @@ export async function confirmHome() {
     if (!mine()) return;
     if (!atOnce && wideHomes() && ringOf(site.p, site.q) > Number(FS.season?.conquestParams?.heartlandMaxRing ?? 3)) {
       const one = [{ p: site.p, q: site.q, site: site.site }];
-      const filed = await act('FileTicket', { v: { sites: one }, fields: { sites: one }, label: () => L`辺境の村を申し込んでいます…`, say: () => L`辺境の村を申し込みました。ターンの終わりに決まります。`,
+      // (item25-1-village: the first village the operator pays for — through the relay, signed by the wallet, noted as such)
+      const fv = firstVillageVia();
+      const filed = await act('FileTicket', { v: { sites: one, ...(fv ? { actor: fv.actor } : {}) }, fields: { sites: one }, ...(fv ? { via: fv.via, signer: fv.signer } : {}),
+        label: () => L`辺境の村を申し込んでいます…`, say: () => L`辺境の村を申し込みました。ターンの終わりに決まります。`,
         // (fix-devnet-join-wait: the request is noted as the Join and PlaceHome are — a press after a reload or after a
         //  wait that ended asks about THIS signature and never files a second request while it may have landed)
-        onSent: (r, sentUnder) => saveHomePatch({ pending: { kind: 'FileTicket', signature: r.signature, ...(typeof sentUnder?.scope === 'string' ? { scope: sentUnder.scope } : {}) } }),
+        onSent: (r, sentUnder) => saveHomePatch({ pending: { kind: 'FileTicket', signature: r.signature, ...(fv ? { via: 'relay' } : typeof sentUnder?.scope === 'string' ? { scope: sentUnder.scope } : {}) } }),
         onLost: () => dropHomeNote(run.note, run.sent) });
+      if (fv && !filed?.ok) noteVillageRefusal(filed);
       if (!mine()) return;
       if (!filed?.ok) { await refresh(); if (mine()) error(filed?.code ?? FS.notice?.code ?? 'PlaceFailed', L`村の申し込みを送れませんでした。候補を更新してください。`); return; }
       // (fix-loop6, LP6-9: a rim ticket is settled by the world's runner at a turn's end; under load that took ~60 turns
@@ -3102,13 +3133,17 @@ export async function confirmHome() {
     //  A refusal of THAT kind (nothing was sent) takes the next free place of the same reading order and is sent again,
     //  at most HOME_SITE_TRIES places in all; the person is told why, and nothing is sent twice for one place)
     for (let tries = 1; ; tries++) {
-    const placed = await act('PlaceHome', { v: { holding: site, faction: FS.citizen.faction }, fields: { p: site.p, q: site.q, site: site.site },
+    // (item25-1-village: the first village the operator pays for — through the relay, signed by the wallet, noted as such)
+    const fv = firstVillageVia();
+    const placed = await act('PlaceHome', { v: { holding: site, faction: FS.citizen.faction, ...(fv ? { actor: fv.actor } : {}) }, fields: { p: site.p, q: site.q, site: site.site },
+      ...(fv ? { via: fv.via, signer: fv.signer } : {}),
       label: () => L`あなたの村を確定しています…`,
       // (local play: the note also carries the scope the PlaceHome was SENT under — wallet, world and relay — given by
       //  the local send step; outside local play no scope is given and the note is what it always was)
-      onSent: (r, sentUnder) => saveHomePatch({ pending: { kind: 'PlaceHome', signature: r.signature, ...(typeof sentUnder?.scope === 'string' ? { scope: sentUnder.scope } : {}) } }),
+      onSent: (r, sentUnder) => saveHomePatch({ pending: { kind: 'PlaceHome', signature: r.signature, ...(fv ? { via: 'relay' } : typeof sentUnder?.scope === 'string' ? { scope: sentUnder.scope } : {}) } }),
       // (the chain's own word that it did not land: the note goes, in the record it was written in, if it is still this send's)
       onLost: () => dropHomeNote(run.note, run.sent) });
+    if (fv && !placed?.ok) noteVillageRefusal(placed);
     if (!mine()) return;
     // (a refusal before sending comes back as nothing — actOnce returns failed(r), which only sets the notice: it is read there)
     const taken = homeSiteTaken(placed ?? (FS.notice?.ok === false ? FS.notice : null));
@@ -5544,10 +5579,14 @@ async function fileTicket(sites, source = null, bell = nowBell()) {
   if (!sites.length) return undefined;
   // the "on its way" lock: written once the transaction left this browser, cleared when the chain says it failed or
   // expired (review finding 1, re-check major); an unknown outcome keeps it
-  return act('FileTicket', { v: { sites }, fields: { sites },
+  // (item25-1-village: a first village by request — the heartland full — is the operator's to pay too, once per wallet)
+  const fv = firstVillageVia();
+  const out = await act('FileTicket', { v: { sites, ...(fv ? { actor: fv.actor } : {}) }, fields: { sites }, ...(fv ? { via: fv.via, signer: fv.signer } : {}),
     onSent: () => saveLandPatch({ lastTicket: sites, ticketSeen: false, lastTicketBell: bell, ticketSource: source,
       ...(FS.landRec?.landEnd ? { landEnd: { ...FS.landRec.landEnd, refiled: true } } : {}) }),
     onLost: () => saveLandPatch({ ticketSeen: true }) });
+  if (fv && !out?.ok) noteVillageRefusal(out);
+  return out;
 }
 
 // ------------------------------------------------------------------ start
