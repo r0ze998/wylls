@@ -38,6 +38,7 @@ import { buildingsOf, canAct, staminaRing, villageWork } from './board.mjs';
 import { paintSheaves, scaffoldsOf } from './villagework.mjs';
 import { characterCell } from '../people/onboard.mjs';
 import { onMiniLoad, MINI_ANCHOR, MINI_CELL_U } from '../people/minis.mjs';
+import { PATH_ART, pathTilesNow } from './pathtiles.mjs';
 import { paintMoments } from '../people/moments.mjs';
 // (the effects engine's ground pass comes through the map's `between` hook: fx/index.mjs startFx)
 import { paintOver as fxOver } from '../fx/engine.mjs';
@@ -932,7 +933,7 @@ export class SpriteArt {
   }
 
   model(entries, { demoRoads = false, relics = [], waystones = [], demoSpecials = false, rivers = [], demoRivers = false, ringsOpen = null, alliedPairs = [], stamp = undefined, survey = null }) {
-    const sig = [stamp, survey, survey?.board?.work?.tier ?? -1, demoRoads, demoSpecials, demoRivers, ringsOpen, alliedPairs.join('|'), relics.length ? relics : 0, waystones.length ? waystones : 0, rivers.length ? rivers : 0];
+    const sig = [stamp, survey, survey?.board?.work?.tier ?? -1, demoRoads, demoSpecials, demoRivers, ringsOpen, alliedPairs.join('|'), relics.length ? relics : 0, waystones.length ? waystones : 0, rivers.length ? rivers : 0, pathTilesNow().version];
     for (const e of entries) sig.push(e.p, e.q, e.fog, e.terrain, e.sites, e.names, e.rec, overviewArtKey(e.rec), e.prov, e.clash, e.tiers, e.territoryMode, e.territory);
     const old = this.modelSig;
     if (old && old.length === sig.length && sig.every((x, i) => x === old[i])) return this.modelNow;
@@ -994,6 +995,8 @@ export class SpriteArt {
     const at = (p, q, idx) => byId.get(`${p},${q},${idx}`);
     for (const r of relics) { const t = at(r.p, r.q, r.tile); if (t) t.relic = { holder: r.holder ?? null }; }
     for (const w of waystones) { const t = at(w.p, w.q, w.tile); if (t) t.waystone = { faction: w.faction }; }
+    // the win paths' tile art (map/pathtiles.mjs, WYL-16): ids on the tile, big first; never on a village's tile
+    for (const [k, ids] of pathTilesNow().byTile) { const t = byId.get(k); if (t && !(t.site !== undefined && t.state)) t.path = ids; }
     if (demoSpecials) {
       // the same province each time: per wedge, the first province of the outermost open ring
       const outer = Math.max(1, (ringsOpen ?? 2) - 1);
@@ -1432,7 +1435,13 @@ export class SpriteArt {
       // (⑭ abolished, 2026-11-18: the map has no centre. Province (0, 0) is land like any other: no Engine, no bell
       // tower, no paving or plaza; it carries what its own tiles carry. Held by web-frontier-no-centre.test.mjs)
       // (a ring that has just opened still sheds its cloud: the chart comes out from under it)
-      if (t.lv < L2) { if (opening !== null && t.ring === opening && openFrame < 8) { const c = this.image('fog', s.key, `cloud_1_open_${openFrame}`); if (c) draw(c, t); } return; }
+      if (t.lv < L2) {
+        if (opening !== null && t.ring === opening && openFrame < 8) { const c = this.image('fog', s.key, `cloud_1_open_${openFrame}`); if (c) draw(c, t); }
+        // (the win paths' art is public — the goal card's pins show it through the fog — so it stands on the chart too:
+        //  a piece on the map table; map/pathtiles.mjs, WYL-16 Q-PT-6)
+        else if (t.path && !far) for (const id of t.path) { const img = this.image('paths', s.key, id); if (img) raise(t.x, t.y, () => draw(img, t)); }
+        return;
+      }
       // a Seat's camp spreads over its province's centre and six neighbours
       if (!CENTRE_LAND && t.centre && t.ring === 1) {
         const es = ART_SIZES[Math.min(ART_SIZES.length - 1, ART_SIZES.indexOf(s) + 1)], kk = RADIUS / es.r, m = 1.8;
@@ -1448,6 +1457,8 @@ export class SpriteArt {
         return;
       }
       if (t.waystone) { const img = this.image('specials', s.key, `waystone_${ART_FACTIONS[t.waystone.faction] ?? 'ember'}`); if (img) stand(img, t); return; }
+      // (a win path's big art — a great work, the marker, a library, the council — stands instead of the props, as a relic)
+      if (t.path && PATH_ART[t.path[0]].big) { for (const id of t.path) { const img = this.image('paths', s.key, id); if (img) stand(img, t); } return; }
       const pr = t.river ? this.image('rivers_props', s.key, `${t.name}_${String(t.river).padStart(2, '0')}`)
         : coded(t) || lowProp(t) ? null : this.image(siteGround(t) ? 'sites_props' : 'props', s.key, `${t.name}_${t.v}`);
       if (coded(t)) reliefOf(t);
@@ -1459,6 +1470,7 @@ export class SpriteArt {
       }
       if (opening !== null && t.ring === opening && openFrame < 8) { const c = this.image('fog', s.key, `cloud_1_open_${openFrame}`); if (c) draw(c, t); }
       if (t.camp) { const c = this.image('specials', s.key, 'barbarian_1'); if (c) stand(c, t); }
+      if (t.path) for (const id of t.path) { const img = this.image('paths', s.key, id); if (img) stand(img, t); }
       if (!far && plotsBy) plotOf(t);
       if (t.site === undefined) return;
       let img = null;

@@ -15,6 +15,9 @@ if (globalThis.document) {
   else startCampHud();
 }
 import '../../../permutation-server/web/frontier/app.mjs';
+// WYL-16 path-tiles: the win paths' tile art on the map (pathtiles-hud.mjs; its own lines, apart from the HUDs' start line)
+import { startPathTiles } from './pathtiles-hud.mjs';
+if (globalThis.document) startPathTiles({ FS: fstate.FS, invalidate: fstate.invalidate });
 import { startGoalHud } from './goalhud.mjs';
 import { startTravelHud } from './travelhud.mjs';
 import { startClashKeep } from './clashkeep.mjs';
