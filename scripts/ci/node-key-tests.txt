@@ -72,6 +72,7 @@ permutation-gateway/test/frontier-local-play-runner-rejection.test.mjs
 permutation-gateway/test/frontier-prize.test.mjs
 permutation-gateway/test/frontier-process.test.mjs
 permutation-gateway/test/frontier-relay-parts.test.mjs
+permutation-gateway/test/frontier-relay-sponsor-cap.test.mjs
 permutation-gateway/test/frontier-relay.test.mjs
 permutation-gateway/test/frontier-sdk.test.mjs
 permutation-gateway/test/game.test.mjs
