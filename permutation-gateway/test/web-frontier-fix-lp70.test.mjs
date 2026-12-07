@@ -220,3 +220,19 @@ test('Q-LP70-3 the stance buttons: only the nation\'s drilled stance carries the
   setLang('en');
   assert.deepEqual(tags(MC.stancePicks(0, { faction: 0 })), [null, null, null, 'Doctrine +10%']);
 });
+
+test('Q-LP70-3 a phone: the nation with the demo\'s castle-only line under the doctrine\'s numbers lets its flavour line go (verify-pr572)', () => {
+  // (verify-pr572, measured in the built demo, EN 390x844, Ember chosen — the castle-only nation, three lines: with all of
+  //  them the confirm strip grew 227 → 246 px, the goal card lost its room and put its win rule into the sheet, and the
+  //  lower row of banners went under the strip; on main none did. Sideways the flavour line already goes for every nation.)
+  const css = src('frontier.css');
+  const rule = '  .nc-what .nc-pitch:has(+ .nc-bonus + .dg-castle-only) { display: none; }';
+  assert.equal(css.split(rule).length - 1, 1, 'the rule stands once');
+  // in the phone block (max-width: 759px) of the picker's confirm line: after its .nc-pitch size, before its .nc-note
+  const at = css.indexOf(rule), size = css.lastIndexOf('  .nc-pitch { font-size: var(--t1); line-height: 1.5; }', at), note = css.indexOf('  .nc-note { display: none; }', at);
+  assert.ok(size > 0 && note > at && !css.slice(size, note).includes('@media') && !css.slice(size, note).includes('\n}\n'), 'inside the phone block, between the pitch\'s size and the note');
+  assert.equal(css.slice(css.lastIndexOf('@media', at), css.indexOf('{', css.lastIndexOf('@media', at))).trim(), '@media (max-width: 759px)');
+  // flavour + numbers alone (two lines) stay both: the rule needs the demo's castle-only line after the numbers
+  assert.ok(src('../../../permutation-gateway/demo/src/goalhud.mjs').includes("el.className = 'nc-pitch dg-castle-only'"), 'the class the demo gives that line');
+  assert.ok(!css.includes('.nc-what .nc-pitch:has(+ .nc-bonus) { display: none; }\n  .nc-pitch {'), 'the every-nation rule stays the sideways block\'s');
+});

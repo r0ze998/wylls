@@ -1435,6 +1435,12 @@ p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2)
   .nation-confirm { position: sticky; bottom: 0; z-index: 2; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 12px -10px 0; padding: 8px 12px calc(10px + env(safe-area-inset-bottom)); border-width: 1px 0 0; border-radius: 0; background: #12241f; box-shadow: 0 -6px 12px rgba(0,0,0,.35), inset 0 1px 0 rgba(240,212,138,.25); }
   .nc-what { min-height: 78px; align-items: start; }
   .nc-pitch { font-size: var(--t1); line-height: 1.5; }
+  /* (verify-pr572, fix-lp70 Q-LP70-3 (a): on a phone, the nation whose line has the walletless demo's castle-only line
+     (demo/src/goalhud.mjs castlePick, Ember) under the doctrine's numbers lets its flavour line go, as the sideways rule
+     below does for every nation. Measured EN 390x844, Ember chosen: with all three lines the strip grew 227 → 246 px, the
+     demo's goal card lost its room and put its win rule into the sheet, and the lower row of banners (the chosen one too)
+     went under the strip; on main none did. Nothing else is hidden: a nation with two lines keeps both upright) */
+  .nc-what .nc-pitch:has(+ .nc-bonus + .dg-castle-only) { display: none; }
   .nc-note { display: none; }
   /* (workstream 07: the season's deadlines stay on a phone: after the join deadline the program refuses the join) */
   .nc-note.nc-deadline { display: block; }
