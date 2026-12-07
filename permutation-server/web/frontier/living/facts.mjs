@@ -282,8 +282,9 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
         return Math.min(Number(survey.levelOf(p, q, tile)) || 0, Number(view.survey.levelOf(p, q, tile)) || 0);
       }
       // (a page with no survey that can say sees nothing of another's: no sight is nothing seen — as the cast asks it,
-      // living/actors.mjs. Until 2026-12-07 such a page saw every tile; the page always has one — app.mjs —: the
-      // independent review of unit 3d)
+      // living/actors.mjs. Until 2026-12-07 such a page saw every tile, as the map itself sees every open tile of a
+      // page with no survey — map/fmap.mjs openSurvey, the spectator's page —; the page of play always has one —
+      // app.mjs —: the independent review of unit 3d)
       return survey?.levelOf ? survey.levelOf(p, q, int(tile) ? tile : undefined) : 0;
     } catch { return 0; }
   };
@@ -297,22 +298,64 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
     // (the items that wait their turn, in the order they will be built: the one that ends first is next)
     builds.filter(b => b.own && b.queued).sort((a, b) => a.doneAt - b.doneAt || a.slot - b.slot).forEach((b, i) => { b.order = i + 1; });
   }
-  // (whose village another's is: the nation that holds it, as the rings' overviews tell it — people/scene.mjs
-  // ownerFaction, as a host's wax is asked below; under the fog the fog's copies —, one of the six or none. It is the
-  // nation the near view's worker at it is drawn in — living/paint.mjs workerSpot, the map's tile's owner —, and its
-  // badge from afar is in that nation's colour: living/afar.mjs. Until 2026-12-07 it was none for every other village,
-  // and that badge was grey: the independent review of unit 3d. ownerFaction names no holder of 6 or over; one that is
-  // no whole number or is under 0 — no record has one — is none here; a record it cannot read, none)
-  const holder = (p, q, site) => { try { const f = ownerFaction(rings, p, q, site); return int(f) && f >= 0 ? f : null; } catch { return null; } };
+  // (whose village another's is: the nation that holds it as the map's own tile names its holder — map/sprites.mjs:
+  // the Province's own mirror of the site where the page has one, else what the rings' overviews say of the site, a
+  // held village (people/scene.mjs ownerFaction); under the fog the fog's copies of the overviews —, one of the six or
+  // none. It is the nation the near view's worker at it is drawn in — living/paint.mjs workerSpot, the map's tile's
+  // owner —, and its badge from afar is in that nation's colour: living/afar.mjs. A holder that is not one of the six
+  // is none here; a record that cannot be read, none.
+  // Until 2026-12-07 it was none for every other village, and that badge was grey: the independent review of unit 3d.
+  // For some hours of that day it was the overviews' alone, though the mirror the map reads first said another: the
+  // second round of that review)
+  const nationOf = f => (int(f) && f >= 0 && f < 6 ? f : null);
+  const holder = (p, q, site) => {
+    try {
+      const m = fs.provinces?.get?.(`${p},${q}`)?.province?.siteMirror?.[site] ?? null;
+      return nationOf(m ? m.faction : ownerFaction(rings, p, q, site));
+    } catch { return null; }
+  };
+  // (another village's building: the rules build a village's line one item at a time, in the order the items were
+  // given — permutation-rules holding.rs `enqueue`: an item begins when the last before it is done, or when it is
+  // given —, and the BUILD record is logged when the item is given, in the turn it is given in; its done_at counts the
+  // wait. Of the records the page holds of a village — its last (people/life.mjs keeps no other) and those the
+  // chronicle still holds — the one going up is the first that is not done; those after it wait their turn and are
+  // not told here. How far along it is is counted from the LATEST it can have begun: when the one before it was done,
+  // or the end of the turn it was given in, and not after now — so the share is never more than it is. That one
+  // before is known only where the chronicle holds a building of that village that is done: an item ahead that the
+  // page did not read was given before it, and is done too — on a page not under the fog, whose chronicle is the log
+  // as it came, its last records in order. Otherwise — and of a record that says no turn — the share is 0: the
+  // scaffold at its first stage, the ring empty.
+  // Until 2026-12-07 it was counted from the beginning of the turn the last record was logged in, as the map's own
+  // `constructionsNow` counts it (app.mjs): an item that waited behind another was a building going up, well along,
+  // and one given late in its turn was shown far along the moment it was given — the second round of the
+  // independent review of unit 3d)
+  const logged = new Map();
+  if (!fog) {
+    for (const x of log) {
+      const r = x?.record ?? x;
+      if (r?.name !== 'BUILD' || r.p === undefined || r.site === undefined) continue;
+      const key = `${Number(r.p)},${Number(r.q)},${Number(r.site)}`;
+      if (!logged.has(key)) logged.set(key, []);
+      logged.get(key).push({ item: Number(r.item), doneAt: Number(r.done_at), bell: Number(r.bell) });
+    }
+  }
   for (const [k, rec] of fs.life ?? []) {
     const b = rec?.build;
     if (!b || !(Number(b.doneAt) > now)) continue;
     const [p, q, site] = String(k).split(',').map(Number);
     if (work && p === work.p && q === work.q && site === work.site) continue;
     const tile = fs.provinces?.get?.(`${p},${q}`)?.province?.sites?.[site];
-    // (the record has no start: the turn it was logged in began the work, to within that turn)
-    const start = bellStart(genesisTs, Number(b.bell)), doneAt = Number(b.doneAt);
-    builds.push({ own: false, p, q, site, tile: int(tile) ? tile : null, slot: 0, item: b.item, what: 'build', queued: false, share: clamp01((now - start) / Math.max(60, doneAt - start)), doneAt, doneBell: bellAt(genesisTs, doneAt), bell: Number(b.bell), faction: holder(p, q, site) });
+    // (in the order they are done, which is the order they were given in)
+    const known = (logged.get(String(k)) ?? []).filter(r => Number.isFinite(r.doneAt));
+    if (!known.some(r => r.doneAt === Number(b.doneAt))) known.push({ item: Number(b.item), doneAt: Number(b.doneAt), bell: Number(b.bell) });
+    known.sort((a, c) => a.doneAt - c.doneAt);
+    const head = known.find(r => r.doneAt > now), before = known.filter(r => r.doneAt <= now).at(-1) ?? null;
+    let share = 0;
+    if (before && int(head.bell)) {
+      const start = Math.min(now, Math.max(before.doneAt, bellStart(genesisTs, head.bell + 1)));
+      share = clamp01((now - start) / Math.max(60, head.doneAt - start));
+    }
+    builds.push({ own: false, p, q, site, tile: int(tile) ? tile : null, slot: 0, item: head.item, what: 'build', queued: false, share, doneAt: head.doneAt, doneBell: bellAt(genesisTs, head.doneAt), bell: int(head.bell) ? head.bell : null, faction: holder(p, q, site) });
   }
 
   // ---- the viewer's own village: troops trained and not in a host; the TRAIN records of the last two turns
@@ -547,7 +590,12 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
   // is first learned of in the tile view is judged there, and is a trace when the viewer steps back. The traces
   // themselves are a mark of the far views alone (`far`): near, the map's own pictures tell a clash.
   // (`reads`: whether a tile of a Province is in the viewer's sight — the rule by which the map itself asks for a
-  // Province's last clash in the tile view, map/fmap.mjs. The viewer's own hosts: every list the page has of them,
+  // Province's last clash in the tile view, map/fmap.mjs —: the survey's word for a Province, or where it has none,
+  // its word for a place asked of the Province (`sight` with no tile: map/survey.mjs levelOf gives the Province's
+  // most). A page with no survey reads none, as it sees none: until 2026-12-07 such a page, not under the fog, read
+  // every Province — the second round of the independent review of unit 3d. (The map itself sees every open tile on
+  // a page with no survey — map/fmap.mjs, openSurvey: the spectator's page —; the living map sees none there.) The
+  // viewer's own hosts: every list the page has of them,
   // a march's host among them — a host that fell is in none of them afterwards, and the memory keeps those it was
   // ever handed. `viewer`: who looks — another viewer of this page empties the memory.)
   // (Asking the map's reader may START its read of that clash's public record — the read the tile view starts for a
@@ -585,7 +633,7 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
         // (a clash record's own moment — seconds from the season's beginning, as the resolve writes them — as a turn)
         turnOf: s => bellAt(genesisTs, genesisTs + s),
         clashOf: typeof model?.clashOf === 'function' ? (p, q) => model.clashOf(p, q) : null, sight,
-        reads: (p, q) => (typeof survey?.province === 'function' ? survey.province(p, q)?.max >= 3 : !fog), ownHosts, ownTiles, ownLands,
+        reads: (p, q) => (typeof survey?.province === 'function' ? survey.province(p, q)?.max >= 3 : !fog && sight(p, q) >= 3), ownHosts, ownTiles, ownLands,
         // (No ghost is kept of what the viewer no longer sees: the trace of another's fight is told only while its
         // tile is in sight NOW (survey level 3) — as the map's own picture of a Province's last clash in the tile
         // view, which it draws on a tile in sight alone (map/sprites.mjs) —, and under the fog of war only while the

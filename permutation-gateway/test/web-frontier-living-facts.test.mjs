@@ -11,9 +11,11 @@
 //     1 pass, 2 ally (herald.mjs), either way; a season without them has no peace —, with troops, within
 //     THREAT_REACH hex radii of the village's middle on the unflattened board; no other host is one;
 //   - the buildings going up: the viewer's own in the order of their times, the first being built and the others
-//     waiting their turn; another village's from its public BUILD record while it is not done, of the nation that
-//     holds that village as the rings' overviews say (under the fog, the fog's copies); the viewer's own village
-//     never twice;
+//     waiting their turn; another village's from its public BUILD records while one is not done — the first of them
+//     not done, as the rules build a village's line, how far along it is counted from the latest it can have begun,
+//     and 0 where the page's chronicle cannot say —, of the nation that holds that village as the map's own tile
+//     names it (the Province's own mirror of the site, else the rings' overviews; under the fog, the fog's copies of
+//     those); the viewer's own village never twice;
 //   - what is in sight: the survey's level of a tile, and nothing of a page with no survey or one that cannot say;
 //   - the TRAIN records of the last two turns, and whose they are;
 //   - the viewer's own hosts and marches with the board's own numbers — a marching host's kind and number from the
@@ -184,9 +186,11 @@ test('the buildings going up: the viewer\'s own in the order of their times — 
     { ...own, slot: 0, item: 0, queued: false, share: 2 / 3, doneAt: NOW + 1800, doneBell: TURN + 3 },
     { ...own, slot: 1, item: 3, queued: true, share: 0, doneAt: NOW + 9000, doneBell: TURN + 15, order: 1 },
     { ...own, slot: 2, item: 2, queued: true, share: 0, doneAt: NOW + 20000, doneBell: TURN + 33, order: 2 },
-    // (the record has no start: the turn it was logged in began the work — 700 s of 1,300 are over)
-    { ...other, p: 5, q: 1, site: 4, tile: 33, item: 1, share: 700 / 1300, doneAt: NOW + 600, doneBell: TURN + 1, bell: TURN - 1 },
-    { ...other, p: 9, q: 1, site: 1, tile: null, item: 4, share: 100 / 160, doneAt: NOW + 60, doneBell: TURN, bell: TURN },
+    // (the page's chronicle holds no building of theirs that is done — none of theirs at all —: an item ahead of this
+    // one that the page did not read may be the one going up, and nothing says how far along this one is: 0. Until
+    // 2026-12-07 the turn its record was logged in began the work: 700 s of 1,300 here, 100 of 160 below)
+    { ...other, p: 5, q: 1, site: 4, tile: 33, item: 1, share: 0, doneAt: NOW + 600, doneBell: TURN + 1, bell: TURN - 1 },
+    { ...other, p: 9, q: 1, site: 1, tile: null, item: 4, share: 0, doneAt: NOW + 60, doneBell: TURN, bell: TURN },
   ]);
   // (two that end in the same second — a serial queue's record has none —: in the order the map's own scaffolds give them)
   const tie = page();
@@ -196,9 +200,10 @@ test('the buildings going up: the viewer\'s own in the order of their times — 
   const none = page();
   none.fs.life = new Map([['2,0,3', { build: { item: 0, doneAt: NOW + 1800, bell: TURN } }]]);
   assert.deepEqual(none.facts().builds.map(b => [b.own, b.p, b.q, b.site]), [[false, 2, 0, 3]]);
-  // whose village another's is: the nation that holds it, as the rings' overviews say — nation 0 too —; none where
-  // they say the site is not held or name no nation of the six (a number that is none: 6, 255, under 0, not whole),
-  // say nothing of its Province, or hold a record of it that cannot be read (no sites)
+  // whose village another's is, where the page holds no mirror of its site: the nation that holds it, as the rings'
+  // overviews say — nation 0 too —; none where they say the site is not held or name no nation of the six (a number
+  // that is none: 6, 255, under 0, not whole), say nothing of its Province, or hold a record of it that cannot be
+  // read (no sites)
   const held = page(), at = { item: 1, doneAt: NOW + 600, bell: TURN - 1 };
   const sites = ['5,1,4', '5,1,0', '5,1,3', '5,1,2', '5,1,1', '5,1,5', '5,1,6', '6,1,0', '7,1,0'];
   held.fs.life = new Map(sites.map(k => [k, { build: at }]));
@@ -212,6 +217,74 @@ test('the buildings going up: the viewer\'s own in the order of their times — 
   assert.deepEqual(whose(held), sites.map(k => [k, k === '5,1,4' ? 2 : null]));
   delete held.fs.fog;
   assert.deepEqual(whose(held), sites.map(k => [k, null]));
+  // the Province's own mirror of the site, where the page holds one, is believed before the overviews — as the map's
+  // own tile names a village's holder (map/sprites.mjs), and the near view's worker there is drawn in that nation —:
+  // the nation it names, of the six, whatever the state it says; none where it names another number; the overviews
+  // where the mirror has no entry for the site. (For some hours of 2026-12-07 the overviews alone were asked: the
+  // village of site 4, which the mirror says nation 3 holds, was nation 4's — the second round of the independent
+  // review of unit 3d)
+  const mirrored = page(), keys = ['5,1,4', '5,1,0', '5,1,1', '5,1,2', '5,1,3'];
+  mirrored.fs.life = new Map(keys.map(k => [k, { build: at }]));
+  mirrored.fs.overviews.set(1, { provinces: [{ p: 5, q: 1, sites: [1, 1, 0, 1, 1], owners: [0, 2, 255, 1, 4] }] });
+  mirrored.fs.provinces.set('5,1', { province: { p: 5, q: 1, sites: [3, 9, 15, 21, 33], siteMirror: [{ state: 1, faction: 5 }, { state: 1, faction: 6 }, { state: 2, faction: 4 }, null, { state: 1, faction: 3 }] } });
+  assert.deepEqual(whose(mirrored), [['5,1,4', 3], ['5,1,0', 5], ['5,1,1', null], ['5,1,2', 4], ['5,1,3', 1]]);
+});
+
+test('another village\'s building going up, as the rules build a village\'s line — one item at a time, in the order they were given —: the first of its records not done is the one told, those after it wait unseen; how far along it is, from the LATEST it can have begun — when the one before it was done, or the end of the turn it was given in, and not after now —, where the chronicle holds a building of that village that is done; 0 otherwise, under the fog of war, and of a record that says no turn', () => {
+  const T0 = GENESIS + TURN * BELL_SECS;  // the second this turn began: NOW is 100 s into it
+  /** A BUILD record of the public log, of the village of site 4 in Province (5, 1) unless `at` says another: item `item`, done at `doneAt`, logged in turn `bell`. */
+  const built = (seq, item, doneAt, bell, at = { p: 5, q: 1, site: 4 }) => ({ seq, record: { name: 'BUILD', ...at, item, cost_digest: '00', done_at: doneAt, bell } });
+  /**
+   * What the facts tell of that village's building — [item, share, doneAt, the turn its record was logged in] of each —
+   * on a page whose chronicle holds these records and whose life of the village (people/life.mjs) holds `last`, its
+   * last BUILD record; `now`, the chain's second; `more(x)` does more to the page.
+   */
+  const going = (chronicle, last, { now = NOW, more = null } = {}) => {
+    const x = page({ now });
+    x.fs.chronicle = chronicle;
+    x.fs.life = new Map([['5,1,4', { build: last }]]);
+    x.fs.provinces.set('5,1', { province: { p: 5, q: 1, sites: [3, 9, 15, 21, 33] } });
+    more?.(x);
+    return x.facts().builds.map(b => [b.item, b.share, b.doneAt, b.bell]);
+  };
+  // (its line: a farm done before this turn began; a mill given in the turn before this one, done in ten minutes; a
+  // wall given this turn, behind the mill — the page's life of the village holds the wall alone, its last record)
+  const farm = built(20, 0, T0 - 1000, TURN - 12), mill = built(31, 1, NOW + 600, TURN - 1), wall = built(33, 5, NOW + 600 + 5400, TURN);
+  const lastWall = { item: 5, doneAt: NOW + 6000, bell: TURN };
+  // the mill is going up, the wall waits: of the mill, 100 s of 700 at the least — it began by the end of the turn it
+  // was given in, the farm being done before that. (Until 2026-12-07 the wall was told, from the beginning of the
+  // turn it was logged in: 100 s of 6,000 — and in the reviewer's own case 0.42 of it, the scaffold at its second
+  // stage with a worker, before it had begun)
+  assert.deepEqual(going([farm, mill, wall], lastWall), [[1, 100 / 700, NOW + 600, TURN - 1]]);
+  // in another order in the chronicle, or with the records of other villages among them: the same
+  const elsewhere = { p: 5, q: 1, site: 3 };
+  assert.deepEqual(going([built(19, 2, T0 - 9000, TURN - 30, elsewhere), wall, farm, built(32, 2, NOW + 99, TURN, elsewhere), mill], lastWall), [[1, 100 / 700, NOW + 600, TURN - 1]]);
+  // the one before was done later than the end of the turn this one was given in: from that moment — 40 s of 640
+  const lateFarm = built(20, 0, NOW - 40, TURN - 12), oldMill = built(21, 1, NOW + 600, TURN - 5);
+  assert.deepEqual(going([lateFarm, oldMill], { item: 1, doneAt: NOW + 600, bell: TURN - 5 }), [[1, 40 / 640, NOW + 600, TURN - 5]]);
+  // the reviewer's second case: a building of the first session (60 s) given 500 s into this turn — at the moment it
+  // is given, and 59 s on, it may have begun that very second: 0, not 0.89 (until 2026-12-07)
+  const quick = built(40, 0, T0 + 560, TURN), lastQuick = { item: 0, doneAt: T0 + 560, bell: TURN };
+  for (const now of [T0 + 500, T0 + 559]) assert.deepEqual(going([farm, quick], lastQuick, { now }), [[0, 0, T0 + 560, TURN]], `${now - T0} s into the turn`);
+  // …and once the turn it was given in is over, from its end: a building given this turn, done 900 s into the next,
+  // 120 s into the next turn is 120 s of 900 along at the least
+  const slow = built(41, 1, T0 + 1500, TURN);
+  assert.deepEqual(going([farm, slow], { item: 1, doneAt: T0 + 1500, bell: TURN }, { now: T0 + 720 }), [[1, 120 / 900, T0 + 1500, TURN]]);
+  // nothing tells how far along it is — 0, the first not done told all the same —: the chronicle holds no building of
+  // the village that is done (an item ahead of the mill that the page did not read may be the one going up), or holds
+  // only another village's; it holds none of the village (the life's last record alone: the wall is told); the page
+  // is under the fog of war (its log is what the fog tells: a record may be left out of it); the record says no turn
+  assert.deepEqual(going([mill, wall], lastWall), [[1, 0, NOW + 600, TURN - 1]]);
+  assert.deepEqual(going([built(19, 2, T0 - 9000, TURN - 30, elsewhere), mill, wall], lastWall), [[1, 0, NOW + 600, TURN - 1]]);
+  assert.deepEqual(going([], lastWall), [[5, 0, NOW + 6000, TURN]]);
+  const fog = x => { x.fs.localPlay = true; x.fs.fog = { on: true, survey: { levelOf: () => 3 }, seen: () => true, clashSeen: () => true, overviews: new Map() }; };
+  assert.deepEqual(going([farm, mill, wall], lastWall, { more: fog }), [[5, 0, NOW + 6000, TURN]]);
+  const noTurn = built(31, 1, NOW + 600, undefined);
+  assert.deepEqual(going([farm, noTurn], { item: 1, doneAt: NOW + 600, bell: NaN }), [[1, 0, NOW + 600, null]]);
+  // the last record is the chronicle's too: told once
+  assert.deepEqual(going([farm, mill], { item: 1, doneAt: NOW + 600, bell: TURN - 1 }), [[1, 100 / 700, NOW + 600, TURN - 1]]);
+  // every one done: nothing is going up
+  assert.deepEqual(going([farm], { item: 0, doneAt: T0 - 1000, bell: TURN - 12 }), []);
 });
 
 test('the troops trained: the TRAIN records of the last two turns, each named by its number in the log, and whether it is the viewer\'s own village\'s', () => {

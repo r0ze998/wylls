@@ -192,12 +192,14 @@ export function paintAfar(ctx, st, cast, { marks = null, faction = null, standAt
   // Until 2026-12-07 it was left out and not told of)
   if (mid && marks) { try { clean(() => paintS1Marks(ctx, marks, { zoom: z, faction, stand })); } catch (e) { note(e); } }
   // (Each mark of the cast below is drawn on its own: one that cannot be drawn — an actor that cannot be read, a canvas
-  // that fails while it draws — is left out and told of (`warn`), and the marks after it are drawn all the same; what
-  // this painter saves of the canvas for a mark is given back however its drawing ends. Until 2026-12-07 only the
-  // viewer's own march and a battle's trace were drawn so: a cart, a building, the forge, a departure or an opened seal
-  // that failed ended the whole picture there, with what it had saved not given back — the independent review of
-  // unit 3d. What the map's own painters save while they draw a mark here — its badge, its cart, its seal — is theirs
-  // to give back.)
+  // that fails while it draws — is told of (`warn`), is not counted and is not in `drawn`, and the marks after it are
+  // drawn all the same; what this painter saves of the canvas for a mark is given back however its drawing ends. A
+  // mark that fails part-way may leave on the canvas what it drew before it failed, with no box: no row of flags and
+  // no line keeps clear of it. Until 2026-12-07 only the viewer's own march and a battle's trace were drawn so: a cart,
+  // a building, the forge, a departure or an opened seal that failed ended the whole picture there, with what it had
+  // saved not given back — the independent review of unit 3d. What the map's own painters save while they draw a mark
+  // here — its badge, its cart, its seal — is theirs to give back: one that fails after it saved leaves that on the
+  // canvas (the second round of that review).)
 
   // ---- caravans: the road, the turns along it, the cart (a bead on the world chart)
   for (const a of cast) {
@@ -441,90 +443,111 @@ export function farFlags(cast, { lens = null, viewer = null, relationsAt = null 
  * frame's label pass (map/labelpass.mjs): a flag's box is taken in it, so that no line of the cast is laid over a
  * flag. `drawn`: what this picture's ground has had drawn of the cast (`paintAfar` fills it, before) — at the middle
  * distance no row of flags hangs over a battle's trace, a departure or an opened seal among it (`flagBlocks`) —; it
- * takes `{id, part: 'far:host', …}` of each flag. Returns how many.
+ * takes `{id, part: 'far:host', …}` of each flag. `warn(e)`: told of a flag or a tie that could not be drawn (the
+ * others are drawn), of a box the pass would not take, and of hosts whose flags could not be worked out — no flag is
+ * laid then: `paintAfar` works them out the same way, and leaves each opened seal its host's mark. Returns how many.
+ * (What this painter saves of the canvas for a flag or a tie is given back however its drawing ends. A flag that
+ * fails part-way may leave on the canvas what it drew before it failed: it is not counted, not in `drawn`, and its
+ * box is not taken in the pass, so nothing keeps clear of it. What the map's own painters save while they draw on
+ * a flag — the mark of a relation (map/relation.mjs paintRelationBadge), the brass pip — is theirs to give back. Until
+ * 2026-12-07 one flag that could not be drawn ended them all, with what it had saved not given back, and hosts that
+ * could not be worked out ended the painter: the independent review of unit 3d, its second round.)
  */
-export function paintFarFlags(g, cast, { zoom = 1, lod = 'province', drawn = null, pass = null, viewer = null, relationsAt = null, lens = null } = {}) {
+export function paintFarFlags(g, cast, { zoom = 1, lod = 'province', drawn = null, pass = null, viewer = null, relationsAt = null, lens = null, warn = null } = {}) {
   if (!g?.save || !(zoom > 0)) return 0;
   const k = 1 / zoom, mid = lod === 'province';
   let n = 0;
-  const flags = farFlags(cast, { lens, viewer, relationsAt }), { drops, ties } = mid ? hangFlags(flags, k, { blocks: flagBlocks(drawn, cast, zoom) }) : { drops: new Map(), ties: [] };
+  const note = e => { try { warn?.(e); } catch { /* the caller's own note failed */ } };
+  let flags, drops, ties;
+  try {
+    flags = farFlags(cast, { lens, viewer, relationsAt });
+    ({ drops, ties } = mid ? hangFlags(flags, k, { blocks: flagBlocks(drawn, cast, zoom) }) : { drops: new Map(), ties: [] });
+  } catch (e) { note(e); return 0; }
   // a row that hangs away from its tile is tied to it: a thin line from the tile's middle to the row's near edge,
   // and a dot on the tile (as a line of the cast that stands away from what it names, living/index.mjs)
   for (const t of ties) {
-    upright(g, t.x, t.y, () => {
-      g.save();
-      g.lineCap = 'round'; g.setLineDash?.([]);
-      g.strokeStyle = 'rgba(14,22,20,.7)'; g.lineWidth = 2.8 * k; g.beginPath(); g.moveTo(t.x, t.y); g.lineTo(t.x, t.to); g.stroke();
-      g.strokeStyle = 'rgba(244,239,224,.95)'; g.lineWidth = 1.2 * k; g.beginPath(); g.moveTo(t.x, t.y); g.lineTo(t.x, t.to); g.stroke();
-      g.fillStyle = 'rgba(14,22,20,.8)'; g.beginPath(); g.arc(t.x, t.y, 3 * k, 0, TAU); g.fill();
-      g.fillStyle = 'rgba(244,239,224,.95)'; g.beginPath(); g.arc(t.x, t.y, 1.9 * k, 0, TAU); g.fill();
-      g.restore();
-    });
+    try {
+      upright(g, t.x, t.y, () => {
+        g.save();
+        try {
+          g.lineCap = 'round'; g.setLineDash?.([]);
+          g.strokeStyle = 'rgba(14,22,20,.7)'; g.lineWidth = 2.8 * k; g.beginPath(); g.moveTo(t.x, t.y); g.lineTo(t.x, t.to); g.stroke();
+          g.strokeStyle = 'rgba(244,239,224,.95)'; g.lineWidth = 1.2 * k; g.beginPath(); g.moveTo(t.x, t.y); g.lineTo(t.x, t.to); g.stroke();
+          g.fillStyle = 'rgba(14,22,20,.8)'; g.beginPath(); g.arc(t.x, t.y, 3 * k, 0, TAU); g.fill();
+          g.fillStyle = 'rgba(244,239,224,.95)'; g.beginPath(); g.arc(t.x, t.y, 1.9 * k, 0, TAU); g.fill();
+        } finally { g.restore(); }
+      });
+    } catch (e) { note(e); }
   }
   for (const f of flags) {
-    const colour = FACTION_COLORS[f.faction] ?? '#8a8f86', gold = '#f3d58a';
-    if (!mid) {
-      // the world chart: a pennon on its pole, the viewer's own rimmed in gold (a host that is still forming has none)
-      if (f.state === 'forming') continue;
-      const x = f.x + f.i * 7 * k, y = f.y, top = y - FLAG.pennon * k;
+    try {
+      const colour = FACTION_COLORS[f.faction] ?? '#8a8f86', gold = '#f3d58a';
+      if (!mid) {
+        // the world chart: a pennon on its pole, the viewer's own rimmed in gold (a host that is still forming has none)
+        if (f.state === 'forming') continue;
+        const x = f.x + f.i * 7 * k, y = f.y, top = y - FLAG.pennon * k;
+        upright(g, f.x, f.y, () => {
+          g.save();
+          try {
+            g.lineCap = 'round'; g.lineJoin = 'round'; g.setLineDash?.([]);
+            // (its foot: a dark spot on the ground — under the viewer's own a gold disc, so that it is told from the
+            // other hosts of its nation at this size, where a rim round the cloth is two px of a dozen)
+            g.fillStyle = 'rgba(20,14,6,.5)'; g.beginPath(); g.ellipse?.(x, y, (f.own ? 4.2 : 2.8) * k, (f.own ? 2.6 : 1.4) * k, 0, 0, TAU); g.fill();
+            if (f.own) { g.fillStyle = gold; g.beginPath(); g.ellipse?.(x, y, 3 * k, 1.7 * k, 0, 0, TAU); g.fill(); }
+            g.strokeStyle = 'rgba(20,14,6,.9)'; g.lineWidth = 2.4 * k; g.beginPath(); g.moveTo(x, y); g.lineTo(x, top); g.stroke();
+            g.strokeStyle = f.own ? gold : '#efe6d2'; g.lineWidth = 1 * k; g.beginPath(); g.moveTo(x, y); g.lineTo(x, top); g.stroke();
+            const cloth = () => { g.beginPath(); g.moveTo(x, top); g.lineTo(x + 9.5 * k, top + 1.7 * k); g.lineTo(x + 6.4 * k, top + 3.5 * k); g.lineTo(x + 9.5 * k, top + 5.3 * k); g.lineTo(x, top + 7 * k); g.closePath(); };
+            cloth(); g.strokeStyle = 'rgba(20,14,6,.9)'; g.lineWidth = (f.own ? 3.2 : 2) * k; g.stroke();
+            if (f.own) { cloth(); g.strokeStyle = gold; g.lineWidth = 1.5 * k; g.stroke(); }
+            cloth(); g.fillStyle = colour; g.fill();
+          } finally { g.restore(); }
+        });
+        drawn?.push({ id: f.id, part: 'far:host', form: 'pennon', x, y, at: f.at, faction: f.faction, own: f.own, n: f.n, state: f.state, hosts: [...f.hosts] });
+        n++;
+        continue;
+      }
+      // the middle distance: the map's own flag (map/sprites.mjs `flags`), on the same tile and at the same size — `x`,
+      // `w` the whole flag, `body`, `wb` the map's own flag in it (another nation's has the pocket of its mark to the
+      // left of that: living/farflags.mjs seatsOf, FLAG_MARK)
+      const hung = drops.get(f.tile), x = f.x + f.left * k, body = f.x + f.body * k, w = flagWidth(f) * k, wb = FLAG.w * k, h = FLAG.h * k, y = f.y + (hung?.y ?? FLAG.drop * k);
+      const text = `⚔${flagTroops(f.troops)}`, dashed = f.state !== null;
+      // (its figures — and the dashed rim of one that is not the viewer's own — in the nation's own "on" colour, as the
+      //  map's own flag writes them: ivory could not be read on a pale flag, least of all a near-white one. palette.mjs)
+      const on = NATION_ON[f.faction] ?? '#fffaf0';
       upright(g, f.x, f.y, () => {
         g.save();
-        g.lineCap = 'round'; g.lineJoin = 'round'; g.setLineDash?.([]);
-        // (its foot: a dark spot on the ground — under the viewer's own a gold disc, so that it is told from the
-        // other hosts of its nation at this size, where a rim round the cloth is two px of a dozen)
-        g.fillStyle = 'rgba(20,14,6,.5)'; g.beginPath(); g.ellipse?.(x, y, (f.own ? 4.2 : 2.8) * k, (f.own ? 2.6 : 1.4) * k, 0, 0, TAU); g.fill();
-        if (f.own) { g.fillStyle = gold; g.beginPath(); g.ellipse?.(x, y, 3 * k, 1.7 * k, 0, 0, TAU); g.fill(); }
-        g.strokeStyle = 'rgba(20,14,6,.9)'; g.lineWidth = 2.4 * k; g.beginPath(); g.moveTo(x, y); g.lineTo(x, top); g.stroke();
-        g.strokeStyle = f.own ? gold : '#efe6d2'; g.lineWidth = 1 * k; g.beginPath(); g.moveTo(x, y); g.lineTo(x, top); g.stroke();
-        const cloth = () => { g.beginPath(); g.moveTo(x, top); g.lineTo(x + 9.5 * k, top + 1.7 * k); g.lineTo(x + 6.4 * k, top + 3.5 * k); g.lineTo(x + 9.5 * k, top + 5.3 * k); g.lineTo(x, top + 7 * k); g.closePath(); };
-        cloth(); g.strokeStyle = 'rgba(20,14,6,.9)'; g.lineWidth = (f.own ? 3.2 : 2) * k; g.stroke();
-        if (f.own) { cloth(); g.strokeStyle = gold; g.lineWidth = 1.5 * k; g.stroke(); }
-        cloth(); g.fillStyle = colour; g.fill();
-        g.restore();
+        try {
+          g.textAlign = 'center'; g.textBaseline = 'middle'; g.setLineDash?.([]);
+          g.beginPath(); g.roundRect?.(x - FLAG.back * k, y - FLAG.back * k, w + 2 * FLAG.back * k, h + FLAG.foot * k, 6 * k); g.fillStyle = '#1a1d22'; g.fill();
+          // (one that is not standing yet — forming, or arrived and not decided — is paler under its dashed rim)
+          if (dashed) g.globalAlpha *= 0.78;
+          g.beginPath(); g.roundRect?.(x, y, w, h, 5 * k); g.fillStyle = colour; g.fill();
+          if (dashed) g.globalAlpha /= 0.78;
+          // the viewer's own: a gold rim (gold is the viewer's own: UX brief §5.3); not standing yet: the rim dashed
+          if (f.own || dashed) { if (dashed) g.setLineDash?.([3 * k, 2 * k]); g.strokeStyle = f.own ? gold : on; g.lineWidth = (f.own ? FLAG.rim : 1.2) * k; g.stroke(); g.setLineDash?.([]); }
+          // another nation's: the map's own mark of how it stands to the viewer's, in the pocket at its left — drawn
+          // whole on one that does not stand yet, as the map's own pill draws it (map/relation.mjs)
+          if (f.rel) paintRelationBadge(g, f.rel, x + FLAG_MARK.at * k, y + h / 2, FLAG_MARK.size * k, { k });
+          g.fillStyle = on; g.font = `700 ${FLAG.font * k}px system-ui, sans-serif`;
+          g.fillText?.(text, body + wb / 2 - (f.n > 1 ? 5 * k : 0), y + h / 2 + 0.5 * k);
+          // more than one host: their number in a small dot at the flag's corner
+          if (f.n > 1) { g.fillStyle = '#1a1d22'; g.beginPath(); g.arc(x + w - 1 * k, y + 1 * k, 8 * k, 0, TAU); g.fill(); g.fillStyle = '#fffaf0'; g.fillText?.(String(f.n), x + w - 1 * k, y + 1.5 * k); }
+          if (f.stamina !== null) {
+            const st = Math.max(0, Math.min(1, f.stamina / 120));
+            g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect?.(x, y + h + 1.5 * k, w, FLAG.bar * k);
+            g.fillStyle = staminaColour(f.stamina); g.fillRect?.(x, y + h + 1.5 * k, w * st, FLAG.bar * k);
+          }
+          // it can be given an order this turn: the brass pip of the tile view (map/hostmarks.mjs), at the flag's near corner
+          if (f.own && f.ready && f.state === null) paintActPip(g, x - 1 * k, y - 1 * k, k);
+        } finally { g.restore(); }
       });
-      drawn?.push({ id: f.id, part: 'far:host', form: 'pennon', x, y, at: f.at, faction: f.faction, own: f.own, n: f.n, state: f.state, hosts: [...f.hosts] });
+      const box = { x: x - FLAG.back * k, y: y - FLAG.back * k, w: w + 2 * FLAG.back * k, h: h + FLAG.foot * k };
+      // (a pass that will not take the box is told of: the flag is drawn, and counted, all the same)
+      try { pass?.block?.(f.x, f.y, box); } catch (e) { note(e); }
+      drawn?.push({ id: f.id, part: 'far:host', form: 'flag', x, y, w, h, at: f.at, text, faction: f.faction, own: f.own, n: f.n, troops: f.troops, stamina: f.stamina, ready: f.own && f.ready && f.state === null, state: f.state, hosts: [...f.hosts],
+        rel: f.rel, ...(f.rel ? { body } : {}), ...(hung?.row ? { row: hung.row } : {}) });
       n++;
-      continue;
-    }
-    // the middle distance: the map's own flag (map/sprites.mjs `flags`), on the same tile and at the same size — `x`,
-    // `w` the whole flag, `body`, `wb` the map's own flag in it (another nation's has the pocket of its mark to the
-    // left of that: living/farflags.mjs seatsOf, FLAG_MARK)
-    const hung = drops.get(f.tile), x = f.x + f.left * k, body = f.x + f.body * k, w = flagWidth(f) * k, wb = FLAG.w * k, h = FLAG.h * k, y = f.y + (hung?.y ?? FLAG.drop * k);
-    const text = `⚔${flagTroops(f.troops)}`, dashed = f.state !== null;
-    // (its figures — and the dashed rim of one that is not the viewer's own — in the nation's own "on" colour, as the
-    //  map's own flag writes them: ivory could not be read on a pale flag, least of all a near-white one. palette.mjs)
-    const on = NATION_ON[f.faction] ?? '#fffaf0';
-    upright(g, f.x, f.y, () => {
-      g.save();
-      g.textAlign = 'center'; g.textBaseline = 'middle'; g.setLineDash?.([]);
-      g.beginPath(); g.roundRect?.(x - FLAG.back * k, y - FLAG.back * k, w + 2 * FLAG.back * k, h + FLAG.foot * k, 6 * k); g.fillStyle = '#1a1d22'; g.fill();
-      // (one that is not standing yet — forming, or arrived and not decided — is paler under its dashed rim)
-      if (dashed) g.globalAlpha *= 0.78;
-      g.beginPath(); g.roundRect?.(x, y, w, h, 5 * k); g.fillStyle = colour; g.fill();
-      if (dashed) g.globalAlpha /= 0.78;
-      // the viewer's own: a gold rim (gold is the viewer's own: UX brief §5.3); not standing yet: the rim dashed
-      if (f.own || dashed) { if (dashed) g.setLineDash?.([3 * k, 2 * k]); g.strokeStyle = f.own ? gold : on; g.lineWidth = (f.own ? FLAG.rim : 1.2) * k; g.stroke(); g.setLineDash?.([]); }
-      // another nation's: the map's own mark of how it stands to the viewer's, in the pocket at its left — drawn
-      // whole on one that does not stand yet, as the map's own pill draws it (map/relation.mjs)
-      if (f.rel) paintRelationBadge(g, f.rel, x + FLAG_MARK.at * k, y + h / 2, FLAG_MARK.size * k, { k });
-      g.fillStyle = on; g.font = `700 ${FLAG.font * k}px system-ui, sans-serif`;
-      g.fillText?.(text, body + wb / 2 - (f.n > 1 ? 5 * k : 0), y + h / 2 + 0.5 * k);
-      // more than one host: their number in a small dot at the flag's corner
-      if (f.n > 1) { g.fillStyle = '#1a1d22'; g.beginPath(); g.arc(x + w - 1 * k, y + 1 * k, 8 * k, 0, TAU); g.fill(); g.fillStyle = '#fffaf0'; g.fillText?.(String(f.n), x + w - 1 * k, y + 1.5 * k); }
-      if (f.stamina !== null) {
-        const st = Math.max(0, Math.min(1, f.stamina / 120));
-        g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect?.(x, y + h + 1.5 * k, w, FLAG.bar * k);
-        g.fillStyle = staminaColour(f.stamina); g.fillRect?.(x, y + h + 1.5 * k, w * st, FLAG.bar * k);
-      }
-      // it can be given an order this turn: the brass pip of the tile view (map/hostmarks.mjs), at the flag's near corner
-      if (f.own && f.ready && f.state === null) paintActPip(g, x - 1 * k, y - 1 * k, k);
-      g.restore();
-    });
-    const box = { x: x - FLAG.back * k, y: y - FLAG.back * k, w: w + 2 * FLAG.back * k, h: h + FLAG.foot * k };
-    try { pass?.block?.(f.x, f.y, box); } catch { /* a pass that takes no boxes */ }
-    drawn?.push({ id: f.id, part: 'far:host', form: 'flag', x, y, w, h, at: f.at, text, faction: f.faction, own: f.own, n: f.n, troops: f.troops, stamina: f.stamina, ready: f.own && f.ready && f.state === null, state: f.state, hosts: [...f.hosts],
-      rel: f.rel, ...(f.rel ? { body } : {}), ...(hung?.row ? { row: hung.row } : {}) });
-    n++;
+    } catch (e) { note(e); }
   }
   return n;
 }
@@ -577,8 +600,10 @@ export const FLAG_KEEPS = Object.freeze(['far:trace', 'far:seal', 'far:landed'])
  * it): `[{id, part, tile, x, y, w, h}]`.
  * The rest of what the ground shows is not kept clear of. A cart and the arrowhead of the viewer's own march move: a
  * row that stepped aside for them would move with no fact moving. The ring at the end of the viewer's own road is said
- * by that march's own line. A building's badge and the forge's point are the viewer's own village's life, which is
- * the near view's to tell (the plan's principle 4: near, life; from afar, the war).
+ * by that march's own line. A building's badge — at the viewer's own village or at another's — and the forge's point
+ * are a village's life, which is the near view's to tell (the plan's principle 4: near, life; from afar, the war).
+ * (Until 2026-12-07 this said a building's badge was the viewer's own village's, while another village's was drawn as
+ * well: the second round of the independent review of unit 3d.)
  * (Until 2026-12-07 no row kept clear of any mark: on the sample world's page the viewer's own trace lay under the
  * flag of a host on the tile above it.)
  */
@@ -650,9 +675,16 @@ export function warningBoxes(threats, { zoom = 1, label = null, g = null } = {})
  * measure, as for every label of the map: how far it slides a plate in from the picture's side is not counted as
  * standing aside (the plate still stands over what it names). They are laid in the order above, so that what is
  * laid first has the room.
- * `drawn` takes `{id, part: 'far:tag', text}` of each line. `warn(e)` is told of words that could not be laid (the
- * others are). Returns how many lines were laid. (Until 2026-12-07 a nation's border was said in words here too, under
- * the middle of a Province of its land: the borders were taken out of the far views — FARVIEW-2.ja.md, option A.)
+ * `drawn` takes `{id, part: 'far:tag', text}` of each line. `warn(e)` is told of a line that could not be laid — the
+ * march's own among them — and of a pass that failed when it was asked; the other lines are laid all the same, and the
+ * march's own line, which is never left out, then stands where it is asked, as where no place near it is free.
+ * Returns how many lines were laid. (Until 2026-12-07 a nation's border was said in words here too, under the middle
+ * of a Province of its land: the borders were taken out of the far views — FARVIEW-2.ja.md, option A. Until the same
+ * day the march's own line was laid outside any guard: a march or a pass that failed there ended the words — the
+ * independent review of unit 3d, its second round.)
+ * (What the map's tag painter saves while it lays a line — map/hostmarks.mjs paintBellTag — is its own to give back:
+ * one that fails after it saved leaves that on the canvas. It asks the pass after it saved, and the pass is asked
+ * through a guard here, so that a pass that fails does not leave it so.)
  * (What the pass does not know, the words may still lie on: the map's own pictures on the ground — a village, a
  * keep, a storehouse —, and those of the map's own words it writes without its pass: a nation's name, a pin, the
  * tag of a provisional village.)
@@ -662,6 +694,8 @@ export function paintFarWords(g, cast, { zoom = 1, lod = 'province', drawn = nul
   const k = 1 / zoom, sized = typeof seen === 'function' && size?.w > 0 && size?.h > 0;
   let n = 0;
   const note = e => { try { warn?.(e); } catch { /* the caller's own note failed */ } };
+  // (the frame's pass as the lines ask it: one that fails is told of, and has found no place)
+  const asked = typeof pass?.place === 'function' ? { place: (...a) => { try { return pass.place(...a); } catch (e) { note(e); return null; } } } : null;
   // what the ground shows, and the map's warnings, keep their place: taken in the pass before any line is laid
   if (pass?.block) for (const b of marks ?? []) { try { if (b) pass.block(b.ax, b.ay, { x: b.x, y: b.y, w: b.w, h: b.h }); } catch (e) { note(e); } }
   /** A plate's size, world px, as the map's tag painter makes it of this text (the canvas given back whatever its measure does). */
@@ -681,7 +715,7 @@ export function paintFarWords(g, cast, { zoom = 1, lod = 'province', drawn = nul
    */
   const room = (anchor, box) => {
     let move = { dx: 0, dy: 0 };
-    if (pass?.place) { move = pass.place(anchor.x, anchor.y, box, { solid: false, reach: FAR_WORDS.reach }); if (!move) return null; }
+    if (asked) { move = asked.place(anchor.x, anchor.y, box, { solid: false, reach: FAR_WORDS.reach }); if (!move) return null; }
     if (!sized) return move;
     const a = seen(anchor.x, anchor.y);
     if (!a) return null;
@@ -697,21 +731,25 @@ export function paintFarWords(g, cast, { zoom = 1, lod = 'province', drawn = nul
     if (!text) return null;
     const p = plate(text);
     if (!room(anchor, { x: x - p.tw / 2, y: place === 'below' ? y + gap * k : y - gap * k - p.th, w: p.tw, h: p.th })) return null;
-    return paintBellTag(g, x, y, text, { zoom, place, gap, anchor, pass, size: FAR_WORDS.size });
+    return paintBellTag(g, x, y, text, { zoom, place, gap, anchor, pass: asked, size: FAR_WORDS.size });
   };
   /** Whether a mark is in the picture: the point of the board it stands on, as the picture shows it (`s`: what `seen` gave). */
   const inPicture = s => !!s && s.x >= 0 && s.y >= 0 && s.x <= size.w && s.y <= size.h;
 
   // ---- the viewer's own march: the turn it arrives in (never left out; clear of the marks taken above — its own
   // road's end among them — where a place near is free)
+  // (a march whose line cannot be laid — its road cannot be read, the canvas fails — is told of, and the lines after
+  // it are laid all the same)
   for (const a of cast ?? []) {
     if (a.kind !== 'march' || !a.own || !(a.hexes?.length > 1)) continue;
-    const at = marchPoint(a), text = marchTagText(Number.isInteger(a.arriveBell) ? a.arriveBell : null);
-    if (!at || !text) continue;
-    const box = paintBellTag(g, at.x, at.y, text, { zoom, place: 'above', gap: 12, anchor: { x: at.x, y: at.y }, pass, size: FAR_WORDS.size });
-    if (!box) continue;
-    drawn?.push({ id: a.id, part: 'far:tag', text });
-    n++;
+    try {
+      const at = marchPoint(a), text = marchTagText(Number.isInteger(a.arriveBell) ? a.arriveBell : null);
+      if (!at || !text) continue;
+      const box = paintBellTag(g, at.x, at.y, text, { zoom, place: 'above', gap: 12, anchor: { x: at.x, y: at.y }, pass: asked, size: FAR_WORDS.size });
+      if (!box) continue;
+      drawn?.push({ id: a.id, part: 'far:tag', text });
+      n++;
+    } catch (e) { note(e); }
   }
 
   // (what is laid first has the room: after the march's own line the lines of what moves and has its turn — a
