@@ -2282,8 +2282,11 @@ export function raceModel(g) {
   //  (Q-VP436-1 (b), owner 12-04: the judge now compares science learn bells — a rival whose need-th tech came after the
   //  player's own reach turn does not share, so science takes the turn order too, as the castles do. Economy is still
   //  judged by what is known now: unchanged.)
+  //  (bug-hunt-1207 BH7-1) the marker too: its reach turn is exact (`since + hold`, reachTurnOf, also before the judge posts
+  //  it), and the judge takes the earliest turn over all paths (demowin.mjs firstWin) — a hold that fills after the
+  //  player's reach does not share.
   const own = ownWinReached(g), ownAt = own ? ownReachTurn(g) : null;
-  const TURN_ORDER = new Set(['territory', 'science']);
+  const TURN_ORDER = new Set(['territory', 'science', 'exploration']);
   const canWin = (n, p) => !own || (p.left === 0 && !(TURN_ORDER.has(p.path) && ownAt !== null && (reachTurnOf(g, n, p.path) ?? -Infinity) > ownAt));
   let rival = null;
   const cands = [];
@@ -2567,6 +2570,14 @@ export function stuckOf(card) {
  * race line (fix-loop56's revealInCard, #466, with that part as an inset); the header's and the race line's own controls
  * are always in sight: nothing moves. → the scrollTop change asked.
  */
+/**
+ * (bug-hunt-1207 BH7-N2) Whether `el` took the focus from the keyboard (or a script following it): the browser's own
+ * `:focus-visible` heuristic — false after a mouse press, true after Tab (HTML "focus-visible", Selectors 4). A DOM that
+ * cannot answer counts as the keyboard (the reveal stays, as before). Pure.
+ */
+export function keyFocus(el) {
+  try { return typeof el?.matches === 'function' ? el.matches(':focus-visible') !== false : true; } catch { return true; }
+}
 export function revealInGoal(card, el) {
   if (!card || !el || el.closest?.('#demo-goal > header, #demo-goal > .dg-race')) return 0;
   return revealInCard(card, el, 8, stuckOf(card).stuck);
@@ -2677,7 +2688,9 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   let pressEnd = null;
   card.addEventListener('pointerdown', () => { clearTimeout(pressEnd); pressEnd = null; pressing = Date.now(); });
   // (fix-loop60 BREAK-1: a control the keyboard reaches is shown under the sticky header + race line, not behind them)
-  card.addEventListener('focusin', e => { if (e.target !== card) revealInGoal(card, e.target); });
+  // (bug-hunt-1207 BH7-N2: the keyboard's only — a mouse press focuses a button on mousedown (Chrome, Edge, Firefox); a
+  //  button half under the card's foot was scrolled out from under the pointer before mouseup, and its click was lost)
+  card.addEventListener('focusin', e => { if (e.target !== card && keyFocus(e.target)) revealInGoal(card, e.target); });
   for (const ev of ['pointerup', 'pointercancel']) card.addEventListener(ev, () => { clearTimeout(pressEnd); pressEnd = setTimeout(() => { pressEnd = null; pressing = 0; }, 400); });
   // the page's map instance (its draw is patched once to learn it; the flags are drawn over it)
   const P = FrontierMap.prototype, draw = P.draw;
