@@ -2302,6 +2302,21 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
      * and revealed by the keeper, as the neighbours' are).
      */
     testPlay: {
+      /**
+       * (wyl16-units) A test's premise for the map's art: one host of `faction` (its village's, the viewer's own when it is
+       * the viewer's nation) standing on tile (p, q, tile), of `unit` and `troops`. Nothing is paid, nothing is logged: the
+       * screenshots of the figures on open ground and beside villages read it. Returns `{ok, id}`.
+       */
+      standHost({ faction, unit = 0, troops = 200, p, q, tile }) {
+        const t = Math.floor(settle()), b = bellOf(t), H = ME?.faction === faction ? ME : all().find(x => x.faction === faction && x !== ME);
+        const pv = provinces.get(key(p, q));
+        if (!H || !pv || !pv.entries.some(e => e.state === ES.FREE)) return no('BadData');
+        st.testHostSeq = (st.testHostSeq ?? 0) + 1;
+        const id = hostId({ p: H.p, q: H.q, site: H.site, gen: H.gen ?? 0, seq: 200 + st.testHostSeq });
+        put(pv, { id, faction, unit, tile, state: ES.ROSTER, troops: troops * MILLI, staminaValue: R.STAMINA_CAP, staminaBell: b, dealtBps: R.dealtBps(faction, false), readyBell: b, fromBell: b });
+        pv.rosterEpoch++;
+        return { ok: true, id: String(id) };
+      },
       /** (bld-impl-1) The viewer's village's kernel fields settled to now (a copy): production, stores, queue. */
       kernel() { const t = Math.floor(settle()); if (!ME) return null; const k = structuredClone(pickKernel(ME)); R.touchHolding(k, t); return k; },
       /**

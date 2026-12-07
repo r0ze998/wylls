@@ -12,7 +12,7 @@ export const TABS = Object.freeze(['map', 'holding', 'hosts', 'marches', 'more']
 // `lastTicketBell`: the bell the last ticket was filed at (integ-W6 review: a
 // ticket can end between two polls without the page seeing it open, so the
 // offer also counts it as seen `TICKET_SEEN_BELLS` after the filing bell).
-export const DEFAULTS = Object.freeze({ v: 1, fog: true, lod: 'world', tab: 'map', dismissed: [], lastTicket: null, ticketSeen: true, lastTicketBell: null, autoPan: false, battleFx: 'normal', guide: 'all', effects: 'full', waitPanel: 'open' });
+export const DEFAULTS = Object.freeze({ v: 1, fog: true, lod: 'world', tab: 'map', dismissed: [], lastTicket: null, ticketSeen: true, lastTicketBell: null, autoPan: false, battleFx: 'normal', guide: 'all', effects: 'full', waitPanel: 'open', shake: 'on' });
 
 /** `ps-fui:<cluster>:<program>:<season>`. */
 export const uiKey = ({ cluster, programId, seasonId }) => `${UI_PREFIX}${cluster}:${programId}:${seasonId}`;
@@ -54,6 +54,8 @@ export function loadUi(storage, key) {
     effects: ['full', 'reduced', 'off'].includes(v.effects) ? v.effects : DEFAULTS.effects,
     // (pt-first-battle, Q-PT-13) the "While you wait" panel, folded or open (hud/waitpanel.mjs); shown either way
     waitPanel: ['open', 'closed'].includes(v.waitPanel) ? v.waitPanel : DEFAULTS.waitPanel,
+    // (WYL-16) the screen shake on / off (fx/motion.mjs shakeWanted): off takes the shake away whatever the motion level
+    shake: ['on', 'off'].includes(v.shake) ? v.shake : DEFAULTS.shake,
   };
 }
 

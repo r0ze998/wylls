@@ -10,6 +10,7 @@ import { FACTION_FILL, FACTION_DARK, shade } from './avatar.mjs';
 import { RADIUS, FLATTEN, project } from '../../map.mjs';
 import { tileHex, DIRECTIONS } from '../fgeo.mjs';
 import { paintMini } from './minis.mjs';
+import { hostIdle } from './hoststage.mjs';
 import { standing, upright } from '../map/tilt.mjs';
 import { characterTokens, paintCharacter, HOST_SPOT } from './onboard.mjs';
 import { paintRelationBadge } from '../map/relation.mjs';
@@ -278,7 +279,9 @@ export function paintToken(ctx, tok, { s, k, t = 0, label = true, up = null }) {
     // (a host away from any village carries its pennon: the tile it stands on is held by it; behind the figure)
     if (tok.pennon) paintPennon(ctx, x, y, s, faction, { t, alpha, side: tok.led ? 1 : -1 });
     // the painted miniature (people/minis.mjs); the canvas figure until its sheet has loaded
-    if (!paintMini(ctx, x, y, s, kind, { faction, face, step, walking, alpha, lunge: tok.lunge ?? 0, own, pulse })) {
+    // (a host that stands — not walking, not lunging, not a ghost forming up — breathes: people/hoststage.mjs)
+    const idle = walking || tok.lunge || tok.ghost ? null : hostIdle(t, tok.phase ?? 0, kind);
+    if (!paintMini(ctx, x, y, s, kind, { faction, face, step, walking, alpha, lunge: tok.lunge ?? 0, own, pulse, idle })) {
       baseDisc(ctx, x, y, s, faction, { own, alpha, pulse });
       unitFigure(ctx, x, y - s * 0.02, s, kind, { faction, face, step, walking, alpha, lunge: tok.lunge ?? 0 });
     }
@@ -299,7 +302,7 @@ const SPOTS_HOLDING = [[[0.44, 0.4]], [[0.44, 0.4], [-0.1, 0.62]], [[0.44, 0.4],
  * `holdingTiles` = Set of tile indices with a holding (`heroTiles`, `heroSpots`: the viewer's own); `exploring` / `marching` = Sets of host ids;
  * `restBelow` the stamina a march needs; `unit`, `open`, `ownHosts`: for the players' characters (people/onboard.mjs characterTokens).
  */
-export function provinceTokens({ p, q, hosts, holdingTiles = new Set(), viewerFaction = null, exploring = new Set(), marching = new Set(), restBelow = 0, skipTiles = new Set(), heroTiles = null, heroSpots = null, unit = undefined, open = null, ownHosts = null, places = null }) {
+export function provinceTokens({ p, q, hosts, holdingTiles = new Set(), builtTiles = null, viewerFaction = null, exploring = new Set(), marching = new Set(), restBelow = 0, skipTiles = new Set(), heroTiles = null, heroSpots = null, unit = undefined, open = null, ownHosts = null, places = null }) {
   // the tiles of this province on which a player's character stands at the head of the host it leads (people/onboard.mjs):
   // that host's figure steps a little to the right, so both are seen
   const led = new Map();
@@ -320,7 +323,9 @@ export function provinceTokens({ p, q, hosts, holdingTiles = new Set(), viewerFa
     const c = centre(p, q, tile);
     // (`heroTiles`: the viewer's own villages, drawn larger: their hosts stand at `heroSpots`, in front of the houses)
     const leads = led.has(tile) && !holdingTiles.has(tile) ? list.findIndex(g => g.hosts.some(h => String(h.id) === led.get(tile))) : -1;
-    const spots = (heroSpots && heroTiles?.has(tile) ? heroSpots : holdingTiles.has(tile) ? SPOTS_HOLDING : SPOTS)[Math.min(list.length, 3) - 1];
+    // (`builtTiles`: tiles a building of the buildings-on-tiles slices stands on: its hosts stand where a village's do, in front of it)
+    const built = !holdingTiles.has(tile) && !!builtTiles?.has(tile);
+    const spots = (heroSpots && heroTiles?.has(tile) ? heroSpots : holdingTiles.has(tile) || built ? SPOTS_HOLDING : SPOTS)[Math.min(list.length, 3) - 1];
     const contested = new Set(list.filter(g => !g.out).map(g => g.faction)).size > 1;
     list.slice(0, 3).forEach((g, i) => {
       const main = [...g.hosts].sort((a, b) => b.troops - a.troops)[0];
@@ -333,7 +338,9 @@ export function provinceTokens({ p, q, hosts, holdingTiles = new Set(), viewerFa
       const [dx, dy] = i === leads && list.length === 1 ? [HOST_SPOT.host[0], HOST_SPOT.host[1] / (FLATTEN * 1.6)] : spots[i];
       const face = contested || list.length > 1 ? (dx <= 0 ? 1 : -1) : hash(p * 61 + tile, q, g.faction) < 0.5 ? 1 : -1;
       out.push({ x: c.x + dx * RADIUS, y: c.y + dy * RADIUS * FLATTEN * 1.6, faction: g.faction, kind, troops, n: g.hosts.length, status: st, face,
-        alpha: st === 'sealed' ? 0.55 : st === 'muster' ? 0.75 : 1, own: g.faction === viewerFaction, dashed: st === 'arriving', phase: hash(tile, i, g.faction), tile, p, q, hosts: g.hosts.map(h => String(h.id)), led: i === leads });
+        alpha: st === 'sealed' ? 0.55 : st === 'muster' ? 0.75 : 1, own: g.faction === viewerFaction, dashed: st === 'arriving', phase: hash(tile, i, g.faction), tile, p, q, hosts: g.hosts.map(h => String(h.id)), led: i === leads,
+        // (its figure's size on the tile, people/hoststage.mjs hostSize: how many groups share the tile, and whether a village or a building stands there)
+        groups: Math.min(list.length, 3), village: holdingTiles.has(tile) || built });
     });
   }
   // the players' characters that stand by a village of this province (people/onboard.mjs): the viewer's own beside
