@@ -42,12 +42,16 @@ export const SPONSOR_JOIN_MAX_DAILY_SOL = 10;
 export const SPONSOR_JOIN_DEFAULTS = Object.freeze({ perWallet: 1, perIp: 3, perGuest: 1, requireGuest: false, dayOffsetMinutes: 540 });
 /** item25-actions: the act limits when the operator states none (a day's acts of ~100 players; the SOL cap is shared). */
 export const SPONSOR_ACTS_DEFAULTS = Object.freeze({ dailyCount: 2000, perWallet: 200, perIp: 400 });
+/** item25-depart: the march limits when the operator states none (inside the act limits and the shared SOL cap; Q-I25-D-1). */
+export const SPONSOR_MARCHES_DEFAULTS = Object.freeze({ dailyCount: 200, perWallet: 20 });
 /** The refusal codes of this book (the page has a text for each: web/frontier/fi18n.mjs). */
 export const SPONSOR_CODES = Object.freeze(['SponsorJoinOff', 'SponsorDailyCount', 'SponsorDailySol', 'SponsorWalletLimit', 'SponsorIpLimit',
   'SponsorGuestLimit', 'SponsorGuestRequired', 'SponsorGuestProof', 'SponsorBookUnavailable']);
 /** item25-actions: the refusal codes of the fee-paid acts (the book's and devnet-play-act.mjs `sponsoredSubmit`'s). */
 export const SPONSOR_ACT_CODES = Object.freeze(['SponsorActOff', 'SponsorActDailyCount', 'SponsorActDailySol', 'SponsorActWalletLimit', 'SponsorActIpLimit',
   'SponsorActNotAllowed', 'SponsorActPaysRent', 'SponsorActPayer', 'SponsorActNotSession', 'SponsorActSessionExpired', 'SponsorActBookUnavailable']);
+/** item25-depart: the refusal codes of the operator-paid marches (the book's and devnet-play-act.mjs `sponsoredMarchSubmit`'s). */
+export const SPONSOR_MARCH_CODES = Object.freeze(['SponsorMarchOff', 'SponsorMarchDailyCount', 'SponsorMarchWalletLimit', 'SponsorMarchTip', 'SponsorMarchOverCost']);
 
 const posInt = v => Number.isSafeInteger(v) && v > 0;
 
@@ -82,11 +86,18 @@ export function sponsorJoinConfigProblems(cfg) {
 /** item25-actions: problems with the `--sponsor-acts*` options (they ride on --sponsor-join: same book, same SOL cap). */
 export function sponsorActsConfigProblems(cfg) {
   const keys = [['sponsorActsDailyCount', 'daily-count'], ['sponsorActsPerWallet', 'per-wallet'], ['sponsorActsPerIp', 'per-ip']];
-  if (!cfg.sponsorActs) return keys.some(([k]) => cfg[k] !== null && cfg[k] !== undefined) ? ['--sponsor-acts-* options need --sponsor-acts'] : [];
+  const marches = [['sponsorMarchesDailyCount', 'daily-count'], ['sponsorMarchesPerWallet', 'per-wallet']];
+  const strayMarch = !cfg.sponsorMarches && marches.some(([k]) => cfg[k] !== null && cfg[k] !== undefined) ? ['--sponsor-marches-* options need --sponsor-marches'] : [];
+  if (!cfg.sponsorActs) {
+    const out = keys.some(([k]) => cfg[k] !== null && cfg[k] !== undefined) ? ['--sponsor-acts-* options need --sponsor-acts'] : [];
+    return [...out, ...(cfg.sponsorMarches ? ['--sponsor-marches needs --sponsor-acts (a march is a fee-paid act that also funds its escrow)'] : strayMarch)];
+  }
   const out = [];
   if (!cfg.sponsorJoin) out.push('--sponsor-acts needs --sponsor-join (the acts share its daily SOL cap and its book)');
   for (const [k, flag] of keys) if (cfg[k] !== null && cfg[k] !== undefined && !posInt(cfg[k])) out.push(`--sponsor-acts-${flag} must be a positive integer`);
-  return out;
+  // (item25-depart: the operator-paid march, its own switch — it funds the march's escrow too, not only the fee)
+  for (const [k, flag] of marches) if (cfg.sponsorMarches && cfg[k] !== null && cfg[k] !== undefined && !posInt(cfg[k])) out.push(`--sponsor-marches-${flag} must be a positive integer`);
+  return [...out, ...strayMarch];
 }
 
 /** The book's limits from a configuration (null when --sponsor-join is off). Localnet without caps: 20 Joins, 0.1 SOL. */
@@ -106,6 +117,11 @@ export function sponsorJoinLimits(cfg) {
       dailyCount: cfg.sponsorActsDailyCount ?? SPONSOR_ACTS_DEFAULTS.dailyCount,
       perWallet: cfg.sponsorActsPerWallet ?? SPONSOR_ACTS_DEFAULTS.perWallet,
       perIp: cfg.sponsorActsPerIp ?? SPONSOR_ACTS_DEFAULTS.perIp,
+      // (item25-depart) present only with --sponsor-marches: the relay funds no march without it
+      ...(cfg.sponsorMarches ? { marches: Object.freeze({
+        dailyCount: cfg.sponsorMarchesDailyCount ?? SPONSOR_MARCHES_DEFAULTS.dailyCount,
+        perWallet: cfg.sponsorMarchesPerWallet ?? SPONSOR_MARCHES_DEFAULTS.perWallet,
+      }) } : {}),
     }) } : {}),
   });
 }
@@ -139,7 +155,7 @@ export class JoinSponsorBook {
     /** In flight (reserved, not committed): process memory only — a restart drops them, nothing of theirs was sent. */
     this.held = { count: 0, lamports: 0, wallets: new Map(), ips: new Map(), guests: new Map(), day: null };
     /** item25-actions: the acts in flight (same rules as `held`). */
-    this.heldActs = { count: 0, lamports: 0, wallets: new Map(), ips: new Map(), day: null };
+    this.heldActs = { count: 0, lamports: 0, wallets: new Map(), ips: new Map(), day: null, marches: 0, marchWallets: new Map() };
     /** Counters since start (metrics): refusals by code, reservations, commits, settles. */
     this.metrics = { reserved: 0, committed: 0, settled: 0, released: 0, refused: {} };
     this.actMetrics = { reserved: 0, committed: 0, settled: 0, released: 0, refused: {} };
@@ -152,7 +168,7 @@ export class JoinSponsorBook {
     const s = this.store.state ??= {};
     if (!s.sponsorJoin || s.sponsorJoin.day !== day) s.sponsorJoin = { day, count: 0, lamports: 0, wallets: {}, ips: {}, guests: {} };
     if (this.held.day !== day) this.held = { count: 0, lamports: 0, wallets: new Map(), ips: new Map(), guests: new Map(), day };
-    if (this.heldActs.day !== day) this.heldActs = { count: 0, lamports: 0, wallets: new Map(), ips: new Map(), day };
+    if (this.heldActs.day !== day) this.heldActs = { count: 0, lamports: 0, wallets: new Map(), ips: new Map(), day, marches: 0, marchWallets: new Map() };
     return { L: s.sponsorJoin, endsAt };
   }
 
@@ -272,6 +288,9 @@ export class JoinSponsorBook {
         used: { count: A.count, lamports: A.lamports, wallets: Object.keys(A.wallets).length, networks: Object.keys(A.ips).length },
         inFlight: { count: this.heldActs.count, lamports: this.heldActs.lamports },
         left: { count: Math.max(0, this.limits.acts.dailyCount - A.count - this.heldActs.count) },
+        // (item25-depart, only with --sponsor-marches: the operator-paid marches among them)
+        ...(this.limits.acts.marches ? { marches: { used: A.marches?.count ?? 0, inFlight: this.heldActs.marches,
+          left: Math.max(0, this.limits.acts.marches.dailyCount - (A.marches?.count ?? 0) - this.heldActs.marches) } } : {}),
         sinceStart: { ...this.actMetrics, refused: { ...this.actMetrics.refused } },
       }))(JoinSponsorBook.actsOf(L)) } : {}),
     };
@@ -289,7 +308,8 @@ export class JoinSponsorBook {
    * most `worstLamports` (the fee). Throws a 403/429 RouteError naming the limit; else the ticket
    * `{commit(), settle(lamports), release(), committed}` with the same rules as `reserve`.
    */
-  reserveAct({ wallet, ip = null, worstLamports }) {
+  // (item25-depart: `march` — an operator-paid march, also inside the march limits; `worstLamports` its fee AND escrow)
+  reserveAct({ wallet, ip = null, worstLamports, march = false }) {
     const acts = this.limits.acts;
     const refused = (status, code, message, extra = {}) => {
       this.actMetrics.refused[code] = (this.actMetrics.refused[code] ?? 0) + 1;
@@ -302,6 +322,7 @@ export class JoinSponsorBook {
     };
     let tag = null;
     if (!acts) throw refused(403, 'SponsorActOff', 'act refused: this relay does not pay act fees (the operator has not turned on --sponsor-acts)');
+    if (march && !acts.marches) throw refused(403, 'SponsorMarchOff', 'march refused: this relay does not fund marches (the operator has not turned on --sponsor-marches)');
     const { L, endsAt } = this.ledger();
     const A = JoinSponsorBook.actsOf(L), h = this.heldActs;
     tag = ip === null ? null : ipTag(L.day, ip);
@@ -321,8 +342,20 @@ export class JoinSponsorBook {
     if (tag !== null && n(A.ips, h.ips, tag) + 1 > acts.perIp) {
       throw refused(429, 'SponsorActIpLimit', `act refused: ${acts.perIp} fee-paid acts came from this network today`, retry);
     }
+    if (march) {
+      const M = A.marches ?? { count: 0, wallets: {} };
+      if (M.count + h.marches + 1 > acts.marches.dailyCount) {
+        throw refused(429, 'SponsorMarchDailyCount', `march refused: today's operator-paid marches (${acts.marches.dailyCount}) are used up; they reset at the operator's midnight`, retry);
+      }
+      if (n(M.wallets, h.marchWallets, wallet) + 1 > acts.marches.perWallet) {
+        throw refused(429, 'SponsorMarchWalletLimit', `march refused: this player already had ${acts.marches.perWallet} operator-paid marches today`, retry);
+      }
+    }
     const bump = (m, k, d) => { if (k === null || k === undefined) return; const v = (m.get(k) ?? 0) + d; if (v > 0) m.set(k, v); else m.delete(k); };
-    const hold = d => { h.count += d; h.lamports += d * worst; bump(h.wallets, wallet, d); bump(h.ips, tag, d); };
+    const hold = d => {
+      h.count += d; h.lamports += d * worst; bump(h.wallets, wallet, d); bump(h.ips, tag, d);
+      if (march) { h.marches += d; bump(h.marchWallets, wallet, d); }
+    };
     hold(1);
     this.actMetrics.reserved++;
     const day = L.day, book = this;
@@ -341,6 +374,7 @@ export class JoinSponsorBook {
         a.lamports += worst;
         a.wallets[wallet] = (a.wallets[wallet] ?? 0) + 1;
         if (tag !== null) a.ips[tag] = (a.ips[tag] ?? 0) + 1;
+        if (march) { const m = a.marches ??= { count: 0, wallets: {} }; m.count += 1; m.wallets[wallet] = (m.wallets[wallet] ?? 0) + 1; }
         try { book.store.save(); } catch {
           book.store.state.sponsorJoin = JSON.parse(before);
           throw refused(503, 'SponsorActBookUnavailable', 'act refused: the relay cannot record the fee-paid act; nothing was sent');

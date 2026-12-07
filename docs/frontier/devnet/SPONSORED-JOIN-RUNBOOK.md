@@ -207,11 +207,76 @@ Join ledger (absent until the first act; a resume checks its shape). **Metrics**
 ### 7.5 Turning it on (needs r0ze's OK)
 
 Add `--sponsor-acts` (and, if the defaults are not wanted, `--sponsor-acts-daily-count N --sponsor-acts-per-wallet N
---sponsor-acts-per-ip N`) to the §5 command. Nothing else changes: the same pool, the same state file. The values are
-an open question (Q-I25-A-1 in the item25-actions report).
+--sponsor-acts-per-ip N`) to the §5 command. Nothing else changes: the same pool, the same state file. The defaults
+(2000 / 200 / 400) are r0ze's answer Q-I25-A-1 (a) (2026-12-07 18:57).
 
 ### 7.6 Tests
 
 - `permutation-gateway/test/frontier-act-sponsor.test.mjs` (14, key-free: the session key's signatures are fixed vectors
   in `test/fixtures/act-sponsor-vectors.json`, written by `scripts/gen-act-sponsor-vectors.mjs` — public key and
   signatures only; the pool payer's co-signature is a stand-in; the chain is a script).
+
+## 8. Operator-paid MARCHES (item25-depart, DRAFT 2026-12-07; blocked on r0ze Q-I25-D-1)
+
+r0ze Q-I25-A-4 (a) (2026-12-07 18:57): Depart and ExpeditionDepart go into the same two-signer form as §7. **They cannot
+be fee-only.** The program makes a march's instruction payer fund an escrow:
+
+| March | What leaves the payer (program source) | Where it goes later |
+|---|---|---|
+| Depart (0x50) | `tip + march_fee + seal_bond` → the Holding's escrow (`proc/host.rs` `depart_as`, `init::transfer(payer, holding, total)`) | tip → the reveal's slot beneficiary (or the Holding's rent payer); march fee → the resolver; seal bond → the Holding's rent payer (`proc/transit.rs`) |
+| ExpeditionDepart (0x4804 kind 0) | the same escrow, plus the 336-byte transit record's rent (`proc/wide_expedition_exec.rs`, `init_with_seed(payer, external, …)`) | escrow as above; the transit rent goes to whoever the record's close names |
+
+The tip is never 0 (`min_tip_lamports` ≥ the priority base). So with "fee only" every session-key march would be refused.
+The PR implements the recommended answer (a) of Q-I25-D-1 behind its own switch, **off by default**: the operator funds the
+whole march.
+
+### 8.1 Route
+
+```
+POST /f/devnet-play/march/sponsored
+  {schema: frontier-devnet-play-march-sponsored-submit-v1, wallet, name: 'Depart', subject, fields, transaction_b64}
+  {schema: frontier-devnet-play-march-sponsored-submit-v1, wallet, name: 'ExpeditionDepart', request, blockhash, transaction_b64}
+```
+
+The fee payer comes from §7's sponsored context. The status routes are the wallet-paid march's (`march/status`,
+`expedition/status`). The route is a funded route on the public listener (rate limit 10 burst, 0.5/s per address).
+
+### 8.2 Checks, in order
+
+1. `--sponsor-marches` is on (else 403 `SponsorMarchOff`); the command is Depart or ExpeditionDepart.
+2. Two signers: a pool payer (`SponsorActPayer`) and a key that is not the wallet (`SponsorActNotSession`).
+3. The wallet-paid march is rebuilt for `wallet` (`localMarchMessage`, or `departUnsignedMessage` from the canonical
+   request with payer = wallet), turned into the two-signer form (`sponsoredActMessage`), and compared byte for byte
+   (`LocalMarchMessageMismatch`). The session key's signature must verify (`LocalMarchSigner`).
+4. ONE read: the Citizen, the village, the province and the **Season**. The village and province checks are the wallet-paid
+   march's. The Citizen must name this session key, unexpired (`SponsorActNotSession` / `SponsorActSessionExpired`).
+5. The tip must be the Season's minimum, the Standard preset (`SponsorMarchTip`). A boundary departure also reads the
+   cluster's rent for 336 bytes.
+6. Replay barrier. The book holds the worst case = 2-signature fee + tip + march fee + seal bond (+ transit rent), inside
+   the act limits, the march limits and the shared daily SOL cap.
+7. Co-sign, then ONE simulation. The payer may lose at most the worst case (`SponsorMarchOverCost`). Then the durable
+   commit, ONE send, and the book settles at what the simulation moved.
+
+### 8.3 Limits
+
+| Limit | Flag | Default | Refusal |
+|---|---|---|---|
+| Operator-paid marches per day | `--sponsor-marches-daily-count` | 200 | 429 `SponsorMarchDailyCount` |
+| Marches per wallet per day | `--sponsor-marches-per-wallet` | 20 | 429 `SponsorMarchWalletLimit` |
+| (a march is also an act) | `--sponsor-acts-*` | 2000 / 200 / 400 | 429 `SponsorAct*` |
+| Shared daily SOL (Joins + acts + marches) | `--sponsor-join-daily-sol` | — | 429 `SponsorActDailySol` |
+
+The march defaults are part of Q-I25-D-1. The day's record is `sponsorJoin.acts.marches = {count, wallets}`, checked on
+resume.
+
+### 8.4 Turning it on (after r0ze answers Q-I25-D-1)
+
+Add `--sponsor-marches` (it needs `--sponsor-acts`) to the §7.5 command. The page does not call the route yet. Like §7's
+acts, it needs the Privy device session key first (Q-I25-3-1).
+
+### 8.5 Tests
+
+- `permutation-gateway/test/frontier-march-sponsor.test.mjs` (9, key-free: fixed vectors in
+  `test/fixtures/march-sponsor-vectors.json`, written by `scripts/gen-march-sponsor-vectors.mjs` — public key and
+  signatures only). It pins the program lines above, the off switch, honest Depart and ExpeditionDepart, every refusal
+  before the send, the over-cost refusal, the limits, the configuration and the page texts.

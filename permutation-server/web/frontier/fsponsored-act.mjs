@@ -73,3 +73,31 @@ export function sponsoredActMessage(walletMessage, { programId, wallet, session,
   });
   return Uint8Array.from(compileMessage({ feePayer, recentBlockhash: m.recentBlockhash, instructions }));
 }
+
+// item25-depart (r0ze Q-I25-A-4 (a), 18:57): the MARCH in the same two-signer form — the ordinary sealed march (Depart,
+// legacy 0x50) and the boundary departure (ExpeditionDepart, 0x4804 kind 0). Both take the player prologue with
+// `session_ok = true` (proc/host.rs `depart_as` → holding.rs `player_as`; proc/wide.rs `player_start_as`), so the device
+// session key may act and any signer may pay. But neither is fee-only: the program moves `tip + march_fee + seal_bond`
+// from the instruction's payer into the Holding's escrow (host.rs `init::transfer(payer, holding, total)`;
+// wide_expedition_exec.rs the same), and ExpeditionDepart also funds its 336-byte transit record's rent from the payer.
+// So the operator funds the march's escrow too, only behind its own switch (`--sponsor-marches`, Q-I25-D-1), with the
+// tip pinned to the Season's minimum (the Standard preset) and the whole cost counted in the shared daily SOL book.
+// The message is `sponsoredActMessage` of the wallet-paid march message (local-play-march.mjs `localMarchMessage` /
+// fexpedition-depart-message.mjs `departUnsignedMessage` with the wallet as payer): same instructions, actor → session
+// key, payer → pool payer.
+export const DEVNET_SPONSORED_MARCH_ROUTE = 'POST /f/devnet-play/march/sponsored';
+export const DEVNET_SPONSORED_MARCH_PATH = '/gw/f/devnet-play/march/sponsored';
+/** {schema, wallet, name: 'Depart', subject, fields, transaction_b64} or {schema, wallet, name: 'ExpeditionDepart', request, blockhash, transaction_b64}. */
+export const DEVNET_SPONSORED_MARCH_SUBMIT_SCHEMA = 'frontier-devnet-play-march-sponsored-submit-v1';
+export const DEVNET_SPONSORED_MARCH_COMMANDS = Object.freeze(['Depart', 'ExpeditionDepart']);
+
+/**
+ * The most the operator's payer may lose on one march (lamports, BigInt): the two-signer fee, the escrow
+ * (`tip + march_fee + seal_bond`) and, for a boundary departure, the transit record's rent. The gateway holds this in
+ * the book before the simulation and refuses a simulation that moves more (SponsorMarchOverCost).
+ */
+export function sponsoredMarchWorst({ tip, marchFee, sealBond, transitRent = 0n }) {
+  const v = [tip, marchFee, sealBond, transitRent].map(x => BigInt(x));
+  if (v.some(x => x < 0n)) throw new Error('march costs are non-negative');
+  return BigInt(SPONSORED_ACT_FEE) + v[0] + v[1] + v[2] + v[3];
+}

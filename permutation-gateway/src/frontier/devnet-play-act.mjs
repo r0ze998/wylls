@@ -84,6 +84,17 @@
 //      LocalActRejected with the program's logs;
 //   7. the book's commit (durable, before the bytes leave; SponsorActBookUnavailable when it cannot be written); ONE send.
 // The pool payer's key never enters this module: `sponsor.payers.cosign(address, message)` is the gateway's (app.mjs).
+// item25-depart (r0ze Q-I25-A-4 (a); Q-I25-D-1): the MARCH in the same two-signer form, only with `--sponsor-marches`
+// (needs --sponsor-acts):
+//   POST /f/devnet-play/march/sponsored {schema: …-march-sponsored-submit-v1, wallet, name: 'Depart', subject, fields, transaction_b64}
+//                                       {schema: …-march-sponsored-submit-v1, wallet, name: 'ExpeditionDepart', request, blockhash, transaction_b64}
+// The program makes a march's payer fund its escrow (tip + march fee + seal bond; a boundary departure also its transit
+// record's rent), so a march cannot be fee-only: the operator funds the whole march. Same order as the act above, with
+// the march's own rebuild (local-play-march.mjs / fexpedition-depart-message.mjs for the wallet, then
+// `sponsoredActMessage`), the march's account read plus the Season (march fee, seal bond, tip floor), the tip pinned to
+// the Season's minimum (SponsorMarchTip), the book holding fee + escrow (+ rent) inside the march limits
+// (SponsorMarchDailyCount / SponsorMarchWalletLimit) and the shared daily SOL cap, and a simulation that may move no
+// more than that (SponsorMarchOverCost). The status routes are the wallet-paid march's (march/status, expedition/status).
 // No key is held, nothing is signed here (but for the fee-paid act above). Off unless the operator starts the gateway with `--devnet-play`
 // (config.mjs devnetPlayConfigProblems: cluster devnet, an https RPC; the offline test form only on loopback).
 import { createHash, createPublicKey, verify as edVerify } from 'node:crypto';
@@ -97,7 +108,7 @@ import { LOCALNET_PLAYABLE_LANE } from './playable-lane-profile.mjs';
 import { expeditionDepartPrepareRequest, DEPART_PREPARE_PROGRAM_VERSION } from './expedition-depart-prepare.mjs';
 import { departUnsignedMessage, DEVNET_DEPART_CU_LIMIT, DEVNET_DEPART_LOADED_LIMIT } from '../../../permutation-server/web/frontier/fexpedition-depart-message.mjs';
 import { singleSigned } from './local-play-relay.mjs';
-import { LocalMarchError, localMarchAccountOf, localMarchAccountsCheck, localMarchSubmit, sealBinding } from './local-play-march.mjs';
+import { LocalMarchError, localMarchAccountOf, localMarchAccountsCheck, localMarchIntent, localMarchMessage, localMarchSubmit, sealBinding } from './local-play-march.mjs';
 import { OUTPOST_ACT, OUTPOST_HOLDING_BYTES } from '../../../permutation-server/web/frontier/fdevnet-outpost.mjs';
 import { WIDE_VILLAGE_ACTS, WIDE_ROSTER_BYTES, wideVillageAccounts } from '../../../permutation-server/web/frontier/flocalplay-wide-host.mjs';
 import { worldIdOf, ringPosition } from '../../../permutation-server/web/frontier/map/wide.mjs';
@@ -105,7 +116,9 @@ import { RENT_CONTEXT_SCHEMA, clusterRentAnswer } from '../../../permutation-ser
 import { TERRITORY_CLAIM, TERRITORY_PROVINCE_BYTES, TERRITORY_PLAYER_BYTES, territoryProvinceAddress, territoryPlayerAddress, decodeTerritoryPlayer, citizenTagOf } from '../../../permutation-server/web/frontier/flocalplay-territory.mjs';
 import { wideProvinceAddress } from '../../../permutation-server/web/frontier/flocalplay-wide.mjs';
 import { DEVNET_SPONSORED_ACT_COMMANDS, DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, DEVNET_SPONSORED_ACT_ROUTE, DEVNET_SPONSORED_ACT_SUBMIT_SCHEMA, DEVNET_UNSPONSORED_ACTS,
-  SPONSORED_ACT_FEE, sponsoredActMessage } from '../../../permutation-server/web/frontier/fsponsored-act.mjs';
+  SPONSORED_ACT_FEE, sponsoredActMessage, DEVNET_SPONSORED_MARCH_ROUTE, DEVNET_SPONSORED_MARCH_SUBMIT_SCHEMA, DEVNET_SPONSORED_MARCH_COMMANDS,
+  sponsoredMarchWorst } from '../../../permutation-server/web/frontier/fsponsored-act.mjs';
+import { minTipLamports } from '../../../permutation-server/web/sdk/frontier/fees.mjs';
 import { RouteError } from '../routes/errors.mjs';
 
 /** The commands a devnet page sends itself (the first village, its economy, the wide claim). */
@@ -128,6 +141,10 @@ export const DEVNET_OUTPOST_CONTEXT_SCHEMA = 'frontier-devnet-play-outpost-conte
 export const DEVNET_ACT_ROUTES = Object.freeze({ context: 'POST /f/devnet-play/act/context', submit: 'POST /f/devnet-play/act/submit', status: 'POST /f/devnet-play/act/status' });
 // (item25-actions: the fee-paid two-signer act's own route; 403 SponsorActOff without --sponsor-acts)
 export { DEVNET_SPONSORED_ACT_ROUTE, DEVNET_SPONSORED_ACT_COMMANDS, DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, DEVNET_SPONSORED_ACT_SUBMIT_SCHEMA };
+// (item25-depart: the operator-paid march's own route; 403 SponsorMarchOff without --sponsor-marches)
+export { DEVNET_SPONSORED_MARCH_ROUTE, DEVNET_SPONSORED_MARCH_SUBMIT_SCHEMA, DEVNET_SPONSORED_MARCH_COMMANDS };
+/** item25-depart: the Season fields a march's escrow reads (codec layout Season, web/frontier/abi.mjs). */
+export const SEASON_MARCH = Object.freeze({ SIZE: 2048, MAGIC: 'PSF1SEAS', MARCH_FEE: 280, SEAL_BOND: 288, MIN_REVEAL_PRIORITY_MILLI: 296, REVEAL_CU_LIMIT: 300, REVEAL_LOADED_LIMIT: 480 });
 /** item25-actions: the Citizen's session key and its expiry (codec layout Citizen: SESSION @96, SESSION_EXPIRY i64 @128). */
 export const CITIZEN_SESSION = Object.freeze({ SESSION: 96, SESSION_EXPIRY: 128 });
 /** devnet-page-war: the ordinary sealed march (Depart) of the devnet page, wallet-paid as the acts. */
@@ -163,7 +180,7 @@ const sha = b => createHash('sha256').update(b).digest('hex');
 const SPKI_ED25519 = Buffer.from('302a300506032b6570032100', 'hex');
 const edKey = raw => createPublicKey({ key: Buffer.concat([SPKI_ED25519, Buffer.from(raw)]), format: 'der', type: 'spki' });
 /** The home `{p, q, site}` of an original host's 56-byte reference (hex): byte 0 = 1, world 32, ring u64 BE, wedge, pos u64 BE, site, gen, seq. */
-function hostHome(hex) {
+export function hostHome(hex) {
   const b = Buffer.from(hex, 'hex');
   const ring = b.readBigUInt64BE(33), wedge = b[41], pos = b.readBigUInt64BE(42);
   let p = ring - pos, q = pos;
@@ -334,6 +351,47 @@ export function createDevnetPlayAct({ cfg, rpc = (m, p) => fetchRpc(cfg.rpc, m, 
   };
   /** item25-actions: the payer's balance as the chain reads it (a safe integer), or LocalActRpcUnavailable. */
   const balanceOf = async a => { const x = (await ask('getBalance', [a, { commitment: 'confirmed' }])).result?.value; if (!Number.isSafeInteger(x) || x < 0) fail('LocalActRpcUnavailable'); return x; };
+  /** item25-depart: the operator-paid march's refusal (an HTTP one, as the book's own). */
+  const marchRefusal = (status, code, message, extra = {}) => new RouteError(status, `march refused: ${message}`, code, extra);
+  /**
+   * item25-actions / item25-depart: the shared tail of a fee-paid act and an operator-paid march, synchronous up to the
+   * book: hold `worst` lamports in the book (a refusal there leaves nothing claimed), the pool payer co-signs, the
+   * replay claim; ONE simulation (signatures verified) reads the payer's balance before and after, and the payer may lose
+   * at most `worst` (`over(moved)` is the refusal); the book's durable commit; ONE send; the book settles at what the
+   * simulation moved. Every refusal before the commit gives back the hold and the replay claim.
+   */
+  const sponsoredSend = async ({ tx, feePayer, digest, wallet, ip, name, worst, march = false, over, entry, answer }) => {
+    const ticket = sponsor.book.reserveAct({ wallet, ip, worstLamports: worst, march });
+    let signature;
+    try { signature = encode(sponsor.payers.cosign(feePayer, tx.message)); } catch (e) { ticket.release(); throw e; }
+    remember(digest, Object.freeze({ signature, name, at: now(), sponsored: true, ...entry }));
+    let signed, moved;
+    try {
+      signed = Buffer.from(wireTransaction(tx.message, [decode(signature), tx.signatures[1]])).toString('base64');
+      // The payer's balance around ONE simulation (signatures verified): the larger reading, so a top-up landing in
+      // between can never hide a drain (it can only refuse).
+      const before = await balanceOf(feePayer);
+      const sim = (await ask('simulateTransaction', [signed, { encoding: 'base64', sigVerify: true, commitment: 'confirmed', accounts: { encoding: 'base64', addresses: [feePayer] } }])).result?.value;
+      const after = await balanceOf(feePayer);
+      if (!sim || typeof sim !== 'object') fail('LocalActRpcUnavailable');
+      if (sim.err !== null && sim.err !== undefined) throw new LocalActError('LocalActRejected', { err: sim.err, logs: Array.isArray(sim.logs) ? sim.logs.slice(-12).map(String) : [] });
+      const post = sim.accounts?.[0]?.lamports;
+      if (!Number.isSafeInteger(post) || post < 0) fail('LocalActRpcUnavailable');
+      moved = Math.max(before, after) - post;
+      if (moved > worst) throw over(moved);
+      ticket.commit();
+    } catch (e) {
+      ticket.release();
+      seen.delete(digest);
+      throw e;
+    }
+    let sent;
+    try { sent = await rpc('sendTransaction', [signed, { encoding: 'base64', preflightCommitment: 'confirmed' }]); }
+    catch { return { status: 'unknown', name, signature, sponsored: true, ...answer }; }
+    if (sent?.error) throw new LocalActError(runnerRejection(sent.error) ? 'LocalActRejected' : 'LocalActSendRefused', sendRefusalDetail(sent.error, signature));
+    ticket.settle(Math.max(0, moved));
+    return { status: sent?.result === signature ? 'submitted' : 'unknown', name, signature, sponsored: true, ...answer };
+  };
 
   return Object.freeze({
     routes: DEVNET_ACT_ROUTES,
@@ -350,7 +408,11 @@ export function createDevnetPlayAct({ cfg, rpc = (m, p) => fetchRpc(cfg.rpc, m, 
       // (item25-actions, r0ze Q-I25-3-3 (a): with --sponsor-acts the operator pays the FEE of these acts when the device
       //  session key signs them; the rest stay wallet-paid)
       actions: sponsor ? { sponsored: true, route: DEVNET_SPONSORED_ACT_ROUTE, commands: [...DEVNET_SPONSORED_ACT_COMMANDS], fee: String(SPONSORED_ACT_FEE) }
-        : { sponsored: false, route: 'act', commands: [] } }),
+        : { sponsored: false, route: 'act', commands: [] },
+      // (item25-depart, Q-I25-D-1: with --sponsor-marches the operator funds a march's fee AND escrow when the device
+      //  session key signs it; the tip is the Season's minimum)
+      marches: sponsor?.book?.limits?.acts?.marches ? { sponsored: true, route: DEVNET_SPONSORED_MARCH_ROUTE, commands: [...DEVNET_SPONSORED_MARCH_COMMANDS], tip: 'minimum' }
+        : { sponsored: false, route: 'march', commands: [] } }),
 
     async context(body) {
       if (exact(body, ['schema']) && body.schema === DEVNET_ACT_INFO_SCHEMA) return this.info();
@@ -436,39 +498,93 @@ export function createDevnetPlayAct({ cfg, rpc = (m, p) => fetchRpc(cfg.rpc, m, 
         throw sponsorRefusal(403, 'SponsorActSessionExpired', 'the Citizen\'s session key has expired; set a new one with the wallet');
       }
       check(!seen.has(digest), 'LocalActMessageUsed');   // (re-checked after the await; claimed synchronously below)
-      // (the book first: a refusal there leaves nothing claimed; then the replay claim, given back on any refusal below)
-      const ticket = sponsor.book.reserveAct({ wallet: pins.wallet, ip: meta.ip ?? null, worstLamports: SPONSORED_ACT_FEE });
-      let signature;
-      try { signature = encode(sponsor.payers.cosign(feePayer, tx.message)); } catch (e) { ticket.release(); throw e; }
-      remember(digest, Object.freeze({ signature, name: intent.name, at: now(), sponsored: true }));
-      let signed, moved;
-      try {
-        signed = Buffer.from(wireTransaction(tx.message, [decode(signature), tx.signatures[1]])).toString('base64');
-        // The payer's balance around ONE simulation (signatures verified): the larger reading, so a top-up landing in
-        // between can never hide a drain (it can only refuse).
-        const before = await balanceOf(feePayer);
-        const sim = (await ask('simulateTransaction', [signed, { encoding: 'base64', sigVerify: true, commitment: 'confirmed', accounts: { encoding: 'base64', addresses: [feePayer] } }])).result?.value;
-        const after = await balanceOf(feePayer);
-        if (!sim || typeof sim !== 'object') fail('LocalActRpcUnavailable');
-        if (sim.err !== null && sim.err !== undefined) throw new LocalActError('LocalActRejected', { err: sim.err, logs: Array.isArray(sim.logs) ? sim.logs.slice(-12).map(String) : [] });
-        const post = sim.accounts?.[0]?.lamports;
-        if (!Number.isSafeInteger(post) || post < 0) fail('LocalActRpcUnavailable');
-        moved = Math.max(before, after) - post;
-        if (moved > SPONSORED_ACT_FEE) {
-          throw sponsorRefusal(403, 'SponsorActPaysRent', `this ${intent.name} would make the operator's payer pay ${moved} lamports (more than the fee ${SPONSORED_ACT_FEE}: an account's rent); send it wallet-paid`, { moved: String(moved) });
-        }
-        ticket.commit();
-      } catch (e) {
-        ticket.release();
-        seen.delete(digest);
-        throw e;
+      return sponsoredSend({ tx, feePayer, digest, wallet: pins.wallet, ip: meta.ip ?? null, name: intent.name, worst: SPONSORED_ACT_FEE,
+        over: moved => sponsorRefusal(403, 'SponsorActPaysRent', `this ${intent.name} would make the operator's payer pay ${moved} lamports (more than the fee ${SPONSORED_ACT_FEE}: an account's rent); send it wallet-paid`, { moved: String(moved) }),
+        entry: {}, answer: { status_route: DEVNET_ACT_ROUTES.status } });
+    },
+
+    /**
+     * item25-depart: ONE operator-paid march (fsponsored-act.mjs, Q-I25-D-1): the device session key's signature over
+     * the two-signer form of the wallet-paid Depart / ExpeditionDepart; the pool payer pays the fee AND the escrow
+     * (tip pinned to the Season's minimum, + march fee + seal bond; + the transit record's rent for a boundary
+     * departure), the whole cost held in the operator's book and measured by one simulation. Only with --sponsor-marches.
+     */
+    async sponsoredMarchSubmit(body, meta = {}) {
+      requireSponsor();
+      if (!sponsor.book.limits?.acts?.marches) throw marchRefusal(403, 'SponsorMarchOff', 'this relay does not fund marches (the operator has not turned on --sponsor-marches); send it wallet-paid');
+      const mfail = (code, detail) => { throw new LocalMarchError(code, detail); };
+      const expedition = body?.name === 'ExpeditionDepart';
+      const keys = expedition ? ['schema', 'wallet', 'name', 'request', 'blockhash', 'transaction_b64'] : ['schema', 'wallet', 'name', 'subject', 'fields', 'transaction_b64'];
+      if (!(exact(body, keys) && body.schema === DEVNET_SPONSORED_MARCH_SUBMIT_SCHEMA && address(body.wallet) && typeof body.transaction_b64 === 'string' && body.transaction_b64.length <= 1700)) mfail('LocalMarchInvalid');
+      if (!DEVNET_SPONSORED_MARCH_COMMANDS.includes(body.name)) mfail('LocalMarchNotAllowed');
+      const wire = Buffer.from(body.transaction_b64, 'base64');
+      if (wire.toString('base64') !== body.transaction_b64 || wire.length > 1232) mfail('LocalMarchInvalid');
+      let tx; try { tx = parseTransaction(wire); } catch { mfail('LocalMarchInvalid'); }
+      if (!(tx.signers.length === 2 && tx.signatures.length === 2)) mfail('LocalMarchSigner');
+      const [feePayer, session] = tx.signers;
+      if (!sponsor.payers.has(feePayer)) throw sponsorRefusal(400, 'SponsorActPayer', 'the fee payer is not one of this relay\'s payers (ask the sponsored context for one)');
+      if (session === body.wallet) throw sponsorRefusal(403, 'SponsorActNotSession', 'an operator-paid march is signed by the device session key, not the wallet (the wallet sends wallet-paid marches)');
+      const pins = Object.freeze({ ...base, wallet: body.wallet });
+      const citizenAt = A.of('Citizen', { wallet: pins.wallet });
+      // The wallet-paid message rebuilt for `wallet` (as marchSubmit / expeditionSubmit), and its two-signer form.
+      let walletMessage, tip, holdingAt, provinceAt, accountsIntent;
+      if (expedition) {
+        let request; try { request = expeditionDepartPrepareRequest(body.request); } catch { mfail('LocalMarchInvalid'); }
+        if (!address(body.blockhash) || body.blockhash !== tx.recentBlockhash) mfail('LocalMarchInvalid');
+        if (request.cluster !== 'devnet' || request.program !== base.program || request.season !== base.season
+            || request.deployment.program_version !== DEPART_PREPARE_PROGRAM_VERSION || request.deployment.ruleset_hash !== base.rulesetHash) mfail('LocalMarchNotAllowed');
+        if (request.wallet !== body.wallet || request.payer !== request.wallet) mfail('LocalMarchSigner');
+        try { walletMessage = departUnsignedMessage({ request, blockhash: body.blockhash }).message; } catch { mfail('LocalMarchInvalid'); }
+        const role = n => request.proposal.roles.find(r => r.name === n).address;
+        if (role('citizen') !== citizenAt) mfail('LocalMarchCitizen');
+        holdingAt = role('holding'); provinceAt = role('province'); tip = BigInt(request.tip);
+        accountsIntent = { subject: { holding: hostHome(request.host), province: { p: Number(request.standing.p), q: Number(request.standing.q) } } };
+      } else {
+        let intent; try { intent = localMarchIntent({ name: body.name, subject: body.subject, fields: body.fields }); } catch (e) { if (e instanceof LocalMarchError) throw e; mfail('LocalMarchInvalid'); }
+        walletMessage = localMarchMessage(intent, pins, tx.recentBlockhash);
+        holdingAt = A.of('Holding', intent.subject.holding); provinceAt = A.of('Province', intent.subject.province); tip = BigInt(intent.fields.tip);
+        accountsIntent = intent;
       }
-      let sent;
-      try { sent = await rpc('sendTransaction', [signed, { encoding: 'base64', preflightCommitment: 'confirmed' }]); }
-      catch { return { status: 'unknown', name: intent.name, signature, sponsored: true, status_route: DEVNET_ACT_ROUTES.status }; }
-      if (sent?.error) throw new LocalActError(runnerRejection(sent.error) ? 'LocalActRejected' : 'LocalActSendRefused', sendRefusalDetail(sent.error, signature));
-      ticket.settle(Math.max(0, moved));
-      return { status: sent?.result === signature ? 'submitted' : 'unknown', name: intent.name, signature, sponsored: true, status_route: DEVNET_ACT_ROUTES.status };
+      let expected; try { expected = sponsoredActMessage(walletMessage, { programId: pins.program, wallet: pins.wallet, session, feePayer }); } catch { mfail('LocalMarchMessageMismatch'); }
+      if (!Buffer.from(tx.message).equals(Buffer.from(expected))) mfail('LocalMarchMessageMismatch');
+      let verified = false;   // (a session "key" that is no curve point is a bad signature, not a crash)
+      try { verified = edVerify(null, tx.message, edKey(decode(session)), tx.signatures[1]); } catch { verified = false; }
+      if (!verified) mfail('LocalMarchSigner');
+      const digest = sha(tx.message);
+      if (seen.has(digest)) mfail('LocalMarchMessageUsed');
+      // ONE read: the Citizen, the village, the province, and the Season (its march fee, seal bond and tip floor).
+      let got; try { got = await rpc('getMultipleAccounts', [[citizenAt, holdingAt, provinceAt, base.season], { encoding: 'base64', commitment: 'confirmed' }]); } catch { mfail('LocalMarchRpcUnavailable'); }
+      const slot = got?.result?.context?.slot, rows = got?.result?.value;
+      if (got?.error !== undefined || !Number.isSafeInteger(slot) || slot < 0 || !Array.isArray(rows) || rows.length !== 4) mfail('LocalMarchRpcUnavailable');
+      const read = rows.map(localMarchAccountOf);
+      localMarchAccountsCheck(accountsIntent, pins, { citizenAt, holdingAt }, read.slice(0, 3));
+      const cb = Buffer.from(read[0].bytes);
+      if (cb.length < CITIZEN_SESSION.SESSION_EXPIRY + 8 || encode(cb.subarray(CITIZEN_SESSION.SESSION, CITIZEN_SESSION.SESSION + 32)) !== session) {
+        throw sponsorRefusal(403, 'SponsorActNotSession', 'this key is not the Citizen\'s session key now (another device may have taken the session)');
+      }
+      if (cb.readBigInt64LE(CITIZEN_SESSION.SESSION_EXPIRY) <= BigInt(Math.floor(now() / 1000))) {
+        throw sponsorRefusal(403, 'SponsorActSessionExpired', 'the Citizen\'s session key has expired; set a new one with the wallet');
+      }
+      const S = SEASON_MARCH, sb = read[3] ? Buffer.from(read[3].bytes) : null;
+      if (!sb || read[3].owner !== base.program || sb.length !== S.SIZE || sb.subarray(0, 8).toString('latin1') !== S.MAGIC) mfail('LocalMarchRpcUnavailable');
+      const tipMin = minTipLamports(sb.readUInt32LE(S.MIN_REVEAL_PRIORITY_MILLI), sb.readUInt32LE(S.REVEAL_CU_LIMIT), sb.readUInt32LE(S.REVEAL_LOADED_LIMIT));
+      if (tip !== BigInt(tipMin)) {
+        throw marchRefusal(403, 'SponsorMarchTip', `the operator funds the Standard tip only (${tipMin} lamports, the Season's minimum); this march states ${tip}`, { tip_min: String(tipMin) });
+      }
+      let transitRent = 0n;
+      if (expedition) {
+        const r = (await ask('getMinimumBalanceForRentExemption', [DEVNET_EXPEDITION_TRANSIT_BYTES, { commitment: 'confirmed' }])).result;
+        if (!Number.isSafeInteger(r) || r < 0) mfail('LocalMarchRpcUnavailable');
+        transitRent = BigInt(r);
+      }
+      const worstBig = sponsoredMarchWorst({ tip, marchFee: sb.readBigUInt64LE(S.MARCH_FEE), sealBond: sb.readBigUInt64LE(S.SEAL_BOND), transitRent });
+      if (worstBig > BigInt(Number.MAX_SAFE_INTEGER)) mfail('LocalMarchRpcUnavailable');
+      const worst = Number(worstBig);
+      if (seen.has(digest)) mfail('LocalMarchMessageUsed');   // (re-checked after the awaits; claimed synchronously below)
+      const answer = expedition ? { message_digest: digest, status_route: DEVNET_EXPEDITION_ROUTES.status } : { ...sealBinding(accountsIntent), status_route: DEVNET_MARCH_ROUTES.status };
+      return sponsoredSend({ tx, feePayer, digest, wallet: pins.wallet, ip: meta.ip ?? null, name: body.name, worst, march: true,
+        over: moved => marchRefusal(403, 'SponsorMarchOverCost', `this ${body.name} would make the operator's payer pay ${moved} lamports (more than its fee and escrow ${worst}); send it wallet-paid`, { moved: String(moved), worst: String(worst) }),
+        entry: { blockhash: tx.recentBlockhash }, answer: { cost: String(worst), ...answer } });
     },
 
     async status(body) {
