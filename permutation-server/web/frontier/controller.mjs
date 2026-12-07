@@ -9,7 +9,7 @@
 import { conquestEnabled, kernelFile, territoryStandings, keepFromProvince, applyControl, outpostOffer, mergeKeepEvents } from './fconquest.mjs';
 import { mergeDonorReturns } from './fconquest.mjs';
 import { holdingByRef } from './fland.mjs';
-import { withRoads, holdingTechs } from './flocalplay-research.mjs';
+import { withRoads, holdingTechs, buildSecsWith } from './flocalplay-research.mjs';
 import { createPollLoop } from './poll-loop.mjs';
 import * as fwide from './fwide.mjs';
 import * as expedition from './fexpedition.mjs';
@@ -5231,12 +5231,13 @@ export const ACTIONS = {
     const hs = h ? settled(h, now()) : null;
     let order;
     if (item === ITEM_TIER_UP) {
-      const tier = Number(hs?.tier ?? 0), secs = TIER_UP[tier]?.secs ?? 0, to = tier + 1;
+      const tier = Number(hs?.tier ?? 0), secs = buildSecsWith(holdingTechs(h), TIER_UP[tier]?.secs ?? 0), to = tier + 1;
       order = orderOf('promote', 'Build', { item, from: tier, to, secs, doneAt: hs ? doneAfterQueue(hs, now(), secs) : null, say: () => L`${TIERS[to] ?? ''}への昇格を始めました` });
     } else if (item === ITEM_WALLS) {
-      order = orderOf('walls', 'Build', { item, secs: WALLS.secs, doneAt: hs ? doneAfterQueue(hs, now(), WALLS.secs) : null, say: () => L`城壁の工事を始めました` });
+      const secs = buildSecsWith(holdingTechs(h), WALLS.secs);
+      order = orderOf('walls', 'Build', { item, secs, doneAt: hs ? doneAfterQueue(hs, now(), secs) : null, say: () => L`城壁の工事を始めました` });
     } else {
-      const n = hs ? copyNumber(hs, item) : 1, secs = item < 6 && (Number(h?.flags ?? 0) & 2) ? 60 : buildSecs(n);
+      const n = hs ? copyNumber(hs, item) : 1, secs = item < 6 && (Number(h?.flags ?? 0) & 2) ? 60 : buildSecsWith(holdingTechs(h), buildSecs(n));
       const o = spot ? (FS.plots?.options?.[item] ?? []).find(x => x.p === spot.p && x.q === spot.q && x.tile === spot.tile) ?? { ...spot, terrain: null } : null;
       order = orderOf('build', 'Build', { item, n, secs, doneAt: hs ? doneAfterQueue(hs, now(), secs) : null, say: o && o.terrain !== null ? () => plotPlacedWords(item, o) : () => L`${BUILDINGS[buildItemOf(item)?.resource] ?? ''}の建設を始めました` });
     }

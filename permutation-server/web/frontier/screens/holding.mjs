@@ -34,6 +34,7 @@ import { cardHead, label, fold, chip, stamp } from './parts.mjs';
 import { renderVillageOrders } from './villageorders.mjs';
 import { hostsIn } from '../fland.mjs';
 import { villageResearchCard } from '../hud/research.mjs';
+import { holdingTechs } from '../fresearch-effects.mjs';
 import { current as currentGoals } from '../hud/worldgoals.mjs';
 import { TERRITORY_V1, ownLandView, tileStillMine } from '../flocalplay-territory.mjs';
 import { solText } from '../fdevnet-outpost.mjs';
@@ -371,12 +372,12 @@ const blockedLineOf = blockedLine;
  * costs base × (1 + (n−1)²/2) and takes 60 + 30 n minutes; the queue is serial). `copies` = n − 1, the ones built
  * or under way. (The card showed the first copy's cost for every copy, and a first copy as 60 minutes: it takes 90.)
  */
-export function buildCards(h, stores, { now = 0, faction = h.faction ?? 0, province = null, workshop = true } = {}) {
+export function buildCards(h, stores, { now = 0, faction = h.faction ?? 0, province = null, workshop = true, techs = 0 } = {}) {
   const have = stores.map(s => s.value);
   // the village's own site mirror (this holding's generation), for the walls' two items (rulebook wallItemsBusy)
   const m = province && province.p === h.p && province.q === h.q ? province.siteMirror?.[h.site] : null;
   const mirror = m && m.state === 1 && Number(m.gen) === Number(h.gen) ? m : null;
-  return buildOffers(h, { now, have, faction, s1: s1On(), mirror, resolvedNext: province?.resolvedNext ?? null, workshop }).map(o => ({ ...o, copies: o.n - 1, wait: Math.max(0, o.doneIn - o.secs), short: o.short.map(x => ({ resource: RESOURCE_ORDER[x.r], need: x.need })) }));
+  return buildOffers(h, { now, have, faction, s1: s1On(), mirror, resolvedNext: province?.resolvedNext ?? null, workshop, techs }).map(o => ({ ...o, copies: o.n - 1, wait: Math.max(0, o.doneIn - o.secs), short: o.short.map(x => ({ resource: RESOURCE_ORDER[x.r], need: x.need })) }));
 }
 
 /**
@@ -388,9 +389,9 @@ export function buildCards(h, stores, { now = 0, faction = h.faction ?? 0, provi
 export const workshopOffered = FS => !FS?.localPlay || localLane() === COEXIST_LANE;
 
 /** Compatibility view of the shared promotion offer; no second set of prices. */
-export function upgradeModel(h, stores, now) {
+export function upgradeModel(h, stores, now, techs = 0) {
   h = settled(h, now);
-  const offer = promotionOffer(h, { now, have: stores.map(s => s.value) });
+  const offer = promotionOffer(h, { now, have: stores.map(s => s.value), techs });
   if (!offer) return null;
   const before = baseProduction(h.tier), after = baseProduction(h.tier + 1);
   return { ...offer, next: offer.to, pending: offer.running, wait: Math.max(0, offer.doneIn - offer.secs), slots: offer.gives.slots[1], cap: offer.gives.cap[1],
@@ -444,13 +445,16 @@ export function holdingModel(FS) {
   const stores = storesAt(h, now, RESOURCE_ORDER).map(s => withLand(s, land));
   const have = stores.map(s => s.value);
   const faction = Number.isInteger(FS.citizen?.faction) ? FS.citizen.faction : 0;
-  const promo = promotionOffer(h, { now, have });
+  // (Q-FPK507-2 (a): the village's techs in effect — masonry −10 % build time, bronze −10 % training ore — as the program
+  //  reads them: the raw record's research mask gated by the village's own nation; `settled` drops the non-enumerable mask)
+  const techs = holdingTechs(raw0);
+  const promo = promotionOffer(h, { now, have, techs });
   return {
-    holding: h, rawHolding: raw0, settled: h, now, faction, programVersion: Number(FS.season?.programVersion ?? 1),
+    holding: h, rawHolding: raw0, settled: h, now, faction, programVersion: Number(FS.season?.programVersion ?? 1), techs,
     stores, have,
     facts: holdingFacts(h, FS.season, now),
     blocks: Object.fromEntries(['Harvest', 'Build', 'Train', 'Muster', 'Garrison'].map(n => [n, actionBlocks(n, ctx)])),
-    offers: buildCards(h, stores, { now, faction, province: env?.province ?? null, workshop: workshopOffered(FS) }),
+    offers: buildCards(h, stores, { now, faction, province: env?.province ?? null, workshop: workshopOffered(FS), techs }),
     promotion: promo ? { ...promo, short: promo.short.map(x => ({ resource: RESOURCE_ORDER[x.r], need: x.need })) } : null,
     queue: queueNow(h, now), slots: queueSlots(h.tier),
     horizon: horizonFromFS(FS),
@@ -515,11 +519,11 @@ function promotionRow(p, why, have) {
  * The units as pictures to choose from (radio buttons named `unit`: the forms read `form.elements.unit.value`).
  * `costs`: under each, what a hundred cost and what the kind is good at (the training form).
  */
-function unitPicks(f, list, legend, { costs = false, have = null, selected = 0, programVersion = 1 } = {}) {
+function unitPicks(f, list, legend, { costs = false, have = null, selected = 0, programVersion = 1, techs = 0 } = {}) {
   return html`<div class="unit-picks${costs ? ' unit-picks-costs' : ''}" role="radiogroup" aria-label="${legend}">${list.map((x, k) => html`<label class="unit-pick"><input type="radio" name="unit" value="${x.unit}" ${raw(x.unit === selected ? 'checked' : '')}>
     <img class="unit-card f${f}" src="${miniCardUrl(f, MINI_KINDS[x.unit])}" alt="" width="44" height="55" loading="lazy" decoding="async">
     <span class="unit-name">${UNITS[UNIT_ORDER[x.unit]]}</span>${x.troops !== undefined ? html`<span class="unit-n">${fmtNum(x.troops)}</span>` : ''}
-    ${costs ? html`<span class="unit-good">${unitGood(x.unit)}</span><span class="unit-cost">${L`100人`} ${costChips(trainCost(x.unit, 100, programVersion), have)}</span>` : ''}</label>`)}</div>`;
+    ${costs ? html`<span class="unit-good">${unitGood(x.unit)}</span><span class="unit-cost">${L`100人`} ${costChips(trainCost(x.unit, 100, programVersion, techs), have)}</span>` : ''}</label>`)}</div>`;
 }
 
 /**
@@ -671,7 +675,7 @@ export function render(FS) {
   const first = introBuildAvailable(m.settled);
   const trainUnit = Number.isInteger(FS.trainingDraft?.unit) ? FS.trainingDraft.unit : 0;
   const trainN = Number.isFinite(FS.trainingDraft?.n) ? FS.trainingDraft.n : 100;
-  const training = trainingQuote(h, trainUnit, trainN, m.now, m.programVersion);
+  const training = trainingQuote(h, trainUnit, trainN, m.now, m.programVersion, m.techs);
   const upkeep = (m.settled.upkeep ?? []).map((v, i) => ({ resource: RESOURCE_ORDER[i], perHour: Number(v) / 1000 })).filter(x => x.perHour > 0);
   const faction = Number.isInteger(FS.citizen?.faction) ? FS.citizen.faction : 0;
   const full = m.stores.filter(s => s.cap > 0 && s.value >= s.cap);
@@ -723,7 +727,7 @@ export function render(FS) {
   // (the cheapest hundred the stores cannot pay for: the button says so instead of sending an order the program refuses)
   const trainShort = training.short.map(x => ({ resource: RESOURCE_ORDER[x.resource], need: x.need }));
   const trainForm = html`<form class="vform" id="hp-train" data-form="train">
-    ${unitPicks(faction, UNIT_ORDER.map((u, unit) => ({ unit })).filter(x => x.unit !== SETTLER), L`兵種`, { costs: true, have: m.have, selected: trainUnit, programVersion: m.programVersion })}
+    ${unitPicks(faction, UNIT_ORDER.map((u, unit) => ({ unit })).filter(x => x.unit !== SETTLER), L`兵種`, { costs: true, have: m.have, selected: trainUnit, programVersion: m.programVersion, techs: m.techs })}
     <div class="count-row"><label class="count-label" for="f-n">${L`人数`}</label><input id="f-n" name="n" type="number" min="1" step="1" value="${trainN}" max="30000" inputmode="numeric">${steps('n', { presets: [100, 200, 500], max: training.max })}</div>
     <p class="training-cost" aria-live="polite">${training.cost ? html`${L`訓練の費用`}: ${costChips(training.cost, m.have)}` : L`1〜30,000人で人数を決めてください。`}</p>
     <p class="muted training-hundred">${L`費用は100人ごとです。100人に満たない分も100人分かかります（10人でも100人分）。`}</p>
