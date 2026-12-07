@@ -136,9 +136,16 @@ test('balance: with economy on, the idle game lasts as long as before (science /
   }
 });
 
-test('the player can win by economy (builds, an escort, caravans, clearing blockers) — Borealis and Dunmar', async () => {
+test('the player can win by economy (builds, an escort, caravans, clearing blockers) — Borealis; Dunmar loses to Fjordal\'s castles at 92 since Q-RI21-1 (d)', async () => {
   const { game } = await import('../demo/goal-playtest.mjs');
-  for (const nation of [1, 3]) {
+  // (Q-RI21-1 (d), owner r0ze 2026-12-05: Borealis's waves start a turn later in every game; in Dunmar's games its leader
+  //  Fjordal then takes the castles at 92 instead of 105, before Dunmar's great work — accepted, research-i21 §B.1 92 → 30 %)
+  const d = await game({ nation: 3, strategy: 'economy', turns: 200, set: {}, science: true, economy: true });
+  assert.deepEqual([d.result, d.by, d.paths, d.turns], ['lost', 'Fjordal', 'territory', 92], JSON.stringify(d.eco));
+  assert.ok(d.eco.shares[3] > 0.8 && d.eco.shares[3] < 1, `Dunmar's great work was well under way: ${d.eco.shares[3]}`);
+  const was = await game({ nation: 3, strategy: 'economy', turns: 200, set: { waveDelay: {} }, science: true, economy: true });
+  assert.deepEqual([was.result, was.paths], ['won', 'economy'], 'without the delay (as before Q-RI21-1): Dunmar wins by economy');
+  for (const nation of [1]) {
     const r = await game({ nation, strategy: 'economy', turns: 200, set: {}, science: true, economy: true });
     assert.equal(r.result, 'won', `${nation}: ${r.result} ${r.by} ${r.paths} ${JSON.stringify(r.eco)}`);
     assert.equal(r.paths, 'economy');
