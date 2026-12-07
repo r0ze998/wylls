@@ -2522,7 +2522,7 @@ test('a flag that cannot be drawn — a canvas that fails while it is drawn, at 
   assert.ok(dr.length === 3 && refused.length === 3 && refused.every(e => e instanceof RangeError), 'a box the pass will not take');
 });
 
-test('the far words when something fails: a march whose line cannot be laid — its road cannot be read, the canvas fails while its line is drawn — is told of, once, and the lines after it are laid; a pass that fails is told of each time it is asked — the march\'s own line then stands where it is asked, as where no place near is free, and another\'s line is left out —, and the canvas is given back', () => {
+test('the far words when something fails: a march whose line cannot be laid — its road cannot be read, the canvas fails while its line is drawn — is told of, once, and the lines after it are laid (one whose road has no length has no line, and that is no failure); a pass that fails is told of each time it is asked — the march\'s own line then stands where it is asked, as where no place near is free, and another\'s line is left out —, and the canvas is given back', () => {
   const zoom = 0.42, boom = new Error('the canvas fails');
   const march = castOf({ ...base, marches: [{ host: '51', unit: 0, troops: 300, hexes: ROAD, departBell: BELL, arriveBell: BELL + 2, arrived: false, share: 0.4, faction: 0 }] })[0];
   const dep = { id: 'seal:5', kind: 'seal', own: false, faction: 2, place: AT(20), troops: 900000, arriveBell: BELL + 2, due: false };
@@ -2533,6 +2533,11 @@ test('the far words when something fails: a march whose line cannot be laid — 
   assert.doesNotThrow(() => { n = paintFarWords(recorder(), [holed, dep], { zoom, lod: 'province', drawn, warn: e => told.push(e) }); });
   assert.deepEqual([n, drawn.map(d => d.id)], [1, ['seal:5']]);
   assert.ok(told.length === 1 && told[0] instanceof TypeError, 'told once');
+  // a march whose road has no length — of its tiles, one alone can be placed — has no line, as it has no road on the
+  // ground (paintAfar): that is no failure, and nothing is told (until 2026-12-07 no test held this: the rewriting
+  // tool, after the second round of the independent review of unit 3d, found the guard could go and none would fail)
+  const pointless = { ...march, id: 'march:y', hexes: [{ q: 0, r: 0 }, { q: NaN, r: 0 }] }, toldP = [], drawnP = [];
+  assert.deepEqual([paintFarWords(recorder(), [pointless, dep], { zoom, lod: 'province', drawn: drawnP, warn: e => toldP.push(e) }), drawnP.map(d => d.id), toldP], [1, ['seal:5'], []]);
   // the canvas fails while the march's own line is drawn: told of, and the departure's line is laid after it, with its
   // words where they are alone. (The line is drawn by the map's tag painter — map/hostmarks.mjs paintBellTag —, and
   // what it had saved and set when the canvas failed is its own to give back: the canvas is left a save deeper)

@@ -230,7 +230,7 @@ test('the buildings going up: the viewer\'s own in the order of their times — 
   assert.deepEqual(whose(mirrored), [['5,1,4', 3], ['5,1,0', 5], ['5,1,1', null], ['5,1,2', 4], ['5,1,3', 1]]);
 });
 
-test('another village\'s building going up, as the rules build a village\'s line — one item at a time, in the order they were given —: the first of its records not done is the one told, those after it wait unseen; how far along it is, from the LATEST it can have begun — when the one before it was done, or the end of the turn it was given in, and not after now —, where the chronicle holds a building of that village that is done; 0 otherwise, under the fog of war, and of a record that says no turn', () => {
+test('another village\'s building going up, as the rules build a village\'s line — one item at a time, in the order they were given; a training is none of its items —: the first of its records not done is the one told — the page\'s last record of the village among them, where the chronicle no longer holds it —, those after it wait unseen; how far along it is, from the LATEST it can have begun — when the one before it was done, or the end of the turn it was given in, and not after now —, where the chronicle holds a building of that village that is done; 0 otherwise, under the fog of war, and of a record that says no turn', () => {
   const T0 = GENESIS + TURN * BELL_SECS;  // the second this turn began: NOW is 100 s into it
   /** A BUILD record of the public log, of the village of site 4 in Province (5, 1) unless `at` says another: item `item`, done at `doneAt`, logged in turn `bell`. */
   const built = (seq, item, doneAt, bell, at = { p: 5, q: 1, site: 4 }) => ({ seq, record: { name: 'BUILD', ...at, item, cost_digest: '00', done_at: doneAt, bell } });
@@ -283,6 +283,20 @@ test('another village\'s building going up, as the rules build a village\'s line
   assert.deepEqual(going([farm, noTurn], { item: 1, doneAt: NOW + 600, bell: NaN }), [[1, 0, NOW + 600, null]]);
   // the last record is the chronicle's too: told once
   assert.deepEqual(going([farm, mill], { item: 1, doneAt: NOW + 600, bell: TURN - 1 }), [[1, 100 / 700, NOW + 600, TURN - 1]]);
+  // the life's last record, where the chronicle no longer holds it: told all the same, after the one before it that the
+  // chronicle holds (this, and the one done this very second below: until 2026-12-07 no test held them — the
+  // rewriting tool, after the second round of the independent review of unit 3d, found the rule could be broken there
+  // and none would fail)
+  assert.deepEqual(going([farm], { item: 1, doneAt: NOW + 600, bell: TURN - 1 }), [[1, 100 / 700, NOW + 600, TURN - 1]]);
+  // a training is no item of the line — the rules train at once: the reserve grows, nothing is queued (permutation-
+  // frontier proc/holding.rs train_as) —, though its TRAIN record names the village and says a done_at: it tells nothing
+  // of when the item before was done
+  const trained = (seq, doneAt, bell) => ({ seq, record: { name: 'TRAIN', p: 5, q: 1, site: 4, unit: 2, n: 300, done_at: doneAt, bell } });
+  assert.deepEqual(going([trained(30, NOW - 50, TURN), mill, wall], lastWall), [[1, 0, NOW + 600, TURN - 1]]);
+  assert.deepEqual(going([farm, trained(30, NOW - 50, TURN), mill, wall], lastWall), [[1, 100 / 700, NOW + 600, TURN - 1]]);
+  // the one before it done this very second: this one may begin now — 0 —, and it is the one told, not the one done
+  const justDone = built(30, 1, NOW, TURN - 2), next = built(31, 5, NOW + 600, TURN - 1);
+  assert.deepEqual(going([farm, justDone, next], { item: 5, doneAt: NOW + 600, bell: TURN - 1 }), [[5, 0, NOW + 600, TURN - 1]]);
   // every one done: nothing is going up
   assert.deepEqual(going([farm], { item: 0, doneAt: T0 - 1000, bell: TURN - 12 }), []);
 });
