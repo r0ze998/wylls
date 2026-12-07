@@ -323,6 +323,7 @@ permutation-gateway/test/web-frontier-leader-sprite.test.mjs
 permutation-gateway/test/web-frontier-live-map.test.mjs
 permutation-gateway/test/web-frontier-live.test.mjs
 permutation-gateway/test/web-frontier-living-afar.test.mjs
+permutation-gateway/test/web-frontier-living-facts.test.mjs
 permutation-gateway/test/web-frontier-living-figure-place.test.mjs
 permutation-gateway/test/web-frontier-living-fog.test.mjs
 permutation-gateway/test/web-frontier-living-forge.test.mjs

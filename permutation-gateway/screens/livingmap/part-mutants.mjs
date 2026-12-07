@@ -61,9 +61,12 @@ const test = n => `${TESTS}/web-frontier-living-${n}.test.mjs`;
  * against the four that run it, the near painters' test first. The reader of the facts and the far view — unit 3d,
  * after the far view was rebuilt (FARVIEW-2.ja.md, option A) — against the tests of that unit that read them: the far
  * painters and the flags against the far view's test and the flags' test, each its own first; the traces against
- * their own test and the far view's, which draws them; the facts against the far view's test alone, the one of that
- * unit that reads them. The four tests of the wiring — unit 4: the fog's, the opening board's, the switch's off and
- * the main line's — read the facts too, and the fog's the traces: `--tests=` adds them, for a measure of the main line.)
+ * their own test and the far view's, which draws them; the facts against their own test and the far view's, which
+ * reads them (until 2026-12-07 against the far view's alone: the facts had no test of their own, and more than half
+ * of their rewrites went unseen in that unit). Four tests of the wiring — unit 4: the fog's, the opening board's,
+ * the switch's off and the main line's — load the facts too, and the fog's the traces. For a measure of the main line
+ * `--tests=` adds the fog's, the opening board's and the main line's, with `--also=` the file the main line's reads as
+ * text, permutation-server/web/frontier/fx/index.mjs (the switch's off, run with them, saw none of their rewrites).)
  */
 const PARTS = {
   budget: ['budget'], ledger: ['ledger'], room: ['room'], carts: ['carts', 'actors'], workshop: ['workshop'], sound: ['sound'], actors: ['actors', 'carts'],
@@ -71,7 +74,7 @@ const PARTS = {
   town: ['detail-land', 'styles'], styles: ['styles', 'detail-land'], relief: ['detail-relief', 'flora'], flora: ['flora'],
   words: ['seal', 'opening', 'figure-place'], rings: ['seal', 'opening', 'figure-place'], seal: ['seal', 'opening', 'figure-place', 'near'],
   forge: ['forge', 'moments', 'near', 'opening'], moments: ['moments', 'opening', 'figure-place', 'near'], paint: ['near', 'opening', 'figure-place', 'forge'],
-  afar: ['afar', 'farflags'], farflags: ['farflags', 'afar'], traces: ['traces', 'afar'], facts: ['afar'],
+  afar: ['afar', 'farflags'], farflags: ['farflags', 'afar'], traces: ['traces', 'afar'], facts: ['facts', 'afar'],
 };
 /**
  * Files a test reads as text, by a path it works out and not by importing them — to hold a number or a line of them
