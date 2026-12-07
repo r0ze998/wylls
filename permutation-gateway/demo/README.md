@@ -110,6 +110,25 @@ It works from any static host and any path prefix (`/`, `/play/`, `/wylls/`). It
   it signs with the page's test Dev Wallet like `--loop` (manual key-tests job). `--pre-join` checks the camps are on
   the map and signs nothing.
 
+## Castle clip
+
+When the player's nation takes a flag castle or loses one, that notice grows a **Share** button
+(the castle's row on the goal card keeps it after the notice closes). Nothing is encoded until
+the button is pressed, and a game with no such change does not record.
+
+The clip is 10 seconds, 1280×720, 30 fps, silent, from the page's own rendering: about a second
+on the castle with the previous owner's pennant, the battle the page already plays for that
+clash (`people/battle.mjs`), then about two seconds with the new owner's pennant. The last
+second carries a small "wylls" mark and `r0ze998.github.io/wylls`. The DOM HUD is left out.
+
+The file is MP4 / H.264 (WebCodecs, or MediaRecorder `video/mp4` where that is what the browser
+can encode). On a phone that can share a file, the button uses the Web Share API with the video
+and a one-line post. Otherwise it downloads the MP4 and opens an X post with the text only — an
+X intent cannot attach the video, and the button says to attach the downloaded file.
+
+The sentence is `SHARE_TEXT` in `src/castleclip.mjs` (a take, or a loss, without naming one nation twice).
+The picture is framed on that province's town, close enough that the pennant's colour is the thing you see.
+
 ## GitHub Pages (https://r0ze998.github.io/wylls/)
 
 `.github/workflows/pages-demo.yml` builds `dist/` with `--base /<repo>/` and deploys it with `actions/deploy-pages`
