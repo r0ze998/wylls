@@ -2568,13 +2568,19 @@ test('the boxes of the ground\'s marks, at their edges: a mark whose place is ha
   const zoom = 0.42, k = 1 / zoom;
   assert.deepEqual(farMarkBoxes([{ id: 'a', part: 'far:seal', x: 5, y: NaN }, { id: 'b', part: 'far:seal', x: NaN, y: 5 }, { id: 'c', part: 'far:landed', x: 5 }], zoom), []);
   // a trace: about its point, as far as its burst was drawn — or, where that is not said, the middle distance's 8 px — and half the widest halo
-  const traceBox = more => { const [b] = farMarkBoxes([{ id: 't', part: 'far:trace', x: 100, y: 50, ...more }], zoom); return [b.id, fix(b.x), fix(b.y), fix(b.w)]; };
+  // (each mark is first held to have its one box, so that a mark left out fails here as a test, not by reading a box
+  // that is not there — a rewriting tool cannot tell that from a broken test. Until 2026-12-07 three rewrites of the
+  // far views' tool, permutation-gateway/screens/livingmap/afar-mutants.mjs on the branch that joins the units, failed
+  // so: its full run after the second round of the independent review of unit 3d)
+  const traceBox = more => { const boxes = farMarkBoxes([{ id: 't', part: 'far:trace', x: 100, y: 50, ...more }], zoom); assert.equal(boxes.length, 1, 'a trace has its box'); const [b] = boxes; return [b.id, fix(b.x), fix(b.y), fix(b.w)]; };
   assert.deepEqual(traceBox({ r: 30 }), ['t', fix(100 - 30 - 2.2 * k), fix(50 - 30 - 2.2 * k), fix(60 + 4.4 * k)]);
   for (const more of [{}, { r: NaN }, { r: '30' }]) assert.deepEqual(traceBox(more), ['t', fix(100 - 10.2 * k), fix(50 - 10.2 * k), fix(20.4 * k)], JSON.stringify(more));
   // a cart: near, the cart on its tile is the larger, and its box is of that size
   assert.ok(RADIUS * 0.95 * 1.25 > 30, '(at zoom 1 the cart on its tile is the larger)');
   for (const z of [0.42, 1]) {
-    const u = Math.max(RADIUS * 0.95 * 1.25, 30 / z), [b] = farMarkBoxes([{ id: 'cart:a', part: 'far:cart', x: 100, y: 50 }], z);
+    const u = Math.max(RADIUS * 0.95 * 1.25, 30 / z), boxes = farMarkBoxes([{ id: 'cart:a', part: 'far:cart', x: 100, y: 50 }], z);
+    assert.equal(boxes.length, 1, `zoom ${z}: a cart has its box`);
+    const [b] = boxes;
     assert.deepEqual([b.id, b.part, fix(b.ax), fix(b.ay), fix(b.x), fix(b.y), fix(b.w), fix(b.h)], ['cart:a', 'far:cart', 100, 50, fix(100 - 0.62 * u), fix(50 - 0.47 * u), fix(1.24 * u), fix(0.84 * u)], `zoom ${z}`);
   }
   for (const end of [{ x: 5, y: NaN }, { x: NaN, y: 5 }, null, undefined]) assert.deepEqual(farMarkBoxes([{ id: 'march:51', part: 'far:march', x: 100, y: 50, end }], zoom).map(b => [b.id, b.part]), [['march:51', 'far:march']], JSON.stringify(end));
@@ -2595,11 +2601,13 @@ test('the box of the map\'s warning at its edges: far out, the ring is its 18 sc
   assert.ok(warningBoxes(threat, { zoom: 1, label, g: recorder() })[0].h > warningBoxes(threat, { zoom: 1 })[0].h, '(at zoom 1 the words reach below the ring)');
   assert.deepEqual([lookOf(g1), lookOf(g2)], [FRESH, FRESH]);
   const shaky = new Proxy(recorder(), { get: (t, key) => (key === 'measureText' ? () => { throw new Error('no measure'); } : t[key]), set: (t, key, v) => { t[key] = v; return true; } });
-  const [b] = warningBoxes(threat, { zoom: 0.4, label, g: shaky }), r = Math.max(RADIUS * 1.3, 18 / 0.4) * 1.12;
+  const shaken = warningBoxes(threat, { zoom: 0.4, label, g: shaky }), r = Math.max(RADIUS * 1.3, 18 / 0.4) * 1.12;
+  assert.equal(shaken.length, 1, 'the ring keeps its box though its words cannot be measured');
+  const [b] = shaken;
   assert.deepEqual([fix(b.h), lookOf(shaky)], [fix(2 * r), FRESH]);
 });
 
-test('the far words at their edges: a plate the picture would cut by a fifth of a px is no line, one inside it by as much is — at its left, its top and its right; a caravan\'s as a departure\'s, asked of where its cart is drawn —; a picture of no size, or one that cannot say where anything is seen, is none; asked with nothing they are of the middle distance at zoom 1, and of no canvas, no zoom or the world chart there are none; a plate is measured as the map\'s tag painter measures it, a letter a letter where the canvas cannot measure; a line on a road of two tiles is laid; a line that cannot be laid is not counted; a line that fails is told of, and the canvas is given back', () => {
+test('the far words at their edges: a plate the picture would cut by a fifth of a px is no line, one inside it by as much is — at its left, its top and its right; a caravan\'s as a departure\'s, asked of where its cart is drawn —; a picture of no size, or one that cannot say where anything is seen, is none; asked with nothing they are of the middle distance at zoom 1, and of no canvas, no zoom, the world chart or the tile view there are none; a plate is measured as the map\'s tag painter measures it, a letter a letter where the canvas cannot measure; a line on a road of two tiles is laid; a line that cannot be laid is not counted; a line that fails is told of, and the canvas is given back', () => {
   const zoom = 0.42, k = 1 / zoom, dep = { id: 'seal:5', kind: 'seal', own: false, faction: 2, place: AT(20), troops: 900000, arriveBell: BELL + 2, due: false };
   const c = placePoint(AT(20)), from = { x: c.x, y: c.y - RADIUS * 0.5 }, text = sealText(dep);
   // (screen px: the plate's width — this stand-in measures 7 px a letter, and a plate has 22 px of margins — and its height)
@@ -2613,12 +2621,15 @@ test('the far words at their edges: a plate the picture would cut by a fifth of 
   const away = (x, y) => ({ x: (x - from.x) * zoom - 5000, y: (y - from.y) * zoom - 5000 });
   for (const [size, n] of [[{ w: 1200, h: 800 }, 0], [{ w: 1, h: 1 }, 0], [{ w: 0, h: 800 }, 1], [{ w: 1200, h: 0 }, 1], [{ w: 1200 }, 1], [null, 1]]) assert.equal(paintFarWords(recorder(), [dep], { zoom, lod: 'province', seen: away, size }), n, JSON.stringify(size));
   assert.equal(paintFarWords(recorder(), [dep], { zoom, lod: 'province', seen: 'here', size: { w: 1200, h: 800 } }), 1);
-  // asked with nothing: the middle distance at zoom 1; of no canvas, no zoom, the world chart: none, and nothing to tell
+  // asked with nothing: the middle distance at zoom 1; of no canvas, no zoom, the world chart, the tile view: none, and
+  // nothing to tell (the tile view's lines are the map's own. The page asks for no far words there — living/index.mjs
+  // — and until 2026-12-07 no test held the painter to it: a rewrite of the far views' tool found it, in its full run
+  // after the second round of the independent review of unit 3d)
   const bare = recorder(), plain = recorder();
   assert.equal(paintFarWords(bare, [dep]), 1);
   paintFarWords(plain, [dep], { zoom: 1, lod: 'province' });
   assert.deepEqual(bare.calls, plain.calls);
-  for (const [g, how, what] of [[null, {}, 'no canvas'], [{}, {}, 'a canvas that cannot save'], [recorder(), { zoom: 0 }, 'zoom 0'], [recorder(), { zoom: -1 }, 'a zoom under 0'], [recorder(), { lod: 'world' }, 'the world chart']]) {
+  for (const [g, how, what] of [[null, {}, 'no canvas'], [{}, {}, 'a canvas that cannot save'], [recorder(), { zoom: 0 }, 'zoom 0'], [recorder(), { zoom: -1 }, 'a zoom under 0'], [recorder(), { lod: 'world' }, 'the world chart'], [recorder(), { lod: 'tile' }, 'the tile view']]) {
     const told = [];
     assert.deepEqual([paintFarWords(g, [dep], { zoom, lod: 'province', ...how, warn: e => told.push(e) }), told.length], [0, 0], what);
   }
