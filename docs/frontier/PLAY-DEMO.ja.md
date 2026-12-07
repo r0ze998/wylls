@@ -391,6 +391,17 @@ AI かは、地図を見てもわかりません。参加したあとは、地�
   Q-RI21-1 (d) の前は 6 局、reports/paths-balance-4）で先に勝ったのはフィヨルダルの建造物だけで、アステル・ボレアリスで遊んだ 4 局、101 ターンでした。（国選びに何ターン使っても同じです。ライバルの建造物は、ページを開いたときの蓄えから始まります）
 - **結果の画面**（§2）：「勝利 · 勝った道：経済 · あなたの国が、世界で最初に大建造物を完成させました。」、
   「敗北 · 勝った道：経済 · フィヨルダルが先に、大建造物を完成させました。」
+- **見た目**（path-economy、オーナー r0ze 2026-12-07「それぞれさらに演出などほしいね」「タイルのデザインも含めて」。表示だけ、
+  `demo/src/economyfx.mjs`）：敷地は建った割合で姿が変わります。**基礎**（25 % 未満：石が一段と、張った縄）、**足場**（25〜59 %）、
+  **建築中**（60〜99 %：上半分が途中、滑車）、**完成**（金の頂のある記念碑）。あなたの敷地には金の下線が付きます。敷地の下の地面には
+  台座と、割合だけ満ちる輪（あなたは金、ライバルはその国の色）。あなたの道は、隊商を出すまで金の破線で描きます。出したあとは、
+  道を行く隊商それぞれの先の道：あなたのは金、ライバルのは国の色の細い点線です（見えている隊商の先の道だけ）。隊商は荷の下に車輪があり、
+  毎ターンの歩みを 1.6 秒で歩いて土ぼこりを上げます。届くと：敷地に土ぼこりの輪・金貨・「+N%」、% の札が光ります。あなたの敷地が
+  次の段階に進むと見出し（「足場が組まれた」「壁が立ち上がる」）。隊商が奪われると赤い火花と「隊商を奪われた」（あなたの軍勢が奪ったら
+  「隊商を奪った」）。完成すると：敷地に光・金貨・短い揺れ、ターンの見出しが消えてから「大建造物、完成」（ライバルなら
+  「フィヨルダルの大建造物が完成」）。結果の画面はこの見出しを待ちます（約 5 秒）。設定に従います：**動きの演出：控えめ**（または
+  システムの「視差効果を減らす」）は姿と言葉をすぐに出し、動き・粒・揺れはなし。**動きの演出：オフ**は言葉と見出しと動かない敷地の姿だけで、
+  結果の画面も待ちません。
 - **この体験版では、大建造物は勝ちに数えるだけ**です。ほかには何も変えません。
 
 ## 2d. 未踏の印：65 ターン守る（探検、#386）
@@ -803,8 +814,8 @@ Q-LP42-1 a）。下の「地図の印」で 4 つの印の意味が読めます�
 `app.mjs:3885`（吹き出しの番号）、`app.mjs:5114`〜`5133`（Esc）、`app.mjs:3194`〜`3199`（スピーカーの名前）、
 `app.mjs:4243`（`giveBackDrawerFocus`）と `hud/kbfocus.mjs:228`〜`237`（`nameOpener`・`findOpener`）、`app.mjs:3469`
 （`sayFeed`）と `hud/feed.mjs:444`（`said`）、`app.mjs:810`（`syncMotionClass`）と `frontier.css:878`、
-`permutation-gateway/demo/src/goalhud.mjs:2446`〜`2521`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
-`goalhud.mjs:2566`（`revealInCard`）、`goalhud.mjs:2608`（`resultClosedFocus`）、`goalhud.mjs:2614`（`resultKeys`）、
+`permutation-gateway/demo/src/goalhud.mjs:2443`〜`2518`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
+`goalhud.mjs:2563`（`revealInCard`）、`goalhud.mjs:2605`（`resultClosedFocus`）、`goalhud.mjs:2611`（`resultKeys`）、
 `permutation-gateway/demo/src/skiplinks.mjs`、`permutation-gateway/demo/src/phonelayout.mjs:214`（`uprightFence`）、
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`〜`139`（`landFocus`・`nameRest`）、`app.mjs:944`〜`953`
 （それを呼ぶ引き出しの書き込み）。
