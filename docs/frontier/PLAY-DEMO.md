@@ -380,10 +380,9 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
       may stand there, and other arrivals, are not counted. Any other place out of sight still has no forecast.
     - **The doctrine's bonus.** The nation picker's line under the banners says each doctrine's numbers: Aster "+10 %
       damage with Brace, −5 % stone for walls", Cinder "+5 % damage on the arrival turn (+10.25 % with Assault)", Dunmar
-      "+5 % damage with Flank", Ember "−25 % march time", Borealis and Fjordal "no bonus to the numbers" (on a phone held
-      sideways this line takes the place of the nation's one-line description, so the banners' names stay clear; on an
-      upright phone the description gives way only for the nation with the demo's castle-only line under the numbers — Ember —
-      so the lower row of banners is not covered). In the march
+      "+5 % damage with Flank", Ember "−25 % march time", Borealis and Fjordal "no bonus to the numbers" (on a phone, held
+      sideways or upright, this line takes the place of the nation's one-line description, so the banners' names stay clear
+      and the sheet does not grow; a desktop shows both). In the march
       order your nation's drilled stance carries a tag: "Doctrine +10 %" (Aster's Brace), "+10.25 %" (Cinder's Assault),
       "+5 %" (Dunmar's Flank).
   - Above that row, the March card lists **the unexplored marker** (recs-lp41-43, owner Q-LP42-4 a; Freeciv's goto
