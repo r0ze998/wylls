@@ -8,6 +8,7 @@ import { RESOURCE_ORDER } from '../fi18n.mjs';
 import { storesAt } from '../fland.mjs';
 import { TERRITORY_V1, ownLandView } from '../flocalplay-territory.mjs';
 import { sampleClaimRows, nextClaimOre } from '../sampleland.mjs';
+import { plotsOn } from '../hud/plots.mjs';
 import { landClaimOn } from '../territory.mjs';
 import { landUpkeepMilli, withLand, signedNet } from '../landfood.mjs';
 import { termsRate } from '../seasonterms.mjs';
@@ -26,7 +27,7 @@ export function sampleClaimModel(FS, m) {
   const h = m.holding, faction = FS.citizen.faction;
   const provinces = [...(FS.provinces?.values?.() ?? [])].filter(env => env?.province && env.sampleTerritory).map(env => ({ p: env.province.p, q: env.province.q, province: env.province, owners: env.sampleTerritory.owners }));
   const ownTiles = new Set(Object.keys(FS.ui?.ownTiles ?? {}));
-  const all = sampleClaimRows({ provinces, home: { p: h.p, q: h.q }, faction, ownTiles });
+  const all = sampleClaimRows({ provinces, home: { p: h.p, q: h.q }, faction, ownTiles, near: plotsOn(FS) ? FS.plots?.village ?? null : null });
   const pins = new Map(all.filter(t => t.mine).map(t => [`${t.p},${t.q}`, 'tiles']));
   const targets = pinnedRows(all.filter(t => t.tile !== null || t.mine), 6, pins).map(t => ({ ...t, reach: t.witness?.kind === 'nation' ? { p: t.witness.p, q: t.witness.q } : null, noFree: t.tile === null }));
   const land = FS.ownLand && Object.hasOwn(FS.ownLand, 'player') ? ownLandView(FS.ownLand.player, FS.nowBell ?? 0) : null;

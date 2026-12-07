@@ -538,6 +538,10 @@ export default {
   '光っているマスを押すと、そこに{0}を建てます（Esc でやめます）': 'Press a lit tile to build a {0} there (Esc to stop)',
   '建設をやめました': 'Building cancelled',
   'いちばん良い': 'Best',
+  // (fix-lp66b, owner Q-LP66-3 (a): the best tile yields the same as the next one; it is the nearest)
+  'いちばん良い：いちばん近い': 'Best: nearest',
+  '。いちばん良いマス：いちばん近い': '. Best tile: nearest',
+  'いちばん良いマス（いちばん近い）：{0} +{1}/時': 'Best tile (nearest): {0} +{1}/h',
   '地図の光っているマスか、下の行を押します': 'Press a lit tile on the map or a row below',
   '{0}を建てられるマス': 'Tiles a {0} can stand on',
   '城壁と昇格は村そのものに建ちます（マスは選びません）。': 'Walls and a promotion stand on the village itself (no tile to choose).',
