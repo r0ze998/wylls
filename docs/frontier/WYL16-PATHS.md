@@ -12,9 +12,9 @@ effects (moment banners, particles, sounds) are in its own PR and report; the ma
 | piece | where | what |
 |---|---|---|
 | tile art, 69 sprites × 3 sizes | `permutation-server/web/frontier/art/paths/@{0.5x,1x,2x}/<id>.webp` | one tile cell each (88 × 104 px at @1x, anchor (44, 62)), the same cell as `specials/` (relics, waystones) |
-| the Blender source | `docs/frontier/art/paths/_src/paths3d.py`, `export.sh` | style A: Cycles, the tiles' world light 0.42, sun 2.7 / 2.5° / warm / (0.55, 0.5, −1), the map camera (ortho, asin 0.76), vertex-colour materials with AO, the tiles' grade; reuses `docs/frontier/art/units/_src/common.py` + `render_a.py` (the tile pipeline's helpers) |
+| the Blender source | `docs/frontier/art/paths/_src/paths3d.py`, `export.sh` (exported with `PATHS_CPU=1 PATHS_MASTER=2`, 48 samples: the Mac's load average was ~135, the Metal kernel compile did not finish in 11 min) | style A: Cycles, the tiles' world light 0.42, sun 2.7 / 2.5° / warm / (0.55, 0.5, −1), the map camera (ortho, asin 0.76), vertex-colour materials with AO, the tiles' grade; reuses `docs/frontier/art/units/_src/common.py` + `render_a.py` (the tile pipeline's helpers) |
 | the API | `permutation-server/web/frontier/map/pathtiles.mjs` | `PATH_ART`, `setPathLayer`, `pathTileState`, `pathTilesFromGoal`, `pathTileChanges`, `pathTilesNow`, `onPathTiles`, `workStage`, `pathMemory` |
-| the painter | `map/sprites.mjs` (+8 lines) | big art stands instead of the tile's props (as a Relic Site), small marks beside them; never on a village tile; hidden where the survey shows only chart |
+| the painter | `map/sprites.mjs` (+15 lines) | big art stands instead of the tile's props (as a Relic Site), small marks beside them; never on a village tile; also on charted land (public art, a piece on the map table); not in the far view or under unopened cloud |
 | the demo feed | `permutation-gateway/demo/src/pathtiles-hud.mjs`, `page-app.mjs` (+3 lines) | reads `__wyllsDemo.world().goal()` every 1 s, puts the default art in the `goal` layer, asks the map to redraw only on a change |
 | tests | `permutation-gateway/test/web-frontier-path-tiles.test.mjs` | ids ↔ files, record → art, trails, store, moments, real demo world: the record and the world unchanged |
 
@@ -69,7 +69,10 @@ not give (e.g. a moment-only overlay) — or keeps the default and plays effects
    only, gone when the caravan arrives or is taken, rebuilt from the next sighting after a reload.
 8. ★ **Static art, no animation:** the Effects-off and reduced-motion settings have nothing to stop; the motion belongs to
    the path workers' effects, which must respect those settings.
-9. ★ **Not under fog:** the art is hidden where the survey shows only chart (the marker keeps its DOM pennant there, as now).
+9. ★ **On the chart too:** every piece of path art is public in the demo (the goal card's pins already show sites, the marker
+   and caravans through the fog), so it stands on charted (not surveyed) land as a piece on the map table; never under
+   unopened cloud, never in the far view. (A first version hid it there — then almost nothing showed, since most path
+   tiles lie outside the player's sight.)
 10. ★ **Never on a village tile** (the village painter owns it) **and never on a castle tile.**
 
 ## 3. Research notes
@@ -96,7 +99,11 @@ not give (e.g. a moment-only overlay) — or keeps the default and plays effects
 - Sprites go through the existing image cache (`SpriteArt.image`), drawn by the same `stand()` as relics; no per-frame
   allocation added. The model is re-read only when the art version changes (the sprite model's signature), at most once a
   second (the feed's poll) and only on a real change (`setPathLayer` compares the list).
-- Desktop 1440 × 900 fps before / after: see the PR body and `reports/path-tiles.md`.
+- Desktop 1440 × 900, headless Chromium, median of 3 six-second panning runs over the home work site
+  (`demo/path-tiles-check.mjs`): art on 18.5 fps, `?pathtiles=off` 17.3 fps — no measurable cost (absolute values low:
+  the machine's load average was ~135 during the run).
+- The goal card's DOM pins (`goalhud.mjs` `siteSvg` / `markerSvg`) stand over the tile's centre and partly cover the art at
+  chart zoom: a path worker owning those pins may lift them (not changed here: goalhud.mjs is shared).
 
 ## 5. Open questions for r0ze (★ = what is built)
 
@@ -105,4 +112,4 @@ not give (e.g. a moment-only overlay) — or keeps the default and plays effects
 - Q-PT-3 評議会の場所: ★(a) 直近に選ばれた国の旗城の隣（中心を作らない、⑭） / (b) 固定の会議場を1か所 / (c) 地図に出さずバナーのみ
 - Q-PT-4 キャラバンの道しるべ: ★(a) 今の旅で通ったタイル（最大24）に、到着で消える / (b) 道全体を常に表示（記録に道を足す必要あり） / (c) なし
 - Q-PT-5 停戦の印: ★(a) 両国の旗城の中間に白旗1本 / (b) 国境沿いに複数 / (c) なし
-- Q-PT-6 霧の下: ★(a) 霧（未調査）の下では描かない（目印のDOMピンは今まで通り） / (b) 公開情報なので霧の下でも描く
+- Q-PT-6 未調査（チャート）地: ★(b) 公開情報なので羊皮紙の上にも駒のように描く / (a) 調査済みの土地だけ

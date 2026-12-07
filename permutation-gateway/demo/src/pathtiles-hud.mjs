@@ -22,6 +22,15 @@ export function startPathTiles({ FS = null, invalidate = null, every = 1000 } = 
       if (g && setPathLayer('goal', pathTilesFromGoal(g, mem, { buildable }))) invalidate?.('map');
     } catch { /* the world is not made yet (or is reloading): the next tick */ } finally { busy = false; }
   };
+  // (the goal card's pins for a great-work site and the marker stand on the tile's centre, over the new art: they are
+  //  lifted while the art is on — a style of this file's own, goalhud.mjs untouched)
+  const doc = globalThis.document;
+  if (doc?.head && !doc.getElementById('pt-lift')) {
+    const st = doc.createElement('style');
+    st.id = 'pt-lift';
+    st.textContent = '.demo-castle.demo-site,.demo-castle.demo-marker{margin-top:-24px}';
+    doc.head.append(st);
+  }
   const id = setInterval(tick, every);
   tick();
   return () => clearInterval(id);

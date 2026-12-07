@@ -183,7 +183,8 @@ export function pathTilesFromGoal(g, mem = null, { avoid = null, buildable = nul
     if (last && isNation(last.chosen)) put(beside(last.chosen, 3), `council_${last.chosen}`);
   }
   // the small marks: survey stakes, caravan trails, peace banners
-  if (x && isNation(g.player) && Array.isArray(x.legs)) for (const l of x.legs) put(tileOf(l), `survey_${g.player}`);
+  // (a stake only where no big art stands: the last leg is the marker's own tile)
+  if (x && isNation(g.player) && Array.isArray(x.legs)) for (const l of x.legs) { const t = tileOf(l); if (t && !big.has(keyOf(t.p, t.q, t.tile))) put(t, `survey_${g.player}`); }
   const trailMarks = (trails, list, idOf, atOf, kind) => {
     const live = new Set();
     for (const c of list) remember(trails, c.id, atOf(c), live);

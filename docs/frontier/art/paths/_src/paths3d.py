@@ -144,12 +144,12 @@ def ziggurat(K, tiers, top_done):
         cube(K, "masonry", 0, 0, z, s, s * 0.9, h, hx("#c7b48e") if i % 2 == 0 else hx("#a8936c"))
         # the courses: a shadowed joint half-way up each step, and a lighter coping on its top edge
         cube(K, "masonry", 0, 0, z + h * 0.48, s + 0.006, s * 0.9 + 0.006, 0.008, hx("#7d6a4e"))
-        cube(K, "masonry", 0, 0, z + h - 0.008, s + 0.008, s * 0.9 + 0.008, 0.008, hx("#ddd0b2"))
+        cube(K, "masonry", 0, 0, z + h, s + 0.008, s * 0.9 + 0.008, 0.006, hx("#d6c8a8"))
         # a stair up the front of each step
         cube(K, "masonry", 0, -s * 0.45 - 0.02, z, 0.07, 0.04, h * 0.6, STONE_D)
         # a darker course at each step's foot
         cube(K, "masonry", 0, 0, z, s + 0.012, s * 0.9 + 0.012, 0.012, STONE_D)
-        z += h
+        z += h + 0.006
     if top_done:
         cyl(K, "metal", 0, 0, z, 0.06, 0.07, GOLD, seg=4, r2=0.0)
     return z
@@ -215,7 +215,7 @@ def route(K, f, rng):
     ball(K, "fabric", x - 0.05, y + 0.045, Z0 + 0.022, 0.027, C.mul(CANVAS, 0.9), rng, sz=0.9)
     # the cart track: two worn ruts across the tile
     for off in (-0.035, 0.035):
-        cube(K, "masonry", -0.05, 0.02 + off, Z0, 0.5, 0.018, 0.004, hx("#6e5a40"), rot=0.52)
+        cube(K, "masonry", -0.02, 0.0 + off, Z0, 0.3, 0.016, 0.003, hx("#7a6448"), rot=0.52)
 
 def cairn(K, rng, h=0.16):
     z = Z0
@@ -262,7 +262,11 @@ def council(K, f, rng):
     """Diplomacy: the world council's site — six standing stones, each with one nation's banner, round a stone table;
     the nation the council chose raises its banner over the table."""
     cyl(K, "masonry", 0, 0, Z0, 0.33, 0.012, STONE_D, seg=24)
-    cyl(K, "masonry", 0, 0, Z0 + 0.012, 0.31, 0.008, STONE, seg=24)
+    cyl(K, "masonry", 0, 0, Z0 + 0.012, 0.31, 0.008, hx("#a99878"), seg=24)
+    # a ring of paving joints, so the floor is stone and not a disc
+    for i in range(12):
+        a = i * math.tau / 12
+        cube(K, "masonry", 0.2 * math.cos(a), 0.2 * math.sin(a), Z0 + 0.02, 0.2, 0.006, 0.002, hx("#7d6a4e"), rot=a)
     cyl(K, "masonry", 0, 0, Z0 + 0.02, 0.08, 0.035, STONE_L, seg=16)
     cyl(K, "masonry", 0, 0, Z0 + 0.055, 0.1, 0.012, STONE, seg=16)
     for i in range(6):
@@ -351,7 +355,7 @@ def main():
         K = Kit()
         fn(K, random.Random(name.split("_")[0]))
         kind = name.split("_")[0]
-        K.link(1.2 if kind in ("route", "survey", "aid", "peace") else 1.35)
+        K.link({"route": 1.35, "aid": 1.5, "survey": 1.7, "peace": 1.7}.get(kind, 1.35))
         path = os.path.join(raw, name + ".png")
         bpy.context.scene.render.filepath = path
         bpy.ops.render.render(write_still=True)

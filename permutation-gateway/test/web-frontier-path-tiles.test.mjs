@@ -66,6 +66,9 @@ test('the default art comes from the record: works by stage, the held marker, li
   // at most one big art a tile
   const big = new Map(); for (const e of list) if (PATH_ART[e.id].big) { const k = `${e.p},${e.q},${e.tile}`; assert.ok(!big.has(k), k); big.set(k, e.id); }
   // the unheld marker, and no record → no art
+  // no survey stake on the marker's own tile (the last leg)
+  const onMarker = pathTilesFromGoal({ ...record(), exploration: { ...record().exploration, legs: [{ p: 2, q: 0, tile: 3, steps: 30 }] } });
+  assert.ok(!onMarker.some(e => e.id.startsWith('survey_')));
   const open = pathTilesFromGoal({ ...record(), exploration: { ...record().exploration, holder: null } });
   assert.ok(open.some(e => e.id === 'marker_open'));
   assert.deepEqual(pathTilesFromGoal(null), []);
@@ -128,7 +131,7 @@ test('in the real demo world: art for every path appears, and reading it changes
     assert.equal(JSON.stringify(g), before, 'the record is not changed');
     assert.equal(JSON.stringify(live.summary()), sum, 'the world is not changed');
   }
-  for (const k of ['work', 'marker', 'survey']) assert.ok([...seen].some(x => x.startsWith(k)), `${k} art in the first 40 turns (${[...seen].join(', ')})`);
+  for (const k of ['work', 'marker']) assert.ok([...seen].some(x => x.startsWith(k)), `${k} art in the first 40 turns (${[...seen].join(', ')})`);
 });
 
 test('the painter draws path art from the store, big art instead of the props, never on a village; the demo feeds the goal layer', () => {
@@ -140,5 +143,6 @@ test('the painter draws path art from the store, big art instead of the props, n
   const hud = src('../demo/src/pathtiles-hud.mjs');
   assert.match(hud, /setPathLayer\('goal', pathTilesFromGoal\(g, mem, \{ buildable \}\)\)\) invalidate\?\.\('map'\)/);
   assert.doesNotMatch(hud, /testPlay|\.march\(|POST|fetch\(/, 'the hud only reads');
+  assert.match(hud, /\.demo-castle\.demo-site,\.demo-castle\.demo-marker\{margin-top:-24px\}/, 'the pins over big art are lifted');
   assert.match(src('../demo/src/page-app.mjs'), /startPathTiles\(\{ FS: fstate\.FS, invalidate: fstate\.invalidate \}\)/);
 });

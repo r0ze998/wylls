@@ -58,7 +58,11 @@ async function session(off) {
   const fly = async (p, q, tile, zoom = 1.4) => {
     await page.evaluate(([p, q, tile, zoom]) => {
       const M = globalThis.__wyllsDemo.modules, h = M['fgeo.mjs'].tileHex(p, q, tile), w = M['../map.mjs'].project(h.q, h.r);
-      globalThis.__ptMap.setView({ x: w.x, y: w.y, zoom }, { ms: 0 });
+      const m = globalThis.__ptMap;
+      m.setView({ x: w.x, y: w.y, zoom }, { ms: 0 });
+      // (put the tile at a clear spot — lower middle, off the notices and drawers: the screen scale from two projections)
+      const a = m.project(w.x, w.y), b = m.project(w.x + 100, w.y + 100);
+      if (a && b && Number.isFinite(a.x)) { const kx = (b.x - a.x) / 100, ky = (b.y - a.y) / 100, want = { x: 840, y: 590 }; m.setView({ x: w.x - (want.x - a.x) / kx, y: w.y - (want.y - a.y) / ky, zoom }, { ms: 0 }); }
     }, [p, q, tile, zoom]);
     await sleep(1800);
   };
