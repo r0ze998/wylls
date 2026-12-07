@@ -1338,8 +1338,19 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     //  milli (not floored: the store carries the fraction into the next turn, and a floor here read ~1 turn long in 1 of
     //  every 3 looks at 11 an hour) — display only: goalhud.mjs ownSciJudged counts what the village still makes in the rest
     //  of this turn. Who wins is not touched.
+    // (fix-lp65-2, owner Q-FLP652-1 (a), inbox 2026-12-06-0730) `arriving`: a castle with a revealed arrival of a nation
+    //  that does not hold it, whose turn is not resolved yet — the battle (and so the castle's next holder) comes only at
+    //  that turn's resolve, two turns after it (the reveal window and the seed, resolveAt). Public as the arrival slots are
+    //  (/h/province); display only: the race line shows the player's castle count without a countdown meanwhile. Who wins is
+    //  not touched.
+    const arriving = [];
+    for (const c of castles) {
+      const pv = provinces.get(key(c.p, c.q));
+      if (!pv) continue;
+      for (let ab = pv.resolvedNext; ab <= b; ab++) for (const s of slotsOf(c.p, c.q, ab)) if (s.tile === c.tile && s.faction !== c.holder) arriving.push({ p: c.p, q: c.q, tile: c.tile, bell: ab, nation: s.faction });
+    }
     return { v: 1, kind: 'demo-goal', rules: { ...GOAL.rules }, need: G.needOf(castles.length, GOAL.rules, G.mostOwn(castles)), turn: b, turnSecs, posted: GOAL.posted, player: GOAL.player, judgeNext: st.next.resolve,
-      castles, progress: GOAL.posted === null ? [] : goalProgress(b).map(x => ({ nation: x.nation, held: x.held, own: x.own, captured: x.captured, capturedLong: x.capturedLong, reachAt: x.reachAt, castles: x.castles })),
+      castles, arriving, progress: GOAL.posted === null ? [] : goalProgress(b).map(x => ({ nation: x.nation, held: x.held, own: x.own, captured: x.captured, capturedLong: x.capturedLong, reachAt: x.reachAt, castles: x.castles })),
       wave: GOAL.wave, nextWave: GOAL.posted === null || GOAL.result ? null : cardWaveBell(b), waveTroops: G.waveTroops(cardWaveNo(b), GOAL.rules), late: GOAL.posted !== null && G.lateWave(GOAL.rules) !== null && cardWaveNo(b) > G.lateWave(GOAL.rules), leader: GOAL.player === null ? null : G.leaderOf(GOAL.player), result: GOAL.result,
       paths: WP.WIN_PATHS.filter(p => p.key === 'territory' || (p.key === 'science' && SCI) || (p.key === 'economy' && ECO) || (p.key === 'exploration' && EXP) || (p.key === 'diplomacy' && DIP)).map(p => p.key), favours: WP.NATION_PATHS.map(x => x.path),
       ...(DIP ? { diplomacy: diploRecord(b) } : {}),
@@ -1477,7 +1488,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   function plotsRecord(H) {
     // (slice 2, Q-BLD-6: `lift` — what the copy would add to the Mints/Libraries beside it, {Gold, Science} units an hour)
     const lift = (i, j) => { const a = plotAlso(H, i, j).also ?? []; return a.length ? Object.fromEntries(a.map(([r, m]) => [r === R.RES.Gold ? 'Gold' : 'Science', m / R.MILLI])) : null; };
-    const ctx = plotCtx(H), slim = (j, i) => ({ p: j.p, q: j.q, tile: j.tile, terrain: j.terrain, resource: j.resource, bonus: j.bonus, parts: j.parts, level: j.level, stack: j.stack, land: j.land, d: j.d, ...(lift(i, j) ? { lift: lift(i, j) } : {}) });
+    const ctx = plotCtx(H), slim = (j, i) => ({ p: j.p, q: j.q, tile: j.tile, terrain: j.terrain, resource: j.resource, bonus: j.bonus, parts: j.parts, level: j.level, stack: j.stack, contested: j.contested, cost: j.cost, land: j.land, d: j.d, ...(lift(i, j) ? { lift: lift(i, j) } : {}) });
     return { v: 1, village: ctx.village, plots: H.plots.map(x => ({ p: x.p, q: x.q, tile: x.tile, item: x.item, bonus: x.bonus, terrain: x.terrain, resource: x.resource, copies: [...x.copies] })),
       options: Object.fromEntries(PL.PLOT_ITEMS.map(i => [i, PL.plotOptions(i, ctx).map(j => slim(j, i))])) };
   }
@@ -2293,6 +2304,21 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     testPlay: {
       /** (bld-impl-1) The viewer's village's kernel fields settled to now (a copy): production, stores, queue. */
       kernel() { const t = Math.floor(settle()); if (!ME) return null; const k = structuredClone(pickKernel(ME)); R.touchHolding(k, t); return k; },
+      /**
+       * (fix-lp66b, `plots`) A test's premise: every tile `item` could stand on now is taken by another kind (one copy, done
+       * now; no cost, no production) — the village has no free tile for `item`. Returns the tiles taken.
+       */
+      plotsFill(item) {
+        if (!plots || !ME) return no('BadData');
+        const t = Math.floor(settle()), ctx = plotCtx(ME), out = [];
+        for (const j of PL.plotOptions(item, ctx)) {
+          const other = PL.PLOT_ITEMS.find(k => k !== item && PL.plotJudge(k, j, ctx).ok);
+          if (other === undefined) continue;
+          PL.plotAdd(ME.plots, other, PL.plotJudge(other, j, ctx), t);
+          out.push({ p: j.p, q: j.q, tile: j.tile, item: other });
+        }
+        return { ok: true, tiles: out, left: PL.plotOptions(item, plotCtx(ME)).length };
+      },
       /** (fix-tg11-since) Every province's land record as the world keeps it (not as a read shows it), `p,q` → a copy. */
       land() { settle(); return Object.fromEntries([...territories].map(([k, t]) => [k, structuredClone({ ...t, withdrawn: [...t.withdrawn].sort() })])); },
       join(faction, at = null) {
