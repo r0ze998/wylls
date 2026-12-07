@@ -1415,8 +1415,16 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   const done = (records = 1, extra = {}) => ({ ok: true, records, ...extra });
 
   // ------------------------------------------------------------------ buildings on tiles (`plots`, bld-impl-1)
+  /**
+   * (bug-hunt-1207 BH7-B1) The village's tier as settled at `t`: a promotion whose time has passed counts, as the
+   * program's touch would make it (rules.mjs touchHolding on a copy). `H.tier` itself moves only at an owner action:
+   * until then the rule kept the old tier's land — every Build on the town's new ring was refused NotYourLand, and a
+   * refused Build never touches the village, so only some other order (Harvest) freed it.
+   */
+  const tierAt = (H, t) => (Array.isArray(H.queue) && H.queue.some(q => q && q.kind === R.QK.TIER_UP && q.doneAt <= t)
+    ? (k => { R.touchHolding(k, t); return k.tier; })(structuredClone(pickKernel(H))) : H.tier);
   /** The rule's view of a village (fplots.mjs): its land, the viewer's claimed tiles, its plots, and what stands on a tile. */
-  function plotCtx(H) {
+  function plotCtx(H, tier = tierAt(H, Math.floor(now()))) {
     H.plots ??= [];
     const pv = provinces.get(key(H.p, H.q));
     const info = (p, q, tile) => {
@@ -1429,7 +1437,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     // (slice 2, Q-BLD-8: another nation's village builds on its own land by the same rule — its nation's claimed tiles,
     //  `npcClaims`, are its own tiles; plotLand keeps those within 3 of the village)
     const own = H === ME ? [...LAND.tiles.values()] : npcOwnTiles(H);
-    return { village: { p: H.p, q: H.q, tile: pv.sites[H.site], tier: H.tier }, own, plots: H.plots, info };
+    return { village: { p: H.p, q: H.q, tile: pv.sites[H.site], tier }, own, plots: H.plots, info };
   }
   /** (slice 2) The tiles another nation holds in and next to a village's province (the land record's owners). */
   function npcOwnTiles(H) {
@@ -1450,7 +1458,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     const add = {};
     const put = (r, m) => { if (m) add[r] = (add[r] ?? 0) + m; };
     for (let i = 0; i < n; i++) {
-      const ctx = plotCtx(H), j = PL.bestPlot(item, ctx);
+      const ctx = plotCtx(H, tierAt(H, Math.floor(t))), j = PL.bestPlot(item, ctx);
       if (!j) { PLOT_NPC_LOG.push({ nation: H.faction, item, ok: false, t: Math.floor(t) }); continue; }
       const lift = PL.plotAdjacencyLift(H.plots, item, j), res = R.BUILDINGS[item].resource;
       // (its own rate and tile bonus; the adjacency it earns and gives — lift covers its own adjacency too)
@@ -1463,8 +1471,8 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   }
   const PLOT_NPC_LOG = [];
   /** The tile one Build of `d.item` goes on: `d.tile` ({p, q, tile}: tests, headless), the page's choice just made, else the best. */
-  function plotFor(H, d) {
-    const ctx = plotCtx(H), pick = d.tile ?? (H.plotNext && H.plotNext.item === d.item ? H.plotNext : null);
+  function plotFor(H, d, tier) {
+    const ctx = plotCtx(H, tier), pick = d.tile ?? (H.plotNext && H.plotNext.item === d.item ? H.plotNext : null);
     if (pick) { const j = PL.plotJudge(d.item, pick, ctx); if (j.ok || d.tile) return j; }
     return PL.bestPlot(d.item, ctx) ?? { ok: false, code: 'NoPlot' };
   }
@@ -1508,7 +1516,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
         R.touchHolding(k, t);
         // (`plots`, buildings on tiles — bld-impl-1: the copy stands on a tile — the one named, the one the page chose
         //  just before (POST /gw/f/sample/plot), else the best — and the tile's bonus rides on its production)
-        const spot = plots && PL.isPlotItem(d.item) ? plotFor(H, d) : null;
+        const spot = plots && PL.isPlotItem(d.item) ? plotFor(H, d, k.tier) : null;
         if (spot && !spot.ok) return no('PlotRule', spot.code);
         if (spot) k.plots = H.plots;
         const o = R.buildOrder(k, d.item, H.faction);

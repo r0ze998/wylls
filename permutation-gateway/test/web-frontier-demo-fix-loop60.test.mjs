@@ -27,7 +27,8 @@ test('BREAK-1: the header and the race line are sticky in the card; the focus sc
   assert.doesNotMatch(SRC, /#demo-goal \.dg-body\{[^}]*overflow/);
   // the heights are set where the card is fitted, and the card's focus is revealed below them
   assert.match(SRC, /loop\.add\(stick\);/);
-  assert.match(SRC, /card\.addEventListener\('focusin', e => \{ if \(e\.target !== card\) revealInGoal\(card, e\.target\); \}\);/);
+  // (bug-hunt-1207 BH7-N2: the keyboard's focus only — keyFocus)
+  assert.match(SRC, /card\.addEventListener\('focusin', e => \{ if \(e\.target !== card && keyFocus\(e\.target\)\) revealInGoal\(card, e\.target\); \}\);/);
 });
 
 /** A fake card 112–334 (clientHeight 222, clientTop 1), header 68 px, race line 40 px; body rows at content y. */
