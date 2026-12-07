@@ -40,7 +40,7 @@ test('BREAK-1 / Q-LP63-1 (a): the player\'s half shows the count only (EN + JA);
   assert.doesNotMatch(en, /earlier|first/);
   assert.doesNotMatch(ja, /先に/);
   // the rivals still share a win being confirmed (they won)
-  assert.match(en, /^Race: .+ \(science 3\/3\) — its win is being confirmed · /);
+  assert.match(en, /^Race: .+ \+ .+ \(science 3\/3\) — their win is being confirmed · /);   // (fix-en-their: two nations, "their")
   assert.match(ja, /勝ちを確かめています · /);
 });
 
