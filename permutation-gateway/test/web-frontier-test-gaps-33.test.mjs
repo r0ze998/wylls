@@ -174,7 +174,7 @@ function checkLook(g, { third, lastTurn, exact, tag, seen }) {
     if (m.you?.path === 'economy' && m.you.left === null) { assert.doesNotMatch(youPart, /turn|ターン|about|約/, `${who} ${l}: ${youPart}`); seen.youEco++; }
     // a count in the model is the number in the words
     if (m.rival && m.rival.left > 0) assert.ok(new RegExp(l === 'en' ? `about ${m.rival.left} turns? to win$` : `勝利まで約${m.rival.left}ターン$`).test(rivalPart), `${who} ${l}: ${rivalPart} (count ${m.rival.left})`);
-    if (m.rival && m.rival.left === 0) assert.match(rivalPart, l === 'en' ? /its win is being confirmed$/ : /勝ちを確かめています$/, `${who} ${l}`);
+    if (m.rival && m.rival.left === 0) assert.match(rivalPart, l === 'en' ? (m.rival.with?.length ? /their win is being confirmed$/ : /its win is being confirmed$/) : /勝ちを確かめています$/, `${who} ${l}`);   // (fix-en-their: nations named together take "their")
   }
 }
 
