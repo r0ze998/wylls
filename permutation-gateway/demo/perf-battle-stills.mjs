@@ -1,7 +1,7 @@
 // Visual check for the battle-scene performance work (wyl16-perf): the same page at the same frozen moment of the
-// staged battle (`?fx=battle&fxt=<s>`), shot with the optimisations on, off (`globalThis.__wyllsPerf = {fold: false,
-// dimStill: false}`: the top pass on its own canvas, the dim painted as a gradient each frame — the code before
-// wyl16-perf) and on again. Shots of one page: the world, the camera and the clock are the same in all three; only
+// staged battle (`?fx=battle&fxt=<s>`), shot with the optimisations on, off (`globalThis.__wyllsPerf = {dimStill:
+// false}`: the dim painted as a gradient each frame, as before wyl16-perf; the blank canvases change no pixel) and on
+// again. Shots of one page: the world, the camera and the clock are the same in all three; only
 // ambient life on the wall clock (water glints, idle people) moves, and `on` against `on again` measures that floor.
 // No socket: dist/ is routed inside the browser. Chrome muted.
 //
@@ -37,7 +37,7 @@ const profile = await mkdtemp(join(tmpdir(), 'wyl16-perf-stills-'));
 const ctx = await chromium.launchPersistentContext(profile, { headless: true, args: ['--mute-audio'], viewport: { width: vw, height: vh }, deviceScaleFactor: phone ? 2 : 1, ...(phone ? { isMobile: true, hasTouch: true } : {}), locale: 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
 const flip = async (page, on, t) => {
   await page.evaluate(([on, t]) => {
-    globalThis.__wyllsPerf = on ? {} : { fold: false, dimStill: false };
+    globalThis.__wyllsPerf = on ? {} : { dimStill: false };
     globalThis.__fx?.seek?.(t);
     // (a frozen clock leaves the engine's frame signature as it was: the resize resync draws the frame again)
     globalThis.dispatchEvent(new Event('resize'));
@@ -65,13 +65,13 @@ try {
     await page.goto(`https://wyl16-perf.invalid/play/frontier/index.html?fx=${sample}&fxt=${t}&fxmotion=full&fxat=${at}&fxcam=1.5`, { waitUntil: 'load' });
     await page.waitForSelector('#frontier-map', { timeout: 30000 });
     await page.waitForTimeout(2500); await page.keyboard.press('Escape'); await page.waitForTimeout(4500);
-    const state = () => page.evaluate(() => ({ fold: !!globalThis.__wyllsMap?.topFold?.on?.(), topBlank: document.getElementById('fx-top')?.dataset.blank ?? null }));
+    const state = () => page.evaluate(() => ({ topBlank: document.getElementById('fx-top')?.dataset.blank ?? null, mapBlank: document.getElementById('frontier-map')?.dataset.blank ?? null }));
     const on1 = await flip(page, true, t), s1 = await state(), off = await flip(page, false, t), s2 = await state(), on2 = await flip(page, true, t), s3 = await state();
-    const folded = { on: s1, off: s2, onAgain: s3 };
+    const canvases = { on: s1, off: s2, onAgain: s3 };
     await page.close();
     const floor = await diff(on1, on2), d = await diff(on1, off);
     if (outDir) { await writeFile(join(outDir, `still-${view}-on-${t}.png`), on1); await writeFile(join(outDir, `still-${view}-off-${t}.png`), off); }
-    const row = { t, view, folded, floor, offVsOn: d };
+    const row = { t, view, canvases, floor, offVsOn: d };
     if (d.over16 > floor.over16 * 2 + 200) worse = true;
     rows.push(row); console.log(JSON.stringify(row));
   }
