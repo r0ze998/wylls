@@ -23,6 +23,11 @@ import { startLoadCover } from './loadcover.mjs';
 import { startMusic } from './bgmhud.mjs';
 
 if (globalThis.__wyllsDemo?.modules) Object.assign(globalThis.__wyllsDemo.modules, { 'fstate.mjs': fstate, 'map/fmap.mjs': fmap, 'fgeo.mjs': fgeo, '../map.mjs': map });
+// path-science (WYL-16 path effects): the science path's Library tile state, Contribute flight, tech / world-first /
+// path-complete moments and the card's cap badges — visual only, from the goal record (pathfx-science.mjs)
+import { startSciencePathFx } from './pathfx-science.mjs';
+import { fx as pageFx } from '../../../permutation-server/web/frontier/fx/engine.mjs';
+if (globalThis.document) startSciencePathFx({ fx: pageFx, FrontierMap: fmap.FrontierMap });
 
 // the demo's single-player goal (its card, the castle flags on the map and the result screen: goalhud.mjs) and its
 // travelers (their markers on the map, the list and the talk / trade panel: travelhud.mjs) and its background music
