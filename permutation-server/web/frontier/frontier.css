@@ -1121,7 +1121,6 @@ p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2)
 .seg-btn:hover { background: rgba(31,111,103,.1); }
 .seg-btn:active { background: rgba(31,111,103,.22); transition-duration: 70ms; }
 /* (item 25-4) the looks card on the viewer's own village screen: screens/cosmetics.mjs */
-.cos-card .seg-btn[aria-pressed="true"] { background: rgba(31,111,103,.2); font-weight: 600; }
 .cos-card .choice-row + .choice-row { margin-top: 6px; }
 .seg-btn[aria-pressed="true"] { background: linear-gradient(180deg, #2a6a60, #174a43); color: #fff8e6; font-weight: 700; }
 .feed-list { margin: var(--s2) 0 0; gap: 0; }

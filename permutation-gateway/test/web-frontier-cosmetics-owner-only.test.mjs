@@ -221,6 +221,33 @@ test('the looks card: on the viewer\'s own village screen only, every slot with 
   for (const k of ['飾り（あなたにだけ見えます）', '村の飾り', '軍勢の飾り', '名札の飾り', 'ちょうちん', '旗飾り', '羽飾り', '小旗', '金縁', '月桂']) assert.ok(EN[k], k);
 });
 
+test('the looks card: the chosen look and the others are readable — WCAG AA 4.5:1 for the button text, and no rule of the card repaints a pressed button (verify-pr556 F1: cream on pale teal, 1.38:1)', () => {
+  const css = read('permutation-server/web/frontier/frontier.css');
+  const hex = c => { const m = /^#([0-9a-f]{6})$/i.exec(c); assert.ok(m, `a plain hex colour: ${c}`); return [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16)); };
+  const lum = rgb => { const [r, g, b] = rgb.map(v => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+  const over = (top, alpha, under) => top.map((v, i) => v * alpha + under[i] * (1 - alpha));
+  const token = name => { const m = new RegExp(`${name}:\\s*(#[0-9a-f]{6})\\b`, 'i').exec(css); assert.ok(m, name); return m[1]; };
+  // the pressed button: one rule for every row of choices, its text on both ends of its own fill
+  const pressed = css.split('\n').filter(l => /^\.seg-btn\[aria-pressed="true"\]\s*\{/.test(l));
+  assert.equal(pressed.length, 1, 'one pressed rule');
+  const fill = /background:\s*linear-gradient\(180deg,\s*(#[0-9a-f]{6}),\s*(#[0-9a-f]{6})\)/i.exec(pressed[0]);
+  const ink = /[;{]\s*color:\s*(#[0-9a-f]{6})/i.exec(pressed[0]);
+  assert.ok(fill && ink, 'the pressed rule names its fill and its text colour together');
+  for (const stop of [fill[1], fill[2]]) assert.ok(contrast(hex(ink[1]), hex(stop)) >= 4.5, `pressed text on ${stop}: ${contrast(hex(ink[1]), hex(stop)).toFixed(2)}`);
+  // the card leaves the pressed button alone: a fill without its text colour is what made it unreadable
+  for (const l of css.split('\n')) if (/\.cos-card\b[^{]*\[aria-pressed/.test(l)) assert.fail(`the looks card repaints a pressed button: ${l.trim()}`);
+  assert.ok(contrast(hex(ink[1]), over([31, 111, 103], 0.2, hex(token('--card')))) < 1.5, 'what it had: cream on pale teal');
+  // the buttons not chosen: ink on the row's fill (white at .45 over the card), at rest, under the pointer and while held
+  const base = css.split('\n').find(l => /^\.seg-btn\s*\{/.test(l));
+  assert.match(base, /color:\s*var\(--ink\)/);
+  const rest = over([255, 255, 255], 0.45, hex(token('--card')));
+  const tint = sel => { const m = new RegExp(`^\\.seg-btn:${sel} \\{ background: rgba\\((\\d+),(\\d+),(\\d+),(\\.\\d+)\\)`, 'm').exec(css); assert.ok(m, sel); return over([+m[1], +m[2], +m[3]], +m[4], rest); };
+  for (const [what, bg] of [['rest', rest], ['hover', tint('hover')], ['active', tint('active')]]) assert.ok(contrast(hex(token('--ink')), bg) >= 4.5, `${what}: ${contrast(hex(token('--ink')), bg).toFixed(2)}`);
+  // the same markup in both languages: the card adds no colour of its own to any button
+  for (const lang of ['ja', 'en']) { setLang(lang); const h = String(CARD.render({ v: 1, village: 'lanterns', host: null, banner: 'gilt' })); assert.ok(!/style=/.test(h), `${lang}: no inline colour`); assert.equal((h.match(/class="seg-btn"/g) ?? []).length, 9, `${lang}: nine plain buttons`); }
+});
+
 test('the chronicle: byte for byte the same with a viewer\'s looks on as with none (it never carries a look, the viewer\'s own lines included)', () => {
   const rec = (seq, record) => ({ seq: String(seq), record });
   const LOG = [
