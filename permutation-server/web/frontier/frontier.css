@@ -100,6 +100,9 @@ main { position: fixed; inset: 0; overflow: hidden; }
   background: radial-gradient(ellipse 78% 74% at 50% 52%, rgba(6,14,13,0) 58%, rgba(6,14,13,.26)), linear-gradient(to top, rgba(6,14,13,.2), rgba(6,14,13,0) 13%); }
 /* (the waiting picture of UX-DESIGN 12.3 is painted on the ground canvas itself since wave 4: the map makes no second stage for it) */
 #frontier-map { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; background: transparent; }
+/* (a set piece has the stage: the upright words' canvas is wiped and nothing is drawn on it. Opacity 0 takes the empty layer
+   out of what the compositor draws every frame — it still takes the pointer and the focus ring is not shown then (wyl16-perf)) */
+#frontier-map[data-blank]:not(:focus-visible) { opacity: 0; }
 #frontier-map:focus-visible { outline: 3px solid var(--brass-hi); outline-offset: -3px; }
 /* The screen edge while composing a march close to the turn's end (above the canvas, under the HUD). */
 main::after { content: ""; position: absolute; inset: 0; z-index: 6; pointer-events: none; }
