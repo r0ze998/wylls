@@ -408,6 +408,26 @@ class Refusals(unittest.TestCase):
         self.assertIn('--unexplored-marker', err)
         self.assertIn('--unexplored-marker', run('--help')[1])
 
+    def test_great_work_is_a_test_flag_off_by_default_and_needs_coexist(self):
+        # (paths-local-economy, item 21 economy, owner r0ze 2026-12-05 08:55 Q-I21-4 (a): the local great work, judged by the
+        #  world goals judge, only with --great-work AND --coexist (the only local lane with storehouses and caravans);
+        #  without it the launcher's arguments are exactly as before)
+        norm = lambda t: re.sub(r'\d{6}(?=\D|$)', 'T', t)   # (the run's time in its data directory)
+        plain = norm(plan('--coexist')['launcher'])
+        self.assertNotIn('--great-work', plain)
+        on = norm(plan('--coexist', '--great-work')['launcher'])
+        self.assertIn('--world-goals flag-keeps-v2 --great-work local-v1', on)
+        self.assertEqual(on.replace(' --great-work local-v1', ''), plain)
+        cost = norm(plan('--coexist', '--great-work', '--great-work-cost', '30,20,10')['launcher'])
+        self.assertIn('--great-work local-v1 --great-work-cost 30,20,10', cost)
+        self.assertEqual(plan('--coexist', '--great-work')['ports'], plan('--coexist')['ports'])   # (no port more)
+        for bad in [('--great-work',), ('--coexist', '--great-work', '--no-world-goals'), ('--coexist', '--great-work-cost', '1,1,1'),
+                    ('--coexist', '--great-work', '--great-work-cost', '0,1,1'), ('--coexist', '--great-work', '--great-work-cost', '5001,1,1'), ('--coexist', '--great-work', '--great-work-cost', '1,1')]:
+            code, out, err = run('--print-plan', *bad)
+            self.assertEqual((code, out), (2, ''), bad)
+            self.assertIn('--great-work', err)
+        self.assertIn('--great-work', run('--help')[1])
+
     def test_external_residents_are_opt_in_with_a_read_only_mcp(self):
         # (playable-2-3-4-13: ⑬ / ⑤B external AI residents and ③ read-only MCP, both already in the launcher and ③,
         #  exposed by one play-local flag; nothing of them without it)

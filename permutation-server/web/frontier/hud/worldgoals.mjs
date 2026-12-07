@@ -416,6 +416,56 @@ export function mapMarker(FS, b) {
   return m?.posted ? { p: m.p, q: m.q, tile: m.tile, holder: m.founded ? m.founded.nations[0] ?? null : m.holder, held: m.founded ? m.hold : m.held, hold: m.hold } : null;
 }
 
+// ------------------------------------------------------------------ the great work (paths-local-economy)
+// (item ㉑ economy, owner r0ze 2026-12-05 08:55 Q-I21-4 (a): a local world started with the launcher's TEST flags
+//  `--great-work` and `--coexist` — its judge's answer carries `greatWork`, permutation-gateway src/frontier/
+//  local-play-great-work.mjs greatWorkAnswerOf — shows each nation's great-work SITE, the viewer's own storehouse there
+//  and every nation's share, as the walletless demo's card does (permutation-gateway/demo/src/goalhud.mjs, the great-work
+//  section: material bars, "rival works", the 75 % / 90 % warnings). Without the flag the answer has no `greatWork` key:
+//  nothing below draws anything and the card is main's, byte for byte.)
+const goodStock = a => Array.isArray(a) && a.length === 3 && a.every(x => int(x) && x >= 0);
+const goodSite = x => x && nation(x.nation) && int(x.p) && int(x.q) && int(x.tile) && x.tile >= 0 && x.tile <= 60 && goodStock(x.stock) && typeof x.share === 'number' && x.share >= 0 && x.share <= 1;
+/** The answer's great-work part when well formed: `{cost, sites: [{nation, p, q, tile, built, counted, holder, stock, share}], completed, recent}`; else null. */
+export function greatWorkOf(g) {
+  const w = g?.greatWork;
+  if (!w || typeof w !== 'object' || !goodStock(w.cost) || w.cost.some(x => x <= 0) || !Array.isArray(w.sites)) return null;
+  const sites = w.sites.filter(goodSite).map(x => ({ nation: x.nation, p: x.p, q: x.q, tile: x.tile, built: x.built === true, counted: x.counted === true, holder: nation(x.holder) ? x.holder : null, stock: [...x.stock], share: x.share }));
+  const completed = w.completed && int(w.completed.bell) && Array.isArray(w.completed.nations) && w.completed.nations.every(nation) ? { bell: w.completed.bell, nations: [...w.completed.nations] } : null;
+  const recent = (Array.isArray(w.recent) ? w.recent : []).filter(y => y && int(y.bell) && nation(y.nation) && ['built', 'seized', 'lost'].includes(y.kind));
+  return { cost: [...w.cost], sites, completed, recent };
+}
+const pct = x => `${Math.floor(x * 100)}%`;
+
+/** The great work's part of the card (HTML; '' without `greatWork` in the answer). */
+export function greatWorkMarkup(FS, g) {
+  const w = greatWorkOf(g);
+  if (!w) return '';
+  const me = nation(FS?.citizen?.faction) ? FS.citizen.faction : null;
+  const head = html`<h4 class="goal-work-title">${L`経済：大建造物を完成させる`}</h4>`;
+  const rule = html`<p class="goal-rule">${L`国ごとに大建造物の敷地が 1 つあります。敷地のタイルに貯蔵庫を建て、木${fmtNum(w.cost[0])}・石${fmtNum(w.cost[1])}・金${fmtNum(w.cost[2])}を隊商で運び込みましょう。最初に貯蔵庫へ揃えた国が達成します。隊商はライバルの軍勢に奪われることがあり、敷地の貯蔵庫も軍勢に奪われます`}</p>`;
+  if (!w.sites.length) return html`<div class="goal-work" data-work="unposted">${head}${rule}<p class="muted small">${L`大建造物の敷地はまだありません。国の最初の村ができると、その国の敷地が決まります`}</p></div>`;
+  const mine = me === null ? null : w.sites.find(x => x.nation === me) ?? null;
+  let own = '';
+  if (mine) {
+    const place = html`${L`あなたの国の敷地：`}<button type="button" class="link" data-act="goto" data-p="${mine.p}" data-q="${mine.q}">${L`州 ${mine.p},${mine.q}`}</button> · <small class="muted">${L`タイル ${fmtNum(mine.tile)}`}</small>`;
+    const has = i => fmtNum(Math.min(mine.stock[i], w.cost[i])), need = i => fmtNum(w.cost[i]);
+    const bars = html`<ul class="goal-work-stock"><li data-work-res="0">${L`木 ${has(0)} / ${need(0)}`}</li><li data-work-res="1">${L`石 ${has(1)} / ${need(1)}`}</li><li data-work-res="2">${L`金 ${has(2)} / ${need(2)}`}</li></ul>`;
+    const status = !mine.built ? html`<p class="muted small" data-work-own="none">${L`敷地にまだ貯蔵庫がありません。そのタイルを選んで「貯蔵庫を建てる」を押し、村から隊商で運び込みましょう`}</p>`
+      : !mine.counted ? html`<p class="warn" data-work-own="seized" data-work-holder="${mine.holder ?? ''}">${mine.holder !== null ? L`敷地の貯蔵庫を${factionName(mine.holder)}に奪われました。取り返すまで大建造物に数えません` : L`敷地の貯蔵庫が数えられていません`}</p>`
+      : html`<p class="goal-mine" data-work-own="built" data-work-share="${mine.share}"><b>${L`あなたの国の大建造物：${pct(mine.share)}`}</b></p>${bars}`;
+    own = html`<div class="goal-work-own" data-work-at="${mine.p},${mine.q},${mine.tile}"><p>${place}</p>${status}</div>`;
+  }
+  let done = '';
+  if (w.completed) {
+    const yes = me !== null && w.completed.nations.includes(me);
+    done = html`<p class="${yes ? 'goal-mine' : 'muted'}" data-work-completed="${w.completed.nations.join('+')}">${yes ? L`あなたの国が、世界で最初に大建造物を完成させました（ターン ${fmtNum(w.completed.bell)}）` : L`${w.completed.nations.map(n => factionName(n)).join(L`、`)}が先に大建造物を完成させました（ターン ${fmtNum(w.completed.bell)}）`}</p>`;
+  }
+  const rivals = w.sites.filter(x => x.nation !== me);
+  const rows = rivals.length ? html`<ul class="goal-work-rivals">${rivals.map(x => html`<li data-work-nation="${x.nation}" data-work-share="${x.share}" class="${!w.completed && x.counted && x.share >= 0.75 ? 'warn' : ''}">${L`${factionName(x.nation)}：${x.built ? (x.counted ? pct(x.share) : L`貯蔵庫を奪われた`) : L`貯蔵庫なし`}`} · <button type="button" class="link" data-act="goto" data-p="${x.p}" data-q="${x.q}">${L`州 ${x.p},${x.q}`}</button></li>`)}</ul>` : '';
+  const recent = w.recent.slice(-3).map(y => html`<li>${y.kind === 'built' ? L`ターン ${fmtNum(y.bell)}：${factionName(y.nation)}が敷地に貯蔵庫を建てました。` : L`ターン ${fmtNum(y.bell)}：${factionName(y.nation)}の敷地の貯蔵庫が失われました。`}</li>`);
+  return html`<div class="goal-work" data-work="posted">${head}${rule}${done}${own}${rows}${recent.length ? html`<ul class="muted small goal-work-recent">${recent}</ul>` : ''}<p class="muted small">${L`達成は記録だけで、お金もチェーンも動きません。貯蔵庫の中身は使われずに残ります`}</p></div>`;
+}
+
 /** The card for a read `b` (probeGoals' answer, or null before the first read): '' when there is nothing to show. */
 export function render(FS, b) {
   // (pt-world-goals-devnet: a devnet page shows the goals as planned until a good answer of its own world comes)
@@ -449,7 +499,9 @@ export function render(FS, b) {
   const research = renderResearch(FS, g);
   // (recs1m3-display: the unexplored marker's part, '' unless the answer carries `marker` — the launcher's --unexplored-marker)
   const marker = markerMarkup(FS, g);
-  return html`<section class="vcard world-goals" aria-labelledby="world-goals-title" data-round="${fk?.round ?? 0}">${head}${goals}${body}${ach}${research}${marker}
+  // (paths-local-economy: the great work's part, '' unless the answer carries `greatWork` — the launcher's --great-work)
+  const work = greatWorkMarkup(FS, g);
+  return html`<section class="vcard world-goals" aria-labelledby="world-goals-title" data-round="${fk?.round ?? 0}">${head}${goals}${body}${ach}${research}${marker}${work}
     <p class="muted small">${L`世界の目標の賞金は、まだ払われません（出ている金額は試算です）。お金もチェーンも動きません`}</p></section>`;
 }
 
