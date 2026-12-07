@@ -25,7 +25,11 @@
 //!   therefore also reads, once, the bells behind the [`SCAN_BELLS`] it
 //!   posts, as far back as [`keep_bells`] keeps them. Read only: a bell
 //!   back there with no anchor is archived or was never posted, and is
-//!   not posted now.
+//!   not posted by the scan.
+//! - **Backfill** (keeper-skip-fix): an ended bell behind the window whose
+//!   anchor a province needs ([`BeaconDuty::wanted`], from the play duty)
+//!   and that is neither posted nor archived is posted late, with the
+//!   holes of the next [`BACKFILL_AHEAD`] bells of its region.
 //!
 //! Every rule time comes from the chain's Clock (the `now` of the tick).
 //! No anchor is planned for a bell at or after the season's `end_bell`
