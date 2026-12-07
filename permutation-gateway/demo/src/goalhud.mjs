@@ -29,6 +29,7 @@ import { NATION_PATHS } from '../../screens/demowin.mjs';
 import { answerOf } from '../../../permutation-server/web/frontier/hud/outlook.mjs';
 import { plotsOn } from '../../../permutation-server/web/frontier/hud/plots.mjs';
 import { pathEvents } from './pathchron.mjs';
+import { bridgeHref } from '../../../permutation-server/web/frontier/realworld.mjs';
 
 const KEYS = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
 const nationName = n => (Number.isInteger(n) && n >= 0 && n < 6 ? CIV_NAMES[KEYS[n]] : '—');
@@ -122,6 +123,9 @@ export const TEXT = {
       : `The game is over: ${who} won. ${TEXT.en.stopped} Orders still go through, but they no longer change the result.`),
     stopped: 'The rival nations have stopped, and every count stands as it was at the result.',
     lookNote: 'Keep looking: the rival nations stay stopped as they are now.',
+    // (item 25-2: the bridge into the real world — plain words only: frontier/realworld.mjs)
+    realLine: 'The same six nations, shared with other rulers, in a world that never ends.',
+    realGo: 'Join the real world',
     // (owner r0ze 2026-11-30 Q-LP38-3 (a): a rival's win is being judged — the rival line said "wins in 0 turns")
     rivalConfirming: (n, need) => `Rival ${n} has held ${need} — the result comes in a few turns.`,
     // (owner r0ze 2026-11-30 Q-LP37-2 (c): the defenders on a castle the player holds, as the page last read them)
@@ -449,6 +453,8 @@ export const TEXT = {
       : `ゲームは終わりました：${who}の勝ちです。${TEXT.ja.stopped}命令はまだ通りますが、結果は変わりません。`),
     stopped: 'ライバルの国々は止まり、数はすべて結果が出たときのままです。',
     lookNote: '「このまま見る」：ライバルの国々は、いまのまま止まっています。',
+    realLine: '同じ六つの国を、ほかの領主たちと分け合う、終わらない世界があります。',
+    realGo: '本物の世界に参加する',
     rivalConfirming: (n, need) => `ライバル ${n}が${need}つ守り切りました。数ターンで結果が出ます。`,
     guard: n => `守り手 ${num(n)}`,
     warnNear: (n, k, need) => `警告：${n}が、勝利に必要な旗の城${need}つのうち${k}つを持っています。取り返さないと、まもなく勝利へ向かいます。`,
@@ -2069,6 +2075,10 @@ const CSS = `
 #demo-result .dr-what{flex:1;min-width:0}
 #demo-result .dr-note{margin:10px 0 0;font-size:var(--t2);opacity:.85}
 #demo-result .dr-acts{display:flex;gap:10px;justify-content:center;margin-top:14px;flex-wrap:wrap}
+#demo-result .dr-real{margin:14px 0 0;padding:10px 0 0;border-top:1px solid rgba(29,42,38,.2)}
+#demo-result .dr-real p{margin:0 0 8px;font-size:13.5px;line-height:1.4;color:#1f4d44}
+#demo-result button.dr-real-go{border:2px solid #1f4d44;color:#1f4d44;background:#fffaf0}
+#demo-result button.dr-real-go:hover,#demo-result button.dr-real-go:focus-visible{background:#1f4d44;color:#fffaf0}
 #demo-result button{border-radius:8px;padding:9px 16px;font:inherit;font-weight:700;cursor:pointer;border:1px solid #1d2a26;background:#fff}
 #demo-result button.primary{background:#1f4d44;color:#fff;border-color:#1f4d44}
 body[data-doc="wide"] #demo-goal{visibility:hidden}
@@ -2627,6 +2637,33 @@ export function revealInGoal(card, el) {
   return revealInCard(card, el, 8, stuckOf(card).stuck);
 }
 /**
+ * (item 25-2, r0ze 2026-12-07 Q1 b / Q2 a) The result screen's way into the real world: its address with the guest's
+ * language and nation (frontier/realworld.mjs bridgeHref — nothing of the demo's key or save), or null when the demo was
+ * built without a real world's address (`--live-url`) or the page is not the demo.
+ */
+export function realHref(FS, nation = null) {
+  const demo = FS?.sample?.demo;
+  if (!demo || typeof demo !== 'object') return null;
+  const n = Number.isInteger(nation) ? nation : FS?.citizen?.faction ?? FS?.joinDraft?.faction ?? null;
+  return bridgeHref(demo.live, { nation: Number.isInteger(n) ? n : null, lang: lang() });
+}
+/**
+ * The result screen's real-world line and its button (empty without an address). A button, not a link: the screen's Tab
+ * ring and its focus fence go round its buttons (resultKeys); the press opens the address in this tab (realGo).
+ */
+export function realWorldHtml(href, t = T()) {
+  return href ? `<div class="dr-real" data-real-world="result"><p>${esc(t.realLine)}</p><button type="button" class="dr-real-go" data-dr="real" data-real-href="${esc(href)}">${esc(t.realGo)}</button></div>` : '';
+}
+/** (item 25-2) A press on the result screen's "Join the real world": the bridge address, in this tab. → whether it went. */
+export function realGo(e, loc = globalThis.location) {
+  const b = e?.target?.closest?.('#demo-result [data-real-href]');
+  const href = b?.getAttribute?.('data-real-href') ?? '';
+  if (!b || !/^https:\/\//.test(href)) return false;
+  e.preventDefault?.();
+  loc.assign(href);
+  return true;
+}
+/**
  * (recs-a11y, owner Q-LP56-1 (b), loop-play56 nit-2) The result screen closed ("Keep looking", or Escape, which presses it):
  * the focus goes to the goal card's own result button — "You won — Play again" / 「勝利 — もう一度遊ぶ」, the card the player
  * was just reading about, whose name says the result — not to <body> (5/5 keyboard games: the next Tab started again from
@@ -2826,6 +2863,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     if (b.dataset.dgAct === 'eco') sendCaravan();
   });
   const rkeys = resultKeys(doc);
+  doc.addEventListener('click', e => { realGo(e); });
   doc.addEventListener('click', e => {
     const b = e.target.closest?.('[data-dr]');
     if (!b) return;
@@ -2881,7 +2919,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
       box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-labelledby', 'demo-result-title'); box.dataset.result = m.result.state;
       const rw = resultWords(m, t); box.dataset.path = rw.paths.join('+');
       box.innerHTML = `<div class="dr-card">${flagSvg(won ? m.player : m.result.nations[0])}<h2 id="demo-result-title">${esc(won ? t.won : t.lost)}</h2><p class="dr-path" data-dr-path="${esc(rw.paths.join('+'))}">${esc(rw.line)}</p><p>${esc(m.result.paths ? rw.text : won ? t.wonText(m.need, m.hold) : t.lostText(who, m.need, m.hold))}</p>
-        <p data-dr-time="${turns}">${esc(t.time(e.real, e.turns, e.clock))}</p>${standingsHtml(standingsModel(g), t)}<p class="dr-note" data-dr-note="1">${esc(t.lookNote)}</p><div class="dr-acts"><button type="button" class="primary" data-demo-reset="now">${esc(t.again)}</button><button type="button" data-dr="look">${esc(t.look)}</button></div></div>`;
+        <p data-dr-time="${turns}">${esc(t.time(e.real, e.turns, e.clock))}</p>${standingsHtml(standingsModel(g), t)}<p class="dr-note" data-dr-note="1">${esc(t.lookNote)}</p><div class="dr-acts"><button type="button" class="primary" data-demo-reset="now">${esc(t.again)}</button><button type="button" data-dr="look">${esc(t.look)}</button></div>${realWorldHtml(realHref(FS, m.player), t)}</div>`;
       doc.body.appendChild(box);
       // (a11y-audit A11Y-6: the modal result takes the focus — on "Keep looking", the action that loses nothing: "Play again"
       //  starts a new world, and the APG modal dialog pattern puts the first focus on the least destructive action —
