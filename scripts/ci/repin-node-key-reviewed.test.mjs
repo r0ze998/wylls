@@ -866,3 +866,117 @@ test('test-gaps-44: --base names a commit that does not resolve, git show says "
     untouched(r, before, 'unresolvable --base');
   } finally { r.rm(); g.rm(); }
 });
+
+// ---- fix-repin-r4 (2026-12-07, merge-queue-60 Q-MQ60-1, option (a)): the #546 shape — main adds the FIRST review of a
+// test the PR never had an entry for (it was a conservative exclusion through src/), while the PR edits a src file that
+// test reads. R4 fires (main's review read main's bytes). It is re-pinned (R4a note) only when the merged closure gained
+// no key-API name / child process / worker / computed import, has no file and no import edge main's review did not list,
+// and keeps main's targets=; each negative case stays NEEDS REVIEW. ----
+const LIB0 = "import './keys.mjs';\nexport const add = (a, b) => a + b;\n";
+const NOTE_R4A = /^\[\d{4}-\d{2}-\d{2} re-pin on merge of origin\/main [0-9a-f]{9}; merged-tree closure; R4a: PR bytes inside main's reviewed closure, no new file\/import edge\/key name\] /;
+/** base: a (through src/, unreviewed) + b reviewed; the PR edits src (`prFiles`) and touches no review line; main adds
+ * the first review of a (with `targets`); the PR merges main. Returns the tool's result on the merge commit. */
+function r546(r, { aBody = body('a'), baseFiles = {}, prFiles, targets = [] }) {
+  r.write({ 'pkg/src/lib.mjs': LIB0, [t('a')]: aBody, [t('b')]: body('b'), ...baseFiles });
+  r.reviewed(r.entry(t('b'), 'base review of b'));
+  r.relist(); r.commit('base: a is a conservative exclusion through src/');
+  assert.ok(lines(r.read(LIST)).includes(t('a')), 'fixture: a listed through src/ in the base');
+  r.git('checkout', '-q', '-b', 'pr');
+  r.write(prFiles); r.reviewed(r.entry(t('b'), 'base review of b')); // b: the PR's own re-pin of its reviewed test
+  r.relist(); r.commit('pr: src edit, b re-pinned, no review line for a (it has none)');
+  r.git('checkout', '-q', 'main');
+  r.write({ 'pkg/test/c.test.mjs': body('c') });
+  r.reviewed(r.entry(t('b'), 'base review of b'), `${t('a')}  closure=${r.digest(t('a'), ...targets)}${targets.length ? `  targets=${targets.join(',')}` : ''}  # [#546-like call-path review] a adds only`);
+  r.relist(); r.commit('main: first review of a');
+  r.git('checkout', '-q', 'pr');
+  const m = r.gitTry('merge', '--no-ff', '-q', '-m', 'merge main', 'main');
+  if (m.status !== 0) { // only the two files the tool writes may conflict: it runs inside the unfinished merge
+    const unmerged = r.git('diff', '--name-only', '--diff-filter=U').split('\n').filter(Boolean);
+    assert.ok(unmerged.every(f => f === RV || f === LIST), `fixture: unexpected conflicts ${unmerged.join(', ')}`);
+  }
+  return r.node('repin-node-key-reviewed.mjs');
+}
+
+test('R4a positive: the PR changes lib.mjs bytes only (no import, no key name), main first-reviewed a → re-pinned with the R4a note (exit 0)', () => {
+  const r = repo();
+  try {
+    const res = r546(r, { prFiles: { 'pkg/src/lib.mjs': "import './keys.mjs';\n// pr: a comment\nexport const add = (a, b) => b + a;\nexport const sub = (a, b) => a - b;\n" } });
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    finish(r, res);
+    const e = entryOf(r.read(RV), t('a'));
+    assert.ok(e.includes(`closure=${r.digest(t('a'))}`), 'pinned to the merged closure');
+    assert.match(reasonOf(e), NOTE_R4A);
+    assert.ok(reasonOf(e).endsWith('[#546-like call-path review] a adds only'), "main's reason kept after the note");
+    assert.match(res.stdout, /of which R4a auto re-pins[^\n]*\(1\):\n  pkg\/test\/a\.test\.mjs  \(PR-changed, inside main's reviewed closure: pkg\/src\/lib\.mjs\)/);
+    assert.ok(!lines(r.read(LIST)).includes(t('a')), 'a is runnable on the merged tree');
+  } finally { r.rm(); }
+});
+
+test('R4a positive with targets=: same targets as main\'s review, PR edits the target file\'s bytes only → re-pinned (exit 0)', () => {
+  const r = repo();
+  try {
+    const res = r546(r, { baseFiles: { 'pkg/src/data.mjs': 'export const d = 1;\n' }, targets: ['pkg/src/data.mjs'],
+      prFiles: { 'pkg/src/data.mjs': 'export const d = 2; // pr\n' }, aBody: body('a') });
+    // data.mjs is in a's closure only through targets=: the PR's own closure of a (PR has no entry → main's targets=) reads it
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    finish(r, res);
+    const e = entryOf(r.read(RV), t('a'));
+    assert.ok(e.includes(`closure=${r.digest(t('a'), 'pkg/src/data.mjs')}  targets=pkg/src/data.mjs`));
+    assert.match(reasonOf(e), NOTE_R4A);
+  } finally { r.rm(); }
+});
+
+test('R4a negatives: a new import edge (to a new file, between two reviewed files, to a package), a key-API name or a child process gained, a target gone → NEEDS REVIEW (exit 2)', () => {
+  const UTIL = 'export const u = 1;\n';
+  const cases = [
+    ['new file in the closure (lib imports util.mjs main never listed)', { baseFiles: { 'pkg/src/util.mjs': UTIL },
+      prFiles: { 'pkg/src/lib.mjs': `import './util.mjs';\n${LIB0}` } }, "files main's review did not list: pkg/src/util\\.mjs"],
+    ['new edge between two files main listed (a reads lib and util; the PR makes lib import util)', { baseFiles: { 'pkg/src/util.mjs': UTIL },
+      aBody: `import '../src/util.mjs';\n${body('a')}`, prFiles: { 'pkg/src/lib.mjs': `import './util.mjs';\n${LIB0}` } },
+      "import edges main's review did not have: pkg/src/lib\\.mjs -> pkg/src/util\\.mjs"],
+    ['new package import (node:fs)', { prFiles: { 'pkg/src/lib.mjs': `import { readFileSync } from 'node:fs';\n${LIB0}` } },
+      "import edges main's review did not have: pkg/src/lib\\.mjs -> module:node:fs"],
+  ];
+  for (const [name, opts, why] of cases) {
+    const r = repo();
+    try {
+      const res = r546(r, opts);
+      assert.equal(res.status, 2, `${name}: ${res.stdout}${res.stderr}`);
+      assert.match(res.stdout, NR(t('a'), `closure on the merged tree: the PR changed pkg/src/lib\\.mjs, which its own version of this test reads, but has no valid entry for it \\(no R4 auto re-pin: [^\\n]*${why}`), name);
+      assert.ok(!entryOf(r.read(RV), t('a')).includes(`closure=${r.digest(t('a'))}`), `${name}: a is not re-pinned`);
+      assert.doesNotMatch(res.stdout, /of which R4a/, name);
+    } finally { r.rm(); }
+  }
+  for (const [name, lib, why] of [
+    ['a key-API name gained in lib.mjs', `${LIB0}// ${'secret' + 'Key'} mentioned\n`, 'key-API names gained in pkg/src/lib\\.mjs \\(0→1\\)'],
+    ['a child process gained in lib.mjs', `import { spawnSync } from '${SPAWN}';\n${LIB0}`, 'child process / worker / computed import gained in pkg/src/lib\\.mjs \\(0→1\\)'],
+  ]) {
+    const r = repo();
+    try {
+      const res = r546(r, { prFiles: { 'pkg/src/lib.mjs': lib } });
+      assert.equal(res.status, 2, `${name}: ${res.stdout}${res.stderr}`);
+      assert.match(res.stdout, NR(t('a'), `closure on the merged tree: ${why}`), name);
+      assert.doesNotMatch(res.stdout, /of which R4a/, name);
+    } finally { r.rm(); }
+  }
+  {
+    const r = repo();
+    try {
+      const res = r546(r, { baseFiles: { 'pkg/src/data.mjs': 'export const d = 1;\n' }, targets: ['pkg/src/data.mjs'],
+        prFiles: { 'pkg/src/data.mjs': null, 'pkg/src/lib.mjs': `${LIB0}// pr\n` } });
+      assert.equal(res.status, 2, res.stdout + res.stderr);
+      assert.match(res.stdout, /NEEDS REVIEW[^\n]*\n(?:  [^\n]*\n)*  pkg\/test\/a\.test\.mjs  \(targets gone: pkg\/src\/data\.mjs/);
+      assert.doesNotMatch(res.stdout, /of which R4a/);
+    } finally { r.rm(); }
+  }
+});
+
+test('R4a does not loosen R4 for a PR that rewrote the test itself to import the key file directly (new edge) → NEEDS REVIEW', () => {
+  const r = repo();
+  try {
+    baseWithPr(r, () => r.write({ [t('a')]: MINTS }), false);
+    const res = mainRepinsThenMerge(r);
+    assert.equal(res.status, 2, res.stdout + res.stderr);
+    assert.match(res.stdout, NR(t('a'), "closure on the merged tree: the PR changed pkg/test/a\\.test\\.mjs, which its own version of this test reads, but has no valid entry for it \\(no R4 auto re-pin: [^\\n]*import edges main's review did not have: pkg/test/a\\.test\\.mjs -> pkg/src/keys\\.mjs"));
+  } finally { r.rm(); }
+});

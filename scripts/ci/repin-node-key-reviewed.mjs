@@ -26,7 +26,17 @@
 //      Also NEEDS REVIEW: a closure file whose merged bytes differ from main's tree (it carries the PR's change: the test
 //      body itself, a src file) and that the PR's own version of the test reads, while the PR has no valid entry for the
 //      test (its own CI rejects it or never cleared it) — main's review read main's bytes and vouches for nothing the PR
-//      wrote (verify-repin2 R4). A change one side made that only the other side's change brings into a test (main's new
+//      wrote (verify-repin2 R4) — UNLESS all of these hold on the merged tree (R4a, fix-repin-r4 2026-12-07, merge-queue-60
+//      Q-MQ60-1 option (a)): (1) the count gate above passes against main's review; (2) every merged closure file is one
+//      main's reviewed closure already listed, and every import edge (`--closure-report` imports: relative and package
+//      specifiers) is one main's reviewed closure already had; (3) the entry's targets= are main's reviewed targets= and
+//      all exist. Then it is re-pinned with the note `[… merged-tree closure; R4a: PR bytes inside main's reviewed
+//      closure, no new file/import edge/key name]` and listed under `of which R4a auto re-pins`; any failed condition is
+//      named in the NEEDS REVIEW line `(no R4 auto re-pin: …)`. This loosens nothing about key use: the key gate is
+//      static (a key-API name or unfollowed code in the closure), R4a demands those counts do not grow AND the file/edge
+//      set is main's reviewed one, so no new path to a key-API file can appear; a new call into a file the closure
+//      already had is the A1 case main's own changes always had (listed, caught at run time by no-keys-guard.mjs).
+//      A change one side made that only the other side's change brings into a test (main's new
 //      test or import reaching a src file the PR changed, and the reverse) is reviewed by neither: count gate + list.
 //      Otherwise closure= comes from `scan-node-key-tests.mjs --digest <path> [targets]` on the merged tree, with the
 //      note `[YYYY-MM-DD re-pin on merge of origin/main <sha>; merged-tree closure]` in front of its reason, and the
@@ -151,7 +161,7 @@ const baseRows = baseRef ? parse(show(baseRef, REVIEWED)) : [];
 const workText = existsSync(join(root, REVIEWED)) ? readFileSync(join(root, REVIEWED), 'utf8') : '';
 const M = byKey(mainRows), P = byKey(prRows), B = byKey(baseRows);
 
-const sum = { added: [], fromPr: [], prefixed: [], removedByPr: [], repinned: [], dropped: [], refused: [], needsReview: [], warnings: [] };
+const sum = { added: [], fromPr: [], prefixed: [], removedByPr: [], repinned: [], r4a: [], dropped: [], refused: [], needsReview: [], warnings: [] };
 
 // 1–2: main's lines, three-way merged with the PR's per key.
 const merged = [];
@@ -250,6 +260,8 @@ const scan = args => run(process.execPath, [scanner, ...args]);
 // 4: stale entries, as the scanner reports them, re-pinned with --digest
 const shortSha = mainSha.slice(0, 9);
 const note = `[${new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' })} re-pin on merge of origin/main ${shortSha}; merged-tree closure]`;
+// fix-repin-r4: the R4a auto re-pin's own dated note (same bracket, one more clause), so a reader can grep exactly those
+const noteR4 = `${note.slice(0, -1)}; R4a: PR bytes inside main's reviewed closure, no new file/import edge/key name]`;
 const first = scan(['--check']);
 const stale = new Set([...first.stderr.matchAll(/stale review \(what it read changed; review again\): (\S+)/g)].map(m => m[1]));
 for (const m of first.stderr.matchAll(/target not found \(([^)]*)\): (\S+)/g)) sum.needsReview.push(`${m[2]}  (targets gone: ${m[1]})`);
@@ -313,9 +325,33 @@ for (const r of rows) {
     if (!was.some(w => w?.sha256 === f.sha256)) changed.push(`${f.file}${was.some(Boolean) ? '' : ' (new)'}${neither ? ' (hand-merged)' : ''}`);
     if (neither) hm.push(f.file);
   }
+  // fix-repin-r4 (R4a): an R4 case is re-pinned (dated note naming it) ONLY when, on the merged tree, (1) the count gate
+  // passed (no key-API name / child process / worker / computed import gained over main's review), (2) every merged
+  // closure file is one main's review already listed and every import edge (relative or package) is one main's
+  // reviewed closure already had — the PR changed bytes inside the reviewed file set and wired nothing new — and (3) the
+  // entry's targets= are main's reviewed targets= and all exist. Anything else stays NEEDS REVIEW, the reason named.
+  let r4a = null;
+  const r4Why = [];
+  if (unreviewedPr.length && sides.length && !gainedKey.length && !gainedUnf.length) {
+    const mainAt = by.findIndex(([side]) => side === 'main');
+    const mainFiles = mainAt >= 0 ? sides[mainAt] : null;
+    if (!mainFiles) r4Why.push("main has no valid review of it");
+    else {
+      const mainEdges = new Set([...mainFiles.values()].flatMap(f => (f.imports ?? []).map(i => `${f.file} -> ${i}`)));
+      const mergedFiles = rMerged[spec(r.path, r.entry.targets)] ?? [];
+      const newFiles = mergedFiles.filter(f => !mainFiles.has(f.file)).map(f => f.file);
+      const newEdges = mergedFiles.flatMap(f => (f.imports ?? []).map(i => `${f.file} -> ${i}`)).filter(e => !mainEdges.has(e));
+      if (mergedFiles.some(f => !Array.isArray(f.imports)) || [...mainFiles.values()].some(f => !Array.isArray(f.imports))) r4Why.push('the scanner reported no import edges (old scan-node-key-tests.mjs)');
+      if (newFiles.length) r4Why.push(`files main's review did not list: ${newFiles.join(', ')}`);
+      if (newEdges.length) r4Why.push(`import edges main's review did not have: ${newEdges.join(', ')}`);
+      const mainTargets = by[mainAt][1].targets;
+      if (mainTargets.join(',') !== r.entry.targets.join(',')) r4Why.push(`targets= ${r.entry.targets.join(',') || '(none)'} differ from main's reviewed ${mainTargets.join(',') || '(none)'}`);
+      if (!r4Why.length) { r4a = [...unreviewedPr]; unreviewedPr.length = 0; }
+    }
+  }
   if (!sides.length || gainedKey.length || gainedUnf.length || unreviewedPr.length) {
     const what = [gainedKey.length && `key-API names gained in ${gainedKey.join(', ')}`, gainedUnf.length && `child process / worker / computed import gained in ${gainedUnf.join(', ')}`,
-      unreviewedPr.length && `the PR changed ${unreviewedPr.join(', ')}, which its own version of this test reads, but has no valid entry for it`,
+      unreviewedPr.length && `the PR changed ${unreviewedPr.join(', ')}, which its own version of this test reads, but has no valid entry for it${r4Why.length ? ` (no R4 auto re-pin: ${r4Why.join('; ')})` : ''}`,
       !sides.length && 'no side has a valid review of it'].filter(Boolean);
     sum.needsReview.push(`${r.path}  (closure on the merged tree: ${what.join('; ')}; review the call path again and pin it by hand)`);
     continue;
@@ -324,10 +360,13 @@ for (const r of rows) {
   const d = scan(['--digest', r.path, ...r.entry.targets]);
   const m = /^closure=([0-9a-f]{64})/.exec(d.stdout);
   if (d.status !== 0 || !m) { sum.needsReview.push(`${r.path}  (--digest failed: ${d.stderr.trim()})`); continue; }
-  r.entry = { ...r.entry, closure: m[1], reason: r.entry.reason.startsWith(note) ? r.entry.reason : `${note} ${r.entry.reason}` };
+  const own = r4a ? noteR4 : note;
+  const rest = r.entry.reason.startsWith(note) ? r.entry.reason.slice(note.length + 1) : r.entry.reason.startsWith(noteR4) ? r.entry.reason.slice(noteR4.length + 1) : r.entry.reason;
+  r.entry = { ...r.entry, closure: m[1], reason: `${own} ${rest}` };
   r.line = fmt(r.entry);
   for (const f of hm) handMerged.set(f, [...(handMerged.get(f) ?? []), r.path]);
   sum.repinned.push(`${r.path}${changedNote[r.path].length ? `  (closure files changed since its review: ${changedNote[r.path].join(', ')})` : ''}`);
+  if (r4a) sum.r4a.push(`${r.path}  (PR-changed, inside main's reviewed closure: ${r4a.join(', ')})`);
 }
 writeReviewed();
 // 6 (cont.) + 7: rewrite the generated list, then the check
@@ -341,6 +380,7 @@ show2('taken from the PR (only the PR changed them)', sum.fromPr);
 show2('both changed (main\'s line + the PR\'s reason notes)', sum.prefixed);
 show2('removed (the PR removed them)', sum.removedByPr);
 show2('re-pinned (stale on the merged tree)', sum.repinned);
+show2('of which R4a auto re-pins (the PR changed closure bytes main reviewed; same files, same import edges, same targets=, no key name gained — read these diffs)', sum.r4a);
 show2('HAND-MERGED closure files (merged bytes in neither main\'s nor the PR\'s tree: conflict resolution / auto-merged union / working-tree edit; reviewed by NEITHER side — the merger reads these before committing)',
   [...handMerged].map(([f, ts]) => `${f}  (re-pinned through it: ${ts.length} — ${ts.join(', ')})`));
 show2('dropped (test file gone)', sum.dropped);

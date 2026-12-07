@@ -8,8 +8,8 @@
 //     (prints `closure=<sha256>[  targets=a,b]` for the test's line in node-key-reviewed.txt; writes nothing)
 //   node scripts/ci/scan-node-key-tests.mjs --covers <repo-relative file>...
 //     (exit 4 naming every file the scan does not examine: node-keyfree.sh runs only examined files)
-//   node scripts/ci/scan-node-key-tests.mjs --closure-report <out.json> <test[=t1,t2]>...  (JSON: per closure file sha256
-//     and key-API / unfollowed match counts, written to out.json; used by repin-node-key-reviewed.mjs)
+//   node scripts/ci/scan-node-key-tests.mjs --closure-report <out.json> <test[=t1,t2]>...  (JSON: per closure file sha256,
+//     key-API / unfollowed match counts and import edges, written to out.json; used by repin-node-key-reviewed.mjs)
 //   WS04_SCAN_ROOT=<dir>: scan another tree (the scan's own fixture test); the list is then neither read nor written there
 //     unless --check or the default mode is given.
 //
@@ -174,11 +174,17 @@ if (process.argv.includes('--digest')) {
   process.exit(0);
 }
 // --closure-report <out.json> <rel[=t1,t2]>...: for each test (and its targets=) the files closure= hashes, as JSON
-// {"<arg>": [{file, sha256, key, unfollowed}]} written to out.json (a file: stdout to a pipe is asynchronous on macOS
-// and would be cut at process.exit); key / unfollowed = how many PAT / UNFOLLOWED matches the file has. Writes nothing
-// else (repin-node-key-reviewed.mjs compares it across the merged tree and each reviewed side).
+// {"<arg>": [{file, sha256, key, unfollowed, imports}]} written to out.json (a file: stdout to a pipe is asynchronous on
+// macOS and would be cut at process.exit); key / unfollowed = how many PAT / UNFOLLOWED matches the file has; imports =
+// every literal import / export-from / import() / require() specifier the file names, sorted: a relative one resolved to
+// a root-relative path (whether or not it exists or is followed), any other as `module:<specifier>` (fix-repin-r4: the
+// R4 auto re-pin needs "no new import edge", bare packages included, which the closure walk itself never follows).
+// Writes nothing else (repin-node-key-reviewed.mjs compares it across the merged tree and each reviewed side).
 if (process.argv.includes('--closure-report')) {
   const count = (re, src) => [...src.matchAll(new RegExp(re.source, 'g'))].length;
+  const SPECS = /(?:import|export)[^'"]*?from\s*['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)|(?:^|[;\s])import\s*['"]([^'"]+)['"]|\brequire\(\s*['"]([^'"]+)['"]\s*\)/gm;
+  const edges = (f, src) => [...new Set([...src.matchAll(SPECS)].map(m => m[1] ?? m[2] ?? m[3] ?? m[4])
+    .map(s => (s.startsWith('.') ? relative(root, resolve(dirname(f), s)) : `module:${s}`)))].sort();
   const report = {};
   const [out, ...args] = process.argv.slice(process.argv.indexOf('--closure-report') + 1);
   for (const arg of args) {
@@ -187,7 +193,7 @@ if (process.argv.includes('--closure-report')) {
     for (const f of [rel, ...(ts ? ts.split(',') : [])]) closureFiles(join(root, f), all);
     report[arg] = [...all].map(f => {
       const buf = readFileSync(f), src = buf.toString('utf8');
-      return { file: relative(root, f), sha256: createHash('sha256').update(buf).digest('hex'), key: count(PAT, src), unfollowed: count(UNFOLLOWED, src) };
+      return { file: relative(root, f), sha256: createHash('sha256').update(buf).digest('hex'), key: count(PAT, src), unfollowed: count(UNFOLLOWED, src), imports: edges(f, src) };
     }).sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
   }
   writeFileSync(out, JSON.stringify(report));
