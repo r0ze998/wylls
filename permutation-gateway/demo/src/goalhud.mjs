@@ -27,6 +27,7 @@ import { progressOf, leaderOf } from '../../screens/demogoal.mjs';
 import { BASE_PROD, TIER_BONUS_PCT, BUILDINGS, RES } from '../../screens/rules.mjs';
 import { NATION_PATHS } from '../../screens/demowin.mjs';
 import { answerOf } from '../../../permutation-server/web/frontier/hud/outlook.mjs';
+import { plotsOn } from '../../../permutation-server/web/frontier/hud/plots.mjs';
 import { pathEvents } from './pathchron.mjs';
 
 const KEYS = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
@@ -36,6 +37,10 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 /** Science an hour → a turn's worth (a demo turn is 10 minutes of the world's clock), one decimal: 11 → "1.8". */
 export const perTurnOf = perHour => num(Math.round((Number(perHour) || 0) / 6 * 10) / 10);
 const turnsEn = n => `${n} turn${Number(n) === 1 ? '' : 's'}`;
+// (fix-en-their, loop-play68: "Borealis + Ember (science 3/3) — its win is being confirmed") Nations named together
+//  (TEXT.en.raceWith: "A + B") take "they / their / them"; one nation keeps "it / its". English only.
+const EN_WITH = ' + ';
+const manyEn = who => String(who).includes(EN_WITH);
 const num = n => (Number.isFinite(Number(n)) ? fmtNum(Number(n)) : String(n));
 
 /**
@@ -143,23 +148,23 @@ export const TEXT = {
     chronBack: (who, c) => `${who} took back ${c}`,
     // (owner r0ze 2026-11-30 Q-LP40-4 (b): the chronicle tells the castles held long and how the game ended)
     chronLong: (who, c, hold) => `${who} held ${c} for ${hold} turns ✓ (it counts toward ${who}'s win)`,
-    chronEnd: (who, need, hold) => `${who} won: it held ${need} rival flag castles for ${hold} turns each. The game is over.`,
+    chronEnd: (who, need, hold) => `${who} won: ${manyEn(who) ? 'they' : 'it'} held ${need} rival flag castles for ${hold} turns each. The game is over.`,
     // (owner r0ze 2026-11-30 Q-LP40-5 (a): after the result the card stands as it was judged; what changed since is one line)
     yoursAt: (long, need, k, turn) => `Castles held long at the end (turn ${turn}): ${long} / ${need} (captured then: ${k})`,
     since: list => `Since then: ${[].concat(list).join('; ')}.`,
     sinceMove: (who, c, turn) => `${who} took ${c} (turn ${turn})`,
     sinceBack: (who, c, turn) => `${who} took back ${c} (turn ${turn})`,
     // (merge with item ㉑, Q-VPR389-1 (a) provisional: a science win's end line; the science rows as judged; techs learned since)
-    chronEndSci: (who, need) => `${who} won: it learned ${need} techs first. The game is over.`,
+    chronEndSci: (who, need) => `${who} won: ${manyEn(who) ? 'they' : 'it'} learned ${need} techs first. The game is over.`,
     sciYoursAt: (k, need, turn) => `Techs your nation knew at the end (turn ${turn}): ${k} / ${need}`,
     sinceTech: (who, tech) => `${who} learned ${tech}`,
     // (merge with item ㉑ economy, same provisional rule: the great work as judged; its end line)
-    chronEndEco: who => `${who} won: it completed its great work first. The game is over.`,
+    chronEndEco: who => `${who} won: ${manyEn(who) ? 'they completed their great works' : 'it completed its great work'} first. The game is over.`,
     ecoYoursAt: (pct, turn) => `Your great work at the end (turn ${turn}): ${pct}% built`,
     sinceWork: (who, pct) => `${who}'s great work reached ${pct}%`,
     // (owner r0ze 2026-12-02 Q-V389B-1 yes: the marker as judged too; its end line; plants and losses since)
-    chronEndExp: (who, hold) => `${who} won: it held the unexplored marker for ${hold} turns first. The game is over.`,
-    chronEndDip: (who, streak) => `${who} won: the world council chose it at ${streak} councils in a row. The game is over.`,
+    chronEndExp: (who, hold) => `${who} won: ${manyEn(who) ? 'they' : 'it'} held the unexplored marker for ${hold} turns first. The game is over.`,
+    chronEndDip: (who, streak) => `${who} won: the world council chose ${manyEn(who) ? 'them' : 'it'} at ${streak} councils in a row. The game is over.`,
     // (bug-hunt-goalhud-2: a result on two paths at one turn is one line: "The game is over." once, at its end)
     chronOver: 'The game is over.', chronJoin: ' ',
     sinceExpPlanted: (who, turn) => `${who} took the marker (turn ${turn})`,
@@ -216,7 +221,7 @@ export const TEXT = {
     pillEco: pct => `Work ${pct}%`,
     wonEco: 'Your nation was the first in the world to complete its great work.',
     wonEcoTie: who => `Your nation completed its great work on the same turn as ${who}: a shared win.`,
-    lostEco: who => `${who} completed its great work before you did.`,
+    lostEco: who => `${who} completed ${manyEn(who) ? 'their great works' : 'its great work'} before you did.`,
     warnEcoNear: (n, pct) => `Warning: ${n}'s great work is ${pct}% built. Raid its caravans or it will soon win by economy.`,
     warnEcoTaken: (who, turn) => `Your caravan was taken by ${who} (turn ${turn}). Clear the road or escort your caravans.`,
     tookCaravan: (who, turn) => `Your host took a ${who} caravan (turn ${turn}).`,
@@ -310,7 +315,7 @@ export const TEXT = {
     dipMat: ['food', 'wood', 'stone'],
     pillDip: (k, need) => `Council ${k}/${need}`,
     wonDip: 'The world council chose your nation, again and again: the other nations made you their leader.',
-    lostDip: who => `The world council chose ${who} again and again: the other nations made it their leader.`,
+    lostDip: who => `The world council chose ${who} again and again: the other nations made ${manyEn(who) ? 'them their leaders' : 'it their leader'}.`,
     warnDipRival: (n, k, need) => `Warning: the world council chose ${n} (${k}/${need}). Chosen once more, it wins. Win its voters over, or vote against it.`,
     dipChosenOwn: (k, need) => `The world council chose your nation (${k}/${need}).`,
     aidLabel: n => `Aid from ${n}`,
@@ -349,6 +354,9 @@ export const TEXT = {
     //  next step of Unciv's victory columns / Civ VII's milestones (§2), in context (Andersen et al., CHI 2012)
     sciStart: 'How to start: build a Library (+3 science an hour), then contribute your village’s science here.',
     sciStartGo: 'Build a Library',
+    // (fix-bi3, owner Q-BI3-1 (a), r0ze 2026-12-06 11:55: in a world with buildings on tiles the press builds on the best
+    //  tile at once — named as the "While you wait" quick buttons are, Q-BLD3-4 (a))
+    sciStartGoBest: 'Build a Library (best tile)',
     ecoStart: 'How to start: build a Lumber camp and a Quarry (wood and stone), then send caravans from here.',
     ecoStartGo: 'Build a Lumber camp or Quarry',
     // Q-LP41-3 (a): "risky" before a caravan goes (Nielsen: visibility of system status; §3)
@@ -387,13 +395,13 @@ export const TEXT = {
     //  "leads" and no nested brackets; still no turn estimate — being chosen is not certain
     raceDip: (who, path, next, now) => `Race: ${who} (${path}) — ${next < now ? `wins if chosen by the council of turn ${next} (being counted)` : `wins if chosen at turn ${next} (${next === now ? 'this turn' : `in ${turnsEn(next - now)}`})`}`,
     // (recs-lp48, owner Q-LP48-2 (a): no turns → "Closest rival", #427's fallback words; "leads" read as "ahead of you")
-    raceRival: (who, path, left) => (left === 0 ? `Race: ${who} (${path}) — its win is being confirmed` : left === null ? `Closest rival: ${who} (${path})` : `Race: ${who} (${path}) — about ${turnsEn(left)} to win`),
+    raceRival: (who, path, left) => (left === 0 ? `Race: ${who} (${path}) — ${manyEn(who) ? 'their' : 'its'} win is being confirmed` : left === null ? `Closest rival: ${who} (${path})` : `Race: ${who} (${path}) — about ${turnsEn(left)} to win`),
     raceYou: (path, left) => (left === null ? `You: ${path}` : left === 0 ? `You: ${path}, being confirmed` : `You: ${path}, about ${turnsEn(left)}`),
     raceNone: 'You: nothing started yet',
     // (recs-race, owner Q-LP54-2 (b)) after the player's count on a path dropped to 0
     raceLost: l => (l.path === 'exploration' ? `You: marker lost${Number.isInteger(l.bell) ? ` at turn ${l.bell}` : ''} (held ${l.held}/${l.hold})` : `You: council streak lost (chosen ${l.k}/${l.need})`),
     // (recs-race Q-LP50-1 (a)) nations that would win together on one path: "Borealis + Ember"
-    raceWith: names => [].concat(names).join(' + '),
+    raceWith: names => [].concat(names).join(EN_WITH),
     // (recs-race Q-LP51-1 (a)) the rule's floor, no guessed turn
     raceOneMore: (who, k, need, hold) => `Race: ${who} (captured ${k}/${need} flag castles) — one more, then ${turnsEn(hold)}`,
     // (owner Q-LP46-2 (a): the result screen's "Final standings" — every nation's best path at the result; Unciv, Freeciv,
@@ -632,6 +640,7 @@ export const TEXT = {
     castleOnlyCard: (rival, own, at, turn) => `あなたのいちばん早い道：旗の城（試験対局でおよそ${own}ターン）。${rival}も旗の城で競ってきます。試験対局では、最初の村からおよそ${at}ターン${turn === null ? '' : `（ターン ${turn} ごろ）`}で${rival}が旗の城で勝ち、ほかの道はそれまでに間に合いません。`,
     sciStart: '始め方：書庫を建て（科学 +3/時）、村の科学をここで差し出します。',
     sciStartGo: '書庫を建てる',
+    sciStartGoBest: '書庫を建てる（いちばん良いマスに）',
     ecoStart: '始め方：伐採場と石切り場を建て（木材と石材）、ここから隊商を出します。',
     ecoStartGo: '伐採場か石切り場を建てる',
     ecoRisky: list => `危険：${[].concat(list).join('。')}。ライバルの軍勢の隣を通る隊商は、あなたの軍勢もそこにいないかぎり奪われます。`,
@@ -1321,11 +1330,11 @@ export function ecoRiskRow(em, t = T(), over = false) {
  * buildings on tiles, which builds one on the best tile, Q-BLD-11) — shown while the player has not started that
  * path: science with no tech known and nothing contributed, the great work at 0 % with no caravan on the road. Pure.
  */
-export function startRow(path, part, t = T(), over = false) {
+export function startRow(path, part, t = T(), over = false, plots = false) {
   if (over || !part || !part.started) return '';
   if (path === 'science' && (part.known > 0 || part.techs.some(x => x.pledged > 0))) return '';
   if (path === 'economy' && (part.share > 0 || part.onRoad > 0 || (part.recent ?? []).length)) return '';
-  const [line, go] = path === 'science' ? [t.sciStart, t.sciStartGo] : [t.ecoStart, t.ecoStartGo];
+  const [line, go] = path === 'science' ? [t.sciStart, plots ? t.sciStartGoBest : t.sciStartGo] : [t.ecoStart, t.ecoStartGo];
   // (buildings on tiles, bld-impl-1, Q-BLD-11 (a): "Build a Library" names one building — the page builds it on the best
   //  tile at once (app.mjs village-build `item`); "a Lumber camp or Quarry" names two, so it still opens the cards)
   const item = path === 'science' ? ' data-item="5"' : '';
@@ -2079,7 +2088,7 @@ function markerSvg(n) {
  * (owner r0ze 2026-11-30 Q-LP38-1 (a): once the game has a result the pill is "You won/lost — Play again" — the demo's
  *  Play again, data-demo-reset — and a result line stands under the rule; no rival "wins in N" line, no march advice.)
  */
-export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), guards = new Map(), folded = false, now = Date.now(), sciBusy = false, sciSaid = '', ecoBusy = false, ecoSaid = '', dipBusy = false, dipSaid = '' } = {}) {
+export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), guards = new Map(), folded = false, now = Date.now(), sciBusy = false, sciSaid = '', ecoBusy = false, ecoSaid = '', dipBusy = false, dipSaid = '', plots = false } = {}) {
   let body;
   const sm = m.science, em = m.economy, xm = m.exploration, dm = m.diplomacy, any = anyRuleOf(m, t);
   if (!m.posted) body = `<p>${esc(t.pick(m.need, m.hold))}</p>${any ? `<p class="dg-rule">${esc(any)}</p>` : ''}`;
@@ -2097,7 +2106,7 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
     // (fix-loop46, loop-play46 nit-2: the last Contribute's line — "You contributed 60 science to Masonry. …" — stood from
     //  t82 through the Victory at t131 to t179; it goes at the result, as the Contribute buttons do)
     if (sm) body = `${body}<section class="dg-sci" data-dg-sci="${sm.known}"><h3 class="dg-path">${esc(t.sciTitle)}</h3>
-      <p class="dg-rule">${esc(t.sciRule(sm.need, sm.cost))}</p>${sm.frozen && m.frozenAt !== null && m.frozenAt !== undefined ? `<p class="dg-me" data-dg-sci-frozen="${m.frozenAt}">${esc(t.sciYoursAt(sm.known, sm.need, m.frozenAt))}</p>` : `<p class="dg-me">${esc(t.sciYours(sm.known, sm.need))}</p><p class="dg-muted" data-dg-village="${sm.village}">${esc(t.sciVillage(sm.village, sm.perHour))}</p>`}${startRow('science', sm, t, !!m.result)}${sm.started && !m.result ? `<p class="dg-muted" data-dg-sci-wait="1">${esc(t.sciWait(perTurnOf(sm.perHour)))}</p>` : ''}
+      <p class="dg-rule">${esc(t.sciRule(sm.need, sm.cost))}</p>${sm.frozen && m.frozenAt !== null && m.frozenAt !== undefined ? `<p class="dg-me" data-dg-sci-frozen="${m.frozenAt}">${esc(t.sciYoursAt(sm.known, sm.need, m.frozenAt))}</p>` : `<p class="dg-me">${esc(t.sciYours(sm.known, sm.need))}</p><p class="dg-muted" data-dg-village="${sm.village}">${esc(t.sciVillage(sm.village, sm.perHour))}</p>`}${startRow('science', sm, t, !!m.result, plots)}${sm.started && !m.result ? `<p class="dg-muted" data-dg-sci-wait="1">${esc(t.sciWait(perTurnOf(sm.perHour)))}</p>` : ''}
       <ul>${scienceRows(sm, t, sciBusy, !!m.result)}</ul>${(m.result ? [] : sm.rivals.slice(0, 3)).map(r => `<p class="dg-rival">${esc(t.sciRival(nationName(r.nation), r.k, sm.need))}</p>`).join('')}${sciSaid && !m.result ? `<p class="dg-me" role="status">${esc(sciSaid)}</p>` : ''}<p class="dg-muted">${esc(t.sciNote)}</p></section>`;
     // (item ㉑ economy: the great work under science)
     if (em) body = `${body}<section class="dg-eco" data-dg-eco="${em.pct}"><h3 class="dg-path">${esc(t.ecoTitle)}</h3><p class="dg-rule">${esc(t.ecoRule(...em.cost))}</p><p class="dg-rule">${esc(t.ecoRaidRule)}</p>
@@ -2815,7 +2824,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     const was = doc.activeElement, wasIn = !!was && (was === card || card.contains(was));
     if (was !== card) kbKey = wasIn ? cardFocusKey(was) : null;
     const folded = card.classList.contains('folded') || (card.classList.contains('dg-short') && !card.classList.contains('dg-forced'));
-    const next = cardHtml(m, t, { composing, alertAt, guards: g.frozen ? new Map() : guards, folded, sciBusy, sciSaid, ecoBusy, ecoSaid, dipBusy, dipSaid });
+    const next = cardHtml(m, t, { composing, alertAt, guards: g.frozen ? new Map() : guards, folded, sciBusy, sciSaid, ecoBusy, ecoSaid, dipBusy, dipSaid, plots: plotsOn(FS) });
     // (fix-460: with the focus on a control of the card, the new markup is patched into the nodes on the page — cardMorph —
     //  so that control stays the same node: no new focus event, nothing re-announced; otherwise written anew as before)
     if ((next !== html || force) && wasIn && was !== card && cardMorph(card, next, doc)) { html = next; force = false; }
