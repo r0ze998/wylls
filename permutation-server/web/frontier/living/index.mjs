@@ -101,11 +101,20 @@ export const SOUND_EVERY_MS = 100;
 /** The village's stores are looked at this often for the turn's ledger, ms. */
 export const LEDGER_EVERY_MS = 1000;
 /**
- * A training's record at a village that arrives within this of the last word of an order of this browser's own to
- * train there — set out, sent, landed (wall ms) — is the stage's to play: the page follows a sent order for up to a
- * minute (frontier/fplay.mjs track: forty tries a second and a half apart), and its record may be read before it lands.
+ * A training's record at a village that is read within this of the landing of an order of this browser's own to
+ * train there (wall ms) is the stage's to play: the stage walks the recruits in as the order lands (fx/stage.mjs
+ * playRecruits). A record is news here for about three quarters of a minute of the viewer's own time (`fresh`, in
+ * `trainings`), and may be read that long after its training was done — it waits for its village to be drawn —:
+ * this is longer. (A record read while such an order has had no answer yet waits for the answer: OWN_ORDER_MS.)
  */
 export const OWN_TRAIN_MS = 75000;
+/**
+ * An order of this browser's own to train that has been set out or sent and has had no answer — the page's bus tells
+ * each order's last word, landed or refused: frontier/controller.mjs — is waited for this long at most (wall ms). The
+ * page follows a sent order through forty reads a second and a half apart (frontier/fplay.mjs track), each a read
+ * of the relay that may take up to twelve seconds (frontier/fchainio.mjs): under ten minutes in all.
+ */
+export const OWN_ORDER_MS = 600000;
 /** A village's last building is done: the page's own telling of it is waited for this long, ms, before the living map tells it. */
 export const BUILT_WAIT_MS = 3500;
 /** A march that appears within this of an order of this browser's own to march (wall ms) is the page's to tell: its controller says when the seal came down. */
@@ -195,9 +204,11 @@ export function ledgerStores(holding, now, { tierBase = null, techs = 0 } = {}) 
  * its painters, its pictures, its words are the map's own —; the page is asked again every HELD_EVERY_MS (every
  * HELD_WORLD_MS while it does not know its world), on a hidden page too, and the living map is put on when it may
  * be. What is held can be read: `map.livingHeld` (`{why, stop()}`), and the map's canvas says `data-living="fog"`
- * (`"wait"` while the page does not know its world).
+ * (`"wait"` while the page does not know its world). `putBack`: the living map was on this map, and was taken off as
+ * its page turned out to be such a page — the one put on later takes its first look at the trainings as a look only
+ * (`startLiving`).
  */
-function holdOff({ map, engine, fs, why = 'fog' }) {
+function holdOff({ map, engine, fs, why = 'fog', putBack = false }) {
   if (map.livingHeld) return null;
   const mark = v => { try { if (map.canvas?.dataset) { if (v) map.canvas.dataset.living = v; else delete map.canvas.dataset.living; } } catch { /* no element */ } };
   const said = w => (w === 'world' ? 'wait' : 'fog');
@@ -209,7 +220,7 @@ function holdOff({ map, engine, fs, why = 'fog' }) {
     const now = heldWhy(fs);
     if (now === null) {
       held.stop();
-      try { startLiving({ map, engine, fs }); } catch (e) { globalThis.console?.warn?.('living map:', e); }
+      try { startLiving({ map, engine, fs, putBack }); } catch (e) { globalThis.console?.warn?.('living map:', e); }
       return;
     }
     if (now === held.why) return;
@@ -240,12 +251,15 @@ function holdOff({ map, engine, fs, why = 'fog' }) {
  * by itself: said there).
  * `fogTrial`: put it on whatever the page says — for the tests of what it shows under the fog
  * (web-frontier-living-fog.test.mjs). The page's own call (app.mjs) does not say it, and no address does.
+ * `putBack`: said by `holdOff` alone, for a living map put on a map that had one, taken off as its page turned out to
+ * be held: the trainings it finds at its first look are no news — among them those the one before played, or left
+ * to the page's stage.
  */
-export function startLiving({ map, engine: pageEngine = fx, fs = FS, fogTrial = false } = {}) {
+export function startLiving({ map, engine: pageEngine = fx, fs = FS, fogTrial = false, putBack = false } = {}) {
   if (!map || typeof map.source !== 'function') return null;
   if (map.living) return map.living;
   const barred = () => fogTrial !== true && heldWhy(fs) !== null;
-  if (fogTrial !== true) { const why = heldWhy(fs); if (why !== null) return holdOff({ map, engine: pageEngine, fs, why }); }
+  if (fogTrial !== true) { const why = heldWhy(fs); if (why !== null) return holdOff({ map, engine: pageEngine, fs, why, putBack }); }
   if (map.livingHeld) map.livingHeld.stop();
   const wall = () => globalThis.performance?.now?.() ?? Date.now();
   const hidden = () => { try { return !!globalThis.document?.hidden; } catch { return false; } };
@@ -329,19 +343,31 @@ export function startLiving({ map, engine: pageEngine = fx, fs = FS, fogTrial = 
   };
   const seenTrainings = new Set(), moments = [];
   const note = m => { moments.push(m); if (moments.length > 32) moments.shift(); };
-  // (the orders of this browser's own to train, by the page's bus — set out, sent, landed —: the village each is of, and
-  // when it was last heard of. Where one lands the stage walks its recruits in — fx/stage.mjs playRecruits —, and the
-  // record of that training is not played a second time here. The record may be read before the landing is told:
-  // until 2026-12-08 only the landing was listened for, and the screen check of that day had a training played
-  // twice, here — its record read first — and then by the stage)
-  const ownTrains = new Map();
-  const pageTrain = a => {
+  // (the orders of this browser's own to train, by the page's bus: frontier/controller.mjs tells each order as it is set
+  // out and as it is sent, and then its last word — landed, or refused —, under the order's own mark. Where one lands
+  // the stage walks its recruits in — fx/stage.mjs playRecruits —, and the record of that training is not played a
+  // second time here; where one is refused — before it was sent, or after: it was turned down, or no answer came in
+  // time — the stage plays nothing, and a record of it, if there is one, is the living map's to play. So a record at a
+  // village with such an order that has had no last word yet waits for it — it is read again —, and one read soon
+  // after a landing there is the stage's. Until 2026-12-08 only the landing was listened for, and the screen check of
+  // that day had a training played twice, here — its record read first — and then by the stage; the guard by village
+  // that came next — set out, sent or landed, within a while — left a refused order's record to the stage, which plays
+  // none (unit 4's review))
+  const ownOrders = new Map(), ownLanded = new Map();
+  const keep = (m, k, v) => { m.delete(k); m.set(k, v); if (m.size > 16) m.delete(m.keys().next().value); };
+  const pageTrain = type => a => {
     if (a?.name !== 'Train' || !a.tile) return;
     const k = `${a.tile.p},${a.tile.q},${a.tile.tile}`;
-    ownTrains.delete(k); ownTrains.set(k, wall());
-    if (ownTrains.size > 16) ownTrains.delete(ownTrains.keys().next().value);
+    const id = a.id === undefined || a.id === null ? `at ${k}` : String(a.id);
+    if (type === 'action:landed') { ownOrders.delete(id); keep(ownLanded, k, wall()); }
+    else if (type === 'action:refused') ownOrders.delete(id);
+    else keep(ownOrders, id, { k, at: wall() });
   };
-  const offTrains = ['action:busy', 'action:sent', 'action:landed'].map(type => busOn(type, pageTrain));
+  const waiting = k => {
+    for (const o of ownOrders.values()) if (o.k === k && wall() - o.at < OWN_ORDER_MS) return true;
+    return false;
+  };
+  const offTrains = ['action:busy', 'action:sent', 'action:landed', 'action:refused'].map(type => busOn(type, pageTrain(type)));
   // (the viewer's own caravans that were on the road at the last look: one that is gone when its time has come has arrived)
   let onRoad = new Map();
   // (the viewer's own buildings that were being built at the last look: one that is gone when its time has come is done.
@@ -594,10 +620,23 @@ export function startLiving({ map, engine: pageEngine = fx, fs = FS, fogTrial = 
     } catch (e) { warn(e); cast = []; castBell = null; relations = null; walked = new Set(); }
     try { if (map.canvas?.dataset) map.canvas.dataset.living = String(cast.length); } catch { /* no element */ }
   };
+  // (`putBack`: this living map was put on where one was on before, and was taken off as its page turned out to be
+  // held — `holdOff` —. What the one before had seen went with it, so the trainings this one finds at its first
+  // reading of the public log are no news: among them are those the one before played, and those it left to the
+  // page's stage. A living map put on for the first time takes them as news, as before: a training read as the page
+  // opens, while it is fresh, plays once its village is drawn)
+  let trainingsPrimed = putBack !== true;
   /** The trainings that are news (living/actors.mjs newTrainings): each plays once at its village, when that village is drawn and in sight. */
   function trainings(facts) {
     // ("fresh": about three quarters of a minute of the viewer's own time, whatever the world's clock runs at)
     const rate = Math.max(1, Number(fs.chain?.rate) || 1), tiles = map.art?.tiles ?? [];
+    if (!trainingsPrimed) {
+      // (before the public log has been read there is nothing to look at: its first reading is the first look)
+      if (!fs.chronicle) return;
+      trainingsPrimed = true;
+      for (const t of newTrainings(facts.trains, { now: facts.now, seen: seenTrainings, fresh: 45 * rate })) note({ kind: 'train', seq: t.seq, p: t.p, q: t.q, site: t.site, unit: t.unit, n: t.n, played: false, by: 'there at the first look' });
+      return;
+    }
     // (the board is not being drawn now — a far view, a hidden page —: the news waits for it, for as long as it is fresh)
     if (!tiles.length || hidden()) return;
     for (const t of newTrainings(facts.trains, { now: facts.now, seen: seenTrainings, fresh: 45 * rate })) {
@@ -605,10 +644,14 @@ export function startLiving({ map, engine: pageEngine = fx, fs = FS, fogTrial = 
       if (!tile || !(tile.owner >= 0 && tile.owner < 6) || (tile.lv !== undefined && tile.lv < 3)) continue;
       // (under the fog of war: only at a village whose own tile the facts say is in sight now — living/facts.mjs)
       if (facts.fog && !(facts.sight(tile.p, tile.pq, tile.idx) >= 3)) continue;
-      // (an order of this browser's own to train at this village, set out, sent or landed a moment ago: the page's
-      // stage walks its recruits in as it lands — fx/stage.mjs playRecruits —, and the record of the same training is
-      // not played a second time here)
-      if (wall() - (ownTrains.get(`${tile.p},${tile.pq},${tile.idx}`) ?? -Infinity) < OWN_TRAIN_MS) { note({ kind: 'train', seq: t.seq, p: t.p, q: t.q, site: t.site, unit: t.unit, n: t.n, played: false, by: 'stage' }); continue; }
+      // (an order of this browser's own to train at this village that has had no last word yet — the page's bus,
+      // above —: the record waits for that word, and is read again while it is fresh. One that landed a moment ago:
+      // the page's stage walks its recruits in as it lands — fx/stage.mjs playRecruits —, and the record of the same
+      // training is not played a second time here. One that was refused: the stage plays nothing, and the record of
+      // it, if there is one, plays here)
+      const k = `${tile.p},${tile.pq},${tile.idx}`;
+      if (waiting(k)) { seenTrainings.delete(t.seq); continue; }
+      if (wall() - (ownLanded.get(k) ?? -Infinity) < OWN_TRAIN_MS) { note({ kind: 'train', seq: t.seq, p: t.p, q: t.q, site: t.site, unit: t.unit, n: t.n, played: false, by: 'stage' }); continue; }
       const h = playTraining(engine, { tile, unit: t.unit, faction: tile.owner, standAt: (x, y) => map.standAt?.(x, y) ?? null, seed: Number(t.seq) || 0 });
       note({ kind: 'train', seq: t.seq, p: t.p, q: t.q, site: t.site, unit: t.unit, n: t.n, played: !!h });
     }
@@ -884,9 +927,10 @@ export function startLiving({ map, engine: pageEngine = fx, fs = FS, fogTrial = 
   // `heldWhy`. A page is held until it knows its world, so this is for a page whose world changes under a living
   // map that is on. It is then taken off the map, which is what it was, and held off: `holdOff`. From the picture
   // in which the page first says so nothing of the cast is drawn any more — `shut` —; this takes off the rest: the
-  // land's detail, the light, what is heard)
+  // land's detail, the light, what is heard. The one put on when the page may have it again takes its first look at
+  // the trainings as a look only: `putBack`, in `trainings`)
   const foundTick = globalThis.setInterval?.(() => {
-    try { const why = fogTrial === true ? null : heldWhy(fs); if (why !== null) { api.stop(); holdOff({ map, engine: pageEngine, fs, why }); return; } } catch (e) { warn(e); }
+    try { const why = fogTrial === true ? null : heldWhy(fs); if (why !== null) { api.stop(); holdOff({ map, engine: pageEngine, fs, why, putBack: true }); return; } } catch (e) { warn(e); }
     try { markFound(fs); } catch (e) { warn(e); }
     try { fought.keep({ marches: marchRecords(fs) }); } catch (e) { warn(e); }
     try { if (traceBell !== null && !hidden()) { const b = turnNow(fs)?.bell ?? null; if (b !== null && b !== traceBell) { castAt = -Infinity; map.tick?.(); } } } catch (e) { warn(e); }
@@ -1086,6 +1130,8 @@ export function startLiving({ map, engine: pageEngine = fx, fs = FS, fogTrial = 
   if (budget.still) map.stillMax = budget.still;
   if (budget.apron) map.apronMax = budget.apron;
 
+  // (whether `stop` has taken this living map off: `api.stop`)
+  let stopped = false;
   const api = {
     version: 1,
     /**
@@ -1127,24 +1173,33 @@ export function startLiving({ map, engine: pageEngine = fx, fs = FS, fogTrial = 
      * living/light.mjs. The particles and the sound that have begun already, or were to begin within LEAD_S, are the
      * engine's, and end by themselves — a particle in under two seconds —; what was to begin later does not begin:
      * `engine` and `shut`, above.)
+     * It takes this living map off once: called again, it does nothing to the map. What the map holds for whichever
+     * living map is on it — the seams of its painters, the art's land detail, its source and its hooks, `map.living`
+     * — is given back only by the one that is on it now: a handle kept from before its page held it, called after
+     * another was put on in its place, leaves that other on. Called when no living map is on, it ends a hold
+     * (`holdOff`): the living map is not put on again.
      */
     stop() {
+      if (!stopped) {
+        stopped = true;
+        letGo();
+        offs.forEach(f => f());
+        if (timer) globalThis.clearTimeout?.(timer);
+        if (farTimer) globalThis.clearTimeout?.(farTimer);
+        farTimer = null;
+        if (soundTick) globalThis.clearInterval?.(soundTick);
+        ambience?.stop();
+        if (ledgerTick) globalThis.clearInterval?.(ledgerTick);
+        try { offTrains.forEach(f => f?.()); offBuilt?.(); offDeparts.forEach(f => f?.()); offToll?.(); offArrival?.(); } catch { /* the bus's own */ }
+        if (tock) globalThis.clearInterval?.(tock);
+        if (foundTick) globalThis.clearInterval?.(foundTick);
+        if (lightTick) globalThis.clearInterval?.(lightTick);
+        light?.remove();
+        timer = null;
+      }
+      if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }
       map.livingHeld?.stop?.();
-      letGo();
-      offs.forEach(f => f());
-      if (timer) globalThis.clearTimeout?.(timer);
-      if (farTimer) globalThis.clearTimeout?.(farTimer);
-      farTimer = null;
       if (afarWas) map.afar = afarWas; else delete map.afar;
-      if (soundTick) globalThis.clearInterval?.(soundTick);
-      ambience?.stop();
-      if (ledgerTick) globalThis.clearInterval?.(ledgerTick);
-      try { offTrains.forEach(f => f?.()); offBuilt?.(); offDeparts.forEach(f => f?.()); offToll?.(); offArrival?.(); } catch { /* the bus's own */ }
-      if (tock) globalThis.clearInterval?.(tock);
-      if (foundTick) globalThis.clearInterval?.(foundTick);
-      if (lightTick) globalThis.clearInterval?.(lightTick);
-      light?.remove();
-      timer = null;
       setScaffoldStages(false);
       setSmokeRule(null);
       setWorkshopPlace(null);

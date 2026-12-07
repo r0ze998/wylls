@@ -90,12 +90,18 @@ const PROXY_LATER = "if (k === 'emit' || k === 'sound') return (name, o = {}) =>
 const KEPT = 'const kept = h => { for (const x of Array.isArray(h) ? h : [h]) if (x && typeof x.cancel === \'function\') { pieces.add(x); if (pieces.size > PIECES_MAX) pieces.delete(pieces.values().next().value); } return h; };';
 const ARRIVE ='const arriveBell = arriveBellOfTs(c, ts => bellAt(genesisTs, ts)) ?? caravanArriveBell(c);';
 const OPEN = 'open: !!m.open || (m.expedition === true && m.revealed === true),';
-const START = '  if (fogTrial !== true) { const why = heldWhy(fs); if (why !== null) return holdOff({ map, engine: pageEngine, fs, why }); }\n';
+// (START, TICK and PUT_ON, and the texts of I15, S17 and RB05 below, as the mending of unit 4's check left the lines,
+// 2026-12-08: a living map put back on is told so — `putBack` —, and `stop` takes it off once — `stopped` —; what each
+// of these rewrites does is what it did before. I15's rule moved with that mending: the hold a living map taken off
+// leaves running is ended by the `stop` of the handle the page kept, which now gives nothing back of the map and ends
+// a hold only where no living map is on — its text is that line now; the `stop` of the living map that IS on ends a
+// hold too, where none runs: I26, in NOT_HELD)
+const START = '  if (fogTrial !== true) { const why = heldWhy(fs); if (why !== null) return holdOff({ map, engine: pageEngine, fs, why, putBack }); }\n';
 const BARRED = 'const barred = () => fogTrial !== true && heldWhy(fs) !== null;';
-const TICK = '    try { const why = fogTrial === true ? null : heldWhy(fs); if (why !== null) { api.stop(); holdOff({ map, engine: pageEngine, fs, why }); return; } } catch (e) { warn(e); }\n';
+const TICK = '    try { const why = fogTrial === true ? null : heldWhy(fs); if (why !== null) { api.stop(); holdOff({ map, engine: pageEngine, fs, why, putBack: true }); return; } } catch (e) { warn(e); }\n';
 const HELD_WHY = "try { return fogBars(fs) || (!LIVING_UNDER_FOG && (chartIsBlank() || asksLocalPlay(fs))) ? 'fog' : worldKnown(fs) ? null : 'world'; } catch { return 'fog'; }";
 const ASK_ON = '    if (now === null) {\n      held.stop();\n';
-const PUT_ON = "      try { startLiving({ map, engine, fs }); } catch (e) { globalThis.console?.warn?.('living map:', e); }";
+const PUT_ON = "      try { startLiving({ map, engine, fs, putBack }); } catch (e) { globalThis.console?.warn?.('living map:', e); }";
 const TRAIN_CUT = 'if (facts.fog && !(facts.sight(tile.p, tile.pq, tile.idx) >= 3)) continue;';
 const LAID = 'const blind = fogOf(fs)?.on === false, laid = x => !blind || x?.own === true;';
 const SHUT = 'cast = []; castBell = null; relations = null; walked = new Set(); held.clear(); landing.clear(); sealWas.clear();';
@@ -177,11 +183,11 @@ const LIST = [
   ['I07', IX, 'the lines of the tile view are written on such a page', "    if (lod !== 'tile' || !map.stage || map.openHold || map.piece) return;\n    if (shut()) return;\n", "    if (lod !== 'tile' || !map.stage || map.openHold || map.piece) return;\n"],
   ['I08', IX, 'the flags and words of a far picture are written on such a page', "    if (lod === 'tile' || !farWordsNow()) return;\n    if (shut()) return;\n", "    if (lod === 'tile' || !farWordsNow()) return;\n"],
   ['I09', IX, 'the look of a second does not take the living map off', TICK, ''],
-  ['I10', IX, 'taken off by the look of a second, the living map is not held off (and nothing asks the page again)', TICK, TICK.replace(' holdOff({ map, engine: pageEngine, fs, why });', '')],
+  ['I10', IX, 'taken off by the look of a second, the living map is not held off (and nothing asks the page again)', TICK, TICK.replace(' holdOff({ map, engine: pageEngine, fs, why, putBack: true });', '')],
   ['I11', IX, 'held off, the living map is never put on again', ASK_ON, '    if (false) {\n      held.stop();\n'],
   ['I13', IX, 'a second call holds a second time', '  if (map.livingHeld) return null;\n', ''],
   ['I14', IX, 'the hold is not said on the map\'s canvas', '  map.livingHeld = held;\n  mark(said(why));', '  map.livingHeld = held;'],
-  ['I15', IX, 'taken off, the living map leaves the hold running', '      map.livingHeld?.stop?.();\n      letGo();', '      letGo();'],
+  ['I15', IX, 'taken off, the living map leaves the hold running', 'if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }', 'if (map.living !== api) { return; }'],
   ['I16', IX, 'a hold that is stopped still says so on the canvas and the map', 'if (map.livingHeld === held) { delete map.livingHeld; mark(null); } },', '},'],
   ['I17', IX, 'emptied, the canvas does not say why', "      try { if (map.canvas?.dataset) map.canvas.dataset.living = 'fog'; } catch { /* no element */ }\n    }\n    return true;", '    }\n    return true;'],
   // ---- living/index.mjs: the rules
@@ -246,7 +252,7 @@ const LIST = [
   ['S14', IX, 'a page held for its world is asked once a minute', 'export const HELD_WORLD_MS = 100;', 'export const HELD_WORLD_MS = 60000;'],
   ['S15', IX, 'a hold that learns its page is under the fog goes on saying "wait", ten times a second', '    held.why = now; mark(said(now)); arm();\n', ''],
   ['S16', IX, 'a page held for its world says "fog" on its canvas', "const said = w => (w === 'world' ? 'wait' : 'fog');", "const said = () => 'fog';"],
-  ['S17', IX, 'taken off, the living map leaves on the effects engine what it put there, and its timers set', '      map.livingHeld?.stop?.();\n      letGo();\n', '      map.livingHeld?.stop?.();\n'],
+  ['S17', IX, 'taken off, the living map leaves on the effects engine what it put there, and its timers set', '        stopped = true;\n        letGo();\n', '        stopped = true;\n'],
   ['S18', IX, 'emptied, what it put on the effects engine goes on playing and its timers still tell', '      drawn = []; moments.length = 0;\n      letGo();\n', '      drawn = []; moments.length = 0;\n'],
   ['S19', IX, 'what is put on the effects engine through the living map is not kept to be taken back', '{ pieces.add(x); if (pieces.size > PIECES_MAX)', '{ if (pieces.size > PIECES_MAX)'],
   ['S41', IX, 'the hush of a tile\'s own labels, asked for with a piece, is not kept to be taken back', PROXY_KEPT, PROXY_KEPT.replace(" || k === 'hush'", '')],
@@ -328,7 +334,7 @@ const LIST = [
   ['RB02', IX, 'before the fog has a view, every STRUCTURE of the map\'s model is laid from afar (another\'s too)', 'structures: (s1.structures ?? []).filter(laid)', 'structures: (s1.structures ?? [])'],
   ['RB03', IX, 'before the fog has a view, every CARAVAN mark of the map\'s model is laid from afar', 'caravans: (s1.caravans ?? []).filter(c => laid(c) && !walked.has(', 'caravans: (s1.caravans ?? []).filter(c => !walked.has('],
   ['RB04', IX, 'before the fog has a view, every VAULT of the map\'s model is laid from afar', 'vaults: (s1.vaults ?? []).filter(laid)', 'vaults: (s1.vaults ?? [])'],
-  ['RB05', IX, 'taken off, the living map leaves its two painters hooked on the effects engine', '      offs.forEach(f => f());\n      if (timer) globalThis.clearTimeout?.(timer);', '      if (timer) globalThis.clearTimeout?.(timer);'],
+  ['RB05', IX, 'taken off, the living map leaves its two painters hooked on the effects engine', '        offs.forEach(f => f());\n        if (timer) globalThis.clearTimeout?.(timer);', '        if (timer) globalThis.clearTimeout?.(timer);'],
   ['RB06', IX, 'taken off, the living map leaves its own label pass on the map', '      if (labelPassWas) map.labelPass = labelPassWas; else delete map.labelPass;\n', ''],
   ['RB07', IX, 'taken off, the living map leaves the mountains\' and the trees\' detail and the kinds of flora on', 'setVillageDetail(null); setReliefDetail(null); setReliefKinds(null);', 'setVillageDetail(null);'],
   ['RB08', IX, 'taken off, the living map leaves the character\'s plinth and the figures\' dark edge on', 'setCharacterGround(null); setCharacterEdge(null); setMarcherEdge(null);', ''],
@@ -342,10 +348,10 @@ const LIST = [
   ['RB16', IX, 'the reader evidence() reads the cast as it was made: it does not ask whether the living map may be on the page', 'evidence: () => evidenceOf(showing()),', 'evidence: () => evidenceOf(cast),'],
   ['RB17', IX, 'with ?items=0, the kept pictures of the ground are not made anew when the season\'s word for the middle tile changes', 'return `${LAND_DETAIL_SIG}${hazeSig}${centreSig()}|${keepSig}`; } });', 'return `${LAND_DETAIL_SIG}${hazeSig}|${keepSig}`; } });'],
   ['RB18', IX, 'a page that cannot be asked is NOT held (the stop fails open)', HELD_WHY, HELD_WHY.replace("catch { return 'fog'; }", 'catch { return null; }')],
-  ['RB19', IX, 'a hold that ends puts the living map on AS A TRIAL: it never takes itself off again, whatever the page turns out to be', PUT_ON, PUT_ON.replace('startLiving({ map, engine, fs })', 'startLiving({ map, engine, fs, fogTrial: true })')],
+  ['RB19', IX, 'a hold that ends puts the living map on AS A TRIAL: it never takes itself off again, whatever the page turns out to be', PUT_ON, PUT_ON.replace('startLiving({ map, engine, fs, putBack })', 'startLiving({ map, engine, fs, putBack, fogTrial: true })')],
   ['RB20', IX, 'without the fog, only the viewer\'s own S1 marks are laid from afar (the rule of "no view" taken for every page that has no view)', LAID, 'const blind = fogOf(fs)?.on !== true, laid = x => !blind || x?.own === true;'],
   ['RB21', IX, 'the reader cast() does not ask whether the living map may be on the page', 'cast: () => showing().map(a => ({ ...a })),', 'cast: () => cast.map(a => ({ ...a })),'],
-  ['RB22', IX, 'taken off by the look of a second, the living map is held off BEFORE it is stopped (the stop then ends the hold)', TICK, TICK.replace('api.stop(); holdOff({ map, engine: pageEngine, fs, why });', 'holdOff({ map, engine: pageEngine, fs, why }); api.stop();')],
+  ['RB22', IX, 'taken off by the look of a second, the living map is held off BEFORE it is stopped (the stop then ends the hold)', TICK, TICK.replace('api.stop(); holdOff({ map, engine: pageEngine, fs, why, putBack: true });', 'holdOff({ map, engine: pageEngine, fs, why, putBack: true }); api.stop();')],
   ['RB23', IX, 'on a page that has turned out to be under the fog the ground painter still lays the cast it has', "      seen = { view: { ...st.view }, size: { ...st.size }, lod: 'tile' };\n      refresh();\n      drawn = [];\n      traceBell = null;", "      seen = { view: { ...st.view }, size: { ...st.size }, lod: 'tile' };\n      if (!barred()) refresh();\n      drawn = [];\n      traceBell = null;"],
   ['RB24', IX, 'a second call on a held map does not end the hold before the living map is put on', '  if (map.livingHeld) map.livingHeld.stop();\n', ''],
   ['RB25', IX, 'the season\'s word for the middle tile is handed over as it is when the living map is put on, and not asked again', 'setCentreFree(detailOn ? centreLand : null);', 'const centreAtStart = centreLand(); setCentreFree(detailOn ? () => centreAtStart : null);'],
@@ -417,12 +423,15 @@ const NOT_HELD_LIST = [
     'nothing differs: without a view no tile is in sight, and the cast cuts a seal by the sight of the tile it left (living/actors.mjs). The page\'s list does carry departures then, each with its nation — the page hands the raw rings while the fog has no view (app.mjs peopleSource) —: it is the sight that cuts them, not the list. The viewer\'s own marches are the board\'s to tell'],
   ['RN05', IX, 'a living map that is on is emptied only for the fog: not when its page stops knowing its world', BARRED, "const barred = () => fogTrial !== true && heldWhy(fs) === 'fog';",
     'not reachable: nothing on a page unsets its pinned season, its record and its clock together (the re-check read fstate.mjs and app.mjs loadSeason for it) — a page that knows its world goes on knowing one'],
-  ['RN06', IX, 'taken off by the look of a second, the hold is always said to be for the fog (the reason is not handed on)', TICK, TICK.replace('holdOff({ map, engine: pageEngine, fs, why })', 'holdOff({ map, engine: pageEngine, fs })'),
-    'not reachable, for the same reason: a living map that is on is taken off for the fog alone — the other reason, a world not known, does not come back'],
+  ['RN06', IX, 'taken off by the look of a second, the hold is always said to be for the fog (the reason is not handed on)', TICK, TICK.replace('holdOff({ map, engine: pageEngine, fs, why, putBack: true })', 'holdOff({ map, engine: pageEngine, fs, putBack: true })'),
+    'not reachable, for the same reason: a living map that is on is taken off for the fog alone — the other reason, a world not known, does not come back. (Since 2026-12-08 the board\'s test of a living map put back on — web-frontier-living-opening-board.test.mjs, which this tool does not run — takes the page\'s clock away to make that world come back, and fails by an assertion under this rewrite: a state the page does not reach, made by the test)'],
   ['RN21', TR, 'any answer that is not nothing lets a fight of others be told now', 'try { return offered(p, q, tile) === true; } catch { return false; } };', 'try { return !!offered(p, q, tile); } catch { return false; } };',
     'nothing differs as it is wired: the one caller that hands the memory this question (living/facts.mjs) answers a plain yes or no'],
   ['S35', FA, 'with the main line\'s switch for the local worlds\' fog off, a page opened for local play is still held by its address', ASKS_IF, ASKS_IF.replace('!LOCAL_FOG || ', ''),
     'cannot be tried: the switch is a constant of map/fog.mjs, and it is on'],
+  // (2026-12-08, the mending of unit 4's check: see I15)
+  ['I26', IX, 'taken off while it is on, the living map does not end a hold', '      map.livingHeld?.stop?.();\n      if (afarWas)', '      if (afarWas)',
+    'nothing differs: no hold runs while a living map is on — `startLiving` ends a hold it finds before it puts one on, and a hold is made only where none is on (as the page asks first, and by the look of a second after the living map is off). The line is a second lock'],
 ];
 /**
  * Rewrites of the DEFAULT paths — the living map never put on — of the board's modules these files do not run
