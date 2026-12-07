@@ -17,8 +17,11 @@
 // another reviewer wrote when it checked that mending (18 of the 25 passed all four files then; two more of those,
 // with nothing for a player to see, are in NOT_HELD — the 17th here, R17, was there until 2026-12-08), and —
 // 2026-12-08, with the mending of what the check of unit 4 (the join) found — 22 the implementer wrote for the lines
-// of that mending ([U01]–[U22]; two more, [U23] and [U24], are in NOT_HELD), and eight from the second round of
-// that check ([U25]–[U32]: its M1, M2, M3, M3b and M4 — each passed every test then —, M4 here in three parts):
+// of that mending ([U01]–[U22]; two more, [U23] and [U24], are in NOT_HELD), eight with the second round of that
+// check ([U25]–[U32]: seven of its own — its M1, M2, M3, M3b and M4, each of which passed every test then, M4 here
+// in three parts — and [U27], the implementer's), and three the implementer wrote for what its third round said no
+// test read ([U33] and [U35]: an order, or a landing, heard of again; [U34]: the smoke's rule, one of the seams the
+// stop of an old handle could give back unseen):
 //   web-frontier-living-seal.test.mjs            three pure modules (in the key-free CI job): "CI" below
 //   web-frontier-living-actors.test.mjs          the cast: which records make which actors, and what is told of a
 //                                                host only where the viewer sees (in that job too): "cast"
@@ -68,8 +71,9 @@
 // and 18 of them passed: what is said above of every check held of this one too. The tests were mended for
 // those ([Z01]–[Z16]), and THAT mending has had no independent look. The mending of what the check of unit 4 found
 // ([U01]–[U24], 2026-12-08: the implementer's rewrites of the lines it wrote) had its second round: five rewrites
-// that round wrote passed every test, and the tests were mended for them ([U25]–[U32]) — a mending that, when this
-// was written, had had no independent look.
+// that round wrote passed every test, and the tests were mended for them ([U25]–[U32]). Its third round looked at
+// that mending and named what the tests still did not read; they were mended for that too ([U33]–[U35]) — a mending
+// that has had no independent look: three rounds are all a unit's check is given.
 //
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/unseal-mutants.mjs [words]
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/unseal-mutants.mjs --self
@@ -648,6 +652,13 @@ const MUTANTS = [
   ['handle', IX, 'the `stop` of a living map no longer on gives the board\'s painters their seams back: while the living map put back on since stays on, the board draws as it did without it — every village smokes again, the scaffolds no longer rise by stages, the forge and the figures are where and as large as they were, the towns are the kit\'s [U30]', 'if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }', 'setScaffoldStages(false); setSmokeRule(null); setWorkshopPlace(null); setCharacterBeside(null);\n      setVillageDetail(null); setReliefDetail(null); setReliefKinds(null); setPatchHaze(false); setCentreFree(null);\n      setCharacterShare(1); setMarcherShare(1); setCharacterGround(null); setCharacterEdge(null); setMarcherEdge(null);\n      if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }'],
   ['handle', IX, 'the `stop` of a living map no longer on takes the land\'s detail off the map\'s art, and the look of the keeps\' forts: while the living map put back on since stays on, the land is drawn without its detail, every fort the kit\'s one [U31]', 'if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }', 'if (map.art) { delete map.art.landDetail; delete map.art.landDetailSig; delete map.art.landOwnsLow; delete map.art.landCalm; delete map.art.landOver; delete map.art.woodKinds; delete map.art.landStanding; delete map.art.standSig; delete map.art.villageLook; }\n      if (map.keeps) map.keeps.fortLook = null;\n      if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }'],
   ['handle', IX, 'the `stop` of a living map no longer on takes off the caps of the map\'s kept pictures: while the living map put back on since stays on, a large window paints the whole land on every frame again [U32]', 'if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }', 'delete map.stillMax; delete map.apronMax;\n      if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }'],
+  // ---- the third round of that check (2026-12-08): what it said no test read — an order or a landing heard of again
+  // (sixteen are kept, the one last heard of longest ago forgotten first: [U33] for both, [U35] for a landing alone),
+  // and of the stop of an old handle nine of the fourteen seams; of those the board's test reads the smoke's rule
+  // since ([U34]), the switch's test the rest but one (fog-mutants.mjs I27–I40)
+  ['order', IX, 'an order or a landing heard of again keeps its first place among the sixteen kept: at this village, at fifteen others, here again and at one more, the one here is forgotten — a training read here is played at once, and by the stage again when its order lands [U33]', 'const keep = (m, k, v) => { m.delete(k); m.set(k, v); if (m.size > 16) m.delete(m.keys().next().value); };', 'const keep = (m, k, v) => { m.set(k, v); if (m.size > 16) m.delete(m.keys().next().value); };'],
+  ['handle', IX, 'the `stop` of a living map no longer on gives the smoke back its old rule: while the living map put back on since stays on, every village smokes again — where it says smoke is something burning [U34]', 'if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }', 'setSmokeRule(null); if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }'],
+  ['order', IX, 'a landing heard of again at its village keeps that village\'s first place among the sixteen kept (an order heard of again does not): a training read there after landings at fifteen other villages, another landing there and one more elsewhere is played here, after the stage played it [U35]', 'keep(ownLanded, k, wall());', 'if (ownLanded.has(k)) ownLanded.set(k, wall()); else keep(ownLanded, k, wall());'],
 ].map(([kind, file, name, find, put]) => ({ kind, file, name, find, put }));
 
 // `--not-held`: rewrites a check brought that the tests do NOT catch, each with why it is left so. The tool runs them

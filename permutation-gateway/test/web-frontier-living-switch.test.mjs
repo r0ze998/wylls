@@ -11,9 +11,14 @@
 //   PUT ON, TAKEN OFF  a living map that was put on and is taken off again leaves each seam off, and the board's
 //                  painters draw — and keep, and place — what they did before it: the viewer's character among them,
 //                  standing and at the head of a column, drawn with its sheets stood in for as the main line's own
-//                  test of the characters does. The map is handed back as the page handed it over, the light's two
-//                  elements and its style sheet's link are gone; and, read from `stop()` itself, every setter the
-//                  living map calls is called there with its neutral word.
+//                  test of the characters does, and the middle tile of a first-ring province, which takes the land's
+//                  scatter only while the living map is on (in a season that says that tile is land). Its handle,
+//                  stopped again after another living map was put on in its place, leaves that other as it is: what
+//                  the painters draw with its seams is the same after that stop as before it — every seam but the
+//                  patches' haze, which nothing here reads (it is on only where the page's address asks for it). The
+//                  map is handed back as the page handed it over, the light's two elements and its style sheet's link
+//                  are gone; and, read from `stop()` itself, every setter the living map calls is called there with
+//                  its neutral word, and only after `stop()` has asked whether its living map is the one on the map.
 //
 // NOT held here — and why:
 //   - that with the seams off the board's painters draw what they drew before the seams were added: there is no
@@ -141,11 +146,11 @@ const here = rel => import(pathToFileURL(path.join(FRONTIER, rel)).href);
 /** A kept picture as a plain value: where it is laid, how large, and the canvas it was made on. */
 const kept = s => (s ? { ox: s.ox, oy: s.oy, w: s.w, h: s.h, ...s.cv.toJSON() } : null);
 
-test('THE DEFAULTS, after a living map was put on and taken off again: the seams are off, and the board\'s painters draw — and keep, and place — what they did before it; and `stop()` itself gives every seam back', () => standIns(async () => {
+test('THE DEFAULTS, after a living map was put on and taken off again: the seams are off, and the board\'s painters draw — and keep, and place — what they did before it; its handle, stopped again, leaves another living map put on since as it is; and `stop()` itself gives every seam back, once it has asked whether its living map is the one on the map', () => standIns(async () => {
   const globals = new Map();
   const put = (k, v) => { globals.set(k, Object.getOwnPropertyDescriptor(globalThis, k)); Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true }); };
   const back = () => { for (const [k, d] of globals) { if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; } globals.clear(); };
-  const [village, units, structures, idle, onboard, marcher, relief, crowds] = await Promise.all(['map/village.mjs', 'people/units.mjs', 'map/structures.mjs', 'fx/idle.mjs', 'people/onboard.mjs', 'map/marcher.mjs', 'map/relief.mjs', 'people/crowds.mjs'].map(here));
+  const [village, units, structures, idle, onboard, marcher, relief, crowds, sprites, ground] = await Promise.all(['map/village.mjs', 'people/units.mjs', 'map/structures.mjs', 'fx/idle.mjs', 'people/onboard.mjs', 'map/marcher.mjs', 'map/relief.mjs', 'people/crowds.mjs', 'map/sprites.mjs', 'living/detail/ground.mjs'].map(here));
   const tiles = [villageTile(0, 0), villageTile(1, 0, { hero: true, tier: 3 })];
   onboard.setBoardCharacters([{ p: 1, q: 0, tile: 30, faction: 0, own: true, tier: 2 }]);
   // (the viewer's character, standing and at the head of a column, is DRAWN here: its sheets are asked for, said to
@@ -155,7 +160,14 @@ test('THE DEFAULTS, after a living map was put on and taken off again: the seams
   standing(recorder(), 10); leading(recorder());
   loadSheets();
   standing(recorder(), 10); leading(recorder());
-  /** What the board's painters draw, keep and place at this moment — the seams the living map sets are all in it. */
+  /**
+   * Whether the middle tile of a first-ring province takes the land's scatter, in a season whose record says that
+   * tile is land (map/sprites.mjs setCentreLand: the page sets that word, app.mjs; it is set here for this reading
+   * only). The land's detail asks that word only of the living map (living/detail/ground.mjs setCentreFree); without
+   * it a camp stands there, as before the living map, and nothing is scattered.
+   */
+  const middle = () => { const was = sprites.centreLand(); sprites.setCentreLand(true); try { return ground.takesScatter({ name: 'grassland', lv: 3, centre: true, ring: 1 }); } finally { sprites.setCentreLand(was); } };
+  /** What the board's painters draw, keep and place at this moment — every seam the living map sets is in it but the patches' haze. */
   const pictures = () => ({
     // (the character on the ground — its soft shadow and its ring, which the living map takes for a plinth of its own — and the figure, about which it draws a dark edge, standing and marching)
     standing: drawn(g => standing(g, 10 + onboard.FADE_IN + 0.1)), leading: drawn(leading),
@@ -169,13 +181,15 @@ test('THE DEFAULTS, after a living map was put on and taken off again: the seams
     // (where the viewer's own character stands by its village: the living map says "beside the forge" of it, and how large)
     character: onboard.characterTokens({ p: 1, q: 0, tokens: [], villages: new Set(), heroTiles: new Set([30]), now: 1000, level: 'reduced' }).map(t => [+t.x.toFixed(3), +t.y.toFixed(3), t.character?.share ?? null]),
     shares: [onboard.villageShare(true), onboard.villageShare(false), onboard.characterShare()], marching: [marcher.marcherUnit(1.15), marcher.marcherTop(1.15, true)], stages: units.scaffoldStages(), forge: village.workshopSpots(2),
+    centre: middle(),
   });
   /**
    * The pictures a seam of the living map changes while it is on — and, of each, the setter that alone does it
-   * (found by giving one setter its neutral word at a time: INTEGRATION.ja.md 12, on design/living-map-main). Were
-   * one of them the same while it is on, its being given back would not be seen here.
+   * (found by giving one setter its neutral word at a time: INTEGRATION.ja.md 12, on design/living-map-main; the
+   * middle tile's, `setCentreFree`, since the third round of unit 4's check). Were one of them the same while it is
+   * on, its being given back would not be seen here.
    */
-  const CHANGED = ['village', 'keptVillage', 'keptFortress', 'building', 'smoke', 'keptTree', 'keptStand', 'character', 'shares', 'marching', 'stages', 'forge', 'standing', 'leading'];
+  const CHANGED = ['village', 'keptVillage', 'keptFortress', 'building', 'smoke', 'keptTree', 'keptStand', 'character', 'shares', 'marching', 'stages', 'forge', 'standing', 'leading', 'centre'];
   /** …and those no seam reaches here (a fortress, a scaffold, a tower, a mountain and a tree drawn straight): they are the same while it is on, and stand as that. */
   const UNTOUCHED = ['fortress', 'scaffold', 'tower', 'mountain', 'tree'];
   const before = pictures(), stamp = village.villageDetailStamp();
@@ -209,6 +223,19 @@ test('THE DEFAULTS, after a living map was put on and taken off again: the seams
     for (const k of CHANGED) assert.notDeepEqual(on[k], before[k], `while the living map is on: ${k}`);
     for (const k of UNTOUCHED) assert.deepEqual(on[k], before[k], `no seam reaches: ${k}`);
     living.stop();
+    // ---- its handle, stopped again after another living map was put on in its place (a handle kept from before the
+    // page held the living map, living/index.mjs stop): the other is left as it is — still the one on the map, and
+    // each picture the same after that stop as before it. (Unit 4's check, its third round: of the fourteen seams,
+    // the board's test of a living map put back on read five then)
+    const next = startLiving({ map, engine, fs: { clock: { genesisTs: 0 }, holdings: [], overviews: new Map(), provinces: new Map() } });
+    assert.ok(typeof next?.stop === 'function' && next !== living && map.living === next, 'another put on in its place');
+    const held = pictures();
+    for (const k of CHANGED) assert.notDeepEqual(held[k], before[k], `while the other is on: ${k}`);
+    living.stop();
+    assert.equal(map.living === next, true, 'the first handle, stopped again: the other is still the one on the map');
+    const still = pictures();
+    for (const k of Object.keys(held)) assert.deepEqual(still[k], held[k], `the first handle, stopped again, leaves the other as it is: ${k}`);
+    next.stop();
   } finally { back(); }
   assert.equal(units.scaffoldStages(), false);
   assert.equal(hooked, 0, 'its painters are off the effects engine');
@@ -220,15 +247,21 @@ test('THE DEFAULTS, after a living map was put on and taken off again: the seams
   for (const k of Object.keys(before)) assert.deepEqual(after[k], before[k], `after it is taken off: ${k}`);
   assert.ok(village.villageDetailStamp() >= stamp, 'the stamp of the village\'s detail only ever goes on (kept pictures made with it are not shown without it)');
   // ---- and by reading `stop()` itself: every setter of a seam that the living map's module takes from the page is
-  // called in `stop()` with its neutral word. (A second lock: every seam but the two of the land's own detail —
-  // which are the living map's own, and gone with it — is seen at work above. A rewrite made in memory does not
-  // reach this reading: it reads the file.)
-  const src = readFileSync(path.join(FRONTIER, 'living/index.mjs'), 'utf8'), stop = src.slice(src.indexOf('    stop() {'), src.indexOf('  map.living = api;'));
-  assert.ok(stop.length > 500 && stop.includes('delete map.living;'), 'the text of stop() is read');
+  // called in `stop()` with its neutral word, and only after `stop()` has asked whether its living map is the one on
+  // the map. (A second lock: every seam but the patches' haze — the land detail's own, on only where the page's
+  // address asks for it — is seen at work above, given back and left to another living map alike; the haze is held
+  // by this reading alone. A rewrite made in memory does not reach this reading: it reads the file.)
+  // (the living map's own `stop()`, the last before it is hung on the map — not the hold's, which comes first in the
+  // file: until the third round of unit 4's check this reading began at the hold's, and read nearly all of the file)
+  const src = readFileSync(path.join(FRONTIER, 'living/index.mjs'), 'utf8'), hung = src.indexOf('  map.living = api;'), stop = src.slice(src.lastIndexOf('    stop() {', hung), hung);
+  assert.ok(stop.length > 500 && stop.length < 4000 && stop.includes('delete map.living;') && stop.indexOf('    stop() {', 1) === -1, 'the text of the living map\'s own stop() is read, and nothing more');
   const setters = [...new Set([...src.matchAll(/^import \{([^}]*)\} from '[^']+';$/gm)].flatMap(m => m[1].split(',').map(s => s.trim())).filter(n => /^set[A-Z]/.test(n)))].sort();
   assert.deepEqual(setters, ['setCentreFree', 'setCharacterBeside', 'setCharacterEdge', 'setCharacterGround', 'setCharacterShare', 'setMarcherEdge', 'setMarcherShare', 'setPatchHaze', 'setReliefDetail', 'setReliefKinds', 'setScaffoldStages', 'setSmokeRule', 'setVillageDetail', 'setWorkshopPlace']);
   const NEUTRAL = { setCharacterShare: '1', setMarcherShare: '1', setPatchHaze: 'false', setScaffoldStages: 'false' };
   for (const name of setters) assert.ok(stop.includes(`${name}(${NEUTRAL[name] ?? 'null'})`), `stop() gives back: ${name}(${NEUTRAL[name] ?? 'null'})`);
+  const asked = stop.indexOf('if (map.living !== api) {');
+  assert.ok(asked > 0 && stop.indexOf('if (map.living !== api) {', asked + 1) === -1, 'stop() asks once whether its living map is the one on the map');
+  for (const name of setters) assert.ok(stop.indexOf(`${name}(`) > asked, `…and gives back only after that asking: ${name}`);
   // ---- the light takes away the link of its style sheet where IT made one — not a link it found in the document
   const { mountLight } = await here('living/light.mjs');
   const head2 = holder(), clip2 = holder(), found = element('link');

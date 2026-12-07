@@ -105,6 +105,10 @@ const PUT_ON = "      try { startLiving({ map, engine, fs, putBack }); } catch (
 const TRAIN_CUT = 'if (facts.fog && !(facts.sight(tile.p, tile.pq, tile.idx) >= 3)) continue;';
 const LAID = 'const blind = fogOf(fs)?.on === false, laid = x => !blind || x?.own === true;';
 const SHUT = 'cast = []; castBell = null; relations = null; walked = new Set(); held.clear(); landing.clear(); sealWas.clear();';
+// (the asking in `stop` of whether its living map is the one on the map: what comes after it is given back only by the one on it)
+const NOT_ON = 'if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }';
+/** A rewrite that gives back one seam of the board's painters BEFORE that asking: the stop of a handle no longer on gives it back too. */
+const givenFirst = (id, words, giveBack) => [id, IX, `the \`stop\` of a living map no longer on (a handle kept from before) gives back ${words}`, NOT_ON, `${giveBack} ${NOT_ON}`];
 const SEAT = 'try { return centreFree() !== true; } catch { return true; } };';
 const LEDGER_SHOPS = 'if (!(Number(holding.production?.[ARMS] ?? 0) <= 0) || !(Number(holding.lentWorkshops ?? 0) <= 0)) return null;';
 const TRACE_CHOSEN = "          if (!mine && !toldNow(c.p, c.q, t.tile)) continue;\n          // (`age`: the clock has come to the turn of the decision — above —, so it is never below nothing)\n          if (!was || was.bell < c.bell) out.set(at, { p: c.p, q: c.q, tile: t.tile, bell: c.bell, age: bell - c.from, own: mine });\n        }\n      }\n      return [...out.values()].sort(";
@@ -190,6 +194,23 @@ const LIST = [
   ['I15', IX, 'taken off, the living map leaves the hold running', 'if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }', 'if (map.living !== api) { return; }'],
   ['I16', IX, 'a hold that is stopped still says so on the canvas and the map', 'if (map.livingHeld === held) { delete map.livingHeld; mark(null); } },', '},'],
   ['I17', IX, 'emptied, the canvas does not say why', "      try { if (map.canvas?.dataset) map.canvas.dataset.living = 'fog'; } catch { /* no element */ }\n    }\n    return true;", '    }\n    return true;'],
+  // (2026-12-08, the third round of unit 4's check: the stop of a handle no longer on was held by the board's test of
+  // a living map put back on — which this tool does not run — for five of the fourteen seams; the switch's test now
+  // reads all but the patches' haze with such a handle. Each seam's giving back put before the asking, one at a
+  // time; the haze's is in NOT_HELD, I40)
+  givenFirst('I27', 'the scaffolds\' one picture: while another living map is on, they no longer rise by stages', 'setScaffoldStages(false);'),
+  givenFirst('I28', 'the smoke\'s old rule: while another living map is on, every village smokes again — where it says smoke is something burning', 'setSmokeRule(null);'),
+  givenFirst('I29', 'the forge\'s old place: while another living map is on, it stands where it stood without one', 'setWorkshopPlace(null);'),
+  givenFirst('I30', 'the character\'s old place: while another living map is on, it stands beside the standard\'s pole again, where that one\'s forge stands', 'setCharacterBeside(null);'),
+  givenFirst('I31', 'the villages\' old picture: while another living map is on, a village is drawn without its detail', 'setVillageDetail(null);'),
+  givenFirst('I32', 'the relief\'s old picture: while another living map is on, a tree is the kit\'s again', 'setReliefDetail(null);'),
+  givenFirst('I33', 'the board\'s own kinds of tree: while another living map is on, a stand of its kinds is drawn no more', 'setReliefKinds(null);'),
+  givenFirst('I34', 'the middle tile\'s old word: while another living map is on, a camp stands on the middle tile of a first-ring province where the season says it is land, and nothing is scattered there', 'setCentreFree(null);'),
+  givenFirst('I35', 'a character\'s own size: while another living map is on, the characters by the villages are as large as without one', 'setCharacterShare(1);'),
+  givenFirst('I36', 'a marcher\'s own size: while another living map is on, a column is as large as without one', 'setMarcherShare(1);'),
+  givenFirst('I37', 'a standing character\'s old ground: while another living map is on, its shadow and its ring are the board\'s again', 'setCharacterGround(null);'),
+  givenFirst('I38', 'a standing character\'s figure without its dark edge: while another living map is on, it is drawn as without one', 'setCharacterEdge(null);'),
+  givenFirst('I39', 'a column\'s leader without its dark edge: while another living map is on, it is drawn as without one', 'setMarcherEdge(null);'),
   // ---- living/index.mjs: the rules
   ['I18', IX, 'a training is played by the map\'s tile alone under the fog', TRAIN_CUT, ''],
   ['I19', IX, 'a training is played wherever the facts say any level at all of its tile (seen before, or only known)', TRAIN_CUT, 'if (facts.fog && !(facts.sight(tile.p, tile.pq, tile.idx) >= 1)) continue;'],
@@ -432,6 +453,9 @@ const NOT_HELD_LIST = [
   // (2026-12-08, the mending of unit 4's check: see I15)
   ['I26', IX, 'taken off while it is on, the living map does not end a hold', '      map.livingHeld?.stop?.();\n      if (afarWas)', '      if (afarWas)',
     'nothing differs: no hold runs while a living map is on — `startLiving` ends a hold it finds before it puts one on, and a hold is made only where none is on (as the page asks first, and by the look of a second after the living map is off). The line is a second lock'],
+  // (2026-12-08, the third round of unit 4's check: see I27)
+  [...givenFirst('I40', 'the patches without their haze: while another living map is on, a patch seen from afar is drawn without it', 'setPatchHaze(false);'),
+    'not seen here: the haze is on only where the page\'s address asks for it (`haze=1`), and nothing these files run reads it but the land\'s painter, which none of them runs. The switch\'s test reads in the text of `stop()` that every seam is given back only after the asking — a reading of the file, which a rewrite made in memory does not reach'],
 ];
 /**
  * Rewrites of the DEFAULT paths — the living map never put on — of the board's modules these files do not run
