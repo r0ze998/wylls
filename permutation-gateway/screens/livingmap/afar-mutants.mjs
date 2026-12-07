@@ -75,7 +75,9 @@ const FA = 'living/facts.mjs', AC = 'living/actors.mjs', FF = 'living/farflags.m
 
 // (texts more than one rewrite replaces)
 const SIGHT = 'if (sight(pv.p, pv.q, h.tile) < 3) return;', AGE = 'if (old(env)) continue;', OLD = 'const old = env => bellAt(genesisTs, foundAt.get(env) ?? now) < bell - SEEN_MAX_AGE;';
-const ON_TILE = 'const onTile = t => int(t) && t >= 0 && t < PROVINCE_TILES;', HANG = '{ drops, ties } = mid ? hangFlags(flags, k, { blocks: flagBlocks(drawn, cast, zoom) }) : { drops: new Map(), ties: [] };';
+// (`HANG`: since the second round of the independent review of unit 3d, 2026-12-07, the rows are hung inside the
+// painter's guard, in an assignment in brackets — the text stops before its closing bracket)
+const ON_TILE = 'const onTile = t => int(t) && t >= 0 && t < PROVINCE_TILES;', HANG = '{ drops, ties } = mid ? hangFlags(flags, k, { blocks: flagBlocks(drawn, cast, zoom) }) : { drops: new Map(), ties: [] }';
 const ROW_OF = 'const h = old(fs.provinces?.get?.(`${row.p},${row.q}`)) ? freshRow(String(row.id)) : row;';
 const AFOOT = '((int(m.arriveBell) && !m.arrived) || (!!m.route && m.route.p === h.p && m.route.q === h.q && m.route.tile === h.tile))';
 const WHENCE = 'const whence = (host, p, q, tile) => `${host}|${p},${q},${tile}`;', LEFT = 'if (int(arrive) && arrive >= bell - LEFT_BACK) gone.add(';
@@ -93,13 +95,16 @@ const PLACED_FIRST = '.sort((a, b) => (a.own === b.own ? 0 : a.own ? -1 : 1) || 
 const ROW = 'const row = FLAG_ROWS.find(r => !lies({ ...box, y: box.y + r * pitch }, t.tile, r)) ?? 0;', TIES = 'if (row !== 0) ties.push(';
 // (since 2026-12-07 a row keeps clear of the marks of the ground too: what is tried, and the box of what the ground drew)
 const LIES = 'const lies = (b, tile, row) => placed.some(o => over(b, o)) || marks.some(o => (row !== 0 || o.tile !== tile) && over(b, o));';
-const FLAGGED = "const flagged = flags ? new Set(farFlags(cast, { lens }).filter(f => mid || f.state !== 'forming').flatMap(f => f.hosts)) : null;";
+// (`FLAGGED`: since the first round of the independent review of unit 3d, 2026-12-07, which hosts have flags is worked
+// out inside a guard — where it cannot be, it is told of and none has —; the rewrites of it are worded for that line)
+const FLAGGED = "if (flags) { try { flagged = new Set(farFlags(cast, { lens }).filter(f => mid || f.state !== 'forming').flatMap(f => f.hosts)); } catch (e) { note(e); } }";
 const ROAD_OF = "if (a.kind !== 'march' || !a.own || !(a.hexes?.length > 1)) continue;", RIM = 'if (f.own || dashed) { if (dashed) g.setLineDash?.([3 * k, 2 * k]);';
 const GATE = "if (lod === 'tile' || !farWordsNow()) return;", NOW_ON = 'const farWordsNow = () => !!map.stage && !map.openHold && !map.piece;';
 const FAR_PASS = 'const farPass = mapped ?? map.labelPass?.(z, true) ?? null;';
 // (the page's call of the far flags' painter, both its lines — since 2026-12-07 with the picture's lens, the viewer the
-// marks take and each Province's relations)
-const LAY = 'paintFarFlags(g, cast, { zoom: z, lod, drawn, pass: farPass, lens: model?.lens ?? null,\n        viewer: rel?.viewer ?? null, relationsAt: rel?.of ? (p, q) => rel.of.get(`${p},${q}`) ?? 0 : null });';
+// marks take and each Province's relations; since the second round of the independent review of unit 3d, the same
+// day, with the page's `warn`: the painter tells of a flag it cannot draw and no longer throws)
+const LAY = 'paintFarFlags(g, cast, { zoom: z, lod, drawn, pass: farPass, lens: model?.lens ?? null,\n        viewer: rel?.viewer ?? null, relationsAt: rel?.of ? (p, q) => rel.of.get(`${p},${q}`) ?? 0 : null, warn });';
 const WORDS = 'paintFarWords(g, cast, { zoom: z, lod, drawn, pass: farPass, seen: seenAt, size: { w: W, h: H }, marks, warn });', TOKENS = 'tokens: near ? map.art?.tokens ?? null : null, warn, far: !near, fought });';
 const BORDERS_ON = "if (bordersHow !== '0' && lens === 'realm') { try { paintBorders(", HOW = "how: bordersHow === 'one' || bordersHow === 'two' ? bordersHow : '', drawn, warn });";
 // (the three lines of living/index.mjs that paint a far picture's ground: the borders, a note, the other marks)
@@ -111,7 +116,11 @@ const ONE_LINE = "if (how === 'one' || !fit) return [{ ...(border.ours < border.
 const QUIET = "if (how !== 'two' && border.theirs === STANCE.pass && border.ours === STANCE.pass) return";
 const STEP = 'if (w - castAt < CAST_EVERY_MS && near === castNear) return;', FOUND = '    try { markFound(fs); } catch (e) { warn(e); }\n';
 // (the third step: texts of living/traces.mjs, living/afar.mjs and living/index.mjs more than one rewrite replaces)
-const FOUGHT = '(a.fate === DESTROYED ? !(said && came < HALF) : said && left < came)', SEEN = 'seen: level >= 3,', TOLD = 'if (!mine && !t.seen) continue;';
+// (`FOUGHT`: since 2026-12-07 — the far views made anew — whether the record says a number is not asked apart: a
+// number it does not say is never less than another, nor another than it. The rewrites of K04–K08 and Q07 named the
+// line as it was before that day until the implementer's `--stale`, after the mending of the second round of the
+// independent review of unit 3d, found them stale)
+const FOUGHT = '(a.fate === DESTROYED ? !(came < HALF) : left < came)', SEEN = 'seen: level >= 3,', TOLD = 'if (!mine && !t.seen) continue;';
 const WANTED = 'wanted = ownLand.has(`${pv.p},${pv.q}`) || !!reads(pv.p, pv.q);', GONE = 'const gone = T => bell > lastAsk(T) || bell < T;', LAST_ASK = 'const lastAsk = T => earliest(T) + turns - 1 + LATE_TURNS;';
 const SHOWN = 'if (bell > c.from + turns - 1 || bell < c.bell) { if (bell > lastAsk(c.bell)) judged.delete(key); continue; }', MOMENT = 'd = s > 0 ? turnOf?.(s) ?? null : null;';
 const HELD_ROW = 'if (h.world !== world || h.viewer !== who || gone(T)) continue;', FORGET = 'judged.clear(); asked.clear(); ownEver.clear(); ownLand.clear();';
@@ -120,7 +129,9 @@ const FROM_OF = 'return int(d) && d > T ? d : T + DECIDED_AFTER;', LANDS = 'for 
 const TRACE_AT = 'const i = mid ? 0 : 1, r = (mid ? TRACE.r : TRACE.rWorld) * px, x = p.x - (mid ? 0 : TRACE.leftWorld * px), y = p.y - (mid ? TRACE.up : TRACE.upWorld) * px;';
 const FADE = 'ctx.globalAlpha *= TRACE.fade[Math.min(age, TRACE.fade.length - 1)];', GOLD = 'if (a.own) { burst(); ctx.fillStyle = YOURS.gold;', GUARD = 'if (mid) { const gx = hx + (tx - hx) * 0.3,';
 const TURNED = 'if (b !== null && b !== traceBell) { castAt = -Infinity; map.tick?.(); }', TRACES_OF = "traceBell = drawn.some(d => d.part === 'far:trace') || fought.ahead() > 0 ? castBell : null;";
-const HANDED = "clashOf: typeof model?.clashOf === 'function' ? (p, q) => model.clashOf(p, q) : null, sight,", READS = "reads: (p, q) => (typeof survey?.province === 'function' ? survey.province(p, q)?.max >= 3 : !fog)";
+// (`READS`: since the second round of the independent review of unit 3d, 2026-12-07, a survey with no word for a
+// Province reads the Province as its word for a place asked of it says — a page with no survey, none)
+const HANDED = "clashOf: typeof model?.clashOf === 'function' ? (p, q) => model.clashOf(p, q) : null, sight,", READS = "reads: (p, q) => (typeof survey?.province === 'function' ? survey.province(p, q)?.max >= 3 : !fog && sight(p, q) >= 3)";
 const TRACE_ACTOR = "add({ id: `trace:${t.p},${t.q},${t.tile}`, kind: 'trace', own: !!t.own, faction: null, place: { p: t.p, q: t.q, tile: t.tile }, bell: t.bell, age: t.age,";
 // (the mending of what the fourth check found: texts of living/traces.mjs, living/afar.mjs and living/index.mjs more
 // than one rewrite replaces)
@@ -147,17 +158,21 @@ const between = (file, from, to) => { const src = readFileSync(path.join(ROOT, F
 const CARTS_AT = "  // ---- a caravan of the viewer's own:", LANDS_AT = "  // ---- the nations' borders:";
 // (the far flag's painter at the middle distance, line by line: its dark back, the paleness of a body that does not
 // stand yet, its face, its figures, the dark dot of a flag of more hosts than one — and the block from the back to the
-// figures, whole)
-const FLAG_BACK = "      g.beginPath(); g.roundRect?.(x - FLAG.back * k, y - FLAG.back * k, w + 2 * FLAG.back * k, h + FLAG.foot * k, 6 * k); g.fillStyle = '#1a1d22'; g.fill();\n";
-const FLAG_PALE = '      if (dashed) g.globalAlpha *= 0.78;\n';
-const FLAG_FACE = '      g.fillStyle = on; g.font = `700 ${FLAG.font * k}px system-ui, sans-serif`;\n';
-const FLAG_WRITE = '      g.fillText?.(text, body + wb / 2 - (f.n > 1 ? 5 * k : 0), y + h / 2 + 0.5 * k);\n';
+// figures, whole. Since the first round of the independent review of unit 3d, 2026-12-07, a flag is drawn inside a
+// `try` that gives its `save` back in a `finally`, its lines indented ten: the texts are of those lines. Until the
+// mending of the second round of that review, they were of six — the lines as they had stood —: the texts of more
+// than one line named nothing (the implementer's `--stale` found them), and the block ended four spaces into the line
+// after it, as a mark of six spaces is found once in a line of ten (A19: found by reading, as `--stale` cannot))
+const FLAG_BACK = "          g.beginPath(); g.roundRect?.(x - FLAG.back * k, y - FLAG.back * k, w + 2 * FLAG.back * k, h + FLAG.foot * k, 6 * k); g.fillStyle = '#1a1d22'; g.fill();\n";
+const FLAG_PALE = '          if (dashed) g.globalAlpha *= 0.78;\n';
+const FLAG_FACE = '          g.fillStyle = on; g.font = `700 ${FLAG.font * k}px system-ui, sans-serif`;\n';
+const FLAG_WRITE = '          g.fillText?.(text, body + wb / 2 - (f.n > 1 ? 5 * k : 0), y + h / 2 + 0.5 * k);\n';
 const FLAG_DOT = "if (f.n > 1) { g.fillStyle = '#1a1d22'; g.beginPath(); g.arc(x + w - 1 * k, y + 1 * k, 8 * k, 0, TAU); g.fill(); g.fillStyle = '#fffaf0';";
-const FLAG_BLOCK = between(AF, FLAG_BACK, '      // more than one host: their number in a small dot');
+const FLAG_BLOCK = between(AF, FLAG_BACK, '          // more than one host: their number in a small dot');
 // (…and how a flag's picture opens and ends: its `save` with how its figures are aligned, and its `restore` after the pip)
-const FLAG_OPEN = "      g.save();\n      g.textAlign = 'center'; g.textBaseline = 'middle'; g.setLineDash?.([]);\n" + FLAG_BACK;
-const FLAG_END = '      if (f.own && f.ready && f.state === null) paintActPip(g, x - 1 * k, y - 1 * k, k);\n      g.restore();\n';
-const flagOpens = more => FLAG_OPEN.replace('      g.save();\n', `      g.save();\n      ${more}\n`);
+const FLAG_OPEN = "        g.save();\n        try {\n          g.textAlign = 'center'; g.textBaseline = 'middle'; g.setLineDash?.([]);\n" + FLAG_BACK;
+const FLAG_END = '          if (f.own && f.ready && f.state === null) paintActPip(g, x - 1 * k, y - 1 * k, k);\n        } finally { g.restore(); }\n';
+const flagOpens = more => FLAG_OPEN.replace('        try {\n', `        try {\n          ${more}\n`);
 // (since 2026-12-07 the caravans' block is the last: the lands' block after it left the far views)
 const SEAL_LINES = between(AF, '  const seals = [];\n', CARTS_AT), CART_LINES = between(AF, CARTS_AT, '  return n;\n}\n'), LAND_LINES = between(AF, LANDS_AT, '  return n;\n}\n');
 const LAID = between(IX, `      ${LAY}\n`, '    } finally {\n      g.restore();\n      disarmUpright(g);');
@@ -280,25 +295,25 @@ const LIST = [
   ['P01', AF, 'the gold dashed line is laid over the part of the road the march HAS walked', 'ctx.setLineDash?.(mid ? [7 * px, 5 * px] : []);\n        if (tracePath(ctx, path, share, 1)) ctx.stroke();', 'ctx.setLineDash?.(mid ? [7 * px, 5 * px] : []);\n        if (tracePath(ctx, path, 0, share)) ctx.stroke();'],
   ['P02', AF, 'the ring is drawn at the road\'s START', 'const end = pts[pts.length - 1], f = a.faction ?? 6;', 'const end = pts[0], f = a.faction ?? 6;'],
   ['P03', AF, 'the arrowhead points the way the march came from', 'ux = (at.dx ?? 1) / way, uy = (at.dy ?? 0) / way;', 'ux = -(at.dx ?? 1) / way, uy = -(at.dy ?? 0) / way;'],
-  ['P06', AF, 'the words of a march are written for any march in the cast, the viewer\'s own or not', `${ROAD_OF}\n    const at = marchPoint(a), text = marchTagText(`, "if (a.kind !== 'march' || !(a.hexes?.length > 1)) continue;\n    const at = marchPoint(a), text = marchTagText("],
+  ['P06', AF, 'the words of a march are written for any march in the cast, the viewer\'s own or not', `${ROAD_OF}\n    try {\n      const at = marchPoint(a), text = marchTagText(`, "if (a.kind !== 'march' || !(a.hexes?.length > 1)) continue;\n    try {\n      const at = marchPoint(a), text = marchTagText("],
   ['P09', AF, 'on the world chart only a host that STANDS has a pennon (none for the viewer\'s own that has arrived)', "if (f.state === 'forming') continue;", 'if (f.state !== null) continue;'],
   ['P12', AF, 'where the road changes from "been" to "to go": the march\'s raw share, not where its arrowhead stands', 'const pts = path.pts, share = shareOn(path, at);', 'const pts = path.pts, share = Math.max(0, Math.min(1, a.share ?? 0));'],
   ['P15', AF, 'the viewer\'s own flag that does not stand yet has a whole gold rim (the dashed rim is for other nations\' only)', RIM, 'if (f.own || dashed) { if (dashed && !f.own) g.setLineDash?.([3 * k, 2 * k]);'],
-  ['M29', AF, 'a road is drawn of a march that is not the viewer\'s own', `${ROAD_OF}\n    try {`, "if (a.kind !== 'march' || !(a.hexes?.length > 1)) continue;\n    try {"],
+  ['M29', AF, 'a road is drawn of a march that is not the viewer\'s own', `${ROAD_OF}\n    try {\n      const path = smoothPath(`, "if (a.kind !== 'march' || !(a.hexes?.length > 1)) continue;\n    try {\n      const path = smoothPath("],
   ['M35', AF, 'the flags of one tile are stacked, not side by side', 'x = f.x + f.left * k, body = f.x + f.body * k, w = flagWidth(f) * k, wb = FLAG.w * k, h = FLAG.h * k, y = f.y + (hung?.y ?? FLAG.drop * k);', 'x = f.x + (-FLAG.w / 2 - (f.rel ? FLAG_MARK.pocket : 0)) * k, body = f.x - FLAG.w / 2 * k, w = flagWidth(f) * k, wb = FLAG.w * k, h = FLAG.h * k, y = f.y + (hung?.y ?? FLAG.drop * k) + f.i * 24 * k;'],
   ['M36', AF, 'the viewer\'s own pennon has no gold at its foot', 'if (f.own) { g.fillStyle = gold; g.beginPath(); g.ellipse?.(x, y, 3 * k, 1.7 * k, 0, 0, TAU); g.fill(); }', ''],
   ['M44', AF, 'every flag has a rim', RIM, 'if (true) { if (dashed) g.setLineDash?.([3 * k, 2 * k]);'],
   ['M45', AF, 'the gold rim is another nation\'s too', 'g.strokeStyle = f.own ? gold : on; g.lineWidth = (f.own ? FLAG.rim : 1.2) * k;', 'g.strokeStyle = gold; g.lineWidth = FLAG.rim * k;'],
   ['M46', AF, 'the pip is on every flag of the viewer\'s own', 'if (f.own && f.ready && f.state === null) paintActPip(', 'if (f.own) paintActPip('],
-  ['M47', AF, 'the world chart writes the flags with their figures too', "const k = 1 / zoom, mid = lod === 'province';\n  let n = 0;\n  const flags = farFlags(cast, { lens, viewer, relationsAt })", 'const k = 1 / zoom, mid = true;\n  let n = 0;\n  const flags = farFlags(cast, { lens, viewer, relationsAt })'],
+  ['M47', AF, 'the world chart writes the flags with their figures too', "const k = 1 / zoom, mid = lod === 'province';\n  let n = 0;\n  const note = e =>", 'const k = 1 / zoom, mid = true;\n  let n = 0;\n  const note = e =>'],
   ['M48', AF, 'the march\'s line is said on the world chart too', "if (!g?.save || !(zoom > 0) || lod !== 'province') return 0;", 'if (!g?.save || !(zoom > 0)) return 0;'],
   ['M49', AF, 'the arrowhead is said to stand at the road\'s start', "drawn?.push({ id: a.id, part: 'far:march', x: at.x, y: at.y, share,", "drawn?.push({ id: a.id, part: 'far:march', x: pts[0].x, y: pts[0].y, share,"],
-  ['N37', AF, 'a host\'s opened seal is drawn beside its flag (the picture\'s flags are not asked)', FLAGGED, 'const flagged = null;'],
-  ['N38', AF, 'a host\'s opened seal is left out in a picture that lays NO flags too: the host has neither', FLAGGED, "const flagged = new Set(farFlags(cast, { lens }).filter(f => mid || f.state !== 'forming').flatMap(f => f.hosts));"],
-  ['N39', AF, 'the opened seal of a host that has NO flag (it is in a village of its own nation, or has no troops said) is left out', FLAGGED, "const flagged = flags ? new Set(cast.filter(a => a.kind === 'host').map(a => a.id)) : null;"],
-  ['N40', AF, 'on the world chart the opened seal makes way for a flag that is not drawn there (a host that forms has no pennon)', FLAGGED, 'const flagged = flags ? new Set(farFlags(cast, { lens }).flatMap(f => f.hosts)) : null;'],
+  ['N37', AF, 'a host\'s opened seal is drawn beside its flag (the picture\'s flags are not asked)', FLAGGED, 'if (flags) { try { flagged = null; } catch (e) { note(e); } }'],
+  ['N38', AF, 'a host\'s opened seal is left out in a picture that lays NO flags too: the host has neither', FLAGGED, FLAGGED.replace('if (flags) { try {', '{ try {')],
+  ['N39', AF, 'the opened seal of a host that has NO flag (it is in a village of its own nation, or has no troops said) is left out', FLAGGED, FLAGGED.replace("new Set(farFlags(cast, { lens }).filter(f => mid || f.state !== 'forming').flatMap(f => f.hosts))", "new Set(cast.filter(a => a.kind === 'host').map(a => a.id))")],
+  ['N40', AF, 'on the world chart the opened seal makes way for a flag that is not drawn there (a host that forms has no pennon)', FLAGGED, FLAGGED.replace(".filter(f => mid || f.state !== 'forming')", '')],
   ['N41', AF, 'the opened seal of host 77 makes way for the flag of host 770 (a number is matched by its beginning)', "flagged?.has(`host:${a.id.slice('landed:'.length)}`)", "[...(flagged ?? [])].some(id => id.startsWith(`host:${a.id.slice('landed:'.length)}`))"],
-  ['N42', AF, 'a road that cannot be drawn is left out without a word', '    } catch (e) { note(e); }\n  }\n\n  // ---- the viewer\'s own village', '    } catch { /* not told */ }\n  }\n\n  // ---- the viewer\'s own village'],
+  ['N42', AF, 'a road that cannot be drawn is left out without a word', '    } catch (e) { note(e); }\n  }\n\n  // ---- a village\'s building going up', '    } catch { /* not told */ }\n  }\n\n  // ---- a village\'s building going up'],
   ['N43', AF, 'a row of flags that hangs away has no thin line to its tile on the picture', 'for (const t of ties) {', 'for (const t of []) {'],
   ['N44', AF, 'a flag that does not stand yet is written as whole as one that stands', 'if (dashed) g.globalAlpha *= 0.78;', 'if (false) g.globalAlpha *= 0.78;'],
   ['N45', AF, 'the viewer\'s own flag with no stamina said has a full bar', 'if (f.stamina !== null) {', 'if (f.stamina !== null || f.own) {'],
@@ -417,7 +432,7 @@ const LIST = [
   ['R17', AF, 'a border\'s lines are stroked with flat ends: a dotted line (dots of no length) draws NOTHING — passage has no line at all', "ctx.lineJoin = 'round'; ctx.lineCap = 'round';", "ctx.lineJoin = 'round';"],
   ['R18', AF, 'a tooth\'s height is not kept in screen px: stepping back the teeth shrink to nothing (war reads as a plain line: alliance)', TOOTH_H, 'const h = line.out ? Math.min(BORDER.tooth, deep) : BORDER.tooth;'],
   ['R19', AF, 'the teeth stand on the land\'s RIM, not on their line: the inner line is a plain line with its teeth some px away', TEETH, 'for (const tooth of teethOf(loop, { per: teeth.per, every: teeth.every, h, out: line.out, short: RADIUS / 2, foot: BORDER.foot * px })) { const [f0, tip, f1] = tooth.map(onBoard);'],
-  ['R20', AF, 'on the world chart the thin lines of rows "hung away" are drawn (the pennons are not moved there): lines from tiles to nowhere', HANG, '{ drops, ties } = hangFlags(flags, k, { blocks: flagBlocks(drawn, cast, zoom) });'],
+  ['R20', AF, 'on the world chart the thin lines of rows "hung away" are drawn (the pennons are not moved there): lines from tiles to nowhere', HANG, '{ drops, ties } = hangFlags(flags, k, { blocks: flagBlocks(drawn, cast, zoom) })'],
   ['R21', AF, 'the rows are hung as if a screen px were a world px: at the middle distance flags lie on each other', HANG, HANG.replace('hangFlags(flags, k,', 'hangFlags(flags, 1,')],
   ['R22', BO, 'a land\'s outline is kept by HOW MANY Provinces it has: a land that changes (a keep taken, another lost) keeps its old outline', "const list = [...new Set((land ?? []).map(String))].sort(), sig = list.join(' ');", 'const list = [...new Set((land ?? []).map(String))].sort(), sig = String(list.length);'],
   ['R23', BO, 'a tooth is a third of a px high: war reads as a plain line (alliance)', 'tooth: 3.4,', 'tooth: 0.34,'],
@@ -490,10 +505,10 @@ const LIST = [
   ['K01', TR, 'a clash counts as decided by the fate of an arrival that is not present', '(inputs?.arrivals ?? []).some(a => present(a) && int(a.fate) && a.fate > 0)', '(inputs?.arrivals ?? []).some(a => int(a?.fate) && a.fate > 0)'],
   ['K02', TR, 'an arrival that is not present (broken before it set out) is read: a trace where nobody came', 'if (!present(a) || !int(a.tile) || a.tile < 0 || a.tile >= TILES) continue;', 'if (!a || !int(a.tile) || a.tile < 0 || a.tile >= TILES) continue;'],
   ['K03', TR, 'a tile number one past the Province\'s last is a tile: its trace lies on the Province\'s middle', 'if (!present(a) || !int(a.tile) || a.tile < 0 || a.tile >= TILES) continue;', 'if (!present(a) || !int(a.tile) || a.tile < 0 || a.tile > TILES) continue;'],
-  ['K04', TR, 'a fate alone makes a trace (the plan before the rules were read): a host sent home without a fight leaves one', FOUGHT, '(a.fate >= 3 || (said && left < came))'],
-  ['K05', TR, 'an arrival that lost nothing fought', FOUGHT, '(a.fate === DESTROYED ? !(said && came < HALF) : said && left <= came)'],
-  ['K06', TR, 'a host that came with less than half a troop and was broken by the rules fought', FOUGHT, '(a.fate === DESTROYED ? true : said && left < came)'],
-  ['K07', TR, 'a host that came with exactly half a troop did not fight', FOUGHT, '(a.fate === DESTROYED ? !(said && came <= HALF) : said && left < came)'],
+  ['K04', TR, 'a fate alone makes a trace (the plan before the rules were read): a host sent home without a fight leaves one', FOUGHT, '(a.fate >= 3 || left < came)'],
+  ['K05', TR, 'an arrival that lost nothing fought', FOUGHT, '(a.fate === DESTROYED ? !(came < HALF) : left <= came)'],
+  ['K06', TR, 'a host that came with less than half a troop and was broken by the rules fought', FOUGHT, '(a.fate === DESTROYED ? true : left < came)'],
+  ['K07', TR, 'a host that came with exactly half a troop did not fight', FOUGHT, '(a.fate === DESTROYED ? !(came <= HALF) : left < came)'],
   ['K08', TR, 'an arrival with no fate yet whose troops read lower is a trace: a fight is told before it is decided', `if (!(int(a.fate) && a.fate > 0 && ${FOUGHT})) continue;`, `if (!${FOUGHT}) continue;`],
   ['K09', TR, 'the tiles of a clash are told in the record\'s order', 'return [...byTile.values()].sort((x, y) => x.tile - y.tile);', 'return [...byTile.values()];'],
   ['K10', TR, 'a host\'s number is kept as the record writes it (a BigInt in a decoded record): the viewer\'s own host is never found among a tile\'s', 'byTile.get(a.tile).fought.push(String(a.hostId));', 'byTile.get(a.tile).fought.push(a.hostId);'],
@@ -558,7 +573,7 @@ const LIST = [
   ['K53', FA, 'the memory is not handed the viewer\'s survey: every tile counts as in sight', HANDED, "clashOf: typeof model?.clashOf === 'function' ? (p, q) => model.clashOf(p, q) : null, sight: () => 3,"],
   ['K54', FA, 'the map\'s reader is handed over bare: called without the model it is of', HANDED, "clashOf: typeof model?.clashOf === 'function' ? model.clashOf : null, sight,"],
   ['K55', FA, 'every Province counts as read by the viewer', READS, 'reads: () => true'],
-  ['K56', FA, 'a Province the viewer has only surveyed counts as read', READS, "reads: (p, q) => (typeof survey?.province === 'function' ? survey.province(p, q)?.max >= 2 : !fog)"],
+  ['K56', FA, 'a Province the viewer has only surveyed counts as read', READS, "reads: (p, q) => (typeof survey?.province === 'function' ? survey.province(p, q)?.max >= 2 : !fog && sight(p, q) >= 2)"],
   ['K57', FA, 'the tiles of the viewer\'s villages are not handed over', 'if (int(h?.p) && int(h?.q) && int(h?.tile)) ownTiles.add(`${h.p},${h.q},${h.tile}`);', ''],
   ['K58', FA, 'the Province a host of the viewer\'s stands in is not the viewer\'s land', '      for (const h of board?.hosts ?? []) land(h);\n', ''],
   ['K59', FA, 'the Province a host of the viewer\'s has arrived in is not the viewer\'s land', '      for (const a of board?.arrivals ?? []) land(a);\n', ''],
@@ -628,7 +643,7 @@ const LIST = [
   ['Q12', FA, 'the Province of a village of the viewer\'s own is not its land', 'land(h); if (int(h?.p)', 'if (int(h?.p)'],
   ['Q13', FA, 'the board\'s rows of the viewer\'s own hosts are not handed to the memory', '[...(board?.hosts ?? []).map(h => h?.id), ...(survey?.ownHosts ?? []),', '[...(survey?.ownHosts ?? []),'],
   ['Q14', FA, 'the hosts of the board\'s marches are not handed to the memory', '...(board?.marches ?? []).map(m => m?.host),', ''],
-  ['Q15', FA, 'a survey with no word for a Province (the spectator\'s page) reads no Province', 'survey.province(p, q)?.max >= 3 : !fog), ownHosts, ownTiles, ownLands,', 'survey.province(p, q)?.max >= 3 : false), ownHosts, ownTiles, ownLands,'],
+  ['Q15', FA, 'a survey with no word for a Province reads no Province, though its word for a place of it says one is in sight (a page with no survey — the spectator\'s — reads none since 2026-12-07: there this changes nothing)', 'survey.province(p, q)?.max >= 3 : !fog && sight(p, q) >= 3), ownHosts, ownTiles, ownLands,', 'survey.province(p, q)?.max >= 3 : false), ownHosts, ownTiles, ownLands,'],
   ['Q16', FA, 'a march this browser holds no order of is not among the records shown', 'rows: (fs?.marches ?? []).map(m =>', 'rows: (fs?.marches ?? []).filter(m => m?.entry).map(m =>'],
   ['Q17', FA, 'the earliest decision is asked of the turn after the clash\'s', 'decideBell: T => { const at = decideFrom(T);', 'decideBell: T => { const at = decideFrom(T + 1);'],
   ['Q18', FA, 'a reading that does not say which it is for is a tile picture\'s', 'far = true, fought = null } = {}) {', 'far = false, fought = null } = {}) {'],
@@ -709,8 +724,8 @@ const LIST = [
   // stand aside is the pass's to hold, with the reach it is handed: Z29, Z30, H01)
   ['Z29', AF, 'the place is TAKEN when it is first asked: the tag painter then finds it taken', '{ solid: false, reach: FAR_WORDS.reach });', '{ reach: FAR_WORDS.reach });'],
   ['Z30', AF, 'a line that yields may stand twice as far from where it is asked', '{ solid: false, reach: FAR_WORDS.reach });', '{ solid: false, reach: FAR_WORDS.reach * 2 });'],
-  ['Z31', AF, 'a plate is measured without its margins', '?? String(text).length * FAR_WORDS.size * k) + 22 * k; g.restore(); return { tw,', '?? String(text).length * FAR_WORDS.size * k) + 12 * k; g.restore(); return { tw,'],
-  ['Z32', AF, 'a plate is measured too low', 'return { tw, th: (FAR_WORDS.size + 10) * k }; };', 'return { tw, th: FAR_WORDS.size * k }; };'],
+  ['Z31', AF, 'a plate is measured without its margins', '?? String(text).length * FAR_WORDS.size * k) + 22 * k, th: (FAR_WORDS.size + 10) * k }; } finally { g.restore(); }', '?? String(text).length * FAR_WORDS.size * k) + 12 * k, th: (FAR_WORDS.size + 10) * k }; } finally { g.restore(); }'],
+  ['Z32', AF, 'a plate is measured too low', 'th: (FAR_WORDS.size + 10) * k }; } finally { g.restore(); }', 'th: FAR_WORDS.size * k }; } finally { g.restore(); }'],
   ['Z33', AF, 'a plate is measured in a lighter face than it is written in', 'g.font = `600 ${FAR_WORDS.size * k}px ${WORD_FACE}`;', 'g.font = `${FAR_WORDS.size * k}px ${WORD_FACE}`;'],
   ['Z34', AF, 'a plate is measured in another face than it is written in', "const WORD_FACE = '\"Hiragino Mincho ProN\", ", "const WORD_FACE = '\"Hiragino Sans\", "],
   ['Z35', AF, 'every departure in the cast is said in words, however many', 'of seals.slice(0, SEAL_TAGS)) {', 'of seals) {'],
@@ -734,8 +749,8 @@ const LIST = [
   ['Z55', AF, 'the picture\'s middle is taken to be its corner', '{ x: size.w / 2, y: size.h / 2, w: size.w, h: size.h }, FAR_WORDS.margin)', '{ x: 0, y: 0, w: size.w, h: size.h }, FAR_WORDS.margin)'],
   ['Z56', AF, 'the picture\'s margin is not asked for', 'w: size.w, h: size.h }, FAR_WORDS.margin)', 'w: size.w, h: size.h }, 0)'],
   ['Z57', AF, 'a border\'s line is called a march\'s, a departure\'s or a cart\'s', "drawn?.push({ id: a.id, part: 'far:words', of: line.of, by: line.by, text: line.text });", "drawn?.push({ id: a.id, part: 'far:tag', text: line.text });"],
-  ['Z58', AF, 'the viewer\'s own march\'s line yields too: with no room it is left out', "const box = paintBellTag(g, at.x, at.y, text, { zoom, place: 'above', gap: 12, anchor: { x: at.x, y: at.y }, pass, size: FAR_WORDS.size });", 'const box = lay(at.x, at.y, text, { gap: 12, anchor: { x: at.x, y: at.y } });'],
-  ['Z59', AF, 'the march\'s line is written larger than the other far words', "anchor: { x: at.x, y: at.y }, pass, size: FAR_WORDS.size });", "anchor: { x: at.x, y: at.y }, pass, size: 13 });"],
+  ['Z58', AF, 'the viewer\'s own march\'s line yields too: with no room it is left out', "const box = paintBellTag(g, at.x, at.y, text, { zoom, place: 'above', gap: 12, anchor: { x: at.x, y: at.y }, pass: asked, size: FAR_WORDS.size });", 'const box = lay(at.x, at.y, text, { gap: 12, anchor: { x: at.x, y: at.y } });'],
+  ['Z59', AF, 'the march\'s line is written larger than the other far words', "anchor: { x: at.x, y: at.y }, pass: asked, size: FAR_WORDS.size });", "anchor: { x: at.x, y: at.y }, pass: asked, size: 13 });"],
   ['Z60', AF, 'a departure with no place stops every word after it', SEAL_ROW, SEAL_ROW.replace('note(e); }', 'note(e); return n; }')],
   ['Z61', AF, 'a seal that cannot be said is not told of', SEAL_ROW, SEAL_ROW.replace('} catch (e) { note(e); }', '} catch { /* not told */ }')],
   ['Z62', AF, 'the far words are larger than the tile view\'s own', 'export const FAR_WORDS = Object.freeze({ size: 11.5,', 'export const FAR_WORDS = Object.freeze({ size: 13,'],
@@ -763,9 +778,9 @@ const LIST = [
   ['H05', AF, 'a departure\'s line stands upright about the tile it left, not about its badge: on the tilted board it stands higher over the badge than asked', SEAL_LAY, SEAL_LAY.replace('anchor: from', 'anchor: placePoint(a.place)')],
   ['H07', AF, 'a border\'s words stand upright about the place they are asked, not about the Province\'s middle', LINE, LINE.replace('anchor: at,', 'anchor: { x: at.x + move.dx, y },')],
   ['H08', AF, 'the place first asked is under the point where the tag painter then lays the line over it (and the other way round)', "y: place === 'below' ? y + gap * k : y - gap * k - p.th, w: p.tw, h: p.th })) return null;", "y: place === 'below' ? y - gap * k - p.th : y + gap * k, w: p.tw, h: p.th })) return null;"],
-  ['H09', AF, 'the tag painter is not handed the pass: a line is drawn where it was asked though it was told aside, and takes no place', 'return paintBellTag(g, x, y, text, { zoom, place, gap, anchor, pass, size: FAR_WORDS.size });', 'return paintBellTag(g, x, y, text, { zoom, place, gap, anchor, size: FAR_WORDS.size });'],
+  ['H09', AF, 'the tag painter is not handed the pass: a line is drawn where it was asked though it was told aside, and takes no place', 'return paintBellTag(g, x, y, text, { zoom, place, gap, anchor, pass: asked, size: FAR_WORDS.size });', 'return paintBellTag(g, x, y, text, { zoom, place, gap, anchor, size: FAR_WORDS.size });'],
   ['H10', AF, 'of two departures as near, the turn they arrive in does not decide which is said', 'seals.push({ a, from, d, turn: Number.isInteger(a.arriveBell) ? a.arriveBell : 0 });', 'seals.push({ a, from, d, turn: 0 });'],
-  ['H11', AF, 'a host that has arrived and is open is said in a departure\'s words', "    if (a.kind !== 'seal') continue;\n    try {\n      const p = placePoint(a.place);", "    if (a.kind !== 'seal' && a.kind !== 'landed') continue;\n    try {\n      const p = placePoint(a.place);"],
+  ['H11', AF, 'a host that has arrived and is open is said in a departure\'s words', "  const seals = [];\n  for (const a of cast ?? []) {\n    if (a.kind !== 'seal') continue;", "  const seals = [];\n  for (const a of cast ?? []) {\n    if (a.kind !== 'seal' && a.kind !== 'landed') continue;"],
   ['H12', FW, 'the one line of a border names the viewer\'s nation first', "if (theirs === ours) return [{ text: `${who} ↔ ${you}: ${a}`, by: nation, of: 'both' }];", "if (theirs === ours) return [{ text: `${you} ↔ ${who}: ${a}`, by: nation, of: 'both' }];"],
   ['H13', FW, 'a Province with a negative number is no Province: lands to the west and north have no words', 'w.every(t => /^-?\\d+$/.test(t))', 'w.every(t => /^\\d+$/.test(t))'],
   ['H14', FW, 'a Province whose middle is on the margin\'s line is out of the picture', 'if (Math.abs(dx) > halfW || Math.abs(dy) > halfH) continue;', 'if (Math.abs(dx) >= halfW || Math.abs(dy) >= halfH) continue;'],
@@ -778,7 +793,7 @@ const LIST = [
   ['H20', AF, 'the far words are said on any picture that is not the world chart', "if (!g?.save || !(zoom > 0) || lod !== 'province') return 0;", "if (!g?.save || !(zoom > 0) || lod === 'world') return 0;"],
   ['H21', AF, 'a caravan\'s line is laid before the departures\': of the two it has the room', SEAL_LINES + CART_LINES, CART_LINES + SEAL_LINES],
   ['H22', AF, 'the lands\' words are laid before the departures\' and the caravans\' lines (the order before it was changed)', SEAL_LINES + CART_LINES + LAND_LINES, LAND_LINES + SEAL_LINES + CART_LINES],
-  ['H23', AF, 'the first asking is about the place asked, the tag painter\'s about the anchor: on the tilted board two places', 'move = pass.place(anchor.x, anchor.y, box, {', 'move = pass.place(box.x + box.w / 2, box.y, box, {'],
+  ['H23', AF, 'the first asking is about the place asked, the tag painter\'s about the anchor: on the tilted board two places', 'move = asked.place(anchor.x, anchor.y, box, {', 'move = asked.place(box.x + box.w / 2, box.y, box, {'],
   ['H24', AF, 'a land\'s words are marked in the DARK shade of its nation — the very colour its line on the ground is drawn in', LINE, LINE.replace('...(FACTION_COLORS[line.by] ? { accent: FACTION_COLORS[line.by] } : {})', '...(FACTION_DARK[line.by] ? { accent: FACTION_DARK[line.by] } : {})')],
   ['J01', TR, 'another viewer, or another world, does not end the waits for clashes\' records', FORGET, 'judged.clear(); ownEver.clear(); ownLand.clear();'],
   ['J02', TR, 'the hosts of a march record put away for ANOTHER viewer are remembered as this viewer\'s own', `${HELD_ROW}\n        for (const id of h.hosts) own(id);`, `for (const id of h.hosts) own(id);\n        ${HELD_ROW}`],
@@ -933,10 +948,10 @@ const LIST = [
   // The test now holds the whole picture of a flag, ink by ink. Its W06 is among the rewrites that are not held, below)
   ['A19', AF, 'the figures are written FIRST, and the back and the body are painted over them: nothing can be read on any flag (its W01)', FLAG_BLOCK, FLAG_FACE + FLAG_WRITE + FLAG_BLOCK.slice(0, Math.max(0, FLAG_BLOCK.length - (FLAG_FACE + FLAG_WRITE).length))],
   ['A20', AF, 'no dark disc under the number of a flag\'s hosts: the ivory number lies on the body (its W02)', FLAG_DOT, FLAG_DOT.replace('TAU); g.fill();', 'TAU);')],
-  ['A21', AF, 'the paleness begins before the back: the dark back of a flag that does not stand yet is pale too (its W03)', FLAG_BACK + '      // (one that is not standing yet — forming, or arrived and not decided — is paler under its dashed rim)\n' + FLAG_PALE, FLAG_PALE + FLAG_BACK],
+  ['A21', AF, 'the paleness begins before the back: the dark back of a flag that does not stand yet is pale too (its W03)', FLAG_BACK + '          // (one that is not standing yet — forming, or arrived and not decided — is paler under its dashed rim)\n' + FLAG_PALE, FLAG_PALE + FLAG_BACK],
   ['A22', AF, 'the rim\'s dashes are so far apart that there is all but no rim (its W04)', 'if (dashed) g.setLineDash?.([3 * k, 2 * k]);', 'if (dashed) g.setLineDash?.([0.01 * k, 400 * k]);'],
   ['A23', AF, 'the pip lies in the middle of the flag, on its figures (its W05)', 'paintActPip(g, x - 1 * k, y - 1 * k, k);', 'paintActPip(g, x + w / 2, y + h / 2, k);'],
-  ['A24', AF, 'the figures are written from the flag\'s middle to the right, not centred: they run out over its edge (its W07)', "      g.save();\n      g.textAlign = 'center'; g.textBaseline = 'middle'; g.setLineDash?.([]);\n" + FLAG_BACK, "      g.save();\n      g.textAlign = 'left'; g.textBaseline = 'middle'; g.setLineDash?.([]);\n" + FLAG_BACK],
+  ['A24', AF, 'the figures are written from the flag\'s middle to the right, not centred: they run out over its edge (its W07)', FLAG_OPEN, FLAG_OPEN.replace("g.textAlign = 'center';", "g.textAlign = 'left';")],
   ['A25', AF, 'another nation\'s flag has no dark back: the back is painted for the viewer\'s own alone (its W11)', FLAG_BACK, FLAG_BACK.replace("g.fillStyle = '#1a1d22'; g.fill();", "g.fillStyle = '#1a1d22'; if (f.own) g.fill();")],
   ['A26', AF, 'the figures of a flag of three hosts and more are ivory (its W17)', FLAG_FACE, FLAG_FACE.replace('g.fillStyle = on;', "g.fillStyle = f.n > 2 ? '#fffaf0' : on;")],
   ['A27', AF, 'the figures of a flag at the viewer\'s own village — a host at home — are ivory (its W18)', FLAG_FACE, FLAG_FACE.replace('g.fillStyle = on;', "g.fillStyle = f.home ? '#fffaf0' : on;")],
@@ -944,12 +959,12 @@ const LIST = [
   // does that the test's stand-in of one did not keep. The stand-in now keeps every property set on it and lists every
   // call it is given; these seven, by the look's own numbers. This was the third mending of the flag's tests, the
   // rule's last: the check has not seen it)
-  ['A29', AF, 'the flag is wiped off again after it is painted: clearRect over its whole box (its X01)', FLAG_END, FLAG_END.replace('      g.restore();\n', '      g.clearRect?.(x - 2 * k, y - 2 * k, w + 4 * k, h + 9 * k);\n      g.restore();\n')],
+  ['A29', AF, 'the flag is wiped off again after it is painted: clearRect over its whole box (its X01)', FLAG_END, FLAG_END.replace('        } finally { g.restore(); }\n', '          g.clearRect?.(x - 2 * k, y - 2 * k, w + 4 * k, h + 9 * k);\n        } finally { g.restore(); }\n')],
   ['A30', AF, 'the figures are squeezed into three px: a greatest width handed to fillText (its X02)', FLAG_WRITE, FLAG_WRITE.replace('y + h / 2 + 0.5 * k);', 'y + h / 2 + 0.5 * k, 3 * k);')],
   ['A31', AF, 'the whole flag is painted thirty px lower than its place: a translate inside its save (its X03)', FLAG_OPEN, flagOpens('g.translate?.(0, 30 * k);')],
   ['A32', AF, 'the flag rubs out what lies under it instead of being painted: destination-out (its X04)', FLAG_OPEN, flagOpens("g.globalCompositeOperation = 'destination-out';")],
   ['A33', AF, 'the flag is cut away whole: a clip to nothing inside its save (its X05)', FLAG_OPEN, flagOpens('g.beginPath(); g.rect?.(0, 0, 0, 0); g.clip?.();')],
-  ['A34', AF, 'the figures are written over with a thick dark outline, strokeText: they cannot be read (its X06)', FLAG_FACE + FLAG_WRITE, FLAG_FACE + FLAG_WRITE + "      g.strokeStyle = '#1a1d22'; g.lineWidth = 3 * k; g.strokeText?.(text, body + wb / 2 - (f.n > 1 ? 5 * k : 0), y + h / 2 + 0.5 * k);\n"],
+  ['A34', AF, 'the figures are written over with a thick dark outline, strokeText: they cannot be read (its X06)', FLAG_FACE + FLAG_WRITE, FLAG_FACE + FLAG_WRITE + "          g.strokeStyle = '#1a1d22'; g.lineWidth = 3 * k; g.strokeText?.(text, body + wb / 2 - (f.n > 1 ? 5 * k : 0), y + h / 2 + 0.5 * k);\n"],
   ['A35', AF, 'everything of the flag casts a wide dark shadow (its X07)', FLAG_OPEN, flagOpens("g.shadowColor = '#000'; g.shadowBlur = 14 * k;")],
   // ---- the far views made anew (2026-12-07, FARVIEW-2.ja.md option A), the implementer's own (C): another nation's
   // flag carries the map's own mark of its relation, read from the Province's public relations; with the map's lens of
@@ -996,6 +1011,9 @@ const LIST = [
   ['FV34', AF,'a mark\'s tile is not said: the flags of the tile an opened seal is on hang away from it', 'tile: tiles.get(b.id) ?? null,', 'tile: null,'],
   ['FV35', AF,'a mark\'s tile is said with its two numbers swapped: it is no tile of the flags\', and the flags of its own tile hang away from it', 'tiles.set(a.id, `${at.p},${at.q},${at.tile}`);', 'tiles.set(a.id, `${at.q},${at.p},${at.tile}`);'],
   ['FV36', AF,'the marks\' boxes are taken at the size of the world: from afar a departure\'s badge is a dot the rows hang over', 'FLAG_KEEPS.includes(d?.part)), zoom)', 'FLAG_KEEPS.includes(d?.part)), 1)'],
+  // (the second round of the independent review of unit 3d, 2026-12-07: the flags' painter draws each flag on its own
+  // and tells of one it cannot draw through the note it is handed — the page's own)
+  ['FV37', IX,'the page hands the flags\' painter no note: a flag it cannot draw is told of to no one', LAY, LAY.replace(' : null, warn });', ' : null });')],
   ['O53', IX, 'while a trace waits, the picture\'s turn is the clock\'s as it is painted, not its cast\'s: a picture made of a young cast of the turn before, painted just after the turn\'s change, asks for no other — the trace that waits is not shown then (its N7)', TRACES_OF, "traceBell = drawn.some(d => d.part === 'far:trace') ? castBell : fought.ahead() > 0 ? turnNow(fs)?.bell ?? null : null;"],
 ];
 /**

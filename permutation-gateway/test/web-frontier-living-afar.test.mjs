@@ -13,6 +13,10 @@
 //   - a world with more hosts on unseen tiles paints the very same far pictures, call for call, wherever those
 //     hosts are in their roster;
 //   - one host, one mark: a flag, or its opened seal — never both, and never neither where one is due;
+//   - another village's building going up: drawn only where its tile is in sight, in the colour of the nation that
+//     holds the village;
+//   - a mark that cannot be drawn is left out and told of: the marks after it are drawn as they are alone, and the
+//     canvas is given back as it was taken;
 //   - what the page hands its memory of fights (living/traces.mjs) — another's fight is told only while its tile is in
 //     sight now —, that a fight on a tile the viewer does not see changes neither the cast nor the far picture, and
 //     how a trace is PAINTED (a burst of ink; the viewer's own of gold);
@@ -1287,15 +1291,27 @@ test('what the page\'s memory of fights is shown: the Provinces the page holds, 
   assert.ok(said.length === 1 && said[0] instanceof RangeError, 'told once');
   assert.deepEqual(rest(broken), rest(whole));
   assert.doesNotThrow(() => readFacts(x.fs, x.model, { fought: { look() { throw new Error('fails'); } }, warn: () => { throw new Error('the note itself fails'); } }));
-  // a survey with no word for a Province (the spectator's page): every Province is read; a page without the
-  // season's figures: no turn is said; a map without art: no reader
+  // a survey with no word for a Province: a Province is read where its word for a place, asked of the Province, says
+  // it is in sight — here it says every tile is —; a page without the season's figures: no turn is said; a map
+  // without art: no reader
   delete x.model.survey.province; delete x.model.clashOf; x.fs.clock = { genesisTs: 0 };
   readFacts(x.fs, x.model, { fought: spy });
   assert.deepEqual([seen[2].reads(3, 0), seen[2].decideBell(FOUGHT), seen[2].clashOf], [true, null, null]);
+  // …where that word says it is not, the Province is not read; a page with no survey sees nothing and reads nothing
+  // (until 2026-12-07 both read every Province: the second round of the independent review of unit 3d)
+  const saysOf = x.model.survey.levelOf, surveyed = x.model.survey;
+  x.model.survey.levelOf = () => 0;
+  readFacts(x.fs, x.model, { fought: spy });
+  assert.deepEqual([seen[3].reads(3, 0), seen[3].sight(3, 0, 4)], [false, 0]);
+  x.model.survey.levelOf = saysOf;
+  x.model.survey = null;
+  readFacts(x.fs, x.model, { fought: spy });
+  assert.deepEqual([seen[4].reads(3, 0), seen[4].reads(2, 0), seen[4].sight(2, 0, 9)], [false, false, 0]);
+  x.model.survey = surveyed;
   // before the page knows the chain's time there are no facts, and the memory is not shown anything
   x.fs.chain.now = () => 0;
   assert.equal(readFacts(x.fs, x.model, { fought: spy }), null);
-  assert.equal(seen.length, 3);
+  assert.equal(seen.length, 5);
 });
 
 test('from the page\'s records to the far picture: a fight is a trace on the tile the viewer saw it on, or fought on — and a world with more fights on tiles the viewer does not see gives the very same cast and paints the very same far pictures, call for call', () => {
@@ -1330,6 +1346,14 @@ test('from the page\'s records to the far picture: a fight is a trace on the til
   }
   // the clash of the Province the viewer does not read is never asked for (the viewer's host stands in (2, 0): that is its land)
   assert.deepEqual([[...new Set(a.asked)], [...new Set(b.asked)]], [['2,0'], ['2,0']]);
+  // a page with no survey sees nothing of another's and reads nothing for it: of the viewer's own land alone — here
+  // its village's Province — the clash is asked for, and no trace is told (until 2026-12-07 such a page asked for
+  // the clash of every Province it held: the second round of the independent review of unit 3d)
+  const blind = made(more);
+  blind.model.survey = null;
+  blind.fs.holdings = [{ p: 2, q: 0, site: 3, tile: 7 }];
+  assert.deepEqual(readFacts(blind.fs, blind.model, { fought: createTraces() }).traces, []);
+  assert.deepEqual([...new Set(blind.asked)], ['2,0'], 'the viewer\'s own land alone');
   // near: the memory judges at a near reading — by the sight of that moment — and the facts carry no trace; stepped
   // back, the traces are there while their tiles are in sight. A tile gone out of sight since takes another's trace
   // with it — no ghost is kept of what the viewer no longer sees (until 2026-12-07 such a trace stayed for its turns:
@@ -2075,6 +2099,43 @@ test('a building going up, from afar: the page\'s own "build" badge beside the v
   assert.deepEqual([world.calls, dw], [[], []], 'the world chart');
 });
 
+test('another village\'s building going up, from the page\'s records to the far picture: its badge only where its tile is in sight, in the colour of the nation that holds the village as the map\'s own tile names it — the Province\'s own mirror of the site where the page holds one, else the rings\' overviews; nation 0\'s too —, grey where they name none of the six; out of sight, the very same picture as with no such record', () => {
+  const zoom = 0.42, c = placePoint(AT(30)), x = c.x - RADIUS * 0.9, y = c.y - RADIUS * 0.35;
+  // (Province (2, 0): its village 4 on tile 30, which `owner` holds — the rings' overview —; the village's public
+  // BUILD record, logged the turn before this one, done in ten minutes. The survey says `level` of tile 30, 3 of the
+  // rest)
+  const scene = (owner, level, life = true) => {
+    const s = page({ sight: (p, q, tile) => (p === 2 && q === 0 && tile === 30 ? level : 3), provinces: [{ p: 2, q: 0, entries: [], sites: [3, 9, 15, 21, 30] }] });
+    if (life) s.fs.life = new Map([['2,0,4', { build: { item: 1, doneAt: NOW + 600, bell: BELL - 1 } }]]);
+    s.fs.overviews.set(1, { provinces: [{ p: 2, q: 0, sites: [0, 0, 0, 0, 1], owners: [255, 255, 255, 255, owner] }] });
+    return s;
+  };
+  const picture = s => { const g = recorder({ art: true }), drawn = []; return { g, drawn, n: paintAfar(g, { zoom, lod: 'province', still: true }, castOf(readFacts(s.fs, s.model)), { drawn, standAt: () => TILT }) }; };
+  for (const [owner, f, fill, dark] of [[3, 3, FACTION_FILL[3], FACTION_DARK[3]], [0, 0, FACTION_FILL[0], FACTION_DARK[0]], [255, 6, '#8a8a80', '#3a3a34'], [6, 6, '#8a8a80', '#3a3a34']]) {
+    const seen = picture(scene(owner, 3)), badge = recorder({ art: true });
+    standing(badge, TILT, x, y, () => paintBadge(badge, x, y, 'build', { faction: f, zoom, r: 9, fill, dark }));
+    assert.ok(badge.calls.length > 5);
+    assert.equal(seen.n, 1, `held by ${owner}`);
+    assert.deepEqual(seen.g.calls.slice(0, badge.calls.length), badge.calls, `held by ${owner}: the badge, in the colour of its nation`);
+    assert.deepEqual(seen.drawn.map(d => [d.id, d.part, fix(d.x), fix(d.y)]), [['build:2,0,4:0', 'far:build', fix(x), fix(y)]], `held by ${owner}`);
+    // out of sight — the survey's level 2, 1 or 0 for its tile —: nothing, call for call as a page with no such record
+    for (const level of [2, 1, 0]) {
+      const unseen = picture(scene(owner, level)), none = picture(scene(owner, level, false));
+      assert.deepEqual([unseen.n, unseen.drawn, unseen.g.calls], [0, [], none.g.calls], `held by ${owner}, level ${level}`);
+    }
+  }
+  // the Province's own mirror of the site is believed before the overviews, as the map's own tile believes it — the
+  // near view's worker there is drawn in that nation —: a village the overviews still give to nation 4 and the
+  // mirror to nation 3 has nation 3's badge (for some hours of 2026-12-07 nation 4's: the second round of the
+  // independent review of unit 3d)
+  const changed = scene(4, 3);
+  changed.fs.provinces.get('2,0').province.siteMirror = [null, null, null, null, { state: 1, faction: 3 }];
+  const shown = picture(changed), badge = recorder({ art: true });
+  standing(badge, TILT, x, y, () => paintBadge(badge, x, y, 'build', { faction: 3, zoom, r: 9, fill: FACTION_FILL[3], dark: FACTION_DARK[3] }));
+  assert.equal(shown.n, 1);
+  assert.deepEqual(shown.g.calls.slice(0, badge.calls.length), badge.calls, 'the mirror\'s nation');
+});
+
 test('another nation\'s departure from afar is the page\'s own "departed" badge half a hex over the tile it left, stood there — on the world chart a point in its nation\'s colour on a dark rim —, and nothing more: an actor that carried a road, a goal, a way or another size and turn is drawn the very same', () => {
   const c = placePoint(AT(20)), bx = c.x, by = c.y - RADIUS * 0.5;
   const seal = (faction, more = {}) => ({ id: 'seal:900', kind: 'seal', own: false, faction, place: AT(20), troops: 900, arriveBell: BELL + 2, due: false, ...more });
@@ -2335,17 +2396,196 @@ test('what a painter before them left on the canvas — a path begun, a line\'s 
   }
 });
 
+/** The stand-in `g` as a canvas that fails — throws `err` — at its first call of `op`, and at no call after it. */
+function failsAt(g, op, err) {
+  let failed = false;
+  return new Proxy(g, { get: (t, k) => (k === op && !failed ? () => { failed = true; throw err; } : t[k]), set: (t, k, v) => { t[k] = v; return true; } });
+}
+
+test('a mark of the ground that cannot be drawn — an actor made by hand that cannot be read, a canvas that fails while the mark is drawn — is left out and told of, once; the marks after it are drawn as they are alone, and the canvas is given back as it was taken, with what the painter before had saved; with no one to tell, or a note that fails, nothing is thrown', () => {
+  const road = [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 1, r: 1 }, { q: 2, r: 1 }];
+  const cart = { id: 'cart:7', kind: 'cart', own: false, faction: 2, cargo: [0, 0, 300, 0, 0, 0, 0, 0], hexes: road, k: 1, f: 0.5, marks: [{ k: 0, f: 0.5 }, { k: 2, f: 0.5 }], arriveBell: BELL + 2, to: null };
+  const [build] = castOf({ ...base, builds: [{ p: 2, q: 0, site: 4, tile: 30, slot: 0, item: 3, own: true, faction: 0, share: 0.25, doneAt: NOW + 600 }] });
+  const [forge] = castOf({ ...base, workshop: { p: 2, q: 0, site: 4, tile: 30, faction: 0, copies: 2, bps: 10000, state: 'full', lacking: [], perHour: 12 } });
+  const seal = { id: 'seal:900', kind: 'seal', own: false, faction: 2, place: AT(40), troops: 900, arriveBell: BELL + 2, due: false };
+  const landed = { id: 'landed:78', kind: 'landed', own: false, faction: 3, place: AT(44), troops: 900, arriveBell: BELL };
+  // (the marks after one, each in a pass of the painter's after its own or later in its own: a caravan, a battle's
+  // trace, a departure, an opened seal)
+  const later = { cart: { ...cart, id: 'cart:8', hexes: [{ q: 3, r: 0 }, { q: 4, r: 0 }], k: 0, f: 0.5, marks: [] }, trace: { id: 'trace:2,0,20', kind: 'trace', own: true, faction: null, place: AT(20), bell: BELL - 2, age: 0 },
+    seal: { ...seal, id: 'seal:901', place: AT(12) }, landed: { ...landed, id: 'landed:79', place: AT(50) } };
+  const after = { cart: [later.cart, later.trace, later.seal, later.landed], build: [later.trace, later.seal, later.landed], seal: [later.seal, later.landed], landed: [later.landed] };
+  // (a building whose share cannot be read: its badge is drawn, then the ring round it fails, within what the ring
+  // saved)
+  const unread = Object.defineProperty({ ...build }, 'share', { get() { throw new TypeError('no share'); } });
+  const boom = new Error('the canvas fails');
+  /** A canvas a painter before has left a dash on and saved, and has dashed anew since. */
+  const taken = () => { const g = recorder({ art: true }); g.setLineDash([2, 3]); g.save(); g.setLineDash([4, 1]); return g; };
+  for (const [say, lod, zoom, mark, op, err, then] of [
+    // (a turn on the road at a step before its first: the bar across the road fails, within what the road saved)
+    ['a cart whose turn on the road is no step of it', 'province', 0.42, { ...cart, marks: [{ k: -1, f: 0 }] }, null, TypeError, after.cart],
+    ['a cart, its road', 'province', 0.42, cart, 'stroke', boom, after.cart],
+    ['a cart, its road', 'world', 0.2, cart, 'stroke', boom, after.cart],
+    ['a cart, its bead', 'world', 0.2, cart, 'fill', boom, after.cart],
+    ['a building whose share cannot be read', 'province', 0.42, unread, null, TypeError, after.build],
+    ['the forge', 'province', 0.42, forge, 'fill', boom, after.build],
+    ['a departure', 'world', 0.2, seal, 'fill', boom, after.seal],
+    ['an opened seal', 'province', 0.42, landed, 'stroke', boom, after.landed],
+    ['an opened seal', 'world', 0.2, landed, 'stroke', boom, after.landed]]) {
+    const was = lookOf(taken()), kept = taken(), g = op ? failsAt(kept, op, err) : kept, drawn = [], told = [];
+    let n = null;
+    assert.doesNotThrow(() => { n = paintAfar(g, { zoom, lod, still: true }, [mark, ...then], { drawn, warn: e => told.push(e), standAt: () => TILT }); }, `${say}, ${lod}`);
+    assert.deepEqual([n, drawn.map(d => d.id)], [then.length, then.map(a => a.id)], `${say}, ${lod}: the marks after it`);
+    assert.ok(told.length === 1 && (op ? told[0] === err : told[0] instanceof err), `${say}, ${lod}: told once, of what failed`);
+    assert.deepEqual(lookOf(g), was, `${say}, ${lod}: the canvas given back as it was taken`);
+    const alone = taken();
+    paintAfar(alone, { zoom, lod, still: true }, then, { standAt: () => TILT });
+    assert.ok(alone.calls.length >= 6, `${say}, ${lod}: ${alone.calls.length} calls`);
+    assert.deepEqual(kept.calls.slice(-alone.calls.length), alone.calls, `${say}, ${lod}: the marks after it, as they are alone`);
+    // with no one to tell, or a note that fails, nothing is thrown
+    for (const warn of [null, () => { throw new Error('the note itself fails'); }]) {
+      const quiet = op ? failsAt(taken(), op, err) : taken();
+      assert.equal(paintAfar(quiet, { zoom, lod, still: true }, [mark, ...then], { warn, standAt: () => TILT }), then.length, `${say}, ${lod}: ${warn ? 'a note that fails' : 'no one to tell'}`);
+    }
+  }
+  // a mark whose drawing fails in the map's own painter — a departure's badge at the middle distance (people/
+  // activity.mjs) —: left out and told of, and the marks after it are drawn (what that painter saved is its own to
+  // give back)
+  const told = [], drawn = [];
+  assert.equal(paintAfar(failsAt(recorder({ art: true }), 'fill', boom), { zoom: 0.42, lod: 'province', still: true }, [seal, ...after.seal], { drawn, warn: e => told.push(e), standAt: () => TILT }), 2);
+  assert.deepEqual([drawn.map(d => d.id), told], [['seal:901', 'landed:79'], [boom]]);
+  // the map's own S1 marks that its painter cannot draw: told of, once — the cast is drawn all the same, the canvas
+  // given back
+  const s1 = [], g1 = taken(), was1 = lookOf(taken());
+  assert.equal(paintAfar(g1, { zoom: 0.42, lod: 'province', still: true }, after.landed, { marks: { vaults: [], structures: null, caravans: [] }, warn: e => s1.push(e), standAt: () => TILT }), 1);
+  assert.ok(s1.length === 1 && s1[0] instanceof TypeError, 'the S1 marks: told once');
+  assert.deepEqual(lookOf(g1), was1, 'the S1 marks: the canvas given back');
+  // which hosts have flags cannot be worked out: told of, once, and none has — each opened seal is its host's mark
+  const flagless = [], df = [];
+  const host = { id: 'host:78', kind: 'host', own: false, garrison: false, faction: 3, troops: 900, get place() { throw new TypeError('no place'); } };
+  assert.equal(paintAfar(recorder(), { zoom: 0.42, lod: 'province', still: true }, [host, landed], { flags: true, drawn: df, warn: e => flagless.push(e) }), 1);
+  assert.ok(flagless.length === 1 && flagless[0] instanceof TypeError && df.length === 1 && df[0].id === 'landed:78', 'the flags: told once, the opened seal drawn');
+});
+
+test('a flag that cannot be drawn — a canvas that fails while it is drawn, at the middle distance or on the world chart —, or the tie of a row hung away, is left out and told of, once; the flags after it are drawn as they are alone, and the canvas is given back as it was taken; hosts whose flags cannot be worked out are told of, and no flag is laid; a flag whose box the pass will not take is drawn and counted, and that is told of; with no one to tell, or a note that fails, nothing is thrown', () => {
+  const boom = new Error('the canvas fails');
+  /** A canvas a painter before has left a dash on and saved, and has dashed anew since. */
+  const taken = () => { const g = recorder(); g.setLineDash([2, 3]); g.save(); g.setLineDash([4, 1]); return g; };
+  // (three hosts of three nations, on tiles far apart: a flag each, in their tiles' order — the first is the one that fails)
+  const three = castOf({ ...base, standing: [stands('61', 1), stands('62', 20, { faction: 4 }), stands('63', 40, { faction: 3 })] }), then = three.filter(a => a.id !== 'host:61');
+  for (const [say, lod, zoom, op] of [['its plate', 'province', 0.42, 'roundRect'], ['its fill', 'province', 0.42, 'fill'], ['its figures', 'province', 0.42, 'fillText'],
+    ['a pennon\'s foot', 'world', 0.2, 'fill'], ['a pennon\'s pole', 'world', 0.2, 'stroke']]) {
+    const was = lookOf(taken()), kept = taken(), g = failsAt(kept, op, boom), drawn = [], told = [];
+    let n = null;
+    assert.doesNotThrow(() => { n = paintFarFlags(g, three, { zoom, lod, drawn, warn: e => told.push(e) }); }, `${say}, ${lod}`);
+    assert.deepEqual([n, drawn.map(d => d.hosts.join())], [2, ['host:62', 'host:63']], `${say}, ${lod}: the flags after it`);
+    assert.deepEqual(told, [boom], `${say}, ${lod}: told once, of what failed`);
+    assert.deepEqual(lookOf(g), was, `${say}, ${lod}: the canvas given back as it was taken`);
+    const alone = taken();
+    assert.equal(paintFarFlags(alone, then, { zoom, lod }), 2);
+    assert.ok(alone.calls.length >= 10, `${say}, ${lod}: ${alone.calls.length} calls`);
+    assert.deepEqual(kept.calls.slice(-alone.calls.length), alone.calls, `${say}, ${lod}: the flags after it, as they are alone`);
+    for (const warn of [null, () => { throw new Error('the note itself fails'); }]) {
+      assert.equal(paintFarFlags(failsAt(taken(), op, boom), three, { zoom, lod, warn }), 2, `${say}, ${lod}: ${warn ? 'a note that fails' : 'no one to tell'}`);
+    }
+  }
+  // the tie of a row hung away (a skirmish at the gates: five flags — the viewer's two, and three of others', two of
+  // them of two nations on one tile —, and two rows hang away, each tied to its tile — the first tie fails): every
+  // flag is drawn, the other tie too, and the canvas is given back
+  const skirmish = castOf({ ...base, standing: [mine('21', 7, { home: true, garrison: true }), mine('22', 1), stands('61', 1), stands('62', 8, { faction: 4 }), stands('63', 8)] });
+  const whole = recorder();
+  assert.equal(paintFarFlags(whole, skirmish, { zoom: 0.42, lod: 'province' }), 5);
+  const ties = c => c.op === 'moveTo';
+  assert.equal(whole.calls.filter(ties).length, 4, '(two ties, each a dark line under a pale one)');
+  const tk = taken(), was = lookOf(taken()), told = [], drawn = [];
+  assert.equal(paintFarFlags(failsAt(tk, 'moveTo', boom), skirmish, { zoom: 0.42, lod: 'province', drawn, warn: e => told.push(e) }), 5);
+  assert.deepEqual([drawn.length, told, lookOf(tk)], [5, [boom], was], 'a tie that fails');
+  assert.equal(tk.calls.filter(ties).length, 2, 'the other tie is drawn');
+  // (the flags are drawn after the ties, each beginning with its plate: from there on the two pictures are one)
+  const flagsFrom = whole.calls.findIndex(c => c.op === 'roundRect') - 1;
+  assert.ok(flagsFrom > 0 && whole.calls[flagsFrom].op === 'beginPath');
+  assert.deepEqual(tk.calls.slice(-(whole.calls.length - flagsFrom)), whole.calls.slice(flagsFrom), 'the flags, as they are');
+  // which hosts have flags cannot be worked out — a host whose place cannot be read —: told of, once, and no flag is
+  // laid, as `paintAfar` then leaves each opened seal its host's mark (until 2026-12-07 the painter threw: the
+  // second round of the independent review of unit 3d)
+  const host = { id: 'host:78', kind: 'host', own: false, garrison: false, faction: 3, troops: 900, get place() { throw new TypeError('no place'); } };
+  for (const lod of ['province', 'world']) {
+    const unread = taken(), said = [], none = [];
+    let n = null;
+    assert.doesNotThrow(() => { n = paintFarFlags(unread, [host, ...three], { zoom: 0.42, lod, drawn: none, warn: e => said.push(e) }); }, lod);
+    assert.deepEqual([n, none, unread.calls, lookOf(unread)], [0, [], [], lookOf(taken())], lod);
+    assert.ok(said.length === 1 && said[0] instanceof TypeError, `${lod}: told once`);
+    assert.doesNotThrow(() => paintFarFlags(taken(), [host], { zoom: 0.42, lod, warn: () => { throw new Error('the note itself fails'); } }), `${lod}: a note that fails`);
+  }
+  // a pass that will not take a flag's box: the flag is drawn and counted, and that is told of, once a flag
+  const refused = [], dr = [];
+  assert.equal(paintFarFlags(recorder(), three, { zoom: 0.42, lod: 'province', drawn: dr, pass: { block: () => { throw new RangeError('no room for boxes'); } }, warn: e => refused.push(e) }), 3);
+  assert.ok(dr.length === 3 && refused.length === 3 && refused.every(e => e instanceof RangeError), 'a box the pass will not take');
+});
+
+test('the far words when something fails: a march whose line cannot be laid — its road cannot be read, the canvas fails while its line is drawn — is told of, once, and the lines after it are laid (one whose road has no length has no line, and that is no failure); a pass that fails is told of each time it is asked — the march\'s own line then stands where it is asked, as where no place near is free, and another\'s line is left out —, and the canvas is given back', () => {
+  const zoom = 0.42, boom = new Error('the canvas fails');
+  const march = castOf({ ...base, marches: [{ host: '51', unit: 0, troops: 300, hexes: ROAD, departBell: BELL, arriveBell: BELL + 2, arrived: false, share: 0.4, faction: 0 }] })[0];
+  const dep = { id: 'seal:5', kind: 'seal', own: false, faction: 2, place: AT(20), troops: 900000, arriveBell: BELL + 2, due: false };
+  // a march whose road has a hole: told of, the departure's line laid (until 2026-12-07 the words ended there: the
+  // second round of the independent review of unit 3d)
+  const holed = { ...march, id: 'march:x', hexes: [{ q: 0, r: 0 }, null, { q: 2, r: 0 }] }, told = [], drawn = [];
+  let n = null;
+  assert.doesNotThrow(() => { n = paintFarWords(recorder(), [holed, dep], { zoom, lod: 'province', drawn, warn: e => told.push(e) }); });
+  assert.deepEqual([n, drawn.map(d => d.id)], [1, ['seal:5']]);
+  assert.ok(told.length === 1 && told[0] instanceof TypeError, 'told once');
+  // a march whose road has no length — of its tiles, one alone can be placed — has no line, as it has no road on the
+  // ground (paintAfar): that is no failure, and nothing is told (until 2026-12-07 no test held this: the rewriting
+  // tool, after the second round of the independent review of unit 3d, found the guard could go and none would fail)
+  const pointless = { ...march, id: 'march:y', hexes: [{ q: 0, r: 0 }, { q: NaN, r: 0 }] }, toldP = [], drawnP = [];
+  assert.deepEqual([paintFarWords(recorder(), [pointless, dep], { zoom, lod: 'province', drawn: drawnP, warn: e => toldP.push(e) }), drawnP.map(d => d.id), toldP], [1, ['seal:5'], []]);
+  // the canvas fails while the march's own line is drawn: told of, and the departure's line is laid after it, with its
+  // words where they are alone. (The line is drawn by the map's tag painter — map/hostmarks.mjs paintBellTag —, and
+  // what it had saved and set when the canvas failed is its own to give back: the canvas is left a save deeper)
+  const kept = recorder(), saidC = [], dc = [];
+  assert.equal(paintFarWords(failsAt(kept, 'fillText', boom), [march, dep], { zoom, lod: 'province', drawn: dc, warn: e => saidC.push(e) }), 1);
+  assert.deepEqual([dc.map(d => d.id), saidC], [['seal:5'], [boom]]);
+  const alone = recorder();
+  assert.equal(paintFarWords(alone, [dep], { zoom, lod: 'province' }), 1);
+  assert.deepEqual(texts(kept), texts(alone), 'the departure\'s words, where they are alone');
+  assert.equal(kept.depth(), 1, 'the map\'s tag painter\'s own save, not given back');
+  // a pass that fails each time it is asked: the march's own line stands where it is asked — as with no pass —, the
+  // departure's is left out; told of twice; and the canvas is given back (the map's tag painter asks the pass after it
+  // has saved the canvas: through the guard it is not left so)
+  const g = recorder(), said = [], dp = [];
+  const failing = { place: () => { throw new Error('the pass fails'); }, block() {} };
+  assert.doesNotThrow(() => { n = paintFarWords(g, [march, dep], { zoom, lod: 'province', pass: failing, drawn: dp, warn: e => said.push(e) }); });
+  assert.deepEqual([n, dp.map(d => d.id), said.map(e => e.message), lookOf(g)], [1, ['march:51'], ['the pass fails', 'the pass fails'], FRESH]);
+  const free = recorder();
+  paintFarWords(free, [march], { zoom, lod: 'province' });
+  assert.deepEqual(g.calls, free.calls, 'the march\'s own line, where it is asked');
+  // a pass that has no word for a place — only boxes —: the lines are laid as with no pass
+  const boxesOnly = recorder(), plain = recorder();
+  assert.equal(paintFarWords(boxesOnly, [march, dep], { zoom, lod: 'province', pass: { block() {} } }), 2);
+  paintFarWords(plain, [march, dep], { zoom, lod: 'province' });
+  assert.deepEqual(boxesOnly.calls, plain.calls);
+  // with no one to tell, or a note that fails, nothing is thrown
+  for (const warn of [null, () => { throw new Error('the note itself fails'); }]) {
+    assert.doesNotThrow(() => paintFarWords(recorder(), [holed, march, dep], { zoom, lod: 'province', pass: failing, warn }), warn ? 'a note that fails' : 'no one to tell');
+  }
+});
+
 test('the boxes of the ground\'s marks, at their edges: a mark whose place is half said has none; a trace\'s is of the size it was drawn at; a cart\'s is never smaller than the cart on its tile; a march whose road\'s end is no point has its arrowhead\'s alone — each box with its mark\'s name —; and the tile of a mark\'s actor is said only of a place of three whole numbers', () => {
   const zoom = 0.42, k = 1 / zoom;
   assert.deepEqual(farMarkBoxes([{ id: 'a', part: 'far:seal', x: 5, y: NaN }, { id: 'b', part: 'far:seal', x: NaN, y: 5 }, { id: 'c', part: 'far:landed', x: 5 }], zoom), []);
   // a trace: about its point, as far as its burst was drawn — or, where that is not said, the middle distance's 8 px — and half the widest halo
-  const traceBox = more => { const [b] = farMarkBoxes([{ id: 't', part: 'far:trace', x: 100, y: 50, ...more }], zoom); return [b.id, fix(b.x), fix(b.y), fix(b.w)]; };
+  // (each mark is first held to have its one box, so that a mark left out fails here as a test, not by reading a box
+  // that is not there — a rewriting tool cannot tell that from a broken test. Until 2026-12-07 three rewrites of the
+  // far views' tool, permutation-gateway/screens/livingmap/afar-mutants.mjs on the branch that joins the units, failed
+  // so: its full run after the second round of the independent review of unit 3d)
+  const traceBox = more => { const boxes = farMarkBoxes([{ id: 't', part: 'far:trace', x: 100, y: 50, ...more }], zoom); assert.equal(boxes.length, 1, 'a trace has its box'); const [b] = boxes; return [b.id, fix(b.x), fix(b.y), fix(b.w)]; };
   assert.deepEqual(traceBox({ r: 30 }), ['t', fix(100 - 30 - 2.2 * k), fix(50 - 30 - 2.2 * k), fix(60 + 4.4 * k)]);
   for (const more of [{}, { r: NaN }, { r: '30' }]) assert.deepEqual(traceBox(more), ['t', fix(100 - 10.2 * k), fix(50 - 10.2 * k), fix(20.4 * k)], JSON.stringify(more));
   // a cart: near, the cart on its tile is the larger, and its box is of that size
   assert.ok(RADIUS * 0.95 * 1.25 > 30, '(at zoom 1 the cart on its tile is the larger)');
   for (const z of [0.42, 1]) {
-    const u = Math.max(RADIUS * 0.95 * 1.25, 30 / z), [b] = farMarkBoxes([{ id: 'cart:a', part: 'far:cart', x: 100, y: 50 }], z);
+    const u = Math.max(RADIUS * 0.95 * 1.25, 30 / z), boxes = farMarkBoxes([{ id: 'cart:a', part: 'far:cart', x: 100, y: 50 }], z);
+    assert.equal(boxes.length, 1, `zoom ${z}: a cart has its box`);
+    const [b] = boxes;
     assert.deepEqual([b.id, b.part, fix(b.ax), fix(b.ay), fix(b.x), fix(b.y), fix(b.w), fix(b.h)], ['cart:a', 'far:cart', 100, 50, fix(100 - 0.62 * u), fix(50 - 0.47 * u), fix(1.24 * u), fix(0.84 * u)], `zoom ${z}`);
   }
   for (const end of [{ x: 5, y: NaN }, { x: NaN, y: 5 }, null, undefined]) assert.deepEqual(farMarkBoxes([{ id: 'march:51', part: 'far:march', x: 100, y: 50, end }], zoom).map(b => [b.id, b.part]), [['march:51', 'far:march']], JSON.stringify(end));
@@ -2366,11 +2606,13 @@ test('the box of the map\'s warning at its edges: far out, the ring is its 18 sc
   assert.ok(warningBoxes(threat, { zoom: 1, label, g: recorder() })[0].h > warningBoxes(threat, { zoom: 1 })[0].h, '(at zoom 1 the words reach below the ring)');
   assert.deepEqual([lookOf(g1), lookOf(g2)], [FRESH, FRESH]);
   const shaky = new Proxy(recorder(), { get: (t, key) => (key === 'measureText' ? () => { throw new Error('no measure'); } : t[key]), set: (t, key, v) => { t[key] = v; return true; } });
-  const [b] = warningBoxes(threat, { zoom: 0.4, label, g: shaky }), r = Math.max(RADIUS * 1.3, 18 / 0.4) * 1.12;
+  const shaken = warningBoxes(threat, { zoom: 0.4, label, g: shaky }), r = Math.max(RADIUS * 1.3, 18 / 0.4) * 1.12;
+  assert.equal(shaken.length, 1, 'the ring keeps its box though its words cannot be measured');
+  const [b] = shaken;
   assert.deepEqual([fix(b.h), lookOf(shaky)], [fix(2 * r), FRESH]);
 });
 
-test('the far words at their edges: a plate the picture would cut by a fifth of a px is no line, one inside it by as much is — at its left, its top and its right; a caravan\'s as a departure\'s, asked of where its cart is drawn —; a picture of no size, or one that cannot say where anything is seen, is none; asked with nothing they are of the middle distance at zoom 1, and of no canvas, no zoom or the world chart there are none; a plate is measured as the map\'s tag painter measures it, a letter a letter where the canvas cannot measure; a line on a road of two tiles is laid; a line that cannot be laid is not counted; a line that fails is told of, and the canvas is given back', () => {
+test('the far words at their edges: a plate the picture would cut by a fifth of a px is no line, one inside it by as much is — at its left, its top and its right; a caravan\'s as a departure\'s, asked of where its cart is drawn —; a picture of no size, or one that cannot say where anything is seen, is none; asked with nothing they are of the middle distance at zoom 1, and of no canvas, no zoom, the world chart or the tile view there are none; a plate is measured as the map\'s tag painter measures it, a letter a letter where the canvas cannot measure; a line on a road of two tiles is laid; a line that cannot be laid is not counted; a line that fails is told of, and the canvas is given back', () => {
   const zoom = 0.42, k = 1 / zoom, dep = { id: 'seal:5', kind: 'seal', own: false, faction: 2, place: AT(20), troops: 900000, arriveBell: BELL + 2, due: false };
   const c = placePoint(AT(20)), from = { x: c.x, y: c.y - RADIUS * 0.5 }, text = sealText(dep);
   // (screen px: the plate's width — this stand-in measures 7 px a letter, and a plate has 22 px of margins — and its height)
@@ -2384,12 +2626,15 @@ test('the far words at their edges: a plate the picture would cut by a fifth of 
   const away = (x, y) => ({ x: (x - from.x) * zoom - 5000, y: (y - from.y) * zoom - 5000 });
   for (const [size, n] of [[{ w: 1200, h: 800 }, 0], [{ w: 1, h: 1 }, 0], [{ w: 0, h: 800 }, 1], [{ w: 1200, h: 0 }, 1], [{ w: 1200 }, 1], [null, 1]]) assert.equal(paintFarWords(recorder(), [dep], { zoom, lod: 'province', seen: away, size }), n, JSON.stringify(size));
   assert.equal(paintFarWords(recorder(), [dep], { zoom, lod: 'province', seen: 'here', size: { w: 1200, h: 800 } }), 1);
-  // asked with nothing: the middle distance at zoom 1; of no canvas, no zoom, the world chart: none, and nothing to tell
+  // asked with nothing: the middle distance at zoom 1; of no canvas, no zoom, the world chart, the tile view: none, and
+  // nothing to tell (the tile view's lines are the map's own. The page asks for no far words there — living/index.mjs
+  // — and until 2026-12-07 no test held the painter to it: a rewrite of the far views' tool found it, in its full run
+  // after the second round of the independent review of unit 3d)
   const bare = recorder(), plain = recorder();
   assert.equal(paintFarWords(bare, [dep]), 1);
   paintFarWords(plain, [dep], { zoom: 1, lod: 'province' });
   assert.deepEqual(bare.calls, plain.calls);
-  for (const [g, how, what] of [[null, {}, 'no canvas'], [{}, {}, 'a canvas that cannot save'], [recorder(), { zoom: 0 }, 'zoom 0'], [recorder(), { zoom: -1 }, 'a zoom under 0'], [recorder(), { lod: 'world' }, 'the world chart']]) {
+  for (const [g, how, what] of [[null, {}, 'no canvas'], [{}, {}, 'a canvas that cannot save'], [recorder(), { zoom: 0 }, 'zoom 0'], [recorder(), { zoom: -1 }, 'a zoom under 0'], [recorder(), { lod: 'world' }, 'the world chart'], [recorder(), { lod: 'tile' }, 'the tile view']]) {
     const told = [];
     assert.deepEqual([paintFarWords(g, [dep], { zoom, lod: 'province', ...how, warn: e => told.push(e) }), told.length], [0, 0], what);
   }

@@ -778,10 +778,11 @@ export function startLiving({ map, engine: pageEngine = fx, fs = FS, fogTrial = 
       const farPass = mapped ?? map.labelPass?.(z, true) ?? null;
       framePass = null;
       // (the marks of how another nation's hosts stand to the viewer's: of the facts this cast was made from; with
-      // none, no flag carries one)
+      // none, no flag carries one. A flag the painter cannot draw is told of here — `warn` — and the others are
+      // drawn: since 2026-12-07 the painter no longer throws, and a call with no one to tell would drop that word)
       const rel = relations;
       paintFarFlags(g, cast, { zoom: z, lod, drawn, pass: farPass, lens: model?.lens ?? null,
-        viewer: rel?.viewer ?? null, relationsAt: rel?.of ? (p, q) => rel.of.get(`${p},${q}`) ?? 0 : null });
+        viewer: rel?.viewer ?? null, relationsAt: rel?.of ? (p, q) => rel.of.get(`${p},${q}`) ?? 0 : null, warn });
       // (the words keep clear of what this picture's ground shows of the cast, and of the map's own warnings of an
       // attack, which the map writes without its label pass — its source's `threats`, and its words for one)
       let marks = [];

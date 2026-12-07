@@ -71,6 +71,10 @@ test('a land\'s words may stand on the middle of a Province of it that is inside
   // kept clear of the picture's sides
   assert.deepEqual(wordSpots([a], view, 30), []);
   assert.deepEqual(wordSpots([a], view, 20), [a]);
+  // and of its top and bottom (until 2026-12-07 no test held the margin there: a rewrite of the far views' tool found
+  // it, in its full run after the second round of the independent review of unit 3d)
+  const top = { x: 1000, y: 320 }, bottom = { x: 1000, y: 680 };
+  assert.deepEqual([wordSpots([top], view, 30), wordSpots([top], view, 20), wordSpots([bottom], view, 30), wordSpots([bottom], view, 20)], [[], [top], [], [bottom]]);
   // on the side itself: inside
   assert.deepEqual(wordSpots([{ x: 1400, y: 700 }], view), [{ x: 1400, y: 700 }]);
   assert.deepEqual(wordSpots([{ x: 1400.5, y: 700 }], view), []);

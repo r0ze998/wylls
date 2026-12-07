@@ -277,13 +277,17 @@ const LIST = [
   // ---- the independent check's own rewrites (2026-11-29): living/facts.mjs
   ['RA01', FA, 'a page under the fog before its first village is read as a page WITHOUT the fog (facts unfogged, and not barred)', 'if (!active) return null;', 'if (!active || !(fs?.holdings?.length > 0)) return null;'],
   ['RA02', FA, 'a tile for which a survey gives no level (0: no land there; not a number) is in sight', SIGHT_BOTH, 'return Math.min(Number(survey.levelOf(p, q, tile)) || 3, Number(view.survey.levelOf(p, q, tile)) || 3);'],
-  ['RA03', FA, 'a survey that cannot be asked shows everything (the catch of `sight` answers 3)', '      return survey?.levelOf ? survey.levelOf(p, q, int(tile) ? tile : undefined) : 3;\n    } catch { return 0; }', '      return survey?.levelOf ? survey.levelOf(p, q, int(tile) ? tile : undefined) : 3;\n    } catch { return 3; }'],
+  // (RA03, RA09: worded on 2026-12-07 for the lines as the two rounds of the independent review of unit 3d left them —
+  // a page with no survey sees no tile, and a survey with no word for a Province reads it as its word for a place
+  // asked of it says —: until the implementer's `--stale`, after the mending of the second round, found them stale,
+  // they named the lines as they had stood)
+  ['RA03', FA, 'a survey that cannot be asked shows everything (the catch of `sight` answers 3)', '      return survey?.levelOf ? survey.levelOf(p, q, int(tile) ? tile : undefined) : 0;\n    } catch { return 0; }', '      return survey?.levelOf ? survey.levelOf(p, q, int(tile) ? tile : undefined) : 0;\n    } catch { return 3; }'],
   ['RA04', FA, 'a page that cannot say whose a record is tells the fog it is the viewer\'s own', MINE, 'const mine = r => { try { return !!fs.isMine?.(r); } catch { return true; } };'],
   ['RA05', FA, 'a page with no word for "mine" tells the fog every record is the viewer\'s own', MINE, 'const mine = r => { try { return fs.isMine ? !!fs.isMine(r) : true; } catch { return false; } };'],
   ['RA06', FA, 'where the fog\'s view carries no rings, the page\'s raw rings are read (whose village, whose Province)', 'const rings = fog ? view?.overviews ?? null : fs.overviews;', 'const rings = fog ? view?.overviews ?? fs.overviews : fs.overviews;'],
   ['RA07', FA, 'a Province the fog shows no holder of is ringed by the holder the page\'s raw rings say', 'return { p: r?.p, q: r?.q, control: int(shown) ? shown : r?.control }; });', 'return { p: r?.p, q: r?.q, control: int(shown) ? shown : r?.control ?? [...(fs.overviews?.values?.() ?? [])].flatMap(o => o?.provinces ?? []).find(x => x.p === r?.p && x.q === r?.q)?.control }; });'],
   ['RA08', FA, 'the memory of fights asks the map\'s reader of EVERY Province the page holds (a read of a clash out of sight is started)', 'for (const m of fs.marches ?? []) land(m?.dest);', 'for (const m of fs.marches ?? []) land(m?.dest);\n      for (const env of fs.provinces?.values?.() ?? []) land(env?.province);'],
-  ['RA09', FA, 'a Province that was only seen before is the viewer\'s to read: its clash is asked for', 'survey.province(p, q)?.max >= 3 : !fog)', 'survey.province(p, q)?.max >= 2 : !fog)'],
+  ['RA09', FA, 'a Province that was only seen before is the viewer\'s to read: its clash is asked for', 'survey.province(p, q)?.max >= 3 : !fog && sight(p, q) >= 3)', 'survey.province(p, q)?.max >= 2 : !fog && sight(p, q) >= 3)'],
   ['RA10', FA, 'an expedition that has arrived is taken as open, opened by the runner or not', OPEN, 'open: !!m.open || m.expedition === true,'],
   ['RA11', FA, 'a caravan whose arrival time cannot be read as a turn has no arrival turn (the fallback is gone)', ARRIVE, 'const arriveBell = arriveBellOfTs(c, ts => bellAt(genesisTs, ts));'],
   ['RA12', FA, 'a caravan that arrives at the very second a turn begins is told the turn before', ARRIVE, 'const arriveBell = arriveBellOfTs(c, ts => bellAt(genesisTs, ts - 1)) ?? caravanArriveBell(c);'],

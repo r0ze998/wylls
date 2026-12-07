@@ -2248,6 +2248,25 @@ test('from afar, at the middle distance, the page says in words what its marks a
     assert.equal(warned.length, 1, 'told once');
     assert.ok(warned[0][0] === 'living map:' && warned[0][1] instanceof TypeError);
   } finally { globalThis.console.warn = say; slip.end(); }
+  // a slip while a flag is drawn — here the canvas of the words fails as the flag's plate is drawn, the first plate of
+  // the picture — is told of by the page, once: the painter tells of it through the note the page hands it. The flag
+  // is left out, and the words are laid all the same. (Until 2026-12-07 the painter threw: the page's catch of its
+  // whole far step told of it and left the words out. The second round of the independent review of unit 3d made the
+  // painter draw each flag on its own; the page then handed it no note, and a flag that failed was told of to no one)
+  const fallen = [];
+  const flagged = staged('', x => { x.board.hosts.push({ id: '21', p: 1, q: 0, tile: 22, unit: 0, troops: 600, state: 1, standing: true, forming: false, sealed: false, stamina: 120, readyBell: 0, fromBell: 0, home: false }); });
+  globalThis.console.warn = (...a) => { fallen.push(a); };
+  try {
+    const label = flagged.map.canvas.getContext('2d');
+    let failed = false;
+    const failing = new Proxy(label, { get: (t, key) => (key === 'roundRect' && !failed ? () => { failed = true; throw new RangeError('the canvas fails'); } : t[key]), set: (t, key, v) => { t[key] = v; return true; } });
+    flagged.map.canvas.getContext = () => failing;
+    const shot = afar(flagged, 'province', ZOOM);
+    assert.deepEqual([lines(shot), shot.drawn.filter(d => d.part === 'far:host').length, shot.drawn.filter(d => d.part === 'far:seal').length], [[[id, LINE]], 0, 1], 'the flag left out; the words laid, the departure\'s mark drawn');
+    assert.ok(failed, 'the canvas failed');
+    assert.equal(fallen.length, 1, 'told once');
+    assert.ok(fallen[0][0] === 'living map:' && fallen[0][1] instanceof RangeError);
+  } finally { globalThis.console.warn = say; flagged.end(); }
   // a slip while the page makes the boxes the words keep clear of — here its source's list of warnings fails as it
   // is read — is told of by the page, once, where it happens: the words of that picture are laid all the same
   // (without those boxes)
@@ -2325,11 +2344,16 @@ test('from afar the page marks where a fight was decided, of the records it hold
   // judged where the page first holds the record — in the tile view too —, by the sight of THAT look, and another's
   // told while its tile is in sight NOW: seen then and in sight now, the trace is there from afar; its tile gone out
   // of sight since — seen before, or not at all —, it is not (since 2026-12-07, FARVIEW-2.ja.md: until then it
-  // stayed); not seen then, there is none though the tile has come into sight
+  // stayed); not seen then, there is none though the tile has come into sight. (In these scenes another tile of the
+  // Province is in sight throughout — the survey's word for the Province, map/survey.mjs `province`, by which the page
+  // reads it —: the Province is read at the first look, whatever its tile of the fight shows. Until 2026-12-07 a survey
+  // with no such word read every Province, and these scenes were made with none: the second round of the independent
+  // review of unit 3d)
   for (const [first, then, want] of [[3, 3, 1], [3, 0, 0], [3, 2, 0], [2, 3, 0], [0, 3, 0]]) {
     let level = first;
     const v = staged({ sight: () => level });
     try {
+      v.model.survey.province = () => ({ max: 3 });
       assert.equal(v.picture().cast.filter(a => a.kind === 'trace').length, 0);
       level = then;
       assert.equal(traces(v.far('province', 0.38)).length, want, `level ${first} at the first look, in the tile view; then ${then}`);
