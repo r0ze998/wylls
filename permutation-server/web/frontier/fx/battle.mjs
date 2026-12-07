@@ -417,14 +417,14 @@ export function stageBattle(fx, play, opts = {}) {
       //  amplitude falling with the square of what is left, on noise (fx/engine.mjs shakeAt). The full scene keeps its own)
       const shk = warp ? [[2, 120], [2, 120], [2.5, 130], [6, 220]][j] : [[3, 150], [4, 160], [5, 180], [7.5, 240]][j];
       fx.shake(shk?.[0] ?? 4, shk?.[1] ?? 160, { seed: sd, delay: at(h), tag });
-      fx.sound('clash', { delay: at(h), seed: sd, level: 0.7 + 0.3 * (p / 1.4) });
-      if (last) fx.sound('drum', { delay: at(h) + 0.02, seed: sd, level: 0.8 });
+      fx.sound('clash', { delay: at(h), seed: sd, level: 0.7 + 0.3 * (p / 1.4), tag });
+      if (last) fx.sound('drum', { delay: at(h) + 0.02, seed: sd, level: 0.8, tag });
     });
   }
   // 4. the verdict across the map, in the holder's colour
   if (title) {
     keep(fx.play('banner', { title: title.title, sub: title.sub, color: title.color, tone: title.tone, vy: titleY, room: takes ? 'stage' : null, dur: Math.max(1.6, 2.5 / speed), delay: at(PHASE.fates + 0.3), seed: `${id}|title` }));
-    if (title.won) fx.sound('shimmer', { delay: at(PHASE.fates + 0.3), seed: id });
+    if (title.won) fx.sound('shimmer', { delay: at(PHASE.fates + 0.3), seed: id, tag });
     // 5. the aftermath: the tile and the land around it pulse in that colour
     if (title.verdict.winner !== null) {
       keep(fx.play('glow', { q: main.q, r: main.r, radius: 1, color: title.color, hold: 1.5 / speed + 0.3, delay: at(PHASE.fates + 0.75), seed: `${id}|after` }));

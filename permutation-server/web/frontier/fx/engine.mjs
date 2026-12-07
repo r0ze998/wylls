@@ -595,6 +595,8 @@ export function createEngine({ clock = defaultClock, motion = defaultMotion, bus
       if (tag === null || tag === undefined) return 0;
       let n = particles.drop?.(tag) ?? 0;
       for (let i = shakes.length - 1; i >= 0; i--) if (shakes[i].tag === tag) { shakes.splice(i, 1); n++; }
+      // (fix-577, F-4: and the sounds played with it — fx/audio.mjs cut)
+      try { audio().cut?.(tag); } catch { /* no audio */ }
       if (n) { version++; kick(); }
       return n;
     },

@@ -826,18 +826,20 @@ test('ps-fui: season-scoped preferences, defaults for anything damaged, the last
   assert.equal(key, 'ps-fui:localnet:P:1');
   assert.deepEqual(fui.loadUi(s, key), { ...fui.DEFAULTS, dismissed: [] });
   fui.saveUi(s, key, { fog: false, tab: 'marches', lastTicket: [{ p: 3, q: 0, site: 2 }] });
-  assert.deepEqual(fui.loadUi(s, key), { v: 1, fog: false, lod: 'world', tab: 'marches', dismissed: [], lastTicket: [{ p: 3, q: 0, site: 2 }], ticketSeen: true, lastTicketBell: null, autoPan: false, battleFx: 'normal', guide: 'all', effects: 'full', waitPanel: 'open', shake: true });
+  assert.deepEqual(fui.loadUi(s, key), { v: 1, fog: false, lod: 'world', tab: 'marches', dismissed: [], lastTicket: [{ p: 3, q: 0, site: 2 }], ticketSeen: true, lastTicketBell: null, autoPan: false, battleFx: 'normal', guide: 'all', effects: 'full', waitPanel: 'open', shake: 'on' });
   // the effects level (fx/motion.mjs): a chosen level is kept, anything else reads as 'full'
   assert.equal(fui.saveUi(s, key, { effects: 'reduced' }).effects, 'reduced');
   assert.equal(fui.saveUi(s, key, { effects: 'off' }).effects, 'off');
   s.set(key, JSON.stringify({ v: 1, fog: 'no', tab: 'evil', lod: 'x', lastTicket: [{ p: 1, q: 0, site: 99 }], dismissed: [1, 'a'], ticketSeen: 'x', lastTicketBell: -3, effects: 'loud' }));
-  assert.deepEqual(fui.loadUi(s, key), { v: 1, fog: true, lod: 'world', tab: 'map', dismissed: ['a'], lastTicket: null, ticketSeen: true, lastTicketBell: null, autoPan: false, battleFx: 'normal', guide: 'all', effects: 'full', waitPanel: 'open', shake: true });
+  assert.deepEqual(fui.loadUi(s, key), { v: 1, fog: true, lod: 'world', tab: 'map', dismissed: ['a'], lastTicket: null, ticketSeen: true, lastTicketBell: null, autoPan: false, battleFx: 'normal', guide: 'all', effects: 'full', waitPanel: 'open', shake: 'on' });
   // (pt-first-battle, Q-PT-13) the "While you wait" panel's fold: 'open' | 'closed', anything else reads as 'open'
   assert.equal(fui.saveUi(s, key, { waitPanel: 'closed' }).waitPanel, 'closed');
   assert.equal(fui.saveUi(s, key, { waitPanel: 'gone' }).waitPanel, 'open');
-  // (wyl16-playback) the screen shake's own switch: on unless saved false
-  assert.equal(fui.saveUi(s, key, { shake: false }).shake, false);
-  assert.equal(fui.saveUi(s, key, { shake: 'x' }).shake, true);
+  // (wyl16-playback) the screen shake's own switch: 'on' | 'off' (fix-577: the format of #575/#576), anything else 'on'
+  assert.equal(fui.saveUi(s, key, { shake: 'off' }).shake, 'off');
+  assert.equal(fui.saveUi(s, key, { shake: 'on' }).shake, 'on');
+  assert.equal(fui.saveUi(s, key, { shake: 'x' }).shake, 'on');
+  assert.equal(fui.saveUi(s, key, { shake: false }).shake, 'off', 'a boolean an earlier build saved');
   // W6-D: a ticket filed but not yet shown by the herald is not "ended"; the
   // filing bell is kept with it (integ-W6 review).
   fui.saveUi(s, key, { lastTicket: [{ p: 3, q: 0, site: 2 }], ticketSeen: false, lastTicketBell: 40 });

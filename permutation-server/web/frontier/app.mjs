@@ -230,6 +230,7 @@ import { UNIT_KINDS } from './people/units.mjs';
 import { momentSnapshot, detectMoments, liveMoments, mergeNewVillages } from './people/moments.mjs';
 import * as pins from './hud/pins.mjs';
 import { battleScene, startBattle, battleLive, endBattle, BATTLE_SPEEDS, PHASE, PLAYBACK } from './people/battle.mjs';
+import { recordScene, provinceAfterTurn } from './map/ownclash.mjs';
 import { warpEnd } from './people/warp.mjs';
 import { decode as decodeAccount } from './fcodec.mjs';
 import { fromBase64 } from '../sdk/bytes.mjs';
@@ -462,7 +463,7 @@ function settingsMarkup(FS) {
     <div class="choice-row" role="group" aria-label="${L`ガイドの強さ`}"><span class="choice-k">${L`ガイドの強さ`}</span><span class="seg">${guide.GUIDE_LEVELS.map(v => html`<button type="button" class="seg-btn" data-act="guide-level" data-v="${v}" aria-pressed="${guide.guideLevel(FS) === v ? 'true' : 'false'}">${guide.GUIDE_TEXT[v]()}</button>`)}</span></div>
     <div class="choice-row" role="group" aria-label="${L`戦いの演出`}"><span class="choice-k">${L`戦いの演出`}</span><span class="seg">${['normal', 'fast', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="battle-fx" data-v="${v}" aria-pressed="${(FS.ui?.battleFx ?? 'normal') === v ? 'true' : 'false'}">${BATTLE_FX_TEXT[v]()}</button>`)}</span></div>
     <div class="choice-row" role="group" aria-label="${L`動きの演出`}"><span class="choice-k">${L`動きの演出`}</span><span class="seg">${['full', 'reduced', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-level" data-v="${v}" aria-pressed="${(FS.ui?.effects ?? 'full') === v ? 'true' : 'false'}">${FX_LEVEL_TEXT[v]()}</button>`)}</span></div>
-    <div class="choice-row" role="group" aria-label="${L`画面の揺れ`}"><span class="choice-k">${L`画面の揺れ`}</span><span class="seg">${['on', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-shake" data-v="${v}" aria-pressed="${((FS.ui?.shake !== false) ? 'on' : 'off') === v ? 'true' : 'false'}">${v === 'on' ? L`オン` : L`オフ`}</button>`)}</span></div>
+    <div class="choice-row" role="group" aria-label="${L`画面の揺れ`}"><span class="choice-k">${L`画面の揺れ`}</span><span class="seg">${['on', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-shake" data-v="${v}" aria-pressed="${(FS.ui?.shake === 'off' ? 'off' : 'on') === v ? 'true' : 'false'}">${v === 'on' ? L`オン` : L`オフ`}</button>`)}</span></div>
     <div class="choice-row" role="group" aria-label="${L`音`}"><span class="choice-k">${L`音`}</span><span class="seg">${['on', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-sound" data-v="${v}" aria-pressed="${(fxAudio().muted ? 'off' : 'on') === v ? 'true' : 'false'}">${v === 'on' ? L`オン` : L`オフ`}</button>`)}</span></div>
     ${globalThis.__fxMusic ? html`<div class="choice-row" role="group" aria-label="${L`音楽`}"><span class="choice-k">${L`音楽`}</span><span class="seg">${['on', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-music" data-v="${v}" aria-pressed="${(globalThis.__fxMusic.on ? 'on' : 'off') === v ? 'true' : 'false'}">${v === 'on' ? L`オン` : L`オフ`}</button>`)}</span></div>` : ''}
     ${onboardingCard.renderRestore(FS)}
@@ -3414,11 +3415,12 @@ async function clashTold(x) {
   const { p, q, bell } = x.battle;
   let item = { ...x };
   try {
-    const r = await heraldRef?.clash(p, q, bell).catch(() => null);
+    const [r, kernel] = await Promise.all([heraldRef?.clash(p, q, bell).catch(() => null), recordKernel()]);
     let before = null;
     try { before = r?.report?.province_before_b64 ? decodeAccount('Province', fromBase64(r.report.province_before_b64)) : null; } catch { before = null; }
-    const after = FS.provinces.get(`${p},${q}`)?.province ?? null;
-    const scene = r?.ok && r.inputs ? battleScene({ p, q, bell, inputs: r.inputs, before, after: after && after.resolvedNext > bell ? after : null }) : null;
+    // (fix-577: every side's "after" is the record's — map/ownclash.mjs recordScene —, never a later reading's)
+    const now = FS.provinces.get(`${p},${q}`)?.province ?? null;
+    const scene = r?.ok && r.inputs ? recordScene({ p, q, bell, inputs: r.inputs, before, now, report: r.report, kernel }) : null;
     const mine = id => { try { const h = hostParts(id); return !!h && (FS.holdings ?? []).some(o => o.p === h.p && o.q === h.q && o.site === h.site); } catch { return false; } };
     const sides = t => [...(t.attackers ?? []), ...(t.defenders ?? [])];
     const tile = scene ? scene.tiles.find(t => sides(t).some(s0 => mine(s0.id))) ?? null : null;
@@ -3797,7 +3799,7 @@ function syncBattleWorld() {
   if (FS.replayAsk && FS.replayAsk.world !== world) { FS.replayAsk = null; renderFeed(); }
   return world;
 }
-let battleBack = null;
+let battleBack = null, battleBackGo = null, battleSkipOff = null;
 // (2026-11-17, ⑦: the camera's place kept for a battle — camKeep 'battle' — belongs to the pinned world it was kept in
 //  (battleKeepWorld), and to the map as the person had last touched it then (`map.touchedAt`: every pointerdown — also
 //  a touch that only stops a flight, which the map's move count does not see —, the wheel, the map's keys). The way
@@ -3826,7 +3828,8 @@ export async function playBattle(p, q, bell, { focus = false, auto = false, stil
   //  of the same province is already playing is called off too: the older answer does not replace the newer picture.
   //  A scene asked for by name — the report's 見る — plays as before.)
   const world = momentWorld(), source = heraldRef;
-  const r = await source.clash(p, q, bell).catch(() => null);
+  // (fix-577: the page's kernel with it, which recomputes the record's outcome for the scene — map/ownclash.mjs recordScene)
+  const [r, kernel] = await Promise.all([source.clash(p, q, bell).catch(() => null), recordKernel()]);
   // (`asked`: an explicit request's own validity — app playAsked: still the last press, still the report it was pressed
   //  in (or still none). Checked here, before anything is staged, flown to or put on the map, like `still`; unlike
   //  `still` it does not make the request one the page stages by itself: a newer scene of the province does not call off
@@ -3839,10 +3842,13 @@ export async function playBattle(p, q, bell, { focus = false, auto = false, stil
   if (!r?.ok || !r.inputs) return false;
   let before = null;
   try { before = r.report?.province_before_b64 ? decodeAccount('Province', fromBase64(r.report.province_before_b64)) : null; } catch { before = null; }
-  const after = FS.provinces.get(`${p},${q}`)?.province ?? null;
+  const now = FS.provinces.get(`${p},${q}`)?.province ?? null;
   // (the viewer's own villages in the province: the map draws them larger, and a fight there is staged before them)
   const ownTiles = new Set((FS.holdings ?? []).filter(h => h.p === p && h.q === q && Number.isInteger(h.tile)).map(h => h.tile));
-  const scene = battleScene({ p, q, bell, inputs: r.inputs, before, after: after && after.resolvedNext > bell ? after : null, ownTiles });
+  // (fix-577, verify-pr577b F-1: the playback equals the record. The province the page holds now was taken as the turn's
+  //  "after" whenever it had resolved that turn — a reading turns later, after a host had left, staged the defenders as
+  //  wiped out and the attacker as the winner. Each side's after is now the record's own: map/ownclash.mjs recordScene)
+  const scene = recordScene({ p, q, bell, inputs: r.inputs, before, now, report: r.report, kernel, ownTiles });
   if (!scene) return false;
   // (a scene the page stages by itself, with no flight to it — "pan to combat" is the player's to switch on — plays
   // only where it can be seen whole: staged at the edge of the picture it was cut by the screen. Out of sight, the
@@ -3869,17 +3875,32 @@ export async function playBattle(p, q, bell, { focus = false, auto = false, stil
     clearTimeout(battleBack);
     // (the flights to the scene are the page's and the effects layer's own; a place the player goes to meanwhile is
     // reported by name: goToItem, the plate, a selection that flies)
-    battleBack = setTimeout(() => {
-      battleBack = null;
+    battleSkipOff?.(); battleSkipOff = null;
+    const back = () => {
+      battleBack = null; battleSkipOff?.(); battleSkipOff = null;
       if (momentWorld() !== world || (mapRef?.touchedAt ?? null) !== battleTouched) { camKeep.drop('battle'); return; }
       camKeep.back('battle', { ms: calm() ? 0 : 420, slack: Infinity });
-    }, secs * 1000);
+    };
+    battleBack = setTimeout(back, secs * 1000);
+    battleBackGo = back;
   }
   // (wyl16-playback, r0ze WYL-16: a clash asked for by name — the notice's 見る / View, a report's replay — is the short
   //  playback, move → attack → hit → kill in ≤ 2.5 s on the scene's bent clock, skippable; the record and the scene are
   //  the same. A scene the page stages by itself keeps the setting's pace)
   const play = startBattle(scene, performance.now() / 1000, BATTLE_SPEEDS[fx] || 1, short ? { warp: PLAYBACK.knots } : {});
   play.world = world;
+  // (fix-577, verify-pr577b F-5: a skipped playback ends 1.4 s after the press — its result standing, then the exit —
+  //  and the camera comes back then, not at the full playback's length, which left it on an empty stage for ~3 s)
+  if (short && focus && mapRef && battleBack) {
+    const timer = battleBack, back = battleBackGo;
+    battleSkipOff = fxOn('battle:skip', e => {
+      if (e?.play !== play) return;
+      battleSkipOff?.(); battleSkipOff = null;
+      if (battleBack !== timer) return;
+      clearTimeout(battleBack);
+      battleBack = setTimeout(back, (warpEnd(PLAYBACK.skipped) + 0.9) * 1000);
+    });
+  }
   FS.battles = [...(FS.battles ?? []).filter(b => !(b.scene.p === p && b.scene.q === q)), play];
   // staged by the effects layer (fx/battle.mjs): the dimmed map, the scene on its own canvas, the title
   fxEmit('battle', { play, focus, zoom: focus ? 2.1 : null, viewerFaction: FS.citizen?.faction ?? null, lossText: n => L`−${fmtNum(n)} 兵`, numText: n => fmtNum(n) });
@@ -4852,7 +4873,7 @@ export const HUD_ACTIONS = {
   },
   // how much may move (fx/motion.mjs reads FS.ui.effects) and the sound's mute (fx/audio.mjs, remembered on this device)
   // (wyl16-playback: the screen shake's own switch — fx/motion.mjs shakeOn)
-  'fx-shake': d => { if (!['on', 'off'].includes(d.v)) return; const sc = scope(); FS.ui = sc ? saveUiOver(sc, { shake: d.v === 'on' }) : { ...(FS.ui ?? {}), shake: d.v === 'on' }; invalidate('panel'); },
+  'fx-shake': d => { if (!['on', 'off'].includes(d.v)) return; const sc = scope(); FS.ui = sc ? saveUiOver(sc, { shake: d.v }) : { ...(FS.ui ?? {}), shake: d.v }; invalidate('panel'); },
   'fx-level': d => { if (!['full', 'reduced', 'off'].includes(d.v)) return; const sc = scope(); FS.ui = sc ? saveUiOver(sc, { effects: d.v }) : { ...(FS.ui ?? {}), effects: d.v }; invalidate('panel', 'map'); },
   'fx-sound': d => { fxAudio().setMuted(d.v !== 'on'); renderSound(); invalidate('panel'); },
   // the background music's own on / off (fx/music.mjs; only a page with a music pack has `__fxMusic`: the walletless demo)
@@ -4933,6 +4954,9 @@ function setFlags(next) {
 }
 const setFlag = (flag, add = true) => setFlags(withFlag(FS.ui?.dismissed ?? [], flag, add));
 
+/** (fix-577) The season's kernel for a replay's recompute of the record (map/ownclash.mjs recordScene), or null. */
+const recordKernel = () => seasonKernel().catch(() => null);
+
 /** The page's kernel, with the season's ruleset required (practice and verify refuse another). */
 async function seasonKernel() {
   // (TEST-ONLY coexist lane: its Season's kernel is the S1 one under flocalplay-lane.mjs's one alias; every other hash: itself)
@@ -4976,7 +5000,7 @@ export async function openReport(p, q, bell) {
     try { FS.report.before = r.report?.province_before_b64 ? decodeAccount('Province', fromBase64(r.report.province_before_b64)) : null; } catch { FS.report.before = null; }
     const now = FS.provinces.get(`${p},${q}`)?.province ?? null;
     // (resolved through that bell, and no later clash there: quiet turns since change nothing that fought)
-    FS.report.after = now && now.resolvedNext > bell && (now.resolveSummary?.bell ?? bell) <= bell ? now : null;
+    FS.report.after = provinceAfterTurn(now, bell);
     FS.report.destroyed = now?.resolveSummary?.bell === bell ? Number(now.resolveSummary.destroyed ?? 0) : null;
   }
   if (r.ok && FS.mode === 'play') setFlag(FLAG.report);
@@ -5850,7 +5874,7 @@ export async function boot() {
     iconizeMapTools(globalThis.document);
     // (fix-loop5, B-13: an illustrated icon that failed to load — the server out of reach for a moment — is asked again)
     watchArtIcons(globalThis.document);
-    startFx({ map, canvas, effects: () => FS.ui?.effects, shake: () => FS.ui?.shake !== false });   // the effects layer and, with ?fx=, its demo switch (fx/index.mjs)
+    startFx({ map, canvas, effects: () => FS.ui?.effects, shake: () => FS.ui?.shake ?? null });   // the effects layer and, with ?fx=, its demo switch (fx/index.mjs)
     // `?fx=hand-…`: the conquest panels alone, from records of finished runs, under the demo tag (hud/handdemo.mjs; loaded on demand)
     try { const q = new URLSearchParams(globalThis.location?.search ?? ''); if (/(^|,)\s*hand-/.test(q.get('fx') ?? '')) import('./hud/handdemo.mjs').then(m => m.startHandDemo({ params: q })).catch(e => console.warn('hand demo:', e)); } catch { /* no address */ }
     renderLenses();
