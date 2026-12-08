@@ -7,7 +7,8 @@ import { NO_GO, noGoRects } from '../../permutation-server/web/frontier/hud/inse
 import { EFFECTS, labelOff, labelBlocked } from '../../permutation-server/web/frontier/fx/effects.mjs';
 import { siteInSight, stageBanner, createEconomyFx, STAGE_SUB, STAGE_BANNER_SECS, WORDS } from '../demo/src/economyfx.mjs';
 import { councilHold, councilResult, COUNCIL_WAIT_MS, markerFold } from '../demo/src/goalhud.mjs';
-import { bringMarker, markerInSight, playPlan } from '../demo/src/pathexplore.mjs';
+import { bringMarker, playPlan, freeRoom } from '../demo/src/pathexplore.mjs';
+import { mapShows } from '../demo/src/loadcover.mjs';
 import { tileHex } from '../../permutation-server/web/frontier/fgeo.mjs';
 import { project } from '../../permutation-server/web/map.mjs';
 
@@ -134,18 +135,31 @@ test('Q-LP74-5: the card folds after a sealed marker march (phone); the marker i
   assert.equal(markerFold({ was: before }, { host: '2', at: 9 }, true), true, 'a new departure');
   assert.equal(markerFold({ was: before }, before, true), false, 'put away unsealed');
   assert.equal(markerFold({ was: null }, { host: '2', at: 9 }, false), false, 'not on a wide screen');
-  const fired = [];
-  const view = { CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init.detail; } }, dispatchEvent: e => fired.push(e) };
-  const marker = { getBoundingClientRect: () => rect(180, 380, 40, 55) };
-  const docWith = (top, composing = false) => ({ getElementById: id => (id === 'mc-title' && composing ? {} : null), querySelector: () => marker, elementFromPoint: () => top });
-  const sheet = { id: 'panel', closest: () => null }, canvas = { id: 'frontier-map', closest: () => null };
-  assert.equal(markerInSight(docWith(canvas)), true);
-  assert.equal(markerInSight(docWith(sheet)), false);
-  assert.equal(bringMarker({ p: 3, q: 1, tile: 9 }, docWith(canvas), view), false, 'in sight: the camera stays');
-  assert.equal(bringMarker({ p: 3, q: 1, tile: 9 }, docWith(sheet, true), view), false, 'never while a march is composed');
-  assert.equal(bringMarker({ p: 3, q: 1, tile: 9 }, docWith(sheet), view), true);
-  assert.deepEqual(fired.map(e => [e.type, e.detail]), [['wylls:fly-to', { p: 3, q: 1, tile: 9, zoom: 0 }]]);
+  // in sight: what the page shows at the standard's middle is the map (through the load cover)
+  const canvas = { id: 'frontier-map', closest: () => null }, sheet = { id: 'panel', closest: () => null }, cover = { id: 'demo-cover', closest: () => null };
+  assert.equal(mapShows({ elementFromPoint: () => canvas }, 10, 10), true);
+  assert.equal(mapShows({ elementFromPoint: () => sheet }, 10, 10), false);
+  assert.equal(mapShows({ elementFromPoint: () => cover, elementsFromPoint: () => [cover, canvas] }, 10, 10), true, 'through the load cover');
   assert.match(src('../demo/src/pathexplore.mjs'), /if \(m\.kind === 'planted' && m\.own\) bringMarker\(marker\);/);
+  // the free part: under the card and the notices, above the hand bar / sheet / dock; none left → null
+  const els = { '#topbar': rect(0, 0, 390, 52), '#demo-goal': rect(8, 150, 310, 94), '#feed > *': rect(8, 251, 374, 62), 'nav.tabs': rect(0, 785, 390, 59), '#hand': rect(0, 623, 390, 163) };
+  const pageDoc = (boxes, top = sheet, composing = false) => ({ body: {}, getElementById: id => (id === 'mc-title' && composing ? {} : null), querySelector: sel => (sel.includes('demo-marker') ? { getBoundingClientRect: () => rect(180, 380, 40, 55) } : null),
+    querySelectorAll: sel => sel.split(', ').flatMap(k => (boxes[k] ? [{ getBoundingClientRect: () => boxes[k] }] : [])), elementFromPoint: () => top });
+  const phoneView = { innerWidth: 390, innerHeight: 844, getComputedStyle: () => ({ position: 'static' }) };
+  assert.deepEqual(freeRoom(pageDoc(els), phoneView), { x: 195, y: (313 + 623) / 2 + 20 });
+  assert.equal(freeRoom(pageDoc({ ...els, '#hand': rect(0, 330, 390, 456) }), phoneView), null, 'no free part left');
+  // the pan: the marker lands on the free middle, zoom kept (a map whose screen is the world shifted by the view)
+  const at = { p: 3, q: 1, tile: 9 }, h = tileHex(3, 1, 9), w = project(h.q, h.r), moves = [];
+  const map = { cam: { view: { x: w.x + 1000, y: w.y + 300, zoom: 1.2 } }, unproject(x, y) { const v = this.cam.view; return { x: v.x + x - 195, y: v.y + y - 422 }; }, setView: (v, o) => moves.push([v, o]) };
+  assert.equal(bringMarker(at, pageDoc(els), phoneView, map), true);
+  assert.equal(moves.length, 1);
+  assert.equal(moves[0][1].ms, 700); assert.equal(moves[0][0].zoom, 1.2, 'the zoom stays');
+  const room = freeRoom(pageDoc(els), phoneView), landed = { x: w.x - moves[0][0].x + 195, y: w.y - moves[0][0].y + 422 };
+  assert.ok(Math.abs(landed.x - room.x) < 1e-6 && Math.abs(landed.y - room.y) < 1e-6, 'the marker stands on the free middle');
+  assert.equal(bringMarker(at, pageDoc(els, canvas), phoneView, map), false, 'in sight: the camera stays');
+  assert.equal(bringMarker(at, pageDoc(els, sheet, true), phoneView, map), false, 'never while a march is composed');
+  assert.equal(bringMarker(at, pageDoc({ ...els, '#hand': rect(0, 330, 390, 456) }), phoneView, map), false, 'nowhere to bring it');
+  assert.equal(moves.length, 1);
 });
 
 test('Q-LP74-6: the notices step aside (see-through, no taps) while the More sheet is open on a phone or sideways', () => {

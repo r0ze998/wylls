@@ -143,6 +143,13 @@ export function topUnderCover(doc, x, y) {
   return doc.elementsFromPoint ? doc.elementsFromPoint(x, y).find(e => !inCover(e)) ?? null : null;
 }
 
+/**
+ * (fix-lp74, Q-LP74-2 / Q-LP74-5) Whether the page shows the map at client point (x, y): the topmost element there (through
+ * the load cover, topUnderCover) is the map's canvas, a mark the demo draws on it (#demo-castles: they take no pointer) or
+ * the effects' layer — not the goal card, a notice, the sheet or a bar.
+ */
+export const mapShows = (doc, x, y) => { const t = topUnderCover(doc, x, y); return !!t && (t.id === 'frontier-map' || !!t.closest?.('#demo-castles,#fx-hud,.fx-hud,.fx-top')); };
+
 const r = n => Math.round(n);
 const rectKey = el => { if (!el || !el.getClientRects().length) return '-'; const b = el.getBoundingClientRect(); return `${r(b.left)},${r(b.top)},${r(b.width)},${r(b.height)}`; };
 

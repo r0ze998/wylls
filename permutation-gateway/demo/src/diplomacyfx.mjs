@@ -499,7 +499,7 @@ export function startDiplomacyFx(doc = globalThis.document, { fx = null, world =
         playDiploEvent(fx, ev, w);
         // (fix-lp74, Q-LP74-3 ★: the result screen waits for this banner — goalhud.mjs councilHold —; it is told on the
         //  effects bus when asked for, with how long it stands)
-        if (ev.kind === 'session') setTimeout(() => { const el = doc.getElementById('demo-council'); if (!(el && !el.hidden) && !doc.getElementById('demo-result')) { const args = { ...councilBannerArgs(ev), path: true }; fx.play?.('banner', args); busEmit('council-banner', { ms: Math.max(0, args.dur - 0.3) * 1000, chosen: ev.chosen }); } }, BANNER_AT * 1000);
+        if (ev.kind === 'session') setTimeout(() => { const el = doc.getElementById('demo-council'); if (!(el && !el.hidden) && !doc.getElementById('demo-result')) { const args = { ...councilBannerArgs(ev), path: true }; fx.play?.('banner', args); busEmit('council-banner', { ms: (args.dur - 0.3) * 1000 }); } }, BANNER_AT * 1000);
       }
       prev = g;
       const m = diploMarks(g);

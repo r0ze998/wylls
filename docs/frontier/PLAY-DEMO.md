@@ -525,7 +525,8 @@ caravans and the rivals' works. The header shows "Work N%".
   the game shows its banner ("World council — your nation chosen (2/2)") before the result screen, which waits for it (at
   most 7.5 s, not after a reload); on a phone held sideways the paths' banners run the screen's width in one line; on a
   phone the goal card folds once you seal a march to the unexplored marker, and at "Marker planted" the map brings the
-  marker into view when it is hidden; while More is open on a phone (upright or sideways) the notices step aside, so its
+  marker into view when it is hidden (into the free part, under the card and notices; not while a march is drafted, nor
+  when nothing of the map is free); while More is open on a phone (upright or sideways) the notices step aside, so its
   rows — Motion effects among them — take the tap.
 
 ## 2d. The unexplored marker: hold it 65 turns (exploration, #386)

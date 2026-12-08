@@ -29,7 +29,7 @@ import { tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { NATION_FILL, NATION_DARK } from '../../../permutation-server/web/frontier/palette.mjs';
 import { lang } from '../../../permutation-server/web/lang.mjs';
 import { CIV_NAMES } from '../../../permutation-server/web/i18n.mjs';
-import { topUnderCover } from './loadcover.mjs';
+import { mapShows } from './loadcover.mjs';
 
 const KEYS = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
 const nationName = n => (Number.isInteger(n) && n >= 0 && n < 6 ? CIV_NAMES[KEYS[n]] : '—');
@@ -232,7 +232,7 @@ export function playEconomy(fx, events, { words = wordsOf(), mode = 'full', bann
 /**
  * (fix-lp74 — owner r0ze 2026-12-07 23:41 path-effects mandate, Q-LP74-2 ★) Whether the player's site `at` ({p, q, tile})
  * is in sight: its tile and the place above it where the stage's caption stands are on the screen with nothing of the
- * page over them but the map, its markers and the effects (loadcover.mjs topUnderCover). loop-play74 BREAK-2: in 3 economy
+ * page over them but the map, its markers and the effects (loadcover.mjs mapShows). loop-play74 BREAK-2: in 3 economy
  * games "Scaffolding up" / "The walls rise" were never seen — the site was off the map on screen or under the card / sheet,
  * where a caption takes no place. Unknown (no page, no map: the tests) → true (the caption, as before).
  */
@@ -242,14 +242,7 @@ export function siteInSight(doc, map, at, view = globalThis) {
     const h = tileHex(at.p, at.q, at.tile), w = project(h.q, h.r), sc = map.project(w.x, w.y);
     if (!sc || !Number.isFinite(sc.x) || !Number.isFinite(sc.y)) return false;
     const W = view.innerWidth ?? 0, H = view.innerHeight ?? 0;
-    for (const y of [sc.y, sc.y - STAGE_ROOM]) {
-      if (sc.x < 8 || sc.x > W - 8 || y < 8 || y > H - 8) return false;
-      const el = topUnderCover(doc, sc.x, y);
-      if (!el) return false;
-      if (el.id === 'frontier-map' || el.closest?.('#demo-castles, #fx-hud, .fx-hud, .fx-top')) continue;
-      return false;
-    }
-    return true;
+    return [sc.y, sc.y - STAGE_ROOM].every(y => sc.x >= 8 && sc.x <= W - 8 && y >= 8 && y <= H - 8 && mapShows(doc, sc.x, y));
   } catch { return true; }
 }
 /** How far above its tile the stage's caption stands (px: a tag's leader and plate). */

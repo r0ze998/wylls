@@ -32,7 +32,7 @@ import { keyHex, hexKey, L3 } from '../../../permutation-server/web/frontier/map
 import { NATION_FILL, NATION_DARK } from '../../../permutation-server/web/frontier/palette.mjs';
 import { CIV_NAMES } from '../../../permutation-server/web/i18n.mjs';
 import { lang } from '../../../permutation-server/web/lang.mjs';
-import { topUnderCover } from './loadcover.mjs';
+import { mapShows } from './loadcover.mjs';
 
 const KEYS = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
 const isNation = n => Number.isInteger(n) && n >= 0 && n < 6;
@@ -280,26 +280,35 @@ export function revealPlan(tiles, levelOf) {
 /**
  * (fix-lp74 — owner r0ze 2026-12-07 23:41 path-effects mandate, Q-LP74-5 ★) At the player's own "planted" moment, the
  * marker is brought into view when it is not in sight: loop-play74 BREAK-5, on the phone its standard and count stood
- * under the goal card, a notice or the sheet. The map flies there (`wylls:fly-to`, map/fmap.mjs flyToPlace: into the part
- * of the map the sheet leaves free; zoom 0 = the zoom stays). Not while a march is being composed (its route frames the
- * picture). `doc` / `view` are seams for tests. → whether it asked the map to fly.
+ * under the goal card, a notice or the sheet. The camera pans (zoom kept, 0.7 s) so the marker stands in the middle of the
+ * map's free part — under the top bar, the goal card and the notices, above the sheet, the hand bar and the dock
+ * (`freeRoom`); where none is left (a phone held sideways with the hand bar up) it stays. Not while a march is being
+ * composed (its route frames the picture). `doc`, `view`, `map` are seams for tests. → whether it moved the camera.
  */
-export function bringMarker(at, doc = globalThis.document, view = globalThis) {
+export function bringMarker(at, doc = globalThis.document, view = globalThis, map = pageFx.map) {
   try {
-    if (!at || !doc || doc.getElementById?.('mc-title')) return false;
-    if (markerInSight(doc)) return false;
-    view.dispatchEvent?.(new view.CustomEvent('wylls:fly-to', { detail: { p: at.p, q: at.q, tile: at.tile, zoom: 0 } }));
+    if (!at || !map?.cam || !doc?.querySelectorAll || doc.getElementById('mc-title')) return false;
+    // (in sight: its standard's middle shows the map — loadcover.mjs mapShows)
+    const r = doc.querySelector('#demo-castles .demo-marker')?.getBoundingClientRect();
+    if (r?.width && mapShows(doc, r.left + r.width / 2, r.top + r.height / 2)) return false;
+    const room = freeRoom(doc, view);
+    if (!room) return false;
+    // (the camera moved by the world distance between the marker and what the free middle shows now: exact on a tilted map)
+    const h = tileHex(at.p, at.q, at.tile), w = project(h.q, h.r), v = map.cam.view, u = map.unproject(room.x, room.y, { logical: true });
+    map.setView({ x: v.x + w.x - u.x, y: v.y + w.y - u.y, zoom: v.zoom }, { ms: 700, kind: 'fly' });
     return true;
   } catch { return false; }
 }
-/** Whether the marker's standard (goalhud.mjs, `.demo-marker`) is on the screen with nothing of the page over its middle. */
-export function markerInSight(doc) {
-  const el = doc.querySelector?.('#demo-castles .demo-marker');
-  const r = el?.getBoundingClientRect?.();
-  if (!r || !(r.width > 0)) return false;
-  // (the markers take no pointer: what the page shows there is the map itself, or a piece of the HUD over it)
-  const x = r.left + r.width / 2, y = r.top + r.height / 2, top = doc.elementFromPoint ? topUnderCover(doc, x, y) : null;
-  return !!top && (top.id === 'frontier-map' || !!top.closest?.('#demo-castles, #fx-hud, .fx-hud, .fx-top'));
+/**
+ * The middle of the map's free part (client px) `{x, y}` — between what stands across its top (the top bar, the goal card,
+ * the notices) and across its foot (a phone's sheet, the hand bar, the dock) —, or null when under 80 px are left.
+ */
+export function freeRoom(doc, view = globalThis) {
+  const H = view.innerHeight, sheet = view.getComputedStyle?.(doc.getElementById('panel') ?? doc.body)?.position === 'absolute';
+  const ys = (sel, half) => [...doc.querySelectorAll(sel)].map(e => e.getBoundingClientRect()).filter(r => r.height > 0 && (half ? r.top < H / 2 : r.bottom > H / 2));
+  const top = Math.max(0, ...ys('#topbar, #demo-goal, #feed > *', true).map(r => r.bottom));
+  const foot = Math.min(H, ...ys(sheet ? 'nav.tabs, #hand, #panel' : 'nav.tabs, #hand', false).map(r => r.top));
+  return foot - top >= 80 ? { x: view.innerWidth / 2, y: (top + foot) / 2 + 20 } : null;
 }
 
 /** Hand a plan to the engine (fx.play / fx.shake); a failure is decoration and never stops the page. */

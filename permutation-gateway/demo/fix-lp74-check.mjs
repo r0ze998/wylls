@@ -217,6 +217,27 @@ try {
         await sleep(600);
       }
 
+      // ---- 5: the player's own "planted" with the marker off the free map: the map brings it into view
+      const mk = await page.evaluate(async () => (await globalThis.__wyllsDemo.world()).goal()?.exploration?.marker ?? null);
+      if (!phone) { /* the marker is a phone's defect (BREAK-5) */ } else if (!mk) { check(false, `${tagOf} Q-LP74-5: the world has an unexplored marker`); }
+      else {
+        await page.evaluate(FLY, [mk.p, mk.q, mk.tile, 1.2, { x: -400, y: Math.round(vh / 2) }]);
+        await sleep(800);
+        const vis = () => page.evaluate(() => { const el = document.querySelector('#demo-castles .demo-marker'); if (!el) return { on: false }; const r = el.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2; const top = document.elementFromPoint(x, y); return { on: !!top && (top.id === 'frontier-map' || !!top.closest('#demo-castles, #fx-hud, .fx-hud, .fx-top')), x: Math.round(x), y: Math.round(y), top: top ? (top.id || top.className) : null }; });
+        const before = await vis();
+        await page.evaluate(([p, b]) => { globalThis.__lp.xlog.push({ kind: 'planted', nation: p, bell: b }); }, [player, turn + 1]);
+        await page.evaluate(() => globalThis.__wyllsDemo.skip(12_000));
+        let after = null;
+        for (let i = 0; i < 40; i++) { await sleep(150); after = await vis(); if (after.on) break; }
+        await sleep(1500); const settled = await vis(); res.q5settled = settled; say('settled', JSON.stringify(settled));
+        await shot('q5-planted');
+        res.q5 = { before, after };
+        check(!before.on, `${tagOf} Q-LP74-5: (setup) the marker is not in sight before (${JSON.stringify(before)})`);
+        const roomless = await page.evaluate(() => { const H = innerHeight, b = s => [...document.querySelectorAll(s)].map(e => e.getBoundingClientRect()).filter(r => r.height > 0); const top = Math.max(0, ...b('#topbar, #demo-goal, #feed > *').filter(r => r.top < H / 2).map(r => r.bottom)); const foot = Math.min(H, ...b('nav.tabs, #hand').filter(r => r.bottom > H / 2).map(r => r.top)); return foot - top < 80 ? { top, foot } : null; });
+        if (roomless) { say(`${tagOf} Q-LP74-5: no free map (${JSON.stringify(roomless)}): the camera stays`); res.q5.roomless = roomless; }
+        else check(!!after?.on && !!res.q5settled?.on, `${tagOf} Q-LP74-5: at "planted" the marker is brought into view (${JSON.stringify(after)})`);
+      }
+
       // ---- 3: the winning council (2/2) and the result at once: the banner first, the result within 10 s
       await sleep(3500);
       await CLEAR();
