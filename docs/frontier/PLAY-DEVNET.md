@@ -53,7 +53,8 @@ rent of your Join (within a daily limit). …”. Everything after the Join is s
 **first village** once — the heartland village, or the request for a rim village — inside the same daily limit, and
 the nation card says “On devnet the operator pays the fee and rent of your Join and of your first village (once each,
 within a daily limit). …”. Once per wallet ever: if that village is lost later, the next one is paid by your wallet.
-When today's limit is used up the page says so and sends nothing; it does not switch to your wallet.)
+When today's limit is used up the page says so and sends nothing; press again and your wallet pays the fee and rent
+(no wait for the operator's midnight).)
 The page says: “On devnet your wallet signs each command once and pays its fees and rent itself (devnet SOL, of no
 value; no in-game key is made).”
 

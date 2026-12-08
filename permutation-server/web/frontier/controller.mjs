@@ -454,18 +454,19 @@ async function act(name, { v = {}, fields = {}, signer, requester = null, label,
  * (item25-1-village, r0ze Q-I25-1-2 b) The devnet page's FIRST village through the relay, paid by the operator once per
  * wallet inside its daily caps: `{via: 'relay', signer: 'wallet', actor}` while the gateway sponsors it, the wallet holds no
  * village and the relay has not answered that this wallet (or device) already had its one sponsored village; else null
- * (wallet-paid, as before). Only that answer turns the next press wallet-paid (the refusal's text says so): the one gift
- * is used, a village lost later is the player's own. A daily cap or the network limit only stops, until the operator's
- * midnight (r0ze Q-I25-1-5 a: no switch to wallet-paid at the cap).
+ * (wallet-paid, as before). Those answers, and the day's caps (shared count, shared SOL, this network's limit), turn this
+ * wallet's next press wallet-paid (the refusal's text says so; nothing was sent): the one gift is used, or today has no
+ * gift left (r0ze Q-VPR562-1 b: say so, then the wallet pays; no wait for the operator's midnight). Page memory only.
  */
 const sponsorVillageRefused = new Set();
-export const SPONSOR_VILLAGE_REFUSALS = Object.freeze(['SponsorVillageUsed', 'SponsorVillageGuestUsed']);
+export const SPONSOR_VILLAGE_REFUSALS = Object.freeze(['SponsorVillageUsed', 'SponsorVillageGuestUsed',
+  'SponsorVillageDailyCount', 'SponsorVillageDailySol', 'SponsorVillageIpLimit']);
 function firstVillageVia() {
   if (localPlay || devnetPlay?.sponsoredVillage !== true || FS.resident || FS.holdings?.length || !FS.wallet?.address) return null;
   if (sponsorVillageRefused.has(FS.wallet.address)) return null;
   return { via: 'relay', signer: 'wallet', actor: FS.wallet.address };
 }
-/** The relay's answer that this wallet's (or device's) one operator-paid first village is used: its next press is wallet-paid. */
+/** The relay's answer that this wallet's (or device's) one operator-paid first village is used, or today's caps are reached: its next press is wallet-paid. */
 function noteVillageRefusal(r) {
   const code = r?.code ?? (FS.notice?.ok === false ? FS.notice.code : null);
   if (SPONSOR_VILLAGE_REFUSALS.includes(code) && FS.wallet?.address) sponsorVillageRefused.add(FS.wallet.address);

@@ -207,8 +207,9 @@ test('the page reads sponsoredVillage from the gateway info: only with the spons
   assert.equal(devnetPlayOf({ ...older, join: { sponsored: false }, first_village: { sponsored: true } }, pinned).sponsoredVillage, false, 'never without the sponsored Join');
 });
 
-test('every refusal of the first village has its own Japanese and English text; only "already used" offers the wallet-paid press', () => {
-  const used = ['SponsorVillageUsed', 'SponsorVillageGuestUsed'];
+test('every refusal of the first village has its own Japanese and English text; "already used" and the day\'s caps offer the wallet-paid press', () => {
+  // (r0ze Q-VPR562-1 b) a cap says so and the next press is wallet-paid; no wait for midnight
+  const used = ['SponsorVillageUsed', 'SponsorVillageGuestUsed', 'SponsorVillageDailyCount', 'SponsorVillageDailySol', 'SponsorVillageIpLimit'];
   for (const c of SPONSOR_VILLAGE_CODES) {
     setLang('ja');
     const ja = failureText({ code: c, httpStatus: 429 });
@@ -220,12 +221,20 @@ test('every refusal of the first village has its own Japanese and English text; 
     assert.equal(/Press again to place your village with your wallet paying/.test(en), used.includes(c), c);
     assert.notEqual(en, ja);
   }
-  // (r0ze Q-I25-1-5 a: at a cap the page stops and says when it resets)
-  setLang('en');
-  assert.match(failureText({ code: 'SponsorVillageDailyCount' }), /midnight/);
+  // (r0ze Q-VPR562-1 b) the cap texts no longer promise a midnight wait; they say nothing was sent
+  for (const c of ['SponsorVillageDailyCount', 'SponsorVillageDailySol', 'SponsorVillageIpLimit']) {
+    setLang('en');
+    const en = failureText({ code: c, httpStatus: 429 });
+    assert.doesNotMatch(en, /midnight|00:00|resets|comes? back/, c);
+    assert.match(en, /Nothing was sent\./, c);
+    setLang('ja');
+    const ja = failureText({ code: c, httpStatus: 429 });
+    assert.doesNotMatch(ja, /0時/, c);
+    assert.match(ja, /何も送っていません。/, c);
+  }
 });
 
-test('controller: the first village takes the relay only when sponsored, signed by the wallet, noted as relay-sent; "already used" turns the next press wallet-paid', () => {
+test('controller: the first village takes the relay only when sponsored, signed by the wallet, noted as relay-sent; "already used" or a cap turns the next press wallet-paid', () => {
   const src = readFileSync(new URL('../../permutation-server/web/frontier/controller.mjs', import.meta.url), 'utf8');
   const via = src.slice(src.indexOf('function firstVillageVia() {'), src.indexOf('/** The relay\'s answer that this wallet\'s (or device\'s) one operator-paid first village is used'));
   assert.ok(via.length > 0 && via.length < 1_000);
@@ -234,9 +243,11 @@ test('controller: the first village takes the relay only when sponsored, signed 
   assert.match(via, /FS\.holdings\?\.length/, 'only while the wallet holds no village');
   assert.match(via, /sponsorVillageRefused\.has\(FS\.wallet\.address\)/);
   assert.match(via, /return \{ via: 'relay', signer: 'wallet', actor: FS\.wallet\.address \};/);
-  // only "already used" turns this wallet's next press wallet-paid; a cap stops (r0ze Q-I25-1-5 a)
+  // "already used" and the day's caps turn this wallet's next press wallet-paid (r0ze Q-VPR562-1 b); the guest-proof and
+  // book refusals do not (the relay can still sponsor once they are fixed)
   const list = src.slice(src.indexOf('export const SPONSOR_VILLAGE_REFUSALS'), src.indexOf('function firstVillageVia() {'));
-  for (const c of SPONSOR_VILLAGE_CODES) assert.equal(list.includes(`'${c}'`), ['SponsorVillageUsed', 'SponsorVillageGuestUsed'].includes(c), c);
+  const flips = ['SponsorVillageUsed', 'SponsorVillageGuestUsed', 'SponsorVillageDailyCount', 'SponsorVillageDailySol', 'SponsorVillageIpLimit'];
+  for (const c of SPONSOR_VILLAGE_CODES) assert.equal(list.includes(`'${c}'`), flips.includes(c), c);
   // PlaceHome and both FileTicket sends ask firstVillageVia and note the route
   assert.equal((src.match(/const fv = firstVillageVia\(\);/g) ?? []).length, 3);
   assert.match(src, /pending: \{ kind: 'PlaceHome', signature: r\.signature, \.\.\.\(fv \? \{ via: 'relay' \}/);
@@ -246,4 +257,35 @@ test('controller: the first village takes the relay only when sponsored, signed 
   assert.match(src, /if \(saved\.pending\.kind === 'FileTicket'\) \{\n\s+if \(tracked\.ok && !ticketShown\(\)/);
   const card = readFileSync(new URL('../../permutation-server/web/frontier/screens/join.mjs', import.meta.url), 'utf8');
   assert.match(card, /FS\.devnetPlay\?\.sponsoredVillage === true \? L`devnet では、参加と最初の村の手数料と家賃は運営が立て替えます/);
+});
+
+test('page behaviour (r0ze Q-VPR562-1 b): a cap refusal sends nothing, and the SAME wallet\'s next press is wallet-paid at once', () => {
+  // Run controller.mjs's own firstVillageVia / noteVillageRefusal (sliced from the source) against a stub page state.
+  const src = readFileSync(new URL('../../permutation-server/web/frontier/controller.mjs', import.meta.url), 'utf8');
+  const from = src.indexOf('const sponsorVillageRefused = new Set();');
+  const to = src.indexOf('/** Local play\'s orders that were sent and are not confirmed yet');
+  assert.ok(from > 0 && to > from && to - from < 2_000);
+  const body = src.slice(from, to).replace('export const SPONSOR_VILLAGE_REFUSALS', 'const SPONSOR_VILLAGE_REFUSALS');
+  const make = () => new Function('FS', 'localPlay', 'devnetPlay', `${body}\nreturn { firstVillageVia, noteVillageRefusal };`);
+  for (const code of ['SponsorVillageDailyCount', 'SponsorVillageDailySol', 'SponsorVillageIpLimit', 'SponsorVillageUsed', 'SponsorVillageGuestUsed']) {
+    const FS = { wallet: { address: 'W1' }, holdings: [], resident: null, notice: null };
+    const page = make()(FS, false, { sponsoredVillage: true });
+    assert.deepEqual(page.firstVillageVia(), { via: 'relay', signer: 'wallet', actor: 'W1' }, `${code}: first press goes to the operator`);
+    page.noteVillageRefusal({ ok: false, code, httpStatus: 429 });
+    assert.equal(page.firstVillageVia(), null, `${code}: next press is wallet-paid (no midnight wait)`);
+    FS.wallet = { address: 'W2' };
+    assert.deepEqual(page.firstVillageVia(), { via: 'relay', signer: 'wallet', actor: 'W2' }, `${code}: another wallet on the page is asked afresh`);
+  }
+  // the code can also arrive only on the notice (toast) — same result
+  const FS = { wallet: { address: 'W1' }, holdings: [], notice: { ok: false, code: 'SponsorVillageDailySol' } };
+  const page = make()(FS, false, { sponsoredVillage: true });
+  page.noteVillageRefusal(null);
+  assert.equal(page.firstVillageVia(), null);
+  // refusals that the operator can still fix keep the relay route: guest proof, book write
+  for (const code of ['SponsorVillageGuestRequired', 'SponsorVillageBookUnavailable', 'QuotaExceeded']) {
+    const FS2 = { wallet: { address: 'W1' }, holdings: [] };
+    const p2 = make()(FS2, false, { sponsoredVillage: true });
+    p2.noteVillageRefusal({ ok: false, code });
+    assert.deepEqual(p2.firstVillageVia(), { via: 'relay', signer: 'wallet', actor: 'W1' }, code);
+  }
 });

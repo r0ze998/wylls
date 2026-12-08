@@ -88,10 +88,11 @@ With `--sponsor-first-village` (env `FRONTIER_SPONSOR_FIRST_VILLAGE=1`; refused 
   guard → durable commit before the bytes leave → send → settle); the cluster's Holding rent above the model is allowed
   and counted, as the Citizen's is for the Join.
 - Refusals (nothing sent; JA/EN text each): 429 `SponsorVillageDailyCount` / `SponsorVillageDailySol` /
-  `SponsorVillageIpLimit` (with `retryAt`; the page stops until the operator's midnight, as for the Join: r0ze Q-I25-1-5 a),
-  403 `SponsorVillageGuestRequired`, 503 `SponsorVillageBookUnavailable`, and 429 `SponsorVillageUsed` /
-  `SponsorVillageGuestUsed` — the only two after which the page's **next press is wallet-paid** (the one gift is used; it
-  says so). Metrics: `used.villages`, `used.villageNetworks`, `used.villageWalletsEver`; `GET /f/sponsor/join` adds
+  `SponsorVillageIpLimit` (with `retryAt`), 429 `SponsorVillageUsed` / `SponsorVillageGuestUsed` — after these five the
+  page's **next press is wallet-paid** and the text says so (the one gift is used, or today has none left: r0ze
+  Q-VPR562-1 b; unlike the Join, the village does not wait for the operator's midnight; page memory only, a reload asks
+  the relay again) — and 403 `SponsorVillageGuestRequired`, 503 `SponsorVillageBookUnavailable` (the page keeps the relay
+  route). Metrics: `used.villages`, `used.villageNetworks`, `used.villageWalletsEver`; `GET /f/sponsor/join` adds
   `firstVillage: {on, available}`. Log: `f/relay first village sponsored (wallet AbCd…WxYz; …)`.
 
 **The new daily caps (proposal).** Worst case per player at devnet's rent today (5,080 lamports a byte, SIMD-0437-2;
