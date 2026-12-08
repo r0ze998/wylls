@@ -150,18 +150,33 @@ function kindsOf(t, st) {
 const stat = { density: 1, ms: 0, tiles: 0, frames: 0, slow: 0, mode: null, kinds: {} };
 const DENSITY_MIN = 0.125;
 
-function forTiles(st, pass, fn) {
-  const tiles = st.tiles ?? [];
-  const kinds = pass === 'ground' ? GROUND_KINDS : OVER_KINDS, still = st.mode !== 'full';
-  let n = 0;
+// The tiles of this frame that carry an effect, in view and in sight (after the budget's share): found once by the
+// first pass of a frame and reused by the other (same tiles array, clock time and view) — a frame visits the model's
+// tiles once, not twice (on the spectator's page that loop is most of the cost: ~1,500 tiles, nearly all without effect).
+let frame = { tiles: null, t: NaN, x: NaN, y: NaN, zoom: NaN, density: NaN, mode: null, list: [] };
+function frameList(st) {
+  const tiles = st.tiles ?? [], v = st.view;
+  if (frame.tiles === tiles && frame.t === st.t && frame.x === v.x && frame.y === v.y && frame.zoom === st.zoom && frame.density === stat.density && frame.mode === st.mode) return frame.list;
+  const list = [];
   for (const t of tiles) {
     if (t.cloud || !visible(t) || !inView(st, t.x, t.y, R * 1.5)) continue;
-    const list = kindsOf(t, st);
-    if (!list.length) continue;
+    const kinds = kindsOf(t, st);
+    if (!kinds.length) continue;
     // (the budget's share: a tile keeps its effects while its own hash is under the density — the same tiles every frame)
     if (stat.density < 1 && unit(t.q, t.r, TILEFX_SALT.density) >= stat.density) continue;
+    list.push(t, kinds);
+  }
+  frame = { tiles, t: st.t, x: v.x, y: v.y, zoom: st.zoom, density: stat.density, mode: st.mode, list };
+  return list;
+}
+
+function forTiles(st, pass, fn) {
+  const kinds = pass === 'ground' ? GROUND_KINDS : OVER_KINDS, still = st.mode !== 'full', list = frameList(st);
+  let n = 0;
+  for (let i = 0; i < list.length; i += 2) {
+    const t = list[i];
     let drew = false;
-    for (const a of list) {
+    for (const a of list[i + 1]) {
       if (!kinds.has(a.k) || (still && !STILL_KINDS.has(a.k))) continue;
       fn(t, a, t.x + a.x * R, t.y + a.y * R * FLATTEN, still);
       stat.kinds[a.k] = (stat.kinds[a.k] ?? 0) + 1;
