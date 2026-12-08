@@ -526,6 +526,7 @@ export default {
   'この鍵は運営が動かす代理人のものです。代理人の操作は代理人の窓口から送ります。': 'This key belongs to an operator-run agent. Its actions go through the agent wallet.',
   '今日送れる操作の回数を使い切りました。ゲーム内の日付が変わると、また送れます。': 'You have used up the actions you can send today. You can send more when the game day rolls over.',
   '手数料を立て替える資金が足りません。しばらくしてから試してください。': 'The funds that cover the fees have run short. Try again shortly.',
+  "今は運営がこの命令の手数料を立て替えていません。ウォレットで払って送ってください。": "The operator is not paying the fee of this command right now. Send it paid by your wallet.",
   '取引の期限が切れました。もう一度送ってください。': 'The transaction expired. Send it again.',
   '送信が速すぎます。少し待ってください。': 'Sending too fast. Wait a moment.',
   '中継サーバーが試しの実行の結果を読めませんでした': 'The relay could not read the result of the trial run.',
