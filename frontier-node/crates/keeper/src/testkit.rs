@@ -200,6 +200,28 @@ pub fn bell_anchor(season_id: u64, bell: u32, region: u8, a: i64, round: u64) ->
     d
 }
 
+/// An AnchorArchive of `(season_id, region, part)` whose tombstone and
+/// archived bits name `bells` (keeper-skip-fix; entries zero).
+pub fn anchor_archive(season_id: u64, region: u8, part: u32, bells: &[u32]) -> Vec<u8> {
+    use fclient::abi::layout::anchor_archive as l;
+    let mut d = vec![0u8; size::ANCHOR_ARCHIVE];
+    put(&mut d, 0, magic::ANCHOR_ARCHIVE);
+    put(
+        &mut d,
+        fclient::abi::layout::sh::SEASON_ID,
+        &season_id.to_le_bytes(),
+    );
+    put(&mut d, l::REGION, &[region]);
+    put(&mut d, l::PART, &part.to_le_bytes());
+    for &b in bells {
+        for base in [l::TOMBSTONE, l::ARCHIVED] {
+            let (o, m) = l::bit(base, b);
+            d[o] |= m;
+        }
+    }
+    d
+}
+
 /// An account of `program` with `data`.
 pub fn acct(program: Address, data: Vec<u8>) -> Account {
     Account {

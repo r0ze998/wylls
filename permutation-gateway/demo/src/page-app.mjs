@@ -15,14 +15,31 @@ if (globalThis.document) {
   else startCampHud();
 }
 import '../../../permutation-server/web/frontier/app.mjs';
+// WYL-16 path-tiles: the win paths' tile art on the map (pathtiles-hud.mjs; its own lines, apart from the HUDs' start line)
+import { startPathTiles } from './pathtiles-hud.mjs';
+if (globalThis.document) startPathTiles({ FS: fstate.FS, invalidate: fstate.invalidate });
 import { startGoalHud } from './goalhud.mjs';
 import { startTravelHud } from './travelhud.mjs';
 import { startClashKeep } from './clashkeep.mjs';
 import { startPhoneLayout } from './phonelayout.mjs';
 import { startLoadCover } from './loadcover.mjs';
 import { startMusic } from './bgmhud.mjs';
+import * as fxaudio from '../../../permutation-server/web/frontier/fx/audio.mjs';
+
+// the demo's bell (item ㉓, r0ze 2026-11-30): a heavy bronze bell struck by a wooden beam, not the live page's tower
+// bell (fx/audio.mjs `setBellVoice`; why, and the sources: BELL.md). The UI sound's mute and the speaker are unchanged.
+fxaudio.setBellVoice('temple');
+// …and it is OFF until the player turns it on (r0ze 2026-12-07 18:55 "muted by default"): Settings "Turn chime",
+// remembered on this device (`wylls-bell:v1`). Every other sound, and the music, are as they were.
+fxaudio.setBellChoice(true);
+if (globalThis.__wyllsDemo?.modules) globalThis.__wyllsDemo.modules['fx/audio.mjs'] = fxaudio;
 
 if (globalThis.__wyllsDemo?.modules) Object.assign(globalThis.__wyllsDemo.modules, { 'fstate.mjs': fstate, 'map/fmap.mjs': fmap, 'fgeo.mjs': fgeo, '../map.mjs': map });
+// path-science (WYL-16 path effects): the science path's Library tile state, Contribute flight, tech / world-first /
+// path-complete moments and the card's cap badges — visual only, from the goal record (pathfx-science.mjs)
+import { startSciencePathFx } from './pathfx-science.mjs';
+import { fx as pageFx } from '../../../permutation-server/web/frontier/fx/engine.mjs';
+if (globalThis.document) startSciencePathFx({ fx: pageFx, FrontierMap: fmap.FrontierMap });
 
 // the demo's single-player goal (its card, the castle flags on the map and the result screen: goalhud.mjs) and its
 // travelers (their markers on the map, the list and the talk / trade panel: travelhud.mjs) and its background music
@@ -44,4 +61,18 @@ if (globalThis.document) {
 if (globalThis.document) {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => startRelationsHud(document, { FS: fstate.FS }), { once: true });
   else startRelationsHud(document, { FS: fstate.FS });
+}
+// path-effects / exploration (owner r0ze 2026-12-07 23:41): the fog lifting, newly explored tiles, the marker's moments
+// and its holding counter on the map — effects only (pathexplore.mjs)
+import { startExploreFx } from './pathexplore.mjs';
+if (globalThis.document) {
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => startExploreFx(), { once: true });
+  else startExploreFx();
+}
+// path-diplomacy: the world council's, aid's and peace's effects and tiles on the map (diplomacyfx.mjs, visual only)
+import { startDiplomacyFx } from './diplomacyfx.mjs';
+import { fx as pathFx } from '../../../permutation-server/web/frontier/fx/engine.mjs';
+if (globalThis.document) {
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => startDiplomacyFx(document, { fx: pathFx }), { once: true });
+  else startDiplomacyFx(document, { fx: pathFx });
 }

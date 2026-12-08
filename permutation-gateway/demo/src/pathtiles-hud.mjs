@@ -1,0 +1,37 @@
+// WYL-16 path-tiles: the win paths' tile art on the demo's map (web/frontier/map/pathtiles.mjs; docs/frontier/WYL16-PATHS.md).
+// Reads the goal record the goal card reads (__wyllsDemo.world().goal(), every 1 s) and puts the default art of every
+// path in the map's 'goal' layer: the great works at their stage, the unexplored marker, libraries, the council site,
+// caravan and aid trails, peace banners, survey stakes. VISUAL ONLY: it reads the record, never the world's state.
+// A path worker adds its own layer with setPathLayer('<path>', list); pathTileChanges(before, after) tells the moments.
+import { pathMemory, pathTilesFromGoal, setPathLayer } from '../../../permutation-server/web/frontier/map/pathtiles.mjs';
+
+/** Start following the goal record (not with ?pathtiles=off in the address). `invalidate` is the page's (fstate.mjs): the map is asked to redraw when the art changes. Returns stop. */
+export function startPathTiles({ FS = null, invalidate = null, every = 1000 } = {}) {
+  // (?pathtiles=off: the map without the path art — the way back if a sprite reads badly, and the perf "before")
+  try { if (new URLSearchParams(globalThis.location?.search ?? '').get('pathtiles') === 'off') return () => {}; } catch { /* no address */ }
+  const mem = pathMemory();
+  // (the page's terrain, FS.terrainOf: a library, the council or a peace banner is not put on water or a mountain)
+  const buildable = t => { const x = FS?.terrainOf?.(t.p, t.q), n = x?.names?.[x.terrain?.[t.tile]]; return !n || !/^(water|mountain)/i.test(String(n)); };
+  let busy = false;
+  const tick = async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      const live = await globalThis.__wyllsDemo?.world?.();
+      const g = live?.goal ? live.goal() : null;
+      if (g && setPathLayer('goal', pathTilesFromGoal(g, mem, { buildable }))) invalidate?.('map');
+    } catch { /* the world is not made yet (or is reloading): the next tick */ } finally { busy = false; }
+  };
+  // (the goal card's pins for a great-work site and the marker stand on the tile's centre, over the new art: they are
+  //  lifted while the art is on — a style of this file's own, goalhud.mjs untouched)
+  const doc = globalThis.document;
+  if (doc?.head && !doc.getElementById('pt-lift')) {
+    const st = doc.createElement('style');
+    st.id = 'pt-lift';
+    st.textContent = '.demo-castle.demo-site,.demo-castle.demo-marker{margin-top:-24px}';
+    doc.head.append(st);
+  }
+  const id = setInterval(tick, every);
+  tick();
+  return () => clearInterval(id);
+}
