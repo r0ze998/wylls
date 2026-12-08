@@ -756,6 +756,28 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
 - **Saves.** The council changed the demo's world: a save from before it starts a new world, with the one-line note
   in the nation picker (#279).
 
+## 2f. The map changes each path leaves (#595, on by default since pmc-enable)
+
+Owner r0ze 2026-12-08 07:02 asked that each path's actions leave a lasting, useful change on the map; 10:07 turned them
+on by default with the highway at 1.5× (`screens/demomapchanges.mjs` `DEMO_MAP_CHANGES` holds every number;
+`screens/demomapchanges-world.mjs` is the world side, `demo/src/maphud.mjs` draws placeholder marks over the map).
+`frontier/?mapchanges=0` opens the demo without them (that page keeps its own save).
+
+- **Science — learning quarter.** Every tile next to a nation's standing Library is a quarter tile of that nation. Each
+  other building tile of the nation inside its quarter adds **1 science an hour** to its village (at most **6**). The
+  Library is drawn one stage bigger per tech the nation knows ("Lib N"); the stage gives nothing more (`stageScience` 0).
+- **Economy — highways and the wonder.** Each road tile a caravan arrived over (any nation's) counts one passage; after
+  **4** passages it becomes a **highway**, where a caravan sent later walks **1.5× as fast** (a step costs 2/3). A finished
+  great work stays on its site as a **wonder** tile and gives its nation **3 gold an hour**.
+- **Exploration — finds.** The first claim any nation plants on the unexplored marker reveals **2 ruins** and **1 gold
+  vein** on free tiles 2–3 tiles from it. A ruin is excavated once, by the first nation with a host of **50** troops or
+  more alone on it after a turn: its village gets 120 wood, 120 stone, 40 gold and 20 science. A vein is held after **3
+  turns in a row** of such a host on it and pays its holder **5 gold an hour**. The nation holding the marker counts as
+  standing on every find within **3** tiles of it.
+- **Diplomacy — trade posts.** A truce you mediate puts a **trade post** on the middle tile of the road between the two
+  nations' villages; each of the two villages gets **3 gold an hour** while it stands. A new war between the pair razes it.
+- No goal-card line names these yet; the map's marks are placeholders until the tile art exists.
+
 ## 3. The guide
 
 The guide is "Guide n/6: …" (n counts the steps already done, so the last step reads 5/6). On a wide screen it is the

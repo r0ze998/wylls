@@ -200,7 +200,7 @@ const REFUSED_TEXT = Object.freeze({
 /** (workstream 07) The keyless sample world's fee payer: a 32-byte name made from no key. */
 export const KEYLESS_FEE_PAYER = toBase58(new Uint8Array(32).fill(0x5c));
 
-export function createLive({ viewer, stage = 'holding', territory = false, turn = LIVE.TURN_SECS, delay = LIVE.DELAY, landMs = LIVE.LAND_MS, wall = () => Date.now(), seed = LIVE.SEED, neighbours = true, paused = false, stores = null, opening = false, claims = false , keyless = false, nations = false, landUpkeep = false, landClaim = false, goal = false, camps = false, travelers = false, plots = false, science = false, economy = false, exploration = false, diplomacy = false } = {}) {
+export function createLive({ viewer, stage = 'holding', territory = false, turn = LIVE.TURN_SECS, delay = LIVE.DELAY, landMs = LIVE.LAND_MS, wall = () => Date.now(), seed = LIVE.SEED, neighbours = true, paused = false, stores = null, opening = false, claims = false , keyless = false, nations = false, landUpkeep = false, landClaim = false, goal = false, camps = false, travelers = false, plots = false, science = false, economy = false, exploration = false, diplomacy = false, mapChanges = false } = {}) {
   // (`landClaim` plays on the land of `landUpkeep`)
   if (landClaim) landUpkeep = true;
   const K = kernel();
@@ -797,7 +797,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       const load = E.loadOf(ECO.rules, lack, stores), n = load.reduce((x, y) => x + y, 0), left = lack.reduce((x, y) => x + y, 0);
       if (!n || (n < ECO.rules.aiMinLoad && n < left)) continue;
       const r = E.send(ECO, { nation: H.faction, from: { p: H.p, q: H.q, tile: H.tile }, path, stores, bell: b });
-      if (r.ok) { econTake(H, r.cargo); r.cargo.forEach((k, i) => { budget[i] -= k; }); }
+      if (r.ok) { MC?.roadCosts(r.caravan); econTake(H, r.cargo); r.cargo.forEach((k, i) => { budget[i] -= k; }); }
     }
     if (ME && E.shareOf(ECO, GOAL.player) >= ECO.rules.raidFrom) {
       const road = econRoad(ME);
@@ -829,6 +829,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   function econJudge(b, t) {
     const list = econHosts();
     const r = E.step(ECO, b, E.nearFrom(list));
+    MC?.delivered(r.delivered, b);
     for (const x of r.taken) {
       const H = x.host ? holdingOfHost(BigInt(x.host)) : null;
       if (!H) continue;
@@ -841,6 +842,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     }
     const now = E.reachedOf(ECO);
     if (!ECO.reach && now.length) ECO.reach = { bell: b, nations: now.map(x => x.nation) };
+    MC?.done(r.done, b);
   }
   /** The player's caravan (POST /gw/f/sample/caravan `{}`): the village's load to its nation's site. */
   function econSend(body, t) {
@@ -853,6 +855,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     const stores = E.MATERIALS.map(m => Math.max(0, Math.floor(ME.stores[m.res].value / MILLI)));
     const r = E.send(ECO, { nation: ME.faction, from: { p: ME.p, q: ME.q, tile: ME.tile }, path, stores, bell: b });
     if (!r.ok) return { ...r, turn: b };
+    MC?.roadCosts(r.caravan);
     econTake(ME, r.cargo);
     return { ok: true, caravan: r.caravan.id, cargo: r.cargo, arrive: r.caravan.arrive, turn: b };
   }
@@ -913,23 +916,23 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     return h => near.some(v => hexDistance(v.q, v.r, h.q, h.r) <= 3) || roads.some(x => hexDistance(x.q, x.r, h.q, h.r) <= ECO.rules.reach);
   }
   /** The hexes of the shortest passable walk from a tile to the marker (both ends included) that keeps out of the way, else the shortest; or null. */
-  function explorePath(from, faction = null) {
-    if (!EXP.marker) return null;
+  function explorePath(from, faction = null, target = EXP.marker) {
+    if (!target) return null;
     // (a walk over the passable tiles, as the caravans' roads: the kernel's plan_path is one march's, at most 32 steps)
     EXP.open ??= TV.passableSet((p, q, t) => { const pv = provinces.get(key(p, q)); return !!pv && passable(pv, t); });
     const open = new Set(EXP.open); open.add(`${from.q},${from.r}`);
-    const avoid = exploreAvoid(faction), m = EXP.marker.hex;
+    const avoid = exploreAvoid(faction), m = target.hex;
     const safe = new Set([...open].filter(k => { const [q, r] = k.split(',').map(Number); return !avoid({ q, r }); }));
     safe.add(`${from.q},${from.r}`); safe.add(`${m.q},${m.r}`);
     return E.pathOn(safe, from, m) ?? E.pathOn(open, from, m);
   }
   /** A tile a march from `from` may end on toward the marker: the marker within reach, else a free tile up to `steps` along (a staging tile). */
-  function exploreLeg(from, steps = R.MAX_PATH_STEPS - 4, faction = null) {
-    if (!EXP.marker) return null;
-    // (the marker itself when one march reaches it)
-    const direct = K.call('plan_path', { start: from, dest: EXP.marker.hex, unit: 0, blocked: [], seeds: RINGS });
-    if (direct.ok && direct.value && direct.value.dirs.length <= Math.min(steps + 4, R.MAX_PATH_STEPS)) return { p: EXP.marker.p, q: EXP.marker.q, tile: EXP.marker.tile, last: true, steps: direct.value.dirs.length, total: direct.value.dirs.length };
-    const path = explorePath(from, faction);
+  function exploreLeg(from, steps = R.MAX_PATH_STEPS - 4, faction = null, target = EXP.marker) {
+    if (!target) return null;
+    // (the marker itself when one march reaches it; path-map-changes: `target` — a find near it)
+    const direct = K.call('plan_path', { start: from, dest: target.hex, unit: 0, blocked: [], seeds: RINGS });
+    if (direct.ok && direct.value && direct.value.dirs.length <= Math.min(steps + 4, R.MAX_PATH_STEPS)) return { p: target.p, q: target.q, tile: target.tile, last: true, steps: direct.value.dirs.length, total: direct.value.dirs.length };
+    const path = explorePath(from, faction, target);
     if (!path) return null;
     const inWay = exploreAvoid(faction), top = Math.min(path.length - 1, steps);
     // (a staging tile out of the way and at least 9 steps along, else the farthest tile a march may end on)
@@ -988,16 +991,18 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       const at = [...provinces.values()].find(pv => entryOf(pv, BigInt(id))), e = at && entryOf(at, BigInt(id));
       if (!e || e.state !== ES.ROSTER) { if (!e) EXP.hosts.delete(id); continue; }
       if (inTransit(x.H, e.id)) continue;
-      const here = tileHex(at.p, at.q, e.tile);
-      if (here.q === EXP.marker.hex.q && here.r === EXP.marker.hex.r) continue;
+      const here = tileHex(at.p, at.q, e.tile), goal = x.dest ?? EXP.marker;
+      if (here.q === goal.hex.q && here.r === goal.hex.r) continue;
       if (R.staminaAt(e.staminaValue, e.staminaBell, b) < R.DEPART_STAMINA || b < e.readyBell) continue;
       // (the kernel's own route may be longer than the walk: a shorter leg when a march of this one is refused)
       for (const steps of [R.MAX_PATH_STEPS - 4, 22, 16, 10]) {
-        const leg = exploreLeg(here, steps, x.H.faction);
+        const leg = exploreLeg(here, steps, x.H.faction, goal);
         if (!leg || scriptMarch(x.H, BigInt(id), at, e, { p: leg.p, q: leg.q, tile: leg.tile }, b, t).ok) break;
       }
     }
-    const alive = n => [...EXP.hosts.values()].some(x => x.H.faction === n);
+    const alive = n => [...EXP.hosts.values()].some(x => x.H.faction === n && !x.dest);
+    // (path-map-changes: the AI explorers' parties to the finds — demomapchanges-world.mjs findParties; a party's `dest`)
+    MC?.findParties(b, t, EXP);
     // the AI nations that favour exploration send an expedition from `aiFromBells`, again every `aiEvery` while they have none
     for (const H of all().filter(Y => Y.npc && Y.faction !== GOAL.player && WP.favours(Y.faction, 'exploration')).sort((a, c) => a.faction - c.faction)) {
       if (g < EXP.rules.aiFromBells || EXP.holder === H.faction || alive(H.faction)) continue;
@@ -1036,7 +1041,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       if (h.q === m.q && h.r === m.r && !(ME && inTransit(ME, e.id))) guard += Math.floor(e.troops / MILLI);
     }
     for (const [id, x] of EXP.hosts) {
-      if (x.H.faction === GOAL.player) continue;
+      if (x.H.faction === GOAL.player || x.dest) continue;
       const at = [...provinces.values()].find(pv => entryOf(pv, BigInt(id))), e = at && entryOf(at, BigInt(id));
       if (!e || e.troops <= 0) continue;
       const here = tileHex(at.p, at.q, e.tile), moving = inTransit(x.H, e.id);
@@ -1231,6 +1236,16 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     for (const c of rec.caravans) { const l = locate(c.at.q, c.at.r); c.at = { p: l.p, q: l.q, tile: l.idx }; }
     return rec;
   }
+  // ------------------------------------------------------------------ (path-map-changes: each path's lasting map change)
+  // (off unless `mapChanges` = `{attach, rules?}` — screens/demomapchanges-world.mjs attachMapChanges, its own bundle that
+  //  the page loads beside the kernel — ON by default since pmc-enable, off with ?mapchanges=0; needs the goal.)
+  const MC = GOAL && typeof mapChanges?.attach === 'function' ? mapChanges.attach({
+    rules: mapChanges.rules, GOAL, SCI, ECO, EXP, DIP, plots, MILLI, RES: R.RES, LIBRARY: PL.LIBRARY, plotDoneAt: PL.plotDoneAt, NATIONS: D.NATIONS,
+    all: () => all(), me: () => ME, bellOf: t => bellOf(t), settleHolding: (H, t) => R.settleHolding(H, t), econHosts: () => econHosts(),
+    tileOf: (q, r) => { const at = locate(q, r), pv = at && provinces.get(key(at.p, at.q)); return !pv ? null : { p: at.p, q: at.q, tile: at.idx, passable: passable(pv, at.idx), free: siteOfTile(pv, at.idx) < 0 && !(pv.camp.state === 1 && pv.camp.tile === at.idx) && !(castleTiles.get(key(at.p, at.q)) ?? []).includes(at.idx) }; },
+    diploRoad: (a, c) => diploRoad(diploVillageOf(a), diploVillageOf(c)), warsOf: b => D.warsOf(DIP, b),
+    favours: (n, path) => WP.favours(n, path), exploreSend: (H, troops, b, t, kind) => exploreSend(H, troops, b, t, kind),
+  }) : null;
   /** The castles as the judge reads them now: `[{nation, p, q, tile, holder, since}]`. */
   const castlesNow = () => GOAL.castles.map(c => { const fs = territoryFor(provinces.get(key(c.p, c.q))); return { ...c, holder: fs.owners[c.tile], since: fs.since[c.tile] ?? 0 }; });
   const goalProgress = b => G.progressOf({ castles: castlesNow(), bell: b, postedBell: GOAL.posted ?? b, rules: GOAL.rules });
@@ -1262,6 +1277,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       diploJudge(b, t);
       if (DIP.reach) found.push({ path: 'diplomacy', ...DIP.reach });
     }
+    MC?.judge(b, t);
     const r = WP.resultOf(WP.firstWin(found), GOAL.player);
     if (r) { GOAL.result = { ...r, judgedBell: b, judgedAt: Math.floor(t) }; GOAL.log.push({ bell: b, kind: 'result', ...r }); }
   }
@@ -1363,6 +1379,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       wave: GOAL.wave, nextWave: GOAL.posted === null || GOAL.result ? null : cardWaveBell(b), waveTroops: G.waveTroops(cardWaveNo(b), GOAL.rules), waveLeaderTroops: Math.min(GOAL.rules.waveCap, Math.round(G.waveTroops(cardWaveNo(b), GOAL.rules) * (10_000 + GOAL.rules.leaderBonusBps) / 10_000)), late: GOAL.posted !== null && G.lateWave(GOAL.rules) !== null && cardWaveNo(b) > G.lateWave(GOAL.rules), leader: GOAL.player === null ? null : G.leaderOf(GOAL.player), result: GOAL.result,
       paths: WP.WIN_PATHS.filter(p => p.key === 'territory' || (p.key === 'science' && SCI) || (p.key === 'economy' && ECO) || (p.key === 'exploration' && EXP) || (p.key === 'diplomacy' && DIP)).map(p => p.key), favours: WP.NATION_PATHS.map(x => x.path),
       ...(DIP ? { diplomacy: diploRecord(b) } : {}),
+      ...(MC ? { mapChanges: MC.record(t) } : {}),
       ...(EXP ? { exploration: { ...X.recordOf(EXP, GOAL.player, b), legs: exploreLegs(), ...exploreThreat(b) } } : {}),
       ...(ECO ? { economy: { ...E.recordOf(ECO, GOAL.player, b), reach: ECO.reach, village: ME ? E.MATERIALS.map(m => Math.max(0, Math.floor(R.accrualAt(ME.stores[m.res], Math.floor(t)) / MILLI))) : null, roads: econRoads(econHosts(), b) } } : {}),
       ...(SCI ? { science: { ...S.recordOf(SCI, GOAL.player, b), reach: SCI.reach, village: ME ? Math.max(0, Math.floor(R.accrualAt(ME.stores[R.RES.Science], Math.floor(t)) / MILLI)) : 0,
@@ -2308,6 +2325,9 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     explorationLog: EXP ? () => EXP.log : null,
     /** The diplomacy path (`diplomacy`): its log of requests, aid, truces and council sessions; null when it is off. */
     diplomacyLog: DIP ? () => DIP.log : null,
+    /** The path map changes (`mapChanges`, demomapchanges.mjs): the record the map overlay draws, and the log; null when off. */
+    mapChanges: MC ? () => { settle(); return MC.record(now()); } : null,
+    mapChangesLog: MC ? () => MC.log : null,
     /**
      * For tests and headless playtests only (never reached by the page): the viewer joins `faction` and places its
      * first village on the first free site of its ring-2 provinces, by the same startOrder the relay runs after the

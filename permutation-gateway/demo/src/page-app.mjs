@@ -14,6 +14,11 @@ if (globalThis.document) {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => startCampHud(), { once: true });
   else startCampHud();
 }
+// (path-map-changes: each win path's lasting map tiles — maphud.mjs, its own chunk; pmc-enable, owner r0ze 2026-12-08
+//  10:07: the map changes are ON by default, so it is loaded on every page but ?mapchanges=0, as boot.mjs's world side)
+if (globalThis.document && new URL(globalThis.location.href).searchParams.get('mapchanges') !== '0') {
+  import('./maphud.mjs').then(m => { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => m.startMapHud(), { once: true }); else m.startMapHud(); }).catch(() => {});
+}
 import '../../../permutation-server/web/frontier/app.mjs';
 // WYL-16 path-tiles: the win paths' tile art on the map (pathtiles-hud.mjs; its own lines, apart from the HUDs' start line)
 // (lazy-pathfx, Q-MQ66-6 (b): the path effects are a chunk of their own, loaded by a dynamic import right after the page's
