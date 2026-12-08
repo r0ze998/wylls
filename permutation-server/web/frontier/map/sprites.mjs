@@ -1267,7 +1267,8 @@ export class SpriteArt {
       && !(!CENTRE_LAND && t.ring === 1 && (t.centre || nearCentre(t)));
     // tile-art: a tile's look (`{ b: biome or '', v, own }`, kept on the tile), or null without one; a tile of plain
     // ground (no river through it, no site's clearing on it) is the one a look has its own sprites for
-    const lookOf = (t) => (LOOK && !t.cloud ? (t.lk ??= LOOK.of(t.q, t.r)) : null);
+    // (a tile of land that touches water is a coast: the look may dress it as a beach)
+    const lookOf = (t) => (LOOK && !t.cloud ? (t.lk ??= LOOK.of(t.q, t.r, t.name !== 'water' && EDGE_DIRS.some(([dq, dr]) => chartName(t.q + dq, t.r + dr) === 'water'))) : null);
     const plainGround = (t) => !t.river && !siteGround(t);
     // the still ground of one tile: its sprite, shores and beaches, roads
     // the ground sprite of one tile: the first art's, or — tile-art — its look's, when the page has one (another picture
@@ -1323,10 +1324,11 @@ export class SpriteArt {
     const paintsAt = (q, r) => { const t = byHex.get(keyOf(q, r)); return !!t && !t.cloud && painted(t); };
     // (map/tileedges.mjs: the ground sprite of a hex as colourAt picks it, laid at another tile's place; the model's tile)
     const edgeGround = (t) => {
+      // (a coast's own sprite has its beach baked in: the bleed lays the first art there too, so no beach crawls inland)
       const lk = lookOf(t);
-      if (!lk?.b) return groundImage(t);
+      if (!lk?.b && !lk?.coast) return groundImage(t);
       const first = this.image(siteGround(t) ? 'sites' : 'terrain', s.key, `${coded(t) ? RELIEF_GROUND[t.name] : t.name}_${t.v}`);
-      return first ? LOOK.tint(first, lk.b, 'ground') : null;
+      return !first ? null : lk.b ? LOOK.tint(first, lk.b, 'ground') : first;
     };
     const edgeOpts = EDGES ? {
       // (tiles-all: tile-art's ground choice, so the bleed carries its looks — but on a biome's land its own sprite has
@@ -1637,7 +1639,7 @@ export class SpriteArt {
         const sp = reliefSprite(kind, u * px, variant);
         if (!sp) return;
         // (tile-art: on a biome's land a mountain and a tree wear its colours: the same picture, recoloured once)
-        // (kept on the piece itself: a wood asks for every tree on every frame, and the look-up was a fifth of a frame)
+        // (kept on the piece itself: a wood asks for every tree on every frame)
         const cv = biome ? ((sp.tints ??= {})[biome] ??= LOOK.tint(sp.cv, biome, kind === 'mountain' ? 'mountain' : 'tree')) : sp.cv;
         const pic = muted ? mutedSprite(cv) : cv;
         raise(x, fy, () => { const was = g.imageSmoothingEnabled; g.imageSmoothingEnabled = true; g.drawImage(pic, x - sp.ox * u, y - sp.oy * u, sp.w * u, sp.h * u); g.imageSmoothingEnabled = was; });

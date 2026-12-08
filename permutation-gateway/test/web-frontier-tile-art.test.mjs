@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { startTileLook, tileArtOff } from '../demo/src/tilelook-start.mjs';
-import { tileHash, biomeAt, variantAt, biomeVariantAt, BIOMES, LOOK_GROUNDS, VARIANTS, BIOME_VARIANTS, CLIMATE, CLIMATE_SPAN, SALT, PALETTE, tintPixel, tint, createTileLook } from '../../permutation-server/web/frontier/map/tilelook.mjs';
+import { tileHash, biomeAt, variantAt, biomeVariantAt, BIOMES, LOOK_GROUNDS, VARIANTS, BIOME_VARIANTS, CLIMATE, CLIMATE_SPAN, SALT, PALETTE, PICTURES, spriteOf, tintPixel, tint, createTileLook } from '../../permutation-server/web/frontier/map/tilelook.mjs';
 
 const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
 const ART = new URL('../../permutation-server/web/frontier/art/looks/', import.meta.url);
@@ -103,16 +103,26 @@ test('the look object: which sprite a tile\'s ground is, and when the first art 
   const first = { first: true };
   // a tile of the first art: nothing asked, the same sprite back
   let q = 0; while (biomeAt(q, 0) !== 'temperate' || variantAt(q, 0) !== 0) q++;
-  const plain = look.of(q, 0);
-  assert.deepEqual(plain, { b: '', v: 0, own: false });
+  const plain = look.of(q, 0), plainQ = q;
+  assert.deepEqual(plain, { b: '', v: 0, n: 0, own: false, coast: false });
   assert.equal(look.ground(art, '@1x', plain, 'grassland', first), first);
   assert.equal(asked.length, 0);
   // a temperate tile with a new picture
   q = 0; while (biomeAt(q, 0) !== 'temperate' || variantAt(q, 0) === 0) q++;
   const nv = look.of(q, 0);
   assert.ok(nv.own && nv.b === '' && nv.v >= 4 && nv.v <= 6);
-  assert.deepEqual(look.ground(art, '@2x', nv, 'hills', first), { sprite: `hills_${nv.v}` });
-  assert.equal(asked.pop(), `looks/@2x/hills_${nv.v}`);
+  const hv = 4 + nv.n % PICTURES.temperate.hills;
+  assert.ok(hv >= 4 && hv <= 8);
+  assert.deepEqual(look.ground(art, '@2x', nv, 'hills', first), { sprite: `hills_${hv}` });
+  assert.equal(asked.pop(), `looks/@2x/hills_${hv}`);
+  assert.equal(spriteOf(nv, 'water'), `water_${4 + nv.n % 3}`);
+  // a coast (temperate land that touches water): a beach for grassland and plains, the kind's own new pictures otherwise
+  const co = look.of(q, 0, true);
+  assert.ok(co.own && co.coast && co.b === '');
+  assert.match(spriteOf(co, 'grassland'), /^coast_grassland_[1-3]$/);
+  assert.match(spriteOf(co, 'plains'), /^coast_plains_[1-3]$/);
+  assert.match(spriteOf(co, 'hills'), /^hills_[4-8]$/);
+  assert.equal(look.of(plainQ, 0, true).coast, true, 'a first-art tile on the coast is dressed too');
   // a river tile or a site's clearing (no plain ground: name null) keeps the first art on temperate land
   assert.equal(look.ground(art, '@1x', nv, null, first), first);
   // a kind the pipeline did not bake (the old mountain art of ?relief=0) keeps the first art
@@ -122,6 +132,9 @@ test('the look object: which sprite a tile\'s ground is, and when the first art 
   const bl = look.of(bq, 3);
   assert.ok(bl.own && BIOMES.includes(bl.b) && bl.v >= 1 && bl.v <= 3);
   assert.deepEqual(look.ground(art, '@0.5x', bl, 'water', first), { sprite: `${bl.b}_water_${bl.v}` });
+  assert.match(spriteOf(bl, 'grassland'), new RegExp(`^${bl.b}_grassland_[1-5]$`));
+  assert.equal(look.of(bq, 3, true).coast, false, 'a biome keeps its own ground on the coast');
+  assert.equal(spriteOf(bl, 'mountain'), null); assert.equal(spriteOf(plain, 'grassland'), null);
   art.have = false;
   assert.equal(look.ground(art, '@0.5x', bl, 'water', first), first);
   assert.deepEqual([...LOOK_GROUNDS], ['grassland', 'plains', 'hills', 'water']);
@@ -130,13 +143,15 @@ test('the look object: which sprite a tile\'s ground is, and when the first art 
 
 test('the art: every sprite a look can ask for is in art/looks at the three sizes, a WebP in the tiles\' cell, small', () => {
   const names = [];
-  for (const g of LOOK_GROUNDS) for (let v = 4; v <= VARIANTS; v++) names.push(`${g}_${v}`);
-  for (const b of BIOMES) for (const g of LOOK_GROUNDS) for (let v = 1; v <= BIOME_VARIANTS; v++) names.push(`${b}_${g}_${v}`);
-  assert.equal(names.length, 72);
+  for (const g of LOOK_GROUNDS) for (let v = 4; v < 4 + PICTURES.temperate[g]; v++) names.push(`${g}_${v}`);
+  for (const g of Object.keys(PICTURES.coast)) for (let v = 1; v <= PICTURES.coast[g]; v++) names.push(`coast_${g}_${v}`);
+  for (const b of BIOMES) for (const g of LOOK_GROUNDS) for (let v = 1; v <= PICTURES.biome[g]; v++) names.push(`${b}_${g}_${v}`);
+  assert.equal(names.length, 104);
+  for (const g of LOOK_GROUNDS) assert.ok(PICTURES.temperate[g] >= VARIANTS - 3 && PICTURES.biome[g] >= BIOME_VARIANTS);
   let total = 0;
   for (const [size, w, h] of [['@0.5x', 44, 52], ['@1x', 88, 104], ['@2x', 176, 208]]) {
     const dir = new URL(`${size}/`, ART);
-    assert.deepEqual(readdirSync(dir).sort(), names.map(n => `${n}.webp`).sort(), `${size}: the 72 sprites and nothing else`);
+    assert.deepEqual(readdirSync(dir).sort(), names.map(n => `${n}.webp`).sort(), `${size}: the 104 sprites and nothing else`);
     for (const n of names) {
       const f = new URL(`${n}.webp`, dir), d = readFileSync(f);
       total += d.length;
@@ -149,7 +164,7 @@ test('the art: every sprite a look can ask for is in art/looks at the three size
     const t = readFileSync(new URL(`../terrain/${size}/grassland_1.webp`, ART));
     if (t.toString('latin1', 12, 16) === 'VP8X') { assert.equal(1 + t.readUIntLE(24, 3), w); assert.equal(1 + t.readUIntLE(27, 3), h); }
   }
-  assert.ok(total < 1280 * 1024, `art/looks is ${total} bytes (fetched tile by tile, never in the first-load script)`);
+  assert.ok(total < 1800 * 1024, `art/looks is ${total} bytes (fetched tile by tile, never in the first-load script)`);
   // the first art is as it was: 18 files a size
   for (const size of ['@0.5x', '@1x', '@2x']) assert.equal(readdirSync(new URL(`../terrain/${size}/`, ART)).length, 18);
   assert.ok(statSync(new URL('../../../../../docs/frontier/art/tiles2/_src/tiles2.py', ART)).size > 1000, 'the pipeline script that made them is in the repository');
@@ -165,7 +180,7 @@ test('lazy and visual only: who imports what, the switch, and what did not chang
   assert.match(sprites, /^export function setTileLook\(look\) \{ LOOK = look \?\? null; EDGE_INK = \{\}; for \(const a of ARTS\) a\.relook\(\); \}$/m);   // (tiles-all: tile-edges' biome inks go with the look)
   assert.match(sprites, /relook\(\) \{\n    this\.groundCache\.clear\(\); this\.groundPixels = 0;\n    this\.farCache\.clear\(\); this\.farLast\.clear\(\); this\.farPixels = 0;\n    this\.modelSig = null;\n    this\.onLoad\(\);\n  \}/);
   // without a look every choice is the first art's (each use is behind `LOOK &&` / `lk &&` / `lk?.`)
-  assert.match(sprites, /const lookOf = \(t\) => \(LOOK && !t\.cloud \? \(t\.lk \?\?= LOOK\.of\(t\.q, t\.r\)\) : null\);/);
+  assert.match(sprites, /const lookOf = \(t\) => \(LOOK && !t\.cloud \? \(t\.lk \?\?= LOOK\.of\(t\.q, t\.r, t\.name !== 'water' && EDGE_DIRS\.some\(\(\[dq, dr\]\) => chartName\(t\.q \+ dq, t\.r \+ dr\) === 'water'\)\)\) : null\);/);
   assert.match(sprites, /return lk && first \? LOOK\.ground\(this, s\.key, lk, plainGround\(t\) \? gname : null, first\) : first;/);
   assert.match(sprites, /const img = first && LOOK \? LOOK\.ground\(this, s\.key, LOOK\.of\(q, r\), gname, first\) : first;/);
   assert.match(sprites, /const cv = biome \? \(\(sp\.tints \?\?= \{\}\)\[biome\] \?\?= LOOK\.tint\(sp\.cv, biome, kind === 'mountain' \? 'mountain' : 'tree'\)\) : sp\.cv;/);

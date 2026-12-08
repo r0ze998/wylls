@@ -47,7 +47,7 @@ test('tile-edges: the bleed lays tile-art\'s ground (piece-free on a biome), its
   const s = src(SPRITES);
   assert.match(s, /imageAt: \(q, r\) => \{ const t = byHex\.get\(keyOf\(q, r\)\); if \(!t \|\| t\.river \|\| t\.cloud \|\| !FLAT\[t\.name\]\) return null; return edgeGround\(t\); \}/);
   // verify-pr607: a biome's own sprite carries baked pieces (lava pools, palms): the bleed lays the first art in its colours
-  assert.match(s, /const edgeGround = \(t\) => \{\n\s*const lk = lookOf\(t\);\n\s*if \(!lk\?\.b\) return groundImage\(t\);\n[^\n]*\n\s*return first \? LOOK\.tint\(first, lk\.b, 'ground'\) : null;/);
+  assert.match(s, /const edgeGround = \(t\) => \{\n[^\n]*\n\s*const lk = lookOf\(t\);\n\s*if \(!lk\?\.b && !lk\?\.coast\) return groundImage\(t\);\n[^\n]*\n\s*return !first \? null : lk\.b \? LOOK\.tint\(first, lk\.b, 'ground'\) : first;/);
   assert.match(s, /inkAt: \(q, r\) => \{ const t = byHex\.get\(keyOf\(q, r\)\), b = t \? lookOf\(t\)\?\.b : ''; return b \? \(EDGE_INK\[b\] \?\?= \(rgb\) => LOOK\.ink\(rgb, b, 'tree'\)\) : null; \}/);
   assert.ok(s.indexOf('const groundImage = (t) =>') < s.indexOf('const edgeGround = (t) =>') && s.indexOf('const edgeGround = (t) =>') < s.indexOf('const edgeOpts = EDGES ?'), 'defined before edgeOpts reads them');
   assert.match(s, /^const EDGES_OFF = tileSwitchOff\('edges'\) \|\| !SHORES_DRAWN;/m);

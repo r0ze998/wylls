@@ -33,8 +33,25 @@ export const SALT = Object.freeze({ variant: 1, heat: 2, strange: 3, heat2: 4, s
 export const BIOMES = Object.freeze(['sand', 'snow', 'ash', 'mist', 'swamp']);
 /** The kinds of ground the pipeline baked in every look (a wood stands on grassland's ground, a mountain on the hills': map/sprites.mjs RELIEF_GROUND). */
 export const LOOK_GROUNDS = Object.freeze(['grassland', 'plains', 'hills', 'water']);
-/** How many pictures of a kind a temperate tile chooses from, and a biome tile. */
+/** How many pictures of a kind a temperate tile chooses from, and a biome tile (the least any kind has; see PICTURES). */
 export const VARIANTS = 6, BIOME_VARIANTS = 3;
+/**
+ * The new pictures each kind of ground has (expansion 2026-12-08 20:10: the most common kinds have more, so a region
+ * repeats less): `temperate` are numbered from 4 (the first art keeps 1..3), `biome` from 1 in every biome, and
+ * `coast` — a beach, worn by temperate grassland and plains that touch water — from 1.
+ */
+export const PICTURES = Object.freeze({
+  temperate: Object.freeze({ grassland: 5, plains: 5, hills: 5, water: 3 }),
+  biome: Object.freeze({ grassland: 5, plains: 5, hills: 3, water: 3 }),
+  coast: Object.freeze({ grassland: 3, plains: 3 }),
+});
+/** The name of a tile's own sprite in art/looks for its look `lk` (createTileLook().of) and its kind of ground, or null. */
+export function spriteOf(lk, name) {
+  if (!lk?.own || !LOOK_GROUNDS.includes(name)) return null;
+  if (lk.b) return `${lk.b}_${name}_${1 + lk.n % PICTURES.biome[name]}`;
+  if (lk.coast && PICTURES.coast[name]) return `coast_${name}_${1 + lk.n % PICTURES.coast[name]}`;
+  return `${name}_${4 + lk.n % PICTURES.temperate[name]}`;
+}
 /**
  * The climate: a region is about CLIMATE_SPAN tiles across (a province is 9), with half that as a second, weaker
  * octave so its edge wanders. Three slow noises: where the first (heat) runs high the land is sand, low snow; else
@@ -149,18 +166,20 @@ export function tint(img, biome, kind = 'ground') {
         tintPixel(d[i], d[i + 1], d[i + 2], biome, kind, px);
         d[i] = px[0]; d[i + 1] = px[1]; d[i + 2] = px[2];
       }
-      // (verify-pr608: a tree's or a mountain's recolour is kept at half its size a side — drawn scaled to the same box.
-      //  The map's draw time grows with the pixels of the distinct pictures a frame draws from; five biomes' full-size
-      //  copies of every relief picture took the spectator's whole-world frame from 82 to 100 ms in software raster)
+      // (the pixels go back onto the canvas they were read from, and that canvas is drawn onto a fresh one, never read.
+      //  Measured 2026-12-08 on the spectator's whole-world view: what costs is the NUMBER of different small canvases a
+      //  frame draws from in turn — plain copies of the first art's pieces cost the same as recoloured ones, and one
+      //  large shared sheet cost more — not how a piece was made)
+      // (tiles-all, verify-pr608: a tree's or a mountain's recolour is kept at half its size a side — drawn scaled into
+      //  the same box — so the distinct pictures a frame draws from hold a quarter of the pixels)
+      c.putImageData(im, 0, 0);
       const half = kind !== 'ground' && w >= 16 && h >= 16;
-      if (half) {
-        c.putImageData(im, 0, 0);
-        const W = Math.ceil(w / 2), H = Math.ceil(h / 2);
-        const cv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(W, H) : Object.assign(document.createElement('canvas'), { width: W, height: H }), g = cv?.getContext?.('2d');
-        if (g) { g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(c.canvas, 0, 0, W, H); out = cv; }
-      } else {
-        const cv = canvas(), g = cv?.getContext?.('2d');
-        if (g) { g.putImageData(im, 0, 0); out = cv; }
+      const W = half ? Math.ceil(w / 2) : w, H = half ? Math.ceil(h / 2) : h;
+      const cv = !half ? canvas() : typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(W, H) : typeof document !== 'undefined' ? Object.assign(document.createElement('canvas'), { width: W, height: H }) : null;
+      const g = cv?.getContext?.('2d');
+      if (g) {
+        if (half) { g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(c.canvas, 0, 0, W, H); } else g.drawImage(c.canvas, 0, 0);
+        out = cv;
       }
     }
   } catch { out = img; }
@@ -179,18 +198,20 @@ export function tint(img, biome, kind = 'ground') {
  *                                       and reeds are drawn by code in fixed greens; they wear the biome's colours)
  */
 export function createTileLook() {
-  const NONE = Object.freeze({ b: '', v: 0, own: false });
+  const NONE = Object.freeze({ b: '', v: 0, n: 0, own: false, coast: false });
   return {
-    of(q, r) {
-      const biome = biomeAt(q, r);
-      if (biome !== 'temperate') return { b: biome, v: biomeVariantAt(q, r), own: true };
-      const v = variantAt(q, r);
-      return v ? { b: '', v, own: true } : NONE;
+    /** `coast`: the tile is land that touches water (the painter knows its neighbours; this module only coordinates). */
+    of(q, r, coast = false) {
+      const biome = biomeAt(q, r), h = tileHash(q, r, SALT.variant), n = h >>> 8;
+      if (biome !== 'temperate') return { b: biome, v: 1 + (n % BIOME_VARIANTS), n, own: true, coast: false };
+      if (coast) return { b: '', v: 0, n, own: true, coast: true };
+      return h & 1 ? { b: '', v: 4 + (n % 3), n, own: true, coast: false } : NONE;
     },
     ground(art, size, lk, name, img) {
       if (!lk.own) return img;
-      if (name && LOOK_GROUNDS.includes(name)) {
-        const own = art.image('looks', size, lk.b ? `${lk.b}_${name}_${lk.v}` : `${name}_${lk.v}`);
+      const sprite = name ? spriteOf(lk, name) : null;
+      if (sprite) {
+        const own = art.image('looks', size, sprite);
         if (own) return own;
       }
       // (a river tile, a site's clearing, or the look's own sprite still on its way: the first art in the biome's colours)
