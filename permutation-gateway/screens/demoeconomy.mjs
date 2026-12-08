@@ -61,9 +61,12 @@ export const DEMO_ECONOMY = Object.freeze({
 
 /**
  * (econ-levers, owner r0ze 2026-12-08 Q-FRWP-1 (b): PLAYER-ONLY levers for the economy path, measured before any ships)
- * Every lever is OFF unless the world is made with `economy: { levers: ['fast', …] }` (goal-playtest --eco levers=…, the
+ * Every lever is OFF unless the world is made with `economy: { levers: ['fast', …] }` (goal-playtest --levers …, the
  * page's `?econ-lever=` for a browser smoke). Each applies to the human player's nation only (`st.levers.player`, set when
- * the player joins); the AI nations' caravans, raids and works are untouched. Measurement candidates, not rules yet.
+ * the player joins); the AI nations' caravans, raids and works are untouched.
+ * (econ-escort, owner r0ze 2026-12-08 09:30 Q-EL-1/2: `escort:200` is ON for the player — PLAYER_LEVERS below, which
+ *  liveworld.mjs gives every world with the economy path, the page's included — and the goal card says so. fast / share /
+ *  haul stay OFF (measurement only). `--levers none` / `?econ-lever=none` turn every lever off for a comparison.)
  *   fast    the player's caravans walk `speed` tiles a turn (Civ VI's trade-route roads; Unciv unit movement bonus)
  *   escort  the player's caravans cannot be taken, and a rival host on the road does not block them (Civ V/VI: a
  *           civilian stacked with a military unit is protected; here the escort is free). `escort:N`: only a rival host
@@ -78,6 +81,8 @@ export const LEVERS = Object.freeze({
   share: Object.freeze({ bps: 12_500 }),
   haul: Object.freeze({ capacity: 360, maxOnRoad: 3 }),
 });
+/** The levers every live world gives the player (econ-escort, owner Q-EL-1/2): caravans that armies under 200 cannot take or stop. */
+export const PLAYER_LEVERS = Object.freeze(['escort:200']);
 /** The number a lever reads from `name:N` (speed, minTroops, bps, capacity). */
 const LEVER_ARG = Object.freeze({ fast: 'speed', escort: 'minTroops', share: 'bps', haul: 'capacity' });
 /** `['fast', 'escort:200', …]` or `'fast,share'` → `{fast: {...}, …}` (unknown names are dropped); `player` is set on join. */
@@ -226,7 +231,7 @@ export const shareOf = (st, n) => sum(st.nations[n].delivered) / sum(st.rules.co
 export function recordOf(st, player, b) {
   const mine = isNation(player) ? st.nations[player] : null;
   const own = isNation(player) ? rulesFor(st, player) : st.rules;
-  return { rules: { ...own, cost: [...own.cost] }, ...(st.levers && Object.keys(st.levers.on).length ? { levers: Object.keys(st.levers.on) } : {}), start: st.start, materials: MATERIALS.map(m => m.key),
+  return { rules: { ...own, cost: [...own.cost] }, ...(st.levers && Object.keys(st.levers.on).length ? { levers: Object.keys(st.levers.on) } : {}), ...(st.levers?.on.escort ? { escort: st.levers.on.escort.minTroops } : {}), start: st.start, materials: MATERIALS.map(m => m.key),
     sites: st.sites.map(s => ({ nation: s.nation, p: s.p, q: s.q, tile: s.tile, share: Math.round(shareOf(st, s.nation) * 1000) / 1000, done: st.nations[s.nation].doneAt })),
     delivered: mine ? [...mine.delivered] : null, lack: mine ? lackOf(st, player) : null, onRoad: mine ? st.caravans.filter(c => c.nation === player && c.state === 'road').length : 0,
     sent: mine?.sent ?? 0, taken: mine?.taken ?? 0, raided: mine?.raided ?? 0,

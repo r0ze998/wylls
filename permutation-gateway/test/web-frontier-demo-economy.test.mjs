@@ -140,10 +140,16 @@ test('the player can win by economy (builds, an escort, caravans, clearing block
   const { game } = await import('../demo/goal-playtest.mjs');
   // (Q-RI21-1 (d), owner r0ze 2026-12-05: Borealis's waves start a turn later in every game; in Dunmar's games its leader
   //  Fjordal then takes the castles at 92 instead of 105, before Dunmar's great work — accepted, research-i21 §B.1 92 → 30 %)
-  const d = await game({ nation: 3, strategy: 'economy', turns: 200, set: {}, science: true, economy: true });
+  // (econ-escort, owner Q-EL-1/2: the player's caravans travel escorted — escort:200 — and Dunmar now wins by economy; the
+  //  pins below are the world without it, `levers: ['none']`)
+  const esc = await game({ nation: 3, strategy: 'economy', turns: 200, set: {}, science: true, economy: true });
+  assert.deepEqual([esc.result, esc.paths], ['won', 'economy'], JSON.stringify(esc.eco));
+  assert.ok(esc.turns < 92, `before Fjordal's castles at 92: ${esc.turns}`);
+  const OFF = { levers: ['none'] };
+  const d = await game({ nation: 3, strategy: 'economy', turns: 200, set: {}, science: true, economy: OFF });
   assert.deepEqual([d.result, d.by, d.paths, d.turns], ['lost', 'Fjordal', 'territory', 92], JSON.stringify(d.eco));
   assert.ok(d.eco.shares[3] > 0.8 && d.eco.shares[3] < 1, `Dunmar's great work was well under way: ${d.eco.shares[3]}`);
-  const was = await game({ nation: 3, strategy: 'economy', turns: 200, set: { waveDelay: {} }, science: true, economy: true });
+  const was = await game({ nation: 3, strategy: 'economy', turns: 200, set: { waveDelay: {} }, science: true, economy: OFF });
   assert.deepEqual([was.result, was.paths], ['won', 'economy'], 'without the delay (as before Q-RI21-1): Dunmar wins by economy');
   for (const nation of [1]) {
     const r = await game({ nation, strategy: 'economy', turns: 200, set: {}, science: true, economy: true });
@@ -182,7 +188,9 @@ test('raids matter: a host on a rival road takes its caravans (the raider keeps 
 });
 
 test('the AI ambushes the player\'s road once its work is half done; the player\'s card says the road is blocked', async () => {
-  const { live, turn } = await joined(1);
+  // (econ-escort, owner Q-EL-1/2: the ambush hosts are DEMO_ECONOMY.raidTroops 150, under the player's escort 200 — the
+  //  mechanic is read in a world without the lever; the escorted road is the next test)
+  const { live, turn } = await joined(1, { economy: { levers: ['none'] } });
   assert.equal(live.testPlay.economyShare(0.55).ok, true);
   let n = 0;
   while (!live.economyLog().some(x => x.kind === 'ambush' && x.ok) && n++ < 15) turn();

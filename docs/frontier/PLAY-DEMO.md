@@ -481,6 +481,10 @@ caravans and the rivals' works. The header shows "Work N%".
 - **Raids.** A caravan that passes **within 1 tile of a rival host of 50 troops or more** is **taken**, unless a host
   of your own nation (50 or more) stands within 1 tile of that place too. A host on the march raids nothing. The
   raider's village keeps half of the cargo; the rest is lost. Taken cargo never counts for the work.
+  - **Your caravans travel escorted** (econ-escort, owner r0ze 2026-12-08 Q-EL-1/2): a rival host of **under 200 troops**
+    neither takes your caravans nor blocks or endangers your road; only one of 200 or more does. The card says so under the
+    raid rule: "Caravans travel escorted: armies under 200 can't stop them". The rivals' 150-troop ambushes still march,
+    but they no longer stop you. This is yours only: the AI nations' caravans are raided as before.
   - **Your road blocked**: the card says "Your road is blocked: a … host (N troops) stands on it. A caravan sent now is
     taken. …". While you compose a march, "March here: clear the road" sends it onto the blocker. "Send caravan" is not
     offered while the road is blocked (#396).

@@ -5,6 +5,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as E from '../screens/demoeconomy.mjs';
+import * as W from '../screens/world.mjs';
+import { createLive } from '../screens/liveworld.mjs';
+import { TEXT, economyModel, economyRows, cardModel, cardHtml } from '../demo/src/goalhud.mjs';
 
 const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
 const path = n => Array.from({ length: n }, (_, i) => ({ q: i, r: 0 }));
@@ -16,7 +19,7 @@ const world = (levers, player = 1) => {
 };
 const go = (st, nation, n = 13) => E.send(st, { nation, from: { p: 0, q: 0, tile: 0 }, path: path(n), stores: [999, 999, 999], bell: 0 });
 
-test('off by default: the page and every test world have no levers, the record carries none, the numbers are unchanged', () => {
+test('pure state: no levers unless asked, the record carries none, DEMO_ECONOMY has no lever (the live worlds add PLAYER_LEVERS)', () => {
   const st = world(null);
   assert.equal(st.levers, null);
   assert.deepEqual(E.rulesFor(st, 1), st.rules);
@@ -24,7 +27,7 @@ test('off by default: the page and every test world have no levers, the record c
   assert.equal('levers' in st.rules, false);
   // (the default rules are the page's: no lever number leaked into DEMO_ECONOMY)
   assert.deepEqual(Object.keys(E.DEMO_ECONOMY).sort(), ['aiMinLoad', 'aiShareBps', 'capacity', 'cost', 'lootBps', 'maxOnRoad', 'quarries', 'raidEvery', 'raidFrom', 'raidMinTroops', 'raidTroops', 'reach', 'speed'].sort());
-  // the demo page turns the economy on plainly unless ?econ-lever= asks for a measurement
+  // the demo page turns the economy on with the world's own levers (PLAYER_LEVERS) unless ?econ-lever= asks for a measurement
   const boot = src('../demo/src/boot.mjs');
   assert.match(boot, /const ECON_OPT = ECON_LEVERS \? \{ economy: \{ levers: ECON_LEVERS \} \} : \{\};/);
   assert.match(boot, /landMs: DEMO\.landMs, \.\.\.ECON_OPT \}\);/);
@@ -83,4 +86,65 @@ test('liveworld: the player\'s nation gets the levers at the start; escort clear
   assert.match(lw, /if \(ECO\.levers\) ECO\.levers\.player = GOAL\.player;/);
   assert.match(lw, /!\(H === ME && E\.escorted\(ECO, H\.faction, h\.troops\)\)/);
   assert.match(lw, /turns: E\.walkTurns\(E\.rulesFor\(ECO, H\.faction\), r\.length\)/);
+});
+
+// ---- econ-escort (owner r0ze 2026-12-08 09:30, Q-EL-1/2): escort:200 ON for the player, said on the goal card
+const hand = () => { let real = 1_000_000; return { wall: () => real, move: ms => { real += ms; } }; };
+async function joined(nation, economy = true) {
+  const c = hand();
+  const live = createLive({ viewer: await W.viewer({ keyless: true }), keyless: true, stage: 'none', opening: true, territory: true, nations: true, landUpkeep: true, landClaim: true,
+    turn: 12, delay: 3, landMs: 400, wall: c.wall, goal: true, science: true, economy });
+  live.seen(); c.move(4_000); live.clock();
+  assert.equal(live.testPlay.join(nation).ok, true);
+  c.move(6_000); live.clock();
+  return { live, turn: () => { c.move(12_000); live.clock(); } };
+}
+
+test('econ-escort: every live world gives the player escort:200 (none with levers none); fast / share / haul stay off', async () => {
+  assert.deepEqual([...E.PLAYER_LEVERS], ['escort:200']);
+  assert.ok(Object.isFrozen(E.PLAYER_LEVERS));
+  const { live } = await joined(1);
+  const e = live.goal().economy;
+  assert.deepEqual(e.levers, ['escort']);
+  assert.equal(e.escort, 200);
+  // the player's rules are the page's: no fast / haul / share
+  assert.deepEqual([e.rules.speed, e.rules.capacity, e.rules.maxOnRoad], [E.DEMO_ECONOMY.speed, E.DEMO_ECONOMY.capacity, E.DEMO_ECONOMY.maxOnRoad]);
+  const off = (await joined(1, { levers: ['none'] })).live.goal().economy;
+  assert.equal('levers' in off, false); assert.equal('escort' in off, false);
+  const lw = src('../screens/liveworld.mjs');
+  assert.match(lw, /createEcon\(\{ \.\.\.E\.DEMO_ECONOMY, levers: E\.PLAYER_LEVERS, \.\.\.\(typeof economy === 'object' \? economy : \{\}\) \}\)/);
+});
+
+test('econ-escort: the AI still ambushes the player\'s road at half done, but its 150-troop hosts neither block it nor make it risky', async () => {
+  const { live, turn } = await joined(1);
+  assert.equal(live.testPlay.economyShare(0.55).ok, true);
+  let n = 0;
+  while (!live.economyLog().some(x => x.kind === 'ambush' && x.ok) && n++ < 15) turn();
+  const am = live.economyLog().find(x => x.kind === 'ambush' && x.ok);
+  assert.ok(am && am.troops < 200, JSON.stringify(am));
+  for (let i = 0; i < 14; i++) {
+    turn();
+    const road = live.goal().economy.roads.find(r => r.own);
+    assert.deepEqual(road.blocked.filter(h => h.troops < 200), [], JSON.stringify(road));
+    assert.deepEqual((road.risk ?? []).filter(h => h.troops < 200), [], JSON.stringify(road));
+  }
+  assert.doesNotMatch(economyRows(economyModel(live.goal()), TEXT.en), /data-dg-blocked=/);
+});
+
+test('econ-escort: the goal card says it once, under the raid rule, EN and JA (the owner\'s words); not without the lever', async () => {
+  assert.equal(TEXT.en.ecoEscortRule(200), "Caravans travel escorted: armies under 200 can't stop them");
+  assert.equal(TEXT.ja.ecoEscortRule(200), '隊商は護衛付き：200未満の軍は止められない');
+  const { live } = await joined(2);
+  const g = live.goal();
+  assert.equal(economyModel(g).escort, 200);
+  for (const lang of ['en', 'ja']) {
+    const html = cardHtml(cardModel(g), TEXT[lang]);
+    const at = html.indexOf('data-dg-escort="200"');
+    assert.ok(at > html.indexOf(TEXT[lang].ecoRaidRule.slice(0, 12)), `${lang}: after the raid rule`);
+    assert.equal(html.split('data-dg-escort=').length, 2, `${lang}: once`);
+    assert.ok(html.includes(TEXT[lang].ecoEscortRule(200).replace("'", '&#39;')), lang);
+  }
+  const off = (await joined(2, { levers: ['none'] })).live.goal();
+  assert.equal(economyModel(off).escort, null);
+  assert.doesNotMatch(cardHtml(cardModel(off), TEXT.en), /data-dg-escort=/);
 });

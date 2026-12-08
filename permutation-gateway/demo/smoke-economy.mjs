@@ -5,7 +5,8 @@
 //
 //   node smoke-economy.mjs [--nation 1] [--lang en|ja] [--fast 6] [--shots DIR] [--reload] [--mobile] [--lever escort,share]
 // --lever (econ-levers, owner Q-FRWP-1 (b)): opens the page with ?econ-lever=… — player-only economy levers for a
-//   measurement (screens/demoeconomy.mjs LEVERS); the smoke checks the goal record lists them.
+//   measurement (screens/demoeconomy.mjs LEVERS); the smoke checks the goal record lists them. Without --lever the page's
+//   own (PLAYER_LEVERS: escort:200, econ-escort, owner Q-EL-1/2) — the record lists escort 200 and the card says so.
 //
 // The page's own controls only: build 2 Lumber camps and 2 Quarries (village drawer → Build), train and form a host of
 // 200 at home (the escort), press the goal card's "Send caravan" whenever it loads 120 or more and the road is clear;
@@ -175,7 +176,7 @@ let start = null;
 for (let i = 0; i < 120 && !(start?.g.posted); i++) { await sleep(250); start = await W(); }
 check(start?.g.posted !== null && start?.g.economy?.start === start?.g.posted, `joined: castles, research and the great works start at turn ${start?.g.posted}`);
 if (opt.lever) check(JSON.stringify(start?.g.economy?.levers ?? []) === JSON.stringify(opt.lever.split(',').map(x => x.split(':')[0])), `the player's economy levers are on: ${JSON.stringify(start?.g.economy?.levers ?? null)}`);
-else check(!('levers' in (start?.g.economy ?? {})), 'no economy lever without ?econ-lever=');
+else check(JSON.stringify(start?.g.economy?.levers ?? null) === '["escort"]' && start?.g.economy?.escort === 200, `the page's own lever (econ-escort, Q-EL-1/2): escort 200 (${JSON.stringify(start?.g.economy?.levers ?? null)} ${start?.g.economy?.escort})`);
 await sleep(2500);
 await noWalletPrompt('the village');
 await showGoal();

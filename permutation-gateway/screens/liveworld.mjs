@@ -691,7 +691,9 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
 
   // (item ㉑ economy, demoeconomy.mjs: the great work, a third win path — off unless `economy` (the demo turns it on);
   //  needs the goal. One site a nation, in the province of its flag castle; materials come only by caravan)
-  const ECO = GOAL && economy ? createEcon(typeof economy === 'object' ? { ...E.DEMO_ECONOMY, ...economy } : E.DEMO_ECONOMY) : null;
+  // (econ-escort, owner Q-EL-1/2: the player's caravans travel escorted — E.PLAYER_LEVERS, escort:200 — unless `economy`
+  //  names its own `levers` (goal-playtest --levers, the page's ?econ-lever=; `none` = off))
+  const ECO = GOAL && economy ? createEcon({ ...E.DEMO_ECONOMY, levers: E.PLAYER_LEVERS, ...(typeof economy === 'object' ? economy : {}) }) : null;
   function createEcon(rules) {
     const sites = [];
     for (const c of GOAL.castles) {

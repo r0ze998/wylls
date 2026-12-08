@@ -17,7 +17,8 @@
 // --eco key=value,… (fix-rwp, Q-FRWP-1): DEMO_ECONOMY overrides for a measurement only (arrays as a/b/c, e.g.
 //   --eco cost=560/420/140); the page's own rules are untouched.
 // --levers fast,escort,share,haul (econ-levers, owner Q-FRWP-1 (b)): the player-only economy levers of demoeconomy.mjs
-//   LEVERS for a measurement (all off by default and on the page).
+//   LEVERS for a measurement. Default: the page's (econ-escort, owner Q-EL-1/2: PLAYER_LEVERS, escort:200); `--levers none`
+//   turns every lever off.
 // --world-seeds (fix-rwp, Q-RWP-2): the world's own seed (liveworld `seed`: the bell seeds and the AI nations' script; the map
 //   is the round's and stays the same) — one game a seed; --seeds stays the scripted player's own jitter.
 // --world page (demo-design-batch; goal-tune.mjs plays it by default): the page's own world — the bandit camps and the
