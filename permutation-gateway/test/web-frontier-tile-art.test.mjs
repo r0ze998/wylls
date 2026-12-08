@@ -190,7 +190,7 @@ test('lazy and visual only: who imports what, the switch, and what did not chang
   assert.doesNotMatch(sprites, /tilelook\.mjs['"]/, 'the painter never imports the looks: the page hands them over');
   assert.match(sprites, /^let LOOK = null;$/m);
   assert.match(sprites, /^export function setTileLook\(look\) \{ LOOK = look \?\? null; EDGE_INK = \{\}; for \(const a of ARTS\) a\.relook\(\); \}$/m);   // (tiles-all: tile-edges' biome inks go with the look)
-  assert.match(sprites, /relook\(\) \{\n    this\.groundCache\.clear\(\); this\.groundPixels = 0;\n    this\.farCache\.clear\(\); this\.farLast\.clear\(\); this\.farPixels = 0;\n    this\.modelSig = null;\n    this\.onLoad\(\);\n  \}/);
+  assert.match(sprites, /relook\(\) \{\n    this\.groundCache\.clear\(\); this\.groundPixels = 0;\n    this\.seaCache\.clear\(\); this\.seaPixels = 0;\n    this\.farCache\.clear\(\); this\.farLast\.clear\(\); this\.farPixels = 0;\n    this\.modelSig = null;\n    this\.onLoad\(\);\n  \}/);
   // without a look every choice is the first art's (each use is behind `LOOK &&` / `lk &&` / `lk?.`)
   // (tiles-all: the coast test is coastOf(t) — water touching land too — and the home province is temperate: Q-VPR608-1 (b); so are the tiles within 2 of an own village: Q-VPR613-1 (b))
   assert.match(sprites, /const lookOf = \(t\) => \(LOOK && !t\.cloud \? \(t\.lk \?\?= LOOK\.of\(t\.q, t\.r, coastOf\(t\), this\.homeLook\(t\)\)\) : null\);/);

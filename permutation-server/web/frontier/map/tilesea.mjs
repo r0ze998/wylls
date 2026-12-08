@@ -89,6 +89,22 @@ export function createTileSea({ rivers = [], band = SEA_BAND } = {}) {
     /** A sea tile out of touch with the land (2 or more tiles from it): the open sea. */
     offshore: (q, r, ringsOpen) => of(ringsOpen).tiles.has(`${q},${r}`) && landDistance(q, r, ringsOpen, 2) >= 2,
     provinces: (ringsOpen) => of(ringsOpen).provinces,
-    entry: (p, q, ringsOpen) => (of(ringsOpen).keys.has(`${p},${q}`) ? { terrain, sites: [], names: NAMES, passable: 0n, sea: true } : null),
+    /**
+     * (verify-pr631) Room for a bitmap of `px` pixels in the painter's cache of sea bitmaps (`cache`: key → { px, pass },
+     * oldest first; `used` pixels in it; `budget` pixels at most)? The ones used longest ago are dropped until it fits;
+     * one that the picture being painted (`pass`) or the one before it uses is never dropped — then there is no room and
+     * the painter draws that province's sea tile by tile (no bitmap is made again with every frame).
+     * → `{ ok, used }` (`used` after what was dropped; the new bitmap is not counted yet).
+     */
+    room: (cache, used, px, pass, budget) => {
+      if (!(px > 0) || px > budget) return { ok: false, used };
+      while (used + px > budget && cache.size) {
+        const [k, v] = cache.entries().next().value;
+        if (v.pass >= pass - 1) return { ok: false, used };
+        cache.delete(k); used -= v.px;
+      }
+      return { ok: used + px <= budget, used };
+    },
+    entry: (p, q, ringsOpen) => (of(ringsOpen).keys.has(`${p},${q}`) ? { terrain, sites: [], names: NAMES, passable: 0n, sea: true, seaRings: ringsOpen } : null),
   };
 }

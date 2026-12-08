@@ -205,8 +205,65 @@ test('the shore dress\'s faster coast test (tile-edges loopTester) answers exact
   assert.match(src2, /if \(onWater\(x, y\)\) continue;/);
 });
 
-test('the sea keeps no province bitmap of its own (the ground cache stays the land\'s)', () => {
+test('the sea\'s ground is kept as bitmaps in a cache of its OWN (verify-pr631): the land\'s cache is never pushed, no room = tile by tile', () => {
   const sprites = src('../../permutation-server/web/frontier/map/sprites.mjs');
-  assert.match(sprites, /if \(e\.fog === 'unopened' \|\| !e\.terrain \|\| e\.sea\) continue;/);
-  assert.match(sprites, /e\.fog !== 'unopened' && !e\.sea\); if \(fe\) bake/);
+  // a sea province is baked like a land province, after the land's (the land takes the frame's bakes first) ...
+  assert.match(sprites, /if \(e\.fog === 'unopened' \|\| !e\.terrain\) continue;/);
+  assert.match(sprites, /\.sort\(\(a, b\) => \(a\.sea \? 1 : 0\) - \(b\.sea \? 1 : 0\) \|\| provincePixel\(a\.p, a\.q\)\.y - provincePixel\(b\.p, b\.q\)\.y\)/);
+  // ... into the sea's own cache, cut to the box of its sea tiles; one without a bitmap is drawn tile by tile (never a stand-in, never a miss)
+  assert.match(sprites, /const cache = e\.sea \? this\.seaCache : this\.groundCache, ck = /);
+  assert.match(sprites, /if \(!this\.seaRoom\(Math\.ceil\(\(B\.left \+ B\.right\) \* res\) \* Math\.ceil\(\(B\.top \+ B\.bottom\) \* res\), pass\)\) return null;/);
+  assert.match(sprites, /if \(!v && e\.sea\) continue;\n {10}if \(!v\) \{/);
+  // a turn of its own, one a frame: the land's bakes and the frame's time do not starve the sea (the spectator's desktop view)
+  assert.match(sprites, /let seaBakes = none \? 0 : 1;/);
+  assert.match(sprites, /if \(e\.sea \? seaBakes <= 0 : bakes <= 0 && !\(chartOnly && charts > 0\)\) return null;\n {10}if \(!e\.sea && late\(\)\) return null;/);
+  assert.match(sprites, /if \(e\.sea\) seaBakes--; else if \(chartOnly\) charts--; else bakes--;/);
+  assert.equal(sprites.split('if (e.sea) { this.seaCache.set(ck, v); this.seaPixels += v.px; }').length, 3, 'both kinds of bitmap (chart, painted) go to the sea\'s cache');
+  assert.equal(sprites.split('else { this.groundCache.set(key, v); this.groundPixels += v.px; this.trimGround(pass); }').length, 3, 'the land\'s as before');
+  assert.match(sprites, /this\.seaCache\.clear\(\); this\.seaPixels = 0;/, 'a new look drops them too');
+  assert.match(sprites, /ck = e\.sea \? `\$\{key\}\|d\$\{list\.filter\(t => t\.delta\)\.map\(t => t\.idx\)\.join\('\.'\)\}` : key;/, 'the key knows the delta (the river\'s province may come into the picture later)');
+  assert.match(sprites, /e\.fog !== 'unopened' && !e\.sea\); if \(fe\) bake/, 'the first bitmap of a frame is the land\'s');
+  assert.match(sprites, /seaRoom\(px, pass\) \{\n[^\n]*\n    const r = SEA\?\.room\?\.\(this\.seaCache, this\.seaPixels, px, pass, SEA_PIXELS\);\n    if \(!r\) return false;\n    this\.seaPixels = r\.used;\n    return r\.ok;\n  \}/);
+  const BUDGET = Number(/export const SEA_PIXELS = ([\d_]+);/.exec(sprites)[1].replaceAll('_', '')), LAND_MAX = Number(/export const GROUND_PIXELS_MAX = ([\d_]+);/.exec(sprites)[1].replaceAll('_', ''));
+  assert.ok(BUDGET >= 6_000_000 && BUDGET < LAND_MAX, 'a desktop picture\'s sea (8 bitmaps, 6.7 M px measured) fits; smaller than the land\'s');
+  // the cache's rule, run (map/tilesea.mjs `room`): oldest first, never one of the picture being painted or the one before; no room → not ok
+  const sea = createTileSea(), cache = new Map();
+  let used = 0;
+  const room = (px, pass) => { const r = sea.room(cache, used, px, pass, BUDGET); used = r.used; return r.ok; };
+  const put = (k, px, pass) => { cache.set(k, { px, pass }); used += px; };
+  assert.equal(room(BUDGET + 1, 5), false, 'larger than the whole cache');
+  assert.equal(room(0, 5), false);
+  assert.equal(room(1_000_000, 5), true);
+  put('old', 4_000_000, 1); put('older-pass', 3_000_000, 2); put('now', 2_500_000, 5);
+  assert.equal(room(400_000, 5), true, 'fits as it is');
+  assert.equal(cache.size, 3);
+  assert.equal(room(3_000_000, 5), true, 'the one used longest ago goes');
+  assert.deepEqual([...cache.keys()], ['older-pass', 'now']);
+  assert.equal(used, 5_500_000);
+  assert.equal(room(BUDGET - 2_200_000, 5), false, 'the picture being painted keeps its bitmap: no room');
+  assert.deepEqual([...cache.keys()], ['now'], '(what was not in use was dropped on the way)');
+  assert.equal(room(BUDGET - 2_200_000, 6), false, 'nor is the picture before it dropped');
+  assert.equal(room(BUDGET - 2_200_000, 7), true, 'two pictures later it may go');
+  assert.equal(cache.size, 0);
+  assert.equal(used, 0);
+});
+
+test('past the sea\'s own edge a sea province is NOT water for the painter\'s terrain lookup (verify-pr631: coasts and tile sides were left out)', () => {
+  // (the painter is not imported here: this file stays in the key-free jobs. Its line, and the two answers it joins)
+  const sprites = src('../../permutation-server/web/frontier/map/sprites.mjs');
+  assert.match(sprites, /const t = terrainOf\?\.\(at\.p, at\.q\);\n[^\n]*\n(?: {4}\/\/[^\n]*\n)+ {4}if \(t\?\.sea && SEA && !SEA\.isSea\(q, r, t\.seaRings\)\) return null;\n {4}return t \? TERRAIN_KEY\[t\.names\?\.\[t\.terrain\[at\.idx\]\]\] \?\? null : null;/);
+  const sea = createTileSea();
+  let water = 0, bare = 0;
+  for (const { p, q } of ringProvinces(RINGS_OPEN)) {
+    const e = sea.entry(p, q, RINGS_OPEN);
+    assert.equal(e.sea, true);
+    assert.equal(e.seaRings, RINGS_OPEN, 'the stand-in says which world it is of');
+    for (let i = 0; i < PROVINCE_TILES; i++) {
+      const h = tileHex(p, q, i);
+      assert.equal(e.names[e.terrain[i]], 'Water', 'the stand-in alone says water for every tile');
+      if (sea.isSea(h.q, h.r, e.seaRings)) water++; else bare++;   // (what the lookup's guard asks)
+    }
+  }
+  assert.equal(water, seaTiles().length);
+  assert.ok(bare > water, 'most of ring 3 is bare paper: without the guard all of it read as water');
 });
