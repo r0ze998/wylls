@@ -28,6 +28,7 @@ import { decodePrefix } from './fcodec.mjs';
 import { decode } from '../sdk/base58.mjs';
 import { toHex, utf8 } from '../sdk/bytes.mjs';
 import { sha256 } from '../sdk/sha256.mjs';
+import { settlerBaseWith } from './flocalplay-research.mjs';
 
 export const WIDE_CLAIM = 'WideClaim';
 export const WIDE_CLAIM_TAG = 0xd9;
@@ -140,12 +141,14 @@ export function wideClaimMessage(intent, { programId, seasonId, wallet, blockhas
  * The settler cost of a claim by a citizen who holds `holdingsN` villages BEFORE it (frontier proc citizen.rs
  * `settler_cost(holdings_n)` with C::HOLDINGS_N as read by WideClaim / FileOutpost: catalog SETTLER_COST
  * [800, 800, 400, 0, 0, 200, 0, 0] × (2 + (n−1)²) / 2 per resource; vectors/v2/web-rules.json `settler_cost`),
- * whole units: 1 village held → the second costs 800 …, 2 held → the third costs 1,200 … (loop-play11).
+ * whole units: 1 village held → the second costs 800 …, 2 held → the third costs 1,200 … (loop-play11). `techs`: the
+ * paying (anchor) village's techs in effect — navigation takes 10 % off the base first (research::settler_base,
+ * era23-effects: 720/720/360/180 for the second village).
  */
 export const SETTLER_BASE = Object.freeze([800, 800, 400, 0, 0, 200, 0, 0]);
-export function settlerCost(holdingsN) {
+export function settlerCost(holdingsN, techs = 0) {
   const k = Math.max(0, holdingsN - 1);
-  return SETTLER_BASE.map(b => Math.floor(b * (2 + k * k) / 2));
+  return SETTLER_BASE.map(b => Math.floor(settlerBaseWith(techs, b) * (2 + k * k) / 2));
 }
 
 /**

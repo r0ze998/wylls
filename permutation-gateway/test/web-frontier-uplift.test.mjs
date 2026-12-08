@@ -73,7 +73,10 @@ test('a destination out of sight: the outlook gives no forecast and says why, ne
   assert.match(out, /予測 出しません 見えていない土地です/);
   assert.doesNotMatch(out, /残る兵/);
   const src = readFileSync(new URL('../../permutation-server/web/frontier/app.mjs', import.meta.url), 'utf8');
-  assert.match(src, /levelOf\(c\.dest\.p, c\.dest\.q, c\.dest\.tile\) < 3\) \{\s*c\.forecast = \{ key, ok: false, why: 'OutOfSight' \}; c\.compare = null;/, 'the page makes no forecast for a destination out of sight');
+  // (fix-lp70, owner Q-LP70-2 (a): the walletless demo's flag castle out of sight is the one exception — an estimate from its
+  //  garrison, onboarding.mjs castleEstimate; every other unseen destination still gets no forecast)
+  assert.match(src, /const unseen = !!FS\.survey && !FS\.survey\.showAll && FS\.survey\.levelOf\(c\.dest\.p, c\.dest\.q, c\.dest\.tile\) < 3;\n\s*const est = unseen \? castleEstimate\(FS, c\.dest\) : null;/);
+  assert.match(src, /if \(unseen && !est\) \{\s*c\.forecast = \{ key, ok: false, why: 'OutOfSight' \}; c\.compare = null;/, 'the page makes no forecast for a destination out of sight');
 });
 
 test('the comparison key leaves the stance out, the forecast key does not', () => {

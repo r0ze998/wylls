@@ -14,6 +14,7 @@ import { hostParts } from './faddr.mjs';
 import { bellStart, bellEnd } from './clock.mjs';
 import { hostInTransit, staminaAt, troopsOf } from './fmarch.mjs';
 import { RESOURCE_ORDER } from './resources.mjs';
+import { holdingTechs, prodRateWith, storeCapWith } from './flocalplay-research.mjs';
 import { trainCostWith } from './fresearch-effects.mjs';
 
 export const NO_TICKET = 0xffffffff;
@@ -292,10 +293,14 @@ export function projectedHolding(holding, now) {
     queue: (holding.queue ?? []).map(q => q ? { ...q } : null),
     foodShortfall: BigInt(holding.foodShortfall ?? 0),
   };
+  // (fix-pk507-1: the village's techs in effect, from the herald's non-enumerable researchMask — the program's
+  //  net_rate applies research::prod_rate (agriculture food, writing science, currency gold +10 %) and a tier-up sets
+  //  the caps to research::store_cap (administration +10 %); 0 when the holding carries no mask: unchanged)
+  const techs = holdingTechs(holding);
   if (time < h.stores[0].t0) return h;
   const dorm = holding.lastOwnerAction === undefined ? null : BigInt(holding.lastOwnerAction)+BigInt(ECONOMIC_DORMANT_SECS);
   const settle = t => { for (let i=0;i<h.stores.length;i++) { const short = settleAccrual(h.stores[i],t); if(i===0) h.foodShortfall = clampBig(h.foodShortfall+short,0n,I64_MAX); } };
-  const rates = t => { for(let i=0;i<h.stores.length;i++) { const prod=clampBig(h.production[i],0n,1000000n); h.stores[i].rate=(dorm!==null && t>=dorm ? prod/2n : prod)-clampBig(h.upkeep[i],0n,100000000000n); } };
+  const rates = t => { for(let i=0;i<h.stores.length;i++) { const prod=BigInt(prodRateWith(techs,i,Number(clampBig(h.production[i],0n,1000000n)))); h.stores[i].rate=(dorm!==null && t>=dorm ? prod/2n : prod)-clampBig(h.upkeep[i],0n,100000000000n); } };
   while (true) {
     const t0=h.stores[0].t0;
     const due=h.queue.map((q,i)=>({q,i})).filter(({q})=>q && [1,2,3].includes(q.kind) && BigInt(q.doneAt)>0n && BigInt(q.doneAt)<=time)
@@ -311,7 +316,7 @@ export function projectedHolding(holding, now) {
         if(Number.isInteger(q.arg) && q.arg>=0 && q.arg<values.length) values[q.arg]=clampBig(values[q.arg]+BigInt(q.delta ?? 0),0n,q.kind===1 ? 1000000n : 100000000000n);
       } else if(q.kind===3 && Number(h.tier)<3) {
         h.tier=Number(h.tier)+1;
-        const cap=BigInt([2000,6000,15000,40000][h.tier])*1000n;
+        const base=BigInt([2000,6000,15000,40000][h.tier])*1000n, cap=BigInt(storeCapWith(techs,Number(base)));
         for(const a of h.stores) a.cap=cap;
       }
       h.queue[i]=null;

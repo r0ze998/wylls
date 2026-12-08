@@ -323,3 +323,6 @@ decision. Q-BLD-3's and Q-BLD-11's bases were corrected after review (§3.2, §5
 - **Q-BLD-13** the village's annexes once buildings stand on tiles: keep at far zoom only (**recommended**) / remove / keep — *decided 2026-12-05: far zoom only (rec)*
 - **Q-BLD-14** art direction: is the code-drawn village style (this mock) right, or should the tile buildings use the
   handover pack's "building boards" (not brought in, `art/README.md`)? — *decided 2026-12-05: code-drawn, like the villages (rec)*
+  — *follow-up 2026-12-08 20:15 (r0ze 「ガンガン進めて」): in the walletless demo the tiles now use big Blender sprites
+  (village-bld-art, `art/buildings2/`, lazy-loaded by `map/buildings2.mjs`); the code art stays as the fallback and with
+  `?bld2=off` (PLAY-DEMO §5a)*

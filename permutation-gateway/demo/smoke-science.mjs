@@ -78,6 +78,19 @@ async function press(sel, { timeout = 8_000 } = {}) {
     try { await l.waitFor({ state: 'attached', timeout: 1_000 }); await l.evaluate(el => el.scrollIntoView({ block: 'center' })); await l.click({ timeout: 1_500 }); return true; } catch { if (Date.now() - t0 > timeout) return false; await sleep(150); }
   }
 }
+// (fix-rwp, D-rec-winpaths-1: since bld-impl-1 (12-05) a Build button opens the map's tile lens and sends nothing; the lens
+//  card's first row — "plot-here", the best tile, the quick buttons' own choice (Q-BLD-11) — places it, as smoke-plots.mjs
+//  P2b does. Before, every Build here logged "NOT SENT" and the smoke played without buildings.)
+async function pressBuild(sel, timeout = 2_000) {
+  if (!(await press(sel, { timeout }))) return false;
+  return press('#hand-pop [data-act="plot-here"]', { timeout: 4_000 });
+}
+// (fix-rwp, owner Q-RWP-1: the result screen takes Escape as "Keep looking" — an Escape meant for a drawer, sent as the game
+//  was judged, closed rec-winpaths' Defeat screen before the smoke could see it. No Escape while it stands.)
+async function escKey() {
+  if (await page.locator('#demo-result').count().catch(() => 0)) return;
+  await page.keyboard.press('Escape').catch(() => {});
+}
 const tab = async name => {
   const open = await page.evaluate(n => { const FS = globalThis.__wyllsDemo.modules['fstate.mjs']?.FS; return FS?.tab === n && document.getElementById('panel')?.dataset.drawer === 'open'; }, name);
   return open || press(`#tabs [data-tab="${name}"]`);
@@ -88,7 +101,7 @@ async function order(what, name, doIt) {
   const before = (await orders()).length;
   let pressed = false;
   for (let attempt = 0; attempt < 3 && !pressed; attempt++) {
-    if (attempt) { await page.keyboard.press('Escape').catch(() => {}); await press('[data-act="drawer-close"]', { timeout: 1_500 }); await sleep(600); }
+    if (attempt) { await escKey(); await press('[data-act="drawer-close"]', { timeout: 1_500 }); await sleep(600); }
     pressed = await doIt();
   }
   if (!pressed) { say(`    ${what}: NOT PRESSED`); return false; }
@@ -131,7 +144,7 @@ let result = null, built = 0, tries = 0, gave = 0, saw = '', reloadedAt = 0;
 const LIBS = Number(opt.libraries ?? 3);
 while (!result && Date.now() < deadline) {
   if (WIN) {
-    if (built < LIBS && tries++ < 40) { if (await order('build a Library', 'Build', async () => { await tab('holding'); await unfold('v-build'); return press('#hp-build [data-act="build"][data-item="5"]:not([disabled])', { timeout: 2_000 }); })) built++; await page.keyboard.press('Escape').catch(() => {}); }
+    if (built < LIBS && tries++ < 40) { if (await order('build a Library', 'Build', async () => { await tab('holding'); await unfold('v-build'); return pressBuild('#hp-build [data-act="build"][data-item="5"]:not([disabled])', 2_000); })) built++; await escKey(); }
     await showGoal();
     const btns = await page.locator('#demo-goal [data-dg="sci"]:not([disabled])').evaluateAll(bs => bs.map(b => ({ tech: Number(b.dataset.tech), amount: Number(b.dataset.amount) })));
     const g = (await W()).g, left = id => { const t = g.science.techs.find(x => x.id === id); return t.cost - t.pledged; };

@@ -144,5 +144,6 @@ test('Q-LP43-3 (a): before Join the toll writes no banner (the ripple, the chip 
   assert.equal(tollBanner({ land: { stage: 'holding' } }), true);
   assert.equal(tollBanner({ land: { stage: 'ticket' } }), true);
   assert.equal(tollBanner({}), true);
-  assert.match(read('../../permutation-server/web/frontier/app.mjs'), /fxEmit\('bell', \{ turn: bell, .*, banner: tollBanner\(FS\) \}\);/);
+  // (fix-vpr604, Q-VPR604-1 (a): after the demo's result the toll is quiet as well — no banner then either)
+  assert.match(read('../../permutation-server/web/frontier/app.mjs'), /fxEmit\('bell', \{ turn: bell, .*, banner: tollBanner\(FS\) && !quiet, quiet \}\);/);
 });

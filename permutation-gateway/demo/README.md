@@ -33,9 +33,20 @@ node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --pre-join   
   seal workers and the council page load them). A test must not import `fstate.mjs` etc. by URL (that is a second,
   idle copy): the bundle's own instances are on `__wyllsDemo.modules` (`fstate.mjs`, `map/fmap.mjs`, `fgeo.mjs`,
   `../map.mjs`). Style sheets are minified in place.
+  The BLS12-381 pairing code (`sdk/vendor/noble`, ≈ 68 KiB; only sealing a wide march needs it) is a dynamic chunk
+  (lazy-budget): a reveal check reads `commitWide` from `seal-wide-commit.mjs`, never `seal-wide.mjs`; `check.mjs` fails
+  if the code's hash-to-curve tag shows up in a first-load file.
   The WYL-16 path effects (economyfx, pathexplore, pathchron, diplomacyfx, pathfx-science, pathtiles-hud) are ONE
-  dynamic chunk, `src/pathfx-lazy.mjs`, fetched right after the first-load script (lazy-pathfx, Q-MQ66-6 (b)): the
+  dynamic chunk, `src/pathfx-lazy.mjs`, asked for by the first-load script as it runs (lazy-pathfx, Q-MQ66-6 (b);
+  on a normal link it is in within seconds, on Slow 3G ≈ 5 s after the nation buttons): the
   first-load budget in `check.mjs` (4,608 KiB) counts only the entry and its static imports + the world bundle.
+  One loader, `src/pathfx-load.mjs`, serves the page and the goal card (fix-lp76, Q-LP76-1/2 (a)): a failed fetch of
+  the chunk is retried ONCE — on the browser's `online` event or ≈ 15 s later — under `chunk-….mjs?retry=1`
+  (Chromium and WebKit keep a failed module fetch, so the same URL would never be asked again; `build.mjs` writes the
+  chunk's file name into the loader, `check.mjs` holds it); the card does not wait for the retry. Effects that start
+  after the player joined replay the join's fog-lift once if it is younger than ≈ 10 s (`pathexplore.mjs`).
+  `node fix-lp76-check.mjs` plays both cases in Chromium and WebKit against `dist/` (local; needs
+  `node node_modules/playwright-core/cli.js install webkit`; every page silenced in-page as well as by `--mute-audio`).
   The on-tile props (tile-props: `src/tileprops-hud.mjs` → `web/frontier/map/tileprops-scatter.mjs`, decoration only)
   ride the same chunk; their art (`art/tileprops/`, 53 sprites × 3 sizes, ≈ 0.85 MB) is fetched sprite by sprite when a
   tile that carries one is first drawn. `?tileprops=off` loads none of it. `node tile-props-check.mjs` takes the
@@ -282,7 +293,7 @@ marker and the world council (`demodiplo.mjs`). Their rules are in `docs/frontie
   only captured castles (never your own nation's), each from when it was taken, a capture resets that castle's timer.
   Need = half of the 6 castles (the real `needOf`) = half of the 5 rivals' rounded up.
 - **Lose**: another nation meets the same rule first, or wins by one of the other four paths first (a same-turn tie is your win).
-- **The AI**: 28 turns of grace after your village, then a wave every 10 turns (100 troops ×1.12 a wave); after the first wave at or after turn 120
+- **The AI**: 28 turns of grace after your village, then a wave every 10 turns (100 troops ×1.12 a wave; Borealis's whole wave schedule runs 1 turn later, `waveDelay`, Q-RI21-1 (d)); after the first wave at or after turn 120
   (`lateWave`: the wave of turn 128; Q-DGP-1 (c): the AI only, so that every game ends) a wave every 5 turns (133, 138, …), ×1.2 a wave (capped at 30,000), a wave host
   left at home marches again with the next wave, and the other AI nations no longer take their castles back from the
   leader (the card says "The rival waves now come every 5 turns…"). The rival leader (two nations along from yours)
@@ -313,6 +324,12 @@ marker and the world council (`demodiplo.mjs`). Their rules are in `docs/frontie
   straight to the castles).
 - `node goal-playtest.mjs [--strategy active,human,normal,slow,thin,careful,idle,turtle] [--set holdBells=15,...] [--world bare|page]`: headless games in Node
   (the same world and kernel, a scripted player) — the tuning tool.
+- Player-only economy levers (econ-levers, owner r0ze 2026-12-08 Q-FRWP-1 (b)). `escort:200` is ON for the player in every
+  world, the published page's included (econ-escort, owner Q-EL-1/2: `PLAYER_LEVERS`; the goal card says so); `fast`,
+  `share` and `haul` are measurement candidates, OFF. `--levers none` / `?econ-lever=none` turns every lever off. `goal-playtest.mjs --strategy economy --world page --paths all --plots --pace normal --levers
+  escort,share` (also `fast`, `haul`, and `name:N`, e.g. `escort:200`, `share:11500`), and in a browser
+  `frontier/index.html?econ-lever=escort` (the root page's redirect drops the query) or `smoke-economy.mjs --lever escort`.
+  The rules are `screens/demoeconomy.mjs` `LEVERS`; numbers: `~/Projects/wylls-grok-state/reports/econ-levers.md`.
 - `node smoke-goal.mjs --path win|lose [--nation 3] [--lang ja] [--fast 4] [--reload] [--url https://r0ze998.github.io/wylls/]`:
   Playwright, at the Pages host name, played to the result screen through the page's controls (manual key-tests job:
   the page signs with its test Dev Wallet). The win path's page-driven castle player must win as Dunmar (the default) or
@@ -364,12 +381,12 @@ The focus helpers, by who holds the keyboard (top of the stacking order first):
   disabled: the focus waits on the card, `tabindex="-1"`, and goes back when the control is enabled).
 
 The page's own keys (`.` `,` hosts, `]` `[` holdings, `1`–`4` the map views, Escape) are in
-`permutation-server/web/frontier/app.mjs` (the document `keydown` listener, about line 5060).
+`permutation-server/web/frontier/app.mjs` (the document `keydown` listener, about line 5380).
 
 Tests:
 
 - `permutation-gateway/test/web-frontier-recs-a11y.test.mjs` (8 tests: Q-A11Y-2 … 5, Q-LP56-1, Q-LP54-1; reviewed, key-free in CI).
-- `permutation-gateway/test/web-frontier-a11y-audit.test.mjs` (11 tests: A11Y-1 … A11Y-8 and fix-458) and
+- `permutation-gateway/test/web-frontier-a11y-audit.test.mjs` (12 tests: A11Y-1 … A11Y-8, fix-458 and fix-loop56) and
   `permutation-gateway/test/web-frontier-demo-fix-loop54-kb.test.mjs` (14 tests: `cardFocusKey` / `cardRefocus` /
   `cardMorph`). Both are in `scripts/ci/node-key-reviewed.txt`, so they run key-free in push / PR CI.
 - `node smoke-cover-keys.mjs … --pre-join`: the keyboard under the load cover, 4 sizes × EN/JA (`walletless-demo` job,

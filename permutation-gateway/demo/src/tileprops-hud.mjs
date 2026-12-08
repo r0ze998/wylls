@@ -9,7 +9,10 @@
 // for pictures and review: the ground is not recoloured by it).
 import { setTileProps, setTilePropsBiome, setTilePropsBlocked } from '../../../permutation-server/web/frontier/map/tileprops.mjs';
 import { TILE_BIOMES, TILE_PROPS, tilePropsFor } from '../../../permutation-server/web/frontier/map/tileprops-scatter.mjs';
+import { WATER_PROPS, withWaterProps } from '../../../permutation-server/web/frontier/map/tilewater.mjs';
 import { tileSwitchOff } from '../../../permutation-server/web/frontier/map/tileswitch.mjs';
+
+const PICK_WITH_WATER = withWaterProps(tilePropsFor), ROSTER_WITH_WATER = Object.freeze({ ...TILE_PROPS, ...WATER_PROPS });
 
 /** Every {p, q, tile} in a record (to a small depth): where the page's pins stand. */
 export function pinTiles(rec, out = new Set(), depth = 0) {
@@ -22,7 +25,9 @@ export function pinTiles(rec, out = new Set(), depth = 0) {
 /** Start the props (not with ?tileprops=off). `invalidate` is the page's (fstate.mjs). Returns stop. */
 export function startTileProps({ FS = null, invalidate = null, every = 2000 } = {}) {
   if (tileSwitchOff('tileprops')) return () => {};   // (tiles-all: map/tileswitch.mjs, also ?props=off / ?tiles=off)
-  setTileProps(tilePropsFor, { props: TILE_PROPS, selected: () => (Number.isInteger(FS?.selected?.idx) && FS.selected.kind !== 'province' ? FS.selected : null) });   // (verify-pr609: a tap stores no kind)
+  // (tile-water: its on-water props are props — the same picker, roster and rules; ?tilewater=off: tile-props' own alone)
+  const water = !tileSwitchOff('tilewater');
+  setTileProps(water ? PICK_WITH_WATER : tilePropsFor, { props: water ? ROSTER_WITH_WATER : TILE_PROPS, selected: () => (Number.isInteger(FS?.selected?.idx) && FS.selected.kind !== 'province' ? FS.selected : null) });   // (verify-pr609: a tap stores no kind)
   try { const b = new URLSearchParams(globalThis.location?.search ?? '').get('propsbiome'); if (b && TILE_BIOMES.includes(b)) setTilePropsBiome(() => b); } catch { /* no address */ }
   invalidate?.('map');
   let busy = false;

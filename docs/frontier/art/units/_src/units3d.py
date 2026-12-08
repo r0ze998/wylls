@@ -2,7 +2,7 @@
 # Cycles, the same sun and world light, vertex-colour materials with AO, the map's camera
 # elevation. One painted-miniature figure per unit; the same model makes the portrait bust.
 #   blender -b --factory-startup --python units3d.py -- <job> [samples] [factions]
-#   jobs: atlas (map sheets) | cards (unit portraits) | show | lineup | portraits | test
+#   jobs: atlas (map sheets) | battle (strike / hit / fall + riderless horse sheets) | ram (siege prop) | cards (unit portraits) | show | lineup | portraits | test
 import bpy, bmesh, sys, os, math, random, json
 from mathutils import Vector, Matrix, noise
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -967,6 +967,120 @@ def job_atlas():
         C.save_px(C.downsample(sheet, 2), os.path.join(OUT, f"units_{f}@1x.png"))
         print("ATLAS", f, flush=True)
 
+# WYL-16 roster (owner 2026-12-07 Q-W16R-6 a, Q-W16R-7 a): the battle frames of the same models, one more sheet per
+# people. Rows = KINDS, then the riderless horse; columns = (face +1, face −1) × (strike, hit, fall). The horse row's
+# columns are (stand, step A, step B) instead, and it stands without a base (it is left on the field: fx/aftermath.mjs).
+# The poses are the whole figure (or horse and rider together) turned about its feet, so the cast shadow falls where
+# the sun puts it; a mounted kind's fall is its horse with the rider gone. Same cell, anchor and camera as the atlas.
+BATTLE_COLS = ("strike", "hit", "fall")
+# Per beat: (tilt toward the enemy in degrees on the screen's x — the battle's figures face left or right —, shift
+# toward the enemy, lift, stride). Mounted beats are smaller: the horse pitches, it does not lie down.
+FOOT_POSE = {"strike": (17, 0.07, 0.0, 1), "hit": (-13, -0.05, 0.0, 0), "fall": (-82, 0.3, 0.075, 0)}
+RIDE_POSE = {"strike": (7, 0.1, 0.0, 1), "hit": (-9, -0.06, 0.015, 0)}
+
+def posed(build, tilt, shift, lift, facing, face, at_z):
+    """Build a figure at the origin under a pivot at its feet, then face it and tilt it about the world's y (the
+    camera looks along +y, so the tilt reads across the screen, toward the side it faces: `face` ±1)."""
+    pivot = bpy.data.objects.new("pivot", None); bpy.context.scene.collection.objects.link(pivot)
+    before = set(bpy.context.scene.objects)
+    build()
+    for ob in bpy.context.scene.objects:
+        if ob not in before and ob.parent is None and ob is not pivot: ob.parent = pivot
+    pivot.matrix_world = Matrix.Translation((face * shift, 0, at_z + lift)) @ Matrix.Rotation(math.radians(face * tilt), 4, "Y") @ Matrix.Rotation(facing, 4, "Z")
+    return pivot
+
+def job_battle():
+    import numpy as np
+    only = [int(x) for x in ARGV[2].split(",")] if len(ARGV) > 2 else range(6)
+    raw = os.path.join(OUT, "_battle"); os.makedirs(raw, exist_ok=True)
+    rows = KINDS + ["horse"]
+    for f in only:
+        sheet = np.zeros((CELL_PX * len(rows), CELL_PX * 6, 4), dtype=np.float32)
+        for r, kind in enumerate(rows):
+            for fi, face in enumerate((1, -1)):
+                for ci in range(3):
+                    fresh(); lights(); shadow_catcher()
+                    mk = kind in ("horseman", "knight", "horse")
+                    spec = unit_spec(f, "horseman" if kind == "horse" else kind, seed=2 if kind == "horse" else r)
+                    facing = face * (0.95 if mk else 0.55)
+                    if kind == "horse":
+                        spec["_step"] = ci
+                        posed(lambda: setattr(horse(spec, (0, 0, 0), 0.0), "scale", (1.25, 1.25, 1.25)), 0, 0, 0, facing, face, 0.004 if ci else 0.0)
+                    else:
+                        beat = BATTLE_COLS[ci]
+                        base_disc((0, 0, 0), f, 1.5 if mk else 1.0)
+                        if mk and beat == "fall":
+                            spec["_step"] = 0
+                            posed(lambda: setattr(horse(spec, (0, 0, 0), 0.0), "scale", (1.25, 1.25, 1.25)), 0, -0.04, 0, facing, face, 0.026)
+                        elif mk:
+                            tilt, shift, lift, stride = RIDE_POSE[beat]; spec["_step"] = stride
+                            posed(lambda: mounted(spec, at=(0, 0, 0), facing=0.0), tilt, shift, lift, facing, face, 0.026)
+                        else:
+                            tilt, shift, lift, stride = FOOT_POSE[beat]; spec["_step"] = stride
+                            posed(lambda: figure(spec, at=(0, 0, 0), facing=0.0), tilt, shift, lift, facing, face, 0.026)
+                    assign_all(); cell_camera()
+                    path = os.path.join(raw, f"{f}_{kind}_{fi}_{ci}.png")
+                    render(path)
+                    px = RA.grade(C.load_px(path))
+                    c = fi * 3 + ci
+                    sheet[r * CELL_PX:(r + 1) * CELL_PX, c * CELL_PX:(c + 1) * CELL_PX] = px
+        C.save_px(sheet, os.path.join(OUT, f"battle_{f}@2x.png"))
+        C.save_px(C.downsample(sheet, 2), os.path.join(OUT, f"battle_{f}@1x.png"))
+        print("BATTLE", f, flush=True)
+
+# WYL-16 roster (owner 2026-12-07 Q-W16R-4 a): the attackers' ram, a prop shown only when the record is an assault on
+# walls (a walled village's garrison or a keep). Not a unit: the rules have none. A covered ram on four wheels, its roof
+# in the people's cloth (striped like the knight's barding), the log shod in iron. One sheet for the six peoples:
+# rows = peoples, columns = (face +1, face −1) × (rest, strike); the same cell, camera and anchor as the figures.
+def ram(f, swing=0.0):
+    global ROOT
+    ROOT = bpy.data.objects.new("ram", None); bpy.context.scene.collection.objects.link(ROOT)
+    cloth = hx(FILL[f])
+    W = Part("wood", sub=0)
+    for d in (-1, 1):
+        tube(W, (d * 0.17, 0.46, 0.17), (d * 0.17, -0.46, 0.17), 0.03, 0.03, WOOD_D, seg=8)            # the rails
+        for e in (-1, 1): tube(W, (d * 0.17, e * 0.4, 0.17), (d * 0.15, e * 0.36, 0.6), 0.025, 0.022, WOOD, seg=8)   # the posts
+    tube(W, (0, 0.44, 0.62), (0, -0.44, 0.62), 0.03, 0.03, WOOD_D, seg=8)                              # the ridge
+    W.link()
+    Wh = Part("wood", sub=0)
+    for d in (-1, 1):
+        for e in (-1, 1):
+            tube(Wh, (d * 0.2, e * 0.33, 0.12), (d * 0.25, e * 0.33, 0.12), 0.11, 0.11, WOOD_D, seg=16)
+            tube(Wh, (d * 0.255, e * 0.33, 0.12), (d * 0.27, e * 0.33, 0.12), 0.035, 0.035, LEATHER_D, seg=10)
+    Wh.link()
+    Lg = Part("wood", sub=0)   # the log on its chains, drawn back or driven forward by `swing`
+    y = -swing * 0.22
+    tube(Lg, (0, 0.5 + y, 0.36), (0, -0.6 + y, 0.36), 0.065, 0.06, WOOD, seg=14)
+    Lg.link()
+    Hd = Part("metal")
+    tube(Hd, (0, -0.58 + y, 0.36), (0, -0.72 + y, 0.36), 0.075, 0.05, hx("#5f6266"), seg=14)
+    for d in (-1, 1): tube(Hd, (0, -0.2 + d * 0.3 + y, 0.36), (0, -0.2 + d * 0.3 + y, 0.6), 0.008, 0.008, hx("#4a4c50"), seg=6)
+    Hd.link()
+    Rf = Part("fabric", sub=0)
+    for d in (-1, 1):
+        rot = Matrix.Rotation(d * 0.95, 3, "Y")
+        block(Rf, (d * 0.13, 0, 0.5), (0.33, 1.0, 0.022), lambda co: cloth if int((co.y + 1) * 9) % 2 else mul(cloth, 0.72), rot=rot)
+    Rf.link()
+    return ROOT
+
+def job_ram():
+    import numpy as np
+    raw = os.path.join(OUT, "_ram"); os.makedirs(raw, exist_ok=True)
+    sheet = np.zeros((CELL_PX * 6, CELL_PX * 4, 4), dtype=np.float32)
+    for f in range(6):
+        for fi, face in enumerate((1, -1)):
+            for ci, swing in enumerate((-0.4, 1.0)):
+                fresh(); lights(); shadow_catcher()
+                posed(lambda: ram(f, swing), 0, 0, 0, face * 1.3, face, 0.0)
+                assign_all(); cell_camera()
+                path = os.path.join(raw, f"ram_{f}_{fi}_{ci}.png")
+                render(path)
+                c = fi * 2 + ci
+                sheet[f * CELL_PX:(f + 1) * CELL_PX, c * CELL_PX:(c + 1) * CELL_PX] = RA.grade(C.load_px(path))
+    C.save_px(sheet, os.path.join(OUT, "ram@2x.png"))
+    C.save_px(C.downsample(sheet, 2), os.path.join(OUT, "ram@1x.png"))
+    print("RAM", flush=True)
+
 def job_cards():
     """Unit portraits for the UI: the miniature on its base, per people and unit type."""
     only = [int(x) for x in ARGV[2].split(",")] if len(ARGV) > 2 else range(6)
@@ -987,4 +1101,4 @@ if __name__ == "__main__":
     materials()
     if JOB[0] == "p" and JOB[1:].isdigit(): i = int(JOB[1:]); portrait_one(PEOPLE_ROW[i], f"portrait_{i}.png")
     elif JOB[0] == "s" and JOB[1:].isdigit(): i = int(JOB[1:]); show_one(SHOW[i], f"show_{i}.png")
-    else: {"test": job_test, "lineup": job_lineup, "portraits": job_portraits, "show": job_show, "atlas": job_atlas, "cards": job_cards}[JOB]()
+    else: {"test": job_test, "lineup": job_lineup, "portraits": job_portraits, "show": job_show, "atlas": job_atlas, "cards": job_cards, "battle": job_battle, "ram": job_ram}[JOB]()

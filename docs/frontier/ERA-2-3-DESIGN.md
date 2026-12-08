@@ -98,7 +98,7 @@ world event (receipt `PSR1` era step, already logged) shown on the goals card an
 | administration | storage cap +10 % | village store cap only (design 02 §4.2; Vault untouched) | `Tier::storage_cap` (`holding.rs:135`) | +10 % per tier | small |
 
 Effects reach a village only through WideResearchApply (the keeper, ~11,000 lamports per village per tech per design 02
-§10 step 7), as today. Captured villages lose the mask (Q-RS-10 (a)).
+§10 step 7), as today. A captured village keeps its mask bytes, but its techs count only while the village belongs to the nation stored with them: under another nation it plays without them, and no capture path rewrites the bytes (Q-RS-10 (a); `permutation-rules/src/frontier/research.rs` `VillageResearch::effective`).
 
 ### 4.3 The "science path" in world 4
 
@@ -190,7 +190,7 @@ Readings:
 3. Mirrors: page/judge/keeper/AI/verifier (verifier research replay).
 4. `play-local --wide` research with V2; r0ze plays locally (t341u).
 5. localnet P-run with world-3-shaped state + the new .so.
-6. deploy-preflight → **r0ze OK** → devnet upgrade → StartResearch / SetResearchRule on world 4.
+6. deploy-preflight → **r0ze OK** → devnet upgrade → StartResearch / the rule-change op (only if Q-ERA-4 (b); no such op exists yet) on world 4.
 
 ## 8. Owner questions (also in `~/Projects/wylls-grok-state/inbox/2026-12-05-0937-era23-questions.md`)
 
