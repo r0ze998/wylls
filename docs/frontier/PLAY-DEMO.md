@@ -896,6 +896,11 @@ the map" at its foot explains the four marks. Tapping another nation's village s
 Ally) beside its nation in the selection sheet (owner Q-LP42-3 a). Nothing in the card is saved. On a sideways phone
 (667x375) neither button finds open map while the village sheet stands.
 
+While you pick a building's tile (§5a) both buttons are hidden, so that no lit tile is under them, and an open
+Relations card closes when the pick starts (on a desktop it lay over lit tiles). When the pick ends — a tile picked,
+**Cancel** or Esc — the buttons are back; the card stays closed until you press "Relations" again (fix-vpr533, owner
+Q-VPR533-1 (a); fix-vpr539, owner Q-VPR539-1 (a)).
+
 ## 7. Music and sound (item ㉓, #374)
 
 The demo has background music: one piece for each moment of the game, crossfaded over about 2 s when the moment
@@ -924,6 +929,11 @@ changes (`demo/src/bgmhud.mjs`):
   music is off, or the browser has not let it play yet, it plays the first time it can.
 - **On / off.** More → Settings has **Music: On / Off**, next to **Sound: On / Off** (the page's own short effect sounds). Each
   switches only its own. Music is on by default and its choice is remembered in this browser, also across Start over.
+- **The turn chime is off until you turn it on** (item ㉓, #394; owner r0ze 2026-12-07). Under those two rows is
+  **Turn chime: On / Off**. It starts **Off**: a new turn shows its ripple, banner and dial as always, without the
+  chime. Set it to On to hear a low bronze tone at each new turn (each strike a little different, always the same
+  pitch). The choice is remembered in this browser, also across Start over. Sound: Off and the speaker button silence
+  the chime too, without changing this switch.
 - **The speaker button** in the top bar mutes **everything** (owner r0ze 2026-11-30, Q-BGM-4): it shows "on" while the
   sound or the music is on; a press turns both off ("Mute sound"), and a press while both are off turns both on again
   ("Unmute sound").
@@ -992,14 +1002,14 @@ changes (`demo/src/bgmhud.mjs`):
   resource bump, the card's warning flash, a visiting traveler's bob), as the system's "reduce motion" setting does
   (Q-A11Y-5).
 
-Code: `permutation-server/web/frontier/app.mjs:5239`–`5243` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
-`app.mjs:3973` (the number in the tooltip), `app.mjs:5217`–`5238` (Escape), `app.mjs:3281`–`3286` (the speaker's name),
-`app.mjs:4333` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3557`
-(`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:816` (`syncMotionClass`) and `frontier.css:878`,
+Code: `permutation-server/web/frontier/app.mjs:5242`–`5246` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
+`app.mjs:3974` (the number in the tooltip), `app.mjs:5220`–`5241` (Escape), `app.mjs:3282`–`3287` (the speaker's name),
+`app.mjs:4334` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3558`
+(`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:817` (`syncMotionClass`) and `frontier.css:878`,
 `permutation-gateway/demo/src/goalhud.mjs:2453`–`2528` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
 `goalhud.mjs:2573` (`revealInCard`), `goalhud.mjs:2642` (`resultClosedFocus`), `goalhud.mjs:2648` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:214` (`uprightFence`),
-`permutation-server/web/frontier/hud/kbfocus.mjs:89`–`138` (`landFocus` / `nameRest`), `app.mjs:950`–`959` (the drawer
+`permutation-server/web/frontier/hud/kbfocus.mjs:89`–`138` (`landFocus` / `nameRest`), `app.mjs:951`–`960` (the drawer
 write that calls them).
 
 ## 8. Saving, Start over, Play again (#308)

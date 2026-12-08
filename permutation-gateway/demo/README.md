@@ -294,9 +294,11 @@ marker and the world council (`demodiplo.mjs`). Their rules are in `docs/frontie
   straight to the castles).
 - `node goal-playtest.mjs [--strategy active,human,normal,slow,thin,careful,idle,turtle] [--set holdBells=15,...] [--world bare|page]`: headless games in Node
   (the same world and kernel, a scripted player) — the tuning tool.
-- `node smoke-goal.mjs --path win|lose [--lang ja] [--fast 4] [--reload] [--url https://r0ze998.github.io/wylls/]`:
+- `node smoke-goal.mjs --path win|lose [--nation 3] [--lang ja] [--fast 4] [--reload] [--url https://r0ze998.github.io/wylls/]`:
   Playwright, at the Pages host name, played to the result screen through the page's controls (manual key-tests job:
-  the page signs with its test Dev Wallet). `--fast` steps the demo's clock (`__wyllsDemo.skip`, the clock the save
+  the page signs with its test Dev Wallet). The win path's page-driven castle player must win as Dunmar (the default) or
+  Cinder (65–69 turns); Ember (68) is close to Aster's castles at 73, and as Aster, Borealis or Fjordal it is slower
+  (84–109) and races the rivals' science at 108, so with those four the result is said and not failed (fix-smoke-goal, owner Q-MQ56-1 (a); numbers in the script's head). `--fast` steps the demo's clock (`__wyllsDemo.skip`, the clock the save
   reads) while no march of yours is out; `--reload` reloads mid-hold and checks every castle and timer.
 - `node smoke-drawer-focus.mjs [--view 1440x900,390x844] [--lang en,ja]` (fix-kb2, LP21 KB-2): Join and Build by
   keyboard. Both change the drawer's view, and the pressed button used to take the focus to `<body>` with it. Now the
