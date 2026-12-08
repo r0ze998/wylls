@@ -177,6 +177,8 @@ async function view({ key, P, lang, w, h, touch }) {
     const first = viewOf(G.after[0], P), state = first.result.state;
     await show(x.p, first);
     c = await read(x.p);
+    // #587: the economy completion banner holds the result screen (bell wait ≤ 3 s + 2.6 s moment) — poll up to 10 s.
+    for (let i = 0; c.result !== state && i < 40; i++) { await new Promise(r => setTimeout(r, 250)); c = await read(x.p); }
     check(c.result === state, `${tag} the result screen: ${c.result}`);
     check(c.frozen === bell, `${tag} castles frozen at ${bell} (${c.frozen})`);
     check(c.hasSci && c.sci === bell, `${tag} science frozen at ${bell} (${c.sci})`);

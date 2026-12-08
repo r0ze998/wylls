@@ -851,8 +851,8 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     econTake(ME, r.cargo);
     return { ok: true, caravan: r.caravan.id, cargo: r.cargo, arrive: r.caravan.arrive, turn: b };
   }
-  /** Every nation's road: where a host stands to raid (or guard) it — its middle tile — and how long it is. */
-  const econRoads = (hosts = econHosts(), b = null) => all().filter(H => H.npc ? H.faction !== GOAL.player : H === ME).map(H => { const r = econRoad(H); if (!r || r.length < 3) return null; const m = r[Math.floor(r.length / 2)], l = locate(m.q, m.r); return { nation: H.faction, own: H === ME, mid: { p: l.p, q: l.q, tile: l.idx }, length: r.length, turns: E.walkTurns(ECO.rules, r.length), blocked: econBlock(H, r, hosts).map(h => ({ nation: h.nation, troops: h.troops, ...(() => { const a = locate(h.hex.q, h.hex.r); return { p: a.p, q: a.q, tile: a.idx }; })() })), ...(H === ME && b !== null ? { risk: econRisk(H, r, hosts, b) } : {}) }; }).filter(Boolean);
+  /** Every nation's road: where a host stands to raid (or guard) it — its middle tile — and how long it is (the player's own also its `path`, for the page's drawing: path-economy). */
+  const econRoads = (hosts = econHosts(), b = null) => all().filter(H => H.npc ? H.faction !== GOAL.player : H === ME).map(H => { const r = econRoad(H); if (!r || r.length < 3) return null; const m = r[Math.floor(r.length / 2)], l = locate(m.q, m.r); return { nation: H.faction, own: H === ME, mid: { p: l.p, q: l.q, tile: l.idx }, length: r.length, turns: E.walkTurns(ECO.rules, r.length), blocked: econBlock(H, r, hosts).map(h => ({ nation: h.nation, troops: h.troops, ...(() => { const a = locate(h.hex.q, h.hex.r); return { p: a.p, q: a.q, tile: a.idx }; })() })), ...(H === ME && b !== null ? { risk: econRisk(H, r, hosts, b) } : {}), ...(H === ME ? { path: r.map(h => ({ q: h.q, r: h.r })) } : {}) }; }).filter(Boolean);
   /**
    * (recs-lp41-43, owner Q-LP41-3 (a): "risky" before a caravan goes — display only, no rule) The rival hosts that can
    * reach the player's road: an ambush march on its way to it (econMarch 'ambush', with its arrival turn), and the
@@ -1349,9 +1349,11 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       if (!pv) continue;
       for (let ab = pv.resolvedNext; ab <= b; ab++) for (const s of slotsOf(c.p, c.q, ab)) if (s.tile === c.tile && s.faction !== c.holder) arriving.push({ p: c.p, q: c.q, tile: c.tile, bell: ab, nation: s.faction });
     }
+    // (fix-bh7, owner Q-BH7-2 (b), r0ze 2026-12-07 18:55) `waveLeaderTroops`: the rival leader's host of the card's wave —
+    //  goalWaveOf marches it at min(waveCap, base × (1 + leaderBonusBps)); the other hosts of that wave march `waveTroops`
     return { v: 1, kind: 'demo-goal', rules: { ...GOAL.rules }, need: G.needOf(castles.length, GOAL.rules, G.mostOwn(castles)), turn: b, turnSecs, posted: GOAL.posted, player: GOAL.player, judgeNext: st.next.resolve,
       castles, arriving, progress: GOAL.posted === null ? [] : goalProgress(b).map(x => ({ nation: x.nation, held: x.held, own: x.own, captured: x.captured, capturedLong: x.capturedLong, reachAt: x.reachAt, castles: x.castles })),
-      wave: GOAL.wave, nextWave: GOAL.posted === null || GOAL.result ? null : cardWaveBell(b), waveTroops: G.waveTroops(cardWaveNo(b), GOAL.rules), late: GOAL.posted !== null && G.lateWave(GOAL.rules) !== null && cardWaveNo(b) > G.lateWave(GOAL.rules), leader: GOAL.player === null ? null : G.leaderOf(GOAL.player), result: GOAL.result,
+      wave: GOAL.wave, nextWave: GOAL.posted === null || GOAL.result ? null : cardWaveBell(b), waveTroops: G.waveTroops(cardWaveNo(b), GOAL.rules), waveLeaderTroops: Math.min(GOAL.rules.waveCap, Math.round(G.waveTroops(cardWaveNo(b), GOAL.rules) * (10_000 + GOAL.rules.leaderBonusBps) / 10_000)), late: GOAL.posted !== null && G.lateWave(GOAL.rules) !== null && cardWaveNo(b) > G.lateWave(GOAL.rules), leader: GOAL.player === null ? null : G.leaderOf(GOAL.player), result: GOAL.result,
       paths: WP.WIN_PATHS.filter(p => p.key === 'territory' || (p.key === 'science' && SCI) || (p.key === 'economy' && ECO) || (p.key === 'exploration' && EXP) || (p.key === 'diplomacy' && DIP)).map(p => p.key), favours: WP.NATION_PATHS.map(x => x.path),
       ...(DIP ? { diplomacy: diploRecord(b) } : {}),
       ...(EXP ? { exploration: { ...X.recordOf(EXP, GOAL.player, b), legs: exploreLegs(), ...exploreThreat(b) } } : {}),
@@ -1423,13 +1425,17 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       const x = provinces.get(key(p, q));
       if (!x || !(tile >= 0 && tile < 61)) return null;
       // (no building on a village's site — taken or free: a village may still be placed there —, the camp's tile or a flag castle)
-      const blocked = x.sites.slice(0, x.siteCount).includes(tile) || (x.camp.state === 1 && x.camp.tile === tile) || (castleTiles.get(key(p, q)) ?? []).includes(tile);
+      // (fix-bh7, owner Q-BH7-10 (a), r0ze 2026-12-07 18:55) a camp's home tile (CAMPS.list) is never land for buildings, the
+      //  camp up or cleared: campsBefore brings a cleared camp back onto that same tile (bug-hunt-1207 Q-BH7-10)
+      const blocked = x.sites.slice(0, x.siteCount).includes(tile) || (x.camp.state === 1 && x.camp.tile === tile) || CAMPS?.list.get(key(p, q))?.tile === tile || (castleTiles.get(key(p, q)) ?? []).includes(tile);
       return { terrain: x.terrain[tile], resource: x.resource[tile], blocked };
     };
     // (slice 2, Q-BLD-8: another nation's village builds on its own land by the same rule — its nation's claimed tiles,
     //  `npcClaims`, are its own tiles; plotLand keeps those within 3 of the village)
     const own = H === ME ? [...LAND.tiles.values()] : npcOwnTiles(H);
-    return { village: { p: H.p, q: H.q, tile: pv.sites[H.site], tier: H.tier }, own, plots: H.plots, info };
+    // (fix-bh7, owner Q-BH7-8 (a)) a tile another nation's territory owns is not this village's land (fplots.mjs plotLand)
+    const foreign = (p, q, tile) => { const o = territories.get(key(p, q))?.owners[tile]; return o !== undefined && o !== null && o !== 255 && o !== H.faction; };
+    return { village: { p: H.p, q: H.q, tile: pv.sites[H.site], tier: H.tier }, own, plots: H.plots, info, foreign };
   }
   /** (slice 2) The tiles another nation holds in and next to a village's province (the land record's owners). */
   function npcOwnTiles(H) {
@@ -2319,6 +2325,8 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
         }
         return { ok: true, tiles: out, left: PL.plotOptions(item, plotCtx(ME)).length };
       },
+      /** (fix-bh7, Q-BH7-8/10) What the building rule sees on a tile for the viewer's village: `{terrain, resource, blocked, foreign}` or null. */
+      plotInfo(p, q, tile) { settle(); if (!plots || !ME) return null; const c = plotCtx(ME), x = c.info(p, q, tile); return x && { ...x, foreign: c.foreign(p, q, tile) }; },
       /** (fix-tg11-since) Every province's land record as the world keeps it (not as a read shows it), `p,q` → a copy. */
       land() { settle(); return Object.fromEntries([...territories].map(([k, t]) => [k, structuredClone({ ...t, withdrawn: [...t.withdrawn].sort() })])); },
       join(faction, at = null) {

@@ -145,6 +145,8 @@ body.dpl-sideways-ok .nation-confirm>.nc-deadline{grid-area:note;margin:0;font-s
 body.dpl-sideways-ok .nation-confirm>.notice{grid-column:1/-1;margin:0;font-size:11px;line-height:1.3}
 body.dpl-sideways-ok .nc-what{min-height:0}
 body.dpl-sideways-ok .nc-what .nc-pitch{font-size:12px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+/* (fix-lp70, Q-LP70-3 (a): sideways the doctrine's numbers take the flavour line's place, so the strip does not rise over the banners' names) */
+body.dpl-sideways-ok .nc-what .nc-pitch:has(+ .nc-bonus){display:none}
 body.dpl-sideways-ok .nc-go .nc-btn{min-height:44px;padding-top:4px;padding-bottom:4px}
 /* (typography-2, owner Q-TP-2: (a) "banners down" if S4 still passes, else (b). The leaders' portraits stood 6–10 px over
    the win rule's last line, and the white names lay on the portraits' light art — 1.3–2.8:1. With the banners 9 px lower
@@ -625,7 +627,13 @@ export function placeNotices(card, doc = globalThis.document) {
   const crosses = notices && top + mt + h > foot;
   if (notices && top + mt + h > foot) mt = Math.max(8 - top, Math.floor(foot - h - top));
   // (fix-vfl59, Q-VFL59-1 (a): `upCard` — the column stops above the plate itself, `foot`, not over its top)
-  const overSheet = upDrawer || upCard ? crosses : sheet && (!drawer || (!!cr && sheetMeets(top + mt, h, cr.top, cr.bottom)));
+  // (fix-bh7, owner Q-BH7-4 (a), r0ze 2026-12-07 18:55) a drawer opened high — its top at or above 120 px, the full-height
+  //  drawer (top 60 at 375x667) or a half drawer on a short sideways phone — is not a foot (footTop), so a short notice
+  //  stayed at the feed's z under it (bug-hunt-1207 N1), an attack warning too. Like the half drawer: a notice that meets it
+  //  goes under its head row, over its content, z 23
+  const dr = sheet && drawer && notices ? doc.getElementById('panel')?.getBoundingClientRect() : null;
+  const high = !!dr && dr.height > 0 && dr.top <= 120 && top + mt + h > dr.top;
+  const overSheet = upDrawer || upCard ? crosses || high : sheet && (!drawer || high || (!!cr && sheetMeets(top + mt, h, cr.top, cr.bottom)));
   let cap = 0;
   if (overSheet) { const sf = upCard ? foot : footTop(doc, false); mt = sheetNoticeMargin(top, h, cr && { t: cr.top, b: cr.bottom }, headB, sf); cap = sheetNoticeCap(top, mt, h, sf); }
   if (sheet) capFeed(feed, cap);

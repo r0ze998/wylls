@@ -183,13 +183,17 @@ import * as reportScreen from './screens/report.mjs';
 import * as practiceScreen from './screens/practice.mjs';
 import * as onboardingCard from './screens/onboarding.mjs';
 import * as spectateScreen from './screens/spectate.mjs';
-import { FLAG, withFlag, restoreFlags } from './onboarding.mjs';
+import { FLAG, withFlag, restoreFlags, castleEstimate, castleEstimateProvince } from './onboarding.mjs';
 import { useHerald, refresh as refreshPlay, onReread, adoptPinnedWorld, askSeason, takeSeason, seasonStale } from './controller.mjs';
 import { createPollLoop } from './poll-loop.mjs';
 import { kernel as loadKernel } from './wasm.mjs';
 import { kernelRulesetFor } from './flocalplay-lane.mjs';
 import { createRouteCache } from './map/routecache.mjs';
 import { scope } from './fchainio.mjs';
+// (item 25-2) the bridge from the walletless demo: a guest's language and nation, carried in the address's fragment
+import { readArrival, withoutArrival, sponsorStatus, bridgeHref, GUEST_JOIN_READY } from './realworld.mjs';
+import { request as relayRequest } from './fchainio.mjs';
+import { setLang } from '../lang.mjs';
 import { hostParts } from './faddr.mjs';
 import { RETREAT_CHOICES, retreatBps, DEPART_STAMINA, departMargin, planRoute, earliestBell, arrivalWindow, marchCosts } from './fmarch.mjs';
 import { minLeadOf } from './fpacing.mjs';
@@ -370,7 +374,7 @@ function renderSampleTag() {
     const saved = !!demo.save?.on;
     const long = saved ? L`ブラウザの中だけで動く体験版です。ウォレットも登録もいりません。進み具合はこのブラウザに保存され、ページを開き直すと続きから遊べます。時間表示はゲーム内の時間です（${pace}）。` : L`ブラウザの中だけで動く体験版です。ウォレットも登録もいりません。ページを開き直すと最初からになります。時間表示はゲーム内の時間です（${pace}）。`;
     const reset = saved ? html`<button type="button" class="sample-reset" data-demo-reset="1" data-confirm="${L`体験版を最初からやり直しますか？ 村も土地も消え、元には戻せません。`}">${L`最初から`}</button>` : '';
-    setHtmlIfChanged(el, html`${icon('info')}<span>${L`体験版`}</span><span class="sample-pace">${pace}</span>${live ? html`<a class="sample-live" href="${live}" target="_blank" rel="noopener">${L`本物の世界へ`}</a>` : ''}${reset}`);
+    setHtmlIfChanged(el, html`${icon('info')}<span>${L`体験版`}</span><span class="sample-pace">${pace}</span>${live ? html`<a class="sample-live" href="${demoBridge() ?? live}" target="_blank" rel="noopener">${L`本物の世界へ`}</a>` : ''}${reset}`);
     if (el.title !== long) { el.title = long; el.setAttribute('aria-label', long); }
     // (the map's "Records" button opens the recorded wide world, which a demo world never has: verify-pr301 F2)
     const records = document.querySelector('.wide-btn[data-map="wide"]');
@@ -463,6 +467,7 @@ function settingsMarkup(FS) {
     <div class="choice-row" role="group" aria-label="${L`動きの演出`}"><span class="choice-k">${L`動きの演出`}</span><span class="seg">${['full', 'reduced', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-level" data-v="${v}" aria-pressed="${(FS.ui?.effects ?? 'full') === v ? 'true' : 'false'}">${FX_LEVEL_TEXT[v]()}</button>`)}</span></div>
     <div class="choice-row" role="group" aria-label="${L`音`}"><span class="choice-k">${L`音`}</span><span class="seg">${['on', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-sound" data-v="${v}" aria-pressed="${(fxAudio().muted ? 'off' : 'on') === v ? 'true' : 'false'}">${v === 'on' ? L`オン` : L`オフ`}</button>`)}</span></div>
     ${globalThis.__fxMusic ? html`<div class="choice-row" role="group" aria-label="${L`音楽`}"><span class="choice-k">${L`音楽`}</span><span class="seg">${['on', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-music" data-v="${v}" aria-pressed="${(globalThis.__fxMusic.on ? 'on' : 'off') === v ? 'true' : 'false'}">${v === 'on' ? L`オン` : L`オフ`}</button>`)}</span></div>` : ''}
+    ${fxAudio().bellChoice ? html`<div class="choice-row" role="group" aria-label="${L`ターンの合図音`}"><span class="choice-k">${L`ターンの合図音`}</span><span class="seg">${['on', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-bell" data-v="${v}" aria-pressed="${(fxAudio().bellOn ? 'on' : 'off') === v ? 'true' : 'false'}">${v === 'on' ? L`オン` : L`オフ`}</button>`)}</span></div>` : ''}
     ${onboardingCard.renderRestore(FS)}
     <div class="actions"><button type="button" class="btn" data-act="practice-open">${icon('swords')}${L`練習モードを開く`}</button><button type="button" class="btn" data-act="intro-open">${L`タイトルを見る`}</button></div>
     <p class="link-row"><a href="practice.html">${L`練習ページ`}</a>${fogActive(FS) ? '' : html` · <a href="spectate.html">${L`観戦ページ`}</a>`}${FS.agentWallet ? html` · <a href="agent.html" data-agent-link="1">${L`代理人のページ（テストUSDCで自動運転を任せる）`}</a>` : ''}</p></section>`;
@@ -975,6 +980,7 @@ function renderPlay() {
   // (the stage mark of the page follows the same answer as the plate, in the same render: never a village's plate over a waiting dock)
   renderChips();
   const d = renderDrawer(dd => panelMarkup(FS, dd));
+  if (d?.kind === 'nation') arrivalPick();
   focusHome();
   const tabs = $('tabs');
   // what the map itself opens (a selection, an order, the guide, the join flow) leaves "Map" current; a report or a run, none
@@ -2928,6 +2934,12 @@ function updateForecast({ again = false } = {}) {
   //  seq/slot/bell. A ×60 check: the forecast made when the camp's province had fewer villages said "274–278 left" beside
   //  "Unopposed" read from the record that had since filled to 12 — the camp no longer fights. The old figures stay on
   //  the card while the new ones are made: no "calculating…" at every re-read)
+  // (fix-lp70, Q-LP70-2 (a): a flag castle out of sight — below — is forecast from its province's record, which nothing
+  //  else on the page keeps reading: asked for here while the card stands, within wantProvince's own wait, so a newer
+  //  record makes the estimate again as any destination's does)
+  const unseen = !!FS.survey && !FS.survey.showAll && FS.survey.levelOf(c.dest.p, c.dest.q, c.dest.tile) < 3;
+  const est = unseen ? castleEstimate(FS, c.dest) : null;
+  if (est && FS.mode !== 'practice') wantProvince(c.dest.p, c.dest.q, () => invalidate('map', 'panel'));
   const rev = envRev(FS.provinces.get(destKey));
   const stale = !!c.forecast?.ok && c.forecast.key === key && !c.forecast.pending && c.forecast.rev !== undefined && rev !== null && c.forecast.rev !== rev;
   if (!stale && c.forecast?.key === key && !c.forecast.pending && !(c.forecast.unread && (again || (c.forecast.why === 'NoRecord' && FS.provinces.has(destKey))))) return;
@@ -2935,7 +2947,11 @@ function updateForecast({ again = false } = {}) {
   // viewer cannot see among them, and its numbers would tell of them: a fort's tile out of sight said only "守り N"
   // while the forecast counted N and every host on it. The independent audit of 2026-10-24, older than the uplift,
   // which had made it easier to see. Same reading of sight as the card's: hud/marchcard.mjs)
-  if (FS.survey && !FS.survey.showAll && FS.survey.levelOf(c.dest.p, c.dest.q, c.dest.tile) < 3) {
+  // (fix-lp70, owner Q-LP70-2 (a); loop-play70 N-2: the walletless demo's flag castle — the path its goal card recommends —
+  //  never had a forecast: every castle not held is out of sight. There it is made from the castle's garrison alone —
+  //  onboarding.mjs castleEstimate / castleEstimateProvince: the holder's hosts on the castle's tile, every other host
+  //  left out — and marked an estimate on the card. The castle's province is read for it (above))
+  if (unseen && !est) {
     c.forecast = { key, ok: false, why: 'OutOfSight' }; c.compare = null; invalidate('panel'); return;
   }
   // (the destination province's record is not held: nothing to forecast from — said as not read, and the record is
@@ -2950,18 +2966,22 @@ function updateForecast({ again = false } = {}) {
   if (!stale) { c.forecast = { key, pending: true }; invalidate('panel'); }
   seasonKernel().then(k => {
     if (!mine()) return;
-    const env = FS.provinces.get(`${c.dest.p},${c.dest.q}`) ?? null, prov = env?.province ?? null, faction = FS.citizen?.faction ?? 0, made = envRev(env);
+    const env = FS.provinces.get(`${c.dest.p},${c.dest.q}`) ?? null, faction = FS.citizen?.faction ?? 0, made = envRev(env);
+    // (fix-lp70: a castle out of sight is forecast against its garrison alone — the estimate's own copy of the record)
+    const estNow = est ? castleEstimate(FS, c.dest) : null;
+    const prov = estNow ? castleEstimateProvince(env?.province ?? null, estNow) : env?.province ?? null;
     // (the record went while the rules were read — another world's, or let go: not read, not a forecast of nothing)
     if (!prov) { c.forecast = { key, ok: false, why: 'NoRecord', unread: true }; c.compare = null; return; }
     // S1: the program's own clash model over the destination's bytes (the keep, the forts and the caravans are in it), the
     // arrival worn by the towers its road crosses (hud/forecastmodel.mjs, workstream 07); else the page's own builder
-    const worn = s1On() && env?.provinceBytes ? marchWearOf(FS, { p: c.origin.p, q: c.origin.q, tile: c.host.tile }, c.route, c.host.unit) : null;
+    // (not for the castle estimate: the bytes are the whole record, every unseen host on it)
+    const worn = !estNow && s1On() && env?.provinceBytes ? marchWearOf(FS, { p: c.origin.p, q: c.origin.q, tile: c.host.tile }, c.route, c.host.unit) : null;
     const model = !!worn && !worn.blocked;
     const one = cc => (model ? modelForecast(k, cc, env.provinceBytes, faction, { wornBps: worn.bps }) : forecast(k, cc, prov, faction));
     let fc;
     // (a throw while it is worked out: not read — never taken for the rules' own refusal)
     try { fc = worn?.blocked ? { ok: false, why: 'PalisadeOnRoad' } : one(c); } catch (e) { fc = { ok: false, why: e?.code ?? 'Error', unread: true }; }
-    c.forecast = { key, ...fc, ...(model ? { model: true } : {}), ...(made !== null ? { rev: made } : {}) };
+    c.forecast = { key, ...fc, ...(model ? { model: true } : {}), ...(estNow ? { estimate: true } : {}), ...(made !== null ? { rev: made } : {}) };
     // the stances side by side (the card's comparison): once per destination, turn and retreat, not per stance chosen
     // (fix-loop22: and again when the destination's record changed under it, as the forecast is)
     const ck = compareKey(c);
@@ -4025,7 +4045,7 @@ function renderIntro() {
   if (!el || el.hidden) return;
   // the button says where it leads once the viewer's stage is known (intro/title.mjs ctaText)
   const stage = FS.mode === 'play' && FS.playReady && viewerState(FS) === 'known' ? FS.land?.stage ?? 'none' : null;
-  setHtmlIfChanged(el, title.render({ mode: FS.mode, live: introLive(), stage }));
+  setHtmlIfChanged(el, title.render({ mode: FS.mode, live: introLive(), stage, real: demoBridge() }));
   // the scene's picture (intro/scene.mjs) is painted into the markup's canvas while the title stands (a new canvas when the words changed)
   const cv = el.querySelector('.intro-scene');
   if (cv && cv !== titleCanvas) { stopTitleScene?.(); titleCanvas = cv; stopTitleScene = mountTitleScene(cv, { calm }); }
@@ -4652,6 +4672,10 @@ export const HUD_ACTIONS = {
     const zoom = Number.isInteger(at.tile) ? 1.0 : 0.6;
     requestAnimationFrame(() => requestAnimationFrame(() => mapRef?.flyTo({ ...at, zoom })));
   },
+  // (item 25-2: the guest from the demo asks for the wallet itself — it is not shown before; the walletless Join's press
+  //  is wired with item 25-1 / 25-3: until then its button stays disabled, realworld.mjs GUEST_JOIN_READY)
+  'guest-wallet': () => { FS.guestWallet = true; invalidate('panel'); },
+  'guest-join': () => {},
   'intro-close': () => closeIntro(),
   'intro-open': () => openIntro(),
   'feed-go': d => { const x = (FS.feed ?? []).find(y => y.id === d.id); if (x?.banner && flyToBanner(x.banner)) return; goToItem(x); },
@@ -4875,6 +4899,8 @@ export const HUD_ACTIONS = {
   // how much may move (fx/motion.mjs reads FS.ui.effects) and the sound's mute (fx/audio.mjs, remembered on this device)
   'fx-level': d => { if (!['full', 'reduced', 'off'].includes(d.v)) return; const sc = scope(); FS.ui = sc ? saveUiOver(sc, { effects: d.v }) : { ...(FS.ui ?? {}), effects: d.v }; invalidate('panel', 'map'); },
   'fx-sound': d => { fxAudio().setMuted(d.v !== 'on'); renderSound(); invalidate('panel'); },
+  // the turn chime's own on / off (fx/audio.mjs `setBellChoice`: only the walletless demo has the row; off until turned on)
+  'fx-bell': d => { fxAudio().setBellOn?.(d.v === 'on'); invalidate('panel'); },
   // the background music's own on / off (fx/music.mjs; only a page with a music pack has `__fxMusic`: the walletless demo)
   'fx-music': d => { globalThis.__fxMusic?.setOn(d.v === 'on'); invalidate('panel'); },
   'battle-fx': d => { if (!['normal', 'fast', 'off'].includes(d.v)) return; const sc = scope(); FS.ui = sc ? saveUiOver(sc, { battleFx: d.v }) : { ...(FS.ui ?? {}), battleFx: d.v }; invalidate('panel'); },
@@ -5207,6 +5233,8 @@ export function delegate(doc) {   // (exported for tests: fix-loop29 drives the 
   doc.addEventListener('keydown', e => {
     if (e.key === 'Escape' && $('lenses')?.dataset.open === 'true') { e.preventDefault(); setLensMenu(false); $('lenses')?.querySelector('.lens-toggle')?.focus({ preventScroll: true }); return; }
     const intro = $('intro');
+    // (item 25-2: Enter on the demo's "Join the real world" link follows it — the title's own Enter is the button's)
+    if (intro && !intro.hidden && e.key === 'Enter' && e.target?.closest?.('.intro-real')) return;
     if (intro && !intro.hidden && (e.key === 'Escape' || e.key === 'Enter')) { e.preventDefault(); closeIntro(); return; }
     if (e.key === 'Escape' && FS.resOpen) { e.preventDefault(); closeResPop(); return; }
     if (e.key === 'Escape' && FS.dialOpen) { e.preventDefault(); closeDialPop({ focus: true }); return; }
@@ -5562,6 +5590,49 @@ function loadOverviews(herald, rings = overviewRings(FS.world, FS.overviewTaken)
   return read;
 }
 
+/**
+ * (item 25-2) The walletless demo's "Join the real world" address (realworld.mjs bridgeHref: the guest's language and
+ * nation, nothing of the demo's key or save), or null — not the demo, or no real world's address given to its build.
+ */
+export function demoBridge(fs = FS) {
+  const demo = fs.sample?.demo;
+  if (!demo || typeof demo !== 'object') return null;
+  const n = fs.citizen?.faction ?? fs.joinDraft?.faction ?? null;
+  return bridgeHref(demo.live, { nation: Number.isInteger(n) ? n : null, lang: lang() });
+}
+/**
+ * (item 25-2) A guest who came from the walletless demo (realworld.mjs readArrival): `FS.arrival`, the language the guest
+ * played in, and the fragment removed from the address bar at once (a reload or a copied address carries nothing).
+ */
+export function takeArrival(loc = globalThis.location, hist = globalThis.history) {
+  const a = readArrival(loc?.hash);
+  if (!a) return null;
+  FS.arrival = a;
+  if (a.lang) setLang(a.lang);
+  try { hist?.replaceState?.(hist.state ?? null, '', withoutArrival(loc.href)); } catch { /* the address keeps its fragment: harmless */ }
+  return a;
+}
+/**
+ * (item 25-2) The demo's nation, chosen for the guest on the nation screen (the controller's own pick, so the land is read
+ * as for a press) while nothing is chosen there; and, once the walletless Join is wired, whether the operator pays it now.
+ */
+// (the guest's own last pick is chosen again after the viewer changes — a wallet connected clears the nation choice,
+//  controller resetViewer — rather than the demo's nation over it)
+let arrivalPicking = false, arrivalLast = null;
+function arrivalPick() {
+  const a = FS.arrival;
+  if (!a || FS.mode !== 'play' || FS.sample || FS.citizen || FS.resident) return;
+  if (GUEST_JOIN_READY && FS.sponsor === undefined && !FS.wallet) {
+    FS.sponsor = null;
+    sponsorStatus(relayRequest).then(r => { FS.sponsor = r; invalidate('panel'); });
+  }
+  if (Number.isInteger(FS.joinDraft?.faction)) { arrivalLast = FS.joinDraft.faction; return; }
+  const n = arrivalLast ?? a.nation;
+  if (n === null || arrivalPicking) return;
+  arrivalPicking = true;
+  queueMicrotask(() => { arrivalPicking = false; if (!Number.isInteger(FS.joinDraft?.faction)) ACTIONS['pick-faction']?.({ f: String(n) }); });
+}
+
 /** Start the page. */
 export async function boot() {
   let cfg = config();
@@ -5571,6 +5642,7 @@ export async function boot() {
   // takes none of this path.
   if (localPlayRequested(cfg)) cfg = (await openLocalPlayGate({ cfg, makeHerald: base => createHerald({ base }) }).ready).cfg;
   FS.mode = cfg.mode;
+  takeArrival();
   // (the local test world's fog of war, map/fog.mjs: never-seen land is plain paper — set before anything is painted)
   if (LOCAL_FOG && cfg.localPlay && FS.mode === 'play') setBlankChart(FOG_RULES.blankChart);
   // (a devnet page: the same, once its pinned season says devnet — fogWorldPinned, map/fog.mjs DEVNET_FOG)

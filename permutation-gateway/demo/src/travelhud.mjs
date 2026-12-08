@@ -153,6 +153,8 @@ const CSS = `
 #demo-trav-list{position:fixed;left:12px;top:112px;z-index:4;visibility:hidden;white-space:nowrap;touch-action:manipulation;background:rgba(40,28,12,.94);color:#f6e7bf;border:1px solid #c9a24a;border-radius:18px;padding:6px 12px;font:600 var(--t2)/1.2 var(--ui);cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.35)}
 #demo-trav-list.placed{visibility:visible}
 body[data-doc="wide"] #demo-trav-list{visibility:hidden}
+/* (fix-vpr533, owner Q-VPR533-1 (a), r0ze 2026-12-06 17:08) while a building's tile is picked (app.mjs pickFold: data-pick-fold on the body) the tag is hidden — it is not used during the pick and sat on lit tiles on a phone held upright; it comes back with the pick's end, picked, Cancel or Esc */
+body[data-pick-fold="build"] #demo-trav-list{visibility:hidden}
 /* recs-a11y (owner Q-A11Y-2 (c)): on the map, light ground and dark tiles alike — the two-colour ring of WCAG C40, as the page's own map tools (frontier.css .map-btn:focus-visible) */
 #demo-trav-list:focus-visible,.demo-trav:focus-visible{outline:3px solid #f0d48a;outline-offset:2px;box-shadow:0 0 0 7px rgba(8,18,16,.8)}
 #demo-trav-list.visiting{background:#c9a24a;color:#1a1408}
