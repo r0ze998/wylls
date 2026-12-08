@@ -127,7 +127,7 @@ Add both words to the natural command above:
 - The page address gets `demo=capture` from the launcher only.
 
 ### (3) Two people in one world (TEST-ONLY contest pair)
-Add one more word to the capture demo command above (or to a natural-world command, as `scripts/play-local.sh --two` does; other worlds refuse it):
+Add one more word to the capture demo command above (or to a natural-world command, as `scripts/play-local.sh --two` does; other worlds refuse it, and so does `--wide-land`):
 ```bash
 --contest-pair contest-pair-v1
 ```
