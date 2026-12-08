@@ -11,3 +11,5 @@ export { startDiplomacyFx } from './diplomacyfx.mjs';
 export { createEconomyFx } from './economyfx.mjs';
 // (and the science and economy paths' chronicle lines, goalhud.mjs warn — read only after the card waited for this chunk)
 export { pathEvents } from './pathchron.mjs';
+// (tile-art: the looks of the ground ride in the same chunk — one dynamic entry, see above; VISUAL ONLY as the rest)
+export { startTileLook } from './tilelook-start.mjs';

@@ -23,6 +23,10 @@ let pathFxP = null;
 const pathFxChunk = () => (pathFxP ??= import('./pathfx-lazy.mjs'));
 const pathTilesOff = (() => { try { return new URLSearchParams(globalThis.location?.search ?? '').get('pathtiles') === 'off'; } catch { return false; } })();
 if (globalThis.document && !pathTilesOff) pathFxChunk().then(({ startPathTiles }) => startPathTiles({ FS: fstate.FS, invalidate: fstate.invalidate }), () => { /* no chunk: the map without the path art */ });
+// tile-art: the looks of the ground (more pictures of each kind of land, the biomes), from the same chunk; ?tileart=off
+// (the painter's setter is the page's own, handed in: the chunk's starter imports the looks alone, nothing of the page)
+import { setTileLook } from '../../../permutation-server/web/frontier/map/sprites.mjs';
+if (globalThis.document) pathFxChunk().then(({ startTileLook }) => startTileLook({ set: setTileLook }), () => { /* no chunk: the first art alone */ });
 import { startGoalHud } from './goalhud.mjs';
 import { startTravelHud } from './travelhud.mjs';
 import { startClashKeep } from './clashkeep.mjs';
