@@ -310,7 +310,8 @@ test('fix-lp59-upright (Q-LP59-1 (a), r0ze 2026-12-04 17:59): upright with the d
   const pl = src('../demo/src/phonelayout.mjs');
   // the upright drawer takes the sheet rule only when the notice would pass the drawer's top (one that fits above stays)
   assert.match(pl, /const crosses = notices && top \+ mt \+ h > foot;\n  if \(notices && top \+ mt \+ h > foot\) mt = Math\.max\(8 - top, Math\.floor\(foot - h - top\)\);/);
-  assert.match(pl, /const overSheet = upDrawer \|\| upCard \? crosses : sheet && \(!drawer \|\| \(!!cr && sheetMeets\(top \+ mt, h, cr\.top, cr\.bottom\)\)\);/);
+  // (fix-bh7, owner Q-BH7-4 (a): `high` — a drawer opened at or above 120 px, not a foot — takes the same rule)
+  assert.match(pl, /let overSheet = upDrawer \|\| upCard \? crosses \|\| high : sheet && \(!drawer \|\| high \|\| \(!!cr && sheetMeets\(top \+ mt, h, cr\.top, cr\.bottom\)\)\);/);
   // the head row is read for the upright drawer too (sheet && drawer), and no hold is added: nothing is delayed
   assert.match(pl, /const headB = sheet && drawer \? /);
   assert.doesNotMatch(pl, /upDrawer[^\n]*holdNotices/);
@@ -332,7 +333,7 @@ test('fix-vfl59 (Q-VFL59-1 (a), r0ze 2026-12-04 21:13): upright with the drawer 
   assert.match(pl, /const upCard = choice !== 'b' && notices && !drawer && upright && up;/);
   assert.match(pl, /const sheet = choice !== 'b' && notices && \(side \|\| upDrawer \|\| upCard\);/);
   // taken only when the column would pass the foot (one that fits stays where it was), cut at the plate itself (`foot`)
-  assert.match(pl, /const overSheet = upDrawer \|\| upCard \? crosses : /);
+  assert.match(pl, /let overSheet = upDrawer \|\| upCard \? crosses \|\| high : /);
   assert.match(pl, /const sf = upCard \? foot : footTop\(doc, false\);/);
   // the card is sized from the column's whole height (not its cut height: no creep pass by pass), and keeps its race line
   assert.match(pl, /const reserve = Math\.max\(84, notices \? \(upCard \? Math\.max\(feed\.getBoundingClientRect\(\)\.height, feed\.scrollHeight\) : feed\.getBoundingClientRect\(\)\.height\) : 0\);/);
@@ -367,4 +368,25 @@ test('fix-vfl59v (Q-VFL59V-1 (a), owner 12-05 01:27): upright, drawer closed, go
   assert.equal(P.sheetNoticeCap(162, 108, 427, 460), 190);
   // the header's rule text says so
   assert.match(pl, /same with the card folded \(fix-vfl59v, Q-VFL59V-1 \(a\)\): never over its header or Show/);
+});
+
+test('fix-lp66 (loop-play66 BREAK-3): with the drawer open a notice never lies over the drawer\'s controls — the drawer\'s content starts under it, a row of the drawer stays above the tabs', () => {
+  const pl = src('../demo/src/phonelayout.mjs');
+  // the live j1 shot, 667x375 JA: card header 98–139, drawer head row foot 191, tabs 316, notice 82 high at its own top 212
+  // (it stood at 212–294, its × on the Village card's Build). Now: begins at 197, cut so 52 px of the drawer show, band 73
+  assert.equal(P.DRAWER_ROOM, 52);
+  assert.deepEqual(P.drawerNotice(212, 82, { t: 98, b: 139 }, 191, 316), { mt: -15, cap: 67, band: 79 });
+  // 667x360 / 740x360: head 184, tabs 301 → 190–249, the drawer's content from 255
+  assert.deepEqual(P.drawerNotice(212, 82, { t: 98, b: 132 }, 184, 301), { mt: -22, cap: 59, band: 71 });
+  // upright 390x844: under the head row 409, room enough — not cut; the content starts 6 px under the notice
+  assert.deepEqual(P.drawerNotice(212, 143, { t: 150, b: 264 }, 409, 785), { mt: 203, cap: 0, band: 155 });
+  // never less than 40 px shown; no notice, no band
+  assert.equal(P.drawerNotice(200, 300, null, 191, 250).cap, 40);
+  assert.equal(P.drawerNotice(200, 0, null, 191, 316).band, 0);
+  // wired: the band on the drawer (CSS var + class), cleared on wide pages and when held / no notice
+  assert.match(pl, /#panel\.dpl-band #panel-body\{margin-top:var\(--dpl-band\)\}/);
+  assert.match(pl, /#panel\.dpl-band \.sheet-handle::after\{/);
+  assert.match(pl, /if \(sheet && drawer && headB > 0 && !held\) \{/);
+  assert.match(pl, /drawerBand\(doc, band\);/);
+  assert.match(pl, /drawerBand\(doc, 0\);\n\s+const \{ mt, cap \} = sideWide\(doc\)/);
 });
