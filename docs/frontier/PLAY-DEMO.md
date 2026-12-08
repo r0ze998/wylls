@@ -389,6 +389,23 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
     and the order then says the arrival turn. Pressing a tile on the map still works. While that March card stands, the
     host bar steps aside, the card is folded to its title row (its × leads back) and the castle row at the foot of the
     screen, and the goal card folds to its header, so the lit tiles show (owner r0ze 2026-11-30 Q-LP40-2 (a)).
+  - **The march order** (fix-lp70, owner r0ze 2026-12-07 Q-LP70-1..3 (a)):
+    - **One host of yours per province per turn.** In this demo only one of your hosts may arrive in a province in a
+      turn. A second order for the same province and turn cannot be sealed: its seal button is off, the order says why,
+      and its foot says "Another host of yours arrives in this province on turn 66. Only one may arrive per turn." with
+      **"Arrive on turn 67"** (the next free turn; one press sets it). Before, the second host was sent, refused when its
+      seal was opened, and came home with half its troops and no stamina, unsaid (loop-play70 BREAK-1).
+    - **A flag castle out of sight gets an estimate.** The order counts the castle's garrison (the holder's hosts on the
+      castle's tile, read from the castle's province) and says "Opposing 110 defending · Estimate (castle garrison)" and
+      "Forecast (estimate) 171–175 troops left · Range over 12 tries against the castle garrison only". Other hosts that
+      may stand there, and other arrivals, are not counted. Any other place out of sight still has no forecast.
+    - **The doctrine's bonus.** The nation picker's line under the banners says each doctrine's numbers: Aster "+10 %
+      damage with Brace, −5 % stone for walls", Cinder "+5 % damage on the arrival turn (+10.25 % with Assault)", Dunmar
+      "+5 % damage with Flank", Ember "−25 % march time", Borealis and Fjordal "no bonus to the numbers" (on a phone, held
+      sideways or upright, this line takes the place of the nation's one-line description, so the banners' names stay clear
+      and the sheet does not grow; a desktop shows both). In the march
+      order your nation's drilled stance carries a tag: "Doctrine +10 %" (Aster's Brace), "+10.25 %" (Cinder's Assault),
+      "+5 %" (Dunmar's Flank).
   - Above that row, the March card lists **the unexplored marker** (recs-lp41-43, owner Q-LP42-4 a; Freeciv's goto
     list): "The unexplored marker · 23 tiles away" (or "Take the marker from Dunmar", "Reinforce the marker"; when it is
     two marches from your village, "· stop 1 of 1 on the way" and the press goes to that stop) with **"March here"**,
@@ -1053,14 +1070,14 @@ changes (`demo/src/bgmhud.mjs`):
   resource bump, the card's warning flash, a visiting traveler's bob), as the system's "reduce motion" setting does
   (Q-A11Y-5).
 
-Code: `permutation-server/web/frontier/app.mjs:5283`–`5287` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
-`app.mjs:3970` (the number in the tooltip), `app.mjs:5263`–`5282` (Escape), `app.mjs:3260`–`3265` (the speaker's name),
-`app.mjs:4478` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3630`
-(`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:842` (`syncMotionClass`) and `frontier.css:886`,
+Code: `permutation-server/web/frontier/app.mjs:5299`–`5303` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
+`app.mjs:3986` (the number in the tooltip), `app.mjs:5279`–`5298` (Escape), `app.mjs:3276`–`3281` (the speaker's name),
+`app.mjs:4494` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3646`
+(`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:844` (`syncMotionClass`) and `frontier.css:886`,
 `permutation-gateway/demo/src/goalhud.mjs:2606`–`2681` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
 `goalhud.mjs:2726` (`revealInCard`), `goalhud.mjs:2795` (`resultClosedFocus`), `goalhud.mjs:2816` (`resultKeys`),
-`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:214` (`uprightFence`),
-`permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:969`–`978` (the drawer
+`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:216` (`uprightFence`),
+`permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:971`–`980` (the drawer
 write that calls them).
 
 ## 8. Saving, Start over, Play again (#308)
