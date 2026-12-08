@@ -185,7 +185,8 @@ import * as reportScreen from './screens/report.mjs';
 import * as practiceScreen from './screens/practice.mjs';
 import * as onboardingCard from './screens/onboarding.mjs';
 import * as spectateScreen from './screens/spectate.mjs';
-import { FLAG, withFlag, restoreFlags } from './onboarding.mjs';
+// (fix-lp75, Q-LP75-4 ★(a): demoEnded — the demo's result stops the dial)
+import { FLAG, withFlag, restoreFlags, demoEnded } from './onboarding.mjs';
 import { useHerald, refresh as refreshPlay, onReread, adoptPinnedWorld, askSeason, takeSeason, seasonStale } from './controller.mjs';
 import { createPollLoop } from './poll-loop.mjs';
 import { kernel as loadKernel } from './wasm.mjs';
@@ -264,6 +265,9 @@ export function chipText(chip) {
   if (!chip || (chip.bell === null && !chip.beforeGenesis)) return L`ターン —`;
   // (owner-answers-ui, Q-EUA2-4: on a faster clock the dial's game time also says its real length — seasonterms realTail)
   if (chip.beforeGenesis) return `${L`開始まで ${countdown(chip.secondsLeft)}`}${realTail(chip.secondsLeft)}`;
+  // (fix-lp75, Q-LP75-4 ★(a): the walletless demo's game has a result — the dial stands at the result's turn: overChip; on
+  //  the dial 「終了」 / "Over" is the large word and 「ゲーム」 / "Game" stands small beside it, as 「残り」 / "left" does)
+  if (chip.over) return L`ターン ${fmtNum(chip.bell)} · ゲーム終了`;
   // (past the program's end turn: this program takes no new order — said as that, not as the world being over)
   // (a local-play world its launcher has ended: the last turn it reached, and that it is over — B5)
   // (a KEPT world its launcher stopped is paused, its progress saved — owner decision 2026-11-24, LP14-1)
@@ -277,6 +281,8 @@ export function chipText(chip) {
 export function dialParts(chip) {
   if (!chip || (chip.bell === null && !chip.beforeGenesis)) return { label: L`ターン`, num: '—', left: '' };
   if (chip.beforeGenesis) return { label: L`開始まで`, num: countdown(chip.secondsLeft), left: '' };
+  // (fix-lp75, Q-LP75-4 ★(a): after the demo's result — overChip)
+  if (chip.over) return { label: L`ターン`, num: fmtNum(chip.bell), left: L`終了` };
   return { label: L`ターン`, num: fmtNum(chip.bell), left: chip.stopped ? worldEndedWord({ kept: !!chip.paused }) : chip.ended ? L`受付終了` : countdown(chip.secondsLeft) };
 }
 
@@ -291,7 +297,7 @@ export function dialMarkup(chip) {
   const out = [];
   // (owner-answers-ui, Q-EUA2-4: on a faster clock the line's real-time tail is too long for the round dial — it is
   //  kept whole for a screen reader, and the dial shows the few characters of realShort beside "left" instead)
-  const tail = chip && !chip.stopped && !chip.ended ? realTail(chip.secondsLeft) : '';
+  const tail = chip && !chip.stopped && !chip.ended && !chip.over ? realTail(chip.secondsLeft) : '';
   if (tail && rest.endsWith(tail)) rest = rest.slice(0, -tail.length);
   // (the word that says the time is what is LEFT, 「残り」 / "left", stands beside the time, small: 「9:26」 alone read as
   // time gone as well as time left: the design review of 2026-10-24. The rest of the glue stays for a screen reader)
@@ -315,13 +321,23 @@ export function dialMarkup(chip) {
   return out;
 }
 
+/**
+ * (fix-lp75, loop-play75 LP75-4, owner question Q-LP75-4 ★(a)) The dial's chip once the walletless demo's game has a
+ * result (`FS.demoEnded` {state, bell}, set by demo/src/goalhud.mjs; onboarding.mjs demoEnded): it stands at the result's
+ * turn and says the game is over in place of the time left — an idle game went on counting under the result to turn 762,
+ * while the goal card said every count stood. The world itself is not stopped (orders still go through, Q-LP38-1 (a)).
+ * Any other chip as it is.
+ */
+export const overChip = (chip, end) => (end && chip && chip.bell !== null && !chip.beforeGenesis ? { ...chip, over: true, ...(Number.isInteger(end.bell) && end.bell < chip.bell ? { bell: end.bell } : {}) } : chip);
 /** The dial's chip of a world confirmed ended (`FS.worldEnded`): its last turn, marked `stopped`; any other chip as it is. */
 export const stoppedChip = (chip, ended) => (ended && chip && chip.bell !== null && !chip.beforeGenesis ? { ...chip, stopped: true, ...(ended.paused === true ? { paused: true } : {}) } : chip);
 
 function renderChip() {
   const now = FS.chain?.now() ?? null;
   const chip = $('bell-chip');
-  if (chip) setHtmlIfChanged(chip, dialMarkup(FS.clock ? stoppedChip(bellChip(FS.clock, now), FS.worldEnded) : null));
+  // (fix-lp75, Q-LP75-4 ★(a): the demo's game has a result — the dial stands at its turn, overChip)
+  const over = FS.clock && demoEnded(FS) ? overChip(stoppedChip(bellChip(FS.clock, now), FS.worldEnded), FS.demoEnded) : null;
+  if (chip) setHtmlIfChanged(chip, over ? dialMarkup(over) : dialMarkup(FS.clock ? stoppedChip(bellChip(FS.clock, now), FS.worldEnded) : null));
   renderHudTick(now);
   FS.stale = staleness({ latestUnix: FS.record?.latestUnix, chainNow: now, behind: FS.chain?.behind() ?? null });
   const banner = $('stale-banner');
@@ -3130,8 +3146,11 @@ function renderHudTick(now) {
   renderIntro();
   const pill = $('bell-pill');
   if (pill) {
-    if (pill.dataset.urgency !== m.urgency) pill.dataset.urgency = m.urgency;
-    $('bell-fill')?.style.setProperty('--f', m.frac.toFixed(3));
+    // (fix-lp75, Q-LP75-4 ★(a): after the demo's result the ring stops draining and never turns urgent — overChip)
+    const over = !!demoEnded(FS);
+    if (pill.dataset.urgency !== (over ? 'calm' : m.urgency)) pill.dataset.urgency = over ? 'calm' : m.urgency;
+    $('bell-fill')?.style.setProperty('--f', over ? '0.000' : m.frac.toFixed(3));
+    if ((pill.dataset.over ?? '') !== (over ? '1' : '')) pill.dataset.over = over ? '1' : '';
   }
   // The screen edge warns only while a march is being composed (the bell closes its arrival choice).
   const body = globalThis.document?.body;

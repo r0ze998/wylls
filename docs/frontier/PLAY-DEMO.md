@@ -199,6 +199,9 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
     while your road is blocked).
   - Every count stands as it was at the result's turn (Q-LP46-3 (a)): the castles' hold timers and ✓, "Castles held
     long", and the map's flag labels. The castles' holders are shown as they are now.
+  - The turn dial stops too: it shows the result's turn and "Game Over" (on a phone "Over") in place of the time left,
+    and its ring no longer drains (fix-lp75, Q-LP75-4 (a)). The world itself goes on: your village still fills its
+    stores.
   - The guide's march and castle steps say "Defeat: the game is over" (or "Victory: …") with "Play again", and "While
     you wait" / "Things you can do" no longer suggest a march.
   - The goal warnings told before the end ("… wins in N turns unless you take one back", "under attack", "now holds 2
