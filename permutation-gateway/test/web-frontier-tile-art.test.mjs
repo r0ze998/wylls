@@ -192,10 +192,10 @@ test('lazy and visual only: who imports what, the switch, and what did not chang
   assert.match(sprites, /^export function setTileLook\(look\) \{ LOOK = look \?\? null; EDGE_INK = \{\}; for \(const a of ARTS\) a\.relook\(\); \}$/m);   // (tiles-all: tile-edges' biome inks go with the look)
   assert.match(sprites, /relook\(\) \{\n    this\.groundCache\.clear\(\); this\.groundPixels = 0;\n    this\.farCache\.clear\(\); this\.farLast\.clear\(\); this\.farPixels = 0;\n    this\.modelSig = null;\n    this\.onLoad\(\);\n  \}/);
   // without a look every choice is the first art's (each use is behind `LOOK &&` / `lk &&` / `lk?.`)
-  // (tiles-all: the coast test is coastOf(t) — water touching land too — and the home province is temperate: Q-VPR608-1 (b))
-  assert.match(sprites, /const lookOf = \(t\) => \(LOOK && !t\.cloud \? \(t\.lk \?\?= LOOK\.of\(t\.q, t\.r, coastOf\(t\), this\.homeProv === `\$\{t\.p\},\$\{t\.pq\}`\)\) : null\);/);
+  // (tiles-all: the coast test is coastOf(t) — water touching land too — and the home province is temperate: Q-VPR608-1 (b); so are the tiles within 2 of an own village: Q-VPR613-1 (b))
+  assert.match(sprites, /const lookOf = \(t\) => \(LOOK && !t\.cloud \? \(t\.lk \?\?= LOOK\.of\(t\.q, t\.r, coastOf\(t\), this\.homeLook\(t\)\)\) : null\);/);
   assert.match(sprites, /return lk && first \? LOOK\.ground\(this, s\.key, lk, plainGround\(t\) \? gname : null, first, t\.name\) : first;/);
-  assert.match(sprites, /const img = first && LOOK \? LOOK\.ground\(this, s\.key, LOOK\.of\(q, r\), gname, first\) : first;/);
+  assert.match(sprites, /const img = first && LOOK \? LOOK\.ground\(this, s\.key, LOOK\.of\(q, r, false, this\.homeNear\?\.length > 0 && LOOK\.near\(q, r, this\.homeNear\)\), gname, first\) : first;/);
   assert.match(sprites, /const cv = biome \? \(\(sp\.tints \?\?= \{\}\)\[biome\] \?\?= LOOK\.tint\(sp\.cv, biome, kind === 'mountain' \? 'mountain' : 'tree'\)\) : sp\.cv;/);
   // the old picker and the six kinds of land are as they were
   assert.match(sprites, /^export const artVariant = \(q, r\) => 1 \+ \(\(\(\(q \* 7 \+ r \* 13\) % 3\) \+ 3\) % 3\);$/m);
