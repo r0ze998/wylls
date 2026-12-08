@@ -13,6 +13,7 @@
 //                the sea within `near`, so no lone hex of water floats on the paper).
 //   offshore     a sea tile 2 or more tiles from the land is the open sea: tile-water draws it as deep water whatever the
 //                climate of the coast (the biomes are the land's: a snowy shore keeps its floes, a sandy one its lagoon).
+//   still        a tile of the open sea outside SEA_FX_SHARE: no moving effect on it (the painter marks it `fxStill`).
 //   entry        the painter's stand-in terrain for a province of that ring: all water (the tiles that are not sea are
 //                made cloud again by the painter, map/sprites.mjs), no sites.
 //   provinces    the provinces of that ring that hold sea: the survey (map/survey.mjs `extraOpen`) treats them as land
@@ -25,12 +26,22 @@ import { DIRECTIONS, PROVINCE_TILES, locate, ringOf, ringProvinces, tileHex } fr
 
 /** How far the sea reaches past the open land (tiles): all of it within `near`, a thinning share out to `far`. */
 export const SEA_BAND = Object.freeze({ near: 2, far: 3, share: Object.freeze([1, 1, 1, 0.6]) });
+/**
+ * (fix-631, verify-pr631's frame cost) The share of the OPEN sea's tiles (offshore) that carry the water's moving
+ * effects — tile-fx's ripples, tile-water's fish and shimmer, idle life's glints. The sea triples the water in sight
+ * (the spectator's desktop view: 57 → 166 water tiles) and every effect is drawn every frame; the open sea is far from
+ * where the eye rests, so a quarter of it moves and the rest lies still (its look, its swell and its shores are its
+ * bitmap's and stay). The sea along the coast keeps every effect.
+ */
+export const SEA_FX_SHARE = 0.25;
 /** The kernel's terrain names (wasm.mjs TERRAIN order): water is index 5. */
 const NAMES = Object.freeze(['Grassland', 'Plains', 'Forest', 'Hills', 'Mountain', 'Water']);
 const WATER = 5;
+/** A province of the sea has no sites (one array for all of them: see `entry`). */
+const NO_SITES = Object.freeze([]);
 
 /** The shared tileHash contract's salts this file takes (inbox 2026-12-08-1850: tile-art 1..7, tile-props 100..199, tile-edges 200..219, path tiles 300..399, tile-fx 400..499, tile-water 600..699; demo-sea 700..799). */
-export const TILESEA_SALT = Object.freeze({ edge: 700 });
+export const TILESEA_SALT = Object.freeze({ edge: 700, fx: 701 });
 /** The shared per-tile hash (the contract's formula, a copy of its own: this file imports no tile module). */
 export function tileHash(q, r, salt = 0) {
   let h = Math.imul(q | 0, 0x9E3779B1) ^ Math.imul(r | 0, 0x85EBCA77) ^ Math.imul(salt | 0, 0xC2B2AE3D);
@@ -69,25 +80,37 @@ export function isSeaTile(q, r, ringsOpen, band = SEA_BAND) {
  */
 export function createTileSea({ rivers = [], band = SEA_BAND } = {}) {
   const cache = new Map();
+  const terrain = Object.freeze(new Array(PROVINCE_TILES).fill(WATER));
   const of = (ringsOpen) => {
     let c = cache.get(ringsOpen);
     if (c) return c;
-    const tiles = new Set(), provinces = [];
+    const tiles = new Set(), deep = new Set(), still = new Set(), provinces = [];
     if (Number.isInteger(ringsOpen) && ringsOpen >= 1) for (const { p, q } of ringProvinces(ringsOpen)) {
       let any = false;
-      for (let i = 0; i < PROVINCE_TILES; i++) { const h = tileHex(p, q, i); if (isSeaTile(h.q, h.r, ringsOpen, band)) { tiles.add(`${h.q},${h.r}`); any = true; } }
+      for (let i = 0; i < PROVINCE_TILES; i++) {
+        const h = tileHex(p, q, i);
+        if (!isSeaTile(h.q, h.r, ringsOpen, band)) continue;
+        tiles.add(`${h.q},${h.r}`); any = true;
+        // (fix-631: the open sea is known once here — the painter asks it for every sea tile of every model it builds)
+        if (landDistance(h.q, h.r, ringsOpen, 2) >= 2) { deep.add(`${h.q},${h.r}`); if (tileHash(h.q, h.r, TILESEA_SALT.fx) / 4294967296 >= SEA_FX_SHARE) still.add(`${h.q},${h.r}`); }
+      }
       if (any) provinces.push(`${p},${q}`);
     }
-    c = { tiles, provinces: Object.freeze(provinces.sort()), keys: new Set(provinces) };
+    // (fix-631: one stand-in entry per province, the same object every time it is asked for — the painter's model is
+    //  kept while its entries' fields are the same objects; a fresh `sites: []` each frame made it build the model of
+    //  the whole picture again in every frame that had a province of the sea in it)
+    const entries = new Map(provinces.map(k => [k, Object.freeze({ terrain, sites: NO_SITES, names: NAMES, passable: 0n, sea: true, seaRings: ringsOpen })]));
+    c = { tiles, deep, still, provinces: Object.freeze(provinces.sort()), keys: new Set(provinces), entries };
     cache.set(ringsOpen, c);
     return c;
   };
-  const terrain = Object.freeze(new Array(PROVINCE_TILES).fill(WATER));
   return {
     rivers: Object.freeze(rivers.map(x => Object.freeze({ p: x.p, q: x.q, tile: x.tile }))),
     isSea: (q, r, ringsOpen) => of(ringsOpen).tiles.has(`${q},${r}`),
     /** A sea tile out of touch with the land (2 or more tiles from it): the open sea. */
-    offshore: (q, r, ringsOpen) => of(ringsOpen).tiles.has(`${q},${r}`) && landDistance(q, r, ringsOpen, 2) >= 2,
+    offshore: (q, r, ringsOpen) => of(ringsOpen).deep.has(`${q},${r}`),
+    /** (fix-631) A tile of the open sea that carries no moving effect (all but SEA_FX_SHARE of them). */
+    still: (q, r, ringsOpen) => of(ringsOpen).still.has(`${q},${r}`),
     provinces: (ringsOpen) => of(ringsOpen).provinces,
     /**
      * (verify-pr631) Room for a bitmap of `px` pixels in the painter's cache of sea bitmaps (`cache`: key → { px, pass },
@@ -105,6 +128,6 @@ export function createTileSea({ rivers = [], band = SEA_BAND } = {}) {
       }
       return { ok: used + px <= budget, used };
     },
-    entry: (p, q, ringsOpen) => (of(ringsOpen).keys.has(`${p},${q}`) ? { terrain, sites: [], names: NAMES, passable: 0n, sea: true, seaRings: ringsOpen } : null),
+    entry: (p, q, ringsOpen) => of(ringsOpen).entries.get(`${p},${q}`) ?? null,
   };
 }

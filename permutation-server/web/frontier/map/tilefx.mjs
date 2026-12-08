@@ -90,6 +90,8 @@ const biomeOf = (t, st) => { const f = st?.biomeAt ?? biomeFn; try { return f ? 
 export function tileFxKinds(t, biome = 'temperate') {
   const out = [];
   if (!t || t.cloud || (t.site !== undefined && t.state)) return out;
+  // (fix-631: a tile of the demo's open sea outside its effect share lies still — map/tilesea.mjs SEA_FX_SHARE)
+  if (t.fxStill) return out;
   const b = BIOME_FX[biome];
   if (b && t.name !== 'water') out.push({ k: b, x: 0, y: 0 });
   if (biome === 'ash' && t.name === 'mountain') out.push({ k: 'crater', x: 0, y: -0.55 });

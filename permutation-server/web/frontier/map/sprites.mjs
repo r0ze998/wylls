@@ -121,7 +121,7 @@ export const GROUND_PIXELS_MAX = 26_000_000;
  * alone holds 20 M of GROUND_PIXELS_MAX). A sea bitmap that finds no room is not made: its tiles are drawn one by one,
  * as before.
  */
-export const SEA_PIXELS = 10_000_000;
+export const SEA_PIXELS = 16_000_000;   // (fix-631: the desktop spectator's picture holds 17 provinces of sea, about 14 M px; 10 M left 5 drawn tile by tile)
 export const GROUND_BAKES = 2;
 /** How strong another nation's territory is drawn for a viewer who has a nation (its wash, its borders): quieter than the viewer's own nation's. */
 export const OTHER_WASH = 0.6;
@@ -393,6 +393,13 @@ const GRID_INK = 'rgba(24,34,26,0.2)';
 const GROUND_BOX = Object.freeze({ left: 352, right: 352, top: 258, bottom: 252 });
 /** (demo-sea) What GROUND_BOX leaves round a province's outermost tile centres (304.84 / 200.64 world px), rounded up: a sea province's bitmap is the box of its sea tiles' centres and this much round it. */
 const SEA_PAD = Object.freeze({ left: 48, right: 48, top: 58, bottom: 52 });
+/**
+ * (fix-631) A sea bitmap is made at the screen's scale, not the sprite set's: the smallest of these shares of the set's
+ * resolution that is at least the screen's (the desktop spectator draws the @1x set at 0.72: its sea bitmaps were twice
+ * the pixels it shows, and copying them was a third of its frame's sea cost). A few steps only, so a zoom does not make
+ * them again at every step; while the camera moves the province's bitmap of another step stands in.
+ */
+const SEA_STEPS = Object.freeze([0.5, 0.75, 1]);
 /** A nation's land from afar: how strong its wash is on the world chart and nearer, and its one rim (screen px). */
 export const REALM_FAR = Object.freeze({ fill: 0.22, fillNear: 0.18, colour: 3.6, ink: 1.4 });
 /** The relief of the tile view: how much wider and taller than its sprite a mountain or a wood is drawn, about a foot `foot` hex radii below its tile's centre, and how dark its cast shadow is. */
@@ -648,6 +655,8 @@ export class SpriteArt {
     this.seaPixels = r.used;
     return r.ok;
   }
+  /** (fix-631) The newest sea bitmap this province of the sea has, of any step or state, or null. */
+  seaStale(e) { let v = null; const pre = `${e.p},${e.q}@`; for (const [k, b] of this.seaCache) if (k.startsWith(pre)) v = b; return v; }
   /** The newest bitmap this province had, at any resolution or state (a stand-in while a new one waits its turn). */
   farStale(e) { return this.farLast.get(`${e.p},${e.q}`) ?? null; }
   /** A ground bitmap of the tile view for this province, of any sprite set and state (the newest), or null. */
@@ -1110,7 +1119,7 @@ export class SpriteArt {
       }
     }
     // demo-sea: a province of the sea (fmap's stand-in entry, all water): its tiles past the sea's own edge are cloud again
-    if (SEA) for (const e of entries) if (e.sea) for (const t of byProv.get(`${e.p},${e.q}`) ?? []) if (!SEA.isSea(t.q, t.r, e.seaRings)) { t.name = 'cloud'; t.cloud = true; t.lv = 0; t.fog = 'unopened'; t.past = true; } else if (SEA.offshore(t.q, t.r, e.seaRings)) t.offshore = true;
+    if (SEA) for (const e of entries) if (e.sea) for (const t of byProv.get(`${e.p},${e.q}`) ?? []) if (!SEA.isSea(t.q, t.r, e.seaRings)) { t.name = 'cloud'; t.cloud = true; t.lv = 0; t.fog = 'unopened'; t.past = true; } else if (SEA.offshore(t.q, t.r, e.seaRings)) { t.offshore = true; if (SEA.still?.(t.q, t.r, e.seaRings)) t.fxStill = true; }
     // preview only (?roads=1): a sample road from every held site to its nearest other site, when the account has none
     if (demoRoads) for (const e of entries) {
       if (!e.prov || BigInt(e.prov.roadMask ?? 0) !== 0n) continue;
@@ -1526,11 +1535,16 @@ export class SpriteArt {
         const none = budget !== null && budget < 0;
         let bakes = none ? 0 : rush ? GROUND_BAKES * 2 : passing ? 1 : GROUND_BAKES, charts = none ? 0 : passing && !rush ? 2 : 8;
         const pass = this.groundPass = (this.groundPass ?? 0) + 1;
-        // (demo-sea, verify-pr631: the sea's bitmaps have a turn of their own, one a frame, whatever the land's bakes and the
-        //  frame's time did: making one costs about what drawing its tiles one by one costs, and that the frame pays anyway.
-        //  Without it a picture whose land does not fit its cache — the spectator's desktop view — spent every frame's
-        //  bakes on the land and the sea was never made)
-        let seaBakes = none ? 0 : 1;
+        // (demo-sea, verify-pr631: the sea's bitmaps have a turn of their own, whatever the land's bakes and the frame's time
+        //  did: making one costs about what drawing its tiles one by one costs, and that the frame pays anyway. Without it a
+        //  picture whose land does not fit its cache — the spectator's desktop view — spent every frame's bakes on the land
+        //  and the sea was never made)
+        // (fix-631: as many as the picture lacks, not one a frame — a province of the sea without its bitmap is drawn tile
+        //  by tile, shores and all, which costs what making the bitmap costs; with one a frame the desktop spectator's 17
+        //  provinces of sea drew 9 tile by tile in every picture of the ground, measured 615 → 1,050 ms a frame at a CPU
+        //  four times slower. `none`: nothing is made in this call)
+        let seaBakes = none ? 0 : Infinity, seaAgain = none ? 0 : GROUND_BAKES;
+        const seaRatio = (Math.max(zoom, artZoom) * dpr) / ((s.r / RADIUS) * (lo || 1)), seaStep = SEA_STEPS.find(x => x >= seaRatio) ?? 1;
         let made = 0;
         const late = () => budget !== null && made > 0 && now() - t0 > budget;
         /** Provinces of this picture whose ground bitmap waits its turn (another one stands in): the picture is not final. */
@@ -1540,9 +1554,13 @@ export class SpriteArt {
           const key = `${e.p},${e.q}@${s.key}${lo ? `~${lo}` : ''}${EDGES ? '+e' : ''}|${e.prov?.roadMask ?? ''}|${ringsOpen ?? ''}|${washSig.get(`${e.p},${e.q}`) ?? ''}|${sv?.sig ?? ''}|${this.luBy?.get(`${e.p},${e.q}`)?.sig ?? ''}|${tpNow.version}|${this.homeProv === `${e.p},${e.q}` ? 'h' : this.homeNearSig?.get(`${e.p},${e.q}`) ?? ''}`;
           // (demo-sea: a province of the sea — its bitmaps live in the sea's own cache, cut to the box of its sea tiles;
           //  `|d…`: the river's delta is on this sea only while the river's own province is in the picture too)
-          const cache = e.sea ? this.seaCache : this.groundCache, ck = e.sea ? `${key}|d${list.filter(t => t.delta).map(t => t.idx).join('.')}` : key;
+          const cache = e.sea ? this.seaCache : this.groundCache, ck = e.sea ? `${key}|d${list.filter(t => t.delta).map(t => t.idx).join('.')}~s${seaStep}` : key;
           const hit = cache.get(ck);
           if (hit) { hit.pass = pass; cache.delete(ck); cache.set(ck, hit); return hit; }
+          // (fix-631: a sea province's bitmap of another step or state stands in while the camera moves, and while this
+          //  call's turns for making one again are spent; one without any is made now — or it would be drawn tile by tile)
+          const seaOld = e.sea ? this.seaStale(e) : null;
+          if (seaOld && (passing || seaAgain <= 0)) { seaOld.pass = pass; return seaOld; }
           if (e.sea) list = list.filter(t => !t.cloud);
           if (e.sea && !list.length) return null;
           // (`rush`: the opening prepares its first picture. A bitmap made while a sprite of it is still on its way is
@@ -1569,17 +1587,17 @@ export class SpriteArt {
           // (the opening: a province whose record is still on its way is not made twice, once without it)
           if (rush && e.wait) return null;
           if (passing && !rush && !chartOnly && this.groundStale(e)) return null;
-          const c = provincePixel(e.p, e.q), res = (s.r / RADIUS) * (lo || 1);
+          const c = provincePixel(e.p, e.q), res = (s.r / RADIUS) * (lo || 1) * (e.sea ? seaStep : 1);
           let B = GROUND_BOX;
           if (e.sea) {
             let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
             for (const t of list) { if (t.x < x0) x0 = t.x; if (t.x > x1) x1 = t.x; if (t.y < y0) y0 = t.y; if (t.y > y1) y1 = t.y; }
             B = { left: Math.ceil(c.x - x0) + SEA_PAD.left, right: Math.ceil(x1 - c.x) + SEA_PAD.right, top: Math.ceil(c.y - y0) + SEA_PAD.top, bottom: Math.ceil(y1 - c.y) + SEA_PAD.bottom };
-            if (!this.seaRoom(Math.ceil((B.left + B.right) * res) * Math.ceil((B.top + B.bottom) * res), pass)) return null;
+            if (!this.seaRoom(Math.ceil((B.left + B.right) * res) * Math.ceil((B.top + B.bottom) * res), pass)) { if (seaOld) seaOld.pass = pass; return seaOld; }
           }
           const cv = spare(Math.ceil((B.left + B.right) * res), Math.ceil((B.top + B.bottom) * res)), gg = cv?.getContext?.('2d');
           if (!gg) return null;
-          if (e.sea) seaBakes--; else if (chartOnly) charts--; else bakes--;
+          if (e.sea) { seaBakes--; if (seaOld) seaAgain--; } else if (chartOnly) charts--; else bakes--;
           made++;
           gg.setTransform(res, 0, 0, res, (B.left - c.x) * res, (B.top - c.y) * res);
           const box = { x: c.x - B.left, y: c.y - B.top, w: B.left + B.right, h: B.top + B.bottom };
