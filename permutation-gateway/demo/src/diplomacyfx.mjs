@@ -48,6 +48,7 @@ import { CIV_NAMES } from '../../../permutation-server/web/i18n.mjs';
 import { NATION_FILL, NATION_DARK } from '../../../permutation-server/web/frontier/palette.mjs';
 import { tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { project, RADIUS, FLATTEN } from '../../../permutation-server/web/map.mjs';
+import { emit as busEmit } from '../../../permutation-server/web/frontier/fx/bus.mjs';
 
 const KEYS = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
 const NATIONS = 6;
@@ -496,7 +497,9 @@ export function startDiplomacyFx(doc = globalThis.document, { fx = null, world =
         if (played.has(ev.id)) continue;
         played.add(ev.id);
         playDiploEvent(fx, ev, w);
-        if (ev.kind === 'session') setTimeout(() => { const el = doc.getElementById('demo-council'); if (!(el && !el.hidden) && !doc.getElementById('demo-result')) fx.play?.('banner', councilBannerArgs(ev)); }, BANNER_AT * 1000);
+        // (fix-lp74, Q-LP74-3 ★: the result screen waits for this banner — goalhud.mjs councilHold —; it is told on the
+        //  effects bus when asked for, with how long it stands)
+        if (ev.kind === 'session') setTimeout(() => { const el = doc.getElementById('demo-council'); if (!(el && !el.hidden) && !doc.getElementById('demo-result')) { const args = { ...councilBannerArgs(ev), path: true }; fx.play?.('banner', args); busEmit('council-banner', { ms: Math.max(0, args.dur - 0.3) * 1000, chosen: ev.chosen }); } }, BANNER_AT * 1000);
       }
       prev = g;
       const m = diploMarks(g);
@@ -516,7 +519,7 @@ export function startDiplomacyFx(doc = globalThis.document, { fx = null, world =
     if (!g?.diplomacy) return 0;
     const w = { seats: seatsOf(g).map(worldOf), player: g.player, favourPerVote: g.diplomacy.rules?.favourPerVote ?? 1, doc };
     let k = 0;
-    for (const ev of events) { k += playDiploEvent(fx, ev, w); if (ev.kind === 'session') setTimeout(() => fx.play?.('banner', councilBannerArgs(ev)), BANNER_AT * 1000); }
+    for (const ev of events) { k += playDiploEvent(fx, ev, w); if (ev.kind === 'session') setTimeout(() => fx.play?.('banner', { ...councilBannerArgs(ev), path: true }), BANNER_AT * 1000); }
     if (spec) { marks = diploMarks({ ...g, diplomacy: { ...g.diplomacy, ...spec } }); holdUntil = Date.now() + holdMs; ensurePainter(); invalidate(); }
     return k;
   }

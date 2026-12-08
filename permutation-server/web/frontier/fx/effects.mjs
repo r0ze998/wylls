@@ -324,11 +324,28 @@ function label(a, env) {
         alpha = 1 - inQuad(ko);
         up += 9 * inQuad(ko);
       } else alpha = envelope(t, dur, REDUCED_FADE, REDUCED_FADE);
+      // (fix-lp74, Q-LP74-1 ★ — as a tag: a word whose tile is not on the map on screen, or lies under a sheet, a drawer or
+      //  the strip, is not shown. loop-play74 BREAK-1: a rival's "+9%" of a site off screen was moved onto the screen's
+      //  left edge, x 0–4, over no site at all)
+      if (labelOff(s, s.anchor(x, y))) { if (!el.hidden) el.hidden = true; setVars(el, { '--fx-o': '0.000' }); return; }
+      if (el.hidden) el.hidden = false;
       const p = s.anchor(x, y - lift), box = boxOf(el, text, sizePx);
       const at = s.free.place(p.x, p.y - up, box.w, box.h, 4);
       setVars(el, { '--fx-x': `${at.x.toFixed(1)}px`, '--fx-y': `${at.y.toFixed(1)}px`, '--fx-s': scale.toFixed(3), '--fx-o': alpha.toFixed(3) });
     },
   } };
+}
+
+/**
+ * (fix-lp74, Q-LP74-1) Whether a word's tile `A` (client px) is off the map on screen or under a band of the HUD (a sheet,
+ * a drawer, the strip): the tag's own rule (`tag` below, `off`), so a word never stands for a place that is not in sight.
+ */
+export function labelOff(s, A, grace = 10) {
+  const st = s?.stage, fb = s?.free?.bounds;
+  if (!A || !Number.isFinite(A.x) || !Number.isFinite(A.y)) return true;
+  if (s?.free?.covered) return true;
+  if (fb && fb.width > 0 && (A.x < fb.left - grace || A.x > fb.right + grace || A.y < fb.top - grace || A.y > fb.bottom + grace)) return true;
+  return !!st && st.width > 0 && (A.x < st.left - 24 || A.x > st.left + st.width + 24 || A.y < st.top - 24 || A.y > st.top + st.height + 24);
 }
 
 // ------------------------------------------------------------------ tag: a caption on a small bell-metal tag
@@ -602,6 +619,9 @@ function banner(a, env) {
   const dress = (doc, el) => {
     el.dataset.tone = a.tone ?? 'brass';
     if (a.color) el.style.setProperty('--fx-c', a.color);
+    // (fix-lp74, Q-LP74-4 ★: a path's banner — the demo's science / economy / exploration / council moments — is marked:
+    //  on a short landscape screen it runs the screen's full width in one line, fx.css)
+    if (a.path) el.dataset.path = 'true'; else if (el.dataset.path) delete el.dataset.path;
     el.replaceChildren?.();
     const head = node(doc, 'span', 'fx-banner-title');
     if (parts.length === 2) head.append(node(doc, 'span', 'fx-banner-part', parts[0]), node(doc, 'span', 'fx-banner-sep', ' — '), node(doc, 'span', 'fx-banner-part', parts[1]));

@@ -191,7 +191,7 @@ test('EN/JA tables have the same keys; page-app starts it; no key, wallet or net
   assert.match(app, /startDiplomacyFx\(document, \{ fx: pathFx \}\)/);
   const s = src('../demo/src/diplomacyfx.mjs');
   const imports = [...s.matchAll(/^import .* from '([^']+)';$/gm)].map(m => m[1]);
-  assert.deepEqual(imports.sort(), ['../../../permutation-server/web/frontier/fgeo.mjs', '../../../permutation-server/web/frontier/palette.mjs', '../../../permutation-server/web/i18n.mjs', '../../../permutation-server/web/lang.mjs', '../../../permutation-server/web/map.mjs'].sort());
+  assert.deepEqual(imports.sort(), ['../../../permutation-server/web/frontier/fgeo.mjs', '../../../permutation-server/web/frontier/fx/bus.mjs', '../../../permutation-server/web/frontier/palette.mjs', '../../../permutation-server/web/i18n.mjs', '../../../permutation-server/web/lang.mjs', '../../../permutation-server/web/map.mjs'].sort());
   assert.doesNotMatch(s, /Math\.random|fetch\(|localStorage|\.sign\(/);
   // the world is only read: its log and its goal record; no order is sent
   assert.doesNotMatch(s, /testPlay|startOrder|\/gw\//);

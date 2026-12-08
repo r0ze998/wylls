@@ -276,13 +276,39 @@ export function revealPlan(tiles, levelOf) {
 }
 
 // ------------------------------------------------------------------ the page
+/**
+ * (fix-lp74 — owner r0ze 2026-12-07 23:41 path-effects mandate, Q-LP74-5 ★) At the player's own "planted" moment, the
+ * marker is brought into view when it is not in sight: loop-play74 BREAK-5, on the phone its standard and count stood
+ * under the goal card, a notice or the sheet. The map flies there (`wylls:fly-to`, map/fmap.mjs flyToPlace: into the part
+ * of the map the sheet leaves free; zoom 0 = the zoom stays). Not while a march is being composed (its route frames the
+ * picture). `doc` / `view` are seams for tests. → whether it asked the map to fly.
+ */
+export function bringMarker(at, doc = globalThis.document, view = globalThis) {
+  try {
+    if (!at || !doc || doc.getElementById?.('mc-title')) return false;
+    if (markerInSight(doc)) return false;
+    view.dispatchEvent?.(new view.CustomEvent('wylls:fly-to', { detail: { p: at.p, q: at.q, tile: at.tile, zoom: 0 } }));
+    return true;
+  } catch { return false; }
+}
+/** Whether the marker's standard (goalhud.mjs, `.demo-marker`) is on the screen with nothing of the page over its middle. */
+export function markerInSight(doc) {
+  const el = doc.querySelector?.('#demo-castles .demo-marker');
+  const r = el?.getBoundingClientRect?.();
+  if (!r || !(r.width > 0)) return false;
+  // (the markers take no pointer: what the page shows there is the map itself, or a piece of the HUD over it)
+  const x = r.left + r.width / 2, y = r.top + r.height / 2, top = doc.elementFromPoint?.(x, y);
+  return !!top && (top.id === 'frontier-map' || !!top.closest?.('#demo-castles, #fx-hud, .fx-hud, .fx-top'));
+}
+
 /** Hand a plan to the engine (fx.play / fx.shake); a failure is decoration and never stops the page. */
 export function playPlan(fx, plan) {
   let n = 0;
   for (const x of plan) {
     try {
       if (x.shake) { if (fx.shake(...x.shake)) n++; }
-      else if (x.play) n += fx.play(x.play, x.args)?.length ?? 0;
+      // (fix-lp74, Q-LP74-4: a banner of the path is marked as one — fx.css, a short landscape screen)
+      else if (x.play) n += fx.play(x.play, x.play === 'banner' ? { ...x.args, path: true } : x.args)?.length ?? 0;
     } catch { /* decoration */ }
   }
   return n;
@@ -315,7 +341,10 @@ export function startExploreFx({ fx = pageFx, on = busOn, world = () => globalTh
         // (after the result nothing more: the result screen speaks)
         const over = !!g.result;
         if (seen === null) seen = log.length;   // a reload tells nothing old
-        if (!over) for (const m of exploreMoments(log, seen, player)) note(m.kind, { own: m.own, bell: m.bell, played: playPlan(fx, momentPlan(m, marker, hold)) });
+        if (!over) for (const m of exploreMoments(log, seen, player)) {
+          note(m.kind, { own: m.own, bell: m.bell, played: playPlan(fx, momentPlan(m, marker, hold)) });
+          if (m.kind === 'planted' && m.own) bringMarker(marker);
+        }
         seen = log.length;
         const nowHeld = x.holder === player ? x.held : null;
         if (!over && held !== null && nowHeld !== null && holder === player) {

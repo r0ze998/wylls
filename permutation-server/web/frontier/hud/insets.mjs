@@ -122,6 +122,10 @@ export const NO_GO = Object.freeze([
   // (demo-phone-layout2, loop-play36 nit-8: the left column's "While you wait" panel had no piece — a map caption,
   //  「軍勢を編成」 / "Host formed", stood over its open card)
   ['wait', '#rail .waitp'],
+  // (fix-lp74 — owner r0ze 2026-12-07 23:41 path-effects mandate, Q-LP74-1 ★: the walletless demo's goal card and its
+  //  council banner. loop-play74 BREAK-1: "+N%" and "Favour ±N" rose over the open and the folded card on every screen,
+  //  Effects off too — neither was a piece, so the effects' words (fx/safe.mjs through `__wyllsHud.noGo()`) stood on them)
+  ['demo-goal', '#demo-goal'], ['demo-council', '#demo-council'],
 ]);
 export function noGoRects(doc = globalThis.document) {
   if (!doc?.querySelector) return [];

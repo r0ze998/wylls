@@ -33,6 +33,7 @@ import { plotsOn } from '../../../permutation-server/web/frontier/hud/plots.mjs'
 import { pathEvents } from './pathchron.mjs';
 import { markerStandardSvg } from './pathexplore.mjs';
 import { bridgeHref } from '../../../permutation-server/web/frontier/realworld.mjs';
+import { on as busOn } from '../../../permutation-server/web/frontier/fx/bus.mjs';
 
 const KEYS = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
 const nationName = n => (Number.isInteger(n) && n >= 0 && n < 6 ? CIV_NAMES[KEYS[n]] : '—');
@@ -1357,6 +1358,36 @@ export function expInboundRow(xm, t = T()) {
   const x = [...on].sort((a, b) => (a.arrive ?? 1e9) - (b.arrive ?? 1e9) || b.troops - a.troops)[0];
   return `<p class="dg-rival" data-dg-exp-inbound="${x.nation}">${esc(t.expInboundRow(nationName(x.nation), x.troops, Number.isInteger(x.arrive) ? x.arrive : null, xm.guard ?? 0))}</p>`;
 }
+
+/**
+ * (fix-lp74 — owner r0ze 2026-12-07 23:41 path-effects mandate, Q-LP74-3 ★) The result screen waits for the council's
+ * banner, as it waits for a great work's completion (economyfx.mjs holding, Q-PEC-2 a). loop-play74 BREAK-3: in 3 of 3
+ * diplomacy wins the result came before "World council — your nation chosen (2/2)" (diplomacyfx.mjs asks for it 1.7 s
+ * after the session and never over the result screen). Only for a result seen happen (not after a reload) whose path is
+ * the council's; never longer than COUNCIL_WAIT_MS from the result (the page's checks look for the screen for 10 s).
+ */
+export const COUNCIL_WAIT_MS = 7500;
+/** How long before the result a council banner still counts as this result's (ms): it may have come first. */
+export const COUNCIL_BANNER_EARLY_MS = 6000;
+/**
+ * Whether the result waits: `gate` `{since, live}` (when the result was first seen, whether the page saw it come — and
+ * its path is the council's), `banner` `{at, until}` (the last council banner: when it was asked for, when it is read).
+ * Pure.
+ */
+export function councilHold(gate, banner, now) {
+  if (!gate?.live || !(now - gate.since < COUNCIL_WAIT_MS)) return false;
+  const told = !!banner && banner.at >= gate.since - COUNCIL_BANNER_EARLY_MS;
+  return told ? now < banner.until : true;
+}
+/** Whether result `r` was won or lost by the council's path. Pure. */
+export const councilResult = r => Array.isArray(r?.paths) && r.paths.some(p => p?.path === 'diplomacy');
+
+/**
+ * (fix-lp74, Q-LP74-5 ★) Whether the goal card folds once the march card has closed after a press of the marker's "March
+ * here" (`armed`: `{was}` the page's FS.departed at that press): on a phone, when a host departed after it (FS.departed is
+ * made anew, `{host, at}`, when a march is sealed) — a march put away unsealed leaves the card as it was. Pure.
+ */
+export const markerFold = (armed, departed, phone) => !!phone && !!armed && !!departed && departed !== armed.was;
 
 /** The result screen's words for result `r` (item ㉑: which path won). → `{paths: [keys], text}`. Pure. */
 export function resultWords(m, t = T()) {
@@ -2811,6 +2842,19 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     if (b.dataset.dgAct === 'eco') sendCaravan();
   });
   const rkeys = resultKeys(doc);
+  // (fix-lp74, Q-LP74-3 ★: the council's banner — diplomacyfx.mjs says on the effects bus when it asks for one — and the
+  //  result's wait for it, councilHold)
+  let dipGate = null, dipBanner = null, sawPlaying = false;
+  busOn('council-banner', p => { const at = Date.now(); dipBanner = { at, until: at + Math.max(0, Number(p?.ms) || 0) }; });
+  const councilHolding = m => {
+    if (!m.result) { sawPlaying = true; dipGate = null; return false; }
+    if (!dipGate || dipGate.bell !== m.result.bell) dipGate = { bell: m.result.bell, since: Date.now(), live: sawPlaying && councilResult(m.result) };
+    return councilHold(dipGate, dipBanner, Date.now());
+  };
+  // (fix-lp74, Q-LP74-5 ★: on a phone the card folds once a march to the unexplored marker is sealed — loop-play74 BREAK-5,
+  //  the marker's standard stood under the open card the march helper had left open; markerFold below)
+  let markerArmed = null;
+  doc.addEventListener('click', e => { if (e.target?.closest?.('#demo-goal [data-dg-exp-go], #demo-goal [data-dg-exp-stop]')) markerArmed = { was: FS?.departed ?? null }; }, true);
   doc.addEventListener('click', e => { realGo(e); });
   doc.addEventListener('click', e => {
     const b = e.target.closest?.('[data-dr]');
@@ -2836,6 +2880,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     const t = T(), m = cardModel(g);
     if (ecoSaid && ecoSaidGone(g, ecoSaidId)) { ecoSaid = ''; ecoSaidId = null; }
     const composing = !!doc.getElementById('mc-title');
+    if (markerArmed && !composing) { if (markerFold(markerArmed, FS?.departed, narrow())) card.classList.add('folded'); markerArmed = null; }
     // (fix-loop55, loop-play55 nit-1: a phone composing a march trims the card to its castles — `composing` hides the
     //  claim, rule and muted lines —, but once the game has a result the card stands as judged (PLAY-DEMO "After the
     //  result"): the ended line and every "at the end (turn N)" row stay, with a march drafted too)
@@ -2858,7 +2903,8 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     card.hidden = false;
     if (wasIn && kbKey) cardRefocus(card, kbKey, doc);
     // the result screen, once per result (Keep looking hides it until the page is loaded again)
-    if (m.result && dismissed !== m.result.bell && !doc.getElementById('demo-result') && !eco.holding()) {
+    const dipWait = councilHolding(m);
+    if (m.result && dismissed !== m.result.bell && !doc.getElementById('demo-result') && !eco.holding() && !dipWait) {
       const turns = m.result.bell - m.posted_, e = elapsed(turns, m.turnSecs, t);
       const won = m.result.state === 'won';
       const who = t.raceWith(m.result.nations.filter(n => n !== m.player).map(nationName));
