@@ -7,12 +7,12 @@
 //                             `n` (the castle's holder, `n` from the variety list) instead of the render's red.
 // VISUAL ONLY and pure: the pixels come from the sprite alone; nothing reads a rule, the clock or the viewer. Made once
 // per sprite (and nation) and kept. Without a canvas (tests, an old browser) the sprite is drawn as it is.
-import { CHART } from './chart.mjs';
 import { NATION_FILL } from '../palette.mjs';
 
 const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
-/** The ink's colour and alphas: the chart's ink (CHART.ink), the outline, the main edges inside, the faint wash. */
-export const PATH_INK = Object.freeze({ rgb: Object.freeze(hexRgb(CHART.ink)), line: 0.5, inner: 0.26, wash: 0.05, solid: 216, edge: 44 });
+/** The ink's colour and alphas: the chart's ink (map/chart.mjs CHART.ink '#7a6a46', the same hex — chart.mjs is not
+ *  imported here: it brings the survey's whole import tree), the outline, the main edges inside, the faint wash. */
+export const PATH_INK = Object.freeze({ rgb: Object.freeze(hexRgb('#7a6a46')), line: 0.5, inner: 0.26, wash: 0.05, solid: 216, edge: 44 });
 
 /**
  * The ink drawing of a sprite's RGBA pixels (`px`, w × h): only the solid parts (alpha ≥ PATH_INK.solid — the

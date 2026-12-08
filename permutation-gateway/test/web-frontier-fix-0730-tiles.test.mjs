@@ -16,13 +16,13 @@ import { clearPathTiles, pathTilesNow, setPathLayer } from '../../permutation-se
 import { pathVarietyFromGoal } from '../../permutation-server/web/frontier/map/pathtiles-variety.mjs';
 import { TILE_PROP_RINGS, TILE_PROP_RING_CLEAR, ringPropClear } from '../../permutation-server/web/frontier/map/tileprops.mjs';
 import { PALETTE } from '../../permutation-server/web/frontier/map/tilelook.mjs';
-import { BIOME_WORLD } from '../../permutation-server/web/frontier/map/sprites.mjs';
 import { createTileWater, waterFxFor } from '../../permutation-server/web/frontier/map/tilewater.mjs';
 import { NATION_FILL } from '../../permutation-server/web/frontier/palette.mjs';
-import { CHART } from '../../permutation-server/web/frontier/map/chart.mjs';
 
 const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
 const SPRITES = src('../../permutation-server/web/frontier/map/sprites.mjs');
+// (the chart's ink, read from its source: importing map/chart.mjs brings the survey's whole import tree into this test)
+const CHART = { ink: src('../../permutation-server/web/frontier/map/chart.mjs').match(/ink: '(#[0-9a-f]{6})'/)[1] };
 const hx = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 const lin = c => c.map(v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
 const lab = v => { const X = [0.4124564, 0.3575761, 0.1804375], Y = [0.2126729, 0.7151522, 0.0721750], Z = [0.0193339, 0.1191920, 0.9503041]; const d = (A, w) => (A[0] * v[0] + A[1] * v[1] + A[2] * v[2]) / w; const f = t => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116); const fx = f(d(X, 0.95047)), fy = f(d(Y, 1)), fz = f(d(Z, 1.08883)); return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)]; };
@@ -145,8 +145,8 @@ test('(8) a ring-shaped prop (fairy ring, henge, stone circle) never stands with
 
 // ------------------------------------------------------------------ (9) Q-LPT-4 (b)
 test('(9) from afar the biome grounds lie half way back to green; the wash once more on biome land; the world\'s village marks ringed dark', () => {
-  assert.deepEqual({ ...BIOME_WORLD }, { far: 0.5, wash: 0.6, ring: 1 });
-  assert.ok(Object.isFrozen(BIOME_WORLD));
+  // (read from the source: importing the painter would put this test's closure through the whole map — key-free CI)
+  assert.match(SPRITES, /^export const BIOME_WORLD = Object\.freeze\(\{ far: 0\.5, wash: 0\.6, ring: 1 \}\);$/m);
   // far: the temperate ground first, the biome's at BIOME_WORLD.far over it (land only, not water)
   assert.match(SPRITES, /const green = far && lk\?\.b && plainGround\(t\) && t\.name !== 'water' \? this\.image\('terrain', s\.key, `\$\{coded\(t\) \? RELIEF_GROUND\[t\.name\] : t\.name\}_\$\{t\.v\}`\) : null;/);
   assert.match(SPRITES, /if \(green\) \{ draw\(green, t\); g\.globalAlpha = BIOME_WORLD\.far; draw\(img, t\); g\.globalAlpha = 1; \}\n\s*else draw\(img, t\);/);
