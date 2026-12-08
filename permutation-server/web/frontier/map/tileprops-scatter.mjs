@@ -31,7 +31,7 @@ export function tileHash(q, r, salt) {
   return h >>> 0;
 }
 const unit = (q, r, salt) => tileHash(q, r, salt) / 4294967296;
-export const TILE_PROP_SALT = Object.freeze({ landmark: 100, keep: 101, tree: 102, meadow: 103, which: 104, wood: 105, region: 106, region2: 107, placeX: 108, placeY: 109, form: 110, other: 111, third: 112 });
+export const TILE_PROP_SALT = Object.freeze({ landmark: 100, keep: 101, tree: 102, meadow: 103, which: 104, wood: 105, region: 106, region2: 107, placeX: 108, placeY: 109, form: 110, other: 111, third: 112, coast: 113 });
 
 /**
  * Every prop: `flat` lies on the ground (drawn with it), the rest stands. Names are the sprite files'. `box` is the
@@ -93,17 +93,26 @@ export const TILE_PROPS = Object.freeze({
   meadow_violet: { flat: true, box: [2, 26, 84, 83] },
   lilies: { flat: true, box: [6, 34, 78, 81] },
   reef: { box: [14, 25, 77, 77] },
+  // (tiles-all: tile-art-3 #621's 17 big props — art/tileprops; boxes from its manifest, art/tile-art-3.manifest.json)
+  lighthouse_ruin: { box: [9, 11, 83, 76] }, tidepools: { box: [8, 32, 80, 82] }, seaarch: { box: [2, 17, 85, 73] },
+  mammoth: { box: [7, 31, 83, 79] }, icecave: { box: [5, 14, 83, 73] }, basalt: { box: [11, 9, 80, 75] }, embertree: { box: [13, 1, 83, 74] },
+  giantlily: { box: [9, 35, 79, 84] }, sunkenshrine: { box: [9, 17, 83, 83] }, mangrove: { box: [14, 6, 83, 82] },
+  millruin: { box: [6, 16, 83, 80] }, greatoak: { box: [7, 0, 83, 79] }, henge: { box: [7, 12, 83, 79] }, dolmen: { box: [5, 17, 83, 80] },
+  mesa: { box: [11, 7, 85, 78] }, crystal_silver: { box: [15, 14, 83, 69] }, moonpool: { box: [6, 3, 79, 80] },
 });
+/** (tiles-all) What stands on a landmark spot of open land that touches water, per biome (tile-art-3's coast props): taken with COAST_SHARE. */
+export const TILE_PROP_COAST = Object.freeze({ temperate: { lighthouse_ruin: 3, tidepools: 2 }, sand: { tidepools: 3 } });
+export const COAST_SHARE = 0.45;
 
 /** Per terrain: the share of landmark candidates kept, the chance of a tree and of a meadow, and the weighted rosters. */
 export const TILE_PROP_MIX = Object.freeze({
   grassland: { landmark: 1, tree: 0.18, meadow: 0.14,
     landmarks: { ruin_arch: 3, ruin_temple: 2, ruin_tower: 2, stones: 2, fountain: 2, camp: 2, campfire: 2, beastden: 1, monolith: 2, boulders: 2, mushrooms: 2, berries: 2, crystal_blue: 1,
-      statue: 2, windmill: 3, aqueduct: 2, totem: 1, shroomring: 2, sunflowers: 3, bazaar: 2, waterfall: 1 },
+      statue: 2, windmill: 3, aqueduct: 2, totem: 1, shroomring: 2, sunflowers: 3, bazaar: 2, waterfall: 1, millruin: 2, greatoak: 3, henge: 2, dolmen: 2 },
     trees: { tree_oak: 4, tree_blossom: 3, tree_maple: 2, tree_ginkgo: 2, tree_birch: 3, tree_poplar: 2 }, meadows: { meadow_red: 3, meadow_blue: 3, meadow_gold: 2, meadow_violet: 3 } },
   plains: { landmark: 1, tree: 0.12, meadow: 0.1,
     landmarks: { ruin_temple: 3, ruin_arch: 2, ruin_tower: 2, stones: 2, monolith: 2, camp: 3, campfire: 2, crag: 3, boulders: 2, crystal_amber: 2, beastden: 1, berries: 1,
-      windmill: 3, obelisk: 2, pumpkins: 3, sunflowers: 3, statue: 2, aqueduct: 2, bazaar: 2, dragonbones: 1 },
+      windmill: 3, obelisk: 2, pumpkins: 3, sunflowers: 3, statue: 2, aqueduct: 2, bazaar: 2, dragonbones: 1, millruin: 3, henge: 2, dolmen: 3 },
     trees: { tree_dead: 2, tree_poplar: 3, tree_oak: 2, tree_pine: 2, tree_ginkgo: 1 }, meadows: { meadow_gold: 3, meadow_red: 3 } },
   hills: { landmark: 1, tree: 0.12, meadow: 0.08,
     landmarks: { crystal_blue: 3, crystal_violet: 3, crystal_amber: 3, crag: 3, boulders: 2, vent: 2, monolith: 2, stones: 2, ruin_tower: 3, beastden: 2,
@@ -111,19 +120,19 @@ export const TILE_PROP_MIX = Object.freeze({
     trees: { tree_pine: 4, tree_birch: 2, tree_maple: 2, tree_dead: 1 }, meadows: { meadow_violet: 3, meadow_blue: 2 } },
   forest: { landmark: 0.45, tree: 0, meadow: 0,
     landmarks: { mushrooms: 4, crystal_violet: 2, ruin_tower: 2, monolith: 1, beastden: 2, tree_oak: 3, tree_blossom: 1, shroomring: 3, totem: 2, bamboo: 2, statue: 1 }, trees: {}, meadows: {} },
-  water: { landmark: 0.55, tree: 0, meadow: 0, landmarks: { lilies: 5, reef: 3, shipwreck: 3 }, trees: {}, meadows: {} },
+  water: { landmark: 0.55, tree: 0, meadow: 0, landmarks: { lilies: 5, reef: 3, shipwreck: 3, seaarch: 3 }, trees: {}, meadows: {} },
 });
 /**
  * Per biome (tile-art's look of the land; 'temperate' is the terrain's own mix above): what stands on its open land
  * (grassland, plains, hills) and in its woods instead, and the species its woods turn to.
  */
 export const TILE_PROP_BIOME = Object.freeze({
-  sand: { landmarks: { cactus: 5, palms: 3, crag: 3, ruin_temple: 2, ruin_arch: 2, camp: 2, beastden: 1, monolith: 1, crystal_amber: 2, obelisk: 4, dragonbones: 3, bazaar: 2, statue: 2 }, trees: { cactus: 3, palms: 2, tree_dead: 1 }, meadows: { meadow_gold: 1 }, meadow: 0.04, wood: ['tree_dead', null] },
-  snow: { landmarks: { snowpines: 5, crystal_blue: 4, stones: 2, ruin_tower: 2, monolith: 2, boulders: 1, camp: 1, icespires: 5, hotspring: 3, totem: 1 }, trees: { snowpines: 4, tree_pine: 1, tree_dead: 1 }, meadows: {}, meadow: 0, wood: ['tree_pine', 'tree_dead', null] },
-  ash: { landmarks: { vent: 5, obsidian: 5, crag: 2, ruin_tower: 2, beastden: 2, crystal_amber: 2, lavaarch: 5, dragonbones: 3, hotspring: 1 }, trees: { tree_dead: 3, obsidian: 1 }, meadows: {}, meadow: 0, wood: ['tree_dead'] },
-  mist: { landmarks: { glowshrooms: 5, crystal_violet: 4, monolith: 3, stones: 3, ruin_arch: 2, fountain: 2, shroomring: 4, geode: 3, bamboo: 3, statue: 2 }, trees: { tree_blossom: 2, tree_poplar: 1, tree_dead: 1, glowshrooms: 1 }, meadows: { meadow_violet: 1 }, meadow: 0.1, wood: ['tree_poplar', 'tree_blossom', null] },
+  sand: { landmarks: { cactus: 5, palms: 3, crag: 3, ruin_temple: 2, ruin_arch: 2, camp: 2, beastden: 1, monolith: 1, crystal_amber: 2, obelisk: 4, dragonbones: 3, bazaar: 2, statue: 2, mesa: 4 }, trees: { cactus: 3, palms: 2, tree_dead: 1 }, meadows: { meadow_gold: 1 }, meadow: 0.04, wood: ['tree_dead', null] },
+  snow: { landmarks: { snowpines: 5, crystal_blue: 4, stones: 2, ruin_tower: 2, monolith: 2, boulders: 1, camp: 1, icespires: 5, hotspring: 3, totem: 1, mammoth: 3, icecave: 3 }, trees: { snowpines: 4, tree_pine: 1, tree_dead: 1 }, meadows: {}, meadow: 0, wood: ['tree_pine', 'tree_dead', null] },
+  ash: { landmarks: { vent: 5, obsidian: 5, crag: 2, ruin_tower: 2, beastden: 2, crystal_amber: 2, lavaarch: 5, dragonbones: 3, hotspring: 1, basalt: 4, embertree: 3 }, trees: { tree_dead: 3, obsidian: 1, embertree: 1 }, meadows: {}, meadow: 0, wood: ['tree_dead'] },
+  mist: { landmarks: { glowshrooms: 5, crystal_silver: 4, moonpool: 3, monolith: 3, stones: 3, ruin_arch: 2, fountain: 2, shroomring: 4, geode: 3, bamboo: 3, statue: 2 }, trees: { tree_blossom: 2, tree_poplar: 1, tree_dead: 1, glowshrooms: 1 }, meadows: { meadow_blue: 1 }, meadow: 0.1, wood: ['tree_poplar', 'tree_blossom', null] },
   // (tiles-all: tile-art's sixth biome, the swamp — bog trees, toadstools and old stones; verify-pr608/609: it had no set)
-  swamp: { landmarks: { mushrooms: 4, shroomring: 3, tree_dead: 3, ruin_tower: 2, stones: 2, beastden: 2, glowshrooms: 2, bamboo: 2, totem: 1 }, trees: { tree_dead: 3, tree_poplar: 1, mushrooms: 1 }, meadows: {}, meadow: 0, wood: ['tree_dead', 'tree_poplar', null] },
+  swamp: { landmarks: { mushrooms: 4, shroomring: 3, tree_dead: 3, ruin_tower: 2, stones: 2, beastden: 2, glowshrooms: 2, bamboo: 2, totem: 1, sunkenshrine: 3, mangrove: 4 }, trees: { tree_dead: 3, tree_poplar: 1, mushrooms: 1, mangrove: 2 }, meadows: {}, meadow: 0, wood: ['tree_dead', 'tree_poplar', null] },
 });
 export const TILE_BIOMES = Object.freeze(['temperate', 'sand', 'snow', 'ash', 'mist', 'swamp']);
 /** The species a temperate wood's region may turn to (null: the wood stays firs and crowns), and how much of it turns. */
@@ -186,7 +195,9 @@ export function tilePropsFor(q, r, name, nb = () => null, biome = 'temperate') {
     const near = n => DIRS.some(([dq, dr]) => nb(dq, dr) === n);
     // a fire vent stands by the mountains (anywhere on ash land); lilies lie on inland water, sea stacks stand off a shore
     if (id === 'vent' && biome !== 'ash' && !near('mountain')) id = 'crag';
-    if (name === 'water') { const land = DIRS.filter(([dq, dr]) => { const n = nb(dq, dr); return n && n !== 'water'; }).length; id = land >= 3 ? 'lilies' : land >= 1 ? id : null; }
+    if (name === 'water') { const land = DIRS.filter(([dq, dr]) => { const n = nb(dq, dr); return n && n !== 'water'; }).length; id = land >= 3 ? (biome === 'swamp' ? 'giantlily' : 'lilies') : land >= 1 ? (biome === 'swamp' && id === 'lilies' ? 'giantlily' : id) : null; }
+    // (tiles-all: open land by the water — tile-art-3's lighthouse ruins and tide pools, per biome)
+    else if (open && TILE_PROP_COAST[biome] && near('water') && unit(q, r, TILE_PROP_SALT.coast) < COAST_SHARE) id = weighted(TILE_PROP_COAST[biome], which);
     if (id) {
       const great = id.startsWith('tree_');
       const item = { id, x: jx, y: 0.04 + jy, s: great ? TILE_PROP_SIZE.great : TILE_PROP_SIZE.landmark };

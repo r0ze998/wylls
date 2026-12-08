@@ -121,7 +121,11 @@ test('the look object: which sprite a tile\'s ground is, and when the first art 
   assert.ok(co.own && co.coast && co.b === '');
   assert.match(spriteOf(co, 'grassland'), /^coast_grassland_[1-3]$/);
   assert.match(spriteOf(co, 'plains'), /^coast_plains_[1-3]$/);
-  assert.match(spriteOf(co, 'hills'), /^hills_[4-8]$/);
+  // (tiles-all: tile-art-3 #621's coast grounds — hills, water, and the ground under a coast's wood or mountain)
+  assert.match(spriteOf(co, 'hills'), /^coast_hills_[1-3]$/);
+  assert.match(spriteOf(co, 'water'), /^coast_water_[1-3]$/);
+  assert.match(spriteOf(co, 'grassland', 'forest'), /^coast_forest_[1-2]$/);
+  assert.match(spriteOf(co, 'hills', 'mountain'), /^coast_mountain_[1-2]$/);
   assert.equal(look.of(plainQ, 0, true).coast, true, 'a first-art tile on the coast is dressed too');
   // a river tile or a site's clearing (no plain ground: name null) keeps the first art on temperate land
   assert.equal(look.ground(art, '@1x', nv, null, first), first);
@@ -133,7 +137,13 @@ test('the look object: which sprite a tile\'s ground is, and when the first art 
   assert.ok(bl.own && BIOMES.includes(bl.b) && bl.v >= 1 && bl.v <= 3);
   assert.deepEqual(look.ground(art, '@0.5x', bl, 'water', first), { sprite: `${bl.b}_water_${bl.v}` });
   assert.match(spriteOf(bl, 'grassland'), new RegExp(`^${bl.b}_grassland_[1-5]$`));
-  assert.equal(look.of(bq, 3, true).coast, false, 'a biome keeps its own ground on the coast');
+  // (tiles-all: a biome's coast wears tile-art-3's `<biome>_coast_*` ground — but the grey-teal mist keeps its own)
+  const bc = look.of(bq, 3, true);
+  assert.equal(bc.coast, true);
+  assert.equal(spriteOf(bc, 'grassland'), bc.b === 'mist' ? spriteOf(bl, 'grassland') : `${bc.b}_coast_grassland_1`);
+  assert.match(spriteOf(bc, 'hills'), new RegExp(`^${bc.b}_hills_[1-3]$`), 'a biome coast of another kind: the biome\'s own');
+  // (the viewer's home province is temperate whatever the climate: owner 22:11 Q-VPR608-1 (b))
+  assert.equal(look.of(bq, 3, false, true).b, '');
   assert.equal(spriteOf(bl, 'mountain'), null); assert.equal(spriteOf(plain, 'grassland'), null);
   art.have = false;
   assert.equal(look.ground(art, '@0.5x', bl, 'water', first), first);
@@ -146,12 +156,14 @@ test('the art: every sprite a look can ask for is in art/looks at the three size
   for (const g of LOOK_GROUNDS) for (let v = 4; v < 4 + PICTURES.temperate[g]; v++) names.push(`${g}_${v}`);
   for (const g of Object.keys(PICTURES.coast)) for (let v = 1; v <= PICTURES.coast[g]; v++) names.push(`coast_${g}_${v}`);
   for (const b of BIOMES) for (const g of LOOK_GROUNDS) for (let v = 1; v <= PICTURES.biome[g]; v++) names.push(`${b}_${g}_${v}`);
-  assert.equal(names.length, 104);
+  // (tiles-all: tile-art-3 #621's biome coasts, one each — the mist's (jade) stay in the folder unused: owner 22:11 grey-teal)
+  for (const b of BIOMES) for (const g of Object.keys(PICTURES.biomeCoast)) for (let v = 1; v <= PICTURES.biomeCoast[g]; v++) names.push(`${b}_coast_${g}_${v}`);
+  assert.equal(names.length, 124);
   for (const g of LOOK_GROUNDS) assert.ok(PICTURES.temperate[g] >= VARIANTS - 3 && PICTURES.biome[g] >= BIOME_VARIANTS);
   let total = 0;
   for (const [size, w, h] of [['@0.5x', 44, 52], ['@1x', 88, 104], ['@2x', 176, 208]]) {
     const dir = new URL(`${size}/`, ART);
-    assert.deepEqual(readdirSync(dir).sort(), names.map(n => `${n}.webp`).sort(), `${size}: the 104 sprites and nothing else`);
+    assert.deepEqual(readdirSync(dir).sort(), names.map(n => `${n}.webp`).sort(), `${size}: the 124 sprites and nothing else`);
     for (const n of names) {
       const f = new URL(`${n}.webp`, dir), d = readFileSync(f);
       total += d.length;
@@ -180,9 +192,10 @@ test('lazy and visual only: who imports what, the switch, and what did not chang
   assert.match(sprites, /^export function setTileLook\(look\) \{ LOOK = look \?\? null; EDGE_INK = \{\}; for \(const a of ARTS\) a\.relook\(\); \}$/m);   // (tiles-all: tile-edges' biome inks go with the look)
   assert.match(sprites, /relook\(\) \{\n    this\.groundCache\.clear\(\); this\.groundPixels = 0;\n    this\.farCache\.clear\(\); this\.farLast\.clear\(\); this\.farPixels = 0;\n    this\.modelSig = null;\n    this\.onLoad\(\);\n  \}/);
   // without a look every choice is the first art's (each use is behind `LOOK &&` / `lk &&` / `lk?.`)
-  assert.match(sprites, /const lookOf = \(t\) => \(LOOK && !t\.cloud \? \(t\.lk \?\?= LOOK\.of\(t\.q, t\.r, t\.name !== 'water' && EDGE_DIRS\.some\(\(\[dq, dr\]\) => chartName\(t\.q \+ dq, t\.r \+ dr\) === 'water'\)\)\) : null\);/);
-  assert.match(sprites, /return lk && first \? LOOK\.ground\(this, s\.key, lk, plainGround\(t\) \? gname : null, first\) : first;/);
-  assert.match(sprites, /const img = first && LOOK \? LOOK\.ground\(this, s\.key, LOOK\.of\(q, r\), gname, first\) : first;/);
+  // (tiles-all: the coast test is coastOf(t) — water touching land too — and the home province is temperate: Q-VPR608-1 (b); so are the tiles within 2 of an own village: Q-VPR613-1 (b))
+  assert.match(sprites, /const lookOf = \(t\) => \(LOOK && !t\.cloud \? \(t\.lk \?\?= LOOK\.of\(t\.q, t\.r, coastOf\(t\), this\.homeLook\(t\)\)\) : null\);/);
+  assert.match(sprites, /return lk && first \? LOOK\.ground\(this, s\.key, lk, plainGround\(t\) \? gname : null, first, t\.name\) : first;/);
+  assert.match(sprites, /const img = first && LOOK \? LOOK\.ground\(this, s\.key, LOOK\.of\(q, r, false, this\.homeNear\?\.length > 0 && LOOK\.near\(q, r, this\.homeNear\)\), gname, first\) : first;/);
   assert.match(sprites, /const cv = biome \? \(\(sp\.tints \?\?= \{\}\)\[biome\] \?\?= LOOK\.tint\(sp\.cv, biome, kind === 'mountain' \? 'mountain' : 'tree'\)\) : sp\.cv;/);
   // the old picker and the six kinds of land are as they were
   assert.match(sprites, /^export const artVariant = \(q, r\) => 1 \+ \(\(\(\(q \* 7 \+ r \* 13\) % 3\) \+ 3\) % 3\);$/m);
