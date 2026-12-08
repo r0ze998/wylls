@@ -10,10 +10,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { project, hexPoints, RADIUS } from '../../permutation-server/web/map.mjs';
 import { dressBox, SHORE_DRESS } from '../../permutation-server/web/frontier/map/tileedges.mjs';
-import { SpriteArt, setTileSea, tileSea, GROUND_PIXELS, GROUND_PIXELS_MAX } from '../../permutation-server/web/frontier/map/sprites.mjs';
 
 const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
 const TE = '../../permutation-server/web/frontier/map/tileedges.mjs', SPRITES = '../../permutation-server/web/frontier/map/sprites.mjs';
+// (the painter as web-frontier-tiles-demo-only loads it)
+const SPRITES_REL = 'permutation-server/web/frontier/map/sprites.mjs';
+const { SpriteArt, setTileSea, tileSea, GROUND_PIXELS, GROUND_PIXELS_MAX } = await import(`../../${SPRITES_REL}`);
 
 test('paintShoreDress: the box covers every spot whose hex is one of the tiles; a stretch outside it keeps the walked carry', () => {
   const tiles = [[0, 0], [1, 0], [0, 1], [5, -3]].map(([q, r]) => ({ q, r, ...project(q, r) }));
