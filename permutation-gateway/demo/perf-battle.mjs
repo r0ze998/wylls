@@ -13,6 +13,7 @@ import { extname, join, normalize, resolve, sep, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const { chromium } = createRequire(join(here, 'package.json'))('playwright-core');
@@ -34,7 +35,7 @@ const route = async r => {
 
 const profile = await mkdtemp(join(tmpdir(), 'wyl16-perf-profile-'));
 const args = ['--mute-audio', ...(flag('gpu') ? ['--enable-gpu', '--use-angle=metal', '--ignore-gpu-blocklist'] : [])];
-const ctx = await chromium.launchPersistentContext(profile, { headless: true, args, viewport: { width: vw, height: vh }, deviceScaleFactor: phone ? 2 : 1, ...(phone ? { isMobile: true, hasTouch: true } : {}), locale: 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
+const ctx = await chromium.launchPersistentContext(profile, muted({ headless: true, args, viewport: { width: vw, height: vh }, deviceScaleFactor: phone ? 2 : 1, ...(phone ? { isMobile: true, hasTouch: true } : {}), locale: 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' }));
 /**
  * CPU ms per rAF frame by thread group, from top-level task events (`ThreadControllerImpl::RunTask`, category
  * toplevel), thread clock (`tdur`) where the trace has it. main = CrRendererMain; viz = VizCompositorThread (the

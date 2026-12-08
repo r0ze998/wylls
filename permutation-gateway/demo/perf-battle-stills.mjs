@@ -15,6 +15,7 @@ import { extname, join, normalize, resolve, sep, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const { chromium } = createRequire(join(here, 'package.json'))('playwright-core');
@@ -34,7 +35,7 @@ const router = root => async r => {
 };
 
 const profile = await mkdtemp(join(tmpdir(), 'wyl16-perf-stills-'));
-const ctx = await chromium.launchPersistentContext(profile, { headless: true, args: ['--mute-audio'], viewport: { width: vw, height: vh }, deviceScaleFactor: phone ? 2 : 1, ...(phone ? { isMobile: true, hasTouch: true } : {}), locale: 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
+const ctx = await chromium.launchPersistentContext(profile, muted({ headless: true, viewport: { width: vw, height: vh }, deviceScaleFactor: phone ? 2 : 1, ...(phone ? { isMobile: true, hasTouch: true } : {}), locale: 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' }));
 const flip = async (page, on, t) => {
   await page.evaluate(([on, t]) => {
     globalThis.__wyllsPerf = on ? {} : { dimStill: false };
