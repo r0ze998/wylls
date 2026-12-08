@@ -244,7 +244,6 @@ permutation-gateway/test/web-frontier-s1-fort-checks.test.mjs
 permutation-gateway/test/web-frontier-s1.test.mjs
 permutation-gateway/test/web-frontier-seal-wide.test.mjs
 permutation-gateway/test/web-frontier-territory.test.mjs
-permutation-gateway/test/web-frontier-test-gaps-59-path-fx.test.mjs
 permutation-gateway/test/web-frontier-trace.test.mjs
 permutation-gateway/test/web-frontier-wide-holding-ui.test.mjs
 permutation-gateway/test/web-frontier-world-sparse.test.mjs
