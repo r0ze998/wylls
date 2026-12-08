@@ -40,6 +40,16 @@ node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --pre-join   
   ride the same chunk; their art (`art/tileprops/`, 53 sprites × 3 sizes, ≈ 0.85 MB) is fetched sprite by sprite when a
   tile that carries one is first drawn. `?tileprops=off` loads none of it. `node tile-props-check.mjs` takes the
   before/after pictures and the frame rates (docs/frontier/TILE-PROPS.md).
+  The rest of the tile work is lazy in the same way (tiles-all; player's view: docs/frontier/PLAY-DEMO.md §5c):
+  the ground's looks and biomes (`src/tilelook-start.mjs` → `map/tilelook.mjs`, art `art/looks/`), the path-linked
+  buildings (`src/pathtiles-hud.mjs` → `map/pathtiles-variety.mjs`, art `art/paths/<size>/v_*.webp`) and the ambient
+  tile effects (`map/tilefx.mjs`, installed by `src/page-app.mjs`) ride this chunk; the terrain edges are a chunk of
+  the map painter's own (`map/sprites.mjs loadTileEdges` → `map/tileedges.mjs`, no art). Only the switch list
+  `map/tileswitch.mjs` (it imports nothing) is in the first-load script. Switches, `off` or `0`: `?tileart`,
+  `?tileprops` (alias `?props`), `?edges`, `?pathvariety`, `?tilefx`; `?tiles=off` is all five. Apart from that list:
+  `?pathtiles=off` (no path art at all) and `?bld2=off` (the bigger village buildings, `src/buildings2-hud.mjs`) take
+  `off` only. Checks (headless, muted, no port): `node tiles-all-check.mjs` (main vs each switch vs all, fps, world
+  comparison), `tile-art-check.mjs`, `tile-edges-check.mjs`, `tile-paths-check.mjs`, `tile-fx-check.mjs`.
 - `frontier/demo-world.js` — `src/boot.mjs` bundled by esbuild (the page's modules it borrows — keys, codecs, clash
   arguments, clock — are marked side-effect free there, so it carries no text tables or UI: ≈ 550 KiB): the screenshot suite's sample world
   (`screens/liveworld.mjs`: M1 rules in the real herald/relay shapes, clashes by the same `frontier.wasm`, other

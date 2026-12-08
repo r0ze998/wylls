@@ -864,8 +864,131 @@ flower, and on the water lilies, sea stacks and a shipwreck.
 a ruin is not a site, a camp or a camp fire is not a bandit camp (those have a marker with a shield, §4), a crystal is not ore.
 It is the same for every player, and it appears only on land you have surveyed. What stands on a tile is hidden while
 a host stands there, while the tile is selected, where you build or work fields, under the page's markers, and on the
-six tiles round your own village — so units, buildings and markers are never covered. The pictures do not move, so the
-Effects and reduced-motion settings change nothing here. `?tileprops=off` in the address shows the map without them.
+six tiles round your own village — so units, buildings and markers are never covered. The pictures themselves do not
+move; the fire and smoke at a camp fire, a travellers' camp, a beast's den and a fire vent, and the glints on crystals,
+are the ambient effects of §5c and follow the Motion effects setting as told there. `?tileprops=off` in the address
+shows the map without the decoration.
+
+## 5c. How the land looks: regions, edges, path buildings, moving land (tiles-all, tile-fx)
+
+Everything in this section is **look only**. No rule, number, kind of land, yield, march or battle reads any of it, and
+the world's record is the same with every switch below on or off (`map/tileswitch.mjs`).
+
+- **Regions (tile-art).** The rules know six kinds of land: grassland, plains, forest, hills, mountain and water. The
+  demo draws each kind in more pictures than before, and in six climates: **temperate** (the first art), **sand**
+  (palms, cacti, dunes), **snow** (snowy firs, floes on the water), **ash** (lava pools, dead trees, fire on a
+  mountain's cap), **mist** (crystal clusters) and **swamp** (bog pools, reeds). A region is about nine tiles across,
+  the width of a province. Temperate grassland and plains that touch water wear a beach. Woods and mountains are
+  recoloured to their region. A tile's climate comes from its place on the map alone, so it is the same after every
+  reload. **The climate changes nothing but the picture**: grassland that looks like sand is grassland — the same food,
+  the same march, the same buildings may stand on it. Your own home province is always drawn temperate, whatever its
+  place (owner r0ze 2026-12-08 22:11, Q-VPR608-1 (b)); a player of another nation, and the spectator page, may see sand
+  or ash there. Village fields and buildings keep their temperate pictures in every region (Q-VPR608-3 (a)).
+- **Where kinds of land meet (tile-edges).** The stronger land (grassland < plains < forest < hills < mountain) runs a
+  ragged band and small islands of its own ground into the weaker neighbour. Beside a wood stand undergrowth and
+  saplings, at the foot of hills and mountains low mounds and stones, on the land side of a shore reeds and pebbles.
+  None of it stands on a village's tile, across an edge a road or a river crosses, or in the middle of a tile, where
+  hosts, buildings and markers stand. It is still ground art, so it is drawn at every Motion effects setting (owner
+  Q-TE-2).
+- **Buildings that follow the win paths (tile-paths).** Besides each path's own tile art (the library, the great
+  work's site, the marker, the council; §2b–§2e), large buildings stand on the tiles round a nation's flag castle, its
+  great-work site or the unexplored marker. More tiles fill and a new kind of building appears each time that nation
+  reaches a further stage of the path. They are read from the same goal record the goal card shows:
+
+  | Path | Where | Grows with | Buildings, in the order they appear |
+  |---|---|---|---|
+  | Science | round the nation's flag castle | techs learned (1–3) | observatory, academy, lab, great telescope, crystal site, orrery |
+  | Economy | round its great-work site | the work's stage (foundations → complete) | farmland with a windmill, market, guild hall, mine, bank, harbour (only on a tile by water), caravanserai |
+  | Exploration | round the unexplored marker | held; ⅓, ⅔ and all of the hold time | outpost, explorer camp, ruins, map stone, lighthouse, beacon tower, stone-head landmark |
+  | Diplomacy | round the nation's flag castle | favour earned or aid sent; chosen by the council; a streak or a truce it mediated | embassy, treaty stone, council grounds, festival grounds, peace monument |
+  | Diplomacy (a truce) | at both castles and midway between them | while the truce is on | the partner nation's embassy flags; a friendship gate |
+  | Conquest | round a captured castle | just taken; held long; an arrival revealed | siege camp, war banners, scorched field; ruined walls, stone fort |
+  | Conquest | round the captor's own castle | castles captured (1–4) | watchtower, war banners, fort, victory monument |
+
+  At most six tiles round a place are filled (four round a conquest place), ring 1 first. A building never stands on a
+  castle, a work site, the marker, a village, water, a mountain or a live bandit camp's tile, and the decoration of §5b
+  never stands on a tile with path art. These buildings cannot be pressed and give nothing: the path's progress is what
+  the goal card says.
+- **The land moves a little (tile-fx).** At the near view the land has small ambient effects: lava that glows and
+  throws embers and a crater's smoke on ash land; drifting mist and crystal glints on mist land; marsh haze and
+  fireflies on swamp; falling snow; wind streaks on sand; rings opening on ponds; birds wheeling over some woods; a
+  wisp of cloud on some mountains; fire and smoke at bandit camps and at the camp fire, travellers' camp, beast's den
+  and fire vent of §5b; and the path buildings lit — a library's or lab's lamp, an observatory's beacon and ray, the
+  turning beam of the marker and the lighthouse, pennants on a finished great work, a market and an embassy, torches at
+  a council, a fort and a watchtower, fire at a siege camp. No sound comes with any of them.
+  - **Only land in sight moves** (owner Q-TFX-1 (a)): a tile in one of your villages' or hosts' sight now. Land you
+    surveyed earlier but cannot see now, clouded land and unopened land stand still.
+  - **Settings.** "Motion effects" under More: **Standard** shows everything; **Reduced** (or the system's reduced
+    motion) keeps only the still glows — lava, fires, lamps, torches — with nothing that travels or flickers; **Off**
+    shows none of it.
+  - They show only while the map is near enough (a hex about 30 screen pixels or more from its centre to a corner: the
+    normal zoom of a desktop and of a phone), not at the far view, and not while the page's tab is hidden.
+  - On a slow device the page draws them on fewer tiles (half, a quarter, an eighth, then none for a while) and brings
+    them back when frames are quick again.
+- **Bigger buildings on your tiles** (village-bld, §5a "Bigger building art"): the Farm, Lumber camp, Quarry, Mine,
+  Mint and Library drawn large on their tiles, more of each with tier 1 → 2 → 3. `?bld2=off` shows the earlier
+  code-drawn pictures.
+- **Where this shows.** Regions, the decoration of §5b, the path buildings, the ambient effects and the bigger
+  buildings are in this demo only (owner Q-TP-2: the live devnet page only after r0ze has looked again; Q-VB-4 (a)).
+  The edges are part of the map's own painter, so every page that draws the tile map has them.
+- **Switches.** Add one to the page's address (`…/wylls/?tiles=off`; join several with `&`). `off` or `0` switches
+  off. Each only removes pictures.
+
+  | Address | Removes |
+  |---|---|
+  | `?tileart=off` | the regions and the extra ground pictures (the first art alone) |
+  | `?tileprops=off` (also `?props=off`) | the decoration of §5b |
+  | `?edges=off` | the edge bands, undergrowth, foothills and reeds (`?country=0`, the map's older hexagon ground, removes them too) |
+  | `?pathvariety=off` | the path-linked buildings (the paths' own tile art stays) |
+  | `?tilefx=off` | the ambient effects |
+  | `?tiles=off` | all five above at once: the map as it was before the tile work |
+  | `?pathtiles=off` | every win-path picture on the tiles, the path-linked buildings included (not part of `?tiles=off`; only `off`) |
+  | `?bld2=off` | the bigger building art (not part of `?tiles=off`; only `off`) |
+
+  Two previews, not defaults: `?propsbiome=sand` (or `snow`, `ash`, `mist`, `swamp`, `temperate`) shows one region's
+  decoration everywhere; `?edgegrid=soft` draws the tile grid fainter on land.
+- **Loading.** None of the pictures is in the page's first-load script. The code comes with the path effects' chunk
+  after the page starts (the edges as a chunk of their own), and each picture is fetched when a tile that wears it is
+  first drawn. Until then, and if the chunk fails, the map shows the first art.
+
+Code: `permutation-server/web/frontier/map/tileswitch.mjs` (the switches), `map/tilelook.mjs` (`biomeAt`,
+`createTileLook`), `map/tileedges.mjs`, `map/pathtiles-variety.mjs` (the table), `map/tilefx.mjs` (`visible`,
+`STILL_KINDS`, `TILEFX_MIN_R`, `BUDGET_MS`), `map/sprites.mjs` (`loadTileEdges`, `homeProv`),
+`permutation-gateway/demo/src/page-app.mjs` (what the demo starts), `demo/src/buildings2-hud.mjs` (`bld2Off`).
+
+## 5d. Battles on the map (WYL-16)
+
+Look only: every figure, loss and outcome shown is the clash record's own; nothing here changes a battle.
+
+- **Hosts on their tiles.** A host's figure fills most of its hex and breathes slowly while it stands. It is drawn
+  smaller where the tile also shows a village or a building, or where two or three nations share the tile.
+- **Playback.** When you ask for a clash by name — "View" on a notice or the turn card, the notification list, or
+  **"Replay the clash"** in a report — it plays as a short sequence: the lines step in, three exchanges, the deciding
+  blow, then the result with the record's losses. It takes about 2.3 s and the result stays about 1 s more. **Skip**
+  (the button, Escape, or a press on the map) shows the result at once. A report closes while its clash plays, so the
+  scene stands on open map, and the camera goes back afterwards. Scenes the page stages by itself keep the pace of
+  "Clash scenes" under More (Normal / Fast / Only on request).
+- **Aftermath.** A tile where troops were lost keeps marks for **6 turns** from the turn they first show: scorched
+  ground (darker after repeated battles), debris, a riderless horse where cavalry lost riders, soot and fallen stones
+  on a village's or a castle's walls with a thin smoke at first, charred poles where a camp was destroyed. They hold
+  for two turns, then fade a step a turn; smoke goes first, then horses, then debris, the scorch last. They are not
+  drawn on land out of your sight or at the far view.
+- **In the battle scene** (WYL-16 roster, #622): strike, hit and fall frames for every unit kind; a little of each nation's
+  own material at every contact (Aster stone and dust, Borealis spray, Cinder embers, Dunmar leaves, Ember brass and
+  ink, Fjordal iron sparks); a covered ram beside the attackers only when the defenders fight behind walls; on the
+  deciding blow a streak of light from a spear group when two or more enemy groups lost troops, and a burst at the
+  leader of the side that lands it. With it the Screen shake setting gains a middle level, **Lighter**, which keeps
+  45 % of each shake.
+- **Settings** (More). **Screen shake: On / Off** — Off removes the shake and leaves the travel and the particles; the
+  shake is always off under reduced motion. **Motion effects: Reduced** (or the system's reduced motion): the playback shows its result at
+  once with no movement, particles or shake and no Skip; hosts stand still; the aftermath marks are the same still
+  marks. **Motion effects: Off**: the playback shows only the title and the two loss numbers, and the aftermath marks
+  are hidden.
+
+Code: `permutation-server/web/frontier/people/hoststage.mjs`, `people/playback.mjs`, `people/warp.mjs`,
+`fx/aftermath.mjs` (`AFTERMATH_TURNS`, `LAYER_TURNS`), `fx/motion.mjs` (`SHAKE_LEVELS`, `SHAKE_LIGHT`),
+`fx/doctrine.mjs`, `people/siege.mjs`; design notes `docs/frontier/ux/BATTLE-PLAYBACK.md`, `ux/AFTERMATH.md`,
+`ux/WYL16-ROSTER-IMPL.md`.
 
 ## 6. Travelers (#318)
 
