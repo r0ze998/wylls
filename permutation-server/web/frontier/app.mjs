@@ -190,6 +190,10 @@ import { kernel as loadKernel } from './wasm.mjs';
 import { kernelRulesetFor } from './flocalplay-lane.mjs';
 import { createRouteCache } from './map/routecache.mjs';
 import { scope } from './fchainio.mjs';
+// (item 25-2) the bridge from the walletless demo: a guest's language and nation, carried in the address's fragment
+import { readArrival, withoutArrival, sponsorStatus, bridgeHref, GUEST_JOIN_READY } from './realworld.mjs';
+import { request as relayRequest } from './fchainio.mjs';
+import { setLang } from '../lang.mjs';
 import { hostParts } from './faddr.mjs';
 import { RETREAT_CHOICES, retreatBps, DEPART_STAMINA, departMargin, planRoute, earliestBell, arrivalWindow, marchCosts } from './fmarch.mjs';
 import { minLeadOf } from './fpacing.mjs';
@@ -370,7 +374,7 @@ function renderSampleTag() {
     const saved = !!demo.save?.on;
     const long = saved ? L`ブラウザの中だけで動く体験版です。ウォレットも登録もいりません。進み具合はこのブラウザに保存され、ページを開き直すと続きから遊べます。時間表示はゲーム内の時間です（${pace}）。` : L`ブラウザの中だけで動く体験版です。ウォレットも登録もいりません。ページを開き直すと最初からになります。時間表示はゲーム内の時間です（${pace}）。`;
     const reset = saved ? html`<button type="button" class="sample-reset" data-demo-reset="1" data-confirm="${L`体験版を最初からやり直しますか？ 村も土地も消え、元には戻せません。`}">${L`最初から`}</button>` : '';
-    setHtmlIfChanged(el, html`${icon('info')}<span>${L`体験版`}</span><span class="sample-pace">${pace}</span>${live ? html`<a class="sample-live" href="${live}" target="_blank" rel="noopener">${L`本物の世界へ`}</a>` : ''}${reset}`);
+    setHtmlIfChanged(el, html`${icon('info')}<span>${L`体験版`}</span><span class="sample-pace">${pace}</span>${live ? html`<a class="sample-live" href="${demoBridge() ?? live}" target="_blank" rel="noopener">${L`本物の世界へ`}</a>` : ''}${reset}`);
     if (el.title !== long) { el.title = long; el.setAttribute('aria-label', long); }
     // (the map's "Records" button opens the recorded wide world, which a demo world never has: verify-pr301 F2)
     const records = document.querySelector('.wide-btn[data-map="wide"]');
@@ -464,6 +468,7 @@ function settingsMarkup(FS) {
     <div class="choice-row" role="group" aria-label="${L`画面の揺れ`}"><span class="choice-k">${L`画面の揺れ`}</span><span class="seg">${['on', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-shake" data-v="${v}" aria-pressed="${(FS.ui?.shake ?? 'on') === v ? 'true' : 'false'}">${v === 'on' ? L`オン` : L`オフ`}</button>`)}</span></div>
     <div class="choice-row" role="group" aria-label="${L`音`}"><span class="choice-k">${L`音`}</span><span class="seg">${['on', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-sound" data-v="${v}" aria-pressed="${(fxAudio().muted ? 'off' : 'on') === v ? 'true' : 'false'}">${v === 'on' ? L`オン` : L`オフ`}</button>`)}</span></div>
     ${globalThis.__fxMusic ? html`<div class="choice-row" role="group" aria-label="${L`音楽`}"><span class="choice-k">${L`音楽`}</span><span class="seg">${['on', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-music" data-v="${v}" aria-pressed="${(globalThis.__fxMusic.on ? 'on' : 'off') === v ? 'true' : 'false'}">${v === 'on' ? L`オン` : L`オフ`}</button>`)}</span></div>` : ''}
+    ${fxAudio().bellChoice ? html`<div class="choice-row" role="group" aria-label="${L`ターンの合図音`}"><span class="choice-k">${L`ターンの合図音`}</span><span class="seg">${['on', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-bell" data-v="${v}" aria-pressed="${(fxAudio().bellOn ? 'on' : 'off') === v ? 'true' : 'false'}">${v === 'on' ? L`オン` : L`オフ`}</button>`)}</span></div>` : ''}
     ${onboardingCard.renderRestore(FS)}
     <div class="actions"><button type="button" class="btn" data-act="practice-open">${icon('swords')}${L`練習モードを開く`}</button><button type="button" class="btn" data-act="intro-open">${L`タイトルを見る`}</button></div>
     <p class="link-row"><a href="practice.html">${L`練習ページ`}</a>${fogActive(FS) ? '' : html` · <a href="spectate.html">${L`観戦ページ`}</a>`}${FS.agentWallet ? html` · <a href="agent.html" data-agent-link="1">${L`代理人のページ（テストUSDCで自動運転を任せる）`}</a>` : ''}</p></section>`;
@@ -976,6 +981,7 @@ function renderPlay() {
   // (the stage mark of the page follows the same answer as the plate, in the same render: never a village's plate over a waiting dock)
   renderChips();
   const d = renderDrawer(dd => panelMarkup(FS, dd));
+  if (d?.kind === 'nation') arrivalPick();
   focusHome();
   const tabs = $('tabs');
   // what the map itself opens (a selection, an order, the guide, the join flow) leaves "Map" current; a report or a run, none
@@ -4026,7 +4032,7 @@ function renderIntro() {
   if (!el || el.hidden) return;
   // the button says where it leads once the viewer's stage is known (intro/title.mjs ctaText)
   const stage = FS.mode === 'play' && FS.playReady && viewerState(FS) === 'known' ? FS.land?.stage ?? 'none' : null;
-  setHtmlIfChanged(el, title.render({ mode: FS.mode, live: introLive(), stage }));
+  setHtmlIfChanged(el, title.render({ mode: FS.mode, live: introLive(), stage, real: demoBridge() }));
   // the scene's picture (intro/scene.mjs) is painted into the markup's canvas while the title stands (a new canvas when the words changed)
   const cv = el.querySelector('.intro-scene');
   if (cv && cv !== titleCanvas) { stopTitleScene?.(); titleCanvas = cv; stopTitleScene = mountTitleScene(cv, { calm }); }
@@ -4653,6 +4659,10 @@ export const HUD_ACTIONS = {
     const zoom = Number.isInteger(at.tile) ? 1.0 : 0.6;
     requestAnimationFrame(() => requestAnimationFrame(() => mapRef?.flyTo({ ...at, zoom })));
   },
+  // (item 25-2: the guest from the demo asks for the wallet itself — it is not shown before; the walletless Join's press
+  //  is wired with item 25-1 / 25-3: until then its button stays disabled, realworld.mjs GUEST_JOIN_READY)
+  'guest-wallet': () => { FS.guestWallet = true; invalidate('panel'); },
+  'guest-join': () => {},
   'intro-close': () => closeIntro(),
   'intro-open': () => openIntro(),
   'feed-go': d => { const x = (FS.feed ?? []).find(y => y.id === d.id); if (x?.banner && flyToBanner(x.banner)) return; goToItem(x); },
@@ -4878,6 +4888,8 @@ export const HUD_ACTIONS = {
   // (WYL-16) the screen shake's own switch (fx/motion.mjs shakeWanted reads FS.ui.shake)
   'fx-shake': d => { if (!['on', 'off'].includes(d.v)) return; const sc = scope(); FS.ui = sc ? saveUiOver(sc, { shake: d.v }) : { ...(FS.ui ?? {}), shake: d.v }; invalidate('panel'); },
   'fx-sound': d => { fxAudio().setMuted(d.v !== 'on'); renderSound(); invalidate('panel'); },
+  // the turn chime's own on / off (fx/audio.mjs `setBellChoice`: only the walletless demo has the row; off until turned on)
+  'fx-bell': d => { fxAudio().setBellOn?.(d.v === 'on'); invalidate('panel'); },
   // the background music's own on / off (fx/music.mjs; only a page with a music pack has `__fxMusic`: the walletless demo)
   'fx-music': d => { globalThis.__fxMusic?.setOn(d.v === 'on'); invalidate('panel'); },
   'battle-fx': d => { if (!['normal', 'fast', 'off'].includes(d.v)) return; const sc = scope(); FS.ui = sc ? saveUiOver(sc, { battleFx: d.v }) : { ...(FS.ui ?? {}), battleFx: d.v }; invalidate('panel'); },
@@ -5210,6 +5222,8 @@ export function delegate(doc) {   // (exported for tests: fix-loop29 drives the 
   doc.addEventListener('keydown', e => {
     if (e.key === 'Escape' && $('lenses')?.dataset.open === 'true') { e.preventDefault(); setLensMenu(false); $('lenses')?.querySelector('.lens-toggle')?.focus({ preventScroll: true }); return; }
     const intro = $('intro');
+    // (item 25-2: Enter on the demo's "Join the real world" link follows it — the title's own Enter is the button's)
+    if (intro && !intro.hidden && e.key === 'Enter' && e.target?.closest?.('.intro-real')) return;
     if (intro && !intro.hidden && (e.key === 'Escape' || e.key === 'Enter')) { e.preventDefault(); closeIntro(); return; }
     if (e.key === 'Escape' && FS.resOpen) { e.preventDefault(); closeResPop(); return; }
     if (e.key === 'Escape' && FS.dialOpen) { e.preventDefault(); closeDialPop({ focus: true }); return; }
@@ -5565,6 +5579,49 @@ function loadOverviews(herald, rings = overviewRings(FS.world, FS.overviewTaken)
   return read;
 }
 
+/**
+ * (item 25-2) The walletless demo's "Join the real world" address (realworld.mjs bridgeHref: the guest's language and
+ * nation, nothing of the demo's key or save), or null — not the demo, or no real world's address given to its build.
+ */
+export function demoBridge(fs = FS) {
+  const demo = fs.sample?.demo;
+  if (!demo || typeof demo !== 'object') return null;
+  const n = fs.citizen?.faction ?? fs.joinDraft?.faction ?? null;
+  return bridgeHref(demo.live, { nation: Number.isInteger(n) ? n : null, lang: lang() });
+}
+/**
+ * (item 25-2) A guest who came from the walletless demo (realworld.mjs readArrival): `FS.arrival`, the language the guest
+ * played in, and the fragment removed from the address bar at once (a reload or a copied address carries nothing).
+ */
+export function takeArrival(loc = globalThis.location, hist = globalThis.history) {
+  const a = readArrival(loc?.hash);
+  if (!a) return null;
+  FS.arrival = a;
+  if (a.lang) setLang(a.lang);
+  try { hist?.replaceState?.(hist.state ?? null, '', withoutArrival(loc.href)); } catch { /* the address keeps its fragment: harmless */ }
+  return a;
+}
+/**
+ * (item 25-2) The demo's nation, chosen for the guest on the nation screen (the controller's own pick, so the land is read
+ * as for a press) while nothing is chosen there; and, once the walletless Join is wired, whether the operator pays it now.
+ */
+// (the guest's own last pick is chosen again after the viewer changes — a wallet connected clears the nation choice,
+//  controller resetViewer — rather than the demo's nation over it)
+let arrivalPicking = false, arrivalLast = null;
+function arrivalPick() {
+  const a = FS.arrival;
+  if (!a || FS.mode !== 'play' || FS.sample || FS.citizen || FS.resident) return;
+  if (GUEST_JOIN_READY && FS.sponsor === undefined && !FS.wallet) {
+    FS.sponsor = null;
+    sponsorStatus(relayRequest).then(r => { FS.sponsor = r; invalidate('panel'); });
+  }
+  if (Number.isInteger(FS.joinDraft?.faction)) { arrivalLast = FS.joinDraft.faction; return; }
+  const n = arrivalLast ?? a.nation;
+  if (n === null || arrivalPicking) return;
+  arrivalPicking = true;
+  queueMicrotask(() => { arrivalPicking = false; if (!Number.isInteger(FS.joinDraft?.faction)) ACTIONS['pick-faction']?.({ f: String(n) }); });
+}
+
 /** Start the page. */
 export async function boot() {
   let cfg = config();
@@ -5574,6 +5631,7 @@ export async function boot() {
   // takes none of this path.
   if (localPlayRequested(cfg)) cfg = (await openLocalPlayGate({ cfg, makeHerald: base => createHerald({ base }) }).ready).cfg;
   FS.mode = cfg.mode;
+  takeArrival();
   // (the local test world's fog of war, map/fog.mjs: never-seen land is plain paper — set before anything is painted)
   if (LOCAL_FOG && cfg.localPlay && FS.mode === 'play') setBlankChart(FOG_RULES.blankChart);
   // (a devnet page: the same, once its pinned season says devnet — fogWorldPinned, map/fog.mjs DEVNET_FOG)

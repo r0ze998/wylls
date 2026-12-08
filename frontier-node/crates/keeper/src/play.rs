@@ -34,7 +34,7 @@ use fclient::seal;
 use permutation_rules::frontier::clash::SlotEntry;
 
 use crate::beacon::AnchorInfo;
-use crate::engine::{BuildCtx, Engine, Outcome, WriteSpec};
+use crate::engine::{BuildCtx, CancelReason, Engine, Outcome, WriteSpec};
 use crate::journal::Journal;
 use crate::playindex::{DepartRec, PlayIndex};
 use crate::rounds::Rounds;
@@ -52,6 +52,9 @@ pub const SLOT_MOVED_RETRIES: u8 = 4;
 const PROVINCE_READ_SLOTS: u64 = 8;
 /// Bells per SkipQuiet at most.
 const SKIP_MAX: u32 = 24;
+/// Missing anchors the play duty keeps asking the beacon for, at most
+/// (keeper-skip-fix; about one per province is the steady state).
+const ANCHOR_WANTED_MAX: usize = 4_096;
 /// Bells of taken nudges the status lists (two game days: the stack
 /// samples the status once a bell and keeps the union).
 pub const NUDGE_LOG_BELLS: u32 = 288;
@@ -196,6 +199,10 @@ pub struct PlayStats {
     pub resolves: u64,
     pub skips: u64,
     pub skipped_bells: u64,
+    /// keeper-stall2: skip / fast-forward writes dropped because the
+    /// Province had already resolved past their first bell (they can only
+    /// fail `OutOfOrder` now).
+    pub stale_cancelled: u64,
     /// Map growth: FastForwards landed and the bells they planned.
     pub fast_forwards: u64,
     pub rested_bells: u64,
@@ -232,6 +239,13 @@ pub struct PlayDuty {
     pub provinces: BTreeMap<(i16, i16), ProvState>,
     pub anchors: BTreeMap<(u32, u8), AnchorSeen>,
     anchor_tried: BTreeMap<(u32, u8), u64>,
+    /// keeper-skip-fix: ended bells `(bell, region)` a province's skip or
+    /// gather needs whose anchor is neither on chain nor archived (the
+    /// beacon posted none: an outage, a throttled RPC). The keeper hands
+    /// them to the beacon duty, which backfills anchors behind its scan
+    /// window ([`crate::beacon::BeaconDuty::wanted`]); without one the
+    /// province's `resolved_next` can never pass that bell.
+    pub anchor_wanted: BTreeSet<(u32, u8)>,
     /// The journal's owner material was read back (once per process).
     owner_loaded: bool,
     /// Owner material read back from the journal whose track the API of
@@ -939,6 +953,104 @@ impl PlayDuty {
             }
         }
         Ok(None)
+    }
+
+    /// keeper-skip-fix: the anchors of `region`'s bells `[from, to)` not
+    /// known yet, read in ONE call (each bell's BellAnchor and the
+    /// AnchorArchive of every half day the range touches) instead of one
+    /// [`Self::anchor`] call per bell: a province far behind needs 24 per
+    /// SkipQuiet, and on a paced public RPC the per-bell reads alone cost
+    /// minutes a batch. A bell with neither is marked tried (as `anchor`
+    /// does), so the next `anchor` call does not read it again at once.
+    async fn prefetch_anchors<P: ChainPort>(
+        &mut self,
+        t: &Tick<'_>,
+        port: &P,
+        beacon: &BTreeMap<(u32, u8), AnchorInfo>,
+        region: u8,
+        from: u32,
+        to: u32,
+    ) -> PortResult<()> {
+        let bells: Vec<u32> = (from..to)
+            .filter(|&b| {
+                let k = (b, region);
+                !beacon.contains_key(&k)
+                    && !self.anchors.contains_key(&k)
+                    && self.anchor_tried.get(&k).is_none_or(|&s| t.slot >= s + 2)
+            })
+            .collect();
+        if bells.len() < 2 {
+            return Ok(()); // `anchor` reads a single bell itself
+        }
+        let parts: Vec<u32> = bells
+            .iter()
+            .map(|&b| fclient::addr::archive_part(b))
+            .collect::<BTreeSet<u32>>()
+            .into_iter()
+            .collect();
+        let mut keys: Vec<Address> = bells.iter().map(|&b| t.addrs.anchor(b, region)).collect();
+        keys.extend(parts.iter().map(|&p| t.addrs.archive(region, p)));
+        let got = port.accounts(&keys, 0).await?;
+        let (an_got, ar_got) = got.split_at(bells.len());
+        let archives: BTreeMap<u32, AnchorArchive> = parts
+            .iter()
+            .zip(ar_got)
+            .filter_map(|(&p, a)| {
+                let ar = a
+                    .as_ref()
+                    .filter(|a| a.owner == t.addrs.program)
+                    .and_then(|a| AnchorArchive::decode(&a.data).ok())?;
+                (ar.region == region && ar.part == p && ar.season_id == t.addrs.season_id)
+                    .then_some((p, ar))
+            })
+            .collect();
+        for (&b, acct) in bells.iter().zip(an_got) {
+            let k = (b, region);
+            if let Some(an) = acct
+                .as_ref()
+                .filter(|a| a.owner == t.addrs.program)
+                .and_then(|a| BellAnchor::decode(&a.data).ok())
+                .filter(|an| {
+                    an.bell == b && an.region == region && an.season_id == t.addrs.season_id
+                })
+            {
+                self.anchors.insert(
+                    k,
+                    AnchorSeen {
+                        a: an.a,
+                        slot: Some(an.slot),
+                        archived: false,
+                    },
+                );
+                continue;
+            }
+            match archives.get(&fclient::addr::archive_part(b)) {
+                Some(ar) if ar.is_archived(b) => {
+                    let e = ar.entries[b as usize % ar.entries.len()];
+                    self.anchors.insert(
+                        k,
+                        AnchorSeen {
+                            a: t.clock.genesis_ts + (b as i64 + 1) * BELL_SECS + e.a_off as i64,
+                            slot: None,
+                            archived: true,
+                        },
+                    );
+                }
+                _ => {
+                    self.anchor_tried.insert(k, t.slot);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// keeper-skip-fix: notes an ended bell whose anchor a province waits
+    /// for and the chain does not have (bounded; the beacon drops the ones
+    /// its own scan window covers).
+    fn want_anchor(&mut self, bell: u32, region: u8, now_bell: u32) {
+        if bell < now_bell && self.anchor_wanted.len() < ANCHOR_WANTED_MAX {
+            self.anchor_wanted.insert((bell, region));
+        }
     }
 
     fn src(a: &AnchorSeen) -> AnchorSource {
@@ -2159,6 +2271,17 @@ impl PlayDuty {
                 continue;
             }
             let pk = format!("{},{}", pq.0, pq.1);
+            // keeper-stall2: a skip or fast-forward from a bell the Province
+            // has already resolved past landed (or another keeper's did): it
+            // can only fail `OutOfOrder` now, yet while it is pending this
+            // Province plans nothing. Its status may take hours on a public
+            // RPC (World 3, 12-08: skips re-sent 11 times, all OutOfOrder).
+            for k in engine.pending_keys() {
+                if stale_progress_key(&k, &pk, s.rn) {
+                    engine.cancel(&k, CancelReason::ChainStateObserved);
+                    self.stats.stale_cancelled += 1;
+                }
+            }
             if engine.pending_keys().iter().any(|k| {
                 k.contains(&format!(":{pk}:"))
                     && (k.starts_with("gather")
@@ -2169,7 +2292,17 @@ impl PlayDuty {
                 continue;
             }
             let b = s.rn;
+            // keeper-skip-fix: the run's anchors in one read.
+            let run_to = b
+                .saturating_add(SKIP_MAX)
+                .min(t.season.end_bell)
+                .min(now_bell);
+            self.prefetch_anchors(t, port, beacon, s.region, b, run_to)
+                .await?;
             let Some(an) = self.anchor(t, port, beacon, b, s.region).await? else {
+                // No anchor on chain nor archived for an ended bell: nothing
+                // can move this province past it until one is posted.
+                self.want_anchor(b, s.region, now_bell);
                 continue;
             };
             let close = t.clock.reveal_close(b, an.a);
@@ -2201,6 +2334,8 @@ impl PlayDuty {
             let mut bb = b + 1;
             while (srcs.len() as u32) < SKIP_MAX && bb < t.season.end_bell && bb < now_bell {
                 let Some(a2) = self.anchor(t, port, beacon, bb, s.region).await? else {
+                    // (asked for now, so the next batch is not held there)
+                    self.want_anchor(bb, s.region, now_bell);
                     break;
                 };
                 let c2 = t.clock.reveal_close(bb, a2.a);
@@ -3176,6 +3311,7 @@ impl PlayDuty {
             "reveals_missed": s.reveals_missed,
             "departures_settled": s.departures_settled, "gathers": s.gathers,
             "resolves": s.resolves, "skips": s.skips, "skipped_bells": s.skipped_bells,
+            "stale_cancelled": s.stale_cancelled,
             "fast_forwards": s.fast_forwards, "rested_bells": s.rested_bells,
             "resting": self.provinces.values().filter(|p| p.rest_to > p.rn).count(),
             "not_quiet": s.not_quiet, "settles": s.settles, "closes": s.closes,
@@ -3191,6 +3327,27 @@ impl PlayDuty {
 fn parse_pq(s: &str) -> Option<(i16, i16)> {
     let (p, q) = s.split_once(',')?;
     Some((p.parse().ok()?, q.parse().ok()?))
+}
+
+/// keeper-stall2: whether pending write `key` of Province `pk` (`"P,Q"`)
+/// can no longer do anything at the Province's `resolved_next` `rn`
+/// (which never goes back): a skip `skip:P,Q:b0:n` from `b0 < rn` (the
+/// program takes a SkipQuiet only at `b0 == resolved_next`: `OutOfOrder`),
+/// or a fast-forward `ff:P,Q:b0:to` with `to <= rn` (`AlreadyDone`; one
+/// with `to > rn` still moves the Province and is kept).
+fn stale_progress_key(key: &str, pk: &str, rn: u32) -> bool {
+    let f: Vec<&str> = key.split(':').collect();
+    let [kind, p, b0, last] = f[..] else {
+        return false;
+    };
+    if p != pk {
+        return false;
+    }
+    match kind {
+        "skip" => b0.parse::<u32>().is_ok_and(|b0| b0 < rn),
+        "ff" => last.parse::<u32>().is_ok_and(|to| to <= rn),
+        _ => false,
+    }
 }
 
 #[cfg(test)]
@@ -4671,6 +4828,150 @@ mod w6t_tests {
             again |= e.engine.is_pending(&key);
         }
         assert!(again, "a changed account is planned again");
+    }
+
+    /// keeper-skip-fix (World 3, 12-07): a province far behind reads its
+    /// skip run's anchors in one call (archived bells from the archive),
+    /// stops the run at a bell with no anchor and asks the beacon for it;
+    /// a province whose `resolved_next` itself has none asks for that one
+    /// (before: it was passed over silently, for good).
+    #[tokio::test]
+    async fn a_missing_old_anchor_is_asked_for_and_the_run_is_read_at_once() {
+        let mut e = env(&["skip"], 100_000);
+        e.season = testkit::season_v2(G, 100_000, &e.drand.key.info());
+        let data = testkit::province(50, &[]);
+        let r = Province::decode(&data).unwrap().region;
+        e.port
+            .put(e.addrs.province(2, 0), testkit::acct(program(), data));
+        // Bells 50..=53 archived, 54 never anchored, 55.. on chain.
+        e.port.put(
+            e.addrs.archive(r, 0),
+            testkit::acct(
+                program(),
+                testkit::anchor_archive(7, r, 0, &[50, 51, 52, 53]),
+            ),
+        );
+        for b in 55..80 {
+            e.port.put(
+                e.addrs.anchor(b, r),
+                testkit::acct(
+                    program(),
+                    testkit::bell_anchor(7, b, r, G + (b as i64 + 1) * BELL_SECS + 5, 1),
+                ),
+            );
+        }
+        let now = G + 200 * BELL_SECS + 10;
+        let mut d = PlayDuty::default();
+        e.port.take_calls();
+        e.plan(&mut d, 100, now, None, &[(2, 0)]).await;
+        let calls = e.port.take_calls();
+        let with = |b: u32| {
+            calls
+                .iter()
+                .filter(|keys| keys.contains(&e.addrs.anchor(b, r)))
+                .count()
+        };
+        assert_eq!(with(51), 1, "the run's anchors in one read");
+        assert_eq!(with(53), 1);
+        assert!(
+            calls
+                .iter()
+                .any(|keys| keys.contains(&e.addrs.anchor(50, r))
+                    && keys.contains(&e.addrs.anchor(73, r))),
+            "one call covers the whole 24-bell run"
+        );
+        assert!(
+            e.engine.is_pending("skip:2,0:50:4"),
+            "the archived bells skip up to the hole: {:?}",
+            e.engine.pending_keys()
+        );
+        assert_eq!(d.anchor_wanted, [(54, r)].into_iter().collect());
+
+        // The skip lands: resolved_next is now the hole itself.
+        d.anchor_wanted.clear();
+        e.engine = Engine::new(
+            Budgets::from_json(&serde_json::from_str(crate::CANONICAL_BUDGETS).unwrap()).unwrap(),
+            EngineParams::default(),
+        );
+        e.port.put(
+            e.addrs.province(2, 0),
+            testkit::acct(program(), testkit::province(54, &[])),
+        );
+        d.provinces.get_mut(&(2, 0)).unwrap().read_slot = 0;
+        e.plan(&mut d, 120, now + 200, None, &[(2, 0)]).await;
+        assert!(
+            !e.engine
+                .pending_keys()
+                .iter()
+                .any(|k| k.starts_with("skip")),
+            "no anchor at 54: nothing to send"
+        );
+        assert_eq!(d.anchor_wanted, [(54, r)].into_iter().collect());
+    }
+
+    /// keeper-stall2 (World 3, 12-08): a skip landed but its status was not
+    /// read for hours on the public RPC; every re-send failed `OutOfOrder`
+    /// and, while it stayed pending, its Province planned nothing. Once the
+    /// Province reads past the skip's first bell the write is dropped and
+    /// the next skip goes out in the same pass.
+    #[tokio::test]
+    async fn a_skip_the_province_resolved_past_is_dropped_and_the_next_planned() {
+        let mut e = env(&["skip"], 100_000);
+        e.season = testkit::season_v2(G, 100_000, &e.drand.key.info());
+        let data = testkit::province(50, &[]);
+        let r = Province::decode(&data).unwrap().region;
+        e.port
+            .put(e.addrs.province(2, 0), testkit::acct(program(), data));
+        for b in 50..130 {
+            e.port.put(
+                e.addrs.anchor(b, r),
+                testkit::acct(
+                    program(),
+                    testkit::bell_anchor(7, b, r, G + (b as i64 + 1) * BELL_SECS + 5, 1),
+                ),
+            );
+        }
+        let now = G + 200 * BELL_SECS + 10;
+        let mut d = PlayDuty::default();
+        e.plan(&mut d, 100, now, None, &[(2, 0)]).await;
+        assert!(
+            e.engine.is_pending("skip:2,0:50:24"),
+            "{:?}",
+            e.engine.pending_keys()
+        );
+        // Still at 50: kept.
+        d.provinces.get_mut(&(2, 0)).unwrap().read_slot = 0;
+        e.plan(&mut d, 110, now + 100, None, &[(2, 0)]).await;
+        assert!(e.engine.is_pending("skip:2,0:50:24"));
+        assert_eq!(d.stats.stale_cancelled, 0);
+        // It landed (the engine never heard): the Province reads 74.
+        e.port.put(
+            e.addrs.province(2, 0),
+            testkit::acct(program(), testkit::province(74, &[])),
+        );
+        d.provinces.get_mut(&(2, 0)).unwrap().read_slot = 0;
+        e.plan(&mut d, 120, now + 200, None, &[(2, 0)]).await;
+        assert!(!e.engine.is_pending("skip:2,0:50:24"), "dropped");
+        assert!(
+            e.engine.is_pending("skip:2,0:74:24"),
+            "the next run at once: {:?}",
+            e.engine.pending_keys()
+        );
+        assert_eq!(d.stats.stale_cancelled, 1);
+    }
+
+    #[test]
+    fn stale_progress_keys() {
+        assert!(stale_progress_key("skip:2,0:50:24", "2,0", 51));
+        assert!(!stale_progress_key("skip:2,0:50:24", "2,0", 50));
+        assert!(!stale_progress_key("skip:2,0:50:24", "-2,0", 99));
+        assert!(!stale_progress_key("skip:12,0:50:24", "2,0", 99));
+        // A fast-forward from an older bell still moves the Province while
+        // its target lies ahead (the program starts it at resolved_next).
+        assert!(!stale_progress_key("ff:2,0:50:80", "2,0", 60));
+        assert!(stale_progress_key("ff:2,0:50:80", "2,0", 80));
+        assert!(!stale_progress_key("resolve:2,0:50", "2,0", 99));
+        assert!(!stale_progress_key("gather:2,0:50:1", "2,0", 99));
     }
 
     /// Redundancy (w6-s7: 1,716 SettleDeparture AlreadyDone and 1,504
