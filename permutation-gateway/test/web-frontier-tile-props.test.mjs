@@ -34,8 +34,8 @@ test('every prop has its sprite at @0.5x, @1x and @2x; nothing else is in the fo
     }
     assert.deepEqual(readdirSync(new URL(`${size}/`, art)).sort(), ids.map(id => `${id}.webp`).sort(), `${size}: only the roster's sprites`);
   }
-  assert.equal(ids.length, 53, '36 of the first set (8 trees, 3 crystals, 3 ruins, monolith, stone ring, fountain, vent, camp fire, camp, den, boulders, crag, mushrooms, berries, 5 of the biomes, 4 meadows, lilies, reef) + 17 of the expansion (statue, windmill, obelisk, aqueduct, totem, dragon bones, geode, waterfall, hot spring, bazaar, mushroom ring, sunflowers, pumpkins, bamboo, ice spires, lava arch, shipwreck)');
-  assert.ok(bytes < 1_200_000, `the family stays small (${bytes} bytes)`);
+  assert.equal(ids.length, 70, '(tiles-all: + 17 of tile-art-3 #621: lighthouse ruin, tide pools, sea arch, mammoth, ice cave, basalt, ember tree, giant lily, sunken shrine, mangrove, mill ruin, great oak, henge, dolmen, mesa, silver crystal, moon pool) 36 of the first set (8 trees, 3 crystals, 3 ruins, monolith, stone ring, fountain, vent, camp fire, camp, den, boulders, crag, mushrooms, berries, 5 of the biomes, 4 meadows, lilies, reef) + 17 of the expansion (statue, windmill, obelisk, aqueduct, totem, dragon bones, geode, waterfall, hot spring, bazaar, mushroom ring, sunflowers, pumpkins, bamboo, ice spires, lava arch, shipwreck)');
+  assert.ok(bytes < 1_400_000, `the family stays small (${bytes} bytes)`);
   // each sprite's opaque box lies inside its 88 × 104 cell and is a part of it (the painter copies only the box)
   for (const id of ids) { const [x0, y0, x1, y1] = TILE_PROPS[id].box; assert.ok(x0 >= 0 && y0 >= 0 && x1 <= 88 && y1 <= 104 && x1 - x0 >= 30 && y1 - y0 >= 30 && (x1 - x0) * (y1 - y0) < 88 * 104 * 0.75, `${id} box`); }
   // the owner's bar (18:30): what stands is big — its picture at least 55 of the cell's 88 px wide or 50 of its 104 high
@@ -94,7 +94,7 @@ test('every open terrain shows many kinds, big ones included, and most of its ti
     const pond = tilePropsFor(q, r, 'water', () => 'grassland'); for (const it of [...(pond?.tall ?? []), ...(pond?.flat ?? [])]) water.pond.add(it.id);
   });
   assert.deepEqual([...water.open], [], 'open water carries nothing');
-  assert.deepEqual([...water.shore].sort(), ['lilies', 'reef', 'shipwreck']);
+  assert.deepEqual([...water.shore].sort(), ['lilies', 'reef', 'seaarch', 'shipwreck']);   // (tiles-all: tile-art-3's sea arch)
   assert.deepEqual([...water.pond], ['lilies'], 'inland water: lilies');
 });
 
@@ -121,7 +121,7 @@ test('each biome has its own set: cactus and palms on sand, snowed firs and ice 
     each((q, r) => { for (const name of ['grassland', 'plains', 'hills', 'forest']) { const t = tilePropsFor(q, r, name, () => 'plains', biome); for (const it of [...(t?.tall ?? []), ...(t?.flat ?? [])]) ids.add(it.id); } });
     seen[biome] = ids;
   }
-  for (const [biome, own, never] of [['sand', ['cactus', 'palms'], ['snowpines', 'tree_blossom', 'meadow_blue']], ['snow', ['snowpines', 'crystal_blue', 'icespires'], ['cactus', 'palms', 'meadow_red', 'vent', 'lavaarch', 'sunflowers']], ['ash', ['vent', 'obsidian', 'lavaarch'], ['tree_blossom', 'meadow_red', 'fountain', 'snowpines', 'icespires', 'windmill']], ['mist', ['glowshrooms', 'crystal_violet'], ['cactus', 'vent', 'lavaarch']]]) {
+  for (const [biome, own, never] of [['sand', ['cactus', 'palms'], ['snowpines', 'tree_blossom', 'meadow_blue']], ['snow', ['snowpines', 'crystal_blue', 'icespires'], ['cactus', 'palms', 'meadow_red', 'vent', 'lavaarch', 'sunflowers']], ['ash', ['vent', 'obsidian', 'lavaarch'], ['tree_blossom', 'meadow_red', 'fountain', 'snowpines', 'icespires', 'windmill']], ['mist', ['glowshrooms', 'crystal_silver', 'moonpool'], ['cactus', 'vent', 'lavaarch', 'crystal_violet', 'meadow_violet']]]) {
     for (const id of own) { assert.ok(seen[biome].has(id), `${biome} has ${id}`); assert.ok(!seen.temperate.has(id) || id.startsWith('crystal_') || id === 'vent', `${id} is ${biome}'s, not the green land's`); }
     for (const id of never) assert.ok(!seen[biome].has(id), `${biome} never shows ${id}`);
   }
