@@ -916,6 +916,20 @@ export class FrontierMap {
     this.nogoFed = Array.isArray(rects) ? rects.map(aired).filter(Boolean) : null; this.tick();
   }
   /**
+   * The page's own marks that stand ON the map and move with it (fix-rpe Q-RPE-4: the walletless demo's unexplored marker
+   * and its count covered a town's name plate): `fn()` → `[{x, y, width, height}]` in client px, asked once a frame. The
+   * map's labels step round them as round the HUD (the label pass's nudge, map/labelpass.mjs), or are left out. `null` stops it.
+   */
+  setMarks(fn) { this.marksOf = typeof fn === 'function' ? fn : null; this.tick(); }
+  markBoxes() {
+    let list = null;
+    try { list = this.marksOf?.(); } catch { list = null; }
+    if (!Array.isArray(list) || !list.length) return null;
+    const ox = this.nogoAtX ?? 0, oy = this.nogoAtY ?? 0, out = [];
+    for (const m of list) { const b = rectOf(m); if (b) out.push({ x: b.x - ox, y: b.y - oy, w: b.w, h: b.h }); }
+    return out.length ? out : null;
+  }
+  /**
    * Put a tile's label pile away (`on` true) while an effect plays there, and bring it back (`on` false).
    * `tile`: "P,Q,tile" or `{p, q, tile}`. Counted: two effects on one tile each hide and show once.
    */
@@ -956,6 +970,7 @@ export class FrontierMap {
     const now = clock();
     if (this.nogoNow && now - this.nogoAt < NOGO_EVERY_MS && this.nogoSrc === this.nogoFed) return this.nogoNow;
     const r = c.getBoundingClientRect(), out = [];
+    this.nogoAtX = r.left; this.nogoAtY = r.top;
     const add = b => { if (!b || b.x + b.w <= r.left || b.x >= r.right || b.y + b.h <= r.top || b.y >= r.bottom) return; out.push({ x: b.x - r.left, y: b.y - r.top, w: b.w, h: b.h }); };
     if (this.nogoFed) for (const b of this.nogoFed) add(b);
     else for (const el of doc.querySelectorAll(NOGO_SELECTORS)) {
@@ -978,7 +993,8 @@ export class FrontierMap {
   labelPass(z, screen = true) {
     const size = this.size(), hidden = this.hiddenLabels;
     const tab = screen ? this.pointer?.box?.() ?? null : null;
-    return createLabelPass({ nogo: screen ? (tab ? [...this.nogoBoxes(), tab] : this.nogoBoxes()) : [], zoom: z, hidden: hidden?.size ? hidden : null, bounds: screen ? { w: size.width, h: size.height } : null,
+    const base = screen ? this.nogoBoxes() : [], marks = screen && this.marksOf ? this.markBoxes() : null;
+    return createLabelPass({ nogo: screen ? (tab || marks ? [...base, ...(marks ?? []), ...(tab ? [tab] : [])] : base) : [], zoom: z, hidden: hidden?.size ? hidden : null, bounds: screen ? { w: size.width, h: size.height } : null,
       screen: screen ? (x, y) => this.project(x, y, { box: true }) : null });
   }
 

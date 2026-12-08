@@ -97,7 +97,48 @@ test('how they look: a delivery puffs and pays coins at the site; the moment has
   assert.equal(lost.calls.find(c => c.name === 'banner').args.tone, 'loss'); assert.ok(!lost.calls.some(c => c.name === 'shake'));
   const tk = recorder();
   F.playEconomy(tk, [{ kind: 'taken', nation: 1, mine: true, raid: false, hex: { q: 3, r: 1 }, caravan: 8 }], { words: F.WORDS.en });
-  assert.deepEqual(tk.calls.map(c => [c.name, c.args.text ?? c.args.color]), [['spark', '#e0604f'], ['label', 'Caravan taken']]);
+  assert.deepEqual(tk.calls.map(c => [c.name, c.args.text ?? c.args.color]), [['spark', '#e0604f'], ['tag', 'Caravan taken']]);
+});
+
+// fix-rpe (rec-path-effects Q-RPE-1 / Q-RPE-3): the clips showed the stage words on the "+N %" number and the raid's word
+// pushed onto the dock with no loss at the site
+test('fix-rpe: a new stage\'s words come after the "+N %" number has gone (Q-RPE-1)', () => {
+  const at = { p: 1, q: 2, tile: 3 };
+  const fx = recorder();
+  F.playEconomy(fx, [{ kind: 'pct', nation: 1, from: 17, to: 34, mine: true, at }, { kind: 'stage', nation: 1, from: 'foundation', to: 'scaffold', mine: true, at }], { words: F.WORDS.en });
+  const num = fx.calls.find(c => c.name === 'label'), words = fx.calls.find(c => c.name === 'tag'), ring = fx.calls.find(c => c.name === 'dust');
+  assert.equal(num.args.text, '+17%'); assert.equal(num.args.dur, F.PCT_SECS); assert.ok(!num.args.delay, 'the number at once');
+  assert.equal(words.args.text, 'Scaffolding up');
+  assert.ok(words.args.delay >= num.args.dur, `the words wait ${words.args.delay} s ≥ the number's ${num.args.dur} s`);
+  assert.equal(ring.args.delay, words.args.delay, 'the stage ring plays with its words');
+  const ja = recorder();
+  F.playEconomy(ja, [{ kind: 'pct', nation: 1, from: 51, to: 64, mine: true, at }, { kind: 'stage', nation: 1, from: 'scaffold', to: 'rising', mine: true, at }], { words: F.WORDS.ja });
+  assert.equal(ja.calls.find(c => c.name === 'tag').args.text, '壁が立ち上がる');
+  assert.ok(ja.calls.find(c => c.name === 'tag').args.delay >= F.PCT_SECS);
+});
+
+test('fix-rpe: a taken caravan is a caption of its tile (never a floating word moved aside), and the player\'s great work shows the loss (Q-RPE-3)', () => {
+  const site = (nation, share) => ({ nation, p: 1, q: 2, tile: 3 + nation, share, done: null });
+  const rec = (extra = {}) => deepFreeze({ posted: 10, player: 1, economy: { sites: [site(1, 0.51), site(5, 0.6)], recent: [], caravans: [], ...extra } });
+  const a = rec(), b = rec({ recent: [{ kind: 'taken', nation: 1, caravan: 8, by: 4, cargo: [46, 24, 0], tile: { q: 3, r: 1 } }, { kind: 'taken', nation: 5, caravan: 9, by: 1, mine: true, cargo: [10, 0, 0], tile: { q: 6, r: 0 } }] });
+  const ev = F.economyEvents(a, b);
+  assert.deepEqual(ev[0].site, { p: 1, q: 2, tile: 4 }, 'the player\'s own site rides on the event');
+  assert.equal(ev[0].load, 70);
+  assert.equal(ev[1].site, undefined, 'a rival\'s caravan the player took: no site of the player\'s is told');
+  const fx = recorder();
+  F.playEconomy(fx, ev, { words: F.WORDS.en });
+  assert.ok(!fx.calls.some(c => c.name === 'label'), 'no floating word (a label is moved aside onto the HUD when its tile is off screen)');
+  const tags = fx.calls.filter(c => c.name === 'tag');
+  assert.deepEqual(tags.map(c => [c.args.text, c.args.tone]), [['Caravan taken', 'ember'], ['−70 goods', 'ember'], ['Caravan seized', 'gold']]);
+  assert.deepEqual([tags[0].args.q, tags[0].args.r], [3, 1], 'the raid\'s caption on the raid\'s tile');
+  assert.deepEqual([tags[1].args.p, tags[1].args.q, tags[1].args.tile], [1, 2, 4], 'the loss on the player\'s great work');
+  const flash = fx.calls.find(c => c.name === 'flash');
+  assert.equal(flash.args.color, '#e0604f'); assert.equal(flash.args.tile, 4, 'the site flashes red');
+  assert.ok(fx.calls.every(c => !c.args.seed || String(c.args.seed).startsWith('eco|')));
+  const ja = recorder();
+  F.playEconomy(ja, [ev[0]], { words: F.WORDS.ja });
+  assert.deepEqual(ja.calls.filter(c => c.name === 'tag').map(c => c.args.text), ['隊商を奪われた', '荷 −70']);
+  assert.equal(F.WORDS.en.lost(0), 'Caravan lost'); assert.equal(F.WORDS.ja.lost(0), '隊商を失った');
 });
 
 test('the real world: a caravan sent, walked and delivered plays depart, glide, arrive and "+N %" — and the world is not changed by it', async () => {

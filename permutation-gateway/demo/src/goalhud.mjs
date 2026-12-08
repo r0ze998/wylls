@@ -2152,6 +2152,12 @@ function flagSvg(n) {
 /** The unexplored marker: a cairn with a pennant — grey while nobody holds it, its holder's colour while one does — drawn as a
  *  standard with its tile's survey ring and the hold as an arc (path-exploration: pathexplore.mjs markerStandardSvg; the
  *  launcher's canvas copy, map/goalmarker.mjs, keeps the plain mark). */
+/**
+ * (fix-rpe Q-RPE-4) The box the marker's standard (40 × 40) and its count (11 px) take on the screen, standing on the point
+ * (x, y) of its tile (`.demo-castle`: translate(-50%, -100%)), client px. Pure.
+ */
+export const MARKER_BOX = Object.freeze({ w: 44, h: 55 });
+export const markerBox = (x, y) => ({ id: 'demo-marker', x: x - MARKER_BOX.w / 2, y: y - MARKER_BOX.h, width: MARKER_BOX.w, height: MARKER_BOX.h });
 function markerSvg(n, held = 0, hold = 0) { return pathMods?.markerStandardSvg?.(Number.isInteger(n) ? n : null, held, hold) ?? ''; }
 
 /** (lazy-pathfx) The path effects' chunk (pathfx-lazy.mjs: economyfx.mjs, pathexplore.mjs, pathchron.mjs) once loaded (null before): the card's
@@ -2848,7 +2854,9 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   for (const ev of ['pointerup', 'pointercancel']) card.addEventListener(ev, () => { clearTimeout(pressEnd); pressEnd = setTimeout(() => { pressEnd = null; pressing = 0; }, 400); });
   // the page's map instance (its draw is patched once to learn it; the flags are drawn over it)
   const P = FrontierMap.prototype, draw = P.draw;
-  P.draw = function (...a) { map = this; return draw.apply(this, a); };
+  // (fix-rpe Q-RPE-4: the unexplored marker's standard and count stand over the map's own words — a town's name plate,
+  //  "Sehall · Town", lay under them —; the map's labels step round its box as round the HUD: map/fmap.mjs setMarks)
+  P.draw = function (...a) { if (map !== this) { map = this; this.setMarks?.(markerMarks); } return draw.apply(this, a); };
 
   card.addEventListener('click', e => {
     const b = e.target.closest?.('[data-dg]');
@@ -2988,9 +2996,16 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     }
   }
 
+  // the marker's tile while its standard is on screen (placeFlags), and its box from the map's own camera (each frame)
+  let markerHex = null;
+  function markerMarks() {
+    if (!markerHex || !map) return null;
+    const w = project(markerHex.q, markerHex.r), sc = map.project(w.x, w.y);
+    return sc && Number.isFinite(sc.x) ? [markerBox(sc.x, sc.y)] : null;
+  }
   function placeFlags() {
     const g = last;
-    if (!g || !map || typeof map.project !== 'function') { if (flagsHtml) { flags.innerHTML = ''; flagsHtml = ''; } return; }
+    if (!g || !map || typeof map.project !== 'function') { markerHex = null; if (flagsHtml) { flags.innerHTML = ''; flagsHtml = ''; } return; }
     const m = cardModel(g), out = [];
     for (const c of m.castles) {
       const h = tileHex(c.p, c.q, c.tile), w = project(h.q, h.r), s = map.project(w.x, w.y);
@@ -3018,9 +3033,11 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     }
     // (item ㉑ exploration: the unexplored marker, shown through the fog — it is posted — with its holder's count)
     const xm = m.exploration;
+    markerHex = null;
     if (xm?.marker) {
       const h = tileHex(xm.marker.p, xm.marker.q, xm.marker.tile), w = project(h.q, h.r), sc = map.project(w.x, w.y);
-      if (sc && Number.isFinite(sc.x) && sc.x >= 0 && sc.y >= 132 && sc.x <= innerWidth && sc.y <= innerHeight) out.push(`<div class="demo-castle demo-marker" data-marker="${xm.holder ?? ''}" title="${esc(T().markerLabel)}" style="left:${Math.round(sc.x)}px;top:${Math.round(sc.y)}px">${markerSvg(xm.holder, xm.held, xm.hold)}<span>${esc(xm.holder === null ? '?' : `${xm.held}/${xm.hold}`)}</span></div>`);
+      if (sc && Number.isFinite(sc.x) && sc.x >= 0 && sc.y >= 132 && sc.x <= innerWidth && sc.y <= innerHeight) markerHex = h;
+      if (markerHex) out.push(`<div class="demo-castle demo-marker" data-marker="${xm.holder ?? ''}" title="${esc(T().markerLabel)}" style="left:${Math.round(sc.x)}px;top:${Math.round(sc.y)}px">${markerSvg(xm.holder, xm.held, xm.hold)}<span>${esc(xm.holder === null ? '?' : `${xm.held}/${xm.hold}`)}</span></div>`);
     }
     // (compared with what was written: the browser writes the flag's <rect/> back as <rect></rect>, so innerHTML never
     //  matched and the flags were made anew every frame — demo-overlay-perf)
