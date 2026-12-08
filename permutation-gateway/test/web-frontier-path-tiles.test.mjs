@@ -28,9 +28,9 @@ test('every art id has its sprite at @0.5x, @1x and @2x (one tile cell each: 44x
     assert.equal(b.subarray(0, 4).toString(), 'RIFF'); assert.equal(b.subarray(8, 12).toString(), 'WEBP');
     bytes += statSync(f).size;
   }
-  // (+ 19: tile-paths' variations v_*, web-frontier-tile-paths.test.mjs)
-  assert.equal(Object.keys(PATH_ART).length, 6 * 11 + 3 + 19, 'library, 5 work stages, route, marker, survey, council, aid a nation + marker_open, council_open, peace + 19 variations');
-  assert.ok(bytes < 1_800_000, `the family stays small (${bytes} bytes)`);
+  // (+ 39: tile-paths' variations v_* — 19 at 18:30, 20 more in the 20:15 expansion; web-frontier-tile-paths.test.mjs)
+  assert.equal(Object.keys(PATH_ART).length, 6 * 11 + 3 + 39, 'library, 5 work stages, route, marker, survey, council, aid a nation + marker_open, council_open, peace + 39 variations');
+  assert.ok(bytes < 2_100_000, `the family stays small (${bytes} bytes)`);
 });
 
 test('the great work\'s stage follows its share: staked out, three rising stages, complete only when done', () => {

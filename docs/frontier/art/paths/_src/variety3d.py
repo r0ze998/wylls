@@ -430,19 +430,276 @@ def war_scorch(K, rng):
     for k in range(5):
         ball(K, "masonry", rng.uniform(-0.4, 0.4), rng.uniform(-0.35, 0.35), Z0 + 0.02, 0.04, WSTONE_D, rng, jit=0.3)
 
+# ------------------------------------------------------------------ expansion 2026-12-08 20:15 (r0ze 19:59 「増やしていこう」):
+# three or more looks more per path (≥ 6 kinds each), same pipeline, same colour families
+NATION_FILL = [hx(c) for c in P.FILL]
+NATION_DARK = [hx(c) for c in P.DARK]
+
+def sci_academy(K, rng):
+    """An academy: a long white hall with a blue roof and a bell-cupola, a lecture yard with a blackboard and benches."""
+    cube(K, "masonry", 0, 0.12, Z0, 0.62, 0.26, 0.2, MARBLE)
+    mb = K.mb("paint")
+    # pitched roof: two sloped slabs
+    for sy in (-1, 1):
+        mbox(K, "paint", Matrix.Translation((0, 0.12 + sy * 0.07, Z0 + 0.25)) @ Matrix.Rotation(sy * 0.6, 4, "X") @ Matrix.Diagonal((0.66, 0.18, 0.025, 1)), SCI_BLUE)
+    cyl(K, "masonry", 0, 0.12, Z0 + 0.3, 0.05, 0.12, MARBLE, seg=8)
+    pyr(K, "paint", 0, 0.12, Z0 + 0.42, 0.07, 0.1, SCI_BLUE_D, seg=8, rot=math.pi / 8)
+    ball(K, "metal", 0, 0.12, Z0 + 0.36, 0.025, BRASS, rng, jit=0.0)
+    for k in range(5):
+        cube(K, "lamp", -0.24 + 0.12 * k, -0.012, Z0 + 0.08, 0.05, 0.01, 0.07, hx("#9ff6ff"))
+    # yard: blackboard, benches, a globe on a stand
+    cube(K, "wood", -0.2, -0.25, Z0, 0.2, 0.03, 0.16, WOOD_D)
+    cube(K, "paint", -0.2, -0.267, Z0 + 0.04, 0.17, 0.005, 0.1, hx("#203a2c"))
+    for k in range(3):
+        cube(K, "wood", 0.05 + 0.1 * k, -0.28, Z0, 0.08, 0.03, 0.03, WOOD)
+    cyl(K, "metal", 0.3, -0.12, Z0, 0.01, 0.12, BRASS, seg=6)
+    ball(K, "paint", 0.3, -0.12, Z0 + 0.16, 0.05, SCI_BLUE, rng, jit=0.0, sub=3)
+    tufts(K, rng, 4, 0.5)
+
+def sci_telescope(K, rng):
+    """The great telescope: a huge brass tube on a tall stone mount, pointed at the sky, with a spiral stair."""
+    z = plinth(K, 0.4, 0.04, MARBLE, MARBLE_D, seg=8, rot=math.pi / 8)
+    cube(K, "masonry", 0, 0.05, z, 0.22, 0.22, 0.26, MARBLE)
+    cyl(K, "metal", 0, 0.05, z + 0.26, 0.09, 0.05, BRASS, seg=12)
+    tube = Matrix.Translation((0.14, 0.0, z + 0.44)) @ Matrix.Rotation(0.95, 4, "Y")
+    mb = K.mb("metal"); before = set(mb.bm.faces)
+    bmesh.ops.create_cone(mb.bm, cap_ends=True, segments=14, radius1=0.075, radius2=0.055, depth=0.7, matrix=tube)
+    P.paint(mb, mb.new_faces_since(before), BRASS)
+    for d in (-0.25, 0.0, 0.25):
+        mb = K.mb("paint"); before = set(mb.bm.faces)
+        bmesh.ops.create_cone(mb.bm, cap_ends=True, segments=14, radius1=0.082, radius2=0.082, depth=0.03, matrix=tube @ Matrix.Translation((0, 0, d)))
+        P.paint(mb, mb.new_faces_since(before), SCI_BLUE)
+    ball(K, "lamp", 0.42, 0.0, z + 0.63, 0.045, SCI_CYAN, rng, jit=0.0)
+    for k in range(8):
+        a = k * math.tau / 8
+        cube(K, "masonry", 0.2 * math.cos(a), 0.05 + 0.2 * math.sin(a), z + 0.03 * k, 0.07, 0.05, 0.02, MARBLE_D, rot=a)
+    tufts(K, rng, 4, 0.5)
+
+def sci_orrery(K, rng):
+    """A giant armillary sphere: brass rings round a glowing core on a blue-and-white pedestal."""
+    z = plinth(K, 0.36, 0.04, MARBLE, MARBLE_D, seg=6)
+    cyl(K, "masonry", 0, 0, z, 0.08, 0.2, MARBLE, seg=10, r2=0.05)
+    c = Vector((0, 0, z + 0.45))
+    ball(K, "lamp", c.x, c.y, c.z, 0.08, SCI_CYAN, rng, jit=0.0, sub=3)
+    for (rx, ry, col) in ((0, 0, BRASS), (math.pi / 2, 0, BRASS), (math.pi / 2, math.pi / 3, SCI_BLUE), (0.5, 1.2, BRASS)):
+        mb = K.mb("metal"); before = set(mb.bm.faces)
+        bmesh.ops.create_cone(mb.bm, cap_ends=False, segments=28, radius1=0.26, radius2=0.26, depth=0.025,
+                              matrix=Matrix.Translation(c) @ Matrix.Rotation(ry, 4, "Z") @ Matrix.Rotation(rx, 4, "X"))
+        P.paint(mb, mb.new_faces_since(before), col)
+    for (x, y) in ring_of(4, 0.3, math.pi / 4):
+        ball(K, "paint", x, y, Z0 + 0.06, 0.035, SCI_BLUE, rng, jit=0.0)
+    tufts(K, rng, 4, 0.5)
+
+def eco_harbour(K, rng):
+    """A harbour: a timber pier over a patch of blue water, a moored boat with a red sail, a crane and cargo crates."""
+    cyl(K, "paint", 0.05, -0.12, Z0, 0.42, 0.006, hx("#3f86b8"), seg=18)
+    for k in range(6):
+        cube(K, "wood", -0.25 + 0.1 * k, -0.02, Z0 + 0.02, 0.09, 0.5, 0.02, C.mul(WOOD, 0.9 + 0.2 * rng.random()))
+    for (x, y) in ((-0.28, -0.25), (0.28, -0.25), (-0.28, 0.2), (0.28, 0.2)):
+        cyl(K, "wood", x, y, Z0, 0.02, 0.06, WOOD_D, seg=6)
+    # the boat
+    cube(K, "wood", 0.18, -0.36, Z0 + 0.01, 0.34, 0.12, 0.06, WOOD_D, rot=0.15)
+    cyl(K, "wood", 0.18, -0.36, Z0 + 0.07, 0.008, 0.36, WOOD_D, seg=6)
+    mbox(K, "fabric", Matrix.Translation((0.2, -0.36, Z0 + 0.28)) @ Matrix.Rotation(0.15, 4, "Z") @ Matrix.Diagonal((0.2, 0.01, 0.26, 1)), AWN_R)
+    # crane and crates on the pier
+    cyl(K, "wood", -0.2, 0.14, Z0 + 0.04, 0.015, 0.42, WOOD_D, seg=6)
+    cube(K, "wood", -0.08, 0.14, Z0 + 0.44, 0.28, 0.02, 0.02, WOOD)
+    cyl(K, "metal", 0.04, 0.14, Z0 + 0.26, 0.003, 0.18, hx("#3b3329"), seg=4)
+    cube(K, "wood", 0.04, 0.14, Z0 + 0.2, 0.06, 0.06, 0.06, WOOD)
+    for k in range(4):
+        cube(K, "wood", -0.05 + 0.08 * (k % 2), 0.0 + 0.08 * (k // 2), Z0 + 0.04, 0.07, 0.07, 0.07, [WOOD, GOLD_D][k % 2])
+    flag(K, 0.3, 0.2, 0.3, GOLD, w=0.1, fh=0.06, z=Z0 + 0.04, dark=AWN_R)
+
+def eco_bank(K, rng):
+    """A bank: a heavy gold-domed treasury on steps, columns, gold coin stacks out front, strong-box carts."""
+    z = Z0
+    for k, w in enumerate((0.62, 0.56, 0.5)):
+        cube(K, "masonry", 0, 0.05, z, w, w * 0.8, 0.03, hx("#e8dcc0") if k % 2 else hx("#d6c7a4"))
+        z += 0.03
+    cube(K, "masonry", 0, 0.08, z, 0.42, 0.3, 0.22, hx("#efe5cc"))
+    for k in range(5):
+        cyl(K, "masonry", -0.18 + 0.09 * k, -0.1, z, 0.022, 0.22, hx("#f5efe0"), seg=8)
+    cube(K, "masonry", 0, 0.04, z + 0.22, 0.48, 0.36, 0.035, hx("#d6c7a4"))
+    ball(K, "metal", 0, 0.08, z + 0.255, 0.17, GOLD, rng, jit=0.0, sz=0.9, sub=3)
+    cyl(K, "metal", 0, 0.08, z + 0.4, 0.015, 0.06, GOLD, seg=6)
+    cube(K, "paint", 0, -0.12, z, 0.08, 0.01, 0.13, hx("#5a3b14"))
+    for (x, y, n) in ((-0.3, -0.28, 4), (-0.22, -0.32, 3), (0.28, -0.3, 5)):
+        for k in range(n):
+            cyl(K, "metal", x, y, Z0 + 0.015 * k, 0.035, 0.014, GOLD, seg=12)
+    tufts(K, rng, 3, 0.52)
+
+def eco_guild(K, rng):
+    """A guild hall: a tall half-timbered hall with a red tiled roof, a gold guild sign, hanging banners, barrels."""
+    cube(K, "masonry", 0, 0.08, Z0, 0.4, 0.3, 0.12, hx("#cbb894"))
+    cube(K, "paint", 0, 0.08, Z0 + 0.12, 0.42, 0.32, 0.16, hx("#f3e8cf"))
+    for k in range(5):
+        cube(K, "wood", -0.18 + 0.09 * k, -0.075, Z0 + 0.12, 0.018, 0.01, 0.16, WOOD_D)
+    cube(K, "wood", 0, -0.075, Z0 + 0.2, 0.42, 0.01, 0.018, WOOD_D)
+    for sy in (-1, 1):
+        mbox(K, "paint", Matrix.Translation((0, 0.08 + sy * 0.09, Z0 + 0.36)) @ Matrix.Rotation(sy * 0.75, 4, "X") @ Matrix.Diagonal((0.46, 0.26, 0.025, 1)), AWN_R)
+    cube(K, "masonry", 0.14, 0.14, Z0 + 0.3, 0.06, 0.06, 0.22, hx("#9a8c74"))
+    cyl(K, "wood", -0.28, -0.12, Z0, 0.01, 0.32, WOOD_D, seg=6)
+    cube(K, "wood", -0.22, -0.12, Z0 + 0.3, 0.14, 0.012, 0.012, WOOD_D)
+    mbox(K, "metal", Matrix.Translation((-0.17, -0.13, Z0 + 0.24)) @ Matrix.Rotation(math.pi / 2, 4, "X") @ Matrix.Diagonal((0.09, 0.09, 0.02, 1)), GOLD)
+    for sx in (-1, 1):
+        cube(K, "fabric", sx * 0.12, -0.085, Z0 + 0.04, 0.06, 0.008, 0.16, GOLD if sx < 0 else AWN_R)
+    for (x, y) in ((0.3, -0.18), (0.3, -0.28), (0.22, -0.26)):
+        cyl(K, "wood", x, y, Z0, 0.04, 0.08, WOOD, seg=10)
+    tufts(K, rng, 3, 0.5)
+
+def exp_camp(K, rng):
+    """An explorer camp: big teal tents, a map table with an unrolled map, crates, a fire and a tall pennant."""
+    for (x, y, r, col) in ((-0.22, 0.12, 0.15, TEAL), (0.12, 0.2, 0.13, hx("#d8c49a")), (-0.3, -0.15, 0.11, TEAL_D)):
+        pyr(K, "fabric", x, y, Z0, r, r * 1.3, col)
+        cube(K, "fabric", x, y - r * 0.7, Z0, r * 0.35, 0.01, r * 0.6, hx("#2a2a24"))
+    cube(K, "wood", 0.15, -0.12, Z0, 0.22, 0.14, 0.08, WOOD)
+    cube(K, "fabric", 0.15, -0.12, Z0 + 0.08, 0.2, 0.12, 0.006, hx("#efe2bc"))
+    cube(K, "paint", 0.12, -0.13, Z0 + 0.086, 0.06, 0.05, 0.003, hx("#3f86b8"))
+    cube(K, "paint", 0.19, -0.1, Z0 + 0.086, 0.05, 0.04, 0.003, MOSS)
+    for k in range(3):
+        cube(K, "wood", 0.34, 0.02 + 0.08 * k, Z0, 0.07, 0.07, 0.07, C.mul(WOOD, 0.9 + 0.2 * rng.random()))
+    cyl(K, "wood", -0.05, -0.3, Z0, 0.04, 0.015, WOOD_D, seg=6)
+    ball(K, "lamp", -0.05, -0.3, Z0 + 0.03, 0.03, hx("#ff9a3a"), rng, sz=1.5)
+    flag(K, 0.0, 0.02, 0.48, TEAL, w=0.16, fh=0.1, dark=TEAL_D)
+
+def exp_mapstone(K, rng):
+    """A map stone: a huge standing slab carved with a glowing teal map, ringed by smaller stones and moss."""
+    mbox(K, "masonry", Matrix.Translation((0, 0.05, Z0 + 0.28)) @ Matrix.Rotation(0.06, 4, "Y") @ Matrix.Diagonal((0.34, 0.1, 0.56, 1)), hx("#8f8a7a"))
+    for (x, z, w, h) in ((-0.07, 0.38, 0.12, 0.012), (0.03, 0.3, 0.012, 0.18), (0.06, 0.2, 0.1, 0.012), (-0.08, 0.18, 0.012, 0.14), (0.0, 0.45, 0.08, 0.012)):
+        cube(K, "lamp", x, -0.004, Z0 + z, w, 0.01, h, hx("#5ff0c8"))
+    ball(K, "lamp", 0.03, -0.005, Z0 + 0.3, 0.02, hx("#b6fff0"), rng, jit=0.0)
+    for (x, y) in ring_of(7, 0.36, 0.3):
+        mbox(K, "masonry", Matrix.Translation((x, y, Z0 + 0.06)) @ Matrix.Rotation(rng.uniform(-0.2, 0.2), 4, "Y") @ Matrix.Diagonal((0.07, 0.05, 0.12, 1)), C.mul(RUIN, 0.85 + 0.2 * rng.random()))
+    for k in range(10):
+        a, d = rng.random() * math.tau, 0.15 + 0.3 * rng.random()
+        ball(K, "foliage", d * math.cos(a), d * math.sin(a), Z0 + 0.01, 0.035, C.mul(MOSS, 0.8 + 0.4 * rng.random()), rng, sz=0.7)
+
+def exp_beacon(K, rng):
+    """A beacon tower: a tall round stone tower on a crag with a big green signal fire in an iron basket, a teal flag."""
+    mb = K.mb("grock")
+    P.paint(mb, C.blob(mb, 0, 0.04, Z0 + 0.03, 0.3, rng, sub=2, sz=0.5, jit=0.3), hx("#7a7468"))
+    cyl(K, "masonry", 0, 0.04, Z0 + 0.08, 0.13, 0.5, hx("#a9a08c"), seg=12, r2=0.1)
+    for k in range(3):
+        cyl(K, "masonry", 0, 0.04, Z0 + 0.2 + 0.14 * k, 0.135 - 0.01 * k, 0.015, hx("#7d7464"), seg=12)
+    cyl(K, "masonry", 0, 0.04, Z0 + 0.58, 0.13, 0.04, hx("#8f8674"), seg=12)
+    for (x, y) in ring_of(8, 0.12, math.pi / 8):
+        cube(K, "masonry", x, 0.04 + y, Z0 + 0.62, 0.04, 0.04, 0.04, hx("#7d7464"))
+    cyl(K, "metal", 0, 0.04, Z0 + 0.62, 0.06, 0.06, hx("#2f2f2f"), seg=10, r2=0.08)
+    ball(K, "paint", 0, 0.04, Z0 + 0.72, 0.08, hx("#2fd47a"), rng, sz=1.5, jit=0.3)
+    ball(K, "lamp", 0, 0.0, Z0 + 0.7, 0.035, hx("#9dffc4"), rng, jit=0.0)
+    cube(K, "lamp", 0, 0.04 - 0.13, Z0 + 0.3, 0.04, 0.01, 0.06, hx("#ffd27a"))
+    flag(K, 0.22, -0.1, 0.3, TEAL, w=0.12, fh=0.07, z=Z0 + 0.03, dark=TEAL_D)
+
+def dip_treaty(K, rng):
+    """A treaty stone: a tall white stele with a gold seal and violet ribbons, on a round dais with laurel."""
+    cyl(K, "masonry", 0, 0, Z0, 0.34, 0.04, hx("#e3dfd2"), seg=20)
+    cyl(K, "masonry", 0, 0, Z0 + 0.04, 0.28, 0.03, WHITE, seg=20)
+    cube(K, "masonry", 0, 0.03, Z0 + 0.07, 0.26, 0.1, 0.46, WHITE)
+    pyr(K, "masonry", 0, 0.03, Z0 + 0.53, 0.17, 0.08, hx("#ebe6d8"), seg=4, rot=math.pi / 4)
+    mbox(K, "metal", Matrix.Translation((0, -0.025, Z0 + 0.36)) @ Matrix.Rotation(math.pi / 2, 4, "X") @ Matrix.Diagonal((0.12, 0.12, 0.02, 1)), GOLD)
+    for k in range(4):
+        cube(K, "paint", 0, -0.022, Z0 + 0.14 + 0.04 * k, 0.18, 0.004, 0.012, hx("#8a8270"))
+    for sx in (-1, 1):
+        cube(K, "fabric", sx * 0.06, -0.03, Z0 + 0.22, 0.03, 0.008, 0.16, VIOLET)
+    mb = K.mb("foliage")
+    for i in range(22):
+        a = i * math.tau / 22
+        P.paint(mb, C.blob(mb, 0.3 * math.cos(a), 0.3 * math.sin(a), Z0 + 0.06, 0.03, rng, sub=1, jit=0.2), LAUREL)
+
+def dip_festival(K, rng):
+    """Festival grounds: a tall maypole with violet/gold/white streamers, bunting, two striped pavilions, lanterns."""
+    cyl(K, "wood", 0, 0.02, Z0, 0.018, 0.62, WOOD, seg=8)
+    ball(K, "metal", 0, 0.02, Z0 + 0.63, 0.03, GOLD, rng, jit=0.0)
+    cols = [VIOLET, GOLD, WHITE, VIOLET_D, GOLD, WHITE]
+    for k in range(6):
+        a = k * math.tau / 6
+        x, y = 0.32 * math.cos(a), 0.02 + 0.28 * math.sin(a)
+        L = math.sqrt(x * x + (y - 0.02) ** 2 + 0.55 ** 2)
+        M = Matrix.Translation(((x) / 2, (y + 0.02) / 2, Z0 + 0.6 - 0.27)) @ Matrix.Rotation(-math.atan2(y - 0.02, x) + math.pi / 2, 4, "Z") @ Matrix.Rotation(math.atan2(math.hypot(x, y - 0.02), 0.55), 4, "X")
+        mbox(K, "fabric", M @ Matrix.Diagonal((0.06, 0.008, L, 1)), cols[k])
+        cyl(K, "wood", x, y, Z0, 0.008, 0.05, WOOD_D, seg=5)
+    for (x, y, c1, c2) in ((-0.3, -0.2, VIOLET, WHITE), (0.3, -0.18, GOLD, WHITE)):
+        cyl(K, "fabric", x, y, Z0, 0.1, 0.1, c1, seg=8)
+        pyr(K, "fabric", x, y, Z0 + 0.1, 0.12, 0.1, c2, seg=8, rot=0.0)
+        ball(K, "lamp", x, y - 0.1, Z0 + 0.12, 0.02, hx("#ffd27a"), rng, jit=0.0)
+    tufts(K, rng, 5, 0.5, col=LAUREL)
+
+def dip_flags(K, f, rng):
+    """Partner embassy flags: an avenue of six tall banners in the partner nation's colours, a white plinth with gold."""
+    cube(K, "masonry", 0, 0, Z0, 0.5, 0.14, 0.02, hx("#d9d3c2"))
+    for k in range(3):
+        for sx in (-1, 1):
+            x, y = sx * 0.2, -0.24 + 0.24 * k
+            cube(K, "masonry", x, y, Z0, 0.06, 0.06, 0.04, WHITE)
+            flag(K, x, y, 0.42, NATION_FILL[f], w=0.13, fh=0.11, side=sx, z=Z0 + 0.04, dark=NATION_DARK[f])
+    cube(K, "masonry", 0, 0.05, Z0, 0.12, 0.12, 0.1, WHITE)
+    ball(K, "metal", 0, 0.05, Z0 + 0.14, 0.045, GOLD, rng, jit=0.0)
+
+def war_banners(K, rng):
+    """A war-banner field: a forest of tall crimson-and-black battle standards planted in the ground, spears, a drum."""
+    for k in range(9):
+        x, y = -0.32 + 0.16 * (k % 5) + (0.08 if k >= 5 else 0), (-0.18 if k < 5 else 0.12) + rng.uniform(-0.03, 0.03)
+        h = 0.36 + 0.12 * rng.random()
+        flag(K, x, y, h, CRIMSON if k % 3 else CHAR, w=0.12, fh=0.12, side=1 if k % 2 else -1, dark=CHAR if k % 3 else CRIMSON)
+    for k in range(6):
+        x, y = rng.uniform(-0.35, 0.35), rng.uniform(0.18, 0.3)
+        mbox(K, "wood", Matrix.Translation((x, y, Z0 + 0.15)) @ Matrix.Rotation(rng.uniform(-0.2, 0.2), 4, "Y") @ Matrix.Diagonal((0.01, 0.01, 0.3, 1)), WOOD_D)
+    cyl(K, "wood", 0.3, -0.3, Z0, 0.06, 0.08, CRIMSON_D, seg=12)
+    cyl(K, "fabric", 0.3, -0.3, Z0 + 0.08, 0.062, 0.006, CANVAS, seg=12)
+
+def war_ruined(K, rng):
+    """Ruined walls: a broken curtain wall and a shattered tower, blackened stones and rubble, a torn banner."""
+    for (x, y, L, h, a) in ((-0.2, 0.1, 0.3, 0.26, 0.2), (0.12, 0.18, 0.2, 0.14, -0.3), (0.22, -0.12, 0.18, 0.2, 1.3)):
+        cube(K, "masonry", x, y, Z0, L, 0.08, h, WSTONE, rot=a)
+        for k in range(3):
+            cube(K, "masonry", x + (k - 1) * L * 0.3 * math.cos(a), y + (k - 1) * L * 0.3 * math.sin(a), Z0 + h, 0.05, 0.085, 0.03 + 0.04 * rng.random(), WSTONE_D, rot=a)
+    cyl(K, "masonry", -0.3, -0.15, Z0, 0.1, 0.34, C.mul(WSTONE, 0.95), seg=10)
+    mbox(K, "masonry", Matrix.Translation((-0.3, -0.15, Z0 + 0.36)) @ Matrix.Rotation(0.5, 4, "Y") @ Matrix.Diagonal((0.18, 0.18, 0.06, 1)), CHAR)
+    for k in range(14):
+        a, d = rng.random() * math.tau, 0.1 + 0.32 * rng.random()
+        ball(K, "masonry", d * math.cos(a), d * math.sin(a), Z0 + 0.02, 0.03 + 0.02 * rng.random(), C.mul(WSTONE_D if k % 3 else CHAR, 0.9 + 0.2 * rng.random()), rng, jit=0.3)
+    cyl(K, "wood", 0.0, -0.05, Z0, 0.008, 0.3, WOOD_D, seg=6)
+    mbox(K, "fabric", Matrix.Translation((0.06, -0.06, Z0 + 0.24)) @ Matrix.Rotation(0.3, 4, "Y") @ Matrix.Diagonal((0.11, 0.008, 0.08, 1)), CRIMSON)
+
+def war_victory(K, rng):
+    """A victory monument: a tall dark column on a stepped base topped by a gold winged crown, crimson banners round it."""
+    z = Z0
+    for k, s in enumerate((0.4, 0.32, 0.24)):
+        cube(K, "masonry", 0, 0, z, s, s, 0.045, WSTONE if k % 2 == 0 else WSTONE_D)
+        z += 0.045
+    cyl(K, "masonry", 0, 0, z, 0.07, 0.48, hx("#5a524c"), seg=12, r2=0.06)
+    for k in range(4):
+        cyl(K, "metal", 0, 0, z + 0.1 + 0.11 * k, 0.074 - 0.003 * k, 0.012, GOLD, seg=12)
+    ball(K, "metal", 0, 0, z + 0.53, 0.06, GOLD, rng, jit=0.0)
+    for sx in (-1, 1):
+        mbox(K, "metal", Matrix.Translation((sx * 0.08, 0, z + 0.56)) @ Matrix.Rotation(sx * 0.6, 4, "Y") @ Matrix.Diagonal((0.12, 0.02, 0.05, 1)), GOLD)
+    for (x, y) in ring_of(4, 0.3, math.pi / 4):
+        flag(K, x, y, 0.34, CRIMSON, w=0.1, fh=0.08, side=1 if x > 0 else -1, dark=GOLD)
+
 JOBS = [
     ("v_sci_observatory", sci_observatory), ("v_sci_lab", sci_lab), ("v_sci_crystal", sci_crystal),
     ("v_eco_farm", eco_farm), ("v_eco_market", eco_market), ("v_eco_mine", eco_mine), ("v_eco_caravanserai", eco_caravanserai),
     ("v_exp_outpost", exp_outpost), ("v_exp_ruins", exp_ruins), ("v_exp_lighthouse", exp_lighthouse), ("v_exp_landmark", exp_landmark),
     ("v_dip_embassy", dip_embassy), ("v_dip_council", dip_council), ("v_dip_monument", dip_monument), ("v_dip_gate", dip_gate),
     ("v_war_tower", war_tower), ("v_war_siege", war_siege), ("v_war_fort", war_fort), ("v_war_scorch", war_scorch),
+    # (expansion 20:15)
+    ("v_sci_academy", sci_academy), ("v_sci_telescope", sci_telescope), ("v_sci_orrery", sci_orrery),
+    ("v_eco_harbour", eco_harbour), ("v_eco_bank", eco_bank), ("v_eco_guild", eco_guild),
+    ("v_exp_camp", exp_camp), ("v_exp_mapstone", exp_mapstone), ("v_exp_beacon", exp_beacon),
+    ("v_dip_treaty", dip_treaty), ("v_dip_festival", dip_festival),
+    *[(f"v_dip_flags_{f}", lambda K, r, f=f: dip_flags(K, f, r)) for f in range(6)],
+    ("v_war_banners", war_banners), ("v_war_ruined", war_ruined), ("v_war_victory", war_victory),
 ]
 # each sprite drawn at this scale about the hex's centre: big enough to fill ~1/2–2/3 of the hex at the map's normal zoom
 # (r0ze 18:30); VARIETY_SCALE multiplies them all (a quick try at another size)
 SCALES = {"v_dip_council": 1.25, "v_dip_embassy": 1.45, "v_dip_gate": 1.45, "v_dip_monument": 1.6, "v_eco_caravanserai": 1.35,
           "v_eco_farm": 1.4, "v_eco_market": 1.55, "v_eco_mine": 1.45, "v_exp_landmark": 1.75, "v_exp_lighthouse": 1.55,
           "v_exp_outpost": 1.35, "v_exp_ruins": 1.5, "v_sci_crystal": 1.4, "v_sci_lab": 1.45, "v_sci_observatory": 1.35,
-          "v_war_fort": 1.4, "v_war_scorch": 1.3, "v_war_siege": 1.5, "v_war_tower": 1.5}
+          "v_war_fort": 1.4, "v_war_scorch": 1.3, "v_war_siege": 1.5, "v_war_tower": 1.5,
+          "v_sci_academy": 1.4, "v_sci_telescope": 1.4, "v_sci_orrery": 1.45, "v_eco_harbour": 1.35, "v_eco_bank": 1.45,
+          "v_eco_guild": 1.5, "v_exp_camp": 1.4, "v_exp_mapstone": 1.5, "v_exp_beacon": 1.45, "v_dip_treaty": 1.5,
+          "v_dip_festival": 1.4, "v_war_banners": 1.4, "v_war_ruined": 1.4, "v_war_victory": 1.5,
+          **{f"v_dip_flags_{f}": 1.4 for f in range(6)}}
 SCALE = float(os.environ.get("VARIETY_SCALE", "1.0"))
 
 def main():

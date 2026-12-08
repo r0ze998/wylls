@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { PATH_ART } from '../../permutation-server/web/frontier/map/pathtiles.mjs';
 import { pathTilesFromGoal } from '../../permutation-server/web/frontier/map/pathtiles-goal.mjs';
-import { VARIETY_LOOKS, pathVarietyFromGoal, tileHash, varietyCount, varietyStages } from '../../permutation-server/web/frontier/map/pathtiles-variety.mjs';
+import { VARIETY_FX, VARIETY_LOOKS, VARIETY_STAGES, pathVarietyFromGoal, tileHash, varietyFxAnchors, varietyPlan, varietyStages } from '../../permutation-server/web/frontier/map/pathtiles-variety.mjs';
 import { tileHex, hexDistance } from '../../permutation-server/web/frontier/fgeo.mjs';
 
 const art = new URL('../../permutation-server/web/frontier/art/paths/', import.meta.url);
@@ -30,7 +30,7 @@ const blank = () => ({ turn: 100, castles: castles.map(c => ({ ...c })), progres
 const near = (a, b, d) => { const x = tileHex(a.p, a.q, a.tile), y = tileHex(b.p, b.q, b.tile); return hexDistance(x.q, x.r, y.q, y.r) <= d; };
 
 test('every variation id has its sprite at @0.5x, @1x and @2x, all big, in one of the five paths', () => {
-  assert.equal(V_IDS.length, 19);
+  assert.equal(V_IDS.length, 39, '19 (18:30) + 20 (expansion 20:15: 14 looks + the partner flags in six nation colours)');
   let bytes = 0;
   for (const id of V_IDS) {
     assert.equal(PATH_ART[id].big, true, id);
@@ -43,19 +43,19 @@ test('every variation id has its sprite at @0.5x, @1x and @2x, all big, in one o
       bytes += statSync(f).size;
     }
   }
-  assert.ok(bytes < 400_000, `the variations stay small (${bytes} bytes)`);
+  assert.ok(bytes < 800_000, `the variations stay small (${bytes} bytes)`);
   assert.ok(existsSync(new URL('../../docs/frontier/art/paths/_src/variety3d.py', import.meta.url)), 'the Blender source is in the repo');
 });
 
-test('each path has at least three looks, every one a v_ sprite of that path', () => {
+test('each path has at least six kinds (r0ze 19:59 expansion), every one a v_ sprite of that path; all v_ ids are reached', () => {
   const pathOf = { science: 'science', economy: 'economy', exploration: 'exploration', diplomacy: 'diplomacy', conquest: 'conquest' };
   for (const [path, looks] of Object.entries(VARIETY_LOOKS)) {
-    assert.ok(looks.length >= 3, `${path}: ${looks.length}`);
+    assert.ok(looks.length + (path === 'diplomacy' ? 2 : 0) >= 6, `${path}: ${looks.length}`);   // (diplomacy + gate + partner flags)
     for (const id of looks) assert.equal(PATH_ART[id]?.path, pathOf[path], id);
   }
   // every v_ id is used by some path's looks (the gate is diplomacy's truce mark: VARIETY_LOOKS lists only staged looks)
   const used = new Set(Object.values(VARIETY_LOOKS).flat());
-  for (const id of V_IDS) assert.ok(used.has(id) || id === 'v_dip_gate', id);
+  for (const id of V_IDS) assert.ok(used.has(id) || id === 'v_dip_gate' || /^v_dip_flags_[0-5]$/.test(id), id);
 });
 
 test("tile-art's shared tileHash contract (inbox 2026-12-08-1850): same formula, 32-bit, stateless; this module's salts are 300..399", () => {
@@ -65,7 +65,7 @@ test("tile-art's shared tileHash contract (inbox 2026-12-08-1850): same formula,
   const body = src('../../permutation-server/web/frontier/map/pathtiles-variety.mjs');
   const salts = body.match(/const SALT = Object\.freeze\(\{([^}]*)\}\)/)[1];
   const nums = [...salts.matchAll(/: (\d+)/g)].map(m => Number(m[1]));
-  assert.equal(nums.length, 7);
+  assert.equal(nums.length, 8);
   for (const n of nums) assert.ok(n >= 300 && n <= 399, String(n));
   assert.match(body, /const LOOK_SALT = 320;/);
   assert.doesNotMatch(body, /Math\.random/);
@@ -80,12 +80,17 @@ test('the stage of each path comes from the record: techs known, the work\'s sta
   g.diplomacy.earned[0] = 5; g.diplomacy.sessions = [{ chosen: 0 }]; g.diplomacy.streak = { nation: 0, count: 2 }; g.diplomacy.aidGiven[1] = 10; g.diplomacy.truces = [{ by: 2, a: 3, b: 4 }];
   g.castles[1].holder = 3; g.castles[5].holder = 3;
   const s = varietyStages(g);
-  assert.deepEqual(s.science, [1, 2, 3, 3, 0, 0], 'capped at the three science looks');
+  assert.deepEqual(s.science, [1, 2, 3, 3, 0, 0], 'capped at the three science stages (need 3)');
   assert.deepEqual(s.economy, [1, 3, 4, 0, 0, 0]);
   assert.equal(s.exploration, 3, '40 of 60 held: two thirds');
   assert.deepEqual(s.diplomacy, [3, 1, 1, 0, 0, 0]);
   assert.deepEqual(s.captor, [0, 0, 0, 2, 0, 0]);
-  assert.deepEqual([0, 1, 2, 3, 4, 5, 9].map(varietyCount), [0, 1, 3, 4, 6, 6, 6]);
+  // (expansion: ⌈s·L/M⌉ looks unlocked, ⌈s·6/M⌉ tiles; the last stage shows six kinds)
+  assert.deepEqual([0, 1, 2, 3].map(x => varietyPlan(x, 3, 6)), [{ unlocked: 0, count: 0 }, { unlocked: 2, count: 2 }, { unlocked: 4, count: 4 }, { unlocked: 6, count: 6 }]);
+  assert.deepEqual([1, 2, 3, 4].map(x => varietyPlan(x, 4, 7).unlocked), [2, 4, 6, 7]);
+  assert.deepEqual([1, 2, 3, 4].map(x => varietyPlan(x, 4, 7).count), [2, 3, 5, 6]);
+  assert.equal(varietyPlan(9, 4, 4, 4).count, 4, 'a cap holds');
+  assert.deepEqual(VARIETY_STAGES, { science: 3, economy: 4, exploration: 4, diplomacy: 3 });
 });
 
 test('a fresh world has no variation; each stage adds props and a new kind, the newest look shown, round the right anchor', () => {
@@ -96,27 +101,36 @@ test('a fresh world has no variation; each stage adds props and a new kind, the 
     const g = blank(); g.science.known[2] = k;
     const v = pathVarietyFromGoal(g);
     assert.ok(v.length > prev, `science ${k}: ${v.length} > ${prev}`); prev = v.length;
-    assert.ok(v.some(e => e.id === VARIETY_LOOKS.science[k - 1]), `the newest look at stage ${k}`);
-    assert.equal(new Set(v.map(e => e.id)).size, k, `stage ${k} shows ${k} kinds`);
+    assert.ok(v.some(e => e.id === VARIETY_LOOKS.science[2 * k - 1]), `the newest look at stage ${k}`);
+    assert.equal(new Set(v.map(e => e.id)).size, 2 * k, `stage ${k} shows ${2 * k} kinds`);
     for (const e of v) assert.ok(near(e, castles[2], 2), 'round the nation\'s castle (ring 1–2)');
   }
   const g = blank(); g.economy.sites[4].share = 0.9;
   const v = pathVarietyFromGoal(g);
-  assert.deepEqual([...new Set(v.map(e => e.id))].sort(), ['v_eco_farm', 'v_eco_market', 'v_eco_mine']);
+  assert.deepEqual([...new Set(v.map(e => e.id))].sort(), ['v_eco_bank', 'v_eco_guild', 'v_eco_market', 'v_eco_mine', 'v_eco_farm'].sort(), 'stage 3 of 4: five tiles, five kinds; no harbour without a coast');
   for (const e of v) assert.ok(near(e, sites[4], 2), 'round the work site');
   const x = blank(); x.exploration.holder = 1; x.exploration.held = 60;
   const xv = pathVarietyFromGoal(x);
-  assert.equal(new Set(xv.map(e => e.id)).size, 4, 'held all of holdBells: all four exploration looks');
+  assert.equal(new Set(xv.map(e => e.id)).size, 6, 'held all of holdBells: six tiles, six different exploration looks');
+  assert.ok(xv.some(e => e.id === 'v_exp_landmark'), 'the newest (the landmark) among them');
   for (const e of xv) assert.ok(near(e, x.exploration.marker, 2), 'round the marker');
   const c = blank(); c.castles[0].holder = 3;
   const cv = pathVarietyFromGoal(c);
-  assert.ok(cv.some(e => e.id === 'v_war_siege' && near(e, castles[0], 2)) && cv.some(e => e.id === 'v_war_scorch' && near(e, castles[0], 2)), 'a captured castle: siege camp and scorched field');
+  for (const id of ['v_war_siege', 'v_war_banners', 'v_war_scorch']) assert.ok(cv.some(e => e.id === id && near(e, castles[0], 2)), `a captured castle: ${id}`);
   assert.ok(cv.some(e => e.id === 'v_war_tower' && near(e, castles[3], 2)), "a watchtower at the captor's own castle");
   c.progress = [{ nation: 3, castles: [{ p: 1, q: 0, tile: 30, longAt: 90 }] }];
   const lv = pathVarietyFromGoal(c);
-  assert.ok(lv.some(e => e.id === 'v_war_fort' && near(e, castles[0], 2)) && !lv.some(e => e.id === 'v_war_siege' && near(e, castles[0], 2)), 'held long: a fort, no camp');
+  assert.ok(lv.some(e => e.id === 'v_war_fort' && near(e, castles[0], 2)) && lv.some(e => e.id === 'v_war_ruined' && near(e, castles[0], 2)) && !lv.some(e => e.id === 'v_war_siege' && near(e, castles[0], 2)), 'held long: ruins and a fort, no camp');
   const t = blank(); t.diplomacy.truces = [{ by: 0, a: 1, b: 4 }];
-  assert.ok(pathVarietyFromGoal(t).some(e => e.id === 'v_dip_gate'), 'a friendship gate by every truce');
+  const tv = pathVarietyFromGoal(t);
+  assert.ok(tv.some(e => e.id === 'v_dip_gate'), 'a friendship gate by every truce');
+  assert.ok(tv.some(e => e.id === 'v_dip_flags_4' && near(e, castles[1], 2)) && tv.some(e => e.id === 'v_dip_flags_1' && near(e, castles[4], 2)), "each castle flies its truce partner's flags");
+  // the harbour only where `coast` says so
+  const h = blank(); h.economy.sites[0].share = 0.7; h.economy.sites[0].done = 1;
+  assert.ok(!pathVarietyFromGoal(h).some(e => e.id === 'v_eco_harbour'), 'no coast: no harbour');
+  const hv = pathVarietyFromGoal(h, { coast: () => true });
+  assert.ok(hv.some(e => e.id === 'v_eco_harbour'), 'coast: the harbour stands');
+  assert.equal(new Set(hv.map(e => e.id)).size, 6, 'a finished work: six kinds round it');
 });
 
 test('never on a castle, a work site, the marker, a tile the default path art holds, or unbuildable land; one prop a tile', () => {
@@ -140,7 +154,7 @@ test('never on a castle, a work site, the marker, a tile the default path art ho
     assert.ok(!water.has(k), `${e.id} on unbuildable ${k}`);
     assert.ok(!seen.has(k), `two props on ${k}`); seen.add(k);
   }
-  assert.ok(v.length > 30, `a busy world still finds tiles (${v.length})`);
+  assert.ok(v.length > 40, `a busy world still finds tiles (${v.length})`);
 });
 
 test('deterministic and pure: the same record gives the same list; a deep-frozen record is read without a change', () => {
@@ -157,11 +171,21 @@ test('demo: the variations come with the lazy path chunk only, in their own laye
   const hud = src('../demo/src/pathtiles-hud.mjs');
   assert.match(hud, /import \{ pathVarietyFromGoal \} from '\.\.\/\.\.\/\.\.\/permutation-server\/web\/frontier\/map\/pathtiles-variety\.mjs';/);
   assert.match(hud, /get\('pathvariety'\) === 'off'/);
-  assert.match(hud, /setPathLayer\('variety', pathVarietyFromGoal\(g, \{ taken: base, buildable: free \}\)\)/);
+  assert.match(hud, /setPathLayer\('variety', pathVarietyFromGoal\(g, \{ taken: base, buildable: free, coast \}\)\)/);
+  assert.match(hud, /const coast = t => \{ const h = tileHex\(t\.p, t\.q, t\.tile\); return DIRECTIONS\.some\(/);
   assert.match(hud, /c\.state === 1 && c\.tile === t\.tile/, 'never on a live barbarian camp');
   // (the page's first-load script never names the module: page-app.mjs reaches the hud only through pathfx-lazy.mjs)
   assert.doesNotMatch(src('../demo/src/page-app.mjs'), /pathtiles-variety|pathtiles-hud\.mjs'/);
   assert.match(src('../demo/src/pathfx-lazy.mjs'), /export \{ startPathTiles \} from '\.\/pathtiles-hud\.mjs';/);
   // the painter itself is unchanged: the variations are path art (big), drawn as the shipped path art
   assert.doesNotMatch(src('../../permutation-server/web/frontier/map/sprites.mjs'), /pathtiles-variety|v_sci_|v_war_/);
+});
+
+test('tile-fx hook: every variation look names the effect it could carry (or none); the anchors list is the buildings with one', () => {
+  for (const id of V_IDS) assert.ok(Object.prototype.hasOwnProperty.call(VARIETY_FX, id), id);
+  for (const v of Object.values(VARIETY_FX)) assert.ok(v === null || ['glow', 'smoke', 'fire', 'water', 'flags', 'sparkle'].includes(v), String(v));
+  const a = varietyFxAnchors([{ p: 0, q: 1, tile: 3, id: 'v_exp_beacon' }, { p: 0, q: 1, tile: 4, id: 'v_exp_ruins' }, { p: 0, q: 1, tile: 5, id: 'library_0' }]);
+  assert.deepEqual(a, [{ p: 0, q: 1, tile: 3, id: 'v_exp_beacon', path: 'exploration', fx: 'fire' }]);
+  // (no animation in this module: tile-fx owns the effects)
+  assert.doesNotMatch(src('../../permutation-server/web/frontier/map/pathtiles-variety.mjs'), /requestAnimationFrame|performance\.now|Date\.now|setInterval/);
 });

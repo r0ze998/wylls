@@ -7,6 +7,7 @@ import { setPathLayer } from '../../../permutation-server/web/frontier/map/patht
 import { pathMemory, pathTilesFromGoal } from '../../../permutation-server/web/frontier/map/pathtiles-goal.mjs';
 // (tile-paths: the paths' variations — big props round castles / work sites / the marker as a path goes on; this chunk only)
 import { pathVarietyFromGoal } from '../../../permutation-server/web/frontier/map/pathtiles-variety.mjs';
+import { DIRECTIONS, locate, tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 
 /** Start following the goal record (not with ?pathtiles=off in the address). `invalidate` is the page's (fstate.mjs): the map is asked to redraw when the art changes. Returns stop. */
 export function startPathTiles({ FS = null, invalidate = null, every = 1000 } = {}) {
@@ -18,6 +19,9 @@ export function startPathTiles({ FS = null, invalidate = null, every = 1000 } = 
   try { varietyOff = new URLSearchParams(globalThis.location?.search ?? '').get('pathvariety') === 'off'; } catch { /* no address */ }
   // (the page's terrain, FS.terrainOf: a library, the council or a peace banner is not put on water or a mountain)
   const buildable = t => { const x = FS?.terrainOf?.(t.p, t.q), n = x?.names?.[x.terrain?.[t.tile]]; return !n || !/^(water|mountain)/i.test(String(n)); };
+  // (expansion 20:15: a land tile with water next to it — the only place a harbour stands; unknown terrain is not coast)
+  const nameAt = (p, q, tile) => { const x = FS?.terrainOf?.(p, q); return x?.names?.[x.terrain?.[tile]] ?? null; };
+  const coast = t => { const h = tileHex(t.p, t.q, t.tile); return DIRECTIONS.some(([dq, dr]) => { const l = locate(h.q + dq, h.r + dr); return /^water/i.test(String(nameAt(l.p, l.q, l.idx) ?? '')); }); };
   let busy = false;
   const tick = async () => {
     if (busy) return;
@@ -30,7 +34,7 @@ export function startPathTiles({ FS = null, invalidate = null, every = 1000 } = 
         const a = setPathLayer('goal', base);
         // (a variation never stands on a barbarian camp's tile: its marker and number must stay readable)
         const free = t => { const c = FS?.provinces?.get?.(`${t.p},${t.q}`)?.province?.camp; return !(c && c.state === 1 && c.tile === t.tile) && buildable(t); };
-        const b = !varietyOff && setPathLayer('variety', pathVarietyFromGoal(g, { taken: base, buildable: free }));
+        const b = !varietyOff && setPathLayer('variety', pathVarietyFromGoal(g, { taken: base, buildable: free, coast }));
         if (a || b) invalidate?.('map');
       }
     } catch { /* the world is not made yet (or is reloading): the next tick */ } finally { busy = false; }
