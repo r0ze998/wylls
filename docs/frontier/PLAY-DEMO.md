@@ -4,7 +4,7 @@ The demo is one web page: **https://r0ze998.github.io/wylls/**. It needs no wall
 is sent to a chain or a server. You play a small sample world that runs in your browser, on the real Wylls page.
 Japanese: [PLAY-DEMO.ja.md](PLAY-DEMO.ja.md). How the demo is built and hosted: [permutation-gateway/demo/README.md](../../permutation-gateway/demo/README.md).
 
-Matches main as of 2026-12-07 (through #536: #389, #392, #421, #426, #429, #432, #433, #436, #440, #444, #446, #448, #450, #454, #455, #458, #462, #463, #465, #466, #469, #476, then #480, #484, #485, #488, #489, #492, #493, #496, #500, #502, #504, #508, #511, #513, #515, #517, #525, #526, #531, #532, #536, #544 are in; section 7a describes the keys, the goal card's and the drawer's keyboard focus and the result screen's (#458, #460, #462, #466, #469)). Every number below is read from the code:
+Matches main as of 2026-12-09 (through #635, merge trains 1–4: #389, #392, #421, #426, #429, #432, #433, #436, #440, #444, #446, #448, #450, #454, #455, #458, #462, #463, #465, #466, #469, #476, then #480, #484, #485, #488, #489, #492, #493, #496, #500, #502, #504, #508, #511, #513, #515, #517, #525, #526, #531, #532, #536, #544, then #565, #572, #578, #581, #594, #595, #604, #613 (§5b only), #619, #620 are in; the tile looks, the water and the battle playback of #579, #613, #622 and #629 are not described here yet — draft #626 adds them as §5c and §5d; section 7a describes the keys, the goal card's and the drawer's keyboard focus and the result screen's (#458, #460, #462, #466, #469)). Every number below is read from the code:
 
 - `DEMO_GOAL` in `permutation-gateway/screens/demogoal.mjs` (the flag castles);
 - `WIN_PATHS` / `NATION_PATHS` / `firstWin` in `permutation-gateway/screens/demowin.mjs` (any one path, the tie rule);
@@ -196,8 +196,9 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
     once the loading cover has gone — on a phone held sideways, once the turn-your-phone notice has gone too (fix-458).
     For its first 1.2 s the screen ignores Escape, Enter and Space (a key meant for the drawer that was open as the game
     was judged closed the Defeat screen at once; a pointer click is taken at once), and once it is closed the card offers
-    "Show the result", which opens it again (fix-rwp, owner Q-RWP-1 (a)). While it stands the page writes no "Turn N / A
-    new turn" banner (the world ticks on behind it; fix-rwp, owner Q-RWP-6 (a)).
+    "Show the result", which opens it again (fix-rwp, owner Q-RWP-1 (a)). While it stands the page writes no new "Turn N / A
+    new turn" banner (the world ticks on behind it; a banner already on screen as the result came fades out under it in
+    under a second; fix-rwp, owner Q-RWP-6 (a)).
   - The card keeps the result: its folded line is a "You lost — Play again" (or "You won — Play again") button, and
     under the rule it says "The game is over: Cinder won. The rival nations have stopped, and every count stands as it
     was at the result. Orders still go through, but they no longer change the result." (recs-lp45-46, owner Q-LP46-3
@@ -211,7 +212,9 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
     and its ring no longer drains (fix-lp75, Q-LP75-4 (a)). The card that opens when you press the dial says the same
     ("Turn N · Game Over"). The world itself goes on: your village still fills its stores. From the result on a new
     turn passes quietly: no "A new turn" banner, no turn chime and no tick in its last 30 seconds — only the brass
-    ripple on the map (fix-vpr604, owner Q-VPR604-1 (a)).
+    ripple on the map (fix-vpr604, owner Q-VPR604-1 (a)). The ripple still gives the map its own slight shake (about
+    3 px; less with "Screen shake" at "Lighter", none at "Off", with "Motion effects" at
+    "Reduced" or "Off", or with the system's reduced motion).
   - The guide's march and castle steps say "Defeat: the game is over" (or "Victory: …") with "Play again", and "While
     you wait" / "Things you can do" no longer suggest a march.
   - The goal warnings told before the end ("… wins in N turns unless you take one back", "under attack", "now holds 2
@@ -1111,14 +1114,14 @@ changes (`demo/src/bgmhud.mjs`):
   resource bump, the card's warning flash, a visiting traveler's bob), as the system's "reduce motion" setting does
   (Q-A11Y-5).
 
-Code: `permutation-server/web/frontier/app.mjs:5299`–`5303` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
-`app.mjs:3986` (the number in the tooltip), `app.mjs:5279`–`5298` (Escape), `app.mjs:3276`–`3281` (the speaker's name),
+Code: `permutation-server/web/frontier/app.mjs:5407`–`5411` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
+`app.mjs:4129` (the number in the tooltip), `app.mjs:5385`–`5406` (Escape), `app.mjs:3364`–`3365` (the speaker's name),
 `app.mjs:4494` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3646`
-(`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:844` (`syncMotionClass`) and `frontier.css:886`,
+(`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:844` (`syncMotionClass`) and `frontier.css:889`,
 `permutation-gateway/demo/src/goalhud.mjs:2606`–`2681` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
 `goalhud.mjs:2726` (`revealInCard`), `goalhud.mjs:2795` (`resultClosedFocus`), `goalhud.mjs:2816` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:216` (`uprightFence`),
-`permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:971`–`980` (the drawer
+`permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:978`–`987` (the drawer
 write that calls them).
 
 ## 8. Saving, Start over, Play again (#308)
