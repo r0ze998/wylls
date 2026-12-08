@@ -17,6 +17,7 @@ import { boardRecords, isStanding } from './board.mjs';
 import { hostOfHolding, hostsIn } from '../fland.mjs';
 import { activeHolding } from '../fstate.mjs';
 import { worldOf } from './world.mjs';
+import { knowsCartography } from './survey.mjs';
 
 const int = Number.isInteger;
 
@@ -29,7 +30,9 @@ export function surveyInput(fs, { terrainOf = null, ready = true, scope = null }
   const ringsOpen = world.ringsOpen, sparse = world.seeded ? { seeded: world.seeded } : {};
   if (mode !== 'play') return { mode, ringsOpen, ...sparse };
   const holdings = (fs.holdings ?? []).filter(h => h && int(h.p) && int(h.q) && int(h.tile));
-  const villages = holdings.map(h => ({ p: h.p, q: h.q, tile: h.tile, tier: h.tier ?? 0, state: h.state ?? null }));
+  // (cartography, Q-ERA-E-3 (a): a village of the viewer's whose techs in effect include it sees one tile further; the
+  //  herald's holding carries its research mask non-enumerable, herald.mjs `researchMask`)
+  const villages = holdings.map(h => ({ p: h.p, q: h.q, tile: h.tile, tier: h.tier ?? 0, state: h.state ?? null, ...(knowsCartography(h.researchMask ?? null, h.faction) ? { cartography: true } : {}) }));
   const hosts = [], hostIds = [];
   for (const env of fs.provinces?.values?.() ?? []) {
     const pv = env?.province;

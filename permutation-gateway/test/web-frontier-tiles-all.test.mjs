@@ -12,7 +12,7 @@ const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
 const SPRITES = '../../permutation-server/web/frontier/map/sprites.mjs';
 
 test('one switch list: each name, its alias, `0` as off, and ?tiles=off for all', () => {
-  assert.deepEqual([...TILE_SWITCHES], ['tileart', 'tileprops', 'edges', 'pathvariety', 'tilefx', 'tileweather']);
+  assert.deepEqual([...TILE_SWITCHES], ['tileart', 'tileprops', 'edges', 'pathvariety', 'tilefx', 'tilewater', 'tileweather']);   // (tile-water and tile-weather each added its own)
   for (const n of TILE_SWITCHES) {
     assert.equal(tileSwitchOff(n, ''), false, `${n} on by default`);
     assert.equal(tileSwitchOff(n, `?${n}=off`), true, `?${n}=off`);
@@ -41,7 +41,7 @@ test('props on biome land: the biome is tile-art\'s, and a biome\'s grassland ca
   assert.match(s, /if \(lb && !tpBiome && t\.name === 'grassland'\) \{ t\.tp = null; continue; \}/);
   assert.match(s, /tpBiome\?\.\(t\.q, t\.r\) \?\? \(lb \|\| 'temperate'\)\);/);
   // the look's own ground (with its low props painted in) still keeps the first art's tufts away, the flat props stay
-  assert.match(s, /if \(lowProp\(t\) && !lk\?\.own\) \{[^\n]*\n\s*if \(t\.tp\?\.flat\.length && tpShown\(t\)\) for \(const it of t\.tp\.flat\) tpDraw\(it, t, true\);/);
+  assert.match(s, /if \(lowProp\(t\) && !lk\?\.own && !waterOf\(t\)\?\.sprite\) \{[^\n]*\n\s*if \(t\.tp\?\.flat\.length && tpShown\(t\)\) for \(const it of t\.tp\.flat\) tpDraw\(it, t, true\);/);
 });
 
 test('tile-edges: the bleed lays tile-art\'s ground (piece-free on a biome), its switch is in the list, its key next to the props\'', () => {

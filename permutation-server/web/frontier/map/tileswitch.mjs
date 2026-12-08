@@ -5,10 +5,11 @@
 //   ?edges=off        tile-edges: where kinds of land meet (also ?country=0)          — map/sprites.mjs EDGES_OFF
 //   ?pathvariety=off  tile-paths: the win paths' variations                          — demo/src/pathtiles-hud.mjs
 //   ?tilefx=off       tile-fx: ambient effects on tiles (also off with Effects off / reduced motion)
+//   ?tilewater=off    tile-water: the water's looks, on-water props and effects (map/tilewater.mjs) — demo/src/tilewater-start.mjs
 //   ?tileweather=off  tile-weather: weather over the land — rain, snow, ash, sand, mist (map/tileweather.mjs; also off with Effects off)
 //   ?tiles=off        all of the above at once (the map as on main before the tile work)
 // A value of `off` or `0` switches off. No import: this file is in the first-load script (a few hundred bytes).
-export const TILE_SWITCHES = Object.freeze(['tileart', 'tileprops', 'edges', 'pathvariety', 'tilefx', 'tileweather']);
+export const TILE_SWITCHES = Object.freeze(['tileart', 'tileprops', 'edges', 'pathvariety', 'tilefx', 'tilewater', 'tileweather']);
 const ALIASES = Object.freeze({ tileprops: ['props'] });
 
 /** Is the tile switch `name` off in the address `search` (default: the page's)? `?tiles=off` turns every one off. */

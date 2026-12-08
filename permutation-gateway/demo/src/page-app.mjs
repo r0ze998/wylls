@@ -41,6 +41,9 @@ if (globalThis.document) enableTileEdges();
 // (tiles-all: every tile switch is read through map/tileswitch.mjs — ?tiles=off turns them all off)
 import { tileSwitchOff } from '../../../permutation-server/web/frontier/map/tileswitch.mjs';
 const tilePropsOff = tileSwitchOff('tileprops');
+import { setTileWater } from '../../../permutation-server/web/frontier/map/sprites.mjs';
+const tileWaterOff = tileSwitchOff('tilewater');   // tile-water: the water's looks, props and effects (visual only; ?tilewater=off)
+if (globalThis.document && !tileWaterOff) pathFxChunk().then(({ startTileWater }) => startTileWater({ set: setTileWater }), () => { /* no chunk: the water as before */ });
 if (globalThis.document && !tilePropsOff) pathFxChunk().then(({ startTileProps }) => startTileProps({ FS: fstate.FS, invalidate: fstate.invalidate }), () => { /* no chunk: the map without the props */ });
 import { startGoalHud } from './goalhud.mjs';
 import { startTravelHud } from './travelhud.mjs';
