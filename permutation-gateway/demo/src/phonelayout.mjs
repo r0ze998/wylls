@@ -535,7 +535,13 @@ export function placeNotices(card, doc = globalThis.document) {
   const crosses = notices && top + mt + h > foot;
   if (notices && top + mt + h > foot) mt = Math.max(8 - top, Math.floor(foot - h - top));
   // (fix-vfl59, Q-VFL59-1 (a): `upCard` — the column stops above the plate itself, `foot`, not over its top)
-  const overSheet = upDrawer || upCard ? crosses : sheet && (!drawer || (!!cr && sheetMeets(top + mt, h, cr.top, cr.bottom)));
+  // (fix-bh7, owner Q-BH7-4 (a), r0ze 2026-12-07 18:55) a drawer opened high — its top at or above 120 px, the full-height
+  //  drawer (top 60 at 375x667) or a half drawer on a short sideways phone — is not a foot (footTop), so a short notice
+  //  stayed at the feed's z under it (bug-hunt-1207 N1), an attack warning too. Like the half drawer: a notice that meets it
+  //  goes under its head row, over its content, z 23
+  const dr = sheet && drawer && notices ? doc.getElementById('panel')?.getBoundingClientRect() : null;
+  const high = !!dr && dr.height > 0 && dr.top <= 120 && top + mt + h > dr.top;
+  const overSheet = upDrawer || upCard ? crosses || high : sheet && (!drawer || high || (!!cr && sheetMeets(top + mt, h, cr.top, cr.bottom)));
   let cap = 0;
   if (overSheet) { const sf = upCard ? foot : footTop(doc, false); mt = sheetNoticeMargin(top, h, cr && { t: cr.top, b: cr.bottom }, headB, sf); cap = sheetNoticeCap(top, mt, h, sf); }
   if (sheet) capFeed(feed, cap);
