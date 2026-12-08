@@ -484,7 +484,7 @@ function decideCore(memory, view, { homes, nowSecs, war = null, wide = null, atO
         const prev = slot === 3 ? (memory.wideVillages ?? [])[0] : null;
         if (slot === 3 && !prev) return { name: 'Harvest', v: { holding: h }, fields: {}, why: 'a third village needs the second wide village known first: harvest' };
         return { name: 'WideClaim', v: { holding: h, target: next.t, ...(next.reach && !terr ? { reach: next.reach } : {}), ...(prev ? { previous: { p: String(prev.p), q: String(prev.q), site: prev.site } } : {}), ...(terr ? { territory: true } : {}) }, fields: { site: next.site, slot },
-          why: `stores cover the settler cost: claim wide land at ${next.t.p},${next.t.q} site ${next.site} (slot ${slot})${next.reach ? ` through the nation's land at ${next.reach.p},${next.reach.q}` : ''}` };
+          why: `stores cover the settler cost${Array.isArray(wide.need) ? ` (${wide.need.join('/')})` : ''}: claim wide land at ${next.t.p},${next.t.q} site ${next.site} (slot ${slot})${next.reach ? ` through the nation's land at ${next.reach.p},${next.reach.q}` : ''}` };
       }
       return grow() ?? { name: 'Harvest', v: { holding: h }, fields: {}, why: waiting ? 'a wide claim is settling: harvest meanwhile' : 'saving for a wide claim (the settler cost): harvest' };
     }
