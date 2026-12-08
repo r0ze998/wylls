@@ -103,6 +103,9 @@ main { position: fixed; inset: 0; overflow: hidden; }
   background: radial-gradient(ellipse 78% 74% at 50% 52%, rgba(6,14,13,0) 58%, rgba(6,14,13,.26)), linear-gradient(to top, rgba(6,14,13,.2), rgba(6,14,13,0) 13%); }
 /* (the waiting picture of UX-DESIGN 12.3 is painted on the ground canvas itself since wave 4: the map makes no second stage for it) */
 #frontier-map { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; background: transparent; }
+/* (a set piece has the stage: the upright words' canvas is wiped and nothing is drawn on it. Opacity 0 takes the empty layer
+   out of what the compositor draws every frame — it still takes the pointer and the focus ring is not shown then (wyl16-perf)) */
+#frontier-map[data-blank]:not(:focus-visible) { opacity: 0; }
 #frontier-map:focus-visible { outline: 3px solid var(--brass-hi); outline-offset: -3px; }
 /* The screen edge while composing a march close to the turn's end (above the canvas, under the HUD). */
 main::after { content: ""; position: absolute; inset: 0; z-index: 6; pointer-events: none; }
@@ -184,8 +187,15 @@ body[data-urgency="crit"] main::after { box-shadow: inset 0 0 0 4px #c8412f; }
 .dial-word { margin-top: 3px; font: 600 var(--t0)/1 var(--ui); letter-spacing: 0; color: var(--brass-hi); }
 .dial-text:has(.dial-word) .dial-left { font-size: var(--t1); letter-spacing: -.01em; }
 .dial[data-urgency="warn"] .dial-word { color: var(--amber); } .dial[data-urgency="crit"] .dial-word { color: #ffb4a4; }
+/* (fix-lp75, Q-LP75-4 ★(a)) after the demo's result: 「ゲーム 終了」 / "Game Over" in place of the time, a size smaller so it
+   stays inside the ring; on the 72 px phone dial the line's chord is ~41 px — 「終了」 / "Over" alone, the small word kept
+   for a screen reader only (at 12.5 px the pair ran under the ring and the bell, browser check) */
+.dial[data-over="1"] .dial-text:has(.dial-word) .dial-left { font-size: 10.5px; } .dial[data-over="1"] .dial-word { font-size: 7.5px; }
+@media (max-width: 759px) { .dial[data-over="1"] .dial-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
 /* (owner-answers-ui, Q-EUA2-4) a faster clock's real length, its own short line under the time: 「実時間≈10秒」 / "≈10 s real" */
 .dial-real { flex-basis: 100%; text-align: center; margin-top: 2px; font-size: var(--t0); opacity: .9; }
+/* (lane-d-catchup, owner Q-MT-1 12-09 07:32: on a phone held upright the 88 px face shows this line at 11 px — the one
+   exception to fix-lp75 Q-LP75-3's phone hide; a phone held sideways keeps it off the face, Q-TP2-1 (b), below) */
 .dial-label { font: 600 var(--t1)/1 var(--ui); letter-spacing: .1em; color: var(--brass-hi); }
 .dial-num { margin-top: 3px; font: 700 var(--t4)/1 var(--display); font-variant-numeric: tabular-nums lining-nums; color: #fffaf0; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
 .dial-left { margin-top: 3px; font: 600 var(--t2)/1 var(--ui); font-variant-numeric: tabular-nums; color: var(--hud-ink); }
@@ -2348,6 +2358,10 @@ body[data-kind="wait"] .plate .plate-go[data-act="join-open"] { display: none; }
 .hand-pop { position: fixed; z-index: 27; color: var(--hud-ink); font: var(--t2)/1.45 var(--ui); }
 .hand-pop[data-mode="card"] { left: 50%; translate: -50% 0; bottom: calc(var(--edge) + var(--hand-h, 118px) + 8px); width: min(780px, calc(100vw - 2 * var(--edge))); max-height: calc(var(--vvh) - var(--strip) - var(--dial) - var(--hand-h, 118px) - 3 * var(--edge)); overflow: auto; overscroll-behavior: contain;
   padding: 10px 12px 12px; border: 1px solid var(--brass-lo); border-radius: 12px; background: var(--tex-metal, none), var(--plate-bg); box-shadow: var(--shadow), var(--plate-edge); }
+/* (fix-vpr604, Q-VPR604-2 (a)) the Build card on a wide screen with no room for the arc: kept inside the free strip right of
+   the "While you wait" panel (app.mjs placeBuildCard sets --pop-l / --pop-w); narrow, its cards go four a row */
+#hand-pop[data-mode="card"][data-span] { left: var(--pop-l); width: var(--pop-w); max-width: none; translate: none; container-type: inline-size; }
+@container (max-width: 699px) { #hand-pop[data-span] .fan { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .hand-pop[data-pop="promote"][data-mode="card"], .hand-pop[data-pop="explore"][data-mode="card"], .hand-pop[data-pop="dissolve"][data-mode="card"], .hand-pop[data-pop="march"][data-mode="card"] { width: min(520px, calc(100vw - 2 * var(--edge))); }
 @media (prefers-reduced-motion: no-preference) { .hand-pop[data-mode="card"]:not([hidden]) { animation: hand-in .2s cubic-bezier(.2,.8,.2,1); } }
 .hand-pop p { margin: 0; }
@@ -3045,6 +3059,15 @@ body[data-nchat="open"] .panel[data-drawer="open"][data-doc=""] { visibility: hi
    from there down. It folds with the bar (the chip row keeps Cancel) and comes back with it */
 @media (max-height: 500px) and (min-width: 760px) {
   body[data-pick-fold="build"] .tabs { display: none; }
+}
+
+/* (fix-wyl16-stack, owner Q-W16L-1 (a)) While a playback the camera flew to plays (app.mjs playbackQuiet sets
+   html[data-playback]), the HUD steps back so the battle is seen whole: the goal card, the chips and the notices fade
+   and take no presses (the Skip button lives in #fx-hud and stays), and a phone's sheet folds to its handle. No
+   transition: the same under reduced motion. Everything comes back when the camera does. */
+html[data-playback] :is(#demo-goal, #demo-trav-list, #demo-trav-panel, #demo-rel-btn, #demo-rel-panel, #demo-camps, #feed, #objective, #proto-chip) { opacity: .12 !important; pointer-events: none !important; }
+@media (max-width: 759px) {
+  html[data-playback] .panel[data-sheet="peek"] { max-height: var(--target) !important; overflow: hidden !important; }
 }
 
 /* ================================================================== the film's frame: a laptop's width (1280 × 720)

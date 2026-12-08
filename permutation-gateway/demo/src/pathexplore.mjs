@@ -48,6 +48,7 @@ export const EXPLORE_FX = Object.freeze({
   mistMax: 10,             // at most this many edge tiles shed mist per reveal
   tilesMax: 120,           // at most this many tiles shimmer per reveal (a long march's first look)
   finalTurns: 5,           // "N turns left" from here
+  replayMs: 10_000,        // a reveal this young when the effects start is still played (fix-lp76, Q-LP76-1 (a))
 });
 /** A banner of ours waits this long (s): the turn's own banner (fx/stage.mjs, 1.6 s at the bell) is read first. */
 const BANNER_AFTER_TOLL = 1.7;
@@ -290,7 +291,8 @@ export function playPlan(fx, plan) {
 
 /**
  * Start the exploration effects on the demo page (once). Reads: the world (`__wyllsDemo.world()`: its exploration log,
- * once a turn its goal record), the map's survey (the bus's `reveal`). Writes nothing but effects.
+ * once a turn its goal record), the map's survey (the bus's `reveal`, and once at the start the reveals of the last
+ * ~10 s that are already in it). Writes nothing but effects.
  * `world`, `fx`, `on` are seams for tests. → `{stop(), poll()}`
  */
 export function startExploreFx({ fx = pageFx, on = busOn, world = () => globalThis.__wyllsDemo?.world?.(), every = 1000, mode = fxMotion } = {}) {
@@ -328,7 +330,11 @@ export function startExploreFx({ fx = pageFx, on = busOn, world = () => globalTh
     } catch { /* the world is not made yet */ } finally { busy = false; }
   }
   offs.push(on('bell', () => { poll(true); }));
-  offs.push(on('reveal', () => {
+  // (`replay`, fix-lp76 Q-LP76-1 (a): the start's one look at the reveals already in the survey — the path effects' chunk
+  //  can arrive after the player joined on a slow link, loop-play76 LP76-1, and the join's reveal was told on the bus
+  //  before anyone listened here. A reveal whose newest tile is younger than EXPLORE_FX.replayMs is played once, from
+  //  now; an older one is only marked seen)
+  const onReveal = (replay = false) => {
     try {
       const sv = fx.map?.source?.()?.survey, reveals = sv?.reveals;
       if (!reveals?.size) return;
@@ -337,12 +343,16 @@ export function startExploreFx({ fx = pageFx, on = busOn, world = () => globalTh
       for (const [k, t0] of reveals) { if (t0 <= revealSeen) continue; const h = keyHex(k); tiles.push({ q: h.q, r: h.r, at: t0 / 1000 - now }); if (t0 > newest) newest = t0; }
       revealSeen = newest;
       if (!tiles.length) return;
+      if (replay && now * 1000 - newest > EXPLORE_FX.replayMs) return;
       const spec = settleSpec(tiles, mode());
       if (spec) fx.add(spec);
       playPlan(fx, revealPlan(tiles, k => sv.tiles?.get?.(k) ?? 0));
       trace.reveals++; trace.tiles += tiles.length;
+      if (replay) note('replayed', { tiles: tiles.length });
     } catch { /* decoration */ }
-  }));
+  };
+  offs.push(on('reveal', () => onReveal()));
+  onReveal(true);
   const timer = setInterval(() => poll(false), every);
   poll(true);
   return { poll, stop() { clearInterval(timer); for (const off of offs) { try { off(); } catch { /* gone */ } } } };

@@ -1,0 +1,44 @@
+diff --git a/frontier-abi/src/clash_model.rs b/frontier-abi/src/clash_model.rs
+index 32230dae5..eeecd3f75 100644
+--- a/frontier-abi/src/clash_model.rs
++++ b/frontier-abi/src/clash_model.rs
+@@ -149,7 +149,7 @@ use permutation_rules::frontier::clash::{
+     self as kc, ClashInput, ClashOutcome, Fate, Fighter, Garrison, Occupancy, Relations,
+     FACTION_LIMIT, MAX_GARRISONS, NEUTRAL,
+ };
+-use permutation_rules::frontier::doctrine::of_faction;
++use permutation_rules::frontier::doctrine::of_faction_v3;
+ use permutation_rules::frontier::geometry::{ProvinceCoord, PROVINCE_TILES};
+ use permutation_rules::frontier::host::{
+     self as kh, settle_merge, GarrisonState, Host, Stamina, MAX_HOST_TROOPS,
+@@ -850,7 +850,7 @@ pub fn apply_probed<Pr: Probe>(pd: &mut [u8], b: &Built, out: &ClashOutcome) ->
+                     // The room of I-43 makes this unreachable.
+                     return Err(kernel(sub::CLASH_INPUT));
+                 }
+-                let dealt = of_faction(f.faction)
++                let dealt = of_faction_v3(f.faction)
+                     .ok_or(BAD_ACCOUNT)?
+                     .dealt_bps(Posture::Stance(Stance::Hold), false);
+                 let e = Entry {
+diff --git a/frontier-abi/src/world_index/resolve.rs b/frontier-abi/src/world_index/resolve.rs
+index 8a4e95505..d15c4d761 100644
+--- a/frontier-abi/src/world_index/resolve.rs
++++ b/frontier-abi/src/world_index/resolve.rs
+@@ -77,7 +77,7 @@ use permutation_rules::fixed::{Bps, MilliTroops, BPS_ONE, MILLI};
+ use permutation_rules::frontier::clash::{
+     self as kc, Fate, Occupancy, Relations, FACTION_LIMIT, MAX_GARRISONS, NEUTRAL,
+ };
+-use permutation_rules::frontier::doctrine::of_faction;
++use permutation_rules::frontier::doctrine::of_faction_v3;
+ use permutation_rules::frontier::host::{self as kh, Stamina, MAX_HOST_TROOPS};
+ use permutation_rules::frontier::keep::{
+     self as kkeep, Keep, KeepError, KeepEvent, KeepReport, MAX_KEEP_TROOPS,
+@@ -764,7 +764,7 @@ pub fn apply(
+                     f.id.host()
+                         .ok_or(ResolveError::Clash(WideClashError::SyntheticFighter(f.id)))?;
+                 let alias = roster.claim(rd, free, &host)?;
+-                let dealt = of_faction(f.faction)
++                let dealt = of_faction_v3(f.faction)
+                     .ok_or(BAD)?
+                     .dealt_bps(Posture::Stance(Stance::Hold), false);
+                 let e = Entry {

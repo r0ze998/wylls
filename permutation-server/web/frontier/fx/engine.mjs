@@ -29,7 +29,7 @@
 // whose methods do nothing (the map tests draw into a proxy), no map.
 import { clock as defaultClock } from './clock.mjs';
 import { createParticles } from './particles.mjs';
-import { motion as defaultMotion } from './motion.mjs';
+import { motion as defaultMotion, shakeWanted, shakeScale } from './motion.mjs';
 import { hashSeed, noise1 } from './rand.mjs';
 import { bus as defaultBus } from './bus.mjs';
 import { audio as defaultAudio } from './audio.mjs';
@@ -61,6 +61,7 @@ export function createEngine({ clock = defaultClock, motion = defaultMotion, bus
   let nextId = 1, version = 0;
   let m = null;            // the mount: {map, canvas, top, ctx, hud, camera, size, invalidate, groundInPainter}
   let running = false, lastSig = '', lastGroundAsk = 0;
+  let topInked = true;     // the top canvas has something on it (else it is kept clear and out of the picture: `data-blank`)
   let keep = false;        // the demo: finished effects stay so the clock can be rewound
   const pieces = [];       // set pieces and hushed tiles: {name, t0, t1, tiles, stage}
   let pieceSig = '', hushed = new Set(), staging = false;
@@ -109,9 +110,10 @@ export function createEngine({ clock = defaultClock, motion = defaultMotion, bus
    * What the HUD leaves free of the map, in client px (fx/safe.mjs): `{bounds, centre, boxes, place}`.
    * Measured at most four times a second (and again after a resize).
    */
-  function free() {
+  function free(fresh = false) {
+    // (`fresh`: measured now — a scene that sizes itself to the stage once, as it is staged: fx/battle.mjs battleFrame)
     const w = clock.wall?.() ?? 0;
-    if (freeNow && w - freeAt < 250) return freeNow;
+    if (!fresh && freeNow && w - freeAt < 250) return freeNow;
     freeAt = w;
     const doc = m?.canvas?.ownerDocument ?? null;
     const sz = size(), st = m?.rect ?? { left: 0, top: 0, width: sz.width, height: sz.height };
@@ -180,9 +182,11 @@ export function createEngine({ clock = defaultClock, motion = defaultMotion, bus
   }
 
   /** Shake the world layer: 2 to 8 px for 120 to 250 ms (clamped), never the HUD; full motion only. */
-  function shake(px = 4, ms = 180, { seed = 0, delay = 0 } = {}) {
+  function shake(px = 4, ms = 180, { seed = 0, delay = 0, tag = null } = {}) {
     if (motion() !== 'full') return false;
-    shakes.push({ t0: clock.now() + delay, dur: clamp(ms, SHAKE_MS[0], SHAKE_MS[1]) / 1000, amp: clamp(px, SHAKE_PX[0], SHAKE_PX[1]), seed: hashSeed(seed) & 0xffff });
+    if (!shakeWanted()) return false;   // the player's own "Screen shake: off" (fx/motion.mjs)
+    // (the player's "Screen shake: lighter" keeps a share of it: fx/motion.mjs shakeScale; never more than the cap)
+    shakes.push({ t0: clock.now() + delay, dur: clamp(ms, SHAKE_MS[0], SHAKE_MS[1]) / 1000, amp: clamp(px, SHAKE_PX[0], SHAKE_PX[1]) * shakeScale(), seed: hashSeed(seed) & 0xffff, tag });
     kick();
     return true;
   }
@@ -405,10 +409,18 @@ export function createEngine({ clock = defaultClock, motion = defaultMotion, bus
       const ground = !inPainter();
       if (m.top && m.ctx) {
         const W = Math.round(sz.width * dpr), H = Math.round(sz.height * dpr);
-        if (m.top.width !== W || m.top.height !== H) { m.top.width = W; m.top.height = H; }
-        m.ctx.setTransform(1, 0, 0, 1, 0, 0);
-        m.ctx.clearRect(0, 0, W, H);
-        if (c.live) drawTop(m.ctx, { t, view: v, size: sz, dpr, ground });
+        if (m.top.width !== W || m.top.height !== H) { m.top.width = W; m.top.height = H; topInked = true; }
+        // (a canvas already clear is not cleared again: a clear is a change, and a change of a canvas on the tilted stage
+        // makes the compositor draw the whole picture again — wyl16-perf)
+        if (topInked || c.live) {
+          m.ctx.setTransform(1, 0, 0, 1, 0, 0);
+          m.ctx.clearRect(0, 0, W, H);
+          topInked = false;
+          if (c.live) { drawTop(m.ctx, { t, view: v, size: sz, dpr, ground }); topInked = true; }
+        }
+        // (a canvas with nothing on it is still a layer as large as the stage that the compositor blends whenever it
+        // draws the picture: `data-blank` takes it out of the picture, fx.css)
+        blank(m.top, !topInked);
       }
       applyShake(t);
       updateDom(t, v, sz);
@@ -425,6 +437,8 @@ export function createEngine({ clock = defaultClock, motion = defaultMotion, bus
     prune(t);
     return c;
   }
+
+  const blank = (el, on) => { const d = el?.dataset; if (!d) return; if (on && d.blank !== '1') d.blank = '1'; else if (!on && d.blank !== undefined) delete d.blank; };
 
   function loop() {
     const before = version;
@@ -586,6 +600,19 @@ export function createEngine({ clock = defaultClock, motion = defaultMotion, bus
     pending() { const t = clock.now(); return effects.filter(e => pendingAt(e, t)).map(e => ({ name: e.name, seed: e.seed ?? null, in: -ageOf(e, t) })); },
     /** What is live at the clock's time: {live, pending, ground}. */
     live: () => counts(clock.now()),
+    /**
+     * (wyl16-playback) Take off the particles and the shakes launched with `tag` (`emit(kind, {tag})`, `shake(px, ms,
+     * {tag})`), live or still to come: a scene that is skipped ends its own and nobody else's. Returns how many went.
+     */
+    cut(tag) {
+      if (tag === null || tag === undefined) return 0;
+      let n = particles.drop?.(tag) ?? 0;
+      for (let i = shakes.length - 1; i >= 0; i--) if (shakes[i].tag === tag) { shakes.splice(i, 1); n++; }
+      // (fix-577, F-4: and the sounds played with it — fx/audio.mjs cut)
+      try { audio().cut?.(tag); } catch { /* no audio */ }
+      if (n) { version++; kick(); }
+      return n;
+    },
     /** Remove everything (effects, particles, shakes). */
     clear() { for (const e of [...effects]) remove(e); particles.clear(); shakes.length = 0; pieces.length = 0; syncPieces(clock.now()); version++; lastSig = ''; kick(); },
     /** Cut the life of the live effects of these names to end `at` seconds after they began (the demo ends a waiting state on its own clock). */

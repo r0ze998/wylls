@@ -265,7 +265,7 @@ test('world 3 (as #375\'s research gate): the council lives only in the walletle
   for (const d of ['permutation-server/web', 'permutation-gateway/src', 'permutation-prize/src']) walk(d);
   assert.deepEqual(hits, [], 'the real page, the gateway routes and judges and the prize program never name it');
   assert.doesNotMatch(src('../demo/src/goalhud.mjs'), /from ['"][^'"]*demodiplo/, 'the card reads the record only (no import)');
-  assert.match(src('../screens/liveworld.mjs'), /exploration = false, diplomacy = false \}/, 'off unless a caller turns it on (only demo/src/boot.mjs does)');
+  assert.match(src('../screens/liveworld.mjs'), /exploration = false, diplomacy = false(?:, mapChanges = false)? \}/, 'off unless a caller turns it on (only demo/src/boot.mjs does)');
 });
 
 // ---------------------------------------------------------------- fix-dip: verify-dip F-1..3 (Q-VDIP-1..3 + Q-FDIP-1..3 recommended, r0ze 2026-12-02 12:04)

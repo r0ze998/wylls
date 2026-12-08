@@ -8,7 +8,8 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 
 const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
-const LAZY = ['economyfx', 'pathexplore', 'diplomacyfx', 'pathfx-science', 'pathtiles-hud', 'pathchron'];
+// (tile-props: the on-tile props' starter rides the same chunk — test/web-frontier-tile-props.test.mjs)
+const LAZY = ['economyfx', 'pathexplore', 'diplomacyfx', 'pathfx-science', 'pathtiles-hud', 'pathchron', 'tileprops-hud'];
 const staticFrom = (s, name) => new RegExp(`^import [^(]*from '\\./${name}\\.mjs';`, 'm').test(s);
 
 test('no demo page module imports a path effect statically: only pathfx-lazy.mjs gathers them', () => {
@@ -26,8 +27,15 @@ test('no demo page module imports a path effect statically: only pathfx-lazy.mjs
 
 test('page-app and the goal card ask for the one chunk; ?pathtiles=off starts no feed; the card waits for it before its first record', () => {
   const app = src('../demo/src/page-app.mjs'), g = src('../demo/src/goalhud.mjs');
-  assert.equal([...app.matchAll(/import\('([^']+)'\)/g)].map(m => m[1]).join(), './pathfx-lazy.mjs', 'page-app: one dynamic import');
-  assert.equal([...g.matchAll(/import\('([^']+)'\)/g)].map(m => m[1]).join(), './pathfx-lazy.mjs', 'goalhud: the same chunk');
+  // (fix-lp76, Q-LP76-2 (a): the one dynamic import is pathfx-load.mjs's — the page and the card share its promise and its
+  //  one retry after a failed fetch)
+  const load = src('../demo/src/pathfx-load.mjs');
+  assert.equal([...load.matchAll(/import\('([^']+)'\)/g)].map(m => m[1]).join(), './pathfx-lazy.mjs', 'pathfx-load: one dynamic import of the chunk');
+  assert.match(app, /^import \{ pathFxChunk \} from '\.\/pathfx-load\.mjs';$/m, 'page-app: the shared loader');
+  assert.match(g, /^import \{ pathFxChunk, pathFxFirst \} from '\.\/pathfx-load\.mjs';$/m, 'goalhud: the same loader');
+  // (merge train 3: #595 path-map-changes adds page-app's one other dynamic import, the map changes overlay maphud.mjs)
+  assert.equal([...app.matchAll(/import\('([^']+)'\)/g)].map(m => m[1]).join(), './maphud.mjs', 'page-app: no chunk import of its own (only the map changes overlay, #595)');
+  assert.doesNotMatch(g, /import\(/, 'goalhud: no dynamic import of its own');
   for (const f of ['startPathTiles', 'startSciencePathFx', 'startExploreFx', 'startDiplomacyFx']) assert.match(app, new RegExp(`pathFxChunk\\(\\)\\.then\\(\\(\\{ ${f} \\}\\)`));
   assert.match(app, /if \(globalThis\.document && !pathTilesOff\) pathFxChunk\(\)\.then\(\(\{ startPathTiles \}\)/);
   // the poll: the chunk first, then the record (so a site, a cart or the marker is never drawn without it)
