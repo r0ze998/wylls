@@ -58,6 +58,7 @@ import { RELIEF, paintMountainShadow, paintWoodFloor, reliefSprite, woodOf } fro
 import { paintBlend, paintSwell, paintShores, forgetShores, spriteColour, waterLoops, clipOutside } from './groundblend.mjs';
 import { landUse, paintLandUse } from './landuse.mjs';
 import { SEA_DRAWN } from './cloudsea.mjs';
+import { DECOR_ON, decorFor, decorTile } from './decor.mjs';
 
 /** The tile view's land is painted as one country (map/groundblend.mjs: blended kinds of land, whole coasts); `?country=0` shows the hexagons as they were. */
 const SHORES_DRAWN = !/[?&]country=0(?:&|$)/.test(globalThis.location?.search ?? '');
@@ -1240,6 +1241,15 @@ export class SpriteArt {
       const mine = new Set(list.map(t => t.pk));
       for (const pk of mine) { const e = this.luBy?.get(pk); if (e) paintLandUse(g, e.list.filter(u => list.includes(u.t)), { muted: t => t.lv === L2 }); }
     };
+    // decor on the still ground (map/decor.mjs, tile-variety V-1): over the country's passes, under the wash and what stands;
+    // not on a worked field (land use), a building's plot or a tile with anything of its own (decorTile)
+    const decorOn = (list) => {
+      if (far || !DECOR_ON) return;
+      for (const t of list) {
+        if (!painted(t) || !decorTile(t) || plotTiles?.has(`${t.p},${t.pq},${t.idx}`) || this.luBy?.get(t.pk)?.list.some(u => u.t === t)) continue;
+        for (const d of (t.decor ??= decorFor(t.q, t.r, t.name))) { const img = this.image('decor', s.key, d.name); if (img) draw(img, { x: t.x + d.dx, y: t.y + d.dy }); }
+      }
+    };
     // territory over the ground of one tile: the nation's wash, and its border where the realm ends
     const washOf = (t) => {
       const w = t.wash;
@@ -1337,6 +1347,7 @@ export class SpriteArt {
           g = gg;
           for (const t of list) if (painted(t)) groundOf(t);
           country(list);
+          decorOn(list);
           // a skirt that hangs over a tile of the next province belongs under that tile: cut it away (the
           // neighbour's own bitmap has the tile), a hair inside the hex so no seam opens between the two;
           // then the territory and the grid, which stay inside this province's own hexes
@@ -1409,6 +1420,7 @@ export class SpriteArt {
       // WAIT_COUNTRY frames of waiting the pass runs on the tiles as before)
       this.waitFrames = this.waiting ? (this.waitFrames ?? 0) + 1 : 0;
       if (rest.length && (!this.waiting || this.waitFrames > WAIT_COUNTRY)) country(rest.filter(t => !t.cloud));
+      decorOn(rest);
       for (const t of rest) washOf(t);
       // the hex grid, exactly on the game's hexes, under the props (not in the far view: land, not a board)
       if (!far) gridOf(rest.filter(painted));

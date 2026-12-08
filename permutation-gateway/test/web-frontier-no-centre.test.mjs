@@ -73,7 +73,8 @@ test('the painted map draws province (0, 0) as land like any other: no specials 
         set: () => true,
       });
       art.paint(g, [entry], { zoom: 1, sea: true, ...opts });
-      return { drawn, spare: spare.length };
+      // (decor, map/decor.mjs, follows each tile's own hex by design: two provinces of the same land carry different decor)
+      return { drawn: drawn.filter(d => !d.startsWith('decor/')), spare: spare.length };
     };
     for (const part of ['ground', 'props']) {
       // province (0, 0) and an ordinary province of ring 2 with the same land: drawn with the same kinds of art
