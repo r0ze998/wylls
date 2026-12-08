@@ -1,8 +1,8 @@
-// scripts/ci/changed-paths.mjs: which jobs a pull request needs. Conservative: any doubt runs everything.
+// scripts/ci/changed-paths.mjs (its pure part, changed-paths-lib.mjs): which jobs a pull request needs. Conservative: any doubt runs everything.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { classify, decide, docLike, ALL, OUTPUTS } from './changed-paths.mjs';
+import { classify, decide, docLike, ALL, OUTPUTS } from './changed-paths-lib.mjs';
 
 const nobody = () => false; // no code file names any doc
 const everybody = () => true;
