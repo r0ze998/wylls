@@ -108,7 +108,7 @@ export function usdc(v) {
 }
 
 /** The names of the four goals (only the first is live in this slice). */
-const GOAL_NAMES = () => ({ 'flag-keeps': L`旗の砦（覇権）`, 'world-first-tech': L`世界初の技術（学術）`, wonder: L`大建造物（大事業）`, 'unexplored-mark': L`未踏の印（探検）` });
+const GOAL_NAMES = () => ({ 'flag-keeps': L`旗の砦（覇権）`, 'world-first-tech': L`世界初の技術（科学）`, wonder: L`大建造物（大事業）`, 'unexplored-mark': L`未踏の印（探検）` });
 
 /**
  * The viewer's nation's line: `{nation, held, own, captured, capturedLong, need, left}` (`captured`: the flag keeps it

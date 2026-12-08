@@ -23,7 +23,7 @@ export const factionName = f => (f === 6 ? L`中立` : CIV_NAMES[['Aster', 'Bore
 export const RESOURCES = lazyTable({
   Food: () => L`食料`, Wood: () => L`木材`, Stone: () => L`石材`, Ore: () => L`鉱石`,
   // S1: the Horses slot holds arms (fs1.mjs).
-  Horses: () => (s1On() ? L`兵器` : L`馬`), Gold: () => L`金`, Science: () => L`学術`, Influence: () => L`影響力`,
+  Horses: () => (s1On() ? L`兵器` : L`馬`), Gold: () => L`金`, Science: () => L`科学`, Influence: () => L`影響力`,
 });
 export { RESOURCE_ORDER };
 
@@ -260,6 +260,9 @@ const CLIENT_TEXT = {
   SponsorGuestProof: () => L`端末の鍵の証明を確認できませんでした。何も送っていません。`,
   SponsorBookUnavailable: () => L`運営の記録が書けなかったため、参加を送りませんでした。少し待ってからもう一度押してください。`,
   OperatorLowFunds: () => L`手数料を立て替える資金が足りません。しばらくしてから試してください。`,
+  // (fix-relay-403: the public POST /f/relay with --sponsor-join on a live cluster; item25-actions answers the same code.
+  //  Its own wording, so the English table never names one key twice when both are merged)
+  SponsorActOff: () => L`今は運営がこの命令の手数料を立て替えていません。ウォレットで払って送ってください。`,
   BadSignature: () => L`署名を確認できませんでした`,
   Duplicate: () => L`同じ取引はすでに送られています`,
   AlreadyProcessed: () => L`同じ取引はすでに送られています`,

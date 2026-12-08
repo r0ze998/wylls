@@ -851,8 +851,8 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     econTake(ME, r.cargo);
     return { ok: true, caravan: r.caravan.id, cargo: r.cargo, arrive: r.caravan.arrive, turn: b };
   }
-  /** Every nation's road: where a host stands to raid (or guard) it — its middle tile — and how long it is. */
-  const econRoads = (hosts = econHosts(), b = null) => all().filter(H => H.npc ? H.faction !== GOAL.player : H === ME).map(H => { const r = econRoad(H); if (!r || r.length < 3) return null; const m = r[Math.floor(r.length / 2)], l = locate(m.q, m.r); return { nation: H.faction, own: H === ME, mid: { p: l.p, q: l.q, tile: l.idx }, length: r.length, turns: E.walkTurns(ECO.rules, r.length), blocked: econBlock(H, r, hosts).map(h => ({ nation: h.nation, troops: h.troops, ...(() => { const a = locate(h.hex.q, h.hex.r); return { p: a.p, q: a.q, tile: a.idx }; })() })), ...(H === ME && b !== null ? { risk: econRisk(H, r, hosts, b) } : {}) }; }).filter(Boolean);
+  /** Every nation's road: where a host stands to raid (or guard) it — its middle tile — and how long it is (the player's own also its `path`, for the page's drawing: path-economy). */
+  const econRoads = (hosts = econHosts(), b = null) => all().filter(H => H.npc ? H.faction !== GOAL.player : H === ME).map(H => { const r = econRoad(H); if (!r || r.length < 3) return null; const m = r[Math.floor(r.length / 2)], l = locate(m.q, m.r); return { nation: H.faction, own: H === ME, mid: { p: l.p, q: l.q, tile: l.idx }, length: r.length, turns: E.walkTurns(ECO.rules, r.length), blocked: econBlock(H, r, hosts).map(h => ({ nation: h.nation, troops: h.troops, ...(() => { const a = locate(h.hex.q, h.hex.r); return { p: a.p, q: a.q, tile: a.idx }; })() })), ...(H === ME && b !== null ? { risk: econRisk(H, r, hosts, b) } : {}), ...(H === ME ? { path: r.map(h => ({ q: h.q, r: h.r })) } : {}) }; }).filter(Boolean);
   /**
    * (recs-lp41-43, owner Q-LP41-3 (a): "risky" before a caravan goes — display only, no rule) The rival hosts that can
    * reach the player's road: an ambush march on its way to it (econMarch 'ambush', with its arrival turn), and the
@@ -1488,7 +1488,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   function plotsRecord(H) {
     // (slice 2, Q-BLD-6: `lift` — what the copy would add to the Mints/Libraries beside it, {Gold, Science} units an hour)
     const lift = (i, j) => { const a = plotAlso(H, i, j).also ?? []; return a.length ? Object.fromEntries(a.map(([r, m]) => [r === R.RES.Gold ? 'Gold' : 'Science', m / R.MILLI])) : null; };
-    const ctx = plotCtx(H), slim = (j, i) => ({ p: j.p, q: j.q, tile: j.tile, terrain: j.terrain, resource: j.resource, bonus: j.bonus, parts: j.parts, level: j.level, stack: j.stack, land: j.land, d: j.d, ...(lift(i, j) ? { lift: lift(i, j) } : {}) });
+    const ctx = plotCtx(H), slim = (j, i) => ({ p: j.p, q: j.q, tile: j.tile, terrain: j.terrain, resource: j.resource, bonus: j.bonus, parts: j.parts, level: j.level, stack: j.stack, contested: j.contested, cost: j.cost, land: j.land, d: j.d, ...(lift(i, j) ? { lift: lift(i, j) } : {}) });
     return { v: 1, village: ctx.village, plots: H.plots.map(x => ({ p: x.p, q: x.q, tile: x.tile, item: x.item, bonus: x.bonus, terrain: x.terrain, resource: x.resource, copies: [...x.copies] })),
       options: Object.fromEntries(PL.PLOT_ITEMS.map(i => [i, PL.plotOptions(i, ctx).map(j => slim(j, i))])) };
   }
@@ -2304,6 +2304,21 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     testPlay: {
       /** (bld-impl-1) The viewer's village's kernel fields settled to now (a copy): production, stores, queue. */
       kernel() { const t = Math.floor(settle()); if (!ME) return null; const k = structuredClone(pickKernel(ME)); R.touchHolding(k, t); return k; },
+      /**
+       * (fix-lp66b, `plots`) A test's premise: every tile `item` could stand on now is taken by another kind (one copy, done
+       * now; no cost, no production) — the village has no free tile for `item`. Returns the tiles taken.
+       */
+      plotsFill(item) {
+        if (!plots || !ME) return no('BadData');
+        const t = Math.floor(settle()), ctx = plotCtx(ME), out = [];
+        for (const j of PL.plotOptions(item, ctx)) {
+          const other = PL.PLOT_ITEMS.find(k => k !== item && PL.plotJudge(k, j, ctx).ok);
+          if (other === undefined) continue;
+          PL.plotAdd(ME.plots, other, PL.plotJudge(other, j, ctx), t);
+          out.push({ p: j.p, q: j.q, tile: j.tile, item: other });
+        }
+        return { ok: true, tiles: out, left: PL.plotOptions(item, plotCtx(ME)).length };
+      },
       /** (fix-tg11-since) Every province's land record as the world keeps it (not as a read shows it), `p,q` → a copy. */
       land() { settle(); return Object.fromEntries([...territories].map(([k, t]) => [k, structuredClone({ ...t, withdrawn: [...t.withdrawn].sort() })])); },
       join(faction, at = null) {
