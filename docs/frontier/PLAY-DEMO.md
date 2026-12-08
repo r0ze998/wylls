@@ -856,7 +856,9 @@ The map's land carries more than its terrain: great trees and groves of several 
 birch, poplar, pine), woods whose trees differ from region to region, crystals, ruins (an arch, a tower, a round
 temple), a standing stone, a ring of standing stones, a spring basin, a travellers' camp with a striped pavilion, a
 camp fire, a beast's den, boulders, crags, a fire vent by the mountains,
-giant mushrooms, berry thickets, meadows in flower, lilies and sea stacks on the water.
+giant mushrooms and mushroom rings, berry thickets, sunflowers, pumpkins, bamboo, a bronze statue, a windmill, an
+obelisk, an aqueduct, a totem pole, great bones, a split geode, a waterfall, a hot spring, market stalls, meadows in
+flower, and on the water lilies, sea stacks and a shipwreck.
 
 **All of it is decoration.** Nothing of it can be clicked, gives or costs anything, slows a march or changes a battle;
 a ruin is not a site, a camp or a camp fire is not a bandit camp (those have a marker with a shield, §4), a crystal is not ore.

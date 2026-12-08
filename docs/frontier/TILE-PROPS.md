@@ -24,8 +24,16 @@ would touch a rule is a Q-TV question of the tile-variety proposal.
 | Water | `lilies` (flat; inland water), `reef` (off a shore) | water beside land |
 | The biomes' own | sand: `cactus`, `palms` (an oasis) · snow: `snowpines` (and the blue crystal as ice) · ash: `obsidian`, `vent` anywhere · mist: `glowshrooms` (and violet crystal) | where tile-art's `biomeAt(q, r)` says so (see below) |
 
-36 sprites × 3 sizes (`art/tileprops/@{0.5x,1x,2x}`, 576 KiB on disk). A mountain carries none (its own art fills
+53 sprites × 3 sizes (`art/tileprops/@{0.5x,1x,2x}`, 844 KiB on disk; 36 of the first set, 17 of the expansion below). A mountain carries none (its own art fills
 the tile); open water carries none.
+
+**Expansion 20:10** (owner 19:59 「タイル、上のデザイン、演出。増やしていこう」): 17 more, each big and of its own colour —
+`statue` (a green-bronze colossus), `windmill`, `obelisk`, `aqueduct`, `totem`, `dragonbones`, `geode`, `waterfall`,
+`hotspring`, `bazaar` (market stalls under a green-and-gold banner), `shroomring` (a ring of violet mushrooms),
+`sunflowers`, `pumpkins`, `bamboo`, and for the biomes and the coast `icespires` (snow), `lavaarch` (ash), `shipwreck`
+(water off a shore). Sand also takes the obelisk, the dragon bones, the bazaar and the statue; snow the hot spring and
+the totem; ash the dragon bones and the hot spring; mist the mushroom ring, the geode, the bamboo and the statue.
+Density and every readability rule are unchanged: the new kinds share the same landmark tiles.
 
 **Size (the owner's bar, 18:30).** Every standing prop is modelled to fill half to two thirds of its hex (the test
 holds each sprite's opaque box at 55 px of the cell's 88 wide or 50 of its 104 high, or more), each kind with a
