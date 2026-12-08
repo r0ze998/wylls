@@ -165,8 +165,9 @@ export function gradePixel(r, g, b, biome, kind, out = [0, 0, 0]) {
     return out;
   }
   if (kind !== 'mistgrade' || h < 215 || h > 335 || s < 0.08) return out;
-  // purple → grey-teal: hue 172°, the saturation cut, the ground's lightness lifted into the palette's ramp (highlights kept)
-  const S = Math.min(s * 0.45, 0.22), L = l < 0.7 ? 0.52 + (l - 0.3) * 0.4 : l, H = 172 / 360;
+  // purple → grey-teal: hue 172°, the saturation cut, the ground's lightness lifted into the palette's ramp (highlights
+  // kept); never darker than 0.56: a darker grey-teal comes within dE 15 of Ember's land colour for colour-blind eyes
+  const S = Math.min(s * 0.45, 0.22), L = l < 0.7 ? Math.max(0.56, 0.54 + (l - 0.3) * 0.35) : l, H = 172 / 360;
   const q2 = L < 0.5 ? L * (1 + S) : L + S - L * S, p2 = 2 * L - q2;
   const f = (t) => { t = (t + 1) % 1; return t < 1 / 6 ? p2 + (q2 - p2) * 6 * t : t < 0.5 ? q2 : t < 2 / 3 ? p2 + (q2 - p2) * (2 / 3 - t) * 6 : p2; };
   out[0] = f(H + 1 / 3) * 255; out[1] = f(H) * 255; out[2] = f(H - 1 / 3) * 255;

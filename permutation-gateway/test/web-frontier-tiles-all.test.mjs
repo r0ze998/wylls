@@ -159,7 +159,7 @@ test('tile-props has a set for every tile-art biome (swamp included: D-verify-pr
 
 // ------------------------------------------------------------------ round 2 (owner 2026-12-08 22:11, tile-fx, tile-art-3)
 test('Q-VPR608-2 (b): the mist ground is grey-teal and keeps dE76 >= 15 from every nation colour (normal, protanopia, deuteranopia)', async () => {
-  const { PALETTE } = await import('../../permutation-server/web/frontier/map/tilelook.mjs');
+  const { PALETTE, gradePixel } = await import('../../permutation-server/web/frontier/map/tilelook.mjs');
   // (the same Machado 2009 matrices and CIELAB dE76 as tile-art-3's cbcheck.py; nation colours: palette.mjs FILL / DARK / LAND)
   const SIM = { normal: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], protanopia: [[0.152286, 1.052583, -0.204868], [0.114503, 0.786281, 0.099216], [-0.003882, -0.048116, 1.051998]], deuteranopia: [[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413], [-0.011820, 0.042940, 0.968881]] };
   const lin = c => c.map(v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
@@ -169,7 +169,9 @@ test('Q-VPR608-2 (b): the mist ground is grey-teal and keeps dE76 >= 15 from eve
   const de = (a, b, sim) => { const A = lab(mul(SIM[sim], lin(a))), B = lab(mul(SIM[sim], lin(b))); return Math.hypot(A[0] - B[0], A[1] - B[1], A[2] - B[2]); };
   const NATIONS = ['#cc303b', '#31bedb', '#eac21b', '#a34cd8', '#edeee7', '#f19232', '#81242c', '#237489', '#8c721c', '#69338c', '#5f6a68', '#9c581f', '#58727e'];
   let worst = Infinity;
-  for (const g of PALETTE.mist.ground) for (const n of NATIONS) for (const sim of Object.keys(SIM)) worst = Math.min(worst, de(g, hx(n), sim));
+  // the palette's ground ramp (the first art recoloured), and the own sprites' purples as gradePixel regrades them (dark to light)
+  const graded = ['#1e1a38', '#2e254e', '#3a3d70', '#40306a', '#565a98', '#5a4a8a', '#665aa2', '#7c7ec0', '#9080c8'].map(h => gradePixel(...hx(h), 'mist', 'mistgrade').map(Math.round));
+  for (const g of [...PALETTE.mist.ground, ...graded]) for (const n of NATIONS) for (const sim of Object.keys(SIM)) worst = Math.min(worst, de(g, hx(n), sim));
   assert.ok(worst >= 15, `worst dE ${worst.toFixed(1)}`);
   // grey-teal: hue between green-cyan and cyan, low saturation (not purple, not jade)
   for (const [r, g, b] of PALETTE.mist.ground) { const mx = Math.max(r, g, b), mn = Math.min(r, g, b); assert.ok(g >= r && Math.abs(g - b) < 12 && (mx - mn) / mx < 0.3, `grey-teal ${[r, g, b]}`); }
