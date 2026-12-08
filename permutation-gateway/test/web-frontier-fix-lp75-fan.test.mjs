@@ -81,7 +81,8 @@ test('LP75-1: the village where loop-play75 had it (x 500) does not fit any more
 
 test('LP75-1: app.mjs pans once per opening, decides on where the camera is going, and still falls back to the card', () => {
   const app = src('../../permutation-server/web/frontier/app.mjs');
-  assert.match(app, /import \{ fanRoom, fanFits, fanSpot, panToSpot \} from '\.\/hud\/fanroom\.mjs';/);
+  // (fix-vpr604 imports cardRoom / cardSpan from the same file: the Build card beside the wait panel, Q-VPR604-2 (a))
+  assert.match(app, /import \{ fanRoom, fanFits, fanSpot, panToSpot, cardRoom, cardSpan \} from '\.\/hud\/fanroom\.mjs';/);
   assert.match(app, /let fits = fanFits\(mapRef\.project\(c\.x, c\.y, \{ logical: true \}\), room, FAN, foot\);/);
   assert.match(app, /if \(!fits && fanPanned !== key\) \{\n      const spot = fanSpot\(room, FAN, foot\);\n      if \(spot && panToSpot\(mapRef, c, spot, calm\(\) \? 0 : 450\)\) \{ fanPanned = key;/);
   // the old window-edge test is gone (it let the arc over the left column)

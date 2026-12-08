@@ -82,3 +82,52 @@ export function panToSpot(map, w, to, ms = 450) {
   map.setView({ x: v.x + w.x - u.x, y: v.y + w.y - u.y, zoom: v.zoom }, { auto: true, ms, kind: 'fly' });
   return true;
 }
+
+// ------------------------------------------------------------------ the card above the bar (fix-vpr604)
+// (owner question Q-VPR604-2 (a), verify-pr604 N-2: at 1366 x 768 and 1280 x 720 there is no room for the arc and the
+//  Build list falls back to the card above the bar — centred 780 px wide, it stood over about 200 px of the "While you
+//  wait" panel and over the village. On a wide screen that card now keeps inside the map's free strip at its own height:
+//  right of whatever of the left column it would meet, left of the drawer and of the map's buttons / minimap. It keeps its usual place when that is free,
+//  moves right when only that is needed, and narrows when the strip is narrower than the card.)
+//
+//   cardRoom(doc, band, {right}) → {left, right}  client px free across for a card spanning `band` {top, bottom}, or null
+//                                 (`right` false: the map's buttons / minimap not counted — a strip too narrow beside them
+//                                 still keeps the card off the wait panel and the drawer; it covers the buttons as before)
+//   cardSpan(room, at, w)      → {left, width}  the card's place: its usual span `at` {left, right} kept inside `room`
+
+/** What stands up the map's right side above the bar on a wide screen: the zoom / home / "World" buttons and the minimap. */
+export const RIGHT_COLUMN = Object.freeze(['.map-tools', '.minimap']);
+/** Least width the card is narrowed to (px): below it the strip is not used, and the card keeps its usual place. */
+export const CARD_MIN_W = 420;
+
+/** The map's free strip across at the height of `band` (client px): right of any piece of the left column met there, left of the drawer and (unless `right` is false) of any piece of the right column. */
+export function cardRoom(doc = globalThis.document, band = null, { right = true } = {}, ins = hudInsets(doc)) {
+  const c = rectOf(doc?.getElementById?.('frontier-map'));
+  if (!c || !c.width || !band) return null;
+  const view = doc.defaultView;
+  const room = { left: c.left, right: c.right - ins.right };
+  const mid = (room.left + room.right) / 2;
+  for (const sel of LEFT_COLUMN) {
+    for (const el of doc.querySelectorAll?.(sel) ?? []) {
+      const r = rectOf(el);
+      if (r && shown(el, view) && r.width > 0 && r.height > 0 && r.left < mid && r.top < band.bottom && r.bottom > band.top) room.left = Math.max(room.left, r.right);
+    }
+  }
+  for (const sel of right ? RIGHT_COLUMN : []) {
+    for (const el of doc.querySelectorAll?.(sel) ?? []) {
+      const r = rectOf(el);
+      if (r && shown(el, view) && r.width > 0 && r.height > 0 && r.right > mid && r.top < band.bottom && r.bottom > band.top) room.right = Math.min(room.right, r.left);
+    }
+  }
+  return room.right > room.left ? room : null;
+}
+
+/** The card's span inside `room` (margins kept): its usual span `at` when that fits, else moved, else narrowed. Null: leave it be. */
+export function cardSpan(room, at, minW = CARD_MIN_W) {
+  if (!room || !at || !(at.right > at.left)) return null;
+  const l = room.left + MARGIN_X, r = room.right - MARGIN_X, w = Math.min(at.right - at.left, r - l);
+  if (at.left >= l - 0.5 && at.right <= r + 0.5) return null;
+  if (w < minW) return null;
+  const left = Math.min(Math.max(at.left, l), r - w);
+  return { left: Math.round(left), width: Math.floor(w) };
+}

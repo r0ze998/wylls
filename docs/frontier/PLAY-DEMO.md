@@ -799,6 +799,11 @@ r0ze Q-LP66-2 (a)); the claim's cost preview names the tile.
 Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) stands **on a map tile you choose**
 (owner r0ze 2026-12-05; design: docs/frontier/BUILDINGS-ON-TILES.md in draft PR #505).
 
+- **Where the build list stands (wide screens).** With room round the village (a window of about 1440 × 900 or more)
+  the bar's Build opens a fan of cards round the village, and moves the map first so the fan stays clear of the goal
+  card, "While you wait", the drawer and the dial (fix-lp75, Q-LP75-1 (a)). On a smaller window (1366 × 768,
+  1280 × 720) there is no room for the fan: the build card stands above the bar, right of "While you wait" and left of
+  the drawer — narrower there, with four buildings a row (fix-vpr604, owner Q-VPR604-2 (a)).
 - **Choose a building, then a tile.** Press a building on the build card (or the bar's Build fan). The map lights the tiles
   it may stand on in wheat gold, and the card lists them, best first ("North-east of the village · Grassland · Food +15").
   Tap or click a lit tile, or a row of the list, to build there. With the keyboard the arrows step from tile to tile

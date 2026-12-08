@@ -115,7 +115,7 @@ import { drawerOf, closeDrawer, drawerTitle, holdsLand, viewerState, LIFTS, DRAW
 import { icon, iconizeMapTools, watchArtIcons } from './hud/icons.mjs';
 import { hudInsets, noGoRects, CARDS_OVER_BOARD } from './hud/insets.mjs';
 // (fix-lp75, Q-LP75-1 ★(a): the build fan's free map and the pan before it opens)
-import { fanRoom, fanFits, fanSpot, panToSpot } from './hud/fanroom.mjs';
+import { fanRoom, fanFits, fanSpot, panToSpot, cardRoom, cardSpan } from './hud/fanroom.mjs';
 import { mountTextures } from './hud/textures.mjs';
 import { createTerrain } from './map/terrain.mjs';
 import { provincePixel } from './map/layers.mjs';
@@ -2027,6 +2027,26 @@ function placeHandPop(model = handNow()) {
   }
   if (mode !== 'fan' && !(model.pop === 'build' && !FS.buildPick)) fanPanned = null;
   if (handPopEl.dataset.mode !== mode) handPopEl.dataset.mode = mode;
+  placeBuildCard(mode === 'card' && model.pop === 'build' && !phone());
+}
+/**
+ * (fix-vpr604, owner question Q-VPR604-2 (a)) The Build list as the card above the bar on a wide screen with no room for
+ * the arc (1366 x 768, 1280 x 720): it stood over the "While you wait" panel. Its usual span is measured without the
+ * override, then kept inside the map's free strip at its height (hud/fanroom.mjs cardRoom / cardSpan): moved right of the
+ * left column and narrowed to the strip when needed (frontier.css `[data-span]`, four cards a row when narrow). Any other
+ * card, a phone, the fan: as before.
+ */
+function placeBuildCard(on) {
+  if (handPopEl.hasAttribute('data-span')) handPopEl.removeAttribute('data-span');
+  if (!on) return;
+  const r = handPopEl.getBoundingClientRect?.();
+  const band = r && r.width > 0 ? { top: r.top, bottom: r.bottom } : null, at = band ? { left: r.left, right: r.right } : null;
+  // (clear of the map's buttons and minimap where the strip beside them is wide enough; else clear of the wait panel and the drawer only)
+  const span = band ? cardSpan(cardRoom(globalThis.document, band), at) ?? cardSpan(cardRoom(globalThis.document, band, { right: false }), at) : null;
+  if (!span) return;
+  handPopEl.style.setProperty('--pop-l', `${span.left}px`);
+  handPopEl.style.setProperty('--pop-w', `${span.width}px`);
+  handPopEl.setAttribute('data-span', '');
 }
 
 /** Open a card of the bar (null closes it); the board is asked for a tile when the card needs one. */

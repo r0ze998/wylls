@@ -2305,6 +2305,10 @@ body[data-kind="wait"] .plate .plate-go[data-act="join-open"] { display: none; }
 .hand-pop { position: fixed; z-index: 27; color: var(--hud-ink); font: var(--t2)/1.45 var(--ui); }
 .hand-pop[data-mode="card"] { left: 50%; translate: -50% 0; bottom: calc(var(--edge) + var(--hand-h, 118px) + 8px); width: min(780px, calc(100vw - 2 * var(--edge))); max-height: calc(var(--vvh) - var(--strip) - var(--dial) - var(--hand-h, 118px) - 3 * var(--edge)); overflow: auto; overscroll-behavior: contain;
   padding: 10px 12px 12px; border: 1px solid var(--brass-lo); border-radius: 12px; background: var(--tex-metal, none), var(--plate-bg); box-shadow: var(--shadow), var(--plate-edge); }
+/* (fix-vpr604, Q-VPR604-2 (a)) the Build card on a wide screen with no room for the arc: kept inside the free strip right of
+   the "While you wait" panel (app.mjs placeBuildCard sets --pop-l / --pop-w); narrow, its cards go four a row */
+#hand-pop[data-mode="card"][data-span] { left: var(--pop-l); width: var(--pop-w); max-width: none; translate: none; container-type: inline-size; }
+@container (max-width: 699px) { #hand-pop[data-span] .fan { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .hand-pop[data-pop="promote"][data-mode="card"], .hand-pop[data-pop="explore"][data-mode="card"], .hand-pop[data-pop="dissolve"][data-mode="card"], .hand-pop[data-pop="march"][data-mode="card"] { width: min(520px, calc(100vw - 2 * var(--edge))); }
 @media (prefers-reduced-motion: no-preference) { .hand-pop[data-mode="card"]:not([hidden]) { animation: hand-in .2s cubic-bezier(.2,.8,.2,1); } }
 .hand-pop p { margin: 0; }
