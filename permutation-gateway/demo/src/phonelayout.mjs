@@ -147,6 +147,7 @@ body.dpl-sideways-ok #demo-goal header button{min-height:22px;padding:0 7px;flex
 /* (recs-lp48, kept on top of fix-432b: the race line a size smaller, so the longer words — "holds 3/3 flag castles",
    「いちばん近いライバル：…」 — fit fix-432b's two lines on the sheet layout and are not cut by its clamp) */
 body.dpl-sideways-ok #demo-goal .dg-race{padding:1px 8px;font-size:11px;line-height:1.15}
+body.dpl-sideways-ok #demo-goal .dg-reopen{padding:1px 8px;font-size:11px;line-height:1.15}
 }
 /* (fix-432b, CI on Linux: with the council's "· 会議 0/2" in the pill, JA 667x375 squeezed "ひらく" into two lines, the
    header grew, the lift took the card over "最初から". The header is one row — the pill ends in "…", the button never
@@ -359,7 +360,7 @@ export const wideTop = (cardL, cardR, boxes) => Math.max(SIDE_TOP, rowFloor(card
 export const WIDE_TOP_ROW = '.sample-reset, .dial, .lens, .lens-toggle, .hud-tl > *';
 export function sideLift(card, doc = globalThis.document) {
   const side = !!globalThis.matchMedia?.(SIDE_SHEET).matches && !!doc.body?.classList.contains('dpl-sideways-ok');
-  const panel = doc.getElementById('panel'), race = card.querySelector?.('.dg-race');
+  const panel = doc.getElementById('panel'), race = card.querySelector?.('.dg-race') ?? card.querySelector?.('.dg-reopen');
   let top = '';
   const row = () => [...doc.querySelectorAll(WIDE_TOP_ROW)].filter(shown).map(e => e.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0).map(r => ({ l: r.left, t: r.top, r: r.right, b: r.bottom }));
   if (!side && sideWide(doc)) {
@@ -489,7 +490,7 @@ export function placeNotices(card, doc = globalThis.document) {
     const reserve = Math.max(84, notices ? (upCard ? Math.max(feed.getBoundingClientRect().height, feed.scrollHeight) : feed.getBoundingClientRect().height) : 0);
     // (fix-vfl59, Q-VFL59-1 (a): with `upCard` the notices scroll inside, so the card keeps its whole race line — at 375x667
     //  the 90-px floor cut a two-line race line's second line, "You: …")
-    const race = upCard ? card.querySelector('.dg-race') : null, ct = card.getBoundingClientRect().top;
+    const race = upCard ? card.querySelector('.dg-race') ?? card.querySelector('.dg-reopen') : null, ct = card.getBoundingClientRect().top;
     // (fix-489, D-merge-queue-42-1: the race line's foot in the card's content — where it lies with the card scrolled to its
     //  top. A race line that scrolls with the body (main before fix-loop60) is up by scrollTop on screen; fix-loop60's sticky
     //  race line (goalhud.mjs, under the sticky header) stays at that foot, so scrollTop is not added back: it was, and every

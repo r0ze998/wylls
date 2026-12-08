@@ -1047,7 +1047,7 @@ Code: `permutation-server/web/frontier/app.mjs:5283`–`5287` (the keys), `hud/m
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:842` (`syncMotionClass`) and `frontier.css:886`,
 `permutation-gateway/demo/src/goalhud.mjs:2554`–`2629` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
 `goalhud.mjs:2674` (`revealInCard`), `goalhud.mjs:2743` (`resultClosedFocus`), `goalhud.mjs:2764` (`resultKeys`),
-`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:214` (`uprightFence`),
+`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:215` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:969`–`978` (the drawer
 write that calls them).
 

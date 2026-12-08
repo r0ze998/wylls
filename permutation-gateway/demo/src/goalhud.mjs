@@ -2062,9 +2062,9 @@ const CSS = `
 #demo-goal .dg-body{padding:7px 10px 9px}
 #demo-goal{scroll-padding-top:calc(var(--dg-stuck,0px) + 8px)}
 #demo-goal > header{position:sticky;top:0;z-index:2;background:#122622}
-#demo-goal > .dg-race{position:sticky;top:var(--dg-hh,0px);z-index:2;background:#122622}
+#demo-goal > .dg-reopen,#demo-goal > .dg-race{position:sticky;top:var(--dg-hh,0px);z-index:2;background:#122622}
 #demo-goal :focus-visible{outline-color:#f0d48a}
-#demo-goal .dg-race{margin:0;padding:4px 10px;border-bottom:1px solid rgba(201,162,74,.3);font-size:12px;line-height:1.3;color:#ffd2c8}
+#demo-goal .dg-reopen,#demo-goal .dg-race{margin:0;padding:4px 10px;border-bottom:1px solid rgba(201,162,74,.3);font-size:12px;line-height:1.3;color:#ffd2c8}
 #demo-goal .dg-race>.dg-race-side{display:none}
 #demo-goal .dg-reopen{color:inherit}
 #demo-goal.folded .dg-body{display:none}
@@ -2228,9 +2228,9 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
   const race = m.posted && !m.result && m.race ? `<p class="dg-race" data-dg-race="${m.race.rival?.nation ?? ''}"${m.race.rival?.with?.length ? ` data-dg-race-with="${m.race.rival.with.join(' ')}"` : ''} data-dg-race-path="${esc(m.race.rival?.path ?? '')}">${raceHtml(m.race, t)}</p>` : '';
   // (fix-lp77, LP77-1: "Show the result" stood in the body under the "game is over" line — on a sideways phone in English
   //  (667x375) that is below the card's two-line window and under the bottom sheet: a tap there hit the sheet's handle. It
-  //  is the line under the header now, where the race line stood until the result (no race line after one): pinned as that
+  //  is the line under the header now, where the race line stood until the result (no race line after one; own class, not .dg-race): pinned as that
   //  line is, counted by every layout that keeps the race line in sight, and there in the folded card too)
-  const again = m.posted && m.result && reopen ? `<p class="dg-race dg-reopen"><button type="button" data-dg="result">${esc(t.reopen)}</button></p>` : '';
+  const again = m.posted && m.result && reopen ? `<p class="dg-reopen"><button type="button" data-dg="result">${esc(t.reopen)}</button></p>` : '';
   return `${head}${race}${again}<div class="dg-body">${body}</div>`;
 }
 /**
@@ -2691,7 +2691,7 @@ export function revealInCard(card, el, pad = 8, inset = 0) {
  * keyboard tests and the squeezed card's shortRoom all read). → the px the two cover at the card's top (0: no layout).
  */
 export function stuckOf(card) {
-  const h = card?.querySelector?.(':scope > header'), r = card?.querySelector?.(':scope > .dg-race');
+  const h = card?.querySelector?.(':scope > header'), r = card?.querySelector?.(':scope > .dg-race') ?? card?.querySelector?.('.dg-reopen');
   const hh = h?.getBoundingClientRect ? h.getBoundingClientRect().height : 0, rh = r?.getBoundingClientRect ? r.getBoundingClientRect().height : 0;
   return { hh: Math.ceil(hh), stuck: Math.ceil(hh + rh) };
 }
@@ -2701,7 +2701,7 @@ export function stuckOf(card) {
  * are always in sight: nothing moves. → the scrollTop change asked.
  */
 export function revealInGoal(card, el) {
-  if (!card || !el || el.closest?.('#demo-goal > header, #demo-goal > .dg-race')) return 0;
+  if (!card || !el || el.closest?.('#demo-goal > header, #demo-goal > .dg-race, .dg-reopen')) return 0;
   return revealInCard(card, el, 8, stuckOf(card).stuck);
 }
 /**
@@ -3200,7 +3200,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   const clearFeed = () => placeNotices(card, doc);
   /** (Q-TG33-2 (a)) The squeezed card's height: header + race line (+ its borders), never less than `mh`. */
   function shortRoom(card, mh) {
-    const h = card.querySelector('header'), r = card.querySelector('.dg-race');
+    const h = card.querySelector('header'), r = card.querySelector('.dg-race') ?? card.querySelector('.dg-reopen');
     if (!h) return mh;
     const need = Math.ceil(h.getBoundingClientRect().height + (r ? r.getBoundingClientRect().height + (parseFloat(getComputedStyle(r).marginTop) || 0) + (parseFloat(getComputedStyle(r).marginBottom) || 0) : 0) + 4);
     return `${Math.max(parseFloat(mh) || 0, need)}px`;
