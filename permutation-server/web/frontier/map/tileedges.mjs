@@ -182,8 +182,8 @@ function sapling(g, x, y, u, rnd, ink) {
     g.beginPath(); g.moveTo(x - ww, yy + h * 0.18); g.lineTo(x, yy - h * 0.32); g.lineTo(x + ww, yy + h * 0.18); g.closePath(); g.fill();
   }
 }
-function mound(g, x, y, u, rnd) {
-  const w = u * (0.9 + rnd() * 0.5), h = w * (0.42 + rnd() * 0.12), T = FRINGE_INK.turf;
+function mound(g, x, y, u, rnd, T = FRINGE_INK.turf) {
+  const w = u * (0.9 + rnd() * 0.5), h = w * (0.42 + rnd() * 0.12);
   // a low soft mound: shade on the right foot, light on the upper left (the hills art's own turf)
   const gr = g.createRadialGradient?.(x - w * 0.3, y - h * 0.5, 0, x, y, w * 1.1);
   if (gr?.addColorStop) {
@@ -200,7 +200,10 @@ function stone(g, x, y, u, rnd) {
   g.fillStyle = rgba(R[0], 0.95); g.beginPath(); ellipse(g, x - r0 * 0.3, y - r0 * 0.25, r0 * 0.5, r0 * 0.35); g.fill();
 }
 /** Undergrowth beside woods, foothill mounds and stones beside hills and mountains, on the receiving tile's outer band. */
-export function paintFringe(g, tiles, { nameAt, paints = () => true, tileAt = () => null } = {}) {
+// (tiles-all: `inkAt(q, r)` → a colour map `[r, g, b] → [r, g, b]` for the tile's land (tile-art's biome palette), or null:
+//  the fringe and the reeds are drawn by code in the temperate greens, so on a biome's land they are recoloured)
+const inked = (pal, ink) => (ink ? pal.map(ink) : pal);
+export function paintFringe(g, tiles, { nameAt, paints = () => true, tileAt = () => null, inkAt = null } = {}) {
   if (!canPaint(g)) return 0;
   let n = 0;
   g.save();
@@ -209,18 +212,19 @@ export function paintFringe(g, tiles, { nameAt, paints = () => true, tileAt = ()
     for (let k = 0; k < 6; k++) {
       const [dq, dr] = EDGE_DIRS[k], nq = t.q + dq, nr = t.r + dr, nb = nameAt(nq, nr);
       if (!LAND.has(nb) || nb === t.name || !paints(nq, nr) || crosses(t, k, tileAt(nq, nr))) continue;
+      const ink = inkAt?.(t.q, t.r) ?? null;
       if (nb === 'forest' && t.name !== 'forest') {
         const fir = tileHash(nq, nr, SALT.wood) % 2 === 0;
         // the wood's floor spills over: a ragged band of shade and leaf litter (the wood's ground is the grass's own)
-        { const pts = hexPoints(t.x, t.y, 0), [ia, ib] = ends(k); g.save(); g.beginPath(); bandPath(g, t.x, t.y, pts[ia], pts[ib], FRINGE.litter, stream(tileHash(t.q, t.r, SALT.wood + 7 + k)), 0.6); g.fillStyle = 'rgba(30,52,26,0.32)'; g.fill(); g.restore(); }
+        { const pts = hexPoints(t.x, t.y, 0), [ia, ib] = ends(k); g.save(); g.beginPath(); bandPath(g, t.x, t.y, pts[ia], pts[ib], FRINGE.litter, stream(tileHash(t.q, t.r, SALT.wood + 7 + k)), 0.6); g.fillStyle = rgba(ink ? ink([30, 52, 26]) : [30, 52, 26], 0.32); g.fill(); g.restore(); }
         for (const p of alongEdge(t, k, FRINGE.wood, SALT.wood)) {
           const u = RADIUS * FRINGE.bush;
-          if (fir && p.rnd() < 0.5) sapling(g, p.x, p.y, u, p.rnd, FRINGE_INK.fir); else bush(g, p.x, p.y, u, p.rnd, FRINGE_INK.leaf);
+          if (fir && p.rnd() < 0.5) sapling(g, p.x, p.y, u, p.rnd, inked(FRINGE_INK.fir, ink)); else bush(g, p.x, p.y, u, p.rnd, inked(FRINGE_INK.leaf, ink));
           n++;
         }
       } else if ((nb === 'hills' || nb === 'mountain') && (t.name === 'grassland' || t.name === 'plains' || (nb === 'mountain' && t.name === 'hills'))) {
         for (const p of alongEdge(t, k, FRINGE.foot, SALT.foot)) {
-          if (nb === 'hills' || p.rnd() < 0.4) mound(g, p.x, p.y, RADIUS * FRINGE.mound, p.rnd);
+          if (nb === 'hills' || p.rnd() < 0.4) mound(g, p.x, p.y, RADIUS * FRINGE.mound, p.rnd, inked(FRINGE_INK.turf, ink));
           const stones = nb === 'mountain' ? 2 : p.rnd() < 0.5 ? 1 : 0;
           for (let i = 0; i < stones; i++) stone(g, p.x + (p.rnd() - 0.5) * RADIUS * 0.14, p.y + (p.rnd() - 0.3) * RADIUS * 0.08, RADIUS * FRINGE.stone, p.rnd);
           n++;
@@ -242,21 +246,21 @@ export function inLoops(loops, x, y) {
   }
   return inside;
 }
-function reed(g, x, y, u, rnd) {
-  const blades = 3 + Math.floor(rnd() * 3), base = [96, 118, 58], tip = [176, 166, 102];
+function reed(g, x, y, u, rnd, ink = null) {
+  const blades = 3 + Math.floor(rnd() * 3), c = (rgb) => (ink ? ink(rgb) : rgb), base = c([96, 118, 58]), tip = c([176, 166, 102]), base2 = c([74, 96, 48]), tip2 = c([128, 96, 58]);
   g.lineCap = 'round';
   for (let i = 0; i < blades; i++) {
     const lean = (rnd() - 0.45) * u * 0.7, h = u * (0.7 + rnd() * 0.5), bx = x + (rnd() - 0.5) * u * 0.5;
-    g.strokeStyle = rgba(i % 2 ? base : [74, 96, 48], 0.95); g.lineWidth = Math.max(0.5, u * 0.09);
+    g.strokeStyle = rgba(i % 2 ? base : base2, 0.95); g.lineWidth = Math.max(0.5, u * 0.09);
     g.beginPath(); g.moveTo(bx, y); g.quadraticCurveTo?.(bx + lean * 0.3, y - h * 0.6, bx + lean, y - h); g.stroke();
-    if (rnd() < 0.45) { g.fillStyle = rgba(i % 2 ? tip : [128, 96, 58], 1); g.beginPath(); ellipse(g, bx + lean, y - h, u * 0.07, u * 0.16); g.fill(); }
+    if (rnd() < 0.45) { g.fillStyle = rgba(i % 2 ? tip : tip2, 1); g.beginPath(); ellipse(g, bx + lean, y - h, u * 0.07, u * 0.16); g.fill(); }
   }
 }
 /**
  * Reeds and pebbles on the land's side of the coasts `loops` (map/groundblend.mjs waterLoops: world px), only where the
  * hex under them is one of `tiles` and receives; and reeds along the banks of the rivers on `tiles`.
  */
-export function paintShoreDress(g, tiles, loops, { paints = () => true } = {}) {
+export function paintShoreDress(g, tiles, loops, { paints = () => true, inkAt = null } = {}) {
   if (!canPaint(g)) return 0;
   const here = new Map();
   // (a water hex's corners outside its coast are land to the eye (groundblend gives them to the land): reeds may stand there)
@@ -283,7 +287,7 @@ export function paintShoreDress(g, tiles, loops, { paints = () => true } = {}) {
           if (rnd() > SHORE_DRESS.keep) break;
           // (nothing near the tile's middle: a unit or a building stands there)
           if (Math.hypot(x - t.x, (y - t.y) / 0.6) < RADIUS * 0.5) break;
-          if (rnd() < 0.68) { reed(g, x, y, SHORE_DRESS.reed, rnd); if (rnd() < 0.6) reed(g, x + (rnd() - 0.5) * 7, y + 1.5, SHORE_DRESS.reed * 0.75, rnd); }
+          if (rnd() < 0.68) { const ink = inkAt?.(t.q, t.r) ?? null; reed(g, x, y, SHORE_DRESS.reed, rnd, ink); if (rnd() < 0.6) reed(g, x + (rnd() - 0.5) * 7, y + 1.5, SHORE_DRESS.reed * 0.75, rnd, ink); }
           else for (let i = 0; i < 2; i++) stone(g, x + (rnd() - 0.5) * 4, y + (rnd() - 0.5) * 2, SHORE_DRESS.pebble, rnd);
           n++;
           break;
@@ -295,14 +299,14 @@ export function paintShoreDress(g, tiles, loops, { paints = () => true } = {}) {
   // river banks: reeds beside each arm of the river (middle to the edge it crosses), on both sides
   for (const t of here.values()) {
     if (!t.river) continue;
-    const pts = hexPoints(t.x, t.y, 0), rnd = stream(tileHash(t.q, t.r, SALT.river));
+    const pts = hexPoints(t.x, t.y, 0), rnd = stream(tileHash(t.q, t.r, SALT.river)), ink = inkAt?.(t.q, t.r) ?? null;
     for (let k = 0; k < 6; k++) {
       if (!((t.river >> k) & 1)) continue;
       const [ia, ib] = ends(k), mx = (pts[ia][0] + pts[ib][0]) / 2, my = (pts[ia][1] + pts[ib][1]) / 2;
       const dx = mx - t.x, dy = my - t.y, len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len;
       for (const s of [0.55, 0.85]) for (const sg of [1, -1]) {
         if (rnd() < 0.35) continue;
-        reed(g, t.x + dx * s + nx * sg * RADIUS * 0.2, t.y + dy * s + ny * sg * RADIUS * 0.12, SHORE_DRESS.reed * 0.9, rnd);
+        reed(g, t.x + dx * s + nx * sg * RADIUS * 0.2, t.y + dy * s + ny * sg * RADIUS * 0.12, SHORE_DRESS.reed * 0.9, rnd, ink);
         n++;
       }
     }

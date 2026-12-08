@@ -103,6 +103,7 @@ async function session(size, name, spectate) {
   for (let k = 0; k < Number(opt.runs); k++) runs.push(await page.evaluate(secs => new Promise(res => { const m = globalThis.__taMap, v0 = { ...m?.cam?.view ?? {} }; let n = 0; const t0 = performance.now(), d0 = { ...globalThis.__taDraw }; const f = () => { n++; const dt = performance.now() - t0; try { if (m && Number.isFinite(v0.x)) m.setView({ x: v0.x + 40 * Math.sin(dt / 600), y: v0.y, zoom: v0.zoom }, { ms: 0 }); } catch { /* as it is */ } if (dt < secs * 1000) requestAnimationFrame(f); else { const d = globalThis.__taDraw; res({ fps: Math.round(n / (dt / 1000) * 10) / 10, draw: Math.round((d.ms - d0.ms) / Math.max(1, d.n - d0.n) * 100) / 100 }); } }; requestAnimationFrame(f); }), Number(opt['fps-secs'])));
   const med = xs => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
   const out = { name, label: c.label, sum, problems, art, fps: med(runs.map(r => r.fps)), draw: med(runs.map(r => r.draw)), runs };
+  if (problems.length) say(`${tag} problems: ${problems.slice(0, 5).join(' | ')}`);
   say(`${tag}: turn ${sum.turn}; fps median ${out.fps} (${runs.map(r => r.fps).join(' ')}); draw ${out.draw} ms; art asked ${JSON.stringify(art)}; problems ${problems.length}`);
   await context.close();
   return out;

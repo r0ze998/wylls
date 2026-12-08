@@ -392,8 +392,10 @@ const RELIEF_OFF = /[?&]relief=0(?:&|$)/.test(globalThis.location?.search ?? '')
  */
 let LOOK = null;
 const ARTS = new Set();
-export function setTileLook(look) { LOOK = look ?? null; for (const a of ARTS) a.relook(); }
+export function setTileLook(look) { LOOK = look ?? null; EDGE_INK = {}; for (const a of ARTS) a.relook(); }
 export const tileLook = () => LOOK;
+/** (tiles-all) One colour map per biome for tile-edges' code-drawn fringe and reeds (map/tilelook.mjs ink); cleared with the look. */
+let EDGE_INK = {};
 /** (on-tile props) A sprite's whole cell at @1x, when its roster gives no opaque box. */
 const TP_CELL = Object.freeze([0, 0, 88, 104]);
 /** Terrain whose props lie low (tufts, flowers, stones, what floats): at the tile view they are part of the still ground. */
@@ -1320,8 +1322,18 @@ export class SpriteArt {
     };
     const paintsAt = (q, r) => { const t = byHex.get(keyOf(q, r)); return !!t && !t.cloud && painted(t); };
     // (map/tileedges.mjs: the ground sprite of a hex as colourAt picks it, laid at another tile's place; the model's tile)
+    const edgeGround = (t) => {
+      const lk = lookOf(t);
+      if (!lk?.b) return groundImage(t);
+      const first = this.image(siteGround(t) ? 'sites' : 'terrain', s.key, `${coded(t) ? RELIEF_GROUND[t.name] : t.name}_${t.v}`);
+      return first ? LOOK.tint(first, lk.b, 'ground') : null;
+    };
     const edgeOpts = EDGES ? {
-      imageAt: (q, r) => { const t = byHex.get(keyOf(q, r)); return t && !t.river && !t.cloud && FLAT[t.name] ? groundImage(t) : null; },   // (tiles-all: tile-art's one ground choice, so the bleed carries its looks)
+      // (tiles-all: tile-art's ground choice, so the bleed carries its looks — but on a biome's land its own sprite has
+      //  large pieces baked in (lava pools, palms, bog pools: verify-pr607), so the bleed lays the piece-free first art
+      //  in the biome's colours; and the code-drawn fringe and reeds wear the biome's palette, not the temperate green)
+      imageAt: (q, r) => { const t = byHex.get(keyOf(q, r)); if (!t || t.river || t.cloud || !FLAT[t.name]) return null; return edgeGround(t); },
+      inkAt: (q, r) => { const t = byHex.get(keyOf(q, r)), b = t ? lookOf(t)?.b : ''; return b ? (EDGE_INK[b] ??= (rgb) => LOOK.ink(rgb, b, 'tree')) : null; },
       drawAt: (img, x, y) => draw(img, { x, y }), tileAt: (q, r) => byHex.get(keyOf(q, r)) ?? null,
     } : null;
     // the land the villages work, worked (map/landuse.mjs): lies flat on the ground, so it is baked with it, province by

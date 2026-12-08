@@ -162,7 +162,7 @@ test('lazy and visual only: who imports what, the switch, and what did not chang
   const sprites = src('../../permutation-server/web/frontier/map/sprites.mjs');
   assert.doesNotMatch(sprites, /tilelook\.mjs['"]/, 'the painter never imports the looks: the page hands them over');
   assert.match(sprites, /^let LOOK = null;$/m);
-  assert.match(sprites, /^export function setTileLook\(look\) \{ LOOK = look \?\? null; for \(const a of ARTS\) a\.relook\(\); \}$/m);
+  assert.match(sprites, /^export function setTileLook\(look\) \{ LOOK = look \?\? null; EDGE_INK = \{\}; for \(const a of ARTS\) a\.relook\(\); \}$/m);   // (tiles-all: tile-edges' biome inks go with the look)
   assert.match(sprites, /relook\(\) \{\n    this\.groundCache\.clear\(\); this\.groundPixels = 0;\n    this\.farCache\.clear\(\); this\.farLast\.clear\(\); this\.farPixels = 0;\n    this\.modelSig = null;\n    this\.onLoad\(\);\n  \}/);
   // without a look every choice is the first art's (each use is behind `LOOK &&` / `lk &&` / `lk?.`)
   assert.match(sprites, /const lookOf = \(t\) => \(LOOK && !t\.cloud \? \(t\.lk \?\?= LOOK\.of\(t\.q, t\.r\)\) : null\);/);

@@ -175,6 +175,8 @@ export function tint(img, biome, kind = 'ground') {
  *   ground(art, size, lk, name, img)  → the sprite to draw for the tile's ground: `name` its kind of ground when the
  *                                       tile is plain land (no river, no site), else null; `img` the first art's sprite
  *   tint(img, biome, kind)            → the recoloured sprite (trees, mountains, props of a river or a site)
+ *   ink(rgb, biome, kind)             → one colour `[r, g, b]` in the biome's palette (tiles-all: tile-edges' bushes
+ *                                       and reeds are drawn by code in fixed greens; they wear the biome's colours)
  */
 export function createTileLook() {
   const NONE = Object.freeze({ b: '', v: 0, own: false });
@@ -195,5 +197,6 @@ export function createTileLook() {
       return lk.b && img ? tint(img, lk.b, 'ground') : img;
     },
     tint,
+    ink(rgb, biome, kind = 'tree') { const o = tintPixel(rgb[0], rgb[1], rgb[2], biome, kind); return [Math.round(o[0]), Math.round(o[1]), Math.round(o[2])]; },
   };
 }

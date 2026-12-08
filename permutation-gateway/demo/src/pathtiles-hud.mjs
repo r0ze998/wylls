@@ -7,6 +7,7 @@ import { setPathLayer } from '../../../permutation-server/web/frontier/map/patht
 import { pathMemory, pathTilesFromGoal } from '../../../permutation-server/web/frontier/map/pathtiles-goal.mjs';
 // (tile-paths: the paths' variations — big props round castles / work sites / the marker as a path goes on; this chunk only)
 import { pathVarietyFromGoal } from '../../../permutation-server/web/frontier/map/pathtiles-variety.mjs';
+import { tileSwitchOff } from '../../../permutation-server/web/frontier/map/tileswitch.mjs';
 import { DIRECTIONS, locate, tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 
 /** Start following the goal record (not with ?pathtiles=off in the address). `invalidate` is the page's (fstate.mjs): the map is asked to redraw when the art changes. Returns stop. */
