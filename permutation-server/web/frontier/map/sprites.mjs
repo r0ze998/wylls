@@ -532,6 +532,13 @@ export class SpriteArt {
     loadTileEdges(() => this.onLoad());
   }
 
+  /**
+   * tile-art: whether tile `t` wears the temperate look whatever its climate — it is in the viewer's home province
+   * (Q-VPR608-1 (b)) or within two tiles of one of the viewer's own villages (owner 2026-12-09 00:44, Q-VPR613-1 (b):
+   * a village on the edge of its province had lava one tile away). A look rule only: no rule, number or yield reads it.
+   */
+  homeLook(t) { return this.homeProv === `${t.p},${t.pq}` || (!!LOOK && this.homeNear?.length > 0 && LOOK.near(t.q, t.r, this.homeNear)); }
+
   /** tile-art: the look of the ground changed (setTileLook): every kept picture of the ground is of the old look. */
   relook() {
     this.groundCache.clear(); this.groundPixels = 0;
@@ -1106,6 +1113,16 @@ export class SpriteArt {
     // (tiles-all, owner 22:11 Q-VPR608-1 (b)): the viewer's home province always wears the temperate look — the first
     // screen reads as a green home, the strange lands lie beyond (a look rule only: no rule, number or yield reads it)
     this.homeProv = survey && !survey.showAll && Number.isInteger(survey.home?.p) && Number.isInteger(survey.home?.q) ? `${survey.home.p},${survey.home.q}` : null;
+    // (owner 12-09 00:44 Q-VPR613-1 (b)): and so does every tile within two tiles of one of the viewer's own villages,
+    // in whatever province it lies (`homeNearSig`: per province outside the home one, which of its tiles those are —
+    // the key of its ground bitmap)
+    this.homeNear = survey && !survey.showAll ? (survey.villages ?? []).filter(v => Number.isInteger(v?.p) && Number.isInteger(v?.q) && Number.isInteger(v?.tile)).map(v => tileHex(v.p, v.q, v.tile)) : [];
+    this.homeNearSig = new Map();
+    if (LOOK && this.homeNear.length) {
+      const by = new Map();
+      for (const t of tiles) if (!t.cloud && this.homeProv !== t.pk && LOOK.near(t.q, t.r, this.homeNear)) (by.get(t.pk) ?? by.set(t.pk, []).get(t.pk)).push(t.idx);
+      for (const [pk, list] of by) this.homeNearSig.set(pk, list.join('.'));
+    }
     // on-tile props (map/tileprops.mjs, tile-props): decoration by the tile's hex and terrain alone; never where the tile
     // carries something of its own (a site, a road, a river, a relic, a waystone, a path's art, a camp, a Seat's land)
     const { pick: tpPick, biomeAt: tpBiome } = tilePropsNow();
@@ -1115,7 +1132,7 @@ export class SpriteArt {
       // (tiles-all: the biome is tile-art's look of the land when the page has one — LOOK.of(q, r).b, '' = temperate —
       //  unless a preview (?propsbiome=) set one; a biome's grassland already carries tile-art's large baked pieces
       //  (palms, snowy firs, lava pools, crystals, bog pools) in its own ground sprite, so no prop is laid over them)
-      const lb = LOOK ? LOOK.of(t.q, t.r, false, this.homeProv === `${t.p},${t.pq}`).b : '';
+      const lb = LOOK ? LOOK.of(t.q, t.r, false, this.homeLook(t)).b : '';
       if (lb && !tpBiome && t.name === 'grassland') { t.tp = null; continue; }
       t.tp = tpPick(t.q, t.r, t.name, (dq, dr) => byHex.get(keyOf(t.q + dq, t.r + dr))?.name ?? null, tpBiome?.(t.q, t.r) ?? (lb || 'temperate'));
     }
@@ -1281,7 +1298,7 @@ export class SpriteArt {
     // (a tile of land that touches water is a coast: the look may dress it as a beach)
     // (a coast: land touching water, or — tiles-all, tile-art-3's coast_water — water touching land; home: Q-VPR608-1 (b))
     const coastOf = (t) => EDGE_DIRS.some(([dq, dr]) => { const n = chartName(t.q + dq, t.r + dr); return t.name === 'water' ? !!n && n !== 'water' : n === 'water'; });
-    const lookOf = (t) => (LOOK && !t.cloud ? (t.lk ??= LOOK.of(t.q, t.r, coastOf(t), this.homeProv === `${t.p},${t.pq}`)) : null);
+    const lookOf = (t) => (LOOK && !t.cloud ? (t.lk ??= LOOK.of(t.q, t.r, coastOf(t), this.homeLook(t))) : null);
     const plainGround = (t) => !t.river && !siteGround(t);
     // tile-water: a water tile's own picture (`{ kind, v, sprite }`, kept on the tile; sprite null = the picture it had),
     // from its place alone: the land round it, its body of water, a river that runs into it, the look's biome
@@ -1340,7 +1357,7 @@ export class SpriteArt {
       // (a hex outside the picture's tiles: the same choice from its coordinates)
       const gname = CODE_RELIEF[name] && !RELIEF_OFF ? RELIEF_GROUND[name] : name;
       const first = this.image('terrain', s.key, `${gname}_${artVariant(q, r)}`);
-      const img = first && LOOK ? LOOK.ground(this, s.key, LOOK.of(q, r), gname, first) : first;
+      const img = first && LOOK ? LOOK.ground(this, s.key, LOOK.of(q, r, false, this.homeNear?.length > 0 && LOOK.near(q, r, this.homeNear)), gname, first) : first;
       return img ? spriteColour(img) : null;
     };
     const paintsAt = (q, r) => { const t = byHex.get(keyOf(q, r)); return !!t && !t.cloud && painted(t); };
@@ -1435,7 +1452,7 @@ export class SpriteArt {
         this.waiting = 0;
         const bake = (e, list) => {
           const sv = svOf(e), chartOnly = sv?.kind === 'chart';
-          const key = `${e.p},${e.q}@${s.key}${lo ? `~${lo}` : ''}${EDGES ? '+e' : ''}|${e.prov?.roadMask ?? ''}|${ringsOpen ?? ''}|${washSig.get(`${e.p},${e.q}`) ?? ''}|${sv?.sig ?? ''}|${this.luBy?.get(`${e.p},${e.q}`)?.sig ?? ''}|${tpNow.version}|${this.homeProv === `${e.p},${e.q}` ? 'h' : ''}`;
+          const key = `${e.p},${e.q}@${s.key}${lo ? `~${lo}` : ''}${EDGES ? '+e' : ''}|${e.prov?.roadMask ?? ''}|${ringsOpen ?? ''}|${washSig.get(`${e.p},${e.q}`) ?? ''}|${sv?.sig ?? ''}|${this.luBy?.get(`${e.p},${e.q}`)?.sig ?? ''}|${tpNow.version}|${this.homeProv === `${e.p},${e.q}` ? 'h' : this.homeNearSig?.get(`${e.p},${e.q}`) ?? ''}`;
           const hit = this.groundCache.get(key);
           if (hit) { hit.pass = pass; this.groundCache.delete(key); this.groundCache.set(key, hit); return hit; }
           // (`rush`: the opening prepares its first picture. A bitmap made while a sprite of it is still on its way is
