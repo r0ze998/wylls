@@ -393,6 +393,20 @@ export const REALM_FAR = Object.freeze({ fill: 0.22, fillNear: 0.18, colour: 3.6
  * ash swallowed the one wash); the world view's village marks get a dark ring of `ring` screen px round the ivory rim.
  */
 export const BIOME_WORLD = Object.freeze({ far: 0.5, wash: 0.6, ring: 1 });
+/** (Q-LPT-4 (b)) A biome's ground sprite laid at BIOME_WORLD.far over the temperate one, made once per pair: the far
+ *  bitmaps draw one sprite a tile, as before. Without a canvas: null (the caller draws the two). */
+const fadedOf = new WeakMap();
+function fadedGround(img, green) {
+  let m = fadedOf.get(img);
+  if (!m) { m = new WeakMap(); fadedOf.set(img, m); }
+  if (m.has(green)) return m.get(green);
+  const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+  const cv = w > 0 && h > 0 ? spare(w, h) : null, g = cv?.getContext?.('2d');
+  let out = null;
+  if (g) { g.drawImage(green, 0, 0, w, h); g.globalAlpha = BIOME_WORLD.far; g.drawImage(img, 0, 0, w, h); g.globalAlpha = 1; out = cv; }
+  m.set(green, out);
+  return out;
+}
 /** The relief of the tile view: how much wider and taller than its sprite a mountain or a wood is drawn, about a foot `foot` hex radii below its tile's centre, and how dark its cast shadow is. */
 export const RISE = Object.freeze({ mountain: Object.freeze({ w: 1.22, h: 1.42, foot: 0.3, shadow: 0.2 }), forest: Object.freeze({ w: 1.06, h: 1.2, foot: 0.34, shadow: 0 }) });
 /**
@@ -1382,7 +1396,9 @@ export class SpriteArt {
       if (!img) { polygon(g, hexPoints(t.x, t.y, 0), FLAT[t.name][0], null); return; }
       // (Q-LPT-4 (b): from afar a biome's land half way back to the temperate green under it)
       const green = far && lk?.b && plainGround(t) && t.name !== 'water' ? this.image('terrain', s.key, `${coded(t) ? RELIEF_GROUND[t.name] : t.name}_${t.v}`) : null;
-      if (green) { draw(green, t); g.globalAlpha = BIOME_WORLD.far; draw(img, t); g.globalAlpha = 1; }
+      const both = green && fadedGround(img, green);
+      if (both) draw(both, t);
+      else if (green) { draw(green, t); g.globalAlpha = BIOME_WORLD.far; draw(img, t); g.globalAlpha = 1; }
       else draw(img, t);
       // (a look's own ground has what lies low on it painted in; on a biome's land the first art's is recoloured)
       if (lowProp(t) && !lk?.own && !waterOf(t)?.sprite) { const low = this.image('props', s.key, `${t.name}_${t.v}`); if (low) draw(low, t); }

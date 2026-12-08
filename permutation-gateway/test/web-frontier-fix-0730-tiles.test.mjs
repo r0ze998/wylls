@@ -149,7 +149,9 @@ test('(9) from afar the biome grounds lie half way back to green; the wash once 
   assert.match(SPRITES, /^export const BIOME_WORLD = Object\.freeze\(\{ far: 0\.5, wash: 0\.6, ring: 1 \}\);$/m);
   // far: the temperate ground first, the biome's at BIOME_WORLD.far over it (land only, not water)
   assert.match(SPRITES, /const green = far && lk\?\.b && plainGround\(t\) && t\.name !== 'water' \? this\.image\('terrain', s\.key, `\$\{coded\(t\) \? RELIEF_GROUND\[t\.name\] : t\.name\}_\$\{t\.v\}`\) : null;/);
-  assert.match(SPRITES, /if \(green\) \{ draw\(green, t\); g\.globalAlpha = BIOME_WORLD\.far; draw\(img, t\); g\.globalAlpha = 1; \}\n\s*else draw\(img, t\);/);
+  // (one pre-blended sprite per pair, made once: the far bitmaps keep one draw a tile; the two-draw path without a canvas)
+  assert.match(SPRITES, /const both = green && fadedGround\(img, green\);\n\s*if \(both\) draw\(both, t\);\n\s*else if \(green\) \{ draw\(green, t\); g\.globalAlpha = BIOME_WORLD\.far; draw\(img, t\); g\.globalAlpha = 1; \}\n\s*else draw\(img, t\);/);
+  assert.match(SPRITES, /if \(g\) \{ g\.drawImage\(green, 0, 0, w, h\); g\.globalAlpha = BIOME_WORLD\.far; g\.drawImage\(img, 0, 0, w, h\); g\.globalAlpha = 1; out = cv; \}/);
   assert.match(SPRITES, /if \(o && !far && lookOf\(t\)\?\.b\) \{ g\.globalAlpha = \(w\.quiet \? OTHER_WASH : 1\) \* BIOME_WORLD\.wash; draw\(o, t\);/);
   assert.match(SPRITES, /ctx\.lineWidth = BIOME_WORLD\.ring \* unit; ctx\.strokeStyle = 'rgba\(20,26,24,0\.85\)'; ctx\.stroke\(\);/);
   // the far bitmaps are the views below the tile view: LOD_EDGES.tileIn is the owner's "zoom about 0.5"
