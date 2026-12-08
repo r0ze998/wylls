@@ -730,6 +730,10 @@ Q-LP42-1 a）。下の「地図の印」で 4 つの印の意味が読めます�
 言葉（敵対／味方）が出ます（オーナー Q-LP42-3 a）。何も保存しません。横向きのスマホ（667x375）では、村のシートが出ているあいだ
 どちらのボタンも地図のあいた所が見つかりません。
 
+建物のマスを選んでいるあいだ（§5a）は 2 つのボタンが隠れ、光るマスに重なりません。開いていた「関係」のカードも、マス選びが
+始まると閉じます（PC ではカードが光るマスに重なっていました）。マスを選ぶ・「やめる」・Esc で選び終わるとボタンは戻ります。
+カードは閉じたままで、もう一度「関係」を押すと開きます（fix-vpr533、オーナー Q-VPR533-1 (a)。fix-vpr539、オーナー Q-VPR539-1 (a)）。
+
 ## 7. 音楽と音（項目 ㉓、#374）
 
 体験版には BGM があります。ゲームの場面ごとに 1 曲で、場面が変わると約 2 秒で曲が入れ替わります（`demo/src/bgmhud.mjs`）：
@@ -755,6 +759,11 @@ Q-LP42-1 a）。下の「地図の印」で 4 つの印の意味が読めます�
   くれないときは、鳴らせるようになった最初のときに流れます。
 - **オン／オフ**：「その他 → 設定」に **「音楽」オン／オフ** があり、となりが **「音」オン／オフ**（ページの短い効果音）です。
   それぞれ自分のほうだけを切り替えます。音楽ははじめオンで、選んだものはこのブラウザが覚えます（「最初から」でも消えません）。
+- **ターンの合図音は、オンにするまで鳴りません**（項目 ㉓、#394。オーナー r0ze 2026-12-07）。その 2 行の下に
+  **「ターンの合図音」オン／オフ** があります。はじめは**オフ**です。新しいターンの波紋・帯・時計はいつもどおり出て、合図音だけが
+  鳴りません。オンにすると、新しいターンのたびに低い青銅の音が鳴ります（打ち方は毎回少し違い、音の高さは同じです）。選んだ
+  ものはこのブラウザが覚えます（「最初から」でも消えません）。「音」オフとスピーカーのボタンは合図音も消しますが、この切り替えは
+  変えません。
 - **上の帯のスピーカーのボタン**は**すべて**を消します（オーナー r0ze 2026-11-30、Q-BGM-4）：音か音楽のどちらかが鳴る状態なら
   「オン」で、押すと両方が止まり（「音を消す」）、両方止まっているときに押すと両方が戻ります（「音を出す」）。
 - **ページに触れるまで何も読み込みません。** ブラウザは最初に押すかキーを打つまで音を鳴らさないので、それまでは曲を取りに
@@ -817,8 +826,8 @@ Q-LP42-1 a）。下の「地図の印」で 4 つの印の意味が読めます�
 `app.mjs:3885`（吹き出しの番号）、`app.mjs:5114`〜`5133`（Esc）、`app.mjs:3194`〜`3199`（スピーカーの名前）、
 `app.mjs:4333`（`giveBackDrawerFocus`）と `hud/kbfocus.mjs:228`〜`237`（`nameOpener`・`findOpener`）、`app.mjs:3557`
 （`sayFeed`）と `hud/feed.mjs:444`（`said`）、`app.mjs:816`（`syncMotionClass`）と `frontier.css:878`、
-`permutation-gateway/demo/src/goalhud.mjs:2511`〜`2586`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
-`goalhud.mjs:2631`（`revealInCard`）、`goalhud.mjs:2700`（`resultClosedFocus`）、`goalhud.mjs:2706`（`resultKeys`）、
+`permutation-gateway/demo/src/goalhud.mjs:2524`〜`2599`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
+`goalhud.mjs:2644`（`revealInCard`）、`goalhud.mjs:2713`（`resultClosedFocus`）、`goalhud.mjs:2719`（`resultKeys`）、
 `permutation-gateway/demo/src/skiplinks.mjs`、`permutation-gateway/demo/src/phonelayout.mjs:214`（`uprightFence`）、
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`〜`139`（`landFocus`・`nameRest`）、`app.mjs:944`〜`953`
 （それを呼ぶ引き出しの書き込み）。
