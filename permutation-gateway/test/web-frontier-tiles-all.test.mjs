@@ -52,3 +52,13 @@ test('tile-edges: the bleed lays tile-art\'s ground (groundImage), its switch is
   // the ground bitmap's key: edges (+e) and the props' version both make a province's bitmap again
   assert.match(s, /\$\{EDGES \? '\+e' : ''\}\|[^\n]*\|\$\{tpNow\.version\}`;/);
 });
+
+test('tile-paths: the variations\' switch is in the list; a path building\'s tile carries no prop (they never overlap)', () => {
+  const hud = src('../demo/src/pathtiles-hud.mjs');
+  assert.match(hud, /const varietyOff = tileSwitchOff\('pathvariety'\);/);
+  assert.doesNotMatch(hud, /get\('pathvariety'\)/);
+  // the variations are path art (t.path, set in the model from the 'variety' layer); the props' pass skips any t.path
+  const s = src(SPRITES);
+  assert.match(s, /if \(t\.cloud \|\| t\.site !== undefined \|\| t\.road \|\| t\.river \|\| t\.relic \|\| t\.waystone \|\| t\.path \|\| t\.camp\) continue;/);
+  assert.ok(s.indexOf('pathTilesNow().version') < s.indexOf('tilePropsNow().version'), 'the model is re-read when the path layers change, so the props move off a new path tile');
+});
