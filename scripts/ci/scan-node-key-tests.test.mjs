@@ -161,3 +161,26 @@ test('a review without its closure digest, or with a target that changed, fails 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// fix-repin-trunc (2026-12-07, D-repin-557-1): the exit-5 report used to be console.error + process.exit; into a pipe on
+// macOS it was cut at 64 KiB (396 stale lines read as 346). It is now written synchronously and ends with its own count.
+test('a report larger than a pipe buffer (900 stale lines, > 64 KiB) reaches a pipe whole and ends with its total line', () => {
+  const N = 900, name = i => `workstreams/06-creation/test/${'gone-'.repeat(20)}${i}.test.mjs`;
+  const dir = tree({
+    'workstreams/06-creation/test/clean.test.mjs': `import assert from 'node:assert';\n`,
+    'scripts/ci/node-key-tests.txt': '',
+    'scripts/ci/node-key-reviewed.txt': Array.from({ length: N }, (_, i) => `${name(i)}  closure=${'0'.repeat(64)}  # its file is gone\n`).join('') + 'no-closure-here\n',
+  });
+  try {
+    const r = run(dir, ['--check']); // spawnSync: stderr is a pipe
+    assert.equal(r.status, 5);
+    assert.ok(Buffer.byteLength(r.stderr) > 2 * 65536, `the report is larger than a pipe buffer (${Buffer.byteLength(r.stderr)} bytes)`);
+    const stale = [...r.stderr.matchAll(/stale review \(what it read changed; review again\): (\S+)/g)].map(m => m[1]);
+    assert.equal(stale.length, N, 'every stale line arrives');
+    assert.deepEqual(stale, Array.from({ length: N }, (_, i) => name(i)));
+    assert.equal(r.stderr.split('\n').filter(l => l.startsWith('  ')).length, N + 1, 'every report line arrives (900 stale + 1 malformed)');
+    assert.ok(r.stderr.endsWith(`\ntotal: ${N + 1} (${N} stale review)\n`), `the last line is the count: ${r.stderr.slice(-60)}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

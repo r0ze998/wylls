@@ -336,7 +336,8 @@ test('trails: capped at the last 24 tiles, aid carts remembered like caravans, s
 
 test('every art id names one path and a known sprite family; the default feed only ever puts known ids', () => {
   for (const [id, a] of Object.entries(PATH_ART)) {
-    assert.ok(['science', 'economy', 'exploration', 'diplomacy'].includes(a.path), id);
+    // (tile-paths 2026-12-08: the variations v_* add the conquest path — siege camp, scorch, fort, watchtower)
+    assert.ok(['science', 'economy', 'exploration', 'diplomacy', ...(id.startsWith('v_war_') ? ['conquest'] : [])].includes(a.path), id);
     assert.ok(Object.isFrozen(a), `${id} frozen`);
   }
   assert.ok(Object.isFrozen(PATH_ART));

@@ -177,7 +177,13 @@ test('Q-LP67-3 (a): the rival village\'s card names its finished buildings — �
   const spr = src(`${WEB}map/sprites.mjs`);
   assert.ok(spr.includes('if (!far && rivalBy && t.lv === L3) rivalOf(t);'));
   assert.ok(spr.includes("const annex = !mineV ? (t.lv === L3 ? rivalHome?.get(`${t.p},${t.pq},${t.idx}`) ?? null : null)"));
-  assert.ok(spr.includes('paintBuildingTile(g, t.x, t.y, RADIUS, { kind: BUILDING_KINDS[x.item], level: x.done, faction: x.nation ?? 0, own: false });'));
+  assert.ok(spr.includes('paintBuildingTile(g, t.x, t.y, RADIUS, { kind: BUILDING_KINDS[x.item], level: x.done, faction: x.nation ?? 0, own: false, at: { hq: t.q, hr: t.r, capped } });'));
+  // (lane-d-catchup, verify-pr619 F2) with village-bld-wire's big art: the rival copy gets the own copy's layout and height
+  // cap — the same `capped` reading as the own building's (a village, camp, relic or waystone just above keeps it low)
+  const capRead = 'const capped = [keyOf(t.q, t.r - 1), keyOf(t.q + 1, t.r - 1)].map(k => byHex.get(k)).some(n => n && !n.cloud && (n.site !== undefined || n.camp || n.relic || n.waystone));';
+  const rivalFn = spr.slice(spr.indexOf('const rivalOf = (t) => {'), spr.indexOf('const rivalOf = (t) => {') + 1400);
+  assert.ok(rivalFn.includes(capRead), 'rivalOf reads the cap as the own building does');
+  assert.equal(spr.split(capRead).length - 1, 2, 'the own and the rival building, one reading each');
   // no "season" / "AI" in what the player reads here
   for (const w of [P.rivalBuildingsLine(['書庫']), S.plotGainWords('Food', 3)]) assert.doesNotMatch(w, /season|シーズン|\bAI\b/i);
 });
