@@ -34,6 +34,7 @@ import { installPieces, FLY_LANDS, SEAL_PX, COLUMN_SECS, FORMING_SECS } from './
 import { stageBattle, cancelStagedPlay } from './battle.mjs';
 import { endBattle } from '../people/battle.mjs';
 import { installIdle } from './idle.mjs';
+import { installAftermath } from './aftermath.mjs';
 import { NARROW } from './safe.mjs';
 
 const fill = f => FACTION_FILL[f] ?? TONE.brassHi;
@@ -83,20 +84,28 @@ export function orderResults(list) {
 }
 
 // ------------------------------------------------------------------ the compositions
-/** Whether the toll writes its banner (Q-LP43-3 (a)): not before Join — no nation chosen, `FS.land.stage` 'none'. Pure. */
-export const tollBanner = FS => FS?.land?.stage !== 'none';
 /**
- * The bell tolls: `{turn, home: {p, q, tile} | null, banner}`. `banner` false: the ripple, the chip and the bell only, no
- * 「ターン N / 新しいターン」 (recs-lp41-43, owner Q-LP43-3 (a): before Join it covered the nations sheet's top on phones for
- * ~1.2 s every turn, loop-play43).
+ * Whether the toll writes its banner (Q-LP43-3 (a)): not before Join — no nation chosen, `FS.land.stage` 'none'. Nor while
+ * the demo's result screen stands (fix-rwp, owner Q-RWP-6 (a), inbox 2026-12-07-2240: the world ticks on behind the dimmed
+ * Victory / Defeat card, and 「ターン 125 / 新しいターン」 played over it every turn — `FS.resultScreen`, kept by the demo's
+ * goal card, demo/src/goalhud.mjs). Pure.
  */
-export function playToll(fx, { turn, home = null, wait = 0, banner = true } = {}) {
+export const tollBanner = FS => FS?.land?.stage !== 'none' && FS?.resultScreen !== true;
+/**
+ * The bell tolls: `{turn, home: {p, q, tile} | null, banner, quiet}`. `banner` false: the ripple, the chip and the bell only, no
+ * 「ターン N / 新しいターン」 (recs-lp41-43, owner Q-LP43-3 (a): before Join it covered the nations sheet's top on phones for
+ * ~1.2 s every turn, loop-play43). `quiet` true: the ripple on the map alone — no banner, no burst on the dial, no bell
+ * (fix-vpr604, owner Q-VPR604-1 (a): once the demo's game has its result the dial stands at that turn, and "A new turn"
+ * with the chime every turn said the game went on; the world itself still turns underneath).
+ */
+export function playToll(fx, { turn, home = null, wait = 0, banner = true, quiet = false } = {}) {
   const engineInView = fx.onStage(0, 0);
   const h = worldOf(home), v = fx.view();
   // from the Engine when it is in view; else from the viewer's own village; else from the middle of what is looked at
   const o = engineInView ? { x: 0, y: 0 } : h ?? { x: v.x, y: v.y };
   const seed = `bell|${turn}`;
   fx.play('toll', { ...o, seed });
+  if (quiet === true) return;
   fx.play('chip', { el: '#bell-chip', delay: 0.2, seed });
   // under the dial, at the top of the stage the HUD leaves free (a phone: between its two columns of buttons, on two lines)
   // (`wait`: a battle is on stage and its verdict stands where this banner would: the stroke and the bell are now, the
@@ -520,6 +529,8 @@ export function installStage(fx, { bus = defaultBus } = {}) {
   if (fx.staged) return fx.staged;
   installPieces(fx);
   installIdle(fx);
+  // battle aftermath on the tiles (WYL-16): scorch, debris, riderless mounts, damaged walls, fading over AFTERMATH_TURNS
+  fx.aftermath = installAftermath(fx, { bus });
   const offs = [];
   const on = (type, fn) => offs.push(bus.on(type, p => { if (fx.mounted) fn(p ?? {}); }));
 
@@ -590,7 +601,9 @@ export function installStage(fx, { bus = defaultBus } = {}) {
     bus.emit('turn:results', { turn, items: results.map(pubResult), fresh: ordered.map(pubResult), startsIn: wait, gap: RESULT_GAP });
   });
   on('plots:yield', a => playPlotYields(fx, a));
-  on('turn:urgent', () => {
+  on('turn:urgent', p => {
+    // (fix-vpr604, Q-VPR604-1 (a): no tick of the last 30 s once the game has its result — the dial no longer counts)
+    if (p?.quiet === true) return;
     fx.play('chip', { el: '#bell-chip', color: TONE.ember, fill: 0.4, seed: `urgent|${turn}` });
     fx.sound('tick', { seed: 'urgent' });
   });

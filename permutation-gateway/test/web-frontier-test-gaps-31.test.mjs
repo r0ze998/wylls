@@ -24,7 +24,9 @@ import { TEXT, cardModel, cardHtml, explorationModel, endCastles, endScience, en
 import { game } from '../demo/goal-playtest.mjs';
 
 const AFTER = 60, HOLD = X.DEMO_EXPLORATION.holdBells;
-const ALL = { science: true, economy: true, exploration: true };
+// (econ-escort, owner Q-EL-1/2: the worlds without the player's escort:200 lever — the Cinder/Ember tie is what F1 reads;
+//  the escorted page is web-frontier-econ-levers.test.mjs)
+const ALL = { science: true, economy: { levers: ['none'] }, exploration: true };
 // every game plays all four paths; each ends by a different one (the same games as verify-fl46's seeded run)
 const GAMES = {
   castles: { nation: 3, strategy: 'active', set: {}, ...ALL, want: 'territory' },

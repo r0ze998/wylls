@@ -23,20 +23,22 @@ const order = (body, ...parts) => { let at = -1; for (const p of parts) { const 
 const pb = fnOf(app, 'export async function playBattle(');
 
 test('T1 a play carries its world', () => {
-  order(pb, 'const world = momentWorld(), source = heraldRef;', 'const play = startBattle(scene, performance.now() / 1000, BATTLE_SPEEDS[fx] || 1);', 'play.world = world;', 'FS.battles = [', "fxEmit('battle', {");
+  order(pb, 'const world = momentWorld(), source = heraldRef;', 'const play = startBattle(scene, performance.now() / 1000, BATTLE_SPEEDS[fx] || 1, short ? { warp: PLAYBACK.knots } : {});', 'play.world = world;', 'FS.battles = [', "fxEmit('battle', {");
 });
 
 test('T2 the way back after a battle: one world, no touch since', () => {
   assert.ok(app.includes('let battleKeepWorld, battleTouched = null;'));
   order(pb, 'if (focus && mapRef) {', "if (battleKeepWorld !== world) { clearTimeout(battleBack); battleBack = null; camKeep.drop('battle'); }", 'battleKeepWorld = world;',
     "if (camKeep.keep('battle')) battleTouched = mapRef.touchedAt ?? null;", 'mapRef.flyTo({ p, q, tile: scene.tiles[0].idx, zoom: 2.1 }, 500);', 'clearTimeout(battleBack);',
-    'battleBack = setTimeout(() => {', 'battleBack = null;', "if (momentWorld() !== world || (mapRef?.touchedAt ?? null) !== battleTouched) { camKeep.drop('battle'); return; }",
-    "camKeep.back('battle', { ms: calm() ? 0 : 420, slack: Infinity });");
+    'const back = () => {', 'battleBack = null; battleSkipOff?.(); battleSkipOff = null;', "if (momentWorld() !== world || (mapRef?.touchedAt ?? null) !== battleTouched) { camKeep.drop('battle'); return; }",
+    "camKeep.back('battle', { ms: calm() ? 0 : 420, slack: Infinity });", 'battleBack = setTimeout(back, secs * 1000);',
+    // (fix-577, verify-pr577b F-5: a skipped short playback brings the camera back when its result has gone, with the same conditions)
+    "battleSkipOff = fxOn('battle:skip', e => {", 'if (battleBack !== timer) return;', 'battleBack = setTimeout(back, (warpEnd(PLAYBACK.skipped) + 0.9) * 1000);');
   assert.doesNotMatch(pb, /setTimeout\(\(\) => camKeep\.back\('battle'/, 'no unconditioned way back is left');
 });
 
 test('T3 other worlds\' scenes end where they are drawn', () => {
-  assert.ok(app.includes('import { battleScene, startBattle, battleLive, endBattle, BATTLE_SPEEDS, PHASE } from \'./people/battle.mjs\';'));
+  assert.ok(app.includes('import { battleScene, startBattle, battleLive, endBattle, BATTLE_SPEEDS, PHASE, PLAYBACK } from \'./people/battle.mjs\';'));
   const end = fnOf(app, 'function endOtherWorldBattles(world) {');
   order(end, 'const gone = (FS.battles ?? []).filter(b => b.world !== undefined && b.world !== world);', 'if (!gone.length) return;',
     'FS.battles = (FS.battles ?? []).filter(b => !gone.includes(b));', "for (const b of gone) { endBattle(b); fxEmit('battle:end', { play: b }); }");

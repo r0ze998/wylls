@@ -55,6 +55,7 @@ permutation-gateway/test/faucet.test.mjs
 permutation-gateway/test/frontier-achievements.test.mjs
 permutation-gateway/test/frontier-cq-sdk.test.mjs
 permutation-gateway/test/frontier-expedition-depart-prepare.test.mjs
+permutation-gateway/test/frontier-join-sponsor-relay.test.mjs
 permutation-gateway/test/frontier-keeper-guard.test.mjs
 permutation-gateway/test/frontier-live-connect-fresh-economy.test.mjs
 permutation-gateway/test/frontier-local-play-act.test.mjs
@@ -72,6 +73,7 @@ permutation-gateway/test/frontier-local-play-runner-rejection.test.mjs
 permutation-gateway/test/frontier-prize.test.mjs
 permutation-gateway/test/frontier-process.test.mjs
 permutation-gateway/test/frontier-relay-parts.test.mjs
+permutation-gateway/test/frontier-relay-sponsor-cap.test.mjs
 permutation-gateway/test/frontier-relay.test.mjs
 permutation-gateway/test/frontier-sdk.test.mjs
 permutation-gateway/test/game.test.mjs
@@ -167,6 +169,7 @@ workstreams/05-ai-participation/model-api/test/no-keys-guard.test.mjs
 workstreams/06-creation/test/roles.test.mjs
 workstreams/13-citizens/test/abuse.test.mjs
 workstreams/13-citizens/test/assembly.test.mjs
+workstreams/13-citizens/test/devnet-resident.test.mjs
 workstreams/13-citizens/test/keyless.test.mjs
 workstreams/13-citizens/test/live-enact-read-once.test.mjs
 workstreams/13-citizens/test/live-enact-read.test.mjs
@@ -211,7 +214,6 @@ permutation-gateway/test/web-frontier-capture-lock-actions.test.mjs
 permutation-gateway/test/web-frontier-conquest-rust-report.test.mjs
 permutation-gateway/test/web-frontier-conquest-ui.test.mjs
 permutation-gateway/test/web-frontier-conquest-world-binding.test.mjs
-permutation-gateway/test/web-frontier-demo-bld-impl-3.test.mjs
 permutation-gateway/test/web-frontier-expedition-compose.test.mjs
 permutation-gateway/test/web-frontier-expedition-inspection.test.mjs
 permutation-gateway/test/web-frontier-fix-b6-b9.test.mjs

@@ -603,7 +603,8 @@ export default {
   '守り手の反撃で攻め手が {0} を失った': 'The defenders struck back: the attackers lost {0}',
   '与えた損害は、そのマスで相手側が失った兵の合計です（誰が誰を討ったかは記録にありません）。': '“Dealt” is the total the other sides lost on that tile (the record does not say who struck whom).',
   '戦いの演出': 'Clash scenes',
-  '動きの演出': 'Motion effects', '標準': 'Standard', '控えめ': 'Reduced', '音': 'Sound', '音楽': 'Music', 'オン': 'On',
+  'スキップ': 'Skip', '戦いの再生をとばして結果を見る': 'Skip the replay and see the result',
+  '動きの演出': 'Motion effects', '画面の揺れ': 'Screen shake', '弱め': 'Lighter', '戦いの跡 · 見本': 'Battle aftermath · sample', '標準': 'Standard', '控えめ': 'Reduced', '音': 'Sound', '音楽': 'Music', 'ターンの合図音': 'Turn chime', 'オン': 'On',
   'ふつう': 'Normal',
   '早送り': 'Fast',
   '自動では見せない': 'Only on request',
@@ -1271,6 +1272,7 @@ export default {
   '場所': 'Place',
   '{0}に、あなたの村ができました。': a => `Your village now stands ${atPlace(a)}.`,
   'ウォレットを使うのは、参加の署名のときだけです。そのあとの操作はこの端末のゲーム内の鍵が署名し、手数料はゲーム側が立て替えます（テスト用の SOL で、価値はありません）。': 'Your wallet is needed only to sign when you join. After that an in-game key on this device signs your actions, and the game covers the fees (test SOL, no value).',
+  'devnet では、参加の手数料と家賃は運営が立て替えます（1日の上限があります）。参加のあとは、あなたのウォレットが命令ごとに1回だけ署名し、手数料と家賃もウォレットから払います（devnet の SOL で、価値はありません。ゲーム内の鍵は作りません）。': 'On devnet the operator pays the fee and rent of your Join (within a daily limit). After you join, your wallet signs each command once and pays its fees and rent (devnet SOL, worth nothing; no in-game key is made).',
   'devnet では、あなたのウォレットが命令ごとに1回だけ署名し、手数料と家賃もウォレットから払います（devnet の SOL で、価値はありません。ゲーム内の鍵は作りません）。': 'On devnet your wallet signs each command once and pays its fees and rent itself (devnet SOL, of no value; no in-game key is made).',
   'ウォレットが2回、確認を求めます。ゲーム内の鍵を作るための署名と、参加のための署名です。': 'Your wallet will ask twice: once to sign for your in-game key, and once to sign for joining.',
   '村の申し込みには預け金が要ります（村の記録を置くための費用で、村ができればそこへ移り、できなければ払った人に戻ります）。額は「その他」の詳細にあります。': 'A village request needs a deposit (it pays for keeping the village\'s record: it moves there when the village is founded, and goes back to whoever paid it when it is not). The amount is under More, Details.',
@@ -1997,6 +1999,10 @@ export default {
   'この世界は止まっています。進行は保存されています。': 'This world is paused. Your progress is saved.',
   '終了済み': 'ended',
   'ターン {0} · 終了済み': 'Turn {0} · ended',
+  // (fix-lp75, Q-LP75-4 ★(a): the demo's dial after the game's result)
+  'ターン {0} · ゲーム終了': 'Turn {0} · Game Over',
+  // (verify-pr604: the card under the dial after the result)
+  'ゲーム終了': 'Game Over',
   'ローカルプレイでは、{0}はまだ送れません（読み取りのみ）。': 'In local play, {0} cannot be sent yet (read only).',
   '他国が占拠を進めている、あなたの国の砦': 'Keeps of your nation that another nation is taking',
 
@@ -3010,6 +3016,29 @@ export default {
   "今の産出では届きません": "not at your village's output now",
   "ターン {0} ごろに届きます": "about turn {0}",
   "科学：村に {0}（1ターン +{1}）。次の技術（{2}、あと {3}）は{4}。科学はひとりでに増え、待っても損はしません。": "Science: {0} in your village (+{1} a turn). Next tech ({2}, {3} to go): {4}. Science grows on its own; nothing is lost by waiting.",
+  // (fix-lp70, owner Q-LP70-1 (a): a second march into one province in one turn — refused before the seal, the next free turn offered)
+  "このターンには、あなたの別の軍勢もこの州に着きます。この世界では、同じターンにひとつの州へ着けるのは、ひとりにつき1軍勢です（2つ目は封を開けるときに断られ、兵の半分を失って戻ります）。到着のターンを変えてください。": "Another host of yours already arrives in this province on this turn. In this world only one host of each player may arrive in a province per turn (a second is refused when its seal is opened and comes home with half its troops). Choose another arrival turn.",
+  "ターン {0} には、あなたの別の軍勢がこの州に着きます。同じターンに着けるのは1軍勢です。": "Another host of yours arrives in this province on turn {0}. Only one may arrive per turn.",
+  "ターン {0} に着く": "Arrive on turn {0}",
+  "選べる到着のターンは、どれもふさがっています。": "Every arrival turn you can choose is taken.",
+  // (fix-lp70, owner Q-LP70-2 (a): a flag castle out of sight — forecast from its garrison alone, marked an estimate)
+  "推定（城の守備兵）": "Estimate (castle garrison)",
+  "予測（推定）": "Forecast (estimate)",
+  "城の守備兵だけを相手に {0} 回試した幅": "Range over {0} tries against the castle garrison only",
+  "推定です。見えていない城なので、城の守備兵だけを相手にルールで{0}回試しました。そこに立つほかの軍勢と、ほかの軍勢の到着は数えていません。": "An estimate. The castle is out of sight, so the rules were tried {0} times against its garrison only. Other hosts standing there and other arrivals are not counted.",
+  "推定：城の守備兵だけを相手に {0} 回試し、{1} 回マスに残った目安です": "Estimate: tried {0} times against the castle garrison only; your host held the tile {1} times",
+  "推定：城の守備兵と兵数を比べた目安です": "Estimate: troops compared with the castle garrison",
+  "見えていない城です。守り手は城の守備兵（記録から読んだ数）だけで推定しています。ほかの軍勢がいるかどうかは、ここからはわかりません。": "This castle is out of sight. The defenders are estimated from its garrison alone (the number in its record). Whether other hosts are there cannot be seen from here.",
+  "構えごとに、城の守備兵だけを相手に試した見込み": "Each stance tried against the castle garrison only",
+  // (fix-lp70, owner Q-LP70-3 (a): the doctrine's bonus, numbers from DOCTRINES_V3 — hud/doctrinetext.mjs)
+  "教義 {0}%": "Doctrine {0}%",
+  "到着のターンに与える損害 {0}%（{1}なら {2}%）": "{0}% damage on the arrival turn ({2}% with {1})",
+  "{0}で与える損害 {1}%": "{1}% damage with {0}",
+  "到着のターンに与える損害 {0}%": "{0}% damage on the arrival turn",
+  "進軍の時間 {0}%": "{0}% march time",
+  "城壁の石 {0}%": "{0}% stone for walls",
+  "教義の効果：{0}": "Doctrine: {0}",
+  "教義の効果：数値の上乗せはありません": "Doctrine: no bonus to the numbers",
   // (item 25-2: the bridge from the walletless demo into the real world — plain words for the guest: frontier/realworld.mjs)
   "本物の世界に参加する": "Join the real world",
   "体験版からようこそ。体験版と同じ{0}を選んであります。ほかの旗を押せば変えられます。": "Welcome from the demo. {0} is chosen, as in the demo; press another banner to change it.",
