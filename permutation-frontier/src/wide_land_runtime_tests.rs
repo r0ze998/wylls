@@ -4325,6 +4325,94 @@ fn march_route(
     (end.local(), dirs, entered)
 }
 
+/// Iron, defence (Q-ERA-I1 (b), owner 2026-12-05 12:58; `wide.rs`
+/// muster_as): a host mustered at a wide village whose nation's techs in
+/// effect include iron stores the Hold `dealt_bps` × 1.05; before iron
+/// reached the village (and for a village whose mask names another nation)
+/// the doctrine's number.
+#[test]
+fn wide_muster_stores_iron_dealt_only_at_a_village_that_knows_iron() {
+    use permutation_rules::frontier::doctrine::of_faction_v3;
+    use permutation_rules::frontier::research::{tech, VillageResearch};
+    use permutation_rules::frontier::stance::{Posture, Stance};
+    let _g = begin();
+    at_bell(1);
+    let mut w = Wide::rim();
+    let (coord, site, a, template) = w.land();
+    let payer = w.w.payer.clone();
+    w.fixture_rim_home(&a, &template, 0, 1_500 * MILLI);
+    assert_eq!(
+        code(w.file(&a, WALLET_A, coord, site, 2, 0, payer, None)),
+        Ok(())
+    );
+    assert_eq!(code(w.settle(&a, 0, coord, site, 1, None)), Ok(()));
+    at_bell(3);
+    assert_eq!(code(w.finalize(coord, site)), Ok(()));
+    records();
+    {
+        let hai = w.holding(coord, site);
+        let mut hd = hai.try_borrow_mut_data().unwrap();
+        put(&mut hd, H::reserve(0), &900u32.to_le_bytes());
+    }
+    let tiles: Vec<u8> = {
+        let pd = w.province_data(coord);
+        let passable = Ro(&pd).u64(PV::PASSABLE_MASK).unwrap();
+        let keep_tile = read_keep(&pd).unwrap().map(|k| k.tile);
+        let camp = Camp::read(&pd).unwrap();
+        let camp_tile = camp.present().then_some(camp.tile);
+        let n_sites = pd[PV::SITE_COUNT] as usize;
+        let sites = pd[PV::SITES..PV::SITES + n_sites].to_vec();
+        (1..61u8)
+            .filter(|t| {
+                passable & (1 << t) != 0
+                    && Some(*t) != keep_tile
+                    && Some(*t) != camp_tile
+                    && !sites.contains(t)
+            })
+            .take(3)
+            .collect()
+    };
+    for b in 1..=2 {
+        assert_eq!(code(w.resolve(coord, b)), Ok(()));
+    }
+    let hold = of_faction_v3(a.faction)
+        .unwrap()
+        .dealt_bps(Posture::Stance(Stance::Hold), false);
+    let set_mask = |w: &mut Wide, m: VillageResearch| {
+        let hai = w.holding(coord, site);
+        let mut hd = hai.try_borrow_mut_data().unwrap();
+        crate::proc::holding::set_research_mask(&mut hd, m).unwrap();
+    };
+    let iron = 1u16 << tech::IRON;
+    let dealt_at =
+        |w: &mut Wide, i: usize| read_entry(&w.province_data(coord), i).unwrap().dealt_bps;
+    // 1. no iron in the village yet: the doctrine's number
+    assert_eq!(
+        code(w.muster(&a, WALLET_A, coord, site, 0, 300, tiles[0])),
+        Ok(())
+    );
+    assert_eq!(dealt_at(&mut w, 0) as u32, hold);
+    // 2. iron applied, but stamped for another nation (a captured village's
+    //    old mask): still the doctrine's number
+    set_mask(
+        &mut w,
+        VillageResearch::new(iron, (a.faction + 1) % 6, true),
+    );
+    assert_eq!(
+        code(w.muster(&a, WALLET_A, coord, site, 0, 300, tiles[1])),
+        Ok(())
+    );
+    assert_eq!(dealt_at(&mut w, 1) as u32, hold);
+    // 3. the nation's iron in effect at the village: +5 %
+    set_mask(&mut w, VillageResearch::new(iron, a.faction, true));
+    assert_eq!(
+        code(w.muster(&a, WALLET_A, coord, site, 0, 300, tiles[2])),
+        Ok(())
+    );
+    assert_eq!(dealt_at(&mut w, 2) as u32, hold * 10_500 / 10_000);
+    assert!(dealt_at(&mut w, 2) > dealt_at(&mut w, 0));
+}
+
 /// The march between two wide provinces through the real dispatcher, over
 /// a departure the test stages **exactly as WideDepart would write it**
 /// (the debit gate keeps WideDepart's effects refused until the closed
@@ -5998,6 +6086,35 @@ fn wide_land_native_real_depart_train_hostile_combat_and_survivor_return() {
     not(target_os = "solana")
 ))]
 fn native_real_depart_round_trip(train_during_transit: bool, hostile_resident: bool) {
+    native_real_depart_round_trip_with(train_during_transit, hostile_resident, false);
+}
+
+/// Iron, attack (Q-ERA-I1 (b), owner 2026-12-05 12:58; `wide.rs`
+/// depart_as): A's village knows iron, so A's musters store the Hold
+/// number × 1.05 (defence, the village it stands at) and its real
+/// WideDepart writes the arriving Hold number × 1.05 into the transit
+/// record (attack, the village it leaves); B's village does not: B's
+/// numbers stay the doctrine's.
+#[cfg(all(
+    feature = "native-crypto-tests",
+    not(feature = "test-beacon"),
+    not(target_os = "solana")
+))]
+#[test]
+fn wide_land_native_iron_village_departs_with_five_percent_more_dealt() {
+    native_real_depart_round_trip_with(false, false, true);
+}
+
+#[cfg(all(
+    feature = "native-crypto-tests",
+    not(feature = "test-beacon"),
+    not(target_os = "solana")
+))]
+fn native_real_depart_round_trip_with(
+    train_during_transit: bool,
+    hostile_resident: bool,
+    iron: bool,
+) {
     use crate::crypto::quick;
     use crate::crypto::seal::tests::{cases, get, hex};
     use crate::crypto::sys;
@@ -6145,6 +6262,20 @@ fn native_real_depart_round_trip(train_during_transit: bool, hostile_resident: b
     assert!(w.final_ts_of(1) <= ts);
     assert_eq!(code(w.finalize(coord, site)), Ok(()));
     assert_eq!(code(w.finalize(coord, site_b)), Ok(()));
+    if iron {
+        let hai = w.holding(coord, site);
+        let mut hd = hai.try_borrow_mut_data().unwrap();
+        crate::proc::holding::set_research_mask(
+            &mut hd,
+            permutation_rules::frontier::research::VillageResearch::new(
+                1 << permutation_rules::frontier::research::tech::IRON,
+                a.faction,
+                true,
+            ),
+        )
+        .unwrap();
+    }
+    let iron_of = |d: u32| if iron { d * 10_500 / 10_000 } else { d };
     for bell in 1..=2 {
         assert_eq!(code(w.resolve(coord, bell)), Ok(()), "origin bell {bell}");
     }
@@ -6509,9 +6640,25 @@ fn native_real_depart_round_trip(train_during_transit: bool, hostile_resident: b
         assert_eq!(Ro(&hd).u64(H::ESCROW).unwrap(), total);
         assert_eq!(WideHolding::read(&hd).unwrap().open_transits, 1);
     }
-    let dealt = of_faction_v3(a.faction)
-        .unwrap()
-        .dealt_bps(Posture::Stance(Stance::Hold), true) as u16;
+    let dealt = iron_of(
+        of_faction_v3(a.faction)
+            .unwrap()
+            .dealt_bps(Posture::Stance(Stance::Hold), true),
+    ) as u16;
+    // (iron, defence: A's two mustered hosts — the musters went A, B, A — at
+    //  its iron village; B's host at B's village, which has no iron, not)
+    {
+        let pd = w.province_data(coord);
+        let hold = |f: u8| {
+            of_faction_v3(f)
+                .unwrap()
+                .dealt_bps(Posture::Stance(Stance::Hold), false)
+        };
+        let d = |i: usize| read_entry(&pd, i).unwrap().dealt_bps as u32;
+        assert_eq!(d(0), iron_of(hold(a.faction)), "A's first host");
+        assert_eq!(d(1), hold(b.faction), "B's host");
+        assert_eq!(d(2), iron_of(hold(a.faction)), "A's second host");
+    }
     let expected_a = WideTransit::depart(
         HOST_IDENTITY_FULL_REF_V1,
         host_a,
@@ -6713,6 +6860,31 @@ fn native_real_depart_round_trip(train_during_transit: bool, hostile_resident: b
         code(w.reveal_as(host_b, 0, dest, arrive, 1, pt_b, salt, ct_b, &via_b, PAYER2)),
         Ok(())
     );
+    // (iron, attack: A's arrival slot carries the sealed stance's arriving
+    //  number × 1.05 — the village it left knows iron; B's slot the doctrine's)
+    {
+        let slot_dealt = |w: &mut Wide, f: u8, i: u8| {
+            wa::WideArrivalSlot::read(&w.slot(dest, arrive, f, i).try_borrow_data().unwrap())
+                .unwrap()
+        };
+        let sa = slot_dealt(&mut w, a.faction, 0);
+        let sb = slot_dealt(&mut w, b.faction, 1);
+        let arriving = |f: u8, st: u8| {
+            of_faction_v3(f)
+                .unwrap()
+                .dealt_bps(Posture::Stance(Stance::from_u8(st).unwrap()), true)
+        };
+        assert_eq!(
+            sa.dealt_bps as u32,
+            iron_of(arriving(a.faction, sa.stance)),
+            "A's slot"
+        );
+        assert_eq!(
+            sb.dealt_bps as u32,
+            arriving(b.faction, sb.stance),
+            "B's slot"
+        );
+    }
     for prov in [dest, other_dest] {
         let rn0 = Ro(&w.province_data(prov)).u32(PV::RESOLVED_NEXT).unwrap();
         for bell in rn0..arrive {
@@ -8021,6 +8193,28 @@ fn expected_u64(c: &[(String, String)], key: &str) -> u64 {
 ))]
 #[test]
 fn wide_land_native_settles_unrevealed_marches_home_as_the_record_says() {
+    native_settles_unrevealed_home(false);
+}
+
+/// Iron, defence (Q-ERA-I1 (b), owner 2026-12-05 12:58; `wide.rs`
+/// stage_return_home): the same unrevealed march home, A's home village
+/// knowing iron — the host re-enters home with the Hold number × 1.05.
+#[cfg(all(
+    feature = "native-crypto-tests",
+    not(feature = "test-beacon"),
+    not(target_os = "solana")
+))]
+#[test]
+fn wide_land_native_iron_home_village_takes_its_returning_host_at_five_percent_more() {
+    native_settles_unrevealed_home(true);
+}
+
+#[cfg(all(
+    feature = "native-crypto-tests",
+    not(feature = "test-beacon"),
+    not(target_os = "solana")
+))]
+fn native_settles_unrevealed_home(iron: bool) {
     use crate::crypto::seal::tests::get;
     use frontier_abi::log::{seal_code, transit_outcome as TO};
     use frontier_abi::world_index::march::WideTransit;
@@ -8087,9 +8281,23 @@ fn wide_land_native_settles_unrevealed_marches_home_as_the_record_says() {
             chain(&w.province(dest)).0,
         )
     };
-    let hold_dealt = of_faction_v3(a.faction)
+    if iron {
+        let hai = w.holding(coord, site);
+        let mut hd = hai.try_borrow_mut_data().unwrap();
+        crate::proc::holding::set_research_mask(
+            &mut hd,
+            permutation_rules::frontier::research::VillageResearch::new(
+                1 << permutation_rules::frontier::research::tech::IRON,
+                a.faction,
+                true,
+            ),
+        )
+        .unwrap();
+    }
+    let base = of_faction_v3(a.faction)
         .unwrap()
-        .dealt_bps(Posture::Stance(Stance::Hold), false) as u16;
+        .dealt_bps(Posture::Stance(Stance::Hold), false);
+    let hold_dealt = if iron { base * 10_500 / 10_000 } else { base } as u16;
     let home_tile = w.holding_data(coord, site)[H::TILE];
     let slot_a = w.slot(dest, arrive, a.faction, 0);
     let slot_a_bytes = slot_a.try_borrow_data().unwrap().to_vec();
@@ -13081,7 +13289,7 @@ mod research_tests {
     use frontier_abi::world_index::research::{
         self as wre, NationResearch, ResearchWorld, NATIONS, NO_BELL,
     };
-    use permutation_rules::frontier::research::{tech, VillageResearch};
+    use permutation_rules::frontier::research::{tech, ResearchRule, VillageResearch};
 
     const SCI: usize = 6;
     const FOOD: usize = 0;
@@ -13196,6 +13404,16 @@ mod research_tests {
                 with_writable(&m.citizen, true),
             ];
             code(run_tx(&accts, &wix::ResearchApply.to_bytes()))
+        }
+
+        fn set_rule_as(&mut self, authority: [u8; 32], rule: u8) -> Result<(), u32> {
+            let mut accts = vec![
+                wallet(authority, true, false, 0),
+                self.w.w.season.clone(),
+                self.world.clone(),
+            ];
+            accts.extend(self.nations.iter().cloned());
+            code(run_tx(&accts, &wix::SetResearchRule { rule }.to_bytes()))
         }
 
         fn world_rec(&self) -> ResearchWorld {
@@ -13535,6 +13753,90 @@ mod research_tests {
             assert_eq!(crate::proc::holding::read_holding(&d).unwrap().research, 0);
             d[H::FACTION] = f;
         }
+    }
+
+    /// Q-ERA-4 (b) (owner 2026-12-05 12:35): only the Season authority
+    /// switches a started world V1 → V2, once; the switch opens era 2 for a
+    /// world V1 already stepped to it (Q-ERA-1 (c): 8,000 for an era-2
+    /// tech), and from then on a nation is world first for at most two
+    /// techs per era (Q-ERA-2 (b)): the first passes to the next nation.
+    #[test]
+    fn the_v2_switch_opens_era_two_at_world_four_costs_and_caps_world_firsts() {
+        let _g = begin();
+        let mut r = R::new();
+        r.w.at(2, 10);
+        let (a, b) = (r.a.clone_member(), r.b.clone_member());
+        // nothing to switch before research started
+        assert_eq!(r.set_rule_as(AUTHORITY, 2), Err(E::NotImplemented as u32));
+        assert_eq!(r.start_as(AUTHORITY, 1, 2), Ok(()));
+        r.w.at(4, 0);
+        for m in [&a, &b] {
+            assert_eq!(r.pledge(m, tech::AGRICULTURE, 1), Ok(()));
+        }
+        r.fill(&a, 1_500 * MILLI);
+        r.w.at(5, 0);
+        for t in [tech::AGRICULTURE, tech::MASONRY, tech::BRONZE] {
+            assert_eq!(r.pledge(&a, t, 300), Ok(()));
+        }
+        // V1 steps the world to era 2 but keeps it closed
+        assert_eq!(r.world_rec().era, 2);
+        r.fill(&a, 1_500 * MILLI);
+        r.w.at(6, 0);
+        assert_eq!(
+            r.pledge(&a, tech::WRITING, 100),
+            Err(E::WindowClosed as u32)
+        );
+        // refusals before any write
+        assert_eq!(r.set_rule_as(PAYER2, 2), Err(E::Auth as u32));
+        assert_eq!(r.set_rule_as(AUTHORITY, 1), Err(E::AlreadyDone as u32));
+        assert_eq!(r.set_rule_as(AUTHORITY, 255), Err(E::BadData as u32));
+        assert_eq!(r.set_rule_as(AUTHORITY, 9), Err(E::BadData as u32));
+        assert_eq!(r.world_rec().rule, ResearchRule::V1);
+        // the switch: the world and all six nations
+        assert_eq!(r.set_rule_as(AUTHORITY, 2), Ok(()));
+        assert_eq!(r.world_rec().rule, ResearchRule::V2);
+        for f in 0..NATIONS {
+            assert_eq!(r.nation_rec(f).rule, ResearchRule::V2);
+        }
+        let n = r.nation_rec(a.faction);
+        assert_eq!(n.known, 0b0111, "known techs stay");
+        // one way
+        assert_eq!(r.set_rule_as(AUTHORITY, 2), Err(E::AlreadyDone as u32));
+        assert_eq!(r.set_rule_as(AUTHORITY, 1), Err(E::BadData as u32));
+        // era 2 is open at 8,000 (one Hamlet's store at a time)
+        r.w.at(7, 0);
+        let mut bell = 7;
+        let mut left = 8_000u32;
+        while left > 0 {
+            r.fill(&a, 1_900 * MILLI);
+            let k = left.min(1_900);
+            assert_eq!(r.pledge(&a, tech::WRITING, k), Ok(()), "bell {bell}");
+            left -= k;
+            bell += 1;
+            r.w.at(bell, 0);
+        }
+        let w = r.world_rec();
+        assert_eq!(w.first_nations[tech::WRITING as usize], 1u8 << a.faction);
+        assert_eq!(
+            r.nation_rec(a.faction).pledged[tech::WRITING as usize],
+            8_000
+        );
+        // the cap: a already holds three era-1 firsts (taken under V1), so
+        // its roads is learned but is not the world first ...
+        r.fill(&a, 1_500 * MILLI);
+        assert_eq!(r.pledge(&a, tech::ROADS, 300), Ok(()));
+        let w = r.world_rec();
+        assert_eq!(w.first_bell[tech::ROADS as usize], NO_BELL);
+        assert_eq!(w.known_by[tech::ROADS as usize], 1u8 << a.faction);
+        // ... the next nation to learn it is (at the discounted price)
+        bell += 1;
+        r.w.at(bell, 0);
+        r.fill(&b, 1_500 * MILLI);
+        assert_eq!(r.pledge(&b, tech::ROADS, 240), Ok(()));
+        let w = r.world_rec();
+        assert_eq!(w.first_bell[tech::ROADS as usize], bell);
+        assert_eq!(w.first_nations[tech::ROADS as usize], 1u8 << b.faction);
+        assert_eq!(r.nation_rec(b.faction).pledged[tech::ROADS as usize], 240);
     }
 
     #[test]

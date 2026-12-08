@@ -452,6 +452,34 @@ pub fn departing_techs(d: &[u8], faction: u8) -> R<u16> {
     Ok(research_mask(d)?.effective(faction))
 }
 
+/// Iron, defence (Q-ERA-I1 (b), owner 2026-12-05 12:58): the techs in
+/// effect for a host of nation `faction` standing at the Holding of bytes
+/// `d` — the village's own techs ([`research_of`]) when the village is that
+/// nation's, else none (a host at a village another nation took).
+pub fn defending_techs(d: &[u8], faction: u8) -> R<u16> {
+    Ok(research::defending_techs(
+        research_mask(d)?,
+        Ro(d).u8(H::FACTION)?,
+        faction,
+    ))
+}
+
+/// Iron (Q-ERA-I1 (b)): a fighter's stored `dealt_bps` — the doctrine's
+/// number `bps` through iron's +5 % when `techs` (the village it leaves or
+/// stands at) include iron (`research::dealt_bps`).
+pub fn dealt_with(techs: u16, bps: permutation_rules::fixed::Bps) -> R<u16> {
+    bps16(research::dealt_bps(&research::RESEARCH_V1, techs, bps))
+}
+
+/// Iron (Q-ERA-I1 (b)): whether a `dealt_bps` the program stored earlier
+/// (an arrival slot or its copy) is the doctrine's number `bps` with or
+/// without iron's +5 % — nothing else. A later check cannot re-read the
+/// techs the Reveal read (an apply between the Reveal and the arrival may
+/// have added iron to the village since), so it admits exactly these two.
+pub fn dealt_matches(stored: u16, bps: permutation_rules::fixed::Bps) -> R<bool> {
+    Ok(stored == bps16(bps)? || stored == dealt_with(1 << research::tech::IRON, bps)?)
+}
+
 /// A march's travel seconds over `raw` path seconds for a host leaving a
 /// village with `techs` in effect: the doctrine's travel bias through the
 /// roads knob (`research::march_secs`; `Doctrine::travel_secs` without
@@ -1454,5 +1482,179 @@ mod tests {
         assert_eq!(near, 7);
         assert!(!within_one(30, 0));
         assert!(!within_one(30, 61));
+    }
+}
+
+/// Iron (Q-ERA-I1 (b), owner 2026-12-05 12:58: +5 % damage, attack and
+/// defence, at every `dealt_bps` site): the helpers, and a guard that pins
+/// each of the 16 program sites to its read — attack from the village a
+/// host leaves (`departing_techs`, or the techs a Reveal already read for
+/// roads), defence from the village it stands at (`defending_techs`), and
+/// the two later checks admitting exactly the doctrine's number with or
+/// without iron (`dealt_matches`).
+#[cfg(test)]
+mod iron_tests {
+    use super::*;
+    use permutation_rules::frontier::research::{tech, VillageResearch};
+
+    fn holding_bytes(faction: u8, mask: VillageResearch) -> Vec<u8> {
+        let mut d = vec![0u8; H2::SIZE];
+        d[H::FACTION] = faction;
+        set_research_mask(&mut d, mask).unwrap();
+        d
+    }
+
+    #[test]
+    fn dealt_with_adds_five_percent_only_with_iron() {
+        let iron = 1u16 << tech::IRON;
+        assert_eq!(dealt_with(iron, 10_000), Ok(10_500));
+        // Q-FFD-1 (a): never past the clash kernel's COMBAT_MAX_BPS 11,500
+        assert_eq!(dealt_with(iron, 12_000), Ok(11_500));
+        assert_eq!(dealt_with(0, 12_000), Ok(12_000));
+        assert_eq!(dealt_with(0x0FFF & !iron, 12_000), Ok(12_000));
+        // the stored field is a u16: out of range refuses, never wraps
+        assert!(dealt_with(0, 70_000).is_err());
+    }
+
+    /// Q-FFD-1 (a) (owner 2026-12-06 08:04): C Ember Assault (11,025) and
+    /// A Wardens Brace (11,000) × 1.05 would be 11,576 / 11,550 — past the
+    /// clash kernel's `COMBAT_MAX_BPS` (`BadMultiplier`, whole clash refused);
+    /// iron caps them at 11,500. A normal case keeps the full +5 %.
+    #[test]
+    fn dealt_with_caps_iron_at_the_clash_bound() {
+        use permutation_rules::frontier::doctrine::bounds::COMBAT_MAX_BPS;
+        let iron = 1u16 << tech::IRON;
+        assert_eq!(COMBAT_MAX_BPS, 11_500);
+        assert_eq!(dealt_with(iron, 11_025), Ok(11_500));
+        assert_eq!(dealt_with(iron, 11_000), Ok(11_500));
+        assert_eq!(dealt_with(iron, 10_500), Ok(11_025));
+        // a stored capped number still matches its doctrine number
+        assert_eq!(dealt_matches(11_500, 11_025), Ok(true));
+        assert_eq!(dealt_matches(11_576, 11_025), Ok(false));
+    }
+
+    #[test]
+    fn defending_and_departing_techs_follow_the_nation() {
+        let iron = 1u16 << tech::IRON;
+        let d = holding_bytes(2, VillageResearch::new(iron, 2, true));
+        assert_eq!(defending_techs(&d, 2), Ok(iron));
+        assert_eq!(departing_techs(&d, 2), Ok(iron));
+        // a host of another nation at this village: no defence from it
+        assert_eq!(defending_techs(&d, 3), Ok(0));
+        // the village captured (faction byte rewritten): its defenders
+        // play without the old nation's techs; a host of the old nation
+        // leaving keeps them (roads' rule)
+        let captured = holding_bytes(4, VillageResearch::new(iron, 2, true));
+        assert_eq!(defending_techs(&captured, 4), Ok(0));
+        assert_eq!(defending_techs(&captured, 2), Ok(0));
+        assert_eq!(departing_techs(&captured, 2), Ok(iron));
+        // never touched by research
+        assert_eq!(
+            defending_techs(&holding_bytes(1, VillageResearch(0)), 1),
+            Ok(0)
+        );
+    }
+
+    #[test]
+    fn a_later_check_admits_exactly_the_two_numbers() {
+        assert_eq!(dealt_matches(10_000, 10_000), Ok(true));
+        assert_eq!(dealt_matches(10_500, 10_000), Ok(true));
+        assert_eq!(dealt_matches(10_499, 10_000), Ok(false));
+        assert_eq!(dealt_matches(10_501, 10_000), Ok(false));
+        assert_eq!(dealt_matches(11_025, 10_000), Ok(false), "never twice");
+        assert_eq!(dealt_matches(9_999, 10_000), Ok(false));
+    }
+
+    /// The 16 sites (design note §4.2's "16 doctrine call sites"): each
+    /// computes its `dealt_bps` through iron with the read its role needs.
+    /// A new or moved site fails here until it is pinned.
+    #[test]
+    fn every_dealt_site_goes_through_iron_with_its_read() {
+        const SITES: &[(&str, &str, usize, &str)] = &[
+            // (file, its source, the doctrine `dealt_bps` calls in it, -)
+            ("host.rs", include_str!("host.rs"), 3, ""),
+            ("reveal.rs", include_str!("reveal.rs"), 1, ""),
+            ("transit.rs", include_str!("transit.rs"), 1, ""),
+            ("wide.rs", include_str!("wide.rs"), 4, ""),
+            (
+                "wide_expedition_exec.rs",
+                include_str!("wide_expedition_exec.rs"),
+                1,
+                "",
+            ),
+            (
+                "wide_expedition_return.rs",
+                include_str!("wide_expedition_return.rs"),
+                1,
+                "",
+            ),
+            (
+                "wide_expedition_reveal.rs",
+                include_str!("wide_expedition_reveal.rs"),
+                1,
+                "",
+            ),
+            (
+                "wide_expedition_reverse.rs",
+                include_str!("wide_expedition_reverse.rs"),
+                1,
+                "",
+            ),
+            (
+                "wide_expedition_reverse_arrival.rs",
+                include_str!("wide_expedition_reverse_arrival.rs"),
+                1,
+                "",
+            ),
+            (
+                "wide_expedition_reverse_reveal.rs",
+                include_str!("wide_expedition_reverse_reveal.rs"),
+                1,
+                "",
+            ),
+            (
+                "wide_expedition_reverse_settlement.rs",
+                include_str!("wide_expedition_reverse_settlement.rs"),
+                1,
+                "",
+            ),
+        ];
+        let mut total = 0;
+        for (name, src, want, _) in SITES {
+            // code lines only (no comments)
+            let code: Vec<&str> = src
+                .lines()
+                .filter(|l| !l.trim_start().starts_with("//"))
+                .collect();
+            let calls: Vec<usize> = code
+                .iter()
+                .enumerate()
+                .filter(|(_, l)| l.contains(".dealt_bps(") && !l.contains("research::dealt_bps"))
+                .map(|(i, _)| i)
+                .collect();
+            assert_eq!(calls.len(), *want, "{name}: doctrine dealt calls");
+            for i in calls {
+                // the doctrine call sits inside the iron helper's call (or,
+                // for a check, feeds dealt_matches) within a few lines
+                let lo = i.saturating_sub(6);
+                let hi = (i + 6).min(code.len());
+                let near = code[lo..hi].join("\n");
+                let routed = near.contains("dealt_with(") || near.contains("dealt_matches(");
+                assert!(
+                    routed,
+                    "{name} line {i}: a dealt_bps not through iron:\n{near}"
+                );
+                let read = near.contains("departing_techs(")
+                    || near.contains("defending_techs(")
+                    || near.contains("tr.techs")
+                    || near.contains("route.techs")
+                    || near.contains("dealt_with(techs,")
+                    || near.contains("home_techs")
+                    || near.contains("dealt_matches(");
+                assert!(read, "{name} line {i}: no iron read beside it:\n{near}");
+                total += 1;
+            }
+        }
+        assert_eq!(total, 16, "the design's 16 sites");
     }
 }

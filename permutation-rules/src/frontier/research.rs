@@ -17,6 +17,10 @@
 //! | Q-RS-6 (a) era 1 first; eras 2–3 later | [`ResearchParams::open_eras`] = 1 in V1 (eras 2–3 learnable only under a later rule byte) |
 //! | Q-RS-7 (a) costs 300 / 800 / 2,000 for the local slice | [`ResearchParams::era_cost`] |
 //! | Q-RS-10 (d) points = Σ pledged ÷ 10 per citizen | [`points`] |
+//! | Q-ERA-1 (c) (owner 2026-12-05 12:35) world 4 eras 2/3: costs 300 / 8,000 / 20,000, every era open | [`RESEARCH_V2`] |
+//! | Q-ERA-2 (b) a nation is world first for at most 2 techs per era; the first passes to the next nation | [`ResearchParams::first_cap_per_era`] |
+//! | Q-ERA-3 (b) "science path complete" = the first nation to know 3 era-3 techs (title + chronicle, no prize/win effect) | [`ResearchParams::path_techs`], [`path_complete`] |
+//! | Q-ERA-4 (b) world 4 starts V1; a later one-way V1 → V2 switch | [`ResearchRule::switch_allowed`] |
 //!
 //! A later change of any number is a new [`ResearchRule`] byte, never a
 //! reinterpretation of a stored one (the territory pattern).
@@ -174,8 +178,22 @@ pub struct ResearchParams {
     pub masonry_build_bps: Bps,
     pub bronze_ore_bps: Bps,
     pub roads_travel_bps: Bps,
+    /// Iron (Q-ERA-5 (a), Q-ERA-I1 (b), owner 2026-12-05 12:58): +5 % damage
+    /// dealt, attack and defence — an army leaving, or a host standing at, a
+    /// village whose techs in effect include iron. Inert under V1 (iron is an
+    /// era-2 tech, never learnable there).
+    pub iron_dealt_bps: Bps,
     /// Contribution points: one per this much science pledged (Q-RS-10 (d)).
     pub science_per_point: u32,
+    /// Q-ERA-2 (b): a nation is (one of) the world's first for at most this
+    /// many techs of one era; a learn past it is not a world first and the
+    /// first stays open for the next nation. 0 = no cap (V1).
+    pub first_cap_per_era: u8,
+    /// Q-ERA-3 (b): the first nation(s) to know this many techs of era
+    /// [`ResearchParams::path_era`] complete the science path (a title and a
+    /// chronicle line; no prize, no win). 0 = no such event (V1).
+    pub path_techs: u8,
+    pub path_era: u8,
 }
 
 /// The research rule a world plays (its `ResearchWorld` record's rule byte).
@@ -184,6 +202,9 @@ pub struct ResearchParams {
 pub enum ResearchRule {
     /// The 2026-11-25 08:56 decisions (every Q-RS recommendation).
     V1 = 1,
+    /// World 4's eras 2/3 (owner 2026-12-05 12:35: every Q-ERA
+    /// recommendation): reached only by the one-way switch from V1.
+    V2 = 2,
     /// Host tests only: V1 with every era open (eras 2–3 learnable, no
     /// effects). Refused by the program's StartResearch.
     TestAllEras = 255,
@@ -193,6 +214,7 @@ impl ResearchRule {
     pub const fn from_byte(b: u8) -> Option<ResearchRule> {
         match b {
             1 => Some(ResearchRule::V1),
+            2 => Some(ResearchRule::V2),
             255 => Some(ResearchRule::TestAllEras),
             _ => None,
         }
@@ -203,8 +225,14 @@ impl ResearchRule {
     pub const fn params(self) -> &'static ResearchParams {
         match self {
             ResearchRule::V1 => &RESEARCH_V1,
+            ResearchRule::V2 => &RESEARCH_V2,
             ResearchRule::TestAllEras => &RESEARCH_TEST_ALL_ERAS,
         }
+    }
+    /// Q-ERA-4 (b): the only rule change a live world takes is V1 → V2
+    /// (one way; never back, never to the host-test rule).
+    pub const fn switch_allowed(from: ResearchRule, to: ResearchRule) -> bool {
+        matches!((from, to), (ResearchRule::V1, ResearchRule::V2))
     }
 }
 
@@ -221,7 +249,25 @@ pub const RESEARCH_V1: ResearchParams = ResearchParams {
     masonry_build_bps: 1_000,
     bronze_ore_bps: 1_000,
     roads_travel_bps: 500,
+    iron_dealt_bps: 500,
     science_per_point: 10,
+    first_cap_per_era: 0,
+    path_techs: 0,
+    path_era: 3,
+};
+
+/// V2 (owner 2026-12-05 12:35, Q-ERA-1 (c), Q-ERA-2 (b), Q-ERA-3 (b)):
+/// era 1 as V1, eras 2/3 at 8,000 / 20,000, every era open, at most two
+/// world firsts per nation per era, the science path at three era-3 techs.
+/// The era-1 effects keep V1's numbers. The eight era-2/3 effects are not
+/// built (learnable, no effect yet: report era23-impl).
+pub const RESEARCH_V2: ResearchParams = ResearchParams {
+    era_cost: [300, 8_000, 20_000],
+    open_eras: 3,
+    first_cap_per_era: 2,
+    path_techs: 3,
+    path_era: 3,
+    ..RESEARCH_V1
 };
 
 const RESEARCH_TEST_ALL_ERAS: ResearchParams = ResearchParams {
@@ -401,6 +447,24 @@ pub const fn era_after(p: &ResearchParams, world_era: u8, known: u16) -> u8 {
     }
 }
 
+/// Q-ERA-3 (b): whether a nation that knows `known` has completed the
+/// science path (knows `path_techs` techs of `path_era`). Never under a
+/// rule without the event (`path_techs` 0).
+pub const fn path_complete(p: &ResearchParams, known: u16) -> bool {
+    if p.path_techs == 0 {
+        return false;
+    }
+    let mut n = 0u8;
+    let mut i = 0;
+    while i < TECH_COUNT {
+        if TECHS[i].era == p.path_era && known & (1 << i) != 0 {
+            n += 1;
+        }
+        i += 1;
+    }
+    n >= p.path_techs
+}
+
 // ------------------------------------------------------------ the village mask
 
 /// The two bytes a village (Holding `RSV_1258`) carries: the techs applied
@@ -522,6 +586,43 @@ pub const fn speed_bps(p: &ResearchParams, techs: u16, bps: Bps) -> Bps {
 /// without roads).
 pub const fn march_secs(p: &ResearchParams, techs: u16, travel_bps: Bps, raw: u64) -> u64 {
     raw * speed_bps(p, techs, travel_bps) as u64 / BPS_ONE as u64
+}
+
+/// Iron (Q-ERA-I1 (b), owner 2026-12-05 12:58): a fighter's `dealt_bps`
+/// (the doctrine's, by posture) × (1 + 5 %), rounded down, when the techs in
+/// effect for it include iron — the village it leaves (attack) or stands at
+/// (defence). Any other techs: the doctrine's number unchanged.
+///
+/// Q-FFD-1 (a) (owner 2026-12-06 08:04): the result never goes past the clash
+/// kernel's [`COMBAT_MAX_BPS`](super::doctrine::bounds::COMBAT_MAX_BPS)
+/// (11,500) — above it `check_fighter` answers `BadMultiplier` and the whole
+/// clash is refused (C Ember Assault 11,025 → 11,576; A Wardens Brace 11,000
+/// → 11,550 both cap at 11,500).
+pub const fn dealt_bps(p: &ResearchParams, techs: u16, bps: Bps) -> Bps {
+    use super::doctrine::bounds::COMBAT_MAX_BPS;
+    if has(techs, tech::IRON) {
+        let with = (bps as u64 * (BPS_ONE + p.iron_dealt_bps) as u64 / BPS_ONE as u64) as Bps;
+        if with > COMBAT_MAX_BPS {
+            COMBAT_MAX_BPS
+        } else {
+            with
+        }
+    } else {
+        bps
+    }
+}
+
+/// Iron, defence (Q-ERA-I1 (b)): the techs in effect for a host of nation
+/// `faction` standing at a village whose faction byte is `village_faction`
+/// and whose mask is `mask` — the village's own techs when it is that
+/// nation's village, else none (one rule for the program, the keeper and the
+/// verifier).
+pub const fn defending_techs(mask: VillageResearch, village_faction: u8, faction: u8) -> u16 {
+    if village_faction != faction {
+        0
+    } else {
+        mask.effective(village_faction)
+    }
 }
 
 /// Q-RS-3 (b): the science (milli) a village may keep at its first touch
@@ -719,6 +820,71 @@ mod tests {
         }
     }
 
+    /// Iron (Q-ERA-I1 (b)): +5 % dealt, rounded down, only with iron; every
+    /// doctrine's every posture stays within a u16 (the stored field).
+    #[test]
+    fn iron_adds_five_percent_dealt() {
+        let fe = 1 << tech::IRON;
+        assert_eq!(dealt_bps(P, fe, BPS_ONE), 10_500);
+        assert_eq!(dealt_bps(P, fe, 9_999), 10_498);
+        // Q-FFD-1 (a): capped at COMBAT_MAX_BPS
+        assert_eq!(dealt_bps(P, fe, 12_000), 11_500);
+        assert_eq!(dealt_bps(P, fe, 10_952), 11_499);
+        assert_eq!(dealt_bps(P, fe, 10_954), 11_500);
+        assert_eq!(dealt_bps(P, 0, 12_000), 12_000);
+        assert_eq!(dealt_bps(P, 0x0FFF & !fe, 12_000), 12_000);
+        assert_eq!(ResearchRule::V2.params().iron_dealt_bps, 500);
+        use super::super::doctrine::DOCTRINES_V3;
+        use super::super::stance::{Posture, Stance};
+        for d in DOCTRINES_V3.iter() {
+            for st in [Stance::Hold, Stance::Assault, Stance::Flank, Stance::Brace] {
+                for arrival in [false, true] {
+                    let base = d.dealt_bps(Posture::Stance(st), arrival);
+                    let with = dealt_bps(P, fe, base);
+                    assert!(with >= base && with <= u16::MAX as Bps, "{base} → {with}");
+                }
+            }
+        }
+    }
+
+    /// Q-FFD-1 (a): iron never pushes a fighter past the clash kernel's
+    /// `COMBAT_MAX_BPS` (C Ember Assault and A Wardens Brace would be
+    /// 11,576 / 11,550 → `BadMultiplier`); every other doctrine × posture keeps
+    /// the full +5 %.
+    #[test]
+    fn iron_is_capped_at_the_clash_multiplier_bound() {
+        use super::super::doctrine::bounds::COMBAT_MAX_BPS;
+        use super::super::doctrine::DOCTRINES_V3;
+        use super::super::stance::{Posture, Stance};
+        let fe = 1 << tech::IRON;
+        // the two over-cap cases
+        assert_eq!(dealt_bps(P, fe, 11_025), COMBAT_MAX_BPS);
+        assert_eq!(dealt_bps(P, fe, 11_000), COMBAT_MAX_BPS);
+        // a normal case: the full +5 %
+        assert_eq!(dealt_bps(P, fe, 10_500), 11_025);
+        let mut capped = 0;
+        for d in DOCTRINES_V3.iter() {
+            for st in [Stance::Hold, Stance::Assault, Stance::Flank, Stance::Brace] {
+                for arrival in [false, true] {
+                    let base = d.dealt_bps(Posture::Stance(st), arrival);
+                    let with = dealt_bps(P, fe, base);
+                    assert!(
+                        (BPS_ONE..=COMBAT_MAX_BPS).contains(&with),
+                        "{base} → {with}"
+                    );
+                    let full = (base as u64 * 10_500 / BPS_ONE as u64) as Bps;
+                    if full > COMBAT_MAX_BPS {
+                        capped += 1;
+                        assert_eq!(with, COMBAT_MAX_BPS);
+                    } else {
+                        assert_eq!(with, full);
+                    }
+                }
+            }
+        }
+        assert!(capped > 0, "C Assault / A Brace must hit the cap");
+    }
+
     #[test]
     fn banked_science_is_cut_to_what_was_made_since_start() {
         // 5 science/h = 5,000 milli/h; 2 h since the start → 10,000
@@ -729,6 +895,98 @@ mod tests {
         assert_eq!(rebased_science(3_000, 5_000, 1_000, 1_000 + 7_200), 3_000);
         assert_eq!(rebased_science(840_000, 5_000, 1_000, 500), 0);
         assert_eq!(rebased_science(840_000, 0, 1_000, 9_000), 0);
+    }
+
+    /// Q-ERA-1 (c) / Q-ERA-4 (b): V2's numbers, every era open, and the
+    /// one-way switch.
+    #[test]
+    fn v2_costs_open_eras_and_the_one_way_switch() {
+        let v2 = ResearchRule::V2.params();
+        assert_eq!(ResearchRule::from_byte(2), Some(ResearchRule::V2));
+        assert_eq!(ResearchRule::V2.to_byte(), 2);
+        assert_eq!(cost(v2, tech::AGRICULTURE, 0), Some(300));
+        assert_eq!(cost(v2, tech::WRITING, 0), Some(8_000));
+        assert_eq!(cost(v2, tech::CURRENCY, 0), Some(20_000));
+        assert_eq!(cost(v2, tech::CURRENCY, 3), Some(8_000)); // −60 %
+        assert_eq!(cost(v2, tech::IRON, 1), Some(6_400));
+        // era 2 pledgeable once the world reached it; era 3 not before era 3
+        let agri = 1 << tech::AGRICULTURE;
+        assert!(judge_pledge(v2, tech::WRITING, 2, &nv(agri), 0, 1, 9).is_ok());
+        assert_eq!(
+            judge_pledge(
+                v2,
+                tech::CURRENCY,
+                2,
+                &nv(agri | 1 << tech::WRITING),
+                0,
+                1,
+                9
+            ),
+            Err(ResearchRefusal::EraClosed)
+        );
+        assert!(judge_pledge(
+            v2,
+            tech::CURRENCY,
+            3,
+            &nv(agri | 1 << tech::WRITING),
+            0,
+            1,
+            9
+        )
+        .is_ok());
+        // V1 keeps its numbers: era 2 closed, no cap, no science path
+        assert_eq!(
+            judge_pledge(P, tech::WRITING, 2, &nv(agri), 0, 1, 9),
+            Err(ResearchRefusal::EraClosed)
+        );
+        assert_eq!((P.first_cap_per_era, P.path_techs), (0, 0));
+        assert_eq!(
+            (v2.first_cap_per_era, v2.path_techs, v2.path_era),
+            (2, 3, 3)
+        );
+        // the era-1 effects are V1's
+        assert_eq!(
+            (
+                v2.agriculture_food_bps,
+                v2.masonry_build_bps,
+                v2.bronze_ore_bps,
+                v2.roads_travel_bps
+            ),
+            (
+                P.agriculture_food_bps,
+                P.masonry_build_bps,
+                P.bronze_ore_bps,
+                P.roads_travel_bps
+            )
+        );
+        // one way only
+        use ResearchRule as R;
+        assert!(R::switch_allowed(R::V1, R::V2));
+        for (a, b) in [
+            (R::V2, R::V1),
+            (R::V1, R::V1),
+            (R::V2, R::V2),
+            (R::V1, R::TestAllEras),
+            (R::TestAllEras, R::V2),
+        ] {
+            assert!(!R::switch_allowed(a, b), "{a:?} → {b:?}");
+        }
+    }
+
+    /// Q-ERA-3 (b): three era-3 techs complete the science path under V2,
+    /// never under V1.
+    #[test]
+    fn science_path_needs_three_era_three_techs() {
+        let v2 = ResearchRule::V2.params();
+        let e3 = |ts: &[u8]| ts.iter().fold(0u16, |m, t| m | 1 << t);
+        assert!(!path_complete(v2, 0x0FF)); // all of eras 1 and 2
+        assert!(!path_complete(v2, e3(&[tech::CURRENCY, tech::NAVIGATION])));
+        assert!(path_complete(
+            v2,
+            e3(&[tech::CURRENCY, tech::NAVIGATION, tech::ADMINISTRATION])
+        ));
+        assert!(path_complete(v2, 0xFFF));
+        assert!(!path_complete(P, 0xFFF));
     }
 
     #[test]
