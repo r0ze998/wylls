@@ -883,8 +883,9 @@ the world's record is the same with every switch below on or off (`map/tileswitc
   recoloured to their region. A tile's climate comes from its place on the map alone, so it is the same after every
   reload. **The climate changes nothing but the picture**: grassland that looks like sand is grassland — the same food,
   the same march, the same buildings may stand on it. Your own home province is always drawn temperate, whatever its
-  place (owner r0ze 2026-12-08 22:11, Q-VPR608-1 (b)); a player of another nation, and the spectator page, may see sand
-  or ash there. Village fields and buildings keep their temperate pictures in every region (Q-VPR608-3 (a)).
+  place (owner r0ze 2026-12-08 22:11, Q-VPR608-1 (b)), and so is every tile within 2 tiles of any village of your own,
+  in whatever province it lies (owner r0ze 2026-12-09 00:44, Q-VPR613-1 (b): a village on the edge of its province had
+  lava one tile away); a player of another nation, and the spectator page, may see sand or ash there. Village fields and buildings keep their temperate pictures in every region (Q-VPR608-3 (a)).
 - **Where kinds of land meet (tile-edges).** The stronger land (grassland < plains < forest < hills < mountain) runs a
   ragged band and small islands of its own ground into the weaker neighbour. Beside a wood stand undergrowth and
   saplings, at the foot of hills and mountains low mounds and stones, on the land side of a shore reeds and pebbles.
