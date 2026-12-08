@@ -49,7 +49,7 @@ export const TILEWEATHER_FRAME_MS = 160;
 export const BUDGET_MS = 0.5;
 /** The most marks (streaks, flakes, embers, rings) of one frame; more tiles in view share them, the strongest weather first. */
 export const MAX_MARKS = 700;
-/** The most faces (a veil on a hex, a mist bank) of one frame: each costs by its area (about 10 µs in a software renderer). */
+/** The most faces (a veil on a hex, a mist bank) of one frame at 1 device px a world px: each costs by its area (about 10 µs in a software renderer); divided by the screen's density (up to 3). */
 export const MAX_FACES = 24;
 /** A tile gets its veil from this strength of weather on. */
 export const VEIL_FROM = 0.6;
@@ -238,7 +238,10 @@ export function paintTileWeather(ctx, st) {
   //    MAX_FACES a frame, shared between the kinds by how many tiles ask, each kind's tiles picked by their hash
   let asks = by.mist.length / 3;
   if (!still) for (const kind of MARKED) { const list = by[kind]; for (let j = 0; j < list.length; j += 3) if (list[j + 1] >= VEIL_FROM) asks++; }
-  const faceShare = Math.min(1, MAX_FACES / Math.max(1, asks)) * density;
+  // (a face's cost is its area in DEVICE pixels: on a dense screen — a phone at 3 px a CSS px — the same face is several
+  //  times the pixels, so fewer of them a frame; `st.dpr` for tests, else the window's)
+  const dense = Math.min(3, Math.max(1, (st.dpr ?? globalThis.devicePixelRatio ?? 1) * (st.zoom ?? 1)));
+  const faceShare = Math.min(1, MAX_FACES / dense / Math.max(1, asks)) * density;
   const faced = t => faceShare >= 1 || unit(t.q, t.r, TILEWEATHER_SALT.share) < faceShare;
   let faces = 0;
   if (!still) for (const kind of MARKED) {

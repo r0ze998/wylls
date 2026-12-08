@@ -261,6 +261,11 @@ test('budget: marks are capped a frame; over BUDGET_MS the weather halves, then 
     paintTileWeather(c, view({ ...wide, tiles: block(biome, 20), turn: WET }));
     const faces = c.log.paints.filter(p => p.op === 'bank' || p.op === 'veil').length;
     assert.ok(faces > MAX_FACES * 0.3 && faces <= MAX_FACES * 1.8, `${biome}: ${faces} faces over 1,681 tiles`);
+    // a dense screen (a phone: 3 device px a CSS px) pays several times the pixels for the same face: fewer of them
+    const d = fakeCtx();
+    paintTileWeather(d, view({ ...wide, zoom: 1, px: 1, dpr: 3, tiles: block(biome, 20), turn: WET }));
+    const dense = d.log.paints.filter(p => p.op === 'bank' || p.op === 'veil').length;
+    assert.ok(dense > 0 && dense <= MAX_FACES / 3 * 1.8 && dense < faces, `${biome}: ${dense} faces at 3 px a px (${faces} at 0.7)`);
   }
   // the timed budget
   const tiles = block('snow', 5), painters = {}, fx = { onPaint(layer, fn) { painters[layer] = fn; return () => {}; } };
