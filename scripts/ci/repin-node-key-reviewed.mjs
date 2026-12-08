@@ -129,7 +129,10 @@ if (!mainRef || !prRef) {
   else { console.error('no merge in progress and HEAD is not a merge commit: give --main <ref> and --pr <ref>'); process.exit(64); }
 }
 const mainSha = git('rev-parse', `${mainRef}^{commit}`), prSha = git('rev-parse', `${prRef}^{commit}`);
-const baseRef = opt('--base') ?? tryGit('merge-base', mainSha, prSha);
+// (fix-dlog-code, D-verify-pr473-2) `git merge-base` exits 1 when the two commits share no history: no base, a two-way
+//  merge. Any other failure (128: a bad object, a broken repository) is a git failure like every other here: exit 1.
+const mergeBase = () => { const r = run('git', ['merge-base', mainSha, prSha]); if (r.status === 0) return r.stdout.trim(); if (r.status === 1) return null; die(`git merge-base ${mainSha} ${prSha} exited ${r.status}:\n${r.stderr}`); };
+const baseRef = opt('--base') ?? mergeBase();
 
 /** Lines of a reviewed file: {key, line, path?, entry?}; key = path for an entry (valid or not), the text for a comment. */
 function parse(text) {
