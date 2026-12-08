@@ -211,3 +211,11 @@ body[data-fx-piece] #hud-tl > :not(.search-row):focus-within, body[data-fx-piece
 .survey-key.host-flags { border-color: #7fc4e8; }
 .survey-key.host-marker { border-radius: 4px; border-color: #f3d58a; }
 .survey-key.host-held .ic, .survey-key.host-stamina .ic, .survey-key.host-forming .ic, .survey-key.host-flags .ic, .survey-key.host-marker .ic { width: 12px; height: 12px; }
+
+/* (wyl16-playback) The Skip of the short battle playback (fx/playback.mjs): a real button of the page over the free
+   stage's foot, centred on (--fx-x, --fx-y). Its own z-index over the HUD effects layer; it is placed off the HUD. */
+.fx-skip { position: fixed; z-index: 63; left: 0; top: 0; translate: calc(var(--fx-x, -999px) - 50%) calc(var(--fx-y, -999px) - 50%);
+  /* the banner's own palette (ink, bell metal, ivory) so it reads over the dimmed map */
+  background: rgba(12, 22, 20, .86); border-color: #c9a24a; color: #f4efe0; letter-spacing: .04em; box-shadow: 0 2px 8px rgba(0, 0, 0, .45); }
+.fx-skip:hover { border-color: #f0d48a; }
+.fx-skip[hidden] { display: none; }

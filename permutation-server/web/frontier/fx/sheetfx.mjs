@@ -30,6 +30,7 @@
 // effects off nothing is added (these are decoration: the words and numbers of a moment are other effects').
 //
 // `?fx=art-…` plays each of them alone under the demo tag (fx/demo.mjs makes the tag for any `?fx=`): see ART_SAMPLES.
+import { warpScene, warpReal, warpEnd } from '../people/warp.mjs';
 import { RADIUS, project, inverseHex } from '../../map.mjs';
 import { tileHex } from '../fgeo.mjs';
 import { FS } from '../fstate.mjs';
@@ -248,7 +249,10 @@ export function playBattleSheets(fx, play, { focus = false, at = null } = {}) {
   const mode = fx.motionLevel?.() ?? 'full';
   if (mode !== 'full') return [];
   const plan = battlePlan(scene), cues = battleSheetCues(plan);
-  const speed = play.speed > 0 ? play.speed : 1, t0 = plan.residents ? PHASE.deploy : 0, dur = (PHASE.end - t0) / speed;
+  // (wyl16-playback: a play on a bent clock — people/battle.mjs PLAYBACK — is cued through its warp, as stageBattle does)
+  const warp = Array.isArray(play.warp) && play.warp.length ? play.warp : null;
+  const speed = warp ? 2 : play.speed > 0 ? play.speed : 1, t0 = warp ? warp[0][1] : plan.residents ? PHASE.deploy : 0, dur = warp ? warpEnd(warp) : (PHASE.end - t0) / speed;
+  const sceneAt = t => (warp ? warpScene(warp, t) : t0 + t * speed), realAt = ts => (warp ? warpReal(warp, ts) : Math.max(0, (ts - t0) / speed));
   const frame = focus ? battleFrame(fx) : null, layout = frame?.layout ?? null;
   const now = Number.isFinite(at) ? at : fx.clock.now();
   const id = `sheet|battle|${scene.p},${scene.q}@${scene.bell}`;
@@ -256,9 +260,10 @@ export function playBattleSheets(fx, play, { focus = false, at = null } = {}) {
   if (cues.length) {
     preloadSheets(['impact', 'hit']);
     out.push(fx.add({ name: 'sheet-battle', layer: 'top', dur, seed: id, at: now, draw(ctx, s) {
-      const ts = t0 + s.t * speed, fit = battleFit(s.stage?.width ?? s.size.width);
+      const fit = battleFit(s.stage?.width ?? s.size.width);
       for (const c of cues) {
-        const age = (ts - c.at) / speed;
+        if (warp && c.at < t0) continue;   // (a skipped playback: what came before its result is not shown again)
+        const age = warp ? s.t - realAt(c.at) : (sceneAt(s.t) - c.at) / speed;
         if (age < 0 || age >= SHEET_CLIPS[c.effect].secs) continue;
         const T = plan.tiles.find(x => x.idx === c.tile), st = battleStage(T, s.zoom, fit, layout);
         // (a clip's burst sits a little over its ground point: the ground point goes a fifth of a figure up, so the burst is at chest height)
@@ -272,7 +277,7 @@ export function playBattleSheets(fx, play, { focus = false, at = null } = {}) {
   const v = battleVictoryCue(scene);
   if (v) {
     const T = plan.tiles.find(x => x.fight) ?? plan.tiles[0], c = T?.c ?? null;
-    cueLeaderMotion(MOTION_LEADERS[v.faction].key, 'victory', { at: now + Math.max(0, (v.at - t0) / speed), secs: v.secs / speed, near: c ? { x: c.x, y: c.y, r: RADIUS * 9 } : null });
+    if (!(warp && v.at < t0)) cueLeaderMotion(MOTION_LEADERS[v.faction].key, 'victory', { at: now + realAt(v.at), secs: v.secs / speed, near: c ? { x: c.x, y: c.y, r: RADIUS * 9 } : null });
   }
   return out.filter(Boolean);
 }
@@ -335,6 +340,8 @@ export function installSheetFx(fx = pageFx, { bus = pageBus } = {}) {
     Promise.resolve().then(() => { if (p.play.off) return; for (const h of scenes.get(key) ?? []) h.cancel?.(); scenes.set(key, live() ? playBattleSheets(fx, p.play, { focus: !!p.focus, at }) : []); scenePlays.set(key, p.play); });
   });
   // (2026-11-17, ⑦: a play the page has ended — another pinned world's — takes its sprites with it; another play there stays)
+  // (wyl16-playback: so does a short playback that was skipped — fx/battle.mjs stageBattle's skip says 'battle:skip')
+  on('battle:skip', p => { for (const [key, play] of [...scenePlays]) if (play === p?.play) { for (const h of scenes.get(key) ?? []) h.cancel?.(); scenes.delete(key); scenePlays.delete(key); } });
   on('battle:end', p => {
     for (const [key, play] of [...scenePlays]) if (play === p?.play) { for (const h of scenes.get(key) ?? []) h.cancel?.(); scenes.delete(key); scenePlays.delete(key); }
   });

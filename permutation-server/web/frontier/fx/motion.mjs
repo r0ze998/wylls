@@ -49,3 +49,25 @@ export function motion() {
 
 /** True when things may travel, scatter and shake. */
 export const fullMotion = () => motion() === 'full';
+
+// The screen shake has its own switch (WYL-16, owner r0ze 2026-12-07: "allow turning shake off"), apart from the motion
+// level: a player may keep every other effect and still not want the map to shake. It is read from the player's
+// setting "Screen shake: on / off" (fui.mjs `shake`, More → settings); it can only take the shake away, never add it
+// where the motion level forbids it (reduced / off, or the system's prefers-reduced-motion). Shake is the strongest
+// juice and the first to tire a player (Jan Willem Nijman / Vlambeer, "The Art of Screenshake", INDIGO 2013: shake
+// sells impact; Hicks et al. 2018 DiGRA "Good Game Feel": a developer's warning against "too much screenshake").
+export const SHAKE_LEVELS = Object.freeze(['on', 'off']);
+let shakeSource = () => null;
+/** Where the player's shake setting is read from (`() => 'on' | 'off' | null`); the app wires FS.ui.shake. */
+export function setShakeSource(fn) { shakeSource = typeof fn === 'function' ? fn : () => fn; }
+/** Pure: whether the world may shake for a motion level and a shake setting. */
+export const resolveShake = (level, pref) => level === 'full' && pref !== 'off';
+/** Whether the player lets the world shake (their setting alone; the motion level is checked apart). */
+export function shakeWanted() {
+  let pref = null;
+  try { pref = shakeSource(); } catch { pref = null; }
+  return pref !== 'off';
+}
+/** True when the world layer may shake now (full motion and the player's shake on); `level` defaults to the motion level now
+ *  (fix-wyl16-stack: the one shake switch of #575 / #576 / #577 / #579 — #576 asks `shakeOn(level)`, #577 `shakeOn()`). */
+export const shakeOn = (level = motion()) => resolveShake(level, shakeWanted() ? 'on' : 'off');

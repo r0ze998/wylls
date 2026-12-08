@@ -1059,6 +1059,18 @@ export class FrontierMap {
     return Math.max(0, Math.min(ZOOM_GIVE, centreReach(this.cam.view, { ringsOpen: this.ringsNow(), size, inset: this.inset() }).len - 1));
   }
 
+  /**
+   * A view that rests past the pan's limit comes back inside it (wyl16-panlimit: a flight is not held by that limit —
+   * a battle on the open land's edge is framed whole — and the scene's end brings the camera in again). An automatic
+   * move, not the player's. True when the camera moved.
+   */
+  settleInside(ms = MOVE_MS.settle) {
+    if (!(this.pastLimit() > 0)) return false;
+    this.cam.set(this.cam.view, { clamp: true, ms, tag: 'settle' });
+    this.sync();
+    return true;
+  }
+
   /** Centre on a province (and zoom to its LOD); with `ms` the picture flies there. */
   focus(p, q, zoom = 0.2, ms = 0) { const c = provincePixel(p, q); this.setView({ x: c.x, y: c.y, zoom }, { ms, kind: 'fly' }); }
 
@@ -1690,7 +1702,10 @@ export class FrontierMap {
       if (!ids.length) continue;
       const k = this.standAt(tok.x, tok.y)?.k ?? 1, at = this.project(tok.x, tok.y);
       const s = (ch ? RADIUS * 0.66 * 2 * (ch.share ?? 1) : tok.size ?? RADIUS * 0.66) * z * k;
-      const hw = Math.max(min, s * (ch ? 0.34 : 0.46)), up = Math.max(min * 2, s * (ch ? 1.25 : 1.5)), down = Math.max(min * 0.6, s * 0.22);
+      // (verify-pr575 F-1: the pill sits at `tok.top` over the feet (people/hoststage.mjs hostTop), which for a rider is higher
+      //  than 1.5 × its size: the hit area reaches the pill's own height above that, so pressing the pill takes the host)
+      const top = !ch && Number.isFinite(tok.top) ? tok.top * z * k + Math.max(min * 2, 26 * k) : 0;
+      const hw = Math.max(min, s * (ch ? 0.34 : 0.46)), up = Math.max(min * 2, s * (ch ? 1.25 : 1.5), top), down = Math.max(min * 0.6, s * 0.22);
       const dx = clientX - at.x, dy = clientY - at.y;
       if (Math.abs(dx) > hw || dy < -up || dy > down) continue;
       const d = Math.hypot(dx, dy + up * 0.4) - (tok.own || ch?.own ? 1000 : 0);

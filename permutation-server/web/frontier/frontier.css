@@ -3004,6 +3004,15 @@ body[data-nchat="open"] .panel[data-drawer="open"][data-doc=""] { visibility: hi
   body[data-pick-fold="build"] .tabs { display: none; }
 }
 
+/* (fix-wyl16-stack, owner Q-W16L-1 (a)) While a playback the camera flew to plays (app.mjs playbackQuiet sets
+   html[data-playback]), the HUD steps back so the battle is seen whole: the goal card, the chips and the notices fade
+   and take no presses (the Skip button lives in #fx-hud and stays), and a phone's sheet folds to its handle. No
+   transition: the same under reduced motion. Everything comes back when the camera does. */
+html[data-playback] :is(#demo-goal, #demo-trav-list, #demo-trav-panel, #demo-rel-btn, #demo-rel-panel, #demo-camps, #feed, #objective, #proto-chip) { opacity: .12 !important; pointer-events: none !important; }
+@media (max-width: 759px) {
+  html[data-playback] .panel[data-sheet="peek"] { max-height: var(--target) !important; overflow: hidden !important; }
+}
+
 /* ================================================================== the film's frame: a laptop's width (1280 × 720)
    The demo is filmed with the page laid out at 1280 × 720 CSS px (device scale 1.5: a 1920 × 1080 picture). What stood
    cut, covered or colliding at that size is set right here, under three conditions and no other: between 1100 and
