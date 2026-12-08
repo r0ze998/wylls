@@ -879,7 +879,9 @@ the world's record is the same with every switch below on or off (`map/tileswitc
   demo draws each kind in more pictures than before, and in six climates: **temperate** (the first art), **sand**
   (palms, cacti, dunes), **snow** (snowy firs, floes on the water), **ash** (lava pools, dead trees, fire on a
   mountain's cap), **mist** (crystal clusters) and **swamp** (bog pools, reeds). A region is about nine tiles across,
-  the width of a province. Temperate grassland and plains that touch water wear a beach. Woods and mountains are
+  the width of a province. Land that touches water wears a coast picture of its own (a beach on grassland and plains;
+  hills, woods, mountains and the water by the land have theirs too); in the sand, snow, ash and swamp regions the
+  grassland and plains coasts have the region's own coast picture. The mist is grey-teal, and the ash's lava is drawn 30 % darker (owner 22:11). Woods and mountains are
   recoloured to their region. A tile's climate comes from its place on the map alone, so it is the same after every
   reload. **The climate changes nothing but the picture**: grassland that looks like sand is grassland — the same food,
   the same march, the same buildings may stand on it. Your own home province is always drawn temperate, whatever its
@@ -931,7 +933,9 @@ the world's record is the same with every switch below on or off (`map/tileswitc
   code-drawn pictures.
 - **Where this shows.** Regions, the decoration of §5b, the path buildings, the ambient effects and the bigger
   buildings are in this demo only (owner Q-TP-2: the live devnet page only after r0ze has looked again; Q-VB-4 (a)).
-  The edges are part of the map's own painter, so every page that draws the tile map has them.
+  The edges too: they live in the map's own painter, but it draws them only when the demo's entry asks for them
+  (`enableTileEdges()` in `demo/src/page-app.mjs`; manager 2026-12-08 22:56). Local play and the devnet page draw the
+  ground exactly as before the tile work.
 - **Switches.** Add one to the page's address (`…/wylls/?tiles=off`; join several with `&`). `off` or `0` switches
   off. Each only removes pictures.
 
@@ -949,12 +953,12 @@ the world's record is the same with every switch below on or off (`map/tileswitc
   Two previews, not defaults: `?propsbiome=sand` (or `snow`, `ash`, `mist`, `swamp`, `temperate`) shows one region's
   decoration everywhere; `?edgegrid=soft` draws the tile grid fainter on land.
 - **Loading.** None of the pictures is in the page's first-load script. The code comes with the path effects' chunk
-  after the page starts (the edges as a chunk of their own), and each picture is fetched when a tile that wears it is
+  after the page starts (the edges as a chunk of their own, fetched only on the demo), and each picture is fetched when a tile that wears it is
   first drawn. Until then, and if the chunk fails, the map shows the first art.
 
 Code: `permutation-server/web/frontier/map/tileswitch.mjs` (the switches), `map/tilelook.mjs` (`biomeAt`,
-`createTileLook`), `map/tileedges.mjs`, `map/pathtiles-variety.mjs` (the table), `map/tilefx.mjs` (`visible`,
-`STILL_KINDS`, `TILEFX_MIN_R`, `BUDGET_MS`), `map/sprites.mjs` (`loadTileEdges`, `homeProv`),
+`createTileLook`), `map/tileedges.mjs`, `map/pathtiles-variety.mjs` (the table), `map/tilefx.mjs` (`TILEFX_MIN_R`,
+`BUDGET_MS`; the private `visible` and `STILL_KINDS`), `map/sprites.mjs` (`enableTileEdges`, `loadTileEdges`, the field `this.homeProv`),
 `permutation-gateway/demo/src/page-app.mjs` (what the demo starts), `demo/src/buildings2-hud.mjs` (`bld2Off`).
 
 ## 5d. Battles on the map (WYL-16)

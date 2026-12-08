@@ -44,7 +44,8 @@ node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --pre-join   
   the ground's looks and biomes (`src/tilelook-start.mjs` → `map/tilelook.mjs`, art `art/looks/`), the path-linked
   buildings (`src/pathtiles-hud.mjs` → `map/pathtiles-variety.mjs`, art `art/paths/<size>/v_*.webp`) and the ambient
   tile effects (`map/tilefx.mjs`, installed by `src/page-app.mjs`) ride this chunk; the terrain edges are a chunk of
-  the map painter's own (`map/sprites.mjs loadTileEdges` → `map/tileedges.mjs`, no art). Only the switch list
+  the map painter's own (`map/sprites.mjs loadTileEdges` → `map/tileedges.mjs`, no art), fetched only after
+  `src/page-app.mjs` calls `enableTileEdges()` — local play and the devnet page never do (every tile feature is demo only). Only the switch list
   `map/tileswitch.mjs` (it imports nothing) is in the first-load script. Switches, `off` or `0`: `?tileart`,
   `?tileprops` (alias `?props`), `?edges`, `?pathvariety`, `?tilefx`; `?tiles=off` is all five. Apart from that list:
   `?pathtiles=off` (no path art at all) and `?bld2=off` (the bigger village buildings, `src/buildings2-hud.mjs`) take
