@@ -179,8 +179,16 @@ body[data-urgency="crit"] main::after { box-shadow: inset 0 0 0 4px #c8412f; }
 .dial-word { margin-top: 3px; font: 600 8.5px/1 var(--ui); letter-spacing: 0; color: var(--brass-hi); }
 .dial-text:has(.dial-word) .dial-left { font-size: 12.5px; letter-spacing: -.01em; }
 .dial[data-urgency="warn"] .dial-word { color: var(--amber); } .dial[data-urgency="crit"] .dial-word { color: #ffb4a4; }
+/* (fix-lp75, Q-LP75-4 ★(a)) after the demo's result: 「ゲーム 終了」 / "Game Over" in place of the time, a size smaller so it
+   stays inside the ring; on the 72 px phone dial the line's chord is ~41 px — 「終了」 / "Over" alone, the small word kept
+   for a screen reader only (at 12.5 px the pair ran under the ring and the bell, browser check) */
+.dial[data-over="1"] .dial-text:has(.dial-word) .dial-left { font-size: 10.5px; } .dial[data-over="1"] .dial-word { font-size: 7.5px; }
+@media (max-width: 759px) { .dial[data-over="1"] .dial-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
 /* (owner-answers-ui, Q-EUA2-4) a faster clock's real length, its own short line under the time: 「実時間≈10秒」 / "≈10 s real" */
 .dial-real { flex-basis: 100%; text-align: center; margin-top: 2px; font-size: 8px; opacity: .9; }
+/* (fix-lp75, Q-LP75-3 ★(a): on a phone the 72 px dial has no room for that line — loop-play75 LP75-3, it stood half under the
+   bell / hourglass button at 390x844 and 667x375. It is not drawn there; the screen reader still hears the real length) */
+@media (max-width: 759px) { .dial-real { display: none; } }
 .dial-label { font: 600 var(--t1)/1 var(--ui); letter-spacing: .1em; color: var(--brass-hi); }
 .dial-num { margin-top: 3px; font: 700 var(--t4)/1 var(--display); font-variant-numeric: tabular-nums lining-nums; color: #fffaf0; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
 .dial-left { margin-top: 3px; font: 600 var(--t2)/1 var(--ui); font-variant-numeric: tabular-nums; color: var(--hud-ink); }

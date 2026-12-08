@@ -114,6 +114,8 @@ import { cardHead, fold, label } from './screens/parts.mjs';
 import { drawerOf, closeDrawer, drawerTitle, holdsLand, viewerState, LIFTS, DRAWER_ICON, WIDE, STAGE, settleRows, releaseRows } from './hud/drawer.mjs';
 import { icon, iconizeMapTools, watchArtIcons } from './hud/icons.mjs';
 import { hudInsets, noGoRects, CARDS_OVER_BOARD } from './hud/insets.mjs';
+// (fix-lp75, Q-LP75-1 ★(a): the build fan's free map and the pan before it opens)
+import { fanRoom, fanFits, fanSpot, panToSpot } from './hud/fanroom.mjs';
 import { mountTextures } from './hud/textures.mjs';
 import { createTerrain } from './map/terrain.mjs';
 import { provincePixel } from './map/layers.mjs';
@@ -183,7 +185,8 @@ import * as reportScreen from './screens/report.mjs';
 import * as practiceScreen from './screens/practice.mjs';
 import * as onboardingCard from './screens/onboarding.mjs';
 import * as spectateScreen from './screens/spectate.mjs';
-import { FLAG, withFlag, restoreFlags } from './onboarding.mjs';
+// (fix-lp75, Q-LP75-4 ★(a): demoEnded — the demo's result stops the dial)
+import { FLAG, withFlag, restoreFlags, demoEnded } from './onboarding.mjs';
 import { useHerald, refresh as refreshPlay, onReread, adoptPinnedWorld, askSeason, takeSeason, seasonStale } from './controller.mjs';
 import { createPollLoop } from './poll-loop.mjs';
 import { kernel as loadKernel } from './wasm.mjs';
@@ -262,6 +265,9 @@ export function chipText(chip) {
   if (!chip || (chip.bell === null && !chip.beforeGenesis)) return L`ターン —`;
   // (owner-answers-ui, Q-EUA2-4: on a faster clock the dial's game time also says its real length — seasonterms realTail)
   if (chip.beforeGenesis) return `${L`開始まで ${countdown(chip.secondsLeft)}`}${realTail(chip.secondsLeft)}`;
+  // (fix-lp75, Q-LP75-4 ★(a): the walletless demo's game has a result — the dial stands at the result's turn: overChip; on
+  //  the dial 「終了」 / "Over" is the large word and 「ゲーム」 / "Game" stands small beside it, as 「残り」 / "left" does)
+  if (chip.over) return L`ターン ${fmtNum(chip.bell)} · ゲーム終了`;
   // (past the program's end turn: this program takes no new order — said as that, not as the world being over)
   // (a local-play world its launcher has ended: the last turn it reached, and that it is over — B5)
   // (a KEPT world its launcher stopped is paused, its progress saved — owner decision 2026-11-24, LP14-1)
@@ -275,6 +281,8 @@ export function chipText(chip) {
 export function dialParts(chip) {
   if (!chip || (chip.bell === null && !chip.beforeGenesis)) return { label: L`ターン`, num: '—', left: '' };
   if (chip.beforeGenesis) return { label: L`開始まで`, num: countdown(chip.secondsLeft), left: '' };
+  // (fix-lp75, Q-LP75-4 ★(a): after the demo's result — overChip)
+  if (chip.over) return { label: L`ターン`, num: fmtNum(chip.bell), left: L`終了` };
   return { label: L`ターン`, num: fmtNum(chip.bell), left: chip.stopped ? worldEndedWord({ kept: !!chip.paused }) : chip.ended ? L`受付終了` : countdown(chip.secondsLeft) };
 }
 
@@ -289,7 +297,7 @@ export function dialMarkup(chip) {
   const out = [];
   // (owner-answers-ui, Q-EUA2-4: on a faster clock the line's real-time tail is too long for the round dial — it is
   //  kept whole for a screen reader, and the dial shows the few characters of realShort beside "left" instead)
-  const tail = chip && !chip.stopped && !chip.ended ? realTail(chip.secondsLeft) : '';
+  const tail = chip && !chip.stopped && !chip.ended && !chip.over ? realTail(chip.secondsLeft) : '';
   if (tail && rest.endsWith(tail)) rest = rest.slice(0, -tail.length);
   // (the word that says the time is what is LEFT, 「残り」 / "left", stands beside the time, small: 「9:26」 alone read as
   // time gone as well as time left: the design review of 2026-10-24. The rest of the glue stays for a screen reader)
@@ -313,13 +321,23 @@ export function dialMarkup(chip) {
   return out;
 }
 
+/**
+ * (fix-lp75, loop-play75 LP75-4, owner question Q-LP75-4 ★(a)) The dial's chip once the walletless demo's game has a
+ * result (`FS.demoEnded` {state, bell}, set by demo/src/goalhud.mjs; onboarding.mjs demoEnded): it stands at the result's
+ * turn and says the game is over in place of the time left — an idle game went on counting under the result to turn 762,
+ * while the goal card said every count stood. The world itself is not stopped (orders still go through, Q-LP38-1 (a)).
+ * Any other chip as it is.
+ */
+export const overChip = (chip, end) => (end && chip && chip.bell !== null && !chip.beforeGenesis ? { ...chip, over: true, ...(Number.isInteger(end.bell) && end.bell < chip.bell ? { bell: end.bell } : {}) } : chip);
 /** The dial's chip of a world confirmed ended (`FS.worldEnded`): its last turn, marked `stopped`; any other chip as it is. */
 export const stoppedChip = (chip, ended) => (ended && chip && chip.bell !== null && !chip.beforeGenesis ? { ...chip, stopped: true, ...(ended.paused === true ? { paused: true } : {}) } : chip);
 
 function renderChip() {
   const now = FS.chain?.now() ?? null;
   const chip = $('bell-chip');
-  if (chip) setHtmlIfChanged(chip, dialMarkup(FS.clock ? stoppedChip(bellChip(FS.clock, now), FS.worldEnded) : null));
+  // (fix-lp75, Q-LP75-4 ★(a): the demo's game has a result — the dial stands at its turn, overChip)
+  const over = FS.clock && demoEnded(FS) ? overChip(stoppedChip(bellChip(FS.clock, now), FS.worldEnded), FS.demoEnded) : null;
+  if (chip) setHtmlIfChanged(chip, over ? dialMarkup(over) : dialMarkup(FS.clock ? stoppedChip(bellChip(FS.clock, now), FS.worldEnded) : null));
   renderHudTick(now);
   FS.stale = staleness({ latestUnix: FS.record?.latestUnix, chainNow: now, behind: FS.chain?.behind() ?? null });
   const banner = $('stale-banner');
@@ -1396,7 +1414,10 @@ function renderDialPop(now = FS.chain?.now?.() ?? null) {
   const items = [...dialcard.nextBellItems(FS, { hostInfo: inspect.hostInfoOf(FS), decides: c?.kind === 'result' ? c : null }), ...protoHud.turnItems(FS)];
   // with a village the card is the list of this turn (hud/turnlist.mjs): what was ordered, what the next toll resolves, what happened
   const list = FS.mode === 'play' && holdsLand(FS) ? turnlist.renderTurnList(turnlist.turnModel(FS, { next: items, now: now ?? 0 })) : '';
-  const card = dialcard.renderDialCard(FS.clock ? bellChip(FS.clock, now) : null, items, list), markup = String(card);
+  // (verify-pr604, fix-lp75 Q-LP75-4 ★(a): after the demo's result the card under the dial says what the dial says — the
+  //  result's turn and that the game is over, overChip; it read "Turn 159 · Next turn in 3:20" under a dial at "Turn 151 · Game Over")
+  const chipNow = FS.clock ? bellChip(FS.clock, now) : null;
+  const card = dialcard.renderDialCard(demoEnded(FS) ? overChip(chipNow, FS.demoEnded) : chipNow, items, list), markup = String(card);
   // (the time left ticks every second: the card is rewritten around the control that has the focus, which keeps it)
   if (lastHtml.get('dial-pop') !== markup) { lastHtml.set('dial-pop', markup); keepState(el, () => setHtml(el, card)); }
 }
@@ -1970,14 +1991,27 @@ export const FAN = Object.freeze({ from: 205, to: -25, rx: 288, ry: 240, tok: { 
  * HUD's pieces for the whole arc (`data-mode="fan"`: each token's place is given in px from the village, which the
  * map projects to the page); otherwise, and for every other card and on phones, it is a card above the bar.
  */
+// (fix-lp75, Q-LP75-1 ★(a): the opening of the fan the camera has already been panned for — once per opening, so a drag
+//  of the map while the fan stands is not undone)
+let fanPanned = null;
 function placeHandPop(model = handNow()) {
-  if (!handPopEl || handPopEl.hidden || !model) return;
+  if (!handPopEl || handPopEl.hidden || !model) { fanPanned = null; return; }
   let mode = 'card';
   if (model.pop === 'build' && !FS.buildPick && !phone() && mapRef && FS.view.lod === 'tile') {
     const h = model.subject.holding, c = (x => project(x.q, x.r))(tileHex(h.p, h.q, h.tile));
-    const at = mapRef.project(c.x, c.y), ins = hudInsets(), W = globalThis.innerWidth ?? 1440, H = globalThis.innerHeight ?? 900;
-    const barTop = handEl.getBoundingClientRect().top || H;
-    const fits = at.x - FAN.rx - FAN.tok.w / 2 > 12 && at.x + FAN.rx + FAN.tok.w / 2 < W - 12 - ins.right && at.y - FAN.ry - FAN.tok.h / 2 > ins.top + 8 && at.y + FAN.head + (handPopEl.querySelector('.fan-full') ? 108 : 92) < barTop - 8;
+    const at = mapRef.project(c.x, c.y);
+    // (fix-lp75, loop-play75 LP75-1: the arc stood over the goal card and the "While you wait" panel down the map's left
+    //  side, which the fit test did not count — hud/fanroom.mjs measures the free map with them; where the camera is going
+    //  decides, so the fan opens while the pan below still runs and rides on the map with it)
+    // (verify-pr604: the free map is part of what was panned for — Esc from a tile pick that had closed another drawer
+    //  (More, Hosts …) panned for the map without the drawer, the drawer came back over the arc, and the fan fell to the
+    //  card with the village 170 px aside; a drawer that opens or closes and a resized window are panned for again, a drag is not)
+    const room = fanRoom(), foot = handPopEl.querySelector('.fan-full') ? 108 : 92, key = `${model.key}|${h.p},${h.q},${h.tile}|${room ? [room.left, room.top, room.right, room.bottom].map(Math.round).join(',') : ''}`;
+    let fits = fanFits(mapRef.project(c.x, c.y, { logical: true }), room, FAN, foot);
+    if (!fits && fanPanned !== key) {
+      const spot = fanSpot(room, FAN, foot);
+      if (spot && panToSpot(mapRef, c, spot, calm() ? 0 : 450)) { fanPanned = key; fits = fanFits(mapRef.project(c.x, c.y, { logical: true }), room, FAN, foot); }
+    }
     if (fits) {
       mode = 'fan';
       handPopEl.style.setProperty('--ax', `${Math.round(at.x)}px`);
@@ -1991,6 +2025,7 @@ function placeHandPop(model = handNow()) {
       });
     }
   }
+  if (mode !== 'fan' && !(model.pop === 'build' && !FS.buildPick)) fanPanned = null;
   if (handPopEl.dataset.mode !== mode) handPopEl.dataset.mode = mode;
 }
 
@@ -3117,8 +3152,11 @@ function renderHudTick(now) {
   renderIntro();
   const pill = $('bell-pill');
   if (pill) {
-    if (pill.dataset.urgency !== m.urgency) pill.dataset.urgency = m.urgency;
-    $('bell-fill')?.style.setProperty('--f', m.frac.toFixed(3));
+    // (fix-lp75, Q-LP75-4 ★(a): after the demo's result the ring stops draining and never turns urgent — overChip)
+    const over = !!demoEnded(FS);
+    if (pill.dataset.urgency !== (over ? 'calm' : m.urgency)) pill.dataset.urgency = over ? 'calm' : m.urgency;
+    $('bell-fill')?.style.setProperty('--f', over ? '0.000' : m.frac.toFixed(3));
+    if ((pill.dataset.over ?? '') !== (over ? '1' : '')) pill.dataset.over = over ? '1' : '';
   }
   // The screen edge warns only while a march is being composed (the bell closes its arrival choice).
   const body = globalThis.document?.body;

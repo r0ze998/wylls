@@ -203,6 +203,10 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
     while your road is blocked).
   - Every count stands as it was at the result's turn (Q-LP46-3 (a)): the castles' hold timers and ✓, "Castles held
     long", and the map's flag labels. The castles' holders are shown as they are now.
+  - The turn dial stops too: it shows the result's turn and "Game Over" (on a phone "Over") in place of the time left,
+    and its ring no longer drains (fix-lp75, Q-LP75-4 (a)). The card that opens when you press the dial says the same
+    ("Turn N · Game Over"). The world itself goes on: your village still fills its stores, and the "A new turn"
+    banner still passes each turn.
   - The guide's march and castle steps say "Defeat: the game is over" (or "Victory: …") with "Play again", and "While
     you wait" / "Things you can do" no longer suggest a march.
   - The goal warnings told before the end ("… wins in N turns unless you take one back", "under attack", "now holds 2
@@ -910,9 +914,11 @@ Ally) beside its nation in the selection sheet (owner Q-LP42-3 a). Nothing in th
 (667x375) neither button finds open map while the village sheet stands.
 
 While you pick a building's tile (§5a) both buttons are hidden, so that no lit tile is under them, and an open
-Relations card closes when the pick starts (on a desktop it lay over lit tiles). When the pick ends — a tile picked,
-**Cancel** or Esc — the buttons are back; the card stays closed until you press "Relations" again (fix-vpr533, owner
-Q-VPR533-1 (a); fix-vpr539, owner Q-VPR539-1 (a)).
+Relations card closes when the pick starts (on a desktop it lay over lit tiles). When the pick ends the buttons come
+back as soon as they find open map: at once after a tile is picked or **Cancel**. On a wide screen Esc gives back the
+Build card; when that is the fan of cards round the village, the buttons stay aside until the fan closes (a second Esc
+or its ✕). The Relations card stays closed until you press "Relations" again (fix-vpr533, owner Q-VPR533-1 (a); fix-vpr539, owner Q-VPR539-1 (a); fix-lp75,
+Q-LP75-2 (a)).
 
 ## 7. Music and sound (item ㉓, #374)
 
