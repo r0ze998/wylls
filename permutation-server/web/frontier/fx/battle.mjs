@@ -27,7 +27,8 @@ import { L, fmtNum } from '../../lang.mjs';
 import { RADIUS, FLATTEN } from '../../map.mjs';
 import { factionName, FATES, VERDICTS } from '../fi18n.mjs';
 import { sideOutcome, verdictKey } from '../people/outcome.mjs';
-import { PHASE, PLAYBACK, BATTLE_HITS, HIT_POWER, BATTLE_ABOVE, battlePlan, battleStage, battleFit, battleLayout, battleVerdict, paintBattle, preloadBattle, characterStandUnit, sideColors, crossedSwords } from '../people/battle.mjs';
+import { PHASE, PLAYBACK, BATTLE_HITS, HIT_POWER, BATTLE_ABOVE, battlePlan, battleStage, battleFit, battleLayout, battleVerdict, paintBattle, preloadBattle, characterStandUnit, characterSpot, sideColors, crossedSwords } from '../people/battle.mjs';
+import { doctrineBursts } from './doctrine.mjs';
 import { span, lerp, inQuad, outCubic, outExpo, outBack, envelope } from './ease.mjs';
 import { REDUCED_FADE } from './motion.mjs';
 import { noise1, hashSeed } from './rand.mjs';
@@ -459,10 +460,25 @@ export function stageBattle(fx, play, opts = {}) {
         fx.emit('shard', { tag, x: st.cx, y: st.feet.y, n: 9, seed: sd, t, radius: s * 0.2, power: 0.9, up: 0.8, size: 0.7 });
         fx.emit('ember', { tag, x: st.cx, y: st.feet.y, z: s * 0.4, n: 12, seed: sd, t: t + 0.03, radius: s * 0.3, power: 1.3, stagger: 0.2 });
       }
+      // (WYL-16 roster, Q-W16R-2 a) each nation's line throws a little of its doctrine's material (fx/doctrine.mjs)
+      for (const [side, line, dir] of [[T.sides[0], st.left, Math.PI], [T.sides[1], st.right, 0]]) {
+        if (!(side.faction >= 0 && side.faction < 6)) continue;
+        for (const b of doctrineBursts(side.faction, { x: line.x, y: line.y, z: s * 0.45, s, dir, t: t + 0.01, seed: `${sd}|${dir ? 'b' : 'a'}`, tag }, { power: p })) fx.emit(b.kind, b.opts);
+      }
+      // (WYL-16 roster, Q-W16R-5 a: the six leaders are the heroes) on the deciding blow the hero of the side that lands it
+      // — its leader, behind its line (people/battle.mjs characterSpot) — throws a burst of its material and a ring of dust
+      const heroSide = last && T.wins[j] ? T.sides[T.wins[j] < 0 ? 0 : 1] : null;
+      const hero = heroSide?.character && heroSide.faction >= 0 && heroSide.faction < 6 ? characterSpot(st, heroSide.sgn, layout?.half > 0 ? layout.half / Math.max(0.05, z) : 0) : null;
+      if (hero) {
+        for (const b of doctrineBursts(heroSide.faction, { x: hero.x, y: hero.y, z: s * 0.7, s, dir: heroSide.sgn < 0 ? 0 : Math.PI, t: t + 0.04, seed: `${sd}|hero`, tag }, { power: 1.4, scale: 4 })) fx.emit(b.kind, b.opts);
+        fx.emit('dust', { tag, x: hero.x, y: hero.y, n: 8, seed: `${sd}|hero|ring`, t: t + 0.04, radius: s * 0.5, ring: true, power: 0.8 * (s / 46), up: 0.25, size: s / 56, alpha: 0.45, colors: dustColors(sideColors(heroSide.faction)) });
+      }
       // (the short playback: the exchanges come 0.27 s apart, so they only nudge (2 px, the engine's least) and the
       //  deciding blow is the one big shake — Nijman 2013: shake the impact that matters, not everything; Eiserloh 2016:
       //  amplitude falling with the square of what is left, on noise (fx/engine.mjs shakeAt). The full scene keeps its own)
-      const shk = warp ? [[2, 120], [2, 120], [2.5, 130], [6, 220]][j] : [[3, 150], [4, 160], [5, 180], [7.5, 240]][j];
+      // (the hero's deciding blow is the strongest: the engine's cap, 8 px / 250 ms — still scaled by the player's setting.
+      //  The short playback keeps its own tuned kill, wyl16-playback: one big shake of 6 px at 2.3 s)
+      const shk = hero && !warp ? [8, 250] : warp ? [[2, 120], [2, 120], [2.5, 130], [6, 220]][j] : [[3, 150], [4, 160], [5, 180], [7.5, 240]][j];
       fx.shake(shk?.[0] ?? 4, shk?.[1] ?? 160, { seed: sd, delay: at(h), tag });
       fx.sound('clash', { delay: at(h), seed: sd, level: 0.7 + 0.3 * (p / 1.4), tag });
       if (last) fx.sound('drum', { delay: at(h) + 0.02, seed: sd, level: 0.8, tag });

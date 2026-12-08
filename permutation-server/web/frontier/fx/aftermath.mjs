@@ -42,6 +42,7 @@ import { tileHex } from '../fgeo.mjs';
 import { hashSeed, rng, noise1 } from './rand.mjs';
 import { FACTION_FILL, FACTION_DARK, shade } from '../people/avatar.mjs';
 import { UNIT_KINDS, riderlessHorse } from '../people/units.mjs';
+import { paintRiderlessHorse } from '../people/battlesheet.mjs';
 import { villagePlace } from '../map/plates.mjs';
 import { stood } from './draw.mjs';
 import { PHASE } from '../people/battle.mjs';
@@ -333,6 +334,8 @@ function paintCamp(ctx, m, x, y, level) {
   ctx.globalAlpha = 1;
 }
 
+/** The rendered horse's token height against the canvas horse's (the render's horse is the horseman's, 1.25 × a figure: drawn at this share it is as long as the canvas one). */
+export const HORSE_SPRITE = 0.62;
 /** Riderless horses, on the tile's rim and facing outward (where the hosts in the middle do not stand). */
 function paintMounts(ctx, m, x, y, level) {
   const r = rng(m.seed ^ 0x9e3779b1);
@@ -343,9 +346,14 @@ function paintMounts(ctx, m, x, y, level) {
     const face = Math.cos(ang) >= 0 ? 1 : -1;
     ctx.save?.();
     ctx.globalAlpha = Math.max(0, Math.min(1, level));
-    // its shadow on the ground, then the horse standing upright on the tilted board
-    ctx.fillStyle = 'rgba(13,11,8,0.3)'; ctx.beginPath(); ctx.ellipse?.(px, py, s * 0.36, s * 0.08, 0, 0, TAU); ctx.fill();
-    stood(ctx, px, py, () => riderlessHorse(ctx, px, py, s, { face, cloth: shade(FACTION_FILL[h.faction] ?? FACTION_DARK[h.faction] ?? '#8a8a80', -0.05) }));
+    // (WYL-16 roster, Q-W16R-6 a) the nation's own horse, rendered from the same model without its rider
+    // (people/battlesheet.mjs; its shadow is in the render). Until that sheet is here, the canvas horse on a drawn shadow
+    stood(ctx, px, py, () => {
+      if (paintRiderlessHorse(ctx, px, py, s * HORSE_SPRITE, { faction: h.faction, face, shade: 0.6 })) return;
+      // its shadow on the ground, then the horse standing upright on the tilted board
+      ctx.fillStyle = 'rgba(13,11,8,0.3)'; ctx.beginPath(); ctx.ellipse?.(px, py, s * 0.36, s * 0.08, 0, 0, TAU); ctx.fill();
+      riderlessHorse(ctx, px, py, s, { face, cloth: shade(FACTION_FILL[h.faction] ?? FACTION_DARK[h.faction] ?? '#8a8a80', -0.05) });
+    });
     ctx.restore?.();
   });
 }
