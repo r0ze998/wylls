@@ -407,6 +407,14 @@ let LOOK = null;
 const ARTS = new Set();
 export function setTileLook(look) { LOOK = look ?? null; EDGE_INK = {}; for (const a of ARTS) a.relook(); }
 export const tileLook = () => LOOK;
+/**
+ * tile-water: the looks of the WATER (map/tilewater.mjs: deep, reef, shoal, lake, pond, delta, the biomes' water),
+ * VISUAL ONLY. A lazy chunk's object, handed over by the page (the walletless demo: demo/src/tilewater-start.mjs);
+ * null until then, and for good on a page that never asks: the water as ever.
+ */
+let WATER = null;
+export function setTileWater(water) { WATER = water ?? null; for (const a of ARTS) a.relook(); }
+export const tileWater = () => WATER;
 /** (tiles-all) One colour map per biome for tile-edges' code-drawn fringe and reeds (map/tilelook.mjs ink); cleared with the look. */
 let EDGE_INK = {};
 /** (on-tile props) A sprite's whole cell at @1x, when its roster gives no opaque box. */
@@ -1322,7 +1330,7 @@ export class SpriteArt {
     };
     // one prop: its sprite about its foot, `it.s` of the tile's cell; what stands is raised upright, what is flat lies in the plane
     const tpDraw = (it, t, flat) => {
-      const img = this.image('tileprops', s.key, it.id);
+      const img = this.image(tpNow.props?.[it.id]?.set ?? 'tileprops', s.key, it.id);   // (tile-water's props lie in art/water)
       if (!img) return false;
       const pic = t.lv === L2 && !far ? mutedSprite(img) : img, x = t.x + it.x * RADIUS, y = t.y + it.y * RADIUS, sc = it.s;
       // (only the sprite's opaque box is copied — a tree is a fifth of its cell —, in @1x cell pixels: `u` world px each)
@@ -1346,11 +1354,23 @@ export class SpriteArt {
     const coastOf = (t) => EDGE_DIRS.some(([dq, dr]) => { const n = chartName(t.q + dq, t.r + dr); return t.name === 'water' ? !!n && n !== 'water' : n === 'water'; });
     const lookOf = (t) => (LOOK && !t.cloud ? (t.lk ??= LOOK.of(t.q, t.r, coastOf(t), this.homeLook(t))) : null);
     const plainGround = (t) => !t.river && !siteGround(t);
+    // tile-water: a water tile's own picture (`{ kind, v, sprite }`, kept on the tile; sprite null = the picture it had),
+    // from its place alone: the land round it, its body of water, a river that runs into it, the look's biome
+    const waterOf = (t) => (WATER && t.name === 'water' && !t.cloud && plainGround(t) ? (t.wk ??= WATER.of(t.q, t.r, {
+      nameAt: chartName, busy: !!(t.tp && (t.tp.tall.length || t.tp.flat.length)),
+      mouth: EDGE_DIRS.some(([dq, dr], e) => { const rt = byHex.get(keyOf(t.q + dq, t.r + dr)); return !!rt?.river && (rt.river >> ((e + 3) % 6) & 1) === 1; }),
+      // (verify-pr629 F-1, Q-VPR629-1 (a): the anchor's climate from its coordinates ALONE — never from the tiles this
+      //  picture happens to hold, so a lake across a province border looks the same from every camera, its hidden half's
+      //  climate included; the home rule is the tile's OWN, which the bitmap's key knows)
+      biomeAt: (q, r) => (LOOK && !this.homeLook(t) ? LOOK.of(q, r, false, false).b : ''),
+    })) : null);
     // the still ground of one tile: its sprite, shores and beaches, roads
     // the ground sprite of one tile: the first art's, or — tile-art — its look's, when the page has one (another picture
     // of the same kind of land). ONE choice for the ground, its colour (colourAt) and whatever else reads a tile's ground
     const groundImage = (t) => {
-      const gname = coded(t) ? RELIEF_GROUND[t.name] : t.name, lk = lookOf(t);
+      const gname = coded(t) ? RELIEF_GROUND[t.name] : t.name, lk = lookOf(t), wk = waterOf(t);
+      // (tile-water: the water's own picture, once it is here; until then the picture the tile had stands in)
+      if (wk?.sprite) { const w = WATER.ground(this, s.key, wk); if (w) return w; }
       const first = t.river ? this.image('rivers', s.key, `${t.name}_${String(t.river).padStart(2, '0')}`)
         : this.image(siteGround(t) ? 'sites' : 'terrain', s.key, `${gname}_${t.v}`);
       return lk && first ? LOOK.ground(this, s.key, lk, plainGround(t) ? gname : null, first, t.name) : first;
@@ -1360,7 +1380,7 @@ export class SpriteArt {
       if (!img) { polygon(g, hexPoints(t.x, t.y, 0), FLAT[t.name][0], null); return; }
       draw(img, t);
       // (a look's own ground has what lies low on it painted in; on a biome's land the first art's is recoloured)
-      if (lowProp(t) && !lk?.own) { const low = this.image('props', s.key, `${t.name}_${t.v}`); if (low) draw(low, t); }
+      if (lowProp(t) && !lk?.own && !waterOf(t)?.sprite) { const low = this.image('props', s.key, `${t.name}_${t.v}`); if (low) draw(low, t); }
       if (t.tp?.flat.length && tpShown(t)) for (const it of t.tp.flat) tpDraw(it, t, true);
       // (a wood's floor lies on the ground: the shade under the crowns, each tree's own shadow)
       if (t.name === 'forest' && coded(t)) paintWoodFloor(g, t.x, t.y, RADIUS, woodAt(t), { ring: siteGround(t) });
@@ -1390,7 +1410,7 @@ export class SpriteArt {
     const colourAt = (q, r) => {
       const t = byHex.get(keyOf(q, r)), name = t?.name ?? terrainAt(q, r);
       if (!name || name === 'cloud' || !FLAT[name]) return null;
-      if (t) { const img = t.river ? null : groundImage(t); return img ? spriteColour(img) : null; }
+      if (t) { const rgb = waterOf(t)?.rgb; if (rgb) return rgb; const img = t.river ? null : groundImage(t); return img ? spriteColour(img) : null; }   // (tile-water: its water's own colour, not what lies on its middle)
       // (a hex outside the picture's tiles: the same choice from its coordinates)
       const gname = CODE_RELIEF[name] && !RELIEF_OFF ? RELIEF_GROUND[name] : name;
       const first = this.image('terrain', s.key, `${gname}_${artVariant(q, r)}`);
@@ -1437,7 +1457,7 @@ export class SpriteArt {
     }
     const country = (list) => {
       if (far || !SHORES_DRAWN) return;
-      const opts = { nameAt: chartName, colourAt, paints: paintsAt };
+      const opts = { nameAt: chartName, colourAt, paints: paintsAt, bodySheet: WATER ? WATER.sheet ?? null : null };
       paintBlend(g, list, opts);
       if (edgeOpts) EDGES.paintEdges(g, list, { ...opts, ...edgeOpts }, 'land');
       paintSwell(g, list, opts);
@@ -1667,7 +1687,7 @@ export class SpriteArt {
       // (tile-art: a look's own ground carries what lies low on it; what stands on a biome's land wears the biome's colours)
       const lk = lookOf(t);
       const pr0 = t.river ? this.image('rivers_props', s.key, `${t.name}_${String(t.river).padStart(2, '0')}`)
-        : coded(t) || lowProp(t) || (lk?.own && plainGround(t) && LOW_PROPS.has(t.name)) ? null : this.image(siteGround(t) ? 'sites_props' : 'props', s.key, `${t.name}_${t.v}`);
+        : coded(t) || lowProp(t) || (lk?.own && plainGround(t) && LOW_PROPS.has(t.name)) || waterOf(t)?.sprite ? null : this.image(siteGround(t) ? 'sites_props' : 'props', s.key, `${t.name}_${t.v}`);
       const pr = pr0 && lk?.b ? LOOK.tint(pr0, lk.b, t.river || siteGround(t) ? 'ground' : t.name === 'forest' ? 'tree' : t.name === 'mountain' ? 'mountain' : 'ground') : pr0;
       if (coded(t)) reliefOf(t);
       // (what floats on water lies in the plane)

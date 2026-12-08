@@ -343,9 +343,23 @@ pub(super) fn muster(e: &Env, ix: &Ix, x: &wix::Muster) -> Result<Vec<(Key, Lam)
             "the tile is not passable (the program refuses BadData)",
         ));
     }
-    let dealt = of_faction_v3(faction)
-        .ok_or_else(|| fail(WIDE_ACCOUNTS, "the holding's faction"))?
-        .dealt_bps(Posture::Stance(Stance::Hold), false);
+    // iron (Q-ERA-I1 (b), defence): the program's `hold::dealt_with` over the village's techs
+    let techs = {
+        use permutation_rules::frontier::research::{defending_techs, VillageResearch};
+        let o = frontier_abi::v2::layout::player::holding::RSV_1258;
+        defending_techs(
+            VillageResearch::from_le([hd[o], hd[o + 1]]),
+            faction,
+            faction,
+        )
+    };
+    let dealt = permutation_rules::frontier::research::dealt_bps(
+        &permutation_rules::frontier::research::RESEARCH_V1,
+        techs,
+        of_faction_v3(faction)
+            .ok_or_else(|| fail(WIDE_ACCOUNTS, "the holding's faction"))?
+            .dealt_bps(Posture::Stance(Stance::Hold), false),
+    );
     let dealt = u16::try_from(dealt).map_err(|_| fail(WIDE_RULE, "the doctrine overflows"))?;
     let slot = {
         let (mut total, mut own, mut free) = (0usize, 0usize, None);

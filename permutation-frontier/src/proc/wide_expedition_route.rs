@@ -15,6 +15,9 @@ pub(super) struct RouteCost {
     pub watched_secs: u32,
     pub travel_secs: u32,
     pub wear_bps: u16,
+    /// The techs in effect for the host's nation at the village it left
+    /// (roads above; iron's +5 % dealt at the Reveal, Q-ERA-I1 (b)).
+    pub techs: u16,
 }
 
 #[derive(Clone, Copy)]
@@ -272,6 +275,7 @@ pub(super) fn inspect(
         watched_secs,
         travel_secs,
         wear_bps: structures::wear_bps(watched_secs),
+        techs,
     })
 }
 
@@ -362,5 +366,6 @@ pub(super) fn inspect_reverse(
         watched_secs,
         travel_secs,
         wear_bps: structures::wear_bps(watched_secs),
+        techs,
     })
 }

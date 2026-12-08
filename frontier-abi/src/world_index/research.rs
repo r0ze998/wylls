@@ -97,7 +97,9 @@ pub mod research_world {
         KNOWN_BY @ 160 : "[u8;16]" = 16;
         RENT_PAYER @ 176 : "[u8;32]" = 32;
         LEARNED @ 208 : "u32" = 4;
-        RSV @ 212 : "rsv" = 44;
+        PATH_BELL @ 212 : "u32" = 4;
+        PATH_NATIONS @ 216 : "u8" = 1;
+        RSV @ 217 : "rsv" = 39;
     );
     pub const MAGIC: [u8; 8] = *b"PSFXWRW1";
 }
@@ -126,6 +128,27 @@ pub struct ResearchWorld {
     pub rent_payer: [u8; 32],
     /// Learn events, ever.
     pub learned: u32,
+    /// Q-ERA-3 (b): the nations that completed the science path first (a
+    /// same-bell tie: all of them; 0 = nobody yet) and that bell (0 while
+    /// nobody has; the bytes were reserved zeros in V1 records).
+    pub path_nations: u8,
+    pub path_bell: u32,
+}
+
+/// What one learn did to the world record ([`ResearchWorld::learn`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Learned {
+    /// (One of) the world's first for this tech.
+    pub first: bool,
+    /// Q-ERA-2 (b): the learn came while the tech's world first was still
+    /// open (or tied at this bell), but the nation already holds the rule's
+    /// cap of world firsts of that era, so the first stays open for the
+    /// next nation.
+    pub capped: bool,
+    /// The world's new era when this learn advanced it.
+    pub step: Option<u8>,
+    /// Q-ERA-3 (b): the nation completed the science path first (or tied).
+    pub path: bool,
 }
 
 impl ResearchWorld {
@@ -151,7 +174,23 @@ impl ResearchWorld {
             known_by: [0; SLOTS],
             rent_payer,
             learned: 0,
+            path_nations: 0,
+            path_bell: 0,
         }
+    }
+
+    /// Q-ERA-2 (b): the techs of `era` nation `faction` is (one of) the
+    /// world's first for. A same-bell tie counts for every tied nation
+    /// (provisional reading, Q-ERA-I1).
+    pub fn firsts_in_era(&self, faction: u8, era: u8) -> u8 {
+        let bit = 1u8 << faction;
+        let mut n = 0;
+        for (i, t) in kr::TECHS.iter().enumerate() {
+            if t.era == era && self.first_nations[i] & bit != 0 {
+                n += 1;
+            }
+        }
+        n
     }
 
     /// Other nations than `faction` that know tech `t`.
@@ -180,16 +219,18 @@ impl ResearchWorld {
         m.count_ones()
     }
 
-    /// Records nation `faction` learning tech `t` at `bell`; returns
-    /// whether it is (one of) the world's first, and the era step (the new
-    /// era) when the nation's knowledge `known_after` advances the world.
+    /// Records nation `faction` learning tech `t` at `bell` (its knowledge
+    /// after: `known_after`): whether it is (one of) the world's first —
+    /// unless the rule's cap of world firsts per era already holds for the
+    /// nation (Q-ERA-2 (b)): then the first stays open for the next nation —
+    /// the era step, and the science path (Q-ERA-3 (b)).
     pub fn learn(
         &mut self,
         t: u8,
         faction: u8,
         bell: u32,
         known_after: u16,
-    ) -> Result<(bool, Option<u8>), ResearchError> {
+    ) -> Result<Learned, ResearchError> {
         let i = t as usize;
         if i >= TECH_COUNT || faction >= NATIONS {
             return Err(ResearchError::Corrupt);
@@ -198,20 +239,26 @@ impl ResearchWorld {
         if self.known_by[i] & bit != 0 {
             return Err(ResearchError::Rule(ResearchRefusal::Known));
         }
+        let p = self.rule.params();
+        let era = kr::TECHS[i].era;
+        let open = self.first_bell[i] == NO_BELL || self.first_bell[i] == bell;
+        let capped = open
+            && p.first_cap_per_era > 0
+            && self.firsts_in_era(faction, era) >= p.first_cap_per_era;
         self.known_by[i] |= bit;
-        let first = if self.first_bell[i] == NO_BELL {
+        let first = if !open || capped {
+            false
+        } else if self.first_bell[i] == NO_BELL {
             self.first_bell[i] = bell;
             self.first_nations[i] = bit;
             true
-        } else if self.first_bell[i] == bell {
+        } else {
             // the same bell: a tie (design 01 §3.2)
             self.first_nations[i] |= bit;
             true
-        } else {
-            false
         };
         self.learned = self.learned.checked_add(1).ok_or(ResearchError::Corrupt)?;
-        let next = kr::era_after(self.rule.params(), self.era, known_after);
+        let next = kr::era_after(p, self.era, known_after);
         let step = if next > self.era {
             self.era = next;
             self.era_bell[(next - 1) as usize] = bell;
@@ -219,7 +266,27 @@ impl ResearchWorld {
         } else {
             None
         };
-        Ok((first, step))
+        let path =
+            kr::path_complete(p, known_after) && (self.path_nations == 0 || self.path_bell == bell);
+        if path {
+            self.path_nations |= bit;
+            self.path_bell = bell;
+        }
+        Ok(Learned {
+            first,
+            capped,
+            step,
+            path,
+        })
+    }
+
+    /// Q-ERA-4 (b): the one-way rule switch (V1 → V2 only).
+    pub fn switch_rule(&mut self, to: ResearchRule) -> Result<(), ResearchError> {
+        if !ResearchRule::switch_allowed(self.rule, to) {
+            return Err(ResearchError::Mismatch);
+        }
+        self.rule = to;
+        Ok(())
     }
 
     pub fn read(d: &[u8]) -> Result<ResearchWorld, ResearchError> {
@@ -274,6 +341,11 @@ impl ResearchWorld {
                 return Err(c);
             }
         }
+        let path_nations = rd_u8(d, L::PATH_NATIONS).ok_or(c)?;
+        let path_bell = rd_u32(d, L::PATH_BELL).ok_or(c)?;
+        if path_nations >> NATIONS != 0 || (path_nations == 0 && path_bell != 0) {
+            return Err(c);
+        }
         Ok(ResearchWorld {
             season_id: rd_u64(d, L::SEASON_ID).ok_or(c)?,
             rule,
@@ -288,6 +360,8 @@ impl ResearchWorld {
             known_by,
             rent_payer: rd_arr(d, L::RENT_PAYER).ok_or(c)?,
             learned: rd_u32(d, L::LEARNED).ok_or(c)?,
+            path_nations,
+            path_bell,
         })
     }
 
@@ -312,7 +386,9 @@ impl ResearchWorld {
             & wr_arr(d, L::FIRST_NATIONS, &self.first_nations)
             & wr_arr(d, L::KNOWN_BY, &self.known_by)
             & wr_arr(d, L::RENT_PAYER, &self.rent_payer)
-            & wr_u32(d, L::LEARNED, self.learned);
+            & wr_u32(d, L::LEARNED, self.learned)
+            & wr_u32(d, L::PATH_BELL, self.path_bell)
+            & wr_u8(d, L::PATH_NATIONS, self.path_nations);
         for (i, e) in self.era_bell.iter().enumerate() {
             ok &= wr_u32(d, L::ERA_BELL + 4 * i, *e);
         }
@@ -539,11 +615,19 @@ pub mod receipt_kind {
     /// Research started / paused / resumed (authority).
     pub const START: u8 = 4;
     pub const PAUSE: u8 = 5;
+    /// Q-ERA-3 (b): a nation completed the science path first (title and
+    /// chronicle; no prize, no win). `era` = the path's era.
+    pub const PATH: u8 = 6;
+    /// Q-ERA-4 (b): the authority switched the world's rule (`flags` = the
+    /// new rule byte).
+    pub const RULE: u8 = 7;
 }
 
 /// One research receipt: `kind u8 ‖ tech u8 ‖ nation u8 ‖ flags u8 ‖ bell
 /// u32 ‖ citizen [32] ‖ amount u32 ‖ total u32 ‖ cost u32 ‖ era u8` (57 B).
-/// `flags` bit 0: the learn was (one of) the world's first.
+/// `flags` bit 0: the learn was (one of) the world's first; bit 1
+/// (Q-ERA-2 (b)): the world first was open but the nation already holds the
+/// era's cap, so it passes to the next nation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Receipt {
     pub kind: u8,
@@ -561,6 +645,7 @@ pub struct Receipt {
 impl Receipt {
     pub const LEN: usize = 57;
     pub const FLAG_FIRST: u8 = 1;
+    pub const FLAG_CAPPED: u8 = 2;
 
     pub fn to_bytes(&self) -> [u8; Self::LEN] {
         let mut b = [0u8; Self::LEN];
@@ -607,11 +692,16 @@ mod tests {
     #[test]
     fn world_record_round_trips_and_ties() {
         let mut w = ResearchWorld::new(9, ResearchRule::V1, world(), 100, 60_000, [1; 32]);
-        assert_eq!(w.learn(0, 2, 150, 0b1).unwrap(), (true, None));
+        let lr = |first, step| Learned {
+            first,
+            step,
+            ..Learned::default()
+        };
+        assert_eq!(w.learn(0, 2, 150, 0b1).unwrap(), lr(true, None));
         // same bell, another nation: a tie
-        assert_eq!(w.learn(0, 4, 150, 0b1).unwrap(), (true, None));
+        assert_eq!(w.learn(0, 4, 150, 0b1).unwrap(), lr(true, None));
         // a later bell: not first
-        assert_eq!(w.learn(0, 1, 151, 0b1).unwrap(), (false, None));
+        assert_eq!(w.learn(0, 1, 151, 0b1).unwrap(), lr(false, None));
         assert_eq!(w.first_nations[0], 0b10100);
         assert_eq!(w.known_by[0], 0b10110);
         assert_eq!(w.others_knowing(0, 2), 2);
@@ -632,7 +722,7 @@ mod tests {
         );
         // a third era-1 tech advances the era
         w.learn(1, 2, 170, 0b011).unwrap();
-        assert_eq!(w.learn(2, 2, 180, 0b111).unwrap(), (true, Some(2)));
+        assert_eq!(w.learn(2, 2, 180, 0b111).unwrap(), lr(true, Some(2)));
         assert_eq!(w.era, 2);
         assert_eq!(w.era_bell, [100, 180, NO_BELL]);
         let mut d = [0u8; research_world::SIZE];
@@ -640,6 +730,203 @@ mod tests {
         assert_eq!(ResearchWorld::read(&d).unwrap(), w);
         d[research_world::RSV] = 1;
         assert_eq!(ResearchWorld::read(&d), Err(ResearchError::Reserved));
+    }
+
+    /// Q-ERA-2 (b): under V2 a nation is world first for at most two techs
+    /// of an era; its third learn is not a first and the first passes to
+    /// the next nation that learns it (V1: no cap). A same-bell tie counts
+    /// toward each tied nation's two (provisional, Q-ERA-I1).
+    #[test]
+    fn v2_caps_world_firsts_at_two_per_nation_per_era() {
+        let mut w = ResearchWorld::new(9, ResearchRule::V2, world(), 100, 60_000, [1; 32]);
+        assert!(w.learn(0, 2, 110, 0b0001).unwrap().first);
+        assert!(w.learn(1, 2, 111, 0b0011).unwrap().first);
+        assert_eq!(w.firsts_in_era(2, 1), 2);
+        // the third era-1 tech: learned (and the era steps), not first
+        let l = w.learn(2, 2, 112, 0b0111).unwrap();
+        assert_eq!(
+            l,
+            Learned {
+                first: false,
+                capped: true,
+                step: Some(2),
+                path: false
+            }
+        );
+        assert_eq!(w.first_bell[2], NO_BELL);
+        assert_eq!(w.known_by[2], 0b100);
+        // the next nation to learn it is the world first (at the discounted
+        // price: nation 2 knows it)
+        assert_eq!(w.others_discounting(2, 3, 113), 1);
+        assert!(w.learn(2, 3, 113, 0b0100).unwrap().first);
+        assert_eq!((w.first_bell[2], w.first_nations[2]), (113, 0b1000));
+        // a later learner is neither first nor capped
+        let late = w.learn(2, 4, 114, 0b0100).unwrap();
+        assert!(!late.first && !late.capped);
+        // the cap is per era: era-2 firsts are open to nation 2 again
+        assert!(w.learn(4, 2, 120, 0b1_0111).unwrap().first);
+        assert_eq!(w.firsts_in_era(2, 2), 1);
+        // a tie counts: nations 0 and 1 tie two era-2 firsts, then a third
+        // same-bell tie admits neither
+        let mut t = ResearchWorld::new(9, ResearchRule::V2, world(), 100, 60_000, [1; 32]);
+        t.era = 2;
+        for tech in [4u8, 5] {
+            assert!(t.learn(tech, 0, 200, 0).unwrap().first);
+            assert!(t.learn(tech, 1, 200, 0).unwrap().first);
+        }
+        let a = t.learn(6, 0, 201, 0).unwrap();
+        assert!(!a.first && a.capped);
+        let b = t.learn(6, 5, 201, 0).unwrap();
+        assert!(b.first, "an uncapped nation at the same bell takes it");
+        assert_eq!(t.first_nations[6], 0b10_0000);
+        // (fix-507c, the verifier's break B17) a capped nation learning it
+        // later in that same bell does not join the tie: the cap holds for a
+        // first already taken at this bell too
+        let c = t.learn(6, 1, 201, 0).unwrap();
+        assert!(!c.first && c.capped, "a capped same-bell learner is no tie");
+        assert_eq!(t.first_nations[6], 0b10_0000);
+        assert_eq!(t.known_by[6], 0b10_0011);
+        // the record round-trips
+        let mut d = [0u8; research_world::SIZE];
+        w.write(&mut d).unwrap();
+        assert_eq!(ResearchWorld::read(&d).unwrap(), w);
+        // V1: no cap (one nation takes all four era-1 firsts)
+        let mut v1 = ResearchWorld::new(9, ResearchRule::V1, world(), 100, 60_000, [1; 32]);
+        for (k, tech) in [0u8, 1, 2, 3].iter().enumerate() {
+            let l = v1.learn(*tech, 2, 110 + k as u32, 0).unwrap();
+            assert!(l.first && !l.capped);
+        }
+    }
+
+    /// Q-ERA-3 (b): the first nation(s) to know three era-3 techs complete
+    /// the science path, once (a same-bell tie: both); the bytes were
+    /// reserved zeros in V1 and stay readable.
+    #[test]
+    fn v2_science_path_is_recorded_once_with_ties() {
+        let mut w = ResearchWorld::new(9, ResearchRule::V2, world(), 100, 60_000, [1; 32]);
+        w.era = 3;
+        let e3 = 0b0111_0000_0000u16; // currency, fortification, navigation
+        assert!(!w.learn(8, 1, 300, 0b0001_0000_0000).unwrap().path);
+        assert!(!w.learn(9, 1, 301, 0b0011_0000_0000).unwrap().path);
+        assert!(w.learn(10, 1, 302, e3).unwrap().path);
+        assert!(w.learn(10, 4, 302, e3).unwrap().path, "same bell: a tie");
+        w.learn(8, 3, 303, 0).unwrap();
+        w.learn(9, 3, 304, 0).unwrap();
+        assert!(
+            !w.learn(11, 3, 305, 0b1011_0000_0000).unwrap().path,
+            "only the first"
+        );
+        assert_eq!((w.path_nations, w.path_bell), (0b1_0010, 302));
+        let mut d = [0u8; research_world::SIZE];
+        w.write(&mut d).unwrap();
+        assert_eq!(ResearchWorld::read(&d).unwrap(), w);
+        // a bell without nations is corrupt
+        let z = ResearchWorld::new(9, ResearchRule::V1, world(), 100, 60_000, [1; 32]);
+        let mut d = [0u8; research_world::SIZE];
+        z.write(&mut d).unwrap();
+        d[research_world::PATH_BELL] = 1;
+        assert_eq!(ResearchWorld::read(&d), Err(ResearchError::Corrupt));
+        // V1: never
+        let mut v1 = ResearchWorld::new(9, ResearchRule::V1, world(), 100, 60_000, [1; 32]);
+        v1.era = 3;
+        assert!(!v1.learn(10, 1, 302, e3).unwrap().path);
+    }
+
+    /// Q-ERA-4 (b): V1 → V2 only.
+    #[test]
+    fn the_rule_switch_is_one_way() {
+        let mut w = ResearchWorld::new(9, ResearchRule::V1, world(), 100, 60_000, [1; 32]);
+        assert_eq!(w.switch_rule(ResearchRule::V2), Ok(()));
+        assert_eq!(w.rule, ResearchRule::V2);
+        assert_eq!(
+            w.switch_rule(ResearchRule::V2),
+            Err(ResearchError::Mismatch)
+        );
+        assert_eq!(
+            w.switch_rule(ResearchRule::V1),
+            Err(ResearchError::Mismatch)
+        );
+        let mut d = [0u8; research_world::SIZE];
+        w.write(&mut d).unwrap();
+        assert_eq!(d[research_world::RULE], 2);
+        assert_eq!(ResearchWorld::read(&d).unwrap().rule, ResearchRule::V2);
+    }
+
+    /// The judge's recorded V1 → V2 world (fix-507, verify-pr507 H1):
+    /// `frontier-abi/vectors/research-v1-then-v2.txt` holds the world and
+    /// the six nations' records exactly as these functions write them — one
+    /// nation takes three era-1 world firsts under V1, the authority switches
+    /// at bell 10, then the cap holds (the program checks it only at a learn,
+    /// under the rule of that moment, counting the V1 firsts). The page judge
+    /// (permutation-gateway test frontier-world-research-v2.test.mjs) reads
+    /// the same bytes. `RESEARCH_SWITCH_WRITE=1` rewrites the file after a
+    /// deliberate change.
+    #[test]
+    fn v1_firsts_then_switch_vectors_are_current() {
+        use std::{fmt::Write as _, format, string::String};
+        let mut w = ResearchWorld::new(9, ResearchRule::V1, world(), 2, 60_000, [1; 32]);
+        let mut ns: [NationResearch; NATIONS as usize] = core::array::from_fn(|f| {
+            NationResearch::new(9, ResearchRule::V1, f as u8, world(), [2; 32])
+        });
+        let step = |w: &mut ResearchWorld, ns: &mut [NationResearch], f: u8, t: u8, bell: u32| {
+            let n = &mut ns[f as usize];
+            n.learn(t, bell).unwrap();
+            let l = w.learn(t, f, bell, n.known).unwrap();
+            (l.first, l.capped)
+        };
+        // V1: nation 0 takes agriculture, masonry and bronze (3 era-1 firsts)
+        assert_eq!(step(&mut w, &mut ns, 0, 0, 5), (true, false));
+        assert_eq!(step(&mut w, &mut ns, 0, 1, 6), (true, false));
+        assert_eq!(step(&mut w, &mut ns, 0, 2, 7), (true, false));
+        assert_eq!(step(&mut w, &mut ns, 3, 0, 8), (false, false));
+        // the switch (0xDB op 3 writes the world and every nation's rule byte)
+        w.switch_rule(ResearchRule::V2).unwrap();
+        for n in ns.iter_mut() {
+            n.rule = ResearchRule::V2;
+        }
+        assert_eq!(w.firsts_in_era(0, 1), 3, "the V1 firsts stay");
+        // V2: nation 0 is past the cap, roads passes to nation 4
+        assert_eq!(step(&mut w, &mut ns, 0, 3, 12), (false, true));
+        assert_eq!(step(&mut w, &mut ns, 4, 3, 13), (true, false));
+        assert_eq!(step(&mut w, &mut ns, 4, 1, 14), (false, false));
+        // era 2: nation 4 takes two firsts, its third passes to nation 1
+        assert_eq!(step(&mut w, &mut ns, 4, 4, 16), (true, false));
+        assert_eq!(step(&mut w, &mut ns, 4, 5, 17), (true, false));
+        assert_eq!(step(&mut w, &mut ns, 4, 6, 18), (false, true));
+        assert_eq!(step(&mut w, &mut ns, 1, 6, 19), (true, false));
+        let mut s = String::from("# frontier-abi world_index::research v1_firsts_then_switch_vectors_are_current (switch at bell 10)\nswitch_bell 10\n");
+        let mut d = [0u8; research_world::SIZE];
+        w.write(&mut d).unwrap();
+        writeln!(
+            s,
+            "world {}",
+            d.iter().map(|b| format!("{b:02x}")).collect::<String>()
+        )
+        .unwrap();
+        for n in ns.iter() {
+            let mut d = [0u8; nation_research::SIZE];
+            n.write(&mut d).unwrap();
+            writeln!(
+                s,
+                "nation{} {}",
+                n.faction,
+                d.iter().map(|b| format!("{b:02x}")).collect::<String>()
+            )
+            .unwrap();
+        }
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/vectors/research-v1-then-v2.txt"
+        );
+        if std::env::var_os("RESEARCH_SWITCH_WRITE").is_some() {
+            std::fs::write(path, &s).unwrap();
+            return;
+        }
+        assert_eq!(
+            include_str!("../../vectors/research-v1-then-v2.txt"),
+            s,
+            "frontier-abi/vectors/research-v1-then-v2.txt is stale (RESEARCH_SWITCH_WRITE=1 rewrites it after a deliberate change)"
+        );
     }
 
     #[test]
@@ -707,9 +994,11 @@ mod tests {
                 W::FIRST_BELL,
                 W::FIRST_NATIONS,
                 W::KNOWN_BY,
-                W::LEARNED
+                W::LEARNED,
+                W::PATH_BELL,
+                W::PATH_NATIONS
             ),
-            (18, 19, 52, 56, 60, 68, 80, 144, 160, 208)
+            (18, 19, 52, 56, 60, 68, 80, 144, 160, 208, 212, 216)
         );
         assert_eq!(
             (

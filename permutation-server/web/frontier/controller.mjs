@@ -487,6 +487,26 @@ const researchRefused = (ans, { apply = false } = {}) => {
   if (text) failed({ ...ans, text, ...(apply ? {} : { retry: false }) });
   else if (!apply && ans && ans.ok === false) failed({ ...ans, retry: false });
 };
+/**
+ * (fix-wide-research-page, Q-LP507-4 (a) second half) The village a research button acts on: the wide village on screen
+ * (`FS.wideSelect`, screens/wideholding.mjs wideResearchCard — `{wide: {p, q, site}}`, decimal strings, as the relay and
+ * flocalplay-research.mjs take it) or the first home (`{holding}`). `at` keys the two-press arm; a button that names
+ * another village than the one on screen (`data-village`, the panel changed under the press) acts on none.
+ */
+export function researchVillageOf(fs, d = {}) {
+  const e = fs?.wideSelect ? fwide.selectedWide(fs) : null;
+  let r = null;
+  if (e?.holding) {
+    const h = e.holding;
+    r = { at: `${h.p},${h.q},${h.site}`, v: { wide: { p: String(h.p), q: String(h.q), site: h.site } } };
+  } else if (!fs?.wideSelect) {
+    const h = activeHolding(fs);
+    if (h) r = { at: `${h.p},${h.q},${h.site}`, v: { holding: { p: h.p, q: h.q, site: h.site } } };
+  }
+  if (!r || (typeof d?.village === 'string' && d.village !== r.at)) return null;
+  return r;
+}
+const researchVillage = d => researchVillageOf(FS, d);
 const territoryRefused = ans => {
   const pc = ans && ans.ok === false ? Number(ans.programCode) : NaN;
   if (territoryRefusalText(pc)) failed({ ...ans, ...(territoryNoRetry(pc) ? { retry: false } : {}), text: () => territoryRefusalText(pc) });
@@ -5009,28 +5029,28 @@ export const ACTIONS = {
   // (world goal ②, research — hud/research.mjs villageResearchCard: the first press says what is given and that it does
   //  not come back; the second signs and sends. The apply copies the nation's techs into the village (anyone may send it))
   'research-arm': d => {
-    const h = activeHolding(FS);
-    if (!h) return;
-    FS.ui = { ...(FS.ui ?? {}), researchArm: { at: `${h.p},${h.q},${h.site}`, tech: num(d.tech), amount: num(d.amount) } };
+    const r = researchVillage(d);
+    if (!r) return;
+    FS.ui = { ...(FS.ui ?? {}), researchArm: { at: r.at, tech: num(d.tech), amount: num(d.amount) } };
     invalidate('panel');
   },
   'research-cancel': () => { FS.ui = { ...(FS.ui ?? {}), researchArm: null }; invalidate('panel'); },
   'research-pledge': async d => {
-    const h = activeHolding(FS), me = FS.citizen?.faction;
+    const r = researchVillage(d), me = FS.citizen?.faction;
     const arm = FS.ui?.researchArm ?? null;
     FS.ui = { ...(FS.ui ?? {}), researchArm: null };
-    if (!h || !Number.isInteger(me) || !arm || arm.at !== `${h.p},${h.q},${h.site}` || arm.tech !== num(d.tech) || arm.amount !== num(d.amount)) { invalidate('panel'); return; }
+    if (!r || !Number.isInteger(me) || !arm || arm.at !== r.at || arm.tech !== num(d.tech) || arm.amount !== num(d.amount)) { invalidate('panel'); return; }
     const name = techName(TECHS[arm.tech]?.key);
-    const t = await act('ResearchPledge', { v: { holding: { p: h.p, q: h.q, site: h.site }, nation: me }, fields: { tech: arm.tech, amount: arm.amount },
+    const t = await act('ResearchPledge', { v: { ...r.v, nation: me }, fields: { tech: arm.tech, amount: arm.amount },
       say: () => L`科学 ${fmtNum(arm.amount)} を「${name}」に差し出しました（残りの費用を超える分は村に残ります）。` });
     researchRefused(t ?? (FS.notice?.ok === false ? FS.notice : null));
     invalidate('panel');
     return t;
   },
-  'research-apply': async () => {
-    const h = activeHolding(FS), me = FS.citizen?.faction;
-    if (!h || !Number.isInteger(me)) return;
-    const t = await act('ResearchApply', { v: { holding: { p: h.p, q: h.q, site: h.site }, nation: me }, fields: {}, say: () => L`国が覚えた技術の効果が、この村に届きました。` });
+  'research-apply': async d => {
+    const r = researchVillage(d), me = FS.citizen?.faction;
+    if (!r || !Number.isInteger(me)) return;
+    const t = await act('ResearchApply', { v: { ...r.v, nation: me }, fields: {}, say: () => L`国が覚えた技術の効果が、この村に届きました。` });
     researchRefused(t ?? (FS.notice?.ok === false ? FS.notice : null), { apply: true });
     invalidate('panel');
     return t;
