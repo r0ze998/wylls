@@ -2003,7 +2003,10 @@ function placeHandPop(model = handNow()) {
     // (fix-lp75, loop-play75 LP75-1: the arc stood over the goal card and the "While you wait" panel down the map's left
     //  side, which the fit test did not count — hud/fanroom.mjs measures the free map with them; where the camera is going
     //  decides, so the fan opens while the pan below still runs and rides on the map with it)
-    const room = fanRoom(), foot = handPopEl.querySelector('.fan-full') ? 108 : 92, key = `${model.key}|${h.p},${h.q},${h.tile}`;
+    // (verify-pr604: the free map is part of what was panned for — Esc from a tile pick that had closed another drawer
+    //  (More, Hosts …) panned for the map without the drawer, the drawer came back over the arc, and the fan fell to the
+    //  card with the village 170 px aside; a drawer that opens or closes and a resized window are panned for again, a drag is not)
+    const room = fanRoom(), foot = handPopEl.querySelector('.fan-full') ? 108 : 92, key = `${model.key}|${h.p},${h.q},${h.tile}|${room ? [room.left, room.top, room.right, room.bottom].map(Math.round).join(',') : ''}`;
     let fits = fanFits(mapRef.project(c.x, c.y, { logical: true }), room, FAN, foot);
     if (!fits && fanPanned !== key) {
       const spot = fanSpot(room, FAN, foot);

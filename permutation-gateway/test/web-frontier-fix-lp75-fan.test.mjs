@@ -90,3 +90,15 @@ test('LP75-1: app.mjs pans once per opening, decides on where the camera is goin
   assert.match(app, /if \(model\.pop === 'build' && !FS\.buildPick && !phone\(\) && mapRef && FS\.view\.lod === 'tile'\) \{/);
   assert.match(app, /if \(handPopEl && !handPopEl\.hidden && handPopEl\.dataset\.mode === 'fan'\) placeHandPop\(\);/);
 });
+
+// (verify-pr604) Effects off, the More drawer open, a fan card → the tile pick (the drawer closes) → Esc: the pan was made
+// for the map without the drawer, the drawer came back over the arc and the fan fell to the card above the bar with the
+// village 170 px aside (main: the fan was back). The free map is now part of "already panned for".
+test('LP75-1 (verify-pr604): a changed free map (a drawer back, a resized window) is panned for again; the same free map is not (a drag stays)', () => {
+  const app = src('../../permutation-server/web/frontier/app.mjs');
+  assert.match(app, /const room = fanRoom\(\), foot = handPopEl\.querySelector\('\.fan-full'\) \? 108 : 92, key = `\$\{model\.key\}\|\$\{h\.p\},\$\{h\.q\},\$\{h\.tile\}\|\$\{room \? \[room\.left, room\.top, room\.right, room\.bottom\]\.map\(Math\.round\)\.join\(','\) : ''\}`;/);
+  // the same rule, replayed: the key of an opening with the drawer closed differs from the one with it open
+  const key = r => `v|1,2,3|${r ? [r.left, r.top, r.right, r.bottom].map(Math.round).join(',') : ''}`;
+  assert.notEqual(key({ left: 322, top: 100, right: 1440, bottom: 711 }), key({ left: 322, top: 100, right: 1044, bottom: 711 }));
+  assert.equal(key({ left: 322, top: 100, right: 1044.2, bottom: 711 }), key({ left: 322.1, top: 100, right: 1044, bottom: 711 }), 'sub-pixel layout noise is not a new free map');
+});
