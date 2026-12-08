@@ -47,7 +47,8 @@ node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --pre-join   
   the map painter's own (`map/sprites.mjs loadTileEdges` → `map/tileedges.mjs`, no art), fetched only after
   `src/page-app.mjs` calls `enableTileEdges()` — local play and the devnet page never do (every tile feature is demo only). Only the switch list
   `map/tileswitch.mjs` (it imports nothing) is in the first-load script. Switches, `off` or `0`: `?tileart`,
-  `?tileprops` (alias `?props`), `?edges`, `?pathvariety`, `?tilefx`; `?tiles=off` is all five. Apart from that list:
+  `?tileprops` (alias `?props`), `?edges`, `?pathvariety`, `?tilefx`, `?tilefields` (#625: the regions' village fields,
+  `map/tilefields.mjs` in the same lazy chunk); `?tiles=off` is all six. Apart from that list:
   `?pathtiles=off` (no path art at all) and `?bld2=off` (the bigger village buildings, `src/buildings2-hud.mjs`) take
   `off` only. Checks (headless, muted, no port): `node tiles-all-check.mjs` (main vs each switch vs all, fps, world
   comparison), `tile-art-check.mjs`, `tile-edges-check.mjs`, `tile-paths-check.mjs`, `tile-fx-check.mjs`.
