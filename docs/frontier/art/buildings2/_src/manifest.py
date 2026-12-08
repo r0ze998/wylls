@@ -17,7 +17,7 @@ def entry(n, v):
     e = {"id": n, "file": n + ".webp", "cell": v["cell"], "anchor": v["anchor"], "ground": [v["anchor"][0], round(v["anchor"][1] - 6.9, 1)],
          "box": v["box"], "solid": v["solid"], "footprint": foot(v), "top": v["anchor"][1] - v["solid"][1], "scale": v["scale"], "bytes": size(n)}
     return e
-buildings, plots, sails, grow = [], [], {}, []
+buildings, plots, sails, grow, extras = [], [], {}, [], []
 for n in sorted(meta):
     v = meta[n]; k = v["kind"]
     if k == "sails":
@@ -28,6 +28,8 @@ for n in sorted(meta):
         grow.append(e)
     elif k == "plot":
         e = entry(n, v); e.update(kind="plot", variant=v["variant"], fx=v["fx"]); plots.append(e)
+    elif k == "workshop":
+        e = entry(n, v); e.update(kind=k, item=v["item"], tier=v["tier"], variant=v["variant"], fx=v["fx"]); extras.append(e)
     elif v["part"] == "base":
         continue
     else:
@@ -56,6 +58,7 @@ out = {
            "sails": "a windmill's hub; set = sail set (s, l); r = sail length px", "flag": "the top of a bare pole: hang the owner nation's pennant here (the art carries no nation colour)",
            "timer": "plot only: where the build ring goes"},
     "buildings": buildings, "plots": plots, "sails": sails,
+    "extras": {"note": "not tile buildings in the rules today (fplots.mjs isPlotItem is 0..5): the workshop is S1's build item 8. Drawn for later use; showing it on a tile would be a rule question (Q-VB-1)", "sprites": extras},
     "growth": {"note": "the village's outskirts by its number of buildings (stage 1: 1-2, 2: 3-4, 3: 5-6, 4: 7 or more). A 2 x 2 cell. Draw UNDER the village picture, anchor on the village tile's cell anchor: everything stands behind and beside the village's ring, nothing in front",
                "cell": {"w": 176, "h": 208, "anchor": [88, 124]}, "stages": grow},
     "bytes": total,
