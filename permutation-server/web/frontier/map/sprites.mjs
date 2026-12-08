@@ -652,7 +652,9 @@ export class SpriteArt {
       //  The same bitmaps, made again less dearly; every other page keeps the oldest-first rule)
       if (SEA && ov.pass >= pass - 1) {
         let best = null;
-        for (const [k, v] of this.groundCache) if (v.cost !== undefined && (!best || v.cost < best[1].cost)) best = [k, v];
+        // (one already drawn in this pass first: dropping one further down makes it again in this very pass, and that one drops another)
+        const rank = v => (v.pass === pass ? 0 : 1);
+        for (const [k, v] of this.groundCache) if (v.cost !== undefined && (!best || rank(v) < rank(best[1]) || (rank(v) === rank(best[1]) && v.cost < best[1].cost))) best = [k, v];
         if (best) [ok, ov] = best;
       }
       this.groundCache.delete(ok); this.groundPixels -= ov.px;

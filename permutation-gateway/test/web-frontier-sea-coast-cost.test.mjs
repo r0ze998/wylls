@@ -51,14 +51,16 @@ test('ground cache past its ceiling, every bitmap in use: the oldest goes withou
   const rows = Array.from({ length: 19 }, (_, i) => [`p${i}`, i < 9 ? 9 : 10, 100 + (i * 37) % 300, PX]);
   rows[18][2] = undefined;
   rows[5][2] = 40;   // the cheapest (made + first drawn), neither the oldest nor the newest
+  rows[12][2] = 60;  // the cheapest of those already drawn in this pass
   assert.ok(19 * PX > GROUND_PIXELS_MAX && 18 * PX <= GROUND_PIXELS_MAX);
   assert.deepEqual(trim(rows, 10, { sea: false }), rows.slice(1).map(r => r[0]), 'no sea: the oldest (p0) goes, as before');
   const kept = trim(rows, 10, { sea: true });
   assert.equal(kept.length, 18);
-  assert.ok(!kept.includes('p5') && kept.includes('p0') && kept.includes('p18'), `the sea on: the cheapest (p5) goes; the oldest and the one just made stay (${kept.join(' ')})`);
-  // one already drawn in this pass may go (it is made again at the next remake)
-  rows[5][1] = 10;
-  assert.ok(!trim(rows, 10, { sea: true }).includes('p5'));
+  assert.ok(!kept.includes('p12') && kept.includes('p5') && kept.includes('p0') && kept.includes('p18'), `the sea on: the cheapest already drawn in this pass (p12) goes — one further down (p5) would be made again in this very pass; the oldest and the one just made stay (${kept.join(' ')})`);
+  // none drawn in this pass yet but the new one: the cheapest of the rest
+  for (const r of rows.slice(0, 18)) r[1] = 9;
+  const k2 = trim(rows, 10, { sea: true });
+  assert.ok(!k2.includes('p5') && k2.includes('p18'), `then the cheapest of all (p5) (${k2.join(' ')})`);
 });
 
 test('ground cache rules the sea leaves alone: inside the ceiling nothing in use goes; one not in use goes oldest first; none costed: the oldest', () => {
@@ -76,4 +78,5 @@ test('the cost is measured on the land\'s bitmaps only, with the sea on: from be
   assert.match(s, /const t0 = SEA \? globalThis\.performance\?\.now\?\.\(\) \?\? 0 : 0;\n\s*let v = bake\(e, list\);/);
   assert.match(s, /ctx\.drawImage\(v\.cv, v\.x, v\.y, v\.w, v\.h\);\n[^\n]*\n\s*if \(SEA && !e\.sea && v\.cost === undefined\) v\.cost = \(globalThis\.performance\?\.now\?\.\(\) \?\? 0\) - t0;/);
   assert.match(s, /if \(SEA && ov\.pass >= pass - 1\) \{/, 'the cheapest-first rule only with the sea, and only for a bitmap in use');
+  assert.match(s, /const rank = v => \(v\.pass === pass \? 0 : 1\);/, 'one already drawn in this pass first');
 });
