@@ -20,6 +20,7 @@ import { FrontierMap } from '../../../permutation-server/web/frontier/map/fmap.m
 import { tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { project } from '../../../permutation-server/web/map.mjs';
 import { placeNotices, phoneMarch, sideLift, sideWide, sideWideRoom } from './phonelayout.mjs';
+import { SIDEWAYS } from './phonelayout.mjs';
 import { redrawLoop } from './redraw.mjs';
 import { loadOf, lootOf } from '../../screens/demoeconomy.mjs';
 // (path-economy: the great work's tile states, carts, roads and moments — visual only, economyfx.mjs; lazy-pathfx,
@@ -1514,6 +1515,33 @@ export function councilBannerHtml(b, t = T()) {
 }
 /** How long the council banner stands (wall ms; a click closes it sooner). */
 export const COUNCIL_BANNER_MS = 6_000;
+/**
+ * (fix-0730-ui, owner 07:30 12-09 item 16 = Q-LP77-2 ★a; loop-play77 LP77-2: on a phone the banner stood over the open
+ * goal card's text, with the turn banner behind it and a notice of the same words under it — three messages for one
+ * event) A phone's council banner waits this long (wall ms) — the turn banner goes first.
+ */
+export const COUNCIL_PHONE_WAIT_MS = 1_500;
+/** (fix-0730-ui) … and, while the turn banner is still up after that, on until it has gone — at the most this long in all (wall ms). */
+export const COUNCIL_PHONE_WAIT_MAX_MS = 3_500;
+/** (fix-0730-ui) How much longer a phone's council banner waits (ms; 0: show it): `waited` so far, the turn banner still up or not. Pure. */
+export const councilWait = (waited, tollUp, step = 250) => (waited < COUNCIL_PHONE_WAIT_MS ? COUNCIL_PHONE_WAIT_MS - waited : tollUp && waited + step <= COUNCIL_PHONE_WAIT_MAX_MS ? step : 0);
+/**
+ * (fix-0730-ui) Where a phone's council banner stands (client px): in the band under the dial — below the dial's foot,
+ * across the screen — when the goal card (`cardTop`: its top, null when there is none) leaves it the room; else (a phone
+ * held sideways: the card begins right under the dial) with its foot on the card's top, left of the dial, never above the
+ * top bar's foot `barBottom` (then it lies on the card's header for its few seconds: not on its lines). `h`: the banner's
+ * own height at `width`, asked through `heightAt(width)`. Pure. → `{left, top, width}`
+ */
+export function councilBand({ vw, dial, cardTop = null, barBottom = 0, heightAt, gap = 4, edge = 8 }) {
+  const full = Math.max(120, Math.min(560, vw - 2 * edge)), under = (dial?.b ?? barBottom) + gap;
+  const spot = (left, top, width) => ({ left: Math.round(left), top: Math.round(top), width: Math.round(width) });
+  if (cardTop === null || cardTop === undefined || under + heightAt(full) <= cardTop - 2) return spot((vw - full) / 2, under, full);
+  const beside = Math.min(full, (dial ? dial.l - 6 : vw - edge) - edge);
+  if (beside < 240) return spot((vw - full) / 2, under, full);
+  return spot(edge, Math.max(barBottom + 2, cardTop - 2 - heightAt(beside)), beside);
+}
+/** (fix-0730-ui) Is alert `a` the notice of the very council choice banner `b` shows (a phone tells it once: the banner)? Pure. */
+export const bannerSays = (a, b) => !!a && !!b && (a.kind === 'dipRival' || a.kind === 'dipChosen') && a.bell === b.bell;
 const isHeld = h => h !== null && h !== undefined;
 /** (Q-LP40-3 (a)) The nations that attacked (`a.by`: the factions on the castle's tile in the clash), the player's own left out, in order. Pure. */
 export const attackersOf = (a, player) => [...new Set([].concat(a?.by ?? []).filter(n => Number.isInteger(n) && n >= 0 && n < 6 && n !== player))].sort((x, y) => x - y);
@@ -2136,6 +2164,15 @@ const CSS = `
 #demo-council .dcb-sub{font-size:13.5px}
 @keyframes dcb-in{from{opacity:0;transform:translate(-50%,-8px)}to{opacity:1;transform:translate(-50%,0)}}
 @media (prefers-reduced-motion:reduce){#demo-council{animation:none}}
+#demo-council.dcb-phone{flex-direction:row;flex-wrap:wrap;justify-content:center;align-items:center;gap:1px 6px;padding:5px 12px 6px;font-size:13px;line-height:1.3;border-radius:10px}
+#demo-council.dcb-phone:not(.dcb-over){left:var(--dcb-l,8px);top:var(--dcb-t,82px);width:var(--dcb-w,auto);max-width:none;transform:none;animation-name:dcb-in-phone}
+#demo-council.dcb-phone::before,#demo-council.dcb-phone::after{display:none}
+#demo-council.dcb-phone .dcb-turn{font-size:11.5px}
+#demo-council.dcb-phone .dcb-flag{width:11px;height:11px}
+#demo-council.dcb-phone .dcb-title{font-size:14.5px}
+#demo-council.dcb-phone .dcb-sub{flex-basis:100%;font-size:12.5px}
+@keyframes dcb-in-phone{from{opacity:0}to{opacity:1}}
+@media (orientation:landscape) and (max-height:500px){#demo-council.dcb-phone{padding:2px 12px 3px;line-height:1.2}}
 #demo-goal.composing{z-index:37}
 #demo-goal.dg-short:not(.dg-forced) .dg-body{display:none}
 #demo-goal.dg-forced{z-index:37}
@@ -3138,14 +3175,39 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   // (fix-rwp, owner Q-RWP-3 (a)) The council banner: one at a time (a newer choice replaces it), a polite status, closed by a
   //  click or after COUNCIL_BANNER_MS; below the turn banner's band (31vh), under the page's modals (z-index 190 < the result
   //  screen's 200) unless that screen came with it (dcb-over), never taking the focus.
-  let cbTimer = null;
-  function showCouncil(b) {
+  let cbTimer = null, cbWait = null;
+  // (fix-0730-ui, item 16 = Q-LP77-2 ★a) a phone — upright or sideways —: the banner waits COUNCIL_PHONE_WAIT_MS for the turn
+  //  banner to go (`data-pending` meanwhile: the path effects' own council banner is not asked for in its place), then
+  //  stands in the band under the dial, off the open goal card's lines (councilBand; placed again at every poll)
+  const cbPhone = () => narrow() || !!globalThis.matchMedia?.(SIDEWAYS).matches;
+  // (the page's turn banner — #bell-toll, also when the effects layer carries it — while it can be seen)
+  const tollUp = () => [...doc.querySelectorAll('.bell-toll')].some(e => !e.hidden && e.getClientRects().length > 0 && Number(globalThis.getComputedStyle?.(e).opacity ?? 1) > 0.05);
+  function placeCouncil() {
+    const el = doc.getElementById('demo-council');
+    if (!el || el.hidden || !el.classList.contains('dcb-phone')) return;
+    const box = x => { const r = x?.getClientRects?.().length ? x.getBoundingClientRect() : null; return r && r.width > 0 && r.height > 0 ? r : null; };
+    const dial = box(doc.querySelector('.dial')), c = box(card), bar = box(doc.querySelector('.topbar'));
+    const heightAt = w => { el.style.setProperty('--dcb-w', `${Math.round(w)}px`); return el.offsetHeight; };
+    const at = councilBand({ vw: doc.documentElement.clientWidth, dial: dial ? { l: dial.left, b: dial.bottom } : null, cardTop: c ? c.top : null, barBottom: bar ? bar.bottom : 0, heightAt });
+    el.style.setProperty('--dcb-l', `${at.left}px`); el.style.setProperty('--dcb-t', `${at.top}px`); el.style.setProperty('--dcb-w', `${at.width}px`);
+  }
+  function showCouncil(b, wait = 0) {
     let el = doc.getElementById('demo-council');
-    if (!el) { el = doc.createElement('div'); el.id = 'demo-council'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); el.addEventListener('click', () => { el.hidden = true; }); doc.body.appendChild(el); }
+    if (!el) { el = doc.createElement('div'); el.id = 'demo-council'; el.hidden = true; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); el.addEventListener('click', () => { el.hidden = true; }); doc.body.appendChild(el); }
+    clearTimeout(cbWait);
+    // (a new world meanwhile — Play again —: the old world's council is not told)
+    if (wait > 0) {
+      const of = liveRef, t0 = Date.now();
+      const tick = () => { if (liveRef !== of) { delete el.dataset.pending; return; } const more = councilWait(Date.now() - t0, tollUp()); if (more > 0) cbWait = setTimeout(tick, more); else showCouncil(b); };
+      el.dataset.pending = b.key; cbWait = setTimeout(tick, wait);
+      return;
+    }
+    delete el.dataset.pending;
     el.innerHTML = councilBannerHtml(b);
-    el.className = b.mine ? 'dcb-mine' : 'dcb-rival';
+    el.className = `${b.mine ? 'dcb-mine' : 'dcb-rival'}${cbPhone() ? ' dcb-phone' : ''}`;
     el.dataset.council = String(b.nation); el.dataset.k = String(b.k); el.dataset.bell = String(b.bell);
     el.hidden = false;
+    placeCouncil();
     clearTimeout(cbTimer);
     cbTimer = setTimeout(() => { el.hidden = true; }, COUNCIL_BANNER_MS);
   }
@@ -3174,7 +3236,9 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     // (fix-rwp, Q-RWP-3 (a): a council that chose a nation since the last look — the banner over the map)
     const cbs = councilBanners(base, g).filter(b => !told.has(b.key));
     for (const b of cbs) told.add(b.key);
-    if (cbs.length) showCouncil(cbs.at(-1));
+    // (fix-0730-ui: a phone waits for the turn banner — not when the result came with it: no turn banner is written then)
+    const cbOnPhone = cbs.length && cbPhone() ? cbs.at(-1) : null;
+    if (cbs.length) showCouncil(cbs.at(-1), cbOnPhone && !g.result ? COUNCIL_PHONE_WAIT_MS : 0);
     const fresh = goalAlerts(base, g, attacked).filter(a => !told.has(a.key));
     prevRec = g;
     // (what was compared — and so told — is kept for the next load; written only when it changed: the save is written whole)
@@ -3182,6 +3246,12 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     if (rec && k !== toldKey) { toldKey = k; try { section?.set?.(TOLD_SECTION, rec); } catch { /* no save: as before */ } }
     if (!fresh.length) return;
     for (const a of fresh) told.add(a.key);
+    // (fix-0730-ui, Q-LP77-2 ★a: on a phone the council's choice is told once — by its banner; no notice with the same
+    //  words. The card still flashes for a rival's choice, and every other alert of this look is written as before)
+    const twice = cbOnPhone ? fresh.filter(a => bannerSays(a, cbOnPhone)) : [];
+    for (const a of twice) fresh.splice(fresh.indexOf(a), 1);
+    if (twice.some(WARNING)) flashUntil = Date.now() + FLASH_MS;
+    if (!fresh.length) return;
     // (loop-play35 BREAK-1: only a warning flashes the card and marks its row; a capture is a success notice of its own)
     const warns = fresh.filter(WARNING), took = fresh.filter(a => !WARNING(a));
     for (const a of warns) if (a.castle) alertAt.set(a.castle.nation, Date.now() + FLASH_MS);
@@ -3239,6 +3309,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
       // (fix-rwp, Q-RWP-3 (a): the deciding council and its result in the same look — a fast clock, a skip — the banner stands
       //  above the dimmed result screen, at the top, for its few seconds: under it, it was not seen at all)
       doc.getElementById('demo-council')?.classList.toggle('dcb-over', !!doc.getElementById('demo-result'));
+      placeCouncil();
       // (a new record: the flags' timers and holders; the card's own render wakes the loop by itself)
       const k = JSON.stringify(last); if (k !== recKey) { recKey = k; loop.wake(); }
     } catch { /* the world is not made yet (or is reloading): the next poll */ }

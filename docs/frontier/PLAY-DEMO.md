@@ -631,6 +631,13 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
   win." / "World council: Aster chosen (2/2) · Aster's diplomacy win is being confirmed." — also at the deciding council,
   whose result screen comes about 2 turns later (when both come in the same look, the banner stands above the dimmed
   screen, at the top). A council that chose nobody has no banner (its notice says what it counted).
+  **On a phone** (upright, or held sideways; fix-0730-ui, owner 07:30 12-09 item 16 = Q-LP77-2 ★a) the banner comes after
+  the turn banner — 1.5 s after the council's choice is read, later while "Turn N / A new turn" is still up, 3.5 s at the
+  most —, smaller, in the band under the dial (sideways: left of the dial, its foot on the goal card's top), so it stands
+  neither on the open goal card nor on the turn banner; and the notice with the same words ("Warning: the world council
+  chose Aster (1/2)…", "The world council chose your nation (1/2).") is not written there — the banner says it once (the
+  card still flashes; the card's council line and "Race" line carry it afterwards). A desktop is as before: at once, in the
+  middle of the map, with the notice. Code: `goalhud.mjs` `councilBand` / `councilWait` / `bannerSays`.
 - **Rule.** The world council first meets **50 turns** after you place your first village, then every **30 turns**
   (turns 50, 80, 110 … after your village; Q-V392B-1 (b)). Every nation casts ONE vote for **another** nation (never
   itself) or abstains. A nation named by **at least 3 of the other five nations**, with the most votes of all, alone,
@@ -1114,13 +1121,13 @@ changes (`demo/src/bgmhud.mjs`):
   resource bump, the card's warning flash, a visiting traveler's bob), as the system's "reduce motion" setting does
   (Q-A11Y-5).
 
-Code: `permutation-server/web/frontier/app.mjs:5299`–`5303` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
-`app.mjs:3986` (the number in the tooltip), `app.mjs:5279`–`5298` (Escape), `app.mjs:3276`–`3281` (the speaker's name),
-`app.mjs:4494` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3646`
+Code: `permutation-server/web/frontier/app.mjs:5306`–`5310` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
+`app.mjs:3993` (the number in the tooltip), `app.mjs:5286`–`5305` (Escape), `app.mjs:3283`–`3288` (the speaker's name),
+`app.mjs:4504` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3656`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:844` (`syncMotionClass`) and `frontier.css:886`,
-`permutation-gateway/demo/src/goalhud.mjs:2606`–`2681` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2726` (`revealInCard`), `goalhud.mjs:2795` (`resultClosedFocus`), `goalhud.mjs:2816` (`resultKeys`),
-`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:216` (`uprightFence`),
+`permutation-gateway/demo/src/goalhud.mjs:2649`–`2724` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2769` (`revealInCard`), `goalhud.mjs:2838` (`resultClosedFocus`), `goalhud.mjs:2859` (`resultKeys`),
+`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:217` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:971`–`980` (the drawer
 write that calls them).
 
