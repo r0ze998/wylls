@@ -253,7 +253,7 @@ test('the demo\'s starter: the page\'s pins (castles, sites, camps, travelers) b
     Object.defineProperty(globalThis, 'location', { value: { search: '?tileprops=off' }, configurable: true });
     startTileProps({})();
     assert.equal(tilePropsNow().version, v0, 'off: no picker');
-    Object.defineProperty(globalThis, 'location', { value: { search: '' }, configurable: true });
+    Object.defineProperty(globalThis, 'location', { value: { search: '?tilewater=off' }, configurable: true });   // (tile-water adds its on-water props to the picker and the roster: web-frontier-tile-water.test.mjs)
     let asked = 0;
     const FS = { selected: { kind: 'tile', p: 1, q: 1, idx: 3 } };
     stop = startTileProps({ FS, invalidate: () => { asked++; }, every: 1 << 30 });

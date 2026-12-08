@@ -230,7 +230,7 @@ const loopPath = (g, loops) => { for (const l of loops) { l.forEach(([x, y], i) 
  * provinces' pictures meet without a seam. `nameAt`, `colourAt`, `paints` as for paintBlend. Returns whether any
  * coast was drawn (the caller then leaves the edge-by-edge beaches out).
  */
-export function paintShores(g, tiles, { nameAt, colourAt, paints = () => true } = {}) {
+export function paintShores(g, tiles, { nameAt, colourAt, paints = () => true, bodySheet = null } = {}) {
   if (!canPaint(g)) return false;
   const here = tiles.filter(t => paints(t.q, t.r) && (t.name === 'water' || EDGE_DIRS.some(([dq, dr]) => nameAt(t.q + dq, t.r + dr) === 'water')));
   if (!here.length) return false;
@@ -282,7 +282,16 @@ export function paintShores(g, tiles, { nameAt, colourAt, paints = () => true } 
   }
   // 3. the body as one water: its tiles' own pools (each baked tile darkens toward its middle) under one even sheet of
   // the water's colour, deeper away from the coast
-  {
+  // (tile-water, `bodySheet` an alpha: each body under a thin sheet of ITS OWN tiles' mean colour — a pool, a lake of
+  //  ice and a lagoon in one picture keep their own water, and what lies on a tile shows through)
+  if (bodySheet !== null) for (const b of seen.values()) {
+    const cols = [...b.set].slice(0, 16).map(k => { const i = k.indexOf(','); return colourAt(Number(k.slice(0, i)), Number(k.slice(i + 1))); }).filter(Boolean);
+    if (!cols.length) continue;
+    const avg = [0, 1, 2].map(i => Math.round(cols.reduce((s, c) => s + c[i], 0) / cols.length));
+    g.save(); g.beginPath(); loopPath(g, b.loops); g.clip('evenodd');
+    g.fillStyle = rgba(avg, bodySheet); g.fillRect(-1e5, -1e5, 2e5, 2e5);
+    g.restore();
+  } else {
     const wet = here.find(x => x.name === 'water') ?? null, col = wet ? colourAt(wet.q, wet.r) : null;
     if (col) {
       g.save(); g.beginPath(); loopPath(g, all); g.clip('evenodd');
