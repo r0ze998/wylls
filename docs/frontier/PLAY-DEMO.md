@@ -196,9 +196,11 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
     once the loading cover has gone — on a phone held sideways, once the turn-your-phone notice has gone too (fix-458).
     For its first 1.2 s the screen ignores Escape, Enter and Space (a key meant for the drawer that was open as the game
     was judged closed the Defeat screen at once; a pointer click is taken at once), and once it is closed the card offers
-    "Show the result", which opens it again (fix-rwp, owner Q-RWP-1 (a)). While it stands the page writes no new "Turn N / A
-    new turn" banner (the world ticks on behind it; a banner already on screen as the result came fades out under it in
-    under a second; fix-rwp, owner Q-RWP-6 (a)).
+    "Show the result", which opens it again (fix-rwp, owner Q-RWP-1 (a)) — on its own line right under the card's header,
+    where the race line stood until the result, so it is in sight in the folded card and on a sideways phone too
+    (fix-lp77, LP77-1: in the card's body it was under the bottom sheet at 667×375 in English). While it stands the page
+    writes no new "Turn N / A new turn" banner (the world ticks on behind it; fix-rwp, owner Q-RWP-6 (a)); one that was
+    already up as the screen came is seen fading out for under a second.
   - The card keeps the result: its folded line is a "You lost — Play again" (or "You won — Play again") button, and
     under the rule it says "The game is over: Cinder won. The rival nations have stopped, and every count stands as it
     was at the result. Orders still go through, but they no longer change the result." (recs-lp45-46, owner Q-LP46-3
@@ -1114,13 +1116,13 @@ changes (`demo/src/bgmhud.mjs`):
   resource bump, the card's warning flash, a visiting traveler's bob), as the system's "reduce motion" setting does
   (Q-A11Y-5).
 
-Code: `permutation-server/web/frontier/app.mjs:5410`–`5414` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
-`app.mjs:4132` (the number in the tooltip), `app.mjs:5388`–`5409` (Escape), `app.mjs:3367`–`3368` (the speaker's name),
-`app.mjs:4497` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3649`
+Code: `permutation-server/web/frontier/app.mjs:5417`–`5421` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
+`app.mjs:4139` (the number in the tooltip), `app.mjs:5395`–`5416` (Escape), `app.mjs:3374`–`3375` (the speaker's name),
+`app.mjs:4504` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3656`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:844` (`syncMotionClass`) and `frontier.css:889`,
-`permutation-gateway/demo/src/goalhud.mjs:2606`–`2681` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2726` (`revealInCard`), `goalhud.mjs:2795` (`resultClosedFocus`), `goalhud.mjs:2816` (`resultKeys`),
-`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:216` (`uprightFence`),
+`permutation-gateway/demo/src/goalhud.mjs:2612`–`2687` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2732` (`revealInCard`), `goalhud.mjs:2801` (`resultClosedFocus`), `goalhud.mjs:2822` (`resultKeys`),
+`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:217` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:978`–`987` (the drawer
 write that calls them).
 

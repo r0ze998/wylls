@@ -72,9 +72,15 @@ test('Q-RWP-1 (a) after "Keep looking" the card offers "Show the result" (EN + J
     setLang(l);
     const t = TEXT[l];
     const closed = cardHtml(cardModel(record({ turn: 101, result: lost })), t, { reopen: true });
-    assert.ok(closed.includes(`<p class="dg-reopen"><button type="button" data-dg="result">${t.reopen}</button></p>`), closed);
-    assert.ok(closed.indexOf('data-dg-ended=') < closed.indexOf('data-dg="result"'), 'under the "game is over" line');
+    // (fix-lp77, LP77-1: the line under the header — the race line's place, which every layout keeps in sight; its own class .dg-reopen —,
+    //  not in the body under the "game is over" line: on EN 667x375 that was below the card's window, under the bottom sheet)
+    assert.ok(closed.includes(`</header><p class="dg-reopen"><button type="button" data-dg="result">${t.reopen}</button></p><div class="dg-body">`), closed);
+    assert.ok(closed.indexOf('data-dg="result"') < closed.indexOf('data-dg-ended='), 'above the body: before the "game is over" line');
+    assert.equal(closed.split('data-dg="result"').length - 1, 1, 'once');
+    const foldedCard = cardHtml(cardModel(record({ turn: 101, result: lost })), t, { reopen: true, folded: true });
+    assert.ok(foldedCard.includes(`</header><p class="dg-reopen"><button type="button" data-dg="result">${t.reopen}</button></p>`), 'in the folded card too (its body is hidden, this line is not)');
     assert.doesNotMatch(cardHtml(cardModel(record({ turn: 101, result: lost })), t), /data-dg="result"/, 'the screen stands: no button');
+    assert.doesNotMatch(closed + foldedCard, /dg-race/, 'its own class: after the result the card has no race line (demo/test-gaps-33-race.mjs counts .dg-race)');
     assert.doesNotMatch(cardHtml(cardModel(record()), t, { reopen: true }), /data-dg="result"/, 'no result: no button');
   }
   assert.equal(TEXT.en.reopen, 'Show the result');

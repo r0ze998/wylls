@@ -139,8 +139,10 @@ AI かは、地図を見てもわかりません。参加したあとは、地�
     フォーカスがそこへ来ます。横向きのスマホでは、縦向きの案内も消えてからです（fix-458）。
     画面が出てから 1.2 秒は Esc・Enter・スペースを受けません（ゲームが決まったとき開いていた引き出しを閉じるつもりの Esc で、敗北の画面が
     すぐ閉じていました。ポインターのクリックはすぐ受けます）。閉じたあとはカードに「結果の画面を見る」が出て、押すともう一度開きます
-    （fix-rwp、owner Q-RWP-1 (a)）。画面が出ているあいだは「ターン N / 新しいターン」の帯は新しく出ません（後ろで世界は進みます。結果が出たとき
-    すでに出ていた帯は、画面の下で 1 秒たたずに消えます。fix-rwp、owner Q-RWP-6 (a)）。
+    （fix-rwp、owner Q-RWP-1 (a)）。場所はカードの見出しのすぐ下の行（結果が出るまで競争の行があった所）なので、たたんだカードでも
+    横向きのスマホでも見えます（fix-lp77、LP77-1：カードの本文の中にあったときは、英語の 667×375 で下のシートに隠れていました）。
+    画面が出ているあいだは「ターン N / 新しいターン」の帯は新しく出ません（後ろで世界は進みます。fix-rwp、owner Q-RWP-6 (a)）。
+    画面が出た瞬間にすでに出ていた帯は、1 秒足らずで消えていくのが見えます。
   - カードは結果を出したままです。たたんだ行は「敗北 — もう一度遊ぶ」（または「勝利 — もう一度遊ぶ」）のボタンになり、ルールの
     下に「ゲームは終わりました：シンダーの勝ちです。ライバルの国々は止まり、数はすべて結果が出たときのままです。命令はまだ通りますが、
     結果は変わりません。」と出ます（recs-lp45-46、オーナー Q-LP46-3 (a)）。城の欄のライバルの行、競争の行と「攻めるには：…」は消えます。
@@ -902,13 +904,13 @@ Q-LP42-1 a）。下の「地図の印」で 4 つの印の意味が読めます�
 - **動き**：「その他」の「動きの演出」で「控えめ」か「オフ」を選ぶと、ページのアニメーション（ターンの針の揺れ、資源の跳ね、
   カードの警告の点滅、訪ねてきた旅人の上下）も止まります。システムの「視差効果を減らす」と同じです（Q-A11Y-5）。
 
-コード：`permutation-server/web/frontier/app.mjs:5410`〜`5414`（キー）、`hud/minimap.mjs:22`〜`23`（4 つの表示）、
-`app.mjs:4132`（吹き出しの番号）、`app.mjs:5388`〜`5409`（Esc）、`app.mjs:3367`〜`3368`（スピーカーの名前）、
-`app.mjs:4497`（`giveBackDrawerFocus`）と `hud/kbfocus.mjs:228`〜`237`（`nameOpener`・`findOpener`）、`app.mjs:3649`
+コード：`permutation-server/web/frontier/app.mjs:5417`〜`5421`（キー）、`hud/minimap.mjs:22`〜`23`（4 つの表示）、
+`app.mjs:4139`（吹き出しの番号）、`app.mjs:5395`〜`5416`（Esc）、`app.mjs:3374`〜`3375`（スピーカーの名前）、
+`app.mjs:4504`（`giveBackDrawerFocus`）と `hud/kbfocus.mjs:228`〜`237`（`nameOpener`・`findOpener`）、`app.mjs:3656`
 （`sayFeed`）と `hud/feed.mjs:444`（`said`）、`app.mjs:844`（`syncMotionClass`）と `frontier.css:889`、
-`permutation-gateway/demo/src/goalhud.mjs:2606`〜`2681`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
-`goalhud.mjs:2726`（`revealInCard`）、`goalhud.mjs:2795`（`resultClosedFocus`）、`goalhud.mjs:2816`（`resultKeys`）、
-`permutation-gateway/demo/src/skiplinks.mjs`、`permutation-gateway/demo/src/phonelayout.mjs:216`（`uprightFence`）、
+`permutation-gateway/demo/src/goalhud.mjs:2612`〜`2687`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
+`goalhud.mjs:2732`（`revealInCard`）、`goalhud.mjs:2801`（`resultClosedFocus`）、`goalhud.mjs:2822`（`resultKeys`）、
+`permutation-gateway/demo/src/skiplinks.mjs`、`permutation-gateway/demo/src/phonelayout.mjs:217`（`uprightFence`）、
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`〜`139`（`landFocus`・`nameRest`）、`app.mjs:978`〜`987`
 （それを呼ぶ引き出しの書き込み）。
 
