@@ -641,9 +641,20 @@ export class SpriteArt {
   /** Drop the ground bitmaps used longest ago until the cache is inside its budget; those of the pass `pass` (the picture being painted) and of the one before it stay while there is room at all. */
   trimGround(pass) {
     while (this.groundPixels > GROUND_PIXELS && this.groundCache.size > 1) {
-      const [ok, ov] = this.groundCache.entries().next().value;
+      let [ok, ov] = this.groundCache.entries().next().value;
       // (used in this pass or the one before it: a province further down this pass's own list has not been reached yet)
       if (ov.pass >= pass - 1 && this.groundPixels <= GROUND_PIXELS_MAX) break;
+      // (fix-631b, demo-sea: a picture larger than the cache — the desktop spectator's — drops a bitmap it still uses
+      //  and makes it again at its next remake, every two seconds. The one used longest ago was dropped, and along the
+      //  sea's coast that is a province whose shores cost a third more to make; with the sea on, the one that was
+      //  cheapest to make (`cost`, ms: made + first drawn; the one just made has none yet, and stays) goes instead —
+      //  one already drawn in this pass is made again at the next remake, one further down at its turn in this one.
+      //  The same bitmaps, made again less dearly; every other page keeps the oldest-first rule)
+      if (SEA && ov.pass >= pass - 1) {
+        let best = null;
+        for (const [k, v] of this.groundCache) if (v.cost !== undefined && (!best || v.cost < best[1].cost)) best = [k, v];
+        if (best) [ok, ov] = best;
+      }
       this.groundCache.delete(ok); this.groundPixels -= ov.px;
     }
   }
@@ -1669,6 +1680,7 @@ export class SpriteArt {
           //  keep theirs; one that has no bitmap yet, or no room for one, is drawn tile by tile below: the same picture)
           if (e.fog === 'unopened' || !e.terrain) continue;
           const pk = `${e.p},${e.q}`, list = byProv.get(pk) ?? [];
+          const t0 = SEA ? globalThis.performance?.now?.() ?? 0 : 0;
           let v = bake(e, list);
           if (!v && e.sea) continue;
           if (!v) {
@@ -1686,6 +1698,8 @@ export class SpriteArt {
           }
           ctx.imageSmoothingEnabled = true;
           ctx.drawImage(v.cv, v.x, v.y, v.w, v.h);
+          // (fix-631b: what a land bitmap cost — its making and its first copy, where the canvas paints what was asked of it)
+          if (SEA && !e.sea && v.cost === undefined) v.cost = (globalThis.performance?.now?.() ?? 0) - t0;
           baked.add(pk);
         }
       }

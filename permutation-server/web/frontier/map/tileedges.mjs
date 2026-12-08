@@ -279,6 +279,12 @@ function reed(g, x, y, u, rnd, ink = null) {
  * Reeds and pebbles on the land's side of the coasts `loops` (map/groundblend.mjs waterLoops: world px), only where the
  * hex under them is one of `tiles` and receives; and reeds along the banks of the rivers on `tiles`.
  */
+/** The box (world px) a coast's point must be in for its inland spot to fall on one of `tiles`' hexes: [x0, y0, x1, y1]. */
+export function dressBox(tiles) {
+  const b = [Infinity, Infinity, -Infinity, -Infinity], pad = RADIUS + SHORE_DRESS.inland + 2;
+  for (const t of tiles) { b[0] = Math.min(b[0], t.x - pad); b[1] = Math.min(b[1], t.y - pad); b[2] = Math.max(b[2], t.x + pad); b[3] = Math.max(b[3], t.y + pad); }
+  return b;
+}
 export function paintShoreDress(g, tiles, loops, { paints = () => true, inkAt = null } = {}) {
   if (!canPaint(g)) return 0;
   const here = new Map();
@@ -287,12 +293,20 @@ export function paintShoreDress(g, tiles, loops, { paints = () => true, inkAt = 
   if (!here.size) return 0;
   let n = 0;
   const onWater = loopTester(loops);
+  // (fix-631b: a stretch of coast farther than a hex and the inland step from every hex of `here` lays nothing — each
+  //  spot it tries lands on a hex `here` does not hold — so it is stepped over with only its carry kept; the demo's
+  //  sea has a coast hundreds of hexes long and a province touches a few of them)
+  const box = dressBox(here.values());
   g.save();
   for (const loop of loops ?? []) {
     let carry = 0;
     for (let j = 0; j < loop.length; j++) {
       const [ax, ay] = loop[j], [bx, by] = loop[(j + 1) % loop.length], len = Math.hypot(bx - ax, by - ay);
       if (!len) continue;
+      if (Math.max(ax, bx) < box[0] || Math.min(ax, bx) > box[2] || Math.max(ay, by) < box[1] || Math.min(ay, by) > box[3]) {
+        carry = (carry + Math.ceil((len - carry) / SHORE_DRESS.step) * SHORE_DRESS.step) - len;
+        continue;
+      }
       // both normals: the land is the side whose hex receives (the loop's winding is not known here)
       const nx = -(by - ay) / len, ny = (bx - ax) / len;
       for (let s = carry; s < len; s += SHORE_DRESS.step) {

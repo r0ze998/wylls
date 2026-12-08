@@ -108,3 +108,25 @@ test('tpCut: a prop\'s box cut out once, at the step at or above its width on sc
   assert.match(s, /const cut = tpCut\(pic, b, f, dw \* Math\.max\(zoom, artZoom\) \* dpr\);/, 'tpDraw asks for the cut at the size on screen');
   assert.match(s, /if \(cut\) g\.drawImage\(cut, dx, dy, dw, dh\); else g\.drawImage\(pic, b\[0\] \* f, b\[1\] \* f, \(b\[2\] - b\[0\]\) \* f, \(b\[3\] - b\[1\]\) \* f, dx, dy, dw, dh\);/, 'same place and size either way');
 });
+
+test('the shared painter starts every tile feature off: its holders are null until a setter hands one over, and it imports none of their modules', () => {
+  // (verify-631-delta F-2: a painter that made the sea itself — `import { createTileSea } from './tilesea.mjs'; let SEA =
+  //  createTileSea();` — turned it on in local play and on the devnet page, and the callers' scan above skips sprites.mjs)
+  const s = src(SPRITES), code = s.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*\*)/.test(l));
+  for (const [name, setter] of [['SEA', 'setTileSea'], ['WATER', 'setTileWater'], ['LOOK', 'setTileLook']]) {
+    assert.match(s, new RegExp(`^let ${name} = null;$`, 'm'), `${name} starts null`);
+    const writes = code.filter(l => new RegExp(`(^|[^.\\w])${name}\\s*(\\?\\?|\\|\\||&&)?=(?!=)`).test(l));
+    assert.equal(writes.length, 2, `${name} is written only where it is declared and in ${setter} (${writes.map(l => l.trim().slice(0, 80)).join(' | ')})`);
+    assert.ok(writes.some(l => l.includes(`export function ${setter}(`)), `${setter} is the one that sets ${name}`);
+  }
+  assert.match(s, /^let EDGES = null, edgesAsked = null;$/m, 'the edges start off');
+  assert.equal(code.filter(l => /(^|[^.\w])EDGES\s*(\?\?|\|\||&&)?=(?!=)/.test(l)).length, 2, 'EDGES is set only by its declaration and the import enableTileEdges asks for');
+  assert.doesNotMatch(s, /(from\s*|import\s*\(?\s*)['"][^'"]*\/(tilesea|tilewater|tilelook|tilefx)(\.mjs)?['"]/, 'sprites.mjs imports no sea, water, look or effect module (the demo hands them over)');
+  assert.equal((s.match(/import\(\s*['"]\.\/tileedges\.mjs['"]\s*\)/g) ?? []).length, 1, 'one lazy import of the edges');
+  const loader = s.match(/^export function loadTileEdges\(then = \(\) => \{\}\) \{\n([\s\S]*?)^\}/m)?.[1] ?? '';
+  assert.match(loader, /^\s*if \(EDGES_OFF \|\| !EDGES_WANTED\) return Promise\.resolve\(null\);\n\s*edgesAsked \?\?= import\(\s*['"]\.\/tileedges\.mjs['"]\s*\)/, '... in loadTileEdges, behind the page\'s own ask');
+  assert.match(s, /^let EDGES_WANTED = false;$/m, 'no page has asked at first');
+  const wants = code.filter(l => /(^|[^.\w])EDGES_WANTED\s*=(?!=)/.test(l)).map(l => l.trim());
+  assert.deepEqual(wants, ['let EDGES_WANTED = false;', 'EDGES_WANTED = true;'], 'only enableTileEdges asks');
+  assert.match(s.match(/^export function enableTileEdges\(\) \{\n([\s\S]*?)^\}/m)?.[1] ?? '', /^\s*EDGES_WANTED = true;$/m, '... in enableTileEdges');
+});
