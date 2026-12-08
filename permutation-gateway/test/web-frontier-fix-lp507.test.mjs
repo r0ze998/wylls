@@ -39,7 +39,7 @@ const row = (card, key) => card.match(new RegExp(`<li class="goal-tech[^"]*" dat
 test('Q-LP507-1 (JA/EN): the science path line says chronicle, not a title', () => {
   setLang('ja');
   const ja = text(goalsCard(answer({ era: 3 })));
-  assert.match(ja, /「学術の道を極めた」として年代記に残ります（称号ではないので「称号と記録」には入りません。賞金や勝ち負けには関わりません）/);
+  assert.match(ja, /「科学の道を極めた」として年代記に残ります（称号ではないので「称号と記録」には入りません。賞金や勝ち負けには関わりません）/);
   assert.doesNotMatch(ja, /称号を得ます/);
   setLang('en');
   const en = text(goalsCard(answer({ era: 3 })));
