@@ -142,6 +142,26 @@ test('the growth overlay: none below one building, more each step; effects only 
   assert.ok(art.overPainter(g, st('full')) > 0, 'full: smoke');
 });
 
+test('the outskirts (growth stages): under the village, kept off a marked tile above (cap) and beside (side clip)', async () => {
+  const man = { buildings: [ROW('farm_1_a', 'farm', 1, 'a')], growth: { stages: [{ ...ROW('grow_1_a', null, 1, 'a'), box: [18, 20, 162, 130], cell: [176, 208], anchor: [88, 124], stage: 1, minBuildings: 1 }] } };
+  const imgs = [];
+  class Img { constructor() { imgs.push(this); } set src(v) { this._src = v; queueMicrotask(() => this.onload?.()); } }
+  const art = B2.createBuildings2({ base: new URL('https://x.test/art/buildings2/'), doc: stubDoc(), Image: Img });
+  assert.ok(art.setManifest(man));
+  art.growth(stubCtx(), 0, 0, 44, { count: 1 });   // (asks for the picture)
+  await new Promise(r => setTimeout(r, 5));
+  const open = stubCtx(); assert.equal(art.growth(open, 0, 0, 44, { count: 1 }), true);
+  assert.ok(!open.log.some(c => c[0] === 'clip'), 'nothing marked: no clip');
+  const side = stubCtx(); art.growth(side, 0, 0, 44, { count: 1, left: true });
+  const rect = side.log.find(c => c[0] === 'rect');
+  assert.ok(rect && Math.abs(rect[1] + B2.SIDE_CLIP * 44) < 1e-9, 'left edge at the hex\'s own half-width');
+  const capped = stubCtx(); art.growth(capped, 0, 0, 44, { count: 1, capped: true });
+  const di = c => c.log.find(x => x[0] === 'drawImage');
+  assert.ok(di(capped)[7] > di(open)[7] && di(capped)[9] < di(open)[9], 'capped: the top is cut');
+  const sp = src(WEB + 'map/sprites.mjs');
+  assert.match(sp, /left = marked\(t\.q - 1, t\.r\), right = marked\(t\.q \+ 1, t\.r\)/);
+});
+
 test('?bld2=off and the wiring: started from the lazy chunk only (first-load budget), nothing rule-side reads it', () => {
   assert.equal(bld2Off('?bld2=off'), true);
   assert.equal(bld2Off('?lang=en'), false);

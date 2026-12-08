@@ -44,6 +44,7 @@ export const BLD2_TIERS = Object.freeze({
   3: { scale: 2.05, extra: [[-0.54, -0.26, 1.05], [0.54, -0.28, 1.0]] },
 });
 export const FX_FRAME_MS = 125;
+export const SIDE_CLIP = 0.87;   // (half the hex's width, √3/2 u)
 export const TOP = 1.0, TOP_CAPPED = 0.62, HOSTED_SCALE = 0.8;
 /** Effects each kind puts on its tile (placeholder spots, fractions of u; a manifest sprite's own `fx` wins). */
 export const BLD2_FX = Object.freeze({
@@ -280,7 +281,14 @@ export function createBuildings2({ base = BLD2_BASE, doc = globalThis.document ?
     const k = screenScale(g);
     const row = man?.growth?.length ? pickGrowth(man, Number(info.count) || 0, info.hq, info.hr) : null;
     // (the outskirts spill onto the near edges of the tiles behind: cut at the cap when a site stands just above)
-    if (row && drawCell(g, row, row, x, y, u / (man.hexPx || 44), k, info.capped ? y - TOP_CAPPED * u - 0.9 * u : -Infinity)) { stats.growth++; return true; }
+    if (row) {
+      // (a marked tile beside: the outskirts stay inside the village's own hex width on that side)
+      const clip = info.left || info.right;
+      if (clip) { g.save(); g.beginPath(); g.rect(info.left ? x - SIDE_CLIP * u : x - 4 * u, y - 4 * u, (info.left ? SIDE_CLIP : 4) * u + (info.right ? SIDE_CLIP : 4) * u, 8 * u); g.clip(); }
+      const ok = drawCell(g, row, row, x, y, u / (man.hexPx || 44), k, info.capped ? y - TOP_CAPPED * u - 0.9 * u : -Infinity);
+      if (clip) g.restore();
+      if (ok) { stats.growth++; return true; }
+    }
     const px = bucket(u * k), ph = growthPlaceholder(step, info.faction ?? 0, px, tileHash(info.hq | 0, info.hr | 0, BLD2_SALT.growth));
     if (!ph) return false;
     const s = u / px;

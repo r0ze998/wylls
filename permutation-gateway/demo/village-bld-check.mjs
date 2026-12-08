@@ -158,8 +158,10 @@ check(!!on.stats && on.stats.fx > 0, `effects ran with motion full (${on.stats?.
 check(off.stats === null, `?bld2=off installs nothing (${JSON.stringify(off.stats)})`);
 check(off.art.size === 0, `?bld2=off asks for no building art (${off.art.size})`);
 check([...on.art.values()].every(s => s === 200 || s === 404), `art requests answered (${on.art.size}: ${[...new Set(on.art.values())].join(',')})`);
-const same = JSON.stringify(on.rec) === JSON.stringify(off.rec);
-check(same, `the same world record with or without the art (turn ${on.rec.turn} vs ${off.rec.turn})`);
+// (the turn itself may differ by one: the demo clock also runs in real time while a session steps it — D-tile-paths-3)
+const noTurn = r => JSON.stringify({ ...r, turn: undefined });
+const same = noTurn(on.rec) === noTurn(off.rec) && Math.abs(on.rec.turn - off.rec.turn) <= 1;
+check(same, `the same world record with or without the art: plots, sites, science, rivals' plots (turn ${on.rec.turn} vs ${off.rec.turn})`);
 if (!same) { writeFileSync(`${opt.shots ?? '/tmp'}/${TAG}-rec-diff.json`, JSON.stringify({ on: on.rec, off: off.rec }, null, 1)); }
 let red = null;
 if (opt.only.includes('reduced')) {

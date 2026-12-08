@@ -1532,8 +1532,10 @@ export class SpriteArt {
         //  sight now: its plot record's finished copies, when the page has one — fix-lp67 #537 `board.others`)
         const count = mineV ? (workNow.built ?? []).reduce((a, n) => a + (Number(n) || 0), 0)
           : t.lv === L3 ? (survey?.board?.others ?? []).filter(o => o.p === t.p && o.q === t.pq && o.tile === t.idx).reduce((a, o) => a + (o.plots ?? []).reduce((b, x) => b + (x.copies ?? []).filter(d => Number(d) <= chainNow).length, 0), 0) : 0;
-        const capped = [keyOf(t.q, t.r - 1), keyOf(t.q + 1, t.r - 1)].map(k => byHex.get(k)).some(n => n && !n.cloud && (n.site !== undefined || n.camp || n.relic || n.waystone));
-        if (count > 0) raise(t.x, t.y, () => { g.save(); if (t.lv === L2) g.globalAlpha = 0.55; paintVillageGrowth(g, t.x, t.y, RADIUS, { count, own: !!mineV, faction: t.owner, tier: t.tier ?? 0, hq: t.q, hr: t.r, capped }); g.restore(); });
+        // (the outskirts reach the near edges of the tiles behind and beside: kept off a village, camp, relic or waystone there)
+        const marked = (q, r) => { const n = byHex.get(keyOf(q, r)); return !!n && !n.cloud && (n.site !== undefined || !!n.camp || !!n.relic || !!n.waystone); };
+        const capped = marked(t.q, t.r - 1) || marked(t.q + 1, t.r - 1), left = marked(t.q - 1, t.r), right = marked(t.q + 1, t.r);
+        if (count > 0) raise(t.x, t.y, () => { g.save(); if (t.lv === L2) g.globalAlpha = 0.55; paintVillageGrowth(g, t.x, t.y, RADIUS, { count, own: !!mineV, faction: t.owner, tier: t.tier ?? 0, hq: t.q, hr: t.r, capped, left, right }); g.restore(); });
       }
       const pic = t.lv === L2 ? mutedSprite(v.cv) : v.cv;
       raise(cx, cy, () => { const was = g.imageSmoothingEnabled; g.imageSmoothingEnabled = true; g.drawImage(pic, cx - v.ox * U, cy - v.oy * U, v.w * U, v.h * U); g.imageSmoothingEnabled = was; });
