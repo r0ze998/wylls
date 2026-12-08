@@ -294,14 +294,17 @@ marker and the world council (`demodiplo.mjs`). Their rules are in `docs/frontie
   straight to the castles).
 - `node goal-playtest.mjs [--strategy active,human,normal,slow,thin,careful,idle,turtle] [--set holdBells=15,...] [--world bare|page]`: headless games in Node
   (the same world and kernel, a scripted player) — the tuning tool.
-- Player-only economy levers (econ-levers, owner r0ze 2026-12-08 Q-FRWP-1 (b); measurement candidates, OFF by default and
-  on the published page): `goal-playtest.mjs --strategy economy --world page --paths all --plots --pace normal --levers
+- Player-only economy levers (econ-levers, owner r0ze 2026-12-08 Q-FRWP-1 (b)). `escort:200` is ON for the player in every
+  world, the published page's included (econ-escort, owner Q-EL-1/2: `PLAYER_LEVERS`; the goal card says so); `fast`,
+  `share` and `haul` are measurement candidates, OFF. `--levers none` / `?econ-lever=none` turns every lever off. `goal-playtest.mjs --strategy economy --world page --paths all --plots --pace normal --levers
   escort,share` (also `fast`, `haul`, and `name:N`, e.g. `escort:200`, `share:11500`), and in a browser
   `frontier/index.html?econ-lever=escort` (the root page's redirect drops the query) or `smoke-economy.mjs --lever escort`.
   The rules are `screens/demoeconomy.mjs` `LEVERS`; numbers: `~/Projects/wylls-grok-state/reports/econ-levers.md`.
-- `node smoke-goal.mjs --path win|lose [--lang ja] [--fast 4] [--reload] [--url https://r0ze998.github.io/wylls/]`:
+- `node smoke-goal.mjs --path win|lose [--nation 3] [--lang ja] [--fast 4] [--reload] [--url https://r0ze998.github.io/wylls/]`:
   Playwright, at the Pages host name, played to the result screen through the page's controls (manual key-tests job:
-  the page signs with its test Dev Wallet). `--fast` steps the demo's clock (`__wyllsDemo.skip`, the clock the save
+  the page signs with its test Dev Wallet). The win path's page-driven castle player must win as Dunmar (the default) or
+  Cinder (65–69 turns); Ember (68) is close to Aster's castles at 73, and as Aster, Borealis or Fjordal it is slower
+  (84–109) and races the rivals' science at 108, so with those four the result is said and not failed (fix-smoke-goal, owner Q-MQ56-1 (a); numbers in the script's head). `--fast` steps the demo's clock (`__wyllsDemo.skip`, the clock the save
   reads) while no march of yours is out; `--reload` reloads mid-hold and checks every castle and timer.
 - `node smoke-drawer-focus.mjs [--view 1440x900,390x844] [--lang en,ja]` (fix-kb2, LP21 KB-2): Join and Build by
   keyboard. Both change the drawer's view, and the pressed button used to take the focus to `<body>` with it. Now the
