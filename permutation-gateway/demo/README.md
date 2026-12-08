@@ -33,6 +33,9 @@ node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --pre-join   
   seal workers and the council page load them). A test must not import `fstate.mjs` etc. by URL (that is a second,
   idle copy): the bundle's own instances are on `__wyllsDemo.modules` (`fstate.mjs`, `map/fmap.mjs`, `fgeo.mjs`,
   `../map.mjs`). Style sheets are minified in place.
+  The BLS12-381 pairing code (`sdk/vendor/noble`, ≈ 68 KiB; only sealing a wide march needs it) is a dynamic chunk
+  (lazy-budget): a reveal check reads `commitWide` from `seal-wide-commit.mjs`, never `seal-wide.mjs`; `check.mjs` fails
+  if the code's hash-to-curve tag shows up in a first-load file.
   The WYL-16 path effects (economyfx, pathexplore, pathchron, diplomacyfx, pathfx-science, pathtiles-hud) are ONE
   dynamic chunk, `src/pathfx-lazy.mjs`, asked for by the first-load script as it runs (lazy-pathfx, Q-MQ66-6 (b);
   on a normal link it is in within seconds, on Slow 3G ≈ 5 s after the nation buttons): the
@@ -44,6 +47,10 @@ node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --pre-join   
   after the player joined replay the join's fog-lift once if it is younger than ≈ 10 s (`pathexplore.mjs`).
   `node fix-lp76-check.mjs` plays both cases in Chromium and WebKit against `dist/` (local; needs
   `node node_modules/playwright-core/cli.js install webkit`; every page silenced in-page as well as by `--mute-audio`).
+  The on-tile props (tile-props: `src/tileprops-hud.mjs` → `web/frontier/map/tileprops-scatter.mjs`, decoration only)
+  ride the same chunk; their art (`art/tileprops/`, 53 sprites × 3 sizes, ≈ 0.85 MB) is fetched sprite by sprite when a
+  tile that carries one is first drawn. `?tileprops=off` loads none of it. `node tile-props-check.mjs` takes the
+  before/after pictures and the frame rates (docs/frontier/TILE-PROPS.md).
 - `frontier/demo-world.js` — `src/boot.mjs` bundled by esbuild (the page's modules it borrows — keys, codecs, clash
   arguments, clock — are marked side-effect free there, so it carries no text tables or UI: ≈ 550 KiB): the screenshot suite's sample world
   (`screens/liveworld.mjs`: M1 rules in the real herald/relay shapes, clashes by the same `frontier.wasm`, other

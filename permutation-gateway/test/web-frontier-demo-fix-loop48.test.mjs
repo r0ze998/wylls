@@ -310,7 +310,8 @@ test('fix-lp59-upright (Q-LP59-1 (a), r0ze 2026-12-04 17:59): upright with the d
   const pl = src('../demo/src/phonelayout.mjs');
   // the upright drawer takes the sheet rule only when the notice would pass the drawer's top (one that fits above stays)
   assert.match(pl, /const crosses = notices && top \+ mt \+ h > foot;\n  if \(notices && top \+ mt \+ h > foot\) mt = Math\.max\(8 - top, Math\.floor\(foot - h - top\)\);/);
-  assert.match(pl, /const overSheet = upDrawer \|\| upCard \? crosses : sheet && \(!drawer \|\| \(!!cr && sheetMeets\(top \+ mt, h, cr\.top, cr\.bottom\)\)\);/);
+  // (fix-bh7, owner Q-BH7-4 (a): `high` — a drawer opened at or above 120 px, not a foot — takes the same rule)
+  assert.match(pl, /const overSheet = upDrawer \|\| upCard \? crosses \|\| high : sheet && \(!drawer \|\| high \|\| \(!!cr && sheetMeets\(top \+ mt, h, cr\.top, cr\.bottom\)\)\);/);
   // the head row is read for the upright drawer too (sheet && drawer), and no hold is added: nothing is delayed
   assert.match(pl, /const headB = sheet && drawer \? /);
   assert.doesNotMatch(pl, /upDrawer[^\n]*holdNotices/);
@@ -332,7 +333,7 @@ test('fix-vfl59 (Q-VFL59-1 (a), r0ze 2026-12-04 21:13): upright with the drawer 
   assert.match(pl, /const upCard = choice !== 'b' && notices && !drawer && upright && up;/);
   assert.match(pl, /const sheet = choice !== 'b' && notices && \(side \|\| upDrawer \|\| upCard\);/);
   // taken only when the column would pass the foot (one that fits stays where it was), cut at the plate itself (`foot`)
-  assert.match(pl, /const overSheet = upDrawer \|\| upCard \? crosses : /);
+  assert.match(pl, /const overSheet = upDrawer \|\| upCard \? crosses \|\| high : /);
   assert.match(pl, /const sf = upCard \? foot : footTop\(doc, false\);/);
   // the card is sized from the column's whole height (not its cut height: no creep pass by pass), and keeps its race line
   assert.match(pl, /const reserve = Math\.max\(84, notices \? \(upCard \? Math\.max\(feed\.getBoundingClientRect\(\)\.height, feed\.scrollHeight\) : feed\.getBoundingClientRect\(\)\.height\) : 0\);/);
