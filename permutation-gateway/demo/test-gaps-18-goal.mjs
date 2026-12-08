@@ -164,10 +164,11 @@ async function play({ nation, P, lang, w, h, touch }) {
   const winners = recs.find(g => g.result).result.nations, tag = `[${lang} ${w}x${h} game ${nation} view ${P}${winners.includes(P) ? ' (winner)' : ''}]`;
   const t = TEXT[lang], x = await open({ w, h, touch, lang });
   // V: the separator and "this turn" (the record before the first one shown, with a wave of 2308 troops due this turn)
-  const sep0 = { ...shown[0], nextWave: shown[0].turn, waveTroops: 2308 };
+  // (fix-bh7, owner Q-BH7-2 (b): the card names the leader's size too — 2770 = round(2308 × 1.2))
+  const sep0 = { ...shown[0], nextWave: shown[0].turn, waveTroops: 2308, waveLeaderTroops: 2770 };
   await show(x.p, sep0);
   let c = await readCard(x.p);
-  check(c.muted.includes(t.wave(0, 2308)) && c.text.includes(lang === 'en' ? 'this turn (about 2,308 troops' : 'このターン（1軍勢 約2,308兵）'), `${tag} V the wave due now reads "${t.wave(0, 2308)}" (${JSON.stringify(c.muted)})`);
+  check(c.muted.includes(t.wave(0, 2308, 2770)) && c.text.includes(lang === 'en' ? 'this turn (rival hosts about 2,308; their leader about 2,770)' : 'このターン（ほかの国の軍勢 約2,308兵・ライバル 約2,770兵）'), `${tag} V the wave due now reads "${t.wave(0, 2308, 2770)}" (${JSON.stringify(c.muted)})`);
   const told = new Map(), expectLost = new Map(), expectCastles = new Set();
   let prev = sep0, n = { pill: 0, confirm: 0, wave1: 0, wave0: 0, rival1: 0, known0: 0 };
   for (const g of shown) {
@@ -186,7 +187,7 @@ async function play({ nation, P, lang, w, h, touch }) {
     n.pill++; if (confirming) n.confirm++;
     // V: the wave line and the rival lines
     const wv = g.nextWave === null || g.result ? null : g.nextWave - g.turn;
-    if (wv !== null) { check(c.muted.includes(t.wave(wv, g.waveTroops)), `${at} V wave "${t.wave(wv, g.waveTroops)}" in ${JSON.stringify(c.muted)}`); if (wv === 1) n.wave1++; if (wv === 0) n.wave0++; }
+    if (wv !== null) { check(c.muted.includes(t.wave(wv, g.waveTroops, g.waveLeaderTroops)), `${at} V wave "${t.wave(wv, g.waveTroops, g.waveLeaderTroops)}" in ${JSON.stringify(c.muted)}`); if (wv === 1) n.wave1++; if (wv === 0) n.wave0++; }
     // (test-gaps-18 BREAK-1, Q-TG18-1: answered by owner r0ze 2026-11-30 Q-LP38-3 (a) — a rival's confirm window reads
     //  "Rival X has held 3 — the result comes in a few turns"; no "wins in 0 turns" is left, so none is tolerated)
     const zero = c.rivals.filter(r => KNOWN0[lang].test(r));
