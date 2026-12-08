@@ -817,7 +817,8 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   the village. Farm here: Food +15/h. Best tile"). **Escape** (or **Cancel**) builds nothing and gives the build card back.
   On a phone (upright or sideways) the list is one row of tile chips beside **Cancel**, and the map frames the lit tiles
   between the notices and the goal card above and that row (owner Q-LP66-4 (a)). Sideways (a screen at most 500 px
-  high) the Village bar folds away while you pick, the row stands right on the tab bar, and the turn's notices wait
+  high) the Village bar folds away while you pick, the row stands right on the tab bar (on such a screen 760 px wide or more,
+  e.g. 844 × 390, the tab bar folds away too), and the turn's notices wait
   until the pick ends (as while a march is composed); the lit tiles are framed between the row under the top bar (the
   demo tag and the goal card) and the chips. The bar comes back as soon as you pick a tile or press **Cancel** (owner
   Q-VPR531-1 (a)). A chip too long for the row takes two
