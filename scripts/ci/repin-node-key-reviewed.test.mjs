@@ -1031,3 +1031,61 @@ test('R4a does not loosen R4 for a PR that rewrote the test itself to import the
     assert.match(res.stdout, NR(t('a'), "closure on the merged tree: the PR changed pkg/test/a\\.test\\.mjs, which its own version of this test reads, but has no valid entry for it \\(no R4 auto re-pin: [^\\n]*import edges main's review did not have: pkg/test/a\\.test\\.mjs -> pkg/src/keys\\.mjs[^\\n]*the PR edited the test file itself"));
   } finally { r.rm(); }
 });
+
+// ---- fix-552 (owner Q-VPR552B-1 (a), 2026-12-08): the R4a deny list. verify-pr552b found 11 ways to run code, load a
+// module or start a process that the literal-import walk, PAT and UNFOLLOWED do not see (class A). Each of them, in a
+// PR-changed key-free file (words.mjs) or in a file its closure reaches, must keep the R4 case NEEDS REVIEW, naming the
+// deny-list entry. Fixture texts are assembled from parts so this test file itself gains no scanner match. Class B
+// (data / callback / globalThis / env / prototype / JSON flow into key code the closure already has) is accepted
+// residual risk by the owner's decision and is NOT tested as refused here. ----
+{
+  const IMPW = 'imp' + 'ort', KEYNAME = "'generate' + 'KeyPairSync'";
+  const EVIL = { 'pkg/src/evil.mjs': `${KEYS0}mint();\n` };
+  const W = extra => ({ 'pkg/src/words.mjs': `${WORDS0}${extra}` });
+  const N = [
+    ['N3 eval of an assembled import()', { prFiles: W(`export const k = () => eval("${IMPW}" + "('./ke' + 'ys.mjs')");\n`) }, 'eval'],
+    ['N4 Function(…) without new', { prFiles: W(`export const k = () => Function("return imp" + "ort('./keys.mjs')")();\n`) }, 'Function constructor'],
+    ['N4b (async () => {}).constructor(…)', { prFiles: W(`export const k = () => (async () => {}).constructor("return imp" + "ort('./keys.mjs')")();\n`) }, '\\.constructor'],
+    ['N5 process.getBuiltinModule of a child process module', { prFiles: W(`export const k = () => process.getBuiltinModule('child_' + 'process').execFileSync('node');\n`) }, 'getBuiltinModule'],
+    ['N6 createRequire already on main; the PR adds a computed require', {
+      baseFiles: { 'pkg/src/words.mjs': `import { createRequire } from 'node:module';\nconst req = createRequire(import.meta.url);\n${WORDS0}` },
+      prFiles: { 'pkg/src/words.mjs': `import { createRequire } from 'node:module';\nconst req = createRequire(import.meta.url);\n${WORDS0}export const k = () => req('./ke' + 'ys.cjs');\n` } },
+      'require / createRequire'],
+    ['N6b node:vm already on main; the PR adds runInThisContext', {
+      baseFiles: { 'pkg/src/words.mjs': `import vm from 'node:vm';\n${WORDS0}` },
+      prFiles: { 'pkg/src/words.mjs': `import vm from 'node:vm';\n${WORDS0}export const k = () => vm.runInThisContext("imp" + "ort('./keys.mjs')");\n` } },
+      'code-running / process-starting builtin'],
+    ['N14 import (…) with a space, of a NEW key file', { prFiles: { ...W(`export const k = () => ${IMPW} ('./evil.mjs');\n`), ...EVIL } }, 'import with space / comment before \\('],
+    ['N14b import /* c */ (…), of a NEW key file', { prFiles: { ...W(`export const k = () => ${IMPW} /* c */ ('./evil.mjs');\n`), ...EVIL } }, 'import with space / comment before \\('],
+    ['N14c import, newline, (…), of a NEW key file', { prFiles: { ...W(`export const k = () => ${IMPW}\n  ('./evil.mjs');\n`), ...EVIL } }, 'import with space / comment before \\('],
+    ['N15 process.binding of spawn_sync', { prFiles: W(`export const k = () => process.binding('spawn_' + 'sync');\n`) }, 'process binding / dlopen / execve'],
+    ['N20 node:crypto already on main; the PR adds a computed key-API call', {
+      baseFiles: { 'pkg/src/words.mjs': `import * as nodeCrypto from 'node:crypto';\n${WORDS0}` },
+      prFiles: { 'pkg/src/words.mjs': `import * as nodeCrypto from 'node:crypto';\n${WORDS0}export const k = () => nodeCrypto[${KEYNAME}]('ed25519');\n` } },
+      'code-running / process-starting builtin'],
+    // the same entries reached through an UNCHANGED file of the PR-changed file's closure, and the computed-process form
+    ['deny hit in an unchanged file the PR-changed file reaches', {
+      baseFiles: { 'pkg/src/util.mjs': `export const run = s => eval(s);\n`, 'pkg/src/words.mjs': `import './util.mjs';\n${WORDS0}` },
+      aBody: `import '../src/util.mjs';\n${A_WORDS}`,
+      prFiles: { 'pkg/src/words.mjs': `import './util.mjs';\n${WORDS0}export const y = 2;\n` } }, 'eval', 'pkg/src/util\\.mjs'],
+    ['computed member of process (process[…])', { prFiles: W(`export const k = () => process['bin' + 'ding']('spawn_sync');\n`) }, 'computed member of process'],
+  ];
+  for (const [name, opts, entry, where = 'pkg/src/words\\.mjs'] of N) {
+    test(`R4a deny list (fix-552, verify-pr552b class A) ${name} → NEEDS REVIEW`, () => {
+      const r = repo();
+      try { staysNr(r, r546(r, opts), name, `no R4 auto re-pin: [^\\n]*${where} \\(R4a deny list: [^)]*${entry}`); } finally { r.rm(); }
+    });
+  }
+}
+
+test('R4a deny list (fix-552) leaves ordinary key-free code alone: class constructor, words that only contain the names, literal import → still auto re-pinned (exit 0)', () => {
+  const r = repo();
+  try {
+    const words = `${WORDS0}export class Box { constructor(v) { this.v = v; } }\nexport const evaluated = 'required';\n// important (note): Function-like names in prose\nexport const kind = typeof process.env;\n`;
+    const res = r546(r, { prFiles: { 'pkg/src/words.mjs': words } });
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    finish(r, res);
+    assert.match(reasonOf(entryOf(r.read(RV), t('a'))), NOTE_R4A);
+    assert.match(res.stdout, /of which R4a auto re-pins[^\n]*\(1\):\n  pkg\/test\/a\.test\.mjs  \(PR-changed, inside main's reviewed closure: pkg\/src\/words\.mjs\)/);
+  } finally { r.rm(); }
+});

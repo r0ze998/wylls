@@ -174,13 +174,32 @@ if (process.argv.includes('--digest')) {
   process.exit(0);
 }
 // --closure-report <out.json> <rel[=t1,t2]>...: for each test (and its targets=) the files closure= hashes, as JSON
-// {"<arg>": [{file, sha256, key, unfollowed, imports}]} written to out.json (a file: stdout to a pipe is asynchronous on
+// {"<arg>": [{file, sha256, key, unfollowed, imports, deny}]} written to out.json (a file: stdout to a pipe is asynchronous on
 // macOS and would be cut at process.exit); key / unfollowed = how many PAT / UNFOLLOWED matches the file has; imports =
 // every literal import / export-from / import() / require() specifier the file names, sorted: a relative one resolved to
 // a root-relative path (whether or not it exists or is followed), a backtick import(`…`) as `template:<text>` (neither
 // followed nor counted UNFOLLOWED by this scan, verify-pr552 C4), any other as `module:<specifier>` (fix-repin-r4: the
-// R4 auto re-pin needs "no new import edge", bare packages included, which the closure walk itself never follows).
+// R4 auto re-pin needs "no new import edge", bare packages included, which the closure walk itself never follows);
+// deny = the names of the R4A_DENY patterns the file matches (fix-552).
 // Writes nothing else (repin-node-key-reviewed.mjs compares it across the merged tree and each reviewed side).
+// fix-552 (owner Q-VPR552B-1 (a), verify-pr552b class A): the R4a DENY LIST. Used ONLY by the R4 auto re-pin
+// (repin-node-key-reviewed.mjs), never by --check: a file reachable from a PR-changed file must match none of these, or
+// the R4 case stays NEEDS REVIEW. Each names a way to run code, load a module or start a process that the literal-import
+// walk, PAT and UNFOLLOWED do not see (verify-pr552b N3 N4 N4b N5 N6 N6b N14 N14b N14c N15 N20). Matched on the raw
+// source, comments and strings included (a false hit only costs a hand review). NOT covered, by owner decision (class B,
+// residual risk): data / callback / globalThis / process.env / prototype / JSON flow from PR bytes into key code the
+// closure already has, and computed lookups on globalThis (e.g. globalThis.crypto.subtle['generate' + 'Key']).
+export const R4A_DENY = [
+  ['eval', /\beval\b/],
+  ['Function constructor', /\bFunction\s*\(|\bFunction\s*\)|\(\s*Function\s*,|\bAsyncFunction\b|\bGeneratorFunction\b/],
+  ['.constructor', /\.\s*constructor\s*\(|\[\s*['"`]constructor['"`]\s*\]/],
+  ['import with space / comment before (', /\bimport(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*(?:\n|$))+\(/],
+  ['require / createRequire', /\brequire\s*\(|\bcreateRequire\b/],
+  ['getBuiltinModule', /\bgetBuiltinModule\b/],
+  ['process binding / dlopen / execve', /\b_?linkedBinding\b|\bbinding\s*\(|['"`]binding['"`]|\bdlopen\b|\bexecve\b/],
+  ['computed member of process', /\bprocess\s*(?:\?\.)?\s*\[/],
+  ['code-running / process-starting builtin', /['"`]node:(?:crypto|vm|module|inspector|wasi|repl|v8|cluster|child_process|worker_threads)['"`]/],
+];
 if (process.argv.includes('--closure-report')) {
   const count = (re, src) => [...src.matchAll(new RegExp(re.source, 'g'))].length;
   const SPECS = /(?:import|export)[^'"]*?from\s*['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)|(?:^|[;\s])import\s*['"]([^'"]+)['"]|\brequire\(\s*['"]([^'"]+)['"]\s*\)|\bimport\(\s*`([^`]*)`/gm;
@@ -194,7 +213,8 @@ if (process.argv.includes('--closure-report')) {
     for (const f of [rel, ...(ts ? ts.split(',') : [])]) closureFiles(join(root, f), all);
     report[arg] = [...all].map(f => {
       const buf = readFileSync(f), src = buf.toString('utf8');
-      return { file: relative(root, f), sha256: createHash('sha256').update(buf).digest('hex'), key: count(PAT, src), unfollowed: count(UNFOLLOWED, src), imports: edges(f, src) };
+      return { file: relative(root, f), sha256: createHash('sha256').update(buf).digest('hex'), key: count(PAT, src), unfollowed: count(UNFOLLOWED, src), imports: edges(f, src),
+        deny: R4A_DENY.filter(([, re]) => re.test(src)).map(([name]) => name) };
     }).sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
   }
   writeFileSync(out, JSON.stringify(report));
