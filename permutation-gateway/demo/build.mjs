@@ -17,6 +17,7 @@ import { dirname, join, relative } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createHash } from 'node:crypto';
 import { coverHtml } from './src/loadcover.mjs';
+import { forwardScript } from './src/rootpage.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..', '..');
@@ -197,12 +198,15 @@ for (const f of pages) {
   if (game) { if (!/<body[^>]*>\n/.test(s)) throw new Error(`${f}: no <body> line for the load cover`); s = s.replace(/(<body[^>]*>\n)/, (m, b) => b + coverHtml()); }
   await writeFile(p, s);
 }
+// (LPT-10: the entry page hands the address's own ?… and #… on to the game page — …/wylls/?tiles=off, ?lang=ja — a plain
+//  meta refresh dropped them; without scripts the refresh still opens the game)
 await writeFile(join(OUT, 'index.html'), `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="refresh" content="0; url=frontier/index.html">
+${forwardScript()}
+<noscript><meta http-equiv="refresh" content="0; url=frontier/index.html"></noscript>
 <meta name="description" content="Wylls — a shared world of six nations. Playable demo in your browser: no wallet, no sign-up.">
 <title>Wylls — playable demo</title>
 <link rel="icon" href="frontier/art/ui/logo.svg" type="image/svg+xml">

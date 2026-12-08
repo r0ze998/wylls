@@ -47,6 +47,10 @@ node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --pre-join   
   after the player joined replay the join's fog-lift once if it is younger than ≈ 10 s (`pathexplore.mjs`).
   `node fix-lp76-check.mjs` plays both cases in Chromium and WebKit against `dist/` (local; needs
   `node node_modules/playwright-core/cli.js install webkit`; every page silenced in-page as well as by `--mute-audio`).
+  The on-tile props (tile-props: `src/tileprops-hud.mjs` → `web/frontier/map/tileprops-scatter.mjs`, decoration only)
+  ride the same chunk; their art (`art/tileprops/`, 53 sprites × 3 sizes, ≈ 0.85 MB) is fetched sprite by sprite when a
+  tile that carries one is first drawn. `?tileprops=off` loads none of it. `node tile-props-check.mjs` takes the
+  before/after pictures and the frame rates (docs/frontier/TILE-PROPS.md).
 - `frontier/demo-world.js` — `src/boot.mjs` bundled by esbuild (the page's modules it borrows — keys, codecs, clash
   arguments, clock — are marked side-effect free there, so it carries no text tables or UI: ≈ 550 KiB): the screenshot suite's sample world
   (`screens/liveworld.mjs`: M1 rules in the real herald/relay shapes, clashes by the same `frontier.wasm`, other
