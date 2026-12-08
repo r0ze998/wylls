@@ -49,7 +49,7 @@ export function attachMapChanges(env) {
     roadCosts(c) {
       if (!c || !ECO) return;
       c.cum = MCH.stepCosts(MC, c.path);
-      c.arrive = c.depart + MCH.turnsOnCosts(c.cum, ECO.rules.speed);
+      c.arrive = c.depart + MCH.turnsOnCosts(c.cum, c.speed ?? ECO.rules.speed);   // (econ-levers: a caravan's own speed first)
       const rec = ECO.log.findLast(x => x.kind === 'send' && x.caravan === c.id);
       if (rec) rec.arrive = c.arrive;
     },

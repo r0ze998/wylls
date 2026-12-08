@@ -33,7 +33,9 @@ import { game } from '../demo/goal-playtest.mjs';
 
 afterAll(() => setLang('ja'));
 const AFTER = 60, NAMES = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'], LANGS = ['en', 'ja'], ALL6 = [0, 1, 2, 3, 4, 5];
-const ALL = { science: true, economy: true, exploration: true };
+// (econ-escort, owner Q-EL-1/2: these games are the worlds without the player's escort:200 lever — their blocked roads and
+//  the Cinder/Ember tie are what G1–G5 read; the escorted page is web-frontier-econ-levers.test.mjs)
+const ALL = { science: true, economy: { levers: ['none'] }, exploration: true };
 // the five games of test-gaps-31 (the same seeded world): each ends by a different path
 const GAMES = {
   castles: { nation: 3, strategy: 'active', set: {}, ...ALL, want: 'territory' },
