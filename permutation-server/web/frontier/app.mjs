@@ -4965,8 +4965,6 @@ export const HUD_ACTIONS = {
     el.scrollIntoView?.({ block: 'start', behavior: calm() ? 'auto' : 'smooth' });
   },
   // how much may move (fx/motion.mjs reads FS.ui.effects) and the sound's mute (fx/audio.mjs, remembered on this device)
-  // (wyl16-playback: the screen shake's own switch — fx/motion.mjs shakeOn)
-  'fx-shake': d => { if (!['on', 'off'].includes(d.v)) return; const sc = scope(); FS.ui = sc ? saveUiOver(sc, { shake: d.v }) : { ...(FS.ui ?? {}), shake: d.v }; invalidate('panel'); },
   'fx-level': d => { if (!['full', 'reduced', 'off'].includes(d.v)) return; const sc = scope(); FS.ui = sc ? saveUiOver(sc, { effects: d.v }) : { ...(FS.ui ?? {}), effects: d.v }; invalidate('panel', 'map'); },
   // (WYL-16) the screen shake's own switch (fx/motion.mjs shakeWanted reads FS.ui.shake)
   'fx-shake': d => { if (!['on', 'off'].includes(d.v)) return; const sc = scope(); FS.ui = sc ? saveUiOver(sc, { shake: d.v }) : { ...(FS.ui ?? {}), shake: d.v }; invalidate('panel'); },

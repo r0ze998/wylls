@@ -213,6 +213,9 @@ test('screen shake: a switch of its own (default on), and never outside full mot
   const app = readFileSync(`${WEB}app.mjs`, 'utf8');
   assert.match(app, /data-act="fx-shake"/, 'a settings row');
   assert.match(app, /'fx-shake': d =>/, 'its handler');
+  // (verify-wyl16-stack: one handler and one settings row — the stacked merge had left the handler twice in HUD_ACTIONS)
+  assert.equal(app.split("'fx-shake': d =>").length - 1, 1, 'exactly one fx-shake handler');
+  assert.equal(app.split('data-act="fx-shake"').length - 1, 1, 'exactly one Screen shake row');
   assert.match(app, /startFx\(\{ map, canvas, effects: \(\) => FS\.ui\?\.effects, shake: \(\) => FS\.ui\?\.shake \}\)/);
   assert.match(readFileSync(fileURLToPath(new URL('../../permutation-server/web/lang/en-frontier-play.mjs', import.meta.url)), 'utf8'), /'画面の揺れ': 'Screen shake'/);
 });
