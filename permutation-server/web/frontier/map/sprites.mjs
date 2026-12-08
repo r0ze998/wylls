@@ -1367,7 +1367,10 @@ export class SpriteArt {
       paintSwell(g, list, opts);
       if (paintShores(g, list, opts) && edgeOpts) EDGES.paintEdges(g, list, { ...opts, ...edgeOpts, loops: waterLoops(list.filter(t => !t.cloud), chartName) }, 'shore');
       const mine = new Set(list.map(t => t.pk));
-      for (const pk of mine) { const e = this.luBy?.get(pk); if (e) paintLandUse(g, e.list.filter(u => list.includes(u.t)), { muted: t => t.lv === L2 }); }
+      // (tile-fields-biome: on a biome's land the fields and yards wear the biome — LOOK.landuse, map/tilefields.mjs, lazy;
+      //  the biome is the painter's own look of the tile, so the viewer's home province stays temperate with it)
+      const lu = LOOK?.landuse, own = lu ? (g2, u, paint) => { const b = lookOf(u.t)?.b; return !!b && lu(g2, u, b, paint, (name) => this.image('fields', s.key, name), draw); } : null;
+      for (const pk of mine) { const e = this.luBy?.get(pk); if (e) paintLandUse(g, e.list.filter(u => list.includes(u.t)), { muted: t => t.lv === L2, own }); }
     };
     // territory over the ground of one tile: the nation's wash, and its border where the realm ends
     const washOf = (t) => {

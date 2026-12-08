@@ -150,13 +150,17 @@ export function paintMine(g, x, y, seed) {
 }
 
 const PAINT = { field: paintFields, timber: paintTimber, quarry: paintQuarry, mine: paintMine };
-/** Paint the land use (`landUse`'s list). `muted(t)`: the tile is surveyed but out of sight (drawn quieter). */
-export function paintLandUse(g, list, { muted = () => false } = {}) {
+/**
+ * Paint the land use (`landUse`'s list). `muted(t)`: the tile is surveyed but out of sight (drawn quieter).
+ * `own(g, u, paint)` (tile-fields-biome, map/tilefields.mjs): a look that paints the picture `u` itself — in its
+ * biome's colours — answers true; else (no look, temperate land, its art still on its way) the picture is drawn here.
+ */
+export function paintLandUse(g, list, { muted = () => false, own = null } = {}) {
   if (!g?.save) return;
-  for (const { t, kind, seed } of list) {
+  for (const u of list) {
     g.save();
-    if (muted(t)) g.globalAlpha = 0.55;
-    PAINT[kind]?.(g, t.x, t.y, seed);
+    if (muted(u.t)) g.globalAlpha = 0.55;
+    if (!own?.(g, u, PAINT[u.kind])) PAINT[u.kind]?.(g, u.t.x, u.t.y, u.seed);
     g.restore();
   }
 }
