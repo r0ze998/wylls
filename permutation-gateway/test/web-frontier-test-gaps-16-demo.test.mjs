@@ -24,6 +24,9 @@ import { goalAlerts, FLASH_MS } from '../demo/src/goalhud.mjs';
 import { startGoalHud } from '../demo/src/goalhud.mjs';
 import { startCampHud } from '../demo/src/camphud.mjs';
 import { startTravelHud } from '../demo/src/travelhud.mjs';
+// (lazy-pathfx: the goal card waits for the path effects' chunk before its first record; loaded here first, so a
+//  hand-called poll finds it in the module cache — in the page it is fetched beside the card's start)
+import '../demo/src/pathfx-lazy.mjs';
 
 const SEASON = /season|シーズン/i;
 
