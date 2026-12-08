@@ -239,7 +239,7 @@ test('budget: marks are capped a frame; over BUDGET_MS the weather halves, then 
   const world = block('snow', 20), wide = { tiles: world, zoom: 0.7, px: 1 / 0.7, size: { width: 6000, height: 6000 } };
   const ctx = fakeCtx();
   assert.equal(paintTileWeather(ctx, view(wide)), world.length);
-  const flakes = ctx.log.paints.filter(p => p.op === 'rect').length;
+  const flakes = ctx.log.paints.filter(p => p.op === 'rect' && p.style === 'rgb(255,255,255)').length;   // (each has a blue-grey underside too: not counted)
   assert.ok(flakes > MAX_MARKS * 0.3 && flakes <= MAX_MARKS * 1.1, `${flakes} flakes over ${world.length} tiles`);
   // …kept where the snow is strongest: the tiles under the front's heart carry far more than its edge
   const strength = t => weatherAt('snow', t.q, t.r, 0).i, near = (pts, t) => pts.filter(([x, y]) => Math.hypot(x - t.x, y - t.y) < R).length;
@@ -250,7 +250,11 @@ test('budget: marks are capped a frame; over BUDGET_MS the weather halves, then 
   // a small view is not cut: about ten flakes a tile at full strength
   const few = fakeCtx(), some = block('snow', 3);
   paintTileWeather(few, view({ tiles: some, turn: WET }));
-  assert.ok(few.log.paints.filter(p => p.op === 'rect').length > some.length * 4, 'a small view keeps its full weather');
+  assert.ok(few.log.paints.filter(p => p.op === 'rect' && p.style === 'rgb(255,255,255)').length > some.length * 4, 'a small view keeps its full weather');
+  // a flake shows on white ground too: every white flake has its blue-grey underside, drawn before it
+  const kinds = few.log.paints.filter(p => p.op === 'rect').map(p => p.style);
+  assert.equal(kinds.filter(c => c === 'rgb(112,134,168)').length, kinds.filter(c => c === 'rgb(255,255,255)').length);
+  assert.ok(kinds.lastIndexOf('rgb(112,134,168)') < kinds.indexOf('rgb(255,255,255)'), 'undersides first');
   // the faces (veils + banks) cost by their area: at most MAX_FACES a frame (+ rounding by hash), whatever is in view
   for (const biome of ['mist', 'temperate', 'snow']) {
     const c = fakeCtx();

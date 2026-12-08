@@ -321,10 +321,10 @@ export function paintTileWeather(ctx, st) {
     }
   }
 
-  // 5. snow: flakes that fall and sway, leaning with the wind when a front passes
+  // 5. snow: flakes that fall and sway, leaning with the wind when a front passes. White on the snow land's white ground
+  //    would not show: each flake has a small blue-grey underside drawn first (it reads on snow; the white reads on wood and rock)
   if (by.snow.length) {
-    const list = by.snow, H = R * 1.1;
-    ctx.globalAlpha = 0.9; ctx.fillStyle = 'rgb(255,255,255)';
+    const list = by.snow, H = R * 1.1, at = [];
     for (let j = 0; j < list.length; j += 3) {
       const t = list[j], i = list[j + 1], m = count(t, 'snow', i), u0 = unit(t.q, t.r, TILEWEATHER_SALT.seed);
       if (!m) continue;
@@ -334,10 +334,13 @@ export function paintTileWeather(ctx, st) {
         const gx = t.x + (h - 0.5) * R * 1.5, gy = t.y + (frac(h * 3.7) - 0.5) * R * 0.9 * FLATTEN;
         const x = gx - up * H * (0.1 + 0.5 * i) + Math.sin(T * 1.1 + k * 2.3 + u0 * 9) * R * 0.07, y = gy - up * H;
         if (!over(x, y)) continue;
-        const s = Math.max(2.4 * px, R * (0.055 + 0.04 * frac(h * 4.3)));
-        ctx.fillRect(x - s / 2, y - s / 2, s, s); marks++;
+        at.push(x, y, Math.max(2.4 * px, R * (0.055 + 0.04 * frac(h * 4.3))));
       }
     }
+    ctx.globalAlpha = 0.5; ctx.fillStyle = 'rgb(112,134,168)';
+    for (let j = 0; j < at.length; j += 3) { const s = at[j + 2]; ctx.fillRect(at[j] - s / 2 + s * 0.3, at[j + 1] - s / 2 + s * 0.45, s, s); }
+    ctx.globalAlpha = 0.95; ctx.fillStyle = 'rgb(255,255,255)';
+    for (let j = 0; j < at.length; j += 3) { const s = at[j + 2]; ctx.fillRect(at[j] - s / 2, at[j + 1] - s / 2, s, s); marks++; }
   }
 
   // 6. ash: pale grey flakes that sink and drift east, and a few embers the wind carries up

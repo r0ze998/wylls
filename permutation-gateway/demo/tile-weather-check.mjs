@@ -102,8 +102,10 @@ async function session(size, mode, { spectate = false } = {}) {
       const dist = t => Math.max(Math.abs(t.q - hq), Math.abs(t.r - hr), Math.abs(t.q + t.r - hq - hr));
       for (const k of kinds) for (let turn = Math.round(now); turn < now + 150 && !best[k]; turn++) {
         let b = null;
-        for (const t of tiles) { const w = W.at(t, turn); if (w && w.kind === k && w.i >= 0.8) { const d = dist(t); if (!b || d < b.d) b = { q: t.q, r: t.r, d, turn, i: w.i }; } }
-        if (b && (b.d <= 3 || turn === Math.round(now) + 149)) best[k] = b; else if (b && (!best[`_${k}`] || b.d < best[`_${k}`].d)) best[`_${k}`] = b;
+        // (a tile inside its kind's land — all six neighbours of the kind too — shows it best; else any tile of the kind)
+        const strong = new Map(); for (const t of tiles) { const w = W.at(t, turn); if (w && w.kind === k && w.i >= 0.8) strong.set(`${t.q},${t.r}`, t); }
+        for (const t of strong.values()) { const inside = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, -1], [-1, 1]].every(([dq, dr]) => strong.has(`${t.q + dq},${t.r + dr}`)), d = dist(t) + (inside ? 0 : 1000); if (!b || d < b.d) b = { q: t.q, r: t.r, d, turn, i: W.at(t, turn).i }; }
+        if (b && (b.d <= 6 || turn === Math.round(now) + 149)) best[k] = b; else if (b && (!best[`_${k}`] || b.d < best[`_${k}`].d)) best[`_${k}`] = b;
       }
       for (const k of kinds) if (!best[k] && best[`_${k}`]) best[k] = best[`_${k}`];
       return { now, spots: Object.fromEntries(kinds.filter(k => best[k]).map(k => [k, best[k]])), inSight: tiles.filter(t => W.at(t, now) !== null || (t.lv === 3 && !t.cloud)).length };
