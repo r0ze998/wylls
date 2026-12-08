@@ -25,6 +25,8 @@ import { profileForSeason } from '../../../client/src/frontier/profile.mjs';
 // Once sendRawTransaction is called, an RPC error does not prove that nothing
 // landed; the charged quota and signed signature remain for reconciliation.
 // GET /f/tx/{signature} reports the chain status.
+// fix-relay-403: with --sponsor-join on a live cluster, the public POST /f/relay answers 403 SponsorActOff outside the
+// operator's caps (refusePublicRelayOutsideCap).
 import { createHash } from 'node:crypto';
 import { PublicKey } from '@solana/web3.js';
 import { encode as base58 } from '../../../client/src/base58.mjs';
@@ -66,6 +68,20 @@ function requesterOf(tx, b) {
   } catch { ok = false; }
   if (!ok) throw new RouteError(400, 'requesterSig must be the requester\'s ed25519 signature of the transaction message', 'BadSignature');
   return String(b.requester);
+}
+
+/**
+ * fix-relay-403 (r0ze Q-I25-1V-1 (a), 2026-12-07): with --sponsor-join on a live cluster the relay's pool is funded for the
+ * operator's capped Joins, so the PUBLIC POST /f/relay pays for nothing outside those caps — 403 SponsorActOff for every
+ * player and settle shape that does not go through the operator's book (item25-1-village's sponsored first village is
+ * checked before this; item25-actions' --sponsor-acts routes the rest through the book and lifts this). Before, a funded
+ * pool paid any shape within the per-Citizen quota, outside the daily caps (reports/verify-pr554.md). Localnet, the
+ * operator listener and a gateway without --sponsor-join: as before.
+ */
+export function refusePublicRelayOutsideCap(ctx, req) {
+  const cfg = ctx.cfg ?? {};
+  if (req.surface !== 'public' || cfg.cluster === 'localnet' || cfg.sponsorJoin !== true || cfg.sponsorActs === true) return;
+  throw new RouteError(403, 'relay refused: this relay pays only for the operator\'s capped sponsored Joins on this cluster (--sponsor-join); other commands are wallet-paid', 'SponsorActOff');
 }
 
 /**
@@ -416,6 +432,7 @@ export const relayRoutes = {
     const b = await req.json();
     const { wire, tx, shape } = await parseAndClassify(ctx, b);
     if (shape.tag === JOIN_TAG || shape.wrapper === 'JoinResident') throw new RouteError(400, 'relay refused: a Join goes through POST /f/join', 'RelayRejected');
+    refusePublicRelayOutsideCap(ctx, req);
     const requester = shape.kind === 'settle' ? requesterOf(tx, b) : null;
     return { body: await withActSponsor(ctx, req, { tx, shape }, hooks => sponsor(ctx, req, { tx, wire, shape, requester, requesterCitizenAddr: b.citizen ?? null, lastValidBlockHeight: b.lastValidBlockHeight, ...hooks })) };
   },
