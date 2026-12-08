@@ -627,6 +627,290 @@ def obsidian(K, rng):
         a, d = rng.random() * math.tau, rng.uniform(0.05, 0.34)
         ball(K, "lamp", d * math.cos(a), d * math.sin(a) * 0.85 - 0.04, Z0 + 0.02, 0.03, hx("#ffb02a"), rng, sz=0.5, jit=0.2, sub=1)
 
+
+# ------------------------------------------------------------------ expansion 20:10 (owner 19:59 "タイル、上のデザイン、演出。増やしていこう")
+def rot_cube(K, role, c, size, col, rx=0.0, ry=0.0, rz=0.0):
+    mb = K.mb(role); before = set(mb.bm.faces)
+    M = Matrix.Translation(c) @ Matrix.Rotation(rz, 4, "Z") @ Matrix.Rotation(ry, 4, "Y") @ Matrix.Rotation(rx, 4, "X") @ Matrix.Diagonal((size[0], size[1], size[2], 1))
+    bmesh.ops.create_cube(mb.bm, size=1.0, matrix=M)
+    paint(mb, mb.new_faces_since(before), col)
+
+def statue(K, rng):
+    """An ancient colossus of green bronze on a stone plinth, a gilded blade raised."""
+    br, br2 = hx("#2fa890"), hx("#57d0b4")
+    cube(K, "masonry", 0, 0, Z0, 0.5, 0.42, 0.14, STONE_D); cube(K, "masonry", 0, 0, Z0 + 0.14, 0.4, 0.34, 0.1, STONE_L)
+    for sx in (-1, 1):
+        cube(K, "metal", sx * 0.08, 0, Z0 + 0.24, 0.1, 0.12, 0.34, br)
+    cube(K, "metal", 0, 0, Z0 + 0.58, 0.3, 0.16, 0.3, br2)
+    cube(K, "metal", 0, -0.01, Z0 + 0.5, 0.34, 0.18, 0.1, br)
+    ball(K, "metal", 0, 0, Z0 + 0.98, 0.1, br2, rng, jit=0.0, sub=2)
+    cyl(K, "metal", 0, 0, Z0 + 1.05, 0.11, 0.07, hx("#e0b84e"), seg=8, r2=0.02)
+    limb(K, "metal", (0.16, 0, Z0 + 0.84), (0.34, 0, Z0 + 1.06), 0.05, 0.04, br, seg=6)
+    limb(K, "metal", (0.34, 0, Z0 + 1.04), (0.38, 0, Z0 + 1.5), 0.022, 0.006, hx("#f0c84e"), seg=4)
+    limb(K, "metal", (-0.16, 0, Z0 + 0.84), (-0.28, -0.08, Z0 + 0.56), 0.05, 0.04, br, seg=6)
+    ball(K, "metal", -0.3, -0.12, Z0 + 0.52, 0.13, hx("#e0b84e"), rng, sz=0.3, jit=0.0, sub=2)
+    ivy(K, rng, [(-0.2, -0.2, Z0 + 0.1 + 0.08 * i, 0.07) for i in range(3)])
+    rubble(K, rng, 6, 0.4, 0.62); grass(K, rng, 8, 0.66)
+
+def windmill(K, rng):
+    """A windmill past its work: a white tapered tower, a red cap, four sails — two torn."""
+    cyl(K, "masonry", 0, 0.04, Z0, 0.3, 0.78, hx("#f1ead8"), seg=10, r2=0.2)
+    cyl(K, "paint", 0, 0.04, Z0 + 0.78, 0.24, 0.24, hx("#c7402e"), seg=10, r2=0.02)
+    cube(K, "paint", 0, -0.25, Z0, 0.12, 0.02, 0.2, hx("#5a3e26")); cube(K, "paint", 0.02, -0.215, Z0 + 0.45, 0.07, 0.02, 0.09, hx("#2a2622"))
+    hub = (0, -0.2, Z0 + 0.84)
+    for k, torn in enumerate((False, True, False, True)):
+        a = 0.5 + k * math.pi / 2
+        L = 0.62 if not torn else 0.4
+        tip = (hub[0] + L * math.cos(a), hub[1], hub[2] + L * math.sin(a))
+        limb(K, "wood", hub, tip, 0.018, 0.012, WOOD_D, seg=5)
+        if not torn:
+            mid = (hub[0] + 0.36 * math.cos(a) - 0.07 * math.sin(a), hub[1] - 0.01, hub[2] + 0.36 * math.sin(a) + 0.07 * math.cos(a))
+            rot_cube(K, "fabric", mid, (0.44, 0.012, 0.15), hx("#f3ead2"), ry=-a)
+        else:
+            mid = (hub[0] + 0.2 * math.cos(a) - 0.05 * math.sin(a), hub[1] - 0.01, hub[2] + 0.2 * math.sin(a) + 0.05 * math.cos(a))
+            rot_cube(K, "fabric", mid, (0.16, 0.012, 0.1), hx("#d8ccb0"), ry=-a)
+    ball(K, "metal", hub[0], hub[1], hub[2], 0.04, hx("#3b3329"), rng, jit=0.0)
+    for _ in range(5):
+        a, d = rng.random() * math.tau, rng.uniform(0.42, 0.6)
+        ball(K, "fabric", d * math.cos(a), d * math.sin(a) * 0.8, Z0 + 0.04, 0.06, hx("#e6c88a"), rng, sz=0.9)
+    grass(K, rng, 10, 0.68, col=hx("#b8a84a"))
+
+def obelisk(K, rng):
+    """A sandstone needle banded in blue, its tip gilded, on a stepped foot."""
+    cube(K, "masonry", 0, 0, Z0, 0.56, 0.5, 0.07, hx("#c9a86a")); cube(K, "masonry", 0, 0, Z0 + 0.07, 0.4, 0.36, 0.07, hx("#e2c88a"))
+    mb = K.mb("masonry"); before = set(mb.bm.faces)
+    bmesh.ops.create_cone(mb.bm, cap_ends=True, cap_tris=False, segments=4, radius1=0.17, radius2=0.09, depth=1.1, matrix=Matrix.Translation((0, 0, Z0 + 0.69)) @ Matrix.Rotation(0.785, 4, "Z"))
+    fs = mb.new_faces_since(before)
+    mb.paint(fs, lambda co: hx("#2f6fd0") if int((co.z - Z0) * 9) % 3 == 0 else hx("#ecd49a"), smooth=False)
+    cyl(K, "metal", 0, 0, Z0 + 1.24, 0.125, 0.17, hx("#f0c84e"), seg=4, r2=0.0)
+    for sx in (-1, 1):
+        cube(K, "masonry", sx * 0.4, -0.3, Z0, 0.12, 0.12, 0.22, hx("#e2c88a")); ball(K, "paint", sx * 0.4, -0.3, Z0 + 0.27, 0.07, hx("#2f6fd0"), rng, jit=0.0)
+    rubble(K, rng, 5, 0.45, 0.66, col=hx("#d8b878"))
+
+def shipwreck(K, rng):
+    """A wreck on the shoals: the ribs of a hull, a leaning mast, a torn red-striped sail (on the water plane)."""
+    z = ZW
+    limb(K, "wood", (-0.56, 0.0, z + 0.06), (0.5, 0.0, z + 0.12), 0.05, 0.04, WOOD_D, seg=6)
+    for i in range(8):
+        x = -0.48 + i * 0.13
+        h = 0.3 + 0.1 * math.sin(i * 0.5)
+        for sy in (-1, 1):
+            if sy == 1 and i in (5, 6): continue
+            limb(K, "wood", (x, 0, z + 0.06), (x, sy * 0.22, z + h), 0.022, 0.014, WOOD if i % 2 else hx("#a07850"), seg=5)
+    for (x0, x1, y, zz) in ((-0.5, 0.1, -0.2, 0.2), (-0.5, 0.34, -0.21, 0.3), (-0.36, 0.5, 0.2, 0.24)):
+        limb(K, "wood", (x0, y, z + zz), (x1, y, z + zz + 0.04), 0.02, 0.02, hx("#8a6440"), seg=4)
+    limb(K, "wood", (-0.1, 0, z + 0.08), (0.12, 0.04, z + 1.0), 0.035, 0.02, WOOD_D, seg=6)
+    limb(K, "wood", (-0.2, 0.03, z + 0.78), (0.4, 0.03, z + 0.72), 0.016, 0.016, WOOD_D, seg=5)
+    for i in range(4):
+        rot_cube(K, "fabric", (-0.08 + 0.13 * i, 0.03, z + 0.56 - 0.02 * i), (0.12, 0.012, 0.3 - 0.05 * i), hx("#c7402e") if i % 2 == 0 else hx("#f3ead2"), ry=0.1)
+    for _ in range(14):
+        a, d = rng.random() * math.tau, rng.uniform(0.3, 0.62)
+        ball(K, "flower", d * math.cos(a), d * math.sin(a) * 0.6, z + 0.006, 0.04, hx("#eef8f6"), rng, sz=0.3, jit=0.3, sub=1)
+    for (x, y) in ((0.5, -0.24), (-0.6, 0.2)):
+        C.rock(K.mb("mrock"), x, y, z + 0.03, 0.1, rng, [hx("#4a5560"), hx("#5c6872")])
+
+def icespires(K, rng):
+    """Snow country: a crown of pale ice needles on a drift."""
+    for _ in range(8):
+        a, d = rng.random() * math.tau, rng.uniform(0.0, 0.5)
+        ball(K, "snow", d * math.cos(a), d * math.sin(a) * 0.85, Z0 + 0.01, rng.uniform(0.14, 0.22), hx("#f4f8fb"), rng, sz=0.3, jit=0.2, sub=2)
+    lo, hi = hx("#6fc8f0"), hx("#f0fcff")
+    spire(K, (0, 0.04, Z0), (0.02, 0.04, Z0 + 1.3), 0.11, lo, hi)
+    for (x, y, h, lean, r) in ((-0.24, 0.02, 0.9, -0.14, 0.09), (0.24, 0.0, 0.8, 0.16, 0.085), (-0.08, -0.2, 0.56, -0.06, 0.075), (0.14, -0.22, 0.44, 0.1, 0.065), (-0.42, -0.1, 0.4, -0.26, 0.06), (0.42, -0.12, 0.34, 0.26, 0.055), (0.04, 0.26, 0.66, 0.02, 0.07)):
+        spire(K, (x, y, Z0), (x + lean * h, y, Z0 + h), r, lo, hi)
+
+def lavaarch(K, rng):
+    """Ash country: an arch of black rock over a pool of fire, fire running down it."""
+    dark = [hx("#2f2a29"), hx("#3d3532"), hx("#4c423c")]
+    cyl(K, "lamp", 0, -0.06, Z0 + 0.002, 0.34, 0.012, hx("#ff5a14"), seg=10); cyl(K, "lamp", 0, -0.06, Z0 + 0.014, 0.2, 0.006, hx("#ffd24a"), seg=8)
+    for i in range(13):
+        a = math.pi * i / 12
+        x, zz = 0.42 * math.cos(a), 0.7 * math.sin(a)
+        C.rock(K.mb("mrock"), x, 0.04, Z0 + 0.1 + zz, 0.19 - 0.05 * math.sin(a), rng, dark, flat=0.95)
+        if i in (3, 6, 9):
+            for k in range(5):
+                ball(K, "lamp", x * (1 - 0.04 * k), -0.1, Z0 + 0.1 + zz - 0.1 * k, 0.04 - 0.004 * k, hx("#ff7a1c") if k % 2 else hx("#ffb02a"), rng, sz=1.2, jit=0.2, sub=1)
+    for _ in range(8):
+        a, d = rng.random() * math.tau, rng.uniform(0.5, 0.7)
+        C.rock(K.mb("mrock"), d * math.cos(a), d * math.sin(a) * 0.85, Z0 + 0.03, rng.uniform(0.06, 0.1), rng, dark)
+
+def geode(K, rng):
+    """A great stone egg split open: grey rind, a heart of violet and rose crystal."""
+    rind = [hx("#7c7870"), hx("#8f8a80")]
+    for sx in (-1, 1):
+        mb = K.mb("rock")
+        fs = C.blob(mb, sx * 0.3, 0.02, Z0 + 0.3, 0.36, rng, sub=2, sx=0.62, sz=1.0, jit=0.12)
+        mb.paint(fs, lambda co: rind[0] if co.z < Z0 + 0.3 else rind[1], smooth=False)
+    cyl(K, "glow", 0, 0.02, Z0 + 0.004, 0.3, 0.02, hx("#b04af0"), seg=10)
+    lo, hi = hx("#a02ae0"), hx("#ffb0f0")
+    for (x, y, h, lean, r) in ((0, 0.04, 0.8, 0.0, 0.085), (-0.12, 0.0, 0.56, -0.2, 0.07), (0.12, 0.0, 0.6, 0.2, 0.07), (-0.04, -0.14, 0.4, -0.08, 0.06), (0.07, -0.16, 0.34, 0.12, 0.055), (-0.18, -0.1, 0.3, -0.4, 0.05), (0.2, -0.1, 0.28, 0.4, 0.05)):
+        spire(K, (x, y, Z0), (x + lean * h, y, Z0 + h), r, lo, hi)
+    rubble(K, rng, 7, 0.5, 0.68, col=hx("#8f8a80"))
+
+def bazaar(K, rng):
+    """A caravan market: three stalls under green, gold and cream awnings, lanterns, baskets of fruit."""
+    for (x, y, col) in ((-0.36, 0.14, "#2f8a4a"), (0.02, 0.22, "#e0a82e"), (0.4, 0.1, "#f3ead2")):
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                cyl(K, "wood", x + sx * 0.14, y + sy * 0.1, Z0, 0.012, 0.36, WOOD_D, seg=5)
+        for i in range(4):
+            rot_cube(K, "fabric", (x - 0.12 + 0.08 * i, y, Z0 + 0.4), (0.08, 0.3, 0.012), hx(col) if i % 2 == 0 else hx("#f8f2e0"), rx=-0.35)
+        cube(K, "wood", x, y, Z0, 0.26, 0.14, 0.12, WOOD)
+        for k in range(5):
+            ball(K, "paint", x - 0.09 + 0.045 * k, y - 0.03, Z0 + 0.14, 0.03, hx(("#e63a2e", "#f08a2c", "#f6cf3a", "#7ccf4a", "#a66cf0")[k]), rng, jit=0.0, sub=1)
+    cyl(K, "wood", 0.0, -0.2, Z0, 0.016, 0.9, WOOD_D, seg=6)
+    for i, col in enumerate((NEUTRAL, hx("#e0a82e"), NEUTRAL)):
+        cube(K, "fabric", 0.14, -0.2 - 0.01 * i, Z0 + 0.76 - 0.1 * i, 0.28 - 0.04 * i, 0.012, 0.1, col)
+    for (x, y) in ((-0.2, -0.26), (0.3, -0.3), (-0.5, -0.2)):
+        cyl(K, "wood", x, y, Z0, 0.06, 0.07, hx("#b8864a"), seg=8); ball(K, "lamp", x, y, Z0 + 0.1, 0.03, hx("#ffd27a"), rng, jit=0.0)
+    grass(K, rng, 6, 0.7)
+
+def totem(K, rng):
+    """A tall carved pole in painted bands — black, white, green, ochre — wings at its head."""
+    bands = ["#2a2622", "#f3ead2", "#2f8a4a", "#d98a2c", "#2a2622", "#f3ead2", "#2f8a4a"]
+    z = Z0
+    for i, c in enumerate(bands):
+        r = 0.13 - 0.006 * i
+        cyl(K, "paint", 0, 0, z, r, 0.18, hx(c), seg=8, r2=r * 0.92)
+        if i % 2 == 1:
+            for sx in (-1, 1):
+                ball(K, "paint", sx * r * 0.5, -r * 0.8, z + 0.1, 0.03, hx("#2a2622"), rng, jit=0.0, sub=1)
+            cube(K, "paint", 0, -r * 0.95, z + 0.02, 0.07, 0.03, 0.04, hx("#d98a2c"))
+        z += 0.18
+    for sx in (-1, 1):
+        rot_cube(K, "paint", (sx * 0.26, 0, z - 0.18), (0.4, 0.03, 0.14), hx("#d98a2c"), ry=sx * 0.35)
+        rot_cube(K, "paint", (sx * 0.3, -0.005, z - 0.26), (0.3, 0.03, 0.06), hx("#2f8a4a"), ry=sx * 0.35)
+    cyl(K, "paint", 0, 0, z, 0.08, 0.14, hx("#2a2622"), seg=6, r2=0.0)
+    for i in range(7):
+        a = i * math.tau / 7
+        C.rock(K.mb("rock"), 0.36 * math.cos(a), 0.32 * math.sin(a), Z0 + 0.03, 0.07, rng, C.PAL["rock"], flat=0.8)
+    grass(K, rng, 8, 0.62)
+
+def dragonbones(K, rng):
+    """The bones of something vast: a horned skull as big as a hut, a spine arching away behind it."""
+    for (bx, by, bz, br_, bs) in ((0.14, -0.22, 0.2, 0.26, 0.75), (0.38, -0.38, 0.12, 0.16, 0.6)):
+        mb = K.mb("paint")
+        paint(mb, C.blob(mb, bx, by, Z0 + bz, br_, rng, sub=2, sx=1.25, sz=bs, jit=0.1), BONE)
+    for sx in (-1, 1):
+        ball(K, "paint", 0.2 + sx * 0.1, -0.4, Z0 + 0.25, 0.05, hx("#1f1a18"), rng, jit=0.0, sub=1)
+        limb(K, "paint", (0.06 + sx * 0.16, -0.12, Z0 + 0.36), (-0.06 + sx * 0.4, 0.02, Z0 + 0.74), 0.06, 0.01, hx("#d8c9a0"), seg=6)
+    for k in range(5):
+        cyl(K, "paint", 0.3 + 0.045 * k, -0.5 + 0.0 * k, Z0, 0.014, 0.08, BONE, seg=4, r2=0.0)
+    prev = (0.0, 0.0, Z0 + 0.3)
+    for k in range(1, 10):
+        t = k / 9
+        q = (-0.6 * t, 0.36 * t, Z0 + 0.3 + 0.5 * math.sin(t * math.pi) * (1 - 0.3 * t))
+        limb(K, "paint", prev, q, 0.05 - 0.03 * t, 0.05 - 0.03 * (t + 0.1), BONE, seg=6)
+        if k % 2 == 0 and k < 8:
+            for sy in (-1, 1):
+                limb(K, "paint", q, (q[0] + sy * 0.16, q[1] + sy * 0.2, Z0), 0.022, 0.008, C.mul(BONE, 0.94), seg=5)
+        prev = q
+    grass(K, rng, 6, 0.66, col=hx("#8a9a58"))
+
+def waterfall(K, rng):
+    """A cliff of grey rock with a bright fall coming down its face into a blue pool."""
+    pal = [hx("#7c8088"), hx("#8f949c"), hx("#6a6e78")]
+    for (x, y, h, r) in ((-0.26, 0.22, 0.86, 0.26), (0.02, 0.26, 1.0, 0.28), (0.3, 0.2, 0.78, 0.25), (-0.44, 0.06, 0.46, 0.2), (0.48, 0.04, 0.4, 0.18)):
+        mb = K.mb("mrock"); before = set(mb.bm.faces)
+        bmesh.ops.create_cone(mb.bm, cap_ends=True, cap_tris=False, segments=6, radius1=r, radius2=r * 0.7, depth=h, matrix=Matrix.Translation((x, y, Z0 + h / 2)) @ Matrix.Rotation(rng.uniform(0, 1), 4, "Z"))
+        paint(mb, mb.new_faces_since(before), pal[rng.randrange(3)])
+        lump(K, "foliage", x, y, Z0 + h, r * 0.6, hx("#3f8a34"), hx("#8ac04a"), rng, sz=0.4, sub=1)
+    rot_cube(K, "glow", (0.02, -0.02, Z0 + 0.5), (0.2, 0.03, 1.0), hx("#bfeeff"), rx=0.0)
+    rot_cube(K, "glow", (0.02, -0.04, Z0 + 0.5), (0.1, 0.03, 1.0), hx("#ffffff"))
+    cyl(K, "glow", 0.02, -0.26, Z0 + 0.002, 0.32, 0.012, hx("#2fb8e8"), seg=14)
+    cyl(K, "glow", 0.02, -0.12, Z0 + 0.012, 0.14, 0.02, hx("#f0fcff"), seg=10)
+    for i in range(8):
+        a = math.pi + i * math.pi / 7
+        C.rock(K.mb("rock"), 0.02 + 0.36 * math.cos(a), -0.26 + 0.3 * math.sin(a), Z0 + 0.03, 0.07, rng, C.PAL["rock"], flat=0.8)
+
+def shroomring(K, rng):
+    """A fairy ring: nine violet mushrooms round a lit hollow."""
+    cyl(K, "glow", 0, 0, Z0 + 0.002, 0.22, 0.008, hx("#b8ffd8"), seg=12)
+    for i in range(9):
+        a = i * math.tau / 9
+        x, y = 0.44 * math.cos(a), 0.4 * math.sin(a)
+        h, r = (0.4, 0.2) if i % 3 == 0 else (0.26, 0.14)
+        limb(K, "paint", (x, y, Z0), (x, y, Z0 + h), r * 0.25, r * 0.18, hx("#f4ecd8"), seg=7)
+        mb = K.mb("paint")
+        fs = C.blob(mb, x, y, Z0 + h, r, rng, sub=2, sz=0.55, jit=0.06)
+        mb.paint(fs, lambda co, zz=Z0 + h, r=r: C.mix(hx("#6a2ac0"), hx("#c07af8"), C.smooth01((co.z - zz) / (r * 0.5))))
+        for k in range(4):
+            aa, d = rng.random() * math.tau, r * rng.uniform(0.2, 0.7)
+            ball(K, "flower", x + d * math.cos(aa), y + d * math.sin(aa), Z0 + h + r * 0.5 * math.sqrt(max(0.0, 1 - (d / r) ** 2)), r * 0.12, hx("#fff8ea"), rng, sz=0.5, jit=0.0, sub=1)
+    grass(K, rng, 8, 0.3, col=hx("#5f8a3f"))
+
+def aqueduct(K, rng):
+    """Three arches of an old aqueduct, the fourth fallen; water still lying in its channel."""
+    for i, x in enumerate((-0.54, -0.18, 0.18, 0.54)):
+        h = 0.62 if i < 3 else 0.3
+        cube(K, "masonry", x, 0.04, Z0, 0.12, 0.2, h, C.mul(STONE_L, 0.9 + 0.1 * rng.random()))
+    for i in range(2):
+        cx = -0.36 + 0.36 * i
+        for k in range(7):
+            a = math.pi * k / 6
+            rot_cube(K, "masonry", (cx + 0.14 * math.cos(a), 0.04, Z0 + 0.6 + 0.12 * math.sin(a)), (0.08, 0.2, 0.07), C.mul(STONE, 0.9 + 0.12 * rng.random()), ry=-(a - math.pi / 2))
+    cube(K, "masonry", -0.18, 0.04, Z0 + 0.76, 0.86, 0.22, 0.08, STONE_L)
+    cube(K, "glow", -0.18, 0.04, Z0 + 0.84, 0.82, 0.1, 0.012, hx("#3fc8e8"))
+    for (x, y, r) in ((0.42, -0.2, 0.4), (0.6, -0.1, 1.3), (0.34, -0.3, 2.2), (0.5, -0.32, 0.2)):
+        cube(K, "masonry", x, y, Z0, 0.13, 0.1, 0.08, C.mul(STONE_L, 0.9), rot=r)
+    ivy(K, rng, [(-0.54, -0.07, Z0 + 0.12 + 0.1 * i, 0.07) for i in range(4)] + [(0.18, -0.07, Z0 + 0.5, 0.07)])
+    grass(K, rng, 10, 0.68)
+
+def sunflowers(K, rng):
+    """Sunflowers taller than a rider, their faces to the light."""
+    for _ in range(15):
+        a, d = rng.random() * math.tau, 0.56 * math.sqrt(rng.random())
+        x, y, h = d * math.cos(a), d * math.sin(a) * 0.85, rng.uniform(0.5, 0.86)
+        limb(K, "foliage", (x, y, Z0), (x, y, Z0 + h), 0.016, 0.012, hx("#3f8a34"), seg=5)
+        for k in (0.3, 0.55):
+            ball(K, "foliage", x + 0.05, y, Z0 + h * k, 0.05, hx("#4fa03a"), rng, sz=0.35, jit=0.1, sub=1)
+        mb = K.mb("paint"); before = set(mb.bm.faces)
+        M = Matrix.Translation((x, y - 0.02, Z0 + h)) @ Matrix.Rotation(1.15, 4, "X")
+        bmesh.ops.create_cone(mb.bm, cap_ends=True, cap_tris=False, segments=10, radius1=0.11, radius2=0.11, depth=0.02, matrix=M)
+        paint(mb, mb.new_faces_since(before), hx("#f8c81c"))
+        before = set(mb.bm.faces)
+        bmesh.ops.create_cone(mb.bm, cap_ends=True, cap_tris=False, segments=8, radius1=0.05, radius2=0.05, depth=0.03, matrix=Matrix.Translation((x, y - 0.03, Z0 + h - 0.004)) @ Matrix.Rotation(1.15, 4, "X"))
+        paint(mb, mb.new_faces_since(before), hx("#5a3418"))
+    grass(K, rng, 8, 0.6)
+
+def bamboo(K, rng):
+    """A stand of bamboo: bright jointed canes, leaves at their heads."""
+    for _ in range(16):
+        a, d = rng.random() * math.tau, 0.42 * math.sqrt(rng.random())
+        x, y, h, lean = d * math.cos(a), d * math.sin(a) * 0.85, rng.uniform(0.8, 1.3), rng.uniform(-0.08, 0.08)
+        n = 6
+        for k in range(n):
+            limb(K, "paint", (x + lean * k / n, y, Z0 + h * k / n), (x + lean * (k + 1) / n, y, Z0 + h * (k + 1) / n - 0.012), 0.022, 0.02, hx("#7ccf3a") if k % 2 else hx("#a8e04a"), seg=6)
+        for k in range(4):
+            aa = rng.random() * math.tau
+            limb(K, "foliage", (x + lean, y, Z0 + h - 0.06 * k), (x + lean + 0.16 * math.cos(aa), y + 0.14 * math.sin(aa), Z0 + h - 0.06 * k - 0.06), 0.035, 0.004, hx("#3fa03a"), seg=4)
+    grass(K, rng, 8, 0.5, col=hx("#6fae3c"))
+
+def hotspring(K, rng):
+    """A hot spring: a turquoise pool in terraces of white and orange stone."""
+    for (r, zz, col) in ((0.62, 0.0, "#e8a05a"), (0.52, 0.04, "#f4e8d0"), (0.42, 0.08, "#f0b86a")):
+        cyl(K, "masonry", 0, 0, Z0 + zz, r, 0.05, hx(col), seg=14)
+    cyl(K, "glow", 0, 0, Z0 + 0.13, 0.36, 0.01, hx("#2fe0d0"), seg=14); cyl(K, "glow", 0.04, 0.02, Z0 + 0.14, 0.18, 0.006, hx("#b0fff4"), seg=10)
+    for (x, y, r) in ((-0.46, -0.3, 0.2), (0.5, -0.24, 0.16)):
+        cyl(K, "masonry", x, y, Z0, r, 0.04, hx("#f4e8d0"), seg=10); cyl(K, "glow", x, y, Z0 + 0.04, r * 0.8, 0.008, hx("#5fe8dc"), seg=10)
+    for (x, y, r, h) in ((-0.2, 0.34, 0.16, 0.4), (0.12, 0.4, 0.14, 0.3), (0.38, 0.3, 0.12, 0.22)):
+        C.rock(K.mb("mrock"), x, y, Z0 + h * 0.5, r, rng, [hx("#c9744a"), hx("#e09a62")], flat=h / r / 2)
+    for k in range(5):
+        ball(K, "snow", -0.04 + 0.03 * k, 0.04, Z0 + 0.3 + 0.14 * k, 0.07 + 0.02 * k, hx("#ffffff"), rng, sz=0.8, jit=0.3, sub=1)
+
+def pumpkins(K, rng):
+    """A patch of great orange pumpkins among their vines."""
+    for (x, y, r) in ((-0.1, 0.06, 0.26), (0.3, -0.06, 0.2), (-0.4, -0.12, 0.17), (0.08, -0.32, 0.14), (0.5, 0.2, 0.13), (-0.3, 0.3, 0.12)):
+        mb = K.mb("paint")
+        for k in range(6):
+            a = k * math.tau / 6
+            fs = C.blob(mb, x + r * 0.3 * math.cos(a), y + r * 0.3 * math.sin(a), Z0 + r * 0.6, r * 0.75, rng, sub=2, sz=0.8, jit=0.04)
+            mb.paint(fs, lambda co, zz=Z0: C.mix(hx("#d9621c"), hx("#ff9a2a"), C.smooth01((co.z - zz) / (r * 1.1))))
+        cyl(K, "foliage", x, y, Z0 + r * 1.15, 0.03, 0.08, hx("#3f8a34"), seg=5)
+    for _ in range(14):
+        a, d = rng.random() * math.tau, rng.uniform(0.2, 0.66)
+        ball(K, "foliage", d * math.cos(a), d * math.sin(a) * 0.85, Z0 + 0.02, 0.07, hx("#3f9a3a"), rng, sz=0.25, jit=0.3, sub=1)
+
 # ------------------------------------------------------------------ the list: name -> (builder, z of the shadow catcher)
 def jobs():
     T = lambda fn: (fn, Z0)
@@ -645,11 +929,14 @@ def jobs():
         "meadow_violet": T(lambda K, r: meadow(K, r, ("#a66cf0", "#ff9ac4"))),
         "lilies": (lilies, ZW), "reef": (reef, ZW),
         "camp": T(camp), "stones": T(stones), "cactus": T(cactus), "palms": T(palms), "snowpines": T(snowpines), "obsidian": T(obsidian),
+        "statue": T(statue), "windmill": T(windmill), "obelisk": T(obelisk), "shipwreck": (shipwreck, ZW), "icespires": T(icespires),
+        "lavaarch": T(lavaarch), "geode": T(geode), "bazaar": T(bazaar), "totem": T(totem), "dragonbones": T(dragonbones), "waterfall": T(waterfall),
+        "shroomring": T(shroomring), "aqueduct": T(aqueduct), "sunflowers": T(sunflowers), "bamboo": T(bamboo), "hotspring": T(hotspring), "pumpkins": T(pumpkins),
         "glowshrooms": T(lambda K, r: mushrooms(K, r, lo="#0f8a8a", hi="#5ffff0", role="glow", dot="#eafffb")),
     }
     return out
 
-SCALE = {"tree": 1.15, "tree_dead": 1.0, "tree_pine": 1.1, "meadow": 1.18, "lilies": 1.2, "reef": 1.25, "monolith": 1.25, "crystal": 1.25, "obsidian": 1.25, "cactus": 1.25, "palms": 1.02, "snowpines": 1.15, "camp": 1.2, "vent": 1.18, "stones": 1.3}
+SCALE = {"tree": 1.15, "tree_dead": 1.0, "tree_pine": 1.1, "meadow": 1.18, "lilies": 1.2, "reef": 1.25, "monolith": 1.25, "crystal": 1.25, "obsidian": 1.25, "cactus": 1.25, "palms": 1.02, "snowpines": 1.15, "camp": 1.2, "vent": 1.18, "stones": 1.3, "statue": 1.3, "windmill": 1.15, "obelisk": 1.25, "shipwreck": 1.2, "icespires": 1.1, "lavaarch": 1.2, "geode": 1.25, "bazaar": 1.15, "totem": 1.1, "dragonbones": 1.25, "waterfall": 1.1, "shroomring": 1.25, "aqueduct": 1.1, "sunflowers": 1.25, "bamboo": 1.05, "hotspring": 1.2, "pumpkins": 1.25}
 
 def main():
     RA.setup()

@@ -37,7 +37,7 @@ node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --pre-join   
   dynamic chunk, `src/pathfx-lazy.mjs`, fetched right after the first-load script (lazy-pathfx, Q-MQ66-6 (b)): the
   first-load budget in `check.mjs` (4,608 KiB) counts only the entry and its static imports + the world bundle.
   The on-tile props (tile-props: `src/tileprops-hud.mjs` → `web/frontier/map/tileprops-scatter.mjs`, decoration only)
-  ride the same chunk; their art (`art/tileprops/`, 36 sprites × 3 sizes, ≈ 0.6 MB) is fetched sprite by sprite when a
+  ride the same chunk; their art (`art/tileprops/`, 53 sprites × 3 sizes, ≈ 0.85 MB) is fetched sprite by sprite when a
   tile that carries one is first drawn. `?tileprops=off` loads none of it. `node tile-props-check.mjs` takes the
   before/after pictures and the frame rates (docs/frontier/TILE-PROPS.md).
 - `frontier/demo-world.js` — `src/boot.mjs` bundled by esbuild (the page's modules it borrows — keys, codecs, clash

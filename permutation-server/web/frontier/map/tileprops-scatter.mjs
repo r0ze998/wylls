@@ -69,6 +69,24 @@ export const TILE_PROPS = Object.freeze({
   snowpines: { box: [11, 8, 83, 72] },
   obsidian: { box: [15, 15, 83, 79] },
   glowshrooms: { box: [14, 18, 83, 72] },
+  // (expansion 20:10, owner 19:59 「タイル、上のデザイン、演出。増やしていこう」)
+  statue: { box: [18, 0, 83, 80] },
+  windmill: { box: [15, 17, 83, 76] },
+  obelisk: { box: [17, 3, 81, 77] },
+  aqueduct: { box: [10, 22, 83, 71] },
+  totem: { box: [20, 10, 80, 76] },
+  dragonbones: { box: [9, 18, 83, 80] },
+  geode: { box: [11, 23, 83, 79] },
+  waterfall: { box: [12, 5, 83, 80] },
+  hotspring: { box: [8, 15, 82, 82] },
+  bazaar: { box: [12, 28, 83, 76] },
+  shroomring: { box: [12, 16, 83, 75] },
+  sunflowers: { box: [10, 8, 83, 79] },
+  pumpkins: { box: [11, 32, 83, 81] },
+  bamboo: { box: [20, 11, 83, 71] },
+  icespires: { box: [16, 11, 83, 70] },
+  lavaarch: { box: [5, 16, 83, 80] },
+  shipwreck: { box: [6, 19, 83, 72] },
   meadow_red: { flat: true, box: [3, 26, 84, 82] },
   meadow_blue: { flat: true, box: [4, 25, 85, 83] },
   meadow_gold: { flat: true, box: [7, 25, 85, 82] },
@@ -80,27 +98,30 @@ export const TILE_PROPS = Object.freeze({
 /** Per terrain: the share of landmark candidates kept, the chance of a tree and of a meadow, and the weighted rosters. */
 export const TILE_PROP_MIX = Object.freeze({
   grassland: { landmark: 1, tree: 0.18, meadow: 0.14,
-    landmarks: { ruin_arch: 3, ruin_temple: 2, ruin_tower: 2, stones: 2, fountain: 2, camp: 2, campfire: 2, beastden: 1, monolith: 2, boulders: 2, mushrooms: 2, berries: 2, crystal_blue: 1 },
+    landmarks: { ruin_arch: 3, ruin_temple: 2, ruin_tower: 2, stones: 2, fountain: 2, camp: 2, campfire: 2, beastden: 1, monolith: 2, boulders: 2, mushrooms: 2, berries: 2, crystal_blue: 1,
+      statue: 2, windmill: 3, aqueduct: 2, totem: 1, shroomring: 2, sunflowers: 3, bazaar: 2, waterfall: 1 },
     trees: { tree_oak: 4, tree_blossom: 3, tree_maple: 2, tree_ginkgo: 2, tree_birch: 3, tree_poplar: 2 }, meadows: { meadow_red: 3, meadow_blue: 3, meadow_gold: 2, meadow_violet: 3 } },
   plains: { landmark: 1, tree: 0.12, meadow: 0.1,
-    landmarks: { ruin_temple: 3, ruin_arch: 2, ruin_tower: 2, stones: 2, monolith: 2, camp: 3, campfire: 2, crag: 3, boulders: 2, crystal_amber: 2, beastden: 1, berries: 1 },
+    landmarks: { ruin_temple: 3, ruin_arch: 2, ruin_tower: 2, stones: 2, monolith: 2, camp: 3, campfire: 2, crag: 3, boulders: 2, crystal_amber: 2, beastden: 1, berries: 1,
+      windmill: 3, obelisk: 2, pumpkins: 3, sunflowers: 3, statue: 2, aqueduct: 2, bazaar: 2, dragonbones: 1 },
     trees: { tree_dead: 2, tree_poplar: 3, tree_oak: 2, tree_pine: 2, tree_ginkgo: 1 }, meadows: { meadow_gold: 3, meadow_red: 3 } },
   hills: { landmark: 1, tree: 0.12, meadow: 0.08,
-    landmarks: { crystal_blue: 3, crystal_violet: 3, crystal_amber: 3, crag: 3, boulders: 2, vent: 2, monolith: 2, stones: 2, ruin_tower: 3, beastden: 2 },
+    landmarks: { crystal_blue: 3, crystal_violet: 3, crystal_amber: 3, crag: 3, boulders: 2, vent: 2, monolith: 2, stones: 2, ruin_tower: 3, beastden: 2,
+      geode: 3, waterfall: 4, dragonbones: 2, totem: 2, statue: 1, hotspring: 2 },
     trees: { tree_pine: 4, tree_birch: 2, tree_maple: 2, tree_dead: 1 }, meadows: { meadow_violet: 3, meadow_blue: 2 } },
   forest: { landmark: 0.45, tree: 0, meadow: 0,
-    landmarks: { mushrooms: 4, crystal_violet: 2, ruin_tower: 2, monolith: 1, beastden: 2, tree_oak: 3, tree_blossom: 1 }, trees: {}, meadows: {} },
-  water: { landmark: 0.55, tree: 0, meadow: 0, landmarks: { lilies: 5, reef: 3 }, trees: {}, meadows: {} },
+    landmarks: { mushrooms: 4, crystal_violet: 2, ruin_tower: 2, monolith: 1, beastden: 2, tree_oak: 3, tree_blossom: 1, shroomring: 3, totem: 2, bamboo: 2, statue: 1 }, trees: {}, meadows: {} },
+  water: { landmark: 0.55, tree: 0, meadow: 0, landmarks: { lilies: 5, reef: 3, shipwreck: 3 }, trees: {}, meadows: {} },
 });
 /**
  * Per biome (tile-art's look of the land; 'temperate' is the terrain's own mix above): what stands on its open land
  * (grassland, plains, hills) and in its woods instead, and the species its woods turn to.
  */
 export const TILE_PROP_BIOME = Object.freeze({
-  sand: { landmarks: { cactus: 5, palms: 3, crag: 3, ruin_temple: 2, ruin_arch: 2, camp: 2, beastden: 1, monolith: 1, crystal_amber: 2 }, trees: { cactus: 3, palms: 2, tree_dead: 1 }, meadows: { meadow_gold: 1 }, meadow: 0.04, wood: ['tree_dead', null] },
-  snow: { landmarks: { snowpines: 5, crystal_blue: 4, stones: 2, ruin_tower: 2, monolith: 2, boulders: 1, camp: 1 }, trees: { snowpines: 4, tree_pine: 1, tree_dead: 1 }, meadows: {}, meadow: 0, wood: ['tree_pine', 'tree_dead', null] },
-  ash: { landmarks: { vent: 5, obsidian: 5, crag: 2, ruin_tower: 2, beastden: 2, crystal_amber: 2 }, trees: { tree_dead: 3, obsidian: 1 }, meadows: {}, meadow: 0, wood: ['tree_dead'] },
-  mist: { landmarks: { glowshrooms: 5, crystal_violet: 4, monolith: 3, stones: 3, ruin_arch: 2, fountain: 2 }, trees: { tree_blossom: 2, tree_poplar: 1, tree_dead: 1, glowshrooms: 1 }, meadows: { meadow_violet: 1 }, meadow: 0.1, wood: ['tree_poplar', 'tree_blossom', null] },
+  sand: { landmarks: { cactus: 5, palms: 3, crag: 3, ruin_temple: 2, ruin_arch: 2, camp: 2, beastden: 1, monolith: 1, crystal_amber: 2, obelisk: 4, dragonbones: 3, bazaar: 2, statue: 2 }, trees: { cactus: 3, palms: 2, tree_dead: 1 }, meadows: { meadow_gold: 1 }, meadow: 0.04, wood: ['tree_dead', null] },
+  snow: { landmarks: { snowpines: 5, crystal_blue: 4, stones: 2, ruin_tower: 2, monolith: 2, boulders: 1, camp: 1, icespires: 5, hotspring: 3, totem: 1 }, trees: { snowpines: 4, tree_pine: 1, tree_dead: 1 }, meadows: {}, meadow: 0, wood: ['tree_pine', 'tree_dead', null] },
+  ash: { landmarks: { vent: 5, obsidian: 5, crag: 2, ruin_tower: 2, beastden: 2, crystal_amber: 2, lavaarch: 5, dragonbones: 3, hotspring: 1 }, trees: { tree_dead: 3, obsidian: 1 }, meadows: {}, meadow: 0, wood: ['tree_dead'] },
+  mist: { landmarks: { glowshrooms: 5, crystal_violet: 4, monolith: 3, stones: 3, ruin_arch: 2, fountain: 2, shroomring: 4, geode: 3, bamboo: 3, statue: 2 }, trees: { tree_blossom: 2, tree_poplar: 1, tree_dead: 1, glowshrooms: 1 }, meadows: { meadow_violet: 1 }, meadow: 0.1, wood: ['tree_poplar', 'tree_blossom', null] },
 });
 export const TILE_BIOMES = Object.freeze(['temperate', 'sand', 'snow', 'ash', 'mist']);
 /** The species a temperate wood's region may turn to (null: the wood stays firs and crowns), and how much of it turns. */
