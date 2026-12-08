@@ -220,9 +220,12 @@ export function paintTileFxGround(ctx, st) {
         ctx.globalCompositeOperation = 'source-over';
         ctx.strokeStyle = 'rgb(240,250,255)'; ctx.lineWidth = Math.max(1.2 * px, R * 0.035);
         for (const [d, o] of [[0, 0.7], [0.12, 0.4]]) {
-          if (u <= d) continue;
+          // (LPT-1: the second ring trails the first by d·R and has no size yet while the first is that small — a negative
+          //  radius makes ellipse() throw, and the engine then drops the rest of this frame's ground effects)
+          const rr = rx - d * R;
+          if (!(rr > 0)) continue;
           ctx.globalAlpha = o * (1 - u);
-          ctx.beginPath(); ctx.ellipse?.(x + sx, y, rx - d * R, (rx - d * R) * FLATTEN * 0.6, 0, 0, TAU); ctx.stroke();
+          ctx.beginPath(); ctx.ellipse?.(x + sx, y, rr, rr * FLATTEN * 0.6, 0, 0, TAU); ctx.stroke();
         }
         ctx.globalCompositeOperation = 'lighter';
         break;
