@@ -3,7 +3,8 @@
 // path in the map's 'goal' layer: the great works at their stage, the unexplored marker, libraries, the council site,
 // caravan and aid trails, peace banners, survey stakes. VISUAL ONLY: it reads the record, never the world's state.
 // A path worker adds its own layer with setPathLayer('<path>', list); pathTileChanges(before, after) tells the moments.
-import { pathMemory, pathTilesFromGoal, setPathLayer } from '../../../permutation-server/web/frontier/map/pathtiles.mjs';
+import { setPathLayer } from '../../../permutation-server/web/frontier/map/pathtiles.mjs';
+import { pathMemory, pathTilesFromGoal } from '../../../permutation-server/web/frontier/map/pathtiles-goal.mjs';
 
 /** Start following the goal record (not with ?pathtiles=off in the address). `invalidate` is the page's (fstate.mjs): the map is asked to redraw when the art changes. Returns stop. */
 export function startPathTiles({ FS = null, invalidate = null, every = 1000 } = {}) {

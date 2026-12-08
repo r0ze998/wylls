@@ -24,7 +24,7 @@ import { STANCES } from '../seal.mjs';
 import { RETREAT_CHOICES, arrivalWindow, checkMarch, troopsOf, SEND_STEPS, DEPART_STAMINA, staminaAt } from '../fmarch.mjs';
 import { UNIT_ORDER } from '../fland.mjs';
 import { bellStart, bellAt } from '../clock.mjs';
-import { composerMarch, composerArrival, composerChoices, routeLine, marchTiming, waitWords, NO_ROUTE } from '../screens/march.mjs';
+import { composerMarch, composerArrival, composerChoices, routeLine, marchTiming, waitWords, NO_ROUTE, freeArrival } from '../screens/march.mjs';
 import { swatch } from '../screens/shell.mjs';
 import { keepFor, reachLink } from '../screens/conquest.mjs';
 import { territoryEnabled } from '../territory.mjs';
@@ -39,6 +39,8 @@ import { conquestOn, crest, holdTurns } from './keephand.mjs';
 import { STANCE_PIC, RETREAT_PIC, sealPic } from './pictos.mjs';
 import { miniCardUrl, MINI_KINDS } from '../people/minis.mjs';
 import { compareKey, forecastKey } from './forecast.mjs';
+import { castleEstimate } from '../onboarding.mjs';
+import { drillTag } from './doctrinetext.mjs';
 /** The stamina cap and what a fight on arrival costs unless refunded (permutation-rules host.rs STAMINA_CAP, ENGAGE_STAMINA). */
 const STAMINA_CAP = 120, ENGAGE_STAMINA = 20;
 import { pendable } from '../flocalplay-pending.mjs';
@@ -133,7 +135,7 @@ export function renderForecast(fc) {
   return html`<div class="mc-fc"><p><strong>${fc.troops.min === fc.troops.max ? L`残る兵 ${fmtNum(fc.troops.min)}` : L`残る兵 ${fmtNum(fc.troops.min)}〜${fmtNum(fc.troops.max)}`}</strong> <span class="muted">${L`（出発時 ${fmtNum(fc.troops.start)}）`}</span></p>
     <ul class="mc-fates">${fates.map(([k, n]) => html`<li class="mc-fate-${k}">${bar(n, fc.runs)}<span>${FATE_SHORT[k]?.() ?? k}</span><span class="muted">${L`${fmtNum(n)}/${fmtNum(fc.runs)}回`}</span></li>`)}</ul>
     ${fc.worn?.bps ? html`<p>${L`道の途中で戦争中の国の物見櫓の見張りの中を歩くため、着く前に兵が ${fmtNum(fc.worn.before)} → ${fmtNum(fc.worn.after)}（${fmtNum(fc.worn.bps / 100)}%）に減ります。`}</p>` : ''}
-    <p class="muted">${L`ルールで${fmtNum(fc.runs)}回試した結果の幅です。ほかの軍勢の到着は封印中のため、数えていません。`}${fc.certain ? '' : html` ${L`このターンは野営地の見直しがあるため、守り手が変わるかもしれません。`}`}${fc.model ? html` ${L`砦・要塞の守備兵と物見櫓の減りは、いま立っているもので数えています。`}`: ''}</p></div>`;
+    <p class="muted">${fc.estimate ? html`${L`推定です。見えていない城なので、城の守備兵だけを相手にルールで${fmtNum(fc.runs)}回試しました。そこに立つほかの軍勢と、ほかの軍勢の到着は数えていません。`}` : L`ルールで${fmtNum(fc.runs)}回試した結果の幅です。ほかの軍勢の到着は封印中のため、数えていません。`}${fc.certain ? '' : html` ${L`このターンは野営地の見直しがあるため、守り手が変わるかもしれません。`}`}${fc.model ? html` ${L`砦・要塞の守備兵と物見櫓の減りは、いま立っているもので数えています。`}`: ''}</p></div>`;
 }
 
 /**
@@ -187,10 +189,13 @@ export function outlook({ w, awayLine, stam, nowB, def, odds, fc, sight }) {
   const rt = w && stam !== null ? readyAgain(stam, nowB, w.value) : null;
   const next = rt ? L`見込み（今出発し、軍勢が残り、ほかの戦いがない場合）：次はターン ${fmtNum(rt.calm)} から。到着で戦った場合は遅くともターン ${fmtNum(rt.fought)} から` : '';
   const foe = def ? (def.total ? L`守り ${fmtNum(def.total)}` : L`守り手なし`) : L`わからない`;
-  const foeNote = def ? (def.total ? odds?.text ?? '' : '') : sight < 3 ? L`見えていない土地` : '';
+  // (fix-lp70, Q-LP70-2 (a): a flag castle out of sight — its garrison, an estimate — says so beside the word)
+  const foeNote = def?.estimate ? [def.total ? odds?.text ?? '' : '', L`推定（城の守備兵）`].filter(Boolean).join(' · ')
+    : def ? (def.total ? odds?.text ?? '' : '') : sight < 3 ? L`見えていない土地` : '';
+  const fcTag = fc?.estimate ? html`<span class="state-tag state-forecast">${L`予測（推定）`}</span>` : html`<span class="state-tag state-forecast">${L`予測`}</span>`;
   // (a forecast of a march nobody opposes says only that the host arrives whole: no cell for it)
   const fcCell = !def?.total ? '' : fc?.pending ? cell(html`<span class="state-tag state-forecast">${L`予測`}</span>`, L`計算中…`, '', 'mo-fc')
-    : fc?.ok ? cell(html`<span class="state-tag state-forecast">${L`予測`}</span>`, L`残る兵 ${leftText(fc)}`, L`ルールで ${fmtNum(fc.runs)} 回試した幅`, 'mo-fc')
+    : fc?.ok ? cell(fcTag, L`残る兵 ${leftText(fc)}`, fc.estimate ? L`城の守備兵だけを相手に ${fmtNum(fc.runs)} 回試した幅` : L`ルールで ${fmtNum(fc.runs)} 回試した幅`, 'mo-fc')
     : fc?.why === 'OutOfSight' ? cell(html`<span class="state-tag state-forecast">${L`予測`}</span>`, L`出しません`, L`見えていない土地です（ほかの軍勢がいるかわかりません）`, 'mo-fc')
     : fc?.why === 'PalisadeOnRoad' ? cell(html`<span class="state-tag state-forecast">${L`予測`}</span>`, L`この道は通れません`, L`戦争中の国の柵が道にあります。封が開くときに進軍は認められません`, 'mo-fc')
     : fc?.unread ? cell(html`<span class="state-tag state-forecast">${L`予測`}</span>`, L`見込みはまだわかりません`, fc.why === 'NoRecord' ? L`行き先の州の記録をまだ読めていません` : L`規則を読めていません`, 'mo-fc')
@@ -214,19 +219,21 @@ export function outlook({ w, awayLine, stam, nowB, def, odds, fc, sight }) {
  * button, with what it is strong against, the range of troops left and the fate that came up most. The chosen
  * stance's row is pressed. Falls back to the plain pictures while the comparison is not there.
  */
-export function stanceCompare(value, cmp) {
+export function stanceCompare(value, cmp, { faction = null, estimate = false } = {}) {
   const rows = cmp?.rows;
-  if (!rows?.length || !rows.some(r => r.ok)) return stancePicks(value);
+  if (!rows?.length || !rows.some(r => r.ok)) return stancePicks(value, { faction });
   const cap = s => (BEATS[s] ? L`${STANCE_TEXT[BEATS[s]]}に強い` : L`相性なし`);
+  // (fix-lp70, Q-LP70-3 (a): the nation's drilled stance says its doctrine bonus — hud/doctrinetext.mjs drillTag)
+  const tag = i => (t => (t ? html` <span class="pick-drill">${t}</span>` : ''))(drillTag(faction, i));
   // (the whole table is a forecast: the tag stands over it, not on one column, so 「戦場に残る」 is never read as a
   // result: the design review of 2026-10-24)
   return html`<div class="mc-compare" role="radiogroup" aria-label="${L`構えを比べる（予測）`}">
-    <p class="mcc-cap"><span class="state-tag state-forecast">${L`予測`}</span><span>${L`構えごとに、ルールで試した見込み`}</span></p>
+    <p class="mcc-cap"><span class="state-tag state-forecast">${estimate ? L`予測（推定）` : L`予測`}</span><span>${estimate ? L`構えごとに、城の守備兵だけを相手に試した見込み` : L`構えごとに、ルールで試した見込み`}</span></p>
     <div class="mcc-head" aria-hidden="true"><span>${L`構え`}</span><span>${L`残る兵`}</span><span>${L`多かった結果`}</span></div>
     ${rows.map(r => {
       const s = STANCES[r.stance], f = r.ok ? topFate(r) : null;
       return html`<button type="button" class="mcc-row" role="radio" aria-checked="${r.stance === value ? 'true' : 'false'}" data-act="mc-stance" data-v="${r.stance}">
-        <span class="mcc-stance">${STANCE_PIC[s]?.() ?? ''}<span><b>${STANCE_TEXT[s]}</b><small>${cap(s)}</small></span></span>
+        <span class="mcc-stance">${STANCE_PIC[s]?.() ?? ''}<span><b>${STANCE_TEXT[s]}</b><small>${cap(s)}${tag(r.stance)}</small></span></span>
         <span class="mcc-left">${r.ok ? leftText(r) : '—'}</span>
         <span class="mcc-fate">${f ? html`${FATE_SHORT[f[0]]?.() ?? f[0]} <small>${L`${fmtNum(r.runs)}回中${fmtNum(f[1])}回`}</small>` : '—'}</span></button>`;
     })}
@@ -235,11 +242,13 @@ export function stanceCompare(value, cmp) {
 }
 
 /** The stances as pictures: `{act}` makes them buttons (the order), else radio buttons bound to `bind` (a form). */
-export function stancePicks(value, { act = 'mc-stance', bind = null } = {}) {
+export function stancePicks(value, { act = 'mc-stance', bind = null, faction = null } = {}) {
   const cap = s => (BEATS[s] ? L`${STANCE_TEXT[BEATS[s]]}に強い` : L`相性なし`);
+  // (fix-lp70, Q-LP70-3 (a): the nation's drilled stance says its doctrine bonus — hud/doctrinetext.mjs drillTag)
+  const tag = i => (t => (t ? html`<span class="pick-drill">${t}</span>` : ''))(drillTag(faction, i));
   return html`<div class="picks picks-4" role="radiogroup" aria-label="${L`構え`}">${STANCES.map((s, i) => (bind
-    ? html`<label class="pick"><input type="radio" name="stance" data-bind="${bind}" value="${i}" ${raw(i === value ? 'checked' : '')}>${STANCE_PIC[s]?.() ?? ''}<span class="pick-name">${STANCE_TEXT[s]}</span><span class="pick-note">${cap(s)}</span></label>`
-    : html`<button type="button" class="pick" role="radio" aria-checked="${i === value ? 'true' : 'false'}" data-act="${act}" data-v="${i}">${STANCE_PIC[s]?.() ?? ''}<span class="pick-name">${STANCE_TEXT[s]}</span><span class="pick-note">${cap(s)}</span></button>`))}</div>`;
+    ? html`<label class="pick"><input type="radio" name="stance" data-bind="${bind}" value="${i}" ${raw(i === value ? 'checked' : '')}>${STANCE_PIC[s]?.() ?? ''}<span class="pick-name">${STANCE_TEXT[s]}</span><span class="pick-note">${cap(s)}</span>${tag(i)}</label>`
+    : html`<button type="button" class="pick" role="radio" aria-checked="${i === value ? 'true' : 'false'}" data-act="${act}" data-v="${i}">${STANCE_PIC[s]?.() ?? ''}<span class="pick-name">${STANCE_TEXT[s]}</span><span class="pick-note">${cap(s)}</span>${tag(i)}</button>`))}</div>`;
 }
 
 /** The retreat sizes as pictures (the five presets): buttons of the order, or radio buttons bound to `bind`. */
@@ -288,12 +297,27 @@ export function render(FS) {
   // (fix-loop33, loop-play33 BREAK-6: the walletless demo shows every camp's troops on its tent, through the fog (Q-NPC-7).
   //  The card said "Unknown, out of sight" beside a tent that read 300: it says the tent's own number — demo/src/camphud.mjs `FS.campTents`; no other page has it — and that hosts are not known)
   const campSeen = c.dest && sight < 3 && FS.campTents?.get ? (t => (t && t.tile === c.dest.tile && t.troops > 0 ? t.troops : 0))(FS.campTents.get(`${c.dest.p},${c.dest.q}`)) : 0;
-  const def = c.dest && sight >= 3 ? defendersAt(FS, c.dest) : keepOnly ? { residents: [], garrison: 0, camp: 0, keep: Number(destKeep.troops ?? 0), total: Number(destKeep.troops ?? 0) } : campSeen > 0 ? { residents: [], garrison: 0, camp: campSeen, keep: 0, total: campSeen } : null;
+  // (fix-lp70, owner Q-LP70-2 (a): the walletless demo's flag castle out of sight — the goal card's path — says its
+  //  garrison, read from the castle province's record (onboarding.mjs castleEstimate), as an estimate: other hosts there
+  //  are not known. The forecast below is made from that garrison alone — app.mjs updateForecast)
+  const castleEst = c.dest && sight < 3 && !keepOnly ? castleEstimate(FS, c.dest) : null;
+  const castleSeen = castleEst && castleEst.troops !== null ? castleEst : null;
+  const def = c.dest && sight >= 3 ? defendersAt(FS, c.dest) : keepOnly ? { residents: [], garrison: 0, camp: 0, keep: Number(destKeep.troops ?? 0), total: Number(destKeep.troops ?? 0) } : campSeen > 0 ? { residents: [], garrison: 0, camp: campSeen, keep: 0, total: campSeen }
+    : castleSeen ? { residents: castleSeen.troops > 0 ? [{ faction: castleSeen.holder, troops: castleSeen.troops }] : [], garrison: 0, camp: 0, keep: 0, total: castleSeen.troops, estimate: true } : null;
   // (fix-loop22, LP22-4: once the rules' forecast is there, the word is the forecast's — how often the host stays — and
   //  not the troop ratio's: "290 defending · Even" stood beside "holds the field 8 of 8" for a march that retreated)
   const odds = c.dest && def ? (def.total ? forecastOdds(forecastNow(c)) : null) ?? oddsWord(c.host.troops, def.total) : null;
   const problems = c.dest ? checkMarch(m).filter(p => p !== 'NoDestination') : [];
   const busy = !!c.sending;
+  // (fix-lp70, owner Q-LP70-1 (a); loop-play70 BREAK-1: a second host sealed for a province and turn where another march
+  //  of the viewer's already arrives was refused at its seal's opening in the sample world and came home with half its
+  //  troops, unsaid. The seal is refused before it is made — checkMarch ArrivalTaken — and the card offers the next free
+  //  turn, in the foot too: on a phone the low sheet shows only the foot)
+  const taken = problems.includes('ArrivalTaken') && !!w;
+  const freeTurn = taken ? freeArrival(FS, c.dest, w.value, w, c.host.id) : null;
+  const takenFoot = taken ? html`<p class="order-taken" role="status">${icon('alert')}<span>${L`ターン ${fmtNum(w.value)} には、あなたの別の軍勢がこの州に着きます。同じターンに着けるのは1軍勢です。`}</span>${freeTurn !== null
+    ? html` <button type="button" class="btn small" data-act="mc-bell-to" data-b="${freeTurn}">${icon('bell')}${L`ターン ${fmtNum(freeTurn)} に着く`}</button>`
+    : html` <span>${L`選べる到着のターンは、どれもふさがっています。`}</span>`}</p>` : '';
   const timing = marchTiming(FS, m.arriveBell);
   // when the result is known, in turns like the dial and the arrival, and the wait in the arrival line's own clock:
   // 「結果はターン 46 ごろ（約 40 分後）」. It said 「結果の目安まで 40:26（ゲーム内）」: a second kind of time on the card,
@@ -352,7 +376,7 @@ export function render(FS) {
   }
   const custom = m.retreat.choice === 'custom';
   // the prototype rule "banners" (only in a sample world that serves it): what arriving there would let this host do, said before the seal
-  const protoLine = FS.proto && w && c.route && protoFights(c.host) && !c.home ? protoMarchLine(FS, { arrive: w.value, dest: c.dest, forecast: forecastNow(c), crowd: protoOwnArrivalAt(FS, c.dest, w.value, c.host.id), shift: c.protoShift && c.protoShift.to === w.value ? c.protoShift : null, answer: protoPreviewOf(FS, { host: String(c.host.id), p: c.dest.p, q: c.dest.q, tile: c.dest.tile }) }) : '';
+  const protoLine = FS.proto && w && c.route && protoFights(c.host) && !c.home ? protoMarchLine(FS, { arrive: w.value, dest: c.dest, forecast: forecastNow(c), crowd: !taken && protoOwnArrivalAt(FS, c.dest, w.value, c.host.id), shift: c.protoShift && c.protoShift.to === w.value ? c.protoShift : null, answer: protoPreviewOf(FS, { host: String(c.host.id), p: c.dest.p, q: c.dest.q, tile: c.dest.tile }) }) : '';
   const sides = def ? Math.max(c.host.troops, def.total, 1) : 1;
   const destName = destKeep ? (destKeep.holder === FS.citizen?.faction ? L`あなたの国の砦` : L`${factionName(destKeep.holder)}の砦`) : tileName(FS, c.dest.p, c.dest.q, c.dest.tile);
   const stanceText = STANCE_TEXT[stance];
@@ -395,13 +419,13 @@ export function render(FS) {
       <p class="muted mc-when">${c.route ? L`進軍は、ターンの始まりにそろって到着します。いちばん早くてターン ${fmtNum(w.min)} です。` : L`進軍は、ターンの始まりにそろって到着します。`}</p>` : ''}
     ${resultLine ? html`<p class="muted mc-result-time">${resultLine}</p>` : ''}
     ${label(def?.total ? L`構えを比べる` : L`構え`, termButton('stance'))}
-    ${def?.total ? stanceCompare(m.stance, compareNow(c)) : stancePicks(m.stance)}
+    ${def?.total ? stanceCompare(m.stance, compareNow(c), { faction, estimate: !!def.estimate }) : stancePicks(m.stance, { faction })}
     ${label(L`撤退`, termButton('retreat'))}
     ${retreatPicks(m.retreat.choice)}
     <p class="pick-line">${custom ? L`倍率を指定しています：${m.retreat.ratio ?? '—'}` : retreatLine(m.retreat.choice)}</p>
     ${label(L`見込み`)}
     ${def ? html`<div class="mc-odds mc-odds-${odds.id}">
-      <p class="mc-odds-head"><strong>${odds.text}</strong><span class="muted">${odds.forecast ? L`ルールで ${fmtNum(odds.runs)} 回試し、${fmtNum(odds.stays)} 回マスに残った目安です` : L`兵数を比べた目安です`}</span></p>
+      <p class="mc-odds-head"><strong>${odds.text}</strong><span class="muted">${def.estimate ? (odds.forecast ? L`推定：城の守備兵だけを相手に ${fmtNum(odds.runs)} 回試し、${fmtNum(odds.stays)} 回マスに残った目安です` : L`推定：城の守備兵と兵数を比べた目安です`) : odds.forecast ? L`ルールで ${fmtNum(odds.runs)} 回試し、${fmtNum(odds.stays)} 回マスに残った目安です` : L`兵数を比べた目安です`}</span></p>
       <dl class="versus"><div><dt>${L`あなた`}</dt><dd>${bar(c.host.troops, sides, 'bar-own')}<span>${fmtNum(c.host.troops)}</span></dd></div>
         <div><dt>${L`守り`}</dt><dd>${bar(def.total, sides, 'bar-foe')}<span>${fmtNum(def.total)}</span></dd></div></dl>
         ${def.campOut ? html`<p class="muted mc-camp-out">${L`ここの蛮族の野営地（${fmtNum(def.campOut)}）は戦いに加わりません。この州には村が ${fmtNum(CAMP_GARRISON_CAP)} 立っていて、野営地が戦うのは州の村が ${fmtNum(CAMP_GARRISON_CAP)} 未満のときだけです。`}</p>` : ''}
@@ -411,6 +435,7 @@ export function render(FS) {
         ${renderForecast(fcNow)}`)}
       ${campSeen > 0 ? html`<p class="muted mc-unseen">${L`野営地の兵は地図のテントのとおりです。ほかの軍勢がいるかどうかは、ここからはわかりません。`}</p>` : ''}
       ${keepOnly ? html`<p class="muted mc-unseen">${L`砦の守備兵は記録のとおりです。ほかの軍勢がいるかどうかは、ここからはわかりません。`}</p>` : ''}
+      ${def.estimate ? html`<p class="muted mc-unseen mc-estimate">${L`見えていない城です。守り手は城の守備兵（記録から読んだ数）だけで推定しています。ほかの軍勢がいるかどうかは、ここからはわかりません。`}</p>` : ''}
     </div>` : html`<p class="muted mc-unseen">${sight < 2 ? L`未測量の土地です。守り手は、ここからはわかりません。` : sight < 3 ? L`いまは見えていない土地です。守り手は、ここからはわかりません。` : L`行き先のようすを読み込むと、守り手が出ます。`}</p>`}
     ${fold('o-more', L`詳しい設定`, html`
       ${label(L`開封のチップ`, termButton('seal'))}
@@ -424,7 +449,7 @@ export function render(FS) {
     ${problems.includes('NotResident') && !FS.localPlay ? html`<button type="button" class="btn small" data-act="nudge" data-p="${c.origin.p}" data-q="${c.origin.q}">${L`この州の処理を進める`}</button>` : ''}
     ${waitLine}
     ${busy || c.step ? html`<ol class="send-track" aria-label="${L`送信の段階`}">${SEND_STEPS.map(s => html`<li class="${c.step === s ? 'now' : SEND_STEPS.indexOf(s) < SEND_STEPS.indexOf(c.step) ? 'done' : ''}">${STEP_TEXT[s]()}</li>`)}</ol>` : ''}</div>
-    ${localWait ? foot(html`${movedFoot}${protoLine}${sum}${localRule}`, localActs) : foot(html`${FS.notice && FS.notice.ok === false && !FS.notice.busy && FS.lastAct?.name === 'march-send' ? html`<p class="order-unsent" role="status">${icon('alert')}<span>${L`まだ送られていません。もう一度、封をして出発してください。`}</span></p>` : ''}${movedFoot}${protoLine}${sum}${!busy && !c.step && !problems.length && c.route && w ? html`<p class="order-irrev">${icon('lock')}<span>${L`送ったら取り消せません。行き先と構えはターン ${fmtNum(w.value)} が終わるまで封印されます。`}</span></p>` : ''}`, html`<button type="button" class="btn primary seal-btn" data-act="march-send" ${raw(problems.length || busy || !c.route ? 'disabled' : '')}>${icon('seal')}${L`封をして出発する`}</button>
+    ${localWait ? foot(html`${takenFoot}${movedFoot}${protoLine}${sum}${localRule}`, localActs) : foot(html`${FS.notice && FS.notice.ok === false && !FS.notice.busy && FS.lastAct?.name === 'march-send' ? html`<p class="order-unsent" role="status">${icon('alert')}<span>${L`まだ送られていません。もう一度、封をして出発してください。`}</span></p>` : ''}${takenFoot}${movedFoot}${protoLine}${sum}${!busy && !c.step && !problems.length && c.route && w ? html`<p class="order-irrev">${icon('lock')}<span>${L`送ったら取り消せません。行き先と構えはターン ${fmtNum(w.value)} が終わるまで封印されます。`}</span></p>` : ''}`, html`<button type="button" class="btn primary seal-btn" data-act="march-send" ${raw(problems.length || busy || !c.route ? 'disabled' : '')}>${icon('seal')}${L`封をして出発する`}</button>
       <button type="button" class="btn quiet" data-act="compose-close">${L`やめる`}</button>`)}
   </section>`;
 }

@@ -30,7 +30,7 @@ export function coverWords(lang) {
 
 /** The cover's HTML and style for build.mjs (static: written into the game page right after <body>). */
 export function coverHtml() {
-  const style = `<style id="${COVER_ID}-css">#${COVER_ID}{position:fixed;inset:0;z-index:2147483000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#10221f;color:#e8dfc8;font:16px system-ui,sans-serif;pointer-events:auto;animation:${COVER_ID}-off 0s ${COVER_MAX_MS + 1000}ms forwards}@keyframes ${COVER_ID}-off{to{visibility:hidden;pointer-events:none}}#${COVER_ID} img{width:56px;height:56px;opacity:.9}#${COVER_ID}[hidden]{display:none}#${COVER_ID}:focus{outline:none}</style>`;
+  const style = `<style id="${COVER_ID}-css">#${COVER_ID}{position:fixed;inset:0;z-index:2147483000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#10221f;color:#e8dfc8;font:var(--t3,17px) var(--ui,system-ui,sans-serif);pointer-events:auto;animation:${COVER_ID}-off 0s ${COVER_MAX_MS + 1000}ms forwards}@keyframes ${COVER_ID}-off{to{visibility:hidden;pointer-events:none}}#${COVER_ID} img{width:56px;height:56px;opacity:.9}#${COVER_ID}[hidden]{display:none}#${COVER_ID}:focus{outline:none}</style>`;
   // (the CSS animation hides the cover by itself COVER_MAX_MS + 1 s after the first paint even if no script of the page runs:
   //  a page that fails to start shows its own state, never a cover for ever)
   // (the page under the cover is NOT hidden — it lays itself out and frames its camera as it would in view: hud/insets.mjs
