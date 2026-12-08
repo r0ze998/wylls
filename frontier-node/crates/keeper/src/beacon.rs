@@ -80,7 +80,10 @@ const PROBE_PER_TICK: usize = 2_048;
 pub const BACKFILL_AHEAD: u32 = 48;
 /// keeper-skip-fix: regions the backfill reads per tick (each one
 /// `getMultipleAccounts` of ≤ 48 anchors and their ≤ 2 archives).
-pub const BACKFILL_REGIONS_PER_TICK: usize = 4;
+/// keeper-stall2: every region (was 4: the first hole round took 4
+/// passes, and a backfill write's mask is checked only against regions
+/// read in the same tick).
+pub const BACKFILL_REGIONS_PER_TICK: usize = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CacheInfo {
@@ -112,6 +115,29 @@ pub fn anchor_key(b: u32, r: u8) -> String {
 }
 pub fn multi_key(b: u32, chunk: usize) -> String {
     format!("anchor-multi:{b}:{chunk}")
+}
+/// keeper-stall2: a backfill PostAnchorMulti names its region mask (hex),
+/// so a write planned for other regions cannot hold back the regions a
+/// later read finds missing (World 3, 12-08: `anchor-multi:55:1` was
+/// re-sent 12 times as a no-op while region 8's anchor of bell 55, which
+/// it did not name, stayed missing).
+pub fn backfill_key(b: u32, chunk: usize, mask: u16) -> String {
+    format!("anchor-multi:{b}:{chunk}:m{mask:x}")
+}
+/// A pending PostAnchorMulti key and its mask (`None`: a [`multi_key`]).
+type PendingMulti = (String, Option<u16>);
+/// The `(bell, chunk, mask)` of a [`backfill_key`]; a [`multi_key`] gives
+/// mask `None` (the regions it names are not in its key).
+fn parse_multi_key(k: &str) -> Option<(u32, usize, Option<u16>)> {
+    let rest = k.strip_prefix("anchor-multi:")?;
+    let mut it = rest.split(':');
+    let b = it.next()?.parse().ok()?;
+    let c = it.next()?.parse().ok()?;
+    let m = match it.next() {
+        None => None,
+        Some(m) => Some(u16::from_str_radix(m.strip_prefix('m')?, 16).ok()?),
+    };
+    it.next().is_none().then_some((b, c, m))
 }
 /// One key per nonce, so the journal names the cache address each
 /// version targeted (a restart finds its caches without probing).
@@ -162,6 +188,8 @@ pub struct BeaconDuty {
     /// Backfill counters (status `duties.anchor_backfill`).
     pub backfill_read: u64,
     pub backfill_planned: u64,
+    /// keeper-stall2: pending backfill writes dropped for a stale mask.
+    pub backfill_dropped: u64,
 }
 
 impl BeaconDuty {
@@ -186,6 +214,7 @@ impl BeaconDuty {
             wanted: BTreeMap::new(),
             backfill_read: 0,
             backfill_planned: 0,
+            backfill_dropped: 0,
         }
     }
 
@@ -429,6 +458,9 @@ impl BeaconDuty {
         picks.sort();
         picks.truncate(BACKFILL_REGIONS_PER_TICK);
         let mut missing: BTreeMap<u32, Vec<u8>> = BTreeMap::new();
+        // keeper-stall2: the regions read at each bell (a pending backfill
+        // write is judged against these only).
+        let mut read: BTreeMap<u32, Vec<u8>> = BTreeMap::new();
         for &(from, r) in &picks {
             let to = from.saturating_add(BACKFILL_AHEAD).min(window_start);
             let bells: Vec<u32> = (from..to).collect();
@@ -457,6 +489,7 @@ impl BeaconDuty {
                 .collect();
             let mut any = false;
             for (&b, acct) in bells.iter().zip(an_got) {
+                read.entry(b).or_default().push(r);
                 if anchor_info(t, b, r, acct.clone()).is_some() {
                     continue;
                 }
@@ -474,7 +507,51 @@ impl BeaconDuty {
             }
         }
         let chunks = self.chunks();
-        for (b, regs) in missing {
+        let bits = |c: &[u8], f: &dyn Fn(u8) -> bool| {
+            c.iter()
+                .copied()
+                .filter(|&r| f(r))
+                .fold(0u16, |m, r| m | (1 << r))
+        };
+        // keeper-stall2: pending backfill writes of the bells read. One that
+        // does not name every region now missing in its chunk, or names
+        // only regions now present, is dropped (its versions are still
+        // polled); the regions it named but this tick did not read stay in
+        // its replacement.
+        let mut pend: BTreeMap<(u32, usize), Vec<PendingMulti>> = BTreeMap::new();
+        for k in engine.pending_keys() {
+            if let Some((b, c, m)) = parse_multi_key(&k) {
+                if b < window_start && read.contains_key(&b) {
+                    pend.entry((b, c)).or_default().push((k, m));
+                }
+            }
+        }
+        let mut plan: BTreeMap<u32, Vec<(usize, u16)>> = BTreeMap::new();
+        for (&b, rr) in &read {
+            let regs = missing.get(&b).cloned().unwrap_or_default();
+            for (i, c) in chunks.iter().enumerate() {
+                let read_m = bits(c, &|r| rr.contains(&r));
+                let miss_m = bits(c, &|r| regs.contains(&r));
+                let mut carry = 0u16;
+                let mut covered = false;
+                for (k, m) in pend.remove(&(b, i)).unwrap_or_default() {
+                    let keep = m
+                        .is_some_and(|m| miss_m & !m == 0 && (m & miss_m != 0 || m & !read_m != 0));
+                    if keep {
+                        covered = true;
+                    } else {
+                        carry |= m.unwrap_or(0) & !read_m;
+                        engine.cancel(&k, CancelReason::ChainStateObserved);
+                        self.backfill_dropped += 1;
+                    }
+                }
+                let mask = miss_m | carry;
+                if !covered && mask != 0 {
+                    plan.entry(b).or_default().push((i, mask));
+                }
+            }
+        }
+        for (b, writes) in plan {
             let round = t.clock.tlock_round(b);
             if t.clock.drand.round_time(round) > t.now {
                 break;
@@ -483,18 +560,11 @@ impl BeaconDuty {
                 break;
             };
             let arg = Arc::new(arg);
-            for (i, c) in chunks.iter().enumerate() {
-                let mask = c
-                    .iter()
-                    .filter(|r| regs.contains(r))
-                    .fold(0u16, |m, &r| m | (1 << r));
-                if mask == 0 {
-                    continue;
-                }
+            for (i, mask) in writes {
                 let (a, arg2, ben) = (t.addrs.clone(), arg.clone(), t.cfg.beneficiary);
                 if engine.ensure(
                     WriteSpec {
-                        key: multi_key(b, i),
+                        key: backfill_key(b, i, mask),
                         kind: "anchor-multi",
                         tag: tag::POST_ANCHOR_MULTI,
                         class: Class::D,
@@ -1023,8 +1093,14 @@ mod tests {
             .await
             .unwrap();
         let start = b_now - SCAN_BELLS;
+        // keeper-stall2: a backfill key names its mask (`…:m<hex>`).
+        let key_of = |engine: &Engine, b: u32, chunk: usize| -> Option<String> {
+            engine.pending_keys().into_iter().find(|k| {
+                parse_multi_key(k).is_some_and(|(kb, kc, m)| kb == b && kc == chunk && m.is_some())
+            })
+        };
         let regions_of = |b: u32, chunk: usize| -> Option<Vec<u8>> {
-            let (_, tg, ixs) = engine.preview(&multi_key(b, chunk), Address::default())?;
+            let (_, tg, ixs) = engine.preview(&key_of(&engine, b, chunk)?, Address::default())?;
             assert_eq!(tg, tag::POST_ANCHOR_MULTI);
             Some(
                 (0..16u8)
@@ -1085,7 +1161,72 @@ mod tests {
             "bells 53..98 (50, 52 posted, 51 archived): {behind:?}"
         );
 
-        // The holes land: the next read finds none and regions 3, 4 are done.
+        assert_eq!(
+            key_of(&engine, 53, 0).as_deref(),
+            Some("anchor-multi:53:0:m18")
+        );
+
+        // keeper-stall2: bell 53's write is still pending (its status not
+        // read) when its regions 3 and 4 are posted and region 2 turns out to
+        // need bell 53 too. Before, the pending `anchor-multi:53:0` (regions
+        // 3, 4) held region 2 back for as long as its status went unread;
+        // now it is dropped and a write naming region 2 is planned.
+        anchor(53, 3);
+        anchor(53, 4);
+        for b in 54..110 {
+            anchor(b, 2);
+        }
+        duty.want(53, 2);
+        let t1 = Tick { slot: 5_050, ..t };
+        duty.plan(&t1, &port, &drand, &mut rounds, &mut engine, None)
+            .await
+            .unwrap();
+        assert!(
+            !engine.is_pending("anchor-multi:53:0:m18"),
+            "stale mask dropped"
+        );
+        assert_eq!(
+            key_of(&engine, 53, 0).as_deref(),
+            Some("anchor-multi:53:0:m4")
+        );
+        assert_eq!(regions_of_now(&engine, 53, 0), Some(vec![2]));
+        assert!(
+            engine.is_pending("anchor-multi:54:0:m8"),
+            "still needed: kept"
+        );
+        assert_eq!(duty.backfill_dropped, 1);
+        // An old-format key (before the mask was in the key) of a backfill
+        // bell is dropped the same way once its bell is read.
+        engine.ensure(
+            WriteSpec {
+                key: multi_key(60, 0),
+                kind: "anchor-multi",
+                tag: tag::POST_ANCHOR_MULTI,
+                class: Class::D,
+                bell: Some(60),
+                region: None,
+                build: Arc::new(|_: &BuildCtx| vec![]),
+                deadline_slot: None,
+                not_before_slot: 0,
+                fixed_payer: None,
+            },
+            5_060,
+        );
+        duty.plan(
+            &Tick { slot: 5_070, ..t },
+            &port,
+            &drand,
+            &mut rounds,
+            &mut engine,
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(!engine.is_pending(&multi_key(60, 0)));
+        assert!(engine.is_pending("anchor-multi:60:0:m8"));
+
+        // The holes land: the next read finds none and regions 2, 3, 4 are done.
+        anchor(53, 2);
         anchor(53, 4);
         for b in 53..98 {
             anchor(b, 3);
@@ -1096,7 +1237,48 @@ mod tests {
             .unwrap();
         assert!(!duty.wanted.contains_key(&3));
         assert!(!duty.wanted.contains_key(&4));
+        assert!(!duty.wanted.contains_key(&2));
         assert!(duty.backfill_planned > 0 && duty.backfill_read > 0);
+        assert!(
+            !engine
+                .pending_keys()
+                .iter()
+                .any(|k| parse_multi_key(k).is_some_and(|(b, _, _)| b < start)),
+            "every backfill write of a now-complete bell is dropped: {:?}",
+            engine.pending_keys()
+        );
+    }
+
+    /// The regions a pending PostAnchorMulti names (tests).
+    fn regions_of_now(engine: &Engine, b: u32, chunk: usize) -> Option<Vec<u8>> {
+        let key = engine.pending_keys().into_iter().find(|k| {
+            parse_multi_key(k).is_some_and(|(kb, kc, m)| kb == b && kc == chunk && m.is_some())
+        })?;
+        let (_, _, ixs) = engine.preview(&key, Address::default())?;
+        let addrs = Addresses::new(Address::new_from_array([0x5F; 32]), 7);
+        Some(
+            (0..16u8)
+                .filter(|&r| {
+                    ixs[0]
+                        .accounts
+                        .iter()
+                        .any(|m| m.pubkey == addrs.anchor(b, r))
+                })
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn multi_keys_parse() {
+        assert_eq!(parse_multi_key(&multi_key(55, 1)), Some((55, 1, None)));
+        assert_eq!(
+            parse_multi_key(&backfill_key(55, 1, 0x100)),
+            Some((55, 1, Some(0x100)))
+        );
+        assert_eq!(backfill_key(53, 0, 0x18), "anchor-multi:53:0:m18");
+        assert_eq!(parse_multi_key("anchor-multi:55"), None);
+        assert_eq!(parse_multi_key("anchor-multi:55:1:x1"), None);
+        assert_eq!(parse_multi_key("anchor:55:1"), None);
     }
 
     /// keeper-skip-fix: the backfill reads at most
