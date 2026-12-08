@@ -259,6 +259,18 @@ const CLIENT_TEXT = {
   SponsorGuestRequired: () => L`この世界の無料の参加には、このページの端末の鍵の証明が必要です。`,
   SponsorGuestProof: () => L`端末の鍵の証明を確認できませんでした。何も送っていません。`,
   SponsorBookUnavailable: () => L`運営の記録が書けなかったため、参加を送りませんでした。少し待ってからもう一度押してください。`,
+  // (item25-actions: the operator-paid act fees' own refusals — join-sponsor.mjs reserveAct, devnet-play-act.mjs sponsoredSubmit)
+  SponsorActOff: () => L`今は運営が操作の手数料を立て替えていません。ウォレットで払って送れます。`,
+  SponsorActDailyCount: () => L`今日、運営が手数料を立て替える操作の枠は埋まりました。運営の日付（日本時間の0時）が変わると戻ります。ウォレットで払って送ることはできます。`,
+  SponsorActDailySol: () => L`今日、運営が手数料に使える分（参加と操作の合計）を使い切りました。運営の日付（日本時間の0時）が変わると戻ります。`,
+  SponsorActWalletLimit: () => L`あなたの今日の手数料なしの操作は上限に達しました。ウォレットで払って送ることはできます。`,
+  SponsorActIpLimit: () => L`同じネットワークからの今日の手数料なしの操作が上限に達しました。`,
+  SponsorActNotAllowed: () => L`この命令の手数料は運営が立て替えません。ウォレットで払って送ってください。`,
+  SponsorActPaysRent: () => L`この命令は新しい記録の家賃がかかるため、運営は立て替えません。ウォレットで払って送ってください。`,
+  SponsorActPayer: () => L`この取引の手数料の払い手が、運営のものではありません。ページを読み直してから、もう一度押してください。`,
+  SponsorActNotSession: () => L`この端末の鍵は、いまこの住民の操作の鍵ではありません（別の端末で設定した可能性があります）。この端末で遊ぶには、ウォレットで鍵を設定し直してください。`,
+  SponsorActSessionExpired: () => L`この端末の操作の鍵は期限が切れました。ウォレットで鍵を設定し直してください。`,
+  SponsorActBookUnavailable: () => L`運営の記録が書けなかったため、操作を送りませんでした。少し待ってからもう一度押してください。`,
   OperatorLowFunds: () => L`手数料を立て替える資金が足りません。しばらくしてから試してください。`,
   // (fix-relay-403: the public POST /f/relay with --sponsor-join on a live cluster; item25-actions answers the same code.
   //  Its own wording, so the English table never names one key twice when both are merged)

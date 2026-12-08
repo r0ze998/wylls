@@ -1,4 +1,4 @@
-# Operator-paid Join on devnet: ops runbook (item 25 slice 1, DRAFT 2026-12-07)
+# Operator-paid Join and act fees on devnet: ops runbook (item 25 slice 1 + item25-actions, DRAFT 2026-12-07)
 
 **日本語の要約（5行）**
 1. r0ze 決定 Q1 b（2026-12-07）：devnet の「参加（Join）」の手数料と家賃（Citizen の rent）を運営が立て替える。1日の上限つき。
@@ -113,3 +113,105 @@ falls back to the wallet-paid Join at its next load.
   write, metrics without addresses, config, resume).
 - `permutation-gateway/test/frontier-join-sponsor-relay.test.mjs`: POST /f/join end to end over a scripted chain.
 - `permutation-gateway/test/web-frontier-devnet-sponsored-join.test.mjs`: the page's flag, routing and texts.
+
+## 7. Operator-paid ACT fees (item25-actions, DRAFT 2026-12-07)
+
+**日本語の要約（5行）**
+1. r0ze 決定 Q-I25-3-3 (a)（2026-12-07 15:05）：ゲーム内の操作の手数料も、運営のリレーが Join と同じ日次上限の中で払う。
+2. 取引の署名者は2人：運営の payer（手数料を払う）＋ 住民の端末の session キー（操作する人）。ウォレットは署名しない。
+3. `--sponsor-acts`（`--sponsor-join` が前提）で有効。SOL の日次上限は Join と共有、操作の件数・ウォレットごと・ネットワークごとの上限は別。
+4. 運営が払うのは手数料だけ（1回 10,000 lamports）。家賃（新しい記録）がかかる命令は断り、ウォレット払いのまま。
+5. devnet で動かすこと・SOL を使うことは r0ze の別の OK が必要。このPRはコードとテストと文書だけ。ページはまだこの道を使わない（端末キーは Privy 後半）。
+
+### 7.1 What it does
+
+The devnet page's acts are wallet-paid (§1): the wallet is fee payer AND actor, the transaction's ONE signer. With
+`--sponsor-acts` the gateway also serves the **two-signer form** of the same acts:
+
+- `POST /f/devnet-play/act/context` `{schema: 'frontier-devnet-play-act-sponsored-context-v1', wallet}` →
+  `{wallet, blockhash, fee_payer, fee: '10000'}` (a pool payer from the relay pool, one `getLatestBlockhash`);
+- `POST /f/devnet-play/act/sponsored` `{schema: 'frontier-devnet-play-act-sponsored-submit-v1', wallet, name, subject,
+  fields, transaction_b64}`: signers `[pool payer, session key]`; the payer's signature slot is left empty and the
+  gateway fills it. The message is the wallet-paid act's (the game's own builder for `wallet`) with the Frontier
+  instruction's account 0 (actor) = the session key (signer, read-only) and account 1 (payer) = the pool payer, which
+  also pays the fee (`web/frontier/fsponsored-act.mjs` `sponsoredActMessage`, shared by the gateway and a page). The wallet
+  is not in the transaction at all.
+
+The info answer (`…-info-v1`) carries `actions: {sponsored, route, commands, fee}` (`sponsored: false, commands: []`
+without the flag).
+
+On a live cluster's **public** listener, `POST /f/relay` now obeys the same book: without `--sponsor-acts` it answers
+403 `SponsorActOff` (before, a funded relay pool — and Q-I25-1-1 funds it with 1.5 devnet SOL for the sponsored Join —
+would have paid any player or settle shape within the per-Citizen quota, outside the operator's caps); with it every
+`POST /f/relay` is one act in the book, **fee only** (the drain guard's allowance is 0: no rent). Localnet and the
+operator listener: as before.
+
+### 7.2 Which commands (from the program's rules)
+
+The program's player prologue (`frontier-abi/src/prologue.rs` `player_prologue`) takes `[actor s] [payer s,w] [season]
+[citizen w]`; the actor may be the Citizen's wallet or its **unexpired session key** unless the instruction passes
+`session_ok = false`, which only SetSession does (`proc/citizen.rs` `set_session_as`); the ② rights IssueGrant is
+wallet-only too (`proc/rights.rs`). The payer is any signer. Of the devnet page's acts:
+
+| Command | Fee paid by the operator? | Why |
+|---|---|---|
+| Harvest, Build, Train, Muster | yes | session key may act; the payer moves only the fee |
+| WideHarvest, WideBuild, WideTrain, WideMuster | yes, unless the simulation shows rent | the FIRST WideMuster of a province creates its roster from the payer → `SponsorActPaysRent` |
+| TerritoryClaim | yes, unless the simulation shows rent | a first claim creates the territory records from the payer → `SponsorActPaysRent` |
+| PlaceHome, FileTicket, FileOutpost, WideClaim | no: `SponsorActPaysRent` | the payer funds a Holding's rent or the ticket escrow (first village sponsoring is a separate PR, Q-I25-1-2) |
+| Join | no: `SponsorActNotAllowed` | its own route, POST /f/join (§1) |
+| SetSession | no: `SponsorActNotAllowed` | the program takes it from the wallet only |
+| Depart, ExpeditionDepart | not on this route | their own wallet-paid routes; not changed in this slice |
+
+### 7.3 Checks, in order (each refusal before the send costs nobody anything)
+
+1. `--sponsor-acts` on (403 `SponsorActOff`); the command on the list (403 `SponsorActNotAllowed` / `SponsorActPaysRent`).
+2. Exactly two signers; the fee payer is one of the relay's pool payers (400 `SponsorActPayer`); the actor is not the
+   wallet (403 `SponsorActNotSession`).
+3. The wallet-paid message rebuilt for `wallet`, turned into its two-signer form, equals the signed message byte for byte
+   (409 `LocalActMessageMismatch`); the session key's signature verifies (403 `LocalActSigner`).
+4. One read of the real accounts (as the wallet-paid act); the Citizen's own bytes name THIS session key (403
+   `SponsorActNotSession`: another device took the session, Q-I25-3-2 (a)) and it is unexpired by the gateway's clock (403
+   `SponsorActSessionExpired`; the chain checks again).
+5. The replay barrier (409 `LocalActMessageUsed`); the book holds one act (429 `SponsorActDailyCount`,
+   `SponsorActDailySol`, `SponsorActWalletLimit`, `SponsorActIpLimit`, each with `retryAt`).
+6. The pool payer signs; ONE simulation with signatures verified, the payer's balance read before and after: it may lose
+   the fee and nothing more (403 `SponsorActPaysRent`, with `moved`); a failed simulation is 422 `LocalActRejected` with
+   the program's last log lines. Both give the hold and the replay claim back.
+7. The book's commit (written before the bytes leave; 503 `SponsorActBookUnavailable` and nothing sent when it cannot be
+   written); ONE `sendTransaction`; the book settles to what moved.
+
+The page has a Japanese and an English text for each `SponsorAct*` code (`web/frontier/fi18n.mjs`,
+`web/lang/en-frontier.mjs`).
+
+### 7.4 The limits
+
+| Limit | Flag (env) | Default | Refusal |
+|---|---|---|---|
+| Turn it on (needs `--sponsor-join`) | `--sponsor-acts` (`FRONTIER_SPONSOR_ACTS=1`) | off | 403 `SponsorActOff` |
+| SOL per operator day, **shared with the Joins** | `--sponsor-join-daily-sol` (§2) | — | 429 `SponsorActDailySol` (an act) / `SponsorDailySol` (a Join) |
+| Acts per operator day | `--sponsor-acts-daily-count` (`FRONTIER_SPONSOR_ACTS_DAILY_COUNT`) | 2000 | 429 `SponsorActDailyCount` |
+| Acts per wallet (its Citizen) per day | `--sponsor-acts-per-wallet` | 200 | 429 `SponsorActWalletLimit` |
+| Acts per client network per day (public listener) | `--sponsor-acts-per-ip` | 400 | 429 `SponsorActIpLimit` |
+
+The day is the same operator day (§2). One act costs 10,000 lamports (two signatures, unit price 0): the 0.1 SOL cap of
+Q-I25-1-1 is 10,000 acts, or about 2,000 acts beside 30 Joins. The existing per-address rate limit of the route (burst 40,
+2/s) and the Citizen's on-chain action bucket stay in front. The route is a funded route: below `--min-pool-sol` it
+answers 503 `OperatorLowFunds`.
+
+**Stored**: `sponsorJoin.acts = {count, lamports, wallets: {address: n}, ips: {tag: n}}` for the current day, beside the
+Join ledger (absent until the first act; a resume checks its shape). **Metrics**: `GET /f/operator/sponsor-join` gains
+`acts: {on, limits, used, inFlight, left, sinceStart}` (counts only); `GET /gw/f/sponsor/join` gains
+`acts: {on, available}`. Without `--sponsor-acts` both answers are item25-1's exactly.
+
+### 7.5 Turning it on (needs r0ze's OK)
+
+Add `--sponsor-acts` (and, if the defaults are not wanted, `--sponsor-acts-daily-count N --sponsor-acts-per-wallet N
+--sponsor-acts-per-ip N`) to the §5 command. Nothing else changes: the same pool, the same state file. The values are
+an open question (Q-I25-A-1 in the item25-actions report).
+
+### 7.6 Tests
+
+- `permutation-gateway/test/frontier-act-sponsor.test.mjs` (14, key-free: the session key's signatures are fixed vectors
+  in `test/fixtures/act-sponsor-vectors.json`, written by `scripts/gen-act-sponsor-vectors.mjs` — public key and
+  signatures only; the pool payer's co-signature is a stand-in; the chain is a script).

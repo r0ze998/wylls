@@ -3,6 +3,8 @@ import { profileForSeason } from '../../../client/src/frontier/profile.mjs';
 //
 //   GET  /f/relay [?citizen=]  {feePayer, blockhash, lastValidBlockHeight, programId, quota: {left, resetsAt}}
 //   POST /f/relay {tx, requester?, requesterSig?, citizen?}   one player shape (not Join) or one settle shape → {ok, signature}
+//                   (item25-actions: on a live cluster's public listener only with --sponsor-acts, fee only, inside the
+//                   operator's book: withActSponsor)
 //                   (a settle is charged to `citizen` when `requester` signed the message and is, on chain,
 //                   that Citizen's wallet or unexpired session key; else to the client-address bucket)
 //   POST /f/join  {tx, invite?, guest?, guestSig?}  the wallet-signed Join → {ok, signature}
@@ -180,8 +182,9 @@ async function quotaFrame(ctx) {
  * nothing. A callback may consume a one-time permission before sending;
  * such a permission remains used if the RPC outcome is ambiguous.
  * `viaAgent`: the agent gateway's own path (see AgentKeyDirect).
+ * `feeOnly` (item25-actions): the fee payer may lose the fee and nothing more (the drain guard's allowance is 0).
  */
-export async function sponsor(ctx, req, { tx, wire, shape, requester = null, requesterCitizenAddr = null, extraSigners = [], limitKind = 'relay', lastValidBlockHeight, onSent, beforeSend, extraAllowance = 0n, viaAgent = false, turnSource = null }) {
+export async function sponsor(ctx, req, { tx, wire, shape, requester = null, requesterCitizenAddr = null, extraSigners = [], limitKind = 'relay', lastValidBlockHeight, onSent, beforeSend, extraAllowance = 0n, viaAgent = false, turnSource = null, feeOnly = false }) {
   const { pool, connection, chain, quota, relayed, limiter, blockhashes } = ctx;
   checkRelayShape(shape, { pool, addresses: ctx.addresses });
   // An operator-run agent's key acts only through the agent wallet (its policy and budget), never around it.
@@ -219,7 +222,8 @@ export async function sponsor(ctx, req, { tx, wire, shape, requester = null, req
     if (signerKey) limiter.check(`f-${limitKind}:${signerKey}`, FRONTIER_SIGNER_LIMITS[limitKind], 'relays for this key');
     frame = await quotaFrame(ctx);
     const citizen = ['FileTicket','FileOutpost'].includes(shape.name) ? await chain.citizen(shape.accounts.citizen) : null;
-    allowance = allowanceFor(shape, { season: frame.season, citizen }) + BigInt(extraAllowance);
+    // (item25-actions `feeOnly`: an act whose fee the operator's book pays may move nothing beyond the fee — no rent)
+    allowance = feeOnly ? 0n : allowanceFor(shape, { season: frame.season, citizen }) + BigInt(extraAllowance);
     key = quotaKeyOf(shape, { requesterCitizen: settleCitizen, ip: req.ip });
     quota.check(key, { day: frame.day, lamports: allowance, lamportsCap: frame.lamportsCap, genesisTs: frame.genesisTs });
     // One action per resident per bell: the chain's bell of the chain's clock (the same reads as the quota day). Claimed
@@ -383,6 +387,30 @@ export async function withJoinSponsor(ctx, req, { b, tx, shape, season }, run) {
   }
 }
 
+/**
+ * item25-actions (r0ze Q-I25-3-3 (a): the operator relay pays in-game act fees under the same daily cap): on a live
+ * cluster's PUBLIC listener every POST /f/relay goes through the operator's book like the devnet page's fee-paid act —
+ * without --sponsor-acts 403 SponsorActOff (before, a funded devnet pool would have paid any player or settle shape within
+ * the per-Citizen quota, outside the operator's caps: the pool is funded for the sponsored Join, Q-I25-1-1); with it one
+ * act is reserved (the per-wallet limit keyed by the signing key; a settle shape by its client network only), FEE ONLY
+ * (no rent), committed before the bytes leave, settled to what the simulation moved. Localnet and the operator listener:
+ * as before.
+ */
+export async function withActSponsor(ctx, req, { tx, shape }, run) {
+  if (req.surface !== 'public' || ctx.cfg.cluster === 'localnet') return run({});
+  const book = ctx.joinSponsor;
+  if (!book?.limits?.acts) {
+    throw new RouteError(403, 'relay refused: this relay does not pay act fees on this cluster (the operator has not turned on --sponsor-acts)', 'SponsorActOff');
+  }
+  if (shape.authority && !signedBy(tx, shape.authority)) throw new RouteError(400, 'the authority\'s signature is missing or invalid', 'BadSignature');
+  const fee = feeOf(shape);
+  const ticket = book.reserveAct({ wallet: shape.authority ?? 'settle', ip: req.ip ?? null, worstLamports: fee });
+  try {
+    return await run({ feeOnly: true, beforeSend: () => ticket.commit(), onSent: ({ moved }) => ticket.settle(fee + BigInt(moved)) });
+  } finally {
+    ticket.release();   // (a no-op once committed)
+  }
+}
 export const relayRoutes = {
   'GET /f/relay': async (ctx, req) => {
     const { blockhash, lastValidBlockHeight } = await ctx.blockhashes.latest();
@@ -406,7 +434,7 @@ export const relayRoutes = {
     if (shape.tag === JOIN_TAG || shape.wrapper === 'JoinResident') throw new RouteError(400, 'relay refused: a Join goes through POST /f/join', 'RelayRejected');
     refusePublicRelayOutsideCap(ctx, req);
     const requester = shape.kind === 'settle' ? requesterOf(tx, b) : null;
-    return { body: await sponsor(ctx, req, { tx, wire, shape, requester, requesterCitizenAddr: b.citizen ?? null, lastValidBlockHeight: b.lastValidBlockHeight }) };
+    return { body: await withActSponsor(ctx, req, { tx, shape }, hooks => sponsor(ctx, req, { tx, wire, shape, requester, requesterCitizenAddr: b.citizen ?? null, lastValidBlockHeight: b.lastValidBlockHeight, ...hooks })) };
   },
 
   'POST /f/join': async (ctx, req) => {
