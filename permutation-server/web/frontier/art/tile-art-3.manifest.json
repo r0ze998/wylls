@@ -1,0 +1,460 @@
+{
+ "pack": "tile-art-3",
+ "date": "2026-12-08",
+ "wired": false,
+ "note": "ART ONLY. No page code reads these files yet. Every sprite is one tile cell: 88 x 104 px at @1x, the hex's centre on the ground plane at (44, 62) — the cell of art/terrain, art/looks (PR #608) and art/tileprops (PR #609). Sizes @0.5x, @1x, @2x; WebP.",
+ "generators": {
+  "grounds": "docs/frontier/art/tiles3/_src/tiles3.py (needs tiles2.py of PR #608)",
+  "props_and_fields": "docs/frontier/art/tiles3/_src/props3.py (needs tileprops3d.py of PR #609)",
+  "export": "docs/frontier/art/tiles3/_src/export.sh",
+  "manifest": "docs/frontier/art/tiles3/_src/manifest.py",
+  "colour_check": "docs/frontier/art/tiles3/_src/cbcheck.py"
+ },
+ "mist_jade": {
+  "folder": "permutation-server/web/frontier/art/looks3-mist",
+  "bytes": 99754,
+  "sprites": [
+   "mist_grassland_1",
+   "mist_grassland_2",
+   "mist_grassland_3",
+   "mist_grassland_4",
+   "mist_grassland_5",
+   "mist_hills_1",
+   "mist_hills_2",
+   "mist_hills_3",
+   "mist_plains_1",
+   "mist_plains_2",
+   "mist_plains_3",
+   "mist_plains_4",
+   "mist_plains_5",
+   "mist_water_1",
+   "mist_water_2",
+   "mist_water_3"
+  ],
+  "use": "A drop-in for the mist sprites of art/looks: the SAME file names (mist_<grassland|plains|hills|water>_<v>). Copy over art/looks/<size>/ to adopt. Answers verify-pr608 Q-VPR608-2 (the owner has not answered it yet).",
+  "baked_palette": {
+   "grass": [
+    "#86b89e",
+    "#9cc8b0",
+    "#b2d6c2"
+   ],
+   "plains": [
+    "#98b8aa",
+    "#aac6b8",
+    "#bcd4c8"
+   ],
+   "hills": [
+    "#7fae98",
+    "#94bea8",
+    "#aaccba"
+   ],
+   "rock": [
+    "#9aaeb0",
+    "#b4c4c4",
+    "#8a9ea0"
+   ],
+   "tuft": [
+    "#2f8f80",
+    "#48aa96"
+   ],
+   "bush": [
+    "#1f7f78",
+    "#2f9488"
+   ],
+   "water": [
+    "#2f8588",
+    "#3f9896",
+    "#58aca4"
+   ],
+   "seam": "#1f8a80",
+   "crystal": [
+    "#dfeeee",
+    "#c4f0e2",
+    "#e8f6ff"
+   ]
+  },
+  "recommended_tilelook_PALETTE_mist": {
+   "comment": "map/tilelook.mjs PALETTE.mist recolours trees, mountains, rivers and sites on mist land; with these values they match the baked sprites (used, scratch only, for the real-* stills)",
+   "ground": [
+    "#6f9c88",
+    "#9cc8b0",
+    "#c2e0d0"
+   ],
+   "leaf": [
+    "#1c5a54",
+    "#2f9488",
+    "#8fe0c8"
+   ],
+   "rock": [
+    "#5a6e70",
+    "#9aaeb0",
+    "#dfe8e6"
+   ],
+   "cap": "#f2fffb",
+   "water": [
+    "#226a70",
+    "#3f9896",
+    "#8cd0c4"
+   ]
+  },
+  "recommended_props": "on mist land use tileprops3/crystal_silver and moonpool in place of tileprops/crystal_violet; meadow_violet → meadow_blue or none",
+  "colour_distance": "dE76 to the nearest of the six nations' fill / dark / land colours — normal 19.5, protanopia 15.7, deuteranopia 16.9 (PR #608's violet: 20.7 / 11.8 / 4.8; a grey-teal: 9.5 / 8.3 / 7.8, it sits on Ember's land colour #58727e). python3 cbcheck.py"
+ },
+ "coast": {
+  "folder": "permutation-server/web/frontier/art/looks3",
+  "bytes": 114066,
+  "sprites": [
+   "ash_coast_grassland_1",
+   "ash_coast_plains_1",
+   "coast_forest_1",
+   "coast_forest_2",
+   "coast_hills_1",
+   "coast_hills_2",
+   "coast_hills_3",
+   "coast_mountain_1",
+   "coast_mountain_2",
+   "coast_water_1",
+   "coast_water_2",
+   "coast_water_3",
+   "mist_coast_grassland_1",
+   "mist_coast_plains_1",
+   "sand_coast_grassland_1",
+   "sand_coast_plains_1",
+   "snow_coast_grassland_1",
+   "snow_coast_plains_1",
+   "swamp_coast_grassland_1",
+   "swamp_coast_plains_1"
+  ],
+  "use": {
+   "coast_hills_<1..3>": "temperate hills that touch water (as coast_grassland / coast_plains of PR #608)",
+   "coast_water_<1..3>": "water that touches land: shallows with sand bars and foam (3: a reef)",
+   "coast_forest_<1..2>": "the GROUND under a temperate wood that touches water (map/relief.mjs draws the trees over it; RELIEF_GROUND gives grassland — this replaces that ground)",
+   "coast_mountain_<1..2>": "the GROUND under a temperate mountain that touches water (the hills' ground otherwise)",
+   "<sand|snow|ash|mist|swamp>_coast_<grassland|plains>_1": "a biome's own beach for its grassland / plains that touch water (PR #608 gave only temperate land a beach). mist_coast_* is in the jade palette."
+  }
+ },
+ "props": {
+  "folder": "permutation-server/web/frontier/art/tileprops3",
+  "bytes": 136322,
+  "use": "As art/tileprops (PR #609): `box` is the sprite's opaque box [x0, y0, x1, y1] in @1x cell pixels for TILE_PROPS of map/tileprops-scatter.mjs; `plane` water = built on the water plane (for water tiles). All are landmarks (tall, one a tile).",
+  "sprites": {
+   "lighthouse_ruin": {
+    "box": [
+     9,
+     11,
+     83,
+     76
+    ],
+    "biome": "temperate",
+    "plane": "land",
+    "where": "coast",
+    "what": "a white lighthouse with a red band, its top broken off, the lantern fallen"
+   },
+   "tidepools": {
+    "box": [
+     8,
+     32,
+     80,
+     82
+    ],
+    "biome": "temperate|sand",
+    "plane": "land",
+    "where": "coast",
+    "what": "tide pools in dark rock: bright water, starfish, shells"
+   },
+   "seaarch": {
+    "box": [
+     2,
+     17,
+     85,
+     73
+    ],
+    "biome": "temperate",
+    "plane": "water",
+    "where": "shallows",
+    "what": "a rock arch standing in the sea, green on its back"
+   },
+   "mammoth": {
+    "box": [
+     7,
+     31,
+     83,
+     79
+    ],
+    "biome": "snow",
+    "plane": "land",
+    "where": "open",
+    "what": "a mammoth's skull with two great tusks, ribs out of a drift"
+   },
+   "icecave": {
+    "box": [
+     5,
+     14,
+     83,
+     73
+    ],
+    "biome": "snow",
+    "plane": "land",
+    "where": "open",
+    "what": "a blue ice dome with a dark mouth, icicles, a cold light inside"
+   },
+   "basalt": {
+    "box": [
+     11,
+     9,
+     80,
+     75
+    ],
+    "biome": "ash",
+    "plane": "land",
+    "where": "open",
+    "what": "six-sided black columns in steps, fire at the foot"
+   },
+   "embertree": {
+    "box": [
+     13,
+     1,
+     83,
+     74
+    ],
+    "biome": "ash",
+    "plane": "land",
+    "where": "open",
+    "what": "a burnt tree with a crown of live embers"
+   },
+   "giantlily": {
+    "box": [
+     9,
+     35,
+     79,
+     84
+    ],
+    "biome": "swamp",
+    "plane": "water",
+    "where": "any water",
+    "what": "giant lily pads and one great rose lotus"
+   },
+   "sunkenshrine": {
+    "box": [
+     9,
+     17,
+     83,
+     83
+    ],
+    "biome": "swamp",
+    "plane": "land",
+    "where": "open",
+    "what": "a small stone shrine sinking into the bog, a green light in it"
+   },
+   "mangrove": {
+    "box": [
+     14,
+     6,
+     83,
+     82
+    ],
+    "biome": "swamp",
+    "plane": "land",
+    "where": "open",
+    "what": "a tree on arched roots over dark water"
+   },
+   "millruin": {
+    "box": [
+     6,
+     16,
+     83,
+     80
+    ],
+    "biome": "temperate",
+    "plane": "land",
+    "where": "open",
+    "what": "a roofless windmill stump under ivy, its sail frame in the grass, a millstone"
+   },
+   "greatoak": {
+    "box": [
+     7,
+     0,
+     83,
+     79
+    ],
+    "biome": "temperate",
+    "plane": "land",
+    "where": "open",
+    "what": "a vast old oak with a hollow trunk"
+   },
+   "henge": {
+    "box": [
+     7,
+     12,
+     83,
+     79
+    ],
+    "biome": "temperate",
+    "plane": "land",
+    "where": "open",
+    "what": "five gates of blue stone in a ring, one fallen, an altar"
+   },
+   "dolmen": {
+    "box": [
+     5,
+     17,
+     83,
+     80
+    ],
+    "biome": "temperate",
+    "plane": "land",
+    "where": "open",
+    "what": "a capstone on three standing stones, poppies"
+   },
+   "mesa": {
+    "box": [
+     11,
+     7,
+     85,
+     78
+    ],
+    "biome": "sand",
+    "plane": "land",
+    "where": "open",
+    "what": "a banded red table rock and a lesser butte"
+   },
+   "crystal_silver": {
+    "box": [
+     15,
+     14,
+     83,
+     69
+    ],
+    "biome": "mist",
+    "plane": "land",
+    "where": "open",
+    "what": "a cluster of silver crystal spires (stands in for crystal_violet on mist land)"
+   },
+   "moonpool": {
+    "box": [
+     6,
+     3,
+     79,
+     80
+    ],
+    "biome": "mist",
+    "plane": "land",
+    "where": "open",
+    "what": "a pale glowing pool ringed with stones, three silver spires"
+   }
+  }
+ },
+ "fields": {
+  "folder": "permutation-server/web/frontier/art/fields",
+  "bytes": 99120,
+  "use": "A village's worked land (map/landuse.mjs kind 'field') in the colours of the tile's biome: field_<biome>_<1|2> (1: three strips, 2: a patchwork of four). Flat, transparent, drawn on the tile like a flat prop (cell anchor (44, 62)). Answers Q-VPR608-3 (b). `temperate` is there so every biome can use the same painter.",
+  "sprites": {
+   "field_ash_1": {
+    "box": [
+     7,
+     28,
+     83,
+     82
+    ]
+   },
+   "field_ash_2": {
+    "box": [
+     5,
+     26,
+     83,
+     83
+    ]
+   },
+   "field_mist_1": {
+    "box": [
+     7,
+     28,
+     83,
+     82
+    ]
+   },
+   "field_mist_2": {
+    "box": [
+     5,
+     26,
+     83,
+     83
+    ]
+   },
+   "field_sand_1": {
+    "box": [
+     7,
+     28,
+     83,
+     82
+    ]
+   },
+   "field_sand_2": {
+    "box": [
+     5,
+     26,
+     83,
+     83
+    ]
+   },
+   "field_snow_1": {
+    "box": [
+     7,
+     28,
+     83,
+     82
+    ]
+   },
+   "field_snow_2": {
+    "box": [
+     5,
+     26,
+     83,
+     83
+    ]
+   },
+   "field_swamp_1": {
+    "box": [
+     7,
+     28,
+     83,
+     82
+    ]
+   },
+   "field_swamp_2": {
+    "box": [
+     5,
+     26,
+     83,
+     83
+    ]
+   },
+   "field_temperate_1": {
+    "box": [
+     7,
+     28,
+     83,
+     82
+    ]
+   },
+   "field_temperate_2": {
+    "box": [
+     5,
+     26,
+     83,
+     83
+    ]
+   }
+  },
+  "what": {
+   "temperate": "gold and green crops on brown soil",
+   "ash": "ember-red, orange and grey-green crops on black soil",
+   "sand": "irrigated plots: channels of water, green and gold",
+   "snow": "stubble and winter greens under snow, stooks",
+   "swamp": "paddies: young rice in standing water",
+   "mist": "teal leaf and white bloom on pale soil"
+  }
+ },
+ "total_bytes": 449262,
+ "total_sprites": 65
+}
