@@ -130,8 +130,11 @@ export const plotLevel = x => (!x ? 0 : Array.isArray(x.copies) ? x.copies.lengt
  *   own      the player's own claimed tiles `[{p, q, tile}]` (or "p,q,tile" strings)
  * (r0ze 2026-12-05 14:04, Q-BLD-I4 (c)) The village's own tile is land too (`home`, d 0): it holds one building kind,
  * as any tile (the same kind stacks to level 3); a village's site is no bar there, its own village stands on it.
+ *   foreign  (fix-bh7, owner Q-BH7-8 (a), r0ze 2026-12-07 18:55) `(p, q, tile) → bool`: another nation's territory owns
+ *            the tile — it is not the village's land (bug-hunt-1207 R6: a Farm went up on a tile nation 2 owned). Absent:
+ *            no tile is foreign (as before).
  */
-export function plotLand(village, own = []) {
+export function plotLand(village, own = [], foreign = null) {
   const at = village && tileHex(village.p, village.q, village.tile);
   if (!at) return [];
   const out = [{ p: village.p, q: village.q, tile: village.tile, hq: at.q, hr: at.r, d: 0, land: 'home' }], seen = new Set([`${at.q},${at.r}`]);
@@ -141,6 +144,7 @@ export function plotLand(village, own = []) {
     if (seen.has(k)) continue;
     seen.add(k);
     const l = locate(hq, hr);
+    if (foreign && foreign(l.p, l.q, l.idx)) continue;
     out.push({ p: l.p, q: l.q, tile: l.idx, hq, hr, d: hexDistance(at.q, at.r, hq, hr), land: 'village' });
   }
   for (const raw of own ?? []) {
@@ -158,7 +162,7 @@ export function plotLand(village, own = []) {
 /**
  * Whether one copy of `item` may go on tile `at` (`{p, q, tile}`): `{ok: true, bonus, parts, level (the level it
  * makes), stack (a copy of the same kind stands there), terrain, resource, land, d}` or `{ok: false, code}`.
- *   ctx  `{village, own, plots, info(p, q, tile) → {terrain, resource, blocked} | null}`; `blocked`: a village's
+ *   ctx  `{village, own, plots, info(p, q, tile) → {terrain, resource, blocked} | null, foreign?}`; `blocked`: a village's
  *        site, a camp, a flag castle — no building there.
  * Codes: NotPlotItem, NotYourLand (not the village's land nor an own tile within 3), PlotUnread (the tile is not read),
  * PlotBlocked, PlotTerrain (water; a mountain for anything but a Mine), PlotTaken (another kind stands there), PlotFull (3).
@@ -166,7 +170,7 @@ export function plotLand(village, own = []) {
 export function plotJudge(item, at, ctx) {
   if (!isPlotItem(item)) return { ok: false, code: 'NotPlotItem' };
   const p = Number(at?.p), q = Number(at?.q), tile = Number(at?.tile);
-  const land = plotLand(ctx.village, ctx.own).find(x => x.p === p && x.q === q && x.tile === tile);
+  const land = plotLand(ctx.village, ctx.own, ctx.foreign).find(x => x.p === p && x.q === q && x.tile === tile);
   if (!land) return { ok: false, code: 'NotYourLand' };
   const inf = ctx.info(p, q, tile);
   if (!inf) return { ok: false, code: 'PlotUnread' };
@@ -199,7 +203,7 @@ export function plotContested(item, terrain, resource = 0) {
  */
 export function plotOptions(item, ctx) {
   if (!isPlotItem(item)) return [];
-  const land = plotLand(ctx.village, ctx.own), out = [];
+  const land = plotLand(ctx.village, ctx.own, ctx.foreign), out = [];
   for (const t of land) { const j = plotJudge(item, t, ctx); if (j.ok) out.push(j); }
   const best = plotOtherBest(item, land, ctx);
   for (const j of out) j.cost = j.stack ? 0 : plotLossCost(item, j, best);

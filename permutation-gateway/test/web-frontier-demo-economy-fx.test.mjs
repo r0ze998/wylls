@@ -172,8 +172,10 @@ test('the moment: a rival completing plays its banner once the turn\'s toll has 
 
 test('wiring: the card\'s markers and poll call the economy presentation; the old static site marker is gone (tiny hunks only)', () => {
   const s = src('../demo/src/goalhud.mjs');
-  assert.match(s, /import \{ createEconomyFx \} from '\.\/economyfx\.mjs';/);
-  assert.match(s, /const eco = createEconomyFx\(\{ doc, wake: ms => loop\.wakeIn\(ms\) \}\);/);
+  // (lazy-pathfx: economyfx.mjs comes in the path effects' chunk, pathfx-lazy.mjs; the card makes it at its first poll)
+  assert.match(src('../demo/src/pathfx-lazy.mjs'), /export \{ createEconomyFx \} from '\.\/economyfx\.mjs';/);
+  assert.match(s, /import\('\.\/pathfx-lazy\.mjs'\)/);
+  assert.match(s, /eco = pathMods\.createEconomyFx\(\{ doc, wake: ms => loop\.wakeIn\(ms\) \}\);/);
   assert.match(s, /try \{ eco\.step\(last\); \} catch/);
   assert.match(s, /!doc\.getElementById\('demo-result'\) && !eco\.holding\(\)\) \{/);
   assert.match(s, /\$\{eco\.siteHtml\(x, m\.player\)\}/);
