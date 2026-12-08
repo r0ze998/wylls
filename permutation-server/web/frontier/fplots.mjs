@@ -24,7 +24,7 @@
 //            later lifts the Mint/Library from the turn that neighbour is done (`plotAdjacencyTotals`).
 //   Q-BLD-8  the other nations place their buildings by the same rule (`bestPlot`) and earn the same bonuses.
 //   Q-BLD-9  the turn floater over each own building tile: `plotYield` is the number it shows.
-import { hexDistance, locate, tileHex } from './fgeo.mjs';
+import { DIRECTIONS, hexDistance, locate, tileHex } from './fgeo.mjs';
 
 /** Terrain in kernel order (wasm.mjs TERRAIN) and the tile resources as the demo world keeps them (0 none, then +1). */
 export const T = Object.freeze({ GRASSLAND: 0, PLAINS: 1, FOREST: 2, HILLS: 3, MOUNTAIN: 4, WATER: 5 });
@@ -41,6 +41,40 @@ export const PLOT_MAX_LEVEL = 3;
 export const PLOT_CLAIM_REACH = 3;
 /** The worked radius by tier (permutation-rules holding.rs:110, map/survey.mjs WORKED_RADIUS). */
 export const PLOT_LAND_RADIUS = Object.freeze([1, 2, 2, 3]);
+
+// ------------------------------------------------------------------ water rules (water-rules, owner Q-TW-1 (b), r0ze 2026-12-09 00:44)
+// A demo-only layer, OFF unless the world says so (liveworld option `water`; the walletless demo's boot turns it on).
+// Numbers and sources: reports/water-rules.md. With it off nothing below runs and every answer is what it was.
+//   W1 fresh water   a Farm on a tile next to a lake: +2 food an hour a copy (Civ V/VI farms by fresh water)
+//   W2 fishing       each lake tile within 2 of a village: +1 food an hour, at most +3 (lake tiles' own food, worked)
+//   W3 lake market   a Mint on a tile next to a lake: +1 gold an hour a copy (a lake tile's gold in Civ V)
+export const WATER_RULES = Object.freeze({ farm: 2, mint: 1, fish: 1, fishMax: 3, fishReach: 2 });
+export const FARM = 0;
+/** Lake tiles next to hex `{hq, hr}` (`info(p, q, tile)` → {terrain} | null, as plotJudge's ctx has it); unread tiles count as land. */
+export function lakeSides(h, info) {
+  if (!h || typeof info !== 'function') return 0;
+  let n = 0;
+  for (const [dq, dr] of DIRECTIONS) { const l = locate(h.hq + dq, h.hr + dr); if (info(l.p, l.q, l.idx)?.terrain === T.WATER) n++; }
+  return n;
+}
+/** W1/W3: the water bonus of one copy of `item` on a tile with `sides` lake tiles next to it, under rules `w` (null: off). */
+export const plotWaterBonus = (item, sides, w) => (!w || !(sides > 0) ? 0 : item === FARM ? Number(w.farm) || 0 : item === MINT ? Number(w.mint) || 0 : 0);
+/**
+ * W2: a village's fish, food an hour — every lake tile within `fishReach` of the village's tile `{p, q, tile}`, `fish` each,
+ * at most `fishMax`. `terrainAt(p, q, tile)` → terrain index or null (an unread tile is no lake). `{lakes, food}`.
+ */
+export function villageFish(village, terrainAt, w = WATER_RULES) {
+  const at = village && tileHex(village.p, village.q, village.tile);
+  if (!at || !w) return { lakes: 0, food: 0 };
+  const R = Number(w.fishReach) || 0;
+  let lakes = 0;
+  for (let dq = -R; dq <= R; dq++) for (let dr = Math.max(-R, -dq - R); dr <= Math.min(R, -dq + R); dr++) {
+    if (!dq && !dr) continue;
+    const l = locate(at.q + dq, at.r + dr);
+    if (terrainAt(l.p, l.q, l.idx) === T.WATER) lakes++;
+  }
+  return { lakes, food: Math.min(Number(w.fishMax) || 0, lakes * (Number(w.fish) || 0)) };
+}
 
 /** Whether `item` may stand on `terrain` at all (Q-BLD-5: any passable terrain; a Mine also on a mountain; never water). */
 export function plotTerrainOk(item, terrain) {
@@ -177,8 +211,11 @@ export function plotJudge(item, at, ctx) {
   const level = plotLevel(here);
   if (level >= PLOT_MAX_LEVEL) return { ok: false, code: 'PlotFull' };
   const parts = plotBonusParts(item, inf.terrain, inf.resource ?? 0, plotAdjacency(item, { p, q, tile, hq: land.hq, hr: land.hr }, ctx.plots));
+  // (water-rules W1/W3: only when the world plays the water rules — ctx.water — and the bonus is there; else no `water` key)
+  const wb = ctx.water ? plotWaterBonus(item, lakeSides(land, ctx.info), ctx.water) : 0;
+  if (wb) parts.water = wb;
   return { ok: true, p, q, tile, hq: land.hq, hr: land.hr, d: land.d, land: land.land, terrain: inf.terrain, resource: inf.resource ?? 0,
-    bonus: parts.terrain + parts.resource + parts.adjacency, parts, level: level + 1, stack: level > 0,
+    bonus: parts.terrain + parts.resource + parts.adjacency + wb, parts, level: level + 1, stack: level > 0,
     contested: level === 0 && plotContested(item, inf.terrain, inf.resource ?? 0) };
 }
 
@@ -266,7 +303,8 @@ export const plotBonusOf = (plots, item) => (plots ?? []).filter(x => x.item ===
  */
 export function plotAdd(plots, item, j, doneAt) {
   let x = plotAt(plots, j.p, j.q, j.tile);
-  const own = j.parts ? (Number(j.parts.terrain) || 0) + (Number(j.parts.resource) || 0) : Number(j.bonus) || 0;
+  // (water-rules: a lake beside the tile is ground too — `parts.water`, never changes — so it stays with the plot)
+  const own = j.parts ? (Number(j.parts.terrain) || 0) + (Number(j.parts.resource) || 0) + (Number(j.parts.water) || 0) : Number(j.bonus) || 0;
   if (!x) { x = { p: j.p, q: j.q, tile: j.tile, item, bonus: own, terrain: j.terrain, resource: j.resource, copies: [] }; plots.push(x); }
   x.copies.push(doneAt);
   return x;

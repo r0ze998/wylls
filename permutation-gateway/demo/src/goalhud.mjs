@@ -214,6 +214,9 @@ export const TEXT = {
     ecoRaidRule: 'A caravan that passes next to a rival host is taken, unless one of your hosts stands there too. Hosts on the march do not raid.',
     // (econ-escort, owner r0ze 2026-12-08 09:30 Q-EL-1/2: the player's caravans travel escorted — demoeconomy.mjs PLAYER_LEVERS)
     ecoEscortRule: n => `Caravans travel escorted: armies under ${num(n)} can't stop them`,
+    // (water-rules, owner Q-TW-1 (b), r0ze 2026-12-09 00:44: the demo's water rules — fplots.mjs WATER_RULES, liveworld `water`)
+    waterRule: w => `Lakes: each lake tile within ${num(w.fishReach)} of your village gives food +${num(w.fish)}/h (up to +${num(w.fishMax)}). A Farm beside a lake +${num(w.farm)} food, a Mint +${num(w.mint)} gold.`,
+    waterYours: (lakes, food) => (lakes > 0 ? `Your village has ${num(lakes)} lake tile${lakes === 1 ? '' : 's'} near it: food +${num(food)}/h.` : 'No lake near your village.'),
     ecoYours: pct => `Your great work: ${pct}% built`,
     mat: ['wood', 'stone', 'gold'],
     matName: ['Wood', 'Stone', 'Gold'],
@@ -532,6 +535,8 @@ export const TEXT = {
     ecoRule: (w, st, g) => `木 ${num(w)}・石 ${num(st)}・金 ${num(g)} を、隊商で国の大建造物の敷地へ運びます。最初に完成させた国の勝ちです。`,
     ecoRaidRule: '隊商がほかの国の軍勢のとなりを通ると奪われます。そこにあなたの軍勢もいれば守れます。進軍中の軍勢は襲いません。',
     ecoEscortRule: n => `隊商は護衛付き：${num(n)}未満の軍は止められない`,
+    waterRule: w => `湖：村から ${num(w.fishReach)} マス以内の湖 1 マスごとに食料 +${num(w.fish)}/時（最大 +${num(w.fishMax)}）。湖のとなりの農場は食料 +${num(w.farm)}、造幣所は金 +${num(w.mint)}。`,
+    waterYours: (lakes, food) => (lakes > 0 ? `あなたの村の近くに湖が ${num(lakes)} マス：食料 +${num(food)}/時。` : 'あなたの村の近くに湖はありません。'),
     ecoYours: pct => `あなたの国の大建造物：${pct}% 完成`,
     mat: ['木', '石', '金'],
     matName: ['木', '石', '金'],
@@ -746,7 +751,7 @@ export function cardModel(g) {
   const rivals = posted ? g.progress.filter(x => x.nation !== g.player && x.captured > 0)
     .map(x => ({ nation: x.nation, captured: x.captured, long: x.capturedLong ?? 0, left: x.reachAt !== null ? Math.max(0, x.reachAt - g.turn) : null, leader: x.nation === g.leader, confirmIn: !g.result && (x.capturedLong ?? 0) >= g.need ? confirmIn(g, x.reachAt) : null }))
     .sort((a, b) => (a.left ?? 1e9) - (b.left ?? 1e9) || b.captured - a.captured) : [];
-  return { posted, need: g.need, hold: g.rules.holdBells, captured: me?.captured ?? 0, capturedLong: me?.capturedLong ?? 0, left: me?.reachAt !== null && me?.reachAt !== undefined ? Math.max(0, me.reachAt - at) : null,
+  return { water: waterModel(g), posted, need: g.need, hold: g.rules.holdBells, captured: me?.captured ?? 0, capturedLong: me?.capturedLong ?? 0, left: me?.reachAt !== null && me?.reachAt !== undefined ? Math.max(0, me.reachAt - at) : null,
     // (fix-loop36, loop-play36 nit-5: the castles the need asks for are all held long, and the world has not judged yet —
     //  its judge runs after the turn's resolve, and the result came ~3 turns (~36 s) after the third ✓ with no word)
     confirming: !g.result && posted && (me?.capturedLong ?? 0) >= g.need,
@@ -755,6 +760,22 @@ export function cardModel(g) {
     turn: g.turn, castles, rivals, nextWave: g.nextWave !== null && g.nextWave !== undefined ? Math.max(0, g.nextWave - g.turn) : null, waveTroops: g.waveTroops, late: g.late === true && g.nextWave !== null && g.nextWave !== undefined ? (g.rules.lateEvery ?? null) : null, result: g.result, player: g.player, turnSecs: g.turnSecs, posted_: g.posted, science: scienceModel(g), economy: economyModel(g), exploration: explorationModel(g), diplomacy: diplomacyModel(g), race: raceModel(g) };
 }
 
+/**
+ * (water-rules) The water rules' line of the card, or null when the world does not play them (its record has no `water`):
+ * the rules' numbers and the player's own fish (`{lakes, food}`, null before the village). Pure.
+ */
+export function waterModel(g) {
+  const w = g?.water;
+  if (!w || !Number.isFinite(Number(w.fish))) return null;
+  return { farm: w.farm, mint: w.mint, fish: w.fish, fishMax: w.fishMax, fishReach: w.fishReach, own: w.own ?? null };
+}
+/** (water-rules) The card's water lines (HTML), or ''. */
+export function waterLines(m, t = T()) {
+  const w = m?.water;
+  if (!w) return '';
+  const own = m.posted && w.own ? `<p class="dg-muted" data-dg-water-own="${w.own.food}">${esc(t.waterYours(w.own.lakes, w.own.food))}</p>` : '';
+  return `<p class="dg-rule dg-water" data-dg-water="1">${esc(t.waterRule(w))}</p>${own}`;
+}
 /**
  * The science path's part of the card (item ㉑; null when the world has no science path): the player's techs, its village's
  * science, every tech's cost / pledged / first, and the rivals that favour science. Pure (tests read it).
@@ -2177,7 +2198,7 @@ const NO_ECO = Object.freeze({ step: () => [], holding: () => false, siteHtml: (
 export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), guards = new Map(), folded = false, now = Date.now(), sciBusy = false, sciSaid = '', ecoBusy = false, ecoSaid = '', dipBusy = false, dipSaid = '', plots = false, reopen = false } = {}) {
   let body;
   const sm = m.science, em = m.economy, xm = m.exploration, dm = m.diplomacy, any = anyRuleOf(m, t);
-  if (!m.posted) body = `<p>${esc(t.pick(m.need, m.hold))}</p>${any ? `<p class="dg-rule">${esc(any)}</p>` : ''}`;
+  if (!m.posted) body = `<p>${esc(t.pick(m.need, m.hold))}</p>${any ? `<p class="dg-rule">${esc(any)}</p>` : ''}${waterLines(m, t)}`;
   else {
     const items = castleRows(m, t, composing, alertAt, now, guards);
     // (Q-LP38-1 (a): after a result no rival "wins in N" line and no march advice — the result line stands instead;
@@ -2208,6 +2229,8 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
     if (dm) body = `${body}<section class="dg-dip" data-dg-dip="${dm.mine}"${dipAt ? ` data-dg-dip-frozen="${m.frozenAt}"` : ''}><h3 class="dg-path">${esc(t.dipTitle)}</h3><p class="dg-rule">${esc(t.dipRule(dm.need, dm.streakNeed, dm.rules.sessionEvery, dm.rules.firstSession))}</p><p class="dg-rule">${esc(t.dipFavourRule(dm.rules.favourPerVote, dm.rules.maxSpend, dm.rules))}</p>
       ${dipAt ? `<p class="dg-me" data-dg-dip-favour="${dm.favour}">${esc(t.dipYoursAt(dm.streak?.nation === m.player ? dm.streak.count : 0, dm.streakNeed, dm.favour, m.frozenAt))}</p>` : `<p class="dg-me" data-dg-dip-favour="${dm.favour}">${esc(t.dipYours(dm.favour, dm.next))}</p>`}${diplomacyRows(dm, t, { busy: dipBusy || !!m.result })}${dipSaid && !m.result ? `<p class="dg-me" role="status">${esc(dipSaid)}</p>` : ''}<p class="dg-muted">${esc(t.dipNote)}</p></section>`;
   }
+  // (water-rules: the lakes' line under every path — a village rule, not a path of its own)
+  if (m.posted) body = `${body}${waterLines(m, t)}`;
   const head = `<header>${flagSvg(m.player ?? null).replace('width="26" height="30"', 'width="16" height="19"')}<span>${esc(sm || em || xm || dm ? t.titleAny : t.title)}</span>${m.posted && m.result ? `<button type="button" class="dg-pill dg-again" data-demo-reset="now">${esc(t.result(m.result.state))}</button>` : `<span class="dg-pill">${m.posted ? esc(m.confirming ? t.pillConfirming(m.need, m.confirmIn) : t.pill(m.capturedLong, m.need)) + (sm ? ` · ${esc(t.pillSci(sm.known, sm.need))}` : '') + (em ? ` · ${esc(t.pillEco(em.pct))}` : '') + (xm ? ` · ${esc(t.pillExp(xm.mine ? xm.held : 0, xm.hold))}` : '') + (dm ? ` · ${esc(t.pillDip(dm.streak?.nation === m.player ? dm.streak.count : 0, dm.streakNeed))}` : '') : ''}</span>`}<button type="button" data-dg="fold" aria-expanded="${folded ? 'false' : 'true'}">${esc(folded ? t.unfold : t.fold)}</button></header>`;
   // (recs-lp45-46, Q-LP46-1 (a): the race line under the header, in the folded card too — a phone shows only the header)
   const race = m.posted && !m.result && m.race ? `<p class="dg-race" data-dg-race="${m.race.rival?.nation ?? ''}"${m.race.rival?.with?.length ? ` data-dg-race-with="${m.race.rival.with.join(' ')}"` : ''} data-dg-race-path="${esc(m.race.rival?.path ?? '')}">${raceHtml(m.race, t)}</p>` : '';
