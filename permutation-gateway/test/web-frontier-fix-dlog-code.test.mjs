@@ -69,6 +69,9 @@ test('LP77-3: the let-go focus asks for the card\'s own button first — never "
   const m = /setTimeout\(\(\) => \{([\s\S]*?)\}, 60\);/.exec(after);
   const first = m[1].indexOf('querySelector?.(own)'), any = m[1].indexOf('querySelector?.(`[data-act="build"][data-item="${item}"]:not([disabled])`)');
   assert.ok(first >= 0 && any > first && m[1].slice(first, any).includes('??'), 'own first, any enabled button of that building only when there is none');
+  // (the drawer was redrawn from its top: the focused button is brought into sight by its own scroll boxes, after the focus)
+  const shown = m[1].indexOf("b.scrollIntoView?.({ block: 'nearest' })");
+  assert.ok(shown > m[1].indexOf('b.focus({ preventScroll: true })'), 'the button with the focus is scrolled into sight (nearest), after focus()');
   // the two selectors against a desktop page: the wait panel's quick press first in the document, the card's button in a closed fold
   const sel = (tab, item) => `${tab && tab !== 'map' ? '#panel ' : ''}[data-act="build"][data-item="${item}"]:not([disabled]):not([data-best])`;
   const els = [

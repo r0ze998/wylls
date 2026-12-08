@@ -2370,12 +2370,14 @@ async function startBuildPick(item) {
     // (fix-lp77, LP77-3 / D-loop-play77-1: on a desktop "While you wait" comes first in the document and offers the same
     //  building as a quick press — "Build: Mine (best tile)", data-best —: the first match was THAT button, so the focus left
     //  the card and its fold stayed closed. The card's own button first — the Village card's when the pick came from a tab —,
-    //  a quick press only when nothing else is there)
+    //  a quick press only when nothing else is there. The Village card was drawn again from its top while the map had the
+    //  pick, so the button with the focus was far below the drawer's fold (y 1,893 of 900): its own scroll boxes bring it
+    //  into sight — `nearest`, as the panel's other "go to" presses; the focus itself still moves nothing)
     const own = `${back.tab && back.tab !== 'map' ? '#panel ' : ''}[data-act="build"][data-item="${item}"]:not([disabled]):not([data-best])`;
     summary(() => L`建設をやめました`);
     if (back.tab && back.tab !== 'map') { FS.tab = back.tab; invalidate('panel', 'tabs', 'rail'); }
     renderHand();
-    setTimeout(() => { const b = globalThis.document?.querySelector?.(own) ?? globalThis.document?.querySelector?.(`[data-act="build"][data-item="${item}"]:not([disabled])`); if (b) { const d = b.closest?.('details:not([open])'); if (d) d.open = true; b.focus({ preventScroll: true }); } }, 60);
+    setTimeout(() => { const b = globalThis.document?.querySelector?.(own) ?? globalThis.document?.querySelector?.(`[data-act="build"][data-item="${item}"]:not([disabled])`); if (b) { const d = b.closest?.('details:not([open])'); if (d) d.open = true; b.focus({ preventScroll: true }); b.scrollIntoView?.({ block: 'nearest' }); } }, 60);
     return null;
   }
   return handOrder(() => ACTIONS.build({ item: String(item), plot: `${o.p},${o.q},${o.tile}` }));

@@ -7,7 +7,8 @@
 //
 //   E1  (LP77-3) Village → "Other buildings" opened by a click → focus on a building's Build in it → Enter (the tile lens)
 //       → Escape: the lens is gone, no order; the focus is on THAT building's Build inside the Village card (#panel) —
-//       not on "While you wait"'s "Build: X (best tile)" —, and "Other buildings" is open; Enter opens the lens again
+//       not on "While you wait"'s "Build: X (best tile)" —, "Other buildings" is open and the button is in sight (the
+//       drawer scrolled to it); Enter opens the lens again
 //   R1  (LP77-1) the result comes; after the key grace Escape closes it: the card's "Show the result" is in sight — the
 //       topmost element at its centre is the button itself, nothing over it (the bottom sheet, the hand bar) — and a real
 //       tap / click at that point opens the result screen again; "Keep looking" closes it; the same with the card folded
@@ -76,8 +77,9 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
     const sound = await page.evaluate(() => [localStorage.getItem('ps-ffx:v1'), localStorage.getItem('wylls-bgm:v1')].join(' '));
     check(/"muted":true/.test(sound) && /"on":false/.test(sound), `${TAG} the game's sound and music are off (${sound})`);
 
-    // (a desktop's case: a phone has no "While you wait" column — its Escape focus is #605's own check)
-    if (only.has('E1') && !phone) {
+    // (LP77-3 is a desktop's case — a phone has no "While you wait" column —; the upright phone is played too, for the
+    //  focus in sight. Sideways the notices stand over the sheet's list at the start: not this check's subject)
+    if (only.has('E1') && !(phone && vw > vh)) {
       await page.locator('#tabs [data-tab="holding"]').first().click({ timeout: 5_000 }).catch(e => say('  tab click: ' + e.message));
       for (let i = 0; i < 30 && !(await page.locator('#panel details[data-fold="v-build"]').count()); i++) await sleep(250);
       await page.locator('#panel details[data-fold="v-build"] > summary').first().click({ timeout: 5_000 });
@@ -88,7 +90,7 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
       if (item !== null) {
         const before = await orders();
         const twin = await page.locator(`[data-act="build"][data-item="${item}"][data-best]`).count();
-        check(twin > 0, `${TAG} E1 "While you wait" offers the same building as a quick press (best tile): ${twin}`);
+        if (phone) say(`  quick presses for the same building on the page: ${twin}`); else check(twin > 0, `${TAG} E1 "While you wait" offers the same building as a quick press (best tile): ${twin}`);
         await page.locator(`#panel details[data-fold="v-build"] [data-act="build"][data-item="${item}"]`).first().focus();
         await page.keyboard.press('Enter');
         for (let i = 0; i < 30 && (await pickKind()) !== 'build'; i++) await sleep(150);
@@ -96,19 +98,22 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
         await shot('e1-lens');
         await page.keyboard.press('Escape');
         await sleep(1300);
-        const back = () => page.evaluate(() => { const a = document.activeElement; return { tag: a?.tagName ?? null, act: a?.dataset?.act ?? null, item: a?.dataset?.item ?? null, best: a?.dataset?.best ?? null, cls: a?.className ?? '', inPanel: !!a?.closest?.('#panel'), inFold: !!a?.closest?.('details[data-fold="v-build"]'), foldOpen: document.querySelector('#panel details[data-fold="v-build"]')?.open ?? null, pick: document.getElementById('frontier-map')?.dataset.pick ?? null }; });
+        const back = () => page.evaluate(() => { const a = document.activeElement; return { tag: a?.tagName ?? null, act: a?.dataset?.act ?? null, item: a?.dataset?.item ?? null, best: a?.dataset?.best ?? null, cls: a?.className ?? '', inPanel: !!a?.closest?.('#panel'), inFold: !!a?.closest?.('details[data-fold="v-build"]'), foldOpen: document.querySelector('#panel details[data-fold="v-build"]')?.open ?? null, pick: document.getElementById('frontier-map')?.dataset.pick ?? null, seen: (() => { const r = a?.getBoundingClientRect?.(); return !!r && r.width > 0 && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === a; })(), y: Math.round(a?.getBoundingClientRect?.().top ?? -1) }; });
         const b1 = await back();
         await shot('e1-after-esc');
         say(`  after Escape: ${JSON.stringify(b1)}`);
         check(b1.pick !== 'build' && (await orders()) === before, `${TAG} E1 the lens is gone, no order sent`);
         check(b1.act === 'build' && b1.item === item && b1.inPanel && b1.inFold && b1.best === null, `${TAG} E1 the focus is on the same building's Build in the Village card (not on "While you wait")`);
         check(b1.foldOpen === true, `${TAG} E1 "Other buildings" is open (${b1.foldOpen})`);
+        check(b1.seen, `${TAG} E1 the button with the focus is in sight, nothing over it (y ${b1.y} of ${vh})`);
+        const moved = await page.evaluate(() => [scrollX, scrollY, document.scrollingElement?.scrollTop ?? 0, document.body.scrollTop].join(','));
+        check(moved === '0,0,0,0', `${TAG} E1 the page itself did not scroll (${moved})`);
         await page.keyboard.press('Enter');
         for (let i = 0; i < 30 && (await pickKind()) !== 'build'; i++) await sleep(150);
         check((await pickKind()) === 'build', `${TAG} E1 Enter right after opens the lens for the same building again`);
         await page.keyboard.press('Escape'); await sleep(1300);
         const b2 = await back();
-        check(b2.act === 'build' && b2.item === item && b2.inPanel && b2.best === null && b2.foldOpen === true, `${TAG} E1 second Escape: the same place again (${JSON.stringify(b2)})`);
+        check(b2.act === 'build' && b2.item === item && b2.inPanel && b2.best === null && b2.foldOpen === true && b2.seen, `${TAG} E1 second Escape: the same place again (${JSON.stringify(b2)})`);
       }
       for (let i = 0; i < 4 && await page.evaluate(() => document.getElementById('panel')?.dataset.drawer === 'open' || document.body.dataset.drawer === 'open'); i++) {
         await page.locator('[data-act="drawer-close"]').first().click({ timeout: 2_000 }).catch(() => {}); await sleep(600);
