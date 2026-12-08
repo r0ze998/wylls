@@ -53,7 +53,7 @@ test('tileHash is tile-art\'s shared seed (same numbers as map/tileprops-scatter
   assert.equal(B2.tileHash(0, 0, 0), 0);
   assert.equal(B2.tileHash(3, -2, 500), B2.tileHash(3, -2, 500));
   assert.notEqual(B2.tileHash(3, -2, 500), B2.tileHash(3, -2, 501));
-  assert.deepEqual(Object.values(B2.BLD2_SALT), [500, 501, 502]);
+  assert.deepEqual({ ...B2.BLD2_SALT }, { variant: 500, fx: 501, growVariant: 502, sails: 503, growth: 504 }, 'the manifest\'s tileHash salts (500..503) + the placeholder growth 504');
   for (const s of Object.values(B2.BLD2_SALT)) assert.ok(s >= 500 && s <= 599);
   assert.match(src(WEB + 'map/buildings2.mjs'), /Math\.imul\(q \| 0, 0x9E3779B1\) \^ Math\.imul\(r \| 0, 0x85EBCA77\) \^ Math\.imul\(salt \| 0, 0xC2B2AE3D\)/);
 });
@@ -66,23 +66,40 @@ test('tiers 1 → 2 → 3 are visibly more: a bigger main house and more structu
   assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 7, 12].map(B2.growthStep), [0, 1, 1, 2, 2, 3, 3, 4, 4]);
 });
 
-test('the manifest of village-bld-art: rows checked (no path outside its dir), tier fallback, variant by tile', () => {
+const ROW = (id, kind, tier, variant, extra = {}) => ({ id, file: `${id}.webp`, cell: [88, 104], anchor: [44, 62], box: [16, 30, 72, 78], top: 32, kind, tier, variant, fx: [{ at: [21.5, 39.4], kind: 'flag' }], ...extra });
+test('the manifest of village-bld-art: rows checked (no path outside its dir, only the code\'s kinds), tier fallback, variant by tile', () => {
   assert.equal(B2.readManifest(null), null);
-  assert.equal(B2.readManifest({ sprites: [{ type: 'farm', tier: 1, file: '../x.webp', w: 10, h: 10 }] }), null, 'no path out of the art dir');
-  assert.equal(B2.readManifest({ sprites: [{ type: 'barracks', tier: 1, file: 'b.webp', w: 10, h: 10 }] }), null, 'only the code\'s kinds');
-  const m = B2.readManifest({ sprites: [
-    { id: 'farm_t1_a', type: 'farm', tier: 1, variant: 'a', file: 'farm_t1_a.webp', w: 180, h: 150, anchor: [0.5, 0.8], footprint: 1.7 },
-    { id: 'farm_t1_b', type: 'farm', tier: 1, variant: 'b', file: 'farm_t1_b.webp', w: 180, h: 150 },
-    { id: 'farm_t3_a', type: 'farm', tier: 3, variant: 'a', file: 'farm_t3_a.webp', w: 200, h: 170 },
-  ], growth: [{ id: 'g3', min: 3, file: 'growth_3.webp', w: 200, h: 160 }, { id: 'g1', min: 1, file: 'growth_1.webp', w: 200, h: 160 }] });
-  assert.equal(m.sprites.length, 3);
-  assert.deepEqual(m.growth.map(g => g.min), [1, 3], 'sorted');
+  assert.equal(B2.readManifest({ buildings: [{ ...ROW('x', 'farm', 1, 'a'), file: '../x.webp' }] }), null, 'no path out of the art dir');
+  assert.equal(B2.readManifest({ buildings: [ROW('b', 'barracks', 1, 'a')] }), null, 'only the code\'s kinds');
+  const m = B2.readManifest({ cell: { hexRadiusPx: 44 }, buildings: [ROW('farm_1_a', 'farm', 1, 'a'), ROW('farm_1_b', 'farm', 1, 'b'), ROW('farm_3_a', 'farm', 3, 'a', { base: { file: 'farm_3_a_base.webp' }, fx: [{ at: [60, 30], kind: 'sails', set: 'l' }] })],
+    plots: [ROW('plot_a', 'plot', 1, 'a', { fx: [{ at: [44, 36], kind: 'timer' }] })],
+    sails: { l: { hub: [28.6, 30.4], anchor: [44, 62], frames: [{ file: 'sails_l_0.webp', box: [7, 15, 50, 45] }] } },
+    growth: { stages: [{ ...ROW('grow_3_a', null, 1, 'a'), cell: [176, 208], anchor: [88, 124], stage: 2, minBuildings: 3 }, { ...ROW('grow_1_a', null, 1, 'a'), cell: [176, 208], anchor: [88, 124], stage: 1, minBuildings: 1 }, { ...ROW('grow_1_b', null, 1, 'b'), cell: [176, 208], anchor: [88, 124], stage: 1, minBuildings: 1 }] } });
+  assert.equal(m.buildings.length, 3); assert.equal(m.plots.length, 1); assert.ok(m.sails.l);
+  assert.equal(m.buildings[2].base.file, 'farm_3_a_base.webp');
+  assert.deepEqual(m.growth.map(g => g.min), [1, 1, 3], 'sorted');
   assert.equal(B2.pickSprite(m, 'farm', 2, 0, 0).tier, 1, 'tier 2 missing → tier 1');
-  assert.equal(B2.pickSprite(m, 'farm', 3, 0, 0).id, 'farm_t3_a');
+  assert.equal(B2.pickSprite(m, 'farm', 3, 0, 0).id, 'farm_3_a');
   assert.equal(B2.pickSprite(m, 'mine', 1, 0, 0), null);
   const seen = new Set(); for (let q = 0; q < 20; q++) seen.add(B2.pickSprite(m, 'farm', 1, q, 0).id);
   assert.equal(seen.size, 2, 'both variants appear over tiles');
   assert.equal(B2.pickSprite(m, 'farm', 1, 5, 7).id, B2.pickSprite(m, 'farm', 1, 5, 7).id, 'the same tile, the same look');
+  assert.equal(B2.pickSprite(m, 'farm', 1, 5, 7).variant, ['a', 'b'][B2.tileHash(5, 7, 500) % 2], 'the manifest\'s pick rule');
+  assert.equal(B2.pickGrowth(m, 0, 0, 0), null);
+  assert.equal(B2.pickGrowth(m, 2, 0, 0).stage, 1);
+  assert.equal(B2.pickGrowth(m, 9, 0, 0).id, 'grow_3_a', 'the highest stage reached');
+});
+
+test('the real manifest (art/buildings2, village-bld-art): every kind × tier × 2 variants, files present, growth 4 stages', async () => {
+  const { existsSync } = await import('node:fs');
+  const dir = new URL(WEB + 'art/buildings2/', import.meta.url);
+  if (!existsSync(new URL('manifest.json', dir))) return;   // (before the art branch is in)
+  const m = B2.readManifest(JSON.parse(src(WEB + 'art/buildings2/manifest.json')));
+  assert.ok(m, 'readable');
+  for (const kind of TB.BUILDING_KINDS) for (const tier of [1, 2, 3]) assert.equal(m.buildings.filter(x => x.kind === kind && x.tier === tier).length, 2, `${kind} ${tier}`);
+  assert.deepEqual([...new Set(m.growth.map(g => g.stage))].sort(), [1, 2, 3, 4]);
+  for (const r of [...m.buildings, ...m.plots, ...m.growth]) for (const size of m.sizes) assert.ok(existsSync(new URL(`${size}/${r.file}`, dir)), `${size}/${r.file}`);
+  for (const r of m.buildings.filter(x => x.base)) for (const size of m.sizes) assert.ok(existsSync(new URL(`${size}/${r.base.file}`, dir)), `${size}/${r.base.file}`);
 });
 
 test('the painter: draws every kind, never a plot (its ring timer stays the code art), the gold ring for own only; a host keeps it smaller', () => {

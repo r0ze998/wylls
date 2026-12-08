@@ -20,9 +20,11 @@
 import { paintBuildingCode, setBuildingArt, BUILDING_KINDS } from './tilebuild.mjs';
 import { villageKit, VILLAGE_PALETTE } from './village.mjs';
 import { paintYoursRing } from './structures.mjs';
+import { reducedMotion } from './camera.mjs';
 
 const { F, WOOD, STONE, roofOf } = VILLAGE_PALETTE;
-export const BLD2_SALT = Object.freeze({ variant: 500, growth: 501, fx: 502 });
+// (village-bld-art's manifest `tileHash`: variant 500, fx phase 501, growth variant 502, sails phase 503)
+export const BLD2_SALT = Object.freeze({ variant: 500, fx: 501, growVariant: 502, sails: 503, growth: 504 });
 
 /** tile-art's shared seed (same function as map/tileprops-scatter.mjs tileHash; salts 500..599 belong to this file). */
 export function tileHash(q, r, salt) {
@@ -61,25 +63,50 @@ const screenScale = g => { try { const m = g.getTransform?.(); return m ? Math.h
 // sizes on screen are bucketed (×1.25 steps) so a zoom gesture re-uses bitmaps
 const bucket = px => Math.max(8, Math.round(Math.pow(1.25, Math.round(Math.log(px) / Math.log(1.25)))));
 
-/** Read and check a manifest (village-bld-art). Returns {sprites, growth, sizes} with only usable rows, or null. */
+/**
+ * Read and check village-bld-art's manifest (art/buildings2/manifest.json; docs/frontier/art/buildings2). Its pictures
+ * are CELLS like art/terrain and art/paths (88 × 104 @1x, anchor 44,62, hex radius 44 px; the growth stages 2 × 2 cells):
+ * the scale is in the picture. Each row's `box` is the part with pixels (only that is copied), `fx` its effect points in
+ * cell px (flag = the owner's pennant, smoke, light, sails, timer). Returns a normal form, or null when nothing is usable.
+ */
 export function readManifest(m) {
-  if (!m || typeof m !== 'object' || !Array.isArray(m.sprites)) return null;
-  const ok = x => x && typeof x.file === 'string' && /^[\w.-]+\.(webp|png)$/.test(x.file) && Number(x.w) > 0 && Number(x.h) > 0;
-  const anchor = a => (Array.isArray(a) && a.length === 2 ? [Number(a[0]) || 0.5, Number(a[1]) || 0.8] : [0.5, 0.8]);
-  const sprites = m.sprites.filter(x => ok(x) && (BUILDING_KINDS.includes(x.type) || x.type === 'plot')).map(x => ({ id: String(x.id ?? x.file), type: x.type, tier: clampTier(x.tier ?? 1), variant: String(x.variant ?? 'a'), file: x.file, w: +x.w, h: +x.h, anchor: anchor(x.anchor), footprint: Number(x.footprint) > 0 ? +x.footprint : 1.6, fx: Array.isArray(x.fx) ? x.fx : null }));
-  const growth = (Array.isArray(m.growth) ? m.growth : []).filter(ok).map(x => ({ id: String(x.id ?? x.file), min: Math.max(1, Number(x.min) || 1), file: x.file, w: +x.w, h: +x.h, anchor: anchor(x.anchor ?? [0.5, 0.5]), footprint: Number(x.footprint) > 0 ? +x.footprint : 2 })).sort((a, b) => a.min - b.min);
-  const sizes = (Array.isArray(m.sizes) && m.sizes.length ? m.sizes : ['@0.5x', '@1x', '@2x']).filter(k => /^@[\d.]+x$/.test(k));
-  return sprites.length ? { sprites, growth, sizes } : null;
+  if (!m || typeof m !== 'object' || !Array.isArray(m.buildings)) return null;
+  const file = f => typeof f === 'string' && /^[\w.-]+\.(webp|png)$/.test(f);
+  const box = b => (Array.isArray(b) && b.length === 4 && b.every(Number.isFinite) && b[2] > b[0] && b[3] > b[1] ? b.map(Number) : null);
+  const pt = a => (Array.isArray(a) && a.length === 2 && a.every(Number.isFinite) ? [Number(a[0]), Number(a[1])] : null);
+  const cellOf = x => ({ anchor: pt(x.anchor) ?? pt(m.cell?.anchor) ?? [44, 62], cell: pt(x.cell) ?? [88, 104] });
+  const fxOf = x => (Array.isArray(x.fx) ? x.fx.filter(f => f && typeof f.kind === 'string' && pt(f.at)).map(f => ({ kind: f.kind, at: pt(f.at), r: Number(f.r) || 0, tint: f.tint ?? null, set: f.set ?? null })) : []);
+  const row = x => (file(x?.file) && box(x.box) ? { id: String(x.id ?? x.file), file: x.file, box: box(x.box), top: Number(x.top) || 0, fx: fxOf(x), base: file(x.base?.file ?? x.base) ? { file: x.base?.file ?? x.base, box: box(x.base?.box) ?? box(x.box) } : null, ...cellOf(x) } : null);
+  const buildings = m.buildings.map(x => { const r = row(x); return r && BUILDING_KINDS.includes(x.kind) ? { ...r, kind: x.kind, tier: clampTier(x.tier ?? 1), variant: String(x.variant ?? 'a') } : null; }).filter(Boolean);
+  const plots = (Array.isArray(m.plots) ? m.plots : []).map(x => { const r = row(x); return r ? { ...r, kind: 'plot', variant: String(x.variant ?? 'a') } : null; }).filter(Boolean);
+  const sails = {};
+  for (const [k, v] of Object.entries(m.sails && typeof m.sails === 'object' ? m.sails : {})) {
+    const frames = (Array.isArray(v?.frames) ? v.frames : []).filter(f => file(f?.file) && box(f.box)).map(f => ({ file: f.file, box: box(f.box) }));
+    if (frames.length && pt(v.hub)) sails[k] = { frames, hub: pt(v.hub), anchor: pt(v.anchor) ?? [44, 62] };
+  }
+  const growth = (Array.isArray(m.growth?.stages) ? m.growth.stages : []).map(x => { const r = row(x); return r ? { ...r, stage: Number(x.stage) || 1, min: Math.max(1, Number(x.minBuildings) || 1), variant: String(x.variant ?? 'a') } : null; }).filter(Boolean).sort((a, b) => a.min - b.min);
+  const sizes = (Array.isArray(m.sizes) && m.sizes.length ? m.sizes : ['@0.5x', '@1x', '@2x']).filter(k => /^@[\d.]+x$/.test(k)).sort((a, b) => parseFloat(a.slice(1)) - parseFloat(b.slice(1)));
+  const hexPx = Number(m.cell?.hexRadiusPx) || 44;
+  return buildings.length ? { buildings, plots, sails, growth, sizes, hexPx } : null;
 }
 
-/** The sprite for (kind, tier) at a tile: that tier's variants by tileHash, else the nearest lower tier. */
+/** The look for (kind, tier) at a tile: the manifest's pick (variants[tileHash(q, r, 500) % n]); a missing tier → the nearest lower. */
 export function pickSprite(man, kind, tier, hq, hr) {
   for (let t = clampTier(tier); t >= 1; t--) {
-    const list = man.sprites.filter(x => x.type === kind && x.tier === t);
+    const list = man.buildings.filter(x => x.kind === kind && x.tier === t).sort((a, b) => (a.variant < b.variant ? -1 : 1));
     if (list.length) return list[tileHash(hq | 0, hr | 0, BLD2_SALT.variant) % list.length];
   }
   return null;
 }
+/** The village's outskirts for `count` finished buildings: the highest stage reached, its variant by tileHash(q, r, 502). */
+export function pickGrowth(man, count, hq, hr) {
+  const reached = man.growth.filter(x => count >= x.min);
+  if (!reached.length) return null;
+  const top = Math.max(...reached.map(x => x.stage)), list = reached.filter(x => x.stage === top).sort((a, b) => (a.variant < b.variant ? -1 : 1));
+  return list[tileHash(hq | 0, hr | 0, BLD2_SALT.growVariant) % list.length];
+}
+/** The terrain cell's lift on the board (map/sprites.mjs TOP_LIFT, in cell px of a 44 px hex). */
+export const CELL_LIFT = 0.24 * Math.sqrt(1 - 0.76 * 0.76) * 44;
 
 /**
  * Make the art. `base`: URL of art/buildings2/ (null: placeholder only). `doc`: for canvases. `onChange()`: called when
@@ -111,12 +138,6 @@ export function createBuildings2({ base = BLD2_BASE, doc = globalThis.document ?
     }
     return e.ok ? e.img : null;
   };
-  const sizeFor = (wantPx, w) => {
-    const list = man?.sizes ?? ['@1x'];
-    for (const k of list) { const s = Number(k.slice(1, -1)) || 1; if (w * s >= wantPx * 0.95) return [k, s]; }
-    const k = list[list.length - 1]; return [k, Number(k.slice(1, -1)) || 1];
-  };
-
   // ---- the placeholder: the code art, bigger, more structures per tier, bold ground, one bitmap per look
   function placeholder(kind, tier, faction, px, capped) {
     const key = `ph|${kind}|${tier}|${faction}|${px}|${capped ? 1 : 0}`;
@@ -141,38 +162,82 @@ export function createBuildings2({ base = BLD2_BASE, doc = globalThis.document ?
     return remember(key, { cv, ox, oy, W, H });
   }
 
+  // a cell row (village-bld-art) on the board: like a terrain cell — its anchor on the tile, lifted as the cells are —
+  // copying only its `box`, the picture's top cut at `capY` (world y) when given. k: world units per cell px
+  const sizeForCell = (pxPerCell) => {
+    const list = man?.sizes ?? ['@1x'];
+    for (const key of list) { const s = parseFloat(key.slice(1)) || 1; if (s >= pxPerCell * 0.95) return [key, s]; }
+    const key = list[list.length - 1]; return [key, parseFloat(key.slice(1)) || 1];
+  };
+  function drawCell(g, row, bx, x, y, k, screen, capY = -Infinity, shift = [0, 0]) {
+    const [sk, ss] = sizeForCell(k * screen), img = image(sk, bx.file);
+    if (!img) return false;
+    const [ax, ay] = row.anchor, box = bx.box;
+    let sx = box[0] * ss, sy = box[1] * ss, sw = (box[2] - box[0]) * ss, sh = (box[3] - box[1]) * ss;
+    let dx = x + (box[0] - ax + shift[0]) * k, dy = y + (box[1] - ay + shift[1] + CELL_LIFT) * k, dw = (box[2] - box[0]) * k, dh = (box[3] - box[1]) * k;
+    if (dy < capY) { const cut = Math.min(dh, capY - dy); sy += sh * cut / dh; sh -= sh * cut / dh; dh -= cut; dy = capY; }
+    if (sh > 0.5 && dh > 0) g.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
+    return true;
+  }
+  const cellPoint = (row, at, x, y, k) => [x + (at[0] - row.anchor[0]) * k, y + (at[1] - row.anchor[1] + CELL_LIFT) * k];
+  /** The owner's pennant on a bare pole's top (the art carries no nation colour: one set of files for every nation). */
+  function pennant(g, px, py, k, faction) {
+    const roof = roofOf(faction), w = 7 * k, h = 4.2 * k;
+    g.save();
+    g.beginPath(); g.moveTo(px, py); g.lineTo(px + w, py + h * 0.5); g.lineTo(px, py + h); g.closePath();
+    g.fillStyle = roof.mid ?? roof.lit ?? '#c33'; g.fill();
+    g.strokeStyle = 'rgba(30,20,10,.8)'; g.lineWidth = Math.max(0.4, 0.7 * k); g.stroke();
+    g.restore();
+  }
+  /** The ring timer of a building under way (map/tilebuild.mjs plot: the scaffold ring of the village's queue). */
+  function ringTimer(g, rx, ry, r, share) {
+    g.save();
+    g.lineWidth = Math.max(2, 0.32 * r); g.strokeStyle = 'rgba(20,32,30,.75)'; g.beginPath(); g.arc(rx, ry, r, 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = '#f0cf72'; g.beginPath(); g.arc(rx, ry, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0, Math.min(1, share))); g.stroke();
+    g.fillStyle = 'rgba(20,32,30,.82)'; g.beginPath(); g.arc(rx, ry, r * 0.78, 0, Math.PI * 2); g.fill();
+    g.restore();
+  }
+
   /** Paint one building (map/tilebuild.mjs paintBuildingTile hands it here first). True when drawn. */
   function paint(g, x, y, u, opts = {}) {
-    const kind = opts.kind;
-    if (!BUILDING_KINDS.includes(kind)) return false;    // ('plot': the code art — its ring timer is information)
+    const kind = opts.kind, plot = kind === 'plot';
+    if (!BUILDING_KINDS.includes(kind) && !plot) return false;
     const tier = clampTier(opts.level ?? 1), at = opts.at ?? {}, faction = opts.faction ?? 0;
-    const k = screenScale(g), shrink = at.hosted ? HOSTED_SCALE : 1;
+    const screen = screenScale(g), shrink = at.hosted ? HOSTED_SCALE : 1;
     const uu = u * shrink;
-    const sp = man ? pickSprite(man, kind, tier, at.hq ?? 0, at.hr ?? 0) : null;
-    let drew = false;
+    const capY = y - (at.capped ? TOP_CAPPED : TOP + 0.25) * uu;
+    // (sprites) the manifest's look for this tile; a staked plot has its own two
+    const sp = !man ? null : plot ? (man.plots.length ? man.plots[tileHash(at.hq | 0, at.hr | 0, BLD2_SALT.variant) % man.plots.length] : null) : pickSprite(man, kind, tier, at.hq ?? 0, at.hr ?? 0);
+    const effects = !reducedMotion();
+    let drew = false, list = [];
     if (sp) {
-      const wantPx = sp.footprint * uu * k, [sk, ss] = sizeFor(wantPx, sp.w), img = image(sk, sp.file);
-      if (img) {
-        const dw = sp.footprint * uu; let dh = dw * sp.h / sp.w;
-        let sx = 0, sy = 0, sw = sp.w * ss, sh = sp.h * ss, dx = x - sp.anchor[0] * dw, dy = y - sp.anchor[1] * dh;
-        // (the cap: cut the picture's top rather than let it rise over a site's foot)
-        const capTop = y - (at.capped ? TOP_CAPPED : TOP + 0.25) * uu;
-        if (dy < capTop) { const cut = (capTop - dy) / dh; sy = cut * sh; sh -= sy; dh -= capTop - dy; dy = capTop; }
-        if (sh > 0 && dh > 0) g.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
+      const k = uu / (man.hexPx || 44);
+      // (Effects on: the still without its sails, the sails turn over it — fx painter; off: the still picture alone)
+      const sails = effects && sp.base ? sp.fx.find(f => f.kind === 'sails' && man.sails[f.set ?? 's']) : null;
+      if (drawCell(g, sp, sails ? sp.base : sp, x, y, k, screen, capY)) {
         drew = true; stats.sprite++;
+        for (const f of sp.fx) {
+          const [wx, wy] = cellPoint(sp, f.at, x, y, k);
+          if (f.kind === 'flag' && !plot) pennant(g, wx, wy, k, faction);
+          else if (f.kind === 'timer' && plot) ringTimer(g, wx, wy, 6 * k, Number(opts.share) || 0);
+          else if (f.kind === 'smoke' || f.kind === 'light') list.push({ kind: f.kind, x: wx, y: wy, r: (f.r || 4) * k, tint: f.tint });
+          else if (f.kind === 'sails' && sails === f) list.push({ kind: 'sails', set: f.set ?? 's', row: sp, at: f.at, x, y, k, cap: capY });
+        }
       }
     }
+    if (!drew && plot) return false;   // (no plot sprite yet: the code art with its ring timer)
     if (!drew) {
-      const px = bucket(uu * k), ph = placeholder(kind, tier, faction, px, !!at.capped);
+      const px = bucket(uu * screen), ph = placeholder(kind, tier, faction, px, !!at.capped);
       if (!ph) return false;
       const s = uu / px;
       g.drawImage(ph.cv, x - ph.ox * s, y - ph.oy * s, ph.W * s, ph.H * s);
       stats.placeholder++;
+      list = (BLD2_FX[kind] ?? []).filter(f => !f.tier || tier >= f.tier).map(f => ({ kind: f.kind === 'mill' ? 'mill' : f.kind, x: x + f.at[0] * uu, y: y + f.at[1] * uu, r: 0.3 * uu }));
     }
-    if (opts.own) paintYoursRing(g, x, y + 0.5 * uu * F, 0.26 * uu);
+    if (opts.own && !plot) paintYoursRing(g, x, y + 0.5 * uu * F, 0.26 * uu);
     stats.painted++;
-    const list = (sp?.fx ?? BLD2_FX[kind] ?? []).filter(f => !f.tier || tier >= f.tier);
-    if (list.length) spots.set(`${Math.round(x)},${Math.round(y)}`, { x, y, u: uu, kind, tier, list, sprite: sp, hq: at.hq ?? 0, hr: at.hr ?? 0, when: Date.now() });
+    const key = `${Math.round(x)},${Math.round(y)}`;
+    if (list.length) spots.set(key, { u: uu, list, hq: at.hq ?? 0, hr: at.hr ?? 0, when: Date.now() }); else spots.delete(key);
     return true;
   }
 
@@ -213,11 +278,9 @@ export function createBuildings2({ base = BLD2_BASE, doc = globalThis.document ?
     const step = growthStep(Number(info.count) || 0);
     if (!step) return false;
     const k = screenScale(g);
-    const row = man?.growth?.length ? [...man.growth].reverse().find(r => (Number(info.count) || 0) >= r.min) : null;
-    if (row) {
-      const [sk, ss] = sizeFor(row.footprint * u * k, row.w), img = image(sk, row.file);
-      if (img) { const dw = row.footprint * u, dh = dw * row.h / row.w; g.drawImage(img, 0, 0, row.w * ss, row.h * ss, x - row.anchor[0] * dw, y - row.anchor[1] * dh, dw, dh); stats.growth++; return true; }
-    }
+    const row = man?.growth?.length ? pickGrowth(man, Number(info.count) || 0, info.hq, info.hr) : null;
+    // (the outskirts spill onto the near edges of the tiles behind: cut at the cap when a site stands just above)
+    if (row && drawCell(g, row, row, x, y, u / (man.hexPx || 44), k, info.capped ? y - TOP_CAPPED * u - 0.9 * u : -Infinity)) { stats.growth++; return true; }
     const px = bucket(u * k), ph = growthPlaceholder(step, info.faction ?? 0, px, tileHash(info.hq | 0, info.hr | 0, BLD2_SALT.growth));
     if (!ph) return false;
     const s = u / px;
@@ -234,12 +297,19 @@ export function createBuildings2({ base = BLD2_BASE, doc = globalThis.document ?
     let n = 0;
     for (const [key, s] of spots) {
       if (now - s.when > 6000) { spots.delete(key); continue; }   // (not painted by the last still layers: gone or out of view)
-      if (s.u * (st.zoom || 1) < 22) continue;
+      const seed = tileHash(s.hq, s.hr, BLD2_SALT.fx) % 1000 / 1000;
       for (const f of s.list) {
-        const [fx, fy] = s.sprite && f.at && f.at[0] <= 1 && f.at[0] >= 0 && s.sprite.fx
-          ? [s.x + (f.at[0] - s.sprite.anchor[0]) * s.sprite.footprint * s.u, s.y + (f.at[1] - s.sprite.anchor[1]) * s.sprite.footprint * s.u * s.sprite.h / s.sprite.w]
-          : [s.x + f.at[0] * s.u, s.y + f.at[1] * s.u];
-        const seed = tileHash(s.hq, s.hr, BLD2_SALT.fx) % 1000 / 1000;
+        // (the windmill's sails always turn when Effects are on — its still was drawn without them)
+        if (f.kind === 'sails') {
+          const set = man?.sails?.[f.set];
+          if (!set) continue;
+          const i = Math.floor(t * 6 + tileHash(s.hq, s.hr, BLD2_SALT.sails) % set.frames.length) % set.frames.length;
+          const fr = set.frames[i];
+          drawCell(ctx, { anchor: set.anchor }, fr, f.x, f.y, f.k, screenScale(ctx), f.cap, [f.at[0] - set.hub[0], f.at[1] - set.hub[1]]);
+          n++; continue;
+        }
+        if (s.u * (st.zoom || 1) < 22) continue;   // (smoke and lights only at a readable zoom)
+        const fx = f.x, fy = f.y;
         if (f.kind === 'smoke' || f.kind === 'dust') {
           const dust = f.kind === 'dust';
           for (let i = 0; i < 4; i++) {
@@ -254,8 +324,8 @@ export function createBuildings2({ base = BLD2_BASE, doc = globalThis.document ?
           ctx.fillStyle = 'rgba(244,234,210,.9)';
           for (let i = 0; i < 4; i++) { const a = a0 + i * Math.PI / 2; ctx.beginPath(); ctx.ellipse?.(fx + Math.cos(a) * r * 0.62, fy + Math.sin(a) * r * 0.62, r * 0.36, r * 0.09, a, 0, Math.PI * 2); ctx.fill(); }
         } else if (f.kind === 'light') {
-          const pulse = 0.55 + 0.35 * Math.sin(t * 2.2 + seed * 6);
-          if (ctx.createRadialGradient) { const gr = ctx.createRadialGradient(fx, fy, 0, fx, fy, 0.3 * s.u); gr.addColorStop(0, `rgba(255,214,130,${0.5 * pulse})`); gr.addColorStop(1, 'rgba(255,214,130,0)'); ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(fx, fy, 0.3 * s.u, 0, Math.PI * 2); ctx.fill(); }
+          const pulse = 0.55 + 0.35 * Math.sin(t * 2.2 + seed * 6), r = Math.max(f.r || 0, 0.12 * s.u), c = f.tint === 'cyan' ? '150,230,255' : '255,214,130';
+          if (ctx.createRadialGradient) { const gr = ctx.createRadialGradient(fx, fy, 0, fx, fy, r); gr.addColorStop(0, `rgba(${c},${0.55 * pulse})`); gr.addColorStop(1, `rgba(${c},0)`); ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(fx, fy, r, 0, Math.PI * 2); ctx.fill(); }
         }
         n++;
       }

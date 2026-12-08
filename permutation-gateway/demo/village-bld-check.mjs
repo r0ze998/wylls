@@ -101,7 +101,7 @@ async function session(off, { reduced = false, build = true } = {}) {
   // close any sheet, put the village at a clear spot of the screen at the normal zoom; the passing notices (toasts) are
   // hidden in both runs alike so the two stills differ only by the art (the goal card and panels stay as the player sees)
   await page.keyboard.press('Escape').catch(() => {});
-  for (const b of await page.locator('button[aria-label="Close"]:visible, button[aria-label="閉じる"]:visible').all()) await b.click({ timeout: 1000 }).catch(() => {});
+  await page.keyboard.press('Escape').catch(() => {});
   await page.addStyleTag({ content: '.toast{display:none!important}' }).catch(() => {});
   const fly = async (p, q, tile, zoom = ZOOM, want = null) => {
     await page.evaluate(([p, q, tile, zoom, want]) => {
@@ -111,10 +111,12 @@ async function session(off, { reduced = false, build = true } = {}) {
       const a = m.project(w.x, w.y), b = m.project(w.x + 100, w.y + 100);
       if (want && a && b && Number.isFinite(a.x)) { const kx = (b.x - a.x) / 100, ky = (b.y - a.y) / 100; m.setView({ x: w.x - (want.x - a.x) / kx, y: w.y - (want.y - a.y) / ky, zoom }, { ms: 0 }); }
     }, [p, q, tile, zoom, want]);
-    await sleep(1200);
-    // (right after a turn begins: its banner has gone after ≈ 3.5 s and the next turn is ≈ 12 s away)
-    await page.evaluate(() => globalThis.__wyllsDemo.skip(12_000));
-    await sleep(6200);
+    // (shoot inside a quiet window: wait for the next turn to begin on its own, then for its banner and the yield
+    //  captions to clear — ≈ 3.5 s + 1.2 s; the next turn is ≈ 12 s of real time away)
+    const turnNow = () => page.evaluate(async () => (await globalThis.__wyllsDemo.world()).goal()?.turn ?? null);
+    const t0 = await turnNow();
+    for (let i = 0; i < 80 && (await turnNow()) === t0; i++) await sleep(200);
+    await sleep(5200);
   };
   const out = { rec, orders, problems, art, sound };
   const v = rec.village;
