@@ -27,6 +27,10 @@ if (globalThis.document && !pathTilesOff) pathFxChunk().then(({ startPathTiles }
 // (the painter's setter is the page's own, handed in: the chunk's starter imports the looks alone, nothing of the page)
 import { setTileLook } from '../../../permutation-server/web/frontier/map/sprites.mjs';
 if (globalThis.document) pathFxChunk().then(({ startTileLook }) => startTileLook({ set: setTileLook }), () => { /* no chunk: the first art alone */ });
+// tile-edges: where kinds of land meet — the shared painter draws them only when a page asks (demo only, manager 22:56;
+// local play and the devnet page never call this); ?edges=off / ?tiles=off still win
+import { enableTileEdges } from '../../../permutation-server/web/frontier/map/sprites.mjs';
+if (globalThis.document) enableTileEdges();
 // tile-props: on-tile props (decoration only; tileprops-hud.mjs), from the same lazy chunk; ?tileprops=off fetches nothing for them
 // (tiles-all: every tile switch is read through map/tileswitch.mjs — ?tiles=off turns them all off)
 import { tileSwitchOff } from '../../../permutation-server/web/frontier/map/tileswitch.mjs';

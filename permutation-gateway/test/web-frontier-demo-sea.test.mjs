@@ -179,7 +179,7 @@ test('the painter\'s hooks: sea provinces from the frame\'s terrain lookup, past
   assert.match(sprites, /if \(SEA\) for \(const r of SEA\.rivers\)/);
   assert.match(sprites, /const bare = demoRoads \|\| demoRivers \|\| rivers\.length > 0;/, 'the demo\'s river is not one of the page\'s: the ground keeps its bitmaps');
   assert.match(sprites, /t\.river \|\| t\.delta \|\| t\.relic/);
-  assert.match(sprites, /!u\.offshore \? lookOf\(u\)\?\.b/);
+  assert.match(sprites, /biomeAt: \(q, r\) => \(SEA\?\.offshore\(q, r, ringsOpen\) \? '' : LOOK && !this\.homeLook\(t\) \? LOOK\.of\(q, r, false, false\)\.b : ''\),/, 'the open sea has no land climate, by coordinates alone (verify-pr631 F-4)');
   assert.match(sprites, /if \(e\.fog !== 'unopened' && !e\.sea\) this\.frame\(/, 'no province frame on the sea');
   assert.match(fmap, /const terrainOf = seaNow && kernelTerrain \? Object\.assign\(\(p, q\) => kernelTerrain\(p, q\) \?\? seaNow\.entry\(p, q, ringsOpen\), \{ waited: \(\) => kernelTerrain\.waited\?\.\(\) \?\? 0 \}\) : kernelTerrain;/, 'the store\'s waited() kept');
   assert.match(fmap, /const sea = tileSea\(\)\?\.entry\(pr\.p, pr\.q, ringsOpen\);/);
