@@ -63,3 +63,31 @@ test('LP75-4: PLAY-DEMO says the dial stops after the result (EN/JA)', () => {
   assert.match(doc('PLAY-DEMO.md'), /The turn dial stops too: it shows the result's turn and "Game Over" \(on a phone "Over"\) in place of the time left, and its ring no longer drains/);
   assert.match(doc('PLAY-DEMO.ja.md').replace(/ (?=[^\x00-\x7f])|(?<=[^\x00-\x7f]) /g, ''), /ターンの時計も止まります：結果が出たターンを出し、残り時間のかわりに「ゲーム終了」（スマートフォンでは「終了」）と出て、まわりの輪も減らなくなります/);
 });
+
+// (verify-pr604) The dial is a button: its card ("Turn N · Next turn in m:ss", hud/dialcard.mjs) read the live clock, so
+// after the result a dial at "Turn 151 · Game Over" opened a card at "Turn 159 · Next turn in 3:20".
+test('LP75-4 (verify-pr604): the card under the dial says what the dial says after the result — the result\'s turn and "Game Over", no time left (EN/JA)', async () => {
+  const dialcard = await import('../../permutation-server/web/frontier/hud/dialcard.mjs');
+  const live = { bell: 159, secondsLeft: 200, beforeGenesis: false, ended: false };
+  const chip = APP.overChip(live, { state: 'lost', bell: 151 });
+  try {
+    setLang('en');
+    const en = String(dialcard.renderDialCard(chip, []));
+    assert.match(en, /<strong>Turn 151<\/strong><span class="dial-pop-left">Game Over<\/span>/);
+    assert.doesNotMatch(en, /data-dial-left|Next turn in|159|3:20/);
+    setLang('ja');
+    const ja = String(dialcard.renderDialCard(chip, []));
+    assert.match(ja, /<strong>ターン 151<\/strong><span class="dial-pop-left">ゲーム終了<\/span>/);
+    assert.doesNotMatch(ja, /data-dial-left|次のターンまで|159/);
+    // the list under the head stays (the world goes on, orders still go through)
+    assert.match(ja, /次のターンであなたに届くものは、いまはありません。/);
+    // no result: the card as it was
+    assert.match(String(dialcard.renderDialCard(live, [])), /<strong>ターン 159<\/strong><span class="dial-pop-left">次のターンまで <span class="num" data-dial-left>3:20<\/span><\/span>/);
+  } finally { setLang('ja'); }
+  // the guide says so (EN/JA)
+  const doc = f => readFileSync(new URL(`../../docs/frontier/${f}`, import.meta.url), 'utf8').replace(/\s*\n\s*/g, ' ');
+  assert.match(doc('PLAY-DEMO.md'), /The card that opens when you press the dial says the same \("Turn N · Game Over"\)\. The world itself goes on: your village still fills its stores, and the "A new turn" banner still passes each turn\./);
+  assert.match(doc('PLAY-DEMO.ja.md').replace(/ (?=[^\x00-\x7f])|(?<=[^\x00-\x7f]) /g, ''), /時計を押して開くカードも同じ表示（「ターンN·ゲーム終了」）です。世界そのものは続き、あなたの村の倉庫はたまり続け、「新しいターン」の帯もターンごとに流れます。/);
+  // the page gives the card the dial's own chip, in the demo only (demoEnded)
+  assert.match(app, /\n  const chipNow = FS\.clock \? bellChip\(FS\.clock, now\) : null;\n  const card = dialcard\.renderDialCard\(demoEnded\(FS\) \? overChip\(chipNow, FS\.demoEnded\) : chipNow, items, list\), markup = String\(card\);\n/);
+});

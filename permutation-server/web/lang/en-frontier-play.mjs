@@ -1999,6 +1999,8 @@ export default {
   'ターン {0} · 終了済み': 'Turn {0} · ended',
   // (fix-lp75, Q-LP75-4 ★(a): the demo's dial after the game's result)
   'ターン {0} · ゲーム終了': 'Turn {0} · Game Over',
+  // (verify-pr604: the card under the dial after the result)
+  'ゲーム終了': 'Game Over',
   'ローカルプレイでは、{0}はまだ送れません（読み取りのみ）。': 'In local play, {0} cannot be sent yet (read only).',
   '他国が占拠を進めている、あなたの国の砦': 'Keeps of your nation that another nation is taking',
 
