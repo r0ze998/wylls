@@ -44,6 +44,18 @@ async function follow(f) {
 }
 await follow('app.bundle.mjs');
 let eagerBytes = 0; for (const f of eager) eagerBytes += (await stat(join(D, 'frontier', f))).size;
+// (lazy-budget) the BLS12-381 pairing code (sdk/vendor/noble: ~68 KiB, only the wide march seal needs it) stays out of the
+// first-load script: a reveal check reads commitWide from seal-wide-commit.mjs, and controller.mjs imports seal-wide.mjs
+// dynamically. Its hash-to-curve tag is in no eager file, and in one of the page bundle's dynamic chunks.
+{
+  const BLS_TAG = 'BLS12381G2_XMD:SHA-256_SSWU_RO_';
+  const chunks = (await readdir(join(D, 'frontier'))).filter(f => /^chunk-[A-Z0-9]+\.mjs$/.test(f));
+  const has = async f => (await readFile(join(D, 'frontier', f), 'utf8')).includes(BLS_TAG);
+  const eagerBls = [], lazyBls = [];
+  for (const f of eager) if (await has(f)) eagerBls.push(f);
+  for (const f of chunks) if (!eager.has(f) && await has(f)) lazyBls.push(f);
+  check(eagerBls.length === 0 && lazyBls.length >= 1, `the BLS12-381 code is in a dynamic chunk, not first-load (eager: ${eagerBls.join(' ') || 'none'}; dynamic: ${lazyBls.join(' ') || 'none'})`);
+}
 // (verify-pr302) build.mjs rebases each bundled module's import.meta.url to where the module was
 // (`new URL("map/sprites.mjs", import.meta.url)`): without it every art, style and worker URL 404s in the browser,
 // and nothing above would notice. Every rebased module path must exist next to the bundle.
