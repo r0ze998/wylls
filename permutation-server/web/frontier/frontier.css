@@ -3000,7 +3000,7 @@ body[data-nchat="open"] .panel[data-drawer="open"][data-doc=""] { visibility: hi
    html[data-playback]), the HUD steps back so the battle is seen whole: the goal card, the chips and the notices fade
    and take no presses (the Skip button lives in #fx-hud and stays), and a phone's sheet folds to its handle. No
    transition: the same under reduced motion. Everything comes back when the camera does. */
-html[data-playback] :is(#demo-goal, #demo-travelers, #demo-trav-panel, #demo-rel-btn, #demo-rel-panel, #demo-camps, #feed, #objective, #proto-chip) { opacity: .12 !important; pointer-events: none !important; }
+html[data-playback] :is(#demo-goal, #demo-trav-list, #demo-trav-panel, #demo-rel-btn, #demo-rel-panel, #demo-camps, #feed, #objective, #proto-chip) { opacity: .12 !important; pointer-events: none !important; }
 @media (max-width: 759px) {
   html[data-playback] .panel[data-sheet="peek"] { max-height: var(--target) !important; overflow: hidden !important; }
 }

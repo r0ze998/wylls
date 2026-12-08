@@ -192,7 +192,8 @@ test('L6 Q-W16L-1 (a): the HUD steps back while a flown-to playback plays, and c
   assert.ok(sync.includes("camKeep.drop('battle'); battleKeepWorld = undefined; }\n  playbackQuiet(false);"), 'a change of world restores the HUD');
   assert.ok(app.includes("const playbackQuiet = createPlaybackQuiet({ root: () => globalThis.document?.documentElement ?? null, phone: () => phone(), sheet: () => sheetRef });"));
   // what fades (the goal card, the Travelers / Relations chips, the notices) and the fold to the handle
-  for (const id of ['#demo-goal', '#demo-travelers', '#demo-rel-btn', '#feed']) assert.ok(css.includes(id), id);
+  for (const id of ['#demo-goal', '#demo-trav-list', '#demo-rel-btn', '#feed']) assert.ok(css.includes(id), id);
+  assert.ok(!/html\[data-playback\] :is\([^)]*#demo-travelers[,)]/.test(css), 'the travelers\' map markers are the map\'s, not faded (the chip is #demo-trav-list)');
   assert.match(css, /html\[data-playback\] :is\([^)]*\) \{ opacity: \.12 !important; pointer-events: none !important; \}/);
   assert.match(css, /@media \(max-width: 759px\) \{\n  html\[data-playback\] \.panel\[data-sheet="peek"\] \{ max-height: var\(--target\) !important;/);
 });
