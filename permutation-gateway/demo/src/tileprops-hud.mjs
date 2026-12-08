@@ -22,7 +22,7 @@ export function pinTiles(rec, out = new Set(), depth = 0) {
 /** Start the props (not with ?tileprops=off). `invalidate` is the page's (fstate.mjs). Returns stop. */
 export function startTileProps({ FS = null, invalidate = null, every = 2000 } = {}) {
   if (tileSwitchOff('tileprops')) return () => {};   // (tiles-all: map/tileswitch.mjs, also ?props=off / ?tiles=off)
-  setTileProps(tilePropsFor, { props: TILE_PROPS, selected: () => (FS?.selected?.kind === 'tile' ? FS.selected : null) });
+  setTileProps(tilePropsFor, { props: TILE_PROPS, selected: () => (Number.isInteger(FS?.selected?.idx) && FS.selected.kind !== 'province' ? FS.selected : null) });   // (verify-pr609: a tap stores no kind)
   try { const b = new URLSearchParams(globalThis.location?.search ?? '').get('propsbiome'); if (b && TILE_BIOMES.includes(b)) setTilePropsBiome(() => b); } catch { /* no address */ }
   invalidate?.('map');
   let busy = false;

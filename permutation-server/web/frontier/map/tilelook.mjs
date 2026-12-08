@@ -149,8 +149,19 @@ export function tint(img, biome, kind = 'ground') {
         tintPixel(d[i], d[i + 1], d[i + 2], biome, kind, px);
         d[i] = px[0]; d[i + 1] = px[1]; d[i + 2] = px[2];
       }
-      const cv = canvas(), g = cv?.getContext?.('2d');
-      if (g) { g.putImageData(im, 0, 0); out = cv; }
+      // (verify-pr608: a tree's or a mountain's recolour is kept at half its size a side — drawn scaled to the same box.
+      //  The map's draw time grows with the pixels of the distinct pictures a frame draws from; five biomes' full-size
+      //  copies of every relief picture took the spectator's whole-world frame from 82 to 100 ms in software raster)
+      const half = kind !== 'ground' && w >= 16 && h >= 16;
+      if (half) {
+        c.putImageData(im, 0, 0);
+        const W = Math.ceil(w / 2), H = Math.ceil(h / 2);
+        const cv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(W, H) : Object.assign(document.createElement('canvas'), { width: W, height: H }), g = cv?.getContext?.('2d');
+        if (g) { g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(c.canvas, 0, 0, W, H); out = cv; }
+      } else {
+        const cv = canvas(), g = cv?.getContext?.('2d');
+        if (g) { g.putImageData(im, 0, 0); out = cv; }
+      }
     }
   } catch { out = img; }
   per.set(key, out);

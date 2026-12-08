@@ -247,6 +247,7 @@ test('the demo\'s starter: the page\'s pins (castles, sites, camps, travelers) b
   assert.deepEqual([...pinTiles({ goal: { castles: [{ nation: 0, p: 1, q: 0, tile: 4 }] }, list: [{ at: { p: 2, q: -1, tile: 7 } }, { p: 0, q: 0 }] })].sort(), ['1,0,4', '2,-1,7']);
   assert.deepEqual([...pinTiles(null)], []);
   const had = globalThis.location;
+  let stop = () => {};   // (verify-pr609: stopped in `finally`, so a failed assertion cannot leave the interval running)
   try {
     const v0 = tilePropsNow().version;
     Object.defineProperty(globalThis, 'location', { value: { search: '?tileprops=off' }, configurable: true });
@@ -255,14 +256,18 @@ test('the demo\'s starter: the page\'s pins (castles, sites, camps, travelers) b
     Object.defineProperty(globalThis, 'location', { value: { search: '' }, configurable: true });
     let asked = 0;
     const FS = { selected: { kind: 'tile', p: 1, q: 1, idx: 3 } };
-    const stop = startTileProps({ FS, invalidate: () => { asked++; }, every: 1 << 30 });
+    stop = startTileProps({ FS, invalidate: () => { asked++; }, every: 1 << 30 });
     assert.equal(tilePropsNow().pick, tilePropsFor);
     assert.equal(tilePropsNow().props, TILE_PROPS, 'the roster (the sprites\' boxes) goes with the picker');
     assert.deepEqual(tilePropsNow().selected(), FS.selected);
+    // a tap on the map stores the pick itself, {tileQ, tileR, p, q, idx} with no kind (app.mjs FS.selected = hit), and a
+    // host's pick stores {p, q, idx}: both are a selected tile (verify-pr609 D-verify-pr609-1)
+    FS.selected = { tileQ: 4, tileR: -2, p: 1, q: 1, idx: 3 };
+    assert.deepEqual(tilePropsNow().selected(), FS.selected, 'a tapped tile (no kind) is the selected tile');
     FS.selected = { kind: 'province', p: 1, q: 1 };
     assert.equal(tilePropsNow().selected(), null, 'a selected province is not a tile');
     assert.ok(asked >= 1, 'the map is asked to draw again');
-    stop();
+    stop(); stop = () => {};
     assert.equal(tilePropsNow().pick, null);
-  } finally { if (had === undefined) delete globalThis.location; else Object.defineProperty(globalThis, 'location', { value: had, configurable: true }); }
+  } finally { stop(); if (had === undefined) delete globalThis.location; else Object.defineProperty(globalThis, 'location', { value: had, configurable: true }); }
 });

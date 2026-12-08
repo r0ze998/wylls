@@ -62,3 +62,17 @@ test('tile-paths: the variations\' switch is in the list; a path building\'s til
   assert.match(s, /if \(t\.cloud \|\| t\.site !== undefined \|\| t\.road \|\| t\.river \|\| t\.relic \|\| t\.waystone \|\| t\.path \|\| t\.camp\) continue;/);
   assert.ok(s.indexOf('pathTilesNow().version') < s.indexOf('tilePropsNow().version'), 'the model is re-read when the path layers change, so the props move off a new path tile');
 });
+
+test('verify-pr609 / verify-pr608 must-fix items applied in the integration', () => {
+  const s = src(SPRITES);
+  // D-verify-pr609-4: nothing of the props stands on the six tiles round the viewer's own village (plates.mjs HERO)
+  assert.match(s, /for \(const u of tiles\) if \(u\.hero\) for \(const \[dq, dr\] of EDGE_DIRS\) \{ const e = byHex\.get\(keyOf\(u\.q \+ dq, u\.r \+ dr\)\); if \(e\) tpHosts\.add\(`\$\{e\.p\},\$\{e\.pq\},\$\{e\.idx\}`\); \}/);
+  assert.match(s, /if \(t\.tp\?\.tall\.length && tpShown\(t\) && tpFree\(t\)\) for \(const it of t\.tp\.tall\) tpDraw\(it, t, false\);/, 'standing props pass the host / ring / pin gate');
+  assert.match(s, /mark = tp\?\.clear && tp\.tall\[0\] && tpFree\(t\) \? tp\.tall\[0\] : null/, 'a wood\'s landmark too');
+  // D-verify-pr609-1: a tapped tile (no kind) hides its props
+  assert.match(src('../demo/src/tileprops-hud.mjs'), /selected: \(\) => \(Number\.isInteger\(FS\?\.selected\?\.idx\) && FS\.selected\.kind !== 'province' \? FS\.selected : null\)/);
+  // verify-pr608: a tree's / mountain's recolour is kept at half size a side (spectator draw time), drawn into the same box
+  const look = src('../../permutation-server/web/frontier/map/tilelook.mjs');
+  assert.match(look, /const half = kind !== 'ground' && w >= 16 && h >= 16;/);
+  assert.match(s, /const draw = \(img, t\) => g\.drawImage\(img, t\.x - s\.ax \* k, t\.y - s\.ay \* k \+ TOP_LIFT, s\.w \* k, s\.h \* k\);/, 'a sprite is drawn into its box, whatever its own size');
+});
