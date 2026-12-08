@@ -88,7 +88,7 @@ test('modes: full draws the moving marks; reduced only still glows; off (and hid
   } finally { setTileFxBiome(null); }
 });
 
-test('budget: over BUDGET_MS a frame the share of effect tiles halves, never under an eighth', () => {
+test('budget: over BUDGET_MS a frame the share of effect tiles halves, then none for a long pause', () => {
   const tiles = Array.from({ length: 200 }, (_, i) => tileAt((i % 20) - 10, Math.floor(i / 20) - 5, 'plains', { camp: true }));
   const painters = {}, fx = { onPaint(layer, fn) { painters[layer] = fn; return () => {}; } };
   let clock = 0;
@@ -97,10 +97,14 @@ test('budget: over BUDGET_MS a frame the share of effect tiles halves, never und
   const before = painters.over(fakeCtx(), view({ tiles }));
   for (let i = 0; i < 40; i++) { painters.ground(fakeCtx(), view({ tiles })); painters.over(fakeCtx(), view({ tiles })); }
   const s = h.stats();
-  assert.ok(s.density >= 0.125 && s.density < 1, `density ${s.density}`);
+  assert.ok(s.density < 1, `density ${s.density}`);
   assert.ok(s.slow >= 1);
   const after = painters.over(fakeCtx(), view({ tiles }));
   assert.ok(after < before, `${after} < ${before} tiles`);
+  // a machine too slow even for an eighth: none, and they stay off for the pause (no blinking)
+  for (let i = 0; i < 200; i++) { painters.ground(fakeCtx(), view({ tiles, t: i })); painters.over(fakeCtx(), view({ tiles, t: i })); }
+  assert.equal(h.stats().density, 0);
+  assert.equal(painters.over(fakeCtx(), view({ tiles, t: 999 })), 0);
   h.off();
 });
 

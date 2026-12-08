@@ -18,7 +18,7 @@
 //   - frames: none of its own when idle life is asking already (fx/idle.mjs asks one about every IDLE_FRAME_MS while it
 //     shows); its own timer asks at the same pace only while something of this file is on screen and nothing painted;
 //   - a frame budget: both painters time themselves; when their mean passes BUDGET_MS the share of tiles that carry an
-//     effect halves (down to an eighth), and comes back when it falls under half of it;
+//     effect halves (down to an eighth, then none for PAUSE_FRAMES frames), and comes back when it falls under half of it;
 //   - soft shapes are pre-rendered once into small sprites (a radial glow, a puff, a mist bank) and stamped with
 //     drawImage: no gradient is made per frame (MDN "Optimizing canvas": pre-render similar primitives).
 //
@@ -147,8 +147,8 @@ function kindsOf(t, st) {
 }
 
 /** Per-frame figures (the probe and the tests read them): density share, mean ms, tiles drawn. */
-const stat = { density: 1, ms: 0, tiles: 0, frames: 0, slow: 0, mode: null, kinds: {} };
-const DENSITY_MIN = 0.125;
+const stat = { density: 1, ms: 0, tiles: 0, frames: 0, slow: 0, mode: null, kinds: {}, pausedAt: 0 };
+const DENSITY_MIN = 0.125, PAUSE_FRAMES = 600;
 
 // The tiles of this frame that carry an effect, in view and in sight (after the budget's share): found once by the
 // first pass of a frame and reused by the other (same tiles array, clock time and view) — a frame visits the model's
@@ -158,7 +158,7 @@ function frameList(st) {
   const tiles = st.tiles ?? [], v = st.view;
   if (frame.tiles === tiles && frame.t === st.t && frame.x === v.x && frame.y === v.y && frame.zoom === st.zoom && frame.density === stat.density && frame.mode === st.mode) return frame.list;
   const list = [];
-  for (const t of tiles) {
+  if (stat.density > 0) for (const t of tiles) {
     if (t.cloud || !visible(t) || !inView(st, t.x, t.y, R * 1.5)) continue;
     const kinds = kindsOf(t, st);
     if (!kinds.length) continue;
@@ -427,7 +427,7 @@ export const tileFxStats = () => ({ ...stat, kinds: { ...stat.kinds } });
  */
 export function installTileFx(fx, { now = () => globalThis.performance?.now?.() ?? Date.now(), budget = BUDGET_MS } = {}) {
   if (!fx || typeof fx.onPaint !== 'function') return { off() {}, stats: tileFxStats, kinds: () => [], enable() {} };
-  Object.assign(stat, { density: 1, ms: 0, tiles: 0, frames: 0, slow: 0, mode: null, kinds: {} });   // (a fresh engine starts at the full share)
+  Object.assign(stat, { density: 1, ms: 0, tiles: 0, frames: 0, slow: 0, mode: null, kinds: {}, pausedAt: 0 });   // (a fresh engine starts at the full share)
   const hidden = () => { try { return !!globalThis.document?.hidden; } catch { return false; } };
   const on = st => enabled && st.mode !== 'off' && st.zoom * R >= TILEFX_MIN_R && st.size?.width > 0 && !hidden();
   let timer = null, last = 0, spent = 0, drawn = 0, enabled = true;
@@ -446,7 +446,10 @@ export function installTileFx(fx, { now = () => globalThis.performance?.now?.() 
       stat.mode = st.mode;
       // the budget: a running mean of both painters' ms a frame; over it the share halves, under half of it it doubles back
       stat.frames++; stat.ms = stat.ms * 0.85 + spent * 0.15; stat.tiles = Math.max(n, drawn);
-      if (stat.ms > budget && stat.density > DENSITY_MIN) { stat.density /= 2; stat.slow++; stat.ms = budget * 0.75; }
+      // (still over at the smallest share: none at all — the frame's loop is skipped too — and a try again only after
+      //  PAUSE_FRAMES frames, so a slow machine does not blink between some and none)
+      if (stat.ms > budget && stat.density > 0) { stat.density = stat.density > DENSITY_MIN ? stat.density / 2 : 0; stat.slow++; stat.ms = budget * 0.75; if (!stat.density) stat.pausedAt = stat.frames; }
+      else if (!stat.density) { if (stat.frames - stat.pausedAt >= PAUSE_FRAMES) { stat.density = DENSITY_MIN; stat.ms = budget * 0.75; } }
       else if (stat.ms < budget / 2 && stat.density < 1 && stat.frames % 30 === 0) stat.density = Math.min(1, stat.density * 2);
       if (stat.tiles) again(st);
       return n;
