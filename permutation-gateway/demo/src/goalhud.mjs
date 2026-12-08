@@ -22,16 +22,14 @@ import { project } from '../../../permutation-server/web/map.mjs';
 import { placeNotices, phoneMarch, sideLift, sideWide, sideWideRoom } from './phonelayout.mjs';
 import { redrawLoop } from './redraw.mjs';
 import { loadOf, lootOf } from '../../screens/demoeconomy.mjs';
-// (path-economy: the great work's tile states, carts, roads and moments — visual only, economyfx.mjs)
-import { createEconomyFx } from './economyfx.mjs';
+// (path-economy: the great work's tile states, carts, roads and moments — visual only, economyfx.mjs; lazy-pathfx,
+//  Q-MQ66-6 (b): it and pathexplore.mjs come in the path effects' chunk, pathfx-lazy.mjs, loaded when the card starts — see pathFxReady)
 import { troopsOf } from '../../../permutation-server/web/frontier/fmarch.mjs';
 import { progressOf, leaderOf } from '../../screens/demogoal.mjs';
 import { BASE_PROD, TIER_BONUS_PCT, BUILDINGS, RES } from '../../screens/rules.mjs';
 import { NATION_PATHS } from '../../screens/demowin.mjs';
 import { answerOf } from '../../../permutation-server/web/frontier/hud/outlook.mjs';
 import { plotsOn } from '../../../permutation-server/web/frontier/hud/plots.mjs';
-import { pathEvents } from './pathchron.mjs';
-import { markerStandardSvg } from './pathexplore.mjs';
 import { bridgeHref } from '../../../permutation-server/web/frontier/realworld.mjs';
 
 const KEYS = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
@@ -2150,7 +2148,22 @@ function flagSvg(n) {
 /** The unexplored marker: a cairn with a pennant — grey while nobody holds it, its holder's colour while one does — drawn as a
  *  standard with its tile's survey ring and the hold as an arc (path-exploration: pathexplore.mjs markerStandardSvg; the
  *  launcher's canvas copy, map/goalmarker.mjs, keeps the plain mark). */
-function markerSvg(n, held = 0, hold = 0) { return markerStandardSvg(Number.isInteger(n) ? n : null, held, hold); }
+function markerSvg(n, held = 0, hold = 0) { return pathMods?.markerStandardSvg?.(Number.isInteger(n) ? n : null, held, hold) ?? ''; }
+
+/** (lazy-pathfx) The path effects' chunk (pathfx-lazy.mjs: economyfx.mjs, pathexplore.mjs, pathchron.mjs) once loaded (null before): the card's
+ *  poll waits for them before it takes its first record, so every marker and cart is drawn with them as before. */
+let pathMods = null;
+let pathModsP = null;
+/** Load them (once); a failed load leaves plain markers (the card itself never waits on it again). */
+function pathFxReady() {
+  pathModsP ??= import('./pathfx-lazy.mjs')
+    .then(x => (pathMods = { createEconomyFx: x.createEconomyFx, markerStandardSvg: x.markerStandardSvg, pathEvents: x.pathEvents }), () => (pathMods = {}));
+  return pathModsP;
+}
+/** What the card calls while the economy presentation is not made (or its chunk did not load): nothing drawn or held. */
+/** The science and economy paths' chronicle lines (pathchron.mjs, from the chunk: warn runs after the poll waited for it). */
+const pathEvents = (prev, g) => pathMods?.pathEvents?.(prev, g) ?? [];
+const NO_ECO = Object.freeze({ step: () => [], holding: () => false, siteHtml: () => '', cart: () => null, cartOf: () => '', glide: () => 0 });
 
 /**
  * The card's HTML from its model `m` and the words `t` (pure: the tests read it): `composing` a march, the castles that
@@ -3114,6 +3127,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   async function pollOnce() {
     try {
       const live = await globalThis.__wyllsDemo?.world?.();
+      if (eco === NO_ECO) { await pathFxReady(); if (eco === NO_ECO && pathMods.createEconomyFx) eco = pathMods.createEconomyFx({ doc, wake: ms => loop.wakeIn(ms) }); }
       last = live?.goal ? live.goal() : null;
       if (last) { await warn(live, last); settleTails(live, last); }
       try { eco.step(last); } catch { /* the presentation only: never the poll */ }
@@ -3138,7 +3152,9 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     } catch { /* the world is not made yet (or is reloading): the next poll */ }
   }
   const loop = redrawLoop(doc);
-  const eco = createEconomyFx({ doc, wake: ms => loop.wakeIn(ms) });
+  // (lazy-pathfx: made at the first poll, once economyfx.mjs is in — `createEconomyFx({ doc, wake: ms => loop.wakeIn(ms) })`)
+  let eco = NO_ECO;
+  pathFxReady();
   setInterval(poll, 700);
   poll();
   // On a phone the card must never lie over the open drawer (demo-goal-polish-1: an unfolded card covered the Hosts
