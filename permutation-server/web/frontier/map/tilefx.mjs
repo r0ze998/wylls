@@ -1,6 +1,6 @@
 // Ambient tile effects (tile-fx; r0ze 2026-12-08 19:59 「てかタイル、上のデザイン、演出。増やしていこう」): the land itself
 // moves a little at the near view — lava that glows and throws embers, mist that drifts over the crystal land and the
-// swamp, crystals that glint, foam that breathes on the shores, birds over the woods, smoke from camps, and the win
+// swamp, crystals that glint, rings that open on the ponds, birds over the woods, smoke from camps, and the win
 // paths' buildings lit (an observatory's lamp, a lighthouse's beam, a market's flags, a council's torches).
 //
 // VISUAL ONLY. Nothing here reads or writes a rule, a number or the world: it reads what the map's model already put on
@@ -8,7 +8,7 @@
 // It is never the only sign of anything.
 //
 // The same machinery as idle life (fx/idle.mjs), on the same engine:
-//   - two painters on fx.onPaint: 'ground' (on the land, under what stands on it: lava glow, shore foam, heat) and
+//   - two painters on fx.onPaint: 'ground' (on the land, under what stands on it: lava glow, pond ripples, fire light) and
 //     'over' (over the props, under the hosts: embers, smoke, mist, glints, beams, flags, birds, snow);
 //   - stateless: every mark is a function of the effects clock and the tile's own coordinates (tileHash, the tile-art
 //     contract; this file's salts 400..499) — no particle pool, no update loop, nothing to do for a tile out of view;
@@ -38,7 +38,7 @@ export const TILEFX_FRAME_MS = 160;
 /** Both painters together, mean ms a frame, before the share of effect tiles is halved (brief: ≤ 1.5 ms at 1440×900). */
 export const BUDGET_MS = 1.5;
 /** This file's salts in the shared tileHash contract (inbox 2026-12-08-1850: tile-art 1..7, props 100..199, edges 200..219, paths 300..399). */
-export const TILEFX_SALT = Object.freeze({ phase: 400, spot: 401, spot2: 402, birds: 403, density: 404, wisp: 405, glint: 406 });
+export const TILEFX_SALT = Object.freeze({ phase: 400, spot: 401, spot2: 402, birds: 403, density: 404, wisp: 405, glint: 406, ripple: 407 });
 
 /** Shared per-tile hash (tile-art's contract, own copy): 32-bit, world tile coords + salt. */
 export function tileHash(q, r, salt) {
@@ -62,7 +62,7 @@ export const PATH_FX = Object.freeze([
   ['v_war_siege', 'fire'], ['v_war_scorch', 'smoulder'], ['v_war_fort', 'torch'], ['v_war_tower', 'torch'],
 ]);
 /** Which pass each kind is drawn in (a kind may have a part in both). */
-const GROUND_KINDS = new Set(['lava', 'foam', 'fire', 'vent', 'smoulder', 'lamp', 'beacon', 'torch', 'spore']);
+const GROUND_KINDS = new Set(['lava', 'ripple', 'fire', 'vent', 'smoulder', 'lamp', 'beacon', 'torch', 'spore']);
 const OVER_KINDS = new Set(['lava', 'mist', 'swamp', 'snow', 'dust', 'fire', 'vent', 'smoulder', 'glint', 'spray', 'spore', 'lamp', 'beacon', 'beam', 'flags', 'torch', 'birds', 'wisp', 'crater']);
 /** Kinds drawn in reduced motion: still glows only. */
 const STILL_KINDS = new Set(['lava', 'fire', 'vent', 'smoulder', 'lamp', 'beacon', 'torch', 'spore', 'crater']);
@@ -86,7 +86,7 @@ export function tileFxKinds(t, biome = 'temperate') {
   const b = BIOME_FX[biome];
   if (b && t.name !== 'water') out.push({ k: b, x: 0, y: 0 });
   if (biome === 'ash' && t.name === 'mountain') out.push({ k: 'crater', x: 0, y: -0.55 });
-  if (t.name === 'water' && t.shore?.length) out.push({ k: 'foam', x: 0, y: 0 });
+  if (t.name === 'water' && unit(t.q, t.r, TILEFX_SALT.ripple) < 0.6) out.push({ k: 'ripple', x: 0, y: 0 });
   if (t.name === 'forest' && !b && unit(t.q, t.r, TILEFX_SALT.birds) < 0.1) out.push({ k: 'birds', x: 0, y: -0.4 });
   if (t.name === 'mountain' && biome !== 'ash' && unit(t.q, t.r, TILEFX_SALT.wisp) < 0.35) out.push({ k: 'wisp', x: 0.1, y: -0.6 });
   if (t.camp) out.push({ k: 'fire', x: 0, y: 0.05 });
@@ -135,32 +135,6 @@ function stamp(ctx, name, x, y, r, a, sy = 1) {
   else { ctx.fillStyle = 'rgba(255,200,120,0.4)'; ctx.beginPath(); ctx.ellipse?.(x, y, r * 0.6, r * 0.6 * sy, 0, 0, TAU); ctx.fill(); }
 }
 
-// ------------------------------------------------------------------ the shores (once per tile object)
-const NEIGHBOURS = [[0, -1], [-1, 0], [-1, 1], [0, 1], [1, 0], [1, -1]];
-const SQRT3 = Math.sqrt(3);
-const offsetOf = (dq, dr) => ({ x: SQRT3 * R * (dq + dr / 2), y: R * 1.5 * dr * FLATTEN });
-const CORNERS = Array.from({ length: 6 }, (_, i) => { const a = Math.PI / 6 + (i * Math.PI) / 3; return { x: Math.cos(a) * R, y: Math.sin(a) * R * FLATTEN }; });
-/** The two corners of the edge toward a neighbour offset, and the edge's outward unit. */
-const EDGES = NEIGHBOURS.map(([dq, dr]) => {
-  const o = offsetOf(dq, dr), l = Math.hypot(o.x, o.y), ux = o.x / l, uy = o.y / l;
-  const two = CORNERS.map((c, i) => ({ i, d: c.x * ux + c.y * uy })).sort((a, b) => b.d - a.d).slice(0, 2).map(e => CORNERS[e.i]);
-  return { a: two[0], b: two[1], ux, uy };
-});
-const shoreCache = new WeakMap();
-/** Mark each water tile of `tiles` with `shore` = the edges (0..5) it shares with land, once per tiles array. */
-export function markShores(tiles) {
-  if (!Array.isArray(tiles) || shoreCache.has(tiles)) return;
-  shoreCache.set(tiles, true);
-  const by = new Map();
-  for (const t of tiles) by.set(`${t.q},${t.r}`, t);
-  for (const t of tiles) {
-    if (t.name !== 'water') continue;
-    const s = [];
-    NEIGHBOURS.forEach(([dq, dr], e) => { const n = by.get(`${t.q + dq},${t.r + dr}`); if (n && !n.cloud && n.name !== 'water') s.push(e); });
-    t.shore = s;
-  }
-}
-
 // ------------------------------------------------------------------ the painters
 const kindsCache = new WeakMap();
 function kindsOf(t, st) {
@@ -177,7 +151,6 @@ const DENSITY_MIN = 0.125;
 
 function forTiles(st, pass, fn) {
   const tiles = st.tiles ?? [];
-  if (pass === 'ground') markShores(tiles);
   const kinds = pass === 'ground' ? GROUND_KINDS : OVER_KINDS, still = st.mode !== 'full';
   let n = 0;
   for (const t of tiles) {
@@ -200,7 +173,7 @@ function forTiles(st, pass, fn) {
 
 const flick = (t, f, seed) => 0.82 + 0.1 * Math.sin(t * f + seed) + 0.08 * Math.sin(t * f * 2.7 + seed * 1.7);
 
-/** On the land: lava's glow, the shores' foam, fires' and lamps' light on the ground. */
+/** On the land: lava's glow, ripples on the ponds, fires' and lamps' light on the ground. */
 export function paintTileFxGround(ctx, st) {
   makeSprites();
   const T = st.t ?? 0, px = st.px ?? 1;
@@ -217,15 +190,18 @@ export function paintTileFxGround(ctx, st) {
         }
         break;
       }
-      case 'foam': {
+      case 'ripple': {
+        // a ring that opens on the pond and fades, now and then (the pond is drawn inside the hex: kept near the centre)
+        if (still) break;
+        const per = 4 + unit(t.q, t.r, TILEFX_SALT.spot) * 3, k = frac(T / per + ph / TAU);
+        if (k > 0.45) break;
+        const u = k / 0.45, rx = R * (0.06 + 0.3 * u), sx = (unit(t.q, t.r, TILEFX_SALT.spot2) - 0.5) * R * 0.4;
         ctx.globalCompositeOperation = 'source-over';
-        ctx.lineCap = 'round';
-        for (const e of t.shore) {
-          const E = EDGES[e], k = still ? 0.5 : 0.5 + 0.5 * Math.sin(T * 0.9 + ph + e * 1.3), back = R * (0.1 + 0.12 * k);
-          const ax = t.x + E.a.x * 0.88 - E.ux * back, ay = t.y + E.a.y * 0.88 - E.uy * back, bx = t.x + E.b.x * 0.88 - E.ux * back, by = t.y + E.b.y * 0.88 - E.uy * back;
-          ctx.globalAlpha = 0.28 + 0.3 * (1 - k);
-          ctx.strokeStyle = 'rgba(244,252,255,1)'; ctx.lineWidth = Math.max(1.2 * px, R * 0.05);
-          ctx.beginPath(); ctx.moveTo(ax, ay); ctx.quadraticCurveTo((ax + bx) / 2 - E.ux * R * 0.06, (ay + by) / 2 - E.uy * R * 0.06, bx, by); ctx.stroke();
+        ctx.strokeStyle = 'rgb(240,250,255)'; ctx.lineWidth = Math.max(1.2 * px, R * 0.035);
+        for (const [d, o] of [[0, 0.7], [0.12, 0.4]]) {
+          if (u <= d) continue;
+          ctx.globalAlpha = o * (1 - u);
+          ctx.beginPath(); ctx.ellipse?.(x + sx, y, rx - d * R, (rx - d * R) * FLATTEN * 0.6, 0, 0, TAU); ctx.stroke();
         }
         ctx.globalCompositeOperation = 'lighter';
         break;
@@ -255,7 +231,7 @@ export function paintTileFxOver(ctx, st) {
       case 'lava': case 'vent': {
         // embers rise from the cracks, sway, cool from yellow to red and go out (reduced motion: the ground's glow alone)
         if (still) break;
-        const many = a.k === 'vent' ? 10 : 6;
+        const many = a.k === 'vent' ? 10 : 5;
         ctx.globalCompositeOperation = 'lighter';
         for (let i = 0; i < many; i++) {
           const h = frac(u0 * 7.31 + i * 0.618), per = 2.2 + h * 1.6, k = frac(T / per + h);
@@ -281,7 +257,7 @@ export function paintTileFxOver(ctx, st) {
         for (let i = 0; i < 3; i++) {
           const h = frac(u0 * 3.3 + i * 0.37), k = frac(T * (0.03 + 0.02 * h) + h);
           const mx = x + (k - 0.5) * R * 1.7, my = y + (h - 0.5) * R * 0.9 * FLATTEN + R * 0.1, o = Math.sin(k * Math.PI);
-          stamp(ctx, name, mx, my, R * (0.85 + 0.3 * h), 0.62 * o, 0.45);
+          stamp(ctx, name, mx, my, R * (0.85 + 0.3 * h), (a.k === 'mist' ? 0.62 : 0.5) * o, 0.45);
         }
         if (a.k === 'swamp') fireflies(ctx, T, x, y, u0, px);
         else glints(ctx, T, x, y, u0, px, 2, 0.6);

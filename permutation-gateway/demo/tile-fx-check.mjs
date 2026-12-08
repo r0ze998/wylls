@@ -5,8 +5,9 @@
 //   fps while panning (the map paints every frame), the map's own draw ms a frame, the effects' own ms a frame
 //   (__wyllsTileFx.stats().ms, both painters), and map draws a second at rest (the effects must not add frames).
 // The same on the spectator's page (all land in sight: the worst case for cost, and where every kind shows). There, with
-// the effects, it also checks: effects are drawn; Effects off (the player's setting, FS.ui.effects) draws nothing; reduced motion (the system setting) draws only still glows and asks no frame; a hidden tab paints none;
-// no console / page / HTTP error; the same world at the same turn with or without them. --shots DIR: stills of the home
+// the effects, it also checks: effects are drawn; Effects off (the player's setting, FS.ui.effects) draws nothing;
+// reduced motion (the system setting) draws only still glows; a hidden tab paints none. Every session: no console /
+// page / HTTP error; the player's world is the same with or without them (village, castles; the turn ±1). --shots DIR: stills of the home
 // view and of the nearest tile of each effect kind; --clips: short webm clips there (converted to mp4/gif by the caller).
 //
 //   node tile-fx-check.mjs [--dir dist] [--shots DIR] [--clips] [--sizes 1440x900,390x844] [--runs 5] [--throttle 1]
@@ -115,10 +116,10 @@ async function session(size, on, { clips = false, spectate = false } = {}) {
   if (on && spectate) {
     // Effects off (the player's setting) draws nothing; reduced motion only still glows and asks no frame; hidden: none
     const frames = () => page.evaluate(() => globalThis.__wyllsTileFx.stats().frames);
-    await page.evaluate(() => { globalThis.__wyllsDemo.modules['fstate.mjs'].FS.ui.effects = 'off'; globalThis.__tfMap.invalidate(); });
+    await page.evaluate(() => { const FS = globalThis.__wyllsDemo.modules['fstate.mjs'].FS; FS.ui = { ...(FS.ui ?? {}), effects: 'off' }; globalThis.__tfMap.invalidate(); });
     await sleep(600); const f0 = await frames(); await page.evaluate(() => globalThis.__tfMap.invalidate()); await sleep(1500); const f1 = await frames();
     check(f1 === f0, `${tag}: Effects off: no effect painted (frames ${f0} → ${f1})`);
-    await page.evaluate(() => { globalThis.__wyllsDemo.modules['fstate.mjs'].FS.ui.effects = 'full'; });
+    await page.evaluate(() => { const FS = globalThis.__wyllsDemo.modules['fstate.mjs'].FS; FS.ui = { ...(FS.ui ?? {}), effects: 'full' }; });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.evaluate(() => globalThis.__tfMap.invalidate()); await sleep(800);
     const red = await page.evaluate(() => globalThis.__wyllsTileFx.stats());

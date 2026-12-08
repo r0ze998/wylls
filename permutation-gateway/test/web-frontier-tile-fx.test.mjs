@@ -1,5 +1,5 @@
 // tile-fx (r0ze 2026-12-08 19:59 「演出。増やしていこう」): ambient tile effects at the near view (web/frontier/map/tilefx.mjs).
-// Held here: visual only (reads model tiles, writes nothing on them but the cached shore list), only tiles in view and in
+// Held here: visual only (reads model tiles, writes nothing on them), only tiles in view and in
 // sight, nothing with Effects off / a hidden page / a far view, still glows only with reduced motion (and no frame asked),
 // the frame budget halves the share of effect tiles, the kinds per terrain / biome / prop / path art, the salts stay in
 // 400..499 of the shared tileHash contract, and the demo starts it from the one lazy chunk (first-load budget untouched).
@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  BIOME_FX, PATH_FX, PROP_FX, TILEFX_MIN_R, TILEFX_SALT, installTileFx, markShores, paintTileFxGround, paintTileFxOver,
+  BIOME_FX, PATH_FX, PROP_FX, TILEFX_MIN_R, TILEFX_SALT, installTileFx, paintTileFxGround, paintTileFxOver,
   setTileFxBiome, tileFxKinds, tileHash,
 } from '../../permutation-server/web/frontier/map/tilefx.mjs';
 
@@ -45,8 +45,10 @@ test('kinds: biome, terrain, camp, props and path art each give their effect; a 
   assert.deepEqual(tileFxKinds(tileAt(0, 0, 'mountain'), 'ash').map(a => a.k), ['lava', 'crater']);
   for (const [b, k] of Object.entries(BIOME_FX)) assert.ok(tileFxKinds(tileAt(1, 2, 'grassland'), b).some(a => a.k === k), b);
   assert.deepEqual(tileFxKinds(tileAt(0, 0, 'grassland'), 'temperate'), []);
-  assert.deepEqual(tileFxKinds(tileAt(0, 0, 'water', { shore: [1, 2] })).map(a => a.k), ['foam']);
-  assert.deepEqual(tileFxKinds(tileAt(0, 0, 'water', { shore: [] })), []);
+  // ponds: most water tiles have a ripple now and then (by the tile's hash), never a land effect
+  const ponds = Array.from({ length: 200 }, (_, i) => tileFxKinds(tileAt(i, 3 - i, 'water'), 'ash').map(a => a.k).join());
+  assert.ok(ponds.every(k => k === '' || k === 'ripple'));
+  assert.ok(ponds.filter(Boolean).length > 80 && ponds.filter(Boolean).length < 160, `${ponds.filter(Boolean).length}/200 ponds ripple`);
   assert.deepEqual(tileFxKinds(tileAt(0, 0, 'plains', { camp: true })).map(a => a.k), ['fire']);
   assert.deepEqual(tileFxKinds(tileAt(0, 0, 'plains', { tp: { tall: [{ id: 'vent', x: 0.1, y: 0.2 }], flat: [{ id: 'crystal_blue', x: 0, y: 0 }] } })).map(a => a.k), ['vent', 'glint']);
   assert.deepEqual(tileFxKinds(tileAt(0, 0, 'plains', { path: ['library_2', 'v_exp_lighthouse', 'route_1'] })).map(a => a.k), ['lamp', 'beam']);
@@ -59,23 +61,14 @@ test('kinds: biome, terrain, camp, props and path art each give their effect; a 
   for (const k of [...Object.values(PROP_FX), ...PATH_FX.map(e => e[1]), ...Object.values(BIOME_FX)]) assert.ok(drawn.has(k), k);
 });
 
-test('shores: a water tile knows which of its edges meet land, once per tiles array', () => {
-  const w = tileAt(0, 0, 'water'), l = tileAt(1, 0, 'grassland'), w2 = tileAt(0, 1, 'water'), c = tileAt(-1, 0, 'cloud', { cloud: true });
-  const tiles = [w, l, w2, c];
-  markShores(tiles);
-  assert.deepEqual(w.shore, [4]);
-  assert.deepEqual(w2.shore, [5]);
-  w.shore = 'kept'; markShores(tiles); assert.equal(w.shore, 'kept');
-});
-
-test('culling: only tiles in view and in sight are drawn; a far view draws nothing', () => {
+test('culling: only tiles in view and in sight are drawn', () => {
   const tiles = [tileAt(0, 0, 'plains', { camp: true }), tileAt(60, 0, 'plains', { camp: true }), tileAt(1, 0, 'plains', { camp: true, fog: 'unopened' }), tileAt(0, 1, 'plains', { camp: true, lv: 2 }), tileAt(1, 1, 'plains', { camp: true, cloud: true })];
   assert.equal(paintTileFxOver(fakeCtx(), view({ tiles })), 1);
   assert.equal(paintTileFxGround(fakeCtx(), view({ tiles })), 1);
 });
 
 test('modes: full draws the moving marks; reduced only still glows; off (and hidden, far) nothing through the engine', () => {
-  const tiles = [tileAt(0, 0, 'plains', { camp: true }), tileAt(1, 0, 'grassland'), tileAt(0, 1, 'water', { shore: [1] })];
+  const tiles = [tileAt(0, 0, 'plains', { camp: true }), tileAt(1, 0, 'grassland'), tileAt(0, 1, 'grassland')];
   setTileFxBiome((q, r) => (q === 1 && r === 0 ? 'mist' : 'temperate'));
   try {
     const full = fakeCtx(); assert.equal(paintTileFxOver(full, view({ tiles })), 2);   // camp smoke + mist banks
