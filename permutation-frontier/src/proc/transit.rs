@@ -454,7 +454,11 @@ fn return_home(
 ) -> R<bool> {
     let unit = unit_from_u8(t.unit).ok_or(BAD_ACCOUNT)?;
     let doctrine = of_faction(t.faction).ok_or(BAD_ACCOUNT)?;
-    let dealt = super::holding::bps16(doctrine.dealt_bps(Posture::Stance(Stance::Hold), false))?;
+    // iron (Q-ERA-I1 (b), defence): the home village it returns to
+    let dealt = super::holding::dealt_with(
+        super::holding::defending_techs(&holding.try_borrow_data()?, t.faction)?,
+        doctrine.dealt_bps(Posture::Stance(Stance::Hold), false),
+    )?;
     let from = now_bell.checked_add(1).ok_or(OVERFLOW)?;
     let ready = t
         .depart_bell

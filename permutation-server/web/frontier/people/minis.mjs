@@ -177,10 +177,12 @@ export function preloadMinis(faction) {
  * or two when a blow lands. Returns false when its sheet has not loaded yet (the caller draws its stand-in).
  * New host art is plugged in here and nowhere else (people/README.md, "Host art").
  */
-export function paintMini(ctx, x, y, s, kind, { faction = 0, face = 1, step = 0, walking = false, alpha = 1, lunge = 0, own = false, pulse = 0, shade = 1, camp = false, flash = 0 } = {}) {
+export function paintMini(ctx, x, y, s, kind, { faction = 0, face = 1, step = 0, walking = false, alpha = 1, lunge = 0, own = false, pulse = 0, shade = 1, camp = false, flash = 0, idle = null } = {}) {
   if (!camp && !(faction >= 0 && faction < 6)) return false;
   const w = s * MINI_CELL_U;
-  const { row, col } = miniCell(kind, { face, walking, step });
+  // (`idle` {sx, sy, dx, frame}: a standing figure's breath and weight shift, people/hoststage.mjs hostIdle: the sheet's
+  // step frame for a moment, and a stretch about its feet; the gold ring stays on the ground as it is)
+  const { row, col } = miniCell(kind, idle?.frame && !walking ? { face, walking: true, step: 0 } : { face, walking, step });
   const lx = x + (face < 0 ? -1 : 1) * lunge * s * 0.12;
   const bob = walking ? Math.abs(Math.sin(step * Math.PI * 2)) * s * 0.02 : 0;
   const dx = lx - w * MINI_ANCHOR[0], dy = y - bob - w * MINI_ANCHOR[1];
@@ -204,9 +206,12 @@ export function paintMini(ctx, x, y, s, kind, { faction = 0, face = 1, step = 0,
     const cell = img.width / 6;
     ctx.save();
     ctx.globalAlpha = a0 * alpha;
+    const live = idle && (idle.sx !== 1 || idle.sy !== 1 || idle.dx);
+    if (live) { ctx.save(); ctx.translate(lx + (idle.dx ?? 0) * s, y); ctx.scale(idle.sx ?? 1, idle.sy ?? 1); ctx.translate(-lx, -y); }
     const soft = shade < 1 ? softCell(img, Math.round(cell), row, col, shade) : null;
     if (soft) ctx.drawImage(soft, dx, dy, w, w);
     else ctx.drawImage(img, col * cell, row * cell, cell, cell, dx, dy, w, w);
+    if (live) ctx.restore();
     if (own) {   // the viewer's own: a gold ring around the base
       const r = s * miniBaseR(kind) * 1.18;
       ctx.globalAlpha = a0 * alpha * (0.75 + pulse * 0.25);

@@ -14,15 +14,37 @@ if (globalThis.document) {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => startCampHud(), { once: true });
   else startCampHud();
 }
+// (path-map-changes: each win path's lasting map tiles — maphud.mjs, its own chunk; pmc-enable, owner r0ze 2026-12-08
+//  10:07: the map changes are ON by default, so it is loaded on every page but ?mapchanges=0, as boot.mjs's world side)
+if (globalThis.document && new URL(globalThis.location.href).searchParams.get('mapchanges') !== '0') {
+  import('./maphud.mjs').then(m => { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => m.startMapHud(), { once: true }); else m.startMapHud(); }).catch(() => {});
+}
 import '../../../permutation-server/web/frontier/app.mjs';
 // WYL-16 path-tiles: the win paths' tile art on the map (pathtiles-hud.mjs; its own lines, apart from the HUDs' start line)
 // (lazy-pathfx, Q-MQ66-6 (b): the path effects are a chunk of their own, loaded by a dynamic import right after the page's
-//  first-load script — not part of the first-load budget, demo/check.mjs; ?pathtiles=off fetches no path-tiles chunk)
+//  first-load script — not part of the first-load budget, demo/check.mjs; ?pathtiles=off starts no path-tiles feed; the one chunk is fetched all the same)
 // (one chunk for all of them, pathfx-lazy.mjs; goalhud.mjs asks for the same one)
-let pathFxP = null;
-const pathFxChunk = () => (pathFxP ??= import('./pathfx-lazy.mjs'));
+// (fix-lp76, Q-LP76-2 (a): the import and its one retry after a failed fetch are pathfx-load.mjs's — the effects below start
+//  when the chunk is in, late after a retry; "no chunk" is only after both failed)
+import { pathFxChunk } from './pathfx-load.mjs';
 const pathTilesOff = (() => { try { return new URLSearchParams(globalThis.location?.search ?? '').get('pathtiles') === 'off'; } catch { return false; } })();
 if (globalThis.document && !pathTilesOff) pathFxChunk().then(({ startPathTiles }) => startPathTiles({ FS: fstate.FS, invalidate: fstate.invalidate }), () => { /* no chunk: the map without the path art */ });
+// tile-art: the looks of the ground (more pictures of each kind of land, the biomes), from the same chunk; ?tileart=off
+// (the painter's setter is the page's own, handed in: the chunk's starter imports the looks alone, nothing of the page)
+import { setTileLook } from '../../../permutation-server/web/frontier/map/sprites.mjs';
+if (globalThis.document) pathFxChunk().then(({ startTileLook }) => startTileLook({ set: setTileLook }), () => { /* no chunk: the first art alone */ });
+// tile-edges: where kinds of land meet — the shared painter draws them only when a page asks (demo only, manager 22:56;
+// local play and the devnet page never call this); ?edges=off / ?tiles=off still win
+import { enableTileEdges } from '../../../permutation-server/web/frontier/map/sprites.mjs';
+if (globalThis.document) enableTileEdges();
+// tile-props: on-tile props (decoration only; tileprops-hud.mjs), from the same lazy chunk; ?tileprops=off fetches nothing for them
+// (tiles-all: every tile switch is read through map/tileswitch.mjs — ?tiles=off turns them all off)
+import { tileSwitchOff } from '../../../permutation-server/web/frontier/map/tileswitch.mjs';
+const tilePropsOff = tileSwitchOff('tileprops');
+import { setTileWater } from '../../../permutation-server/web/frontier/map/sprites.mjs';
+const tileWaterOff = tileSwitchOff('tilewater');   // tile-water: the water's looks, props and effects (visual only; ?tilewater=off)
+if (globalThis.document && !tileWaterOff) pathFxChunk().then(({ startTileWater }) => startTileWater({ set: setTileWater }), () => { /* no chunk: the water as before */ });
+if (globalThis.document && !tilePropsOff) pathFxChunk().then(({ startTileProps }) => startTileProps({ FS: fstate.FS, invalidate: fstate.invalidate }), () => { /* no chunk: the map without the props */ });
 import { startGoalHud } from './goalhud.mjs';
 import { startTravelHud } from './travelhud.mjs';
 import { startClashKeep } from './clashkeep.mjs';
@@ -44,6 +66,11 @@ if (globalThis.__wyllsDemo?.modules) Object.assign(globalThis.__wyllsDemo.module
 // path-complete moments and the card's cap badges — visual only, from the goal record (pathfx-science.mjs)
 import { fx as pageFx } from '../../../permutation-server/web/frontier/fx/engine.mjs';
 if (globalThis.document) pathFxChunk().then(({ startSciencePathFx }) => startSciencePathFx({ fx: pageFx, FrontierMap: fmap.FrontierMap }), () => { /* no chunk: no science effects */ });
+// tile-fx: ambient effects on the tiles at the near view (map/tilefx.mjs, same chunk): lava glow and embers, mist, glints,
+// shore foam, birds, camp smoke, the path buildings lit — visual only; Effects off = none, reduced motion = still glows.
+// ?tilefx=off: the map without them (the perf "before"). __wyllsTileFx: the probe reads its per-frame figures.
+const tileFxOff = tileSwitchOff('tilefx');   // (tiles-all: the one switch list, map/tileswitch.mjs — ?tilefx=off|0, ?tiles=off)
+if (globalThis.document && !tileFxOff) pathFxChunk().then(({ installTileFx }) => { globalThis.__wyllsTileFx = installTileFx(pageFx); }, () => { /* no chunk: no tile effects */ });
 
 // the demo's single-player goal (its card, the castle flags on the map and the result screen: goalhud.mjs) and its
 // travelers (their markers on the map, the list and the talk / trade panel: travelhud.mjs) and its background music
@@ -74,3 +101,6 @@ if (globalThis.document) pathFxChunk().then(({ startExploreFx }) => whenParsed((
 // path-diplomacy: the world council's, aid's and peace's effects and tiles on the map (diplomacyfx.mjs, visual only)
 import { fx as pathFx } from '../../../permutation-server/web/frontier/fx/engine.mjs';
 if (globalThis.document) pathFxChunk().then(({ startDiplomacyFx }) => whenParsed(() => startDiplomacyFx(document, { fx: pathFx })), () => { /* no chunk: no diplomacy effects */ });
+// village-bld-wire: the bigger village buildings on their tiles and the village's growth (buildings2-hud.mjs, visual only;
+// ?bld2=off keeps the code art). In the same lazy chunk: the first-load budget is unchanged
+if (globalThis.document) pathFxChunk().then(({ startBuildings2 }) => whenParsed(() => startBuildings2({ fx: pathFx, invalidate: fstate.invalidate })), () => { /* no chunk: the code art */ });

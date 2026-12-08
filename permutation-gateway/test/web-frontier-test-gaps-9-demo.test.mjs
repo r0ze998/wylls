@@ -31,6 +31,9 @@ const NOTE_KEY = 'wylls-demo-save-note';
 register(`data:text/javascript,${encodeURIComponent(`
   export async function resolve(spec, ctx, next) {
     if (spec === 'demo:config') return { shortCircuit: true, url: 'data:text/javascript,' + encodeURIComponent('export const DEMO = Object.freeze(${JSON.stringify(DEMO).replace(/'/g, "\\'")});') };
+    // (pmc-enable: the map changes are ON by default, so boot.mjs imports './demo-mapchanges.js' — the file build.mjs
+    //  bundles from screens/demomapchanges-world.mjs next to demo-world.js; here the source itself answers it)
+    if (spec === './demo-mapchanges.js' && String(ctx.parentURL).includes('/demo/src/boot.mjs')) return { shortCircuit: true, url: ${JSON.stringify(new URL('../screens/demomapchanges-world.mjs', import.meta.url).href)} };
     return next(spec, ctx);
   }`)}`);
 

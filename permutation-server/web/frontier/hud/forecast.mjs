@@ -13,18 +13,43 @@ import { doctrineDealtBps } from '../fdoctrine.mjs';
 import { buildClashArgs, resolveArgs } from '../screens/report.mjs';
 import { retreatBps, arrivalStamina, ENGAGE_STAMINA } from '../fmarch.mjs';
 import { sha256 } from '../../sdk/sha256.mjs';
+import { TECHS, RESEARCH_V1 } from '../flocalplay-research.mjs';
 
 export const FORECAST_RUNS = 12;
 
 // (fix-loop22, LP22-4: the arrival stamina as the chain counts it lives in fmarch.mjs — the keep list reads it too)
 export { arrivalStamina, ENGAGE_STAMINA };
 
-/** The ClashInputs-shaped input with the viewer's host as the only arrival. */
+// (fix-iron-forecast, Q-PK507-3 (a)) Iron (Q-ERA-I1 (b)): a host leaving a village whose techs in effect include iron
+// deals × 1.05 — the program writes it at Depart and Reveal (proc/holding.rs `dealt_with` over `departing_techs` of the
+// Holding the Depart names). The forecast sent `dealt: 0` (× 1.0) whatever the village knew.
+const IRON_BIT = 1 << TECHS.find(t => t.key === 'iron').id;
+/** permutation-rules doctrine::bounds::COMBAT_MAX_BPS: the clash kernel refuses a fighter dealing more (BadMultiplier). */
+export const COMBAT_MAX_BPS = 11_500;
+/**
+ * permutation-rules research::dealt_bps: `bps` × (10,000 + 500) / 10,000 rounded down when `techs` include iron, never
+ * past COMBAT_MAX_BPS (fix-ffd, owner Q-FFD-1 (a) 2026-12-06: C Ember Assault 11,025 and A Wardens Brace 11,000 would be
+ * 11,576 / 11,550 and the whole clash refused — both cap at 11,500), else `bps`.
+ */
+export const ironDealtBps = (techs, bps) => ((techs & IRON_BIT) ? Math.min(Math.floor((bps * (10_000 + RESEARCH_V1.ironDealtBps)) / 10_000), COMBAT_MAX_BPS) : bps);
+/**
+ * The arrival's `dealt` for the forecast from `techs`, the techs in effect at the village it leaves
+ * (flocalplay-research.mjs `holdingTechs`), over `base`, the doctrine's number for the nation and stance
+ * (fdoctrine.mjs `doctrineDealtBps`, main's fix-forecast-doctrine Q-FIF-1 (b)) — as the program writes it,
+ * proc/holding.rs `dealt_with(departing_techs, doctrine dealt_bps)`: `ironDealtBps(techs, base)`, capped at 11,500.
+ * No nation known (`base` null): 0 (the kernel reads 0 as × 1.0) without iron, else `ironDealtBps(techs, 10,000)` = 10,500.
+ * (era-stack-refresh: the merge of #514's iron and main's doctrine forecast.)
+ */
+export const arrivalDealt = (techs, base = null) => (base == null ? ((techs & IRON_BIT) ? ironDealtBps(techs, 10_000) : 0) : ironDealtBps(techs, base));
+/** Whether `techs` include iron (the forecast's key changes with it, so a newly learned iron recomputes the forecast). */
+export const hasIron = techs => ((techs ?? 0) & IRON_BIT) !== 0;
+
+/** The ClashInputs-shaped input with the viewer's host as the only arrival (`c.departTechs`: the techs of the village it leaves). */
 export function forecastInputs(c, faction) {
   const h = c.host, bell = c.arriveBell;
   const stamina = arrivalStamina(h, c.departBell, bell);
   const retreat = c.retreat === 'never' ? 0 : retreatBps(c.retreat, c.ratio) ?? 0;
-  return { p: c.dest.p, q: c.dest.q, bell, arrivals: [{ present: 1, hostId: BigInt(h.id), faction, unit: h.unit, troops: h.troops * 1000, stamina, tile: c.dest.tile, stance: c.stance ?? 0, retreat, dealt: doctrineDealtBps(faction, c.stance ?? 0) ?? 0 }] };
+  return { p: c.dest.p, q: c.dest.q, bell, arrivals: [{ present: 1, hostId: BigInt(h.id), faction, unit: h.unit, troops: h.troops * 1000, stamina, tile: c.dest.tile, stance: c.stance ?? 0, retreat, dealt: arrivalDealt(c.departTechs ?? 0, doctrineDealtBps(faction, c.stance ?? 0)) }] };
 }
 
 /**
@@ -73,8 +98,8 @@ export function compareStances(kernel, c, province, faction, runs = COMPARE_RUNS
   return out;
 }
 /** The key a comparison is for: the forecast's without the stance (choosing a stance does not recompute it). */
-export const compareKey = c => (c?.host && c.dest ? `${c.host.id}|${c.dest.p},${c.dest.q},${c.dest.tile}|${c.arriveBell}|${c.retreat}|${c.ratio}|d${c.departBell ?? ''}` : null);
+export const compareKey = c => (c?.host && c.dest ? `${c.host.id}|${c.dest.p},${c.dest.q},${c.dest.tile}|${c.arriveBell}|${c.retreat}|${c.ratio}|d${c.departBell ?? ''}${hasIron(c.departTechs) ? '|iron' : ''}` : null);
 
 /** The key a forecast is for (recompute when any input changes). */
 // (fix-loop22: and the departure turn — the arrival stamina is read from it, `arrivalStamina`)
-export const forecastKey = c => (c?.host && c.dest ? `${c.host.id}|${c.dest.p},${c.dest.q},${c.dest.tile}|${c.arriveBell}|${c.stance}|${c.retreat}|${c.ratio}|d${c.departBell ?? ''}` : null);
+export const forecastKey = c => (c?.host && c.dest ? `${c.host.id}|${c.dest.p},${c.dest.q},${c.dest.tile}|${c.arriveBell}|${c.stance}|${c.retreat}|${c.ratio}|d${c.departBell ?? ''}${hasIron(c.departTechs) ? '|iron' : ''}` : null);

@@ -404,6 +404,60 @@ fn g13_cq_declare_siege_on_an_outpost_reserves_a_slot() {
     assert_cq(send_declare(&mut f, &k.x, k.declare_ix()), Cq::SiegeBusy);
 }
 
+/// Wallcraft (Q-ERA-E-1 (a), owner r0ze 2026-12-05 16:25): the besieged
+/// village's techs in effect (its research mask gated by its own faction,
+/// read at the declaration) make the siege need `ceil(bells × 1.1)`: walls
+/// 400 → 36 + 8 = 44 → 49; 0 walls 36 → 40. A mask of another nation (a
+/// village captured since), or a mask without wallcraft, leaves 44. The mask
+/// is crafted (its only writer, WideResearchApply, is absent from S1).
+#[test]
+fn era23_wallcraft_siege_needs_ten_percent_more_bells_rounded_up() {
+    use permutation_rules::frontier::research::{tech, VillageResearch};
+    const WALLCRAFT: u16 = 1 << tech::WALLCRAFT;
+    let required = |walls: u32, mask: Option<VillageResearch>| -> u8 {
+        let mut k = Cast::new();
+        k.c.edit(&k.o.province, |d| {
+            let o = P::site(k.o.site as usize) + SM::WALLS_COMMITTED;
+            d[o..o + 4].copy_from_slice(&walls.to_le_bytes())
+        });
+        if let Some(m) = mask {
+            let o = frontier_abi::v2::layout::player::holding::RSV_1258;
+            k.c.edit(&k.o.holding, |d| d[o..o + 2].copy_from_slice(&m.to_le()));
+        }
+        let l = expect_lands(k.declare(), "declare_on(");
+        let r = k.w.cq_record(&k.c, &k.o.province, k.o.site);
+        assert_eq!(one(&l, CqKind::SIEGE_DECLARED).u8(11), r.required);
+        r.required
+    };
+    // the outpost belongs to V (faction 1)
+    assert_eq!(required(400, None), 44, "no research");
+    assert_eq!(
+        required(400, Some(VillageResearch::new(WALLCRAFT, 1, true))),
+        49
+    );
+    assert_eq!(
+        required(0, Some(VillageResearch::new(WALLCRAFT, 1, true))),
+        40
+    );
+    assert_eq!(
+        required(1_200, Some(VillageResearch::new(WALLCRAFT, 1, true))),
+        66
+    );
+    assert_eq!(
+        required(400, Some(VillageResearch::new(WALLCRAFT, 0, true))),
+        44,
+        "another nation's mask (the village was captured since) counts for nothing"
+    );
+    assert_eq!(
+        required(
+            400,
+            Some(VillageResearch::new(0x0FFF & !WALLCRAFT, 1, true))
+        ),
+        44,
+        "every other tech leaves the bells alone"
+    );
+}
+
 /// §3.4 step 10 / §5.9 "no permissionless freeze" (W2R2-C1): ANY open
 /// ticket (slot 1 included) holds one rent in the escrow, as FileTicket
 /// sizes it, so a reservation made beside a slot-1 ticket tops the escrow up
@@ -1024,6 +1078,82 @@ fn g13_cq_settle_capture_credited_keeps_the_stores() {
     );
     assert_eq!(one(&l, CqKind::CAPTURE_SETTLED).u8(1), 1, "credited");
     assert!(gold(&k.c, &k.o.holding) >= g, "the stores stay");
+}
+
+/// fix-512 (Q-VPR512-1 (a), owner 2026-12-05 19:11): retaking a captured
+/// village restores every era effect, administration's store cap too. The
+/// real SettleCapture, the village's research mask set the way an apply leaves
+/// it: (1) the owner's own techs (writing + administration, caps at the tier's
+/// +10 %) stop counting at the capture → the tier's caps; (2) a village
+/// holding the CAPTOR's mask (a recapture by the nation that applied it, caps
+/// at the tier's as the earlier capture left them) gets administration back
+/// at once → the tier's +10 %; (3) no administration on either side (every V1
+/// / S1 village, a writing-only one, a third nation's) → the caps untouched.
+#[test]
+fn g13_cq_settle_capture_moves_administration_caps_with_the_techs_in_effect() {
+    use frontier_abi::layout::player::accrual as AC;
+    use permutation_rules::frontier::research::{tech, VillageResearch};
+    let (admin, writing) = (1u16 << tech::ADMINISTRATION, 1u16 << tech::WRITING);
+    let caps = |c: &Chain, h: &Address| -> Vec<i64> {
+        read_kholding(&c.data(h))
+            .stores
+            .iter()
+            .map(|s| s.cap)
+            .collect()
+    };
+    // mask: (techs, whose: 0 the owner's, 1 the captor's, 2 a third nation's)
+    let run = |mask: Option<(u16, u8)>, cap: Option<i64>| -> (Vec<i64>, Vec<i64>, i64) {
+        let mut k = Cast::new();
+        let owner = k.c.data(&k.o.holding)[H::FACTION];
+        let captor = k.c.data(&k.x.citizen)[C::FACTION];
+        assert_ne!(owner, captor);
+        let tier_cap = read_kholding(&k.c.data(&k.o.holding)).tier.storage_cap();
+        k.c.edit(&k.o.holding, |d| {
+            if let Some((techs, whose)) = mask {
+                let third = (0..6).find(|f| *f != owner && *f != captor).unwrap();
+                let f = [owner, captor, third][whose as usize];
+                let m = VillageResearch::new(techs, f, true).to_le();
+                d[H::RSV_1258..H::RSV_1258 + 2].copy_from_slice(&m);
+            }
+            if let Some(cap) = cap {
+                for i in 0..8 {
+                    let o = H::STORES + i * AC::SIZE + AC::CAP;
+                    d[o..o + 8].copy_from_slice(&cap.to_le_bytes());
+                }
+            }
+        });
+        let before = caps(&k.c, &k.o.holding);
+        complete_capture(&mut k);
+        let anyone = k.c.funded(b"cq-anyone", 1);
+        let ix = capture_ix(&k, &anyone);
+        expect_lands(
+            mc_send(&mut k.c, I2::SettleCapture, ix, &[&anyone]),
+            "capture_ix(",
+        );
+        assert_eq!(k.c.data(&k.o.holding)[H::FACTION], captor);
+        (before, caps(&k.c, &k.o.holding), tier_cap)
+    };
+    // (1) the capture: 1.1× → the tier's
+    let (_, _, tc) = run(None, None);
+    let (before, after, _) = run(Some((writing | admin, 0)), Some(tc * 11 / 10));
+    assert_eq!(before, vec![tc * 11 / 10; 8]);
+    assert_eq!(after, vec![tc; 8], "captured: the tier's caps");
+    // (2) the recapture: the tier's → 1.1× again
+    let (_, after, _) = run(Some((writing | admin, 1)), Some(tc));
+    assert_eq!(
+        after,
+        vec![tc * 11 / 10; 8],
+        "retaken: the tier's +10 % again"
+    );
+    // (3) untouched: no mask (S1), writing only (the owner's), a third nation's administration
+    for (mask, cap) in [
+        (None, None),
+        (Some((writing, 0)), Some(tc * 3)),
+        (Some((writing | admin, 2)), Some(tc * 3)),
+    ] {
+        let (before, after, _) = run(mask, cap);
+        assert_eq!(after, before, "no administration on either side: {mask:?}");
+    }
 }
 
 /// §3.6 Free City capture: the Holding created at its canonical address
