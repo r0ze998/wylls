@@ -80,6 +80,8 @@ jobs:
         run: |
           python3 -c 'import yaml' 2>/dev/null || pip install --user pyyaml==6.0.2
           python3 scripts/ci/check-ci-keyfree.py .github/workflows/ci.yml .github/workflows/pages-demo.yml
+          # fix-ci-keeper-filter: the cargo test count guard and its use on every filtered keeper lib run
+          python3 -I scripts/tests/test_cargo_test_count.py
       # (test-gaps-10: the checker's walletless-demo smoke rule on small workflow files; #309, finish-pr309 N6)
       - name: Key-free checker, demo smoke rule (temp workflow files; no browser)
         run: |
@@ -816,8 +818,18 @@ jobs:
           cargo test --locked -p keeper --test cluster_feed_v1
           cargo test --locked -p keeper --test cluster_feed_store
           # keeper-test-seam: the key-free send-pass / care tests (see the playable-lane step) without features.
-          cargo test --locked -p keeper --lib -- tg6_ fkc_ v290_ test_gaps_6_
+          # fix-ci-keeper-filter: a filter that matches nothing passes silently, so each filtered lib run is logged and
+          # scripts/ci/cargo-test-count.py fails the step below its pinned count (the names stay in the log).
+          cargo test --locked -p keeper --lib -- tg6_ fkc_ v290_ test_gaps_6_ 2>&1 | tee "$RUNNER_TEMP/keeper-lib-tg6.log"
+          python3 -I ../scripts/ci/cargo-test-count.py "$RUNNER_TEMP/keeper-lib-tg6.log" --min 15 --name tg6_ --name fkc_ --name v290_ --name test_gaps_6_
           cargo test --locked -p keeper --test key_free_send_pass
+          # fix-ci-keeper-filter (test-gaps-60): #571 keeper-skip-fix and #600 keeper-stall2's lib tests (the anchor
+          # backfill, game writes before housekeeping, feed-known landings, the stale skip) matched no filter above and
+          # ran in no PR job. Key-free now (testkit::PublicDrand, FakeSigner payers, unverified zero-byte rounds) in
+          # modules named ci_keyfree; ci_keyfree_guard pins the 9 names and refuses key paths and other such modules.
+          cargo test --locked -p keeper --lib -- ci_keyfree:: 2>&1 | tee "$RUNNER_TEMP/keeper-lib-ci-keyfree.log"
+          python3 -I ../scripts/ci/cargo-test-count.py "$RUNNER_TEMP/keeper-lib-ci-keyfree.log" --min 9 --name ci_keyfree::
+          cargo test --locked -p keeper --test ci_keyfree_guard
           # fix-keeper-float-scan: what a restarted beacon duty reads (archive delay + scan window, once, bounded, read
           # only) counted on a fake chain port. Literal accounts, a drand port serving no round: no key.
           # fix-fkfs2: also the second-cache lookup after the archive (no request with one cache an anchor).
@@ -925,7 +937,9 @@ jobs:
           cargo clippy --locked -p keeper --features playable-lane --all-targets -- -D warnings
           # test-gaps-territory: + territory:: (the territory role's keys, thinning, caps, landed-settle memory, feed
           # claims, home lookup; pure, literal records) — the filter above it never matched `territory::tests`.
-          cargo test --locked -p keeper --features playable-lane --lib -- widelane:: widetickets:: wideresolve:: config:: rings:: territory::
+          # fix-ci-keeper-filter: 35 = the #[test] fns of src/{widelane,widetickets,wideresolve,config,rings,territory}.rs
+          cargo test --locked -p keeper --features playable-lane --lib -- widelane:: widetickets:: wideresolve:: config:: rings:: territory:: 2>&1 | tee "$RUNNER_TEMP/keeper-pl-modules.log"
+          python3 -I ../scripts/ci/cargo-test-count.py "$RUNNER_TEMP/keeper-pl-modules.log" --min 35 --name widelane:: --name widetickets:: --name wideresolve:: --name config:: --name rings:: --name territory::
           cargo test --locked -p keeper --features playable-lane --test wide_feed_guard
           # test-gaps-19 (#368): keeper.toml feed_shared_archive OFF by default (no key = main's feed), the keys and their
           # refusals, a shared first read / a kill and restart / a lying herald byte-identical to the RPC-only keeper.
@@ -941,8 +955,12 @@ jobs:
           # keeper-test-seam (Q-TG6-2): the #282/#290 send-pass and care-cadence tests (16 sends per blockhash, the 15 s
           # refresh on tokio's paused clock, the sent Reveal CU, the side care inside a 107-min tick) sign with
           # testkit::FakeSigner (no key, no seed) and read public drand info; key_free_send_pass pins that set.
-          cargo test --locked -p keeper --features playable-lane --lib -- tg6_ fkc_ v290_ test_gaps_6_
+          cargo test --locked -p keeper --features playable-lane --lib -- tg6_ fkc_ v290_ test_gaps_6_ 2>&1 | tee "$RUNNER_TEMP/keeper-pl-tg6.log"
+          python3 -I ../scripts/ci/cargo-test-count.py "$RUNNER_TEMP/keeper-pl-tg6.log" --min 15 --name tg6_ --name fkc_ --name v290_ --name test_gaps_6_
           cargo test --locked -p keeper --features playable-lane --test key_free_send_pass
+          # fix-ci-keeper-filter: #571 / #600's key-free lib tests (see the off-chain workspace step) with the lane on.
+          cargo test --locked -p keeper --features playable-lane --lib -- ci_keyfree:: 2>&1 | tee "$RUNNER_TEMP/keeper-pl-ci-keyfree.log"
+          python3 -I ../scripts/ci/cargo-test-count.py "$RUNNER_TEMP/keeper-pl-ci-keyfree.log" --min 9 --name ci_keyfree::
       - name: Operator playable lane (lints, offline plan, send gate; key-free)
         if: hashFiles('frontier-node/Cargo.toml') != ''
         working-directory: frontier-node
