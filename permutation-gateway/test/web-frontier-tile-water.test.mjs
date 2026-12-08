@@ -298,3 +298,79 @@ test('the props\' starter: with the water on, the picker and the roster carry th
     assert.equal(tilePropsNow().pick, tilePropsFor); assert.equal(tilePropsNow().props, TILE_PROPS);
   } finally { stop(); if (had === undefined) delete globalThis.location; else Object.defineProperty(globalThis, 'location', { value: had, configurable: true }); }
 });
+
+// verify-pr629 F-1 (Q-VPR629-1 (a)): the PAINTER's lines (map/sprites.mjs `waterOf`: pinned word for word below, and the
+// same lines run here over pictures of the map) give a water tile one picture whatever provinces the picture holds and in
+// whatever order they came — a lake across a province border used to take its anchor's climate only while the anchor's
+// province was on screen (8 of the demo's 60 flipped).
+test('the painter: 60 water tiles of lakes across province borders wear ONE picture over 20 camera paths (provinces loaded in any order, the anchor\'s province absent or under cloud); the home rule is the tile\'s own', () => {
+  const s = src('../../permutation-server/web/frontier/map/sprites.mjs');
+  const from = s.indexOf('const waterOf = (t) => ('), to = s.indexOf('})) : null);', from);
+  assert.ok(from > 0 && to > from, 'the painter\'s waterOf statement');
+  const code = s.slice(from, to + '})) : null);'.length).split('\n').map(l => l.trim()).filter(l => !l.startsWith('//'));
+  assert.deepEqual(code, [
+    'const waterOf = (t) => (WATER && t.name === \'water\' && !t.cloud && plainGround(t) ? (t.wk ??= WATER.of(t.q, t.r, {',
+    'nameAt: chartName, busy: !!(t.tp && (t.tp.tall.length || t.tp.flat.length)),',
+    'mouth: EDGE_DIRS.some(([dq, dr], e) => { const rt = byHex.get(keyOf(t.q + dq, t.r + dr)); return !!rt?.river && (rt.river >> ((e + 3) % 6) & 1) === 1; }),',
+    'biomeAt: (q, r) => (LOOK && !this.homeLook(t) ? LOOK.of(q, r, false, false).b : \'\'),',
+    '})) : null);',
+  ], 'the painter\'s lines are the ones this test runs: the anchor\'s climate by coordinates, not from the tiles of the picture');
+  // a world of provinces five tiles wide (by q); twenty three-tile lakes, each across a border, anchor on the west side
+  const provOf = (q) => Math.floor(q / 5), lakes = [], wet = new Set();
+  for (let i = 0; i < 20; i++) { const q = 5 * (i % 4) + 3 + (i % 2), r = 3 * i; lakes.push([[q, r], [q + 1, r], [q + 2, r]]); }
+  for (const l of lakes) for (const [q, r] of l) wet.add(key(q, r));
+  assert.equal(wet.size, 60);
+  const chartName = (q, r) => (wet.has(key(q, r)) ? 'water' : 'grassland');   // (the chart's terrain is the world's, whatever is loaded)
+  const climate = (q) => ['snow', 'sand', '', 'ash', 'swamp'][((q % 5) + 5) % 5];
+  const LOOK = { of: (q, r, coast, home) => ({ b: home ? '' : climate(q) }) };
+  const EDGE_DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]], keyOf = key, plainGround = () => true;
+  const W = createTileWater();
+  // one picture of the map: the tiles of `provs` (fresh objects, as a model is), `cloud` the provinces under cloud, `home` a province
+  const picture = (provs, { cloud = new Set(), home = null } = {}) => {
+    const byHex = new Map();
+    for (const k of wet) { const [q, r] = k.split(',').map(Number); if (provs.has(provOf(q))) byHex.set(k, { q, r, name: 'water', p: provOf(q), pq: 0, cloud: cloud.has(provOf(q)) }); }
+    const art = { homeProv: home === null ? null : `${home},0`, homeLook(t) { return this.homeProv === `${t.p},${t.pq}`; } };
+    // (the painter's lines, as pinned above; `this` is the painter)
+    const waterOf = function (t) {
+      return (W && t.name === 'water' && !t.cloud && plainGround(t) ? (t.wk ??= W.of(t.q, t.r, {
+        nameAt: chartName, busy: !!(t.tp && (t.tp.tall.length || t.tp.flat.length)),
+        mouth: EDGE_DIRS.some(([dq, dr], e) => { const rt = byHex.get(keyOf(t.q + dq, t.r + dr)); return !!rt?.river && (rt.river >> ((e + 3) % 6) & 1) === 1; }),
+        biomeAt: (q, r) => (LOOK && !this.homeLook(t) ? LOOK.of(q, r, false, false).b : ''),
+      })) : null);
+    }.bind(art);
+    const out = {};
+    for (const [k, t] of byHex) { const wk = waterOf(t); if (wk) out[k] = wk.sprite ?? '(kept)'; }
+    return out;
+  };
+  const ALL = new Set([0, 1, 2, 3, 4]), ref = picture(ALL);
+  assert.equal(Object.keys(ref).length, 60, 'every water tile is chosen for');
+  assert.ok(new Set(Object.values(ref)).size >= 4 && Object.values(ref).filter(v => /^(ash_water|swamp_pool)_/.test(v)).length >= 20, `the lakes wear their anchors' climates (${[...new Set(Object.values(ref))]})`);
+  for (const l of lakes) assert.equal(new Set(l.map(([q, r]) => ref[key(q, r)].replace(/_\d+$/, ''))).size, 1, 'a lake is one water');
+  // twenty camera paths: provinces come into the picture and leave it in different orders (a fixed sequence, no clock)
+  let seed = 629; const rnd = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 2 ** 32;
+  const seenBy = {};
+  for (let path = 0; path < 20; path++) {
+    const provs = new Set([Math.floor(rnd() * 5)]);
+    for (let step = 0; step < 12; step++) {
+      const p = Math.floor(rnd() * 5);
+      if (provs.has(p) && provs.size > 1 && rnd() < 0.5) provs.delete(p); else provs.add(p);
+      for (const [k, v] of Object.entries(picture(provs))) { assert.equal(v, ref[k], `path ${path} step ${step}, provinces ${[...provs]}: ${k}`); seenBy[k] = true; }
+    }
+  }
+  assert.equal(Object.keys(seenBy).length, 60, 'all 60 were drawn on some path');
+  // (a) the hidden half: the anchor's province under cloud, or one province alone — the seen half wears the same picture
+  for (let p = 0; p < 5; p++) {
+    for (const [k, v] of Object.entries(picture(ALL, { cloud: new Set([p]) }))) assert.equal(v, ref[k], `province ${p} under cloud: ${k}`);
+    for (const [k, v] of Object.entries(picture(new Set([p])))) assert.equal(v, ref[k], `province ${p} alone: ${k}`);
+  }
+  // the viewer's home province is drawn temperate: its own water tiles take no climate's water, with the anchor's province
+  // in the picture or not; the tiles outside it are as everywhere
+  for (let home = 0; home < 5; home++) for (const provs of [ALL, new Set([home]), new Set([home, (home + 1) % 5])]) {
+    for (const [k, v] of Object.entries(picture(provs, { home }))) {
+      const q = Number(k.split(',')[0]);
+      if (provOf(q) === home) assert.equal(/^(ash_water|swamp_pool|snow_ice|sand_lagoon|mist_lake)_/.test(v), false, `home ${home}: ${k} ${v}`);
+      else assert.equal(v, ref[k], `home ${home}, outside it: ${k}`);
+    }
+    assert.deepEqual(picture(provs, { home }), Object.fromEntries(Object.entries(picture(ALL, { home })).filter(([k]) => provs.has(provOf(Number(k.split(',')[0]))))), `home ${home}: the same from every picture`);
+  }
+});

@@ -1341,7 +1341,10 @@ export class SpriteArt {
     const waterOf = (t) => (WATER && t.name === 'water' && !t.cloud && plainGround(t) ? (t.wk ??= WATER.of(t.q, t.r, {
       nameAt: chartName, busy: !!(t.tp && (t.tp.tall.length || t.tp.flat.length)),
       mouth: EDGE_DIRS.some(([dq, dr], e) => { const rt = byHex.get(keyOf(t.q + dq, t.r + dr)); return !!rt?.river && (rt.river >> ((e + 3) % 6) & 1) === 1; }),
-      biomeAt: (q, r) => { const u = byHex.get(keyOf(q, r)); return u && !u.cloud ? lookOf(u)?.b ?? '' : ''; },
+      // (verify-pr629 F-1, Q-VPR629-1 (a): the anchor's climate from its coordinates ALONE — never from the tiles this
+      //  picture happens to hold, so a lake across a province border looks the same from every camera, its hidden half's
+      //  climate included; the home rule is the tile's OWN, which the bitmap's key knows)
+      biomeAt: (q, r) => (LOOK && !this.homeLook(t) ? LOOK.of(q, r, false, false).b : ''),
     })) : null);
     // the still ground of one tile: its sprite, shores and beaches, roads
     // the ground sprite of one tile: the first art's, or — tile-art — its look's, when the page has one (another picture
