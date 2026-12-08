@@ -28,8 +28,9 @@ test('every art id has its sprite at @0.5x, @1x and @2x (one tile cell each: 44x
     assert.equal(b.subarray(0, 4).toString(), 'RIFF'); assert.equal(b.subarray(8, 12).toString(), 'WEBP');
     bytes += statSync(f).size;
   }
-  assert.equal(Object.keys(PATH_ART).length, 6 * 11 + 3, 'library, 5 work stages, route, marker, survey, council, aid a nation + marker_open, council_open, peace');
-  assert.ok(bytes < 1_500_000, `the family stays small (${bytes} bytes)`);
+  // (+ 19: tile-paths' variations v_*, web-frontier-tile-paths.test.mjs)
+  assert.equal(Object.keys(PATH_ART).length, 6 * 11 + 3 + 19, 'library, 5 work stages, route, marker, survey, council, aid a nation + marker_open, council_open, peace + 19 variations');
+  assert.ok(bytes < 1_800_000, `the family stays small (${bytes} bytes)`);
 });
 
 test('the great work\'s stage follows its share: staked out, three rising stages, complete only when done', () => {
@@ -143,7 +144,10 @@ test('the painter draws path art from the store, big art instead of the props, n
   assert.match(s, /if \(t && !\(t\.site !== undefined && t\.state\)\) t\.path = ids;/);
   assert.match(s, /this\.image\('paths', s\.key, id\)/);
   const hud = src('../demo/src/pathtiles-hud.mjs');
-  assert.match(hud, /setPathLayer\('goal', pathTilesFromGoal\(g, mem, \{ buildable \}\)\)\) invalidate\?\.\('map'\)/);
+  // (tile-paths 2026-12-08: the goal layer's list is kept as `base` — the variations' layer avoids its tiles — and the map
+  //  is asked for a frame when either layer changed)
+  assert.match(hud, /const base = pathTilesFromGoal\(g, mem, \{ buildable \}\);\n\s*const a = setPathLayer\('goal', base\);/);
+  assert.match(hud, /if \(a \|\| b\) invalidate\?\.\('map'\);/);
   assert.doesNotMatch(hud, /testPlay|\.march\(|POST|fetch\(/, 'the hud only reads');
   assert.match(hud, /\.demo-castle\.demo-site,\.demo-castle\.demo-marker\{margin-top:-24px\}/, 'the pins over big art are lifted');
   assert.match(src('../demo/src/page-app.mjs'), /startPathTiles\(\{ FS: fstate\.FS, invalidate: fstate\.invalidate \}\)/);

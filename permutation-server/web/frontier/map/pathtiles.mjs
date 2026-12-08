@@ -37,6 +37,9 @@ export const PATH_ART = Object.freeze((() => {
   out.marker_open = { path: 'exploration', big: true };
   out.council_open = { path: 'diplomacy', big: true };
   out.peace = { path: 'diplomacy', big: false };
+  // (tile-paths: the paths' variations, map/pathtiles-variety.mjs — big props round a castle / work site / the marker)
+  const V = { sci: 'science', eco: 'economy', exp: 'exploration', dip: 'diplomacy', war: 'conquest' };
+  for (const id of 'sci_observatory sci_lab sci_crystal eco_farm eco_market eco_mine eco_caravanserai exp_outpost exp_ruins exp_lighthouse exp_landmark dip_embassy dip_council dip_monument dip_gate war_tower war_siege war_fort war_scorch'.split(' ')) out[`v_${id}`] = { path: V[id.slice(0, 3)], big: true };
   for (const k of Object.keys(out)) Object.freeze(out[k]);
   return out;
 })());
