@@ -95,8 +95,8 @@ export function renderResearch(FS, g) {
     : html`<p class="muted small">${L`時代 2・3 の技術は準備中です（この世界では、まだ差し出せません）`}</p>`;
   const capRule = int(v.firstCap) && v.firstCap > 0 ? html`<p class="muted small" data-first-cap="${v.firstCap}">${L`1 つの国が世界初になれるのは、時代ごとに ${fmtNum(v.firstCap)} つの技術までです。それより多く覚えても世界初にはならず、世界初は次に覚えた国に移ります`}</p>` : '';
   const pathNations = Array.isArray(v.path?.nations) && v.path.nations.every(nation) && v.path.nations.length ? v.path.nations : null;
-  const path = pathNations ? html`<p class="goal-path" data-path-bell="${v.path.bell}" data-path-nations="${pathNations.join(',')}">🏛 ${L`学術の道を極めた：${pathNations.map(n => factionName(n)).join(L`、`)}（ターン ${fmtNum(v.path.bell)}）`}</p>`
-    : int(v.pathTechs) && v.pathTechs > 0 ? html`<p class="muted small" data-path="open">${L`時代 3 の技術を最初に 3 つ覚えた国が「学術の道を極めた」として年代記に残ります（称号ではないので「称号と記録」には入りません。賞金や勝ち負けには関わりません）`}</p>` : '';
+  const path = pathNations ? html`<p class="goal-path" data-path-bell="${v.path.bell}" data-path-nations="${pathNations.join(',')}">🏛 ${L`科学の道を極めた：${pathNations.map(n => factionName(n)).join(L`、`)}（ターン ${fmtNum(v.path.bell)}）`}</p>`
+    : int(v.pathTechs) && v.pathTechs > 0 ? html`<p class="muted small" data-path="open">${L`時代 3 の技術を最初に 3 つ覚えた国が「科学の道を極めた」として年代記に残ります（称号ではないので「称号と記録」には入りません。賞金や勝ち負けには関わりません）`}</p>` : '';
   const mine = r.history.filter(h => nation(me) && h.nations.includes(me));
   const hist = r.history.length ? html`<ul class="goal-research-firsts">${[...r.history].reverse().slice(0, 6).map(h => {
     const row = typeof FS?.wallet?.address === 'string' ? h.prize.rows.find(x => x.wallet === FS.wallet.address) : null;

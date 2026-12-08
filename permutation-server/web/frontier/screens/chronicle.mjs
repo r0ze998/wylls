@@ -106,7 +106,7 @@ export function researchChronRows(FS, b = goalsCurrent()) {
   const out = [];
   for (const l of lines) {
     if (!l || !Number.isSafeInteger(l.bell)) continue;
-    const text = l.what === 'path' ? L`${names(l.nations)}が学術の道を極めた（時代 ${fmtNum(l.era)} の技術を 3 つ、世界で最初に覚えた）`
+    const text = l.what === 'path' ? L`${names(l.nations)}が科学の道を極めた（時代 ${fmtNum(l.era)} の技術を 3 つ、世界で最初に覚えた）`
       : l.what === 'era' ? L`研究の時代 ${fmtNum(l.era)} が開いた`
       : l.what === 'first' && TECHS[l.tech] ? L`${techName(TECHS[l.tech].key)}：${names(l.nations)}が世界初`
       : null;
