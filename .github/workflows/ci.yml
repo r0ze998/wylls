@@ -463,6 +463,10 @@ jobs:
       # (fixture text only; nothing builds, signs or contacts a network). Shares this small Node job.
       - name: Re-pin tool tests (key-free)
         run: scripts/ci/node-keyfree.sh scripts/ci repin-node-key-reviewed.test.mjs
+      # fix-repin-trunc (2026-12-07): the scanner's own fixture test was run by no job (D-fix-repin-trunc-1). It writes
+      # fixture text into temp directories and runs the file-reading scanner on them.
+      - name: Key-test scanner tests (key-free)
+        run: scripts/ci/node-keyfree.sh scripts/ci scan-node-key-tests.test.mjs
 
   # ------------------------------------------------------------------ M1
   # Frontier M1 (docs/frontier/m1/M1-CONTRACT.md §3.2, §12; CL-36). The

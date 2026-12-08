@@ -45,6 +45,8 @@
 //   Exit 1 (both files put back as they were, nothing written) when any child process fails: git/tar/scanner cannot
 //   start, is killed, overflows its buffer, or git exits non-zero for anything but a path absent from a resolvable
 //   commit (fix-repin-buffer 2026-12-04: a swallowed ENOBUFS once read main's > 1 MiB file as empty).
+//   Exit 1 too when a `scan --check` report cannot be read whole (fix-repin-trunc 2026-12-07): the scanner's stderr goes
+//   to a file, and its last line `total: <lines> (<stale> stale review)` must equal what was parsed (see checkScan).
 // It NEVER writes a first review for a test that had none: a line in the working-tree file whose path is in neither
 // the PR's nor main's committed file (typed in while resolving), an entry without a well-formed closure= (e.g.
 // `<path>  # todo`, or a line starting with whitespace) or one whose closure= its own side's tree does not produce, is
@@ -55,7 +57,7 @@
 // --digest`, commit it on the PR branch (its CI checks it), and run this again. A stale entry whose targets= file is gone
 // is not re-pinned either (exit 2, review it again). A re-pin only says the merged tree's closure is the one pinned and
 // that it gained no key-API name, child process, worker or computed import; it is not a new review of what main changed.
-import { readFileSync, writeFileSync, existsSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdtempSync, mkdirSync, rmSync, openSync, closeSync } from 'node:fs';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -215,14 +217,38 @@ for (const side of ['main', 'pr']) {
   rmSync(tar);
   tree[side] = dir;
 }
+// `scan --check` with its report read whole (fix-repin-trunc 2026-12-07, D-repin-557-1). The scanner used to print its
+// report and call process.exit; into a pipe on macOS that cut stderr at 64 KiB (396 stale lines read as 346 on #557: 50
+// lines were never classified and the totals still said "needs review 0"). So stderr goes to a FILE (written whole even
+// by an older scanner in a side's tree), and the report's own last line `total: <lines> (<stale> stale review)` must
+// equal what is parsed here. A difference, or no total line from this tool's own scanner, is fatal (exit 1, nothing
+// written): a list this tool cannot read whole is never acted on.
+const STALE = /stale review \(what it read changed; review again\): (\S+)/g;
+let checks = 0;
+const checkScan = (script, opts = {}) => {
+  const errFile = join(tmp, `check-${checks++}.stderr`);
+  const fd = openSync(errFile, 'w');
+  let c;
+  try { c = run(process.execPath, [script, '--check'], { ...opts, stdio: ['ignore', 'pipe', fd] }); } finally { closeSync(fd); }
+  const stderr = readFileSync(errFile, 'utf8');
+  rmSync(errFile);
+  const where = `scan --check in ${opts.cwd ?? root}`;
+  if (c.status === 5) {
+    const total = /^total: (\d+) \((\d+) stale review\)$/m.exec(stderr);
+    const listed = stderr.split('\n').filter(l => l.startsWith('  ')).length, staleN = [...stderr.matchAll(STALE)].length;
+    if (!total && script === scanner) die(`${where}: exit 5 without its total line (report cut short?)`);
+    if (total && (Number(total[1]) !== listed || Number(total[2]) !== staleN)) die(`${where}: the report says total ${total[1]} (${total[2]} stale review) but ${listed} (${staleN} stale review) were read: report cut short`);
+  }
+  return { status: c.status, stdout: c.stdout, stderr };
+};
 const sideEnv = dir => ({ ...process.env, WS04_SCAN_ROOT: dir, GIT_DIR: join(tmp, 'no-git'), GIT_CEILING_DIRECTORIES: tmp });
 const bad = {};
 for (const side of ['main', 'pr']) {
   const own = join(tree[side], 'scripts/ci/scan-node-key-tests.mjs');
-  const c = run(process.execPath, [existsSync(own) ? own : scanner, '--check'], { cwd: tree[side], env: sideEnv(tree[side]) });
+  const c = checkScan(existsSync(own) ? own : scanner, { cwd: tree[side], env: sideEnv(tree[side]) });
   if (![0, 3, 5].includes(c.status)) die(`cannot check ${sideName[side]} tree ${sideSha[side].slice(0, 9)} (scanner exit ${c.status}):\n${c.stderr}`);
   bad[side] = new Map([ // path → why that side's own check rejects it
-    ...[...c.stderr.matchAll(/stale review \(what it read changed; review again\): (\S+)/g)].map(m => [m[1], 'closure= does not match']),
+    ...[...c.stderr.matchAll(STALE)].map(m => [m[1], 'closure= does not match']),
     ...[...c.stderr.matchAll(/target not found \(([^)]*)\): (\S+)/g)].map(m => [m[2], `targets= file missing (${m[1]}) in`]),
     ...[...c.stderr.matchAll(/needs '[^\n]*?': (\S+)/g)].map(m => [m[1], 'malformed in']),
   ].reverse());
@@ -250,8 +276,8 @@ const scan = args => run(process.execPath, [scanner, ...args]);
 // 4: stale entries, as the scanner reports them, re-pinned with --digest
 const shortSha = mainSha.slice(0, 9);
 const note = `[${new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' })} re-pin on merge of origin/main ${shortSha}; merged-tree closure]`;
-const first = scan(['--check']);
-const stale = new Set([...first.stderr.matchAll(/stale review \(what it read changed; review again\): (\S+)/g)].map(m => m[1]));
+const first = checkScan(scanner);
+const stale = new Set([...first.stderr.matchAll(STALE)].map(m => m[1]));
 for (const m of first.stderr.matchAll(/target not found \(([^)]*)\): (\S+)/g)) sum.needsReview.push(`${m[2]}  (targets gone: ${m[1]})`);
 // 4 (cont., verify-repin F2, Q-VR-1 gate): a re-pin is mechanical only when the merged closure gains nothing key-related over
 // the closures that were reviewed. The sides that reviewed a path = those whose committed file has a valid entry for it
@@ -332,7 +358,7 @@ for (const r of rows) {
 writeReviewed();
 // 6 (cont.) + 7: rewrite the generated list, then the check
 scan([]);
-const check = scan(['--check']);
+const check = checkScan(scanner);
 
 const show2 = (title, xs) => xs.length && console.log(`${title} (${xs.length}):\n${xs.map(x => `  ${x}`).join('\n')}`);
 console.log(`repin-node-key-reviewed: main ${shortSha}, PR ${prSha.slice(0, 9)}, base ${baseRef ? baseRef.slice(0, 9) : 'none'}`);
