@@ -955,3 +955,26 @@ test('fail closed: exit 5 from the tool\'s own scanner without a total line → 
     assert.equal(r.read(RV), conflicted, 'node-key-reviewed.txt is as it was');
   } finally { r.rm(); }
 });
+
+// fix-dlog-code (D-verify-pr473-2): `git merge-base` failing for real (exit 128) was read as "no common base" and the tool
+// went on with a two-way merge; KEY-FREE-CI's exit-1 row says any git failure is fatal. Exit 1 (no history in common)
+// alone still means no base.
+test('fix-dlog-code: git merge-base fails (exit 128) → exit 1, nothing written; exit 1 (no common history) is still "base none"', () => {
+  const r = repo();
+  const g = lyingGit('[ "$1" = merge-base ] && { echo "fatal: injected merge-base error" >&2; exit 128; }');
+  try {
+    const before = conflictedRepin(r);
+    const res = runTool(r, [], g.env);
+    assert.equal(res.status, 1, res.stdout + res.stderr);
+    assert.match(res.stderr, /git merge-base [0-9a-f]+ [0-9a-f]+ exited 128[\s\S]*injected merge-base error[\s\S]*nothing was written/);
+    untouched(r, before, 'merge-base fails');
+  } finally { r.rm(); g.rm(); }
+  const r2 = repo();
+  const g2 = lyingGit('[ "$1" = merge-base ] && exit 1');
+  try {
+    conflictedRepin(r2);
+    const res = runTool(r2, [], g2.env);
+    assert.notEqual(res.status, 1, res.stdout + res.stderr);
+    assert.match(res.stdout, /^repin-node-key-reviewed: main [0-9a-f]{9}, PR [0-9a-f]{9}, base none$/m);
+  } finally { r2.rm(); g2.rm(); }
+});

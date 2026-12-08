@@ -2338,11 +2338,12 @@ async function startBuildPick(item) {
   renderHand();
   const o = r ? opts.find(x => x.p === r.p && x.q === r.q && x.tile === r.tile) : null;
   if (!o) {
-    // (let go: nothing is built; the card it came from comes back, the focus on the same building — #458/#460 focus rule)
+    // (let go: nothing is built; the card it came from comes back, the focus on the same building — #458/#460 focus rule;
+    //  D-loop-play66-2: a building of the closed "Other buildings" fold opens it first — focus() in a closed <details> does nothing)
     summary(() => L`建設をやめました`);
     if (back.tab && back.tab !== 'map') { FS.tab = back.tab; invalidate('panel', 'tabs', 'rail'); }
     renderHand();
-    setTimeout(() => { const b = globalThis.document?.querySelector?.(`[data-act="build"][data-item="${item}"]:not([disabled])`); if (b) b.focus({ preventScroll: true }); }, 60);
+    setTimeout(() => { const b = globalThis.document?.querySelector?.(`[data-act="build"][data-item="${item}"]:not([disabled])`); if (b) { const d = b.closest?.('details:not([open])'); if (d) d.open = true; b.focus({ preventScroll: true }); } }, 60);
     return null;
   }
   return handOrder(() => ACTIONS.build({ item: String(item), plot: `${o.p},${o.q},${o.tile}` }));
