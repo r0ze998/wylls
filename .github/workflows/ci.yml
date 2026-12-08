@@ -13,7 +13,10 @@ name: CI
 #
 # Triggers (owner decision Q-D6, 2026-11-18): pull requests and pushes to main
 # only. A push to any other branch starts nothing by itself; its pull request
-# does, once, and still runs every job. Manual runs are unchanged.
+# does, once. Manual runs are unchanged. Since ci-throughput (2026-12-08) a pull
+# request runs only the jobs its changed paths need (the `changes` job below,
+# scripts/ci/changed-paths.mjs; any doubt runs every job); a push to main and a
+# manual run still run every job.
 on:
   push:
     branches: [main]
