@@ -17,6 +17,12 @@
 //      workshops of a village that knows agriculture are read. Until then the living map read every village
 //      without them: one with agriculture carries a food rate the reading did not know, and nothing was said of
 //      its workshops.
+// And one the owner decided (2026-12-07, UNITS.ja.md 5-11):
+//   9  the turn's ledger counts the viewer's own village's stores as the rules' settle leaves them (living/workshop.mjs
+//      settleS1), and where that reading says nothing — the demo's world settles a store or two at a time, so its
+//      stores stand at different seconds and its record does not pass the rules' own check — as the page's own
+//      projection leaves them (fland.mjs projectedHolding), only where the two cannot differ: no workshops, no item
+//      of the queue done but walls, no dormancy begun since the oldest store's second (living/index.mjs ledgerStores).
 // Not held by a test, and said in the record instead: 3 (the map moves a second column of the viewer's aside; the
 // living map's line stays where the road has it — some 40 screen px beside its column), 4 (only the map's own
 // 「留守」 line reads the turn the chain was last SEEN in; the living map takes "arrived" from the board), 5 (the
@@ -29,19 +35,23 @@ import { readFileSync } from 'node:fs';
 import { BELL_SECS, bellAt } from '../../permutation-server/web/frontier/clock.mjs';
 import { fastestPath, pack, stepSecsOf } from '../../permutation-server/web/frontier/fcaravan.mjs';
 import { locate, tileHex } from '../../permutation-server/web/frontier/fgeo.mjs';
-import { TIER_BONUS_PCT } from '../../permutation-server/web/frontier/fland.mjs';
+import { TIER_BONUS_PCT, projectedHolding } from '../../permutation-server/web/frontier/fland.mjs';
 import { ORE_BASE_PER_HOUR, s1OreBase, setOreExtraProvider, setS1 } from '../../permutation-server/web/frontier/fs1.mjs';
 import { buildingsOf, ownMarches } from '../../permutation-server/web/frontier/map/board.mjs';
 import { AMBIENT_FRAME_MS } from '../../permutation-server/web/frontier/map/fmap.mjs';
 import { markerTagText, revealedWaitText } from '../../permutation-server/web/frontier/map/hostmarks.mjs';
 import { caravanArriveBell, s1Marks } from '../../permutation-server/web/frontier/map/s1marks.mjs';
 import { setCentreLand } from '../../permutation-server/web/frontier/map/sprites.mjs';
+import { RESOURCE_ORDER } from '../../permutation-server/web/frontier/resources.mjs';
 import { castOf } from '../../permutation-server/web/frontier/living/actors.mjs';
 import { routeHexes, turnsOnRoad } from '../../permutation-server/web/frontier/living/carts.mjs';
 import { setCentreFree, takesScatter } from '../../permutation-server/web/frontier/living/detail/ground.mjs';
 import { readFacts, techsOf, tierBaseOf } from '../../permutation-server/web/frontier/living/facts.mjs';
 import { holdingTechs, villageMaskOf } from '../../permutation-server/web/frontier/flocalplay-research.mjs';
-import { LIVING_FRAME_MS, startLiving } from '../../permutation-server/web/frontier/living/index.mjs';
+import { LIVING_FRAME_MS, ledgerStores, startLiving } from '../../permutation-server/web/frontier/living/index.mjs';
+import { createLedger, ledgerLines } from '../../permutation-server/web/frontier/living/ledger.mjs';
+import { ARMS, DORMANT_AFTER, settleS1 } from '../../permutation-server/web/frontier/living/workshop.mjs';
+import { settleHolding } from '../screens/rules.mjs';
 
 /** The chain second the season's turn 0 began (not the chain's zero: a turn counted from the wrong second shows), the turn now, and the chain second now. */
 const GENESIS = 1_700_000_123, TURN = 40, NOW = GENESIS + TURN * BELL_SECS + 100, ALL = ((1n << 61n) - 1n).toString();
@@ -175,6 +185,76 @@ test('8 — research: the techs in effect for the viewer\'s own village are the 
   // a village that knows no agriculture is read as it always was: 40 food an hour less 3
   const plain = withMask(1 << 12, { stores: record.stores.map((s, i) => (i === 0 ? store(0, 37_000) : s)) });
   assert.deepEqual([techsOf(plain, 0), workshopOf(plain).state], [0, 'full']);
+});
+
+test('9 — the turn\'s ledger where the rules\' reading says nothing: the page\'s own projection, only where the two cannot differ — and then it is the demo world\'s own settle', () => {
+  const T0 = NOW - 900;
+  const store = (value, rate) => ({ value: BigInt(value), rate: BigInt(rate), cap: 2_000_000n, t0: BigInt(T0), frac: 0n });
+  // a hamlet as the program leaves it, with no workshops: every store at one second; 40 food an hour less an upkeep of 3, 10 wood, 20 ore
+  const program = { p: 1, q: 0, site: 2, tile: 30, tier: 0, lastOwnerAction: T0, lentWorkshops: 0, reserve: [],
+    stores: [store(10_000, 37_000), store(5_000, 10_000), store(0, 0), store(3_000, 20_000), store(0, 0), store(0, 0), store(0, 0), store(0, 0)],
+    production: [40_000n, 10_000n, 0n, 20_000n, 0n, 0n, 0n, 0n], upkeep: [3_000n, 0n, 0n, 0n, 0n, 0n, 0n, 0n], queue: [null, null, null, null] };
+  const values = got => got.stores.map(a => Number(a.value));
+  /** One store at second `t` (holding.rs Accrual::settle): the gain whole thousandths, the remainder carried. */
+  const settledAt = (a, t) => { const num = a.frac + a.rate * (BigInt(t) - a.t0), rem = ((num % 3600n) + 3600n) % 3600n; return { ...a, value: a.value + (num - rem) / 3600n, frac: rem, t0: BigInt(t) }; };
+  // the rules' reading speaks: it is the one counted
+  const ruled = ledgerStores(program, NOW);
+  assert.equal(ruled.from, 'rules');
+  assert.deepEqual(values(ruled), values(settleS1(program, NOW)));
+  // the demo's world after a trade (permutation-gateway/screens/liveworld.mjs settles the food and the ore alone, and
+  // adds what the trade brought): two stores at the trade's second, the others where the program left them
+  const TRADE = T0 + 333;
+  const demo = { ...program, stores: program.stores.map((a, i) => (i === 0 || i === 3 ? { ...settledAt(a, TRADE), value: settledAt(a, TRADE).value + 2_500n } : a)) };
+  assert.equal(settleS1(demo, NOW), null, 'the rules\' reading says nothing of it: its stores stand at two seconds');
+  const paged = ledgerStores(demo, NOW);
+  assert.equal(paged.from, 'page');
+  assert.deepEqual(values(paged), values(projectedHolding(demo, NOW)), 'the page\'s own projection');
+  assert.deepEqual(values(paged), demo.stores.map(a => Number(settledAt(a, NOW).value)), 'each store from its own second, at the rate its record carries');
+  // …which is what the demo world's own settle makes of that record (permutation-gateway/screens/rules.mjs settleHolding)
+  const asDemo = { ...demo, foodShortfall: 0, lastOwnerAction: Number(demo.lastOwnerAction), stores: demo.stores.map(a => ({ value: Number(a.value), rate: Number(a.rate), cap: Number(a.cap), t0: Number(a.t0), frac: Number(a.frac) })) };
+  settleHolding(asDemo, NOW);
+  assert.deepEqual(values(paged), asDemo.stores.map(a => a.value));
+  assert.notDeepEqual(values(paged), values(ruled), 'the trade is in it');
+  // where the two could differ, nothing is counted
+  const none = (why, record, now = NOW) => assert.equal(ledgerStores(record, now), null, why);
+  // (workshops: an input that runs dry sets the rates anew without a record, and the projection knows no conversion)
+  none('a workshop', { ...demo, production: demo.production.map((v, i) => (i === ARMS ? 4_000n : v)) });
+  none('a workshop lent', { ...demo, lentWorkshops: 1 });
+  // (an item of the queue done by now — after the stores' seconds, between them, before them, at this very second —
+  // sets the rates anew, and the projection sets them without the techs)
+  const item = (kind, doneAt) => ({ kind, arg: 0, delta: 5_000n, doneAt: BigInt(doneAt) });
+  for (const kind of [1, 2, 3]) for (const at of [NOW - 10, TRADE - 10, T0 - 10, NOW]) none(`an item of kind ${kind} done ${NOW - at} seconds ago`, { ...demo, queue: [null, item(kind, at), null, null] });
+  // (an item of a kind the program does not know, done or still to come: its reading refuses the record)
+  none('an item of a kind nothing here knows, done', { ...demo, queue: [item(9, NOW - 10), null, null, null] });
+  none('an item of a kind nothing here knows, still to come', { ...demo, queue: [item(9, NOW + 100), null, null, null] });
+  none('an item with no second', { ...demo, queue: [{ kind: 1, arg: 0, delta: 5_000n }, null, null, null] });
+  // (dormancy begun since the oldest store's second: the stores that stand there would have slowed)
+  none('dormancy begun ten seconds ago', { ...demo, lastOwnerAction: NOW - DORMANT_AFTER - 10 });
+  none('dormancy begun a second after the oldest store\'s second', { ...demo, lastOwnerAction: T0 - DORMANT_AFTER + 1 });
+  none('a moment that is no number', demo, Number.NaN);
+  none('no moment', demo, null);
+  none('a moment that is a word', demo, String(NOW));
+  none('no stores', { ...demo, stores: [] });
+  // where they cannot differ, it is counted
+  const page = (why, record) => assert.equal(ledgerStores(record, NOW)?.from, 'page', why);
+  page('an item still to come', { ...demo, queue: [item(1, NOW + 1), null, null, null] });
+  page('walls done: they set no rate', { ...demo, queue: [item(4, NOW - 10), null, null, null] });
+  page('a free slot as the page\'s codec gives it', { ...demo, queue: [{ kind: 0, arg: 0, delta: 0n, doneAt: 0n }, null, null, null] });
+  page('dormant since before the oldest store\'s second: its record\'s rates are the dormant ones', { ...demo, lastOwnerAction: T0 - DORMANT_AFTER });
+  page('no owner\'s action on the record', { ...demo, lastOwnerAction: undefined });
+  // the turn's making told from such looks is what the stores grew by, look to look — no more: a turn watched whole,
+  // a look every ten seconds, from five seconds before it to five after
+  const ledger = createLedger({ bellSecs: BELL_SECS }), start = GENESIS + (TURN + 1) * BELL_SECS, looks = [];
+  for (let t = start - 5; t <= start + BELL_SECS + 5; t += 10) {
+    const bell = bellAt(GENESIS, t), got = ledgerStores(demo, t);
+    assert.equal(got.from, 'page');
+    ledger.sample(bell, t - (GENESIS + bell * BELL_SECS), 'the demo\'s record', values(got));
+    looks.push(t);
+  }
+  const told = ledger.turn(TURN + 1), first = start - 5, last = looks.filter(t => bellAt(GENESIS, t) === TURN + 1).at(-1);
+  assert.equal(told.whole, true);
+  assert.deepEqual(told.gains, demo.stores.map(a => Number(settledAt(a, last).value - settledAt(a, first).value)));
+  assert.deepEqual(ledgerLines(told.gains, RESOURCE_ORDER).map(l => [l.resource, l.n]), [['Food', 6], ['Ore', 3], ['Wood', 1]]);
 });
 
 test('7 — the middle tile of a first-ring Province takes the land\'s detail where the season says it is ordinary land, and not where a Seat\'s camp stands', () => {

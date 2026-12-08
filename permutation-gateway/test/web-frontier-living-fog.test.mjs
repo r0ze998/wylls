@@ -21,6 +21,10 @@
 // map/fog.mjs createFogger with the page's raw records — as app.mjs surveyNow and fogUpdate make them. What the map's
 // model carries is made as app.mjs makes it (`look`, below, says which lines it stands in for).
 //
+// Beside them, one page with neither the fog nor a viewer: the watch page (spectate.html). The living map is put on
+// there, and sees what the page's survey there says — the open one, every open tile —: every record of the world,
+// and still no road of another's march.
+//
 // The world of these tests (the turn is 40; `TILES` says which tiles are in sight):
 //   S (1, 0)    the viewer's village (nation 0) on tile 30, a village of nation 2 on tile 3: all of it in sight
 //   E (2, −1)   in sight only round a host of the viewer's own ("the scout", tile 30) while it stands there; a
@@ -60,8 +64,9 @@ import { chartIsBlank, setBlankChart } from '../../permutation-server/web/fronti
 import { DEVNET_FOG, LOCAL_FOG, createFogger, fogActive } from '../../permutation-server/web/frontier/map/fog.mjs';
 import { createLabelPass } from '../../permutation-server/web/frontier/map/labelpass.mjs';
 import { placePoint } from '../../permutation-server/web/frontier/map/opening.mjs';
-import { anchorsOf, buildSurvey } from '../../permutation-server/web/frontier/map/survey.mjs';
+import { anchorsOf, buildSurvey, createSurveyor } from '../../permutation-server/web/frontier/map/survey.mjs';
 import { TILT, tiltGeo } from '../../permutation-server/web/frontier/map/tilt.mjs';
+import { surveyInput } from '../../permutation-server/web/frontier/map/viewer.mjs';
 import { departuresAt } from '../../permutation-server/web/frontier/people/scene.mjs';
 import { castOf, newOpenings } from '../../permutation-server/web/frontier/living/actors.mjs';
 import { turnsOnRoad } from '../../permutation-server/web/frontier/living/carts.mjs';
@@ -364,6 +369,51 @@ test('under the fog, before the fog has a view (no village yet: no vision): noth
   const lean = fill(page(), { hidden: false }).look({ scout: true });
   lean.fs.fog = undefined;
   assert.deepEqual(early.cast(), lean.cast());
+});
+
+test('the watch page (spectate.html): its survey is the open one — every open tile in sight, as the page\'s own map has it there —, and the living map sees what that survey says: every record of the world, none of it the viewer\'s, and another\'s march still without its road', () => {
+  // (unit 3d's paper, 7-2 の 10, took the watch page for a page with no survey, on which the living map sees nothing.
+  // The page gives it one: app.mjs surveyNow asks map/survey.mjs createSurveyor, which gives a page that is not of
+  // play the open survey — openSurvey —; the map's own picture there is that survey's. Made here as the page makes
+  // it: map/viewer.mjs surveyInput of the page's state. The living map is put on that page: THE STOP's tests)
+  const w = page({ fog: null });
+  Object.assign(w.fs, { mode: 'spectate', holdings: [], citizen: null, world: { ringsOpen: 8 } });
+  fill(w).look();
+  const surveyor = createSurveyor({ storage: { get: () => null, set: () => true } });
+  w.model.survey = surveyor(surveyInput(w.fs, { terrainOf: w.fs.terrainOf, ready: true }));
+  w.model.viewerFaction = null;
+  const sv = w.model.survey;
+  assert.equal(sv.showAll, true, 'the open survey');
+  for (const o of [...TILES.inSight, ...TILES.scoutOnly, ...TILES.never]) assert.equal(sv.levelOf(o.p, o.q, o.tile), 3, `in sight: ${JSON.stringify(o)}`);
+  const f = w.facts(), cast = castOf(f);
+  assert.equal(f.fog, null);
+  assert.deepEqual(ids(cast), ['build:1,0,0:0', 'build:2,-1,1:0', 'build:3,-1,0:0', 'cart:x:2', 'cart:x:3', 'cart:y:4', 'cart:z:5', 'host:31', 'host:41', 'host:51', 'host:52',
+    `landed:${A3}`, `landed:${A4}`, `landed:${A5}`, `landed:${B3}`, `seal:${A1}`, `seal:${A2}`, `seal:${B1}`, `seal:${B2}`, 'trace:1,0,12', 'trace:1,1,5', 'trace:2,-1,22', 'trace:2,-1,23', 'trace:3,-1,9'].sort());
+  // none of it is the viewer's: the watch page has none
+  for (const a of cast) assert.equal(a.own, false, a.id);
+  // another's march: where it set out, how many, the turn it arrives — or, opened, where it arrived —; no road, no way, no end
+  for (const a of cast.filter(a => a.kind === 'seal' || a.kind === 'landed')) assert.equal(['hexes', 'to', 'dest', 'dir', 'path'].some(k => k in a), false, a.id);
+  assert.deepEqual(cast.find(a => a.id === `seal:${B1}`).place, at(U, 3));
+  // what the log tells, every village's: the trainings, the openings with their places
+  assert.deepEqual(f.trains.map(t => t.seq).sort(), ['t1', 't2', 't3']);
+  assert.deepEqual(newOpenings(f).map(o => [o.host, o.to]).sort(), [[A3, at(S, 12)], [A4, at(U, 9)], [A5, at(S, 16)], [B3, at(S, 14)]].sort());
+  // and no viewer for the far flags' marks: the open survey names none
+  assert.equal(f.relations.viewer, null);
+});
+
+test('under the fog with a view, before the page has read its public log (none yet): the facts are read — the viewer\'s own and what is in sight, nothing of a log —, and the log, once read, is told as the fog tells it', () => {
+  // (living/facts.mjs fogLog reads no log before there is one, nor before the fog has a view. Unit 3d's paper, 7-2
+  // の 2: joining its two conditions with "and" passed every test — with a log and no view nothing differs (the
+  // mutants' N01 says why); with a view and no log the facts were not read at all)
+  const A = fill(page()).look({ scout: true }), log = A.fs.chronicle;
+  A.fs.chronicle = null;
+  let f = null;
+  assert.doesNotThrow(() => { f = A.facts(); }, 'the facts are read');
+  assert.equal(f.fog, 'view');
+  assert.deepEqual([f.trains, f.due, newOpenings(f)], [[], [], []], 'nothing of a log');
+  assert.deepEqual(ids(A.cast()), [...OWN, ...SEEN].filter(id => !/^(seal|landed):/.test(id)).sort(), 'the viewer\'s own and what is in sight: all but what the log tells');
+  A.fs.chronicle = log;
+  assert.deepEqual(ids(A.cast()), [...OWN, ...SEEN].sort());
 });
 
 test('under the fog a tile is in sight only where BOTH surveys say so — the map\'s and the fog\'s own —, and a place that is no tile is not asked of its Province', () => {
@@ -1327,6 +1377,49 @@ test('THE RULES in the pictures: under the fog the things out of sight change no
   // and on a page without the fog
   assert.notDeepEqual(run('view', false, { tower: false }).shots[1].ground, B.shots[1].ground, 'under a view: the tower in sight is laid from afar');
   assert.notDeepEqual(run(null, false, { tower: false }).shots[1].ground, D.shots[1].ground, 'without the fog: the same');
+});
+
+test('THE RULES in the pictures, of what the page holds beyond the fog\'s copies — its Province records\' mirrors of their sites, its life of the villages —: a village out of sight whose mirror names its nation and whose life says it builds changes no picture, reader or ask; in sight a village\'s building is told with the nation its mirror names, as the map\'s own tile names it', () => {
+  // (Unit 3d's paper, 7-2 の 11: two things the facts read under the fog do not come through the fog's copies — the
+  // page's `fs.life` (people/life.mjs: the last BUILD of every village, read from the whole log) for others'
+  // buildings, and a Province's own mirror of its sites, read before the fog's copy of its ring for whose a village
+  // is. Both feed only what the cast cuts by the sight of its own tile, and in sight the fog's copies say what the
+  // page's own say. The Province records of the other tests carry no mirror: there whose a village is was read from
+  // the rings alone)
+  const mirror = villages => Array.from({ length: 12 }, (_, j) => (j in villages ? { state: 1, faction: villages[j], tier: 1 } : { state: 0 }));
+  /** The pictures of one page over a turn, as the test of THE RULES in the pictures takes them; `sites`: the mirrors of its Province records, `{"p,q": {site: nation}}`. */
+  const run = (hidden, sites) => {
+    const x = page({ fog: 'view' }); fill(x, { hidden });
+    for (const [key, villages] of Object.entries(sites)) { const env = x.fs.provinces.get(key); if (env) env.province = { ...env.province, siteMirror: mirror(villages) }; }
+    const later = x.fs.chronicle.filter(r => r.record.name === 'REVEAL');
+    x.fs.chronicle = x.fs.chronicle.filter(r => r.record.name !== 'REVEAL');
+    x.tiles.push({ ...villageArt(MINE, 30, 0, 3), hero: true }, villageArt(THEIRS, 3, 2, 3), villageArt(BEYOND, 50, 4, 1));
+    x.look({ scout: true });
+    const builds = x.cast().filter(a => a.kind === 'build').map(a => [a.id, a.faction]);
+    return staged(x, { fogTrial: true }, st => {
+      livingOf(st);
+      const shots = [st.near(), st.far('province', 0.42), st.far('world', 0.2)];
+      st.pass(400);
+      x.clock.now = NOW + 60; x.log(...later); x.look();
+      shots.push(st.near(), st.far('province', 0.42));
+      return { shots, said: [...st.said], added: [...st.added], builds };
+    });
+  };
+  // (S's two villages are in sight; E's village is on a tile never in sight, U's in a Province never seen)
+  const seen = { [keyOf(S)]: { 0: 2, 2: 0 } }, out = { [keyOf(E)]: { 1: 4 }, [keyOf(U)]: { 0: 3 } };
+  const A = run(true, { ...seen, ...out }), B = run(false, seen);
+  A.shots.forEach((shot, i) => {
+    for (const k of ['cast', 'evidence', 'drawn', 'moments', 'ground', 'over', 'words']) assert.deepEqual(shot[k], B.shots[i][k], `picture ${i}: ${k}`);
+  });
+  assert.deepEqual([A.said, A.added], [B.said, B.added]);
+  // …whatever the mirrors out of sight say
+  const C = run(true, { ...seen, [keyOf(E)]: { 1: 5 }, [keyOf(U)]: { 0: 5 } });
+  C.shots.forEach((shot, i) => assert.deepEqual(shot, A.shots[i], `picture ${i}, the mirrors out of sight saying another nation`));
+  // that this says something: the building in sight is told, with the nation its mirror names — and a mirror in
+  // sight that names another names that one, as the map's own tile would
+  assert.deepEqual(A.builds, [['build:1,0,0:0', 2]]);
+  assert.deepEqual(run(true, { ...out, [keyOf(S)]: { 0: 5, 2: 0 } }).builds, [['build:1,0,0:0', 5]]);
+  assert.ok(A.shots.some(s => s.drawn.some(d => d.part === 'far:build')), 'the building in sight is drawn from afar');
 });
 
 test('THE RULES in the pictures, before the fog has a view: nothing of the cast, and of the map\'s own S1 marks from afar only the viewer\'s own — no vault, no tower, no caravan of another\'s, wherever it stands', () => {

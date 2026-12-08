@@ -13,16 +13,22 @@
 // boxes of the other figures, a line that has to stand away with its thin line, how high a line hangs), the 59
 // another reviewer wrote after those (58 of them passed all four files then), the 20 its re-check wrote after
 // the tests had been mended for the 59 (all 20 passed then), and — 2026-11-24, with the mending of the page's
-// defect that reviewer had found — nine the implementer wrote for the lines of that mending, and 16 of the 25
-// another reviewer wrote when it checked that mending (18 of the 25 passed all four files then; three more of
-// those, with nothing for a player to see, are in NOT_HELD):
+// defect that reviewer had found — nine the implementer wrote for the lines of that mending, and 17 of the 25
+// another reviewer wrote when it checked that mending (18 of the 25 passed all four files then; two more of those,
+// with nothing for a player to see, are in NOT_HELD — the 17th here, R17, was there until 2026-12-08), and —
+// 2026-12-08, with the mending of what the check of unit 4 (the join) found — 22 the implementer wrote for the lines
+// of that mending ([U01]–[U22]; two more, [U23] and [U24], are in NOT_HELD), eight with the second round of that
+// check ([U25]–[U32]: seven of its own — its M1, M2, M3, M3b and M4, each of which passed every test then, M4 here
+// in three parts — and [U27], the implementer's), and three the implementer wrote for what its third round said no
+// test read ([U33] and [U35]: an order, or a landing, heard of again; [U34]: the smoke's rule, one of the seams the
+// stop of an old handle could give back unseen):
 //   web-frontier-living-seal.test.mjs            three pure modules (in the key-free CI job): "CI" below
 //   web-frontier-living-actors.test.mjs          the cast: which records make which actors, and what is told of a
 //                                                host only where the viewer sees (in that job too): "cast"
 //   web-frontier-living-opening.test.mjs         the painters and the moments, called as the page calls them (it
-//                                                reads the page's modules, and is outside that job): "opening"
-//   web-frontier-living-opening-board.test.mjs   living/index.mjs itself, run on a map made for the test (outside
-//                                                that job too): "board"
+//                                                reads the page's modules: in that job where node-key-reviewed.txt
+//                                                has it): "opening"
+//   web-frontier-living-opening-board.test.mjs   living/index.mjs itself, on a map made for the test (so too): "board"
 // Each rewrite is made IN MEMORY by the loader hook of feed-mutants (feed-mutants-load.mjs: FEED_MUTANT_FILE, _FIND,
 // _PUT); no file is changed. A rewrite whose text is not in its file exactly once is STALE and is not run.
 //
@@ -63,7 +69,11 @@
 // 2026-11-24 (UNSEAL.ja.md 6-13), and nine rewrites of the lines that mending wrote are near the end of the list —
 // the implementer's own; [Y01] is the defect itself, put back. The check of that mending brought 25 of its own,
 // and 18 of them passed: what is said above of every check held of this one too. The tests were mended for
-// those ([Z01]–[Z16]), and THAT mending has had no independent look.
+// those ([Z01]–[Z16]), and THAT mending has had no independent look. The mending of what the check of unit 4 found
+// ([U01]–[U24], 2026-12-08: the implementer's rewrites of the lines it wrote) had its second round: five rewrites
+// that round wrote passed every test, and the tests were mended for them ([U25]–[U32]). Its third round looked at
+// that mending and named what the tests still did not read; they were mended for that too ([U33]–[U35]) — a mending
+// that has had no independent look: three rounds are all a unit's check is given.
 //
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/unseal-mutants.mjs [words]
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/unseal-mutants.mjs --self
@@ -210,7 +220,7 @@ const MUTANTS = [
   ['own', PA, 'the viewer\'s own sealed march that has arrived (await) has it', OWN, "if (a.kind !== 'pending' && a.kind !== 'await') continue;"],
   ['own', PA, 'a workshop and a reserve have it (round the village)', OWN, "if (!['pending', 'workshop', 'reserve'].includes(a.kind)) continue;"],
   ['own', PA, 'another nation\'s seal over the place its host left has it', OWN, "if (a.kind !== 'pending' && a.kind !== 'seal') continue;"],
-  ['own', PA, 'whatever is not the viewer\'s own has it (own === false)', OWN, "if (a.kind !== 'pending' && a.own !== false) continue;"],
+  ['own', PA, 'whatever is not the viewer\'s own, and has a place, has it (own === false)', OWN, "if (a.kind !== 'pending' && (a.own !== false || !a.place)) continue;"], // (until 2026-12-08 whatever is not the viewer's own, place or none: since the painters' test of 2026-12-06 hands the ground's painter other nations' actors that have no place, the ring's point was asked of nothing there — map/opening.mjs placePoint threw — and the run gave no verdict, though another test of that file, and the board's, caught it by an assertion)
   ['own', PA, 'whatever of the cast has a place has the ring', OWN, 'if (!a.place) continue;'],
   ['own', PA, 'another nation\'s arrived host has the ring round its opened seal in the VIEWER\'S GOLD (the figures\' painter)', "const colour = FACTION_COLORS[a.faction] ?? '#d8d2c0', k = st.px, rr = s.r * LANDED.ring,", 'const colour = YOURS.gold, k = st.px, rr = s.r * LANDED.ring,'],
   ['own', PA, 'the wait ring is laid under the threat\'s toothed ring and whatever was painted before it', WAIT_LOOP, `    ${OWN}\n    ctx.globalCompositeOperation = 'destination-over';\n    const ring = waitRingOf(a, tokens);`],
@@ -496,7 +506,9 @@ const MUTANTS = [
   ['board', IX, 'the figures\' painter is not handed the board\'s hosts: an opened seal is painted under the host that stands on its tile (its box and its line are kept beside it) [W31]', 'drawn, tokens: map.art?.tokens ?? [], bell: turn?.bell ?? null,', 'drawn, tokens: [], bell: turn?.bell ?? null,'],
   ['beat', IX, 'no frame a second while a line shows: with motion reduced a ring that fills, and a line that counts turns, stand still until something else paints the map [W32]', "const tock = globalThis.setInterval?.(() => { if (!hidden() && drawn.some(d => d.part === 'tag')) map.tick?.(); }, 1000) ?? null;", 'const tock = null;'],
   ['beat', IX, 'frames are asked twenty times a second for as long as another nation\'s seal — shut or opened — is in the picture (the page: a seal asks for none) [W33]', "d.part === 'ring' || ((d.part", "d.part === 'ring' || d.part === 'seal' || d.part === 'landed' || ((d.part"],
-  ['board', IX, 'stop() leaves the living map\'s two painters on the engine: taken off, the cast is still painted (the app as it stands never calls stop) [W34]', 'offs.forEach(f => f());\n      if (timer) globalThis.clearTimeout?.(timer);', 'if (timer) globalThis.clearTimeout?.(timer);'],
+  // (W34's text written anew on 2026-12-08: since `stop` takes the living map off once, its lines stand inside
+  // `if (!stopped)`, two spaces further in; the rewrite does what it did)
+  ['board', IX, 'stop() leaves the living map\'s two painters on the engine: taken off, the cast is still painted (the app as it stands never calls stop) [W34]', 'offs.forEach(f => f());\n        if (timer) globalThis.clearTimeout?.(timer);', 'if (timer) globalThis.clearTimeout?.(timer);'],
   // ---- what the viewer may not see: a host that arrived OUT of sight
   ['sight', IX, 'LEAK: where the host arrived OUT of sight, its seal breaks 0.4 of a hex radius from where it lay, toward the tile it went to (a heading) [W35]', W_PLAY, `playOpening(engine, o, { delay, trace: traceOn, spot: (() => { const d = o.to ? null : ${W_WENT}; if (!d) return spot; const g = tileHex(o.from.p, o.from.q, o.from.tile), h = tileHex(d.p, d.q, d.tile), a = project(g.q, g.r), b = project(h.q, h.r), L = Math.hypot(b.x - a.x, b.y - a.y) || 1; return { x: (spot?.x ?? a.x) + ((b.x - a.x) / L) * RADIUS * 0.4, y: (spot?.y ?? a.y) + ((b.y - a.y) / L) * RADIUS * 0.4, r: spot?.r }; })(), where, yours })`],
   ['sight', IX, 'LEAK: the record of moments says the PROVINCE a host arrived in, whether or not the viewer sees the tile [W36]', "bell: o.bell, played, ...(late ? { by: 'read late' } : {}) });", `bell: o.bell, played, ...(late ? { by: 'read late' } : {}), went: (d => (d ? [d.p, d.q] : null))(${W_WENT}) });`],
@@ -572,8 +584,8 @@ const MUTANTS = [
   ['again', IX, 'the turn of a seal\'s march is not kept with the place it lay: no seal is known to have lain anywhere, and none breaks from the size it lay at [Y09]', SEAL_LAY, 'sealAt.set(d.id, { x: d.tx, y: d.ty, r: d.r });'],
   // ================ the check of that mending (2026-11-24, another reviewer): its 25 rewrites of the mended lines
   // and of what the new tests claimed, as it wrote them — 18 passed all four files then. The 16 of those that a
-  // player would see (or that leak) are here; three with nothing to see are in NOT_HELD below. Its own numbers
-  // are kept in brackets
+  // player would see (or that leak) are here; two with nothing to see are in NOT_HELD below (a third, R17, ends
+  // this list: the tests catch it now). Its own numbers are kept in brackets
   // ---- the rule (living/actors.mjs): what is remembered, and what is hidden of a later march
   ['again', AC, 'the turn in the memory is folded (mod 128): a host that marches again 128 turns after a march already told has no opening played [Z01, the check\'s R01]', Y_ONCE, 'once = `${k}|${Number(d.arriveBell) % 128}`;'],
   ['again', AC, 'host and turn are joined with nothing between them: host 12 in turn 3 and host 1 in turn 23 are one memory — the second is never told [Z02, R02]', Y_ONCE, 'once = k + Number(d.arriveBell);'],
@@ -594,6 +606,59 @@ const MUTANTS = [
   ['again', IX, 'the page remembers 40 marches, not 512: with 41 open in the list one opening is played again at every look [Z14, R14]', Z_CAP, 'if (openedSeen.size > 40) openedSeen.delete(openedSeen.values().next().value);'],
   ['again', IX, 'at the 513th march the page forgets ALL it has told: every seal opened in this turn or the first half of the last is opened again at once — in any long session, now that one entry is one march [Z15, R15]', Z_CAP, 'if (openedSeen.size > 512) openedSeen.clear();'],
   ['again', IX, 'the page remembers where 3 seals lay, not 64: of four in a picture one breaks over its tile\'s middle [Z16, R16]', 'if (sealAt.size > 64) sealAt.delete(sealAt.keys().next().value);', 'if (sealAt.size > 3) sealAt.delete(sealAt.keys().next().value);'],
+  // ---- from NOT_HELD (2026-12-08): the cast's test makes such a list since 2026-12-02 ("one march a host"), and catches it
+  ['again', AC, 'the list of marches whose turn has come holds EVERY march of a host, not one a host [R17]', 'if (!near(arrive) || told.has(host)) continue;', 'if (!near(arrive)) continue;'],
+  // ================ the check of unit 4 (the join, 2026-12-08) and its mending, the same day: a training at a village
+  // of the viewer's own is left to the page's stage while an order of this browser's own to train there has had no
+  // last word — told apart by the order's mark, waited for OWN_ORDER_MS at most — and for OWN_TRAIN_MS after one
+  // landed; a living map put back on after its page held it takes the trainings it finds at its first look as no
+  // news; `stop` takes a living map off once, and gives the map back only by the one that is on. The implementer's
+  // rewrites of the lines that mending wrote — [U11]–[U15] are the four the unit's paper ran one by one before the
+  // check (the guard as it was then, put to the lines there now) and one more; two more are in NOT_HELD below
+  // ---- living/index.mjs: a training at a village of the viewer's own, and this browser's orders to train there
+  ['order', IX, 'a training at a village of the viewer\'s own is played at once where an order of this browser\'s own to train there has been set out or sent and has had no last word yet: when it lands, the page\'s stage plays the recruits\' entry a second time [U01]', 'if (waiting(k)) { seenTrainings.delete(t.seq); continue; }', ''],
+  ['order', IX, 'an order the page says is refused (the chain refused it, or the page stopped asking with no answer) is waited for all the same: a training read at that village is played by no one, here or by the stage [U02]', "else if (type === 'action:refused') ownOrders.delete(id);", "else if (type === 'action:refused') {}"],
+  ['order', IX, 'the word that an order is refused is not heard: the same, by another road [U03]', "['action:busy', 'action:sent', 'action:landed', 'action:refused']", "['action:busy', 'action:sent', 'action:landed']"],
+  ['order', IX, 'orders are told apart by their village, not by their mark: of two orders to train at one village, one refused and one with no last word yet, the refusal ends the wait for both — the training is played here, and by the stage again when the other lands [U04]', 'const id = a.id === undefined || a.id === null ? `at ${k}` : String(a.id);', 'const id = `at ${k}`;'],
+  ['order', IX, 'an order with no last word is waited for without end: a training read at that village is played by no one, however long ago the order was sent [U05]', 'wall() - o.at < OWN_ORDER_MS', 'true'],
+  ['order', IX, 'how long an order is waited for is counted from the first word of it (set out), not the last (sent): one set out long before it was sent is no longer waited for while the page still follows it [U06]', 'else keep(ownOrders, id, { k, at: wall() });', 'else if (!ownOrders.has(id)) keep(ownOrders, id, { k, at: wall() });'],
+  ['order', IX, 'a landing is not kept: a training read after the order to train there has landed is played here, and the stage plays it too [U07]', 'keep(ownLanded, k, wall());', ''],
+  ['order', IX, 'a landing is kept for ever: every later training at that village — another window\'s, a later turn\'s — is taken for the stage\'s and played by no one [U08]', 'wall() - (ownLanded.get(k) ?? -Infinity) < OWN_TRAIN_MS', 'ownLanded.has(k)'],
+  ['order', IX, 'a training held back while an order waits is not looked at again: when the order lands it is not noted as the stage\'s, and when it is refused it is played by no one [U09]', '{ seenTrainings.delete(t.seq); continue; }', '{ continue; }'],
+  ['order', IX, 'an order that has landed is still waited for: the training it made is held back until it is no news, and never noted as the stage\'s [U10]', "if (type === 'action:landed') { ownOrders.delete(id); keep(ownLanded, k, wall()); }", "if (type === 'action:landed') { keep(ownLanded, k, wall()); }"],
+  ['order', IX, 'only the landing and the refusal of an order are heard (the guard of 2026-11-19 heard the landing alone): a training read before its order lands is played here, and by the stage again when it lands — the entry played twice that the screen check of unit 4 saw [U11]', "['action:busy', 'action:sent', 'action:landed', 'action:refused']", "['action:landed', 'action:refused']"],
+  ['order', IX, 'an order to train at ANY village of the viewer\'s holds back the trainings of every village of the viewer\'s: one at another village is played by no one while it waits [U12]', 'if (o.k === k && wall() - o.at < OWN_ORDER_MS) return true;', 'if (wall() - o.at < OWN_ORDER_MS) return true;'],
+  ['order', IX, 'a landing at ANY village makes the trainings of every village of the viewer\'s the stage\'s for OWN_TRAIN_MS: one at another village is played by no one [U13]', 'wall() - (ownLanded.get(k) ?? -Infinity) < OWN_TRAIN_MS', 'wall() - Math.max(-Infinity, ...ownLanded.values()) < OWN_TRAIN_MS'],
+  ['order', IX, 'a landing is kept 15 seconds, less than a training stays news (45): one read 15 to 45 seconds after its order landed is played here, after the stage played it [U14]', 'export const OWN_TRAIN_MS = 75000;', 'export const OWN_TRAIN_MS = 15000;'],
+  ['order', IX, 'every order at a village is heard as one to train: after an order to build there, a training of another window\'s is held back, or taken for the stage\'s [U15]', "if (a?.name !== 'Train' || !a.tile) return;", 'if (!a?.tile) return;'],
+  // ---- living/index.mjs: a living map put back on after its page held it
+  ['putback', IX, 'a living map put back on after its page held it plays the trainings it finds at its first look: the one it was taken off over is played a second time [U16]', 'let trainingsPrimed = putBack !== true;', 'let trainingsPrimed = true;'],
+  ['putback', IX, 'a living map put back on takes its first look before the page has read the public log: the trainings the log brings next, made before it was put back, are played as news [U17]', 'if (!fs.chronicle) return;\n      trainingsPrimed = true;', 'trainingsPrimed = true;'],
+  ['putback', IX, 'the look of a second that takes a living map off as its page turns out to be held does not say the next one is put back: the one put on when the page is no longer held plays what it finds at its first look [U18]', 'holdOff({ map, engine: pageEngine, fs, why, putBack: true })', 'holdOff({ map, engine: pageEngine, fs, why })'],
+  ['putback', IX, 'the hold does not pass on that the living map it puts on is put back: the same, by another road [U19]', 'startLiving({ map, engine, fs, putBack })', 'startLiving({ map, engine, fs })'],
+  ['putback', IX, 'a living map put on for the first time takes its first look as no news too: a training made in the last 45 seconds before it was put on is not played [U20]', 'let trainingsPrimed = putBack !== true;', 'let trainingsPrimed = false;'],
+  // ---- living/index.mjs: `stop` of a handle that is no longer on
+  ['handle', IX, 'the `stop` of a living map no longer on (a handle kept from before its page held it) gives the map back as it was before THAT one: the living map put back on since loses its handle, its source, its far view, while its layers go on [U21]', 'if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }', ''],
+  ['handle', IX, 'the `stop` of a living map no longer on does not end the hold its page is in: a living map is put on again when the page is no longer held, though the handle was told to stop [U22]', '{ if (!map.living) map.livingHeld?.stop?.(); return; }', '{ return; }'],
+  // ---- the second round of that check (2026-12-08): what no test held — how many orders and landings are kept, how
+  // long a training is news, what a living map put back on notes of its first look, and what the stop of an old
+  // handle leaves of the one put back on besides its source, its far marks and `map.living` ([U25], [U26], [U28] and
+  // [U29] are the check's own M1, M3, M3b and M2; [U30]–[U32] its M4 in three)
+  ['order', IX, 'one order and one landing are kept, not sixteen: an order to train at another village heard since makes the one here forgotten — a training read here is played at once, and by the stage again when its order lands [U25]', 'if (m.size > 16) m.delete(m.keys().next().value);', 'if (m.size > 1) m.delete(m.keys().next().value);'],
+  ['order', IX, 'a training is news here for 90 seconds of the viewer\'s own time, not 45 — longer than a landing is kept (75): read 75 to 90 seconds after its order landed, a training the stage played is played again here [U26]', 'fresh: 45 * rate })) {', 'fresh: 90 * rate })) {'],
+  ['order', IX, 'a training is news here for 45 seconds of the world\'s clock, whatever it runs at: in a world faster than the viewer\'s own time — the demo\'s runs fifty times as fast, a turn of twelve seconds — a training made elsewhere, read more than a second after it was done, is played by no one [U27]', 'fresh: 45 * rate })) {', 'fresh: 45 })) {'],
+  ['putback', IX, 'a living map put back on notes, of the trainings at its first look, those of the last 90 seconds as there at that look, not those of 45: what it reads back (`moments()`) holds some that were no news [U28]', 'fresh: 45 * rate })) note(', 'fresh: 90 * rate })) note('],
+  ['handle', IX, 'the `stop` of a living map no longer on gives the map back its own label pass: the lines of the living map put back on since are placed without the map\'s own words of the frame — one may stand over a village\'s plate [U29]', 'if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }', 'if (labelPassWas) map.labelPass = labelPassWas; else delete map.labelPass;\n      if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }'],
+  ['handle', IX, 'the `stop` of a living map no longer on gives the board\'s painters their seams back: while the living map put back on since stays on, the board draws as it did without it — every village smokes again, the scaffolds no longer rise by stages, the forge and the figures are where and as large as they were, the towns are the kit\'s [U30]', 'if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }', 'setScaffoldStages(false); setSmokeRule(null); setWorkshopPlace(null); setCharacterBeside(null);\n      setVillageDetail(null); setReliefDetail(null); setReliefKinds(null); setPatchHaze(false); setCentreFree(null);\n      setCharacterShare(1); setMarcherShare(1); setCharacterGround(null); setCharacterEdge(null); setMarcherEdge(null);\n      if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }'],
+  ['handle', IX, 'the `stop` of a living map no longer on takes the land\'s detail off the map\'s art, and the look of the keeps\' forts: while the living map put back on since stays on, the land is drawn without its detail, every fort the kit\'s one [U31]', 'if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }', 'if (map.art) { delete map.art.landDetail; delete map.art.landDetailSig; delete map.art.landOwnsLow; delete map.art.landCalm; delete map.art.landOver; delete map.art.woodKinds; delete map.art.landStanding; delete map.art.standSig; delete map.art.villageLook; }\n      if (map.keeps) map.keeps.fortLook = null;\n      if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }'],
+  ['handle', IX, 'the `stop` of a living map no longer on takes off the caps of the map\'s kept pictures: while the living map put back on since stays on, a large window paints the whole land on every frame again [U32]', 'if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }', 'delete map.stillMax; delete map.apronMax;\n      if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }'],
+  // ---- the third round of that check (2026-12-08): what it said no test read — an order or a landing heard of again
+  // (sixteen are kept, the one last heard of longest ago forgotten first: [U33] for both, [U35] for a landing alone),
+  // and of the stop of an old handle nine of the fourteen seams; of those the board's test reads the smoke's rule
+  // since ([U34]), the switch's test the rest but one (fog-mutants.mjs I27–I40)
+  ['order', IX, 'an order or a landing heard of again keeps its first place among the sixteen kept: at this village, at fifteen others, here again and at one more, the one here is forgotten — a training read here is played at once, and by the stage again when its order lands [U33]', 'const keep = (m, k, v) => { m.delete(k); m.set(k, v); if (m.size > 16) m.delete(m.keys().next().value); };', 'const keep = (m, k, v) => { m.set(k, v); if (m.size > 16) m.delete(m.keys().next().value); };'],
+  ['handle', IX, 'the `stop` of a living map no longer on gives the smoke back its old rule: while the living map put back on since stays on, every village smokes again — where it says smoke is something burning [U34]', 'if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }', 'setSmokeRule(null); if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }'],
+  ['order', IX, 'a landing heard of again at its village keeps that village\'s first place among the sixteen kept (an order heard of again does not): a training read there after landings at fifteen other villages, another landing there and one more elsewhere is played here, after the stage played it [U35]', 'keep(ownLanded, k, wall());', 'if (ownLanded.has(k)) ownLanded.set(k, wall()); else keep(ownLanded, k, wall());'],
 ].map(([kind, file, name, find, put]) => ({ kind, file, name, find, put }));
 
 // `--not-held`: rewrites a check brought that the tests do NOT catch, each with why it is left so. The tool runs them
@@ -603,15 +668,19 @@ const MUTANTS = [
 // painter sets a tag's opacity itself, map/hostmarks.mjs paintBellTag, so the plates and the words are written all
 // the same, and what the rewrite makes clear is the thin line of a line that has to stand away; no test had such a
 // line. The board's test has one now, and T08 is in the list above.)
-// (Since 2026-11-24 it holds three of the check of the mending of that day — its R12, R13 and R17: none changes
-// anything a player sees.)
+// (Since 2026-11-24 it holds two of the check of the mending of that day — its R12 and R13: neither changes anything
+// a player sees. It held its R17 too, until `--not-held` found on 2026-12-08 that the cast's test catches it.)
+// (Since 2026-12-08 it holds two of the implementer's rewrites of the mending of unit 4's check — [U23] and [U24]:
+// one is of a line that is never reached, the other changes nothing a player sees.)
 const NOT_HELD = [
   ['again', IX, 'the place a seal lay is not put away when its opening is read [the check\'s R12]', '      sealAt.delete(id);\n', '',
     'nothing a player sees: the turn kept with the place keeps it from the host\'s next march, and the page keeps 64 places at most'],
   ['again', IX, 'the place a seal lay is kept of a HELD seal too [R13]', "if (d.part === 'seal' && !d.own && !held.has(d.id)) {", "if (d.part === 'seal' && !d.own) {",
     'nothing a player sees: a held seal lies where it lay, and what is kept of it then carries no turn of a march — it is never used'],
-  ['again', AC, 'the list of marches whose turn has come holds EVERY march of a host, not one a host [R17]', 'if (!near(arrive) || told.has(host)) continue;', 'if (!near(arrive)) continue;',
-    'two marches of one host in the list of one turn: by the rules there are none — a march arrives two turns after it is ordered at the earliest and the host must be in the roster (permutation-frontier/src/proc/host.rs, as that check read it) —, and no test makes such a list'],
+  ['putback', IX, 'a living map held at once as it is asked for (`startLiving`\'s own hold) does not pass on that it is put back [U23]', 'holdOff({ map, engine: pageEngine, fs, why, putBack })', 'holdOff({ map, engine: pageEngine, fs, why })',
+    'never reached with `putBack`: only `holdOff` says it, and it asks for a living map only when the page is no longer held — `startLiving` asks again in the same turn, is told the same, and does not hold'],
+  ['handle', IX, 'a living map taken off is taken off again by every later `stop` of its handle [U24]', '        stopped = true;\n', '',
+    'nothing a player sees: what it does again is each safe to do twice — its own removers (the engine\'s look for what they remove, the bus\'s is a delete), its own timers already cleared, its own light\'s parts, a sound already stopped —; what is shared with the map is still given back only by the living map that is on'],
 ].map(([kind, file, name, find, put, why]) => ({ kind, file, name, find, put, why }));
 
 // `--self`: what is no verdict on the tests — none of these may be called CAUGHT, or MISSED

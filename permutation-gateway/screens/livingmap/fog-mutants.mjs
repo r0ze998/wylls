@@ -1,17 +1,26 @@
-// Living map (workstream 07): do the tests of the living map under the fog of war, of the mended points of the merge
-// and of the page without the living map catch a rewrite of what they hold?
+// Living map (workstream 07): do the tests of the living map under the fog of war, of the mended points of the merge,
+// of the living map's switch and of the seams in the board's own painters catch a rewrite of what they hold?
 //
 // The fog's rules in living/facts.mjs and the stop in living/index.mjs (checkpoint 2, stage 0, step 3) were written
-// with web-frontier-living-fog.test.mjs. This is the list of rewrites put to it and to the two other files of that
+// with web-frontier-living-fog.test.mjs. This is the list of rewrites put to it and to the other files that hold that
 // stage: each one loosens ONE rule — a thing out of sight is told, the stop does not hold — or breaks one seam. Each
-// rewrite is made IN MEMORY (mutant-runner.mjs; no file is changed), and put to ALL THREE files at once: it is
-// caught when one of them says so. What the verdicts mean, and what the tool does not see, is in the head of
+// rewrite is made IN MEMORY (mutant-runner.mjs; no file is changed), and put to ALL FOUR files at once: it is caught
+// when one of them says so. What the verdicts mean, and what the tool does not see, is in the head of
 // mutant-runner.mjs.
+//   web-frontier-living-fog.test.mjs        the fog's rules and the stop: "fog"
+//   web-frontier-living-mainline.test.mjs   the mended points of the merge: "mainline"
+//   web-frontier-living-switch.test.mjs     the page without `?living=1`, and a living map put on and taken off: "switch"
+//   web-frontier-living-seams.test.mjs      the seams themselves, off, set and given back (unit 2's): "seams"
+// (Until 2026-12-07 the third file was web-frontier-living-off.test.mjs, which also laid the board's painters beside
+// the main line's — the merge's comparison, which stays with the branch the living map was joined on,
+// design/living-map-main, and is put to no rewrite here —, and the seams' own test was not among them. The numbers
+// below that say what was caught "then" are of the files of then.)
 //
 // The numbers say whose a rewrite is, and of what:
 //   F, I  the implementer's: the fog's rules (living/facts.mjs, living/traces.mjs) and the stop (living/index.mjs)
 //   M     the implementer's: the points of the merge with the main line that were mended (an expedition's seal, a
-//         caravan's arrival turn, the middle tile of a first-ring Province)
+//         caravan's arrival turn, the middle tile of a first-ring Province; since 2026-12-07 the stores the turn's
+//         ledger counts where the rules' reading says nothing)
 //   D     the implementer's: the defaults of the seams in the board's own painters — each off until the living map
 //         sets it
 //   S     the implementer's: what was mended after the independent check of 2026-11-29 (a page is held until it
@@ -23,9 +32,9 @@
 //         was written anew for the same rule; two are not here: RA17 (it let a trace be told in the turn it was
 //         decided in whatever the sight of now — a rule that can no longer be written: the question the facts hand
 //         the memory does not see a trace's age; it was caught when the check brought it) and RB28 (a text that
-//         does the same as the code: the check's own control of what the tests see). Of the other 77, 69 are in
-//         the list below, 1 in NOT_HELD and 7 in WIDER. 51 of the 78 PASSED all three files when the check brought
-//         them: the tests were added to since.
+//         does the same as the code: the check's own control of what the tests see). Of the other 77, 70 are in
+//         the list below, 1 in NOT_HELD and 6 in WIDER (RD11 was in WIDER until 2026-12-07). 51 of the 78 PASSED all
+//         three files of then when the check brought them: the tests were added to since.
 //   RN…   the same check's rewrites of the mended code, at its re-check (24; 16 were caught then).
 //   RT…   …and of the second mending, at its third look (16; 11 were caught then).
 //
@@ -47,7 +56,7 @@
 //   a word with commas in it stands for any one of its parts; `--not-held`: the rewrites of NOT_HELD — ones the
 //   tests do not catch, each with why it is left so — to see that each still passes every test; `--stale`: no test is
 //   run — only which rewrites name a text that is not in the code exactly once any more; `--wider`: the rewrites of
-//   WIDER — of the board's modules these three files do not run — put to every test file of permutation-gateway/test
+//   WIDER — of the board's modules these files do not run — put to every test file of permutation-gateway/test
 //   that names the module and passes as it stands under the guard: what the repository's OTHER tests say of them)
 // Prints one line a rewrite with its verdict and the first test that failed. Exit 0 when every chosen rewrite is
 // CAUGHT (`--not-held`: when each is MISSED, as recorded; `--stale`: when none is stale; `--wider`: when each ends as
@@ -58,7 +67,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { FRONTIER, ROOT, runner } from './mutant-runner.mjs';
 
-const TESTS = [['fog', 'permutation-gateway/test/web-frontier-living-fog.test.mjs'], ['mainline', 'permutation-gateway/test/web-frontier-living-mainline.test.mjs'], ['off', 'permutation-gateway/test/web-frontier-living-off.test.mjs']];
+const TESTS = [['fog', 'permutation-gateway/test/web-frontier-living-fog.test.mjs'], ['mainline', 'permutation-gateway/test/web-frontier-living-mainline.test.mjs'], ['switch', 'permutation-gateway/test/web-frontier-living-switch.test.mjs'], ['seams', 'permutation-gateway/test/web-frontier-living-seams.test.mjs']];
 const FA = 'living/facts.mjs', IX = 'living/index.mjs', GR = 'living/detail/ground.mjs', TR = 'living/traces.mjs';
 
 // (texts more than one rewrite replaces)
@@ -81,16 +90,27 @@ const PROXY_LATER = "if (k === 'emit' || k === 'sound') return (name, o = {}) =>
 const KEPT = 'const kept = h => { for (const x of Array.isArray(h) ? h : [h]) if (x && typeof x.cancel === \'function\') { pieces.add(x); if (pieces.size > PIECES_MAX) pieces.delete(pieces.values().next().value); } return h; };';
 const ARRIVE ='const arriveBell = arriveBellOfTs(c, ts => bellAt(genesisTs, ts)) ?? caravanArriveBell(c);';
 const OPEN = 'open: !!m.open || (m.expedition === true && m.revealed === true),';
-const START = '  if (fogTrial !== true) { const why = heldWhy(fs); if (why !== null) return holdOff({ map, engine: pageEngine, fs, why }); }\n';
+// (START, TICK and PUT_ON, and the texts of I15, S17 and RB05 below, as the mending of unit 4's check left the lines,
+// 2026-12-08: a living map put back on is told so — `putBack` —, and `stop` takes it off once — `stopped` —; what each
+// of these rewrites does is what it did before. I15's rule moved with that mending: the hold a living map taken off
+// leaves running is ended by the `stop` of the handle the page kept, which now gives nothing back of the map and ends
+// a hold only where no living map is on — its text is that line now; the `stop` of the living map that IS on ends a
+// hold too, where none runs: I26, in NOT_HELD)
+const START = '  if (fogTrial !== true) { const why = heldWhy(fs); if (why !== null) return holdOff({ map, engine: pageEngine, fs, why, putBack }); }\n';
 const BARRED = 'const barred = () => fogTrial !== true && heldWhy(fs) !== null;';
-const TICK = '    try { const why = fogTrial === true ? null : heldWhy(fs); if (why !== null) { api.stop(); holdOff({ map, engine: pageEngine, fs, why }); return; } } catch (e) { warn(e); }\n';
+const TICK = '    try { const why = fogTrial === true ? null : heldWhy(fs); if (why !== null) { api.stop(); holdOff({ map, engine: pageEngine, fs, why, putBack: true }); return; } } catch (e) { warn(e); }\n';
 const HELD_WHY = "try { return fogBars(fs) || (!LIVING_UNDER_FOG && (chartIsBlank() || asksLocalPlay(fs))) ? 'fog' : worldKnown(fs) ? null : 'world'; } catch { return 'fog'; }";
 const ASK_ON = '    if (now === null) {\n      held.stop();\n';
-const PUT_ON = "      try { startLiving({ map, engine, fs }); } catch (e) { globalThis.console?.warn?.('living map:', e); }";
+const PUT_ON = "      try { startLiving({ map, engine, fs, putBack }); } catch (e) { globalThis.console?.warn?.('living map:', e); }";
 const TRAIN_CUT = 'if (facts.fog && !(facts.sight(tile.p, tile.pq, tile.idx) >= 3)) continue;';
 const LAID = 'const blind = fogOf(fs)?.on === false, laid = x => !blind || x?.own === true;';
 const SHUT = 'cast = []; castBell = null; relations = null; walked = new Set(); held.clear(); landing.clear(); sealWas.clear();';
+// (the asking in `stop` of whether its living map is the one on the map: what comes after it is given back only by the one on it)
+const NOT_ON = 'if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }';
+/** A rewrite that gives back one seam of the board's painters BEFORE that asking: the stop of a handle no longer on gives it back too. */
+const givenFirst = (id, words, giveBack) => [id, IX, `the \`stop\` of a living map no longer on (a handle kept from before) gives back ${words}`, NOT_ON, `${giveBack} ${NOT_ON}`];
 const SEAT = 'try { return centreFree() !== true; } catch { return true; } };';
+const LEDGER_SHOPS = 'if (!(Number(holding.production?.[ARMS] ?? 0) <= 0) || !(Number(holding.lentWorkshops ?? 0) <= 0)) return null;';
 const TRACE_CHOSEN = "          if (!mine && !toldNow(c.p, c.q, t.tile)) continue;\n          // (`age`: the clock has come to the turn of the decision — above —, so it is never below nothing)\n          if (!was || was.bell < c.bell) out.set(at, { p: c.p, q: c.q, tile: t.tile, bell: c.bell, age: bell - c.from, own: mine });\n        }\n      }\n      return [...out.values()].sort(";
 
 const LIST = [
@@ -111,6 +131,9 @@ const LIST = [
   ['F13', FA, 'the seals whose turn has come are read from the raw log', 'const due = dueSeals(log, bell, { factionOf }).map(d => {', 'const due = dueSeals(fs.chronicle, bell, { factionOf }).map(d => {'],
   ['F14', FA, 'the trainings are read from the raw log', "for (const x of log) {\n    const r = x?.record ?? x;\n    if (r?.name !== 'TRAIN') continue;", "for (const x of fs.chronicle ?? []) {\n    const r = x?.record ?? x;\n    if (r?.name !== 'TRAIN') continue;"],
   ['F44', FA, 'under the fog no record is the viewer\'s own to the log (the REVEAL of the viewer\'s own march sealed elsewhere is not read)', MINE, 'const mine = () => false;'],
+  // (unit 3d's paper, 7-2 の 2: with a log and no view this changes nothing — N01 says why —; with a view and no log
+  // yet, the facts were not read. Held since 2026-12-07)
+  ['F48', FA, 'the log\'s two conditions joined by "and": the log is read where the page has none yet, under a view', 'if (!Array.isArray(log) || !fog.on) return NO_LOG;', 'if (!Array.isArray(log) && !fog.on) return NO_LOG;'],
   // ---- sight
   ['F15', FA, 'a tile is in sight where EITHER survey says so', SIGHT_BOTH, 'return Math.max(Number(survey.levelOf(p, q, tile)) || 0, Number(view.survey.levelOf(p, q, tile)) || 0);'],
   ['F16', FA, 'the fog\'s own survey alone is asked', SIGHT_BOTH, 'return Number(view.survey.levelOf(p, q, tile)) || 0;'],
@@ -118,6 +141,9 @@ const LIST = [
   ['F18', FA, 'a place that is no tile is asked of its Province', SIGHT_GUARD, 'if (!view || !survey?.levelOf || !int(p) || !int(q)) return 0;'],
   ['F19', FA, 'a tile beyond a Province\'s tiles is asked (the survey answers for the Province)', SIGHT_GUARD, 'if (!view || !survey?.levelOf || !int(p) || !int(q) || !int(tile)) return 0;'],
   ['F20', FA, 'under the fog the survey is asked as without it', 'if (fog) {\n        // (a tile, by the lower of the two surveys; without a view, or of a place that is no tile: not in sight)', 'if (false) {\n        // (a tile, by the lower of the two surveys; without a view, or of a place that is no tile: not in sight)'],
+  // (the watch page's survey is the open one — map/survey.mjs createSurveyor, openSurvey —, not none: unit 3d's paper,
+  // 7-2 の 10, took it for none. Held since 2026-12-07)
+  ['F49', FA, 'the watch page\'s open survey is taken for none: a page that is not of play sees nothing of anyone\'s', 'return survey?.levelOf ? survey.levelOf(p, q, int(tile) ? tile : undefined) : 0;', 'return survey?.levelOf && !survey.showAll ? survey.levelOf(p, q, int(tile) ? tile : undefined) : 0;'],
   // ---- whose
   ['F21', FA, 'who holds a village and a Province is read from the page\'s raw rings', 'const rings = fog ? view?.overviews ?? null : fs.overviews;', 'const rings = fs.overviews;'],
   ['F22', FA, 'a seal\'s nation is read from the raw rings', 'return h ? ownerFaction(rings, h.p, h.q, h.site) : null;', 'return h ? ownerFaction(fs.overviews, h.p, h.q, h.site) : null;'],
@@ -161,13 +187,30 @@ const LIST = [
   ['I07', IX, 'the lines of the tile view are written on such a page', "    if (lod !== 'tile' || !map.stage || map.openHold || map.piece) return;\n    if (shut()) return;\n", "    if (lod !== 'tile' || !map.stage || map.openHold || map.piece) return;\n"],
   ['I08', IX, 'the flags and words of a far picture are written on such a page', "    if (lod === 'tile' || !farWordsNow()) return;\n    if (shut()) return;\n", "    if (lod === 'tile' || !farWordsNow()) return;\n"],
   ['I09', IX, 'the look of a second does not take the living map off', TICK, ''],
-  ['I10', IX, 'taken off by the look of a second, the living map is not held off (and nothing asks the page again)', TICK, TICK.replace(' holdOff({ map, engine: pageEngine, fs, why });', '')],
+  ['I10', IX, 'taken off by the look of a second, the living map is not held off (and nothing asks the page again)', TICK, TICK.replace(' holdOff({ map, engine: pageEngine, fs, why, putBack: true });', '')],
   ['I11', IX, 'held off, the living map is never put on again', ASK_ON, '    if (false) {\n      held.stop();\n'],
   ['I13', IX, 'a second call holds a second time', '  if (map.livingHeld) return null;\n', ''],
   ['I14', IX, 'the hold is not said on the map\'s canvas', '  map.livingHeld = held;\n  mark(said(why));', '  map.livingHeld = held;'],
-  ['I15', IX, 'taken off, the living map leaves the hold running', '      map.livingHeld?.stop?.();\n      letGo();', '      letGo();'],
+  ['I15', IX, 'taken off, the living map leaves the hold running', 'if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }', 'if (map.living !== api) { return; }'],
   ['I16', IX, 'a hold that is stopped still says so on the canvas and the map', 'if (map.livingHeld === held) { delete map.livingHeld; mark(null); } },', '},'],
   ['I17', IX, 'emptied, the canvas does not say why', "      try { if (map.canvas?.dataset) map.canvas.dataset.living = 'fog'; } catch { /* no element */ }\n    }\n    return true;", '    }\n    return true;'],
+  // (2026-12-08, the third round of unit 4's check: the stop of a handle no longer on was held by the board's test of
+  // a living map put back on — which this tool does not run — for five of the fourteen seams; the switch's test now
+  // reads all but the patches' haze with such a handle. Each seam's giving back put before the asking, one at a
+  // time; the haze's is in NOT_HELD, I40)
+  givenFirst('I27', 'the scaffolds\' one picture: while another living map is on, they no longer rise by stages', 'setScaffoldStages(false);'),
+  givenFirst('I28', 'the smoke\'s old rule: while another living map is on, every village smokes again — where it says smoke is something burning', 'setSmokeRule(null);'),
+  givenFirst('I29', 'the forge\'s old place: while another living map is on, it stands where it stood without one', 'setWorkshopPlace(null);'),
+  givenFirst('I30', 'the character\'s old place: while another living map is on, it stands beside the standard\'s pole again, where that one\'s forge stands', 'setCharacterBeside(null);'),
+  givenFirst('I31', 'the villages\' old picture: while another living map is on, a village is drawn without its detail', 'setVillageDetail(null);'),
+  givenFirst('I32', 'the relief\'s old picture: while another living map is on, a tree is the kit\'s again', 'setReliefDetail(null);'),
+  givenFirst('I33', 'the board\'s own kinds of tree: while another living map is on, a stand of its kinds is drawn no more', 'setReliefKinds(null);'),
+  givenFirst('I34', 'the middle tile\'s old word: while another living map is on, a camp stands on the middle tile of a first-ring province where the season says it is land, and nothing is scattered there', 'setCentreFree(null);'),
+  givenFirst('I35', 'a character\'s own size: while another living map is on, the characters by the villages are as large as without one', 'setCharacterShare(1);'),
+  givenFirst('I36', 'a marcher\'s own size: while another living map is on, a column is as large as without one', 'setMarcherShare(1);'),
+  givenFirst('I37', 'a standing character\'s old ground: while another living map is on, its shadow and its ring are the board\'s again', 'setCharacterGround(null);'),
+  givenFirst('I38', 'a standing character\'s figure without its dark edge: while another living map is on, it is drawn as without one', 'setCharacterEdge(null);'),
+  givenFirst('I39', 'a column\'s leader without its dark edge: while another living map is on, it is drawn as without one', 'setMarcherEdge(null);'),
   // ---- living/index.mjs: the rules
   ['I18', IX, 'a training is played by the map\'s tile alone under the fog', TRAIN_CUT, ''],
   ['I19', IX, 'a training is played wherever the facts say any level at all of its tile (seen before, or only known)', TRAIN_CUT, 'if (facts.fog && !(facts.sight(tile.p, tile.pq, tile.idx) >= 1)) continue;'],
@@ -187,14 +230,22 @@ const LIST = [
   ['M10', IX, 'the season\'s word is handed over with the detail left out too', 'setCentreFree(detailOn ? centreLand : null);', 'setCentreFree(centreLand);'],
   ['M11', IX, 'the kept pictures of the land are not made anew when the season\'s word changes', "return centreLand() === true ? '~c1' : '';", "return '';"],
   ['M12', IX, 'taken off, the living map leaves the season\'s word with the detail', 'setPatchHaze(false); setCentreFree(null);', 'setPatchHaze(false);'],
-  // ---- the defaults of the seams in the board's own painters (web-frontier-living-off.test.mjs)
+  // (the stores the turn's ledger counts where the rules' reading says nothing — `ledgerStores`, decided by the owner
+  // 2026-12-07, UNITS.ja.md 5-11: the page's own projection, only where the two cannot differ. Since that day)
+  ['M13', IX, 'the rules\' reading is not asked first: every record is counted by the page\'s projection', 'const ruled = settleS1(holding, now, { tierBase, techs });', 'const ruled = null;'],
+  ['M14', IX, 'a village with workshops is counted by the page\'s projection (whose conversion it does not know)', LEDGER_SHOPS, 'if (!(Number(holding.lentWorkshops ?? 0) <= 0)) return null;'],
+  ['M15', IX, 'a village with workshops lent is counted by the page\'s projection', LEDGER_SHOPS, 'if (!(Number(holding.production?.[ARMS] ?? 0) <= 0)) return null;'],
+  ['M16', IX, 'an item of the queue done by now is counted past (the rates it sets anew, the projection sets without the techs)', 'if (!QUEUE_RATES.includes(kind) || !(Number(q.doneAt) > time)) return null;', 'if (!QUEUE_RATES.includes(kind)) return null;'],
+  ['M17', IX, 'an item of a kind the program does not know is counted past where it is still to come', 'if (!QUEUE_RATES.includes(kind) || !(Number(q.doneAt) > time)) return null;', 'if (!(Number(q.doneAt) > time)) return null;'],
+  ['M18', IX, 'dormancy is looked for from the newest of the stores\' seconds, not the oldest', 'const oldest = Math.min(...stores.map(a => Number(a.t0)));', 'const oldest = Math.max(...stores.map(a => Number(a.t0)));'],
+  ['M19', IX, 'whatever the page hands as the moment is taken as a number of seconds', "const time = typeof now === 'bigint' ? Number(now) : typeof now === 'number' ? Math.floor(now) : Number.NaN, stores = holding?.stores;", 'const time = Math.floor(Number(now)), stores = holding?.stores;'],
+  // ---- the defaults of the seams in the board's own painters (web-frontier-living-switch.test.mjs, web-frontier-living-seams.test.mjs)
   ['D01', 'fx/idle.mjs', 'no village smokes by default', 'let smokeRule = null;', 'let smokeRule = () => false;'],
   ['D02', 'map/village.mjs', 'a village\'s detail is something by default', 'let detail = null;\nlet detailStamp = 0;', 'let detail = { structure() {} };\nlet detailStamp = 1;'],
   ['D03', 'map/marcher.mjs', 'the marching figure is a fifth larger by default', 'let share = 1;', 'let share = 1.2;'],
   ['D04', 'map/hostmarks.mjs', 'a tag begins at the place it is asked by default', 'hud = false, start = false, spare = false } = {}) {', 'hud = false, start = true, spare = false } = {}) {'],
   ['D05', 'people/units.mjs', 'the scaffold stands by its stages by default', 'let scaffoldStaged = false;', 'let scaffoldStaged = true;'],
   ['D06', 'people/onboard.mjs', 'a character stands a fifth larger by default', 'let boardShare = 1;', 'let boardShare = 1.2;'],
-  ['D07', 'map/structures.mjs', 'a tower is drawn without its lamp', "g.fillStyle = '#ffe2a0'; g.beginPath(); g.arc(lx, ly, 0.022 * u, 0, Math.PI * 2); g.fill();", "g.fillStyle = '#ffe2a0';"],
   ['D09', IX, 'taken off, the living map leaves the scaffold standing by its stages', '      setScaffoldStages(false);\n      setSmokeRule(null);', '      setSmokeRule(null);'],
   ['D10', IX, 'taken off, the living map leaves the villages\' detail on', 'setVillageDetail(null); setReliefDetail(null);', 'setReliefDetail(null);'],
   // ---- what was mended after the independent check of 2026-11-29
@@ -222,7 +273,7 @@ const LIST = [
   ['S14', IX, 'a page held for its world is asked once a minute', 'export const HELD_WORLD_MS = 100;', 'export const HELD_WORLD_MS = 60000;'],
   ['S15', IX, 'a hold that learns its page is under the fog goes on saying "wait", ten times a second', '    held.why = now; mark(said(now)); arm();\n', ''],
   ['S16', IX, 'a page held for its world says "fog" on its canvas', "const said = w => (w === 'world' ? 'wait' : 'fog');", "const said = () => 'fog';"],
-  ['S17', IX, 'taken off, the living map leaves on the effects engine what it put there, and its timers set', '      map.livingHeld?.stop?.();\n      letGo();\n', '      map.livingHeld?.stop?.();\n'],
+  ['S17', IX, 'taken off, the living map leaves on the effects engine what it put there, and its timers set', '        stopped = true;\n        letGo();\n', '        stopped = true;\n'],
   ['S18', IX, 'emptied, what it put on the effects engine goes on playing and its timers still tell', '      drawn = []; moments.length = 0;\n      letGo();\n', '      drawn = []; moments.length = 0;\n'],
   ['S19', IX, 'what is put on the effects engine through the living map is not kept to be taken back', '{ pieces.add(x); if (pieces.size > PIECES_MAX)', '{ if (pieces.size > PIECES_MAX)'],
   ['S41', IX, 'the hush of a tile\'s own labels, asked for with a piece, is not kept to be taken back', PROXY_KEPT, PROXY_KEPT.replace(" || k === 'hush'", '')],
@@ -304,7 +355,7 @@ const LIST = [
   ['RB02', IX, 'before the fog has a view, every STRUCTURE of the map\'s model is laid from afar (another\'s too)', 'structures: (s1.structures ?? []).filter(laid)', 'structures: (s1.structures ?? [])'],
   ['RB03', IX, 'before the fog has a view, every CARAVAN mark of the map\'s model is laid from afar', 'caravans: (s1.caravans ?? []).filter(c => laid(c) && !walked.has(', 'caravans: (s1.caravans ?? []).filter(c => !walked.has('],
   ['RB04', IX, 'before the fog has a view, every VAULT of the map\'s model is laid from afar', 'vaults: (s1.vaults ?? []).filter(laid)', 'vaults: (s1.vaults ?? [])'],
-  ['RB05', IX, 'taken off, the living map leaves its two painters hooked on the effects engine', '      offs.forEach(f => f());\n      if (timer) globalThis.clearTimeout?.(timer);', '      if (timer) globalThis.clearTimeout?.(timer);'],
+  ['RB05', IX, 'taken off, the living map leaves its two painters hooked on the effects engine', '        offs.forEach(f => f());\n        if (timer) globalThis.clearTimeout?.(timer);', '        if (timer) globalThis.clearTimeout?.(timer);'],
   ['RB06', IX, 'taken off, the living map leaves its own label pass on the map', '      if (labelPassWas) map.labelPass = labelPassWas; else delete map.labelPass;\n', ''],
   ['RB07', IX, 'taken off, the living map leaves the mountains\' and the trees\' detail and the kinds of flora on', 'setVillageDetail(null); setReliefDetail(null); setReliefKinds(null);', 'setVillageDetail(null);'],
   ['RB08', IX, 'taken off, the living map leaves the character\'s plinth and the figures\' dark edge on', 'setCharacterGround(null); setCharacterEdge(null); setMarcherEdge(null);', ''],
@@ -318,10 +369,10 @@ const LIST = [
   ['RB16', IX, 'the reader evidence() reads the cast as it was made: it does not ask whether the living map may be on the page', 'evidence: () => evidenceOf(showing()),', 'evidence: () => evidenceOf(cast),'],
   ['RB17', IX, 'with ?items=0, the kept pictures of the ground are not made anew when the season\'s word for the middle tile changes', 'return `${LAND_DETAIL_SIG}${hazeSig}${centreSig()}|${keepSig}`; } });', 'return `${LAND_DETAIL_SIG}${hazeSig}|${keepSig}`; } });'],
   ['RB18', IX, 'a page that cannot be asked is NOT held (the stop fails open)', HELD_WHY, HELD_WHY.replace("catch { return 'fog'; }", 'catch { return null; }')],
-  ['RB19', IX, 'a hold that ends puts the living map on AS A TRIAL: it never takes itself off again, whatever the page turns out to be', PUT_ON, PUT_ON.replace('startLiving({ map, engine, fs })', 'startLiving({ map, engine, fs, fogTrial: true })')],
+  ['RB19', IX, 'a hold that ends puts the living map on AS A TRIAL: it never takes itself off again, whatever the page turns out to be', PUT_ON, PUT_ON.replace('startLiving({ map, engine, fs, putBack })', 'startLiving({ map, engine, fs, putBack, fogTrial: true })')],
   ['RB20', IX, 'without the fog, only the viewer\'s own S1 marks are laid from afar (the rule of "no view" taken for every page that has no view)', LAID, 'const blind = fogOf(fs)?.on !== true, laid = x => !blind || x?.own === true;'],
   ['RB21', IX, 'the reader cast() does not ask whether the living map may be on the page', 'cast: () => showing().map(a => ({ ...a })),', 'cast: () => cast.map(a => ({ ...a })),'],
-  ['RB22', IX, 'taken off by the look of a second, the living map is held off BEFORE it is stopped (the stop then ends the hold)', TICK, TICK.replace('api.stop(); holdOff({ map, engine: pageEngine, fs, why });', 'holdOff({ map, engine: pageEngine, fs, why }); api.stop();')],
+  ['RB22', IX, 'taken off by the look of a second, the living map is held off BEFORE it is stopped (the stop then ends the hold)', TICK, TICK.replace('api.stop(); holdOff({ map, engine: pageEngine, fs, why, putBack: true });', 'holdOff({ map, engine: pageEngine, fs, why, putBack: true }); api.stop();')],
   ['RB23', IX, 'on a page that has turned out to be under the fog the ground painter still lays the cast it has', "      seen = { view: { ...st.view }, size: { ...st.size }, lod: 'tile' };\n      refresh();\n      drawn = [];\n      traceBell = null;", "      seen = { view: { ...st.view }, size: { ...st.size }, lod: 'tile' };\n      if (!barred()) refresh();\n      drawn = [];\n      traceBell = null;"],
   ['RB24', IX, 'a second call on a held map does not end the hold before the living map is put on', '  if (map.livingHeld) map.livingHeld.stop();\n', ''],
   ['RB25', IX, 'the season\'s word for the middle tile is handed over as it is when the living map is put on, and not asked again', 'setCentreFree(detailOn ? centreLand : null);', 'const centreAtStart = centreLand(); setCentreFree(detailOn ? () => centreAtStart : null);'],
@@ -342,6 +393,8 @@ const LIST = [
   ['RD12', 'people/onboard.mjs', 'by default the character\'s first place is asked "beyond" a thing that stands at the village\'s middle (the seam `beside` read without being set)', 'beyond: hero && beside ? beside(centre, { tier: c.tier, unit }) ?? null : null', 'beyond: hero ? { x: centre.x, half: 0 } : null'],
   ['RD13', 'people/units.mjs', 'a scaffold given a share is drawn by its stages whether the living map has turned the stages on or not', 'if (scaffoldStaged && share !== null && share !== undefined) return', 'if (share !== null && share !== undefined) return'],
   ['RD14', 'map/marcher.mjs', 'by default the marching character\'s least size on the screen is a fifth larger', '(MARCHER.minPx * share) / (zoom * tall(1))', '(MARCHER.minPx * share * 1.2) / (zoom * tall(1))'],
+  // (in WIDER until 2026-12-07, with what the repository's other tests said of it then: 'passes')
+  ['RD11', 'map/keeps.mjs', 'by default a keep\'s number for its picture is 2', "const n = typeof this.fortLook === 'function' ? this.fortLook(row) : 0;", "const n = typeof this.fortLook === 'function' ? this.fortLook(row) : 2;"],
   // ---- the independent check's: more
   ['RE01', FA, 'a caravan\'s arrival time is read as a turn of a season that began at the chain\'s zero (the season\'s beginning is not read)', ARRIVE, 'const arriveBell = arriveBellOfTs(c, ts => bellAt(0, ts)) ?? caravanArriveBell(c);'],
   ['RE02', FA, 'before the fog has a view no caravan is walked — the viewer\'s own neither', CART_MARK, 'if (fog && (!view || (!(mark?.own === true) && !mark))) continue;'],
@@ -369,8 +422,12 @@ const NOT_HELD_LIST = [
     'nothing differs: the second check refuses it — without a view no tile of any road is in sight'],
   ['N09', FA, 'a mark that says "own" in some way passes the first of the two checks', CART_MARK, 'if (fog && !mark?.own && !(view && mark)) continue;',
     'nothing differs: a mark that says so is a mark, and passes that check under a view anyway; without a view the second check refuses what is not plainly the viewer\'s own'],
+  ['N11', FA, 'a caravan whose road cannot be asked of the sight is walked', CART_ROAD, CART_ROAD.replace('catch { seen = false; }', 'catch { seen = true; }'),
+    'not reachable: nothing in the asking throws — the road is the route\'s own hexes (living/carts.mjs routeHexes, made before it), each a pair of numbers `locate` places, and `sight` answers every question with a level, keeping its own errors (0). The catch is a second lock (unit 3d\'s paper, 7-2 の 2)'],
   ['N10', 'map/keeps.mjs', 'a keep\'s fortress is asked for in its second look by default', 'faction = null, mine = false, zoom = 1, dpr = 1, alpha = 1, look = 0 } = {}) {', 'faction = null, mine = false, zoom = 1, dpr = 1, alpha = 1, look = 1 } = {}) {',
-    'nothing is drawn otherwise: a look is a word for the villages\' detail (map/village.mjs), and with no detail set — the living map off — every look is the one fortress of old (web-frontier-living-off.test.mjs runs this painter beside the main line\'s, and the two draw the same)'],
+    'nothing is drawn otherwise: a look is a word for the villages\' detail (map/village.mjs), and with no detail set — the living map off — every look is the one fortress of old (on design/living-map-main, web-frontier-living-off.test.mjs runs this painter beside the main line\'s, and the two draw the same)'],
+  ['D07', 'map/structures.mjs', 'a tower is drawn without its lamp', "g.fillStyle = '#ffe2a0'; g.beginPath(); g.arc(lx, ly, 0.022 * u, 0, Math.PI * 2); g.fill();", "g.fillStyle = '#ffe2a0';",
+    'not the living map\'s: the lamp is the main line\'s own drawing of a tower, and the living map adds nothing to that painter but a hook after it (`structure`, nothing by default — the seams\' test holds it). That the painter draws what it drew is told only beside a "before": until 2026-12-07 this was caught by such a comparison (THE SAME DRAWN of web-frontier-living-off.test.mjs, which stays with design/living-map-main). Whether a test of the main line\'s own tells it was not asked'],
   ['N07', IX, 'held off, the living map is asked to be put on at every asking, whatever the page says', ASK_ON, '    if (true) {\n      held.stop();\n',
     'nothing differs but that the hold is made anew at every asking: `startLiving` asks the page itself, and holds off again for the same reason'],
   ['RT09', IX, 'a sound asked for while the effects clock stands still is kept for the timer', "      if (k === 'sound' && c.frozen) return false;\n", '',
@@ -387,33 +444,39 @@ const NOT_HELD_LIST = [
     'nothing differs: without a view no tile is in sight, and the cast cuts a seal by the sight of the tile it left (living/actors.mjs). The page\'s list does carry departures then, each with its nation — the page hands the raw rings while the fog has no view (app.mjs peopleSource) —: it is the sight that cuts them, not the list. The viewer\'s own marches are the board\'s to tell'],
   ['RN05', IX, 'a living map that is on is emptied only for the fog: not when its page stops knowing its world', BARRED, "const barred = () => fogTrial !== true && heldWhy(fs) === 'fog';",
     'not reachable: nothing on a page unsets its pinned season, its record and its clock together (the re-check read fstate.mjs and app.mjs loadSeason for it) — a page that knows its world goes on knowing one'],
-  ['RN06', IX, 'taken off by the look of a second, the hold is always said to be for the fog (the reason is not handed on)', TICK, TICK.replace('holdOff({ map, engine: pageEngine, fs, why })', 'holdOff({ map, engine: pageEngine, fs })'),
-    'not reachable, for the same reason: a living map that is on is taken off for the fog alone — the other reason, a world not known, does not come back'],
+  ['RN06', IX, 'taken off by the look of a second, the hold is always said to be for the fog (the reason is not handed on)', TICK, TICK.replace('holdOff({ map, engine: pageEngine, fs, why, putBack: true })', 'holdOff({ map, engine: pageEngine, fs, putBack: true })'),
+    'not reachable, for the same reason: a living map that is on is taken off for the fog alone — the other reason, a world not known, does not come back. (Since 2026-12-08 the board\'s test of a living map put back on — web-frontier-living-opening-board.test.mjs, which this tool does not run — takes the page\'s clock away to make that world come back, and fails by an assertion under this rewrite: a state the page does not reach, made by the test)'],
   ['RN21', TR, 'any answer that is not nothing lets a fight of others be told now', 'try { return offered(p, q, tile) === true; } catch { return false; } };', 'try { return !!offered(p, q, tile); } catch { return false; } };',
     'nothing differs as it is wired: the one caller that hands the memory this question (living/facts.mjs) answers a plain yes or no'],
   ['S35', FA, 'with the main line\'s switch for the local worlds\' fog off, a page opened for local play is still held by its address', ASKS_IF, ASKS_IF.replace('!LOCAL_FOG || ', ''),
     'cannot be tried: the switch is a constant of map/fog.mjs, and it is on'],
+  // (2026-12-08, the mending of unit 4's check: see I15)
+  ['I26', IX, 'taken off while it is on, the living map does not end a hold', '      map.livingHeld?.stop?.();\n      if (afarWas)', '      if (afarWas)',
+    'nothing differs: no hold runs while a living map is on — `startLiving` ends a hold it finds before it puts one on, and a hold is made only where none is on (as the page asks first, and by the look of a second after the living map is off). The line is a second lock'],
+  // (2026-12-08, the third round of unit 4's check: see I27)
+  [...givenFirst('I40', 'the patches without their haze: while another living map is on, a patch seen from afar is drawn without it', 'setPatchHaze(false);'),
+    'not seen here: the haze is on only where the page\'s address asks for it (`haze=1`), and nothing these files run reads it but the land\'s painter, which none of them runs. The switch\'s test reads in the text of `stop()` that every seam is given back only after the asking — a reading of the file, which a rewrite made in memory does not reach'],
 ];
 /**
- * Rewrites of the DEFAULT paths — the living map never put on — of the board's modules these three files do not run
- * (map/sprites.mjs and map/fmap.mjs need the map's pictures and a document; the keeps' book is a class of the map's),
- * the independent check's of 2026-11-29. None is caught by the three files. `--wider` puts each to every test file of permutation-gateway/test
- * that names the module and passes as it stands under the guard — the main line's own tests of it, mostly. A row
- * ends with what that run said when this was written — 'caught', 'passes' or 'no verdict' — and with what that means.
+ * Rewrites of the DEFAULT paths — the living map never put on — of the board's modules these files do not run
+ * (map/sprites.mjs and map/fmap.mjs need the map's pictures and a document), the independent check's of 2026-11-29.
+ * None was caught by the three files of then; the seams' test, among the files since 2026-12-07, loads neither
+ * module (RD11, of the keeps' book, which it does load, has been in the list above since: it catches it). `--wider`
+ * puts each to every test file of permutation-gateway/test that names the module and passes as it stands under the
+ * guard — the main line's own tests of it, mostly. A row ends with what that run said when this was written, on
+ * design/living-map-main — 'caught', 'passes' or 'no verdict' — and with what that means.
  */
 const WIDER_LIST = [
   ['RD01', 'map/sprites.mjs', 'by default the land\'s own low props (tufts, stones) are NOT drawn (the seam `landOwnsLow` read the wrong way)', 'if (lowProp(t) && !this.landOwnsLow) {', 'if (lowProp(t) && this.landOwnsLow) {', 'caught',
     'by one test, which the key-free CI job leaves out'],
   ['RD02', 'map/sprites.mjs', 'by default every village is asked for in its second look', 'look: this.villageLook?.(t) ?? 0 });', 'look: this.villageLook?.(t) ?? 1 });', 'passes',
-    'nothing is drawn otherwise: a look says nothing while no detail is set — web-frontier-living-off.test.mjs asks the village\'s painters for looks 1, 2 and 5 beside the main line\'s, and they draw the same'],
+    'nothing is drawn otherwise: a look says nothing while no detail is set — on design/living-map-main, web-frontier-living-off.test.mjs asks the village\'s painters for looks 1, 2 and 5 beside the main line\'s, and they draw the same'],
   ['RD03', 'map/fmap.mjs', 'by default the "away" line begins at its place instead of being centred on it', 'size: 12, start: !!awayFig });', 'size: 12, start: true });', 'passes',
-    'NOT HELD by any test of the repository: where the 「留守」 line stands on a page without the living map. The line as it is was read, and its text is pinned (web-frontier-living-off.test.mjs, THE SAME TEXT); a page\'s picture beside the main line\'s would show it — stage 0, step 5: a browser\'s work'],
+    'NOT HELD by any test of the repository: where the 「留守」 line stands on a page without the living map. The line as it is was read, and its text is pinned (on design/living-map-main: web-frontier-living-off.test.mjs, THE SAME TEXT); a page\'s picture beside the main line\'s would show it — stage 0, step 5: a browser\'s work'],
   ['RD04', 'map/fmap.mjs', 'by default the map keeps an apron of any size (the cap is gone)', '(this.apronMax ?? APRON.pixels)', '(this.apronMax ?? Infinity)', 'caught',
     'by one test, which the key-free CI job leaves out'],
-  ['RD11', 'map/keeps.mjs', 'by default a keep\'s number for its picture is 2', "const n = typeof this.fortLook === 'function' ? this.fortLook(row) : 0;", "const n = typeof this.fortLook === 'function' ? this.fortLook(row) : 2;", 'passes',
-    'nothing is drawn otherwise: a look says nothing while no detail is set — web-frontier-living-off.test.mjs asks the keep\'s painter for looks 1, 2 and 5 beside the main line\'s, and they draw the same'],
   ['RD15', 'map/sprites.mjs', 'by default a wood\'s trees are worked out again with every asking (the kept list is never used)', 'if (!t.wood || t.woodSig !== standSig) {', 'if (true) {', 'passes',
-    'NOT HELD by any test of the repository: the trees are the same, worked out anew with every asking — what differs is the work, which no test measures. Read, and its text pinned (THE SAME TEXT)'],
+    'NOT HELD by any test of the repository: the trees are the same, worked out anew with every asking — what differs is the work, which no test measures. Read, and its text pinned (on design/living-map-main: THE SAME TEXT)'],
   ['RD16', 'map/fmap.mjs', 'by default the far marks\' hook is called when it is not set', "if (lod !== 'tile' && this.afar) {", "if (lod !== 'tile' && this.afar !== null) {", 'no verdict',
     'the rewrite throws wherever the map is drawn from afar: tests that draw it fail — by the throw, not by an assertion, which is why the tool gives no verdict'],
 ];
@@ -466,7 +529,7 @@ if (stale) {
 }
 const fails = await RUN.stands();
 if (fails) { console.log(fails); process.exit(2); }
-const stand = `the three files pass as they stand (${TESTS.map(([label]) => `${label} ${RUN.whole.get(label)}`).join(', ')} tests)`;
+const stand = `the ${TESTS.length} files pass as they stand (${TESTS.map(([label]) => `${label} ${RUN.whole.get(label)}`).join(', ')} tests)`;
 if (notHeld) {
   console.log(`${stand}; ${NOT_HELD.length} rewrite(s) the tests do not catch`);
   let changed = 0;

@@ -30,17 +30,21 @@
 // rewrites of code the far views no longer have are kept in the lists as the record and are not run (RETIRED, below:
 // 98 of the list and one of NOT_HELD — the borders', a land's words', the blades'); those of lines that were written
 // anew are worded for the lines as they stand; and the implementer's own for the new lines are here (FV). The modules
-// of the borders and of the far words of a land (living/borders.mjs, living/farwords.mjs) are still in the folder,
-// with their tests and their own rewrites, which are still run: no page loads them now.
-// Seven test files hold these parts:
+// of the borders and of the far words of a land (living/borders.mjs, living/farwords.mjs) stay in the folder on the
+// branch the living map was joined on (design/living-map-main), with their tests and their own rewrites, which are
+// run there: no page loads them now, and the units that take the living map to the main line do not carry them
+// (unit 4 was the first to carry this file). Where a test file of the list below is not in the tree, it is not run;
+// where the module a rewrite is of is not in the tree, the rewrite is not put — and the line that says what stands
+// names both.
+// Seven test files hold these parts (five off the joined branch):
 //   web-frontier-living-actors.test.mjs          the cast (in the key-free CI job): "cast"
 //   web-frontier-living-farflags.test.mjs        which hosts make a flag, their order, their rows (in that job): "flags"
-//   web-frontier-living-borders.test.mjs         which borders the records give, their lines, a land's outline (in that job): "borders"
+//   web-frontier-living-borders.test.mjs         which borders the records give, their lines, a land's outline (in that job; the joined branch alone): "borders"
 //   web-frontier-living-traces.test.mjs          where a fight was decided: which tiles, whose to see, how long; its actor (in that job): "traces"
-//   web-frontier-living-farwords.test.mjs        what a border's lines are said to mean, where a land's words may stand (in that job): "words"
+//   web-frontier-living-farwords.test.mjs        what a border's lines are said to mean, where a land's words may stand (in that job; the joined branch alone): "words"
 //   web-frontier-living-afar.test.mjs            the far painters and the hosts the page's records give (it loads the
-//                                                page's modules, and is outside that job): "afar"
-//   web-frontier-living-opening-board.test.mjs   living/index.mjs itself, run on a map made for the test (outside too): "board"
+//                                                page's modules: in that job where node-key-reviewed.txt has it): "afar"
+//   web-frontier-living-opening-board.test.mjs   living/index.mjs itself, run on a map made for the test (so too): "board"
 // Each rewrite is made IN MEMORY (mutant-runner.mjs); no file is changed. What the verdicts mean, and what the tool
 // does not see, is in the head of mutant-runner.mjs.
 //
@@ -66,11 +70,13 @@
 // recorded; `--stale`: when none is stale); 1 when one is MISSED, STALE or NO VERDICT; 2 when the files do not pass
 // as they stand, or a number is in the lists twice, or a retired number is in none of them; 3 when the words choose
 // no rewrite.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { FRONTIER, ROOT, runner } from './mutant-runner.mjs';
 
-const TESTS = [['cast', 'permutation-gateway/test/web-frontier-living-actors.test.mjs'], ['flags', 'permutation-gateway/test/web-frontier-living-farflags.test.mjs'], ['borders', 'permutation-gateway/test/web-frontier-living-borders.test.mjs'], ['traces', 'permutation-gateway/test/web-frontier-living-traces.test.mjs'], ['words', 'permutation-gateway/test/web-frontier-living-farwords.test.mjs'], ['afar', 'permutation-gateway/test/web-frontier-living-afar.test.mjs'], ['board', 'permutation-gateway/test/web-frontier-living-opening-board.test.mjs']];
+// (the files that hold these parts; those that are not in the tree — the borders' two, off the joined branch — are left out: AWAY, below)
+const TEST_FILES = [['cast', 'permutation-gateway/test/web-frontier-living-actors.test.mjs'], ['flags', 'permutation-gateway/test/web-frontier-living-farflags.test.mjs'], ['borders', 'permutation-gateway/test/web-frontier-living-borders.test.mjs'], ['traces', 'permutation-gateway/test/web-frontier-living-traces.test.mjs'], ['words', 'permutation-gateway/test/web-frontier-living-farwords.test.mjs'], ['afar', 'permutation-gateway/test/web-frontier-living-afar.test.mjs'], ['board', 'permutation-gateway/test/web-frontier-living-opening-board.test.mjs']];
+const TESTS = TEST_FILES.filter(([, file]) => existsSync(path.join(ROOT, file)));
 const FA = 'living/facts.mjs', AC = 'living/actors.mjs', FF = 'living/farflags.mjs', AF = 'living/afar.mjs', IX = 'living/index.mjs', BO = 'living/borders.mjs', TR = 'living/traces.mjs', FW = 'living/farwords.mjs';
 
 // (texts more than one rewrite replaces)
@@ -1070,7 +1076,15 @@ const RETIRED = new Set([
 ]);
 const shape = ([id, file, name, find, put, why]) => ({ id, file, name, find, put, why });
 const live = ([id]) => !RETIRED.has(id);
-const MUTANTS = LIST.filter(live).map(shape), NOT_HELD = NOT_HELD_LIST.filter(live).map(shape), NO_VERDICTS = NO_VERDICT_LIST.map(shape);
+// (a rewrite of a module that is not in the tree is not put: the borders' two, off the joined branch)
+const inTree = m => existsSync(path.join(ROOT, FRONTIER, m.file));
+const LIVE = [LIST.filter(live).map(shape), NOT_HELD_LIST.filter(live).map(shape), NO_VERDICT_LIST.map(shape)];
+const [MUTANTS, NOT_HELD, NO_VERDICTS] = LIVE.map(list => list.filter(inTree));
+const awayRewrites = LIVE.flat().filter(m => !inTree(m)), awayTests = TEST_FILES.filter(t => !TESTS.includes(t)).map(([label]) => label);
+/** What of the lists this tree has not: said with what stands, so that a run with fewer files is not read as the whole. */
+const AWAY = awayRewrites.length || awayTests.length
+  ? `; not in this tree, so left out: ${awayTests.length ? `the test file(s) ${awayTests.join(', ')}` : 'no test file'}, and ${awayRewrites.length} rewrite(s) of ${[...new Set(awayRewrites.map(m => m.file))].join(', ') || 'no module'}`
+  : '';
 
 const { stands, verdictOf, whole } = runner(TESTS);
 const line = (m, v) => `${m.id.padEnd(4)} ${`${v.verdict}${v.by.length ? ` by ${v.by.join(' + ')}` : ''}`.padEnd(30)} ${m.file.slice('living/'.length).padEnd(13)} ${m.name}${v.why ? `  — ${v.why}` : ''}${v.first ? `  — ${v.first.slice(0, 64)}…` : ''}`;
@@ -1085,12 +1099,12 @@ if (stale) {
   const all = [...MUTANTS, ...NOT_HELD, ...NO_VERDICTS];
   const off = all.map(m => [m, readFileSync(path.join(ROOT, FRONTIER, m.file), 'utf8').split(m.find).length - 1]).filter(([, n]) => n !== 1);
   for (const [m, n] of off) console.log(`${m.id.padEnd(4)} ${m.file.slice('living/'.length).padEnd(13)} its text is in the file ${n} times  — ${m.name}`);
-  console.log(off.length ? `${off.length} of ${all.length} rewrites name a text that is not in its file exactly once` : `each of the ${all.length} rewrites names a text that is in its file exactly once`);
+  console.log(`${off.length ? `${off.length} of ${all.length} rewrites name a text that is not in its file exactly once` : `each of the ${all.length} rewrites names a text that is in its file exactly once`}${AWAY}`);
   process.exit(off.length ? 1 : 0);
 }
 const fails = await stands();
 if (fails) { console.log(fails); process.exit(2); }
-const stand = `the ${TESTS.length} files pass as they stand (${TESTS.map(([label]) => `${label} ${whole.get(label)}`).join(', ')} tests)`;
+const stand = `the ${TESTS.length} files pass as they stand (${TESTS.map(([label]) => `${label} ${whole.get(label)}`).join(', ')} tests)${AWAY}`;
 if (self) {
   console.log(`${stand}; ${NO_VERDICTS.length} rewrites that are no verdict on the tests, and one that is a rewrite`);
   let wrong = 0;

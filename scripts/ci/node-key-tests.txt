@@ -333,6 +333,8 @@ permutation-gateway/test/web-frontier-living-near.test.mjs
 permutation-gateway/test/web-frontier-living-off.test.mjs
 permutation-gateway/test/web-frontier-living-opening-board.test.mjs
 permutation-gateway/test/web-frontier-living-opening.test.mjs
+permutation-gateway/test/web-frontier-living-seams.test.mjs
+permutation-gateway/test/web-frontier-living-switch.test.mjs
 permutation-gateway/test/web-frontier-local-click-sync.test.mjs
 permutation-gateway/test/web-frontier-local-fixture-citizen.test.mjs
 permutation-gateway/test/web-frontier-local-march-gate-per-host.test.mjs
@@ -402,6 +404,7 @@ permutation-gateway/test/web-frontier-test-clock-wait.test.mjs
 permutation-gateway/test/web-frontier-tilt.test.mjs
 permutation-gateway/test/web-frontier-trace.test.mjs
 permutation-gateway/test/web-frontier-uplift.test.mjs
+permutation-gateway/test/web-frontier-village-work-order.test.mjs
 permutation-gateway/test/web-frontier-w2-wipeout.test.mjs
 permutation-gateway/test/web-frontier-wait.test.mjs
 permutation-gateway/test/web-frontier-wasm.test.mjs
