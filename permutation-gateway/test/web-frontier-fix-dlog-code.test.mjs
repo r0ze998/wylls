@@ -56,3 +56,34 @@ test('D-loop-play66-2: letting go of the lens puts the focus back on the same bu
   assert.ok(set > open, 'opens it');
   assert.ok(focus > set, 'and only then focuses the button (focus() inside a closed <details> does nothing)');
 });
+
+// (fix-lp77, LP77-3 / D-loop-play77-1) On a desktop "While you wait" stands before the Village card in the document and
+// offers the same building as a quick press (hud/outlook.mjs outlookActs: data-best) — the first match was that button.
+// The selector the let-go branch asks first is rebuilt from the source and run against such a document.
+test('LP77-3: the let-go focus asks for the card\'s own button first — never "While you wait"\'s quick press while the card has one', () => {
+  const src = read('../../permutation-server/web/frontier/app.mjs');
+  const at = src.indexOf('summary(() => L`建設をやめました`);');
+  const before = src.slice(at - 1200, at), after = src.slice(at, at + 1200);
+  const own = /const own = `\$\{back\.tab && back\.tab !== 'map' \? '#panel ' : ''\}\[data-act="build"\]\[data-item="\$\{item\}"\]:not\(\[disabled\]\):not\(\[data-best\]\)`;/.exec(before);
+  assert.ok(own, 'the card\'s own button: inside #panel when the pick came from a tab, never a data-best quick press');
+  const m = /setTimeout\(\(\) => \{([\s\S]*?)\}, 60\);/.exec(after);
+  const first = m[1].indexOf('querySelector?.(own)'), any = m[1].indexOf('querySelector?.(`[data-act="build"][data-item="${item}"]:not([disabled])`)');
+  assert.ok(first >= 0 && any > first && m[1].slice(first, any).includes('??'), 'own first, any enabled button of that building only when there is none');
+  // the two selectors against a desktop page: the wait panel's quick press first in the document, the card's button in a closed fold
+  const sel = (tab, item) => `${tab && tab !== 'map' ? '#panel ' : ''}[data-act="build"][data-item="${item}"]:not([disabled]):not([data-best])`;
+  const els = [
+    { id: 'wait', inPanel: false, act: 'build', item: '3', best: '1', disabled: false },
+    { id: 'card-farm', inPanel: true, act: 'build', item: '0', best: null, disabled: false },
+    { id: 'card-mine', inPanel: true, act: 'build', item: '3', best: null, disabled: false },
+  ];
+  const query = q => {
+    const panel = q.startsWith('#panel '), item = /\[data-item="(\d+)"\]/.exec(q)[1], noBest = q.includes(':not([data-best])');
+    return els.find(e => (!panel || e.inPanel) && e.item === item && !e.disabled && (!noBest || e.best === null)) ?? null;
+  };
+  const focusOf = (tab, item) => (query(sel(tab, item)) ?? query(`[data-act="build"][data-item="${item}"]:not([disabled])`))?.id ?? null;
+  assert.equal(query('[data-act="build"][data-item="3"]:not([disabled])').id, 'wait', 'the old one-selector lookup took the wait panel\'s button');
+  assert.equal(focusOf('holding', '3'), 'card-mine', 'from the Village tab: the Village card\'s Mine');
+  assert.equal(focusOf('map', '3'), 'card-mine', 'from the map\'s build card: its own Mine, not the quick press');
+  els.splice(2, 1);
+  assert.equal(focusOf('map', '3'), 'wait', 'no card button left (the card is gone): the quick press rather than nothing');
+});
