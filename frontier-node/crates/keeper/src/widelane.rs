@@ -948,27 +948,28 @@ pub mod research {
     }
 
     /// 0xDC op 16 WideResearchApply: `[payer s,w] [season r] [research_world r]
-    /// [nation_research r] [holding w] [citizen w]`.
+    /// [nation_research r] [holding w] [citizen w]`, then the village's own
+    /// `[province w]` when given (fortification's keep registration, owner
+    /// Q-ERA-E2-1 (a), era23-effects-2).
     pub fn apply(
         a: &Addresses,
         payer: Address,
         faction: u8,
         holding: Address,
         citizen: &[u8; 32],
+        province: Option<Address>,
     ) -> Instruction {
         let c = ctx(a);
-        ix(
-            a,
-            vec![
-                AccountMeta::new(payer, true),
-                AccountMeta::new_readonly(a.season, false),
-                AccountMeta::new_readonly(adr(wre::world_address(&c)), false),
-                AccountMeta::new_readonly(adr(wre::nation_address(&c, faction)), false),
-                AccountMeta::new(holding, false),
-                AccountMeta::new(adr(*citizen), false),
-            ],
-            wix::ResearchApply.to_bytes().to_vec(),
-        )
+        let mut metas = vec![
+            AccountMeta::new(payer, true),
+            AccountMeta::new_readonly(a.season, false),
+            AccountMeta::new_readonly(adr(wre::world_address(&c)), false),
+            AccountMeta::new_readonly(adr(wre::nation_address(&c, faction)), false),
+            AccountMeta::new(holding, false),
+            AccountMeta::new(adr(*citizen), false),
+        ];
+        metas.extend(province.map(|p| AccountMeta::new(p, false)));
+        ix(a, metas, wix::ResearchApply.to_bytes().to_vec())
     }
 
     /// A village as the plan sees it.
@@ -978,6 +979,9 @@ pub mod research {
         pub owner: [u8; 32],
         pub faction: u8,
         pub mask: VillageResearch,
+        /// The village's own Province (Apply registers a fortified village
+        /// on its keep, Q-ERA-E2-1 (a)); `None`: not known to the scan.
+        pub province: Option<Address>,
     }
 
     /// The chain as [`plan`] sees it.
@@ -1000,6 +1004,7 @@ pub mod research {
             holding: Address,
             owner: [u8; 32],
             faction: u8,
+            province: Option<Address>,
         },
     }
 
@@ -1035,6 +1040,7 @@ pub mod research {
                     holding: vil.address,
                     owner: vil.owner,
                     faction: vil.faction,
+                    province: vil.province,
                 });
             }
         }
@@ -1082,6 +1088,7 @@ pub mod research {
                 owner: [1; 32],
                 faction: 2,
                 mask: VillageResearch(0),
+                province: None,
             });
             assert!(plan(&v, 4).is_empty());
             assert_eq!(plan(&v, 5).len(), 1, "the first apply: nation and the cut");
@@ -1138,12 +1145,14 @@ pub mod research {
                 owner: [1; 32],
                 faction: 2,
                 mask: VillageResearch::new(0b11, 2, true),
+                province: None,
             });
             v.villages.push(Village {
                 address: a,
                 owner: [1; 32],
                 faction: 2,
                 mask: VillageResearch::new(0b01, 2, true),
+                province: None,
             });
             // a captured village: the stored nation is another one
             v.villages.push(Village {
@@ -1151,6 +1160,7 @@ pub mod research {
                 owner: [1; 32],
                 faction: 2,
                 mask: VillageResearch::new(0b11, 4, true),
+                province: None,
             });
             assert_eq!(plan(&v, 6).len(), 2);
         }

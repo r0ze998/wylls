@@ -253,6 +253,17 @@ pub(crate) fn player_v2_as(p: &Pubkey, a: &[AccountInfo], auth: &super::Auth) ->
 
 /// A present v2 Province at its canonical address: `(P, Q,
 /// resolved_next)`.
+/// [`province_v2`]'s `(p, q)` (fortification's registration, `wide_research::apply`).
+#[cfg(feature = "wide-world-experimental")]
+pub(crate) fn province_v2_pq(
+    p: &Pubkey,
+    ctx: &AddrCtx,
+    sid: u64,
+    ai: &AccountInfo,
+) -> R<(i16, i16)> {
+    province_v2(p, ctx, sid, ai).map(|(pp, pq, _)| (pp, pq))
+}
+
 fn province_v2(p: &Pubkey, ctx: &AddrCtx, sid: u64, ai: &AccountInfo) -> R<(i16, i16, u32)> {
     present_v2(ai, p, K2::Province, sid)?;
     let (pp, pq, rn) = {
@@ -841,7 +852,15 @@ pub(crate) fn declare_siege_as(
         let pd = province.try_borrow_data()?;
         mirror_walls_at(&pd, site, b)?
     };
-    let required = siege::required_bells(walls, 0).min(u8::MAX as u32) as u8;
+    // Wallcraft (Q-ERA-E-1 (a), owner 2026-12-05 16:25): the besieged
+    // village's techs in effect, read once here (the bells are frozen in the
+    // record), ×1.1 rounded up. A Free City has no village and no techs.
+    let techs = if owner.is_some() {
+        hold::research_of(&target_h.try_borrow_data()?)?
+    } else {
+        0
+    };
+    let required = hold::siege_required(techs, siege::required_bells(walls, 0));
     let end_bell = pl.pc.season.end_bell;
     let from = b.checked_add(1).ok_or(OVERFLOW)?;
     let vig = owner.map(|o| o.1);

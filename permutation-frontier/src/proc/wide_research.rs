@@ -136,6 +136,17 @@ struct Village {
     owner: [u8; 32],
     /// `pqs_key` of the deployed HARVEST record (`0, 0, site` for a wide one).
     hkey: [u8; 9],
+    /// Where it stands: a wide village's coordinate, or a legacy one's
+    /// `(p, q)`; and its site (fortification registers it on that province's
+    /// keep).
+    at: VillageAt,
+    site: u8,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum VillageAt {
+    Wide(frontier_abi::world_index::coord::WideCoord),
+    Legacy(i16, i16),
 }
 
 fn village(
@@ -160,6 +171,8 @@ fn village(
         return Ok(Village {
             owner: rec.owner_citizen,
             hkey: hold::pqs_key(0, 0, rec.site)?,
+            at: VillageAt::Wide(rec.coord),
+            site: rec.site,
         });
     }
     let owner: [u8; 32] = Ro(&d).arr(H::OWNER_CITIZEN)?;
@@ -170,6 +183,8 @@ fn village(
     Ok(Village {
         owner,
         hkey: hold::pqs_key(hh.p, hh.q, hh.site)?,
+        at: VillageAt::Legacy(hh.p, hh.q),
+        site: hh.site,
     })
 }
 
@@ -591,6 +606,10 @@ pub(crate) fn settle(p: &Pubkey, a: &[AccountInfo], x: &wix::ResearchSettle) -> 
 /// 0xDC op 16 WideResearchApply (`wide_ix::RESEARCH_APPLY`).
 pub(crate) fn apply(p: &Pubkey, a: &[AccountInfo]) -> R<()> {
     check_accounts(Shape(wix::RESEARCH_APPLY), a, None)?;
+    let (province, a) = match a {
+        [rest @ .., pr] if rest.len() == 6 => (Some(pr), rest),
+        _ => (None, a),
+    };
     let [_payer, season_ai, world_ai, nation_ai, holding, citizen] = a else {
         return Err(FrontierError::TooManyAccounts.into());
     };
@@ -624,10 +643,67 @@ pub(crate) fn apply(p: &Pubkey, a: &[AccountInfo]) -> R<()> {
     let mut h = hold::read_holding(&holding.try_borrow_data()?)?;
     hold::settle_tiered(&mut h, now.ts, terrain_ore)?;
     rebase(&mut h, &mut m, &w, now.ts);
+    // Fortification (Q-ERA-E-2 (b), Q-ERA-E2-1 (a), owner 2026-12-05
+    // 19:11): with the village's Province (optional, the last account), a
+    // village whose techs in effect (after this apply) include fortification
+    // is registered on that province's keep when its nation holds the keep —
+    // also when nothing else changes (the permissionless re-register after a
+    // keep changed hands). The take re-checks it (`keep_take_bells`).
+    let fort = match province {
+        Some(pr) if m.effective(faction) & (1 << kr::tech::FORTIFICATION) != 0 => {
+            village_province(pr, p, &ctx, hdr.id, world, v.at)?;
+            Some(pr)
+        }
+        _ => None,
+    };
+    let register = |pr: &AccountInfo| -> R<bool> {
+        frontier_abi::conquest_model::register_fort(&mut pr.try_borrow_mut_data()?, v.site, faction)
+            .map_err(|_| BAD_ACCOUNT)
+    };
     if m == old {
-        return Err(FrontierError::AlreadyDone.into());
+        // nothing for the village: only a (re-)registration, else AlreadyDone
+        // (register_fort writes nothing when it answers false)
+        return match fort {
+            Some(pr) if register(pr)? => Ok(()),
+            _ => Err(FrontierError::AlreadyDone.into()),
+        };
     }
     h.set_research(now.ts, m.effective(faction))
         .map_err(hold::holding_err)?;
-    write_village(holding, citizen, &v, &h, m, now.ts, now_bell)
+    write_village(holding, citizen, &v, &h, m, now.ts, now_bell)?;
+    if let Some(pr) = fort {
+        register(pr)?;
+    }
+    Ok(())
+}
+
+/// The village's own Province (fortification's registration): the wide
+/// province of a wide village's coordinate, or the legacy Province v2 of a
+/// legacy village's `(p, q)`, at its canonical address, of this program.
+fn village_province(
+    ai: &AccountInfo,
+    p: &Pubkey,
+    ctx: &addr::AddrCtx,
+    season_id: u64,
+    world: WorldId,
+    at: VillageAt,
+) -> R<()> {
+    if ai.owner != p || init::is_absent(ai) {
+        return Err(BAD_ACCOUNT);
+    }
+    match at {
+        VillageAt::Wide(c) => {
+            let prov = super::canonical_province(ai, p, ctx, season_id, world)?;
+            if prov.coord != c {
+                return Err(BAD_ACCOUNT);
+            }
+        }
+        VillageAt::Legacy(vp, vq) => {
+            let (pp, pq) = crate::proc::conquest::province_v2_pq(p, ctx, season_id, ai)?;
+            if (pp, pq) != (vp, vq) {
+                return Err(BAD_ACCOUNT);
+            }
+        }
+    }
+    Ok(())
 }
