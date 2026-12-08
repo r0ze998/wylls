@@ -3,7 +3,7 @@
 How to check the playable version (expeditions, wide land, keep capture) on your own Mac. The same version is on devnet
 (its world was created on 2026-11-26: [PLAY-DEVNET.md](PLAY-DEVNET.md)).
 It uses a local chain and test keys only. No real key, SOL, devnet or paid API is ever used.
-Matches main as of 2026-11-29 (through #325, and #327, plus fix-loop34; §8 was last re-checked at #244; `--pacing` (#279) and §14's research (#375) added 2026-12-01; `--mcp-goals`, §4's stores check and §11's MCP tools (#428) added 2026-12-02; §11's external-resident `--goals-url` (#453) and its start warning (#454) added 2026-12-03; §11's Claude bridge (mcp-claude-local, #509, and its start line #510) and the `--unexplored-marker` row with §14's line (#478, #482) added 2026-12-05). **English is the page's primary language: every quoted text here is the
+Matches main as of 2026-11-29 (through #325, and #327, plus fix-loop34; §8 was last re-checked at #244; `--pacing` (#279) and §14's research (#375) added 2026-12-01; `--mcp-goals`, §4's stores check and §11's MCP tools (#428) added 2026-12-02; §11's external-resident `--goals-url` (#453) and its start warning (#454) added 2026-12-03; §11's Claude bridge (mcp-claude-local, #509, and its start line #510) and the `--unexplored-marker` row with §14's line (#478, #482) added 2026-12-05; re-read 2026-12-09 after merge trains 1–4 (#624, #628, #633, #635): they change no launcher flag (`scripts/play-local.sh` and the launcher are untouched); changes to the page code a local world shares with the demo (e.g. the WYL-16 battle playback's camera and screen shake, #579 / #622) are not described here yet. The walletless demo's new looks of the land (regional ground, props, edges, water, land effects) are not drawn in a local world: only the demo's entry script starts them, e.g. `enableTileEdges()` in `map/sprites.mjs` is called by `permutation-gateway/demo/src/page-app.mjs` alone). **English is the page's primary language: every quoted text here is the
 English page's own wording** (the top-right button switches 日本語 ⇄ English; the Japanese page's texts are in
 [PLAY-LOCAL.ja.md](PLAY-LOCAL.ja.md)).
 
@@ -1302,7 +1302,7 @@ The world's operator gives it no privilege and never sees its key. The page show
   into the bordering wide land (the page's depart route). Its rule, with no model and no paid API:
   - **Save, then claim.** With an opened wide province within reach (3 provinces) and no wide village yet, it saves for the
     settler cost as your page's card quotes it, which is what the program takes (slot 2: food 800, wood 800, stone 400,
-    gold 200; until verify-pr183 it saved for 1,200 / 1,200 / 600 / 300, D-external-wide-orders-8): when production covers the shortfall within 240
+    gold 200, or 720 / 720 / 360 / 180 when navigation is in effect in its first village (fix-fpk507-1); until verify-pr183 it saved for 1,200 / 1,200 / 600 / 300, D-external-wide-orders-8): when production covers the shortfall within 240
     turns, builds and training that would spend it wait (a harvest and a muster spend nothing). With the cost in its stores
     it claims the nearest target's first free site (the herald's public route capture, as your card reads it), then waits up
     to 12 turns for the world to settle the claim at a turn's end. A claim whose site was taken at the settle founds nothing

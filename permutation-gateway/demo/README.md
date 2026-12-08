@@ -9,7 +9,7 @@ sample world that runs inside the browser.
 ```sh
 cd permutation-gateway/demo
 npm ci --ignore-scripts
-node build.mjs            # → dist/ (≈ 43 MiB on disk, ≈ 3,700 files; a cold load fetches ≈ 5.2 MiB, ≈ 2.0 MiB gzipped)
+node build.mjs            # → dist/ (≈ 5,000 files, 51 MiB + the 27 MiB music pack; sizes below)
 node check.mjs            # key-free checks of dist/ (CI runs these)
 node serve.mjs --port 41751 --prefix /play/ --gzip   # try it: http://127.0.0.1:41751/play/ (--gzip: as static hosts send text)
 node smoke.mjs --loop     # Playwright play-through (signs with the page's test Dev Wallet: manual key-tests job only)
@@ -25,10 +25,16 @@ node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --pre-join   
 - A copy of `permutation-server/web/` — the same HTML, JS modules, CSS, art, Japanese/English text and
   `frontier.wasm` rules kernel the live page uses.
 - `index.html` — the URL to share; it opens `frontier/index.html` by a relative link.
-- `frontier/app.bundle.mjs` + `frontier/chunk-*.mjs` — the page's ≈ 350 ES modules bundled by esbuild (minified,
+- `frontier/app.bundle.mjs` + `frontier/chunk-*.mjs` — the page's ≈ 420 ES modules bundled by esbuild (minified,
   split at the page's own dynamic imports; entry `src/page-app.mjs`, which runs the real `app.mjs` unchanged). Every
-  game page loads `app.bundle.mjs` instead of `app.mjs`: a cold load is ≈ 257 requests / 5.2 MiB (≈ 2.0 MiB gzipped)
-  instead of ≈ 560 / 10 MiB. Each module's `import.meta.url` is rebased at build time to where the module lives, so
+  game page loads `app.bundle.mjs` instead of `app.mjs`, so a cold load asks for a few dozen script files instead of
+  several hundred. Sizes on main b93df58e3 (2026-12-09, after merge trains 1–4; `build.mjs` and `check.mjs` print
+  them): 423 modules → 65 files, 4,216 KiB; first-load script 4,576 KiB of the 4,608 KiB budget (45 page-bundle files
+  3,921 KiB + the world bundle 640 KiB + the map changes' 2 files 16 KiB); style sheets 499 → 348 KiB; `dist/` 4,973
+  files, 51.0 MiB without the music pack (`check.mjs --max-mib`, 60) + 27.0 MiB of music. The copy GitHub Pages served
+  after train 3 measured 4,559 KiB first-load script (train 2: 4,607; the BLS chunk below left the first load there).
+  The 2026-11-28 figures (cold load ≈ 257 requests / 5.2 MiB, ≈ 2.0 MiB gzipped) are older than the path effects, the
+  tile art and the bigger buildings and have not been measured again. Each module's `import.meta.url` is rebased at build time to where the module lives, so
   its art, style sheets, wasm and seal workers resolve as before. The module files themselves stay in `dist/` (the
   seal workers and the council page load them). A test must not import `fstate.mjs` etc. by URL (that is a second,
   idle copy): the bundle's own instances are on `__wyllsDemo.modules` (`fstate.mjs`, `map/fmap.mjs`, `fgeo.mjs`,
@@ -39,7 +45,9 @@ node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --pre-join   
   The WYL-16 path effects (economyfx, pathexplore, pathchron, diplomacyfx, pathfx-science, pathtiles-hud) are ONE
   dynamic chunk, `src/pathfx-lazy.mjs`, asked for by the first-load script as it runs (lazy-pathfx, Q-MQ66-6 (b);
   on a normal link it is in within seconds, on Slow 3G ≈ 5 s after the nation buttons): the
-  first-load budget in `check.mjs` (4,608 KiB) counts only the entry and its static imports + the world bundle.
+  first-load budget in `check.mjs` (4,608 KiB, `--max-js-kib`) counts the entry and its static imports, the world bundle,
+  and — since the path map changes are on by default (#595) — the map overlay's chunk (`maphud.mjs`, with what it
+  imports statically) and `frontier/demo-mapchanges.js`.
   One loader, `src/pathfx-load.mjs`, serves the page and the goal card (fix-lp76, Q-LP76-1/2 (a)): a failed fetch of
   the chunk is retried ONCE — on the browser's `online` event or ≈ 15 s later — under `chunk-….mjs?retry=1`
   (Chromium and WebKit keep a failed module fetch, so the same URL would never be asked again; `build.mjs` writes the
@@ -48,11 +56,11 @@ node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --pre-join   
   `node fix-lp76-check.mjs` plays both cases in Chromium and WebKit against `dist/` (local; needs
   `node node_modules/playwright-core/cli.js install webkit`; every page silenced in-page as well as by `--mute-audio`).
   The on-tile props (tile-props: `src/tileprops-hud.mjs` → `web/frontier/map/tileprops-scatter.mjs`, decoration only)
-  ride the same chunk; their art (`art/tileprops/`, 53 sprites × 3 sizes, ≈ 0.85 MB) is fetched sprite by sprite when a
+  ride the same chunk; their art (`art/tileprops/`, 70 sprites × 3 sizes, ≈ 585 KiB) is fetched sprite by sprite when a
   tile that carries one is first drawn. `?tileprops=off` loads none of it. `node tile-props-check.mjs` takes the
   before/after pictures and the frame rates (docs/frontier/TILE-PROPS.md).
 - `frontier/demo-world.js` — `src/boot.mjs` bundled by esbuild (the page's modules it borrows — keys, codecs, clash
-  arguments, clock — are marked side-effect free there, so it carries no text tables or UI: ≈ 550 KiB): the screenshot suite's sample world
+  arguments, clock — are marked side-effect free there, so it carries no text tables or UI: ≈ 640 KiB; `check.mjs` allows under 1,024): the screenshot suite's sample world
   (`screens/liveworld.mjs`: M1 rules in the real herald/relay shapes, clashes by the same `frontier.wasm`, other
   nations by a seeded script) plus a `fetch` shim that answers the page's `/h/*`, `/gw/*` and `/coop/*` reads in
   the page. Any request to another origin is refused (`walletless demo: no network`). Each game page loads it

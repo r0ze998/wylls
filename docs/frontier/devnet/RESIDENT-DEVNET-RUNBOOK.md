@@ -5,7 +5,7 @@
 2. 住民が送る取引はすべて、ゲートウェイの item 25 の「運営が払う」道を通ります。参加（#554 POST /f/join）、最初の村（#562 POST /f/relay、ウォレットごとに一度）、村の命令（#561 POST /f/devnet-play/act/sponsored、手数料だけ）です。この三つを運営が払わないゲートウェイでは、住民は始まりません。
 3. 行軍・広い土地の申し込み・砦など、運営が払わない命令は署名する前に断ります。ウォレット払いに切り替えることは決してありません。
 4. 上限は二重です。運営の帳簿（1日の件数と SOL、ウォレットごと、ネットワークごと）に加えて、住民自身の上限（既定で1日 48 回、0.02 SOL、送る間隔 20 秒。上限の上限は 200 回・0.1 SOL・5 秒）があります。運営の上限に当たったら、運営の次の日（JST 0 時）まで止まります。
-5. 前提は #554・#561・#562 のマージと、生きたゲートウェイのフラグ、中継 payer への入金（Q-I25-1-1）です。2026-12-07 の時点では、どれもまだ済んでいません。
+5. 前提は #554・#561・#562 のマージと、生きたゲートウェイのフラグ、中継 payer への入金（Q-I25-1-1）です。2026-12-09 の時点：#554・#561 とこの住民のコード（#570）は main にあります。#562（最初の村）はまだ下書きで main に無く、スイッチはどれも既定でオフ、今の devnet では有効にしていません（2026-12-08 23:32 オーナー）。そのため main のゲートウェイに対しては、住民は `DevnetNotOperatorPaid` で始まりません。
 
 ## 1. What it is
 - Program: `workstreams/13-citizens/resident/devnet/client.mjs`, with its write path in `transport.mjs`.
@@ -25,7 +25,7 @@
 - **Not operator-paid, so never sent:** Depart, ExpeditionDepart (#564, Q-I25-D-1 open), WideClaim, FileOutpost, SetSession, and a second village. The resident refuses these with `ResidentNotOperatorPaid` before it builds or signs anything.
 
 ## 2. Before the first resident (operator)
-1. Merge, in this order: #554 → #561 → #562 → this PR. (#562 and #561 both edit `join-sponsor.mjs`, `relay.mjs` and `config.mjs`; whichever merges second must be rebased.)
+1. Merge #562 (the operator-paid first village, `--sponsor-first-village`). #554, #561 and the resident itself (#570) are on main since 2026-12-09 (merge train 1); **#562 is still a draft**, and main's gateway has no `--sponsor-first-village` and no `first_village` in its info, so against a gateway built from main the resident stops at start with `DevnetNotOperatorPaid` (`transport.mjs` `discoverDevnet`). (#562 edits `join-sponsor.mjs`, `relay.mjs` and `config.mjs`, which #561 changed: it must be caught up.)
 2. Restart the live gateway with all three switches, as SPONSORED-JOIN-RUNBOOK.md says:
    - `--sponsor-join` with the daily count and SOL caps;
    - `--sponsor-first-village`;
@@ -37,7 +37,7 @@
 - One resident's start, at devnet's 5,080 lamports a byte:
   - Join: 2,610,960 lamports.
   - First village: 7,162,640 lamports.
-  - Total: 9,773,600 lamports (`transport.mjs` `WORST_LAMPORTS`; the same figures as join-sponsor.mjs `DEVNET_WORST`).
+  - Total: 9,773,600 lamports (`transport.mjs` `WORST_LAMPORTS`; meant to equal `DEVNET_WORST` in #562's `join-sponsor.mjs`, which is not on main yet).
 - Each act costs 10,000 lamports (two signatures).
 - At the default of 48 sends a day, a resident spends at most 0.00048 SOL a day on acts after its start.
 - The operator's per-network limits are what bind residents run from one machine:
