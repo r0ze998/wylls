@@ -27,6 +27,11 @@ if (globalThis.document && !pathTilesOff) pathFxChunk().then(({ startPathTiles }
 // (the painter's setter is the page's own, handed in: the chunk's starter imports the looks alone, nothing of the page)
 import { setTileLook } from '../../../permutation-server/web/frontier/map/sprites.mjs';
 if (globalThis.document) pathFxChunk().then(({ startTileLook }) => startTileLook({ set: setTileLook }), () => { /* no chunk: the first art alone */ });
+// tile-props: on-tile props (decoration only; tileprops-hud.mjs), from the same lazy chunk; ?tileprops=off fetches nothing for them
+// (tiles-all: every tile switch is read through map/tileswitch.mjs — ?tiles=off turns them all off)
+import { tileSwitchOff } from '../../../permutation-server/web/frontier/map/tileswitch.mjs';
+const tilePropsOff = tileSwitchOff('tileprops');
+if (globalThis.document && !tilePropsOff) pathFxChunk().then(({ startTileProps }) => startTileProps({ FS: fstate.FS, invalidate: fstate.invalidate }), () => { /* no chunk: the map without the props */ });
 import { startGoalHud } from './goalhud.mjs';
 import { startTravelHud } from './travelhud.mjs';
 import { startClashKeep } from './clashkeep.mjs';

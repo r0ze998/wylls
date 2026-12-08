@@ -39,6 +39,7 @@ import { paintSheaves, scaffoldsOf } from './villagework.mjs';
 import { characterCell } from '../people/onboard.mjs';
 import { onMiniLoad, MINI_ANCHOR, MINI_CELL_U } from '../people/minis.mjs';
 import { PATH_ART, pathTilesNow } from './pathtiles.mjs';
+import { tilePropsNow } from './tileprops.mjs';
 import { paintMoments } from '../people/moments.mjs';
 // (the effects engine's ground pass comes through the map's `between` hook: fx/index.mjs startFx)
 import { paintOver as fxOver } from '../fx/engine.mjs';
@@ -374,6 +375,8 @@ let LOOK = null;
 const ARTS = new Set();
 export function setTileLook(look) { LOOK = look ?? null; for (const a of ARTS) a.relook(); }
 export const tileLook = () => LOOK;
+/** (on-tile props) A sprite's whole cell at @1x, when its roster gives no opaque box. */
+const TP_CELL = Object.freeze([0, 0, 88, 104]);
 /** Terrain whose props lie low (tufts, flowers, stones, what floats): at the tile view they are part of the still ground. */
 const LOW_PROPS = new Set(['grassland', 'plains', 'hills', 'water']);
 /** Terrain whose props stand tall enough to cover a host on the tile behind. */
@@ -952,6 +955,7 @@ export class SpriteArt {
 
   model(entries, { demoRoads = false, relics = [], waystones = [], demoSpecials = false, rivers = [], demoRivers = false, ringsOpen = null, alliedPairs = [], stamp = undefined, survey = null }) {
     const sig = [stamp, survey, survey?.board?.work?.tier ?? -1, demoRoads, demoSpecials, demoRivers, ringsOpen, alliedPairs.join('|'), relics.length ? relics : 0, waystones.length ? waystones : 0, rivers.length ? rivers : 0, pathTilesNow().version];
+    sig.push(tilePropsNow().version);   // (on-tile props: the model is re-read when the picker changes)
     for (const e of entries) sig.push(e.p, e.q, e.fog, e.terrain, e.sites, e.names, e.rec, overviewArtKey(e.rec), e.prov, e.clash, e.tiers, e.territoryMode, e.territory);
     const old = this.modelSig;
     if (old && old.length === sig.length && sig.every((x, i) => x === old[i])) return this.modelNow;
@@ -1066,6 +1070,19 @@ export class SpriteArt {
         if (k >= 0) { mask |= 1 << k; t.mouth = k; }
       }
       if (mask) t.river = mask;
+    }
+    // on-tile props (map/tileprops.mjs, tile-props): decoration by the tile's hex and terrain alone; never where the tile
+    // carries something of its own (a site, a road, a river, a relic, a waystone, a path's art, a camp, a Seat's land)
+    const { pick: tpPick, biomeAt: tpBiome } = tilePropsNow();
+    if (tpPick) for (const t of tiles) {
+      if (t.cloud || t.site !== undefined || t.road || t.river || t.relic || t.waystone || t.path || t.camp) continue;
+      if (!CENTRE_LAND && t.ring === 1) { const pc = provinceCentre(t.p, t.pq); if (Math.max(Math.abs(t.q - pc.q), Math.abs(t.r - pc.r), Math.abs(t.q + t.r - pc.q - pc.r)) <= 1) continue; }
+      // (tiles-all: the biome is tile-art's look of the land when the page has one — LOOK.of(q, r).b, '' = temperate —
+      //  unless a preview (?propsbiome=) set one; a biome's grassland already carries tile-art's large baked pieces
+      //  (palms, snowy firs, lava pools, crystals, bog pools) in its own ground sprite, so no prop is laid over them)
+      const lb = LOOK ? LOOK.of(t.q, t.r).b : '';
+      if (lb && !tpBiome && t.name === 'grassland') { t.tp = null; continue; }
+      t.tp = tpPick(t.q, t.r, t.name, (dq, dr) => byHex.get(keyOf(t.q + dq, t.r + dr))?.name ?? null, tpBiome?.(t.q, t.r) ?? (lb || 'temperate'));
     }
     tiles.sort((a, b) => a.y - b.y || a.x - b.x);
     for (const list of byProv.values()) list.sort((a, b) => a.y - b.y || a.x - b.x);   // back to front within a province too
@@ -1184,6 +1201,41 @@ export class SpriteArt {
     // (a site in a wood keeps its clearing: its ground is a site's on grass, and the wood stands round it)
     const coded = (t) => !RELIEF_OFF && CODE_RELIEF[t.name] === true && !t.river && !t.road && (!siteGround(t) || t.name === 'forest');
     const woodAt = (t) => (t.wood ??= woodOf(t.q, t.r, t.v, { ring: siteGround(t) }));
+    // on-tile props (map/tileprops.mjs): shown on surveyed land of the tile view, not on a building plot or worked
+    // fields; what stands is hidden under a host, a pin of the page and the selection (units and marks stay readable)
+    const tpNow = tilePropsNow();
+    let tpLand = null, tpHosts = null;
+    const tpShown = (t) => {
+      if (!t.tp || far || t.lv < L2) return false;
+      if (plotTiles?.has(`${t.p},${t.pq},${t.idx}`)) return false;
+      if (!tpLand) { tpLand = new Set(); for (const e of this.luBy?.values() ?? []) for (const u of e.list) tpLand.add(u.t); }
+      return !tpLand.has(t);
+    };
+    const tpFree = (t) => {
+      if (!tpHosts) {
+        tpHosts = new Set();
+        for (const e of entries) for (const h of e.prov?.entries ?? []) if (h.state >= 1 && h.state <= 3) tpHosts.add(`${e.p},${e.q},${h.tile}`);
+        for (const a of survey?.board?.arrivals ?? []) tpHosts.add(`${a.p},${a.q},${a.tile}`);
+        const sel = tpNow.selected?.();
+        if (sel && Number.isInteger(sel.idx)) tpHosts.add(`${sel.p},${sel.q},${sel.idx}`);
+        // (the viewer's own village is drawn larger than its tile, its standard, its character and its hosts stand
+        //  on the tiles round it: map/plates.mjs HERO — nothing of the props stands on those six)
+        for (const u of tiles) if (u.hero) for (const [dq, dr] of EDGE_DIRS) { const e = byHex.get(keyOf(u.q + dq, u.r + dr)); if (e) tpHosts.add(`${e.p},${e.pq},${e.idx}`); }
+      }
+      const k = `${t.p},${t.pq},${t.idx}`;
+      return !tpHosts.has(k) && !tpNow.blocked.has(k);
+    };
+    // one prop: its sprite about its foot, `it.s` of the tile's cell; what stands is raised upright, what is flat lies in the plane
+    const tpDraw = (it, t, flat) => {
+      const img = this.image('tileprops', s.key, it.id);
+      if (!img) return false;
+      const pic = t.lv === L2 && !far ? mutedSprite(img) : img, x = t.x + it.x * RADIUS, y = t.y + it.y * RADIUS, sc = it.s;
+      // (only the sprite's opaque box is copied — a tree is a fifth of its cell —, in @1x cell pixels: `u` world px each)
+      const b = tpNow.props?.[it.id]?.box ?? TP_CELL, u = (RADIUS / 44) * sc, f = (pic.naturalWidth || pic.width || s.w) / 88;
+      const put = () => { const was = g.imageSmoothingEnabled; g.imageSmoothingEnabled = true; g.drawImage(pic, b[0] * f, b[1] * f, (b[2] - b[0]) * f, (b[3] - b[1]) * f, x + (b[0] - 44) * u, y + (b[1] - 62) * u + TOP_LIFT * sc, (b[2] - b[0]) * u, (b[3] - b[1]) * u); g.imageSmoothingEnabled = was; };
+      if (flat) put(); else raise(x, y, put);
+      return true;
+    };
     // what lies low on a tile (tufts and flowers on grass, plains and hills, what floats on water) is part of its still
     // ground at the tile view: it is in the province's ground bitmap, not drawn tile by tile on every moving frame
     // (some 600 sprites a frame, most of a moving frame's props). Not where a tile carries something of its own
@@ -1208,6 +1260,7 @@ export class SpriteArt {
       draw(img, t);
       // (a look's own ground has what lies low on it painted in; on a biome's land the first art's is recoloured)
       if (lowProp(t) && !lk?.own) { const low = this.image('props', s.key, `${t.name}_${t.v}`); if (low) draw(low, t); }
+      if (t.tp?.flat.length && tpShown(t)) for (const it of t.tp.flat) tpDraw(it, t, true);
       // (a wood's floor lies on the ground: the shade under the crowns, each tree's own shadow)
       if (t.name === 'forest' && coded(t)) paintWoodFloor(g, t.x, t.y, RADIUS, woodAt(t), { ring: siteGround(t) });
       EDGE_DIRS.forEach(([dq, dr], e) => {
@@ -1318,7 +1371,7 @@ export class SpriteArt {
         this.waiting = 0;
         const bake = (e, list) => {
           const sv = svOf(e), chartOnly = sv?.kind === 'chart';
-          const key = `${e.p},${e.q}@${s.key}${lo ? `~${lo}` : ''}|${e.prov?.roadMask ?? ''}|${ringsOpen ?? ''}|${washSig.get(`${e.p},${e.q}`) ?? ''}|${sv?.sig ?? ''}|${this.luBy?.get(`${e.p},${e.q}`)?.sig ?? ''}`;
+          const key = `${e.p},${e.q}@${s.key}${lo ? `~${lo}` : ''}|${e.prov?.roadMask ?? ''}|${ringsOpen ?? ''}|${washSig.get(`${e.p},${e.q}`) ?? ''}|${sv?.sig ?? ''}|${this.luBy?.get(`${e.p},${e.q}`)?.sig ?? ''}|${tpNow.version}`;
           const hit = this.groundCache.get(key);
           if (hit) { hit.pass = pass; this.groundCache.delete(key); this.groundCache.set(key, hit); return hit; }
           // (`rush`: the opening prepares its first picture. A bitmap made while a sprite of it is still on its way is
@@ -1507,6 +1560,7 @@ export class SpriteArt {
       }
       if (opening !== null && t.ring === opening && openFrame < 8) { const c = this.image('fog', s.key, `cloud_1_open_${openFrame}`); if (c) draw(c, t); }
       if (t.camp) { const c = this.image('specials', s.key, 'barbarian_1'); if (c) stand(c, t); }
+      if (t.tp?.tall.length && tpShown(t) && tpFree(t)) for (const it of t.tp.tall) tpDraw(it, t, false);
       if (t.path) for (const id of t.path) { const img = this.image('paths', s.key, id); if (img) stand(img, t); }
       if (!far && plotsBy) plotOf(t);
       if (t.site === undefined) return;
@@ -1548,7 +1602,18 @@ export class SpriteArt {
         const pic = muted ? mutedSprite(cv) : cv;
         raise(x, fy, () => { const was = g.imageSmoothingEnabled; g.imageSmoothingEnabled = true; g.drawImage(pic, x - sp.ox * u, y - sp.oy * u, sp.w * u, sp.h * u); g.imageSmoothingEnabled = was; });
       };
-      if (t.name === 'forest') { for (const tr of woodAt(t)) { const x = t.x + tr.x * RADIUS, y = t.y + tr.y * RADIUS; put(tr.kind, tr.variant, x, y, RADIUS * tr.s * RELIEF_SCALE.tree, y); } return; }
+      if (t.name === 'forest') {
+        // (on-tile props: some of a wood's trees are another species, a sprite in place of the code-drawn tree — which
+        //  stays while the sprite is on its way; round a landmark in the wood its own trees stand back)
+        const tp = tpShown(t) ? t.tp : null, mark = tp?.clear && tp.tall[0] && tpFree(t) ? tp.tall[0] : null;
+        woodAt(t).forEach((tr, i) => {
+          if (mark && Math.hypot(tr.x - mark.x, tr.y - mark.y) < tp.clear) return;
+          const sp = tp?.wood?.(i) ?? null;
+          if (sp && tpDraw({ id: sp.id, x: tr.x, y: tr.y, s: tr.s * sp.s }, t, false)) return;
+          const x = t.x + tr.x * RADIUS, y = t.y + tr.y * RADIUS; put(tr.kind, tr.variant, x, y, RADIUS * tr.s * RELIEF_SCALE.tree, y);
+        });
+        return;
+      }
       const u = RADIUS * RELIEF_SCALE.mountain;
       // (its shadow lies on the ground: laid flat, and not cut out of a host that stands behind it)
       if (g === ctx) paintMountainShadow(g, t.x, t.y, u, { alpha: RELIEF.shadow * (muted ? 0.6 : 1) });

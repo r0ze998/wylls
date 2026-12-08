@@ -13,3 +13,5 @@ export { createEconomyFx } from './economyfx.mjs';
 export { pathEvents } from './pathchron.mjs';
 // (tile-art: the looks of the ground ride in the same chunk — one dynamic entry, see above; VISUAL ONLY as the rest)
 export { startTileLook } from './tilelook-start.mjs';
+// (tile-props: the on-tile props' picker and its start — the same chunk, so no new first-load file)
+export { startTileProps } from './tileprops-hud.mjs';

@@ -3,8 +3,10 @@
 // Part of the lazy chunk (pathfx-lazy.mjs): not in the first-load script; the looks' sprites (art/looks) are asked for
 // tile by tile as the map draws them, like every sprite. `?tileart=off`: the map as before (the first art alone).
 import { createTileLook } from '../../../permutation-server/web/frontier/map/tilelook.mjs';
+import { tileSwitchOff } from '../../../permutation-server/web/frontier/map/tileswitch.mjs';
 
-export const tileArtOff = (search = globalThis.location?.search ?? '') => { try { return new URLSearchParams(search).get('tileart') === 'off'; } catch { return false; } };
+// (tiles-all: the switch is read through the tile work's one list, map/tileswitch.mjs — ?tiles=off turns it off too)
+export const tileArtOff = (search = globalThis.location?.search ?? '') => tileSwitchOff('tileart', search);
 
 /** Start the looks (once): `set` is the painter's setter (map/sprites.mjs setTileLook, handed in by the page). Returns the look, or null when switched off. */
 export function startTileLook({ search, set } = {}) {

@@ -185,9 +185,9 @@ test('lazy and visual only: who imports what, the switch, and what did not chang
   assert.match(app, /^import \{ setTileLook \} from '\.\.\/\.\.\/\.\.\/permutation-server\/web\/frontier\/map\/sprites\.mjs';$/m);
   assert.equal([...app.matchAll(/import\('([^']+)'\)/g)].map(m => m[1]).join(), './pathfx-lazy.mjs', 'page-app: still one dynamic import');
   const start = src('../demo/src/tilelook-start.mjs');
-  assert.match(start, /get\('tileart'\) === 'off'/);
+  assert.match(start, /tileSwitchOff\('tileart', search\)/);   // (tiles-all: the one switch list, map/tileswitch.mjs)
   assert.match(start, /if \(tileArtOff\(search\) \|\| typeof set !== 'function'\) return null;\n  const look = createTileLook\(\);\n  set\(look\);/);
-  assert.deepEqual([...start.matchAll(/^import .* from '([^']+)';$/gm)].map(m => m[1]), ['../../../permutation-server/web/frontier/map/tilelook.mjs'], 'the starter imports the looks alone');
+  assert.deepEqual([...start.matchAll(/^import .* from '([^']+)';$/gm)].map(m => m[1]), ['../../../permutation-server/web/frontier/map/tilelook.mjs', '../../../permutation-server/web/frontier/map/tileswitch.mjs'], 'the starter imports the looks and the switch list alone (tiles-all)');
   // no rule module is touched by the looks: the kernel's terrain list is the same six
   assert.match(src('../../permutation-server/web/frontier/wasm.mjs'), /TERRAIN = /);
 });
