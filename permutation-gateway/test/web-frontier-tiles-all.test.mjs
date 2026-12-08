@@ -248,7 +248,7 @@ test('Q-VPR613-1 (b): every tile within 2 tiles of one of the viewer\'s own vill
   assert.doesNotMatch(src('../../permutation-server/web/frontier/map/tilelook.mjs'), /season/i);
 });
 
-test('tile-art-3 #621: coast grounds for every coast kind on disk, and its 17 props in the roster and the sets (fields and jade mist NOT taken)', async () => {
+test('tile-art-3 #621: coast grounds for every coast kind on disk, and its 17 props in the roster and the sets (with #625: the five biome field pairs, no temperate pair; jade mist NOT used)', async () => {
   const { readdirSync } = await import('node:fs');
   const { PICTURES } = await import('../../permutation-server/web/frontier/map/tilelook.mjs');
   const { TILE_PROPS, TILE_PROP_MIX, TILE_PROP_BIOME, TILE_PROP_COAST } = await import('../../permutation-server/web/frontier/map/tileprops-scatter.mjs');
@@ -263,6 +263,13 @@ test('tile-art-3 #621: coast grounds for every coast kind on disk, and its 17 pr
   const fields = readdirSync(new URL('../../permutation-server/web/frontier/art/fields/@1x/', import.meta.url)).sort();
   assert.deepEqual(fields, ['ash', 'mist', 'sand', 'snow', 'swamp'].flatMap(b => [1, 2].map(v => `field_${b}_${v}.webp`)), 'biome field sets only, no temperate pair');
   assert.ok(!existsSyncAny('../../permutation-server/web/frontier/art/looks3-mist'), 'the jade mist stays out (owner chose grey-teal)');
+  // (fix-625: the mist FIELD art is jade as it came from #621, so it is never drawn as it is — regraded grey-teal)
+  const tf = src('../../permutation-server/web/frontier/map/tilefields.mjs');
+  assert.match(tf, /^ {6}draw\(gradeField\(img, biome\), u\.t\);$/m, 'fields are drawn through the grade');
+  assert.doesNotMatch(tf, /^ {6}draw\(img, u\.t\);$/m, 'not the sprite as it came');
+  const { fieldPixel } = await import('../../permutation-server/web/frontier/map/tilefields.mjs');
+  const jade = fieldPixel(0x5f, 0xc8, 0x9a, 'mist').map(Math.round);
+  assert.ok(Math.abs(jade[1] - jade[2]) <= 12 && (jade[1] - jade[0]) / jade[1] < 0.4, `jade → grey-teal (${jade})`);
   const scatter = src('../../permutation-server/web/frontier/map/tileprops-scatter.mjs');
   assert.match(scatter, /id = land >= 3 \? \(biome === 'swamp' \? 'giantlily' : 'lilies'\)/, 'giant lilies on swamp water');
 });

@@ -12,13 +12,46 @@
 // Temperate land (and so the viewer's home province, Q-VPR608-1 (b): the painter's look says '' there) is not touched:
 // landuse.mjs paints it. A lazy chunk (demo/src/tilelook-start.mjs hangs it on the look as `landuse`); `?tilefields=off`
 // leaves it out. Imports only map/tilelook.mjs, which rides in the same chunk.
-import { PALETTE } from './tilelook.mjs';
+//
+// fix-625 (2026-12-09, tiles-all round 2 on the fields): the field art came from tile-art-3 before the owner's 22:11
+// answers, so two biomes' sprites are regraded once when they arrive (`fieldPixel`, `gradeField`), as the ground is:
+//   mist     the art is jade with white flowers (the jade the owner did not take: Q-VPR608-2 (b)). Every pixel goes to
+//            the ground's grey-teal hue, its lightness into the band where grey-teal keeps dE76 >= 15 from every
+//            nation colour for normal, protanope and deuteranope eyes (white would be Ember's, dark grey Ember's land).
+//   ash      the fire colours (the red crops, the embers) lose 30 % of their brightness, as the ground's lava does.
+import { PALETTE, LAVA_DIM } from './tilelook.mjs';
 
 /** The biomes that have field art, and how many layouts each has. */
 export const FIELD_BIOMES = Object.freeze(['sand', 'snow', 'ash', 'mist', 'swamp']);
 export const FIELD_LAYOUTS = 2;
 /** The sprite (art/fields) of a field on `biome` land for the picture's seed, or null where the biome has none. */
 export const fieldSprite = (biome, seed) => (FIELD_BIOMES.includes(biome) ? `field_${biome}_${1 + ((seed >>> 0) % FIELD_LAYOUTS)}` : null);
+
+/** The mist fields' grade: hue (the ground's, tilelook.mjs gradePixel), and lightness / saturation from dark to light. */
+export const MIST_FIELD = Object.freeze({ hue: 172, dark: 0.52, light: 0.72, satDark: 0.24, satLight: 0.10, from: 0.2, to: 0.95 });
+/**
+ * One pixel of a field sprite as it is drawn on `biome` land → `out` (rgb). Mist: grey-teal, every pixel (see the
+ * head). Ash: fire-coloured pixels × LAVA_DIM. The other biomes: as painted. Pure; exported for tests.
+ */
+export function fieldPixel(r, g, b, biome, out = [0, 0, 0]) {
+  out[0] = r; out[1] = g; out[2] = b;
+  if (biome !== 'mist' && biome !== 'ash') return out;
+  const mx = Math.max(r, g, b) / 255, mn = Math.min(r, g, b) / 255, l = (mx + mn) / 2, d = mx - mn;
+  if (biome === 'ash') {
+    if (d < 0.02) return out;
+    const s = d / (1 - Math.abs(2 * l - 1));
+    let h = mx === r / 255 ? ((g - b) / 255 / d) % 6 : mx === g / 255 ? (b - r) / 255 / d + 2 : (r - g) / 255 / d + 4;
+    h = (h * 60 + 360) % 360;
+    if ((h <= 48 || h >= 350) && s > 0.25) { out[0] = r * LAVA_DIM; out[1] = g * LAVA_DIM; out[2] = b * LAVA_DIM; }
+    return out;
+  }
+  const M = MIST_FIELD, t = Math.min(1, Math.max(0, (l - M.from) / (M.to - M.from)));
+  const L = M.dark + (M.light - M.dark) * t, S = M.satDark + (M.satLight - M.satDark) * t, H = M.hue / 360;
+  const q2 = L < 0.5 ? L * (1 + S) : L + S - L * S, p2 = 2 * L - q2;
+  const f = (x) => { x = (x + 1) % 1; return x < 1 / 6 ? p2 + (q2 - p2) * 6 * x : x < 0.5 ? q2 : x < 2 / 3 ? p2 + (q2 - p2) * (2 / 3 - x) * 6 : p2; };
+  out[0] = f(H + 1 / 3) * 255; out[1] = f(H) * 255; out[2] = f(H - 1 / 3) * 255;
+  return out;
+}
 
 const RADIUS = 44;        // ../map.mjs RADIUS: landuse.mjs paints in world units of this hex
 const YARD_SCALE = 3;     // canvas pixels a world unit (the map's closest zoom on a 2x screen is about this)
@@ -43,7 +76,38 @@ export function yardPixel(r, g, b, a, biome, out = [0, 0, 0]) {
   return out;
 }
 
-const blank = (n) => (typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(n, n) : typeof document !== 'undefined' ? Object.assign(document.createElement('canvas'), { width: n, height: n }) : null);
+const blank2 = (w, h) => (typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : typeof document !== 'undefined' ? Object.assign(document.createElement('canvas'), { width: w, height: h }) : null);
+const blank = (n) => blank2(n, n);
+
+const graded = new WeakMap();
+/**
+ * A mist or ash field sprite regraded (fieldPixel): a canvas of the same size, made once per sprite. Any other
+ * biome's sprite, or where no canvas can be made or read (a test without one): the sprite itself.
+ */
+export function gradeField(img, biome) {
+  if (!img || typeof img !== 'object' || (biome !== 'mist' && biome !== 'ash')) return img;
+  if (graded.has(img)) return graded.get(img);
+  const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+  let out = img;
+  try {
+    const c = w && h ? blank2(w, h)?.getContext?.('2d', { willReadFrequently: true }) : null;
+    if (c) {
+      c.drawImage(img, 0, 0, w, h);
+      const im = c.getImageData(0, 0, w, h), d = im.data, px = [0, 0, 0];
+      for (let i = 0; i < d.length; i += 4) {
+        if (!d[i + 3]) continue;
+        fieldPixel(d[i], d[i + 1], d[i + 2], biome, px);
+        d[i] = px[0]; d[i + 1] = px[1]; d[i + 2] = px[2];
+      }
+      // (read on one canvas, kept on another that is never read from: map/tilelook.mjs tint)
+      c.putImageData(im, 0, 0);
+      const cv = blank2(w, h), g = cv?.getContext?.('2d');
+      if (g) { g.drawImage(c.canvas, 0, 0); out = cv; }
+    }
+  } catch { out = img; }
+  graded.set(img, out);
+  return out;
+}
 
 /**
  * The look's `landuse(g, u, biome, paint, image, draw)` (map/sprites.mjs hands it to landuse.mjs paintLandUse as
@@ -82,7 +146,7 @@ export function createTileFields() {
     if (u.kind === 'field') {
       const name = fieldSprite(biome, u.seed), img = name ? image(name) : null;
       if (!img) return false;
-      draw(img, u.t);
+      draw(gradeField(img, biome), u.t);
       return true;
     }
     const cv = yard(u, biome, paint);
