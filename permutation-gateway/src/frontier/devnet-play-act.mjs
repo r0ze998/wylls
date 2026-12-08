@@ -272,7 +272,10 @@ export function createDevnetPlayAct({ cfg, rpc = (m, p) => fetchRpc(cfg.rpc, m, 
       outpost: { commands: [OUTPOST_ACT], settle: 'keeper', holding_bytes: OUTPOST_HOLDING_BYTES },
       wide_village: { commands: [...WIDE_VILLAGE_ACTS], roster_bytes: WIDE_ROSTER_BYTES, resolve: 'keeper' },
       territory: { commands: [TERRITORY_CLAIM], province_bytes: TERRITORY_PROVINCE_BYTES, player_bytes: TERRITORY_PLAYER_BYTES, upkeep: 'keeper' },
-      expedition: { commands: [...DEVNET_EXPEDITION_COMMANDS], reveal: 'keeper', cu_limit: DEVNET_DEPART_CU_LIMIT, loaded_limit: DEVNET_DEPART_LOADED_LIMIT } }),
+      expedition: { commands: [...DEVNET_EXPEDITION_COMMANDS], reveal: 'keeper', cu_limit: DEVNET_DEPART_CU_LIMIT, loaded_limit: DEVNET_DEPART_LOADED_LIMIT },
+      // (item25-1, r0ze Q1 b: with --sponsor-join the page's Join goes to the relay's POST /f/join — a pool payer pays the
+      //  fee and the Citizen's rent inside the operator's daily caps — instead of the wallet-paid act; GET /f/sponsor/join)
+      join: { sponsored: cfg.sponsorJoin === true, route: cfg.sponsorJoin === true ? 'POST /f/join' : 'act' } }),
 
     async context(body) {
       if (exact(body, ['schema']) && body.schema === DEVNET_ACT_INFO_SCHEMA) return this.info();

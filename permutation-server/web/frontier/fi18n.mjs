@@ -249,6 +249,16 @@ const CLIENT_TEXT = {
   UseRevealRoute: () => L`開封は取引ではなく開封の材料として送ります`,
   QuotaExceeded: () => L`今日送れる操作の回数を使い切りました。ゲーム内の日付が変わると、また送れます。`,
   InviteRequired: () => L`この世界に参加するには招待が必要です`,
+  // (item25-1: the operator-paid Join's own refusals, permutation-gateway src/frontier/join-sponsor.mjs)
+  SponsorJoinOff: () => L`今は運営が参加の手数料を立て替えていません。`,
+  SponsorDailyCount: () => L`今日、運営が手数料を立て替える参加の枠は埋まりました。運営の日付（日本時間の0時）が変わると、また参加できます。`,
+  SponsorDailySol: () => L`今日、運営が参加の手数料に使える分を使い切りました。運営の日付（日本時間の0時）が変わると、また参加できます。`,
+  SponsorWalletLimit: () => L`このウォレットは今日すでに無料の参加を使いました。`,
+  SponsorIpLimit: () => L`同じネットワークから今日の無料の参加が上限に達しました。`,
+  SponsorGuestLimit: () => L`この端末は今日すでに無料の参加を使いました。`,
+  SponsorGuestRequired: () => L`この世界の無料の参加には、このページの端末の鍵の証明が必要です。`,
+  SponsorGuestProof: () => L`端末の鍵の証明を確認できませんでした。何も送っていません。`,
+  SponsorBookUnavailable: () => L`運営の記録が書けなかったため、参加を送りませんでした。少し待ってからもう一度押してください。`,
   OperatorLowFunds: () => L`手数料を立て替える資金が足りません。しばらくしてから試してください。`,
   // (fix-relay-403: the public POST /f/relay with --sponsor-join on a live cluster; item25-actions answers the same code.
   //  Its own wording, so the English table never names one key twice when both are merged)
