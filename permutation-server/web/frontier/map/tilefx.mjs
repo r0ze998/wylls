@@ -18,7 +18,8 @@
 //   - frames: none of its own when idle life is asking already (fx/idle.mjs asks one about every IDLE_FRAME_MS while it
 //     shows); its own timer asks at the same pace only while something of this file is on screen and nothing painted;
 //   - a frame budget: both painters time themselves; when their mean passes BUDGET_MS the share of tiles that carry an
-//     effect halves (down to an eighth, then none for PAUSE_FRAMES frames), and comes back when it falls under half of it;
+//     effect halves (down to an eighth, then none for PAUSE_FRAMES frames), and doubles back only after RECOVER_FRAMES
+//     frames under 40 % of it (no blinking between shares);
 //   - soft shapes are pre-rendered once into small sprites (a radial glow, a puff, a mist bank) and stamped with
 //     drawImage: no gradient is made per frame (MDN "Optimizing canvas": pre-render similar primitives).
 //
@@ -148,7 +149,7 @@ function kindsOf(t, st) {
 
 /** Per-frame figures (the probe and the tests read them): density share, mean ms, tiles drawn. */
 const stat = { density: 1, ms: 0, tiles: 0, frames: 0, slow: 0, mode: null, kinds: {}, pausedAt: 0 };
-const DENSITY_MIN = 0.125, PAUSE_FRAMES = 600;
+const DENSITY_MIN = 0.125, PAUSE_FRAMES = 600, RECOVER_FRAMES = 300;
 
 // The tiles of this frame that carry an effect, in view and in sight (after the budget's share): found once by the
 // first pass of a frame and reused by the other (same tiles array, clock time and view) — a frame visits the model's
@@ -448,9 +449,11 @@ export function installTileFx(fx, { now = () => globalThis.performance?.now?.() 
       stat.frames++; stat.ms = stat.ms * 0.85 + spent * 0.15; stat.tiles = Math.max(n, drawn);
       // (still over at the smallest share: none at all — the frame's loop is skipped too — and a try again only after
       //  PAUSE_FRAMES frames, so a slow machine does not blink between some and none)
-      if (stat.ms > budget && stat.density > 0) { stat.density = stat.density > DENSITY_MIN ? stat.density / 2 : 0; stat.slow++; stat.ms = budget * 0.75; if (!stat.density) stat.pausedAt = stat.frames; }
-      else if (!stat.density) { if (stat.frames - stat.pausedAt >= PAUSE_FRAMES) { stat.density = DENSITY_MIN; stat.ms = budget * 0.75; } }
-      else if (stat.ms < budget / 2 && stat.density < 1 && stat.frames % 30 === 0) stat.density = Math.min(1, stat.density * 2);
+      // (and a share comes back only after RECOVER_FRAMES quiet frames well under the budget: a share that changed stays —
+      //  half the tiles blinking on and off every second was worse than fewer tiles)
+      if (stat.ms > budget && stat.density > 0) { stat.density = stat.density > DENSITY_MIN ? stat.density / 2 : 0; stat.slow++; stat.ms = budget * 0.75; stat.pausedAt = stat.frames; }
+      else if (!stat.density) { if (stat.frames - stat.pausedAt >= PAUSE_FRAMES) { stat.density = DENSITY_MIN; stat.ms = budget * 0.75; stat.pausedAt = stat.frames; } }
+      else if (stat.density < 1 && stat.ms < budget * 0.4 && stat.frames - stat.pausedAt >= RECOVER_FRAMES) { stat.density = Math.min(1, stat.density * 2); stat.pausedAt = stat.frames; }
       if (stat.tiles) again(st);
       return n;
     }),

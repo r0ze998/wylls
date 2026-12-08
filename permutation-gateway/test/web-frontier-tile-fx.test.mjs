@@ -139,3 +139,19 @@ test('reduced motion: nothing that travels is drawn (no ember, spore, smoke, mis
     assert.ok(full.calls.fillRect > 0 && full.calls.stroke > 0);
   } finally { setTileFxBiome(null); }
 });
+
+test('budget: a lowered share does not blink back at once (only after many quiet frames)', () => {
+  const tiles = Array.from({ length: 50 }, (_, i) => tileAt((i % 10) - 5, Math.floor(i / 10) - 2, 'plains', { camp: true }));
+  const painters = {}, fx = { onPaint(layer, fn) { painters[layer] = fn; return () => {}; } };
+  let clock = 0, step = 1;
+  const h = installTileFx(fx, { now: () => (clock += step), budget: 1.5 });
+  for (let i = 0; i < 10; i++) { painters.ground(fakeCtx(), view({ tiles, t: i })); painters.over(fakeCtx(), view({ tiles, t: i })); }
+  const low = h.stats().density;
+  assert.ok(low < 1);
+  step = 0;   // painting is free from now on
+  for (let i = 0; i < 100; i++) { painters.ground(fakeCtx(), view({ tiles, t: 100 + i })); painters.over(fakeCtx(), view({ tiles, t: 100 + i })); }
+  assert.equal(h.stats().density, low, 'still the lowered share after 100 quiet frames');
+  for (let i = 0; i < 400; i++) { painters.ground(fakeCtx(), view({ tiles, t: 300 + i })); painters.over(fakeCtx(), view({ tiles, t: 300 + i })); }
+  assert.ok(h.stats().density > low, 'back up after a long quiet run');
+  h.off();
+});

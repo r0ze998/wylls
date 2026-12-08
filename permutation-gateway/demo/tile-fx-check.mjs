@@ -127,6 +127,8 @@ async function session(size, on, { clips = false, spectate = false } = {}) {
     if (clips) { await flyHex(home.q, home.r); await clip('clip-home'); }
     await flyHex(home.q, home.r);
   }
+  // (the player clip session films only)
+  if (clips && !spectate) { check(problems.length === 0, `${tag} (clips): no console / page / HTTP error (${problems.slice(0, 3).join(' | ')})`); await context.close(); return out; }
   // fps while panning around home (the map paints each frame) and the draw / effects ms a frame
   const runs = [];
   for (let k = 0; k < Number(opt.runs); k++) runs.push(await page.evaluate(secs => new Promise(res => {
@@ -192,6 +194,7 @@ for (const size of opt.sizes.split(',')) {
   if (res.on && res.off) check(JSON.stringify(res.on.sum.village) === JSON.stringify(res.off.sum.village) && res.on.sum.castles === res.off.sum.castles && Math.abs(res.on.sum.turn - res.off.sum.turn) <= 1, `${size}: the same world with or without the effects (${JSON.stringify(res.on.sum)} vs ${JSON.stringify(res.off.sum)})`);
   if (!opt['no-spectate']) for (const m of opt.modes.split(',')) res[`spectate-${m}`] = await session(size, m === 'on', { spectate: true });
   if (opt.clips) res.clips = await session(size, true, { clips: true, spectate: true });
+  if (opt.clips && opt['stage-paths']) res.clipsPlayer = await session(size, true, { clips: true });
   report.sizes[size] = Object.fromEntries(Object.entries(res).map(([k, v]) => [k, { pairs: v.pairs, pairedDelta: v.pairedDelta, fps: v.fps, draw: v.draw, fxMs: v.fxMs, restDraws: v.restDraws, reducedDrawsPerSec: v.reducedDrawsPerSec, runs: v.runs, home: v.home, spots: v.spots, spotKinds: v.spotKinds, turn: v.sum?.turn }]));
 }
 say(JSON.stringify(report));
