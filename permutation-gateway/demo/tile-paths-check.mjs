@@ -6,6 +6,8 @@
 // the home province (median of 3 panning runs) both ways. Checks: every v_* sprite asked for loaded, ?pathvariety=off asks
 // for none, no console / page / HTTP error, and the world's summary is the same either way (visual only).
 //
+// (the work shares are compared to 0.01: the demo's clock also runs in real time between the steps, and a share can move
+//  by 0.001 between two sessions — seen once on the phone run, 0.914 vs 0.913 — whatever the map draws)
 //   node tile-paths-check.mjs [--dir dist] [--shots DIR] [--turns 100] [--phone] [--lang en] [--nation 1] [--fps-secs 6]
 import { chromium } from 'playwright-core';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -64,7 +66,7 @@ async function session(off) {
     await sleep(400);
     if (!n) break;
   }
-  const sum = await page.evaluate(async () => { const g = (await globalThis.__wyllsDemo.world()).goal(); return { turn: g.turn, sites: g.economy?.sites?.map(s => s.share), marker: g.exploration?.holder ?? null, known: g.science?.known ?? null, holders: g.castles.map(c => c.holder) }; });
+  const sum = await page.evaluate(async () => { const g = (await globalThis.__wyllsDemo.world()).goal(); return { turn: g.turn, sites: g.economy?.sites?.map(s => Math.round(s.share * 100) / 100), marker: g.exploration?.holder ?? null, known: g.science?.known ?? null, holders: g.castles.map(c => c.holder) }; });
   const zoom0 = await page.evaluate(() => globalThis.__tpMap?.cam?.view?.zoom ?? null);
   say(`${off ? 'OFF' : 'ON '} ${tag} at turn ${sum.turn}: page zoom ${zoom0} ${JSON.stringify(sum)}`);
   const zoom = opt.zoom ? Number(opt.zoom) : zoom0;

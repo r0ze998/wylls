@@ -114,3 +114,30 @@ not give (e.g. a moment-only overlay) — or keeps the default and plays effects
 - Q-PT-4 キャラバンの道しるべ: ★(a) 今の旅で通ったタイル（最大24）に、到着で消える / (b) 道全体を常に表示（記録に道を足す必要あり） / (c) なし
 - Q-PT-5 停戦の印: ★(a) 両国の旗城の中間に白旗1本 / (b) 国境沿いに複数 / (c) なし
 - Q-PT-6 未調査（チャート）地: ★(b) 公開情報なので羊皮紙の上にも駒のように描く / (a) 調査済みの土地だけ
+
+## 6. Path-linked tile variations (tile-paths, r0ze 2026-12-08 18:30)
+
+r0ze: 「経済とか外交などのそれぞれの勝利条件に紐づくようなものもほしい」「バリエーション」, with the 18:30 bar (big,
+distinct, readable at the map's normal zoom). VISUAL ONLY: everything comes from the goal record above; no rule, number or
+world state is read beyond it or changed.
+
+- Art: 19 sprites `art/paths/<size>/v_*.webp` (≈ 292 KiB for the three sizes), `docs/frontier/art/paths/_src/variety3d.py`
+  (same light, camera, grade and shadow catcher as `paths3d.py`; one colour family per path; each fills ~1/2–2/3 of the hex).
+- Placement: `map/pathtiles-variety.mjs` `pathVarietyFromGoal(g, {taken, buildable})`, fed by `demo/src/pathtiles-hud.mjs`
+  into its own `'variety'` layer (the lazy path chunk: the first-load script is unchanged). `?pathvariety=off` leaves it out.
+
+| path | anchor | stage from the record | looks (unlock order) |
+|---|---|---|---|
+| science | the nation's flag castle | `science.known[n]` (1–3) | observatory, lab, crystal research site |
+| economy | its great-work site | `workStage(share, done)` (1–4) | farmland + windmill, market, mine, caravanserai |
+| exploration | the unexplored marker | held; ⅓ / ⅔ / all of `holdBells` held | outpost, discovered ruins, lighthouse, landmark (stone head) |
+| diplomacy | the nation's flag castle | favour earned or aid sent · chosen by the council · streak ≥ needStreak or a truce it mediated | embassy, council grounds, peace monument; a friendship gate by every truce |
+| conquest | a captured castle / the captor's castle | taken (siege camp + scorched field); held long (fort + scorch); a revealed arrival (camp); castles captured (watchtowers, a fort from the 3rd) | siege camp, scorched field, fort, watchtower |
+
+- Count at an anchor = stage + ⌊stage/2⌋ (≤ 6): the first `stage` tiles show each unlocked look once, newest first (a new
+  kind of building appears the moment a stage is reached); extra tiles pick a look by tile-art's shared
+  `tileHash(q, r, salt)` (inbox 2026-12-08-1850; salts 300..399 here). Tiles: ring 1 then ring 2, each in hash order; never a
+  castle, a work site, the marker, a tile with big path art, water / mountain, or a live barbarian camp's tile (the hud).
+- Static sprites: nothing animates, so Effects off / reduced motion have nothing to stop (as the rest of the path art).
+- Tests: `permutation-gateway/test/web-frontier-tile-paths.test.mjs`; real-map check and stills: `demo/tile-paths-check.mjs`.
+- Open questions Q-TVP-1..6: inbox `2026-12-08-1950-tile-paths-questions.md`.
