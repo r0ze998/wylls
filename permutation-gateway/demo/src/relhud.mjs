@@ -166,16 +166,18 @@ export function relationsHtml(m, l = 'en') {
 }
 
 const CSS = `
-#demo-rel-btn{position:fixed;left:12px;top:150px;z-index:4;visibility:hidden;white-space:nowrap;touch-action:manipulation;background:rgba(15,32,29,.94);color:#f4efe0;border:1px solid #c9a24a;border-radius:18px;padding:6px 12px;min-height:32px;font:600 13px/1.2 system-ui,sans-serif;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.35);display:inline-flex;align-items:center;gap:6px}
+#demo-rel-btn{position:fixed;left:12px;top:150px;z-index:4;visibility:hidden;white-space:nowrap;touch-action:manipulation;background:rgba(15,32,29,.94);color:#f4efe0;border:1px solid #c9a24a;border-radius:18px;padding:6px 12px;min-height:32px;font:600 var(--t2)/1.2 var(--ui);cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.35);display:inline-flex;align-items:center;gap:6px}
 #demo-rel-btn.placed{visibility:visible}
 body[data-doc="wide"] #demo-rel-btn{visibility:hidden}
+/* (fix-vpr533, owner Q-VPR533-1 (a)) hidden while a building's tile is picked, with the Travelers tag (travelhud.mjs) */
+body[data-pick-fold="build"] #demo-rel-btn{visibility:hidden}
 /* recs-a11y (owner Q-A11Y-2 (c)): on the map, light ground and dark tiles alike — the two-colour ring of WCAG C40, as the page's own map tools (frontier.css .map-btn:focus-visible) */
 #demo-rel-btn:focus-visible{outline:3px solid #f0d48a;outline-offset:2px;box-shadow:0 0 0 7px rgba(8,18,16,.8)}
-#demo-rel-panel{position:fixed;left:12px;top:190px;z-index:41;width:330px;max-width:calc(100vw - 24px);max-height:62vh;overflow:auto;background:#f6efdc;color:#2a2214;border:2px solid #c9a24a;border-radius:12px;font:13px/1.45 system-ui,sans-serif;box-shadow:0 8px 26px rgba(0,0,0,.45)}
+#demo-rel-panel{position:fixed;left:12px;top:190px;z-index:41;width:330px;max-width:calc(100vw - 24px);max-height:62vh;overflow:auto;background:#f6efdc;color:#2a2214;border:2px solid #c9a24a;border-radius:12px;font:var(--t2)/1.45 var(--ui);box-shadow:0 8px 26px rgba(0,0,0,.45)}
 #demo-rel-panel header{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid rgba(201,162,74,.5);font-weight:700;position:sticky;top:0;background:#f6efdc}
 #demo-rel-panel header button{margin-left:auto;border-radius:7px;padding:5px 9px;min-height:32px;font:inherit;font-weight:700;cursor:pointer;border:1px solid #2a2214;background:#fff}
 #demo-rel-panel .rel-body{padding:4px 10px 10px}
-#demo-rel-panel h4{margin:10px 0 4px;font-size:13px;letter-spacing:.02em;border-bottom:1px solid rgba(42,34,20,.18)}
+#demo-rel-panel h4{margin:10px 0 4px;font-size:var(--t2);letter-spacing:.02em;border-bottom:1px solid rgba(42,34,20,.18)}
 #demo-rel-panel p{margin:0 0 5px}
 #demo-rel-panel .rel-muted{opacity:.78}
 #demo-rel-panel .rel-tag{display:inline-flex;align-items:center;gap:3px;vertical-align:middle;margin-right:2px}
@@ -302,6 +304,16 @@ export function startRelationsHud(doc = globalThis.document, { FS = null } = {})
     btn.setAttribute('aria-expanded', String(open));
     render(); placedAt = 0; loop.wake();
   }, true);
+  // (fix-vpr539, owner Q-VPR539-1 (a), r0ze 2026-12-06 19:57) a build-tile pick starts (app.mjs pickFold: data-pick-fold on
+  //  the body) → the open card closes: on a desktop it lay over lit tiles, and its tag is hidden during the pick (fix-vpr533),
+  //  so only its own Close took it away. It stays closed after the pick; the tag is back then and opens it again.
+  //  (Run by the redraw loop: the body's changed attribute wakes it, redraw.mjs — the frame after the pick starts.)
+  function closeForPick() {
+    if (!open || doc.body?.dataset?.pickFold !== 'build') return;
+    open = false;
+    btn.setAttribute('aria-expanded', 'false');
+    render(); placedAt = 0;
+  }
   async function poll() {
     try {
       const live = await globalThis.__wyllsDemo?.world?.();
@@ -312,6 +324,7 @@ export function startRelationsHud(doc = globalThis.document, { FS = null } = {})
     } catch { /* the world is not made yet (or is reloading): the next poll */ }
     render(); loop.wake();
   }
+  loop.add(closeForPick);
   loop.add(place);
   setInterval(poll, 1000);
   poll();

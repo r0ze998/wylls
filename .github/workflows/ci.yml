@@ -1371,7 +1371,7 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
           LIVE_URL: ${{ vars.DEMO_LIVE_URL }}
           ORIGIN: https://${{ github.repository_owner }}.github.io
-        timeout-minutes: 10
+        timeout-minutes: 12
         run: |
           # (demo-ogp) with the link-preview tags, as pages-demo.yml builds it: check.mjs checks them and the image
           node build.mjs --out dist-pages --base "$BASE" --live-url "$LIVE_URL" --site-url "$ORIGIN$BASE"
@@ -1392,6 +1392,12 @@ jobs:
           # swapped take (same state name, new file + manifest row). --pre-join: nothing is joined, only the load-time test signs
           node smoke-bgm.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang en --pre-join
           node smoke-bgm.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang ja --mobile --pre-join
+          # item ㉓ (the bell, BELL.md): the page's sound is the demo's 'temple' voice; no sound before the first gesture; the
+          # turn bell is OFF by default (r0ze 2026-12-07): no toll sounds until Settings "Turn chime" is On (remembered, also
+          # over a reload); then each turn's toll strikes it (another seed each turn); Settings "Sound" off silences the next
+          # toll, on again sounds it; "Turn chime" Off silences it again; 20 strikes rendered by the bundle's synth in
+          # -23 ±3 LUFS (BS.1770, lufs.mjs). Pre-join always
+          node smoke-bell.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang en --pre-join
           # test-gaps-15 (#336, verify-pr336): the Village drawer's long shield chip wraps and its "?" stays on screen and tappable,
           # 8 sizes x EN/JA. The built page's HTML with every script removed + the page's own chip/termButton markup: no page
           # script runs at all (nothing signs, not even the preflight).
@@ -1509,6 +1515,17 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 6
         run: node fix-desktop-judged-card.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+      # polish-vtp7 (owner Q-VTP7-1 (b), r0ze 2026-12-07 23:33): the goal card's title takes its own row above the header's
+      # buttons when they leave it under 120 px (the judged header: 4 rows / 99 px, one word per row / 141 px with Linux
+      # fonts -> 2 rows / 64 px). EN + JA x 390x844, 667x375, 1280x800, 1440x900, the page's fonts and a wider face.
+      - name: Walletless demo, the goal card's title takes its own row when the header's buttons leave it under 120 px (Playwright; nothing signs)
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 8
+        run: node polish-vtp7-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
       # test-gaps-32 (#389 Q-LP40-1 / Q-FL40-1 (a)): on the built page joined by the world's keyless test join, a REAL click
       # (desktop) and tap (phone) on the player's own figure and on a rival's figure select that figure's village, not the
       # tile under it (#389's map tests press a fake map with one hand-made token); then the result on the real page: every
@@ -1579,11 +1596,37 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 8
         run: node fix-vfl59v-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+      # fix-lp66 (loop-play66 BREAK-3): with the Village drawer open — sideways 667x375 / 667x360 / 740x360, upright 390x844 /
+      # 375x667 — a warning never lies over the drawer's controls (each Build button also checked at the drawer's foot): the
+      # drawer's content starts under the notice; a real tap on Build opens the map's lens — upright with the notice up,
+      # sideways (innerHeight <= 500) with the notices held until Escape (#533 fix-bi3, owner Q-VPR531-1 (a)); the notice's
+      # × closes it and the content moves back. EN + JA. Keyless test join (nothing signs). Muted (scripts/browser/muted.mjs).
+      - name: Walletless demo, a notice never covers the open drawer's buttons (Build) sideways or upright (Playwright; nothing signs)
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 10
+        run: node fix-lp66-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+      # fix-flp66 (owner Q-FLP66-1 (a), loop-play66 BREAK-2): sideways (667x375 / 667x360 / 740x360) the nation picker's line
+      # for a castle-only nation (Ember) is clamped to two lines and needed three: its key clause was cut before Join. Sideways
+      # it says the short line (row A), whole in exactly two lines; upright 375x667 keeps the long one. EN + JA. Pre-join: the
+      # banner is tapped, the start button never pressed; only the load-time self-test signs. Muted (scripts/browser/muted.mjs).
+      - name: Walletless demo, the castle-only nation's picker line whole in two lines sideways (Playwright; pre-join)
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 6
+        run: node fix-flp66-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
       # fix-360h (owner Q-BHG-1 (a), Q-VP495-1 (a)): a phone held sideways that is 360 px high (740x360, 720x360, 667x360 —
       # the sheet layout, none of them a CI view above): a TWO-line race line ended 1–3 px into the resting sheet (R4/R7),
       # and the pre-join win rule #495 turned on there lay over the nation banners (S4: 30 px of them, 40 needed; S2 two
       # steps). Screens 365 px high or less only (phonelayout.mjs SIDE_SHORT): the card's header 4 px shorter, the win rule a
-      # size smaller and never cut. Joined by the world's keyless test join (nothing signs). Muted (scripts/browser/muted.mjs).
+      # size smaller (sideways it is clamped to two lines, owner Q-TP-2 (b): S4 passes a clamped rule only when a tap and a
+      # keyboard's focus show it whole, Q-VTP5-1 (a)). Joined by the world's keyless test join (nothing signs). Muted (scripts/browser/muted.mjs).
       - name: Walletless demo, a 360 px high phone held sideways — the race line above the sheet, the nation banners under the win rule (Playwright; nothing signs)
         working-directory: permutation-gateway/demo
         env:

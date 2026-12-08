@@ -5301,6 +5301,16 @@ export const ACTIONS = {
     c.moved = null;   // (the turn is the player's own choice again)
     invalidate('panel');
   },
+  // (fix-lp70, Q-LP70-1 (a): the card's offer of the next free arrival turn — hud/marchcard.mjs takenFoot)
+  'mc-bell-to': d => {
+    const c = FS.compose;
+    if (!c || !FS.season || c.sending || !Number.isInteger(num(d.b))) return;
+    const w = composerArrival(FS);
+    c.earliest = w.earliest;
+    c.arriveBell = Math.min(w.max, Math.max(w.min, num(d.b)));
+    c.moved = null;
+    invalidate('panel');
+  },
   'mc-stance': d => { if (FS.compose) { FS.compose.stance = Math.max(0, Math.min(3, num(d.v) || 0)); invalidate('panel'); } },
   'mc-retreat': d => { if (FS.compose && RETREAT_CHOICES.some(r => r.id === d.v)) { FS.compose.retreat = d.v; invalidate('panel'); } },
   'compose-close': () => { pendingDriver.cancel('cancel'); FS.compose = null; invalidate('panel'); },

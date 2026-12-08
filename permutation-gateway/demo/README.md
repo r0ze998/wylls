@@ -33,6 +33,9 @@ node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --pre-join   
   seal workers and the council page load them). A test must not import `fstate.mjs` etc. by URL (that is a second,
   idle copy): the bundle's own instances are on `__wyllsDemo.modules` (`fstate.mjs`, `map/fmap.mjs`, `fgeo.mjs`,
   `../map.mjs`). Style sheets are minified in place.
+  The WYL-16 path effects (economyfx, pathexplore, pathchron, diplomacyfx, pathfx-science, pathtiles-hud) are ONE
+  dynamic chunk, `src/pathfx-lazy.mjs`, fetched right after the first-load script (lazy-pathfx, Q-MQ66-6 (b)): the
+  first-load budget in `check.mjs` (4,608 KiB) counts only the entry and its static imports + the world bundle.
 - `frontier/demo-world.js` — `src/boot.mjs` bundled by esbuild (the page's modules it borrows — keys, codecs, clash
   arguments, clock — are marked side-effect free there, so it carries no text tables or UI: ≈ 550 KiB): the screenshot suite's sample world
   (`screens/liveworld.mjs`: M1 rules in the real herald/relay shapes, clashes by the same `frontier.wasm`, other

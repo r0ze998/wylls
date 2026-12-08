@@ -24,7 +24,9 @@ test('BH1-W: every phone-width query of the goal card and the phone layout is th
   assert.equal(most, 759, 'frontier.css: the phone layout breakpoint');
   assert.match(SIDE_SHEET, /max-width: 759px/);
   for (const [name, src] of [['goalhud.mjs', GOAL], ['phonelayout.mjs', PHONE]]) {
-    const widths = [...src.matchAll(/max-width: ?(\d+)px\)/g)].map(m => Number(m[1]));
+    // (fix-503c: phonelayout.mjs PILL_ONLY's `max-width: 360px` is not the phone layout but the owner's pill-only width —
+    //  Q-TP-4 (a) / Q-VTP2-1 (b): "360 px wide and narrower"; every other width query is the phone layout's 759 px)
+    const widths = [...(name === 'phonelayout.mjs' ? src.replace("export const PILL_ONLY = '(max-width: 360px), ", '') : src).matchAll(/max-width: ?(\d+)px\)/g)].map(m => Number(m[1]));
     assert.ok(widths.length > 0, name);
     assert.deepEqual([...new Set(widths)], [759], `${name}: phone-width queries ${widths.join(', ')}`);
   }
