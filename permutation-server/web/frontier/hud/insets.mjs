@@ -57,6 +57,15 @@ export function hudInsets(doc = globalThis.document) {
       }
     }
   }
+  // (fix-bi3, owner Q-VPR531-1 (a): a short screen — a phone held sideways — too. Its row under the top bar is the demo's
+  //  tag ("Playable demo … Start over"), the folded goal card and the notices, none half the map wide: each is counted as
+  //  covering the top while a building's tile is picked, so the lit tiles stand between that row and the chip row)
+  if (buildPick && (view?.innerHeight ?? 900) <= 500) {
+    for (const el of [doc.getElementById?.('sample-tag'), doc.getElementById?.('demo-goal'), ...(doc.querySelectorAll?.('#feed > *') ?? [])]) {
+      const r = rectOf(el);
+      if (r && shown(el, view) && r.height > 0 && r.top < c.top + c.height / 2) out.top = Math.max(out.top, Math.min(r.bottom - c.top, c.height - out.bottom - 96));
+    }
+  }
   // a phone with the prototype rule "banners" on: its chip, its score and the notices under them stand across the top
   // of the map, one under the other. A notice's 見る flew to the banner it told of and set it down under that very
   // notice (the loss states on real records, 2026-10-11: the pole and its count were not in sight). They are counted
