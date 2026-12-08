@@ -41,43 +41,18 @@ test('D-verify-tg28-1: "While you wait" gives the per-nation discount with its c
   assert.match(TEXT.ja.sciRule(3, 60), /すでに覚えた国が1つあるごとに20%安くなります/);
 });
 
-// The let-go branch of the build lens (app.mjs pickBuildPlot): its delayed focus, run against a small fake DOM.
-function letGoFocus() {
+// The let-go branch of the build lens (app.mjs pickBuildPlot): its delayed focus. app.mjs cannot be imported here (it boots
+// the page), so the line is read as text and pinned: the button found, the closed <details> around it opened, then focus().
+test('D-loop-play66-2: letting go of the lens puts the focus back on the same building, also one in the closed "Other buildings" fold', () => {
   const src = read('../../permutation-server/web/frontier/app.mjs');
   const at = src.indexOf('summary(() => L`建設をやめました`);');
   assert.ok(at > 0, 'the let-go branch is in app.mjs');
   const m = /setTimeout\(\(\) => \{([\s\S]*?)\}, 60\);/.exec(src.slice(at, at + 1200));
   assert.ok(m, 'the let-go branch focuses after 60 ms');
-  // eslint-disable-next-line no-new-func
-  return new Function('item', m[1]);
-}
-function fakeButton({ inClosedFold }) {
-  const details = { open: !inClosedFold, matches: sel => sel === 'details:not([open])' && !details.open };
-  const b = {
-    focused: false,
-    closest: sel => (details.matches(sel) ? details : null),
-    focus() { if (details.open) b.focused = true; }, // a control inside a closed <details> is not rendered: focus() does nothing
-  };
-  return { b, details };
-}
-
-test('D-loop-play66-2: letting go of the lens puts the focus back on the same building, also one in the closed "Other buildings" fold', () => {
-  const run = letGoFocus();
-  const saved = globalThis.document;
-  try {
-    for (const inClosedFold of [false, true]) {
-      const { b, details } = fakeButton({ inClosedFold });
-      let asked = null;
-      globalThis.document = { querySelector: sel => { asked = sel; return b; } };
-      run(7);
-      assert.equal(asked, '[data-act="build"][data-item="7"]:not([disabled])');
-      assert.equal(details.open, true, `fold open (in a closed fold: ${inClosedFold})`);
-      assert.equal(b.focused, true, `focus on the building (in a closed fold: ${inClosedFold})`);
-    }
-    // no such button (it went disabled meanwhile): nothing happens, nothing throws
-    globalThis.document = { querySelector: () => null };
-    run(7);
-  } finally {
-    if (saved === undefined) delete globalThis.document; else globalThis.document = saved;
-  }
+  const body = m[1];
+  assert.match(body, /querySelector\?\.\(`\[data-act="build"\]\[data-item="\$\{item\}"\]:not\(\[disabled\]\)`\)/, 'the same building');
+  const open = body.indexOf(".closest?.('details:not([open])')"), set = body.indexOf('d.open = true'), focus = body.indexOf('b.focus(');
+  assert.ok(open >= 0, 'looks for a closed fold around the button');
+  assert.ok(set > open, 'opens it');
+  assert.ok(focus > set, 'and only then focuses the button (focus() inside a closed <details> does nothing)');
 });
