@@ -40,6 +40,7 @@ import { characterCell } from '../people/onboard.mjs';
 import { onMiniLoad, MINI_ANCHOR, MINI_CELL_U } from '../people/minis.mjs';
 import { PATH_ART, pathTilesNow } from './pathtiles.mjs';
 import { tilePropsNow } from './tileprops.mjs';
+import { tileSwitchOff } from './tileswitch.mjs';
 import { paintMoments } from '../people/moments.mjs';
 // (the effects engine's ground pass comes through the map's `between` hook: fx/index.mjs startFx)
 import { paintOver as fxOver } from '../fx/engine.mjs';
@@ -62,6 +63,24 @@ import { SEA_DRAWN } from './cloudsea.mjs';
 
 /** The tile view's land is painted as one country (map/groundblend.mjs: blended kinds of land, whole coasts); `?country=0` shows the hexagons as they were. */
 const SHORES_DRAWN = !/[?&]country=0(?:&|$)/.test(globalThis.location?.search ?? '');
+/**
+ * Where kinds of land meet (map/tileedges.mjs: a ragged bleed of the stronger land's texture, undergrowth by woods,
+ * foothills, reeds on the shore): its own chunk, fetched once the art starts (not in the first-load script); until it
+ * is here, and with `?edges=off`, the ground is as before. Its arrival repaints (the ground bitmaps' key carries it).
+ */
+const EDGES_OFF = tileSwitchOff('edges') || !SHORES_DRAWN;   // (tiles-all: map/tileswitch.mjs — ?edges=off|0, ?tiles=off)
+let EDGES = null, edgesAsked = null;
+/** Fetch map/tileedges.mjs (once); `then` runs when it is here. Resolves to the module, or null (off, or it failed). */
+export function loadTileEdges(then = () => {}) {
+  if (EDGES_OFF) return Promise.resolve(null);
+  edgesAsked ??= import('./tileedges.mjs').then(m => (EDGES = m)).catch(e => { globalThis.console?.warn?.('tile edges:', e); return null; });
+  return edgesAsked.then(m => { if (m) then(m); return m; });
+}
+/** `?edgegrid=soft` (a preview for Q-TE-1, not the default): the tile grid fainter on land while the edges are drawn. */
+const GRID_SOFT = /[?&]edgegrid=soft(?:&|$)/.test(globalThis.location?.search ?? '');
+const GRID_INK_SOFT = 'rgba(24,34,26,0.08)';
+/** null until the edges are drawn, then what they have laid (map/tileedges.mjs edgeStats; for a check). */
+export const tileEdgesOn = () => (EDGES ? EDGES.edgeStats : null);
 /** Frames a stand-in picture goes without the country's passes while provinces wait for their bitmaps (paint). */
 const WAIT_COUNTRY = 90;
 /** S1 terrain ore (permutation-rules arms.rs ORE_RADIUS, ORE_TERRAIN_MAX): pinned by web-frontier-uplift.test.mjs. */
@@ -500,6 +519,7 @@ export class SpriteArt {
     this.farPixels = 0;
     this.groundCache = new Map();   // "P,Q@set|state" → {cv, x, y, w, h, px}
     this.groundPixels = 0;
+    loadTileEdges(() => this.onLoad());
   }
 
   /** tile-art: the look of the ground changed (setTileLook): every kept picture of the ground is of the old look. */
@@ -509,6 +529,8 @@ export class SpriteArt {
     this.modelSig = null;
     this.onLoad();
   }
+  /** What map/tileedges.mjs has laid on this page, or null while it is not here (tile-edges-check.mjs). */
+  edgeStats() { return tileEdgesOn(); }
 
   /**
    * Ask for the sprites any land of the tile view is made of (the ground of every kind of tile, what lies low on it,
@@ -1297,6 +1319,11 @@ export class SpriteArt {
       return img ? spriteColour(img) : null;
     };
     const paintsAt = (q, r) => { const t = byHex.get(keyOf(q, r)); return !!t && !t.cloud && painted(t); };
+    // (map/tileedges.mjs: the ground sprite of a hex as colourAt picks it, laid at another tile's place; the model's tile)
+    const edgeOpts = EDGES ? {
+      imageAt: (q, r) => { const t = byHex.get(keyOf(q, r)); return t && !t.river && !t.cloud && FLAT[t.name] ? groundImage(t) : null; },   // (tiles-all: tile-art's one ground choice, so the bleed carries its looks)
+      drawAt: (img, x, y) => draw(img, { x, y }), tileAt: (q, r) => byHex.get(keyOf(q, r)) ?? null,
+    } : null;
     // the land the villages work, worked (map/landuse.mjs): lies flat on the ground, so it is baked with it, province by
     // province; made again when the tiles or the viewer's own buildings change (its signature is in the bitmap's key)
     const work0 = survey && !survey.showAll ? survey.board?.work ?? null : null;
@@ -1322,8 +1349,9 @@ export class SpriteArt {
       if (far || !SHORES_DRAWN) return;
       const opts = { nameAt: chartName, colourAt, paints: paintsAt };
       paintBlend(g, list, opts);
+      if (edgeOpts) EDGES.paintEdges(g, list, { ...opts, ...edgeOpts }, 'land');
       paintSwell(g, list, opts);
-      paintShores(g, list, opts);
+      if (paintShores(g, list, opts) && edgeOpts) EDGES.paintEdges(g, list, { ...opts, ...edgeOpts, loops: waterLoops(list.filter(t => !t.cloud), chartName) }, 'shore');
       const mine = new Set(list.map(t => t.pk));
       for (const pk of mine) { const e = this.luBy?.get(pk); if (e) paintLandUse(g, e.list.filter(u => list.includes(u.t)), { muted: t => t.lv === L2 }); }
     };
@@ -1346,7 +1374,7 @@ export class SpriteArt {
       clipOutside(g, loops);
       g.beginPath();
       for (const t of list) if (!t.cloud) hexPoints(t.x, t.y, 0).forEach(([px, py], j) => (j ? g.lineTo(px, py) : g.moveTo(px, py)));
-      g.strokeStyle = GRID_INK; g.lineWidth = GRID_WORLD; g.stroke();
+      g.strokeStyle = EDGES && GRID_SOFT ? GRID_INK_SOFT : GRID_INK; g.lineWidth = GRID_WORLD; g.stroke();
       g.restore();
     };
     const has = (name) => part === null || part === name || part === 'world';
@@ -1371,7 +1399,7 @@ export class SpriteArt {
         this.waiting = 0;
         const bake = (e, list) => {
           const sv = svOf(e), chartOnly = sv?.kind === 'chart';
-          const key = `${e.p},${e.q}@${s.key}${lo ? `~${lo}` : ''}|${e.prov?.roadMask ?? ''}|${ringsOpen ?? ''}|${washSig.get(`${e.p},${e.q}`) ?? ''}|${sv?.sig ?? ''}|${this.luBy?.get(`${e.p},${e.q}`)?.sig ?? ''}|${tpNow.version}`;
+          const key = `${e.p},${e.q}@${s.key}${lo ? `~${lo}` : ''}${EDGES ? '+e' : ''}|${e.prov?.roadMask ?? ''}|${ringsOpen ?? ''}|${washSig.get(`${e.p},${e.q}`) ?? ''}|${sv?.sig ?? ''}|${this.luBy?.get(`${e.p},${e.q}`)?.sig ?? ''}|${tpNow.version}`;
           const hit = this.groundCache.get(key);
           if (hit) { hit.pass = pass; this.groundCache.delete(key); this.groundCache.set(key, hit); return hit; }
           // (`rush`: the opening prepares its first picture. A bitmap made while a sprite of it is still on its way is
