@@ -1395,6 +1395,16 @@ p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2)
 .nc-wallet { grid-template-columns: minmax(0, 1fr); min-width: 0; max-width: 100%; }
 .nc-wallet .wallet-list { justify-content: flex-end; min-width: 0; max-width: 100%; }
 .nc-wallet .wallet-list li { min-width: 0; max-width: 100%; }
+/* (item 25-2) the guest who came from the walletless demo: a welcome line, the one button, its status, the wallet one press away */
+.nc-guest { display: grid; gap: 4px; justify-items: end; min-width: 0; max-width: 100%; }
+.nc-guest-hi { margin: 0; font-size: var(--t2); line-height: 1.45; color: var(--hud-ink); text-align: right; overflow-wrap: anywhere; }
+.nc-guest .nc-early { margin: 0; text-align: right; }
+.nc-guest .nc-wallet { justify-items: inherit; }
+/* (the same sideways window as fix-b1-picker's block below — written in another order so that block stays the one on its
+   condition: the guest's lines take the whole width under the words, as the wallet list does there) */
+@media (orientation: landscape) and (max-width: 759px) and (max-height: 500px) {
+  .nation-confirm:has(.nc-guest) { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'what' 'go' 'note'; }
+}
 /* a refusal is a line of its own across the plaque, not a cell of the words' column */
 .nation-confirm > .notice { grid-column: 1 / -1; min-width: 0; }
 @media (min-width: 760px) {
@@ -1445,6 +1455,8 @@ p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2)
      the foot it stood over the banners — a tap on a banner landed on the wallets — so it lies in the sheet's flow and
      is reached by scrolling; the short line of a connected wallet, the one button, stays held to the foot) */
   .nation-confirm:has(.nc-wallet) { position: static; }
+  .nation-confirm:has(.nc-guest) { position: static; }
+  .nc-guest { justify-items: stretch; } .nc-guest-hi, .nc-guest .nc-early { text-align: left; } .nc-guest-alt { justify-self: start; }
 }
 /* (fix-b1-picker, loop-play-507 B1) the same sheet in a short landscape window — a phone held sideways, 667x375, 740x360,
    667x360 — is ~260 px high and the confirm line held to its foot (~150-200 px) stood over every banner: none could be
@@ -1761,6 +1773,11 @@ button.rose-d3:active { transform: translate(-66px, 0) scale(.94); } button.rose
 .btn.primary.intro-go:active { transform: translateY(2px); box-shadow: inset 0 2px 4px rgba(90,64,10,.6), 0 0 0 3px rgba(10,22,20,.9), 0 0 0 4px var(--brass-lo), 0 0 20px rgba(240,212,138,.3); }
 .intro-go .ic { width: 20px; height: 20px; }
 .intro-go:focus-visible { outline: 3px solid #fffaf0; outline-offset: 6px; }
+/* (item 25-2) the walletless demo's way into the real world: a quiet line under the title's one button */
+.intro-real { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; padding: 6px 10px; min-height: 44px; border-radius: 6px; font: 600 15px/1.2 var(--ui); letter-spacing: .04em; color: var(--brass-hi, #f0d48a); text-decoration: underline; text-underline-offset: 4px; }
+.intro-real .ic { width: 16px; height: 16px; }
+.intro-real:hover { color: #fffbe8; }
+.intro-real:focus-visible { outline: 3px solid #fffaf0; outline-offset: 3px; }
 @keyframes intro-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 @keyframes intro-pulse { 0% { box-shadow: 0 0 0 0 rgba(127,209,168,.7); } 70% { box-shadow: 0 0 0 8px rgba(127,209,168,0); } 100% { box-shadow: 0 0 0 0 rgba(127,209,168,0); } }
 /* while the title stands, nothing of the game is on screen (app.mjs markTitle also makes the map and the dock inert) */
