@@ -41,13 +41,14 @@ import { characterCell } from '../people/onboard.mjs';
 import { onMiniLoad, MINI_ANCHOR, MINI_CELL_U } from '../people/minis.mjs';
 import { onBattleSheetLoad } from '../people/battlesheet.mjs';
 import { PATH_ART, pathTilesNow } from './pathtiles.mjs';
-import { tilePropsNow } from './tileprops.mjs';
+import { TILE_PROP_RINGS, ringPropClear, tilePropsNow } from './tileprops.mjs';
 import { tileSwitchOff } from './tileswitch.mjs';
 import { paintMoments } from '../people/moments.mjs';
 // (the effects engine's ground pass comes through the map's `between` hook: fx/index.mjs startFx)
 import { paintOver as fxOver } from '../fx/engine.mjs';
 import { BOUNDARY_HALO, BOUNDARY_INK, FOG, UNOPENED_FILL, paintSigil, provincePixel, PROVINCE_CIRCUMRADIUS } from './layers.mjs';
 import { applySurvey, fxNow, mutedSprite, paintChart, paintReveal } from './chart.mjs';
+import { bannerSprite, hasBanners, inkSprite, isVariety } from './pathink.mjs';
 import { standing, upright } from './tilt.mjs';
 import { FOG_OF_LEVEL, L2, L3, hexKey } from './survey.mjs';
 import { reducedMotion } from './camera.mjs';
@@ -385,6 +386,13 @@ const GRID_INK = 'rgba(24,34,26,0.2)';
 const GROUND_BOX = Object.freeze({ left: 352, right: 352, top: 258, bottom: 252 });
 /** A nation's land from afar: how strong its wash is on the world chart and nearer, and its one rim (screen px). */
 export const REALM_FAR = Object.freeze({ fill: 0.22, fillNear: 0.18, colour: 3.6, ink: 1.4 });
+/**
+ * (fix-0730-tiles, owner 2026-12-09 07:30 Q-LPT-4 (b): the world reads as nations, not as terrain) Below the tile view
+ * (zoom < LOD_EDGES.tileIn 0.5: the far bitmaps) a biome's ground is laid at `far` over the temperate green — about half
+ * way back toward green; at the tile view a nation's wash is laid once more at `wash` on a biome's land (snow, mist and
+ * ash swallowed the one wash); the world view's village marks get a dark ring of `ring` screen px round the ivory rim.
+ */
+export const BIOME_WORLD = Object.freeze({ far: 0.5, wash: 0.6, ring: 1 });
 /** The relief of the tile view: how much wider and taller than its sprite a mountain or a wood is drawn, about a foot `foot` hex radii below its tile's centre, and how dark its cast shadow is. */
 export const RISE = Object.freeze({ mountain: Object.freeze({ w: 1.22, h: 1.42, foot: 0.3, shadow: 0.2 }), forest: Object.freeze({ w: 1.06, h: 1.2, foot: 0.34, shadow: 0 }) });
 /**
@@ -960,6 +968,8 @@ export class SpriteArt {
       ctx.beginPath(); ctx.arc(h.x, h.y, r, 0, Math.PI * 2); ctx.fillStyle = FACTION_COLORS[h.f]; ctx.fill();
       // (a city's mark has an ink edge; so has every mark of a nation whose colour is white, which the ivory rim alone would swallow)
       if (h.tier >= 3 || nationPale(h.f)) { ctx.lineWidth = (h.tier >= 3 ? 1.2 : 0.9) * unit; ctx.strokeStyle = FACTION_DARK_INK[h.f]; ctx.stroke(); }
+      // (Q-LPT-4 (b): a dark ring round the ivory rim, so a mark holds on snow and pale mist as on green)
+      ctx.beginPath(); ctx.arc(h.x, h.y, r + (1.2 + BIOME_WORLD.ring / 2) * unit, 0, Math.PI * 2); ctx.lineWidth = BIOME_WORLD.ring * unit; ctx.strokeStyle = 'rgba(20,26,24,0.85)'; ctx.stroke();
     }
     ctx.restore();
   }
@@ -1095,7 +1105,9 @@ export class SpriteArt {
     for (const r of relics) { const t = at(r.p, r.q, r.tile); if (t) t.relic = { holder: r.holder ?? null }; }
     for (const w of waystones) { const t = at(w.p, w.q, w.tile); if (t) t.waystone = { faction: w.faction }; }
     // the win paths' tile art (map/pathtiles.mjs, WYL-16): ids on the tile, big first; never on a village's tile
-    for (const [k, ids] of pathTilesNow().byTile) { const t = byId.get(k); if (t && !(t.site !== undefined && t.state)) t.path = ids; }
+    // (fix-0730-tiles: `pathN`, the nation a conquest look's banners wear — the castle's holder)
+    const pathNow = pathTilesNow();
+    for (const [k, ids] of pathNow.byTile) { const t = byId.get(k); if (t && !(t.site !== undefined && t.state)) { t.path = ids; t.pathN = pathNow.tintByTile?.get(k) ?? null; } }
     if (demoSpecials) {
       // the same province each time: per wedge, the first province of the outermost open ring
       const outer = Math.max(1, (ringsOpen ?? 2) - 1);
@@ -1316,7 +1328,10 @@ export class SpriteArt {
       return !tpHosts.has(k) && !tpNow.blocked.has(k);
     };
     // one prop: its sprite about its foot, `it.s` of the tile's cell; what stands is raised upright, what is flat lies in the plane
+    // (a ring-shaped prop never beside a castle or village: Q-LPT-3 (b), map/tileprops.mjs ringPropClear)
+    const holdingAt = (q, r) => { const u = byHex.get(keyOf(q, r)); return !!u && u.site !== undefined && u.state > 0; };
     const tpDraw = (it, t, flat) => {
+      if (TILE_PROP_RINGS.has(it.id) && !ringPropClear(t.q, t.r, holdingAt)) return false;
       const img = this.image(tpNow.props?.[it.id]?.set ?? 'tileprops', s.key, it.id);   // (tile-water's props lie in art/water)
       if (!img) return false;
       const pic = t.lv === L2 && !far ? mutedSprite(img) : img, x = t.x + it.x * RADIUS, y = t.y + it.y * RADIUS, sc = it.s;
@@ -1365,7 +1380,10 @@ export class SpriteArt {
     const groundOf = (t) => {
       const img = groundImage(t), lk = lookOf(t);
       if (!img) { polygon(g, hexPoints(t.x, t.y, 0), FLAT[t.name][0], null); return; }
-      draw(img, t);
+      // (Q-LPT-4 (b): from afar a biome's land half way back to the temperate green under it)
+      const green = far && lk?.b && plainGround(t) && t.name !== 'water' ? this.image('terrain', s.key, `${coded(t) ? RELIEF_GROUND[t.name] : t.name}_${t.v}`) : null;
+      if (green) { draw(green, t); g.globalAlpha = BIOME_WORLD.far; draw(img, t); g.globalAlpha = 1; }
+      else draw(img, t);
       // (a look's own ground has what lies low on it painted in; on a biome's land the first art's is recoloured)
       if (lowProp(t) && !lk?.own && !waterOf(t)?.sprite) { const low = this.image('props', s.key, `${t.name}_${t.v}`); if (low) draw(low, t); }
       if (t.tp?.flat.length && tpShown(t)) for (const it of t.tp.flat) tpDraw(it, t, true);
@@ -1460,6 +1478,8 @@ export class SpriteArt {
       if (!w || w.mine) return;
       if (w.quiet) g.globalAlpha = OTHER_WASH;
       const o = this.image('factions', s.key, `wash_${ART_FACTIONS[w.f]}`); if (o) draw(o, t);
+      // (Q-LPT-4 (b): the nation's colour over a biome's ground — once more on snow, mist, ash, sand, swamp)
+      if (o && !far && lookOf(t)?.b) { g.globalAlpha = (w.quiet ? OTHER_WASH : 1) * BIOME_WORLD.wash; draw(o, t); g.globalAlpha = w.quiet ? OTHER_WASH : 1; }
       if (w.quiet) g.globalAlpha = OTHER_BORDER;
       w.edges.forEach((style, e) => { if (style) { const b = this.image('factions', s.key, `border_${ART_FACTIONS[w.f]}_${e}_${style}`); if (b) draw(b, t); } });
       if (w.quiet) g.globalAlpha = 1;
@@ -1644,14 +1664,17 @@ export class SpriteArt {
         });
         return;
       }
+      // (LP80-1: tile-fx reads a water tile's kind from `t.wk`; the ground bitmap that sets it is cached across model rebuilds)
+      if (t.name === 'water') waterOf(t);
       // (⑭ abolished, 2026-11-18: the map has no centre. Province (0, 0) is land like any other: no Engine, no bell
       // tower, no paving or plaza; it carries what its own tiles carry. Held by web-frontier-no-centre.test.mjs)
       // (a ring that has just opened still sheds its cloud: the chart comes out from under it)
       if (t.lv < L2) {
         if (opening !== null && t.ring === opening && openFrame < 8) { const c = this.image('fog', s.key, `cloud_1_open_${openFrame}`); if (c) draw(c, t); }
         // (the win paths' art is public — the goal card's pins show it through the fog — so it stands on the chart too:
-        //  a piece on the map table; map/pathtiles.mjs, WYL-16 Q-PT-6)
-        else if (t.path && !far) for (const id of t.path) { const img = this.image('paths', s.key, id); if (img) raise(t.x, t.y, () => draw(img, t)); }
+        //  a piece on the map table; map/pathtiles.mjs, WYL-16 Q-PT-6) — tile-paths' variation buildings in the chart's
+        //  sepia ink there, no colour and no shadow (fix-0730-tiles, owner 2026-12-09 Q-LPT-1 (b): map/pathink.mjs)
+        else if (t.path && !far) for (const id of t.path) { const img = this.image('paths', s.key, id); if (img) raise(t.x, t.y, () => draw(isVariety(id) ? inkSprite(img) : img, t)); }
         return;
       }
       // a Seat's camp spreads over its province's centre and six neighbours
@@ -1670,7 +1693,9 @@ export class SpriteArt {
       }
       if (t.waystone) { const img = this.image('specials', s.key, `waystone_${ART_FACTIONS[t.waystone.faction] ?? 'ember'}`); if (img) stand(img, t); return; }
       // (a win path's big art — a great work, the marker, a library, the council — stands instead of the props, as a relic)
-      if (t.path && PATH_ART[t.path[0]].big) { for (const id of t.path) { const img = this.image('paths', s.key, id); if (img) stand(img, t); } return; }
+      // (a conquest look's banners in the castle holder's colour: fix-0730-tiles, Q-LPT-1 (b))
+      const pathImg = (id) => { const img = this.image('paths', s.key, id); return img && hasBanners(id) ? bannerSprite(img, t.pathN) : img; };
+      if (t.path && PATH_ART[t.path[0]].big) { for (const id of t.path) { const img = pathImg(id); if (img) stand(img, t); } return; }
       // (tile-art: a look's own ground carries what lies low on it; what stands on a biome's land wears the biome's colours)
       const lk = lookOf(t);
       const pr0 = t.river ? this.image('rivers_props', s.key, `${t.name}_${String(t.river).padStart(2, '0')}`)
@@ -1686,7 +1711,7 @@ export class SpriteArt {
       if (opening !== null && t.ring === opening && openFrame < 8) { const c = this.image('fog', s.key, `cloud_1_open_${openFrame}`); if (c) draw(c, t); }
       if (t.camp) { const c = this.image('specials', s.key, 'barbarian_1'); if (c) stand(c, t); }
       if (t.tp?.tall.length && tpShown(t) && tpFree(t)) for (const it of t.tp.tall) tpDraw(it, t, false);
-      if (t.path) for (const id of t.path) { const img = this.image('paths', s.key, id); if (img) stand(img, t); }
+      if (t.path) for (const id of t.path) { const img = pathImg(id); if (img) stand(img, t); }
       if (!far && plotsBy) plotOf(t);
       if (t.site === undefined) return;
       let img = null;

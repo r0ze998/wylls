@@ -29,11 +29,17 @@ the tile); open water carries none.
 
 **Expansion 20:10** (owner 19:59 「タイル、上のデザイン、演出。増やしていこう」): 17 more, each big and of its own colour —
 `statue` (a green-bronze colossus), `windmill`, `obelisk`, `aqueduct`, `totem`, `dragonbones`, `geode`, `waterfall`,
-`hotspring`, `bazaar` (market stalls under a green-and-gold banner), `shroomring` (a ring of violet mushrooms),
+`hotspring`, `bazaar` (market stalls under a green-and-gold banner), `shroomring` (a ring of pale-blue mushrooms — violet until fix-0730-tiles),
 `sunflowers`, `pumpkins`, `bamboo`, and for the biomes and the coast `icespires` (snow), `lavaarch` (ash), `shipwreck`
 (water off a shore). Sand also takes the obelisk, the dragon bones, the bazaar and the statue; snow the hot spring and
 the totem; ash the dragon bones and the hot spring; mist the mushroom ring, the geode, the bamboo and the statue.
 Density and every readability rule are unchanged: the new kinds share the same landmark tiles.
+
+**Off the nation hues (fix-0730-tiles, owner 2026-12-09 07:30 Q-LPT-3 (b)).** The fairy ring is pale blue (it was Dunmar's
+purple), the big mushrooms brown and cream (they were Aster's red), the maple accent olive-gold and the ash land's leaves
+(tilelook `PALETTE.ash.leaf`) charred umber to ash-khaki (they were Fjordal's orange): each colour dE76 ≥ 20 from all six
+nation colours. A ring-shaped prop (`shroomring`, `henge`, `stones`: the shape of a flag castle's ring of flags) is not
+drawn within 1 tile of a castle or village (map/tileprops.mjs `ringPropClear`, at least 2 tiles away).
 
 **Size (the owner's bar, 18:30).** Every standing prop is modelled to fill half to two thirds of its hex (the test
 holds each sprite's opaque box at 55 px of the cell's 88 wide or 50 of its 104 high, or more), each kind with a
