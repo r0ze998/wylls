@@ -33,7 +33,7 @@ import { parseArgs } from 'node:util';
 import { TYPES } from './serve.mjs';
 import * as W from '../screens/world.mjs';
 import { createLive } from '../screens/liveworld.mjs';
-import { TEXT } from './src/goalhud.mjs';
+import { TEXT, confirmIn } from './src/goalhud.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const { values: opt } = parseArgs({ options: {
@@ -176,14 +176,16 @@ async function play({ nation, P, lang, w, h, touch }) {
     c = await readCard(x.p);
     const long = longOf(g, P), confirming = !g.result && long >= g.need, at = `${tag} turn ${g.turn}`;
     // (demo-endgame-notices, owner r0ze 2026-11-30 Q-LP38-1 (a): at a result the pill is the "You won/lost — Play again" button)
-    const pill = g.result ? t.result(g.result.state) : confirming ? t.pillConfirming(g.need) : t.pill(long, g.need);
+    // (fix-rwp, owner Q-RWP-4 (a): the confirm window says when the result comes — the record's judgeTurn, goalhud confirmIn)
+    const ci = confirming ? confirmIn(g, g.progress?.find(x => x.nation === g.player)?.reachAt ?? null) : null;
+    const pill = g.result ? t.result(g.result.state) : confirming ? t.pillConfirming(g.need, ci) : t.pill(long, g.need);
     check(!c.hidden && c.pill === pill, `${at} P pill "${c.pill}" = "${pill}"`);
     // (at the result its screen lies over the page: the pill is under it)
     if (!g.result) check(c.pillOnScreen, `${at} P the pill is on screen`);
     // (fix-loop40, owner r0ze 2026-11-30 Q-LP40-5 (a): once the game has a result the card line stands as judged, at the result's turn)
     if (g.result) check(c.me.includes(lang === 'en' ? `Castles held long at the end (turn ${g.result.bell}): ` : `終わったとき（ターン ${g.result.bell}）に守り切った城：`), `${at} P the card line as judged "${c.me}"`);
     else check(c.long === long && c.me === t.yours(long, g.need, capOf(g, P)), `${at} P the card line "${c.me}"`);
-    check((c.confirming !== null) === confirming && (!confirming || c.confirming === t.confirming(g.need)), `${at} P confirming line ${c.confirming}`);
+    check((c.confirming !== null) === confirming && (!confirming || c.confirming === t.confirming(g.need, ci)), `${at} P confirming line ${c.confirming}`);
     n.pill++; if (confirming) n.confirm++;
     // V: the wave line and the rival lines
     const wv = g.nextWave === null || g.result ? null : g.nextWave - g.turn;
