@@ -30,8 +30,10 @@ test('T2 the way back after a battle: one world, no touch since', () => {
   assert.ok(app.includes('let battleKeepWorld, battleTouched = null;'));
   order(pb, 'if (focus && mapRef) {', "if (battleKeepWorld !== world) { clearTimeout(battleBack); battleBack = null; camKeep.drop('battle'); }", 'battleKeepWorld = world;',
     "if (camKeep.keep('battle')) battleTouched = mapRef.touchedAt ?? null;", 'mapRef.flyTo({ p, q, tile: scene.tiles[0].idx, zoom: 2.1 }, 500);', 'clearTimeout(battleBack);',
-    'battleBack = setTimeout(() => {', 'battleBack = null;', "if (momentWorld() !== world || (mapRef?.touchedAt ?? null) !== battleTouched) { camKeep.drop('battle'); return; }",
-    "camKeep.back('battle', { ms: calm() ? 0 : 420, slack: Infinity });");
+    'const back = () => {', 'battleBack = null; battleSkipOff?.(); battleSkipOff = null;', "if (momentWorld() !== world || (mapRef?.touchedAt ?? null) !== battleTouched) { camKeep.drop('battle'); return; }",
+    "camKeep.back('battle', { ms: calm() ? 0 : 420, slack: Infinity });", 'battleBack = setTimeout(back, secs * 1000);',
+    // (fix-577, verify-pr577b F-5: a skipped short playback brings the camera back when its result has gone, with the same conditions)
+    "battleSkipOff = fxOn('battle:skip', e => {", 'if (battleBack !== timer) return;', 'battleBack = setTimeout(back, (warpEnd(PLAYBACK.skipped) + 0.9) * 1000);');
   assert.doesNotMatch(pb, /setTimeout\(\(\) => camKeep\.back\('battle'/, 'no unconditioned way back is left');
 });
 

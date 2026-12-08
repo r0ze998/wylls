@@ -211,6 +211,36 @@ export const SAMPLES = Object.freeze({
   // (wyl16-playback) the notice's short playback, move → attack → hit → kill on its bent clock (people/battle.mjs PLAYBACK)
   'battle-playback': { ...battle('win', { warp: PLAYBACK.knots }), secs: 3.8 },
   'battle-playback-held': { ...battle('held', { warp: PLAYBACK.knots }), secs: 3.8 },
+  // (WYL-16) the battle aftermath (fx/aftermath.mjs): sample scenes laid on the demo tile and five tiles round it at
+  // ages 0..5 turns (the demo tile is the newest: a damaged village); `&fxage=N` makes them all N turns older, to watch
+  // them fade. (verify-pr576 F3) "Now" is the page's own turn when there is one (a running world's bell), so the next
+  // toll ages the sample by one turn instead of wiping it
+  aftermath: { secs: STANDS, run: function lay6(c, fx) {
+    const book = fx.aftermath?.book;
+    if (!book) return;
+    // (no turn yet — the sample asked for at load: laid at 43, then again at the page's turn once it is known)
+    if (book.now() === null) bus.once('turn:known', () => lay6(c, fx));
+    const now = book.now() ?? 43;
+    book.clear();
+    const age = Number(new URLSearchParams(globalThis.location?.search ?? '').get('fxage')) || 0;
+    const lay = (name, dq, dr, ago, village = null) => {
+      const l = locate(c.at.q + dq, c.at.r + dr), d = DEMO_SCENES[name]({ q: c.at.q + dq, r: c.at.r + dr });
+      const bell = now - ago - age;
+      book.add({ p: l.p, q: l.q, bell, tiles: [{ idx: l.idx, attackers: d.attackers, defenders: d.defenders, ...(village ? { village } : {}) }] }, { from: 0, turn: bell });
+    };
+    // (oldest first: each is laid at its own turn, so its age counts from there)
+    lay('camp', 0, 1, 5);
+    lay('win', -1, 0, 4);
+    lay('others', 1, -1, 3);
+    lay('held', 0, -1, 2);
+    lay('others', -1, 1, 1);
+    lay('camp', 1, 0, 0);
+    lay('win', 0, 0, 0, c.village ?? { tier: 1, own: true });
+    book.bell(now);
+    try { fx.map?.invalidate?.(); } catch { /* no map */ }
+    // (a caption on the demo tile: these marks are a sample, not a record)
+    fx.play('tag', { q: c.at.q, r: c.at.r, text: L`戦いの跡 · 見本`, tone: 'gold', seed: 'demo|aftermath' });
+  } },
   // the turn: the toll, then this turn's own results one after another
   turn: { secs: 6.6, run: (c, fx, later) => {
     const turn = turnOf(c);

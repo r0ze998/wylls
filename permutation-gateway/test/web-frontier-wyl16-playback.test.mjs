@@ -284,7 +284,7 @@ test('P6 the screen-shake switch: off → no shake even in full motion; the pref
   try {
     assert.equal(shakeOn(), true, 'on by default');
     assert.equal(s.fx.shake(5, 180), true);
-    setShakeSource(() => false);
+    setShakeSource(() => 'off');
     assert.equal(shakeOn(), false);
     assert.equal(s.fx.shake(5, 180), false, 'the switch takes the shake away');
     s.fx.clear();
@@ -294,15 +294,18 @@ test('P6 the screen-shake switch: off → no shake even in full motion; the pref
     assert.equal(s.canvas.vars.get('--fx-sx') ?? '0.00px', '0.00px', 'and nothing shook');
     setShakeSource(() => null);
     assert.equal(shakeOn(), true, 'null reads as on');
-  } finally { setShakeSource(() => true); s.done(); }
-  assert.equal(fui.DEFAULTS.shake, true);
+    setShakeSource(() => 'on');
+    assert.equal(shakeOn(), true);
+  } finally { setShakeSource(() => null); s.done(); }
+  assert.equal(fui.DEFAULTS.shake, 'on', "the format of #575/#576: 'on' | 'off' (fix-577, verify-pr577b F-3)");
 });
 
 test('P7 the page: the notice\'s View is the short playback; the setting row; English; the demo samples', () => {
   const app = read('frontier/app.mjs'), en = read('lang/en-frontier-play.mjs');
   assert.ok(app.includes('try { ok = await playBattle(p, q, bell, { focus: true, asked, short: true }); }'));
   assert.ok(app.includes("startBattle(scene, performance.now() / 1000, BATTLE_SPEEDS[fx] || 1, short ? { warp: PLAYBACK.knots } : {});"));
-  assert.ok(app.includes("startFx({ map, canvas, effects: () => FS.ui?.effects, shake: () => FS.ui?.shake !== false });"));
+  // (fix-wyl16-stack: #575's one wiring of the shake switch — fx/index.mjs setShakeSource reads FS.ui.shake)
+  assert.ok(app.includes("startFx({ map, canvas, effects: () => FS.ui?.effects, shake: () => FS.ui?.shake });"));
   assert.ok(app.includes('data-act="fx-shake"') && app.includes("'fx-shake': d =>"));
   for (const [ja, e] of [['画面の揺れ', 'Screen shake'], ['スキップ', 'Skip'], ['戦いの再生をとばして結果を見る', 'Skip the replay and see the result']]) assert.ok(en.includes(`'${ja}': '${e}'`), ja);
   const demo = read('frontier/fx/demo.mjs');

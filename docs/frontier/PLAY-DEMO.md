@@ -460,14 +460,14 @@ that favour science. The header shows "Techs k/3".
 The card's part "Great work: be the first to complete it" shows your work's materials, your village's stock, your
 caravans and the rivals' works. The header shows "Work N%".
 
-- **Rule.** Every nation has one great-work site, a stepped monument on the map in its nation's colour with its share
-  built ("42%"), in the province of its own flag castle. The work needs **700 wood, 525 stone and 175 gold** (design
+- **Rule.** Every nation has one great-work site on the map in its nation's colour — foundations that rise to a stepped monument as it is
+  built ("What you see" below) — with its share built ("42%"), in the province of its own flag castle. The work needs **700 wood, 525 stone and 175 gold** (design
   01 §4.3's 20,000 : 15,000 : 5,000, compressed; provisional). Materials reach the site **only by caravan**. The first
   nation whose site holds all of it wins. It starts when you place your first village.
 - **How.** The card's **"Send caravan: … (N turns)"** loads up to 240 units from your village — the material the work
   lacks most (as a share of its cost) first, never more than the work still lacks after the caravans already on the
-  road — and the caravan walks the shortest road to the site, 3 tiles a turn, in plain sight (a small square in your
-  colour with a ★). At most 2 of your caravans are on the road at once. On arrival its whole cargo goes into the work.
+  road — and the caravan walks the shortest road to the site, 3 tiles a turn, in plain sight (a small cart in your
+  colour with a ★ and a gold rim). At most 2 of your caravans are on the road at once. On arrival its whole cargo goes into the work.
   Lumber camps and Quarries (village → Build) make the materials. Until your first caravan, the part says "How to start:
   build a Lumber camp and a Quarry (wood and stone), then send caravans from here." with a **"Build a Lumber camp or
   Quarry"** button that opens your village's building cards (recs-lp41-43, owner Q-LP41-2 b).
@@ -503,6 +503,20 @@ caravans and the rivals' works. The header shows "Work N%".
   from what they held when the page opened).
 - **The result screen** (§2): "Victory · Win path: Economy · Your nation was the first in the world to complete its
   great work." / "Defeat · Win path: Economy · Fjordal completed its great work before you did."
+- **What you see** (path-economy, owner r0ze 2026-12-07 "more presentation per path, tile design included"; display only,
+  `demo/src/economyfx.mjs`). A site shows how far it is built: **foundations** (under 25 %: a laid course and a pegged
+  cord), **scaffolding** (25–59 %), **rising** (60–99 %: the top half-built, a hoist) and **complete** (the monument with a
+  gold finial); your own is underlined in gold. On the ground under it a worked plinth and a ring fill with its share
+  (yours gold, a rival's in its colour). Your road is drawn gold and dashed until a caravan goes; then the road ahead of
+  every caravan: yours gold, a rival's thin and dotted in its colour (only the road ahead of a caravan you can see). A
+  caravan has wheels under its load and walks the tiles of each turn in 1.6 s, raising dust. A delivery: a dust ring,
+  coins and "+N%" over the site, and its % chip lights up; a new stage of yours: a caption ("Scaffolding up", "The walls
+  rise"); a caravan taken: a red spark and "Caravan taken" ("Caravan seized" for one your host took). A work completed:
+  light, coins and a short shake at the site, then — once the turn's own banner has cleared — "Great work complete"
+  ("Fjordal: great work complete" for a rival); the result screen waits for that banner (about 5 s). Effects follow the
+  settings: **Motion effects: Reduced** (or the system's reduced motion) shows the states and words at once, no travel,
+  particles or shake; **Motion effects: Off** keeps only the words, the banner and the still tile states, and the result
+  screen does not wait.
 - **In this demo the great work only counts toward the win.** It changes nothing else.
 
 ## 2d. The unexplored marker: hold it 65 turns (exploration, #386)
@@ -882,6 +896,11 @@ the map" at its foot explains the four marks. Tapping another nation's village s
 Ally) beside its nation in the selection sheet (owner Q-LP42-3 a). Nothing in the card is saved. On a sideways phone
 (667x375) neither button finds open map while the village sheet stands.
 
+While you pick a building's tile (§5a) both buttons are hidden, so that no lit tile is under them, and an open
+Relations card closes when the pick starts (on a desktop it lay over lit tiles). When the pick ends — a tile picked,
+**Cancel** or Esc — the buttons are back; the card stays closed until you press "Relations" again (fix-vpr533, owner
+Q-VPR533-1 (a); fix-vpr539, owner Q-VPR539-1 (a)).
+
 ## 7. Music and sound (item ㉓, #374)
 
 The demo has background music: one piece for each moment of the game, crossfaded over about 2 s when the moment
@@ -908,6 +927,11 @@ changes (`demo/src/bgmhud.mjs`):
   music is off, or the browser has not let it play yet, it plays the first time it can.
 - **On / off.** More → Settings has **Music: On / Off**, next to **Sound: On / Off** (the page's own short effect sounds). Each
   switches only its own. Music is on by default and its choice is remembered in this browser, also across Start over.
+- **The turn chime is off until you turn it on** (item ㉓, #394; owner r0ze 2026-12-07). Under those two rows is
+  **Turn chime: On / Off**. It starts **Off**: a new turn shows its ripple, banner and dial as always, without the
+  chime. Set it to On to hear a low bronze tone at each new turn (each strike a little different, always the same
+  pitch). The choice is remembered in this browser, also across Start over. Sound: Off and the speaker button silence
+  the chime too, without changing this switch.
 - **The speaker button** in the top bar mutes **everything** (owner r0ze 2026-11-30, Q-BGM-4): it shows "on" while the
   sound or the music is on; a press turns both off ("Mute sound"), and a press while both are off turns both on again
   ("Unmute sound").
@@ -980,8 +1004,8 @@ Code: `permutation-server/web/frontier/app.mjs:5134`–`5138` (the keys), `hud/m
 `app.mjs:3885` (the number in the tooltip), `app.mjs:5114`–`5133` (Escape), `app.mjs:3194`–`3199` (the speaker's name),
 `app.mjs:4333` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3557`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:816` (`syncMotionClass`) and `frontier.css:878`,
-`permutation-gateway/demo/src/goalhud.mjs:2456`–`2531` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2576` (`revealInCard`), `goalhud.mjs:2645` (`resultClosedFocus`), `goalhud.mjs:2651` (`resultKeys`),
+`permutation-gateway/demo/src/goalhud.mjs:2453`–`2528` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2573` (`revealInCard`), `goalhud.mjs:2642` (`resultClosedFocus`), `goalhud.mjs:2648` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:214` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:944`–`953` (the drawer
 write that calls them).

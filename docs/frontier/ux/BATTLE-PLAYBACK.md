@@ -25,8 +25,9 @@ can be read, then leaves. A scene the page stages on its own (this turn's result
 Clash scenes pace it had before.
 
 **Skip**: the playback can be skipped with the Skip button, with Escape, or by pressing the map. Skipping removes what
-is still to come (particles and shakes are tagged per staging, `fx.cut(tag)`). The result then shows at once for 1.1 s
-and leaves through the same 0.3 s exit. The button is a real `<button>` of the page, not part of the aria-hidden
+is still to come (particles, shakes and sounds are tagged per staging, `fx.cut(tag)`; the sounds through their own
+gains, `fx/audio.mjs cut`). The result then shows at once for 1.1 s and leaves through the same 0.3 s exit, and a
+camera that flew to the clash comes back 0.9 s after that. The button is a real `<button>` of the page, not part of the aria-hidden
 `#fx-hud`. It sits in the bottom-right corner of the free stage (clear of the scene's centred block) through `fx.free().place`, so it is never drawn over the HUD or the goal
 card, in line with the strict caption rule of #541/#542.
 
@@ -34,13 +35,18 @@ card, in line with the strict caption rule of #541/#542.
 Reduced): the result is shown at once, with no movement, particles or shake, and there is no Skip. **Effects off**:
 only the two loss numbers and the title.
 
-**Screen shake** has its own on/off switch, under More → Settings → 画面の揺れ / Screen shake (`FS.ui.shake`, default
-on; `fx/motion.mjs shakeOn`). Turning shake off leaves the travel and the particles in place.
+**Screen shake** has its own on/off switch, under More → Settings → 画面の揺れ / Screen shake (`FS.ui.shake`, `'on'` |
+`'off'` as in the other WYL-16 pieces, default `'on'`; `fx/motion.mjs shakeOn`). Turning shake off leaves the travel and the particles in place.
 
 ## Truth
 
 `people/playback.mjs playbackBeats(scene)` lists the beats using the scene alone. The scene itself is built from the
-CLASH record the page already holds: its inputs, the province before, the province after (`battleScene`). The numbers
+CLASH record the page already holds (`map/ownclash.mjs recordScene`): its inputs, the province before, and the
+province right after the turn made from the record's own outcome (recomputed by the page's kernel and held to the
+record's outcome digest). Without the kernel, the page's reading of the province counts only while it is still the one
+right after that turn (no later clash, the report's rule), and a host gone from it is not known unless the turn's
+destroyed count covers it — a host bounced or retreated off the tile is gone from the roster too, and was once staged
+as fallen (verify-pr577b F-1). The numbers
 behave as follows:
 
 - Each hit shows the scene's running total of losses (`LOSS_BY_HIT`). The kill shows the record's own losses per side
@@ -94,7 +100,7 @@ draws with the report's.
 - **Fonts.** The brief asks for Cinzel + Inter. The repository loads neither: titles use the Mincho / Georgia serif
   stack and the UI uses the system sans (see the discrepancy in the report). The Skip button uses the page's own
   `.btn` style.
-- **Sound.** Unchanged and still muted by default.
+- **Sound.** The same sounds, still muted by default; a skip silences the ones still to come.
 
 ## Framing and the camera (wyl16-panlimit, owner #577 P-4 (a))
 
@@ -116,5 +122,13 @@ outermost open ring.
   limit back inside it, with the same short settle a released drag uses. A place the player went to meanwhile is
   theirs and is left alone.
 
-Tests: `permutation-gateway/test/web-frontier-wyl16-panlimit.test.mjs` (L1–L5). The browser check is
+- **The HUD steps back while it plays** (owner Q-W16L-1 (a), 2026-12-08 06:20). From the moment the camera flies to
+  the clash until it comes back, `app.mjs playbackQuiet` sets `html[data-playback]`: the goal card, the Travelers /
+  Relations chips, the camps chip and the notices (`#feed`) fade to 12 % and take no presses (frontier.css), and a
+  phone's sheet folds to its handle (it is set to its peek and the peek is held to the handle's height). Before this a
+  replay at 667 × 375 played wholly under the More sheet. The sheet goes back to the height it had, unless the player
+  moved it meanwhile; a change of world under the scene restores everything too. The Skip button is in `#fx-hud` and
+  stays. No transition, so reduced motion looks the same.
+
+Tests: `permutation-gateway/test/web-frontier-wyl16-panlimit.test.mjs` (L1–L6). The browser check is
 `permutation-gateway/demo/wyl16-panlimit-check.mjs`.

@@ -28,8 +28,8 @@ const ask = fnOf('async function playAsked(p, q, bell) {');
 const NULL_CHECK = 'if (momentWorld() !== world || heraldRef !== source || (still && !still()) || (asked && !asked())) return null;';
 
 test('C1–C6 the request\'s validity is asked before any effect', () => {
-  order(pb, '{ focus = false, auto = false, still = null, asked = null, short = false } = {}) {', 'const r = await source.clash(p, q, bell).catch(() => null);', NULL_CHECK,
-    'syncBattleWorld();', 'const scene = battleScene({', 'if (focus && mapRef) {', 'mapRef.flyTo({', 'FS.battles = [', "fxEmit('battle', {");
+  order(pb, '{ focus = false, auto = false, still = null, asked = null, short = false } = {}) {', 'const [r, kernel] = await Promise.all([source.clash(p, q, bell).catch(() => null), recordKernel()]);', NULL_CHECK,
+    'syncBattleWorld();', 'const scene = recordScene({', 'if (focus && mapRef) {', 'mapRef.flyTo({', 'FS.battles = [', "fxEmit('battle', {");
   const before = pb.slice(0, pb.indexOf(NULL_CHECK));
   assert.doesNotMatch(before.split('\n').filter(l => !l.trim().startsWith('//')).join('\n'), /mapRef\.flyTo|FS\.battles =|fxEmit\(|camKeep\./, 'no effect before the check');
   order(ask, 'const req = ++playAskSeq;', 'const rep = FS.report ?? null, world = reportWorld();',

@@ -13,6 +13,8 @@
 //   L4 the battle's frame is measured afresh (not the quarter-second-old answer)
 //   L5 the page: the report is left, and the page drawn without it, before the flight and the staging — in the same
 //      stretch as the request's validity (no second wait); after the scene the camera goes back, or settles inside
+//   L6 (fix-wyl16-stack, owner Q-W16L-1 (a)) the HUD steps back while the playback plays: goal card, chips and notices
+//      fade, a phone's sheet folds to its handle (667 × 375: the More sheet hid the whole stage); all back afterwards
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -24,6 +26,7 @@ import { battleFrame, BATTLE_ZOOM } from '../../permutation-server/web/frontier/
 import { createClock } from '../../permutation-server/web/frontier/fx/clock.mjs';
 import { createBus } from '../../permutation-server/web/frontier/fx/bus.mjs';
 import { createEngine } from '../../permutation-server/web/frontier/fx/engine.mjs';
+import { createPlaybackQuiet } from '../../permutation-server/web/frontier/hud/playquiet.mjs';
 
 const read = f => readFileSync(new URL(`../../permutation-server/web/${f}`, import.meta.url), 'utf8');
 const desk = { width: 1440, height: 900 };
@@ -130,9 +133,12 @@ test('L4 the battle\'s frame is measured afresh', () => {
 
 test('L5 the page: the report is left before the scene is framed, in one stretch; the camera ends inside the limit', () => {
   const app = read('frontier/app.mjs');
-  const pb = app.slice(app.indexOf('export async function playBattle('), app.indexOf('/** A clash that resolved in a province the page has loaded plays once'));
+  // (fix-wyl16-stack: playBattle alone — #576's layAftermath, with its own wait, now follows it)
+  const pbAt = app.indexOf('export async function playBattle('), pbEnds = ['async function layAftermath(', '/** A clash that resolved in a province the page has loaded plays once'].map(m => app.indexOf(m, pbAt)).filter(i => i > pbAt);
+  const pb = app.slice(pbAt, Math.min(...pbEnds));
   const order = (...parts) => { let at = -1; for (const part of parts) { const i = pb.indexOf(part, at + 1); assert.ok(i > at, `in order: ${part}`); at = i; } };
-  order('const r = await source.clash(p, q, bell).catch(() => null);',
+  // (fix-wyl16-stack: #577 reads the clash and the record's kernel together)
+  order('await Promise.all([source.clash(p, q, bell).catch(() => null), recordKernel()]);',
     'if (momentWorld() !== world || heraldRef !== source || (still && !still()) || (asked && !asked())) return null;',
     'if (!scene) return false;',
     'if (focus && asked && FS.report) { leaveReport(); flush(); }',
@@ -153,4 +159,39 @@ test('L5 the page: the report is left before the scene is framed, in one stretch
   const fly = fm.slice(fm.indexOf('  flyTo(target, ms = null,'), fm.indexOf('  flyToPlace(d) {'));
   assert.doesNotMatch(fly, /clamp: true|clampCentre|limitView/);
   assert.ok(fm.includes("this.cam.set(this.cam.view, { clamp: true, ms, tag: 'settle' });"));
+});
+
+test('L6 Q-W16L-1 (a): the HUD steps back while a flown-to playback plays, and comes back with the camera', () => {
+  const app = read('frontier/app.mjs'), css = read('frontier/frontier.css');
+  // the helper itself (hud/playquiet.mjs), against a stand-in page: a phone sheet at "half", the player's own press meanwhile
+  const make = (isPhone, state) => {
+    const sheet = { s: state, sets: [], state() { return this.s; }, set(v) { this.s = v; this.sets.push(v); } };
+    const root = { dataset: {} };
+    return { quiet: createPlaybackQuiet({ root: () => root, phone: () => isPhone, sheet: () => sheet }), sheet, root };
+  };
+  { const { quiet, sheet, root } = make(true, 'half');
+    quiet(true); assert.equal(root.dataset.playback, 'on'); assert.equal(sheet.state(), 'peek', 'folded');
+    quiet(true); assert.deepEqual(sheet.sets, ['peek'], 'a second scene does not forget the height before');
+    quiet(false); assert.equal(root.dataset.playback, undefined); assert.equal(sheet.state(), 'half', 'back to its height');
+    quiet(false); assert.deepEqual(sheet.sets, ['peek', 'half'], 'nothing twice'); }
+  { const { quiet, sheet } = make(true, 'full');
+    quiet(true); sheet.set('half');   // the player pressed the handle meanwhile: theirs
+    quiet(false); assert.equal(sheet.state(), 'half'); }
+  { const { quiet, sheet, root } = make(true, 'peek');
+    quiet(true); quiet(false); assert.deepEqual(sheet.sets, [], 'a sheet at rest is not moved'); assert.equal(root.dataset.playback, undefined); }
+  { const { quiet, sheet, root } = make(false, 'peek');
+    quiet(true); assert.equal(root.dataset.playback, 'on'); assert.deepEqual(sheet.sets, [], 'desktop: no sheet to fold'); quiet(false); }
+  // the page: stepped back before the flight and the staging (the stage is measured without them), back in `back`,
+  // and when the world changes under the scene
+  const pb = app.slice(app.indexOf('export async function playBattle('), app.indexOf('/** A clash that resolved in a province the page has loaded plays once'));
+  const order = (...parts) => { let i = -1; for (const part of parts) { const j = pb.indexOf(part, i + 1); assert.ok(j > i, `in order: ${part}`); i = j; } };
+  order('if (focus && asked && FS.report) { leaveReport(); flush(); }', 'if (focus && mapRef) playbackQuiet(true);',
+    'mapRef.flyTo({ p, q, tile: scene.tiles[0].idx, zoom: 2.1 }, 500);', 'battleBack = null; battleSkipOff?.(); battleSkipOff = null; playbackQuiet(false);',
+    "fxEmit('battle', { play, focus,");
+  assert.ok(app.includes("camKeep.drop('battle'); battleKeepWorld = undefined; playbackQuiet(false); }"));
+  assert.ok(app.includes("const playbackQuiet = createPlaybackQuiet({ root: () => globalThis.document?.documentElement ?? null, phone: () => phone(), sheet: () => sheetRef });"));
+  // what fades (the goal card, the Travelers / Relations chips, the notices) and the fold to the handle
+  for (const id of ['#demo-goal', '#demo-travelers', '#demo-rel-btn', '#feed']) assert.ok(css.includes(id), id);
+  assert.match(css, /html\[data-playback\] :is\([^)]*\) \{ opacity: \.12 !important; pointer-events: none !important; \}/);
+  assert.match(css, /@media \(max-width: 759px\) \{\n  html\[data-playback\] \.panel\[data-sheet="peek"\] \{ max-height: var\(--target\) !important;/);
 });

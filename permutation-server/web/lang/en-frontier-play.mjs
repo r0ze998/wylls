@@ -604,7 +604,7 @@ export default {
   '与えた損害は、そのマスで相手側が失った兵の合計です（誰が誰を討ったかは記録にありません）。': '“Dealt” is the total the other sides lost on that tile (the record does not say who struck whom).',
   '戦いの演出': 'Clash scenes',
   'スキップ': 'Skip', '戦いの再生をとばして結果を見る': 'Skip the replay and see the result',
-  '動きの演出': 'Motion effects', '画面の揺れ': 'Screen shake', '標準': 'Standard', '控えめ': 'Reduced', '音': 'Sound', '音楽': 'Music', 'オン': 'On',
+  '動きの演出': 'Motion effects', '画面の揺れ': 'Screen shake', '戦いの跡 · 見本': 'Battle aftermath · sample', '標準': 'Standard', '控えめ': 'Reduced', '音': 'Sound', '音楽': 'Music', 'ターンの合図音': 'Turn chime', 'オン': 'On',
   'ふつう': 'Normal',
   '早送り': 'Fast',
   '自動では見せない': 'Only on request',

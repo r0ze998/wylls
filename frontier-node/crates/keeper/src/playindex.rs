@@ -84,6 +84,10 @@ pub struct RevealRec {
     pub created_day: bool,
 }
 
+/// keeper-stall2: feed statuses kept between two drains at most (a restart
+/// replays 8 pages of 1,000 records per tick).
+pub const FEED_STATUSES_MAX: usize = 50_000;
+
 #[derive(Default)]
 pub struct PlayIndex {
     pub cursor: Cursor,
@@ -119,6 +123,12 @@ pub struct PlayIndex {
     /// units consumed, "exceeded CUs meter" logged)`, for the engine's
     /// CU-meter test (W6T-2); the keeper drains it every tick.
     pub failed_meta: Vec<(fclient::ports::Signature, u64, bool)>,
+    /// keeper-stall2: the finalized outcome of every program transaction
+    /// the feed handed over (`(signature, status)`), for the engine to end
+    /// its own in-flight versions without a status read
+    /// ([`crate::engine::Engine::note_feed_statuses`]); the keeper drains it
+    /// after every feed read. Bounded ([`FEED_STATUSES_MAX`]).
+    pub feed_statuses: Vec<(fclient::ports::Signature, fclient::ports::Status)>,
     /// MC records `(slot, record)` not yet taken by the conquest duty.
     pub cq_logs: Vec<(u64, fclient::conquest::CqLog)>,
     /// MC records dropped because the queue was full (a long catch-up).
@@ -176,6 +186,16 @@ impl PlayIndex {
         for tx in page {
             if tx.seq <= self.cursor.0 {
                 continue;
+            }
+            if self.feed_statuses.len() < FEED_STATUSES_MAX {
+                self.feed_statuses.push((
+                    tx.signature,
+                    fclient::ports::Status {
+                        slot: tx.slot,
+                        err: tx.err.clone(),
+                        code: tx.code,
+                    },
+                ));
             }
             if let Some(e) = &tx.err {
                 if e.contains("ProgramFailedToComplete") && self.failed_meta.len() < 10_000 {

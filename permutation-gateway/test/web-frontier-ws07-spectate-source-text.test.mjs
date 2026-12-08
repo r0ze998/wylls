@@ -24,7 +24,7 @@ const pb = fnOf(app, 'export async function playBattle(');
 const follow = fnOf(app, 'function followBattles() {');
 
 test('S1 one origin per request; called off is not "no scene"', () => {
-  order(pb, 'const world = momentWorld(), source = heraldRef;', 'const r = await source.clash(p, q, bell).catch(() => null);',
+  order(pb, 'const world = momentWorld(), source = heraldRef;', 'const [r, kernel] = await Promise.all([source.clash(p, q, bell).catch(() => null), recordKernel()]);',
     'if (momentWorld() !== world || heraldRef !== source || (still && !still()) || (asked && !asked())) return null;', 'if (!r?.ok || !r.inputs) return false;',
     'if (!scene) return false;', 'if (focus && mapRef) {', 'FS.battles = [');
   const code = pb.split('\n').filter(l => !l.trim().startsWith('//')).join('\n');
