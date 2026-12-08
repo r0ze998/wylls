@@ -1,0 +1,188 @@
+// tile-art (2026-12-08, owner inbox 1608 / 1814 "more tile variety"): the LOOKS of the ground. VISUAL ONLY.
+//
+// The rules know six kinds of land (grassland, plains, forest, hills, mountain, water) and nothing here changes
+// which kind a tile is, what it costs, yields or lets pass. This module only chooses which PICTURE of its kind a
+// tile wears, from the tile's world coordinates alone (no state, no clock, no Math.random: the same world looks the
+// same on every screen and after every reload):
+//
+//   variant   six pictures of a kind instead of three: half the temperate tiles wear one of the new grounds
+//             (art/looks/<kind>_<4..6>: a flower meadow, stony turf, a pond; tall straw, dry ground, poppies; a broad
+//             down, a ridge, knolls; lily pads, a swell, a shoal), the other half the first art's own three.
+//   biome     a climate, read from three slow noises over the map: temperate (the first art), sand, snow, ash, mist, swamp.
+//             In a biome every kind keeps its own sign (grassland: tufts and bushes; plains: open and flat — dunes,
+//             a snowfield, basalt plates, old slabs, a mire; hills: mounds with their stone; water: water) in the biome's
+//             colours: baked grounds from the tile pipeline (art/looks/<biome>_<kind>_<1..3>,
+//             docs/frontier/art/tiles2), and for everything else that stands on such a tile — the trees and the
+//             mountains map/relief.mjs draws, river tiles, a site's clearing — the first art recoloured here, once
+//             per sprite, into the biome's palette (`tint`).
+//
+// A lazy chunk: nothing the page loads first imports this file (the walletless demo's first-load budget). The page
+// hands the map's painter one object (`createTileLook()` → map/sprites.mjs `setTileLook`); until then, and with
+// `?tileart=off`, the map is drawn as before. Imports nothing: it shares no module with the page, so the bundler has
+// nothing to split out of the first-load script.
+
+/** The shared per-tile hash (inbox 2026-12-08-1850-tile-art-shared-seed): 32 bits from a tile's world coordinates and a salt. */
+export function tileHash(q, r, salt = 0) {
+  let h = Math.imul(q | 0, 0x9E3779B1) ^ Math.imul(r | 0, 0x85EBCA77) ^ Math.imul(salt | 0, 0xC2B2AE3D);
+  h ^= h >>> 15; h = Math.imul(h, 0x2C1B3C6D); h ^= h >>> 12; h = Math.imul(h, 0x297A2D39); h ^= h >>> 15;
+  return h >>> 0;
+}
+/** The salts this module uses (tile-props keeps to 100 and above). */
+export const SALT = Object.freeze({ variant: 1, heat: 2, strange: 3, heat2: 4, strange2: 5, wet: 6, wet2: 7 });
+
+export const BIOMES = Object.freeze(['sand', 'snow', 'ash', 'mist', 'swamp']);
+/** The kinds of ground the pipeline baked in every look (a wood stands on grassland's ground, a mountain on the hills': map/sprites.mjs RELIEF_GROUND). */
+export const LOOK_GROUNDS = Object.freeze(['grassland', 'plains', 'hills', 'water']);
+/** How many pictures of a kind a temperate tile chooses from, and a biome tile. */
+export const VARIANTS = 6, BIOME_VARIANTS = 3;
+/**
+ * The climate: a region is about CLIMATE_SPAN tiles across (a province is 9), with half that as a second, weaker
+ * octave so its edge wanders. Three slow noises: where the first (heat) runs high the land is sand, low snow; else
+ * where the second runs high ash, low mist; else where the third (wet) runs high swamp; else temperate. The
+ * thresholds leave about a third of the world temperate (measured over 160,000 tiles by the module's test): regions
+ * differ at a glance at the map's ordinary zoom (owner 2026-12-08 18:30).
+ */
+export const CLIMATE_SPAN = 9;
+export const CLIMATE = Object.freeze({ sand: 0.66, snow: 0.34, ash: 0.645, mist: 0.355, swamp: 0.6 });
+
+const smooth = t => t * t * (3 - 2 * t);
+// (value noise on a square lattice over the hex plane: x = q + r / 2, y = r · √3 / 2)
+function lattice(x, y, salt) {
+  const ix = Math.floor(x), iy = Math.floor(y), fx = smooth(x - ix), fy = smooth(y - iy);
+  const v = (i, j) => tileHash(i, j, salt) / 4294967296;
+  const a = v(ix, iy), b = v(ix + 1, iy), c = v(ix, iy + 1), d = v(ix + 1, iy + 1);
+  return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+}
+function field(q, r, s1, s2) {
+  const x = (q + r / 2) / CLIMATE_SPAN, y = (r * 0.8660254037844386) / CLIMATE_SPAN;
+  return (lattice(x, y, s1) * 2 + lattice(x * 2.03 + 17.3, y * 2.03 - 9.1, s2)) / 3;
+}
+/** The biome of world tile (q, r): 'temperate' | 'sand' | 'snow' | 'ash' | 'mist' | 'swamp'. A pure function of (q, r). */
+export function biomeAt(q, r) {
+  const heat = field(q, r, SALT.heat, SALT.heat2);
+  if (heat > CLIMATE.sand) return 'sand';
+  if (heat < CLIMATE.snow) return 'snow';
+  const strange = field(q, r, SALT.strange, SALT.strange2);
+  if (strange > CLIMATE.ash) return 'ash';
+  if (strange < CLIMATE.mist) return 'mist';
+  return field(q, r, SALT.wet, SALT.wet2) > CLIMATE.swamp ? 'swamp' : 'temperate';
+}
+/** The picture a temperate tile chooses among its kind's six: 0 = the first art's own (its 1..3 by the old picker), else 4..6. */
+export function variantAt(q, r) {
+  const h = tileHash(q, r, SALT.variant);
+  return h & 1 ? 4 + ((h >>> 8) % 3) : 0;
+}
+/** The picture a biome tile chooses among its kind's three (1..3). */
+export const biomeVariantAt = (q, r) => 1 + ((tileHash(q, r, SALT.variant) >>> 8) % BIOME_VARIANTS);
+
+// ------------------------------------------------------------------ the biomes' palettes (dark, middle, light)
+const hex = s => [parseInt(s.slice(1, 3), 16), parseInt(s.slice(3, 5), 16), parseInt(s.slice(5, 7), 16)];
+const ramp3 = (a, b, c) => [hex(a), hex(b), hex(c)];
+/**
+ * What the first art's colours turn into on a biome's land: its green ground and turf (`ground`), the leaves of its
+ * trees (`leaf`), its grey stone (`rock`), its snow caps (`cap`: on ash the fire in the crater, on mist a cold light)
+ * and its water. The baked looks (docs/frontier/art/tiles2/_src/tiles2.py P) are painted from the same colours.
+ */
+export const PALETTE = Object.freeze({
+  sand: { ground: ramp3('#b8935a', '#dcc088', '#eed9a6'), leaf: ramp3('#56682e', '#879247', '#bdb468'), rock: ramp3('#7a4a30', '#b9794e', '#e0a878'), cap: hex('#f0dcae'), water: ramp3('#1f7f88', '#2aa3a6', '#7fdcd0') },
+  snow: { ground: ramp3('#b9c8d6', '#e2eaf0', '#f8fbfc'), leaf: ramp3('#2c4a44', '#7c9a90', '#eef4f4'), rock: ramp3('#5e6570', '#8f98a4', '#dfe6ec'), cap: hex('#ffffff'), water: ramp3('#4a8fb8', '#72b3d2', '#c0e4f0') },
+  ash: { ground: ramp3('#2e2b2a', '#4a4541', '#6a625a'), leaf: ramp3('#3a1f18', '#8e3c22', '#e2762e'), rock: ramp3('#1c1918', '#3f3835', '#6e625a'), cap: hex('#ff8a2a'), water: ramp3('#16303a', '#24485a', '#4f8a94') },
+  mist: { ground: ramp3('#3a3d70', '#565a98', '#7c7ec0'), leaf: ramp3('#254a74', '#3f9aa0', '#8ff0dc'), rock: ramp3('#2e254e', '#5a4a8a', '#9080c8'), cap: hex('#8ff4ee'), water: ramp3('#22245a', '#343a84', '#6a8ad0') },
+  swamp: { ground: ramp3('#3f5028', '#60703a', '#8a964e'), leaf: ramp3('#263f24', '#4a6e34', '#93a64a'), rock: ramp3('#3c4434', '#5e6850', '#8a9478'), cap: hex('#dfe6d0'), water: ramp3('#27402c', '#33503a', '#6c8c5c') },
+});
+const clamp01 = t => (t < 0 ? 0 : t > 1 ? 1 : t);
+function ramp(stops, t, out) {
+  const k = clamp01(t) * 2, i = k < 1 ? 0 : 1, f = k - i, a = stops[i], b = stops[i + 1];
+  out[0] = a[0] + (b[0] - a[0]) * f; out[1] = a[1] + (b[1] - a[1]) * f; out[2] = a[2] + (b[2] - a[2]) * f;
+  return out;
+}
+/**
+ * One pixel of the first art in a biome's palette: `[r, g, b]` (0..255) → written into `out`. `kind`: 'ground' (a
+ * tile: its green turns into the biome's ground, its water into the biome's water, its earth stays earth), 'tree'
+ * (the leaves turn, the bark stays), 'mountain' (stone, cap and the turf at its foot turn). Pure; exported for tests.
+ */
+export function tintPixel(r, g, b, biome, kind, out = [0, 0, 0]) {
+  const P = PALETTE[biome];
+  out[0] = r; out[1] = g; out[2] = b;
+  if (!P) return out;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), sat = mx - mn, lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  if (sat < 24) {
+    // grey: snow where it is light (a mountain's cap), stone otherwise
+    if (kind === 'mountain' && lum > 196) { const k = lum / 255; out[0] = P.cap[0] * k; out[1] = P.cap[1] * k; out[2] = P.cap[2] * k; return out; }
+    if (kind === 'tree') return out;
+    ramp(P.rock, (lum - 40) / 170, out);
+    const keep = kind === 'mountain' ? 0.15 : 0.45;
+    out[0] += (r - out[0]) * keep; out[1] += (g - out[1]) * keep; out[2] += (b - out[2]) * keep;
+    return out;
+  }
+  // bark, trodden earth, a tile's skirt (red over green by a clear step): left as they are
+  if (r > g + 12 && g >= b) { if (kind !== 'mountain') return out; ramp(P.rock, (lum - 40) / 170, out); return out; }
+  if (g >= b + 6) return ramp(kind === 'tree' ? P.leaf : P.ground, (lum - 44) / 124, out);
+  if (b > g + 6 || (b > r + 18 && g > r + 10)) return kind === 'ground' ? ramp(P.water, (lum - 50) / 120, out) : out;
+  return out;
+}
+
+const tinted = new WeakMap();
+/**
+ * A sprite (an image or a canvas) recoloured into a biome's palette: a canvas of the same pixels, made once per
+ * sprite, biome and kind. Where no canvas can be made or read (a test without one), the sprite itself.
+ */
+export function tint(img, biome, kind = 'ground') {
+  if (!img || typeof img !== 'object' || !PALETTE[biome]) return img;
+  const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+  if (!w || !h) return img;
+  let per = tinted.get(img);
+  if (!per) tinted.set(img, per = new Map());
+  const key = `${biome}/${kind}`;
+  if (per.has(key)) return per.get(key);
+  let out = img;
+  try {
+    const canvas = () => (typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : typeof document !== 'undefined' ? Object.assign(document.createElement('canvas'), { width: w, height: h }) : null);
+    // (read on one canvas, kept on another: a canvas that was read from is slow to draw from afterwards, and a wood
+    //  draws its trees from these on every frame — measured: 20 ms a frame over a whole world in view)
+    const c = canvas()?.getContext?.('2d', { willReadFrequently: true });
+    if (c) {
+      c.drawImage(img, 0, 0, w, h);
+      const im = c.getImageData(0, 0, w, h), d = im.data, px = [0, 0, 0];
+      for (let i = 0; i < d.length; i += 4) {
+        if (!d[i + 3]) continue;
+        tintPixel(d[i], d[i + 1], d[i + 2], biome, kind, px);
+        d[i] = px[0]; d[i + 1] = px[1]; d[i + 2] = px[2];
+      }
+      const cv = canvas(), g = cv?.getContext?.('2d');
+      if (g) { g.putImageData(im, 0, 0); out = cv; }
+    }
+  } catch { out = img; }
+  per.set(key, out);
+  return out;
+}
+
+/**
+ * The object the map's painter asks (map/sprites.mjs setTileLook):
+ *   of(q, r)                          → `{ b, v, own }`: the tile's biome ('' = temperate), its picture, and whether its
+ *                                       plain ground is one of the new sprites (then what lies low on it is in that sprite)
+ *   ground(art, size, lk, name, img)  → the sprite to draw for the tile's ground: `name` its kind of ground when the
+ *                                       tile is plain land (no river, no site), else null; `img` the first art's sprite
+ *   tint(img, biome, kind)            → the recoloured sprite (trees, mountains, props of a river or a site)
+ */
+export function createTileLook() {
+  const NONE = Object.freeze({ b: '', v: 0, own: false });
+  return {
+    of(q, r) {
+      const biome = biomeAt(q, r);
+      if (biome !== 'temperate') return { b: biome, v: biomeVariantAt(q, r), own: true };
+      const v = variantAt(q, r);
+      return v ? { b: '', v, own: true } : NONE;
+    },
+    ground(art, size, lk, name, img) {
+      if (!lk.own) return img;
+      if (name && LOOK_GROUNDS.includes(name)) {
+        const own = art.image('looks', size, lk.b ? `${lk.b}_${name}_${lk.v}` : `${name}_${lk.v}`);
+        if (own) return own;
+      }
+      // (a river tile, a site's clearing, or the look's own sprite still on its way: the first art in the biome's colours)
+      return lk.b && img ? tint(img, lk.b, 'ground') : img;
+    },
+    tint,
+  };
+}

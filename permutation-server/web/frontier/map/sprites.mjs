@@ -365,6 +365,15 @@ export const CODE_RELIEF = Object.freeze({ mountain: true, forest: true });
 export const RELIEF_SCALE = Object.freeze({ mountain: 1.06, tree: 1 });
 const RELIEF_GROUND = Object.freeze({ mountain: 'hills', forest: 'grassland' });
 const RELIEF_OFF = /[?&]relief=0(?:&|$)/.test(globalThis.location?.search ?? '');
+/**
+ * tile-art: the looks of the ground (map/tilelook.mjs: six pictures of a kind of land instead of three, and the biomes'
+ * grounds), VISUAL ONLY. The look is a lazy chunk's object, handed over by the page once it has loaded (the walletless
+ * demo: demo/src/tilelook-start.mjs); null until then, and for good on a page that never asks: the first art, as ever.
+ */
+let LOOK = null;
+const ARTS = new Set();
+export function setTileLook(look) { LOOK = look ?? null; for (const a of ARTS) a.relook(); }
+export const tileLook = () => LOOK;
 /** Terrain whose props lie low (tufts, flowers, stones, what floats): at the tile view they are part of the still ground. */
 const LOW_PROPS = new Set(['grassland', 'plains', 'hills', 'water']);
 /** Terrain whose props stand tall enough to cover a host on the tile behind. */
@@ -475,6 +484,7 @@ export class SpriteArt {
     this.onLoad = onLoad;
     this.onTick = onTick;
     onMiniLoad(onLoad);
+    ARTS.add(this);
     this.base = base;
     this.images = new Map();
     this.outlines = new Map();
@@ -487,6 +497,14 @@ export class SpriteArt {
     this.farPixels = 0;
     this.groundCache = new Map();   // "P,Q@set|state" → {cv, x, y, w, h, px}
     this.groundPixels = 0;
+  }
+
+  /** tile-art: the look of the ground changed (setTileLook): every kept picture of the ground is of the old look. */
+  relook() {
+    this.groundCache.clear(); this.groundPixels = 0;
+    this.farCache.clear(); this.farLast.clear(); this.farPixels = 0;
+    this.modelSig = null;
+    this.onLoad();
   }
 
   /**
@@ -1171,13 +1189,25 @@ export class SpriteArt {
     // (some 600 sprites a frame, most of a moving frame's props). Not where a tile carries something of its own
     const lowProp = (t) => !far && !t.cloud && t.lv >= L2 && LOW_PROPS.has(t.name) && !t.river && !siteGround(t) && !t.relic && !t.waystone
       && !(!CENTRE_LAND && t.ring === 1 && (t.centre || nearCentre(t)));
+    // tile-art: a tile's look (`{ b: biome or '', v, own }`, kept on the tile), or null without one; a tile of plain
+    // ground (no river through it, no site's clearing on it) is the one a look has its own sprites for
+    const lookOf = (t) => (LOOK && !t.cloud ? (t.lk ??= LOOK.of(t.q, t.r)) : null);
+    const plainGround = (t) => !t.river && !siteGround(t);
     // the still ground of one tile: its sprite, shores and beaches, roads
+    // the ground sprite of one tile: the first art's, or — tile-art — its look's, when the page has one (another picture
+    // of the same kind of land). ONE choice for the ground, its colour (colourAt) and whatever else reads a tile's ground
+    const groundImage = (t) => {
+      const gname = coded(t) ? RELIEF_GROUND[t.name] : t.name, lk = lookOf(t);
+      const first = t.river ? this.image('rivers', s.key, `${t.name}_${String(t.river).padStart(2, '0')}`)
+        : this.image(siteGround(t) ? 'sites' : 'terrain', s.key, `${gname}_${t.v}`);
+      return lk && first ? LOOK.ground(this, s.key, lk, plainGround(t) ? gname : null, first) : first;
+    };
     const groundOf = (t) => {
-      const img = t.river ? this.image('rivers', s.key, `${t.name}_${String(t.river).padStart(2, '0')}`)
-        : this.image(siteGround(t) ? 'sites' : 'terrain', s.key, `${coded(t) ? RELIEF_GROUND[t.name] : t.name}_${t.v}`);
+      const img = groundImage(t), lk = lookOf(t);
       if (!img) { polygon(g, hexPoints(t.x, t.y, 0), FLAT[t.name][0], null); return; }
       draw(img, t);
-      if (lowProp(t)) { const low = this.image('props', s.key, `${t.name}_${t.v}`); if (low) draw(low, t); }
+      // (a look's own ground has what lies low on it painted in; on a biome's land the first art's is recoloured)
+      if (lowProp(t) && !lk?.own) { const low = this.image('props', s.key, `${t.name}_${t.v}`); if (low) draw(low, t); }
       // (a wood's floor lies on the ground: the shade under the crowns, each tree's own shadow)
       if (t.name === 'forest' && coded(t)) paintWoodFloor(g, t.x, t.y, RADIUS, woodAt(t), { ring: siteGround(t) });
       EDGE_DIRS.forEach(([dq, dr], e) => {
@@ -1206,7 +1236,11 @@ export class SpriteArt {
     const colourAt = (q, r) => {
       const t = byHex.get(keyOf(q, r)), name = t?.name ?? terrainAt(q, r);
       if (!name || name === 'cloud' || !FLAT[name]) return null;
-      const img = t?.river ? null : this.image(t && siteGround(t) ? 'sites' : 'terrain', s.key, `${t ? (coded(t) ? RELIEF_GROUND[name] : name) : CODE_RELIEF[name] && !RELIEF_OFF ? RELIEF_GROUND[name] : name}_${t?.v ?? artVariant(q, r)}`);
+      if (t) { const img = t.river ? null : groundImage(t); return img ? spriteColour(img) : null; }
+      // (a hex outside the picture's tiles: the same choice from its coordinates)
+      const gname = CODE_RELIEF[name] && !RELIEF_OFF ? RELIEF_GROUND[name] : name;
+      const first = this.image('terrain', s.key, `${gname}_${artVariant(q, r)}`);
+      const img = first && LOOK ? LOOK.ground(this, s.key, LOOK.of(q, r), gname, first) : first;
       return img ? spriteColour(img) : null;
     };
     const paintsAt = (q, r) => { const t = byHex.get(keyOf(q, r)); return !!t && !t.cloud && painted(t); };
@@ -1459,8 +1493,11 @@ export class SpriteArt {
       if (t.waystone) { const img = this.image('specials', s.key, `waystone_${ART_FACTIONS[t.waystone.faction] ?? 'ember'}`); if (img) stand(img, t); return; }
       // (a win path's big art — a great work, the marker, a library, the council — stands instead of the props, as a relic)
       if (t.path && PATH_ART[t.path[0]].big) { for (const id of t.path) { const img = this.image('paths', s.key, id); if (img) stand(img, t); } return; }
-      const pr = t.river ? this.image('rivers_props', s.key, `${t.name}_${String(t.river).padStart(2, '0')}`)
-        : coded(t) || lowProp(t) ? null : this.image(siteGround(t) ? 'sites_props' : 'props', s.key, `${t.name}_${t.v}`);
+      // (tile-art: a look's own ground carries what lies low on it; what stands on a biome's land wears the biome's colours)
+      const lk = lookOf(t);
+      const pr0 = t.river ? this.image('rivers_props', s.key, `${t.name}_${String(t.river).padStart(2, '0')}`)
+        : coded(t) || lowProp(t) || (lk?.own && plainGround(t) && LOW_PROPS.has(t.name)) ? null : this.image(siteGround(t) ? 'sites_props' : 'props', s.key, `${t.name}_${t.v}`);
+      const pr = pr0 && lk?.b ? LOOK.tint(pr0, lk.b, t.river || siteGround(t) ? 'ground' : t.name === 'forest' ? 'tree' : t.name === 'mountain' ? 'mountain' : 'ground') : pr0;
       if (coded(t)) reliefOf(t);
       // (what floats on water lies in the plane)
       if (pr) {
@@ -1501,11 +1538,14 @@ export class SpriteArt {
     // the relief drawn by code (map/relief.mjs): a mountain stands on its tile, a wood is its trees, each upright on
     // its own spot and as large as its row; kept as bitmaps for the size on screen, so each is one copy
     const reliefOf = (t) => {
-      const px = Math.max(zoom, artZoom) * dpr, muted = t.lv === L2 && !far;
+      const px = Math.max(zoom, artZoom) * dpr, muted = t.lv === L2 && !far, biome = lookOf(t)?.b;
       const put = (kind, variant, x, y, u, fy) => {
         const sp = reliefSprite(kind, u * px, variant);
         if (!sp) return;
-        const pic = muted ? mutedSprite(sp.cv) : sp.cv;
+        // (tile-art: on a biome's land a mountain and a tree wear its colours: the same picture, recoloured once)
+        // (kept on the piece itself: a wood asks for every tree on every frame, and the look-up was a fifth of a frame)
+        const cv = biome ? ((sp.tints ??= {})[biome] ??= LOOK.tint(sp.cv, biome, kind === 'mountain' ? 'mountain' : 'tree')) : sp.cv;
+        const pic = muted ? mutedSprite(cv) : cv;
         raise(x, fy, () => { const was = g.imageSmoothingEnabled; g.imageSmoothingEnabled = true; g.drawImage(pic, x - sp.ox * u, y - sp.oy * u, sp.w * u, sp.h * u); g.imageSmoothingEnabled = was; });
       };
       if (t.name === 'forest') { for (const tr of woodAt(t)) { const x = t.x + tr.x * RADIUS, y = t.y + tr.y * RADIUS; put(tr.kind, tr.variant, x, y, RADIUS * tr.s * RELIEF_SCALE.tree, y); } return; }
