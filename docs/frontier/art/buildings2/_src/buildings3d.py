@@ -42,7 +42,7 @@ BIG = (176, 208, 88, 124)         # the outskirts' cell
 SCALE = 1.35                      # a building's things about the hex's centre (as the path art's)
 # tier 1 is one building alone: drawn larger, so that it too fills half of its hex (the owner's bar); the full camp of
 # the lumber's tier 3 a little smaller, to stay inside its cell. The mills' tiers keep SCALE (the sail frames' scale).
-SCALES = {"farm_1": 1.6, "quarry_1": 1.45, "mine_1": 1.5, "mint_1": 1.6, "library_1": 1.55, "mint_2": 1.45, "library_2": 1.45, "lumber_3": 1.26}
+SCALES = {"farm_1": 1.6, "quarry_1": 1.45, "mine_1": 1.5, "mint_1": 1.6, "library_1": 1.55, "mint_2": 1.45, "library_2": 1.45, "lumber_3": 1.2}
 SAIL_FRAMES = 6                   # a quarter turn in 6 steps (four sails: the picture repeats every 90 degrees)
 
 # ------------------------------------------------------------------ palette
@@ -150,6 +150,10 @@ def door(K, M, w, d, col=DARK, dw=0.045, dh=0.075, off=0.0, role="paint"):
 def windows(K, M, d, xs, z, col=WARM, ww=0.03, wh=0.045):
     for a in xs:
         mbox(K, "glow", M @ Matrix.Translation((a, -d / 2 - 0.002, z)) @ Matrix.Diagonal((ww, 0.008, wh, 1)), col)
+    if xs:
+        # one light point for the row of windows (its middle), wide enough to cover it
+        p = M @ Vector((sum(xs) / len(xs), -d / 2 - 0.004, z))
+        K.mark("light", p.x, p.y, p.z, r=max(0.07, (max(xs) - min(xs)) / 2 + 0.05))
 
 def field(K, cx, cy, w, d, rot, n, cols, hgt=0.03, role="wheat", soil=SOIL):
     """A field of n strips (along its depth) on a bed of turned soil."""
@@ -329,9 +333,9 @@ def lumber(K, rng, tier, part="all", ang=0.0):
     m = K.mx
     yard(K, 0.32 + 0.09 * tier, hx("#a4875c"))
     # the wood behind the camp (felled back as the camp grows: stumps take the near trees' place)
-    back = [(-0.5, 0.3, 1.5), (-0.3, 0.44, 1.7), (-0.06, 0.5, 1.45), (0.2, 0.48, 1.7), (0.44, 0.34, 1.5), (0.56, 0.12, 1.3), (-0.58, 0.08, 1.3)]
+    back = [(-0.5, 0.3, 1.5), (-0.3, 0.44, 1.7), (-0.06, 0.5, 1.45), (0.2, 0.48, 1.7), (0.44, 0.34, 1.5), (0.5, 0.14, 1.3), (-0.52, 0.12, 1.3)]
     for (x, y, s) in back[: 3 + 2 * (tier - 1)]:
-        tree(K, x * m, y, s * (0.8 + 0.08 * tier), rng)
+        tree(K, x * m, y, s * (0.8 + 0.08 * tier) * (1.2 if tier == 3 else 1.0), rng)      # (tier 3 is drawn at a smaller scale: its wood stays the tallest)
     for (x, y) in [(-0.3, -0.3), (0.36, -0.28), (-0.44, -0.1), (0.48, -0.06), (0.1, -0.4)][: 2 + tier]:
         stump(K, x * m, y)
     if tier == 1:
@@ -590,6 +594,37 @@ def library(K, rng, tier, part="all", ang=0.0):
         lantern(K, bx + 0.34 * m, by - 0.36, col=CYAN)
     pole(K, bx + (w / 2 - 0.02) * m if tier == 1 else bx + 0.02 * m, by + d / 2 + 0.04, h + rh + 0.14)
 
+def workshop(K, rng, tier=1, part="all", ang=0.0):
+    """The workshop (S1's build item 8; NOT a tile building in the rules today: an extra, for the outskirts or later):
+    a smithy of dark stone under a rust-red roof, a great chimney with a glowing forge mouth, an anvil, a grindstone,
+    a rack of spears and shields."""
+    m = K.mx
+    yard(K, 0.46, hx("#8f8272"))
+    M = gable(K, -0.04 * m, 0.12, Z0, 0.36, 0.24, 0.17, 0.13, hx("#8d8478"), hx("#a8482c"), rot=0.05 * m, trim=hx("#6e2c1a"))
+    door(K, M, 0.36, 0.24, col=WARM2, dw=0.1, dh=0.1, off=0.06 * m, role="lamp")
+    p = M @ Vector((0.06 * m, -0.13, 0.05)); K.mark("light", p.x, p.y, p.z, r=0.16)
+    windows(K, M, 0.24, [-0.1 * m], 0.1)
+    chimney(K, -0.16 * m, 0.2, Z0 + 0.17, 0.3, col=hx("#6a4a3c"), r=0.04)
+    # the anvil on its block, the grindstone, a water trough
+    cube(K, "wood", 0.2 * m, -0.2, Z0, 0.07, 0.06, 0.05, WOOD_D)
+    cube(K, "metal", 0.2 * m, -0.2, Z0 + 0.05, 0.1, 0.04, 0.03, IRON)
+    disc(K, "masonry", -0.3 * m, -0.18, Z0 + 0.07, 0.06, STONE_L, t=0.016)
+    cube(K, "wood", -0.3 * m, -0.16, Z0, 0.1, 0.03, 0.05, WOOD)
+    cube(K, "wood", 0.02 * m, -0.34, Z0, 0.14, 0.06, 0.04, WOOD_D)
+    cube(K, "paint", 0.02 * m, -0.34, Z0 + 0.04, 0.12, 0.04, 0.003, hx("#2b6f80"))
+    # the rack: spears and round shields
+    rx, ry = 0.42 * m, 0.02
+    for a in (-0.08, 0.08):
+        cyl(K, "wood", rx + a, ry, Z0, 0.008, 0.2, WOOD_D, seg=5)
+    cube(K, "wood", rx, ry, Z0 + 0.16, 0.2, 0.012, 0.012, WOOD_D)
+    for k in range(4):
+        limb(K, "wood", (rx - 0.07 + 0.045 * k, ry - 0.03, Z0), (rx - 0.07 + 0.045 * k, ry + 0.01, Z0 + 0.32), 0.004, 0.004, WOOD_L, seg=4)
+        pyr(K, "metal", rx - 0.07 + 0.045 * k, ry + 0.012, Z0 + 0.32, 0.012, 0.04, hx("#c9d2d8"), seg=4)
+    for k, c in enumerate((RED, BLUE, GOLD)):
+        disc(K, "paint", rx - 0.06 + 0.06 * k, ry - 0.04, Z0 + 0.07, 0.035, c, t=0.006)
+    lantern(K, -0.42 * m, -0.02)
+    pole(K, 0.18 * m, 0.26, 0.4)
+
 def plot(K, rng, tier=1, part="all", ang=0.0):
     """A building under way: the plot staked and corded, a scaffold round a first course, timber and stone to hand."""
     m = K.mx
@@ -701,6 +736,8 @@ def jobs():
                     out[f"{kind}_{tier}_{var}_base"] = dict(fn=fn, kind=kind, item=item, tier=tier, variant=var, part="base")
     for var in ("a", "b"):
         out[f"plot_{var}"] = dict(fn=plot, kind="plot", item=None, tier=0, variant=var)
+    for var in ("a", "b"):
+        out[f"workshop_1_{var}"] = dict(fn=workshop, kind="workshop", item=8, tier=1, variant=var)
     # the sails alone, a quarter turn: the camera is orthographic, so one set serves a mill anywhere on its tile
     for size, tier in (("s", 2), ("l", 3)):
         for k in range(SAIL_FRAMES):
