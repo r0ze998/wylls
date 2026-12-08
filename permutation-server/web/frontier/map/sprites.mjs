@@ -58,7 +58,7 @@ import { paintBuildingTile, BUILDING_KINDS, buildingArtNow, paintVillageGrowth }
 /** (buildings on tiles, Q-BLD-13) Below this zoom the active village's annexes show again (its tile buildings are small there). */
 const PLOT_ANNEX_ZOOM = 0.75;
 import { OPEN_PASS } from './labelpass.mjs';
-import { RELIEF, paintMountainShadow, paintWoodFloor, reliefSprite, woodOf } from './relief.mjs';
+import { RELIEF, paintMountainShadow, paintWoodFloor, reliefSprite, settled, woodOf } from './relief.mjs';
 import { paintBlend, paintSwell, paintShores, forgetShores, spriteColour, waterLoops, clipOutside } from './groundblend.mjs';
 import { landUse, paintLandUse } from './landuse.mjs';
 import { SEA_DRAWN } from './cloudsea.mjs';
@@ -435,16 +435,21 @@ const tpCuts = new WeakMap();
 export function tpCut(pic, b, f, wantW) {
   if (!pic || typeof pic !== 'object' || !(wantW > 0)) return null;
   const sw = (b[2] - b[0]) * f, sh = (b[3] - b[1]) * f;
-  const w = TP_STEPS.find(v => v >= wantW * 0.97);
+  let w;
+  for (const v of TP_STEPS) if (v >= wantW * 0.97) { w = v; break; }
   if (!(sw > 0 && sh > 0) || w === undefined || w >= sw * 0.8) return null;
-  let m = tpCuts.get(pic);
-  if (!m) tpCuts.set(pic, (m = new Map()));
-  const k = `${b[0]},${b[1]},${b[2]},${b[3]}|${w}`;
-  if (m.has(k)) return m.get(k);
+  // (perf-tiles: kept per picture, per box (the roster's own array) and per width — no key string for each prop of a frame)
+  let byBox = tpCuts.get(pic);
+  if (!byBox) tpCuts.set(pic, (byBox = new Map()));
+  let m = byBox.get(b);
+  if (!m) byBox.set(b, (m = new Map()));
+  const have = m.get(w);
+  if (have !== undefined) return have;
   const h = Math.max(1, Math.round((w * sh) / sw)), cv = spare(w, h), c = cv?.getContext?.('2d');
   if (c) { c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; c.drawImage(pic, b[0] * f, b[1] * f, sw, sh, 0, 0, w, h); }
-  m.set(k, c ? cv : null);
-  return c ? cv : null;
+  const out = c ? settled(cv) : null;
+  m.set(w, out);
+  return out;
 }
 /**
  * A context that takes every call and shows nothing. The opening prepares its first picture into it (map/fmap.mjs):
@@ -556,6 +561,8 @@ export class SpriteArt {
     ARTS.add(this);
     this.base = base;
     this.images = new Map();
+    // (perf-tiles: the sprites that are here, by set, size and name — the draw asks for thousands a frame without a key string)
+    this.ready = new Map();
     this.outlines = new Map();
     this.thumbs = new Map();
     this.misses = 0;
@@ -731,9 +738,15 @@ export class SpriteArt {
    * counted: a picture painted with stand-ins is shown but not kept.
    */
   image(set, size, name) {
+    let bySize = this.ready.get(set);
+    if (!bySize) this.ready.set(set, (bySize = new Map()));
+    let byName = bySize.get(size);
+    if (!byName) bySize.set(size, (byName = new Map()));
+    const hit = byName.get(name);
+    if (hit) return hit;
     const key = `${set}/${size}/${name}`;
     const have = this.images.get(key);
-    if (have?.ok) return have.img;
+    if (have?.ok) { byName.set(name, have.img); return have.img; }
     this.misses++;
     if (!have && typeof Image !== 'undefined') {
       const img = new Image();
