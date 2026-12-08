@@ -153,6 +153,8 @@ async function run({ nation, P, lang, w, h, touch }) {
     for (const g of before) await show(x.p, g);
     await show(x.p, res);
     let c = await readCard(x.p);
+    // #587: the economy completion banner holds the result screen (bell wait ≤ 3 s + 2.6 s moment) — poll up to 10 s.
+    for (let i = 0; c.result?.state !== state && i < 40; i++) { await new Promise(r => setTimeout(r, 250)); c = await readCard(x.p); }
     check(c.result?.state === state && c.result?.h2 === (state === 'won' ? t.won : t.lost), `${tag} K the result screen ${JSON.stringify(c.result)}`);
     const endedBefore = c.ended;
     check(endedBefore?.state === state && endedBefore.text.length > 20 && !SEASON.test(endedBefore.text), `${tag} K the result line under the result screen ${JSON.stringify(endedBefore)}`);

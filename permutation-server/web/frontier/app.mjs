@@ -67,7 +67,7 @@ const seededNow = () => seededRings(worldNow());
 const rosterRingsNow = () => { const counts = worldNow().ringProvinces; return seededNow().filter(d => !Number.isInteger(counts?.[d]) || counts[d] > 0); };
 import { readOverviews, forgetOverviewRefusals, ringMissMarks } from './map/overviews.mjs';
 import * as hand from './hud/hand.mjs';
-import { plotsOn, plotOptions, plotPickLabel, plotTileWords, plotMissText, plotYieldChips } from './hud/plots.mjs';
+import { plotsOn, plotOptions, plotPickLabel, plotTileWords, plotTileTag, plotMissText, plotYieldChips } from './hud/plots.mjs';
 import { isPlotItem } from './fplots.mjs';
 import * as turnlist from './hud/turnlist.mjs';
 import * as waitPanel from './hud/waitpanel.mjs';
@@ -190,6 +190,10 @@ import { kernel as loadKernel } from './wasm.mjs';
 import { kernelRulesetFor } from './flocalplay-lane.mjs';
 import { createRouteCache } from './map/routecache.mjs';
 import { scope } from './fchainio.mjs';
+// (item 25-2) the bridge from the walletless demo: a guest's language and nation, carried in the address's fragment
+import { readArrival, withoutArrival, sponsorStatus, bridgeHref, GUEST_JOIN_READY } from './realworld.mjs';
+import { request as relayRequest } from './fchainio.mjs';
+import { setLang } from '../lang.mjs';
 import { hostParts } from './faddr.mjs';
 import { RETREAT_CHOICES, retreatBps, DEPART_STAMINA, departMargin, planRoute, earliestBell, arrivalWindow, marchCosts } from './fmarch.mjs';
 import { minLeadOf } from './fpacing.mjs';
@@ -370,7 +374,7 @@ function renderSampleTag() {
     const saved = !!demo.save?.on;
     const long = saved ? L`ブラウザの中だけで動く体験版です。ウォレットも登録もいりません。進み具合はこのブラウザに保存され、ページを開き直すと続きから遊べます。時間表示はゲーム内の時間です（${pace}）。` : L`ブラウザの中だけで動く体験版です。ウォレットも登録もいりません。ページを開き直すと最初からになります。時間表示はゲーム内の時間です（${pace}）。`;
     const reset = saved ? html`<button type="button" class="sample-reset" data-demo-reset="1" data-confirm="${L`体験版を最初からやり直しますか？ 村も土地も消え、元には戻せません。`}">${L`最初から`}</button>` : '';
-    setHtmlIfChanged(el, html`${icon('info')}<span>${L`体験版`}</span><span class="sample-pace">${pace}</span>${live ? html`<a class="sample-live" href="${live}" target="_blank" rel="noopener">${L`本物の世界へ`}</a>` : ''}${reset}`);
+    setHtmlIfChanged(el, html`${icon('info')}<span>${L`体験版`}</span><span class="sample-pace">${pace}</span>${live ? html`<a class="sample-live" href="${demoBridge() ?? live}" target="_blank" rel="noopener">${L`本物の世界へ`}</a>` : ''}${reset}`);
     if (el.title !== long) { el.title = long; el.setAttribute('aria-label', long); }
     // (the map's "Records" button opens the recorded wide world, which a demo world never has: verify-pr301 F2)
     const records = document.querySelector('.wide-btn[data-map="wide"]');
@@ -975,6 +979,7 @@ function renderPlay() {
   // (the stage mark of the page follows the same answer as the plate, in the same render: never a village's plate over a waiting dock)
   renderChips();
   const d = renderDrawer(dd => panelMarkup(FS, dd));
+  if (d?.kind === 'nation') arrivalPick();
   focusHome();
   const tabs = $('tabs');
   // what the map itself opens (a selection, an order, the guide, the join flow) leaves "Map" current; a report or a run, none
@@ -1600,8 +1605,10 @@ function hoverPlan(hit, { redraw = true } = {}) {
 }
 
 /** The map's own answer on a tile (a refusal never fails silently): drawn there for a moment, and said in the map's live line. */
-function mapNote(hit, say) {
-  FS.mapNote = { p: hit.p, q: hit.q, tile: hit.idx, say, get text() { return say(); }, at: fxNow() };
+function mapNote(hit, say, short = null) {
+  // (bld-impl-3: `short` — the words the map's one-line tag paints, when the full sentence is too long for a phone's width;
+  //  the live line still says `say` in full)
+  FS.mapNote = { p: hit.p, q: hit.q, tile: hit.idx, say, get text() { return (short ?? say)(); }, at: fxNow() };
   summary(say);
   mapRef?.tick();
 }
@@ -1873,6 +1880,7 @@ function renderHand() {
     // (a card's kept view: gone back to when the selection simply went; forgotten when an order card took over)
     if (FS.compose) camKeep.drop('pop'); else camKeep.back('pop', { ms: calm() ? 0 : 260 });
     if (!handPopEl.hidden) handPopEl.hidden = true;
+    pickFold(false);
     handLast = { bar: '', pop: '', key: null, reserve: null };
     if (handPopEl.dataset.pop) { handPopEl.dataset.pop = ''; setHtml(handPopEl, ''); }
     return;
@@ -1896,7 +1904,7 @@ function renderHand() {
   if (handPopEl.hidden !== !pop) handPopEl.hidden = !pop;
   if ((handPopEl.dataset.pop ?? '') !== (model.pop ?? '')) handPopEl.dataset.pop = model.pop ?? '';
   // (a tile is being picked on the board for the card — the prototype's widening —: the card counts as covering the map's foot, hud/insets.mjs)
-  { const pk = FS.hand?.pick?.kind === 'dress' ? 'dress' : FS.buildPick && model.pop === 'build' ? 'build' : ''; if ((handPopEl.dataset.pick ?? '') !== pk) handPopEl.dataset.pick = pk; }
+  { const pk = FS.hand?.pick?.kind === 'dress' ? 'dress' : FS.buildPick && model.pop === 'build' ? 'build' : ''; if ((handPopEl.dataset.pick ?? '') !== pk) handPopEl.dataset.pick = pk; pickFold(pk === 'build'); }
   // (a press on the card is under way: its write waits for the release, as the bar's)
   // (round 20: right after the card is written, the forts card's wait slot takes the tallest height it has had for this
   //  host at this width — keephand.steadySlot; it does nothing on any other card)
@@ -1918,6 +1926,30 @@ function scrollOutboundResult() {
   outboundSeen = now;
   const el = handPopEl?.querySelector?.('.outbound-context-report, .outbound-route-report, .outbound-read-dropped');
   try { el?.scrollIntoView?.({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' }); } catch { /* an old engine: the card still scrolls by hand */ }
+}
+/**
+ * (fix-bi3, owner Q-VPR531-1 (a), r0ze 2026-12-06 11:55) While a building's tile is picked the body says so
+ * (`data-pick-fold="build"`): on a short screen — a phone held sideways — the stylesheet folds the bar away, so the lit
+ * tiles have the map between the top row and the chip row; it comes back with the pick's end (picked or let go).
+ */
+function pickFold(on) {
+  const body = globalThis.document?.body;
+  if (!body || (body.dataset.pickFold === 'build') === on) return;
+  if (on) body.dataset.pickFold = 'build'; else delete body.dataset.pickFold;
+  measureHand(); mapRef?.tick?.(); publishNoGo();
+}
+/**
+ * (fix-bi3) A tap on a lit tile ends the pick at its pointerup; the click that follows it (some ms later, at the same point)
+ * went to what stood there once the pick's card and the folded bar had changed under the finger — on a phone held sideways
+ * the bar's "Form a host", or the build card's own Build (a second lens). That one click, outside the map, is let fall.
+ */
+const GHOST_CLICK_MS = 450;
+function dropGhostClick(doc = globalThis.document) {
+  if (!doc?.addEventListener) return;
+  const until = Date.now() + GHOST_CLICK_MS;
+  const drop = e => { doc.removeEventListener('click', drop, true); if (Date.now() <= until && e.target?.id !== 'frontier-map') { e.preventDefault(); e.stopPropagation(); } };
+  doc.addEventListener('click', drop, true);
+  setTimeout(() => doc.removeEventListener('click', drop, true), GHOST_CLICK_MS);
 }
 /** Where the bar stands, told to the stylesheet (`--hand-h`, `--hand-l`, `--hand-t` on the body): the cards stand above it, and the dock tucks behind its top left corner. */
 function measureHand() {
@@ -2254,7 +2286,7 @@ async function startBuildPick(item) {
   FS.buildPick = { item, token };
   renderHand();
   // (each tile the cursor is on is said on the map at that tile and in the live line — the forecast is never only a picture)
-  const say = t => { const o = opts.find(x => x.p === t.p && x.q === t.q && x.tile === t.tile) ?? opts[0]; mapNote({ p: o.p, q: o.q, idx: o.tile }, () => plotTileWords(FS, item, o)); };
+  const say = t => { const o = opts.find(x => x.p === t.p && x.q === t.q && x.tile === t.tile) ?? opts[0]; mapNote({ p: o.p, q: o.q, idx: o.tile }, () => plotTileWords(FS, item, o), () => plotTileTag(FS, item, o)); };
   say(opts[0]);
   // (the keyboard goes to the board: the arrows step through the lit tiles there)
   try { mapRef.canvas?.focus?.({ preventScroll: true }); } catch { /* no focus to give */ }
@@ -2264,6 +2296,7 @@ async function startBuildPick(item) {
       first: { p: opts[0].p, q: opts[0].q, tile: opts[0].tile }, onCursor: say, miss: hit => { if (FS.buildPick?.token === token && hit && Number.isInteger(hit.idx)) mapNote(hit, () => plotMissText(item)); } });
   } catch { r = null; }
   if (FS.buildPick?.token !== token) return null;
+  if (r) dropGhostClick();
   FS.buildPick = null;
   FS.mapNote = null;
   renderHand();
@@ -4000,7 +4033,7 @@ function renderIntro() {
   if (!el || el.hidden) return;
   // the button says where it leads once the viewer's stage is known (intro/title.mjs ctaText)
   const stage = FS.mode === 'play' && FS.playReady && viewerState(FS) === 'known' ? FS.land?.stage ?? 'none' : null;
-  setHtmlIfChanged(el, title.render({ mode: FS.mode, live: introLive(), stage }));
+  setHtmlIfChanged(el, title.render({ mode: FS.mode, live: introLive(), stage, real: demoBridge() }));
   // the scene's picture (intro/scene.mjs) is painted into the markup's canvas while the title stands (a new canvas when the words changed)
   const cv = el.querySelector('.intro-scene');
   if (cv && cv !== titleCanvas) { stopTitleScene?.(); titleCanvas = cv; stopTitleScene = mountTitleScene(cv, { calm }); }
@@ -4627,6 +4660,10 @@ export const HUD_ACTIONS = {
     const zoom = Number.isInteger(at.tile) ? 1.0 : 0.6;
     requestAnimationFrame(() => requestAnimationFrame(() => mapRef?.flyTo({ ...at, zoom })));
   },
+  // (item 25-2: the guest from the demo asks for the wallet itself — it is not shown before; the walletless Join's press
+  //  is wired with item 25-1 / 25-3: until then its button stays disabled, realworld.mjs GUEST_JOIN_READY)
+  'guest-wallet': () => { FS.guestWallet = true; invalidate('panel'); },
+  'guest-join': () => {},
   'intro-close': () => closeIntro(),
   'intro-open': () => openIntro(),
   'feed-go': d => { const x = (FS.feed ?? []).find(y => y.id === d.id); if (x?.banner && flyToBanner(x.banner)) return; goToItem(x); },
@@ -5182,6 +5219,8 @@ export function delegate(doc) {   // (exported for tests: fix-loop29 drives the 
   doc.addEventListener('keydown', e => {
     if (e.key === 'Escape' && $('lenses')?.dataset.open === 'true') { e.preventDefault(); setLensMenu(false); $('lenses')?.querySelector('.lens-toggle')?.focus({ preventScroll: true }); return; }
     const intro = $('intro');
+    // (item 25-2: Enter on the demo's "Join the real world" link follows it — the title's own Enter is the button's)
+    if (intro && !intro.hidden && e.key === 'Enter' && e.target?.closest?.('.intro-real')) return;
     if (intro && !intro.hidden && (e.key === 'Escape' || e.key === 'Enter')) { e.preventDefault(); closeIntro(); return; }
     if (e.key === 'Escape' && FS.resOpen) { e.preventDefault(); closeResPop(); return; }
     if (e.key === 'Escape' && FS.dialOpen) { e.preventDefault(); closeDialPop({ focus: true }); return; }
@@ -5537,6 +5576,49 @@ function loadOverviews(herald, rings = overviewRings(FS.world, FS.overviewTaken)
   return read;
 }
 
+/**
+ * (item 25-2) The walletless demo's "Join the real world" address (realworld.mjs bridgeHref: the guest's language and
+ * nation, nothing of the demo's key or save), or null — not the demo, or no real world's address given to its build.
+ */
+export function demoBridge(fs = FS) {
+  const demo = fs.sample?.demo;
+  if (!demo || typeof demo !== 'object') return null;
+  const n = fs.citizen?.faction ?? fs.joinDraft?.faction ?? null;
+  return bridgeHref(demo.live, { nation: Number.isInteger(n) ? n : null, lang: lang() });
+}
+/**
+ * (item 25-2) A guest who came from the walletless demo (realworld.mjs readArrival): `FS.arrival`, the language the guest
+ * played in, and the fragment removed from the address bar at once (a reload or a copied address carries nothing).
+ */
+export function takeArrival(loc = globalThis.location, hist = globalThis.history) {
+  const a = readArrival(loc?.hash);
+  if (!a) return null;
+  FS.arrival = a;
+  if (a.lang) setLang(a.lang);
+  try { hist?.replaceState?.(hist.state ?? null, '', withoutArrival(loc.href)); } catch { /* the address keeps its fragment: harmless */ }
+  return a;
+}
+/**
+ * (item 25-2) The demo's nation, chosen for the guest on the nation screen (the controller's own pick, so the land is read
+ * as for a press) while nothing is chosen there; and, once the walletless Join is wired, whether the operator pays it now.
+ */
+// (the guest's own last pick is chosen again after the viewer changes — a wallet connected clears the nation choice,
+//  controller resetViewer — rather than the demo's nation over it)
+let arrivalPicking = false, arrivalLast = null;
+function arrivalPick() {
+  const a = FS.arrival;
+  if (!a || FS.mode !== 'play' || FS.sample || FS.citizen || FS.resident) return;
+  if (GUEST_JOIN_READY && FS.sponsor === undefined && !FS.wallet) {
+    FS.sponsor = null;
+    sponsorStatus(relayRequest).then(r => { FS.sponsor = r; invalidate('panel'); });
+  }
+  if (Number.isInteger(FS.joinDraft?.faction)) { arrivalLast = FS.joinDraft.faction; return; }
+  const n = arrivalLast ?? a.nation;
+  if (n === null || arrivalPicking) return;
+  arrivalPicking = true;
+  queueMicrotask(() => { arrivalPicking = false; if (!Number.isInteger(FS.joinDraft?.faction)) ACTIONS['pick-faction']?.({ f: String(n) }); });
+}
+
 /** Start the page. */
 export async function boot() {
   let cfg = config();
@@ -5546,6 +5628,7 @@ export async function boot() {
   // takes none of this path.
   if (localPlayRequested(cfg)) cfg = (await openLocalPlayGate({ cfg, makeHerald: base => createHerald({ base }) }).ready).cfg;
   FS.mode = cfg.mode;
+  takeArrival();
   // (the local test world's fog of war, map/fog.mjs: never-seen land is plain paper — set before anything is painted)
   if (LOCAL_FOG && cfg.localPlay && FS.mode === 'play') setBlankChart(FOG_RULES.blankChart);
   // (a devnet page: the same, once its pinned season says devnet — fogWorldPinned, map/fog.mjs DEVNET_FOG)
