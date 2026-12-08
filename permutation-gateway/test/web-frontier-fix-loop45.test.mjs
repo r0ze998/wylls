@@ -13,6 +13,9 @@ import { hostId } from '../../permutation-server/web/frontier/faddr.mjs';
 import { answerOf } from '../../permutation-server/web/frontier/hud/outlook.mjs';
 import { pushFeed } from '../../permutation-server/web/frontier/hud/feed.mjs';
 import { alertsNotice, canWords, playerCan, tailWaits, retellFeed, endWarnings, TAIL_WAIT_TURNS, startGoalHud } from '../demo/src/goalhud.mjs';
+// (lazy-pathfx: the goal card waits for the path effects' chunk before its first record; loaded here first, so a
+//  hand-called poll finds it in the module cache — in the page it is fetched beside the card's start)
+import '../demo/src/pathfx-lazy.mjs';
 
 afterEach(() => setLang('ja'));
 const read = rel => readFileSync(new URL(rel, import.meta.url), 'utf8');
