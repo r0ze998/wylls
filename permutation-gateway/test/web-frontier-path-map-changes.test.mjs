@@ -1,6 +1,7 @@
 // path-map-changes (owner r0ze 2026-12-08 07:02, inbox 2026-12-08-0702-r0ze-path-actions-change-map.md): each win path's
 // action leaves a lasting, functional change on the map — learning quarters (science), highways and wonders (economy),
-// finds (exploration), trade posts (diplomacy) — in the walletless demo world behind the default-OFF `mapChanges` flag
+// finds (exploration), trade posts (diplomacy) — in the walletless demo world behind liveworld's `mapChanges` option
+// (default false in createLive; the page turns it ON by default since pmc-enable, off with ?mapchanges=0)
 // (screens/demomapchanges.mjs, liveworld option `mapChanges`). The numbers are proposals (Q-PMC-*); these tests pin the
 // rules as built and that the flag OFF changes nothing. Keyless: the keyless viewer, the world's own instructions.
 import test from 'node:test';

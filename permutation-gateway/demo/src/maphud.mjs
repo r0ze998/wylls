@@ -1,6 +1,7 @@
 // The walletless demo's PATH MAP CHANGES on the page (path-map-changes; owner r0ze 2026-12-08 07:02): the tiles each win
-// path changed for good, drawn over the page's map — only when the world was made with the default-OFF flag
-// (`?mapchanges=1`, boot.mjs → liveworld `mapChanges`; screens/demomapchanges.mjs). Bundled into the page
+// path changed for good, drawn over the page's map — when the world was made with the map changes (ON by default since
+// pmc-enable, owner r0ze 2026-12-08 10:07; off with `?mapchanges=0`; boot.mjs → liveworld `mapChanges`;
+// screens/demomapchanges.mjs). Its own chunk of the page
 // (src/page-app.mjs) like the camp markers (camphud.mjs): it reads the in-page world directly (`__wyllsDemo.world()` →
 // `mapChanges()`), sends nothing and signs nothing. Placeholder marks (one small SVG a kind) until the style-A tile art of
 // reports/path-map-changes-spec.md §Art exists.

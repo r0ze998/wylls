@@ -1,6 +1,6 @@
 // The walletless demo world's side of the PATH MAP CHANGES (path-map-changes, owner r0ze 2026-12-08 07:02; the rules:
-// demomapchanges.mjs). Kept out of liveworld.mjs so the page's first load does not grow: the demo build bundles this file
-// alone as frontier/demo-mapchanges.js, and boot.mjs imports it only on a page opened with ?mapchanges=1; Node callers
+// demomapchanges.mjs). Kept out of liveworld.mjs: the demo build bundles this file alone as frontier/demo-mapchanges.js,
+// and boot.mjs imports it beside the kernel on every page but ?mapchanges=0 (pmc-enable: ON by default); Node callers
 // (tests, the headless playtests) import it directly. liveworld.mjs calls `attachMapChanges(env)` — `createLive({
 // mapChanges: {attach: attachMapChanges, rules?}})` — with what the world lends it (`env`: its path states, its villages,
 // its tile and road lookups) and calls back the hooks below. Off (no `attach`), nothing here runs.

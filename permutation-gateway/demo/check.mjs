@@ -120,7 +120,23 @@ const worldBytes = (await stat(join(D, 'frontier', 'demo-world.js'))).size;
 // (demo-polish-2: the save's world version is filled in by build.mjs — a save is replayed only by the build that wrote it)
 check(/worldId:"[0-9a-f]{16}"/.test(world) && !world.includes('demo-world-id-to-be-filled'), 'the world bundle carries its save version (16-hex world id)');
 check(worldBytes < 1048576, `world bundle ${(worldBytes / 1024).toFixed(0)} KiB (< 1,024 KiB)`);
-check(eagerBytes + worldBytes <= Number(opt['max-js-kib']) * 1024, `first-load script ${((eagerBytes + worldBytes) / 1024).toFixed(0)} KiB: page bundle ${eager.size} files ${(eagerBytes / 1024).toFixed(0)} KiB + world (≤ ${opt['max-js-kib']} KiB)`);
+// (pmc-enable, owner r0ze 2026-12-08 10:07: the path map changes are ON by default — boot.mjs imports their world side,
+//  frontier/demo-mapchanges.js, beside the kernel, and page-app.mjs the map overlay's chunk (maphud.mjs: the chunk that
+//  exports startMapHud) at once, on every page but ?mapchanges=0 — so both are first-load script, counted here)
+const mcFiles = new Set();
+async function followMc(f) {
+  if (eager.has(f) || mcFiles.has(f)) return; mcFiles.add(f);
+  const src = await readFile(join(D, 'frontier', f), 'utf8');
+  for (const m of src.matchAll(/(?:\bfrom|\bimport)\s*["']\.\/(chunk-[A-Z0-9]+\.mjs)["']/g)) await followMc(m[1]);
+}
+const mapHud = [];
+for (const f of bundled) if (/export\{[^}]*\bstartMapHud\b/.test(await readFile(join(D, 'frontier', f), 'utf8'))) mapHud.push(f);
+for (const f of mapHud) await followMc(f);
+let mcBytes = 0; for (const f of mcFiles) mcBytes += (await stat(join(D, 'frontier', f))).size;
+const mcWorld = await stat(join(D, 'frontier', 'demo-mapchanges.js')).then(x => x.size, () => -1);
+check(mapHud.length === 1 && mcWorld > 0, `the map changes' two parts are in the bundle (overlay chunk ${mapHud.join(' ') || 'none'}, demo-mapchanges.js ${mcWorld} B)`);
+mcBytes += Math.max(0, mcWorld);
+check(eagerBytes + worldBytes + mcBytes <= Number(opt['max-js-kib']) * 1024, `first-load script ${((eagerBytes + worldBytes + mcBytes) / 1024).toFixed(0)} KiB: page bundle ${eager.size} files ${(eagerBytes / 1024).toFixed(0)} KiB + world + map changes ${mcFiles.size + 1} files ${(mcBytes / 1024).toFixed(0)} KiB (≤ ${opt['max-js-kib']} KiB)`);
 const endpoints = world.match(/https?:\/\/[a-z0-9.-]+(?::\d+)?/gi) ?? [];
 const bad = [...new Set(endpoints)].filter(u => /devnet|mainnet|rpc|helius|solana\.com|localhost|127\.0\.0\.1/i.test(u));
 check(bad.length === 0, `the world bundle names no RPC / devnet / localhost endpoint${bad.length ? `: ${bad.join(' ')}` : ''}`);

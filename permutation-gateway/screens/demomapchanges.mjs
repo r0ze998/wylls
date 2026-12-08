@@ -1,8 +1,9 @@
 // The walletless demo's PATH MAP CHANGES (owner r0ze 2026-12-08 07:02, inbox 2026-12-08-0702-r0ze-path-actions-change-map.md:
 // 「それによってマップの何かが動いたり新しいタイルが出て機能が増えたりした方がいい」): each win path's action leaves a LASTING,
-// FUNCTIONAL change on the map, not only a passing effect. OFF unless liveworld.mjs gets `mapChanges` (default false; the
-// page turns it on only with `?mapchanges=1`). The numbers below are PROPOSALS (reports/path-map-changes-spec.md,
-// Q-PMC-1..n): r0ze decides them. PURE: no world, no clock, no DOM — liveworld.mjs owns the state object, says what stands
+// FUNCTIONAL change on the map, not only a passing effect. OFF unless liveworld.mjs gets `mapChanges` (default false;
+// the PAGE turns it on by default since pmc-enable — owner r0ze 2026-12-08 10:07: ON, highway 1.5x — and off with
+// `?mapchanges=0`). The numbers below are the measured proposals (reports/path-map-changes-spec.md, Q-PMC-1..n) that
+// r0ze turned on. PURE: no world, no clock, no DOM — liveworld.mjs owns the state object, says what stands
 // where and pays the villages; these functions decide which tiles change and what each one gives.
 //
 //   science      LEARNING QUARTER — every tile next to (`quarterRadius`) a nation's standing Library tile is a learning
@@ -46,7 +47,7 @@ export const DEMO_MAP_CHANGES = Object.freeze({
   // economy
   /** A highway step costs `highwayCost` of a normal step: 2/3 = caravans 1.5x as fast on it (owner 2026-12-08 09:30 asked for 1.5x
    *  instead of 2x = 0.5; measured in reports/pmc-remeasure.md: the 2x run let Fjordal's last caravans finish the great work on
-   *  the same turn as a science win = 77 ties). The flag stays off until r0ze decides (Q-PMC-3). */
+   *  the same turn as a science win = 77 ties). r0ze 10:07 turned it on at 1.5x (Q-PMC-3). */
   highwayAfter: 4, highwayCost: 2 / 3, wonderGold: 3,
   // exploration
   ruins: 2, veins: 1, findRing: Object.freeze([2, 3]), findMinTroops: 50, veinHold: 3, veinGold: 5, aiFindTroops: 100,

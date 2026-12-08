@@ -14,9 +14,9 @@ if (globalThis.document) {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => startCampHud(), { once: true });
   else startCampHud();
 }
-// (path-map-changes: each win path's lasting map tiles, drawn only when the world has the default-OFF flag — maphud.mjs,
-//  loaded only on a page opened with ?mapchanges=1: never part of the first load)
-if (globalThis.document && new URL(globalThis.location.href).searchParams.get('mapchanges') === '1') {
+// (path-map-changes: each win path's lasting map tiles — maphud.mjs, its own chunk; pmc-enable, owner r0ze 2026-12-08
+//  10:07: the map changes are ON by default, so it is loaded on every page but ?mapchanges=0, as boot.mjs's world side)
+if (globalThis.document && new URL(globalThis.location.href).searchParams.get('mapchanges') !== '0') {
   import('./maphud.mjs').then(m => { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => m.startMapHud(), { once: true }); else m.startMapHud(); }).catch(() => {});
 }
 import '../../../permutation-server/web/frontier/app.mjs';

@@ -2,8 +2,8 @@
 
 Headless games of the walletless demo world (no browser, no key, no server): 20 seeds × 6 nations × 5 player plans
 (normal, science, economy, explore, diplomacy) = 600 games a set, plus 120 `science-mixed` games (farms/mines first,
-then Libraries). The flag `mapChanges` is default OFF in the page (`frontier/?mapchanges=1`); these runs turn it on in
-the world directly.
+then Libraries). The flag `mapChanges` is ON by default in the page since pmc-enable (owner r0ze 2026-12-08 10:07;
+`frontier/?mapchanges=0` turns it off); these runs turn it on or off in the world directly.
 
 ```
 # one plan, seeds 1..20, all six nations; ON uses demomapchanges.mjs DEMO_MAP_CHANGES (highwayCost 2/3 = 1.5x)

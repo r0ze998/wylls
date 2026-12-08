@@ -1233,7 +1233,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   }
   // ------------------------------------------------------------------ (path-map-changes: each path's lasting map change)
   // (off unless `mapChanges` = `{attach, rules?}` — screens/demomapchanges-world.mjs attachMapChanges, its own bundle that
-  //  the page loads only with ?mapchanges=1, so the first load is unchanged; needs the goal. Proposals for r0ze, Q-PMC-*.)
+  //  the page loads beside the kernel — ON by default since pmc-enable, off with ?mapchanges=0; needs the goal.)
   const MC = GOAL && typeof mapChanges?.attach === 'function' ? mapChanges.attach({
     rules: mapChanges.rules, GOAL, SCI, ECO, EXP, DIP, plots, MILLI, RES: R.RES, LIBRARY: PL.LIBRARY, plotDoneAt: PL.plotDoneAt, NATIONS: D.NATIONS,
     all: () => all(), me: () => ME, bellOf: t => bellOf(t), settleHolding: (H, t) => R.settleHolding(H, t), econHosts: () => econHosts(),
