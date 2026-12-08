@@ -130,8 +130,9 @@ async function session(size, mode, { spectate = false } = {}) {
         if (!phone) {
           await page.mouse.click(width / 2, height / 2); await sleep(900);
           const sel = await page.evaluate(() => { const s = globalThis.__wyllsDemo.modules['fstate.mjs'].FS.selected; return s ? { p: s.p, q: s.q, idx: s.idx, kind: s.kind ?? null } : null; });
-          await page.evaluate(() => globalThis.__twMap.invalidate()); await sleep(600);
-          const after = await page.evaluate(() => globalThis.__wyllsTileWeather.stats());
+          // (the painter learns the selection at its next frame: a slow machine — CPU 4×, the spectator's page — takes a while)
+          let after = null;
+          for (let i = 0; i < 40; i++) { await page.evaluate(() => globalThis.__twMap.invalidate()); await sleep(300); after = await page.evaluate(() => globalThis.__wyllsTileWeather.stats()); if (after.selected) break; }
           check(sel !== null && Number.isInteger(sel.idx) && after.selected === true && after.kept >= 1, `${tag}: the selected tile carries no weather (selected ${JSON.stringify(sel)}; the painter kept it clear: ${after.selected}; ${after.kept} tiles kept clear in view)`);
           await shot(`04-selected-${k}`); await crop(`04-selected-${k}-near`);
           await page.keyboard.press('Escape'); await sleep(400);
