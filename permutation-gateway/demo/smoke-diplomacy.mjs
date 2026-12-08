@@ -105,6 +105,19 @@ async function press(sel, { timeout = 8_000 } = {}) {
     try { await l.waitFor({ state: 'attached', timeout: 1_000 }); await l.evaluate(el => el.scrollIntoView({ block: 'center' })); await l.click({ timeout: 1_500 }); return true; } catch { if (Date.now() - t0 > timeout) return false; await sleep(150); }
   }
 }
+// (fix-rwp, D-rec-winpaths-1: since bld-impl-1 (12-05) a Build button opens the map's tile lens and sends nothing; the lens
+//  card's first row — "plot-here", the best tile, the quick buttons' own choice (Q-BLD-11) — places it, as smoke-plots.mjs
+//  P2b does. Before, every Build here logged "NOT SENT" and the smoke played without buildings.)
+async function pressBuild(sel, timeout = 2_000) {
+  if (!(await press(sel, { timeout }))) return false;
+  return press('#hand-pop [data-act="plot-here"]', { timeout: 4_000 });
+}
+// (fix-rwp, owner Q-RWP-1: the result screen takes Escape as "Keep looking" — an Escape meant for a drawer, sent as the game
+//  was judged, closed rec-winpaths' Defeat screen before the smoke could see it. No Escape while it stands.)
+async function escKey() {
+  if (await page.locator('#demo-result').count().catch(() => 0)) return;
+  await page.keyboard.press('Escape').catch(() => {});
+}
 const tab = async name => {
   const open = await page.evaluate(n => { const FS = globalThis.__wyllsDemo.modules['fstate.mjs']?.FS; return FS?.tab === n && document.getElementById('panel')?.dataset.drawer === 'open'; }, name);
   return open || press(`#tabs [data-tab="${name}"]`);
@@ -115,7 +128,7 @@ async function order(what, name, doIt) {
   const before = (await orders()).length;
   let pressed = false;
   for (let attempt = 0; attempt < 3 && !pressed; attempt++) {
-    if (attempt) { await page.keyboard.press('Escape').catch(() => {}); await press('[data-act="drawer-close"]', { timeout: 1_500 }); await sleep(600); }
+    if (attempt) { await escKey(); await press('[data-act="drawer-close"]', { timeout: 1_500 }); await sleep(600); }
     pressed = await doIt();
   }
   if (!pressed) { say(`    ${what}: NOT PRESSED`); return false; }
@@ -190,7 +203,7 @@ check(JA ? /（城のライバル）は、あなたには票を入れません�
 async function councilRuleLine(rules) {
   const want = JA ? `世界会議は、あなたが村を開いてから${rules.firstSession}ターン後に初めて開かれ、そのあとは${rules.sessionEvery}ターンごとに開かれます。` : `The world council first meets ${rules.firstSession} turns after you found your village, then every ${rules.sessionEvery} turns.`;
   // (on a phone the card's body is away while a drawer is open — dg-auto-fold: the village drawer right after the village)
-  for (let i = 0; i < 6 && await page.evaluate(() => document.getElementById('demo-goal')?.classList.contains('dg-auto-fold')); i++) { await page.keyboard.press('Escape').catch(() => {}); await page.evaluate(() => document.querySelector('#panel [data-act="drawer-close"], #panel .drawer-close')?.click()); await sleep(500); }
+  for (let i = 0; i < 6 && await page.evaluate(() => document.getElementById('demo-goal')?.classList.contains('dg-auto-fold')); i++) { await escKey(); await page.evaluate(() => document.querySelector('#panel [data-act="drawer-close"], #panel .drawer-close')?.click()); await sleep(500); }
   await showGoal();
   const r = await page.evaluate(() => {
     const p = document.querySelector('#demo-goal section.dg-dip > p.dg-rule'), card = document.getElementById('demo-goal');
@@ -294,13 +307,13 @@ while (!opt.idle && !result && Date.now() < deadline) {
     //  attempts, ≈ 13 s of the world's real-time clock a look, so the looks fell 3–5 turns apart early on)
     const item = BUILDS[built], sel = `#hp-build [data-act="build"][data-item="${item}"]:not([disabled])`;
     await tab('holding'); await unfold('v-build');
-    if (await page.locator(sel).count() && await order(`build item ${item}`, 'Build', async () => { await tab('holding'); await unfold('v-build'); return press(sel, { timeout: 2_000 }); })) built++;
-    await page.keyboard.press('Escape').catch(() => {});
+    if (await page.locator(sel).count() && await order(`build item ${item}`, 'Build', async () => { await tab('holding'); await unfold('v-build'); return pressBuild(sel); })) built++;
+    await escKey();
   }
   // train what the stores pay for (keeping food for aid), form every 200 at home
   const st = m.stores, can = Math.floor(Math.min((st[0] - 60) / 0.6, st[3] / 0.2, st[5] / 0.1) / 100) * 100;
-  if (can >= 200) { await train(Math.min(can, 600)); await page.keyboard.press('Escape').catch(() => {}); }
-  else if ((m.reserve?.[0] ?? 0) >= 200) { await muster(m.reserve[0]); await page.keyboard.press('Escape').catch(() => {}); }
+  if (can >= 200) { await train(Math.min(can, 600)); await escKey(); }
+  else if ((m.reserve?.[0] ?? 0) >= 200) { await muster(m.reserve[0]); await escKey(); }
   await showGoal();
   // aid: every request the card offers a button for, while a road slot is free (the nations that like the player least first)
   // (smoke-diplo: the castle rival's requests last — it never votes for the player (the card's vote rule) —, then the

@@ -207,5 +207,5 @@ test('world 3 (as #375\'s research gate): exploration lives only in the walletle
   assert.deepEqual(hits, ['permutation-gateway/src/frontier/local-play-marker.mjs'], 'the real page, the gateway routes and judges and the prize program never name it — but the local TEST marker judge');
   assert.match(src('../src/frontier/local-play-world-goals.mjs'), /if \(marker\) mstate = markerStep\(/, 'the world-goals judge steps the marker only when it was asked for');
   assert.doesNotMatch(src('../demo/src/goalhud.mjs'), /from ['"][^'"]*demoexplore/, 'the card reads the record only (no import)');
-  assert.match(src('../screens/liveworld.mjs'), /science = false, economy = false, exploration = false(?:, diplomacy = false)? \}/, 'off unless a caller turns it on (only demo/src/boot.mjs does)');
+  assert.match(src('../screens/liveworld.mjs'), /science = false, economy = false, exploration = false(?:, diplomacy = false)?(?:, mapChanges = false)? \}/, 'off unless a caller turns it on (only demo/src/boot.mjs does)');
 });

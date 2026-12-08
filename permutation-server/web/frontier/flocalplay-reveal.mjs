@@ -25,7 +25,7 @@
 import { localDepartReveals, loopbackRelay } from './flocalplay-depart.mjs';
 import { buildExpeditionReveal, revealAddresses, revealMessage } from './fexpedition-reveal.mjs';
 import { unpackWidePlain, decodeWideProvinceKey } from './fexpedition-seal.mjs';
-import { commitWide } from './seal-wide.mjs';
+import { commitWide } from './seal-wide-commit.mjs';
 import { ringPosition, worldIdOf } from './map/wide.mjs';
 import { withSeed, seedOf, hostId } from './faddr.mjs';
 import { decode as decodeAccount, effectiveStatus, windowAt } from './fcodec.mjs';

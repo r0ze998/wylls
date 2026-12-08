@@ -4,6 +4,7 @@
 // src is caught at run time by no-keys-guard.mjs, and such files are added
 // below `# seen by the guard` by hand). Read-only except the list (and --closure-report's out.json).
 //   node scripts/ci/scan-node-key-tests.mjs [--check]   (--check: fail if the list is not current)
+//     (exit 5: node-key-reviewed.txt has problem lines; the report on stderr ends `total: <lines> (<stale> stale review)`)
 //   node scripts/ci/scan-node-key-tests.mjs --digest <test> [targets...]
 //     (prints `closure=<sha256>[  targets=a,b]` for the test's line in node-key-reviewed.txt; writes nothing)
 //   node scripts/ci/scan-node-key-tests.mjs --covers <repo-relative file>...
@@ -19,7 +20,7 @@
 //   - every other git-tracked `*.test.mjs` (workstreams/*, the other permutation-* packages): helpers are the files a
 //     test imports relatively from inside its own test directory (the nearest ancestor named test or tests, else its
 //     own directory), never src/.
-import { readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, writeSync, existsSync, readdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { dirname, join, relative, resolve, sep } from 'node:path';
@@ -193,6 +194,17 @@ if (process.argv.includes('--closure-report')) {
   writeFileSync(out, JSON.stringify(report));
   process.exit(0);
 }
+// A report that ends the run is written to fd 2 synchronously, to the last byte, BEFORE process.exit: console.error to a
+// pipe is asynchronous on macOS and process.exit cut it at the pipe's 64 KiB (D-repin-557-1: 396 stale lines read as 346
+// by repin-node-key-reviewed.mjs). EAGAIN (a full non-blocking pipe) waits for the reader; any other error throws.
+function fail(code, text) {
+  const buf = Buffer.from(text.endsWith('\n') ? text : `${text}\n`);
+  for (let off = 0; off < buf.length;) {
+    try { off += writeSync(2, buf, off, buf.length - off); }
+    catch (e) { if (e.code !== 'EAGAIN') throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2); }
+  }
+  process.exit(code);
+}
 const reviewedPath = join(root, 'scripts/ci/node-key-reviewed.txt');
 const reviewed = new Map();
 const reviewBad = [];
@@ -219,11 +231,13 @@ for (const f of [...examined].sort()) {
   (hit ? viaSrc : unfollowed).push(f);
 }
 for (const f of reviewed.keys()) if (!examined.has(f)) reviewBad.push(`reviewed but not examined: ${f}`);
-if (reviewBad.length) { console.error(`scripts/ci/node-key-reviewed.txt:\n${reviewBad.map(x => `  ${x}`).join('\n')}`); process.exit(5); }
+// The last line is the report's own count (`total: <lines> (<stale> stale review)`): a reader that parsed fewer lines than
+// it says was cut short and must not trust the list (repin-node-key-reviewed.mjs fails closed on a difference).
+if (reviewBad.length) fail(5, `scripts/ci/node-key-reviewed.txt:\n${reviewBad.map(x => `  ${x}`).join('\n')}\ntotal: ${reviewBad.length} (${reviewBad.filter(x => x.startsWith('stale review (')).length} stale review)`);
 if (process.argv.includes('--covers')) {
   const asked = process.argv.slice(process.argv.indexOf('--covers') + 1);
   const missing = asked.filter(f => !examined.has(f));
-  if (missing.length) { console.error(`not examined by scripts/ci/scan-node-key-tests.mjs (not run):\n${missing.map(f => `  ${f}`).join('\n')}`); process.exit(4); }
+  if (missing.length) fail(4, `not examined by scripts/ci/scan-node-key-tests.mjs (not run):\n${missing.map(f => `  ${f}`).join('\n')}`);
   process.exit(0);
 }
 const guardOnly = seenByGuard.filter(l => !out.includes(l) && !viaSrc.includes(l) && !unfollowed.includes(l));
@@ -242,6 +256,6 @@ const body = [
   ...guardOnly,
 ].join('\n') + '\n';
 if (process.argv.includes('--check')) {
-  if (body !== old) { console.error('scripts/ci/node-key-tests.txt is not current: run node scripts/ci/scan-node-key-tests.mjs'); process.exit(3); }
+  if (body !== old) fail(3, 'scripts/ci/node-key-tests.txt is not current: run node scripts/ci/scan-node-key-tests.mjs');
 } else writeFileSync(join(root, 'scripts/ci/node-key-tests.txt'), body);
 console.log(`${out.length} by the scan, ${viaSrc.length} through src/ (conservative), ${unfollowed.length} unfollowed (conservative), ${reviewed.size} reviewed and runnable, ${guardOnly.length} seen by the guard`);

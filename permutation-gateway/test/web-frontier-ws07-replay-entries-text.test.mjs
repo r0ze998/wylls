@@ -27,7 +27,7 @@ const ask = fnOf('async function playAsked(p, q, bell) {'), note = fnOf('functio
 
 test('N1 N2 N3 N4 N7 the press\'s own state, from the ask to the answer', () => {
   order(ask, 'const req = ++playAskSeq;', 'const rep = FS.report ?? null, world = reportWorld();', "FS.replayAsk = rep ? null : { p, q, bell, state: 'loading', req, world };", 'renderFeed();',
-    'const asked = () => req === playAskSeq && (FS.report ?? null) === rep && reportWorld() === world;', 'try { ok = await playBattle(p, q, bell, { focus: true, asked }); }',
+    'const asked = () => req === playAskSeq && (FS.report ?? null) === rep && reportWorld() === world;', 'try { ok = await playBattle(p, q, bell, { focus: true, asked, short: true }); }',
     'if (req !== playAskSeq) return;',
     "if (!rep && FS.replayAsk?.req === req) { FS.replayAsk = ok === false && asked() ? { p, q, bell, state: 'failed', req, world } : null; renderFeed(); }",
     'if (ok === true) { if (rep && FS.report === rep) leaveReport(); return; }');
