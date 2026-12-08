@@ -34,7 +34,7 @@ use fclient::seal;
 use permutation_rules::frontier::clash::SlotEntry;
 
 use crate::beacon::AnchorInfo;
-use crate::engine::{BuildCtx, Engine, Outcome, WriteSpec};
+use crate::engine::{BuildCtx, CancelReason, Engine, Outcome, WriteSpec};
 use crate::journal::Journal;
 use crate::playindex::{DepartRec, PlayIndex};
 use crate::rounds::Rounds;
@@ -199,6 +199,10 @@ pub struct PlayStats {
     pub resolves: u64,
     pub skips: u64,
     pub skipped_bells: u64,
+    /// keeper-stall2: skip / fast-forward writes dropped because the
+    /// Province had already resolved past their first bell (they can only
+    /// fail `OutOfOrder` now).
+    pub stale_cancelled: u64,
     /// Map growth: FastForwards landed and the bells they planned.
     pub fast_forwards: u64,
     pub rested_bells: u64,
@@ -2267,6 +2271,17 @@ impl PlayDuty {
                 continue;
             }
             let pk = format!("{},{}", pq.0, pq.1);
+            // keeper-stall2: a skip or fast-forward from a bell the Province
+            // has already resolved past landed (or another keeper's did): it
+            // can only fail `OutOfOrder` now, yet while it is pending this
+            // Province plans nothing. Its status may take hours on a public
+            // RPC (World 3, 12-08: skips re-sent 11 times, all OutOfOrder).
+            for k in engine.pending_keys() {
+                if stale_progress_key(&k, &pk, s.rn) {
+                    engine.cancel(&k, CancelReason::ChainStateObserved);
+                    self.stats.stale_cancelled += 1;
+                }
+            }
             if engine.pending_keys().iter().any(|k| {
                 k.contains(&format!(":{pk}:"))
                     && (k.starts_with("gather")
@@ -3296,6 +3311,7 @@ impl PlayDuty {
             "reveals_missed": s.reveals_missed,
             "departures_settled": s.departures_settled, "gathers": s.gathers,
             "resolves": s.resolves, "skips": s.skips, "skipped_bells": s.skipped_bells,
+            "stale_cancelled": s.stale_cancelled,
             "fast_forwards": s.fast_forwards, "rested_bells": s.rested_bells,
             "resting": self.provinces.values().filter(|p| p.rest_to > p.rn).count(),
             "not_quiet": s.not_quiet, "settles": s.settles, "closes": s.closes,
@@ -3311,6 +3327,27 @@ impl PlayDuty {
 fn parse_pq(s: &str) -> Option<(i16, i16)> {
     let (p, q) = s.split_once(',')?;
     Some((p.parse().ok()?, q.parse().ok()?))
+}
+
+/// keeper-stall2: whether pending write `key` of Province `pk` (`"P,Q"`)
+/// can no longer do anything at the Province's `resolved_next` `rn`
+/// (which never goes back): a skip `skip:P,Q:b0:n` from `b0 < rn` (the
+/// program takes a SkipQuiet only at `b0 == resolved_next`: `OutOfOrder`),
+/// or a fast-forward `ff:P,Q:b0:to` with `to <= rn` (`AlreadyDone`; one
+/// with `to > rn` still moves the Province and is kept).
+fn stale_progress_key(key: &str, pk: &str, rn: u32) -> bool {
+    let f: Vec<&str> = key.split(':').collect();
+    let [kind, p, b0, last] = f[..] else {
+        return false;
+    };
+    if p != pk {
+        return false;
+    }
+    match kind {
+        "skip" => b0.parse::<u32>().is_ok_and(|b0| b0 < rn),
+        "ff" => last.parse::<u32>().is_ok_and(|to| to <= rn),
+        _ => false,
+    }
 }
 
 #[cfg(test)]
@@ -4870,6 +4907,71 @@ mod w6t_tests {
             "no anchor at 54: nothing to send"
         );
         assert_eq!(d.anchor_wanted, [(54, r)].into_iter().collect());
+    }
+
+    /// keeper-stall2 (World 3, 12-08): a skip landed but its status was not
+    /// read for hours on the public RPC; every re-send failed `OutOfOrder`
+    /// and, while it stayed pending, its Province planned nothing. Once the
+    /// Province reads past the skip's first bell the write is dropped and
+    /// the next skip goes out in the same pass.
+    #[tokio::test]
+    async fn a_skip_the_province_resolved_past_is_dropped_and_the_next_planned() {
+        let mut e = env(&["skip"], 100_000);
+        e.season = testkit::season_v2(G, 100_000, &e.drand.key.info());
+        let data = testkit::province(50, &[]);
+        let r = Province::decode(&data).unwrap().region;
+        e.port
+            .put(e.addrs.province(2, 0), testkit::acct(program(), data));
+        for b in 50..130 {
+            e.port.put(
+                e.addrs.anchor(b, r),
+                testkit::acct(
+                    program(),
+                    testkit::bell_anchor(7, b, r, G + (b as i64 + 1) * BELL_SECS + 5, 1),
+                ),
+            );
+        }
+        let now = G + 200 * BELL_SECS + 10;
+        let mut d = PlayDuty::default();
+        e.plan(&mut d, 100, now, None, &[(2, 0)]).await;
+        assert!(
+            e.engine.is_pending("skip:2,0:50:24"),
+            "{:?}",
+            e.engine.pending_keys()
+        );
+        // Still at 50: kept.
+        d.provinces.get_mut(&(2, 0)).unwrap().read_slot = 0;
+        e.plan(&mut d, 110, now + 100, None, &[(2, 0)]).await;
+        assert!(e.engine.is_pending("skip:2,0:50:24"));
+        assert_eq!(d.stats.stale_cancelled, 0);
+        // It landed (the engine never heard): the Province reads 74.
+        e.port.put(
+            e.addrs.province(2, 0),
+            testkit::acct(program(), testkit::province(74, &[])),
+        );
+        d.provinces.get_mut(&(2, 0)).unwrap().read_slot = 0;
+        e.plan(&mut d, 120, now + 200, None, &[(2, 0)]).await;
+        assert!(!e.engine.is_pending("skip:2,0:50:24"), "dropped");
+        assert!(
+            e.engine.is_pending("skip:2,0:74:24"),
+            "the next run at once: {:?}",
+            e.engine.pending_keys()
+        );
+        assert_eq!(d.stats.stale_cancelled, 1);
+    }
+
+    #[test]
+    fn stale_progress_keys() {
+        assert!(stale_progress_key("skip:2,0:50:24", "2,0", 51));
+        assert!(!stale_progress_key("skip:2,0:50:24", "2,0", 50));
+        assert!(!stale_progress_key("skip:2,0:50:24", "-2,0", 99));
+        assert!(!stale_progress_key("skip:12,0:50:24", "2,0", 99));
+        // A fast-forward from an older bell still moves the Province while
+        // its target lies ahead (the program starts it at resolved_next).
+        assert!(!stale_progress_key("ff:2,0:50:80", "2,0", 60));
+        assert!(stale_progress_key("ff:2,0:50:80", "2,0", 80));
+        assert!(!stale_progress_key("resolve:2,0:50", "2,0", 99));
+        assert!(!stale_progress_key("gather:2,0:50:1", "2,0", 99));
     }
 
     /// Redundancy (w6-s7: 1,716 SettleDeparture AlreadyDone and 1,504

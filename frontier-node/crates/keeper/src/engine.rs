@@ -418,6 +418,14 @@ pub struct Engine {
     orphan_valid_height: HashMap<Signature, u64>,
     /// Versions settled as never landed ([`EXPIRED_MARGIN_BLOCKS`]).
     pub never_landed: u64,
+    /// keeper-stall2: finalized statuses the transaction feed gave for this
+    /// engine's own unknown signatures ([`Self::note_feed_statuses`]); a
+    /// status read answers these without asking the RPC.
+    feed_known: HashMap<Signature, Status>,
+    /// keeper-stall2: signatures whose status came from the feed (total).
+    pub feed_statuses_used: u64,
+    /// keeper-stall2: [`Self::poll_feed_known`] in progress (no RPC read).
+    feed_only: bool,
     /// fix-keeper-care: lamports a payer keeps after a version's fee (the
     /// rent-exempt minimum of a data-less System account at the cluster's
     /// rent; the keeper sets it each tick). A payer whose last read balance
@@ -651,6 +659,9 @@ impl Engine {
             orphans: vec![],
             orphan_valid_height: HashMap::new(),
             never_landed: 0,
+            feed_known: HashMap::new(),
+            feed_statuses_used: 0,
+            feed_only: false,
             payer_reserve: 0,
             unfunded_skips: 0,
             cancelled_orphans: HashMap::new(),
@@ -734,31 +745,105 @@ impl Engine {
         Ok(())
     }
 
+    /// keeper-stall2: takes the finalized outcomes the transaction feed
+    /// handed over (the keeper's RPC feed reads every program transaction at
+    /// `finalized`, `clusterfeed`) and keeps those of this engine's own
+    /// unknown signatures — pending versions, orphans, adopted attempts — for
+    /// the next status read ([`Self::read_statuses`]). On a public RPC the
+    /// status cache forgets a landing ≈ 300 blocks after its blockhash and
+    /// the history search reaches 32 signatures per poll, so with one poll
+    /// per long pass a landed write stayed "sent" for hours (World 3,
+    /// 12-08: 11,482 unresolved sends, skips re-sent until `OutOfOrder`,
+    /// backfill anchors re-sent 12 times, provinces held behind them).
+    /// Entries no longer unknown are dropped here.
+    pub fn note_feed_statuses(&mut self, recs: impl IntoIterator<Item = (Signature, Status)>) {
+        let mut live: HashSet<Signature> = self
+            .pending
+            .values()
+            .flat_map(|p| {
+                p.versions
+                    .iter()
+                    .filter(|v| !p.settled.contains(&v.sig))
+                    .map(|v| v.sig)
+            })
+            .collect();
+        live.extend(self.orphans.iter().map(|o| o.0));
+        live.extend(self.adopted.values().flatten().map(|v| v.sig));
+        self.feed_known.retain(|s, _| live.contains(s));
+        for (sig, st) in recs {
+            if live.contains(&sig) {
+                self.feed_known.insert(sig, st);
+            }
+        }
+    }
+
+    /// Feed statuses waiting for a status read (tests, status).
+    pub fn feed_known_len(&self) -> usize {
+        self.feed_known.len()
+    }
+
     /// `port.statuses_absent`, counting a failed read (empty: every
     /// signature stays pending). The flags say which `None`s a history
-    /// search answered `null` (verify-pr282).
+    /// search answered `null` (verify-pr282). keeper-stall2: a signature
+    /// the feed already reported finalized ([`Self::note_feed_statuses`])
+    /// is answered from there and not asked for; when every signature is
+    /// known that way, no RPC call is made. A failed RPC read still answers
+    /// the feed-known ones (none of them `absent`).
     async fn read_statuses<P: ChainPort>(
         &mut self,
         port: &P,
         sigs: &[Signature],
         first: &[bool],
     ) -> (Vec<Option<Status>>, Vec<bool>) {
-        match port.statuses_absent_first(sigs, first).await {
-            Ok((v, absent)) if absent.len() == v.len() => {
-                self.status_read_errors.1 = 0;
-                (v, absent)
+        let n = sigs.len();
+        let mut out: Vec<Option<Status>> = vec![None; n];
+        let mut ask: Vec<usize> = Vec::with_capacity(n);
+        for (i, s) in sigs.iter().enumerate() {
+            match self.feed_known.get(s) {
+                Some(st) => out[i] = Some(st.clone()),
+                None => ask.push(i),
             }
-            Ok((v, _)) => {
+        }
+        let known = n - ask.len();
+        self.feed_statuses_used += known as u64;
+        if ask.is_empty() || self.feed_only {
+            return (out, vec![false; n]);
+        }
+        let sub: Vec<Signature> = ask.iter().map(|&i| sigs[i]).collect();
+        let sub_first: Vec<bool> = ask
+            .iter()
+            .map(|&i| first.get(i).copied().unwrap_or(false))
+            .collect();
+        let mut absent = vec![false; n];
+        match port.statuses_absent_first(&sub, &sub_first).await {
+            Ok((v, ab)) if v.len() == sub.len() => {
                 self.status_read_errors.1 = 0;
-                let n = v.len();
-                (v, vec![false; n])
+                for (k, &i) in ask.iter().enumerate() {
+                    out[i] = v[k].clone();
+                    absent[i] = ab.len() == v.len() && ab[k];
+                }
+                (out, absent)
+            }
+            Ok((v, _)) if known == 0 => {
+                // A short answer: as before, `poll_read` sees a partial read.
+                self.status_read_errors.1 = 0;
+                let m = v.len();
+                (v, vec![false; m])
+            }
+            Ok(_) => {
+                self.status_read_errors.1 = 0;
+                (out, absent)
             }
             Err(e) => {
                 let r = &mut self.status_read_errors;
                 r.0 += 1;
                 r.1 += 1;
-                r.2 = Some(format!("{} signatures: {e}", sigs.len()));
-                (vec![], vec![])
+                r.2 = Some(format!("{} signatures: {e}", sub.len()));
+                if known == 0 {
+                    (vec![], vec![])
+                } else {
+                    (out, absent)
+                }
             }
         }
     }
@@ -1432,6 +1517,26 @@ impl Engine {
         self.poll_inner(port, journal, slot, Some(kind)).await
     }
 
+    /// keeper-stall2: [`Self::poll`] answered by the feed alone
+    /// ([`Self::note_feed_statuses`]): no RPC call (no status read, no
+    /// block height). Signatures the feed did not report stay as they are;
+    /// none is proven absent. Run right after the feed read so the same
+    /// tick's duties plan on the landings it saw.
+    pub async fn poll_feed_known<P: ChainPort>(
+        &mut self,
+        port: &P,
+        journal: Option<&Journal>,
+        slot: u64,
+    ) -> StepReport {
+        if self.feed_known.is_empty() {
+            return StepReport::default();
+        }
+        self.feed_only = true;
+        let r = self.poll_inner(port, journal, slot, None).await;
+        self.feed_only = false;
+        r
+    }
+
     /// Signatures of `kind` still unresolved (pending versions + orphans).
     pub fn unresolved_of_kind(&self, kind: &str) -> usize {
         let pending: usize = self
@@ -1521,7 +1626,9 @@ impl Engine {
         // read BEFORE the status read (so a version past its validity then
         // cannot land after the read that finds it absent), and only when a
         // signature being read has a recorded validity height.
-        let height_before = if sigs
+        let height_before = if self.feed_only {
+            None
+        } else if sigs
             .iter()
             .any(|(_, v)| v.last_valid_block_height.is_some())
             || self
@@ -5251,5 +5358,172 @@ mod tests {
         // keep their own holds (≈ 34 sends a key a day, as in
         // `a_devnet_day_of_one_refused_write`; the old schedule: ≈ 6 × 208).
         assert!(sends_naming(&port, BAD_PROGRAM) <= 6 * 40);
+    }
+
+    /// keeper-stall2 (World 3, 12-08): on a public RPC the status cache
+    /// forgets a landing ≈ 300 blocks after its blockhash and the history
+    /// search reaches 32 signatures a poll, so a landed write stayed
+    /// pending for hours. The keeper's own feed (finalized) names the
+    /// landing: the feed-only poll ends the write with no RPC call at all.
+    #[tokio::test]
+    async fn a_landing_the_feed_saw_ends_the_write_without_a_status_read() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let port = Script::default();
+        port.cache_only.store(true, SeqCst);
+        let mut payers = payers();
+        payers.refresh(&port, 0).await.unwrap();
+        let j = Journal::open(std::path::Path::new(":memory:")).unwrap();
+        let mut engine = Engine::new(Budgets::placeholder(), EngineParams::default());
+        engine.ensure(spec("skip:1,0:55:24", Class::D, abi::tag::SKIP_QUIET), 10);
+        engine.ensure(spec("other", Class::D, abi::tag::POST_SEED), 10);
+        engine.step(&port, &mut payers, Some(&j), 10).await;
+        let sigs: Vec<Signature> = port
+            .sent
+            .lock()
+            .unwrap()
+            .iter()
+            .map(tx::signature)
+            .collect();
+        assert_eq!(sigs.len(), 2);
+        let skip_sig = j.attempts_of("skip:1,0:55:24").unwrap()[0].sig.clone();
+        let skip_sig: Signature = skip_sig.parse().unwrap();
+        // Unknown to the RPC (cache only): a normal poll leaves both pending.
+        engine.poll(&port, Some(&j), 11).await;
+        assert!(engine.is_pending("skip:1,0:55:24") && engine.is_pending("other"));
+        // The feed reports the skip (and a stranger's transaction).
+        let landed = Status {
+            slot: 40,
+            err: None,
+            code: None,
+        };
+        engine.note_feed_statuses([
+            (skip_sig, landed.clone()),
+            (Signature::from([42u8; 64]), landed.clone()),
+        ]);
+        assert_eq!(
+            engine.feed_known_len(),
+            1,
+            "only this engine's own signatures are kept"
+        );
+        port.status_calls.lock().unwrap().clear();
+        let hashes = port.blockhash_calls.load(SeqCst);
+        let r = engine.poll_feed_known(&port, Some(&j), 12).await;
+        assert!(
+            port.status_calls.lock().unwrap().is_empty(),
+            "no status RPC"
+        );
+        assert_eq!(
+            port.blockhash_calls.load(SeqCst),
+            hashes,
+            "no block-height RPC"
+        );
+        assert!(
+            matches!(r.outcomes[..], [(ref k, Outcome::Landed { slot: 40, .. })] if k == "skip:1,0:55:24"),
+            "{:?}",
+            r.outcomes
+        );
+        assert!(!engine.is_pending("skip:1,0:55:24"));
+        assert!(engine.is_pending("other"), "not in the feed: unchanged");
+        assert_eq!(engine.feed_statuses_used, 1);
+        assert_eq!(j.attempts_of("skip:1,0:55:24").unwrap()[0].status, "landed");
+        // Spent entries are dropped at the next note.
+        engine.note_feed_statuses([]);
+        assert_eq!(engine.feed_known_len(), 0);
+        // A normal poll asks the RPC only for what the feed did not answer.
+        let other_sig: Signature = j.attempts_of("other").unwrap()[0].sig.parse().unwrap();
+        engine.note_feed_statuses([(
+            other_sig,
+            Status {
+                slot: 41,
+                err: Some(r#"{"InstructionError":[3,{"Custom":40}]}"#.into()),
+                code: Some(40),
+            },
+        )]);
+        engine.ensure(spec("third", Class::D, abi::tag::POST_SEED), 13);
+        engine.step(&port, &mut payers, Some(&j), 13).await;
+        assert!(engine.is_pending("third"));
+        assert!(!engine.is_pending("other"), "ended by the feed's failure");
+        let unknown = engine
+            .pending
+            .values()
+            .flat_map(|p| p.versions.iter().filter(|v| !p.settled.contains(&v.sig)))
+            .count();
+        port.status_calls.lock().unwrap().clear();
+        let r = engine.poll(&port, Some(&j), 14).await;
+        assert_eq!(
+            *port.status_calls.lock().unwrap(),
+            vec![unknown],
+            "the feed-known version was settled (by the step's poll), not asked for"
+        );
+        let _ = r;
+        let row = j
+            .attempts_of("other")
+            .unwrap()
+            .into_iter()
+            .find(|a| a.sig == other_sig.to_string())
+            .unwrap();
+        assert_eq!((row.status.as_str(), row.code), ("failed", Some(40)));
+        // An RPC failure still lets the feed's answers through.
+        engine.ensure(spec("fourth", Class::D, abi::tag::POST_SEED), 15);
+        engine.step(&port, &mut payers, Some(&j), 15).await;
+        let fourth: Signature = j.attempts_of("fourth").unwrap()[0].sig.parse().unwrap();
+        engine.note_feed_statuses([(fourth, landed.clone())]);
+        port.fail_status_lookup.store(true, SeqCst);
+        let r = engine.poll(&port, Some(&j), 16).await;
+        assert!(r.outcomes.iter().any(|(k, _)| k == "fourth"));
+        assert!(engine.is_pending("third"), "unknown, read failed");
+        assert_eq!(engine.status_read_errors.1, 1);
+    }
+
+    /// keeper-stall2: attempts adopted at a restart (orphans) are ended by
+    /// the stored feed's replay the same way (12-08: 9,951 adopted).
+    #[tokio::test]
+    async fn an_adopted_orphan_the_feed_saw_is_settled_without_rpc() {
+        let port = Script::default();
+        port.cache_only
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let payers = payers();
+        let j = Journal::open(std::path::Path::new(":memory:")).unwrap();
+        let old = Signature::from([8u8; 64]);
+        j.record_attempt(&Attempt {
+            sig: old.to_string(),
+            write_id: None,
+            tag: None,
+            kind: "close-seed".into(),
+            object_key: "close-seed:7:1:0".into(),
+            bell: Some(7),
+            region: Some(1),
+            class: "N".into(),
+            payer: payers.delay.keys[0].pubkey().to_string(),
+            bid_milli: 100,
+            fee: 5_000,
+            cu_limit: 20_000,
+            heap: None,
+            first_valid_slot: 1,
+            sent_slot: 1,
+            last_valid_block_height: Some(151),
+            landed_slot: None,
+            status: "sent".into(),
+            code: None,
+        })
+        .unwrap();
+        let mut engine = Engine::new(Budgets::placeholder(), EngineParams::default());
+        engine.adopt(&j.in_flight().unwrap()).unwrap();
+        engine.note_feed_statuses([(
+            old,
+            Status {
+                slot: 9,
+                err: None,
+                code: None,
+            },
+        )]);
+        assert_eq!(engine.feed_known_len(), 1);
+        engine.poll_feed_known(&port, Some(&j), 20).await;
+        assert!(port.status_calls.lock().unwrap().is_empty());
+        assert_eq!(
+            j.attempts_of("close-seed:7:1:0").unwrap()[0].status,
+            "landed"
+        );
+        assert!(j.in_flight().unwrap().is_empty());
     }
 }

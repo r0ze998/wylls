@@ -1506,6 +1506,19 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             // Keep beacon publication ahead of the potentially slow feed
             // catch-up. No game write is sent until this shared gate runs.
             let result = self.refresh_discovery().await;
+            // keeper-stall2: the feed just read names this engine's own
+            // landings (finalized); end them now, with no RPC read, so this
+            // tick's duties plan on them instead of on a write still "sent".
+            let fs = std::mem::take(&mut self.play.index.feed_statuses);
+            self.engine.note_feed_statuses(fs);
+            if self.engine.feed_known_len() > 0 {
+                let polled = self
+                    .engine
+                    .poll_feed_known(&self.port, self.journal.as_ref(), slot)
+                    .await;
+                self.take_outcomes(&polled.outcomes, bell.unwrap_or(0));
+                merge_step(&mut r, polled);
+            }
             // The read-only observation follower (feature
             // `wide-world-experimental`, opt in): in a tick the legacy
             // discovery did not pull, bounded pages from its own cursor
@@ -2180,6 +2193,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                     "wanted": self.beacon.wanted.iter().map(|(r, b)| json!([b, r])).collect::<Vec<_>>(),
                     "read": self.beacon.backfill_read,
                     "planned": self.beacon.backfill_planned,
+                    "dropped": self.beacon.backfill_dropped,
                 },
                 "anchors_known": self.beacon.anchors.len(),
                 "caches_known": self.beacon.anchors.values().filter(|a| a.cache.is_some()).count(),
@@ -2236,6 +2250,10 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 // keeper-stall-investigate: versions settled as never landed
                 // (unknown status, chain past their blockhash validity).
                 "never_landed": self.engine.never_landed,
+                // keeper-stall2: statuses answered by the feed (total) and
+                // feed statuses waiting for their write's next poll.
+                "from_feed": self.engine.feed_statuses_used,
+                "feed_known": self.engine.feed_known_len(),
             },
             // fix-keeper-care: care beside long reads, and sends skipped
             // for want of a payer that can pay.
