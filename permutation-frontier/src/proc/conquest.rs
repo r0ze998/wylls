@@ -1531,15 +1531,34 @@ pub fn settle_capture(p: &Pubkey, a: &[AccountInfo], d: &[u8]) -> R<()> {
         )?;
         rent_moved = rent;
         // The Holding changes hands (§3.6).
-        let (mut h, ore) = {
+        let (mut h, ore, captor_techs) = {
             let hd = holding.try_borrow_data()?;
-            (hold::read_holding(&hd)?, hold::terrain_ore(&hd)?)
+            (
+                hold::read_holding(&hd)?,
+                hold::terrain_ore(&hd)?,
+                hold::research_mask(&hd)?.effective(captor_faction),
+            )
         };
         hold::settle_tiered(&mut h, now.ts, ore)?;
         let doctrine = *of_faction(captor_faction).ok_or(BAD_ACCOUNT)?;
         let eff = capture_effects(&h, doctrine);
         h.walls = eff.walls;
         h.lent_workshops = eff.lent_workshops;
+        // Research at a capture (era23-effects; Q-RS-10 (a), Q-VPR512-1 (a)):
+        // from now on the village plays with the techs in effect for the
+        // CAPTOR — none, unless its mask is the captor's own (a recapture by
+        // the nation that applied them: every era effect comes back). The
+        // store caps follow administration both ways: a village losing it
+        // gets the tier's caps back, a village retaking it gets the tier's
+        // +10 % again. Only when administration is in effect before or after
+        // (every V1 world's village, and every village without
+        // administration: untouched, byte for byte).
+        let admin = 1u16 << permutation_rules::frontier::research::tech::ADMINISTRATION;
+        let admin_moved = (h.research | captor_techs) & admin != 0;
+        h.research = captor_techs;
+        if admin_moved {
+            h.sync_store_caps();
+        }
         if !credited {
             for s in h.stores.iter_mut() {
                 s.value = 0;
