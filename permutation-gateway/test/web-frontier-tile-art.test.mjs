@@ -211,7 +211,10 @@ test('lazy and visual only: who imports what, the switch, and what did not chang
   const app = src('../demo/src/page-app.mjs');
   assert.match(app, /^if \(globalThis\.document\) pathFxChunk\(\)\.then\(\(\{ startTileLook \}\) => startTileLook\(\{ set: setTileLook \}\), \(\) => \{ \/\* no chunk: the first art alone \*\/ \}\);$/m);
   assert.match(app, /^import \{ setTileLook \} from '\.\.\/\.\.\/\.\.\/permutation-server\/web\/frontier\/map\/sprites\.mjs';$/m);
-  assert.equal([...app.matchAll(/import\('([^']+)'\)/g)].map(m => m[1]).join(), './pathfx-lazy.mjs', 'page-app: still one dynamic import');
+  // (merge train 3: since #612 fix-lp76 the chunk's one dynamic import is demo/src/pathfx-load.mjs's, and #595 gives page-app
+  //  the map changes overlay import('./maphud.mjs') — page-app imports no chunk of its own)
+  assert.equal([...app.matchAll(/import\('([^']+)'\)/g)].map(m => m[1]).join(), './maphud.mjs', 'page-app: no chunk import of its own (only the map changes overlay, #595)');
+  assert.equal([...src('../demo/src/pathfx-load.mjs').matchAll(/import\('([^']+)'\)/g)].map(m => m[1]).join(), './pathfx-lazy.mjs', 'pathfx-load: the one dynamic import of the chunk');
   const start = src('../demo/src/tilelook-start.mjs');
   assert.match(start, /tileSwitchOff\('tileart', search\)/);   // (tiles-all: the one switch list, map/tileswitch.mjs)
   assert.match(start, /if \(tileArtOff\(search\) \|\| typeof set !== 'function'\) return null;\n  const look = createTileLook\(\);\n  set\(look\);/);
