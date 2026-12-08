@@ -121,7 +121,7 @@ function world() {
     //  frontier/demo-mapchanges.js —, fetched beside the kernel; pmc-enable: on every page but ?mapchanges=0)
     const mc = MAP_CHANGES ? await import('./demo-mapchanges.js') : null, mapChanges = mc ? { attach: mc.attachMapChanges } : false;
     W.setLiveStorage(true);
-    const live = createLive({ viewer: v, stage: 'none', opening: true, territory: true, nations: true, landUpkeep: true, landClaim: true, travelers: true, camps: true, goal: true, science: true, economy: true, exploration: true, diplomacy: true, plots: true, turn: DEMO.turnSecs, delay: DEMO.delaySecs, landMs: DEMO.landMs, mapChanges, ...ECON_OPT });
+    const live = createLive({ viewer: v, stage: 'none', opening: true, territory: true, nations: true, landUpkeep: true, landClaim: true, travelers: true, camps: true, goal: true, science: true, economy: true, exploration: true, diplomacy: true, plots: true, mapChanges, turn: DEMO.turnSecs, delay: DEMO.delaySecs, landMs: DEMO.landMs, ...ECON_OPT });
     return { v, live };
   })();
   return made;
