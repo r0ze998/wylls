@@ -37,7 +37,7 @@ test('every tile part reads its switch through the list (no second parser)', () 
 
 test('props on biome land: the biome is tile-art\'s, and a biome\'s grassland carries no prop over the baked pieces', () => {
   const s = src(SPRITES);
-  assert.match(s, /const lb = LOOK \? LOOK\.of\(t\.q, t\.r, false, this\.homeProv === `\$\{t\.p\},\$\{t\.pq\}`\)\.b : '';/);
+  assert.match(s, /const lb = LOOK \? LOOK\.of\(t\.q, t\.r, false, this\.homeLook\(t\)\)\.b : '';/);
   assert.match(s, /if \(lb && !tpBiome && t\.name === 'grassland'\) \{ t\.tp = null; continue; \}/);
   assert.match(s, /tpBiome\?\.\(t\.q, t\.r\) \?\? \(lb \|\| 'temperate'\)\);/);
   // the look's own ground (with its low props painted in) still keeps the first art's tufts away, the flat props stay
@@ -54,7 +54,7 @@ test('tile-edges: the bleed lays tile-art\'s ground (piece-free on a biome), its
   assert.match(s, /^const EDGES_OFF = tileSwitchOff\('edges'\) \|\| !SHORES_DRAWN;/m);
   assert.match(s, /^import \{ tileSwitchOff \} from '\.\/tileswitch\.mjs';$/m);
   // the ground bitmap's key: edges (+e) and the props' version both make a province's bitmap again
-  assert.match(s, /\$\{EDGES \? '\+e' : ''\}\|[^\n]*\|\$\{tpNow\.version\}\|\$\{this\.homeProv === `\$\{e\.p\},\$\{e\.q\}` \? 'h' : ''\}`;/);
+  assert.match(s, /\$\{EDGES \? '\+e' : ''\}\|[^\n]*\|\$\{tpNow\.version\}\|\$\{this\.homeProv === `\$\{e\.p\},\$\{e\.q\}` \? 'h' : this\.homeNearSig\?\.get\(`\$\{e\.p\},\$\{e\.q\}`\) \?\? ''\}`;/);
 });
 
 test('tile-edges on biome land: the fringe and the reeds wear the colour map inkAt gives (verify-pr607 (c)), none of the fixed greens', async () => {
@@ -201,7 +201,51 @@ test('Q-VPR608-1 (b): the viewer\'s home province always wears the temperate loo
   assert.ok(n > 1000);
   const s = src(SPRITES);
   assert.match(s, /this\.homeProv = survey && !survey\.showAll && Number\.isInteger\(survey\.home\?\.p\) && Number\.isInteger\(survey\.home\?\.q\) \? `\$\{survey\.home\.p\},\$\{survey\.home\.q\}` : null;/);
-  assert.match(s, /t\.lk \?\?= LOOK\.of\(t\.q, t\.r, coastOf\(t\), this\.homeProv === `\$\{t\.p\},\$\{t\.pq\}`\)/);
+  assert.match(s, /t\.lk \?\?= LOOK\.of\(t\.q, t\.r, coastOf\(t\), this\.homeLook\(t\)\)/);
+  assert.match(s, /homeLook\(t\) \{ return this\.homeProv === `\$\{t\.p\},\$\{t\.pq\}` \|\| /);
+});
+
+test('Q-VPR613-1 (b): every tile within 2 tiles of one of the viewer\'s own villages wears the temperate look, in whatever province (ground, props\' biome, bitmap key)', async () => {
+  const { createTileLook, biomeAt, HOME_REACH } = await import('../../permutation-server/web/frontier/map/tilelook.mjs');
+  const { tileHex, locate } = await import('../../permutation-server/web/frontier/fgeo.mjs');
+  assert.equal(HOME_REACH, 2);
+  const look = createTileLook(), dist = (a, b) => Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs(a.q + a.r - b.q - b.r));
+  // the rule, by coordinates alone: 19 tiles round each village, none further; no village, no tile
+  const homes = [{ q: 3, r: -7 }, { q: 20, r: 11 }];
+  let inside = 0;
+  for (let q = -10; q <= 30; q++) for (let r = -20; r <= 20; r++) {
+    const want = homes.some(h => dist(h, { q, r }) <= 2);
+    assert.equal(look.near(q, r, homes), want, `${q},${r}`);
+    if (want) inside++;
+    assert.equal(look.near(q, r, []), false);
+  }
+  assert.equal(inside, 38);
+  // the newcomer's first screen on the fixed demo map (verify-pr613: Moby, province -1,2 tile 3): the village stands on
+  // the edge of its province, tiles of other provinces within 2 are not temperate by climate, and now all are drawn so
+  const moby = tileHex(-1, 2, 3);
+  let foreign = 0, strange = 0;
+  for (let dq = -2; dq <= 2; dq++) for (let dr = -2; dr <= 2; dr++) {
+    const t = { q: moby.q + dq, r: moby.r + dr };
+    if (dist(moby, t) > 2) continue;
+    const at = locate(t.q, t.r);
+    if (at.p === -1 && at.q === 2) continue;
+    foreign++;
+    if (biomeAt(t.q, t.r) !== 'temperate') strange++;
+    assert.equal(look.of(t.q, t.r, false, look.near(t.q, t.r, [moby])).b, '', `${t.q},${t.r}`);
+  }
+  assert.ok(foreign >= 3 && strange >= 1, `tiles of another province within 2 of Moby: ${foreign}, not temperate by climate: ${strange}`);
+  // three tiles away the climate shows again
+  let far = 0;
+  for (let q = -60; q <= 60; q++) for (let r = -60; r <= 60; r++) if (dist(moby, { q, r }) === 3 && biomeAt(q, r) !== 'temperate') { far++; assert.notEqual(look.of(q, r, false, look.near(q, r, [moby])).b, ''); }
+  assert.ok(far >= 1);
+  // the painter: the villages are the survey's own (none for the spectator), every reader of a tile's look asks homeLook,
+  // and a province outside the home one keys its ground bitmap by which of its tiles are near
+  const s = src(SPRITES);
+  assert.match(s, /homeLook\(t\) \{ return this\.homeProv === `\$\{t\.p\},\$\{t\.pq\}` \|\| \(!!LOOK && this\.homeNear\?\.length > 0 && LOOK\.near\(t\.q, t\.r, this\.homeNear\)\); \}/);
+  assert.match(s, /this\.homeNear = survey && !survey\.showAll \? \(survey\.villages \?\? \[\]\)\.filter\(v => Number\.isInteger\(v\?\.p\) && Number\.isInteger\(v\?\.q\) && Number\.isInteger\(v\?\.tile\)\)\.map\(v => tileHex\(v\.p, v\.q, v\.tile\)\) : \[\];/);
+  assert.match(s, /for \(const t of tiles\) if \(!t\.cloud && this\.homeProv !== t\.pk && LOOK\.near\(t\.q, t\.r, this\.homeNear\)\) /);
+  assert.equal(s.split('this.homeProv === `${t.p},${t.pq}`').length, 2, 'the province test is homeLook\'s alone');
+  assert.doesNotMatch(src('../../permutation-server/web/frontier/map/tilelook.mjs'), /season/i);
 });
 
 test('tile-art-3 #621: coast grounds for every coast kind on disk, and its 17 props in the roster and the sets (fields and jade mist NOT taken)', async () => {
