@@ -214,7 +214,10 @@ test('tile-art-3 #621: coast grounds for every coast kind on disk, and its 17 pr
   const NEW = ['lighthouse_ruin', 'tidepools', 'seaarch', 'mammoth', 'icecave', 'basalt', 'embertree', 'giantlily', 'sunkenshrine', 'mangrove', 'millruin', 'greatoak', 'henge', 'dolmen', 'mesa', 'crystal_silver', 'moonpool'];
   const used = new Set([...Object.values(TILE_PROP_MIX), ...Object.values(TILE_PROP_BIOME), ...Object.values(TILE_PROP_COAST).map(c => ({ landmarks: c }))].flatMap(m => [...Object.keys(m.landmarks ?? {}), ...Object.keys(m.trees ?? {})]));
   for (const id of NEW) { assert.ok(TILE_PROPS[id] && props.has(`${id}.webp`), id); assert.ok(used.has(id) || id === 'giantlily', `${id} is placed somewhere`); }
-  assert.ok(!existsSyncAny('../../permutation-server/web/frontier/art/fields'), 'the biome field sets stay out (Q-VPR608-3 (a))');
+  // (tile-fields-biome #625, Q-VPR608-3 (b) on top of tiles-all: the five biomes' field sets come in; the temperate pair
+  //  stays out — temperate fields keep the code-drawn picture (Q-VPR608-3 (a) / Q-TA3-2))
+  const fields = readdirSync(new URL('../../permutation-server/web/frontier/art/fields/@1x/', import.meta.url)).sort();
+  assert.deepEqual(fields, ['ash', 'mist', 'sand', 'snow', 'swamp'].flatMap(b => [1, 2].map(v => `field_${b}_${v}.webp`)), 'biome field sets only, no temperate pair');
   assert.ok(!existsSyncAny('../../permutation-server/web/frontier/art/looks3-mist'), 'the jade mist stays out (owner chose grey-teal)');
   const scatter = src('../../permutation-server/web/frontier/map/tileprops-scatter.mjs');
   assert.match(scatter, /id = land >= 3 \? \(biome === 'swamp' \? 'giantlily' : 'lilies'\)/, 'giant lilies on swamp water');
