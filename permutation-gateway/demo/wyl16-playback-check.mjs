@@ -216,7 +216,7 @@ try {
         await sleep(300);
         const pressed = await page.locator('[data-act="fx-shake"][data-v="off"]').getAttribute('aria-pressed').catch(() => null);
         const ui = await page.evaluate(() => globalThis.__wyllsDemo.modules['fstate.mjs']?.FS?.ui?.shake);
-        check(off && pressed === 'true' && ui === false, `Screen shake: Off (aria-pressed ${pressed}, FS.ui.shake ${ui})`);
+        check(off && pressed === 'true' && ui === 'off', `Screen shake: Off (aria-pressed ${pressed}, FS.ui.shake ${ui})`);   // (#575's one stored form, 'on' | 'off')
         await page.locator('[data-act="fx-shake"]').first().scrollIntoViewIfNeeded().catch(() => {});
         await shot('g-setting');
         await press('[data-act="fx-shake"][data-v="on"]', 2000);
