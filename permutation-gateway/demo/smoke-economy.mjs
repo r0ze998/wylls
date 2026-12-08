@@ -79,6 +79,19 @@ async function press(sel, { timeout = 8_000 } = {}) {
     try { await l.waitFor({ state: 'attached', timeout: 1_000 }); await l.evaluate(el => el.scrollIntoView({ block: 'center' })); await l.click({ timeout: 1_500 }); return true; } catch { if (Date.now() - t0 > timeout) return false; await sleep(150); }
   }
 }
+// (fix-rwp, D-rec-winpaths-1: since bld-impl-1 (12-05) a Build button opens the map's tile lens and sends nothing; the lens
+//  card's first row — "plot-here", the best tile, the quick buttons' own choice (Q-BLD-11) — places it, as smoke-plots.mjs
+//  P2b does. Before, every Build here logged "NOT SENT" and the smoke played without buildings.)
+async function pressBuild(sel, timeout = 2_000) {
+  if (!(await press(sel, { timeout }))) return false;
+  return press('#hand-pop [data-act="plot-here"]', { timeout: 4_000 });
+}
+// (fix-rwp, owner Q-RWP-1: the result screen takes Escape as "Keep looking" — an Escape meant for a drawer, sent as the game
+//  was judged, closed rec-winpaths' Defeat screen before the smoke could see it. No Escape while it stands.)
+async function escKey() {
+  if (await page.locator('#demo-result').count().catch(() => 0)) return;
+  await page.keyboard.press('Escape').catch(() => {});
+}
 const tab = async name => {
   const open = await page.evaluate(n => { const FS = globalThis.__wyllsDemo.modules['fstate.mjs']?.FS; return FS?.tab === n && document.getElementById('panel')?.dataset.drawer === 'open'; }, name);
   return open || press(`#tabs [data-tab="${name}"]`);
@@ -89,7 +102,7 @@ async function order(what, name, doIt) {
   const before = (await orders()).length;
   let pressed = false;
   for (let attempt = 0; attempt < 3 && !pressed; attempt++) {
-    if (attempt) { await page.keyboard.press('Escape').catch(() => {}); await press('[data-act="drawer-close"]', { timeout: 1_500 }); await sleep(600); }
+    if (attempt) { await escKey(); await press('[data-act="drawer-close"]', { timeout: 1_500 }); await sleep(600); }
     pressed = await doIt();
   }
   if (!pressed) { say(`    ${what}: NOT PRESSED`); return false; }
@@ -176,12 +189,15 @@ while (!result && Date.now() < deadline) {
   const e = g.economy, m = s.me;
   if (built < BUILDS.length && tries++ < 60) {
     const item = BUILDS[built];
-    if (await order(`build item ${item}`, 'Build', async () => { await tab('holding'); await unfold('v-build'); return press(`#hp-build [data-act="build"][data-item="${item}"]:not([disabled])`, { timeout: 2_000 }); })) built++;
-    await page.keyboard.press('Escape').catch(() => {});
+    if (await order(`build item ${item}`, 'Build', async () => { await tab('holding'); await unfold('v-build'); return pressBuild(`#hp-build [data-act="build"][data-item="${item}"]:not([disabled])`, 2_000); })) built++;
+    // (fix-rwp: a Build the world takes after order()'s 6 s wait — "NOT SENT" — still stands; counted from the world's own
+    //  orders, else the smoke asked again for a building whose tile was taken, "NOT PRESSED" for the rest of the game)
+    built = Math.max(built, (await orders()).filter(o => o.name === 'Build' && o.ok).length);
+    await escKey();
   } else if (!guard && built >= 2) {
     if ((m?.reserve?.[0] ?? 0) < 200) { const st = m.stores; if (st[0] >= 120 && st[3] >= 40 && st[5] >= 20) await train(200 - (m.reserve[0] ?? 0)); }
     else if (await muster(m.reserve[0])) guard = true;
-    await page.keyboard.press('Escape').catch(() => {});
+    await escKey();
   }
   if (built >= BUILDS.length) {
     const road = e.roads.find(r => r.own);
@@ -196,7 +212,7 @@ while (!result && Date.now() < deadline) {
         if ((m.reserve[0] ?? 0) >= Math.min(want, 200) && (n < 100 || m.reserve[0] >= want)) await muster(m.reserve[0]);
         else if (n >= 100) await train(n);
       }
-      await page.keyboard.press('Escape').catch(() => {});
+      await escKey();
     } else {
       await showGoal();
       const b = page.locator('#demo-goal [data-dg="eco"]:not([disabled])').first();
