@@ -1,0 +1,187 @@
+// fix-rwp: owner r0ze 2026-12-07 22:40 「全部おすすめで進めて」 (inbox 2026-12-07-2240-r0ze-all-recommended-wyl16-rwp.md;
+// details inbox 2026-12-07-2215-rec-winpaths-questions.md, reports/rec-winpaths.md). Display only: no rule changes.
+//
+//   Q-RWP-1 (a)  the Defeat screen that never showed (Ember, smoke-economy --nation 4, turn 116): an Escape meant for the
+//                drawer closed it at once. The screen ignores its keys and presses for RESULT_GRACE_MS, and the card
+//                offers "Show the result" once it was closed
+//   Q-RWP-3 (a)  a banner over the map when the world council chooses a nation (also the deciding one): councilBanners
+//   Q-RWP-4 (a)  "Confirming…" says when the result comes: confirmIn (the record's judgeNext / judgeTurn)
+//   Q-RWP-5 (a)  no Contribute once the player's science is 3/3 (being confirmed), on the card and in "While you wait"
+//   Q-RWP-6 (a)  no 「ターン N / 新しいターン」 banner while the result screen stands (fx/stage.mjs tollBanner)
+import test, { afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { setLang } from '../../permutation-server/web/lang.mjs';
+import * as S from '../screens/demoscience.mjs';
+import * as G from '../screens/demogoal.mjs';
+import * as WP from '../screens/demowin.mjs';
+import * as D from '../screens/demodiplo.mjs';
+import { tollBanner } from '../../permutation-server/web/frontier/fx/stage.mjs';
+import { TEXT, cardModel, cardHtml, scienceModel, scienceRows, outlookDigest, confirmIn, councilBanners, councilBannerHtml, COUNCIL_BANNER_MS, inResultGrace, RESULT_GRACE_MS, resultKeys } from '../demo/src/goalhud.mjs';
+
+afterEach(() => setLang('ja'));
+const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
+const GH = src('../demo/src/goalhud.mjs');
+
+// ------------------------------------------------------------------ Q-RWP-1
+test('Q-RWP-1 (a) the result screen ignores Escape / Enter / Space in its first moments, then works as before', () => {
+  const now = 1_000_000;
+  assert.equal(inResultGrace({ dataset: { shownAt: String(now) } }, now), true, 'just written');
+  assert.equal(inResultGrace({ dataset: { shownAt: String(now) } }, now + RESULT_GRACE_MS - 1), true);
+  assert.equal(inResultGrace({ dataset: { shownAt: String(now) } }, now + RESULT_GRACE_MS), false, 'after the grace');
+  assert.equal(inResultGrace({ dataset: {} }, now), false, 'no stamp (a fake page, an older box): no guard');
+  assert.equal(inResultGrace(null, now), false);
+  assert.ok(RESULT_GRACE_MS >= 800 && RESULT_GRACE_MS <= 2_000, `about a second (${RESULT_GRACE_MS})`);
+  // resultKeys on a fake page: an Escape inside the grace is swallowed (prevented, "Keep looking" not pressed), later it presses it
+  const listeners = {}, doc = { activeElement: null, body: null, defaultView: null };
+  doc.addEventListener = (type, fn) => { (listeners[type] ??= []).push(fn); };
+  const fire = (type, ev) => { for (const fn of listeners[type] ?? []) fn(ev); };
+  const look = { clicked: 0, click() { look.clicked++; }, focus() { doc.activeElement = look; } };
+  const box = { dataset: { shownAt: String(Date.now()) }, querySelector: s => (s === '[data-dr="look"]' ? look : null), querySelectorAll: () => [look], contains: x => x === look };
+  doc.getElementById = id => (id === 'demo-result' ? box : null);
+  resultKeys(doc);
+  const ev = () => { const e = { key: 'Escape', prevented: false, preventDefault() { e.prevented = true; } }; return e; };
+  const e1 = ev(); fire('keydown', e1);
+  assert.equal(e1.prevented, true, 'the Escape is the screen\'s (not the drawer\'s under it)');
+  assert.equal(look.clicked, 0, 'but inside the grace it does not close the screen');
+  box.dataset.shownAt = String(Date.now() - RESULT_GRACE_MS - 5);
+  const e2 = ev(); fire('keydown', e2);
+  assert.equal(look.clicked, 1, 'after the grace Escape is "Keep looking" (A11Y-6, unchanged)');
+  box.dataset.shownAt = String(Date.now());
+  for (const k of ['Enter', ' ']) { const e = { key: k, prevented: false, preventDefault() { e.prevented = true; } }; fire('keydown', e); assert.equal(e.prevented, true, `${JSON.stringify(k)} inside the grace: not taken`); }
+  box.dataset.shownAt = String(Date.now() - RESULT_GRACE_MS - 5);
+  { const e = { key: 'Enter', prevented: false, preventDefault() { e.prevented = true; } }; fire('keydown', e); assert.equal(e.prevented, false, 'Enter after the grace: the button\'s own'); }
+  // the page: the stamp and the click guard are written with the screen; the card's "Show the result" opens it again
+  assert.match(GH, /box\.dataset\.shownAt = String\(Date\.now\(\)\);/);
+  assert.doesNotMatch(GH, /box\.addEventListener\('click'/, 'a pointer click is taken at once (Play again as the screen shows)');
+  assert.match(GH, /if \(b\.dataset\.dg === 'result'\) \{ dismissed = null; pressing = 0; render\(true\); return; \}/);
+  assert.match(GH, /reopen: !!m\.result && dismissed === m\.result\.bell/);
+});
+
+const castles = [0, 1, 2, 3, 4, 5].map(n => ({ nation: n, p: n, q: 1, tile: 7, holder: n, since: 0 }));
+function record({ turn = 50, result = null, science = null, extra = {} } = {}) {
+  const g = { posted: 10, player: 0, turn, need: 3, rules: G.DEMO_GOAL, castles, progress: G.progressOf({ castles, bell: turn, postedBell: 10, rules: G.DEMO_GOAL }),
+    nextWave: null, waveTroops: 0, late: false, leader: 2, turnSecs: 12, result, favours: WP.NATION_PATHS.map(x => x.path), ...extra };
+  if (science) g.science = science;
+  return g;
+}
+
+test('Q-RWP-1 (a) after "Keep looking" the card offers "Show the result" (EN + JA); not before the result, not while the screen stands', () => {
+  const lost = { state: 'lost', bell: 99, nations: [2], paths: [{ path: 'territory', nations: [2] }] };
+  for (const l of ['en', 'ja']) {
+    setLang(l);
+    const t = TEXT[l];
+    const closed = cardHtml(cardModel(record({ turn: 101, result: lost })), t, { reopen: true });
+    assert.ok(closed.includes(`<p class="dg-reopen"><button type="button" data-dg="result">${t.reopen}</button></p>`), closed);
+    assert.ok(closed.indexOf('data-dg-ended=') < closed.indexOf('data-dg="result"'), 'under the "game is over" line');
+    assert.doesNotMatch(cardHtml(cardModel(record({ turn: 101, result: lost })), t), /data-dg="result"/, 'the screen stands: no button');
+    assert.doesNotMatch(cardHtml(cardModel(record()), t, { reopen: true }), /data-dg="result"/, 'no result: no button');
+  }
+  assert.equal(TEXT.en.reopen, 'Show the result');
+  assert.equal(TEXT.ja.reopen, '結果の画面を見る');
+});
+
+// ------------------------------------------------------------------ Q-RWP-3
+test('Q-RWP-3 (a) councilBanners: every new session that chose a nation — also once the record has the result; none after a reload', () => {
+  const rules = { ...D.DEMO_DIPLOMACY ?? {}, needStreak: 2 };
+  const dip = sessions => ({ rules, sessions });
+  const s1 = { bell: 100, chosen: 0, streak: 1, total: [4, 0, 1, 0, 0, 0] }, s2 = { bell: 110, chosen: 0, streak: 2, total: [4, 0, 1, 0, 0, 0] };
+  const sN = { bell: 120, chosen: null, streak: 0, total: [1, 1, 1, 1, 1, 1] }, sR = { bell: 130, chosen: 3, streak: 1, total: [0, 0, 0, 4, 0, 0] };
+  const prev = record({ extra: { diplomacy: dip([s1]) } });
+  assert.deepEqual(councilBanners(prev, record({ extra: { diplomacy: dip([s1, s2]) } })), [{ key: 'cb:110', nation: 0, k: 2, need: 2, bell: 110, mine: true }]);
+  const withResult = record({ result: { state: 'won', bell: 110, nations: [0], paths: [{ path: 'diplomacy', nations: [0] }] }, extra: { diplomacy: dip([s1, s2]) } });
+  assert.equal(councilBanners(prev, withResult).length, 1, 'the deciding council is shown even when the result came in the same look');
+  assert.deepEqual(councilBanners(record({ extra: { diplomacy: dip([s1, s2]) } }), record({ extra: { diplomacy: dip([s1, s2, sN, sR]) } })).map(b => [b.bell, b.nation, b.mine]), [[130, 3, false]], 'a council that chose nobody: no banner');
+  assert.deepEqual(councilBanners(null, record({ extra: { diplomacy: dip([s1, s2]) } })), [], 'the first record of the page (a reload): none');
+  assert.deepEqual(councilBanners(record({ extra: { diplomacy: dip([]), player: 1 } }), record({ extra: { diplomacy: dip([s1]) } })), [], 'another player (a new world): none');
+  assert.deepEqual(councilBanners(prev, record()), [], 'no diplomacy path: none');
+});
+
+test('Q-RWP-3 (a) the council banner\'s words (EN + JA): who was chosen, k/need, what it means', () => {
+  setLang('en');
+  const en = councilBannerHtml({ nation: 0, k: 1, need: 2, bell: 100, mine: true }, TEXT.en);
+  assert.ok(en.includes('World council: your nation chosen (1/2)') && en.includes('Chosen once more in a row, and you win.') && en.includes('Turn 100'), en);
+  const enR = councilBannerHtml({ nation: 0, k: 2, need: 2, bell: 123, mine: false }, TEXT.en);
+  assert.ok(enR.includes('World council: Aster chosen (2/2)') && enR.includes('Aster&#39;s diplomacy win is being confirmed.') || enR.includes("Aster's diplomacy win is being confirmed."), enR);
+  assert.equal(TEXT.en.cbSub('Dunmar', 1, 3, false), 'Chosen 2 times more in a row, Dunmar wins.');
+  setLang('ja');
+  const ja = councilBannerHtml({ nation: 0, k: 2, need: 2, bell: 123, mine: false }, TEXT.ja);
+  assert.ok(ja.includes('世界会議：アステルが選ばれました（2/2）') && ja.includes('アステルの外交の勝利を確かめています。') && ja.includes('ターン 123'), ja);
+  assert.equal(TEXT.ja.cbSub('ダンマール', 1, 2, false), 'あと1回続けて選ばれるとダンマールの勝ちです。');
+  assert.ok(COUNCIL_BANNER_MS >= 4_000 && COUNCIL_BANNER_MS <= 10_000);
+  // the page: shown from warn() before goalAlerts (which tells nothing once the record has a result); a polite status under the result screen
+  assert.match(GH, /const cbs = councilBanners\(base, g\)\.filter\(b => !told\.has\(b\.key\)\);/);
+  assert.match(GH, /el\.setAttribute\('role', 'status'\); el\.setAttribute\('aria-live', 'polite'\);/);
+  assert.match(GH, /#demo-council\{position:fixed;[^}]*z-index:190;/, 'under the result screen (200)');
+  assert.match(GH, /#demo-council\.dcb-over\{z-index:210;top:12px\}/, 'the deciding council with its result in the same look: above the dimmed screen, at the top');
+  assert.match(GH, /doc\.getElementById\('demo-council'\)\?\.classList\.toggle\('dcb-over', !!doc\.getElementById\('demo-result'\)\);/);
+  assert.match(GH, /@media \(prefers-reduced-motion:reduce\)\{#demo-council\{animation:none\}\}/);
+});
+
+// ------------------------------------------------------------------ Q-RWP-4
+test('Q-RWP-4 (a) confirmIn: the dial turns until the judgement that posts a reach', () => {
+  setLang('en');
+  assert.equal(confirmIn({ turn: 114, judgeNext: 113, judgeTurn: 115 }, 113), 1, 'the next judgement (of 113) runs in turn 115: next turn');
+  assert.equal(confirmIn({ turn: 115, judgeNext: 113, judgeTurn: 115 }, 113), 0, 'this turn');
+  assert.equal(confirmIn({ turn: 114, judgeNext: 113, judgeTurn: 115 }, 114), 2, 'a reach after judgeNext waits for its own turn\'s judgement');
+  assert.equal(confirmIn({ turn: 114 }, 113), null, 'an older record: not known');
+  assert.equal(confirmIn({ turn: 114, judgeNext: 113, judgeTurn: 115 }, null), null);
+  // the card model: the player's own and a rival's
+  const cs = castles.map(c => (c.nation === 1 || c.nation === 3 || c.nation === 4 ? { ...c, holder: 0, since: 20 } : c));
+  const g = { ...record({ turn: 41 }), castles: cs, progress: G.progressOf({ castles: cs, bell: 41, postedBell: 10, rules: G.DEMO_GOAL }), judgeNext: 40, judgeTurn: 42 };
+  const m = cardModel(g);
+  assert.equal(m.confirming, true);
+  assert.equal(m.confirmIn, 1, `reach ${g.progress[0].reachAt}, judged next turn`);
+  assert.equal(cardModel({ ...g, judgeTurn: undefined }).confirmIn, null);
+  const html = cardHtml(m, TEXT.en);
+  assert.ok(html.includes('Held long 3/3 ✓ Confirming… result next turn'), 'the pill');
+  assert.ok(html.includes('All 3 held long ✓ Victory is being confirmed: the result comes next turn.'), 'the line');
+  const rg = { ...g, player: 5, castles: cs, progress: G.progressOf({ castles: cs, bell: 41, postedBell: 10, rules: G.DEMO_GOAL }) };
+  assert.ok(cardHtml(cardModel(rg), TEXT.en).includes('Rival Aster has held 3 — the result comes next turn.'), 'a rival\'s');
+});
+
+test('Q-RWP-4 (a) the words (EN + JA): this turn / next turn / in N turns, the old words when the record does not say', () => {
+  const want = {
+    en: [[null, 'Held long 3/3 ✓ Confirming…', 'in a few turns'], [0, 'Held long 3/3 ✓ Confirming… result this turn', 'this turn'], [1, 'Held long 3/3 ✓ Confirming… result next turn', 'next turn'], [3, 'Held long 3/3 ✓ Confirming… result in 3 turns', 'in 3 turns']],
+    ja: [[null, '守り切った 3/3 ✓ 確認中…', '数ターンで'], [0, '守り切った 3/3 ✓ 確認中…結果はこのターン', 'このターンのうちに'], [1, '守り切った 3/3 ✓ 確認中…結果は次のターン', '次のターンに'], [3, '守り切った 3/3 ✓ 確認中…結果は3ターン後', '3ターン後に']],
+  };
+  for (const [l, rows] of Object.entries(want)) {
+    const t = TEXT[l];
+    for (const [left, pill, when] of rows) {
+      assert.equal(t.pillConfirming(3, left), pill);
+      assert.ok(t.pillConfirming(3, left).startsWith(t.pill(3, 3)), 'the pill before/after the window is its prefix (fix-loop38)');
+      assert.ok(t.confirming(3, left).includes(when), `${l} ${left}: ${t.confirming(3, left)}`);
+      assert.ok(t.rivalConfirming('X', 3, left).includes(when));
+    }
+  }
+  // the world: the record's judgeTurn is the dial turn of the next resolve step (display only)
+  assert.match(src('../screens/liveworld.mjs'), /judgeNext: st\.next\.resolve, judgeTurn: bellOf\(resolveAt\(st\.next\.resolve\)\),/);
+});
+
+// ------------------------------------------------------------------ Q-RWP-5
+test('Q-RWP-5 (a) no Contribute once the player knows the techs the science path needs (being confirmed), card and "While you wait"', () => {
+  const sci = known => ({ rules: S.DEMO_SCIENCE, start: 10, village: 25, perHour: 5, known,
+    techs: [0, 1, 2].map(id => ({ id, key: ['agriculture', 'masonry', 'bronze'][id], cost: 36, pledged: 36, known: true, first: { bell: 30, nations: [0] }, knownBy: [0] })).concat([{ id: 3, key: 'roads', cost: 48, pledged: 10, known: false, first: null, knownBy: [] }]) });
+  const need = S.DEMO_SCIENCE.need ?? 3;
+  const reached = record({ science: sci([need, 0, 0, 0, 0, 0]) }), short = record({ science: { ...sci([need - 1, 0, 0, 0, 0, 0]), techs: sci([0]).techs.map((x, i) => (i === 2 ? { ...x, known: false, pledged: 0, knownBy: [] } : x)) } });
+  for (const l of ['en', 'ja']) {
+    const t = TEXT[l];
+    assert.doesNotMatch(scienceRows(scienceModel(reached), t), /data-dg="sci"/, `${l}: 3/3 — no Contribute on Roads`);
+    assert.match(scienceRows(scienceModel(reached), t), /data-dg-tech="3"/, 'the row stays (display)');
+    assert.match(scienceRows(scienceModel(short), t), /data-dg="sci"/, `${l}: 2/3 — Contribute stays`);
+  }
+  assert.equal(outlookDigest(reached).science.next, null, '"While you wait": no next tech, so no Contribute there');
+  assert.notEqual(outlookDigest(short).science.next, null);
+});
+
+// ------------------------------------------------------------------ Q-RWP-6
+test('Q-RWP-6 (a) no turn banner while the result screen stands; the toll itself (ripple, chip) goes on', () => {
+  assert.equal(tollBanner({ land: { stage: 'village' } }), true);
+  assert.equal(tollBanner({ land: { stage: 'village' }, resultScreen: true }), false, 'the result screen stands');
+  assert.equal(tollBanner({ land: { stage: 'village' }, resultScreen: false }), true, '"Keep looking": the banners again');
+  assert.equal(tollBanner({ land: { stage: 'none' } }), false, 'before Join (Q-LP43-3 (a), unchanged)');
+  assert.match(GH, /if \(FS\) FS\.resultScreen = !!doc\.getElementById\('demo-result'\);/, 'kept every poll');
+  assert.match(GH, /rkeys\?\.pull\(\);\n\s*if \(FS\) FS\.resultScreen = true;/, 'set when the screen is written');
+  // ("Keep looking" removes the screen: the next poll — 700 ms — clears the flag; a turn lasts 12 s or more)
+  assert.match(GH, /setInterval\(poll, 700\);/);
+});

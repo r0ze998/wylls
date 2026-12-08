@@ -181,7 +181,8 @@ test('Q-VPR541-1 (a): the card folded or absent on a PC — nothing reaches into
   for (const view of ['1440x900', '1280x800']) for (const card of ['folded', null]) {
     const r = played(view, { card });
     assert.equal(r.frame.clear, undefined, `${view} ${card}: not cut`);
-    assert.equal(r.frame.stage, r.whole, `${view} ${card}: the whole stage`);
+    // (lane-d-catchup: battleFrame measures the stage now — main's fx.free(true), wyl16 — so it is an equal box, not the same object)
+    assert.deepEqual(r.frame.stage, r.whole, `${view} ${card}: the whole stage`);
     assert.ok(Math.abs(r.frame.x - (r.whole.left + r.whole.width / 2)) < 0.01, `${view} ${card}: in its middle`);
     assert.ok(r.texts.includes(FINAL.en) && r.texts.includes('Bounced home'), `${view} ${card}: the final number and the tag are drawn`);
     assert.equal(r.title && r.title.left <= r.whole.left + 0.5, true, `${view} ${card}: the title across the stage`);
@@ -194,7 +195,8 @@ test('Q-FML-2 (a) stays: a phone, upright or held sideways, is not framed round 
     assert.ok(w < NARROW || h < FB.BATTLE_CLEAR_HEIGHT);
     const r = played(view);
     assert.equal(r.frame.clear, undefined, `${view}: not cut`);
-    assert.equal(r.frame.stage, r.whole, `${view}: the whole stage`);
+    // (lane-d-catchup: battleFrame measures the stage now — main's fx.free(true), wyl16 — so it is an equal box, not the same object)
+    assert.deepEqual(r.frame.stage, r.whole, `${view}: the whole stage`);
     assert.ok(Math.abs(r.frame.x - (r.whole.left + r.whole.width / 2)) < 0.01, `${view}: in its middle`);
   }
 });

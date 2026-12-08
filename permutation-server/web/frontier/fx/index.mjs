@@ -13,7 +13,7 @@ import { fx, paintGround } from './engine.mjs';
 import { installEffects } from './effects.mjs';
 import { installStage } from './stage.mjs';
 import { audio } from './audio.mjs';
-import { setMotionSource } from './motion.mjs';
+import { setMotionSource, setShakeSource } from './motion.mjs';
 
 export { fx } from './engine.mjs';
 export { emit, on } from './bus.mjs';
@@ -23,8 +23,9 @@ export { fxNow } from './clock.mjs';
 let installed = false;
 
 /** Start the effects layer on a page. Returns the engine. */
-export function startFx({ map = null, canvas = null, effects = null, search = globalThis.location?.search ?? '', stage = null } = {}) {
+export function startFx({ map = null, canvas = null, effects = null, shake = null, search = globalThis.location?.search ?? '', stage = null } = {}) {
   if (effects) setMotionSource(effects);
+  if (shake) setShakeSource(shake);
   if (!installed) { installEffects(fx); installStage(fx); installed = true; }
   const doc = canvas?.ownerDocument ?? null;
   if (!doc?.createElement || !doc.head) return fx;

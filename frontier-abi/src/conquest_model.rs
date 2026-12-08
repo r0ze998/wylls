@@ -197,6 +197,87 @@ pub fn decode_records(pd: &[u8]) -> R<[Record; P::SITES_N]> {
 
 // ------------------------------------------------------------ the keep
 
+/// Fortification (Q-ERA-E-2 (b), Q-ERA-E2-1 (a), owner r0ze 2026-12-05
+/// 19:11): the keep record's three reserved bytes (`keep::RSV_29`) name the
+/// holder's village registered on the keep — `site + 1` (0: none), the site
+/// mirror's `gen` at registration, `faction + 1`. Written only by
+/// WideResearchApply (a village whose techs in effect include fortification,
+/// of the keep's holder, in the keep's province); never by a V1 world (the
+/// tech cannot be learned there), so V1 keeps keep these bytes zero.
+pub mod fort {
+    use super::KP;
+    pub const SITE: usize = KP::RSV_29;
+    pub const GEN: usize = KP::RSV_29 + 1;
+    pub const FACTION: usize = KP::RSV_29 + 2;
+}
+
+/// The keep's fortification registration `(site, gen, faction)`, if any.
+pub fn fort_registration(pd: &[u8]) -> R<Option<(u8, u8, u8)>> {
+    let o = P::KEEP;
+    let d = pd.get(o..o + KP::SIZE).ok_or(BAD)?;
+    let (s, g, f) = (d[fort::SITE], d[fort::GEN], d[fort::FACTION]);
+    if s == 0 || s as usize > P::SITES_N || f == 0 {
+        return Ok(None);
+    }
+    Ok(Some((s - 1, g, f - 1)))
+}
+
+/// Whether the registered village still counts for the keep `k`: registered
+/// for the keep's holder, and the site mirror still shows that nation's
+/// village there at the registered generation (a capture, a release or a
+/// change of holder ends it; Q-ERA-E2-1 (a) "recheck at capture").
+pub fn fortified(pd: &[u8], k: &Keep) -> R<bool> {
+    let Some((s, g, f)) = fort_registration(pd)? else {
+        return Ok(false);
+    };
+    if f != k.holder {
+        return Ok(false);
+    }
+    let m = P::site(s as usize);
+    let at = |x: usize| pd.get(m + x).copied().ok_or(BAD);
+    Ok(at(SM::STATE)? == SM::STATE_HOLDING && at(SM::FACTION)? == f && at(SM::GEN)? == g)
+}
+
+/// The held bells keep `k` needs to be taken now: its `required`, × 1.1
+/// rounded up while it is [`fortified`] (`research::keep_bells`).
+pub fn keep_take_bells(pd: &[u8], k: &Keep) -> R<u8> {
+    use permutation_rules::frontier::research;
+    Ok(research::keep_bells(
+        &research::RESEARCH_V1,
+        fortified(pd, k)?,
+        k.required,
+    ))
+}
+
+/// Registers the village at `site` of nation `faction` on the province's
+/// keep (WideResearchApply, Q-ERA-E2-1 (a)): only when the province has a
+/// keep held by `faction` and the site mirror shows `faction`'s village at
+/// `site`. `Ok(true)` when the bytes changed; `Ok(false)` when there is
+/// nothing to register or an equal registration that still counts stands.
+pub fn register_fort(pd: &mut [u8], site: u8, faction: u8) -> R<bool> {
+    let Some(k) = read_keep(pd)? else {
+        return Ok(false);
+    };
+    if k.holder != faction || site as usize >= P::SITES_N {
+        return Ok(false);
+    }
+    let m = P::site(site as usize);
+    let at = |x: usize| pd.get(m + x).copied().ok_or(BAD);
+    if at(SM::STATE)? != SM::STATE_HOLDING || at(SM::FACTION)? != faction {
+        return Ok(false);
+    }
+    let gen = at(SM::GEN)?;
+    if fort_registration(pd)? == Some((site, gen, faction)) {
+        return Ok(false);
+    }
+    let o = P::KEEP;
+    let d = pd.get_mut(o..o + KP::SIZE).ok_or(BAD)?;
+    d[fort::SITE] = site + 1;
+    d[fort::GEN] = gen;
+    d[fort::FACTION] = faction + 1;
+    Ok(true)
+}
+
 /// The keep record (`None` when `tile == 0xFF`: rings 0–1).
 pub fn read_keep(pd: &[u8]) -> R<Option<Keep>> {
     let o = P::KEEP;
@@ -525,8 +606,12 @@ pub fn step(pd: &mut [u8], b: u32, rep: &BellReport, prm: &StepParams) -> R<Step
             None => ([(0, 0, 0); crate::v2::entry::MAX_CANDIDATES], 0),
         };
         let caps = &mut caps[..n];
+        // fortification: the take needs the fortified bells while the
+        // registered village stands; the stored `required` stays the base
+        k.required = keep_take_bells(pd, &before)?;
         let ev = kkeep::advance(&mut k, b, kr, &prm.cq.keep_params(), caps)
             .map_err(|_| kernel(sub::KEEP))?;
+        k.required = before.required;
         match ev {
             KeepEvent::None | KeepEvent::Paused => {}
             KeepEvent::Contest(f) => out.push(event::KEEP_SITE, event::KEEP_CONTEST, f, k.progress),

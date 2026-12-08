@@ -1,0 +1,153 @@
+// tile-edges (owner 12-08 「タイル系注力して」): where kinds of land meet, map/tileedges.mjs paints a ragged bleed of
+// the stronger land's own texture, undergrowth beside woods, foothills and scree, reeds on the shore — visual only,
+// baked into a province's ground bitmap, fetched as its own chunk (not in the walletless demo's first-load script).
+// Held here: the shared per-tile seed contract (tileHash, tile-art's formula); the rank order (the stronger kind
+// bleeds into the weaker, never back; one rank: exactly one side); nothing on a site's tile, nor across a road or a
+// river; the shore's dressing only on the land's side; deterministic pictures; context tolerance; and in
+// map/sprites.mjs: a dynamic import only, ?edges=off, the bitmap key carries the chunk, the grid as before by default.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { project } from '../../permutation-server/web/map.mjs';
+import { tileHash, stream, RANK, SALT, inLoops, paintBleed, paintFringe, paintShoreDress, paintEdges, edgeStats } from '../../permutation-server/web/frontier/map/tileedges.mjs';
+
+const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
+const SPRITES = '../../permutation-server/web/frontier/map/sprites.mjs';
+
+/** A context that records every call (clip, drawImage, fill ...). */
+function recorder() {
+  const calls = [];
+  const grad = { addColorStop() {} };
+  return new Proxy({ calls, globalAlpha: 1 }, {
+    get(o, k) {
+      if (k in o) return o[k];
+      if (k === 'createRadialGradient' || k === 'createLinearGradient') return () => grad;
+      return (...a) => { calls.push([k, ...a]); };
+    },
+    set(o, k, v) { o[k] = v; return true; },
+  });
+}
+const tile = (q, r, name, extra = {}) => { const c = project(q, r); return { q, r, name, x: c.x, y: c.y, ...extra }; };
+function world(list) {
+  const by = new Map(list.map(t => [`${t.q},${t.r}`, t]));
+  const img = new Map();
+  return {
+    by,
+    opts: {
+      nameAt: (q, r) => by.get(`${q},${r}`)?.name ?? null,
+      tileAt: (q, r) => by.get(`${q},${r}`) ?? null,
+      imageAt: (q, r) => { const t = by.get(`${q},${r}`); if (!t) return null; const k = `${t.name}_${t.v ?? 1}`; return img.get(k) ?? img.set(k, { k }).get(k); },
+      drawAt: function (im, x, y) { this.g.drawImage(im, x, y); },
+    },
+  };
+}
+const draws = g => g.calls.filter(c => c[0] === 'drawImage');
+
+test('the shared seed: tile-art\'s tileHash formula, deterministic, salts 200+ are this file\'s', () => {
+  // the contract (inbox 2026-12-08-1850-tile-art-shared-seed.md), recomputed here
+  const ref = (q, r, salt) => { let h = Math.imul(q | 0, 0x9E3779B1) ^ Math.imul(r | 0, 0x85EBCA77) ^ Math.imul(salt | 0, 0xC2B2AE3D); h ^= h >>> 15; h = Math.imul(h, 0x2C1B3C6D); h ^= h >>> 12; h = Math.imul(h, 0x297A2D39); h ^= h >>> 15; return h >>> 0; };
+  for (const [q, r, s] of [[0, 0, 1], [-4, 16, 200], [123, -77, 204], [5, 5, 100]]) assert.equal(tileHash(q, r, s), ref(q, r, s));
+  assert.ok(Object.values(SALT).every(s => s >= 200 && s < 220), 'tile-edges salts 200..219 (tile-props 100..199, tile-art 1..5)');
+  const a = stream(42), b = stream(42);
+  for (let i = 0; i < 5; i++) { const x = a(); assert.equal(x, b()); assert.ok(x >= 0 && x < 1); }
+});
+
+test('bleed: the stronger kind reaches into the weaker only, one side for one rank, never onto a site, a road or a river edge', () => {
+  assert.ok(RANK.hills > RANK.plains && RANK.plains > RANK.grassland && RANK.mountain > RANK.hills);
+  const plains = tile(0, 0, 'plains'), hills = tile(0, 1, 'hills');
+  const w = world([plains, hills]);
+  const g = recorder(); w.opts.g = g;
+  assert.equal(paintBleed(g, [plains, hills], { ...w.opts, drawAt: w.opts.drawAt.bind(w.opts) }), 1, 'one edge bled');
+  // hills' texture laid over the plains tile, twice (the two feathered steps), never plains over hills: its middle on
+  // the middle of the shared edge (its inner texture, not its shaded rim), half way between the two tiles' middles
+  const d = draws(g);
+  assert.equal(d.length, 2);
+  const mx = (plains.x + hills.x) / 2, my = (plains.y + hills.y) / 2;
+  assert.ok(d.every(c => c[1].k === 'hills_1' && Math.abs(c[2] - mx) < 1e-6 && Math.abs(c[3] - my) < 1e-6), JSON.stringify(d.map(c => c.slice(2))));
+  assert.ok(g.calls.filter(c => c[0] === 'clip').length === 2);
+  // one rank, two grounds (two variants): exactly one of the two sides
+  const a = tile(3, 3, 'grassland', { v: 1 }), b = tile(3, 4, 'grassland', { v: 2 }), w2 = world([a, b]), g2 = recorder(); w2.opts.g = g2;
+  assert.equal(paintBleed(g2, [a, b], { ...w2.opts, drawAt: w2.opts.drawAt.bind(w2.opts) }), 1);
+  // the same ground: nothing
+  const c = tile(6, 6, 'grassland'), e = tile(6, 7, 'grassland'), w3 = world([c, e]), g3 = recorder(); w3.opts.g = g3;
+  assert.equal(paintBleed(g3, [c, e], { ...w3.opts, drawAt: w3.opts.drawAt.bind(w3.opts) }), 0);
+  // a site's tile receives nothing; a site's tile does not reach out either
+  for (const [x, y] of [[{ site: 0 }, {}], [{}, { site: 0 }]]) {
+    const p = tile(0, 0, 'plains', x), h = tile(0, 1, 'hills', y), ww = world([p, h]), gg = recorder(); ww.opts.g = gg;
+    assert.equal(paintBleed(gg, [p, h], { ...ww.opts, drawAt: ww.opts.drawAt.bind(ww.opts) }), 0);
+  }
+  // a road running across that edge (both tiles carry it) and a river crossing it: left alone
+  const pr = tile(0, 0, 'plains', { road: true }), hr = tile(0, 1, 'hills', { road: true }), wr = world([pr, hr]), gr = recorder(); wr.opts.g = gr;
+  assert.equal(paintBleed(gr, [pr, hr], { ...wr.opts, drawAt: wr.opts.drawAt.bind(wr.opts) }), 0);
+  const pv = tile(0, 0, 'plains', { river: 1 << 3 }), wv = world([pv, hills]), gv = recorder(); wv.opts.g = gv;   // edge 3 = (0, +1)
+  assert.equal(paintBleed(gv, [pv, hills], { ...wv.opts, drawAt: wv.opts.drawAt.bind(wv.opts) }), 0);
+  // water and unknown hexes: not land, no bleed
+  const wl = tile(0, 1, 'water'), ww2 = world([plains, wl]), gw = recorder(); ww2.opts.g = gw;
+  assert.equal(paintBleed(gw, [plains, wl], { ...ww2.opts, drawAt: ww2.opts.drawAt.bind(ww2.opts) }), 0);
+});
+
+test('fringe: undergrowth beside a wood and mounds/stones beside hills, on the receiving tile only, the same picture every time', () => {
+  const grass = tile(0, 0, 'grassland'), wood = tile(1, 0, 'forest'), hill = tile(0, 1, 'hills');
+  const w = world([grass, wood, hill]);
+  const run = () => { const g = recorder(); const n = paintFringe(g, [grass, wood, hill], w.opts); return { n, calls: JSON.stringify(g.calls) }; };
+  const a = run(), b = run();
+  assert.ok(a.n >= 5, `pieces laid (${a.n})`);
+  assert.equal(a.calls, b.calls, 'deterministic');
+  // a road tile carries no fringe; a site's tile none either
+  const g2 = recorder();
+  assert.equal(paintFringe(g2, [tile(0, 0, 'grassland', { road: true }), wood], world([tile(0, 0, 'grassland', { road: true }), wood]).opts), 0);
+  assert.equal(paintFringe(recorder(), [tile(0, 0, 'grassland', { site: 2 }), wood], world([tile(0, 0, 'grassland', { site: 2 }), wood]).opts), 0);
+  // the wood itself receives nothing from the grass (only the stronger spills)
+  assert.equal(paintFringe(recorder(), [wood], w.opts), 0);
+});
+
+test('shore: reeds and pebbles on the land\'s side of the coast only, out of a tile\'s middle', () => {
+  assert.equal(inLoops([[[0, 0], [10, 0], [10, 10], [0, 10]]], 5, 5), true);
+  assert.equal(inLoops([[[0, 0], [10, 0], [10, 10], [0, 10]]], 15, 5), false);
+  // a lake hex at (0, 0), land all round: its coast is a loop round its middle
+  const lake = tile(0, 0, 'water'), lc = project(0, 0);
+  const loop = Array.from({ length: 48 }, (_, i) => { const a = i / 48 * Math.PI * 2; return [lc.x + Math.cos(a) * 30, lc.y + Math.sin(a) * 18]; });
+  const ring = [[0, -1], [-1, 0], [-1, 1], [0, 1], [1, 0], [1, -1]].map(([q, r]) => tile(q, r, 'grassland'));
+  const g = recorder();
+  const n = paintShoreDress(g, [lake, ...ring], [loop], {});
+  assert.ok(n > 3, `pieces on the shore (${n})`);
+  // every reed's foot (the moveTo its blade's curve starts from) lies on the land: outside the loop
+  const feet = g.calls.filter((c, i) => c[0] === 'moveTo' && g.calls[i + 1]?.[0] === 'quadraticCurveTo');
+  assert.ok(feet.length > 0, 'reeds laid');
+  assert.deepEqual(feet.filter(([, x, y]) => inLoops([loop], x, y)), [], 'no reed stands in the water');
+  // the lake's own corners outside its coast are land to the eye (groundblend gives them to the land): reeds may stand
+  // there too; a picture with no tile under the coast, or a lake under cloud, has none
+  assert.ok(paintShoreDress(recorder(), [lake], [loop], {}) > 0);
+  assert.equal(paintShoreDress(recorder(), [], [loop], {}), 0);
+  assert.equal(paintShoreDress(recorder(), [{ ...lake, cloud: true }], [loop], {}), 0);
+});
+
+test('context tolerance: no clip / no drawImage → nothing drawn, nothing thrown; paintEdges parts and stats', () => {
+  const grass = tile(0, 0, 'grassland'), wood = tile(1, 0, 'forest');
+  const w = world([grass, wood]);
+  assert.deepEqual(paintEdges({}, [grass, wood], w.opts), { bleed: 0, fringe: 0, shore: 0 });
+  assert.deepEqual(paintEdges(null, [grass, wood], w.opts), { bleed: 0, fringe: 0, shore: 0 });
+  const before = edgeStats.pictures, g = recorder(); w.opts.g = g;
+  const out = paintEdges(g, [grass, wood], { ...w.opts, drawAt: w.opts.drawAt.bind(w.opts) }, 'land');
+  assert.ok(out.fringe > 0 && out.shore === 0);
+  assert.equal(edgeStats.pictures, before + 1);
+  assert.equal(paintEdges(recorder(), [grass, wood], { ...w.opts, loops: [] }, 'shore').fringe, 0);
+});
+
+test('map/sprites.mjs: the edges are a dynamic import only, off by ?edges=off / ?country=0, in the bitmap key, the grid unchanged by default', () => {
+  const s = src(SPRITES);
+  assert.doesNotMatch(s, /^import [^(]*from '\.\/tileedges\.mjs';/m, 'never imported statically (first-load budget)');
+  assert.match(s, /import\('\.\/tileedges\.mjs'\)/);
+  assert.match(s, /const EDGES_OFF = tileSwitchOff\('edges'\) \|\| !SHORES_DRAWN;/);   // (tiles-all: the one switch list, map/tileswitch.mjs)
+  assert.match(s, /\$\{lo \? `~\$\{lo\}` : ''\}\$\{EDGES \? '\+e' : ''\}\|/, 'a bitmap made before the chunk is made again after it');
+  assert.match(s, /loadTileEdges\(\(\) => this\.onLoad\(\)\);/, 'its arrival repaints');
+  // order: blend, edges (land), swell, shores, edges (shore)
+  const c = s.slice(s.indexOf('const country = (list) => {'), s.indexOf('// territory over the ground of one tile'));
+  const at = k => c.indexOf(k);
+  assert.ok(at('paintBlend(g, list, opts)') < at("EDGES.paintEdges(g, list, { ...opts, ...edgeOpts }, 'land')"));
+  assert.ok(at("'land')") < at('paintSwell(g, list, opts)') && at('paintSwell(g, list, opts)') < at('paintShores(g, list, opts)') && at('paintShores(g, list, opts)') < at("'shore')"));
+  // the grid as before unless ?edgegrid=soft (Q-TE-1)
+  assert.match(s, /const GRID_INK = 'rgba\(24,34,26,0\.2\)';/);
+  assert.match(s, /g\.strokeStyle = EDGES && GRID_SOFT \? GRID_INK_SOFT : GRID_INK;/);
+  assert.match(s, /const GRID_SOFT = \/\[\?&\]edgegrid=soft\(\?:&\|\$\)\//);
+});

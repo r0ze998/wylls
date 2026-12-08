@@ -44,6 +44,7 @@
 // (arrivals: tile, stance, troops before and after, fate, owner tag), the
 // Province before the bell (the report's province_before_b64: residents,
 // garrisons, camp) and the Province after (the current envelope).
+import { warpScene } from './warp.mjs';
 import { RADIUS, FLATTEN, project } from '../../map.mjs';
 import { tileHex } from '../fgeo.mjs';
 import { troopsOf } from '../fmarch.mjs';
@@ -51,6 +52,8 @@ import { keepFromProvince } from '../fconquest.mjs';
 import { FACTION_FILL, FACTION_DARK, FACTION_LIGHT, FACTION_MARK, sigilPath } from './avatar.mjs';
 import { baseDisc, unitFigure, UNIT_KINDS } from './units.mjs';
 import { paintMini, preloadMinis } from './minis.mjs';
+import { paintBattleMini, preloadBattleSheets } from './battlesheet.mjs';
+import { paintRam, preloadRam, RAM_SPAN } from './siege.mjs';
 import { clamp01, lerp, span, inQuad, inCubic, outQuad, outCubic, outExpo, outBack, inOutQuad } from '../fx/ease.mjs';
 import { standing } from '../map/tilt.mjs';
 import { sideOutcome } from './outcome.mjs';
@@ -105,6 +108,18 @@ function withVillages(scene, province, ownTiles = null) {
  * had troops. They stand as a garrison does (`kind: 'garrison'`, id `keep`). `after`: the keep's troops in the
  * province after the turn while the same nation holds it, 0 once it does not; null when that province is not known.
  */
+/**
+ * (WYL-16 roster, Q-W16R-4 a) Whether a village's garrison stood behind walls at the bell: the same reading as the
+ * report's (screens/report.mjs: walls committed, or a walls build whose bell has come). Visual only: the scene shows a
+ * ram on such a tile (people/siege.mjs); what the walls did to the numbers is the record's.
+ */
+const NO_BELL = 0xffffffff;
+export function wallsAt(m, bell) {
+  if (!m) return false;
+  if (Number(m.wallsCommitted ?? 0) > 0) return true;
+  return [[m.wallItem0Bell, m.wallItem0Delta], [m.wallItem1Bell, m.wallItem1Delta]].some(([eff, d]) => Number(d ?? 0) > 0 && eff !== undefined && eff !== NO_BELL && Number.isFinite(Number(bell)) && eff <= bell);
+}
+
 export function keepDefenders(province, afterProvince, arrivals) {
   const k = keepFromProvince(province);
   if (!k || !(Number(k.troops) > 0) || !arrivals.some(a => a.tile === k.tile && a.faction !== k.holder)) return null;
@@ -132,7 +147,7 @@ function arrivalScene({ p, q, bell, arrivals, before, after }) {
     const sitesNow = Array.from(after.sites ?? []);
     (after.siteMirror ?? []).forEach((m, j) => {
       if (!m || m.state !== 1 || !byTile.has(sitesNow[j]) || troopsOf(m.garrison) <= 0) return;
-      byTile.get(sitesNow[j]).defenders.push({ id: `g${j}`, faction: m.faction, stance: 3, before: troopsOf(m.garrison), after: null, fate: 'Stays', kind: 'garrison' });
+      byTile.get(sitesNow[j]).defenders.push({ id: `g${j}`, faction: m.faction, stance: 3, before: troopsOf(m.garrison), after: null, fate: 'Stays', kind: 'garrison', ...(wallsAt(m, bell) ? { walls: true } : {}) });
     });
   }
   for (const e of before?.entries ?? []) {
@@ -146,7 +161,7 @@ function arrivalScene({ p, q, bell, arrivals, before, after }) {
     if (!m || m.state !== 1 || !byTile.has(sites[j]) || troopsOf(m.garrison) <= 0) return;
     const a = after?.siteMirror?.[j];
     const left = a ? troopsOf(a.garrison) : null;
-    byTile.get(sites[j]).defenders.push({ id: `g${j}`, faction: m.faction, stance: 3, before: troopsOf(m.garrison), after: left, fate: left === 0 ? 'Destroyed' : left === null ? null : 'Stays', kind: 'garrison' });
+    byTile.get(sites[j]).defenders.push({ id: `g${j}`, faction: m.faction, stance: 3, before: troopsOf(m.garrison), after: left, fate: left === 0 ? 'Destroyed' : left === null ? null : 'Stays', kind: 'garrison', ...(wallsAt(m, bell) ? { walls: true } : {}) });
   });
   if (before?.camp?.state === 1 && byTile.has(before.camp.tile)) {
     const left = after ? (after.camp?.state === 1 ? Number(after.camp.troops) : 0) : null;
@@ -187,7 +202,7 @@ export function residentScene({ p, q, bell, before, after }) {
     holderOf.set(sites[j], m.faction);
     if (troopsOf(m.garrison) <= 0) return;
     const left = troopsOf(after.siteMirror?.[j]?.garrison ?? 0);
-    at(sites[j]).push({ id: `g${j}`, faction: m.faction, stance: 3, before: troopsOf(m.garrison), after: left, fate: left === 0 ? 'Destroyed' : 'Stays', kind: 'garrison' });
+    at(sites[j]).push({ id: `g${j}`, faction: m.faction, stance: 3, before: troopsOf(m.garrison), after: left, fate: left === 0 ? 'Destroyed' : 'Stays', kind: 'garrison', ...(wallsAt(m, bell) ? { walls: true } : {}) });
   });
   if (before.camp?.state === 1) {
     const left = after.camp?.state === 1 ? Number(after.camp.troops) : 0;
@@ -229,8 +244,9 @@ export const BATTLE_SPEEDS = Object.freeze({ normal: 1, fast: 2.5, off: 0 });
  * A playing scene: `{scene, t0, speed}`; `paintBattle(ctx, play, {zoom, now, lossText})`
  * draws it at time `now` (s) and returns false once it is over. `speed` > 1 plays it faster.
  */
-export function startBattle(scene, now = wallNow(), speed = 1) {
-  return scene ? { scene, t0: now, speed: speed > 0 ? speed : 1 } : null;
+export function startBattle(scene, now = wallNow(), speed = 1, { warp = null } = {}) {
+  // (wyl16-playback: `warp` — the short playback's bent clock, PLAYBACK.knots — replaces the speed: people/warp.mjs)
+  return scene ? { scene, t0: now, speed: speed > 0 ? speed : 1, ...(warp ? { warp } : {}) } : null;
 }
 
 /**
@@ -240,7 +256,7 @@ export function startBattle(scene, now = wallNow(), speed = 1) {
 export function endBattle(play) { if (play) { play.t0 = -Infinity; play.off = true; } return play; }
 
 /** The scene's own time (s) at `now`. */
-export const battleTime = (play, now) => (now - play.t0) * (play.speed ?? 1) + (play.scene?.residents ? PHASE.deploy : 0);   // residents were there all along: no emerging from the mist
+export const battleTime = (play, now) => (play.warp ? warpScene(play.warp, now - play.t0) : (now - play.t0) * (play.speed ?? 1) + (play.scene?.residents ? PHASE.deploy : 0));   // residents were there all along: no emerging from the mist
 /** Whether a scene is still playing at `now`. */
 export const battleLive = (play, now) => !!play && battleTime(play, now) <= PHASE.end;
 /** "P,Q,tile" of every tile a playing scene covers (the map hides the host sprites there). */
@@ -258,6 +274,29 @@ export function battleTiles(plays, now) {
  * sparks, the sound) hangs on these four times.
  */
 export const BATTLE_HITS = Object.freeze([PHASE.melee + 0.22, PHASE.melee + 0.78, PHASE.melee + 1.32, PHASE.fates]);
+
+/**
+ * (wyl16-playback, r0ze WYL-16) The short playback of a clash the page already holds — the notice's 見る / View —: the
+ * same scene, the same figures and the same record, on a bent clock (people/warp.mjs) that tells it as move → attack →
+ * hit → kill in `SEQUENCE` real seconds (≤ 2.5 s, the brief's bound) and then lets the result stand.
+ *
+ *   0.00–0.50  move     the lines step in (deploy, at twice the scene's pace; the mist of the full scene is left out)
+ *   0.50–1.30  attack / hit   the three exchanges (≈ 2× pace: 0.27 s apart, each held 34 ms — two frames — by HIT_STOP)
+ *   1.30–1.60  kill     the deciding blow at the scene's own pace: its 70 ms hit-stop is 70 ms on screen
+ *   1.60–2.30  the fates play out (falls, the retreat, the holder's standard, the outcome plates; ≈ 1.9×)
+ *   2.30–3.20  the result stands still (the record's numbers and outcome, to be read), then the scene's own exit, 0.3 s
+ *
+ * Why these beats (sources in docs/frontier/ux/BATTLE-PLAYBACK.md): the impact is the slow part and everything around
+ * it is fast (Nijman 2013, "The Art of Screenshake": hit-stop on the hit that matters; Hicks et al. 2018: feedback in
+ * proportion to the event, never hiding the information); Wesnoth's attack animations put the strike's travel before
+ * the hit frame and the return after it (anticipation → contact → recovery).
+ */
+export const PLAYBACK = Object.freeze({
+  SEQUENCE: 2.3,
+  knots: Object.freeze([[0, PHASE.deploy], [0.5, PHASE.melee], [1.3, PHASE.fates - 0.15], [1.6, PHASE.fates + 0.15], [2.3, PHASE.fates + 1.5], [3.2, PHASE.fates + 1.5], [3.5, PHASE.end]].map(k => Object.freeze(k))),
+  /** A skipped playback: the result at once, standing, then the exit. */
+  skipped: Object.freeze([[0, PHASE.fates + 1.5], [1.1, PHASE.fates + 1.5], [1.4, PHASE.end]].map(k => Object.freeze(k))),
+});
 /** A contact holds the figures for this long (a hit-stop of 70 ms), then they catch up: the scene still ends at 7.0 s. */
 export const HIT_STOP = 0.07;
 const CATCH_UP = 0.14;
@@ -413,11 +452,47 @@ export function battlePlan(scene) {
     const h = tile.hex ?? tileHex(scene.p, scene.q, tile.idx);
     const sides = [sideOf(tile.attackers ?? [], -1, tile.idx), sideOf(tile.defenders ?? [], 1, tile.idx)];
     const fight = sides.every(s => s.groups.length > 0);
-    return { idx: tile.idx, q: h.q, r: h.r, c: project(h.q, h.r), sides, fight, village: tile.village ?? null, wins: fight ? exchangeWinners(sides[0], sides[1]) : [] };
+    const wins = fight ? exchangeWinners(sides[0], sides[1]) : [];
+    return { idx: tile.idx, q: h.q, r: h.r, c: project(h.q, h.r), sides, fight, village: tile.village ?? null, wins, siege: fight && siegeOf(tile), streak: fight ? spearStreak(sides, wins) : null };
   }) };
   plans.set(scene, plan);
   return plan;
 }
+
+/**
+ * (WYL-16 roster, Q-W16R-4 a) A tile's assault on walls: the attackers include a nation's host and the defenders a
+ * garrison behind walls or a keep's own defenders (a keep always fights behind walls: clash.rs `keep::garrison`, the
+ * report's reading). Then the scene shows a ram as the attackers' prop (people/siege.mjs). Never a unit: the rules
+ * have no siege unit, and nothing of the numbers changes. `{faction}` of the attackers' largest nation host, or null.
+ */
+export function siegeOf(tile) {
+  const walled = (tile?.defenders ?? []).some(d => d.walls === true || d.keep === true);
+  if (!walled) return null;
+  const host = [...(tile.attackers ?? [])].filter(a => a.faction >= 0 && a.faction < NEUTRAL && a.kind !== 'camp' && a.kind !== 'garrison').sort((a, b) => b.before - a.before)[0];
+  return host ? { faction: host.faction } : null;
+}
+
+/** The spear kinds whose deciding blow may chain (Q-W16R-3 a). */
+export const SPEAR_KINDS = Object.freeze(['spearman', 'pikeman']);
+/**
+ * (WYL-16 roster, Q-W16R-3 a) The chained spear light of a tile, or null: only on the blow that decides it, only when
+ * the side that lands it (`wins`, the record's own losses: exchangeWinners) has a nation's spear group, and only when
+ * at least two groups of the other side lost troops in the record. It links exactly those groups, the most hurt first;
+ * groups whose losses are not known are never linked. Visual only: the numbers are the record's.
+ * `{by: side index, from: group key, to: [group keys], faction}`.
+ */
+export function spearStreak(sides, wins) {
+  const w = wins?.[wins.length - 1] ?? 0;
+  if (!w) return null;
+  const by = w < 0 ? 0 : 1, striker = sides[by], other = sides[1 - by];
+  const spear = striker?.groups.find(g => !g.ranged && SPEAR_KINDS.includes(g.unit) && g.faction >= 0 && g.faction < NEUTRAL && g.kind !== 'camp');
+  if (!spear) return null;
+  const hurt = (other?.groups ?? []).filter(g => g.after !== null && g.before > g.after).sort((a, b) => (b.before - b.after) - (a.before - a.after));
+  if (hurt.length < 2) return null;
+  return { by, from: spear.key, to: hurt.map(g => g.key), faction: spear.faction };
+}
+/** The streak's timing (s from the deciding blow): one hop 130 ms, the next starting at 0.8 of it, a flash of 170 ms where it lands, all over within 0.42 s + the flash (AncientBeast's chain bolt, ideas only: WYL16-ROSTER §3). */
+export const STREAK = Object.freeze({ hop: 0.13, overlap: 0.8, flash: 0.17, max: 0.42 });
 
 /** Where a tile's scene stands at a zoom: its centre, the figure height `s`, the point of contact and each side's middle (world px). */
 export function battleStage(tile, zoom, fit = 1, layout = null) {
@@ -599,6 +674,9 @@ export function preloadBattle(scene, figurePx = 0) {
   // far out, and its sheets were then fetched in both sets; the 2x sheets are also the smaller files)
   const dpr = globalThis.devicePixelRatio || 1;
   const px = Math.max(leaderCellWidth(figurePx > 0 ? figurePx : CHARACTER_STAND.unit) * dpr, leaderCellWidth(CHARACTER_STAND.unit) * heroZoom(dpr) * dpr);
+  // (WYL-16 roster: the battle frames and a siege's ram are asked for now, with the scene, never with the page)
+  preloadBattleSheets((scene?.tiles ?? []).flatMap(t => [...(t.attackers ?? []), ...(t.defenders ?? [])].map(x => x.faction)));
+  if ((scene?.tiles ?? []).some(t => siegeOf(t))) preloadRam();
   for (const tile of scene?.tiles ?? []) for (const x of [...(tile.attackers ?? []), ...(tile.defenders ?? [])]) {
     const nation = x.faction >= 0 && x.faction < 6;
     preloadMinis(nation ? x.faction : null);
@@ -615,6 +693,19 @@ function paintCharacterFigure(ctx, f) {
 }
 function paintFigureFlat(ctx, f) {
   if (f.alpha <= 0.02) return;
+  // (WYL-16 roster, Q-W16R-7 a) the beat's own frame where the nation's battle sheet is here (people/battlesheet.mjs:
+  // the same model struck, struck back or fallen, lit by the same sun); its lean is in the frame, so the canvas only
+  // squashes it at the contact. The blow's light is the frame itself added over it (never a white silhouette)
+  if (f.beat && f.faction >= 0 && f.faction < 6) {
+    ctx.save();
+    ctx.translate(f.x, f.y - f.hop);
+    if (f.sx !== 1 || f.sy !== 1) ctx.scale(f.sx, f.sy);
+    const o = { faction: f.faction, face: f.face, beat: f.beat, alpha: f.alpha, shade: FIGURE_SHADE };
+    const ok = paintBattleMini(ctx, 0, 0, f.s, f.kind, o);
+    if (ok && f.flash > 0.02) { ctx.globalCompositeOperation = 'lighter'; paintBattleMini(ctx, 0, 0, f.s, f.kind, { ...o, alpha: f.alpha * f.flash * HIT_TINT * 0.45, shade: 0 }); }
+    ctx.restore();
+    if (ok) return;
+  }
   ctx.save();
   ctx.translate(f.x, f.y - f.hop);
   if (f.rot) ctx.rotate(f.rot);
@@ -913,6 +1004,74 @@ function paintLosses(ctx, side, st, t, k, e) {
   }
 }
 
+/**
+ * Where a side's character stands on a stage (world px): behind its line, facing the enemy, kept inside a narrow
+ * stage. `{x, half, cu}`. The one rule for the scene's painter and the hero's burst (fx/battle.mjs, Q-W16R-5 a).
+ */
+export function characterSpot(st, sgn, edge = 0) {
+  const cu = characterStandUnit(st.s, st.rest, edge), half = leaderCellWidth(cu) * LEADER_FIGURE.half;
+  let x = st.cx + sgn * ((st.rest + CHARACTER_STAND.rear) * st.s + half);
+  // (a narrow stage: the whole figure stays in the picture, the near rows of a tilted board being drawn a little wider)
+  if (edge > 0) x = Math.max(st.cx - edge + half * 1.06, Math.min(st.cx + edge - half * 1.06, x));
+  return { x, y: st.cy - CHARACTER_STAND.up * st.s, half, cu };
+}
+
+/** The ram's size against a figure's (it is drawn a little smaller than its render, so it does not hide the line it stands beside). */
+export const RAM_SCALE = 0.82;
+/** The ram of an assault on walls as a figure of the scene: beside the attackers' line, swung at each contact, left when they leave or fall. */
+function ramFigure(T, st, t, tau) {
+  const A = T.sides[0], s = st.s;
+  let push = 0;
+  for (const h of BATTLE_HITS) {
+    const u = tau - h;
+    // drawn back 250 ms, driven in 200 ms, the contact at its end; then it settles back
+    if (u >= -0.45 && u < -0.2) push = -0.18 * outQuad((u + 0.45) / 0.25);
+    else if (u >= -0.2 && u < 0) push = lerp(-0.18, 0.42, inCubic((u + 0.2) / 0.2));
+    else if (u >= 0 && u < 0.35) push = 0.42 * (1 - outCubic(u / 0.35));
+  }
+  let alpha = span(t, 0.4, 1.1), tilt = 0;
+  const fk = span(t, PHASE.fates + 0.14, PHASE.fates + 1.4);
+  if (fk > 0 && A.fate && A.fate !== 'Stays') {
+    // a broken assault: the ram lists and is left (Destroyed), or is drawn off with the host
+    if (A.fate === 'Destroyed') { tilt = 0.22 * outCubic(fk); alpha *= 1 - span(t, PHASE.losses, PHASE.losses + 0.8); }
+    else alpha *= 1 - 0.92 * smooth(fk);
+  }
+  alpha *= 1 - span(t, PHASE.end - 0.5, PHASE.end - 0.1);
+  const x = st.cx + A.sgn * (st.rest * 0.78 - push - RAM_SPAN * 0.2) * s, y = st.cy + s * 0.62;
+  return { ram: true, x, y, s: s * RAM_SCALE, faction: T.siege.faction, face: -A.sgn, alpha, tilt, strike: push > 0.3 };
+}
+
+/** The chained spear light (Q-W16R-3 a): from the striking spear group to each hurt group in turn, in the striker's nation's light. */
+function paintStreak(ctx, T, gpos, s, t, k) {
+  const h = BATTLE_HITS[BATTLE_HITS.length - 1], u = t - h;
+  if (u < 0 || u > STREAK.max + STREAK.flash) return;
+  const mid = key => { const g = gpos.get(key); return g && g.n ? { x: g.x / g.n, y: g.y / g.n - s * 0.55 } : null; };
+  const pts = [mid(T.streak.from), ...T.streak.to.map(mid)].filter(Boolean);
+  if (pts.length < 3) return;
+  const col = sideColors(T.streak.faction);
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.lineCap = 'round';
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const t0 = Math.min(STREAK.max - STREAK.hop, i * STREAK.hop * STREAK.overlap), v = (u - t0) / STREAK.hop;
+    if (v < 0) continue;
+    const a = pts[i], b = pts[i + 1], grow = outCubic(Math.min(1, v)), fade = 1 - span(u, t0 + STREAK.hop, t0 + STREAK.hop + STREAK.flash);
+    if (fade <= 0) continue;
+    const ex = lerp(a.x, b.x, grow), ey = lerp(a.y, b.y, grow);
+    // a thin jagged line (three kinks, fixed per hop): the nation's light round a warm white core
+    const path = () => { ctx.beginPath(); ctx.moveTo(a.x, a.y); for (let j = 1; j <= 3; j++) { const q = (j / 4) * grow, n = (hash(i * 7 + j, 91) - 0.5) * s * 0.16; ctx.lineTo(lerp(a.x, b.x, q) + n * 0.4, lerp(a.y, b.y, q) + n); } ctx.lineTo(ex, ey); };
+    ctx.globalAlpha = 0.55 * fade; ctx.strokeStyle = col.light; ctx.lineWidth = 4.2 * k; path(); ctx.stroke();
+    ctx.globalAlpha = 0.9 * fade; ctx.strokeStyle = '#fff3d6'; ctx.lineWidth = 1.4 * k; path(); ctx.stroke();
+    // where it lands: a small flash in the same light
+    if (v >= 1) {
+      const fl = 1 - span(u, t0 + STREAK.hop, t0 + STREAK.hop + STREAK.flash);
+      ctx.globalAlpha = 0.6 * fl; ctx.fillStyle = col.light;
+      ctx.beginPath(); ctx.arc(b.x, b.y, s * 0.22 * (1.4 - fl * 0.4), 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
 function paintTile(ctx, T, e) {
   const { t, tau, k, residents } = e;
   const st = battleStage(T, e.zoom, e.fit, e.layout), s = st.s, cx = st.cx, cy = st.cy, REST = st.rest, ENGAGE = REST - MEET;
@@ -921,7 +1080,7 @@ function paintTile(ctx, T, e) {
   const mist = residents ? 0 : 1 - span(t, 0.55, 1.5);
   if (mist > 0.01 && T.sides[0].groups.length) paintMist(ctx, cx - REST * s, cy - s * 0.3, s * 1.3, t, mist);
   // the figures, back to front
-  const figs = [], volleys = [];
+  const figs = [], volleys = [], gpos = new Map();
   let hit = -1;
   for (let j = 0; j < BATTLE_HITS.length; j++) if (t >= BATTLE_HITS[j]) hit = j;
   const sinceHit = hit >= 0 ? t - BATTLE_HITS[hit] : Infinity;
@@ -937,13 +1096,23 @@ function paintTile(ctx, T, e) {
       let alpha = gs.alpha, rot = -side.sgn * gs.lean, hop = gs.hop * s * (f.front ? 1 : 0.7), flash = 0, sx = 1, sy = 1, walking = gs.walking;
       if (T.fight && hit >= 0 && sinceHit < HIT_TINT_SECS[1] && (f.front || f.fall === hit)) flash = hitTint(sinceHit);
       if (T.fight && hit >= 0 && sinceHit < HIT_STOP && !g.ranged) { sx = 1.1; sy = 0.92; }
+      // (WYL-16 roster) the beat a battle frame shows: the front rank's strike while it drives in, the blow taken while lit,
+      // the fall once it is half down (until then the standing frame tips over as before)
+      let beat = null;
+      if (T.fight && !g.ranged && f.front && gs.lean > 0.08 && tau >= BATTLE_HITS[0] - 0.2) beat = 'strike';
+      // (at a contact the side that lands it — the record's own losses, exchangeWinners — keeps striking; the other side's
+      // front and whoever falls to it take the blow)
+      if (flash > 0.02) beat = T.sides.indexOf(side) === ((T.wins[hit] || (hit % 2 ? 1 : -1)) < 0 ? 0 : 1) && f.fall !== hit && !g.ranged ? 'strike' : 'hit';
       if (f.fall >= 0 && tau >= BATTLE_HITS[f.fall]) {
         const h = BATTLE_HITS[f.fall], fk = outCubic(span(tau, h + 0.02, h + 0.44));
         x += side.sgn * 0.34 * s * fk; rot = side.sgn * 1.42 * fk; hop = Math.sin(Math.min(1, fk) * Math.PI) * s * 0.12;
         // the fallen lie where they fell until the field is left
         alpha *= (1 - 0.5 * fk) * (1 - span(t, PHASE.losses, PHASE.losses + 0.8)); walking = false;
+        beat = fk >= 0.5 ? 'fall' : null;
       }
-      figs.push({ x, y, s, kind: g.unit, faction: g.faction, face: gs.face, alpha, rot, hop, flash, sx, sy, walking, step: (t * (walking ? 1.8 : 0.6) + f.j) % 1 });
+      figs.push({ x, y, s, kind: g.unit, faction: g.faction, face: gs.face, alpha, rot, hop, flash, sx, sy, walking, step: (t * (walking ? 1.8 : 0.6) + f.j) % 1, beat });
+      // (where the group stands: the streak links groups, people/battle.mjs paintStreak)
+      if (T.streak) { const at = gpos.get(g.key) ?? { x: 0, y: 0, n: 0, sgn: side.sgn }; at.x += x; at.y += y; at.n++; gpos.set(g.key, at); }
       if (T.fight && g.ranged && !(f.fall >= 0 && tau >= BATTLE_HITS[f.fall])) for (const w of [0, 1]) volleys.push({ x, y: y - s * 0.72, sgn: side.sgn, j: (f.j + w * 0.37) % 1 });
     }
   }
@@ -952,10 +1121,8 @@ function paintTile(ctx, T, e) {
   for (const side of T.sides) {
     if (!side.character || !side.groups.length) continue;
     const act = characterAct(T.wins, side.sgn, tau, t);
-    const cu = characterStandUnit(s, REST, edge), half = leaderCellWidth(cu) * LEADER_FIGURE.half;
-    let x = cx + side.sgn * ((REST + CHARACTER_STAND.rear) * s + half), alpha = span(t, t0c + 0.2, t0c + 0.6) * (1 - span(t, PHASE.end - 0.5, PHASE.end - 0.1));
-    // (a narrow stage: the whole figure stays in the picture, the near rows of a tilted board being drawn a little wider)
-    if (edge > 0) x = Math.max(cx - edge + half * 1.06, Math.min(cx + edge - half * 1.06, x));
+    const { x, half, cu } = characterSpot(st, side.sgn, edge);
+    let alpha = span(t, t0c + 0.2, t0c + 0.6) * (1 - span(t, PHASE.end - 0.5, PHASE.end - 0.1));
     // (it comes with its line out of the mist, and goes with it: a side that left the field walks off, one that fell is gone when the field is left)
     if (side.sgn < 0 && !residents) alpha *= span(t, 0.15, 0.95);
     const fk = span(t, PHASE.fates + 0.14, PHASE.fates + 1.4);
@@ -970,8 +1137,10 @@ function paintTile(ctx, T, e) {
     noteStage({ p: e.scene.p, q: e.scene.q, tile: T.idx, box: { x0: cx - reach, x1: cx + reach, y0: cy - (NEED.above + 0.3) * s, y1: cy + NEED.below * s + (T.fight ? STAGE_BARS * k : 0) },
       characters: onStage.map(c => ({ key: c.key, x: c.x, y: c.y })), hosts: onStage.flatMap(c => c.hosts), live: e.live }, e.wall);
   }
+  // (WYL-16 roster, Q-W16R-4 a) an assault on walls: the attackers' ram, among the figures by depth (people/siege.mjs)
+  if (T.siege) figs.push(ramFigure(T, st, t, tau));
   figs.sort((a, b) => a.y - b.y);
-  for (const f of figs) paintFigure(ctx, f);
+  for (const f of figs) { if (f.ram) upright(ctx, f.x, f.y, () => paintRam(ctx, f.x, f.y, f.s, f)); else paintFigure(ctx, f); }
   // archers and crossbowmen: a volley in the air before each contact, landing with it
   if (volleys.length) for (const h of BATTLE_HITS) {
     for (const v of volleys.slice(0, 8)) {
@@ -990,6 +1159,8 @@ function paintTile(ctx, T, e) {
       paintContact(ctx, st, t - BATTLE_HITS[j], HIT_POWER[j], j % 2 ? cB.light : cA.light, j % 2 ? cA.light : cB.light, k, cA.fill, cB.fill, w < 0 ? cA.fill : cB.fill, w < 0 ? cB.fill : cA.fill);
     }
   }
+  // (WYL-16 roster, Q-W16R-3 a) the deciding blow's chained spear light
+  if (T.streak) paintStreak(ctx, T, gpos, s, t, k);
   // the holder's standard
   const holder = T.sides.flatMap(sd => sd.groups.map(g => ({ g, sd }))).find(x => x.g.fate === 'Stays' && x.g.faction < NEUTRAL && x.g.after !== 0 && (!T.fight || x.sd.fate === 'Stays'));
   // (planted upstage of the side's character, so that its cloth flies over the character's head, not on it)
