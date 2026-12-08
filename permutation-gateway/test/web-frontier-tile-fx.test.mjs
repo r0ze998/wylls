@@ -125,3 +125,19 @@ test('the demo starts it from the one lazy chunk (not first-load), with ?tilefx=
   const m = await import('../demo/src/pathfx-lazy.mjs');
   assert.equal(typeof m.installTileFx, 'function');
 });
+
+test('reduced motion: nothing that travels is drawn (no ember, spore, smoke, mist, glint, flag, bird, beam)', () => {
+  const tiles = [tileAt(0, 0, 'plains', { tp: { tall: [{ id: 'vent', x: 0, y: 0 }, { id: 'glowshrooms', x: 0.2, y: 0 }], flat: [] } }), tileAt(1, 0, 'grassland', { path: ['v_exp_lighthouse', 'work_4_1'] })];
+  installTileFx({ onPaint: () => () => {} }).off();   // (the full share again after the budget test)
+  setTileFxBiome(() => 'ash');
+  try {
+    const ctx = fakeCtx();
+    paintTileFxOver(ctx, view({ tiles, mode: 'reduced' }));
+    // still glows are stamped with drawImage / the fallback ellipse; nothing travelling uses fillRect (embers) or stroke (flags' poles, birds)
+    assert.equal(ctx.calls.fillRect, 0);
+    assert.equal(ctx.calls.stroke, 0);
+    const full = fakeCtx();
+    paintTileFxOver(full, view({ tiles }));
+    assert.ok(full.calls.fillRect > 0 && full.calls.stroke > 0);
+  } finally { setTileFxBiome(null); }
+});

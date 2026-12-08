@@ -4,13 +4,13 @@
 // ?tilefx=off and, for each, flies to the home province at the normal zoom and measures (≥ --runs samples):
 //   fps while panning (the map paints every frame), the map's own draw ms a frame, the effects' own ms a frame
 //   (__wyllsTileFx.stats().ms, both painters), and map draws a second at rest (the effects must not add frames).
-// With the effects it also checks: something is drawn at the home view; Effects off (the player's setting, FS.ui.effects)
-// draws nothing; reduced motion (the system setting) draws only still glows and asks no frame; a hidden tab paints none;
+// The same on the spectator's page (all land in sight: the worst case for cost, and where every kind shows). There, with
+// the effects, it also checks: effects are drawn; Effects off (the player's setting, FS.ui.effects) draws nothing; reduced motion (the system setting) draws only still glows and asks no frame; a hidden tab paints none;
 // no console / page / HTTP error; the same world at the same turn with or without them. --shots DIR: stills of the home
 // view and of the nearest tile of each effect kind; --clips: short webm clips there (converted to mp4/gif by the caller).
 //
 //   node tile-fx-check.mjs [--dir dist] [--shots DIR] [--clips] [--sizes 1440x900,390x844] [--runs 5] [--throttle 1]
-//                          [--modes on,off] [--fps-secs 4] [--turns 6] [--nation 1] [--zoom 1.0]
+//                          [--modes on,off] [--fps-secs 4] [--turns 6] [--nation 1] [--zoom 1.0] [--no-spectate]
 import { chromium } from 'playwright-core';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -22,7 +22,7 @@ const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, shots: { type: 'string' }, clips: { type: 'boolean', default: false },
   sizes: { type: 'string', default: '1440x900,390x844' }, runs: { type: 'string', default: '5' }, throttle: { type: 'string', default: '1' },
   modes: { type: 'string', default: 'on,off' }, 'fps-secs': { type: 'string', default: '4' }, turns: { type: 'string', default: '6' },
-  nation: { type: 'string', default: '1' }, zoom: { type: 'string' }, lang: { type: 'string', default: 'en' }, extra: { type: 'string', default: '' },
+  nation: { type: 'string', default: '1' }, 'no-spectate': { type: 'boolean', default: false }, zoom: { type: 'string' }, lang: { type: 'string', default: 'en' }, extra: { type: 'string', default: '' },
 } });
 const say = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -43,9 +43,9 @@ async function route(r) {
 const browser = await chromium.launch(muted({ headless: true }));
 const median = a => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : null; };
 
-async function session(size, on, { clips = false } = {}) {
+async function session(size, on, { clips = false, spectate = false } = {}) {
   const [width, height] = size.split('x').map(Number), phone = width < 600;
-  const tag = `${size}-${on ? 'on' : 'off'}${opt.throttle !== '1' ? `-cpu${opt.throttle}x` : ''}`;
+  const tag = `${spectate ? 'spectate-' : ''}${size}-${on ? 'on' : 'off'}${opt.throttle !== '1' ? `-cpu${opt.throttle}x` : ''}`;
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: phone ? 3 : 1, isMobile: phone, hasTouch: phone, locale: 'en-US', timezoneId: 'UTC', serviceWorkers: 'block',
     ...(clips && opt.shots ? { recordVideo: { dir: `${opt.shots}/video-${tag}`, size: { width, height } } } : {}) });
   await context.route('**/*', route);
@@ -54,18 +54,20 @@ async function session(size, on, { clips = false } = {}) {
   page.on('pageerror', e => problems.push(`page error: ${e.message}`));
   page.on('console', m => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
   page.on('response', r => { if (r.status() >= 400) problems.push(`HTTP ${r.status()} ${r.url()}`); });
-  await page.goto(base + `frontier/index.html?lang=${opt.lang}${on ? '' : '&tilefx=off'}${opt.extra ? `&${opt.extra}` : ''}`);
-  await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 60_000 });
-  await page.locator('[data-act="pick-faction"]').nth(Number(opt.nation)).click();
-  await page.locator('[data-stable="join-go"]:not([disabled])').first().click({ timeout: 30_000 });
-  for (let i = 0; i < 120; i++) { await sleep(250); if (await page.evaluate(async () => (await globalThis.__wyllsDemo.world()).summary().me != null)) break; }
+  await page.goto(base + `frontier/${spectate ? 'spectate' : 'index'}.html?lang=${opt.lang}${on ? '' : '&tilefx=off'}${opt.extra ? `&${opt.extra}` : ''}`);
+  if (!spectate) {
+    await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 60_000 });
+    await page.locator('[data-act="pick-faction"]').nth(Number(opt.nation)).click();
+    await page.locator('[data-stable="join-go"]:not([disabled])').first().click({ timeout: 30_000 });
+    for (let i = 0; i < 120; i++) { await sleep(250); if (await page.evaluate(async () => (await globalThis.__wyllsDemo.world()).summary().me != null)) break; }
+  } else await page.waitForFunction(() => !!globalThis.__wyllsDemo?.modules?.['map/fmap.mjs'], null, { timeout: 60_000 });
   await page.evaluate(() => { const P = globalThis.__wyllsDemo.modules['map/fmap.mjs'].FrontierMap.prototype, d = P.draw; globalThis.__tfDraw = { n: 0, ms: 0 }; P.draw = function (...a) { globalThis.__tfMap = this; const t = performance.now(); const r = d.apply(this, a); globalThis.__tfDraw.n++; globalThis.__tfDraw.ms += performance.now() - t; return r; }; });
   for (let t = 0; t < Number(opt.turns); t++) await page.evaluate(() => globalThis.__wyllsDemo.skip(12_000));
   await sleep(3000);
-  const sum = await page.evaluate(async () => { const live = await globalThis.__wyllsDemo.world(), g = live.goal(), s = live.summary(); return { turn: g?.turn ?? s.turn, village: s.me?.village ?? null, stores: s.me?.stores ?? null }; });
+  const sum = await page.evaluate(async () => { const live = await globalThis.__wyllsDemo.world(), g = live.goal(), s = live.summary(); return { turn: g?.turn ?? s.turn, village: s.me?.village ?? null, castles: g?.castles?.length ?? null }; });
   for (let i = 0; i < 6; i++) { const b = page.locator('[data-act="feed-dismiss"]:visible, [data-act="drawer-close"]:visible, [data-act="hand-close"]:visible').first(); if (!(await b.count())) break; await b.click({ timeout: 2000 }).catch(() => {}); await sleep(250); }
   await page.getByRole('button', { name: 'Fold', exact: true }).first().click({ timeout: 2000 }).catch(() => {});
-  const home = await page.evaluate(async () => { const v = (await globalThis.__wyllsDemo.world()).summary().me?.village; if (!v) return { q: 0, r: 0 }; const h = globalThis.__wyllsDemo.modules['fgeo.mjs'].tileHex(v[0], v[1], v[2]); return { q: h.q, r: h.r }; });
+  const home = spectate ? { q: 0, r: 0 } : await page.evaluate(async () => { const v = (await globalThis.__wyllsDemo.world()).summary().me?.village; if (!v) return { q: 0, r: 0 }; const h = globalThis.__wyllsDemo.modules['fgeo.mjs'].tileHex(v[0], v[1], v[2]); return { q: h.q, r: h.r }; });
   const zNear = Number(opt.zoom ?? (phone ? 0.75 : 1.0));
   const flyHex = async (q, r, zoom = zNear, wait = 2200) => { await page.evaluate(([q, r, zoom]) => { const w = globalThis.__wyllsDemo.modules['../map.mjs'].project(q, r); globalThis.__tfMap.setView({ x: w.x, y: w.y, zoom }, { ms: 0 }); }, [q, r, zoom]); await sleep(wait); };
   if (opt.throttle !== '1') { const cdp = await context.newCDPSession(page); await cdp.send('Emulation.setCPUThrottlingRate', { rate: Number(opt.throttle) }); }
@@ -86,8 +88,15 @@ async function session(size, on, { clips = false } = {}) {
   if (on) {
     const st = await page.evaluate(() => globalThis.__wyllsTileFx?.stats?.());
     out.home = st;
-    check(!!st && st.frames > 0 && st.tiles > 0, `${tag}: effects drawn at the home view (tiles ${st?.tiles}, kinds ${JSON.stringify(st?.kinds)}, mode ${st?.mode})`);
-    for (const [k, s] of Object.entries(spots)) { await flyHex(s.q, s.r, zNear, clips ? 6000 : 1800); await shot(`02-${k}`); }
+    // (the player sees only the land in sight — at the start a few dozen tiles, often none with an effect on main —; the
+    //  spectator sees all of it: there the effects must show, and every kind found gets a still)
+    if (spectate) check(!!st && st.frames > 0 && Object.keys(spots).length > 0, `${tag}: effects in sight (kinds anywhere ${Object.keys(spots).join(',')}; at the centre ${st?.tiles} tiles ${JSON.stringify(st?.kinds)})`);
+    else say(`${tag}: at home ${st?.tiles} effect tiles ${JSON.stringify(st?.kinds)} (land in sight only)`);
+    for (const [k, s] of Object.entries(spots)) {
+      await flyHex(s.q, s.r, zNear, clips ? 6000 : 1800); await shot(`02-${k}`);
+      // the same spot with the effects drawn at full share: what each one adds (the kinds drawn there now)
+      out.spotKinds = { ...(out.spotKinds ?? {}), [k]: await page.evaluate(() => globalThis.__wyllsTileFx.stats().kinds) };
+    }
     if (clips) { await flyHex(home.q, home.r, zNear, 8000); }
     await flyHex(home.q, home.r);
   }
@@ -103,7 +112,7 @@ async function session(size, on, { clips = false } = {}) {
   const rest = await page.evaluate(() => new Promise(res => { const d0 = globalThis.__tfDraw.n; setTimeout(() => res((globalThis.__tfDraw.n - d0) / 6), 6000); }));
   out.restDraws = Math.round(rest * 10) / 10;
   say(`${tag}: turn ${sum.turn}; pan fps median ${out.fps} (${runs.map(r => r.fps).join(' ')}); map draw ${out.draw} ms; effects ${out.fxMs} ms a frame (density ${runs.at(-1)?.density}); rest ${out.restDraws} map draws/s; kinds near home ${JSON.stringify(Object.fromEntries(Object.entries(spots).map(([k, v]) => [k, v.d])))}`);
-  if (on) {
+  if (on && spectate) {
     // Effects off (the player's setting) draws nothing; reduced motion only still glows and asks no frame; hidden: none
     const frames = () => page.evaluate(() => globalThis.__wyllsTileFx.stats().frames);
     await page.evaluate(() => { globalThis.__wyllsDemo.modules['fstate.mjs'].FS.ui.effects = 'off'; globalThis.__tfMap.invalidate(); });
@@ -134,9 +143,11 @@ const report = { throttle: Number(opt.throttle), sizes: {}, fails };
 for (const size of opt.sizes.split(',')) {
   const res = {};
   for (const m of opt.modes.split(',')) res[m] = await session(size, m === 'on');
-  if (res.on && res.off) check(JSON.stringify(res.on.sum) === JSON.stringify(res.off.sum), `${size}: the same world at the same turn with or without the effects (${JSON.stringify(res.on.sum)} vs ${JSON.stringify(res.off.sum)})`);
-  if (opt.clips) res.clips = await session(size, true, { clips: true });
-  report.sizes[size] = Object.fromEntries(Object.entries(res).map(([k, v]) => [k, { fps: v.fps, draw: v.draw, fxMs: v.fxMs, restDraws: v.restDraws, reducedDrawsPerSec: v.reducedDrawsPerSec, runs: v.runs, home: v.home, spots: v.spots, turn: v.sum?.turn }]));
+  // (the clock runs on while a session measures: the turn may differ by one; the village and the castles may not)
+  if (res.on && res.off) check(JSON.stringify(res.on.sum.village) === JSON.stringify(res.off.sum.village) && res.on.sum.castles === res.off.sum.castles && Math.abs(res.on.sum.turn - res.off.sum.turn) <= 1, `${size}: the same world with or without the effects (${JSON.stringify(res.on.sum)} vs ${JSON.stringify(res.off.sum)})`);
+  if (!opt['no-spectate']) for (const m of opt.modes.split(',')) res[`spectate-${m}`] = await session(size, m === 'on', { spectate: true });
+  if (opt.clips) res.clips = await session(size, true, { clips: true, spectate: true });
+  report.sizes[size] = Object.fromEntries(Object.entries(res).map(([k, v]) => [k, { fps: v.fps, draw: v.draw, fxMs: v.fxMs, restDraws: v.restDraws, reducedDrawsPerSec: v.reducedDrawsPerSec, runs: v.runs, home: v.home, spots: v.spots, spotKinds: v.spotKinds, turn: v.sum?.turn }]));
 }
 say(JSON.stringify(report));
 if (opt.shots) writeFileSync(`${opt.shots}/report${opt.throttle !== '1' ? `-cpu${opt.throttle}x` : ''}.json`, JSON.stringify(report, null, 2));

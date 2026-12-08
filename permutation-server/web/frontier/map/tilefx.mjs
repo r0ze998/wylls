@@ -213,7 +213,7 @@ export function paintTileFxGround(ctx, st) {
         for (let i = 0; i < 2; i++) {
           const sx = (unit(t.q, t.r, TILEFX_SALT.spot + i * 2) - 0.5) * R * 1.0, sy = (unit(t.q, t.r, TILEFX_SALT.spot2 + i * 2) - 0.5) * R * 0.7 * FLATTEN;
           const k = still ? 0.6 : 0.45 + 0.35 * (0.5 + 0.5 * Math.sin(T * 1.3 + ph + i * 2.1));
-          stamp(ctx, 'lava', x + sx, y + sy, R * 0.55, k * 0.75, FLATTEN);
+          stamp(ctx, 'lava', x + sx, y + sy, R * 0.62, k * 0.95, FLATTEN);
         }
         break;
       }
@@ -253,14 +253,15 @@ export function paintTileFxOver(ctx, st) {
     ctx.globalCompositeOperation = 'source-over';
     switch (a.k) {
       case 'lava': case 'vent': {
-        // embers rise from the cracks, sway, cool from yellow to red and go out
-        const many = a.k === 'vent' ? 7 : 4;
+        // embers rise from the cracks, sway, cool from yellow to red and go out (reduced motion: the ground's glow alone)
+        if (still) break;
+        const many = a.k === 'vent' ? 10 : 6;
         ctx.globalCompositeOperation = 'lighter';
         for (let i = 0; i < many; i++) {
           const h = frac(u0 * 7.31 + i * 0.618), per = 2.2 + h * 1.6, k = frac(T / per + h);
           const sx = a.k === 'vent' ? (h - 0.5) * R * 0.3 : (h - 0.5) * R * 1.1, rise = k * R * (a.k === 'vent' ? 1.3 : 0.9);
           const ex = x + sx + Math.sin(T * 2 + i * 1.7 + ph) * R * 0.06 * k, ey = y + (frac(h * 3.7) - 0.5) * R * 0.5 * FLATTEN - rise;
-          const o = Math.sin(k * Math.PI) * 0.95, s = Math.max(1.6 * px, R * 0.045) * (1 - 0.5 * k);
+          const o = Math.sin(k * Math.PI), s = Math.max(2.5 * px, R * 0.075) * (1 - 0.45 * k);
           ctx.globalAlpha = o; ctx.fillStyle = k < 0.4 ? 'rgb(255,230,140)' : k < 0.7 ? 'rgb(255,150,60)' : 'rgb(230,70,30)';
           ctx.fillRect(ex - s / 2, ey - s / 2, s, s);
         }
@@ -277,10 +278,10 @@ export function paintTileFxOver(ctx, st) {
       case 'mist': case 'swamp': {
         // two low banks that drift across the tile and wrap, so the land shows through between them
         const name = a.k === 'mist' ? 'mist' : 'marsh';
-        for (let i = 0; i < 2; i++) {
-          const h = frac(u0 * 3.3 + i * 0.47), k = frac(T * (0.025 + 0.015 * h) + h);
-          const mx = x + (k - 0.5) * R * 1.6, my = y + (h - 0.5) * R * 0.8 * FLATTEN + R * 0.15, o = Math.sin(k * Math.PI);
-          stamp(ctx, name, mx, my, R * (0.7 + 0.25 * h), 0.42 * o, 0.42);
+        for (let i = 0; i < 3; i++) {
+          const h = frac(u0 * 3.3 + i * 0.37), k = frac(T * (0.03 + 0.02 * h) + h);
+          const mx = x + (k - 0.5) * R * 1.7, my = y + (h - 0.5) * R * 0.9 * FLATTEN + R * 0.1, o = Math.sin(k * Math.PI);
+          stamp(ctx, name, mx, my, R * (0.85 + 0.3 * h), 0.62 * o, 0.45);
         }
         if (a.k === 'swamp') fireflies(ctx, T, x, y, u0, px);
         else glints(ctx, T, x, y, u0, px, 2, 0.6);
@@ -288,22 +289,22 @@ export function paintTileFxOver(ctx, st) {
       }
       case 'snow': {
         ctx.fillStyle = 'rgb(255,255,255)';
-        for (let i = 0; i < 6; i++) {
+        for (let i = 0; i < 8; i++) {
           const h = frac(u0 * 5.1 + i * 0.381), k = frac(T * (0.12 + 0.05 * h) + h);
           const fx = x + (h - 0.5) * R * 1.5 + Math.sin(T * 1.2 + i * 2.3) * R * 0.08, fy = y - R * 0.7 + k * R * 1.2 * FLATTEN;
-          const s = Math.max(1.5 * px, R * 0.04);
-          ctx.globalAlpha = 0.85 * Math.sin(k * Math.PI);
+          const s = Math.max(2.5 * px, R * 0.06);
+          ctx.globalAlpha = 0.9 * Math.sin(k * Math.PI);
           ctx.fillRect(fx - s / 2, fy - s / 2, s, s);
         }
         break;
       }
       case 'dust': {
         // wind streaks of sand, low over the dunes
-        ctx.strokeStyle = 'rgb(255,236,190)'; ctx.lineCap = 'round'; ctx.lineWidth = Math.max(1 * px, R * 0.025);
-        for (let i = 0; i < 2; i++) {
-          const h = frac(u0 * 9.7 + i * 0.53), k = frac(T * (0.18 + 0.08 * h) + h);
-          const sx = x + (k - 0.5) * R * 1.6, sy = y + (h - 0.5) * R * 0.7 * FLATTEN, w = R * 0.22;
-          ctx.globalAlpha = 0.5 * Math.sin(k * Math.PI);
+        ctx.strokeStyle = 'rgb(255,240,200)'; ctx.lineCap = 'round'; ctx.lineWidth = Math.max(1.5 * px, R * 0.04);
+        for (let i = 0; i < 3; i++) {
+          const h = frac(u0 * 9.7 + i * 0.41), k = frac(T * (0.18 + 0.08 * h) + h);
+          const sx = x + (k - 0.5) * R * 1.6, sy = y + (h - 0.5) * R * 0.8 * FLATTEN, w = R * 0.3;
+          ctx.globalAlpha = 0.75 * Math.sin(k * Math.PI);
           ctx.beginPath(); ctx.moveTo(sx - w, sy); ctx.quadraticCurveTo(sx, sy - R * 0.04, sx + w, sy); ctx.stroke();
         }
         break;
@@ -320,6 +321,7 @@ export function paintTileFxOver(ctx, st) {
         break;
       }
       case 'spore': {
+        if (still) break;
         ctx.globalCompositeOperation = 'lighter';
         for (let i = 0; i < 4; i++) { const h = frac(u0 * 4.4 + i * 0.41), k = frac(T * 0.15 + h); stamp(ctx, 'spore', x + (h - 0.5) * R * 0.7, y - k * R * 0.6, R * 0.07, 0.8 * Math.sin(k * Math.PI)); }
         break;
@@ -392,11 +394,11 @@ function smoke(ctx, T, x, y, ph, puffs, rise, name) {
 }
 function glints(ctx, T, x, y, u0, px, many, scale) {
   ctx.globalCompositeOperation = 'lighter';
-  ctx.strokeStyle = 'rgb(255,255,255)'; ctx.lineCap = 'round'; ctx.lineWidth = Math.max(1 * px, R * 0.025);
+  ctx.strokeStyle = 'rgb(255,255,255)'; ctx.lineCap = 'round'; ctx.lineWidth = Math.max(1.5 * px, R * 0.035);
   for (let i = 0; i < many; i++) {
     const h = frac(u0 * 6.1 + i * 0.37), per = 2.4 + h * 2.2, k = frac(T / per + h);
     if (k > 0.3) continue;   // a glint shows for a third of its beat
-    const o = Math.sin((k / 0.3) * Math.PI), s = R * (0.07 + 0.06 * h) * o * scale;
+    const o = Math.sin((k / 0.3) * Math.PI), s = R * (0.1 + 0.08 * h) * o * scale;
     const gx = x + (h - 0.5) * R * 0.6 * scale, gy = y + (frac(h * 5.3) - 0.5) * R * 0.5 * scale * FLATTEN;
     stamp(ctx, 'cool', gx, gy, s * 1.6, 0.7 * o);
     ctx.globalAlpha = o;
@@ -409,7 +411,7 @@ function fireflies(ctx, T, x, y, u0, px) {
   for (let i = 0; i < 4; i++) {
     const h = frac(u0 * 8.3 + i * 0.29), blink = Math.max(0, Math.sin(T * (1.2 + h) + h * 9));
     if (blink < 0.05) continue;
-    stamp(ctx, 'spore', x + (h - 0.5) * R * 1.2 + Math.sin(T * 0.6 + i) * R * 0.1, y + (frac(h * 4.1) - 0.5) * R * 0.6 * FLATTEN - R * 0.2, Math.max(3 * px, R * 0.09), blink);
+    stamp(ctx, 'spore', x + (h - 0.5) * R * 1.2 + Math.sin(T * 0.6 + i) * R * 0.1, y + (frac(h * 4.1) - 0.5) * R * 0.6 * FLATTEN - R * 0.2, Math.max(5 * px, R * 0.15), blink);
   }
   ctx.globalCompositeOperation = 'source-over';
 }
@@ -432,6 +434,7 @@ export const tileFxStats = () => ({ ...stat, kinds: { ...stat.kinds } });
  */
 export function installTileFx(fx, { now = () => globalThis.performance?.now?.() ?? Date.now(), budget = BUDGET_MS } = {}) {
   if (!fx || typeof fx.onPaint !== 'function') return { off() {}, stats: tileFxStats, kinds: () => [] };
+  Object.assign(stat, { density: 1, ms: 0, tiles: 0, frames: 0, slow: 0, mode: null, kinds: {} });   // (a fresh engine starts at the full share)
   const hidden = () => { try { return !!globalThis.document?.hidden; } catch { return false; } };
   const on = st => st.mode !== 'off' && st.zoom * R >= TILEFX_MIN_R && st.size?.width > 0 && !hidden();
   let timer = null, last = 0, spent = 0, drawn = 0;
