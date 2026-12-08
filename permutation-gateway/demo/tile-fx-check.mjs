@@ -8,10 +8,10 @@
 // the effects, it also checks: effects are drawn; Effects off (the player's setting, FS.ui.effects) draws nothing;
 // reduced motion (the system setting) draws only still glows; a hidden tab paints none. Every session: no console /
 // page / HTTP error; the player's world is the same with or without them (village, castles; the turn ±1). --shots DIR: stills of the home
-// view and of the nearest tile of each effect kind; --clips: short webm clips there (converted to mp4/gif by the caller).
+// view and of the nearest tile of each effect kind; --clips: JPEG frame runs there (--clip-secs; made into mp4/gif by ffmpeg).
 //
 //   node tile-fx-check.mjs [--dir dist] [--shots DIR] [--clips] [--sizes 1440x900,390x844] [--runs 5] [--throttle 1]
-//                          [--modes on,off] [--fps-secs 4] [--turns 6] [--nation 1] [--zoom 1.0] [--no-spectate]
+//                          [--modes on,off] [--fps-secs 4] [--turns 6] [--nation 1] [--zoom 1.0] [--no-spectate] [--stage-paths]
 import { chromium } from 'playwright-core';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -23,7 +23,7 @@ const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, shots: { type: 'string' }, clips: { type: 'boolean', default: false },
   sizes: { type: 'string', default: '1440x900,390x844' }, runs: { type: 'string', default: '5' }, throttle: { type: 'string', default: '1' },
   modes: { type: 'string', default: 'on,off' }, 'fps-secs': { type: 'string', default: '4' }, turns: { type: 'string', default: '6' },
-  nation: { type: 'string', default: '1' }, 'no-spectate': { type: 'boolean', default: false }, zoom: { type: 'string' }, lang: { type: 'string', default: 'en' }, extra: { type: 'string', default: '' },
+  'clip-secs': { type: 'string', default: '6' }, 'stage-paths': { type: 'boolean', default: false }, nation: { type: 'string', default: '1' }, 'no-spectate': { type: 'boolean', default: false }, zoom: { type: 'string' }, lang: { type: 'string', default: 'en' }, extra: { type: 'string', default: '' },
 } });
 const say = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -47,8 +47,7 @@ const median = a => { const s = [...a].sort((x, y) => x - y); return s.length ? 
 async function session(size, on, { clips = false, spectate = false } = {}) {
   const [width, height] = size.split('x').map(Number), phone = width < 600;
   const tag = `${spectate ? 'spectate-' : ''}${size}-${on ? 'on' : 'off'}${opt.throttle !== '1' ? `-cpu${opt.throttle}x` : ''}`;
-  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: phone ? 3 : 1, isMobile: phone, hasTouch: phone, locale: 'en-US', timezoneId: 'UTC', serviceWorkers: 'block',
-    ...(clips && opt.shots ? { recordVideo: { dir: `${opt.shots}/video-${tag}`, size: { width, height } } } : {}) });
+  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: phone ? 3 : 1, isMobile: phone, hasTouch: phone, locale: 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
   await context.route('**/*', route);
   const page = await context.newPage();
   const problems = [];
@@ -73,7 +72,33 @@ async function session(size, on, { clips = false, spectate = false } = {}) {
   const flyHex = async (q, r, zoom = zNear, wait = 2200) => { await page.evaluate(([q, r, zoom]) => { const w = globalThis.__wyllsDemo.modules['../map.mjs'].project(q, r); globalThis.__tfMap.setView({ x: w.x, y: w.y, zoom }, { ms: 0 }); }, [q, r, zoom]); await sleep(wait); };
   if (opt.throttle !== '1') { const cdp = await context.newCDPSession(page); await cdp.send('Emulation.setCPUThrottlingRate', { rate: Number(opt.throttle) }); }
   const shot = async name => { if (opt.shots) await page.screenshot({ path: `${opt.shots}/${name}-${tag}.png` }); };
+  // a clip: JPEG frames for --clip-secs at the pace the page gives (frame NNN.jpg + times.txt; ffmpeg makes the mp4/gif)
+  const clip = async name => {
+    if (!opt.shots) return;
+    const d = `${opt.shots}/${name}-${tag}`; mkdirSync(d, { recursive: true });
+    const t0 = Date.now(), times = [];
+    for (let i = 0; Date.now() - t0 < Number(opt['clip-secs']) * 1000; i++) { await page.screenshot({ path: `${d}/${String(i).padStart(3, '0')}.jpg`, type: 'jpeg', quality: 85 }); times.push(Date.now() - t0); }
+    writeFileSync(`${d}/times.txt`, times.join('\n'));
+  };
   await flyHex(home.q, home.r);
+  // --stage-paths (evidence only, a STAND-IN for a later game): path art put on a few in-sight tiles near home through the
+  // path-art layer setter, when the build exposes it (globalThis.__ptSetLayer: only the scratch integration build does).
+  if (opt['stage-paths'] && !spectate && on) {
+    const n = await page.evaluate(([hq, hr]) => {
+      const ids = ['library_1', 'v_exp_lighthouse', 'v_eco_market', 'council_1', 'v_sci_observatory', 'v_war_siege'];
+      const free = (globalThis.__tfMap.art?.tiles ?? []).filter(t => t.lv === 3 && t.site === undefined && !t.path && !t.camp && !['water', 'mountain'].includes(t.name))
+        .sort((a, b) => Math.hypot(a.q - hq, a.r - hr) - Math.hypot(b.q - hq, b.r - hr)).slice(1, 1 + ids.length);
+      // (a build that exposes the path-art layer setter — the scratch integration build — stages through the map's own layer)
+      if (typeof globalThis.__ptSetLayer !== 'function') return 0;
+      globalThis.__ptSetLayer('fxstage', free.map((t, i) => ({ p: t.p, q: t.pq, tile: t.idx, id: ids[i] })));
+      globalThis.__tfMap.invalidate();
+      return free.length;
+    }, [home.q, home.r]);
+    say(`${size}: staged path art on ${n} in-sight tiles (stand-in)`);
+    await sleep(3500);
+    await shot('01-home-staged-paths');
+    if (clips) await clip('clip-paths');
+  }
   await shot('01-home');
   const out = { tag, sum, problems };
   // the nearest tile (to home) of every kind the effects know, from the map's own model tiles
@@ -94,11 +119,12 @@ async function session(size, on, { clips = false, spectate = false } = {}) {
     if (spectate) check(!!st && st.frames > 0 && Object.keys(spots).length > 0, `${tag}: effects in sight (kinds anywhere ${Object.keys(spots).join(',')}; at the centre ${st?.tiles} tiles ${JSON.stringify(st?.kinds)})`);
     else say(`${tag}: at home ${st?.tiles} effect tiles ${JSON.stringify(st?.kinds)} (land in sight only)`);
     for (const [k, s] of Object.entries(spots)) {
-      await flyHex(s.q, s.r, zNear, clips ? 6000 : 1800); await shot(`02-${k}`);
+      await flyHex(s.q, s.r, zNear, 1800); await shot(`02-${k}`);
+      if (clips) await clip(`clip-${k}`);
       // the same spot with the effects drawn at full share: what each one adds (the kinds drawn there now)
       out.spotKinds = { ...(out.spotKinds ?? {}), [k]: await page.evaluate(() => globalThis.__wyllsTileFx.stats().kinds) };
     }
-    if (clips) { await flyHex(home.q, home.r, zNear, 8000); }
+    if (clips) { await flyHex(home.q, home.r); await clip('clip-home'); }
     await flyHex(home.q, home.r);
   }
   // fps while panning around home (the map paints each frame) and the draw / effects ms a frame
