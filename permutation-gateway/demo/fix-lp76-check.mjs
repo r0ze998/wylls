@@ -196,7 +196,9 @@ const SCENES = {
 
 try {
   for (const name of opt.browsers.split(',')) {
-    const browser = await TYPES[name].launch(name === 'chromium' ? muted({ headless: true }) : { headless: true });
+    // (verify-pr612: muted(…) for both — scripts/ci/browser-mute.mjs wants every launch's options to be muted(…); Playwright
+    //  WebKit 26.0 starts with the extra `--mute-audio` argument and ignores it, so WebKit's silence is `silence` above)
+    const browser = await TYPES[name].launch(muted({ headless: true }));
     say(`${name} ${browser.version()}`);
     try { for (const tag of opt.only.split(',')) await scene(browser, name, tag, S => SCENES[tag](S, name)); }
     finally { await browser.close(); }
