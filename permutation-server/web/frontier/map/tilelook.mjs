@@ -222,6 +222,9 @@ export function tint(img, biome, kind = 'ground') {
   return out;
 }
 
+/** How near one of the viewer's own villages a tile is drawn temperate, in tiles (owner 2026-12-09 00:44, Q-VPR613-1 (b)). */
+export const HOME_REACH = 2;
+
 /**
  * The object the map's painter asks (map/sprites.mjs setTileLook):
  *   of(q, r)                          → `{ b, v, own }`: the tile's biome ('' = temperate), its picture, and whether its
@@ -229,6 +232,8 @@ export function tint(img, biome, kind = 'ground') {
  *   ground(art, size, lk, name, img)  → the sprite to draw for the tile's ground: `name` its kind of ground when the
  *                                       tile is plain land (no river, no site), else null; `img` the first art's sprite
  *   tint(img, biome, kind)            → the recoloured sprite (trees, mountains, props of a river or a site)
+ *   near(q, r, homes)                 → whether the tile is within HOME_REACH tiles of one of `homes` (`[{q, r}]`, the
+ *                                       viewer's own villages): the painter then asks `of` with `home` (Q-VPR613-1 (b))
  *   ink(rgb, biome, kind)             → one colour `[r, g, b]` in the biome's palette (tiles-all: tile-edges' bushes
  *                                       and reeds are drawn by code in fixed greens; they wear the biome's colours)
  */
@@ -237,6 +242,7 @@ export function createTileLook() {
   return {
     /** `coast`: the tile is land that touches water (the painter knows its neighbours; this module only coordinates). */
     // `home` (tiles-all, owner 22:11 Q-VPR608-1 (b)): the tile is in the viewer's home province — its look is temperate
+    // (owner 12-09 00:44 Q-VPR613-1 (b): or within HOME_REACH tiles of one of the viewer's own villages — `near`)
     of(q, r, coast = false, home = false) {
       const biome = home ? 'temperate' : biomeAt(q, r), h = tileHash(q, r, SALT.variant), n = h >>> 8;
       if (biome !== 'temperate') return { b: biome, v: 1 + (n % BIOME_VARIANTS), n, own: true, coast };
@@ -255,6 +261,7 @@ export function createTileLook() {
       return lk.b && img ? tint(img, lk.b, 'ground') : img;
     },
     tint,
+    near(q, r, homes) { for (const h of homes) if (Math.max(Math.abs(q - h.q), Math.abs(r - h.r), Math.abs(q + r - h.q - h.r)) <= HOME_REACH) return true; return false; },
     ink(rgb, biome, kind = 'tree') { const o = tintPixel(rgb[0], rgb[1], rgb[2], biome, kind); return [Math.round(o[0]), Math.round(o[1]), Math.round(o[2])]; },
   };
 }
