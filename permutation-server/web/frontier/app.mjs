@@ -54,7 +54,7 @@ import { reducedMotion } from './map/camera.mjs';
 import { renderSurveyHelp } from './map/legend.mjs';
 import { NOTE_TEXT, createActions, actorsAt } from './map/actions.mjs';
 import { PLACE, PLACE_NOTE, applySeasonRecord, overviewRings, hexAtPixel, placeNow, worldOf, seededRings, contiguousRings, centreIsLand } from './map/world.mjs';
-import { setCentreLand } from './map/sprites.mjs';
+import { setCentreLand, tileSea } from './map/sprites.mjs';
 // The world's extent as the map, the roster and the minimap read it: FS.world (map/world.mjs), never the length of
 // the record's `rings`. A sparse world (one far ring seeded alone) has `ringsOpen` = one past its outermost seeded
 // ring, its `seeded` rings, and no land on the others.
@@ -1091,9 +1091,14 @@ function surveyNow() {
   if (fog) deps.push(wideLandRaw?.land?.() ?? null, FS.conquest?.control ?? null, ...FS.overviews.values());
   // (territory-map, owner 2026-11-25 item 3: a new read of the viewer's own tiles — they see themselves — is a new survey)
   if (fog) deps.push(territoryRef?.now?.().ownRev ?? 0);
+  deps.push(tileSea());   // (demo-sea: the walletless demo's sea, once its chunk is here)
   if (FS.survey && deps.length === surveyDeps.length && deps.every((x, i) => x === surveyDeps[i])) return FS.survey;
   surveyDeps = deps;
-  FS.survey = surveyor({ ...surveyInput(FS, { terrainOf: terrainRef, ready: viewerKnown || !!FS.land, scope: scope() || null }), ...(fog ? fogSurveyExtras() : {}) });
+  const input = { ...surveyInput(FS, { terrainOf: terrainRef, ready: viewerKnown || !!FS.land, scope: scope() || null }), ...(fog ? fogSurveyExtras() : {}) };
+  // (demo-sea: the sea past the open land — map/tilesea.mjs, visual only — can be seen like land, so the fog covers it too)
+  const seaOpen = tileSea()?.provinces(Math.max(1, input.ringsOpen ?? 1)) ?? [];
+  if (seaOpen.length) input.seaOpen = seaOpen;
+  FS.survey = surveyor(input);
   fogUpdate();
   // (territory-map-2: the territory reader keeps only what is in sight — a new sight is read again soon)
   if (fog) territorySightChanged();

@@ -8,7 +8,7 @@
 // --runs; --throttle N = CPU N× slower through CDP), and the world's summary — which must be the same in every config.
 //
 //   node tiles-all-check.mjs [--dir dist] [--main-dir <main dist>] [--shots DIR] [--sizes 1440x900,390x844] [--runs 5]
-//                            [--throttle 4] [--configs main,off,art,props,edges,paths,fx,water,nowater,all,calm] [--spectate] [--turns 6]
+//                            [--throttle 4] [--configs main,off,art,props,edges,paths,fx,water,nowater,nosea,all,calm] [--spectate] [--turns 6]
 //                            [--biomes sand,snow] (fly to the nearest land of each: under fog unless surveyed — off by default)
 import { chromium } from 'playwright-core';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -31,7 +31,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const fails = [];
 const check = (ok, what) => { say(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails.push(what); };
 if (opt.shots) mkdirSync(opt.shots, { recursive: true });
-const ALL_OFF = { tileart: 'off', tileprops: 'off', edges: 'off', pathvariety: 'off', tilefx: 'off', tilewater: 'off' };
+const ALL_OFF = { tileart: 'off', tileprops: 'off', edges: 'off', pathvariety: 'off', tilefx: 'off', tilewater: 'off', tilesea: 'off' };
 const only = k => Object.entries(ALL_OFF).filter(([n]) => n !== k).map(([n, v]) => `&${n}=${v}`).join('');
 const CONFIGS = {
   main: { label: 'main', qs: '', main: true }, main2: { label: 'main (2nd run, control)', qs: '', main: true }, off: { label: 'tiles-all, ?tiles=off', qs: '&tiles=off' },
@@ -40,6 +40,8 @@ const CONFIGS = {
   fx: { label: 'tile-fx only', qs: only('tilefx') },
   // (tile-water: the water's looks alone — its props ride the props switch, its effects tile-fx's —, and tiles-all without it)
   water: { label: 'tile-water only', qs: only('tilewater') }, nowater: { label: 'tiles-all without tile-water (?tilewater=off)', qs: '&tilewater=off' },
+  // (demo-sea: everything but the sea past the land and its river)
+  nosea: { label: 'without the sea and river (?tilesea=off)', qs: '&tilesea=off' },
   all: { label: 'tiles-all, everything on', qs: '' }, calm: { label: 'tiles-all, Effects off + reduced motion', qs: '', calm: true },
 };
 const pre = '/wylls/', base = `https://r0ze998.github.io${pre}`, hostOrigin = new URL(base).origin;
@@ -62,7 +64,7 @@ async function session(size, name, spectate) {
   await context.addInitScript(() => { try { localStorage.setItem('ps-ffx:v1', JSON.stringify({ v: 1, muted: true })); } catch { /* no storage */ } });
   await context.route('**/*', router(c.main ? opt['main-dir'] : opt.dir));
   const page = await context.newPage();
-  const problems = [], art = { looks: 0, tileprops: 0, paths: 0, water: 0 };
+  const problems = [], art = { looks: 0, tileprops: 0, paths: 0, water: 0, rivers: 0 };
   page.on('pageerror', e => problems.push(`page error: ${e.message}`));
   page.on('console', m => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
   page.on('response', r => { const u = r.url(); for (const k of Object.keys(art)) if (u.includes(`/art/${k}/`)) art[k]++; if (r.status() >= 400) problems.push(`HTTP ${r.status()} ${u}`); });
@@ -133,6 +135,8 @@ for (const size of opt.sizes.split(',')) {
   for (const [n, o] of players) check(fixed(o.sum) === fixed(ref) && near(o.sum.stores, ref.stores), `${size} ${n}: the same world at the same turn as ${players[0][0]} (stores ±1; ${JSON.stringify(o.sum)})`);
   if (got.main && got.main2) say(`${size} control main vs main2: stores ${JSON.stringify(got.main.sum.stores)} vs ${JSON.stringify(got.main2.sum.stores)} (${JSON.stringify(got.main.sum.stores) === JSON.stringify(got.main2.sum.stores) ? 'same' : 'differ'})`);
   if (got.off) check(got.off.art.looks === 0 && got.off.art.tileprops === 0 && got.off.art.water === 0, `${size}: ?tiles=off asks for no look / prop / water sprite (${JSON.stringify(got.off.art)})`);
+  if (got.nosea) check(!got.nosea.art.rivers && got.nosea.art.looks > 0, `${size}: ?tilesea=off asks for no river sprite, the rest as before (${JSON.stringify(got.nosea.art)})`);
+  if (got.off) check(!got.off.art.rivers, `${size}: ?tiles=off asks for no river sprite either`);
   if (got.nowater) check(got.nowater.art.water === 0 && got.nowater.art.looks > 0, `${size}: ?tilewater=off asks for no water sprite, the rest as before (${JSON.stringify(got.nowater.art)})`);
   if (got.water) check(got.water.art.water > 0 && got.water.art.looks === 0 && got.water.art.tileprops === 0, `${size}: tile-water alone asks for water sprites only (${JSON.stringify(got.water.art)})`);
   if (got.all) check(got.all.art.looks > 0 && got.all.art.tileprops > 0 && got.all.art.water > 0, `${size}: everything on asks for look, prop and water sprites (${JSON.stringify(got.all.art)})`);
