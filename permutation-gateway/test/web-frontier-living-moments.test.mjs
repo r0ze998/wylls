@@ -253,7 +253,10 @@ test('a training\'s recruit sets out where it is told — to the right of the ga
       assert.ok(near(r.x - g.x, g.x - l.x) && near(r.y, l.y) && r.alpha === l.alpha, `to the right of the road: mirrored about it (${k}): ${at0}`);
       assert.ok(f.x === g.x && f.y <= g.y + RADIUS * TRAIN_ENTRY.foot + 1e-9 && f.alpha === l.alpha, `from its foot: straight up the road (${k}): ${at0}`);
     }
-    assert.deepEqual([trainEntryAt(g, 0, right), trainEntryAt(g, 0, foot)], [{ x: g.x + RADIUS * right.x, y: g.y + RADIUS * right.y, alpha: 0 }, { x: g.x, y: g.y + RADIUS * TRAIN_ENTRY.foot, alpha: 0 }], `where it sets out: ${at0}`);
+    // (the foot of the road: 0.12 of a hex radius before the gate, to the last bit — where the figure stood with
+    // motion reduced before unit 5, a number there and then. Unit 5's second review: 0.19, or 0, passed every test —
+    // the tests worked the point out from TRAIN_ENTRY.foot itself)
+    assert.deepEqual([trainEntryAt(g, 0, right), trainEntryAt(g, 0, foot)], [{ x: g.x + RADIUS * right.x, y: g.y + RADIUS * right.y, alpha: 0 }, { x: g.x, y: g.y + RADIUS * 0.12, alpha: 0 }], `where it sets out: ${at0}`);
     for (const from of [right, foot]) { const p = trainEntryAt(g, TRAIN_ENTRY.walk, from); assert.ok(near(p.x, g.x) && near(p.y, g.y - RADIUS * TRAIN_ENTRY.into), `in at the gate: ${at0}`); }
   }
   // told nothing it can use — no start, a start without its numbers or of no number, a word —: from where it set out before
@@ -270,7 +273,7 @@ test('a training\'s recruit sets out where it is told — to the right of the ga
     assert.deepEqual(where(0, 'full'), { x: g.x + RADIUS * go.x, y: g.y + RADIUS * go.y }, `${say}: where it sets out`);
     const inside = where(TRAIN_ENTRY.walk, 'full');
     assert.ok(near(inside.x, g.x) && near(inside.y, g.y - RADIUS * TRAIN_ENTRY.into), `${say}: in at the gate`);
-    for (const k of [0, 0.5, 1]) assert.deepEqual(where(k, 'reduced'), { x: g.x, y: g.y + RADIUS * TRAIN_ENTRY.foot }, `${say}: motion reduced, at the gate (${k})`);
+    for (const k of [0, 0.5, 1]) assert.deepEqual(where(k, 'reduced'), { x: g.x, y: g.y + RADIUS * 0.12 }, `${say}: motion reduced, at the gate (${k})`);
     const colsOf = mode => withSheets(() => [...new Set(Array.from({ length: 11 }, (_, i) => { const c = recorder(), k = (i / 10) * TRAIN_ENTRY.walk; draw(c, { mode, k, t: k * TRAIN_ENTRY.dur, zoom: OPENS }); assert.ok(drawable(c), `${say}: a browser takes all it is drawn with: ${mode} @${k}`); return sheetFigures(c).map(f => f.col); }).flat())].sort());
     assert.deepEqual([colsOf('full'), colsOf('reduced')], cols, `${say}: turned the way it goes`);
   }

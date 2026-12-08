@@ -24,7 +24,8 @@
 // stop of an old handle could give back unseen), and — 2026-12-08 too, with unit 5 (the reserve's footing: 938) — six
 // the implementer wrote for the three lines that unit gave living/index.mjs ([U36]–[U41]; the board's test missed one
 // of them, [U38], until it had pictures at zooms other than its world's own — from close at first; since that unit's
-// own look at the demo, from 0.6, where the map does not draw the living map's own character):
+// own look at the demo, from 0.6, where the map does not draw the living map's own character), and two of the second
+// check of that unit ([U42], [U43]: each passed every test then):
 //   web-frontier-living-seal.test.mjs            three pure modules (in the key-free CI job): "CI" below
 //   web-frontier-living-actors.test.mjs          the cast: which records make which actors, and what is told of a
 //                                                host only where the viewer sees (in that job too): "cast"
@@ -78,7 +79,11 @@
 // that mending and named what the tests still did not read; they were mended for that too ([U33]–[U35]) — a mending
 // that has had no independent look: three rounds are all a unit's check is given. The six of unit 5 ([U36]–[U41])
 // are the implementer's, written before that unit's check ([U38]'s name written again after the check's first round,
-// when the implementer's own look at the demo changed what the zoom is asked for).
+// when the implementer's own look at the demo changed what the zoom is asked for). Its second round wrote two of that
+// line that passed every test ([U42], [U43]), and the board's test was mended for them. The mending of that round
+// changed the line of the tags that two rewrites of the fifth check replaced, and left the text of a third in the file
+// twice: [W16] and [W17] rewrite now from where every line is said, and [V14]'s text is given with the line after it
+// (the fourth run of the tools on unit 5's tree found the three STALE).
 //
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/unseal-mutants.mjs [words]
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/unseal-mutants.mjs --self
@@ -122,7 +127,11 @@ const RIPPLE = "engine.play('ripple', { p: o.to.p, q: o.to.q, tile: o.to.tile,",
 const CAPTION = "openingWords(o, to ? where : '', yours)", RING_SAVE = 'ctx.save();\n    ctx.globalAlpha = o * 0.16;', TAG = 'const box = paintBellTag(g, s.x, s.y, t.text, {';
 // (the texts the fifth check's rewrites replace, as its own list names them)
 const SE = 'living/seal.mjs', W_BOX = 'const box = (x, y, h, w = h * 0.6) => { const k = rowScale(g, x, y);', W_BOXES = 'for (const b of figureBoxes(shown, { tiles, zoom: v.zoom, g, tokens })) pass?.block?.(';
-const W_PASS = 'const pass = (kept && kept.z === v.zoom ? kept.pass : null) ?? map.labelPass?.(v.zoom, true) ?? null;', W_FULL_R = 'if (RADIUS * zoom < PEOPLE_FULL_R) return out;';
+const W_PASS = 'const pass = (kept && kept.z === v.zoom ? kept.pass : null) ?? map.labelPass?.(v.zoom, true) ?? null;';
+// (W_FULL_R: the line of tagsOf that says from where every line of the cast is said. The fifth check's list named the
+// line that returned no line at all short of PEOPLE_FULL_R; the mending of unit 5's second check says the reserve's
+// line alone at the gateway from PEOPLE_MIN_R, and its two rewrites, [W16] and [W17], rewrite this line now)
+const W_FULL_R = 'const full = RADIUS * zoom >= PEOPLE_FULL_R;';
 const W_LEAD = "g.lineCap = 'round';\n          g.strokeStyle = 'rgba(14,22,20,.7)';", W_TAGS_OF = 'centre: { x: v.x, y: v.y }, tokens, bell:';
 const W_PLAY = 'playOpening(engine, o, { delay, trace: traceOn, spot, where, yours })', W_WENT = 'facts.due.find(x => String(x.host) === o.host)?.opened';
 const W_GRACE = 'export const SEAL_GRACE = 0.25;', W_KEY = "export const SEAL_KEY = Object.freeze({ colour: 'rgba(23,16,6,.92)', share: 0.13, px: 1.5 });";
@@ -431,7 +440,7 @@ const MUTANTS = [
   ['boxes', PA, 'a seal on the road has a box half the size of its seal [V11]', 'const r = s.r * (s.due ? SEAL.ring : 1.15);', 'const r = s.r * (s.due ? SEAL.ring : 0.5);'],
   ['boxes', PA, 'two seals of one place have one box between them, over the tile\'s middle [V12]', 'const s = sealSpot(a, 1 / zoom, (slots ??= sealSlots(cast)).get(a.id)); if (s) { const r = s.r * (s.due', 'const s = sealSpot(a, 1 / zoom, null); if (s) { const r = s.r * (s.due'],
   ['boxes', PA, 'the box of an opened seal is over the tile\'s middle though the seal lies beside it [V13]', 'if (s) { const r = s.r * LANDED.ring; out.push({ ax: s.tile.x, ay: s.tile.y, x: s.x - r,', 'if (s) { const r = s.r * LANDED.ring; out.push({ ax: s.tile.x, ay: s.tile.y, x: s.tile.x - r,'],
-  ['boxes', PA, 'from the farthest views the figures are painted at no box is taken [V14]', 'if (RADIUS * zoom < PEOPLE_MIN_R) return out;', 'if (RADIUS * zoom < PEOPLE_FULL_R) return out;'],
+  ['boxes', PA, 'from the farthest views the figures are painted at no box is taken [V14]', 'if (RADIUS * zoom < PEOPLE_MIN_R) return out;\n  let slots = null;', 'if (RADIUS * zoom < PEOPLE_FULL_R) return out;\n  let slots = null;'],
   // ---- living/index.mjs: the boxes are handed on
   ['boxes', IX, 'only the boxes of seals are handed to the frame\'s label pass [V15]', 'for (const b of figureBoxes(shown, { tiles, zoom: v.zoom, g, tokens })) pass?.block?.(', "for (const b of figureBoxes(shown.filter(a => a.kind === 'seal' || a.kind === 'landed'), { tiles, zoom: v.zoom, g, tokens })) pass?.block?.("],
   ['boxes', IX, 'the boxes are made without the board\'s tiles (none for what stands by a village) [V16]', '{ tiles, zoom: v.zoom, g, tokens })) pass?.block?.(', '{ tiles: [], zoom: v.zoom, g, tokens })) pass?.block?.('],
@@ -491,8 +500,8 @@ const MUTANTS = [
   ['tags', PA, 'two lone seals of two places of ONE province lie beside the middle of their tiles, as if they were two seals of one place [W13]', '`${a.place.p},${a.place.q},${a.place.tile}`;\n    at.set(k,', '`${a.place.p},${a.place.q}`;\n    at.set(k,'],
   ['tags', PA, 'a line under a place may stand twice as far from there as the page says (SEAL_TAG_REACH 150) [W14]', 'export const SEAL_TAG_REACH = 72;', 'export const SEAL_TAG_REACH = 150;'],
   ['tags', PA, 'the lines are placed in the order of the cast: a line that yields may take the place of one that is never left out [W15]', 'const rank = t => (t.stay ? 0 : t.yields ? 2 : 1);', 'const rank = () => 0;'],
-  ['tags', PA, 'the lines of the cast are written from farther out too, where hosts are flags (a hex radius of 22 to 34 screen px) [W16]', W_FULL_R, 'if (RADIUS * zoom < PEOPLE_MIN_R) return out;'],
-  ['tags', PA, 'no line of the cast is written until a hex radius of 48 screen px: at the view the page opens at (44 px) there is none [W17]', W_FULL_R, 'if (RADIUS * zoom < PEOPLE_FULL_R * 1.4) return out;'],
+  ['tags', PA, 'every line of the cast is written from farther out too, where hosts are flags (a hex radius of 22 to 34 screen px), not only the reserve\'s line alone at the gateway [W16]', W_FULL_R, 'const full = RADIUS * zoom >= PEOPLE_MIN_R;'],
+  ['tags', PA, 'no line of the cast but the reserve\'s alone at the gateway is written until a hex radius of 48 screen px: at the view the page opens at (44 px) there is none [W17]', W_FULL_R, 'const full = RADIUS * zoom >= PEOPLE_FULL_R * 1.4;'],
   ['tags', PA, 'the line under the viewer\'s own waiting host may stand 80 px from under the host (WAIT_TAG.under), tied to it by its thin line [W18]', 'export const WAIT_TAG = Object.freeze({ under: 8, beside: 34 });', 'export const WAIT_TAG = Object.freeze({ under: 80, beside: 34 });'],
   ['tags', PA, 'the line under the viewer\'s own waiting host has no place beside the host: with the place under it taken it is moved as the map moves any label [W19]', 'alts: [{ x: ring.x + beside, y: ring.y - RADIUS * 0.06, side: 1, reach: WAIT_TAG.beside }, { x: ring.x - beside, y: ring.y - RADIUS * 0.06, side: -1, reach: WAIT_TAG.beside }] });', '});'],
   ['tags', PA, 'the line of an opened seal has no second place (none under the seal, none over it where it lies beside a host) [W20]', 'out.push({ id: a.id, ...seats[0], alts: seats.slice(1), text, anchor: { x: s.x, y: s.y }, size: 11 });', 'out.push({ id: a.id, ...seats[0], alts: [], text, anchor: { x: s.x, y: s.y }, size: 11 });'],
@@ -678,6 +687,11 @@ const MUTANTS = [
   ['footing', IX, 'where the recruit sets out is asked without the map\'s figures: it sets out through the player\'s character [U39]', 'entryFrom(tiles, tile, seen?.view?.zoom ?? 1, map.art?.tokens ?? [])', 'entryFrom(tiles, tile, seen?.view?.zoom ?? 1, [])'],
   ['footing', IX, 'where the recruit sets out is asked without the board\'s tiles: every hex but the village\'s own is one nothing is known of, and it sets out on the left whatever lies there [U40]', 'entryFrom(tiles, tile, seen?.view?.zoom ?? 1, map.art?.tokens ?? [])', 'entryFrom([], tile, seen?.view?.zoom ?? 1, map.art?.tokens ?? [])'],
   ['footing', IX, 'where the recruit sets out is not asked: it comes up from the left whatever lies there, and the moment keeps nothing of it [U41]', 'const from = entryFrom(tiles, tile, seen?.view?.zoom ?? 1, map.art?.tokens ?? []);', 'const from = undefined;'],
+  // (the second check of unit 5 (2026-12-08): two of its own rewrites of that line passed every test — no character
+  // of the board's test said whose it was, and no picture there left the zoom unknown. Its characters say since that
+  // they are the viewer's own, as the map's tokens do, and one training is read from afar)
+  ['footing', IX, 'where the recruit sets out is asked without the viewer\'s own character: it sets out through the player\'s own figure [U42]', 'entryFrom(tiles, tile, seen?.view?.zoom ?? 1, map.art?.tokens ?? [])', 'entryFrom(tiles, tile, seen?.view?.zoom ?? 1, (map.art?.tokens ?? []).filter(t => !t.character?.own))'],
+  ['footing', IX, 'where the picture\'s zoom is not known, a zoom of 0.6 is asked, where the map does not draw the living map\'s own character: the recruit sets out through it [U43]', 'entryFrom(tiles, tile, seen?.view?.zoom ?? 1, map.art?.tokens ?? [])', 'entryFrom(tiles, tile, seen?.view?.zoom ?? 0.6, map.art?.tokens ?? [])'],
 ].map(([kind, file, name, find, put]) => ({ kind, file, name, find, put }));
 
 // `--not-held`: rewrites a check brought that the tests do NOT catch, each with why it is left so. The tool runs them

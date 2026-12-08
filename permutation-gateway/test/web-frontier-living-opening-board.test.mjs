@@ -2806,7 +2806,10 @@ test('a training\'s recruit sets out from where the land allows a figure — the
   const right = { x: -TRAIN_ENTRY.from.x, y: TRAIN_ENTRY.from.y }, foot = { x: 0, y: TRAIN_ENTRY.foot };
   const { g, zoom: own } = read(), start = { x: g.x + RADIUS * TRAIN_ENTRY.from.x, y: g.y + RADIUS * TRAIN_ENTRY.from.y };
   assert.deepEqual(hexAt(start.x, start.y), { q: hex.q - 1, r: hex.r + 1 }, 'where it set out from the first: the tile at the village\'s left front');
-  const character = { x: start.x, y: start.y, kind: 'character', hosts: [], character: { share: 1 } };
+  // (the viewer's own character, as the map's token of it says — people/onboard.mjs characterTokens: `character.own`.
+  // Unit 5's second review: no character here said whose it was, and a living map that handed entryFrom none of the
+  // viewer's own passed every test)
+  const character = { x: start.x, y: start.y, kind: 'character', hosts: [], character: { share: 1, own: true } };
   for (const [say, more, tokens, from] of [
     ['the village\'s tile alone on the board: from where it set out from the first', [], [], TRAIN_ENTRY.from],
     ['open land on either side', [land(-1, 1), land(0, 1)], [], TRAIN_ENTRY.from],
@@ -2828,7 +2831,7 @@ test('a training\'s recruit sets out from where the land allows a figure — the
   // at the zoom, the reserve's row by the demo's village left its place from close — living/paint.mjs reserveSpots)
   const CLOSE = 2.2, entryReach = zoom => characterBody(1).half * RADIUS + RADIUS * 0.66 * zoomBoost(RADIUS * zoom) * TRAIN_ENTRY.height * 0.62;
   assert.ok(entryReach(CLOSE) > entryReach(own) + 1, 'from close the moment paints the figure taller');
-  const beside = { ...character, x: start.x - (entryReach(own) + entryReach(CLOSE)) / 2 }, ours = { ...character, character: { share: FIGURE.share } };
+  const beside = { ...character, x: start.x - (entryReach(own) + entryReach(CLOSE)) / 2 }, ours = { ...character, character: { share: FIGURE.share, own: true } };
   for (const [say, tokens, zoom, from] of [
     ['a player\'s character beside where it would set out, beyond its reach over the figure as tall as it is in this world\'s picture: from where it set out from the first', [beside], null, TRAIN_ENTRY.from],
     ['… in a picture from close too, where the moment paints the figure taller: from where it set out from the first', [beside], CLOSE, TRAIN_ENTRY.from],
@@ -2839,6 +2842,22 @@ test('a training\'s recruit sets out from where the land allows a figure — the
     assert.deepEqual([r.played, r.from, r.zoom], [true, from, zoom ?? own], say);
     assert.ok(r.at && near(r.at.x, from.x) && near(r.at.y, from.y), `${say}: its figure set out there (${JSON.stringify(r.at)})`);
   }
+  // (where the picture's zoom is not known, a zoom of 1 is asked: there the map draws every character, and the living
+  // map's own, standing where the recruit would set out, sends it to the right of the road. The living map keeps no
+  // zoom from a picture from afar, and a training is read there too where the map's art still has the tiles of its
+  // last picture near — as this world's has them: living/index.mjs trainings asks those; its note there says the
+  // news waits from afar, and unit 5 found the two disagree, which it leaves as it found. Unit 5's second review: a
+  // zoom of 0.6 asked there, where the map does not draw that character, passed every test)
+  const w = world({ motion: 'full' });
+  try {
+    ourVillage(w);
+    w.map.art.tiles = [w.map.art.tiles[0], land(-1, 1), land(0, 1)];
+    w.map.art.tokens = [ours];
+    w.fs.chronicle = [trainedAt(41)];
+    w.far();
+    const m = w.living.moments().find(x => x.kind === 'train');
+    assert.deepEqual(m?.from ?? null, right, 'read from afar, the zoom not known: from the right of the road');
+  } finally { w.end(); }
 });
 
 test('put back on after its page held it — the page\'s world changed under it, and was then known again —, the living map takes its first look at the trainings as a look only: one a living map before it played is not played again, and one after that look is; where the page has not read its public log again yet, the first reading of it is that look. A handle of one taken off, stopped again, leaves the one put back on as it is — what the map holds for it, and six of the fourteen seams of the board\'s painters (the switch\'s test reads the others but one) —; stopped while the page holds it, it ends the hold. Stopped a second time, the last one leaves the map and those six seams as they are, with nothing of a living map on them', () => {

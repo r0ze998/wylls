@@ -25,10 +25,12 @@
 //     — the row mirrored and turned to the road —, else on the side where more of its figures may stand, counted from
 //     the road (the left of two as many), those only, else its largest kind alone in the gateway; never on land the
 //     map's own rule keeps a player's character off — water, a wood, a mountain, a village's or a camp's tile, land
-//     under cloud or not yet surveyed, the tower's ground —, nor where a player's character stands over it, one the
-//     map draws at that zoom — one it does not draw moves nothing, nor does a hex the board does not have (938, unit
-//     5) —, asked of the figure as large as it is drawn from the opening view out at every zoom: closer in it is
-//     drawn larger and keeps its place; the row on the left stands where it stood before unit 5, to the last bit; a
+//     under cloud or not yet surveyed, the middle tile of a province of the first ring (a Seat's camp) —, nor where a
+//     player's character stands over it, one the map draws at that zoom or one a battle scene has taken for its while
+//     — one the map does not draw at that zoom moves nothing, nor does a hex the board does not have (938, unit 5) —,
+//     asked of the figure as large as it is drawn from the opening view out at every zoom: closer in it is drawn
+//     larger, and that moves no row — where the map stands a character further out from close, the row stands as it
+//     may by it —; the row on the left stands where it stood before unit 5, to the last bit; a
 //     caravan's road begins and ends before the gate of a village at either end, and runs through the middle of every
 //     other tile; the driver walks a step behind his cart, on the side it comes from; each figure is as large as the
 //     map's crowds are at that zoom;
@@ -44,7 +46,8 @@
 //     and where the turn now is not known, the time left); the item next in the queue under its staked plot, from close
 //     only — the one after it never, one with no name never —; the reserve's whole count under the middle of its row,
 //     from close each kind that stands there and the rest as one number — where none stands, for a player's
-//     character over the gateway, the whole count alone at the gateway, from close too —; a threat's 来襲の恐れ, who —
+//     character over the gateway, the whole count alone at the gateway, from close too, and from as far out as the
+//     figures are drawn —; a threat's 来襲の恐れ, who —
 //     a nation of the six, none else named — and how many, beside
 //     the largest host that threatens and beyond its warning sign (else on that host's other side, else under the
 //     gate; with no host on the board, under the gate); a caravan's load — what it carries most of, the first of
@@ -53,7 +56,8 @@
 //     of it stands on) and at the end of its ribbon once it has arrived — the unit's name alone where no count is
 //     said —, never another nation's. None is said of a village the board does not have. A threat's line stands
 //     first; the building's, and the reserve's from close, are never left out; the rest yield. None of them is said
-//     from farther out than a hex radius of 34 screen px;
+//     from farther out than a hex radius of 34 screen px, but the reserve's line alone at the gateway, which is said
+//     from as far out as the figures are drawn (22 px);
 //   - a figure is asked of the tilt where it stands, once (map.standAt, before it is painted): nothing is painted from
 //     farther out than a hex radius of 22 screen px, nor out of the picture — a figure whose foot is in it is, to the
 //     picture's very edge —; what is painted is recorded as drawn, and what moves is counted (the page asks for frames
@@ -447,8 +451,12 @@ test('where the land allows (938): the reserve stands left of the gate road wher
     ['a site — the first of a province\'s too', land(0, 1, { site: 0 }), false],
     ['a site', land(0, 1, { site: 7 }), false],
     ['a camp', land(0, 1, { camp: true }), false],
-    ['the tower\'s ground, in the middle of the board', land(0, 1, { centre: true, ring: 1 }), false],
-    ['the middle\'s second ring', land(0, 1, { centre: true, ring: 2 }), true],
+    ['the middle tile of a province of the first ring: a Seat\'s camp', land(0, 1, { centre: true, ring: 1 }), false],
+    ['the middle tile of one of the second ring', land(0, 1, { centre: true, ring: 2 }), true],
+    // (unit 5's second review: the copy with `ring <= 1` passed every test. The middle of the board — province (0, 0),
+    // ring 0 — has been land like any other since 2026-11-18, and the map's rule keeps off its middle tile no more
+    // than off any other land)
+    ['the middle tile of the board\'s own province, (0, 0)', land(0, 1, { centre: true, ring: 0 }), true],
     ['a first ring of no middle', land(0, 1, { ring: 1 }), true],
     ['no tile', null, false],
   ]) assert.equal(PAINT.openLand(t), open, say);
@@ -486,9 +494,13 @@ test('where the land allows (938): the reserve stands left of the gate road wher
   const left = PAINT.reserveSpots([MINE], YARD, OPEN), h = left[0].h, lf = project(-1, 1), home = { x: MINE.x, y: MINE.y + RADIUS * 0.3 };
   const may = (tiles, tokens = []) => PAINT.mayStand(tiles, MINE, tokens, h);
   assert.deepEqual([may([MINE])(home.x, home.y), may([MINE])(lf.x, lf.y), may([MINE, land(-1, 1)])(lf.x, lf.y)], [true, true, true], 'its own tile, a site; a hex the board does not have; open land');
-  const closed = [['water', { name: 'water' }], ['a wood', { name: 'forest' }], ['a mountain', { name: 'mountain' }], ['surveyed less', { lv: L2 - 1 }], ['under cloud', { cloud: true }], ['a village', { site: 3 }], ['a camp', { camp: true }], ['the tower\'s ground', { centre: true, ring: 1 }]];
+  const closed = [['water', { name: 'water' }], ['a wood', { name: 'forest' }], ['a mountain', { name: 'mountain' }], ['surveyed less', { lv: L2 - 1 }], ['under cloud', { cloud: true }], ['a village', { site: 3 }], ['a camp', { camp: true }], ['a Seat\'s camp', { centre: true, ring: 1 }]];
   for (const [say, more] of closed) assert.deepEqual([may([MINE, land(-1, 1, more)])(lf.x, lf.y), may([MINE, land(-1, 1, more)])(home.x, home.y)], [false, true], `${say}: not there; on the village's own tile all the same`);
-  const B = characterBody(1), reach = B.half * RADIUS + h * 0.62, char = (x, y, character = { share: 1 }) => ({ x, y, kind: 'character', hosts: [], character });
+  // (`char`: a token of a player's character as the map's has it — people/onboard.mjs characterTokens; whose it is,
+  // `character.own`, changes nothing: these are another player's, and the ones placed as the page places them, below,
+  // are the viewer's own. Unit 5's second review: no character here said whose it was, and a reserve that counted no
+  // character of the viewer's own passed every test)
+  const B = characterBody(1), reach = B.half * RADIUS + h * 0.62, char = (x, y, character = { share: 1, own: false }) => ({ x, y, kind: 'character', hosts: [], character });
   const reachOf = share => characterBody(share).half * RADIUS + h * 0.62, small = 0.63;
   assert.ok(reachOf(small) < reach - 1, 'a character beside a smaller village is smaller');
   for (const [say, tok, ok] of [
@@ -503,10 +515,16 @@ test('where the land allows (938): the reserve stands left of the gate road wher
     ['… and no larger: just beyond that one\'s reach', char(lf.x - reach - 0.01, lf.y, {}), true],
     ['a host\'s figure there (the map\'s token of it)', { x: lf.x, y: lf.y, hosts: ['7'], onVillage: true }, true],
     ['a character of no place', char(NaN, lf.y), true],
+    ['the viewer\'s own character standing there', char(lf.x, lf.y, { share: 1, own: true }), false],
+    // (one a battle scene has taken for its while: the map does not draw it — its token's alpha 0 —, and it comes back
+    // where it stood when the scene leaves. It is counted all the same: nothing changes sides for a scene's while.
+    // Unit 5's second review asked for this to be decided; until then no test said either way)
+    ['… one a battle scene has taken for its while, standing there: counted all the same', { ...char(lf.x, lf.y, { share: 1, own: true, taken: true }), alpha: 0 }, false],
+    ['… another player\'s, so taken', { ...char(lf.x, lf.y, { share: 1, own: false, taken: true }), alpha: 0 }, false],
   ]) assert.equal(may([MINE, land(-1, 1)], [tok])(lf.x, lf.y), ok, say);
   // (a character the map does not draw at the zoom asked moves nothing — the living map's own, standing there: not
   // drawn short of the hosts' edge —; with no zoom asked, every one is counted)
-  const ours = char(lf.x, lf.y, { share: FIGURE.share });
+  const ours = char(lf.x, lf.y, { share: FIGURE.share, own: true });
   assert.deepEqual([undefined, 0.6, 34.8 / RADIUS, 35 / RADIUS, 0.8].map(zoom => PAINT.mayStand([MINE, land(-1, 1)], MINE, [ours], h, zoom)(lf.x, lf.y)), [false, true, true, false, false], 'the living map\'s own character: counted where the map draws it');
 
   // ---- the reserve's row: to the left of the gate road where the land there takes it, as it stood from the first —
@@ -568,10 +586,13 @@ test('where the land allows (938): the reserve stands left of the gate road wher
     ['a character over the left row\'s first figure alone — the two beyond it free —, water on the right: none on the left, counted from the road; and it stands over the gateway: none', [MINE, land(-1, 1), land(0, 1, { name: 'water' })], [inner(left, 0)], []],
   ]) assert.deepEqual(PAINT.reserveSpots(tiles, YARD, OPEN, tokens), want, say);
   // (in the gateway, whichever picture and rank: on the gate road's line, before the gate's middle and nearer it than
-  // the row stands — not out on the land before the village)
+  // the row stands — not out on the land before the village —; 0.04 of a hex radius of the village's picture before
+  // the gate's middle, to the last bit. Unit 5's second review: 0.2 there passed every test — the tests asked a range,
+  // or worked the place out from RESERVE_GATE itself)
   for (const u of [MINE, HERO]) for (const tier of [0, 1, 2, 3]) {
     const v = { ...u, tier }, g = gateOf(v), [s, ...more] = PAINT.reserveSpots([v, water, land(0, 1, { name: 'water' })], YARD, OPEN);
     assert.ok(s && !more.length && s.yard === 0 && s.x === g.x && s.y > g.y && s.y < g.y + RADIUS * 0.3 * villagePlace(v).scale, `${u.hero ? 'larger' : 'smaller'} picture, rank ${tier}: in the gateway`);
+    assert.ok(Object.is(s.y, g.y + RADIUS * 0.04 * villagePlace(v).scale), `${u.hero ? 'larger' : 'smaller'} picture, rank ${tier}: 0.04 before the gate's middle`);
   }
   // (counted from the road, whatever stands beyond: with a host of the village's own at its head the row stands a
   // step nearer the viewer, where at the larger picture's ranks 2 and 3 its outermost figure is a tile further out.
@@ -602,26 +623,31 @@ test('where the land allows (938): the reserve stands left of the gate road wher
   // (and a character the map does not draw at the zoom moves nothing: the living map's own, as large as the map
   // draws it there, over the left row's outermost figure — from a zoom of 0.6, where the map does not draw it, and
   // from 0.8, where it does; the figures as tall at either)
-  const ownReach = characterBody(FIGURE.share).half * RADIUS + rowH(0.6) * 0.62, unseen = char(left[2].x - (ownReach - 1), left[2].y, { share: FIGURE.share });
+  const ownReach = characterBody(FIGURE.share).half * RADIUS + rowH(0.6) * 0.62, unseen = char(left[2].x - (ownReach - 1), left[2].y, { share: FIGURE.share, own: true });
   assert.equal(rowH(0.6), rowH(0.8));
   assert.deepEqual([0.6, 0.8].map(zoom => PAINT.reserveSpots([MINE], YARD, zoom, [unseen]).map(s => s.yard)), [[-1, -1, -1], [1, 1, 1]]);
   // (a player's character placed as the page places it by the viewer's own village with the living map on, its
   // detail on: people/onboard.mjs characterSpot, asked first the places living/detail/figure.mjs figurePlaces makes of
   // the usual ones and the fields of the town's own, then the usual ones in FIGURE_PLACES' order, the last place last
   // — as living/index.mjs asks them —, on land the map's own rule lets it stand on — a hex the board does not have
-  // is not —, as large as `share` makes it: the token, and where characterSpot put it)
-  const placed = (v, tiles, share) => {
+  // is not —, as large as `share` makes it, at `zoom`: with the hosts' token unit there, 0.66 × zoomBoost, as
+  // map/sprites.mjs hands it on — from ZOOM_BOOST_FROM px of hex radius it grows, and the places outside the hosts'
+  // figures with it (unit 5's second review: until then they were asked here as from the opening view at every
+  // zoom). The token — the viewer's own, as the page's says (people/onboard.mjs characterTokens) —, and where
+  // characterSpot put it)
+  const placed = (v, tiles, share, zoom = OPEN) => {
     const was = characterShare();
     setCharacterShare(share);
     try {
-      const F = FLATTEN * 0.8, side = ((v.q * 7 + v.r * 13) & 1) ? -1 : 1;
+      const unit = 0.66 * zoomBoost(RADIUS * zoom), F = FLATTEN * 0.8, side = ((v.q * 7 + v.r * 13) & 1) ? -1 : 1;
       const fields = fieldSpots(v.tier, { farm: true }).map(([gx, gy, w]) => [(HERO_ART.at.x / RADIUS) + side * gx * HERO_ART.scale, (HERO_ART.at.y / RADIUS) + gy * F * HERO_ART.scale, w * HERO_ART.scale]);
-      const places = figurePlaces(characterSpots(true, v.tier), fields, characterBody(villageShare(true)), HERO_ART.scale);
+      const places = figurePlaces(characterSpots(true, v.tier, unit), fields, characterBody(villageShare(true)), HERO_ART.scale);
       const open = (q, r) => PAINT.openLand(tiles.find(t => t.q === q && t.r === r) ?? null);
-      const c = characterSpot({ x: v.x, y: v.y }, true, [], v.tier, { open, beyond: { order: [...FIGURE_PLACES], places } });
-      return [char(c.x, c.y, { share: villageShare(true) }), c];
+      const c = characterSpot({ x: v.x, y: v.y }, true, [], v.tier, { unit, open, beyond: { order: [...FIGURE_PLACES], places } });
+      return [char(c.x, c.y, { share: villageShare(true), own: true }), c];
     } finally { setCharacterShare(was); }
   };
+  assert.equal(zoomBoost(RADIUS * OPEN), 1, 'from the opening view the hosts\' token unit is as it is from farther out');
   // (the demo's village of 938: the viewer's own, its larger picture at the first rank, a lake at its left front, and
   // its player's character at its first place with the living map on — before the town at its right-hand corner,
   // level with the hosts and outside the right-hand one, below the sheaves of the town's field behind it —, as large
@@ -641,15 +667,61 @@ test('where the land allows (938): the reserve stands left of the gate road wher
   // reserve was on the board there at all. From farther out, where the map does not draw the character — a zoom of
   // 0.6 —, the reserve's largest kind stands in the gateway, and no line is said from there)
   for (const [tier, more] of [[0, { name: 'water' }], [1, { name: 'forest' }], [2, { name: 'mountain' }], [3, { site: 3 }]]) {
-    const v = { ...HERO, tier }, tiles = [v, ...[[-1, 1], [0, 1], [-1, 0], [1, 0]].map(([q, r]) => land(q, r, more))], [by, c] = placed(v, tiles, FIGURE.share);
+    const v = { ...HERO, tier }, tiles = [v, ...[[-1, 1], [0, 1], [-1, 0], [1, 0]].map(([q, r]) => land(q, r, more))];
     const g = gateOf(v), at = { x: g.x, y: g.y + RADIUS * PAINT.RESERVE_GATE.dy * villagePlace(v).scale };
-    assert.ok(c.home && c.x === v.x + 0.03 * RADIUS, `rank ${tier}: the character at its last place`);
     for (const zoom of [OPEN, CLOSE]) {
+      const [by, c] = placed(v, tiles, FIGURE.share, zoom);
+      assert.ok(c.home && c.x === v.x + 0.03 * RADIUS, `rank ${tier}, zoom ${zoom}: the character at its last place`);
       assert.deepEqual(PAINT.reserveSpots(tiles, YARD, zoom, [by]), [], `rank ${tier}, zoom ${zoom}: no figure`);
       assert.deepEqual(lines([YARD], zoom, { tiles, tokens: [by] }).map(t => [t.text, t.anchor]), [['控え 505', at]], `rank ${tier}, zoom ${zoom}: the line alone at the gateway`);
     }
+    const [by] = placed(v, tiles, FIGURE.share, 0.6);
     assert.deepEqual(PAINT.reserveSpots(tiles, YARD, 0.6, [by]).map(s => [s.yard, s.unit, s.x, s.y]), [[0, 0, at.x, at.y]], `rank ${tier}, zoom 0.6: in the gateway`);
     assert.deepEqual(lines([YARD], 0.6, { tiles, tokens: [by] }), [], `rank ${tier}, zoom 0.6: no line`);
+  }
+  // (unit 5's second review: the map draws a character short of the hosts' edge where it is drawn larger than the
+  // living map's own — `?figure=1`, the size of 2026-10-10 — from 20 px of hex radius; at its last place over the
+  // gateway it stood the reserve's figure off from where the figures are drawn, PEOPLE_MIN_R, and no line was said
+  // short of PEOPLE_FULL_R: there nothing of the reserve was on the board. Its line alone at the gateway is said from
+  // where the figures are drawn, and from no farther out. The living map's own character, not drawn there, leaves the
+  // reserve's largest kind in the gateway, and no line is said)
+  {
+    const v = { ...HERO, tier: 0 }, tiles = [v, ...[[-1, 1], [0, 1], [-1, 0], [1, 0]].map(([q, r]) => land(q, r, { name: 'water' }))];
+    const g = gateOf(v), at = { x: g.x, y: g.y + RADIUS * 0.04 * villagePlace(v).scale };
+    for (const r of [PEOPLE_MIN_R, 28, PEOPLE_FULL_R - 0.1]) {
+      const zoom = r / RADIUS, [big, c] = placed(v, tiles, 1, zoom), [ours] = placed(v, tiles, FIGURE.share, zoom);
+      assert.deepEqual([c.home, PAINT.characterDrawn(big, zoom), PAINT.characterDrawn(ours, zoom)], [true, true, false], `${r} px: the larger character at its last place, drawn; the living map's own not drawn`);
+      assert.deepEqual(PAINT.reserveSpots(tiles, YARD, zoom, [big]), [], `${r} px, the larger character over the gateway: no figure`);
+      assert.deepEqual(lines([YARD], zoom, { tiles, tokens: [big] }).map(t => [t.text, t.anchor, t.yields]), [['控え 505', at, true]], `${r} px: the line alone at the gateway`);
+      assert.deepEqual(PAINT.reserveSpots(tiles, YARD, zoom, [ours]).map(s => [s.yard, s.unit]), [[0, 0]], `${r} px, the living map's own: its largest kind in the gateway`);
+      assert.deepEqual(lines([YARD], zoom, { tiles, tokens: [ours] }), [], `${r} px, the living map's own: no line`);
+    }
+    const far = (PEOPLE_MIN_R - 0.1) / RADIUS, [big] = placed(v, tiles, 1, far);
+    assert.deepEqual(lines([YARD], far, { tiles, tokens: [big] }), [], 'short of where the figures are drawn: no line');
+  }
+  // (unit 5's second review: from ZOOM_BOOST_FROM px of hex radius the map stands a character that stands outside the
+  // hosts' figures a little further out, as those grow — and where that takes one off land it may stand on, at its last
+  // place. The row stands as it may by the character where the map stands it: which side, or none, may then differ
+  // from one zoom to another. The viewer's own village of the larger picture at rank 3, mountains at its right and its
+  // right front, a wood at its left: its character as large as `?figure=1` draws it stands outside the left-hand host
+  // from the opening view, over the left row — the row on the right, whole —, and from close, that place taken further
+  // out off the land it may stand on, at its last place, over the gateway and the first figure of each row: no
+  // figure, and the line alone at the gateway. As large as the living map draws it, the character stands at the
+  // village's right front at either zoom, and the row on the left at either)
+  {
+    const v = { ...HERO, tier: 3 }, tiles = [v, ...[[1, 0], [1, 1], [-2, 1], [2, 0]].map(([q, r]) => land(q, r, { name: 'mountain' })), ...[[-1, 0], [1, -1]].map(([q, r]) => land(q, r, { name: 'forest' })),
+      ...[[-1, 1], [0, 1], [-2, 2], [-1, 2], [0, 2], [0, -1], [-1, -1], [2, -1], [1, 2], [-2, 0]].map(([q, r]) => land(q, r))];
+    const g = gateOf(v), gateway = { x: g.x, y: g.y + RADIUS * 0.04 * villagePlace(v).scale };
+    const [open, o] = placed(v, tiles, 1, OPEN), [close, c] = placed(v, tiles, 1, CLOSE);
+    assert.deepEqual([o.home, o.hex, c.home], [false, { q: -2, r: 2 }, true], 'the larger character: outside the left-hand host from the opening view; at its last place from close');
+    assert.deepEqual(PAINT.reserveSpots(tiles, YARD, OPEN, [open]).map(s => [s.yard, s.unit]), [[1, 0], [1, 2], [1, 1]], 'from the opening view: the row on the right, whole');
+    assert.deepEqual(PAINT.reserveSpots(tiles, YARD, CLOSE, [close]), [], 'from close: no figure');
+    assert.deepEqual(lines([YARD], CLOSE, { tiles, tokens: [close] }).map(t => [t.text, t.anchor]), [['控え 505', gateway]], 'from close: the line alone at the gateway');
+    for (const zoom of [OPEN, CLOSE]) {
+      const [ours, at] = placed(v, tiles, FIGURE.share, zoom);
+      assert.deepEqual(at.hex, { q: 0, r: 1 }, `zoom ${zoom}: the living map's own character at the village's right front`);
+      assert.deepEqual(PAINT.reserveSpots(tiles, YARD, zoom, [ours]).map(s => [s.yard, s.unit]), [[-1, 0], [-1, 2], [-1, 1]], `zoom ${zoom}: the row on the left, whole`);
+    }
   }
   // (the demo's village as the demo showed it after unit 5's first review: its player's character at its last place,
   // the foot of the gate road — the page stood it there, the viewer's own hosts standing on its other places —, a lake
@@ -710,9 +782,17 @@ test('where the land allows (938): the reserve stands left of the gate road wher
     ['a character just within the reach from the opening view: from the right, from close too', [inside], CLOSE, toRight],
     ['… just beyond it: from where it set out from the first, from close too', [outside], CLOSE, TRAIN_ENTRY.from],
     ['a host\'s figure there', [{ onVillage: true, x: l0.x, y: l0.y, hosts: ['9'] }], OPEN, TRAIN_ENTRY.from],
-    ['the living map\'s own character standing there, from a zoom where the map does not draw it: from where it set out from the first', [char(l0.x, l0.y, { share: FIGURE.share })], 0.6, TRAIN_ENTRY.from],
-    ['… from one where it does: from the right', [char(l0.x, l0.y, { share: FIGURE.share })], 0.8, toRight],
+    ['the living map\'s own character standing there, from a zoom where the map does not draw it: from where it set out from the first', [char(l0.x, l0.y, { share: FIGURE.share, own: true })], 0.6, TRAIN_ENTRY.from],
+    ['… from one where it does: from the right', [char(l0.x, l0.y, { share: FIGURE.share, own: true })], 0.8, toRight],
+    ['… with no zoom said: every character is counted — from the right', [char(l0.x, l0.y, { share: FIGURE.share, own: true })], undefined, toRight],
+    ['a character a battle scene has taken for its while, standing there: counted all the same — from the right', [{ ...char(l0.x, l0.y, { share: 1, own: true, taken: true }), alpha: 0 }], OPEN, toRight],
   ]) assert.deepEqual(PAINT.entryFrom([MINE], MINE, zoom, tokens), want, say);
+  // (asked where it sets out, to the last bit, of the figure as tall as the moment paints it from the opening view —
+  // 0.66 × 0.86 of a hex radius: living/moments.mjs TRAIN_ENTRY.height —: a character in front of that point whose head
+  // is just over the figure's feet there sends it to the right; one whose head is just under them does not. Unit 5's
+  // second review: asked a tenth of the way nearer the gate, or of a figure 0.9 tall, it passed every test)
+  const eh = RADIUS * 0.66 * 0.86, headOver = char(l0.x, l0.y + B.up * RADIUS + eh * 0.22 - 0.01), headUnder = char(l0.x, l0.y + B.up * RADIUS + eh * 0.22 + 0.01);
+  assert.deepEqual([[headOver], [headUnder]].map(tokens => PAINT.entryFrom([MINE], MINE, OPEN, tokens)), [toRight, TRAIN_ENTRY.from], 'asked where it sets out, of the figure as tall as the moment paints it');
 });
 
 test('on the ground: the yard under the reserve is painted and not counted; a threat is counted once, whether or not a host of it is in the picture; a caravan\'s road is counted with its steps and the turns marked on it; each mark begins its own path, whatever path an earlier painter left', () => {
@@ -955,4 +1035,11 @@ test('the lines beside a village: a building going up and the item next in its q
   const NAMED = PEOPLE_FULL_R / RADIUS;
   assert.deepEqual(ids(cast, NAMED * 0.999), []);
   assert.deepEqual(ids(cast, NAMED), ids(cast, OPEN));
+  // (but the reserve's line where no figure of it stands — the land round the village's front closed, a character
+  // over the gateway —: from as far out as the figures are drawn, 22 px, the one line said; short of that, none. Unit
+  // 5's second review: short of 34 px nothing of such a reserve was on the board)
+  const shutHero = [HERO, ...[[-1, 1], [0, 1], [-1, 0], [1, 0]].map(([q, r]) => ({ q, r, ...project(q, r), name: 'water', lv: L2 }))], gw = gateOf(HERO);
+  const overGate = [{ x: gw.x, y: gw.y + RADIUS * 0.04 * villagePlace(HERO).scale + 1, kind: 'character', hosts: [], character: { share: 1, own: true } }];
+  const loneIds = zoom => PAINT.tagsOf(cast, { tiles: shutHero, zoom, bell: 43, tokens: overGate }).map(t => t.id);
+  assert.deepEqual([NAMED * 0.999, PEOPLE_MIN_R / RADIUS, (PEOPLE_MIN_R - 0.1) / RADIUS].map(loneIds), [[YARD.id], [YARD.id], []]);
 });
