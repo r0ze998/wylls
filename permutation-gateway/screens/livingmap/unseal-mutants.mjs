@@ -24,8 +24,9 @@
 // stop of an old handle could give back unseen), and — 2026-12-08 too, with unit 5 (the reserve's footing: 938) — six
 // the implementer wrote for the three lines that unit gave living/index.mjs ([U36]–[U41]; the board's test missed one
 // of them, [U38], until it had pictures at zooms other than its world's own — from close at first; since that unit's
-// own look at the demo, from 0.6, where the map does not draw the living map's own character), and two of the second
-// check of that unit ([U42], [U43]: each passed every test then):
+// own look at the demo, from 0.6, where the map does not draw the living map's own character), two of the second
+// check of that unit ([U42], [U43]: each passed every test then), and five of its third ([U44]–[U48], 2026-12-09:
+// each passed every test then):
 //   web-frontier-living-seal.test.mjs            three pure modules (in the key-free CI job): "CI" below
 //   web-frontier-living-actors.test.mjs          the cast: which records make which actors, and what is told of a
 //                                                host only where the viewer sees (in that job too): "cast"
@@ -83,7 +84,10 @@
 // line that passed every test ([U42], [U43]), and the board's test was mended for them. The mending of that round
 // changed the line of the tags that two rewrites of the fifth check replaced, and left the text of a third in the file
 // twice: [W16] and [W17] rewrite now from where every line is said, and [V14]'s text is given with the line after it
-// (the fourth run of the tools on unit 5's tree found the three STALE).
+// (the fourth run of the tools on unit 5's tree found the three STALE). Its third round wrote five of the lines that
+// hand the map's figures to the painters of the reserve's row and to the recruit's walk that passed every test
+// ([U44]–[U48]), and the board's test was mended for them — a mending that has had no independent look: three rounds
+// are all a unit's check is given.
 //
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/unseal-mutants.mjs [words]
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/unseal-mutants.mjs --self
@@ -692,6 +696,19 @@ const MUTANTS = [
   // they are the viewer's own, as the map's tokens do, and one training is read from afar)
   ['footing', IX, 'where the recruit sets out is asked without the viewer\'s own character: it sets out through the player\'s own figure [U42]', 'entryFrom(tiles, tile, seen?.view?.zoom ?? 1, map.art?.tokens ?? [])', 'entryFrom(tiles, tile, seen?.view?.zoom ?? 1, (map.art?.tokens ?? []).filter(t => !t.character?.own))'],
   ['footing', IX, 'where the picture\'s zoom is not known, a zoom of 0.6 is asked, where the map does not draw the living map\'s own character: the recruit sets out through it [U43]', 'entryFrom(tiles, tile, seen?.view?.zoom ?? 1, map.art?.tokens ?? [])', 'entryFrom(tiles, tile, seen?.view?.zoom ?? 0.6, map.art?.tokens ?? [])'],
+  // (the third check of unit 5 (2026-12-09): five of its own rewrites of the lines that hand the map's own figures of
+  // the frame to the four painters of the reserve's row and to where the recruit sets out passed every test — the
+  // board's test put a player's character only where a recruit sets out, and only the viewer's own. It holds since
+  // that another player's character there sends the recruit from the right front, and has a test of the row: another
+  // player's character where the row stands first sends its figures, the trodden earth under them, their boxes and
+  // its line to the right of the gate road; the viewer's own over the gateway of a village shut round its front leaves
+  // there no figure and no trodden earth, and the line alone. The tests were mended for these after that check's
+  // last round: that mending has had no independent look)
+  ['footing', IX, 'the lines are written as if no player\'s character stood on the map: the reserve\'s line stands under the row it would have on the left of the gate road, while its figures stand on the right, clear of another player\'s character [U44]', 'centre: { x: v.x, y: v.y }, tokens, bell:', 'centre: { x: v.x, y: v.y }, tokens: tokens.filter(t => !t.character), bell:'],
+  ['footing', IX, 'the boxes the lines keep clear of are taken as if no player\'s character stood on the map: the row\'s on the left of the gate road, where no figure stands, and none of the character itself [U45]', 'figureBoxes(shown, { tiles, zoom: v.zoom, g, tokens })', 'figureBoxes(shown, { tiles, zoom: v.zoom, g, tokens: tokens.filter(t => !t.character) })'],
+  ['footing', IX, 'the figures of the reserve are painted as if no player\'s character stood on the map: on the left of the gate road, under another player\'s character standing there [U46]', 'drawn, tokens: map.art?.tokens ?? [], bell:', 'drawn, tokens: (map.art?.tokens ?? []).filter(t => !t.character), bell:'],
+  ['footing', IX, 'the trodden earth is laid as if no player\'s character stood on the map: under the row the reserve would have on the left of the gate road, while its figures stand on the right [U47]', '{ tokens: map.art?.tokens ?? [], drawn })', '{ tokens: (map.art?.tokens ?? []).filter(t => !t.character), drawn })'],
+  ['footing', IX, 'where the recruit sets out is asked without other players\' characters: it sets out through another player\'s figure standing on the left front [U48]', 'entryFrom(tiles, tile, seen?.view?.zoom ?? 1, map.art?.tokens ?? [])', 'entryFrom(tiles, tile, seen?.view?.zoom ?? 1, (map.art?.tokens ?? []).filter(t => !t.character || t.character.own))'],
 ].map(([kind, file, name, find, put]) => ({ kind, file, name, find, put }));
 
 // `--not-held`: rewrites a check brought that the tests do NOT catch, each with why it is left so. The tool runs them

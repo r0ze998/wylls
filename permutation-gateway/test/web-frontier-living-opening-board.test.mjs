@@ -72,8 +72,8 @@
 //     map itself shows the host; the ring round it fills with that wait;
 //   - no line is written while a set piece or an opening of the page's own holds the map; and the lines are told
 //     the turn of the picture they are written in. (The other lines of the cast — a building's, a workshop's, a
-//     reserve's, a march's, a caravan's, a threat's — and what the map's own tag painter sets of a plate's look
-//     are not read here);
+//     reserve's but where it stands, a march's, a caravan's, a threat's — and what the map's own tag painter sets of
+//     a plate's look are not read here);
 //   - the frames: a whole ring of the viewer's own wait, and of the viewer's own arrived seal, asks for the frames
 //     of its beat — one after each picture, twenty a second; after a picture of the map's own that falls inside the
 //     wait, fifty milliseconds after that one —, with motion full, on a page that is not hidden, and only once it
@@ -93,6 +93,11 @@
 //     OWN_ORDER_MS at most (unit 4 and its review, 2026-12-08); its recruit sets out from where the land allows a
 //     figure — the board's tiles and the map's own figures of the frame, asked as the reserve's row is, at the
 //     picture's zoom —, and the moment keeps where (938, unit 5);
+//   - the players' characters among the map's own figures of the frame are handed to the four painters of the
+//     reserve's row: its figures, the trodden earth under them, their boxes and their line stand clear of another
+//     player's character as of the viewer's own, and where no figure of the row may stand its line stands alone at
+//     the gateway with the whole count — from close too, and from 22 px where the map draws that character (unit 5's
+//     third review, 2026-12-09);
 //   - each opening is said once — of three seals and of forty opened by one round —, and not again in the turns after;
 //   - a host that marches again while the page is open is opened again (mended 2026-11-24: until then the page
 //     remembered an opening by its HOST and played nothing of a host's second — the fifth check's finding, seen on
@@ -2810,12 +2815,16 @@ test('a training\'s recruit sets out from where the land allows a figure — the
   // Unit 5's second review: no character here said whose it was, and a living map that handed entryFrom none of the
   // viewer's own passed every test)
   const character = { x: start.x, y: start.y, kind: 'character', hosts: [], character: { share: 1, own: true } };
+  // (another player's, as its token says — `character.own` false —: unit 5's third review, 2026-12-09: a living map
+  // that handed entryFrom the viewer's own character alone passed every test)
+  const another = { ...character, character: { share: 1, own: false } };
   for (const [say, more, tokens, from] of [
     ['the village\'s tile alone on the board: from where it set out from the first', [], [], TRAIN_ENTRY.from],
     ['open land on either side', [land(-1, 1), land(0, 1)], [], TRAIN_ENTRY.from],
     ['a lake at the left front: from the right of the road', [land(-1, 1, { name: 'water' }), land(0, 1)], [], right],
     ['… and a mountain at the right front: from the foot of the road', [land(-1, 1, { name: 'water' }), land(0, 1, { name: 'mountain' })], [], foot],
     ['a player\'s character where it would set out: from the right of the road', [land(-1, 1), land(0, 1)], [character], right],
+    ['another player\'s character there: from the right of the road too', [land(-1, 1), land(0, 1)], [another], right],
   ]) {
     const r = read(more, tokens);
     assert.deepEqual([r.played, r.from], [true, from], say);
@@ -2858,6 +2867,75 @@ test('a training\'s recruit sets out from where the land allows a figure — the
     const m = w.living.moments().find(x => x.kind === 'train');
     assert.deepEqual(m?.from ?? null, right, 'read from afar, the zoom not known: from the right of the road');
   } finally { w.end(); }
+});
+
+// (unit 5's third review, 2026-12-09: the near painters' tests hand each painter of the reserve's row the players'
+// characters themselves, and no test here had a character by the row. A living map that handed the four painters the
+// map's own figures of the frame without their characters passed every test — and with it the row stood again under
+// a character, its trodden earth and its boxes where no figure stood, or its line named, from close, a kind that
+// stood nowhere)
+test('the living map hands the four painters of the reserve\'s row the players\' characters among the map\'s own figures of the frame: another player\'s character where the row stands first sends its figures, the trodden earth under them, their boxes and their line to the right of the gate road; the viewer\'s own over the gateway of a village whose four tiles round its front are closed leaves no figure and no trodden earth there, and the row\'s line stands alone at the gateway and says the whole count — from close too, and from as far out as the figures are drawn where the map draws that character there', () => {
+  const hex = tileHex(OURS.p, OURS.q, OURS.tile);
+  /** The four tiles round the village's front — left, right, left front, right front —, all of the land `name`. */
+  const around = name => [[-1, 0], [1, 0], [-1, 1], [0, 1]].map(([dq, dr]) => ({ q: hex.q + dq, r: hex.r + dr, name, lv: 3 }));
+  /**
+   * A picture at `zoom` (this world's own where none is said), its middle on the viewer's own village — a reserve of
+   * four kinds, 505 in all: its line from close names the three that stand —, the board holding `more` tiles beside
+   * it and the map's own figures `tokens`: where each figure of the row was asked of the tilt, in the order it was
+   * painted (`stood`: Node has no images, and the figures' painter asks the tilt before it paints each — what is
+   * recorded as drawn holds only what a sheet painted); the ellipses laid on the ground (`yards`: middle, reach across,
+   * reach down — nothing else of this world lies on the ground); the ground point of each box the frame's label pass
+   * was handed (`boxes`); and the lines written — their words, their plates.
+   */
+  const shot = (more, tokens, zoom = null) => {
+    const w = world({ motion: 'reduced' });
+    try {
+      ourVillage(w);
+      w.fs.holdings = [{ p: OURS.p, q: OURS.q, site: 2, tile: OURS.tile, reserve: [300, 80, 120, 5] }];
+      const u = w.map.art.tiles[0], stood = [];
+      w.map.art.tiles = [u, ...more];
+      w.map.art.tokens = tokens;
+      w.view.x = u.x; w.view.y = u.y;
+      if (zoom !== null) w.view.zoom = zoom;
+      w.map.standAt = (x, y) => { stood.push({ x, y }); return null; };
+      const s = w.picture();
+      return { stood, yards: s.ground.calls.filter(c => c.op === 'ellipse').map(c => c.a.slice(0, 4)), boxes: s.asked.filter(q => q.op === 'block').map(q => [fix(q.a[0]), fix(q.a[1])]), texts: s.tags.map(d => d.text), plates: s.plates, gate: gateOf(u) };
+    } finally { w.end(); }
+  };
+  /** The trodden earth under a row standing at `row`: under the middle of it, a third of a hex radius past each end (living/paint.mjs paintGroundMarks). */
+  const yardUnder = row => { const xs = row.map(p => p.x), x0 = Math.min(...xs), x1 = Math.max(...xs); return [(x0 + x1) / 2, row[0].y + RADIUS * 0.02, (x1 - x0) / 2 + RADIUS * 0.34, RADIUS * 0.17].map(fix); };
+  const at = p => [fix(p.x), fix(p.y)], boxOfCharacter = c => [fix(c.x), fix(c.y + characterBody(c.character.share).down * RADIUS)];
+  // ---- open land on all four tiles: with no character the row stands to the left of the gate road, its three
+  // largest kinds, the largest by the road; another player's character standing where that first figure stands
+  // sends all of it to the right, mirrored — and the trodden earth, the boxes and the line with it
+  const open = around('grassland'), bare = shot(open, []);
+  assert.ok(bare.stood.length === 3 && bare.stood.every(p => p.x < bare.gate.x), `with no character: three figures to the left of the road (${JSON.stringify(bare.stood)})`);
+  assert.deepEqual([bare.yards.map(e => e.map(fix)), bare.texts], [[yardUnder(bare.stood)], ['控え 505']], 'with no character: the trodden earth under them, and their line');
+  const theirs = { x: bare.stood[0].x, y: bare.stood[0].y, kind: 'character', hosts: [], character: { share: 1, own: false } };
+  const by = shot(open, [theirs]);
+  assert.ok(by.stood.length === 3 && by.stood.every((p, i) => near(p.x, 2 * by.gate.x - bare.stood[i].x) && near(p.y, bare.stood[i].y)), `the figures: the row mirrored, to the right of the road (${JSON.stringify(by.stood)})`);
+  assert.deepEqual(by.yards.map(e => e.map(fix)), [yardUnder(by.stood)], 'the trodden earth: under that row');
+  assert.deepEqual(by.boxes, [...by.stood.map(at), boxOfCharacter(theirs)], 'the boxes: of that row, then of the character');
+  assert.deepEqual([by.texts, edges(by.plates[0])?.mid], [['控え 505'], fix((by.stood[0].x + by.stood[2].x) / 2)], 'its line: under the middle of that row');
+  // ---- the four tiles water: with no character the largest kind stands alone in the gateway, on the gate road
+  // before the gate; the viewer's own character over the gateway — as large as the living map draws it — leaves no
+  // figure and no trodden earth, the character's box alone, and the row's line alone at the gateway with the whole
+  // count: in this world's picture, and from close, where a line names the kinds that stand
+  const shut = around('water'), alone = shot(shut, []);
+  assert.ok(alone.stood.length === 1 && near(alone.stood[0].x, alone.gate.x) && alone.stood[0].y > alone.gate.y, `with no character: one figure in the gateway (${JSON.stringify(alone.stood)})`);
+  const gw = alone.stood[0], ours = { x: gw.x, y: gw.y, kind: 'character', hosts: [], character: { share: FIGURE.share, own: true } };
+  for (const zoom of [null, 2.2]) {
+    const s = shot(shut, [ours], zoom), say = zoom === null ? 'in this world\'s picture' : `from close (${zoom})`;
+    assert.deepEqual([s.stood, s.yards, s.boxes], [[], [], [boxOfCharacter(ours)]], `${say}: no figure of the row, no trodden earth, the character's box alone`);
+    assert.ok(s.texts.length === 1 && s.texts[0] === '控え 505' && Math.abs(edges(s.plates[0]).mid - gw.x) < RADIUS * 0.3, `${say}: the row's line alone at the gateway, the whole count (${JSON.stringify([s.texts, edges(s.plates[0])])})`);
+  }
+  // ---- from as far out as the figures are drawn, short of where every line is said (0.6: a hex radius of 26.4 px):
+  // drawn as large as a page of its own draws it (`?figure=1`: the map draws it there), the viewer's own character
+  // over the gateway leaves the line alone there; as large as the living map draws it the map draws it not, and the
+  // figure stands in the gateway with no line (a line where a figure stands is said from 34 px)
+  const big = { ...ours, character: { share: 1, own: true } }, far = shot(shut, [big], 0.6), small = shot(shut, [ours], 0.6);
+  assert.deepEqual([far.stood, far.yards, far.texts], [[], [], ['控え 505']], 'drawn at a page\'s own size: no figure, no trodden earth, the line alone');
+  assert.deepEqual([small.stood.map(at), small.texts], [[at(gw)], []], 'as large as the living map draws it: the figure in the gateway, no line');
 });
 
 test('put back on after its page held it — the page\'s world changed under it, and was then known again —, the living map takes its first look at the trainings as a look only: one a living map before it played is not played again, and one after that look is; where the page has not read its public log again yet, the first reading of it is that look. A handle of one taken off, stopped again, leaves the one put back on as it is — what the map holds for it, and six of the fourteen seams of the board\'s painters (the switch\'s test reads the others but one) —; stopped while the page holds it, it ends the hold. Stopped a second time, the last one leaves the map and those six seams as they are, with nothing of a living map on them', () => {

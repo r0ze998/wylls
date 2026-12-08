@@ -57,7 +57,8 @@
 //     said —, never another nation's. None is said of a village the board does not have. A threat's line stands
 //     first; the building's, and the reserve's from close, are never left out; the rest yield. None of them is said
 //     from farther out than a hex radius of 34 screen px, but the reserve's line alone at the gateway, which is said
-//     from as far out as the figures are drawn (22 px);
+//     from as far out as the figures are drawn (22 px) — the forge's and an arrived march's are asked too (unit 5's
+//     third review);
 //   - a figure is asked of the tilt where it stands, once (map.standAt, before it is painted): nothing is painted from
 //     farther out than a hex radius of 22 screen px, nor out of the picture — a figure whose foot is in it is, to the
 //     picture's very edge —; what is painted is recorded as drawn, and what moves is counted (the page asks for frames
@@ -1035,6 +1036,12 @@ test('the lines beside a village: a building going up and the item next in its q
   const NAMED = PEOPLE_FULL_R / RADIUS;
   assert.deepEqual(ids(cast, NAMED * 0.999), []);
   assert.deepEqual(ids(cast, NAMED), ids(cast, OPEN));
+  // (nor the lines of two kinds the cast above does not hold: the forge's — a cold one, whose line is said from the
+  // opening view — and that of an arrived march that waits for its seal. Unit 5's third review, 2026-12-09: since the
+  // mending of its second review a line short of 34 px is let through by its kind, and a living map that let either
+  // of these two through with the reserve's passed every test)
+  const FORGE = { id: 'workshop:0,0,0', kind: 'workshop', own: true, faction: 0, place: at(MINE), copies: 2, bps: 0, state: 'cold', lacking: ['Ore'], perHour: 0, dormant: false };
+  assert.deepEqual([NAMED * 0.999, NAMED].map(zoom => ids([FORGE, AWAITS], zoom)), [[], [FORGE.id, AWAITS.id]]);
   // (but the reserve's line where no figure of it stands — the land round the village's front closed, a character
   // over the gateway —: from as far out as the figures are drawn, 22 px, the one line said; short of that, none. Unit
   // 5's second review: short of 34 px nothing of such a reserve was on the board)

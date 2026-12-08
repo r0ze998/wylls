@@ -653,11 +653,12 @@ export function startLiving({ map, engine: pageEngine = fx, fs = FS, fogTrial = 
       if (waiting(k)) { seenTrainings.delete(t.seq); continue; }
       if (wall() - (ownLanded.get(k) ?? -Infinity) < OWN_TRAIN_MS) { note({ kind: 'train', seq: t.seq, p: t.p, q: t.q, site: t.site, unit: t.unit, n: t.n, played: false, by: 'stage' }); continue; }
       // (the recruit sets out from where the land allows a figure, as the reserve's row stands — not on water, a wood
-      // or a mountain the board holds (a hex it does not hold yet is not asked), nor under a player's character the
-      // map draws at this zoom —, else from the foot of the gate road, whatever stands there; its walk from there to
-      // the gate is not asked — 938, living/paint.mjs entryFrom. `from` is kept with the moment. Where the picture's
-      // zoom is not known — no picture yet, or the last one from afar —, a zoom of 1: there the map draws every
-      // character)
+      // or a mountain the board holds (a hex it does not hold yet is not asked), nor under a player's character among
+      // the map's own figures of the frame that the map draws at this zoom, or that a battle scene has taken for its
+      // while (the viewer's own at the head of its sealed march is none of them: the map draws it on that march's
+      // ribbon) —, else from the foot of the gate road, whatever stands there; its walk from there to the gate is not
+      // asked — 938, living/paint.mjs entryFrom. `from` is kept with the moment. Where the picture's zoom is not known
+      // — no picture yet, or the last one from afar —, a zoom of 1: there the map draws every character)
       const from = entryFrom(tiles, tile, seen?.view?.zoom ?? 1, map.art?.tokens ?? []);
       const h = playTraining(engine, { tile, unit: t.unit, faction: tile.owner, standAt: (x, y) => map.standAt?.(x, y) ?? null, seed: Number(t.seq) || 0, from });
       note({ kind: 'train', seq: t.seq, p: t.p, q: t.q, site: t.site, unit: t.unit, n: t.n, played: !!h, from });

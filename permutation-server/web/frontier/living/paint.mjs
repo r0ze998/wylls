@@ -196,8 +196,11 @@ export const characterDrawn = (t, zoom) => RADIUS * zoom >= CHARACTER_DRAWN.host
  * `tiles` does not have — nothing is known of it, and nothing is moved for what is not known: a list of the village's
  * tile alone, as most tests hand, leaves every figure where it stood —; and never where a player's character stands
  * over it (people/onboard.mjs coversHost, as the character itself keeps clear of a host's figure; `tokens`: the map's
- * own figures) — a character the map draws at `zoom` (`characterDrawn`; with no zoom, every one: unit 5's review
- * found the reserve keeping clear of a character the map did not draw, from a zoom of 0.5 to about 0.8). A character
+ * own figures of the frame, which hold a character standing by a village or beside a host — not the viewer's own at
+ * the head of its sealed march, which the map draws on that march's ribbon: a figure here keeps clear of no figure of
+ * a march, as of no host's. Unit 5's third review) — a character the map draws at `zoom` (`characterDrawn`; with no
+ * zoom, every one: unit 5's review found the reserve keeping clear of a character the map did not draw, from a zoom
+ * of 0.5 to about 0.8). A character
  * a battle scene has taken for its while is counted all the same — the map does not draw it then (people/onboard.mjs
  * characterTokens: its token's `alpha` 0 and `character.taken`), and it comes back where it stood when the scene
  * leaves —: nothing changes sides for a scene's while (unit 5's second review asked for this to be decided; a test
@@ -231,7 +234,7 @@ const gatewayOf = u => { const g = gateOf(u); return { x: g.x, y: g.y + RADIUS *
  * `RESERVE.kinds` at most), in a level row in front of the palisade beside the gate road, the largest kind nearest the
  * road — `[{unit, n, x, y, h, faction, yard, face}]`, or null where the village is not drawn. `tokens`: the map's own
  * figures this frame (a host of the village's that already stands at the row's head sends the row a step nearer the
- * viewer; no figure of the row stands where the player's character stands over it).
+ * viewer; no figure of the row stands where a player's character among them stands over it: `mayStand`).
  * Its yard (`yard`; 938, unit 5) is the first of these where every figure of the row may stand (`mayStand`):
  *   -1  to the left of the gate road, where it stood from the first (the plan: 「門の左前」);
  *    1  to the right of it, the row mirrored, its figures turned to the road (`face`);
