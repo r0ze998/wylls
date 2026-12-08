@@ -26,7 +26,7 @@ test('no demo page module imports a path effect statically: only pathfx-lazy.mjs
 
 test('page-app and the goal card ask for the one chunk; ?pathtiles=off starts no feed; the card waits for it before its first record', () => {
   const app = src('../demo/src/page-app.mjs'), g = src('../demo/src/goalhud.mjs');
-  assert.equal([...app.matchAll(/import\('([^']+)'\)/g)].map(m => m[1]).join(), './pathfx-lazy.mjs', 'page-app: one dynamic import');
+  assert.equal([...app.matchAll(/import\('([^']+)'\)/g)].map(m => m[1]).filter(x => x !== './maphud.mjs').join(), './pathfx-lazy.mjs', 'page-app: one dynamic import (+ the map changes overlay, #595)');
   assert.equal([...g.matchAll(/import\('([^']+)'\)/g)].map(m => m[1]).join(), './pathfx-lazy.mjs', 'goalhud: the same chunk');
   for (const f of ['startPathTiles', 'startSciencePathFx', 'startExploreFx', 'startDiplomacyFx']) assert.match(app, new RegExp(`pathFxChunk\\(\\)\\.then\\(\\(\\{ ${f} \\}\\)`));
   assert.match(app, /if \(globalThis\.document && !pathTilesOff\) pathFxChunk\(\)\.then\(\(\{ startPathTiles \}\)/);

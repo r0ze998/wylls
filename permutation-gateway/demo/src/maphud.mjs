@@ -6,7 +6,7 @@
 // `mapChanges()`), sends nothing and signs nothing. Placeholder marks (one small SVG a kind) until the style-A tile art of
 // reports/path-map-changes-spec.md §Art exists.
 //
-//   learning quarter  a soft blue hex ring on each quarter tile; the Library's stage as "Lib N"
+//   learning quarter  a soft blue hex ring on each quarter tile; the Library's stage as "Lib N" (JA "図書館 N")
 //   highway           a paved-stone dot on each highway tile (a lighter dot on a road tile with passages)
 //   wonder            a gold dome on the finished great work's site
 //   finds             a broken column (ruin; grey once excavated) and a gold nugget (vein; the owner's number)
@@ -15,6 +15,7 @@ import { FrontierMap } from '../../../permutation-server/web/frontier/map/fmap.m
 import { project } from '../../../permutation-server/web/map.mjs';
 import { redrawLoop } from './redraw.mjs';
 import { topUnderCover } from './loadcover.mjs';
+import { lang } from '../../../permutation-server/web/lang.mjs';
 
 const CSS = `
 .demo-mc{position:fixed;z-index:2;pointer-events:none;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;font:700 10px/1 system-ui,sans-serif}
@@ -38,15 +39,18 @@ const SVG = {
 /** The nations' names by index (screens/demowin.mjs order; proper nouns, the same in both languages). */
 const NATION_NAMES = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
 
-/** The marks to draw from the world's map-changes record: `[{kind, hex, label}]` (pure: the tests read it). */
-export function marksOf(rec) {
+/** The Library's stage label in the page's language (fix-595b, verify-pr595 F4: "Lib N" was English on the JA page). */
+const libLabel = (stage, lng) => (lng === 'ja' ? `図書館 ${stage}` : `Lib ${stage}`);
+
+/** The marks to draw from the world's map-changes record: `[{kind, hex, label}]` (pure but for the page language: the tests read it). */
+export function marksOf(rec, lng = lang()) {
   if (!rec || !Array.isArray(rec.highways)) return [];
   const out = [], key = h => `${h.q},${h.r}`, taken = new Set();
   const put = (kind, hex, label = null) => { out.push({ kind, hex: { q: hex.q, r: hex.r }, label }); taken.add(key(hex)); };
   for (const w of rec.wonders ?? []) put('wonder', w.hex, null);
   for (const x of rec.posts ?? []) put('post', x.hex, null);
   for (const f of rec.finds ?? []) put(f.kind === 'ruin' ? (f.taken === null ? 'ruin' : 'ruinDone') : 'vein', f.hex, f.kind === 'vein' && f.owner !== null ? NATION_NAMES[f.owner] ?? null : null);
-  for (const q of rec.quarters ?? []) for (const l of q.libraries) if (!taken.has(key(l))) put('library', l, `Lib ${q.stage}`);
+  for (const q of rec.quarters ?? []) for (const l of q.libraries) if (!taken.has(key(l))) put('library', l, libLabel(q.stage, lng));
   for (const q of rec.quarters ?? []) for (const h of q.quarter) if (!taken.has(key(h))) put('quarter', h, null);
   for (const h of rec.highways) if (!taken.has(key(h))) put('highway', h, null);
   for (const h of rec.roads ?? []) if (!taken.has(key(h))) put('road', h, null);
