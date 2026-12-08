@@ -114,6 +114,8 @@ import { cardHead, fold, label } from './screens/parts.mjs';
 import { drawerOf, closeDrawer, drawerTitle, holdsLand, viewerState, LIFTS, DRAWER_ICON, WIDE, STAGE, settleRows, releaseRows } from './hud/drawer.mjs';
 import { icon, iconizeMapTools, watchArtIcons } from './hud/icons.mjs';
 import { hudInsets, noGoRects, CARDS_OVER_BOARD } from './hud/insets.mjs';
+// (fix-lp75, Q-LP75-1 ★(a): the build fan's free map and the pan before it opens)
+import { fanRoom, fanFits, fanSpot, panToSpot } from './hud/fanroom.mjs';
 import { mountTextures } from './hud/textures.mjs';
 import { createTerrain } from './map/terrain.mjs';
 import { provincePixel } from './map/layers.mjs';
@@ -1970,14 +1972,24 @@ export const FAN = Object.freeze({ from: 205, to: -25, rx: 288, ry: 240, tok: { 
  * HUD's pieces for the whole arc (`data-mode="fan"`: each token's place is given in px from the village, which the
  * map projects to the page); otherwise, and for every other card and on phones, it is a card above the bar.
  */
+// (fix-lp75, Q-LP75-1 ★(a): the opening of the fan the camera has already been panned for — once per opening, so a drag
+//  of the map while the fan stands is not undone)
+let fanPanned = null;
 function placeHandPop(model = handNow()) {
-  if (!handPopEl || handPopEl.hidden || !model) return;
+  if (!handPopEl || handPopEl.hidden || !model) { fanPanned = null; return; }
   let mode = 'card';
   if (model.pop === 'build' && !FS.buildPick && !phone() && mapRef && FS.view.lod === 'tile') {
     const h = model.subject.holding, c = (x => project(x.q, x.r))(tileHex(h.p, h.q, h.tile));
-    const at = mapRef.project(c.x, c.y), ins = hudInsets(), W = globalThis.innerWidth ?? 1440, H = globalThis.innerHeight ?? 900;
-    const barTop = handEl.getBoundingClientRect().top || H;
-    const fits = at.x - FAN.rx - FAN.tok.w / 2 > 12 && at.x + FAN.rx + FAN.tok.w / 2 < W - 12 - ins.right && at.y - FAN.ry - FAN.tok.h / 2 > ins.top + 8 && at.y + FAN.head + (handPopEl.querySelector('.fan-full') ? 108 : 92) < barTop - 8;
+    const at = mapRef.project(c.x, c.y);
+    // (fix-lp75, loop-play75 LP75-1: the arc stood over the goal card and the "While you wait" panel down the map's left
+    //  side, which the fit test did not count — hud/fanroom.mjs measures the free map with them; where the camera is going
+    //  decides, so the fan opens while the pan below still runs and rides on the map with it)
+    const room = fanRoom(), foot = handPopEl.querySelector('.fan-full') ? 108 : 92, key = `${model.key}|${h.p},${h.q},${h.tile}`;
+    let fits = fanFits(mapRef.project(c.x, c.y, { logical: true }), room, FAN, foot);
+    if (!fits && fanPanned !== key) {
+      const spot = fanSpot(room, FAN, foot);
+      if (spot && panToSpot(mapRef, c, spot, calm() ? 0 : 450)) { fanPanned = key; fits = fanFits(mapRef.project(c.x, c.y, { logical: true }), room, FAN, foot); }
+    }
     if (fits) {
       mode = 'fan';
       handPopEl.style.setProperty('--ax', `${Math.round(at.x)}px`);
@@ -1991,6 +2003,7 @@ function placeHandPop(model = handNow()) {
       });
     }
   }
+  if (mode !== 'fan' && !(model.pop === 'build' && !FS.buildPick)) fanPanned = null;
   if (handPopEl.dataset.mode !== mode) handPopEl.dataset.mode = mode;
 }
 
