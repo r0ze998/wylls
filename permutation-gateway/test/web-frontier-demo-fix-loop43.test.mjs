@@ -143,3 +143,22 @@ test('nit-3: sideways (after "Continue sideways anyway"): one row of six banners
   // only sideways and only once the player chose to go on sideways: every rule of the block is under both
   for (const line of block.split('\n').filter(l => l.startsWith('body.'))) assert.match(line, /^body\.dpl-sideways-ok /, line);
 });
+
+test('LPT-10: the entry page hands the address\'s ?… and #… on to the game page (…/wylls/?tiles=off works)', async () => {
+  const { forward, forwardScript, GAME_PAGE } = await import('../demo/src/rootpage.mjs');
+  const go = (search, hash = '') => { let to = null; forward({ search, hash, replace: u => { to = u; } }); return to; };
+  assert.equal(go('?tiles=off'), 'frontier/index.html?tiles=off');
+  assert.equal(go('?lang=ja&tilefx=off', '#x'), 'frontier/index.html?lang=ja&tilefx=off#x');
+  assert.equal(go(''), GAME_PAGE, 'a plain address opens the game as before');
+  // the page carries that very function, called with the page's location, and it names nothing outside itself
+  assert.equal(forwardScript(), `<script>(${forward})(location);</script>`);
+  assert.match(String(forward), /^loc => loc\.replace\('frontier\/index\.html' \+ loc\.search \+ loc\.hash\)$/);
+  const b = src('../demo/build.mjs');
+  assert.match(b, /import \{ forwardScript \} from '\.\/src\/rootpage\.mjs'/);
+  const root = /await writeFile\(join\(OUT, 'index\.html'\), `([\s\S]*?)`\);/.exec(b)?.[1];
+  assert.ok(root, 'the root page of the build');
+  assert.ok(root.includes('${forwardScript()}') && root.indexOf('${forwardScript()}') < root.indexOf('<meta name="description"'), 'in the head, before anything is fetched');
+  // no scripts → the refresh still opens the game; and no bare refresh races the script (it dropped the query)
+  assert.match(root, /<noscript><meta http-equiv="refresh" content="0; url=frontier\/index\.html"><\/noscript>/);
+  assert.doesNotMatch(root.replace(/<noscript>[\s\S]*?<\/noscript>/, ''), /http-equiv="refresh"/);
+});

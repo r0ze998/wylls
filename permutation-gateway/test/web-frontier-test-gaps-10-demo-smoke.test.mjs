@@ -190,7 +190,10 @@ test('#309 CI wiring: the PR job runs the smoke at the real Pages host, 2 entrie
   const before = ci.split('\n').slice(0, line).join('\n');
   assert.ok(before.lastIndexOf('\n  walletless-demo:') > before.lastIndexOf('\n  key-tests:'), 'in the walletless-demo job');
   const job = ci.slice(before.lastIndexOf('\n  walletless-demo:'), ci.indexOf('\n  key-tests:'));
-  assert.doesNotMatch(job, /\n {4}if:/, 'the job has no condition: it runs on push and pull_request');
+  // (ci-throughput 12-08) the one condition allowed is the pull-request path gate: scripts/ci/changed-paths.mjs sets
+  // `demo` true on every push to main and manual run, and on every pull request that changes the bundle's inputs
+  const conds = [...job.matchAll(/\n {4}if: (.*)/g)].map(m => m[1]);
+  assert.ok(conds.every(c => c === "needs.changes.outputs.demo == 'true'"), 'the job has no condition but the path gate: it runs on push and on every pull request that changes its inputs');
   assert.match(step, /ORIGIN: https:\/\/\$\{\{ github\.repository_owner \}\}\.github\.io/, 'the real Pages host (not a loopback one)');
   assert.match(step, /BASE: \/\$\{\{ github\.event\.repository\.name \}\}\//);
   // (demo-ogp) with the link-preview tags for the site's absolute address, checked by check.mjs
@@ -206,7 +209,13 @@ test('#309 CI wiring: the PR job runs the smoke at the real Pages host, 2 entrie
     // (item ㉓ demo BGM: the music's smoke, two more runs on the same bundle and host, both --pre-join)
     'node smoke-bgm.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang en --pre-join',
     'node smoke-bgm.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang ja --mobile --pre-join',
+    // (item ㉓ the bell, BELL.md: one more run, always pre-join)
+    'node smoke-bell.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang en --pre-join',
   ]);
+  // the bell's smoke has no join at all, and counts the load-time preflight apart (at most one signature)
+  const BELL = text('permutation-gateway/demo/smoke-bell.mjs');
+  assert.doesNotMatch(BELL, /join-go|pick-faction|data-act="join/, 'smoke-bell.mjs never joins');
+  assert.match(BELL, /check\(signs <= 1,/, 'and fails on more than the load-time signature');
   // the travelers' smoke under --pre-join never presses the start button: the join is only in its else branch
   const TRAV = text('permutation-gateway/demo/smoke-travelers.mjs');
   const travPre = TRAV.slice(TRAV.indexOf("if (opt['pre-join']) {"), TRAV.indexOf('} else {', TRAV.indexOf("if (opt['pre-join']) {")));
