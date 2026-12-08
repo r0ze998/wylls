@@ -6,7 +6,7 @@
 // horse, long pike, crossbow, armoured rider with a lance, hooded scout, a cart — in two
 // colour blocks: the faction's cloth and steel. Pure canvas drawing; the map decides
 // where tokens stand and what they are doing.
-import { FACTION_FILL, FACTION_DARK, shade } from './avatar.mjs';
+import { FACTION_FILL, FACTION_DARK, FACTION_ON, shade } from './avatar.mjs';
 import { RADIUS, FLATTEN, project } from '../../map.mjs';
 import { tileHex, DIRECTIONS } from '../fgeo.mjs';
 import { paintMini } from './minis.mjs';
@@ -194,11 +194,37 @@ export const troopsText = n => (n === null || n === undefined || n <= 0 ? '?' : 
  * The pill over a token (screen sized: `k` = 1 / zoom): the faction's colour, troops and
  * "×n", a gold rim for the viewer's own, the status mark at its left. Returns its box.
  */
-/** A pill's text and size (screen sized by `k`). */
-export function pillSize(ctx, k, { troops, n = 1, status = null, text = null, rel = null }) {
+/**
+ * (㉔-5 識別) The nation's sigil at a pill's left end: a disc in the nation's colour carrying its shape (circle,
+ * triangle, square, diamond, cross, hexagon: the shapes of map/layers.mjs SIGILS and people/avatar.mjs sigilPath, as
+ * a village's plate has). A host's pill was told from another nation's by its colour alone: two foes' pills were the
+ * same in grayscale. `r` the disc's radius. A faction outside 0–5 has no sigil (the pill stays as it was).
+ */
+export const PILL_SIGIL_W = 15;
+const SIGILLED = f => Number.isInteger(f) && f >= 0 && f < 6;
+export function pillSigil(ctx, faction, x, y, r, k = 1) {
+  if (!SIGILLED(faction) || !ctx?.beginPath) return false;
+  ctx.save();
+  ctx.setLineDash?.([]);
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = FACTION_FILL[faction]; ctx.fill();
+  ctx.lineWidth = 1 * k; ctx.strokeStyle = 'rgba(255,250,240,.8)'; ctx.stroke();
+  const u = r * 0.58, P = pts => { ctx.beginPath(); pts.forEach(([px, py], i) => (i ? ctx.lineTo(x + px * u, y + py * u) : ctx.moveTo(x + px * u, y + py * u))); ctx.closePath(); };
+  if (faction === 0) { ctx.beginPath(); ctx.arc(x, y, u * 0.9, 0, Math.PI * 2); }
+  else if (faction === 1) P([[0, -1.05], [1, 0.8], [-1, 0.8]]);
+  else if (faction === 2) P([[-0.85, -0.85], [0.85, -0.85], [0.85, 0.85], [-0.85, 0.85]]);
+  else if (faction === 3) P([[0, -1.1], [1, 0], [0, 1.1], [-1, 0]]);
+  else if (faction === 4) P([[-0.33, -1], [0.33, -1], [0.33, -0.33], [1, -0.33], [1, 0.33], [0.33, 0.33], [0.33, 1], [-0.33, 1], [-0.33, 0.33], [-1, 0.33], [-1, -0.33], [-0.33, -0.33]]);
+  else P([[-0.5, -0.87], [0.5, -0.87], [1, 0], [0.5, 0.87], [-0.5, 0.87], [-1, 0]]);
+  ctx.fillStyle = FACTION_ON[faction] ?? '#fff6e2'; ctx.fill();
+  ctx.restore();
+  return true;
+}
+
+/** A pill's text and size (screen sized by `k`). (`faction` 0–5: room for the nation's sigil at its left end.) */
+export function pillSize(ctx, k, { troops, n = 1, status = null, text = null, rel = null, faction = null }) {
   const label = text ?? `${troopsText(troops)}${n > 1 ? ` \u00d7${n}` : ''}`;
   ctx.save(); ctx.font = `700 ${12 * k}px system-ui, -apple-system, sans-serif`;
-  const w = ctx.measureText(label).width + 14 * k + (status ? 12 * k : 0) + (RELATION_MARKED(rel) ? 17 * k : 0);
+  const w = ctx.measureText(label).width + 14 * k + (status ? 12 * k : 0) + (RELATION_MARKED(rel) ? 17 * k : 0) + (SIGILLED(faction) ? PILL_SIGIL_W * k : 0);
   ctx.restore();
   return { label, w, h: 18 * k };
 }
@@ -208,7 +234,8 @@ export function unitPill(ctx, x, y, k, { faction, troops, n = 1, own = false, st
   ctx.save();
   ctx.font = `700 ${12 * k}px system-ui, -apple-system, sans-serif`;
   const mark = RELATION_MARKED(rel);
-  const tw = ctx.measureText(label).width, h = 18 * k, w = tw + 14 * k + (status ? 12 * k : 0) + (mark ? 17 * k : 0);
+  const sg = SIGILLED(faction) ? PILL_SIGIL_W * k : 0;
+  const tw = ctx.measureText(label).width, h = 18 * k, w = tw + 14 * k + (status ? 12 * k : 0) + (mark ? 17 * k : 0) + sg;
   const x0 = x - w / 2, y0 = y - h;
   ctx.fillStyle = 'rgba(16,14,10,.55)'; ctx.beginPath(); ctx.roundRect?.(x0 - 1 * k, y0 + 1.5 * k, w + 2 * k, h, 9 * k); ctx.fill();
   ctx.fillStyle = FACTION_DARK[faction] ?? '#3a3a34'; ctx.beginPath(); ctx.roundRect?.(x0, y0, w, h, 9 * k); ctx.fill();
@@ -216,7 +243,9 @@ export function unitPill(ctx, x, y, k, { faction, troops, n = 1, own = false, st
   if (dashed) ctx.setLineDash([4 * k, 3 * k]);
   ctx.stroke(); ctx.setLineDash([]);
   ctx.fillStyle = '#fffaf0'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-  ctx.fillText(label, x0 + 7 * k + (status ? 12 * k : 0), y0 + h / 2 + 0.5 * k);
+  ctx.fillText(label, x0 + sg + 7 * k + (status ? 12 * k : 0), y0 + h / 2 + 0.5 * k);
+  // (㉔-5: the nation's sigil, so the pill names its nation without its colour; after the status mark, before the number)
+  if (sg) pillSigil(ctx, faction, x0 + (status ? 12 * k : 0) + 9.5 * k, y0 + h / 2, 6.5 * k, k);
   if (status) statusMark(ctx, x0 + 2 * k, y0 + h / 2, 9 * k, status, t);
   // (㉔-3: an ally's or a foe's host carries its relation's mark at the pill's right end: map/relation.mjs)
   if (mark) paintRelationBadge(ctx, rel, x0 + w - 10 * k, y0 + h / 2, 16 * k, { k });
