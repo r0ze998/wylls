@@ -14,7 +14,7 @@
 //     contract; this file's salts 400..499) — no particle pool, no update loop, nothing to do for a tile out of view;
 //   - only tiles in view and in sight (not cloud, not unopened / distant fog, surveyed at L3) — the rest costs a test;
 //   - full motion: everything; reduced motion: the static glows only (no travel, no flicker, no frame asked);
-//     effects off: nothing at all; a hidden page or a far view (hex under IDLE_MIN_R screen px): nothing;
+//     effects off: nothing at all; a hidden page or a far view (hex under TILEFX_MIN_R screen px): nothing;
 //   - frames: none of its own when idle life is asking already (fx/idle.mjs asks one about every IDLE_FRAME_MS while it
 //     shows); its own timer asks at the same pace only while something of this file is on screen and nothing painted;
 //   - a frame budget: both painters time themselves; when their mean passes BUDGET_MS the share of tiles that carry an
@@ -25,14 +25,15 @@
 //   tileFxKinds(t, biome)       → the effect kinds of one tile ([] for most): pure, for tests and the probe
 //   paintTileFxGround(ctx, st)  → how many tiles it drew on (st as fx.onPaint gives it, + st.biomeAt optional)
 //   paintTileFxOver(ctx, st)    → the same, over the props
-//   installTileFx(fx, opts)     → put both painters on an engine; returns {off(), stats(), kinds(t)}
+//   installTileFx(fx, opts)     → put both painters on an engine; returns {off(), stats(), kinds(t), enable(on)}
 //   setTileFxBiome(fn)          fn(q, r) → tile-art's biome ('temperate' | 'sand' | 'snow' | 'ash' | 'mist' | 'swamp');
 //                               without it a tile's own look (`t.lk.b`, tile-art #608) is read, else terrain only
 import { RADIUS, FLATTEN } from '../../map.mjs';
 
 const R = RADIUS, TAU = Math.PI * 2;
-/** Effects are drawn from this many screen px of hex radius (fx/idle.mjs IDLE_MIN_R: about zoom 0.8). */
-export const TILEFX_MIN_R = 34;
+/** Effects are drawn from this many screen px of hex radius: a little under idle life's (fx/idle.mjs IDLE_MIN_R 34, about
+ *  zoom 0.8), so a phone's normal zoom (0.75 → 33 px) has them too; the far view (a bitmap) never does. */
+export const TILEFX_MIN_R = 30;
 /** The longest the land stands still while these effects show, ms (fx/idle.mjs IDLE_FRAME_MS). */
 export const TILEFX_FRAME_MS = 160;
 /** Both painters together, mean ms a frame, before the share of effect tiles is halved (brief: ≤ 1.5 ms at 1440×900). */
@@ -406,14 +407,15 @@ export const tileFxStats = () => ({ ...stat, kinds: { ...stat.kinds } });
 
 /**
  * Put the tile effects on an engine (fx/engine.mjs `fx`): its 'ground' and 'over' painters. `now()` is the clock the
- * budget reads (performance.now). Returns {off(), stats(), kinds(t) (a model tile's anchors, for the probe)}.
+ * budget reads (performance.now). Returns {off(), stats(), kinds(t) (a model tile's anchors, for the probe), enable(on) (the probe's paired
+ * A/B: painters stay registered, draw nothing while disabled)}.
  */
 export function installTileFx(fx, { now = () => globalThis.performance?.now?.() ?? Date.now(), budget = BUDGET_MS } = {}) {
-  if (!fx || typeof fx.onPaint !== 'function') return { off() {}, stats: tileFxStats, kinds: () => [] };
+  if (!fx || typeof fx.onPaint !== 'function') return { off() {}, stats: tileFxStats, kinds: () => [], enable() {} };
   Object.assign(stat, { density: 1, ms: 0, tiles: 0, frames: 0, slow: 0, mode: null, kinds: {} });   // (a fresh engine starts at the full share)
   const hidden = () => { try { return !!globalThis.document?.hidden; } catch { return false; } };
-  const on = st => st.mode !== 'off' && st.zoom * R >= TILEFX_MIN_R && st.size?.width > 0 && !hidden();
-  let timer = null, last = 0, spent = 0, drawn = 0;
+  const on = st => enabled && st.mode !== 'off' && st.zoom * R >= TILEFX_MIN_R && st.size?.width > 0 && !hidden();
+  let timer = null, last = 0, spent = 0, drawn = 0, enabled = true;
   const again = st => {
     last = now();
     if (st.mode !== 'full' || timer || !globalThis.setTimeout) return;
@@ -435,5 +437,5 @@ export function installTileFx(fx, { now = () => globalThis.performance?.now?.() 
       return n;
     }),
   ];
-  return { off() { offs.forEach(f => f()); if (timer) globalThis.clearTimeout?.(timer); timer = null; }, stats: tileFxStats, kinds: t => kindsOf(t, null) };
+  return { off() { offs.forEach(f => f()); if (timer) globalThis.clearTimeout?.(timer); timer = null; }, stats: tileFxStats, kinds: t => kindsOf(t, null), enable(b) { enabled = !!b; } };
 }

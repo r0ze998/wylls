@@ -11,7 +11,7 @@
 // view and of the nearest tile of each effect kind; --clips: JPEG frame runs there (--clip-secs; made into mp4/gif by ffmpeg).
 //
 //   node tile-fx-check.mjs [--dir dist] [--shots DIR] [--clips] [--sizes 1440x900,390x844] [--runs 5] [--throttle 1]
-//                          [--modes on,off] [--fps-secs 4] [--turns 6] [--nation 1] [--zoom 1.0] [--no-spectate] [--stage-paths]
+//                          [--modes on,off] [--fps-secs 4] [--turns 6] [--nation 1] [--zoom 1.0] [--no-spectate] [--stage-paths] [--paired]
 import { chromium } from 'playwright-core';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -23,7 +23,7 @@ const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, shots: { type: 'string' }, clips: { type: 'boolean', default: false },
   sizes: { type: 'string', default: '1440x900,390x844' }, runs: { type: 'string', default: '5' }, throttle: { type: 'string', default: '1' },
   modes: { type: 'string', default: 'on,off' }, 'fps-secs': { type: 'string', default: '4' }, turns: { type: 'string', default: '6' },
-  'clip-secs': { type: 'string', default: '6' }, 'stage-paths': { type: 'boolean', default: false }, nation: { type: 'string', default: '1' }, 'no-spectate': { type: 'boolean', default: false }, zoom: { type: 'string' }, lang: { type: 'string', default: 'en' }, extra: { type: 'string', default: '' },
+  'clip-secs': { type: 'string', default: '6' }, 'stage-paths': { type: 'boolean', default: false }, paired: { type: 'boolean', default: false }, nation: { type: 'string', default: '1' }, 'no-spectate': { type: 'boolean', default: false }, zoom: { type: 'string' }, lang: { type: 'string', default: 'en' }, extra: { type: 'string', default: '' },
 } });
 const say = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -135,6 +135,24 @@ async function session(size, on, { clips = false, spectate = false } = {}) {
       if (dt < secs * 1000) requestAnimationFrame(f); else { const d = globalThis.__tfDraw; res({ fps: Math.round(n / (dt / 1000) * 10) / 10, draw: Math.round((d.ms - d0.ms) / Math.max(1, d.n - d0.n) * 100) / 100, fxMs: Math.round(ms / n * 1000) / 1000, fxFrames: (T?.stats?.().frames ?? 0) - f0, density: T?.stats?.().density ?? null }); } };
     requestAnimationFrame(f); }), Number(opt['fps-secs'])));
   out.runs = runs; out.fps = median(runs.map(r => r.fps)); out.draw = median(runs.map(r => r.draw)); out.fxMs = median(runs.map(r => r.fxMs));
+  // --paired: the same page, tile-fx on and off by turns (enable(), nothing else changes), --runs pairs: the A/B that
+  // separate sessions cannot give on a shared machine (their spread is larger than the effect)
+  if (opt.paired && on) {
+    const pan = () => page.evaluate(secs => new Promise(res => { const m = globalThis.__tfMap, v0 = { ...m.cam.view ?? {} }; let n = 0; const t0 = performance.now(), d0 = { ...globalThis.__tfDraw };
+      const f = () => { n++; const dt = performance.now() - t0; try { m.setView({ x: v0.x + 40 * Math.sin(dt / 600), y: v0.y, zoom: v0.zoom }, { ms: 0 }); } catch { /* as it is */ }
+        if (dt < secs * 1000) requestAnimationFrame(f); else { const d = globalThis.__tfDraw; res({ fps: n / (dt / 1000), draw: (d.ms - d0.ms) / Math.max(1, d.n - d0.n) }); } };
+      requestAnimationFrame(f); }), Number(opt['fps-secs']));
+    const pairs = [];
+    for (let k = 0; k < Number(opt.runs); k++) {
+      const order = k % 2 ? [false, true] : [true, false], r = {};
+      for (const en of order) { await page.evaluate(b => globalThis.__wyllsTileFx.enable(b), en); await sleep(300); r[en ? 'on' : 'off'] = await pan(); }
+      pairs.push({ on: Math.round(r.on.fps * 10) / 10, off: Math.round(r.off.fps * 10) / 10, drawOn: Math.round(r.on.draw * 100) / 100, drawOff: Math.round(r.off.draw * 100) / 100 });
+    }
+    await page.evaluate(() => globalThis.__wyllsTileFx.enable(true));
+    out.pairs = pairs;
+    out.pairedDelta = median(pairs.map(p => (p.on - p.off) / p.off * 100));
+    say(`${tag}: PAIRED fps on/off ${pairs.map(p => `${p.on}/${p.off}`).join(' ')} → median Δ ${out.pairedDelta.toFixed(1)} %; draw ms on/off ${pairs.map(p => `${p.drawOn}/${p.drawOff}`).join(' ')}`);
+  }
   // map draws a second at rest (6 s): the effects ride on idle life's frames and must not add any
   const rest = await page.evaluate(() => new Promise(res => { const d0 = globalThis.__tfDraw.n; setTimeout(() => res((globalThis.__tfDraw.n - d0) / 6), 6000); }));
   out.restDraws = Math.round(rest * 10) / 10;
@@ -174,7 +192,7 @@ for (const size of opt.sizes.split(',')) {
   if (res.on && res.off) check(JSON.stringify(res.on.sum.village) === JSON.stringify(res.off.sum.village) && res.on.sum.castles === res.off.sum.castles && Math.abs(res.on.sum.turn - res.off.sum.turn) <= 1, `${size}: the same world with or without the effects (${JSON.stringify(res.on.sum)} vs ${JSON.stringify(res.off.sum)})`);
   if (!opt['no-spectate']) for (const m of opt.modes.split(',')) res[`spectate-${m}`] = await session(size, m === 'on', { spectate: true });
   if (opt.clips) res.clips = await session(size, true, { clips: true, spectate: true });
-  report.sizes[size] = Object.fromEntries(Object.entries(res).map(([k, v]) => [k, { fps: v.fps, draw: v.draw, fxMs: v.fxMs, restDraws: v.restDraws, reducedDrawsPerSec: v.reducedDrawsPerSec, runs: v.runs, home: v.home, spots: v.spots, spotKinds: v.spotKinds, turn: v.sum?.turn }]));
+  report.sizes[size] = Object.fromEntries(Object.entries(res).map(([k, v]) => [k, { pairs: v.pairs, pairedDelta: v.pairedDelta, fps: v.fps, draw: v.draw, fxMs: v.fxMs, restDraws: v.restDraws, reducedDrawsPerSec: v.reducedDrawsPerSec, runs: v.runs, home: v.home, spots: v.spots, spotKinds: v.spotKinds, turn: v.sum?.turn }]));
 }
 say(JSON.stringify(report));
 if (opt.shots) writeFileSync(`${opt.shots}/report${opt.throttle !== '1' ? `-cpu${opt.throttle}x` : ''}.json`, JSON.stringify(report, null, 2));
