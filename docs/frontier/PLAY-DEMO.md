@@ -201,8 +201,9 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
     long", and the map's flag labels. The castles' holders are shown as they are now.
   - The turn dial stops too: it shows the result's turn and "Game Over" (on a phone "Over") in place of the time left,
     and its ring no longer drains (fix-lp75, Q-LP75-4 (a)). The card that opens when you press the dial says the same
-    ("Turn N · Game Over"). The world itself goes on: your village still fills its stores, and the "A new turn"
-    banner still passes each turn.
+    ("Turn N · Game Over"). The world itself goes on: your village still fills its stores. From the result on a new
+    turn passes quietly: no "A new turn" banner, no turn chime and no tick in its last 30 seconds — only the brass
+    ripple on the map (fix-vpr604, owner Q-VPR604-1 (a)).
   - The guide's march and castle steps say "Defeat: the game is over" (or "Victory: …") with "Play again", and "While
     you wait" / "Things you can do" no longer suggest a march.
   - The goal warnings told before the end ("… wins in N turns unless you take one back", "under attack", "now holds 2

@@ -86,8 +86,8 @@ test('LP75-4 (verify-pr604): the card under the dial says what the dial says aft
   } finally { setLang('ja'); }
   // the guide says so (EN/JA)
   const doc = f => readFileSync(new URL(`../../docs/frontier/${f}`, import.meta.url), 'utf8').replace(/\s*\n\s*/g, ' ');
-  assert.match(doc('PLAY-DEMO.md'), /The card that opens when you press the dial says the same \("Turn N · Game Over"\)\. The world itself goes on: your village still fills its stores, and the "A new turn" banner still passes each turn\./);
-  assert.match(doc('PLAY-DEMO.ja.md').replace(/ (?=[^\x00-\x7f])|(?<=[^\x00-\x7f]) /g, ''), /時計を押して開くカードも同じ表示（「ターンN·ゲーム終了」）です。世界そのものは続き、あなたの村の倉庫はたまり続け、「新しいターン」の帯もターンごとに流れます。/);
+  assert.match(doc('PLAY-DEMO.md'), /The card that opens when you press the dial says the same \("Turn N · Game Over"\)\. The world itself goes on: your village still fills its stores\. From the result on a new turn passes quietly: no "A new turn" banner, no turn chime and no tick in its last 30 seconds — only the brass ripple on the map \(fix-vpr604, owner Q-VPR604-1 \(a\)\)\./);
+  assert.match(doc('PLAY-DEMO.ja.md').replace(/ (?=[^\x00-\x7f])|(?<=[^\x00-\x7f]) /g, ''), /時計を押して開くカードも同じ表示（「ターンN·ゲーム終了」）です。世界そのものは続き、あなたの村の倉庫はたまり続けます。結果が出たあとのターンは静かに進みます：「新しいターン」の帯も、ターンの鐘も、最後の30秒の音も出ず、地図の真鍮色の波紋だけです（fix-vpr604、オーナーQ-VPR604-1 \(a\)）。/);
   // the page gives the card the dial's own chip, in the demo only (demoEnded)
   assert.match(app, /\n  const chipNow = FS\.clock \? bellChip\(FS\.clock, now\) : null;\n  const card = dialcard\.renderDialCard\(demoEnded\(FS\) \? overChip\(chipNow, FS\.demoEnded\) : chipNow, items, list\), markup = String\(card\);\n/);
 });
