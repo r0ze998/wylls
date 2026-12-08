@@ -29,7 +29,7 @@
 // whose methods do nothing (the map tests draw into a proxy), no map.
 import { clock as defaultClock } from './clock.mjs';
 import { createParticles } from './particles.mjs';
-import { motion as defaultMotion, shakeOn } from './motion.mjs';
+import { motion as defaultMotion, shakeWanted } from './motion.mjs';
 import { hashSeed, noise1 } from './rand.mjs';
 import { bus as defaultBus } from './bus.mjs';
 import { audio as defaultAudio } from './audio.mjs';
@@ -181,8 +181,8 @@ export function createEngine({ clock = defaultClock, motion = defaultMotion, bus
 
   /** Shake the world layer: 2 to 8 px for 120 to 250 ms (clamped), never the HUD; full motion only. */
   function shake(px = 4, ms = 180, { seed = 0, delay = 0, tag = null } = {}) {
-    // (wyl16-playback: and never when the player turned the shake off — fx/motion.mjs shakeOn, the setting "Screen shake")
-    if (motion() !== 'full' || !shakeOn()) return false;
+    if (motion() !== 'full') return false;
+    if (!shakeWanted()) return false;   // the player's own "Screen shake: off" (fx/motion.mjs)
     shakes.push({ t0: clock.now() + delay, dur: clamp(ms, SHAKE_MS[0], SHAKE_MS[1]) / 1000, amp: clamp(px, SHAKE_PX[0], SHAKE_PX[1]), seed: hashSeed(seed) & 0xffff, tag });
     kick();
     return true;

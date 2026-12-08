@@ -163,7 +163,7 @@ test('R4 without the page\'s kernel: a host gone from the reading is not known, 
 test('R5 the page: both replays and the report ask the one derivation; no replay takes the current province as the turn\'s after', () => {
   const app = read('app.mjs');
   assert.equal(app.includes('after: after && after.resolvedNext > bell ? after : null'), false, 'the old derivation is gone');
-  assert.equal((app.match(/recordScene\(\{ p, q, bell, inputs: r\.inputs, before, now, report: r\.report, kernel/g) ?? []).length, 2, 'playBattle and clashTold');
+  assert.equal((app.match(/recordScene\(\{ p, q, bell, inputs: r\.inputs, before, now, report: r\.report, kernel/g) ?? []).length, 3, 'playBattle, clashTold and (#576) layAftermath');
   assert.ok(app.includes('FS.report.after = provinceAfterTurn(now, bell);'), 'the report\'s rule is the same function');
   assert.ok(app.includes("import { recordScene, provinceAfterTurn } from './map/ownclash.mjs';"));
   assert.ok(app.includes('const [r, kernel] = await Promise.all([source.clash(p, q, bell).catch(() => null), recordKernel()]);'));

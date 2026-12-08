@@ -26,6 +26,7 @@ Rule of the house: **an effect is driven by a real record**. The one exception i
 | `pieces.mjs` | The parts of the set pieces: `mark`, `pending`, `pulse`, `stamp`, `route`, `sealed`, `walker`, `unseal`, `swords`, `alarm`, `pillar`, `forming`, `raise`, `fly`, `pip`, `burn`. |
 | `draw.mjs` | Shared drawing: the wax seal, the flat ribbon of a route (`ribbonEdges`, `ribbon`), a caption tag on the canvas (`canvasTag`, for what rests on the land), the round mark (a tick, or an ember ring with a bar, on a chip of bell metal), the far view's pip, a standard. What stands on the board is drawn through `stood(ctx, x, y, draw)`: upright on the tilted map (`map.standAt`). |
 | `idle.mjs` | Idle life at the near view: water glints, cloud shadows, chimney smoke. Painted inside the tile painter; nothing in reduced motion. |
+| `aftermath.mjs` | Battle aftermath (WYL-16): what a fight leaves on its tiles — scorched ground (ground pass), debris, riderless mounts where cavalry lost riders, soot and fallen stones on a broken village or keep (over the props, under the hosts) — read from the scene the page built from the clash record (`aftermath` / `battle` on the bus). Fades by the TURN over `AFTERMATH_TURNS` (6), counted from the turn the marks first show (not the clash's own turn): still between turns, so reduced motion shows the same static marks; effects off hides them. `?fx=aftermath` (at the page's turn; `&fxage=N` makes the sample N turns older). Design and sources: `docs/frontier/ux/AFTERMATH.md`. |
 | `demo.mjs` | The demo switch `?fx=`. Loaded only when the address asks for it. |
 | `index.mjs` | `startFx({map, canvas, effects})`: the page's one call. |
 | `fx.css` | Styles of the top canvas and the HUD nodes. Linked by script; no CSS animation in it (every moving value is a custom property written from the clock). |
@@ -36,7 +37,7 @@ Rule of the house: **an effect is driven by a real record**. The one exception i
 * **top**: a transparent canvas (`#fx-top`) laid exactly over `#frontier-map`, in world space. It reads the map's drawn view every frame, so it follows pan and zoom. Its frame loop runs only while something is live. **screen** effects are drawn on the same canvas in CSS pixels.
 * **hud**: `#fx-hud`, an `aria-hidden` layer over the viewport for DOM effects (result title, floating numbers and words, captions on tags, a burst from a chip). Everything here that belongs to a place on the map is put there through `s.anchor(worldX, worldY)` and kept inside `s.free` (see below).
 
-The world shake (2 to 8 px, 120 to 250 ms) moves `#frontier-map` and `#fx-top` only, through the CSS `translate` and `scale` properties, so it composes with any `transform` on the canvas and never moves the HUD. `#frontier-map[data-fx]` holds the count of live effects.
+The world shake (2 to 8 px, 120 to 250 ms; full motion only, and never while the player's own switch "Screen shake" under settings is off: `fui.mjs` `shake`, `motion.mjs` `shakeOn`) moves `#frontier-map` and `#fx-top` only, through the CSS `translate` and `scale` properties, so it composes with any `transform` on the canvas and never moves the HUD. `#frontier-map[data-fx]` holds the count of live effects.
 
 ## Using it
 

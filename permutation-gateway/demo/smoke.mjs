@@ -4,7 +4,7 @@
 //
 //   node smoke.mjs [--dir dist] [--port 0] [--prefix /play/] [--lang en|ja] [--shots DIR] [--loop] [--headed]
 //                  [--origin https://r0ze998.github.io --prefix /wylls/ --path frontier/index.html] [--mobile] [--act]
-//                  [--pre-join] [--camps [--reload]] [--cpu-throttle N]
+//                  [--pre-join] [--camps [--reload] [--battle-fx off]] [--cpu-throttle N]
 //
 // --origin: no server; the browser fetches dist/ AT THAT ORIGIN (Playwright routes it, a missing path gets dist/404.html
 // as GitHub Pages answers): the page runs on the real host name, not a loopback one, in a secure context. Every other
@@ -61,7 +61,7 @@ const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, port: { type: 'string', default: '0' }, prefix: { type: 'string', default: '/play/' },
   lang: { type: 'string', default: 'en' }, shots: { type: 'string' }, loop: { type: 'boolean', default: false }, claim: { type: 'boolean', default: false }, headed: { type: 'boolean', default: false },
   origin: { type: 'string' }, path: { type: 'string', default: '' }, mobile: { type: 'boolean', default: false }, act: { type: 'boolean', default: false }, 'pre-join': { type: 'boolean', default: false },
-  camps: { type: 'boolean', default: false }, reload: { type: 'boolean', default: false },
+  camps: { type: 'boolean', default: false }, reload: { type: 'boolean', default: false }, 'battle-fx': { type: 'string', default: '' },
   width: { type: 'string', default: '1440' }, height: { type: 'string', default: '900' }, budget: { type: 'string', default: '10000' }, nation: { type: 'string', default: '1' },
   'cpu-throttle': { type: 'string', default: '' },
 } });
@@ -458,6 +458,18 @@ async function campsPlay(result) {
   const markers = await page.locator('.demo-camp').count();
   check(marker !== null && marker.trim() === String(near.troops), `a tent marker with its defenders (${marker?.trim()}) stands over the camp (${markers} markers on screen)`);
   await shot(page, 'c1-camp-marker');
+  if (opt['battle-fx']) {
+    // (--battle-fx off: Settings "Clash scenes" pressed like a player — the battle is then not staged by itself, and its
+    // aftermath must still be laid from the record: verify-pr576b F2)
+    const btn = `[data-act="battle-fx"][data-v="${opt['battle-fx']}"]`;
+    for (let i = 0; i < 8 && !(await page.locator(btn).count()); i++) { await page.evaluate(() => { const S = globalThis.__wyllsDemo?.modules?.['fstate.mjs']; if (S) { S.FS.tab = 'more'; S.invalidate('panel', 'tabs'); } }); await sleep(800); }
+    await page.locator(btn).first().scrollIntoViewIfNeeded().catch(() => {});
+    await press(btn, { timeout: 4_000 });
+    const set = await page.evaluate(() => globalThis.__wyllsDemo?.modules?.['fstate.mjs']?.FS.ui?.battleFx ?? null);
+    check(set === opt['battle-fx'], `Settings "Clash scenes" set to ${opt['battle-fx']} (${set})`);
+    await press('[data-act="drawer-close"]', { timeout: 1_500 });
+    await tileAt(near);
+  }
   await muster(0, 500);
   let host = null;
   for (let i = 0; i < 400 && !host; i++) { const m = (await summary()).me; host = m.hosts.find(h => h.unit === 0 && h.state === 1 && h.troops === 500) ?? null; if (!host) await sleep(250); }
@@ -480,6 +492,24 @@ async function campsPlay(result) {
   const after = (await summary()).me.stores;
   check(after[3] >= storesBefore[3] + (cleared?.loot.ore ?? 1) - 1 && after[5] >= storesBefore[5] + (cleared?.loot.gold ?? 1) - 1, `the loot reached the village's stores (ore ${storesBefore[3]} → ${after[3]}, gold ${storesBefore[5]} → ${after[5]})`);
   await sleep(2500);
+  // (WYL-16) the clash leaves its aftermath on the camp's tile (fx/aftermath.mjs): a burnt-out camp mark of that turn
+  const aft = await page.evaluate(([p, q, t]) => { const b = globalThis.__wyllsAftermath, m = b?.at?.(`${p},${q},${t}`); return m ? { bell: m.bell, shown: m.shown, camp: m.camp, debris: m.debris, mounts: m.mounts.length, now: b.now() } : null; }, [near.p, near.q, near.tile]);
+  check(!!aft && aft.camp === true && aft.bell === cleared?.bell, `the camp's tile keeps the battle's aftermath (${JSON.stringify(aft)})`);
+  // (verify-pr576 F1) its age counts from the turn it first shows, not the clash's own turn (heard of two turns late)
+  check(!!aft && aft.now - aft.shown <= 1, `the aftermath is fresh when it first shows (age ${aft ? aft.now - aft.shown : '?'}, clash turn ${aft?.bell}, shown at ${aft?.shown})`);
+  if (opt.shots) {
+    // (the picture once the staged battle has played: the marks show at its end; the host's card is closed first — a
+    // selected host's tile is drawn lifted, over what lies on it)
+    for (let i = 0, calm = 0; i < 160 && calm < 12; i++) { calm = (await page.evaluate(() => !!document.body.dataset.fxPiece)) ? 0 : calm + 1; await sleep(250); }
+    await press('.hand [data-act="hand-close"]', { timeout: 1_500 });
+    await page.keyboard.press('Escape').catch(() => {});
+    await sleep(1200);
+    await tileAt(near);
+    await shot(page, 'c2c-aftermath');
+    await page.evaluate(([p, q, t]) => globalThis.__wyllsMap?.flyTo?.({ p, q, tile: t, zoom: 2.4 }, 1), [near.p, near.q, near.tile]);
+    await sleep(1500);
+    await shot(page, 'c2d-aftermath-near');
+  }
   // the report: from the notice, else by the page's own report-open action on the clash's province and turn
   let opened = await press(`[data-act="report-open"][data-p="${near.p}"][data-q="${near.q}"], #feed [data-act*="report"]`, { timeout: 8_000 });
   let doc = '';
@@ -572,7 +602,8 @@ const tag = (await page.locator('#sample-tag').innerText().catch(() => '')).repl
 check(JA ? tag.includes('体験版') : tag.includes('Playable demo'), `the demo says what it is: "${tag}"`);
 const wantLive = await page.evaluate(() => globalThis.__wyllsDemo.config.liveUrl || '');
 const live = (await page.locator('#sample-tag a.sample-live').count()) ? await page.locator('#sample-tag a.sample-live').getAttribute('href') : null;
-check(wantLive ? live === wantLive && live.startsWith('https://') : live === null, wantLive ? `the tag links the live world (${live})` : `no live-world link without --live-url (${live})`);
+// (item 25-2: the link is the bridge address — the live world with `#wylls-from=demo…`, the guest's language and nation only)
+check(wantLive ? !!live && live.startsWith(`${wantLive.replace(/#.*$/, '')}#wylls-from=demo`) && live.startsWith('https://') : live === null, wantLive ? `the tag links the live world (${live})` : `no live-world link without --live-url (${live})`);
 const s0 = await summary();
 check(s0.neighbours.length >= 6 && new Set(s0.neighbours.map(n => n.nation)).size === 6, `all six nations have a village on the map (${s0.neighbours.map(n => n.nation).join(',')})`);
 

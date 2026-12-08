@@ -31,6 +31,28 @@
 // (the bright partials die first, the hum is left); the paired partials make
 // the tail swell and sink by 5 to 7 dB without dropping out; peak 0.41 of
 // full scale through the master chain.
+//
+// The walletless demo strikes another bell, `setBellVoice('temple')` (item ㉓, r0ze 2026-11-30 22:01: the bell above
+// was cheap and light, loud and grating, and not of the game's ancient world). An old bronze bell struck from outside
+// by a swung wooden beam, as the temple bells of the 8th century still are. What changes, and why (sources in
+// permutation-gateway/demo/BELL.md):
+//   - the striker: wood, not an iron clapper. Contact lasts ~10 ms for a wooden log on a temple bell (JASJ 1976) and
+//     ~1 ms for a clapper (Fletcher et al., JASA 2002); a longer contact excites the high modes far less. The strike is
+//     modelled as Faust's physmodels `strikeModel` does it, a smooth force pulse whose spectrum is a low-pass: each
+//     partial is weighted by 1 / (1 + (2·f·τ)²) with τ = 1.5 ms (between the two: long enough to take the glare off,
+//     short enough that the nominal still carries on a phone speaker). The old bright noise crack is gone; the beam's
+//     knock is a dull low thump.
+//   - the size: the strike note C3 (131 Hz; the oldest dated temple bell in Japan, 698, sounds at 129 Hz), a fifth
+//     under the old G3: a heavier bell (a bell's frequencies go as thickness over diameter squared, Rossing 2000).
+//   - the beat: the paired partials beat at 0.6–1.6 Hz (a temple bell's measured beat is ~1.6 Hz, JASJ 2004/2008):
+//     a slow swell, far under roughness (15–300 Hz; Zwicker & Fastl).
+//   - repetition (the demo tolls every 12 s): no two strikes are the same sample — the seed (`bell|<turn>`) sets how
+//     hard the beam swings (±1.5 dB, and a harder swing a shorter contact, so a little brighter), where it lands (each
+//     partial ±1 dB) and the beat rates (±10 %); the pitch never moves (a bell has one pitch; pitch-randomising reads
+//     as fake, and the toll is a sound the player must recognise).
+//   - level: sharpness (high-frequency weight) is what most makes a sound annoying after loudness (Zwicker & Fastl;
+//     Aures 1985), so the strike is darker rather than only quieter; a strike measures -25.8 … -23.2 LUFS integrated
+//     (ffmpeg ebur128), inside the SFX band of -23 ±3 LUFS (Zhao 2023) the demo's music levels already follow.
 import { hashSeed, rng } from './rand.mjs';
 
 export const MUTE_KEY = 'ps-ffx:v1';
@@ -63,6 +85,51 @@ export const BELL_PARTIALS = Object.freeze([
 ]);
 /** The bell's strike note in Hz (G3: a town bell, heavy but present on small speakers through its nominal at 392). */
 export const BELL_HZ = 196;
+
+/**
+ * The demo's bell (`setBellVoice('temple')`): the same family of bell modes (a bronze shell rings in these whatever
+ * its founder; Rossing 2000, Fletcher & Rossing 1998 ch. 21) — [ratio, level, seconds to fall 60 dB, beat in Hz] —
+ * struck by wood: the levels here are before the striker's low-pass (`STRIKER_TAU`), the decays shorter in the
+ * upper partials (Faust `englishBellModel`: t60 falls with frequency) and the hum gone well before the next turn.
+ */
+export const TEMPLE_BELL_PARTIALS = Object.freeze([
+  [0.5, 0.42, 9.0, 0.6],
+  [1.0, 0.80, 7.0, 0.9],
+  [1.2, 0.50, 5.2, 1.3],
+  [1.5, 0.22, 3.8, 0],
+  [2.0, 0.90, 4.2, 1.6],
+  [2.51, 0.28, 2.4, 0],
+  [3.01, 0.36, 1.9, 0],
+  [4.07, 0.30, 1.2, 0],
+  [5.33, 0.20, 0.8, 0],
+  [6.71, 0.16, 0.55, 0],
+  [8.21, 0.14, 0.4, 0],
+  [10.6, 0.10, 0.26, 0],
+  [13.2, 0.07, 0.17, 0],
+]);
+/** The demo bell's strike note in Hz (C3: heavier than the live page's G3). */
+export const TEMPLE_BELL_HZ = 131;
+/** The wooden striker's contact time in seconds (iron clapper ~0.001, wooden log on a temple bell ~0.010). */
+export const STRIKER_TAU = 0.0015;
+/** A smooth contact pulse's spectrum, as a level: 1 at 0 Hz, falling 12 dB an octave above 1 / (2τ). */
+export const strikerGain = (f, tau = STRIKER_TAU) => 1 / (1 + (2 * f * tau) ** 2);
+
+let bellVoice = 'tower';
+/** Which bell `play('bell')` strikes: 'tower' (the live page, the default) or 'temple' (the walletless demo). */
+export function setBellVoice(v) { bellVoice = v === 'temple' ? 'temple' : 'tower'; return bellVoice; }
+export const getBellVoice = () => bellVoice;
+
+/**
+ * The turn bell's own switch (item ㉓, r0ze 2026-12-07 18:55: the demo's bell ships "muted by default"). A page that
+ * calls `setBellChoice(true)` (the walletless demo, src/page-app.mjs) has a turn bell that is OFF until the player
+ * turns it on (Settings "Turn chime"), remembered on this device under `BELL_KEY`; every other sound is as before. A
+ * page that never calls it (the live page) has no such switch: its bell follows the UI sound's mute alone.
+ * (not a `ps-` key: the demo clears every `ps-` key but the language and the UI mute when its world starts fresh)
+ */
+export const BELL_KEY = 'wylls-bell:v1';
+let bellChoice = false;
+export function setBellChoice(v) { bellChoice = v === true; return bellChoice; }
+export const getBellChoice = () => bellChoice;
 
 // ------------------------------------------------------------------ small graph helpers
 const noiseBuffers = new WeakMap();
@@ -131,34 +198,73 @@ function filter(ac, type, f, q, dest) {
 }
 
 // ------------------------------------------------------------------ the sounds: (ac, {dry, wet}, t0, {seed, level}) → nothing
-const BUILD = {
-  bell(ac, { dry, wet }, t0, { level = 1, hz = BELL_HZ } = {}) {
-    const mix = ac.createGain();
-    mix.gain.value = 0.2 * level;
-    mix.connect(dry);
-    const send = ac.createGain(); send.gain.value = 0.34; mix.connect(send); send.connect(wet);
-    for (const [ratio, amp, t60, beat] of BELL_PARTIALS) {
-      const f = hz * ratio;
-      // the low partials bloom a moment after the strike; the high ones are there at once
-      const attack = ratio < 1 ? 0.045 : ratio < 2.2 ? 0.012 : 0.004;
-      // a pair a fraction of a hertz apart: the tail swells and sinks (about 7 dB), it never drops out
-      const voices = beat ? [[f, amp * 0.8], [f + beat, amp * 0.3]] : [[f, amp]];
-      for (const [vf, va] of voices) {
-        const g = shaped(ac, t0, [[attack, va], [attack + t60, va * 0.001]]);
-        g.connect(mix);
-        tone(ac, 'sine', vf, t0, t0 + attack + t60 + 0.05, g);
-      }
+/** The demo's bell: one strike of a wooden beam on a heavy bronze bell (see the head of this file). */
+function templeBell(ac, { dry, wet }, t0, { level = 1, seed = 0, hz = TEMPLE_BELL_HZ } = {}) {
+  const r = rng(hashSeed(`temple-bell|${seed}`));
+  // how hard the beam swings: 0 (softest) … 1 (hardest); a harder swing is louder and its contact a little shorter
+  const swing = r();
+  const tau = STRIKER_TAU * (1.1 - 0.2 * swing);
+  const mix = ac.createGain();
+  mix.gain.value = 0.4 * level * 10 ** ((swing - 1) * 1.5 / 20);
+  mix.connect(dry);
+  const send = ac.createGain(); send.gain.value = 0.42; mix.connect(send); send.connect(wet);
+  for (const [ratio, amp0, t60, beat0] of TEMPLE_BELL_PARTIALS) {
+    const f = hz * ratio;
+    const amp = amp0 * strikerGain(f, tau) * 10 ** ((r() * 2 - 1) / 20);
+    // a struck mode rises over the contact; the hum blooms a moment later (the shell has to move as a whole)
+    const attack = ratio < 1 ? 0.06 : ratio < 2.2 ? 0.012 : 0.006;
+    const beat = beat0 * (0.9 + r() * 0.2);
+    const voices = beat ? [[f, amp * 0.75], [f + beat, amp * 0.35]] : [[f, amp]];
+    for (const [vf, va] of voices) {
+      const g = shaped(ac, t0, [[attack, va], [attack + t60, va * 0.001]]);
+      g.connect(mix);
+      tone(ac, 'sine', vf, t0, t0 + attack + t60 + 0.05, g);
     }
-    // the clapper: a hard bright crack and the thud of its mass
-    const crack = shaped(ac, t0, [[0.002, 0.5], [0.05, 0.0005]]);
-    crack.connect(mix);
-    burst(ac, t0, 0.06, filter(ac, 'bandpass', hz * 14, 0.9, crack));
-    const thud = shaped(ac, t0, [[0.004, 0.55], [0.16, 0.0005]]);
-    thud.connect(mix);
-    const o = tone(ac, 'sine', hz * 0.72, t0, t0 + 0.2, thud);
-    o.frequency.exponentialRampToValueAtTime(hz * 0.42, t0 + 0.14);
-  },
+  }
+  // the beam's knock: wood on bronze, dull and short (no bright crack)
+  const knock = shaped(ac, t0, [[0.004, 0.22], [0.07, 0.0004]]);
+  knock.connect(mix);
+  burst(ac, t0, 0.08, filter(ac, 'lowpass', 420, 0.7, knock), 0.41 + swing * 0.3);
+  const thud = shaped(ac, t0, [[0.006, 0.3], [0.2, 0.0004]]);
+  thud.connect(mix);
+  const o = tone(ac, 'sine', hz * 0.62, t0, t0 + 0.24, thud);
+  o.frequency.exponentialRampToValueAtTime(hz * 0.4, t0 + 0.18);
+}
 
+const BUILD = {
+  bell(ac, nodes, t0, opts = {}) {
+    if (bellVoice === 'temple') return templeBell(ac, nodes, t0, opts);
+    return towerBell(ac, nodes, t0, opts);
+  },
+};
+function towerBell(ac, { dry, wet }, t0, { level = 1, hz = BELL_HZ } = {}) {
+  const mix = ac.createGain();
+  mix.gain.value = 0.2 * level;
+  mix.connect(dry);
+  const send = ac.createGain(); send.gain.value = 0.34; mix.connect(send); send.connect(wet);
+  for (const [ratio, amp, t60, beat] of BELL_PARTIALS) {
+    const f = hz * ratio;
+    // the low partials bloom a moment after the strike; the high ones are there at once
+    const attack = ratio < 1 ? 0.045 : ratio < 2.2 ? 0.012 : 0.004;
+    // a pair a fraction of a hertz apart: the tail swells and sinks (about 7 dB), it never drops out
+    const voices = beat ? [[f, amp * 0.8], [f + beat, amp * 0.3]] : [[f, amp]];
+    for (const [vf, va] of voices) {
+      const g = shaped(ac, t0, [[attack, va], [attack + t60, va * 0.001]]);
+      g.connect(mix);
+      tone(ac, 'sine', vf, t0, t0 + attack + t60 + 0.05, g);
+    }
+  }
+  // the clapper: a hard bright crack and the thud of its mass
+  const crack = shaped(ac, t0, [[0.002, 0.5], [0.05, 0.0005]]);
+  crack.connect(mix);
+  burst(ac, t0, 0.06, filter(ac, 'bandpass', hz * 14, 0.9, crack));
+  const thud = shaped(ac, t0, [[0.004, 0.55], [0.16, 0.0005]]);
+  thud.connect(mix);
+  const o = tone(ac, 'sine', hz * 0.72, t0, t0 + 0.2, thud);
+  o.frequency.exponentialRampToValueAtTime(hz * 0.42, t0 + 0.14);
+}
+
+Object.assign(BUILD, {
   seal(ac, { dry, wet }, t0, { level = 1 } = {}) {
     const mix = ac.createGain(); mix.gain.value = 0.55 * level; mix.connect(dry);
     const send = ac.createGain(); send.gain.value = 0.08; mix.connect(send); send.connect(wet);
@@ -299,7 +405,7 @@ const BUILD = {
       burst(ac, at, 0.04, filter(ac, 'lowpass', 900, 0.8, knock), dt + 0.62);
     }
   },
-};
+});
 
 /** The master chain of a context: dry and wet inputs into a modest, limited output. */
 function chain(ac) {
@@ -322,11 +428,13 @@ function chain(ac) {
  * Promise<{sampleRate, data: Float32Array}> (mono mix). For tuning and tests
  * in a browser; rejects where there is no OfflineAudioContext.
  */
-export async function render(name, { seconds = SOUND_SECS[name] ?? 1, sampleRate = 44100, seed = 0 } = {}) {
+export async function render(name, { seconds = SOUND_SECS[name] ?? 1, sampleRate = 44100, seed = 0, voice = null } = {}) {
   const Off = globalThis.OfflineAudioContext ?? globalThis.webkitOfflineAudioContext;
   if (!Off || !BUILD[name]) throw new Error('no offline audio');
   const ac = new Off(2, Math.ceil(seconds * sampleRate), sampleRate);
-  BUILD[name](ac, chain(ac), 0.01, { seed });
+  const was = bellVoice;
+  if (voice) setBellVoice(voice);
+  try { BUILD[name](ac, chain(ac), 0.01, { seed }); } finally { bellVoice = was; }
   const buf = await ac.startRendering();
   const a = buf.getChannelData(0), b = buf.getChannelData(1);
   const data = new Float32Array(a.length);
@@ -345,6 +453,9 @@ export function createAudio({ storage = null, now = () => globalThis.performance
   const listeners = new Set();
   const store = () => { try { return storage ?? globalThis.localStorage ?? null; } catch { return null; } };
   try { muted = JSON.parse(store()?.getItem(MUTE_KEY) ?? 'null')?.muted === true; } catch { muted = false; }
+  // the turn bell's own choice (only on a page with `setBellChoice(true)`): on only when the player has said so
+  let bellOn = false, bellGate = null;
+  try { bellOn = JSON.parse(store()?.getItem(BELL_KEY) ?? 'null')?.on === true; } catch { bellOn = false; }
   const save = () => { try { store()?.setItem(MUTE_KEY, JSON.stringify({ v: 1, muted })); } catch { /* a storage that refuses only costs the preference */ } };
   const tell = () => { for (const fn of listeners) { try { fn(muted); } catch { /* a listener's own fault */ } } };
 
@@ -366,13 +477,21 @@ export function createAudio({ storage = null, now = () => globalThis.performance
    */
   function play(name, { delay = 0, seed = 0, level = 1, tag = null } = {}) {
     if (muted || !unlocked || !ac || !BUILD[name]) return false;
+    if (name === 'bell' && bellChoice && !bellOn) return false;
     const t = now() + delay * 1000, last = lastAt.get(name) ?? -Infinity;
     if (t - last < (MIN_GAP[name] ?? 60)) return false;
     lastAt.set(name, t);
     try {
       if (ac.state === 'suspended') ac.resume?.()?.catch?.(() => {});
+      let into = nodes;
+      // (a page with the bell's own switch: the strike goes through its own two gains, so "off" can stop it alone)
+      if (name === 'bell' && bellChoice) {
+        const dry = ac.createGain(), wet = ac.createGain();
+        dry.connect(nodes.dry); wet.connect(nodes.wet);
+        bellGate = [dry, wet]; into = { ...nodes, dry, wet };
+      }
       const t0 = ac.currentTime + 0.012 + Math.max(0, delay);
-      BUILD[name](ac, tag === null || tag === undefined ? nodes : tagged(tag, t0 + (SOUND_SECS[name] ?? 2)), t0, { seed, level });
+      BUILD[name](ac, tag === null || tag === undefined ? into : tagged(tag, t0 + (SOUND_SECS[name] ?? 2)), t0, { seed, level });
       return true;
     } catch (e) { globalThis.console?.warn?.('fx audio:', name, e); return false; }
   }
@@ -411,6 +530,16 @@ export function createAudio({ storage = null, now = () => globalThis.performance
     return muted;
   }
 
+  /** The turn bell's own switch (a page with `setBellChoice(true)`): remembered, and a bell that is ringing stops. */
+  function setBellOn(v) {
+    bellOn = !!v;
+    try { store()?.setItem(BELL_KEY, JSON.stringify({ v: 1, on: bellOn })); } catch { /* a storage that refuses only costs the preference */ }
+    // turning it off cuts the strike that is ringing (a nine-second bell must stop when asked); other sounds play on
+    try { if (!bellOn) { for (const g of bellGate ?? []) g.gain.setTargetAtTime(0, ac.currentTime, 0.03); bellGate = null; } } catch { /* no context yet */ }
+    tell();
+    return bellOn;
+  }
+
   /** Wire a document: the first gesture unlocks; every press of a control answers with a tick. */
   function install(doc = globalThis.document) {
     if (!doc?.addEventListener) return () => {};
@@ -438,6 +567,11 @@ export function createAudio({ storage = null, now = () => globalThis.performance
     toggle: () => setMuted(!muted),
     setMuted,
     get muted() { return muted; },
+    /** Whether this page's turn bell has its own switch (`setBellChoice(true)`: the walletless demo). */
+    get bellChoice() { return bellChoice; },
+    /** Whether a turn bell may sound as far as its own switch goes (a page without the switch: always). */
+    get bellOn() { return !bellChoice || bellOn; },
+    setBellOn,
     get ready() { return unlocked; },
     names: SOUND_NAMES,
     /** Hear about mute changes (the speaker button's icon): returns the unsubscribe. */

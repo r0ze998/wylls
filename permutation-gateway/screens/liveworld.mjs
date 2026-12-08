@@ -851,8 +851,8 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     econTake(ME, r.cargo);
     return { ok: true, caravan: r.caravan.id, cargo: r.cargo, arrive: r.caravan.arrive, turn: b };
   }
-  /** Every nation's road: where a host stands to raid (or guard) it — its middle tile — and how long it is. */
-  const econRoads = (hosts = econHosts(), b = null) => all().filter(H => H.npc ? H.faction !== GOAL.player : H === ME).map(H => { const r = econRoad(H); if (!r || r.length < 3) return null; const m = r[Math.floor(r.length / 2)], l = locate(m.q, m.r); return { nation: H.faction, own: H === ME, mid: { p: l.p, q: l.q, tile: l.idx }, length: r.length, turns: E.walkTurns(ECO.rules, r.length), blocked: econBlock(H, r, hosts).map(h => ({ nation: h.nation, troops: h.troops, ...(() => { const a = locate(h.hex.q, h.hex.r); return { p: a.p, q: a.q, tile: a.idx }; })() })), ...(H === ME && b !== null ? { risk: econRisk(H, r, hosts, b) } : {}) }; }).filter(Boolean);
+  /** Every nation's road: where a host stands to raid (or guard) it — its middle tile — and how long it is (the player's own also its `path`, for the page's drawing: path-economy). */
+  const econRoads = (hosts = econHosts(), b = null) => all().filter(H => H.npc ? H.faction !== GOAL.player : H === ME).map(H => { const r = econRoad(H); if (!r || r.length < 3) return null; const m = r[Math.floor(r.length / 2)], l = locate(m.q, m.r); return { nation: H.faction, own: H === ME, mid: { p: l.p, q: l.q, tile: l.idx }, length: r.length, turns: E.walkTurns(ECO.rules, r.length), blocked: econBlock(H, r, hosts).map(h => ({ nation: h.nation, troops: h.troops, ...(() => { const a = locate(h.hex.q, h.hex.r); return { p: a.p, q: a.q, tile: a.idx }; })() })), ...(H === ME && b !== null ? { risk: econRisk(H, r, hosts, b) } : {}), ...(H === ME ? { path: r.map(h => ({ q: h.q, r: h.r })) } : {}) }; }).filter(Boolean);
   /**
    * (recs-lp41-43, owner Q-LP41-3 (a): "risky" before a caravan goes — display only, no rule) The rival hosts that can
    * reach the player's road: an ambush march on its way to it (econMarch 'ambush', with its arrival turn), and the
@@ -2302,6 +2302,21 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
      * and revealed by the keeper, as the neighbours' are).
      */
     testPlay: {
+      /**
+       * (wyl16-units) A test's premise for the map's art: one host of `faction` (its village's, the viewer's own when it is
+       * the viewer's nation) standing on tile (p, q, tile), of `unit` and `troops`. Nothing is paid, nothing is logged: the
+       * screenshots of the figures on open ground and beside villages read it. Returns `{ok, id}`.
+       */
+      standHost({ faction, unit = 0, troops = 200, p, q, tile }) {
+        const t = Math.floor(settle()), b = bellOf(t), H = ME?.faction === faction ? ME : all().find(x => x.faction === faction && x !== ME);
+        const pv = provinces.get(key(p, q));
+        if (!H || !pv || !pv.entries.some(e => e.state === ES.FREE)) return no('BadData');
+        st.testHostSeq = (st.testHostSeq ?? 0) + 1;
+        const id = hostId({ p: H.p, q: H.q, site: H.site, gen: H.gen ?? 0, seq: 200 + st.testHostSeq });
+        put(pv, { id, faction, unit, tile, state: ES.ROSTER, troops: troops * MILLI, staminaValue: R.STAMINA_CAP, staminaBell: b, dealtBps: R.dealtBps(faction, false), readyBell: b, fromBell: b });
+        pv.rosterEpoch++;
+        return { ok: true, id: String(id) };
+      },
       /** (bld-impl-1) The viewer's village's kernel fields settled to now (a copy): production, stores, queue. */
       kernel() { const t = Math.floor(settle()); if (!ME) return null; const k = structuredClone(pickKernel(ME)); R.touchHolding(k, t); return k; },
       /**

@@ -23,6 +23,9 @@ import { createLive } from '../screens/liveworld.mjs';
 import * as G from '../screens/demogoal.mjs';
 import { tileHex, hexDistance } from '../../permutation-server/web/frontier/fgeo.mjs';
 import { createClock, createRecorder, readSave, replay } from '../demo/src/save.mjs';
+// (lazy-pathfx: the goal card waits for the path effects' chunk before its first record; loaded here first, so a
+//  hand-called poll finds it in the module cache — in the page it is fetched beside the card's start)
+import '../demo/src/pathfx-lazy.mjs';
 
 const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
 const TURN = 12, MS = TURN * 1000;

@@ -835,11 +835,11 @@ test('ps-fui: season-scoped preferences, defaults for anything damaged, the last
   // (pt-first-battle, Q-PT-13) the "While you wait" panel's fold: 'open' | 'closed', anything else reads as 'open'
   assert.equal(fui.saveUi(s, key, { waitPanel: 'closed' }).waitPanel, 'closed');
   assert.equal(fui.saveUi(s, key, { waitPanel: 'gone' }).waitPanel, 'open');
-  // (wyl16-playback) the screen shake's own switch: 'on' | 'off' (fix-577: the format of #575/#576), anything else 'on'
+  // (wyl16-playback) the screen shake's own switch: 'on' | 'off' (#575's, the one form of the stack), anything else 'on'
   assert.equal(fui.saveUi(s, key, { shake: 'off' }).shake, 'off');
   assert.equal(fui.saveUi(s, key, { shake: 'on' }).shake, 'on');
   assert.equal(fui.saveUi(s, key, { shake: 'x' }).shake, 'on');
-  assert.equal(fui.saveUi(s, key, { shake: false }).shake, 'off', 'a boolean an earlier build saved');
+  assert.equal(fui.saveUi(s, key, { shake: false }).shake, 'on', 'no boolean form (fix-wyl16-stack: #575\'s one switch)');
   // W6-D: a ticket filed but not yet shown by the herald is not "ended"; the
   // filing bell is kept with it (integ-W6 review).
   fui.saveUi(s, key, { lastTicket: [{ p: 3, q: 0, site: 2 }], ticketSeen: false, lastTicketBell: 40 });
