@@ -33,11 +33,13 @@ import { activitiesFor } from '../people/activity.mjs';
 import { lifeAt } from '../people/life.mjs';
 import { paintBattle, battleTiles } from '../people/battle.mjs';
 import { provinceTokens, paintToken } from '../people/units.mjs';
+import { hostSize, hostTop } from '../people/hoststage.mjs';
 import { boardCharacters, characterPlaces } from '../people/onboard.mjs';
 import { buildingsOf, canAct, staminaRing, villageWork } from './board.mjs';
 import { paintSheaves, scaffoldsOf } from './villagework.mjs';
 import { characterCell } from '../people/onboard.mjs';
 import { onMiniLoad, MINI_ANCHOR, MINI_CELL_U } from '../people/minis.mjs';
+import { onBattleSheetLoad } from '../people/battlesheet.mjs';
 import { PATH_ART, pathTilesNow } from './pathtiles.mjs';
 import { tilePropsNow } from './tileprops.mjs';
 import { tileSwitchOff } from './tileswitch.mjs';
@@ -52,7 +54,7 @@ import { reducedMotion } from './camera.mjs';
 import { landShape, landTiles } from './ownland.mjs';
 import { HERO, paintPlates, scaffoldAt, villagePlace } from './plates.mjs';
 import { villageSprite } from './village.mjs';
-import { paintBuildingTile, BUILDING_KINDS } from './tilebuild.mjs';
+import { paintBuildingTile, BUILDING_KINDS, buildingArtNow, paintVillageGrowth } from './tilebuild.mjs';
 /** (buildings on tiles, Q-BLD-13) Below this zoom the active village's annexes show again (its tile buildings are small there). */
 const PLOT_ANNEX_ZOOM = 0.75;
 import { OPEN_PASS } from './labelpass.mjs';
@@ -405,6 +407,14 @@ let LOOK = null;
 const ARTS = new Set();
 export function setTileLook(look) { LOOK = look ?? null; EDGE_INK = {}; for (const a of ARTS) a.relook(); }
 export const tileLook = () => LOOK;
+/**
+ * tile-water: the looks of the WATER (map/tilewater.mjs: deep, reef, shoal, lake, pond, delta, the biomes' water),
+ * VISUAL ONLY. A lazy chunk's object, handed over by the page (the walletless demo: demo/src/tilewater-start.mjs);
+ * null until then, and for good on a page that never asks: the water as ever.
+ */
+let WATER = null;
+export function setTileWater(water) { WATER = water ?? null; for (const a of ARTS) a.relook(); }
+export const tileWater = () => WATER;
 /** (tiles-all) One colour map per biome for tile-edges' code-drawn fringe and reeds (map/tilelook.mjs ink); cleared with the look. */
 let EDGE_INK = {};
 /** (on-tile props) A sprite's whole cell at @1x, when its roster gives no opaque box. */
@@ -541,6 +551,8 @@ export class SpriteArt {
     this.onLoad = onLoad;
     this.onTick = onTick;
     onMiniLoad(onLoad);
+    // (WYL-16 roster: a battle sheet arriving repaints too — the riderless horse of a battle's aftermath is drawn from it)
+    onBattleSheetLoad(onLoad);
     ARTS.add(this);
     this.base = base;
     this.images = new Map();
@@ -1021,6 +1033,7 @@ export class SpriteArt {
     const sig = [stamp, survey, survey?.board?.work?.tier ?? -1, demoRoads, demoSpecials, demoRivers, ringsOpen, alliedPairs.join('|'), relics.length ? relics : 0, waystones.length ? waystones : 0, rivers.length ? rivers : 0, pathTilesNow().version];
     sig.push(tilePropsNow().version);   // (on-tile props: the model is re-read when the picker changes)
     for (const e of entries) sig.push(e.p, e.q, e.fog, e.terrain, e.sites, e.names, e.rec, overviewArtKey(e.rec), e.prov, e.clash, e.tiers, e.territoryMode, e.territory);
+    sig.push(`bld2:${buildingArtNow().version}`);   // (village-bld-wire: the bigger building art came in / changed: the still layers re-paint)
     const old = this.modelSig;
     if (old && old.length === sig.length && sig.every((x, i) => x === old[i])) return this.modelNow;
     const allied = new Set(alliedPairs.map(([a, b]) => `${Math.min(a, b)}-${Math.max(a, b)}`));
@@ -1304,7 +1317,7 @@ export class SpriteArt {
     };
     // one prop: its sprite about its foot, `it.s` of the tile's cell; what stands is raised upright, what is flat lies in the plane
     const tpDraw = (it, t, flat) => {
-      const img = this.image('tileprops', s.key, it.id);
+      const img = this.image(tpNow.props?.[it.id]?.set ?? 'tileprops', s.key, it.id);   // (tile-water's props lie in art/water)
       if (!img) return false;
       const pic = t.lv === L2 && !far ? mutedSprite(img) : img, x = t.x + it.x * RADIUS, y = t.y + it.y * RADIUS, sc = it.s;
       // (only the sprite's opaque box is copied — a tree is a fifth of its cell —, in @1x cell pixels: `u` world px each)
@@ -1328,11 +1341,23 @@ export class SpriteArt {
     const coastOf = (t) => EDGE_DIRS.some(([dq, dr]) => { const n = chartName(t.q + dq, t.r + dr); return t.name === 'water' ? !!n && n !== 'water' : n === 'water'; });
     const lookOf = (t) => (LOOK && !t.cloud ? (t.lk ??= LOOK.of(t.q, t.r, coastOf(t), this.homeLook(t))) : null);
     const plainGround = (t) => !t.river && !siteGround(t);
+    // tile-water: a water tile's own picture (`{ kind, v, sprite }`, kept on the tile; sprite null = the picture it had),
+    // from its place alone: the land round it, its body of water, a river that runs into it, the look's biome
+    const waterOf = (t) => (WATER && t.name === 'water' && !t.cloud && plainGround(t) ? (t.wk ??= WATER.of(t.q, t.r, {
+      nameAt: chartName, busy: !!(t.tp && (t.tp.tall.length || t.tp.flat.length)),
+      mouth: EDGE_DIRS.some(([dq, dr], e) => { const rt = byHex.get(keyOf(t.q + dq, t.r + dr)); return !!rt?.river && (rt.river >> ((e + 3) % 6) & 1) === 1; }),
+      // (verify-pr629 F-1, Q-VPR629-1 (a): the anchor's climate from its coordinates ALONE — never from the tiles this
+      //  picture happens to hold, so a lake across a province border looks the same from every camera, its hidden half's
+      //  climate included; the home rule is the tile's OWN, which the bitmap's key knows)
+      biomeAt: (q, r) => (LOOK && !this.homeLook(t) ? LOOK.of(q, r, false, false).b : ''),
+    })) : null);
     // the still ground of one tile: its sprite, shores and beaches, roads
     // the ground sprite of one tile: the first art's, or — tile-art — its look's, when the page has one (another picture
     // of the same kind of land). ONE choice for the ground, its colour (colourAt) and whatever else reads a tile's ground
     const groundImage = (t) => {
-      const gname = coded(t) ? RELIEF_GROUND[t.name] : t.name, lk = lookOf(t);
+      const gname = coded(t) ? RELIEF_GROUND[t.name] : t.name, lk = lookOf(t), wk = waterOf(t);
+      // (tile-water: the water's own picture, once it is here; until then the picture the tile had stands in)
+      if (wk?.sprite) { const w = WATER.ground(this, s.key, wk); if (w) return w; }
       const first = t.river ? this.image('rivers', s.key, `${t.name}_${String(t.river).padStart(2, '0')}`)
         : this.image(siteGround(t) ? 'sites' : 'terrain', s.key, `${gname}_${t.v}`);
       return lk && first ? LOOK.ground(this, s.key, lk, plainGround(t) ? gname : null, first, t.name) : first;
@@ -1342,7 +1367,7 @@ export class SpriteArt {
       if (!img) { polygon(g, hexPoints(t.x, t.y, 0), FLAT[t.name][0], null); return; }
       draw(img, t);
       // (a look's own ground has what lies low on it painted in; on a biome's land the first art's is recoloured)
-      if (lowProp(t) && !lk?.own) { const low = this.image('props', s.key, `${t.name}_${t.v}`); if (low) draw(low, t); }
+      if (lowProp(t) && !lk?.own && !waterOf(t)?.sprite) { const low = this.image('props', s.key, `${t.name}_${t.v}`); if (low) draw(low, t); }
       if (t.tp?.flat.length && tpShown(t)) for (const it of t.tp.flat) tpDraw(it, t, true);
       // (a wood's floor lies on the ground: the shade under the crowns, each tree's own shadow)
       if (t.name === 'forest' && coded(t)) paintWoodFloor(g, t.x, t.y, RADIUS, woodAt(t), { ring: siteGround(t) });
@@ -1372,7 +1397,7 @@ export class SpriteArt {
     const colourAt = (q, r) => {
       const t = byHex.get(keyOf(q, r)), name = t?.name ?? terrainAt(q, r);
       if (!name || name === 'cloud' || !FLAT[name]) return null;
-      if (t) { const img = t.river ? null : groundImage(t); return img ? spriteColour(img) : null; }
+      if (t) { const rgb = waterOf(t)?.rgb; if (rgb) return rgb; const img = t.river ? null : groundImage(t); return img ? spriteColour(img) : null; }   // (tile-water: its water's own colour, not what lies on its middle)
       // (a hex outside the picture's tiles: the same choice from its coordinates)
       const gname = CODE_RELIEF[name] && !RELIEF_OFF ? RELIEF_GROUND[name] : name;
       const first = this.image('terrain', s.key, `${gname}_${artVariant(q, r)}`);
@@ -1419,7 +1444,7 @@ export class SpriteArt {
     }
     const country = (list) => {
       if (far || !SHORES_DRAWN) return;
-      const opts = { nameAt: chartName, colourAt, paints: paintsAt };
+      const opts = { nameAt: chartName, colourAt, paints: paintsAt, bodySheet: WATER ? WATER.sheet ?? null : null };
       paintBlend(g, list, opts);
       if (edgeOpts) EDGES.paintEdges(g, list, { ...opts, ...edgeOpts }, 'land');
       paintSwell(g, list, opts);
@@ -1652,7 +1677,7 @@ export class SpriteArt {
       // (tile-art: a look's own ground carries what lies low on it; what stands on a biome's land wears the biome's colours)
       const lk = lookOf(t);
       const pr0 = t.river ? this.image('rivers_props', s.key, `${t.name}_${String(t.river).padStart(2, '0')}`)
-        : coded(t) || lowProp(t) || (lk?.own && plainGround(t) && LOW_PROPS.has(t.name)) ? null : this.image(siteGround(t) ? 'sites_props' : 'props', s.key, `${t.name}_${t.v}`);
+        : coded(t) || lowProp(t) || (lk?.own && plainGround(t) && LOW_PROPS.has(t.name)) || waterOf(t)?.sprite ? null : this.image(siteGround(t) ? 'sites_props' : 'props', s.key, `${t.name}_${t.v}`);
       const pr = pr0 && lk?.b ? LOOK.tint(pr0, lk.b, t.river || siteGround(t) ? 'ground' : t.name === 'forest' ? 'tree' : t.name === 'mountain' ? 'mountain' : 'ground') : pr0;
       if (coded(t)) reliefOf(t);
       // (what floats on water lies in the plane)
@@ -1733,6 +1758,17 @@ export class SpriteArt {
       const annex = !mineV ? null : !plotsBy || zoom < PLOT_ANNEX_ZOOM ? workNow.built : homeAnnex();
       const v = villageSprite(U * Math.max(zoom, artZoom) * dpr, { tier: t.tier ?? 0, faction: t.owner, walls: !!t.walls, variant: ((t.q * 7 + t.r * 13) & 1), annex });
       if (!v) return;
+      // (village-bld-wire) the village tile grows with its finished buildings: an overlay round the rim, behind the village
+      if (buildingArtNow().growth) {
+        // (own: every finished building of the village — board.mjs buildingsOf counts the plots' copies; another nation's in
+        //  sight now: its plot record's finished copies, when the page has one — fix-lp67 #537 `board.others`)
+        const count = mineV ? (workNow.built ?? []).reduce((a, n) => a + (Number(n) || 0), 0)
+          : t.lv === L3 ? (survey?.board?.others ?? []).filter(o => o.p === t.p && o.q === t.pq && o.tile === t.idx).reduce((a, o) => a + (o.plots ?? []).reduce((b, x) => b + (x.copies ?? []).filter(d => Number(d) <= chainNow).length, 0), 0) : 0;
+        // (the outskirts reach the near edges of the tiles behind and beside: kept off a village, camp, relic or waystone there)
+        const marked = (q, r) => { const n = byHex.get(keyOf(q, r)); return !!n && !n.cloud && (n.site !== undefined || !!n.camp || !!n.relic || !!n.waystone); };
+        const capped = marked(t.q, t.r - 1) || marked(t.q + 1, t.r - 1), left = marked(t.q - 1, t.r), right = marked(t.q + 1, t.r);
+        if (count > 0) raise(t.x, t.y, () => { g.save(); if (t.lv === L2) g.globalAlpha = 0.55; paintVillageGrowth(g, t.x, t.y, RADIUS, { count, own: !!mineV, faction: t.owner, tier: t.tier ?? 0, hq: t.q, hr: t.r, capped, left, right }); g.restore(); });
+      }
       const pic = t.lv === L2 ? mutedSprite(v.cv) : v.cv;
       raise(cx, cy, () => { const was = g.imageSmoothingEnabled; g.imageSmoothingEnabled = true; g.drawImage(pic, cx - v.ox * U, cy - v.oy * U, v.w * U, v.h * U); g.imageSmoothingEnabled = was; });
     };
@@ -1760,7 +1796,11 @@ export class SpriteArt {
       raise(t.x, t.y + RADIUS * 0.34, () => {
         g.save();
         if (t.lv === L2) g.globalAlpha = 0.55;
-        paintBuildingTile(g, t.x, t.y, RADIUS, done > 0 ? { kind, level: done, faction: survey.faction ?? 0, own: true } : { kind: 'plot', share, own: true });
+        // (village-bld-wire: `at` tells a page's bigger art where it stands — its look, and a host on the tile keeps it small)
+        // (`capped`: a village, camp, relic or waystone stands on a tile just above — the art must not rise over its foot)
+        const capped = [keyOf(t.q, t.r - 1), keyOf(t.q + 1, t.r - 1)].map(k => byHex.get(k)).some(n => n && !n.cloud && (n.site !== undefined || n.camp || n.relic || n.waystone));
+        const at = { hq: t.q, hr: t.r, capped, hosted: (survey.board?.hosts ?? []).some(h => h.p === t.p && h.q === t.pq && Number(h.tile) === t.idx) };
+        paintBuildingTile(g, t.x, t.y, RADIUS, done > 0 ? { kind, level: done, faction: survey.faction ?? 0, own: true, at } : { kind: 'plot', share, own: true, at });
         g.restore();
       });
     };
@@ -1866,7 +1906,9 @@ export class SpriteArt {
       const skip = new Set([...fightingAt].filter(k => k.startsWith(`${e.p},${e.q},`)).map(k => Number(k.split(',')[2])));
       // (on the viewer's own village the hosts stand in front of the houses, not on them: map/plates.mjs HERO)
       const heroTiles = new Set((byProv.get(`${e.p},${e.q}`) ?? []).filter(u => u.hero).map(u => u.idx));
-      for (const tok of provinceTokens({ p: e.p, q: e.q, hosts: all, holdingTiles, heroTiles, heroSpots: HERO.hosts, viewerFaction, exploring: people?.exploringHosts ?? new Set(), marching: marchingNow, restBelow: people?.restBelow ?? 0, skipTiles: skip, unit: 0.66 * zoomBoost(RADIUS * zoom), open: openGround, ownHosts, places })) {
+      // (wyl16-units: the tiles a building stands on — buildings on tiles, the viewer's plots — : a host there stands in front of it, smaller)
+      const builtTiles = plotsBy ? new Set([...plotsBy.values()].filter(x => x.p === e.p && x.q === e.q).map(x => x.tile)) : null;
+      for (const tok of provinceTokens({ p: e.p, q: e.q, hosts: all, holdingTiles, builtTiles, heroTiles, heroSpots: HERO.hosts, viewerFaction, exploring: people?.exploringHosts ?? new Set(), marching: marchingNow, restBelow: people?.restBelow ?? 0, skipTiles: skip, unit: 0.66 * zoomBoost(RADIUS * zoom), open: openGround, ownHosts, places })) {
         // the gold ring is the viewer's own hosts, never a whole nation's (gold means "yours": UX brief §5.3)
         if (limited) tok.own = (tok.hosts ?? []).some(id => ownHosts.has(String(id)));
         if (!tok.character) {
@@ -1905,22 +1947,26 @@ export class SpriteArt {
         const h = tok.hex ?? tileHex(tok.p, tok.q, tok.tile);
         // in front: the two tiles below (lower left, lower right); the Engine and a Seat reach further up
         const front = h ? [byHex.get(keyOf(h.q - 1, h.r + 1)), byHex.get(keyOf(h.q, h.r + 1)), byHex.get(keyOf(h.q - 1, h.r + 2))].filter((u, i) => tall(u) && (i < 2 || u.centre)) : [];
-        tok.size = size;
-        if (!front.length || !sg) { paintToken(ctx, tok, { s: size, k: 1 / zoom, t, label: false, up }); if (!tok.character) pills.push({ tok, s: size }); continue; }
+        // (a host's figure fills most of its hex, smaller beside a village or a building and where nations share the tile:
+        // people/hoststage.mjs hostSize; a player's character keeps the near view's size)
+        const hs = tok.character ? size : hostSize(tok.kind, { groups: tok.groups ?? 1, village: !!tok.village });
+        tok.size = hs;
+        if (!tok.character) tok.top = hostTop(tok.kind, hs);
+        if (!front.length || !sg) { paintToken(ctx, tok, { s: hs, k: 1 / zoom, t, label: false, up }); if (!tok.character) pills.push({ tok, s: hs }); continue; }
         // the scratch holds the miniature's whole cell (its cast shadow too) and the lunge of a fight
         // (a figure that stands upright on the tilted board is drawn taller and leaning in the plane: room for that)
         // (a character's picture is larger than a host's: its own cell and anchor)
-        const box = tok.character ? characterCell(tok.character.share ?? 1) : null, cw = box ? box.cell : size * MINI_CELL_U, ax = box ? box.ax : MINI_ANCHOR[0], ay = box ? box.ay : MINI_ANCHOR[1], pad = size * 0.2 + (up ? cw * 0.34 : 0);
+        const box = tok.character ? characterCell(tok.character.share ?? 1) : null, cw = box ? box.cell : hs * MINI_CELL_U, ax = box ? box.ax : MINI_ANCHOR[0], ay = box ? box.ay : MINI_ANCHOR[1], pad = hs * 0.2 + (up ? cw * 0.34 : 0);
         const x0 = Math.floor((tok.x - cw * ax - pad) * m.a + m.e), y0 = Math.floor((tok.y - cw * ay - pad) * m.d + m.f);
         const w = Math.ceil((cw + pad * 2) * m.a) + 2, hgt = Math.ceil((cw + pad * 2) * m.d) + 2;
         if (sc.width < w || sc.height < hgt) { sc.width = Math.max(sc.width, w); sc.height = Math.max(sc.height, hgt); }
         sg.setTransform(1, 0, 0, 1, 0, 0); sg.globalCompositeOperation = 'source-over'; sg.clearRect(0, 0, sc.width, sc.height);
         sg.setTransform(m.a, 0, 0, m.d, m.e - x0, m.f - y0);
-        paintToken(sg, tok, { s: size, k: 1 / zoom, t, label: false, up });
+        paintToken(sg, tok, { s: hs, k: 1 / zoom, t, label: false, up });
         sg.globalCompositeOperation = 'destination-out';
         g = sg; for (const u of front) propsOf(u); g = ctx;
         ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(sc, 0, 0, w, hgt, x0, y0, w, hgt); ctx.restore();
-        if (!tok.character) pills.push({ tok, s: size });
+        if (!tok.character) pills.push({ tok, s: hs });
       }
       if (figures ? tokens.length : tokens.some(tok => tok.character)) this.tokensMoving = true;
     }

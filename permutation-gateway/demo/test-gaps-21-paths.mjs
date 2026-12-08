@@ -55,7 +55,9 @@ async function play(args) {
 }
 const GAMES = {
   science: await play({ nation: 0, strategy: 'idle', turns: 220, set: {}, science: true }),
-  economy: await play({ nation: 2, strategy: 'economy', turns: 200, set: {}, science: true, economy: true }),
+  // (econ-escort, owner Q-EL-1/2: the worlds without the player's escort:200 lever — the Cinder/Ember tie is what this reads;
+  //  the escorted page is test/web-frontier-econ-levers.test.mjs)
+  economy: await play({ nation: 2, strategy: 'economy', turns: 200, set: {}, science: true, economy: { levers: ['none'] } }),
   exploration: await play({ nation: 1, strategy: 'explore', turns: 220, science: true, economy: true, exploration: true, expOpts: { reinforce: 1e9 } }),
 };
 const pathsOf = g => g.result.paths.map(p => p.path).join('+');
