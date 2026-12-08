@@ -373,6 +373,10 @@ AI かは、地図を見てもわかりません。参加したあとは、地�
 - **襲撃**：隊商が、**50 兵以上のほかの国の軍勢から 1 マス以内**を通ると**奪われます**。その場所の 1 マス以内にあなたの国の軍勢
   （50 兵以上）もいれば守れます。進軍中の軍勢は襲いません。襲った側の村が積み荷の半分を手に入れ、残りはなくなります。奪われた
   分は建造物に数えません。
+  - **あなたの隊商は護衛付き**（econ-escort、オーナー r0ze 2026-12-08 Q-EL-1/2）：**200 兵未満**のライバルの軍勢は、あなたの
+    隊商を奪えず、道をふさぐことも危険にすることもありません。200 兵以上の軍勢だけです。カードの襲撃のきまりの下に
+    「隊商は護衛付き：200未満の軍は止められない」と出ます。ライバルの 150 兵の待ち伏せは今も来ますが、もう止められません。
+    あなただけの決まりで、AI の国の隊商はこれまでどおり襲われます。
   - **あなたの道がふさがれたとき**：カードに「あなたの道がふさがれています：…の軍勢（N兵）が道の上にいます。いま出す隊商は
     奪われます。…」と出ます。進軍を組んでいるあいだは「ここへ進軍：道を空ける」で、その軍勢へ向かえます。ふさがれているあいだは
     「隊商を出す」は出ません（#396）。
@@ -832,14 +836,14 @@ Q-LP42-1 a）。下の「地図の印」で 4 つの印の意味が読めます�
 - **動き**：「その他」の「動きの演出」で「控えめ」か「オフ」を選ぶと、ページのアニメーション（ターンの針の揺れ、資源の跳ね、
   カードの警告の点滅、訪ねてきた旅人の上下）も止まります。システムの「視差効果を減らす」と同じです（Q-A11Y-5）。
 
-コード：`permutation-server/web/frontier/app.mjs:5134`〜`5138`（キー）、`hud/minimap.mjs:22`〜`23`（4 つの表示）、
-`app.mjs:3885`（吹き出しの番号）、`app.mjs:5114`〜`5133`（Esc）、`app.mjs:3194`〜`3199`（スピーカーの名前）、
-`app.mjs:4334`（`giveBackDrawerFocus`）と `hud/kbfocus.mjs:228`〜`237`（`nameOpener`・`findOpener`）、`app.mjs:3558`
-（`sayFeed`）と `hud/feed.mjs:444`（`said`）、`app.mjs:817`（`syncMotionClass`）と `frontier.css:878`、
-`permutation-gateway/demo/src/goalhud.mjs:2531`〜`2606`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
-`goalhud.mjs:2651`（`revealInCard`）、`goalhud.mjs:2720`（`resultClosedFocus`）、`goalhud.mjs:2741`（`resultKeys`）、
+コード：`permutation-server/web/frontier/app.mjs:5260`〜`5264`（キー）、`hud/minimap.mjs:22`〜`23`（4 つの表示）、
+`app.mjs:3950`（吹き出しの番号）、`app.mjs:5240`〜`5259`（Esc）、`app.mjs:3240`〜`3245`（スピーカーの名前）、
+`app.mjs:4455`（`giveBackDrawerFocus`）と `hud/kbfocus.mjs:228`〜`237`（`nameOpener`・`findOpener`）、`app.mjs:3610`
+（`sayFeed`）と `hud/feed.mjs:444`（`said`）、`app.mjs:842`（`syncMotionClass`）と `frontier.css:886`、
+`permutation-gateway/demo/src/goalhud.mjs:2534`〜`2609`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
+`goalhud.mjs:2654`（`revealInCard`）、`goalhud.mjs:2723`（`resultClosedFocus`）、`goalhud.mjs:2744`（`resultKeys`）、
 `permutation-gateway/demo/src/skiplinks.mjs`、`permutation-gateway/demo/src/phonelayout.mjs:214`（`uprightFence`）、
-`permutation-server/web/frontier/hud/kbfocus.mjs:89`〜`139`（`landFocus`・`nameRest`）、`app.mjs:944`〜`953`
+`permutation-server/web/frontier/hud/kbfocus.mjs:89`〜`139`（`landFocus`・`nameRest`）、`app.mjs:969`〜`978`
 （それを呼ぶ引き出しの書き込み）。
 
 ## 8. 保存・「最初から」・「もう一度遊ぶ」（#308）

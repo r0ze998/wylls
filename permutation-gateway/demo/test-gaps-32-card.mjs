@@ -49,7 +49,9 @@ if (opt.shots) mkdirSync(opt.shots, { recursive: true });
 const AFTER = 60, HOLD = 65;
 
 // ------------------------------------------------------------------ five real games (Node, keyless), 60 turns past the result
-const ALL = { science: true, economy: true, exploration: true };
+// (econ-escort, owner Q-EL-1/2: the worlds without the player's escort:200 lever — the Cinder/Ember tie is what this reads;
+//  the escorted page is test/web-frontier-econ-levers.test.mjs)
+const ALL = { science: true, economy: { levers: ['none'] }, exploration: true };
 async function play(args) {
   const recs = [];
   await game({ ...args, ...ALL, turns: 400, after: AFTER, onLook: live => recs.push(live.goal()) });

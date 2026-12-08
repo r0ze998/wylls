@@ -485,6 +485,10 @@ caravans and the rivals' works. The header shows "Work N%".
 - **Raids.** A caravan that passes **within 1 tile of a rival host of 50 troops or more** is **taken**, unless a host
   of your own nation (50 or more) stands within 1 tile of that place too. A host on the march raids nothing. The
   raider's village keeps half of the cargo; the rest is lost. Taken cargo never counts for the work.
+  - **Your caravans travel escorted** (econ-escort, owner r0ze 2026-12-08 Q-EL-1/2): a rival host of **under 200 troops**
+    neither takes your caravans nor blocks or endangers your road; only one of 200 or more does. The card says so under the
+    raid rule: "Caravans travel escorted: armies under 200 can't stop them". The rivals' 150-troop ambushes still march,
+    but they no longer stop you. This is yours only: the AI nations' caravans are raided as before.
   - **Your road blocked**: the card says "Your road is blocked: a … host (N troops) stands on it. A caravan sent now is
     taken. …". While you compose a march, "March here: clear the road" sends it onto the blocker. "Send caravan" is not
     offered while the road is blocked (#396).
@@ -1019,14 +1023,14 @@ changes (`demo/src/bgmhud.mjs`):
   resource bump, the card's warning flash, a visiting traveler's bob), as the system's "reduce motion" setting does
   (Q-A11Y-5).
 
-Code: `permutation-server/web/frontier/app.mjs:5134`–`5138` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
-`app.mjs:3885` (the number in the tooltip), `app.mjs:5114`–`5133` (Escape), `app.mjs:3194`–`3199` (the speaker's name),
-`app.mjs:4334` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3558`
-(`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:817` (`syncMotionClass`) and `frontier.css:878`,
-`permutation-gateway/demo/src/goalhud.mjs:2531`–`2606` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2651` (`revealInCard`), `goalhud.mjs:2720` (`resultClosedFocus`), `goalhud.mjs:2741` (`resultKeys`),
+Code: `permutation-server/web/frontier/app.mjs:5260`–`5264` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
+`app.mjs:3950` (the number in the tooltip), `app.mjs:5240`–`5259` (Escape), `app.mjs:3240`–`3245` (the speaker's name),
+`app.mjs:4455` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3610`
+(`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:842` (`syncMotionClass`) and `frontier.css:886`,
+`permutation-gateway/demo/src/goalhud.mjs:2534`–`2609` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2654` (`revealInCard`), `goalhud.mjs:2723` (`resultClosedFocus`), `goalhud.mjs:2744` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:214` (`uprightFence`),
-`permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:944`–`953` (the drawer
+`permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:969`–`978` (the drawer
 write that calls them).
 
 ## 8. Saving, Start over, Play again (#308)

@@ -132,7 +132,9 @@ test('X2 interruption resets in the world: a contest ends the player\'s hold sho
 
 test('W1 any one path wins, ties count every path reached that turn: Cinder\'s great work and Ember\'s castles at one bell (from three views)', async () => {
   let L = null;
-  const r = await game({ nation: 2, strategy: 'economy', turns: 200, set: {}, science: true, economy: true, onLook: live => { L = live; } });
+  // (econ-escort, owner Q-EL-1/2: with the player's escort:200 Cinder's work comes alone, earlier — the tie is the world
+  //  without the lever)
+  const r = await game({ nation: 2, strategy: 'economy', turns: 200, set: {}, science: true, economy: { levers: ['none'] }, onLook: live => { L = live; } });
   const g = L.goal(), res = g.result;
   assert.equal(r.result, 'won');
   assert.deepEqual(res.paths, [{ path: 'territory', nations: [4] }, { path: 'economy', nations: [2] }], 'both paths of that bell, in the registry\'s order');
