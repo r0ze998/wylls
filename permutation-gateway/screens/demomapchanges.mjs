@@ -44,7 +44,10 @@ export const DEMO_MAP_CHANGES = Object.freeze({
    *  visual only: measured, 1 made the AI science nations win the castle players' games (111 → 93 of 120; Q-PMC-2). */
   quarterRadius: 1, quarterScience: 1, quarterMax: 6, stageScience: 0,
   // economy
-  highwayAfter: 4, highwayCost: 0.5, wonderGold: 3,
+  /** A highway step costs `highwayCost` of a normal step: 2/3 = caravans 1.5x as fast on it (owner 2026-12-08 09:30 asked for 1.5x
+   *  instead of 2x = 0.5; measured in reports/pmc-remeasure.md: the 2x run let Fjordal's last caravans finish the great work on
+   *  the same turn as a science win = 77 ties). The flag stays off until r0ze decides (Q-PMC-3). */
+  highwayAfter: 4, highwayCost: 2 / 3, wonderGold: 3,
   // exploration
   ruins: 2, veins: 1, findRing: Object.freeze([2, 3]), findMinTroops: 50, veinHold: 3, veinGold: 5, aiFindTroops: 100,
   /** The marker's holder surveys the finds within this many tiles of the marker as if it stood on them (0: a host must stand on the find). */

@@ -47,15 +47,19 @@ test('economy: tiles a caravan arrived over count passages; at highwayAfter they
   assert.equal(made.length, 5, 'the five tiles between the ends (the village and the site are no road)');
   assert.equal(st.highways.size, 5);
   const cum = MCH.stepCosts(st, path);
-  assert.deepEqual(cum, [0, 0.5, 1, 1.5, 2, 2.5, 3.5]);
-  assert.equal(MCH.turnsOnCosts(cum, 3), 2, '3.5 steps at 3 a turn: 2 turns (a bare road of 6 steps: 2 too)');
+  // highwayCost 2/3 (1.5x as fast; pmc-remeasure, owner 2026-12-08 09:30 — 0.5 = 2x before)
+  assert.equal(R.highwayCost, 2 / 3);
+  const want = [0, 1, 2, 3, 4, 5].map(i => i * R.highwayCost).concat(5 * R.highwayCost + 1);
+  assert.equal(cum.length, want.length);
+  cum.forEach((x, i) => assert.ok(Math.abs(x - want[i]) < 1e-9, `cum[${i}] ${x} ≈ ${want[i]}`));
+  assert.equal(MCH.turnsOnCosts(cum, 3), 2, '4⅓ steps at 3 a turn: 2 turns (a bare road of 6 steps: 2 too)');
   const long = Array.from({ length: 13 }, (_, q) => ({ q, r: 0 }));
   for (let i = 0; i < R.highwayAfter; i++) MCH.countPassage(st, long, 30, 2);
-  assert.equal(MCH.turnsOnCosts(MCH.stepCosts(st, long), 3), 3, '12 steps, 11 on highway: 6.5 → 3 turns instead of 4');
+  assert.equal(MCH.turnsOnCosts(MCH.stepCosts(st, long), 3), 3, '12 steps, 11 on highway: 8⅓ → 3 turns instead of 4');
   assert.equal(E.walkTurns({ speed: 3 }, long.length), 4);
   // demoeconomy.mjs indexAt reads `cum` when the caravan carries it, else one tile a step
   const eco = { rules: { speed: 3 } }, c = { path: long, depart: 0, cum: MCH.stepCosts(st, long) };
-  assert.equal(E.indexAt(eco, c, 1), 6, '3 steps of budget walk 6 highway tiles');
+  assert.equal(E.indexAt(eco, c, 1), 4, '3 steps of budget walk 4 highway tiles (4 × ⅔ = 2⅔; the 5th would be 3⅓)');
   assert.equal(E.indexAt(eco, { path: long, depart: 0 }, 1), 3, 'without cum: as before');
   assert.equal(MCH.addWonder(st, 4, { p: 1, q: 0, tile: 5, hex: { q: 9, r: 9 } }, 50).nation, 4);
   assert.equal(MCH.addWonder(st, 4, { p: 1, q: 0, tile: 5, hex: { q: 9, r: 9 } }, 51), null, 'one wonder a nation');
