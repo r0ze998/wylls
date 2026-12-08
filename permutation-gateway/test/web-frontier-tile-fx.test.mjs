@@ -155,3 +155,16 @@ test('budget: a lowered share does not blink back at once (only after many quiet
   assert.ok(h.stats().density > low, 'back up after a long quiet run');
   h.off();
 });
+
+test('LPT-1: a pond ripple never asks ellipse() for a negative radius, at any moment of its cycle', () => {
+  // (a canvas throws IndexSizeError on a negative radius; the fx engine then drops the rest of that frame's ground pass)
+  const ponds = Array.from({ length: 60 }, (_, i) => tileAt(i % 10 - 5, Math.floor(i / 10) - 3, 'water')).filter(t => tileFxKinds(t, 'temperate').some(a => a.k === 'ripple'));
+  assert.ok(ponds.length > 10, `${ponds.length} rippling ponds in the sample`);
+  let ellipses = 0, worst = Infinity;
+  const ctx = fakeCtx();
+  ctx.ellipse = (x, y, rx, ry) => { ellipses++; worst = Math.min(worst, rx, ry); if (!(rx >= 0) || !(ry >= 0)) throw new RangeError(`ellipse radius ${rx}, ${ry}`); };
+  // the cycle is 4–7 s long: 40 s in 20 ms steps passes every ring through its first (smallest) moments many times
+  for (let t = 0; t < 40; t += 0.02) assert.doesNotThrow(() => paintTileFxGround(ctx, view({ tiles: ponds, t })), `t = ${t.toFixed(2)} s`);
+  assert.ok(ellipses > 1000, `${ellipses} rings drawn`);
+  assert.ok(worst > 0, `smallest radius ${worst}`);
+});

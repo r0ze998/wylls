@@ -70,9 +70,20 @@ const SHORES_DRAWN = !/[?&]country=0(?:&|$)/.test(globalThis.location?.search ??
  */
 const EDGES_OFF = tileSwitchOff('edges') || !SHORES_DRAWN;   // (tiles-all: map/tileswitch.mjs — ?edges=off|0, ?tiles=off)
 let EDGES = null, edgesAsked = null;
-/** Fetch map/tileedges.mjs (once); `then` runs when it is here. Resolves to the module, or null (off, or it failed). */
+// (manager 2026-12-08 22:56: every tile feature is the walletless demo's alone until r0ze OKs it elsewhere) the edges
+// are drawn only on a page that asks for them — the demo's entry, demo/src/page-app.mjs, calls enableTileEdges();
+// local play and the devnet page never do, so their ground is exactly main's (tileedges.mjs is never fetched there)
+let EDGES_WANTED = false;
+/** Turn the tile edges on for this page (once): every map made so far fetches them now, every later one on making. */
+export function enableTileEdges() {
+  if (EDGES_WANTED) return false;
+  EDGES_WANTED = true;
+  for (const a of ARTS) loadTileEdges(() => a.onLoad());
+  return true;
+}
+/** Fetch map/tileedges.mjs (once); `then` runs when it is here. Resolves to the module, or null (off, not asked for, or it failed). */
 export function loadTileEdges(then = () => {}) {
-  if (EDGES_OFF) return Promise.resolve(null);
+  if (EDGES_OFF || !EDGES_WANTED) return Promise.resolve(null);
   edgesAsked ??= import('./tileedges.mjs').then(m => (EDGES = m)).catch(e => { globalThis.console?.warn?.('tile edges:', e); return null; });
   return edgesAsked.then(m => { if (m) then(m); return m; });
 }
@@ -411,6 +422,28 @@ const LOW_PROPS = new Set(['grassland', 'plains', 'hills', 'water']);
 /** Terrain whose props stand tall enough to cover a host on the tile behind. */
 const TALL = new Set(['mountain', 'forest']);
 const spare = (w, h) => (typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : typeof document !== 'undefined' ? Object.assign(document.createElement('canvas'), { width: w, height: h }) : null);
+/**
+ * (verify-pr613, the spectator's draw cost) An on-tile prop's opaque box, cut out of its sprite and scaled ONCE to a
+ * step at or just above its width on screen (`wantW` device px; steps as relief.mjs reliefSprite's, never smaller than
+ * shown). The spectator sees every tile unfogged, so it drew hundreds of props a frame, each a scaled copy out of the
+ * whole @1x/@2x sprite — the +37 % draw time against main. null: shown at about the sprite's own size (draw it as is).
+ */
+const TP_STEPS = Object.freeze([10, 14, 20, 28, 38, 52, 70, 94, 126, 168, 224]);
+const tpCuts = new WeakMap();
+export function tpCut(pic, b, f, wantW) {
+  if (!pic || typeof pic !== 'object' || !(wantW > 0)) return null;
+  const sw = (b[2] - b[0]) * f, sh = (b[3] - b[1]) * f;
+  const w = TP_STEPS.find(v => v >= wantW * 0.97);
+  if (!(sw > 0 && sh > 0) || w === undefined || w >= sw * 0.8) return null;
+  let m = tpCuts.get(pic);
+  if (!m) tpCuts.set(pic, (m = new Map()));
+  const k = `${b[0]},${b[1]},${b[2]},${b[3]}|${w}`;
+  if (m.has(k)) return m.get(k);
+  const h = Math.max(1, Math.round((w * sh) / sw)), cv = spare(w, h), c = cv?.getContext?.('2d');
+  if (c) { c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; c.drawImage(pic, b[0] * f, b[1] * f, sw, sh, 0, 0, w, h); }
+  m.set(k, c ? cv : null);
+  return c ? cv : null;
+}
 /**
  * A context that takes every call and shows nothing. The opening prepares its first picture into it (map/fmap.mjs):
  * the sprites are asked for, the bitmaps of the ground, of the relief and of the sea are made and kept, and nothing
@@ -1284,7 +1317,10 @@ export class SpriteArt {
       const pic = t.lv === L2 && !far ? mutedSprite(img) : img, x = t.x + it.x * RADIUS, y = t.y + it.y * RADIUS, sc = it.s;
       // (only the sprite's opaque box is copied — a tree is a fifth of its cell —, in @1x cell pixels: `u` world px each)
       const b = tpNow.props?.[it.id]?.box ?? TP_CELL, u = (RADIUS / 44) * sc, f = (pic.naturalWidth || pic.width || s.w) / 88;
-      const put = () => { const was = g.imageSmoothingEnabled; g.imageSmoothingEnabled = true; g.drawImage(pic, b[0] * f, b[1] * f, (b[2] - b[0]) * f, (b[3] - b[1]) * f, x + (b[0] - 44) * u, y + (b[1] - 62) * u + TOP_LIFT * sc, (b[2] - b[0]) * u, (b[3] - b[1]) * u); g.imageSmoothingEnabled = was; };
+      // (verify-pr613: the box cut out and scaled once to about its size on screen — tpCut; else the sprite itself)
+      const dw = (b[2] - b[0]) * u, dh = (b[3] - b[1]) * u, dx = x + (b[0] - 44) * u, dy = y + (b[1] - 62) * u + TOP_LIFT * sc;
+      const cut = tpCut(pic, b, f, dw * Math.max(zoom, artZoom) * dpr);
+      const put = () => { const was = g.imageSmoothingEnabled; g.imageSmoothingEnabled = true; if (cut) g.drawImage(cut, dx, dy, dw, dh); else g.drawImage(pic, b[0] * f, b[1] * f, (b[2] - b[0]) * f, (b[3] - b[1]) * f, dx, dy, dw, dh); g.imageSmoothingEnabled = was; };
       if (flat) put(); else raise(x, y, put);
       return true;
     };
