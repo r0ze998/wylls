@@ -1,0 +1,13 @@
+// lazy-pathfx (Q-MQ66-6 (b), inbox 2026-12-08-0755): the WYL-16 path effects as ONE chunk, loaded by a dynamic import
+// right after the page's first-load script (page-app.mjs starts them, goalhud.mjs takes the economy presentation and the
+// marker standard from it). VISUAL ONLY, like the modules it gathers: the walletless demo's first-load budget
+// (demo/check.mjs, 4,608 KiB) counts the page bundle's static part, and none of this is needed before the first record.
+// (one entry, not one per module: every dynamic entry makes esbuild split the modules they share with the page into
+//  chunks of their own — 13 more first-load files and ~3 KiB of import lines with four entries)
+export { startPathTiles } from './pathtiles-hud.mjs';
+export { startSciencePathFx } from './pathfx-science.mjs';
+export { startExploreFx, markerStandardSvg } from './pathexplore.mjs';
+export { startDiplomacyFx } from './diplomacyfx.mjs';
+export { createEconomyFx } from './economyfx.mjs';
+// (and the science and economy paths' chronicle lines, goalhud.mjs warn — read only after the card waited for this chunk)
+export { pathEvents } from './pathchron.mjs';
