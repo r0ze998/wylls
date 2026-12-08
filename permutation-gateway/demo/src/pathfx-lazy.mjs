@@ -15,5 +15,7 @@ export { pathEvents } from './pathchron.mjs';
 export { startTileLook } from './tilelook-start.mjs';
 // (tile-props: the on-tile props' picker and its start — the same chunk, so no new first-load file)
 export { startTileProps } from './tileprops-hud.mjs';
+// (tile-water: the water's looks, props and effects' anchors — the same chunk)
+export { startTileWater } from './tilewater-start.mjs';
 // tile-fx: the ambient tile effects (lava, mist, glints, foam, birds, smoke, lit path buildings), started by page-app.mjs
 export { installTileFx } from '../../../permutation-server/web/frontier/map/tilefx.mjs';

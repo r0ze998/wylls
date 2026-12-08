@@ -66,10 +66,10 @@ export const PATH_FX = Object.freeze([
   ['v_war_siege', 'fire'], ['v_war_scorch', 'smoulder'], ['v_war_fort', 'torch'], ['v_war_tower', 'torch'],
 ]);
 /** Which pass each kind is drawn in (a kind may have a part in both). */
-const GROUND_KINDS = new Set(['lava', 'ripple', 'fire', 'vent', 'smoulder', 'lamp', 'beacon', 'torch', 'spore']);
-const OVER_KINDS = new Set(['lava', 'mist', 'swamp', 'snow', 'dust', 'fire', 'vent', 'smoulder', 'glint', 'spray', 'spore', 'lamp', 'beacon', 'beam', 'flags', 'torch', 'birds', 'wisp', 'crater']);
+const GROUND_KINDS = new Set(['fish', 'shimmer', 'lava', 'ripple', 'fire', 'vent', 'smoulder', 'lamp', 'beacon', 'torch', 'spore']);
+const OVER_KINDS = new Set(['blink', 'lava', 'mist', 'swamp', 'snow', 'dust', 'fire', 'vent', 'smoulder', 'glint', 'spray', 'spore', 'lamp', 'beacon', 'beam', 'flags', 'torch', 'birds', 'wisp', 'crater']);
 /** Kinds drawn in reduced motion: still glows only. */
-const STILL_KINDS = new Set(['lava', 'fire', 'vent', 'smoulder', 'lamp', 'beacon', 'torch', 'spore', 'crater']);
+const STILL_KINDS = new Set(['blink', 'lava', 'fire', 'vent', 'smoulder', 'lamp', 'beacon', 'torch', 'spore', 'crater']);
 
 const pathFxOf = id => { for (const [pre, k] of PATH_FX) if (id.startsWith(pre)) return k; return null; };
 const visible = t => !t.cloud && t.fog !== 'unopened' && t.fog !== 'distant' && (t.lv === undefined || t.lv >= 3);
@@ -78,6 +78,9 @@ const inView = (st, x, y, pad) => Math.abs(x - st.view.x) < st.size.width / 2 / 
 let biomeFn = null;
 /** tile-art's biomeAt (or null): the biome effects follow it. */
 export function setTileFxBiome(fn) { biomeFn = typeof fn === 'function' ? fn : null; }
+let waterFn = null;
+/** tile-water's anchors of a water tile (map/tilewater.mjs waterFxFor: fish, glints, a buoy's lamp), or null: none. */
+export function setTileFxWater(fn) { waterFn = typeof fn === 'function' ? fn : null; }
 const biomeOf = (t, st) => { const f = st?.biomeAt ?? biomeFn; try { return f ? f(t.q, t.r) : t.lk?.b || 'temperate'; } catch { return 'temperate'; } };
 
 /**
@@ -91,6 +94,7 @@ export function tileFxKinds(t, biome = 'temperate') {
   if (b && t.name !== 'water') out.push({ k: b, x: 0, y: 0 });
   if (biome === 'ash' && t.name === 'mountain') out.push({ k: 'crater', x: 0, y: -0.55 });
   if (t.name === 'water' && unit(t.q, t.r, TILEFX_SALT.ripple) < 0.6) out.push({ k: 'ripple', x: 0, y: 0 });
+  if (t.name === 'water' && waterFn) for (const a of waterFn(t, biome)) out.push(a);
   if (t.name === 'forest' && !b && unit(t.q, t.r, TILEFX_SALT.birds) < 0.1) out.push({ k: 'birds', x: 0, y: -0.4 });
   if (t.name === 'mountain' && biome !== 'ash' && unit(t.q, t.r, TILEFX_SALT.wisp) < 0.35) out.push({ k: 'wisp', x: 0.1, y: -0.6 });
   if (t.camp) out.push({ k: 'fire', x: 0, y: 0.05 });
@@ -145,9 +149,9 @@ function stamp(ctx, name, x, y, r, a, sy = 1) {
 const kindsCache = new WeakMap();
 function kindsOf(t, st) {
   const b = biomeOf(t, st), c = kindsCache.get(t);
-  if (c && c.b === b && c.tp === t.tp && c.path === t.path) return c.list;
+  if (c && c.b === b && c.tp === t.tp && c.path === t.path && c.wk === t.wk && c.wf === waterFn) return c.list;
   const list = tileFxKinds(t, b);
-  kindsCache.set(t, { b, tp: t.tp, path: t.path, list });
+  kindsCache.set(t, { b, tp: t.tp, path: t.path, wk: t.wk, wf: waterFn, list });
   return list;
 }
 
@@ -227,6 +231,39 @@ export function paintTileFxGround(ctx, st) {
         ctx.globalCompositeOperation = 'lighter';
         break;
       }
+      case 'fish': {
+        // (tile-water) two fish circle under the surface — dark shapes — and now and then one rises: a ring opens
+        if (still) break;
+        const u = unit(t.q, t.r, TILEFX_SALT.spot), per = 9 + u * 6, k = frac(T / per + ph / TAU), dir = u < 0.5 ? 1 : -1, rr = R * (0.2 + 0.12 * u);
+        ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = 'rgb(16,44,56)';
+        for (let i = 0; i < 2; i++) {
+          const ang = dir * (k * TAU + i * 0.55) + ph, fx = x + Math.cos(ang) * rr, fy = y + Math.sin(ang) * rr * FLATTEN;
+          ctx.globalAlpha = 0.34 - i * 0.08;
+          ctx.beginPath(); ctx.ellipse?.(fx, fy, R * (0.085 - i * 0.015), R * 0.028, Math.atan2(Math.cos(ang) * FLATTEN * dir, -Math.sin(ang) * dir), 0, TAU); ctx.fill();
+        }
+        const j = frac(T / (per * 0.5) + u);
+        if (j < 0.22) {
+          const o = j / 0.22, ang = dir * (k * TAU) + ph;
+          ctx.strokeStyle = 'rgb(240,250,255)'; ctx.lineWidth = Math.max(1.2 * px, R * 0.03); ctx.globalAlpha = 0.6 * (1 - o);
+          ctx.beginPath(); ctx.ellipse?.(x + Math.cos(ang) * rr, y + Math.sin(ang) * rr * FLATTEN, R * (0.04 + 0.16 * o), R * (0.04 + 0.16 * o) * FLATTEN * 0.6, 0, 0, TAU); ctx.stroke();
+        }
+        ctx.globalCompositeOperation = 'lighter';
+        break;
+      }
+      case 'shimmer': {
+        // (tile-water) the sun on open water: short bright dashes that come and go, each at its own spot
+        if (still) break;
+        const u = unit(t.q, t.r, TILEFX_SALT.spot2);
+        ctx.strokeStyle = 'rgb(255,255,255)'; ctx.lineCap = 'round'; ctx.lineWidth = Math.max(1.2 * px, R * 0.028);
+        for (let i = 0; i < 4; i++) {
+          const h = frac(u * 5.7 + i * 0.31), per = 2.6 + h * 2.4, k = frac(T / per + h * 3.1);
+          if (k > 0.4) continue;
+          const o = Math.sin((k / 0.4) * Math.PI), gx = x + (h - 0.5) * R * 1.1, gy = y + (frac(h * 7.3) - 0.5) * R * 0.9 * FLATTEN, half = R * (0.05 + 0.05 * frac(h * 3.3));
+          ctx.globalAlpha = 0.55 * o;
+          ctx.beginPath(); ctx.moveTo(gx - half, gy); ctx.lineTo(gx + half, gy); ctx.stroke();
+        }
+        break;
+      }
       case 'fire': case 'vent': case 'smoulder': {
         const k = still ? 0.8 : flick(T, 9, ph);
         stamp(ctx, 'fire', x, y + R * 0.1, R * (a.k === 'smoulder' ? 0.5 : 0.75), (a.k === 'smoulder' ? 0.35 : 0.5) * k, FLATTEN);
@@ -249,6 +286,13 @@ export function paintTileFxOver(ctx, st) {
     const ph = unit(t.q, t.r, TILEFX_SALT.phase) * TAU, u0 = unit(t.q, t.r, TILEFX_SALT.spot);
     ctx.globalCompositeOperation = 'source-over';
     switch (a.k) {
+      case 'blink': {
+        // (tile-water) a buoy's lamp: a slow beat (reduced motion: a steady low light)
+        const k = still ? 0.45 : 0.25 + 0.75 * Math.max(0, Math.sin(T * 1.4 + ph)) ** 3;
+        ctx.globalCompositeOperation = 'lighter';
+        stamp(ctx, 'lamp', x, y, R * 0.34, 0.8 * k);
+        break;
+      }
       case 'lava': case 'vent': {
         // embers rise from the cracks, sway, cool from yellow to red and go out (reduced motion: the ground's glow alone)
         if (still) break;
