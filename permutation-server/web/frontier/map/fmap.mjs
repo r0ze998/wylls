@@ -2465,7 +2465,8 @@ export class FrontierMap {
     // (demo-sea, the walletless demo: the first closed ring near the land reads as sea — map/tilesea.mjs, visual only —
     //  for this frame's painters alone: their coasts, the far bitmaps and the tile view; nothing else asks this lookup)
     const seaNow = tileSea(), kernelTerrain = src.terrainOf ?? this.terrainOf;
-    const terrainOf = seaNow && kernelTerrain ? (p, q) => kernelTerrain(p, q) ?? seaNow.entry(p, q, ringsOpen) : kernelTerrain;
+    // (the lookup keeps the kernel store's `waited`: a picture painted while a province waits is not final — terrainLookup)
+    const terrainOf = seaNow && kernelTerrain ? Object.assign((p, q) => kernelTerrain(p, q) ?? seaNow.entry(p, q, ringsOpen), { waited: () => kernelTerrain.waited?.() ?? 0 }) : kernelTerrain;
     // what the viewer has surveyed (map/survey.mjs): one lookup for every painter of this frame. A page with no
     // viewer (the spectator, practice, a test) gives none: every open tile is in sight
     const survey = src.survey ?? (this.openSv?.ringsOpen === ringsOpen && this.openSvSeeded === (src.seeded?.join(',') ?? '') ? this.openSv : (this.openSvSeeded = src.seeded?.join(',') ?? '', this.openSv = openSurvey(ringsOpen, src.seeded ?? null)));

@@ -181,8 +181,32 @@ test('the painter\'s hooks: sea provinces from the frame\'s terrain lookup, past
   assert.match(sprites, /t\.river \|\| t\.delta \|\| t\.relic/);
   assert.match(sprites, /!u\.offshore \? lookOf\(u\)\?\.b/);
   assert.match(sprites, /if \(e\.fog !== 'unopened' && !e\.sea\) this\.frame\(/, 'no province frame on the sea');
-  assert.match(fmap, /const terrainOf = seaNow && kernelTerrain \? \(p, q\) => kernelTerrain\(p, q\) \?\? seaNow\.entry\(p, q, ringsOpen\) : kernelTerrain;/);
+  assert.match(fmap, /const terrainOf = seaNow && kernelTerrain \? Object\.assign\(\(p, q\) => kernelTerrain\(p, q\) \?\? seaNow\.entry\(p, q, ringsOpen\), \{ waited: \(\) => kernelTerrain\.waited\?\.\(\) \?\? 0 \}\) : kernelTerrain;/, 'the store\'s waited() kept');
   assert.match(fmap, /const sea = tileSea\(\)\?\.entry\(pr\.p, pr\.q, ringsOpen\);/);
   assert.match(app, /if \(seaOpen\.length\) input\.seaOpen = seaOpen;/);
   assert.match(app, /deps\.push\(tileSea\(\)\);/);
+});
+
+test('the shore dress\'s faster coast test (tile-edges loopTester) answers exactly as inLoops, point for point', async () => {
+  const { inLoops, loopTester } = await import('../../permutation-server/web/frontier/map/tileedges.mjs');
+  let h = 12345; const rnd = () => ((h = Math.imul(h ^ (h >>> 15), 0x2C1B3C6D) >>> 0) / 4294967296);
+  // a long ragged coast (hundreds of corners, as a sea's), a lake inside it, a level edge, and points on row lines
+  const coast = Array.from({ length: 400 }, (_, i) => { const a = (i / 400) * Math.PI * 2, r = 500 + 60 * Math.sin(i * 0.7) + 30 * rnd(); return [Math.round(r * Math.cos(a)), Math.round(r * Math.sin(a))]; });
+  const lake = [[-50, -50], [50, -50], [50, 50], [-50, 50]];
+  const loops = [coast, lake], test = loopTester(loops);
+  for (let i = 0; i < 4000; i++) {
+    const x = (rnd() - 0.5) * 1300, y = i % 10 === 0 ? 16 * Math.round((rnd() - 0.5) * 80) : (rnd() - 0.5) * 1300;
+    assert.equal(test(x, y), inLoops(loops, x, y), `${x},${y}`);
+  }
+  assert.equal(loopTester([])(0, 0), false);
+  assert.equal(loopTester(null)(0, 0), false);
+  const src2 = src('../../permutation-server/web/frontier/map/tileedges.mjs');
+  assert.match(src2, /const onWater = loopTester\(loops\);/);
+  assert.match(src2, /if \(onWater\(x, y\)\) continue;/);
+});
+
+test('the sea keeps no province bitmap of its own (the ground cache stays the land\'s)', () => {
+  const sprites = src('../../permutation-server/web/frontier/map/sprites.mjs');
+  assert.match(sprites, /if \(e\.fog === 'unopened' \|\| !e\.terrain \|\| e\.sea\) continue;/);
+  assert.match(sprites, /e\.fog !== 'unopened' && !e\.sea\); if \(fe\) bake/);
 });

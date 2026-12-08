@@ -246,6 +246,25 @@ export function inLoops(loops, x, y) {
   }
   return inside;
 }
+/**
+ * inLoops for many points over the same loops (demo-sea: a sea's coast is one loop of hundreds of corners, and the shore
+ * dress asks for every sample on it): the loops' edges are bucketed by y once (rows of `row` px), so a point reads only the
+ * edges whose y-span meets its row. The same even-odd answer as inLoops, point for point.
+ */
+export function loopTester(loops, row = 16) {
+  const rows = new Map();
+  for (const l of loops ?? []) for (let i = 0, j = l.length - 1; i < l.length; j = i++) {
+    const [xi, yi] = l[i], [xj, yj] = l[j];
+    if (yi === yj) continue;   // (a level edge never meets the ray: inLoops' test is false for it)
+    const lo = Math.floor(Math.min(yi, yj) / row), hi = Math.floor(Math.max(yi, yj) / row), e = [xi, yi, xj, yj];
+    for (let k = lo; k <= hi; k++) { let b = rows.get(k); if (!b) rows.set(k, (b = [])); b.push(e); }
+  }
+  return (x, y) => {
+    let inside = false;
+    for (const [xi, yi, xj, yj] of rows.get(Math.floor(y / row)) ?? []) if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+    return inside;
+  };
+}
 function reed(g, x, y, u, rnd, ink = null) {
   const blades = 3 + Math.floor(rnd() * 3), c = (rgb) => (ink ? ink(rgb) : rgb), base = c([96, 118, 58]), tip = c([176, 166, 102]), base2 = c([74, 96, 48]), tip2 = c([128, 96, 58]);
   g.lineCap = 'round';
@@ -267,6 +286,7 @@ export function paintShoreDress(g, tiles, loops, { paints = () => true, inkAt = 
   for (const t of tiles) if ((receives(t) || (t.name === 'water' && !t.cloud)) && paints(t.q, t.r)) here.set(keyOf(t.q, t.r), t);
   if (!here.size) return 0;
   let n = 0;
+  const onWater = loopTester(loops);
   g.save();
   for (const loop of loops ?? []) {
     let carry = 0;
@@ -280,7 +300,7 @@ export function paintShoreDress(g, tiles, loops, { paints = () => true, inkAt = 
         for (const sg of [1, -1]) {
           const x = px + nx * sg * SHORE_DRESS.inland, y = py + ny * sg * SHORE_DRESS.inland;
           // (the land's side: outside every coast, even-odd as groundblend clips; then a land tile of this picture under it)
-          if (inLoops(loops, x, y)) continue;
+          if (onWater(x, y)) continue;
           const t = here.get(inverseHex(x, y));
           if (!t || t.road) break;
           const h = tileHash(Math.round(x), Math.round(y), SALT.shore), rnd = stream(h);

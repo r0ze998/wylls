@@ -1540,9 +1540,11 @@ export class SpriteArt {
           return v;
         };
         const bare = demoRoads || demoRivers || rivers.length > 0;   // preview roads and rivers change with the holdings: no bitmap
-        if (!bare && first) { const fe = entries.find(e => `${e.p},${e.q}` === first && e.terrain && e.fog !== 'unopened'); if (fe) bake(fe, byProv.get(first) ?? []); }
+        if (!bare && first) { const fe = entries.find(e => `${e.p},${e.q}` === first && e.terrain && e.fog !== 'unopened' && !e.sea); if (fe) bake(fe, byProv.get(first) ?? []); }
         if (!bare) for (const e of entries.slice().sort((a, b) => provincePixel(a.p, a.q).y - provincePixel(b.p, b.q).y)) {
-          if (e.fog === 'unopened' || !e.terrain) continue;
+          // (demo-sea: a province of the sea keeps no bitmap of its own — a few tiles of water on a province's box of
+          //  paper; its tiles are drawn one by one below, so the land's bitmaps keep the cache)
+          if (e.fog === 'unopened' || !e.terrain || e.sea) continue;
           const pk = `${e.p},${e.q}`, list = byProv.get(pk) ?? [];
           let v = bake(e, list);
           if (!v) {
