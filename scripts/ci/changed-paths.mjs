@@ -11,7 +11,8 @@
 //             may run: the Node jobs; not the simulator, not the demo bundle)
 //   docs      scripts/ci/doc-links-baseline.txt (the doc check only), and a doc-like path — *.md, anything under docs/ or
 //             research/, LICENSE / *.xlsx at the root — that NO code file (any tracked file that is not doc-like) names
-//             by path or file name
+//             by path or file name, if it lies under docs/ or research/ or at the root (an unnamed doc elsewhere, e.g.
+//             permutation-server/web/sdk/X.md, is `unknown`: directory walks read it — verify-pr615)
 //   doc→X     a doc-like path some code files name: it counts as a change of each of those files (tests and Rust
 //             include_str! read docs), so it takes their classes
 //   sim       frontier-sim/

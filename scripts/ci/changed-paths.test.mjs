@@ -33,6 +33,8 @@ test('docs no code names: doc checks only', () => {
   assert.ok(docLike('docs/RUNNING.md') && docLike('README.md') && docLike('research/x/y.json') && docLike('LICENSE') && docLike('a.xlsx'));
   assert.ok(!docLike('docs') && !docLike('sub/LICENSE') && !docLike('sub/a.xlsx'));
   assert.deepEqual(pick(decide(['docs/RUNNING.md', 'README.md', 'research/notes/a.md'], nobody)), { code: false, sim: false, demo: false });
+  // verify-pr615: an unnamed doc inside a code dir may still be read by a directory walk → everything
+  for (const p of ['permutation-server/web/sdk/SDK-NOTES.md', 'frontier-node/crates/keeper/NEW.md', 'workstreams/03-mcp/NEW.md']) assert.deepEqual(pick(decide([p], nobody)), ALL, p);
 });
 
 test('a doc some code files name counts as a change of those files (tests and include_str! read docs)', () => {

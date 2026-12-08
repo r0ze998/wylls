@@ -48,7 +48,7 @@ export function classesOf(path, named = () => true) {
   if (k !== 'doc') return [k];
   const refs = named(path);
   if (refs === true || refs === undefined || refs === null) return ['unknown'];
-  if (refs === false || refs.length === 0) return ['docs'];
+  if (refs === false || refs.length === 0) return [/^(docs|research)\//.test(path) || !path.includes('/') ? 'docs' : 'unknown']; // verify-pr615: a code dir's doc can be read by a directory walk (web-sdk.test.mjs lists web/sdk/, the demo build copies web/)
   const out = new Set(refs.map(r => { const c = placeClass(r); return c === 'doc' ? 'unknown' : c; }));
   return [...out].sort();
 }
