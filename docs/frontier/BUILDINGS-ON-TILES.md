@@ -1,7 +1,11 @@
 # Buildings on tiles: design draft (walletless demo)
 
-> Status: slices 1–2 are built (#508, #511); the rest is planned in docs/frontier/BLD-SLICE3.md (PR #527).
-> 状況：スライス 1〜2 は実装済み（#508、#511）。残りは docs/frontier/BLD-SLICE3.md（PR #527）で計画しています。
+> Status: implementation slices 1–3 are built in the walletless demo (#508, #511, #533 "make it understandable"; #531
+> before it). They are not cut the same way as §7's S1–S5. Slice 3's plan, docs/frontier/BLD-SLICE3.md, is only in
+> draft PR #527 (not on main). The "nothing built" lines below are the draft's own record.
+> 状況：体験版で実装スライス 1〜3 を作りました（#508、#511、#533「分かりやすく」。その前に #531）。§7 の S1〜S5 とは
+> 区切りが違います。スライス 3 の計画 docs/frontier/BLD-SLICE3.md は draft PR #527 にだけあります（main にはありません）。
+> 下の「まだ何も作っていません」は下書きの時点の記録です。
 
 Status: **DESIGN DRAFT, nothing built.** Requested by r0ze on 2026-12-05 11:33/11:34 JST. The early village "barely
 moves". A building (a Farm and so on) should stand **on a map tile**, with art of its own for each kind. **The player
