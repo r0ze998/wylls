@@ -11,3 +11,5 @@ export { startDiplomacyFx } from './diplomacyfx.mjs';
 export { createEconomyFx } from './economyfx.mjs';
 // (and the science and economy paths' chronicle lines, goalhud.mjs warn — read only after the card waited for this chunk)
 export { pathEvents } from './pathchron.mjs';
+// (village-bld-wire: the bigger village buildings and the village tile's growth — buildings2-hud.mjs; ?bld2=off: none)
+export { startBuildings2 } from './buildings2-hud.mjs';
