@@ -73,7 +73,10 @@ if (globalThis.document && !tileFxOff) pathFxChunk().then(({ installTileFx }) =>
 // only, demo only (local play and the devnet page never start it); Effects off = none, reduced motion = still mist only.
 // It reads the turn's NUMBER (where the fronts are now) and the selected tile (kept clear). ?tileweather=off / ?tiles=off.
 const tileWeatherOff = tileSwitchOff('tileweather');
-if (globalThis.document && !tileWeatherOff) pathFxChunk().then(({ installTileWeather }) => { globalThis.__wyllsTileWeather = installTileWeather(pageFx, { turn: () => fstate.FS.nowBell ?? 0, selected: () => (Number.isInteger(fstate.FS?.selected?.idx) && fstate.FS.selected.kind !== 'province' ? fstate.FS.selected : null) }); }, () => { /* no chunk: no weather */ });
+// (owner Q-VPR634-1 (b): no weather on the tiles the village's buildings stand on — the board record's plots, the same
+//  list map/sprites.mjs draws the buildings from: none on a view that shows every nation's land)
+const tileWeatherPlots = () => { const sv = fstate.FS?.survey; return sv && !sv.showAll ? sv.board?.work?.plots ?? null : null; };
+if (globalThis.document && !tileWeatherOff) pathFxChunk().then(({ installTileWeather }) => { globalThis.__wyllsTileWeather = installTileWeather(pageFx, { turn: () => fstate.FS.nowBell ?? 0, selected: () => (Number.isInteger(fstate.FS?.selected?.idx) && fstate.FS.selected.kind !== 'province' ? fstate.FS.selected : null), plots: tileWeatherPlots }); }, () => { /* no chunk: no weather */ });
 
 // the demo's single-player goal (its card, the castle flags on the map and the result screen: goalhud.mjs) and its
 // travelers (their markers on the map, the list and the talk / trade panel: travelhud.mjs) and its background music

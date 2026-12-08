@@ -20,7 +20,8 @@
 //     leaning under one shear, a streak of sand), no gradient, no path — plus, under the strongest weather, a thin veil
 //     on the tile's own hex, the ring where a raindrop lands, and one soft bank a mist tile (pre-rendered stamps);
 //   - only tiles in view and in sight (not cloud, not unopened / distant, surveyed at L3; Q-TFX-1 (a)). A tile with a
-//     village, a camp or a path building on it, the viewer's larger own village and the SELECTED tile get no weather at
+//     village, a camp or a path building on it, the viewer's larger own village, the tiles the village's BUILDINGS
+//     stand on (the board's plots, owner Q-VPR634-1 (b)) and the SELECTED tile get no weather at
 //     all, and every mark is drawn only while the tile UNDER it is land in sight without any of those (a flake that
 //     would cross a village, the selected tile or land out of sight is simply not drawn there);
 //   - alpha caps: a veil never above VEIL_ALPHA, a bank never above BANK_ALPHA (the land stays readable under them);
@@ -36,7 +37,7 @@
 //
 //   weatherField(q, r, turn)        → 0..1, the field at a tile on a turn (pure)
 //   weatherAt(biome, q, r, turn)    → {kind, i} | null: what the sky does over that tile (i in 0..1) (pure)
-//   paintTileWeather(ctx, st)       → how many tiles it drew on (st as fx.onPaint gives it + st.turn, st.selected, st.density)
+//   paintTileWeather(ctx, st)       → how many tiles it drew on (st as fx.onPaint gives it + st.turn, st.selected, st.plots, st.density)
 //   installTileWeather(fx, opts)    → put the painter on an engine; returns {off(), stats(), enable(on), at(t), force(turn)}
 import { RADIUS, FLATTEN } from '../../map.mjs';
 
@@ -106,6 +107,12 @@ const inView = (st, x, y, pad) => Math.abs(x - st.view.x) < st.size.width / 2 / 
 const biomeOf = (t, st) => { try { return st?.biomeAt ? st.biomeAt(t.q, t.r) : t.lk?.b || 'temperate'; } catch { return 'temperate'; } };
 /** Something stands here that weather must leave alone: a village, a camp, a path building, the viewer's large own village. */
 const built = t => (t.site !== undefined && !!t.state) || !!t.camp || !!t.hero || (t.path?.length ?? 0) > 0;
+/**
+ * The tiles the village's buildings stand on (owner Q-VPR634-1 (b), 2026-12-09: no weather on them, as on the village's
+ * own tile). The tile model does not carry them: the page hands the board record's plots (`st.plots`, [{p, q, tile}] —
+ * map/sprites.mjs draws a building or its scaffold on each), read here as one string of "p,q,tile" keys.
+ */
+const plotSig = list => (Array.isArray(list) && list.length ? list.map(x => `${x?.p},${x?.q},${x?.tile}`).join(';') : '');
 const keyOf = (q, r) => (q + 32768) * 65536 + (r + 32768);
 /** The key of the tile under a world point (the inverse of map.mjs `project`, rounded as cube coordinates are). */
 const SQRT3 = Math.sqrt(3);
@@ -169,18 +176,18 @@ const MARKS = Object.freeze({ rain: 10, snow: 10, ash: 8, sand: 5, mist: 0 }), M
 // spectator's page: on about half of the frames of a pan, ~1,000 tiles each), so the weather of a PLACE is kept apart,
 // by its coordinates, for as long as the turn's step stands: a new model is walked again, but nothing is hashed again.
 const TURN_STEP = 16, MEMO_SECS = 4, NEIGHBOURS = Object.freeze([[1, 0], [-1, 0], [0, 1], [0, -1], [1, -1], [-1, 1]]);
-let memo = { tiles: null, tq: NaN, sel: '', biomeAt: null, at: NaN, list: [], open: new Set(), shut: new Set(), selected: false };
+let memo = { tiles: null, tq: NaN, sel: '', pk: '', plots: null, biomeAt: null, at: NaN, list: [], open: new Set(), shut: new Set(), selected: false };
 let places = { tq: NaN, at: new Map() };
 function under(st, tq, sel) {
-  const tiles = st.tiles ?? [], T = st.t ?? 0, sk = sel ? `${sel.p},${sel.q},${sel.idx}` : '';
-  if (memo.tiles === tiles && memo.tq === tq && memo.sel === sk && memo.biomeAt === (st.biomeAt ?? null) && T >= memo.at && T - memo.at < MEMO_SECS) return memo;
+  const tiles = st.tiles ?? [], T = st.t ?? 0, sk = sel ? `${sel.p},${sel.q},${sel.idx}` : '', pk = plotSig(st.plots);
+  if (memo.tiles === tiles && memo.tq === tq && memo.sel === sk && memo.pk === pk && memo.biomeAt === (st.biomeAt ?? null) && T >= memo.at && T - memo.at < MEMO_SECS) return memo;
   if (places.tq !== tq || places.at.size > 20000) places = { tq, at: new Map() };
-  const list = [], open = new Set(), shut = new Set(), at = places.at;
+  const list = [], open = new Set(), shut = new Set(), at = places.at, plots = pk ? new Set(pk.split(';')) : null;
   let selected = false;
   for (const t of tiles) {
     if (!visible(t)) continue;
     const key = keyOf(t.q, t.r), mine = !!sel && t.idx === sel.idx && t.p === sel.p && t.pq === sel.q;
-    if (mine || built(t)) { shut.add(key); if (mine) selected = true; continue; }
+    if (mine || built(t) || (plots !== null && plots.has(`${t.p},${t.pq},${t.idx}`))) { shut.add(key); if (mine) selected = true; continue; }
     open.add(key);
     const b = biomeOf(t, st);
     let w = at.get(key);
@@ -188,7 +195,7 @@ function under(st, tq, sel) {
     // (the fourth: are the tile's surroundings all open land — asked for only when the tile draws marks, see `clear`)
     if (w.kind) list.push(t, w.kind, w.i, undefined);
   }
-  memo = { tiles, tq, sel: sk, biomeAt: st.biomeAt ?? null, at: T, list, open, shut, selected };
+  memo = { tiles, tq, sel: sk, pk, plots, biomeAt: st.biomeAt ?? null, at: T, list, open, shut, selected };
   stat.finds++;
   return memo;
 }
@@ -204,7 +211,7 @@ function clear(m, j) {
 
 /**
  * The weather of this frame, over the props and under the hosts. `st`: fx.onPaint's state + `turn` (number, default 0),
- * `selected` ({p, q, idx} | null: the selected tile), `density` (the budget's share, default 1), `biomeAt` (optional).
+ * `selected` ({p, q, idx} | null: the selected tile), `plots` ([{p, q, tile}] | null: the tiles of the village's buildings), `density` (the budget's share, default 1), `biomeAt` (optional).
  * Returns how many tiles it drew on.
  */
 export function paintTileWeather(ctx, st) {
@@ -402,11 +409,11 @@ export const tileWeatherStats = () => ({ ...stat, kinds: { ...stat.kinds } });
 
 /**
  * Put the weather on an engine (fx/engine.mjs `fx`): its 'over' painter. `turn()` → the turn's number now (the field
- * follows it, eased over a few seconds so a front never jumps); `selected()` → the selected tile {p, q, idx} or null;
+ * follows it, eased over a few seconds so a front never jumps); `selected()` → the selected tile {p, q, idx} or null; `plots()` → the board's building plots [{p, q, tile}] or null;
  * `now()` the budget's clock. Returns {off(), stats(), enable(on) (the probe's paired A/B), at(t, turn?) (a model tile's weather
  * now or on a turn), force(turn | null) (the probe: hold the field at a turn)}.
  */
-export function installTileWeather(fx, { turn = () => 0, selected = () => null, now = () => globalThis.performance?.now?.() ?? Date.now(), budget = BUDGET_MS } = {}) {
+export function installTileWeather(fx, { turn = () => 0, selected = () => null, plots = () => null, now = () => globalThis.performance?.now?.() ?? Date.now(), budget = BUDGET_MS } = {}) {
   if (!fx || typeof fx.onPaint !== 'function') return { off() {}, stats: tileWeatherStats, enable() {}, at: () => null, force() {} };
   Object.assign(stat, { density: 1, ms: 0, tiles: 0, marks: 0, faces: 0, banks: 0, finds: 0, kept: 0, selected: false, frames: 0, slow: 0, mode: null, kinds: {}, pausedAt: 0, turn: 0 });
   const hidden = () => { try { return !!globalThis.document?.hidden; } catch { return false; } };
@@ -434,9 +441,11 @@ export function installTileWeather(fx, { turn = () => 0, selected = () => null, 
     const t0 = now();
     let sel = null;
     try { sel = selected(); } catch { sel = null; }
+    let plotList = null;
+    try { plotList = plots(); } catch { plotList = null; }
     stat.turn = turnNow(st.t ?? 0);
     let n = 0;
-    if (stat.density > 0) n = paintTileWeather(ctx, { ...st, turn: stat.turn, selected: sel, density: stat.density });
+    if (stat.density > 0) n = paintTileWeather(ctx, { ...st, turn: stat.turn, selected: sel, plots: plotList, density: stat.density });
     else { stat.kinds = {}; stat.marks = 0; stat.banks = 0; stat.faces = 0; }
     const spent = now() - t0;
     stat.mode = st.mode; stat.frames++; stat.tiles = n;
@@ -455,7 +464,7 @@ export function installTileWeather(fx, { turn = () => 0, selected = () => null, 
     off() { offPaint(); if (timer) globalThis.clearTimeout?.(timer); timer = null; },
     stats: tileWeatherStats,
     enable(b) { enabled = !!b; },
-    at: (t, on = stat.turn) => (t && visible(t) && !built(t) ? weatherAt(biomeOf(t, null), t.q, t.r, on) : null),
+    at: (t, on = stat.turn) => (t && visible(t) && !built(t) && !memo.plots?.has(`${t.p},${t.pq},${t.idx}`) ? weatherAt(biomeOf(t, null), t.q, t.r, on) : null),
     force(v) { held = v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Number(v); },
   };
 }

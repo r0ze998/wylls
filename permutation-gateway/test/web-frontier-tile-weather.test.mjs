@@ -233,6 +233,60 @@ test('the turn: the field follows the page\'s turn number, eased (no jump at a t
   h2.off(); h.off();
 });
 
+// fix-0732-small (owner Q-VPR634-1 (b), 2026-12-09): the tiles the village's buildings stand on are kept clear as the village is
+test('Q-VPR634-1 (b): a tile that holds a village BUILDING (a plot of the board record) gets no weather, and nothing falls across it', () => {
+  const hexDist = (x, y, t) => Math.hypot(x - t.x, (y - t.y) / FL);
+  for (const biome of ['temperate', 'snow', 'ash', 'sand', 'mist']) {
+    const tiles = block(biome, 4), mid = tiles.find(t => t.q === 0 && t.r === 0);
+    const run = (plots) => {
+      let on = 0, marks = 0, banks = 0, drawn = 0;
+      for (let t = 0; t < 12; t += 0.37) {
+        const ctx = fakeCtx();
+        drawn = Math.max(drawn, paintTileWeather(ctx, view({ tiles, t, turn: WET, plots })));
+        for (const [x, y] of ctx.log.points) { marks++; if (hexDist(x, y, mid) <= R * 0.8) on++; }
+        for (const b of ctx.log.paints.filter(q => q.op === 'bank')) if (hexDist(b.x, b.y, mid) <= R) banks++;
+      }
+      return { on, marks, banks, drawn };
+    };
+    // the control: without the plot the same tile is under weather (so the next lines are not vacuous)
+    const open = run(null);
+    assert.ok(open.drawn > 1 && open.drawn <= tiles.length, `${biome}: ${open.drawn} tiles under weather without a plot`);
+    // (mist has no marks, and its banks are stamps a test without a canvas does not get: the tile count below is its control)
+    if (biome !== 'mist') assert.ok(open.on > 0, `${biome}: marks on the tile while nothing is built on it (${open.on})`);
+    // a Library's plot on it: kept clear, as a village
+    const kept = run([{ p: mid.p, q: mid.pq, tile: mid.idx, item: 6, copies: [1] }]);
+    assert.equal(kept.on, 0, `${biome}: ${kept.on} marks on the building's tile`);
+    assert.equal(kept.banks, 0, `${biome}: a bank on the building's tile`);
+    assert.equal(kept.drawn, open.drawn - 1, `${biome}: never the building's tile`);
+    if (biome !== 'mist') assert.ok(kept.marks > 100, `${biome}: ${kept.marks} points checked`);
+    // a staked plot (its first copy still under way: a scaffold stands there) counts as well; a plot of another province does not
+    assert.equal(run([{ p: mid.p, q: mid.pq, tile: mid.idx, item: 2, copies: [999999] }]).drawn, open.drawn - 1);
+    assert.equal(run([{ p: mid.p + 7, q: mid.pq, tile: mid.idx, item: 6, copies: [1] }]).drawn, open.drawn);
+    assert.equal(run([]).drawn, open.drawn);
+  }
+  // a building finished while the same tiles are on screen (the record's list grows in place): clear from the next frame
+  const tiles = block('snow', 2), mid = tiles.find(t => t.q === 0 && t.r === 0), plots = [];
+  assert.equal(paintTileWeather(fakeCtx(), view({ tiles, plots })), tiles.length);
+  plots.push({ p: mid.p, q: mid.pq, tile: mid.idx });
+  assert.equal(paintTileWeather(fakeCtx(), view({ tiles, plots })), tiles.length - 1);
+  // the engine's painter asks the page for the plots each frame; a source that throws is no plots, never an error
+  const painters = {}; let list = [{ p: mid.p, q: mid.pq, tile: mid.idx }];
+  const h = installTileWeather({ onPaint(l, fn) { painters[l] = fn; return () => {}; } }, { now: () => 0, plots: () => list });
+  assert.equal(painters.over(fakeCtx(), view({ tiles })), tiles.length - 1);
+  assert.equal(h.at(mid), null, 'the probe: no weather at a building\'s tile');
+  assert.notEqual(h.at(tiles.find(t => t.q === 1 && t.r === 0)), null);
+  list = null;
+  assert.equal(painters.over(fakeCtx(), view({ tiles, t: 9 })), tiles.length);
+  const p2 = {}; const h2 = installTileWeather({ onPaint(l, fn) { p2[l] = fn; return () => {}; } }, { now: () => 0, plots: () => { throw new Error('no'); } });
+  assert.doesNotThrow(() => p2.over(fakeCtx(), view({ tiles, t: 10 })));
+  h2.off(); h.off();
+  // the demo hands the board record's plots (the list map/sprites.mjs draws the buildings from), none on a show-all view
+  const app = src('../demo/src/page-app.mjs');
+  assert.match(app, /^const tileWeatherPlots = \(\) => \{ const sv = fstate\.FS\?\.survey; return sv && !sv\.showAll \? sv\.board\?\.work\?\.plots \?\? null : null; \};$/m);
+  assert.match(app, /installTileWeather\(pageFx, \{ turn: [^\n]*, plots: tileWeatherPlots \}\);/);
+  assert.match(src('../../permutation-server/web/frontier/map/sprites.mjs'), /const work0 = survey && !survey\.showAll \? survey\.board\?\.work \?\? null : null;/, 'the painter reads the same record');
+});
+
 test('budget: marks are capped a frame; over BUDGET_MS the weather halves, then none for a long pause, and does not blink back', () => {
   assert.equal(BUDGET_MS, 0.5);
   // the cap: a whole world of snow in view carries at most MAX_MARKS marks (+ rounding by tile)…
