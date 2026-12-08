@@ -15,7 +15,7 @@
 //   wood       every forest: some of its trees are another species — the same one or two over a region of about
 //              four tiles, so one wood is birch-bright, the next maple-red (the code-drawn firs and crowns stay the rest).
 //   water      lilies on inland water, sea stacks beside land.
-//   biome      tile-art's look of the land ('temperate' | 'sand' | 'snow' | 'ash' | 'mist', its biomeAt(q, r)) picks
+//   biome      tile-art's look of the land ('temperate' | 'sand' | 'snow' | 'ash' | 'mist' | 'swamp', its biomeAt(q, r)) picks
 //              the set: cactus and palms on sand, snowed firs and ice on snow, vents and black glass on ash, lit
 //              mushrooms and violet crystal in the mist. Without it every tile is 'temperate'.
 // A village, a site, a road, a river, a relic, a path's art, a camp never carry props (the painter leaves those out);
@@ -23,7 +23,7 @@
 
 /**
  * The tile workers' shared per-tile hash (tile-art's contract, inbox 2026-12-08-1850; each worker keeps its own copy):
- * 32 bits of the hex and a salt. tile-props owns salts 100..199 (tile-art 1..5, tile-edges 200..219).
+ * 32 bits of the hex and a salt. tile-props owns salts 100..199 (tile-art 1..7, tile-edges 200..219).
  */
 export function tileHash(q, r, salt) {
   let h = Math.imul(q | 0, 0x9E3779B1) ^ Math.imul(r | 0, 0x85EBCA77) ^ Math.imul(salt | 0, 0xC2B2AE3D);
@@ -122,8 +122,10 @@ export const TILE_PROP_BIOME = Object.freeze({
   snow: { landmarks: { snowpines: 5, crystal_blue: 4, stones: 2, ruin_tower: 2, monolith: 2, boulders: 1, camp: 1, icespires: 5, hotspring: 3, totem: 1 }, trees: { snowpines: 4, tree_pine: 1, tree_dead: 1 }, meadows: {}, meadow: 0, wood: ['tree_pine', 'tree_dead', null] },
   ash: { landmarks: { vent: 5, obsidian: 5, crag: 2, ruin_tower: 2, beastden: 2, crystal_amber: 2, lavaarch: 5, dragonbones: 3, hotspring: 1 }, trees: { tree_dead: 3, obsidian: 1 }, meadows: {}, meadow: 0, wood: ['tree_dead'] },
   mist: { landmarks: { glowshrooms: 5, crystal_violet: 4, monolith: 3, stones: 3, ruin_arch: 2, fountain: 2, shroomring: 4, geode: 3, bamboo: 3, statue: 2 }, trees: { tree_blossom: 2, tree_poplar: 1, tree_dead: 1, glowshrooms: 1 }, meadows: { meadow_violet: 1 }, meadow: 0.1, wood: ['tree_poplar', 'tree_blossom', null] },
+  // (tiles-all: tile-art's sixth biome, the swamp — bog trees, toadstools and old stones; verify-pr608/609: it had no set)
+  swamp: { landmarks: { mushrooms: 4, shroomring: 3, tree_dead: 3, ruin_tower: 2, stones: 2, beastden: 2, glowshrooms: 2, bamboo: 2, totem: 1 }, trees: { tree_dead: 3, tree_poplar: 1, mushrooms: 1 }, meadows: {}, meadow: 0, wood: ['tree_dead', 'tree_poplar', null] },
 });
-export const TILE_BIOMES = Object.freeze(['temperate', 'sand', 'snow', 'ash', 'mist']);
+export const TILE_BIOMES = Object.freeze(['temperate', 'sand', 'snow', 'ash', 'mist', 'swamp']);
 /** The species a temperate wood's region may turn to (null: the wood stays firs and crowns), and how much of it turns. */
 export const WOOD_ACCENTS = Object.freeze(['tree_birch', 'tree_maple', 'tree_ginkgo', 'tree_poplar', 'tree_pine', 'tree_birch', 'tree_maple', null]);
 export const WOOD_SHARE = Object.freeze({ first: 0.3, second: 0.12, rare: 0.03, region: 4 });

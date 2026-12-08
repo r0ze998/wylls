@@ -134,3 +134,23 @@ test('the starters run with every switch on and with ?tiles=off (no throw), and 
     if (had) Object.defineProperty(globalThis, 'location', had); else delete globalThis.location;
   }
 });
+
+test('tile-props has a set for every tile-art biome (swamp included: D-verify-pr609-3), made of sprites in the roster', async () => {
+  const { BIOMES, biomeAt } = await import('../../permutation-server/web/frontier/map/tilelook.mjs');
+  const { TILE_BIOMES, TILE_PROP_BIOME, TILE_PROPS, tilePropsFor } = await import('../../permutation-server/web/frontier/map/tileprops-scatter.mjs');
+  for (const b of BIOMES) {
+    assert.ok(TILE_BIOMES.includes(b), `${b} in TILE_BIOMES`);
+    const set = TILE_PROP_BIOME[b];
+    assert.ok(set, `${b} has a set`);
+    for (const id of [...Object.keys(set.landmarks), ...Object.keys(set.trees), ...Object.keys(set.meadows), ...set.wood.filter(Boolean)]) assert.ok(TILE_PROPS[id], `${b}: ${id} is a sprite of the roster`);
+  }
+  // swamp land gets swamp props, never a cactus or a snowy fir
+  const swampOnly = new Set([...Object.keys(TILE_PROP_BIOME.swamp.landmarks), ...Object.keys(TILE_PROP_BIOME.swamp.trees), ...Object.keys(TILE_PROP_BIOME.swamp.meadows)]);
+  let seen = 0;
+  for (let q = -60; q <= 60 && seen < 40; q++) for (let r = -60; r <= 60 && seen < 40; r++) {
+    if (biomeAt(q, r) !== 'swamp') continue;
+    const tp = tilePropsFor(q, r, 'plains', () => 'plains', 'swamp');
+    for (const it of [...(tp?.flat ?? []), ...(tp?.tall ?? [])]) { assert.ok(!['cactus', 'palms', 'snowpines', 'icespires'].includes(it.id), `${it.id} on swamp`); if (swampOnly.has(it.id)) seen++; }
+  }
+  assert.ok(seen > 0, 'some swamp props stand on swamp land');
+});

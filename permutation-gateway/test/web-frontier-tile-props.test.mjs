@@ -41,7 +41,7 @@ test('every prop has its sprite at @0.5x, @1x and @2x; nothing else is in the fo
   // the owner's bar (18:30): what stands is big — its picture at least 55 of the cell's 88 px wide or 50 of its 104 high
   for (const id of ids.filter(id => !TILE_PROPS[id].flat)) { const [x0, y0, x1, y1] = TILE_PROPS[id].box; assert.ok(x1 - x0 >= 55 || y1 - y0 >= 50, `${id} is big (${x1 - x0} × ${y1 - y0})`); }
   for (const [biome, B] of Object.entries(TILE_PROP_BIOME)) { assert.ok(TILE_BIOMES.includes(biome)); for (const id of [...Object.keys(B.landmarks), ...Object.keys(B.trees), ...Object.keys(B.meadows), ...B.wood.filter(Boolean)]) assert.ok(TILE_PROPS[id], `${biome}: ${id}`); }
-  assert.deepEqual(TILE_BIOMES, ['temperate', 'sand', 'snow', 'ash', 'mist'], 'tile-art\'s biomes');
+  assert.deepEqual(TILE_BIOMES, ['temperate', 'sand', 'snow', 'ash', 'mist', 'swamp'], 'tile-art\'s biomes (tiles-all: swamp added)');
   // every id a terrain or a wood may ask for is in the roster
   for (const [name, mix] of Object.entries(TILE_PROP_MIX)) for (const table of [mix.landmarks, mix.trees, mix.meadows]) for (const id of Object.keys(table)) assert.ok(TILE_PROPS[id], `${name}: ${id}`);
   for (const id of [...WOOD_ACCENTS.filter(Boolean), ...Object.keys(WOOD_SCALE)]) assert.ok(TILE_PROPS[id], id);

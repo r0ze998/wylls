@@ -5,7 +5,7 @@
 //   setTileProps(pick, {selected, props}) pick(q, r, terrain, nb) → {flat, tall, wood, clear} | null (map/tileprops-scatter.mjs);
 //                                 selected() → the page's selected tile {p, q, idx} or null (what stands there is hidden);
 //                                 props: the roster (TILE_PROPS: each sprite's opaque `box` in its cell)
-//   setTilePropsBiome(fn)         fn(q, r) → tile-art's look of the land there ('temperate' | 'sand' | 'snow' | 'ash' | 'mist'): the
+//   setTilePropsBiome(fn)         fn(q, r) → tile-art's look of the land there ('temperate' | 'sand' | 'snow' | 'ash' | 'mist' | 'swamp'): the
 //                                 props follow it (cactus on sand, snowed firs on snow …); none given: 'temperate' everywhere
 //   setTilePropsBlocked(keys)     "p,q,tile" strings whose standing props are not drawn (a pin of the page stands there)
 //   tilePropsNow()                → {version, pick, blocked, selected, props, biomeAt} (version grows when the picker changes: model and ground re-read)
