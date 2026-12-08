@@ -1,6 +1,6 @@
 // tiles-all (2026-12-08): the tile drafts combined — #608 tile-art, #609 tile-props, #607 tile-edges, #610 tile-paths.
 // Pins what the integration itself decides (each part keeps its own test file):
-//   1. ONE switch list (map/tileswitch.mjs): ?tileart / ?tileprops (?props) / ?edges / ?pathvariety / ?tilefx, ?tiles=off = all;
+//   1. ONE switch list (map/tileswitch.mjs): ?tileart / ?tileprops (?props) / ?edges / ?pathvariety / ?tilefx / ?tileweather, ?tiles=off = all;
 //   2. the props follow tile-art's biome, and stay off a biome's grassland (tile-art bakes its large pieces there);
 //   3. tile-edges' bleed reads tile-art's ground choice: edgeOpts.imageAt calls groundImage(t).
 import test from 'node:test';
@@ -12,7 +12,7 @@ const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
 const SPRITES = '../../permutation-server/web/frontier/map/sprites.mjs';
 
 test('one switch list: each name, its alias, `0` as off, and ?tiles=off for all', () => {
-  assert.deepEqual([...TILE_SWITCHES], ['tileart', 'tileprops', 'edges', 'pathvariety', 'tilefx']);
+  assert.deepEqual([...TILE_SWITCHES], ['tileart', 'tileprops', 'edges', 'pathvariety', 'tilefx', 'tileweather']);
   for (const n of TILE_SWITCHES) {
     assert.equal(tileSwitchOff(n, ''), false, `${n} on by default`);
     assert.equal(tileSwitchOff(n, `?${n}=off`), true, `?${n}=off`);
