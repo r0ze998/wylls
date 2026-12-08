@@ -3,17 +3,21 @@
 // this first; the heavy jobs read its outputs in their `if:`. Pushes to main and manual runs ALWAYS run everything (every
 // output true), and so does any doubt: no diff, an unknown path, a shared input.
 //
-// Each changed path falls in one class:
-//   all    .github/, scripts/ (CI helpers, the mute belt, build scripts), permutation-rules/ and frontier-abi/ (every
-//          Rust crate and the web kernels depend on them), any Cargo.toml/Cargo.lock/rust-toolchain.toml at the repo
-//          root, any package.json / package-lock.json
-//   docs   a *.md file, or anything under docs/ or research/, or LICENSE / *.xlsx at the root — only when NO code file
-//          (any tracked file that is not itself in this class) names it by path or file name. Tests and Rust include_str!
-//          read many docs; a named doc counts as unknown.
-//   sim    frontier-sim/
-//   web    permutation-gateway/, permutation-server/web/, demo/
-//   node   frontier-node/
-//   unknown anything else (workstreams/, permutation-frontier/, frontier-wasm/, …) → treated like `all`
+// Each changed path stands for one or more classes (scripts/ci/changed-paths-lib.mjs):
+//   all       .github/, scripts/ (CI helpers, the mute belt, build scripts), permutation-rules/ and frontier-abi/ (every
+//             Rust crate and the web kernels depend on them), any Cargo.toml/Cargo.lock/rust-toolchain.toml at the repo
+//             root, any package.json / package-lock.json
+//   nodetests scripts/ci/node-key-reviewed.txt, scripts/ci/node-key-tests.txt (which Node test files node-keyfree.sh
+//             may run: the Node jobs; not the simulator, not the demo bundle)
+//   docs      scripts/ci/doc-links-baseline.txt (the doc check only), and a doc-like path — *.md, anything under docs/ or
+//             research/, LICENSE / *.xlsx at the root — that NO code file (any tracked file that is not doc-like) names
+//             by path or file name
+//   doc→X     a doc-like path some code files name: it counts as a change of each of those files (tests and Rust
+//             include_str! read docs), so it takes their classes
+//   sim       frontier-sim/
+//   web       permutation-gateway/, permutation-server/web/, demo/
+//   node      frontier-node/
+//   unknown   anything else (workstreams/, permutation-frontier/, frontier-wasm/, …) → treated like `all`
 //
 // Outputs (true/false):
 //   code   anything but docs changed: every job except the doc checks (browser-smoke, always run)
@@ -35,22 +39,26 @@ import { OUTPUTS, ALL, decide } from './changed-paths-lib.mjs';
 
 export * from './changed-paths-lib.mjs';
 
-/** A `named` function over the tracked tree at `cwd`: does any non-doc tracked file contain the path or its file name? */
+/**
+ * A `named` function over the tracked tree at `cwd`: the non-doc tracked files that contain the path or its file name
+ * (git grep -F), or true when git fails (doubt → unknown).
+ */
 export function gitNamed(cwd) {
   const cache = new Map();
   return path => {
     if (cache.has(path)) return cache.get(path);
-    let hit = false;
+    let hit = new Set();
     for (const needle of new Set([path, basename(path)])) {
       try {
-        const out = execFileSync('git', ['grep', '-l', '-F', '-e', needle, '--', '.', ':(exclude)*.md', ':(exclude)docs/**', ':(exclude)research/**'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-        if (out.trim()) { hit = true; break; }
+        const out = execFileSync('git', ['grep', '-l', '-F', '-e', needle, '--', '.', ':(exclude)*.md', ':(exclude)docs/**', ':(exclude)research/**'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 26 });
+        for (const f of out.split('\n').filter(Boolean)) hit.add(f);
       } catch (e) {
-        if (e.status !== 1) { hit = true; break; } // 1 = no match; anything else = doubt → named
+        if (e.status !== 1) { hit = true; break; } // 1 = no match; anything else = doubt
       }
     }
-    cache.set(path, hit);
-    return hit;
+    const v = hit === true ? true : [...hit];
+    cache.set(path, v);
+    return v;
   };
 }
 

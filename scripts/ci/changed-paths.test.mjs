@@ -2,10 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { classify, decide, docLike, ALL, OUTPUTS } from './changed-paths-lib.mjs';
+import { classify, classesOf, decide, docLike, ALL, OUTPUTS } from './changed-paths-lib.mjs';
 
-const nobody = () => false; // no code file names any doc
-const everybody = () => true;
+const nobody = () => []; // no code file names any doc
+const everybody = () => true; // git could not tell
 const pick = d => Object.fromEntries(OUTPUTS.map(k => [k, d[k]]));
 
 test('shared inputs run everything', () => {
@@ -35,13 +35,31 @@ test('docs no code names: doc checks only', () => {
   assert.deepEqual(pick(decide(['docs/RUNNING.md', 'README.md', 'research/notes/a.md'], nobody)), { code: false, sim: false, demo: false });
 });
 
-test('a doc some code file names runs everything (tests and include_str! read docs)', () => {
-  assert.equal(classify('docs/frontier/DOCTRINES.md', everybody), 'unknown');
+test('a doc some code files name counts as a change of those files (tests and include_str! read docs)', () => {
+  const by = refs => () => refs;
+  assert.deepEqual(classesOf('docs/frontier/DOCTRINES.md', by(['frontier-sim/src/balance.rs'])), ['sim']);
+  assert.deepEqual(pick(decide(['docs/frontier/DOCTRINES.md'], by(['frontier-sim/src/balance.rs']))), { code: true, sim: true, demo: false });
+  assert.deepEqual(pick(decide(['docs/frontier/PLAY-LOCAL.md'], by(['permutation-gateway/test/x.test.mjs', 'frontier-node/crates/a.rs']))), { code: true, sim: false, demo: true });
+  assert.equal(classify('docs/frontier/PLAY-LOCAL.md', by(['permutation-gateway/test/x.test.mjs', 'frontier-node/crates/a.rs'])), 'doc→node+web');
+  // named by a shared input or an unknown place: everything
+  assert.deepEqual(pick(decide(['docs/ci/KEY-FREE-CI.ja.md'], by(['scripts/ci/doc-links.test.mjs']))), ALL);
+  assert.deepEqual(pick(decide(['docs/a.md'], by(['workstreams/04-execution/src/main.rs']))), ALL);
+  // git could not tell: everything
   assert.deepEqual(pick(decide(['docs/frontier/DOCTRINES.md'], everybody)), ALL);
   // the named check gets the path itself
   const seen = [];
-  decide(['frontier-sim/DOCTRINES.md'], p => { seen.push(p); return false; });
-  assert.deepEqual(seen, ['frontier-sim/DOCTRINES.md']);
+  decide(['frontier-sim/DOCTRINES.md'], p => { seen.push(p); return []; });
+  assert.deepEqual(seen.slice(0, 1), ['frontier-sim/DOCTRINES.md']);
+});
+
+test('the Node test lists are code for the Node jobs only; the doc-link baseline is the doc check only', () => {
+  for (const p of ['scripts/ci/node-key-reviewed.txt', 'scripts/ci/node-key-tests.txt']) {
+    assert.equal(classify(p, nobody), 'nodetests', p);
+    assert.deepEqual(pick(decide([p], nobody)), { code: true, sim: false, demo: false }, p);
+  }
+  assert.deepEqual(pick(decide(['scripts/ci/doc-links-baseline.txt'], nobody)), { code: false, sim: false, demo: false });
+  // every other file under scripts/ci/ still runs everything
+  for (const p of ['scripts/ci/node-keyfree.sh', 'scripts/ci/scan-node-key-tests.mjs', 'scripts/ci/other.txt']) assert.deepEqual(pick(decide([p], nobody)), ALL, p);
 });
 
 test('web only: no simulator', () => {
