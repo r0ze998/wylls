@@ -5,6 +5,8 @@
 // (one entry, not one per module: every dynamic entry makes esbuild split the modules they share with the page into
 //  chunks of their own — 13 more first-load files and ~3 KiB of import lines with four entries)
 export { startPathTiles } from './pathtiles-hud.mjs';
+// (village-bld-wire: the bigger village buildings and the village tile's growth — buildings2-hud.mjs; ?bld2=off: none)
+export { startBuildings2 } from './buildings2-hud.mjs';
 export { startSciencePathFx } from './pathfx-science.mjs';
 export { startExploreFx, markerStandardSvg } from './pathexplore.mjs';
 export { startDiplomacyFx } from './diplomacyfx.mjs';

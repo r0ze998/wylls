@@ -5,7 +5,8 @@
 ## 1. 現状（`.github/workflows/ci.yml`、main と全担当の branch で同じ内容）
 
 - **起動条件**（2026-11-18、利用者の決定 Q-D6 で変更）：`pull_request` と、`main` への `push` だけ。手動（`workflow_dispatch`）はそのまま。
-  - branch に push しただけでは動きません。pull request があれば、push ごとに 1 回だけ全 job が動きます（以前は push と pull_request で 2 回）。
+  - branch に push しただけでは動きません。pull request があれば、push ごとに 1 回だけ動きます（以前は push と pull_request で 2 回）。
+  - （2026-12-08 ci-throughput から）pull request では、変わったファイルに必要な job だけが動きます。最初の job `changes`（`scripts/ci/changed-paths.mjs`）が変更パスを分類します：コードがどこからも名前を出していない文書だけなら文書の検査（`browser-smoke`）だけ、`frontier-sim/` なら simulator、`permutation-gateway/`・`permutation-server/web/`・`demo/` ならウォレットなし体験版の job。`.github/`・`scripts/`・`permutation-rules/`・`frontier-abi/`・Cargo/package のファイル・分類にないパス・判断できないときは全 job。`main` への push と手動の実行は、いつも全 job です。simulator とウォレットなし体験版の job は、それぞれ 3 つの shard（matrix）に分けて並べて動かします（同じ検査を分けただけです）。
   - 同じ pull request に新しい push が来ると、古い実行は取り消されます（`concurrency`）。`main` への push と手動の実行は取り消されません。
   - それ以前は `on: push`（branch の指定なし）と `pull_request` で、**どの branch に push しても**全 job が動いていました。
   - `doctrine-balance.yml` は手動（`workflow_dispatch`）だけで、鍵も使いません。
@@ -87,6 +88,7 @@
   - 2026-11-19 追加（Q16-1、封印行軍）：`playable_march`（playable lane の通常の封印行軍 Depart → Reveal → Gather → Resolve → Settle の記録済み fixture だけを読む試験）。記録を作る試験は `#[ignore]` で、CI では動きません。
   - 2026-11-19 追加（Q16-1、遠征ラッパーと自由都市の征服）：`playable_expedition`（記録済み fixture と、固定した playable lane の `.so`（`fixtures/verify/devnet-playable-da3dc1aa.so.gz`）を読み、LiteSVM で取引を再実行する試験）。署名の検証はしますが、鍵の生成・導出・署名はありません。記録を作る試験は `#[ignore]` で、CI では動きません。
   - `keeper` の lib の試験は、`Payers::new(&[9; 32])` で導出するので、外しました（2026-11-06。いまは、鍵に届かない試験だけを名前で選んで動かします。上の「2026-12-02 の姿」）。
+  - 2026-12-08 追加（fix-ci-keeper-filter、test-gaps-60 の指摘）：`keeper` の lib の試験に `cargo test -p keeper --lib -- ci_keyfree::`（feature なしと `--features playable-lane` の両方）。#571（keeper-skip-fix）と #600（keeper-stall2）が足した 9 本は、上の名前のどれにも合わず、drand の試験鍵（`FakeDrand`）や種から導出する `payers()` を使っていたので、PR CI では 1 本も動いていませんでした。いまは `beacon::tests::ci_keyfree`・`engine::tests::ci_keyfree`・`play::w6t_tests::ci_keyfree` にあり、`testkit::PublicDrand`（公開の quicknet 情報だけ。round は返さない）、`testkit::FakeSigner` の支払い鍵、検証しない 0 バイトの round（`Rounds::insert_unverified`、`#[cfg(test)]` だけ）で動きます。`--test ci_keyfree_guard` が 9 本の名前を固定し、鍵の道筋と、ほかの `ci_keyfree` を含むモジュールを拒みます。また、名前で選ぶ keeper の lib の実行（`tg6_ …`・`ci_keyfree::`・`widelane:: …`）はどれも出力をログに残し、`scripts/ci/cargo-test-count.py` が「動いた数が最低数（15・9・35）より少ない」「失敗がある」「フィルターの外の試験が動いた」のどれかで段を落とします（名前に合う試験が 0 本でも `test result: ok` になるため）。
   - 2026-11-30 追加（test-gaps-19、#368 keeper-herald-share）：`findex --test shared_archive` と `keeper --features playable-lane --test shared_feed`。どちらも取引を試験の中で署名していたので、PR CI では 1 件も動いていませんでした。いまは署名済みの取引のバイト（`tests/fixtures/shared-archive-wires.json`・`shared-feed-wires.json`）を読むだけで、鍵の生成・導出・署名はありません（署名の検証はします）。fixture を作る `regen_signed_wires` は `#[ignore]` で、CI では動きません。
 
 ### PR に main をマージしたあとの re-pin（2026-12-02 追加、#393。コードが正：`scripts/ci/repin-node-key-reviewed.mjs`）
@@ -143,7 +145,7 @@
 | 2 | REFUSED か NEEDS REVIEW が 1 件以上（`--check` の結果より優先）。2 つのファイルは書き換え済み | commit せず、挙がった試験を読み直す |
 | 3 / 5 / その他 | REFUSED・NEEDS REVIEW は無いが、最後の `--check` が失敗（3 = `node-key-tests.txt` が古い、5 = `node-key-reviewed.txt` に問題）。scanner の stderr も出る | stderr の行を直して、もう一度 |
 | 64 | マージの途中でも、マージの commit でもなく、`--main`・`--pr` も無い。または知らない引数（`--dry-run`・打ち間違い）か、値の無い・2 回渡した `--main`・`--pr`・`--base`。何も書かない | 引数を直す |
-| 1 | どちらかの側の木を検査できなかった（scanner が 0・3・5 以外で終わった）、`--closure-report` が失敗した、または git・tar・scanner の失敗（ref が無い、起動できない、出力が buffer をあふれた、など。`git show` で失敗したときも、そのファイルを空とは読みません）。2 つのファイルは走らせる前のまま（書き換えていたら元に戻す） | stderr を読む |
+| 1 | どちらかの側の木を検査できなかった（scanner が 0・3・5 以外で終わった）、`--closure-report` が失敗した、または git・tar・scanner の失敗（ref が無い、起動できない、出力が buffer をあふれた、など。`git show` で失敗したときも、そのファイルを空とは読みません）。scanner の報告を最後まで読めなかったときも exit 1 です（2026-12-07、fix-repin-trunc）：`--check` の exit 5 の報告は、最後の行 `total: <行数> (<stale の数> stale review)` で終わります。道具が読んだ行数がそれと違う、またはその行が無いときは、一覧を信用せず何も書きません（以前は macOS の pipe で報告が 64 KiB で切れ、396 行のうち 346 行しか読まずに「needs review 0」と出ました）。2 つのファイルは走らせる前のまま（書き換えていたら元に戻す） | stderr を読む |
 
 **初めてのレビューは書きません**
 
