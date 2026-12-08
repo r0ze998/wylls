@@ -16,6 +16,9 @@ import assert from 'node:assert/strict';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 import * as G from '../screens/demogoal.mjs';
 import * as H from '../demo/src/goalhud.mjs';
+// (lazy-pathfx: the goal card waits for the path effects' chunk before its first record; loaded here first, so a
+//  hand-called poll finds it in the module cache — in the page it is fetched beside the card's start)
+import '../demo/src/pathfx-lazy.mjs';
 
 const { TEXT } = H;
 beforeEach(() => setLang('en'));

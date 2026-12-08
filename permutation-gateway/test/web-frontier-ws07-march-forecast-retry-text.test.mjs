@@ -73,7 +73,8 @@ test('F8 the map tap: its own place, its own draft, its own world', () => {
 });
 
 test('F9 a read order: as before; nothing of sending', () => {
-  assert.ok(uf.includes("c.forecast = { key, ...fc, ...(model ? { model: true } : {}), ...(made !== null ? { rev: made } : {}) };"));
+  // (fix-lp70, Q-LP70-2 (a): and `estimate` for the demo's flag castle out of sight, forecast from its garrison alone)
+  assert.ok(uf.includes("c.forecast = { key, ...fc, ...(model ? { model: true } : {}), ...(estNow ? { estimate: true } : {}), ...(made !== null ? { rev: made } : {}) };"));
   assert.ok(uf.includes('if (fc.ok && (c.compare?.key !== ck || c.compare?.rev !== made)) {'));
   assert.doesNotMatch(code(uf), /march-send|sendTheMarch|pendingDriver|faucet|claim/);
 });

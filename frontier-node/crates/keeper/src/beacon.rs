@@ -25,7 +25,11 @@
 //!   therefore also reads, once, the bells behind the [`SCAN_BELLS`] it
 //!   posts, as far back as [`keep_bells`] keeps them. Read only: a bell
 //!   back there with no anchor is archived or was never posted, and is
-//!   not posted now.
+//!   not posted by the scan.
+//! - **Backfill** (keeper-skip-fix): an ended bell behind the window whose
+//!   anchor a province needs ([`BeaconDuty::wanted`], from the play duty)
+//!   and that is neither posted nor archived is posted late, with the
+//!   holes of the next [`BACKFILL_AHEAD`] bells of its region.
 //!
 //! Every rule time comes from the chain's Clock (the `now` of the tick).
 //! No anchor is planned for a bell at or after the season's `end_bell`
@@ -38,7 +42,8 @@ use rand::seq::SliceRandom;
 use solana_address::Address;
 
 use fclient::abi::{tag, Class};
-use fclient::decode::{BeaconLog, BellAnchor, SeedCache};
+use fclient::addr::archive_part;
+use fclient::decode::{AnchorArchive, BeaconLog, BellAnchor, SeedCache};
 use fclient::ix;
 use fclient::ports::{ChainPort, DrandPort, PortResult};
 
@@ -69,6 +74,16 @@ const NONCES: usize = 8;
 /// Cache addresses probed per tick for anchors whose cache this process
 /// has no record of (after a restart: 256 nonces per anchor).
 const PROBE_PER_TICK: usize = 2_048;
+/// keeper-skip-fix: bells from a wanted anchor on that the backfill checks
+/// in its region (two SkipQuiet batches: the province's next holes go out
+/// with the first instead of one round trip each).
+pub const BACKFILL_AHEAD: u32 = 48;
+/// keeper-skip-fix: regions the backfill reads per tick (each one
+/// `getMultipleAccounts` of ≤ 48 anchors and their ≤ 2 archives).
+/// keeper-stall2: every region (was 4: the first hole round took 4
+/// passes, and a backfill write's mask is checked only against regions
+/// read in the same tick).
+pub const BACKFILL_REGIONS_PER_TICK: usize = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CacheInfo {
@@ -100,6 +115,29 @@ pub fn anchor_key(b: u32, r: u8) -> String {
 }
 pub fn multi_key(b: u32, chunk: usize) -> String {
     format!("anchor-multi:{b}:{chunk}")
+}
+/// keeper-stall2: a backfill PostAnchorMulti names its region mask (hex),
+/// so a write planned for other regions cannot hold back the regions a
+/// later read finds missing (World 3, 12-08: `anchor-multi:55:1` was
+/// re-sent 12 times as a no-op while region 8's anchor of bell 55, which
+/// it did not name, stayed missing).
+pub fn backfill_key(b: u32, chunk: usize, mask: u16) -> String {
+    format!("anchor-multi:{b}:{chunk}:m{mask:x}")
+}
+/// A pending PostAnchorMulti key and its mask (`None`: a [`multi_key`]).
+type PendingMulti = (String, Option<u16>);
+/// The `(bell, chunk, mask)` of a [`backfill_key`]; a [`multi_key`] gives
+/// mask `None` (the regions it names are not in its key).
+fn parse_multi_key(k: &str) -> Option<(u32, usize, Option<u16>)> {
+    let rest = k.strip_prefix("anchor-multi:")?;
+    let mut it = rest.split(':');
+    let b = it.next()?.parse().ok()?;
+    let c = it.next()?.parse().ok()?;
+    let m = match it.next() {
+        None => None,
+        Some(m) => Some(u16::from_str_radix(m.strip_prefix('m')?, 16).ok()?),
+    };
+    it.next().is_none().then_some((b, c, m))
 }
 /// One key per nonce, so the journal names the cache address each
 /// version targeted (a restart finds its caches without probing).
@@ -148,6 +186,18 @@ pub struct BeaconDuty {
     /// unless a nonce switch (or a restart with one) happened; read once
     /// when the bell is archived ([`Self::dup_suspects`]).
     pub extra_nonces: BTreeMap<(u32, u8), BTreeSet<u8>>,
+    /// keeper-skip-fix: region → the lowest ended bell whose anchor a
+    /// consumer (the play duty: a province's `resolved_next`) needs and the
+    /// chain lacks. The scan window never goes back for it, so the
+    /// backfill posts it (and the holes after it, [`BACKFILL_AHEAD`]) once
+    /// it is behind the window: the program takes a late PostAnchor for
+    /// any bell not archived (its `A` is the posting time).
+    pub wanted: BTreeMap<u8, u32>,
+    /// Backfill counters (status `duties.anchor_backfill`).
+    pub backfill_read: u64,
+    pub backfill_planned: u64,
+    /// keeper-stall2: pending backfill writes dropped for a stale mask.
+    pub backfill_dropped: u64,
 }
 
 impl BeaconDuty {
@@ -170,7 +220,21 @@ impl BeaconDuty {
             float_found: 0,
             float_caches: vec![],
             extra_nonces: BTreeMap::new(),
+            wanted: BTreeMap::new(),
+            backfill_read: 0,
+            backfill_planned: 0,
+            backfill_dropped: 0,
         }
+    }
+
+    /// keeper-skip-fix: a consumer needs the anchor of ended bell `bell` in
+    /// `region` and found neither it nor an archive entry.
+    pub fn want(&mut self, bell: u32, region: u8) {
+        if !self.regions.contains(&region) {
+            return;
+        }
+        let w = self.wanted.entry(region).or_insert(bell);
+        *w = (*w).min(bell);
     }
 
     fn chunks(&self) -> Vec<Vec<u8>> {
@@ -265,7 +329,9 @@ impl BeaconDuty {
         }
         let end = last.min(start.saturating_add(SCAN_BELLS - 1));
         if start > end {
-            return Ok(());
+            return self
+                .backfill_plan(t, start, port, drand, rounds, engine)
+                .await;
         }
         // Read the anchors not known yet.
         let want: Vec<(u32, u8)> = (start..=end)
@@ -371,6 +437,162 @@ impl BeaconDuty {
             next += 1;
         }
         self.next_bell = Some(next);
+        self.backfill_plan(t, start, port, drand, rounds, engine)
+            .await
+    }
+
+    /// keeper-skip-fix: the anchors behind the scan window that a consumer
+    /// asked for ([`Self::wanted`]), with the holes after them in the same
+    /// region ([`BACKFILL_AHEAD`] bells, not into the window). Reads each
+    /// bell's BellAnchor and the archives of its half days; a bell with
+    /// neither gets a `PostAnchorMulti` naming only such regions (an
+    /// archived region in the mask fails the whole transaction:
+    /// `Archived`), one write per bell and region chunk. A region whose
+    /// read finds nothing missing is done. Not kept in [`Self::anchors`]
+    /// (the archive keep window prunes them; `rescan_bells` reaches them).
+    async fn backfill_plan<P: ChainPort, D: DrandPort>(
+        &mut self,
+        t: &Tick<'_>,
+        window_start: u32,
+        port: &P,
+        drand: &D,
+        rounds: &mut Rounds,
+        engine: &mut Engine,
+    ) -> PortResult<()> {
+        // The window's own bells are its business.
+        self.wanted.retain(|_, b| *b < window_start);
+        if self.wanted.is_empty() {
+            return Ok(());
+        }
+        let mut picks: Vec<(u32, u8)> = self.wanted.iter().map(|(&r, &b)| (b, r)).collect();
+        picks.sort();
+        picks.truncate(BACKFILL_REGIONS_PER_TICK);
+        let mut missing: BTreeMap<u32, Vec<u8>> = BTreeMap::new();
+        // keeper-stall2: the regions read at each bell (a pending backfill
+        // write is judged against these only).
+        let mut read: BTreeMap<u32, Vec<u8>> = BTreeMap::new();
+        for &(from, r) in &picks {
+            let to = from.saturating_add(BACKFILL_AHEAD).min(window_start);
+            let bells: Vec<u32> = (from..to).collect();
+            let parts: Vec<u32> = bells
+                .iter()
+                .map(|&b| archive_part(b))
+                .collect::<BTreeSet<u32>>()
+                .into_iter()
+                .collect();
+            let mut keys: Vec<Address> = bells.iter().map(|&b| t.addrs.anchor(b, r)).collect();
+            keys.extend(parts.iter().map(|&p| t.addrs.archive(r, p)));
+            let got = port.accounts(&keys, 0).await?;
+            self.backfill_read += keys.len() as u64;
+            let (an_got, ar_got) = got.split_at(bells.len());
+            let archives: BTreeMap<u32, AnchorArchive> = parts
+                .iter()
+                .zip(ar_got)
+                .filter_map(|(&p, a)| {
+                    let ar = a
+                        .as_ref()
+                        .filter(|a| a.owner == t.addrs.program)
+                        .and_then(|a| AnchorArchive::decode(&a.data).ok())?;
+                    (ar.region == r && ar.part == p && ar.season_id == t.addrs.season_id)
+                        .then_some((p, ar))
+                })
+                .collect();
+            let mut any = false;
+            for (&b, acct) in bells.iter().zip(an_got) {
+                read.entry(b).or_default().push(r);
+                if anchor_info(t, b, r, acct.clone()).is_some() {
+                    continue;
+                }
+                if archives
+                    .get(&archive_part(b))
+                    .is_some_and(|ar| ar.tombstoned(b))
+                {
+                    continue;
+                }
+                any = true;
+                missing.entry(b).or_default().push(r);
+            }
+            if !any {
+                self.wanted.remove(&r);
+            }
+        }
+        let chunks = self.chunks();
+        let bits = |c: &[u8], f: &dyn Fn(u8) -> bool| {
+            c.iter()
+                .copied()
+                .filter(|&r| f(r))
+                .fold(0u16, |m, r| m | (1 << r))
+        };
+        // keeper-stall2: pending backfill writes of the bells read. One that
+        // does not name every region now missing in its chunk, or names
+        // only regions now present, is dropped (its versions are still
+        // polled); the regions it named but this tick did not read stay in
+        // its replacement.
+        let mut pend: BTreeMap<(u32, usize), Vec<PendingMulti>> = BTreeMap::new();
+        for k in engine.pending_keys() {
+            if let Some((b, c, m)) = parse_multi_key(&k) {
+                if b < window_start && read.contains_key(&b) {
+                    pend.entry((b, c)).or_default().push((k, m));
+                }
+            }
+        }
+        let mut plan: BTreeMap<u32, Vec<(usize, u16)>> = BTreeMap::new();
+        for (&b, rr) in &read {
+            let regs = missing.get(&b).cloned().unwrap_or_default();
+            for (i, c) in chunks.iter().enumerate() {
+                let read_m = bits(c, &|r| rr.contains(&r));
+                let miss_m = bits(c, &|r| regs.contains(&r));
+                let mut carry = 0u16;
+                let mut covered = false;
+                for (k, m) in pend.remove(&(b, i)).unwrap_or_default() {
+                    let keep = m
+                        .is_some_and(|m| miss_m & !m == 0 && (m & miss_m != 0 || m & !read_m != 0));
+                    if keep {
+                        covered = true;
+                    } else {
+                        carry |= m.unwrap_or(0) & !read_m;
+                        engine.cancel(&k, CancelReason::ChainStateObserved);
+                        self.backfill_dropped += 1;
+                    }
+                }
+                let mask = miss_m | carry;
+                if !covered && mask != 0 {
+                    plan.entry(b).or_default().push((i, mask));
+                }
+            }
+        }
+        for (b, writes) in plan {
+            let round = t.clock.tlock_round(b);
+            if t.clock.drand.round_time(round) > t.now {
+                break;
+            }
+            let Some(arg) = rounds.get(drand, round, t.slot).await else {
+                break;
+            };
+            let arg = Arc::new(arg);
+            for (i, mask) in writes {
+                let (a, arg2, ben) = (t.addrs.clone(), arg.clone(), t.cfg.beneficiary);
+                if engine.ensure(
+                    WriteSpec {
+                        key: backfill_key(b, i, mask),
+                        kind: "anchor-multi",
+                        tag: tag::POST_ANCHOR_MULTI,
+                        class: Class::D,
+                        bell: Some(b),
+                        region: None,
+                        build: Arc::new(move |c: &BuildCtx| {
+                            vec![ix::post_anchor_multi(&a, c.payer, b, &arg2, mask, &ben)]
+                        }),
+                        deadline_slot: None,
+                        not_before_slot: 0,
+                        fixed_payer: None,
+                    },
+                    t.slot,
+                ) {
+                    self.backfill_planned += 1;
+                }
+            }
+        }
         Ok(())
     }
 
@@ -864,5 +1086,343 @@ mod tests {
             past.is_empty(),
             "anchors planned at or after end_bell {end}: {past:?}"
         );
+    }
+
+    /// fix-ci-keeper-filter: the keeper-skip-fix (#571) and keeper-stall2
+    /// (#600) beacon tests, key-free so PR CI runs them (filter
+    /// `ci_keyfree::`, guarded by tests/ci_keyfree_guard.rs): drand is
+    /// `testkit::PublicDrand` (public quicknet info, no round served) and
+    /// never the BLS test key; the rounds the backfill writes carry are put
+    /// in `Rounds` unverified (zero bytes: the tests read the accounts a
+    /// write names, never its signature).
+    mod ci_keyfree {
+        use super::*;
+        use crate::testkit::PublicDrand;
+        use fclient::beacon::quicknet_info;
+        use fclient::decode::Season;
+        use fclient::ix::{BeaconArg, HINTS_LEN};
+
+        /// The rounds of bells `0..b_now`: what the drand test key served at
+        /// `now` (every bell ended by then), unverified.
+        fn rounds_of_ended_bells(season: &Season, b_now: u32) -> Rounds {
+            let clock = SeasonClock::from_season(season);
+            let mut rounds = Rounds::new(quicknet_info().public_key);
+            for b in 0..b_now {
+                rounds.insert_unverified(BeaconArg {
+                    round: clock.tlock_round(b),
+                    sig48: [0; 48],
+                    hints: vec![0; HINTS_LEN],
+                });
+            }
+            rounds
+        }
+
+        /// keeper-skip-fix: World 3 (12-07) had provinces stuck for 9 days on
+        /// bells whose anchor no keeper posted (behind the 256-bell scan, so
+        /// never posted). A wanted bell behind the window is backfilled with
+        /// the holes after it: one PostAnchorMulti per bell naming only the
+        /// regions with neither an anchor nor an archive entry (an archived
+        /// region would fail the transaction); a region with no hole is done;
+        /// a wanted bell inside the window is left to the window.
+        #[tokio::test]
+        async fn backfill_posts_missing_anchors_behind_the_window() {
+            let drand = PublicDrand;
+            let info = quicknet_info();
+            let g = info.genesis_time + 3_000;
+            let season = testkit::season(g, 100_000, &info);
+            let program = Address::new_from_array([0x5F; 32]);
+            let cfg = KeeperConfig::new(program, 7, Address::new_from_array([0xBE; 32]));
+            let addrs = Addresses::new(program, 7);
+            let port = FakePort::default();
+            let b_now = 1_000u32;
+            let now = g + b_now as i64 * 600 + 100;
+            let anchor = |b: u32, r: u8| {
+                port.put(
+                    addrs.anchor(b, r),
+                    testkit::acct(program, testkit::bell_anchor(7, b, r, g, 1)),
+                )
+            };
+            // Region 3: 50 and 52 posted, 51 archived; 53.. missing (to 98).
+            anchor(50, 3);
+            anchor(52, 3);
+            port.put(
+                addrs.archive(3, 0),
+                testkit::acct(program, testkit::anchor_archive(7, 3, 0, &[51])),
+            );
+            // Region 5: every bell 60..108 posted or archived: nothing to do.
+            let all0: Vec<u32> = (0..72).collect();
+            port.put(
+                addrs.archive(5, 0),
+                testkit::acct(program, testkit::anchor_archive(7, 5, 0, &all0)),
+            );
+            for b in 72..108 {
+                anchor(b, 5);
+            }
+            // Region 4 missing at 53 only (shares bell 53's chunk with region
+            // 3); region 6 archived at 53: never in a mask.
+            port.put(
+                addrs.archive(6, 0),
+                testkit::acct(program, testkit::anchor_archive(7, 6, 0, &[53])),
+            );
+            for b in 54..110 {
+                anchor(b, 4);
+                anchor(b, 6);
+            }
+            let mut duty = BeaconDuty::new(cfg.regions.clone());
+            duty.want(50, 3);
+            duty.want(55, 3); // the lower bell of a region wins
+            duty.want(60, 5);
+            duty.want(53, 4);
+            duty.want(53, 6);
+            duty.want(990, 7); // inside the scan window
+            let mut rounds = rounds_of_ended_bells(&season, b_now);
+            let mut engine = Engine::new(Budgets::placeholder(), EngineParams::default());
+            let t = Tick {
+                slot: 5_000,
+                now,
+                season: &season,
+                clock: SeasonClock::from_season(&season),
+                addrs: &addrs,
+                cfg: &cfg,
+            };
+            duty.plan(&t, &port, &drand, &mut rounds, &mut engine, None)
+                .await
+                .unwrap();
+            let start = b_now - SCAN_BELLS;
+            // keeper-stall2: a backfill key names its mask (`…:m<hex>`).
+            let key_of = |engine: &Engine, b: u32, chunk: usize| -> Option<String> {
+                engine.pending_keys().into_iter().find(|k| {
+                    parse_multi_key(k)
+                        .is_some_and(|(kb, kc, m)| kb == b && kc == chunk && m.is_some())
+                })
+            };
+            let regions_of = |b: u32, chunk: usize| -> Option<Vec<u8>> {
+                let (_, tg, ixs) =
+                    engine.preview(&key_of(&engine, b, chunk)?, Address::default())?;
+                assert_eq!(tg, tag::POST_ANCHOR_MULTI);
+                Some(
+                    (0..16u8)
+                        .filter(|&r| {
+                            ixs[0]
+                                .accounts
+                                .iter()
+                                .any(|m| m.pubkey == addrs.anchor(b, r))
+                        })
+                        .collect(),
+                )
+            };
+            assert_eq!(regions_of(50, 0), None, "posted");
+            assert_eq!(regions_of(51, 0), None, "archived");
+            assert_eq!(regions_of(52, 0), None, "posted");
+            assert_eq!(
+                regions_of(53, 0),
+                Some(vec![3, 4]),
+                "only the holes, never archived 6"
+            );
+            for b in 54..98 {
+                assert_eq!(
+                    regions_of(b, 0),
+                    Some(vec![3]),
+                    "bell {b}: region 3's lookahead"
+                );
+            }
+            assert_eq!(regions_of(98, 0), None, "BACKFILL_AHEAD bells from 50");
+            assert!(
+                regions_of(60, 0).is_some_and(|r| !r.contains(&5)),
+                "region 5 has no hole"
+            );
+            assert!(!duty.wanted.contains_key(&5), "region 5 done");
+            assert!(
+                !duty.wanted.contains_key(&6),
+                "region 6's only bell is archived"
+            );
+            assert_eq!(
+                duty.wanted.get(&3),
+                Some(&50),
+                "kept until a read finds no hole"
+            );
+            assert!(!duty.wanted.contains_key(&7), "the window's own bell");
+            let behind: Vec<String> = engine
+                .pending_keys()
+                .into_iter()
+                .filter(|k| k.starts_with("anchor"))
+                .filter(|k| {
+                    k.split(':')
+                        .nth(1)
+                        .and_then(|b| b.parse::<u32>().ok())
+                        .is_some_and(|b| b < start)
+                })
+                .collect();
+            assert_eq!(
+                behind.len(),
+                45,
+                "bells 53..98 (50, 52 posted, 51 archived): {behind:?}"
+            );
+
+            assert_eq!(
+                key_of(&engine, 53, 0).as_deref(),
+                Some("anchor-multi:53:0:m18")
+            );
+
+            // keeper-stall2: bell 53's write is still pending (its status not
+            // read) when its regions 3 and 4 are posted and region 2 turns out to
+            // need bell 53 too. Before, the pending `anchor-multi:53:0` (regions
+            // 3, 4) held region 2 back for as long as its status went unread;
+            // now it is dropped and a write naming region 2 is planned.
+            anchor(53, 3);
+            anchor(53, 4);
+            for b in 54..110 {
+                anchor(b, 2);
+            }
+            duty.want(53, 2);
+            let t1 = Tick { slot: 5_050, ..t };
+            duty.plan(&t1, &port, &drand, &mut rounds, &mut engine, None)
+                .await
+                .unwrap();
+            assert!(
+                !engine.is_pending("anchor-multi:53:0:m18"),
+                "stale mask dropped"
+            );
+            assert_eq!(
+                key_of(&engine, 53, 0).as_deref(),
+                Some("anchor-multi:53:0:m4")
+            );
+            assert_eq!(regions_of_now(&engine, 53, 0), Some(vec![2]));
+            assert!(
+                engine.is_pending("anchor-multi:54:0:m8"),
+                "still needed: kept"
+            );
+            assert_eq!(duty.backfill_dropped, 1);
+            // An old-format key (before the mask was in the key) of a backfill
+            // bell is dropped the same way once its bell is read.
+            engine.ensure(
+                WriteSpec {
+                    key: multi_key(60, 0),
+                    kind: "anchor-multi",
+                    tag: tag::POST_ANCHOR_MULTI,
+                    class: Class::D,
+                    bell: Some(60),
+                    region: None,
+                    build: Arc::new(|_: &BuildCtx| vec![]),
+                    deadline_slot: None,
+                    not_before_slot: 0,
+                    fixed_payer: None,
+                },
+                5_060,
+            );
+            duty.plan(
+                &Tick { slot: 5_070, ..t },
+                &port,
+                &drand,
+                &mut rounds,
+                &mut engine,
+                None,
+            )
+            .await
+            .unwrap();
+            assert!(!engine.is_pending(&multi_key(60, 0)));
+            assert!(engine.is_pending("anchor-multi:60:0:m8"));
+
+            // The holes land: the next read finds none and regions 2, 3, 4 are done.
+            anchor(53, 2);
+            anchor(53, 4);
+            for b in 53..98 {
+                anchor(b, 3);
+            }
+            let t2 = Tick { slot: 5_100, ..t };
+            duty.plan(&t2, &port, &drand, &mut rounds, &mut engine, None)
+                .await
+                .unwrap();
+            assert!(!duty.wanted.contains_key(&3));
+            assert!(!duty.wanted.contains_key(&4));
+            assert!(!duty.wanted.contains_key(&2));
+            assert!(duty.backfill_planned > 0 && duty.backfill_read > 0);
+            assert!(
+                !engine
+                    .pending_keys()
+                    .iter()
+                    .any(|k| parse_multi_key(k).is_some_and(|(b, _, _)| b < start)),
+                "every backfill write of a now-complete bell is dropped: {:?}",
+                engine.pending_keys()
+            );
+        }
+
+        /// The regions a pending PostAnchorMulti names (tests).
+        fn regions_of_now(engine: &Engine, b: u32, chunk: usize) -> Option<Vec<u8>> {
+            let key = engine.pending_keys().into_iter().find(|k| {
+                parse_multi_key(k).is_some_and(|(kb, kc, m)| kb == b && kc == chunk && m.is_some())
+            })?;
+            let (_, _, ixs) = engine.preview(&key, Address::default())?;
+            let addrs = Addresses::new(Address::new_from_array([0x5F; 32]), 7);
+            Some(
+                (0..16u8)
+                    .filter(|&r| {
+                        ixs[0]
+                            .accounts
+                            .iter()
+                            .any(|m| m.pubkey == addrs.anchor(b, r))
+                    })
+                    .collect(),
+            )
+        }
+
+        #[test]
+        fn multi_keys_parse() {
+            assert_eq!(parse_multi_key(&multi_key(55, 1)), Some((55, 1, None)));
+            assert_eq!(
+                parse_multi_key(&backfill_key(55, 1, 0x100)),
+                Some((55, 1, Some(0x100)))
+            );
+            assert_eq!(backfill_key(53, 0, 0x18), "anchor-multi:53:0:m18");
+            assert_eq!(parse_multi_key("anchor-multi:55"), None);
+            assert_eq!(parse_multi_key("anchor-multi:55:1:x1"), None);
+            assert_eq!(parse_multi_key("anchor:55:1"), None);
+        }
+
+        /// keeper-skip-fix: the backfill reads at most
+        /// `BACKFILL_REGIONS_PER_TICK` regions a tick, lowest bells first.
+        #[tokio::test]
+        async fn backfill_is_bounded_per_tick() {
+            let drand = PublicDrand;
+            let info = quicknet_info();
+            let g = info.genesis_time + 3_000;
+            let season = testkit::season(g, 100_000, &info);
+            let program = Address::new_from_array([0x5F; 32]);
+            let cfg = KeeperConfig::new(program, 7, Address::new_from_array([0xBE; 32]));
+            let addrs = Addresses::new(program, 7);
+            let port = FakePort::default();
+            let now = g + 1_000 * 600 + 100;
+            let mut duty = BeaconDuty::new(cfg.regions.clone());
+            for r in 0..16u8 {
+                duty.want(100 + r as u32, r);
+            }
+            let mut rounds = Rounds::new(info.public_key);
+            let mut engine = Engine::new(Budgets::placeholder(), EngineParams::default());
+            let t = Tick {
+                slot: 5_000,
+                now,
+                season: &season,
+                clock: SeasonClock::from_season(&season),
+                addrs: &addrs,
+                cfg: &cfg,
+            };
+            duty.plan(&t, &port, &drand, &mut rounds, &mut engine, None)
+                .await
+                .unwrap();
+            let backfill_reads: Vec<Vec<Address>> = port
+                .take_calls()
+                .into_iter()
+                .filter(|keys| {
+                    keys.first()
+                        .is_some_and(|k| (0..16u8).any(|r| *k == addrs.anchor(100 + r as u32, r)))
+                })
+                .collect();
+            assert_eq!(backfill_reads.len(), BACKFILL_REGIONS_PER_TICK);
+            for (i, keys) in backfill_reads.iter().enumerate() {
+                // 48 anchors and the archives of their half days (100..148: parts 1 and 2)
+                assert_eq!(keys.len(), BACKFILL_AHEAD as usize + 2, "read {i}");
+            }
+            assert_eq!(duty.wanted.len(), 16, "every region still has its holes");
+        }
     }
 }
