@@ -67,6 +67,8 @@ const page = await context.newPage();
 //  map — is noted as it happens, so that a short-lived toast is not missed between two looks)
 const problems = [];
 page.on('pageerror', e => problems.push(`page error: ${e.message}`));
+const warnings = [];
+page.on('console', m => { if (m.type() === 'warning') { warnings.push(m.text()); if (warnings.length > 40) warnings.shift(); } });
 page.on('console', m => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
 page.on('response', r => { if (r.status() >= 400) problems.push(`HTTP ${r.status()} ${r.url()}`); });
 page.on('dialog', d => { problems.push(`dialog: ${d.message()}`); d.dismiss().catch(() => {}); });
@@ -77,6 +79,10 @@ async function noWalletPrompt(step) {
   const hit = WALLET_PROMPT.exec(text)?.[0] ?? null, buttons = await page.locator('[data-act="connect"]').count();
   check(!hit && buttons === 0, `${step}: no wallet prompt${hit || buttons ? ` (FOUND "${hit}", ${buttons})` : ''}`);
 }
+// (path-exploration, D-path-exploration-5: Escape on the result screen is its "Keep looking" — goalhud.mjs resultKeys —, so a
+//  result that came in the middle of an iteration was dismissed by the next order's Escape and "the result screen is shown"
+//  failed now and then. No Escape while the result screen stands.)
+const escape = async () => { if (await page.locator('#demo-result').count().catch(() => 0)) return; await page.keyboard.press('Escape').catch(() => {}); };
 async function press(sel, { timeout = 8_000 } = {}) {
   const l = page.locator(sel).first(), t0 = Date.now();
   for (;;) {
@@ -187,6 +193,17 @@ check(!/season|シーズン|\bAI\b/i.test(expPart), 'the exploration part never 
 check((await page.locator('#demo-goal [data-dg-exp-go]').count()) === 0, 'no "march here" button while no march is composed');
 await shot(page, '02-village');
 
+// (path-exploration, --shots only: a picture as each exploration effect fires — the plant's banner, a beat's tag, a reveal's
+//  shimmer — from the effects' own trace, read every 400 ms)
+let fxSeen = 0, fxShots = 0, fxReveals = 0;
+const fxWatch = opt.shots ? setInterval(async () => {
+  try {
+    const t = await page.evaluate(() => { const x = globalThis.__wyllsExploreFx; return x ? { n: x.log.length, last: x.log.at(-1)?.kind ?? '', r: x.reveals } : null; });
+    if (!t || fxShots >= 8) return;
+    if (t.n > fxSeen) { fxSeen = t.n; await sleep(700); await shot(page, `fx-${String(++fxShots).padStart(2, '0')}-${t.last}`); }
+    else if (t.r > fxReveals && fxReveals < 2) { fxReveals = t.r; await sleep(900); await shot(page, `fx-reveal-${t.r}`); }
+  } catch { /* the page is reloading */ }
+}, 400) : null;
 const deadline = Date.now() + Number(opt.minutes) * 60_000;
 const BUILDS = [0, 3, 0];
 let result = null, built = 0, tries = 0, sent = 0, reloadedAt = 0, markerSeen = 0, heldMax = 0, planted = null;
@@ -238,10 +255,24 @@ check(markerSeen >= 1, `the map drew the unexplored marker (${markerSeen})`);
 check(heldMax >= 1, `the player's host held the marker (best ${heldMax} turns, planted turn ${planted})`);
 check(!!result, `the game ended: ${JSON.stringify(result)}`);
 check(result?.state === 'won' && result?.paths?.some(p => p.path === 'exploration' && p.nations.includes(Number(opt.nation))), `a win by exploration (${JSON.stringify(result?.paths)})`);
+// (path-exploration, owner r0ze 2026-12-07 23:41: the exploration path's effects — pathexplore.mjs — fired on the game's own
+//  events: the player's plant, the holding counter's beats, land coming out of the chart; read from its trace, never state)
+const efx = await page.evaluate(() => { const t = globalThis.__wyllsExploreFx; return t ? { kinds: t.log.map(x => `${x.kind}${x.own ? '*' : ''}`), ticks: t.ticks, reveals: t.reveals, tiles: t.tiles, played: t.log.reduce((a, x) => a + (x.played ?? 0), 0) } : null; });
+check(!!efx && efx.kinds.includes('planted*'), `effects: the player's plant played (${JSON.stringify(efx?.kinds)})`);
+check(!!efx && (efx.kinds.includes('half') || efx.kinds.includes('final') || efx.ticks > 0), 'effects: the holding counter beat on the map');
+check(!!efx && efx.reveals >= 1 && efx.tiles >= 1, `effects: the fog lifted over newly explored tiles (${efx?.reveals} reveals, ${efx?.tiles} tiles)`);
+check(!!efx && efx.played > 0, `effects: the engine took them (${efx?.played} entries)`);
+check((await page.locator('#demo-castles .demo-marker .dg-standard').count()) <= 1, 'the marker is drawn as its standard (at most one)');
+if (fxWatch) clearInterval(fxWatch);
 const PN = JA ? { territory: '旗の城', science: '科学', economy: '経済', exploration: '探検' } : { territory: 'Flag castles', science: 'Science', economy: 'Economy', exploration: 'Exploration' };
 const wantPaths = (result?.paths ?? []).filter(p => p.nations.includes(Number(opt.nation))).map(p => p.path);
 const box = page.locator('#demo-result');
-check(await box.waitFor({ state: 'visible', timeout: 15_000 }).then(() => true, () => false), 'the result screen is shown');
+const shown = await box.waitFor({ state: 'visible', timeout: 15_000 }).then(() => true, () => false);
+if (!shown) {
+  await shot(page, '07-result-missing');
+  say(`    (diagnosis: #demo-result ${await box.count()}, card hidden ${await page.evaluate(() => document.getElementById('demo-goal')?.hidden)}, last warnings: ${JSON.stringify(warnings.slice(-8))})`);
+}
+check(shown, 'the result screen is shown');
 const txt = (await box.innerText().catch(() => '')).replace(/\s+/g, ' ');
 check((JA ? /勝利/ : /Victory/).test(txt) && txt.includes((JA ? '勝った道：' : 'Win path: ') + wantPaths.map(p => PN[p]).join(' + ')) && (JA ? txt.includes('未踏の印を65ターン守り切りました') : /\b(?:hold|held) the unexplored marker for 65 turns\b/.test(txt)) && !txt.includes(JA ? '村を開' : 'found the unexplored'), `the result screen names the path (${wantPaths}): "${txt}"`);
 check(await box.getAttribute('data-path') === wantPaths.join('+'), `data-path="${await box.getAttribute('data-path')}"`);

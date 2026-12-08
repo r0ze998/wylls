@@ -73,6 +73,14 @@ It works from any static host and any path prefix (`/`, `/play/`, `/wylls/`). It
 - The season record carries `sample.demo = {live}`: the page's tag says "Playable demo / 体験版" and, only when
   `--live-url https://…` is given, links the live world ("The live world / 本物の世界へ"). There is no default: the
   label promises a world to play, so it must not point at the source repository (Q-WD-1).
+- **Join the real world** (item 25-2, owner r0ze 2026-12-07 Q1 b / Q2 a): with `--live-url` the title scene, the result
+  screen (`goalhud.mjs` `realWorldHtml`) and the tag's live link go to the live world with the fragment
+  `#wylls-from=demo&nation=N&lang=xx` (`web/frontier/realworld.mjs` `bridgeHref`): the guest's language and nation only,
+  never the Dev Wallet seed, the in-game key, the save or the world id. The real page reads it once (`readArrival`),
+  removes it from the address bar, chooses that nation and shows a guest entry with no wallet until the guest asks
+  (`screens/join.mjs` `guestJoin`). The walletless Join itself is item 25-1's (`SPONSOR_PATH`, `GUEST_JOIN_READY` false:
+  a stub here). `node realworld-fit.mjs --dir DIST --live URL [--real-port 41310] [--shots DIR]` checks it in a browser
+  (390×844, 667×375, 1440×900, EN + JA).
 - Hosting: put the demo on an origin that never serves the real page. The demo clears every `ps-*` key of
   its origin's `localStorage` (keeping only `ps-lang` and `ps-ffx:v1`) whenever it starts a fresh world (no save, an old one, or
   Start over), so on a shared origin it would wipe the real page's saved wallet choice and in-game key.
@@ -286,9 +294,11 @@ marker and the world council (`demodiplo.mjs`). Their rules are in `docs/frontie
   straight to the castles).
 - `node goal-playtest.mjs [--strategy active,human,normal,slow,thin,careful,idle,turtle] [--set holdBells=15,...] [--world bare|page]`: headless games in Node
   (the same world and kernel, a scripted player) — the tuning tool.
-- `node smoke-goal.mjs --path win|lose [--lang ja] [--fast 4] [--reload] [--url https://r0ze998.github.io/wylls/]`:
+- `node smoke-goal.mjs --path win|lose [--nation 3] [--lang ja] [--fast 4] [--reload] [--url https://r0ze998.github.io/wylls/]`:
   Playwright, at the Pages host name, played to the result screen through the page's controls (manual key-tests job:
-  the page signs with its test Dev Wallet). `--fast` steps the demo's clock (`__wyllsDemo.skip`, the clock the save
+  the page signs with its test Dev Wallet). The win path's page-driven castle player must win as Dunmar (the default) or
+  Cinder (65–69 turns); Ember (68) is close to Aster's castles at 73, and as Aster, Borealis or Fjordal it is slower
+  (84–109) and races the rivals' science at 108, so with those four the result is said and not failed (fix-smoke-goal, owner Q-MQ56-1 (a); numbers in the script's head). `--fast` steps the demo's clock (`__wyllsDemo.skip`, the clock the save
   reads) while no march of yours is out; `--reload` reloads mid-hold and checks every castle and timer.
 - `node smoke-drawer-focus.mjs [--view 1440x900,390x844] [--lang en,ja]` (fix-kb2, LP21 KB-2): Join and Build by
   keyboard. Both change the drawer's view, and the pressed button used to take the focus to `<body>` with it. Now the
