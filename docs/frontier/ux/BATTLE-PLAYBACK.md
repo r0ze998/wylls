@@ -123,8 +123,8 @@ outermost open ring.
   theirs and is left alone.
 
 - **The HUD steps back while it plays** (owner Q-W16L-1 (a), 2026-12-08 06:20). From the moment the camera flies to
-  the clash until it comes back, `app.mjs playbackQuiet` sets `html[data-playback]`: the goal card, the Travelers /
-  Relations chips, the camps chip and the notices (`#feed`) fade to 12 % and take no presses (frontier.css), and a
+  the clash until it comes back, `app.mjs` `playbackQuiet` (`hud/playquiet.mjs`) sets `html[data-playback]`: the goal card, the
+  Travelers (`#demo-trav-list`) / Relations chips, the camps chip and the notices (`#feed`) fade to 12 % and take no presses (frontier.css), and a
   phone's sheet folds to its handle (it is set to its peek and the peek is held to the handle's height). Before this a
   replay at 667 × 375 played wholly under the More sheet. The sheet goes back to the height it had, unless the player
   moved it meanwhile; a change of world under the scene restores everything too. The Skip button is in `#fx-hud` and
