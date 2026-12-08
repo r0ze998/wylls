@@ -23,7 +23,8 @@
 // test read ([U33] and [U35]: an order, or a landing, heard of again; [U34]: the smoke's rule, one of the seams the
 // stop of an old handle could give back unseen), and — 2026-12-08 too, with unit 5 (the reserve's footing: 938) — six
 // the implementer wrote for the three lines that unit gave living/index.mjs ([U36]–[U41]; the board's test missed one
-// of them, [U38], until it had pictures from close):
+// of them, [U38], until it had pictures at zooms other than its world's own — from close at first; since that unit's
+// own look at the demo, from 0.6, where the map does not draw the living map's own character):
 //   web-frontier-living-seal.test.mjs            three pure modules (in the key-free CI job): "CI" below
 //   web-frontier-living-actors.test.mjs          the cast: which records make which actors, and what is told of a
 //                                                host only where the viewer sees (in that job too): "cast"
@@ -76,7 +77,8 @@
 // that round wrote passed every test, and the tests were mended for them ([U25]–[U32]). Its third round looked at
 // that mending and named what the tests still did not read; they were mended for that too ([U33]–[U35]) — a mending
 // that has had no independent look: three rounds are all a unit's check is given. The six of unit 5 ([U36]–[U41])
-// are the implementer's, written before that unit's check.
+// are the implementer's, written before that unit's check ([U38]'s name written again after the check's first round,
+// when the implementer's own look at the demo changed what the zoom is asked for).
 //
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/unseal-mutants.mjs [words]
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/unseal-mutants.mjs --self
@@ -665,11 +667,14 @@ const MUTANTS = [
   // ================ unit 5 (the reserve's footing, 2026-12-08: 938): the recruit of a training this map plays comes
   // up the gate road from where the land allows a figure (living/paint.mjs entryFrom). The implementer's rewrites of
   // the three lines that unit gave living/index.mjs — asked before the training is played, handed to the walk, kept
-  // with the moment —: the board's test holds all six; the third, [U38], only since it has pictures from close (in
-  // its own world's picture, at zoom 1.15, a figure is drawn no larger than at 1: people/crowds.mjs zoomBoost)
+  // with the moment —: the board's test holds all six; the third, [U38], by a picture from a zoom of 0.6, where the
+  // map does not draw the living map's own character (where the recruit sets out is asked of the figure as tall as it
+  // is drawn from the opening view, whatever the zoom: the zoom says only which characters the map draws there —
+  // living/paint.mjs reserveSpots. While the figure was asked as tall as it is drawn at the zoom, pictures from close
+  // held it: in the board's own world's picture, at zoom 1.15, a figure is drawn no larger than at 1)
   ['footing', IX, 'the walk of a training\'s recruit is not handed where it sets out: it comes up from the left of the gate road whatever lies there — over the water, where a lake lies there [U36]', 'seed: Number(t.seq) || 0, from });', 'seed: Number(t.seq) || 0 });'],
   ['footing', IX, 'the moment of a training played here does not keep where its recruit set out (what `moments()` reads back has no `from`) [U37]', 'n: t.n, played: !!h, from });', 'n: t.n, played: !!h });'],
-  ['footing', IX, 'where the recruit sets out is asked of a picture at zoom 1, whatever the picture\'s: from close, where a figure is drawn taller and a player\'s character beside its start reaches over it, it sets out through the character [U38]', 'entryFrom(tiles, tile, seen?.view?.zoom ?? 1, map.art?.tokens ?? [])', 'entryFrom(tiles, tile, 1, map.art?.tokens ?? [])'],
+  ['footing', IX, 'where the recruit sets out is asked of a picture at zoom 1, whatever the picture\'s: in a picture from a zoom of 0.6, where the map does not draw the living map\'s own character, the recruit still turns away from it — to the right of the road, for a character no one sees [U38]', 'entryFrom(tiles, tile, seen?.view?.zoom ?? 1, map.art?.tokens ?? [])', 'entryFrom(tiles, tile, 1, map.art?.tokens ?? [])'],
   ['footing', IX, 'where the recruit sets out is asked without the map\'s figures: it sets out through the player\'s character [U39]', 'entryFrom(tiles, tile, seen?.view?.zoom ?? 1, map.art?.tokens ?? [])', 'entryFrom(tiles, tile, seen?.view?.zoom ?? 1, [])'],
   ['footing', IX, 'where the recruit sets out is asked without the board\'s tiles: every hex but the village\'s own is one nothing is known of, and it sets out on the left whatever lies there [U40]', 'entryFrom(tiles, tile, seen?.view?.zoom ?? 1, map.art?.tokens ?? [])', 'entryFrom([], tile, seen?.view?.zoom ?? 1, map.art?.tokens ?? [])'],
   ['footing', IX, 'where the recruit sets out is not asked: it comes up from the left whatever lies there, and the moment keeps nothing of it [U41]', 'const from = entryFrom(tiles, tile, seen?.view?.zoom ?? 1, map.art?.tokens ?? []);', 'const from = undefined;'],

@@ -652,9 +652,10 @@ export function startLiving({ map, engine: pageEngine = fx, fs = FS, fogTrial = 
       const k = `${tile.p},${tile.pq},${tile.idx}`;
       if (waiting(k)) { seenTrainings.delete(t.seq); continue; }
       if (wall() - (ownLanded.get(k) ?? -Infinity) < OWN_TRAIN_MS) { note({ kind: 'train', seq: t.seq, p: t.p, q: t.q, site: t.site, unit: t.unit, n: t.n, played: false, by: 'stage' }); continue; }
-      // (the recruit comes up the gate road from where the land allows a figure, as the reserve's row stands: never
-      // over water, a wood or a mountain, nor through the player's character — 938, living/paint.mjs entryFrom; `from`
-      // is kept with the moment)
+      // (the recruit sets out from where the land allows a figure, as the reserve's row stands — not on water, a wood
+      // or a mountain, nor under a player's character the map draws at this zoom —, else from the foot of the gate
+      // road, whatever stands there; its walk from there to the gate is not asked — 938, living/paint.mjs entryFrom.
+      // `from` is kept with the moment)
       const from = entryFrom(tiles, tile, seen?.view?.zoom ?? 1, map.art?.tokens ?? []);
       const h = playTraining(engine, { tile, unit: t.unit, faction: tile.owner, standAt: (x, y) => map.standAt?.(x, y) ?? null, seed: Number(t.seq) || 0, from });
       note({ kind: 'train', seq: t.seq, p: t.p, q: t.q, site: t.site, unit: t.unit, n: t.n, played: !!h, from });

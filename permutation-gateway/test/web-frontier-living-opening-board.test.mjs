@@ -183,6 +183,7 @@ import { characterBody, characterShare, hexAt, villageShare } from '../../permut
 import { departuresAt } from '../../permutation-server/web/frontier/people/scene.mjs';
 import { scaffoldStages } from '../../permutation-server/web/frontier/people/units.mjs';
 import { FAR_WORDS } from '../../permutation-server/web/frontier/living/afar.mjs';
+import { FIGURE } from '../../permutation-server/web/frontier/living/detail/figure.mjs';
 import { LANDED_GRACE, readFacts } from '../../permutation-server/web/frontier/living/facts.mjs';
 import { HELD_WORLD_MS, LEADER_FROM, LEDGER_EVERY_MS, LIVING_FRAME_MS, OWN_ORDER_MS, OWN_TRAIN_MS, YIELD_REACH, startLiving } from '../../permutation-server/web/frontier/living/index.mjs';
 import { ledgerLines } from '../../permutation-server/web/frontier/living/ledger.mjs';
@@ -2817,18 +2818,24 @@ test('a training\'s recruit sets out from where the land allows a figure — the
     assert.deepEqual([r.played, r.from], [true, from], say);
     assert.ok(r.at && near(r.at.x, from.x) && near(r.at.y, from.y), `${say}: its figure set out there (${JSON.stringify(r.at)})`);
   }
-  // (the figure is as tall as it is drawn in the picture — from close people grow faster than the land,
-  // people/crowds.mjs zoomBoost —, and a character's body reaches over it the further: the picture's zoom is asked.
-  // This world's own zoom is below where the growth begins, so a picture from close is made: the near painters' test
-  // holds the same of entryFrom itself, and here, of the zoom the living map hands it)
+  // (where it sets out is asked of the figure as tall as the moment paints it from the opening view, at every zoom:
+  // from close the moment paints it taller — people grow faster than the land there, people/crowds.mjs zoomBoost —,
+  // and it sets out from the same place. The picture's zoom is asked all the same, for whether the map draws a
+  // character there: the living map's own, as large as the map draws it — FIGURE.share —, standing where the recruit
+  // would set out, sends it to the right of the road in this world's own picture, and in one from a zoom of 0.6, where
+  // the map does not draw it, does not. The near painters' test holds the same of entryFrom itself, and here, of the
+  // zoom the living map hands it. Unit 5's own look at the demo after its first review: asked of the figure as painted
+  // at the zoom, the reserve's row by the demo's village left its place from close — living/paint.mjs reserveSpots)
   const CLOSE = 2.2, entryReach = zoom => characterBody(1).half * RADIUS + RADIUS * 0.66 * zoomBoost(RADIUS * zoom) * TRAIN_ENTRY.height * 0.62;
-  assert.ok(entryReach(CLOSE) > entryReach(own) + 1, 'from close the figure is taller, and a character\'s body reaches further over it');
-  const beside = { ...character, x: start.x - (entryReach(own) + entryReach(CLOSE)) / 2 };
-  for (const [say, zoom, from] of [
-    ['a player\'s character beside where it would set out, beyond its reach over the figure as tall as it is in this world\'s picture: from where it set out from the first', null, TRAIN_ENTRY.from],
-    ['… within it in a picture from close, where the figure is taller: from the right of the road', CLOSE, right],
+  assert.ok(entryReach(CLOSE) > entryReach(own) + 1, 'from close the moment paints the figure taller');
+  const beside = { ...character, x: start.x - (entryReach(own) + entryReach(CLOSE)) / 2 }, ours = { ...character, character: { share: FIGURE.share } };
+  for (const [say, tokens, zoom, from] of [
+    ['a player\'s character beside where it would set out, beyond its reach over the figure as tall as it is in this world\'s picture: from where it set out from the first', [beside], null, TRAIN_ENTRY.from],
+    ['… in a picture from close too, where the moment paints the figure taller: from where it set out from the first', [beside], CLOSE, TRAIN_ENTRY.from],
+    ['the living map\'s own character where it would set out, in this world\'s picture: from the right of the road', [ours], null, right],
+    ['… in a picture from a zoom of 0.6, where the map does not draw it: from where it set out from the first', [ours], 0.6, TRAIN_ENTRY.from],
   ]) {
-    const r = read([land(-1, 1), land(0, 1)], [beside], zoom);
+    const r = read([land(-1, 1), land(0, 1)], tokens, zoom);
     assert.deepEqual([r.played, r.from, r.zoom], [true, from, zoom ?? own], say);
     assert.ok(r.at && near(r.at.x, from.x) && near(r.at.y, from.y), `${say}: its figure set out there (${JSON.stringify(r.at)})`);
   }
