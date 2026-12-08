@@ -19,19 +19,18 @@ import { NATION_FILL, NATION_DARK, NATION_ON } from '../../../permutation-server
 import { FrontierMap } from '../../../permutation-server/web/frontier/map/fmap.mjs';
 import { tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { project } from '../../../permutation-server/web/map.mjs';
-import { placeNotices, phoneMarch, sideLift, sideWide, sideWideRoom } from './phonelayout.mjs';
+import { placeNotices, phoneMarch, sideLift, sideWide, sideWideRoom, PILL_ONLY, SHORT_SHEET } from './phonelayout.mjs';
+import { SIDEWAYS } from './phonelayout.mjs';   // (polish-vtp7: titleRowWanted)
 import { redrawLoop } from './redraw.mjs';
 import { loadOf, lootOf } from '../../screens/demoeconomy.mjs';
-// (path-economy: the great work's tile states, carts, roads and moments — visual only, economyfx.mjs)
-import { createEconomyFx } from './economyfx.mjs';
+// (path-economy: the great work's tile states, carts, roads and moments — visual only, economyfx.mjs; lazy-pathfx,
+//  Q-MQ66-6 (b): it and pathexplore.mjs come in the path effects' chunk, pathfx-lazy.mjs, loaded when the card starts — see pathFxReady)
 import { troopsOf } from '../../../permutation-server/web/frontier/fmarch.mjs';
 import { progressOf, leaderOf } from '../../screens/demogoal.mjs';
 import { BASE_PROD, TIER_BONUS_PCT, BUILDINGS, RES } from '../../screens/rules.mjs';
 import { NATION_PATHS } from '../../screens/demowin.mjs';
 import { answerOf } from '../../../permutation-server/web/frontier/hud/outlook.mjs';
 import { plotsOn } from '../../../permutation-server/web/frontier/hud/plots.mjs';
-import { pathEvents } from './pathchron.mjs';
-import { markerStandardSvg } from './pathexplore.mjs';
 import { bridgeHref } from '../../../permutation-server/web/frontier/realworld.mjs';
 
 const KEYS = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
@@ -103,7 +102,8 @@ export const TEXT = {
     others: 'Other nations',
     // (㉔-2 存在, owner r0ze 2026-11-30 Q-UX-2: opponents are never called "AI" during play — only the pre-join explainer
     //  may say who rules the villages; the wave is the rival nations', as the card's "Rival …" and "Other nations" lines)
-    wave: (t, troops) => `Next rival attack wave ${t === 0 ? 'this turn' : `in ${turnsEn(t)}`} (about ${num(troops)} troops a host)`,
+    // (fix-bh7, owner Q-BH7-2 (b)) `lead`: the rival leader's host of that wave (×1.2, capped) — both sizes when they differ
+    wave: (t, troops, lead = null) => `Next rival attack wave ${t === 0 ? 'this turn' : `in ${turnsEn(t)}`} (${Number.isFinite(lead) && lead !== troops ? `rival hosts about ${num(troops)}; their leader about ${num(lead)}` : `about ${num(troops)} troops a host`})`,
     late: every => `The rival waves now come every ${every} turns and grow faster each time.`,
     confirming: need => `All ${need} held long ✓ Victory is being confirmed: the result comes in a few turns.`,
     // (fix-loop38, loop-play38 nit-1: the confirm window's pill says what the pill says before and after it — "Held long")
@@ -313,9 +313,11 @@ export const TEXT = {
     dipSessionLine: (n, turn) => (n === null ? `Turn ${turn}: the council chose nobody.` : `Turn ${turn}: the council chose ${n}.`),
     // (recs-race, owner Q-LP49-1 (a)) what the council counted; `chosen` 'you', a name, or null
     // (fix-lp65, owner Q-LP65-3 (a)) `tie`: the chosen nation was picked by the tie-break (Q-I21-2 b: the most aid delivered)
-    dipCountLine: (turn, mine, buy, against, tops, chosen, k, need, needVotes, tie = false) => {
+    // (fix-bh7, owner Q-BH7-7 (a)) `nobody`: why a top tie chose nobody — {aid: true} the tied nations delivered equal aid,
+    //  {short: name} the tie-break's nation lacked `needVotes` real votes; null: no top tie (the votes needed)
+    dipCountLine: (turn, mine, buy, against, tops, chosen, k, need, needVotes, tie = false, nobody = null) => {
       const parts = [...(buy ? [`+${buy} bought`] : []), ...[].concat(against ?? []).filter(Array.isArray).map(([n, v]) => `−${v} against by ${n}`)];
-      return `${turn === null ? 'Council' : `Turn ${turn} council`}: you ${mine} vote${mine === 1 ? '' : 's'}${parts.length ? ` (${parts.join(', ')})` : ''}${tops?.length ? ` · ${[].concat(tops).filter(Array.isArray).map(([n, v]) => `${n} ${v}`).join(', ')}` : ''} → ${chosen === null ? `nobody chosen (${needVotes} nations needed)` : chosen === 'you' ? `your nation chosen (${k}/${need})` : `${chosen} chosen (${k}/${need})`}${chosen !== null && tie ? ' (tie: most aid delivered)' : ''}`;
+      return `${turn === null ? 'Council' : `Turn ${turn} council`}: you ${mine} vote${mine === 1 ? '' : 's'}${parts.length ? ` (${parts.join(', ')})` : ''}${tops?.length ? ` · ${[].concat(tops).filter(Array.isArray).map(([n, v]) => `${n} ${v}`).join(', ')}` : ''} → ${chosen === null ? `nobody chosen (${nobody?.aid ? 'tie: equal aid' : nobody?.short ? `tie: ${nobody.short === 'you' ? 'your nation' : nobody.short} lacked ${needVotes} nations` : `${needVotes} nations needed`})` : chosen === 'you' ? `your nation chosen (${k}/${need})` : `${chosen} chosen (${k}/${need})`}${chosen !== null && tie ? ' (tie: most aid delivered)' : ''}`;
     },
     dipStreakEnded: (need) => `Your council streak ended (0/${need}).`,
     dipNote: 'In this demo the council only counts toward the win. Aid really leaves your village.',
@@ -396,7 +398,8 @@ export const TEXT = {
       // (fix-lp62, owner Q-LP62-1 (b)) `against` = [the castle rival, its counter-votes] when its favour pays for them now
       diplomacy: (k, need, votes, needVotes, next, now, you = false, against = null) => `council ${k}/${need}, ${votes} vote${votes === 1 ? '' : 's'} (${needVotes} needed${against ? `; ${against[0]} can vote ${against[1]} against` : ''})${next === null ? '' : next < now ? `, the council of turn ${next} is being counted` : `, next council turn ${next}${!you ? '' : ` (${next === now ? 'this turn' : `in ${turnsEn(next - now)}`})`}`}`,
       // (Q-LP49-2 (a)) a rival chosen at need − 1 councils in a row: its streak alone in the brackets, the council after
-      dipDue: (k, need) => `council ${k}/${need}`,
+      // (fix-bh7, owner Q-BH7-3 (a)) `against` = [the castle rival, its counter-votes], as on the council's other half (#513)
+      dipDue: (k, need, against = null, side = false) => `council ${k}/${need}${!against ? '' : side ? ` (${against[0]} −${against[1]})` : `; ${against[0]} can vote ${against[1]} against`}`,
       // (fix-lp69, owner Q-LP69-1 (a), r0ze 2026-12-06 22:05) a phone held sideways (the race line clamped to two lines):
       //  the council in short words that always keep the turns left — raceLine(r, t, true); upright and the card keep
       //  `diplomacy`. EN too: whole in the two lines with macOS fonts, but CI's Linux fonts cut 19 of 162 cases (run 47658036408)
@@ -413,6 +416,9 @@ export const TEXT = {
     raceLost: l => (l.path === 'exploration' ? `You: marker lost${Number.isInteger(l.bell) ? ` at turn ${l.bell}` : ''} (held ${l.held}/${l.hold})` : `You: council streak lost (chosen ${l.k}/${l.need})`),
     // (recs-race Q-LP50-1 (a)) nations that would win together on one path: "Borealis + Ember"
     raceWith: names => [].concat(names).join(EN_WITH),
+    // (fix-bh7, owner Q-BH7-5 (a))
+    racePart: (who, path) => `${who} (${path})`,
+    raceRivalCross: parts => `Race: ${[].concat(parts).join(EN_WITH)} — their win is being confirmed`,
     // (recs-race Q-LP51-1 (a)) the rule's floor, no guessed turn
     raceOneMore: (who, k, need, hold) => `Race: ${who} (captured ${k}/${need} flag castles) — one more, then ${turnsEn(hold)}`,
     // (owner Q-LP46-2 (a): the result screen's "Final standings" — every nation's best path at the result; Unciv, Freeciv,
@@ -441,7 +447,7 @@ export const TEXT = {
     howto: '攻めるには：軍勢 → 進軍を開き、城の「ここへ進軍」を押します。',
     rival: (n, k, need, left) => (left === 0 ? TEXT.ja.rivalConfirming(n, need) : `ライバル ${n}：${k}/${need}${left !== null ? `（このままだと${left}ターン後に勝利）` : ''}`),
     others: 'ほかの国',
-    wave: (t, troops) => (t === 0 ? `ほかの国の次の攻撃の波：このターン（1軍勢 約${num(troops)}兵）` : `ほかの国の次の攻撃の波まで ${t} ターン（1軍勢 約${num(troops)}兵）`),
+    wave: (t, troops, lead = null) => { const size = Number.isFinite(lead) && lead !== troops ? `ほかの国の軍勢 約${num(troops)}兵・ライバル 約${num(lead)}兵` : `1軍勢 約${num(troops)}兵`; return t === 0 ? `ほかの国の次の攻撃の波：このターン（${size}）` : `ほかの国の次の攻撃の波まで ${t} ターン（${size}）`; },
     late: every => `ほかの国の波は ${every} ターンごとになり、毎回より大きくなります。`,
     confirming: need => `${need}つとも守り切りました ✓ 勝利を確かめています。数ターンで結果が出ます。`,
     pillConfirming: need => `守り切った ${need}/${need} ✓ 確認中…`,
@@ -618,9 +624,9 @@ export const TEXT = {
     dipKeptLine: (a, b, f, turn) => `ターン ${turn}：${a}と${b}の休戦が守られました（名声 +${f}）。`,
     dipBrokenLine: (a, b, turn) => `ターン ${turn}：${a}と${b}の休戦が破られました。`,
     dipSessionLine: (n, turn) => (n === null ? `ターン ${turn}：会議はだれも選びませんでした。` : `ターン ${turn}：会議は${n}を選びました。`),
-    dipCountLine: (turn, mine, buy, against, tops, chosen, k, need, needVotes, tie = false) => {
+    dipCountLine: (turn, mine, buy, against, tops, chosen, k, need, needVotes, tie = false, nobody = null) => {
       const parts = [...(buy ? [`買った票 +${buy}`] : []), ...[].concat(against ?? []).filter(Array.isArray).map(([n, v]) => `${n}の反対票 −${v}`)];
-      return `${turn === null ? '会議' : `ターン ${turn} の会議`}：あなた ${mine}票${parts.length ? `（${parts.join('・')}）` : ''}${tops?.length ? `・${[].concat(tops).filter(Array.isArray).map(([n, v]) => `${n} ${v}票`).join('、')}` : ''} → ${chosen === null ? `だれも選ばれず（${needVotes}国の票が必要）` : chosen === 'you' ? `あなたの国が選ばれた（${k}/${need}）` : `${chosen}が選ばれた（${k}/${need}）`}${chosen !== null && tie ? '（同票：援助がいちばん多い）' : ''}`;
+      return `${turn === null ? '会議' : `ターン ${turn} の会議`}：あなた ${mine}票${parts.length ? `（${parts.join('・')}）` : ''}${tops?.length ? `・${[].concat(tops).filter(Array.isArray).map(([n, v]) => `${n} ${v}票`).join('、')}` : ''} → ${chosen === null ? `だれも選ばれず（${nobody?.aid ? '同票：援助も同じ' : nobody?.short ? `同票：${nobody.short === 'you' ? 'あなたの国' : nobody.short}は${needVotes}国の票に届かず` : `${needVotes}国の票が必要`}）` : chosen === 'you' ? `あなたの国が選ばれた（${k}/${need}）` : `${chosen}が選ばれた（${k}/${need}）`}${chosen !== null && tie ? '（同票：援助がいちばん多い）' : ''}`;
     },
     dipStreakEnded: (need) => `世界会議に続けて選ばれていたのが途切れました（0/${need}）。`,
     dipNote: 'この体験版では、世界会議は勝ちに数えるだけです。届けた荷は本当にあなたの村から出ていきます。',
@@ -670,7 +676,7 @@ export const TEXT = {
       economy: pct => `大建造物 ${pct}%`,
       exploration: (held, hold) => `未踏の印 ${held}/${hold}`,
       diplomacy: (k, need, votes, needVotes, next, now, you = false, against = null) => `世界会議 ${k}/${need}・票 ${votes}（${needVotes}票で選ばれる${against ? `・${against[0]}が反対票を${against[1]}つ入れられます` : ''}）${next === null ? '' : next < now ? `・ターン ${next} の会議を数えています` : `・次の会議 ターン ${next}${!you ? '' : `（${next === now ? 'このターン' : `あと${next - now}ターン`}）`}`}`,
-      dipDue: (k, need) => `世界会議 ${k}/${need}`,
+      dipDue: (k, need, against = null, side = false) => `世界会議 ${k}/${need}${!against ? '' : side ? `（${against[0]}反対${against[1]}）` : `・${against[0]}が反対票を${against[1]}つ入れられます`}`,
       // (fix-lp69, owner Q-LP69-1 (a)) 横向き：「あなた：会議 1/2・票2/3（フィヨルダル反対2）・次 t123（あと10）」
       diplomacySide: (k, need, votes, needVotes, next, now, you = false, against = null) => `会議 ${k}/${need}・票${votes}/${needVotes}${against ? `（${against[0]}反対${against[1]}）` : ''}${next === null ? '' : next < now ? `・t${next} 集計中` : `・次 t${next}${!you ? '' : `（${next === now ? 'このターン' : `あと${next - now}`}）`}`}`,
     },
@@ -682,6 +688,8 @@ export const TEXT = {
     // (fix-loop60, loop-play60 nit-2: the race line's 「と」 — recs-race Q-LP50-1 (a) / #476 — joins co-winners everywhere in
     //  JA: the result, the frozen card's 「…の勝ちです」, 世界初, the chronicle; it was " + " there, 「と」 in the race line)
     raceWith: names => [].concat(names).join('と'),
+    racePart: (who, path) => `${who}（${path}）`,
+    raceRivalCross: parts => `競争：${[].concat(parts).join('と')}勝ちを確かめています`,
     raceOneMore: (who, k, need, hold) => `競争：${who}（旗の城 ${k}/${need} を取った）あと1つで、そこから${hold}ターン`,
     standings: '最終順位',
     standYou: n => `${n}（あなた）`,
@@ -729,7 +737,7 @@ export function cardModel(g) {
     //  its judge runs after the turn's resolve, and the result came ~3 turns (~36 s) after the third ✓ with no word)
     confirming: !g.result && posted && (me?.capturedLong ?? 0) >= g.need,
     frozenAt: g.frozen ? g.frozen.bell : null, since: g.frozen ? [...sinceLines(g.castles, g.frozen.live), ...sinceTechs(g.science, g.frozen.live.science), ...sinceWorks(g.economy, g.frozen.live.economy), ...sinceMarker(g.frozen.live.exploration, g.frozen.bell), ...sinceCouncils(g.frozen.live.diplomacy, g.frozen.bell)] : [],
-    turn: g.turn, castles, rivals, nextWave: g.nextWave !== null && g.nextWave !== undefined ? Math.max(0, g.nextWave - g.turn) : null, waveTroops: g.waveTroops, late: g.late === true && g.nextWave !== null && g.nextWave !== undefined ? (g.rules.lateEvery ?? null) : null, result: g.result, player: g.player, turnSecs: g.turnSecs, posted_: g.posted, science: scienceModel(g), economy: economyModel(g), exploration: explorationModel(g), diplomacy: diplomacyModel(g), race: raceModel(g) };
+    turn: g.turn, castles, rivals, nextWave: g.nextWave !== null && g.nextWave !== undefined ? Math.max(0, g.nextWave - g.turn) : null, waveTroops: g.waveTroops, waveLeaderTroops: Number.isFinite(g.waveLeaderTroops) ? g.waveLeaderTroops : null, late: g.late === true && g.nextWave !== null && g.nextWave !== undefined ? (g.rules.lateEvery ?? null) : null, result: g.result, player: g.player, turnSecs: g.turnSecs, posted_: g.posted, science: scienceModel(g), economy: economyModel(g), exploration: explorationModel(g), diplomacy: diplomacyModel(g), race: raceModel(g) };
 }
 
 /**
@@ -914,7 +922,25 @@ export function councilCountLine(x, me, rules, t = T(), { stamped = false } = {}
   const others = total.map((v, n) => [n, v]).filter(([n]) => n !== me), top = others.length ? Math.max(...others.map(([, v]) => v)) : 0;
   const tops = top > 0 ? others.filter(([, v]) => v === top).map(([n, v]) => [nationName(n), v]) : [];
   const chosen = x.chosen === null || x.chosen === undefined ? null : x.chosen === me ? 'you' : nationName(x.chosen);
-  return t.dipCountLine(stamped ? null : x.bell, mine, buy, against.map(([n, k]) => [nationName(n), k]), tops, chosen, x.streak ?? 0, rules?.needStreak ?? 2, rules?.needVotes ?? 3, councilTie(x));
+  return t.dipCountLine(stamped ? null : x.bell, mine, buy, against.map(([n, k]) => [nationName(n), k]), tops, chosen, x.streak ?? 0, rules?.needStreak ?? 2, rules?.needVotes ?? 3, councilTie(x), nobodyWhy(x, me, rules));
+}
+/**
+ * (fix-bh7, owner Q-BH7-7 (a), r0ze 2026-12-07 18:55) Why session `x` chose nobody when its top total was a tie
+ * (demodiplo.mjs tally: on a top tie with `tieBreak` 'aid' the tied nation with the most aid delivered is chosen if it has
+ * `needVotes` real votes): `{aid: true}` — the tied nations delivered equal aid —, `{short: 'you' | name}` — the aid
+ * winner lacked the real votes — or null (no top tie, or a record without `tied` / `aidGiven`: the votes needed, as before).
+ * bug-hunt-1207 R5: "you 3 votes · Aster 3 → nobody chosen (3 nations needed)" with both at 3. Pure.
+ */
+export function nobodyWhy(x, me, rules) {
+  if (!x || (x.chosen !== null && x.chosen !== undefined) || !Array.isArray(x.tied) || x.tied.length < 2 || !Array.isArray(x.aidGiven)) return null;
+  if ((rules?.tieBreak ?? 'aid') !== 'aid') return null;
+  // (a tie at 0 votes — nobody voted — is no tie that decided anything: the votes needed, as before)
+  if (!(Math.max(...x.tied.map(n => x.total?.[n] ?? 0)) > 0)) return null;
+  const most = Math.max(...x.tied.map(n => x.aidGiven[n] ?? 0)), top = x.tied.filter(n => (x.aidGiven[n] ?? 0) === most);
+  const real = n => (Array.isArray(x.base) ? (x.base[n] ?? 0) >= (rules?.needVotes ?? 3) : true);
+  // equal aid: the tie is the reason only when a tied nation had the real votes (else nobody was short of a tie-break only)
+  if (top.length > 1) return top.some(real) ? { aid: true } : null;
+  return { short: top[0] === me ? 'you' : nationName(top[0]) };
 }
 /**
  * (fix-lp65, owner Q-LP65-3 (a), inbox 2026-12-06-0352) Whether session `x` chose its nation by the tie-break — the chosen
@@ -2007,15 +2033,32 @@ export function restoredPrev(sec, g) {
 export const FLASH_MS = 9_000;
 
 const CSS = `
-#demo-goal{position:fixed;left:12px;top:112px;z-index:21;width:310px;max-height:calc(100vh - 260px);overflow:auto;background:rgba(18,38,34,.94);color:#f3ead2;border:1px solid #c9a24a;border-radius:10px;font:13px/1.35 system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.35)}
+#demo-goal{position:fixed;left:12px;top:112px;z-index:21;width:310px;max-height:calc(100vh - 260px);overflow:auto;background:rgba(18,38,34,.94);color:#f3ead2;border:1px solid #c9a24a;border-radius:10px;font:var(--t2)/var(--lh-text) var(--ui);box-shadow:0 4px 14px rgba(0,0,0,.35)}
 #demo-goal header{display:flex;align-items:center;gap:6px;padding:7px 10px;border-bottom:1px solid rgba(201,162,74,.4);font-weight:700}
 #demo-goal header .dg-pill{margin-left:auto;font-weight:600;color:#ffd24d}
 #demo-goal header .dg-again{color:#ffd24d;border-color:#c9a24a}
 #demo-goal header button{background:none;border:1px solid rgba(243,234,210,.4);color:inherit;border-radius:6px;padding:1px 7px;font:inherit;font-weight:500;cursor:pointer}
+/* (typography-2, Q-VTP-2 (b) fixed with Q-TP-4 (a): Show / Fold is one word and never breaks inside it — 「ひら/く」 at 390
+   JA ran its second line out of the card over the map. #503 had this alone, and at 320 px the narrower title went under the
+   open sheet; now the card is its pill there while the sheet is open (phonelayout.mjs PILL_ONLY), so nothing goes under.
+   Owner Q-VTP2-2 (a), 12-05 15:16: one line at every width, not only in the pill mode — with the 14 px card type a broken
+   button made the folded card 141 px (EN) / 124 px (JA) tall instead of 101) */
+#demo-goal header button{flex:none;white-space:nowrap}
 #demo-goal .dg-body{padding:7px 10px 9px}
 #demo-goal{scroll-padding-top:calc(var(--dg-stuck,0px) + 8px)}
 #demo-goal > header{position:sticky;top:0;z-index:2;background:#122622}
 #demo-goal > .dg-race{position:sticky;top:var(--dg-hh,0px);z-index:2;background:#122622}
+/* (fix-503e, owner Q-MQ54-1 (a), r0ze 2026-12-07 18:55) a judged card whose room is less than its sticky part + the ended
+   line (1440x900 rail with "While you wait" long: 229 px; the 14 px header wraps to 99 px, the EN ended line 105 px on
+   macOS and a line more on Linux) lets the header scroll too, so the ended line can come into view whole — goalUnstick */
+#demo-goal.dg-unstick > header{position:static}
+/* (polish-vtp7, owner Q-VTP7-1 (b), r0ze 2026-12-07 23:33) the buttons of the header never break or shrink (above), so
+   the judged header — "You won — Play again" + "Fold" — left the 14 px title 59 px of the 310 px card: 4 rows, header
+   99 px; with Linux fonts (DejaVu Sans) 45 px, one word per row, 141 px (verify-typography-pass7). When the buttons
+   leave the title less than TITLE_MIN it takes its own row above them (titleRowWanted sets the class): two rows, 60 px.
+   The flag stays left of it (16 px + the 6 px gap), the buttons keep the right edge. No type change. */
+#demo-goal.dg-title-row > header{flex-wrap:wrap;row-gap:3px}
+#demo-goal.dg-title-row > header > span:not(.dg-pill){flex:1 1 0;min-width:calc(100% - 23px)}
 #demo-goal :focus-visible{outline-color:#f0d48a}
 #demo-goal .dg-race{margin:0;padding:4px 10px;border-bottom:1px solid rgba(201,162,74,.3);font-size:12px;line-height:1.3;color:#ffd2c8}
 #demo-goal .dg-race>.dg-race-side{display:none}
@@ -2023,10 +2066,10 @@ const CSS = `
 #demo-goal p{margin:0 0 6px}
 #demo-goal .dg-me,#demo-goal .dg-ended{font-weight:700;color:#ffd24d}
 #demo-goal ul{list-style:none;margin:4px 0 6px;padding:0}
-#demo-goal li{display:flex;align-items:center;gap:6px;padding:2px 0;border-top:1px solid rgba(243,234,210,.12);line-height:1.25}
+#demo-goal li{display:flex;align-items:center;gap:6px;padding:2px 0;border-top:1px solid rgba(243,234,210,.12);line-height:var(--lh-label)}
 #demo-goal li .dg-flag{width:12px;height:12px;border-radius:2px;flex:none;border:1px solid rgba(0,0,0,.4)}
 #demo-goal li .dg-name{flex:1;min-width:0}
-#demo-goal li .dg-sub{font-size:11.5px;opacity:.82}
+#demo-goal li .dg-sub{font-size:var(--t1);opacity:.82}
 #demo-goal li .dg-sub::before{content:' · '}
 #demo-goal li .dg-bar{display:block;height:4px;background:rgba(243,234,210,.18);border-radius:2px;margin-top:2px}
 #demo-goal li .dg-bar i{display:block;height:4px;background:#ffd24d;border-radius:2px}
@@ -2035,7 +2078,7 @@ const CSS = `
 #demo-goal button[data-dg-start-go]{background:#c9a24a;color:#1a1408;border:0;border-radius:6px;padding:3px 9px;margin-top:3px;min-height:30px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;touch-action:manipulation}
 #demo-goal .dg-rival{color:#ffb4a6;font-weight:600}
 #demo-goal .dg-muted{opacity:.8;font-size:12px}
-#demo-goal h3.dg-path{margin:8px 0 3px;font-size:12.5px;letter-spacing:.02em;color:#ffd24d;border-top:1px solid rgba(201,162,74,.4);padding-top:6px}
+#demo-goal h3.dg-path{margin:8px 0 3px;font-size:var(--t1);letter-spacing:.02em;color:#ffd24d;border-top:1px solid rgba(201,162,74,.4);padding-top:6px}
 #demo-goal h4.dg-sub-h{margin:6px 0 2px;font-size:12px;color:#e8d9a8}
 #demo-goal ul.dg-dip-nations li,#demo-goal ul.dg-dip-req li{display:block}
 #demo-goal .dg-dip-votes button[aria-pressed="true"]{outline:2px solid #ffd24d}
@@ -2054,26 +2097,26 @@ const CSS = `
 #demo-goal.dg-short:not(.dg-forced) .dg-body{display:none}
 #demo-goal.dg-forced{z-index:37}
 #demo-goal.dg-tight:not(.dg-judged) .dg-me,#demo-goal.dg-tight:not(.dg-judged) .dg-ended,#demo-goal.dg-tight:not(.dg-judged) .dg-rule,#demo-goal.dg-tight:not(.dg-judged) .dg-rival,#demo-goal.dg-tight:not(.dg-judged) .dg-muted{display:none}
-.demo-castle{position:fixed;z-index:2;pointer-events:none;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;font:700 11px/1 system-ui,sans-serif}
+.demo-castle{position:fixed;z-index:2;pointer-events:none;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;font:700 11px/1 var(--ui)}
 .demo-castle svg{filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
-.demo-caravan{position:fixed;z-index:2;pointer-events:none;transform:translate(-50%,-50%);width:13px;height:13px;border-radius:3px;border:2px solid;box-shadow:0 1px 3px rgba(0,0,0,.6);font:700 9px/9px system-ui,sans-serif;color:#fff;text-align:center}
+.demo-caravan{position:fixed;z-index:2;pointer-events:none;transform:translate(-50%,-50%);width:13px;height:13px;border-radius:3px;border:2px solid;box-shadow:0 1px 3px rgba(0,0,0,.6);font:700 9px/9px var(--ui);color:#fff;text-align:center}
 #demo-goal .dg-eco-send{background:#c9a24a;color:#1a1408;border:0;border-radius:6px;padding:5px 9px;font:inherit;font-weight:700;cursor:pointer;min-height:30px;touch-action:manipulation;text-align:left}
 .demo-castle span{margin-top:1px;padding:1px 4px;border-radius:4px;background:rgba(18,38,34,.88);color:#ffd24d;white-space:nowrap}
 #demo-result{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;background:rgba(8,14,12,.62)}
-#demo-result .dr-card{background:#f6efdc;color:#1d2a26;border:2px solid #c9a24a;border-radius:14px;padding:22px 26px;max-width:min(440px,92vw);text-align:center;font:15px/1.45 system-ui,sans-serif;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+#demo-result .dr-card{background:#f6efdc;color:#1d2a26;border:2px solid #c9a24a;border-radius:14px;padding:22px 26px;max-width:min(440px,92vw);text-align:center;font:var(--t2)/var(--lh-text) var(--ui);box-shadow:0 10px 40px rgba(0,0,0,.5)}
 #demo-result h2{margin:0 0 8px;font-size:30px}
 #demo-result.won h2{color:#8a6d00}
 #demo-result.lost h2{color:#81242c}
 #demo-result .dr-card{max-height:92vh;overflow:auto}
 #demo-result .dr-stand{margin:10px 0 0;text-align:left}
-#demo-result .dr-stand h3{margin:0 0 4px;font-size:15px;color:#1f4d44}
+#demo-result .dr-stand h3{margin:0 0 4px;font-size:var(--t2);color:#1f4d44}
 #demo-result .dr-stand ol{list-style:none;margin:0;padding:0}
-#demo-result .dr-stand li{display:flex;align-items:baseline;gap:6px;padding:3px 0;border-top:1px solid rgba(29,42,38,.15);font-size:13.5px;line-height:1.3}
+#demo-result .dr-stand li{display:flex;align-items:baseline;gap:6px;padding:3px 0;border-top:1px solid rgba(29,42,38,.15);font-size:var(--t2);line-height:var(--lh-label)}
 #demo-result .dr-stand li.dr-you{font-weight:700}
 #demo-result .dr-flag{width:11px;height:11px;border-radius:2px;flex:none;border:1px solid rgba(0,0,0,.4);align-self:center}
 #demo-result .dr-who{flex:none;min-width:5.5em}
 #demo-result .dr-what{flex:1;min-width:0}
-#demo-result .dr-note{margin:10px 0 0;font-size:13px;opacity:.85}
+#demo-result .dr-note{margin:10px 0 0;font-size:var(--t2);opacity:.85}
 #demo-result .dr-acts{display:flex;gap:10px;justify-content:center;margin-top:14px;flex-wrap:wrap}
 #demo-result .dr-real{margin:14px 0 0;padding:10px 0 0;border-top:1px solid rgba(29,42,38,.2)}
 #demo-result .dr-real p{margin:0 0 8px;font-size:13.5px;line-height:1.4;color:#1f4d44}
@@ -2082,7 +2125,7 @@ const CSS = `
 #demo-result button{border-radius:8px;padding:9px 16px;font:inherit;font-weight:700;cursor:pointer;border:1px solid #1d2a26;background:#fff}
 #demo-result button.primary{background:#1f4d44;color:#fff;border-color:#1f4d44}
 body[data-doc="wide"] #demo-goal{visibility:hidden}
-#panel .dg-pickline{margin:6px 0 2px;padding:6px 9px;border:1px solid rgba(201,162,74,.6);border-radius:8px;background:rgba(18,38,34,.6);color:#ffd24d;font:600 13px/1.35 system-ui,sans-serif}
+#panel .dg-pickline{margin:6px 0 2px;padding:6px 9px;border:1px solid rgba(201,162,74,.6);border-radius:8px;background:rgba(18,38,34,.6);color:#ffd24d;font:600 var(--t2)/1.35 var(--ui)}
 @media (max-width:759px){#demo-goal{top:150px;left:8px;width:calc(100vw - 80px);max-height:52vh}#demo-goal.folded{width:auto;max-width:calc(100vw - 80px)}}
 `;
 
@@ -2094,7 +2137,22 @@ function flagSvg(n) {
 /** The unexplored marker: a cairn with a pennant — grey while nobody holds it, its holder's colour while one does — drawn as a
  *  standard with its tile's survey ring and the hold as an arc (path-exploration: pathexplore.mjs markerStandardSvg; the
  *  launcher's canvas copy, map/goalmarker.mjs, keeps the plain mark). */
-function markerSvg(n, held = 0, hold = 0) { return markerStandardSvg(Number.isInteger(n) ? n : null, held, hold); }
+function markerSvg(n, held = 0, hold = 0) { return pathMods?.markerStandardSvg?.(Number.isInteger(n) ? n : null, held, hold) ?? ''; }
+
+/** (lazy-pathfx) The path effects' chunk (pathfx-lazy.mjs: economyfx.mjs, pathexplore.mjs, pathchron.mjs) once loaded (null before): the card's
+ *  poll waits for them before it takes its first record, so every marker and cart is drawn with them as before. */
+let pathMods = null;
+let pathModsP = null;
+/** Load them (once); a failed load leaves plain markers (the card itself never waits on it again). */
+function pathFxReady() {
+  pathModsP ??= import('./pathfx-lazy.mjs')
+    .then(x => (pathMods = { createEconomyFx: x.createEconomyFx, markerStandardSvg: x.markerStandardSvg, pathEvents: x.pathEvents }), () => (pathMods = {}));
+  return pathModsP;
+}
+/** What the card calls while the economy presentation is not made (or its chunk did not load): nothing drawn or held. */
+/** The science and economy paths' chronicle lines (pathchron.mjs, from the chunk: warn runs after the poll waited for it). */
+const pathEvents = (prev, g) => pathMods?.pathEvents?.(prev, g) ?? [];
+const NO_ECO = Object.freeze({ step: () => [], holding: () => false, siteHtml: () => '', cart: () => null, cartOf: () => '', glide: () => 0 });
 
 /**
  * The card's HTML from its model `m` and the words `t` (pure: the tests read it): `composing` a march, the castles that
@@ -2114,7 +2172,7 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
     const ended = m.result ? `<p class="dg-ended" role="status" data-dg-ended="${esc(m.result.state)}">${esc(t.ended(m.result.state, t.raceWith(m.result.nations.filter(n => n !== m.player).map(nationName))))}</p>` : '';
     // (fix-loop41, loop-play41 nit-1: with more than one path the result line stands above them all, not under "Flag castles")
     body = `<p class="dg-rule">${esc(t.rule(m.need, m.hold))}</p>${any ? '' : ended}<p class="dg-me" data-dg-me="${m.captured}" data-dg-long="${m.capturedLong}"${m.frozenAt !== null && m.frozenAt !== undefined ? ` data-dg-frozen="${m.frozenAt}"` : ''}>${esc(m.frozenAt !== null && m.frozenAt !== undefined ? t.yoursAt(m.capturedLong, m.need, m.captured, m.frozenAt) : t.yours(m.capturedLong, m.need, m.captured))}</p>${m.confirming ? `<p class="dg-me dg-confirming" role="status">${esc(t.confirming(m.need))}</p>` : ''}<ul>${items}</ul>${m.since?.length ? `<p class="dg-muted dg-since" data-dg-since="${m.since.length}">${esc(t.since(m.since))}</p>` : ''}${rivals}
-      ${m.nextWave !== null ? `<p class="dg-muted">${esc(t.wave(m.nextWave, m.waveTroops))}</p>` : ''}${m.late ? `<p class="dg-muted">${esc(t.late(m.late))}</p>` : ''}${composing || m.result ? '' : `<p class="dg-muted">${esc(t.howto)}</p>`}`;
+      ${m.nextWave !== null ? `<p class="dg-muted">${esc(t.wave(m.nextWave, m.waveTroops, m.waveLeaderTroops))}</p>` : ''}${m.late ? `<p class="dg-muted">${esc(t.late(m.late))}</p>` : ''}${composing || m.result ? '' : `<p class="dg-muted">${esc(t.howto)}</p>`}`;
     // (item ㉑: the science path under the castles, and the one-line "any one path" rule above them)
     if (any) body = `<p class="dg-rule dg-any">${esc(any)}</p>${bestStartRow(m, t)}${ended}<h3 class="dg-path">${esc(t.pathName.territory)}</h3>${body}`;
     // (fix-loop46, loop-play46 nit-2: the last Contribute's line — "You contributed 60 science to Masonry. …" — stood from
@@ -2349,6 +2407,15 @@ export function raceModel(g) {
     const words = raceWords(rival, TEXT.en), with_ = cands.filter(c => c.nation !== rival.nation && c.path === rival.path && c.left === rival.left && raceWords(c, TEXT.en) === words).map(c => c.nation);
     if (with_.length) rival = { ...rival, with: [...new Set(with_)].sort((a, b) => a - b) };
   }
+  // (fix-bh7, owner Q-BH7-5 (a), r0ze 2026-12-07 18:55) a reached rival (`left` 0) and other nations that reached ANOTHER path
+  //  at the same reach turn share the win (demowin.mjs firstWin: a same turn ties over all paths): named together, each
+  //  with its own path — "Race: Borealis (holds 3/3 flag castles) + Ember (science 3/3) — their win is being confirmed".
+  //  bug-hunt-1207 R3: Borealis's castles and Ember's 3rd tech both at 134 — only Borealis was named.
+  if (rival && rival.left === 0) {
+    const rt = reachTurnOf(g, rival.nation, rival.path), named = new Set([rival.nation, ...(rival.with ?? [])]), cross = [];
+    if (rt !== null) for (const c of cands) if (!named.has(c.nation) && c.left === 0 && c.path !== rival.path && reachTurnOf(g, c.nation, c.path) === rt) { named.add(c.nation); cross.push(c); }
+    if (cross.length) rival = { ...rival, cross: cross.sort((a, b) => a.nation - b.nation) };
+  }
   const mine = pathsOf(g, g.player, at).filter(p => begun(g, p)).sort((a, b) => sooner(b, a));
   // (recs-race, owner Q-LP54-2 (b)) a path the player was on and lost, while it has no path begun now
   const lost = mine.length ? null : lostOwnPath(g);
@@ -2373,6 +2440,9 @@ export function raceModel(g) {
   //  "being confirmed", until that turn is resolved. Loop-play65 j3/p7: Ember reached Borealis's castle at 143; t144 read
   //  "You: hold 3/3 flag castles, about 1 turn", t145 "being confirmed", then "flag castles 2/3 held long".
   if (you && you.path === 'territory' && you.left !== null && !you.late && castleUnderArrival(g)) you = { ...you, late: true };
+  // (fix-bh7, owner Q-BH7-5 (c)) a rival has reached a path's goal at or before this turn while the player's own is still
+  //  counting down: the countdown can no longer come true (the judge takes the earliest turn) — the count only
+  if (you && Number.isInteger(you.left) && you.left > 0 && !you.late && rivalReachedBy(g, at, nations)) you = { ...you, late: true };
   return { rival, you, ...(lost ? { lost } : {}) };
 }
 /**
@@ -2395,9 +2465,23 @@ export function lostOwnPath(g) {
   if (di >= 0 && di < ss.length - 1 && !(g.diplomacy.streak && g.diplomacy.streak.nation === me)) return { path: 'diplomacy', k: ss[di].streak ?? 1, need: g.diplomacy.rules?.needStreak ?? 2 };
   return null;
 }
-/** (fix-lp65-2) A castle counted for the player has a revealed arrival of another nation whose turn is not resolved yet. Pure. */
+/** (fix-bh7, owner Q-BH7-5 (c)) Some nation other than the player has reached a path's goal at or before turn `at`. Pure. */
+export function rivalReachedBy(g, at, nations = KEYS.length) {
+  for (let n = 0; n < nations; n++) {
+    if (n === g.player) continue;
+    if ([...LATE_PATHS].some(p => { const x = reachTurnOf(g, n, p); return x !== null && x <= at; }) || pathsOf(g, n, at).some(p => p.left === 0)) return true;
+  }
+  return false;
+}
+/**
+ * (fix-lp65-2) A castle counted for the player has a revealed arrival of another nation whose turn is not resolved yet.
+ * (fix-bh7, owner Q-BH7-6 (a), r0ze 2026-12-07 18:55) Only the castles that count for the reach turn — the first `need` by
+ * `longAt` (demogoal.mjs progressOf: reachAt = captured[need − 1].longAt): an arrival on a castle beyond them cannot move
+ * it (bug-hunt-1207 R4: need 3, 4 captured, an arrival on the 4th hid "about 7 turns"). Pure.
+ */
 export function castleUnderArrival(g) {
-  const mine = (g?.progress ?? []).find(x => x.nation === g.player)?.castles ?? [];
+  const all = (g?.progress ?? []).find(x => x.nation === g.player)?.castles ?? [], need = Number(g?.need) || 0;
+  const mine = need > 0 ? [...all].sort((a, b) => (a.longAt ?? Infinity) - (b.longAt ?? Infinity) || a.p - b.p || a.q - b.q).slice(0, need) : all;
   return (g?.arriving ?? []).some(a => a.nation !== g.player && mine.some(c => c.p === a.p && c.q === a.q && c.tile === a.tile));
 }
 /** The race line's words; `side`: a phone held sideways (fix-lp69, owner Q-LP69-1 (a): the council in short words). Pure. */
@@ -2419,8 +2503,13 @@ export function raceHtml(r, t = T()) {
 function rivalWords(rv, t, side = false) {
   // (Q-LP50-1 (a)) co-winners on one path named together
   const who = rv.with?.length ? t.raceWith([rv.nation, ...rv.with].map(nationName)) : nationName(rv.nation);
+  // (fix-bh7, owner Q-BH7-5 (a)) co-winners across paths on the same reach turn, each with its own path
+  if (rv.cross?.length) return t.raceRivalCross([t.racePart(who, raceWords(rv, t, false, side)), ...rv.cross.map(c => t.racePart(nationName(c.nation), raceWords(c, t, false, side)))]);
   // (Q-LP49-2 (a)) a rival one council from winning (chosen need − 1 times in a row, the next council known)
-  if (rv.path === 'diplomacy' && rv.left === null && rv.k === rv.need - 1 && Number.isInteger(rv.next)) return t.raceDip(who, t.race.dipDue(rv.k, rv.need), rv.next, rv.now);
+  //  (fix-bh7, owner Q-BH7-3 (a), r0ze 2026-12-07 18:55) with the #513 counter-vote clause when the castle rival can vote
+  //  against it: "Race: Borealis (council 1/2; Cinder can vote 2 against) — wins if chosen at turn 153" (a long line ends in
+  //  an ellipsis, Q-FLP62-1 (a))
+  if (rv.path === 'diplomacy' && rv.left === null && rv.k === rv.need - 1 && Number.isInteger(rv.next)) return t.raceDip(who, t.race.dipDue(rv.k, rv.need, rv.against ? [nationName(rv.against.by), rv.against.k] : null, side), rv.next, rv.now);
   // (Q-LP51-1 (a)) a rival one capture from a castle countdown
   if (rv.oneMore) return t.raceOneMore(who, Math.min(rv.need, rv.k), rv.need, rv.oneMore);
   return t.raceRival(who, raceWords(rv, t, false, side), rv.left);
@@ -2599,7 +2688,70 @@ export function revealInCard(card, el, pad = 8, inset = 0) {
 export function stuckOf(card) {
   const h = card?.querySelector?.(':scope > header'), r = card?.querySelector?.(':scope > .dg-race');
   const hh = h?.getBoundingClientRect ? h.getBoundingClientRect().height : 0, rh = r?.getBoundingClientRect ? r.getBoundingClientRect().height : 0;
+  // (fix-503e) a card that let its header scroll (goalUnstick) has nothing stuck: the focus needs no inset
+  if (card?.classList?.contains?.('dg-unstick')) return { hh: 0, stuck: 0 };
   return { hh: Math.ceil(hh), stuck: Math.ceil(hh + rh) };
+}
+/**
+ * (fix-503e, owner Q-MQ54-1 (a), r0ze 2026-12-07 18:55; merge-queue-54: #503's 14 px type × #489's sticky header) Whether
+ * the judged goal card lets its header scroll with the body (`dg-unstick`): when the card scrolls inside and its room
+ * (clientHeight) is less than the sticky part (header + race line: a judged card has no race line) + the ended line + the
+ * 8 px of scroll-padding, the ended line could never stand whole under it (1440x900, "While you wait" 16 rows: room 229,
+ * header 99, EN ended line 105 on macOS, more with Linux fonts). Not a short or folded card (its room is the header and
+ * race line by design: Q-TG33-2 (a)). Read from the boxes as they are, whatever `dg-unstick` is now (position does not
+ * change their heights), so it does not flip back and forth. Pure but for the reads.
+ */
+export function goalUnstick(card) {
+  const e = card?.querySelector?.('.dg-ended');
+  if (!e?.getBoundingClientRect || !card.classList?.contains?.('dg-judged')) return false;
+  if (card.classList.contains('dg-short') || card.classList.contains('folded')) return false;
+  if (!(card.scrollHeight > card.clientHeight + 1)) return false;
+  const h = card.querySelector(':scope > header'), r = card.querySelector(':scope > .dg-race');
+  const part = (h?.getBoundingClientRect?.().height ?? 0) + (r?.getBoundingClientRect?.().height ?? 0);
+  return Math.ceil(part) + Math.ceil(e.getBoundingClientRect().height) + 8 > card.clientHeight;
+}
+/** (polish-vtp7, owner Q-VTP7-1 (b)) The least width the header's buttons may leave the title beside them (px). */
+export const TITLE_MIN = 120;
+const TITLE_NEED = new Map();
+/** What the title needs on one line (px), from the text and its computed font — no node added: Infinity where it cannot be told. */
+function titleNeed(title, view) {
+  const text = title.textContent ?? '', cs = view?.getComputedStyle?.(title);
+  if (!cs || !text) return Infinity;
+  const ls = parseFloat(cs.letterSpacing) || 0, key = `${cs.fontStyle}|${cs.fontWeight}|${cs.fontSize}|${cs.fontFamily}|${ls}|${text}`;
+  if (TITLE_NEED.has(key)) return TITLE_NEED.get(key);
+  let need = Infinity;
+  try {
+    const ctx = (TITLE_NEED.canvas ??= title.ownerDocument.createElement('canvas')).getContext('2d');
+    ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    need = Math.ceil(ctx.measureText(text).width + ls * [...text].length);
+  } catch { /* no canvas (a test's stand-in document): the title is taken to need TITLE_MIN at least */ }
+  if (TITLE_NEED.size > 64) TITLE_NEED.clear();
+  TITLE_NEED.set(key, need);
+  return need;
+}
+/**
+ * (polish-vtp7, owner Q-VTP7-1 (b), r0ze 2026-12-07 23:33; inbox 2026-12-07-2323-verify-typography-pass7-questions.md)
+ * Whether the header's title takes its own row above the buttons (`dg-title-row`): when the parts of the header that
+ * never shrink — the flag and the buttons ("You won — Play again", Fold / Show: one line each, Q-VTP2-2 (a)) — leave it
+ * less than TITLE_MIN px, and less than it needs on one line (a short title that fits beside them stays there). The
+ * room is the header's own width less those parts (the flag at its drawn 16 px) and the gaps, so it reads the same with
+ * the class on or off: it does not flip. Not while the title is not shown (the pill-only card under an open sheet), nor in the sideways strip, whose
+ * title is one clipped line and whose folded card is as wide as its content (phonelayout.mjs). The pill before the
+ * result is text that wraps and shares the row with the title: not counted (the owner's rule names the buttons).
+ */
+export function titleRowWanted(card, doc = card?.ownerDocument) {
+  const h = card?.querySelector?.(':scope > header'), title = h?.querySelector?.(':scope > span:not(.dg-pill)');
+  const view = doc?.defaultView ?? globalThis;
+  if (!h || !title || !view.getComputedStyle || !title.getClientRects?.().length) return false;
+  if (doc?.body?.classList?.contains?.('dpl-sideways-ok') && view.matchMedia?.(SIDEWAYS).matches) return false;
+  const cs = view.getComputedStyle(h), gap = parseFloat(cs.columnGap) || 0;
+  let room = h.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+  for (const e of h.children) {
+    if (e === title || !/^(button|svg)$/i.test(e.tagName) || !e.getClientRects().length) continue;
+    // (the flag at its drawn size — its width attribute: squeezed beside a wrapped title it reads narrower)
+    room -= (/^svg$/i.test(e.tagName) ? parseFloat(e.getAttribute?.('width')) || e.getBoundingClientRect().width : e.getBoundingClientRect().width) + gap;
+  }
+  return room < Math.min(TITLE_MIN, titleNeed(title, view)) - 0.5;
 }
 /**
  * (fix-loop60) A control of the goal card that took the focus comes into the card's view clear of the sticky header and
@@ -2607,7 +2759,7 @@ export function stuckOf(card) {
  * are always in sight: nothing moves. → the scrollTop change asked.
  */
 export function revealInGoal(card, el) {
-  if (!card || !el || el.closest?.('#demo-goal > header, #demo-goal > .dg-race')) return 0;
+  if (!card || !el || (el.closest?.('#demo-goal > header, #demo-goal > .dg-race') && !card.classList?.contains?.('dg-unstick'))) return 0;
   return revealInCard(card, el, 8, stuckOf(card).stuck);
 }
 /**
@@ -2739,6 +2891,25 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   //  on the card, the card is not rebuilt; the next poll catches up.)
   // (bug-hunt-goalhud-1: the page's phone layout is ≤ 759 px — frontier.css, phonelayout.mjs SIDE_SHEET; it was 700 here)
   const narrow = () => !!globalThis.matchMedia?.('(max-width: 759px)').matches;
+  // (fix-503, owner Q-VTP2-1 (b), 12-05 15:16: the card is its one-line pill while the sheet is open at 360 px wide or
+  //  less OR 460 px tall or less — phonelayout.mjs PILL_ONLY. A window 460 px tall but wider than the phone layout — then
+  //  700 px, 759 px since #495 (800x450 is no longer folded by sheetFold either: its sheet stays "peek") — starts with the card open, not folded, and its title and progress line went under the sheet: while
+  //  the village sheet is open there the card folds by itself (dg-sheet-fold) and opens again when it goes down. A card the
+  //  player opened (Show, or a tap on the pill) stays open: byHand, until the player folds it)
+  let byHand = false;
+  function sheetFold() {
+    const s = doc.getElementById('panel')?.dataset.sheet;
+    // (the village sheet: after Join — before it the nations sheet, where the card's pill is still empty)
+    const joined = last?.posted !== null && last?.posted !== undefined;
+    const want = joined && !!globalThis.matchMedia?.(PILL_ONLY).matches && (s === 'half' || s === 'full');
+    const auto = card.classList.contains('dg-sheet-fold');
+    // (fix-503c, owner Q-VTP4-1 (a), 12-05 21:33: a window at 200 % — 720x450, 640x400 — with a drawer open after Join:
+    //  the card under the top row as sideways, its pill and race line above the sheet — phonelayout.mjs SHORT_SHEET.
+    //  fit() calls this first, so the room below is read at the card's new top)
+    card.classList.toggle('dg-high', joined && narrow() && doc.getElementById('panel')?.dataset.drawer === 'open' && !!globalThis.matchMedia?.(SHORT_SHEET).matches);
+    if (want && !auto && !byHand && !card.classList.contains('folded')) { card.classList.add('folded', 'dg-sheet-fold'); render(true); }
+    else if (!want && auto) { card.classList.remove('folded', 'dg-sheet-fold'); render(true); }
+  }
   // (bug-hunt-goalhud-2: one timer at a time — a first tap's 400 ms timer cleared the hold of a second tap made within it)
   let pressEnd = null;
   card.addEventListener('pointerdown', () => { clearTimeout(pressEnd); pressEnd = null; pressing = Date.now(); });
@@ -2753,8 +2924,8 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     const b = e.target.closest?.('[data-dg]');
     if (!b) return;
     // (squeezed to its header by the left column: "Show" opens it over the column, the player's own choice, until "Fold")
-    if (b.dataset.dg === 'fold' && card.classList.contains('dg-short') && !card.classList.contains('folded')) { card.classList.toggle('dg-forced'); pressing = 0; render(true); return; }
-    if (b.dataset.dg === 'fold') { card.classList.toggle('folded'); pressing = 0; render(true); }
+    if (b.dataset.dg === 'fold' && card.classList.contains('dg-short') && !card.classList.contains('folded')) { card.classList.toggle('dg-forced'); byHand = card.classList.contains('dg-forced'); pressing = 0; render(true); return; }
+    if (b.dataset.dg === 'fold') { card.classList.toggle('folded'); byHand = !card.classList.contains('folded'); card.classList.remove('dg-sheet-fold'); pressing = 0; render(true); }
     if (b.dataset.dg === 'sci') contribute(Number(b.dataset.tech), Number(b.dataset.amount));
     if (b.dataset.dg === 'eco') sendCaravan();
     // (item ㉑ diplomacy: aid, peace, the vote and the favour spend — world inputs, saved and replayed as the caravans)
@@ -3016,6 +3187,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   async function pollOnce() {
     try {
       const live = await globalThis.__wyllsDemo?.world?.();
+      if (eco === NO_ECO) { await pathFxReady(); if (eco === NO_ECO && pathMods.createEconomyFx) eco = pathMods.createEconomyFx({ doc, wake: ms => loop.wakeIn(ms) }); }
       last = live?.goal ? live.goal() : null;
       if (last) { await warn(live, last); settleTails(live, last); }
       try { eco.step(last); } catch { /* the presentation only: never the poll */ }
@@ -3035,7 +3207,9 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     } catch { /* the world is not made yet (or is reloading): the next poll */ }
   }
   const loop = redrawLoop(doc);
-  const eco = createEconomyFx({ doc, wake: ms => loop.wakeIn(ms) });
+  // (lazy-pathfx: made at the first poll, once economyfx.mjs is in — `createEconomyFx({ doc, wake: ms => loop.wakeIn(ms) })`)
+  let eco = NO_ECO;
+  pathFxReady();
   setInterval(poll, 700);
   poll();
   // On a phone the card must never lie over the open drawer (demo-goal-polish-1: an unfolded card covered the Hosts
@@ -3063,6 +3237,10 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   }
   function fit() {
     phoneMarch(doc);   // (Q-LPP-2, phonelayout.mjs)
+    sheetFold();   // (Q-VTP2-1 (b); and Q-VTP4-1 (a) dg-high)
+    // (polish-vtp7, Q-VTP7-1 (b)) the title's own row first: everything below reads the header's height
+    const row = titleRowWanted(card, doc);
+    if (card.classList.contains('dg-title-row') !== row) card.classList.toggle('dg-title-row', row);
     // (Q-LP40-2 (a): the goal card folds to its header while a phone's March card stands — phonelayout.mjs marchUp)
     card.classList.toggle('dg-march-fold', narrow() && doc.body.classList.contains('dpl-marchup'));
     const panel = doc.getElementById('panel'), open = narrow() && panel?.dataset.drawer === 'open';
@@ -3165,6 +3343,9 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   // drawer, a march composed, the hand's card), the window (redraw.mjs; demo-overlay-perf — it was every frame)
   // (fix-loop60 BREAK-1: the race line sticks under the header — its height —, and the focus scrolls clear of both)
   function stick() {
+    // (fix-503e, Q-MQ54-1 (a)) first whether the header sticks at all (goalUnstick), then what is stuck
+    const un = goalUnstick(card);
+    if (card.classList?.contains?.('dg-unstick') !== un) card.classList?.toggle?.('dg-unstick', un);
     const so = stuckOf(card), hv = `${so.hh}px`, sv = `${so.stuck}px`;
     if (!card.style?.setProperty) return;
     if (card.style.getPropertyValue('--dg-hh') !== hv) card.style.setProperty('--dg-hh', hv);

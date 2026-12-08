@@ -1515,6 +1515,17 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 6
         run: node fix-desktop-judged-card.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+      # polish-vtp7 (owner Q-VTP7-1 (b), r0ze 2026-12-07 23:33): the goal card's title takes its own row above the header's
+      # buttons when they leave it under 120 px (the judged header: 4 rows / 99 px, one word per row / 141 px with Linux
+      # fonts -> 2 rows / 64 px). EN + JA x 390x844, 667x375, 1280x800, 1440x900, the page's fonts and a wider face.
+      - name: Walletless demo, the goal card's title takes its own row when the header's buttons leave it under 120 px (Playwright; nothing signs)
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 8
+        run: node polish-vtp7-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
       # test-gaps-32 (#389 Q-LP40-1 / Q-FL40-1 (a)): on the built page joined by the world's keyless test join, a REAL click
       # (desktop) and tap (phone) on the player's own figure and on a rival's figure select that figure's village, not the
       # tile under it (#389's map tests press a fake map with one hand-made token); then the result on the real page: every
@@ -1614,7 +1625,8 @@ jobs:
       # the sheet layout, none of them a CI view above): a TWO-line race line ended 1–3 px into the resting sheet (R4/R7),
       # and the pre-join win rule #495 turned on there lay over the nation banners (S4: 30 px of them, 40 needed; S2 two
       # steps). Screens 365 px high or less only (phonelayout.mjs SIDE_SHORT): the card's header 4 px shorter, the win rule a
-      # size smaller and never cut. Joined by the world's keyless test join (nothing signs). Muted (scripts/browser/muted.mjs).
+      # size smaller (sideways it is clamped to two lines, owner Q-TP-2 (b): S4 passes a clamped rule only when a tap and a
+      # keyboard's focus show it whole, Q-VTP5-1 (a)). Joined by the world's keyless test join (nothing signs). Muted (scripts/browser/muted.mjs).
       - name: Walletless demo, a 360 px high phone held sideways — the race line above the sheet, the nation banners under the win rule (Playwright; nothing signs)
         working-directory: permutation-gateway/demo
         env:
