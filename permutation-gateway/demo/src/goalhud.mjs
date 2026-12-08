@@ -22,13 +22,14 @@ import { project } from '../../../permutation-server/web/map.mjs';
 import { placeNotices, phoneMarch, sideLift, sideWide, sideWideRoom } from './phonelayout.mjs';
 import { redrawLoop } from './redraw.mjs';
 import { loadOf, lootOf } from '../../screens/demoeconomy.mjs';
+// (path-economy: the great work's tile states, carts, roads and moments — visual only, economyfx.mjs; lazy-pathfx,
+//  Q-MQ66-6 (b): it and pathexplore.mjs come in the path effects' chunk, pathfx-lazy.mjs, loaded when the card starts — see pathFxReady)
 import { troopsOf } from '../../../permutation-server/web/frontier/fmarch.mjs';
 import { progressOf, leaderOf } from '../../screens/demogoal.mjs';
 import { BASE_PROD, TIER_BONUS_PCT, BUILDINGS, RES } from '../../screens/rules.mjs';
 import { NATION_PATHS } from '../../screens/demowin.mjs';
 import { answerOf } from '../../../permutation-server/web/frontier/hud/outlook.mjs';
 import { plotsOn } from '../../../permutation-server/web/frontier/hud/plots.mjs';
-import { pathEvents } from './pathchron.mjs';
 import { bridgeHref } from '../../../permutation-server/web/frontier/realworld.mjs';
 
 const KEYS = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
@@ -2081,16 +2082,25 @@ function flagSvg(n) {
   return `<svg width="26" height="30" viewBox="0 0 26 30" aria-hidden="true"><rect x="3" y="2" width="2.4" height="27" rx="1" fill="#3a2a10"/><path d="M5.4 3h17l-4 5 4 5h-17z" fill="${fill}" stroke="${dark}" stroke-width="1.2"/><path d="M11 6.2l1.1 2.2 2.4.3-1.7 1.7.4 2.4-2.2-1.2-2.2 1.2.4-2.4-1.7-1.7 2.4-.3z" fill="#ffd24d" stroke="#5a4208" stroke-width=".5"/></svg>`;
 }
 
-/** The great-work site's marker: a small stepped monument in its nation's colour. */
-function siteSvg(n) {
-  return `<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M2 20h18v-3H2zM5 17h12v-4H5zM8 13h6V5l-3-3-3 3z" fill="${NATION_FILL[n]}" stroke="${NATION_DARK[n]}" stroke-width="1.2"/></svg>`;
-}
+/** The unexplored marker: a cairn with a pennant — grey while nobody holds it, its holder's colour while one does — drawn as a
+ *  standard with its tile's survey ring and the hold as an arc (path-exploration: pathexplore.mjs markerStandardSvg; the
+ *  launcher's canvas copy, map/goalmarker.mjs, keeps the plain mark). */
+function markerSvg(n, held = 0, hold = 0) { return pathMods?.markerStandardSvg?.(Number.isInteger(n) ? n : null, held, hold) ?? ''; }
 
-/** The unexplored marker: a cairn with a pennant — grey while nobody holds it, its holder's colour while one does. */
-function markerSvg(n) {
-  const fill = Number.isInteger(n) ? NATION_FILL[n] : '#d8d2c0', dark = Number.isInteger(n) ? NATION_DARK[n] : '#5a5446';
-  return `<svg width="24" height="26" viewBox="0 0 24 26" aria-hidden="true"><path d="M4 24h16l-2-5H6zM7 19h10l-1.5-4h-7zM9 15h6l-1-3h-4z" fill="#b9ae93" stroke="#4a4232" stroke-width="1.1" stroke-linejoin="round"/><path d="M12 12V1.5" stroke="#3a2a10" stroke-width="1.4"/><path d="M12.7 2h8l-2.2 2.6 2.2 2.6h-8z" fill="${fill}" stroke="${dark}" stroke-width="1.1"/></svg>`;
+/** (lazy-pathfx) The path effects' chunk (pathfx-lazy.mjs: economyfx.mjs, pathexplore.mjs, pathchron.mjs) once loaded (null before): the card's
+ *  poll waits for them before it takes its first record, so every marker and cart is drawn with them as before. */
+let pathMods = null;
+let pathModsP = null;
+/** Load them (once); a failed load leaves plain markers (the card itself never waits on it again). */
+function pathFxReady() {
+  pathModsP ??= import('./pathfx-lazy.mjs')
+    .then(x => (pathMods = { createEconomyFx: x.createEconomyFx, markerStandardSvg: x.markerStandardSvg, pathEvents: x.pathEvents }), () => (pathMods = {}));
+  return pathModsP;
 }
+/** What the card calls while the economy presentation is not made (or its chunk did not load): nothing drawn or held. */
+/** The science and economy paths' chronicle lines (pathchron.mjs, from the chunk: warn runs after the poll waited for it). */
+const pathEvents = (prev, g) => pathMods?.pathEvents?.(prev, g) ?? [];
+const NO_ECO = Object.freeze({ step: () => [], holding: () => false, siteHtml: () => '', cart: () => null, cartOf: () => '', glide: () => 0 });
 
 /**
  * The card's HTML from its model `m` and the words `t` (pure: the tests read it): `composing` a march, the castles that
@@ -2861,7 +2871,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     card.hidden = false;
     if (wasIn && kbKey) cardRefocus(card, kbKey, doc);
     // the result screen, once per result (Keep looking hides it until the page is loaded again)
-    if (m.result && dismissed !== m.result.bell && !doc.getElementById('demo-result')) {
+    if (m.result && dismissed !== m.result.bell && !doc.getElementById('demo-result') && !eco.holding()) {
       const turns = m.result.bell - m.posted_, e = elapsed(turns, m.turnSecs, t);
       const won = m.result.state === 'won';
       const who = t.raceWith(m.result.nations.filter(n => n !== m.player).map(nationName));
@@ -2896,11 +2906,11 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     if (em) {
       for (const x of em.sites) {
         const h = tileHex(x.p, x.q, x.tile), sc = onMap(h.q, h.r);
-        if (sc) out.push(`<div class="demo-castle demo-site" data-site="${x.nation}" title="${esc(T().siteLabel(nationName(x.nation)))}" style="left:${Math.round(sc.x)}px;top:${Math.round(sc.y)}px">${siteSvg(x.nation)}<span>${pct(x.share)}%</span></div>`);
+        if (sc) out.push(`<div class="demo-castle demo-site" data-site="${x.nation}" title="${esc(T().siteLabel(nationName(x.nation)))}" style="left:${Math.round(sc.x)}px;top:${Math.round(sc.y)}px">${eco.siteHtml(x, m.player)}</div>`);
       }
       for (const c of em.caravans) {
-        const sc = onMap(c.hex.q, c.hex.r);
-        if (sc) out.push(`<div class="demo-caravan" data-caravan="${c.id}" data-nation="${c.nation}" style="left:${Math.round(sc.x)}px;top:${Math.round(sc.y)}px;background:${NATION_FILL[c.nation]};border-color:${NATION_DARK[c.nation]}">${c.nation === m.player ? '★' : ''}</div>`);
+        const sc = eco.cart(c, (wx, wy) => { const p = map.project(wx, wy); return p && Number.isFinite(p.x) && p.x >= 0 && p.y >= 132 && p.x <= innerWidth && p.y <= innerHeight ? p : null; });
+        if (sc) out.push(`<div class="demo-caravan" data-caravan="${c.id}" data-nation="${c.nation}" data-eco="${eco.cartOf(c)}" style="left:${Math.round(sc.x)}px;top:${Math.round(sc.y)}px;background:${NATION_FILL[c.nation]};border-color:${NATION_DARK[c.nation]}">${c.nation === m.player ? '★' : ''}</div>`);
       }
     }
     // (item ㉑ diplomacy: every aid caravan on the road, in its sender's colour, ringed in white)
@@ -2912,7 +2922,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     const xm = m.exploration;
     if (xm?.marker) {
       const h = tileHex(xm.marker.p, xm.marker.q, xm.marker.tile), w = project(h.q, h.r), sc = map.project(w.x, w.y);
-      if (sc && Number.isFinite(sc.x) && sc.x >= 0 && sc.y >= 132 && sc.x <= innerWidth && sc.y <= innerHeight) out.push(`<div class="demo-castle demo-marker" data-marker="${xm.holder ?? ''}" title="${esc(T().markerLabel)}" style="left:${Math.round(sc.x)}px;top:${Math.round(sc.y)}px">${markerSvg(xm.holder)}<span>${esc(xm.holder === null ? '?' : `${xm.held}/${xm.hold}`)}</span></div>`);
+      if (sc && Number.isFinite(sc.x) && sc.x >= 0 && sc.y >= 132 && sc.x <= innerWidth && sc.y <= innerHeight) out.push(`<div class="demo-castle demo-marker" data-marker="${xm.holder ?? ''}" title="${esc(T().markerLabel)}" style="left:${Math.round(sc.x)}px;top:${Math.round(sc.y)}px">${markerSvg(xm.holder, xm.held, xm.hold)}<span>${esc(xm.holder === null ? '?' : `${xm.held}/${xm.hold}`)}</span></div>`);
     }
     // (compared with what was written: the browser writes the flag's <rect/> back as <rect></rect>, so innerHTML never
     //  matched and the flags were made anew every frame — demo-overlay-perf)
@@ -3012,8 +3022,10 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   async function pollOnce() {
     try {
       const live = await globalThis.__wyllsDemo?.world?.();
+      if (eco === NO_ECO) { await pathFxReady(); if (eco === NO_ECO && pathMods.createEconomyFx) eco = pathMods.createEconomyFx({ doc, wake: ms => loop.wakeIn(ms) }); }
       last = live?.goal ? live.goal() : null;
       if (last) { await warn(live, last); settleTails(live, last); }
+      try { eco.step(last); } catch { /* the presentation only: never the poll */ }
       // (Q-LP38-1 (a): the page's guide and "Things you can do" stop advising marches once the game has a result — read
       //  from FS.demoEnded, frontier/onboarding.mjs demoEnded; orders are not refused)
       const end = last?.result?.state === 'won' || last?.result?.state === 'lost' ? { state: last.result.state, bell: last.result.bell } : null;
@@ -3030,6 +3042,9 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     } catch { /* the world is not made yet (or is reloading): the next poll */ }
   }
   const loop = redrawLoop(doc);
+  // (lazy-pathfx: made at the first poll, once economyfx.mjs is in — `createEconomyFx({ doc, wake: ms => loop.wakeIn(ms) })`)
+  let eco = NO_ECO;
+  pathFxReady();
   setInterval(poll, 700);
   poll();
   // On a phone the card must never lie over the open drawer (demo-goal-polish-1: an unfolded card covered the Hosts
@@ -3159,4 +3174,5 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   }
   loop.add(() => { fit(); placeFlags(); });
   loop.add(stick);
+  loop.add(() => eco.glide(flags));
 }
