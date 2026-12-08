@@ -23,6 +23,9 @@ let pathFxP = null;
 const pathFxChunk = () => (pathFxP ??= import('./pathfx-lazy.mjs'));
 const pathTilesOff = (() => { try { return new URLSearchParams(globalThis.location?.search ?? '').get('pathtiles') === 'off'; } catch { return false; } })();
 if (globalThis.document && !pathTilesOff) pathFxChunk().then(({ startPathTiles }) => startPathTiles({ FS: fstate.FS, invalidate: fstate.invalidate }), () => { /* no chunk: the map without the path art */ });
+// tile-props: on-tile props (decoration only; tileprops-hud.mjs), from the same lazy chunk; ?tileprops=off fetches nothing for them
+const tilePropsOff = (() => { try { return new URLSearchParams(globalThis.location?.search ?? '').get('tileprops') === 'off'; } catch { return false; } })();
+if (globalThis.document && !tilePropsOff) pathFxChunk().then(({ startTileProps }) => startTileProps({ FS: fstate.FS, invalidate: fstate.invalidate }), () => { /* no chunk: the map without the props */ });
 import { startGoalHud } from './goalhud.mjs';
 import { startTravelHud } from './travelhud.mjs';
 import { startClashKeep } from './clashkeep.mjs';

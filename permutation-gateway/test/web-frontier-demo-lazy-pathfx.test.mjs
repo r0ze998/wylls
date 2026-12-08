@@ -8,7 +8,8 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 
 const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
-const LAZY = ['economyfx', 'pathexplore', 'diplomacyfx', 'pathfx-science', 'pathtiles-hud', 'pathchron'];
+// (tile-props: the on-tile props' starter rides the same chunk — test/web-frontier-tile-props.test.mjs)
+const LAZY = ['economyfx', 'pathexplore', 'diplomacyfx', 'pathfx-science', 'pathtiles-hud', 'pathchron', 'tileprops-hud'];
 const staticFrom = (s, name) => new RegExp(`^import [^(]*from '\\./${name}\\.mjs';`, 'm').test(s);
 
 test('no demo page module imports a path effect statically: only pathfx-lazy.mjs gathers them', () => {

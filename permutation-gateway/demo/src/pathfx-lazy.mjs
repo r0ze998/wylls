@@ -11,3 +11,5 @@ export { startDiplomacyFx } from './diplomacyfx.mjs';
 export { createEconomyFx } from './economyfx.mjs';
 // (and the science and economy paths' chronicle lines, goalhud.mjs warn — read only after the card waited for this chunk)
 export { pathEvents } from './pathchron.mjs';
+// (tile-props: the on-tile props' picker and its start — the same chunk, so no new first-load file)
+export { startTileProps } from './tileprops-hud.mjs';
