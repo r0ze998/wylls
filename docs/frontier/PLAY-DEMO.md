@@ -934,6 +934,11 @@ the map" at its foot explains the four marks. Tapping another nation's village s
 Ally) beside its nation in the selection sheet (owner Q-LP42-3 a). Nothing in the card is saved. On a sideways phone
 (667x375) neither button finds open map while the village sheet stands.
 
+While you pick a building's tile (§5a) both buttons are hidden, so that no lit tile is under them, and an open
+Relations card closes when the pick starts (on a desktop it lay over lit tiles). When the pick ends — a tile picked,
+**Cancel** or Esc — the buttons are back; the card stays closed until you press "Relations" again (fix-vpr533, owner
+Q-VPR533-1 (a); fix-vpr539, owner Q-VPR539-1 (a)).
+
 ## 7. Music and sound (item ㉓, #374)
 
 The demo has background music: one piece for each moment of the game, crossfaded over about 2 s when the moment
