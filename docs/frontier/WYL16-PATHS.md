@@ -13,9 +13,9 @@ effects (moment banners, particles, sounds) are in its own PR and report; the ma
 |---|---|---|
 | tile art, 69 sprites × 3 sizes | `permutation-server/web/frontier/art/paths/@{0.5x,1x,2x}/<id>.webp` | one tile cell each (88 × 104 px at @1x, anchor (44, 62)), the same cell as `specials/` (relics, waystones) |
 | the Blender source | `docs/frontier/art/paths/_src/paths3d.py`, `export.sh` (exported with `PATHS_CPU=1 PATHS_MASTER=2`, 48 samples: the Mac's load average was ~135, the Metal kernel compile did not finish in 11 min) | style A: Cycles, the tiles' world light 0.42, sun 2.7 / 2.5° / warm / (0.55, 0.5, −1), the map camera (ortho, asin 0.76), vertex-colour materials with AO, the tiles' grade; reuses `docs/frontier/art/units/_src/common.py` + `render_a.py` (the tile pipeline's helpers) |
-| the API | `permutation-server/web/frontier/map/pathtiles.mjs` | `PATH_ART`, `setPathLayer`, `pathTileState`, `pathTilesFromGoal`, `pathTileChanges`, `pathTilesNow`, `onPathTiles`, `workStage`, `pathMemory` |
+| the API | `permutation-server/web/frontier/map/pathtiles.mjs` (the painter's part) and `map/pathtiles-goal.mjs` (the goal record's reader, split out by lazy-pathfx so the demo loads it with its path effects' chunk) | `PATH_ART`, `setPathLayer`, `pathTileState`, `pathTilesNow`, `onPathTiles`, `workStage`; `pathTilesFromGoal`, `pathTileChanges`, `pathMemory` (pathtiles-goal.mjs) |
 | the painter | `map/sprites.mjs` (+15 lines) | big art stands instead of the tile's props (as a Relic Site), small marks beside them; never on a village tile; also on charted land (public art, a piece on the map table); not in the far view or under unopened cloud |
-| the demo feed | `permutation-gateway/demo/src/pathtiles-hud.mjs`, `page-app.mjs` (+3 lines) | reads `__wyllsDemo.world().goal()` every 1 s, puts the default art in the `goal` layer, asks the map to redraw only on a change |
+| the demo feed | `permutation-gateway/demo/src/pathtiles-hud.mjs`, `page-app.mjs` (+3 lines; since lazy-pathfx a dynamic import of `pathfx-lazy.mjs`, the path effects' one chunk, outside the first-load budget) | reads `__wyllsDemo.world().goal()` every 1 s, puts the default art in the `goal` layer, asks the map to redraw only on a change |
 | tests | `permutation-gateway/test/web-frontier-path-tiles.test.mjs` | ids ↔ files, record → art, trails, store, moments, real demo world: the record and the world unchanged |
 
 ### The art (ids)
@@ -41,7 +41,8 @@ Size on disk: see the test (`< 1.5 MB` for the whole family; a sprite is fetched
 ### The API for the path workers
 
 ```js
-import { setPathLayer, pathTileState, pathTileChanges, PATH_ART } from '…/frontier/map/pathtiles.mjs';
+import { setPathLayer, pathTileState, PATH_ART } from '…/frontier/map/pathtiles.mjs';
+import { pathTileChanges } from '…/frontier/map/pathtiles-goal.mjs';
 setPathLayer('science', [{ p, q, tile, id: 'library_2' }]);   // your own layer; [] clears it; the same list is a no-op
 pathTileState(p, q, tile);                                    // → ['work_3_2', 'route_2'] (big art first)
 pathTileChanges(before, after);                               // → [{p, q, tile, from, to}] — play your moment here
