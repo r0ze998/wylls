@@ -51,7 +51,17 @@ export const SIGHT = Object.freeze({
   explored: 1,
   destination: 1,
   route: 0,
+  // cartography (Q-RS-9 (2) "fog range +1", page only; owner Q-ERA-E-3 (a), 2026-12-05 16:25): a village whose techs in
+  // effect include it sees this many tiles further — the viewer's own and nation-mates' villages, nothing else
+  cartography: 1,
 });
+/** The cartography tech's bit in a village's research mask (permutation-rules research.rs `tech::CARTOGRAPHY` = 7). */
+export const CARTOGRAPHY_BIT = 1 << 7;
+/**
+ * Whether a village of nation `faction` whose research mask is `mask` ({techs, nation}: flocalplay-research.mjs
+ * villageMaskOf) knows cartography in effect — the mask's nation is the village's (a captured village plays without it).
+ */
+export const knowsCartography = (mask, faction) => !!mask && Number.isInteger(faction) && mask.nation === faction && (mask.techs & CARTOGRAPHY_BIT) !== 0;
 /** A tile first seen dissolves out of the chart over this long (ms), later by this much per tile of distance. */
 export const REVEAL_MS = 900;
 export const REVEAL_STAGGER_MS = 80;
@@ -76,7 +86,7 @@ const place = o => (o && int(o.p) && int(o.q) && int(o.tile) ? tileHex(o.p, o.q,
 export function anchorsOf({ villages = [], hosts = [], candidates = [], explored = [], destinations = [], routes = [], extraAnchors = [] } = {}) {
   const out = [];
   const add = (o, radius, level, kind) => { const h = place(o); if (h) out.push({ q: h.q, r: h.r, radius, level, kind }); };
-  for (const v of villages) add(v, SIGHT.village(v.tier ?? 0), L3, 'village');
+  for (const v of villages) add(v, SIGHT.village(v.tier ?? 0) + (v.cartography ? SIGHT.cartography : 0), L3, 'village');
   for (const h of hosts) add(h, h.unit === SCOUT_UNIT ? SIGHT.scout : SIGHT.host, L3, 'host');
   for (const c of candidates) add(c, SIGHT.candidate, L3, 'candidate');
   for (const e of explored) add(e, SIGHT.explored, L2, 'explored');
