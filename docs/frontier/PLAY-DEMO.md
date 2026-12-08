@@ -876,6 +876,13 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   their buildings (a science nation's extra Library, an economy nation's extra Quarry) on their best tile by the same
   rule and get the same bonuses (owner Q-BLD-8); their tiles are not drawn on the map yet. Devnet and local play keep
   today's automatic pictures.
+- **Bigger building art** (village-bld-wire, owner r0ze 2026-12-08 20:15): each building is drawn big on its tile
+  from the village-bld-art sprites (Blender, `art/buildings2/`), loaded after the page (not in the first-load script).
+  Tier 1 → 2 → 3 adds structures and spreads to the hex edge; the village tile grows outskirts behind the village at
+  1 / 3 / 5 / 7 finished buildings. The art carries no nation colour: a pennant in the owner's colour flies from it, and
+  only your own have the gold ring. With Effects on (and no reduced motion) the windmill turns, chimneys smoke and lamps
+  glow. A tile just below a village, camp, relic or waystone keeps its art low; a host on the tile keeps it smaller.
+  Visual only (no rule or number changes). `?bld2=off` shows the old code-drawn pictures.
 
 ## 6. Travelers (#318)
 

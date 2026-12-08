@@ -51,7 +51,7 @@ import { reducedMotion } from './camera.mjs';
 import { landShape, landTiles } from './ownland.mjs';
 import { HERO, paintPlates, scaffoldAt, villagePlace } from './plates.mjs';
 import { villageSprite } from './village.mjs';
-import { paintBuildingTile, BUILDING_KINDS } from './tilebuild.mjs';
+import { paintBuildingTile, BUILDING_KINDS, buildingArtNow, paintVillageGrowth } from './tilebuild.mjs';
 /** (buildings on tiles, Q-BLD-13) Below this zoom the active village's annexes show again (its tile buildings are small there). */
 const PLOT_ANNEX_ZOOM = 0.75;
 import { OPEN_PASS } from './labelpass.mjs';
@@ -936,6 +936,7 @@ export class SpriteArt {
   model(entries, { demoRoads = false, relics = [], waystones = [], demoSpecials = false, rivers = [], demoRivers = false, ringsOpen = null, alliedPairs = [], stamp = undefined, survey = null }) {
     const sig = [stamp, survey, survey?.board?.work?.tier ?? -1, demoRoads, demoSpecials, demoRivers, ringsOpen, alliedPairs.join('|'), relics.length ? relics : 0, waystones.length ? waystones : 0, rivers.length ? rivers : 0, pathTilesNow().version];
     for (const e of entries) sig.push(e.p, e.q, e.fog, e.terrain, e.sites, e.names, e.rec, overviewArtKey(e.rec), e.prov, e.clash, e.tiers, e.territoryMode, e.territory);
+    sig.push(`bld2:${buildingArtNow().version}`);   // (village-bld-wire: the bigger building art came in / changed: the still layers re-paint)
     const old = this.modelSig;
     if (old && old.length === sig.length && sig.every((x, i) => x === old[i])) return this.modelNow;
     const allied = new Set(alliedPairs.map(([a, b]) => `${Math.min(a, b)}-${Math.max(a, b)}`));
@@ -1526,6 +1527,17 @@ export class SpriteArt {
       const annex = !mineV ? null : !plotsBy || zoom < PLOT_ANNEX_ZOOM ? workNow.built : homeAnnex();
       const v = villageSprite(U * Math.max(zoom, artZoom) * dpr, { tier: t.tier ?? 0, faction: t.owner, walls: !!t.walls, variant: ((t.q * 7 + t.r * 13) & 1), annex });
       if (!v) return;
+      // (village-bld-wire) the village tile grows with its finished buildings: an overlay round the rim, behind the village
+      if (buildingArtNow().growth) {
+        // (own: every finished building of the village — board.mjs buildingsOf counts the plots' copies; another nation's in
+        //  sight now: its plot record's finished copies, when the page has one — fix-lp67 #537 `board.others`)
+        const count = mineV ? (workNow.built ?? []).reduce((a, n) => a + (Number(n) || 0), 0)
+          : t.lv === L3 ? (survey?.board?.others ?? []).filter(o => o.p === t.p && o.q === t.pq && o.tile === t.idx).reduce((a, o) => a + (o.plots ?? []).reduce((b, x) => b + (x.copies ?? []).filter(d => Number(d) <= chainNow).length, 0), 0) : 0;
+        // (the outskirts reach the near edges of the tiles behind and beside: kept off a village, camp, relic or waystone there)
+        const marked = (q, r) => { const n = byHex.get(keyOf(q, r)); return !!n && !n.cloud && (n.site !== undefined || !!n.camp || !!n.relic || !!n.waystone); };
+        const capped = marked(t.q, t.r - 1) || marked(t.q + 1, t.r - 1), left = marked(t.q - 1, t.r), right = marked(t.q + 1, t.r);
+        if (count > 0) raise(t.x, t.y, () => { g.save(); if (t.lv === L2) g.globalAlpha = 0.55; paintVillageGrowth(g, t.x, t.y, RADIUS, { count, own: !!mineV, faction: t.owner, tier: t.tier ?? 0, hq: t.q, hr: t.r, capped, left, right }); g.restore(); });
+      }
       const pic = t.lv === L2 ? mutedSprite(v.cv) : v.cv;
       raise(cx, cy, () => { const was = g.imageSmoothingEnabled; g.imageSmoothingEnabled = true; g.drawImage(pic, cx - v.ox * U, cy - v.oy * U, v.w * U, v.h * U); g.imageSmoothingEnabled = was; });
     };
@@ -1553,7 +1565,11 @@ export class SpriteArt {
       raise(t.x, t.y + RADIUS * 0.34, () => {
         g.save();
         if (t.lv === L2) g.globalAlpha = 0.55;
-        paintBuildingTile(g, t.x, t.y, RADIUS, done > 0 ? { kind, level: done, faction: survey.faction ?? 0, own: true } : { kind: 'plot', share, own: true });
+        // (village-bld-wire: `at` tells a page's bigger art where it stands — its look, and a host on the tile keeps it small)
+        // (`capped`: a village, camp, relic or waystone stands on a tile just above — the art must not rise over its foot)
+        const capped = [keyOf(t.q, t.r - 1), keyOf(t.q + 1, t.r - 1)].map(k => byHex.get(k)).some(n => n && !n.cloud && (n.site !== undefined || n.camp || n.relic || n.waystone));
+        const at = { hq: t.q, hr: t.r, capped, hosted: (survey.board?.hosts ?? []).some(h => h.p === t.p && h.q === t.pq && Number(h.tile) === t.idx) };
+        paintBuildingTile(g, t.x, t.y, RADIUS, done > 0 ? { kind, level: done, faction: survey.faction ?? 0, own: true, at } : { kind: 'plot', share, own: true, at });
         g.restore();
       });
     };

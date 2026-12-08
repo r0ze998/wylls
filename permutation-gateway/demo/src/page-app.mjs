@@ -75,3 +75,6 @@ if (globalThis.document) pathFxChunk().then(({ startExploreFx }) => whenParsed((
 // path-diplomacy: the world council's, aid's and peace's effects and tiles on the map (diplomacyfx.mjs, visual only)
 import { fx as pathFx } from '../../../permutation-server/web/frontier/fx/engine.mjs';
 if (globalThis.document) pathFxChunk().then(({ startDiplomacyFx }) => whenParsed(() => startDiplomacyFx(document, { fx: pathFx })), () => { /* no chunk: no diplomacy effects */ });
+// village-bld-wire: the bigger village buildings on their tiles and the village's growth (buildings2-hud.mjs, visual only;
+// ?bld2=off keeps the code art). In the same lazy chunk: the first-load budget is unchanged
+if (globalThis.document) pathFxChunk().then(({ startBuildings2 }) => whenParsed(() => startBuildings2({ fx: pathFx, invalidate: fstate.invalidate })), () => { /* no chunk: the code art */ });
