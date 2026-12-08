@@ -784,3 +784,47 @@ fn departed_entries_alone_exhaust_storage_without_resident_caps() {
     assert_eq!(pd, before);
     assert_eq!(Ro(&hd).u32(H::reserve(1)).unwrap(), 12);
 }
+
+/// Iron, defence (Q-ERA-I1 (b), owner 2026-12-05 12:58;
+/// `stage_legacy_home`): the returning host re-enters a home village whose
+/// nation's techs in effect include iron with the Hold number × 1.05; a home
+/// village without iron (or whose mask names another nation) gives the
+/// doctrine's number.
+#[test]
+fn a_returning_host_takes_iron_from_its_home_village() {
+    use permutation_rules::frontier::doctrine::of_faction_v3;
+    use permutation_rules::frontier::research::{tech, VillageResearch};
+    use permutation_rules::frontier::stance::{Posture, Stance};
+    let run = |mask: VillageResearch| {
+        let (_, bridge, mut hd) = fixture(&ctx());
+        let t = bridge.transit();
+        let id = AccountResolver::for_season(&ctx())
+            .unwrap()
+            .legacy_host_id(&t.host)
+            .unwrap();
+        let faction = Ro(&hd).u8(H::FACTION).unwrap();
+        assert_eq!(
+            faction, t.faction,
+            "the fixture's home is the host's nation's"
+        );
+        crate::proc::holding::set_research_mask(&mut hd, mask).unwrap();
+        let mut pd = home_fixture();
+        stage_legacy_home(&mut pd, &mut hd, &t, id, 12_345, 40, 12, 20).unwrap();
+        (
+            t.faction,
+            frontier_abi::entry::read_entry(&pd, 0).unwrap().dealt_bps as u32,
+        )
+    };
+    let (f, plain) = run(VillageResearch(0));
+    let hold = of_faction_v3(f)
+        .unwrap()
+        .dealt_bps(Posture::Stance(Stance::Hold), false);
+    assert_eq!(plain, hold);
+    let iron = 1u16 << tech::IRON;
+    assert_eq!(
+        run(VillageResearch::new(iron, f, true)).1,
+        hold * 10_500 / 10_000
+    );
+    assert_eq!(run(VillageResearch::new(iron, (f + 1) % 6, true)).1, hold);
+    assert_eq!(run(VillageResearch::new(0x0FFF & !iron, f, true)).1, hold);
+}

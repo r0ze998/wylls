@@ -51,12 +51,16 @@ address. Faucets limit how often they pay and may refuse; wait a while and try a
 ## 4. What each act costs
 
 On devnet your wallet signs each command once and pays its fees and rent (a deposit for keeping a record) itself.
+(item 25 slice 1, not switched on yet: when the operator runs its gateway with `--sponsor-join`, the operator pays the
+**Join's** fee and rent instead, within a daily limit, and the nation card says “On devnet the operator pays the fee and
+rent of your Join (within a daily limit). …”. Everything after the Join is still paid by your wallet. Operator side:
+[devnet/SPONSORED-JOIN-RUNBOOK.md](devnet/SPONSORED-JOIN-RUNBOOK.md).)
 The page says: “On devnet your wallet signs each command once and pays its fees and rent itself (devnet SOL, of no
 value; no in-game key is made).”
 
 | Act | Devnet SOL | What it is |
 |---|---|---|
-| Join | 0.0026 | the fee and the rent of your resident record |
+| Join | 0.0026 (0 when the operator pays: above) | the fee and the rent of your resident record |
 | First village (a heartland village, or the request for a rim village) | 0.0072 | the fee and the rent of the village's record. The join press sends it right after the Join (§5 step 2), so joining takes 0.0098 in all |
 | Harvest, build, train, muster | 0.000005 each | the fee only |
 | One march (the march back home counts as one more) | 0.00005 | the fee and the seal's deposit |

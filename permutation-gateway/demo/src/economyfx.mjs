@@ -11,7 +11,8 @@
 //   carts         a caravan glides along its road between the world's turns (it moves 3 tiles a turn) with a dust trail;
 //                 wheels under its load; the player's keeps its ★ and gold rim.
 //   feedback      a delivery: dust ring, coins and a "+N %" rising from the site (Hicks et al. 2018 "juicy" feedback:
-//                 amplified, immediate, tied to the cause); a new stage: a caption; a taken caravan: a red spark.
+//                 amplified, immediate, tied to the cause); a new stage: a caption, once the number has gone; a taken
+//                 caravan: a red spark and a caption on its tile, and at the player's own site a red flash and the goods lost.
 //   the moment    a great work completed: light, coins, a short shake (Vlambeer "the art of screenshake": small and
 //                 brief; Q-W16R-8 shake on) and a banner (the Civ VI/VII wonder-completed moment, Unciv's WonderBuilt
 //                 alert, MPL-2.0, idea only) once the turn's own banner has cleared; the result screen waits for it (not with
@@ -54,6 +55,12 @@ export const MOMENT_DELAY = TOLL_CLEAR;
 export const BELL_WAIT_S = 3;
 /** The completion banner's seconds. */
 export const MOMENT_SECS = 2.6;
+/**
+ * (fix-rpe, Q-RPE-1) The "+N %" number's seconds over the site, and the wait before a new state's caption: the stage
+ * words ("Scaffolding up") stood exactly where the number rose. One beat after the other: the number, then the words.
+ */
+export const PCT_SECS = 1.25;
+export const STAGE_AFTER = PCT_SECS;
 
 /** The state of a site of `share` (0..1) built, `done` the bell it was completed (or null). Pure. */
 export function siteStage(share, done = null) {
@@ -69,14 +76,14 @@ const pctOf = share => Math.floor((Number(share) || 0) * 100 + 1e-9);
 export const WORDS = Object.freeze({
   en: Object.freeze({
     stage: Object.freeze({ foundation: 'Foundations laid', scaffold: 'Scaffolding up', rising: 'The walls rise', complete: 'Great work complete' }),
-    taken: 'Caravan taken', seized: 'Caravan seized', away: 'Caravan away',
+    taken: 'Caravan taken', seized: 'Caravan seized', away: 'Caravan away', lost: n => (n > 0 ? `−${n} goods` : 'Caravan lost'),
     doneMine: 'Great work complete', doneRival: n => `${n}: great work complete`,
     subMine: n => `${n} built it first`, subRival: 'Their caravans reached the end',
     stageLabel: Object.freeze({ foundation: 'foundations', scaffold: 'scaffolding', rising: 'rising', complete: 'complete' }),
   }),
   ja: Object.freeze({
     stage: Object.freeze({ foundation: '基礎ができた', scaffold: '足場が組まれた', rising: '壁が立ち上がる', complete: '大建造物が完成' }),
-    taken: '隊商を奪われた', seized: '隊商を奪った', away: '隊商が出発',
+    taken: '隊商を奪われた', seized: '隊商を奪った', away: '隊商が出発', lost: n => (n > 0 ? `荷 −${n}` : '隊商を失った'),
     doneMine: '大建造物、完成', doneRival: n => `${n}の大建造物が完成`,
     subMine: n => `${n}が最初に築いた`, subRival: '隊商が運び終えた',
     stageLabel: Object.freeze({ foundation: '基礎', scaffold: '足場', rising: '建築中', complete: '完成' }),
@@ -140,7 +147,8 @@ export const CSS = `
  *   {kind: 'stage',    nation, from, to, mine, at}     a site entered a later state
  *   {kind: 'complete', nation, mine, at}               a site was completed
  *   {kind: 'arrive',   nation, caravan, load, mine, at} a caravan delivered (the player's: from its log; a rival's: its share rose)
- *   {kind: 'taken',    nation, by, caravan, load, mine, raid, hex}  the player's caravan taken, or a rival's taken by the player
+ *   {kind: 'taken',    nation, by, caravan, load, mine, raid, hex, site?}  the player's caravan taken (site: the player's
+ *                                                   great work, where the loss is shown too), or a rival's taken by the player
  *   {kind: 'depart',   nation, caravan, mine, hex}     a new caravan on the road
  */
 export function economyEvents(prev, g) {
@@ -158,7 +166,8 @@ export function economyEvents(prev, g) {
       const site = b.sites.find(x => x.nation === me);
       if (site) { out.push({ kind: 'arrive', nation: me, caravan: y.caravan, load: sum(y.cargo), mine: true, at: { p: site.p, q: site.q, tile: site.tile } }); arrivedMine.add(me); }
     } else if (y.kind === 'taken' && y.tile) {
-      out.push({ kind: 'taken', nation: y.nation, by: y.by, caravan: y.caravan, load: sum(y.cargo), mine: y.nation === me, raid: y.nation !== me && y.mine === true, hex: { q: y.tile.q, r: y.tile.r } });
+      const own = y.nation === me ? b.sites.find(x => x.nation === me) : null;
+      out.push({ kind: 'taken', nation: y.nation, by: y.by, caravan: y.caravan, load: sum(y.cargo), mine: y.nation === me, raid: y.nation !== me && y.mine === true, hex: { q: y.tile.q, r: y.tile.r }, ...(own ? { site: { p: own.p, q: own.q, tile: own.tile } } : {}) });
     }
   }
   for (const x of b.sites) {
@@ -204,9 +213,10 @@ export function playEconomy(fx, events, { words = wordsOf(), mode = 'full', bann
         try { fx.sound?.('seal', { seed }); } catch { /* no sound */ }
       } else ask('dust', { ...at, power: 0.55, color, seed });
     } else if (e.kind === 'pct') {
-      ask('label', { ...at, text: `+${Math.max(1, e.to - e.from)}%`, color: e.mine ? GOLD : '#f3ead2', size: e.mine ? 26 : 17, lift: 0.95, seed: `${seed}|pct` });
+      ask('label', { ...at, text: `+${Math.max(1, e.to - e.from)}%`, color: e.mine ? GOLD : '#f3ead2', size: e.mine ? 26 : 17, lift: 0.95, dur: PCT_SECS, seed: `${seed}|pct` });
     } else if (e.kind === 'stage') {
-      if (e.mine) { ask('tag', { ...at, text: words.stage[e.to], tone: 'gold', seed: `${seed}|tag`, dur: 2.4 }); ask('dust', { ...at, ring: 0.7, seed: `${seed}|ring` }); }
+      // (Q-RPE-1: after the number has gone — they stood on one spot)
+      if (e.mine) { ask('tag', { ...at, text: words.stage[e.to], tone: 'gold', seed: `${seed}|tag`, dur: 2.4, delay: STAGE_AFTER }); ask('dust', { ...at, ring: 0.7, seed: `${seed}|ring`, delay: STAGE_AFTER }); }
       else ask('flash', { ...at, color, seed: `${seed}|flash` });
     } else if (e.kind === 'complete') {
       if (e.mine) {
@@ -224,7 +234,14 @@ export function playEconomy(fx, events, { words = wordsOf(), mode = 'full', bann
       }
     } else if (e.kind === 'taken') {
       ask('spark', { ...at, color: e.mine ? RED : GOLD, power: 0.8, height: 0.25, seed });
-      ask('label', { ...at, text: e.mine ? words.taken : words.seized, color: e.mine ? '#ffb4a6' : GOLD, size: 18, seed: `${seed}|w` });
+      // (Q-RPE-3: a caption of its tile — not shown when the tile is off the map on screen or under the HUD; a floating word
+      //  was moved aside onto the edge of the dock, over nothing. The notice says it either way.)
+      ask('tag', { ...at, text: e.mine ? words.taken : words.seized, tone: e.mine ? 'ember' : 'gold', dur: 2.2, seed: `${seed}|w` });
+      // the loss at the player's own great work: its ring flashes red, the goods that will not come
+      if (e.mine && e.site) {
+        ask('flash', { ...e.site, color: RED, seed: `${seed}|site` });
+        ask('tag', { ...e.site, text: words.lost(e.load), tone: 'ember', dur: 2, delay: 0.35, seed: `${seed}|lost` });
+      }
     } else if (e.kind === 'depart') {
       ask('dust', { ...at, power: e.mine ? 0.5 : 0.3, color: e.mine ? null : color, seed });
     }
