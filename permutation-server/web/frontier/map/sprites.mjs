@@ -1095,6 +1095,9 @@ export class SpriteArt {
       }
       if (mask) t.river = mask;
     }
+    // (tiles-all, owner 22:11 Q-VPR608-1 (b)): the viewer's home province always wears the temperate look — the first
+    // screen reads as a green home, the strange lands lie beyond (a look rule only: no rule, number or yield reads it)
+    this.homeProv = survey && !survey.showAll && Number.isInteger(survey.home?.p) && Number.isInteger(survey.home?.q) ? `${survey.home.p},${survey.home.q}` : null;
     // on-tile props (map/tileprops.mjs, tile-props): decoration by the tile's hex and terrain alone; never where the tile
     // carries something of its own (a site, a road, a river, a relic, a waystone, a path's art, a camp, a Seat's land)
     const { pick: tpPick, biomeAt: tpBiome } = tilePropsNow();
@@ -1104,7 +1107,7 @@ export class SpriteArt {
       // (tiles-all: the biome is tile-art's look of the land when the page has one — LOOK.of(q, r).b, '' = temperate —
       //  unless a preview (?propsbiome=) set one; a biome's grassland already carries tile-art's large baked pieces
       //  (palms, snowy firs, lava pools, crystals, bog pools) in its own ground sprite, so no prop is laid over them)
-      const lb = LOOK ? LOOK.of(t.q, t.r).b : '';
+      const lb = LOOK ? LOOK.of(t.q, t.r, false, this.homeProv === `${t.p},${t.pq}`).b : '';
       if (lb && !tpBiome && t.name === 'grassland') { t.tp = null; continue; }
       t.tp = tpPick(t.q, t.r, t.name, (dq, dr) => byHex.get(keyOf(t.q + dq, t.r + dr))?.name ?? null, tpBiome?.(t.q, t.r) ?? (lb || 'temperate'));
     }
@@ -1268,7 +1271,9 @@ export class SpriteArt {
     // tile-art: a tile's look (`{ b: biome or '', v, own }`, kept on the tile), or null without one; a tile of plain
     // ground (no river through it, no site's clearing on it) is the one a look has its own sprites for
     // (a tile of land that touches water is a coast: the look may dress it as a beach)
-    const lookOf = (t) => (LOOK && !t.cloud ? (t.lk ??= LOOK.of(t.q, t.r, t.name !== 'water' && EDGE_DIRS.some(([dq, dr]) => chartName(t.q + dq, t.r + dr) === 'water'))) : null);
+    // (a coast: land touching water, or — tiles-all, tile-art-3's coast_water — water touching land; home: Q-VPR608-1 (b))
+    const coastOf = (t) => EDGE_DIRS.some(([dq, dr]) => { const n = chartName(t.q + dq, t.r + dr); return t.name === 'water' ? !!n && n !== 'water' : n === 'water'; });
+    const lookOf = (t) => (LOOK && !t.cloud ? (t.lk ??= LOOK.of(t.q, t.r, coastOf(t), this.homeProv === `${t.p},${t.pq}`)) : null);
     const plainGround = (t) => !t.river && !siteGround(t);
     // the still ground of one tile: its sprite, shores and beaches, roads
     // the ground sprite of one tile: the first art's, or — tile-art — its look's, when the page has one (another picture
@@ -1277,7 +1282,7 @@ export class SpriteArt {
       const gname = coded(t) ? RELIEF_GROUND[t.name] : t.name, lk = lookOf(t);
       const first = t.river ? this.image('rivers', s.key, `${t.name}_${String(t.river).padStart(2, '0')}`)
         : this.image(siteGround(t) ? 'sites' : 'terrain', s.key, `${gname}_${t.v}`);
-      return lk && first ? LOOK.ground(this, s.key, lk, plainGround(t) ? gname : null, first) : first;
+      return lk && first ? LOOK.ground(this, s.key, lk, plainGround(t) ? gname : null, first, t.name) : first;
     };
     const groundOf = (t) => {
       const img = groundImage(t), lk = lookOf(t);
@@ -1413,7 +1418,7 @@ export class SpriteArt {
         this.waiting = 0;
         const bake = (e, list) => {
           const sv = svOf(e), chartOnly = sv?.kind === 'chart';
-          const key = `${e.p},${e.q}@${s.key}${lo ? `~${lo}` : ''}${EDGES ? '+e' : ''}|${e.prov?.roadMask ?? ''}|${ringsOpen ?? ''}|${washSig.get(`${e.p},${e.q}`) ?? ''}|${sv?.sig ?? ''}|${this.luBy?.get(`${e.p},${e.q}`)?.sig ?? ''}|${tpNow.version}`;
+          const key = `${e.p},${e.q}@${s.key}${lo ? `~${lo}` : ''}${EDGES ? '+e' : ''}|${e.prov?.roadMask ?? ''}|${ringsOpen ?? ''}|${washSig.get(`${e.p},${e.q}`) ?? ''}|${sv?.sig ?? ''}|${this.luBy?.get(`${e.p},${e.q}`)?.sig ?? ''}|${tpNow.version}|${this.homeProv === `${e.p},${e.q}` ? 'h' : ''}`;
           const hit = this.groundCache.get(key);
           if (hit) { hit.pass = pass; this.groundCache.delete(key); this.groundCache.set(key, hit); return hit; }
           // (`rush`: the opening prepares its first picture. A bitmap made while a sprite of it is still on its way is

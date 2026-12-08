@@ -54,7 +54,9 @@ const frac = x => x - Math.floor(x);
 /** What a biome of tile-art's adds (map/tilelook.mjs biomeAt). Temperate land has none of its own. */
 export const BIOME_FX = Object.freeze({ ash: 'lava', mist: 'mist', swamp: 'swamp', snow: 'snow', sand: 'dust' });
 /** tile-props' sprites (map/tileprops.mjs TILE_PROPS ids, #609) that carry an effect where they stand. */
-export const PROP_FX = Object.freeze({ campfire: 'fire', camp: 'fire', beastden: 'fire', vent: 'vent', crystal_blue: 'glint', crystal_violet: 'glint', crystal_amber: 'glint', glowshrooms: 'spore', fountain: 'spray', obsidian: 'glint' });
+export const PROP_FX = Object.freeze({ campfire: 'fire', camp: 'fire', beastden: 'fire', vent: 'vent', crystal_blue: 'glint', crystal_violet: 'glint', crystal_amber: 'glint', glowshrooms: 'spore', fountain: 'spray', obsidian: 'glint',
+  // (tiles-all: tile-art-3 #621's props that carry a light — its note: embertree, moonpool, icecave, sunkenshrine)
+  crystal_silver: 'glint', embertree: 'smoulder', moonpool: 'glint', icecave: 'lamp', sunkenshrine: 'lamp', basalt: 'smoulder' });
 /** The win paths' art (map/pathtiles.mjs PATH_ART; tile-paths' v_* variety) → effect, by id prefix (first match). */
 export const PATH_FX = Object.freeze([
   ['library_', 'lamp'], ['v_sci_observatory', 'beacon'], ['v_sci_lab', 'lamp'], ['v_sci_crystal', 'glint'],
@@ -115,14 +117,16 @@ function makeSprites() {
     return c;
   };
   const s = {
-    lava: radial([[0, 'rgba(255,170,60,0.95)'], [0.35, 'rgba(255,96,24,0.55)'], [1, 'rgba(200,40,10,0)']]),
+    // (tiles-all, owner 22:11: lava 30 % less bright — the glow's alphas × 0.7, as the ground's baked lava: tilelook LAVA_DIM)
+    lava: radial([[0, 'rgba(255,170,60,0.665)'], [0.35, 'rgba(255,96,24,0.385)'], [1, 'rgba(200,40,10,0)']]),
     fire: radial([[0, 'rgba(255,236,170,1)'], [0.25, 'rgba(255,170,60,0.8)'], [0.6, 'rgba(240,90,20,0.3)'], [1, 'rgba(200,50,10,0)']]),
     lamp: radial([[0, 'rgba(255,250,220,1)'], [0.3, 'rgba(255,226,140,0.6)'], [1, 'rgba(255,200,90,0)']]),
     cool: radial([[0, 'rgba(235,250,255,1)'], [0.3, 'rgba(150,220,255,0.6)'], [1, 'rgba(120,170,255,0)']]),
     spore: radial([[0, 'rgba(220,255,170,1)'], [0.35, 'rgba(140,240,140,0.5)'], [1, 'rgba(80,200,120,0)']]),
     puff: radial([[0, 'rgba(236,232,224,0.9)'], [0.6, 'rgba(214,208,198,0.55)'], [1, 'rgba(200,194,184,0)']]),
     dark: radial([[0, 'rgba(70,64,60,0.85)'], [0.6, 'rgba(60,56,52,0.45)'], [1, 'rgba(50,46,44,0)']]),
-    mist: radial([[0, 'rgba(236,230,250,0.85)'], [0.55, 'rgba(220,214,240,0.45)'], [1, 'rgba(210,204,236,0)']]),
+    // (tiles-all, owner 22:11: the mist land is grey-teal, not purple — its banks too)
+    mist: radial([[0, 'rgba(226,240,236,0.85)'], [0.55, 'rgba(206,226,222,0.45)'], [1, 'rgba(196,218,214,0)']]),
     marsh: radial([[0, 'rgba(214,232,212,0.8)'], [0.55, 'rgba(196,220,196,0.4)'], [1, 'rgba(186,212,188,0)']]),
   };
   if (Object.values(s).every(Boolean)) sprites = s;
