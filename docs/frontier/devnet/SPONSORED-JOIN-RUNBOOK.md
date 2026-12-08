@@ -1,11 +1,17 @@
-# Operator-paid Join and act fees on devnet: ops runbook (item 25 slice 1 + item25-actions, DRAFT 2026-12-07)
+# Operator-paid Join and act fees on devnet: ops runbook (item 25 slice 1 + item25-actions)
+
+**Status (2026-12-09):** the code is on main (#554 sponsored Join, #563 the public relay's 403, #561 act fees; merge train 1,
+#624). **Every switch is off by default** (`config.mjs`: `sponsorJoin: false`, `sponsorActs: false`) **and none is on in
+the live devnet world** (owner, 2026-12-08 23:32: not enabled). Players pay their own test SOL. Turning it on, and
+funding the relay pool, still need r0ze's OK (§5, §7.5). The operator-paid first village (#562) is a separate draft, not
+on main.
 
 **日本語の要約（5行）**
 1. r0ze 決定 Q1 b（2026-12-07）：devnet の「参加（Join）」の手数料と家賃（Citizen の rent）を運営が立て替える。1日の上限つき。
 2. ゲートウェイ（`permutation-gateway/src/frontier/server.mjs`）に `--sponsor-join` を付けたときだけ有効。上限は件数と SOL の両方を必ず指定（devnet）。
 3. 乱用対策：ウォレットごと・ネットワーク（IP、IPv6 は /64）ごと・端末の鍵ごとに1日の回数制限。同じ取引の再送は 409 Duplicate。断るときは理由ごとのコードと日英の文。
 4. 記録はリレーの状態ファイル（`sponsorJoin`）に、送る前に書く（書けなければ送らない）。IP はそのまま残さず、日ごとのハッシュだけ。
-5. **devnet で動かすこと・運営の devnet SOL を使うことは、r0ze の別の OK が必要**（inbox の Q-I25-1-1）。このPRはコードとテストと文書だけ。
+5. **devnet で動かすこと・運営の devnet SOL を使うことは、r0ze の別の OK が必要**（inbox の Q-I25-1-1）。コードは main にあり（既定はオフ）、今の devnet では有効にしていません（2026-12-08 23:32 オーナー）。
 
 ---
 
@@ -114,14 +120,14 @@ falls back to the wallet-paid Join at its next load.
 - `permutation-gateway/test/frontier-join-sponsor-relay.test.mjs`: POST /f/join end to end over a scripted chain.
 - `permutation-gateway/test/web-frontier-devnet-sponsored-join.test.mjs`: the page's flag, routing and texts.
 
-## 7. Operator-paid ACT fees (item25-actions, DRAFT 2026-12-07)
+## 7. Operator-paid ACT fees (item25-actions)
 
 **日本語の要約（5行）**
 1. r0ze 決定 Q-I25-3-3 (a)（2026-12-07 15:05）：ゲーム内の操作の手数料も、運営のリレーが Join と同じ日次上限の中で払う。
 2. 取引の署名者は2人：運営の payer（手数料を払う）＋ 住民の端末の session キー（操作する人）。ウォレットは署名しない。
 3. `--sponsor-acts`（`--sponsor-join` が前提）で有効。SOL の日次上限は Join と共有、操作の件数・ウォレットごと・ネットワークごとの上限は別。
 4. 運営が払うのは手数料だけ（1回 10,000 lamports）。家賃（新しい記録）がかかる命令は断り、ウォレット払いのまま。
-5. devnet で動かすこと・SOL を使うことは r0ze の別の OK が必要。このPRはコードとテストと文書だけ。ページはまだこの道を使わない（端末キーは Privy 後半）。
+5. devnet で動かすこと・SOL を使うことは r0ze の別の OK が必要。コードは main にあり（既定はオフ）、今の devnet では有効にしていません。ページはまだこの道を使わない（端末キーは Privy 後半）。
 
 ### 7.1 What it does
 
