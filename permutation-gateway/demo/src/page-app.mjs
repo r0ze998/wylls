@@ -44,6 +44,11 @@ if (globalThis.__wyllsDemo?.modules) Object.assign(globalThis.__wyllsDemo.module
 // path-complete moments and the card's cap badges — visual only, from the goal record (pathfx-science.mjs)
 import { fx as pageFx } from '../../../permutation-server/web/frontier/fx/engine.mjs';
 if (globalThis.document) pathFxChunk().then(({ startSciencePathFx }) => startSciencePathFx({ fx: pageFx, FrontierMap: fmap.FrontierMap }), () => { /* no chunk: no science effects */ });
+// tile-fx: ambient effects on the tiles at the near view (map/tilefx.mjs, same chunk): lava glow and embers, mist, glints,
+// shore foam, birds, camp smoke, the path buildings lit — visual only; Effects off = none, reduced motion = still glows.
+// ?tilefx=off: the map without them (the perf "before"). __wyllsTileFx: the probe reads its per-frame figures.
+const tileFxOff = (() => { try { return new URLSearchParams(globalThis.location?.search ?? '').get('tilefx') === 'off'; } catch { return false; } })();
+if (globalThis.document && !tileFxOff) pathFxChunk().then(({ installTileFx }) => { globalThis.__wyllsTileFx = installTileFx(pageFx); }, () => { /* no chunk: no tile effects */ });
 
 // the demo's single-player goal (its card, the castle flags on the map and the result screen: goalhud.mjs) and its
 // travelers (their markers on the map, the list and the talk / trade panel: travelhud.mjs) and its background music

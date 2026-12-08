@@ -11,3 +11,5 @@ export { startDiplomacyFx } from './diplomacyfx.mjs';
 export { createEconomyFx } from './economyfx.mjs';
 // (and the science and economy paths' chronicle lines, goalhud.mjs warn — read only after the card waited for this chunk)
 export { pathEvents } from './pathchron.mjs';
+// tile-fx: the ambient tile effects (lava, mist, glints, foam, birds, smoke, lit path buildings), started by page-app.mjs
+export { installTileFx } from '../../../permutation-server/web/frontier/map/tilefx.mjs';
