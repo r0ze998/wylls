@@ -33,6 +33,9 @@ node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --pre-join   
   seal workers and the council page load them). A test must not import `fstate.mjs` etc. by URL (that is a second,
   idle copy): the bundle's own instances are on `__wyllsDemo.modules` (`fstate.mjs`, `map/fmap.mjs`, `fgeo.mjs`,
   `../map.mjs`). Style sheets are minified in place.
+  The BLS12-381 pairing code (`sdk/vendor/noble`, ≈ 68 KiB; only sealing a wide march needs it) is a dynamic chunk
+  (lazy-budget): a reveal check reads `commitWide` from `seal-wide-commit.mjs`, never `seal-wide.mjs`; `check.mjs` fails
+  if the code's hash-to-curve tag shows up in a first-load file.
   The WYL-16 path effects (economyfx, pathexplore, pathchron, diplomacyfx, pathfx-science, pathtiles-hud) are ONE
   dynamic chunk, `src/pathfx-lazy.mjs`, asked for by the first-load script as it runs (lazy-pathfx, Q-MQ66-6 (b);
   on a normal link it is in within seconds, on Slow 3G ≈ 5 s after the nation buttons): the
