@@ -353,7 +353,8 @@ test('clash scenes off, end to end on the bus: a record-laid mark is fresh at on
 // One screen-shake switch for #575 / #576 / #577 / #579 (fix-wyl16-stack): #575's fx/motion.mjs block is the only one,
 // stored 'on' | 'off'; every PR's call shape (#575 shakeWanted(), #576 shakeOn(level), #577 shakeOn()) gives one answer.
 test('one shake switch: #575\'s block answers #575\'s, #576\'s and #577\'s call shapes alike', () => {
-  assert.deepEqual(SHAKE_LEVELS, ['on', 'off']);
+  // (wyl16-roster-impl, Q-W16R-8 a: a weaker level between on and off; still the one block)
+  assert.deepEqual(SHAKE_LEVELS, ['on', 'light', 'off']);
   let sw = null;
   setShakeSource(() => sw);
   try {

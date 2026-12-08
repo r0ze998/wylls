@@ -106,7 +106,8 @@ test('the map sizes host figures by hostSize, puts their pill on the head, and k
 });
 
 test('the screen shake has its own off switch: saved, shown in settings, honoured by the engine; it never adds shake', () => {
-  assert.deepEqual(SHAKE_LEVELS, ['on', 'off']);
+  // (wyl16-roster-impl, Q-W16R-8 a: on / lighter / off)
+  assert.deepEqual(SHAKE_LEVELS, ['on', 'light', 'off']);
   assert.equal(resolveShake('full', 'on'), true); assert.equal(resolveShake('full', null), true);
   assert.equal(resolveShake('full', 'off'), false);
   for (const lv of ['reduced', 'off']) for (const p of ['on', 'off', null]) assert.equal(resolveShake(lv, p), false);

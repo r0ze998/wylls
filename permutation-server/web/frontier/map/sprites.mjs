@@ -39,6 +39,7 @@ import { buildingsOf, canAct, staminaRing, villageWork } from './board.mjs';
 import { paintSheaves, scaffoldsOf } from './villagework.mjs';
 import { characterCell } from '../people/onboard.mjs';
 import { onMiniLoad, MINI_ANCHOR, MINI_CELL_U } from '../people/minis.mjs';
+import { onBattleSheetLoad } from '../people/battlesheet.mjs';
 import { PATH_ART, pathTilesNow } from './pathtiles.mjs';
 import { paintMoments } from '../people/moments.mjs';
 // (the effects engine's ground pass comes through the map's `between` hook: fx/index.mjs startFx)
@@ -476,6 +477,8 @@ export class SpriteArt {
     this.onLoad = onLoad;
     this.onTick = onTick;
     onMiniLoad(onLoad);
+    // (WYL-16 roster: a battle sheet arriving repaints too — the riderless horse of a battle's aftermath is drawn from it)
+    onBattleSheetLoad(onLoad);
     this.base = base;
     this.images = new Map();
     this.outlines = new Map();

@@ -29,7 +29,7 @@
 // whose methods do nothing (the map tests draw into a proxy), no map.
 import { clock as defaultClock } from './clock.mjs';
 import { createParticles } from './particles.mjs';
-import { motion as defaultMotion, shakeWanted } from './motion.mjs';
+import { motion as defaultMotion, shakeWanted, shakeScale } from './motion.mjs';
 import { hashSeed, noise1 } from './rand.mjs';
 import { bus as defaultBus } from './bus.mjs';
 import { audio as defaultAudio } from './audio.mjs';
@@ -184,7 +184,8 @@ export function createEngine({ clock = defaultClock, motion = defaultMotion, bus
   function shake(px = 4, ms = 180, { seed = 0, delay = 0, tag = null } = {}) {
     if (motion() !== 'full') return false;
     if (!shakeWanted()) return false;   // the player's own "Screen shake: off" (fx/motion.mjs)
-    shakes.push({ t0: clock.now() + delay, dur: clamp(ms, SHAKE_MS[0], SHAKE_MS[1]) / 1000, amp: clamp(px, SHAKE_PX[0], SHAKE_PX[1]), seed: hashSeed(seed) & 0xffff, tag });
+    // (the player's "Screen shake: lighter" keeps a share of it: fx/motion.mjs shakeScale; never more than the cap)
+    shakes.push({ t0: clock.now() + delay, dur: clamp(ms, SHAKE_MS[0], SHAKE_MS[1]) / 1000, amp: clamp(px, SHAKE_PX[0], SHAKE_PX[1]) * shakeScale(), seed: hashSeed(seed) & 0xffff, tag });
     kick();
     return true;
   }
