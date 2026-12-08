@@ -10,7 +10,9 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import * as W from '../screens/world.mjs';
 import { createLive } from '../screens/liveworld.mjs';
-import { PATH_ART, workStage, setPathLayer, pathTileState, pathTilesNow, pathTilesFromGoal, pathTileChanges, pathMemory, clearPathTiles, onPathTiles } from '../../permutation-server/web/frontier/map/pathtiles.mjs';
+import { PATH_ART, workStage, setPathLayer, pathTileState, pathTilesNow, clearPathTiles, onPathTiles } from '../../permutation-server/web/frontier/map/pathtiles.mjs';
+// (lazy-pathfx: the goal record's reader is its own module, loaded with the demo's path effects' chunk)
+import { pathTilesFromGoal, pathTileChanges, pathMemory } from '../../permutation-server/web/frontier/map/pathtiles-goal.mjs';
 import { tileHex, locate, hexDistance } from '../../permutation-server/web/frontier/fgeo.mjs';
 
 const art = new URL('../../permutation-server/web/frontier/art/paths/', import.meta.url);
