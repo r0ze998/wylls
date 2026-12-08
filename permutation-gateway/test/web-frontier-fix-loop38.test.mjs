@@ -37,7 +37,8 @@ test('nit-1: the confirm window\'s pill keeps the "Held long" / 守り切った 
     assert.ok(TEXT[l].pillConfirming(3).startsWith(TEXT[l].pill(3, 3)), `${l}: the pill before/after the window is its prefix`);
     assert.doesNotMatch(TEXT[l].pillConfirming(3), /^Castles|^城 /);
   }
-  assert.match(src('../demo/src/goalhud.mjs'), /esc\(m\.confirming \? t\.pillConfirming\(m\.need\) : t\.pill\(m\.capturedLong, m\.need\)\)/);
+  // (fix-rwp, owner Q-RWP-4 (a): with the turns until the result when the record says them — m.confirmIn)
+  assert.match(src('../demo/src/goalhud.mjs'), /esc\(m\.confirming \? t\.pillConfirming\(m\.need, m\.confirmIn\) : t\.pill\(m\.capturedLong, m\.need\)\)/);
 });
 
 test('nit-2: one turn is "1 turn", a wave due now is "this turn", troops have the thousands separator (EN + JA)', () => {

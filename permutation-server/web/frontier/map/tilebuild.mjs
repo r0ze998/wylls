@@ -163,8 +163,33 @@ function plot(g, x, y, u, { share = 0, roof, K, lw }) {
 const PAINT = { farm, lumber, quarry, mine, mint, library, plot };
 export const BUILDING_KINDS = Object.freeze(['farm', 'lumber', 'quarry', 'mine', 'mint', 'library']);
 
+// (village-bld-wire, owner r0ze 2026-12-08 20:15 「ガンガン進めて」: bigger village buildings) a page may hand the map a
+// second, bigger art for the buildings and a village-growth overlay (the walletless demo's lazy chunk, map/buildings2.mjs,
+// installs them; ?bld2=off never does). VISUAL ONLY: nothing of a rule, number or record reads this. With none set (every
+// other page, and the demo before its chunk is in) the map draws exactly as before.
+//   setBuildingArt({paint, growth})  paint(g, x, y, u, opts) → true when it drew the building (else the code art below draws);
+//                                    growth(g, x, y, u, info) draws the village tile's growth overlay (behind the village)
+//   buildingArtNow()                 → {version, paint, growth} (version grows whenever the art changes: the map's still layers re-paint)
+let artPaint = null, artGrowth = null, artVersion = 0;
+export function setBuildingArt({ paint = null, growth = null } = {}) {
+  artPaint = typeof paint === 'function' ? paint : null; artGrowth = typeof growth === 'function' ? growth : null; artVersion++;
+  return artVersion;
+}
+export function buildingArtNow() { return { version: artVersion, paint: artPaint, growth: artGrowth }; }
+/** The village tile's growth overlay (nothing without a page's art). `info`: {count, own, faction, tier, hq, hr}. */
+export function paintVillageGrowth(g, x, y, u, info) {
+  if (!artGrowth || !g?.save) return false;
+  try { return artGrowth(g, x, y, u, info) === true; } catch { return false; }
+}
+
 /** Paint one building's tile picture. `own`: the gold "yours" ring at its foot (palette.mjs YOURS_MARK, never colour alone). */
-export function paintBuildingTile(g, x, y, u, { kind, level = 1, faction = 0, own = false, share = 0 } = {}) {
+export function paintBuildingTile(g, x, y, u, opts = {}) {
+  if (artPaint && g?.save) { try { if (artPaint(g, x, y, u, opts) === true) return; } catch { /* the code art below */ } }
+  paintBuildingCode(g, x, y, u, opts);
+}
+/** The code-drawn art alone (what paintBuildingTile draws without a page's art; map/buildings2.mjs builds on it). */
+export function paintBuildingCode(g, x, y, u, opts = {}) {
+  const { kind, level = 1, faction = 0, own = false, share = 0 } = opts;
   const fn = PAINT[kind]; if (!fn || !g?.save) return;
   // the building's things are drawn 1.2× the hex (the ground pictures stay the tile's size): they must read at the map's
   // usual zoom beside a village (map/village.mjs ring 0.6–0.96 u)

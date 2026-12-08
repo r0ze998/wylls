@@ -92,6 +92,9 @@ export function renderDialCard(chip, items = [], list = '') {
   const running = chip && chip.bell !== null && !chip.beforeGenesis && !chip.ended;
   const head = !chip || (chip.bell === null && !chip.beforeGenesis) ? html`<strong>${L`ターン —`}</strong>`
     : chip.beforeGenesis ? html`<strong>${L`開始まで`}</strong><span class="dial-pop-left"><span class="num" data-dial-left>${countdown(chip.secondsLeft)}</span></span>`
+      // (verify-pr604, fix-lp75 Q-LP75-4 ★(a): the demo's game has a result — app.mjs overChip: the result's turn and
+      //  "Game Over" as on the dial, no time left. The list under it stays: the world goes on and orders still go through)
+      : chip.over ? html`<strong>${L`ターン ${fmtNum(chip.bell)}`}</strong><span class="dial-pop-left">${L`ゲーム終了`}</span>`
       : html`<strong>${L`ターン ${fmtNum(chip.bell)}`}</strong>${chip.ended ? html`<span class="dial-pop-left">${L`受付終了`}</span>` : html`<span class="dial-pop-left">${L`次のターンまで`} <span class="num" data-dial-left>${countdown(chip.secondsLeft)}</span>${realTail(chip.secondsLeft) ? html`<span class="dial-pop-real">${realTail(chip.secondsLeft)}</span>` : ''}</span>`}`;
   return html`<p class="dial-pop-now">${icon('bell')}${head}</p>
     <p class="dial-pop-what">${TERMS.bell.text()}</p>

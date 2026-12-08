@@ -38,7 +38,7 @@ test('the operator AI gates its wide claim on the same price (villages held befo
   // (expansion-gameplay-1: the wide villages held are view.wide or the resident's own record of them, whichever is more —
   //  /h/me lists legacy villages only, so view.wide alone stayed 0 and a third village was priced as a second)
   assert.match(src, /const wideHeld = Math\.max\(Number\.isInteger\(view\?\.wide\) \? view\.wide : 0, \(r\.memory\.wideVillages \?\? \[\]\)\.length\);/);
-  assert.match(src, /coversSettlerCost\(v\.decoded, secs, 1 \+ wideHeld\)/);
+  assert.match(src, /coversSettlerCost\(v\.decoded, secs, 1 \+ wideHeld, techs\)/);   // (fix-fpk507-1: + the anchor's techs)
   assert.doesNotMatch(src, /coversSettlerCost\(v\.decoded, secs, 2 \+/);
 });
 
@@ -46,7 +46,7 @@ test('(verify-pr183) the ⑬ external resident saves for the same price (its wid
   // (⑬'s own suite — workstreams/13-citizens/test/local-wide.test.mjs WO12 — does not run in CI; this pin does)
   const src = readFileSync(new URL('../../workstreams/13-citizens/resident/local/wide.mjs', import.meta.url), 'utf8');
   assert.match(src, /const owned = 1 \+ obs\.wideInv\.bound;/);
-  assert.match(src, /need: settlerCost\(Math\.min\(2, owned\)\)/);
-  assert.match(src, /obs\.wideLand\?\.need \?\? settlerCost\(1\)/);
+  assert.match(src, /need: settlerCost\(Math\.min\(2, owned\), anchorTechs\(obs\)\)/);   // (fix-fpk507-1: + the anchor's techs)
+  assert.match(src, /obs\.wideLand\?\.need \?\? settlerCost\(1, anchorTechs\(obs\)\)/);
   assert.doesNotMatch(src, /settlerCost\(Math\.min\(3, owned \+ 1\)\)/);
 });

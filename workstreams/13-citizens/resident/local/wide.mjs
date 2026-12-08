@@ -14,6 +14,7 @@
 // operator route, no other wallet's record. Every order is a request: the relay (one action per turn, the byte-for-byte
 // rebuild) and the program refuse it exactly as they refuse a person's.
 import { claimTargets, settlerCost, freeWideSites, WIDE_CLAIM } from '../../../../permutation-server/web/frontier/flocalplay-wide.mjs';
+import { effectiveTechs } from '../../../../permutation-server/web/frontier/flocalplay-research.mjs';
 import { createWideHostPlanner } from '../../../../permutation-server/web/frontier/flocalplay-wide-plan.mjs';
 import { WIDE_TRAIN, WIDE_MUSTER, WIDE_DEPART } from '../../../../permutation-server/web/frontier/flocalplay-wide-host.mjs';
 import { parseWideInventory } from '../../../../permutation-server/web/frontier/fwide.mjs';
@@ -86,9 +87,16 @@ export function claimNotFinal(obs) {
   return obs?.landStage ? `my first village is ${obs.landStage}, not final: a wide claim needs a final first home (NotFinal)` : 'my first village\'s land stage is not read';
 }
 
+/**
+ * (fix-fpk507-1, owner Q-FPK507-1 (a)) The techs in effect at the village that pays the claim (my first home,
+ * observe.mjs `holding.researchMask`), gated by my nation as the program's holding.rs research_of gates it by the
+ * village's faction (my own home is my nation's); 0 when unread — the full price: the claim waits, never goes short.
+ */
+export const anchorTechs = obs => (Number.isInteger(obs?.faction) ? effectiveTechs(obs?.holding?.researchMask ?? null, obs.faction) : 0);
+
 /** The settler cost against the village's stock: `{need, short: {resource: n}, affordable}`. */
 export function claimCost(obs) {
-  const need = obs.wideLand?.need ?? settlerCost(1);   // (one village held: the second's price)
+  const need = obs.wideLand?.need ?? settlerCost(1, anchorTechs(obs));   // (one village held: the second's price)
   const have = (obs.stores ?? []).map(s => s.value);
   const short = {};
   need.forEach((n, r) => { if (n > (have[r] ?? 0)) short[RESOURCE_ORDER[r]] = n - (have[r] ?? 0); });
@@ -212,8 +220,9 @@ export function createWideEyes({ herald, identity, wideTargets, read, fetch: f, 
     const owned = 1 + obs.wideInv.bound;
     // (verify-pr183 / D-verify-pr177-1: the program charges settler_cost(holdings_n), holdings_n = the villages held
     //  BEFORE the claim — proc/wide.rs reads C::HOLDINGS_N — so the second village costs 800/800/400/200, not 1,200:
-    //  the page's card, screens/holding.mjs wideClaimModel, asks the same)
-    const value = { bell: obs.bell, villages: obs.wideInv.villages, bound: obs.wideInv.bound, need: settlerCost(Math.min(2, owned)), slot: Math.min(3, owned + 1),
+    //  the page's card, screens/holding.mjs wideClaimModel, asks the same; fix-fpk507-1: with my home's techs —
+    //  navigation makes it 720/720/360/180, as settler_cost(holdings_n, h.research) charges)
+    const value = { bell: obs.bell, villages: obs.wideInv.villages, bound: obs.wideInv.bound, need: settlerCost(Math.min(2, owned), anchorTechs(obs)), slot: Math.min(3, owned + 1),
       border: borderTargets(obs.holding, wideTargets), targets, host: null, expedition: null };
     // (a claim due: the free sites of the nearest targets, from the herald's public route capture — the page's card reads it)
     const probe = { ...obs, wideLand: value };

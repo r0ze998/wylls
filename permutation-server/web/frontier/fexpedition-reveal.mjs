@@ -20,7 +20,7 @@ import { compileMessage, COMPUTE_BUDGET_PROGRAM } from '../sdk/solana-tx.mjs';
 import { withSeed, seedOf } from './faddr.mjs';
 import { ringPosition } from './map/wide.mjs';
 import { unpackWidePlain, validateWidePlain, decodeWideProvinceKey, traceWideDirections, WIDE_PLAIN_LEN } from './fexpedition-seal.mjs';
-import { commitWide } from './seal-wide.mjs';
+import { commitWide } from './seal-wide-commit.mjs';
 
 export const REVEAL_INNER_LEN = 4 + 2 + WIDE_PLAIN_LEN + 96; // 238
 export const REVEAL_WIRE_LEN = 4 + REVEAL_INNER_LEN; // 242
