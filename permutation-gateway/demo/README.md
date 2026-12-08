@@ -93,7 +93,7 @@ It works from any static host and any path prefix (`/`, `/play/`, `/wylls/`). It
   host. Before fix-demo-wallet-p0 it did not, and on GitHub Pages the nation picker asked for a wallet ("To begin,
   connect a wallet first."); every earlier smoke ran on 127.0.0.1 and passed. `smoke.mjs --origin` runs on the real
   host name; `build.mjs` fails if the `const dev = LOOPBACK(host);` line it replaces moves.
-- The pre-join screen says "Playable demo · no wallet needed / 体験版・ウォレット不要" next to "Choose a nation".
+- The pre-join screen says "Playable demo / 体験版" next to "Choose a nation".
   A demo world does not show the test-world end turn (1,008) while it is ahead (join screen, standings card), and
   hides the map's "Records" button (a demo has no recorded wide world).
 - The season record carries `sample.demo = {live}`: the page's tag says "Playable demo / 体験版" and, only when

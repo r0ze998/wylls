@@ -110,7 +110,7 @@ export function renderMarch(m, FS = null) {
   const now = t.steps.find(s => s.state === 'now') ?? null;
   // (loop-play4 B-11: a local world's runner reveals every march of its villages — no copy on this device is needed, and
   //  once the seal is open nothing is said about a copy at all; "no copy on this device" alarmed after a browser restart)
-  const hint = t.route === 'self' ? L`到着のターンが始まると、この端末が封を開けます（ウォレットの操作は要りません）。`
+  const hint = t.route === 'self' ? L`到着のターンが始まると、この端末が封を開けます。`
     : t.hint === 'keepersWillReveal' && stepDone('revealed') ? ''
     : t.hint === 'keepersWillReveal' && FS?.localPlay ? L`このローカルの世界では、到着のターンが終わると世界の進行役が封を開けます（この端末に封の控えがなくても進みます）。`
     : HINT_TEXT[t.hint]?.() ?? '';

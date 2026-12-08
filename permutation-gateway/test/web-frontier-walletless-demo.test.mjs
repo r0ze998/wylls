@@ -31,10 +31,10 @@ test('the demo\'s words: the tag says "playable demo" and links only an https li
   assert.match(app, /const demo = sm\.demo && typeof sm\.demo === 'object' \? sm\.demo : null;/);
   assert.match(app, /const live = demo && \/\^https:\\\/\\\/\/\.test\(String\(demo\.live \?\? ''\)\) \? String\(demo\.live\) : null;/);
   assert.match(join, /FS\.sample\?\.demo \? \(FS\.sample\.demo\.save\?\.on \? L`国を選ぶだけで始められます。[^`]*保存されます[^`]*` : L`国を選ぶだけで始められます。/);
-  for (const ja of ['体験版', '本物の世界へ', 'ブラウザの中だけで動く体験版です。ウォレットも登録もいりません。ページを開き直すと最初からになります。時間表示はゲーム内の時間です（{0}）。']) assert.ok(EN[ja], `EN for ${ja}`);
+  for (const ja of ['体験版', '本物の世界へ', 'ブラウザの中だけで動く体験版です。登録はいりません。ページを開き直すと最初からになります。時間表示はゲーム内の時間です（{0}）。']) assert.ok(EN[ja], `EN for ${ja}`);
   const note = Object.keys(EN).find(k => k.startsWith('国を選ぶだけで始められます。ほかの五つの国'));
   assert.ok(note && /reloading the page starts over/.test(EN[note]));
-  assert.doesNotMatch(Object.entries(EN).filter(([k]) => /体験版|本物の世界へ/.test(k)).map(([, v]) => v).join(' '), /season/i, 'never "season"');
+  assert.doesNotMatch(Object.entries(EN).filter(([k]) => /体験版|本物の世界へ/.test(k)).map(([, v]) => v).join(' '), /season|wallet/i, 'never "season" or "wallet"');
 });
 
 test('landUpkeep: the season record says so and the territory player route answers (no land yet: player null); off, neither', async () => {
@@ -82,9 +82,9 @@ test('demo-polish-1: a demo world says nothing of the test-world end turn (1,008
 
 test('demo-polish-1: the pre-join screen says "playable demo" in a demo world only (EN + JA, no "season")', () => {
   const join = web('frontier/screens/join.mjs');
-  assert.match(join, /\$\{FS\.sample\?\.demo \? html`<span class="nh-demo" data-demo-label="1">\$\{L`体験版・ウォレット不要`\}<\/span>` : ''\}/);
-  assert.equal(EN['体験版・ウォレット不要'], 'Playable demo · no wallet needed');
-  assert.doesNotMatch(EN['体験版・ウォレット不要'], /season/i);
+  assert.match(join, /\$\{FS\.sample\?\.demo \? html`<span class="nh-demo" data-demo-label="1">\$\{L`体験版`\}<\/span>` : ''\}/);
+  assert.equal(EN['体験版'], 'Playable demo');
+  assert.doesNotMatch(EN['体験版'], /season|wallet/i);
 });
 
 test('demo-polish-1: a demo world hides the map\'s "Records" button (no recorded wide world there; verify-pr301 F2)', () => {

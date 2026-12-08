@@ -554,7 +554,7 @@ check(new URL(page.url()).origin === new URL(srv.url).origin && /\/frontier\/ind
 check(await page.evaluate(() => !globalThis.solana && !globalThis.phantom && !globalThis.backpack && !globalThis.solflare), 'a clean browser: no injected wallet provider');
 await noWalletPrompt('the nation picker');
 const pre = (await page.locator('[data-demo-label]').first().innerText().catch(() => '')).trim();
-check(JA ? pre === '体験版・ウォレット不要' : pre === 'Playable demo · no wallet needed', `the pre-join screen says what it is: "${pre}"`);
+check(JA ? pre === '体験版' : pre === 'Playable demo', `the pre-join screen says what it is: "${pre}"`);
 const preText = await page.locator('body').innerText();
 check(!/1,008|1008/.test(preText), 'the pre-join screen does not show the test-world end turn (1,008)');
 await relationsButton('pre-join', true);

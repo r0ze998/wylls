@@ -704,7 +704,7 @@ test('the tracker: steps from chain facts; the host stays locked until its trans
   assert.match(other, /この端末には封の控えがありません。封は、到着のターンが終わったあと自動で開けられます。/);
   assert.doesNotMatch(other, /march-secret/);
   // the device that sealed it opens it when the arrival turn begins
-  assert.match(String(trackerScreen.renderMarch({ entry: selfE, transit: live, facts: { nowBell: 43, pipeline: 'open' } })), /到着のターンが始まると、この端末が封を開けます（ウォレットの操作は要りません）。/);
+  assert.match(String(trackerScreen.renderMarch({ entry: selfE, transit: live, facts: { nowBell: 43, pipeline: 'open' } })), /到着のターンが始まると、この端末が封を開けます。/);
   assert.match(String(trackerScreen.renderMarch({ entry: e, transit: live, facts: { nowBell: 44, pipeline: 'resolved', settleReady: true }, dest: { p: 2, q: 0 } })), /data-act="settle-transit"[^>]*>結果を受け取る</);
   assert.equal(trackerScreen.privateLine(e), `${trackerScreen.privateLine(e).split(' · ')[0]} · 待機の構え`, 'the private line: the place by its name, then the stance (no coordinates)');
   assert.doesNotMatch(trackerScreen.privateLine(e), /州|（/);

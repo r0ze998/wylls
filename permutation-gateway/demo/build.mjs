@@ -207,7 +207,7 @@ await writeFile(join(OUT, 'index.html'), `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 ${forwardScript()}
 <noscript><meta http-equiv="refresh" content="0; url=frontier/index.html"></noscript>
-<meta name="description" content="Wylls — a shared world of six nations. Playable demo in your browser: no wallet, no sign-up.">
+<meta name="description" content="Wylls — a shared world of six nations. Playable demo in your browser. No sign-up.">
 <title>Wylls — playable demo</title>
 <link rel="icon" href="frontier/art/ui/logo.svg" type="image/svg+xml">
 </head>
@@ -239,7 +239,7 @@ const ogPng = await readFile(join(HERE, OG_IMAGE));
 await writeFile(join(OUT, OG_IMAGE), ogPng);
 const OG = Object.freeze({
   title: 'Wylls — a world of six nations, playable in your browser',
-  description: 'Pick one of six nations, grow your villages and take rival flag castles. A free demo that plays in your browser: no wallet, no sign-up.',
+  description: 'Pick one of six nations, grow your villages and take rival flag castles. A free demo that plays in your browser. No sign-up.',
   imageAlt: 'The Wylls map: hex land with villages, a nation\'s flag and its hero',
   site: '@wyllsOS',
 });

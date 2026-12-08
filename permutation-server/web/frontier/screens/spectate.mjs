@@ -95,7 +95,7 @@ export function render(FS, { ownerOf = null, standings = '' } = {}) {
   // (workstream 07: with no record page read, "nothing yet" would be a guess — the read state is said instead)
   const known = ['ok', 'stale'].includes(chronicleScreen.chronicleState(FS).state), why = chronicleScreen.readLine(FS);
   return [
-    html`<p class="muted how-line">${icon('eye')}${L`ウォレットなしで、地図とターンの進み具合を見られます。`}</p>`,
+    html`<p class="muted how-line">${icon('eye')}${L`地図とターンの進み具合を見られます。`}</p>`,
     html`<section class="vcard" aria-labelledby="watch-hl-title">${cardHead({ id: 'watch-hl-title', ic: 'flag', title: scope ? L`見どころ（${scope}）` : L`見どころ` })}${known ? renderHighlights(items, { go: true }) : why}</section>`,
     renderWatch(FS),
     standings ? html`<details class="watch-mini"><summary>${L`国の順位`}</summary>${standings}</details>` : '',
