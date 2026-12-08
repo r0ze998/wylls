@@ -34,7 +34,7 @@ if (opt.shots) mkdirSync(opt.shots, { recursive: true });
 const ALL_OFF = { tileart: 'off', tileprops: 'off', edges: 'off', pathvariety: 'off', tilefx: 'off' };
 const only = k => Object.entries(ALL_OFF).filter(([n]) => n !== k).map(([n, v]) => `&${n}=${v}`).join('');
 const CONFIGS = {
-  main: { label: 'main', qs: '', main: true }, off: { label: 'tiles-all, ?tiles=off', qs: '&tiles=off' },
+  main: { label: 'main', qs: '', main: true }, main2: { label: 'main (2nd run, control)', qs: '', main: true }, off: { label: 'tiles-all, ?tiles=off', qs: '&tiles=off' },
   art: { label: 'tile-art only', qs: only('tileart') }, props: { label: 'tile-props only', qs: only('tileprops') },
   edges: { label: 'tile-edges only', qs: only('edges') }, paths: { label: 'tile-paths only', qs: only('pathvariety') },
   fx: { label: 'tile-fx only', qs: only('tilefx') },
@@ -74,9 +74,11 @@ async function session(size, name, spectate) {
   } else await page.waitForFunction(() => !!globalThis.__wyllsDemo?.modules?.['map/fmap.mjs'], null, { timeout: 120_000 });
   if (c.calm) await page.evaluate(() => { const F = globalThis.__wyllsDemo.modules['fstate.mjs']?.FS; if (F?.ui) F.ui.effects = 'off'; });
   await page.evaluate(() => { const P = globalThis.__wyllsDemo.modules['map/fmap.mjs'].FrontierMap.prototype, d = P.draw; globalThis.__taDraw = { n: 0, ms: 0 }; P.draw = function (...a) { globalThis.__taMap = this; const t = performance.now(); const r = d.apply(this, a); globalThis.__taDraw.n++; globalThis.__taDraw.ms += performance.now() - t; return r; }; });
-  for (let t = 0; t < Number(opt.turns); t++) await page.evaluate(() => globalThis.__wyllsDemo.skip(12_000));
+  for (let t = 0; t < Number(opt.turns) - 1; t++) await page.evaluate(() => globalThis.__wyllsDemo.skip(12_000));
+  // (the world's summary is read in the same synchronous step as the last skip: stores trickle in with the wall clock
+  //  inside a turn, so a read seconds later differs by a unit between any two runs — main against main too)
+  const sum = await page.evaluate(async () => { const live = await globalThis.__wyllsDemo.world(); globalThis.__wyllsDemo.skip(12_000); const g = live.goal?.(), s = live.summary(); return { turn: g?.turn ?? s.turn, player: g?.player ?? null, village: s.me?.village ?? null, stores: s.me?.stores ?? null, sites: g?.economy?.sites?.map(x => x.share) ?? null, castles: g?.castles?.length ?? null, camps: live.camps ? live.camps().length : null }; });
   await sleep(4000);
-  const sum = await page.evaluate(async () => { const live = await globalThis.__wyllsDemo.world(), g = live.goal?.(), s = live.summary(); return { turn: g?.turn ?? s.turn, player: g?.player ?? null, village: s.me?.village ?? null, stores: s.me?.stores ?? null, sites: g?.economy?.sites?.map(x => x.share) ?? null, castles: g?.castles?.length ?? null, camps: live.camps ? live.camps().length : null }; });
   const tag = `${spectate ? 'spectate-' : ''}${size}-${name}`;
   const shot = async n => { if (opt.shots) await page.screenshot({ path: `${opt.shots}/${n}-${tag}.png` }); };
   const home = await page.evaluate(async () => { const me = (await globalThis.__wyllsDemo.world()).summary().me, v = me?.village; if (!v) return { q: 0, r: 0 }; const h = globalThis.__wyllsDemo.modules['fgeo.mjs'].tileHex(v[0], v[1], v[2]); return { q: h.q, r: h.r }; });
@@ -86,7 +88,8 @@ async function session(size, name, spectate) {
   const flyHex = async (q, r, zoom) => { await page.evaluate(([q, r, zoom]) => { const w = globalThis.__wyllsDemo.modules['../map.mjs'].project(q, r); globalThis.__taMap.setView({ x: w.x, y: w.y, zoom }, { ms: 0 }); }, [q, r, zoom]); await sleep(Number(opt.throttle) > 1 ? 4500 : 2500); };
   const zNear = phone ? 0.75 : 1.0, zNormal = phone ? 0.55 : 0.72;
   if (!spectate) {
-    await flyHex(home.q, home.r, zNear); await shot('01-home');
+    await page.waitForFunction(() => !document.querySelector('.turn-banner:not([hidden]), [data-banner="turn"]:not([hidden])'), null, { timeout: 8000 }).catch(() => {});
+    await flyHex(home.q, home.r, zNear); await sleep(2500); await shot('01-home');
     await flyHex(home.q, home.r, zNormal); await shot('02-normal');
     for (const b of opt.biomes.split(',').filter(Boolean)) {
       let best = null;
@@ -98,7 +101,12 @@ async function session(size, name, spectate) {
       if (best) { await flyHex(best.q, best.r, zNormal); await shot(`03-${b}`); }
     }
     await flyHex(home.q, home.r, phone ? 0.7 : 0.9);
-  } else await shot('01-spectate');
+  } else {
+    await shot('01-spectate');
+    // (the win paths' buildings stand round castles and work sites: no fog for a spectator — the top work site and the first castle, normal zoom)
+    const spots = await page.evaluate(async () => { const g = (await globalThis.__wyllsDemo.world()).goal?.(), hex = x => (x && Number.isInteger(x.tile) ? globalThis.__wyllsDemo.modules['fgeo.mjs'].tileHex(x.p, x.q, x.tile) : null); const sites = [...(g?.economy?.sites ?? [])].sort((a, b) => (b.share ?? 0) - (a.share ?? 0)); const castles = g?.goal?.castles ?? g?.castles ?? []; return [['site', hex(sites[0])], ['castle', hex(castles[0])]].filter(([, h]) => h).map(([k, h]) => [k, h.q, h.r]); });
+    for (const [k, q, r] of spots) { await flyHex(q, r, zNormal); await shot(`04-path-${k}`); }
+  }
   const runs = [];
   for (let k = 0; k < Number(opt.runs); k++) runs.push(await page.evaluate(secs => new Promise(res => { const m = globalThis.__taMap, v0 = { ...m?.cam?.view ?? {} }; let n = 0; const t0 = performance.now(), d0 = { ...globalThis.__taDraw }; const f = () => { n++; const dt = performance.now() - t0; try { if (m && Number.isFinite(v0.x)) m.setView({ x: v0.x + 40 * Math.sin(dt / 600), y: v0.y, zoom: v0.zoom }, { ms: 0 }); } catch { /* as it is */ } if (dt < secs * 1000) requestAnimationFrame(f); else { const d = globalThis.__taDraw; res({ fps: Math.round(n / (dt / 1000) * 10) / 10, draw: Math.round((d.ms - d0.ms) / Math.max(1, d.n - d0.n) * 100) / 100 }); } }; requestAnimationFrame(f); }), Number(opt['fps-secs'])));
   const med = xs => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
@@ -109,15 +117,19 @@ async function session(size, name, spectate) {
   return out;
 }
 const report = { throttle: Number(opt.throttle), runs: Number(opt.runs), sizes: {}, fails };
-const names = opt.configs.split(',').filter(n => CONFIGS[n] && (n !== 'main' || opt['main-dir']));
+const names = opt.configs.split(',').filter(n => CONFIGS[n] && (!CONFIGS[n].main || opt['main-dir']));
 for (const size of opt.sizes.split(',')) {
   const got = {};
   for (const n of names) got[n] = await session(size, n, false);
   if (opt.spectate) for (const n of names.filter(n => ['main', 'off', 'all'].includes(n))) got[`spectate-${n}`] = await session(size, n, true);
   for (const [n, o] of Object.entries(got)) check(o.problems.length === 0, `${size} ${n}: no page / console / HTTP error (${o.problems.slice(0, 3).join(' | ')})`);
   const players = Object.entries(got).filter(([n]) => !n.startsWith('spectate-'));
-  const ref = JSON.stringify(players[0][1].sum);
-  for (const [n, o] of players) check(JSON.stringify(o.sum) === ref, `${size} ${n}: the same world at the same turn as ${players[0][0]} (${JSON.stringify(o.sum)})`);
+  // exact: turn, player, village, sites, castles, camps; stores within one unit each (they trickle in with the wall
+  // clock inside a turn — the main-vs-main2 control shows the same spread; the demo's clock cannot be stopped at one point)
+  const ref = players[0][1].sum, fixed = x => JSON.stringify({ ...x, stores: null });
+  const near = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) <= 1);
+  for (const [n, o] of players) check(fixed(o.sum) === fixed(ref) && near(o.sum.stores, ref.stores), `${size} ${n}: the same world at the same turn as ${players[0][0]} (stores ±1; ${JSON.stringify(o.sum)})`);
+  if (got.main && got.main2) say(`${size} control main vs main2: stores ${JSON.stringify(got.main.sum.stores)} vs ${JSON.stringify(got.main2.sum.stores)} (${JSON.stringify(got.main.sum.stores) === JSON.stringify(got.main2.sum.stores) ? 'same' : 'differ'})`);
   if (got.off) check(got.off.art.looks === 0 && got.off.art.tileprops === 0, `${size}: ?tiles=off asks for no look / prop sprite (${JSON.stringify(got.off.art)})`);
   if (got.all) check(got.all.art.looks > 0 && got.all.art.tileprops > 0, `${size}: everything on asks for look and prop sprites (${JSON.stringify(got.all.art)})`);
   report.sizes[size] = Object.fromEntries(Object.entries(got).map(([n, o]) => [n, { label: o.label, fps: o.fps, draw: o.draw, runs: o.runs, art: o.art, sum: o.sum }]));
