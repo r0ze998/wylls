@@ -115,7 +115,7 @@ import { drawerOf, closeDrawer, drawerTitle, holdsLand, viewerState, LIFTS, DRAW
 import { icon, iconizeMapTools, watchArtIcons } from './hud/icons.mjs';
 import { hudInsets, noGoRects, CARDS_OVER_BOARD } from './hud/insets.mjs';
 // (fix-lp75, Q-LP75-1 ★(a): the build fan's free map and the pan before it opens)
-import { fanRoom, fanFits, fanSpot, panToSpot } from './hud/fanroom.mjs';
+import { fanRoom, fanFits, fanSpot, panToSpot, cardRoom, cardSpan } from './hud/fanroom.mjs';
 import { mountTextures } from './hud/textures.mjs';
 import { createTerrain } from './map/terrain.mjs';
 import { provincePixel } from './map/layers.mjs';
@@ -2034,6 +2034,26 @@ function placeHandPop(model = handNow()) {
   }
   if (mode !== 'fan' && !(model.pop === 'build' && !FS.buildPick)) fanPanned = null;
   if (handPopEl.dataset.mode !== mode) handPopEl.dataset.mode = mode;
+  placeBuildCard(mode === 'card' && model.pop === 'build' && !phone());
+}
+/**
+ * (fix-vpr604, owner question Q-VPR604-2 (a)) The Build list as the card above the bar on a wide screen with no room for
+ * the arc (1366 x 768, 1280 x 720): it stood over the "While you wait" panel. Its usual span is measured without the
+ * override, then kept inside the map's free strip at its height (hud/fanroom.mjs cardRoom / cardSpan): moved right of the
+ * left column and narrowed to the strip when needed (frontier.css `[data-span]`, four cards a row when narrow). Any other
+ * card, a phone, the fan: as before.
+ */
+function placeBuildCard(on) {
+  if (handPopEl.hasAttribute('data-span')) handPopEl.removeAttribute('data-span');
+  if (!on) return;
+  const r = handPopEl.getBoundingClientRect?.();
+  const band = r && r.width > 0 ? { top: r.top, bottom: r.bottom } : null, at = band ? { left: r.left, right: r.right } : null;
+  // (clear of the map's buttons and minimap where the strip beside them is wide enough; else clear of the wait panel and the drawer only)
+  const span = band ? cardSpan(cardRoom(globalThis.document, band), at) ?? cardSpan(cardRoom(globalThis.document, band, { right: false }), at) : null;
+  if (!span) return;
+  handPopEl.style.setProperty('--pop-l', `${span.left}px`);
+  handPopEl.style.setProperty('--pop-w', `${span.width}px`);
+  handPopEl.setAttribute('data-span', '');
 }
 
 /** Open a card of the bar (null closes it); the board is asked for a tile when the card needs one. */
@@ -4208,18 +4228,21 @@ let tollBell = null, urgentBell = null;
  */
 function ringToll(bell, left = null) {
   if (!Number.isInteger(bell)) return;
+  // (fix-vpr604, owner Q-VPR604-1 (a): the demo's game has its result — the dial stands at that turn (fix-lp75); the toll
+  //  keeps its ripple on the map, as the world goes on, but no "A new turn" banner, no chime, no swing of the dial, no tick)
+  const quiet = !!demoEnded(FS);
   if (tollBell !== null && bell > tollBell) {
     const h = hud.activeHolding(FS);
     // (recs-lp41-43, Q-LP43-3 (a): before Join — no nation yet, the nations sheet up — no banner; the bell and the dial only)
-    fxEmit('bell', { turn: bell, home: h && Number.isInteger(h.tile) ? { p: h.p, q: h.q, tile: h.tile } : null, banner: tollBanner(FS) });
+    fxEmit('bell', { turn: bell, home: h && Number.isInteger(h.tile) ? { p: h.p, q: h.q, tile: h.tile } : null, banner: tollBanner(FS) && !quiet, quiet });
     // (buildings on tiles slice 2, Q-BLD-9: "+15" over each own building tile — fx/stage.mjs playPlotYields)
     if (plotsOn(FS)) { const chips = plotYieldChips(FS, FS.chain?.now?.() ?? null); if (chips.length) fxEmit('plots:yield', { turn: bell, chips, home: FS.plots?.village ?? null }); }
     const dial = $('bell-pill');
-    if (dial?.classList) { dial.classList.remove('toll'); void dial.offsetWidth; dial.classList.add('toll'); }
+    if (dial?.classList && !quiet) { dial.classList.remove('toll'); void dial.offsetWidth; dial.classList.add('toll'); }
     // (a clock that runs fast: the page reads again now and when the turn before last is resolved)
     if (FS.mode === 'play') tolled();
   }
-  if (Number.isFinite(left) && left <= 30 && left >= 0 && urgentBell !== bell) { urgentBell = bell; fxEmit('turn:urgent', { turn: bell, secondsLeft: left }); }
+  if (Number.isFinite(left) && left <= 30 && left >= 0 && urgentBell !== bell) { urgentBell = bell; fxEmit('turn:urgent', { turn: bell, secondsLeft: left, quiet }); }
   // (verify-pr576 F4: the page's first turn, with no toll — the battle aftermath counts its marks' age from it)
   if (tollBell === null) fxEmit('turn:known', { turn: bell });
   tollBell = bell;
