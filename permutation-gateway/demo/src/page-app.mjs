@@ -24,6 +24,15 @@ import { startClashKeep } from './clashkeep.mjs';
 import { startPhoneLayout } from './phonelayout.mjs';
 import { startLoadCover } from './loadcover.mjs';
 import { startMusic } from './bgmhud.mjs';
+import * as fxaudio from '../../../permutation-server/web/frontier/fx/audio.mjs';
+
+// the demo's bell (item ㉓, r0ze 2026-11-30): a heavy bronze bell struck by a wooden beam, not the live page's tower
+// bell (fx/audio.mjs `setBellVoice`; why, and the sources: BELL.md). The UI sound's mute and the speaker are unchanged.
+fxaudio.setBellVoice('temple');
+// …and it is OFF until the player turns it on (r0ze 2026-12-07 18:55 "muted by default"): Settings "Turn chime",
+// remembered on this device (`wylls-bell:v1`). Every other sound, and the music, are as they were.
+fxaudio.setBellChoice(true);
+if (globalThis.__wyllsDemo?.modules) globalThis.__wyllsDemo.modules['fx/audio.mjs'] = fxaudio;
 
 if (globalThis.__wyllsDemo?.modules) Object.assign(globalThis.__wyllsDemo.modules, { 'fstate.mjs': fstate, 'map/fmap.mjs': fmap, 'fgeo.mjs': fgeo, '../map.mjs': map });
 // path-science (WYL-16 path effects): the science path's Library tile state, Contribute flight, tech / world-first /
