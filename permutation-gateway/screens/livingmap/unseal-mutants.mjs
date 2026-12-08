@@ -21,7 +21,12 @@
 // check ([U25]–[U32]: seven of its own — its M1, M2, M3, M3b and M4, each of which passed every test then, M4 here
 // in three parts — and [U27], the implementer's), and three the implementer wrote for what its third round said no
 // test read ([U33] and [U35]: an order, or a landing, heard of again; [U34]: the smoke's rule, one of the seams the
-// stop of an old handle could give back unseen):
+// stop of an old handle could give back unseen), and — 2026-12-08 too, with unit 5 (the reserve's footing: 938) — six
+// the implementer wrote for the three lines that unit gave living/index.mjs ([U36]–[U41]; the board's test missed one
+// of them, [U38], until it had pictures at zooms other than its world's own — from close at first; since that unit's
+// own look at the demo, from 0.6, where the map does not draw the living map's own character), two of the second
+// check of that unit ([U42], [U43]: each passed every test then), and five of its third ([U44]–[U48], 2026-12-09:
+// each passed every test then):
 //   web-frontier-living-seal.test.mjs            three pure modules (in the key-free CI job): "CI" below
 //   web-frontier-living-actors.test.mjs          the cast: which records make which actors, and what is told of a
 //                                                host only where the viewer sees (in that job too): "cast"
@@ -73,7 +78,16 @@
 // ([U01]–[U24], 2026-12-08: the implementer's rewrites of the lines it wrote) had its second round: five rewrites
 // that round wrote passed every test, and the tests were mended for them ([U25]–[U32]). Its third round looked at
 // that mending and named what the tests still did not read; they were mended for that too ([U33]–[U35]) — a mending
-// that has had no independent look: three rounds are all a unit's check is given.
+// that has had no independent look: three rounds are all a unit's check is given. The six of unit 5 ([U36]–[U41])
+// are the implementer's, written before that unit's check ([U38]'s name written again after the check's first round,
+// when the implementer's own look at the demo changed what the zoom is asked for). Its second round wrote two of that
+// line that passed every test ([U42], [U43]), and the board's test was mended for them. The mending of that round
+// changed the line of the tags that two rewrites of the fifth check replaced, and left the text of a third in the file
+// twice: [W16] and [W17] rewrite now from where every line is said, and [V14]'s text is given with the line after it
+// (the fourth run of the tools on unit 5's tree found the three STALE). Its third round wrote five of the lines that
+// hand the map's figures to the painters of the reserve's row and to the recruit's walk that passed every test
+// ([U44]–[U48]), and the board's test was mended for them — a mending that has had no independent look: three rounds
+// are all a unit's check is given.
 //
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/unseal-mutants.mjs [words]
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/unseal-mutants.mjs --self
@@ -117,7 +131,11 @@ const RIPPLE = "engine.play('ripple', { p: o.to.p, q: o.to.q, tile: o.to.tile,",
 const CAPTION = "openingWords(o, to ? where : '', yours)", RING_SAVE = 'ctx.save();\n    ctx.globalAlpha = o * 0.16;', TAG = 'const box = paintBellTag(g, s.x, s.y, t.text, {';
 // (the texts the fifth check's rewrites replace, as its own list names them)
 const SE = 'living/seal.mjs', W_BOX = 'const box = (x, y, h, w = h * 0.6) => { const k = rowScale(g, x, y);', W_BOXES = 'for (const b of figureBoxes(shown, { tiles, zoom: v.zoom, g, tokens })) pass?.block?.(';
-const W_PASS = 'const pass = (kept && kept.z === v.zoom ? kept.pass : null) ?? map.labelPass?.(v.zoom, true) ?? null;', W_FULL_R = 'if (RADIUS * zoom < PEOPLE_FULL_R) return out;';
+const W_PASS = 'const pass = (kept && kept.z === v.zoom ? kept.pass : null) ?? map.labelPass?.(v.zoom, true) ?? null;';
+// (W_FULL_R: the line of tagsOf that says from where every line of the cast is said. The fifth check's list named the
+// line that returned no line at all short of PEOPLE_FULL_R; the mending of unit 5's second check says the reserve's
+// line alone at the gateway from PEOPLE_MIN_R, and its two rewrites, [W16] and [W17], rewrite this line now)
+const W_FULL_R = 'const full = RADIUS * zoom >= PEOPLE_FULL_R;';
 const W_LEAD = "g.lineCap = 'round';\n          g.strokeStyle = 'rgba(14,22,20,.7)';", W_TAGS_OF = 'centre: { x: v.x, y: v.y }, tokens, bell:';
 const W_PLAY = 'playOpening(engine, o, { delay, trace: traceOn, spot, where, yours })', W_WENT = 'facts.due.find(x => String(x.host) === o.host)?.opened';
 const W_GRACE = 'export const SEAL_GRACE = 0.25;', W_KEY = "export const SEAL_KEY = Object.freeze({ colour: 'rgba(23,16,6,.92)', share: 0.13, px: 1.5 });";
@@ -426,7 +444,7 @@ const MUTANTS = [
   ['boxes', PA, 'a seal on the road has a box half the size of its seal [V11]', 'const r = s.r * (s.due ? SEAL.ring : 1.15);', 'const r = s.r * (s.due ? SEAL.ring : 0.5);'],
   ['boxes', PA, 'two seals of one place have one box between them, over the tile\'s middle [V12]', 'const s = sealSpot(a, 1 / zoom, (slots ??= sealSlots(cast)).get(a.id)); if (s) { const r = s.r * (s.due', 'const s = sealSpot(a, 1 / zoom, null); if (s) { const r = s.r * (s.due'],
   ['boxes', PA, 'the box of an opened seal is over the tile\'s middle though the seal lies beside it [V13]', 'if (s) { const r = s.r * LANDED.ring; out.push({ ax: s.tile.x, ay: s.tile.y, x: s.x - r,', 'if (s) { const r = s.r * LANDED.ring; out.push({ ax: s.tile.x, ay: s.tile.y, x: s.tile.x - r,'],
-  ['boxes', PA, 'from the farthest views the figures are painted at no box is taken [V14]', 'if (RADIUS * zoom < PEOPLE_MIN_R) return out;', 'if (RADIUS * zoom < PEOPLE_FULL_R) return out;'],
+  ['boxes', PA, 'from the farthest views the figures are painted at no box is taken [V14]', 'if (RADIUS * zoom < PEOPLE_MIN_R) return out;\n  let slots = null;', 'if (RADIUS * zoom < PEOPLE_FULL_R) return out;\n  let slots = null;'],
   // ---- living/index.mjs: the boxes are handed on
   ['boxes', IX, 'only the boxes of seals are handed to the frame\'s label pass [V15]', 'for (const b of figureBoxes(shown, { tiles, zoom: v.zoom, g, tokens })) pass?.block?.(', "for (const b of figureBoxes(shown.filter(a => a.kind === 'seal' || a.kind === 'landed'), { tiles, zoom: v.zoom, g, tokens })) pass?.block?.("],
   ['boxes', IX, 'the boxes are made without the board\'s tiles (none for what stands by a village) [V16]', '{ tiles, zoom: v.zoom, g, tokens })) pass?.block?.(', '{ tiles: [], zoom: v.zoom, g, tokens })) pass?.block?.('],
@@ -486,8 +504,8 @@ const MUTANTS = [
   ['tags', PA, 'two lone seals of two places of ONE province lie beside the middle of their tiles, as if they were two seals of one place [W13]', '`${a.place.p},${a.place.q},${a.place.tile}`;\n    at.set(k,', '`${a.place.p},${a.place.q}`;\n    at.set(k,'],
   ['tags', PA, 'a line under a place may stand twice as far from there as the page says (SEAL_TAG_REACH 150) [W14]', 'export const SEAL_TAG_REACH = 72;', 'export const SEAL_TAG_REACH = 150;'],
   ['tags', PA, 'the lines are placed in the order of the cast: a line that yields may take the place of one that is never left out [W15]', 'const rank = t => (t.stay ? 0 : t.yields ? 2 : 1);', 'const rank = () => 0;'],
-  ['tags', PA, 'the lines of the cast are written from farther out too, where hosts are flags (a hex radius of 22 to 34 screen px) [W16]', W_FULL_R, 'if (RADIUS * zoom < PEOPLE_MIN_R) return out;'],
-  ['tags', PA, 'no line of the cast is written until a hex radius of 48 screen px: at the view the page opens at (44 px) there is none [W17]', W_FULL_R, 'if (RADIUS * zoom < PEOPLE_FULL_R * 1.4) return out;'],
+  ['tags', PA, 'every line of the cast is written from farther out too, where hosts are flags (a hex radius of 22 to 34 screen px), not only the reserve\'s line alone at the gateway [W16]', W_FULL_R, 'const full = RADIUS * zoom >= PEOPLE_MIN_R;'],
+  ['tags', PA, 'no line of the cast but the reserve\'s alone at the gateway is written until a hex radius of 48 screen px: at the view the page opens at (44 px) there is none [W17]', W_FULL_R, 'const full = RADIUS * zoom >= PEOPLE_FULL_R * 1.4;'],
   ['tags', PA, 'the line under the viewer\'s own waiting host may stand 80 px from under the host (WAIT_TAG.under), tied to it by its thin line [W18]', 'export const WAIT_TAG = Object.freeze({ under: 8, beside: 34 });', 'export const WAIT_TAG = Object.freeze({ under: 80, beside: 34 });'],
   ['tags', PA, 'the line under the viewer\'s own waiting host has no place beside the host: with the place under it taken it is moved as the map moves any label [W19]', 'alts: [{ x: ring.x + beside, y: ring.y - RADIUS * 0.06, side: 1, reach: WAIT_TAG.beside }, { x: ring.x - beside, y: ring.y - RADIUS * 0.06, side: -1, reach: WAIT_TAG.beside }] });', '});'],
   ['tags', PA, 'the line of an opened seal has no second place (none under the seal, none over it where it lies beside a host) [W20]', 'out.push({ id: a.id, ...seats[0], alts: seats.slice(1), text, anchor: { x: s.x, y: s.y }, size: 11 });', 'out.push({ id: a.id, ...seats[0], alts: [], text, anchor: { x: s.x, y: s.y }, size: 11 });'],
@@ -659,6 +677,38 @@ const MUTANTS = [
   ['order', IX, 'an order or a landing heard of again keeps its first place among the sixteen kept: at this village, at fifteen others, here again and at one more, the one here is forgotten — a training read here is played at once, and by the stage again when its order lands [U33]', 'const keep = (m, k, v) => { m.delete(k); m.set(k, v); if (m.size > 16) m.delete(m.keys().next().value); };', 'const keep = (m, k, v) => { m.set(k, v); if (m.size > 16) m.delete(m.keys().next().value); };'],
   ['handle', IX, 'the `stop` of a living map no longer on gives the smoke back its old rule: while the living map put back on since stays on, every village smokes again — where it says smoke is something burning [U34]', 'if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }', 'setSmokeRule(null); if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }'],
   ['order', IX, 'a landing heard of again at its village keeps that village\'s first place among the sixteen kept (an order heard of again does not): a training read there after landings at fifteen other villages, another landing there and one more elsewhere is played here, after the stage played it [U35]', 'keep(ownLanded, k, wall());', 'if (ownLanded.has(k)) ownLanded.set(k, wall()); else keep(ownLanded, k, wall());'],
+  // ================ unit 5 (the reserve's footing, 2026-12-08: 938): the recruit of a training this map plays comes
+  // up the gate road from where the land allows a figure (living/paint.mjs entryFrom). The implementer's rewrites of
+  // the three lines that unit gave living/index.mjs — asked before the training is played, handed to the walk, kept
+  // with the moment —: the board's test holds all six; the third, [U38], by a picture from a zoom of 0.6, where the
+  // map does not draw the living map's own character (where the recruit sets out is asked of the figure as tall as it
+  // is drawn from the opening view, whatever the zoom: the zoom says only which characters the map draws there —
+  // living/paint.mjs reserveSpots. While the figure was asked as tall as it is drawn at the zoom, pictures from close
+  // held it: in the board's own world's picture, at zoom 1.15, a figure is drawn no larger than at 1)
+  ['footing', IX, 'the walk of a training\'s recruit is not handed where it sets out: it comes up from the left of the gate road whatever lies there — over the water, where a lake lies there [U36]', 'seed: Number(t.seq) || 0, from });', 'seed: Number(t.seq) || 0 });'],
+  ['footing', IX, 'the moment of a training played here does not keep where its recruit set out (what `moments()` reads back has no `from`) [U37]', 'n: t.n, played: !!h, from });', 'n: t.n, played: !!h });'],
+  ['footing', IX, 'where the recruit sets out is asked of a picture at zoom 1, whatever the picture\'s: in a picture from a zoom of 0.6, where the map does not draw the living map\'s own character, the recruit still turns away from it — to the right of the road, for a character no one sees [U38]', 'entryFrom(tiles, tile, seen?.view?.zoom ?? 1, map.art?.tokens ?? [])', 'entryFrom(tiles, tile, 1, map.art?.tokens ?? [])'],
+  ['footing', IX, 'where the recruit sets out is asked without the map\'s figures: it sets out through the player\'s character [U39]', 'entryFrom(tiles, tile, seen?.view?.zoom ?? 1, map.art?.tokens ?? [])', 'entryFrom(tiles, tile, seen?.view?.zoom ?? 1, [])'],
+  ['footing', IX, 'where the recruit sets out is asked without the board\'s tiles: every hex but the village\'s own is one nothing is known of, and it sets out on the left whatever lies there [U40]', 'entryFrom(tiles, tile, seen?.view?.zoom ?? 1, map.art?.tokens ?? [])', 'entryFrom([], tile, seen?.view?.zoom ?? 1, map.art?.tokens ?? [])'],
+  ['footing', IX, 'where the recruit sets out is not asked: it comes up from the left whatever lies there, and the moment keeps nothing of it [U41]', 'const from = entryFrom(tiles, tile, seen?.view?.zoom ?? 1, map.art?.tokens ?? []);', 'const from = undefined;'],
+  // (the second check of unit 5 (2026-12-08): two of its own rewrites of that line passed every test — no character
+  // of the board's test said whose it was, and no picture there left the zoom unknown. Its characters say since that
+  // they are the viewer's own, as the map's tokens do, and one training is read from afar)
+  ['footing', IX, 'where the recruit sets out is asked without the viewer\'s own character: it sets out through the player\'s own figure [U42]', 'entryFrom(tiles, tile, seen?.view?.zoom ?? 1, map.art?.tokens ?? [])', 'entryFrom(tiles, tile, seen?.view?.zoom ?? 1, (map.art?.tokens ?? []).filter(t => !t.character?.own))'],
+  ['footing', IX, 'where the picture\'s zoom is not known, a zoom of 0.6 is asked, where the map does not draw the living map\'s own character: the recruit sets out through it [U43]', 'entryFrom(tiles, tile, seen?.view?.zoom ?? 1, map.art?.tokens ?? [])', 'entryFrom(tiles, tile, seen?.view?.zoom ?? 0.6, map.art?.tokens ?? [])'],
+  // (the third check of unit 5 (2026-12-09): five of its own rewrites of the lines that hand the map's own figures of
+  // the frame to the four painters of the reserve's row and to where the recruit sets out passed every test — the
+  // board's test put a player's character only where a recruit sets out, and only the viewer's own. It holds since
+  // that another player's character there sends the recruit from the right front, and has a test of the row: another
+  // player's character where the row stands first sends its figures, the trodden earth under them, their boxes and
+  // its line to the right of the gate road; the viewer's own over the gateway of a village shut round its front leaves
+  // there no figure and no trodden earth, and the line alone. The tests were mended for these after that check's
+  // last round: that mending has had no independent look)
+  ['footing', IX, 'the lines are written as if no player\'s character stood on the map: the reserve\'s line stands under the row it would have on the left of the gate road, while its figures stand on the right, clear of another player\'s character [U44]', 'centre: { x: v.x, y: v.y }, tokens, bell:', 'centre: { x: v.x, y: v.y }, tokens: tokens.filter(t => !t.character), bell:'],
+  ['footing', IX, 'the boxes the lines keep clear of are taken as if no player\'s character stood on the map: the row\'s on the left of the gate road, where no figure stands, and none of the character itself [U45]', 'figureBoxes(shown, { tiles, zoom: v.zoom, g, tokens })', 'figureBoxes(shown, { tiles, zoom: v.zoom, g, tokens: tokens.filter(t => !t.character) })'],
+  ['footing', IX, 'the figures of the reserve are painted as if no player\'s character stood on the map: on the left of the gate road, under another player\'s character standing there [U46]', 'drawn, tokens: map.art?.tokens ?? [], bell:', 'drawn, tokens: (map.art?.tokens ?? []).filter(t => !t.character), bell:'],
+  ['footing', IX, 'the trodden earth is laid as if no player\'s character stood on the map: under the row the reserve would have on the left of the gate road, while its figures stand on the right [U47]', '{ tokens: map.art?.tokens ?? [], drawn })', '{ tokens: (map.art?.tokens ?? []).filter(t => !t.character), drawn })'],
+  ['footing', IX, 'where the recruit sets out is asked without other players\' characters: it sets out through another player\'s figure standing on the left front [U48]', 'entryFrom(tiles, tile, seen?.view?.zoom ?? 1, map.art?.tokens ?? [])', 'entryFrom(tiles, tile, seen?.view?.zoom ?? 1, (map.art?.tokens ?? []).filter(t => !t.character || t.character.own))'],
 ].map(([kind, file, name, find, put]) => ({ kind, file, name, find, put }));
 
 // `--not-held`: rewrites a check brought that the tests do NOT catch, each with why it is left so. The tool runs them

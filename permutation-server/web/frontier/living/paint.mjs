@@ -21,13 +21,14 @@ import { placePoint } from '../map/opening.mjs';
 import { scaffoldAt, villageName, villagePlace } from '../map/plates.mjs';
 import { S1_WORDS } from '../map/s1marks.mjs';
 import { loadOf, paintCartArt } from '../map/structures.mjs';
+import { L2 } from '../map/survey.mjs';
 import { rowScale, standing } from '../map/tilt.mjs';
 import { PEOPLE_MIN_R, PEOPLE_FULL_R, zoomBoost } from '../people/crowds.mjs';
 import { MINI_KINDS, paintMini } from '../people/minis.mjs';
-import { characterBody } from '../people/onboard.mjs';
+import { characterBody, coversHost, hexAt } from '../people/onboard.mjs';
 import { pointOn, routePoints } from './carts.mjs';
 import { FORGE_WARN, forgeAt, paintForge, warnSign } from './forge.mjs';
-import { gateOf } from './moments.mjs';
+import { TRAIN_ENTRY, gateOf } from './moments.mjs';
 import { WAIT_RING, ringArcs } from './rings.mjs';
 import { reserveSaid } from './room.mjs';
 import { SEAL_LIFT, isNation, paintSeal, tone } from './seal.mjs';
@@ -167,26 +168,147 @@ export function sealSpot(actor, px = 1, slot = null) {
   return { x: p.x + dx, y: p.y - RADIUS * SEAL.lift, r: ((due ? SEAL.due : SEAL.rest) / 2) * px, due, tile: p };
 }
 /**
- * Where the reserve of the viewer's own village stands: one figure a kind of troops it holds, in a row to the left
- * of the gate road in front of the palisade — `[{unit, n, x, y, h, faction}]`, or null where the village is not
- * drawn. `tokens`: the map's own host tokens (a host of the village's that already stands there sends the row a
- * step nearer the viewer).
+ * Land a figure of the cast may stand on beside a village (938): as the map's own rule for a player's character there
+ * (map/sprites.mjs `openGround`, which people/onboard.mjs characterSpot asks) — land the viewer has surveyed, of grass,
+ * plains or hills, with no site or village and no camp on it, and not the middle tile of a province of the first ring,
+ * where the map draws a Seat's camp (map/sprites.mjs; the map's rule keeps off it whether or not the season says that
+ * land is ordinary, `centreLand`). The middle of the board, province (0, 0), is land like any other since 2026-11-18.
+ * `t`: a tile of the map's art model (map/sprites.mjs). (The map keeps its rule to itself: this is a copy of it, and a
+ * test holds it row by row.)
+ */
+const OPEN_LAND = new Set(['grassland', 'plains', 'hills']);
+export const openLand = t => !!t && !t.cloud && t.lv >= L2 && OPEN_LAND.has(t.name) && t.site === undefined && !t.camp && !(t.centre && t.ring === 1);
+/**
+ * From how near the map draws a player's character, screen px of hex radius (map/sprites.mjs, which paints the
+ * board's figures: every character from HOST_FIGURE_MIN_R, where the hosts are figures too; farther out, down to
+ * CHARACTER_FIGURE_MIN_R, one still that large at its share of its size — its token's `character.share`,
+ * people/onboard.mjs villageShare. The living map makes the characters smaller: the viewer's own, by its village, is
+ * not drawn there at all while the map is on). The map keeps its rule to itself: this is a copy of it, and a test
+ * holds it to the rule's text.
+ */
+export const CHARACTER_DRAWN = Object.freeze({ hosts: 35, character: 20 });
+/** Whether the map draws the player's character of token `t` (map.art.tokens) at `zoom`. */
+export const characterDrawn = (t, zoom) => RADIUS * zoom >= CHARACTER_DRAWN.hosts || (RADIUS * zoom >= CHARACTER_DRAWN.character && RADIUS * zoom * (t.character.share ?? 1) >= CHARACTER_DRAWN.character);
+/**
+ * Whether a figure `h` world px tall may stand with its feet at a world point beside village tile `u`: `(x, y) =>
+ * boolean` (938; the reserve's row and a training's entry ask it of their figure as tall as it is drawn from the
+ * opening view out: reserveSpots). On the village's own tile, on open land (`openLand`), or on a hex the art model
+ * `tiles` does not have — nothing is known of it, and nothing is moved for what is not known: a list of the village's
+ * tile alone, as most tests hand, leaves every figure where it stood —; and never where a player's character stands
+ * over it (people/onboard.mjs coversHost, as the character itself keeps clear of a host's figure; `tokens`: the map's
+ * own figures of the frame, which hold a character standing by a village or beside a host — not the viewer's own at
+ * the head of its sealed march, which the map draws on that march's ribbon: a figure here keeps clear of no figure of
+ * a march, as of no host's. Unit 5's third review) — a character the map draws at `zoom` (`characterDrawn`; with no
+ * zoom, every one: unit 5's review found the reserve keeping clear of a character the map did not draw, from a zoom
+ * of 0.5 to about 0.8). A character
+ * a battle scene has taken for its while is counted all the same — the map does not draw it then (people/onboard.mjs
+ * characterTokens: its token's `alpha` 0 and `character.taken`), and it comes back where it stood when the scene
+ * leaves —: nothing changes sides for a scene's while (unit 5's second review asked for this to be decided; a test
+ * holds it).
+ */
+export function mayStand(tiles, u, tokens, h, zoom = Infinity) {
+  const chars = (tokens ?? []).filter(t => t?.character && Number.isFinite(t.x) && Number.isFinite(t.y) && characterDrawn(t, zoom));
+  return (x, y) => {
+    const at = hexAt(x, y);
+    if (at.q !== u.q || at.r !== u.r) {
+      const t = (tiles ?? []).find(o => o?.q === at.q && o?.r === at.r);
+      if (t && !openLand(t)) return false;
+    }
+    return chars.every(c => !coversHost(c, { x, y }, h, c.character.share ?? 1));
+  };
+}
+/**
+ * Where the reserve stands where neither side of the gate road has ground for one figure of it (938): its largest
+ * kind alone, in the gateway — `dy` hex radii of the village's picture before the gate's middle (map/village.mjs:
+ * the gate is at the palisade's front) —, in the village's own picture. (The larger picture's gate stands past the
+ * village's tile, over the tile in front of it: the land under the gateway is not asked. A player's character is:
+ * where one stands over the gateway — its last place, the foot of the gate road, people/onboard.mjs characterSpots;
+ * it stands there where the four tiles round the village's front are closed to it — no figure of the reserve stands,
+ * and its line stands there alone: tagsOf.)
+ */
+export const RESERVE_GATE = Object.freeze({ dy: 0.04 });
+/** The gateway of village tile `u`, world px (RESERVE_GATE). */
+const gatewayOf = u => { const g = gateOf(u); return { x: g.x, y: g.y + RADIUS * RESERVE_GATE.dy * villagePlace(u).scale }; };
+/**
+ * Where the reserve of the viewer's own village stands: one figure a kind of troops it holds (the largest kinds,
+ * `RESERVE.kinds` at most), in a level row in front of the palisade beside the gate road, the largest kind nearest the
+ * road — `[{unit, n, x, y, h, faction, yard, face}]`, or null where the village is not drawn. `tokens`: the map's own
+ * figures this frame (a host of the village's that already stands at the row's head sends the row a step nearer the
+ * viewer; no figure of the row stands where a player's character among them stands over it: `mayStand`).
+ * Its yard (`yard`; 938, unit 5) is the first of these where every figure of the row may stand (`mayStand`):
+ *   -1  to the left of the gate road, where it stood from the first (the plan: 「門の左前」);
+ *    1  to the right of it, the row mirrored, its figures turned to the road (`face`);
+ * else the one of the two where more of its figures may stand, counted from the road (the left of two as many), with
+ * those figures only — the line under them names them and says the others as one number (tagsOf; living/room.mjs
+ * reserveSaid) —; else, where neither has room for one, the largest kind alone in the gateway (`0`: RESERVE_GATE),
+ * where no player's character stands over it; else none (its line then stands alone at the gateway: tagsOf). Of the
+ * players' characters, only one the map draws at `zoom` is asked of (`mayStand`).
+ * Where a figure may stand is asked of it as tall as it is drawn from the opening view out — closer in the figures
+ * are drawn taller (people/crowds.mjs zoomBoost, from ZOOM_BOOST_FROM px of hex radius) —: the figures' own growing
+ * moves no row — the same fact in the same place at every distance, the plan's fourth rule. A player's character the
+ * row keeps clear of may move: from the same ZOOM_BOOST_FROM the map stands a character that stands outside the hosts'
+ * figures a little further out, as those grow (people/onboard.mjs characterSpots, its `unit`), and the row stands
+ * where it may by the character where the map stands it then. (Unit 5's second review: another player's character
+ * beside a selected village, or the viewer's own drawn at `?figure=1`, moved the row from one zoom to another; the
+ * viewer's own at the living map's own size moved it in none of 16,000 cases.) (Asked of the figure as tall as it was
+ * drawn at the zoom, the row by the demo's village — a lake at its left front, the player's character at its last
+ * place, the foot of the gate road, where the viewer's own hosts stood on its other places — stood on the right to a
+ * zoom of 1.8, and from 1.9 none of it stood: the character's reach over the row's first figure grew with the figure.
+ * Seen on the demo, unit 5's own look after its first review.)
+ * (Until unit 5 the row stood to the left of the road whatever lay there: by a village with a lake there the reserve
+ * stood on the water — seen on the demo, 2026-12-08 —, and where the player's character stood at that corner the two
+ * would stand one on the other — read in the code.)
  */
 export function reserveSpots(tiles, actor, zoom, tokens = []) {
   const u = villageTile(tiles, actor.place);
   if (!u) return null;
-  const pl = villagePlace(u), g = gateOf(u), size = RADIUS * 0.66 * zoomBoost(RADIUS * zoom);
-  const x0 = g.x - RADIUS * 0.44 * pl.scale;
-  let y = g.y + RADIUS * 0.3 * pl.scale;
-  if ((tokens ?? []).some(t => t.onVillage && Math.hypot(t.x - x0, t.y - y) < RADIUS * 0.5)) y += RADIUS * 0.4;
+  const pl = villagePlace(u), g = gateOf(u), size = RADIUS * 0.66 * zoomBoost(RADIUS * zoom), h = size * RESERVE.height;
   const faction = actor.faction !== null && actor.faction !== undefined ? actor.faction : u.owner;
-  return actor.units.slice().sort((a, b) => b.n - a.n || a.unit - b.unit).slice(0, RESERVE.kinds).map((k, i) => ({ unit: k.unit, n: k.n, x: x0 - i * RADIUS * 0.42, y, h: size * RESERVE.height, faction }));
+  // (`asked`: the figure as tall as it is drawn from the opening view out, whatever the zoom — where it may stand)
+  const asked = RADIUS * 0.66 * RESERVE.height;
+  const kinds = actor.units.slice().sort((a, b) => b.n - a.n || a.unit - b.unit).slice(0, RESERVE.kinds), may = mayStand(tiles, u, tokens, asked, zoom);
+  const row = side => {
+    const x0 = g.x + side * RADIUS * 0.44 * pl.scale;
+    let y = g.y + RADIUS * 0.3 * pl.scale;
+    if ((tokens ?? []).some(t => t.onVillage && Math.hypot(t.x - x0, t.y - y) < RADIUS * 0.5)) y += RADIUS * 0.4;
+    const spots = kinds.map((k, i) => ({ unit: k.unit, n: k.n, x: x0 + side * i * RADIUS * 0.42, y, h, faction, yard: side, face: -side }));
+    const room = spots.findIndex(s => !may(s.x, s.y));
+    return room < 0 ? spots : spots.slice(0, room);
+  };
+  const left = row(-1);
+  if (left.length === kinds.length) return left;
+  const right = row(1);
+  if (right.length === kinds.length || right.length > left.length) return right;
+  if (left.length) return left;
+  // (the gateway is the village's picture's, whatever tile lies under it: only a character is asked of it — `mayStand`
+  // of no tiles, where every hex is one the board does not have)
+  const at = gatewayOf(u);
+  return mayStand([], u, tokens, asked, zoom)(at.x, at.y) ? kinds.slice(0, 1).map(k => ({ unit: k.unit, n: k.n, x: at.x, y: at.y, h, faction, yard: 0, face: 1 })) : [];
+}
+/**
+ * Where a training's entry at village tile `u` starts (living/moments.mjs trainEntryAt's `from`: hex radii from the
+ * gate; 938): where it started from the first — before the palisade, to the left of the gate road (TRAIN_ENTRY.from)
+ * — where a figure may stand there (`mayStand`, as the reserve's row: `zoom` and `tokens` as theirs, the figure as
+ * tall as the moment draws it from the opening view out, whatever the zoom — reserveSpots says why); else the same
+ * to the right of the road; else the foot of the gate road, a few steps before the gate (TRAIN_ENTRY.foot), whatever
+ * stands there — a walk of two seconds starts somewhere, and with motion reduced the figure stands there for its
+ * moment wherever it would have started (living/moments.mjs playTraining). Only where it sets out is asked: its walk
+ * from there to the gate is not. (Until unit 5 it started on the left whatever lay there: by a village with a lake
+ * there the recruit came over the water.)
+ */
+export function entryFrom(tiles, u, zoom, tokens = []) {
+  const g = gateOf(u), may = mayStand(tiles, u, tokens, RADIUS * 0.66 * TRAIN_ENTRY.height, zoom);
+  for (const side of [-1, 1]) {
+    const from = { x: side * Math.abs(TRAIN_ENTRY.from.x), y: TRAIN_ENTRY.from.y };
+    if (may(g.x + RADIUS * from.x, g.y + RADIUS * from.y)) return from;
+  }
+  return { x: 0, y: TRAIN_ENTRY.foot };
 }
 
 /**
  * The figures of the cast, in the map's world space: `paintStanding(ctx, st, cast, {standAt, drawn})`.
  * `st` is the effects engine's painter state (`{t, zoom, tiles, mode, view, size}`); `standAt(x, y)` what the tilt asks
- * of a figure there (map.standAt), `drawn` an array that takes `{id, part, x, y}` of each figure drawn.
+ * of a figure there (map.standAt), `drawn` an array that takes `{id, part, x, y}` of each figure drawn and what its part says of it besides (a reserve figure: `unit`, `n`, `yard`), `tokens` the map's own figures of the frame (map.art.tokens).
  * Returns how many of what it drew moves by the frame: a forge that burns or shows its sign, a threat's sign, a worker, a cart (not the seals, the rings round them or the reserve).
  */
 export function paintStanding(ctx, st, cast, { standAt = () => null, drawn = null, tokens = [], bell = null, turnShare = 0 } = {}) {
@@ -296,7 +418,8 @@ export function paintStanding(ctx, st, cast, { standAt = () => null, drawn = nul
     if (did.fire || did.warn) n++;
   }
   // the reserve: the troops trained and not in a host stand before the gate, one figure a kind (they stand: nothing
-  // here says they drill)
+  // here says they drill), turned to the gate road (938: a row to the right of the road faces left; `yard` says
+  // which side of the road it stands — reserveSpots)
   // (a figure's nation — the reserve's here, the worker's and the driver's below — is asked as the seal's wax asks it,
   // living/seal.mjs isNation: `null >= 0` is true, and until 2026-12-06 a figure of no nation sent the figure's painter
   // after a sheet of nation "null", which does not exist)
@@ -304,8 +427,8 @@ export function paintStanding(ctx, st, cast, { standAt = () => null, drawn = nul
     if (a.kind !== 'reserve') continue;
     for (const s of reserveSpots(st.tiles, a, st.zoom, tokens) ?? []) {
       if (!isNation(s.faction) || !inView(st, s.x, s.y, RADIUS * 2)) continue;
-      const ok = standing(ctx, standAt(s.x, s.y), s.x, s.y, () => paintMini(ctx, s.x, s.y, s.h, MINI_KINDS[s.unit] ?? MINI_KINDS[0], { faction: s.faction, face: 1, shade: 0.75 }));
-      if (ok !== false) drawn?.push({ id: a.id, part: 'reserve', unit: s.unit, n: s.n, x: s.x, y: s.y });
+      const ok = standing(ctx, standAt(s.x, s.y), s.x, s.y, () => paintMini(ctx, s.x, s.y, s.h, MINI_KINDS[s.unit] ?? MINI_KINDS[0], { faction: s.faction, face: s.face, shade: 0.75 }));
+      if (ok !== false) drawn?.push({ id: a.id, part: 'reserve', unit: s.unit, n: s.n, x: s.x, y: s.y, yard: s.yard });
     }
   }
   // a threat at the gates: beside each host that threatens the village, the small warning sign a forge shows when
@@ -666,19 +789,29 @@ export function figureBoxes(cast, { tiles = [], zoom = 1, g = null, tokens = [] 
  *   workshop  what the viewer's own forge makes an hour, or what it is short of and how fast it still runs
  *   reserve   「控え N」 under each figure of the viewer's own village's reserve: the troops trained and not in a host
  *   seal      where another nation's host left: its size and arrival turn, and that its destination is sealed
+ * Said from a hex radius of PEOPLE_FULL_R screen px; from PEOPLE_MIN_R, where the cast's figures are drawn, the one line
+ * said short of that is the reserve's where no figure of it stands (938): it says the reserve where nothing else would.
  */
 export function tagsOf(cast, { tiles = [], zoom = 1, g = null, centre = null, tokens = [], bell = null, standAt = () => null } = {}) {
   const out = [];
   // (a point of a picture that stands upright on (ax, ay) is, on the ground plane, where `standing` puts it: a tag
   // that names something IN a village's picture is hung there)
   const stood = (ax, ay, x, y) => { const m = standAt(ax, ay); return m ? { x: x + m.sh * (y - ay), y: ay + m.vs * (y - ay) } : { x, y }; };
-  if (RADIUS * zoom < PEOPLE_FULL_R) return out;
+  if (RADIUS * zoom < PEOPLE_MIN_R) return out;
+  // (`full`: from PEOPLE_FULL_R every line is said. Short of it the figures are drawn and say what they are, and the
+  // lines are not — but for the reserve's line alone at the gateway. Unit 5's second review: the map draws a
+  // character short of PEOPLE_FULL_R where it is drawn larger than the living map's own — `?figure=1` (living/detail/
+  // figure.mjs), or the living map's detail off —, and the viewer's own, at its last place over the gateway, then
+  // stood the reserve's figure off from 22 px to 34: nothing of the reserve was on the board there, no figure and no
+  // line)
+  const full = RADIUS * zoom >= PEOPLE_FULL_R;
   // (the lines that are not needed to read the board at a glance are said from this close: an item that waits, a
   // workshop at full speed — its fire and its smoke say that much from any distance)
   const close = RADIUS * zoom >= DETAIL_R;
   const seals = [];
   let slots = null;
   for (const a of cast) {
+    if (!full && a.kind !== 'reserve') continue;
     if (a.kind === 'build') {
       // (of the items that wait, only the next one is named, and only from close: 「3 番目：…」 stood between the
       // reserve's figures and their counts and read as theirs — the third critique round; the queue is the village
@@ -708,10 +841,20 @@ export function tagsOf(cast, { tiles = [], zoom = 1, g = null, centre = null, to
       // of one kind is named there too), each kind from close (「控え 槍兵 400・斥候 100」: living/room.mjs
       // reserveSaid). A line a figure did not work: two of them could not both stand under figures a step apart, and
       // the one left out was the one with the word in it
-      const spots = reserveSpots(tiles, a, zoom, tokens) ?? [], said = reserveSaid(a.units, { close, figures: RESERVE.kinds });
-      if (!spots.length || !said) continue;
+      // (`figures`: the kinds that stand there — fewer than three where the yard has room for fewer (938: reserveSpots)
+      // —: from close the line names those, and says the others as one number. Where none stands — a player's
+      // character over the gateway: the four tiles round the village's front closed to it, it stands at its last
+      // place, the foot of the gate road — the line stands alone at the gateway, and says there what it says from the
+      // opening view, from close too: the whole count, or a reserve of one kind by name — no kind named as if it stood
+      // there. Unit 5's review: until then such a village's reserve was not on the board at all, where unit 4 had
+      // stood it on whatever lay at the left. Alone, it is said from as far out as the figures are drawn: `full`)
+      const spots = reserveSpots(tiles, a, zoom, tokens) ?? [], home = spots.length ? null : villageTile(tiles, a.place), lone = home ? gatewayOf(home) : null;
+      if (!spots.length && !lone) continue;
+      if (!full && !lone) continue;
+      const said = reserveSaid(a.units, lone ? {} : { close, figures: spots.length });
+      if (!said) continue;
       const what = said.kinds.length ? [...said.kinds.map(k => unitCount(UNIT_ORDER[k.unit], k.n)), ...(said.rest > 0 ? [L`ほか ${fmtNum(said.rest)}`] : [])].join(L`・`) : fmtNum(said.total);
-      const x = (spots[0].x + spots[spots.length - 1].x) / 2, y = spots[0].y;
+      const x = lone ? lone.x : (spots[0].x + spots[spots.length - 1].x) / 2, y = lone ? lone.y : spots[0].y;
       // (from close it is never left out: the figures of the nearest view have their line)
       out.push({ id: a.id, x, y: y + RADIUS * 0.05, text: L`控え ${what}`, anchor: { x, y }, gap: 2, place: 'below', size: 10.5, ...(close ? {} : { yields: true }) });
     } else if (a.kind === 'march' && a.own) {

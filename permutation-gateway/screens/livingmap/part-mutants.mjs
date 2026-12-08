@@ -80,9 +80,12 @@ const PARTS = {
  * Files a test reads as text, by a path it works out and not by importing them — to hold a number or a line of them
  * to its own: copied to the work folders with their import closures, as `--also` copies. (Until 2026-12-07 there was
  * no such table: the far view's test read map/fmap.mjs so, and in the work folders, which hold what the tests import,
- * it did not pass before any rewrite.)
+ * it did not pass before any rewrite. The near painters' test reads map/sprites.mjs since unit 5, 2026-12-08: it holds
+ * living/paint.mjs's copies of two of the map's rules to the rules' own lines — of open ground, openLand, and of when
+ * the map draws a player's character, characterDrawn.)
  */
 const READS = {
+  near: ['permutation-server/web/frontier/map/sprites.mjs'],
   afar: ['permutation-server/web/frontier/map/hostmarks.mjs', 'permutation-server/web/frontier/map/fmap.mjs',
     'permutation-server/web/frontier/map/sprites.mjs', 'permutation-server/web/frontier/people/units.mjs', 'permutation-server/web/frontier/controller.mjs'],
   farflags: ['permutation-server/web/frontier/map/sprites.mjs', 'permutation-server/web/frontier/people/units.mjs', 'permutation-server/web/frontier/fgeo.mjs'],

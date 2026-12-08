@@ -59,32 +59,42 @@ export function gateOf(u) {
   return { x: u.x + pl.x, y: u.y + pl.y + VILLAGE.ring[tier] * F * RADIUS * pl.scale };
 }
 
-/** The entry of a trained unit: seconds in all, the share of them it walks, where it starts from the gate (hex radii) and how far in it goes. */
-export const TRAIN_ENTRY = Object.freeze({ dur: 2.4, walk: 0.76, from: Object.freeze({ x: -0.72, y: 0.82 }), into: 0.1, height: 0.86 });
+/**
+ * The entry of a trained unit: seconds in all, the share of them it walks, where it starts from the gate (hex radii:
+ * before the palisade to the left of the gate road, where the land there allows it — living/paint.mjs entryFrom), how
+ * far in it goes, how tall it is (of a host's token), and how far before the gate the foot of the gate road is (hex
+ * radii): where the figure stands with motion reduced, and where it starts where the land on neither side of the road
+ * allows a figure (938).
+ */
+export const TRAIN_ENTRY = Object.freeze({ dur: 2.4, walk: 0.76, from: Object.freeze({ x: -0.72, y: 0.82 }), into: 0.1, height: 0.86, foot: 0.12 });
+/** A start `{x, y}` (hex radii from the gate) of finite numbers, or TRAIN_ENTRY.from. */
+const startOf = from => (Number.isFinite(from?.x) && Number.isFinite(from?.y) ? from : TRAIN_ENTRY.from);
 
-/** Where the figure of a training's entry is at `k` (0..1 of the moment): `{x, y, alpha}`; `gate` world px. */
-export function trainEntryAt(gate, k) {
-  const w = smooth(clamp01(k / TRAIN_ENTRY.walk));
-  const x0 = gate.x + RADIUS * TRAIN_ENTRY.from.x, y0 = gate.y + RADIUS * TRAIN_ENTRY.from.y, y1 = gate.y - RADIUS * TRAIN_ENTRY.into;
+/** Where the figure of a training's entry is at `k` (0..1 of the moment): `{x, y, alpha}`; `gate` world px; `from` where it starts (hex radii from the gate). */
+export function trainEntryAt(gate, k, from = TRAIN_ENTRY.from) {
+  const w = smooth(clamp01(k / TRAIN_ENTRY.walk)), f = startOf(from);
+  const x0 = gate.x + RADIUS * f.x, y0 = gate.y + RADIUS * f.y, y1 = gate.y - RADIUS * TRAIN_ENTRY.into;
   const alpha = k < 0.08 ? k / 0.08 : k > TRAIN_ENTRY.walk ? clamp01(1 - (k - TRAIN_ENTRY.walk) / (1 - TRAIN_ENTRY.walk)) : 1;
   return { x: x0 + (gate.x - x0) * w, y: y0 + (y1 - y0) * w, alpha };
 }
 
 /**
  * Play a training's entry at village tile `tile`: `{unit, faction}` of the record, `standAt(x, y)` the tilt's ask
- * (map.standAt). Returns the effect's handle, or null when nothing was added (effects off, no engine).
+ * (map.standAt), `from` where the figure starts (hex radii from the gate: living/paint.mjs entryFrom says where the
+ * land allows it; TRAIN_ENTRY.from where it is not said). It walks turned the way it goes. Returns the effect's
+ * handle, or null when nothing was added (effects off, no engine).
  */
-export function playTraining(engine, { tile, unit = 0, faction = 0, standAt = () => null, seed = 0 } = {}) {
+export function playTraining(engine, { tile, unit = 0, faction = 0, standAt = () => null, seed = 0, from = TRAIN_ENTRY.from } = {}) {
   // (a nation is asked as the seal's wax asks it — living/seal.mjs isNation —: `null >= 0` is true, and until
   // 2026-12-06 a record of no nation sent the figure's painter after a sheet of nation "null", which does not exist)
   if (!engine?.add || !tile || !isNation(faction)) return null;
-  const gate = gateOf(tile), kind = MINI_KINDS[unit] ?? MINI_KINDS[0];
+  const gate = gateOf(tile), kind = MINI_KINDS[unit] ?? MINI_KINDS[0], start = startOf(from), face = start.x > 0 ? -1 : 1;
   return engine.add({ layer: 'top', name: 'living:train', dur: TRAIN_ENTRY.dur, seed, draw(ctx, s) {
     const still = s.mode !== 'full';
     // (motion reduced: the figure stands at the gate for the moment and is gone; it does not walk)
-    const at = still ? { x: gate.x, y: gate.y + RADIUS * 0.12, alpha: s.k > 0.7 ? clamp01(1 - (s.k - 0.7) / 0.3) : 1 } : trainEntryAt(gate, s.k);
+    const at = still ? { x: gate.x, y: gate.y + RADIUS * TRAIN_ENTRY.foot, alpha: s.k > 0.7 ? clamp01(1 - (s.k - 0.7) / 0.3) : 1 } : trainEntryAt(gate, s.k, start);
     const h = RADIUS * 0.66 * zoomBoost(RADIUS * s.zoom) * TRAIN_ENTRY.height;
-    standing(ctx, standAt(at.x, at.y), at.x, at.y, () => paintMini(ctx, at.x, at.y, h, kind, { faction, face: 1, walking: !still, step: s.t * 2.3, alpha: at.alpha, shade: 0.8 }));
+    standing(ctx, standAt(at.x, at.y), at.x, at.y, () => paintMini(ctx, at.x, at.y, h, kind, { faction, face, walking: !still, step: s.t * 2.3, alpha: at.alpha, shade: 0.8 }));
   } });
 }
 
