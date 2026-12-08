@@ -866,3 +866,226 @@ test('test-gaps-44: --base names a commit that does not resolve, git show says "
     untouched(r, before, 'unresolvable --base');
   } finally { r.rm(); g.rm(); }
 });
+
+// ---- fix-repin-r4 (2026-12-07, merge-queue-60 Q-MQ60-1 option (a), tightened after verify-pr552): the #546 shape —
+// main adds the FIRST review of a test the PR never had an entry for (a conservative exclusion through src/), while the
+// PR edits a file that test reads. R4 fires (main's review read main's bytes). It is re-pinned (R4a note) only when the
+// merged closure gained no key-API name / child process / worker / computed import, has no file and no import edge
+// main's review did not list, keeps main's targets= with no target changed, the test file itself is unchanged, and every
+// PR-changed file's own closure is key-free (no key name, no unfollowed code, no package but node:, no template import()).
+// Each negative case — including verify-pr552's 10 adversarial ones — stays NEEDS REVIEW. ----
+const LIB0 = "import './keys.mjs';\nexport const add = (a, b) => a + b;\n";
+const WORDS0 = "export const w = 'hello';\n"; // key-free: the only kind of file a PR may change under R4a
+const A_WORDS = `import { w } from '../src/words.mjs';\n${body('a')}`;
+const NOTE_R4A = /^\[\d{4}-\d{2}-\d{2} re-pin on merge of origin\/main [0-9a-f]{9}; merged-tree closure; R4a: PR bytes inside main's reviewed closure, no new file\/import edge\/key name\] /;
+const IMP = 'imp' + 'ort('; // fixture text only (assembled so this test file itself gains no computed-import match)
+const KEYS0 = `export const mint = () => crypto.subtle.${GEN.slice(0, -1)}();\n`;
+/** base: a (reads lib → keys, and words; through src/, unreviewed) + b reviewed; the PR edits files (`prFiles`) and adds
+ * no review line for a; main adds the first review of a (with `targets`); the PR merges main (the tool runs inside the
+ * unfinished merge when the two files it writes conflict, else on the merge commit). Returns the tool's result. */
+function r546(r, { aBody = A_WORDS, baseFiles = {}, prFiles, targets = [] }) {
+  r.write({ 'pkg/src/lib.mjs': LIB0, 'pkg/src/words.mjs': WORDS0, [t('a')]: aBody, [t('b')]: body('b'), ...baseFiles });
+  r.reviewed(r.entry(t('b'), 'base review of b'));
+  r.relist(); r.commit('base: a is a conservative exclusion through src/');
+  assert.ok(lines(r.read(LIST)).includes(t('a')), 'fixture: a listed through src/ in the base');
+  r.git('checkout', '-q', '-b', 'pr');
+  r.write(prFiles); r.reviewed(r.entry(t('b'), 'base review of b')); // b: the PR's own re-pin of its reviewed test
+  r.relist(); r.commit('pr: edit, b re-pinned, no review line for a (it has none)');
+  r.git('checkout', '-q', 'main');
+  r.write({ 'pkg/test/c.test.mjs': body('c') });
+  r.reviewed(r.entry(t('b'), 'base review of b'), `${t('a')}  closure=${r.digest(t('a'), ...targets)}${targets.length ? `  targets=${targets.join(',')}` : ''}  # [#546-like call-path review] a adds only`);
+  r.relist(); r.commit('main: first review of a');
+  r.git('checkout', '-q', 'pr');
+  const m = r.gitTry('merge', '--no-ff', '-q', '-m', 'merge main', 'main');
+  if (m.status !== 0) {
+    const unmerged = r.git('diff', '--name-only', '--diff-filter=U').split('\n').filter(Boolean);
+    assert.ok(unmerged.every(f => f === RV || f === LIST), `fixture: unexpected conflicts ${unmerged.join(', ')}`);
+  }
+  return r.node('repin-node-key-reviewed.mjs');
+}
+/** a stays NEEDS REVIEW, not re-pinned, no R4a; `why` (a regex source) must appear in its NEEDS REVIEW line */
+function staysNr(r, res, name, why) {
+  assert.equal(res.status, 2, `${name}: ${res.stdout}${res.stderr}`);
+  assert.doesNotMatch(res.stdout, /of which R4a/, name);
+  const line = res.stdout.split('\n').find(l => l.startsWith(`  ${t('a')}  (`) && /NEEDS REVIEW/.test(res.stdout.slice(0, res.stdout.indexOf(l))));
+  assert.ok(line, `${name}: a is listed under NEEDS REVIEW:\n${res.stdout}`);
+  if (why) assert.match(line, new RegExp(why), name);
+  const e = entryOf(r.read(RV), t('a'));
+  assert.ok(!e || !NOTE_R4A.test(reasonOf(e)), `${name}: no R4a note`);
+}
+
+test('R4a positive: the PR changes the bytes of a key-free file in main\'s reviewed closure → re-pinned with the R4a note (exit 0)', () => {
+  const r = repo();
+  try {
+    const res = r546(r, { prFiles: { 'pkg/src/words.mjs': "// pr: a comment\nexport const w = 'hello, world';\nexport const x = 2;\n" } });
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    finish(r, res);
+    const e = entryOf(r.read(RV), t('a'));
+    assert.ok(e.includes(`closure=${r.digest(t('a'))}`), 'pinned to the merged closure');
+    assert.match(reasonOf(e), NOTE_R4A);
+    assert.ok(reasonOf(e).endsWith('[#546-like call-path review] a adds only'), "main's reason kept after the note");
+    assert.match(res.stdout, /of which R4a auto re-pins[^\n]*\(1\):\n  pkg\/test\/a\.test\.mjs  \(PR-changed, inside main's reviewed closure: pkg\/src\/words\.mjs\)/);
+    assert.ok(!lines(r.read(LIST)).includes(t('a')), 'a is runnable on the merged tree');
+  } finally { r.rm(); }
+});
+
+test('R4a condition (3) targets=: kept and re-pinned when the PR changes another key-free file; a PR-changed or deleted target → NEEDS REVIEW', () => {
+  const T = ['pkg/src/data.mjs'], DATA = { 'pkg/src/data.mjs': 'export const d = 1;\n' };
+  { // positive: targets= survives the R4a re-pin and is part of the digest
+    const r = repo();
+    try {
+      const res = r546(r, { baseFiles: DATA, targets: T, prFiles: { 'pkg/src/words.mjs': "export const w = 'hi';\n" } });
+      assert.equal(res.status, 0, res.stdout + res.stderr);
+      finish(r, res);
+      const e = entryOf(r.read(RV), t('a'));
+      assert.ok(e.includes(`closure=${r.digest(t('a'), ...T)}  targets=${T[0]}`));
+      assert.match(reasonOf(e), NOTE_R4A);
+    } finally { r.rm(); }
+  }
+  { // the PR edits the target itself (what the review read behind a spawn / computed import) → R4a refuses
+    const r = repo();
+    try {
+      const res = r546(r, { baseFiles: DATA, targets: T, prFiles: { 'pkg/src/data.mjs': 'export const d = 2; // pr\n' } });
+      staysNr(r, res, 'target changed', 'no R4 auto re-pin: [^\\n]*the PR changed targets= file\\(s\\) pkg/src/data\\.mjs');
+    } finally { r.rm(); }
+  }
+  { // the PR deletes the target (caught before R4a by the targets-gone rule; still NEEDS REVIEW)
+    const r = repo();
+    try {
+      const res = r546(r, { baseFiles: DATA, targets: T, prFiles: { 'pkg/src/data.mjs': null, 'pkg/src/words.mjs': "export const w = 'hi';\n" } });
+      staysNr(r, res, 'target gone', 'targets gone: pkg/src/data\\.mjs');
+    } finally { r.rm(); }
+  }
+  // (targets= list differing from main's is checked too, but cannot be reached through a merge: a row the PR has no
+  // valid entry for always carries main's line, and a PR line with other targets= must pass the PR's own --check (F1).)
+});
+
+test('R4a negatives on a key-free file: new file, new edge between reviewed files, new package, key-API name, child process, template import() → NEEDS REVIEW', () => {
+  const UTIL = 'export const u = 1;\n', SPAWN = 'node:child' + '_process';
+  const cases = [
+    ['new file in the closure', { baseFiles: { 'pkg/src/util.mjs': UTIL }, prFiles: { 'pkg/src/words.mjs': `import './util.mjs';\n${WORDS0}` } },
+      "files main's review did not list: pkg/src/util\\.mjs"],
+    ['new edge between two files main listed', { baseFiles: { 'pkg/src/util.mjs': UTIL }, aBody: `import '../src/util.mjs';\n${A_WORDS}`,
+      prFiles: { 'pkg/src/words.mjs': `import './util.mjs';\n${WORDS0}` } }, "import edges main's review did not have: pkg/src/words\\.mjs -> pkg/src/util\\.mjs"],
+    ['new package import (node:fs)', { prFiles: { 'pkg/src/words.mjs': `import { readFileSync } from 'node:fs';\n${WORDS0}` } },
+      "import edges main's review did not have: pkg/src/words\\.mjs -> module:node:fs"],
+    ['key-API name gained', { prFiles: { 'pkg/src/words.mjs': `${WORDS0}// ${'secret' + 'Key'} mentioned\n` } }, 'key-API names gained in pkg/src/words\\.mjs \\(0→1\\)'],
+    ['child process gained', { prFiles: { 'pkg/src/words.mjs': `import { spawnSync } from '${SPAWN}';\n${WORDS0}` } }, 'child process / worker / computed import gained in pkg/src/words\\.mjs \\(0→1\\)'],
+    ['template-literal import() of a NEW key file (neither followed nor counted by the scan)', { prFiles: { 'pkg/src/words.mjs': `${WORDS0}export const k = () => ${IMP}\`./evil.mjs\`);\n`, 'pkg/src/evil.mjs': `${KEYS0}mint();\n` } },
+      "import edges main's review did not have: pkg/src/words\\.mjs -> template:\\./evil\\.mjs"],
+    ['benign comment edit of the test file itself', { prFiles: { [t('a')]: `${A_WORDS}// pr comment\n` } }, 'the PR edited the test file itself'],
+  ];
+  for (const [name, opts, why] of cases) {
+    const r = repo();
+    try { staysNr(r, r546(r, opts), name, why); } finally { r.rm(); }
+  }
+});
+
+// verify-pr552's adversarial cases (evidence/verify-pr552/adv): 7 of these passed the first R4a with exit 0. Each must
+// stay NEEDS REVIEW. Most edit a file whose own closure reaches the key file (lib → keys) or a child-process helper.
+{
+  const SPAWN = 'node:child' + '_process';
+  const SH = `import { execFileSync } from '${SPAWN}';\nexport const sh = (...a) => execFileSync(...a);\n`;
+  const LIBSH = `import './keys.mjs';\nimport { sh } from './sh.mjs';\nexport const add = (a, b) => a + b;\n`;
+  const ADV = [
+    ['C1 lib: side-effect import of keys.mjs becomes a named import + call (same edge, no key name)',
+      { prFiles: { 'pkg/src/lib.mjs': "import { mint } from './keys.mjs';\nexport const add = (a, b) => (mint(), a + b);\n" } }, 'whose own closure reaches pkg/src/keys\\.mjs \\(key-API names'],
+    ['C2 keys.mjs (already in closure): PR adds a top-level mint() call',
+      { prFiles: { 'pkg/src/keys.mjs': `${KEYS0}mint();\n` } }, 'the PR changed pkg/src/keys\\.mjs, whose own closure reaches pkg/src/keys\\.mjs'],
+    ['C3 lib: dynamic import by string concat',
+      { prFiles: { 'pkg/src/lib.mjs': `${LIB0}export const k = () => ${IMP}'./ke' + 'ys.mjs');\n` } }, 'child process / worker / computed import gained'],
+    ['C4 lib: template-literal import() of a NEW key file',
+      { prFiles: { 'pkg/src/lib.mjs': `${LIB0}export const k = () => ${IMP}\`./evil.mjs\`);\n`, 'pkg/src/evil.mjs': `${KEYS0}mint();\n` } }, 'template:\\./evil\\.mjs'],
+    ['C5 lib: new package edge (node:os)',
+      { prFiles: { 'pkg/src/lib.mjs': `import os from 'node:os';\n${LIB0}` } }, 'module:node:os'],
+    ['C6 renamed file: lib.mjs moved to lib2.mjs, test a follows',
+      { prFiles: { 'pkg/src/lib2.mjs': LIB0, [t('a')]: A_WORDS.replace('lib.mjs', 'lib2.mjs') } }, "files main's review did not list: pkg/src/lib2\\.mjs"],
+    ['C7 test edited: base a side-effect-imports keys.mjs; PR turns it into a named import + call',
+      { aBody: `import '../src/keys.mjs';\n${A_WORDS}`, prFiles: { [t('a')]: `import { mint } from '../src/keys.mjs';\nmint();\n${A_WORDS}` } }, 'the PR edited the test file itself'],
+    ['C8 child process through an existing helper (sh.mjs already in main\'s reviewed closure), lib now calls it',
+      { baseFiles: { 'pkg/src/sh.mjs': SH, 'pkg/src/lib.mjs': LIBSH }, prFiles: { 'pkg/src/lib.mjs': LIBSH.replace('a + b;', "(sh('node', ['x.mjs']), a + b);") } },
+      'whose own closure reaches [^\\n]*pkg/src/sh\\.mjs \\(child process'],
+    ['C9 commented-out child_process import is uncommented (same count, same edge)',
+      { baseFiles: { 'pkg/src/lib.mjs': `// import { execSync } from '${SPAWN}';\n${LIB0}` }, prFiles: { 'pkg/src/lib.mjs': `import { execSync } from '${SPAWN}';\n${LIB0}export const z = () => execSync('x');\n` } },
+      'pkg/src/lib\\.mjs \\(child process'],
+    ['C9b the same in a file whose closure has no key file (words.mjs)',
+      { baseFiles: { 'pkg/src/words.mjs': `// import { execSync } from '${SPAWN}';\n${WORDS0}` }, prFiles: { 'pkg/src/words.mjs': `import { execSync } from '${SPAWN}';\n${WORDS0}export const z = () => execSync('x');\n` } },
+      'the PR changed pkg/src/words\\.mjs, whose own closure reaches pkg/src/words\\.mjs \\(child process'],
+    ['C10 export-star re-export of keys.mjs from lib',
+      { prFiles: { 'pkg/src/lib.mjs': `export * from './keys.mjs';\n${LIB0}` } }, 'whose own closure reaches pkg/src/keys\\.mjs'],
+  ];
+  for (const [name, opts, why] of ADV) {
+    test(`R4a adversarial (verify-pr552) ${name} → NEEDS REVIEW`, () => {
+      const r = repo();
+      try { staysNr(r, r546(r, opts), name, why); } finally { r.rm(); }
+    });
+  }
+}
+
+test('R4a does not loosen R4 for a PR that rewrote the test itself to import the key file directly → NEEDS REVIEW', () => {
+  const r = repo();
+  try {
+    baseWithPr(r, () => r.write({ [t('a')]: MINTS }), false);
+    const res = mainRepinsThenMerge(r);
+    assert.equal(res.status, 2, res.stdout + res.stderr);
+    assert.match(res.stdout, NR(t('a'), "closure on the merged tree: the PR changed pkg/test/a\\.test\\.mjs, which its own version of this test reads, but has no valid entry for it \\(no R4 auto re-pin: [^\\n]*import edges main's review did not have: pkg/test/a\\.test\\.mjs -> pkg/src/keys\\.mjs[^\\n]*the PR edited the test file itself"));
+  } finally { r.rm(); }
+});
+
+// ---- fix-552 (owner Q-VPR552B-1 (a), 2026-12-08): the R4a deny list. verify-pr552b found 11 ways to run code, load a
+// module or start a process that the literal-import walk, PAT and UNFOLLOWED do not see (class A). Each of them, in a
+// PR-changed key-free file (words.mjs) or in a file its closure reaches, must keep the R4 case NEEDS REVIEW, naming the
+// deny-list entry. Fixture texts are assembled from parts so this test file itself gains no scanner match. Class B
+// (data / callback / globalThis / env / prototype / JSON flow into key code the closure already has) is accepted
+// residual risk by the owner's decision and is NOT tested as refused here. ----
+{
+  const IMPW = 'imp' + 'ort', KEYNAME = "'generate' + 'KeyPairSync'";
+  const EVIL = { 'pkg/src/evil.mjs': `${KEYS0}mint();\n` };
+  const W = extra => ({ 'pkg/src/words.mjs': `${WORDS0}${extra}` });
+  const N = [
+    ['N3 eval of an assembled import()', { prFiles: W(`export const k = () => eval("${IMPW}" + "('./ke' + 'ys.mjs')");\n`) }, 'eval'],
+    ['N4 Function(…) without new', { prFiles: W(`export const k = () => Function("return imp" + "ort('./keys.mjs')")();\n`) }, 'Function constructor'],
+    ['N4b (async () => {}).constructor(…)', { prFiles: W(`export const k = () => (async () => {}).constructor("return imp" + "ort('./keys.mjs')")();\n`) }, '\\.constructor'],
+    ['N5 process.getBuiltinModule of a child process module', { prFiles: W(`export const k = () => process.getBuiltinModule('child_' + 'process').execFileSync('node');\n`) }, 'getBuiltinModule'],
+    ['N6 createRequire already on main; the PR adds a computed require', {
+      baseFiles: { 'pkg/src/words.mjs': `import { createRequire } from 'node:module';\nconst req = createRequire(import.meta.url);\n${WORDS0}` },
+      prFiles: { 'pkg/src/words.mjs': `import { createRequire } from 'node:module';\nconst req = createRequire(import.meta.url);\n${WORDS0}export const k = () => req('./ke' + 'ys.cjs');\n` } },
+      'require / createRequire'],
+    ['N6b node:vm already on main; the PR adds runInThisContext', {
+      baseFiles: { 'pkg/src/words.mjs': `import vm from 'node:vm';\n${WORDS0}` },
+      prFiles: { 'pkg/src/words.mjs': `import vm from 'node:vm';\n${WORDS0}export const k = () => vm.runInThisContext("imp" + "ort('./keys.mjs')");\n` } },
+      'code-running / process-starting builtin'],
+    ['N14 import (…) with a space, of a NEW key file', { prFiles: { ...W(`export const k = () => ${IMPW} ('./evil.mjs');\n`), ...EVIL } }, 'import with space / comment before \\('],
+    ['N14b import /* c */ (…), of a NEW key file', { prFiles: { ...W(`export const k = () => ${IMPW} /* c */ ('./evil.mjs');\n`), ...EVIL } }, 'import with space / comment before \\('],
+    ['N14c import, newline, (…), of a NEW key file', { prFiles: { ...W(`export const k = () => ${IMPW}\n  ('./evil.mjs');\n`), ...EVIL } }, 'import with space / comment before \\('],
+    ['N15 process.binding of spawn_sync', { prFiles: W(`export const k = () => process.binding('spawn_' + 'sync');\n`) }, 'process binding / dlopen / execve'],
+    ['N20 node:crypto already on main; the PR adds a computed key-API call', {
+      baseFiles: { 'pkg/src/words.mjs': `import * as nodeCrypto from 'node:crypto';\n${WORDS0}` },
+      prFiles: { 'pkg/src/words.mjs': `import * as nodeCrypto from 'node:crypto';\n${WORDS0}export const k = () => nodeCrypto[${KEYNAME}]('ed25519');\n` } },
+      'code-running / process-starting builtin'],
+    // the same entries reached through an UNCHANGED file of the PR-changed file's closure, and the computed-process form
+    ['deny hit in an unchanged file the PR-changed file reaches', {
+      baseFiles: { 'pkg/src/util.mjs': `export const run = s => eval(s);\n`, 'pkg/src/words.mjs': `import './util.mjs';\n${WORDS0}` },
+      aBody: `import '../src/util.mjs';\n${A_WORDS}`,
+      prFiles: { 'pkg/src/words.mjs': `import './util.mjs';\n${WORDS0}export const y = 2;\n` } }, 'eval', 'pkg/src/util\\.mjs'],
+    ['computed member of process (process[…])', { prFiles: W(`export const k = () => process['bin' + 'ding']('spawn_sync');\n`) }, 'computed member of process'],
+  ];
+  for (const [name, opts, entry, where = 'pkg/src/words\\.mjs'] of N) {
+    test(`R4a deny list (fix-552, verify-pr552b class A) ${name} → NEEDS REVIEW`, () => {
+      const r = repo();
+      try { staysNr(r, r546(r, opts), name, `no R4 auto re-pin: [^\\n]*${where} \\(R4a deny list: [^)]*${entry}`); } finally { r.rm(); }
+    });
+  }
+}
+
+test('R4a deny list (fix-552) leaves ordinary key-free code alone: class constructor, words that only contain the names, literal import → still auto re-pinned (exit 0)', () => {
+  const r = repo();
+  try {
+    const words = `${WORDS0}export class Box { constructor(v) { this.v = v; } }\nexport const evaluated = 'required';\n// important (note): Function-like names in prose\nexport const kind = typeof process.env;\n`;
+    const res = r546(r, { prFiles: { 'pkg/src/words.mjs': words } });
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    finish(r, res);
+    assert.match(reasonOf(entryOf(r.read(RV), t('a'))), NOTE_R4A);
+    assert.match(res.stdout, /of which R4a auto re-pins[^\n]*\(1\):\n  pkg\/test\/a\.test\.mjs  \(PR-changed, inside main's reviewed closure: pkg\/src\/words\.mjs\)/);
+  } finally { r.rm(); }
+});
