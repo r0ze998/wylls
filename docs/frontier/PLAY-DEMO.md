@@ -83,7 +83,8 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   own words — "Race: Cinder (holds 3/3 flag castles) — about 17 turns to win", yours "You: hold 3/3 flag castles, about
   11 turns"; otherwise the castles held long, labelled so: "flag castles 1/3 held long". The world council (merge of #392
   into this line, verify-pr392c) gives exact facts only and never a turn estimate. A rival chosen once (one council from winning) reads "Race: Aster
-  (council 1/2) — wins if chosen at turn 113 (in 21 turns)" (owner Q-LP49-2 (a), recs-race); a rival with the votes but no
+  (council 1/2) — wins if chosen at turn 113 (in 21 turns)" (owner Q-LP49-2 (a), recs-race), with "; Cinder can vote 2
+  against" in the brackets when your castle rival would vote against it (owner Q-BH7-3 (a), fix-bh7); a rival with the votes but no
   streak yet "Closest rival: Aster (council 0/2, 3 votes (3 needed), next council turn 113)" — councils in a row, the
   nations voting for it now, the next council's turn ("… by the council of turn 113 (being counted)" / "the council of
   turn 113 is being counted" for the turn or so before that council's choice is in the record). A rival chosen once that holds
@@ -99,7 +100,10 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   ANY path: when any rival reached any goal (castles, science, great work, marker, council) on an earlier turn than you
   reached yours, your half shows the count only — the judge takes the earliest turn over all paths (owner Q-LP65-1 (a),
   fix-lp65; loop-play65 p6: Borealis's castles at 134, Fjordal's 3rd tech at 135 read "You: science 3/3, being
-  confirmed", and the result was Borealis alone). **Science is judged at the turn of the 3rd tech** (owner Q-VP436-1 (b), 2026-12-04): the judge compares learn
+  confirmed", and the result was Borealis alone). Rivals that reached DIFFERENT paths on the same turn share the win and
+  are named together, each with its own path: "Race: Borealis (holds 3/3 flag castles) + Ember (science 3/3) — their win
+  is being confirmed" (owner Q-BH7-5 (a), fix-bh7). Once any rival has reached a goal (its turn now or before), your own
+  half shows its count only, no "about N turns" — your countdown can no longer come true (owner Q-BH7-5 (c)). **Science is judged at the turn of the 3rd tech** (owner Q-VP436-1 (b), 2026-12-04): the judge compares learn
   turns, so only the nations whose 3rd tech came on the earliest turn win by science, and a tech learned on turn 135 is
   judged at 135 — even though the judgement of a turn runs about a turn later, it never counts a tech learned after the
   turn it judges, and a tech whose price fell only through another nation's learn of a later turn is not learned at the
@@ -188,7 +192,7 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
 - **After the result** (#373, #388; owner r0ze 2026-11-30 Q-LP38-1 (a), Q-V373-1 (a)):
   - "Play again" starts a new world at once. "Keep looking" closes the screen and leaves the finished world on the map.
     A reload shows the result screen again. With a keyboard, the screen opens with the focus on "Keep looking"; Tab
-    goes between its two buttons only, and Escape is "Keep looking" (a11y-audit). After a reload the focus comes there
+    goes between its two buttons only (and "Join the real world" when it stands, §11), and Escape is "Keep looking" (a11y-audit). After a reload the focus comes there
     once the loading cover has gone — on a phone held sideways, once the turn-your-phone notice has gone too (fix-458).
   - The card keeps the result: its folded line is a "You lost — Play again" (or "You won — Play again") button, and
     under the rule it says "The game is over: Cinder won. The rival nations have stopped, and every count stands as it
@@ -267,7 +271,9 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   - the rival leader: "Rival (nation): k/3", with "— wins in N turns if nothing changes" when its castles are enough
     (k counts the castles it holds now). Once the last of them is held long the line says "Rival (nation) has held 3 —
     the result comes in a few turns" until the result screen, about 3 turns later;
-  - "Next rival attack wave in N turns (about N troops a host)" ("in 1 turn"; "this turn" when the wave is due now).
+  - "Next rival attack wave in N turns (rival hosts about 100; their leader about 120)" ("in 1 turn"; "this turn" when the
+    wave is due now): the other nations' hosts of that wave and your rival leader's, which marches 20 % more (owner
+    Q-BH7-2 (b), fix-bh7). Once both are at the 30,000 cap it reads "(about 30,000 troops a host)".
 
   More → Chronicle lists every flag castle that changes hands, by turn: "Borealis took Ember's castle", "Ember took back
   Ember's castle" (marked "(your nation)" when your nation took or lost it). The page writes these lines from what it
@@ -303,7 +309,9 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   turn the castle changed hands. The notice itself comes once the page has read that turn's battle, usually 1–2 turns
   later; until then the card still shows the castle as yours. (A battle is resolved two turns after its arrival turn: the
   march is sealed, revealed after its turn ends, and judged a turn later, when the reveal window and the seed are done —
-  turn 143's at about a tenth into turn 145.) Meanwhile, once a rival host's arrival on a castle you count is revealed,
+  turn 143's at about a tenth into turn 145.) Meanwhile, once a rival host's arrival on a castle you count is revealed —
+  one of the castles your reach turn depends on: the first 3 to be held long; an arrival on a 4th does not count (owner
+  Q-BH7-6 (a), fix-bh7) —
   your half of the race line shows the count only — "You: hold 3/3 flag castles", no "about 1 turn" or "being
   confirmed" — until that turn is resolved (owner Q-FLP652-1 (a), fix-lp65-2; loop-play65 j3/p7: Ember reached
   Borealis's castle on 143, the line said "about 1 turn" on 144 and "being confirmed" on 145, then "2/3"). A reload in that window does not lose it: the page keeps
@@ -356,7 +364,9 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
     e.g. 390x844 or 375x667), a notice that does not fit between the card and the drawer appears under the card and under
     the drawer's title and ×, over the top of the drawer's content, for its 45 s or until you press ×: never over the
     card's race line or "Show"/"Fold"; the rest of the drawer still scrolls, a tall notice is cut above the tabs and
-    scrolls inside, and nothing waits — an attack warning is not delayed (fix-lp59-upright, Q-LP59-1 (a)). With the drawer closed (upright), notices that
+    scrolls inside, and nothing waits — an attack warning is not delayed (fix-lp59-upright, Q-LP59-1 (a)). The drawer
+    opened to full height (its top near the top of the screen) is treated the same: a notice lies over its content,
+    under its title and × (owner Q-BH7-4 (a), fix-bh7; before, a short one stayed hidden under the drawer). With the drawer closed (upright), notices that
     do not fit between the open card and the bottom plate (several warnings of one turn, a tall "This turn" card) begin
     under the card and are cut above the plate; scroll inside the notice for the rest. They never cover the race line or
     "Fold", and nothing waits (fix-vfl59, Q-VFL59-1 (a)). The same with the card folded: a tall notice begins under the
@@ -371,6 +381,23 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
     and the order then says the arrival turn. Pressing a tile on the map still works. While that March card stands, the
     host bar steps aside, the card is folded to its title row (its × leads back) and the castle row at the foot of the
     screen, and the goal card folds to its header, so the lit tiles show (owner r0ze 2026-11-30 Q-LP40-2 (a)).
+  - **The march order** (fix-lp70, owner r0ze 2026-12-07 Q-LP70-1..3 (a)):
+    - **One host of yours per province per turn.** In this demo only one of your hosts may arrive in a province in a
+      turn. A second order for the same province and turn cannot be sealed: its seal button is off, the order says why,
+      and its foot says "Another host of yours arrives in this province on turn 66. Only one may arrive per turn." with
+      **"Arrive on turn 67"** (the next free turn; one press sets it). Before, the second host was sent, refused when its
+      seal was opened, and came home with half its troops and no stamina, unsaid (loop-play70 BREAK-1).
+    - **A flag castle out of sight gets an estimate.** The order counts the castle's garrison (the holder's hosts on the
+      castle's tile, read from the castle's province) and says "Opposing 110 defending · Estimate (castle garrison)" and
+      "Forecast (estimate) 171–175 troops left · Range over 12 tries against the castle garrison only". Other hosts that
+      may stand there, and other arrivals, are not counted. Any other place out of sight still has no forecast.
+    - **The doctrine's bonus.** The nation picker's line under the banners says each doctrine's numbers: Aster "+10 %
+      damage with Brace, −5 % stone for walls", Cinder "+5 % damage on the arrival turn (+10.25 % with Assault)", Dunmar
+      "+5 % damage with Flank", Ember "−25 % march time", Borealis and Fjordal "no bonus to the numbers" (on a phone, held
+      sideways or upright, this line takes the place of the nation's one-line description, so the banners' names stay clear
+      and the sheet does not grow; a desktop shows both). In the march
+      order your nation's drilled stance carries a tag: "Doctrine +10 %" (Aster's Brace), "+10.25 %" (Cinder's Assault),
+      "+5 %" (Dunmar's Flank).
   - Above that row, the March card lists **the unexplored marker** (recs-lp41-43, owner Q-LP42-4 a; Freeciv's goto
     list): "The unexplored marker · 23 tiles away" (or "Take the marker from Dunmar", "Reinforce the marker"; when it is
     two marches from your village, "· stop 1 of 1 on the way" and the press goes to that stop) with **"March here"**,
@@ -396,7 +423,9 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   "Next rival attack wave in N turns (about M troops a host)" is your rival LEADER's own wave (owner Q-RB-1 (b),
   2026-12-05): when Borealis is your rival leader (you play Fjordal) it counts to Borealis's turn — on turn 38 it says
   "in 1 turn", the troops of Borealis's wave. With another leader it is the others' turn; when Borealis marches there
-  as the nation whose turn it is, its host still comes a turn after the card's wave. (`DEMO_GOAL.waveDelay`; measured in reports/research-i21.md §B.1: Fjordal's science player
+  as the nation whose turn it is, its host still comes a turn after the card's wave. The card gives both sizes of that
+  wave: "rival hosts about 100; their leader about 120" (owner Q-BH7-2 (b), fix-bh7; before, it gave only the 100, while
+  the leader's host marched with 120). (`DEMO_GOAL.waveDelay`; measured in reports/research-i21.md §B.1: Fjordal's science player
   then ties Borealis's castles at 91 and wins; Dunmar's great-work player loses to Fjordal's castles at 92.)
 - **The rival leader** is the nation two along from yours. It marches every wave with 20 % more troops. It races you
   for castles. It takes back its own castle, stops a nation that has captured 2 or more castles (yours first), strengthens what it holds,
@@ -463,14 +492,14 @@ that favour science. The header shows "Techs k/3".
 The card's part "Great work: be the first to complete it" shows your work's materials, your village's stock, your
 caravans and the rivals' works. The header shows "Work N%".
 
-- **Rule.** Every nation has one great-work site, a stepped monument on the map in its nation's colour with its share
-  built ("42%"), in the province of its own flag castle. The work needs **700 wood, 525 stone and 175 gold** (design
+- **Rule.** Every nation has one great-work site on the map in its nation's colour — foundations that rise to a stepped monument as it is
+  built ("What you see" below) — with its share built ("42%"), in the province of its own flag castle. The work needs **700 wood, 525 stone and 175 gold** (design
   01 §4.3's 20,000 : 15,000 : 5,000, compressed; provisional). Materials reach the site **only by caravan**. The first
   nation whose site holds all of it wins. It starts when you place your first village.
 - **How.** The card's **"Send caravan: … (N turns)"** loads up to 240 units from your village — the material the work
   lacks most (as a share of its cost) first, never more than the work still lacks after the caravans already on the
-  road — and the caravan walks the shortest road to the site, 3 tiles a turn, in plain sight (a small square in your
-  colour with a ★). At most 2 of your caravans are on the road at once. On arrival its whole cargo goes into the work.
+  road — and the caravan walks the shortest road to the site, 3 tiles a turn, in plain sight (a small cart in your
+  colour with a ★ and a gold rim). At most 2 of your caravans are on the road at once. On arrival its whole cargo goes into the work.
   Lumber camps and Quarries (village → Build) make the materials. Until your first caravan, the part says "How to start:
   build a Lumber camp and a Quarry (wood and stone), then send caravans from here." with a **"Build a Lumber camp or
   Quarry"** button that opens your village's building cards (recs-lp41-43, owner Q-LP41-2 b).
@@ -506,6 +535,20 @@ caravans and the rivals' works. The header shows "Work N%".
   from what they held when the page opened).
 - **The result screen** (§2): "Victory · Win path: Economy · Your nation was the first in the world to complete its
   great work." / "Defeat · Win path: Economy · Fjordal completed its great work before you did."
+- **What you see** (path-economy, owner r0ze 2026-12-07 "more presentation per path, tile design included"; display only,
+  `demo/src/economyfx.mjs`). A site shows how far it is built: **foundations** (under 25 %: a laid course and a pegged
+  cord), **scaffolding** (25–59 %), **rising** (60–99 %: the top half-built, a hoist) and **complete** (the monument with a
+  gold finial); your own is underlined in gold. On the ground under it a worked plinth and a ring fill with its share
+  (yours gold, a rival's in its colour). Your road is drawn gold and dashed until a caravan goes; then the road ahead of
+  every caravan: yours gold, a rival's thin and dotted in its colour (only the road ahead of a caravan you can see). A
+  caravan has wheels under its load and walks the tiles of each turn in 1.6 s, raising dust. A delivery: a dust ring,
+  coins and "+N%" over the site, and its % chip lights up; a new stage of yours: a caption ("Scaffolding up", "The walls
+  rise"); a caravan taken: a red spark and "Caravan taken" ("Caravan seized" for one your host took). A work completed:
+  light, coins and a short shake at the site, then — once the turn's own banner has cleared — "Great work complete"
+  ("Fjordal: great work complete" for a rival); the result screen waits for that banner (about 5 s). Effects follow the
+  settings: **Motion effects: Reduced** (or the system's reduced motion) shows the states and words at once, no travel,
+  particles or shake; **Motion effects: Off** keeps only the words, the banner and the still tile states, and the result
+  screen does not wait.
 - **In this demo the great work only counts toward the win.** It changes nothing else.
 
 ## 2d. The unexplored marker: hold it 65 turns (exploration, #386)
@@ -589,7 +632,9 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
   "Turn 123 council: you 2 votes (+2 bought, −2 against by Cinder) · Cinder 2 → nobody chosen (3 nations needed)" — your
   votes with the favour votes you bought and those cast against you (by whom), the other nation(s) with the most votes,
   and who was chosen. A council decided by the tie-break says so at the end: "Turn 123 council: you 4 votes · Aster 4 →
-  your nation chosen (2/2) (tie: most aid delivered)" (owner Q-LP65-3 (a), fix-lp65). A council that chose nobody brings the same line as a notice, without its own "Turn 123" — the notice is stamped
+  your nation chosen (2/2) (tie: most aid delivered)" (owner Q-LP65-3 (a), fix-lp65). A tie that chose nobody gives the
+  tie's reason: "→ nobody chosen (tie: equal aid)", or "(tie: Aster lacked 3 nations)" when the nation with the most aid
+  had fewer than 3 nations' real votes (owner Q-BH7-7 (a), fix-bh7); "(3 nations needed)" is for a council with no tie. A council that chose nobody brings the same line as a notice, without its own "Turn 123" — the notice is stamped
   with its turn already: "Council: you 2 votes …" (fix-loop60, loop-play60 nit-1; one that chose a nation has its own
   notice), and when the council had chosen you and the next one does not: "Your council streak ended (0/2)."
 - **Favour.** Earned only by deeds that cost you something and help another nation:
@@ -815,8 +860,9 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   **"Best: nearest"** ("Best tile (nearest): Grassland +15/h"; owner Q-LP66-3 (a), Q-FLP66B-1 (a)).
 - **Where:** the village's own tile (one kind of building there too, owner r0ze Q-BLD-I4 (c); it shows as an addition
   to the village picture), your village's land (the tiles within its worked radius: 1 for a hamlet, 2 for a town and city,
-  3 for a stronghold) and your own claimed tiles (§5) within 3 of the village. Not on water, another village's site, a
-  camp or a flag castle; a mountain only for a Mine.
+  3 for a stronghold) and your own claimed tiles (§5) within 3 of the village. Not on a tile another nation's territory
+  owns (owner Q-BH7-8 (a), fix-bh7). Not on water, another village's site, a camp's tile (even after the camp is
+  cleared: it comes back there; owner Q-BH7-10 (a)) or a flag castle; a mountain only for a Mine.
 - **One kind to a tile.** A 2nd and 3rd copy of the same kind may go on the same tile (level 2 and 3, the picture
   grows); the 4th goes on another tile. A placed building never moves. A hamlet with few free tiles fills up: promote
   it or claim tiles nearby to make room.
@@ -885,6 +931,11 @@ the map" at its foot explains the four marks. Tapping another nation's village s
 Ally) beside its nation in the selection sheet (owner Q-LP42-3 a). Nothing in the card is saved. On a sideways phone
 (667x375) neither button finds open map while the village sheet stands.
 
+While you pick a building's tile (§5a) both buttons are hidden, so that no lit tile is under them, and an open
+Relations card closes when the pick starts (on a desktop it lay over lit tiles). When the pick ends — a tile picked,
+**Cancel** or Esc — the buttons are back; the card stays closed until you press "Relations" again (fix-vpr533, owner
+Q-VPR533-1 (a); fix-vpr539, owner Q-VPR539-1 (a)).
+
 ## 7. Music and sound (item ㉓, #374)
 
 The demo has background music: one piece for each moment of the game, crossfaded over about 2 s when the moment
@@ -911,6 +962,11 @@ changes (`demo/src/bgmhud.mjs`):
   music is off, or the browser has not let it play yet, it plays the first time it can.
 - **On / off.** More → Settings has **Music: On / Off**, next to **Sound: On / Off** (the page's own short effect sounds). Each
   switches only its own. Music is on by default and its choice is remembered in this browser, also across Start over.
+- **The turn chime is off until you turn it on** (item ㉓, #394; owner r0ze 2026-12-07). Under those two rows is
+  **Turn chime: On / Off**. It starts **Off**: a new turn shows its ripple, banner and dial as always, without the
+  chime. Set it to On to hear a low bronze tone at each new turn (each strike a little different, always the same
+  pitch). The choice is remembered in this browser, also across Start over. Sound: Off and the speaker button silence
+  the chime too, without changing this switch.
 - **The speaker button** in the top bar mutes **everything** (owner r0ze 2026-11-30, Q-BGM-4): it shows "on" while the
   sound or the music is on; a press turns both off ("Mute sound"), and a press while both are off turns both on again
   ("Unmute sound").
@@ -981,11 +1037,11 @@ changes (`demo/src/bgmhud.mjs`):
 
 Code: `permutation-server/web/frontier/app.mjs:5134`–`5138` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
 `app.mjs:3885` (the number in the tooltip), `app.mjs:5114`–`5133` (Escape), `app.mjs:3194`–`3199` (the speaker's name),
-`app.mjs:4243` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3469`
-(`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:810` (`syncMotionClass`) and `frontier.css:878`,
-`permutation-gateway/demo/src/goalhud.mjs:2464`–`2539` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2584` (`revealInCard`), `goalhud.mjs:2689` (`resultClosedFocus`), `goalhud.mjs:2695` (`resultKeys`),
-`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:282` (`uprightFence`),
+`app.mjs:4333` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3557`
+(`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:816` (`syncMotionClass`) and `frontier.css:878`,
+`permutation-gateway/demo/src/goalhud.mjs:2542`–`2617` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2662` (`revealInCard`), `goalhud.mjs:2794` (`resultClosedFocus`), `goalhud.mjs:2800` (`resultKeys`),
+`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:284` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:944`–`953` (the drawer
 write that calls them).
 
@@ -1048,3 +1104,25 @@ Nothing is saved or replayed then.
 - **Known rough edge** (loop-play32): when the turn changes while the march order card is open, "Seal and depart" can
   answer "Time has moved on: the host now arrives on turn N (until a moment ago it was turn M)." instead of sending:
   the host has not left, so press again.
+
+## 11. Join the real world (item 25-2)
+
+Only when the demo was built with the real world's address (`--live-url https://…`, the `DEMO_LIVE_URL` variable of the
+Pages build; empty = none of this shows), three places offer to go there (owner r0ze 2026-12-07, Q1 b and Q2 a):
+
+- the title scene: "Join the real world" under its one button;
+- the result screen: under its buttons, "The same six nations, shared with other rulers, in a world that never ends."
+  and "Join the real world" (in the screen's Tab ring after "Keep looking");
+- the demo tag's "The live world" link (it opens a new tab, as before).
+
+The press opens the real world in the same tab (the demo's save stays in this browser). It carries two things only: the
+language you played in and the nation you played (address fragment `#wylls-from=demo&nation=N&lang=xx`; a fragment is
+never sent to a server). It carries nothing of the demo's guest key — that key is the page's test Dev Wallet with a fixed
+seed, the same for every guest, and it never leaves the demo — nor the save, the world or the result.
+
+On the real world's page you see your language, your nation already chosen on the nation screen ("Welcome from the demo.
+Cinder is chosen, as in the demo; press another banner to change it.") and **no wallet**. The join without a wallet is
+paid by the operator (item 25-1) and is **not open yet**: the button "Join Cinder" stays off, and the line says "Joining
+without any setup is not open yet. Until it opens, you can join with a wallet." The wallets show only after "Join with a
+wallet instead". The fragment leaves the address bar at once, so a reload or a copied address is an ordinary visit.
+
