@@ -3,8 +3,8 @@
 // chooses how the picture is painted on a tile whose look (map/tilelook.mjs, as the painter reads it) is a biome:
 //
 //   field    a baked picture of the biome's farming from the tile pipeline (art/fields/field_<biome>_<1|2>, tile-art-3:
-//            ash — dark earth and red crops; sand — plots along water channels; snow — stubble under snow; swamp —
-//            paddies; mist — pale plots), one of two layouts by the tile's own seed. Until the sprite is here the
+//            ash — dark earth and red crops in the art, drawn as cold grey earth and blue-violet crops (below);
+//            sand — plots along water channels; snow — stubble under snow; swamp — paddies; mist — pale plots), one of two layouts by the tile's own seed. Until the sprite is here the
 //            code-drawn field stands in (the painter counts the miss and paints the province again).
 //   yard     the woodcutter's yard, the quarry and the mine are drawn by map/landuse.mjs as ever, once, onto a small
 //            canvas, and their stone takes the biome's rock and their trodden ground the biome's earth (`yardPixel`).
@@ -19,6 +19,15 @@
 //            the ground's grey-teal hue, its lightness into the band where grey-teal keeps dE76 >= 15 from every
 //            nation colour for normal, protanope and deuteranope eyes (white would be Ember's, dark grey Ember's land).
 //   ash      the fire colours (the red crops, the embers) lose 30 % of their brightness, as the ground's lava does.
+//
+// fix-0732-small (2026-12-09, owner Q-VTD-1 (b): "the ash fields under the same rule — drop the red or shift its hue"):
+// the dimmed red was still Aster's own (dE 0.3 from #81242c), and under protanope / deuteranope eyes the dark olive
+// earth was too (6-7 of 10 pixels under dE 15). So the ash field is regraded whole, as the mist field is:
+//   ash      the fire colours first lose their 30 % (LAVA_DIM, kept), then go to a deep indigo (ASH_FIELD.fire: cold
+//            embers, ash-bloom crops); everything else goes to a dark cold grey (ASH_FIELD.earth). Both bands keep
+//            dE76 >= 15 from every nation colour for the three kinds of eyes — measured, this blue-violet is the only hue
+//            that does so at a crop's middle lightness without being brighter than the dimmed red (green is the other,
+//            brighter, and it is the temperate field's colour).
 import { PALETTE, LAVA_DIM } from './tilelook.mjs';
 
 /** The biomes that have field art, and how many layouts each has. */
@@ -30,27 +39,42 @@ export const fieldSprite = (biome, seed) => (FIELD_BIOMES.includes(biome) ? `fie
 /** The mist fields' grade: hue (the ground's, tilelook.mjs gradePixel), and lightness / saturation from dark to light. */
 export const MIST_FIELD = Object.freeze({ hue: 172, dark: 0.52, light: 0.72, satDark: 0.24, satLight: 0.10, from: 0.2, to: 0.95 });
 /**
+ * The ash fields' grade (Q-VTD-1 (b)): `fire` for the fire colours (the art's reds, oranges and crimsons), `earth` for
+ * the rest — hue, saturation, and lightness from the art's dark (`from`) to its light (`to`).
+ */
+export const ASH_FIELD = Object.freeze({
+  fire: Object.freeze({ hue: 245, sat: 0.8, dark: 0.18, light: 0.36, from: 0.08, to: 0.50 }),
+  earth: Object.freeze({ hue: 240, sat: 0.2, dark: 0.07, light: 0.29, from: 0.04, to: 0.48 }),
+});
+const hslOut = (H, S, L, out) => {
+  const q2 = L < 0.5 ? L * (1 + S) : L + S - L * S, p2 = 2 * L - q2;
+  const f = (x) => { x = (x + 1) % 1; return x < 1 / 6 ? p2 + (q2 - p2) * 6 * x : x < 0.5 ? q2 : x < 2 / 3 ? p2 + (q2 - p2) * (2 / 3 - x) * 6 : p2; };
+  out[0] = f(H + 1 / 3) * 255; out[1] = f(H) * 255; out[2] = f(H - 1 / 3) * 255;
+  return out;
+};
+/**
  * One pixel of a field sprite as it is drawn on `biome` land → `out` (rgb). Mist: grey-teal, every pixel (see the
- * head). Ash: fire-coloured pixels × LAVA_DIM. The other biomes: as painted. Pure; exported for tests.
+ * head). Ash: fire-coloured pixels × LAVA_DIM, then deep indigo; every other pixel a dark cold grey. The other biomes:
+ * as painted. Pure; exported for tests.
  */
 export function fieldPixel(r, g, b, biome, out = [0, 0, 0]) {
   out[0] = r; out[1] = g; out[2] = b;
   if (biome !== 'mist' && biome !== 'ash') return out;
   const mx = Math.max(r, g, b) / 255, mn = Math.min(r, g, b) / 255, l = (mx + mn) / 2, d = mx - mn;
   if (biome === 'ash') {
-    if (d < 0.02) return out;
-    const s = d / (1 - Math.abs(2 * l - 1));
-    let h = mx === r / 255 ? ((g - b) / 255 / d) % 6 : mx === g / 255 ? (b - r) / 255 / d + 2 : (r - g) / 255 / d + 4;
-    h = (h * 60 + 360) % 360;
-    if ((h <= 48 || h >= 350) && s > 0.25) { out[0] = r * LAVA_DIM; out[1] = g * LAVA_DIM; out[2] = b * LAVA_DIM; }
-    return out;
+    let fire = false;
+    if (d >= 0.02) {
+      const s = d / (1 - Math.abs(2 * l - 1));
+      let h = mx === r / 255 ? ((g - b) / 255 / d) % 6 : mx === g / 255 ? (b - r) / 255 / d + 2 : (r - g) / 255 / d + 4;
+      h = (h * 60 + 360) % 360;
+      fire = (h <= 48 || h >= 330) && s > 0.25;
+    }
+    // (the lava rule first: a fire colour's light × LAVA_DIM; then the band of its family)
+    const A = fire ? ASH_FIELD.fire : ASH_FIELD.earth, la = fire ? l * LAVA_DIM : l, ta = Math.min(1, Math.max(0, (la - A.from) / (A.to - A.from)));
+    return hslOut(A.hue / 360, A.sat, A.dark + (A.light - A.dark) * ta, out);
   }
   const M = MIST_FIELD, t = Math.min(1, Math.max(0, (l - M.from) / (M.to - M.from)));
-  const L = M.dark + (M.light - M.dark) * t, S = M.satDark + (M.satLight - M.satDark) * t, H = M.hue / 360;
-  const q2 = L < 0.5 ? L * (1 + S) : L + S - L * S, p2 = 2 * L - q2;
-  const f = (x) => { x = (x + 1) % 1; return x < 1 / 6 ? p2 + (q2 - p2) * 6 * x : x < 0.5 ? q2 : x < 2 / 3 ? p2 + (q2 - p2) * (2 / 3 - x) * 6 : p2; };
-  out[0] = f(H + 1 / 3) * 255; out[1] = f(H) * 255; out[2] = f(H - 1 / 3) * 255;
-  return out;
+  return hslOut(M.hue / 360, M.satDark + (M.satLight - M.satDark) * t, M.dark + (M.light - M.dark) * t, out);
 }
 
 const RADIUS = 44;        // ../map.mjs RADIUS: landuse.mjs paints in world units of this hex

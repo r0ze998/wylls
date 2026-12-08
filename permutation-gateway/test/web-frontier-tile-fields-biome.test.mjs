@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { FIELD_BIOMES, FIELD_LAYOUTS, MIST_FIELD, fieldSprite, fieldPixel, gradeField, yardPixel, createTileFields } from '../../permutation-server/web/frontier/map/tilefields.mjs';
+import { FIELD_BIOMES, FIELD_LAYOUTS, MIST_FIELD, ASH_FIELD, fieldSprite, fieldPixel, gradeField, yardPixel, createTileFields } from '../../permutation-server/web/frontier/map/tilefields.mjs';
 import { BIOMES, PALETTE, LAVA_DIM, HOME_REACH, biomeAt, createTileLook, gradePixel } from '../../permutation-server/web/frontier/map/tilelook.mjs';
 import { landUse, paintLandUse } from '../../permutation-server/web/frontier/map/landuse.mjs';
 import { TILE_SWITCHES, tileSwitchOff } from '../../permutation-server/web/frontier/map/tileswitch.mjs';
@@ -162,14 +162,44 @@ test('fix-625 mist fields: EVERY colour a sprite can hold is drawn grey-teal, dE
   assert.ok(lum(fieldPixel(244, 244, 236, 'mist')) > lum(fieldPixel(120, 180, 150, 'mist')) + 12 && lum(fieldPixel(120, 180, 150, 'mist')) > lum(fieldPixel(40, 60, 50, 'mist')) + 12, 'flowers > leaves > furrows');
 });
 
-test('fix-625 ash fields: the fire colours lose 30 % of their brightness as the ground\'s lava does; earth, stone and the other biomes stay', () => {
+test('Q-VTD-1 (b) ash fields: EVERY colour a sprite can hold is drawn away from Aster\'s red and every nation colour (dE76 >= 15: normal, protanopia, deuteranopia); the fire colours keep the lava\'s -30 % and turn deep indigo, the earth a dark cold grey', () => {
   assert.equal(LAVA_DIM, 0.7);
-  assert.deepEqual(fieldPixel(200, 60, 40, 'ash').map(Math.round), [140, 42, 28], 'a red crop × 0.7');
-  assert.deepEqual(fieldPixel(164, 100, 36, 'ash').map(Math.round), [115, 70, 25], 'an ember × 0.7');
-  assert.deepEqual(fieldPixel(250, 120, 30, 'ash').map(Math.round), gradePixel(250, 120, 30, 'ash', 'lavagrade').map(Math.round), 'bright lava: the same answer as the ground\'s grade');
-  assert.deepEqual(fieldPixel(60, 60, 52, 'ash'), [60, 60, 52], 'the dark earth stays');
-  assert.deepEqual(fieldPixel(84, 92, 60, 'ash'), [84, 92, 60], 'olive stays');
-  assert.deepEqual(fieldPixel(90, 90, 90, 'ash'), [90, 90, 90], 'grey stays');
+  // why: the art's red crop, and the same red × 0.7 (what fix-625 drew), sit on Aster's colours; the dark olive earth does for protanope eyes
+  assert.ok(worstDe([200, 60, 40]) < 15 && worstDe([140, 42, 28]) < 15 && worstDe([104, 64, 42]) < 2 && worstDe([84, 92, 60]) < 2 && worstDe([60, 60, 52]) < 5, 'the art (and its dimmed red) sits on nation colours');
+  const hsl = ([r, g, b]) => { const mx = Math.max(r, g, b) / 255, mn = Math.min(r, g, b) / 255, l = (mx + mn) / 2, d = mx - mn; if (d < 1e-9) return [0, 0, l]; const s = d / (1 - Math.abs(2 * l - 1)); const h = mx === r / 255 ? ((g - b) / 255 / d) % 6 : mx === g / 255 ? (b - r) / 255 / d + 2 : (r - g) / 255 / d + 4; return [(h * 60 + 360) % 360, s, l]; };
+  const lum = c => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  let worst = Infinity, n = 0, fires = 0;
+  for (let r = 0; r < 256; r += 15) for (let g = 0; g < 256; g += 15) for (let b = 0; b < 256; b += 15) {
+    const raw = fieldPixel(r, g, b, 'ash'), o = raw.map(Math.round), [h, s, l] = hsl(raw);
+    worst = Math.min(worst, worstDe(o)); n++;
+    // no red, orange, crimson or olive left: blue leads in every pixel, well over red and green
+    assert.ok(o[2] > o[0] + 5 && o[2] > o[1] + 5 && o[0] >= o[1], `no warm colour ${[r, g, b]} → ${o}`);
+    const fire = s > 0.5;
+    if (fire) {
+      fires++;
+      assert.ok(Math.abs(h - ASH_FIELD.fire.hue) < 1.5 && l >= ASH_FIELD.fire.dark - 1e-6 && l <= ASH_FIELD.fire.light + 1e-6, `fire band ${[r, g, b]} → ${o}`);
+      // the lava rule holds: never brighter than the art's colour × 0.7 (above the band's floor)
+      if (lum([r, g, b]) * LAVA_DIM > 40) assert.ok(lum(raw) <= lum([r, g, b]) * LAVA_DIM + 1e-6, `-30 % kept ${[r, g, b]} → ${o}`);
+    } else assert.ok(Math.abs(h - ASH_FIELD.earth.hue) < 4 && l >= ASH_FIELD.earth.dark - 1e-6 && l <= ASH_FIELD.earth.light + 1e-6, `earth band ${[r, g, b]} → ${o}`);
+  }
+  assert.equal(n, 18 ** 3);
+  assert.ok(fires > 300 && fires < n / 2, `${fires} fire colours on the grid`);
+  assert.ok(worst >= 15, `worst dE ${worst.toFixed(1)}`);
+  // the measured colours of field_ash_1/2 (evidence/fix-625/check/analyse-field.txt): crops, embers, crimson, olive, earth, grey, ink
+  for (const c of [[200, 60, 40], [164, 100, 36], [148, 92, 60], [140, 100, 60], [164, 52, 68], [172, 60, 68], [84, 92, 60], [60, 60, 52], [108, 100, 100], [52, 60, 44], [20, 12, 28]])
+    assert.ok(worstDe(fieldPixel(...c, 'ash').map(Math.round)) >= 15, `${c}`);
+  // which is which: the red crop, the ember and the crimson are fire (blue-violet); olive, earth and grey are not
+  for (const c of [[200, 60, 40], [164, 100, 36], [250, 120, 30], [164, 52, 68]]) assert.ok(hsl(fieldPixel(...c, 'ash'))[1] > 0.7, `fire ${c}`);
+  for (const c of [[84, 92, 60], [60, 60, 52], [90, 90, 90], [40, 60, 120]]) assert.ok(hsl(fieldPixel(...c, 'ash'))[1] < 0.25, `earth ${c}`);
+  // the lava rule inside the band: a fire colour lands where its light × 0.7 says (so 30 % darker art → the same pixel)
+  assert.deepEqual(fieldPixel(200, 60, 40, 'ash').map(Math.round), [24, 15, 132]);
+  assert.deepEqual(fieldPixel(60, 60, 52, 'ash').map(Math.round), [33, 33, 49]);
+  const F = ASH_FIELD.fire, at = (l) => F.dark + (F.light - F.dark) * Math.min(1, Math.max(0, (l * LAVA_DIM - F.from) / (F.to - F.from)));
+  assert.ok(Math.abs(hsl(fieldPixel(200, 60, 40, 'ash'))[2] - at(240 / 510)) < 1e-9, 'the band is entered at the dimmed light');
+  // the picture keeps its light and dark: crop > ember's dark side > earth > ink
+  assert.ok(lum(fieldPixel(230, 90, 50, 'ash')) > lum(fieldPixel(120, 40, 30, 'ash')) + 6 && lum(fieldPixel(120, 100, 90, 'ash')) > lum(fieldPixel(30, 30, 28, 'ash')) + 10, 'light and dark stay');
+  // (a crop reads on its earth by its colour, not its light: indigo is dark to the eye)
+  assert.ok(fieldPixel(200, 60, 40, 'ash')[2] > fieldPixel(60, 60, 52, 'ash')[2] + 60, 'a crop still reads on its earth');
   for (const b of ['sand', 'snow', 'swamp', '', 'temperate']) for (const c of [[200, 60, 40], [212, 244, 228], [90, 90, 90]]) assert.deepEqual(fieldPixel(...c, b), c, `${b || 'temperate'}: as painted`);
 });
 
@@ -185,7 +215,7 @@ test('fix-625 the hook draws the REGRADED sprite on mist and ash (made once per 
   const had = globalThis.OffscreenCanvas, made = [];
   globalThis.OffscreenCanvas = class { constructor(w, h) { this.width = w; this.height = h; this.px = null; made.push(this); } getContext() { const cv = this; return { canvas: cv, drawImage(im) { cv.px = im.px ? Uint8ClampedArray.from(im.px) : cv.px; }, getImageData() { return { data: cv.px }; }, putImageData(im) { cv.px = im.data; } }; } };
   try {
-    for (const [biome, want] of [['mist', [...fieldPixel(212, 244, 228, 'mist').map(Math.round), 255, 9, 9, 9, 0]], ['ash', [140, 42, 28, 255, 9, 9, 9, 0]]]) {
+    for (const [biome, want] of [['mist', [...fieldPixel(212, 244, 228, 'mist').map(Math.round), 255, 9, 9, 9, 0]], ['ash', [24, 15, 132, 255, 9, 9, 9, 0]]]) {
       const img = { width: 2, height: 1, px: biome === 'mist' ? [212, 244, 228, 255, 9, 9, 9, 0] : [200, 60, 40, 255, 9, 9, 9, 0] };
       made.length = 0;
       const out = gradeField(img, biome);
