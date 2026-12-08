@@ -1050,6 +1050,9 @@ p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2)
 .pick:has(input:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
 .pick-name { font-size: var(--t1); font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
 .pick-note { font-size: var(--t1); line-height: 1.25; color: var(--ink-2); }
+/* (fix-lp70, Q-LP70-3 (a)) the drilled stance's doctrine bonus: a small brass tag on its button and in its compare row */
+.pick-drill { display: inline-block; margin-top: 2px; padding: 0 4px; border-radius: 3px; background: rgba(138,106,30,.16); color: #5d4711; font: 700 var(--t1)/1.35 var(--ui); white-space: nowrap; }
+.nc-bonus { font-weight: 650; }
 .picks-5 .pick { min-height: 62px; }
 .pic { display: block; max-width: 100%; height: auto; }
 .pic-own { fill: #1c5d55; } .pic-foe { stroke: #8f3a2c; } .pic-move { stroke: #b07a12; }
@@ -1453,6 +1456,10 @@ p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2)
   .nation-confirm { position: sticky; bottom: 0; z-index: 2; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 12px -10px 0; padding: 8px 12px calc(10px + env(safe-area-inset-bottom)); border-width: 1px 0 0; border-radius: 0; background: #12241f; box-shadow: 0 -6px 12px rgba(0,0,0,.35), inset 0 1px 0 rgba(240,212,138,.25); }
   .nc-what { min-height: 78px; align-items: start; }
   .nc-pitch { font-size: var(--t1); line-height: 1.5; }
+  /* (fix-lp70b, Q-LP70-3 (a) on an upright phone too: the doctrine's numbers take the flavour line's place for every
+     nation, as sideways below. With both lines the looked-at nation's item was 96 px, over the 78 px min-height: the sheet
+     grew 18 px and the cover's recorded taps (test-gaps-25-cover 390x844 C) missed. Desktop keeps the flavour line) */
+  .nc-what .nc-pitch:has(+ .nc-bonus) { display: none; }
   .nc-note { display: none; }
   /* (workstream 07: the season's deadlines stay on a phone: after the join deadline the program refuses the join) */
   .nc-note.nc-deadline { display: block; }
@@ -1488,6 +1495,9 @@ p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2)
   .nation-confirm > .ws07-world { grid-column: 1 / -1; }
   .nc-what { min-height: 0; }
   .nc-what .nc-pitch { font-size: 12px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  /* (fix-lp70, Q-LP70-3 (a): sideways the doctrine's numbers take the flavour line's place — the strip may not rise over
+     the banners' names: EN Cinder's flavour and numbers, two lines each, covered them. Upright too (above); a desktop shows both) */
+  .nc-what .nc-pitch:has(+ .nc-bonus) { display: none; }
   .nc-go .nc-btn { min-height: 44px; padding-top: 4px; padding-bottom: 4px; }
 }
 /* the wait for the village: who was joined and the state in one line; one clock; a refusal as one clear state; the candidate places; practice offered */
@@ -1966,6 +1976,11 @@ body[data-title="up"] .dial-pop { display: none; }
 .tx-what { display: block; font-weight: 700; color: #fff3ea; }
 .order-unsent { display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: 4px 8px; border: 1.5px solid var(--bad); border-radius: 3px; background: rgba(155,47,36,.08); color: #7c231a; font: 700 var(--t2)/1.45 var(--ui); }
 .order-unsent .ic { flex: none; width: 16px; height: 16px; margin-top: 2px; }
+/* (fix-lp70, Q-LP70-1 (a)) the arrival turn is taken by another march of the player's: the line and the offer of the next free turn, in the foot */
+.order-taken { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0; padding: 4px 8px; border: 1.5px solid var(--bad); border-radius: 3px; background: rgba(155,47,36,.08); color: #7c231a; font: 700 var(--t2)/1.45 var(--ui); }
+.order-taken > .ic { flex: none; width: 16px; height: 16px; }
+.order-taken > span { flex: 1 1 12em; min-width: 0; }
+.order-taken .btn { flex: none; }
 .march-hint { display: block; margin-top: 2px; }
 .mc-unseen { margin: 2px 0 !important; }
 

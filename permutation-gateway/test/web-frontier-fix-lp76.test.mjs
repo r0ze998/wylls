@@ -159,7 +159,9 @@ test('wiring: one loader for the page and the card; the card never waits for the
   const app = src('../demo/src/page-app.mjs'), g = src('../demo/src/goalhud.mjs'), load = src('../demo/src/pathfx-load.mjs'), build = src('../demo/build.mjs'), check = src('../demo/check.mjs'), x = src('../demo/src/pathexplore.mjs');
   assert.match(app, /^import \{ pathFxChunk \} from '\.\/pathfx-load\.mjs';$/m);
   assert.match(g, /^import \{ pathFxChunk, pathFxFirst \} from '\.\/pathfx-load\.mjs';$/m);
-  assert.doesNotMatch(app + g, /import\(/, 'no dynamic import of their own');
+  // (merge train 3: #595 path-map-changes adds page-app's one other dynamic import, the map changes overlay maphud.mjs)
+  assert.equal([...app.matchAll(/import\('([^']+)'\)/g)].map(m => m[1]).join(), './maphud.mjs', 'page-app: no chunk import of its own (only the map changes overlay, #595)');
+  assert.doesNotMatch(g, /import\(/, 'goalhud: no dynamic import of its own');
   assert.deepEqual([...load.matchAll(/import\(([^)]*)\)/g)].map(m => m[1]), ["'./pathfx-lazy.mjs'", 'pathFxRetryUrl('], 'the loader: the chunk, and the retry\'s URL');
   // the card: the first try decides what the poll waits for; the retry only swaps the modules in when it arrives
   const ready = g.slice(g.indexOf('function pathFxReady()'), g.indexOf('const pathEvents = '));

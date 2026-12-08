@@ -17,6 +17,7 @@ import { dirname, join, relative } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createHash } from 'node:crypto';
 import { coverHtml } from './src/loadcover.mjs';
+import { forwardScript } from './src/rootpage.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..', '..');
@@ -94,12 +95,21 @@ const res = await build({
   entryPoints: [join(HERE, 'src', 'boot.mjs')],
   bundle: true, format: 'esm', platform: 'browser', target: 'es2022', minify: true, legalComments: 'none', charset: 'utf8',
   outfile: join(OUT, 'frontier', 'demo-world.js'),
+  // (path-map-changes: boot.mjs fetches the map changes' world side at run time — on every page but ?mapchanges=0)
+  external: ['./demo-mapchanges.js'],
   inject: [join(HERE, 'src', 'shim-globals.mjs')],
   nodePaths: [join(HERE, 'node_modules')],
   plugins: [virtual], metafile: true, logLevel: 'warning',
   // (test-gaps-17, D-verify-pr345-1: esbuild reads the nearest tsconfig.json up the directory tree, also OUTSIDE the
   //  repo — a "strict" one above a checkout added "use strict" and so another world id. The bundles take no tsconfig)
   tsconfigRaw: {},
+});
+// (path-map-changes) the world side of the path map changes (screens/demomapchanges-world.mjs), its own file: boot.mjs
+// imports it beside the kernel (pmc-enable: ON by default, so it IS part of the first load — check.mjs counts it)
+await build({
+  entryPoints: [join(HERE, '..', 'screens', 'demomapchanges-world.mjs')],
+  bundle: true, format: 'esm', platform: 'browser', target: 'es2022', minify: true, legalComments: 'none', charset: 'utf8',
+  outfile: join(OUT, 'frontier', 'demo-mapchanges.js'), logLevel: 'warning', tsconfigRaw: {},
 });
 // the world's id: sha256 of the bundle as built (with the slot in it), first 16 hex
 const worldFile = join(OUT, 'frontier', 'demo-world.js');
@@ -188,12 +198,15 @@ for (const f of pages) {
   if (game) { if (!/<body[^>]*>\n/.test(s)) throw new Error(`${f}: no <body> line for the load cover`); s = s.replace(/(<body[^>]*>\n)/, (m, b) => b + coverHtml()); }
   await writeFile(p, s);
 }
+// (LPT-10: the entry page hands the address's own ?… and #… on to the game page — …/wylls/?tiles=off, ?lang=ja — a plain
+//  meta refresh dropped them; without scripts the refresh still opens the game)
 await writeFile(join(OUT, 'index.html'), `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="refresh" content="0; url=frontier/index.html">
+${forwardScript()}
+<noscript><meta http-equiv="refresh" content="0; url=frontier/index.html"></noscript>
 <meta name="description" content="Wylls — a shared world of six nations. Playable demo in your browser: no wallet, no sign-up.">
 <title>Wylls — playable demo</title>
 <link rel="icon" href="frontier/art/ui/logo.svg" type="image/svg+xml">

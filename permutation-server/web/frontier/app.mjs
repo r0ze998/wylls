@@ -188,6 +188,8 @@ import * as onboardingCard from './screens/onboarding.mjs';
 import * as spectateScreen from './screens/spectate.mjs';
 // (fix-lp75, Q-LP75-4 ★(a): demoEnded — the demo's result stops the dial)
 import { FLAG, withFlag, restoreFlags, demoEnded } from './onboarding.mjs';
+// (fix-lp70b #572: the castle estimate on the march card; merge train 3 keeps fix-lp75's import line as it is pinned)
+import { castleEstimate, castleEstimateProvince } from './onboarding.mjs';
 import { useHerald, refresh as refreshPlay, onReread, adoptPinnedWorld, askSeason, takeSeason, seasonStale } from './controller.mjs';
 import { createPollLoop } from './poll-loop.mjs';
 import { kernel as loadKernel } from './wasm.mjs';
@@ -212,7 +214,7 @@ import * as feed from './hud/feed.mjs';
 import * as notify from './hud/notify.mjs';
 import * as calendar from './hud/calendar.mjs';
 import { ownLandView } from './flocalplay-territory.mjs';
-import { hostsIn } from './fland.mjs';
+import { hostsIn, holdingByRef } from './fland.mjs';
 import { said, worded, reworded } from './hud/words.mjs';
 import * as status from './hud/status.mjs';
 import * as title from './intro/title.mjs';
@@ -2993,6 +2995,9 @@ function updateForecast({ again = false } = {}) {
   const c = FS.compose;
   // (fix-loop22, LP22-4: the turn the march would be sent in — the arrival stamina is the chain's, read from it: hud/forecast.mjs arrivalStamina)
   if (c && Number.isInteger(FS.nowBell)) c.departBell = FS.nowBell;
+  // (fix-iron-forecast, Q-PK507-3 (a): the techs of the village the march leaves — the Holding the Depart names — so an iron
+  //  village's host is forecast at × 1.05 as the program deals it)
+  if (c) c.departTechs = holdingTechs(c.holding ? holdingByRef(FS.holdings, c.holding) : hud.activeHolding(FS), FS.citizen?.faction ?? c.host?.faction);
   const key = forecastKey(c);
   if (!key || !c.route || c.sending) return;
   if (fcRun && fcRun.c === c && fcRun.key === key && fcRun.dest === c.dest) return;
@@ -3004,6 +3009,12 @@ function updateForecast({ again = false } = {}) {
   //  seq/slot/bell. A ×60 check: the forecast made when the camp's province had fewer villages said "274–278 left" beside
   //  "Unopposed" read from the record that had since filled to 12 — the camp no longer fights. The old figures stay on
   //  the card while the new ones are made: no "calculating…" at every re-read)
+  // (fix-lp70, Q-LP70-2 (a): a flag castle out of sight — below — is forecast from its province's record, which nothing
+  //  else on the page keeps reading: asked for here while the card stands, within wantProvince's own wait, so a newer
+  //  record makes the estimate again as any destination's does)
+  const unseen = !!FS.survey && !FS.survey.showAll && FS.survey.levelOf(c.dest.p, c.dest.q, c.dest.tile) < 3;
+  const est = unseen ? castleEstimate(FS, c.dest) : null;
+  if (est && FS.mode !== 'practice') wantProvince(c.dest.p, c.dest.q, () => invalidate('map', 'panel'));
   const rev = envRev(FS.provinces.get(destKey));
   const stale = !!c.forecast?.ok && c.forecast.key === key && !c.forecast.pending && c.forecast.rev !== undefined && rev !== null && c.forecast.rev !== rev;
   if (!stale && c.forecast?.key === key && !c.forecast.pending && !(c.forecast.unread && (again || (c.forecast.why === 'NoRecord' && FS.provinces.has(destKey))))) return;
@@ -3011,7 +3022,11 @@ function updateForecast({ again = false } = {}) {
   // viewer cannot see among them, and its numbers would tell of them: a fort's tile out of sight said only "守り N"
   // while the forecast counted N and every host on it. The independent audit of 2026-10-24, older than the uplift,
   // which had made it easier to see. Same reading of sight as the card's: hud/marchcard.mjs)
-  if (FS.survey && !FS.survey.showAll && FS.survey.levelOf(c.dest.p, c.dest.q, c.dest.tile) < 3) {
+  // (fix-lp70, owner Q-LP70-2 (a); loop-play70 N-2: the walletless demo's flag castle — the path its goal card recommends —
+  //  never had a forecast: every castle not held is out of sight. There it is made from the castle's garrison alone —
+  //  onboarding.mjs castleEstimate / castleEstimateProvince: the holder's hosts on the castle's tile, every other host
+  //  left out — and marked an estimate on the card. The castle's province is read for it (above))
+  if (unseen && !est) {
     c.forecast = { key, ok: false, why: 'OutOfSight' }; c.compare = null; invalidate('panel'); return;
   }
   // (the destination province's record is not held: nothing to forecast from — said as not read, and the record is
@@ -3026,18 +3041,22 @@ function updateForecast({ again = false } = {}) {
   if (!stale) { c.forecast = { key, pending: true }; invalidate('panel'); }
   seasonKernel().then(k => {
     if (!mine()) return;
-    const env = FS.provinces.get(`${c.dest.p},${c.dest.q}`) ?? null, prov = env?.province ?? null, faction = FS.citizen?.faction ?? 0, made = envRev(env);
+    const env = FS.provinces.get(`${c.dest.p},${c.dest.q}`) ?? null, faction = FS.citizen?.faction ?? 0, made = envRev(env);
+    // (fix-lp70: a castle out of sight is forecast against its garrison alone — the estimate's own copy of the record)
+    const estNow = est ? castleEstimate(FS, c.dest) : null;
+    const prov = estNow ? castleEstimateProvince(env?.province ?? null, estNow) : env?.province ?? null;
     // (the record went while the rules were read — another world's, or let go: not read, not a forecast of nothing)
     if (!prov) { c.forecast = { key, ok: false, why: 'NoRecord', unread: true }; c.compare = null; return; }
     // S1: the program's own clash model over the destination's bytes (the keep, the forts and the caravans are in it), the
     // arrival worn by the towers its road crosses (hud/forecastmodel.mjs, workstream 07); else the page's own builder
-    const worn = s1On() && env?.provinceBytes ? marchWearOf(FS, { p: c.origin.p, q: c.origin.q, tile: c.host.tile }, c.route, c.host.unit) : null;
+    // (not for the castle estimate: the bytes are the whole record, every unseen host on it)
+    const worn = !estNow && s1On() && env?.provinceBytes ? marchWearOf(FS, { p: c.origin.p, q: c.origin.q, tile: c.host.tile }, c.route, c.host.unit) : null;
     const model = !!worn && !worn.blocked;
     const one = cc => (model ? modelForecast(k, cc, env.provinceBytes, faction, { wornBps: worn.bps }) : forecast(k, cc, prov, faction));
     let fc;
     // (a throw while it is worked out: not read — never taken for the rules' own refusal)
     try { fc = worn?.blocked ? { ok: false, why: 'PalisadeOnRoad' } : one(c); } catch (e) { fc = { ok: false, why: e?.code ?? 'Error', unread: true }; }
-    c.forecast = { key, ...fc, ...(model ? { model: true } : {}), ...(made !== null ? { rev: made } : {}) };
+    c.forecast = { key, ...fc, ...(model ? { model: true } : {}), ...(estNow ? { estimate: true } : {}), ...(made !== null ? { rev: made } : {}) };
     // the stances side by side (the card's comparison): once per destination, turn and retreat, not per stance chosen
     // (fix-loop22: and again when the destination's record changed under it, as the forecast is)
     const ck = compareKey(c);

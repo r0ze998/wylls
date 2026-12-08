@@ -41,6 +41,8 @@ import { characterCell } from '../people/onboard.mjs';
 import { onMiniLoad, MINI_ANCHOR, MINI_CELL_U } from '../people/minis.mjs';
 import { onBattleSheetLoad } from '../people/battlesheet.mjs';
 import { PATH_ART, pathTilesNow } from './pathtiles.mjs';
+import { tilePropsNow } from './tileprops.mjs';
+import { tileSwitchOff } from './tileswitch.mjs';
 import { paintMoments } from '../people/moments.mjs';
 // (the effects engine's ground pass comes through the map's `between` hook: fx/index.mjs startFx)
 import { paintOver as fxOver } from '../fx/engine.mjs';
@@ -63,6 +65,35 @@ import { SEA_DRAWN } from './cloudsea.mjs';
 
 /** The tile view's land is painted as one country (map/groundblend.mjs: blended kinds of land, whole coasts); `?country=0` shows the hexagons as they were. */
 const SHORES_DRAWN = !/[?&]country=0(?:&|$)/.test(globalThis.location?.search ?? '');
+/**
+ * Where kinds of land meet (map/tileedges.mjs: a ragged bleed of the stronger land's texture, undergrowth by woods,
+ * foothills, reeds on the shore): its own chunk, fetched once the art starts (not in the first-load script); until it
+ * is here, and with `?edges=off`, the ground is as before. Its arrival repaints (the ground bitmaps' key carries it).
+ */
+const EDGES_OFF = tileSwitchOff('edges') || !SHORES_DRAWN;   // (tiles-all: map/tileswitch.mjs — ?edges=off|0, ?tiles=off)
+let EDGES = null, edgesAsked = null;
+// (manager 2026-12-08 22:56: every tile feature is the walletless demo's alone until r0ze OKs it elsewhere) the edges
+// are drawn only on a page that asks for them — the demo's entry, demo/src/page-app.mjs, calls enableTileEdges();
+// local play and the devnet page never do, so their ground is exactly main's (tileedges.mjs is never fetched there)
+let EDGES_WANTED = false;
+/** Turn the tile edges on for this page (once): every map made so far fetches them now, every later one on making. */
+export function enableTileEdges() {
+  if (EDGES_WANTED) return false;
+  EDGES_WANTED = true;
+  for (const a of ARTS) loadTileEdges(() => a.onLoad());
+  return true;
+}
+/** Fetch map/tileedges.mjs (once); `then` runs when it is here. Resolves to the module, or null (off, not asked for, or it failed). */
+export function loadTileEdges(then = () => {}) {
+  if (EDGES_OFF || !EDGES_WANTED) return Promise.resolve(null);
+  edgesAsked ??= import('./tileedges.mjs').then(m => (EDGES = m)).catch(e => { globalThis.console?.warn?.('tile edges:', e); return null; });
+  return edgesAsked.then(m => { if (m) then(m); return m; });
+}
+/** `?edgegrid=soft` (a preview for Q-TE-1, not the default): the tile grid fainter on land while the edges are drawn. */
+const GRID_SOFT = /[?&]edgegrid=soft(?:&|$)/.test(globalThis.location?.search ?? '');
+const GRID_INK_SOFT = 'rgba(24,34,26,0.08)';
+/** null until the edges are drawn, then what they have laid (map/tileedges.mjs edgeStats; for a check). */
+export const tileEdgesOn = () => (EDGES ? EDGES.edgeStats : null);
 /** Frames a stand-in picture goes without the country's passes while provinces wait for their bitmaps (paint). */
 const WAIT_COUNTRY = 90;
 /** S1 terrain ore (permutation-rules arms.rs ORE_RADIUS, ORE_TERRAIN_MAX): pinned by web-frontier-uplift.test.mjs. */
@@ -367,11 +398,54 @@ export const CODE_RELIEF = Object.freeze({ mountain: true, forest: true });
 export const RELIEF_SCALE = Object.freeze({ mountain: 1.06, tree: 1 });
 const RELIEF_GROUND = Object.freeze({ mountain: 'hills', forest: 'grassland' });
 const RELIEF_OFF = /[?&]relief=0(?:&|$)/.test(globalThis.location?.search ?? '');
+/**
+ * tile-art: the looks of the ground (map/tilelook.mjs: six pictures of a kind of land instead of three, and the biomes'
+ * grounds), VISUAL ONLY. The look is a lazy chunk's object, handed over by the page once it has loaded (the walletless
+ * demo: demo/src/tilelook-start.mjs); null until then, and for good on a page that never asks: the first art, as ever.
+ */
+let LOOK = null;
+const ARTS = new Set();
+export function setTileLook(look) { LOOK = look ?? null; EDGE_INK = {}; for (const a of ARTS) a.relook(); }
+export const tileLook = () => LOOK;
+/**
+ * tile-water: the looks of the WATER (map/tilewater.mjs: deep, reef, shoal, lake, pond, delta, the biomes' water),
+ * VISUAL ONLY. A lazy chunk's object, handed over by the page (the walletless demo: demo/src/tilewater-start.mjs);
+ * null until then, and for good on a page that never asks: the water as ever.
+ */
+let WATER = null;
+export function setTileWater(water) { WATER = water ?? null; for (const a of ARTS) a.relook(); }
+export const tileWater = () => WATER;
+/** (tiles-all) One colour map per biome for tile-edges' code-drawn fringe and reeds (map/tilelook.mjs ink); cleared with the look. */
+let EDGE_INK = {};
+/** (on-tile props) A sprite's whole cell at @1x, when its roster gives no opaque box. */
+const TP_CELL = Object.freeze([0, 0, 88, 104]);
 /** Terrain whose props lie low (tufts, flowers, stones, what floats): at the tile view they are part of the still ground. */
 const LOW_PROPS = new Set(['grassland', 'plains', 'hills', 'water']);
 /** Terrain whose props stand tall enough to cover a host on the tile behind. */
 const TALL = new Set(['mountain', 'forest']);
 const spare = (w, h) => (typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : typeof document !== 'undefined' ? Object.assign(document.createElement('canvas'), { width: w, height: h }) : null);
+/**
+ * (verify-pr613, the spectator's draw cost) An on-tile prop's opaque box, cut out of its sprite and scaled ONCE to a
+ * step at or just above its width on screen (`wantW` device px; steps as relief.mjs reliefSprite's, never smaller than
+ * shown). The spectator sees every tile unfogged, so it drew hundreds of props a frame, each a scaled copy out of the
+ * whole @1x/@2x sprite — the +37 % draw time against main. null: shown at about the sprite's own size (draw it as is).
+ */
+const TP_STEPS = Object.freeze([10, 14, 20, 28, 38, 52, 70, 94, 126, 168, 224]);
+const tpCuts = new WeakMap();
+export function tpCut(pic, b, f, wantW) {
+  if (!pic || typeof pic !== 'object' || !(wantW > 0)) return null;
+  const sw = (b[2] - b[0]) * f, sh = (b[3] - b[1]) * f;
+  const w = TP_STEPS.find(v => v >= wantW * 0.97);
+  if (!(sw > 0 && sh > 0) || w === undefined || w >= sw * 0.8) return null;
+  let m = tpCuts.get(pic);
+  if (!m) tpCuts.set(pic, (m = new Map()));
+  const k = `${b[0]},${b[1]},${b[2]},${b[3]}|${w}`;
+  if (m.has(k)) return m.get(k);
+  const h = Math.max(1, Math.round((w * sh) / sw)), cv = spare(w, h), c = cv?.getContext?.('2d');
+  if (c) { c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; c.drawImage(pic, b[0] * f, b[1] * f, sw, sh, 0, 0, w, h); }
+  m.set(k, c ? cv : null);
+  return c ? cv : null;
+}
 /**
  * A context that takes every call and shows nothing. The opening prepares its first picture into it (map/fmap.mjs):
  * the sprites are asked for, the bitmaps of the ground, of the relief and of the sea are made and kept, and nothing
@@ -479,6 +553,7 @@ export class SpriteArt {
     onMiniLoad(onLoad);
     // (WYL-16 roster: a battle sheet arriving repaints too — the riderless horse of a battle's aftermath is drawn from it)
     onBattleSheetLoad(onLoad);
+    ARTS.add(this);
     this.base = base;
     this.images = new Map();
     this.outlines = new Map();
@@ -491,7 +566,25 @@ export class SpriteArt {
     this.farPixels = 0;
     this.groundCache = new Map();   // "P,Q@set|state" → {cv, x, y, w, h, px}
     this.groundPixels = 0;
+    loadTileEdges(() => this.onLoad());
   }
+
+  /**
+   * tile-art: whether tile `t` wears the temperate look whatever its climate — it is in the viewer's home province
+   * (Q-VPR608-1 (b)) or within two tiles of one of the viewer's own villages (owner 2026-12-09 00:44, Q-VPR613-1 (b):
+   * a village on the edge of its province had lava one tile away). A look rule only: no rule, number or yield reads it.
+   */
+  homeLook(t) { return this.homeProv === `${t.p},${t.pq}` || (!!LOOK && this.homeNear?.length > 0 && LOOK.near(t.q, t.r, this.homeNear)); }
+
+  /** tile-art: the look of the ground changed (setTileLook): every kept picture of the ground is of the old look. */
+  relook() {
+    this.groundCache.clear(); this.groundPixels = 0;
+    this.farCache.clear(); this.farLast.clear(); this.farPixels = 0;
+    this.modelSig = null;
+    this.onLoad();
+  }
+  /** What map/tileedges.mjs has laid on this page, or null while it is not here (tile-edges-check.mjs). */
+  edgeStats() { return tileEdgesOn(); }
 
   /**
    * Ask for the sprites any land of the tile view is made of (the ground of every kind of tile, what lies low on it,
@@ -938,6 +1031,7 @@ export class SpriteArt {
 
   model(entries, { demoRoads = false, relics = [], waystones = [], demoSpecials = false, rivers = [], demoRivers = false, ringsOpen = null, alliedPairs = [], stamp = undefined, survey = null }) {
     const sig = [stamp, survey, survey?.board?.work?.tier ?? -1, demoRoads, demoSpecials, demoRivers, ringsOpen, alliedPairs.join('|'), relics.length ? relics : 0, waystones.length ? waystones : 0, rivers.length ? rivers : 0, pathTilesNow().version];
+    sig.push(tilePropsNow().version);   // (on-tile props: the model is re-read when the picker changes)
     for (const e of entries) sig.push(e.p, e.q, e.fog, e.terrain, e.sites, e.names, e.rec, overviewArtKey(e.rec), e.prov, e.clash, e.tiers, e.territoryMode, e.territory);
     sig.push(`bld2:${buildingArtNow().version}`);   // (village-bld-wire: the bigger building art came in / changed: the still layers re-paint)
     const old = this.modelSig;
@@ -1053,6 +1147,32 @@ export class SpriteArt {
         if (k >= 0) { mask |= 1 << k; t.mouth = k; }
       }
       if (mask) t.river = mask;
+    }
+    // (tiles-all, owner 22:11 Q-VPR608-1 (b)): the viewer's home province always wears the temperate look — the first
+    // screen reads as a green home, the strange lands lie beyond (a look rule only: no rule, number or yield reads it)
+    this.homeProv = survey && !survey.showAll && Number.isInteger(survey.home?.p) && Number.isInteger(survey.home?.q) ? `${survey.home.p},${survey.home.q}` : null;
+    // (owner 12-09 00:44 Q-VPR613-1 (b)): and so does every tile within two tiles of one of the viewer's own villages,
+    // in whatever province it lies (`homeNearSig`: per province outside the home one, which of its tiles those are —
+    // the key of its ground bitmap)
+    this.homeNear = survey && !survey.showAll ? (survey.villages ?? []).filter(v => Number.isInteger(v?.p) && Number.isInteger(v?.q) && Number.isInteger(v?.tile)).map(v => tileHex(v.p, v.q, v.tile)) : [];
+    this.homeNearSig = new Map();
+    if (LOOK && this.homeNear.length) {
+      const by = new Map();
+      for (const t of tiles) if (!t.cloud && this.homeProv !== t.pk && LOOK.near(t.q, t.r, this.homeNear)) (by.get(t.pk) ?? by.set(t.pk, []).get(t.pk)).push(t.idx);
+      for (const [pk, list] of by) this.homeNearSig.set(pk, list.join('.'));
+    }
+    // on-tile props (map/tileprops.mjs, tile-props): decoration by the tile's hex and terrain alone; never where the tile
+    // carries something of its own (a site, a road, a river, a relic, a waystone, a path's art, a camp, a Seat's land)
+    const { pick: tpPick, biomeAt: tpBiome } = tilePropsNow();
+    if (tpPick) for (const t of tiles) {
+      if (t.cloud || t.site !== undefined || t.road || t.river || t.relic || t.waystone || t.path || t.camp) continue;
+      if (!CENTRE_LAND && t.ring === 1) { const pc = provinceCentre(t.p, t.pq); if (Math.max(Math.abs(t.q - pc.q), Math.abs(t.r - pc.r), Math.abs(t.q + t.r - pc.q - pc.r)) <= 1) continue; }
+      // (tiles-all: the biome is tile-art's look of the land when the page has one — LOOK.of(q, r).b, '' = temperate —
+      //  unless a preview (?propsbiome=) set one; a biome's grassland already carries tile-art's large baked pieces
+      //  (palms, snowy firs, lava pools, crystals, bog pools) in its own ground sprite, so no prop is laid over them)
+      const lb = LOOK ? LOOK.of(t.q, t.r, false, this.homeLook(t)).b : '';
+      if (lb && !tpBiome && t.name === 'grassland') { t.tp = null; continue; }
+      t.tp = tpPick(t.q, t.r, t.name, (dq, dr) => byHex.get(keyOf(t.q + dq, t.r + dr))?.name ?? null, tpBiome?.(t.q, t.r) ?? (lb || 'temperate'));
     }
     tiles.sort((a, b) => a.y - b.y || a.x - b.x);
     for (const list of byProv.values()) list.sort((a, b) => a.y - b.y || a.x - b.x);   // back to front within a province too
@@ -1171,18 +1291,84 @@ export class SpriteArt {
     // (a site in a wood keeps its clearing: its ground is a site's on grass, and the wood stands round it)
     const coded = (t) => !RELIEF_OFF && CODE_RELIEF[t.name] === true && !t.river && !t.road && (!siteGround(t) || t.name === 'forest');
     const woodAt = (t) => (t.wood ??= woodOf(t.q, t.r, t.v, { ring: siteGround(t) }));
+    // on-tile props (map/tileprops.mjs): shown on surveyed land of the tile view, not on a building plot or worked
+    // fields; what stands is hidden under a host, a pin of the page and the selection (units and marks stay readable)
+    const tpNow = tilePropsNow();
+    let tpLand = null, tpHosts = null;
+    const tpShown = (t) => {
+      if (!t.tp || far || t.lv < L2) return false;
+      if (plotTiles?.has(`${t.p},${t.pq},${t.idx}`)) return false;
+      if (!tpLand) { tpLand = new Set(); for (const e of this.luBy?.values() ?? []) for (const u of e.list) tpLand.add(u.t); }
+      return !tpLand.has(t);
+    };
+    const tpFree = (t) => {
+      if (!tpHosts) {
+        tpHosts = new Set();
+        for (const e of entries) for (const h of e.prov?.entries ?? []) if (h.state >= 1 && h.state <= 3) tpHosts.add(`${e.p},${e.q},${h.tile}`);
+        for (const a of survey?.board?.arrivals ?? []) tpHosts.add(`${a.p},${a.q},${a.tile}`);
+        const sel = tpNow.selected?.();
+        if (sel && Number.isInteger(sel.idx)) tpHosts.add(`${sel.p},${sel.q},${sel.idx}`);
+        // (the viewer's own village is drawn larger than its tile, its standard, its character and its hosts stand
+        //  on the tiles round it: map/plates.mjs HERO — nothing of the props stands on those six)
+        for (const u of tiles) if (u.hero) for (const [dq, dr] of EDGE_DIRS) { const e = byHex.get(keyOf(u.q + dq, u.r + dr)); if (e) tpHosts.add(`${e.p},${e.pq},${e.idx}`); }
+      }
+      const k = `${t.p},${t.pq},${t.idx}`;
+      return !tpHosts.has(k) && !tpNow.blocked.has(k);
+    };
+    // one prop: its sprite about its foot, `it.s` of the tile's cell; what stands is raised upright, what is flat lies in the plane
+    const tpDraw = (it, t, flat) => {
+      const img = this.image(tpNow.props?.[it.id]?.set ?? 'tileprops', s.key, it.id);   // (tile-water's props lie in art/water)
+      if (!img) return false;
+      const pic = t.lv === L2 && !far ? mutedSprite(img) : img, x = t.x + it.x * RADIUS, y = t.y + it.y * RADIUS, sc = it.s;
+      // (only the sprite's opaque box is copied — a tree is a fifth of its cell —, in @1x cell pixels: `u` world px each)
+      const b = tpNow.props?.[it.id]?.box ?? TP_CELL, u = (RADIUS / 44) * sc, f = (pic.naturalWidth || pic.width || s.w) / 88;
+      // (verify-pr613: the box cut out and scaled once to about its size on screen — tpCut; else the sprite itself)
+      const dw = (b[2] - b[0]) * u, dh = (b[3] - b[1]) * u, dx = x + (b[0] - 44) * u, dy = y + (b[1] - 62) * u + TOP_LIFT * sc;
+      const cut = tpCut(pic, b, f, dw * Math.max(zoom, artZoom) * dpr);
+      const put = () => { const was = g.imageSmoothingEnabled; g.imageSmoothingEnabled = true; if (cut) g.drawImage(cut, dx, dy, dw, dh); else g.drawImage(pic, b[0] * f, b[1] * f, (b[2] - b[0]) * f, (b[3] - b[1]) * f, dx, dy, dw, dh); g.imageSmoothingEnabled = was; };
+      if (flat) put(); else raise(x, y, put);
+      return true;
+    };
     // what lies low on a tile (tufts and flowers on grass, plains and hills, what floats on water) is part of its still
     // ground at the tile view: it is in the province's ground bitmap, not drawn tile by tile on every moving frame
     // (some 600 sprites a frame, most of a moving frame's props). Not where a tile carries something of its own
     const lowProp = (t) => !far && !t.cloud && t.lv >= L2 && LOW_PROPS.has(t.name) && !t.river && !siteGround(t) && !t.relic && !t.waystone
       && !(!CENTRE_LAND && t.ring === 1 && (t.centre || nearCentre(t)));
+    // tile-art: a tile's look (`{ b: biome or '', v, own }`, kept on the tile), or null without one; a tile of plain
+    // ground (no river through it, no site's clearing on it) is the one a look has its own sprites for
+    // (a tile of land that touches water is a coast: the look may dress it as a beach)
+    // (a coast: land touching water, or — tiles-all, tile-art-3's coast_water — water touching land; home: Q-VPR608-1 (b))
+    const coastOf = (t) => EDGE_DIRS.some(([dq, dr]) => { const n = chartName(t.q + dq, t.r + dr); return t.name === 'water' ? !!n && n !== 'water' : n === 'water'; });
+    const lookOf = (t) => (LOOK && !t.cloud ? (t.lk ??= LOOK.of(t.q, t.r, coastOf(t), this.homeLook(t))) : null);
+    const plainGround = (t) => !t.river && !siteGround(t);
+    // tile-water: a water tile's own picture (`{ kind, v, sprite }`, kept on the tile; sprite null = the picture it had),
+    // from its place alone: the land round it, its body of water, a river that runs into it, the look's biome
+    const waterOf = (t) => (WATER && t.name === 'water' && !t.cloud && plainGround(t) ? (t.wk ??= WATER.of(t.q, t.r, {
+      nameAt: chartName, busy: !!(t.tp && (t.tp.tall.length || t.tp.flat.length)),
+      mouth: EDGE_DIRS.some(([dq, dr], e) => { const rt = byHex.get(keyOf(t.q + dq, t.r + dr)); return !!rt?.river && (rt.river >> ((e + 3) % 6) & 1) === 1; }),
+      // (verify-pr629 F-1, Q-VPR629-1 (a): the anchor's climate from its coordinates ALONE — never from the tiles this
+      //  picture happens to hold, so a lake across a province border looks the same from every camera, its hidden half's
+      //  climate included; the home rule is the tile's OWN, which the bitmap's key knows)
+      biomeAt: (q, r) => (LOOK && !this.homeLook(t) ? LOOK.of(q, r, false, false).b : ''),
+    })) : null);
     // the still ground of one tile: its sprite, shores and beaches, roads
+    // the ground sprite of one tile: the first art's, or — tile-art — its look's, when the page has one (another picture
+    // of the same kind of land). ONE choice for the ground, its colour (colourAt) and whatever else reads a tile's ground
+    const groundImage = (t) => {
+      const gname = coded(t) ? RELIEF_GROUND[t.name] : t.name, lk = lookOf(t), wk = waterOf(t);
+      // (tile-water: the water's own picture, once it is here; until then the picture the tile had stands in)
+      if (wk?.sprite) { const w = WATER.ground(this, s.key, wk); if (w) return w; }
+      const first = t.river ? this.image('rivers', s.key, `${t.name}_${String(t.river).padStart(2, '0')}`)
+        : this.image(siteGround(t) ? 'sites' : 'terrain', s.key, `${gname}_${t.v}`);
+      return lk && first ? LOOK.ground(this, s.key, lk, plainGround(t) ? gname : null, first, t.name) : first;
+    };
     const groundOf = (t) => {
-      const img = t.river ? this.image('rivers', s.key, `${t.name}_${String(t.river).padStart(2, '0')}`)
-        : this.image(siteGround(t) ? 'sites' : 'terrain', s.key, `${coded(t) ? RELIEF_GROUND[t.name] : t.name}_${t.v}`);
+      const img = groundImage(t), lk = lookOf(t);
       if (!img) { polygon(g, hexPoints(t.x, t.y, 0), FLAT[t.name][0], null); return; }
       draw(img, t);
-      if (lowProp(t)) { const low = this.image('props', s.key, `${t.name}_${t.v}`); if (low) draw(low, t); }
+      // (a look's own ground has what lies low on it painted in; on a biome's land the first art's is recoloured)
+      if (lowProp(t) && !lk?.own && !waterOf(t)?.sprite) { const low = this.image('props', s.key, `${t.name}_${t.v}`); if (low) draw(low, t); }
+      if (t.tp?.flat.length && tpShown(t)) for (const it of t.tp.flat) tpDraw(it, t, true);
       // (a wood's floor lies on the ground: the shade under the crowns, each tree's own shadow)
       if (t.name === 'forest' && coded(t)) paintWoodFloor(g, t.x, t.y, RADIUS, woodAt(t), { ring: siteGround(t) });
       EDGE_DIRS.forEach(([dq, dr], e) => {
@@ -1211,10 +1397,30 @@ export class SpriteArt {
     const colourAt = (q, r) => {
       const t = byHex.get(keyOf(q, r)), name = t?.name ?? terrainAt(q, r);
       if (!name || name === 'cloud' || !FLAT[name]) return null;
-      const img = t?.river ? null : this.image(t && siteGround(t) ? 'sites' : 'terrain', s.key, `${t ? (coded(t) ? RELIEF_GROUND[name] : name) : CODE_RELIEF[name] && !RELIEF_OFF ? RELIEF_GROUND[name] : name}_${t?.v ?? artVariant(q, r)}`);
+      if (t) { const rgb = waterOf(t)?.rgb; if (rgb) return rgb; const img = t.river ? null : groundImage(t); return img ? spriteColour(img) : null; }   // (tile-water: its water's own colour, not what lies on its middle)
+      // (a hex outside the picture's tiles: the same choice from its coordinates)
+      const gname = CODE_RELIEF[name] && !RELIEF_OFF ? RELIEF_GROUND[name] : name;
+      const first = this.image('terrain', s.key, `${gname}_${artVariant(q, r)}`);
+      const img = first && LOOK ? LOOK.ground(this, s.key, LOOK.of(q, r, false, this.homeNear?.length > 0 && LOOK.near(q, r, this.homeNear)), gname, first) : first;
       return img ? spriteColour(img) : null;
     };
     const paintsAt = (q, r) => { const t = byHex.get(keyOf(q, r)); return !!t && !t.cloud && painted(t); };
+    // (map/tileedges.mjs: the ground sprite of a hex as colourAt picks it, laid at another tile's place; the model's tile)
+    const edgeGround = (t) => {
+      // (a coast's own sprite has its beach baked in: the bleed lays the first art there too, so no beach crawls inland)
+      const lk = lookOf(t);
+      if (!lk?.b && !lk?.coast) return groundImage(t);
+      const first = this.image(siteGround(t) ? 'sites' : 'terrain', s.key, `${coded(t) ? RELIEF_GROUND[t.name] : t.name}_${t.v}`);
+      return !first ? null : lk.b ? LOOK.tint(first, lk.b, 'ground') : first;
+    };
+    const edgeOpts = EDGES ? {
+      // (tiles-all: tile-art's ground choice, so the bleed carries its looks — but on a biome's land its own sprite has
+      //  large pieces baked in (lava pools, palms, bog pools: verify-pr607), so the bleed lays the piece-free first art
+      //  in the biome's colours; and the code-drawn fringe and reeds wear the biome's palette, not the temperate green)
+      imageAt: (q, r) => { const t = byHex.get(keyOf(q, r)); if (!t || t.river || t.cloud || !FLAT[t.name]) return null; return edgeGround(t); },
+      inkAt: (q, r) => { const t = byHex.get(keyOf(q, r)), b = t ? lookOf(t)?.b : ''; return b ? (EDGE_INK[b] ??= (rgb) => LOOK.ink(rgb, b, 'tree')) : null; },
+      drawAt: (img, x, y) => draw(img, { x, y }), tileAt: (q, r) => byHex.get(keyOf(q, r)) ?? null,
+    } : null;
     // the land the villages work, worked (map/landuse.mjs): lies flat on the ground, so it is baked with it, province by
     // province; made again when the tiles or the viewer's own buildings change (its signature is in the bitmap's key)
     const work0 = survey && !survey.showAll ? survey.board?.work ?? null : null;
@@ -1238,10 +1444,11 @@ export class SpriteArt {
     }
     const country = (list) => {
       if (far || !SHORES_DRAWN) return;
-      const opts = { nameAt: chartName, colourAt, paints: paintsAt };
+      const opts = { nameAt: chartName, colourAt, paints: paintsAt, bodySheet: WATER ? WATER.sheet ?? null : null };
       paintBlend(g, list, opts);
+      if (edgeOpts) EDGES.paintEdges(g, list, { ...opts, ...edgeOpts }, 'land');
       paintSwell(g, list, opts);
-      paintShores(g, list, opts);
+      if (paintShores(g, list, opts) && edgeOpts) EDGES.paintEdges(g, list, { ...opts, ...edgeOpts, loops: waterLoops(list.filter(t => !t.cloud), chartName) }, 'shore');
       const mine = new Set(list.map(t => t.pk));
       for (const pk of mine) { const e = this.luBy?.get(pk); if (e) paintLandUse(g, e.list.filter(u => list.includes(u.t)), { muted: t => t.lv === L2 }); }
     };
@@ -1264,7 +1471,7 @@ export class SpriteArt {
       clipOutside(g, loops);
       g.beginPath();
       for (const t of list) if (!t.cloud) hexPoints(t.x, t.y, 0).forEach(([px, py], j) => (j ? g.lineTo(px, py) : g.moveTo(px, py)));
-      g.strokeStyle = GRID_INK; g.lineWidth = GRID_WORLD; g.stroke();
+      g.strokeStyle = EDGES && GRID_SOFT ? GRID_INK_SOFT : GRID_INK; g.lineWidth = GRID_WORLD; g.stroke();
       g.restore();
     };
     const has = (name) => part === null || part === name || part === 'world';
@@ -1289,7 +1496,7 @@ export class SpriteArt {
         this.waiting = 0;
         const bake = (e, list) => {
           const sv = svOf(e), chartOnly = sv?.kind === 'chart';
-          const key = `${e.p},${e.q}@${s.key}${lo ? `~${lo}` : ''}|${e.prov?.roadMask ?? ''}|${ringsOpen ?? ''}|${washSig.get(`${e.p},${e.q}`) ?? ''}|${sv?.sig ?? ''}|${this.luBy?.get(`${e.p},${e.q}`)?.sig ?? ''}`;
+          const key = `${e.p},${e.q}@${s.key}${lo ? `~${lo}` : ''}${EDGES ? '+e' : ''}|${e.prov?.roadMask ?? ''}|${ringsOpen ?? ''}|${washSig.get(`${e.p},${e.q}`) ?? ''}|${sv?.sig ?? ''}|${this.luBy?.get(`${e.p},${e.q}`)?.sig ?? ''}|${tpNow.version}|${this.homeProv === `${e.p},${e.q}` ? 'h' : this.homeNearSig?.get(`${e.p},${e.q}`) ?? ''}`;
           const hit = this.groundCache.get(key);
           if (hit) { hit.pass = pass; this.groundCache.delete(key); this.groundCache.set(key, hit); return hit; }
           // (`rush`: the opening prepares its first picture. A bitmap made while a sprite of it is still on its way is
@@ -1464,8 +1671,11 @@ export class SpriteArt {
       if (t.waystone) { const img = this.image('specials', s.key, `waystone_${ART_FACTIONS[t.waystone.faction] ?? 'ember'}`); if (img) stand(img, t); return; }
       // (a win path's big art — a great work, the marker, a library, the council — stands instead of the props, as a relic)
       if (t.path && PATH_ART[t.path[0]].big) { for (const id of t.path) { const img = this.image('paths', s.key, id); if (img) stand(img, t); } return; }
-      const pr = t.river ? this.image('rivers_props', s.key, `${t.name}_${String(t.river).padStart(2, '0')}`)
-        : coded(t) || lowProp(t) ? null : this.image(siteGround(t) ? 'sites_props' : 'props', s.key, `${t.name}_${t.v}`);
+      // (tile-art: a look's own ground carries what lies low on it; what stands on a biome's land wears the biome's colours)
+      const lk = lookOf(t);
+      const pr0 = t.river ? this.image('rivers_props', s.key, `${t.name}_${String(t.river).padStart(2, '0')}`)
+        : coded(t) || lowProp(t) || (lk?.own && plainGround(t) && LOW_PROPS.has(t.name)) || waterOf(t)?.sprite ? null : this.image(siteGround(t) ? 'sites_props' : 'props', s.key, `${t.name}_${t.v}`);
+      const pr = pr0 && lk?.b ? LOOK.tint(pr0, lk.b, t.river || siteGround(t) ? 'ground' : t.name === 'forest' ? 'tree' : t.name === 'mountain' ? 'mountain' : 'ground') : pr0;
       if (coded(t)) reliefOf(t);
       // (what floats on water lies in the plane)
       if (pr) {
@@ -1475,6 +1685,7 @@ export class SpriteArt {
       }
       if (opening !== null && t.ring === opening && openFrame < 8) { const c = this.image('fog', s.key, `cloud_1_open_${openFrame}`); if (c) draw(c, t); }
       if (t.camp) { const c = this.image('specials', s.key, 'barbarian_1'); if (c) stand(c, t); }
+      if (t.tp?.tall.length && tpShown(t) && tpFree(t)) for (const it of t.tp.tall) tpDraw(it, t, false);
       if (t.path) for (const id of t.path) { const img = this.image('paths', s.key, id); if (img) stand(img, t); }
       if (!far && plotsBy) plotOf(t);
       if (t.site === undefined) return;
@@ -1506,14 +1717,28 @@ export class SpriteArt {
     // the relief drawn by code (map/relief.mjs): a mountain stands on its tile, a wood is its trees, each upright on
     // its own spot and as large as its row; kept as bitmaps for the size on screen, so each is one copy
     const reliefOf = (t) => {
-      const px = Math.max(zoom, artZoom) * dpr, muted = t.lv === L2 && !far;
+      const px = Math.max(zoom, artZoom) * dpr, muted = t.lv === L2 && !far, biome = lookOf(t)?.b;
       const put = (kind, variant, x, y, u, fy) => {
         const sp = reliefSprite(kind, u * px, variant);
         if (!sp) return;
-        const pic = muted ? mutedSprite(sp.cv) : sp.cv;
+        // (tile-art: on a biome's land a mountain and a tree wear its colours: the same picture, recoloured once)
+        // (kept on the piece itself: a wood asks for every tree on every frame)
+        const cv = biome ? ((sp.tints ??= {})[biome] ??= LOOK.tint(sp.cv, biome, kind === 'mountain' ? 'mountain' : 'tree')) : sp.cv;
+        const pic = muted ? mutedSprite(cv) : cv;
         raise(x, fy, () => { const was = g.imageSmoothingEnabled; g.imageSmoothingEnabled = true; g.drawImage(pic, x - sp.ox * u, y - sp.oy * u, sp.w * u, sp.h * u); g.imageSmoothingEnabled = was; });
       };
-      if (t.name === 'forest') { for (const tr of woodAt(t)) { const x = t.x + tr.x * RADIUS, y = t.y + tr.y * RADIUS; put(tr.kind, tr.variant, x, y, RADIUS * tr.s * RELIEF_SCALE.tree, y); } return; }
+      if (t.name === 'forest') {
+        // (on-tile props: some of a wood's trees are another species, a sprite in place of the code-drawn tree — which
+        //  stays while the sprite is on its way; round a landmark in the wood its own trees stand back)
+        const tp = tpShown(t) ? t.tp : null, mark = tp?.clear && tp.tall[0] && tpFree(t) ? tp.tall[0] : null;
+        woodAt(t).forEach((tr, i) => {
+          if (mark && Math.hypot(tr.x - mark.x, tr.y - mark.y) < tp.clear) return;
+          const sp = tp?.wood?.(i) ?? null;
+          if (sp && tpDraw({ id: sp.id, x: tr.x, y: tr.y, s: tr.s * sp.s }, t, false)) return;
+          const x = t.x + tr.x * RADIUS, y = t.y + tr.y * RADIUS; put(tr.kind, tr.variant, x, y, RADIUS * tr.s * RELIEF_SCALE.tree, y);
+        });
+        return;
+      }
       const u = RADIUS * RELIEF_SCALE.mountain;
       // (its shadow lies on the ground: laid flat, and not cut out of a host that stands behind it)
       if (g === ctx) paintMountainShadow(g, t.x, t.y, u, { alpha: RELIEF.shadow * (muted ? 0.6 : 1) });

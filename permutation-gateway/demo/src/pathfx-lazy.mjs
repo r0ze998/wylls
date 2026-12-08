@@ -13,3 +13,11 @@ export { startDiplomacyFx } from './diplomacyfx.mjs';
 export { createEconomyFx } from './economyfx.mjs';
 // (and the science and economy paths' chronicle lines, goalhud.mjs warn — read only after the card waited for this chunk)
 export { pathEvents } from './pathchron.mjs';
+// (tile-art: the looks of the ground ride in the same chunk — one dynamic entry, see above; VISUAL ONLY as the rest)
+export { startTileLook } from './tilelook-start.mjs';
+// (tile-props: the on-tile props' picker and its start — the same chunk, so no new first-load file)
+export { startTileProps } from './tileprops-hud.mjs';
+// (tile-water: the water's looks, props and effects' anchors — the same chunk)
+export { startTileWater } from './tilewater-start.mjs';
+// tile-fx: the ambient tile effects (lava, mist, glints, foam, birds, smoke, lit path buildings), started by page-app.mjs
+export { installTileFx } from '../../../permutation-server/web/frontier/map/tilefx.mjs';

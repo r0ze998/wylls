@@ -272,8 +272,9 @@ payer **before** the payer pays for the ProgramData (agave v3.1.9 `cli/src/progr
 peak is ProgramData + Program + fees. Fees: about 1,660 Write transactions with two signatures each (fee payer and
 authority) at 5,000 lamports.
 
-A later **upgrade** holds a second sum for a while: a buffer funded with `rent(45 + so_len)`, 9.81 SOL at 6,960 (7.16
-at 5,080), returned when the upgrade lands.
+A later **upgrade** holds a second sum for a while: a buffer funded with `rent(45 + so_len)`, 9.84 SOL at 6,960 (7.18
+at 5,080) for §1's 1,413,240-B build (`plan.mjs` `upgradeFloat`; 9.81 / 7.16 were the 1,409,560-B build's), returned when
+the upgrade lands.
 
 `node scripts/devnet/dry-run.mjs [--rate N]` prints this for the `.so` on disk, and per-season costs too. The devnet
 faucet gives at most 5 SOL per request and is rate-limited (solana.com docs), so an S1 deploy alone takes 3 requests at
