@@ -114,7 +114,8 @@ function makeSprites() {
     const h = SPRITE_PX / 2, gr = g.createRadialGradient(h, h, 0, h, h, h);
     for (const [o, col] of stops) gr.addColorStop(o, col);
     g.fillStyle = gr; g.fillRect(0, 0, SPRITE_PX, SPRITE_PX);
-    return c;
+    // (perf-tiles: handed on as an ImageBitmap where the canvas can give one up — the same pixels, a cheaper source to stamp)
+    try { return typeof c.transferToImageBitmap === 'function' ? c.transferToImageBitmap() : c; } catch { return c; }
   };
   const s = {
     // (tiles-all, owner 22:11: lava 30 % less bright — the glow's alphas × 0.7, as the ground's baked lava: tilelook LAVA_DIM)

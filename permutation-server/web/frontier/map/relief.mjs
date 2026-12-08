@@ -372,7 +372,17 @@ export function paintWoodFloor(g, x, y, u, trees, { ring = false } = {}) {
 }
 
 // ------------------------------------------------------------------ the bitmaps
-const sprites = new Map();
+/**
+ * (perf-tiles 2026-12-09) A finished picture handed on as an ImageBitmap: the same pixels, but a source the canvas can
+ * draw from without asking a canvas for its picture on every draw — the spectator's near view draws some 5,000 of these
+ * pieces a frame. Where a canvas cannot give one up (a canvas of the page, a test's stand-in), the canvas itself.
+ */
+export function settled(cv) {
+  try { return typeof cv?.transferToImageBitmap === 'function' ? cv.transferToImageBitmap() : cv; } catch { return cv; }
+}
+// (perf-tiles: kept per kind and variant in an array by size step — no key string is built for each of a frame's
+//  thousands of trees; `null` = could not be made)
+const sprites = { mountain: [[], [], []], fir: [[], [], []], leaf: [[], [], []] };
 /** The steps of resolution a piece is kept at (device px per unit `u`). */
 const SIZES = Object.freeze([10, 14, 20, 28, 38, 52, 70, 94, 126, 168, 224]);
 const PAINT = { mountain: paintMountain, fir: (g, x, y, u, o) => paintTree(g, x, y, u, { ...o, kind: 'fir' }), leaf: (g, x, y, u, o) => paintTree(g, x, y, u, { ...o, kind: 'leaf' }) };
@@ -384,14 +394,17 @@ const PAINT = { mountain: paintMountain, fir: (g, x, y, u, o) => paintTree(g, x,
  * Never made smaller than it is shown.
  */
 export function reliefSprite(kind, px, variant = 0) {
-  const r = SIZES.find(s => s >= px * 0.97) ?? SIZES[SIZES.length - 1], v = ((variant % 3) + 3) % 3;
-  const key = `${kind}|${r}|${v}`;
-  if (sprites.has(key)) return sprites.get(key);
+  let i = 0;
+  while (i < SIZES.length - 1 && !(SIZES[i] >= px * 0.97)) i++;
+  const r = SIZES[i], v = ((variant % 3) + 3) % 3, row = sprites[kind]?.[v];
+  if (!row) return null;
+  const hit = row[i];
+  if (hit !== undefined) return hit;
   const B = RELIEF[kind === 'fir' || kind === 'leaf' ? 'tree' : kind], w = Math.ceil((B.left + B.right) * r), h = Math.ceil((B.top + B.bottom) * r);
   const cv = spare(w, h), g = cv?.getContext?.('2d');
-  if (!g) { sprites.set(key, null); return null; }
+  if (!g) { row[i] = null; return null; }
   PAINT[kind](g, B.left * r, B.top * r, r, { variant: v });
-  const out = { cv, ox: B.left, oy: B.top, w: B.left + B.right, h: B.top + B.bottom };
-  sprites.set(key, out);
+  const out = { cv: settled(cv), ox: B.left, oy: B.top, w: B.left + B.right, h: B.top + B.bottom };
+  row[i] = out;
   return out;
 }
