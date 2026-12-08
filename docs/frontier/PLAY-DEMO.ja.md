@@ -403,6 +403,13 @@ AI かは、地図を見てもわかりません。参加したあとは、地�
   システムの「視差効果を減らす」）は姿と言葉をすぐに出し、動き・粒・揺れはなし。**動きの演出：オフ**は言葉と見出しと動かない敷地の姿だけで、
   結果の画面も待ちません。
 - **この体験版では、大建造物は勝ちに数えるだけ**です。ほかには何も変えません。
+- **道の演出が見えないとき**（fix-lp74、オーナー r0ze 2026-12-07 道の演出の指示、Q-LP74-1〜6 ★。どの道も）：「+N%」「名声 ±N」の
+  文字は目標カードの上には出ません。画面の外（またはシートの下、近くに空きがない）敷地の文字は出しません（カードの行が伝えます）。
+  あなたの大建造物が次の段階に進んだとき敷地が見えていなければ、短い見出しで伝えます（「足場が組まれた・自国の大建造物 34%」）。
+  勝負を決める世界会議は、結果の画面の前に見出し（「世界会議　あなたの国が選ばれた（2/2）」）を出し、結果の画面はそれを待ちます
+  （最長 7.5 秒、読み込み直したあとは待ちません）。横向きの電話では道の見出しが画面の幅いっぱいに 1 行で出ます。電話では未踏の印への
+  進軍に封をすると目標カードがたたまれ、「未踏の印を立てた」のとき印が隠れていれば地図が印を見える所へ動かします。電話（縦・横）で
+  「その他」を開いている間は知らせが脇へよけ、「動きの演出」などの行を押せます。
 
 ## 2d. 未踏の印：65 ターン守る（探検、#386）
 
@@ -814,8 +821,8 @@ Q-LP42-1 a）。下の「地図の印」で 4 つの印の意味が読めます�
 `app.mjs:3885`（吹き出しの番号）、`app.mjs:5114`〜`5133`（Esc）、`app.mjs:3194`〜`3199`（スピーカーの名前）、
 `app.mjs:4333`（`giveBackDrawerFocus`）と `hud/kbfocus.mjs:228`〜`237`（`nameOpener`・`findOpener`）、`app.mjs:3557`
 （`sayFeed`）と `hud/feed.mjs:444`（`said`）、`app.mjs:816`（`syncMotionClass`）と `frontier.css:878`、
-`permutation-gateway/demo/src/goalhud.mjs:2453`〜`2528`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
-`goalhud.mjs:2573`（`revealInCard`）、`goalhud.mjs:2642`（`resultClosedFocus`）、`goalhud.mjs:2648`（`resultKeys`）、
+`permutation-gateway/demo/src/goalhud.mjs:2484`〜`2559`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
+`goalhud.mjs:2604`（`revealInCard`）、`goalhud.mjs:2673`（`resultClosedFocus`）、`goalhud.mjs:2679`（`resultKeys`）、
 `permutation-gateway/demo/src/skiplinks.mjs`、`permutation-gateway/demo/src/phonelayout.mjs:214`（`uprightFence`）、
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`〜`139`（`landFocus`・`nameRest`）、`app.mjs:944`〜`953`
 （それを呼ぶ引き出しの書き込み）。

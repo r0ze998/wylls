@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { NO_GO, noGoRects } from '../../permutation-server/web/frontier/hud/insets.mjs';
-import { EFFECTS, labelOff } from '../../permutation-server/web/frontier/fx/effects.mjs';
+import { EFFECTS, labelOff, labelBlocked } from '../../permutation-server/web/frontier/fx/effects.mjs';
 import { siteInSight, stageBanner, createEconomyFx, STAGE_SUB, STAGE_BANNER_SECS, WORDS } from '../demo/src/economyfx.mjs';
 import { councilHold, councilResult, COUNCIL_WAIT_MS, markerFold } from '../demo/src/goalhud.mjs';
 import { bringMarker, markerInSight, playPlan } from '../demo/src/pathexplore.mjs';
@@ -35,6 +35,11 @@ test('Q-LP74-1: a word whose tile is off the map on screen (or under a band) is 
   assert.equal(labelOff({ stage, free }, { x: -400, y: 300 }), true, 'off the screen to the left');
   assert.equal(labelOff({ stage, free }, { x: 200, y: 700 }), true, 'under the sheet');
   assert.equal(labelOff({ stage, free: { ...free, covered: true } }, { x: 200, y: 300 }), true, 'a sheet at full height');
+  // no free place near it (moved off the card it meets a kept place and comes back): not shown either
+  const card = rect(12, 112, 310, 286), tagR = rect(55, 64, 285, 34);
+  const stuck = { ...free, bounds: rect(0, 52, 1440, 700), boxes: [card], kept: [tagR], place: (x, y) => ({ x, y: 120 }) };
+  assert.equal(labelBlocked({ free: stuck }, { x: 132, y: 260 }, 0, { w: 60, h: 34 }), true);
+  assert.equal(labelBlocked({ free: { ...stuck, place: (x, y) => ({ x: 600, y }) } }, { x: 132, y: 260 }, 0, { w: 60, h: 34 }), false, 'moved to a free place');
   // the effect itself: hidden, opacity 0, and not placed at x 0
   const fx = EFFECTS.label({ x: 0, y: 0, text: '+9%' }, { mode: 'full' });
   const el = fx.dom.make(fakeDoc);

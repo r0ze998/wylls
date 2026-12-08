@@ -32,6 +32,7 @@ import { keyHex, hexKey, L3 } from '../../../permutation-server/web/frontier/map
 import { NATION_FILL, NATION_DARK } from '../../../permutation-server/web/frontier/palette.mjs';
 import { CIV_NAMES } from '../../../permutation-server/web/i18n.mjs';
 import { lang } from '../../../permutation-server/web/lang.mjs';
+import { topUnderCover } from './loadcover.mjs';
 
 const KEYS = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
 const isNation = n => Number.isInteger(n) && n >= 0 && n < 6;
@@ -297,7 +298,7 @@ export function markerInSight(doc) {
   const r = el?.getBoundingClientRect?.();
   if (!r || !(r.width > 0)) return false;
   // (the markers take no pointer: what the page shows there is the map itself, or a piece of the HUD over it)
-  const x = r.left + r.width / 2, y = r.top + r.height / 2, top = doc.elementFromPoint?.(x, y);
+  const x = r.left + r.width / 2, y = r.top + r.height / 2, top = doc.elementFromPoint ? topUnderCover(doc, x, y) : null;
   return !!top && (top.id === 'frontier-map' || !!top.closest?.('#demo-castles, #fx-hud, .fx-hud, .fx-top'));
 }
 

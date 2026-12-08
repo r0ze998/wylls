@@ -327,7 +327,9 @@ function label(a, env) {
       // (fix-lp74, Q-LP74-1 ★ — as a tag: a word whose tile is not on the map on screen, or lies under a sheet, a drawer or
       //  the strip, is not shown. loop-play74 BREAK-1: a rival's "+9%" of a site off screen was moved onto the screen's
       //  left edge, x 0–4, over no site at all)
-      if (labelOff(s, s.anchor(x, y))) { if (!el.hidden) el.hidden = true; setVars(el, { '--fx-o': '0.000' }); return; }
+      //  (and, the strict rule of #541 / #542, one that finds no free place — moved off the goal card it met the sample
+      //  world's tag above it and came back — is not shown either: never on a piece of the HUD)
+      if (labelOff(s, s.anchor(x, y)) || labelBlocked(s, s.anchor(x, y - lift), up, boxOf(el, text, sizePx), scale)) { if (!el.hidden) el.hidden = true; setVars(el, { '--fx-o': '0.000' }); return; }
       if (el.hidden) el.hidden = false;
       const p = s.anchor(x, y - lift), box = boxOf(el, text, sizePx);
       const at = s.free.place(p.x, p.y - up, box.w, box.h, 4);
@@ -346,6 +348,20 @@ export function labelOff(s, A, grace = 10) {
   if (s?.free?.covered) return true;
   if (fb && fb.width > 0 && (A.x < fb.left - grace || A.x > fb.right + grace || A.y < fb.top - grace || A.y > fb.bottom + grace)) return true;
   return !!st && st.width > 0 && (A.x < st.left - 24 || A.x > st.left + st.width + 24 || A.y < st.top - 24 || A.y > st.top + st.height + 24);
+}
+
+/**
+ * (fix-lp74, Q-LP74-1) Whether a word risen `up` px over `p` and moved by `s.free.place` still lies on a piece of the HUD or
+ * a kept place (there was no free place near it), at its drawn `scale`.
+ */
+export function labelBlocked(s, p, up, box, scale = 1) {
+  const fr = s?.free;
+  if (!fr?.place || !p) return false;
+  const at = fr.place(p.x, p.y - up, box.w, box.h, 4);
+  // (the word as it is drawn: its landing pop is up to 1.3 times its size)
+  const w = box.w * Math.max(1, scale), h = box.h * Math.max(1, scale);
+  const l = at.x - w / 2, r = at.x + w / 2, t = at.y - h / 2, b = at.y + h / 2;
+  return [...(fr.boxes ?? []), ...(fr.kept ?? [])].some(o => l < o.right - 1 && r > o.left + 1 && t < o.bottom - 1 && b > o.top + 1);
 }
 
 // ------------------------------------------------------------------ tag: a caption on a small bell-metal tag

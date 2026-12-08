@@ -2996,6 +2996,15 @@ body[data-nchat="open"] .panel[data-drawer="open"][data-doc=""] { visibility: hi
   body[data-pick-fold="build"] .tabs { display: none; }
 }
 
+/* (fix-lp74 — owner r0ze 2026-12-07 23:41 path-effects mandate, Q-LP74-6 ★) While the More sheet is open on a phone or a
+   phone held sideways, the notices step aside: loop-play74 BREAK-6 — at 667 x 375 a turn's notice lay over the sheet's
+   「動きの演出」 (Effects) row, so Effects: off could not be pressed. They are not removed (still read out, and back as
+   the sheet closes): see-through, and every tap passes them to the sheet under them. */
+@media (max-width: 759px), (max-height: 500px) {
+  body[data-drawer="open"][data-kind="more"] #feed > * { opacity: 0; pointer-events: none; }
+  body[data-drawer="open"][data-kind="more"] #feed > * * { pointer-events: none; }
+}
+
 /* ================================================================== the film's frame: a laptop's width (1280 × 720)
    The demo is filmed with the page laid out at 1280 × 720 CSS px (device scale 1.5: a 1920 × 1080 picture). What stood
    cut, covered or colliding at that size is set right here, under three conditions and no other: between 1100 and
@@ -3071,12 +3080,3 @@ body[data-nchat="open"] .panel[data-drawer="open"][data-doc=""] { visibility: hi
   .panel[data-doc="wide"] .report.doc .report-keep { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 0 var(--s1); }
 }
 
-
-/* (fix-lp74 — owner r0ze 2026-12-07 23:41 path-effects mandate, Q-LP74-6 ★) While the More sheet is open on a phone or a
-   phone held sideways, the notices step aside: loop-play74 BREAK-6 — at 667 x 375 a turn's notice lay over the sheet's
-   「動きの演出」 (Effects) row, so Effects: off could not be pressed. They are not removed (still read out, and back as
-   the sheet closes): see-through, and every tap passes them to the sheet under them. */
-@media (max-width: 759px), (max-height: 500px) {
-  body[data-drawer="open"][data-kind="more"] #feed > * { opacity: 0; pointer-events: none; }
-  body[data-drawer="open"][data-kind="more"] #feed > * * { pointer-events: none; }
-}
