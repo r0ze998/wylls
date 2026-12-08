@@ -95,3 +95,4 @@ impl fmt::Display for RulesError {
         }
     }
 }
+// ci-throughput scratch (proof that a Rust change in a shared crate runs every job; never merged)
