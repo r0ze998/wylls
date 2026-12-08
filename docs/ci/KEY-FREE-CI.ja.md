@@ -5,7 +5,8 @@
 ## 1. 現状（`.github/workflows/ci.yml`、main と全担当の branch で同じ内容）
 
 - **起動条件**（2026-11-18、利用者の決定 Q-D6 で変更）：`pull_request` と、`main` への `push` だけ。手動（`workflow_dispatch`）はそのまま。
-  - branch に push しただけでは動きません。pull request があれば、push ごとに 1 回だけ全 job が動きます（以前は push と pull_request で 2 回）。
+  - branch に push しただけでは動きません。pull request があれば、push ごとに 1 回だけ動きます（以前は push と pull_request で 2 回）。
+  - （2026-12-08 ci-throughput から）pull request では、変わったファイルに必要な job だけが動きます。最初の job `changes`（`scripts/ci/changed-paths.mjs`）が変更パスを分類します：コードがどこからも名前を出していない文書だけなら文書の検査（`browser-smoke`）だけ、`frontier-sim/` なら simulator、`permutation-gateway/`・`permutation-server/web/`・`demo/` ならウォレットなし体験版の job。`.github/`・`scripts/`・`permutation-rules/`・`frontier-abi/`・Cargo/package のファイル・分類にないパス・判断できないときは全 job。`main` への push と手動の実行は、いつも全 job です。simulator とウォレットなし体験版の job は、それぞれ 3 つの shard（matrix）に分けて並べて動かします（同じ検査を分けただけです）。
   - 同じ pull request に新しい push が来ると、古い実行は取り消されます（`concurrency`）。`main` への push と手動の実行は取り消されません。
   - それ以前は `on: push`（branch の指定なし）と `pull_request` で、**どの branch に push しても**全 job が動いていました。
   - `doctrine-balance.yml` は手動（`workflow_dispatch`）だけで、鍵も使いません。
