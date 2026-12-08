@@ -25,7 +25,8 @@ import { installEffects } from '../../permutation-server/web/frontier/fx/effects
 import { installPieces } from '../../permutation-server/web/frontier/fx/pieces.mjs';
 import { TOLL_CLEAR } from '../../permutation-server/web/frontier/fx/stage.mjs';
 import { createBus } from '../../permutation-server/web/frontier/fx/bus.mjs';
-import { PATH_ART, setPathLayer, pathTileState, pathTilesNow, pathTilesFromGoal, pathTileChanges, pathMemory, clearPathTiles, onPathTiles, workStage } from '../../permutation-server/web/frontier/map/pathtiles.mjs';
+import { PATH_ART, setPathLayer, pathTileState, pathTilesNow, clearPathTiles, onPathTiles, workStage } from '../../permutation-server/web/frontier/map/pathtiles.mjs';
+import { pathTilesFromGoal, pathTileChanges, pathMemory } from '../../permutation-server/web/frontier/map/pathtiles-goal.mjs';
 import { tileHex, hexDistance, locate, DIRECTIONS } from '../../permutation-server/web/frontier/fgeo.mjs';
 
 const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
