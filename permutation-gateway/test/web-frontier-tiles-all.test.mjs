@@ -30,13 +30,14 @@ test('every tile part reads its switch through the list (no second parser)', () 
   assert.match(src('../demo/src/tilelook-start.mjs'), /tileSwitchOff\('tileart', search\)/);
   assert.match(src('../demo/src/tileprops-hud.mjs'), /if \(tileSwitchOff\('tileprops'\)\) return \(\) => \{\};/);
   assert.match(src('../demo/src/page-app.mjs'), /^const tilePropsOff = tileSwitchOff\('tileprops'\);$/m);
+  assert.match(src('../demo/src/page-app.mjs'), /^const tileFxOff = tileSwitchOff\('tilefx'\);/m, 'tile-fx reads ?tilefx through the list');
   for (const f of ['../demo/src/tilelook-start.mjs', '../demo/src/tileprops-hud.mjs', '../demo/src/page-app.mjs'])
     assert.doesNotMatch(src(f), /get\('(?:tileart|tileprops|pathvariety|tilefx)'\)/, `${f}: no own reading of a tile switch`);
 });
 
 test('props on biome land: the biome is tile-art\'s, and a biome\'s grassland carries no prop over the baked pieces', () => {
   const s = src(SPRITES);
-  assert.match(s, /const lb = LOOK \? LOOK\.of\(t\.q, t\.r\)\.b : '';/);
+  assert.match(s, /const lb = LOOK \? LOOK\.of\(t\.q, t\.r, false, this\.homeProv === `\$\{t\.p\},\$\{t\.pq\}`\)\.b : '';/);
   assert.match(s, /if \(lb && !tpBiome && t\.name === 'grassland'\) \{ t\.tp = null; continue; \}/);
   assert.match(s, /tpBiome\?\.\(t\.q, t\.r\) \?\? \(lb \|\| 'temperate'\)\);/);
   // the look's own ground (with its low props painted in) still keeps the first art's tufts away, the flat props stay
@@ -53,7 +54,7 @@ test('tile-edges: the bleed lays tile-art\'s ground (piece-free on a biome), its
   assert.match(s, /^const EDGES_OFF = tileSwitchOff\('edges'\) \|\| !SHORES_DRAWN;/m);
   assert.match(s, /^import \{ tileSwitchOff \} from '\.\/tileswitch\.mjs';$/m);
   // the ground bitmap's key: edges (+e) and the props' version both make a province's bitmap again
-  assert.match(s, /\$\{EDGES \? '\+e' : ''\}\|[^\n]*\|\$\{tpNow\.version\}`;/);
+  assert.match(s, /\$\{EDGES \? '\+e' : ''\}\|[^\n]*\|\$\{tpNow\.version\}\|\$\{this\.homeProv === `\$\{e\.p\},\$\{e\.q\}` \? 'h' : ''\}`;/);
 });
 
 test('tile-edges on biome land: the fringe and the reeds wear the colour map inkAt gives (verify-pr607 (c)), none of the fixed greens', async () => {
@@ -100,7 +101,7 @@ test('verify-pr609 / verify-pr608 must-fix items applied in the integration', ()
   assert.match(src('../demo/src/tileprops-hud.mjs'), /selected: \(\) => \(Number\.isInteger\(FS\?\.selected\?\.idx\) && FS\.selected\.kind !== 'province' \? FS\.selected : null\)/);
   // verify-pr608: a tree's / mountain's recolour is kept at half size a side (spectator draw time), drawn into the same box
   const look = src('../../permutation-server/web/frontier/map/tilelook.mjs');
-  assert.match(look, /const half = kind !== 'ground' && w >= 16 && h >= 16;/);
+  assert.match(look, /const half = kind !== 'ground' && !grading && w >= 16 && h >= 16;/);
   assert.match(s, /const draw = \(img, t\) => g\.drawImage\(img, t\.x - s\.ax \* k, t\.y - s\.ay \* k \+ TOP_LIFT, s\.w \* k, s\.h \* k\);/, 'a sprite is drawn into its box, whatever its own size');
 });
 
@@ -154,3 +155,68 @@ test('tile-props has a set for every tile-art biome (swamp included: D-verify-pr
   }
   assert.ok(seen > 0, 'some swamp props stand on swamp land');
 });
+
+
+// ------------------------------------------------------------------ round 2 (owner 2026-12-08 22:11, tile-fx, tile-art-3)
+test('Q-VPR608-2 (b): the mist ground is grey-teal and keeps dE76 >= 15 from every nation colour (normal, protanopia, deuteranopia)', async () => {
+  const { PALETTE, gradePixel } = await import('../../permutation-server/web/frontier/map/tilelook.mjs');
+  // (the same Machado 2009 matrices and CIELAB dE76 as tile-art-3's cbcheck.py; nation colours: palette.mjs FILL / DARK / LAND)
+  const SIM = { normal: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], protanopia: [[0.152286, 1.052583, -0.204868], [0.114503, 0.786281, 0.099216], [-0.003882, -0.048116, 1.051998]], deuteranopia: [[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413], [-0.011820, 0.042940, 0.968881]] };
+  const lin = c => c.map(v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+  const mul = (M, v) => M.map(r => Math.min(1, Math.max(0, r[0] * v[0] + r[1] * v[1] + r[2] * v[2])));
+  const lab = v => { const X = [0.4124564, 0.3575761, 0.1804375], Y = [0.2126729, 0.7151522, 0.0721750], Z = [0.0193339, 0.1191920, 0.9503041]; const d = (A, w) => (A[0] * v[0] + A[1] * v[1] + A[2] * v[2]) / w; const f = t => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116); const fx = f(d(X, 0.95047)), fy = f(d(Y, 1)), fz = f(d(Z, 1.08883)); return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)]; };
+  const hx = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const de = (a, b, sim) => { const A = lab(mul(SIM[sim], lin(a))), B = lab(mul(SIM[sim], lin(b))); return Math.hypot(A[0] - B[0], A[1] - B[1], A[2] - B[2]); };
+  const NATIONS = ['#cc303b', '#31bedb', '#eac21b', '#a34cd8', '#edeee7', '#f19232', '#81242c', '#237489', '#8c721c', '#69338c', '#5f6a68', '#9c581f', '#58727e'];
+  let worst = Infinity;
+  // the palette's ground ramp (the first art recoloured), and the own sprites' purples as gradePixel regrades them (dark to light)
+  const graded = ['#1e1a38', '#2e254e', '#3a3d70', '#40306a', '#565a98', '#5a4a8a', '#665aa2', '#7c7ec0', '#9080c8'].map(h => gradePixel(...hx(h), 'mist', 'mistgrade').map(Math.round));
+  for (const g of [...PALETTE.mist.ground, ...graded]) for (const n of NATIONS) for (const sim of Object.keys(SIM)) worst = Math.min(worst, de(g, hx(n), sim));
+  assert.ok(worst >= 15, `worst dE ${worst.toFixed(1)}`);
+  // grey-teal: hue between green-cyan and cyan, low saturation (not purple, not jade)
+  for (const [r, g, b] of PALETTE.mist.ground) { const mx = Math.max(r, g, b), mn = Math.min(r, g, b); assert.ok(g >= r && Math.abs(g - b) < 12 && (mx - mn) / mx < 0.3, `grey-teal ${[r, g, b]}`); }
+});
+
+test('the own sprites are regraded once: mist purple → grey-teal, lava −30 % brightness, nothing else touched', async () => {
+  const { gradePixel, LAVA_DIM } = await import('../../permutation-server/web/frontier/map/tilelook.mjs');
+  const purple = gradePixel(0x56, 0x5a, 0x98, 'mist', 'mistgrade');
+  assert.ok(purple[1] > purple[0] && Math.abs(purple[1] - purple[2]) < 14, `purple → teal (${purple.map(Math.round)})`);
+  assert.deepEqual(gradePixel(110, 150, 70, 'mist', 'mistgrade'), [110, 150, 70], 'a green leaf on mist land stays');
+  assert.equal(LAVA_DIM, 0.7);
+  assert.deepEqual(gradePixel(250, 120, 30, 'ash', 'lavagrade').map(Math.round), [175, 84, 21], 'bright lava × 0.7');
+  assert.deepEqual(gradePixel(74, 69, 65, 'ash', 'lavagrade'), [74, 69, 65], 'the ash ground stays');
+  const look = src('../../permutation-server/web/frontier/map/tilelook.mjs');
+  assert.match(look, /if \(own\) return lk\.b === 'mist' \? tint\(own, 'mist', 'mistgrade'\) : lk\.b === 'ash' \? tint\(own, 'ash', 'lavagrade'\) : own;/);
+  // tile-fx's lava glow is dimmed the same, its mist banks are grey-teal
+  const fx = src('../../permutation-server/web/frontier/map/tilefx.mjs');
+  assert.match(fx, /lava: radial\(\[\[0, 'rgba\(255,170,60,0\.665\)'\], \[0\.35, 'rgba\(255,96,24,0\.385\)'\]/);
+  assert.match(fx, /mist: radial\(\[\[0, 'rgba\(226,240,236,0\.85\)'\]/);
+});
+
+test('Q-VPR608-1 (b): the viewer\'s home province always wears the temperate look (ground, props\' biome, bitmap key)', async () => {
+  const { createTileLook, biomeAt } = await import('../../permutation-server/web/frontier/map/tilelook.mjs');
+  const look = createTileLook();
+  let n = 0;
+  for (let q = -40; q <= 40; q++) for (let r = -40; r <= 40; r++) if (biomeAt(q, r) !== 'temperate') { n++; assert.equal(look.of(q, r, false, true).b, ''); assert.notEqual(look.of(q, r).b, ''); }
+  assert.ok(n > 1000);
+  const s = src(SPRITES);
+  assert.match(s, /this\.homeProv = survey && !survey\.showAll && Number\.isInteger\(survey\.home\?\.p\) && Number\.isInteger\(survey\.home\?\.q\) \? `\$\{survey\.home\.p\},\$\{survey\.home\.q\}` : null;/);
+  assert.match(s, /t\.lk \?\?= LOOK\.of\(t\.q, t\.r, coastOf\(t\), this\.homeProv === `\$\{t\.p\},\$\{t\.pq\}`\)/);
+});
+
+test('tile-art-3 #621: coast grounds for every coast kind on disk, and its 17 props in the roster and the sets (fields and jade mist NOT taken)', async () => {
+  const { readdirSync } = await import('node:fs');
+  const { PICTURES } = await import('../../permutation-server/web/frontier/map/tilelook.mjs');
+  const { TILE_PROPS, TILE_PROP_MIX, TILE_PROP_BIOME, TILE_PROP_COAST } = await import('../../permutation-server/web/frontier/map/tileprops-scatter.mjs');
+  const looks = new Set(readdirSync(new URL('../../permutation-server/web/frontier/art/looks/@1x/', import.meta.url)));
+  for (const [k, n] of Object.entries(PICTURES.coast)) for (let v = 1; v <= n; v++) assert.ok(looks.has(`coast_${k}_${v}.webp`), `coast_${k}_${v}`);
+  const props = new Set(readdirSync(new URL('../../permutation-server/web/frontier/art/tileprops/@1x/', import.meta.url)));
+  const NEW = ['lighthouse_ruin', 'tidepools', 'seaarch', 'mammoth', 'icecave', 'basalt', 'embertree', 'giantlily', 'sunkenshrine', 'mangrove', 'millruin', 'greatoak', 'henge', 'dolmen', 'mesa', 'crystal_silver', 'moonpool'];
+  const used = new Set([...Object.values(TILE_PROP_MIX), ...Object.values(TILE_PROP_BIOME), ...Object.values(TILE_PROP_COAST).map(c => ({ landmarks: c }))].flatMap(m => [...Object.keys(m.landmarks ?? {}), ...Object.keys(m.trees ?? {})]));
+  for (const id of NEW) { assert.ok(TILE_PROPS[id] && props.has(`${id}.webp`), id); assert.ok(used.has(id) || id === 'giantlily', `${id} is placed somewhere`); }
+  assert.ok(!existsSyncAny('../../permutation-server/web/frontier/art/fields'), 'the biome field sets stay out (Q-VPR608-3 (a))');
+  assert.ok(!existsSyncAny('../../permutation-server/web/frontier/art/looks3-mist'), 'the jade mist stays out (owner chose grey-teal)');
+  const scatter = src('../../permutation-server/web/frontier/map/tileprops-scatter.mjs');
+  assert.match(scatter, /id = land >= 3 \? \(biome === 'swamp' \? 'giantlily' : 'lilies'\)/, 'giant lilies on swamp water');
+});
+function existsSyncAny(rel) { try { readFileSync(new URL(rel, import.meta.url)); return true; } catch (e) { return e.code === 'EISDIR'; } }

@@ -43,12 +43,17 @@ export const VARIANTS = 6, BIOME_VARIANTS = 3;
 export const PICTURES = Object.freeze({
   temperate: Object.freeze({ grassland: 5, plains: 5, hills: 5, water: 3 }),
   biome: Object.freeze({ grassland: 5, plains: 5, hills: 3, water: 3 }),
-  coast: Object.freeze({ grassland: 3, plains: 3 }),
+  coast: Object.freeze({ grassland: 3, plains: 3, hills: 3, water: 3, forest: 2, mountain: 2 }),
+  // (tiles-all: tile-art-3 #621's coast grounds — `<biome>_coast_<grassland|plains>_1`; the mist's were made jade, so the
+  //  grey-teal mist (owner 22:11) keeps its own pictures on the shore)
+  biomeCoast: Object.freeze({ grassland: 1, plains: 1 }),
 });
 /** The name of a tile's own sprite in art/looks for its look `lk` (createTileLook().of) and its kind of ground, or null. */
-export function spriteOf(lk, name) {
+export function spriteOf(lk, name, kind = name) {
   if (!lk?.own || !LOOK_GROUNDS.includes(name)) return null;
-  if (lk.b) return `${lk.b}_${name}_${1 + lk.n % PICTURES.biome[name]}`;
+  if (lk.b) return lk.coast && lk.b !== 'mist' && PICTURES.biomeCoast[name] ? `${lk.b}_coast_${name}_${1 + lk.n % PICTURES.biomeCoast[name]}` : `${lk.b}_${name}_${1 + lk.n % PICTURES.biome[name]}`;
+  // (a coast under a wood or a mountain: its own ground picture — `kind` is the tile's land, `name` the ground under it)
+  if (lk.coast && (kind === 'forest' || kind === 'mountain') && PICTURES.coast[kind]) return `coast_${kind}_${1 + lk.n % PICTURES.coast[kind]}`;
   if (lk.coast && PICTURES.coast[name]) return `coast_${name}_${1 + lk.n % PICTURES.coast[name]}`;
   return `${name}_${4 + lk.n % PICTURES.temperate[name]}`;
 }
@@ -104,7 +109,10 @@ export const PALETTE = Object.freeze({
   sand: { ground: ramp3('#b8935a', '#dcc088', '#eed9a6'), leaf: ramp3('#56682e', '#879247', '#bdb468'), rock: ramp3('#7a4a30', '#b9794e', '#e0a878'), cap: hex('#f0dcae'), water: ramp3('#1f7f88', '#2aa3a6', '#7fdcd0') },
   snow: { ground: ramp3('#b9c8d6', '#e2eaf0', '#f8fbfc'), leaf: ramp3('#2c4a44', '#7c9a90', '#eef4f4'), rock: ramp3('#5e6570', '#8f98a4', '#dfe6ec'), cap: hex('#ffffff'), water: ramp3('#4a8fb8', '#72b3d2', '#c0e4f0') },
   ash: { ground: ramp3('#2e2b2a', '#4a4541', '#6a625a'), leaf: ramp3('#3a1f18', '#8e3c22', '#e2762e'), rock: ramp3('#1c1918', '#3f3835', '#6e625a'), cap: hex('#ff8a2a'), water: ramp3('#16303a', '#24485a', '#4f8a94') },
-  mist: { ground: ramp3('#3a3d70', '#565a98', '#7c7ec0'), leaf: ramp3('#254a74', '#3f9aa0', '#8ff0dc'), rock: ramp3('#2e254e', '#5a4a8a', '#9080c8'), cap: hex('#8ff4ee'), water: ramp3('#22245a', '#343a84', '#6a8ad0') },
+  // (tiles-all, owner 2026-12-08 22:11 Q-VPR608-2 (b): GREY-TEAL, not purple. The ground ramp keeps dE76 >= 19 from every
+  //  nation colour (palette.mjs FILL / DARK / LAND) under normal vision, protanopia and deuteranopia — nearest Ember's land
+  //  #58727e; evidence/tile-integrate/mist/ and scripts/mistgrey.py)
+  mist: { ground: ramp3('#7ba39e', '#8db0ab', '#9fbcb8'), leaf: ramp3('#3a6862', '#5f948c', '#a6d4cc'), rock: ramp3('#56686a', '#8a9c9e', '#c8d4d4'), cap: hex('#eef8f6'), water: ramp3('#2c5c62', '#43868c', '#8ac4c4') },
   swamp: { ground: ramp3('#3f5028', '#60703a', '#8a964e'), leaf: ramp3('#263f24', '#4a6e34', '#93a64a'), rock: ramp3('#3c4434', '#5e6850', '#8a9478'), cap: hex('#dfe6d0'), water: ramp3('#27402c', '#33503a', '#6c8c5c') },
 });
 const clamp01 = t => (t < 0 ? 0 : t > 1 ? 1 : t);
@@ -139,6 +147,33 @@ export function tintPixel(r, g, b, biome, kind, out = [0, 0, 0]) {
   return out;
 }
 
+/**
+ * (tiles-all, owner 2026-12-08 22:11) A look's OWN sprite regraded once, as tint does the first art: `kind` 'mistgrade'
+ * turns the mist land's baked purple (ground, stones, crystals) grey-teal (Q-VPR608-2 (b)); 'lavagrade' takes 30 % of
+ * the brightness off the ash land's baked lava (bright orange / red pixels). Pure; exported for tests.
+ */
+export const LAVA_DIM = 0.7;
+export function gradePixel(r, g, b, biome, kind, out = [0, 0, 0]) {
+  out[0] = r; out[1] = g; out[2] = b;
+  const mx = Math.max(r, g, b) / 255, mn = Math.min(r, g, b) / 255, l = (mx + mn) / 2, d = mx - mn;
+  if (d < 0.02) return out;
+  const s = d / (1 - Math.abs(2 * l - 1));
+  let h = mx === r / 255 ? ((g - b) / 255 / d) % 6 : mx === g / 255 ? (b - r) / 255 / d + 2 : (r - g) / 255 / d + 4;
+  h = (h * 60 + 360) % 360;
+  if (kind === 'lavagrade') {
+    if ((h <= 48 || h >= 350) && s > 0.55 && l > 0.4) { out[0] = r * LAVA_DIM; out[1] = g * LAVA_DIM; out[2] = b * LAVA_DIM; }
+    return out;
+  }
+  if (kind !== 'mistgrade' || h < 215 || h > 335 || s < 0.08) return out;
+  // purple → grey-teal: hue 172°, the saturation cut, the ground's lightness lifted into the palette's ramp (highlights
+  // kept); never darker than 0.56: a darker grey-teal comes within dE 15 of Ember's land colour for colour-blind eyes
+  const S = Math.min(s * 0.45, 0.22), L = l < 0.7 ? Math.max(0.56, 0.54 + (l - 0.3) * 0.35) : l, H = 172 / 360;
+  const q2 = L < 0.5 ? L * (1 + S) : L + S - L * S, p2 = 2 * L - q2;
+  const f = (t) => { t = (t + 1) % 1; return t < 1 / 6 ? p2 + (q2 - p2) * 6 * t : t < 0.5 ? q2 : t < 2 / 3 ? p2 + (q2 - p2) * (2 / 3 - t) * 6 : p2; };
+  out[0] = f(H + 1 / 3) * 255; out[1] = f(H) * 255; out[2] = f(H - 1 / 3) * 255;
+  return out;
+}
+
 const tinted = new WeakMap();
 /**
  * A sprite (an image or a canvas) recoloured into a biome's palette: a canvas of the same pixels, made once per
@@ -160,10 +195,10 @@ export function tint(img, biome, kind = 'ground') {
     const c = canvas()?.getContext?.('2d', { willReadFrequently: true });
     if (c) {
       c.drawImage(img, 0, 0, w, h);
-      const im = c.getImageData(0, 0, w, h), d = im.data, px = [0, 0, 0];
+      const im = c.getImageData(0, 0, w, h), d = im.data, px = [0, 0, 0], grading = kind === 'mistgrade' || kind === 'lavagrade';
       for (let i = 0; i < d.length; i += 4) {
         if (!d[i + 3]) continue;
-        tintPixel(d[i], d[i + 1], d[i + 2], biome, kind, px);
+        (grading ? gradePixel : tintPixel)(d[i], d[i + 1], d[i + 2], biome, kind, px);
         d[i] = px[0]; d[i + 1] = px[1]; d[i + 2] = px[2];
       }
       // (the pixels go back onto the canvas they were read from, and that canvas is drawn onto a fresh one, never read.
@@ -173,7 +208,7 @@ export function tint(img, biome, kind = 'ground') {
       // (tiles-all, verify-pr608: a tree's or a mountain's recolour is kept at half its size a side — drawn scaled into
       //  the same box — so the distinct pictures a frame draws from hold a quarter of the pixels)
       c.putImageData(im, 0, 0);
-      const half = kind !== 'ground' && w >= 16 && h >= 16;
+      const half = kind !== 'ground' && !grading && w >= 16 && h >= 16;
       const W = half ? Math.ceil(w / 2) : w, H = half ? Math.ceil(h / 2) : h;
       const cv = !half ? canvas() : typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(W, H) : typeof document !== 'undefined' ? Object.assign(document.createElement('canvas'), { width: W, height: H }) : null;
       const g = cv?.getContext?.('2d');
@@ -201,18 +236,20 @@ export function createTileLook() {
   const NONE = Object.freeze({ b: '', v: 0, n: 0, own: false, coast: false });
   return {
     /** `coast`: the tile is land that touches water (the painter knows its neighbours; this module only coordinates). */
-    of(q, r, coast = false) {
-      const biome = biomeAt(q, r), h = tileHash(q, r, SALT.variant), n = h >>> 8;
-      if (biome !== 'temperate') return { b: biome, v: 1 + (n % BIOME_VARIANTS), n, own: true, coast: false };
+    // `home` (tiles-all, owner 22:11 Q-VPR608-1 (b)): the tile is in the viewer's home province — its look is temperate
+    of(q, r, coast = false, home = false) {
+      const biome = home ? 'temperate' : biomeAt(q, r), h = tileHash(q, r, SALT.variant), n = h >>> 8;
+      if (biome !== 'temperate') return { b: biome, v: 1 + (n % BIOME_VARIANTS), n, own: true, coast };
       if (coast) return { b: '', v: 0, n, own: true, coast: true };
       return h & 1 ? { b: '', v: 4 + (n % 3), n, own: true, coast: false } : NONE;
     },
-    ground(art, size, lk, name, img) {
+    ground(art, size, lk, name, img, kind = name) {
       if (!lk.own) return img;
-      const sprite = name ? spriteOf(lk, name) : null;
+      const sprite = name ? spriteOf(lk, name, kind) : null;
       if (sprite) {
         const own = art.image('looks', size, sprite);
-        if (own) return own;
+        // (tiles-all, owner 22:11: the mist's baked purple turns grey-teal, the ash's baked lava loses 30 % of its brightness)
+        if (own) return lk.b === 'mist' ? tint(own, 'mist', 'mistgrade') : lk.b === 'ash' ? tint(own, 'ash', 'lavagrade') : own;
       }
       // (a river tile, a site's clearing, or the look's own sprite still on its way: the first art in the biome's colours)
       return lk.b && img ? tint(img, lk.b, 'ground') : img;
