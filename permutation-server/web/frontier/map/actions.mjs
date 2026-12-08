@@ -574,13 +574,19 @@ export function paintSelectionGround(g, hex, { zoom = 1, own = false, now = fxNo
   g.globalAlpha = 1; g.strokeStyle = col; g.lineWidth = 3.4 * k; g.stroke();
   g.restore();
 }
+/** The ring's line over the props, and the dark casing it lies on (screen px at zoom 1; the casing shows on both sides). */
+export const SELECT_TOP_LINE = 1.8;
+export const SELECT_TOP_CASING = Object.freeze({ colour: 'rgb(14,22,20)', alpha: 0.8, width: 4.6 });
 export function paintSelectionTop(g, hex, { zoom = 1, own = false } = {}) {
   if (!hex || !g?.save) return;
   const k = lineScale(zoom), c = project(hex.q, hex.r);
   g.save();
   g.lineJoin = 'round';
   g.beginPath(); hexPoints(c.x, c.y, 0.5).forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath();
-  g.globalAlpha = 0.9; g.strokeStyle = own ? SELECT_COLOUR.own : SELECT_COLOUR.other; g.lineWidth = 1.5 * k; g.stroke();
+  // (LPT-4: over what stands on the tile this thin line is all that is left of the ring — on snow, sand or mist a bright
+  //  line alone cannot be found, so it lies on a dark casing like the ground ring's)
+  g.globalAlpha = SELECT_TOP_CASING.alpha; g.strokeStyle = SELECT_TOP_CASING.colour; g.lineWidth = SELECT_TOP_CASING.width * k; g.stroke();
+  g.globalAlpha = 0.95; g.strokeStyle = own ? SELECT_COLOUR.own : SELECT_COLOUR.other; g.lineWidth = SELECT_TOP_LINE * k; g.stroke();
   g.restore();
 }
 
