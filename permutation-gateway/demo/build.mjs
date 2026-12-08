@@ -143,6 +143,21 @@ const pageRes = await build({
   outdir: join(OUT, 'frontier'), entryNames: '[name]', chunkNames: 'chunk-[hash]', outExtension: { '.js': '.mjs' },
   plugins: [rebase], metafile: true, logLevel: 'error', tsconfigRaw: {},
 });
+// (fix-lp76, Q-LP76-2 (a): the path effects' chunk is asked for once more after a failed fetch, under a URL of its own —
+//  src/pathfx-load.mjs; esbuild named the chunk, so its file name is written into the loader's slot here)
+{
+  const PATHFX_SLOT = 'pathfx-chunk-file-to-be-filled';
+  const outs = Object.entries(pageRes.metafile.outputs);
+  const lazy = outs.filter(([, o]) => o.entryPoint && /(?:^|\/)src\/pathfx-lazy\.mjs$/.test(o.entryPoint.split('\\').join('/'))).map(([f]) => f.split(/[\\/]/).pop());
+  if (lazy.length !== 1 || !/^chunk-[A-Z0-9]+\.mjs$/.test(lazy[0])) throw new Error(`walletless demo: the path effects' chunk is not one chunk-….mjs file (${lazy.join(' ') || 'none'})`);
+  let filled = 0;
+  for (const f of await readdir(join(OUT, 'frontier'))) {
+    if (!/^(?:chunk-[A-Z0-9]+|app\.bundle)\.mjs$/.test(f)) continue;
+    const p = join(OUT, 'frontier', f), src = await readFile(p, 'utf8'), n = src.split(PATHFX_SLOT).length - 1;
+    if (n) { await writeFile(p, src.replaceAll(PATHFX_SLOT, lazy[0])); filled += n; }
+  }
+  if (filled !== 1) throw new Error(`walletless demo: the path effects' retry slot is in the page bundle ${filled} times (want once, src/pathfx-load.mjs)`);
+}
 if (configPatched !== 1) throw new Error(`walletless demo: frontier/config.mjs was bundled ${configPatched} times with the demo's Dev Wallet line (want once)`);
 // the page's style sheets, minified in place (their url(…) stay relative to the sheet)
 let cssIn = 0, cssOut = 0;

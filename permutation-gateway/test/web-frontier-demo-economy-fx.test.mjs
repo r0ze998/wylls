@@ -174,7 +174,9 @@ test('wiring: the card\'s markers and poll call the economy presentation; the ol
   const s = src('../demo/src/goalhud.mjs');
   // (lazy-pathfx: economyfx.mjs comes in the path effects' chunk, pathfx-lazy.mjs; the card makes it at its first poll)
   assert.match(src('../demo/src/pathfx-lazy.mjs'), /export \{ createEconomyFx \} from '\.\/economyfx\.mjs';/);
-  assert.match(s, /import\('\.\/pathfx-lazy\.mjs'\)/);
+  // (fix-lp76: through the shared loader, pathfx-load.mjs — its one import('./pathfx-lazy.mjs') and one retry)
+  assert.match(s, /^import \{ pathFxChunk, pathFxFirst \} from '\.\/pathfx-load\.mjs';$/m);
+  assert.match(src('../demo/src/pathfx-load.mjs'), /import\('\.\/pathfx-lazy\.mjs'\)/);
   assert.match(s, /eco = pathMods\.createEconomyFx\(\{ doc, wake: ms => loop\.wakeIn\(ms\) \}\);/);
   assert.match(s, /try \{ eco\.step\(last\); \} catch/);
   assert.match(s, /!doc\.getElementById\('demo-result'\) && !eco\.holding\(\)\) \{/);

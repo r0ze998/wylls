@@ -24,6 +24,7 @@ import { redrawLoop } from './redraw.mjs';
 import { loadOf, lootOf } from '../../screens/demoeconomy.mjs';
 // (path-economy: the great work's tile states, carts, roads and moments — visual only, economyfx.mjs; lazy-pathfx,
 //  Q-MQ66-6 (b): it and pathexplore.mjs come in the path effects' chunk, pathfx-lazy.mjs, loaded when the card starts — see pathFxReady)
+import { pathFxChunk, pathFxFirst } from './pathfx-load.mjs';
 import { troopsOf } from '../../../permutation-server/web/frontier/fmarch.mjs';
 import { progressOf, leaderOf } from '../../screens/demogoal.mjs';
 import { BASE_PROD, TIER_BONUS_PCT, BUILDINGS, RES } from '../../screens/rules.mjs';
@@ -2157,10 +2158,17 @@ function markerSvg(n, held = 0, hold = 0) { return pathMods?.markerStandardSvg?.
  *  poll waits for them before it takes its first record, so every marker and cart is drawn with them as before. */
 let pathMods = null;
 let pathModsP = null;
-/** Load them (once); a failed load leaves plain markers (the card itself never waits on it again). */
+/** Load them (once); a failed load leaves plain markers (the card itself never waits on it again).
+ *  (fix-lp76, Q-LP76-2 (a): the chunk is asked for once more after a failed fetch — pathfx-load.mjs, on `online` or ~15 s
+ *   later; the card does not wait for that: when it arrives the next poll makes the economy presentation and the next
+ *   render draws the marker standard) */
+const pathModsOf = x => ({ createEconomyFx: x.createEconomyFx, markerStandardSvg: x.markerStandardSvg, pathEvents: x.pathEvents });
 function pathFxReady() {
-  pathModsP ??= import('./pathfx-lazy.mjs')
-    .then(x => (pathMods = { createEconomyFx: x.createEconomyFx, markerStandardSvg: x.markerStandardSvg, pathEvents: x.pathEvents }), () => (pathMods = {}));
+  pathModsP ??= pathFxFirst().then(x => {
+    pathMods = x ? pathModsOf(x) : {};
+    if (!x) pathFxChunk().then(y => { pathMods = pathModsOf(y); }, () => { /* both failed: plain markers until a reload */ });
+    return pathMods;
+  });
   return pathModsP;
 }
 /** What the card calls while the economy presentation is not made (or its chunk did not load): nothing drawn or held. */

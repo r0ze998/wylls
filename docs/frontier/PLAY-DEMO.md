@@ -1033,8 +1033,8 @@ Code: `permutation-server/web/frontier/app.mjs:5283`–`5287` (the keys), `hud/m
 `app.mjs:3970` (the number in the tooltip), `app.mjs:5263`–`5282` (Escape), `app.mjs:3260`–`3265` (the speaker's name),
 `app.mjs:4478` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3630`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:842` (`syncMotionClass`) and `frontier.css:886`,
-`permutation-gateway/demo/src/goalhud.mjs:2534`–`2609` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2654` (`revealInCard`), `goalhud.mjs:2723` (`resultClosedFocus`), `goalhud.mjs:2744` (`resultKeys`),
+`permutation-gateway/demo/src/goalhud.mjs:2542`–`2617` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2662` (`revealInCard`), `goalhud.mjs:2731` (`resultClosedFocus`), `goalhud.mjs:2752` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:214` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:969`–`978` (the drawer
 write that calls them).
