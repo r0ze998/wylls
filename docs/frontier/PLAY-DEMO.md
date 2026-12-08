@@ -188,7 +188,7 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
 - **After the result** (#373, #388; owner r0ze 2026-11-30 Q-LP38-1 (a), Q-V373-1 (a)):
   - "Play again" starts a new world at once. "Keep looking" closes the screen and leaves the finished world on the map.
     A reload shows the result screen again. With a keyboard, the screen opens with the focus on "Keep looking"; Tab
-    goes between its two buttons only, and Escape is "Keep looking" (a11y-audit). After a reload the focus comes there
+    goes between its two buttons only (and "Join the real world" when it stands, §11), and Escape is "Keep looking" (a11y-audit). After a reload the focus comes there
     once the loading cover has gone — on a phone held sideways, once the turn-your-phone notice has gone too (fix-458).
   - The card keeps the result: its folded line is a "You lost — Play again" (or "You won — Play again") button, and
     under the rule it says "The game is over: Cinder won. The rival nations have stopped, and every count stands as it
@@ -336,7 +336,7 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   work." A science player's piled-up food (recs-lp45-46, owner Q-LP45-2 (a)): "Idle in your village: Food 816. It can
   pay for: Mine, Library, 200 Spearmen as a guard against a rival's castle win."
 - **The lines act** (recs-lp45-46, owner Q-LP45-1 (a)): "Another Farm …" has a **Build: Farm** button; the idle line has
-  one button per use (**Build: Mine**, **Build: Library**, **Train 200 Spearmen**, **Send a caravan**); the science line
+  one button per use (**Build: Mine**, **Build: Library**, **Train 200 Spearmen**, **Send a caravan**; in this demo the Build buttons add "(best tile)", §5a); the science line
   has **Contribute N** while the next tech is within reach now. They send the same orders as the village's own cards and
   the goal card. On a phone, while the guide row only says "Open the build list", it carries the first line with a
   Build or Train button instead ("Guide 5/6 · Build: Mine"). The line of your own path comes first: your next host when you have hosts, the science when you have none
@@ -428,8 +428,8 @@ that favour science. The header shows "Techs k/3".
   press gives N science (what your village holds, up to what is left to pay). Contributed science does not come back.
   The card says what happened ("You contributed 7 science to Masonry. Your nation learned Masonry.").
 - **How to start** (recs-lp41-43, owner Q-LP41-2 b). Until you contribute anything, the part says "How to start: build a
-  Library (+3 science an hour), then contribute your village's science here." with a **"Build a Library"** button that
-  builds one on the best tile at once (§5a).
+  Library (+3 science an hour), then contribute your village's science here." with a **"Build a Library (best tile)"**
+  button that builds one on the best tile at once (§5a; owner Q-BI3-1 (a)).
 - **Waiting loses nothing** (owner Q-LP44-2 c). Science grows on its own, and one press gives all your village holds, so
   pressing every turn gains nothing; each other nation that learns a tech first makes it 20 % cheaper. From your first
   village until the game has a result, the card says so ("Your
@@ -460,14 +460,14 @@ that favour science. The header shows "Techs k/3".
 The card's part "Great work: be the first to complete it" shows your work's materials, your village's stock, your
 caravans and the rivals' works. The header shows "Work N%".
 
-- **Rule.** Every nation has one great-work site, a stepped monument on the map in its nation's colour with its share
-  built ("42%"), in the province of its own flag castle. The work needs **700 wood, 525 stone and 175 gold** (design
+- **Rule.** Every nation has one great-work site on the map in its nation's colour — foundations that rise to a stepped monument as it is
+  built ("What you see" below) — with its share built ("42%"), in the province of its own flag castle. The work needs **700 wood, 525 stone and 175 gold** (design
   01 §4.3's 20,000 : 15,000 : 5,000, compressed; provisional). Materials reach the site **only by caravan**. The first
   nation whose site holds all of it wins. It starts when you place your first village.
 - **How.** The card's **"Send caravan: … (N turns)"** loads up to 240 units from your village — the material the work
   lacks most (as a share of its cost) first, never more than the work still lacks after the caravans already on the
-  road — and the caravan walks the shortest road to the site, 3 tiles a turn, in plain sight (a small square in your
-  colour with a ★). At most 2 of your caravans are on the road at once. On arrival its whole cargo goes into the work.
+  road — and the caravan walks the shortest road to the site, 3 tiles a turn, in plain sight (a small cart in your
+  colour with a ★ and a gold rim). At most 2 of your caravans are on the road at once. On arrival its whole cargo goes into the work.
   Lumber camps and Quarries (village → Build) make the materials. Until your first caravan, the part says "How to start:
   build a Lumber camp and a Quarry (wood and stone), then send caravans from here." with a **"Build a Lumber camp or
   Quarry"** button that opens your village's building cards (recs-lp41-43, owner Q-LP41-2 b).
@@ -503,6 +503,20 @@ caravans and the rivals' works. The header shows "Work N%".
   from what they held when the page opened).
 - **The result screen** (§2): "Victory · Win path: Economy · Your nation was the first in the world to complete its
   great work." / "Defeat · Win path: Economy · Fjordal completed its great work before you did."
+- **What you see** (path-economy, owner r0ze 2026-12-07 "more presentation per path, tile design included"; display only,
+  `demo/src/economyfx.mjs`). A site shows how far it is built: **foundations** (under 25 %: a laid course and a pegged
+  cord), **scaffolding** (25–59 %), **rising** (60–99 %: the top half-built, a hoist) and **complete** (the monument with a
+  gold finial); your own is underlined in gold. On the ground under it a worked plinth and a ring fill with its share
+  (yours gold, a rival's in its colour). Your road is drawn gold and dashed until a caravan goes; then the road ahead of
+  every caravan: yours gold, a rival's thin and dotted in its colour (only the road ahead of a caravan you can see). A
+  caravan has wheels under its load and walks the tiles of each turn in 1.6 s, raising dust. A delivery: a dust ring,
+  coins and "+N%" over the site, and its % chip lights up; a new stage of yours: a caption ("Scaffolding up", "The walls
+  rise"); a caravan taken: a red spark and "Caravan taken" ("Caravan seized" for one your host took). A work completed:
+  light, coins and a short shake at the site, then — once the turn's own banner has cleared — "Great work complete"
+  ("Fjordal: great work complete" for a rival); the result screen waits for that banner (about 5 s). Effects follow the
+  settings: **Motion effects: Reduced** (or the system's reduced motion) shows the states and words at once, no travel,
+  particles or shake; **Motion effects: Off** keeps only the words, the banner and the still tile states, and the result
+  screen does not wait.
 - **In this demo the great work only counts toward the win.** It changes nothing else.
 
 ## 2d. The unexplored marker: hold it 65 turns (exploration, #386)
@@ -775,7 +789,7 @@ In this demo (buildings on tiles, §5a) the claim in your first village's provin
 first village** outside the village's own land (ties: the lowest tile number), so each claim adds building land (owner
 r0ze Q-LP66-2 (a)); the claim's cost preview names the tile.
 
-## 5a. Buildings on tiles (bld-impl-1, bld-impl-2)
+## 5a. Buildings on tiles (bld-impl-1, bld-impl-2, bld-impl-3)
 
 Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) stands **on a map tile you choose**
 (owner r0ze 2026-12-05; design: docs/frontier/BUILDINGS-ON-TILES.md in draft PR #505).
@@ -786,11 +800,25 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   (starting on the best one) and Enter builds; a screen reader hears each tile ("Tile 1 of 3: Grassland, north-east of
   the village. Farm here: Food +15/h. Best tile"). **Escape** (or **Cancel**) builds nothing and gives the build card back.
   On a phone (upright or sideways) the list is one row of tile chips beside **Cancel**, and the map frames the lit tiles
-  between the notices and the goal card above and that row (owner Q-LP66-4 (a)).
+  between the notices and the goal card above and that row (owner Q-LP66-4 (a)). Sideways (a screen at most 500 px
+  high) the Village bar folds away while you pick, the row stands right on the tab bar, and the turn's notices wait
+  until the pick ends (as while a march is composed); the lit tiles are framed between the row under the top bar (the
+  demo tag and the goal card) and the chips. The bar comes back as soon as you pick a tile or press **Cancel** (owner
+  Q-VPR531-1 (a)). A chip too long for the row takes two
+  lines. The map's tag at the cursor's tile is short ("Grassland · Food +15 · Best"); the screen reader still hears the
+  whole sentence.
+- **One press builds, and a building stays where it is placed**: the list says so in one line, "A building cannot be
+  moved once placed." (over the chips on an upright phone, beside them on a sideways one; owner Q-BLD3-2 (b)).
+- **Where the number comes from** (owner Q-BLD3-3 (a)): each row whose tile adds something shows the sum, "Food +18
+  (12 + 3 grassland + 3 wheat)", and so does the notice once building starts: "Started a Farm on a Grassland tile (Food
+  +18/h = 12 + 3 grassland + 3 wheat)". A Mint or a Library beside other buildings shows "+ 2 from neighbours". A tile that
+  adds nothing shows the number alone.
 - **Each building's row on the village card** says where its next copy would go: "Best tile: Grassland +15/h", or
   **"No free tile"** in red. Its Build button stays: pressed then, it says why in a notice ("That did not work. Building
   has not started. No free tile left for Library. …", as the quick button does), and "While you wait" stops offering
-  that building (owner Q-LP66-1 (a)).
+  that building (owner Q-LP66-1 (a)). When every building slot is taken, each building's row says so instead: "Queue
+  full (a slot frees in 1 h 24 min)" (owner Q-BLD3-1 (a)). The bar's Build fan says it in short on each building:
+  "Best: Grassland +15" or "No free tile".
 - **Which tile is "best"**: the most it makes there; on a tie, a tile where that building already stands (a stack);
   then the tile whose loss costs the other buildings least (for each other building with a bonus there: its bonus there
   minus its best bonus on any other tile; so a Quarry takes a spare Grassland before the village's only Forest); then
@@ -811,8 +839,9 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   at most +2, for every copy on the tile. A neighbour built later adds its +1 from the turn it is finished. The lens
   shows it ("Mint here: Gold +7/h"), and a tile beside a Mint or a Library says what it would add there
   ("(next door: Gold +1/h)").
-- **Quick buttons build on the best tile at once**: the "While you wait" lines' **Build: Farm** / **Build: Mine** /
-  **Build: Library**, and the science part's **Build a Library**.
+- **Quick buttons build on the best tile at once**, and say so (owner Q-BLD3-4 (a)): the "While you wait" lines'
+  **Build: Farm (best tile)** / **Build: Mine (best tile)** / **Build: Library (best tile)**, and the science part's
+  **Build a Library (best tile)** (owner Q-BI3-1 (a)). (The village card's own **Build** opens the tile choice.)
 - **At each turn's toll** every building tile of yours that is finished shows what it makes an hour ("+15") for about
   a second (owner Q-BLD-9). More than six fold into one at the village. Not shown with reduced motion, nor at far zoom;
   a screen reader does not hear these captions.
@@ -963,10 +992,10 @@ changes (`demo/src/bgmhud.mjs`):
 
 Code: `permutation-server/web/frontier/app.mjs:5134`–`5138` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
 `app.mjs:3885` (the number in the tooltip), `app.mjs:5114`–`5133` (Escape), `app.mjs:3194`–`3199` (the speaker's name),
-`app.mjs:4243` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3469`
-(`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:810` (`syncMotionClass`) and `frontier.css:878`,
-`permutation-gateway/demo/src/goalhud.mjs:2437`–`2512` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2557` (`revealInCard`), `goalhud.mjs:2599` (`resultClosedFocus`), `goalhud.mjs:2605` (`resultKeys`),
+`app.mjs:4333` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3557`
+(`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:816` (`syncMotionClass`) and `frontier.css:878`,
+`permutation-gateway/demo/src/goalhud.mjs:2453`–`2528` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2573` (`revealInCard`), `goalhud.mjs:2642` (`resultClosedFocus`), `goalhud.mjs:2648` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:214` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:944`–`953` (the drawer
 write that calls them).
@@ -1030,3 +1059,25 @@ Nothing is saved or replayed then.
 - **Known rough edge** (loop-play32): when the turn changes while the march order card is open, "Seal and depart" can
   answer "Time has moved on: the host now arrives on turn N (until a moment ago it was turn M)." instead of sending:
   the host has not left, so press again.
+
+## 11. Join the real world (item 25-2)
+
+Only when the demo was built with the real world's address (`--live-url https://…`, the `DEMO_LIVE_URL` variable of the
+Pages build; empty = none of this shows), three places offer to go there (owner r0ze 2026-12-07, Q1 b and Q2 a):
+
+- the title scene: "Join the real world" under its one button;
+- the result screen: under its buttons, "The same six nations, shared with other rulers, in a world that never ends."
+  and "Join the real world" (in the screen's Tab ring after "Keep looking");
+- the demo tag's "The live world" link (it opens a new tab, as before).
+
+The press opens the real world in the same tab (the demo's save stays in this browser). It carries two things only: the
+language you played in and the nation you played (address fragment `#wylls-from=demo&nation=N&lang=xx`; a fragment is
+never sent to a server). It carries nothing of the demo's guest key — that key is the page's test Dev Wallet with a fixed
+seed, the same for every guest, and it never leaves the demo — nor the save, the world or the result.
+
+On the real world's page you see your language, your nation already chosen on the nation screen ("Welcome from the demo.
+Cinder is chosen, as in the demo; press another banner to change it.") and **no wallet**. The join without a wallet is
+paid by the operator (item 25-1) and is **not open yet**: the button "Join Cinder" stays off, and the line says "Joining
+without any setup is not open yet. Until it opens, you can join with a wallet." The wallets show only after "Join with a
+wallet instead". The fragment leaves the address bar at once, so a reload or a copied address is an ordinary visit.
+

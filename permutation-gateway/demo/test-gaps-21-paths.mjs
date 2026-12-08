@@ -141,6 +141,9 @@ async function view({ key, P, lang, w, h, touch, want }) {
     check(c.result === null, `${tag} no result screen before the result`);
     await show(x.p, end);
     c = await read(x.p);
+    // #587 (path effects, owner ★ default): the economy completion banner holds the result screen until it has played
+    // (turn bell wait ≤ 3 s + 2.6 s moment). Poll for the result screen up to 10 s instead of reading it once.
+    for (let i = 0; !c.result && i < 40; i++) { await new Promise(r => setTimeout(r, 250)); c = await read(x.p); }
     const m = cardModel(end), rw = resultWords(m, t), won = end.result.state === 'won', r = c.result;
     check(!!r, `${tag} the result screen`);
     if (!r) return;
