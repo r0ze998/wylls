@@ -977,10 +977,16 @@ the world's record is the same with every switch below on or off (`map/tileswitc
   place (owner r0ze 2026-12-08 22:11, Q-VPR608-1 (b)), and so is every tile within 2 tiles of any village of your own,
   in whatever province it lies (owner r0ze 2026-12-09 00:44, Q-VPR613-1 (b): a village on the edge of its province had
   lava one tile away); a player of another nation, and the spectator page, may see sand or ash there. Village fields wear their region
-  (owner Q-VPR608-3 (b), #625): dark earth with red crops on ash, plots along water channels on sand, stubble under snow
+  (owner Q-VPR608-3 (b), #625): dark cold-grey earth with deep indigo crops on ash, plots along water channels on sand, stubble under snow
   on snow, paddies on swamp, pale grey-teal plots on mist; the woodcutter's yard, the quarry and the mine take the
   region's rock and earth colours. The mist fields are drawn in the same grey-teal as the mist ground, away from every
-  nation's colour, and the red of the ash fields is drawn 30 % darker, like the lava. Fields on temperate land, in your
+  nation's colour. The ash fields are not drawn red (owner r0ze 2026-12-09 07:32, Q-VTD-1 (b): their red was Aster's
+  own colour): the picture's fire colours are first darkened 30 %, like the lava, and then drawn deep indigo, and its
+  earth a dark cold grey — both away from every nation's colour, for red-green colour-blind eyes as well. The water
+  has more pictures too (#629): deep open water, reefs and shoals by a sea's shore, lakes, ponds and river mouths, each
+  region's own water (ice floes on snow, ash rafts on ash, duckweed pools on swamp, grey-teal lakes on mist, lagoons on
+  sand), and on it a boat, a buoy, cattails, rocks, driftwood, lotus or swans; with the effects on, fish under the
+  surface, glints and a buoy's lamp. Water stays water: only its picture changes. Fields on temperate land, in your
   home province and within 2 tiles of a village of your own stay the temperate pictures, and so do the village
   buildings everywhere.
 - **Where kinds of land meet (tile-edges).** The stronger land (grassland < plains < forest < hills < mountain) runs a
@@ -1043,7 +1049,8 @@ the world's record is the same with every switch below on or off (`map/tileswitc
   | `?pathvariety=off` | the path-linked buildings (the paths' own tile art stays) |
   | `?tilefx=off` | the ambient effects |
   | `?tilefields=off` | the regions' own village fields and yards (every field is the temperate picture again) |
-  | `?tiles=off` | all six above at once: the map as it was before the tile work |
+  | `?tilewater=off` | the water's extra pictures, the things floating on it and its fish, glints and lamp (the water as before) |
+  | `?tiles=off` | all seven above at once: the map as it was before the tile work |
   | `?pathtiles=off` | every win-path picture on the tiles, the path-linked buildings included (not part of `?tiles=off`; only `off`) |
   | `?bld2=off` | the bigger building art (not part of `?tiles=off`; only `off`) |
 
