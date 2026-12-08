@@ -139,7 +139,10 @@ AI かは、地図を見てもわかりません。参加したあとは、地�
     フォーカスがそこへ来ます。横向きのスマホでは、縦向きの案内も消えてからです（fix-458）。
     画面が出てから 1.2 秒は Esc・Enter・スペースを受けません（ゲームが決まったとき開いていた引き出しを閉じるつもりの Esc で、敗北の画面が
     すぐ閉じていました。ポインターのクリックはすぐ受けます）。閉じたあとはカードに「結果の画面を見る」が出て、押すともう一度開きます
-    （fix-rwp、owner Q-RWP-1 (a)）。画面が出ているあいだは「ターン N / 新しいターン」の帯は出ません（後ろで世界は進みます。fix-rwp、owner Q-RWP-6 (a)）。
+    （fix-rwp、owner Q-RWP-1 (a)）。場所はカードの見出しのすぐ下の行（結果が出るまで競争の行があった所）なので、たたんだカードでも
+    横向きのスマホでも見えます（fix-lp77、LP77-1：カードの本文の中にあったときは、英語の 667×375 で下のシートに隠れていました）。
+    画面が出ているあいだは「ターン N / 新しいターン」の帯は新しく出ません（後ろで世界は進みます。fix-rwp、owner Q-RWP-6 (a)）。
+    画面が出た瞬間にすでに出ていた帯は、1 秒足らずで消えていくのが見えます。
   - カードは結果を出したままです。たたんだ行は「敗北 — もう一度遊ぶ」（または「勝利 — もう一度遊ぶ」）のボタンになり、ルールの
     下に「ゲームは終わりました：シンダーの勝ちです。ライバルの国々は止まり、数はすべて結果が出たときのままです。命令はまだ通りますが、
     結果は変わりません。」と出ます（recs-lp45-46、オーナー Q-LP46-3 (a)）。城の欄のライバルの行、競争の行と「攻めるには：…」は消えます。
@@ -853,8 +856,8 @@ Q-LP42-1 a）。下の「地図の印」で 4 つの印の意味が読めます�
 `app.mjs:3970`（吹き出しの番号）、`app.mjs:5263`〜`5282`（Esc）、`app.mjs:3260`〜`3265`（スピーカーの名前）、
 `app.mjs:4478`（`giveBackDrawerFocus`）と `hud/kbfocus.mjs:228`〜`237`（`nameOpener`・`findOpener`）、`app.mjs:3630`
 （`sayFeed`）と `hud/feed.mjs:444`（`said`）、`app.mjs:842`（`syncMotionClass`）と `frontier.css:886`、
-`permutation-gateway/demo/src/goalhud.mjs:2548`〜`2623`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
-`goalhud.mjs:2668`（`revealInCard`）、`goalhud.mjs:2737`（`resultClosedFocus`）、`goalhud.mjs:2758`（`resultKeys`）、
+`permutation-gateway/demo/src/goalhud.mjs:2554`〜`2629`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
+`goalhud.mjs:2674`（`revealInCard`）、`goalhud.mjs:2743`（`resultClosedFocus`）、`goalhud.mjs:2764`（`resultKeys`）、
 `permutation-gateway/demo/src/skiplinks.mjs`、`permutation-gateway/demo/src/phonelayout.mjs:214`（`uprightFence`）、
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`〜`139`（`landFocus`・`nameRest`）、`app.mjs:969`〜`978`
 （それを呼ぶ引き出しの書き込み）。
