@@ -70,7 +70,7 @@ import { createLedger, ledgerLines } from './ledger.mjs';
 import { createAmbience, sceneOf } from './sound.mjs';
 import { mountLight } from './light.mjs';
 import { LEDGER, OPENING, ledgerBase, ledgerWords, makerSpot, playArrival, playLedger, playOpening, playRaised, playTraining } from './moments.mjs';
-import { buildName, cartRoute, figureBoxes, paintGroundMarks, paintStanding, plotOf, tagsOf, villageTile } from './paint.mjs';
+import { buildName, cartRoute, entryFrom, figureBoxes, paintGroundMarks, paintStanding, plotOf, tagsOf, villageTile } from './paint.mjs';
 import { HUSH_REACH, blockRoom, seatOf, tagsClearOf } from './room.mjs';
 import { createTraces } from './traces.mjs';
 import { LAND_DETAIL_SIG, LAND_OWNS_LOW, landCalm, landDetail, landOver, setCentreFree, setPatchHaze } from './detail/ground.mjs';
@@ -652,8 +652,12 @@ export function startLiving({ map, engine: pageEngine = fx, fs = FS, fogTrial = 
       const k = `${tile.p},${tile.pq},${tile.idx}`;
       if (waiting(k)) { seenTrainings.delete(t.seq); continue; }
       if (wall() - (ownLanded.get(k) ?? -Infinity) < OWN_TRAIN_MS) { note({ kind: 'train', seq: t.seq, p: t.p, q: t.q, site: t.site, unit: t.unit, n: t.n, played: false, by: 'stage' }); continue; }
-      const h = playTraining(engine, { tile, unit: t.unit, faction: tile.owner, standAt: (x, y) => map.standAt?.(x, y) ?? null, seed: Number(t.seq) || 0 });
-      note({ kind: 'train', seq: t.seq, p: t.p, q: t.q, site: t.site, unit: t.unit, n: t.n, played: !!h });
+      // (the recruit comes up the gate road from where the land allows a figure, as the reserve's row stands: never
+      // over water, a wood or a mountain, nor through the player's character — 938, living/paint.mjs entryFrom; `from`
+      // is kept with the moment)
+      const from = entryFrom(tiles, tile, seen?.view?.zoom ?? 1, map.art?.tokens ?? []);
+      const h = playTraining(engine, { tile, unit: t.unit, faction: tile.owner, standAt: (x, y) => map.standAt?.(x, y) ?? null, seed: Number(t.seq) || 0, from });
+      note({ kind: 'train', seq: t.seq, p: t.p, q: t.q, site: t.site, unit: t.unit, n: t.n, played: !!h, from });
     }
   }
   /** A caravan of the viewer's own that was on the road and is not any more, its time come: named once where its road ended. */

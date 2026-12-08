@@ -19,9 +19,14 @@
 //   - where they stand: the worker beside his scaffold, on its outer side, nearer it than any other scaffold of the
 //     village, turned to it and a little in front of it — the yard the building goes up in (where its completion is
 //     played) is that scaffold's foot, as large as the map draws the scaffold, smaller for an item that waits its
-//     turn —; the reserve in a level row to the left of the gate road and in front of the gate, the largest kind
-//     nearest the road (of equals, the first unit), a step nearer the viewer only for a host of the village's own that
-//     stands at the row's head; a caravan's road begins and
+//     turn —; the reserve in a level row in front of the gate beside the gate road, the largest kind nearest the
+//     road (of equals, the first unit), a step nearer the viewer only for a host of the village's own that stands at
+//     the row's head: to the left of the road where the land there takes every figure of the row, else to its right
+//     — the row mirrored and turned to the road —, else on the side where more of its figures may stand, counted from
+//     the road (the left of two as many), those only, else its largest kind alone in the gateway; never on land the
+//     map's own rule keeps a player's character off — water, a wood, a mountain, a village's or a camp's tile, land
+//     under cloud or not yet surveyed, the tower's ground —, nor where a player's character stands over it, and a hex
+//     the board does not have moves nothing (938, unit 5); a caravan's road begins and
 //     ends before the gate of a village at either end, and runs through the middle of every other tile; the driver
 //     walks a step behind his cart, on the side it comes from; each figure is as large as the map's crowds are at that
 //     zoom;
@@ -65,6 +70,7 @@
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs --test permutation-gateway/test/web-frontier-living-near.test.mjs)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { RADIUS, project } from '../../permutation-server/web/map.mjs';
 import { FACTION_COLORS } from '../../permutation-server/web/frontier/fi18n.mjs';
@@ -72,13 +78,15 @@ import { UNIT_ORDER } from '../../permutation-server/web/frontier/fland.mjs';
 import { forceArtPack } from '../../permutation-server/web/frontier/art/pack.mjs';
 import { YOURS } from '../../permutation-server/web/frontier/map/chart.mjs';
 import { paintSealedMarch } from '../../permutation-server/web/frontier/map/hostmarks.mjs';
-import { scaffoldAt, villageName } from '../../permutation-server/web/frontier/map/plates.mjs';
+import { scaffoldAt, villageName, villagePlace } from '../../permutation-server/web/frontier/map/plates.mjs';
 import { paintCartArt } from '../../permutation-server/web/frontier/map/structures.mjs';
-import { FOG_OF_LEVEL, L3 } from '../../permutation-server/web/frontier/map/survey.mjs';
+import { FOG_OF_LEVEL, L2, L3 } from '../../permutation-server/web/frontier/map/survey.mjs';
 import { PEOPLE_FULL_R, PEOPLE_MIN_R, zoomBoost } from '../../permutation-server/web/frontier/people/crowds.mjs';
 import { MINI_KINDS, preloadMinis } from '../../permutation-server/web/frontier/people/minis.mjs';
+import { characterBody, characterShare, characterSpots, hexAt, setCharacterShare, villageShare } from '../../permutation-server/web/frontier/people/onboard.mjs';
+import { FIGURE } from '../../permutation-server/web/frontier/living/detail/figure.mjs';
 import { pointOn } from '../../permutation-server/web/frontier/living/carts.mjs';
-import { gateOf } from '../../permutation-server/web/frontier/living/moments.mjs';
+import { TRAIN_ENTRY, gateOf } from '../../permutation-server/web/frontier/living/moments.mjs';
 import * as PAINT from '../../permutation-server/web/frontier/living/paint.mjs';
 
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
@@ -287,7 +295,11 @@ test('with the figures\' sheets at hand, as in a browser once they have loaded: 
   // (fland.mjs UNIT_ORDER, the rules' order of the units), facing right; each recorded as drawn, none counted (they stand)
   const yard = { ...YARD, faction: 5 }, row = PAINT.reserveSpots([MINE], yard, OPEN);
   assert.deepEqual(row.map(s => UNIT_ORDER[s.unit]), ['Spearman', 'Horseman', 'Archer']);
-  assert.deepEqual(sheeted([yard], [MINE]), { n: 0, drawn: row.map(s => ({ id: yard.id, part: 'reserve', unit: s.unit, n: s.n, x: s.x, y: s.y })), figures: row.map(s => ({ nation: 5, kind: UNIT_ORDER[s.unit].toLowerCase(), col: 0 })) });
+  assert.deepEqual(sheeted([yard], [MINE]), { n: 0, drawn: row.map(s => ({ id: yard.id, part: 'reserve', unit: s.unit, n: s.n, x: s.x, y: s.y, yard: -1 })), figures: row.map(s => ({ nation: 5, kind: UNIT_ORDER[s.unit].toLowerCase(), col: 0 })) });
+  // (to the right of the gate road — the land on its left water: 938 —, each turned to the road: the column of the
+  // other facing)
+  const lake = [MINE, { q: -1, r: 1, ...project(-1, 1), name: 'water', lv: L3 }], right = PAINT.reserveSpots(lake, yard, OPEN);
+  assert.deepEqual(sheeted([yard], lake), { n: 0, drawn: right.map(s => ({ id: yard.id, part: 'reserve', unit: s.unit, n: s.n, x: s.x, y: s.y, yard: 1 })), figures: right.map(s => ({ nation: 5, kind: UNIT_ORDER[s.unit].toLowerCase(), col: 3 })) });
   // the driver: of the caravan's nation, turned the way his cart goes (going west, the column of the other facing)
   for (const [say, cart, col] of [['going east', { ...CART, own: false, faction: 4 }, 0], ['going west', { ...CART, own: false, faction: 4, hexes: [...CART.hexes].reverse() }, 3]]) {
     const c = pointOn(PAINT.cartRoute(cart, [MINE]), cart);
@@ -406,6 +418,171 @@ test('where they stand: the worker by his scaffold on its outer side, turned to 
   // picture's right edge, and inside its bottom edge. 2026-12-06: until then a picture a third as wide passed)
   const w = PAINT.workerSpot([MINE], BUILD, OPEN), { size } = stOf([MINE]), half = { x: size.width / 2 / OPEN, y: size.height / 2 / OPEN };
   for (const view of [{ x: w.x - half.x + 1, y: w.y }, { x: w.x, y: w.y - half.y + 1 }]) assert.deepEqual(figures([BUILD], [MINE], { view }).asked, [{ x: w.x, y: w.y }], `the picture's middle at ${view.x}, ${view.y}`);
+});
+
+// (unit 5, 2026-12-08: until then the reserve stood to the left of the gate road whatever lay there — by a village
+// with a lake there it stood on the water, seen on the demo: 938 —, and where a player's character stood at that
+// corner the two stood one on the other — read in the code. A training's recruit set out from the same corner)
+test('where the land allows (938): the reserve stands left of the gate road where the land there takes its whole row; else right of it, mirrored and turned to the road; else on the side where more of its figures may stand, those only; else its largest kind alone in the gateway — never on land the map keeps a player\'s character off, nor under a character; a hex the board does not have moves nothing. A training\'s recruit sets out from where the land allows', () => {
+  // ---- the land a figure may stand on: the map's own rule for a player's character beside its village
+  // (map/sprites.mjs openGround, which people/onboard.mjs characterSpot asks), row by row
+  const land = (q, r, more = {}) => ({ q, r, ...project(q, r), name: 'grassland', lv: L2, ...more });
+  for (const [say, t, open] of [
+    ['grassland the viewer has surveyed', land(0, 1), true],
+    ['plains', land(0, 1, { name: 'plains' }), true],
+    ['hills', land(0, 1, { name: 'hills' }), true],
+    ['seen from close', land(0, 1, { lv: L3 }), true],
+    ['water', land(0, 1, { name: 'water' }), false],
+    ['a wood', land(0, 1, { name: 'forest' }), false],
+    ['a mountain', land(0, 1, { name: 'mountain' }), false],
+    ['land of no kind', land(0, 1, { name: undefined }), false],
+    ['surveyed less', land(0, 1, { lv: L2 - 1 }), false],
+    ['no survey', land(0, 1, { lv: undefined }), false],
+    ['under cloud', land(0, 1, { cloud: true }), false],
+    ['a site — the first of a province\'s too', land(0, 1, { site: 0 }), false],
+    ['a site', land(0, 1, { site: 7 }), false],
+    ['a camp', land(0, 1, { camp: true }), false],
+    ['the tower\'s ground, in the middle of the board', land(0, 1, { centre: true, ring: 1 }), false],
+    ['the middle\'s second ring', land(0, 1, { centre: true, ring: 2 }), true],
+    ['a first ring of no middle', land(0, 1, { ring: 1 }), true],
+    ['no tile', null, false],
+  ]) assert.equal(PAINT.openLand(t), open, say);
+  // (the map keeps its rule to itself — a closure in map/sprites.mjs —: the copy is held to the rule's text, so that
+  // the two are changed together)
+  const sprites = readFileSync(new URL('../../permutation-server/web/frontier/map/sprites.mjs', import.meta.url), 'utf8');
+  assert.ok(sprites.includes(`const openGround = (hq, hr) => { const u = byHex.get(keyOf(hq, hr)); return !!u && !u.cloud && u.lv >= L2 && LOW_PROPS.has(u.name) && u.name !== 'water' && u.site === undefined && !u.camp && !(u.centre && u.ring === 1); };`), 'map/sprites.mjs openGround, as it was copied');
+  assert.ok(sprites.includes(`const LOW_PROPS = new Set(['grassland', 'plains', 'hills', 'water']);`), 'map/sprites.mjs LOW_PROPS, as it was copied');
+
+  // ---- where a figure may stand beside the village: on its own tile whatever that is (a site), on open land, on a
+  // hex the board does not have — nothing is known of it —; never where a player's character stands over it (its
+  // body's box and the figure's, as a character keeps clear of a host's figure: people/onboard.mjs coversHost)
+  const left = PAINT.reserveSpots([MINE], YARD, OPEN), h = left[0].h, lf = project(-1, 1), home = { x: MINE.x, y: MINE.y + RADIUS * 0.3 };
+  const may = (tiles, tokens = []) => PAINT.mayStand(tiles, MINE, tokens, h);
+  assert.deepEqual([may([MINE])(home.x, home.y), may([MINE])(lf.x, lf.y), may([MINE, land(-1, 1)])(lf.x, lf.y)], [true, true, true], 'its own tile, a site; a hex the board does not have; open land');
+  const closed = [['water', { name: 'water' }], ['a wood', { name: 'forest' }], ['a mountain', { name: 'mountain' }], ['surveyed less', { lv: L2 - 1 }], ['under cloud', { cloud: true }], ['a village', { site: 3 }], ['a camp', { camp: true }], ['the tower\'s ground', { centre: true, ring: 1 }]];
+  for (const [say, more] of closed) assert.deepEqual([may([MINE, land(-1, 1, more)])(lf.x, lf.y), may([MINE, land(-1, 1, more)])(home.x, home.y)], [false, true], `${say}: not there; on the village's own tile all the same`);
+  const B = characterBody(1), reach = B.half * RADIUS + h * 0.62, char = (x, y, character = { share: 1 }) => ({ x, y, kind: 'character', hosts: [], character });
+  const reachOf = share => characterBody(share).half * RADIUS + h * 0.62, small = 0.63;
+  assert.ok(reachOf(small) < reach - 1, 'a character beside a smaller village is smaller');
+  for (const [say, tok, ok] of [
+    ['a player\'s character standing there', char(lf.x, lf.y), false],
+    ['… just within its reach, to the side', char(lf.x - reach + 0.01, lf.y), false],
+    ['… just beyond it', char(lf.x - reach - 0.01, lf.y), true],
+    ['… its feet in front of the figure\'s, its head below them', char(lf.x, lf.y + B.up * RADIUS + h * 0.22 + 0.01), true],
+    ['… its head over them', char(lf.x, lf.y + B.up * RADIUS + h * 0.22 - 0.01), false],
+    ['… behind the figure, its feet above the figure\'s head', char(lf.x, lf.y - B.down * RADIUS - h * 1.17 - 0.01), true],
+    ['a smaller one, just beyond its own reach', char(lf.x - reachOf(small) - 0.01, lf.y, { share: small }), true],
+    ['… one whose size is not said is as large as the one by the viewer\'s own village', char(lf.x - reachOf(small) - 0.01, lf.y, {}), false],
+    ['… and no larger: just beyond that one\'s reach', char(lf.x - reach - 0.01, lf.y, {}), true],
+    ['a host\'s figure there (the map\'s token of it)', { x: lf.x, y: lf.y, hosts: ['7'], onVillage: true }, true],
+    ['a character of no place', char(NaN, lf.y), true],
+  ]) assert.equal(may([MINE, land(-1, 1)], [tok])(lf.x, lf.y), ok, say);
+
+  // ---- the reserve's row: to the left of the gate road where the land there takes it, as it stood from the first —
+  // on the tile at the village's left front, whichever picture and rank —, turned to the road (to the right)
+  for (const u of [MINE, HERO]) for (const tier of [0, 1, 2, 3]) for (const s of PAINT.reserveSpots([{ ...u, tier }], YARD, OPEN)) assert.deepEqual(hexAt(s.x, s.y), { q: -1, r: 1 }, `${u.hero ? 'larger' : 'smaller'} picture, rank ${tier}`);
+  assert.ok(left.every(s => s.yard === -1 && s.face === 1));
+  assert.deepEqual(PAINT.reserveSpots([MINE, land(-1, 1), land(0, 1)], YARD, OPEN), left, 'open land on either side: as it stood');
+  // to the right of it where the land on the left does not take the row, whatever closes it: mirrored about the road,
+  // on the tile at the village's right front, turned to the road (to the left)
+  const water = land(-1, 1, { name: 'water' });
+  for (const u of [MINE, HERO]) for (const tier of [0, 1, 2, 3]) {
+    const v = { ...u, tier }, g = gateOf(v), was = PAINT.reserveSpots([v], YARD, OPEN), row = PAINT.reserveSpots([v, water, land(0, 1)], YARD, OPEN), say = `${u.hero ? 'larger' : 'smaller'} picture, rank ${tier}`;
+    assert.equal(row.length, was.length, say);
+    row.forEach((s, i) => {
+      assert.ok(near(s.x - g.x, g.x - was[i].x) && s.y === was[i].y, `${say}: ${i}, mirrored`);
+      assert.deepEqual({ ...s, x: 0, y: 0, yard: 0, face: 0 }, { ...was[i], x: 0, y: 0, yard: 0, face: 0 }, `${say}: ${i}, the same figure`);
+      assert.deepEqual([s.yard, s.face, hexAt(s.x, s.y)], [1, -1, { q: 0, r: 1 }], `${say}: ${i}`);
+    });
+  }
+  const right = PAINT.reserveSpots([MINE, water], YARD, OPEN);
+  for (const [say, more] of closed) assert.deepEqual(PAINT.reserveSpots([MINE, land(-1, 1, more), land(0, 1)], YARD, OPEN), right, say);
+
+  // ---- where neither side takes the whole row: the side where more of its figures may stand, counted from the road
+  // — of two as many, the left —, with those figures only; where neither has room for one, its largest kind alone in
+  // the gateway, on the village's own picture whatever tile lies under it, where no character stands over it; else
+  // none. (A player's character here stands beyond the outermost figure of a row, within its reach; or beyond the
+  // middle one, within its reach of the outer two — a body as wide as a character's reaches no further)
+  assert.ok(reach > RADIUS * 0.21 + 1, 'beyond the middle figure, within its reach, a character stands over the outer one too');
+  const outer = (row, i) => char(row[i].x + row[i].yard * (reach - 1), row[i].y);
+  const lake = [MINE, water], shut = [MINE, water, land(0, 1, { name: 'water' })], gy = gateOf(MINE).y + RADIUS * PAINT.RESERVE_GATE.dy * villagePlace(MINE).scale;
+  const gateway = [{ unit: 0, n: 300, x: gateOf(MINE).x, y: gy, h, faction: 0, yard: 0, face: 1 }];
+  for (const [say, tiles, tokens, want] of [
+    ['a character over the left row\'s outermost figure: the right row, whole', [MINE], [outer(left, 2)], right],
+    ['… and one over the right row\'s: two on the left, of two as many', [MINE], [outer(left, 2), outer(right, 2)], left.slice(0, 2)],
+    ['over the left row\'s two outer figures and the right row\'s outermost: two on the right', [MINE], [outer(left, 1), outer(right, 2)], right.slice(0, 2)],
+    ['over the left row\'s outermost and the right row\'s two outer ones: two on the left', [MINE], [outer(left, 2), outer(right, 1)], left.slice(0, 2)],
+    ['water on the left, a character over the right row\'s two outer figures: its largest kind on the right', lake, [outer(right, 1)], right.slice(0, 1)],
+    ['water on either side: its largest kind alone in the gateway', shut, [], gateway],
+    ['… characters away from the gateway', shut, [outer(left, 2), outer(right, 2)], gateway],
+    ['… a character over the gateway — its last place, the foot of the gate road —: none', shut, [char(gateway[0].x, gateway[0].y + 1)], []],
+  ]) assert.deepEqual(PAINT.reserveSpots(tiles, YARD, OPEN, tokens), want, say);
+  // (in the gateway, whichever picture and rank: on the gate road's line, before the gate's middle and nearer it than
+  // the row stands — not out on the land before the village)
+  for (const u of [MINE, HERO]) for (const tier of [0, 1, 2, 3]) {
+    const v = { ...u, tier }, g = gateOf(v), [s, ...more] = PAINT.reserveSpots([v, water, land(0, 1, { name: 'water' })], YARD, OPEN);
+    assert.ok(s && !more.length && s.yard === 0 && s.x === g.x && s.y > g.y && s.y < g.y + RADIUS * 0.3 * villagePlace(v).scale, `${u.hero ? 'larger' : 'smaller'} picture, rank ${tier}: in the gateway`);
+  }
+  // (the figures as tall as they are drawn at the zoom: from close they are taller, and a character's reach over them
+  // longer)
+  const rowH = zoom => PAINT.reserveSpots([MINE], YARD, zoom)[0].h, reachAt = zoom => B.half * RADIUS + rowH(zoom) * 0.62;
+  const between = char(left[2].x - (reachAt(OPEN) + reachAt(CLOSE)) / 2, left[2].y);
+  assert.deepEqual([OPEN, CLOSE].map(zoom => PAINT.reserveSpots([MINE], YARD, zoom, [between]).map(s => s.yard)), [[-1, -1, -1], [1, 1, 1]]);
+  // (the demo's village of 938: the viewer's own, its larger picture at the first rank, a lake at its left front, and
+  // its player's character at its first place with the living map on — before the town at its right-hand corner,
+  // level with the hosts and outside the right-hand one: people/onboard.mjs characterSpots, the place
+  // living/detail/figure.mjs FIGURE_PLACES asks first —, as large as the living map draws it (FIGURE.share, which
+  // living/index.mjs sets): the character stands over the two outer figures of the row on the right, and the
+  // reserve's largest kind stands there alone, nearest the road. A character as large as the page draws it without
+  // the living map stands a tile further out, and over the same two)
+  const wasShare = characterShare(), demo = { ...HERO, tier: 0 }, them = (share, hex) => {
+    setCharacterShare(share);
+    try {
+      const [cx, cy] = characterSpots(true, 0)[2], by = char(demo.x + cx * RADIUS, demo.y + cy * RADIUS, { share: villageShare(true) });
+      assert.deepEqual(hexAt(by.x, by.y), hex, `share ${share}: where the character stands`);
+      return PAINT.reserveSpots([demo, water, land(0, 1)], YARD, OPEN, [by]).map(s => [s.yard, s.unit, s.n]);
+    } finally { setCharacterShare(wasShare); }
+  };
+  assert.deepEqual([them(FIGURE.share, { q: 0, r: 1 }), them(1, { q: 1, r: 1 })], [[[1, 0, 300]], [[1, 0, 300]]]);
+  // ---- a step nearer the viewer for a host of the village's own at the head of the row that stands, and for none at
+  // the head of the other side's
+  const host = s => ({ onVillage: true, x: s.x, y: s.y, hosts: ['9'] });
+  assert.ok(PAINT.reserveSpots(lake, YARD, OPEN, [host(right[0])]).every(s => s.y === right[0].y + RADIUS * 0.4 && s.yard === 1), 'a host at the head of the right row, which stands: a step nearer');
+  assert.deepEqual(PAINT.reserveSpots(lake, YARD, OPEN, [host(left[0])]), right, 'a host at the head of the left row: the right row as it was');
+  assert.deepEqual(PAINT.reserveSpots([MINE], YARD, OPEN, [host(right[0])]), left, 'a host at the head of the right row: the left row as it was');
+  // ---- the line under the row names the figures that stand from close, and says the others as one number; from
+  // the opening view the whole count, as ever; none where no figure stands
+  const said = (tiles, tokens, zoom) => lines([YARD], zoom, { tiles, tokens })[0]?.text ?? null;
+  for (const [say, tiles, tokens, close] of [
+    ['three on the left', [MINE], [], '控え 槍兵 300・騎兵 120・弓兵 80・ほか 5'],
+    ['three on the right', lake, [], '控え 槍兵 300・騎兵 120・弓兵 80・ほか 5'],
+    ['two', [MINE], [outer(left, 2), outer(right, 2)], '控え 槍兵 300・騎兵 120・ほか 85'],
+    ['one', lake, [outer(right, 1)], '控え 槍兵 300・ほか 205'],
+    ['one, in the gateway', shut, [], '控え 槍兵 300・ほか 205'],
+  ]) assert.deepEqual([said(tiles, tokens, OPEN), said(tiles, tokens, CLOSE)], ['控え 505', close], say);
+  assert.deepEqual([OPEN, CLOSE].map(zoom => said(shut, [char(gateway[0].x, gateway[0].y + 1)], zoom)), [null, null], 'no figure, no line');
+
+  // ---- a training's recruit sets out from where it set out from the first — before the palisade, to the left of the
+  // gate road, on the tile at the village's left front — where a figure may stand there (as the row: the land, and a
+  // player's character over it, the figure as tall as the moment paints it — living/moments.mjs playTraining —,
+  // grown as the crowds are); else from the same to the right of the road; else from the foot of the road
+  const startAt = (from, u = MINE) => { const g = gateOf(u); return { x: g.x + RADIUS * from.x, y: g.y + RADIUS * from.y }; };
+  const toRight = { x: -TRAIN_ENTRY.from.x, y: TRAIN_ENTRY.from.y }, toFoot = { x: 0, y: TRAIN_ENTRY.foot };
+  for (const u of [MINE, HERO]) for (const tier of [0, 1, 2, 3]) {
+    const v = { ...u, tier }, say = `${u.hero ? 'larger' : 'smaller'} picture, rank ${tier}`, [l0, r0] = [TRAIN_ENTRY.from, toRight].map(f => startAt(f, v));
+    assert.deepEqual([hexAt(l0.x, l0.y), hexAt(r0.x, r0.y)], [{ q: -1, r: 1 }, { q: 0, r: 1 }], `${say}: on the tiles at its left and right front`);
+    assert.deepEqual([[v], [v, land(-1, 1), land(0, 1)], [v, water, land(0, 1)], [v, water], [v, water, land(0, 1, { name: 'forest' })]].map(tiles => PAINT.entryFrom(tiles, v, OPEN)), [TRAIN_ENTRY.from, TRAIN_ENTRY.from, toRight, toRight, toFoot], say);
+  }
+  const entryH = zoom => RADIUS * 0.66 * zoomBoost(RADIUS * zoom) * TRAIN_ENTRY.height, entryReach = zoom => B.half * RADIUS + entryH(zoom) * 0.62;
+  assert.ok(entryReach(CLOSE) > entryReach(OPEN) + 1, 'a taller figure from close');
+  const l0 = startAt(TRAIN_ENTRY.from), r0 = startAt(toRight), beside = char(l0.x - (entryReach(OPEN) + entryReach(CLOSE)) / 2, l0.y);
+  for (const [say, tokens, zoom, want] of [
+    ['a character standing where it sets out: from the right', [char(l0.x, l0.y)], OPEN, toRight],
+    ['… and one where it would set out on the right: from the foot of the road', [char(l0.x, l0.y), char(r0.x, r0.y)], OPEN, toFoot],
+    ['a character beside where it sets out, beyond the reach of its body over the figure as tall as it is at the opening view', [beside], OPEN, TRAIN_ENTRY.from],
+    ['… within it from close, where the figure is taller', [beside], CLOSE, toRight],
+    ['a host\'s figure there', [{ onVillage: true, x: l0.x, y: l0.y, hosts: ['9'] }], OPEN, TRAIN_ENTRY.from],
+  ]) assert.deepEqual(PAINT.entryFrom([MINE], MINE, zoom, tokens), want, say);
 });
 
 test('on the ground: the yard under the reserve is painted and not counted; a threat is counted once, whether or not a host of it is in the picture; a caravan\'s road is counted with its steps and the turns marked on it; each mark begins its own path, whatever path an earlier painter left', () => {

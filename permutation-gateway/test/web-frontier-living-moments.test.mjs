@@ -5,7 +5,9 @@
 //   - a training: ONE figure of the unit trained in ONE effect of a few seconds — never a column, never a loop — that
 //     walks up the gate road and goes in at the village's gate, there for its moment and gone; with motion reduced it
 //     stands at the gate for its moment and does not walk; nothing for a nation that is not one of the six; it is
-//     painted from its nation's own sheet, as the unit trained, facing the gate;
+//     painted from its nation's own sheet, as the unit trained, facing the gate; it sets out where it is told — to
+//     the left of the gate road, to the right of it, mirrored and turned the way it goes, or at the road's foot: where
+//     the land allows, living/paint.mjs entryFrom says (938, unit 5) —, and told nothing it can use, at the left;
 //   - the turn's making: a plate a store, each with the store's own picture and the number given — as given, one
 //     after the other —, under the turn's own heading (none without a turn); the building that made a store glints
 //     once as its number comes, and only a building the village's picture has: on the viewer's own, larger picture,
@@ -237,6 +239,41 @@ test('the trained figure walks up the gate road and goes in at the village\'s ga
   assert.equal(trainEntryAt(g, 0.5).alpha, 1);
   assert.equal(trainEntryAt(g, 1).alpha, 0, 'and is gone');
   for (let i = 0; i <= 40; i++) { const a = trainEntryAt(g, i / 40).alpha; assert.ok(a >= 0 && a <= 1); }
+});
+
+// (unit 5, 2026-12-08: until then the recruit set out to the left of the gate road whatever lay there — by a village
+// with a lake there, over the water: 938. Where it sets out is living/paint.mjs entryFrom's, by the land; the living
+// map hands it on: living/index.mjs trainings)
+test('a training\'s recruit sets out where it is told — to the right of the gate road it walks up mirrored, turned the way it goes; from the foot of the road, straight up it —, and goes in at the gate all the same; told nothing it can use, from where it set out before. With motion reduced it stands at the gate wherever it would have set out', () => {
+  const right = { x: -TRAIN_ENTRY.from.x, y: TRAIN_ENTRY.from.y }, foot = { x: 0, y: TRAIN_ENTRY.foot };
+  for (const tile of [HOME, MIRRORED]) for (const tier of [0, 1, 2, 3]) {
+    const u = { ...tile, tier }, g = gateOf(u), at0 = `${u.q},${u.r} tier ${tier}`;
+    for (let i = 0; i <= 20; i++) {
+      const k = i / 20, l = trainEntryAt(g, k), r = trainEntryAt(g, k, right), f = trainEntryAt(g, k, foot);
+      assert.ok(near(r.x - g.x, g.x - l.x) && near(r.y, l.y) && r.alpha === l.alpha, `to the right of the road: mirrored about it (${k}): ${at0}`);
+      assert.ok(f.x === g.x && f.y <= g.y + RADIUS * TRAIN_ENTRY.foot + 1e-9 && f.alpha === l.alpha, `from its foot: straight up the road (${k}): ${at0}`);
+    }
+    assert.deepEqual([trainEntryAt(g, 0, right), trainEntryAt(g, 0, foot)], [{ x: g.x + RADIUS * right.x, y: g.y + RADIUS * right.y, alpha: 0 }, { x: g.x, y: g.y + RADIUS * TRAIN_ENTRY.foot, alpha: 0 }], `where it sets out: ${at0}`);
+    for (const from of [right, foot]) { const p = trainEntryAt(g, TRAIN_ENTRY.walk, from); assert.ok(near(p.x, g.x) && near(p.y, g.y - RADIUS * TRAIN_ENTRY.into), `in at the gate: ${at0}`); }
+  }
+  // told nothing it can use — no start, a start without its numbers or of no number, a word —: from where it set out before
+  const g = gateOf(HOME);
+  for (const bad of [undefined, null, {}, { x: 0.72 }, { x: NaN, y: 0.82 }, { x: 0.72, y: Infinity }, 'right', 1]) for (const k of [0, 0.3, TRAIN_ENTRY.walk]) assert.deepEqual(trainEntryAt(g, k, bad), trainEntryAt(g, k), `${String(JSON.stringify(bad))} at ${k}`);
+  // the effect: where its figure is asked of the tilt — where it sets out, and in at the gate —, turned the way it
+  // goes (from the left of the road and from its foot facing right: the sheet's first columns; from the right, the
+  // other facing's), walking in full motion; with motion reduced it stands at the gate, turned as it would have gone
+  for (const [say, from, cols] of [['the left', TRAIN_ENTRY.from, [[1, 2], [0]]], ['the right', right, [[4, 5], [3]]], ['the foot', foot, [[1, 2], [0]]], ['nothing it can use', { x: NaN, y: 0 }, [[1, 2], [0]]]]) {
+    const e = engineOf(), asked = [];
+    playTraining(e, { tile: HOME, unit: 0, faction: 1, from, standAt: (x, y) => { asked.push({ x, y }); return null; } });
+    const { draw } = e.added[0], go = Number.isFinite(from.x) ? from : TRAIN_ENTRY.from;
+    const where = (k, mode) => { asked.length = 0; draw(recorder(), { mode, k, t: k * TRAIN_ENTRY.dur, zoom: OPENS }); return asked[0]; };
+    assert.deepEqual(where(0, 'full'), { x: g.x + RADIUS * go.x, y: g.y + RADIUS * go.y }, `${say}: where it sets out`);
+    const inside = where(TRAIN_ENTRY.walk, 'full');
+    assert.ok(near(inside.x, g.x) && near(inside.y, g.y - RADIUS * TRAIN_ENTRY.into), `${say}: in at the gate`);
+    for (const k of [0, 0.5, 1]) assert.deepEqual(where(k, 'reduced'), { x: g.x, y: g.y + RADIUS * TRAIN_ENTRY.foot }, `${say}: motion reduced, at the gate (${k})`);
+    const colsOf = mode => withSheets(() => [...new Set(Array.from({ length: 11 }, (_, i) => { const c = recorder(), k = (i / 10) * TRAIN_ENTRY.walk; draw(c, { mode, k, t: k * TRAIN_ENTRY.dur, zoom: OPENS }); assert.ok(drawable(c), `${say}: a browser takes all it is drawn with: ${mode} @${k}`); return sheetFigures(c).map(f => f.col); }).flat())].sort());
+    assert.deepEqual([colsOf('full'), colsOf('reduced')], cols, `${say}: turned the way it goes`);
+  }
 });
 
 test('where what a village makes is made: the building that makes it, where the village\'s picture draws it, mirrored as it is — only where the village has built it, on the picture that shows what is built', () => {

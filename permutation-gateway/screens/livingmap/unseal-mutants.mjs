@@ -21,7 +21,9 @@
 // check ([U25]–[U32]: seven of its own — its M1, M2, M3, M3b and M4, each of which passed every test then, M4 here
 // in three parts — and [U27], the implementer's), and three the implementer wrote for what its third round said no
 // test read ([U33] and [U35]: an order, or a landing, heard of again; [U34]: the smoke's rule, one of the seams the
-// stop of an old handle could give back unseen):
+// stop of an old handle could give back unseen), and — 2026-12-08 too, with unit 5 (the reserve's footing: 938) — six
+// the implementer wrote for the three lines that unit gave living/index.mjs ([U36]–[U41]; the board's test missed one
+// of them, [U38], until it had pictures from close):
 //   web-frontier-living-seal.test.mjs            three pure modules (in the key-free CI job): "CI" below
 //   web-frontier-living-actors.test.mjs          the cast: which records make which actors, and what is told of a
 //                                                host only where the viewer sees (in that job too): "cast"
@@ -73,7 +75,8 @@
 // ([U01]–[U24], 2026-12-08: the implementer's rewrites of the lines it wrote) had its second round: five rewrites
 // that round wrote passed every test, and the tests were mended for them ([U25]–[U32]). Its third round looked at
 // that mending and named what the tests still did not read; they were mended for that too ([U33]–[U35]) — a mending
-// that has had no independent look: three rounds are all a unit's check is given.
+// that has had no independent look: three rounds are all a unit's check is given. The six of unit 5 ([U36]–[U41])
+// are the implementer's, written before that unit's check.
 //
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/unseal-mutants.mjs [words]
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/unseal-mutants.mjs --self
@@ -659,6 +662,17 @@ const MUTANTS = [
   ['order', IX, 'an order or a landing heard of again keeps its first place among the sixteen kept: at this village, at fifteen others, here again and at one more, the one here is forgotten — a training read here is played at once, and by the stage again when its order lands [U33]', 'const keep = (m, k, v) => { m.delete(k); m.set(k, v); if (m.size > 16) m.delete(m.keys().next().value); };', 'const keep = (m, k, v) => { m.set(k, v); if (m.size > 16) m.delete(m.keys().next().value); };'],
   ['handle', IX, 'the `stop` of a living map no longer on gives the smoke back its old rule: while the living map put back on since stays on, every village smokes again — where it says smoke is something burning [U34]', 'if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }', 'setSmokeRule(null); if (map.living !== api) { if (!map.living) map.livingHeld?.stop?.(); return; }'],
   ['order', IX, 'a landing heard of again at its village keeps that village\'s first place among the sixteen kept (an order heard of again does not): a training read there after landings at fifteen other villages, another landing there and one more elsewhere is played here, after the stage played it [U35]', 'keep(ownLanded, k, wall());', 'if (ownLanded.has(k)) ownLanded.set(k, wall()); else keep(ownLanded, k, wall());'],
+  // ================ unit 5 (the reserve's footing, 2026-12-08: 938): the recruit of a training this map plays comes
+  // up the gate road from where the land allows a figure (living/paint.mjs entryFrom). The implementer's rewrites of
+  // the three lines that unit gave living/index.mjs — asked before the training is played, handed to the walk, kept
+  // with the moment —: the board's test holds all six; the third, [U38], only since it has pictures from close (in
+  // its own world's picture, at zoom 1.15, a figure is drawn no larger than at 1: people/crowds.mjs zoomBoost)
+  ['footing', IX, 'the walk of a training\'s recruit is not handed where it sets out: it comes up from the left of the gate road whatever lies there — over the water, where a lake lies there [U36]', 'seed: Number(t.seq) || 0, from });', 'seed: Number(t.seq) || 0 });'],
+  ['footing', IX, 'the moment of a training played here does not keep where its recruit set out (what `moments()` reads back has no `from`) [U37]', 'n: t.n, played: !!h, from });', 'n: t.n, played: !!h });'],
+  ['footing', IX, 'where the recruit sets out is asked of a picture at zoom 1, whatever the picture\'s: from close, where a figure is drawn taller and a player\'s character beside its start reaches over it, it sets out through the character [U38]', 'entryFrom(tiles, tile, seen?.view?.zoom ?? 1, map.art?.tokens ?? [])', 'entryFrom(tiles, tile, 1, map.art?.tokens ?? [])'],
+  ['footing', IX, 'where the recruit sets out is asked without the map\'s figures: it sets out through the player\'s character [U39]', 'entryFrom(tiles, tile, seen?.view?.zoom ?? 1, map.art?.tokens ?? [])', 'entryFrom(tiles, tile, seen?.view?.zoom ?? 1, [])'],
+  ['footing', IX, 'where the recruit sets out is asked without the board\'s tiles: every hex but the village\'s own is one nothing is known of, and it sets out on the left whatever lies there [U40]', 'entryFrom(tiles, tile, seen?.view?.zoom ?? 1, map.art?.tokens ?? [])', 'entryFrom([], tile, seen?.view?.zoom ?? 1, map.art?.tokens ?? [])'],
+  ['footing', IX, 'where the recruit sets out is not asked: it comes up from the left whatever lies there, and the moment keeps nothing of it [U41]', 'const from = entryFrom(tiles, tile, seen?.view?.zoom ?? 1, map.art?.tokens ?? []);', 'const from = undefined;'],
 ].map(([kind, file, name, find, put]) => ({ kind, file, name, find, put }));
 
 // `--not-held`: rewrites a check brought that the tests do NOT catch, each with why it is left so. The tool runs them
