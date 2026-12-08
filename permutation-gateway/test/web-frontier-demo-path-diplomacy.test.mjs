@@ -187,7 +187,9 @@ test('council banner: reused from the page (fix-rwp #demo-council) when it stand
 test('EN/JA tables have the same keys; page-app starts it; no key, wallet or network module is imported; no Math.random', () => {
   assert.deepEqual(P.TEXT_KEYS.en, P.TEXT_KEYS.ja);
   const app = src('../demo/src/page-app.mjs');
-  assert.match(app, /import \{ startDiplomacyFx \} from '\.\/diplomacyfx\.mjs';/);
+  // (lazy-pathfx: diplomacyfx.mjs comes in the path effects' chunk, pathfx-lazy.mjs)
+  assert.match(src('../demo/src/pathfx-lazy.mjs'), /export \{ startDiplomacyFx \} from '\.\/diplomacyfx\.mjs';/);
+  assert.match(app, /pathFxChunk\(\)\.then\(\(\{ startDiplomacyFx \}\)/);
   assert.match(app, /startDiplomacyFx\(document, \{ fx: pathFx \}\)/);
   const s = src('../demo/src/diplomacyfx.mjs');
   const imports = [...s.matchAll(/^import .* from '([^']+)';$/gm)].map(m => m[1]);

@@ -29,7 +29,7 @@ import { createWorldWatch, worldStateOf, worldEndedWord } from './flocalplay-end
 import { createLauncherWatch } from './flocalplay-ended.mjs';
 import { sessionNoticeOf } from './flocalplay-session.mjs';
 import { launcherLostBannerView } from './stale-banner.mjs';
-import { FS, invalidate, registerRenderers } from './fstate.mjs';
+import { FS, flush, invalidate, registerRenderers } from './fstate.mjs';
 import { clearWideSelect, selectedWide } from './fwide.mjs';
 import { EXPEDITION_POP, clearInspection } from './fexpedition.mjs';
 import { OUTBOUND_POP, clearOutbound } from './fexpedition-compose.mjs';
@@ -114,6 +114,8 @@ import { cardHead, fold, label } from './screens/parts.mjs';
 import { drawerOf, closeDrawer, drawerTitle, holdsLand, viewerState, LIFTS, DRAWER_ICON, WIDE, STAGE, settleRows, releaseRows } from './hud/drawer.mjs';
 import { icon, iconizeMapTools, watchArtIcons } from './hud/icons.mjs';
 import { hudInsets, noGoRects, CARDS_OVER_BOARD } from './hud/insets.mjs';
+// (fix-lp75, Q-LP75-1 ★(a): the build fan's free map and the pan before it opens)
+import { fanRoom, fanFits, fanSpot, panToSpot, cardRoom, cardSpan } from './hud/fanroom.mjs';
 import { mountTextures } from './hud/textures.mjs';
 import { createTerrain } from './map/terrain.mjs';
 import { provincePixel } from './map/layers.mjs';
@@ -122,6 +124,7 @@ import { audio as fxAudio } from './fx/audio.mjs';
 import { speakerOn, speakerPress } from './fx/speaker.mjs';
 import { emit as fxEmit } from './fx/bus.mjs';
 import { tollBanner } from './fx/stage.mjs';
+import { recordMarks } from './fx/aftermath.mjs';
 import * as keephand from './hud/keephand.mjs';
 import * as provstrip from './hud/provstrip.mjs';
 import './fx/sheetfx.mjs';   // [uxs-art] the handover pack's sprite-sheet effects: they hang themselves on the effects bus (conquest seasons only)
@@ -183,7 +186,10 @@ import * as reportScreen from './screens/report.mjs';
 import * as practiceScreen from './screens/practice.mjs';
 import * as onboardingCard from './screens/onboarding.mjs';
 import * as spectateScreen from './screens/spectate.mjs';
-import { FLAG, withFlag, restoreFlags } from './onboarding.mjs';
+// (fix-lp75, Q-LP75-4 ★(a): demoEnded — the demo's result stops the dial)
+import { FLAG, withFlag, restoreFlags, demoEnded } from './onboarding.mjs';
+// (fix-lp70b #572: the castle estimate on the march card; merge train 3 keeps fix-lp75's import line as it is pinned)
+import { castleEstimate, castleEstimateProvince } from './onboarding.mjs';
 import { useHerald, refresh as refreshPlay, onReread, adoptPinnedWorld, askSeason, takeSeason, seasonStale } from './controller.mjs';
 import { createPollLoop } from './poll-loop.mjs';
 import { kernel as loadKernel } from './wasm.mjs';
@@ -233,7 +239,10 @@ import { holdingRentNow, rentNow, rentSource } from './frent.mjs';
 import { UNIT_KINDS } from './people/units.mjs';
 import { momentSnapshot, detectMoments, liveMoments, mergeNewVillages } from './people/moments.mjs';
 import * as pins from './hud/pins.mjs';
-import { battleScene, startBattle, battleLive, endBattle, BATTLE_SPEEDS, PHASE } from './people/battle.mjs';
+import { battleScene, startBattle, battleLive, endBattle, BATTLE_SPEEDS, PHASE, PLAYBACK } from './people/battle.mjs';
+import { createPlaybackQuiet } from './hud/playquiet.mjs';
+import { recordScene, provinceAfterTurn } from './map/ownclash.mjs';
+import { warpEnd } from './people/warp.mjs';
 import { decode as decodeAccount } from './fcodec.mjs';
 import { fromBase64 } from '../sdk/bytes.mjs';
 import { tileHex, ringProvinces, homeNation, locate } from './fgeo.mjs';
@@ -262,6 +271,9 @@ export function chipText(chip) {
   if (!chip || (chip.bell === null && !chip.beforeGenesis)) return L`ターン —`;
   // (owner-answers-ui, Q-EUA2-4: on a faster clock the dial's game time also says its real length — seasonterms realTail)
   if (chip.beforeGenesis) return `${L`開始まで ${countdown(chip.secondsLeft)}`}${realTail(chip.secondsLeft)}`;
+  // (fix-lp75, Q-LP75-4 ★(a): the walletless demo's game has a result — the dial stands at the result's turn: overChip; on
+  //  the dial 「終了」 / "Over" is the large word and 「ゲーム」 / "Game" stands small beside it, as 「残り」 / "left" does)
+  if (chip.over) return L`ターン ${fmtNum(chip.bell)} · ゲーム終了`;
   // (past the program's end turn: this program takes no new order — said as that, not as the world being over)
   // (a local-play world its launcher has ended: the last turn it reached, and that it is over — B5)
   // (a KEPT world its launcher stopped is paused, its progress saved — owner decision 2026-11-24, LP14-1)
@@ -275,6 +287,8 @@ export function chipText(chip) {
 export function dialParts(chip) {
   if (!chip || (chip.bell === null && !chip.beforeGenesis)) return { label: L`ターン`, num: '—', left: '' };
   if (chip.beforeGenesis) return { label: L`開始まで`, num: countdown(chip.secondsLeft), left: '' };
+  // (fix-lp75, Q-LP75-4 ★(a): after the demo's result — overChip)
+  if (chip.over) return { label: L`ターン`, num: fmtNum(chip.bell), left: L`終了` };
   return { label: L`ターン`, num: fmtNum(chip.bell), left: chip.stopped ? worldEndedWord({ kept: !!chip.paused }) : chip.ended ? L`受付終了` : countdown(chip.secondsLeft) };
 }
 
@@ -289,7 +303,7 @@ export function dialMarkup(chip) {
   const out = [];
   // (owner-answers-ui, Q-EUA2-4: on a faster clock the line's real-time tail is too long for the round dial — it is
   //  kept whole for a screen reader, and the dial shows the few characters of realShort beside "left" instead)
-  const tail = chip && !chip.stopped && !chip.ended ? realTail(chip.secondsLeft) : '';
+  const tail = chip && !chip.stopped && !chip.ended && !chip.over ? realTail(chip.secondsLeft) : '';
   if (tail && rest.endsWith(tail)) rest = rest.slice(0, -tail.length);
   // (the word that says the time is what is LEFT, 「残り」 / "left", stands beside the time, small: 「9:26」 alone read as
   // time gone as well as time left: the design review of 2026-10-24. The rest of the glue stays for a screen reader)
@@ -313,13 +327,23 @@ export function dialMarkup(chip) {
   return out;
 }
 
+/**
+ * (fix-lp75, loop-play75 LP75-4, owner question Q-LP75-4 ★(a)) The dial's chip once the walletless demo's game has a
+ * result (`FS.demoEnded` {state, bell}, set by demo/src/goalhud.mjs; onboarding.mjs demoEnded): it stands at the result's
+ * turn and says the game is over in place of the time left — an idle game went on counting under the result to turn 762,
+ * while the goal card said every count stood. The world itself is not stopped (orders still go through, Q-LP38-1 (a)).
+ * Any other chip as it is.
+ */
+export const overChip = (chip, end) => (end && chip && chip.bell !== null && !chip.beforeGenesis ? { ...chip, over: true, ...(Number.isInteger(end.bell) && end.bell < chip.bell ? { bell: end.bell } : {}) } : chip);
 /** The dial's chip of a world confirmed ended (`FS.worldEnded`): its last turn, marked `stopped`; any other chip as it is. */
 export const stoppedChip = (chip, ended) => (ended && chip && chip.bell !== null && !chip.beforeGenesis ? { ...chip, stopped: true, ...(ended.paused === true ? { paused: true } : {}) } : chip);
 
 function renderChip() {
   const now = FS.chain?.now() ?? null;
   const chip = $('bell-chip');
-  if (chip) setHtmlIfChanged(chip, dialMarkup(FS.clock ? stoppedChip(bellChip(FS.clock, now), FS.worldEnded) : null));
+  // (fix-lp75, Q-LP75-4 ★(a): the demo's game has a result — the dial stands at its turn, overChip)
+  const over = FS.clock && demoEnded(FS) ? overChip(stoppedChip(bellChip(FS.clock, now), FS.worldEnded), FS.demoEnded) : null;
+  if (chip) setHtmlIfChanged(chip, over ? dialMarkup(over) : dialMarkup(FS.clock ? stoppedChip(bellChip(FS.clock, now), FS.worldEnded) : null));
   renderHudTick(now);
   FS.stale = staleness({ latestUnix: FS.record?.latestUnix, chainNow: now, behind: FS.chain?.behind() ?? null });
   const banner = $('stale-banner');
@@ -465,8 +489,10 @@ function settingsMarkup(FS) {
     <div class="choice-row" role="group" aria-label="${L`ガイドの強さ`}"><span class="choice-k">${L`ガイドの強さ`}</span><span class="seg">${guide.GUIDE_LEVELS.map(v => html`<button type="button" class="seg-btn" data-act="guide-level" data-v="${v}" aria-pressed="${guide.guideLevel(FS) === v ? 'true' : 'false'}">${guide.GUIDE_TEXT[v]()}</button>`)}</span></div>
     <div class="choice-row" role="group" aria-label="${L`戦いの演出`}"><span class="choice-k">${L`戦いの演出`}</span><span class="seg">${['normal', 'fast', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="battle-fx" data-v="${v}" aria-pressed="${(FS.ui?.battleFx ?? 'normal') === v ? 'true' : 'false'}">${BATTLE_FX_TEXT[v]()}</button>`)}</span></div>
     <div class="choice-row" role="group" aria-label="${L`動きの演出`}"><span class="choice-k">${L`動きの演出`}</span><span class="seg">${['full', 'reduced', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-level" data-v="${v}" aria-pressed="${(FS.ui?.effects ?? 'full') === v ? 'true' : 'false'}">${FX_LEVEL_TEXT[v]()}</button>`)}</span></div>
+    <div class="choice-row" role="group" aria-label="${L`画面の揺れ`}"><span class="choice-k">${L`画面の揺れ`}</span><span class="seg">${['on', 'light', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-shake" data-v="${v}" aria-pressed="${(FS.ui?.shake ?? 'on') === v ? 'true' : 'false'}">${v === 'on' ? L`オン` : v === 'light' ? L`弱め` : L`オフ`}</button>`)}</span></div>
     <div class="choice-row" role="group" aria-label="${L`音`}"><span class="choice-k">${L`音`}</span><span class="seg">${['on', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-sound" data-v="${v}" aria-pressed="${(fxAudio().muted ? 'off' : 'on') === v ? 'true' : 'false'}">${v === 'on' ? L`オン` : L`オフ`}</button>`)}</span></div>
     ${globalThis.__fxMusic ? html`<div class="choice-row" role="group" aria-label="${L`音楽`}"><span class="choice-k">${L`音楽`}</span><span class="seg">${['on', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-music" data-v="${v}" aria-pressed="${(globalThis.__fxMusic.on ? 'on' : 'off') === v ? 'true' : 'false'}">${v === 'on' ? L`オン` : L`オフ`}</button>`)}</span></div>` : ''}
+    ${fxAudio().bellChoice ? html`<div class="choice-row" role="group" aria-label="${L`ターンの合図音`}"><span class="choice-k">${L`ターンの合図音`}</span><span class="seg">${['on', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-bell" data-v="${v}" aria-pressed="${(fxAudio().bellOn ? 'on' : 'off') === v ? 'true' : 'false'}">${v === 'on' ? L`オン` : L`オフ`}</button>`)}</span></div>` : ''}
     ${onboardingCard.renderRestore(FS)}
     <div class="actions"><button type="button" class="btn" data-act="practice-open">${icon('swords')}${L`練習モードを開く`}</button><button type="button" class="btn" data-act="intro-open">${L`タイトルを見る`}</button></div>
     <p class="link-row"><a href="practice.html">${L`練習ページ`}</a>${fogActive(FS) ? '' : html` · <a href="spectate.html">${L`観戦ページ`}</a>`}${FS.agentWallet ? html` · <a href="agent.html" data-agent-link="1">${L`代理人のページ（テストUSDCで自動運転を任せる）`}</a>` : ''}</p></section>`;
@@ -807,6 +833,8 @@ function settleSoon() {
 globalThis.addEventListener?.('resize', settleSoon);
 /** The phone sheet (screens/shell.mjs `mountSheet`): `{set, state}` or null. */
 let sheetRef = null;
+// (fix-wyl16-stack, owner Q-W16L-1 (a): the HUD steps back while a flown-to playback plays — hud/playquiet.mjs)
+const playbackQuiet = createPlaybackQuiet({ root: () => globalThis.document?.documentElement ?? null, phone: () => phone(), sheet: () => sheetRef });
 const phone = () => !!globalThis.matchMedia?.(`(max-width: ${PHONE_MAX}px)`).matches;
 // (one answer for everything that moves: fx/motion.mjs, the system's setting and the player's own)
 const calm = () => fxMotion() !== 'full';
@@ -1395,7 +1423,10 @@ function renderDialPop(now = FS.chain?.now?.() ?? null) {
   const items = [...dialcard.nextBellItems(FS, { hostInfo: inspect.hostInfoOf(FS), decides: c?.kind === 'result' ? c : null }), ...protoHud.turnItems(FS)];
   // with a village the card is the list of this turn (hud/turnlist.mjs): what was ordered, what the next toll resolves, what happened
   const list = FS.mode === 'play' && holdsLand(FS) ? turnlist.renderTurnList(turnlist.turnModel(FS, { next: items, now: now ?? 0 })) : '';
-  const card = dialcard.renderDialCard(FS.clock ? bellChip(FS.clock, now) : null, items, list), markup = String(card);
+  // (verify-pr604, fix-lp75 Q-LP75-4 ★(a): after the demo's result the card under the dial says what the dial says — the
+  //  result's turn and that the game is over, overChip; it read "Turn 159 · Next turn in 3:20" under a dial at "Turn 151 · Game Over")
+  const chipNow = FS.clock ? bellChip(FS.clock, now) : null;
+  const card = dialcard.renderDialCard(demoEnded(FS) ? overChip(chipNow, FS.demoEnded) : chipNow, items, list), markup = String(card);
   // (the time left ticks every second: the card is rewritten around the control that has the focus, which keeps it)
   if (lastHtml.get('dial-pop') !== markup) { lastHtml.set('dial-pop', markup); keepState(el, () => setHtml(el, card)); }
 }
@@ -1969,14 +2000,27 @@ export const FAN = Object.freeze({ from: 205, to: -25, rx: 288, ry: 240, tok: { 
  * HUD's pieces for the whole arc (`data-mode="fan"`: each token's place is given in px from the village, which the
  * map projects to the page); otherwise, and for every other card and on phones, it is a card above the bar.
  */
+// (fix-lp75, Q-LP75-1 ★(a): the opening of the fan the camera has already been panned for — once per opening, so a drag
+//  of the map while the fan stands is not undone)
+let fanPanned = null;
 function placeHandPop(model = handNow()) {
-  if (!handPopEl || handPopEl.hidden || !model) return;
+  if (!handPopEl || handPopEl.hidden || !model) { fanPanned = null; return; }
   let mode = 'card';
   if (model.pop === 'build' && !FS.buildPick && !phone() && mapRef && FS.view.lod === 'tile') {
     const h = model.subject.holding, c = (x => project(x.q, x.r))(tileHex(h.p, h.q, h.tile));
-    const at = mapRef.project(c.x, c.y), ins = hudInsets(), W = globalThis.innerWidth ?? 1440, H = globalThis.innerHeight ?? 900;
-    const barTop = handEl.getBoundingClientRect().top || H;
-    const fits = at.x - FAN.rx - FAN.tok.w / 2 > 12 && at.x + FAN.rx + FAN.tok.w / 2 < W - 12 - ins.right && at.y - FAN.ry - FAN.tok.h / 2 > ins.top + 8 && at.y + FAN.head + (handPopEl.querySelector('.fan-full') ? 108 : 92) < barTop - 8;
+    const at = mapRef.project(c.x, c.y);
+    // (fix-lp75, loop-play75 LP75-1: the arc stood over the goal card and the "While you wait" panel down the map's left
+    //  side, which the fit test did not count — hud/fanroom.mjs measures the free map with them; where the camera is going
+    //  decides, so the fan opens while the pan below still runs and rides on the map with it)
+    // (verify-pr604: the free map is part of what was panned for — Esc from a tile pick that had closed another drawer
+    //  (More, Hosts …) panned for the map without the drawer, the drawer came back over the arc, and the fan fell to the
+    //  card with the village 170 px aside; a drawer that opens or closes and a resized window are panned for again, a drag is not)
+    const room = fanRoom(), foot = handPopEl.querySelector('.fan-full') ? 108 : 92, key = `${model.key}|${h.p},${h.q},${h.tile}|${room ? [room.left, room.top, room.right, room.bottom].map(Math.round).join(',') : ''}`;
+    let fits = fanFits(mapRef.project(c.x, c.y, { logical: true }), room, FAN, foot);
+    if (!fits && fanPanned !== key) {
+      const spot = fanSpot(room, FAN, foot);
+      if (spot && panToSpot(mapRef, c, spot, calm() ? 0 : 450)) { fanPanned = key; fits = fanFits(mapRef.project(c.x, c.y, { logical: true }), room, FAN, foot); }
+    }
     if (fits) {
       mode = 'fan';
       handPopEl.style.setProperty('--ax', `${Math.round(at.x)}px`);
@@ -1990,7 +2034,28 @@ function placeHandPop(model = handNow()) {
       });
     }
   }
+  if (mode !== 'fan' && !(model.pop === 'build' && !FS.buildPick)) fanPanned = null;
   if (handPopEl.dataset.mode !== mode) handPopEl.dataset.mode = mode;
+  placeBuildCard(mode === 'card' && model.pop === 'build' && !phone());
+}
+/**
+ * (fix-vpr604, owner question Q-VPR604-2 (a)) The Build list as the card above the bar on a wide screen with no room for
+ * the arc (1366 x 768, 1280 x 720): it stood over the "While you wait" panel. Its usual span is measured without the
+ * override, then kept inside the map's free strip at its height (hud/fanroom.mjs cardRoom / cardSpan): moved right of the
+ * left column and narrowed to the strip when needed (frontier.css `[data-span]`, four cards a row when narrow). Any other
+ * card, a phone, the fan: as before.
+ */
+function placeBuildCard(on) {
+  if (handPopEl.hasAttribute('data-span')) handPopEl.removeAttribute('data-span');
+  if (!on) return;
+  const r = handPopEl.getBoundingClientRect?.();
+  const band = r && r.width > 0 ? { top: r.top, bottom: r.bottom } : null, at = band ? { left: r.left, right: r.right } : null;
+  // (clear of the map's buttons and minimap where the strip beside them is wide enough; else clear of the wait panel and the drawer only)
+  const span = band ? cardSpan(cardRoom(globalThis.document, band), at) ?? cardSpan(cardRoom(globalThis.document, band, { right: false }), at) : null;
+  if (!span) return;
+  handPopEl.style.setProperty('--pop-l', `${span.left}px`);
+  handPopEl.style.setProperty('--pop-w', `${span.width}px`);
+  handPopEl.setAttribute('data-span', '');
 }
 
 /** Open a card of the bar (null closes it); the board is asked for a tile when the card needs one. */
@@ -2302,11 +2367,12 @@ async function startBuildPick(item) {
   renderHand();
   const o = r ? opts.find(x => x.p === r.p && x.q === r.q && x.tile === r.tile) : null;
   if (!o) {
-    // (let go: nothing is built; the card it came from comes back, the focus on the same building — #458/#460 focus rule)
+    // (let go: nothing is built; the card it came from comes back, the focus on the same building — #458/#460 focus rule;
+    //  D-loop-play66-2: a building of the closed "Other buildings" fold opens it first — focus() in a closed <details> does nothing)
     summary(() => L`建設をやめました`);
     if (back.tab && back.tab !== 'map') { FS.tab = back.tab; invalidate('panel', 'tabs', 'rail'); }
     renderHand();
-    setTimeout(() => { const b = globalThis.document?.querySelector?.(`[data-act="build"][data-item="${item}"]:not([disabled])`); if (b) b.focus({ preventScroll: true }); }, 60);
+    setTimeout(() => { const b = globalThis.document?.querySelector?.(`[data-act="build"][data-item="${item}"]:not([disabled])`); if (b) { const d = b.closest?.('details:not([open])'); if (d) d.open = true; b.focus({ preventScroll: true }); } }, 60);
     return null;
   }
   return handOrder(() => ACTIONS.build({ item: String(item), plot: `${o.p},${o.q},${o.tile}` }));
@@ -2936,6 +3002,12 @@ function updateForecast({ again = false } = {}) {
   //  seq/slot/bell. A ×60 check: the forecast made when the camp's province had fewer villages said "274–278 left" beside
   //  "Unopposed" read from the record that had since filled to 12 — the camp no longer fights. The old figures stay on
   //  the card while the new ones are made: no "calculating…" at every re-read)
+  // (fix-lp70, Q-LP70-2 (a): a flag castle out of sight — below — is forecast from its province's record, which nothing
+  //  else on the page keeps reading: asked for here while the card stands, within wantProvince's own wait, so a newer
+  //  record makes the estimate again as any destination's does)
+  const unseen = !!FS.survey && !FS.survey.showAll && FS.survey.levelOf(c.dest.p, c.dest.q, c.dest.tile) < 3;
+  const est = unseen ? castleEstimate(FS, c.dest) : null;
+  if (est && FS.mode !== 'practice') wantProvince(c.dest.p, c.dest.q, () => invalidate('map', 'panel'));
   const rev = envRev(FS.provinces.get(destKey));
   const stale = !!c.forecast?.ok && c.forecast.key === key && !c.forecast.pending && c.forecast.rev !== undefined && rev !== null && c.forecast.rev !== rev;
   if (!stale && c.forecast?.key === key && !c.forecast.pending && !(c.forecast.unread && (again || (c.forecast.why === 'NoRecord' && FS.provinces.has(destKey))))) return;
@@ -2943,7 +3015,11 @@ function updateForecast({ again = false } = {}) {
   // viewer cannot see among them, and its numbers would tell of them: a fort's tile out of sight said only "守り N"
   // while the forecast counted N and every host on it. The independent audit of 2026-10-24, older than the uplift,
   // which had made it easier to see. Same reading of sight as the card's: hud/marchcard.mjs)
-  if (FS.survey && !FS.survey.showAll && FS.survey.levelOf(c.dest.p, c.dest.q, c.dest.tile) < 3) {
+  // (fix-lp70, owner Q-LP70-2 (a); loop-play70 N-2: the walletless demo's flag castle — the path its goal card recommends —
+  //  never had a forecast: every castle not held is out of sight. There it is made from the castle's garrison alone —
+  //  onboarding.mjs castleEstimate / castleEstimateProvince: the holder's hosts on the castle's tile, every other host
+  //  left out — and marked an estimate on the card. The castle's province is read for it (above))
+  if (unseen && !est) {
     c.forecast = { key, ok: false, why: 'OutOfSight' }; c.compare = null; invalidate('panel'); return;
   }
   // (the destination province's record is not held: nothing to forecast from — said as not read, and the record is
@@ -2958,18 +3034,22 @@ function updateForecast({ again = false } = {}) {
   if (!stale) { c.forecast = { key, pending: true }; invalidate('panel'); }
   seasonKernel().then(k => {
     if (!mine()) return;
-    const env = FS.provinces.get(`${c.dest.p},${c.dest.q}`) ?? null, prov = env?.province ?? null, faction = FS.citizen?.faction ?? 0, made = envRev(env);
+    const env = FS.provinces.get(`${c.dest.p},${c.dest.q}`) ?? null, faction = FS.citizen?.faction ?? 0, made = envRev(env);
+    // (fix-lp70: a castle out of sight is forecast against its garrison alone — the estimate's own copy of the record)
+    const estNow = est ? castleEstimate(FS, c.dest) : null;
+    const prov = estNow ? castleEstimateProvince(env?.province ?? null, estNow) : env?.province ?? null;
     // (the record went while the rules were read — another world's, or let go: not read, not a forecast of nothing)
     if (!prov) { c.forecast = { key, ok: false, why: 'NoRecord', unread: true }; c.compare = null; return; }
     // S1: the program's own clash model over the destination's bytes (the keep, the forts and the caravans are in it), the
     // arrival worn by the towers its road crosses (hud/forecastmodel.mjs, workstream 07); else the page's own builder
-    const worn = s1On() && env?.provinceBytes ? marchWearOf(FS, { p: c.origin.p, q: c.origin.q, tile: c.host.tile }, c.route, c.host.unit) : null;
+    // (not for the castle estimate: the bytes are the whole record, every unseen host on it)
+    const worn = !estNow && s1On() && env?.provinceBytes ? marchWearOf(FS, { p: c.origin.p, q: c.origin.q, tile: c.host.tile }, c.route, c.host.unit) : null;
     const model = !!worn && !worn.blocked;
     const one = cc => (model ? modelForecast(k, cc, env.provinceBytes, faction, { wornBps: worn.bps }) : forecast(k, cc, prov, faction));
     let fc;
     // (a throw while it is worked out: not read — never taken for the rules' own refusal)
     try { fc = worn?.blocked ? { ok: false, why: 'PalisadeOnRoad' } : one(c); } catch (e) { fc = { ok: false, why: e?.code ?? 'Error', unread: true }; }
-    c.forecast = { key, ...fc, ...(model ? { model: true } : {}), ...(made !== null ? { rev: made } : {}) };
+    c.forecast = { key, ...fc, ...(model ? { model: true } : {}), ...(estNow ? { estimate: true } : {}), ...(made !== null ? { rev: made } : {}) };
     // the stances side by side (the card's comparison): once per destination, turn and retreat, not per stance chosen
     // (fix-loop22: and again when the destination's record changed under it, as the forecast is)
     const ck = compareKey(c);
@@ -3119,8 +3199,11 @@ function renderHudTick(now) {
   renderIntro();
   const pill = $('bell-pill');
   if (pill) {
-    if (pill.dataset.urgency !== m.urgency) pill.dataset.urgency = m.urgency;
-    $('bell-fill')?.style.setProperty('--f', m.frac.toFixed(3));
+    // (fix-lp75, Q-LP75-4 ★(a): after the demo's result the ring stops draining and never turns urgent — overChip)
+    const over = !!demoEnded(FS);
+    if (pill.dataset.urgency !== (over ? 'calm' : m.urgency)) pill.dataset.urgency = over ? 'calm' : m.urgency;
+    $('bell-fill')?.style.setProperty('--f', over ? '0.000' : m.frac.toFixed(3));
+    if ((pill.dataset.over ?? '') !== (over ? '1' : '')) pill.dataset.over = over ? '1' : '';
   }
   // The screen edge warns only while a march is being composed (the bell closes its arrival choice).
   const body = globalThis.document?.body;
@@ -3433,6 +3516,8 @@ function tickFeed() {
   // the toll's banner and beside its own mark, the first time a real turn was seen.
   const speed = BATTLE_SPEEDS[FS.ui?.battleFx ?? 'normal'] || 0;
   if (fresh.length) fxEmit('feed', { turn: snap.bell, fresh: fresh.map(x => ({ ...x, tile: feedTile(x), faction: FS.citizen?.faction ?? null, ...(x.battle && speed > 0 ? { scene: PHASE.end / speed, focus: !!FS.ui?.autoPan } : {}) })) });
+  // (WYL-16, verify-pr576b F2) a battle no scene will be staged for still leaves its aftermath, read from its record
+  for (const c of recordMarks(fresh, speed)) layAftermath(c.p, c.q, c.bell);
   items = [...items, ...protoNews()];
   if (!items.length) return;
   FS.feed = feed.pushFeed(FS.feed ?? [], items);
@@ -3446,13 +3531,14 @@ function tickFeed() {
  */
 async function clashTold(x) {
   const { p, q, bell } = x.battle;
-  let item = { ...x };
+  let item = { ...x }, scene = null;
   try {
-    const r = await heraldRef?.clash(p, q, bell).catch(() => null);
+    const [r, kernel] = await Promise.all([heraldRef?.clash(p, q, bell).catch(() => null), recordKernel()]);
     let before = null;
     try { before = r?.report?.province_before_b64 ? decodeAccount('Province', fromBase64(r.report.province_before_b64)) : null; } catch { before = null; }
-    const after = FS.provinces.get(`${p},${q}`)?.province ?? null;
-    const scene = r?.ok && r.inputs ? battleScene({ p, q, bell, inputs: r.inputs, before, after: after && after.resolvedNext > bell ? after : null }) : null;
+    // (fix-577: every side's "after" is the record's — map/ownclash.mjs recordScene —, never a later reading's)
+    const now = FS.provinces.get(`${p},${q}`)?.province ?? null;
+    scene = r?.ok && r.inputs ? recordScene({ p, q, bell, inputs: r.inputs, before, now, report: r.report, kernel }) : null;
     const mine = id => { try { const h = hostParts(id); return !!h && (FS.holdings ?? []).some(o => o.p === h.p && o.q === h.q && o.site === h.site); } catch { return false; } };
     const sides = t => [...(t.attackers ?? []), ...(t.defenders ?? [])];
     const tile = scene ? scene.tiles.find(t => sides(t).some(s0 => mine(s0.id))) ?? null : null;
@@ -3475,6 +3561,9 @@ async function clashTold(x) {
     }
   } catch (e) { console.error('frontier feed:', e); }
   const speed = BATTLE_SPEEDS[FS.ui?.battleFx ?? 'normal'] || 0;
+  // (WYL-16, verify-pr576b F2) a battle that is not staged — clash scenes only on request, or a battle among others,
+  // never staged here — leaves its aftermath from the report just read
+  if (scene && (!(speed > 0) || item.quiet)) fxEmit('aftermath', { scene, world: momentWorld(), turn: tollBell });
   if (!item.quiet) fxEmit('feed', { turn: FS.nowBell ?? item.bell, fresh: [{ ...item, tile: feedTile(item), faction: FS.citizen?.faction ?? null, ...(speed > 0 ? { scene: PHASE.end / speed, focus: !!FS.ui?.autoPan } : {}) }] });
   FS.feed = feed.pushFeed(FS.feed ?? [], [item]);
   invalidate('panel');
@@ -3824,6 +3913,7 @@ function syncBattleWorld() {
   battleSeen.clear();
   endOtherWorldBattles(world);
   if (battleKeepWorld !== undefined && battleKeepWorld !== world) { clearTimeout(battleBack); battleBack = null; camKeep.drop('battle'); battleKeepWorld = undefined; }
+  playbackQuiet(false);   // (Q-W16L-1 (a): an older world's scene no longer holds the HUD back)
   peopleCache.at = -1;
   // (a replay asked for in another world: its notice goes with it — the request itself is called off by playBattle.
   //  Corrected: only a notice of ANOTHER world. One asked in this world — the person pressed before this sync came
@@ -3831,12 +3921,14 @@ function syncBattleWorld() {
   if (FS.replayAsk && FS.replayAsk.world !== world) { FS.replayAsk = null; renderFeed(); }
   return world;
 }
-let battleBack = null;
+let battleBack = null, battleBackGo = null, battleSkipOff = null;
 // (2026-11-17, ⑦: the camera's place kept for a battle — camKeep 'battle' — belongs to the pinned world it was kept in
 //  (battleKeepWorld), and to the map as the person had last touched it then (`map.touchedAt`: every pointerdown — also
 //  a touch that only stops a flight, which the map's move count does not see —, the wheel, the map's keys). The way
 //  back is not taken into another world, nor after a person touched the map since: the kept place is let go instead)
 let battleKeepWorld, battleTouched = null;
+/** (wyl16-panlimit) The map's count of moves once a focused scene's own flights were made: the camera is still where they left it while it is the same. */
+let battleMoves = null;
 /** Scenes of another pinned world are ended where they are drawn: the map's own (FS.battles) and the effects layer's. */
 function endOtherWorldBattles(world) {
   const gone = (FS.battles ?? []).filter(b => b.world !== undefined && b.world !== world);
@@ -3846,9 +3938,11 @@ function endOtherWorldBattles(world) {
   mapRef?.invalidate();
 }
 /** Load a clash and play its scene on the map; `focus` moves the camera to it first. */
-export async function playBattle(p, q, bell, { focus = false, auto = false, still = null, asked = null } = {}) {
+export async function playBattle(p, q, bell, { focus = false, auto = false, still = null, asked = null, short = false } = {}) {
   const fx = FS.ui?.battleFx ?? 'normal';
-  if (auto && fx === 'off') return false;
+  // (verify-pr576 F2: with clash scenes "only on request" a scene the page would stage by itself is not staged, but
+  //  the scene is still built so its aftermath lies on the tiles — fx/aftermath.mjs; the return is after the emit below)
+  const unstaged = auto && fx === 'off';
   if (!heraldRef || ![p, q, bell].every(Number.isInteger)) return false;
   // (2026-11-17, ⑦: a clash belongs to the herald and the pinned world — with its generation — it was asked of. One the
   //  change overtakes is not staged: its inputs are another world's and this world's province would stand beside them,
@@ -3860,7 +3954,8 @@ export async function playBattle(p, q, bell, { focus = false, auto = false, stil
   //  of the same province is already playing is called off too: the older answer does not replace the newer picture.
   //  A scene asked for by name — the report's 見る — plays as before.)
   const world = momentWorld(), source = heraldRef;
-  const r = await source.clash(p, q, bell).catch(() => null);
+  // (fix-577: the page's kernel with it, which recomputes the record's outcome for the scene — map/ownclash.mjs recordScene)
+  const [r, kernel] = await Promise.all([source.clash(p, q, bell).catch(() => null), recordKernel()]);
   // (`asked`: an explicit request's own validity — app playAsked: still the last press, still the report it was pressed
   //  in (or still none). Checked here, before anything is staged, flown to or put on the map, like `still`; unlike
   //  `still` it does not make the request one the page stages by itself: a newer scene of the province does not call off
@@ -3873,11 +3968,18 @@ export async function playBattle(p, q, bell, { focus = false, auto = false, stil
   if (!r?.ok || !r.inputs) return false;
   let before = null;
   try { before = r.report?.province_before_b64 ? decodeAccount('Province', fromBase64(r.report.province_before_b64)) : null; } catch { before = null; }
-  const after = FS.provinces.get(`${p},${q}`)?.province ?? null;
+  const now = FS.provinces.get(`${p},${q}`)?.province ?? null;
   // (the viewer's own villages in the province: the map draws them larger, and a fight there is staged before them)
   const ownTiles = new Set((FS.holdings ?? []).filter(h => h.p === p && h.q === q && Number.isInteger(h.tile)).map(h => h.tile));
-  const scene = battleScene({ p, q, bell, inputs: r.inputs, before, after: after && after.resolvedNext > bell ? after : null, ownTiles });
+  // (fix-577, verify-pr577b F-1: the playback equals the record. The province the page holds now was taken as the turn's
+  //  "after" whenever it had resolved that turn — a reading turns later, after a host had left, staged the defenders as
+  //  wiped out and the attacker as the winner. Each side's after is now the record's own: map/ownclash.mjs recordScene)
+  const scene = recordScene({ p, q, bell, inputs: r.inputs, before, now, report: r.report, kernel, ownTiles });
   if (!scene) return false;
+  // (WYL-16) what the fight leaves on its tiles for a few turns — also when the scene itself is not staged below (fx/aftermath.mjs)
+  // (`turn`: the page's turn now — the marks' age counts from it, not from the clash's own turn: verify-pr576 F1)
+  fxEmit('aftermath', { scene, world, turn: tollBell });
+  if (unstaged) return false;
   // (a scene the page stages by itself, with no flight to it — "pan to combat" is the player's to switch on — plays
   // only where it can be seen whole: staged at the edge of the picture it was cut by the screen. Out of sight, the
   // turn's notice keeps its 見る, which flies there and plays it)
@@ -3890,6 +3992,16 @@ export async function playBattle(p, q, bell, { focus = false, auto = false, stil
       if (!whole) return false;
     }
   }
+  // (wyl16-panlimit, owner #577 P-4: a replay pressed in a report framed its scene around the report's own dialog. It
+  //  stood in the middle of the map when the stage was measured and was gone a moment later, so the battle played in
+  //  the strip under it, half under the dock — on any tile, not only at the open land's edge. The report is left here:
+  //  still only once the clash is read and there is a scene (`asked` has just answered that the open report is the one
+  //  the press was made in), and the page is drawn without it now, in this same stretch — no second wait —, so the
+  //  flight and the effects layer's stage (fx/battle.mjs battleFrame, measured afresh) are those of the page as it is
+  //  while the scene plays)
+  if (focus && asked && FS.report) { leaveReport(); flush(); }
+  // (Q-W16L-1 (a): and the HUD steps back before the stage is measured — the sheet folded, the cards faded)
+  if (focus && mapRef) playbackQuiet(true);
   // the camera flies in, to the part of the map no sheet covers (map/fmap.mjs flyTo)
   if (focus && mapRef) {
     // (and comes back when the scene is over, unless the player has moved it: hud/camkeep.mjs)
@@ -3898,22 +4010,66 @@ export async function playBattle(p, q, bell, { focus = false, auto = false, stil
     battleKeepWorld = world;
     if (camKeep.keep('battle')) battleTouched = mapRef.touchedAt ?? null;
     mapRef.flyTo({ p, q, tile: scene.tiles[0].idx, zoom: 2.1 }, 500);
-    const secs = PHASE.end / (BATTLE_SPEEDS[fx] || 1) + 0.9;
+    // (wyl16-playback: the short playback's own length — people/battle.mjs PLAYBACK)
+    const secs = (short ? warpEnd(PLAYBACK.knots) : PHASE.end / (BATTLE_SPEEDS[fx] || 1)) + 0.9;
     clearTimeout(battleBack);
     // (the flights to the scene are the page's and the effects layer's own; a place the player goes to meanwhile is
     // reported by name: goToItem, the plate, a selection that flies)
-    battleBack = setTimeout(() => {
-      battleBack = null;
+    battleSkipOff?.(); battleSkipOff = null;
+    const back = () => {
+      battleBack = null; battleSkipOff?.(); battleSkipOff = null; playbackQuiet(false);
       if (momentWorld() !== world || (mapRef?.touchedAt ?? null) !== battleTouched) { camKeep.drop('battle'); return; }
-      camKeep.back('battle', { ms: calm() ? 0 : 420, slack: Infinity });
-    }, secs * 1000);
+      const went = camKeep.back('battle', { ms: calm() ? 0 : 420, slack: Infinity });
+      // (wyl16-panlimit, owner #577 P-4 (a): the flight to a battle is not held by the pan's limit — a clash on the
+      //  open land's edge is framed like any other — and the camera is inside the limit again once the scene is over:
+      //  it goes back to where it was, or, with no way back and still where the scene's flights left it, settles inside)
+      if (!went && (mapRef?.moves ?? 0) === battleMoves) mapRef?.settleInside?.(calm() ? 0 : undefined);
+    };
+    battleBack = setTimeout(back, secs * 1000);
+    battleBackGo = back;
   }
-  const play = startBattle(scene, performance.now() / 1000, BATTLE_SPEEDS[fx] || 1);
+  // (wyl16-playback, r0ze WYL-16: a clash asked for by name — the notice's 見る / View, a report's replay — is the short
+  //  playback, move → attack → hit → kill in ≤ 2.5 s on the scene's bent clock, skippable; the record and the scene are
+  //  the same. A scene the page stages by itself keeps the setting's pace)
+  const play = startBattle(scene, performance.now() / 1000, BATTLE_SPEEDS[fx] || 1, short ? { warp: PLAYBACK.knots } : {});
   play.world = world;
+  // (fix-577, verify-pr577b F-5: a skipped playback ends 1.4 s after the press — its result standing, then the exit —
+  //  and the camera comes back then, not at the full playback's length, which left it on an empty stage for ~3 s)
+  if (short && focus && mapRef && battleBack) {
+    const timer = battleBack, back = battleBackGo;
+    battleSkipOff = fxOn('battle:skip', e => {
+      if (e?.play !== play) return;
+      battleSkipOff?.(); battleSkipOff = null;
+      if (battleBack !== timer) return;
+      clearTimeout(battleBack);
+      battleBack = setTimeout(back, (warpEnd(PLAYBACK.skipped) + 0.9) * 1000);
+    });
+  }
   FS.battles = [...(FS.battles ?? []).filter(b => !(b.scene.p === p && b.scene.q === q)), play];
   // staged by the effects layer (fx/battle.mjs): the dimmed map, the scene on its own canvas, the title
   fxEmit('battle', { play, focus, zoom: focus ? 2.1 : null, viewerFaction: FS.citizen?.faction ?? null, lossText: n => L`−${fmtNum(n)} 兵`, numText: n => fmtNum(n) });
+  // (the map's count of moves once the scene's own flights are made: the page's above and the effects layer's)
+  if (focus && mapRef) battleMoves = mapRef.moves ?? 0;
   mapRef?.invalidate();
+  return true;
+}
+/**
+ * (WYL-16, verify-pr576b F2, owner Q-VPR576-1 a) Lay a clash's aftermath from its record, without staging a scene:
+ * the same scene playBattle builds, reported to fx/aftermath.mjs with the page's turn (its age counts from it).
+ */
+async function layAftermath(p, q, bell) {
+  if (!heraldRef || ![p, q, bell].every(Number.isInteger)) return false;
+  const world = momentWorld(), source = heraldRef;
+  const [r, kernel] = await Promise.all([source.clash(p, q, bell).catch(() => null), recordKernel()]);
+  if (momentWorld() !== world || heraldRef !== source || !r?.ok || !r.inputs) return false;
+  let before = null;
+  try { before = r.report?.province_before_b64 ? decodeAccount('Province', fromBase64(r.report.province_before_b64)) : null; } catch { before = null; }
+  // (fix-wyl16-stack: the marks' losses are the record's too — map/ownclash.mjs recordScene, as playBattle and clashTold
+  //  (fix-577 F-1) —, never a later reading's, where a host that bounced home reads as destroyed)
+  const now = FS.provinces.get(`${p},${q}`)?.province ?? null;
+  const scene = recordScene({ p, q, bell, inputs: r.inputs, before, now, report: r.report, kernel });
+  if (!scene) return false;
+  fxEmit('aftermath', { scene, world, turn: tollBell });
   return true;
 }
 /** A clash that resolved in a province the page has loaded plays once, when it is new. */
@@ -4091,18 +4247,23 @@ let tollBell = null, urgentBell = null;
  */
 function ringToll(bell, left = null) {
   if (!Number.isInteger(bell)) return;
+  // (fix-vpr604, owner Q-VPR604-1 (a): the demo's game has its result — the dial stands at that turn (fix-lp75); the toll
+  //  keeps its ripple on the map, as the world goes on, but no "A new turn" banner, no chime, no swing of the dial, no tick)
+  const quiet = !!demoEnded(FS);
   if (tollBell !== null && bell > tollBell) {
     const h = hud.activeHolding(FS);
     // (recs-lp41-43, Q-LP43-3 (a): before Join — no nation yet, the nations sheet up — no banner; the bell and the dial only)
-    fxEmit('bell', { turn: bell, home: h && Number.isInteger(h.tile) ? { p: h.p, q: h.q, tile: h.tile } : null, banner: tollBanner(FS) });
+    fxEmit('bell', { turn: bell, home: h && Number.isInteger(h.tile) ? { p: h.p, q: h.q, tile: h.tile } : null, banner: tollBanner(FS) && !quiet, quiet });
     // (buildings on tiles slice 2, Q-BLD-9: "+15" over each own building tile — fx/stage.mjs playPlotYields)
     if (plotsOn(FS)) { const chips = plotYieldChips(FS, FS.chain?.now?.() ?? null); if (chips.length) fxEmit('plots:yield', { turn: bell, chips, home: FS.plots?.village ?? null }); }
     const dial = $('bell-pill');
-    if (dial?.classList) { dial.classList.remove('toll'); void dial.offsetWidth; dial.classList.add('toll'); }
+    if (dial?.classList && !quiet) { dial.classList.remove('toll'); void dial.offsetWidth; dial.classList.add('toll'); }
     // (a clock that runs fast: the page reads again now and when the turn before last is resolved)
     if (FS.mode === 'play') tolled();
   }
-  if (Number.isFinite(left) && left <= 30 && left >= 0 && urgentBell !== bell) { urgentBell = bell; fxEmit('turn:urgent', { turn: bell, secondsLeft: left }); }
+  if (Number.isFinite(left) && left <= 30 && left >= 0 && urgentBell !== bell) { urgentBell = bell; fxEmit('turn:urgent', { turn: bell, secondsLeft: left, quiet }); }
+  // (verify-pr576 F4: the page's first turn, with no toll — the battle aftermath counts its marks' age from it)
+  if (tollBell === null) fxEmit('turn:known', { turn: bell });
   tollBell = bell;
 }
 
@@ -4113,8 +4274,8 @@ const VILLAGE_TODO = Object.freeze({ build: 'build', muster: 'muster', full: nul
 function leaveReport() { if (FS.report) { FS.report = null; invalidate('panel'); } }
 /**
  * A clash asked for by name (2026-11-17, ⑦: 戦いを再生 / 見る — the report, the notices, the tracker, the inspector, the turn
- * list). The report it was pressed in stays open while the clash is read, and is left only once the scene is on the map
- * (playBattle true). "No scene" (false, or a throw) keeps the report as it was and says so under its button, which reads
+ * list). The report it was pressed in stays open while the clash is read, and is left by playBattle once the clash is read
+ * and there is a scene, before the scene is framed (wyl16-panlimit). "No scene" (false, or a throw) keeps the report as it was and says so under its button, which reads
  * again when pressed. A request the change of world or herald called off (null) is not a failure: nothing is said and
  * nothing is restored. Only the last press answers: an earlier one that comes back later neither closes nor marks the
  * report. A report the person opened or closed meanwhile is theirs: it is neither closed nor marked by this request.
@@ -4144,7 +4305,7 @@ async function playAsked(p, q, bell) {
   //  person's replay of an older clash is not called off by a newer scene there)
   const asked = () => req === playAskSeq && (FS.report ?? null) === rep && reportWorld() === world;
   let ok = false;
-  try { ok = await playBattle(p, q, bell, { focus: true, asked }); } catch (e) { console.error('frontier battle play:', e); ok = false; }
+  try { ok = await playBattle(p, q, bell, { focus: true, asked, short: true }); } catch (e) { console.error('frontier battle play:', e); ok = false; }
   if (req !== playAskSeq) return;
   if (rep) rep.playing = false;
   // (outside a report: the scene plays → the notice goes; "no scene" (false, or a throw) with nothing changed since →
@@ -4886,7 +5047,11 @@ export const HUD_ACTIONS = {
   },
   // how much may move (fx/motion.mjs reads FS.ui.effects) and the sound's mute (fx/audio.mjs, remembered on this device)
   'fx-level': d => { if (!['full', 'reduced', 'off'].includes(d.v)) return; const sc = scope(); FS.ui = sc ? saveUiOver(sc, { effects: d.v }) : { ...(FS.ui ?? {}), effects: d.v }; invalidate('panel', 'map'); },
+  // (WYL-16) the screen shake's own switch (fx/motion.mjs shakeWanted reads FS.ui.shake)
+  'fx-shake': d => { if (!['on', 'light', 'off'].includes(d.v)) return; const sc = scope(); FS.ui = sc ? saveUiOver(sc, { shake: d.v }) : { ...(FS.ui ?? {}), shake: d.v }; invalidate('panel'); },
   'fx-sound': d => { fxAudio().setMuted(d.v !== 'on'); renderSound(); invalidate('panel'); },
+  // the turn chime's own on / off (fx/audio.mjs `setBellChoice`: only the walletless demo has the row; off until turned on)
+  'fx-bell': d => { fxAudio().setBellOn?.(d.v === 'on'); invalidate('panel'); },
   // the background music's own on / off (fx/music.mjs; only a page with a music pack has `__fxMusic`: the walletless demo)
   'fx-music': d => { globalThis.__fxMusic?.setOn(d.v === 'on'); invalidate('panel'); },
   'battle-fx': d => { if (!['normal', 'fast', 'off'].includes(d.v)) return; const sc = scope(); FS.ui = sc ? saveUiOver(sc, { battleFx: d.v }) : { ...(FS.ui ?? {}), battleFx: d.v }; invalidate('panel'); },
@@ -4965,6 +5130,9 @@ function setFlags(next) {
 }
 const setFlag = (flag, add = true) => setFlags(withFlag(FS.ui?.dismissed ?? [], flag, add));
 
+/** (fix-577) The season's kernel for a replay's recompute of the record (map/ownclash.mjs recordScene), or null. */
+const recordKernel = () => seasonKernel().catch(() => null);
+
 /** The page's kernel, with the season's ruleset required (practice and verify refuse another). */
 async function seasonKernel() {
   // (TEST-ONLY coexist lane: its Season's kernel is the S1 one under flocalplay-lane.mjs's one alias; every other hash: itself)
@@ -5008,7 +5176,7 @@ export async function openReport(p, q, bell) {
     try { FS.report.before = r.report?.province_before_b64 ? decodeAccount('Province', fromBase64(r.report.province_before_b64)) : null; } catch { FS.report.before = null; }
     const now = FS.provinces.get(`${p},${q}`)?.province ?? null;
     // (resolved through that bell, and no later clash there: quiet turns since change nothing that fought)
-    FS.report.after = now && now.resolvedNext > bell && (now.resolveSummary?.bell ?? bell) <= bell ? now : null;
+    FS.report.after = provinceAfterTurn(now, bell);
     FS.report.destroyed = now?.resolveSummary?.bell === bell ? Number(now.resolveSummary.destroyed ?? 0) : null;
   }
   if (r.ok && FS.mode === 'play') setFlag(FLAG.report);
@@ -5928,7 +6096,7 @@ export async function boot() {
     iconizeMapTools(globalThis.document);
     // (fix-loop5, B-13: an illustrated icon that failed to load — the server out of reach for a moment — is asked again)
     watchArtIcons(globalThis.document);
-    startFx({ map, canvas, effects: () => FS.ui?.effects });   // the effects layer and, with ?fx=, its demo switch (fx/index.mjs)
+    startFx({ map, canvas, effects: () => FS.ui?.effects, shake: () => FS.ui?.shake });   // the effects layer and, with ?fx=, its demo switch (fx/index.mjs)
     // `?fx=hand-…`: the conquest panels alone, from records of finished runs, under the demo tag (hud/handdemo.mjs; loaded on demand)
     try { const q = new URLSearchParams(globalThis.location?.search ?? ''); if (/(^|,)\s*hand-/.test(q.get('fx') ?? '')) import('./hud/handdemo.mjs').then(m => m.startHandDemo({ params: q })).catch(e => console.warn('hand demo:', e)); } catch { /* no address */ }
     renderLenses();

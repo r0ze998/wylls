@@ -1,0 +1,110 @@
+# ⑬ External residents on devnet, operator-paid: runbook
+
+**日本語の要約**
+1. r0ze さんの決定（2026-12-07 18:55「item 13 の devnet 外部住民は、item 25 と同じ形の1日の上限の中で運営が払う」）の実装です。住民（⑬ の頭とランナー）は自分のウォレットを手元で作りますが、SOL は1枚も持たず、入金も頼みません。
+2. 住民が送る取引はすべて、ゲートウェイの item 25 の「運営が払う」道を通ります。参加（#554 POST /f/join）、最初の村（#562 POST /f/relay、ウォレットごとに一度）、村の命令（#561 POST /f/devnet-play/act/sponsored、手数料だけ）です。この三つを運営が払わないゲートウェイでは、住民は始まりません。
+3. 行軍・広い土地の申し込み・砦など、運営が払わない命令は署名する前に断ります。ウォレット払いに切り替えることは決してありません。
+4. 上限は二重です。運営の帳簿（1日の件数と SOL、ウォレットごと、ネットワークごと）に加えて、住民自身の上限（既定で1日 48 回、0.02 SOL、送る間隔 20 秒。上限の上限は 200 回・0.1 SOL・5 秒）があります。運営の上限に当たったら、運営の次の日（JST 0 時）まで止まります。
+5. 前提は #554・#561・#562 のマージと、生きたゲートウェイのフラグ、中継 payer への入金（Q-I25-1-1）です。2026-12-07 の時点では、どれもまだ済んでいません。
+
+## 1. What it is
+- Program: `workstreams/13-citizens/resident/devnet/client.mjs`, with its write path in `transport.mjs`.
+- It uses the local resident's brain and runner: `resident/local/brain.mjs` and `runner.mjs` `localStep`. That means one decision a turn, a restart-safe journal, and no transaction ever sent twice.
+- It reads the public herald (`/h/season`, `/h/status`, `/h/me/<own>`, `/h/province/*`) and writes to the gateway (`/gw` behind the herald).
+- It uses no model, no paid API, and no MCP.
+
+| order | route | who signs | who pays |
+|---|---|---|---|
+| Join | `GET /f/relay`, then `POST /f/join` (item25-1, #554) | the resident's wallet, as the Join authority | the operator's pool payer: fee and Citizen rent |
+| first village (PlaceHome / FileTicket) | `POST /f/relay` (item25-1-village, #562) | the wallet, as actor | the pool payer: fee and Holding rent, once per wallet |
+| Harvest, Build, Train, Muster, WideHarvest/Build/Train/Muster, TerritoryClaim | `POST /f/devnet-play/act/context` (sponsored context), then `POST /f/devnet-play/act/sponsored` (item25-actions, #561) | the resident's SESSION key (named in its Join) | the pool payer: the fee only (an act that would make it pay rent is refused, `SponsorActPaysRent`) |
+| every send | `GET /f/tx/{signature}` | – | – (a read) |
+
+- The Join's session key is a second key of the resident's own, not its wallet. #561 refuses an act signed by the wallet itself.
+- A Join session lasts at most 30 days (`proc/citizen.rs`, `MAX_SESSION_SECS`). The resident asks for 30 days minus 600 s.
+- **Not operator-paid, so never sent:** Depart, ExpeditionDepart (#564, Q-I25-D-1 open), WideClaim, FileOutpost, SetSession, and a second village. The resident refuses these with `ResidentNotOperatorPaid` before it builds or signs anything.
+
+## 2. Before the first resident (operator)
+1. Merge, in this order: #554 → #561 → #562 → this PR. (#562 and #561 both edit `join-sponsor.mjs`, `relay.mjs` and `config.mjs`; whichever merges second must be rebased.)
+2. Restart the live gateway with all three switches, as SPONSORED-JOIN-RUNBOOK.md says:
+   - `--sponsor-join` with the daily count and SOL caps;
+   - `--sponsor-first-village`;
+   - `--sponsor-acts` (Q-I25-A-1 (a): `--sponsor-acts-daily-count 2000 --sponsor-acts-per-wallet 200 --sponsor-acts-per-ip 400`).
+3. Fund the relay pool (Q-I25-1-1). It pays nothing below `--min-pool-sol`.
+4. Check the gateway's info: `POST /gw/f/devnet-play/act/context {"schema":"frontier-devnet-play-act-info-v1"}` must show `join.sponsored`, `first_village.sponsored` and `actions.sponsored` all `true`. The resident checks the same and refuses to start otherwise (`DevnetNotOperatorPaid`).
+
+## 3. Cost, and how many residents fit in the caps
+- One resident's start, at devnet's 5,080 lamports a byte:
+  - Join: 2,610,960 lamports.
+  - First village: 7,162,640 lamports.
+  - Total: 9,773,600 lamports (`transport.mjs` `WORST_LAMPORTS`; the same figures as join-sponsor.mjs `DEVNET_WORST`).
+- Each act costs 10,000 lamports (two signatures).
+- At the default of 48 sends a day, a resident spends at most 0.00048 SOL a day on acts after its start.
+- The operator's per-network limits are what bind residents run from one machine:
+
+| limit (Q-I25 recommended values) | per network per day | so, from one machine |
+|---|---|---|
+| sponsored Joins (`--sponsor-join-per-ip 3`) | 3 | at most 3 new residents a day |
+| sponsored first villages (`perIp`, own count) | 3 | the same 3 |
+| fee-paid acts (`--sponsor-acts-per-ip 400`) | 400 | 8 residents at 48 acts a day |
+
+- Residents share the daily SOL cap with players. One resident's start is one player's start, so keep residents to a few per day.
+- A resident run behind the herald's tunnel counts against the operator's own network address (X-Forwarded-For).
+
+## 4. Running one resident
+```sh
+H=https://<public host>        # the herald; the gateway is $H/gw
+node workstreams/13-citizens/resident/devnet/client.mjs \
+  --gateway $H/gw --herald $H \
+  --key <dir>/wallet.json --session-key <dir>/session.json --new-key \
+  --dir <absolute state dir> --nation 2 \
+  --expect-program GGFRJr9dwzq5g4Dj4w1gN9DdSwhVz1McfUGtekiECMrr --expect-season 5iDH2fZy6jstCpHRvnVxAKY5xqnS63ohAyayvVNPLBHJ
+```
+- **Keys:** `--new-key` makes two TEST-only key files (mode 0600, the external-resident `key.mjs` format), if their paths are free.
+  - Only public addresses and signatures leave the process. The log never holds key bytes.
+  - Never fund the wallet: the resident does not need SOL, and never asks for it.
+- **Stop:** `touch <dir>/HALT`, which it reads at the next look, or SIGINT / SIGTERM.
+- **State dir:**
+  - `state.json` and `decisions.jsonl`: the runner's, as locally.
+  - `devnet-sigs.json`: the resident's own signature → the transaction signature (the pool payer's).
+  - `devnet-budget.json`: today's sends and lamports, and any pause.
+
+| flag | default | ceiling | meaning |
+|---|---|---|---|
+| `--max-sends-day` | 48 | 200 | operator-paid sends a day (the operator's day, JST midnight) |
+| `--max-sol-day` | 0.02 | 0.1 | operator lamports a day, counted at the worst case |
+| `--min-gap-ms` | 20,000 | ≥ 5,000 | between two sends |
+| `--cadence-ms` | 15,000 | – | between two looks |
+| `--expect-program` / `--expect-season` | none | – | refuse a gateway that serves another program or Season |
+| `--gateway` / `--herald` | required | – | https, or http on localhost / 127.0.0.1 only; herald reads are pinned to that one base |
+
+## 5. Abuse and rate limits (both sides)
+- **Operator side** (item 25, unchanged here):
+  - daily count and SOL caps;
+  - per wallet: one Join a day, one first village ever, 200 acts a day;
+  - per network: 3 Joins, 3 first villages and 400 acts a day;
+  - signature, replay and session checks before anything is reserved;
+  - a simulation drain guard;
+  - fail-closed durable commit before any send.
+- **Resident side** (`transport.mjs`):
+  - its own budget (above), counted before the bytes leave, and given back when the gateway refused before sending;
+  - the gap between sends;
+  - a daily-cap answer (`Sponsor*DailyCount|DailySol|WalletLimit|IpLimit`, with `retryAt`) pauses it until the operator's next day;
+  - `OperatorLowFunds`, `RateLimited` or an unavailable book pauses it for 30 minutes;
+  - an answer meaning "never for this wallet" stops it, and it never falls back to wallet-paid: `SponsorJoinOff`, `SponsorActOff`, `SponsorVillageUsed`, `SponsorActNotSession`, `SponsorActSessionExpired`, …;
+  - one action a turn (runner).
+- The operator watches `GET /f/operator/sponsor-join` (operator token): residents appear there as ordinary wallets.
+
+## 6. Smoke test record (2026-12-07, item13-devnet-residents)
+- **Setup:** a throwaway gateway, built from #561 + #562 combined locally, on 127.0.0.1:41590/41591, against devnet World 3. Caps: 0.02 SOL a day, 4 Joins, 40 acts. Its pool key came from a fresh local seed.
+- **Result (`dryrun-1/2.jsonl`):** the resident discovered World 3 and read the live herald (turn 1628). The brain chose Join. The gateway's relay path took the wallet-signed Join and refused it before sending, with `OperatorLowFunds` (the pool held 0 SOL). The resident gave the send back to its budget and paused. No SOL was spent.
+- **Not done:** the live send.
+  - The devnet RPC faucet is closed (`410 … faucet.solana.com`).
+  - Moving operator SOL needs r0ze's OK.
+  - Also, the live relay pool (`Hce7mcit…`) held 0 SOL.
+  - Re-run this section's §4 command against the live gateway once §2 is done.
+
+## 7. Known limits
+- After 30 days the session expires. SetSession is wallet-only and wallet-paid, so the resident stops (`SponsorActSessionExpired`). Making a new resident means a new wallet, and so a new Join, counted against the caps.
+- The resident plays the heartland only (`wide: false`): no wide-land eyes, territory eyes, goals or plans on devnet yet.
+- A crash between a POST and its answer leaves the line without a transaction signature. The runner expires it after 120 s and never sends it again; the order may still have landed.

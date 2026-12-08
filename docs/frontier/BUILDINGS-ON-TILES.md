@@ -1,7 +1,11 @@
 # Buildings on tiles: design draft (walletless demo)
 
-> Status: slices 1–2 are built (#508, #511); the rest is planned in docs/frontier/BLD-SLICE3.md (PR #527).
-> 状況：スライス 1〜2 は実装済み（#508、#511）。残りは docs/frontier/BLD-SLICE3.md（PR #527）で計画しています。
+> Status: implementation slices 1–3 are built in the walletless demo (#508, #511, #533 "make it understandable"; #531
+> before it). They are not cut the same way as §7's S1–S5. Slice 3's plan, docs/frontier/BLD-SLICE3.md, is only in
+> draft PR #527 (not on main). The "nothing built" lines below are the draft's own record.
+> 状況：体験版で実装スライス 1〜3 を作りました（#508、#511、#533「分かりやすく」。その前に #531）。§7 の S1〜S5 とは
+> 区切りが違います。スライス 3 の計画 docs/frontier/BLD-SLICE3.md は draft PR #527 にだけあります（main にはありません）。
+> 下の「まだ何も作っていません」は下書きの時点の記録です。
 
 Status: **DESIGN DRAFT, nothing built.** Requested by r0ze on 2026-12-05 11:33/11:34 JST. The early village "barely
 moves". A building (a Farm and so on) should stand **on a map tile**, with art of its own for each kind. **The player
@@ -319,3 +323,6 @@ decision. Q-BLD-3's and Q-BLD-11's bases were corrected after review (§3.2, §5
 - **Q-BLD-13** the village's annexes once buildings stand on tiles: keep at far zoom only (**recommended**) / remove / keep — *decided 2026-12-05: far zoom only (rec)*
 - **Q-BLD-14** art direction: is the code-drawn village style (this mock) right, or should the tile buildings use the
   handover pack's "building boards" (not brought in, `art/README.md`)? — *decided 2026-12-05: code-drawn, like the villages (rec)*
+  — *follow-up 2026-12-08 20:15 (r0ze 「ガンガン進めて」): in the walletless demo the tiles now use big Blender sprites
+  (village-bld-art, `art/buildings2/`, lazy-loaded by `map/buildings2.mjs`); the code art stays as the fallback and with
+  `?bld2=off` (PLAY-DEMO §5a)*
