@@ -21,6 +21,18 @@ What each kind keeps in every look, so the six kinds stay readable. On grassland
 
 River tiles, a site's clearing and the old baked mountain and forest art (`?relief=0`) have no baked look: on a biome's land `tint` recolours the first art once per sprite.
 
+## Expansion (2026-12-08 20:10)
+
+32 more sprites a size (104 in all, 312 files, about 1.4 MB):
+
+| What | Sprites |
+|---|---|
+| Temperate variants 7–8 of the three commonest kinds | `grassland_7` (a great tree), `grassland_8` (heather), `plains_7` (sunflowers), `plains_8` (a lone tree), `hills_7` (a crag), `hills_8` (hills in flower) |
+| The coast: temperate grassland and plains that touch water wear a beach (sand, the kind's green in islands, a boat drawn up, palms, driftwood and shells) | `coast_<grassland\|plains>_<1..3>` |
+| Variants 4–5 of every biome's grassland and plains | `<biome>_<grassland\|plains>_<4..5>`: an oasis / red rock stacks; a frozen pond / snowed boulders; a lake of fire / a stand of dead trees; one giant spire / a ring of glowing caps; a wide pool with pads / drowned trees with lights |
+
+How many pictures a kind has is `PICTURES` in `map/tilelook.mjs` (the test checks the folder against it). River crossings have no look: the demo's worlds carry no river data (`map/sprites.mjs model()` marks rivers only from `rivers`, empty in M1, or the `?rivers=1` preview), so a ford or a bridge would never be drawn; on a biome's land the preview's river tiles are recoloured.
+
 ## Rebuild
 
 ```bash
@@ -29,7 +41,7 @@ TILES2_CPU=1 TILES2_MASTER=2 blender -b --factory-startup --python tiles2.py -- 
 ./export.sh                                                                              # WebP into art/looks
 ```
 
-Blender 5.2, Cycles, the tiles' own camera, sun, world light and grade (`../../units/_src/common.py`, `render_a.py`: the tile pipeline's helpers). The shipped set was rendered on the CPU with `TILES2_MASTER=2` (the `@2x` size rendered directly, `@1x` and `@0.5x` box-downsampled: what the path tiles of `../paths` were exported with), 128 samples, about 5 s a tile; the default `TILES2_MASTER=4` is the first tiles' 4× master. `tiles2.py -- 128 sand` renders one look, `-- 128 ash_plains_1,hills_5` single tiles.
+Blender 5.2, Cycles, the tiles' own camera, sun, world light and grade (`../../units/_src/common.py`, `render_a.py`: the tile pipeline's helpers). The shipped set was rendered on the CPU with `TILES2_MASTER=2` (the `@2x` size rendered directly, `@1x` and `@0.5x` box-downsampled: what the path tiles of `../paths` were exported with), 128 samples, about 5 s a tile; the default `TILES2_MASTER=4` is the first tiles' 4× master. `tiles2.py -- 128 sand` renders one look's variants 1–3 (`sand2`: its 4–5; `temperate`, `temperate2`, `coast`: those sets), `-- 128 ash_plains_1,hills_5` single tiles.
 
 ## Where it shows
 

@@ -33,8 +33,25 @@ export const SALT = Object.freeze({ variant: 1, heat: 2, strange: 3, heat2: 4, s
 export const BIOMES = Object.freeze(['sand', 'snow', 'ash', 'mist', 'swamp']);
 /** The kinds of ground the pipeline baked in every look (a wood stands on grassland's ground, a mountain on the hills': map/sprites.mjs RELIEF_GROUND). */
 export const LOOK_GROUNDS = Object.freeze(['grassland', 'plains', 'hills', 'water']);
-/** How many pictures of a kind a temperate tile chooses from, and a biome tile. */
+/** How many pictures of a kind a temperate tile chooses from, and a biome tile (the least any kind has; see PICTURES). */
 export const VARIANTS = 6, BIOME_VARIANTS = 3;
+/**
+ * The new pictures each kind of ground has (expansion 2026-12-08 20:10: the most common kinds have more, so a region
+ * repeats less): `temperate` are numbered from 4 (the first art keeps 1..3), `biome` from 1 in every biome, and
+ * `coast` — a beach, worn by temperate grassland and plains that touch water — from 1.
+ */
+export const PICTURES = Object.freeze({
+  temperate: Object.freeze({ grassland: 5, plains: 5, hills: 5, water: 3 }),
+  biome: Object.freeze({ grassland: 5, plains: 5, hills: 3, water: 3 }),
+  coast: Object.freeze({ grassland: 3, plains: 3 }),
+});
+/** The name of a tile's own sprite in art/looks for its look `lk` (createTileLook().of) and its kind of ground, or null. */
+export function spriteOf(lk, name) {
+  if (!lk?.own || !LOOK_GROUNDS.includes(name)) return null;
+  if (lk.b) return `${lk.b}_${name}_${1 + lk.n % PICTURES.biome[name]}`;
+  if (lk.coast && PICTURES.coast[name]) return `coast_${name}_${1 + lk.n % PICTURES.coast[name]}`;
+  return `${name}_${4 + lk.n % PICTURES.temperate[name]}`;
+}
 /**
  * The climate: a region is about CLIMATE_SPAN tiles across (a province is 9), with half that as a second, weaker
  * octave so its edge wanders. Three slow noises: where the first (heat) runs high the land is sand, low snow; else
@@ -149,8 +166,13 @@ export function tint(img, biome, kind = 'ground') {
         tintPixel(d[i], d[i + 1], d[i + 2], biome, kind, px);
         d[i] = px[0]; d[i + 1] = px[1]; d[i + 2] = px[2];
       }
+      // (the pixels go back onto the canvas they were read from, and that canvas is drawn onto a fresh one, never read.
+      //  Measured 2026-12-08 on the spectator's whole-world view: what costs is the NUMBER of different small canvases a
+      //  frame draws from in turn — plain copies of the first art's pieces cost the same as recoloured ones, and one
+      //  large shared sheet cost more — not how a piece was made)
+      c.putImageData(im, 0, 0);
       const cv = canvas(), g = cv?.getContext?.('2d');
-      if (g) { g.putImageData(im, 0, 0); out = cv; }
+      if (g) { g.drawImage(c.canvas, 0, 0); out = cv; }
     }
   } catch { out = img; }
   per.set(key, out);
@@ -166,18 +188,20 @@ export function tint(img, biome, kind = 'ground') {
  *   tint(img, biome, kind)            → the recoloured sprite (trees, mountains, props of a river or a site)
  */
 export function createTileLook() {
-  const NONE = Object.freeze({ b: '', v: 0, own: false });
+  const NONE = Object.freeze({ b: '', v: 0, n: 0, own: false, coast: false });
   return {
-    of(q, r) {
-      const biome = biomeAt(q, r);
-      if (biome !== 'temperate') return { b: biome, v: biomeVariantAt(q, r), own: true };
-      const v = variantAt(q, r);
-      return v ? { b: '', v, own: true } : NONE;
+    /** `coast`: the tile is land that touches water (the painter knows its neighbours; this module only coordinates). */
+    of(q, r, coast = false) {
+      const biome = biomeAt(q, r), h = tileHash(q, r, SALT.variant), n = h >>> 8;
+      if (biome !== 'temperate') return { b: biome, v: 1 + (n % BIOME_VARIANTS), n, own: true, coast: false };
+      if (coast) return { b: '', v: 0, n, own: true, coast: true };
+      return h & 1 ? { b: '', v: 4 + (n % 3), n, own: true, coast: false } : NONE;
     },
     ground(art, size, lk, name, img) {
       if (!lk.own) return img;
-      if (name && LOOK_GROUNDS.includes(name)) {
-        const own = art.image('looks', size, lk.b ? `${lk.b}_${name}_${lk.v}` : `${name}_${lk.v}`);
+      const sprite = name ? spriteOf(lk, name) : null;
+      if (sprite) {
+        const own = art.image('looks', size, sprite);
         if (own) return own;
       }
       // (a river tile, a site's clearing, or the look's own sprite still on its way: the first art in the biome's colours)

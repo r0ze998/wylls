@@ -40,7 +40,7 @@ Nothing of the pack is fetched before something draws it: a sheet of soldiers wh
 
 ## Terrain looks (2026-12-08)
 
-`looks/@0.5x`, `@1x`, `@2x`: 72 ground sprites a size (temperate variants 4–6 of grassland, plains, hills and water; the sand, snow, ash, mist and swamp biomes' grounds), made in this repository by `docs/frontier/art/tiles2/_src/tiles2.py` (the tile pipeline; see `docs/frontier/art/tiles2/README.md`). Visual only; chosen per tile by `map/tilelook.mjs`; drawn by `map/sprites.mjs` when a page hands it a look (`setTileLook`: the walletless demo does, `?tileart=off` does not). 216 files, about 0.93 MB, fetched tile by tile.
+`looks/@0.5x`, `@1x`, `@2x`: 104 ground sprites a size (temperate variants 4–8 of grassland, plains and hills and 4–6 of water; the coast's beaches; the sand, snow, ash, mist and swamp biomes' grounds), made in this repository by `docs/frontier/art/tiles2/_src/tiles2.py` (the tile pipeline; see `docs/frontier/art/tiles2/README.md`). Visual only; chosen per tile by `map/tilelook.mjs`; drawn by `map/sprites.mjs` when a page hands it a look (`setTileLook`: the walletless demo does, `?tileart=off` does not). 312 files, about 1.4 MB, fetched tile by tile.
 
 ## Licences
 

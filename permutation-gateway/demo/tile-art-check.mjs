@@ -107,7 +107,9 @@ for (const size of opt.sizes.split(',')) {
   check(off.problems.length === 0, `${size}: no errors with ?tileart=off (${off.problems.slice(0, 3).join(' | ')})`);
   check(on.art.size > 0 && [...on.art.values()].every(s => s === 200), `${size}: look sprites asked ${on.art.size}, all 200`);
   check(off.art.size === 0, `${size}: ?tileart=off asks for no look sprite (${off.art.size})`);
-  check(JSON.stringify(on.sum) === JSON.stringify(off.sum), `${size}: the same world at the same turn with or without the looks (${JSON.stringify(on.sum)} vs ${JSON.stringify(off.sum)})`);
+  // (the demo's clock is the wall clock: when the two sessions read on either side of a turn's end, only what a turn does not move is compared)
+  const still = x => JSON.stringify(on.sum.turn === off.sum.turn ? x : { player: x.player, village: x.village, castles: x.castles });
+  check(Math.abs(on.sum.turn - off.sum.turn) <= 1 && still(on.sum) === still(off.sum), `${size}: the same world with or without the looks (${JSON.stringify(on.sum)} vs ${JSON.stringify(off.sum)})`);
   report.sizes[size] = { fpsOn: on.fps, fpsOff: off.fps, drawMsOn: on.draw, drawMsOff: off.draw, spectatorFpsOn: son.fps, spectatorFpsOff: soff.fps, spectatorDrawMsOn: son.draw, spectatorDrawMsOff: soff.draw, sprites: on.art.size, spectatorSprites: son.art.size, spots: on.spots };
 }
 say(JSON.stringify(report));

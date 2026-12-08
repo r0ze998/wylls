@@ -261,6 +261,172 @@ def big_pieces(look, v, F, objs, props, rng, clear):
                 dead_tree(props, x, y, z, rng.uniform(2.0, 2.4), rng, col="#4a4236")
         clear.append((x, y, 0.2))
 
+def mushroom(props, x, y, z, s, rng, col):
+    fs = C.cone(props["bark"], x, y, z - 0.01, 0.014 * s, 0.01 * s, 0.09 * s, seg=6)
+    props["bark"].paint(fs, lambda co: hx("#d8d0e8"), smooth=False)
+    mb = props["glowf"]
+    fs = C.blob(mb, x, y, z + 0.09 * s, 0.05 * s, rng, sub=2, sz=0.55, jit=0.05)
+    mb.paint(fs, lambda co: col, smooth=True)
+
+def more_pieces(look, v, F, objs, props, rng, clear):
+    """Variants 4 and 5 of a look's grassland: one more large thing each, so a region does not repeat three pictures."""
+    spots = C.scatter(2, 0.24, 0.4, rng, accept=lambda x, y: math.hypot(x, y) > 0.38, avoid=clear)
+    for i, (x, y) in enumerate(spots):
+        z = F.z(x, y)
+        if look == "sand":
+            if v == 4:      # an oasis
+                pool(objs, "w_sand", x, y, z + 0.014, 0.22, rng, hx("#2aa3a6"))
+                palm(props, x + 0.2, y + 0.05, z, 2.2, rng)
+                break
+            C.rock(props["rock"], x, y, z + 0.05, 0.12, rng, ramp_of(P["sand"]["rock"]), flat=1.25)      # red rock stacks
+            C.rock(props["rock"], x + 0.02, y, z + 0.2, 0.07, rng, ramp_of(P["sand"]["rock"]), flat=1.0)
+        elif look == "snow":
+            if v == 4:      # a frozen pond
+                pool(objs, "c_ice", x, y, z + 0.014, 0.24, rng, hx("#bfe4f2"))
+                break
+            C.rock(props["rock"], x, y, z + 0.04, 0.11, rng, ramp_of(P["snow"]["stone"]), flat=0.9)
+            fs = C.blob(props["snow"], x, y, z + 0.13, 0.09, rng, sub=2, sz=0.45, jit=0.15)
+            props["snow"].paint(fs, lambda co: hx("#f6fafb"), smooth=True)
+        elif look == "ash":
+            if v == 4:      # one wide lake of fire
+                pool(objs, "lava", x, y, z + 0.014, 0.33, rng, hx("#f25a0c"))
+                break
+            dead_tree(props, x, y, z, rng.uniform(2.0, 2.6), rng)
+        elif look == "mist":
+            if v == 4:      # one giant spire
+                crystal(props, x, y, z, 4.4, rng, [hx("#6ff0e4"), hx("#b08cff")])
+                break
+            for k in range(3):   # a ring of glowing caps
+                a = k * 2.1 + i
+                mushroom(props, x + 0.1 * math.cos(a), y + 0.08 * math.sin(a), z, rng.uniform(1.6, 2.4), rng, [hx("#ff6ad8"), hx("#6ff0e4"), hx("#ffd86a")][k])
+        elif look == "swamp":
+            if v == 4:      # a wide pool with pads
+                pool(objs, "w_swamp", x, y, z + 0.014, 0.33, rng, hx("#1f4a44"))
+                for k in range(5):
+                    a, d = rng.uniform(0, math.tau), rng.uniform(0.03, 0.2)
+                    mb, c = disc("pad", "foliage", x + d * math.cos(a), y + d * math.sin(a) * 0.8, z + 0.02, rng.uniform(0.04, 0.06), rng, wob=0.08, seg=12)
+                    paint_disc(mb, c, hx("#7fae40"))
+                    objs.append(mb.link())
+                break
+            dead_tree(props, x, y, z, rng.uniform(2.0, 2.6), rng, col="#4a4236")      # drowned trees, lights among them
+            for k in range(3):
+                fs = C.blob(props["glowf"], x + rng.uniform(-0.12, 0.12), y + rng.uniform(-0.1, 0.1), z + rng.uniform(0.08, 0.2), 0.022, rng, sub=1, jit=0.05)
+                props["glowf"].paint(fs, lambda co: hx("#d8ff7a"), smooth=True)
+        clear.append((x, y, 0.2))
+
+# ------------------------------------------------------------------ temperate variants 7 and 8, and the coast
+def big_tree(props, x, y, z, s, rng, flat=False):
+    C.broadleaf(props, x, y, z, s, rng, C.PAL["foliage"])
+    if flat:    # a wide, low crown (the lone tree of an open plain)
+        pass
+
+def temperate2(terrain, v):
+    PAL = C.PAL
+    props = props_set()
+    objs = []
+    if terrain == "grassland":
+        F = field("grassland", v, PAL["grass"])
+        rng = F.rng
+        F.height_fn = lambda x, y: 0.02 * F.n(x, y, 3.2)
+        objs.append(C.ground(F, ["ground"], 44, scale=1.02)); objs.append(C.walls(F, 1.02))
+        objs.append(C.grass_clumps(F, PAL["grass"], rng, 90, 0.042))
+        if v == 7:      # a great old tree and its seedlings
+            x, y = rng.choice([(-0.42, 0.22), (0.42, 0.2), (0.4, -0.3)])
+            big_tree(props, x, y, F.z(x, y), 2.5, rng)
+            for (bx, by) in C.scatter(3, 0.14, 0.3, rng, avoid=[(x, y, 0.3)]):
+                C.bush(props["bush"], bx, by, F.z(bx, by), 1.2, rng, PAL["foliage"][:3])
+        else:           # heather: drifts of purple over the turf
+            for (x, y) in C.scatter(120, 0.06, 0.05, rng, accept=lambda x, y: F.n(x, y, 2.2, 7.0) > -0.05):
+                C.flower(props["flower"], x, y, F.z(x, y) + 0.02, rng, [hx("#b45ad0"), hx("#d07ae0"), hx("#9a48c0")])
+            rocks(props, F, rng, 3, PAL["rock"], 0.03, 0.05, moss=PAL["moss"])
+        for (x, y) in C.scatter(8, 0.08, 0.12, rng):
+            C.flower(props["flower"], x, y, F.z(x, y) + 0.018, rng, PAL["flowers"])
+        return finish(F, objs, props)
+    if terrain == "plains":
+        F = field("plains", v, PAL["plains"])
+        rng = F.rng
+        F.height_fn = lambda x, y: 0.012 * F.n(x, y, 2.8)
+        objs.append(C.ground(F, ["ground"], 44, scale=1.02)); objs.append(C.walls(F, 1.02))
+        objs.append(C.grass_clumps(F, PAL["plains"], rng, 80, 0.062, key="wheat", blades=(18, 26), tip=1.35, yellow=0.85, min_d=0.05))
+        if v == 7:      # sunflowers: tall, in a drift across the tile
+            for (x, y) in C.scatter(26, 0.1, 0.09, rng, accept=lambda x, y: abs(F.n(x, y, 1.6, 3.0)) < 0.22 and math.hypot(x, y) > 0.25):
+                z = F.z(x, y)
+                fs = C.cone(props["bush"], x, y, z, 0.006, 0.005, 0.11, seg=4)
+                props["bush"].paint(fs, lambda co: hx("#4f8a3a"), smooth=False)
+                fs = C.blob(props["flower"], x, y - 0.005, z + 0.115, 0.03, rng, sub=1, sz=0.5, jit=0.05)
+                props["flower"].paint(fs, lambda co: hx("#f6c81a"), smooth=True)
+                fs = C.blob(props["bark"], x, y - 0.012, z + 0.12, 0.013, rng, sub=1, sz=0.5, jit=0.05)
+                props["bark"].paint(fs, lambda co: hx("#5a3a1e"), smooth=True)
+        else:           # a lone tree on the open plain
+            x, y = rng.choice([(-0.4, 0.25), (0.42, 0.18), (-0.38, -0.3)])
+            big_tree(props, x, y, F.z(x, y), 2.1, rng)
+            rocks(props, F, rng, 3, PAL["rock"], 0.02, 0.035)
+        return finish(F, objs, props)
+    F = field("hills", v, PAL["hills"])
+    rng = F.rng
+    mounds(F, HILL_BASE[4 if v == 7 else 2])
+    objs.append(hill_ground(F, ["ground", "grock"], None)); objs.append(C.walls(F, 1.02))
+    objs.append(C.grass_clumps(F, PAL["hills"], rng, 70, 0.038, accept=lambda x, y: F.raw(x, y) < 0.22 or rng.random() < 0.3))
+    if v == 7:          # a crag: big stones breaking out of the down's crown
+        (cx, cy, a, sg) = F.hmounds[0]
+        for k in range(5):
+            x, y = cx + rng.uniform(-0.14, 0.14), cy + rng.uniform(-0.1, 0.1)
+            C.rock(props["rock"], x, y, F.z(x, y) + 0.02, rng.uniform(0.07, 0.12), rng, PAL["rock"], flat=1.0, moss=PAL["moss"])
+    else:               # hills in flower
+        for (x, y) in C.scatter(90, 0.07, 0.055, rng, accept=lambda x, y: F.raw(x, y) > 0.06):
+            C.flower(props["flower"], x, y, F.z(x, y) + 0.02, rng, [hx("#f0cf52"), hx("#f4f1e6"), hx("#e88a3a")])
+        rocks(props, F, rng, 3, PAL["rock"], 0.03, 0.05, moss=PAL["moss"])
+    return finish(F, objs, props)
+
+def coast(terrain, v):
+    """Land beside water: a beach. Pale sand with the kind's own green thinned to tussocks, and what the sea leaves."""
+    PAL = C.PAL
+    props = props_set()
+    objs = []
+    sand = [hx("#d8c08a"), hx("#e6d09c"), hx("#f0deb0")]
+    F = field("coast_" + terrain, v, sand)
+    rng = F.rng
+    F.height_fn = lambda x, y: 0.012 * F.n(x, y, 2.6) + 0.006 * math.sin(14 * y + 2 * F.n(x, y, 1.5))
+    green = PAL["grass"] if terrain == "grassland" else PAL["plains"]
+    base = F.color
+    # (the green stays in islands: the kind still shows through the sand)
+    isle = lambda x, y: edge_k(x, y, 0.2) * smooth01((F.n(x, y, 2.0, 5.0) - (0.05 if terrain == "grassland" else 0.2)) / 0.18)
+    F.color = lambda x, y: mix(base(x, y), C.ramp(green, F.patch(x, y)), 0.85 * isle(x, y))
+    objs.append(C.ground(F, ["g_sand"], 52, scale=1.02)); objs.append(C.walls(F, 1.02))
+    objs.append(C.grass_clumps(F, green, rng, 60, 0.05, key="grass" if terrain == "grassland" else "wheat", yellow=0.5, accept=lambda x, y: isle(x, y) > 0.3))
+    clear = []
+    spots = C.scatter(2, 0.24, 0.5, rng, accept=lambda x, y: math.hypot(x, y) > 0.38)
+    for i, (x, y) in enumerate(spots):
+        z = F.z(x, y)
+        kind = (v + i) % 3
+        if kind == 0:       # a boat drawn up on the sand
+            ang = rng.uniform(0, math.pi)
+            mb = props["bark"]
+            fs = C.blob(mb, x, y, z + 0.035, 0.1, rng, sub=2, sx=1.9, sy=0.75, sz=0.5, jit=0.04)
+            for f in fs:
+                for vv in f.verts:
+                    dx, dy = vv.co.x - x, vv.co.y - y
+                    vv.co.x, vv.co.y = x + dx * math.cos(ang) - dy * math.sin(ang), y + dx * math.sin(ang) + dy * math.cos(ang)
+            mb.paint(fs, lambda co, zz=z: mix(hx("#7a4a2a"), hx("#c8884a"), smooth01((co.z - zz) / 0.07)), smooth=True)
+            fs = C.blob(props["flower"], x, y, z + 0.062, 0.07, rng, sub=1, sx=1.7, sy=0.5, sz=0.12, jit=0.02)
+            for f in fs:
+                for vv in f.verts:
+                    dx, dy = vv.co.x - x, vv.co.y - y
+                    vv.co.x, vv.co.y = x + dx * math.cos(ang) - dy * math.sin(ang), y + dx * math.sin(ang) + dy * math.cos(ang)
+            props["flower"].paint(fs, lambda co: hx("#2f7fb8"), smooth=True)
+        elif kind == 1:     # palms lean over the beach
+            palm(props, x, y, z, rng.uniform(2.0, 2.5), rng)
+        else:               # driftwood and big shells
+            dead_tree(props, x, y, z, 1.4, rng, col="#b8a888")
+            for k in range(3):
+                sx_, sy_ = x + rng.uniform(-0.14, 0.14), y + rng.uniform(-0.1, 0.1)
+                fs = C.blob(props["flower"], sx_, sy_, F.z(sx_, sy_) + 0.012, 0.03, rng, sub=1, sz=0.5, jit=0.1)
+                c = [hx("#f08a6a"), hx("#f4e6d8"), hx("#e86a8a")][k]
+                props["flower"].paint(fs, lambda co, c=c: c, smooth=True)
+        clear.append((x, y, 0.2))
+    rocks(props, F, rng, 3, [hx("#b8a888"), hx("#c8b898")], 0.015, 0.03, avoid=clear)
+    return finish(F, objs, props)
+
 def finish(F, objs, props):
     for k, mb in props.items():
         if len(mb.bm.faces):
@@ -475,6 +641,8 @@ def look_tile(look, terrain, v):
             C.bush(props["bush"], x, y, F.z(x, y), 1.1, rng, ramp_of(L["bush"]))
             clear.append((x, y, 0.07))
         big_pieces(look, v, F, objs, props, rng, clear)
+        if v >= 4:
+            more_pieces(look, v, F, objs, props, rng, clear)
         rocks(props, F, rng, rng.randint(2, 4), stone, 0.02, 0.034, avoid=clear)
         fl = dict(sand=[hx("#f2e2a0"), hx("#e68a5a")], snow=[hx("#9fc4e8"), hx("#f4f8ff")], ash=[hx("#ff8a2a"), hx("#ffb84a")], mist=[hx("#6ff0e4"), hx("#c79cff")], swamp=[hx("#e6e08a"), hx("#f0f0d0")])[look]
         fm = props["glowf"] if look in ("ash", "mist") else props["flower"]
@@ -490,13 +658,13 @@ def look_tile(look, terrain, v):
         F = field(key, v, ramp_of(L["plains"]))
         rng = F.rng
         if look == "sand":      # dunes: long ripples the wind laid, wandering a little
-            ang = {1: 0.5, 2: -0.35, 3: 0.95}[v]
+            ang = {1: 0.5, 2: -0.35, 3: 0.95, 4: 0.1, 5: -0.8}[v]
             ca, sa = math.cos(ang), math.sin(ang)
             wave = lambda x, y: math.sin(15.0 * (x * ca + y * sa) + 2.6 * F.n(x, y, 1.6))
             F.height_fn = lambda x, y: 0.02 * wave(x, y) + 0.014 * F.n(x, y, 2.4)
             base = F.color
             F.color = lambda x, y: mul(base(x, y), 1 + 0.07 * wave(x, y) * edge_k(x, y))
-            objs.append(C.ground(F, ["c_sand" if v == 2 else gmat], 64, scale=1.02))
+            objs.append(C.ground(F, ["c_sand" if v in (2, 5) else gmat], 64, scale=1.02))
             objs.append(C.walls(F, 1.02))
             objs.append(C.grass_clumps(F, ramp_of(L["tuft"]), rng, 9, 0.05, key="wheat", blades=(8, 12), yellow=0.8, min_d=0.12))
             rocks(props, F, rng, rng.randint(2, 4), stone, 0.015, 0.03)
@@ -567,6 +735,16 @@ def jobs():
     for t in TERRAINS:
         for v in (4, 5, 6):
             out.append((f"{t}_{v}", "temperate", lambda t=t, v=v: temperate(t, v)))
+    for t in ("grassland", "plains", "hills"):
+        for v in (7, 8):
+            out.append((f"{t}_{v}", "temperate2", lambda t=t, v=v: temperate2(t, v)))
+    for t in ("grassland", "plains"):
+        for v in (1, 2, 3):
+            out.append((f"coast_{t}_{v}", "coast", lambda t=t, v=v: coast(t, v)))
+    for look in LOOKS:
+        for t in ("grassland", "plains"):
+            for v in (4, 5):
+                out.append((f"{look}_{t}_{v}", look + "2", lambda look=look, t=t, v=v: look_tile(look, t, v)))
     for look in LOOKS:
         for t in TERRAINS:
             for v in (1, 2, 3):
