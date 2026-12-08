@@ -22,12 +22,17 @@ import { project } from '../../../permutation-server/web/map.mjs';
 import { placeNotices, phoneMarch, sideLift, sideWide, sideWideRoom } from './phonelayout.mjs';
 import { redrawLoop } from './redraw.mjs';
 import { loadOf, lootOf } from '../../screens/demoeconomy.mjs';
+// (path-economy: the great work's tile states, carts, roads and moments — visual only, economyfx.mjs)
+import { createEconomyFx } from './economyfx.mjs';
 import { troopsOf } from '../../../permutation-server/web/frontier/fmarch.mjs';
 import { progressOf, leaderOf } from '../../screens/demogoal.mjs';
 import { BASE_PROD, TIER_BONUS_PCT, BUILDINGS, RES } from '../../screens/rules.mjs';
 import { NATION_PATHS } from '../../screens/demowin.mjs';
 import { answerOf } from '../../../permutation-server/web/frontier/hud/outlook.mjs';
+import { plotsOn } from '../../../permutation-server/web/frontier/hud/plots.mjs';
 import { pathEvents } from './pathchron.mjs';
+import { markerStandardSvg } from './pathexplore.mjs';
+import { bridgeHref } from '../../../permutation-server/web/frontier/realworld.mjs';
 
 const KEYS = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
 const nationName = n => (Number.isInteger(n) && n >= 0 && n < 6 ? CIV_NAMES[KEYS[n]] : '—');
@@ -36,6 +41,10 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 /** Science an hour → a turn's worth (a demo turn is 10 minutes of the world's clock), one decimal: 11 → "1.8". */
 export const perTurnOf = perHour => num(Math.round((Number(perHour) || 0) / 6 * 10) / 10);
 const turnsEn = n => `${n} turn${Number(n) === 1 ? '' : 's'}`;
+// (fix-en-their, loop-play68: "Borealis + Ember (science 3/3) — its win is being confirmed") Nations named together
+//  (TEXT.en.raceWith: "A + B") take "they / their / them"; one nation keeps "it / its". English only.
+const EN_WITH = ' + ';
+const manyEn = who => String(who).includes(EN_WITH);
 const num = n => (Number.isFinite(Number(n)) ? fmtNum(Number(n)) : String(n));
 
 /**
@@ -117,6 +126,9 @@ export const TEXT = {
       : `The game is over: ${who} won. ${TEXT.en.stopped} Orders still go through, but they no longer change the result.`),
     stopped: 'The rival nations have stopped, and every count stands as it was at the result.',
     lookNote: 'Keep looking: the rival nations stay stopped as they are now.',
+    // (item 25-2: the bridge into the real world — plain words only: frontier/realworld.mjs)
+    realLine: 'The same six nations, shared with other rulers, in a world that never ends.',
+    realGo: 'Join the real world',
     // (owner r0ze 2026-11-30 Q-LP38-3 (a): a rival's win is being judged — the rival line said "wins in 0 turns")
     rivalConfirming: (n, need) => `Rival ${n} has held ${need} — the result comes in a few turns.`,
     // (owner r0ze 2026-11-30 Q-LP37-2 (c): the defenders on a castle the player holds, as the page last read them)
@@ -143,23 +155,23 @@ export const TEXT = {
     chronBack: (who, c) => `${who} took back ${c}`,
     // (owner r0ze 2026-11-30 Q-LP40-4 (b): the chronicle tells the castles held long and how the game ended)
     chronLong: (who, c, hold) => `${who} held ${c} for ${hold} turns ✓ (it counts toward ${who}'s win)`,
-    chronEnd: (who, need, hold) => `${who} won: it held ${need} rival flag castles for ${hold} turns each. The game is over.`,
+    chronEnd: (who, need, hold) => `${who} won: ${manyEn(who) ? 'they' : 'it'} held ${need} rival flag castles for ${hold} turns each. The game is over.`,
     // (owner r0ze 2026-11-30 Q-LP40-5 (a): after the result the card stands as it was judged; what changed since is one line)
     yoursAt: (long, need, k, turn) => `Castles held long at the end (turn ${turn}): ${long} / ${need} (captured then: ${k})`,
     since: list => `Since then: ${[].concat(list).join('; ')}.`,
     sinceMove: (who, c, turn) => `${who} took ${c} (turn ${turn})`,
     sinceBack: (who, c, turn) => `${who} took back ${c} (turn ${turn})`,
     // (merge with item ㉑, Q-VPR389-1 (a) provisional: a science win's end line; the science rows as judged; techs learned since)
-    chronEndSci: (who, need) => `${who} won: it learned ${need} techs first. The game is over.`,
+    chronEndSci: (who, need) => `${who} won: ${manyEn(who) ? 'they' : 'it'} learned ${need} techs first. The game is over.`,
     sciYoursAt: (k, need, turn) => `Techs your nation knew at the end (turn ${turn}): ${k} / ${need}`,
     sinceTech: (who, tech) => `${who} learned ${tech}`,
     // (merge with item ㉑ economy, same provisional rule: the great work as judged; its end line)
-    chronEndEco: who => `${who} won: it completed its great work first. The game is over.`,
+    chronEndEco: who => `${who} won: ${manyEn(who) ? 'they completed their great works' : 'it completed its great work'} first. The game is over.`,
     ecoYoursAt: (pct, turn) => `Your great work at the end (turn ${turn}): ${pct}% built`,
     sinceWork: (who, pct) => `${who}'s great work reached ${pct}%`,
     // (owner r0ze 2026-12-02 Q-V389B-1 yes: the marker as judged too; its end line; plants and losses since)
-    chronEndExp: (who, hold) => `${who} won: it held the unexplored marker for ${hold} turns first. The game is over.`,
-    chronEndDip: (who, streak) => `${who} won: the world council chose it at ${streak} councils in a row. The game is over.`,
+    chronEndExp: (who, hold) => `${who} won: ${manyEn(who) ? 'they' : 'it'} held the unexplored marker for ${hold} turns first. The game is over.`,
+    chronEndDip: (who, streak) => `${who} won: the world council chose ${manyEn(who) ? 'them' : 'it'} at ${streak} councils in a row. The game is over.`,
     // (bug-hunt-goalhud-2: a result on two paths at one turn is one line: "The game is over." once, at its end)
     chronOver: 'The game is over.', chronJoin: ' ',
     sinceExpPlanted: (who, turn) => `${who} took the marker (turn ${turn})`,
@@ -216,7 +228,7 @@ export const TEXT = {
     pillEco: pct => `Work ${pct}%`,
     wonEco: 'Your nation was the first in the world to complete its great work.',
     wonEcoTie: who => `Your nation completed its great work on the same turn as ${who}: a shared win.`,
-    lostEco: who => `${who} completed its great work before you did.`,
+    lostEco: who => `${who} completed ${manyEn(who) ? 'their great works' : 'its great work'} before you did.`,
     warnEcoNear: (n, pct) => `Warning: ${n}'s great work is ${pct}% built. Raid its caravans or it will soon win by economy.`,
     warnEcoTaken: (who, turn) => `Your caravan was taken by ${who} (turn ${turn}). Clear the road or escort your caravans.`,
     tookCaravan: (who, turn) => `Your host took a ${who} caravan (turn ${turn}).`,
@@ -310,7 +322,7 @@ export const TEXT = {
     dipMat: ['food', 'wood', 'stone'],
     pillDip: (k, need) => `Council ${k}/${need}`,
     wonDip: 'The world council chose your nation, again and again: the other nations made you their leader.',
-    lostDip: who => `The world council chose ${who} again and again: the other nations made it their leader.`,
+    lostDip: who => `The world council chose ${who} again and again: the other nations made ${manyEn(who) ? 'them their leaders' : 'it their leader'}.`,
     warnDipRival: (n, k, need) => `Warning: the world council chose ${n} (${k}/${need}). Chosen once more, it wins. Win its voters over, or vote against it.`,
     dipChosenOwn: (k, need) => `The world council chose your nation (${k}/${need}).`,
     aidLabel: n => `Aid from ${n}`,
@@ -349,6 +361,9 @@ export const TEXT = {
     //  next step of Unciv's victory columns / Civ VII's milestones (§2), in context (Andersen et al., CHI 2012)
     sciStart: 'How to start: build a Library (+3 science an hour), then contribute your village’s science here.',
     sciStartGo: 'Build a Library',
+    // (fix-bi3, owner Q-BI3-1 (a), r0ze 2026-12-06 11:55: in a world with buildings on tiles the press builds on the best
+    //  tile at once — named as the "While you wait" quick buttons are, Q-BLD3-4 (a))
+    sciStartGoBest: 'Build a Library (best tile)',
     ecoStart: 'How to start: build a Lumber camp and a Quarry (wood and stone), then send caravans from here.',
     ecoStartGo: 'Build a Lumber camp or Quarry',
     // Q-LP41-3 (a): "risky" before a caravan goes (Nielsen: visibility of system status; §3)
@@ -387,13 +402,13 @@ export const TEXT = {
     //  "leads" and no nested brackets; still no turn estimate — being chosen is not certain
     raceDip: (who, path, next, now) => `Race: ${who} (${path}) — ${next < now ? `wins if chosen by the council of turn ${next} (being counted)` : `wins if chosen at turn ${next} (${next === now ? 'this turn' : `in ${turnsEn(next - now)}`})`}`,
     // (recs-lp48, owner Q-LP48-2 (a): no turns → "Closest rival", #427's fallback words; "leads" read as "ahead of you")
-    raceRival: (who, path, left) => (left === 0 ? `Race: ${who} (${path}) — its win is being confirmed` : left === null ? `Closest rival: ${who} (${path})` : `Race: ${who} (${path}) — about ${turnsEn(left)} to win`),
+    raceRival: (who, path, left) => (left === 0 ? `Race: ${who} (${path}) — ${manyEn(who) ? 'their' : 'its'} win is being confirmed` : left === null ? `Closest rival: ${who} (${path})` : `Race: ${who} (${path}) — about ${turnsEn(left)} to win`),
     raceYou: (path, left) => (left === null ? `You: ${path}` : left === 0 ? `You: ${path}, being confirmed` : `You: ${path}, about ${turnsEn(left)}`),
     raceNone: 'You: nothing started yet',
     // (recs-race, owner Q-LP54-2 (b)) after the player's count on a path dropped to 0
     raceLost: l => (l.path === 'exploration' ? `You: marker lost${Number.isInteger(l.bell) ? ` at turn ${l.bell}` : ''} (held ${l.held}/${l.hold})` : `You: council streak lost (chosen ${l.k}/${l.need})`),
     // (recs-race Q-LP50-1 (a)) nations that would win together on one path: "Borealis + Ember"
-    raceWith: names => [].concat(names).join(' + '),
+    raceWith: names => [].concat(names).join(EN_WITH),
     // (recs-race Q-LP51-1 (a)) the rule's floor, no guessed turn
     raceOneMore: (who, k, need, hold) => `Race: ${who} (captured ${k}/${need} flag castles) — one more, then ${turnsEn(hold)}`,
     // (owner Q-LP46-2 (a): the result screen's "Final standings" — every nation's best path at the result; Unciv, Freeciv,
@@ -441,6 +456,8 @@ export const TEXT = {
       : `ゲームは終わりました：${who}の勝ちです。${TEXT.ja.stopped}命令はまだ通りますが、結果は変わりません。`),
     stopped: 'ライバルの国々は止まり、数はすべて結果が出たときのままです。',
     lookNote: '「このまま見る」：ライバルの国々は、いまのまま止まっています。',
+    realLine: '同じ六つの国を、ほかの領主たちと分け合う、終わらない世界があります。',
+    realGo: '本物の世界に参加する',
     rivalConfirming: (n, need) => `ライバル ${n}が${need}つ守り切りました。数ターンで結果が出ます。`,
     guard: n => `守り手 ${num(n)}`,
     warnNear: (n, k, need) => `警告：${n}が、勝利に必要な旗の城${need}つのうち${k}つを持っています。取り返さないと、まもなく勝利へ向かいます。`,
@@ -632,6 +649,7 @@ export const TEXT = {
     castleOnlyCard: (rival, own, at, turn) => `あなたのいちばん早い道：旗の城（試験対局でおよそ${own}ターン）。${rival}も旗の城で競ってきます。試験対局では、最初の村からおよそ${at}ターン${turn === null ? '' : `（ターン ${turn} ごろ）`}で${rival}が旗の城で勝ち、ほかの道はそれまでに間に合いません。`,
     sciStart: '始め方：書庫を建て（科学 +3/時）、村の科学をここで差し出します。',
     sciStartGo: '書庫を建てる',
+    sciStartGoBest: '書庫を建てる（いちばん良いマスに）',
     ecoStart: '始め方：伐採場と石切り場を建て（木材と石材）、ここから隊商を出します。',
     ecoStartGo: '伐採場か石切り場を建てる',
     ecoRisky: list => `危険：${[].concat(list).join('。')}。ライバルの軍勢の隣を通る隊商は、あなたの軍勢もそこにいないかぎり奪われます。`,
@@ -1321,11 +1339,11 @@ export function ecoRiskRow(em, t = T(), over = false) {
  * buildings on tiles, which builds one on the best tile, Q-BLD-11) — shown while the player has not started that
  * path: science with no tech known and nothing contributed, the great work at 0 % with no caravan on the road. Pure.
  */
-export function startRow(path, part, t = T(), over = false) {
+export function startRow(path, part, t = T(), over = false, plots = false) {
   if (over || !part || !part.started) return '';
   if (path === 'science' && (part.known > 0 || part.techs.some(x => x.pledged > 0))) return '';
   if (path === 'economy' && (part.share > 0 || part.onRoad > 0 || (part.recent ?? []).length)) return '';
-  const [line, go] = path === 'science' ? [t.sciStart, t.sciStartGo] : [t.ecoStart, t.ecoStartGo];
+  const [line, go] = path === 'science' ? [t.sciStart, plots ? t.sciStartGoBest : t.sciStartGo] : [t.ecoStart, t.ecoStartGo];
   // (buildings on tiles, bld-impl-1, Q-BLD-11 (a): "Build a Library" names one building — the page builds it on the best
   //  tile at once (app.mjs village-build `item`); "a Lumber camp or Quarry" names two, so it still opens the cards)
   const item = path === 'science' ? ' data-item="5"' : '';
@@ -2050,6 +2068,10 @@ const CSS = `
 #demo-result .dr-what{flex:1;min-width:0}
 #demo-result .dr-note{margin:10px 0 0;font-size:13px;opacity:.85}
 #demo-result .dr-acts{display:flex;gap:10px;justify-content:center;margin-top:14px;flex-wrap:wrap}
+#demo-result .dr-real{margin:14px 0 0;padding:10px 0 0;border-top:1px solid rgba(29,42,38,.2)}
+#demo-result .dr-real p{margin:0 0 8px;font-size:13.5px;line-height:1.4;color:#1f4d44}
+#demo-result button.dr-real-go{border:2px solid #1f4d44;color:#1f4d44;background:#fffaf0}
+#demo-result button.dr-real-go:hover,#demo-result button.dr-real-go:focus-visible{background:#1f4d44;color:#fffaf0}
 #demo-result button{border-radius:8px;padding:9px 16px;font:inherit;font-weight:700;cursor:pointer;border:1px solid #1d2a26;background:#fff}
 #demo-result button.primary{background:#1f4d44;color:#fff;border-color:#1f4d44}
 body[data-doc="wide"] #demo-goal{visibility:hidden}
@@ -2062,16 +2084,10 @@ function flagSvg(n) {
   return `<svg width="26" height="30" viewBox="0 0 26 30" aria-hidden="true"><rect x="3" y="2" width="2.4" height="27" rx="1" fill="#3a2a10"/><path d="M5.4 3h17l-4 5 4 5h-17z" fill="${fill}" stroke="${dark}" stroke-width="1.2"/><path d="M11 6.2l1.1 2.2 2.4.3-1.7 1.7.4 2.4-2.2-1.2-2.2 1.2.4-2.4-1.7-1.7 2.4-.3z" fill="#ffd24d" stroke="#5a4208" stroke-width=".5"/></svg>`;
 }
 
-/** The great-work site's marker: a small stepped monument in its nation's colour. */
-function siteSvg(n) {
-  return `<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M2 20h18v-3H2zM5 17h12v-4H5zM8 13h6V5l-3-3-3 3z" fill="${NATION_FILL[n]}" stroke="${NATION_DARK[n]}" stroke-width="1.2"/></svg>`;
-}
-
-/** The unexplored marker: a cairn with a pennant — grey while nobody holds it, its holder's colour while one does. */
-function markerSvg(n) {
-  const fill = Number.isInteger(n) ? NATION_FILL[n] : '#d8d2c0', dark = Number.isInteger(n) ? NATION_DARK[n] : '#5a5446';
-  return `<svg width="24" height="26" viewBox="0 0 24 26" aria-hidden="true"><path d="M4 24h16l-2-5H6zM7 19h10l-1.5-4h-7zM9 15h6l-1-3h-4z" fill="#b9ae93" stroke="#4a4232" stroke-width="1.1" stroke-linejoin="round"/><path d="M12 12V1.5" stroke="#3a2a10" stroke-width="1.4"/><path d="M12.7 2h8l-2.2 2.6 2.2 2.6h-8z" fill="${fill}" stroke="${dark}" stroke-width="1.1"/></svg>`;
-}
+/** The unexplored marker: a cairn with a pennant — grey while nobody holds it, its holder's colour while one does — drawn as a
+ *  standard with its tile's survey ring and the hold as an arc (path-exploration: pathexplore.mjs markerStandardSvg; the
+ *  launcher's canvas copy, map/goalmarker.mjs, keeps the plain mark). */
+function markerSvg(n, held = 0, hold = 0) { return markerStandardSvg(Number.isInteger(n) ? n : null, held, hold); }
 
 /**
  * The card's HTML from its model `m` and the words `t` (pure: the tests read it): `composing` a march, the castles that
@@ -2079,7 +2095,7 @@ function markerSvg(n) {
  * (owner r0ze 2026-11-30 Q-LP38-1 (a): once the game has a result the pill is "You won/lost — Play again" — the demo's
  *  Play again, data-demo-reset — and a result line stands under the rule; no rival "wins in N" line, no march advice.)
  */
-export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), guards = new Map(), folded = false, now = Date.now(), sciBusy = false, sciSaid = '', ecoBusy = false, ecoSaid = '', dipBusy = false, dipSaid = '' } = {}) {
+export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), guards = new Map(), folded = false, now = Date.now(), sciBusy = false, sciSaid = '', ecoBusy = false, ecoSaid = '', dipBusy = false, dipSaid = '', plots = false } = {}) {
   let body;
   const sm = m.science, em = m.economy, xm = m.exploration, dm = m.diplomacy, any = anyRuleOf(m, t);
   if (!m.posted) body = `<p>${esc(t.pick(m.need, m.hold))}</p>${any ? `<p class="dg-rule">${esc(any)}</p>` : ''}`;
@@ -2097,7 +2113,7 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
     // (fix-loop46, loop-play46 nit-2: the last Contribute's line — "You contributed 60 science to Masonry. …" — stood from
     //  t82 through the Victory at t131 to t179; it goes at the result, as the Contribute buttons do)
     if (sm) body = `${body}<section class="dg-sci" data-dg-sci="${sm.known}"><h3 class="dg-path">${esc(t.sciTitle)}</h3>
-      <p class="dg-rule">${esc(t.sciRule(sm.need, sm.cost))}</p>${sm.frozen && m.frozenAt !== null && m.frozenAt !== undefined ? `<p class="dg-me" data-dg-sci-frozen="${m.frozenAt}">${esc(t.sciYoursAt(sm.known, sm.need, m.frozenAt))}</p>` : `<p class="dg-me">${esc(t.sciYours(sm.known, sm.need))}</p><p class="dg-muted" data-dg-village="${sm.village}">${esc(t.sciVillage(sm.village, sm.perHour))}</p>`}${startRow('science', sm, t, !!m.result)}${sm.started && !m.result ? `<p class="dg-muted" data-dg-sci-wait="1">${esc(t.sciWait(perTurnOf(sm.perHour)))}</p>` : ''}
+      <p class="dg-rule">${esc(t.sciRule(sm.need, sm.cost))}</p>${sm.frozen && m.frozenAt !== null && m.frozenAt !== undefined ? `<p class="dg-me" data-dg-sci-frozen="${m.frozenAt}">${esc(t.sciYoursAt(sm.known, sm.need, m.frozenAt))}</p>` : `<p class="dg-me">${esc(t.sciYours(sm.known, sm.need))}</p><p class="dg-muted" data-dg-village="${sm.village}">${esc(t.sciVillage(sm.village, sm.perHour))}</p>`}${startRow('science', sm, t, !!m.result, plots)}${sm.started && !m.result ? `<p class="dg-muted" data-dg-sci-wait="1">${esc(t.sciWait(perTurnOf(sm.perHour)))}</p>` : ''}
       <ul>${scienceRows(sm, t, sciBusy, !!m.result)}</ul>${(m.result ? [] : sm.rivals.slice(0, 3)).map(r => `<p class="dg-rival">${esc(t.sciRival(nationName(r.nation), r.k, sm.need))}</p>`).join('')}${sciSaid && !m.result ? `<p class="dg-me" role="status">${esc(sciSaid)}</p>` : ''}<p class="dg-muted">${esc(t.sciNote)}</p></section>`;
     // (item ㉑ economy: the great work under science)
     if (em) body = `${body}<section class="dg-eco" data-dg-eco="${em.pct}"><h3 class="dg-path">${esc(t.ecoTitle)}</h3><p class="dg-rule">${esc(t.ecoRule(...em.cost))}</p><p class="dg-rule">${esc(t.ecoRaidRule)}</p>
@@ -2588,6 +2604,33 @@ export function revealInGoal(card, el) {
   return revealInCard(card, el, 8, stuckOf(card).stuck);
 }
 /**
+ * (item 25-2, r0ze 2026-12-07 Q1 b / Q2 a) The result screen's way into the real world: its address with the guest's
+ * language and nation (frontier/realworld.mjs bridgeHref — nothing of the demo's key or save), or null when the demo was
+ * built without a real world's address (`--live-url`) or the page is not the demo.
+ */
+export function realHref(FS, nation = null) {
+  const demo = FS?.sample?.demo;
+  if (!demo || typeof demo !== 'object') return null;
+  const n = Number.isInteger(nation) ? nation : FS?.citizen?.faction ?? FS?.joinDraft?.faction ?? null;
+  return bridgeHref(demo.live, { nation: Number.isInteger(n) ? n : null, lang: lang() });
+}
+/**
+ * The result screen's real-world line and its button (empty without an address). A button, not a link: the screen's Tab
+ * ring and its focus fence go round its buttons (resultKeys); the press opens the address in this tab (realGo).
+ */
+export function realWorldHtml(href, t = T()) {
+  return href ? `<div class="dr-real" data-real-world="result"><p>${esc(t.realLine)}</p><button type="button" class="dr-real-go" data-dr="real" data-real-href="${esc(href)}">${esc(t.realGo)}</button></div>` : '';
+}
+/** (item 25-2) A press on the result screen's "Join the real world": the bridge address, in this tab. → whether it went. */
+export function realGo(e, loc = globalThis.location) {
+  const b = e?.target?.closest?.('#demo-result [data-real-href]');
+  const href = b?.getAttribute?.('data-real-href') ?? '';
+  if (!b || !/^https:\/\//.test(href)) return false;
+  e.preventDefault?.();
+  loc.assign(href);
+  return true;
+}
+/**
  * (recs-a11y, owner Q-LP56-1 (b), loop-play56 nit-2) The result screen closed ("Keep looking", or Escape, which presses it):
  * the focus goes to the goal card's own result button — "You won — Play again" / 「勝利 — もう一度遊ぶ」, the card the player
  * was just reading about, whose name says the result — not to <body> (5/5 keyboard games: the next Tab started again from
@@ -2768,6 +2811,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     if (b.dataset.dgAct === 'eco') sendCaravan();
   });
   const rkeys = resultKeys(doc);
+  doc.addEventListener('click', e => { realGo(e); });
   doc.addEventListener('click', e => {
     const b = e.target.closest?.('[data-dr]');
     if (!b) return;
@@ -2802,7 +2846,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     const was = doc.activeElement, wasIn = !!was && (was === card || card.contains(was));
     if (was !== card) kbKey = wasIn ? cardFocusKey(was) : null;
     const folded = card.classList.contains('folded') || (card.classList.contains('dg-short') && !card.classList.contains('dg-forced'));
-    const next = cardHtml(m, t, { composing, alertAt, guards: g.frozen ? new Map() : guards, folded, sciBusy, sciSaid, ecoBusy, ecoSaid, dipBusy, dipSaid });
+    const next = cardHtml(m, t, { composing, alertAt, guards: g.frozen ? new Map() : guards, folded, sciBusy, sciSaid, ecoBusy, ecoSaid, dipBusy, dipSaid, plots: plotsOn(FS) });
     // (fix-460: with the focus on a control of the card, the new markup is patched into the nodes on the page — cardMorph —
     //  so that control stays the same node: no new focus event, nothing re-announced; otherwise written anew as before)
     if ((next !== html || force) && wasIn && was !== card && cardMorph(card, next, doc)) { html = next; force = false; }
@@ -2814,7 +2858,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     card.hidden = false;
     if (wasIn && kbKey) cardRefocus(card, kbKey, doc);
     // the result screen, once per result (Keep looking hides it until the page is loaded again)
-    if (m.result && dismissed !== m.result.bell && !doc.getElementById('demo-result')) {
+    if (m.result && dismissed !== m.result.bell && !doc.getElementById('demo-result') && !eco.holding()) {
       const turns = m.result.bell - m.posted_, e = elapsed(turns, m.turnSecs, t);
       const won = m.result.state === 'won';
       const who = t.raceWith(m.result.nations.filter(n => n !== m.player).map(nationName));
@@ -2823,7 +2867,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
       box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-labelledby', 'demo-result-title'); box.dataset.result = m.result.state;
       const rw = resultWords(m, t); box.dataset.path = rw.paths.join('+');
       box.innerHTML = `<div class="dr-card">${flagSvg(won ? m.player : m.result.nations[0])}<h2 id="demo-result-title">${esc(won ? t.won : t.lost)}</h2><p class="dr-path" data-dr-path="${esc(rw.paths.join('+'))}">${esc(rw.line)}</p><p>${esc(m.result.paths ? rw.text : won ? t.wonText(m.need, m.hold) : t.lostText(who, m.need, m.hold))}</p>
-        <p data-dr-time="${turns}">${esc(t.time(e.real, e.turns, e.clock))}</p>${standingsHtml(standingsModel(g), t)}<p class="dr-note" data-dr-note="1">${esc(t.lookNote)}</p><div class="dr-acts"><button type="button" class="primary" data-demo-reset="now">${esc(t.again)}</button><button type="button" data-dr="look">${esc(t.look)}</button></div></div>`;
+        <p data-dr-time="${turns}">${esc(t.time(e.real, e.turns, e.clock))}</p>${standingsHtml(standingsModel(g), t)}<p class="dr-note" data-dr-note="1">${esc(t.lookNote)}</p><div class="dr-acts"><button type="button" class="primary" data-demo-reset="now">${esc(t.again)}</button><button type="button" data-dr="look">${esc(t.look)}</button></div>${realWorldHtml(realHref(FS, m.player), t)}</div>`;
       doc.body.appendChild(box);
       // (a11y-audit A11Y-6: the modal result takes the focus — on "Keep looking", the action that loses nothing: "Play again"
       //  starts a new world, and the APG modal dialog pattern puts the first focus on the least destructive action —
@@ -2849,11 +2893,11 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     if (em) {
       for (const x of em.sites) {
         const h = tileHex(x.p, x.q, x.tile), sc = onMap(h.q, h.r);
-        if (sc) out.push(`<div class="demo-castle demo-site" data-site="${x.nation}" title="${esc(T().siteLabel(nationName(x.nation)))}" style="left:${Math.round(sc.x)}px;top:${Math.round(sc.y)}px">${siteSvg(x.nation)}<span>${pct(x.share)}%</span></div>`);
+        if (sc) out.push(`<div class="demo-castle demo-site" data-site="${x.nation}" title="${esc(T().siteLabel(nationName(x.nation)))}" style="left:${Math.round(sc.x)}px;top:${Math.round(sc.y)}px">${eco.siteHtml(x, m.player)}</div>`);
       }
       for (const c of em.caravans) {
-        const sc = onMap(c.hex.q, c.hex.r);
-        if (sc) out.push(`<div class="demo-caravan" data-caravan="${c.id}" data-nation="${c.nation}" style="left:${Math.round(sc.x)}px;top:${Math.round(sc.y)}px;background:${NATION_FILL[c.nation]};border-color:${NATION_DARK[c.nation]}">${c.nation === m.player ? '★' : ''}</div>`);
+        const sc = eco.cart(c, (wx, wy) => { const p = map.project(wx, wy); return p && Number.isFinite(p.x) && p.x >= 0 && p.y >= 132 && p.x <= innerWidth && p.y <= innerHeight ? p : null; });
+        if (sc) out.push(`<div class="demo-caravan" data-caravan="${c.id}" data-nation="${c.nation}" data-eco="${eco.cartOf(c)}" style="left:${Math.round(sc.x)}px;top:${Math.round(sc.y)}px;background:${NATION_FILL[c.nation]};border-color:${NATION_DARK[c.nation]}">${c.nation === m.player ? '★' : ''}</div>`);
       }
     }
     // (item ㉑ diplomacy: every aid caravan on the road, in its sender's colour, ringed in white)
@@ -2865,7 +2909,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     const xm = m.exploration;
     if (xm?.marker) {
       const h = tileHex(xm.marker.p, xm.marker.q, xm.marker.tile), w = project(h.q, h.r), sc = map.project(w.x, w.y);
-      if (sc && Number.isFinite(sc.x) && sc.x >= 0 && sc.y >= 132 && sc.x <= innerWidth && sc.y <= innerHeight) out.push(`<div class="demo-castle demo-marker" data-marker="${xm.holder ?? ''}" title="${esc(T().markerLabel)}" style="left:${Math.round(sc.x)}px;top:${Math.round(sc.y)}px">${markerSvg(xm.holder)}<span>${esc(xm.holder === null ? '?' : `${xm.held}/${xm.hold}`)}</span></div>`);
+      if (sc && Number.isFinite(sc.x) && sc.x >= 0 && sc.y >= 132 && sc.x <= innerWidth && sc.y <= innerHeight) out.push(`<div class="demo-castle demo-marker" data-marker="${xm.holder ?? ''}" title="${esc(T().markerLabel)}" style="left:${Math.round(sc.x)}px;top:${Math.round(sc.y)}px">${markerSvg(xm.holder, xm.held, xm.hold)}<span>${esc(xm.holder === null ? '?' : `${xm.held}/${xm.hold}`)}</span></div>`);
     }
     // (compared with what was written: the browser writes the flag's <rect/> back as <rect></rect>, so innerHTML never
     //  matched and the flags were made anew every frame — demo-overlay-perf)
@@ -2967,6 +3011,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
       const live = await globalThis.__wyllsDemo?.world?.();
       last = live?.goal ? live.goal() : null;
       if (last) { await warn(live, last); settleTails(live, last); }
+      try { eco.step(last); } catch { /* the presentation only: never the poll */ }
       // (Q-LP38-1 (a): the page's guide and "Things you can do" stop advising marches once the game has a result — read
       //  from FS.demoEnded, frontier/onboarding.mjs demoEnded; orders are not refused)
       const end = last?.result?.state === 'won' || last?.result?.state === 'lost' ? { state: last.result.state, bell: last.result.bell } : null;
@@ -2983,6 +3028,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     } catch { /* the world is not made yet (or is reloading): the next poll */ }
   }
   const loop = redrawLoop(doc);
+  const eco = createEconomyFx({ doc, wake: ms => loop.wakeIn(ms) });
   setInterval(poll, 700);
   poll();
   // On a phone the card must never lie over the open drawer (demo-goal-polish-1: an unfolded card covered the Hosts
@@ -3112,4 +3158,5 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   }
   loop.add(() => { fit(); placeFlags(); });
   loop.add(stick);
+  loop.add(() => eco.glide(flags));
 }
