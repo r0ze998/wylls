@@ -1,0 +1,188 @@
+// demo-sea (owner r0ze 2026-12-09, Q-TW-2 (b)): the walletless demo's map gets a sea past the edge of its land and one
+// river into it (web/frontier/map/tilesea.mjs, demo/src/tilesea-start.mjs), so tile-water's deep sea, reefs, shoals and
+// river delta are seen. Held here: the sea lies only in the first ring that is NOT open (where the world has no province
+// and no rule), in a band round the land with no lone hex on the paper; it is pure and seeded by the shared tileHash
+// contract (salts 700..799); the demo's river is land the page's own world leaves free (no site, camp, flag castle or
+// province centre), one line that never runs beside itself, ends on the coast and flows into a temperate sea tile (the
+// delta); the survey sees the sea (fog) but never counts it (the village plate's figure, a gain); the world, the kernel
+// and the world bundle do not import it; ?tilesea=off and ?tiles=off leave the paper bare; the painter's hooks.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { SEA_BAND, TILESEA_SALT, createTileSea, isSeaTile, landDistance, tileHash } from '../../permutation-server/web/frontier/map/tilesea.mjs';
+import { DIRECTIONS, PROVINCE_TILES, TILE_OFFSETS, locate, ringOf, ringProvinces, tileHex, provinceCentre } from '../../permutation-server/web/frontier/fgeo.mjs';
+import { biomeAt } from '../../permutation-server/web/frontier/map/tilelook.mjs';
+import { buildSurvey, surveyGain, hexKey } from '../../permutation-server/web/frontier/map/survey.mjs';
+import { tileSwitchOff, TILE_SWITCHES } from '../../permutation-server/web/frontier/map/tileswitch.mjs';
+import { DEMO_RIVER, startTileSea } from '../demo/src/tilesea-start.mjs';
+import { kernel } from '../screens/kernel.mjs';
+import { campTile, DEMO_CAMPS } from '../../permutation-server/web/frontier/democamps.mjs';
+import { castleTile } from '../screens/demogoal.mjs';
+
+const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
+const MOD = src('../../permutation-server/web/frontier/map/tilesea.mjs');
+const RINGS_OPEN = 3;   // the demo's world: rings 0..2
+const ringAt = (q, r) => { const at = locate(q, r); return ringOf(at.p, at.q); };
+const seaTiles = () => { const out = []; for (const { p, q } of ringProvinces(RINGS_OPEN)) for (let i = 0; i < PROVINCE_TILES; i++) { const h = tileHex(p, q, i); if (isSeaTile(h.q, h.r, RINGS_OPEN)) out.push(h); } return out; };
+
+test('salts 700..799 of the shared tileHash contract (the contract\'s formula); pure: no random, no clock; imports only the geometry', () => {
+  for (const s of Object.values(TILESEA_SALT)) assert.ok(s >= 700 && s <= 799, `salt ${s}`);
+  const ref = (q, r, salt) => { let h = Math.imul(q | 0, 0x9E3779B1) ^ Math.imul(r | 0, 0x85EBCA77) ^ Math.imul(salt | 0, 0xC2B2AE3D); h ^= h >>> 15; h = Math.imul(h, 0x2C1B3C6D); h ^= h >>> 12; h = Math.imul(h, 0x297A2D39); h ^= h >>> 15; return h >>> 0; };
+  for (const [q, r] of [[0, 0], [5, -3], [-40, 17], [123, 456]]) assert.equal(tileHash(q, r, 700), ref(q, r, 700));
+  assert.doesNotMatch(MOD, /Math\.random|Date\.now|performance\.now/);
+  const imports = [...MOD.matchAll(/^import .* from '([^']+)';$/gm)].map(m => m[1]);
+  assert.deepEqual(imports, ['../fgeo.mjs']);
+});
+
+test('the sea lies only in the first closed ring, within SEA_BAND of the open land; all of it within `near`, none past `far`', () => {
+  const tiles = seaTiles();
+  assert.ok(tiles.length > 300, `sea tiles ${tiles.length}`);
+  for (const h of tiles) {
+    assert.equal(ringAt(h.q, h.r), RINGS_OPEN, 'only in ring 3');
+    const d = landDistance(h.q, h.r, RINGS_OPEN);
+    assert.ok(d >= 1 && d <= SEA_BAND.far, `distance ${d}`);
+  }
+  // every tile of ring 3 within `near` of the land is sea; open land and ring 4 never are
+  for (const { p, q } of ringProvinces(RINGS_OPEN)) for (let i = 0; i < PROVINCE_TILES; i++) {
+    const h = tileHex(p, q, i);
+    if (landDistance(h.q, h.r, RINGS_OPEN) <= SEA_BAND.near) assert.ok(isSeaTile(h.q, h.r, RINGS_OPEN), `${h.q},${h.r}`);
+  }
+  for (const { p, q } of [...ringProvinces(2), ...ringProvinces(4)]) for (const i of [0, 30, 60]) { const h = tileHex(p, q, i); assert.equal(isSeaTile(h.q, h.r, RINGS_OPEN), false); }
+  // landDistance: 0 on the land, 1 beside it
+  const rim = tileHex(...[ringProvinces(2)[0].p, ringProvinces(2)[0].q], 30);
+  assert.equal(landDistance(rim.q, rim.r, RINGS_OPEN), 0);
+});
+
+test('no lone hex of water on the paper: every sea tile touches another sea tile, every outer one a tile within `near`', () => {
+  const set = new Set(seaTiles().map(h => `${h.q},${h.r}`));
+  for (const k of set) {
+    const [q, r] = k.split(',').map(Number);
+    const nb = DIRECTIONS.map(([dq, dr]) => [q + dq, r + dr]);
+    assert.ok(nb.some(([a, b]) => set.has(`${a},${b}`)), `lone ${k}`);
+    if (landDistance(q, r, RINGS_OPEN) > SEA_BAND.near) assert.ok(nb.some(([a, b]) => set.has(`${a},${b}`) && landDistance(a, b, RINGS_OPEN) <= SEA_BAND.near), `outer ${k}`);
+  }
+  // and there is open sea: tiles two or more from the land (tile-water's deep water)
+  const sea = createTileSea();
+  const off = [...set].filter(k => { const [q, r] = k.split(',').map(Number); return sea.offshore(q, r, RINGS_OPEN); });
+  assert.ok(off.length > 150, `offshore ${off.length}`);
+  for (const k of off) { const [q, r] = k.split(',').map(Number); assert.ok(landDistance(q, r, RINGS_OPEN) >= 2); }
+});
+
+test('createTileSea: the provinces that hold sea, their stand-in terrain (all water, no sites), the same answer every time', () => {
+  const a = createTileSea(), b = createTileSea();
+  assert.equal(a.provinces(RINGS_OPEN).length, 18, 'every province of ring 3');
+  assert.deepEqual(a.provinces(RINGS_OPEN), b.provinces(RINGS_OPEN));
+  for (const k of a.provinces(RINGS_OPEN)) { const [p, q] = k.split(',').map(Number); assert.equal(ringOf(p, q), 3); }
+  const [p, q] = a.provinces(RINGS_OPEN)[0].split(',').map(Number);
+  const e = a.entry(p, q, RINGS_OPEN);
+  assert.equal(e.terrain.length, PROVINCE_TILES);
+  assert.ok(e.terrain.every(t => e.names[t] === 'Water'));
+  assert.deepEqual(e.sites, []);
+  assert.equal(e.sea, true);
+  assert.equal(a.entry(0, 0, RINGS_OPEN), null, 'no stand-in for open land');
+  assert.equal(a.entry(p, q, 4), null, 'ring 3 is open land in a world of four rings');
+  assert.deepEqual(a.provinces(0), []);
+});
+
+test('the demo\'s river: free land of the page\'s own world, one line, never beside itself, its mouth on a temperate sea tile', () => {
+  // the world's land, read as the page's world makes it (liveworld.mjs: the kernel's generate_province under the fixture's
+  // ring seeds; the camps by democamps.mjs campTile; the flag castles by demogoal.mjs castleTile; the home province's
+  // camp is the fixture's CAMP_TILE) — read from the sources, not imported: the live world reaches key code, and this file
+  // stays in the key-free jobs
+  const seeds = [...src('./fixtures/frontier/make-fixtures.mjs').matchAll(/\{ d: (\d), seed: '([0-9a-f]{2})'\.repeat\(32\) \}/g)].map(m => ({ d: Number(m[1]), seed: m[2].repeat(32) }));
+  assert.equal(seeds.length, RINGS_OPEN, 'the demo\'s world is rings 0..2');
+  const world = src('../screens/world.mjs');
+  const campTileHome = Number(/export const CAMP_TILE = (\d+);/.exec(world)[1]);
+  const home = /export const HOME = Object\.freeze\(\{ p: (-?\d+), q: (-?\d+),/.exec(world).slice(1).map(Number);
+  const K = kernel(), OFFSETS = TILE_OFFSETS;
+  const busy = new Set(), terr = new Map();
+  const mark = (p, q, t) => { if (t >= 0) { const h = tileHex(p, q, t); busy.add(`${h.q},${h.r}`); } };
+  for (const { d, seed } of seeds) for (const { p, q } of ringProvinces(d)) {
+    const g = K.call('generate_province', { ring_seed: seed, p, q }).value;
+    const pv = { p, q, ring: d, sites: g.terrain.sites, siteCount: g.terrain.siteCount, passableMask: g.passableMask };
+    g.terrain.sites.slice(0, g.terrain.siteCount).forEach(s => mark(p, q, s));
+    g.terrain.terrain.forEach((t, i) => { const h = tileHex(p, q, i); terr.set(`${h.q},${h.r}`, t); });
+    const c = provinceCentre(p, q); busy.add(`${c.q},${c.r}`);
+    const camp = DEMO_CAMPS.rings.includes(d) ? campTile(pv, OFFSETS) : -1;
+    mark(p, q, camp);
+    if (d === 1) { mark(p, q, castleTile(pv, OFFSETS)); mark(p, q, castleTile({ ...pv, camp: { state: 1, tile: camp } }, OFFSETS)); }
+  }
+  mark(home[0], home[1], campTileHome);
+  assert.equal(DEMO_RIVER.length, 8);
+  const hexes = DEMO_RIVER.map(x => tileHex(x.p, x.q, x.tile)), set = new Set(hexes.map(h => `${h.q},${h.r}`));
+  for (const h of hexes) {
+    const k = `${h.q},${h.r}`;
+    assert.ok([0, 1, 2, 3].includes(terr.get(k)), `land at ${k}: ${terr.get(k)}`);   // grassland, plains, forest, hills
+    assert.equal(busy.has(k), false, `nothing of the world's on ${k}`);
+  }
+  const nbOf = h => DIRECTIONS.map(([dq, dr]) => `${h.q + dq},${h.r + dr}`);
+  const ends = hexes.filter(h => nbOf(h).filter(k => set.has(k)).length === 1);
+  assert.equal(ends.length, 2, 'one line: two ends');
+  for (const h of hexes) assert.ok(nbOf(h).filter(k => set.has(k)).length <= 2, 'never beside itself');
+  const sea = createTileSea();
+  const atSea = ends.filter(h => nbOf(h).some(k => { const [q, r] = k.split(',').map(Number); return sea.isSea(q, r, RINGS_OPEN); }));
+  assert.equal(atSea.length, 1, 'one end on the coast');
+  const mouthOk = nbOf(atSea[0]).some(k => { const [q, r] = k.split(',').map(Number); return sea.isSea(q, r, RINGS_OPEN) && biomeAt(q, r) === 'temperate'; });
+  assert.ok(mouthOk, 'flows into a temperate sea tile: the delta is drawn');
+  const source = ends.find(h => h !== atSea[0]);
+  assert.ok(nbOf(source).filter(k => [3, 4].includes(terr.get(k))).length >= 2, 'the source lies between hills');
+  assert.ok(nbOf(source).every(k => terr.get(k) !== 5), 'no water at the source (one mouth only)');
+});
+
+test('the survey sees the sea (the fog covers it) but never counts it: the village plate\'s figure and a gain are the land\'s', () => {
+  const sea = createTileSea(), seaOpen = sea.provinces(RINGS_OPEN);
+  const [sp, sq] = seaOpen[0].split(',').map(Number);
+  const coast = tileHex(sp, sq, 0);
+  // an anchor that sees land and sea
+  let anchor = null;
+  for (let i = 0; i < PROVINCE_TILES && !anchor; i++) { const h = tileHex(sp, sq, i); if (isSeaTile(h.q, h.r, RINGS_OPEN) && landDistance(h.q, h.r, RINGS_OPEN) === 1) anchor = h; }
+  assert.ok(anchor && coast);
+  const anchors = [{ q: anchor.q, r: anchor.r, radius: 2, level: 3, kind: 'village' }];
+  const without = buildSurvey({ ringsOpen: RINGS_OPEN, anchors });
+  const withSea = buildSurvey({ ringsOpen: RINGS_OPEN, anchors, seaOpen });
+  assert.equal(without.levelAt(anchor.q, anchor.r), 0, 'without the sea: ring 3 does not exist');
+  assert.equal(withSea.levelAt(anchor.q, anchor.r), 3, 'with it: in sight');
+  assert.ok(withSea.tiles.size > without.tiles.size);
+  assert.equal(withSea.count(), without.count(), 'the count is the land\'s');
+  assert.equal(withSea.count.sight, without.count.sight);
+  assert.equal(surveyGain(without, withSea), null, 'seeing the sea is no gain');
+  assert.equal(withSea.quiet(hexKey(anchor.q, anchor.r)), true);
+  // the open survey (spectator) too
+  const open = buildSurvey({ ringsOpen: RINGS_OPEN, showAll: true, seaOpen });
+  assert.equal(open.levelAt(anchor.q, anchor.r), 3);
+  assert.equal(buildSurvey({ ringsOpen: RINGS_OPEN, showAll: true }).levelAt(anchor.q, anchor.r), 0);
+});
+
+test('visual only: the world, its bundle and the kernel never import it; the switch; the demo starts it from the lazy chunk', () => {
+  for (const f of ['../screens/liveworld.mjs', '../screens/world.mjs', '../demo/src/boot.mjs']) assert.doesNotMatch(src(f), /tilesea/, f);
+  assert.ok(TILE_SWITCHES.includes('tilesea'));
+  assert.equal(tileSwitchOff('tilesea', '?tilesea=off'), true);
+  assert.equal(tileSwitchOff('tilesea', '?tiles=off'), true);
+  assert.equal(tileSwitchOff('tilesea', '?tilewater=off'), false);
+  let got = null;
+  assert.equal(startTileSea({ search: '?tilesea=off', set: x => { got = x; } }), null);
+  assert.equal(got, null);
+  const s = startTileSea({ search: '', set: x => { got = x; } });
+  assert.equal(got, s);
+  assert.deepEqual(s.rivers.map(r => r.tile), DEMO_RIVER.map(r => r.tile));
+  assert.match(src('../demo/src/pathfx-lazy.mjs'), /export \{ startTileSea \} from '\.\/tilesea-start\.mjs';/);
+  const app = src('../demo/src/page-app.mjs');
+  assert.match(app, /pathFxChunk\(\)\.then\(\(\{ startTileSea \}\) => startTileSea\(\{ set: setTileSea \}\)/);
+  assert.doesNotMatch(app, /import .*tilesea/, 'not in the first-load script');
+});
+
+test('the painter\'s hooks: sea provinces from the frame\'s terrain lookup, past-the-edge tiles bare, the river cached, the delta clear, the open sea without a climate', () => {
+  const sprites = src('../../permutation-server/web/frontier/map/sprites.mjs'), fmap = src('../../permutation-server/web/frontier/map/fmap.mjs'), app = src('../../permutation-server/web/frontier/app.mjs');
+  assert.match(sprites, /export function setTileSea\(sea\) \{ SEA = sea \?\? null; for \(const a of ARTS\) a\.relook\(\); \}/);
+  assert.match(sprites, /if \(!SEA\.isSea\(t\.q, t\.r, e\.seaRings\)\) \{ t\.name = 'cloud'; t\.cloud = true; t\.lv = 0; t\.fog = 'unopened'; t\.past = true; \}/);
+  assert.match(sprites, /if \(sea \|\| t\.past\) return;/);
+  assert.match(sprites, /if \(SEA\) for \(const r of SEA\.rivers\)/);
+  assert.match(sprites, /const bare = demoRoads \|\| demoRivers \|\| rivers\.length > 0;/, 'the demo\'s river is not one of the page\'s: the ground keeps its bitmaps');
+  assert.match(sprites, /t\.river \|\| t\.delta \|\| t\.relic/);
+  assert.match(sprites, /!u\.offshore \? lookOf\(u\)\?\.b/);
+  assert.match(sprites, /if \(e\.fog !== 'unopened' && !e\.sea\) this\.frame\(/, 'no province frame on the sea');
+  assert.match(fmap, /const terrainOf = seaNow && kernelTerrain \? \(p, q\) => kernelTerrain\(p, q\) \?\? seaNow\.entry\(p, q, ringsOpen\) : kernelTerrain;/);
+  assert.match(fmap, /const sea = tileSea\(\)\?\.entry\(pr\.p, pr\.q, ringsOpen\);/);
+  assert.match(app, /if \(seaOpen\.length\) input\.seaOpen = seaOpen;/);
+  assert.match(app, /deps\.push\(tileSea\(\)\);/);
+});

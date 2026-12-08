@@ -12,7 +12,7 @@ const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
 const SPRITES = '../../permutation-server/web/frontier/map/sprites.mjs';
 
 test('one switch list: each name, its alias, `0` as off, and ?tiles=off for all', () => {
-  assert.deepEqual([...TILE_SWITCHES], ['tileart', 'tileprops', 'edges', 'pathvariety', 'tilefx', 'tilewater']);   // (tile-water added its own)
+  assert.deepEqual([...TILE_SWITCHES], ['tileart', 'tileprops', 'edges', 'pathvariety', 'tilefx', 'tilewater', 'tilesea']);   // (tile-water added its own; demo-sea the sea and river)
   for (const n of TILE_SWITCHES) {
     assert.equal(tileSwitchOff(n, ''), false, `${n} on by default`);
     assert.equal(tileSwitchOff(n, `?${n}=off`), true, `?${n}=off`);
@@ -87,7 +87,7 @@ test('tile-paths: the variations\' switch is in the list; a path building\'s til
   assert.doesNotMatch(hud, /get\('pathvariety'\)/);
   // the variations are path art (t.path, set in the model from the 'variety' layer); the props' pass skips any t.path
   const s = src(SPRITES);
-  assert.match(s, /if \(t\.cloud \|\| t\.site !== undefined \|\| t\.road \|\| t\.river \|\| t\.relic \|\| t\.waystone \|\| t\.path \|\| t\.camp\) continue;/);
+  assert.match(s, /if \(t\.cloud \|\| t\.site !== undefined \|\| t\.road \|\| t\.river \|\| t\.delta \|\| t\.relic \|\| t\.waystone \|\| t\.path \|\| t\.camp\) continue;/);
   assert.ok(s.indexOf('pathTilesNow().version') < s.indexOf('tilePropsNow().version'), 'the model is re-read when the path layers change, so the props move off a new path tile');
 });
 

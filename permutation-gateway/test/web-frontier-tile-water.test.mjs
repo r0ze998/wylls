@@ -183,7 +183,7 @@ test('on-water props: a share of water tiles, by the land round them and the bio
   const s = src('../../permutation-server/web/frontier/map/sprites.mjs');
   assert.match(s, /const img = this\.image\(tpNow\.props\?\.\[it\.id\]\?\.set \?\? 'tileprops', s\.key, it\.id\);/);
   assert.match(s, /if \(t\.tp\?\.tall\.length && tpShown\(t\) && tpFree\(t\)\) for \(const it of t\.tp\.tall\) tpDraw\(it, t, false\);/);
-  assert.match(s, /if \(t\.cloud \|\| t\.site !== undefined \|\| t\.road \|\| t\.river \|\| t\.relic \|\| t\.waystone \|\| t\.path \|\| t\.camp\) continue;/, 'no prop where a tile carries a mark of its own');
+  assert.match(s, /if \(t\.cloud \|\| t\.site !== undefined \|\| t\.road \|\| t\.river \|\| t\.delta \|\| t\.relic \|\| t\.waystone \|\| t\.path \|\| t\.camp\) continue;/, 'no prop where a tile carries a mark of its own');
 });
 
 // ------------------------------------------------------------------ the effects

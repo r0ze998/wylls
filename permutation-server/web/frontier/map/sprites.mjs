@@ -402,6 +402,14 @@ export const tileLook = () => LOOK;
 let WATER = null;
 export function setTileWater(water) { WATER = water ?? null; for (const a of ARTS) a.relook(); }
 export const tileWater = () => WATER;
+/**
+ * demo-sea: the SEA past the open land and the demo's river tiles (map/tilesea.mjs), VISUAL ONLY — the sea lies in the
+ * first ring that is not open, where the world has nothing. A lazy chunk's object, handed over by the walletless demo
+ * (demo/src/tilesea-start.mjs); null until then and on every other page: bare paper past the land, as ever.
+ */
+let SEA = null;
+export function setTileSea(sea) { SEA = sea ?? null; for (const a of ARTS) a.relook(); }
+export const tileSea = () => SEA;
 /** (tiles-all) One colour map per biome for tile-edges' code-drawn fringe and reeds (map/tilelook.mjs ink); cleared with the look. */
 let EDGE_INK = {};
 /** (on-tile props) A sprite's whole cell at @1x, when its roster gives no opaque box. */
@@ -1034,6 +1042,8 @@ export class SpriteArt {
         byId.set(`${pk},${i}`, t);
       }
     }
+    // demo-sea: a province of the sea (fmap's stand-in entry, all water): its tiles past the sea's own edge are cloud again
+    if (SEA) for (const e of entries) if (e.sea) for (const t of byProv.get(`${e.p},${e.q}`) ?? []) if (!SEA.isSea(t.q, t.r, e.seaRings)) { t.name = 'cloud'; t.cloud = true; t.lv = 0; t.fog = 'unopened'; t.past = true; } else if (SEA.offshore(t.q, t.r, e.seaRings)) t.offshore = true;
     // preview only (?roads=1): a sample road from every held site to its nearest other site, when the account has none
     if (demoRoads) for (const e of entries) {
       if (!e.prov || BigInt(e.prov.roadMask ?? 0) !== 0n) continue;
@@ -1077,6 +1087,8 @@ export class SpriteArt {
     // province with water, from its first hills/mountain tile to the nearest water, avoiding sites.
     const river = new Set();
     for (const r of rivers) { const t = at(r.p, r.q, r.tile); if (t && SITE_LAND.has(t.name) && t.site === undefined) river.add(t); }
+    // (demo-sea: the demo's river, fixed tiles — unlike the page's rivers it does not change with the holdings, so the ground keeps its bitmaps)
+    if (SEA) for (const r of SEA.rivers) { const t = at(r.p, r.q, r.tile); if (t && !t.cloud && SITE_LAND.has(t.name) && t.site === undefined) river.add(t); }
     if (demoRivers) for (const e of entries) {
       if (e.fog === 'unopened') continue;
       const mine = byProv.get(`${e.p},${e.q}`) ?? [];
@@ -1099,7 +1111,7 @@ export class SpriteArt {
       // a river end next to water flows into it (one mouth)
       if ([0, 1, 2, 3, 4, 5].filter((k) => mask >> k & 1).length <= 1) {
         const k = EDGE_DIRS.findIndex(([dq, dr]) => byHex.get(keyOf(t.q + dq, t.r + dr))?.name === 'water');
-        if (k >= 0) { mask |= 1 << k; t.mouth = k; }
+        if (k >= 0) { mask |= 1 << k; t.mouth = k; const w = byHex.get(keyOf(t.q + EDGE_DIRS[k][0], t.r + EDGE_DIRS[k][1])); if (w) w.delta = true; }
       }
       if (mask) t.river = mask;
     }
@@ -1107,10 +1119,11 @@ export class SpriteArt {
     // screen reads as a green home, the strange lands lie beyond (a look rule only: no rule, number or yield reads it)
     this.homeProv = survey && !survey.showAll && Number.isInteger(survey.home?.p) && Number.isInteger(survey.home?.q) ? `${survey.home.p},${survey.home.q}` : null;
     // on-tile props (map/tileprops.mjs, tile-props): decoration by the tile's hex and terrain alone; never where the tile
-    // carries something of its own (a site, a road, a river, a relic, a waystone, a path's art, a camp, a Seat's land)
+    // carries something of its own (a site, a road, a river, a relic, a waystone, a path's art, a camp, a Seat's land;
+    // demo-sea: the water a river flows into — its delta stays clear)
     const { pick: tpPick, biomeAt: tpBiome } = tilePropsNow();
     if (tpPick) for (const t of tiles) {
-      if (t.cloud || t.site !== undefined || t.road || t.river || t.relic || t.waystone || t.path || t.camp) continue;
+      if (t.cloud || t.site !== undefined || t.road || t.river || t.delta || t.relic || t.waystone || t.path || t.camp) continue;
       if (!CENTRE_LAND && t.ring === 1) { const pc = provinceCentre(t.p, t.pq); if (Math.max(Math.abs(t.q - pc.q), Math.abs(t.r - pc.r), Math.abs(t.q + t.r - pc.q - pc.r)) <= 1) continue; }
       // (tiles-all: the biome is tile-art's look of the land when the page has one — LOOK.of(q, r).b, '' = temperate —
       //  unless a preview (?propsbiome=) set one; a biome's grassland already carries tile-art's large baked pieces
@@ -1288,7 +1301,7 @@ export class SpriteArt {
     const waterOf = (t) => (WATER && t.name === 'water' && !t.cloud && plainGround(t) ? (t.wk ??= WATER.of(t.q, t.r, {
       nameAt: chartName, busy: !!(t.tp && (t.tp.tall.length || t.tp.flat.length)),
       mouth: EDGE_DIRS.some(([dq, dr], e) => { const rt = byHex.get(keyOf(t.q + dq, t.r + dr)); return !!rt?.river && (rt.river >> ((e + 3) % 6) & 1) === 1; }),
-      biomeAt: (q, r) => { const u = byHex.get(keyOf(q, r)); return u && !u.cloud ? lookOf(u)?.b ?? '' : ''; },
+      biomeAt: (q, r) => { const u = byHex.get(keyOf(q, r)); return u && !u.cloud && !u.offshore ? lookOf(u)?.b ?? '' : ''; },   // (demo-sea: the open sea has no land climate)
     })) : null);
     // the still ground of one tile: its sprite, shores and beaches, roads
     // the ground sprite of one tile: the first art's, or — tile-art — its look's, when the page has one (another picture
@@ -1572,7 +1585,8 @@ export class SpriteArt {
     const propsOf = (t) => {
       if (t.cloud) {
         // (`sea`: the map paints the cloud sea as one body over the tiles: map/cloudsea.mjs; no stamp per hex)
-        if (sea) return;
+        // (`past`, demo-sea: past the sea's own edge — bare paper, in the far bitmaps too)
+        if (sea || t.past) return;
         const c = this.image('fog', s.key, `cloud_${t.v}`);
         if (c) draw(c, t);
         EDGE_DIRS.forEach(([dq, dr], e) => {
@@ -1728,7 +1742,7 @@ export class SpriteArt {
     // province borders: ink with its halo over painted land, a quiet sepia line on the chart. A line on the ground: laid
     // before what stands on it (it ran across the crowns of a wood and the face of a mountain once those stood upright),
     // and so under the hosts, the people and their labels too
-    if (has('props') && !far) for (const e of entries) if (e.fog !== 'unopened') this.frame(ctx, { p: e.p, q: e.q, fog: 'clear', selected: e.selected, zoom, sv: svOf(e), survey });
+    if (has('props') && !far) for (const e of entries) if (e.fog !== 'unopened' && !e.sea) this.frame(ctx, { p: e.p, q: e.q, fog: 'clear', selected: e.selected, zoom, sv: svOf(e), survey });
     // pass 2: props, holdings, cloud sea
     if (has('props')) { for (const t of tiles) propsOf(t); for (const t of tiles) if (t.hero && !t.cloud && t.state === 1 && t.owner < 6 && t.lv >= L2 && !far) villageOf(t); }
     // the far view's bitmap stops here: land, props, holdings, territory (map/sprites.mjs farBitmap)
