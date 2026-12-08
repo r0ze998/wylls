@@ -927,6 +927,11 @@ changes (`demo/src/bgmhud.mjs`):
   music is off, or the browser has not let it play yet, it plays the first time it can.
 - **On / off.** More → Settings has **Music: On / Off**, next to **Sound: On / Off** (the page's own short effect sounds). Each
   switches only its own. Music is on by default and its choice is remembered in this browser, also across Start over.
+- **The turn chime is off until you turn it on** (item ㉓, #394; owner r0ze 2026-12-07). Under those two rows is
+  **Turn chime: On / Off**. It starts **Off**: a new turn shows its ripple, banner and dial as always, without the
+  chime. Set it to On to hear a low bronze tone at each new turn (each strike a little different, always the same
+  pitch). The choice is remembered in this browser, also across Start over. Sound: Off and the speaker button silence
+  the chime too, without changing this switch.
 - **The speaker button** in the top bar mutes **everything** (owner r0ze 2026-11-30, Q-BGM-4): it shows "on" while the
   sound or the music is on; a press turns both off ("Mute sound"), and a press while both are off turns both on again
   ("Unmute sound").

@@ -206,7 +206,13 @@ test('#309 CI wiring: the PR job runs the smoke at the real Pages host, 2 entrie
     // (item ㉓ demo BGM: the music's smoke, two more runs on the same bundle and host, both --pre-join)
     'node smoke-bgm.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang en --pre-join',
     'node smoke-bgm.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang ja --mobile --pre-join',
+    // (item ㉓ the bell, BELL.md: one more run, always pre-join)
+    'node smoke-bell.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang en --pre-join',
   ]);
+  // the bell's smoke has no join at all, and counts the load-time preflight apart (at most one signature)
+  const BELL = text('permutation-gateway/demo/smoke-bell.mjs');
+  assert.doesNotMatch(BELL, /join-go|pick-faction|data-act="join/, 'smoke-bell.mjs never joins');
+  assert.match(BELL, /check\(signs <= 1,/, 'and fails on more than the load-time signature');
   // the travelers' smoke under --pre-join never presses the start button: the join is only in its else branch
   const TRAV = text('permutation-gateway/demo/smoke-travelers.mjs');
   const travPre = TRAV.slice(TRAV.indexOf("if (opt['pre-join']) {"), TRAV.indexOf('} else {', TRAV.indexOf("if (opt['pre-join']) {")));
