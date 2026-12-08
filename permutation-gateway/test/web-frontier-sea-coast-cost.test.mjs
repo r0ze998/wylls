@@ -26,6 +26,8 @@ test('paintShoreDress: the box covers every spot whose hex is one of the tiles; 
   }
   assert.ok(b[2] - b[0] > 2 * RADIUS);
   assert.deepEqual(dressBox([]), [Infinity, Infinity, -Infinity, -Infinity], 'no tile: an empty box');
+  // (a tile may carry x/y moved — lifted, drawn elsewhere —; inverseHex reads the flat hex: the box is the hex's own)
+  assert.deepEqual(dressBox([{ q: 3, r: -1, x: 9999, y: -9999 }]), dressBox([{ q: 3, r: -1, ...project(3, -1) }]), 'the box follows the hex, not t.x/t.y');
   const s = src(TE), carry = 'carry = (carry + Math.ceil((len - carry) / SHORE_DRESS.step) * SHORE_DRESS.step) - len;';
   assert.equal(s.split(carry).length - 1, 2, 'the stepped-over stretch and the walked one advance the carry by the same formula');
   assert.match(s, /const box = dressBox\(here\.values\(\)\);/, 'the box of the hexes that receive');

@@ -19,7 +19,7 @@
 // Everything is seeded by world tile coordinates (tileHash, the contract shared with tile-art / tile-props: salts
 // 200..219 are this file's), so a province's picture is the same every time and two provinces' pictures agree.
 // Pure drawing; context-tolerant (a recorder in a test, no clip or gradients: nothing is drawn and nothing throws).
-import { hexPoints, inverseHex, RADIUS } from '../../map.mjs';
+import { hexPoints, inverseHex, project, RADIUS } from '../../map.mjs';
 
 /** Neighbour across edge k (axial; edge 0 the upper-left one), as map/groundblend.mjs and map/sprites.mjs. */
 const EDGE_DIRS = [[0, -1], [-1, 0], [-1, 1], [0, 1], [1, 0], [1, -1]];
@@ -282,7 +282,8 @@ function reed(g, x, y, u, rnd, ink = null) {
 /** The box (world px) a coast's point must be in for its inland spot to fall on one of `tiles`' hexes: [x0, y0, x1, y1]. */
 export function dressBox(tiles) {
   const b = [Infinity, Infinity, -Infinity, -Infinity], pad = RADIUS + SHORE_DRESS.inland + 2;
-  for (const t of tiles) { b[0] = Math.min(b[0], t.x - pad); b[1] = Math.min(b[1], t.y - pad); b[2] = Math.max(b[2], t.x + pad); b[3] = Math.max(b[3], t.y + pad); }
+  // (the hex's own flat middle, as inverseHex reads a spot — not t.x/t.y, which a tile may carry moved)
+  for (const t of tiles) { const c = project(t.q, t.r); b[0] = Math.min(b[0], c.x - pad); b[1] = Math.min(b[1], c.y - pad); b[2] = Math.max(b[2], c.x + pad); b[3] = Math.max(b[3], c.y + pad); }
   return b;
 }
 export function paintShoreDress(g, tiles, loops, { paints = () => true, inkAt = null } = {}) {
