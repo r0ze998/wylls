@@ -33,6 +33,9 @@ node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --pre-join   
   seal workers and the council page load them). A test must not import `fstate.mjs` etc. by URL (that is a second,
   idle copy): the bundle's own instances are on `__wyllsDemo.modules` (`fstate.mjs`, `map/fmap.mjs`, `fgeo.mjs`,
   `../map.mjs`). Style sheets are minified in place.
+  The WYL-16 path effects (economyfx, pathexplore, pathchron, diplomacyfx, pathfx-science, pathtiles-hud) are ONE
+  dynamic chunk, `src/pathfx-lazy.mjs`, fetched right after the first-load script (lazy-pathfx, Q-MQ66-6 (b)): the
+  first-load budget in `check.mjs` (4,608 KiB) counts only the entry and its static imports + the world bundle.
 - `frontier/demo-world.js` — `src/boot.mjs` bundled by esbuild (the page's modules it borrows — keys, codecs, clash
   arguments, clock — are marked side-effect free there, so it carries no text tables or UI: ≈ 550 KiB): the screenshot suite's sample world
   (`screens/liveworld.mjs`: M1 rules in the real herald/relay shapes, clashes by the same `frontier.wasm`, other
@@ -294,9 +297,17 @@ marker and the world council (`demodiplo.mjs`). Their rules are in `docs/frontie
   straight to the castles).
 - `node goal-playtest.mjs [--strategy active,human,normal,slow,thin,careful,idle,turtle] [--set holdBells=15,...] [--world bare|page]`: headless games in Node
   (the same world and kernel, a scripted player) — the tuning tool.
-- `node smoke-goal.mjs --path win|lose [--lang ja] [--fast 4] [--reload] [--url https://r0ze998.github.io/wylls/]`:
+- Player-only economy levers (econ-levers, owner r0ze 2026-12-08 Q-FRWP-1 (b)). `escort:200` is ON for the player in every
+  world, the published page's included (econ-escort, owner Q-EL-1/2: `PLAYER_LEVERS`; the goal card says so); `fast`,
+  `share` and `haul` are measurement candidates, OFF. `--levers none` / `?econ-lever=none` turns every lever off. `goal-playtest.mjs --strategy economy --world page --paths all --plots --pace normal --levers
+  escort,share` (also `fast`, `haul`, and `name:N`, e.g. `escort:200`, `share:11500`), and in a browser
+  `frontier/index.html?econ-lever=escort` (the root page's redirect drops the query) or `smoke-economy.mjs --lever escort`.
+  The rules are `screens/demoeconomy.mjs` `LEVERS`; numbers: `~/Projects/wylls-grok-state/reports/econ-levers.md`.
+- `node smoke-goal.mjs --path win|lose [--nation 3] [--lang ja] [--fast 4] [--reload] [--url https://r0ze998.github.io/wylls/]`:
   Playwright, at the Pages host name, played to the result screen through the page's controls (manual key-tests job:
-  the page signs with its test Dev Wallet). `--fast` steps the demo's clock (`__wyllsDemo.skip`, the clock the save
+  the page signs with its test Dev Wallet). The win path's page-driven castle player must win as Dunmar (the default) or
+  Cinder (65–69 turns); Ember (68) is close to Aster's castles at 73, and as Aster, Borealis or Fjordal it is slower
+  (84–109) and races the rivals' science at 108, so with those four the result is said and not failed (fix-smoke-goal, owner Q-MQ56-1 (a); numbers in the script's head). `--fast` steps the demo's clock (`__wyllsDemo.skip`, the clock the save
   reads) while no march of yours is out; `--reload` reloads mid-hold and checks every castle and timer.
 - `node smoke-drawer-focus.mjs [--view 1440x900,390x844] [--lang en,ja]` (fix-kb2, LP21 KB-2): Join and Build by
   keyboard. Both change the drawer's view, and the pressed button used to take the focus to `<body>` with it. Now the
@@ -310,7 +321,13 @@ marker and the world council (`demodiplo.mjs`). Their rules are in `docs/frontie
   `peace-check.mjs` (the "Make peace" button stands only while a press would work), `race-side-check.mjs` (the race line
   on a phone held sideways), `fix-loop55-card.mjs` and `fix-desktop-judged-card.mjs` (the frozen goal card keeps its
   ended line and its "at the end (turn N)" rows while a march is drafted, on a phone and on a tight desktop rail; PR CI's
-  `walletless-demo` job, nothing signs).
+  `walletless-demo` job, nothing signs). Also in that job, nothing signs: `fix-loop59-check.mjs`,
+  `fix-lp59-upright-check.mjs`, `fix-vfl59-check.mjs`, `fix-vfl59v-check.mjs` (tall notices and stacked warnings never
+  cover the race line or the folded card's header), `fix-lp69-check.mjs` (the council race line whole in two lines
+  sideways), `fix-b1-picker-check.mjs` (the nation picker on a sideways phone with the page's own layout) and
+  `fix-loop60-card.mjs` (the card's header and race line stay while the card scrolls). Buildings on tiles have their own
+  checks, not in CI (they join through the page): `smoke-plots.mjs`, `fix-lp66b-check.mjs`, `bld-impl-3-check.mjs`,
+  `fix-bi3-check.mjs`. The full list of CI steps is the `walletless-demo` job in `.github/workflows/ci.yml`.
 - `node smoke-recs-a11y.mjs [--view 1440x900,390x844,667x375] [--lang en,ja] [--only a2,a3,a4,a5,r56,s54]` (recs-a11y,
   owner 2026-12-04): the keyboard / screen-reader answers by real keys — A2 the two-colour ring on the map's controls
   (Q-A11Y-2), A3 one polite region with a text copy of each notice (Q-A11Y-3), A4 the drawer's Escape / "Close" back to

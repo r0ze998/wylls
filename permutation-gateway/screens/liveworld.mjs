@@ -691,7 +691,9 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
 
   // (item ㉑ economy, demoeconomy.mjs: the great work, a third win path — off unless `economy` (the demo turns it on);
   //  needs the goal. One site a nation, in the province of its flag castle; materials come only by caravan)
-  const ECO = GOAL && economy ? createEcon(typeof economy === 'object' ? { ...E.DEMO_ECONOMY, ...economy } : E.DEMO_ECONOMY) : null;
+  // (econ-escort, owner Q-EL-1/2: the player's caravans travel escorted — E.PLAYER_LEVERS, escort:200 — unless `economy`
+  //  names its own `levers` (goal-playtest --levers, the page's ?econ-lever=; `none` = off))
+  const ECO = GOAL && economy ? createEcon({ ...E.DEMO_ECONOMY, levers: E.PLAYER_LEVERS, ...(typeof economy === 'object' ? economy : {}) }) : null;
   function createEcon(rules) {
     const sites = [];
     for (const c of GOAL.castles) {
@@ -740,12 +742,15 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     return path;
   }
   /** The rival hosts standing within reach of a road: `[{hex, nation, troops, host}]` (the blockade). */
-  const econBlock = (H, road, hosts) => !road ? [] : hosts.filter(h => h.nation !== H.faction && h.troops >= ECO.rules.raidMinTroops && road.some(x => hexDistance(h.hex.q, h.hex.r, x.q, x.r) <= ECO.rules.reach));
+  // (econ-levers `escort`: nothing blocks the player's road — its caravans cannot be taken)
+  const econBlock = (H, road, hosts) => !road ? [] : hosts.filter(h => h.nation !== H.faction && h.troops >= ECO.rules.raidMinTroops && !(H === ME && E.escorted(ECO, H.faction, h.troops)) && road.some(x => hexDistance(h.hex.q, h.hex.r, x.q, x.r) <= ECO.rules.reach));
   const econStores = (H, t) => { R.settleHolding(H, Math.floor(t)); return E.MATERIALS.map(m => Math.max(0, Math.floor(H.stores[m.res].value / MILLI))); };
   const econTake = (H, cargo) => E.MATERIALS.forEach((m, i) => { H.stores[m.res].value -= cargo[i] * MILLI; });
   /** The great works start with the round: an AI nation that favours economy gets its extra Quarries (demowin.mjs NATION_PATHS). */
   function econStart(b, t) {
     ECO.start = b;
+    // (econ-levers, Q-FRWP-1 (b): the player-only levers, when the world has any, apply to the player's nation from now)
+    if (ECO.levers) ECO.levers.player = GOAL.player;
     for (const H of all()) {
       if (!(H.npc && H.faction !== GOAL.player && WP.favours(H.faction, 'economy'))) continue;
       R.settleHolding(H, Math.floor(t));
@@ -852,7 +857,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     return { ok: true, caravan: r.caravan.id, cargo: r.cargo, arrive: r.caravan.arrive, turn: b };
   }
   /** Every nation's road: where a host stands to raid (or guard) it — its middle tile — and how long it is (the player's own also its `path`, for the page's drawing: path-economy). */
-  const econRoads = (hosts = econHosts(), b = null) => all().filter(H => H.npc ? H.faction !== GOAL.player : H === ME).map(H => { const r = econRoad(H); if (!r || r.length < 3) return null; const m = r[Math.floor(r.length / 2)], l = locate(m.q, m.r); return { nation: H.faction, own: H === ME, mid: { p: l.p, q: l.q, tile: l.idx }, length: r.length, turns: E.walkTurns(ECO.rules, r.length), blocked: econBlock(H, r, hosts).map(h => ({ nation: h.nation, troops: h.troops, ...(() => { const a = locate(h.hex.q, h.hex.r); return { p: a.p, q: a.q, tile: a.idx }; })() })), ...(H === ME && b !== null ? { risk: econRisk(H, r, hosts, b) } : {}), ...(H === ME ? { path: r.map(h => ({ q: h.q, r: h.r })) } : {}) }; }).filter(Boolean);
+  const econRoads = (hosts = econHosts(), b = null) => all().filter(H => H.npc ? H.faction !== GOAL.player : H === ME).map(H => { const r = econRoad(H); if (!r || r.length < 3) return null; const m = r[Math.floor(r.length / 2)], l = locate(m.q, m.r); return { nation: H.faction, own: H === ME, mid: { p: l.p, q: l.q, tile: l.idx }, length: r.length, turns: E.walkTurns(E.rulesFor(ECO, H.faction), r.length), blocked: econBlock(H, r, hosts).map(h => ({ nation: h.nation, troops: h.troops, ...(() => { const a = locate(h.hex.q, h.hex.r); return { p: a.p, q: a.q, tile: a.idx }; })() })), ...(H === ME && b !== null ? { risk: econRisk(H, r, hosts, b) } : {}), ...(H === ME ? { path: r.map(h => ({ q: h.q, r: h.r })) } : {}) }; }).filter(Boolean);
   /**
    * (recs-lp41-43, owner Q-LP41-3 (a): "risky" before a caravan goes — display only, no rule) The rival hosts that can
    * reach the player's road: an ambush march on its way to it (econMarch 'ambush', with its arrival turn), and the
@@ -860,9 +865,9 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
    */
   const RISK_TILES = 3;
   function econRisk(H, road, hosts, b) {
-    const out = ECO.log.filter(x => x.kind === 'ambush' && x.ok && Number.isInteger(x.arrive) && x.arrive >= b).map(x => ({ nation: x.nation, troops: x.troops, arrive: x.arrive }));
+    const out = ECO.log.filter(x => x.kind === 'ambush' && x.ok && Number.isInteger(x.arrive) && x.arrive >= b).map(x => ({ nation: x.nation, troops: x.troops, arrive: x.arrive })).filter(x => !E.escorted(ECO, H.faction, x.troops));
     const near = h => road.some(x => hexDistance(h.hex.q, h.hex.r, x.q, x.r) <= RISK_TILES), on = h => road.some(x => hexDistance(h.hex.q, h.hex.r, x.q, x.r) <= ECO.rules.reach);
-    for (const h of hosts) if (h.nation !== H.faction && h.troops >= ECO.rules.raidMinTroops && near(h) && !on(h)) out.push({ nation: h.nation, troops: h.troops, arrive: null });
+    for (const h of hosts) if (h.nation !== H.faction && h.troops >= ECO.rules.raidMinTroops && !E.escorted(ECO, H.faction, h.troops) && near(h) && !on(h)) out.push({ nation: h.nation, troops: h.troops, arrive: null });
     return out;
   }
 
@@ -1333,6 +1338,8 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     // (fix-loop51, loop-play51 BREAK-1) `judgeNext`: the bell the world's next judgement will stamp (the next resolve step's
     //  goalJudge) — display only: the race line reads the turn the judge will give the player's own science learn already in
     //  this record (goalhud.mjs ownReachTurn). Who wins is not touched.
+    // (fix-rwp, owner Q-RWP-4 (a)) `judgeTurn`: the dial turn that judgement runs in (its resolve step's time) — display
+    //  only: the card's "Confirming… result next turn" (goalhud.mjs confirmIn). Who wins is not touched.
     // (fix-own-sci-remainder, D-verify-pr455-1) `science.villageEnd`: the player's village science at this turn's last
     //  second (be(b) − 1, the last a pledge is still stamped b; the same accrual as `village`, its cap included), to the
     //  milli (not floored: the store carries the fraction into the next turn, and a floor here read ~1 turn long in 1 of
@@ -1349,7 +1356,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       if (!pv) continue;
       for (let ab = pv.resolvedNext; ab <= b; ab++) for (const s of slotsOf(c.p, c.q, ab)) if (s.tile === c.tile && s.faction !== c.holder) arriving.push({ p: c.p, q: c.q, tile: c.tile, bell: ab, nation: s.faction });
     }
-    return { v: 1, kind: 'demo-goal', rules: { ...GOAL.rules }, need: G.needOf(castles.length, GOAL.rules, G.mostOwn(castles)), turn: b, turnSecs, posted: GOAL.posted, player: GOAL.player, judgeNext: st.next.resolve,
+    return { v: 1, kind: 'demo-goal', rules: { ...GOAL.rules }, need: G.needOf(castles.length, GOAL.rules, G.mostOwn(castles)), turn: b, turnSecs, posted: GOAL.posted, player: GOAL.player, judgeNext: st.next.resolve, judgeTurn: bellOf(resolveAt(st.next.resolve)),
       castles, arriving, progress: GOAL.posted === null ? [] : goalProgress(b).map(x => ({ nation: x.nation, held: x.held, own: x.own, captured: x.captured, capturedLong: x.capturedLong, reachAt: x.reachAt, castles: x.castles })),
       wave: GOAL.wave, nextWave: GOAL.posted === null || GOAL.result ? null : cardWaveBell(b), waveTroops: G.waveTroops(cardWaveNo(b), GOAL.rules), late: GOAL.posted !== null && G.lateWave(GOAL.rules) !== null && cardWaveNo(b) > G.lateWave(GOAL.rules), leader: GOAL.player === null ? null : G.leaderOf(GOAL.player), result: GOAL.result,
       paths: WP.WIN_PATHS.filter(p => p.key === 'territory' || (p.key === 'science' && SCI) || (p.key === 'economy' && ECO) || (p.key === 'exploration' && EXP) || (p.key === 'diplomacy' && DIP)).map(p => p.key), favours: WP.NATION_PATHS.map(x => x.path),

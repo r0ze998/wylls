@@ -190,6 +190,10 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
     A reload shows the result screen again. With a keyboard, the screen opens with the focus on "Keep looking"; Tab
     goes between its two buttons only (and "Join the real world" when it stands, §11), and Escape is "Keep looking" (a11y-audit). After a reload the focus comes there
     once the loading cover has gone — on a phone held sideways, once the turn-your-phone notice has gone too (fix-458).
+    For its first 1.2 s the screen ignores Escape, Enter and Space (a key meant for the drawer that was open as the game
+    was judged closed the Defeat screen at once; a pointer click is taken at once), and once it is closed the card offers
+    "Show the result", which opens it again (fix-rwp, owner Q-RWP-1 (a)). While it stands the page writes no "Turn N / A
+    new turn" banner (the world ticks on behind it; fix-rwp, owner Q-RWP-6 (a)).
   - The card keeps the result: its folded line is a "You lost — Play again" (or "You won — Play again") button, and
     under the rule it says "The game is over: Cinder won. The rival nations have stopped, and every count stands as it
     was at the result. Orders still go through, but they no longer change the result." (recs-lp45-46, owner Q-LP46-3
@@ -256,14 +260,16 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   "Flag castles", shows:
   - "Castles held long: k / 3 (captured now: n)": k is what the win counts (castles of other nations you hold that have
     been held for 20 turns), n is every castle of another nation you hold now. The folded card's line says the same k:
-    "Held long k/3" (also while a win is being confirmed: "Held long 3/3 ✓ Confirming…");
+    "Held long k/3" (also while a win is being confirmed: "Held long 3/3 ✓ Confirming… result next turn" — "this turn",
+    "next turn" or "in N turns": the turn the world's judgement runs in; fix-rwp, owner Q-RWP-4 (a));
   - each castle: who holds it and its "n/20 turns" timer, or "held long ✓"; a castle you hold also says its defenders
     as the page last read them ("305 on guard");
   - your own castle: "your nation’s (does not count)". If a rival takes it, the row says "held by rival (nation)
     (counts for (nation))" with that rival's timer: it counts toward the rival's win;
   - the rival leader: "Rival (nation): k/3", with "— wins in N turns if nothing changes" when its castles are enough
     (k counts the castles it holds now). Once the last of them is held long the line says "Rival (nation) has held 3 —
-    the result comes in a few turns" until the result screen, about 3 turns later;
+    the result comes in 2 turns" ("next turn", "this turn") until the result screen, about 3 turns later (the old "in a
+    few turns" only when the world does not say its judgement's turn);
   - "Next rival attack wave in N turns (about N troops a host)" ("in 1 turn"; "this turn" when the wave is due now).
 
   More → Chronicle lists every flag castle that changes hands, by turn: "Borealis took Ember's castle", "Ember took back
@@ -380,8 +386,9 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
 - **Clash reports.** When other hosts of your nation fought in the same clash, your side reads "Fjordal (your nation,
   all its hosts) 680 → 616" with "of which your hosts: 300 → 236" under it; "Your losses" counts your own hosts.
 - **The end by castles.** Once your nation holds all the castles the goal asks for long enough, the goal card says
-  "All 3 held long ✓ Victory is being confirmed: the result comes in a few turns." (the world judges the win after the
-  turn is resolved, about 3 turns later). The result screen and what follows it are in §2.
+  "All 3 held long ✓ Victory is being confirmed: the result comes next turn." ("in 2 turns", "this turn": the world judges
+  the win after the turn is resolved, about 3 turns later, and the card counts down to that judgement's turn — fix-rwp,
+  owner Q-RWP-4 (a)). The result screen and what follows it are in §2.
 
 ### The rival nations' castle waves
 
@@ -474,6 +481,10 @@ caravans and the rivals' works. The header shows "Work N%".
 - **Raids.** A caravan that passes **within 1 tile of a rival host of 50 troops or more** is **taken**, unless a host
   of your own nation (50 or more) stands within 1 tile of that place too. A host on the march raids nothing. The
   raider's village keeps half of the cargo; the rest is lost. Taken cargo never counts for the work.
+  - **Your caravans travel escorted** (econ-escort, owner r0ze 2026-12-08 Q-EL-1/2): a rival host of **under 200 troops**
+    neither takes your caravans nor blocks or endangers your road; only one of 200 or more does. The card says so under the
+    raid rule: "Caravans travel escorted: armies under 200 can't stop them". The rivals' 150-troop ambushes still march,
+    but they no longer stop you. This is yours only: the AI nations' caravans are raided as before.
   - **Your road blocked**: the card says "Your road is blocked: a … host (N troops) stands on it. A caravan sent now is
     taken. …". While you compose a march, "March here: clear the road" sends it onto the blocker. "Send caravan" is not
     offered while the road is blocked (#396).
@@ -578,6 +589,11 @@ question as recommended: Q-DIP2-1..10, Q-VDIP-1..3, Q-FDIP-1..3, Q-V392B-1 (b), 
 `reports/item21-diplomacy-design.md` option B with A and D. Prior art: Civ VI's World Congress and Diplomatic Favour,
 Civ V's United Nations vote, Twilight Imperium's agenda phase.)
 
+- **The council banner** (fix-rwp, owner Q-RWP-3 (a)): each council that chooses a nation shows a banner over the map for
+  about 6 s (a click closes it): "Turn 93 · World council: your nation chosen (1/2) · Chosen once more in a row, and you
+  win." / "World council: Aster chosen (2/2) · Aster's diplomacy win is being confirmed." — also at the deciding council,
+  whose result screen comes about 2 turns later (when both come in the same look, the banner stands above the dimmed
+  screen, at the top). A council that chose nobody has no banner (its notice says what it counted).
 - **Rule.** The world council first meets **50 turns** after you place your first village, then every **30 turns**
   (turns 50, 80, 110 … after your village; Q-V392B-1 (b)). Every nation casts ONE vote for **another** nation (never
   itself) or abstains. A nation named by **at least 3 of the other five nations**, with the most votes of all, alone,
@@ -803,7 +819,8 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   the village. Farm here: Food +15/h. Best tile"). **Escape** (or **Cancel**) builds nothing and gives the build card back.
   On a phone (upright or sideways) the list is one row of tile chips beside **Cancel**, and the map frames the lit tiles
   between the notices and the goal card above and that row (owner Q-LP66-4 (a)). Sideways (a screen at most 500 px
-  high) the Village bar folds away while you pick, the row stands right on the tab bar, and the turn's notices wait
+  high) the Village bar folds away while you pick, the row stands right on the tab bar (on such a screen 760 px wide or more,
+  e.g. 844 × 390, the tab bar folds away too), and the turn's notices wait
   until the pick ends (as while a march is composed); the lit tiles are framed between the row under the top bar (the
   demo tag and the goal card) and the chips. The bar comes back as soon as you pick a tile or press **Cancel** (owner
   Q-VPR531-1 (a)). A chip too long for the row takes two
@@ -898,6 +915,11 @@ the map" at its foot explains the four marks. Tapping another nation's village s
 Ally) beside its nation in the selection sheet (owner Q-LP42-3 a). Nothing in the card is saved. On a sideways phone
 (667x375) neither button finds open map while the village sheet stands.
 
+While you pick a building's tile (§5a) both buttons are hidden, so that no lit tile is under them, and an open
+Relations card closes when the pick starts (on a desktop it lay over lit tiles). When the pick ends — a tile picked,
+**Cancel** or Esc — the buttons are back; the card stays closed until you press "Relations" again (fix-vpr533, owner
+Q-VPR533-1 (a); fix-vpr539, owner Q-VPR539-1 (a)).
+
 ## 7. Music and sound (item ㉓, #374)
 
 The demo has background music: one piece for each moment of the game, crossfaded over about 2 s when the moment
@@ -924,6 +946,11 @@ changes (`demo/src/bgmhud.mjs`):
   music is off, or the browser has not let it play yet, it plays the first time it can.
 - **On / off.** More → Settings has **Music: On / Off**, next to **Sound: On / Off** (the page's own short effect sounds). Each
   switches only its own. Music is on by default and its choice is remembered in this browser, also across Start over.
+- **The turn chime is off until you turn it on** (item ㉓, #394; owner r0ze 2026-12-07). Under those two rows is
+  **Turn chime: On / Off**. It starts **Off**: a new turn shows its ripple, banner and dial as always, without the
+  chime. Set it to On to hear a low bronze tone at each new turn (each strike a little different, always the same
+  pitch). The choice is remembered in this browser, also across Start over. Sound: Off and the speaker button silence
+  the chime too, without changing this switch.
 - **The speaker button** in the top bar mutes **everything** (owner r0ze 2026-11-30, Q-BGM-4): it shows "on" while the
   sound or the music is on; a press turns both off ("Mute sound"), and a press while both are off turns both on again
   ("Unmute sound").
@@ -996,8 +1023,8 @@ Code: `permutation-server/web/frontier/app.mjs:5134`–`5138` (the keys), `hud/m
 `app.mjs:3885` (the number in the tooltip), `app.mjs:5114`–`5133` (Escape), `app.mjs:3194`–`3199` (the speaker's name),
 `app.mjs:4333` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3557`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:816` (`syncMotionClass`) and `frontier.css:878`,
-`permutation-gateway/demo/src/goalhud.mjs:2459`–`2534` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2579` (`revealInCard`), `goalhud.mjs:2648` (`resultClosedFocus`), `goalhud.mjs:2654` (`resultKeys`),
+`permutation-gateway/demo/src/goalhud.mjs:2540`–`2615` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2660` (`revealInCard`), `goalhud.mjs:2729` (`resultClosedFocus`), `goalhud.mjs:2750` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:214` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:944`–`953` (the drawer
 write that calls them).
