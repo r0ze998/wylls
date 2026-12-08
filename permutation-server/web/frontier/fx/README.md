@@ -22,9 +22,11 @@ Rule of the house: **an effect is driven by a real record**. The one exception i
 | `speaker.mjs` | The top bar's speaker (r0ze 2026-11-30 Q-BGM-4: mute ALL): `speakerOn(audio, music)` = UI sound unmuted or music on; `speakerPress` turns both off, or both on. Pure; the settings rows Sound / Music still set one each. |
 | `stage.mjs` | **The set pieces** (brief §8.3): subscribes to the bus and plays what the page reports: the bell, this turn's own results, own actions, seal and depart, moments, and at the toll the turn floater over own building tiles ("+15", `plotFloatChips`; buildings on tiles, #511). `playToll`, `playResult`, `playBusy / Sent / Landed / Refused`, `playSealed`, `playMoment` are the compositions (the demo calls the same ones). |
 | `battle.mjs` | The battle on the page: `stageBattle(fx, play, opts)` puts `people/battle.mjs`'s painter above the dimmed map and adds particles, shake, sound, the verdict title, the aftermath, a burning camp and the far view's crossed swords. `verdictTitle(scene, viewerFaction)`. |
+| `playback.mjs` | (WYL-16) The Skip of the short battle playback: a real `<button>` in the bottom-right corner of the free stage (`skipSpot`, through `free.place`), Escape, or a press on the map. The playback itself is `people/battle.mjs PLAYBACK` on the bent clock of `people/warp.mjs`; its beats from the record, `people/playback.mjs playbackBeats`. Design and sources: `docs/frontier/ux/BATTLE-PLAYBACK.md`. |
 | `pieces.mjs` | The parts of the set pieces: `mark`, `pending`, `pulse`, `stamp`, `route`, `sealed`, `walker`, `unseal`, `swords`, `alarm`, `pillar`, `forming`, `raise`, `fly`, `pip`, `burn`. |
 | `draw.mjs` | Shared drawing: the wax seal, the flat ribbon of a route (`ribbonEdges`, `ribbon`), a caption tag on the canvas (`canvasTag`, for what rests on the land), the round mark (a tick, or an ember ring with a bar, on a chip of bell metal), the far view's pip, a standard. What stands on the board is drawn through `stood(ctx, x, y, draw)`: upright on the tilted map (`map.standAt`). |
 | `idle.mjs` | Idle life at the near view: water glints, cloud shadows, chimney smoke. Painted inside the tile painter; nothing in reduced motion. |
+| `aftermath.mjs` | Battle aftermath (WYL-16): what a fight leaves on its tiles — scorched ground (ground pass), debris, riderless mounts where cavalry lost riders, soot and fallen stones on a broken village or keep (over the props, under the hosts) — read from the scene the page built from the clash record (`aftermath` / `battle` on the bus). Fades by the TURN over `AFTERMATH_TURNS` (6), counted from the turn the marks first show (not the clash's own turn): still between turns, so reduced motion shows the same static marks; effects off hides them. `?fx=aftermath` (at the page's turn; `&fxage=N` makes the sample N turns older). Design and sources: `docs/frontier/ux/AFTERMATH.md`. |
 | `demo.mjs` | The demo switch `?fx=`. Loaded only when the address asks for it. |
 | `index.mjs` | `startFx({map, canvas, effects})`: the page's one call. |
 | `fx.css` | Styles of the top canvas and the HUD nodes. Linked by script; no CSS animation in it (every moving value is a custom property written from the clock). |
@@ -35,7 +37,7 @@ Rule of the house: **an effect is driven by a real record**. The one exception i
 * **top**: a transparent canvas (`#fx-top`) laid exactly over `#frontier-map`, in world space. It reads the map's drawn view every frame, so it follows pan and zoom. Its frame loop runs only while something is live. **screen** effects are drawn on the same canvas in CSS pixels.
 * **hud**: `#fx-hud`, an `aria-hidden` layer over the viewport for DOM effects (result title, floating numbers and words, captions on tags, a burst from a chip). Everything here that belongs to a place on the map is put there through `s.anchor(worldX, worldY)` and kept inside `s.free` (see below).
 
-The world shake (2 to 8 px, 120 to 250 ms) moves `#frontier-map` and `#fx-top` only, through the CSS `translate` and `scale` properties, so it composes with any `transform` on the canvas and never moves the HUD. `#frontier-map[data-fx]` holds the count of live effects.
+The world shake (2 to 8 px, 120 to 250 ms; full motion only, and never while the player's own switch "Screen shake" under settings is off: `fui.mjs` `shake`, `motion.mjs` `shakeOn`) moves `#frontier-map` and `#fx-top` only, through the CSS `translate` and `scale` properties, so it composes with any `transform` on the canvas and never moves the HUD. `#frontier-map[data-fx]` holds the count of live effects.
 
 ## Using it
 
@@ -56,6 +58,8 @@ audio().play('clash', { seed: eventId, delay: 0.1 });
 ```
 
 Your own effect: `fx.add({layer, dur, draw(ctx, s), seed, info, dom})`, or `fx.define(name, (args, env) => spec | [specs])`. `s` gives `t` (seconds since start), `k` (0..1), `zoom`, `px` (one screen pixel in world units), `mode`, `size`, `view`, `stage`, `anchor(x, y)` / `unanchor(x, y)` (world ↔ client px), `free` (the HUD-free rectangle). Always pass the id of the causing record as `seed`.
+
+(WYL-16) `fx.emit(kind, {tag})` and `fx.shake(px, ms, {tag})` carry a tag; `fx.cut(tag)` takes off everything launched with it, live or still to come (a skipped playback). `fx.shake` also does nothing when the player turned 画面の揺れ / Screen shake off (`motion.mjs shakeOn`, `FS.ui.shake`).
 
 Rules for a new effect:
 

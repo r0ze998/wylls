@@ -33,6 +33,7 @@ import { activitiesFor } from '../people/activity.mjs';
 import { lifeAt } from '../people/life.mjs';
 import { paintBattle, battleTiles } from '../people/battle.mjs';
 import { provinceTokens, paintToken } from '../people/units.mjs';
+import { hostSize, hostTop } from '../people/hoststage.mjs';
 import { boardCharacters, characterPlaces } from '../people/onboard.mjs';
 import { buildingsOf, canAct, staminaRing, villageWork } from './board.mjs';
 import { paintSheaves, scaffoldsOf } from './villagework.mjs';
@@ -1658,7 +1659,9 @@ export class SpriteArt {
       const skip = new Set([...fightingAt].filter(k => k.startsWith(`${e.p},${e.q},`)).map(k => Number(k.split(',')[2])));
       // (on the viewer's own village the hosts stand in front of the houses, not on them: map/plates.mjs HERO)
       const heroTiles = new Set((byProv.get(`${e.p},${e.q}`) ?? []).filter(u => u.hero).map(u => u.idx));
-      for (const tok of provinceTokens({ p: e.p, q: e.q, hosts: all, holdingTiles, heroTiles, heroSpots: HERO.hosts, viewerFaction, exploring: people?.exploringHosts ?? new Set(), marching: marchingNow, restBelow: people?.restBelow ?? 0, skipTiles: skip, unit: 0.66 * zoomBoost(RADIUS * zoom), open: openGround, ownHosts, places })) {
+      // (wyl16-units: the tiles a building stands on — buildings on tiles, the viewer's plots — : a host there stands in front of it, smaller)
+      const builtTiles = plotsBy ? new Set([...plotsBy.values()].filter(x => x.p === e.p && x.q === e.q).map(x => x.tile)) : null;
+      for (const tok of provinceTokens({ p: e.p, q: e.q, hosts: all, holdingTiles, builtTiles, heroTiles, heroSpots: HERO.hosts, viewerFaction, exploring: people?.exploringHosts ?? new Set(), marching: marchingNow, restBelow: people?.restBelow ?? 0, skipTiles: skip, unit: 0.66 * zoomBoost(RADIUS * zoom), open: openGround, ownHosts, places })) {
         // the gold ring is the viewer's own hosts, never a whole nation's (gold means "yours": UX brief §5.3)
         if (limited) tok.own = (tok.hosts ?? []).some(id => ownHosts.has(String(id)));
         if (!tok.character) {
@@ -1697,22 +1700,26 @@ export class SpriteArt {
         const h = tok.hex ?? tileHex(tok.p, tok.q, tok.tile);
         // in front: the two tiles below (lower left, lower right); the Engine and a Seat reach further up
         const front = h ? [byHex.get(keyOf(h.q - 1, h.r + 1)), byHex.get(keyOf(h.q, h.r + 1)), byHex.get(keyOf(h.q - 1, h.r + 2))].filter((u, i) => tall(u) && (i < 2 || u.centre)) : [];
-        tok.size = size;
-        if (!front.length || !sg) { paintToken(ctx, tok, { s: size, k: 1 / zoom, t, label: false, up }); if (!tok.character) pills.push({ tok, s: size }); continue; }
+        // (a host's figure fills most of its hex, smaller beside a village or a building and where nations share the tile:
+        // people/hoststage.mjs hostSize; a player's character keeps the near view's size)
+        const hs = tok.character ? size : hostSize(tok.kind, { groups: tok.groups ?? 1, village: !!tok.village });
+        tok.size = hs;
+        if (!tok.character) tok.top = hostTop(tok.kind, hs);
+        if (!front.length || !sg) { paintToken(ctx, tok, { s: hs, k: 1 / zoom, t, label: false, up }); if (!tok.character) pills.push({ tok, s: hs }); continue; }
         // the scratch holds the miniature's whole cell (its cast shadow too) and the lunge of a fight
         // (a figure that stands upright on the tilted board is drawn taller and leaning in the plane: room for that)
         // (a character's picture is larger than a host's: its own cell and anchor)
-        const box = tok.character ? characterCell(tok.character.share ?? 1) : null, cw = box ? box.cell : size * MINI_CELL_U, ax = box ? box.ax : MINI_ANCHOR[0], ay = box ? box.ay : MINI_ANCHOR[1], pad = size * 0.2 + (up ? cw * 0.34 : 0);
+        const box = tok.character ? characterCell(tok.character.share ?? 1) : null, cw = box ? box.cell : hs * MINI_CELL_U, ax = box ? box.ax : MINI_ANCHOR[0], ay = box ? box.ay : MINI_ANCHOR[1], pad = hs * 0.2 + (up ? cw * 0.34 : 0);
         const x0 = Math.floor((tok.x - cw * ax - pad) * m.a + m.e), y0 = Math.floor((tok.y - cw * ay - pad) * m.d + m.f);
         const w = Math.ceil((cw + pad * 2) * m.a) + 2, hgt = Math.ceil((cw + pad * 2) * m.d) + 2;
         if (sc.width < w || sc.height < hgt) { sc.width = Math.max(sc.width, w); sc.height = Math.max(sc.height, hgt); }
         sg.setTransform(1, 0, 0, 1, 0, 0); sg.globalCompositeOperation = 'source-over'; sg.clearRect(0, 0, sc.width, sc.height);
         sg.setTransform(m.a, 0, 0, m.d, m.e - x0, m.f - y0);
-        paintToken(sg, tok, { s: size, k: 1 / zoom, t, label: false, up });
+        paintToken(sg, tok, { s: hs, k: 1 / zoom, t, label: false, up });
         sg.globalCompositeOperation = 'destination-out';
         g = sg; for (const u of front) propsOf(u); g = ctx;
         ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(sc, 0, 0, w, hgt, x0, y0, w, hgt); ctx.restore();
-        if (!tok.character) pills.push({ tok, s: size });
+        if (!tok.character) pills.push({ tok, s: hs });
       }
       if (figures ? tokens.length : tokens.some(tok => tok.character)) this.tokensMoving = true;
     }

@@ -144,7 +144,7 @@
 | 2 | REFUSED か NEEDS REVIEW が 1 件以上（`--check` の結果より優先）。2 つのファイルは書き換え済み | commit せず、挙がった試験を読み直す |
 | 3 / 5 / その他 | REFUSED・NEEDS REVIEW は無いが、最後の `--check` が失敗（3 = `node-key-tests.txt` が古い、5 = `node-key-reviewed.txt` に問題）。scanner の stderr も出る | stderr の行を直して、もう一度 |
 | 64 | マージの途中でも、マージの commit でもなく、`--main`・`--pr` も無い。または知らない引数（`--dry-run`・打ち間違い）か、値の無い・2 回渡した `--main`・`--pr`・`--base`。何も書かない | 引数を直す |
-| 1 | どちらかの側の木を検査できなかった（scanner が 0・3・5 以外で終わった）、`--closure-report` が失敗した、または git・tar・scanner の失敗（ref が無い、起動できない、出力が buffer をあふれた、など。`git show` で失敗したときも、そのファイルを空とは読みません）。2 つのファイルは走らせる前のまま（書き換えていたら元に戻す） | stderr を読む |
+| 1 | どちらかの側の木を検査できなかった（scanner が 0・3・5 以外で終わった）、`--closure-report` が失敗した、または git・tar・scanner の失敗（ref が無い、起動できない、出力が buffer をあふれた、など。`git show` で失敗したときも、そのファイルを空とは読みません）。scanner の報告を最後まで読めなかったときも exit 1 です（2026-12-07、fix-repin-trunc）：`--check` の exit 5 の報告は、最後の行 `total: <行数> (<stale の数> stale review)` で終わります。道具が読んだ行数がそれと違う、またはその行が無いときは、一覧を信用せず何も書きません（以前は macOS の pipe で報告が 64 KiB で切れ、396 行のうち 346 行しか読まずに「needs review 0」と出ました）。2 つのファイルは走らせる前のまま（書き換えていたら元に戻す） | stderr を読む |
 
 **初めてのレビューは書きません**
 

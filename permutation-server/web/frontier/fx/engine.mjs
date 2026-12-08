@@ -29,7 +29,7 @@
 // whose methods do nothing (the map tests draw into a proxy), no map.
 import { clock as defaultClock } from './clock.mjs';
 import { createParticles } from './particles.mjs';
-import { motion as defaultMotion } from './motion.mjs';
+import { motion as defaultMotion, shakeWanted } from './motion.mjs';
 import { hashSeed, noise1 } from './rand.mjs';
 import { bus as defaultBus } from './bus.mjs';
 import { audio as defaultAudio } from './audio.mjs';
@@ -109,9 +109,10 @@ export function createEngine({ clock = defaultClock, motion = defaultMotion, bus
    * What the HUD leaves free of the map, in client px (fx/safe.mjs): `{bounds, centre, boxes, place}`.
    * Measured at most four times a second (and again after a resize).
    */
-  function free() {
+  function free(fresh = false) {
+    // (`fresh`: measured now — a scene that sizes itself to the stage once, as it is staged: fx/battle.mjs battleFrame)
     const w = clock.wall?.() ?? 0;
-    if (freeNow && w - freeAt < 250) return freeNow;
+    if (!fresh && freeNow && w - freeAt < 250) return freeNow;
     freeAt = w;
     const doc = m?.canvas?.ownerDocument ?? null;
     const sz = size(), st = m?.rect ?? { left: 0, top: 0, width: sz.width, height: sz.height };
@@ -180,9 +181,10 @@ export function createEngine({ clock = defaultClock, motion = defaultMotion, bus
   }
 
   /** Shake the world layer: 2 to 8 px for 120 to 250 ms (clamped), never the HUD; full motion only. */
-  function shake(px = 4, ms = 180, { seed = 0, delay = 0 } = {}) {
+  function shake(px = 4, ms = 180, { seed = 0, delay = 0, tag = null } = {}) {
     if (motion() !== 'full') return false;
-    shakes.push({ t0: clock.now() + delay, dur: clamp(ms, SHAKE_MS[0], SHAKE_MS[1]) / 1000, amp: clamp(px, SHAKE_PX[0], SHAKE_PX[1]), seed: hashSeed(seed) & 0xffff });
+    if (!shakeWanted()) return false;   // the player's own "Screen shake: off" (fx/motion.mjs)
+    shakes.push({ t0: clock.now() + delay, dur: clamp(ms, SHAKE_MS[0], SHAKE_MS[1]) / 1000, amp: clamp(px, SHAKE_PX[0], SHAKE_PX[1]), seed: hashSeed(seed) & 0xffff, tag });
     kick();
     return true;
   }
@@ -586,6 +588,19 @@ export function createEngine({ clock = defaultClock, motion = defaultMotion, bus
     pending() { const t = clock.now(); return effects.filter(e => pendingAt(e, t)).map(e => ({ name: e.name, seed: e.seed ?? null, in: -ageOf(e, t) })); },
     /** What is live at the clock's time: {live, pending, ground}. */
     live: () => counts(clock.now()),
+    /**
+     * (wyl16-playback) Take off the particles and the shakes launched with `tag` (`emit(kind, {tag})`, `shake(px, ms,
+     * {tag})`), live or still to come: a scene that is skipped ends its own and nobody else's. Returns how many went.
+     */
+    cut(tag) {
+      if (tag === null || tag === undefined) return 0;
+      let n = particles.drop?.(tag) ?? 0;
+      for (let i = shakes.length - 1; i >= 0; i--) if (shakes[i].tag === tag) { shakes.splice(i, 1); n++; }
+      // (fix-577, F-4: and the sounds played with it — fx/audio.mjs cut)
+      try { audio().cut?.(tag); } catch { /* no audio */ }
+      if (n) { version++; kick(); }
+      return n;
+    },
     /** Remove everything (effects, particles, shakes). */
     clear() { for (const e of [...effects]) remove(e); particles.clear(); shakes.length = 0; pieces.length = 0; syncPieces(clock.now()); version++; lastSig = ''; kick(); },
     /** Cut the life of the live effects of these names to end `at` seconds after they began (the demo ends a waiting state on its own clock). */

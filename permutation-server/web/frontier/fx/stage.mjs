@@ -34,6 +34,7 @@ import { installPieces, FLY_LANDS, SEAL_PX, COLUMN_SECS, FORMING_SECS } from './
 import { stageBattle, cancelStagedPlay } from './battle.mjs';
 import { endBattle } from '../people/battle.mjs';
 import { installIdle } from './idle.mjs';
+import { installAftermath } from './aftermath.mjs';
 import { NARROW } from './safe.mjs';
 
 const fill = f => FACTION_FILL[f] ?? TONE.brassHi;
@@ -83,8 +84,13 @@ export function orderResults(list) {
 }
 
 // ------------------------------------------------------------------ the compositions
-/** Whether the toll writes its banner (Q-LP43-3 (a)): not before Join — no nation chosen, `FS.land.stage` 'none'. Pure. */
-export const tollBanner = FS => FS?.land?.stage !== 'none';
+/**
+ * Whether the toll writes its banner (Q-LP43-3 (a)): not before Join — no nation chosen, `FS.land.stage` 'none'. Nor while
+ * the demo's result screen stands (fix-rwp, owner Q-RWP-6 (a), inbox 2026-12-07-2240: the world ticks on behind the dimmed
+ * Victory / Defeat card, and 「ターン 125 / 新しいターン」 played over it every turn — `FS.resultScreen`, kept by the demo's
+ * goal card, demo/src/goalhud.mjs). Pure.
+ */
+export const tollBanner = FS => FS?.land?.stage !== 'none' && FS?.resultScreen !== true;
 /**
  * The bell tolls: `{turn, home: {p, q, tile} | null, banner}`. `banner` false: the ripple, the chip and the bell only, no
  * 「ターン N / 新しいターン」 (recs-lp41-43, owner Q-LP43-3 (a): before Join it covered the nations sheet's top on phones for
@@ -520,6 +526,8 @@ export function installStage(fx, { bus = defaultBus } = {}) {
   if (fx.staged) return fx.staged;
   installPieces(fx);
   installIdle(fx);
+  // battle aftermath on the tiles (WYL-16): scorch, debris, riderless mounts, damaged walls, fading over AFTERMATH_TURNS
+  fx.aftermath = installAftermath(fx, { bus });
   const offs = [];
   const on = (type, fn) => offs.push(bus.on(type, p => { if (fx.mounted) fn(p ?? {}); }));
 

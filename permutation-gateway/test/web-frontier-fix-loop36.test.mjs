@@ -159,8 +159,9 @@ test('nit-5: with the castles the need asks for all held long and no result yet,
   assert.match(TEXT.en.confirming(3), /^All 3 held long ✓ Victory is being confirmed/);
   assert.match(TEXT.ja.confirming(3), /^3つとも守り切りました ✓ 勝利を確かめています/);
   const s = read('permutation-gateway/demo/src/goalhud.mjs');
-  assert.match(s, /\$\{m\.confirming \? `<p class="dg-me dg-confirming" role="status">\$\{esc\(t\.confirming\(m\.need\)\)\}<\/p>` : ''\}/);
-  assert.match(s, /esc\(m\.confirming \? t\.pillConfirming\(m\.need\) : t\.pill\(m\.capturedLong, m\.need\)\)/);
+  // (fix-rwp, owner Q-RWP-4 (a): the line and the pill also say when the result comes — m.confirmIn, goalhud.mjs confirmIn)
+  assert.match(s, /\$\{m\.confirming \? `<p class="dg-me dg-confirming" role="status">\$\{esc\(t\.confirming\(m\.need, m\.confirmIn\)\)\}<\/p>` : ''\}/);
+  assert.match(s, /esc\(m\.confirming \? t\.pillConfirming\(m\.need, m\.confirmIn\) : t\.pill\(m\.capturedLong, m\.need\)\)/);
 });
 
 // ------------------------------------------------------------------ nit-6

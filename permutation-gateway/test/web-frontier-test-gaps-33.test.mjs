@@ -234,7 +234,8 @@ test(`R1–R4, R6: every look of ${GAMES.length} seeded games — rival science 
   assert.ok(seen.sciExact > 500 && seen.sciOpen > 2000, `science counts checked: ${seen.sciExact} exact, ${seen.sciOpen} ended first`);
   assert.ok(seen.eco > 10_000 && seen.castle > 200 && seen.youEco > 300, JSON.stringify(seen));
   for (const k of ['named:science', 'named:territory', 'named:economy']) assert.ok(seen[k] > 200, `${k}: ${seen[k]}`);
-  assert.ok(seen.defeats.science >= 3 && seen.defeats.territory >= 6 && seen.wins >= 15, JSON.stringify(seen.defeats));
+  // (econ-escort, owner Q-EL-1/2: with the player's escort:200 one more economy game is a win — territory defeats 6 → 5)
+  assert.ok(seen.defeats.science >= 3 && seen.defeats.territory >= 5 && seen.wins >= 15, JSON.stringify({ ...seen.defeats, wins: seen.wins }));
   assert.equal(seen.after, GAMES.length * AFTER);
 });
 

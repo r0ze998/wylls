@@ -44,6 +44,7 @@
 // (arrivals: tile, stance, troops before and after, fate, owner tag), the
 // Province before the bell (the report's province_before_b64: residents,
 // garrisons, camp) and the Province after (the current envelope).
+import { warpScene } from './warp.mjs';
 import { RADIUS, FLATTEN, project } from '../../map.mjs';
 import { tileHex } from '../fgeo.mjs';
 import { troopsOf } from '../fmarch.mjs';
@@ -229,8 +230,9 @@ export const BATTLE_SPEEDS = Object.freeze({ normal: 1, fast: 2.5, off: 0 });
  * A playing scene: `{scene, t0, speed}`; `paintBattle(ctx, play, {zoom, now, lossText})`
  * draws it at time `now` (s) and returns false once it is over. `speed` > 1 plays it faster.
  */
-export function startBattle(scene, now = wallNow(), speed = 1) {
-  return scene ? { scene, t0: now, speed: speed > 0 ? speed : 1 } : null;
+export function startBattle(scene, now = wallNow(), speed = 1, { warp = null } = {}) {
+  // (wyl16-playback: `warp` — the short playback's bent clock, PLAYBACK.knots — replaces the speed: people/warp.mjs)
+  return scene ? { scene, t0: now, speed: speed > 0 ? speed : 1, ...(warp ? { warp } : {}) } : null;
 }
 
 /**
@@ -240,7 +242,7 @@ export function startBattle(scene, now = wallNow(), speed = 1) {
 export function endBattle(play) { if (play) { play.t0 = -Infinity; play.off = true; } return play; }
 
 /** The scene's own time (s) at `now`. */
-export const battleTime = (play, now) => (now - play.t0) * (play.speed ?? 1) + (play.scene?.residents ? PHASE.deploy : 0);   // residents were there all along: no emerging from the mist
+export const battleTime = (play, now) => (play.warp ? warpScene(play.warp, now - play.t0) : (now - play.t0) * (play.speed ?? 1) + (play.scene?.residents ? PHASE.deploy : 0));   // residents were there all along: no emerging from the mist
 /** Whether a scene is still playing at `now`. */
 export const battleLive = (play, now) => !!play && battleTime(play, now) <= PHASE.end;
 /** "P,Q,tile" of every tile a playing scene covers (the map hides the host sprites there). */
@@ -258,6 +260,29 @@ export function battleTiles(plays, now) {
  * sparks, the sound) hangs on these four times.
  */
 export const BATTLE_HITS = Object.freeze([PHASE.melee + 0.22, PHASE.melee + 0.78, PHASE.melee + 1.32, PHASE.fates]);
+
+/**
+ * (wyl16-playback, r0ze WYL-16) The short playback of a clash the page already holds — the notice's 見る / View —: the
+ * same scene, the same figures and the same record, on a bent clock (people/warp.mjs) that tells it as move → attack →
+ * hit → kill in `SEQUENCE` real seconds (≤ 2.5 s, the brief's bound) and then lets the result stand.
+ *
+ *   0.00–0.50  move     the lines step in (deploy, at twice the scene's pace; the mist of the full scene is left out)
+ *   0.50–1.30  attack / hit   the three exchanges (≈ 2× pace: 0.27 s apart, each held 34 ms — two frames — by HIT_STOP)
+ *   1.30–1.60  kill     the deciding blow at the scene's own pace: its 70 ms hit-stop is 70 ms on screen
+ *   1.60–2.30  the fates play out (falls, the retreat, the holder's standard, the outcome plates; ≈ 1.9×)
+ *   2.30–3.20  the result stands still (the record's numbers and outcome, to be read), then the scene's own exit, 0.3 s
+ *
+ * Why these beats (sources in docs/frontier/ux/BATTLE-PLAYBACK.md): the impact is the slow part and everything around
+ * it is fast (Nijman 2013, "The Art of Screenshake": hit-stop on the hit that matters; Hicks et al. 2018: feedback in
+ * proportion to the event, never hiding the information); Wesnoth's attack animations put the strike's travel before
+ * the hit frame and the return after it (anticipation → contact → recovery).
+ */
+export const PLAYBACK = Object.freeze({
+  SEQUENCE: 2.3,
+  knots: Object.freeze([[0, PHASE.deploy], [0.5, PHASE.melee], [1.3, PHASE.fates - 0.15], [1.6, PHASE.fates + 0.15], [2.3, PHASE.fates + 1.5], [3.2, PHASE.fates + 1.5], [3.5, PHASE.end]].map(k => Object.freeze(k))),
+  /** A skipped playback: the result at once, standing, then the exit. */
+  skipped: Object.freeze([[0, PHASE.fates + 1.5], [1.1, PHASE.fates + 1.5], [1.4, PHASE.end]].map(k => Object.freeze(k))),
+});
 /** A contact holds the figures for this long (a hit-stop of 70 ms), then they catch up: the scene still ends at 7.0 s. */
 export const HIT_STOP = 0.07;
 const CATCH_UP = 0.14;

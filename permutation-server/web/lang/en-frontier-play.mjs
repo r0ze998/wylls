@@ -603,7 +603,8 @@ export default {
   '守り手の反撃で攻め手が {0} を失った': 'The defenders struck back: the attackers lost {0}',
   '与えた損害は、そのマスで相手側が失った兵の合計です（誰が誰を討ったかは記録にありません）。': '“Dealt” is the total the other sides lost on that tile (the record does not say who struck whom).',
   '戦いの演出': 'Clash scenes',
-  '動きの演出': 'Motion effects', '標準': 'Standard', '控えめ': 'Reduced', '音': 'Sound', '音楽': 'Music', 'ターンの合図音': 'Turn chime', 'オン': 'On',
+  'スキップ': 'Skip', '戦いの再生をとばして結果を見る': 'Skip the replay and see the result',
+  '動きの演出': 'Motion effects', '画面の揺れ': 'Screen shake', '戦いの跡 · 見本': 'Battle aftermath · sample', '標準': 'Standard', '控えめ': 'Reduced', '音': 'Sound', '音楽': 'Music', 'ターンの合図音': 'Turn chime', 'オン': 'On',
   'ふつう': 'Normal',
   '早送り': 'Fast',
   '自動では見せない': 'Only on request',
@@ -1271,6 +1272,7 @@ export default {
   '場所': 'Place',
   '{0}に、あなたの村ができました。': a => `Your village now stands ${atPlace(a)}.`,
   'ウォレットを使うのは、参加の署名のときだけです。そのあとの操作はこの端末のゲーム内の鍵が署名し、手数料はゲーム側が立て替えます（テスト用の SOL で、価値はありません）。': 'Your wallet is needed only to sign when you join. After that an in-game key on this device signs your actions, and the game covers the fees (test SOL, no value).',
+  'devnet では、参加の手数料と家賃は運営が立て替えます（1日の上限があります）。参加のあとは、あなたのウォレットが命令ごとに1回だけ署名し、手数料と家賃もウォレットから払います（devnet の SOL で、価値はありません。ゲーム内の鍵は作りません）。': 'On devnet the operator pays the fee and rent of your Join (within a daily limit). After you join, your wallet signs each command once and pays its fees and rent (devnet SOL, worth nothing; no in-game key is made).',
   'devnet では、あなたのウォレットが命令ごとに1回だけ署名し、手数料と家賃もウォレットから払います（devnet の SOL で、価値はありません。ゲーム内の鍵は作りません）。': 'On devnet your wallet signs each command once and pays its fees and rent itself (devnet SOL, of no value; no in-game key is made).',
   'ウォレットが2回、確認を求めます。ゲーム内の鍵を作るための署名と、参加のための署名です。': 'Your wallet will ask twice: once to sign for your in-game key, and once to sign for joining.',
   '村の申し込みには預け金が要ります（村の記録を置くための費用で、村ができればそこへ移り、できなければ払った人に戻ります）。額は「その他」の詳細にあります。': 'A village request needs a deposit (it pays for keeping the village\'s record: it moves there when the village is founded, and goes back to whoever paid it when it is not). The amount is under More, Details.',
@@ -1997,6 +1999,10 @@ export default {
   'この世界は止まっています。進行は保存されています。': 'This world is paused. Your progress is saved.',
   '終了済み': 'ended',
   'ターン {0} · 終了済み': 'Turn {0} · ended',
+  // (fix-lp75, Q-LP75-4 ★(a): the demo's dial after the game's result)
+  'ターン {0} · ゲーム終了': 'Turn {0} · Game Over',
+  // (verify-pr604: the card under the dial after the result)
+  'ゲーム終了': 'Game Over',
   'ローカルプレイでは、{0}はまだ送れません（読み取りのみ）。': 'In local play, {0} cannot be sent yet (read only).',
   '他国が占拠を進めている、あなたの国の砦': 'Keeps of your nation that another nation is taking',
 

@@ -363,6 +363,12 @@ jobs:
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/ci/mcp-sdk-absent.mjs
         run: scripts/ci/node-keyfree.sh workstreams/13-citizens 'test/local-fix-sweep5-*.test.mjs' 'test/local-test-gaps-40-*.test.mjs'
+      # item13-devnet-residents: the operator-paid devnet resident's key-free half (its own daily limits, the operator's
+      # worst-case counts, its arguments, the herald pin, discovery's refusals). Stand-in fetch only: no network, no key,
+      # no process. The signing half (devnet-resident.test.mjs, throwaway keys) is on the key tests list.
+      - name: Workstream 13 devnet resident, operator-paid limits and discovery (key-free)
+        working-directory: .
+        run: scripts/ci/node-keyfree.sh workstreams/13-citizens 'test/devnet-resident-config.test.mjs'
 
   # Workstream 12 (memory): its audited key-free test files (workstreams/12-memory/tools/keyfree-tests.txt) through
   # the same runner and guard as the gateway job. Node 22: node:sqlite (reading workstream 4's store) and JSON.parse
@@ -465,6 +471,10 @@ jobs:
       # (fixture text only; nothing builds, signs or contacts a network). Shares this small Node job.
       - name: Re-pin tool tests (key-free)
         run: scripts/ci/node-keyfree.sh scripts/ci repin-node-key-reviewed.test.mjs
+      # fix-repin-trunc (2026-12-07): the scanner's own fixture test was run by no job (D-fix-repin-trunc-1). It writes
+      # fixture text into temp directories and runs the file-reading scanner on them.
+      - name: Key-test scanner tests (key-free)
+        run: scripts/ci/node-keyfree.sh scripts/ci scan-node-key-tests.test.mjs
 
   # ------------------------------------------------------------------ M1
   # Frontier M1 (docs/frontier/m1/M1-CONTRACT.md §3.2, §12; CL-36). The
