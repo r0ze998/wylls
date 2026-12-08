@@ -266,7 +266,8 @@ function rowTarget(doc, tech) {
  */
 export function playBeat(fx, b, ctx = {}) {
   const asked = [];
-  const play = (name, args) => { asked.push(name); try { fx.play(name, args); } catch { /* an effect never breaks the page */ } };
+  // (fix-lp74, Q-LP74-4: a banner of the path is marked as one — fx.css, a short landscape screen)
+  const play = (name, args) => { asked.push(name); try { fx.play(name, name === 'banner' ? { ...args, path: true } : args); } catch { /* an effect never breaks the page */ } };
   const doc = ctx.doc ?? globalThis.document, t = W(), home = ctx.home, libs = ctx.libs ?? [];
   const seed = `psci|${b.kind}|${b.tech ?? ''}|${b.nation ?? ''}|${b.k ?? ''}`;
   const tech = b.tech !== undefined ? techName(b.tech, ctx.techs?.find(x => x.id === b.tech)?.key) : '';

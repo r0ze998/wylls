@@ -29,6 +29,7 @@ import { tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { NATION_FILL, NATION_DARK } from '../../../permutation-server/web/frontier/palette.mjs';
 import { lang } from '../../../permutation-server/web/lang.mjs';
 import { CIV_NAMES } from '../../../permutation-server/web/i18n.mjs';
+import { mapShows } from './loadcover.mjs';
 
 const KEYS = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
 const nationName = n => (Number.isInteger(n) && n >= 0 && n < 6 ? CIV_NAMES[KEYS[n]] : '—');
@@ -185,7 +186,7 @@ const posOf = e => (e.at ? e.at : e.hex ? { q: e.hex.q, r: e.hex.r } : null);
 export function playEconomy(fx, events, { words = wordsOf(), mode = 'full', banner = null } = {}) {
   let n = 0;
   // (the banner: through `banner(args)` when given — the page waits for the turn's toll —, else after MOMENT_DELAY)
-  const title = args => { n++; if (banner) banner(args); else { try { fx.play('banner', { ...args, delay: MOMENT_DELAY }); } catch { /* no banner */ } } };
+  const title = args => { n++; if (banner) banner(args); else { try { fx.play('banner', { ...args, delay: MOMENT_DELAY, path: true }); } catch { /* no banner */ } } };
   const ask = (name, args) => { n++; try { fx.play(name, args); } catch { /* an engine without that effect */ } };
   for (const e of events) {
     const at = posOf(e);
@@ -227,6 +228,37 @@ export function playEconomy(fx, events, { words = wordsOf(), mode = 'full', bann
   return n;
 }
 
+// ------------------------------------------------------------------ (fix-lp74) a stage when its site is not in sight
+/**
+ * (fix-lp74 — owner r0ze 2026-12-07 23:41 path-effects mandate, Q-LP74-2 ★) Whether the player's site `at` ({p, q, tile})
+ * is in sight: its tile and the place above it where the stage's caption stands are on the screen with nothing of the
+ * page over them but the map, its markers and the effects (loadcover.mjs mapShows). loop-play74 BREAK-2: in 3 economy
+ * games "Scaffolding up" / "The walls rise" were never seen — the site was off the map on screen or under the card / sheet,
+ * where a caption takes no place. Unknown (no page, no map: the tests) → true (the caption, as before).
+ */
+export function siteInSight(doc, map, at, view = globalThis) {
+  try {
+    if (!doc?.elementFromPoint || typeof map?.project !== 'function' || !at) return true;
+    const h = tileHex(at.p, at.q, at.tile), w = project(h.q, h.r), sc = map.project(w.x, w.y);
+    if (!sc || !Number.isFinite(sc.x) || !Number.isFinite(sc.y)) return false;
+    const W = view.innerWidth ?? 0, H = view.innerHeight ?? 0;
+    return [sc.y, sc.y - STAGE_ROOM].every(y => sc.x >= 8 && sc.x <= W - 8 && y >= 8 && y <= H - 8 && mapShows(doc, sc.x, y));
+  } catch { return true; }
+}
+/** How far above its tile the stage's caption stands (px: a tag's leader and plate). */
+export const STAGE_ROOM = 48;
+/** The stage banner's seconds (short: it stands for a caption). */
+export const STAGE_BANNER_SECS = 2;
+/** The stage banner's line under the title: the player's share. */
+export const STAGE_SUB = Object.freeze({ en: n => `Your great work · ${n}%`, ja: n => `自国の大建造物 ${n}%` });
+/** Play the stage banner of event `ev` (a stage of the player's site) after the turn's own banner. */
+export function stageBanner(fx, ev, g, words = wordsOf()) {
+  const site = (g?.economy?.sites ?? []).find(x => x.nation === ev.nation);
+  const sub = STAGE_SUB[lang() === 'ja' ? 'ja' : 'en'](pctOf(site?.share ?? 0));
+  try { fx.play('banner', { title: words.stage[ev.to], sub, tone: 'win', color: GOLD, dur: STAGE_BANNER_SECS, delay: MOMENT_DELAY, path: true, seed: `eco|stage-banner|${ev.nation}|${ev.to}` }); } catch { /* no banner */ }
+  return 1;
+}
+
 // ------------------------------------------------------------------ the controller (the page)
 const hk = h => `${h.q},${h.r}`;
 const ease = k => (k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2);
@@ -253,7 +285,7 @@ export function createEconomyFx({ fx = pageFx, motion = pageMotion, now = () => 
     else if (t - b.since >= BELL_WAIT_S * 1000) delay = 0;
     if (delay === null) { timer(flush, 200); return false; }
     pending = null;
-    try { fx.play('banner', { ...b.args, delay }); } catch { /* no banner */ }
+    try { fx.play('banner', { ...b.args, delay, path: true }); } catch { /* no banner */ }
     if (b.hold) holdUntil = Math.max(holdUntil, t + (delay + MOMENT_SECS - 0.3) * 1000);
     return true;
   }
@@ -331,6 +363,9 @@ export function createEconomyFx({ fx = pageFx, motion = pageMotion, now = () => 
       // (the result screen waits for a completion seen happen — its banner —: not after a reload, not with effects off)
       const hold = mode !== 'off' && !!g.result && events.some(ev => ev.kind === 'complete' && (g.result.nations ?? []).includes(ev.nation));
       playEconomy(fx, events, { words: ws, mode, banner: args => { pending = { args, turn: Number(g.turn), since: t, hold }; flush(); } });
+      // (fix-lp74, Q-LP74-2 ★: the player's work entered a new state where its caption cannot stand — the site off the map
+      //  on screen, under the goal card, a notice or the sheet —: a short banner says it instead)
+      for (const ev of events) if (ev.kind === 'stage' && ev.mine && ev.to !== 'complete' && !siteInSight(doc, fx?.map, ev.at)) stageBanner(fx, ev, g, ws);
       for (const ev of events) if (ev.kind === 'pct' && mode === 'full') lit.set(ev.nation, t + PULSE_S * 1000);
       if (lit.size) wake?.(PULSE_S * 1000 + 50);
     }

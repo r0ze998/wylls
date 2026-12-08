@@ -94,6 +94,19 @@
   opacity: var(--fx-go, 0);
 }
 
+/* (fix-lp74 — owner r0ze 2026-12-07 23:41 path-effects mandate, Q-LP74-4 ★) A path's banner on a short landscape screen (a
+   phone held sideways): loop-play74 BREAK-4 — at 667 x 375 the map's free stretch between the goal card, the notices
+   and the button columns was 193 px, so 「未踏の印を立てた」 broke in two and the council's line in three, over the top bar,
+   the goal card and a notice. It runs the screen's width in one line of smaller type, over the middle of the screen
+   (over the sheet, not the top bar), for its two or three seconds. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .fx-banner[data-path="true"] { left: 8px; width: calc(100vw - 16px); top: 58vh; gap: 4px; padding: 8px 0 10px; }
+  .fx-banner[data-path="true"] .fx-banner-title,
+  .fx-banner[data-path="true"][data-wrap="true"] .fx-banner-title { font-size: 21px; line-height: 1.25; max-width: 96%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fx-banner[data-path="true"][data-wrap="true"] .fx-banner-part, .fx-banner[data-path="true"][data-wrap="true"] .fx-banner-sep { display: inline; }
+  .fx-banner[data-path="true"] .fx-banner-sub { font-size: 12px; line-height: 1.35; max-width: 96%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+
 /* ---- a number or a word over a tile (effects.mjs label): ivory with an ink outline, upright over a tilted map */
 .fx-word {
   --fx-c: #f4efe0;

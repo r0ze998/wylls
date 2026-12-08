@@ -518,6 +518,16 @@ caravans and the rivals' works. The header shows "Work N%".
   particles or shake; **Motion effects: Off** keeps only the words, the banner and the still tile states, and the result
   screen does not wait.
 - **In this demo the great work only counts toward the win.** It changes nothing else.
+- **When a path's moment would not be seen** (fix-lp74, owner r0ze 2026-12-07 path-effects mandate, Q-LP74-1..6 ★; every
+  path): the "+N%" and "Favour ±N" words never stand on the goal card, and a word for a site off the screen (or under the
+  sheet, or with no free place near it) is not shown — the card's own row says it; a new stage of your great work reached
+  while its site is not in sight is told as a short banner ("Scaffolding up · Your great work 34%"); a council that decides
+  the game shows its banner ("World council — your nation chosen (2/2)") before the result screen, which waits for it (at
+  most 7.5 s, not after a reload); on a phone held sideways the paths' banners run the screen's width in one line; on a
+  phone the goal card folds once you seal a march to the unexplored marker, and at "Marker planted" the map brings the
+  marker into view when it is hidden (into the free part, under the card and notices; not while a march is drafted, nor
+  when nothing of the map is free); while More is open on a phone (upright or sideways) the notices step aside, so its
+  rows — Motion effects among them — take the tap.
 
 ## 2d. The unexplored marker: hold it 65 turns (exploration, #386)
 
@@ -994,8 +1004,8 @@ Code: `permutation-server/web/frontier/app.mjs:5134`–`5138` (the keys), `hud/m
 `app.mjs:3885` (the number in the tooltip), `app.mjs:5114`–`5133` (Escape), `app.mjs:3194`–`3199` (the speaker's name),
 `app.mjs:4333` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3557`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:816` (`syncMotionClass`) and `frontier.css:878`,
-`permutation-gateway/demo/src/goalhud.mjs:2453`–`2528` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2573` (`revealInCard`), `goalhud.mjs:2642` (`resultClosedFocus`), `goalhud.mjs:2648` (`resultKeys`),
+`permutation-gateway/demo/src/goalhud.mjs:2484`–`2559` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2604` (`revealInCard`), `goalhud.mjs:2673` (`resultClosedFocus`), `goalhud.mjs:2679` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:214` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:944`–`953` (the drawer
 write that calls them).

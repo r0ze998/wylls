@@ -175,7 +175,8 @@ test('wiring: the card\'s markers and poll call the economy presentation; the ol
   assert.match(s, /import \{ createEconomyFx \} from '\.\/economyfx\.mjs';/);
   assert.match(s, /const eco = createEconomyFx\(\{ doc, wake: ms => loop\.wakeIn\(ms\) \}\);/);
   assert.match(s, /try \{ eco\.step\(last\); \} catch/);
-  assert.match(s, /!doc\.getElementById\('demo-result'\) && !eco\.holding\(\)\) \{/);
+  // (fix-lp74, Q-LP74-3: and for the council's banner — councilHold)
+  assert.match(s, /!doc\.getElementById\('demo-result'\) && !eco\.holding\(\) && !dipWait\) \{/);
   assert.match(s, /\$\{eco\.siteHtml\(x, m\.player\)\}/);
   assert.match(s, /<div class="demo-caravan" data-caravan="\$\{c\.id\}" data-nation="\$\{c\.nation\}" data-eco="\$\{eco\.cartOf\(c\)\}"/);
   assert.match(s, /loop\.add\(\(\) => eco\.glide\(flags\)\);/);
