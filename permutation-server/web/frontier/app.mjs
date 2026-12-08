@@ -3834,7 +3834,8 @@ function syncBattleWorld() {
   battleWorldNow = world;
   battleSeen.clear();
   endOtherWorldBattles(world);
-  if (battleKeepWorld !== undefined && battleKeepWorld !== world) { clearTimeout(battleBack); battleBack = null; camKeep.drop('battle'); battleKeepWorld = undefined; playbackQuiet(false); }
+  if (battleKeepWorld !== undefined && battleKeepWorld !== world) { clearTimeout(battleBack); battleBack = null; camKeep.drop('battle'); battleKeepWorld = undefined; }
+  playbackQuiet(false);   // (Q-W16L-1 (a): an older world's scene no longer holds the HUD back)
   peopleCache.at = -1;
   // (a replay asked for in another world: its notice goes with it — the request itself is called off by playBattle.
   //  Corrected: only a notice of ANOTHER world. One asked in this world — the person pressed before this sync came

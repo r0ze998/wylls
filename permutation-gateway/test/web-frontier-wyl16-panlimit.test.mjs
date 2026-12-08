@@ -188,7 +188,8 @@ test('L6 Q-W16L-1 (a): the HUD steps back while a flown-to playback plays, and c
   order('if (focus && asked && FS.report) { leaveReport(); flush(); }', 'if (focus && mapRef) playbackQuiet(true);',
     'mapRef.flyTo({ p, q, tile: scene.tiles[0].idx, zoom: 2.1 }, 500);', 'battleBack = null; battleSkipOff?.(); battleSkipOff = null; playbackQuiet(false);',
     "fxEmit('battle', { play, focus,");
-  assert.ok(app.includes("camKeep.drop('battle'); battleKeepWorld = undefined; playbackQuiet(false); }"));
+  const sync = app.slice(app.indexOf('function syncBattleWorld() {'), app.indexOf('peopleCache.at = -1;', app.indexOf('function syncBattleWorld() {')));
+  assert.ok(sync.includes("camKeep.drop('battle'); battleKeepWorld = undefined; }\n  playbackQuiet(false);"), 'a change of world restores the HUD');
   assert.ok(app.includes("const playbackQuiet = createPlaybackQuiet({ root: () => globalThis.document?.documentElement ?? null, phone: () => phone(), sheet: () => sheetRef });"));
   // what fades (the goal card, the Travelers / Relations chips, the notices) and the fold to the handle
   for (const id of ['#demo-goal', '#demo-travelers', '#demo-rel-btn', '#feed']) assert.ok(css.includes(id), id);
