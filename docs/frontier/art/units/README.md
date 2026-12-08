@@ -1,6 +1,6 @@
 # Units as painted miniatures (style A)
 
-Design session of 2026-10-02. The owner's verdict on the canvas figures and the flat portraits: "the silhouettes and the touch do not fit the world". The map is a 2.5D diorama rendered in Blender (`docs/frontier/art/tiles`, branch `codex/frontier`). The units now come out of the same pipeline:
+Design session of 2026-10-02. The owner's verdict on the canvas figures and the flat portraits: "the silhouettes and the touch do not fit the world". The map is a 2.5D diorama rendered in Blender (`docs/frontier/art/tiles`; that tile pipeline is not on `codex/frontier` or any other pushed branch). The units now come out of the same pipeline:
 
 - **Cycles**, with the tiles' settings: the same world light (0.42), the same sun (2.7, 2.5°, warm, direction (0.55, 0.5, −1)) and the same grade.
 - **The map camera's elevation** (asin 0.76), orthographic, so shadows fall where the tiles' shadows fall.
@@ -48,4 +48,4 @@ blender -b --factory-startup --python units3d.py -- cards 48        # the cards
 ./export.sh                                                         # WebP into permutation-server/web/frontier/art/units
 ```
 
-The command takes Blender 5.2 and about 15 minutes on an M-series GPU. `_src/common.py` and `_src/render_a.py` are copies of the tile pipeline's helpers from `codex/frontier` at `docs/frontier/art/tiles/_src`, so this folder builds on its own branch.
+The command takes Blender 5.2 and about 15 minutes on an M-series GPU. `_src/common.py` and `_src/render_a.py` are copies of the tile pipeline's helpers (`docs/frontier/art/tiles/_src`, which is on no pushed branch), so this folder builds on its own.

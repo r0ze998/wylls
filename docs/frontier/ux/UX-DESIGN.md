@@ -2,6 +2,8 @@
 
 Design brief for the game client under `permutation-server/web/frontier/` (branch `frontier/ux`, cut from `frontier/ai-run`, local only). Written 2026-10-09. This document is the normative spec for the redesign units; where it and older web design text disagree about presentation, this document wins. It changes **how the game is shown**, never a rule, an instruction, a record or a number of the game.
 
+> *Note (2026-12-08, code wins): owner decision ⑭ (2026-11-18) abolished the Engine, the Concord and the centre, and the page draws none of them. Every mention of them below (in §1, §7, §8 and §11) is superseded, as the struck-through item in §3 already says.*
+
 ## 0. The owner's brief (2026-10-09, the owner's own points)
 
 1. A large gap to the design quality of simulation / strategy games on the market.
