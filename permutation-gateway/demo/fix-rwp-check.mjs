@@ -153,7 +153,9 @@ for (const run of opt.runs.split(',')) {
   await page.evaluate(() => globalThis.__wyllsDemo.skip(12_000));
   await sleep(3_500);
   const toll3 = await page.evaluate(() => globalThis.__rwpToll);
-  check(toll3 > toll2, `C4 after "Keep looking" the next turn's banner plays again (${toll2} → ${toll3})`);
+  // (merge train 2: #620 fix-vpr604, owner Q-VPR604-1 (a) 2026-12-08 21:01 — after the result the world goes on with NO
+  //  "A new turn" banner, also after "Keep looking"; this line used to ask for the banner back, Q-RWP-6's older reading)
+  check(toll3 === toll2, `C4 after "Keep looking" the next turns stay quiet: no turn banner after the result (${toll2} → ${toll3})`);
   check(errors.length === 0, `no page error (${errors.join(' | ')})`);
   await ctx.close();
 }

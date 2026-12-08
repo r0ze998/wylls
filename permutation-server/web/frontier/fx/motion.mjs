@@ -56,9 +56,14 @@ export const fullMotion = () => motion() === 'full';
 // where the motion level forbids it (reduced / off, or the system's prefers-reduced-motion). Shake is the strongest
 // juice and the first to tire a player (Jan Willem Nijman / Vlambeer, "The Art of Screenshake", INDIGO 2013: shake
 // sells impact; Hicks et al. 2018 DiGRA "Good Game Feel": a developer's warning against "too much screenshake").
-export const SHAKE_LEVELS = Object.freeze(['on', 'off']);
+// (WYL-16 roster, owner 2026-12-07 Q-W16R-8 a: on by default at today's strength, with a weaker and an off setting, and
+// always off under reduced motion) 'light' keeps every shake at SHAKE_LIGHT of its size (Shattered Pixel Dungeon and
+// Mindustry offer a graded shake setting, WYL16-ROSTER §2; Eiserloh GDC 2016: amplitude is the dial, not the duration).
+export const SHAKE_LEVELS = Object.freeze(['on', 'light', 'off']);
+/** How much of each shake the weaker setting keeps. */
+export const SHAKE_LIGHT = 0.45;
 let shakeSource = () => null;
-/** Where the player's shake setting is read from (`() => 'on' | 'off' | null`); the app wires FS.ui.shake. */
+/** Where the player's shake setting is read from (`() => 'on' | 'light' | 'off' | null`); the app wires FS.ui.shake. */
 export function setShakeSource(fn) { shakeSource = typeof fn === 'function' ? fn : () => fn; }
 /** Pure: whether the world may shake for a motion level and a shake setting. */
 export const resolveShake = (level, pref) => level === 'full' && pref !== 'off';
@@ -67,6 +72,14 @@ export function shakeWanted() {
   let pref = null;
   try { pref = shakeSource(); } catch { pref = null; }
   return pref !== 'off';
+}
+/** Pure: how much of a shake is kept for a motion level and a shake setting (1, SHAKE_LIGHT or 0). */
+export const shakeScaleFor = (level, pref) => (!resolveShake(level, pref) ? 0 : pref === 'light' ? SHAKE_LIGHT : 1);
+/** How much of a shake the player's setting keeps now (their setting alone; the motion level is checked apart). */
+export function shakeScale() {
+  let pref = null;
+  try { pref = shakeSource(); } catch { pref = null; }
+  return pref === 'off' ? 0 : pref === 'light' ? SHAKE_LIGHT : 1;
 }
 /** True when the world layer may shake now (full motion and the player's shake on); `level` defaults to the motion level now
  *  (fix-wyl16-stack: the one shake switch of #575 / #576 / #577 / #579 — #576 asks `shakeOn(level)`, #577 `shakeOn()`). */

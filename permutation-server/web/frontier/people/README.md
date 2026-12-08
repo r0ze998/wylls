@@ -20,6 +20,8 @@ The chain keeps no names. Each person's NAME is derived from the owner's `citize
 | `crowds.mjs` | `paintPeople(ctx, {tiles, zoom, t, departures, explores, columnLabel})` and `paintNameTags(ctx, {tiles, zoom, nameOf, centre})`. Both work in world coordinates. |
 | `ui.mjs` | `personChip(identity, faction, {own})` (the nation's character and the player's own name), `leaderCard` (a nation's card; no screen of the redesign calls it; the other line of work's join screen does, so it stays), `highlights(chronicle, overviews, roster)` and `renderHighlights`. |
 | `minis.mjs` | The hosts' miniatures: `paintMini`, THE painter of a host's figure. See "Host art". |
+| `battlesheet.mjs` | (WYL-16 roster, Q-W16R-6/7 a) The hosts' battle frames: `art/units/<size>/battle_<f>.webp`, the same models as the map sheets rendered struck / striking / fallen (rows = kinds, then the riderless horse; `docs/frontier/art/units/_src/units3d.py battle`). `paintBattleMini` (the battle scene tries it first and falls back to the standing frame), `paintRiderlessHorse` (fx/aftermath.mjs; falls back to the canvas horse). LAZY: asked for when a scene is staged (`preloadBattle`), never with the page; style A only (not the handover pack). |
+| `siege.mjs` | (WYL-16 roster, Q-W16R-4 a) The attackers' ram, a PROP on an assault on walls (a walled garrison or a keep: `battle.mjs siegeOf`), never a unit. `art/units/<size>/ram.webp` (`units3d.py ram`), lazy like the battle frames. |
 | `profile.mjs` | The optional name the player sets, signed by the wallet and kept off the chain (`makeProfile` / `verifyProfile`). Where profiles are stored is an M2 decision. |
 
 ## Rules

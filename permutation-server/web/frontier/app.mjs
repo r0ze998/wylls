@@ -115,7 +115,7 @@ import { drawerOf, closeDrawer, drawerTitle, holdsLand, viewerState, LIFTS, DRAW
 import { icon, iconizeMapTools, watchArtIcons } from './hud/icons.mjs';
 import { hudInsets, noGoRects, CARDS_OVER_BOARD } from './hud/insets.mjs';
 // (fix-lp75, Q-LP75-1 ★(a): the build fan's free map and the pan before it opens)
-import { fanRoom, fanFits, fanSpot, panToSpot } from './hud/fanroom.mjs';
+import { fanRoom, fanFits, fanSpot, panToSpot, cardRoom, cardSpan } from './hud/fanroom.mjs';
 import { mountTextures } from './hud/textures.mjs';
 import { createTerrain } from './map/terrain.mjs';
 import { provincePixel } from './map/layers.mjs';
@@ -487,7 +487,7 @@ function settingsMarkup(FS) {
     <div class="choice-row" role="group" aria-label="${L`ガイドの強さ`}"><span class="choice-k">${L`ガイドの強さ`}</span><span class="seg">${guide.GUIDE_LEVELS.map(v => html`<button type="button" class="seg-btn" data-act="guide-level" data-v="${v}" aria-pressed="${guide.guideLevel(FS) === v ? 'true' : 'false'}">${guide.GUIDE_TEXT[v]()}</button>`)}</span></div>
     <div class="choice-row" role="group" aria-label="${L`戦いの演出`}"><span class="choice-k">${L`戦いの演出`}</span><span class="seg">${['normal', 'fast', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="battle-fx" data-v="${v}" aria-pressed="${(FS.ui?.battleFx ?? 'normal') === v ? 'true' : 'false'}">${BATTLE_FX_TEXT[v]()}</button>`)}</span></div>
     <div class="choice-row" role="group" aria-label="${L`動きの演出`}"><span class="choice-k">${L`動きの演出`}</span><span class="seg">${['full', 'reduced', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-level" data-v="${v}" aria-pressed="${(FS.ui?.effects ?? 'full') === v ? 'true' : 'false'}">${FX_LEVEL_TEXT[v]()}</button>`)}</span></div>
-    <div class="choice-row" role="group" aria-label="${L`画面の揺れ`}"><span class="choice-k">${L`画面の揺れ`}</span><span class="seg">${['on', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-shake" data-v="${v}" aria-pressed="${(FS.ui?.shake ?? 'on') === v ? 'true' : 'false'}">${v === 'on' ? L`オン` : L`オフ`}</button>`)}</span></div>
+    <div class="choice-row" role="group" aria-label="${L`画面の揺れ`}"><span class="choice-k">${L`画面の揺れ`}</span><span class="seg">${['on', 'light', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-shake" data-v="${v}" aria-pressed="${(FS.ui?.shake ?? 'on') === v ? 'true' : 'false'}">${v === 'on' ? L`オン` : v === 'light' ? L`弱め` : L`オフ`}</button>`)}</span></div>
     <div class="choice-row" role="group" aria-label="${L`音`}"><span class="choice-k">${L`音`}</span><span class="seg">${['on', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-sound" data-v="${v}" aria-pressed="${(fxAudio().muted ? 'off' : 'on') === v ? 'true' : 'false'}">${v === 'on' ? L`オン` : L`オフ`}</button>`)}</span></div>
     ${globalThis.__fxMusic ? html`<div class="choice-row" role="group" aria-label="${L`音楽`}"><span class="choice-k">${L`音楽`}</span><span class="seg">${['on', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-music" data-v="${v}" aria-pressed="${(globalThis.__fxMusic.on ? 'on' : 'off') === v ? 'true' : 'false'}">${v === 'on' ? L`オン` : L`オフ`}</button>`)}</span></div>` : ''}
     ${fxAudio().bellChoice ? html`<div class="choice-row" role="group" aria-label="${L`ターンの合図音`}"><span class="choice-k">${L`ターンの合図音`}</span><span class="seg">${['on', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-bell" data-v="${v}" aria-pressed="${(fxAudio().bellOn ? 'on' : 'off') === v ? 'true' : 'false'}">${v === 'on' ? L`オン` : L`オフ`}</button>`)}</span></div>` : ''}
@@ -2034,6 +2034,26 @@ function placeHandPop(model = handNow()) {
   }
   if (mode !== 'fan' && !(model.pop === 'build' && !FS.buildPick)) fanPanned = null;
   if (handPopEl.dataset.mode !== mode) handPopEl.dataset.mode = mode;
+  placeBuildCard(mode === 'card' && model.pop === 'build' && !phone());
+}
+/**
+ * (fix-vpr604, owner question Q-VPR604-2 (a)) The Build list as the card above the bar on a wide screen with no room for
+ * the arc (1366 x 768, 1280 x 720): it stood over the "While you wait" panel. Its usual span is measured without the
+ * override, then kept inside the map's free strip at its height (hud/fanroom.mjs cardRoom / cardSpan): moved right of the
+ * left column and narrowed to the strip when needed (frontier.css `[data-span]`, four cards a row when narrow). Any other
+ * card, a phone, the fan: as before.
+ */
+function placeBuildCard(on) {
+  if (handPopEl.hasAttribute('data-span')) handPopEl.removeAttribute('data-span');
+  if (!on) return;
+  const r = handPopEl.getBoundingClientRect?.();
+  const band = r && r.width > 0 ? { top: r.top, bottom: r.bottom } : null, at = band ? { left: r.left, right: r.right } : null;
+  // (clear of the map's buttons and minimap where the strip beside them is wide enough; else clear of the wait panel and the drawer only)
+  const span = band ? cardSpan(cardRoom(globalThis.document, band), at) ?? cardSpan(cardRoom(globalThis.document, band, { right: false }), at) : null;
+  if (!span) return;
+  handPopEl.style.setProperty('--pop-l', `${span.left}px`);
+  handPopEl.style.setProperty('--pop-w', `${span.width}px`);
+  handPopEl.setAttribute('data-span', '');
 }
 
 /** Open a card of the bar (null closes it); the board is asked for a tile when the card needs one. */
@@ -4208,18 +4228,21 @@ let tollBell = null, urgentBell = null;
  */
 function ringToll(bell, left = null) {
   if (!Number.isInteger(bell)) return;
+  // (fix-vpr604, owner Q-VPR604-1 (a): the demo's game has its result — the dial stands at that turn (fix-lp75); the toll
+  //  keeps its ripple on the map, as the world goes on, but no "A new turn" banner, no chime, no swing of the dial, no tick)
+  const quiet = !!demoEnded(FS);
   if (tollBell !== null && bell > tollBell) {
     const h = hud.activeHolding(FS);
     // (recs-lp41-43, Q-LP43-3 (a): before Join — no nation yet, the nations sheet up — no banner; the bell and the dial only)
-    fxEmit('bell', { turn: bell, home: h && Number.isInteger(h.tile) ? { p: h.p, q: h.q, tile: h.tile } : null, banner: tollBanner(FS) });
+    fxEmit('bell', { turn: bell, home: h && Number.isInteger(h.tile) ? { p: h.p, q: h.q, tile: h.tile } : null, banner: tollBanner(FS) && !quiet, quiet });
     // (buildings on tiles slice 2, Q-BLD-9: "+15" over each own building tile — fx/stage.mjs playPlotYields)
     if (plotsOn(FS)) { const chips = plotYieldChips(FS, FS.chain?.now?.() ?? null); if (chips.length) fxEmit('plots:yield', { turn: bell, chips, home: FS.plots?.village ?? null }); }
     const dial = $('bell-pill');
-    if (dial?.classList) { dial.classList.remove('toll'); void dial.offsetWidth; dial.classList.add('toll'); }
+    if (dial?.classList && !quiet) { dial.classList.remove('toll'); void dial.offsetWidth; dial.classList.add('toll'); }
     // (a clock that runs fast: the page reads again now and when the turn before last is resolved)
     if (FS.mode === 'play') tolled();
   }
-  if (Number.isFinite(left) && left <= 30 && left >= 0 && urgentBell !== bell) { urgentBell = bell; fxEmit('turn:urgent', { turn: bell, secondsLeft: left }); }
+  if (Number.isFinite(left) && left <= 30 && left >= 0 && urgentBell !== bell) { urgentBell = bell; fxEmit('turn:urgent', { turn: bell, secondsLeft: left, quiet }); }
   // (verify-pr576 F4: the page's first turn, with no toll — the battle aftermath counts its marks' age from it)
   if (tollBell === null) fxEmit('turn:known', { turn: bell });
   tollBell = bell;
@@ -5006,7 +5029,7 @@ export const HUD_ACTIONS = {
   // how much may move (fx/motion.mjs reads FS.ui.effects) and the sound's mute (fx/audio.mjs, remembered on this device)
   'fx-level': d => { if (!['full', 'reduced', 'off'].includes(d.v)) return; const sc = scope(); FS.ui = sc ? saveUiOver(sc, { effects: d.v }) : { ...(FS.ui ?? {}), effects: d.v }; invalidate('panel', 'map'); },
   // (WYL-16) the screen shake's own switch (fx/motion.mjs shakeWanted reads FS.ui.shake)
-  'fx-shake': d => { if (!['on', 'off'].includes(d.v)) return; const sc = scope(); FS.ui = sc ? saveUiOver(sc, { shake: d.v }) : { ...(FS.ui ?? {}), shake: d.v }; invalidate('panel'); },
+  'fx-shake': d => { if (!['on', 'light', 'off'].includes(d.v)) return; const sc = scope(); FS.ui = sc ? saveUiOver(sc, { shake: d.v }) : { ...(FS.ui ?? {}), shake: d.v }; invalidate('panel'); },
   'fx-sound': d => { fxAudio().setMuted(d.v !== 'on'); renderSound(); invalidate('panel'); },
   // the turn chime's own on / off (fx/audio.mjs `setBellChoice`: only the walletless demo has the row; off until turned on)
   'fx-bell': d => { fxAudio().setBellOn?.(d.v === 'on'); invalidate('panel'); },

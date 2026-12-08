@@ -54,6 +54,9 @@ export const DEMO_SCENES = Object.freeze({
   // another nation's assault breaks on the viewer's braced line
   held: at => ({ attackers: [{ id: 'd1', faction: 4, unit: 0, stance: 1, before: T(1400), after: 0, fate: 'Destroyed', kind: 'arrival' }, { id: 'd2', faction: 4, unit: 4, stance: 1, before: T(300), after: T(300), fate: 'Retreated', kind: 'arrival' }],
     defenders: [{ id: 'g0', faction: 0, stance: 3, before: T(800), after: T(590), fate: 'Stays', kind: 'garrison' }, { id: 'd3', faction: 0, unit: 3, stance: 0, before: T(450), after: T(360), fate: 'Stays', kind: 'resident' }], at }),
+  // (WYL-16 roster, Q-W16R-4 a) the same assault on a garrison behind walls: the attackers bring a ram (a prop, not a unit)
+  siege: at => ({ attackers: [{ id: 'd1', faction: 0, unit: 0, stance: 1, before: T(900), after: T(760), fate: 'Stays', kind: 'arrival' }, { id: 'd2', faction: 0, unit: 1, stance: 1, before: T(320), after: T(290), fate: 'Stays', kind: 'arrival' }],
+    defenders: [{ id: 'd3', faction: 2, unit: 3, stance: 0, before: T(520), after: 0, fate: 'Destroyed', kind: 'resident' }, { id: 'g0', faction: 2, stance: 3, before: T(260), after: 0, fate: 'Destroyed', kind: 'garrison', walls: true }], at }),
   // two other nations, watched from outside
   others: at => ({ attackers: [{ id: 'd1', faction: 3, unit: 5, stance: 2, before: T(700), after: T(420), fate: 'Stays', kind: 'arrival' }],
     defenders: [{ id: 'd3', faction: 1, unit: 0, stance: 0, before: T(650), after: 0, fate: 'Destroyed', kind: 'resident' }], at }),
@@ -205,6 +208,7 @@ export const SAMPLES = Object.freeze({
   // ---- the set pieces (UX-DESIGN §8.3), each the page's own composition on sample data
   battle: battle('win'),
   'battle-camp': battle('camp'),
+  'battle-siege': battle('siege'),
   'battle-held': battle('held'),
   'battle-others': battle('others', { viewerFaction: null }),
   'battle-fast': { ...battle('win', { speed: 2.5 }), secs: 3.4 },

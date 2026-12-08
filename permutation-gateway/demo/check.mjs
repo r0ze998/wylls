@@ -115,6 +115,18 @@ check(rebased.size >= 10 && rebased.has('map/sprites.mjs') && missing.length ===
     }
   }
 }
+// (fix-lp76, Q-LP76-2 (a): the retry of the path effects' chunk names the chunk's real file — build.mjs fills the slot of
+//  src/pathfx-load.mjs; the named file is a dynamic chunk, not part of the first load)
+{
+  let slot = 0; const named = new Set();
+  for (const f of bundled) {
+    const src = await readFile(join(D, 'frontier', f), 'utf8');
+    slot += src.split('pathfx-chunk-file-to-be-filled').length - 1;
+    for (const m of src.matchAll(/["'`](chunk-[A-Z0-9]+\.mjs)["'`]\s*[,;)]?[^]{0,400}?\?retry=1/g)) named.add(m[1]);
+  }
+  const one = named.size === 1 ? [...named][0] : null;
+  check(slot === 0 && one !== null && bundled.includes(one) && !eager.has(one), `the path effects' retry names its chunk (${[...named].join(' ') || 'none'}; unfilled slots ${slot}; a dynamic chunk, not first-load)`);
+}
 const world = await readFile(join(D, 'frontier', 'demo-world.js'), 'utf8');
 const worldBytes = (await stat(join(D, 'frontier', 'demo-world.js'))).size;
 // (demo-polish-2: the save's world version is filled in by build.mjs — a save is replayed only by the build that wrote it)

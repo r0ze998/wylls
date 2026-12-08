@@ -26,8 +26,13 @@ test('no demo page module imports a path effect statically: only pathfx-lazy.mjs
 
 test('page-app and the goal card ask for the one chunk; ?pathtiles=off starts no feed; the card waits for it before its first record', () => {
   const app = src('../demo/src/page-app.mjs'), g = src('../demo/src/goalhud.mjs');
-  assert.equal([...app.matchAll(/import\('([^']+)'\)/g)].map(m => m[1]).join(), './pathfx-lazy.mjs', 'page-app: one dynamic import');
-  assert.equal([...g.matchAll(/import\('([^']+)'\)/g)].map(m => m[1]).join(), './pathfx-lazy.mjs', 'goalhud: the same chunk');
+  // (fix-lp76, Q-LP76-2 (a): the one dynamic import is pathfx-load.mjs's — the page and the card share its promise and its
+  //  one retry after a failed fetch)
+  const load = src('../demo/src/pathfx-load.mjs');
+  assert.equal([...load.matchAll(/import\('([^']+)'\)/g)].map(m => m[1]).join(), './pathfx-lazy.mjs', 'pathfx-load: one dynamic import of the chunk');
+  assert.match(app, /^import \{ pathFxChunk \} from '\.\/pathfx-load\.mjs';$/m, 'page-app: the shared loader');
+  assert.match(g, /^import \{ pathFxChunk, pathFxFirst \} from '\.\/pathfx-load\.mjs';$/m, 'goalhud: the same loader');
+  assert.doesNotMatch(app + g, /import\(/, 'no dynamic import of their own');
   for (const f of ['startPathTiles', 'startSciencePathFx', 'startExploreFx', 'startDiplomacyFx']) assert.match(app, new RegExp(`pathFxChunk\\(\\)\\.then\\(\\(\\{ ${f} \\}\\)`));
   assert.match(app, /if \(globalThis\.document && !pathTilesOff\) pathFxChunk\(\)\.then\(\(\{ startPathTiles \}\)/);
   // the poll: the chunk first, then the record (so a site, a cart or the marker is never drawn without it)

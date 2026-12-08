@@ -205,8 +205,9 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
     long", and the map's flag labels. The castles' holders are shown as they are now.
   - The turn dial stops too: it shows the result's turn and "Game Over" (on a phone "Over") in place of the time left,
     and its ring no longer drains (fix-lp75, Q-LP75-4 (a)). The card that opens when you press the dial says the same
-    ("Turn N · Game Over"). The world itself goes on: your village still fills its stores, and the "A new turn"
-    banner still passes each turn.
+    ("Turn N · Game Over"). The world itself goes on: your village still fills its stores. From the result on a new
+    turn passes quietly: no "A new turn" banner, no turn chime and no tick in its last 30 seconds — only the brass
+    ripple on the map (fix-vpr604, owner Q-VPR604-1 (a)).
   - The guide's march and castle steps say "Defeat: the game is over" (or "Victory: …") with "Play again", and "While
     you wait" / "Things you can do" no longer suggest a march.
   - The goal warnings told before the end ("… wins in N turns unless you take one back", "under attack", "now holds 2
@@ -526,7 +527,9 @@ caravans and the rivals' works. The header shows "Work N%".
   every caravan: yours gold, a rival's thin and dotted in its colour (only the road ahead of a caravan you can see). A
   caravan has wheels under its load and walks the tiles of each turn in 1.6 s, raising dust. A delivery: a dust ring,
   coins and "+N%" over the site, and its % chip lights up; a new stage of yours: a caption ("Scaffolding up", "The walls
-  rise"); a caravan taken: a red spark and "Caravan taken" ("Caravan seized" for one your host took). A work completed:
+  rise") once the "+N%" has gone; a caravan taken: a red spark and the caption "Caravan taken" on its tile ("Caravan
+  seized" for one your host took; not shown when that tile is off screen — the notice tells it), and at your great work
+  a red flash and "−N goods" (the load lost). A work completed:
   light, coins and a short shake at the site, then — once the turn's own banner has cleared — "Great work complete"
   ("Fjordal: great work complete" for a rival); the result screen waits for that banner (about 5 s). Effects follow the
   settings: **Motion effects: Reduced** (or the system's reduced motion) shows the states and words at once, no travel,
@@ -814,6 +817,11 @@ r0ze Q-LP66-2 (a)); the claim's cost preview names the tile.
 Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) stands **on a map tile you choose**
 (owner r0ze 2026-12-05; design: docs/frontier/BUILDINGS-ON-TILES.md in draft PR #505).
 
+- **Where the build list stands (wide screens).** With room round the village (a window of about 1440 × 900 or more)
+  the bar's Build opens a fan of cards round the village, and moves the map first so the fan stays clear of the goal
+  card, "While you wait", the drawer and the dial (fix-lp75, Q-LP75-1 (a)). On a smaller window (1366 × 768,
+  1280 × 720) there is no room for the fan: the build card stands above the bar, right of "While you wait" and left of
+  the drawer — narrower there, with four buildings a row (fix-vpr604, owner Q-VPR604-2 (a)).
 - **Choose a building, then a tile.** Press a building on the build card (or the bar's Build fan). The map lights the tiles
   it may stand on in wheat gold, and the card lists them, best first ("North-east of the village · Grassland · Food +15").
   Tap or click a lit tile, or a row of the list, to build there. With the keyboard the arrows step from tile to tile
@@ -870,6 +878,13 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   their buildings (a science nation's extra Library, an economy nation's extra Quarry) on their best tile by the same
   rule and get the same bonuses (owner Q-BLD-8); their tiles are not drawn on the map yet. Devnet and local play keep
   today's automatic pictures.
+- **Bigger building art** (village-bld-wire, owner r0ze 2026-12-08 20:15): each building is drawn big on its tile
+  from the village-bld-art sprites (Blender, `art/buildings2/`), loaded after the page (not in the first-load script).
+  Tier 1 → 2 → 3 adds structures and spreads to the hex edge; the village tile grows outskirts behind the village at
+  1 / 3 / 5 / 7 finished buildings. The art carries no nation colour: a pennant in the owner's colour flies from it, and
+  only your own have the gold ring. With Effects on (and no reduced motion) the windmill turns, chimneys smoke and lamps
+  glow. A tile just below a village, camp, relic or waystone keeps its art low; a host on the tile keeps it smaller.
+  Visual only (no rule or number changes). `?bld2=off` shows the old code-drawn pictures.
 
 ## 6. Travelers (#318)
 
@@ -1023,12 +1038,12 @@ changes (`demo/src/bgmhud.mjs`):
   resource bump, the card's warning flash, a visiting traveler's bob), as the system's "reduce motion" setting does
   (Q-A11Y-5).
 
-Code: `permutation-server/web/frontier/app.mjs:5260`–`5264` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
-`app.mjs:3950` (the number in the tooltip), `app.mjs:5240`–`5259` (Escape), `app.mjs:3240`–`3245` (the speaker's name),
-`app.mjs:4455` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3610`
+Code: `permutation-server/web/frontier/app.mjs:5283`–`5287` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
+`app.mjs:3970` (the number in the tooltip), `app.mjs:5263`–`5282` (Escape), `app.mjs:3260`–`3265` (the speaker's name),
+`app.mjs:4478` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3630`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:842` (`syncMotionClass`) and `frontier.css:886`,
-`permutation-gateway/demo/src/goalhud.mjs:2534`–`2609` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2654` (`revealInCard`), `goalhud.mjs:2723` (`resultClosedFocus`), `goalhud.mjs:2744` (`resultKeys`),
+`permutation-gateway/demo/src/goalhud.mjs:2548`–`2623` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2668` (`revealInCard`), `goalhud.mjs:2737` (`resultClosedFocus`), `goalhud.mjs:2758` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:214` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:969`–`978` (the drawer
 write that calls them).

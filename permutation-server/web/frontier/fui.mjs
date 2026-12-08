@@ -54,8 +54,8 @@ export function loadUi(storage, key) {
     effects: ['full', 'reduced', 'off'].includes(v.effects) ? v.effects : DEFAULTS.effects,
     // (pt-first-battle, Q-PT-13) the "While you wait" panel, folded or open (hud/waitpanel.mjs); shown either way
     waitPanel: ['open', 'closed'].includes(v.waitPanel) ? v.waitPanel : DEFAULTS.waitPanel,
-    // (WYL-16) the screen shake on / off (fx/motion.mjs shakeWanted): off takes the shake away whatever the motion level
-    shake: ['on', 'off'].includes(v.shake) ? v.shake : DEFAULTS.shake,
+    // (WYL-16) the screen shake on / lighter / off (fx/motion.mjs shakeWanted, shakeScale): off takes the shake away whatever the motion level
+    shake: ['on', 'light', 'off'].includes(v.shake) ? v.shake : DEFAULTS.shake,
   };
 }
 

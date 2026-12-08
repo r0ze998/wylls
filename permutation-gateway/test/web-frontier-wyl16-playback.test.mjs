@@ -241,10 +241,11 @@ test('P4 on the page: the bent clock\'s cues, the one big shake at the kill, Ski
     s.fx.shake = (px, ms, o) => { amps.push([px, ms]); return was(px, ms, o); };
     stageBattle(s.fx, B.startBattle(scene('win'), 0, 1, { warp: K }), { viewerFaction: 0 });
     assert.deepEqual(amps, [[2, 120], [2, 120], [2.5, 130], [6, 220]]);
-    // and the full scene keeps its own
+    // and the full scene keeps its own (wyl16-roster-impl, Q-W16R-5 a: its deciding blow, landed by a side with its leader —
+    // the hero —, shakes at the engine's cap, 8 px / 250 ms, instead of 7.5 / 240; the short playback above is unchanged)
     amps.length = 0;
     stageBattle(s.fx, B.startBattle(scene('held'), 0), { viewerFaction: 0 });
-    assert.deepEqual(amps, [[3, 150], [4, 160], [5, 180], [7.5, 240]]);
+    assert.deepEqual(amps, [[3, 150], [4, 160], [5, 180], [8, 250]]);
   } finally { s.done(); }
   // the full scene has no Skip
   const t = staged('full');
