@@ -17,10 +17,11 @@ if (globalThis.document) {
 import '../../../permutation-server/web/frontier/app.mjs';
 // WYL-16 path-tiles: the win paths' tile art on the map (pathtiles-hud.mjs; its own lines, apart from the HUDs' start line)
 // (lazy-pathfx, Q-MQ66-6 (b): the path effects are a chunk of their own, loaded by a dynamic import right after the page's
-//  first-load script — not part of the first-load budget, demo/check.mjs; ?pathtiles=off fetches no path-tiles chunk)
+//  first-load script — not part of the first-load budget, demo/check.mjs; ?pathtiles=off starts no path-tiles feed; the one chunk is fetched all the same)
 // (one chunk for all of them, pathfx-lazy.mjs; goalhud.mjs asks for the same one)
-let pathFxP = null;
-const pathFxChunk = () => (pathFxP ??= import('./pathfx-lazy.mjs'));
+// (fix-lp76, Q-LP76-2 (a): the import and its one retry after a failed fetch are pathfx-load.mjs's — the effects below start
+//  when the chunk is in, late after a retry; "no chunk" is only after both failed)
+import { pathFxChunk } from './pathfx-load.mjs';
 const pathTilesOff = (() => { try { return new URLSearchParams(globalThis.location?.search ?? '').get('pathtiles') === 'off'; } catch { return false; } })();
 if (globalThis.document && !pathTilesOff) pathFxChunk().then(({ startPathTiles }) => startPathTiles({ FS: fstate.FS, invalidate: fstate.invalidate }), () => { /* no chunk: the map without the path art */ });
 import { startGoalHud } from './goalhud.mjs';
