@@ -104,7 +104,7 @@ test('budget: over BUDGET_MS a frame the share of effect tiles halves, never und
   h.off();
 });
 
-test('the demo starts it from the one lazy chunk (not first-load), with ?tilefx=off as the way back', async () => {
+test('the demo starts it from the one lazy chunk (not first-load), with ?tilefx=off as the way back', () => {
   const app = src('../demo/src/page-app.mjs'), lazy = src('../demo/src/pathfx-lazy.mjs');
   assert.match(lazy, /^export \{ installTileFx \} from '\.\.\/\.\.\/\.\.\/permutation-server\/web\/frontier\/map\/tilefx\.mjs';$/m);
   assert.match(app, /^if \(globalThis\.document && !tileFxOff\) pathFxChunk\(\)\.then\(\(\{ installTileFx \}\) => \{ globalThis\.__wyllsTileFx = installTileFx\(pageFx\); \}/m);
@@ -115,8 +115,9 @@ test('the demo starts it from the one lazy chunk (not first-load), with ?tilefx=
   assert.doesNotMatch(src('../../permutation-server/web/frontier/app.mjs'), /tilefx\.mjs/);
   // no sound: the effects module touches no audio
   assert.doesNotMatch(SRC, /audio|sound\(|Audio/);
-  const m = await import('../demo/src/pathfx-lazy.mjs');
-  assert.equal(typeof m.installTileFx, 'function');
+  // (the chunk itself is not imported here: its closure reaches the page's key-named modules — web-frontier-demo-lazy-pathfx
+  //  imports it under its own review; this file stays key-free with tilefx.mjs + map.mjs only)
+  assert.equal(typeof installTileFx, 'function');
 });
 
 test('reduced motion: nothing that travels is drawn (no ember, spore, smoke, mist, glint, flag, bird, beam)', () => {
