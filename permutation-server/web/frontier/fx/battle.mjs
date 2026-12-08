@@ -144,13 +144,59 @@ export function verdictTitle(scene, viewerFaction = null) {
 function paintDim(ctx, s, x, y, radius, alpha) {
   if (alpha <= 0.004) return;
   const hw = s.size.width / 2 / s.zoom, hh = s.size.height / 2 / s.zoom;
+  const rect = [s.view.x - hw - 8, s.view.y - hh - 8, hw * 2 + 16, hh * 2 + 16];
+  // (the same picture from a still of it: wyl16-perf. A radial gradient over the whole stage is the costliest thing a
+  // software rasteriser is asked for in a frame — 15–17 ms at 1440×900, measured — and the dim does not change while
+  // the camera rests; its strength does, and that is the still's opacity, for every stop is a multiple of it)
+  if (dimStill(ctx, x, y, radius, rect, alpha)) return;
   const g = ctx.createRadialGradient?.(x, y, radius * 0.62, x, y, radius * 1.75);
   if (g?.addColorStop) {
     g.addColorStop(0, rgba('#081210', 0)); g.addColorStop(0.5, rgba('#081210', alpha * 0.72)); g.addColorStop(1, rgba('#081210', alpha));
     ctx.fillStyle = g;
   } else ctx.fillStyle = rgba('#081210', alpha * 0.5);
-  ctx.fillRect(s.view.x - hw - 8, s.view.y - hh - 8, hw * 2 + 16, hh * 2 + 16);
+  ctx.fillRect(rect[0], rect[1], rect[2], rect[3]);
 }
+
+/**
+ * The dim at full strength, painted once into a canvas of the target's size through the target's own transform, then
+ * laid over it at `alpha` (`globalAlpha`): the gradient's stops are 0, 0.72·a and a, so the still at a = 1 drawn at
+ * opacity a is the same picture (to the rounding of one 8-bit step). Kept while the geometry is the same; a geometry
+ * that changed in the last frame too (the camera flying in) is drawn directly, so a flight makes no stills.
+ * Returns false where it cannot help (a context without a transform or canvas: the node tests' proxies).
+ */
+const DIM_STILL = { key: '', cv: null, seen: '' };
+export function dimStill(ctx, x, y, radius, rect, alpha) {
+  const m = ctx?.getTransform?.(), cv = ctx?.canvas;
+  // (`globalThis.__wyllsPerf.dimStill = false`: the A/B seam of the performance checks)
+  if (globalThis.__wyllsPerf?.dimStill === false) return false;
+  if (!m || !cv || !(cv.width > 0) || !(cv.height > 0) || typeof ctx.drawImage !== 'function') return false;
+  const key = [cv.width, cv.height, m.a, m.b, m.c, m.d, m.e, m.f, x, y, radius, ...rect].join(',');
+  if (DIM_STILL.key !== key) {
+    // (asked for twice in a row with the same geometry before a still is made)
+    if (DIM_STILL.seen !== key) { DIM_STILL.seen = key; return false; }
+    let c = DIM_STILL.cv;
+    if (!c || c.width !== cv.width || c.height !== cv.height) {
+      c = typeof globalThis.OffscreenCanvas === 'function' ? new globalThis.OffscreenCanvas(cv.width, cv.height) : globalThis.document?.createElement?.('canvas') ?? null;
+      if (!c) return false;
+      c.width = cv.width; c.height = cv.height;
+    }
+    const g = c.getContext?.('2d'), grad = g?.createRadialGradient?.(x, y, radius * 0.62, x, y, radius * 1.75);
+    if (!g || !grad?.addColorStop) return false;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height);
+    g.setTransform(m.a, m.b, m.c, m.d, m.e, m.f);
+    grad.addColorStop(0, rgba('#081210', 0)); grad.addColorStop(0.5, rgba('#081210', 0.72)); grad.addColorStop(1, rgba('#081210', 1));
+    g.fillStyle = grad; g.fillRect(rect[0], rect[1], rect[2], rect[3]);
+    DIM_STILL.cv = c; DIM_STILL.key = key;
+  }
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha *= alpha;
+  ctx.drawImage(DIM_STILL.cv, 0, 0);
+  ctx.restore();
+  return true;
+}
+/** Let the dim's still go (the scene is over): its canvas is as large as the stage. */
+export function dropDimStill() { if (DIM_STILL.cv) { DIM_STILL.cv.width = 0; DIM_STILL.cv.height = 0; } DIM_STILL.cv = null; DIM_STILL.key = ''; DIM_STILL.seen = ''; }
 
 /** The far view's mark: crossed swords on a dark disc, a ring beating in the two sides' colours at each contact. */
 function paintFar(ctx, s, T, ts, win) {
@@ -358,7 +404,7 @@ export function stageBattle(fx, play, opts = {}) {
   if (level === 'reduced') {
     // the field as the fates left it, shown at once
     const hold = Math.min(4.2, Math.max(2.4, dur));
-    keep(fx.add({ name: 'battle', layer: 'top', dur: hold, seed: id, mode: level, info: true, draw(ctx, s) {
+    keep(fx.add({ name: 'battle', layer: 'top', dur: hold, seed: id, mode: level, info: true, onEnd: dropDimStill, draw(ctx, s) {
       const o = envelope(s.t, hold, REDUCED_FADE, REDUCED_FADE);
       if (fights.length) paintDim(ctx, s, stage.cx, stage.cy, stage.s * (layout ? 3.3 : 2.4), (focus ? BATTLE_DIM.focus : BATTLE_DIM.passing) * o);
       ctx.globalAlpha = o;
@@ -375,7 +421,7 @@ export function stageBattle(fx, play, opts = {}) {
   const now = fx.clock.now();
   const dim = fights.length ? (focus ? BATTLE_DIM.focus : BATTLE_DIM.passing) : 0;
   // 1. the rest of the map dims (first, so everything of the scene is drawn over it)
-  if (dim > 0) keep(fx.add({ name: 'battle-dim', layer: 'top', dur, seed: id, draw(ctx, s) {
+  if (dim > 0) keep(fx.add({ name: 'battle-dim', layer: 'top', dur, seed: id, onEnd: dropDimStill, draw(ctx, s) {
     if (s.zoom * RADIUS < BATTLE_FAR_R) return;
     const a = outCubic(span(s.t, 0, 0.5 / speed)) * (1 - inQuad(span(s.t, dur - 0.75 / speed, dur)));
     // a breath darker at each contact

@@ -61,6 +61,7 @@ export function createEngine({ clock = defaultClock, motion = defaultMotion, bus
   let nextId = 1, version = 0;
   let m = null;            // the mount: {map, canvas, top, ctx, hud, camera, size, invalidate, groundInPainter}
   let running = false, lastSig = '', lastGroundAsk = 0;
+  let topInked = true;     // the top canvas has something on it (else it is kept clear and out of the picture: `data-blank`)
   let keep = false;        // the demo: finished effects stay so the clock can be rewound
   const pieces = [];       // set pieces and hushed tiles: {name, t0, t1, tiles, stage}
   let pieceSig = '', hushed = new Set(), staging = false;
@@ -407,10 +408,18 @@ export function createEngine({ clock = defaultClock, motion = defaultMotion, bus
       const ground = !inPainter();
       if (m.top && m.ctx) {
         const W = Math.round(sz.width * dpr), H = Math.round(sz.height * dpr);
-        if (m.top.width !== W || m.top.height !== H) { m.top.width = W; m.top.height = H; }
-        m.ctx.setTransform(1, 0, 0, 1, 0, 0);
-        m.ctx.clearRect(0, 0, W, H);
-        if (c.live) drawTop(m.ctx, { t, view: v, size: sz, dpr, ground });
+        if (m.top.width !== W || m.top.height !== H) { m.top.width = W; m.top.height = H; topInked = true; }
+        // (a canvas already clear is not cleared again: a clear is a change, and a change of a canvas on the tilted stage
+        // makes the compositor draw the whole picture again — wyl16-perf)
+        if (topInked || c.live) {
+          m.ctx.setTransform(1, 0, 0, 1, 0, 0);
+          m.ctx.clearRect(0, 0, W, H);
+          topInked = false;
+          if (c.live) { drawTop(m.ctx, { t, view: v, size: sz, dpr, ground }); topInked = true; }
+        }
+        // (a canvas with nothing on it is still a layer as large as the stage that the compositor blends whenever it
+        // draws the picture: `data-blank` takes it out of the picture, fx.css)
+        blank(m.top, !topInked);
       }
       applyShake(t);
       updateDom(t, v, sz);
@@ -427,6 +436,8 @@ export function createEngine({ clock = defaultClock, motion = defaultMotion, bus
     prune(t);
     return c;
   }
+
+  const blank = (el, on) => { const d = el?.dataset; if (!d) return; if (on && d.blank !== '1') d.blank = '1'; else if (!on && d.blank !== undefined) delete d.blank; };
 
   function loop() {
     const before = version;

@@ -586,6 +586,8 @@ export const CLOUD_RINGS = 1;
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const clock = () => globalThis.performance?.now?.() ?? Date.now();
+/** `data-blank` on a canvas with nothing on it (frontier.css takes it out of the picture); off again once it has ink. */
+function markBlank(el, on) { const d = el?.dataset; if (!d) return; if (on && d.blank !== '1') d.blank = '1'; else if (!on && d.blank !== undefined) delete d.blank; }
 /** A canvas off the page (the still layers, the dissolve's snapshot), or null where there is none. */
 function spareCanvas(doc, w, h) {
   if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(w, h);
@@ -2176,8 +2178,11 @@ export class FrontierMap {
     // (there is no bell tower to thin the far rows' haze for any more: ⑭ abolished the centre; the haze is the board's own)
     const thin = 1;
     dressing(v.zoom, T.deg, dive ? 1 : shown, words * thin, staged ? this.sheetClip(v, size, T, G) : 'none', 1 - thin);
-    wipe();
-    if (shown > 0.4 && words > 0.02) {
+    // (the words' canvas, already clear and to stay clear, is not cleared again: a clear is a change the compositor
+    // answers by drawing the picture again — wyl16-perf)
+    const wordsOn = shown > 0.4 && words > 0.02, probing = PROBE.mode() >= 1;
+    if (!(staged && !wordsOn && !probing && this.canvas.dataset?.blank === '1')) wipe();
+    if (wordsOn) {
       // each label stands upright around its own place on the board (map/tilt.mjs)
       if (staged) armUpright(octx, { place: (x, y) => T.toBox((x - v.x) * v.zoom + width / 2, (y - v.y) * v.zoom + height / 2), zoom: v.zoom, ratio: dpr, scaleAt: T.flat ? null : (x, y) => T.scaleAt((y - v.y) * v.zoom + height / 2) });
       octx.save(); octx.globalAlpha = shown * words;
@@ -2185,6 +2190,9 @@ export class FrontierMap {
       octx.restore();
       disarmUpright(octx);
     }
+    // (the upright words' canvas with nothing on it — a set piece has the stage — is taken out of the picture: frontier.css
+    // `[data-blank]`; it still takes the pointer)
+    if (staged) markBlank(this.canvas, !wordsOn && !probing);
     ctx.setTransform(gr, 0, 0, gr, 0, 0);
     octx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.updatePointer(src, v, size, inset);
@@ -3643,7 +3651,9 @@ export class FrontierMap {
       if (waiting) this.dirty = true;
     }
     ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.globalCompositeOperation = 'copy'; ctx.drawImage(L.ground.cv, 0, 0); ctx.globalCompositeOperation = 'source-over';
+    // (the kept ground is opaque, `alpha: false`: source-over at full opacity is the same exact copy, and a software
+    // rasteriser's fast path — 'copy' took ~9× as long for a 2696×1586 canvas in a micro-benchmark, wyl16-perf)
+    { const a = ctx.globalAlpha; ctx.globalAlpha = 1; ctx.drawImage(L.ground.cv, 0, 0); ctx.globalAlpha = a; }
     ctx.restore();
     ctx.setTransform(...world);
     // over the land, under what stands on it: the sea's drifting light, what moves of the ground marks, then the effects engine's ground pass
