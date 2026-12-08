@@ -397,8 +397,9 @@ AI かは、地図を見てもわかりません。参加したあとは、地�
   台座と、割合だけ満ちる輪（あなたは金、ライバルはその国の色）。あなたの道は、隊商を出すまで金の破線で描きます。出したあとは、
   道を行く隊商それぞれの先の道：あなたのは金、ライバルのは国の色の細い点線です（見えている隊商の先の道だけ）。隊商は荷の下に車輪があり、
   毎ターンの歩みを 1.6 秒で歩いて土ぼこりを上げます。届くと：敷地に土ぼこりの輪・金貨・「+N%」、% の札が光ります。あなたの敷地が
-  次の段階に進むと見出し（「足場が組まれた」「壁が立ち上がる」）。隊商が奪われると赤い火花と「隊商を奪われた」（あなたの軍勢が奪ったら
-  「隊商を奪った」）。完成すると：敷地に光・金貨・短い揺れ、ターンの見出しが消えてから「大建造物、完成」（ライバルなら
+  次の段階に進むと、「+N%」が消えてから見出し（「足場が組まれた」「壁が立ち上がる」）。隊商が奪われると赤い火花と、そのマスに見出し
+  「隊商を奪われた」（あなたの軍勢が奪ったら「隊商を奪った」。そのマスが画面の外なら出さず、通知が伝えます）。あなたの大建造物では
+  赤い光と「荷 −N」（失った荷）。完成すると：敷地に光・金貨・短い揺れ、ターンの見出しが消えてから「大建造物、完成」（ライバルなら
   「フィヨルダルの大建造物が完成」）。結果の画面はこの見出しを待ちます（約 5 秒）。設定に従います：**動きの演出：控えめ**（または
   システムの「視差効果を減らす」）は姿と言葉をすぐに出し、動き・粒・揺れはなし。**動きの演出：オフ**は言葉と見出しと動かない敷地の姿だけで、
   結果の画面も待ちません。
@@ -814,8 +815,8 @@ Q-LP42-1 a）。下の「地図の印」で 4 つの印の意味が読めます�
 `app.mjs:3885`（吹き出しの番号）、`app.mjs:5114`〜`5133`（Esc）、`app.mjs:3194`〜`3199`（スピーカーの名前）、
 `app.mjs:4333`（`giveBackDrawerFocus`）と `hud/kbfocus.mjs:228`〜`237`（`nameOpener`・`findOpener`）、`app.mjs:3557`
 （`sayFeed`）と `hud/feed.mjs:444`（`said`）、`app.mjs:816`（`syncMotionClass`）と `frontier.css:878`、
-`permutation-gateway/demo/src/goalhud.mjs:2453`〜`2528`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
-`goalhud.mjs:2573`（`revealInCard`）、`goalhud.mjs:2642`（`resultClosedFocus`）、`goalhud.mjs:2648`（`resultKeys`）、
+`permutation-gateway/demo/src/goalhud.mjs:2459`〜`2534`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
+`goalhud.mjs:2579`（`revealInCard`）、`goalhud.mjs:2648`（`resultClosedFocus`）、`goalhud.mjs:2654`（`resultKeys`）、
 `permutation-gateway/demo/src/skiplinks.mjs`、`permutation-gateway/demo/src/phonelayout.mjs:214`（`uprightFence`）、
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`〜`139`（`landFocus`・`nameRest`）、`app.mjs:944`〜`953`
 （それを呼ぶ引き出しの書き込み）。

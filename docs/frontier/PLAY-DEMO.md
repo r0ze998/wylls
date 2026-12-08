@@ -511,7 +511,9 @@ caravans and the rivals' works. The header shows "Work N%".
   every caravan: yours gold, a rival's thin and dotted in its colour (only the road ahead of a caravan you can see). A
   caravan has wheels under its load and walks the tiles of each turn in 1.6 s, raising dust. A delivery: a dust ring,
   coins and "+N%" over the site, and its % chip lights up; a new stage of yours: a caption ("Scaffolding up", "The walls
-  rise"); a caravan taken: a red spark and "Caravan taken" ("Caravan seized" for one your host took). A work completed:
+  rise") once the "+N%" has gone; a caravan taken: a red spark and the caption "Caravan taken" on its tile ("Caravan
+  seized" for one your host took; not shown when that tile is off screen — the notice tells it), and at your great work
+  a red flash and "−N goods" (the load lost). A work completed:
   light, coins and a short shake at the site, then — once the turn's own banner has cleared — "Great work complete"
   ("Fjordal: great work complete" for a rival); the result screen waits for that banner (about 5 s). Effects follow the
   settings: **Motion effects: Reduced** (or the system's reduced motion) shows the states and words at once, no travel,
@@ -994,8 +996,8 @@ Code: `permutation-server/web/frontier/app.mjs:5134`–`5138` (the keys), `hud/m
 `app.mjs:3885` (the number in the tooltip), `app.mjs:5114`–`5133` (Escape), `app.mjs:3194`–`3199` (the speaker's name),
 `app.mjs:4333` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3557`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:816` (`syncMotionClass`) and `frontier.css:878`,
-`permutation-gateway/demo/src/goalhud.mjs:2453`–`2528` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2573` (`revealInCard`), `goalhud.mjs:2642` (`resultClosedFocus`), `goalhud.mjs:2648` (`resultKeys`),
+`permutation-gateway/demo/src/goalhud.mjs:2459`–`2534` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2579` (`revealInCard`), `goalhud.mjs:2648` (`resultClosedFocus`), `goalhud.mjs:2654` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:214` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:944`–`953` (the drawer
 write that calls them).
