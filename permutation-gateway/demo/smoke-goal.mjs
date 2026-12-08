@@ -2,12 +2,21 @@
 // The walletless demo's single-player goal, played to its end in headless Chromium (playwright-core): the built dist/
 // AT the Pages host name (routed in the browser, as smoke.mjs --origin), a fresh profile, no wallet extension.
 //
-//   node smoke-goal.mjs --path win|lose [--nation 1] [--lang en|ja] [--fast 4] [--shots DIR] [--reload]
+//   node smoke-goal.mjs --path win|lose [--nation 3] [--lang en|ja] [--fast 4] [--shots DIR] [--reload]
 //                       [--origin https://r0ze998.github.io --prefix /wylls/] [--url https://r0ze998.github.io/wylls/]
 //                       [--mobile [--view 375x667]]  (--view: the phone's size with --mobile, default 390x844)
 //
 // win   the page's own controls only: train (village drawer), form hosts, open a march (Hosts → March), press the goal
 //       card's "March here" on a rival castle, seal and send — until the result screen says Victory.
+//       --nation (0 Aster … 5 Fjordal; default 3, Dunmar): this page-driven player is far slower than the measured castle
+//       player (goal-playtest `active`, 54–55 turns: PLAY-DEMO §2c) — it presses real controls, one target a look, and
+//       the wall clock runs on while it does. Measured on main e628b57b6 (after #532, the demo's Fjordal at × 1.0),
+//       --fast 4, 6–11 games side by side (fix-smoke-goal): Dunmar 65/65/65 turns, Cinder 65/66/69 (83 with --reload) —
+//       always a win, far before the first rival win (science at 108–109); Ember 67/68/68, a win, but Aster's castles
+//       win against Ember at 73 (PLAY-DEMO §2); Aster 84/89; Fjordal won at 102, lost at 109 (and at 108 in
+//       merge-queue-56); Borealis lost at 108/109: a race with the rivals' science that the wall clock decides. So a
+//       win is REQUIRED of Cinder and Dunmar only (RELIABLE); with another nation the game must still end and show its
+//       result screen, and the result is said, not failed (owner Q-MQ56-1 (a): #532's result is as intended).
 // lose  join and do nothing: the AI nations' waves reach the goal first — until the result screen says Defeat.
 // --fast N  the waits run N times faster: while no march of the player's is out it steps the world's clock a turn at a
 //           time (__wyllsDemo.skip: the demo's clock, the one its save reads, so --reload replays it) instead of waiting 12 s.
@@ -26,7 +35,7 @@ import { TYPES } from './serve.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const { values: opt } = parseArgs({ options: {
-  dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, path: { type: 'string', default: 'win' }, nation: { type: 'string', default: '1' },
+  dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, path: { type: 'string', default: 'win' }, nation: { type: 'string', default: '3' },
   lang: { type: 'string', default: 'en' }, fast: { type: 'string', default: '4' }, shots: { type: 'string' }, reload: { type: 'boolean', default: false },
   origin: { type: 'string', default: 'https://r0ze998.github.io' }, prefix: { type: 'string', default: '/wylls/' }, url: { type: 'string' },
   minutes: { type: 'string', default: '60' }, headed: { type: 'boolean', default: false }, mobile: { type: 'boolean', default: false }, view: { type: 'string', default: '390x844' },
@@ -34,6 +43,8 @@ const { values: opt } = parseArgs({ options: {
 const JA = opt.lang === 'ja', FAST = Math.max(1, Number(opt.fast) || 1), WIN = opt.path === 'win';
 const say = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// (fix-smoke-goal) the nations whose win path this player wins with a wide margin — see --nation above
+const RELIABLE = new Set([2, 3]), MUST_WIN = WIN && RELIABLE.has(Number(opt.nation));
 const fails = [];
 const check = (ok, what) => { say(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails.push(what); };
 if (opt.shots) mkdirSync(opt.shots, { recursive: true });
@@ -99,7 +110,9 @@ const captured = new Set();
 let lastGoal = null;
 function noteCaptures(g) {
   if (!g) return;
-  if (lastGoal && lastGoal.posted === g.posted) for (const c of g.castles) { const w = lastGoal.castles.find(x => x.nation === c.nation); if (w && w.holder !== g.player && c.holder === g.player) captured.add(`${c.nation}:${c.since}`); }
+  // (fix-smoke-goal: not a capture first seen in a record that has the result — the 4th castle taken in the winning turn:
+  //  the page tells nothing once the game is decided, goalhud.mjs `goalAlerts` returns none with g.result)
+  if (lastGoal && lastGoal.posted === g.posted && !g.result) for (const c of g.castles) { const w = lastGoal.castles.find(x => x.nation === c.nation); if (w && w.holder !== g.player && c.holder === g.player) captured.add(`${c.nation}:${c.since}`); }
   lastGoal = g;
 }
 const WALLET_PROMPT = /connect a wallet|No wallet found|Install a Solana wallet|ウォレットをつな|ウォレットが見つかりません|ウォレットを入れて/;
@@ -166,9 +179,14 @@ const marchCastle = (host, c) => order(`march host ${host} on ${c.nation}'s cast
   // (demo-design-batch: the order sheet's nearby destinations name the flag castles — Q-LP33-2 — and the goal card offers
   //  "March here" on every castle while a march is composed, the held ones too — Q-LP33-1)
   // (the card is drawn again at its next look, ≤ 0.7 s after the order sheet opens)
-  await page.locator('#demo-goal li [data-act="dest-quick"]').first().waitFor({ timeout: 4_000 }).catch(() => {});
+  // (fix-smoke-goal: under load the look came later than 4 s and the sheet was noted with no button at all)
+  await page.locator('#demo-goal li[data-castle] [data-act="dest-quick"]').first().waitFor({ timeout: 10_000 }).catch(() => {});
   await sleep(800);
-  sheets.push(await page.evaluate(() => ({ quick: [...document.querySelectorAll('.quick-dest button')].map(b => b.textContent.trim()), go: document.querySelectorAll('#demo-goal li [data-act="dest-quick"]').length, reinforce: document.querySelectorAll('#demo-goal li [data-dg-reinforce]').length })));
+  sheets.push(await page.evaluate(() => ({ quick: [...document.querySelectorAll('.quick-dest button')].map(b => b.textContent.trim()), go: document.querySelectorAll('#demo-goal li [data-act="dest-quick"]').length,
+    // (fix-smoke-goal: per castle row, and the card's other march buttons by what they are — see the Q-LP33-1 check)
+    rows: [...document.querySelectorAll('#demo-goal li[data-castle]')].map(li => li.querySelectorAll('[data-act="dest-quick"]').length),
+    raid: document.querySelectorAll('#demo-goal li[data-dg-rivalwork] [data-act="dest-quick"][data-dg-raid]').length,
+    roads: document.querySelectorAll('#demo-goal li[data-dg-rivalwork]').length, reinforce: document.querySelectorAll('#demo-goal li [data-dg-reinforce]').length })));
   if (c.holder === mineNation) reinforces++;
   if (!(await press(`#demo-goal li[data-castle="${c.nation}"] [data-act="dest-quick"]`, { timeout: 6_000 }))) { say('      (no "March here" on the goal card)'); return false; }
   await sleep(500);
@@ -192,7 +210,9 @@ const t0 = Date.now();
 await page.goto(base + `?lang=${opt.lang}`);
 await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 30_000 });
 await noWalletPrompt('the nation picker');
-const preCard = (await page.locator('#demo-goal').innerText().catch(() => '')).replace(/\s+/g, ' ');
+// (fix-smoke-goal: all of the card's text, as at the village below — a phone shows the card folded on the picker too
+//  ("Goal: win by any one path · Show"), and --mobile failed here on the visible text alone)
+const preCard = (await page.locator('#demo-goal').textContent().catch(() => '')).replace(/\s+/g, ' ');
 check(JA ? /旗の城/.test(preCard) : /flag castles/.test(preCard), `the goal card is on the picker: "${preCard.slice(0, 120)}"`);
 check(!/season|シーズン/i.test(preCard), 'the goal card never says "season"');
 await shot(page, '01-picker');
@@ -297,7 +317,13 @@ while (Date.now() < deadline) {
     check(seen.onsets.every(o => !o.length || o.some(id => !/^dg:took:/.test(id))), `BREAK-1: no flash started for a capture alone (${JSON.stringify(seen.onsets.filter(o => o.length && o.every(id => /^dg:took:/.test(id))))})`);
   }
   if (WIN && sheets.length) {
-    check(sheets.every(x => x.go === 6), `Q-LP33-1: "March here" on all six castles while a march is composed (${sheets.map(x => x.go).join(',')})`);
+    // (fix-smoke-goal: the rule is one "March here" on EACH of the six castle rows, not six march buttons in the card's
+    //  lists. Since the great work (item21, 42b46f94a) a rival's work row carries its own march button while a march is
+    //  composed — "Raid <nation>'s road" (goalhud.mjs economyRows, data-dg-raid), one per rival that favours the great
+    //  work and is listed: 1 as Fjordal (Cinder), up to 2 as another nation (Cinder and Fjordal). The old `go === 6`
+    //  counted those too and read 7. Every march button in the card's lists must be a castle's or a raid's.)
+    check(sheets.every(x => x.rows.length === 6 && x.rows.every(n => n === 1)), `Q-LP33-1: "March here" on each of the six castle rows while a march is composed (${sheets.map(x => x.rows.join('')).join(',')})`);
+    check(sheets.every(x => x.go === 6 + x.raid && x.raid <= x.roads), `Q-LP33-1: the card's other march buttons are the rival great works' "Raid … road" only (all/raid/rival works: ${sheets.map(x => `${x.go}/${x.raid}/${x.roads}`).join(',')})`);
     check(sheets.some(x => x.quick.some(q => (JA ? /の城/ : /'s castle/).test(q))), `Q-LP33-2: the order sheet lists the flag castles by name (${JSON.stringify(sheets[0].quick.slice(0, 6))})`);
     say(`  reinforcing marches from the card: ${reinforces}; sheets ${JSON.stringify(sheets.slice(0, 3))}`);
   }
@@ -305,12 +331,16 @@ while (Date.now() < deadline) {
 
 // ------------------------------------------------------------------ the result screen
 check(!!result, `the game ended: ${JSON.stringify(result)}`);
-check(result?.state === (WIN ? 'won' : 'lost'), `the ${opt.path} path ends in ${WIN ? 'a win' : 'a loss'} (${result?.state})`);
+// (fix-smoke-goal, Q-MQ56-1 (a): a win is required of the RELIABLE nations only; another nation's race with the rivals'
+//  science is said as it ended — the result screen is then checked for the result the game has)
+if (WIN && !MUST_WIN) say(`note the win path as nation ${opt.nation} is a close race (not one of ${[...RELIABLE].join(', ')}): it ended ${result?.state}${result?.paths ? ` (${result.paths.map(x => `${x.path}: ${x.nations.join('+')}`).join('; ')})` : ''} — not a failure either way`);
+else check(result?.state === (WIN ? 'won' : 'lost'), `the ${opt.path} path ends in ${WIN ? 'a win' : 'a loss'} (${result?.state})`);
+const WON = MUST_WIN || (WIN && result?.state === 'won');
 const box = page.locator('#demo-result');
 const shown = await box.waitFor({ state: 'visible', timeout: 15_000 }).then(() => true, () => false);
 check(shown, 'the result screen is shown');
 const txt = (await box.innerText().catch(() => '')).replace(/\s+/g, ' ');
-const want = WIN ? (JA ? /勝利/ : /Victory/) : (JA ? /敗北/ : /Defeat/);
+const want = WON ? (JA ? /勝利/ : /Victory/) : (JA ? /敗北/ : /Defeat/);
 check(want.test(txt) && (JA ? /かかった時間/ : /Time:/).test(txt) && (JA ? /もう一度遊ぶ/ : /Play again/).test(txt), `the result screen: "${txt}"`);
 check(!/season|シーズン/i.test(txt), 'the result screen never says "season"');
 const g5 = (await W()).g;

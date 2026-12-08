@@ -40,6 +40,7 @@ import { TERRITORY_V1, ownLandView, tileStillMine } from '../flocalplay-territor
 import { solText } from '../fdevnet-outpost.mjs';
 import { unreadHostPlaces } from './host.mjs';
 import { villageDrawn, provinceCoords } from '../hud/place.mjs';
+import { plotsOn, plotBestLine, plotNoTile } from '../hud/plots.mjs';
 import * as wideHolding from './wideholding.mjs';
 import { claimTargets, settlerCost, mergeOpened, nationLandsOfCells } from '../flocalplay-wide.mjs';
 import { expeditionHoldsOf } from '../flocalplay-expedition.mjs';
@@ -489,10 +490,17 @@ export function renderLedger(stores) {
  * One building as a row: what it gives, how long the next copy takes, what the next copy costs (the program's own
  * numbers: hud/rulebook.mjs), and the one button; `why` is the rule that stops it now, in words.
  */
-function buildRow(c, why, have) {
+function buildRow(c, why, have, FS = null, queue = null) {
   const name = BUILDINGS[c.resource];
-  return html`<li class="build-row${c.short.length ? ' short' : ''}">${resCoin(c.resource)}
-    <span class="br-main"><strong>${name}</strong><span class="br-yield">${c.perHour ? L`${RESOURCES[c.resource]} +${c.perHour}/時` : L`守り +100`}</span></span>
+  // (bld-impl-3, owner Q-BLD3-1 (a), r0ze 2026-12-06 09:15 — loop-play66 nit-5: the row was disabled with no reason when the
+  //  queue was full; the reason stood only under the whole card. `queue`: {freeIn} while every slot is taken)
+  const queued = queue && why && (c.blocks ?? []).includes('QueueFull')
+    ? (queue.freeIn > 0 ? L`建設の列がいっぱい（あと ${took(queue.freeIn)} で空きます）` : L`建設の列がいっぱいです`) : null;
+  // (fix-lp66b, owner Q-LP66-1 (a): in a world with buildings on tiles the row says where the next copy would stand —
+  //  "Best tile: Grassland +15/h" — or that no tile is free for it; the button stays: a press says why, visibly)
+  const plot = FS && c.kind === 'building' && plotsOn(FS) ? { line: plotBestLine(FS, c.item), none: plotNoTile(FS, c.item) } : null;
+  return html`<li class="build-row${c.short.length ? ' short' : ''}${plot?.none ? ' no-plot' : ''}">${resCoin(c.resource)}
+    <span class="br-main"><strong>${name}</strong><span class="br-yield">${c.perHour ? L`${RESOURCES[c.resource]} +${c.perHour}/時` : L`守り +100`}</span>${queued ? html`<span class="br-plot br-plot-queue">${queued}</span>` : plot ? html`<span class="br-plot${plot.none ? ' br-plot-none' : ''}">${plot.line}</span>` : ''}</span>
     <span class="br-meta">${icon('hourglass')}${took(c.secs)}${c.intro ? html` ${stamp(L`初めての建設`, 'ok')}` : ''} · ${costChips(c.cost, have)}${c.kind === 'building' && c.copies ? html` <span class="br-nth">${L`（${fmtNum(c.copies + 1)}つ目）`}</span>` : ''}</span>
     ${c.short.length ? html`<span class="br-short">${shortWords(c.short)}</span>` : ''}
     <button type="button" class="btn small br-go" data-act="build" data-item="${c.item}" aria-label="${L`${name}を建てる`}" ${raw(why ? 'disabled' : '')}>${L`建てる`}</button></li>`;
@@ -710,8 +718,8 @@ export function render(FS) {
     ${cardHead({ id: 'hp-build-h', ic: 'hammer', title: first ? L`最初の建設を選ぶ` : L`建設`, side: html`<span class="c-count${queueFull ? ' c-count-warn' : ''}">${L`建設中 ${fmtNum(building.length)}/${fmtNum(m.slots)}`}</span>` })}
     ${first ? html`<p>${L`農場で食料を増やすか、伐採場で木材を増やすか。村の最初の仕事を選びましょう。`}</p><p class="muted">${L`最初の生産施設の工事は60秒です。ほかの工事があると順番を待ちます。資源の費用は通常どおりです。`}</p>` : ''}
     ${building.length ? html`<ul class="queue">${building.map(q => html`<li>${icon('hourglass')}<strong>${queueName(q)}</strong><span class="queue-t">${q.running ? L`あと ${span(q.doneIn)}` : L`順番待ち（あと ${span(q.doneIn)}）`}</span></li>`)}</ul>` : html`<p class="muted">${L`建設の列は空です`}</p>`}
-    <ul class="build-list">${shown.map(c => buildRow(c, whyOf(c), m.have))}</ul>
-    ${rest.length ? fold('v-build', L`ほかの建物（${fmtNum(rest.length)}）`, html`<ul class="build-list">${rest.map(c => buildRow(c, whyOf(c), m.have))}${s1On() && !workshopOffered(FS) ? html`<li class="muted" data-workshop="lane">${L`工房はこの試験世界では建てられません（工房を貸す・権利を出す試験世界 --coexist でだけ建てられます）。`}</li>` : ''}</ul>`) : ''}
+    <ul class="build-list">${shown.map(c => buildRow(c, whyOf(c), m.have, FS, queueFull ? { freeIn } : null))}</ul>
+    ${rest.length ? fold('v-build', L`ほかの建物（${fmtNum(rest.length)}）`, html`<ul class="build-list">${rest.map(c => buildRow(c, whyOf(c), m.have, FS, queueFull ? { freeIn } : null))}${s1On() && !workshopOffered(FS) ? html`<li class="muted" data-workshop="lane">${L`工房はこの試験世界では建てられません（工房を貸す・権利を出す試験世界 --coexist でだけ建てられます）。`}</li>` : ''}</ul>`) : ''}
     ${m.promotion ? html`<ul class="build-list">${promotionRow(m.promotion, whyOf(m.promotion), m.have)}</ul>` : ''}
     ${queueFull ? html`<p class="blocked">${whyText('QueueFull', { tier: Number(m.settled.tier ?? 0), freeIn })}</p>` : ''}
     ${blockedLine(m.blocks.Build)}</section>`;

@@ -16,6 +16,9 @@ import assert from 'node:assert/strict';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 import * as G from '../screens/demogoal.mjs';
 import * as H from '../demo/src/goalhud.mjs';
+// (lazy-pathfx: the goal card waits for the path effects' chunk before its first record; loaded here first, so a
+//  hand-called poll finds it in the module cache — in the page it is fetched beside the card's start)
+import '../demo/src/pathfx-lazy.mjs';
 
 const { TEXT } = H;
 beforeEach(() => setLang('en'));
@@ -88,11 +91,11 @@ const ended = paths => ({ turn: 160, posted: 43, player: 0, leader: 2, need: 3, 
 test('K3 JA: two winners on one path are 「AとB」 in the chronicle\'s end line — every path; EN keeps "A + B"', () => {
   const end = (path, nations) => H.goalEvents({ ...ended([{ path, nations }]), science: { rules: { need: 3 } }, exploration: { rules: { holdBells: 65 } }, diplomacy: { rules: { needStreak: 2 } } }).at(-1).words;
   const hold = G.DEMO_GOAL.holdBells;
-  assert.deepEqual(end('science', [1, 4]), { ja: 'ボレアリスとエンバーの勝利：技術を3つ、世界で最初に覚えました。ゲームは終わりました。', en: 'Borealis + Ember won: it learned 3 techs first. The game is over.' });
-  assert.deepEqual(end('economy', [2, 5]), { ja: 'シンダーとフィヨルダルの勝利：大建造物を世界で最初に完成させました。ゲームは終わりました。', en: 'Cinder + Fjordal won: it completed its great work first. The game is over.' });
-  assert.deepEqual(end('exploration', [3, 4]), { ja: 'ダンマールとエンバーの勝利：未踏の印を世界で最初に65ターン守り切りました。ゲームは終わりました。', en: 'Dunmar + Ember won: it held the unexplored marker for 65 turns first. The game is over.' });
-  assert.deepEqual(end('diplomacy', [1, 2]), { ja: 'ボレアリスとシンダーの勝利：世界会議に2回続けて選ばれました。ゲームは終わりました。', en: 'Borealis + Cinder won: the world council chose it at 2 councils in a row. The game is over.' });
-  assert.deepEqual(end('territory', [3, 5]), { ja: `ダンマールとフィヨルダルの勝利：ほかの国の旗の城を3つ、それぞれ${hold}ターン守り切りました。ゲームは終わりました。`, en: `Dunmar + Fjordal won: it held 3 rival flag castles for ${hold} turns each. The game is over.` });
+  assert.deepEqual(end('science', [1, 4]), { ja: 'ボレアリスとエンバーの勝利：技術を3つ、世界で最初に覚えました。ゲームは終わりました。', en: 'Borealis + Ember won: they learned 3 techs first. The game is over.' });
+  assert.deepEqual(end('economy', [2, 5]), { ja: 'シンダーとフィヨルダルの勝利：大建造物を世界で最初に完成させました。ゲームは終わりました。', en: 'Cinder + Fjordal won: they completed their great works first. The game is over.' });
+  assert.deepEqual(end('exploration', [3, 4]), { ja: 'ダンマールとエンバーの勝利：未踏の印を世界で最初に65ターン守り切りました。ゲームは終わりました。', en: 'Dunmar + Ember won: they held the unexplored marker for 65 turns first. The game is over.' });
+  assert.deepEqual(end('diplomacy', [1, 2]), { ja: 'ボレアリスとシンダーの勝利：世界会議に2回続けて選ばれました。ゲームは終わりました。', en: 'Borealis + Cinder won: the world council chose them at 2 councils in a row. The game is over.' });
+  assert.deepEqual(end('territory', [3, 5]), { ja: `ダンマールとフィヨルダルの勝利：ほかの国の旗の城を3つ、それぞれ${hold}ターン守り切りました。ゲームは終わりました。`, en: `Dunmar + Fjordal won: they held 3 rival flag castles for ${hold} turns each. The game is over.` });
 });
 
 test('K3 JA: 世界初 of a tech two nations learned on one turn, and the frozen card\'s own end line, say 「AとB」; EN "A + B"', () => {

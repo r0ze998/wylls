@@ -15,14 +15,35 @@ if (globalThis.document) {
   else startCampHud();
 }
 import '../../../permutation-server/web/frontier/app.mjs';
+// WYL-16 path-tiles: the win paths' tile art on the map (pathtiles-hud.mjs; its own lines, apart from the HUDs' start line)
+// (lazy-pathfx, Q-MQ66-6 (b): the path effects are a chunk of their own, loaded by a dynamic import right after the page's
+//  first-load script — not part of the first-load budget, demo/check.mjs; ?pathtiles=off fetches no path-tiles chunk)
+// (one chunk for all of them, pathfx-lazy.mjs; goalhud.mjs asks for the same one)
+let pathFxP = null;
+const pathFxChunk = () => (pathFxP ??= import('./pathfx-lazy.mjs'));
+const pathTilesOff = (() => { try { return new URLSearchParams(globalThis.location?.search ?? '').get('pathtiles') === 'off'; } catch { return false; } })();
+if (globalThis.document && !pathTilesOff) pathFxChunk().then(({ startPathTiles }) => startPathTiles({ FS: fstate.FS, invalidate: fstate.invalidate }), () => { /* no chunk: the map without the path art */ });
 import { startGoalHud } from './goalhud.mjs';
 import { startTravelHud } from './travelhud.mjs';
 import { startClashKeep } from './clashkeep.mjs';
 import { startPhoneLayout } from './phonelayout.mjs';
 import { startLoadCover } from './loadcover.mjs';
 import { startMusic } from './bgmhud.mjs';
+import * as fxaudio from '../../../permutation-server/web/frontier/fx/audio.mjs';
+
+// the demo's bell (item ㉓, r0ze 2026-11-30): a heavy bronze bell struck by a wooden beam, not the live page's tower
+// bell (fx/audio.mjs `setBellVoice`; why, and the sources: BELL.md). The UI sound's mute and the speaker are unchanged.
+fxaudio.setBellVoice('temple');
+// …and it is OFF until the player turns it on (r0ze 2026-12-07 18:55 "muted by default"): Settings "Turn chime",
+// remembered on this device (`wylls-bell:v1`). Every other sound, and the music, are as they were.
+fxaudio.setBellChoice(true);
+if (globalThis.__wyllsDemo?.modules) globalThis.__wyllsDemo.modules['fx/audio.mjs'] = fxaudio;
 
 if (globalThis.__wyllsDemo?.modules) Object.assign(globalThis.__wyllsDemo.modules, { 'fstate.mjs': fstate, 'map/fmap.mjs': fmap, 'fgeo.mjs': fgeo, '../map.mjs': map });
+// path-science (WYL-16 path effects): the science path's Library tile state, Contribute flight, tech / world-first /
+// path-complete moments and the card's cap badges — visual only, from the goal record (pathfx-science.mjs)
+import { fx as pageFx } from '../../../permutation-server/web/frontier/fx/engine.mjs';
+if (globalThis.document) pathFxChunk().then(({ startSciencePathFx }) => startSciencePathFx({ fx: pageFx, FrontierMap: fmap.FrontierMap }), () => { /* no chunk: no science effects */ });
 
 // the demo's single-player goal (its card, the castle flags on the map and the result screen: goalhud.mjs) and its
 // travelers (their markers on the map, the list and the talk / trade panel: travelhud.mjs) and its background music
@@ -45,3 +66,11 @@ if (globalThis.document) {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => startRelationsHud(document, { FS: fstate.FS }), { once: true });
   else startRelationsHud(document, { FS: fstate.FS });
 }
+// path-effects / exploration (owner r0ze 2026-12-07 23:41): the fog lifting, newly explored tiles, the marker's moments
+// and its holding counter on the map — effects only (pathexplore.mjs)
+// (lazy-pathfx: a dynamic import, as the path-tiles above; it starts once the chunk is in and the page is parsed)
+const whenParsed = f => { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', f, { once: true }); else f(); };
+if (globalThis.document) pathFxChunk().then(({ startExploreFx }) => whenParsed(() => startExploreFx()), () => { /* no chunk: no exploration effects */ });
+// path-diplomacy: the world council's, aid's and peace's effects and tiles on the map (diplomacyfx.mjs, visual only)
+import { fx as pathFx } from '../../../permutation-server/web/frontier/fx/engine.mjs';
+if (globalThis.document) pathFxChunk().then(({ startDiplomacyFx }) => whenParsed(() => startDiplomacyFx(document, { fx: pathFx })), () => { /* no chunk: no diplomacy effects */ });
