@@ -14,8 +14,10 @@
 // answers 401 without a token" plus its log, and by `keeper.landed`: its journal
 // read with `sqlite3 -readonly` (newest landed write vs the RPC slot, or the herald
 // live slot without RPC; WARN > 7,500 slots ≈ 30 min, FAIL > 22,500 ≈ 90 min at devnet's ≈ 0.24 s/slot;
-// keeper-stall-investigate, 11-26 21:04 → 11-27 nothing landed). Devnet RPC (owner approval B5): only
-// getGenesisHash / getSlot / getBalance / getAccountInfo, only to
+// keeper-stall-investigate, 11-26 21:04 → 11-27 nothing landed), and by `keeper.resolve`: the provinces'
+// resolved_next must keep advancing (keeper-skip-fix, D-keeper-w3-2). Devnet RPC (owner approval B5): only
+// getGenesisHash / getSlot / getBalance / getAccountInfo / getProgramAccounts (Province resolved_next, a 4-byte
+// slice, once per run), only to
 // https://api.devnet.solana.com (never mainnet), one call per --rpc-gap-ms
 // (default 1100), the genesis hash checked before any other call.
 //
@@ -97,7 +99,7 @@ import { pathToFileURL } from 'node:url';
 
 export const DEVNET_RPC = 'https://api.devnet.solana.com';
 export const DEVNET_GENESIS = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG';
-export const RPC_METHODS = Object.freeze(['getGenesisHash', 'getSlot', 'getBalance', 'getAccountInfo']);
+export const RPC_METHODS = Object.freeze(['getGenesisHash', 'getSlot', 'getBalance', 'getAccountInfo', 'getProgramAccounts']);
 
 // The operator's wallets, public addresses only (reports/devnet-deploy-2.md). Thresholds in SOL: below warn = WARN,
 // below fail = FAIL. The program, the season and the ports are the profile's (loadWorld).
@@ -234,6 +236,50 @@ export function readKeeperJournal(file, run = (args) => execFileSync('sqlite3', 
     if (fs.existsSync(`${file}-wal`) || fs.existsSync(`${file}-shm`)) return null;
     return read(`file:${file}?mode=ro&immutable=1`);
   } catch { return null; }
+}
+
+/**
+ * keeper.resolve (keeper-skip-fix, D-keeper-w3-2): do the world's provinces get resolved? keeper.landed said OK for 9
+ * days (11-28 → 12-07) while no World 3 province was resolved: any landed write (archive, payer care) counted. This reads
+ * every Province's `resolved_next` (one getProgramAccounts, 4-byte slice) and compares the sum with the previous run's.
+ * `rns` = resolved_next of each province, `chainBell` = the bell now, `prev` = the previous run's record
+ * {sum, advancedAt} (unix s), `now` unix s. → {level, detail, rec}. Not advancing for `stallMin.warn`/`fail` minutes
+ * while some province is more than `KEEPER_RESOLVE.caughtUpBells` behind is WARN/FAIL; so is a province more than
+ * `behindBells` behind whatever the trend. Nothing to resolve (all within `caughtUpBells`) is OK.
+ */
+export const KEEPER_RESOLVE = Object.freeze({ caughtUpBells: 6, behindBells: { warn: 24, fail: 144 }, stallMin: { warn: 20, fail: 60 } });
+export function keeperResolveCheck(rns, chainBell, prev, now) {
+  if (!Array.isArray(rns) || rns.length === 0) return { level: 'WARN', detail: 'no Province of this world found', rec: prev ?? null };
+  if (!Number.isFinite(chainBell)) return { level: 'WARN', detail: `${rns.length} provinces; no chain bell to compare`, rec: prev ?? null };
+  const sum = rns.reduce((a, b) => a + b, 0);
+  const min = Math.min(...rns);
+  const max = Math.max(...rns);
+  const gap = chainBell - min;
+  const known = prev && Number.isFinite(prev.sum) && Number.isFinite(prev.advancedAt);
+  const advanced = known && sum > prev.sum;
+  const advancedAt = !known || advanced ? now : prev.advancedAt;
+  const rec = { sum, min, max, chainBell, advancedAt };
+  const head = `${rns.length} provinces resolved_next ${min}..${max}, chain bell ${chainBell}, furthest behind ${gap} bells`;
+  if (gap <= KEEPER_RESOLVE.caughtUpBells) return { level: 'OK', detail: `${head}; all caught up`, rec };
+  const stalled = Math.round((now - advancedAt) / 60);
+  const trend = !known ? 'no previous run to compare' : advanced ? `advanced ${sum - prev.sum} province-bells since the last run` : `NOT advanced for ${stalled} min`;
+  let level = 'OK';
+  if (known && !advanced && stalled >= KEEPER_RESOLVE.stallMin.fail) level = 'FAIL';
+  else if (gap > KEEPER_RESOLVE.behindBells.fail) level = 'FAIL';
+  else if ((known && !advanced && stalled >= KEEPER_RESOLVE.stallMin.warn) || gap > KEEPER_RESOLVE.behindBells.warn) level = 'WARN';
+  return { level, detail: `${head}; ${trend}`, rec };
+}
+
+/** Province `resolved_next` values of season `seasonId` (one read-only getProgramAccounts; PSF1PROV magic, u32 at 72). */
+export async function readResolvedNext(rpc, program, seasonId) {
+  const id = Buffer.alloc(8);
+  id.writeBigUInt64LE(BigInt(seasonId));
+  const r = await rpc.call('getProgramAccounts', [program, {
+    encoding: 'base64', commitment: 'confirmed', dataSlice: { offset: 72, length: 4 },
+    filters: [{ memcmp: { offset: 0, bytes: Buffer.from('PSF1PROV').toString('base64'), encoding: 'base64' } },
+      { memcmp: { offset: 8, bytes: id.toString('base64'), encoding: 'base64' } }],
+  }]);
+  return (r ?? []).map((a) => Buffer.from(a.account.data[0], 'base64').readUInt32LE(0));
 }
 
 /** A slot (or slot count) for a note: the number, or "?" when it is not a finite number (never "NaN"). */
@@ -764,6 +810,7 @@ export async function runChecks(o) {
   // RPC (read-only): genesis first, then slot, season account, balances
   let rpcSlot = null;
   let season = null;
+  let resolveRec = null;
   if (o.rpc) {
     const rpc = makeRpc({ gapMs: o.rpcGapMs ?? 1100, ...(o.rpcFetch ? { fetchFn: o.rpcFetch } : {}) });
     try {
@@ -776,6 +823,20 @@ export async function runChecks(o) {
       else {
         season = decodeSeason(Buffer.from(a.value.data[0], 'base64'), now);
         if (a.value.owner !== W.program) add('FAIL', 'season.account', `owner ${a.value.owner} is not the program`);
+      }
+      // keeper.resolve (D-keeper-w3-2): only once the world runs
+      if (season && season.status >= 3 && Number.isFinite(season.genesisTs) && season.bellSecs > 0) {
+        try {
+          const rns = await readResolvedNext(rpc, W.program, W.seasonId);
+          const chainBell = Math.floor((now - season.genesisTs) / season.bellSecs);
+          const kr = keeperResolveCheck(rns, chainBell, prevState?.resolve ?? null, now);
+          add(kr.level, 'keeper.resolve', kr.detail);
+          resolveRec = kr.rec;
+        } catch (e) {
+          if (e.message === 'stop') throw e;
+          add('WARN', 'keeper.resolve', `province read failed: ${e.message}`);
+          resolveRec = prevState?.resolve ?? null;
+        }
       }
       const pre = !season || season.status === 0;
       for (const w of DEPLOY.wallets) {
@@ -923,7 +984,7 @@ export async function runChecks(o) {
     add(lv, `log.${f.replace(/^devnet-|\.log$/g, '')}`, `last ${c.lines} lines: ${c.error} error, ${c.restart} restart, ${c.fatal} fatal${last ? ` | ${last.slice(0, 140)}` : ''}`);
   }
 
-  return { at: now, out, ms, season, procs: procState, postponed, herald: heraldRec, world: W };
+  return { at: now, out, ms, season, procs: procState, postponed, herald: heraldRec, world: W, resolve: resolveRec };
 }
 
 export function overallOf(out) {
@@ -933,7 +994,7 @@ export function overallOf(out) {
 }
 
 /** Merge first-seen milestone times into the state file. */
-export function mergeState(state, { at, ms, season, procs, postponed, herald, world }) {
+export function mergeState(state, { at, ms, season, procs, postponed, herald, world, resolve }) {
   const s = { ...state, firstSeen: { ...(state.firstSeen ?? {}) }, fromLogs: { ...(state.fromLogs ?? {}) } };
   // the world this state describes, and its CreateSeason time as the chain stores it (timelineText quotes it)
   if (world) s.world = { seasonId: world.seasonId, season: world.season, ...(world.createAt ? { createAt: world.createAt } : {}) };
@@ -941,6 +1002,8 @@ export function mergeState(state, { at, ms, season, procs, postponed, herald, wo
   if (procs) s.procs = { ...(state.procs ?? {}), ...procs };
   // herald-pull-chunk: the archive's newest slot, so the next run can tell "progressing" from "stuck"
   if (herald) s.herald = { ...herald, at: jst(at) };
+  // keeper-skip-fix: the provinces' resolved_next sum and when it last grew (keeper.resolve's "not advanced for")
+  if (resolve) s.resolve = resolve;
   const seen = (k) => { if (!s.firstSeen[k]) s.firstSeen[k] = jst(at); };
   if (season) {
     seen(`status:${season.statusName}`);

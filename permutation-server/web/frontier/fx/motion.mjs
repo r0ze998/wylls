@@ -47,28 +47,27 @@ export function motion() {
   return resolveMotion(pref, systemReduced());
 }
 
-/**
- * Screen shake on or off (WYL-16): the player's own switch under settings (fui.mjs `shake`, stored 'on' | 'off'), apart
- * from the motion level: some players want the particles and travel but not a moving screen. Shake also needs full
- * motion. ONE switch for the three WYL-16 PRs (#575 units, #576 aftermath, #577 playback each added it): this block
- * is the union of their APIs — `SHAKE_LEVELS`, `setShakeSource`, `resolveShake`, `shakeWanted` (#575's engine) and
- * `shakeOn` (full motion and the switch; #576's `shakeOn(level)`, #577's `motion() === 'full' && shakeOn()` give the
- * same answer) — so the PR that lands second deletes its own copy of this block and keeps its call sites.
- */
-export const SHAKE_LEVELS = Object.freeze(['on', 'off']);
-let shakeSource = () => null;
-/** Where the player's shake switch is read from (`() => 'on' | 'off' | null`, null = on); the app wires FS.ui.shake. */
-export function setShakeSource(fn) { shakeSource = typeof fn === 'function' ? fn : () => fn; }
-/** Pure: whether the world may shake for a motion level and a shake setting (false, as an old stored value, is off). */
-export const resolveShake = (level, pref) => level === 'full' && pref !== 'off' && pref !== false;
-/** Whether the player lets the world shake (their switch alone; the motion level is checked apart). */
-export function shakeWanted() {
-  let v = null;
-  try { v = shakeSource(); } catch { v = null; }
-  return v !== 'off' && v !== false;
-}
-/** Whether the world may shake now: full motion and the switch not off. */
-export function shakeOn(level = motion()) { return resolveShake(level, shakeWanted() ? 'on' : 'off'); }
-
 /** True when things may travel, scatter and shake. */
 export const fullMotion = () => motion() === 'full';
+
+// The screen shake has its own switch (WYL-16, owner r0ze 2026-12-07: "allow turning shake off"), apart from the motion
+// level: a player may keep every other effect and still not want the map to shake. It is read from the player's
+// setting "Screen shake: on / off" (fui.mjs `shake`, More → settings); it can only take the shake away, never add it
+// where the motion level forbids it (reduced / off, or the system's prefers-reduced-motion). Shake is the strongest
+// juice and the first to tire a player (Jan Willem Nijman / Vlambeer, "The Art of Screenshake", INDIGO 2013: shake
+// sells impact; Hicks et al. 2018 DiGRA "Good Game Feel": a developer's warning against "too much screenshake").
+export const SHAKE_LEVELS = Object.freeze(['on', 'off']);
+let shakeSource = () => null;
+/** Where the player's shake setting is read from (`() => 'on' | 'off' | null`); the app wires FS.ui.shake. */
+export function setShakeSource(fn) { shakeSource = typeof fn === 'function' ? fn : () => fn; }
+/** Pure: whether the world may shake for a motion level and a shake setting. */
+export const resolveShake = (level, pref) => level === 'full' && pref !== 'off';
+/** Whether the player lets the world shake (their setting alone; the motion level is checked apart). */
+export function shakeWanted() {
+  let pref = null;
+  try { pref = shakeSource(); } catch { pref = null; }
+  return pref !== 'off';
+}
+/** True when the world layer may shake now (full motion and the player's shake on); `level` defaults to the motion level now
+ *  (fix-wyl16-stack: the one shake switch of #575 / #576 / #577 / #579 — #576 asks `shakeOn(level)`, #577 `shakeOn()`). */
+export const shakeOn = (level = motion()) => resolveShake(level, shakeWanted() ? 'on' : 'off');

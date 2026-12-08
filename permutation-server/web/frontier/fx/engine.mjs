@@ -29,7 +29,7 @@
 // whose methods do nothing (the map tests draw into a proxy), no map.
 import { clock as defaultClock } from './clock.mjs';
 import { createParticles } from './particles.mjs';
-import { motion as defaultMotion, shakeOn as defaultShakeOn } from './motion.mjs';
+import { motion as defaultMotion, shakeWanted } from './motion.mjs';
 import { hashSeed, noise1 } from './rand.mjs';
 import { bus as defaultBus } from './bus.mjs';
 import { audio as defaultAudio } from './audio.mjs';
@@ -52,7 +52,7 @@ const LAYERS = Object.freeze(['ground', 'top', 'screen', 'hud']);
  * An engine. The page uses the default one (`fx` below); tests make their own
  * with a hand-driven clock.
  */
-export function createEngine({ clock = defaultClock, motion = defaultMotion, bus = defaultBus, audio = defaultAudio, capacity = 2048, shakeOn = defaultShakeOn } = {}) {
+export function createEngine({ clock = defaultClock, motion = defaultMotion, bus = defaultBus, audio = defaultAudio, capacity = 2048 } = {}) {
   const particles = createParticles({ capacity });
   const effects = [];
   const shakes = [];
@@ -179,10 +179,10 @@ export function createEngine({ clock = defaultClock, motion = defaultMotion, bus
     return n;
   }
 
-  /** Shake the world layer: 2 to 8 px for 120 to 250 ms (clamped), never the HUD; full motion only, and not when the player turned shake off (motion.mjs shakeOn). */
+  /** Shake the world layer: 2 to 8 px for 120 to 250 ms (clamped), never the HUD; full motion only. */
   function shake(px = 4, ms = 180, { seed = 0, delay = 0 } = {}) {
-    const level = motion();
-    if (level !== 'full' || !shakeOn(level)) return false;
+    if (motion() !== 'full') return false;
+    if (!shakeWanted()) return false;   // the player's own "Screen shake: off" (fx/motion.mjs)
     shakes.push({ t0: clock.now() + delay, dur: clamp(ms, SHAKE_MS[0], SHAKE_MS[1]) / 1000, amp: clamp(px, SHAKE_PX[0], SHAKE_PX[1]), seed: hashSeed(seed) & 0xffff });
     kick();
     return true;

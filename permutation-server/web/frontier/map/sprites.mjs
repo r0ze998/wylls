@@ -33,11 +33,13 @@ import { activitiesFor } from '../people/activity.mjs';
 import { lifeAt } from '../people/life.mjs';
 import { paintBattle, battleTiles } from '../people/battle.mjs';
 import { provinceTokens, paintToken } from '../people/units.mjs';
+import { hostSize, hostTop } from '../people/hoststage.mjs';
 import { boardCharacters, characterPlaces } from '../people/onboard.mjs';
 import { buildingsOf, canAct, staminaRing, villageWork } from './board.mjs';
 import { paintSheaves, scaffoldsOf } from './villagework.mjs';
 import { characterCell } from '../people/onboard.mjs';
 import { onMiniLoad, MINI_ANCHOR, MINI_CELL_U } from '../people/minis.mjs';
+import { PATH_ART, pathTilesNow } from './pathtiles.mjs';
 import { paintMoments } from '../people/moments.mjs';
 // (the effects engine's ground pass comes through the map's `between` hook: fx/index.mjs startFx)
 import { paintOver as fxOver } from '../fx/engine.mjs';
@@ -932,7 +934,7 @@ export class SpriteArt {
   }
 
   model(entries, { demoRoads = false, relics = [], waystones = [], demoSpecials = false, rivers = [], demoRivers = false, ringsOpen = null, alliedPairs = [], stamp = undefined, survey = null }) {
-    const sig = [stamp, survey, survey?.board?.work?.tier ?? -1, demoRoads, demoSpecials, demoRivers, ringsOpen, alliedPairs.join('|'), relics.length ? relics : 0, waystones.length ? waystones : 0, rivers.length ? rivers : 0];
+    const sig = [stamp, survey, survey?.board?.work?.tier ?? -1, demoRoads, demoSpecials, demoRivers, ringsOpen, alliedPairs.join('|'), relics.length ? relics : 0, waystones.length ? waystones : 0, rivers.length ? rivers : 0, pathTilesNow().version];
     for (const e of entries) sig.push(e.p, e.q, e.fog, e.terrain, e.sites, e.names, e.rec, overviewArtKey(e.rec), e.prov, e.clash, e.tiers, e.territoryMode, e.territory);
     const old = this.modelSig;
     if (old && old.length === sig.length && sig.every((x, i) => x === old[i])) return this.modelNow;
@@ -994,6 +996,8 @@ export class SpriteArt {
     const at = (p, q, idx) => byId.get(`${p},${q},${idx}`);
     for (const r of relics) { const t = at(r.p, r.q, r.tile); if (t) t.relic = { holder: r.holder ?? null }; }
     for (const w of waystones) { const t = at(w.p, w.q, w.tile); if (t) t.waystone = { faction: w.faction }; }
+    // the win paths' tile art (map/pathtiles.mjs, WYL-16): ids on the tile, big first; never on a village's tile
+    for (const [k, ids] of pathTilesNow().byTile) { const t = byId.get(k); if (t && !(t.site !== undefined && t.state)) t.path = ids; }
     if (demoSpecials) {
       // the same province each time: per wedge, the first province of the outermost open ring
       const outer = Math.max(1, (ringsOpen ?? 2) - 1);
@@ -1432,7 +1436,13 @@ export class SpriteArt {
       // (⑭ abolished, 2026-11-18: the map has no centre. Province (0, 0) is land like any other: no Engine, no bell
       // tower, no paving or plaza; it carries what its own tiles carry. Held by web-frontier-no-centre.test.mjs)
       // (a ring that has just opened still sheds its cloud: the chart comes out from under it)
-      if (t.lv < L2) { if (opening !== null && t.ring === opening && openFrame < 8) { const c = this.image('fog', s.key, `cloud_1_open_${openFrame}`); if (c) draw(c, t); } return; }
+      if (t.lv < L2) {
+        if (opening !== null && t.ring === opening && openFrame < 8) { const c = this.image('fog', s.key, `cloud_1_open_${openFrame}`); if (c) draw(c, t); }
+        // (the win paths' art is public — the goal card's pins show it through the fog — so it stands on the chart too:
+        //  a piece on the map table; map/pathtiles.mjs, WYL-16 Q-PT-6)
+        else if (t.path && !far) for (const id of t.path) { const img = this.image('paths', s.key, id); if (img) raise(t.x, t.y, () => draw(img, t)); }
+        return;
+      }
       // a Seat's camp spreads over its province's centre and six neighbours
       if (!CENTRE_LAND && t.centre && t.ring === 1) {
         const es = ART_SIZES[Math.min(ART_SIZES.length - 1, ART_SIZES.indexOf(s) + 1)], kk = RADIUS / es.r, m = 1.8;
@@ -1448,6 +1458,8 @@ export class SpriteArt {
         return;
       }
       if (t.waystone) { const img = this.image('specials', s.key, `waystone_${ART_FACTIONS[t.waystone.faction] ?? 'ember'}`); if (img) stand(img, t); return; }
+      // (a win path's big art — a great work, the marker, a library, the council — stands instead of the props, as a relic)
+      if (t.path && PATH_ART[t.path[0]].big) { for (const id of t.path) { const img = this.image('paths', s.key, id); if (img) stand(img, t); } return; }
       const pr = t.river ? this.image('rivers_props', s.key, `${t.name}_${String(t.river).padStart(2, '0')}`)
         : coded(t) || lowProp(t) ? null : this.image(siteGround(t) ? 'sites_props' : 'props', s.key, `${t.name}_${t.v}`);
       if (coded(t)) reliefOf(t);
@@ -1459,6 +1471,7 @@ export class SpriteArt {
       }
       if (opening !== null && t.ring === opening && openFrame < 8) { const c = this.image('fog', s.key, `cloud_1_open_${openFrame}`); if (c) draw(c, t); }
       if (t.camp) { const c = this.image('specials', s.key, 'barbarian_1'); if (c) stand(c, t); }
+      if (t.path) for (const id of t.path) { const img = this.image('paths', s.key, id); if (img) stand(img, t); }
       if (!far && plotsBy) plotOf(t);
       if (t.site === undefined) return;
       let img = null;
@@ -1646,7 +1659,9 @@ export class SpriteArt {
       const skip = new Set([...fightingAt].filter(k => k.startsWith(`${e.p},${e.q},`)).map(k => Number(k.split(',')[2])));
       // (on the viewer's own village the hosts stand in front of the houses, not on them: map/plates.mjs HERO)
       const heroTiles = new Set((byProv.get(`${e.p},${e.q}`) ?? []).filter(u => u.hero).map(u => u.idx));
-      for (const tok of provinceTokens({ p: e.p, q: e.q, hosts: all, holdingTiles, heroTiles, heroSpots: HERO.hosts, viewerFaction, exploring: people?.exploringHosts ?? new Set(), marching: marchingNow, restBelow: people?.restBelow ?? 0, skipTiles: skip, unit: 0.66 * zoomBoost(RADIUS * zoom), open: openGround, ownHosts, places })) {
+      // (wyl16-units: the tiles a building stands on — buildings on tiles, the viewer's plots — : a host there stands in front of it, smaller)
+      const builtTiles = plotsBy ? new Set([...plotsBy.values()].filter(x => x.p === e.p && x.q === e.q).map(x => x.tile)) : null;
+      for (const tok of provinceTokens({ p: e.p, q: e.q, hosts: all, holdingTiles, builtTiles, heroTiles, heroSpots: HERO.hosts, viewerFaction, exploring: people?.exploringHosts ?? new Set(), marching: marchingNow, restBelow: people?.restBelow ?? 0, skipTiles: skip, unit: 0.66 * zoomBoost(RADIUS * zoom), open: openGround, ownHosts, places })) {
         // the gold ring is the viewer's own hosts, never a whole nation's (gold means "yours": UX brief §5.3)
         if (limited) tok.own = (tok.hosts ?? []).some(id => ownHosts.has(String(id)));
         if (!tok.character) {
@@ -1685,22 +1700,26 @@ export class SpriteArt {
         const h = tok.hex ?? tileHex(tok.p, tok.q, tok.tile);
         // in front: the two tiles below (lower left, lower right); the Engine and a Seat reach further up
         const front = h ? [byHex.get(keyOf(h.q - 1, h.r + 1)), byHex.get(keyOf(h.q, h.r + 1)), byHex.get(keyOf(h.q - 1, h.r + 2))].filter((u, i) => tall(u) && (i < 2 || u.centre)) : [];
-        tok.size = size;
-        if (!front.length || !sg) { paintToken(ctx, tok, { s: size, k: 1 / zoom, t, label: false, up }); if (!tok.character) pills.push({ tok, s: size }); continue; }
+        // (a host's figure fills most of its hex, smaller beside a village or a building and where nations share the tile:
+        // people/hoststage.mjs hostSize; a player's character keeps the near view's size)
+        const hs = tok.character ? size : hostSize(tok.kind, { groups: tok.groups ?? 1, village: !!tok.village });
+        tok.size = hs;
+        if (!tok.character) tok.top = hostTop(tok.kind, hs);
+        if (!front.length || !sg) { paintToken(ctx, tok, { s: hs, k: 1 / zoom, t, label: false, up }); if (!tok.character) pills.push({ tok, s: hs }); continue; }
         // the scratch holds the miniature's whole cell (its cast shadow too) and the lunge of a fight
         // (a figure that stands upright on the tilted board is drawn taller and leaning in the plane: room for that)
         // (a character's picture is larger than a host's: its own cell and anchor)
-        const box = tok.character ? characterCell(tok.character.share ?? 1) : null, cw = box ? box.cell : size * MINI_CELL_U, ax = box ? box.ax : MINI_ANCHOR[0], ay = box ? box.ay : MINI_ANCHOR[1], pad = size * 0.2 + (up ? cw * 0.34 : 0);
+        const box = tok.character ? characterCell(tok.character.share ?? 1) : null, cw = box ? box.cell : hs * MINI_CELL_U, ax = box ? box.ax : MINI_ANCHOR[0], ay = box ? box.ay : MINI_ANCHOR[1], pad = hs * 0.2 + (up ? cw * 0.34 : 0);
         const x0 = Math.floor((tok.x - cw * ax - pad) * m.a + m.e), y0 = Math.floor((tok.y - cw * ay - pad) * m.d + m.f);
         const w = Math.ceil((cw + pad * 2) * m.a) + 2, hgt = Math.ceil((cw + pad * 2) * m.d) + 2;
         if (sc.width < w || sc.height < hgt) { sc.width = Math.max(sc.width, w); sc.height = Math.max(sc.height, hgt); }
         sg.setTransform(1, 0, 0, 1, 0, 0); sg.globalCompositeOperation = 'source-over'; sg.clearRect(0, 0, sc.width, sc.height);
         sg.setTransform(m.a, 0, 0, m.d, m.e - x0, m.f - y0);
-        paintToken(sg, tok, { s: size, k: 1 / zoom, t, label: false, up });
+        paintToken(sg, tok, { s: hs, k: 1 / zoom, t, label: false, up });
         sg.globalCompositeOperation = 'destination-out';
         g = sg; for (const u of front) propsOf(u); g = ctx;
         ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(sc, 0, 0, w, hgt, x0, y0, w, hgt); ctx.restore();
-        if (!tok.character) pills.push({ tok, s: size });
+        if (!tok.character) pills.push({ tok, s: hs });
       }
       if (figures ? tokens.length : tokens.some(tok => tok.character)) this.tokensMoving = true;
     }

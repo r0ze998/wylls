@@ -347,14 +347,14 @@ test('clash scenes off, end to end on the bus: a record-laid mark is fresh at on
   assert.equal(painted(), 0, 'gone after 6 turns');
 });
 
-// One screen-shake switch for #575 / #576 / #577: fx/motion.mjs carries the union of their APIs, so every one of their
-// engine call shapes gives the same answer and the PR landing second only drops its own copy of the block.
-test('one shake switch: the union API answers #575\'s, #576\'s and #577\'s call shapes alike', () => {
+// One screen-shake switch for #575 / #576 / #577 / #579 (fix-wyl16-stack): #575's fx/motion.mjs block is the only one,
+// stored 'on' | 'off'; every PR's call shape (#575 shakeWanted(), #576 shakeOn(level), #577 shakeOn()) gives one answer.
+test('one shake switch: #575\'s block answers #575\'s, #576\'s and #577\'s call shapes alike', () => {
   assert.deepEqual(SHAKE_LEVELS, ['on', 'off']);
   let sw = null;
   setShakeSource(() => sw);
   try {
-    for (const [v, want] of [[null, true], ['on', true], ['off', false], [false, false]]) {
+    for (const [v, want] of [[null, true], ['on', true], ['off', false]]) {
       sw = v;
       assert.equal(shakeWanted(), want, `#575 shakeWanted() for ${v}`);
       for (const level of ['full', 'reduced', 'off']) {
@@ -366,6 +366,8 @@ test('one shake switch: the union API answers #575\'s, #576\'s and #577\'s call 
     }
   } finally { setShakeSource(null); }
   const store = new Map(), storage = { get: k => store.get(k) ?? null, set: (k, v) => store.set(k, v) };
-  store.set('k', JSON.stringify({ v: 1, shake: false }));
-  assert.equal(loadUi(storage, 'k').shake, 'off', '#577\'s first stored form (false) reads as off');
+  store.set('k', JSON.stringify({ v: 1, shake: 'off' }));
+  assert.equal(loadUi(storage, 'k').shake, 'off', 'the one stored form: \'on\' | \'off\'');
+  store.set('k', JSON.stringify({ v: 1, shake: true }));
+  assert.equal(loadUi(storage, 'k').shake, 'on', 'no boolean form: anything else falls back to the default (on)');
 });

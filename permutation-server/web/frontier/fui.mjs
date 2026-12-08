@@ -52,10 +52,10 @@ export function loadUi(storage, key) {
     guide: ['all', 'warn', 'off'].includes(v.guide) ? v.guide : DEFAULTS.guide,
     // how much may move (fx/motion.mjs): the calmer of this and the system's reduced-motion setting is used
     effects: ['full', 'reduced', 'off'].includes(v.effects) ? v.effects : DEFAULTS.effects,
-    // (WYL-16) screen shake on / off, apart from the motion level (fx/motion.mjs shakeOn)
-    shake: ['on', 'off'].includes(v.shake) ? v.shake : v.shake === false ? 'off' : DEFAULTS.shake,   // (false: #577's first stored form)
     // (pt-first-battle, Q-PT-13) the "While you wait" panel, folded or open (hud/waitpanel.mjs); shown either way
     waitPanel: ['open', 'closed'].includes(v.waitPanel) ? v.waitPanel : DEFAULTS.waitPanel,
+    // (WYL-16) the screen shake on / off (fx/motion.mjs shakeWanted): off takes the shake away whatever the motion level
+    shake: ['on', 'off'].includes(v.shake) ? v.shake : DEFAULTS.shake,
   };
 }
 
