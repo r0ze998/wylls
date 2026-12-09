@@ -102,3 +102,69 @@ test('ci.yml gates every job but the doc checks and key-tests on the changes job
   assert.match(yml, /node scripts\/ci\/changed-paths\.mjs --event "\$\{\{ github\.event_name \}\}" --base HEAD\^1 --head HEAD/);
   assert.match(yml, /fetch-depth: 2/);
 });
+
+// ---- test-gaps-61 (2026-12-09): the git side of changed-paths.mjs, which no test ran. Two breaks passed CI:
+//   - changedPaths without the merge-commit guard: a head that is NOT a merge commit diffed only its last commit
+//     against HEAD^1 (a PR's earlier commits unseen → a needed job skipped);
+//   - only `push` running everything: a manual run (workflow_dispatch) on a merge commit was path-gated.
+// A throwaway repository in the OS temp dir (git init, three commits and a --no-ff merge; no network, no hooks).
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { changedPaths } from './changed-paths.mjs';
+
+function scratchRepo() {
+  const dir = mkdtempSync(join(tmpdir(), 'tg61-changed-paths-'));
+  const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...a], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  const put = (f, s) => { mkdirSync(join(dir, dirname(f)), { recursive: true }); writeFileSync(join(dir, f), s); git('add', '--', f); };
+  git('init', '-q', '-b', 'main');
+  put('README.txt', 'x'); git('commit', '-q', '-m', 'base');
+  git('checkout', '-q', '-b', 'pr');
+  put('frontier-sim/src/a.rs', '1'); git('commit', '-q', '-m', 'pr 1: the simulator');
+  put('permutation-gateway/b.mjs', '2'); git('commit', '-q', '-m', 'pr 2: web');
+  const last = git('rev-parse', 'HEAD');
+  git('checkout', '-q', 'main');
+  git('merge', '-q', '--no-ff', '-m', 'merge pr', 'pr');
+  return { dir, last, merge: git('rev-parse', 'HEAD'), done: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+test('changedPaths: a merge commit gives the whole PR against its first parent; a head that is not a merge commit gives null (run everything)', () => {
+  const r = scratchRepo();
+  try {
+    assert.deepEqual(changedPaths(r.dir, `${r.merge}^1`, r.merge).sort(), ['frontier-sim/src/a.rs', 'permutation-gateway/b.mjs']);
+    // the PR's own last commit is not a merge: its HEAD^1 diff would show only b.mjs and skip the simulator job
+    assert.equal(changedPaths(r.dir, `${r.last}^1`, r.last), null);
+    assert.equal(changedPaths(r.dir, 'nope^1', 'nope'), null, 'git fails: null');
+  } finally { r.done(); }
+});
+
+test('changed-paths.mjs: only a pull_request is path-gated; push and workflow_dispatch run every job even on a merge commit', () => {
+  const r = scratchRepo();
+  const cli = fileURLToPath(new URL('./changed-paths.mjs', import.meta.url));
+  const run = event => Object.fromEntries(execFileSync(process.execPath, [cli, '--event', event, '--base', 'HEAD^1', '--head', 'HEAD', '--cwd', r.dir], { encoding: 'utf8', env: { ...process.env, GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '' } })
+    .split('\n').filter(l => /^(code|sim|demo)=/.test(l)).map(l => l.split('=')));
+  try {
+    // (a web-only PR, so the gate has something to switch off)
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', 'checkout', '-q', '-b', 'web'], { cwd: r.dir, stdio: 'ignore' });
+    const g = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...a], { cwd: r.dir, stdio: 'ignore' });
+    writeFileSync(join(r.dir, 'permutation-gateway/c.mjs'), '3'); g('add', '--', 'permutation-gateway/c.mjs'); g('commit', '-q', '-m', 'web only');
+    g('checkout', '-q', 'main'); g('merge', '-q', '--no-ff', '-m', 'merge web', 'web');
+    assert.deepEqual(run('pull_request'), { code: 'true', sim: 'false', demo: 'true' }, 'a web-only PR: no simulator');
+    for (const event of ['push', 'workflow_dispatch', 'schedule', 'merge_group', '']) assert.deepEqual(run(event), { code: 'true', sim: 'true', demo: 'true' }, `event ${JSON.stringify(event)}`);
+  } finally { r.done(); }
+});
+
+test('doubt runs everything: a doc named only by another doc-like file (LICENSE, a root .xlsx) is unknown; git grep failing is unknown', async () => {
+  // (classesOf's `doc → unknown` mapping of the naming files was unpinned: dropping it let such a doc gate jobs off)
+  assert.deepEqual(classesOf('notes/plan.md', () => ['LICENSE']), ['unknown']);
+  assert.deepEqual(classesOf('notes/plan.md', () => ['sheet.xlsx', 'permutation-gateway/a.mjs']), ['unknown', 'web']);
+  assert.equal(decide(['notes/plan.md'], () => ['LICENSE']).sim, true);
+  // (gitNamed: any git failure but "no match" is doubt — a directory that is not a repository)
+  const { gitNamed } = await import('./changed-paths.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'tg61-not-a-repo-'));
+  try { assert.equal(gitNamed(dir)('docs/x.md'), true); } finally { rmSync(dir, { recursive: true, force: true }); }
+  const r = scratchRepo();
+  try { assert.deepEqual(gitNamed(r.dir)('docs/nothing-names-me.md'), [], 'a repository, no match: an empty list, not doubt'); } finally { r.done(); }
+});

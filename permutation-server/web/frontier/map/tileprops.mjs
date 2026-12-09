@@ -30,3 +30,16 @@ export function setTilePropsBlocked(keys) {
 }
 
 export function tilePropsNow() { return { version, pick, blocked, selected, props, biomeAt }; }
+
+/**
+ * (fix-0730-tiles, owner 2026-12-09 07:30 Q-LPT-3 (b)) Ring-shaped props — a fairy ring, a henge, a stone circle — have
+ * the shape of a flag castle's ring of flags: one stands only at least TILE_PROP_RING_CLEAR tiles from any castle or
+ * village. `holdingAt(q, r)` → true where a castle or village stands. Pure.
+ */
+export const TILE_PROP_RINGS = Object.freeze(new Set(['shroomring', 'henge', 'stones']));
+export const TILE_PROP_RING_CLEAR = 2;
+export function ringPropClear(q, r, holdingAt) {
+  const n = TILE_PROP_RING_CLEAR - 1;
+  for (let dq = -n; dq <= n; dq++) for (let dr = Math.max(-n, -dq - n); dr <= Math.min(n, -dq + n); dr++) if (holdingAt(q + dq, r + dr)) return false;
+  return true;
+}

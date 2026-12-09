@@ -41,6 +41,18 @@ async function route(r) {
   if (full && full.startsWith(root) && (await stat(full).catch(() => null))?.isFile()) return r.fulfill({ status: 200, contentType: TYPES[extname(full)] ?? 'application/octet-stream', body: await readFile(full) });
   return r.fulfill({ status: 404, body: 'not found' });
 }
+// the game's own sound OFF before any script runs (r0ze 2026-12-08 20:12; as village-bld-check.mjs): effects mute, music
+// off, chime off; every media element muted, every AudioContext kept suspended — --mute-audio holds anyway
+const SOUND_OFF = () => {
+  try {
+    localStorage.setItem('ps-ffx:v1', JSON.stringify({ v: 1, muted: true }));
+    localStorage.setItem('wylls-bgm:v1', JSON.stringify({ v: 1, on: false }));
+    localStorage.setItem('wylls-bell:v1', JSON.stringify({ v: 1, on: false }));
+  } catch { /* no storage */ }
+  const P = globalThis.HTMLMediaElement?.prototype;
+  if (P) { const play = P.play; P.play = function (...a) { this.muted = true; this.volume = 0; return play.apply(this, a); }; }
+  for (const C of [globalThis.AudioContext, globalThis.webkitAudioContext].filter(Boolean)) C.prototype.resume = function () { try { this.suspend(); } catch { /* */ } return Promise.resolve(); };
+};
 const browser = await chromium.launch(muted({ headless: true }));
 const median = a => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : null; };
 
@@ -49,6 +61,7 @@ async function session(size, on, { clips = false, spectate = false } = {}) {
   const tag = `${spectate ? 'spectate-' : ''}${size}-${on ? 'on' : 'off'}${opt.throttle !== '1' ? `-cpu${opt.throttle}x` : ''}`;
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: phone ? 3 : 1, isMobile: phone, hasTouch: phone, locale: 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
   await context.route('**/*', route);
+  await context.addInitScript(SOUND_OFF);
   const page = await context.newPage();
   const problems = [];
   page.on('pageerror', e => problems.push(`page error: ${e.message}`));
@@ -118,6 +131,8 @@ async function session(size, on, { clips = false, spectate = false } = {}) {
     //  spectator sees all of it: there the effects must show, and every kind found gets a still)
     if (spectate) check(!!st && st.frames > 0 && Object.keys(spots).length > 0, `${tag}: effects in sight (kinds anywhere ${Object.keys(spots).join(',')}; at the centre ${st?.tiles} tiles ${JSON.stringify(st?.kinds)})`);
     else say(`${tag}: at home ${st?.tiles} effect tiles ${JSON.stringify(st?.kinds)} (land in sight only)`);
+    // (LP80-1, fix-0730-tiles: the water's glints — lake / lagoon water carries them; they never showed while tile-fx read no water kind)
+    if (spectate && !/tilewater=off|tiles=off/.test(opt.extra)) check(!!spots.shimmer, `${tag}: the water's shimmer is among the effects (kinds anywhere ${Object.keys(spots).join(',')})`);
     for (const [k, s] of Object.entries(spots)) {
       await flyHex(s.q, s.r, zNear, 1800); await shot(`02-${k}`);
       if (clips) await clip(`clip-${k}`);

@@ -227,7 +227,8 @@ test('units, pins, the selection and sites stay readable: no standing prop under
 
 test('the source: the painter imports only the hook; the scatter and its art are asked for by the demo\'s lazy chunk alone', () => {
   const sprites = src('../../permutation-server/web/frontier/map/sprites.mjs');
-  assert.match(sprites, /^import \{ tilePropsNow \} from '\.\/tileprops\.mjs';$/m);
+  // (fix-0730-tiles: the hook's ring rule too — TILE_PROP_RINGS / ringPropClear live in the hook, not in the lazy scatter)
+  assert.match(sprites, /^import \{ TILE_PROP_RINGS, ringPropClear, tilePropsNow \} from '\.\/tileprops\.mjs';$/m);
   assert.doesNotMatch(sprites, /tileprops-scatter/);
   assert.doesNotMatch(src('../../permutation-server/web/frontier/map/tileprops.mjs'), /^import /m);
   // no module of the page imports the scatter: only the demo's starter does
