@@ -40,7 +40,7 @@ import { NATION_ON } from '../palette.mjs';
 import { createTerrain } from './terrain.mjs';
 import { visibleProvinces } from './viewport.mjs';
 export { visibleProvinces } from './viewport.mjs';
-import { INERT_CTX, SpriteArt, artSize, farRes, terrainLookup } from './sprites.mjs';
+import { INERT_CTX, SpriteArt, artSize, farRes, terrainLookup, tileSea } from './sprites.mjs';
 import { paintSheet, paintTable, sheetOf, tableShows } from './table.mjs';
 import { CloudSea, DRIFT_SPEED, SEA_BAKES, SEA_DRAWN, seaExtent, seaField, seaResFar } from './cloudsea.mjs';
 import { project, RADIUS, FLATTEN } from '../../map.mjs';
@@ -2501,7 +2501,11 @@ export class FrontierMap {
       const old = bellNow !== null && Number.isInteger(ov.bell) && ov.bell < bellNow - 1;
       for (const r of ov.provinces) recs.set(`${r.p},${r.q}`, old && r.clash ? this.settled(r) : r);
     }
-    const terrainOf = src.terrainOf ?? this.terrainOf;
+    // (demo-sea, the walletless demo: the first closed ring near the land reads as sea — map/tilesea.mjs, visual only —
+    //  for this frame's painters alone: their coasts, the far bitmaps and the tile view; nothing else asks this lookup)
+    const seaNow = tileSea(), kernelTerrain = src.terrainOf ?? this.terrainOf;
+    // (the lookup keeps the kernel store's `waited`: a picture painted while a province waits is not final — terrainLookup)
+    const terrainOf = seaNow && kernelTerrain ? Object.assign((p, q) => kernelTerrain(p, q) ?? seaNow.entry(p, q, ringsOpen), { waited: () => kernelTerrain.waited?.() ?? 0 }) : kernelTerrain;
     // what the viewer has surveyed (map/survey.mjs): one lookup for every painter of this frame. A page with no
     // viewer (the spectator, practice, a test) gives none: every open tile is in sight
     const survey = src.survey ?? (this.openSv?.ringsOpen === ringsOpen && this.openSvSeeded === (src.seeded?.join(',') ?? '') ? this.openSv : (this.openSvSeeded = src.seeded?.join(',') ?? '', this.openSv = openSurvey(ringsOpen, src.seeded ?? null)));
@@ -2516,7 +2520,11 @@ export class FrontierMap {
     // Art, tile view: every level is drawn as tiles (the chart, muted land, land in sight; unopened as cloud sea)
     // (unopened: its tiles are in the model so the land knows where it ends; the cloud itself is the sea's)
     const artEntry = (pr, fog, selected, rec, seen, sight) => {
-      if (fog === 'unopened') return { tiles: { ...pr, fog, selected }, wanted: 0, drawn: 0 };
+      if (fog === 'unopened') {
+        // (demo-sea, the walletless demo: the first closed ring near the land is painted as sea — map/tilesea.mjs, visual only)
+        const sea = tileSea()?.entry(pr.p, pr.q, ringsOpen);
+        return { tiles: sea ? { ...pr, ...sea, seaRings: ringsOpen, rec: null, fog: 'clear', selected: false } : { ...pr, fog, selected }, wanted: 0, drawn: 0 };
+      }
       const t = terrainOf?.(pr.p, pr.q);
       const prov = seen ? src.provinceOf?.(pr.p, pr.q) ?? null : null;
       const land = !src.territoryEnabled ? src.landOf?.(pr.p, pr.q) ?? null : null;
@@ -2569,6 +2577,9 @@ export class FrontierMap {
         }
       }
       // beyond the opened rings there is no land to draw: the cloud sea lies over the sheet there (map/cloudsea.mjs)
+      // (demo-sea: a province of the sea is painted as land is, its tiles past the sea's edge are cloud: map/sprites.mjs)
+      const seaCell = fog === 'unopened' && this.art ? seaNow?.entry(pr.p, pr.q, ringsOpen) : null;
+      if (seaCell) { artCells.push({ ...pr, ...seaCell, seaRings: ringsOpen, rec: null, control: null, fog: 'clear', selected: false, territoryMode: false, territory: null, prov: null, tiers: null }); continue; }
       if (fog === 'unopened') continue;
       // Art, far: the land itself, painted once per province (sprites.mjs farBitmap)
       if (this.art) {

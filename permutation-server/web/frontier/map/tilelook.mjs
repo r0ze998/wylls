@@ -175,6 +175,8 @@ export function gradePixel(r, g, b, biome, kind, out = [0, 0, 0]) {
 }
 
 const tinted = new WeakMap();
+/** (perf-tiles) A finished canvas as an ImageBitmap where the canvas can give one up (else the canvas): map/relief.mjs settled. */
+const settledTint = (cv) => { try { return typeof cv?.transferToImageBitmap === 'function' ? cv.transferToImageBitmap() : cv; } catch { return cv; } };
 /**
  * A sprite (an image or a canvas) recoloured into a biome's palette: a canvas of the same pixels, made once per
  * sprite, biome and kind. Where no canvas can be made or read (a test without one), the sprite itself.
@@ -214,7 +216,8 @@ export function tint(img, biome, kind = 'ground') {
       const g = cv?.getContext?.('2d');
       if (g) {
         if (half) { g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(c.canvas, 0, 0, W, H); } else g.drawImage(c.canvas, 0, 0);
-        out = cv;
+        // (perf-tiles: handed on as an ImageBitmap — the same pixels; a wood draws its trees from these on every frame)
+        out = settledTint(cv);
       }
     }
   } catch { out = img; }
@@ -224,6 +227,8 @@ export function tint(img, biome, kind = 'ground') {
 
 /** How near one of the viewer's own villages a tile is drawn temperate, in tiles (owner 2026-12-09 00:44, Q-VPR613-1 (b)). */
 export const HOME_REACH = 2;
+/** (perf-tiles) How many tiles' climate one look keeps before it starts again (a few screens of the spectator's view). */
+const CLIMATE_KEEP = 200_000;
 
 /**
  * The object the map's painter asks (map/sprites.mjs setTileLook):
@@ -239,12 +244,22 @@ export const HOME_REACH = 2;
  */
 export function createTileLook() {
   const NONE = Object.freeze({ b: '', v: 0, n: 0, own: false, coast: false });
+  // (perf-tiles: the climate of a tile is a pure function of (q, r) — three noises of two octaves each — and the painter
+  //  asks it for every tile in view each time its model is re-read: kept, q → r → biome, up to CLIMATE_KEEP tiles)
+  let climate = new Map(), kept = 0;
+  const biomeOf = (q, r) => {
+    let row = climate.get(q);
+    if (!row) { if (kept >= CLIMATE_KEEP) { climate = new Map(); kept = 0; } climate.set(q, (row = new Map())); }
+    let b = row.get(r);
+    if (b === undefined) { b = biomeAt(q, r); row.set(r, b); kept++; }
+    return b;
+  };
   return {
     /** `coast`: the tile is land that touches water (the painter knows its neighbours; this module only coordinates). */
     // `home` (tiles-all, owner 22:11 Q-VPR608-1 (b)): the tile is in the viewer's home province — its look is temperate
     // (owner 12-09 00:44 Q-VPR613-1 (b): or within HOME_REACH tiles of one of the viewer's own villages — `near`)
     of(q, r, coast = false, home = false) {
-      const biome = home ? 'temperate' : biomeAt(q, r), h = tileHash(q, r, SALT.variant), n = h >>> 8;
+      const biome = home ? 'temperate' : biomeOf(q, r), h = tileHash(q, r, SALT.variant), n = h >>> 8;
       if (biome !== 'temperate') return { b: biome, v: 1 + (n % BIOME_VARIANTS), n, own: true, coast };
       if (coast) return { b: '', v: 0, n, own: true, coast: true };
       return h & 1 ? { b: '', v: 4 + (n % 3), n, own: true, coast: false } : NONE;
