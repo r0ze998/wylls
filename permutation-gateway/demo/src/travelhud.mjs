@@ -8,6 +8,10 @@
 //                tap one to open its panel.
 //   the list     a "Travelers" button lists all of them, also those off screen. It stands only on free map (fix-loop33,
 //                `pickSlot`): beside the demo's tag, under the goal card or above the card at the bottom left; with no free place it is hidden.
+//                (fix-503-btn2, owner Q-503B-1 (a), r0ze 2026-12-09 20:34) On an upright phone, when the full button fits nowhere,
+//                it shrinks to its pack icon + the visitor count (`pickCompact`; same colours, the full words stay its
+//                screen-reader name and tooltip) in the first free place of: the usual places, right of the goal card, the
+//                strip above the card — town plates count as taken there. It is the full button again once that has room.
 //                It lives under the page's HUD, so it can never be on top of a control.
 //   the panel    who it is, where it walks, Talk (the next of its 3 lines; which line is next is saved in the demo's
 //                save, section `travelers`, v 1) and, while it is visiting your village, Trade: buy or sell 10 ore at
@@ -140,6 +144,32 @@ export function pickGroup(shapes, slotsFor, view, taken = [], hit = () => true, 
   return null;
 }
 
+/**
+ * (fix-503-btn2, owner Q-503B-1 (a), r0ze 2026-12-09 20:34) An upright phone: the page's phone layout (< 760 px wide) held
+ * upright (not wider than tall). Only there may the Travelers button shrink to its compact chip. Pure.
+ */
+export const uprightPhone = view => view.w < 760 && view.h >= view.w;
+/**
+ * (fix-503-btn2, owner Q-503B-1 (a)) The compact Travelers chip's place, asked only when the full button fits nowhere on an
+ * upright phone (#503's taller goal card + a turn summary left a 30 px gap: verify-lane-d3 F-1). `mini` = the chip's {w, h};
+ * `rel` = the Relations button's {w, h} when it stands, else null; `usual(sh)` = the button's usual phone slots for a box
+ * `sh` ({w, h}); `card` = the goal card's box or null. Slots, in order: the usual ones, then right of the card, then the
+ * strip above the card. `taken` must hold the town plates too (the owner's rule). With Relations up the chip is tried in
+ * the group first (`cur` = where the group stands now, kept while free), then alone (Relations then places itself).
+ * → {at: {left, top}, g: group or null} or null. Pure.
+ */
+export function pickCompact(mini, rel, usual, card, edge, view, taken = [], hit = () => true, cur = null) {
+  const more = sh => (card ? [{ left: card.r + 8, top: card.t }, { left: edge, top: card.t - sh.h - 8 }] : []);
+  const slots = sh => [...usual(sh), ...more(sh)];
+  if (rel) {
+    const now = sh => (cur && cur.kind === sh.kind && Number.isFinite(cur.left) && Number.isFinite(cur.top) ? cur : null);
+    const g = pickGroup(groupShapes(mini.w, mini.h, rel.w, rel.h), sh => [now(sh), ...slots(sh)], view, taken, hit);
+    if (g) return { at: g.parts[0], g };
+  }
+  const at = pickSlot(slots(mini), mini.w, mini.h, view, taken, hit);
+  return at ? { at, g: null } : null;
+}
+
 /** Where a marker's foot stands: at its tile's point `y`, or above a name plate `rise` px high there (6 px air). Pure. */
 export const overPlate = (y, rise) => (Number.isFinite(rise) && rise > 0 ? y - rise - 6 : y);
 
@@ -178,6 +208,11 @@ body[data-pick-fold="build"] #demo-trav-list{visibility:hidden}
 /* recs-a11y (owner Q-A11Y-2 (c)): on the map, light ground and dark tiles alike — the two-colour ring of WCAG C40, as the page's own map tools (frontier.css .map-btn:focus-visible) */
 #demo-trav-list:focus-visible,.demo-trav:focus-visible{outline:3px solid #f0d48a;outline-offset:2px;box-shadow:0 0 0 7px rgba(8,18,16,.8)}
 #demo-trav-list.visiting{background:#c9a24a;color:#1a1408}
+#demo-trav-list .tl-mini{display:none;align-items:center;gap:3px}
+#demo-trav-list .tl-mini svg{width:18px;height:20px;flex:none}
+#demo-trav-list.compact{padding:4px 9px}
+#demo-trav-list.compact .tl-full{display:none}
+#demo-trav-list.compact .tl-mini{display:flex}
 #demo-trav-panel{position:fixed;left:12px;top:150px;z-index:41;width:300px;max-width:calc(100vw - 24px);max-height:60vh;overflow:auto;background:#f6efdc;color:#2a2214;border:2px solid #c9a24a;border-radius:12px;font:var(--t2)/1.4 var(--ui);box-shadow:0 8px 26px rgba(0,0,0,.45)}
 #demo-trav-panel header{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid rgba(201,162,74,.5);font-weight:700}
 #demo-trav-panel header button{margin-left:auto}
@@ -233,7 +268,12 @@ export function startTravelHud(doc = globalThis.document) {
     if (!last) { list.hidden = true; return; }
     const n = last.travelers.filter(x => x.visiting).length;
     const text = T().list(n);
-    if (list.textContent !== text) list.textContent = text;
+    // (fix-503-btn2, Q-503B-1 (a): the full words and the compact chip — pack icon + visitor count — both in the button;
+    //  .compact shows the chip, and then the full words are its screen-reader name and tooltip: placeList)
+    if (list.dataset.words !== text) {
+      list.innerHTML = `<span class="tl-full">${esc(text)}</span><span class="tl-mini" aria-hidden="true">${packSvg(false)}<b>${n}</b></span>`;
+      list.dataset.words = text;
+    }
     list.classList.toggle('visiting', n > 0);
     list.dataset.visiting = String(n);
     list.hidden = false;
@@ -256,7 +296,13 @@ export function startTravelHud(doc = globalThis.document) {
     const rb0 = relBtn(), sizes = `${list.offsetWidth},${list.offsetHeight},${rb0 && !rb0.hidden ? `${rb0.offsetWidth},${rb0.offsetHeight}` : '-'}`;
     if (sizes === lastSizes && Date.now() - placedAt < 200) { loop.wakeIn(200 - (Date.now() - placedAt)); return; }
     placedAt = Date.now(); lastSizes = sizes;
+    // (fix-503-btn2, Q-503B-1 (a): the full button is always tried first — measured with the chip off — so it comes back as
+    //  soon as it has room; the chip is measured only on an upright phone)
+    const view = { w: innerWidth, h: innerHeight }, upright = uprightPhone(view);
+    list.classList.remove('compact');
     const w = Math.ceil(list.offsetWidth), h = Math.ceil(list.offsetHeight);
+    let mini = null;
+    if (upright) { list.classList.add('compact'); mini = { w: Math.ceil(list.offsetWidth), h: Math.ceil(list.offsetHeight) }; list.classList.remove('compact'); }
     const tag = doc.getElementById('sample-tag'), card = doc.getElementById('demo-goal'), edge = innerWidth <= 700 ? 8 : 12;
     const beside = seen(tag) ? { left: box(tag).r + 8, top: (box(tag).t + box(tag).b - h) / 2 } : null;
     // (fix-432b: on a wide page "under the card" is under its left edge — the left edge of the screen but on a phone held
@@ -295,10 +341,37 @@ export function startTravelHud(doc = globalThis.document) {
         rel.classList.add('placed');
       } else if (rel.dataset.group) delete rel.dataset.group;
     } else at = pickSlot(innerWidth < 760 ? [above, under, beside] : [beside, under, above, ...next], w, h, { w: innerWidth, h: innerHeight }, taken, hit);
+    // (fix-503-btn2, owner Q-503B-1 (a)) an upright phone where the full button fits nowhere: the compact chip, in the usual
+    //  places, then right of the goal card, then the strip above it; the town plates are taken boxes for it
+    let compact = false, bh = h;
+    if (!at && upright && mini) {
+      const plates = [...doc.querySelectorAll('#demo-castles .demo-castle')].filter(seen).map(box).filter(b => b.r > b.l && b.b > b.t);
+      const usual = sh => [{ left: edge, top: low - sh.h - 8 }, under, seen(tag) ? { left: box(tag).r + 8, top: (box(tag).t + box(tag).b - sh.h) / 2 } : null];
+      const rm = grouped ? { w: Math.ceil(rel.offsetWidth), h: Math.ceil(rel.offsetHeight) } : null;
+      const cur = grouped && list.classList.contains('placed') && rel.dataset.group ? { kind: rel.dataset.group, left: parseFloat(list.style.left), top: parseFloat(rel.dataset.gtop) } : null;
+      const c = pickCompact(mini, rm, usual, seen(card) ? box(card) : null, edge, view, [...taken, ...plates], hit, cur);
+      if (c) {
+        compact = true; bh = mini.h; at = c.at;
+        if (c.g) {
+          const rl = `${c.g.parts[1].left}px`, rt = `${c.g.parts[1].top}px`;
+          if (rel.style.left !== rl) rel.style.left = rl;
+          if (rel.style.top !== rt) rel.style.top = rt;
+          if (rel.dataset.group !== c.g.kind) rel.dataset.group = c.g.kind;
+          if (rel.dataset.gtop !== String(c.g.top)) rel.dataset.gtop = String(c.g.top);
+          rel.classList.add('placed');
+        } else if (grouped && rel.dataset.group) delete rel.dataset.group;
+      }
+    }
+    list.classList.toggle('compact', compact);
+    const words = list.dataset.words ?? '';
+    if (compact) {
+      if (list.getAttribute('aria-label') !== words) list.setAttribute('aria-label', words);
+      if (list.title !== words) list.title = words;
+    } else if (list.hasAttribute('aria-label') || list.hasAttribute('title')) { list.removeAttribute('aria-label'); list.removeAttribute('title'); }
     list.classList.toggle('placed', !!at);
     if (at) { const l = `${at.left}px`, t = `${at.top}px`; if (list.style.left !== l) list.style.left = l; if (list.style.top !== t) list.style.top = t; }
     if (!panel.hidden) {   // the open panel: under the button where that is clear of the bottom card and the tabs, else above it
-      const top = at ? at.top + h + 6 : 150, ph = Math.min(panel.scrollHeight + 4, innerHeight * 0.6), floor = Math.max(120, low - 8);
+      const top = at ? at.top + bh + 6 : 150, ph = Math.min(panel.scrollHeight + 4, innerHeight * 0.6), floor = Math.max(120, low - 8);
       const x = Math.round(Math.max(8, Math.min(at ? at.left : edge, innerWidth - panel.offsetWidth - 8))), xr = x + panel.offsetWidth;
       // (the page's top bar and its dial are drawn over the panel: it never reaches up under them — verify-pr332, its Close was
       //  covered there. Fits neither under nor above the button — a phone held sideways, or a long talk: on the side with more
