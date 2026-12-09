@@ -443,6 +443,23 @@ export function playRecruits(fx, a) {
   fx.sound('drum', { delay: 0.3, seed, level: 0.4 });
 }
 /**
+ * Whose the recruits of an order of this browser's own to train are as it lands: the stage's — it walks them in,
+ * `playRecruits`, above —, unless something else says they are its own. The living map (`?living=1`, workstream 07)
+ * says so while it is on the map: it walks one recruit in itself, from the record of that training, setting out from
+ * where the land allows a figure (living/index.mjs; before it did, the stage's file set out from the same point
+ * before every village, a lake where there was one: the living map's discrepancy 968, unit 6). `fn(order)` — the
+ * landed order as the stage has it, `{id, name, tile, faction, unit?, n?}` — says true of an order whose recruits are
+ * walked in elsewhere; `null`, as the module loads and as the living map gives it back, leaves them all to the stage,
+ * and so does a `fn` that throws. Nothing else of what a landing plays is asked (`playLanded`).
+ */
+let recruitsBy = null;
+export function setRecruitsElsewhere(fn = null) { recruitsBy = typeof fn === 'function' ? fn : null; }
+/** Whether the recruits of this landed order to train are walked in elsewhere (`setRecruitsElsewhere`): false while nothing says so. */
+export function recruitsElsewhere(order) {
+  if (!recruitsBy) return false;
+  try { return recruitsBy(order) === true; } catch { return false; }
+}
+/**
  * A village of the viewer's was promoted (map/fmap.mjs `promotion`: `{p, q, tile, faction, tier, from, to, grew}`):
  * the map floods the new ring of its land; here the flood's crest runs out, and one line says what grew. The words
  * are the land's true name: the village's worked land, never territory.
@@ -695,7 +712,10 @@ export function installStage(fx, { bus = defaultBus } = {}) {
   on('action:landed', a => {
     const rec = settle(a.id);
     if (a.name !== 'Depart') playLanded(fx, { ...rec?.a, ...a });
-    // a Train on the chain: the recruits walk into the village (the reserve rose at once: nothing is timed)
+    // a Train on the chain: the recruits walk into the village (the reserve rose at once: nothing is timed) — unless
+    // they are walked in elsewhere: by the living map, while it is on (setRecruitsElsewhere; the line after this one is
+    // the stage's own, as it was before that seam)
+    if (a.name === 'Train' && recruitsElsewhere({ ...rec?.a, ...a })) return;
     if (a.name === 'Train') playRecruits(fx.later(0.35), { ...rec?.a, ...a });
   });
   on('action:refused', a => { const rec = settle(a.id); playRefused(fx, { ...rec?.a, ...a }); });

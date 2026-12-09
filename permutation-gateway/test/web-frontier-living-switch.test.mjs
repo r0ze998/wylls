@@ -2,12 +2,14 @@
 // what a living map that was put on leaves behind when it is taken off.
 //
 // The living map hangs on the page by one line of app.mjs and by seams in the board's own painters — a setter, an
-// option, a hook, each of which does nothing until the living map sets it. Three things are held here:
+// option, a hook, each of which does nothing until the living map sets it —, and by one seam of the page's stage
+// (fx/stage.mjs setRecruitsElsewhere, unit 6: whose the recruits of an order of this browser's own to train are as it
+// lands — the stage's, unless the living map says they are its own). Three things are held here:
 //   NOT ASKED FOR  nothing of permutation-server/web names a file of frontier/living/ but app.mjs, in one line, and
 //                  that line takes the folder only when the page's address says `living=1`: read from the page's
 //                  own text — every module, page and style sheet under permutation-server/web.
 //   THE DEFAULTS   each seam is off as its module loads: asked of the seams that can be asked (a getter), and of the
-//                  smoke by what it draws.
+//                  smoke by what it draws; the stage's, by asking it of an order to train.
 //   PUT ON, TAKEN OFF  a living map that was put on and is taken off again leaves each seam off, and the board's
 //                  painters draw — and keep, and place — what they did before it: the viewer's character among them,
 //                  standing and at the head of a column, drawn with its sheets stood in for as the main line's own
@@ -43,6 +45,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { paintSmoke } from '../../permutation-server/web/frontier/fx/idle.mjs';
+import { recruitsElsewhere } from '../../permutation-server/web/frontier/fx/stage.mjs';
 import { LEADER_MOTIONS } from '../../permutation-server/web/frontier/leader-motion-data.mjs';
 import { MARCHER, marcherUnit } from '../../permutation-server/web/frontier/map/marcher.mjs';
 import { villageDetailStamp } from '../../permutation-server/web/frontier/map/village.mjs';
@@ -127,8 +130,12 @@ const standIns = fn => withGlobal('OffscreenCanvas', SpareCanvas, () => withGlob
 /** A village's tile, as the tile painter's model has one (fx/idle.mjs paintSmoke, people/crowds.mjs paintPeople). */
 const villageTile = (q, r, more = {}) => ({ q, r, x: 100 + q * 60, y: 80 + r * 40, p: 1, pq: 0, idx: 3 + q, site: 2 + q, state: 1, owner: 2, tier: 1, lv: 3, fog: 'sight', hero: false, ...more });
 const frame = tiles => ({ t: 12.5, zoom: 1.2, px: 1 / 1.2, mode: 'full', tiles, view: { x: 100, y: 80, zoom: 1.2 }, size: { width: 1440, height: 900 } });
+/** An order of this browser's own to train, as the page's stage has it when it lands (fx/stage.mjs: `{id, name, tile, faction}`). */
+const TRAIN = Object.freeze({ id: 'Train#1', name: 'Train', faction: 0, tile: Object.freeze({ p: 1, q: 0, tile: 3 }) });
 
-test('THE DEFAULTS: each seam of the board\'s painters is off as its module loads — the scaffold\'s stages, the village\'s detail, the characters\' and the marchers\' size, the smoke\'s rule', () => {
+test('THE DEFAULTS: each seam of the board\'s painters is off as its module loads — the scaffold\'s stages, the village\'s detail, the characters\' and the marchers\' size, the smoke\'s rule —, and so is the stage\'s: the recruits of an order to train are its own', () => {
+  // (the stage's seam, fx/stage.mjs setRecruitsElsewhere: nothing says an order's recruits are walked in elsewhere)
+  assert.equal(recruitsElsewhere(TRAIN), false);
   assert.equal(scaffoldStages(), false);
   assert.equal(villageDetailStamp(), 0, 'no detail was ever set');
   assert.equal(characterShare(), 1); assert.equal(villageShare(true), 1);
@@ -167,7 +174,11 @@ test('THE DEFAULTS, after a living map was put on and taken off again: the seams
    * it a camp stands there, as before the living map, and nothing is scattered.
    */
   const middle = () => { const was = sprites.centreLand(); sprites.setCentreLand(true); try { return ground.takesScatter({ name: 'grassland', lv: 3, centre: true, ring: 1 }); } finally { sprites.setCentreLand(was); } };
-  /** What the board's painters draw, keep and place at this moment — every seam the living map sets is in it but the patches' haze. */
+  /**
+   * What the board's painters draw, keep and place at this moment — every seam the living map sets is in it but the
+   * patches' haze —, and whose the recruits of an order to train are as it lands (`recruits`: the stage's seam, asked
+   * as the stage asks it — true where they are walked in elsewhere).
+   */
   const pictures = () => ({
     // (the character on the ground — its soft shadow and its ring, which the living map takes for a plinth of its own — and the figure, about which it draws a dark edge, standing and marching)
     standing: drawn(g => standing(g, 10 + onboard.FADE_IN + 0.1)), leading: drawn(leading),
@@ -182,14 +193,16 @@ test('THE DEFAULTS, after a living map was put on and taken off again: the seams
     character: onboard.characterTokens({ p: 1, q: 0, tokens: [], villages: new Set(), heroTiles: new Set([30]), now: 1000, level: 'reduced' }).map(t => [+t.x.toFixed(3), +t.y.toFixed(3), t.character?.share ?? null]),
     shares: [onboard.villageShare(true), onboard.villageShare(false), onboard.characterShare()], marching: [marcher.marcherUnit(1.15), marcher.marcherTop(1.15, true)], stages: units.scaffoldStages(), forge: village.workshopSpots(2),
     centre: middle(),
+    recruits: recruitsElsewhere(TRAIN),
   });
   /**
    * The pictures a seam of the living map changes while it is on — and, of each, the setter that alone does it
    * (found by giving one setter its neutral word at a time: INTEGRATION.ja.md 12, on design/living-map-main; the
-   * middle tile's, `setCentreFree`, since the third round of unit 4's check). Were one of them the same while it is
-   * on, its being given back would not be seen here.
+   * middle tile's, `setCentreFree`, since the third round of unit 4's check; the stage's `recruits`, its own
+   * `setRecruitsElsewhere` alone, since unit 6). Were one of them the same while it is on, its being given back would
+   * not be seen here.
    */
-  const CHANGED = ['village', 'keptVillage', 'keptFortress', 'building', 'smoke', 'keptTree', 'keptStand', 'character', 'shares', 'marching', 'stages', 'forge', 'standing', 'leading', 'centre'];
+  const CHANGED = ['village', 'keptVillage', 'keptFortress', 'building', 'smoke', 'keptTree', 'keptStand', 'character', 'shares', 'marching', 'stages', 'forge', 'standing', 'leading', 'centre', 'recruits'];
   /** …and those no seam reaches here (a fortress, a scaffold, a tower, a mountain and a tree drawn straight): they are the same while it is on, and stand as that. */
   const UNTOUCHED = ['fortress', 'scaffold', 'tower', 'mountain', 'tree'];
   const before = pictures(), stamp = village.villageDetailStamp();
@@ -256,7 +269,7 @@ test('THE DEFAULTS, after a living map was put on and taken off again: the seams
   const src = readFileSync(path.join(FRONTIER, 'living/index.mjs'), 'utf8'), hung = src.indexOf('  map.living = api;'), stop = src.slice(src.lastIndexOf('    stop() {', hung), hung);
   assert.ok(stop.length > 500 && stop.length < 4000 && stop.includes('delete map.living;') && stop.indexOf('    stop() {', 1) === -1, 'the text of the living map\'s own stop() is read, and nothing more');
   const setters = [...new Set([...src.matchAll(/^import \{([^}]*)\} from '[^']+';$/gm)].flatMap(m => m[1].split(',').map(s => s.trim())).filter(n => /^set[A-Z]/.test(n)))].sort();
-  assert.deepEqual(setters, ['setCentreFree', 'setCharacterBeside', 'setCharacterEdge', 'setCharacterGround', 'setCharacterShare', 'setMarcherEdge', 'setMarcherShare', 'setPatchHaze', 'setReliefDetail', 'setReliefKinds', 'setScaffoldStages', 'setSmokeRule', 'setVillageDetail', 'setWorkshopPlace']);
+  assert.deepEqual(setters, ['setCentreFree', 'setCharacterBeside', 'setCharacterEdge', 'setCharacterGround', 'setCharacterShare', 'setMarcherEdge', 'setMarcherShare', 'setPatchHaze', 'setRecruitsElsewhere', 'setReliefDetail', 'setReliefKinds', 'setScaffoldStages', 'setSmokeRule', 'setVillageDetail', 'setWorkshopPlace']);
   const NEUTRAL = { setCharacterShare: '1', setMarcherShare: '1', setPatchHaze: 'false', setScaffoldStages: 'false' };
   for (const name of setters) assert.ok(stop.includes(`${name}(${NEUTRAL[name] ?? 'null'})`), `stop() gives back: ${name}(${NEUTRAL[name] ?? 'null'})`);
   const asked = stop.indexOf('if (map.living !== api) {');

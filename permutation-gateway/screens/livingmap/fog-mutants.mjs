@@ -44,6 +44,10 @@
 // (RETIRED, below: F24, RA07 and N03 of NOT_HELD); those of the question the memory of fights is handed are worded
 // for it as it stands, with two more of its way without the fog (F46, F47).
 //
+// On 2026-12-09 (unit 6, the owner's answer to 968) the page's stage had a seam of its own — whose the recruits of an
+// order of this browser's own to train are as it lands, fx/stage.mjs setRecruitsElsewhere —, which the living map
+// sets while it is on and gives back in its `stop`: I41–I45 are the living map's lines of it, D11–D17 the stage's.
+//
 // What the list says is that THESE rewrites are caught, not that every rewrite is — every independent check of the
 // living map's tests so far brought rewrites that passed. And it finds no defect the page has as it stands: the
 // fog's rules were never looked at on a page (which is why the stop is on).
@@ -211,6 +215,14 @@ const LIST = [
   givenFirst('I37', 'a standing character\'s old ground: while another living map is on, its shadow and its ring are the board\'s again', 'setCharacterGround(null);'),
   givenFirst('I38', 'a standing character\'s figure without its dark edge: while another living map is on, it is drawn as without one', 'setCharacterEdge(null);'),
   givenFirst('I39', 'a column\'s leader without its dark edge: while another living map is on, it is drawn as without one', 'setMarcherEdge(null);'),
+  // (2026-12-09, unit 6: the stage's seam — whose the recruits of an order of this browser's own to train are as it
+  // lands, fx/stage.mjs setRecruitsElsewhere —, which the living map sets as it is put on and gives back in its `stop`.
+  // The switch's test reads it with an old handle, the fog's as the page turns out to be under the fog)
+  givenFirst('I41', 'whose the recruits are: while another living map is on, the page\'s stage walks the recruits of an order of this browser\'s own in again as it lands — a file of three to six from before the village, a lake where there is one —, and the living map its own recruit after it', 'setRecruitsElsewhere(null);'),
+  ['I42', IX, 'taken off, the living map leaves the stage\'s seam set: with no living map on, an order to train lands with no recruit at all', '      setRecruitsElsewhere(null);\n', ''],
+  ['I43', IX, 'from the moment the page says it is under the fog, the recruits of an order of this browser\'s own are still the living map\'s, which plays nothing there: an order to train lands with no recruit at all until the look of a second takes the living map off', 'setRecruitsElsewhere(() => !barred());', 'setRecruitsElsewhere(() => true);'],
+  ['I44', IX, 'the living map does not take the recruits of an order of this browser\'s own: the stage walks its file in as the order lands, and the living map its recruit after it', '  setRecruitsElsewhere(() => !barred());\n', ''],
+  ['I45', IX, 'whose the recruits are is asked of the page once, as the living map is put on, not as each order lands: on a page that turns out to be under the fog, an order to train that lands before the look of a second has no recruit at all', 'setRecruitsElsewhere(() => !barred());', '{ const mine = !barred(); setRecruitsElsewhere(() => mine); }'],
   // ---- living/index.mjs: the rules
   ['I18', IX, 'a training is played by the map\'s tile alone under the fog', TRAIN_CUT, ''],
   ['I19', IX, 'a training is played wherever the facts say any level at all of its tile (seen before, or only known)', TRAIN_CUT, 'if (facts.fog && !(facts.sight(tile.p, tile.pq, tile.idx) >= 1)) continue;'],
@@ -248,6 +260,17 @@ const LIST = [
   ['D06', 'people/onboard.mjs', 'a character stands a fifth larger by default', 'let boardShare = 1;', 'let boardShare = 1.2;'],
   ['D09', IX, 'taken off, the living map leaves the scaffold standing by its stages', '      setScaffoldStages(false);\n      setSmokeRule(null);', '      setSmokeRule(null);'],
   ['D10', IX, 'taken off, the living map leaves the villages\' detail on', 'setVillageDetail(null); setReliefDetail(null);', 'setReliefDetail(null);'],
+  // (2026-12-09, unit 6: the stage's own seam, fx/stage.mjs setRecruitsElsewhere — the seams' test plays the stage
+  // itself, on the effects engine. The living map's word never throws and reads nothing of the order — it is whether
+  // the page says the living map may be on it, `barred` —, so D14–D17 change nothing on the page while it is the one
+  // that answers: they hold the seam's own rule, which any other that sets it would have)
+  ['D11', 'fx/stage.mjs', 'by default the recruits of an order of this browser\'s own are walked in elsewhere: without the living map, an order to train lands with no recruit at all', 'let recruitsBy = null;', 'let recruitsBy = () => true;'],
+  ['D12', 'fx/stage.mjs', 'the stage walks the recruits in whatever is said: with the living map on, an order to train lands with the stage\'s file of three to six from before the village AND the living map\'s recruit', "    if (a.name === 'Train' && recruitsElsewhere({ ...rec?.a, ...a })) return;\n", ''],
+  ['D13', 'fx/stage.mjs', 'with the living map on, an order to train that lands plays nothing of the stage\'s at all: not its landing either — the flash, its mark, the sound of its confirming', "    if (a.name !== 'Depart') playLanded(fx, { ...rec?.a, ...a });", "    if (a.name === 'Train' && recruitsElsewhere({ ...rec?.a, ...a })) return;\n    if (a.name !== 'Depart') playLanded(fx, { ...rec?.a, ...a });"],
+  ['D14', 'fx/stage.mjs', 'whose the recruits are is asked of every order that lands, a building\'s too (the seam\'s own rule: nothing differs on the page while the living map answers)', "if (a.name === 'Train' && recruitsElsewhere({ ...rec?.a, ...a })) return;", 'if (recruitsElsewhere({ ...rec?.a, ...a })) return;'],
+  ['D15', 'fx/stage.mjs', 'whose the recruits are is asked of the landing\'s word alone, without what the order said as it was set out — its unit, its number (the seam\'s own rule: nothing differs on the page while the living map answers)', "if (a.name === 'Train' && recruitsElsewhere({ ...rec?.a, ...a })) return;", "if (a.name === 'Train' && recruitsElsewhere(a)) return;"],
+  ['D16', 'fx/stage.mjs', 'any answer that is not nothing says the recruits are walked in elsewhere — a 1, a word, an object (the seam\'s own rule: nothing differs on the page while the living map answers)', 'try { return recruitsBy(order) === true; } catch { return false; }', 'try { return !!recruitsBy(order); } catch { return false; }'],
+  ['D17', 'fx/stage.mjs', 'an answer that throws says the recruits are walked in elsewhere (the seam\'s own rule: nothing differs on the page while the living map answers)', 'try { return recruitsBy(order) === true; } catch { return false; }', 'try { return recruitsBy(order) === true; } catch { return true; }'],
   // ---- what was mended after the independent check of 2026-11-29
   ['S01', FA, 'a page that has only its season\'s clock does not know its world', 'export const worldKnown = fs => !!(fs && (fs.pin || fs.record || fs.clock));', 'export const worldKnown = fs => !!(fs && (fs.pin || fs.record));'],
   ['S02', FA, 'a page with no pinned season, no record and no clock knows its world', 'export const worldKnown = fs => !!(fs && (fs.pin || fs.record || fs.clock));', 'export const worldKnown = fs => !!fs;'],
