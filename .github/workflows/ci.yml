@@ -1670,6 +1670,7 @@ jobs:
       # buttons when they leave it under 120 px (the judged header: 4 rows / 99 px, one word per row / 141 px with Linux
       # fonts -> 2 rows / 64 px). EN + JA x 390x844, 667x375, 1280x800, 1440x900, the page's fonts and a wider face.
       - name: Walletless demo, the goal card's title takes its own row when the header's buttons leave it under 120 px (Playwright; nothing signs)
+        if: matrix.shard == '3/3'
         working-directory: permutation-gateway/demo
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
