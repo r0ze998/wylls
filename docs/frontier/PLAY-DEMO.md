@@ -132,7 +132,10 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   first village (about turn N), before any other path can finish." (N = your first village's turn + 73), and the nation
   picker shows "Fastest path for this nation: the flag castles. Aster races you there: …" under Ember's doctrine while
   Ember is chosen or looked at (owner Q-I21-1 (b), recs-i21-ui, display only: in reports/paths-balance-4.md §B/§C Ember
-  wins only by the flag castles; Aster, Ember's castle leader, wins by them at 73 in 39 of 40 games; 40 of 40 since fix-vpr524, the demo's Fjordal at × 1.0). With no rival on any path yet the line is your own part alone.
+  wins only by the flag castles; Aster, Ember's castle leader, wins by them at 73 in 39 of 40 games; 40 of 40 since fix-vpr524, the demo's Fjordal at × 1.0). On a phone held
+  sideways that line is clamped to two lines, so there the picker says the shorter "Fastest path: the flag castles. In test
+  games Aster wins by them in about 73 turns, before any other path can finish." (owner Q-FLP66-1 (a), fix-flp66; the goal
+  card after Join keeps the long line). With no rival on any path yet the line is your own part alone.
   It is an estimate: "about". A rival still short of its last tech is always at least "about 1 turn" away, never "its win is
   being confirmed"; once your own win is reached (it is being confirmed) the line names a rival only if its win is reached
   too (fix-loop48, loop-play48 BREAK-2). On a phone held sideways (after "Continue sideways anyway") the card stands in the
@@ -380,9 +383,11 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
     e.g. 390x844 or 375x667), a notice that does not fit between the card and the drawer appears under the card and under
     the drawer's title and ×, over the top of the drawer's content, for its 45 s or until you press ×: never over the
     card's race line or "Show"/"Fold"; the rest of the drawer still scrolls, a tall notice is cut above the tabs and
-    scrolls inside, and nothing waits — an attack warning is not delayed (fix-lp59-upright, Q-LP59-1 (a)). The drawer
-    opened to full height (its top near the top of the screen) is treated the same: a notice lies over its content,
-    under its title and × (owner Q-BH7-4 (a), fix-bh7; before, a short one stayed hidden under the drawer). With the drawer closed (upright), notices that
+    scrolls inside, and nothing waits — an attack warning is not delayed (fix-lp59-upright, Q-LP59-1 (a)). The drawer opened to full height (its top near the top of the screen) is treated the same: a notice lies over its content, under its title and × (owner Q-BH7-4 (a), fix-bh7; before, a short one stayed hidden under the drawer). With a drawer open — upright, or sideways at
+    667x375, 667x360, 740x360 — the drawer's content moves down under the notice, so a notice never covers the drawer's
+    buttons (the Village card's "Build" among them): a band in the drawer's head colour lies under the notice and the
+    content scrolls beneath it; a tall notice is cut so that one row of the drawer (about 45 px, one 44-px button) still shows, and scrolls inside;
+    when the notice goes, the content moves back up (fix-lp66, loop-play66 BREAK-3). With the drawer closed (upright), notices that
     do not fit between the open card and the bottom plate (several warnings of one turn, a tall "This turn" card) begin
     under the card and are cut above the plate; scroll inside the notice for the rest. They never cover the race line or
     "Fold", and nothing waits (fix-vfl59, Q-VFL59-1 (a)). The same with the card folded: a tall notice begins under the
@@ -1291,9 +1296,9 @@ Code: `permutation-server/web/frontier/app.mjs:5417`–`5421` (the keys), `hud/m
 `app.mjs:4139` (the number in the tooltip), `app.mjs:5395`–`5416` (Escape), `app.mjs:3374`–`3375` (the speaker's name),
 `app.mjs:4504` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3656`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:844` (`syncMotionClass`) and `frontier.css:935`,
-`permutation-gateway/demo/src/goalhud.mjs:2740`–`2815` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2860` (`revealInCard`), `goalhud.mjs:3020` (`resultClosedFocus`), `goalhud.mjs:3041` (`resultKeys`),
-`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:375` (`uprightFence`),
+`permutation-gateway/demo/src/goalhud.mjs:2747`–`2822` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2867` (`revealInCard`), `goalhud.mjs:3027` (`resultClosedFocus`), `goalhud.mjs:3048` (`resultKeys`),
+`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:383` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:978`–`987` (the drawer
 write that calls them).
 
