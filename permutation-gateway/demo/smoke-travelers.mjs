@@ -207,6 +207,18 @@ if (opt['pre-join']) {
   for (let i = 0; i < 600; i++) { r = await rec(); vis = r.home && r.travelers.find(t => t.visiting && t.left === r.rules.lotsPerVisit && (t.next === null)); if (vis) break; await sleep(500); }
   check(!!vis, `a traveler visits the village (${vis?.id}, turn ${r?.turn}, rates buy ${vis?.rates?.buy} / sell ${vis?.rates?.sell} food a lot)`);
   if (vis) {
+    // (fix-503-btn2, verify-lane-d3 F-1 / owner Q-503B-1 (a)) the Travelers button stands at once when a traveler visits — on
+    //  an upright phone as the compact chip (pack icon + count) when the full button has no room; its screen-reader name
+    //  and tooltip are then the full words
+    let b = null;
+    for (let i = 0; i < 8; i++) {
+      b = await page.evaluate(() => { const e = document.getElementById('demo-trav-list'), r = e?.getBoundingClientRect(); return e ? { placed: e.classList.contains('placed') && !e.hidden && r.width > 0, compact: e.classList.contains('compact'), label: e.getAttribute('aria-label'), title: e.title, words: e.dataset.words, box: r ? [r.left, r.top, r.width, r.height].map(Math.round).join(',') : '' } : null; });
+      if (b?.placed) break; await sleep(250);
+    }
+    const words = JA ? `旅人・${r.travelers.filter(t => t.visiting).length}人が来訪中` : `Travelers · ${r.travelers.filter(t => t.visiting).length} visiting`;
+    check(!!b?.placed, `the Travelers button stands within 2 s of the visit (turn ${r.turn}; ${b?.compact ? 'compact' : 'full'} at ${b?.box})`);
+    if (b?.compact) check(b.label === b.words && b.title === b.words && b.words === words, `the compact chip's screen-reader name and tooltip are the full words ("${b.label}" / "${b.title}", want "${words}")`);
+    await shot('03-visit-button');
     await openTraveler(vis.id);
     await shot('03a-opened');
     say(`    panel: ${(await panelText()).slice(0, 200)}`);
