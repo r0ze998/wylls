@@ -583,7 +583,7 @@ function staged() {
     done() { fx.unmount(); stage.off(); globalThis.requestAnimationFrame = raf; globalThis.cancelAnimationFrame = caf; if (docWas === undefined) delete globalThis.document; else globalThis.document = docWas; } };
 }
 
-test('THE STAGE\'S SEAM: an order to train that lands has its recruits walked in by the stage — a file up the gate road, their line, a drum — unless something says they are walked in elsewhere: then the landing plays all the same, and nothing of the recruits. It is asked of an order to train alone, once as it lands, with what the order said as it was set out; only a plain `true` says so, and a word that throws says nothing; `null` gives every order\'s recruits back to the stage', () => {
+test('THE STAGE\'S SEAM: an order to train that lands has its recruits walked in by the stage — a file up the gate road, their line, a drum — unless something says they are walked in elsewhere: then the landing plays all the same, and nothing of the recruits. It is asked of an order to train alone, once as it lands, with what the order said as it was set out, overlaid by what it said as it landed; only a plain `true` says so, and a word that throws says nothing; `null` gives every order\'s recruits back to the stage', () => {
   const s = staged(), asked = [];
   try {
     /** An order set out and landed: what plays from its landing on, and what is heard; then time goes by until nothing plays. */
@@ -607,6 +607,16 @@ test('THE STAGE\'S SEAM: an order to train that lands has its recruits walked in
     assert.deepEqual(elsewhere.heard, ['confirm'], 'set: the landing\'s sound alone');
     assert.deepEqual(asked, [{ ...TRAIN }], 'asked once, of the order as it landed with what it said as it was set out');
     assert.equal(recruitsElsewhere(TRAIN), true);
+    // …what it said as it was set out, overlaid by what it said as it landed: a value the landing says otherwise is
+    // the landing's, and a word only the landing says is kept. (The page says the same words of an order from its
+    // setting out to its landing — frontier/controller.mjs, its `fxa` —: they differ here only to tell the two apart.
+    // Until the second round of unit 6's check the landing here said nothing the setting out had not, and a stage that
+    // asked with what the order said as it was set out alone passed)
+    asked.length = 0;
+    s.bus.emit('action:busy', { ...TRAIN, id: 'Train#4' });
+    s.bus.emit('action:landed', { id: 'Train#4', name: 'Train', faction: TRAIN.faction, tile: TRAIN.tile, n: 200, said: 'landed' });
+    assert.ok(s.rest());
+    assert.deepEqual(asked, [{ ...TRAIN, id: 'Train#4', n: 200, said: 'landed' }], 'asked of what the order said as it was set out, overlaid by what it said as it landed');
     // an order of another kind that lands, an order to train that is refused: nothing is asked
     asked.length = 0;
     land({ ...TRAIN, id: 'Build#2', name: 'Build' });

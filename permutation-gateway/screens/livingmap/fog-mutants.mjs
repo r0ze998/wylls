@@ -46,7 +46,9 @@
 //
 // On 2026-12-09 (unit 6, the owner's answer to 968) the page's stage had a seam of its own — whose the recruits of an
 // order of this browser's own to train are as it lands, fx/stage.mjs setRecruitsElsewhere —, which the living map
-// sets while it is on and gives back in its `stop`: I41–I45 are the living map's lines of it, D11–D17 the stage's.
+// sets while it is on and gives back in its `stop`: I41–I45 are the living map's lines of it, D11–D17 the stage's
+// (and D18, D19, written with the second round of that unit's check: each passed every test then, and the seams'
+// test was mended for them).
 //
 // What the list says is that THESE rewrites are caught, not that every rewrite is — every independent check of the
 // living map's tests so far brought rewrites that passed. And it finds no defect the page has as it stands: the
@@ -271,6 +273,12 @@ const LIST = [
   ['D15', 'fx/stage.mjs', 'whose the recruits are is asked of the landing\'s word alone, without what the order said as it was set out — its unit, its number (the seam\'s own rule: nothing differs on the page while the living map answers)', "if (a.name === 'Train' && recruitsElsewhere({ ...rec?.a, ...a })) return;", "if (a.name === 'Train' && recruitsElsewhere(a)) return;"],
   ['D16', 'fx/stage.mjs', 'any answer that is not nothing says the recruits are walked in elsewhere — a 1, a word, an object (the seam\'s own rule: nothing differs on the page while the living map answers)', 'try { return recruitsBy(order) === true; } catch { return false; }', 'try { return !!recruitsBy(order); } catch { return false; }'],
   ['D17', 'fx/stage.mjs', 'an answer that throws says the recruits are walked in elsewhere (the seam\'s own rule: nothing differs on the page while the living map answers)', 'try { return recruitsBy(order) === true; } catch { return false; }', 'try { return recruitsBy(order) === true; } catch { return true; }'],
+  // (the second round of unit 6's check: the seams' test said nothing at its landing that the order had not said as
+  // it was set out, and D18 — that round's R10 — passed it, as would D19, the implementer's. The page says the same
+  // words of an order from its setting out to its landing — frontier/controller.mjs, its `fxa` —, so neither changes
+  // anything on the page: they hold the seam's own rule)
+  ['D18', 'fx/stage.mjs', 'whose the recruits are is asked of what the order said as it was set out alone, without what it said as it landed (the seam\'s own rule: nothing differs on the page, which says the same words of an order from its setting out to its landing)', "if (a.name === 'Train' && recruitsElsewhere({ ...rec?.a, ...a })) return;", "if (a.name === 'Train' && recruitsElsewhere(rec?.a ?? a)) return;"],
+  ['D19', 'fx/stage.mjs', 'whose the recruits are is asked of what the order said as it landed overlaid by what it said as it was set out — the setting out\'s words over the landing\'s (the seam\'s own rule: nothing differs on the page)', "if (a.name === 'Train' && recruitsElsewhere({ ...rec?.a, ...a })) return;", "if (a.name === 'Train' && recruitsElsewhere({ ...a, ...rec?.a })) return;"],
   // ---- what was mended after the independent check of 2026-11-29
   ['S01', FA, 'a page that has only its season\'s clock does not know its world', 'export const worldKnown = fs => !!(fs && (fs.pin || fs.record || fs.clock));', 'export const worldKnown = fs => !!(fs && (fs.pin || fs.record));'],
   ['S02', FA, 'a page with no pinned season, no record and no clock knows its world', 'export const worldKnown = fs => !!(fs && (fs.pin || fs.record || fs.clock));', 'export const worldKnown = fs => !!fs;'],

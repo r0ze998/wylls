@@ -353,16 +353,19 @@ export function startLiving({ map, engine: pageEngine = fx, fs = FS, fogTrial = 
   // (the orders of this browser's own to train, by the page's bus: frontier/controller.mjs tells each order as it is set
   // out and as it is sent, and then its last word — landed, or refused —, under the order's own mark. While the living
   // map is on, the page's stage walks no recruits in as one lands (fx/stage.mjs setRecruitsElsewhere, set below): its
-  // recruit walks in here, from the record of its training. One that is refused — before it was sent, or after: it was
-  // turned down, or no answer came in time — has no training, and a record at its village, if there is one, is
-  // another's and plays here as any. So a record at a village with such an order that has had no last word yet waits
-  // for that word — `heldTrains`, by the record's seq: `{t, k, word}` — and plays after it, news for WAITED_NEWS_MS from
-  // the word that left no order at its village waiting (`word`, wall ms: set as that word is heard): its recruit walks
-  // in after the order's own landing, not under its waiting tag. Until 2026-12-09 (unit 6) the stage walked the
-  // recruits of a landed order in — three to six, from the same point before every village, a lake where there was
-  // one: discrepancy 968 —, and the record of that training was not played here; a record that waited was read again
-  // while it was news by its own time. The guards by order came with unit 4: the screen check of 2026-12-08 had a
-  // training played twice, here — its record read before the order's landing was heard of — and then by the stage)
+  // recruit walks in here, from the record of its training. One refused before it was sent, or turned down after, has
+  // no training: a record at its village, if there is one, is another's, and plays here as any. One sent whose end the
+  // page did not learn — no answer, or no status read — is told as refused too (frontier/controller.mjs, `unconfirmed`),
+  // and may have landed: a record there may be its own, and plays here all the same, once. So a record at a village
+  // with such an order that has had no last word yet waits for that word — `heldTrains`, by the record's seq:
+  // `{t, k, word}` — and plays after it, news for WAITED_NEWS_MS from the word that left no order at its village
+  // waiting (`word`, wall ms: set as that word is heard): its recruit walks in after the order's own landing, not under
+  // its waiting tag. Until 2026-12-09 (unit 6) the stage walked the recruits of a landed order in — three to six, from
+  // the same point before every village, a lake where there was one: discrepancy 968 —, and the record of that
+  // training was not played here; a record that waited was read again while it was news by its own time. The guards by
+  // order came with unit 4: the screen check of 2026-12-08 had a training played twice, here — its record read before
+  // the order's landing was heard of — and then by the stage. Until the second round of unit 6's check this said that
+  // every refused order had no training)
   const ownOrders = new Map(), heldTrains = new Map();
   const keep = (m, k, v) => { m.delete(k); m.set(k, v); if (m.size > 16) m.delete(m.keys().next().value); };
   const waiting = k => {
