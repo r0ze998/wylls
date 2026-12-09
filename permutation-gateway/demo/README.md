@@ -248,7 +248,9 @@ Three travelers walk the map (`screens/travelers.mjs`, the world option `travele
 - `node travelers-playtest.mjs [--grid]`: the headless playtest the numbers came from (every ring-2 home, 100 turns ≈ a
   20-minute game). `node smoke-travelers.mjs [--lang ja] [--mobile] [--pre-join]`: the Playwright check at the real
   Pages host name (pre-join: talk only, nothing signed but the load-time preflight; otherwise join, trade to the limit,
-  reload). `node smoke-hit.mjs [--view 360x640,…] [--lang en,ja] [--pre-join]`: the hit-test — on every screen no control
+  reload; with --mobile no traveler marker may start under the goal card or the Travelers button: on an upright phone the
+  page's own camera placements nudge the map down for them — travelhud.mjs clearCard, owner Q-503T-1 (a): never after a drag or pinch, at most 2 nudges per placement, none while
+  the card is unfolded). `node smoke-hit.mjs [--view 360x640,…] [--lang en,ja] [--pre-join]`: the hit-test — on every screen no control
   lies under the Travelers button or the markers, and the main controls answer a tap at their centre.
 
 ## On a phone (demo-phone-layout)
