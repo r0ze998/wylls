@@ -967,6 +967,14 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   top rows or the goal card: it stands over its tile, or under it, or — when the HUD leaves no room there (often on a
   phone held sideways, with the goal card and a notice up) — not at all. Not shown with reduced motion, nor at far
   zoom; a screen reader does not hear these captions.
+- **Every other caption of the map follows the same rule** (fix-maplabels, owner Q-FLP67-3 (a)): "+61 tiles surveyed",
+  a moment's caption ("Building finished", "Arrival", "Host formed"…), "Not sent", "Sending…",
+  "Seal opened", "Possible attack", the village's name as it lands, "Recruits have entered the village", a promotion's
+  line ("Your village's land has grown"), the sealed march's tag by its seal and a battle's loss numbers. Each stands over its tile (a tag: or under it); it is never moved
+  aside onto the top rows, the goal card, a notice or toast, or the drawer. Where neither place is free it is not shown
+  (often on a phone held sideways, where the goal card leaves a thin band of map; a battle's numbers there show only when
+  the fight stands low enough). A caption that is up moves under its tile or goes when a notice comes over it or the map
+  is panned under the HUD. Reduced motion shows them as before (no motion), with the same rule.
 - Building copies cost and take as long as before (the n-th copy: ×1, ×1.5, ×3, ×5.5). **The other nations** place
   their buildings (a science nation's extra Library, an economy nation's extra Quarry) on their best tile by the same
   rule and get the same bonuses (owner Q-BLD-8). **Their buildings are drawn on their tiles** (owner Q-LP67-3) with the

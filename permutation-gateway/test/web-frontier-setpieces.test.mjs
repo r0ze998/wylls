@@ -282,6 +282,10 @@ test('battle on the page: staged above the dimmed map with sparks, dust, shake a
   // reduced
   s = staged('reduced');
   try {
+    // (fix-maplabels, owner Q-FLP67-3 (a): the losses stand over the scene or not at all — never moved onto the screen from
+    //  a fight off it: the camera is on the scene here, as the flight to it puts it)
+    const c = project(16, -7);
+    s.map.view = { x: c.x, y: c.y, zoom: 1.3 };
     const play = B.startBattle(scene('held'), 0);
     stageBattle(s.fx, play, { viewerFaction: 0 });
     assert.equal(s.fx.particles.count, 0, 'no particles');
@@ -543,6 +547,9 @@ test('seal and depart: the route draws on while the order is sent, the seal stam
     assert.equal(s.queue.length, 0, 'and wakes no frame loop');
     assert.equal(s.fx.live().live, 0);
     // it is drawn with the map's own paint (on the ground: props stand on it)
+    // (fix-maplabels, owner Q-FLP67-3 (a): its caption stands by the seal or not at all: the camera is on the seal here)
+    const end = project(tileHex(2, 0, 32).q, tileHex(2, 0, 32).r);
+    s.map.view = { x: end.x, y: end.y, zoom: 1.3 };
     const ground = recCtx(1.3);
     assert.ok(s.fx.paintGround(ground, { zoom: 1.3 }) >= 1);
     assert.ok(ground.texts.some(x => x.text === '封印済み · あなたにだけ見えます'), 'marked as shown only to its owner');
