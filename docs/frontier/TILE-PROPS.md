@@ -44,6 +44,40 @@ silhouette and a saturated colour of its own: nothing is a small grey-brown clus
 nobody calls it and every tile is 'temperate'. `?propsbiome=sand|snow|ash|mist` shows one biome's set everywhere (a
 preview for pictures: the ground is not recoloured by it).
 
+## Colour rule
+
+Owner r0ze, 2026-12-09 10:06 (Q-VPR643-1 (a)):
+
+> Map props (decoration on tiles) must be at least ΔE76 20 from each of the six nation colours under normal vision; colour-blind (protan/deutan) separation is NOT required for props. Ground looks, mist and fields keep ΔE ≥ 15 from all nation colours including protan/deutan simulation.
+
+ΔE76 is the CIELAB distance (sRGB, D65). The six nation colours are `palette.mjs` `NATION_FILL` (`#cc303b` Aster,
+`#31bedb` Borealis, `#eac21b` Cinder, `#a34cd8` Dunmar, `#edeee7` Ember, `#f19232` Fjordal); "all nation colours" for
+the ground is `NATION_FILL`, `NATION_DARK` and `NATION_LAND`. Colour-blind simulation is Machado 2009 (protanopia,
+deuteranopia, severity 1). Why two rules: land a nation holds is shown by washing the ground in its colour, so the
+ground must stay apart for every eye; a prop is a small picture on the tile and shows nobody's ownership, so it only
+has to not look like a nation's mark to normal vision.
+
+| Rule | What is held to it | Test (`permutation-gateway/test/`) |
+|---|---|---|
+| Props: ΔE76 ≥ 20, normal vision, six nation colours | The two numbers themselves (a prop at ΔE 19 fails, at 20 passes; a colour that is only apart for normal vision passes as a prop and fails as ground). The colours the rule has been applied to: the fairy ring's caps, the big mushrooms, the maple accent's crown (`tileprops3d.py`) and the ash land's leaves (`tilelook.mjs` `PALETTE.ash.leaf`) | `web-frontier-prop-colour-rule.test.mjs` |
+| The same, for the new colours of fix-0730-tiles | The six new source colours and the ash leaves are ≥ 20; the old purple, red and orange are gone | `web-frontier-fix-0730-tiles.test.mjs` (arrives with #643) |
+| Ground: ΔE76 ≥ 15, all nation colours, normal + protanopia + deuteranopia | The mist ground: `PALETTE.mist.ground` and the mist sprites' purples as `gradePixel` regrades them | `web-frontier-tiles-all.test.mjs` (Q-VPR608-2 (b)) |
+| Ground (stricter, its own number): ΔE76 ≥ 18.4, the same colours and visions | The mist lake's water colours | `web-frontier-tile-water.test.mjs` |
+| Fields: ΔE76 ≥ 15, the same colours and visions | Every colour a mist or ash field sprite can hold | `web-frontier-tile-fields-biome.test.mjs` (arrives with #625) |
+
+What is **not** held yet (2026-12-09, measured on main; open with the owner as Q-DPR-1 and Q-DPR-2):
+
+- The prop rule is checked for the four colour sets above, not for every colour of every prop. Of the 194 colours in
+  `tileprops3d.py`, 63 are under ΔE 20 from a nation colour in the source: the whites and creams (snow, bone, sails,
+  pale stone, flower heads: Ember's `#edeee7` is near white), the flames and lamps (Fjordal's orange, Cinder's yellow),
+  yellow flowers and gold, some cyan glows and waters (Borealis), the violet crystal and red meadow. Until #643 lands,
+  main's fairy ring, big mushrooms, maple accent and ash leaves are still the old purple, red and orange (the test
+  names those six values and lets nothing else in).
+- A source colour is not the drawn pixel (Cycles shades it, and `tilelook.mjs tint` recolours trees and rocks on a
+  biome's land); no test measures a prop's rendered pixels.
+- The ground rule is checked for mist only (and, with #625, mist and ash fields). The other biomes' ground ramps are
+  not checked; snow's ground (`#e2eaf0`, `#f8fbfc`) is near Ember's fill.
+
 ## Where a prop is not drawn (readability)
 
 - Never on a tile that carries something of its own: a village or any site, a road, a river, a relic, a waystone,
