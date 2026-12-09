@@ -240,6 +240,7 @@ export default {
   '封をして出発しました。ターン {0} に着きます': 'Sealed and on its way. It arrives on turn {0}',
   '封をして村へ向かいました。ターン {0} に着きます': 'Sealed and heading home. It arrives on turn {0}',
   '国に加わりました': 'You have joined the nation',
+  'あなたの村が決まりました': 'Your village is placed',
   'ゲーム内の鍵を用意しました': 'Your in-game key is ready',
   '夜番の時間を変えました': 'Vigil hours changed',
   '村の申し込みを出しました': 'Village request sent',
