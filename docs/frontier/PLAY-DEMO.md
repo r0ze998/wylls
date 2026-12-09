@@ -1179,7 +1179,9 @@ march: "Travelers cannot be attacked and never block a march."
 
 - **The list.** The "Travelers" button lists them all. It stands on open map only (on a phone just above the card at the
   bottom, on a wide screen beside the "Playable demo" tag or under the goal card) and is hidden while a card or drawer
-  covers that place (with the goal card open on a small phone, fold the card). It says "Travelers · 1 visiting" while one
+  covers that place (with the goal card open on a small phone, fold the card). On a phone held upright, when the full
+  button has no room anywhere, it shrinks to a pack icon with the number of visitors (also right of the goal card or just
+  above it) and grows back once there is room. It says "Travelers · 1 visiting" while one
   is near you; the walking marker on the map opens a traveler too. Press a traveler to open its panel, which has "Talk" and "Trade".
 - **Visiting.** A traveler within 1 province of your village is visiting: "Visiting your village — you can trade now."
   One unbroken run of such turns is one visit.
