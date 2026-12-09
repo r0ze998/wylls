@@ -228,7 +228,9 @@ test('wiring: the page reports every scene it builds; the stage installs the aft
   assert.match(app, /const unstaged = auto && fx === 'off';/);
   // (F4) the page's first turn reaches the book before any toll
   assert.match(app, /if \(tollBell === null\) fxEmit\('turn:known', \{ turn: bell \}\);/);
-  assert.match(readFileSync(`${WEB}fx/stage.mjs`, 'utf8'), /fx\.aftermath = installAftermath\(fx, \{ bus \}\)/);
+  // (lazy-budget: the stage installs the aftermath through its loader — fx/aftermath-load.mjs; app.mjs reads recordMarks apart)
+  assert.match(readFileSync(`${WEB}fx/stage.mjs`, 'utf8'), /fx\.aftermath = installAftermathLazy\(fx, \{ bus \}\)/);
+  assert.match(app, /import \{ recordMarks \} from '\.\/fx\/aftermath-marks\.mjs';/);
   assert.equal(typeof SAMPLES.aftermath?.run, 'function');
 });
 
@@ -374,4 +376,102 @@ test('one shake switch: #575\'s block answers #575\'s, #576\'s and #577\'s call 
   assert.equal(loadUi(storage, 'k').shake, 'off', 'the one stored form: \'on\' | \'off\'');
   store.set('k', JSON.stringify({ v: 1, shake: true }));
   assert.equal(loadUi(storage, 'k').shake, 'on', 'no boolean form: anything else falls back to the default (on)');
+});
+
+// (lazy-budget) fx/aftermath.mjs is a chunk of its own: the stage installs fx/aftermath-load.mjs, which keeps what the bus
+// says until the chunk is in, then hands it to installAftermath with the seconds it was heard at. The book and the
+// painted result are those of an eager install; a failed load is tried again at the next battle.
+test('lazy aftermath: early bus events replayed at their own seconds, same marks as an eager install; a failed load retries', async () => {
+  const { installAftermathLazy } = await import('../../permutation-server/web/frontier/fx/aftermath-load.mjs');
+  const run = async lazy => {
+    const { c: clock, tick } = handClock();
+    const bus = createBus();
+    const fx = createEngine({ clock, motion: () => 'full', bus });
+    let fails = lazy === 'fail-once' ? 1 : 0, loads = 0;
+    const retries = [];
+    const load = () => { loads++; return fails-- > 0 ? Promise.reject(new Error('offline')) : import('../../permutation-server/web/frontier/fx/aftermath.mjs'); };
+    // (lazy-budget-2: a retry asks for its own URL — `reload(n)`; here the same module, counted)
+    const reload = n => { loads++; retries.push(n); return import('../../permutation-server/web/frontier/fx/aftermath.mjs'); };
+    const noTimer = { timer: () => null, clear: () => {}, target: null };
+    const h = lazy ? installAftermathLazy(fx, { bus, load, reload, idle: false, ...noTimer }) : (fx.aftermath = A.installAftermath(fx, { bus }));
+    fx.mount({ map: { view: { x: at.x, y: at.y, zoom: 1.4 }, size: () => ({ width: 1440, height: 900 }), invalidate() {} }, canvas: null });
+    bus.emit('turn:known', { turn: BELL });
+    tick(500);
+    bus.emit('battle', { play: { scene: sceneOf(), t0: 0, speed: 1 } });
+    if (lazy) {
+      assert.equal(h.book, null, 'the chunk is not in synchronously');
+      await h.load();
+      if (lazy === 'fail-once') {
+        assert.equal(h.book, null, 'a failed load leaves no book');
+        bus.emit('aftermath', { scene: { ...sceneOf(), p: P + 1 }, turn: BELL });
+        await h.load();
+        assert.equal(loads, 2, 'tried again at the next battle');
+        assert.deepEqual(retries, [1], 'the retry asked for its own URL (retry 1), not the failed one again');
+      }
+    }
+    if (lazy !== 'fail-once') bus.emit('aftermath', { scene: { ...sceneOf(), p: P + 1 }, turn: BELL });
+    tick(7100);
+    const book = fx.aftermath.book;
+    assert.ok(book, 'a book');
+    return { marks: book.list().map(m => ({ key: m.key, from: m.from, bell: m.bell, shown: m.shown, staged: !!m.staged })).sort((a, b) => a.key.localeCompare(b.key)),
+      paint: fx.paintGround(recCtx(), { zoom: 1.4, tiles }) + fx.paintOver(recCtx(), { zoom: 1.4, tiles }) };
+  };
+  const eager = await run(false), lazy = await run(true), retried = await run('fail-once');
+  assert.ok(eager.marks.length >= 1);
+  assert.deepEqual(lazy, eager, 'lazy = eager (marks, their seconds, what is painted)');
+  assert.deepEqual(retried.marks.map(m => m.key), eager.marks.map(m => m.key), 'after a failed load the kept events still reach the book');
+  assert.equal(A.recordMarks, (await import('../../permutation-server/web/frontier/fx/aftermath-marks.mjs')).recordMarks, 'aftermath.mjs re-exports recordMarks');
+});
+
+// (lazy-budget-2, the #612 / fix-lp76 pattern) a failed chunk is asked for again under a URL of its own (a browser keeps a
+// failed module fetch under its URL): at the next battle, at `online` or after AFTERMATH_RETRY_MS, at most
+// AFTERMATH_RETRIES times; the demo build's slot names the chunk one folder up (the loader's URL is rebased to frontier/fx/)
+test('lazy aftermath retry: own URL per retry, timer / online / next battle, bounded; the slot form', async () => {
+  const L = await import('../../permutation-server/web/frontier/fx/aftermath-load.mjs');
+  assert.equal(L.aftermathRetryUrl(2, 'aftermath-chunk-file-to-be-filled', 'https://h/x/frontier/fx/aftermath-load.mjs'), 'https://h/x/frontier/fx/aftermath.mjs?retry=2');
+  assert.equal(L.aftermathRetryUrl(1, '../chunk-ZNBRDI6N.mjs', 'https://h/x/frontier/fx/aftermath-load.mjs'), 'https://h/x/frontier/chunk-ZNBRDI6N.mjs?retry=1');
+  assert.equal(L.aftermathRetryUrl(1, 'chunk-../../evil.mjs', 'https://h/x/frontier/fx/aftermath-load.mjs'), 'https://h/x/frontier/fx/aftermath.mjs?retry=1', 'only a chunk name fills the slot');
+  assert.match(readFileSync(`${WEB}fx/aftermath-load.mjs`, 'utf8'), /const CHUNK_SLOT = 'aftermath-chunk-file-to-be-filled';/, 'demo/build.mjs fills this slot');
+  const mk = () => {
+    const { c: clock } = handClock(); const bus = createBus(); const fx = createEngine({ clock, motion: () => 'full', bus });
+    const timers = []; const listeners = new Map(); const calls = [];
+    const target = { addEventListener: (t, f) => listeners.set(t, f), removeEventListener: (t, f) => { if (listeners.get(t) === f) listeners.delete(t); } };
+    return { fx, bus, timers, listeners, calls, target, timer: (f, ms) => { timers.push({ f, ms }); return timers.length; }, clear: id => { if (timers[id - 1]) timers[id - 1].f = null; } };
+  };
+  const tickAll = async () => { await new Promise(r => setTimeout(r, 0)); };
+  // timer: after a failure one timer of AFTERMATH_RETRY_MS; when it fires the retry asks for ?retry=1 and succeeds
+  {
+    const e = mk();
+    const h = L.installAftermathLazy(e.fx, { bus: e.bus, idle: false, target: e.target, timer: e.timer, clear: e.clear,
+      load: () => { e.calls.push(0); return Promise.reject(new Error('offline')); },
+      reload: n => { e.calls.push(n); return import('../../permutation-server/web/frontier/fx/aftermath.mjs'); } });
+    e.bus.emit('battle', { play: null });
+    await h.load(); await tickAll();
+    assert.equal(h.book, null);
+    assert.equal(e.timers.length, 1); assert.equal(e.timers[0].ms, L.AFTERMATH_RETRY_MS);
+    assert.ok(e.listeners.has('online'), 'listens for online after a failure');
+    e.timers[0].f(); await h.load(); await tickAll();
+    assert.deepEqual(e.calls, [0, 1]);
+    assert.ok(h.book, 'in after the timed retry');
+    assert.ok(!e.listeners.has('online'), 'online listener gone once in');
+  }
+  // online: the retry comes at `online` (the timer is then cleared)
+  {
+    const e = mk();
+    const h = L.installAftermathLazy(e.fx, { bus: e.bus, idle: false, target: e.target, timer: e.timer, clear: e.clear,
+      load: () => Promise.reject(new Error('offline')), reload: n => { e.calls.push(n); return import('../../permutation-server/web/frontier/fx/aftermath.mjs'); } });
+    await h.load(); await tickAll();
+    e.listeners.get('online')(); await h.load(); await tickAll();
+    assert.deepEqual(e.calls, [1]); assert.ok(h.book); assert.equal(e.timers[0].f, null, 'the timer was cleared');
+  }
+  // bounded: every try fails → 1 + AFTERMATH_RETRIES imports, each retry with its own n, then no more timers
+  {
+    const e = mk();
+    const h = L.installAftermathLazy(e.fx, { bus: e.bus, idle: false, target: e.target, timer: e.timer, clear: e.clear,
+      load: () => { e.calls.push(0); return Promise.reject(new Error('x')); }, reload: n => { e.calls.push(n); return Promise.reject(new Error('x')); } });
+    for (let i = 0; i < 10; i++) { e.bus.emit('aftermath', { scene: null }); await h.load(); await tickAll(); }
+    assert.deepEqual(e.calls, [0, ...Array.from({ length: L.AFTERMATH_RETRIES }, (_, i) => i + 1)]);
+    assert.equal(h.book, null);
+    assert.ok(!e.listeners.has('online'), 'no listener after the last retry');
+  }
 });
