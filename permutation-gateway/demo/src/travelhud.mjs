@@ -226,6 +226,8 @@ body[data-pick-fold="build"] #demo-trav-list{visibility:hidden}
 #demo-trav-list.compact{padding:4px 9px}
 #demo-trav-list.compact .tl-full{display:none}
 #demo-trav-list.compact .tl-mini{display:flex}
+/* (fix-503-hit) the words and the chip inside the button are not hit targets of their own: a press — and elementFromPoint at the button's hit point — is the button itself, full or compact (smoke-hit "pressable or hidden") */
+#demo-trav-list *{pointer-events:none}
 #demo-trav-panel{position:fixed;left:12px;top:150px;z-index:41;width:300px;max-width:calc(100vw - 24px);max-height:60vh;overflow:auto;background:#f6efdc;color:#2a2214;border:2px solid #c9a24a;border-radius:12px;font:var(--t2)/1.4 var(--ui);box-shadow:0 8px 26px rgba(0,0,0,.45)}
 #demo-trav-panel header{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid rgba(201,162,74,.5);font-weight:700}
 #demo-trav-panel header button{margin-left:auto}
