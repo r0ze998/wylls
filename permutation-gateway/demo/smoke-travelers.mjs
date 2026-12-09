@@ -125,12 +125,26 @@ check(!/season|シーズン/i.test(await page.locator('#demo-trav-panel').innerT
 await shot('02-talk');
 const sec0 = await page.evaluate(() => globalThis.__wyllsDemo.section.get('travelers'));
 check(sec0?.v === 1 && sec0.talk?.tamsin === 1, `the talk is kept in the save's own section, v 1 (${JSON.stringify(sec0)})`);
-// a marker opens its own panel (one on screen)
+// a marker opens its own panel (one on screen). It is tapped where it can be seen, as a player taps it: the map's
+// markers lie under the HUD, and fix-503-trav found #503's goal card (top 166 px on an upright phone, owner Q-LDC2-1 (a))
+// over the first marker's centre — a forced centre click pressed the card, and a press outside the panel closes it.
 if (marks) {
-  const id = await page.locator('#demo-travelers .demo-trav').first().getAttribute('data-traveler');
-  await page.locator('#demo-travelers .demo-trav').first().click({ force: true });
+  const tap = await page.evaluate(() => {
+    for (const m of document.querySelectorAll('#demo-travelers .demo-trav')) {
+      const r = m.getBoundingClientRect();
+      for (const fy of [0.5, 0.25, 0.75, 0.1, 0.9]) for (const fx of [0.5, 0.25, 0.75]) {
+        const x = r.left + r.width * fx, y = r.top + r.height * fy;
+        if (m.contains(document.elementFromPoint(x, y))) return { id: m.dataset.traveler, x, y };
+      }
+    }
+    return null;
+  });
+  // (none clear — e.g. the English phone's one marker wholly under the goal card: the click goes to the marker itself)
+  const first = page.locator('#demo-travelers .demo-trav').first();
+  const id = tap?.id ?? await first.getAttribute('data-traveler');
+  if (tap) await page.mouse.click(tap.x, tap.y); else await first.dispatchEvent('click');
   await sleep(200);
-  check(await page.locator(`#demo-trav-panel [data-dt-name="${id}"]`).count() === 1, `tapping the marker of ${id} opens its panel`);
+  check(await page.locator(`#demo-trav-panel:not([hidden]) [data-dt-name="${id}"]`).count() === 1, `tapping the marker of ${id} opens its panel (${tap ? `where it shows, ${Math.round(tap.x)},${Math.round(tap.y)}` : 'no point of it clear of the HUD: clicked on the marker itself'})`);
 }
 await click('#demo-trav-panel [data-dt="close"]');
 check(await page.locator('#demo-trav-panel').isHidden(), 'Close hides the panel');
