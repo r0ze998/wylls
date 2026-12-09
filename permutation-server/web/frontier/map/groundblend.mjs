@@ -178,7 +178,7 @@ function swellSheet(seeds, rad) {
 // ------------------------------------------------------------------ shores
 const bodies = new Map();
 /**
- * The body of water hex (q, r) belongs to, found over every hex whose kind is known (`nameAt`): `{key, set, loops}`,
+ * The body of water hex (q, r) belongs to, found over every hex whose kind is known (`nameAt`): `{key, set, loops, sample}`,
  * `loops` the smoothed, worn coast (world px). The same body, and so the same coast, whichever tile asks: each loop
  * begins at its own top-left corner and the loops come top first (canonLoop), so not even the order of the points
  * depends on the asker. (landShape's loops begin wherever the flood fill from the asking hex met the coast first; what
@@ -199,8 +199,11 @@ export function waterBody(q, r, nameAt) {
     }
   }
   const loops = landShape(list).loops.map(canonLoop).sort((a, b) => a[0][1] - b[0][1] || a[0][0] - b[0][0]).map(smoothLoop);
-  const key = [...set].sort()[0];
-  const body = { key, set, loops };
+  // (fix-foam: `sample`, the hexes tile-water's sheet takes its colour from, spread evenly over the body in sorted order —
+  //  it was the set's first 16, i.e. the 16 nearest the hex that asked first, so the sheet's colour followed the asker)
+  const sorted = [...set].sort(), key = sorted[0];
+  const sample = sorted.length <= 16 ? sorted : Array.from({ length: 16 }, (_, i) => sorted[Math.floor((i * sorted.length) / 16)]);
+  const body = { key, set, loops, sample };
   bodies.set(key, body);
   return body;
 }
@@ -348,7 +351,7 @@ export function paintShores(g, tiles, { nameAt, colourAt, paints = () => true, b
   // (tile-water, `bodySheet` an alpha: each body under a thin sheet of ITS OWN tiles' mean colour — a pool, a lake of
   //  ice and a lagoon in one picture keep their own water, and what lies on a tile shows through)
   if (bodySheet !== null) for (const b of seen.values()) {
-    const cols = [...b.set].slice(0, 16).map(k => { const i = k.indexOf(','); return colourAt(Number(k.slice(0, i)), Number(k.slice(i + 1))); }).filter(Boolean);
+    const cols = b.sample.map(k => { const i = k.indexOf(','); return colourAt(Number(k.slice(0, i)), Number(k.slice(i + 1))); }).filter(Boolean);
     if (!cols.length) continue;
     const avg = [0, 1, 2].map(i => Math.round(cols.reduce((s, c) => s + c[i], 0) / cols.length));
     g.save(); g.beginPath(); loopPath(g, b.loops); g.clip('evenodd');

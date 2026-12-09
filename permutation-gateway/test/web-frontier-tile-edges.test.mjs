@@ -215,16 +215,18 @@ function shoreWorld() {
   for (let q = -4; q <= 12; q++) for (let r = -6; r <= 6; r++) tiles.push(tile(q, r, wet.has(`${q},${r}`) ? 'water' : names[(q * 7 + r * 3 + 99) % 4]));
   const by = new Map(tiles.map(t => [`${t.q},${t.r}`, t]));
   const nameAt = (q, r) => by.get(`${q},${r}`)?.name ?? null;
-  const colourAt = (q, r) => { const n = nameAt(q, r); return n ? [n.length * 20, 100 + n.length * 5, 60] : null; };
+  // (each water hex its own colour, as tile-water's waters: the body's sheet is a mean of some of its hexes)
+  const colourAt = (q, r) => { const n = nameAt(q, r); return !n ? null : n === 'water' ? [20 + ((q * 37 + r * 11 + 400) % 60), 90, 140 + ((q * 5 + r * 23 + 400) % 50)] : [n.length * 20, 100 + n.length * 5, 60]; };
   // four provinces (as map/sprites.mjs bakes one ground bitmap per province), by columns
   const provinces = [[-4, -1], [0, 3], [4, 7], [8, 12]].map(([a, b]) => tiles.filter(t => t.q >= a && t.q <= b));
   return { tiles, nameAt, colourAt, provinces };
 }
-test('fix-foam: the coast (foam, sand, shallows, reeds) bakes byte-identically over 3 cold loads x 6 province bake orders', async () => {
+test('fix-foam: the coast (foam, sand, shallows, body sheet, reeds) bakes byte-identically over 3 cold loads x 6 province bake orders', async () => {
   const GB = '../../permutation-server/web/frontier/map/groundblend.mjs';
   const { provinces, nameAt, colourAt } = shoreWorld();
   const orders = [[0, 1, 2, 3], [3, 2, 1, 0], [2, 0, 3, 1], [1, 3, 0, 2], [3, 0, 1, 2], [2, 3, 0, 1]];
-  let want = null, n = 0;
+  const want = [null, null];
+  let n = 0;
   for (let cold = 0; cold < 3; cold++) {
     // a cold load: a fresh copy of groundblend (its kept bodies of water empty)
     const gb = await import(`${GB}?fix-foam-cold=${cold}`);
@@ -236,15 +238,17 @@ test('fix-foam: the coast (foam, sand, shallows, reeds) bakes byte-identically o
         const list = oi % 2 ? [...provinces[p]].reverse() : provinces[p];
         gb.waterLoops(list, nameAt);
         const g = fullRecorder();
-        const drew = gb.paintShores(g, provinces[p], { nameAt, colourAt });
+        // (the tile-water sheet on the even orders, the plain half-alpha water on the odd ones)
+        const drew = gb.paintShores(g, provinces[p], { nameAt, colourAt, bodySheet: oi % 2 ? null : 0.35 });
         const dressed = paintShoreDress(g, provinces[p], gb.waterLoops(provinces[p], nameAt), {});
         got[p] = { drew, dressed, calls: JSON.stringify(g.calls) };
       }
-      if (!want) {
-        want = got;
-        for (const x of want) assert.ok(x.drew, 'every province has a coast');
-        assert.ok(want.some(x => x.calls.includes('"lineTo"')), 'something was drawn');
-      } else for (let p = 0; p < 4; p++) assert.equal(got[p].calls, want[p].calls, `cold load ${cold}, order ${order}: province ${p} baked differently`);
+      const w = want[oi % 2];
+      if (!w) {
+        want[oi % 2] = got;
+        for (const x of got) assert.ok(x.drew, 'every province has a coast');
+        assert.ok(got.some(x => x.calls.includes('"lineTo"')), 'something was drawn');
+      } else for (let p = 0; p < 4; p++) assert.equal(got[p].calls, w[p].calls, `cold load ${cold}, order ${order}: province ${p} baked differently`);
       n++;
     }
   }
@@ -289,6 +293,7 @@ test('fix-foam: the foam\'s dashes are the same wherever a loop begins; same den
   assert.doesNotMatch(s, /setLineDash/);
   assert.match(s, /if \(j % FOAM\.span === 0\) \{/);
   assert.match(s, /landShape\(list\)\.loops\.map\(canonLoop\)\.sort\(/);
+  assert.match(s, /const cols = b\.sample\.map\(k =>/, 'the sheet\'s colour from an even sample of the sorted body, not the flood fill\'s first 16');
   assert.doesNotMatch(s, /^import [^;]*tileedges|import\(['"][^'"]*tileedges/m, 'groundblend keeps its own tileHash (tileedges is the demo\'s chunk)');
   // the same seed as the shared contract
   for (const [q, r, k] of [[0, 0, 208], [-7, 13, 208], [123456, -98765, 204]]) assert.equal((await import('../../permutation-server/web/frontier/map/groundblend.mjs')).tileHash(q, r, k), tileHash(q, r, k));
