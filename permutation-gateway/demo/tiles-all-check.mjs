@@ -31,7 +31,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const fails = [];
 const check = (ok, what) => { say(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails.push(what); };
 if (opt.shots) mkdirSync(opt.shots, { recursive: true });
-const ALL_OFF = { tileart: 'off', tileprops: 'off', edges: 'off', pathvariety: 'off', tilefx: 'off', tilefields: 'off', tilewater: 'off', tilesea: 'off' };
+const ALL_OFF = { tileart: 'off', tileprops: 'off', edges: 'off', pathvariety: 'off', tilefx: 'off', tilefields: 'off', tilewater: 'off', tilesea: 'off', tileweather: 'off' };
 const only = k => Object.entries(ALL_OFF).filter(([n]) => n !== k).map(([n, v]) => `&${n}=${v}`).join('');
 const CONFIGS = {
   main: { label: 'main', qs: '', main: true }, main2: { label: 'main (2nd run, control)', qs: '', main: true }, off: { label: 'tiles-all, ?tiles=off', qs: '&tiles=off' },
@@ -44,6 +44,7 @@ const CONFIGS = {
   water: { label: 'tile-water only', qs: only('tilewater') }, nowater: { label: 'tiles-all without tile-water (?tilewater=off)', qs: '&tilewater=off' },
   // (demo-sea: everything but the sea past the land and its river)
   nosea: { label: 'without the sea and river (?tilesea=off)', qs: '&tilesea=off' },
+  weather: { label: 'tile-weather only', qs: only('tileweather') },
   all: { label: 'tiles-all, everything on', qs: '' }, calm: { label: 'tiles-all, Effects off + reduced motion', qs: '', calm: true },
 };
 const pre = '/wylls/', base = `https://r0ze998.github.io${pre}`, hostOrigin = new URL(base).origin;

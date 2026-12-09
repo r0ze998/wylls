@@ -73,6 +73,15 @@ if (globalThis.document) pathFxChunk().then(({ startSciencePathFx }) => startSci
 // ?tilefx=off: the map without them (the perf "before"). __wyllsTileFx: the probe reads its per-frame figures.
 const tileFxOff = tileSwitchOff('tilefx');   // (tiles-all: the one switch list, map/tileswitch.mjs — ?tilefx=off|0, ?tiles=off)
 if (globalThis.document && !tileFxOff) pathFxChunk().then(({ installTileFx }) => { globalThis.__wyllsTileFx = installTileFx(pageFx); }, () => { /* no chunk: no tile effects */ });
+// tile-weather: weather over the land at the near view (map/tileweather.mjs, same chunk): snow on the snow land, ash and
+// embers over the volcanic land, showers that come and go over the temperate land, gusts of sand, banks of mist — visual
+// only, demo only (local play and the devnet page never start it); Effects off = none, reduced motion = still mist only.
+// It reads the turn's NUMBER (where the fronts are now) and the selected tile (kept clear). ?tileweather=off / ?tiles=off.
+const tileWeatherOff = tileSwitchOff('tileweather');
+// (owner Q-VPR634-1 (b): no weather on the tiles the village's buildings stand on — the board record's plots, the same
+//  list map/sprites.mjs draws the buildings from: none on a view that shows every nation's land)
+const tileWeatherPlots = () => { const sv = fstate.FS?.survey; return sv && !sv.showAll ? sv.board?.work?.plots ?? null : null; };
+if (globalThis.document && !tileWeatherOff) pathFxChunk().then(({ installTileWeather }) => { globalThis.__wyllsTileWeather = installTileWeather(pageFx, { turn: () => fstate.FS.nowBell ?? 0, selected: () => (Number.isInteger(fstate.FS?.selected?.idx) && fstate.FS.selected.kind !== 'province' ? fstate.FS.selected : null), plots: tileWeatherPlots }); }, () => { /* no chunk: no weather */ });
 
 // the demo's single-player goal (its card, the castle flags on the map and the result screen: goalhud.mjs) and its
 // travelers (their markers on the map, the list and the talk / trade panel: travelhud.mjs) and its background music
