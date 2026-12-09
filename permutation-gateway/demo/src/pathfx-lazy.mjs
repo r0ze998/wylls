@@ -21,3 +21,5 @@ export { startTileProps } from './tileprops-hud.mjs';
 export { startTileWater } from './tilewater-start.mjs';
 // tile-fx: the ambient tile effects (lava, mist, glints, foam, birds, smoke, lit path buildings), started by page-app.mjs
 export { installTileFx } from '../../../permutation-server/web/frontier/map/tilefx.mjs';
+// (multitile-bld: the headline buildings over 2–3 hexes — bigbld-hud.mjs; only with ?bigbld=on, default off)
+export { startBigBuildings } from './bigbld-hud.mjs';

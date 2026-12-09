@@ -415,6 +415,13 @@ export const tileLook = () => LOOK;
 let WATER = null;
 export function setTileWater(water) { WATER = water ?? null; for (const a of ARTS) a.relook(); }
 export const tileWater = () => WATER;
+/**
+ * multitile-bld: a few headline buildings of the win paths drawn as ONE sprite over 2–3 hexes (map/bigbld.mjs:
+ * {version, plan, fade, selected}), VISUAL ONLY. A lazy chunk's object, handed over by the walletless demo behind
+ * ?bigbld=on (demo/src/bigbld-hud.mjs); null on every other page and by default: the one-hex art, as ever.
+ */
+let BIG = null;
+export function setBigBuildings(big) { BIG = big ?? null; for (const a of ARTS) { a.modelSig = null; a.onLoad(); } }
 /** (tiles-all) One colour map per biome for tile-edges' code-drawn fringe and reeds (map/tilelook.mjs ink); cleared with the look. */
 let EDGE_INK = {};
 /** (on-tile props) A sprite's whole cell at @1x, when its roster gives no opaque box. */
@@ -1654,6 +1661,8 @@ export class SpriteArt {
         else if (t.path && !far) for (const id of t.path) { const img = this.image('paths', s.key, id); if (img) raise(t.x, t.y, () => draw(img, t)); }
         return;
       }
+      // (multitile-bld: a hex under a headline building's sprite draws nothing of its own; the building is drawn after the props)
+      if (bigAt?.has(t)) return;
       // a Seat's camp spreads over its province's centre and six neighbours
       if (!CENTRE_LAND && t.centre && t.ring === 1) {
         const es = ART_SIZES[Math.min(ART_SIZES.length - 1, ART_SIZES.indexOf(s) + 1)], kk = RADIUS / es.r, m = 1.8;
@@ -1805,8 +1814,48 @@ export class SpriteArt {
     // before what stands on it (it ran across the crowns of a wood and the face of a mountain once those stood upright),
     // and so under the hosts, the people and their labels too
     if (has('props') && !far) for (const e of entries) if (e.fog !== 'unopened') this.frame(ctx, { p: e.p, q: e.q, fog: 'clear', selected: e.selected, zoom, sv: svOf(e), survey });
+    // (multitile-bld, ?bigbld=on in the walletless demo: map/bigbld.mjs plans which free hexes a headline building's sprite
+    //  covers this frame — surveyed open land with nothing standing, away from the hero's ring; else the one-hex art)
+    let bigAt = null;
+    if (BIG && !far && has('props')) {
+      const heroRing = new Set();
+      for (const u of tiles) if (u.hero) for (const [dq, dr] of EDGE_DIRS) heroRing.add(keyOf(u.q + dq, u.r + dr));
+      const hostAt = new Set();
+      for (const e of entries) for (const h of e.prov?.entries ?? []) if (h.state >= 1 && h.state <= 3) hostAt.add(`${e.p},${e.q},${h.tile}`);
+      for (const a of survey?.board?.arrivals ?? []) hostAt.add(`${a.p},${a.q},${a.tile}`);
+      const sel = BIG.selected?.();
+      if (sel && Number.isInteger(sel.idx)) hostAt.add(`${sel.p},${sel.q},${sel.idx}`);
+      try {
+        bigAt = BIG.plan(tiles, { at: (q, r) => byHex.get(keyOf(q, r)), ready: id => !!this.image('bigbld', s.key, id),
+          shown: u => !u.cloud && u.lv >= L2 && !u.hero,
+          free: u => !u.cloud && u.lv >= L2 && SITE_LAND.has(u.name) && u.site === undefined && !u.camp && !u.relic && !u.waystone && !u.path && !u.river && !u.hero && !heroRing.has(keyOf(u.q, u.r)) && !plotsBy?.has(`${u.p},${u.pq},${u.idx}`),
+          busy: u => hostAt.has(`${u.p},${u.pq},${u.idx}`) });
+      } catch { bigAt = null; }
+    }
+    // one headline building: its sprite about the footprint's centroid, standing upright; what stands on a tile in front
+    // of it is cut out of it (as from a host's figure, below), so the depth reads right. Hosts and marks come after it.
+    const bigOf = (e) => {
+      const img = this.image('bigbld', s.key, e.sprite);
+      if (!img) return;
+      const c = e.cell, pic = e.foot.some(u => u.lv === L2) ? mutedSprite(img) : img;
+      const put = (gg) => { gg.save(); if (e.fade) gg.globalAlpha *= BIG?.fade ?? 0.5; gg.imageSmoothingEnabled = true; gg.drawImage(pic, e.x - c.ax, e.y - c.ay + TOP_LIFT, c.w, c.h); gg.restore(); };
+      const front = e.front.filter(u => !u.cloud && !bigAt.has(u));
+      const m = ctx.getTransform?.() ?? null, sc = front.length && m && m.a > 0 ? this.bigScratch ??= spare(8, 8) : null, sg = sc?.getContext?.('2d') ?? null;
+      if (!sg) { raise(e.x, e.y, () => put(g)); return; }
+      const pad = c.h * 0.5;
+      const x0 = Math.floor((e.x - c.ax - pad) * m.a + m.e), y0 = Math.floor((e.y - c.ay + TOP_LIFT - pad) * m.d + m.f);
+      const w = Math.ceil((c.w + pad * 2) * m.a) + 2, hh = Math.ceil((c.h + pad * 2) * m.d) + 2;
+      if (sc.width < w || sc.height < hh) { sc.width = Math.max(sc.width, w); sc.height = Math.max(sc.height, hh); }
+      sg.setTransform(1, 0, 0, 1, 0, 0); sg.globalCompositeOperation = 'source-over'; sg.globalAlpha = 1; sg.clearRect(0, 0, sc.width, sc.height);
+      sg.setTransform(m.a, m.b, m.c, m.d, m.e - x0, m.f - y0);
+      g = sg; raise(e.x, e.y, () => put(sg));
+      sg.globalCompositeOperation = 'destination-out'; for (const u of front) propsOf(u); g = ctx;
+      sg.globalCompositeOperation = 'source-over';
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(sc, 0, 0, w, hh, x0, y0, w, hh); ctx.restore();
+    };
     // pass 2: props, holdings, cloud sea
     if (has('props')) { for (const t of tiles) propsOf(t); for (const t of tiles) if (t.hero && !t.cloud && t.state === 1 && t.owner < 6 && t.lv >= L2 && !far) villageOf(t); }
+    if (bigAt?.size) for (const e of [...bigAt.values()].filter(v => v.role === 'anchor').sort((a, b) => a.fy - b.fy || a.x - b.x)) bigOf(e);   // (multitile-bld: back to front)
     // the far view's bitmap stops here: land, props, holdings, territory (map/sprites.mjs farBitmap)
     if (far || part === 'props') return tiles.length;
     fxOver(ctx, { zoom, tiles });   // idle life over the props, under the hosts: cloud shadows, chimney smoke (fx/idle.mjs)
