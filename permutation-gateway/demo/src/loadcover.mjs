@@ -143,6 +143,14 @@ export function topUnderCover(doc, x, y) {
   return doc.elementsFromPoint ? doc.elementsFromPoint(x, y).find(e => !inCover(e)) ?? null : null;
 }
 
+/** topUnderCover that also looks through the overlay layers `sel` (prep-503hit, Q-503HIT-3: a camp tent's hit test looks through
+ *  the travelers' markers — they walk over the map — so a tent under one is placed, not popped in once it walked off). */
+export function topUnderLayers(doc, x, y, sel) {
+  const top = topUnderCover(doc, x, y);
+  if (!top?.closest?.(sel)) return top;
+  return doc.elementsFromPoint ? doc.elementsFromPoint(x, y).find(e => !inCover(e) && !e.closest?.(sel)) ?? null : null;
+}
+
 const r = n => Math.round(n);
 const rectKey = el => { if (!el || !el.getClientRects().length) return '-'; const b = el.getBoundingClientRect(); return `${r(b.left)},${r(b.top)},${r(b.width)},${r(b.height)}`; };
 
@@ -152,6 +160,43 @@ export function frameKey(doc = globalThis.document, cam = globalThis.__wyllsMap?
   const v = cam?.drawn;
   parts.push(doc.body?.dataset.drawer ?? '', v ? `${r(v.x)},${r(v.y)},${v.zoom.toFixed(4)}` : '-');
   return parts.join('|');
+}
+
+/**
+ * (prep-503hit, ★ answer to Q-503HIT-1 — awaiting r0ze: nothing moves after the load cover lifts) THE LIFT IS NOT A HOVER.
+ * A mouse resting where the nation banners stand when the cover goes gets `pointerover` / `mouseover` from the browser
+ * itself (the element under it changed, the pointer did not move): the page took that as the banner looked at
+ * (app.mjs mountNationFocus → `wylls:nation-focus`) and flew the map to that nation right after the lift — and on an
+ * upright phone the town plates then moved under the Travelers button, which must leave them (Q-503B2-1 (b)): it jumped
+ * (test-gaps-25-cover C). From the cover's going until the pointer really moves (a move to another point, a press, a
+ * touch, the wheel, a key), those boundary events stop at the window. Runs whether the page's watcher or anything else
+ * takes the cover away (a test holding it). `pos` of a pointer event → [x, y]; pure parts are `liftHover` below.
+ */
+export function liftHover(state, ev) {
+  // state: {gone, at: [x, y] | null, armed}; ev: {type, x, y, cover} (cover: the cover still in the page). → {state, stop}
+  const s = { ...state };
+  const moveLike = ev.type === 'pointermove' || ev.type === 'mousemove';
+  const press = /^(pointerdown|mousedown|touchstart|wheel|keydown)$/.test(ev.type);
+  if (ev.cover) { if (moveLike || press) s.at = [ev.x, ev.y]; return { state: s, stop: false }; }
+  if (!s.gone) { s.gone = true; s.armed = true; }
+  if (!s.armed) return { state: s, stop: false };
+  if (press || (moveLike && !(s.at && s.at[0] === ev.x && s.at[1] === ev.y))) { s.armed = false; return { state: s, stop: false }; }
+  if (moveLike) return { state: s, stop: false };
+  return { state: s, stop: /^(pointerover|mouseover|pointerenter|mouseenter)$/.test(ev.type) };
+}
+export function startLiftHoverGuard(win = globalThis, doc = globalThis.document) {
+  const cover = doc?.getElementById?.(COVER_ID);
+  if (!cover || win.__wyllsLiftHover) return;
+  let st = { gone: false, at: null, armed: false };
+  const on = e => {
+    const r = liftHover(st, { type: e.type, x: Math.round(e.clientX ?? -1), y: Math.round(e.clientY ?? -1), cover: cover.isConnected && !cover.hidden });
+    st = r.state;
+    if (r.stop) e.stopImmediatePropagation();
+    if (st.gone && !st.armed) { for (const t of TYPES) win.removeEventListener(t, on, CAP); win.__wyllsLiftHover = 'done'; }
+  };
+  const TYPES = ['pointermove', 'mousemove', 'pointerdown', 'mousedown', 'touchstart', 'wheel', 'keydown', 'pointerover', 'mouseover', 'pointerenter', 'mouseenter'], CAP = { capture: true, passive: true };
+  for (const t of TYPES) win.addEventListener(t, on, CAP);
+  win.__wyllsLiftHover = 'on';
 }
 
 /** Watch the page and take the cover away once the first screen rests (see above). Idempotent; no cover, nothing to do. */
