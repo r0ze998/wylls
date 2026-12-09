@@ -143,6 +143,26 @@ export function pickGroup(shapes, slotsFor, view, taken = [], hit = () => true, 
 /** Where a marker's foot stands: at its tile's point `y`, or above a name plate `rise` px high there (6 px air). Pure. */
 export const overPlate = (y, rise) => (Number.isFinite(rise) && rise > 0 ? y - rise - 6 : y);
 
+/**
+ * (fix-503-trav2, owner Q-503T-1 (a), r0ze 2026-12-09 18:05) How far down (screen px) the opening camera moves the map so that no marker starts
+ * under what hangs over the top of an upright phone's map: the goal card (top 166 px, owner Q-LDC2-1 (a)) and the
+ * Travelers button under it. A marker there could not be tapped — the tap hit the card. All markers move together, so
+ * the drop grows until none of them, moved, meets a block; 0 when none does; null when it would take more than `max`
+ * (an unfolded card: the camera is left alone). Boxes are {l, t, r, b}. Pure (tests read it).
+ */
+export function clearDrop(marks, blocks, max = Infinity, air = 4) {
+  const meets = (m, k, dy) => m.l < k.r && m.r > k.l && m.t + dy < k.b && m.b + dy > k.t;
+  let dy = 0;
+  for (let round = 0; round <= marks.length * blocks.length; round++) {
+    let next = dy;
+    for (const m of marks) for (const k of blocks) if (meets(m, k, dy)) next = Math.max(next, Math.ceil(k.b + air - m.t));
+    if (next === dy) return dy > max ? null : dy;
+    dy = next;
+    if (dy > max) return null;
+  }
+  return null;
+}
+
 const CSS = `
 .demo-trav{position:fixed;z-index:3;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;font:700 11px/1 var(--ui);background:none;border:0;padding:0;cursor:pointer;color:inherit}
 .demo-trav svg{filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
@@ -375,7 +395,47 @@ export function startTravelHud(doc = globalThis.document) {
       if (el.style.left !== l) el.style.left = l;
       if (el.style.top !== t) el.style.top = t;
     }
+    clearCard();
     if (soon < Infinity) loop.wakeIn(Math.max(16, soon));
+  }
+
+  // (fix-503-trav2, owner Q-503T-1 (a), r0ze 2026-12-09 18:05, as fix-lp75 pans before the build fan opens) On an upright phone the goal card hangs
+  // over the top of the map, and fix-503-trav found the first traveler's marker under it before joining (a tap there hit
+  // the card). While the camera rests where the page put it (not moved by the player), the map is moved down just
+  // enough that no marker on screen starts under (or above, in the strip it would walk down from) the card or the
+  // Travelers button: zoom kept, at most twice per place the page put the camera (the opening, the landing after
+  // joining), never after a drag or a pinch, none while the card is unfolded (owner r0ze 2026-12-09 18:05, Q-503T-1 (a),
+  // inbox 2026-12-09-1805-r0ze-503t.md). A traveler that later walks under the card is still in the Travelers list.
+  let cardKey = '', cardMine = '', cardPans = 0;
+  function clearCard() {
+    const cam = map?.cam;
+    if (innerWidth >= 760 || !cam?.view || cam.userMoved || cam.moving || typeof map.unproject !== 'function' || typeof map.setView !== 'function') return;
+    const card = doc.getElementById('demo-goal');
+    // (each block reaches up to the top of the screen: a marker in the strip above the card, or walking down into sight
+    //  there, would walk under the card next — fix-503-trav2 saw a walking traveler do so a second after the landing)
+    const blocks = [card, list].filter(e => e && !e.hidden && seen(e)).map(box).filter(b => b.r > b.l && b.b > b.t).map(b => ({ ...b, t: 0 }));
+    const ms = [...marks.children].map(box);
+    if (!blocks.length || !ms.length || !seen(card)) return;
+    // (owner r0ze 18:05, Q-503T-1 (a): none while the card is unfolded — its body open, the player is reading it)
+    if (!card.classList.contains('folded')) { marks.dataset.clear = 'unfolded'; return; }
+    // (looked at again when the camera, the card, the button or the set of markers on screen changes — not as they walk)
+    const v = cam.view, at = `${v.x}|${v.y}|${v.zoom}`, ids = [...marks.children].map(e => e.dataset.id).sort().join(',');
+    const key = `${at}|${ids}|${blocks.map(b => [b.l, b.r, b.b].map(Math.round).join(',')).join(';')}`;
+    if (key === cardKey) return;
+    cardKey = key;
+    if (at !== cardMine) cardPans = 0;
+    if (cardPans >= 2) { marks.dataset.clear = `${cardPans}:full`; return; }
+    const dy = clearDrop(ms, blocks, Math.round(innerHeight * 0.35));
+    // (what the last look decided, for the smoke's message: nudges at this place : the drop, 0 clear, 'cap' too far)
+    marks.dataset.clear = `${cardPans}:${dy ?? 'cap'}`;
+    if (!dy) return;
+    const x = innerWidth / 2, y = innerHeight / 2, a = map.unproject(x, y, { logical: true }), b = map.unproject(x, y - dy, { logical: true });
+    if (![a?.x, a?.y, b?.x, b?.y].every(Number.isFinite)) return;
+    const calm = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    map.setView({ x: v.x + b.x - a.x, y: v.y + b.y - a.y, zoom: v.zoom }, { auto: true, ms: calm ? 0 : 450, kind: 'fly' });
+    cardPans++;
+    const w = cam.view; cardMine = `${w.x}|${w.y}|${w.zoom}`;
+    loop.wake();
   }
 
   async function doTrade(side) {
