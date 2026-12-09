@@ -249,6 +249,9 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
     rival-race warning ("… wins in N turns unless you take one back", "…'s great work is 83% built", "the world council
     chose …") is told any more. Attacks on your own castles still are (fix-loop47).
   - "Looking ahead" (below) is gone from the "While you wait" panel: all of it, not only its science sentence (#414).
+    Since fix-lp84 (Q-LP83-6 ★a) the whole panel says only "Victory: the game is over" (or "Defeat: …"), that orders
+    still go through but change nothing, and a "Play again" button: no timers and no "Things you can do" (Build, Train,
+    Verify a real battle). On a phone it is in the sheet at rest (no drawer open).
   - The council part stands as judged too (§2e, "After the result").
   - The rival nations stop: no more castle waves, contributions, caravans, expeditions, requests, aid or councils.
   - Orders are not refused: a march you seal is still sent.
