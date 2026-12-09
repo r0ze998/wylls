@@ -90,10 +90,13 @@
 //   - a training at a village of the viewer's own is played once, of an order of this browser's own too — the page's
 //     stage walks no recruits in while the living map is on (unit 6, 2026-12-09: until then a landed order's recruits
 //     were the stage's) —: the record at a village with an order of this browser's own to train there that has had no
-//     last word waits for that word, landed or refused, and plays after it — news for WAITED_NEWS_MS from it, not
-//     played if no word came —, each order by its own mark, for OWN_ORDER_MS at most (unit 4 and its review,
-//     2026-12-08; unit 6); its recruit sets out from where the land allows a figure — the board's tiles and the map's
-//     own figures of the frame, asked as the reserve's row is, at the picture's zoom —, and the moment keeps where
+//     last word waits for that word, landed or refused, through the looks before it, and plays after it — news for
+//     WAITED_NEWS_MS from the word that leaves no order there waiting, not played if no word came —, each order by
+//     its own mark, for OWN_ORDER_MS at most (unit 4 and its review, 2026-12-08; unit 6); with the page's own stage on
+//     the same engine and bus, one recruit walks in all, the page shown as the order lands or hidden then (the first
+//     round of unit 6's check, 2026-12-09); its recruit sets out from where the land allows a figure — the board's
+//     tiles and the map's own figures of the frame, asked as the reserve's row is, at the picture's zoom —, and the
+//     moment keeps where
 //     (938, unit 5);
 //   - the players' characters among the map's own figures of the frame are handed to the four painters of the
 //     reserve's row: its figures, the trodden earth under them, their boxes and their line stand clear of another
@@ -178,7 +181,7 @@ import { emit as busEmit } from '../../permutation-server/web/frontier/fx/bus.mj
 import { installEffects } from '../../permutation-server/web/frontier/fx/effects.mjs';
 import { createEngine } from '../../permutation-server/web/frontier/fx/engine.mjs';
 import { paintSmoke } from '../../permutation-server/web/frontier/fx/idle.mjs';
-import { TOLL_CLEAR, recruitsElsewhere } from '../../permutation-server/web/frontier/fx/stage.mjs';
+import { TOLL_CLEAR, installStage, recruitsElsewhere } from '../../permutation-server/web/frontier/fx/stage.mjs';
 import { tileWhat } from '../../permutation-server/web/frontier/hud/place.mjs';
 import { createLabelPass } from '../../permutation-server/web/frontier/map/labelpass.mjs';
 import { marcherUnit } from '../../permutation-server/web/frontier/map/marcher.mjs';
@@ -2725,8 +2728,42 @@ test('a training at a village of the viewer\'s own is played here once, while it
   // recruitsElsewhere, says so of an order to train as it lands —, and does again once the living map is taken off
   const TRAIN = { id: 'Train#1', name: 'Train', faction: 0, tile: VIL };
   const w = world({ motion: 'full' });
-  try { ourVillage(w); assert.equal(recruitsElsewhere(TRAIN), true, 'on: an order\'s recruits are the living map\'s'); } finally { w.end(); }
+  try {
+    ourVillage(w);
+    assert.equal(recruitsElsewhere(TRAIN), true, 'on: an order\'s recruits are the living map\'s');
+    // (…the page hidden too: the living map plays the record once the page is shown, while it is news. A seam that
+    // said the stage's while the page was hidden had the stage walk its recruits in, and the living map its one after
+    // them, and passed every test: the first round of unit 6's check)
+    w.setHidden(true);
+    assert.equal(recruitsElsewhere(TRAIN), true, 'on, the page hidden: the living map\'s all the same');
+  } finally { w.end(); }
   assert.equal(recruitsElsewhere(TRAIN), false, 'taken off: the stage\'s');
+  // …and with the page's own stage on the same engine and the same bus (fx/stage.mjs installStage), as the page has
+  // it: of an order to train that lands while the living map is on, the stage plays the landing's light and walks no
+  // recruit in — none of its file to come either: the engine's `playing()` names what is still to begin —, and the
+  // living map walks its one in from the record; the page shown as the order lands, or hidden then and shown again
+  // while the record is news. (Until the first round of unit 6's check the seam was asked alone, and no test had the
+  // stage and the living map on one page)
+  const withStage = hidden => {
+    const x = world({ motion: 'full' });
+    const stage = installStage(x.engine);
+    try {
+      ourVillage(x);
+      word(['action:busy']); word(['action:sent']);
+      x.pass(300);
+      if (hidden) x.setHidden(true);
+      word(['action:landed']);
+      const landing = x.engine.playing();
+      x.fs.chronicle = [trainedAt(41)];
+      x.pass(hidden ? 10_000 : 300);
+      if (hidden) x.setHidden(false);
+      x.picture();
+      const entries = x.added.filter(s => s.name === 'living:train').length;
+      return { light: landing.includes('flash'), walkers: landing.filter(n => n === 'walker').length, entries };
+    } finally { stage.off(); x.end(); }
+  };
+  assert.deepEqual(withStage(false), { light: true, walkers: 0, entries: 1 }, 'the stage on the page: its light, none of its recruits, and the living map\'s one');
+  assert.deepEqual(withStage(true), { light: true, walkers: 0, entries: 1 }, '…the page hidden as the order lands, shown again 10 s later');
   // while it is news: 45 s of the viewer's own time (living/index.mjs trainings, `fresh`), in a world whose clock runs
   // faster too — one whose turn is thirty seconds runs at twenty times the viewer's own time: 900 s of its clock. (A
   // world more than 26⅔ times as fast keeps less: the facts hold two turns of trainings — living/facts.mjs
@@ -2747,11 +2784,20 @@ test('a training at a village of the viewer\'s own is played here once, while it
   // read on its way: played after the word, once, and noted as having waited
   assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [['action:landed']]), waited, 'read on its way, then landed: played here after the landing');
   assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [['action:refused']]), waited, 'read on its way, then refused: played here after it');
+  // …through the looks before the word — the board is drawn again and again, the page shown, while the order is on
+  // its way: the record waits on. (A look before the word let it go — the order's recruit walked in nowhere, the stage
+  // walking none —, and no test saw it: each look of `read` came after the word, and `waits` and `old` are the same
+  // value. The first round of unit 6's check)
+  const look = x => x.picture();
+  assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [300, look, 300, look, ['action:landed']]), waited, 'read on its way, the board drawn twice more before the landing: played after it, once');
+  assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [300, look, 300, look, ['action:refused']]), waited, '…before the refusal: played after it, once');
   // …however long the word takes — by then the record is no news by its own time: the chain's clock went on too —,
   // and not before it
   const later = ms => [x => x.setChain(4 * BELL_SECS + 100 + ms / 1000), ms];
   assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [...later(200_000), ['action:landed']]), waited, 'landed 200 s after the read: played after it all the same');
   assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [...later(200_000)]), waits, '…and not while there is no word');
+  const chainAt = s => x => x.setChain(4 * BELL_SECS + 100 + s);
+  assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [chainAt(100), 100_000, look, chainAt(200), 100_000, look, ['action:landed']]), waited, '…the board drawn twice on the way: played after it all the same');
   // news for WAITED_NEWS_MS from the word — 45 s, as long as a record is news when it is read —: a board not drawn
   // until after that — the page hidden — plays it nowhere
   const hide = x => x.setHidden(true), show = x => x.setHidden(false);
@@ -2768,6 +2814,7 @@ test('a training at a village of the viewer\'s own is played here once, while it
   // …and a record that waited is let go when its order is waited for no longer: no word, no news
   assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [OWN_ORDER_MS - 1000]), waits, 'read on its way, still no word just within OWN_ORDER_MS of the sending');
   assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [OWN_ORDER_MS]), old, 'read on its way, and no word came within OWN_ORDER_MS: played nowhere');
+  assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [OWN_ORDER_MS / 2, look, OWN_ORDER_MS / 2 - 1000, look, ['action:landed']]), waited, 'read on its way, the board drawn on the way, landed just within OWN_ORDER_MS of the sending: played after it');
   // each order by its own mark: one refused while another to train at the same village has had no last word; and a
   // record that waited for two plays after the word that leaves neither waiting, news from that word
   const one = ['Train', VIL, 'Train#1'], two = ['Train', VIL, 'Train#2'];
@@ -2775,6 +2822,11 @@ test('a training at a village of the viewer\'s own is played here once, while it
   assert.deepEqual(read([['action:busy', ...one], ['action:busy', ...two], ['action:refused', ...one]], 300, [['action:landed', ...two]]), waited, 'and then the other lands: played after it');
   assert.deepEqual(read([['action:busy', ...one], ['action:busy', ...two]], 300, [['action:landed', ...one]]), waits, 'read while both wait, and one lands: it waits for the other');
   assert.deepEqual(read([['action:busy', ...one], ['action:busy', ...two]], 300, [['action:landed', ...one], 60_000, ['action:landed', ...two]]), waited, '…which lands a minute later: played after that word, news from it');
+  assert.deepEqual(read([['action:busy', ...one], ['action:busy', ...two]], 300, [['action:landed', ...one], 300, look, 60_000, look, ['action:landed', ...two]]), waited, '…the board drawn between the two words: played after the later one');
+  // …and a word that leaves another order there waiting is no word of the record: where that other never has its
+  // word, the record is played nowhere, though a word came within WAITED_NEWS_MS of its letting go (the first round of
+  // unit 6's check: no test held it)
+  assert.deepEqual(read([['action:busy', ...two]], 300, [OWN_ORDER_MS - 20_300, ['action:busy', ...one], ['action:landed', ...one], 20_300]), old, 'read while one waits; another set out there lands 20 s before the first stops being waited for, and the first never has its word: played nowhere');
   // …and so where the other was set out after the first had its word, before the record was looked at again
   assert.deepEqual(read([['action:busy', ...one], ['action:sent', ...one]], 300, [['action:landed', ...one], ['action:busy', ...two], 60_000, ['action:landed', ...two]]), waited, 'read on its way, landed, another set out there before the next look and landed a minute later: played after the later word');
   // sixteen orders are kept at most, the one last heard of longest ago forgotten first: with fifteen more at other

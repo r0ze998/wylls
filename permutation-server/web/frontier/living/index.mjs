@@ -1042,8 +1042,10 @@ export function startLiving({ map, engine: pageEngine = fx, fs = FS, fogTrial = 
   //   the recruits    (the page's stage, not a painter) an order of this browser's own to train that lands walks no
   //                   recruits in on the stage: its one recruit walks in here, from the record of its training, from
   //                   where the land allows a figure (`trainings`; fx/stage.mjs setRecruitsElsewhere). Not while the
-  //                   page is one the living map is held off — under the fog —: the stage's again from that picture,
-  //                   as the living map plays nothing more there (`shut`)
+  //                   page is one the living map is held off — under the fog —: the stage's again from the moment the
+  //                   page says so, before any picture (`barred` is asked as the stage asks), as from that picture
+  //                   the living map plays nothing more there (`shut`). (Until the first round of unit 6's check
+  //                   this said "from that picture")
   setScaffoldStages(true);
   setSmokeRule(() => false);
   setWorkshopPlace([...FORGE_PLACE]);

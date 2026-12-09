@@ -28,7 +28,8 @@
 // check of that unit ([U42], [U43]: each passed every test then), and five of its third ([U44]–[U48], 2026-12-09:
 // each passed every test then), and — 2026-12-09 too, with unit 6 (the recruits of an order of this browser's own
 // walked in by the living map, not by the page's stage: 968) — eleven the implementer wrote for the lines that unit
-// gave living/index.mjs ([U49]–[U59]). With unit 6, five of unit 4's are no longer run — what they rewrote, the
+// gave living/index.mjs ([U49]–[U59]) and three of the first round of its check ([U60]–[U62]: each passed every test
+// then). With unit 6, five of unit 4's are no longer run — what they rewrote, the
 // landings the stage's recruits were told by, is gone: [U07], [U08], [U13], [U14], [U35] (their record is where they
 // stood) —, and eight are written anew for the same rules in the lines of now ([U01], [U02], [U06], [U09], [U10],
 // [U26], [U27], and [U37] of unit 5; the words of six more say what they do now: [U25], [U33], [U04], [U11], [U12],
@@ -94,7 +95,9 @@
 // hand the map's figures to the painters of the reserve's row and to the recruit's walk that passed every test
 // ([U44]–[U48]), and the board's test was mended for them — a mending that has had no independent look: three rounds
 // are all a unit's check is given. The eleven of unit 6 ([U49]–[U59]) are the implementer's, written before that
-// unit's check, as are the rows of unit 4 written anew for it.
+// unit's check, as are the rows of unit 4 written anew for it; the first round of that check wrote three that passed
+// every test ([U60]–[U62]: a look before the order's word, another order still waiting at the village, the page
+// hidden as the order lands), and the board's test was mended for them.
 //
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/unseal-mutants.mjs [words]
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/unseal-mutants.mjs --self
@@ -737,6 +740,12 @@ const MUTANTS = [
   ['recruits', IX, 'the living map does not tell the page\'s stage that the recruits are its own: an order to train that lands has its recruits walked in twice — the stage\'s file of three to six from before the village, a lake where there is one, and the living map\'s recruit [U57]', '  setRecruitsElsewhere(() => !barred());\n', ''],
   ['recruits', IX, 'a record that waited is read again as any other, as until unit 6: played at the next look only while it is news by its own time — an order that took more than 45 seconds to land has no recruit at all —, and noted as not having waited [U58]', '{ heldTrains.delete(seq); news.push({ ...h.t, waited: true }); }', '{ heldTrains.delete(seq); seenTrainings.delete(seq); }'],
   ['recruits', IX, 'taken off, the living map leaves the stage\'s seam saying the recruits are walked in elsewhere: with no living map on, an order to train lands with no recruit at all [U59]', '      setRecruitsElsewhere(null);\n', ''],
+  // (the first round of unit 6's check, 2026-12-09: three that passed every test then — each look of the board's
+  // training test came after the order's word, and the stage's seam was asked of a page that was shown; the board's
+  // test was mended for them)
+  ['recruits', IX, 'a record that waits is let go at a look before its order\'s word: read on the order\'s way, the board drawn again before the landing, it is played nowhere — the order\'s recruit walks in nowhere, the stage walking none [U60]', 'if (!waiting(h.k) && !(wall() - (h.word', 'if (!(wall() - (h.word'],
+  ['recruits', IX, 'a word of an order is taken as the word of the records at its village while another order there still waits: one read while that other waited is played after the first\'s landing, as the other stops being waited for with no word [U61]', '    if (!waiting(k)) for (const h of heldTrains.values()) if (h.k === k) h.word = wall();\n', '    for (const h of heldTrains.values()) if (h.k === k) h.word = wall();\n'],
+  ['recruits', IX, 'the stage\'s seam says the living map\'s only while the page is shown: an order that lands while the page is hidden has the stage walk its recruits in, and the living map its one too once the page is shown again within the news — twice [U62]', 'setRecruitsElsewhere(() => !barred());', 'setRecruitsElsewhere(() => !barred() && !hidden());'],
 ].map(([kind, file, name, find, put]) => ({ kind, file, name, find, put }));
 
 // `--not-held`: rewrites a check brought that the tests do NOT catch, each with why it is left so. The tool runs them
