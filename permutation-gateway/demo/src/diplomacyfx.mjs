@@ -496,7 +496,7 @@ export function startDiplomacyFx(doc = globalThis.document, { fx = null, world =
         if (played.has(ev.id)) continue;
         played.add(ev.id);
         playDiploEvent(fx, ev, w);
-        if (ev.kind === 'session') setTimeout(() => { const el = doc.getElementById('demo-council'); if (!(el && !el.hidden) && !doc.getElementById('demo-result')) fx.play?.('banner', councilBannerArgs(ev)); }, BANNER_AT * 1000);
+        if (ev.kind === 'session') setTimeout(() => { const el = doc.getElementById('demo-council'); if (!(el && (!el.hidden || el.dataset.pending)) && !doc.getElementById('demo-result')) fx.play?.('banner', councilBannerArgs(ev)); }, BANNER_AT * 1000);
       }
       prev = g;
       const m = diploMarks(g);

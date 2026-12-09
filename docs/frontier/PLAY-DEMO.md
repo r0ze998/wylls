@@ -633,6 +633,13 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
   win." / "World council: Aster chosen (2/2) · Aster's diplomacy win is being confirmed." — also at the deciding council,
   whose result screen comes about 2 turns later (when both come in the same look, the banner stands above the dimmed
   screen, at the top). A council that chose nobody has no banner (its notice says what it counted).
+  **On a phone** (upright, or held sideways; fix-0730-ui, owner 07:30 12-09 item 16 = Q-LP77-2 ★a) the banner comes after
+  the turn banner — 1.5 s after the council's choice is read, later while "Turn N / A new turn" is still up, 3.5 s at the
+  most —, smaller, in the band under the dial (sideways: left of the dial, its foot on the goal card's top), so it stands
+  neither on the open goal card nor on the turn banner; and the notice with the same words ("Warning: the world council
+  chose Aster (1/2)…", "The world council chose your nation (1/2).") is not written there — the banner says it once (the
+  card still flashes; the card's council line and "Race" line carry it afterwards). A desktop is as before: at once, in the
+  middle of the map, with the notice. Code: `goalhud.mjs` `councilBand` / `councilWait` / `bannerSays`.
 - **Rule.** The world council first meets **50 turns** after you place your first village, then every **30 turns**
   (turns 50, 80, 110 … after your village; Q-V392B-1 (b)). Every nation casts ONE vote for **another** nation (never
   itself) or abstains. A nation named by **at least 3 of the other five nations**, with the most votes of all, alone,
@@ -1120,8 +1127,8 @@ Code: `permutation-server/web/frontier/app.mjs:5417`–`5421` (the keys), `hud/m
 `app.mjs:4139` (the number in the tooltip), `app.mjs:5395`–`5416` (Escape), `app.mjs:3374`–`3375` (the speaker's name),
 `app.mjs:4504` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3656`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:844` (`syncMotionClass`) and `frontier.css:889`,
-`permutation-gateway/demo/src/goalhud.mjs:2635`–`2710` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2755` (`revealInCard`), `goalhud.mjs:2824` (`resultClosedFocus`), `goalhud.mjs:2845` (`resultKeys`),
+`permutation-gateway/demo/src/goalhud.mjs:2672`–`2747` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2792` (`revealInCard`), `goalhud.mjs:2861` (`resultClosedFocus`), `goalhud.mjs:2882` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:217` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:978`–`987` (the drawer
 write that calls them).

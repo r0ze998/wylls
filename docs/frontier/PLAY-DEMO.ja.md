@@ -490,6 +490,12 @@ Twilight Imperium の議題フェーズ。）
   世界会議：あなたの国が選ばれました（1/2）・あと1回続けて選ばれると勝ちです。」／「世界会議：アステルが選ばれました（2/2）・
   アステルの外交の勝利を確かめています。」。決め手の会議でも出ます（結果の画面は約 2 ターン後。同じときに来たら、帯は暗くなった画面の
   上、いちばん上に出ます）。誰も選ばなかった会議には帯は出ません（数えた票はお知らせが言います）。
+  **スマホ**（縦、または横向き。fix-0730-ui、owner 12-09 07:30 の 16 番 = Q-LP77-2 ★a）では、帯はターンの帯のあとに出ます
+  （会議の結果を読んでから 1.5 秒後。「ターン N / 新しいターン」がまだ出ていればそれが消えるまで、長くても 3.5 秒）。小さめで、
+  ダイヤルの下の帯に出ます（横向きではダイヤルの左、下の端が目標カードの上の端）。開いた目標カードにもターンの帯にも重なりません。
+  同じ内容のお知らせ（「警告：世界会議が…を選びました（1/2）…」「世界会議があなたの国を選びました（1/2）。」）はスマホでは
+  書きません。帯が 1 回だけ伝えます（カードは光ります。そのあとはカードの会議の行と「競争」の行に残ります）。PC は今までどおり
+  （すぐに、地図のまん中に、お知らせと一緒に）。コード：`goalhud.mjs` の `councilBand` / `councilWait` / `bannerSays`。
 - **きまり。** 最初の村を開いてから **50 ターン**後に最初の世界会議、そのあと **30 ターン**ごとに開かれます（村から 50・80・110…
   ターン後。Q-V392B-1 (b)）。どの国も、**自分以外の国**に 1 票を入れるか、入れません。**自分以外の 5 国のうち 3 国以上**に選ばれ、
   票がいちばん多い国が、1 国だけなら**選ばれます**（名声で足した票は「いちばん多い」には数えますが、3 国はほかの国の本当の票で
@@ -908,8 +914,8 @@ Q-LP42-1 a）。下の「地図の印」で 4 つの印の意味が読めます�
 `app.mjs:4139`（吹き出しの番号）、`app.mjs:5395`〜`5416`（Esc）、`app.mjs:3374`〜`3375`（スピーカーの名前）、
 `app.mjs:4504`（`giveBackDrawerFocus`）と `hud/kbfocus.mjs:228`〜`237`（`nameOpener`・`findOpener`）、`app.mjs:3656`
 （`sayFeed`）と `hud/feed.mjs:444`（`said`）、`app.mjs:844`（`syncMotionClass`）と `frontier.css:889`、
-`permutation-gateway/demo/src/goalhud.mjs:2635`〜`2710`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
-`goalhud.mjs:2755`（`revealInCard`）、`goalhud.mjs:2824`（`resultClosedFocus`）、`goalhud.mjs:2845`（`resultKeys`）、
+`permutation-gateway/demo/src/goalhud.mjs:2672`〜`2747`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
+`goalhud.mjs:2792`（`revealInCard`）、`goalhud.mjs:2861`（`resultClosedFocus`）、`goalhud.mjs:2882`（`resultKeys`）、
 `permutation-gateway/demo/src/skiplinks.mjs`、`permutation-gateway/demo/src/phonelayout.mjs:217`（`uprightFence`）、
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`〜`139`（`landFocus`・`nameRest`）、`app.mjs:978`〜`987`
 （それを呼ぶ引き出しの書き込み）。
