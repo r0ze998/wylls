@@ -191,8 +191,9 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   - Under it: "Keep looking: the rival nations stay stopped as they are now."
 - **After the result** (#373, #388; owner r0ze 2026-11-30 Q-LP38-1 (a), Q-V373-1 (a)):
   - "Play again" starts a new world at once. "Keep looking" closes the screen and leaves the finished world on the map.
-    A reload shows the result screen again. With a keyboard, the screen opens with the focus on "Keep looking"; Tab
-    goes between its two buttons only (and "Join the real world" when it stands, §11), and Escape is "Keep looking" (a11y-audit). After a reload the focus comes there
+    A reload shows the result screen again. With a keyboard, the screen opens with the focus on "Keep looking" (on a
+    screen too short to show the "Victory / Defeat" headline and that button together — a phone held sideways — on
+    the headline instead, so the screen opens at its top: fix-lp83); Tab goes between its two buttons only (and "Join the real world" when it stands, §11), and Escape is "Keep looking" (a11y-audit). After a reload the focus comes there
     once the loading cover has gone — on a phone held sideways, once the turn-your-phone notice has gone too (fix-458).
     For its first 1.2 s the screen ignores Escape, Enter and Space (a key meant for the drawer that was open as the game
     was judged closed the Defeat screen at once; a pointer click is taken at once), and once it is closed the card offers
@@ -1254,7 +1255,9 @@ changes (`demo/src/bgmhud.mjs`):
   screen stands, the keyboard stays on it (section 1, section 2a "On a phone", section 2 "After the result"): the result
   screen opens with the focus on "Keep looking", Tab goes round its two buttons, and Escape is "Keep looking". On a
   short screen (a phone held sideways) the result card scrolls inside so that the button with the focus is in sight —
-  its first focus, each Tab, a click — while the page and the map behind it stay still (fix-loop56). When it closes,
+  each Tab, a click — while the page and the map behind it stay still (fix-loop56); where the headline and "Keep
+  looking" do not fit together, the first focus is the headline itself (tabindex −1, the WAI-ARIA modal dialog
+  pattern's rule for long content), so the card opens at its top (fix-lp83, loop-play83 LP83-4). When it closes,
   the focus goes to the goal card's result button ("You won — Play again" / "You lost — Play again"), so the next Tab
   goes on from the card (Q-LP56-1).
 - **The goal card keeps your place.** The card re-writes its words about every 1.5 seconds; a button you reached with
@@ -1287,7 +1290,7 @@ Code: `permutation-server/web/frontier/app.mjs:5417`–`5421` (the keys), `hud/m
 `app.mjs:4504` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3656`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:844` (`syncMotionClass`) and `frontier.css:889`,
 `permutation-gateway/demo/src/goalhud.mjs:2692`–`2767` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2812` (`revealInCard`), `goalhud.mjs:2881` (`resultClosedFocus`), `goalhud.mjs:2902` (`resultKeys`),
+`goalhud.mjs:2812` (`revealInCard`), `goalhud.mjs:2881` (`resultClosedFocus`), `goalhud.mjs:2920` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:217` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:978`–`987` (the drawer
 write that calls them).
