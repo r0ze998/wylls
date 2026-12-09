@@ -2794,14 +2794,20 @@ test('a training at a village of the viewer\'s own is played here once, while it
   const look = x => x.picture();
   assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [300, look, 300, look, ['action:landed']]), waited, 'read on its way, the board drawn twice more before the landing: played after it, once');
   assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [300, look, 300, look, ['action:refused']]), waited, '…before the refusal: played after it, once');
-  // …and through a look of another kind before the word: of the page hidden, of a board that holds no tiles, from
-  // afar — and from afar the stage's seam is the living map's all the same (unit 6's paper, 3-1: the far view keeps
-  // it). (Until the second round of unit 6's check each look before the word was near, of a page that was shown: one of
-  // another kind that let the record go passed every test — the order's recruit walked in nowhere —, and the seam was
-  // read from afar only by the fog's test, whose last picture of an order happens to be a far one)
+  // …and through a look of another kind before the word: of the page hidden, of a board that holds no tiles, of one
+  // that holds tiles but not the village's — the map moved far from the village: 26 tiles and more in the demo of unit
+  // 6's paper, 1-2 の 4 —, from afar — and from afar the stage's seam is the living map's all the same (unit 6's paper,
+  // 3-1: the far view keeps it). (Until the second round of unit 6's check each look before the word was near, of a
+  // page that was shown: one of another kind that let the record go passed every test — the order's recruit walked in
+  // nowhere —, and the seam was read from afar only by the fog's test, whose last picture of an order happens to be a
+  // far one. Until its third round no look was of a board without the village: one that let the record go there passed)
   const bare = [], seam = [];
+  /** The map moved far from the village (a board that holds tiles, none of them the village's: another's village, seven provinces on), and back to it. */
+  const away = x => { bare.push(x.map.art.tiles); x.map.art.tiles = [{ ...x.map.art.tiles[0], p: OURS.p + 7, site: 5, idx: 3, owner: 1, hero: false }]; };
+  const back = x => { x.map.art.tiles = bare.pop(); };
   assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [x => x.setHidden(true), 300, look, x => x.setHidden(false), ['action:landed']]), waited, '…a picture asked of the hidden page before the landing: played after it, once');
   assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [x => { bare.push(x.map.art.tiles); x.map.art.tiles = []; }, 300, look, x => { x.map.art.tiles = bare.pop(); }, ['action:landed']]), waited, '…a picture of a board that holds no tiles before the landing: played after it, once');
+  assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [away, 300, look, back, ['action:landed']]), waited, '…a picture of a board that holds tiles but not the village\'s before the landing: played after it, once');
   assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [300, x => x.far(), () => seam.push(recruitsElsewhere(TRAIN)), ['action:landed']]), waited, '…the board seen from afar before the landing: played after it, once');
   assert.deepEqual(seam, [true], 'from afar: the recruits of an order that lands are the living map\'s');
   // …however long the word takes — by then the record is no news by its own time: the chain's clock went on too —,
@@ -2850,6 +2856,12 @@ test('a training at a village of the viewer\'s own is played here once, while it
   assert.deepEqual(read([['action:busy', ...two]], 300, [OWN_ORDER_MS - 20_300, ['action:busy', ...one], ['action:landed', ...one], 20_300]), old, 'read while one waits; another set out there lands 20 s before the first stops being waited for, and the first never has its word: played nowhere');
   // …and so where the other was set out after the first had its word, before the record was looked at again
   assert.deepEqual(read([['action:busy', ...one], ['action:sent', ...one]], 300, [['action:landed', ...one], ['action:busy', ...two], 60_000, ['action:landed', ...two]]), waited, 'read on its way, landed, another set out there before the next look and landed a minute later: played after the later word');
+  // …with a look between the two words at a board without the village, too: the record that had the first's word waits
+  // on all the same. (Until the third round of unit 6's check each look between such words was of a board with the
+  // village, where a record let out of its wait is held again while an order there waits: a look that let out every
+  // record whose order had had a word passed every test — its second round's R01 and R12 —, and lost the record at a
+  // board without the village)
+  assert.deepEqual(read([['action:busy', ...one], ['action:sent', ...one]], 300, [['action:landed', ...one], ['action:busy', ...two], away, 300, look, back, 60_000, ['action:landed', ...two]]), waited, '…a picture of a board without the village between the two words: played after the later word, once');
   // sixteen orders are kept at most, the one last heard of longest ago forgotten first: with fifteen more at other
   // villages heard since, the one at this village is kept; with sixteen more, it is forgotten; and heard of again after
   // the fifteen — the order sent —, it is the one last heard of: with one more at another village it is kept all the

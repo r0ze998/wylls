@@ -47,8 +47,8 @@
 // On 2026-12-09 (unit 6, the owner's answer to 968) the page's stage had a seam of its own — whose the recruits of an
 // order of this browser's own to train are as it lands, fx/stage.mjs setRecruitsElsewhere —, which the living map
 // sets while it is on and gives back in its `stop`: I41–I45 are the living map's lines of it, D11–D17 the stage's
-// (and D18, D19, written with the second round of that unit's check: each passed every test then, and the seams'
-// test was mended for them).
+// (and D18, D19, written with the second round of that unit's check, and D20, of its third: each passed every test
+// then, and the seams' test was mended for them).
 //
 // What the list says is that THESE rewrites are caught, not that every rewrite is — every independent check of the
 // living map's tests so far brought rewrites that passed. And it finds no defect the page has as it stands: the
@@ -279,6 +279,10 @@ const LIST = [
   // anything on the page: they hold the seam's own rule)
   ['D18', 'fx/stage.mjs', 'whose the recruits are is asked of what the order said as it was set out alone, without what it said as it landed (the seam\'s own rule: nothing differs on the page, which says the same words of an order from its setting out to its landing)', "if (a.name === 'Train' && recruitsElsewhere({ ...rec?.a, ...a })) return;", "if (a.name === 'Train' && recruitsElsewhere(rec?.a ?? a)) return;"],
   ['D19', 'fx/stage.mjs', 'whose the recruits are is asked of what the order said as it landed overlaid by what it said as it was set out — the setting out\'s words over the landing\'s (the seam\'s own rule: nothing differs on the page)', "if (a.name === 'Train' && recruitsElsewhere({ ...rec?.a, ...a })) return;", "if (a.name === 'Train' && recruitsElsewhere({ ...a, ...rec?.a })) return;"],
+  // (the third round of unit 6's check: the seams' test set what is no function right after a word that throws, which
+  // says nothing either, and D20 — that round's T1 — passed it. The page sets a function or `null` alone, so it changes
+  // nothing on the page: it holds the seam's own rule)
+  ['D20', 'fx/stage.mjs', 'what is no function, set as whose the recruits are, leaves what was set before it — a word that says they are walked in elsewhere goes on saying so (the seam\'s own rule: nothing differs on the page, which sets a function or null alone)', "export function setRecruitsElsewhere(fn = null) { recruitsBy = typeof fn === 'function' ? fn : null; }", "export function setRecruitsElsewhere(fn = null) { if (typeof fn === 'function' || fn === null) recruitsBy = fn; }"],
   // ---- what was mended after the independent check of 2026-11-29
   ['S01', FA, 'a page that has only its season\'s clock does not know its world', 'export const worldKnown = fs => !!(fs && (fs.pin || fs.record || fs.clock));', 'export const worldKnown = fs => !!(fs && (fs.pin || fs.record));'],
   ['S02', FA, 'a page with no pinned season, no record and no clock knows its world', 'export const worldKnown = fs => !!(fs && (fs.pin || fs.record || fs.clock));', 'export const worldKnown = fs => !!fs;'],

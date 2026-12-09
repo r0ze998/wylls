@@ -623,9 +623,13 @@ test('THE STAGE\'S SEAM: an order to train that lands has its recruits walked in
     s.bus.emit('action:busy', { ...TRAIN, id: 'Train#3' }); s.bus.emit('action:refused', { ...TRAIN, id: 'Train#3' });
     assert.ok(s.rest());
     assert.deepEqual(asked, [], 'a building that lands, an order to train that is refused: nothing asked');
-    // only a plain `true` says so; a word that throws says nothing; what is no function sets nothing
+    // only a plain `true` says so; a word that throws says nothing; what is no function sets nothing — each set over a
+    // word that says so, which it takes away. (Until the third round of unit 6's check what is no function was set
+    // right after the word that throws: a stage that left what was set before it in place passed every test)
     for (const [say, fn] of [['1', () => 1], ['"yes"', () => 'yes'], ['an object', () => ({})], ['a throw', () => { throw new Error('no'); }], ['no function', 'yes']]) {
+      setRecruitsElsewhere(() => true);
       setRecruitsElsewhere(fn);
+      assert.equal(recruitsElsewhere(TRAIN), false, `${say}: not elsewhere`);
       assert.deepEqual(land(), own, `${say}: the stage's`);
     }
     // given back: the stage's

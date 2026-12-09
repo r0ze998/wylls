@@ -29,8 +29,10 @@
 // each passed every test then), and — 2026-12-09 too, with unit 6 (the recruits of an order of this browser's own
 // walked in by the living map, not by the page's stage: 968) — eleven the implementer wrote for the lines that unit
 // gave living/index.mjs ([U49]–[U59]), three of the first round of its check ([U60]–[U62]: each passed every test
-// then) and seven of its second ([U63]–[U69]: six of them so too, and [U69] caught then by the fog's test alone, by
-// chance; two more of that round, with nothing for a player to see, are in NOT_HELD). With unit 6, five of unit 4's
+// then), seven of its second ([U63]–[U69]: six of them so too, and [U69] caught then by the fog's test alone, by
+// chance) and two of its third ([U70], [U71]: each passed every test then), and two more of the second round, said
+// then to change nothing a player sees and kept in NOT_HELD until the third round found what they change ([U72],
+// [U73]). With unit 6, five of unit 4's
 // are no longer run — what they rewrote, the
 // landings the stage's recruits were told by, is gone: [U07], [U08], [U13], [U14], [U35] (their record is where they
 // stood) —, and eight are written anew for the same rules in the lines of now ([U01], [U02], [U06], [U09], [U10],
@@ -102,7 +104,11 @@
 // hidden as the order lands), and the board's test was mended for them; its second round wrote seven more that the
 // four files here passed ([U63]–[U69]: an order at another village on its way as this one lands; a look before the
 // word of the page hidden, of a board with no tiles, from afar; a record read late on its order's way, and no word;
-// the stage's seam of a living map put back on, and from afar), and the board's test was mended for them too.
+// the stage's seam of a living map put back on, and from afar), and the board's test was mended for them too. Its
+// third round wrote two more that passed ([U70], [U71]: a look before the word at a board that holds tiles but not the
+// village's — the map moved far from it), and found that two of the second round's in NOT_HELD change what a player
+// sees ([U72], [U73]: such a look between two words of orders at the village loses the record); the board's test was
+// mended for them — a mending that has had no independent look: three rounds are all a unit's check is given.
 //
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/unseal-mutants.mjs [words]
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/unseal-mutants.mjs --self
@@ -763,6 +769,16 @@ const MUTANTS = [
   ['recruits', IX, 'a record that waits takes the time it was read for its order\'s word: read in the last 45 seconds its order is waited for, with no word ever, it is played as its order stops being waited for — an entry no answer said [U67]', 'if (waiting(k)) { keep(heldTrains, t.seq, { t, k }); continue; }', 'if (waiting(k)) { keep(heldTrains, t.seq, { t, k, word: wall() }); continue; }'],
   ['recruits', IX, 'a living map put back on after its page held it does not tell the page\'s stage that the recruits are its own: an order to train that lands then has its recruits walked in twice — the stage\'s file and the living map\'s recruit [U68]', '  setRecruitsElsewhere(() => !barred());\n', '  if (putBack !== true) setRecruitsElsewhere(() => !barred());\n'],
   ['recruits', IX, 'the stage\'s seam says the living map\'s only while the board is seen near: an order that lands while the page is seen from afar has the stage walk its recruits in, and the living map its one too — twice [U69]', 'setRecruitsElsewhere(() => !barred());', "setRecruitsElsewhere(() => !barred() && (seen?.lod ?? 'tile') === 'tile');"],
+  // (the third round of unit 6's check, 2026-12-09: two that passed every test then — no look before an order's word
+  // was of a board that holds tiles but not the village's, as when the map is moved far from it. That round's H2 and
+  // H8; the board's test was mended for them)
+  ['recruits', IX, 'a picture of a board that holds tiles but not a record\'s village lets go the records that wait there for their order\'s word: read on the order\'s way, the map moved far from the village and back before the landing, it is played nowhere [U70]', '    if (!tiles.length || hidden()) return;\n    const news = newTrainings', '    if (!tiles.length || hidden()) return;\n    for (const [seq, h] of heldTrains) if (waiting(h.k) && !villageTile(tiles, h.t)) heldTrains.delete(seq);\n    const news = newTrainings'],
+  ['recruits', IX, 'every record that waits is let out of its wait at every look that may play, to be held again where an order at its village still waits — which one whose village the board does not hold never comes to: read on the order\'s way, the map moved far from the village and back before the landing, it is played nowhere [U71]', 'for (const [seq, h] of heldTrains) if (!waiting(h.k)) {', 'for (const [seq, h] of heldTrains) if (h) {'],
+  // ---- from NOT_HELD (the third round of unit 6's check, 2026-12-09): two of its second round, said to change nothing
+  // a player sees — a record let out at a look is held again while an order at its village waits —, do: one let out at
+  // a board that does not hold its village is lost there. The board's test has such a look between two words now
+  ['recruits', IX, 'a record that waited is let out of its wait once its order had a word, though another order at its village waits again — held again only where the board holds its village: read on its way, landed, another set out there, the map moved far from the village and back before that other lands, it is played nowhere [U72, the second round of unit 6\'s check: its R01]', 'for (const [seq, h] of heldTrains) if (!waiting(h.k)) {', 'for (const [seq, h] of heldTrains) if (h.word !== undefined) {'],
+  ['recruits', IX, 'a record that waited is let out of its wait once its order had a word, or no order at its village waits: as [U72] [U73, R12]', 'for (const [seq, h] of heldTrains) if (!waiting(h.k)) {', 'for (const [seq, h] of heldTrains) if (h.word !== undefined || !waiting(h.k)) {'],
 ].map(([kind, file, name, find, put]) => ({ kind, file, name, find, put }));
 
 // `--not-held`: rewrites a check brought that the tests do NOT catch, each with why it is left so. The tool runs them
@@ -776,8 +792,9 @@ const MUTANTS = [
 // a player sees. It held its R17 too, until `--not-held` found on 2026-12-08 that the cast's test catches it.)
 // (Since 2026-12-08 it holds two of the implementer's rewrites of the mending of unit 4's check — [U23] and [U24]:
 // one is of a line that is never reached, the other changes nothing a player sees.)
-// (Since 2026-12-09 it holds two of the second round of unit 6's check — its R01 and R12: neither changes anything a
-// player sees.)
+// (From 2026-12-09 it held two of the second round of unit 6's check too — its R01 and R12, written here as changing
+// nothing a player sees —, until that check's third round, the same day, found what they change: a record let out of
+// its wait at a board that does not hold its village is lost there. They are in the list above, [U72] and [U73].)
 const NOT_HELD = [
   ['again', IX, 'the place a seal lay is not put away when its opening is read [the check\'s R12]', '      sealAt.delete(id);\n', '',
     'nothing a player sees: the turn kept with the place keeps it from the host\'s next march, and the page keeps 64 places at most'],
@@ -787,10 +804,6 @@ const NOT_HELD = [
     'never reached with `putBack`: only `holdOff` says it, and it asks for a living map only when the page is no longer held — `startLiving` asks again in the same turn, is told the same, and does not hold'],
   ['handle', IX, 'a living map taken off is taken off again by every later `stop` of its handle [U24]', '        stopped = true;\n', '',
     'nothing a player sees: what it does again is each safe to do twice — its own removers (the engine\'s look for what they remove, the bus\'s is a delete), its own timers already cleared, its own light\'s parts, a sound already stopped —; what is shared with the map is still given back only by the living map that is on'],
-  ['recruits', IX, 'a record that waited is let out of its wait once its order had a word, though another order at its village waits again [the second round of unit 6\'s check: its R01]', 'for (const [seq, h] of heldTrains) if (!waiting(h.k)) {', 'for (const [seq, h] of heldTrains) if (h.word !== undefined) {',
-    'nothing a player sees: the look reads each record\'s village again before it is played, and holds it again while an order there waits (`if (waiting(k))`); one whose order had no word is let go before that, its wait over'],
-  ['recruits', IX, 'a record that waited is let out of its wait once its order had a word, or no order at its village waits [R12]', 'for (const [seq, h] of heldTrains) if (!waiting(h.k)) {', 'for (const [seq, h] of heldTrains) if (h.word !== undefined || !waiting(h.k)) {',
-    'nothing a player sees, as R01'],
 ].map(([kind, file, name, find, put, why]) => ({ kind, file, name, find, put, why }));
 
 // `--self`: what is no verdict on the tests — none of these may be called CAUGHT, or MISSED
