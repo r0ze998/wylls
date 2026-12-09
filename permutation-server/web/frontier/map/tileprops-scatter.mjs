@@ -40,7 +40,7 @@ export const TILE_PROP_SALT = Object.freeze({ landmark: 100, keep: 101, tree: 10
  */
 export const TILE_PROPS = Object.freeze({
   tree_oak: { box: [15, 4, 83, 72] },
-  tree_maple: { box: [22, 12, 83, 64] },
+  tree_maple: { box: [22, 12, 83, 66] },
   tree_ginkgo: { box: [24, 5, 83, 61] },
   tree_blossom: { box: [12, 9, 83, 71] },
   tree_birch: { box: [20, 5, 82, 62] },

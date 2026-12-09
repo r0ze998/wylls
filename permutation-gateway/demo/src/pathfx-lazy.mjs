@@ -22,3 +22,5 @@ export { startTileWater } from './tilewater-start.mjs';
 export { startTileSea } from './tilesea-start.mjs';
 // tile-fx: the ambient tile effects (lava, mist, glints, foam, birds, smoke, lit path buildings), started by page-app.mjs
 export { installTileFx } from '../../../permutation-server/web/frontier/map/tilefx.mjs';
+// tile-weather: weather over the land (snow, ash, rain showers, sand gusts, mist banks), started by page-app.mjs
+export { installTileWeather } from '../../../permutation-server/web/frontier/map/tileweather.mjs';

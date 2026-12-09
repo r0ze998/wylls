@@ -2,7 +2,7 @@
 
 r0ze, 2026-12-07 (inbox `2026-12-07-2021-r0ze-characters-effects.md`, item 2): "battle aftermath that stays on tiles for a while (debris, scorched ground, damaged castles, riderless mounts)". Visual only: no damage, balance or other number changes.
 
-Code: `permutation-server/web/frontier/fx/aftermath.mjs` (installed by `fx/stage.mjs installStage`). Tests: `permutation-gateway/test/web-frontier-aftermath.test.mjs`. Demo sample: `?fx=aftermath` (laid at the page's own turn; `&fxage=N` makes every sample mark N turns older; `&fxmotion=reduced`). Real play-through check: `permutation-gateway/demo/smoke.mjs --camps` (the camp the guest clears keeps its aftermath mark).
+Code: `permutation-server/web/frontier/fx/aftermath.mjs` (installed by `fx/stage.mjs installStage` through `fx/aftermath-load.mjs`, which loads it as a chunk of its own on idle or at the first battle and replays the bus events heard before — lazy-budget-2). Tests: `permutation-gateway/test/web-frontier-aftermath.test.mjs`. Demo sample: `?fx=aftermath` (laid at the page's own turn; `&fxage=N` makes every sample mark N turns older; `&fxmotion=reduced`). Real play-through check: `permutation-gateway/demo/smoke.mjs --camps` (the camp the guest clears keeps its aftermath mark).
 
 ## What is drawn, and from what
 

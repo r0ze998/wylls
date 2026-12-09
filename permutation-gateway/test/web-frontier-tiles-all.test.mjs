@@ -1,6 +1,6 @@
 // tiles-all (2026-12-08): the tile drafts combined — #608 tile-art, #609 tile-props, #607 tile-edges, #610 tile-paths.
 // Pins what the integration itself decides (each part keeps its own test file):
-//   1. ONE switch list (map/tileswitch.mjs): ?tileart / ?tileprops (?props) / ?edges / ?pathvariety / ?tilefx, ?tiles=off = all;
+//   1. ONE switch list (map/tileswitch.mjs): ?tileart / ?tileprops (?props) / ?edges / ?pathvariety / ?tilefx / ?tileweather, ?tiles=off = all;
 //   2. the props follow tile-art's biome, and stay off a biome's grassland (tile-art bakes its large pieces there);
 //   3. tile-edges' bleed reads tile-art's ground choice: edgeOpts.imageAt calls groundImage(t).
 import test from 'node:test';
@@ -12,7 +12,7 @@ const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
 const SPRITES = '../../permutation-server/web/frontier/map/sprites.mjs';
 
 test('one switch list: each name, its alias, `0` as off, and ?tiles=off for all', () => {
-  assert.deepEqual([...TILE_SWITCHES], ['tileart', 'tileprops', 'edges', 'pathvariety', 'tilefx', 'tilewater', 'tilesea']);   // (tile-water added its own; demo-sea the sea and river)
+  assert.deepEqual([...TILE_SWITCHES], ['tileart', 'tileprops', 'edges', 'pathvariety', 'tilefx', 'tilefields', 'tilewater', 'tilesea', 'tileweather']);   // (tile-fields-biome, tile-water and tile-weather each added its own; demo-sea the sea and river)
   for (const n of TILE_SWITCHES) {
     assert.equal(tileSwitchOff(n, ''), false, `${n} on by default`);
     assert.equal(tileSwitchOff(n, `?${n}=off`), true, `?${n}=off`);
@@ -248,7 +248,7 @@ test('Q-VPR613-1 (b): every tile within 2 tiles of one of the viewer\'s own vill
   assert.doesNotMatch(src('../../permutation-server/web/frontier/map/tilelook.mjs'), /season/i);
 });
 
-test('tile-art-3 #621: coast grounds for every coast kind on disk, and its 17 props in the roster and the sets (fields and jade mist NOT taken)', async () => {
+test('tile-art-3 #621: coast grounds for every coast kind on disk, and its 17 props in the roster and the sets (with #625: the five biome field pairs, no temperate pair; jade mist NOT used)', async () => {
   const { readdirSync } = await import('node:fs');
   const { PICTURES } = await import('../../permutation-server/web/frontier/map/tilelook.mjs');
   const { TILE_PROPS, TILE_PROP_MIX, TILE_PROP_BIOME, TILE_PROP_COAST } = await import('../../permutation-server/web/frontier/map/tileprops-scatter.mjs');
@@ -258,8 +258,18 @@ test('tile-art-3 #621: coast grounds for every coast kind on disk, and its 17 pr
   const NEW = ['lighthouse_ruin', 'tidepools', 'seaarch', 'mammoth', 'icecave', 'basalt', 'embertree', 'giantlily', 'sunkenshrine', 'mangrove', 'millruin', 'greatoak', 'henge', 'dolmen', 'mesa', 'crystal_silver', 'moonpool'];
   const used = new Set([...Object.values(TILE_PROP_MIX), ...Object.values(TILE_PROP_BIOME), ...Object.values(TILE_PROP_COAST).map(c => ({ landmarks: c }))].flatMap(m => [...Object.keys(m.landmarks ?? {}), ...Object.keys(m.trees ?? {})]));
   for (const id of NEW) { assert.ok(TILE_PROPS[id] && props.has(`${id}.webp`), id); assert.ok(used.has(id) || id === 'giantlily', `${id} is placed somewhere`); }
-  assert.ok(!existsSyncAny('../../permutation-server/web/frontier/art/fields'), 'the biome field sets stay out (Q-VPR608-3 (a))');
+  // (tile-fields-biome #625, Q-VPR608-3 (b) on top of tiles-all: the five biomes' field sets come in; the temperate pair
+  //  stays out — temperate fields keep the code-drawn picture (Q-VPR608-3 (a) / Q-TA3-2))
+  const fields = readdirSync(new URL('../../permutation-server/web/frontier/art/fields/@1x/', import.meta.url)).sort();
+  assert.deepEqual(fields, ['ash', 'mist', 'sand', 'snow', 'swamp'].flatMap(b => [1, 2].map(v => `field_${b}_${v}.webp`)), 'biome field sets only, no temperate pair');
   assert.ok(!existsSyncAny('../../permutation-server/web/frontier/art/looks3-mist'), 'the jade mist stays out (owner chose grey-teal)');
+  // (fix-625: the mist FIELD art is jade as it came from #621, so it is never drawn as it is — regraded grey-teal)
+  const tf = src('../../permutation-server/web/frontier/map/tilefields.mjs');
+  assert.match(tf, /^ {6}draw\(gradeField\(img, biome\), u\.t\);$/m, 'fields are drawn through the grade');
+  assert.doesNotMatch(tf, /^ {6}draw\(img, u\.t\);$/m, 'not the sprite as it came');
+  const { fieldPixel } = await import('../../permutation-server/web/frontier/map/tilefields.mjs');
+  const jade = fieldPixel(0x5f, 0xc8, 0x9a, 'mist').map(Math.round);
+  assert.ok(Math.abs(jade[1] - jade[2]) <= 12 && (jade[1] - jade[0]) / jade[1] < 0.4, `jade → grey-teal (${jade})`);
   const scatter = src('../../permutation-server/web/frontier/map/tileprops-scatter.mjs');
   assert.match(scatter, /id = land >= 3 \? \(biome === 'swamp' \? 'giantlily' : 'lilies'\)/, 'giant lilies on swamp water');
 });
