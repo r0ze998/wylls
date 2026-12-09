@@ -202,6 +202,12 @@ test('modes: full moves; reduced motion draws the still mist banks only and asks
     assert.equal(timers.length, 1, 'full motion asks the next frame');
     assert.equal(h.stats().mode, 'full');
     assert.ok(h.stats().kinds.rain === wet && h.stats().kinds.mist === 25);
+    // (fix-lp81 LP81-3: the figures say what the last frame drew — Effects off: mode 'off', nothing — not the frame before)
+    assert.equal(painters.over(fakeCtx(), view({ tiles, mode: 'off' })), 0);
+    { const s = h.stats(); assert.deepEqual([s.mode, s.tiles, s.marks, s.faces, s.banks, s.kinds], ['off', 0, 0, 0, 0, {}]); }
+    painters.over(fakeCtx(), view({ tiles }));
+    assert.equal(h.stats().mode, 'full'); assert.ok(h.stats().tiles > 0);
+    { const f = h.stats().frames; painters.over(fakeCtx(), view({ tiles, zoom: (TILEWEATHER_MIN_R - 1) / R })); const s = h.stats(); assert.deepEqual([s.mode, s.tiles, s.marks, s.frames], ['full', 0, 0, f], 'the far view: nothing drawn, no frame counted'); }
     h.enable(false); assert.equal(painters.over(fakeCtx(), view({ tiles })), 0); h.enable(true);
     h.off();
     assert.deepEqual(Object.keys(painters), []);

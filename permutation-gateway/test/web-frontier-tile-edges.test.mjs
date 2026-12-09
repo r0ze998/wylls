@@ -151,3 +151,150 @@ test('map/sprites.mjs: the edges are a dynamic import only, off by ?edges=off / 
   assert.match(s, /g\.strokeStyle = EDGES && GRID_SOFT \? GRID_INK_SOFT : GRID_INK;/);
   assert.match(s, /const GRID_SOFT = \/\[\?&\]edgegrid=soft\(\?:&\|\$\)\//);
 });
+
+// fix-reeds (reports/fix-649b.md F-3): the shore's reeds stand where the coast is, whichever hex first asked for the body
+// of water (the order the provinces' grounds are baked in), wherever the coast's loop begins, in whatever order the
+// loops come.
+test('fix-reeds: the shore\'s dressing is the same whichever province asked for the water first (loop start, loop order)', async () => {
+  const { waterBody, waterLoops, forgetShores, SHORE } = await import('../../permutation-server/web/frontier/map/groundblend.mjs');
+  const { SHORE_DRESS } = await import('../../permutation-server/web/frontier/map/tileedges.mjs');
+  assert.equal(SHORE_DRESS.span, 2 ** SHORE.rounds, 'the walk starts anew at every hex side of groundblend\'s coast');
+  assert.equal(SALT.phase, 207, 'a salt of this file\'s own (200..219)');
+  // a lake of a dozen hexes with an island's worth of bends, and a pond beside it; land all round
+  const wet = new Set(['0,0', '1,0', '2,0', '2,-1', '3,-1', '0,1', '-1,1', '-1,2', '1,1', '3,-2', '4,-2', '0,2', '6,0', '6,1', '7,0']);
+  const tiles = [];
+  for (let q = -4; q <= 10; q++) for (let r = -6; r <= 6; r++) tiles.push(tile(q, r, wet.has(`${q},${r}`) ? 'water' : 'grassland'));
+  const by = new Map(tiles.map(t => [`${t.q},${t.r}`, t])), nameAt = (q, r) => by.get(`${q},${r}`)?.name ?? null;
+  const picture = (first, order = l => l) => {
+    forgetShores();
+    for (const k of first) { const [q, r] = k.split(',').map(Number); waterBody(q, r, nameAt); }
+    const g = recorder(), n = paintShoreDress(g, tiles, order(waterLoops(tiles, nameAt)), {});
+    return { n, calls: JSON.stringify(g.calls) };
+  };
+  const a = picture(['0,0', '6,0']);
+  assert.ok(a.n > 40, `pieces laid (${a.n})`);
+  // every other hex of the lake asking first (another start of the flood fill = another first point of the loop)
+  for (const k of ['4,-2', '-1,2', '1,1', '3,-1', '0,2']) assert.deepEqual(picture([k, '6,0']), a, `the lake first asked for at ${k}`);
+  assert.deepEqual(picture(['7,0', '-1,2']), a, 'the pond first');
+  assert.deepEqual(picture(['0,0', '6,0'], l => [...l].reverse()), a, 'the loops in the other order');
+  // a province's picture (some of the tiles) lays exactly its own share of the same pieces, whoever asked first
+  const part = tiles.filter(t => t.q <= 1), share = first => { forgetShores(); for (const [q, r] of first) waterBody(q, r, nameAt); const g = recorder(); paintShoreDress(g, part, waterLoops(part, nameAt), {}); return JSON.stringify(g.calls); };
+  assert.equal(share([[0, 0]]), share([[4, -2]]));
+  forgetShores();
+  // the walk's carry no longer runs round the loop from its first point: it starts at each hex side from a seeded phase
+  const s = src('../../permutation-server/web/frontier/map/tileedges.mjs');
+  assert.match(s, /if \(j % SHORE_DRESS\.span === 0\) carry = \(tileHash\(Math\.round\(ax \* 4\), Math\.round\(ay \* 4\), SALT\.phase\) \/ 4294967296\) \* SHORE_DRESS\.step;/);
+  assert.match(s, /\[\.\.\.spots\.values\(\)\]\.sort\(\(a, b\) => a\.y - b\.y \|\| a\.x - b\.x\)/, 'laid from the top down, not in the walk\'s order');
+  assert.doesNotMatch(s, /Math\.random|Date\.now/);
+});
+
+// fix-foam (reports/verify-reeds.md): the line of foam on the coast was a canvas dash running on from each loop's first
+// point, and that point was whichever hex first asked groundblend for the body of water (the order the provinces'
+// grounds were baked in, re-rolled on every forgetShores). Now groundblend's loops begin at their own top-left corner,
+// and the foam's dash starts anew at every hex side from a phase seeded by where the side begins (FOAM.salt 208).
+/** A context that records every call AND every property set, in order (the whole drawing, as a stream). */
+function fullRecorder() {
+  const calls = [];
+  const grad = { addColorStop() {} };
+  return new Proxy({ calls }, {
+    get(o, k) {
+      if (k === 'calls') return calls;
+      if (k === 'createRadialGradient' || k === 'createLinearGradient') return () => grad;
+      return (...a) => { calls.push([k, ...a.map(v => (typeof v === 'number' ? Math.round(v * 1e6) / 1e6 : v))]); };
+    },
+    set(o, k, v) { calls.push(['=', k, v]); return true; },
+  });
+}
+/** A world of a sea running across every province, a lake with bends, a pond and a 1-hex pool; land elsewhere. */
+function shoreWorld() {
+  const wet = new Set(['0,0', '1,0', '2,0', '2,-1', '3,-1', '0,1', '-1,1', '-1,2', '1,1', '3,-2', '4,-2', '0,2', '6,0', '6,1', '7,0', '9,3']);
+  for (let q = -4; q <= 12; q++) for (let r = 5; r <= 6; r++) wet.add(`${q},${r}`);
+  for (let q = -4; q <= 12; q += 3) wet.add(`${q},4`);
+  const tiles = [];
+  const names = ['grassland', 'plains', 'forest', 'hills'];
+  for (let q = -4; q <= 12; q++) for (let r = -6; r <= 6; r++) tiles.push(tile(q, r, wet.has(`${q},${r}`) ? 'water' : names[(q * 7 + r * 3 + 99) % 4]));
+  const by = new Map(tiles.map(t => [`${t.q},${t.r}`, t]));
+  const nameAt = (q, r) => by.get(`${q},${r}`)?.name ?? null;
+  // (each water hex its own colour, as tile-water's waters: the body's sheet is a mean of some of its hexes)
+  const colourAt = (q, r) => { const n = nameAt(q, r); return !n ? null : n === 'water' ? [20 + ((q * 37 + r * 11 + 400) % 60), 90, 140 + ((q * 5 + r * 23 + 400) % 50)] : [n.length * 20, 100 + n.length * 5, 60]; };
+  // four provinces (as map/sprites.mjs bakes one ground bitmap per province), by columns
+  const provinces = [[-4, -1], [0, 3], [4, 7], [8, 12]].map(([a, b]) => tiles.filter(t => t.q >= a && t.q <= b));
+  return { tiles, nameAt, colourAt, provinces };
+}
+test('fix-foam: the coast (foam, sand, shallows, body sheet, reeds) bakes byte-identically over 3 cold loads x 6 province bake orders', async () => {
+  const GB = '../../permutation-server/web/frontier/map/groundblend.mjs';
+  const { provinces, nameAt, colourAt } = shoreWorld();
+  const orders = [[0, 1, 2, 3], [3, 2, 1, 0], [2, 0, 3, 1], [1, 3, 0, 2], [3, 0, 1, 2], [2, 3, 0, 1]];
+  const want = [null, null];
+  let n = 0;
+  for (let cold = 0; cold < 3; cold++) {
+    // a cold load: a fresh copy of groundblend (its kept bodies of water empty)
+    const gb = await import(`${GB}?fix-foam-cold=${cold}`);
+    for (const [oi, order] of orders.entries()) {
+      gb.forgetShores();
+      const got = [];
+      for (const p of order) {
+        // each province asks for its water in its own tile order, the odd orders from the other end
+        const list = oi % 2 ? [...provinces[p]].reverse() : provinces[p];
+        gb.waterLoops(list, nameAt);
+        const g = fullRecorder();
+        // (the tile-water sheet on the even orders, the plain half-alpha water on the odd ones)
+        const drew = gb.paintShores(g, provinces[p], { nameAt, colourAt, bodySheet: oi % 2 ? null : 0.35 });
+        const dressed = paintShoreDress(g, provinces[p], gb.waterLoops(provinces[p], nameAt), {});
+        got[p] = { drew, dressed, calls: JSON.stringify(g.calls) };
+      }
+      const w = want[oi % 2];
+      if (!w) {
+        want[oi % 2] = got;
+        for (const x of got) assert.ok(x.drew, 'every province has a coast');
+        assert.ok(got.some(x => x.calls.includes('"lineTo"')), 'something was drawn');
+      } else for (let p = 0; p < 4; p++) assert.equal(got[p].calls, w[p].calls, `cold load ${cold}, order ${order}: province ${p} baked differently`);
+      n++;
+    }
+  }
+  assert.equal(n, 18);
+});
+test('fix-foam: the foam\'s dashes are the same wherever a loop begins; same density as the canvas dash; no setLineDash', async () => {
+  const { waterBody, forgetShores, smoothLoop, canonLoop, foamPath, FOAM, SHORE } = await import('../../permutation-server/web/frontier/map/groundblend.mjs');
+  const { landShape } = await import('../../permutation-server/web/frontier/map/ownland.mjs');
+  assert.equal(FOAM.span, 2 ** SHORE.rounds);
+  assert.equal(FOAM.salt, 208);
+  assert.equal(SALT.foam, 208, 'tileedges keeps 208 off its own salts');
+  assert.deepEqual([...FOAM.dash], [14, 5, 6, 4], 'the dash as before');
+  const own = Object.entries(SALT).filter(([k]) => k !== 'foam').map(([, v]) => v).concat([0, 1, 2, 3, 4, 5].map(k => SALT.wood + 7 + k));
+  assert.ok(!own.includes(208) && own.every(v => v >= 200 && v <= 219), 'no salt of tileedges.mjs collides with the foam\'s');
+  const { nameAt } = shoreWorld();
+  forgetShores();
+  const lake = waterBody(0, 0, nameAt);
+  assert.ok(lake.loops.length >= 1 && lake.loops.every(l => l.length % FOAM.span === 0));
+  // the dashes as a set of segments: a loop turned by whole hex corners (another asker's start) dashes the same
+  const segs = loops => {
+    const g = fullRecorder(); foamPath(g, loops);
+    const out = []; let at = null;
+    for (const [k, x, y] of g.calls) { if (k === 'lineTo') out.push([at, [x, y]].map(p => p.map(v => v.toFixed(3)).join(',')).join('>')); at = [x, y]; }
+    return out.sort();
+  };
+  const base = segs(lake.loops);
+  for (const turn of [1, 3, 5]) {
+    const turned = lake.loops.map(l => { const k = (turn * FOAM.span) % l.length; return [...l.slice(k), ...l.slice(0, k)]; });
+    assert.deepEqual(segs(turned), base, `turned by ${turn} corners`);
+  }
+  // the raw corners turned: canonLoop gives the one start, so the smoothed loop is the same point for point
+  const raw = landShape([...lake.set].map(k => { const [q, r] = k.split(',').map(Number); return { q, r, d: 1 }; })).loops;
+  for (const l of raw) for (const k of [1, 2, l.length - 1]) assert.deepEqual(smoothLoop(canonLoop([...l.slice(k), ...l.slice(0, k)])), smoothLoop(canonLoop(l)));
+  // density: the share of the coast under foam is the dash's own (20 of 29), as the canvas dash drew it
+  let on = 0, all = 0;
+  for (const l of lake.loops) for (let j = 0; j < l.length; j++) { const [a, b] = [l[j], l[(j + 1) % l.length]]; all += Math.hypot(b[0] - a[0], b[1] - a[1]); }
+  { const g = fullRecorder(); foamPath(g, lake.loops); let at = null; for (const [k, x, y] of g.calls) { if (k === 'lineTo') on += Math.hypot(x - at[0], y - at[1]); at = [x, y]; } }
+  assert.ok(Math.abs(on / all - 20 / 29) < 0.06, `foam share ${(on / all).toFixed(3)} vs 0.690`);
+  forgetShores();
+  const s = src('../../permutation-server/web/frontier/map/groundblend.mjs');
+  assert.match(s, /g\.beginPath\(\); foamPath\(g, all\); g\.strokeStyle = 'rgba\(252,252,244,\.62\)'; g\.lineWidth = SHORE\.foam; g\.stroke\(\);/);
+  assert.doesNotMatch(s, /setLineDash/);
+  assert.match(s, /if \(j % FOAM\.span === 0\) \{/);
+  assert.match(s, /landShape\(list\)\.loops\.map\(canonLoop\)\.sort\(/);
+  assert.match(s, /const cols = b\.sample\.map\(k =>/, 'the sheet\'s colour from an even sample of the sorted body, not the flood fill\'s first 16');
+  assert.doesNotMatch(s, /^import [^;]*tileedges|import\(['"][^'"]*tileedges/m, 'groundblend keeps its own tileHash (tileedges is the demo\'s chunk)');
+  // the same seed as the shared contract
+  for (const [q, r, k] of [[0, 0, 208], [-7, 13, 208], [123456, -98765, 204]]) assert.equal((await import('../../permutation-server/web/frontier/map/groundblend.mjs')).tileHash(q, r, k), tileHash(q, r, k));
+});
