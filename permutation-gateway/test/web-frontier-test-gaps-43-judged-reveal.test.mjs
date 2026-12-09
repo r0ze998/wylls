@@ -274,8 +274,10 @@ function runFit({ tops = [], composing = false, narrowView = false, drawer = 'cl
   let renders = 0;
   // (fix-503, Q-VTP2-1 (b): fit() first calls sheetFold() — the card's fold while the village sheet is open in a short or
   //  narrow window, pinned in phone-layout2 and measured in the PR; a no-op stub here, as phoneMarch / sideLift)
-  const fit = new Function('card', 'doc', 'narrow', 'phoneMarch', 'sideLift', 'sideWide', 'sideWideRoom', 'render', 'clearFeed', 'pickLine', 'cardTop', 'getComputedStyle', 'innerHeight', 'sheetFold',
-    `${FIT_HELPERS}\n${FIT}\nreturn fit;`)(card, doc, () => narrowView, () => {}, () => {}, () => false, () => 0, () => { renders++; }, () => {}, () => {}, () => 112, getComputedStyle, innerHeight, () => {});
+  // (polish-vtp7, Q-VTP7-1 (b): then titleRowWanted() — the title's own row, pinned in web-frontier-demo-polish-vtp7 and
+  //  measured by demo/polish-vtp7-check.mjs; `false` here: the stand-in card has no header)
+  const fit = new Function('card', 'doc', 'narrow', 'phoneMarch', 'sideLift', 'sideWide', 'sideWideRoom', 'render', 'clearFeed', 'pickLine', 'cardTop', 'getComputedStyle', 'innerHeight', 'sheetFold', 'titleRowWanted',
+    `${FIT_HELPERS}\n${FIT}\nreturn fit;`)(card, doc, () => narrowView, () => {}, () => {}, () => false, () => 0, () => { renders++; }, () => {}, () => {}, () => 112, getComputedStyle, innerHeight, () => {}, () => false);
   fit();
   return { cls, mh: card.style.maxHeight, renders };
 }

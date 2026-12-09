@@ -21,7 +21,7 @@ import { FrontierMap } from '../../../permutation-server/web/frontier/map/fmap.m
 import { tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { project } from '../../../permutation-server/web/map.mjs';
 import { placeNotices, phoneMarch, sideLift, sideWide, sideWideRoom, PILL_ONLY, SHORT_SHEET } from './phonelayout.mjs';
-import { SIDEWAYS } from './phonelayout.mjs';
+import { SIDEWAYS } from './phonelayout.mjs';   // (polish-vtp7: titleRowWanted)
 import { redrawLoop } from './redraw.mjs';
 import { loadOf, lootOf } from '../../screens/demoeconomy.mjs';
 // (path-economy: the great work's tile states, carts, roads and moments — visual only, economyfx.mjs; lazy-pathfx,
@@ -2170,6 +2170,13 @@ const CSS = `
    line (1440x900 rail with "While you wait" long: 229 px; the 14 px header wraps to 99 px, the EN ended line 105 px on
    macOS and a line more on Linux) lets the header scroll too, so the ended line can come into view whole — goalUnstick */
 #demo-goal.dg-unstick > header{position:static}
+/* (polish-vtp7, owner Q-VTP7-1 (b), r0ze 2026-12-07 23:33) the buttons of the header never break or shrink (above), so
+   the judged header — "You won — Play again" + "Fold" — left the 14 px title 59 px of the 310 px card: 4 rows, header
+   99 px; with Linux fonts (DejaVu Sans) 45 px, one word per row, 141 px (verify-typography-pass7). When the buttons
+   leave the title less than TITLE_MIN it takes its own row above them (titleRowWanted sets the class): two rows, 60 px.
+   The flag stays left of it (16 px + the 6 px gap), the buttons keep the right edge. No type change. */
+#demo-goal.dg-title-row > header{flex-wrap:wrap;row-gap:3px}
+#demo-goal.dg-title-row > header > span:not(.dg-pill){flex:1 1 0;min-width:calc(100% - 23px)}
 #demo-goal :focus-visible{outline-color:#f0d48a}
 #demo-goal .dg-reopen,#demo-goal .dg-race{margin:0;padding:4px 10px;border-bottom:1px solid rgba(201,162,74,.3);font-size:12px;line-height:1.3;color:#ffd2c8}
 #demo-goal .dg-race>.dg-race-side{display:none}
@@ -2881,6 +2888,49 @@ export function goalUnstick(card) {
   const part = (h?.getBoundingClientRect?.().height ?? 0) + (r?.getBoundingClientRect?.().height ?? 0);
   return Math.ceil(part) + Math.ceil(e.getBoundingClientRect().height) + 8 > card.clientHeight;
 }
+/** (polish-vtp7, owner Q-VTP7-1 (b)) The least width the header's buttons may leave the title beside them (px). */
+export const TITLE_MIN = 120;
+const TITLE_NEED = new Map();
+/** What the title needs on one line (px), from the text and its computed font — no node added: Infinity where it cannot be told. */
+function titleNeed(title, view) {
+  const text = title.textContent ?? '', cs = view?.getComputedStyle?.(title);
+  if (!cs || !text) return Infinity;
+  const ls = parseFloat(cs.letterSpacing) || 0, key = `${cs.fontStyle}|${cs.fontWeight}|${cs.fontSize}|${cs.fontFamily}|${ls}|${text}`;
+  if (TITLE_NEED.has(key)) return TITLE_NEED.get(key);
+  let need = Infinity;
+  try {
+    const ctx = (TITLE_NEED.canvas ??= title.ownerDocument.createElement('canvas')).getContext('2d');
+    ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    need = Math.ceil(ctx.measureText(text).width + ls * [...text].length);
+  } catch { /* no canvas (a test's stand-in document): the title is taken to need TITLE_MIN at least */ }
+  if (TITLE_NEED.size > 64) TITLE_NEED.clear();
+  TITLE_NEED.set(key, need);
+  return need;
+}
+/**
+ * (polish-vtp7, owner Q-VTP7-1 (b), r0ze 2026-12-07 23:33; inbox 2026-12-07-2323-verify-typography-pass7-questions.md)
+ * Whether the header's title takes its own row above the buttons (`dg-title-row`): when the parts of the header that
+ * never shrink — the flag and the buttons ("You won — Play again", Fold / Show: one line each, Q-VTP2-2 (a)) — leave it
+ * less than TITLE_MIN px, and less than it needs on one line (a short title that fits beside them stays there). The
+ * room is the header's own width less those parts (the flag at its drawn 16 px) and the gaps, so it reads the same with
+ * the class on or off: it does not flip. Not while the title is not shown (the pill-only card under an open sheet), nor in the sideways strip, whose
+ * title is one clipped line and whose folded card is as wide as its content (phonelayout.mjs). The pill before the
+ * result is text that wraps and shares the row with the title: not counted (the owner's rule names the buttons).
+ */
+export function titleRowWanted(card, doc = card?.ownerDocument) {
+  const h = card?.querySelector?.(':scope > header'), title = h?.querySelector?.(':scope > span:not(.dg-pill)');
+  const view = doc?.defaultView ?? globalThis;
+  if (!h || !title || !view.getComputedStyle || !title.getClientRects?.().length) return false;
+  if (doc?.body?.classList?.contains?.('dpl-sideways-ok') && view.matchMedia?.(SIDEWAYS).matches) return false;
+  const cs = view.getComputedStyle(h), gap = parseFloat(cs.columnGap) || 0;
+  let room = h.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+  for (const e of h.children) {
+    if (e === title || !/^(button|svg)$/i.test(e.tagName) || !e.getClientRects().length) continue;
+    // (the flag at its drawn size — its width attribute: squeezed beside a wrapped title it reads narrower)
+    room -= (/^svg$/i.test(e.tagName) ? parseFloat(e.getAttribute?.('width')) || e.getBoundingClientRect().width : e.getBoundingClientRect().width) + gap;
+  }
+  return room < Math.min(TITLE_MIN, titleNeed(title, view)) - 0.5;
+}
 /**
  * (fix-loop60) A control of the goal card that took the focus comes into the card's view clear of the sticky header and
  * race line (fix-loop56's revealInCard, #466, with that part as an inset); the header's and the race line's own controls
@@ -3462,6 +3512,9 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   function fit() {
     phoneMarch(doc);   // (Q-LPP-2, phonelayout.mjs)
     sheetFold();   // (Q-VTP2-1 (b); and Q-VTP4-1 (a) dg-high)
+    // (polish-vtp7, Q-VTP7-1 (b)) the title's own row first: everything below reads the header's height
+    const row = titleRowWanted(card, doc);
+    if (card.classList.contains('dg-title-row') !== row) card.classList.toggle('dg-title-row', row);
     // (Q-LP40-2 (a): the goal card folds to its header while a phone's March card stands — phonelayout.mjs marchUp)
     card.classList.toggle('dg-march-fold', narrow() && doc.body.classList.contains('dpl-marchup'));
     const panel = doc.getElementById('panel'), open = narrow() && panel?.dataset.drawer === 'open';
