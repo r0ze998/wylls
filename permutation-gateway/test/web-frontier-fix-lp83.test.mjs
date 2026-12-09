@@ -83,3 +83,15 @@ test('LP83-5: hasBuilt is false while the intro build is still available, whatev
   const st = ob.onboardingState({ citizen: { faction: 0 }, stage: 'final', holding: h(2), programVersion: 2, now: 0 });
   assert.equal(st.steps.find(s => s.id === 'build')?.status, 'current');
 });
+
+// LP83-7: a wide desktop (≥ 1400 px) with a drawer open: the map's keys stood at the foot beside the drawer and the
+//         World key lay under the village bar's Promote (1440x900) — they stand above the bar, as they do below 1400 px.
+test('LP83-7: at ≥ 1400 px with a drawer open and a village or host bar up, the map keys stand above the bar', () => {
+  const css = readFileSync(new URL('../../permutation-server/web/frontier/frontier.css', import.meta.url), 'utf8');
+  const at = css.indexOf('@media (min-width: 1400px) {\n  body[data-drawer="open"][data-doc=""]:is([data-hand="village"], [data-hand="host"]) .map-tools');
+  assert.ok(at > 0, 'the rule is there');
+  assert.match(css.slice(at, at + 260), /\.map-tools \{ bottom: calc\(var\(--hand-h, 118px\) \+ 2 \* var\(--edge\)\); \}/);
+  // beside the 760–1399 px rule it matches (the same height), before the stylesheet's byte-for-byte tail
+  assert.ok(at > css.indexOf('@media (min-width: 760px) and (max-width: 1399px) {'));
+  assert.ok(at < css.indexOf('/* ---- bottom right: one cluster.'));
+});
