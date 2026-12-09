@@ -390,7 +390,8 @@ export const REALM_FAR = Object.freeze({ fill: 0.22, fillNear: 0.18, colour: 3.6
  * (fix-0730-tiles, owner 2026-12-09 07:30 Q-LPT-4 (b): the world reads as nations, not as terrain) Below the tile view
  * (zoom < LOD_EDGES.tileIn 0.5: the far bitmaps) a biome's ground is laid at `far` over the temperate green — about half
  * way back toward green; at the tile view a nation's wash is laid once more at `wash` on a biome's land (snow, mist and
- * ash swallowed the one wash); the world view's village marks get a dark ring of `ring` screen px round the ivory rim.
+ * ash swallowed the one wash); the world view's village marks get a dark ring of `ring` screen px round the ivory rim
+ * (all three only with a tile look set — setTileLook: the walletless demo, and not under ?tiles=off / ?tileart=off).
  */
 export const BIOME_WORLD = Object.freeze({ far: 0.5, wash: 0.6, ring: 1 });
 /** (Q-LPT-4 (b)) A biome's ground sprite laid at BIOME_WORLD.far over the temperate one, made once per pair: the far
@@ -982,7 +983,10 @@ export class SpriteArt {
       ctx.beginPath(); ctx.arc(h.x, h.y, r, 0, Math.PI * 2); ctx.fillStyle = FACTION_COLORS[h.f]; ctx.fill();
       // (a city's mark has an ink edge; so has every mark of a nation whose colour is white, which the ivory rim alone would swallow)
       if (h.tier >= 3 || nationPale(h.f)) { ctx.lineWidth = (h.tier >= 3 ? 1.2 : 0.9) * unit; ctx.strokeStyle = FACTION_DARK_INK[h.f]; ctx.stroke(); }
-      // (Q-LPT-4 (b): a dark ring round the ivory rim, so a mark holds on snow and pale mist as on green)
+      // (Q-LPT-4 (b): a dark ring round the ivory rim, so a mark holds on snow and pale mist as on green. verify-pr643 F-1:
+      // only where the tile look is on — the biomes are its work; local play, the devnet page and ?tiles=off / ?tileart=off
+      // have no look and draw the marks as before)
+      if (!LOOK) continue;
       ctx.beginPath(); ctx.arc(h.x, h.y, r + (1.2 + BIOME_WORLD.ring / 2) * unit, 0, Math.PI * 2); ctx.lineWidth = BIOME_WORLD.ring * unit; ctx.strokeStyle = 'rgba(20,26,24,0.85)'; ctx.stroke();
     }
     ctx.restore();
