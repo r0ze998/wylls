@@ -441,7 +441,13 @@ export const tileWater = () => WATER;
  * the one-hex art, as ever.
  */
 let BIG = null;
-export function setBigBuildings(big) { BIG = big ?? null; for (const a of ARTS) { a.modelSig = null; a.onLoad(); } }
+export function setBigBuildings(big) {
+  BIG = big ?? null;
+  // (fix-649b, verify-pr649 F-3: the model is not re-read — the plan is made per frame — and a map is repainted only if a
+  //  big sprite was drawn on it or one of its tiles carries a headline building's art: with none in view the hook changes
+  //  nothing of what is painted or when)
+  for (const a of ARTS) if (a.bigDrawn || (BIG?.art && [...(a.lastModel?.byHex?.values() ?? [])].some(t => t.path?.some(id => BIG.art[id])))) a.onLoad();
+}
 /**
  * demo-sea: the SEA past the open land and the demo's river tiles (map/tilesea.mjs), VISUAL ONLY — the sea lies in the
  * first ring that is not open, where the world has nothing. A lazy chunk's object, handed over by the walletless demo
@@ -1943,28 +1949,50 @@ export class SpriteArt {
     }
     // one headline building: its sprite about the footprint's centroid, standing upright; what stands on a tile in front
     // of it is cut out of it (as from a host's figure, below), so the depth reads right. Hosts and marks come after it.
+    // (fix-649b, verify-pr649 F-1: the cut-out is composed in the sprite's own upright frame and kept — map/bigbld.mjs
+    //  recordFront — and made again only when what the front tiles draw, seen from that frame, changes; the kept
+    //  picture is drawn as the sprite was, sheared upright about its foot)
     const bigOf = (e) => {
       const img = this.image('bigbld', s.key, e.sprite);
       if (!img) return;
       const c = e.cell, pic = e.foot.some(u => u.lv === L2) ? mutedSprite(img) : img;
-      const put = (gg) => { gg.save(); if (e.fade) gg.globalAlpha *= BIG?.fade ?? 0.5; gg.imageSmoothingEnabled = true; gg.drawImage(pic, e.x - c.ax, e.y - c.ay + TOP_LIFT, c.w, c.h); gg.restore(); };
+      const bx = e.x - c.ax, by = e.y - c.ay + TOP_LIFT, fade = e.fade ? BIG?.fade ?? 0.5 : 1;
+      const put = (src, sw = 0, sh = 0) => { g.save(); if (fade < 1) g.globalAlpha *= fade; g.imageSmoothingEnabled = true; if (sw) g.drawImage(src, 0, 0, sw, sh, bx, by, c.w, c.h); else g.drawImage(src, bx, by, c.w, c.h); g.restore(); };
       const front = e.front.filter(u => !u.cloud && !bigAt.has(u));
-      const m = ctx.getTransform?.() ?? null, sc = front.length && m && m.a > 0 ? this.bigScratch ??= spare(8, 8) : null, sg = sc?.getContext?.('2d') ?? null;
-      if (!sg) { raise(e.x, e.y, () => put(g)); return; }
-      const pad = c.h * 0.5;
-      const x0 = Math.floor((e.x - c.ax - pad) * m.a + m.e), y0 = Math.floor((e.y - c.ay + TOP_LIFT - pad) * m.d + m.f);
-      const w = Math.ceil((c.w + pad * 2) * m.a) + 2, hh = Math.ceil((c.h + pad * 2) * m.d) + 2;
-      if (sc.width < w || sc.height < hh) { sc.width = Math.max(sc.width, w); sc.height = Math.max(sc.height, hh); }
-      sg.setTransform(1, 0, 0, 1, 0, 0); sg.globalCompositeOperation = 'source-over'; sg.globalAlpha = 1; sg.clearRect(0, 0, sc.width, sc.height);
-      sg.setTransform(m.a, m.b, m.c, m.d, m.e - x0, m.f - y0);
-      g = sg; raise(e.x, e.y, () => put(sg));
-      sg.globalCompositeOperation = 'destination-out'; for (const u of front) propsOf(u); g = ctx;
-      sg.globalCompositeOperation = 'source-over';
-      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(sc, 0, 0, w, hh, x0, y0, w, hh); ctx.restore();
+      const m = front.length && BIG?.record ? ctx.getTransform?.() ?? null : null;
+      if (!m || !(m.a > 0) || !(m.d > 0) || m.b || m.c) { raise(e.x, e.y, () => put(pic)); return; }
+      const mb = up && !far ? up(e.x, e.y) : null;
+      const sb = mb ? { a: 1, b: 0, c: mb.sh, d: mb.vs, e: -mb.sh * e.y, f: e.y * (1 - mb.vs) } : { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+      const M0 = { a: m.a, b: 0, c: 0, d: m.d, e: m.e, f: m.f }, cw = Math.max(1, Math.ceil(c.w * m.a)), ch = Math.max(1, Math.ceil(c.h * m.d));
+      let rec;
+      try { rec = BIG.record((rg) => { rg.drawImage(pic, bx, by, c.w, c.h); g = rg; for (const u of front) propsOf(u); }, { base: M0, frame: BIG.mul(M0, sb), x: e.x, y: e.y, z: m.a, h: c.h }); } finally { g = ctx; }
+      rec.sig = `${m.a}|${m.d}|${rec.sig}`;
+      const cache = (this.bigCache ??= new Map()), ck = `${e.sprite}@${e.x},${e.y}`, at = `${m.e},${m.f},${mb?.sh},${mb?.vs}`;
+      let hit = cache.get(ck);
+      // (the kept picture while what stands in front has drifted less than BIG_DRIFT px; exact again once the view stands still)
+      const still = hit?.at === at;
+      if (hit) hit.at = at;
+      if (!hit || !BIG.kept(hit.rec, rec, still ? 0 : undefined)) {
+        const cv = hit?.cv ?? spare(cw, ch), cg = cv?.getContext?.('2d') ?? null;
+        if (!cg) { raise(e.x, e.y, () => put(pic)); return; }
+        if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; }
+        const kx = cw / c.w, ky = ch / c.h, K = { a: kx, b: 0, c: 0, d: ky, e: -bx * kx, f: -by * ky }, B = BIG.mul(K, BIG.inv(sb));
+        cg.setTransform(1, 0, 0, 1, 0, 0); cg.globalCompositeOperation = 'source-over'; cg.globalAlpha = 1; cg.clearRect(0, 0, cw, ch);
+        cg.setTransform(K.a, 0, 0, K.d, K.e, K.f); cg.imageSmoothingEnabled = true; cg.drawImage(pic, bx, by, c.w, c.h);
+        cg.globalCompositeOperation = 'destination-out'; cg.setTransform(B.a, B.b, B.c, B.d, B.e, B.f);
+        try { g = cg; for (const u of front) propsOf(u); } finally { g = ctx; cg.globalCompositeOperation = 'source-over'; cg.setTransform(1, 0, 0, 1, 0, 0); }
+        if (!hit) { cache.set(ck, (hit = { cv, at })); if (cache.size > 12) cache.delete(cache.keys().next().value); }
+        hit.rec = rec; this.bigMade = (this.bigMade ?? 0) + 1;
+      }
+      // (a picture kept with some drift: one more frame once this one is drawn — if the view stands still then, it is exact)
+      else if (!BIG.kept(hit.rec, rec, 0) && !this.bigSettle) { this.bigSettle = true; queueMicrotask(() => { this.bigSettle = false; this.onTick?.(true); }); }
+      this.bigKept = (this.bigKept ?? 0) + 1;
+      raise(e.x, e.y, () => put(hit.cv, cw, ch));
     };
     // pass 2: props, holdings, cloud sea
     if (has('props')) { for (const t of tiles) propsOf(t); for (const t of tiles) if (t.hero && !t.cloud && t.state === 1 && t.owner < 6 && t.lv >= L2 && !far) villageOf(t); }
     if (bigAt?.size) for (const e of [...bigAt.values()].filter(v => v.role === 'anchor').sort((a, b) => a.fy - b.fy || a.x - b.x)) bigOf(e);   // (multitile-bld: back to front)
+    if (BIG && !far && has('props')) this.bigDrawn = !!bigAt?.size;
     // the far view's bitmap stops here: land, props, holdings, territory (map/sprites.mjs farBitmap)
     if (far || part === 'props') return tiles.length;
     fxOver(ctx, { zoom, tiles });   // idle life over the props, under the hosts: cloud shadows, chimney smoke (fx/idle.mjs)

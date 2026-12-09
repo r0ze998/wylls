@@ -33,6 +33,7 @@ export function startBigBuildings({ set = null, FS = null } = {}) {
   set(big);
   // (for the checks: __wyllsDemo is frozen. `stage(list)` — only with ?bigbldcheck=1 — puts path art ids on tiles in a
   //  layer of its own, so a still can show a building the demo reaches only late; it is the map's art, never the world)
-  globalThis.__wyllsBigBld = Object.freeze({ on: true, version: big.version, last: () => last, stage: check ? (list) => setPathLayer('bigbld-check', list) : undefined });
-  return () => { set(null); last = []; globalThis.__wyllsBigBld = { on: false }; };
+  //  (fix-649b, verify-pr649 F-5: the hook exists only with ?bigbldcheck=1 — an ordinary demo page has no __wyllsBigBld)
+  if (check) globalThis.__wyllsBigBld = Object.freeze({ on: true, version: big.version, last: () => last, stage: (list) => setPathLayer('bigbld-check', list) });
+  return () => { set(null); last = []; if (check) globalThis.__wyllsBigBld = { on: false }; };
 }

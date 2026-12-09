@@ -9,8 +9,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { BIG_ART, BIG_CELLS, BIG_SHAPES, BIG_FADE, planBig, createBigBuildings } from '../../permutation-server/web/frontier/map/bigbld.mjs';
-import { PATH_ART } from '../../permutation-server/web/frontier/map/pathtiles.mjs';
+import { BIG_ART, BIG_CELLS, BIG_SHAPES, BIG_FADE, BIG_DRIFT, planBig, createBigBuildings, recordFront, keptStill, matMul, matInv } from '../../permutation-server/web/frontier/map/bigbld.mjs';
+import { PATH_ART, setPathLayer } from '../../permutation-server/web/frontier/map/pathtiles.mjs';
+import { PROVINCE_TILES } from '../../permutation-server/web/frontier/fgeo.mjs';
 import { bigBldOn, startBigBuildings } from '../demo/src/bigbld-hud.mjs';
 
 const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
@@ -108,13 +109,27 @@ test('planBig: a host or the selection on any footprint hex fades the building (
 test('planBig is deterministic: the same plan whatever order the tiles come in', () => {
   const B = board(5);
   B.get(0, 0).path = ['work_4_1']; B.get(1, -1).path = ['council_2']; B.get(-2, 2).path = ['library_0']; B.get(2, 1).path = ['work_4_3'];
+  // (fix-649b, verify-pr649 M6: two halls want the same hex (1,-4) — the one further left in the row wins it, whatever the order)
+  B.get(0, -4).path = ['council_0']; B.get(2, -4).path = ['council_4']; B.get(3, -4).camp = true;
   const key = plan => [...plan].map(([t, v]) => `${t.q},${t.r}:${v.role}:${v.role === 'anchor' ? v.sprite : v.of.sprite}`).sort().join('|');
-  const free = u => !u.path;
+  const free = u => !u.path && !u.camp;
   const want = key(planBig(B.tiles, { at: B.at, free }));
   let seed = 7;
   for (let k = 0; k < 20; k++) {
     const shuffled = B.tiles.slice().sort(() => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) & 1) - 0.5);
     assert.equal(key(planBig(shuffled, { at: B.at, free })), want);
+  }
+  const plan = planBig(B.tiles.slice().reverse(), { at: B.at, free });
+  assert.deepEqual(hexes(plan.get(B.get(0, -4))), ['0,-4', '1,-4'], 'left in the row first: it takes its right neighbour');
+  assert.equal(plan.get(B.get(2, -4)), undefined, 'the other has neither neighbour free: the one-hex art');
+  // back rows before front rows: a great work in front loses the hex a hall behind it takes
+  const C = board(4);
+  C.get(0, 0).path = ['council_5']; C.get(-1, 0).camp = true;   // the hall's left is blocked: it needs (1,0)
+  C.get(1, 1).path = ['work_4_2'];   // its first placement wants (1,0) and (2,0) behind it
+  for (const tiles of [C.tiles, C.tiles.slice().reverse()]) {
+    const pl = planBig(tiles, { at: C.at, free });
+    assert.deepEqual(hexes(pl.get(C.get(0, 0))), ['0,0', '1,0'], 'the back row is planned first');
+    assert.deepEqual(hexes(pl.get(C.get(1, 1))), ['1,1', '1,2', '2,1'], 'the front one moves to its next placement');
   }
 });
 
@@ -137,7 +152,8 @@ test('the switch: ON by default in the demo; ?bigbld=off|0 and ?tiles=off|0 turn
       at(search);
       const got = [];
       const stop = startBigBuildings({ set: (b) => { got.push(b); } });
-      if (want) { assert.equal(got.length, 1, search); assert.equal(got[0].plan.length, 2); assert.equal(got[0].fade, BIG_FADE); assert.equal(globalThis.__wyllsBigBld.on, true); }
+      // (fix-649b F-5: no __wyllsBigBld on an ordinary page; only ?bigbldcheck=1 sets it — the next test)
+      if (want) { assert.equal(got.length, 1, search); assert.equal(got[0].plan.length, 2); assert.equal(got[0].fade, BIG_FADE); assert.equal(globalThis.__wyllsBigBld, undefined, `${search}: no page hook`); }
       else { assert.equal(got.length, 0, `${search}: nothing handed over`); assert.notEqual(globalThis.__wyllsBigBld?.on, true); }
       stop();
       if (want) assert.deepEqual(got.slice(1), [null], `${search}: stop takes it back`);
@@ -153,7 +169,7 @@ test('the switch: ON by default in the demo; ?bigbld=off|0 and ?tiles=off|0 turn
 
 test('the painter: covered hexes draw nothing; the big sprite after the props and heroes, before the hosts; demo-only hook', () => {
   const s = src('../../permutation-server/web/frontier/map/sprites.mjs');
-  assert.match(s, /export function setBigBuildings\(big\) \{ BIG = big \?\? null;/);
+  assert.match(s, /export function setBigBuildings\(big\) \{\n  BIG = big \?\? null;\n/);
   assert.match(s, /\n      if \(bigAt\?\.has\(t\)\) return;\n/, 'a covered hex returns before any prop of its own');
   const props = s.indexOf("if (has('props')) { for (const t of tiles) propsOf(t);"), big = s.indexOf('if (bigAt?.size) for (const e of'), hosts = s.indexOf('// pass 2b: hosts on their tiles');
   assert.ok(props > 0 && big > props && hosts > big, 'props → big sprites → hosts (units are never under a building)');
@@ -184,4 +200,202 @@ test('the planner is pure: map/bigbld.mjs imports nothing (no world, rule, recor
   const b = src('../../permutation-server/web/frontier/map/bigbld.mjs');
   assert.doesNotMatch(b, /^\s*import\b/m);
   assert.doesNotMatch(b, /\bimport\(/);
+});
+
+// ------------------------------------------------------------------ fix-649b (verify-pr649 F-1, F-2, F-3, F-5)
+test('recordFront: what a painter draws, relative to the sprite frame — a pan does not change it, a moved prop or another picture does', () => {
+  const tree = { name: 'tree' }, rock = { name: 'rock' };
+  const props = (pic, dx = 0) => (g) => { g.save(); g.transform(1, 0, 0.1, 1.1, -0.1 * 50, 50 * (1 - 1.1)); g.globalAlpha *= 0.5; g.drawImage(pic, 10 + dx, 20, 30, 40); g.restore(); g.fillStyle = 'rgba(1,2,3,0.4)'; g.beginPath(); g.ellipse(5, 6, 7, 8, 0, 0, 6.28); g.fill(); };
+  const at = (e, f, z = 2) => { const base = { a: z, b: 0, c: 0, d: z, e, f }; return { base, frame: matMul(base, { a: 1, b: 0, c: 0.05, d: 1.1, e: -0.05 * 40, f: 40 * (1 - 1.1) }), x: 30, y: 40, z, h: 168 }; };
+  const a = recordFront(props(tree), at(0, 0));
+  assert.ok(a.sig.includes('drawImage') && a.sig.includes('ellipse') && a.sig.includes('globalAlpha=|0.5'), a.sig);
+  assert.equal(a.rel.length, 6 * 4, 'a transform for each drawing call (drawImage, beginPath, ellipse, fill)');
+  assert.ok(keptStill(a, recordFront(props(tree), at(123.25, -77.5)), 1e-9), 'the same picture panned: the same record');
+  assert.ok(!keptStill(a, recordFront(props(rock), at(0, 0))), 'another picture');
+  assert.ok(!keptStill(a, recordFront(props(tree, 1), at(0, 0))), 'a prop one world px over (2 device px)');
+  assert.ok(!keptStill(a, recordFront(props(tree), at(0, 0, 3))), 'another zoom');
+  // drift: the frame sheared a little more (the tilt as the view pans) moves the props against it by a fraction of a px
+  const sheared = (c) => ({ ...at(0, 0), frame: matMul({ a: 2, b: 0, c: 0, d: 2, e: 0, f: 0 }, { a: 1, b: 0, c, d: 1.1, e: -c * 40, f: 40 * (1 - 1.1) }) });
+  const near = recordFront(props(tree), sheared(0.0505)), far = recordFront(props(tree), sheared(0.06));
+  assert.ok(keptStill(a, near) && !keptStill(a, near, 0), `a drift under ${BIG_DRIFT} px is kept while moving, not when still`);
+  assert.ok(!keptStill(a, far), 'a larger drift is composed again');
+  // the state a painter reads back is kept (save/restore), and a gradient is written down by what made it
+  const seen = [];
+  recordFront((g) => { g.globalAlpha = 0.25; g.save(); g.globalAlpha *= 0.5; seen.push(g.globalAlpha); g.restore(); seen.push(g.globalAlpha); seen.push(typeof g.transform, g.imageSmoothingEnabled); }, {});
+  assert.deepEqual(seen, [0.125, 0.25, 'function', true]);
+  // where a restore falls changes what is drawn (the second picture at full or half strength)
+  const pic = { name: 'p' };
+  assert.notEqual(recordFront((g) => { g.save(); g.globalAlpha = 0.5; g.drawImage(pic, 0, 0); g.restore(); g.drawImage(pic, 9, 0); }, {}).sig,
+    recordFront((g) => { g.save(); g.globalAlpha = 0.5; g.drawImage(pic, 0, 0); g.drawImage(pic, 9, 0); g.restore(); }, {}).sig);
+  const grad = (stop) => recordFront((g) => { const gr = g.createLinearGradient(0, 0, 0, 10); gr.addColorStop(0, '#fff'); gr.addColorStop(1, stop); g.fillStyle = gr; g.fill(); }, {}).sig;
+  assert.notEqual(grad('#000'), grad('#111'));
+  // the matrices: A·A⁻¹ = I
+  const M = { a: 2, b: 0.3, c: -0.4, d: 1.5, e: 7, f: -3 }, I = matMul(M, matInv(M));
+  for (const [k, v] of Object.entries({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 })) assert.ok(Math.abs(I[k] - v) < 1e-12, k);
+  assert.equal(keptStill(null, a), false); assert.equal(keptStill(a, { ...a, rel: a.rel.slice(1) }), false);
+});
+
+// the real painter (map/sprites.mjs SpriteArt.paint) on a canvas that writes down what is drawn
+class Scratch {
+  constructor(w, h) { this.width = w; this.height = h; this.log = []; Scratch.made.push(this); }
+  getContext() {
+    const c = this, grad = { addColorStop() {} };
+    return (c.ctx ??= new Proxy({ canvas: c, createLinearGradient: () => grad, createRadialGradient: () => grad, getTransform: () => null, measureText: () => ({ width: 10 }) }, {
+      get: (o, k) => (k in o ? o[k] : (...a) => { if (k === 'drawImage') c.log.push(a[0]?.name ?? (a[0] instanceof Scratch ? 'kept' : '?')); }),
+      set: (o, k, v) => { if (k === 'globalCompositeOperation') c.log.push(v); return true; },
+    }));
+  }
+}
+Scratch.made = [];
+async function bigPainter() {
+  const { SpriteArt, setBigBuildings } = await import('../../permutation-server/web/frontier/map/sprites.mjs');
+  const NAMES = ['Grassland', 'Forest', 'Mountain', 'Hills', 'Plains', 'Water'];
+  const entry = { p: 2, q: 0, terrain: Array(PROVINCE_TILES).fill(0), sites: [], names: NAMES, rec: null, fog: 'clear', prov: null };
+  let loads = 0, ticks = 0, last = null;
+  const art = new SpriteArt({ onLoad: () => { loads++; }, onTick: () => { ticks++; } });
+  const pics = new Map();
+  art.image = (set, size, name) => { const k = `${set}/${name}`; if (!pics.has(k)) pics.set(k, { set, name }); return pics.get(k); };
+  const view = { a: 1, d: 1, e: 0, f: 0, tilt: 0 };
+  const paint = () => {
+    const drawn = [];
+    const g = new Proxy({ getTransform: () => ({ a: view.a, b: 0, c: 0, d: view.d, e: view.e, f: view.f }), createLinearGradient: () => ({ addColorStop() {} }), createRadialGradient: () => ({ addColorStop() {} }), measureText: () => ({ width: 10 }) }, {
+      get: (o, k) => (k in o ? o[k] : (...a) => { if (k === 'drawImage') drawn.push(a[0] instanceof Scratch ? 'kept' : `${a[0]?.set}/${a[0]?.name}`); }), set: () => true,
+    });
+    // (`tilt`: a board seen at an angle — what stands is sheared by where it is on the screen, as map/tilt.mjs standAt)
+    const up = view.tilt ? (x, y) => ({ sh: -((x * view.a + view.e) - 400) * view.tilt, vs: 1.1 }) : null;
+    art.paint(g, [entry], { zoom: view.a, sea: true, part: 'props', up });
+    return drawn;
+  };
+  const hook = (on = true) => setBigBuildings(on ? { ...createBigBuildings(), plan: (tiles, o) => (last = planBig(tiles, o)) } : null);
+  const anchor = () => [...(last ?? new Map()).values()].find(e => e.role === 'anchor') ?? null;
+  return { art, paint, hook, anchor, view, loads: () => loads, ticks: () => ticks, setBigBuildings };
+}
+const withScratch = async (fn) => {
+  const had = globalThis.OffscreenCanvas;
+  globalThis.OffscreenCanvas = Scratch;
+  try { await fn(); } finally { setPathLayer('bigbld-test', []); (await import('../../permutation-server/web/frontier/map/sprites.mjs')).setBigBuildings(null); if (had === undefined) delete globalThis.OffscreenCanvas; else globalThis.OffscreenCanvas = had; }
+};
+// a tile of province (2, 0) whose ring of six and the ring beyond are all in the province
+const inner = (art) => {
+  const T = art.modelNow.tiles, by = new Map(T.map(t => [`${t.q},${t.r}`, t]));
+  return T.find(t => [[-2, 0], [-1, 0], [1, 0], [2, 0], [3, 0], [0, -1], [1, -1], [0, 1], [-1, 1], [2, -1], [2, 1], [1, 1], [-1, -1], [0, 2]].every(([a, b]) => by.get(`${t.q + a},${t.r + b}`))) ?? null;
+};
+
+test('the painter (F-2: M10, M11): a hex in the ring of the viewer\'s own village or not surveyed is never covered — the next placement or the one-hex art', async () => withScratch(async () => {
+  const P = await bigPainter();
+  P.paint();
+  const t = inner(P.art), at = (dq, dr) => P.art.modelNow.byHex.get(`${t.q + dq},${t.r + dr}`);
+  setPathLayer('bigbld-test', [{ p: t.p, q: t.pq, tile: t.idx, id: 'council_1' }]);
+  P.hook();
+  P.paint();
+  const key = e => e.foot.map(u => `${u.q - t.q},${u.r - t.r}`).sort();
+  assert.deepEqual(key(P.anchor()), ['0,0', '1,0'], 'free land: the hall takes its right neighbour');
+  // the right neighbour next to the viewer's own village (the model's hero) → the left placement (M10)
+  at(2, 0).hero = true;
+  P.paint();
+  assert.deepEqual(key(P.anchor()), ['-1,0', '0,0'], 'right neighbour in the village\'s ring: the left neighbour');
+  at(2, 0).hero = false;
+  // the right neighbour surveyed but out of sight is still land: covered; not surveyed (below L2) → not covered (M11)
+  at(1, 0).lv = 1;
+  P.paint();
+  assert.deepEqual(key(P.anchor()), ['-1,0', '0,0'], 'right neighbour not surveyed: the left neighbour');
+  at(-1, 0).lv = 1;
+  P.paint();
+  assert.equal(P.anchor(), null, 'neither neighbour surveyed: the one-hex art');
+  assert.ok(P.paint().includes('paths/council_1'), 'and the one-hex art is what is drawn');
+}));
+
+test('the painter (F-1): the cut-out is composed once and kept — again only when the zoom or what the front tiles draw changes', async () => withScratch(async () => {
+  const P = await bigPainter();
+  P.paint();
+  const t = inner(P.art);
+  setPathLayer('bigbld-test', [{ p: t.p, q: t.pq, tile: t.idx, id: 'library_2' }]);
+  P.hook();
+  P.paint();   // (the layer re-reads the model)
+  assert.ok(P.anchor(), 'planned');
+  // a camp on a tile in front of the observatory: something to cut out
+  P.art.modelNow.byHex.get(`${t.q},${t.r + 1}`).camp = true;
+  const kept = [...P.art.bigCache.values()][0]?.cv;
+  assert.ok(kept instanceof Scratch, 'the kept picture');
+  kept.log.length = 0;
+  const made0 = P.art.bigMade ?? 0;
+  const d1 = P.paint();
+  assert.equal((P.art.bigMade ?? 0) - made0, 1, 'composed once for the new front');
+  assert.ok(d1.includes('kept') && !d1.includes('bigbld/big_library_2'), 'the kept picture is drawn, not the sprite');
+  assert.deepEqual(kept.log.slice(0, 3), ['source-over', 'big_library_2', 'destination-out'], 'the sprite, then the front props cut out of it');
+  assert.ok(kept.log.includes('barbarian_1'), 'the camp in front is cut out');
+  for (let k = 0; k < 5; k++) { P.view.e += 37.5; P.view.f -= 11; P.paint(); }
+  assert.equal((P.art.bigMade ?? 0) - made0, 1, 'five panned frames: nothing composed again');
+  P.view.a = P.view.d = 1.5; P.paint();
+  assert.equal((P.art.bigMade ?? 0) - made0, 2, 'another zoom: composed again');
+  P.art.modelNow.byHex.get(`${t.q},${t.r + 1}`).camp = false; P.paint();
+  assert.equal((P.art.bigMade ?? 0) - made0, 3, 'what stands in front changed: composed again');
+  P.paint();
+  assert.equal((P.art.bigMade ?? 0) - made0, 3);
+}));
+
+test('the painter (F-1) on a tilted board: kept while a pan drifts the front by under a pixel, exact again when the view rests', async () => withScratch(async () => {
+  const P = await bigPainter();
+  P.view.tilt = 5.4e-4;   // (map/tilt.mjs at 26°, perspective 900: sin / (P·cos) per screen px)
+  P.view.a = P.view.d = 2;
+  P.paint();
+  const t = inner(P.art);
+  setPathLayer('bigbld-test', [{ p: t.p, q: t.pq, tile: t.idx, id: 'library_2' }]);
+  P.hook();
+  P.paint();
+  P.art.modelNow.byHex.get(`${t.q},${t.r + 1}`).camp = true;
+  P.paint(); P.paint();   // (composed for the camp; the view rests: exact)
+  await new Promise(r => setTimeout(r, 0));
+  const made0 = P.art.bigMade, ticks0 = P.ticks();
+  P.view.e += 1; P.paint();
+  assert.equal(P.art.bigMade, made0, 'a pan of 1 px: the kept picture');
+  await new Promise(r => setTimeout(r, 0));
+  assert.equal(P.ticks(), ticks0 + 1, 'kept with drift: one more frame is asked for');
+  P.paint();
+  assert.equal(P.art.bigMade, made0 + 1, 'the view rests: composed again, exact');
+  P.paint(); P.paint();
+  assert.equal(P.art.bigMade, made0 + 1, 'and kept while it rests');
+  P.view.e += 400; P.paint();
+  assert.equal(P.art.bigMade, made0 + 2, 'a long pan: composed again at once');
+}));
+
+test('the painter (F-3): handing the hook over re-reads no model and repaints only where a big sprite is or may be', async () => withScratch(async () => {
+  const P = await bigPainter();
+  P.paint();
+  const sig = P.art.modelSig, l0 = P.loads();
+  P.hook();
+  assert.equal(P.art.modelSig, sig, 'the model is kept');
+  assert.equal(P.loads(), l0, 'no headline building on this map: no repaint');
+  P.paint();
+  assert.equal(P.art.bigDrawn, false);
+  P.hook(false);
+  assert.equal(P.loads(), l0, 'taken back with nothing drawn big: no repaint');
+  const t = inner(P.art);
+  setPathLayer('bigbld-test', [{ p: t.p, q: t.pq, tile: t.idx, id: 'council_3' }]);
+  P.paint();
+  P.hook();
+  assert.equal(P.loads(), l0 + 1, 'a headline building on the map: one repaint');
+  P.paint();
+  assert.equal(P.art.bigDrawn, true);
+  P.hook(false);
+  assert.equal(P.loads(), l0 + 2, 'taken back after one was drawn big: one repaint');
+}));
+
+test('F-5: __wyllsBigBld exists only with ?bigbldcheck=1', () => {
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'location'), hadBig = Object.getOwnPropertyDescriptor(globalThis, '__wyllsBigBld');
+  const at = (search) => Object.defineProperty(globalThis, 'location', { value: { search }, configurable: true, writable: true });
+  try {
+    for (const [search, want] of [['', undefined], ['?lang=ja', undefined], ['?bigbldcheck=1', true], ['?bigbld=off&bigbldcheck=1', false], ['?bigbld=off', undefined]]) {
+      delete globalThis.__wyllsBigBld;
+      at(search);
+      const stop = startBigBuildings({ set: () => {} });
+      assert.equal(globalThis.__wyllsBigBld?.on, want, search);
+      if (want !== undefined) assert.equal(typeof globalThis.__wyllsBigBld.stage, 'function', `${search}: staging`);
+      stop();
+      if (want === undefined) assert.equal(globalThis.__wyllsBigBld, undefined, `${search}: none after stop either`);
+    }
+  } finally {
+    if (had) Object.defineProperty(globalThis, 'location', had); else delete globalThis.location;
+    if (hadBig) Object.defineProperty(globalThis, '__wyllsBigBld', hadBig); else delete globalThis.__wyllsBigBld;
+  }
 });
