@@ -56,11 +56,18 @@ test('only the walletless demo\'s entry switches a tile feature on (local play a
     [/\bstartTileProps\b/, PAGE_APP],
     [/\binstallTileFx\b/, PAGE_APP],
     [/\bstartPathTiles\b/, PAGE_APP],
+    // (verify-pr631 F-3: tile-water's looks and demo-sea's sea + river are the demo's too)
+    [/\bsetTileWater\b/, PAGE_APP],                                   // handed to startTileWater as `set`
+    [/\bstartTileWater\b/, PAGE_APP],
+    [/\bsetTileSea\b/, PAGE_APP],                                     // handed to startTileSea as `set`
+    [/\bstartTileSea\b/, PAGE_APP],
+    [/\bcreateTileSea\b/, 'permutation-gateway/demo/src/tilesea-start.mjs'],
   ];
   const files = [...mjsUnder('permutation-server/web'), ...mjsUnder('permutation-gateway/demo/src')];
   assert.ok(files.length > 300, `the scan sees the web sources (${files.length} files)`);
   const DEFINING = new Set([SPRITES, 'permutation-server/web/frontier/map/tilefx.mjs', 'permutation-gateway/demo/src/tilelook-start.mjs',
-    'permutation-gateway/demo/src/tileprops-hud.mjs', 'permutation-gateway/demo/src/pathtiles-hud.mjs', 'permutation-gateway/demo/src/pathfx-lazy.mjs']);
+    'permutation-gateway/demo/src/tileprops-hud.mjs', 'permutation-gateway/demo/src/pathtiles-hud.mjs', 'permutation-gateway/demo/src/pathfx-lazy.mjs',
+    'permutation-server/web/frontier/map/tilesea.mjs', 'permutation-gateway/demo/src/tilewater-start.mjs', 'permutation-gateway/demo/src/tilesea-start.mjs']);
   for (const f of files) {
     const rel = relative(ROOT, f), lines = readFileSync(f, 'utf8').split('\n').filter(l => !/^\s*(\/\/|\*|\/\*\*)/.test(l));
     if (DEFINING.has(rel)) continue;   // where they are defined or re-exported
@@ -72,6 +79,7 @@ test('only the walletless demo\'s entry switches a tile feature on (local play a
   // and the frontier page itself (local play, devnet) does not import the demo's starters
   const app = src('permutation-server/web/frontier/app.mjs');
   assert.doesNotMatch(app, /tilelook|tileprops-hud|tilefx|tileedges|pathtiles-hud|pathtiles-variety/, 'frontier/app.mjs imports no tile starter');
+  assert.doesNotMatch(app, /(from\s*|import\(\s*)['"][^'"]*(tilesea|tilewater)/, 'frontier/app.mjs imports neither the sea nor the water (it only reads tileSea(), null there)');
   assert.match(src(PAGE_APP), /^if \(globalThis\.document\) enableTileEdges\(\);$/m, 'the demo turns the edges on');
 });
 
@@ -99,4 +107,26 @@ test('tpCut: a prop\'s box cut out once, at the step at or above its width on sc
   const s = src(SPRITES);
   assert.match(s, /const cut = tpCut\(pic, b, f, dw \* Math\.max\(zoom, artZoom\) \* dpr\);/, 'tpDraw asks for the cut at the size on screen');
   assert.match(s, /if \(cut\) g\.drawImage\(cut, dx, dy, dw, dh\); else g\.drawImage\(pic, b\[0\] \* f, b\[1\] \* f, \(b\[2\] - b\[0\]\) \* f, \(b\[3\] - b\[1\]\) \* f, dx, dy, dw, dh\);/, 'same place and size either way');
+});
+
+test('the shared painter starts every tile feature off: its holders are null until a setter hands one over, and it imports none of their modules', () => {
+  // (verify-631-delta F-2: a painter that made the sea itself — `import { createTileSea } from './tilesea.mjs'; let SEA =
+  //  createTileSea();` — turned it on in local play and on the devnet page, and the callers' scan above skips sprites.mjs)
+  const s = src(SPRITES), code = s.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*\*)/.test(l));
+  for (const [name, setter] of [['SEA', 'setTileSea'], ['WATER', 'setTileWater'], ['LOOK', 'setTileLook']]) {
+    assert.match(s, new RegExp(`^let ${name} = null;$`, 'm'), `${name} starts null`);
+    const writes = code.filter(l => new RegExp(`(^|[^.\\w])${name}\\s*(\\?\\?|\\|\\||&&)?=(?!=)`).test(l));
+    assert.equal(writes.length, 2, `${name} is written only where it is declared and in ${setter} (${writes.map(l => l.trim().slice(0, 80)).join(' | ')})`);
+    assert.ok(writes.some(l => l.includes(`export function ${setter}(`)), `${setter} is the one that sets ${name}`);
+  }
+  assert.match(s, /^let EDGES = null, edgesAsked = null;$/m, 'the edges start off');
+  assert.equal(code.filter(l => /(^|[^.\w])EDGES\s*(\?\?|\|\||&&)?=(?!=)/.test(l)).length, 2, 'EDGES is set only by its declaration and the import enableTileEdges asks for');
+  assert.doesNotMatch(s, /(from\s*|import\s*\(?\s*)['"][^'"]*\/(tilesea|tilewater|tilelook|tilefx)(\.mjs)?['"]/, 'sprites.mjs imports no sea, water, look or effect module (the demo hands them over)');
+  assert.equal((s.match(/import\(\s*['"]\.\/tileedges\.mjs['"]\s*\)/g) ?? []).length, 1, 'one lazy import of the edges');
+  const loader = s.match(/^export function loadTileEdges\(then = \(\) => \{\}\) \{\n([\s\S]*?)^\}/m)?.[1] ?? '';
+  assert.match(loader, /^\s*if \(EDGES_OFF \|\| !EDGES_WANTED\) return Promise\.resolve\(null\);\n\s*edgesAsked \?\?= import\(\s*['"]\.\/tileedges\.mjs['"]\s*\)/, '... in loadTileEdges, behind the page\'s own ask');
+  assert.match(s, /^let EDGES_WANTED = false;$/m, 'no page has asked at first');
+  const wants = code.filter(l => /(^|[^.\w])EDGES_WANTED\s*=(?!=)/.test(l)).map(l => l.trim());
+  assert.deepEqual(wants, ['let EDGES_WANTED = false;', 'EDGES_WANTED = true;'], 'only enableTileEdges asks');
+  assert.match(s.match(/^export function enableTileEdges\(\) \{\n([\s\S]*?)^\}/m)?.[1] ?? '', /^\s*EDGES_WANTED = true;$/m, '... in enableTileEdges');
 });
