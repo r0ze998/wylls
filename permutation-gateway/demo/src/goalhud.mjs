@@ -2244,7 +2244,11 @@ const CSS = `
 #demo-result button.primary{background:#1f4d44;color:#fff;border-color:#1f4d44}
 body[data-doc="wide"] #demo-goal{visibility:hidden}
 #panel .dg-pickline{margin:6px 0 2px;padding:6px 9px;border:1px solid rgba(201,162,74,.6);border-radius:8px;background:rgba(18,38,34,.6);color:#ffd24d;font:600 var(--t2)/1.35 var(--ui)}
-@media (max-width:759px){#demo-goal{top:150px;left:8px;width:calc(100vw - 80px);max-height:52vh}#demo-goal.folded{width:auto;max-width:calc(100vw - 80px)}}
+/* (lane-d-catchup-2, owner Q-LDC2-1 (a), r0ze 2026-12-09 12:59) an upright phone's dial is 88 px (#503, Q-TP-5 (a): 72 + 16), so the
+   card starts 16 px lower than main's 150 px: the band under the dial is main's again and the phone council banner (fix-0730-ui,
+   councilBand) never touches the card. Where the dial stays 72 px (frontier.css: sideways, coarse pointer) the card keeps 150 px */
+@media (max-width:759px){#demo-goal{top:166px;left:8px;width:calc(100vw - 80px);max-height:52vh}#demo-goal.folded{width:auto;max-width:calc(100vw - 80px)}}
+@media (max-width:759px) and (orientation:landscape) and (max-height:500px) and (pointer:coarse){#demo-goal{top:150px}}
 `;
 
 function flagSvg(n) {
