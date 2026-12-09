@@ -168,3 +168,19 @@ test('doubt runs everything: a doc named only by another doc-like file (LICENSE,
   const r = scratchRepo();
   try { assert.deepEqual(gitNamed(r.dir)('docs/nothing-names-me.md'), [], 'a repository, no match: an empty list, not doubt'); } finally { r.done(); }
 });
+
+// test-gaps-62: the paths trains 6–11 added under docs/ that are not .md (the Blender sources and export scripts of
+// bigbld/tileprops, the prop colour table) are doc-like by their place: alone, a change to one runs the doc checks only;
+// the colour table is read by a gateway test, so a change to it runs the code jobs and the demo (never the simulator).
+test('docs/ art sources and tables are doc-like by place: docs only unless code names them (#647 table → web)', () => {
+  for (const p of ['docs/frontier/art/bigbld/_src/bigbld3d.py', 'docs/frontier/art/bigbld/_src/export.sh', 'docs/frontier/art/tileprops/main-colours.json']) {
+    assert.equal(docLike(p), true, p);
+    assert.deepEqual(classesOf(p, () => []), ['docs'], `${p}, named by nothing`);
+  }
+  const table = 'docs/frontier/art/tileprops/main-colours.json';
+  const named = p => (p === table ? ['permutation-gateway/test/web-frontier-prop-colour-rule.test.mjs', 'tools/prop-main-colours.mjs'] : []);
+  assert.deepEqual(classesOf(table, named), ['unknown', 'web'], 'named by a gateway test and by a tool outside every class');
+  assert.equal(decide([table], p => (p === table ? ['permutation-gateway/test/web-frontier-prop-colour-rule.test.mjs'] : [])).demo, true);
+  assert.equal(decide([table], p => (p === table ? ['permutation-gateway/test/web-frontier-prop-colour-rule.test.mjs'] : [])).sim, false);
+  assert.deepEqual(decide(['docs/frontier/art/bigbld/_src/bigbld3d.py'], () => []), { code: false, sim: false, demo: false, classes: [['docs/frontier/art/bigbld/_src/bigbld3d.py', 'docs']], reason: 'docs only' });
+});
