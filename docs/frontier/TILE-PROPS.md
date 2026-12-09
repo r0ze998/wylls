@@ -65,24 +65,126 @@ has to not look like a nation's mark to normal vision.
 
 | Rule | What is held to it | Test (`permutation-gateway/test/`) |
 |---|---|---|
-| Props: ΔE76 ≥ 20, normal vision, six nation colours | The two numbers themselves (a prop at ΔE 19 fails, at 20 passes; a colour that is only apart for normal vision passes as a prop and fails as ground). The colours the rule has been applied to: the fairy ring's caps, the big mushrooms, the maple accent's crown (`tileprops3d.py`) and the ash land's leaves (`tilelook.mjs` `PALETTE.ash.leaf`) | `web-frontier-prop-colour-rule.test.mjs` |
+| Props: ΔE76 ≥ 20, normal vision, six nation colours, the prop's main colour | Every prop's main colour in the table below (a main colour at ΔE 19 fails, at 20 passes; a prop on main without a row fails; a colour that is only apart for normal vision passes as a prop and fails as ground). Also the source colours the rule was first applied to: the fairy ring's caps, the big mushrooms, the maple accent's crown (`tileprops3d.py`) and the ash land's leaves (`tilelook.mjs` `PALETTE.ash.leaf`) | `web-frontier-prop-colour-rule.test.mjs` |
 | The same, for the new colours of fix-0730-tiles | The six new source colours and the ash leaves are ≥ 20; the old purple, red and orange are gone | `web-frontier-fix-0730-tiles.test.mjs` (arrives with #643) |
 | Ground: ΔE76 ≥ 15, all nation colours, normal + protanopia + deuteranopia | The mist ground: `PALETTE.mist.ground` and the mist sprites' purples as `gradePixel` regrades them | `web-frontier-tiles-all.test.mjs` (Q-VPR608-2 (b)) |
 | Ground (stricter, its own number): ΔE76 ≥ 18.4, the same colours and visions | The mist lake's water colours | `web-frontier-tile-water.test.mjs` |
 | Fields: ΔE76 ≥ 15, the same colours and visions | Every colour a mist or ash field sprite can hold | `web-frontier-tile-fields-biome.test.mjs` (arrives with #625) |
 
-What is **not** held yet (2026-12-09, measured on main; open with the owner as Q-DPR-1 and Q-DPR-2):
+### What each rule applies to (owner r0ze, 2026-12-09 10:36)
 
-- The prop rule is checked for the four colour sets above, not for every colour of every prop. Of the 194 colours in
-  `tileprops3d.py`, 63 are under ΔE 20 from a nation colour in the source: the whites and creams (snow, bone, sails,
-  pale stone, flower heads: Ember's `#edeee7` is near white), the flames and lamps (Fjordal's orange, Cinder's yellow),
-  yellow flowers and gold, some cyan glows and waters (Borealis), the violet crystal and red meadow. Until #643 lands,
-  main's fairy ring, big mushrooms, maple accent and ash leaves are still the old purple, red and orange (the test
-  names those six values and lets nothing else in).
-- A source colour is not the drawn pixel (Cycles shades it, and `tilelook.mjs tint` recolours trees and rocks on a
-  biome's land); no test measures a prop's rendered pixels.
-- The ground rule is checked for mist only (and, with #625, mist and ash fields). The other biomes' ground ramps are
-  not checked; snow's ground (`#e2eaf0`, `#f8fbfc`) is near Ember's fill.
+- **Props: the main colour only** (Q-DPR-1 (b)). The prop rule (normal-vision ΔE76 ≥ 20 from the six nation colours)
+  is held for each prop's MAIN colour. Whites (snow, foam, bone, sails, sunlit pale stone), flames (fire, lava, embers)
+  and accents (every smaller colour on the prop: a flower head, a stripe, a pool, a glow) are exempt.
+- **Ground: mist ground and fields only** (Q-DPR-2). The ground rule (ΔE76 ≥ 15 including protanopia and deuteranopia)
+  is held for the mist ground (and the mist lake) and for the fields. The other biomes' grounds are not held to it:
+  snow's ground (`#e2eaf0`, `#f8fbfc`) is near Ember's fill and stays as it is.
+
+### Each prop's main colour
+
+Named from the real sprites (`art/tileprops/@2x`, `art/water/@2x/p_*`) by `tools/prop-main-colours.mjs` and then looked
+at one by one on its contact sheet (`--sheet`). Of a sprite's solid pixels the tool leaves out the whites (CIELAB
+L* ≥ 80, chroma ≤ 14) and, on the eight props that carry a fire, lava or embers (`FLAME` in the tool), the flame
+colours; it groups the rest by hue (greys and darks are one group); the largest group is the main colour (the median
+of its pixels), every other group is an accent. Three props are white to the eye and exempt as a whole (`dragonbones`,
+`icespires`, `p_swans`): their row names what is left after the white threshold. `mushrooms`, `shroomring` and
+`tree_maple` are measured from fix-0730-tiles' recoloured sprites (#643); until #643 is on main their sprites there are
+the old red, purple and orange (main colours `#d03931` ΔE 8.3 Aster, `#a362e1` ΔE 10.3 Dunmar, `#c56621` ΔE 18.9 Fjordal; `--over <dir>` gives the tool #643's three files).
+
+Six main colours are **under 20 today** and wait for a recolour or the owner's word (Q-F647-1); the test names exactly
+these six and lets no other in: `pumpkins` (2.1, Fjordal), `meadow_red` (9.9, Aster), `sunflowers` (10.2, Cinder),
+`meadow_gold` (16.1, Cinder), `meadow_violet` (16.4, Dunmar), `icecave` (19.6, Borealis).
+
+<!-- main-colours:begin (tools/prop-main-colours.mjs --write) -->
+| Prop | Main colour | Nearest nation colour | ΔE76 |
+|---|---|---|---|
+| `aqueduct` | `#c6bda1` | Ember | 21.0 |
+| `bamboo` | `#508e31` | Cinder | 58.1 |
+| `basalt` | `#323135` | Borealis | 62.2 |
+| `bazaar` | `#7e5932` | Fjordal | 47.9 |
+| `beastden` | `#524c44` | Borealis | 56.5 |
+| `berries` | `#29592a` | Borealis | 60.4 |
+| `boulders` | `#6a854d` | Ember | 51.4 |
+| `cactus` | `#377d48` | Borealis | 53.8 |
+| `camp` | `#986340` | Fjordal | 42.1 |
+| `campfire` | `#8a5f3c` | Fjordal | 46.1 |
+| `crag` | `#c2723d` | Fjordal | 24.3 |
+| `crystal_amber` | `#fffd95` | Cinder | 35.8 |
+| `crystal_blue` | `#aefdfe` | Ember | 24.9 |
+| `crystal_silver` | `#aae2e2` | Ember | 20.1 |
+| `crystal_violet` | `#f8bafb` | Ember | 44.9 |
+| `dolmen` | `#9fa5aa` | Ember | 27.2 |
+| `dragonbones` | `#d9d0b3` (a white prop: exempt) | Ember | 16.0 |
+| `embertree` | `#2c2625` | Borealis | 68.2 |
+| `fountain` | `#45ffff` | Borealis | 29.4 |
+| `geode` | `#827d76` | Ember | 41.3 |
+| `giantlily` | `#4b8b41` | Ember | 61.6 |
+| `glowshrooms` | `#66fdfa` | Borealis | 28.5 |
+| `greatoak` | `#6b972b` | Cinder | 48.2 |
+| `henge` | `#878f9b` | Borealis | 33.9 |
+| `hotspring` | `#daa56a` | Fjordal | 29.5 |
+| `icecave` | `#91bed5` | Borealis | 19.6 |
+| `icespires` | `#c0fafc` (a white prop: exempt) | Ember | 19.1 |
+| `lavaarch` | `#3d3531` | Borealis | 63.6 |
+| `lighthouse_ruin` | `#757676` | Borealis | 42.2 |
+| `lilies` | `#41c24e` | Cinder | 66.6 |
+| `mammoth` | `#a19f98` | Ember | 28.4 |
+| `mangrove` | `#3b7830` | Borealis | 64.2 |
+| `meadow_blue` | `#456fd7` | Dunmar | 39.4 |
+| `meadow_gold` | `#d8ab32` | Cinder | 16.1 |
+| `meadow_red` | `#cf3a2e` | Aster | 9.9 |
+| `meadow_violet` | `#9864d7` | Dunmar | 16.4 |
+| `mesa` | `#ba5838` | Aster | 23.8 |
+| `millruin` | `#a99d80` | Ember | 31.8 |
+| `monolith` | `#5e636f` | Borealis | 43.9 |
+| `moonpool` | `#95e2d0` | Ember | 27.7 |
+| `mushrooms` | `#aa8d6c` | Ember | 38.9 |
+| `obelisk` | `#c7ae73` | Ember | 37.5 |
+| `obsidian` | `#262124` | Borealis | 69.3 |
+| `p_boat` | `#6d4b2c` | Aster | 51.6 |
+| `p_buoy` | `#e9b470` | Fjordal | 28.1 |
+| `p_cattails` | `#4c662c` | Ember | 62.8 |
+| `p_driftwood` | `#bbaa8c` | Ember | 27.8 |
+| `p_lotus` | `#46cd53` | Cinder | 67.3 |
+| `p_rocks` | `#4d5861` | Borealis | 46.2 |
+| `p_swans` | `#b8babc` (a white prop: exempt) | Ember | 19.0 |
+| `palms` | `#387a2f` | Borealis | 65.2 |
+| `pumpkins` | `#ee8d2c` | Fjordal | 2.1 |
+| `reef` | `#3f4951` | Borealis | 51.3 |
+| `ruin_arch` | `#c9bc9a` | Ember | 23.4 |
+| `ruin_temple` | `#cfc19d` | Ember | 22.8 |
+| `ruin_tower` | `#a49b7d` | Ember | 32.8 |
+| `seaarch` | `#9a8f74` | Ember | 36.4 |
+| `shipwreck` | `#68472b` | Aster | 52.3 |
+| `shroomring` | `#98b1cd` | Borealis | 25.7 |
+| `snowpines` | `#1d4f3e` | Borealis | 51.4 |
+| `statue` | `#2a8570` | Borealis | 36.0 |
+| `stones` | `#717985` | Borealis | 37.8 |
+| `sunflowers` | `#e3b125` | Cinder | 10.2 |
+| `sunkenshrine` | `#486149` | Borealis | 49.9 |
+| `tidepools` | `#44424c` | Borealis | 55.6 |
+| `totem` | `#4d4b46` | Borealis | 55.2 |
+| `tree_birch` | `#93a342` | Cinder | 39.5 |
+| `tree_blossom` | `#d4a2b3` | Ember | 32.1 |
+| `tree_dead` | `#777065` | Ember | 46.5 |
+| `tree_ginkgo` | `#bd9e2b` | Cinder | 22.2 |
+| `tree_maple` | `#837c34` | Fjordal | 46.4 |
+| `tree_oak` | `#50882c` | Cinder | 57.6 |
+| `tree_pine` | `#358262` | Borealis | 42.1 |
+| `tree_poplar` | `#2b5d3f` | Borealis | 51.7 |
+| `vent` | `#362d2a` | Borealis | 66.5 |
+| `waterfall` | `#646d77` | Borealis | 40.6 |
+| `windmill` | `#aaa69a` | Ember | 26.0 |
+<!-- main-colours:end -->
+
+The same table as data: [`art/tileprops/main-colours.json`](art/tileprops/main-colours.json) (with each sprite's
+sha256). After any change to a prop's sprite, or a new prop: `node tools/prop-main-colours.mjs --write` (needs `dwebp`),
+look at the sheet, commit both. The test fails when a prop on main has no row, when a row's sprite is not the one on
+main, and when a main colour is under 20.
+
+Not measured: a prop as `tilelook.mjs tint` recolours it on a biome's land (trees and rocks; the ash land's leaf colour
+is held separately, from `PALETTE.ash.leaf`), and the accents (by the owner's rule they are exempt; some sit near a
+nation colour: the pools of `palms`, `tidepools` and `waterfall` near Borealis, `embertree`'s ember leaves near Aster).
 
 ## Where a prop is not drawn (readability)
 

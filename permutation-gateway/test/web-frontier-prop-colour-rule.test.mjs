@@ -4,11 +4,17 @@
 //                                      NORMAL VISION ONLY: protanopia / deuteranopia separation is not required
 //   ground looks, mist, fields         dE76 >= 15 from every nation colour (FILL / DARK / LAND), under normal vision,
 //                                      protanopia and deuteranopia (Machado 2009)
-// This file holds the two numbers and the prop colours the rule has been applied to. The ground rule's own colours are
+// Owner 10:36 (Q-DPR-1 (b), Q-DPR-2): the prop rule is held for each prop's MAIN colour only (whites, flames and accents
+// are exempt), named per prop in docs/frontier/art/tileprops/main-colours.json (tools/prop-main-colours.mjs, from the
+// real sprites); the ground rule is held for the mist ground and the fields only (snow and the rest are not).
+// This file holds the two numbers, the table, and the source colours the rule was first applied to. The ground rule's own colours are
 // held by web-frontier-tiles-all.test.mjs (mist ground, >= 15) and web-frontier-tile-water.test.mjs (mist lake, >= 18.4).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { TILE_PROPS } from '../../permutation-server/web/frontier/map/tileprops-scatter.mjs';
+import { WATER_PROPS } from '../../permutation-server/web/frontier/map/tilewater.mjs';
 import { PALETTE } from '../../permutation-server/web/frontier/map/tilelook.mjs';
 import { NATION_DARK, NATION_FILL, NATION_LAND } from '../../permutation-server/web/frontier/palette.mjs';
 
@@ -72,9 +78,91 @@ test('the prop colours the rule has been applied to keep it (fairy ring, big mus
   assert.ok(['#6f8fb4', '#b4cce4', '#6e5038', '#5e5a24', '#a8a048'].every(c => !groundOk(c)), 'five of them would fail the ground rule');
 });
 
-test('the rule is written where the props are documented, with both numbers', () => {
+// ---------------------------------------------------------------- the main-colour table (owner 10:36, Q-DPR-1 (b))
+const TABLE = JSON.parse(src('../../docs/frontier/art/tileprops/main-colours.json')).props;
+/** The props on main: tile-props' roster and the on-water props. */
+const PROPS_ON_MAIN = [...Object.keys(TILE_PROPS), ...Object.keys(WATER_PROPS)];
+/** White to the eye (bone, ice, swans): the whole prop is under the whites' exemption. */
+const WHITE_PROPS = ['dragonbones', 'icespires', 'p_swans'];
+/**
+ * Main colours under 20 on the day the table was made, by name and value: they wait for a recolour or the owner's word
+ * (Q-F647-1). Nothing else under 20 may enter, and a row leaves this list with its recolour.
+ */
+const UNDER_20 = { pumpkins: '#ee8d2c', meadow_red: '#cf3a2e', sunflowers: '#e3b125', meadow_gold: '#d8ab32', meadow_violet: '#9864d7', icecave: '#91bed5' };
+/** What is wrong with a table for a roster: one line per fault (none: the table keeps the rule). */
+function tableFaults(table, ids, { white = WHITE_PROPS, under = UNDER_20 } = {}) {
+  const out = [];
+  for (const id of ids) {
+    const row = table[id];
+    if (!row) { out.push(`${id}: a prop on main with no main colour in the table`); continue; }
+    if (!/^#[0-9a-f]{6}$/.test(row.main ?? '')) { out.push(`${id}: main colour ${row.main}`); continue; }
+    if (Boolean(row.exempt) !== white.includes(id)) out.push(`${id}: only the named white props are exempt`);
+    if (row.exempt || propOk(row.main)) continue;
+    if (under[id] !== row.main) out.push(`${id}: main colour ${row.main} is dE ${propOff(row.main).toFixed(1)} from a nation colour (the prop rule is >= ${PROP_MIN})`);
+  }
+  for (const id of Object.keys(table)) if (!ids.includes(id)) out.push(`${id}: in the table, not a prop on main`);
+  return out;
+}
+
+test('every prop on main has a main colour in the table, and each main colour keeps the prop rule', () => {
+  assert.equal(PROPS_ON_MAIN.length, 77);
+  assert.deepEqual(tableFaults(TABLE, PROPS_ON_MAIN), []);
+  // the rows say what they measure: the nearest nation colour and its dE are recomputed here
+  const names = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
+  for (const [id, row] of Object.entries(TABLE)) {
+    const d = NATION_FILL.map(n => de(row.main, n)), least = Math.min(...d);
+    assert.equal(row.nearest, names[d.indexOf(least)], `${id}: nearest nation colour`);
+    assert.ok(Math.abs(row.dE - least) <= 0.051, `${id}: dE ${row.dE} in the table, ${least.toFixed(2)} measured`);
+  }
+  // the names kept under 20 are under 20 (a recoloured prop leaves the list), and the white props are in the table
+  for (const [id, c] of Object.entries(UNDER_20)) { assert.equal(TABLE[id].main, c, `${id} is listed with its colour`); assert.equal(propOk(c), false, `${id} ${c} is listed because it is under ${PROP_MIN}`); }
+  for (const id of WHITE_PROPS) assert.equal(TABLE[id].exempt, 'white', id);
+});
+
+test('the table check itself: a main colour at dE 19 fails, at 20 passes, a prop without a row fails', () => {
+  const ids = ['a', 'b'], ok = { a: { main: '#a0303b' }, b: { main: '#6e5038' } };
+  assert.deepEqual(tableFaults(ok, ids), [], 'dE 20.1 and a brown that is only apart for normal vision');
+  const at19 = tableFaults({ ...ok, a: { main: '#a1303b' } }, ids);
+  assert.equal(at19.length, 1); assert.match(at19[0], /^a: main colour #a1303b is dE 19\.\d from a nation colour/);
+  const missing = tableFaults({ a: ok.a }, ids);
+  assert.equal(missing.length, 1); assert.match(missing[0], /^b: a prop on main with no main colour in the table/);
+  assert.equal(tableFaults({ ...ok, c: { main: '#6e5038' } }, ids).length, 1, 'a row for no prop');
+  // exemptions are by name only: a white row for another prop, and a low colour that is not the listed one
+  assert.equal(tableFaults({ ...ok, a: { main: '#edeee7', exempt: 'white' } }, ids).length, 1);
+  assert.equal(tableFaults({ ...ok, a: { main: '#edeee7', exempt: 'white' } }, ids, { white: ['a'] }).length, 0);
+  assert.equal(tableFaults({ ...ok, a: { main: '#ee8d2c' } }, ids, { under: { a: '#ee8d2c' } }).length, 0);
+  assert.equal(tableFaults({ ...ok, a: { main: '#ee8d2d' } }, ids, { under: { a: '#ee8d2c' } }).length, 1, 'a listed prop with another low colour');
+  // the real table with one prop taken out, and with one main colour moved onto a nation colour
+  const { tree_oak, ...less } = TABLE;
+  assert.equal(tableFaults(less, PROPS_ON_MAIN).length, 1);
+  assert.equal(tableFaults({ ...TABLE, tree_oak: { ...tree_oak, main: '#f19232' } }, PROPS_ON_MAIN).length, 1);
+});
+
+test('each row was measured from the sprite that is on main (a changed sprite needs the tool run again)', () => {
+  // fix-0730-tiles (#643) recolours three sprites; the table is measured from its files. Until #643 is on main the
+  // three old files stand here by hash, and no other sprite may differ from its row.
+  const BEFORE_643 = { mushrooms: '4420da000de8783741b55e7e00a601717dd51918c3ca7426d95660b9a731e80b', shroomring: 'e2503e21ce12bf217832af90bb8c218b4a36fafc32243c12467e0f06eb023d78', tree_maple: '402b7d2674d0bc1b5f66f79ffc946aceeccc6ba3bd0a29d2ef069cdc8b69122d' };
+  for (const id of PROPS_ON_MAIN) {
+    const file = `../../permutation-server/web/frontier/art/${id in WATER_PROPS ? 'water' : 'tileprops'}/@2x/${id}.webp`;
+    const sha = createHash('sha256').update(readFileSync(new URL(file, import.meta.url))).digest('hex');
+    assert.ok(sha === TABLE[id].sha256 || sha === BEFORE_643[id], `${id}: its sprite changed since its main colour was measured: node tools/prop-main-colours.mjs --write, then look at the sheet`);
+  }
+});
+
+test('the rule is written where the props are documented, with both numbers, what each applies to, and the table', () => {
   const doc = src('../../docs/frontier/TILE-PROPS.md');
   assert.match(doc, /## Colour rule/);
   assert.match(doc, /at least ΔE76 20 from each of the six nation colours under normal vision; colour-blind \(protan\/deutan\) separation is NOT required for props/);
   assert.match(doc, /keep ΔE ≥ 15 from all nation colours including protan\/deutan simulation/);
+  // owner 10:36: main colour only (whites, flames, accents exempt); ground rule = mist ground and fields only
+  assert.match(doc, /\*\*Props: the main colour only\*\* \(Q-DPR-1 \(b\)\)/);
+  assert.match(doc, /Whites \([^)]*\), flames \([^)]*\)\s+and accents \([^)]*\) are exempt/);
+  assert.match(doc, /\*\*Ground: mist ground and fields only\*\* \(Q-DPR-2\)/);
+  assert.match(doc, /The other biomes' grounds are not held to it/);
+  // the doc's table is the data's, row for row
+  const a = doc.indexOf('<!-- main-colours:begin'), b = doc.indexOf('<!-- main-colours:end -->');
+  assert.ok(a > 0 && b > a, 'the table markers');
+  const rows = doc.slice(a, b).split('\n').filter(l => l.startsWith('| `'));
+  assert.deepEqual(rows, Object.keys(TABLE).sort().map(id => { const r = TABLE[id]; return `| \`${id}\` | \`${r.main}\`${r.exempt ? ' (a white prop: exempt)' : ''} | ${r.nearest} | ${r.dE.toFixed(1)} |`; }));
+  for (const id of Object.keys(UNDER_20)) assert.match(doc, new RegExp('`' + id + '` \\(' + TABLE[id].dE.toFixed(1).replace('.', '\\.')), `${id} is named as under 20 in the doc`);
 });
