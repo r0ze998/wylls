@@ -183,7 +183,7 @@ test('on-water props: a share of water tiles, by the land round them and the bio
   const s = src('../../permutation-server/web/frontier/map/sprites.mjs');
   assert.match(s, /const img = this\.image\(tpNow\.props\?\.\[it\.id\]\?\.set \?\? 'tileprops', s\.key, it\.id\);/);
   assert.match(s, /if \(t\.tp\?\.tall\.length && tpShown\(t\) && tpFree\(t\)\) for \(const it of t\.tp\.tall\) tpDraw\(it, t, false\);/);
-  assert.match(s, /if \(t\.cloud \|\| t\.site !== undefined \|\| t\.road \|\| t\.river \|\| t\.relic \|\| t\.waystone \|\| t\.path \|\| t\.camp\) continue;/, 'no prop where a tile carries a mark of its own');
+  assert.match(s, /if \(t\.cloud \|\| t\.site !== undefined \|\| t\.road \|\| t\.river \|\| t\.delta \|\| t\.relic \|\| t\.waystone \|\| t\.path \|\| t\.camp\) continue;/, 'no prop where a tile carries a mark of its own');
 });
 
 // ------------------------------------------------------------------ the effects
@@ -312,7 +312,7 @@ test('the painter: 60 water tiles of lakes across province borders wear ONE pict
     'const waterOf = (t) => (WATER && t.name === \'water\' && !t.cloud && plainGround(t) ? (t.wk ??= WATER.of(t.q, t.r, {',
     'nameAt: chartName, busy: !!(t.tp && (t.tp.tall.length || t.tp.flat.length)),',
     'mouth: EDGE_DIRS.some(([dq, dr], e) => { const rt = byHex.get(keyOf(t.q + dq, t.r + dr)); return !!rt?.river && (rt.river >> ((e + 3) % 6) & 1) === 1; }),',
-    'biomeAt: (q, r) => (LOOK && !this.homeLook(t) ? LOOK.of(q, r, false, false).b : \'\'),',
+    'biomeAt: (q, r) => (SEA?.offshore(q, r, ringsOpen) ? \'\' : LOOK && !this.homeLook(t) ? LOOK.of(q, r, false, false).b : \'\'),',
     '})) : null);',
   ], 'the painter\'s lines are the ones this test runs: the anchor\'s climate by coordinates, not from the tiles of the picture');
   // a world of provinces five tiles wide (by q); twenty three-tile lakes, each across a border, anchor on the west side
@@ -325,6 +325,7 @@ test('the painter: 60 water tiles of lakes across province borders wear ONE pict
   const LOOK = { of: (q, r, coast, home) => ({ b: home ? '' : climate(q) }) };
   const EDGE_DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]], keyOf = key, plainGround = () => true;
   const W = createTileWater();
+  const SEA = null, ringsOpen = 2;   // (demo-sea's open-sea rule: no sea here — the lakes' climates by coordinates)
   // one picture of the map: the tiles of `provs` (fresh objects, as a model is), `cloud` the provinces under cloud, `home` a province
   const picture = (provs, { cloud = new Set(), home = null } = {}) => {
     const byHex = new Map();
@@ -335,7 +336,7 @@ test('the painter: 60 water tiles of lakes across province borders wear ONE pict
       return (W && t.name === 'water' && !t.cloud && plainGround(t) ? (t.wk ??= W.of(t.q, t.r, {
         nameAt: chartName, busy: !!(t.tp && (t.tp.tall.length || t.tp.flat.length)),
         mouth: EDGE_DIRS.some(([dq, dr], e) => { const rt = byHex.get(keyOf(t.q + dq, t.r + dr)); return !!rt?.river && (rt.river >> ((e + 3) % 6) & 1) === 1; }),
-        biomeAt: (q, r) => (LOOK && !this.homeLook(t) ? LOOK.of(q, r, false, false).b : ''),
+        biomeAt: (q, r) => (SEA?.offshore(q, r, ringsOpen) ? '' : LOOK && !this.homeLook(t) ? LOOK.of(q, r, false, false).b : ''),
       })) : null);
     }.bind(art);
     const out = {};

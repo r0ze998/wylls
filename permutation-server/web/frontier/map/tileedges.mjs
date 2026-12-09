@@ -19,7 +19,7 @@
 // Everything is seeded by world tile coordinates (tileHash, the contract shared with tile-art / tile-props: salts
 // 200..219 are this file's), so a province's picture is the same every time and two provinces' pictures agree.
 // Pure drawing; context-tolerant (a recorder in a test, no clip or gradients: nothing is drawn and nothing throws).
-import { hexPoints, inverseHex, RADIUS } from '../../map.mjs';
+import { hexPoints, inverseHex, project, RADIUS } from '../../map.mjs';
 
 /** Neighbour across edge k (axial; edge 0 the upper-left one), as map/groundblend.mjs and map/sprites.mjs. */
 const EDGE_DIRS = [[0, -1], [-1, 0], [-1, 1], [0, 1], [1, 0], [1, -1]];
@@ -246,6 +246,25 @@ export function inLoops(loops, x, y) {
   }
   return inside;
 }
+/**
+ * inLoops for many points over the same loops (demo-sea: a sea's coast is one loop of hundreds of corners, and the shore
+ * dress asks for every sample on it): the loops' edges are bucketed by y once (rows of `row` px), so a point reads only the
+ * edges whose y-span meets its row. The same even-odd answer as inLoops, point for point.
+ */
+export function loopTester(loops, row = 16) {
+  const rows = new Map();
+  for (const l of loops ?? []) for (let i = 0, j = l.length - 1; i < l.length; j = i++) {
+    const [xi, yi] = l[i], [xj, yj] = l[j];
+    if (yi === yj) continue;   // (a level edge never meets the ray: inLoops' test is false for it)
+    const lo = Math.floor(Math.min(yi, yj) / row), hi = Math.floor(Math.max(yi, yj) / row), e = [xi, yi, xj, yj];
+    for (let k = lo; k <= hi; k++) { let b = rows.get(k); if (!b) rows.set(k, (b = [])); b.push(e); }
+  }
+  return (x, y) => {
+    let inside = false;
+    for (const [xi, yi, xj, yj] of rows.get(Math.floor(y / row)) ?? []) if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+    return inside;
+  };
+}
 function reed(g, x, y, u, rnd, ink = null) {
   const blades = 3 + Math.floor(rnd() * 3), c = (rgb) => (ink ? ink(rgb) : rgb), base = c([96, 118, 58]), tip = c([176, 166, 102]), base2 = c([74, 96, 48]), tip2 = c([128, 96, 58]);
   g.lineCap = 'round';
@@ -260,6 +279,13 @@ function reed(g, x, y, u, rnd, ink = null) {
  * Reeds and pebbles on the land's side of the coasts `loops` (map/groundblend.mjs waterLoops: world px), only where the
  * hex under them is one of `tiles` and receives; and reeds along the banks of the rivers on `tiles`.
  */
+/** The box (world px) a coast's point must be in for its inland spot to fall on one of `tiles`' hexes: [x0, y0, x1, y1]. */
+export function dressBox(tiles) {
+  const b = [Infinity, Infinity, -Infinity, -Infinity], pad = RADIUS + SHORE_DRESS.inland + 2;
+  // (the hex's own flat middle, as inverseHex reads a spot — not t.x/t.y, which a tile may carry moved)
+  for (const t of tiles) { const c = project(t.q, t.r); b[0] = Math.min(b[0], c.x - pad); b[1] = Math.min(b[1], c.y - pad); b[2] = Math.max(b[2], c.x + pad); b[3] = Math.max(b[3], c.y + pad); }
+  return b;
+}
 export function paintShoreDress(g, tiles, loops, { paints = () => true, inkAt = null } = {}) {
   if (!canPaint(g)) return 0;
   const here = new Map();
@@ -267,12 +293,21 @@ export function paintShoreDress(g, tiles, loops, { paints = () => true, inkAt = 
   for (const t of tiles) if ((receives(t) || (t.name === 'water' && !t.cloud)) && paints(t.q, t.r)) here.set(keyOf(t.q, t.r), t);
   if (!here.size) return 0;
   let n = 0;
+  const onWater = loopTester(loops);
+  // (fix-631b: a stretch of coast farther than a hex and the inland step from every hex of `here` lays nothing — each
+  //  spot it tries lands on a hex `here` does not hold — so it is stepped over with only its carry kept; the demo's
+  //  sea has a coast hundreds of hexes long and a province touches a few of them)
+  const box = dressBox(here.values());
   g.save();
   for (const loop of loops ?? []) {
     let carry = 0;
     for (let j = 0; j < loop.length; j++) {
       const [ax, ay] = loop[j], [bx, by] = loop[(j + 1) % loop.length], len = Math.hypot(bx - ax, by - ay);
       if (!len) continue;
+      if (Math.max(ax, bx) < box[0] || Math.min(ax, bx) > box[2] || Math.max(ay, by) < box[1] || Math.min(ay, by) > box[3]) {
+        carry = (carry + Math.ceil((len - carry) / SHORE_DRESS.step) * SHORE_DRESS.step) - len;
+        continue;
+      }
       // both normals: the land is the side whose hex receives (the loop's winding is not known here)
       const nx = -(by - ay) / len, ny = (bx - ax) / len;
       for (let s = carry; s < len; s += SHORE_DRESS.step) {
@@ -280,7 +315,7 @@ export function paintShoreDress(g, tiles, loops, { paints = () => true, inkAt = 
         for (const sg of [1, -1]) {
           const x = px + nx * sg * SHORE_DRESS.inland, y = py + ny * sg * SHORE_DRESS.inland;
           // (the land's side: outside every coast, even-odd as groundblend clips; then a land tile of this picture under it)
-          if (inLoops(loops, x, y)) continue;
+          if (onWater(x, y)) continue;
           const t = here.get(inverseHex(x, y));
           if (!t || t.road) break;
           const h = tileHash(Math.round(x), Math.round(y), SALT.shore), rnd = stream(h);

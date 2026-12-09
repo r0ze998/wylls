@@ -54,7 +54,7 @@ import { reducedMotion } from './map/camera.mjs';
 import { renderSurveyHelp } from './map/legend.mjs';
 import { NOTE_TEXT, createActions, actorsAt } from './map/actions.mjs';
 import { PLACE, PLACE_NOTE, applySeasonRecord, overviewRings, hexAtPixel, placeNow, worldOf, seededRings, contiguousRings, centreIsLand } from './map/world.mjs';
-import { setCentreLand } from './map/sprites.mjs';
+import { setCentreLand, tileSea } from './map/sprites.mjs';
 // The world's extent as the map, the roster and the minimap read it: FS.world (map/world.mjs), never the length of
 // the record's `rings`. A sparse world (one far ring seeded alone) has `ringsOpen` = one past its outermost seeded
 // ring, its `seeded` rings, and no land on the others.
@@ -124,7 +124,7 @@ import { audio as fxAudio } from './fx/audio.mjs';
 import { speakerOn, speakerPress } from './fx/speaker.mjs';
 import { emit as fxEmit } from './fx/bus.mjs';
 import { tollBanner } from './fx/stage.mjs';
-import { recordMarks } from './fx/aftermath.mjs';
+import { recordMarks } from './fx/aftermath-marks.mjs';
 import * as keephand from './hud/keephand.mjs';
 import * as provstrip from './hud/provstrip.mjs';
 import './fx/sheetfx.mjs';   // [uxs-art] the handover pack's sprite-sheet effects: they hang themselves on the effects bus (conquest seasons only)
@@ -1091,9 +1091,14 @@ function surveyNow() {
   if (fog) deps.push(wideLandRaw?.land?.() ?? null, FS.conquest?.control ?? null, ...FS.overviews.values());
   // (territory-map, owner 2026-11-25 item 3: a new read of the viewer's own tiles — they see themselves — is a new survey)
   if (fog) deps.push(territoryRef?.now?.().ownRev ?? 0);
+  deps.push(tileSea());   // (demo-sea: the walletless demo's sea, once its chunk is here)
   if (FS.survey && deps.length === surveyDeps.length && deps.every((x, i) => x === surveyDeps[i])) return FS.survey;
   surveyDeps = deps;
-  FS.survey = surveyor({ ...surveyInput(FS, { terrainOf: terrainRef, ready: viewerKnown || !!FS.land, scope: scope() || null }), ...(fog ? fogSurveyExtras() : {}) });
+  const input = { ...surveyInput(FS, { terrainOf: terrainRef, ready: viewerKnown || !!FS.land, scope: scope() || null }), ...(fog ? fogSurveyExtras() : {}) };
+  // (demo-sea: the sea past the open land — map/tilesea.mjs, visual only — can be seen like land, so the fog covers it too)
+  const seaOpen = tileSea()?.provinces(Math.max(1, input.ringsOpen ?? 1)) ?? [];
+  if (seaOpen.length) input.seaOpen = seaOpen;
+  FS.survey = surveyor(input);
   fogUpdate();
   // (territory-map-2: the territory reader keeps only what is in sight — a new sight is read again soon)
   if (fog) territorySightChanged();
@@ -2369,10 +2374,17 @@ async function startBuildPick(item) {
   if (!o) {
     // (let go: nothing is built; the card it came from comes back, the focus on the same building — #458/#460 focus rule;
     //  D-loop-play66-2: a building of the closed "Other buildings" fold opens it first — focus() in a closed <details> does nothing)
+    // (fix-lp77, LP77-3 / D-loop-play77-1: on a desktop "While you wait" comes first in the document and offers the same
+    //  building as a quick press — "Build: Mine (best tile)", data-best —: the first match was THAT button, so the focus left
+    //  the card and its fold stayed closed. The card's own button first — the Village card's when the pick came from a tab —,
+    //  a quick press only when nothing else is there. The Village card was drawn again from its top while the map had the
+    //  pick, so the button with the focus was far below the drawer's fold (y 1,893 of 900): its own scroll boxes bring it
+    //  into sight — `nearest`, as the panel's other "go to" presses; the focus itself still moves nothing)
+    const own = `${back.tab && back.tab !== 'map' ? '#panel ' : ''}[data-act="build"][data-item="${item}"]:not([disabled]):not([data-best])`;
     summary(() => L`建設をやめました`);
     if (back.tab && back.tab !== 'map') { FS.tab = back.tab; invalidate('panel', 'tabs', 'rail'); }
     renderHand();
-    setTimeout(() => { const b = globalThis.document?.querySelector?.(`[data-act="build"][data-item="${item}"]:not([disabled])`); if (b) { const d = b.closest?.('details:not([open])'); if (d) d.open = true; b.focus({ preventScroll: true }); } }, 60);
+    setTimeout(() => { const b = globalThis.document?.querySelector?.(own) ?? globalThis.document?.querySelector?.(`[data-act="build"][data-item="${item}"]:not([disabled])`); if (b) { const d = b.closest?.('details:not([open])'); if (d) d.open = true; b.focus({ preventScroll: true }); b.scrollIntoView?.({ block: 'nearest' }); } }, 60);
     return null;
   }
   return handOrder(() => ACTIONS.build({ item: String(item), plot: `${o.p},${o.q},${o.tile}` }));

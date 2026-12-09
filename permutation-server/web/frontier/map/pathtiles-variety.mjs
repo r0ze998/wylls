@@ -156,7 +156,8 @@ export function pathVarietyFromGoal(g, { taken = null, buildable = null, coast =
   };
   const PATH_INDEX = { science: 0, economy: 1, exploration: 2, diplomacy: 3, conquest: 4 };
   // stage `stage` of `max` at `anchor`: the plan's tiles, each a different unlocked look (newest first), then by hash
-  const place = (anchor, path, stage, max, salt, looks = VARIETY_LOOKS[path], cap = 6) => {
+  // (`n`: the nation whose colour the look's banners wear — conquest only: the castle's holder; fix-0730-tiles Q-LPT-1 (b))
+  const place = (anchor, path, stage, max, salt, looks = VARIETY_LOOKS[path], cap = 6, n = null) => {
     const { unlocked: u, count } = varietyPlan(stage, max, looks.length, cap);
     if (!count) return;
     const open = looks.slice(0, u).reverse(), shown = new Set();
@@ -171,7 +172,7 @@ export function pathVarietyFromGoal(g, { taken = null, buildable = null, coast =
       const id = fresh.length ? fresh[0] : fit[tileHash(t.hq, t.hr, LOOK_SALT + PATH_INDEX[path]) % fit.length];
       shown.add(id);
       used.add(k);
-      out.push({ p: t.p, q: t.q, tile: t.tile, id });
+      out.push(isNation(n) ? { p: t.p, q: t.q, tile: t.tile, id, n } : { p: t.p, q: t.q, tile: t.tile, id });
       i++;
     }
   };
@@ -183,12 +184,13 @@ export function pathVarietyFromGoal(g, { taken = null, buildable = null, coast =
     const long = (g.progress ?? []).find(x => x.nation === c.holder)?.castles?.find(z => z.p === c.p && z.q === c.q && z.tile === c.tile);
     const heldLong = !!(long && Number.isFinite(long.longAt) && Number.isFinite(g.turn) && g.turn >= long.longAt);
     // (just taken: the siege camp, the war banners and a scorched field; held long: the camp gives way to ruins and a fort)
-    place(tileOf(c), 'conquest', 3, 3, SALT.conquest, heldLong ? HELD_LOOKS : TAKEN_LOOKS, 4);
+    place(tileOf(c), 'conquest', 3, 3, SALT.conquest, heldLong ? HELD_LOOKS : TAKEN_LOOKS, 4, c.holder);
   }
   // a castle with a revealed arrival not yet resolved: one siege camp beside it (once a castle, however many arrivals)
   const besieged = new Set();
-  for (const a of g.arriving ?? []) { const t = tileOf(a); if (!t || besieged.has(keyOf(t.p, t.q, t.tile))) continue; besieged.add(keyOf(t.p, t.q, t.tile)); place(t, 'conquest', 1, 1, SALT.conquest, ['v_war_siege'], 1); }
-  for (let n = 0; n < NATIONS; n++) if (st.captor[n]) place(home(n), 'conquest', st.captor[n], 4, SALT.captor, CAPTOR_LOOKS, 4);
+  const holderAt = t => castles.find(c => t && c.p === t.p && c.q === t.q && c.tile === t.tile)?.holder;
+  for (const a of g.arriving ?? []) { const t = tileOf(a); if (!t || besieged.has(keyOf(t.p, t.q, t.tile))) continue; besieged.add(keyOf(t.p, t.q, t.tile)); place(t, 'conquest', 1, 1, SALT.conquest, ['v_war_siege'], 1, holderAt(t)); }
+  for (let n = 0; n < NATIONS; n++) if (st.captor[n]) { const h = home(n), k = holderAt(h); place(h, 'conquest', st.captor[n], 4, SALT.captor, CAPTOR_LOOKS, 4, isNation(k) ? k : n); }
   for (let n = 0; n < NATIONS; n++) {
     if (st.economy[n]) place(tileOf((g.economy?.sites ?? []).find(s => s.nation === n)), 'economy', st.economy[n], VARIETY_STAGES.economy, SALT.economy);
     if (st.science[n]) place(home(n), 'science', st.science[n], VARIETY_STAGES.science, SALT.science);

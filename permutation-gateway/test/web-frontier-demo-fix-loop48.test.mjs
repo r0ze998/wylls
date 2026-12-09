@@ -337,7 +337,7 @@ test('fix-vfl59 (Q-VFL59-1 (a), r0ze 2026-12-04 21:13): upright with the drawer 
   assert.match(pl, /const sf = upCard \? foot : footTop\(doc, false\);/);
   // the card is sized from the column's whole height (not its cut height: no creep pass by pass), and keeps its race line
   assert.match(pl, /const reserve = Math\.max\(84, notices \? \(upCard \? Math\.max\(feed\.getBoundingClientRect\(\)\.height, feed\.scrollHeight\) : feed\.getBoundingClientRect\(\)\.height\) : 0\);/);
-  assert.match(pl, /const race = upCard \? card\.querySelector\('\.dg-race'\) : null/);
+  assert.match(pl, /const race = upCard \? card\.querySelector\('\.dg-race'\) \?\? card\.querySelector\('\.dg-reopen'\) : null/);
   assert.match(pl, /const cap = Math\.max\(floor, Math\.floor\(foot - ct - 6 - reserve - 6\)\);/);
   // nothing is held for it
   assert.doesNotMatch(pl, /upCard[^\n]*holdNotices/);

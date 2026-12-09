@@ -107,7 +107,8 @@ def tree_oak(K, rng):
 
 def tree_maple(K, rng):
     trunk(K, 0.46, 0.055, hx("#4f3a2c"))
-    crown(K, rng, 0, Z0 + 0.8, 0.46, hx("#b8321f"), hx("#f08a2c"), n=11, flat=0.86)
+    # (fix-0730-tiles, owner 2026-12-09 07:30 Q-LPT-3 (b): off the nation hues — olive-gold, not Aster red / Fjordal orange)
+    crown(K, rng, 0, Z0 + 0.8, 0.46, hx("#5e5a24"), hx("#a8a048"), n=11, flat=0.86)
 
 def tree_ginkgo(K, rng):
     trunk(K, 0.5, 0.05, hx("#6a5438"))
@@ -453,8 +454,9 @@ def meadow(K, rng, cols, n=150, rad=0.74):
         c = cols[0] if rng.random() < 0.72 else cols[1]
         ball(K, "flower", x, y, Z0 + 0.03 + 0.02 * rng.random(), 0.026 + 0.012 * rng.random(), hx(c), rng, sz=0.6, jit=0.1, sub=1)
 
-def mushrooms(K, rng, lo="#a81f1c", hi="#ee3b2c", role="paint", dot="#fff8ea"):
-    """Giant capped mushrooms, spotted (red on the green land; lit teal ones in the mist)."""
+def mushrooms(K, rng, lo="#6e5038", hi="#c8aa82", role="paint", dot="#fff8ea"):
+    """Giant capped mushrooms, spotted (brown and cream on the green land — fix-0730-tiles, Q-LPT-3 (b): not Aster's red;
+    lit teal ones in the mist)."""
     for (x, y, h, r) in ((-0.08, 0.08, 0.5, 0.3), (0.3, -0.06, 0.32, 0.2), (-0.36, -0.14, 0.24, 0.16), (0.08, -0.3, 0.14, 0.11), (0.48, 0.2, 0.12, 0.09)):
         limb(K, "paint", (x, y, Z0), (x + 0.02, y, Z0 + h), r * 0.26, r * 0.18, hx("#f4ecd8"), seg=8)
         mb = K.mb(role)
@@ -824,7 +826,7 @@ def waterfall(K, rng):
         C.rock(K.mb("rock"), 0.02 + 0.36 * math.cos(a), -0.26 + 0.3 * math.sin(a), Z0 + 0.03, 0.07, rng, C.PAL["rock"], flat=0.8)
 
 def shroomring(K, rng):
-    """A fairy ring: nine violet mushrooms round a lit hollow."""
+    """A fairy ring: nine pale-blue mushrooms round a lit hollow (fix-0730-tiles, Q-LPT-3 (b): not Dunmar's purple)."""
     cyl(K, "glow", 0, 0, Z0 + 0.002, 0.22, 0.008, hx("#b8ffd8"), seg=12)
     for i in range(9):
         a = i * math.tau / 9
@@ -833,7 +835,7 @@ def shroomring(K, rng):
         limb(K, "paint", (x, y, Z0), (x, y, Z0 + h), r * 0.25, r * 0.18, hx("#f4ecd8"), seg=7)
         mb = K.mb("paint")
         fs = C.blob(mb, x, y, Z0 + h, r, rng, sub=2, sz=0.55, jit=0.06)
-        mb.paint(fs, lambda co, zz=Z0 + h, r=r: C.mix(hx("#6a2ac0"), hx("#c07af8"), C.smooth01((co.z - zz) / (r * 0.5))))
+        mb.paint(fs, lambda co, zz=Z0 + h, r=r: C.mix(hx("#6f8fb4"), hx("#b4cce4"), C.smooth01((co.z - zz) / (r * 0.5))))
         for k in range(4):
             aa, d = rng.random() * math.tau, r * rng.uniform(0.2, 0.7)
             ball(K, "flower", x + d * math.cos(aa), y + d * math.sin(aa), Z0 + h + r * 0.5 * math.sqrt(max(0.0, 1 - (d / r) ** 2)), r * 0.12, hx("#fff8ea"), rng, sz=0.5, jit=0.0, sub=1)

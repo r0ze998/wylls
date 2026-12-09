@@ -46,6 +46,7 @@ import { paintRiderlessHorse } from '../people/battlesheet.mjs';
 import { villagePlace } from '../map/plates.mjs';
 import { stood } from './draw.mjs';
 import { PHASE } from '../people/battle.mjs';
+export { recordMarks } from './aftermath-marks.mjs';
 
 const R = RADIUS, TAU = Math.PI * 2;
 /** Turns a battle's marks stay on its tile (the turn they first show is age 0; at age AFTERMATH_TURNS they are gone). */
@@ -110,26 +111,6 @@ export function marksFromScene(scene) {
     if (!hx) continue;
     const losers = sides.filter(x => (lostOf(x) ?? 0) > 0 || x.fate === 'Destroyed').map(x => x.faction);
     out.push({ key: `${scene.p},${scene.q},${t.idx}`, p: scene.p, q: scene.q, tile: t.idx, bell: scene.bell, shown: scene.bell, q2: hx.q, r2: hx.r, losses, debris, mounts, walls, camp, losers: [...new Set(losers)], village: t.village ?? null, seed: hashSeed(`aftermath|${scene.p},${scene.q},${t.idx}@${scene.bell}`) });
-  }
-  return out;
-}
-
-/**
- * The clashes of this turn's results (hud/feed.mjs items with `battle: {p, q, bell}`) whose marks the page lays from
- * the clash record itself (app.mjs layAftermath), because no scene of them will be staged: all of them when clash
- * scenes are not played by themselves (`speed` 0: Settings "Clash scenes: only on request"). With a speed, each is
- * staged in the turn's order and lays its marks when it plays (app.mjs playBattle). verify-pr576b F2, owner
- * Q-VPR576-1 (a): the marks follow the record, not the scene setting. Pure; one entry per clash.
- */
-export function recordMarks(fresh, speed) {
-  if (speed > 0) return [];
-  const seen = new Set(), out = [];
-  for (const x of fresh ?? []) {
-    const b = x?.battle;
-    if (!b || ![b.p, b.q, b.bell].every(Number.isInteger)) continue;
-    const k = `${b.p},${b.q},${b.bell}`;
-    if (seen.has(k)) continue;
-    seen.add(k); out.push({ p: b.p, q: b.q, bell: b.bell });
   }
   return out;
 }
@@ -376,9 +357,11 @@ export function paintRemains(ctx, st, items) {
 /**
  * Put the aftermath on an engine and its bus: `battle` (a staged scene: its marks show when it ends), `aftermath`
  * (a scene the page built, staged or not: `{scene, world}`) and `bell` (the turn). Returns `{book, off()}`.
- * `globalThis.__wyllsAftermath` exposes the book for the demo's checks.
+ * `globalThis.__wyllsAftermath` exposes the book for the demo's checks. `early`: `[{type, p, at}]` the bus said before
+ * this ran (fx/aftermath-load.mjs: the module is loaded later), replayed in order with the effects-clock second `at`
+ * each was heard at, before the live ones.
  */
-export function installAftermath(fx, { bus } = {}) {
+export function installAftermath(fx, { bus, early = [] } = {}) {
   const book = createAftermath();
   let timer = null;
   const wake = secs => {
@@ -388,15 +371,17 @@ export function installAftermath(fx, { bus } = {}) {
   };
   const now = () => { try { return fx.clock.now(); } catch { return 0; } };
   const offs = [];
-  const on = (type, fn) => { if (bus?.on) offs.push(bus.on(type, p => { try { fn(p ?? {}); } catch (e) { globalThis.console?.warn?.('fx aftermath:', e); } })); };
-  on('aftermath', p => { if (p.scene) { book.add(p.scene, { from: now(), world: p.world, turn: p.turn }); try { fx.map?.invalidate?.(); } catch { /* no map */ } } });
-  on('battle', p => {
+  const handlers = new Map();
+  const run = (fn, p, at) => { try { fn(p ?? {}, at); } catch (e) { globalThis.console?.warn?.('fx aftermath:', e); } };
+  const on = (type, fn) => { handlers.set(type, fn); if (bus?.on) offs.push(bus.on(type, p => run(fn, p, now()))); };
+  on('aftermath', (p, at) => { if (p.scene) { book.add(p.scene, { from: at, world: p.world, turn: p.turn }); try { fx.map?.invalidate?.(); } catch { /* no map */ } } });
+  on('battle', (p, at) => {
     const play = p.play;
     if (!play?.scene) return;
     // the marks appear once the staged battle has played (people/battle.mjs PHASE.end at its playback speed)
     const secs = PHASE.end / (play.speed > 0 ? play.speed : 1);
-    for (const m of book.add(play.scene, { from: now() + secs, world: play.world, turn: play.turn })) if (!m.seen) m.staged = true;
-    wake(secs);
+    for (const m of book.add(play.scene, { from: at + secs, world: play.world, turn: play.turn })) if (!m.seen) m.staged = true;
+    wake(Math.max(0, at + secs - now()));
   });
   on('bell', p => { book.bell(p.turn); });
   // (the page's turn as soon as it has one, before any toll: verify-pr576 F4)
@@ -416,6 +401,7 @@ export function installAftermath(fx, { bus } = {}) {
   };
   offs.push(fx.onPaint('ground', timed('ground', paintScorch)));
   offs.push(fx.onPaint('over', timed('over', paintRemains)));
+  for (const e of early) { const fn = handlers.get(e.type); if (fn) run(fn, e.p, e.at); }
   try { globalThis.__wyllsAftermath = book; } catch { /* frozen global */ }
   return { book, off() { offs.forEach(f => f?.()); if (timer) globalThis.clearTimeout?.(timer); timer = null; } };
 }
