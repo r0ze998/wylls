@@ -1,0 +1,118 @@
+#!/usr/bin/env node
+// fix-lp83 — loop-play83's findings in the browser: headless Chromium (muted, and the game's own sound off) on the REAL
+// Pages host name, dist/ routed in the browser (no socket; every other request refused and counted; only GET).
+// The result is DRESSED onto the world's goal record (as fix-lp77-check.mjs) instead of ~100 turns.
+//
+//   node fix-lp83-check.mjs [--dir dist] [--view 667x375,390x844,1366x768,1440x900] [--lang en,ja] [--shots DIR] [--nation 0] [--only R1,J1]
+//
+//   R1  (LP83-4) the result screen opens with its "Victory / Defeat" headline in the card's view; on a short window
+//       (667x375) the first focus is the headline (tabindex -1), elsewhere "Keep looking" as before; the focused
+//       element is in the card's view; Tab then goes to one of its buttons; Escape (after the grace) is "Keep looking"
+//   J1  (LP83-9) the join's own done text: the toast after joining says "You joined <nation>." / 「<国>に参加しました。」,
+//       not the generic "Done." / 「完了しました」
+// Always: no request off the host, no non-GET, no page error.
+import { chromium } from 'playwright-core';
+import { muted } from '../../scripts/browser/muted.mjs';
+import { parseArgs } from 'node:util';
+import { mkdirSync } from 'node:fs';
+import { readFile, stat } from 'node:fs/promises';
+import { extname, join, normalize, resolve, sep } from 'node:path';
+import { TYPES } from './serve.mjs';
+
+const { values: opt } = parseArgs({ options: {
+  dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, origin: { type: 'string', default: 'https://r0ze998.github.io' }, prefix: { type: 'string', default: '/wylls/' },
+  lang: { type: 'string', default: 'en,ja' }, view: { type: 'string', default: '667x375,390x844,1366x768,1440x900' }, shots: { type: 'string' }, nation: { type: 'string', default: '0' },
+  only: { type: 'string', default: 'R1,J1' },
+} });
+if (opt.shots) mkdirSync(opt.shots, { recursive: true });
+const say = (...a) => console.log(...a);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const fails = [];
+let oks = 0;
+const check = (ok, what) => { say(`  ${ok ? 'ok  ' : 'FAIL'} ${what}`); if (ok) oks++; else fails.push(what); return ok; };
+const o = new URL(opt.origin).origin, root = resolve(opt.dir) + sep, pre = `/${String(opt.prefix).replace(/^\/+|\/+$/g, '')}/`.replace('//', '/');
+const offsite = [];
+const route = async r => {
+  const u = new URL(r.request().url());
+  if (u.origin !== o) { if (!/^(?:data|blob):/.test(u.protocol)) offsite.push(u.href); return r.abort('blockedbyclient'); }
+  if (r.request().method() !== 'GET') { offsite.push(`${r.request().method()} ${u.href}`); return r.abort('blockedbyclient'); }
+  let rel = u.pathname.startsWith(pre) ? decodeURIComponent(u.pathname.slice(pre.length)) : null;
+  if (rel !== null && (rel === '' || rel.endsWith('/'))) rel += 'index.html';
+  const full = rel === null ? null : normalize(join(root, rel));
+  if (full && full.startsWith(root) && (await stat(full).catch(() => null))?.isFile()) return r.fulfill({ status: 200, contentType: TYPES[extname(full)] ?? 'application/octet-stream', body: await readFile(full) });
+  return r.fulfill({ status: 404, contentType: 'text/plain', body: 'not found' });
+};
+// (the game's own sound off before the page starts, on top of --mute-audio: owner rule 2026-12-08 20:12)
+const SILENT = () => { try { localStorage.setItem('ps-ffx:v1', JSON.stringify({ muted: true })); localStorage.setItem('wylls-bgm:v1', JSON.stringify({ on: false })); localStorage.setItem('wylls-bell:v1', JSON.stringify({ on: false })); } catch { /* no storage */ } };
+const NATIONS_EN = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
+
+const browser = await chromium.launch(muted({ headless: true }));
+const me = Number(opt.nation), only = new Set(opt.only.split(','));
+for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) {
+  const [vw, vh] = view.split('x').map(Number), phone = vw < 800 || vh < 500, JA = lang === 'ja';
+  const TAG = `${lang}-${view}`;
+  say(`\n== ${TAG}`);
+  const ctx = await browser.newContext({ viewport: { width: vw, height: vh }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: JA ? 'ja-JP' : 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
+  await ctx.addInitScript(SILENT);
+  await ctx.route('**/*', route);
+  const page = await ctx.newPage();
+  const problems = [];
+  page.on('pageerror', e => problems.push(`page error: ${e.message}`));
+  const shot = async name => { if (opt.shots) await page.screenshot({ path: `${opt.shots}/${TAG}-${name}.png` }).catch(() => {}); };
+  try {
+    await page.goto(`${o}${pre}?lang=${lang}`);
+    await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 30_000 });
+    for (let i = 0; i < 40 && await page.evaluate(() => !!document.getElementById('demo-cover')); i++) await sleep(250);
+    for (let i = 0; i < 6 && phone && vw > vh && await page.locator('#demo-upright button').first().isVisible().catch(() => false); i++) { await page.locator('#demo-upright button').first().click({ timeout: 3_000 }).catch(() => {}); await sleep(400); }
+    // (J1 watches every toast from the join on)
+    await page.evaluate(() => { globalThis.__flp83Toasts = []; new MutationObserver(() => { for (const t of document.querySelectorAll('.toast')) { const s = t.textContent.replace(/\s+/g, ' ').trim(); if (s && !globalThis.__flp83Toasts.includes(s)) globalThis.__flp83Toasts.push(s); } }).observe(document.body, { subtree: true, childList: true, characterData: true }); });
+    await page.locator('[data-act="pick-faction"]').nth(me).evaluate(e => e.click());
+    await page.locator('[data-stable="join-go"]:not([disabled])').first().click({ timeout: 30_000 });
+    for (let i = 0; i < 120; i++) { if (await page.evaluate(async () => (await globalThis.__wyllsDemo.world()).goal()?.posted != null)) break; await sleep(250); }
+    await sleep(2500);
+    const sound = await page.evaluate(() => [localStorage.getItem('ps-ffx:v1'), localStorage.getItem('wylls-bgm:v1')].join(' '));
+    check(/"muted":true/.test(sound) && /"on":false/.test(sound), `${TAG} the game's sound and music are off (${sound})`);
+
+    if (only.has('J1')) {
+      const toasts = await page.evaluate(() => globalThis.__flp83Toasts);
+      const name = JA ? null : NATIONS_EN[me];
+      const want = JA ? /に参加しました。/ : new RegExp(`You joined ${name}\\.`);
+      await shot('j1-join');
+      check(toasts.some(s => want.test(s)), `${TAG} J1 the join's own done text (${JSON.stringify(toasts)})`);
+      check(!toasts.some(s => /^(Done\.|完了しました。?)$/.test(s)), `${TAG} J1 no bare "Done." / 「完了しました」 for the join`);
+    }
+
+    if (only.has('R1')) {
+      await page.evaluate(me => {
+        let at = null;
+        const dress = g => { at ??= g.turn; const foe = (me + 2) % 6; return { ...g, result: { state: 'lost', bell: at, nations: [foe], paths: [{ path: 'territory', nations: [foe] }], judgedBell: at } }; };
+        return globalThis.__wyllsDemo.world().then(live => { const goal = live.goal.bind(live); live.goal = (...a) => { const g = goal(...a); return g && g.posted !== null ? dress(g) : g; }; });
+      }, me);
+      await page.locator('#demo-result').waitFor({ state: 'visible', timeout: 15_000 });
+      await sleep(600);
+      const look = () => page.evaluate(() => {
+        const b = document.getElementById('demo-result'), card = b?.querySelector('.dr-card'), h = b?.querySelector('#demo-result-title'), a = document.activeElement;
+        const c = card.getBoundingClientRect(), view = [c.top + card.clientTop, c.top + card.clientTop + card.clientHeight];
+        const inView = el => { const r = el.getBoundingClientRect(); return r.top >= view[0] - 0.5 && r.bottom <= view[1] + 0.5 && r.bottom <= innerHeight + 0.5 && r.top >= -0.5; };
+        return { scroll: card.scrollTop, over: card.scrollHeight > card.clientHeight + 1, head: inView(h), headText: h.textContent, focus: a === h ? 'headline' : a?.dataset?.dr === 'look' ? 'look' : a?.matches?.('[data-demo-reset]') ? 'again' : a?.tagName ?? null, focusIn: !!a && b.contains(a) && inView(a), tab: h.getAttribute('tabindex') };
+      });
+      const s = await look();
+      await shot('r1-result');
+      check(s.head, `${TAG} R1 the "${s.headText}" headline is in the card's view at first (card scrollTop ${s.scroll}, overflows ${s.over})`);
+      check(s.focusIn, `${TAG} R1 the first focus (${s.focus}) is inside the screen and in the card's view`);
+      check(vw === 667 && vh === 375 ? s.focus === 'headline' && s.tab === '-1' : s.focus === 'look' || (s.over && s.focus === 'headline'), `${TAG} R1 first focus: ${s.focus} (tabindex ${s.tab}); a short window → the headline, else "Keep looking"`);
+      await sleep(1300);
+      await page.keyboard.press('Tab'); await sleep(250);
+      const t = await look();
+      check(['look', 'again'].includes(t.focus) || t.focus === 'BUTTON', `${TAG} R1 Tab goes to one of its buttons (${t.focus}), shown in the card (${t.focusIn})`);
+      await page.keyboard.press('Escape'); await sleep(400);
+      check(!(await page.evaluate(() => !!document.getElementById('demo-result'))), `${TAG} R1 Escape closes it ("Keep looking")`);
+    }
+    check(problems.length === 0, `${TAG} no page error (${problems.join(' | ')})`);
+  } catch (e) { check(false, `${TAG}: ${String(e?.message ?? e).split('\n').slice(0, 3).join(' / ')}`); }
+  await ctx.close();
+}
+await browser.close();
+check(offsite.length === 0, `no request left the host, none but GET (${offsite.slice(0, 3).join(' ')})`);
+say(`\n${oks} ok, ${fails.length} failed`);
+process.exitCode = fails.length ? 1 : 0;
