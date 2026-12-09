@@ -39,7 +39,9 @@ export const FRINGE = Object.freeze({ wood: 5, foot: 3, band: [0.56, 0.92], bush
 /** The shore's dressing: spacing along the coast (world px), how far onto the land, how large. */
 export const SHORE_DRESS = Object.freeze({ step: 9, inland: 6.5, reed: 14, pebble: 2.8, keep: 0.72, span: 8 });
 /** This file's salts in the shared tileHash. */
-export const SALT = Object.freeze({ bleed: 200, island: 201, wood: 202, foot: 203, shore: 204, river: 205, same: 206, phase: 207 });
+// (wood + 7 + k, k 0..5, takes 209..214 for the litter; 208 is groundblend.mjs FOAM.salt, the foam's dash phase — kept
+//  here so no salt of this file takes it)
+export const SALT = Object.freeze({ bleed: 200, island: 201, wood: 202, foot: 203, shore: 204, river: 205, same: 206, phase: 207, foam: 208 });
 
 /**
  * The shared per-tile seed (tile-art's proposal, inbox 2026-12-08-1850-tile-art-shared-seed.md; each worker keeps
