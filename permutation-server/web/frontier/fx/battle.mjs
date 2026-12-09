@@ -32,7 +32,7 @@ import { doctrineBursts } from './doctrine.mjs';
 import { span, lerp, inQuad, outCubic, outExpo, outBack, envelope } from './ease.mjs';
 import { REDUCED_FADE } from './motion.mjs';
 import { noise1, hashSeed } from './rand.mjs';
-import { TONE, rgba } from './effects.mjs';
+import { TONE, rgba, pageCovers } from './effects.mjs';
 import { NARROW } from './safe.mjs';
 import { hexMix } from './draw.mjs';
 import { warpScene, warpReal, warpEnd } from '../people/warp.mjs';
@@ -387,7 +387,9 @@ export function stageBattle(fx, play, opts = {}) {
   // a number keeps on the free part of the screen (people/battle.mjs paintLosses asks)
   // (a scene that has the stage keeps off what stays, not off the pieces that stepped back for it: on a phone the
   // numbers were pushed under the figures by the hidden card of the turn)
-  const placer = s => (x, y, hw, hh) => { const a = s.anchor(x, y), put = takes && s.free.placeStage ? s.free.placeStage : s.free.place, at = put(a.x, a.y, hw * 2 * s.zoom, hh * 2 * s.zoom, 4); return at.moved ? s.unanchor(at.x, at.y) : { x, y }; };
+  // (fix-maplabels — owner r0ze 2026-12-06 16:31, Q-FLP67-3 (a): a number is never moved aside onto the HUD's rows, the
+  //  goal card, a notice or the drawer: it stands where it is struck, or is not drawn (null: people/battle.mjs paintLosses))
+  const placer = s => (x, y, hw, hh) => { const a = s.anchor(x, y), w = hw * 2 * s.zoom, h = hh * 2 * s.zoom, put = takes && s.free.placeStage ? s.free.placeStage : s.free.place, at = put(a.x, a.y, w, h, 4); return at.moved || numberCovered(fx.doc, a, w, h, takes) ? null : { x, y }; };
   // the map's labels on the fight's tiles make way for as long as it plays; a battle the camera was sent to has the whole
   // stage (every other label goes and the HUD's corner pieces step back), one that plays in passing does not take it
   const tiles = plan.tiles.map(T => `${scene.p},${scene.q},${T.idx}`);
@@ -517,6 +519,16 @@ export function stageBattle(fx, play, opts = {}) {
   }
   staged.set(key, h);
   return h;
+}
+
+/**
+ * (fix-maplabels, Q-FLP67-3 (a)) Whether anything of the page but the map stands under a battle number's box (client px,
+ * middle `a`, `w` × `h`): its corners, edges and middle. `stage`: the scene has the stage (the stepped-back pieces do not count).
+ */
+export function numberCovered(doc, a, w, h, stage = false) {
+  if (!doc?.elementsFromPoint || !a) return false;
+  const xs = [a.x - w / 2 + 2, a.x, a.x + w / 2 - 2], ys = [a.y - h / 2 + 2, a.y, a.y + h / 2 - 2];
+  return xs.some(x => ys.some(y => pageCovers(doc, x, y, { stage })));
 }
 
 /** (wyl16-playback) Skip every short playback on stage now: its result at once. True when one was skipped. */
