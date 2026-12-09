@@ -12,6 +12,8 @@
 //                it shrinks to its pack icon + the visitor count (`pickCompact`; same colours, the full words stay its
 //                screen-reader name and tooltip) in the first free place of: the usual places, right of the goal card, the
 //                strip above the card — town plates count as taken there. It is the full button again once that has room.
+//                (fix-503-btn3, owner Q-503B2-1 (b), r0ze 2026-12-09 21:34) On an upright phone the town plates are taken
+//                boxes for the full button too; on a desktop and a phone held sideways a plate is map for it, as before.
 //                It lives under the page's HUD, so it can never be on top of a control.
 //   the panel    who it is, where it walks, Talk (the next of its 3 lines; which line is next is saved in the demo's
 //                save, section `travelers`, v 1) and, while it is visiting your village, Trade: buy or sell 10 ore at
@@ -315,6 +317,10 @@ export function startTravelHud(doc = globalThis.document) {
     // (a tablet's left column can be full from the goal card down to the plate: then beside that column, from low to high)
     const col = Math.max(edge, ...taken.filter(b => b.l < edge + 4 && b.r < innerWidth / 2).map(b => b.r)) + 8;
     const next = innerWidth < 760 ? [] : Array.from({ length: 8 }, (_, i) => ({ left: col, top: innerHeight - 170 - h - i * 44 }));
+    // (fix-503-btn3, owner Q-503B2-1 (b), r0ze 2026-12-09 21:34) on an upright phone only the town plates are taken boxes for
+    //  the FULL button (and its group) too, not only for the chip; desktop and sideways keep main's rule (a plate is map there)
+    const plates = upright ? [...doc.querySelectorAll('#demo-castles .demo-castle')].filter(seen).map(box).filter(b => b.r > b.l && b.b > b.t) : [];
+    const fullTaken = upright ? [...taken, ...plates] : taken;
     // (recs-lp41-43, owner Q-LP42-2 (b): the Relations button is placed here WITH this one — one group, one slot finder —
     //  so it keeps its place beside Travelers. Where the group stands now comes first while it is still free map: it
     //  moves only when it must (fix-relations2's rule, now for both). The slots are this button's own, for the group's box)
@@ -330,7 +336,7 @@ export function startTravelHud(doc = globalThis.document) {
         const now = cur && rel.dataset.group === sh.kind && Number.isFinite(cur.left) && Number.isFinite(cur.top) ? cur : null;
         return [now, ...(innerWidth < 760 ? [ab, under, bs] : [bs, under, ab, ...nx])];
       };
-      const g = pickGroup(groupShapes(w, h, rw, rh), slotsFor, { w: innerWidth, h: innerHeight }, taken, hit);
+      const g = pickGroup(groupShapes(w, h, rw, rh), slotsFor, { w: innerWidth, h: innerHeight }, fullTaken, hit);
       at = g ? g.parts[0] : null;
       if (g) {
         const rl = `${g.parts[1].left}px`, rt = `${g.parts[1].top}px`;
@@ -340,16 +346,15 @@ export function startTravelHud(doc = globalThis.document) {
         if (rel.dataset.gtop !== String(g.top)) rel.dataset.gtop = String(g.top);
         rel.classList.add('placed');
       } else if (rel.dataset.group) delete rel.dataset.group;
-    } else at = pickSlot(innerWidth < 760 ? [above, under, beside] : [beside, under, above, ...next], w, h, { w: innerWidth, h: innerHeight }, taken, hit);
+    } else at = pickSlot(innerWidth < 760 ? [above, under, beside] : [beside, under, above, ...next], w, h, { w: innerWidth, h: innerHeight }, fullTaken, hit);
     // (fix-503-btn2, owner Q-503B-1 (a)) an upright phone where the full button fits nowhere: the compact chip, in the usual
     //  places, then right of the goal card, then the strip above it; the town plates are taken boxes for it
     let compact = false, bh = h;
     if (!at && upright && mini) {
-      const plates = [...doc.querySelectorAll('#demo-castles .demo-castle')].filter(seen).map(box).filter(b => b.r > b.l && b.b > b.t);
       const usual = sh => [{ left: edge, top: low - sh.h - 8 }, under, seen(tag) ? { left: box(tag).r + 8, top: (box(tag).t + box(tag).b - sh.h) / 2 } : null];
       const rm = grouped ? { w: Math.ceil(rel.offsetWidth), h: Math.ceil(rel.offsetHeight) } : null;
       const cur = grouped && list.classList.contains('placed') && rel.dataset.group ? { kind: rel.dataset.group, left: parseFloat(list.style.left), top: parseFloat(rel.dataset.gtop) } : null;
-      const c = pickCompact(mini, rm, usual, seen(card) ? box(card) : null, edge, view, [...taken, ...plates], hit, cur);
+      const c = pickCompact(mini, rm, usual, seen(card) ? box(card) : null, edge, view, fullTaken, hit, cur);
       if (c) {
         compact = true; bh = mini.h; at = c.at;
         if (c.g) {
