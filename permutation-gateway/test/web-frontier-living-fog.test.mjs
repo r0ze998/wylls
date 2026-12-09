@@ -8,7 +8,9 @@
 //              address asks for local play from the start. A living map that is on when its page turns out to be
 //              such a page takes itself off — and from the very picture in which the page says so (the first
 //              picture, whichever it is, with no reader asked before it) it draws nothing of its cast, its readers
-//              say nothing, its pieces are off the effects engine and its timers tell nothing.
+//              say nothing, its pieces are off the effects engine and its timers tell nothing — and from the moment
+//              the page says so, before any picture, the recruits of an order of this browser's own to train are
+//              the page's stage's again (fx/stage.mjs recruitsElsewhere, unit 6).
 //   THE RULES  what the living map's facts and pictures would tell under the fog if it were put on (`fogTrial`, which
 //              only this file says): of every kind of actor the cast has, nothing the viewer does not see is in the
 //              cast, in what the page's readers say (`cast`, `evidence`, `drawn`, `moments`), in what the engine is
@@ -59,7 +61,7 @@ import { locate, ringOf, tileHex } from '../../permutation-server/web/frontier/f
 import { emit as busEmit, on as busOn } from '../../permutation-server/web/frontier/fx/bus.mjs';
 import { installEffects } from '../../permutation-server/web/frontier/fx/effects.mjs';
 import { createEngine } from '../../permutation-server/web/frontier/fx/engine.mjs';
-import { TOLL_CLEAR } from '../../permutation-server/web/frontier/fx/stage.mjs';
+import { TOLL_CLEAR, recruitsElsewhere } from '../../permutation-server/web/frontier/fx/stage.mjs';
 import { chartIsBlank, setBlankChart } from '../../permutation-server/web/frontier/map/chart.mjs';
 import { DEVNET_FOG, LOCAL_FOG, createFogger, fogActive } from '../../permutation-server/web/frontier/map/fog.mjs';
 import { createLabelPass } from '../../permutation-server/web/frontier/map/labelpass.mjs';
@@ -1145,7 +1147,7 @@ function inFlight(run, { learns = true, trial = undefined, fresh = false, soon =
   });
 }
 
-test('THE STOP: a living map that is on when its page turns out to be under the fog — the first picture after that, whichever it is and with no reader asked before it, draws nothing of the cast; the readers say nothing; its pieces are off the effects engine; its timers tell nothing; and the look of a second takes it off the map', () => {
+test('THE STOP: a living map that is on when its page turns out to be under the fog — the first picture after that, whichever it is and with no reader asked before it, draws nothing of the cast; the readers say nothing; its pieces are off the effects engine; its timers tell nothing; the recruits of an order of this browser\'s own are the stage\'s again from the moment the page says so; and the look of a second takes it off the map', () => {
   const quiet = calls => calls.every(c => c[0] === 'save' || c[0] === 'restore');
   /** What must be so from the moment the page says it — after `first(st)`, which is the first thing done then. */
   const after = first => inFlight((st, x, before) => {
@@ -1190,6 +1192,13 @@ test('THE STOP: a living map that is on when its page turns out to be under the 
   inFlight((st, x, before) => { st.pass(1005); none(st.map.living); assert.deepEqual(st.playing(), []); assert.equal(st.waiting, 0); st.pass(10_000); assert.equal(st.bus.length, before.bus); });
   // (that the scene would have told the building done, had the page not said so: the same scene on a page that stays what it was)
   inFlight((st, x, before) => { st.pass(10_000); assert.deepEqual(st.bus.slice(before.bus).map(e => e.slice(0, 2)), [['moment', 'built']]); some(st.map.living); }, { learns: false });
+  // the recruits of an order of this browser's own to train (fx/stage.mjs recruitsElsewhere — what the stage asks as
+  // such an order lands): the living map's while it is on, on a page that stays what it was; the stage's again from
+  // the moment the page says it is under the fog — before any picture, reader or look —, and still once the look of
+  // a second has taken the living map off; the stage's again too where the living map is taken off by hand
+  const TRAIN = { id: 'Train#1', name: 'Train', faction: 0, tile: { p: MINE.p, q: MINE.q, tile: MINE.tile } };
+  inFlight(st => { assert.equal(recruitsElsewhere(TRAIN), false, 'the page says it: the stage\'s'); st.pass(1005); none(st.map.living); assert.equal(recruitsElsewhere(TRAIN), false, 'taken off by the look of a second: the stage\'s'); });
+  inFlight(st => { assert.equal(recruitsElsewhere(TRAIN), true, 'a page that stays what it was: the living map\'s'); st.pass(1005); some(st.map.living); assert.equal(recruitsElsewhere(TRAIN), true, 'still on'); st.map.living.stop(); assert.equal(recruitsElsewhere(TRAIN), false, 'taken off by hand: the stage\'s'); }, { learns: false });
   // taken off by hand, a living map takes its pieces and its timers with it too
   inFlight((st, x, before) => { st.map.living.stop(); assert.deepEqual(st.playing(), []); assert.equal(st.waiting, 0); st.pass(10_000); assert.equal(st.bus.length, before.bus); none(st.map.livingHeld); }, { learns: false });
   // with pictures made just before the page says so, the frames their moving figures asked for are still to come:

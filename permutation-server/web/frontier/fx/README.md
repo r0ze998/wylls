@@ -93,7 +93,7 @@ Said by the map of its own records (`map/fmap.mjs boardChanged`, `promotionWatch
 | `promotion` | `{p, q, tile, faction, tier, from, to, grew}`: a village of the viewer's has a higher tier | the map floods the new ring (`map/villagework.mjs promotionAt`); here the crest, sparks and 「村のまわりが広がりました」 (`playPromotion`) |
 | `pick:open` / `pick:change` / `pick:close` | `{kind, n, max, label}` / `{kind, picked}` | nothing here: for the HUD's confirm chip |
 
-`action:landed` of a `Train` also plays `playRecruits` (a short file walks up the gate road into the village; `unit` and `n` on the payload are used when the page gives them). The `harvest` moment of an own village flies its goods from the village's fields when the map shows sheaves there (`map.fieldPoints`).
+`action:landed` of a `Train` also plays `playRecruits` (a short file walks up the gate road into the village; `unit` and `n` on the payload are used when the page gives them) — unless something says those recruits are walked in elsewhere (`setRecruitsElsewhere(fn)`: `fn(order)` returns `true` itself — any other answer, or a throw, leaves them to the stage; the living map of workstream 07 says so while it is on, and walks one recruit in itself from the training's record; `null`, as the module loads, leaves every one to the stage). The `harvest` moment of an own village flies its goods from the village's fields when the map shows sheaves there (`map.fieldPoints`).
 
 Emitted by `stage.mjs` for the HUD:
 

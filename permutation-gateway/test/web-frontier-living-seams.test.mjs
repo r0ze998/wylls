@@ -1,7 +1,9 @@
 // The seams the board's own painters have for the living map (workstream 07): a setter, an option, a hook — each of
-// which does nothing until something sets it. Nothing of the page sets one yet: the modules that will (the living
-// map's own folder) come to the main line with later units. So the seams are held here as they stand alone, by what
-// can be told WITHOUT a picture of the main line to lay beside them:
+// which does nothing until something sets it —, and the one the page's stage has (fx/stage.mjs setRecruitsElsewhere,
+// unit 6: whose the recruits of an order to train are as it lands). The living map's own folder sets them while it is
+// on (living/index.mjs; that it gives each back is held by web-frontier-living-switch.test.mjs) — when this file was
+// written, with unit 2, nothing of the page set one yet. The seams are held here as they stand alone, by what can be
+// told WITHOUT a picture of the main line to lay beside them:
 //   THE DEFAULTS        each seam that can be asked is off as its module loads (asked at the top of this file, before
 //                       any test); and, drawn: an option's neutral word said is nothing said, and — where the neutral
 //                       word alone would not show a default gone wrong — a property of the default itself (a tag is
@@ -16,6 +18,10 @@
 //   THE FIGURE          the seams about a character's figure, drawn with its sheets stood in for (as the main line's
 //                       own test of the characters does): what lies under it, the edge about it — standing,
 //                       marching, and asked of the figure's painter itself.
+//   THE STAGE'S SEAM    an order to train that lands: the stage walks its recruits in — a file, its line, a drum —
+//                       unless the seam says they are walked in elsewhere, and then plays the landing alone; played on
+//                       the effects engine, on a page just large enough for it (as the main line's own test of the
+//                       set pieces does).
 // NOT held here — and why:
 //   - that the lines the unit REWROTE draw what the main line's drew, wherever no seam's default decides it. To make
 //     room for a seam, a call or a default was written again in twelve of the fourteen modules (fx/idle.mjs and
@@ -41,7 +47,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RADIUS, project } from '../../permutation-server/web/map.mjs';
 import { tileHex } from '../../permutation-server/web/frontier/fgeo.mjs';
+import { createBus } from '../../permutation-server/web/frontier/fx/bus.mjs';
+import { createClock } from '../../permutation-server/web/frontier/fx/clock.mjs';
+import { installEffects } from '../../permutation-server/web/frontier/fx/effects.mjs';
+import { createEngine } from '../../permutation-server/web/frontier/fx/engine.mjs';
 import { paintSmoke, setSmokeRule } from '../../permutation-server/web/frontier/fx/idle.mjs';
+import { installStage, recruitsElsewhere, setRecruitsElsewhere } from '../../permutation-server/web/frontier/fx/stage.mjs';
 import { LEADER_MOTIONS } from '../../permutation-server/web/frontier/leader-motion-data.mjs';
 import { paintBellTag } from '../../permutation-server/web/frontier/map/hostmarks.mjs';
 import { KeepBoard, paintKeepFortress } from '../../permutation-server/web/frontier/map/keeps.mjs';
@@ -55,8 +66,10 @@ import { paintContactShadow, paintLeaderMotion } from '../../permutation-server/
 import { CHARACTER_OUT, FADE_IN, characterBody, characterShare, characterSpot, characterSpots, characterTokens, paintCharacter, paintYoursRing, setBoardCharacters, setCharacterBeside, setCharacterEdge, setCharacterGround, setCharacterShare, villageShare } from '../../permutation-server/web/frontier/people/onboard.mjs';
 import { scaffold, scaffoldStage, scaffoldStages, setScaffoldStages } from '../../permutation-server/web/frontier/people/units.mjs';
 
+/** An order of this browser's own to train, as the page's stage has it: set out with its kind and its count, and as it lands. */
+const TRAIN = Object.freeze({ id: 'Train#1', name: 'Train', faction: 0, tile: Object.freeze({ p: 2, q: 0, tile: 7 }), unit: 1, n: 300 });
 /** What each seam that can be asked says as its module loads: asked here, before any test has set anything. */
-const AT_LOAD = Object.freeze({ stages: scaffoldStages(), stamp: villageDetailStamp(), share: characterShare(), own: villageShare(true), other: villageShare(false), marcher: marcherUnit(1e9) });
+const AT_LOAD = Object.freeze({ stages: scaffoldStages(), stamp: villageDetailStamp(), share: characterShare(), own: villageShare(true), other: villageShare(false), marcher: marcherUnit(1e9), recruits: recruitsElsewhere(TRAIN) });
 
 /**
  * A context that keeps every call by name and what it was made with, and everything that is set of it — and behaves
@@ -120,8 +133,9 @@ const unmarked = calls => calls.filter(c => !isMark(c));
 const marks = calls => calls.filter(isMark).length;
 const near = (a, b) => Math.abs(a - b) < 1e-9;
 
-test('THE DEFAULTS: each seam that can be asked is off as its module loads — the scaffold\'s stages, the village\'s detail, the characters\' and the marchers\' size, the smoke\'s rule, a keep\'s look', () => {
+test('THE DEFAULTS: each seam that can be asked is off as its module loads — the scaffold\'s stages, the village\'s detail, the characters\' and the marchers\' size, the smoke\'s rule, a keep\'s look, the stage\'s recruits', () => {
   assert.equal(AT_LOAD.stages, false, 'the scaffold\'s stages');
+  assert.equal(AT_LOAD.recruits, false, 'the stage\'s: the recruits of an order to train are its own');
   assert.equal(AT_LOAD.stamp, 0, 'no detail was ever set over the village\'s kit');
   assert.equal(AT_LOAD.share, 1, 'the characters\' share'); assert.equal(AT_LOAD.own, 1, 'the viewer\'s own character');
   assert.equal(AT_LOAD.other, VILLAGE_SCALE / HERO.scale, 'another\'s character: in the proportion of its village to the viewer\'s');
@@ -523,3 +537,105 @@ test('THE FIGURE: what lies under a character and the edge about its figure — 
     try { assert.deepEqual(drawn(standing), ofOld.standing.calls, 'the marching character\'s edge is not the standing one\'s'); } finally { setMarcherEdge(null); }
   } finally { setBoardCharacters([]); }
 }));
+
+/**
+ * The page's stage on the effects engine, with its own bus, mounted on a page just large enough for both — elements
+ * with a style, classes, a dataset, children and a context that keeps its calls — and frames stepped by hand (the
+ * main line's own test of the set pieces makes the same: web-frontier-setpieces.test.mjs). `played()`: the names of
+ * what plays or is still to start; `heard`: every sound asked for, by name; `rest()`: time goes by until nothing plays.
+ */
+function staged() {
+  const made = [], doc = { head: null, body: null, defaultView: null };
+  const el = tag => {
+    const classes = new Set(), e = {
+      tag, id: '', hidden: false, dataset: {}, children: [], parent: null, textContent: '', ownerDocument: doc,
+      get className() { return [...classes].join(' '); }, set className(v) { classes.clear(); for (const c of String(v).split(/\s+/).filter(Boolean)) classes.add(c); },
+      classList: { add: (...c) => c.forEach(x => classes.add(x)), remove: (...c) => c.forEach(x => classes.delete(x)), contains: c => classes.has(c) },
+      style: { setProperty() {}, getPropertyValue: () => '', removeProperty() {} }, setAttribute() {}, getAttribute: () => null,
+      append(...kids) { for (const k of kids) { k.parent = e; e.children.push(k); } },
+      replaceChildren(...kids) { e.children.length = 0; e.append(...kids); },
+      after(k) { k.parent = e.parent; const list = e.parent?.children ?? []; list.splice(list.indexOf(e) + 1, 0, k); },
+      remove() { const list = e.parent?.children ?? []; const i = list.indexOf(e); if (i >= 0) list.splice(i, 1); e.parent = null; },
+      getBoundingClientRect: () => ({ left: 280, top: 52, width: 800, height: 848 }),
+      offsetLeft: 280, offsetTop: 52, clientWidth: 800, clientHeight: 848, width: 0, height: 0,
+      getContext: () => (e.ctx ??= recorder()), querySelector: () => null,
+    };
+    made.push(e);
+    return e;
+  };
+  Object.assign(doc, { createElement: el, createElementNS: (_, t) => el(t), getElementById: id => made.find(e => e.id === id && e.parent) ?? null, querySelector: sel => (sel.startsWith('#') ? doc.getElementById(sel.slice(1)) : null) });
+  doc.head = el('head'); doc.body = el('body');
+  const main = el('main'); doc.body.append(main);
+  const canvas = el('canvas'); canvas.id = 'frontier-map'; main.append(canvas);
+  const queue = [], raf = globalThis.requestAnimationFrame, caf = globalThis.cancelAnimationFrame, docWas = globalThis.document;
+  globalThis.requestAnimationFrame = fn => { queue.push(fn); return queue.length; };
+  globalThis.cancelAnimationFrame = () => {};
+  globalThis.document = doc;
+  let ms = 1000;
+  const clock = createClock({ now: () => ms });
+  clock.now();
+  const bus = createBus(), heard = [];
+  const fx = installEffects(createEngine({ clock, motion: () => 'full', bus, audio: () => ({ play: name => { heard.push(name); return true; } }) }));
+  const stage = installStage(fx, { bus });
+  fx.mount({ map: { view: { x: 0, y: 0, zoom: 1.3 }, lod: 'tile', art: {}, size: () => ({ width: 800, height: 848 }), invalidate() {} }, canvas });
+  return { bus, heard, played: () => fx.playing(),
+    rest() { for (let i = 0; i < 400 && fx.playing().length; i++) { ms += 50; if (queue.length) queue.shift()(0); } return fx.playing().length === 0; },
+    done() { fx.unmount(); stage.off(); globalThis.requestAnimationFrame = raf; globalThis.cancelAnimationFrame = caf; if (docWas === undefined) delete globalThis.document; else globalThis.document = docWas; } };
+}
+
+test('THE STAGE\'S SEAM: an order to train that lands has its recruits walked in by the stage — a file up the gate road, their line, a drum — unless something says they are walked in elsewhere: then the landing plays all the same, and nothing of the recruits. It is asked of an order to train alone, once as it lands, with what the order said as it was set out, overlaid by what it said as it landed; only a plain `true` says so, and a word that throws says nothing; `null` gives every order\'s recruits back to the stage', () => {
+  const s = staged(), asked = [];
+  try {
+    /** An order set out and landed: what plays from its landing on, and what is heard; then time goes by until nothing plays. */
+    const land = (a = TRAIN) => {
+      s.bus.emit('action:busy', a);
+      const from = s.heard.length;
+      s.bus.emit('action:landed', { id: a.id, name: a.name, faction: a.faction, tile: a.tile });
+      const out = { played: s.played(), heard: s.heard.slice(from) };
+      assert.ok(s.rest(), 'everything that played has ended');
+      return out;
+    };
+    // (what the stage's recruits are: the file, its line — the landing itself has none —, and the drum)
+    const RECRUITS = ['walker', 'tag'];
+    const own = land();
+    for (const n of ['flash', 'mark', 'burst', 'pip', ...RECRUITS]) assert.ok(own.played.includes(n), `nothing set — the stage's: ${n} (${own.played})`);
+    assert.deepEqual([...own.heard].sort(), ['confirm', 'drum'], 'nothing set: the landing\'s sound and the recruits\' drum');
+    // set: the landing alone
+    setRecruitsElsewhere(o => { asked.push(o); return true; });
+    const elsewhere = land();
+    assert.deepEqual(elsewhere.played, own.played.filter(n => !RECRUITS.includes(n)), 'set: the landing, and nothing of the recruits');
+    assert.deepEqual(elsewhere.heard, ['confirm'], 'set: the landing\'s sound alone');
+    assert.deepEqual(asked, [{ ...TRAIN }], 'asked once, of the order as it landed with what it said as it was set out');
+    assert.equal(recruitsElsewhere(TRAIN), true);
+    // …what it said as it was set out, overlaid by what it said as it landed: a value the landing says otherwise is
+    // the landing's, and a word only the landing says is kept. (The page says the same words of an order from its
+    // setting out to its landing — frontier/controller.mjs, its `fxa` —: they differ here only to tell the two apart.
+    // Until the second round of unit 6's check the landing here said nothing the setting out had not, and a stage that
+    // asked with what the order said as it was set out alone passed)
+    asked.length = 0;
+    s.bus.emit('action:busy', { ...TRAIN, id: 'Train#4' });
+    s.bus.emit('action:landed', { id: 'Train#4', name: 'Train', faction: TRAIN.faction, tile: TRAIN.tile, n: 200, said: 'landed' });
+    assert.ok(s.rest());
+    assert.deepEqual(asked, [{ ...TRAIN, id: 'Train#4', n: 200, said: 'landed' }], 'asked of what the order said as it was set out, overlaid by what it said as it landed');
+    // an order of another kind that lands, an order to train that is refused: nothing is asked
+    asked.length = 0;
+    land({ ...TRAIN, id: 'Build#2', name: 'Build' });
+    s.bus.emit('action:busy', { ...TRAIN, id: 'Train#3' }); s.bus.emit('action:refused', { ...TRAIN, id: 'Train#3' });
+    assert.ok(s.rest());
+    assert.deepEqual(asked, [], 'a building that lands, an order to train that is refused: nothing asked');
+    // only a plain `true` says so; a word that throws says nothing; what is no function sets nothing — each set over a
+    // word that says so, which it takes away. (Until the third round of unit 6's check what is no function was set
+    // right after the word that throws: a stage that left what was set before it in place passed every test)
+    for (const [say, fn] of [['1', () => 1], ['"yes"', () => 'yes'], ['an object', () => ({})], ['a throw', () => { throw new Error('no'); }], ['no function', 'yes']]) {
+      setRecruitsElsewhere(() => true);
+      setRecruitsElsewhere(fn);
+      assert.equal(recruitsElsewhere(TRAIN), false, `${say}: not elsewhere`);
+      assert.deepEqual(land(), own, `${say}: the stage's`);
+    }
+    // given back: the stage's
+    setRecruitsElsewhere(() => true);
+    setRecruitsElsewhere(null);
+    assert.equal(recruitsElsewhere(TRAIN), false);
+    assert.deepEqual(land(), own, 'given back: the stage\'s again');
+  } finally { setRecruitsElsewhere(null); s.done(); }
+});

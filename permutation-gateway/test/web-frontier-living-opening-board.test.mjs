@@ -83,16 +83,24 @@
 //     it was; put on again, it begins anew;
 //   - put back on after its page held it, the living map takes its first look at the trainings as a look only: what
 //     the one before played is not played again, and a training after that look is. A handle of the one taken off,
-//     stopped again, leaves the one put back on as it is — what the map holds for it, and six of the fourteen seams
-//     of the board's painters: the scaffolds by stages, the figures' size, the forge's place, the village's detail,
-//     the smoke's rule (the switch's test reads the others with such a handle, but the patches' haze) —; stopped
-//     while the page holds it, it ends the hold (unit 4's review, 2026-12-08);
-//   - a training at a village of the viewer's own is played once, and not where the page's stage walks its recruits
-//     in: the record at a village with an order of this browser's own to train there that has had no last word waits
-//     for that word — landed: the stage's, for OWN_TRAIN_MS; refused: played here —, each order by its own mark, for
-//     OWN_ORDER_MS at most (unit 4 and its review, 2026-12-08); its recruit sets out from where the land allows a
-//     figure — the board's tiles and the map's own figures of the frame, asked as the reserve's row is, at the
-//     picture's zoom —, and the moment keeps where (938, unit 5);
+//     stopped again, leaves the one put back on as it is — what the map holds for it, six of the fourteen seams of
+//     the board's painters: the scaffolds by stages, the figures' size, the forge's place, the village's detail, the
+//     smoke's rule (the switch's test reads the others with such a handle, but the patches' haze), and the page's
+//     stage's seam of an order's recruits, the living map's again once it is put back on —; stopped while the page
+//     holds it, it ends the hold (unit 4's review, 2026-12-08; the stage's seam, the second round of unit 6's check);
+//   - a training at a village of the viewer's own is played once, of an order of this browser's own too — the page's
+//     stage walks no recruits in while the living map is on (unit 6, 2026-12-09: until then a landed order's recruits
+//     were the stage's) —: the record at a village with an order of this browser's own to train there that has had no
+//     last word waits for that word, landed or refused, through the looks before it — near, from afar, of the page
+//     hidden, of a board with no tiles —, and plays after it — news for WAITED_NEWS_MS from the word that leaves no
+//     order at its village waiting, an order at another village still on its way or not; not played if no word came,
+//     however late on its order's way it was read —, each order by its own mark, for OWN_ORDER_MS at most (unit 4 and
+//     its review, 2026-12-08; unit 6); with the page's own stage on the same engine and bus, one recruit walks in all,
+//     the page shown as the order lands or hidden then, and the stage's seam is the living map's from afar too (the
+//     first and second rounds of unit 6's check, 2026-12-09); its recruit sets out from where the land allows a figure — the board's
+//     tiles and the map's own figures of the frame, asked as the reserve's row is, at the picture's zoom —, and the
+//     moment keeps where
+//     (938, unit 5);
 //   - the players' characters among the map's own figures of the frame are handed to the four painters of the
 //     reserve's row: its figures, the trodden earth under them, their boxes and their line stand clear of another
 //     player's character as of the viewer's own, and where no figure of the row may stand its line stands alone at
@@ -176,7 +184,7 @@ import { emit as busEmit } from '../../permutation-server/web/frontier/fx/bus.mj
 import { installEffects } from '../../permutation-server/web/frontier/fx/effects.mjs';
 import { createEngine } from '../../permutation-server/web/frontier/fx/engine.mjs';
 import { paintSmoke } from '../../permutation-server/web/frontier/fx/idle.mjs';
-import { TOLL_CLEAR } from '../../permutation-server/web/frontier/fx/stage.mjs';
+import { TOLL_CLEAR, installStage, recruitsElsewhere } from '../../permutation-server/web/frontier/fx/stage.mjs';
 import { tileWhat } from '../../permutation-server/web/frontier/hud/place.mjs';
 import { createLabelPass } from '../../permutation-server/web/frontier/map/labelpass.mjs';
 import { marcherUnit } from '../../permutation-server/web/frontier/map/marcher.mjs';
@@ -190,7 +198,7 @@ import { scaffoldStages } from '../../permutation-server/web/frontier/people/uni
 import { FAR_WORDS } from '../../permutation-server/web/frontier/living/afar.mjs';
 import { FIGURE } from '../../permutation-server/web/frontier/living/detail/figure.mjs';
 import { LANDED_GRACE, readFacts } from '../../permutation-server/web/frontier/living/facts.mjs';
-import { HELD_WORLD_MS, LEADER_FROM, LEDGER_EVERY_MS, LIVING_FRAME_MS, OWN_ORDER_MS, OWN_TRAIN_MS, YIELD_REACH, startLiving } from '../../permutation-server/web/frontier/living/index.mjs';
+import { HELD_WORLD_MS, LEADER_FROM, LEDGER_EVERY_MS, LIVING_FRAME_MS, OWN_ORDER_MS, WAITED_NEWS_MS, YIELD_REACH, startLiving } from '../../permutation-server/web/frontier/living/index.mjs';
 import { ledgerLines } from '../../permutation-server/web/frontier/living/ledger.mjs';
 import { OPENING, TRAIN_ENTRY, gateOf, playOpening, sparkSecs } from '../../permutation-server/web/frontier/living/moments.mjs';
 import { LANDED, SEAL, figureBoxes, reserveSpots } from '../../permutation-server/web/frontier/living/paint.mjs';
@@ -2682,39 +2690,83 @@ const ourVillage = w => {
 };
 const trainedAt = (seq, at = 4 * BELL_SECS + 99) => ({ seq, record: { name: 'TRAIN', p: OURS.p, q: OURS.q, site: 2, unit: 0, n: 100, done_at: at } });
 
-test('a training at a village of the viewer\'s own is played here once, while it is news — 45 s of the viewer\'s own time, in a world whose clock runs faster too. Where an order of this browser\'s own to train at that very village has been set out or sent and has had no last word yet, its record waits for that word: played here once the order is refused — before it was sent, or after —, the stage\'s once it lands — the stage walks those recruits in —, and so for OWN_TRAIN_MS after a landing. Each order by its own mark; one with no last word is waited for OWN_ORDER_MS at most, longer than the page follows a sent order to train. Sixteen orders and sixteen landings are kept at most, the one last heard of longest ago forgotten first', () => {
+test('a training at a village of the viewer\'s own is played here once, while it is news — 45 s of the viewer\'s own time, in a world whose clock runs faster too —, of an order of this browser\'s own too: the page\'s stage walks no recruits in while the living map is on. Where an order of this browser\'s own to train at that very village has been set out or sent and has had no last word yet, its record waits for that word, through every look before it, and plays here after it, landed or refused — news for WAITED_NEWS_MS from the word that leaves no order there waiting (an order at another village is none of its), however long that word took; played nowhere if no word came, however late it was read. Each order by its own mark; one with no last word is waited for OWN_ORDER_MS at most, longer than the page follows a sent order to train. Sixteen orders and sixteen waiting records are kept at most, the one last heard of longest ago forgotten first', () => {
   // (until 2026-12-08 only the landing was listened for: the screen check of that day read a training's record before
   // the page's bus said its order had landed, and the training was played twice — here, and by the stage. The guard
-  // by village that came next — any word of an order there, within OWN_TRAIN_MS — left the record of a refused order
-  // to the stage, which plays none for it: unit 4's review)
+  // by village that came next — any word of an order there, within a while — left the record of a refused order to
+  // the stage, which plays none for it: unit 4's review. Until 2026-12-09 a landed order's recruits were the stage's —
+  // three to six, from the same point before every village, a lake where there was one: discrepancy 968 — and its
+  // record was not played here for OWN_TRAIN_MS, 75 s, after the landing: unit 6 left them to the living map)
   const VIL = { p: OURS.p, q: OURS.q, tile: OURS.tile };
   /** One word of the page's bus of an order, as frontier/controller.mjs tells it (fxAction): `[type, name, tile, mark]`. */
   const word = ([type, name = 'Train', tile = VIL, id = `${name}#1`]) => busEmit(type, { id, name, faction: 0, tile });
   /**
-   * The page's bus saying `before` (a number among its words: so many ms go by there), `wait` ms on the public log
-   * holding a training of the viewer's own village, read `age` seconds of the chain's clock after it was done (by
-   * default one), in a world whose clock runs `rate` times the viewer's own time; the bus saying `after`, and a look a
-   * moment on: what the living map noted of the training, and how many entries it asked of the engine.
+   * The page's bus saying `before`, `wait` ms on the public log holding a training of the viewer's own village, read
+   * `age` seconds of the chain's clock after it was done (by default one), in a world whose clock runs `rate` times
+   * the viewer's own time; then `after`, and a look a moment on: what the living map noted of the training, and how
+   * many entries it asked of the engine. Each step of `before` and `after` is a word of the page's bus, a number — so
+   * many ms go by —, or what the page does then (a function of the world: its tab hidden, its chain's clock moved on).
    */
   const read = (before = [], wait = 300, after = [], { age = 1, rate = 1 } = {}) => {
     const w = world({ motion: 'full' });
     try {
       ourVillage(w);
       w.fs.chain.rate = rate;
-      for (const x of before) { if (typeof x === 'number') w.pass(x); else word(x); }
+      const step = x => (typeof x === 'number' ? w.pass(x) : typeof x === 'function' ? x(w) : word(x));
+      for (const x of before) step(x);
       w.pass(wait);
       w.fs.chronicle = [trainedAt(41, 4 * BELL_SECS + 100 - age)];
       w.picture();
       // (what the page's bus says of the order after the read, and a look a moment on: the cast is made anew)
-      for (const x of after) word(x);
+      for (const x of after) step(x);
       w.pass(300); w.picture();
-      const trains = w.living.moments().filter(m => m.kind === 'train').map(m => ({ seq: m.seq, played: m.played, by: m.by ?? null }));
+      const trains = w.living.moments().filter(m => m.kind === 'train').map(m => ({ seq: m.seq, played: m.played, by: m.by ?? null, waited: m.waited === true }));
       return { trains, entries: w.added.filter(s => s.name === 'living:train').length };
     } finally { w.end(); }
   };
-  const here = { trains: [{ seq: '41', played: true, by: null }], entries: 1 }, stage = { trains: [{ seq: '41', played: false, by: 'stage' }], entries: 0 };
+  const here = { trains: [{ seq: '41', played: true, by: null, waited: false }], entries: 1 }, waited = { trains: [{ seq: '41', played: true, by: null, waited: true }], entries: 1 };
   const waits = { trains: [], entries: 0 }, old = { trains: [], entries: 0 };
   assert.deepEqual(read(), here, 'no order of this browser\'s own: played here, once');
+  // the page's stage walks no recruits in while the living map is on — the seam it has for that, fx/stage.mjs
+  // recruitsElsewhere, says so of an order to train as it lands —, and does again once the living map is taken off
+  const TRAIN = { id: 'Train#1', name: 'Train', faction: 0, tile: VIL };
+  const w = world({ motion: 'full' });
+  try {
+    ourVillage(w);
+    assert.equal(recruitsElsewhere(TRAIN), true, 'on: an order\'s recruits are the living map\'s');
+    // (…the page hidden too: the living map plays the record once the page is shown, while it is news. A seam that
+    // said the stage's while the page was hidden had the stage walk its recruits in, and the living map its one after
+    // them, and passed every test: the first round of unit 6's check)
+    w.setHidden(true);
+    assert.equal(recruitsElsewhere(TRAIN), true, 'on, the page hidden: the living map\'s all the same');
+  } finally { w.end(); }
+  assert.equal(recruitsElsewhere(TRAIN), false, 'taken off: the stage\'s');
+  // …and with the page's own stage on the same engine and the same bus (fx/stage.mjs installStage), as the page has
+  // it: of an order to train that lands while the living map is on, the stage plays the landing's light and walks no
+  // recruit in — none of its file to come either: the engine's `playing()` names what is still to begin —, and the
+  // living map walks its one in from the record; the page shown as the order lands, or hidden then and shown again
+  // while the record is news. (Until the first round of unit 6's check the seam was asked alone, and no test had the
+  // stage and the living map on one page)
+  const withStage = hidden => {
+    const x = world({ motion: 'full' });
+    const stage = installStage(x.engine);
+    try {
+      ourVillage(x);
+      word(['action:busy']); word(['action:sent']);
+      x.pass(300);
+      if (hidden) x.setHidden(true);
+      word(['action:landed']);
+      const landing = x.engine.playing();
+      x.fs.chronicle = [trainedAt(41)];
+      x.pass(hidden ? 10_000 : 300);
+      if (hidden) x.setHidden(false);
+      x.picture();
+      const entries = x.added.filter(s => s.name === 'living:train').length;
+      return { light: landing.includes('flash'), walkers: landing.filter(n => n === 'walker').length, entries };
+    } finally { stage.off(); x.end(); }
+  };
+  assert.deepEqual(withStage(false), { light: true, walkers: 0, entries: 1 }, 'the stage on the page: its light, none of its recruits, and the living map\'s one');
+  assert.deepEqual(withStage(true), { light: true, walkers: 0, entries: 1 }, '…the page hidden as the order lands, shown again 10 s later');
   // while it is news: 45 s of the viewer's own time (living/index.mjs trainings, `fresh`), in a world whose clock runs
   // faster too — one whose turn is thirty seconds runs at twenty times the viewer's own time: 900 s of its clock. (A
   // world more than 26⅔ times as fast keeps less: the facts hold two turns of trainings — living/facts.mjs
@@ -2726,35 +2778,119 @@ test('a training at a village of the viewer\'s own is played here once, while it
   // an order of this browser's own to train at the village that has had no last word: the record waits for it
   assert.deepEqual(read([['action:busy']]), waits, 'set out');
   assert.deepEqual(read([['action:busy'], ['action:sent']]), waits, 'sent');
-  // its last word: landed — the stage's —, or refused — played here
-  assert.deepEqual(read([['action:busy'], ['action:sent'], ['action:landed']]), stage, 'landed before the read');
-  assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [['action:landed']]), stage, 'read on its way, then landed: nothing is played here');
+  // its last word before the read — landed, or refused —: played here, once (a landed order's recruits are no longer
+  // the stage's)
+  assert.deepEqual(read([['action:busy'], ['action:sent'], ['action:landed']]), here, 'landed before the read');
+  assert.deepEqual(read([['action:landed']], 1000), here, 'a landing heard a second before the read');
   assert.deepEqual(read([['action:busy'], ['action:refused']]), here, 'refused before it was sent');
   assert.deepEqual(read([['action:busy'], ['action:sent'], ['action:refused']]), here, 'sent, and refused — turned down, or no answer in time — before the read');
-  assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [['action:refused']]), here, 'read on its way, then refused: played here, once');
-  // a landing: the stage's for OWN_TRAIN_MS
-  assert.deepEqual(read([['action:landed']], OWN_TRAIN_MS - 300), stage, 'landed just within OWN_TRAIN_MS');
-  assert.deepEqual(read([['action:landed']], OWN_TRAIN_MS + 300), here, 'landed longer ago than OWN_TRAIN_MS');
+  // read on its way: played after the word, once, and noted as having waited
+  assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [['action:landed']]), waited, 'read on its way, then landed: played here after the landing');
+  assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [['action:refused']]), waited, 'read on its way, then refused: played here after it');
+  // …through the looks before the word — the board is drawn again and again, the page shown, while the order is on
+  // its way: the record waits on. (A look before the word let it go — the order's recruit walked in nowhere, the stage
+  // walking none —, and no test saw it: each look of `read` came after the word, and `waits` and `old` are the same
+  // value. The first round of unit 6's check)
+  const look = x => x.picture();
+  assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [300, look, 300, look, ['action:landed']]), waited, 'read on its way, the board drawn twice more before the landing: played after it, once');
+  assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [300, look, 300, look, ['action:refused']]), waited, '…before the refusal: played after it, once');
+  // …and through a look of another kind before the word: of the page hidden, of a board that holds no tiles, of one
+  // that holds tiles but not the village's — the map moved far from the village: 26 tiles and more in the demo of unit
+  // 6's paper, 1-2 の 4 —, from afar — and from afar the stage's seam is the living map's all the same (unit 6's paper,
+  // 3-1: the far view keeps it). (Until the second round of unit 6's check each look before the word was near, of a
+  // page that was shown: one of another kind that let the record go passed every test — the order's recruit walked in
+  // nowhere —, and the seam was read from afar only by the fog's test, whose last picture of an order happens to be a
+  // far one. Until its third round no look was of a board without the village: one that let the record go there passed)
+  const bare = [], seam = [];
+  /** The map moved far from the village (a board that holds tiles, none of them the village's: another's village, seven provinces on), and back to it. */
+  const away = x => { bare.push(x.map.art.tiles); x.map.art.tiles = [{ ...x.map.art.tiles[0], p: OURS.p + 7, site: 5, idx: 3, owner: 1, hero: false }]; };
+  const back = x => { x.map.art.tiles = bare.pop(); };
+  assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [x => x.setHidden(true), 300, look, x => x.setHidden(false), ['action:landed']]), waited, '…a picture asked of the hidden page before the landing: played after it, once');
+  assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [x => { bare.push(x.map.art.tiles); x.map.art.tiles = []; }, 300, look, x => { x.map.art.tiles = bare.pop(); }, ['action:landed']]), waited, '…a picture of a board that holds no tiles before the landing: played after it, once');
+  assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [away, 300, look, back, ['action:landed']]), waited, '…a picture of a board that holds tiles but not the village\'s before the landing: played after it, once');
+  assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [300, x => x.far(), () => seam.push(recruitsElsewhere(TRAIN)), ['action:landed']]), waited, '…the board seen from afar before the landing: played after it, once');
+  assert.deepEqual(seam, [true], 'from afar: the recruits of an order that lands are the living map\'s');
+  // …however long the word takes — by then the record is no news by its own time: the chain's clock went on too —,
+  // and not before it
+  const later = ms => [x => x.setChain(4 * BELL_SECS + 100 + ms / 1000), ms];
+  assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [...later(200_000), ['action:landed']]), waited, 'landed 200 s after the read: played after it all the same');
+  assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [...later(200_000)]), waits, '…and not while there is no word');
+  const chainAt = s => x => x.setChain(4 * BELL_SECS + 100 + s);
+  assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [chainAt(100), 100_000, look, chainAt(200), 100_000, look, ['action:landed']]), waited, '…the board drawn twice on the way: played after it all the same');
+  // news for WAITED_NEWS_MS from the word — 45 s, as long as a record is news when it is read —: a board not drawn
+  // until after that — the page hidden — plays it nowhere
+  const hide = x => x.setHidden(true), show = x => x.setHidden(false);
+  // (a picture asked of the hidden page plays nothing, and lets go of nothing that is still news)
+  assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [['action:landed'], hide, 300, x => x.picture(), 43_700, show]), waited, 'the page hidden as the order landed — a picture asked of it while hidden —, shown again 44.3 s later: played then');
+  assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [['action:landed'], hide, 45_000, show]), old, '…shown again 45.3 s later: no news, played nowhere');
+  // …and a word of an order at another village is no word of this one: it makes no record here news again
+  const there = ['Train', { ...VIL, tile: VIL.tile + 1 }, 'Train#9'];
+  assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [['action:landed'], hide, 40_000, ['action:busy', ...there], ['action:landed', ...there], 5_000, show]), old, '…an order at another village landed 40 s after this one\'s word, the page shown again 45.3 s after it: played nowhere');
+  // …nor does an order at another village that is still on its way as this one lands keep the record here waiting:
+  // it plays after this one's word. (Until the second round of unit 6's check no test had another village's order on
+  // its way as this one landed: a word taken only where no order anywhere waited let the record go, and passed)
+  assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [['action:busy', ...there], ['action:sent', ...there], ['action:landed']]), waited, 'read on its way; an order at another village set out and sent, still on its way as this one lands: played after this one\'s landing, once');
   // no last word: waited for OWN_ORDER_MS from the order's latest word — its sending, where it was set out long before
   assert.deepEqual(read([['action:busy'], ['action:sent']], OWN_ORDER_MS - 1000), waits, 'no last word, just within OWN_ORDER_MS');
   assert.deepEqual(read([['action:busy'], ['action:sent']], OWN_ORDER_MS + 300), here, 'no last word for longer than OWN_ORDER_MS');
   assert.deepEqual(read([['action:busy'], OWN_ORDER_MS - 1000, ['action:sent']], OWN_ORDER_MS - 1000), waits, 'set out long before it was sent: waited for from its sending');
-  // each order by its own mark: one refused while another to train at the same village has had no last word
+  // …and a record that waited is let go when its order is waited for no longer: no word, no news
+  assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [OWN_ORDER_MS - 1000]), waits, 'read on its way, still no word just within OWN_ORDER_MS of the sending');
+  assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [OWN_ORDER_MS]), old, 'read on its way, and no word came within OWN_ORDER_MS: played nowhere');
+  // …however late on that way it was read: the time a record began to wait is no word of its order. (Until the second
+  // round of unit 6's check each record of this was read 300 ms after the sending — 45 s from the read were long gone
+  // when its order stopped being waited for, and a record that took its read for a word passed every test)
+  assert.deepEqual(read([['action:busy'], ['action:sent']], OWN_ORDER_MS - 20_000, [25_000]), old, 'read 20 s before its order stops being waited for, and no word ever came: played nowhere');
+  assert.deepEqual(read([['action:busy'], ['action:sent']], 300, [OWN_ORDER_MS / 2, look, OWN_ORDER_MS / 2 - 1000, look, ['action:landed']]), waited, 'read on its way, the board drawn on the way, landed just within OWN_ORDER_MS of the sending: played after it');
+  // each order by its own mark: one refused while another to train at the same village has had no last word; and a
+  // record that waited for two plays after the word that leaves neither waiting, news from that word
   const one = ['Train', VIL, 'Train#1'], two = ['Train', VIL, 'Train#2'];
   assert.deepEqual(read([['action:busy', ...one], ['action:busy', ...two], ['action:refused', ...one]]), waits, 'one refused, the other with no last word');
-  assert.deepEqual(read([['action:busy', ...one], ['action:busy', ...two], ['action:refused', ...one]], 300, [['action:landed', ...two]]), stage, 'and then the other lands');
-  // sixteen orders and sixteen landings are kept at most, the one last heard of longest ago forgotten first: with
-  // fifteen more at other villages heard since, the one at this village is kept; with sixteen more, it is forgotten;
-  // and heard of again after the fifteen — the order sent, or another landing at this village —, it is the one last
-  // heard of: with one more at another village it is kept all the same. (An order is kept by its mark, a landing by
-  // its village. Until the third round of unit 4's check no test heard of one again)
+  assert.deepEqual(read([['action:busy', ...one], ['action:busy', ...two], ['action:refused', ...one]], 300, [['action:landed', ...two]]), waited, 'and then the other lands: played after it');
+  assert.deepEqual(read([['action:busy', ...one], ['action:busy', ...two]], 300, [['action:landed', ...one]]), waits, 'read while both wait, and one lands: it waits for the other');
+  assert.deepEqual(read([['action:busy', ...one], ['action:busy', ...two]], 300, [['action:landed', ...one], 60_000, ['action:landed', ...two]]), waited, '…which lands a minute later: played after that word, news from it');
+  assert.deepEqual(read([['action:busy', ...one], ['action:busy', ...two]], 300, [['action:landed', ...one], 300, look, 60_000, look, ['action:landed', ...two]]), waited, '…the board drawn between the two words: played after the later one');
+  // …and a word that leaves another order there waiting is no word of the record: where that other never has its
+  // word, the record is played nowhere, though a word came within WAITED_NEWS_MS of its letting go (the first round of
+  // unit 6's check: no test held it)
+  assert.deepEqual(read([['action:busy', ...two]], 300, [OWN_ORDER_MS - 20_300, ['action:busy', ...one], ['action:landed', ...one], 20_300]), old, 'read while one waits; another set out there lands 20 s before the first stops being waited for, and the first never has its word: played nowhere');
+  // …and so where the other was set out after the first had its word, before the record was looked at again
+  assert.deepEqual(read([['action:busy', ...one], ['action:sent', ...one]], 300, [['action:landed', ...one], ['action:busy', ...two], 60_000, ['action:landed', ...two]]), waited, 'read on its way, landed, another set out there before the next look and landed a minute later: played after the later word');
+  // …with a look between the two words at a board without the village, too: the record that had the first's word waits
+  // on all the same. (Until the third round of unit 6's check each look between such words was of a board with the
+  // village, where a record let out of its wait is held again while an order there waits: a look that let out every
+  // record whose order had had a word passed every test — its second round's R01 and R12 —, and lost the record at a
+  // board without the village)
+  assert.deepEqual(read([['action:busy', ...one], ['action:sent', ...one]], 300, [['action:landed', ...one], ['action:busy', ...two], away, 300, look, back, 60_000, ['action:landed', ...two]]), waited, '…a picture of a board without the village between the two words: played after the later word, once');
+  // sixteen orders are kept at most, the one last heard of longest ago forgotten first: with fifteen more at other
+  // villages heard since, the one at this village is kept; with sixteen more, it is forgotten; and heard of again after
+  // the fifteen — the order sent —, it is the one last heard of: with one more at another village it is kept all the
+  // same. (Until the third round of unit 4's check no test heard of one again. Until unit 6 sixteen landings were
+  // kept too, by village: a landing no longer decides anything here)
   const others = n => Array.from({ length: n }, (_, i) => ['Train', { ...VIL, tile: VIL.tile + 1 + i }, `Train#${i + 2}`]);
-  for (const [type, again, kept] of [['action:busy', ['action:sent'], waits], ['action:landed', ['action:landed', 'Train', VIL, 'Train#18'], stage]]) {
-    assert.deepEqual(read([[type], ...others(1).map(o => [type, ...o])]), kept, `${type} here, and then at another village`);
-    assert.deepEqual(read([[type], ...others(15).map(o => [type, ...o])]), kept, `${type} here, and then at fifteen other villages`);
-    assert.deepEqual(read([[type], ...others(16).map(o => [type, ...o])]), here, `${type} here, and then at sixteen other villages: the one here is forgotten`);
-    const [one] = others(16).slice(15);
-    assert.deepEqual(read([[type], ...others(15).map(o => [type, ...o]), again, [type, ...one]]), kept, `${type} here, at fifteen other villages, ${again[0]} here again, and at one more: the one here is kept`);
+  assert.deepEqual(read([['action:busy'], ...others(1).map(o => ['action:busy', ...o])]), waits, 'set out here, and then at another village');
+  assert.deepEqual(read([['action:busy'], ...others(15).map(o => ['action:busy', ...o])]), waits, 'set out here, and then at fifteen other villages');
+  assert.deepEqual(read([['action:busy'], ...others(16).map(o => ['action:busy', ...o])]), here, 'set out here, and then at sixteen other villages: the one here is forgotten');
+  const [last] = others(16).slice(15);
+  assert.deepEqual(read([['action:busy'], ...others(15).map(o => ['action:busy', ...o]), ['action:sent'], ['action:busy', ...last]]), waits, 'set out here, at fifteen other villages, sent here, and set out at one more: the one here is kept');
+  // sixteen records wait at most, the one read longest ago let go first: of seventeen read on the order's way, the
+  // first is played nowhere, and the sixteen after it are played after the landing, each once
+  {
+    const x = world({ motion: 'full' });
+    try {
+      ourVillage(x);
+      word(['action:busy']); word(['action:sent']);
+      x.pass(300);
+      x.fs.chronicle = Array.from({ length: 17 }, (_, i) => trainedAt(41 + i));
+      x.picture();
+      assert.deepEqual(x.living.moments().filter(m => m.kind === 'train'), [], 'all seventeen wait');
+      word(['action:landed']);
+      x.pass(300); x.picture();
+      x.pass(300); x.picture();
+      const trains = x.living.moments().filter(m => m.kind === 'train');
+      assert.deepEqual(trains.map(m => m.seq), Array.from({ length: 16 }, (_, i) => String(42 + i)), 'the sixteen read last, after the landing, once each');
+      assert.ok(trains.every(m => m.waited === true), 'each noted as having waited');
+    } finally { x.end(); }
   }
   // an order of another kind, or to train at another village: the training here is played here
   for (const type of ['action:busy', 'action:landed']) {
@@ -2763,14 +2899,14 @@ test('a training at a village of the viewer\'s own is played here once, while it
     assert.deepEqual(read([[type, 'Train', { ...VIL, q: VIL.q + 1 }]]), here, `${type}: the same tile of another province`);
     assert.deepEqual(read([[type, 'Train', null]]), here, `${type}: an order of no village`);
   }
-  // (OWN_TRAIN_MS is longer than a record is news here — one done 46 s before is none, above —, so a record read after
-  // a landing while it is news is read within it. OWN_ORDER_MS is longer than the page follows a sent order on the
-  // chain, as its own defaults say: frontier/fplay.mjs track, each of its reads one the relay may take
-  // frontier/fchainio.mjs's time for; an order to train is not sent a second time after a catch-up —
-  // frontier/controller.mjs CATCH_UP_RETRY, its names in any quotes —. A page of local play holds the living map off:
-  // `heldWhy`. Until the second round of unit 4's review the time a record is news was read here from the text of
-  // living/index.mjs — the first `fresh: N * rate` there, which is the first look's, not the one the news is read with)
-  assert.ok(OWN_TRAIN_MS > 46_000, 'longer than a record is news here');
+  // (OWN_ORDER_MS is longer than the page follows a sent order on the chain, as its own defaults say: frontier/fplay.mjs
+  // track, each of its reads one the relay may take frontier/fchainio.mjs's time for; an order to train is not sent a
+  // second time after a catch-up — frontier/controller.mjs CATCH_UP_RETRY, its names in any quotes —. A page of local
+  // play holds the living map off: `heldWhy`. Until the second round of unit 4's review the time a record is news was
+  // read here from the text of living/index.mjs — the first `fresh: N * rate` there, which is the first look's, not
+  // the one the news is read with. WAITED_NEWS_MS is as long as that time, by the viewer's own clock: held by the
+  // reads above, one within it and one past it)
+  assert.equal(WAITED_NEWS_MS, 45_000, 'as long as a record is news when it is read');
   const text = file => readFileSync(new URL(`../../permutation-server/web/frontier/${file}`, import.meta.url), 'utf8');
   const head = /export async function track\(signature, \{[^}]*\btries = (\d+), every = (\d+)/.exec(text('fplay.mjs'));
   const get = /const TIMEOUT = \{ GET: ([\d_]+),/.exec(text('fchainio.mjs'));
@@ -2938,7 +3074,7 @@ test('the living map hands the four painters of the reserve\'s row the players\'
   assert.deepEqual([small.stood.map(at), small.texts], [[at(gw)], []], 'as large as the living map draws it: the figure in the gateway, no line');
 });
 
-test('put back on after its page held it — the page\'s world changed under it, and was then known again —, the living map takes its first look at the trainings as a look only: one a living map before it played is not played again, and one after that look is; where the page has not read its public log again yet, the first reading of it is that look. A handle of one taken off, stopped again, leaves the one put back on as it is — what the map holds for it, and six of the fourteen seams of the board\'s painters (the switch\'s test reads the others but one) —; stopped while the page holds it, it ends the hold. Stopped a second time, the last one leaves the map and those six seams as they are, with nothing of a living map on them', () => {
+test('put back on after its page held it — the page\'s world changed under it, and was then known again —, the living map takes its first look at the trainings as a look only: one a living map before it played is not played again, and one after that look is; where the page has not read its public log again yet, the first reading of it is that look. A handle of one taken off, stopped again, leaves the one put back on as it is — what the map holds for it, six of the fourteen seams of the board\'s painters (the switch\'s test reads the others but one), and the page\'s stage\'s seam of an order\'s recruits, the living map\'s again —; stopped while the page holds it, it ends the hold. Stopped a second time, the last one leaves the map and those seams as they are, with nothing of a living map on them', () => {
   // (unit 4's review: a living map put back on took the trainings it found as news, and played again one that the
   // one before it had played, or had left to the page's stage; and a stop of the old handle took the seams, the
   // source and the hooks of the one put back on off the map, and `map.living` with them. The page as it stands keeps
@@ -2949,8 +3085,11 @@ test('put back on after its page held it — the page\'s world changed under it,
   // map's source, its far marks and `map.living`, not by the label pass, the land's detail, the seams or the caps.
   // The third: of the fourteen seams this read five, and the title and these notes said "the board's painters" of
   // all — the smoke's rule, which says where something burns, is read here since; the switch's test reads the other
-  // eight with such a handle but the patches' haze)
+  // eight with such a handle but the patches' haze. The page's stage's seam of an order's recruits — unit 6, the
+  // living map's while it is on — is read here since the second round of unit 6's check: one put back on that did not
+  // set it left an order's recruits to the stage's file AND its own record, twice, and passed every test)
   const w = world({ motion: 'full', intervals: true, search: '?sound=0', machine: { deviceMemory: 8 } });
+  const order = { id: 'Train#1', name: 'Train', faction: 0, tile: { p: OURS.p, q: OURS.q, tile: OURS.tile } };
   w.map.keeps = { fortLook: null };
   const entries = () => w.added.filter(s => s.name === 'living:train').length;
   const trains = living => living.moments().filter(m => m.kind === 'train').map(m => [m.seq, m.played, m.by ?? null]);
@@ -2967,7 +3106,8 @@ test('put back on after its page held it — the page\'s world changed under it,
    * source, its hooks, its far marks, its label pass, the art's land detail and the look of the keeps' forts, the caps
    * of its kept pictures, its mark on the canvas; six of the fourteen seams of the painters — those read back here:
    * the scaffolds by stages, the figures' size (a character's, a marcher's), the forge's place, the stamp of the
-   * village's detail; and the smoke's rule, by what is drawn (`smoke`) —; how many pictures the map was asked for;
+   * village's detail; and the smoke's rule, by what is drawn (`smoke`) —; the page's stage's seam, whose the recruits
+   * of an order to train are as it lands (fx/stage.mjs recruitsElsewhere); how many pictures the map was asked for;
    * how many repeating timers run. (The other eight — the character's place, ground and edge, the march's edge, the
    * relief's detail and kinds, the middle tile's word, the patches' haze — are not read here: the switch's test reads
    * the first seven by what the painters draw, with a handle stopped again after another living map was put on; the
@@ -2978,7 +3118,7 @@ test('put back on after its page held it — the page\'s world changed under it,
     living: w.map.living, page: globalThis.__wyllsLiving, hold: w.map.livingHeld ?? null,
     source: w.map.source, onDraw: w.map.onDraw, labelPass: w.map.labelPass, afar: w.map.afar,
     ...Object.fromEntries(Object.keys(w.map.art).map(k => [`art.${k}`, w.map.art[k]])), fortLook: w.map.keeps.fortLook, stillMax: w.map.stillMax, apronMax: w.map.apronMax, mark: w.map.canvas.dataset.living,
-    stages: scaffoldStages(), character: characterShare(), village: [villageShare(true), villageShare(false)], marcher: marcherUnit(1.15), forge: JSON.stringify(workshopSpots(2)), stamp: villageDetailStamp(), smoke: smoke(),
+    stages: scaffoldStages(), character: characterShare(), village: [villageShare(true), villageShare(false)], marcher: marcherUnit(1.15), forge: JSON.stringify(workshopSpots(2)), stamp: villageDetailStamp(), smoke: smoke(), recruits: recruitsElsewhere(order),
     pictures: w.ticks.length, repeating: w.repeating,
   });
   /**
@@ -3023,7 +3163,7 @@ test('put back on after its page held it — the page\'s world changed under it,
     // the old handle stopped again: the one put back on is as it was — what the map holds for it, the six seams read
     // here, its timers; no picture is asked for — and plays on
     const was = holds();
-    assert.ok(was.living === back && was.page === back && was.stages === true && was.smoke === 0 && typeof was['art.landDetail'] === 'function' && typeof was.fortLook === 'function' && was.stillMax > 0 && was.apronMax > 0 && was.labelPass !== w.was.labelPass && typeof was.onDraw === 'function', 'the one put back on holds them');
+    assert.ok(was.living === back && was.page === back && was.stages === true && was.smoke === 0 && was.recruits === true && typeof was['art.landDetail'] === 'function' && typeof was.fortLook === 'function' && was.stillMax > 0 && was.apronMax > 0 && was.labelPass !== w.was.labelPass && typeof was.onDraw === 'function', 'the one put back on holds them');
     first.stop();
     assert.deepEqual(changed(was, holds()), [], 'the old handle leaves the one put back on as it is');
     w.fs.chronicle = [...w.fs.chronicle, trainedAt(43)];
@@ -3048,13 +3188,13 @@ test('put back on after its page held it — the page\'s world changed under it,
     w.fs.clock = clock;
     w.pass(10 * HELD_WORLD_MS + 1000);
     assert.ok(!w.map.living && !w.map.livingHeld && w.repeating === 0, 'nothing is put on again, and nothing ticks');
-    // the last one put back on, stopped a second time: the map and the six seams read here stay as they are — with
-    // nothing of a living map on them: every village smokes again
+    // the last one put back on, stopped a second time: the map and the seams read here stay as they are — with
+    // nothing of a living map on them: every village smokes again, and an order's recruits are the stage's
     const off = holds();
     next.stop();
     assert.deepEqual(changed(off, holds()), [], 'the second stop changes nothing');
-    assert.deepEqual([w.map.source === w.was.source, w.map.labelPass === w.was.labelPass, w.map.onDraw === w.was.onDraw, 'afar' in w.map, 'living' in w.map, '__wyllsLiving' in globalThis, 'landDetail' in w.map.art, 'stillMax' in w.map, off.fortLook, off.stages, off.mark, off.smoke],
-      [true, true, true, false, false, false, false, false, null, false, undefined, 2]);
+    assert.deepEqual([w.map.source === w.was.source, w.map.labelPass === w.was.labelPass, w.map.onDraw === w.was.onDraw, 'afar' in w.map, 'living' in w.map, '__wyllsLiving' in globalThis, 'landDetail' in w.map.art, 'stillMax' in w.map, off.fortLook, off.stages, off.mark, off.smoke, off.recruits],
+      [true, true, true, false, false, false, false, false, null, false, undefined, 2, false]);
   } finally { w.map.living?.stop(); w.map.livingHeld?.stop?.(); w.end(); }
 });
 
