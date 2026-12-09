@@ -129,7 +129,9 @@ test('verify-pr408 D-1: the placement hit tests look through the load cover (but
   assert.match(trav, /import \{ inCover \} from '\.\/loadcover\.mjs';/);
   assert.match(trav, /const mine = e => inCover\(e\) \|\| own\.some\(/);
   assert.match(camp, /import \{ topUnderCover \} from '\.\/loadcover\.mjs';/);
-  assert.match(camp, /topUnderCover\(doc, s\.x, s\.y - 8\) !== map\.canvas\) continue;/);
+  // (prep-503hit, Q-503HIT-3: the point is read through topUnderCover, and past a traveler's marker through topUnderLayers)
+  assert.match(camp, /const top = map\.canvas && doc\.elementFromPoint \? topUnderCover\(doc, s\.x, s\.y - 8\) : null;/);
+  assert.match(camp, /\(top\?\.closest\?\.\('#demo-travelers'\) \? topUnderLayers\(doc, s\.x, s\.y - 8, '#demo-travelers'\) : top\) !== map\.canvas\) continue;/);
   assert.doesNotMatch(camp, /doc\.elementFromPoint\(s\.x/, 'no hit test that stops at the cover is left');
 });
 
