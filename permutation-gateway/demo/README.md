@@ -250,7 +250,8 @@ Three travelers walk the map (`screens/travelers.mjs`, the world option `travele
   Pages host name (pre-join: talk only, nothing signed but the load-time preflight; otherwise join, trade to the limit,
   reload; with --mobile no traveler marker may start under the goal card or the Travelers button: on an upright phone the
   page's own camera placements nudge the map down for them — travelhud.mjs clearCard, owner Q-503T-1 (a): never after a drag or pinch, at most 2 nudges per placement, none while
-  the card is unfolded); after joining, the Travelers button must stand within 2 s of a visit, the compact chip named by its full words). `node smoke-hit.mjs [--view 360x640,…] [--lang en,ja] [--pre-join]`: the hit-test — on every screen no control
+  the card is unfolded; the landing after joining is looked at once its flight ends, and the smoke checks only once no flight
+  of the page's own is under way or pending — the landing, then its ease back out); after joining, the Travelers button must stand within 2 s of a visit, the compact chip named by its full words). `node smoke-hit.mjs [--view 360x640,…] [--lang en,ja] [--pre-join]`: the hit-test — on every screen no control
   lies under the Travelers button or the markers, and the main controls answer a tap at their centre.
 
 ## On a phone (demo-phone-layout)

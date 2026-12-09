@@ -96,11 +96,17 @@ const click = async sel => { const l = page.locator(sel).first(); await l.waitFo
 // (fix-503-trav2, owner Q-503T-1 (a)) On an upright phone no traveler marker may START under the goal card or the Travelers
 // button (a tap there hits them): the markers that do, once the camera has come to rest where the page put it.
 async function markersUnderCard() {
-  for (let i = 0; i < 40; i++) {
-    const still = await page.evaluate(() => { const m = globalThis.__wyllsMap ?? null; return !m?.cam?.moving; }).catch(() => true);
-    if (still) break; await sleep(150);
+  // (fix-503-btn4: at rest = no flight of the page's own under way or still to come — after joining the page flies to the
+  //  landing, holds, then eases back out (fmap landingFly / landing.arriving / landingBack): a still moment between two of
+  //  them is not rest. The same camera for a whole look (900 ms) and no flight pending, up to ~20 s)
+  const rest = () => page.evaluate(() => { const m = globalThis.__wyllsMap ?? null, c = m?.cam; if (!c?.view) return 'none';
+    return c.moving || m.landingFly || m.landing?.arriving || m.landingBack || m.reachFly ? '' : `${c.view.x}|${c.view.y}|${c.view.zoom}`; }).catch(() => 'none');
+  for (let i = 0; i < 20; i++) {
+    let a = '';
+    for (let j = 0; j < 40 && !(a = await rest()); j++) await sleep(150);
+    await sleep(900);
+    if (a === 'none' || (a && a === await rest())) break;
   }
-  await sleep(900);
   return page.evaluate(() => {
     const seen = e => { if (!e || e.hidden || !e.getClientRects().length) return false; const s = getComputedStyle(e); return s.visibility !== 'hidden' && Number(s.opacity) > 0.05; };
     const blocks = [document.getElementById('demo-goal'), document.getElementById('demo-trav-list')].filter(seen).map(e => ({ id: e.id, r: e.getBoundingClientRect() }));

@@ -195,6 +195,17 @@ export function clearDrop(marks, blocks, max = Infinity, air = 4) {
   return null;
 }
 
+/**
+ * (fix-503-btn4, owner Q-503T-1 (a), r0ze 2026-12-09 18:05) What the goal-card nudge does with the camera now: 'skip' — no
+ * camera, or the player moved it (a drag, a pinch, a touch that halted a flight: never again at this place); 'wait' — a
+ * flight of the page's own is under way (the landing after joining, the opening dive, a nudge): looked at again when it
+ * ends; 'look' — at rest where the page put it. The landing used to leave the nudge waiting on the camera with nothing to
+ * wake it once it arrived. Pure (tests read it).
+ */
+export const cardLook = cam => (!cam?.view || cam.userMoved ? 'skip' : cam.moving ? 'wait' : 'look');
+/** How soon the nudge looks again while the page's own flight is under way (ms). */
+export const CARD_WAIT_MS = 120;
+
 const CSS = `
 .demo-trav{position:fixed;z-index:3;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;font:700 11px/1 var(--ui);background:none;border:0;padding:0;cursor:pointer;color:inherit}
 .demo-trav svg{filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
@@ -482,11 +493,12 @@ export function startTravelHud(doc = globalThis.document) {
   // the card). While the camera rests where the page put it (not moved by the player), the map is moved down just
   // enough that no marker on screen starts under (or above, in the strip it would walk down from) the card or the
   // Travelers button: zoom kept, at most twice per place the page put the camera (the opening, the landing after
-  // joining), never after a drag or a pinch, none while the card is unfolded (owner r0ze 2026-12-09 18:05, Q-503T-1 (a),
+  // joining — looked at again once that flight ends: cardLook, fix-503-btn4), never after a drag or a pinch, none while the card is unfolded (owner r0ze 2026-12-09 18:05, Q-503T-1 (a),
   // inbox 2026-12-09-1805-r0ze-503t.md). A traveler that later walks under the card is still in the Travelers list.
   let cardKey = '', cardMine = '', cardPans = 0;
   function clearCard() {
     const cam = map?.cam;
+    if (innerWidth < 760 && cardLook(cam) === 'wait') { loop.wakeIn(CARD_WAIT_MS); return; }
     if (innerWidth >= 760 || !cam?.view || cam.userMoved || cam.moving || typeof map.unproject !== 'function' || typeof map.setView !== 'function') return;
     const card = doc.getElementById('demo-goal');
     // (each block reaches up to the top of the screen: a marker in the strip above the card, or walking down into sight
@@ -513,6 +525,9 @@ export function startTravelHud(doc = globalThis.document) {
     map.setView({ x: v.x + b.x - a.x, y: v.y + b.y - a.y, zoom: v.zoom }, { auto: true, ms: calm ? 0 : 450, kind: 'fly' });
     cardPans++;
     const w = cam.view; cardMine = `${w.x}|${w.y}|${w.zoom}`;
+    // (fix-503-btn4: the key was the camera's before this nudge; the page's opening frame (fmap open, again when a sheet
+    //  settles after joining) can put the camera back exactly there — a new place the page put it, looked at again)
+    cardKey = '';
     loop.wake();
   }
 
