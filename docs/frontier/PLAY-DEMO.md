@@ -1064,7 +1064,8 @@ the world's record is the same with every switch below on or off (`map/tileswitc
   | `?tilewater=off` | the water's extra pictures, the things floating on it and its fish, glints and lamp (the water as before) |
   | `?tilesea=off` | the sea and the river past the land (bare paper there, as before) |
   | `?tileweather=off` | the weather over the land: rain, snow, ash, sand and mist (also off with Effects off) |
-  | `?tiles=off` | all nine above at once: the map as it was before the tile work |
+  | `?bigbld=off` | the big buildings: a complete great work over 3 hexes, the council's hall and the observatory over 2 (the one-hex pictures instead) |
+  | `?tiles=off` | all ten above at once: the map as it was before the tile work |
   | `?pathtiles=off` | every win-path picture on the tiles, the path-linked buildings included (not part of `?tiles=off`; only `off`) |
   | `?bld2=off` | the bigger building art (not part of `?tiles=off`; only `off`) |
 
