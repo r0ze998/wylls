@@ -31,7 +31,10 @@ test('BH1-W: every phone-width query of the goal card and the phone layout is th
     assert.deepEqual([...new Set(widths)], [759], `${name}: phone-width queries ${widths.join(', ')}`);
   }
   // the card folded on a phone at start, its phone CSS and the fit loop's narrow() all read it
-  assert.match(GOAL, /@media \(max-width:759px\)\{#demo-goal\{top:150px/);
+  // (Q-LDC2-1 (a)) 16 px lower under the upright phone's 88 px dial; 150 px where the dial stays 72 px (sideways, coarse pointer)
+  assert.match(GOAL, /@media \(max-width:759px\)\{#demo-goal\{top:166px/);
+  assert.ok(GOAL.includes('@media (max-width:759px) and (orientation:landscape) and (max-height:500px) and (pointer:coarse){#demo-goal{top:150px}}'));
+  assert.ok(readFileSync(new URL('../../permutation-server/web/frontier/frontier.css', import.meta.url), 'utf8').includes('@media (max-width: 759px) and (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {\n  .dial { width: var(--dial); height: var(--dial); }'), 'the dial is 72 px under the same query');
   assert.match(GOAL, /if \(globalThis\.matchMedia\?\.\('\(max-width: 759px\)'\)\.matches\) card\.classList\.add\('folded'\);/);
   assert.match(GOAL, /const narrow = \(\) => !!globalThis\.matchMedia\?\.\('\(max-width: 759px\)'\)\.matches;/);
   assert.match(PHONE, /const narrow = \(\) => !!globalThis\.matchMedia\?\.\('\(max-width: 759px\)'\)\.matches;/);
