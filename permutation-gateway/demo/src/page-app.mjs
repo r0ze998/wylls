@@ -41,9 +41,11 @@ if (globalThis.document) enableTileEdges();
 // (tiles-all: every tile switch is read through map/tileswitch.mjs — ?tiles=off turns them all off)
 import { tileSwitchOff } from '../../../permutation-server/web/frontier/map/tileswitch.mjs';
 const tilePropsOff = tileSwitchOff('tileprops');
-import { setTileWater } from '../../../permutation-server/web/frontier/map/sprites.mjs';
+import { setTileWater, setTileSea } from '../../../permutation-server/web/frontier/map/sprites.mjs';
 const tileWaterOff = tileSwitchOff('tilewater');   // tile-water: the water's looks, props and effects (visual only; ?tilewater=off)
 if (globalThis.document && !tileWaterOff) pathFxChunk().then(({ startTileWater }) => startTileWater({ set: setTileWater }), () => { /* no chunk: the water as before */ });
+// demo-sea: the sea past the land and one river into it (visual only; ?tilesea=off)
+if (globalThis.document && !tileSwitchOff('tilesea')) pathFxChunk().then(({ startTileSea }) => startTileSea({ set: setTileSea }), () => { /* no chunk: bare paper past the land */ });
 if (globalThis.document && !tilePropsOff) pathFxChunk().then(({ startTileProps }) => startTileProps({ FS: fstate.FS, invalidate: fstate.invalidate }), () => { /* no chunk: the map without the props */ });
 import { startGoalHud } from './goalhud.mjs';
 import { startTravelHud } from './travelhud.mjs';
@@ -71,6 +73,15 @@ if (globalThis.document) pathFxChunk().then(({ startSciencePathFx }) => startSci
 // ?tilefx=off: the map without them (the perf "before"). __wyllsTileFx: the probe reads its per-frame figures.
 const tileFxOff = tileSwitchOff('tilefx');   // (tiles-all: the one switch list, map/tileswitch.mjs — ?tilefx=off|0, ?tiles=off)
 if (globalThis.document && !tileFxOff) pathFxChunk().then(({ installTileFx }) => { globalThis.__wyllsTileFx = installTileFx(pageFx); }, () => { /* no chunk: no tile effects */ });
+// tile-weather: weather over the land at the near view (map/tileweather.mjs, same chunk): snow on the snow land, ash and
+// embers over the volcanic land, showers that come and go over the temperate land, gusts of sand, banks of mist — visual
+// only, demo only (local play and the devnet page never start it); Effects off = none, reduced motion = still mist only.
+// It reads the turn's NUMBER (where the fronts are now) and the selected tile (kept clear). ?tileweather=off / ?tiles=off.
+const tileWeatherOff = tileSwitchOff('tileweather');
+// (owner Q-VPR634-1 (b): no weather on the tiles the village's buildings stand on — the board record's plots, the same
+//  list map/sprites.mjs draws the buildings from: none on a view that shows every nation's land)
+const tileWeatherPlots = () => { const sv = fstate.FS?.survey; return sv && !sv.showAll ? sv.board?.work?.plots ?? null : null; };
+if (globalThis.document && !tileWeatherOff) pathFxChunk().then(({ installTileWeather }) => { globalThis.__wyllsTileWeather = installTileWeather(pageFx, { turn: () => fstate.FS.nowBell ?? 0, selected: () => (Number.isInteger(fstate.FS?.selected?.idx) && fstate.FS.selected.kind !== 'province' ? fstate.FS.selected : null), plots: tileWeatherPlots }); }, () => { /* no chunk: no weather */ });
 
 // the demo's single-player goal (its card, the castle flags on the map and the result screen: goalhud.mjs) and its
 // travelers (their markers on the map, the list and the talk / trade panel: travelhud.mjs) and its background music

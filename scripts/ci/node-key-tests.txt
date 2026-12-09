@@ -237,6 +237,7 @@ permutation-gateway/test/web-frontier-muster-draft.test.mjs
 permutation-gateway/test/web-frontier-onboarding.test.mjs
 permutation-gateway/test/web-frontier-opening-world.test.mjs
 permutation-gateway/test/web-frontier-outbound-arrival-pick.test.mjs
+permutation-gateway/test/web-frontier-perf-tiles.test.mjs
 permutation-gateway/test/web-frontier-playtest.test.mjs
 permutation-gateway/test/web-frontier-portrait-art.test.mjs
 permutation-gateway/test/web-frontier-practice.test.mjs

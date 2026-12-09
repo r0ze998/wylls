@@ -40,7 +40,7 @@ export const TILE_PROP_SALT = Object.freeze({ landmark: 100, keep: 101, tree: 10
  */
 export const TILE_PROPS = Object.freeze({
   tree_oak: { box: [15, 4, 83, 72] },
-  tree_maple: { box: [22, 12, 83, 64] },
+  tree_maple: { box: [22, 12, 83, 66] },
   tree_ginkgo: { box: [24, 5, 83, 61] },
   tree_blossom: { box: [12, 9, 83, 71] },
   tree_birch: { box: [20, 5, 82, 62] },
@@ -216,7 +216,13 @@ export function tilePropsFor(q, r, name, nb = () => null, biome = 'temperate') {
   } else if (unit(q, r, TILE_PROP_SALT.meadow) < meadowChance) {
     flat.push({ id: weighted(meadows, which), x: 0, y: 0, s: TILE_PROP_SIZE.meadow });
   }
-  const wood = name === 'forest' ? (i) => { const id = woodSpecies(q, r, i, biome); return id ? { id, s: WOOD_SCALE[id] ?? TILE_PROP_SIZE.wood } : null; } : null;
+  // (perf-tiles: a wood asks for the species of every tree on every frame — a pure function of (q, r, i, biome): kept)
+  const species = [];
+  const wood = name === 'forest' ? (i) => {
+    if (i in species) return species[i];
+    const id = woodSpecies(q, r, i, biome);
+    return (species[i] = id ? Object.freeze({ id, s: WOOD_SCALE[id] ?? TILE_PROP_SIZE.wood }) : null);
+  } : null;
   if (!flat.length && !tall.length && !wood) return null;
   return { flat, tall, wood, clear };
 }

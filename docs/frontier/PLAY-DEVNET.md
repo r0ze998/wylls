@@ -4,7 +4,7 @@ The playable version of Wylls (villages, marches, keep capture, the wide land) w
 2026-11-23. **Its world was created on 2026-11-26 and you can join it now** (the title page says “World no. 3”).
 Devnet is a test network: the SOL used here has no value and no real money is involved.
 Japanese: [PLAY-DEVNET.ja.md](PLAY-DEVNET.ja.md). To play on your own Mac only, see [PLAY-LOCAL.md](PLAY-LOCAL.md).
-The walletless demo in your browser (no wallet, no devnet, one player against the other nations) is a different page: [PLAY-DEMO.md](PLAY-DEMO.md). Nothing in it is on the devnet page.
+The walletless demo in your browser (no wallet, no devnet, one player against the other nations) is a different page: [PLAY-DEMO.md](PLAY-DEMO.md). Nothing in it is on the devnet page; that includes the demo's new looks of the land (regional ground, big props, edges, water, land effects: started only by the demo's own entry script, `permutation-gateway/demo/src/page-app.mjs`). The devnet page's map is unchanged.
 
 | | |
 |---|---|
@@ -51,7 +51,7 @@ address. Faucets limit how often they pay and may refuse; wait a while and try a
 ## 4. What each act costs
 
 On devnet your wallet signs each command once and pays its fees and rent (a deposit for keeping a record) itself.
-(item 25 slice 1, not switched on yet: when the operator runs its gateway with `--sponsor-join`, the operator pays the
+(item 25 slice 1. The code is on main since 2026-12-09 but is **off by default and not switched on in the live devnet world** (owner, 2026-12-08: not enabled), so today you pay everything yourself, as the table says. If the operator ever runs its gateway with `--sponsor-join`, the operator pays the
 **Join's** fee and rent instead, within a daily limit, and the nation card says “On devnet the operator pays the fee and
 rent of your Join (within a daily limit). …”. Everything after the Join is still paid by your wallet. Operator side:
 [devnet/SPONSORED-JOIN-RUNBOOK.md](devnet/SPONSORED-JOIN-RUNBOOK.md).)

@@ -72,9 +72,15 @@ test('Q-RWP-1 (a) after "Keep looking" the card offers "Show the result" (EN + J
     setLang(l);
     const t = TEXT[l];
     const closed = cardHtml(cardModel(record({ turn: 101, result: lost })), t, { reopen: true });
-    assert.ok(closed.includes(`<p class="dg-reopen"><button type="button" data-dg="result">${t.reopen}</button></p>`), closed);
-    assert.ok(closed.indexOf('data-dg-ended=') < closed.indexOf('data-dg="result"'), 'under the "game is over" line');
+    // (fix-lp77, LP77-1: the line under the header — the race line's place, which every layout keeps in sight; its own class .dg-reopen —,
+    //  not in the body under the "game is over" line: on EN 667x375 that was below the card's window, under the bottom sheet)
+    assert.ok(closed.includes(`</header><p class="dg-reopen"><button type="button" data-dg="result">${t.reopen}</button></p><div class="dg-body">`), closed);
+    assert.ok(closed.indexOf('data-dg="result"') < closed.indexOf('data-dg-ended='), 'above the body: before the "game is over" line');
+    assert.equal(closed.split('data-dg="result"').length - 1, 1, 'once');
+    const foldedCard = cardHtml(cardModel(record({ turn: 101, result: lost })), t, { reopen: true, folded: true });
+    assert.ok(foldedCard.includes(`</header><p class="dg-reopen"><button type="button" data-dg="result">${t.reopen}</button></p>`), 'in the folded card too (its body is hidden, this line is not)');
     assert.doesNotMatch(cardHtml(cardModel(record({ turn: 101, result: lost })), t), /data-dg="result"/, 'the screen stands: no button');
+    assert.doesNotMatch(closed + foldedCard, /dg-race/, 'its own class: after the result the card has no race line (demo/test-gaps-33-race.mjs counts .dg-race)');
     assert.doesNotMatch(cardHtml(cardModel(record()), t, { reopen: true }), /data-dg="result"/, 'no result: no button');
   }
   assert.equal(TEXT.en.reopen, 'Show the result');
@@ -184,4 +190,50 @@ test('Q-RWP-6 (a) no turn banner while the result screen stands; the toll itself
   assert.match(GH, /rkeys\?\.pull\(\);\n\s*if \(FS\) FS\.resultScreen = true;/, 'set when the screen is written');
   // ("Keep looking" removes the screen: the next poll — 700 ms — clears the flag; a turn lasts 12 s or more)
   assert.match(GH, /setInterval\(poll, 700\);/);
+});
+
+// ------------------------------------------------------------------ fix-0730-ui (owner 07:30 12-09, item 16 = Q-LP77-2 ★a)
+test('item 16 a phone\'s council banner: after the turn banner, in the band under the dial, and no notice with the same words', async () => {
+  const { councilBand, councilWait, bannerSays, COUNCIL_PHONE_WAIT_MS, COUNCIL_PHONE_WAIT_MAX_MS } = await import('../demo/src/goalhud.mjs');
+  // when: not before 1.5 s, then as soon as the turn banner has gone, at the latest after 3.5 s
+  assert.equal(COUNCIL_PHONE_WAIT_MS, 1_500);
+  assert.ok(COUNCIL_PHONE_WAIT_MAX_MS > COUNCIL_PHONE_WAIT_MS && COUNCIL_PHONE_WAIT_MAX_MS + COUNCIL_BANNER_MS < 12_000, 'banner and wait end inside one 12 s turn');
+  assert.equal(councilWait(0, false), 1_500);
+  assert.equal(councilWait(600, true), 900);
+  assert.equal(councilWait(1_500, false), 0, 'the turn banner gone: shown');
+  assert.equal(councilWait(1_500, true), 250, 'still up: a little longer');
+  assert.equal(COUNCIL_PHONE_WAIT_MAX_MS, 3_500);
+  assert.equal(councilWait(3_250, true), 250);
+  assert.equal(councilWait(3_300, true), 0, 'never past the cap');
+  // where — an upright phone (390 x 844: dial foot 78, the card from 150): under the dial, across the screen
+  const widths = [];
+  assert.deepEqual(councilBand({ vw: 390, dial: { l: 206, b: 78 }, cardTop: 150, barBottom: 52, heightAt: w => { widths.push(w); return 51; } }), { left: 8, top: 82, width: 374 });
+  assert.deepEqual(widths, [374], 'its height is asked at the width it gets');
+  assert.deepEqual(councilBand({ vw: 390, dial: { l: 206, b: 78 }, cardTop: 150, barBottom: 52, heightAt: () => 66 }), { left: 8, top: 82, width: 374 }, 'three lines (JA) still fit: 82 + 66 = 148');
+  // a phone held sideways (667 x 375: the card begins at 98, right under the dial): its foot on the card's top, left of the dial
+  assert.deepEqual(councilBand({ vw: 667, dial: { l: 483, b: 78 }, cardTop: 98, barBottom: 52, heightAt: () => 42 }), { left: 8, top: 54, width: 469 });
+  assert.deepEqual(councilBand({ vw: 667, dial: { l: 483, b: 78 }, cardTop: 98, barBottom: 52, heightAt: () => 60 }), { left: 8, top: 54, width: 469 }, 'too tall: never above the top bar\'s foot (it lies on the card\'s header)');
+  // no goal card on screen: under the dial; no room beside the dial either (a tall banner on a narrow upright phone): under the dial
+  assert.deepEqual(councilBand({ vw: 390, dial: { l: 206, b: 78 }, cardTop: null, heightAt: () => 51 }), { left: 8, top: 82, width: 374 });
+  assert.deepEqual(councilBand({ vw: 390, dial: { l: 206, b: 78 }, cardTop: 100, barBottom: 52, heightAt: () => 51 }), { left: 8, top: 82, width: 374 });
+  assert.deepEqual(councilBand({ vw: 844, dial: { l: 660, b: 78 }, cardTop: 98, barBottom: 52, heightAt: () => 42 }), { left: 8, top: 54, width: 560 }, 'never wider than the desktop banner');
+  // what is not said twice: the notice of the council choice the banner shows — and nothing else
+  const b = { key: 'cb:123', nation: 3, k: 1, need: 2, bell: 123, mine: false };
+  assert.equal(bannerSays({ kind: 'dipRival', nation: 3, bell: 123 }, b), true);
+  assert.equal(bannerSays({ kind: 'dipChosen', bell: 123 }, b), true);
+  assert.equal(bannerSays({ kind: 'dipRival', nation: 3, bell: 93 }, b), false, 'an earlier council (not the one shown)');
+  assert.equal(bannerSays({ kind: 'dipEnded', bell: 123 }, b), false, 'the player\'s streak ended: still written');
+  assert.equal(bannerSays({ kind: 'dipNobody', bell: 123 }, b), false);
+  assert.equal(bannerSays({ kind: 'full', bell: 123 }, b), false);
+  assert.equal(bannerSays({ kind: 'dipRival', bell: 123 }, null), false, 'a desktop (no phone banner): the notice is written');
+  // the page: a phone only (upright ≤ 759 px, or held sideways); not delayed when the result came with it; desktop as before
+  assert.match(GH, /const cbPhone = \(\) => narrow\(\) \|\| !!globalThis\.matchMedia\?\.\(SIDEWAYS\)\.matches;/);
+  assert.match(GH, /const cbOnPhone = cbs\.length && cbPhone\(\) \? cbs\.at\(-1\) : null;\n\s*if \(cbs\.length\) showCouncil\(cbs\.at\(-1\), cbOnPhone && !g\.result \? COUNCIL_PHONE_WAIT_MS : 0\);/);
+  assert.match(GH, /for \(const a of fresh\) told\.add\(a\.key\);\n(?:\s*\/\/[^\n]*\n)*\s*const twice = cbOnPhone \? fresh\.filter\(a => bannerSays\(a, cbOnPhone\)\) : \[\];\n\s*for \(const a of twice\) fresh\.splice\(fresh\.indexOf\(a\), 1\);\n\s*if \(twice\.some\(WARNING\)\) flashUntil = Date\.now\(\) \+ FLASH_MS;\n\s*if \(!fresh\.length\) return;/, 'left out before the notices are made (still marked told); the card still flashes for a rival\'s choice');
+  assert.match(GH, /el\.className = `\$\{b\.mine \? 'dcb-mine' : 'dcb-rival'\}\$\{cbPhone\(\) \? ' dcb-phone' : ''\}`;/);
+  assert.match(GH, /#demo-council\.dcb-phone:not\(\.dcb-over\)\{left:var\(--dcb-l,8px\);top:var\(--dcb-t,82px\);width:var\(--dcb-w,auto\);max-width:none;transform:none;/, 'placed by the page; the deciding council over the result screen keeps its place at the top');
+  assert.match(GH, /toggle\('dcb-over', !!doc\.getElementById\('demo-result'\)\);\n\s*placeCouncil\(\);/, 'placed again at every poll (the card moves)');
+  // while it waits it is marked, so the path effects do not put their own council banner in its place
+  assert.match(GH, /el\.dataset\.pending = b\.key; cbWait = setTimeout\(tick, wait\);/);
+  assert.match(src('../demo/src/diplomacyfx.mjs'), /if \(!\(el && \(!el\.hidden \|\| el\.dataset\.pending\)\) && !doc\.getElementById\('demo-result'\)\) fx\.play\?\.\('banner', councilBannerArgs\(ev\)\);/);
 });
