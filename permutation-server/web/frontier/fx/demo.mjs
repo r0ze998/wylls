@@ -221,7 +221,8 @@ export const SAMPLES = Object.freeze({
   // toll ages the sample by one turn instead of wiping it
   aftermath: { secs: STANDS, run: function lay6(c, fx) {
     const book = fx.aftermath?.book;
-    if (!book) return;
+    // (lazy-budget: the aftermath chunk not in yet — laid once it is)
+    if (!book) { fx.aftermath?.load?.().then(h => { if (h?.book) lay6(c, fx); }); return; }
     // (no turn yet — the sample asked for at load: laid at 43, then again at the page's turn once it is known)
     if (book.now() === null) bus.once('turn:known', () => lay6(c, fx));
     const now = book.now() ?? 43;

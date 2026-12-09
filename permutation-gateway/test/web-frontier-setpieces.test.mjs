@@ -729,7 +729,7 @@ test('idle life: glints on water, shadows that drift, smoke over villages that a
 });
 
 // ================================================================== the wiring and the demo
-test('the page reports real events on the bus; every set piece has a demo sample', () => {
+test('the page reports real events on the bus; every set piece has a demo sample', async () => {
   const app = readFileSync(`${WEB}app.mjs`, 'utf8'), ctl = readFileSync(`${WEB}controller.mjs`, 'utf8'), art = readFileSync(`${WEB}map/sprites.mjs`, 'utf8');
   for (const ev of ['bell', 'turn:urgent', 'feed', 'moment', 'battle']) assert.ok(app.includes(`fxEmit('${ev}'`), `app.mjs emits ${ev}`);
   for (const ev of ['action:busy', 'action:sent', 'action:landed', 'action:refused']) assert.ok(ctl.includes(`'${ev}'`), `controller.mjs emits ${ev}`);
@@ -750,6 +750,8 @@ test('the page reports real events on the bus; every set piece has a demo sample
       const later = d => ({ ...s.fx, play: (n, a = {}) => s.fx.play(n, { ...a, delay: (a.delay ?? 0) + d }), add: spec => s.fx.add({ ...spec, delay: (spec.delay ?? 0) + d }), sound: () => false, shake: () => false, mounted: true });
       // (a board sample plays no effect of its own: it lays sample RECORDS over the page's and the board draws them as
       // it draws real ones, or it opens a pick: UX design 14; the map is asked for that once a run)
+      // (lazy-budget: the aftermath sample lays its marks in the book of fx/aftermath.mjs, a chunk of its own — loaded first)
+      await s.fx.aftermath?.load?.();
       let handed = 0;
       Object.assign(s.map, { setSample: () => { handed++; }, pickTile: () => { handed++; return Promise.resolve(null); }, pickCancel() {} });
       for (const [name, sample] of Object.entries(SAMPLES)) {

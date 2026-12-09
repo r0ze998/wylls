@@ -200,7 +200,7 @@ const REFUSED_TEXT = Object.freeze({
 /** (workstream 07) The keyless sample world's fee payer: a 32-byte name made from no key. */
 export const KEYLESS_FEE_PAYER = toBase58(new Uint8Array(32).fill(0x5c));
 
-export function createLive({ viewer, stage = 'holding', territory = false, turn = LIVE.TURN_SECS, delay = LIVE.DELAY, landMs = LIVE.LAND_MS, wall = () => Date.now(), seed = LIVE.SEED, neighbours = true, paused = false, stores = null, opening = false, claims = false , keyless = false, nations = false, landUpkeep = false, landClaim = false, goal = false, camps = false, travelers = false, plots = false, science = false, economy = false, exploration = false, diplomacy = false, mapChanges = false } = {}) {
+export function createLive({ viewer, stage = 'holding', territory = false, turn = LIVE.TURN_SECS, delay = LIVE.DELAY, landMs = LIVE.LAND_MS, wall = () => Date.now(), seed = LIVE.SEED, neighbours = true, paused = false, stores = null, opening = false, claims = false , keyless = false, nations = false, landUpkeep = false, landClaim = false, goal = false, camps = false, travelers = false, water = false, plots = false, science = false, economy = false, exploration = false, diplomacy = false, mapChanges = false } = {}) {
   // (`landClaim` plays on the land of `landUpkeep`)
   if (landClaim) landUpkeep = true;
   const K = kernel();
@@ -408,6 +408,19 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     provinceAt.set(A.of('Province', { p, q }), pv);
   }
   const passable = (pv, tile) => tile >= 0 && tile < 61 && ((pv.passableMask >> BigInt(tile)) & 1n) === 1n;
+  // (water-rules, owner Q-TW-1 (b) r0ze 2026-12-09 00:44: the demo-only water rules of fplots.mjs WATER_RULES — off by default,
+  //  the walletless demo's boot turns them on; `water: {farm, …}` overrides numbers for a measurement. Off: nothing runs)
+  const WATER = water ? Object.freeze({ ...PL.WATER_RULES, ...(typeof water === 'object' ? water : {}) }) : null;
+  const terrainAt = (p, q, tile) => { const x = provinces.get(key(p, q)); return x && tile >= 0 && tile < 61 ? x.terrain[tile] : null; };
+  /** (W2) A village's fish `{lakes, food}` (food an hour), or null when the water rules are off. */
+  const fishOf = H => (WATER ? PL.villageFish({ p: H.p, q: H.q, tile: H.tile }, terrainAt, WATER) : null);
+  /** (W2) The fish rides on the village's food production from its founding (the stores' rates follow). */
+  function addFish(k, H) {
+    const f = fishOf(H);
+    if (!f?.food) return;
+    k.production[R.RES.Food] += f.food * MILLI;
+    k.stores[R.RES.Food].rate = k.production[R.RES.Food] - Math.max(0, k.upkeep?.[R.RES.Food] ?? 0);
+  }
   const siteOfTile = (pv, tile) => { const k = pv.sites.indexOf(tile); return k >= 0 && k < pv.siteCount ? k : -1; };
   /** `camp::place(…, initial = true)` (camp.rs:83-123): the camp a province of ring ≥ 2 is opened with. */
   function initialCamp(pv, ringSeed) {
@@ -571,6 +584,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       const pv = provinces.get(key(n.p, n.q)), f = pv.siteMirror[n.site].faction;
       if (pv.siteMirror[n.site].state !== 1 || !(f < 6)) return;
       const H = village({ p: n.p, q: n.q, site: n.site, faction: f, tier: 1, npc: true, k: oldTown(), hostSeq: 9, garrison: pv.siteMirror[n.site].garrison });
+      addFish(H, H);
       n.hosts.forEach(([seq, unit, troops], hi) => {
         const id = hostId({ p: n.p, q: n.q, site: n.site, gen: 0, seq });
         put(pv, { id, faction: f, unit, tile: H.tile, state: ES.ROSTER, troops: troops * MILLI, staminaValue: R.STAMINA_CAP, staminaBell: BELL, dealtBps: R.dealtBps(f, false), readyBell: 30, fromBell: 30 });
@@ -1380,6 +1394,8 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       paths: WP.WIN_PATHS.filter(p => p.key === 'territory' || (p.key === 'science' && SCI) || (p.key === 'economy' && ECO) || (p.key === 'exploration' && EXP) || (p.key === 'diplomacy' && DIP)).map(p => p.key), favours: WP.NATION_PATHS.map(x => x.path),
       ...(DIP ? { diplomacy: diploRecord(b) } : {}),
       ...(MC ? { mapChanges: MC.record(t) } : {}),
+      // (water-rules: the rules' numbers and the player's own fish, for the card's one line — display only)
+      ...(WATER ? { water: { ...WATER, own: ME ? fishOf(ME) : null } } : {}),
       ...(EXP ? { exploration: { ...X.recordOf(EXP, GOAL.player, b), legs: exploreLegs(), ...exploreThreat(b) } } : {}),
       ...(ECO ? { economy: { ...E.recordOf(ECO, GOAL.player, b), reach: ECO.reach, village: ME ? E.MATERIALS.map(m => Math.max(0, Math.floor(R.accrualAt(ME.stores[m.res], Math.floor(t)) / MILLI))) : null, roads: econRoads(econHosts(), b) } } : {}),
       ...(SCI ? { science: { ...S.recordOf(SCI, GOAL.player, b), reach: SCI.reach, village: ME ? Math.max(0, Math.floor(R.accrualAt(ME.stores[R.RES.Science], Math.floor(t)) / MILLI)) : 0,
@@ -1459,7 +1475,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     const own = H === ME ? [...LAND.tiles.values()] : npcOwnTiles(H);
     // (fix-bh7, owner Q-BH7-8 (a)) a tile another nation's territory owns is not this village's land (fplots.mjs plotLand)
     const foreign = (p, q, tile) => { const o = territories.get(key(p, q))?.owners[tile]; return o !== undefined && o !== null && o !== 255 && o !== H.faction; };
-    return { village: { p: H.p, q: H.q, tile: pv.sites[H.site], tier: H.tier }, own, plots: H.plots, info, foreign };
+    return { village: { p: H.p, q: H.q, tile: pv.sites[H.site], tier: H.tier }, own, plots: H.plots, info, foreign, ...(WATER ? { water: WATER } : {}) };
   }
   /** (slice 2) The tiles another nation holds in and next to a village's province (the land record's owners). */
   function npcOwnTiles(H) {
@@ -1484,7 +1500,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       if (!j) { PLOT_NPC_LOG.push({ nation: H.faction, item, ok: false, t: Math.floor(t) }); continue; }
       const lift = PL.plotAdjacencyLift(H.plots, item, j), res = R.BUILDINGS[item].resource;
       // (its own rate and tile bonus; the adjacency it earns and gives — lift covers its own adjacency too)
-      put(res, (R.BUILDINGS[item].perHour + j.parts.terrain + j.parts.resource) * MILLI);
+      put(res, (R.BUILDINGS[item].perHour + j.parts.terrain + j.parts.resource + (j.parts.water ?? 0)) * MILLI);
       put(R.RES.Gold, lift[PL.MINT] * MILLI); put(R.RES.Science, lift[PL.LIBRARY] * MILLI);
       PL.plotAdd(H.plots, item, j, Math.floor(t));
       PLOT_NPC_LOG.push({ nation: H.faction, item, ok: true, p: j.p, q: j.q, tile: j.tile, bonus: j.bonus, t: Math.floor(t) });
@@ -2079,6 +2095,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       if (!(d.site >= 0 && d.site < pv.siteCount) || pv.siteMirror[d.site].state !== 0 || pv.sites[d.site] === pv.camp.tile && pv.camp.state === 1) return no('SiteOccupied');
       const k = R.foundHolding(t, Math.floor((t - GENESIS_TS) / R.DAY));
       ME = village({ p: d.p, q: d.q, site: d.site, faction: JOINED.faction, tier: 0, k, state: 2, ticketBell: b, finalTs: t, hostSeq: 0 });
+      addFish(ME, ME);
       ME.flags = 2; ME.citizen.flags |= 32; ME.gen = pv.siteMirror[d.site].gen;
       JOINED.flags = ME.citizen.flags; land = true;
       if (GOAL && GOAL.posted === null) { GOAL.posted = b; GOAL.player = ME.faction; GOAL.log.push({ bell: b, kind: 'posted', player: ME.faction }); if (SCI) scienceStart(b, t); if (ECO) econStart(b, t); if (EXP) exploreStart(b, t); if (DIP) diploStart(b, t); }
@@ -2180,7 +2197,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   /** What the season record says of the sample world (the hook for the page: the clock's rate, 0 while it stands). */
   // (verify-pr327: the goal's castles carry their holder now — the goal card's own castlesNow — so that the guide's castle
   //  step follows a castle lost where the page no longer reads the province: it has no host left there)
-  const sampleNow = () => ({ world: 'sample', ...(territory ? { territory: { mode: 'arrival-control', authority: 'local-preview' } } : {}), turnSecs, rate: frozen ? 0 : rate, paused: frozen, seed, simpler: opening ? SIMPLER.filter(x => !x.startsWith('no joining')).concat(landClaim ? ['first-home is a local development rule; land is claimed one tile at a time by territory rule V1 (every province of this map is territory land, the camp tile is the keep tile); no chain transactions or funds'] : 'first-home and arrival-control are local development rules; no chain transactions or funds') : proto ? [...SIMPLER, ...SIMPLER_CLAIMS] : SIMPLER, ...(stores ? { stores: [...stores] } : {}), ...(proto ? { proto: { claims: proto.season() } } : {}), ...(landUpkeep ? { landUpkeep: true } : {}), ...(landClaim ? { landClaim: true } : {}), ...(plots ? { plots: true } : {}), ...(GOAL ? { goal: { kind: 'flag-castles', perNation: GOAL.rules.perNation, need: G.needOf(GOAL.castles.length, GOAL.rules, G.mostOwn(GOAL.castles)), holdBells: GOAL.rules.holdBells, castles: castlesNow().map(c => ({ nation: c.nation, p: c.p, q: c.q, tile: c.tile, holder: c.holder === 255 ? null : c.holder })) } } : {}) });
+  const sampleNow = () => ({ world: 'sample', ...(territory ? { territory: { mode: 'arrival-control', authority: 'local-preview' } } : {}), turnSecs, rate: frozen ? 0 : rate, paused: frozen, seed, simpler: opening ? SIMPLER.filter(x => !x.startsWith('no joining')).concat(landClaim ? ['first-home is a local development rule; land is claimed one tile at a time by territory rule V1 (every province of this map is territory land, the camp tile is the keep tile); no chain transactions or funds'] : 'first-home and arrival-control are local development rules; no chain transactions or funds') : proto ? [...SIMPLER, ...SIMPLER_CLAIMS] : SIMPLER, ...(stores ? { stores: [...stores] } : {}), ...(proto ? { proto: { claims: proto.season() } } : {}), ...(landUpkeep ? { landUpkeep: true } : {}), ...(landClaim ? { landClaim: true } : {}), ...(plots ? { plots: true } : {}), ...(WATER ? { water: { ...WATER } } : {}), ...(GOAL ? { goal: { kind: 'flag-castles', perNation: GOAL.rules.perNation, need: G.needOf(GOAL.castles.length, GOAL.rules, G.mostOwn(GOAL.castles)), holdBells: GOAL.rules.holdBells, castles: castlesNow().map(c => ({ nation: c.nation, p: c.p, q: c.q, tile: c.tile, holder: c.holder === 255 ? null : c.holder })) } } : {}) });
 
   return {
     orders, reveals,
@@ -2357,6 +2374,8 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       },
       /** (bld-impl-1) The viewer's village's kernel fields settled to now (a copy): production, stores, queue. */
       kernel() { const t = Math.floor(settle()); if (!ME) return null; const k = structuredClone(pickKernel(ME)); R.touchHolding(k, t); return k; },
+      /** (water-rules) A village's production an hour by resource (units), any nation's, or null — a test reads the fish there. */
+      productionOf(p, q, site) { settle(); const H = holdings.get(`${p},${q},${site}`); return H ? H.production.map(m => m / MILLI) : null; },
       /**
        * (fix-lp66b, `plots`) A test's premise: every tile `item` could stand on now is taken by another kind (one copy, done
        * now; no cost, no production) — the village has no free tile for `item`. Returns the tiles taken.

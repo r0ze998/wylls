@@ -168,6 +168,22 @@ const pageRes = await build({
   }
   if (filled !== 1) throw new Error(`walletless demo: the path effects' retry slot is in the page bundle ${filled} times (want once, src/pathfx-load.mjs)`);
 }
+// (lazy-budget-2: the battle aftermath's chunk — fx/aftermath.mjs, imported by fx/aftermath-load.mjs — is asked for again
+//  after a failed fetch under a URL of its own, the same way; that module's import.meta.url is rebased to frontier/fx/
+//  (see `rebase` above), so its slot gets the chunk's name one folder up: ../chunk-….mjs)
+{
+  const SLOT = 'aftermath-chunk-file-to-be-filled';
+  const outs = Object.entries(pageRes.metafile.outputs);
+  const lazy = outs.filter(([, o]) => o.entryPoint && /(?:^|\/)frontier\/fx\/aftermath\.mjs$/.test(o.entryPoint.split('\\').join('/'))).map(([f]) => f.split(/[\\/]/).pop());
+  if (lazy.length !== 1 || !/^chunk-[A-Z0-9]+\.mjs$/.test(lazy[0])) throw new Error(`walletless demo: the battle aftermath's chunk is not one chunk-….mjs file (${lazy.join(' ') || 'none'})`);
+  let filled = 0;
+  for (const f of await readdir(join(OUT, 'frontier'))) {
+    if (!/^(?:chunk-[A-Z0-9]+|app\.bundle)\.mjs$/.test(f)) continue;
+    const p = join(OUT, 'frontier', f), src = await readFile(p, 'utf8'), n = src.split(SLOT).length - 1;
+    if (n) { await writeFile(p, src.replaceAll(SLOT, `../${lazy[0]}`)); filled += n; }
+  }
+  if (filled !== 1) throw new Error(`walletless demo: the battle aftermath's retry slot is in the page bundle ${filled} times (want once, fx/aftermath-load.mjs)`);
+}
 if (configPatched !== 1) throw new Error(`walletless demo: frontier/config.mjs was bundled ${configPatched} times with the demo's Dev Wallet line (want once)`);
 // the page's style sheets, minified in place (their url(…) stay relative to the sheet)
 let cssIn = 0, cssOut = 0;

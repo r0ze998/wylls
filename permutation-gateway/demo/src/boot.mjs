@@ -25,6 +25,10 @@ let NO_KEYS = false;
 //  Q-EL-1/2, econ-escort); `?econ-lever=none` turns them all off)
 const ECON_LEVERS = new URL(globalThis.location.href).searchParams.get('econ-lever') || null;
 const ECON_OPT = ECON_LEVERS ? { economy: { levers: ECON_LEVERS } } : {};
+// (water-rules, owner Q-TW-1 (b), r0ze 2026-12-09 00:44: the walletless demo plays the water rules — fplots.mjs WATER_RULES,
+//  liveworld option `water`, off in every other world. `?water=off` plays without them (the compare sheet, a measurement);
+//  its save is kept apart — WORLD_ID — so a game is never replayed under the other rules)
+const WATER_ON = new URL(globalThis.location.href).searchParams.get('water') !== 'off';
 const createLive = opts => makeLive({ ...opts, wall: CLOCK.wall, ...(NO_KEYS ? { keyless: true } : {}) });
 
 const realFetch = globalThis.fetch.bind(globalThis);
@@ -47,7 +51,7 @@ function chooseLang() {
 }
 /** A short note for the next load ("your save could not be restored"), read and removed once. */
 const NOTE_KEY = 'wylls-demo-save-note';
-const WORLD_ID = String(DEMO.worldId ?? 'dev') + (MAP_CHANGES ? '' : ':mapchanges0');
+const WORLD_ID = String(DEMO.worldId ?? 'dev') + (MAP_CHANGES ? '' : ':mapchanges0') + (WATER_ON ? '' : ':water-off');
 let LS = null;
 try { LS = globalThis.localStorage ?? null; } catch { LS = null; }
 /**
@@ -121,7 +125,7 @@ function world() {
     //  frontier/demo-mapchanges.js —, fetched beside the kernel; pmc-enable: on every page but ?mapchanges=0)
     const mc = MAP_CHANGES ? await import('./demo-mapchanges.js') : null, mapChanges = mc ? { attach: mc.attachMapChanges } : false;
     W.setLiveStorage(true);
-    const live = createLive({ viewer: v, stage: 'none', opening: true, territory: true, nations: true, landUpkeep: true, landClaim: true, travelers: true, camps: true, goal: true, science: true, economy: true, exploration: true, diplomacy: true, plots: true, turn: DEMO.turnSecs, delay: DEMO.delaySecs, mapChanges, landMs: DEMO.landMs, ...ECON_OPT });
+    const live = createLive({ viewer: v, stage: 'none', opening: true, water: WATER_ON, territory: true, nations: true, landUpkeep: true, landClaim: true, travelers: true, camps: true, goal: true, science: true, economy: true, exploration: true, diplomacy: true, plots: true, turn: DEMO.turnSecs, delay: DEMO.delaySecs, mapChanges, landMs: DEMO.landMs, ...ECON_OPT });
     return { v, live };
   })();
   return made;
