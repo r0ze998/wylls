@@ -5,7 +5,9 @@
 //
 //   node smoke-travelers.mjs [--lang en|ja] [--mobile] [--pre-join] [--nation 1] [--shots DIR] [--origin URL --prefix /wylls/]
 //
-// Checks: the travelers' button and markers are on the map; a traveler's panel opens from the list and from a marker;
+// Checks: the travelers' button and markers are on the map; a traveler's panel opens from the list and from a real tap
+// on a visible point of a marker (with --mobile: no marker starts under the goal card or the Travelers button, before
+// and after joining — fix-503-trav2, owner Q-503T-1 (a));
 // Talk says its lines in order (EN/JA, never "season"); before joining no trade is offered and nothing is signed but
 // the load-time Ed25519 preflight; (without --pre-join) after joining, a visiting traveler trades food ↔ ore through
 // the panel at the rates it shows, refuses past the visit's limit, and a reload brings back the travelers' places, the
@@ -91,6 +93,26 @@ const rec = () => page.evaluate(async () => (await globalThis.__wyllsDemo.world(
 const summary = () => page.evaluate(async () => (await globalThis.__wyllsDemo.world()).summary());
 const panelText = () => page.locator('#demo-trav-panel').innerText().then(t => t.replace(/\s+/g, ' ').trim()).catch(() => '');
 const click = async sel => { const l = page.locator(sel).first(); await l.waitFor({ state: 'visible', timeout: 8_000 }); await l.click(); };
+// (fix-503-trav2, owner Q-503T-1 (a)) On an upright phone no traveler marker may START under the goal card or the Travelers
+// button (a tap there hits them): the markers that do, once the camera has come to rest where the page put it.
+async function markersUnderCard() {
+  for (let i = 0; i < 40; i++) {
+    const still = await page.evaluate(() => { const m = globalThis.__wyllsMap ?? null; return !m?.cam?.moving; }).catch(() => true);
+    if (still) break; await sleep(150);
+  }
+  await sleep(900);
+  return page.evaluate(() => {
+    const seen = e => { if (!e || e.hidden || !e.getClientRects().length) return false; const s = getComputedStyle(e); return s.visibility !== 'hidden' && Number(s.opacity) > 0.05; };
+    const blocks = [document.getElementById('demo-goal'), document.getElementById('demo-trav-list')].filter(seen).map(e => ({ id: e.id, r: e.getBoundingClientRect() }));
+    const out = [];
+    for (const m of document.querySelectorAll('#demo-travelers .demo-trav')) {
+      const r = m.getBoundingClientRect();
+      for (const k of blocks) if (r.left < k.r.right && r.right > k.r.left && r.top < k.r.bottom && r.bottom > k.r.top) out.push(`${m.dataset.traveler} under #${k.id} (${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)} vs bottom ${Math.round(k.r.bottom)})`);
+    }
+    const cam = globalThis.__wyllsMap?.cam;
+    return { folded: !!document.getElementById('demo-goal')?.classList.contains('folded'), marks: document.querySelectorAll('#demo-travelers .demo-trav').length, card: blocks.find(b => b.id === 'demo-goal')?.r.bottom ?? null, out: out.length ? [...out, `camera moved by the player ${!!cam?.userMoved}, last look ${document.getElementById('demo-travelers')?.dataset.clear ?? 'none'}, ${(globalThis.__wyllsDemo?.world ? '' : '')}view ${cam ? [cam.view.x, cam.view.y].map(Math.round).join(',') : '-'}`] : out };
+  });
+}
 async function openTraveler(id) {
   if (await page.locator(`#demo-trav-panel:not([hidden]) [data-dt-name="${id}"]`).count()) return;
   await click('#demo-trav-list');
@@ -128,6 +150,14 @@ check(sec0?.v === 1 && sec0.talk?.tamsin === 1, `the talk is kept in the save's 
 // a marker opens its own panel (one on screen). It is tapped where it can be seen, as a player taps it: the map's
 // markers lie under the HUD, and fix-503-trav found #503's goal card (top 166 px on an upright phone, owner Q-LDC2-1 (a))
 // over the first marker's centre — a forced centre click pressed the card, and a press outside the panel closes it.
+// (fix-503-trav2, owner Q-503T-1 (a): on a phone the opening camera now keeps every marker clear of the card — checked first —
+//  and the tap must land on a point of the marker a player can see: no click sent to the element itself)
+if (marks && opt.mobile) {
+  const u = await markersUnderCard();
+  // (owner Q-503T-1 (a): the camera is not moved while the card is unfolded — the check is for the folded card)
+  if (!u.folded) say('    (the goal card is unfolded: no nudge by rule, marker check skipped)');
+  else check(u.out.length === 0, `phone, before joining: no traveler marker starts under the goal card or the Travelers button (${u.marks} on screen, card bottom ${u.card}${u.out.length ? `; ${u.out.join('; ')}` : ''})`);
+}
 if (marks) {
   const tap = await page.evaluate(() => {
     for (const m of document.querySelectorAll('#demo-travelers .demo-trav')) {
@@ -139,12 +169,12 @@ if (marks) {
     }
     return null;
   });
-  // (none clear — e.g. the English phone's one marker wholly under the goal card: the click goes to the marker itself)
-  const first = page.locator('#demo-travelers .demo-trav').first();
-  const id = tap?.id ?? await first.getAttribute('data-traveler');
-  if (tap) await page.mouse.click(tap.x, tap.y); else await first.dispatchEvent('click');
-  await sleep(200);
-  check(await page.locator(`#demo-trav-panel:not([hidden]) [data-dt-name="${id}"]`).count() === 1, `tapping the marker of ${id} opens its panel (${tap ? `where it shows, ${Math.round(tap.x)},${Math.round(tap.y)}` : 'no point of it clear of the HUD: clicked on the marker itself'})`);
+  check(!!tap, `a traveler marker has a point a player can tap (${tap ? `${tap.id} at ${Math.round(tap.x)},${Math.round(tap.y)}` : 'every marker is covered by the HUD'})`);
+  if (tap) {
+    await page.mouse.click(tap.x, tap.y);
+    await sleep(200);
+    check(await page.locator(`#demo-trav-panel:not([hidden]) [data-dt-name="${tap.id}"]`).count() === 1, `tapping the marker of ${tap.id} where it shows (${Math.round(tap.x)},${Math.round(tap.y)}) opens its panel`);
+  } else await openTraveler('tamsin');
 }
 await click('#demo-trav-panel [data-dt="close"]');
 check(await page.locator('#demo-trav-panel').isHidden(), 'Close hides the panel');
@@ -161,6 +191,17 @@ if (opt['pre-join']) {
   for (let i = 0; i < 160 && !(me = (await summary()).me); i++) await sleep(250);
   check(!!me, `joined: a village at ${me?.village}`);
   await noWalletPrompt('the village');
+  if (opt.mobile) {
+    // (fix-503-trav2: the landing after joining is a place the page put the camera too)
+    let u = null;
+    for (let i = 0; i < 20 && !(u = await markersUnderCard()).marks; i++) await sleep(300);
+    // (owner Q-503T-1 (a): at most 2 nudges per placement — a traveler that WALKS in under the card after both were used
+    //  is the rule's own limit, logged, not failed; any other marker under the card fails)
+    const capped = u.out.length > 0 && /last look 2:full/.test(u.out.join(' '));
+    if (!u.folded) say('    (the goal card is unfolded after joining: no nudge by rule, marker check skipped)');
+    else if (capped) say(`    (after joining: both nudges of this placement used — owner rule max 2 — and a traveler walked in after them: ${u.out.join('; ')})`);
+    else check(u.out.length === 0, `phone, after joining: no traveler marker starts under the goal card or the Travelers button (${u.marks} on screen, card bottom ${u.card}${u.out.length ? `; ${u.out.join('; ')}` : ''})`);
+  }
   // (a traveler visits within 10 turns of any village: travelers-playtest.mjs; at most ~2 min here)
   let r = null, vis = null;
   for (let i = 0; i < 600; i++) { r = await rec(); vis = r.home && r.travelers.find(t => t.visiting && t.left === r.rules.lotsPerVisit && (t.next === null)); if (vis) break; await sleep(500); }
