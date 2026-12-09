@@ -230,10 +230,49 @@ test('item 16 a phone\'s council banner: after the turn banner, in the band unde
   assert.match(GH, /const cbPhone = \(\) => narrow\(\) \|\| !!globalThis\.matchMedia\?\.\(SIDEWAYS\)\.matches;/);
   assert.match(GH, /const cbOnPhone = cbs\.length && cbPhone\(\) \? cbs\.at\(-1\) : null;\n\s*if \(cbs\.length\) showCouncil\(cbs\.at\(-1\), cbOnPhone && !g\.result \? COUNCIL_PHONE_WAIT_MS : 0\);/);
   assert.match(GH, /for \(const a of fresh\) told\.add\(a\.key\);\n(?:\s*\/\/[^\n]*\n)*\s*const twice = cbOnPhone \? fresh\.filter\(a => bannerSays\(a, cbOnPhone\)\) : \[\];\n\s*for \(const a of twice\) fresh\.splice\(fresh\.indexOf\(a\), 1\);\n\s*if \(twice\.some\(WARNING\)\) flashUntil = Date\.now\(\) \+ FLASH_MS;\n\s*if \(!fresh\.length\) return;/, 'left out before the notices are made (still marked told); the card still flashes for a rival\'s choice');
-  assert.match(GH, /el\.className = `\$\{b\.mine \? 'dcb-mine' : 'dcb-rival'\}\$\{cbPhone\(\) \? ' dcb-phone' : ''\}`;/);
+  assert.match(GH, /el\.className = `\$\{b\.nobody \? 'dcb-nobody' : b\.mine \? 'dcb-mine' : 'dcb-rival'\}\$\{cbPhone\(\) \? ' dcb-phone' : ''\}`;/);
   assert.match(GH, /#demo-council\.dcb-phone:not\(\.dcb-over\)\{left:var\(--dcb-l,8px\);top:var\(--dcb-t,82px\);width:var\(--dcb-w,auto\);max-width:none;transform:none;/, 'placed by the page; the deciding council over the result screen keeps its place at the top');
   assert.match(GH, /toggle\('dcb-over', !!doc\.getElementById\('demo-result'\)\);\n\s*placeCouncil\(\);/, 'placed again at every poll (the card moves)');
   // while it waits it is marked, so the path effects do not put their own council banner in its place
   assert.match(GH, /el\.dataset\.pending = b\.key; cbWait = setTimeout\(tick, wait\);/);
   assert.match(src('../demo/src/diplomacyfx.mjs'), /if \(!\(el && \(!el\.hidden \|\| el\.dataset\.pending\)\) && !doc\.getElementById\('demo-result'\)\) fx\.play\?\.\('banner', councilBannerArgs\(ev\)\);/);
+});
+
+// ------------------------------------------------------------------ LP81-1 (fix-lp81; owner 07:30 item 16 = Q-LP77-2 ★a, Q-LP81-1 ★a)
+test('LP81-1 a phone: a council that chose nobody has the same small banner under the dial (no effects banner, no notice with the same words)', async () => {
+  const { councilNobody, bannerSays } = await import('../demo/src/goalhud.mjs');
+  const rules = { ...D.DEMO_DIPLOMACY ?? {}, needStreak: 2, needVotes: 3 };
+  const dip = sessions => ({ rules, sessions });
+  const s1 = { bell: 81, chosen: 2, streak: 1, total: [0, 0, 4, 0, 0, 0] };
+  const sN = { bell: 93, chosen: null, streak: 0, total: [0, 2, 1, 0, 0, 0] };
+  const sT = { bell: 105, chosen: null, streak: 0, total: [3, 3, 0, 0, 0, 0], base: [3, 3, 0, 0, 0, 0], tied: [0, 1], aidGiven: [5, 5, 0, 0, 0, 0] };
+  const prev = record({ extra: { diplomacy: dip([s1]) } });
+  // the sessions since the last look that chose nobody, oldest first; the chosen ones stay councilBanners'
+  assert.deepEqual(councilNobody(prev, record({ extra: { diplomacy: dip([s1, sN]) } })), [{ key: 'cb:93', nobody: true, nation: null, bell: 93, needVotes: 3, why: null }]);
+  assert.deepEqual(councilNobody(prev, record({ extra: { diplomacy: dip([s1, sN, sT]) } })).map(b => [b.bell, b.why]), [[93, null], [105, { aid: true }]]);
+  assert.deepEqual(councilNobody(null, record({ extra: { diplomacy: dip([s1, sN]) } })), [], 'a reload: none');
+  assert.deepEqual(councilNobody(record({ extra: { diplomacy: dip([]), player: 1 } }), record({ extra: { diplomacy: dip([sN]) } })), [], 'a new world: none');
+  assert.deepEqual(councilNobody(prev, record({ extra: { diplomacy: dip([s1, { bell: 93, chosen: null }]) } })), [], 'no count (total) in the record: none, as goalAlerts');
+  assert.deepEqual(councilBanners(prev, record({ extra: { diplomacy: dip([s1, sN]) } })), [], 'councilBanners (the desktop) unchanged: chosen nations only');
+  // its words (EN + JA)
+  setLang('en');
+  const en = councilBannerHtml({ key: 'cb:93', nobody: true, nation: null, bell: 93, needVotes: 3, why: null }, TEXT.en);
+  assert.ok(en.includes('Turn 93') && en.includes('World council: nobody chosen') && en.includes('A nation needs the votes of 3 nations.') && !en.includes('dcb-flag'), en);
+  assert.equal(TEXT.en.cbNobodySub(3, { aid: true }), 'Tie, and the tied nations delivered equal aid.');
+  assert.equal(TEXT.en.cbNobodySub(3, { short: 'you' }), 'Tie: your nation lacked the votes of 3 nations.');
+  assert.equal(TEXT.en.cbNobodySub(3, { short: 'Aster' }), 'Tie: Aster lacked the votes of 3 nations.');
+  setLang('ja');
+  const ja = councilBannerHtml({ key: 'cb:93', nobody: true, nation: null, bell: 93, needVotes: 3, why: null }, TEXT.ja);
+  assert.ok(ja.includes('ターン 93') && ja.includes('世界会議：だれも選ばれませんでした') && ja.includes('選ばれるには3国の票が必要です。'), ja);
+  assert.equal(TEXT.ja.cbNobodySub(3, { aid: true }), '同票で、援助も同じでした。');
+  assert.equal(TEXT.ja.cbNobodySub(3, { short: 'you' }), '同票：あなたの国は3国の票に届きませんでした。');
+  // told once: the dipNobody notice of that council is not written; other councils' notices and a chosen banner's are as before
+  const bN = { key: 'cb:93', nobody: true, nation: null, bell: 93, needVotes: 3, why: null };
+  assert.equal(bannerSays({ kind: 'dipNobody', bell: 93 }, bN), true);
+  assert.equal(bannerSays({ kind: 'dipNobody', bell: 81 }, bN), false);
+  assert.equal(bannerSays({ kind: 'dipEnded', bell: 93 }, bN), false, 'the player\'s streak ended: still written');
+  assert.equal(bannerSays({ kind: 'dipRival', nation: 2, bell: 93 }, bN), false);
+  assert.equal(bannerSays({ kind: 'dipNobody', bell: 93 }, { key: 'cb:93', nation: 3, k: 1, need: 2, bell: 93, mine: false }), false);
+  // the page: phones only add them (then the latest is shown, after the turn banner, under the dial); a desktop as before
+  assert.match(GH, /const cbs = councilBanners\(base, g\)\.filter\(b => !told\.has\(b\.key\)\);\n(?:\s*\/\/[^\n]*\n)*\s*if \(cbPhone\(\)\) \{ cbs\.push\(\.\.\.councilNobody\(base, g\)\.filter\(b => !told\.has\(b\.key\)\)\); cbs\.sort\(\(a, b\) => a\.bell - b\.bell\); \}\n\s*for \(const b of cbs\) told\.add\(b\.key\);/);
 });
