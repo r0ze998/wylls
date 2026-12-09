@@ -640,7 +640,13 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
   about 6 s (a click closes it): "Turn 93 · World council: your nation chosen (1/2) · Chosen once more in a row, and you
   win." / "World council: Aster chosen (2/2) · Aster's diplomacy win is being confirmed." — also at the deciding council,
   whose result screen comes about 2 turns later (when both come in the same look, the banner stands above the dimmed
-  screen, at the top). A council that chose nobody has no banner (its notice says what it counted).
+  screen, at the top). A council that chose nobody: on a desktop the effects layer shows its own short banner, "World
+  council — nobody chosen (3 nations needed)", and the notice says what it counted (fix-rwp's banner does not tell it;
+  `diplomacyfx.mjs` `councilBannerArgs`). **On a phone** it gets the same small banner as a chosen nation (below):
+  "Turn 93 · World council: nobody chosen · A nation needs the votes of 3 nations." (a tie gives the tie's reason: "Tie,
+  and the tied nations delivered equal aid." / "Tie: Aster lacked the votes of 3 nations."), and neither the effects
+  layer's big banner (it stood over the goal card) nor the notice with the count is shown there — the goal card's council
+  line keeps the count (fix-lp81, loop-play81 LP81-1; owner 07:30 item 16 = Q-LP77-2 ★a; `goalhud.mjs` `councilNobody`).
   **On a phone** (upright, or held sideways; fix-0730-ui, owner 07:30 12-09 item 16 = Q-LP77-2 ★a) the banner comes after
   the turn banner — 1.5 s after the council's choice is read, later while "Turn N / A new turn" is still up, 3.5 s at the
   most —, smaller, in the band under the dial (sideways: left of the dial, its foot on the goal card's top), so it stands
@@ -942,6 +948,14 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   at most +2, for every copy on the tile. A neighbour built later adds its +1 from the turn it is finished. The lens
   shows it ("Mint here: Gold +7/h"), and a tile beside a Mint or a Library says what it would add there
   ("(next door: Gold +1/h)").
+- **Lakes help** (water rules, #630, owner Q-TW-1 (b); the walletless demo only — devnet and local play do not have
+  them): each **lake tile within 2 tiles of a village** gives that village **+1 food an hour, at most +3**; a **Farm on a
+  tile next to a lake +2 food** an hour and a **Mint next to a lake +1 gold** an hour, for every copy on the tile. The
+  Build list shows it in the sum ("Food +17 (12 + 3 grassland + 2 lake)"), a lake tile's card says it ("Lake: villages
+  within 2 fish here, Food +1/h (up to +3). A Farm beside it Food +2, a Mint Gold +1"), and the goal card has a lakes
+  line ("Your village has 3 lake tiles near it: food +3/h."). The other nations get the same. `frontier/?water=off`
+  opens the demo without the water rules (that page keeps its own save; `?tilewater=off` only changes the water's
+  pictures). Code: `fplots.mjs` `WATER_RULES` / `plotWaterBonus` / `villageFish`, `boot.mjs` `WATER_ON`.
 - **Quick buttons build on the best tile at once**, and say so (owner Q-BLD3-4 (a)): the "While you wait" lines'
   **Build: Farm (best tile)** / **Build: Mine (best tile)** / **Build: Library (best tile)**, and the science part's
   **Build a Library (best tile)** (owner Q-BI3-1 (a)). (The village card's own **Build** opens the tile choice.)
@@ -1072,7 +1086,8 @@ the world's record is the same with every switch below on or off (`map/tileswitc
   | `?tilewater=off` | the water's extra pictures, the things floating on it and its fish, glints and lamp (the water as before) |
   | `?tilesea=off` | the sea and the river past the land (bare paper there, as before) |
   | `?tileweather=off` | the weather over the land: rain, snow, ash, sand and mist (also off with Effects off) |
-  | `?tiles=off` | all nine above at once: the map as it was before the tile work |
+  | `?bigbld=off` | the big buildings: a complete great work over 3 hexes, the council's hall and the observatory over 2 (the one-hex pictures instead) |
+  | `?tiles=off` | all ten above at once: the map as it was before the tile work |
   | `?pathtiles=off` | every win-path picture on the tiles, the path-linked buildings included (not part of `?tiles=off`; only `off`) |
   | `?bld2=off` | the bigger building art (not part of `?tiles=off`; only `off`) |
 
@@ -1279,8 +1294,8 @@ Code: `permutation-server/web/frontier/app.mjs:5417`–`5421` (the keys), `hud/m
 `app.mjs:4139` (the number in the tooltip), `app.mjs:5395`–`5416` (Escape), `app.mjs:3374`–`3375` (the speaker's name),
 `app.mjs:4504` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3656`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:844` (`syncMotionClass`) and `frontier.css:912`,
-`permutation-gateway/demo/src/goalhud.mjs:2700`–`2775` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2820` (`revealInCard`), `goalhud.mjs:2956` (`resultClosedFocus`), `goalhud.mjs:2977` (`resultKeys`),
+`permutation-gateway/demo/src/goalhud.mjs:2720`–`2795` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2840` (`revealInCard`), `goalhud.mjs:2976` (`resultClosedFocus`), `goalhud.mjs:2997` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:293` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:978`–`987` (the drawer
 write that calls them).

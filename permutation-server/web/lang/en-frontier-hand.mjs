@@ -547,7 +547,7 @@ export default {
   '＋となり{0}': ' + {0} from neighbours',
   // (water-rules, owner Q-TW-1 (b): a lake beside the tile — fplots.mjs W1/W3)
   '＋湖{0}': ' + {0} lake',
-  '湖：{0} マス以内の村は食料 +{1}/時（最大 +{2}）。となりの農場 +{3}、造幣所 +{4}': 'Lake: villages within {0} fish here, Food +{1}/h (up to +{2}). A Farm beside it +{3}, a Mint +{4}',
+  '湖：{0} マス以内の村は食料 +{1}/時（最大 +{2}）。となりの農場は食料 +{3}、造幣所は金 +{4}': 'Lake: villages within {0} fish here, Food +{1}/h (up to +{2}). A Farm beside it Food +{3}, a Mint Gold +{4}',
   '{0}を{1}のマスに建て始めました（{2} +{3}/時＝{4}）': 'Started a {0} on a {1} tile ({2} +{3}/h = {4})',
   '建てたあとは動かせません。': 'A building cannot be moved once placed.',
   '{0}を建てる（いちばん良いマスに）': 'Build: {0} (best tile)',
