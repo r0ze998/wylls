@@ -144,13 +144,13 @@ export function pickGroup(shapes, slotsFor, view, taken = [], hit = () => true, 
 export const overPlate = (y, rise) => (Number.isFinite(rise) && rise > 0 ? y - rise - 6 : y);
 
 const CSS = `
-.demo-trav{position:fixed;z-index:3;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;font:700 11px/1 system-ui,sans-serif;background:none;border:0;padding:0;cursor:pointer;color:inherit}
+.demo-trav{position:fixed;z-index:3;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;font:700 11px/1 var(--ui);background:none;border:0;padding:0;cursor:pointer;color:inherit}
 .demo-trav svg{filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
 .demo-trav span{margin-top:1px;padding:1px 4px;border-radius:4px;background:rgba(40,28,12,.88);color:#f6e7bf;white-space:nowrap}
 .demo-trav.visiting span{background:#c9a24a;color:#1a1408}
 .demo-trav.visiting svg{animation:demo-trav-bob 1.4s ease-in-out infinite}
 @keyframes demo-trav-bob{50%{transform:translateY(-3px)}}
-#demo-trav-list{position:fixed;left:12px;top:112px;z-index:4;visibility:hidden;white-space:nowrap;touch-action:manipulation;background:rgba(40,28,12,.94);color:#f6e7bf;border:1px solid #c9a24a;border-radius:18px;padding:6px 12px;font:600 13px/1.2 system-ui,sans-serif;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.35)}
+#demo-trav-list{position:fixed;left:12px;top:112px;z-index:4;visibility:hidden;white-space:nowrap;touch-action:manipulation;background:rgba(40,28,12,.94);color:#f6e7bf;border:1px solid #c9a24a;border-radius:18px;padding:6px 12px;font:600 var(--t2)/1.2 var(--ui);cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.35)}
 #demo-trav-list.placed{visibility:visible}
 body[data-doc="wide"] #demo-trav-list{visibility:hidden}
 /* (fix-vpr533, owner Q-VPR533-1 (a), r0ze 2026-12-06 17:08) while a building's tile is picked (app.mjs pickFold: data-pick-fold on the body) the tag is hidden — it is not used during the pick and sat on lit tiles on a phone held upright; it comes back with the pick's end, picked, Cancel or Esc */
@@ -158,7 +158,7 @@ body[data-pick-fold="build"] #demo-trav-list{visibility:hidden}
 /* recs-a11y (owner Q-A11Y-2 (c)): on the map, light ground and dark tiles alike — the two-colour ring of WCAG C40, as the page's own map tools (frontier.css .map-btn:focus-visible) */
 #demo-trav-list:focus-visible,.demo-trav:focus-visible{outline:3px solid #f0d48a;outline-offset:2px;box-shadow:0 0 0 7px rgba(8,18,16,.8)}
 #demo-trav-list.visiting{background:#c9a24a;color:#1a1408}
-#demo-trav-panel{position:fixed;left:12px;top:150px;z-index:41;width:300px;max-width:calc(100vw - 24px);max-height:60vh;overflow:auto;background:#f6efdc;color:#2a2214;border:2px solid #c9a24a;border-radius:12px;font:13px/1.4 system-ui,sans-serif;box-shadow:0 8px 26px rgba(0,0,0,.45)}
+#demo-trav-panel{position:fixed;left:12px;top:150px;z-index:41;width:300px;max-width:calc(100vw - 24px);max-height:60vh;overflow:auto;background:#f6efdc;color:#2a2214;border:2px solid #c9a24a;border-radius:12px;font:var(--t2)/1.4 var(--ui);box-shadow:0 8px 26px rgba(0,0,0,.45)}
 #demo-trav-panel header{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid rgba(201,162,74,.5);font-weight:700}
 #demo-trav-panel header button{margin-left:auto}
 #demo-trav-panel .dt-body{padding:8px 10px 10px}
