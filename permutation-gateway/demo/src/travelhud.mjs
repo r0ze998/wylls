@@ -12,6 +12,8 @@
 //                it shrinks to its pack icon + the visitor count (`pickCompact`; same colours, the full words stay its
 //                screen-reader name and tooltip) in the first free place of: the usual places, right of the goal card, the
 //                strip above the card — town plates count as taken there. It is the full button again once that has room.
+//                (fix-503-btn3, owner Q-503B2-1 (b), r0ze 2026-12-09 21:34) On an upright phone the town plates are taken
+//                boxes for the full button too; on a desktop and a phone held sideways a plate is map for it, as before.
 //                It lives under the page's HUD, so it can never be on top of a control.
 //   the panel    who it is, where it walks, Talk (the next of its 3 lines; which line is next is saved in the demo's
 //                save, section `travelers`, v 1) and, while it is visiting your village, Trade: buy or sell 10 ore at
@@ -193,6 +195,17 @@ export function clearDrop(marks, blocks, max = Infinity, air = 4) {
   return null;
 }
 
+/**
+ * (fix-503-btn4, owner Q-503T-1 (a), r0ze 2026-12-09 18:05) What the goal-card nudge does with the camera now: 'skip' — no
+ * camera, or the player moved it (a drag, a pinch, a touch that halted a flight: never again at this place); 'wait' — a
+ * flight of the page's own is under way (the landing after joining, the opening dive, a nudge): looked at again when it
+ * ends; 'look' — at rest where the page put it. The landing used to leave the nudge waiting on the camera with nothing to
+ * wake it once it arrived. Pure (tests read it).
+ */
+export const cardLook = cam => (!cam?.view || cam.userMoved ? 'skip' : cam.moving ? 'wait' : 'look');
+/** How soon the nudge looks again while the page's own flight is under way (ms). */
+export const CARD_WAIT_MS = 120;
+
 const CSS = `
 .demo-trav{position:fixed;z-index:3;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;font:700 11px/1 var(--ui);background:none;border:0;padding:0;cursor:pointer;color:inherit}
 .demo-trav svg{filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
@@ -315,6 +328,10 @@ export function startTravelHud(doc = globalThis.document) {
     // (a tablet's left column can be full from the goal card down to the plate: then beside that column, from low to high)
     const col = Math.max(edge, ...taken.filter(b => b.l < edge + 4 && b.r < innerWidth / 2).map(b => b.r)) + 8;
     const next = innerWidth < 760 ? [] : Array.from({ length: 8 }, (_, i) => ({ left: col, top: innerHeight - 170 - h - i * 44 }));
+    // (fix-503-btn3, owner Q-503B2-1 (b), r0ze 2026-12-09 21:34) on an upright phone only the town plates are taken boxes for
+    //  the FULL button (and its group) too, not only for the chip; desktop and sideways keep main's rule (a plate is map there)
+    const plates = upright ? [...doc.querySelectorAll('#demo-castles .demo-castle')].filter(seen).map(box).filter(b => b.r > b.l && b.b > b.t) : [];
+    const fullTaken = upright ? [...taken, ...plates] : taken;
     // (recs-lp41-43, owner Q-LP42-2 (b): the Relations button is placed here WITH this one — one group, one slot finder —
     //  so it keeps its place beside Travelers. Where the group stands now comes first while it is still free map: it
     //  moves only when it must (fix-relations2's rule, now for both). The slots are this button's own, for the group's box)
@@ -330,7 +347,7 @@ export function startTravelHud(doc = globalThis.document) {
         const now = cur && rel.dataset.group === sh.kind && Number.isFinite(cur.left) && Number.isFinite(cur.top) ? cur : null;
         return [now, ...(innerWidth < 760 ? [ab, under, bs] : [bs, under, ab, ...nx])];
       };
-      const g = pickGroup(groupShapes(w, h, rw, rh), slotsFor, { w: innerWidth, h: innerHeight }, taken, hit);
+      const g = pickGroup(groupShapes(w, h, rw, rh), slotsFor, { w: innerWidth, h: innerHeight }, fullTaken, hit);
       at = g ? g.parts[0] : null;
       if (g) {
         const rl = `${g.parts[1].left}px`, rt = `${g.parts[1].top}px`;
@@ -340,16 +357,15 @@ export function startTravelHud(doc = globalThis.document) {
         if (rel.dataset.gtop !== String(g.top)) rel.dataset.gtop = String(g.top);
         rel.classList.add('placed');
       } else if (rel.dataset.group) delete rel.dataset.group;
-    } else at = pickSlot(innerWidth < 760 ? [above, under, beside] : [beside, under, above, ...next], w, h, { w: innerWidth, h: innerHeight }, taken, hit);
+    } else at = pickSlot(innerWidth < 760 ? [above, under, beside] : [beside, under, above, ...next], w, h, { w: innerWidth, h: innerHeight }, fullTaken, hit);
     // (fix-503-btn2, owner Q-503B-1 (a)) an upright phone where the full button fits nowhere: the compact chip, in the usual
     //  places, then right of the goal card, then the strip above it; the town plates are taken boxes for it
     let compact = false, bh = h;
     if (!at && upright && mini) {
-      const plates = [...doc.querySelectorAll('#demo-castles .demo-castle')].filter(seen).map(box).filter(b => b.r > b.l && b.b > b.t);
       const usual = sh => [{ left: edge, top: low - sh.h - 8 }, under, seen(tag) ? { left: box(tag).r + 8, top: (box(tag).t + box(tag).b - sh.h) / 2 } : null];
       const rm = grouped ? { w: Math.ceil(rel.offsetWidth), h: Math.ceil(rel.offsetHeight) } : null;
       const cur = grouped && list.classList.contains('placed') && rel.dataset.group ? { kind: rel.dataset.group, left: parseFloat(list.style.left), top: parseFloat(rel.dataset.gtop) } : null;
-      const c = pickCompact(mini, rm, usual, seen(card) ? box(card) : null, edge, view, [...taken, ...plates], hit, cur);
+      const c = pickCompact(mini, rm, usual, seen(card) ? box(card) : null, edge, view, fullTaken, hit, cur);
       if (c) {
         compact = true; bh = mini.h; at = c.at;
         if (c.g) {
@@ -477,11 +493,12 @@ export function startTravelHud(doc = globalThis.document) {
   // the card). While the camera rests where the page put it (not moved by the player), the map is moved down just
   // enough that no marker on screen starts under (or above, in the strip it would walk down from) the card or the
   // Travelers button: zoom kept, at most twice per place the page put the camera (the opening, the landing after
-  // joining), never after a drag or a pinch, none while the card is unfolded (owner r0ze 2026-12-09 18:05, Q-503T-1 (a),
+  // joining — looked at again once that flight ends: cardLook, fix-503-btn4), never after a drag or a pinch, none while the card is unfolded (owner r0ze 2026-12-09 18:05, Q-503T-1 (a),
   // inbox 2026-12-09-1805-r0ze-503t.md). A traveler that later walks under the card is still in the Travelers list.
   let cardKey = '', cardMine = '', cardPans = 0;
   function clearCard() {
     const cam = map?.cam;
+    if (innerWidth < 760 && cardLook(cam) === 'wait') { loop.wakeIn(CARD_WAIT_MS); return; }
     if (innerWidth >= 760 || !cam?.view || cam.userMoved || cam.moving || typeof map.unproject !== 'function' || typeof map.setView !== 'function') return;
     const card = doc.getElementById('demo-goal');
     // (each block reaches up to the top of the screen: a marker in the strip above the card, or walking down into sight
@@ -508,6 +525,9 @@ export function startTravelHud(doc = globalThis.document) {
     map.setView({ x: v.x + b.x - a.x, y: v.y + b.y - a.y, zoom: v.zoom }, { auto: true, ms: calm ? 0 : 450, kind: 'fly' });
     cardPans++;
     const w = cam.view; cardMine = `${w.x}|${w.y}|${w.zoom}`;
+    // (fix-503-btn4: the key was the camera's before this nudge; the page's opening frame (fmap open, again when a sheet
+    //  settles after joining) can put the camera back exactly there — a new place the page put it, looked at again)
+    cardKey = '';
     loop.wake();
   }
 
