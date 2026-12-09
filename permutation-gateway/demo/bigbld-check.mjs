@@ -1,13 +1,16 @@
 #!/usr/bin/env node
-// multitile-bld: the headline buildings over 2–3 hexes (map/bigbld.mjs, demo/src/bigbld-hud.mjs, ?bigbld=on) on the built
+// multitile-bld: the headline buildings over 2–3 hexes (map/bigbld.mjs, demo/src/bigbld-hud.mjs; ON BY DEFAULT in the
+// walletless demo since owner r0ze 2026-12-09 11:01 Q-MTB-5 (b), ?bigbld=off / ?tiles=off turn them off) on the built
 // demo's REAL map at the page's own zoom (headless Chromium, muted — --mute-audio AND the game's sound/music off before
 // the page loads —, the Pages host routed in the browser as tile-paths-check.mjs: no server, no port).
-// Two sessions at the same turn: ON (?bigbld=on) and the default (= the switch off, the map as on main). Both stage the
+// Three sessions at the same turn: the DEFAULT address (no switch: ON), ?bigbld=off (the map as on main) and ?tiles=off
+// (every tile switch off: no big building either; plans and sprites only, no stills or frame rate). All stage the
 // same path art (?bigbldcheck=1: a complete great work, the observatory, the council's hall on surveyed land, in a
 // layer of the map's own — the demo reaches a complete great work only late), then for each building planned ON it
 // screenshots ON / OFF at the same spot, selects a covered hex (the sprite fades), and measures the frame rate panning
 // over the great work (median of 3 runs) both ways.
-// Checks: every bigbld sprite asked for loaded; the default asks for none; no console / page / HTTP error; each planned
+// Checks: by default every bigbld sprite asked for loaded; ?bigbld=off and ?tiles=off ask for none and hand the painter
+// nothing; no console / page / HTTP error; each planned
 // footprint is 2 or 3 hexes of land including the art's own tile; selecting a covered hex fades that building; the
 // world's summary is the same either way (visual only).
 //   node bigbld-check.mjs [--dir dist] [--shots DIR] [--turns 60] [--phone] [--lang en] [--nation 1] [--fps-secs 6]
@@ -52,7 +55,8 @@ const SILENT = () => {
 };
 const browser = await chromium.launch(muted({ headless: true }));
 let staged = null, planOn = null;
-async function session(on) {
+async function session(mode) {
+  const on = mode === 'default', light = mode === 'tiles-off';
   const context = await browser.newContext({ viewport, deviceScaleFactor: opt.phone ? 2 : 1, isMobile: opt.phone, hasTouch: opt.phone, locale: 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
   await context.addInitScript(SILENT);
   await context.route('**/*', route);
@@ -61,7 +65,7 @@ async function session(on) {
   page.on('pageerror', e => problems.push(`page error: ${e.message}`));
   page.on('console', m => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
   page.on('response', r => { const u = r.url(); if (/\/art\/bigbld\//.test(u)) art.set(u, r.status()); else if (r.status() >= 400) problems.push(`HTTP ${r.status()} ${u}`); });
-  await page.goto(base + `frontier/index.html?lang=${opt.lang}&bigbldcheck=1${on ? '&bigbld=on' : ''}`);
+  await page.goto(base + `frontier/index.html?lang=${opt.lang}&bigbldcheck=1${mode === 'off' ? '&bigbld=off' : mode === 'tiles-off' ? '&tiles=off' : ''}`);
   await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 60_000 });
   await page.locator('[data-act="pick-faction"]').nth(Number(opt.nation)).click();
   await page.locator('[data-stable="join-go"]:not([disabled])').first().click({ timeout: 30_000 });
@@ -120,7 +124,7 @@ async function session(on) {
     const pl = on ? await page.evaluate(() => globalThis.__wyllsBigBld.last()) : [];
     const mine = pl.find(e => e.foot.some(u => u.p === s.p && u.q === s.q && u.tile === s.tile)) ?? null;
     plans.push({ ...s, plan: mine });
-    if (opt.shots) { await page.screenshot({ path: `${opt.shots}/${tag}-${s.id}-${on ? 'after' : 'before'}.png` }); say(`shot ${s.id} ${on ? 'after' : 'before'} at ${s.p},${s.q},${s.tile}${mine ? ` over ${mine.foot.length} hexes ${mine.foot.map(u => u.name).join('/')}` : ''}`); }
+    if (opt.shots && !light) { await page.screenshot({ path: `${opt.shots}/${tag}-${s.id}-${on ? 'default-on' : 'bigbld-off'}.png` }); say(`shot ${s.id} ${on ? 'default-on' : 'bigbld-off'} at ${s.p},${s.q},${s.tile}${mine ? ` over ${mine.foot.length} hexes ${mine.foot.map(u => u.name).join('/')}` : ''}`); }
   }
   let fade = null;
   if (on) {
@@ -139,23 +143,28 @@ async function session(on) {
     }
   }
   const runs = [];
-  if (staged[0]) {
+  const hook = await page.evaluate(() => globalThis.__wyllsBigBld?.on ?? null);
+  if (staged[0] && !light) {
     await fly(staged[0].p, staged[0].q, staged[0].tile);
     for (let k = 0; k < 3; k++) runs.push(await page.evaluate(secs => new Promise(res => { const m = globalThis.__mtbMap, v0 = { ...m.cam.view ?? {} }; let n = 0; const t0 = performance.now(); const f = () => { n++; const dt = performance.now() - t0; try { if (Number.isFinite(v0.x)) m.setView({ x: v0.x + 40 * Math.sin(dt / 600), y: v0.y, zoom: v0.zoom }, { ms: 0 }); } catch { /* */ } if (dt < secs * 1000) requestAnimationFrame(f); else res(Math.round(n / (dt / 1000) * 10) / 10); }; requestAnimationFrame(f); }), Number(opt['fps-secs'])));
   }
   const fps = runs.slice().sort((a, b) => a - b)[1] ?? null;
-  say(`${on ? 'ON ' : 'OFF'} ${tag} turn ${sum.turn} zoom ${zoom} fps median ${fps} of ${JSON.stringify(runs)}`);
+  say(`${mode} ${tag} turn ${sum.turn} zoom ${zoom} fps median ${fps} of ${JSON.stringify(runs)}`);
   await context.close();
-  return { sum, problems, art, plans, fade, fps, runs, zoom, silent };
+  return { sum, problems, art, plans, fade, fps, runs, zoom, silent, hook };
 }
-const on = await session(true);
+const on = await session('default');
 planOn = on.plans;
-const off = await session(false);
+const off = await session('off');
+const tilesOff = await session('tiles-off');
 check(on.silent.ffx?.includes('"muted":true') && on.silent.bgm?.includes('"on":false'), `game sound and music off in the page (${JSON.stringify(on.silent)})`);
-check(on.problems.length === 0, `no errors with ?bigbld=on (${on.problems.slice(0, 3).join(' | ')})`);
-check(off.problems.length === 0, `no errors by default (${off.problems.slice(0, 3).join(' | ')})`);
-check(on.art.size > 0 && [...on.art.values()].every(s => s === 200), `bigbld sprites asked ${on.art.size}, all 200`);
-check(off.art.size === 0, `the default (switch off) asks for no bigbld sprite (${off.art.size})`);
+check(on.problems.length === 0, `no errors by default (${on.problems.slice(0, 3).join(' | ')})`);
+check(off.problems.length === 0, `no errors with ?bigbld=off (${off.problems.slice(0, 3).join(' | ')})`);
+check(tilesOff.problems.length === 0, `no errors with ?tiles=off (${tilesOff.problems.slice(0, 3).join(' | ')})`);
+check(on.art.size > 0 && [...on.art.values()].every(s => s === 200), `by default (no switch in the address) bigbld sprites asked ${on.art.size}, all 200`);
+check(on.hook === true, `by default the painter has the planner (${on.hook})`);
+check(off.art.size === 0 && off.hook === false, `?bigbld=off asks for no bigbld sprite (${off.art.size}) and hands the painter nothing (${off.hook})`);
+check(tilesOff.art.size === 0 && tilesOff.hook === false, `?tiles=off asks for no bigbld sprite (${tilesOff.art.size}) and hands the painter nothing (${tilesOff.hook})`);
 check(staged.length === 3, `three buildings staged on surveyed land round the player's village (${staged.map(s => s.id).join(', ')})`);
 for (const x of planOn) {
   const n = x.plan?.foot?.length ?? 0, want = x.id.startsWith('work_') ? 3 : 2;
@@ -165,7 +174,7 @@ check(planOn.some(x => x.plan), `at least one building drawn over several hexes 
 check(on.fade === true, `selecting a covered hex fades the building (${on.fade})`);
 const state = x => JSON.stringify(on.sum.turn === off.sum.turn ? x : { holders: x.holders, known: x.known, marker: x.marker });
 check(state(on.sum) === state(off.sum) && Math.abs(on.sum.turn - off.sum.turn) <= 3, `the same world either way (${JSON.stringify(on.sum)} vs ${JSON.stringify(off.sum)})`);
-const report = { view: tag, turns: Number(opt.turns), zoom: on.zoom, fpsOn: on.fps, fpsOff: off.fps, runsOn: on.runs, runsOff: off.runs, staged, plans: planOn, fade: on.fade, sprites: on.art.size, fails };
+const report = { view: tag, turns: Number(opt.turns), zoom: on.zoom, fpsOn: on.fps, fpsOff: off.fps, runsOn: on.runs, runsOff: off.runs, staged, plans: planOn, fade: on.fade, sprites: on.art.size, spritesOff: off.art.size, spritesTilesOff: tilesOff.art.size, fails };
 say(JSON.stringify(report));
 if (opt.shots) writeFileSync(`${opt.shots}/report-${tag}.json`, JSON.stringify(report, null, 2));
 await browser.close();

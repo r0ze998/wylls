@@ -65,6 +65,14 @@ node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --pre-join   
   coasts, the climate's own water elsewhere) — and draws one river (8 fixed land tiles of province 0,2, the page's river
   art) whose mouth is a delta. Decoration only: the world bundle, the world id, the rules and every number are the same
   (the survey sees the sea for the fog but does not count it). `?tilesea=off` (or `?tiles=off`): bare paper past the land.
+  The big buildings (multitile-bld; owner Q-MTB-5 (b), 2026-12-09: **on by default** in this demo): `src/bigbld-hud.mjs` →
+  `web/frontier/map/bigbld.mjs`, in the same chunk. A complete great work is drawn as one sprite over 3 hexes, the world
+  council's hall and the observatory academy over 2 — only where the neighbouring hexes are free surveyed land, else the
+  one-hex art as before; a host or the selection on a covered hex fades the sprite to 50 %. Decoration only: the building
+  still stands on its one tile for every rule, number and record. Its art (`art/bigbld/`, 18 sprites × 3 sizes, ≈ 220 KiB)
+  is fetched sprite by sprite when one is first drawn. `?bigbld=off` (or `?tiles=off`): the one-hex art, none of it loaded.
+  Only this demo starts it: a local world and the devnet page draw the map as before. `node bigbld-check.mjs --shots DIR
+  [--phone]` plays the default address, `?bigbld=off` and `?tiles=off` in muted headless Chromium.
 - `frontier/demo-world.js` — `src/boot.mjs` bundled by esbuild (the page's modules it borrows — keys, codecs, clash
   arguments, clock — are marked side-effect free there, so it carries no text tables or UI: ≈ 640 KiB; `check.mjs` allows under 1,024): the screenshot suite's sample world
   (`screens/liveworld.mjs`: M1 rules in the real herald/relay shapes, clashes by the same `frontier.wasm`, other

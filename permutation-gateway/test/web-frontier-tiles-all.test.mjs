@@ -12,7 +12,7 @@ const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
 const SPRITES = '../../permutation-server/web/frontier/map/sprites.mjs';
 
 test('one switch list: each name, its alias, `0` as off, and ?tiles=off for all', () => {
-  assert.deepEqual([...TILE_SWITCHES], ['tileart', 'tileprops', 'edges', 'pathvariety', 'tilefx', 'tilewater', 'tilesea']);   // (tile-water added its own; demo-sea the sea and river)
+  assert.deepEqual([...TILE_SWITCHES], ['tileart', 'tileprops', 'edges', 'pathvariety', 'tilefx', 'tilewater', 'tilesea', 'bigbld']);   // (tile-water added its own; demo-sea the sea and river; multitile-bld the big buildings, on by default since Q-MTB-5 (b))
   for (const n of TILE_SWITCHES) {
     assert.equal(tileSwitchOff(n, ''), false, `${n} on by default`);
     assert.equal(tileSwitchOff(n, `?${n}=off`), true, `?${n}=off`);

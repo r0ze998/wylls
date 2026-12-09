@@ -1,14 +1,14 @@
 // multitile-bld (owner r0ze 2026-12-09 10:06–10:08 「マス目を何個か使う建物も欲しいかも」 → 見た目だけ): the win paths'
 // headline buildings (the complete great work, the council's hall, the observatory) drawn as ONE sprite over 2–3 hexes —
 // web/frontier/map/bigbld.mjs (the planner), map/sprites.mjs setBigBuildings (the painter's hook), demo/src/bigbld-hud.mjs
-// (the walletless demo's starter, ?bigbld=on, DEFAULT OFF), art/bigbld/<size>/<sprite>.webp (Blender, bigbld3d.py).
+// (the walletless demo's starter, ON BY DEFAULT there — owner r0ze 2026-12-09 11:01 Q-MTB-5 (b) —, ?bigbld=off), art/bigbld/<size>/<sprite>.webp (Blender, bigbld3d.py).
 // Held here: every sprite at three sizes with the cell's size; the plan covers only free hexes (else the one-hex art), is
-// deterministic, never overlaps two buildings, fades under a host or the selection; the switch is off by default and
-// ?tiles=off wins; the painter draws the big sprite after the props and BEFORE the hosts (units are never under it) and
+// deterministic, never overlaps two buildings, fades under a host or the selection; the switch is on by default in the
+// demo, off with ?bigbld=off and with ?tiles=off, and no other page (local world, devnet) hands the painter anything; the painter draws the big sprite after the props and BEFORE the hosts (units are never under it) and
 // a covered hex draws nothing of its own; the planner reads no world, rule or record (no import at all).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { BIG_ART, BIG_CELLS, BIG_SHAPES, BIG_FADE, planBig, createBigBuildings } from '../../permutation-server/web/frontier/map/bigbld.mjs';
 import { PATH_ART } from '../../permutation-server/web/frontier/map/pathtiles.mjs';
 import { bigBldOn, startBigBuildings } from '../demo/src/bigbld-hud.mjs';
@@ -118,16 +118,35 @@ test('planBig is deterministic: the same plan whatever order the tiles come in',
   }
 });
 
-test('the switch: OFF by default; ?bigbld=on|1 turns it on; ?bigbld=off and ?tiles=off win; off = the painter gets nothing', () => {
-  assert.equal(bigBldOn(''), false);
-  assert.equal(bigBldOn('?lang=en'), false);
+test('the switch: ON by default in the demo; ?bigbld=off|0 and ?tiles=off|0 turn it off; off = the painter gets nothing', () => {
+  assert.equal(bigBldOn(''), true);
+  assert.equal(bigBldOn('?lang=en'), true);
   assert.equal(bigBldOn('?bigbld=on'), true);
   assert.equal(bigBldOn('?bigbld=1'), true);
   assert.equal(bigBldOn('?bigbld=off'), false);
-  assert.equal(bigBldOn('?bigbld=on&tiles=off'), false);
-  let set = 0;
-  const stop = startBigBuildings({ set: () => { set++; } });   // (no address in node: off)
-  assert.equal(set, 0); stop();
+  assert.equal(bigBldOn('?lang=en&bigbld=0'), false);
+  assert.equal(bigBldOn('?tiles=off'), false, '?tiles=off overrides everything');
+  assert.equal(bigBldOn('?tiles=0'), false);
+  assert.equal(bigBldOn('?bigbld=on&tiles=off'), false, '?tiles=off wins over ?bigbld=on');
+  assert.equal(bigBldOn('?tileart=off&tileprops=off'), true, 'another tile switch does not turn it off');
+  // the starter: by default the painter gets the planner (and null again on stop); switched off it gets nothing
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'location'), hadBig = Object.getOwnPropertyDescriptor(globalThis, '__wyllsBigBld');
+  const at = (search) => Object.defineProperty(globalThis, 'location', { value: { search }, configurable: true, writable: true });
+  try {
+    for (const [search, want] of [['', true], ['?lang=en', true], ['?bigbld=off', false], ['?bigbld=0', false], ['?tiles=off', false], ['?bigbld=on&tiles=off', false]]) {
+      at(search);
+      const got = [];
+      const stop = startBigBuildings({ set: (b) => { got.push(b); } });
+      if (want) { assert.equal(got.length, 1, search); assert.equal(got[0].plan.length, 2); assert.equal(got[0].fade, BIG_FADE); assert.equal(globalThis.__wyllsBigBld.on, true); }
+      else { assert.equal(got.length, 0, `${search}: nothing handed over`); assert.notEqual(globalThis.__wyllsBigBld?.on, true); }
+      stop();
+      if (want) assert.deepEqual(got.slice(1), [null], `${search}: stop takes it back`);
+      delete globalThis.__wyllsBigBld;
+    }
+  } finally {
+    if (had) Object.defineProperty(globalThis, 'location', had); else delete globalThis.location;
+    if (hadBig) Object.defineProperty(globalThis, '__wyllsBigBld', hadBig); else delete globalThis.__wyllsBigBld;
+  }
   const h = createBigBuildings();
   assert.ok(Object.isFrozen(h)); assert.equal(h.plan, planBig); assert.equal(h.fade, BIG_FADE);
 });
@@ -141,8 +160,23 @@ test('the painter: covered hexes draw nothing; the big sprite after the props an
   assert.match(s, /if \(BIG && !far && has\('props'\)\)/, 'not in the far bitmaps');
   // the hook is set by the walletless demo alone (no other page imports the setter)
   const app = src('../demo/src/page-app.mjs');
-  assert.match(app, /\/\[\?&\]\(bigbld=\(on\|1\)\|bigbldcheck=1\)\(&\|\$\)\/\.test\(globalThis\.location\?\.search \?\? ''\)\) pathFxChunk\(\)\.then\(\(\{ startBigBuildings \}\)/);
-  for (const f of ['../../permutation-server/web/frontier/app.mjs', '../../permutation-server/web/frontier/map/fmap.mjs', '../../permutation-server/web/app.mjs']) assert.doesNotMatch(src(f), /setBigBuildings/, f);
+  // (default on: the demo's page asks the lazy chunk for the starter with no address test of its own — bigbld-hud.mjs reads the switch)
+  assert.match(app, /^if \(globalThis\.document\) pathFxChunk\(\)\.then\(\(\{ startBigBuildings \}\) => startBigBuildings\(\{ set: setBigBuildings, FS: fstate\.FS \}\)/m);
+  assert.match(src('../demo/src/bigbld-hud.mjs'), /^export const bigBldOn = \(search = globalThis\.location\?\.search \?\? ''\) => !tileSwitchOff\('bigbld', search\);$/m);
+  assert.match(src('../demo/src/bigbld-hud.mjs'), /\n  if \(!bigBldOn\(\) \|\| typeof set !== 'function'\) \{\n/);
+  // local worlds and devnet draw as on main: the page's own code (web/, every .mjs/.js/.html) never calls the setter and
+  // never loads the planner — BIG stays null there, whatever the address says; only the demo's sources name them
+  const web = new URL('../../permutation-server/web/', import.meta.url);
+  const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap(d => d.isDirectory() ? (d.name === 'art' || d.name === 'vendor' || d.name === 'node_modules' ? [] : walk(new URL(`${d.name}/`, dir))) : /\.(mjs|js|html)$/.test(d.name) ? [new URL(d.name, dir)] : []);
+  const files = walk(web);
+  assert.ok(files.length > 100, `${files.length} page files read`);
+  for (const f of files) {
+    const rel = f.pathname.slice(web.pathname.length), t = readFileSync(f, 'utf8');
+    if (rel === 'frontier/map/sprites.mjs') { assert.equal(t.split('setBigBuildings').length - 1, 1, 'sprites.mjs only declares the setter'); assert.doesNotMatch(t, /bigbld(-hud)?\.mjs['"`]/); continue; }
+    if (rel === 'frontier/map/bigbld.mjs') continue;
+    assert.doesNotMatch(t, /setBigBuildings|bigbld(-hud)?\.mjs['"`]/, rel);   // (no call of the setter, no import of the planner or the starter; a comment may name the file)
+  }
+  assert.match(s, /\nlet BIG = null;\n/, 'null until the demo hands the planner over');
   assert.match(src('../demo/src/pathfx-lazy.mjs'), /export \{ startBigBuildings \} from '\.\/bigbld-hud\.mjs';/, 'in the lazy chunk, not the first-load script');
 });
 

@@ -107,6 +107,7 @@ if (globalThis.document) pathFxChunk().then(({ startDiplomacyFx }) => whenParsed
 // ?bld2=off keeps the code art). In the same lazy chunk: the first-load budget is unchanged
 if (globalThis.document) pathFxChunk().then(({ startBuildings2 }) => whenParsed(() => startBuildings2({ fx: pathFx, invalidate: fstate.invalidate })), () => { /* no chunk: the code art */ });
 // multitile-bld: the headline buildings (the complete great work, the council's hall, the observatory) as one sprite over
-// 2–3 free hexes (bigbld-hud.mjs, visual only). DEFAULT OFF: only ?bigbld=on asks the chunk for it (?bigbldcheck=1: the checks' staging); the same lazy chunk
+// 2–3 free hexes (bigbld-hud.mjs, visual only). ON BY DEFAULT here (owner r0ze 2026-12-09 11:01, Q-MTB-5 (b)); ?bigbld=off
+// or ?tiles=off: nothing is handed to the painter — the one-hex art (bigbld-hud.mjs reads the switch). The same lazy chunk
 import { setBigBuildings } from '../../../permutation-server/web/frontier/map/sprites.mjs';
-if (globalThis.document && /[?&](bigbld=(on|1)|bigbldcheck=1)(&|$)/.test(globalThis.location?.search ?? '')) pathFxChunk().then(({ startBigBuildings }) => startBigBuildings({ set: setBigBuildings, FS: fstate.FS }), () => { /* no chunk: the one-hex art */ });
+if (globalThis.document) pathFxChunk().then(({ startBigBuildings }) => startBigBuildings({ set: setBigBuildings, FS: fstate.FS }), () => { /* no chunk: the one-hex art */ });

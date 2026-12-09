@@ -436,8 +436,9 @@ export function setTileWater(water) { WATER = water ?? null; for (const a of ART
 export const tileWater = () => WATER;
 /**
  * multitile-bld: a few headline buildings of the win paths drawn as ONE sprite over 2–3 hexes (map/bigbld.mjs:
- * {version, plan, fade, selected}), VISUAL ONLY. A lazy chunk's object, handed over by the walletless demo behind
- * ?bigbld=on (demo/src/bigbld-hud.mjs); null on every other page and by default: the one-hex art, as ever.
+ * {version, plan, fade, selected}), VISUAL ONLY. A lazy chunk's object, handed over by the walletless demo
+ * (demo/src/bigbld-hud.mjs; ?bigbld=off or ?tiles=off: not handed over); null until then and on every other page:
+ * the one-hex art, as ever.
  */
 let BIG = null;
 export function setBigBuildings(big) { BIG = big ?? null; for (const a of ARTS) { a.modelSig = null; a.onLoad(); } }
@@ -1922,7 +1923,7 @@ export class SpriteArt {
     // before what stands on it (it ran across the crowns of a wood and the face of a mountain once those stood upright),
     // and so under the hosts, the people and their labels too
     if (has('props') && !far) for (const e of entries) if (e.fog !== 'unopened' && !e.sea) this.frame(ctx, { p: e.p, q: e.q, fog: 'clear', selected: e.selected, zoom, sv: svOf(e), survey });
-    // (multitile-bld, ?bigbld=on in the walletless demo: map/bigbld.mjs plans which free hexes a headline building's sprite
+    // (multitile-bld, the walletless demo unless ?bigbld=off: map/bigbld.mjs plans which free hexes a headline building's sprite
     //  covers this frame — surveyed open land with nothing standing, away from the hero's ring; else the one-hex art)
     let bigAt = null;
     if (BIG && !far && has('props')) {

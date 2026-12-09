@@ -7,9 +7,10 @@
 //   ?tilefx=off       tile-fx: ambient effects on tiles (also off with Effects off / reduced motion)
 //   ?tilewater=off    tile-water: the water's looks, on-water props and effects (map/tilewater.mjs) — demo/src/tilewater-start.mjs
 //   ?tilesea=off      demo-sea: the sea past the land's edge and the demo's river (map/tilesea.mjs) — demo/src/tilesea-start.mjs
+//   ?bigbld=off       multitile-bld: the headline buildings over 2–3 hexes (map/bigbld.mjs; the one-hex art instead) — demo/src/bigbld-hud.mjs
 //   ?tiles=off        all of the above at once (the map as on main before the tile work)
 // A value of `off` or `0` switches off. No import: this file is in the first-load script (a few hundred bytes).
-export const TILE_SWITCHES = Object.freeze(['tileart', 'tileprops', 'edges', 'pathvariety', 'tilefx', 'tilewater', 'tilesea']);
+export const TILE_SWITCHES = Object.freeze(['tileart', 'tileprops', 'edges', 'pathvariety', 'tilefx', 'tilewater', 'tilesea', 'bigbld']);
 const ALIASES = Object.freeze({ tileprops: ['props'] });
 
 /** Is the tile switch `name` off in the address `search` (default: the page's)? `?tiles=off` turns every one off. */

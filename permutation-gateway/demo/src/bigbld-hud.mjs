@@ -3,17 +3,14 @@
 // it hands the painter (map/sprites.mjs setBigBuildings, the page's own setter) a planner; nothing of the world's state,
 // a rule, a number or the record is read or written here. Started from the lazy chunk (pathfx-lazy.mjs; page-app.mjs):
 // not part of the first-load budget (demo/check.mjs).
-// DEFAULT OFF (the tile-feature rule): only ?bigbld=on (or 1) in the address installs it; ?tiles=off / ?bigbld=off win.
+// ON BY DEFAULT in the walletless demo (owner r0ze 2026-12-09 11:01, Q-MTB-5 (b)); ?bigbld=off (or 0) turns it off and
+// ?tiles=off turns it off with every other tile switch (map/tileswitch.mjs). No other page starts it.
 import { createBigBuildings } from '../../../permutation-server/web/frontier/map/bigbld.mjs';
 import { tileSwitchOff } from '../../../permutation-server/web/frontier/map/tileswitch.mjs';
 import { setPathLayer } from '../../../permutation-server/web/frontier/map/pathtiles.mjs';
 
-/** Is the switch on in the address `search` (default: the page's)? On only with ?bigbld=on|1, never with ?tiles=off. */
-export function bigBldOn(search = globalThis.location?.search ?? '') {
-  let v = null;
-  try { v = new URLSearchParams(search).get('bigbld'); } catch { return false; }
-  return (v === 'on' || v === '1') && !tileSwitchOff('bigbld', search);
-}
+/** Is the switch on in the address `search` (default: the page's)? On unless ?bigbld=off|0 or ?tiles=off|0. */
+export const bigBldOn = (search = globalThis.location?.search ?? '') => !tileSwitchOff('bigbld', search);
 
 /** Start: `set` the painter's setter (sprites.mjs setBigBuildings), `FS` the page's state (the selected tile). Returns stop. */
 export function startBigBuildings({ set = null, FS = null } = {}) {
