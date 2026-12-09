@@ -130,3 +130,62 @@ test('the shared painter starts every tile feature off: its holders are null unt
   assert.deepEqual(wants, ['let EDGES_WANTED = false;', 'EDGES_WANTED = true;'], 'only enableTileEdges asks');
   assert.match(s.match(/^export function enableTileEdges\(\) \{\n([\s\S]*?)^\}/m)?.[1] ?? '', /^\s*EDGES_WANTED = true;$/m, '... in enableTileEdges');
 });
+
+// verify-pr643 F-1 (2026-12-09): the dark ring round the world view's village marks (BIOME_WORLD.ring, fix-0730-tiles
+// Q-LPT-4 (b)) is part of the tile look. The realm painter is run here on a recording canvas: without a look (the
+// frontier-only build of local play and the devnet page; the demo under ?tiles=off / ?tileart=off) it draws the marks
+// call for call as main did.
+const RING_INK = 'rgba(20,26,24,0.85)';
+/** Run SpriteArt.paintRealms at the world view over three marks (a town, a city, a stronghold); returns the canvas calls. */
+async function paintMarks() {
+  const m = await import(`../../${SPRITES}`);
+  const calls = [];
+  const state = {};
+  const ctx = new Proxy({}, {
+    get: (_, k) => (k in state ? state[k] : (...a) => { calls.push([k, ...a.map(v => (typeof v === 'number' ? +v.toFixed(3) : v)), ...(k === 'fill' ? [state.fillStyle] : k === 'stroke' ? [state.strokeStyle, +state.lineWidth.toFixed(3)] : [])]); }),
+    set: (_, k, v) => { state[k] = v; return true; },
+  });
+  const art = Object.create(m.SpriteArt.prototype);
+  art.realm = { fill: [], edge: [], holdings: [{ x: 100, y: 50, f: 0, tier: 1 }, { x: 300, y: 80, f: 2, tier: 2 }, { x: 500, y: 20, f: 4, tier: 3 }, { x: 700, y: 20, f: 1, tier: 0 }] };
+  art.realmKey = 'world|0||';   // (no entries: the realm above is taken as built)
+  art.paintRealms(ctx, [], { zoom: 0.1, lod: 'world' });
+  return { m, calls, rings: calls.filter(c => c[0] === 'stroke' && c[1] === RING_INK) };
+}
+test('F-1: a build with no tile look (local play, the devnet page) draws the world view\'s village marks exactly as main — no dark ring', async () => {
+  const { m, calls, rings } = await paintMarks();
+  assert.equal(m.tileLook(), null, 'nothing set a look: the shared painter\'s state in a frontier-only page');
+  assert.equal(rings.length, 0, 'no ring stroke');
+  // main's (225a430e5) calls for three marks (tier 0 is not marked at the world view): per mark the ivory rim and the
+  // nation's disc, then only a mark's own ink edge (a city 1.2 px, a pale nation 0.9 px)
+  assert.equal(calls.filter(c => c[0] === 'arc').length, 6);
+  assert.equal(calls.filter(c => c[0] === 'fill').length, 6);
+  const strokes = calls.filter(c => c[0] === 'stroke');
+  assert.ok(strokes.length >= 1 && strokes.length <= 3, 'the city\'s edge, and a pale nation\'s');
+  for (const c of strokes) assert.ok(c[2] === 12 || c[2] === 9, `an ink edge's width (zoom 0.1), not the ring's: ${c[2]}`);
+  assert.deepEqual(calls.filter(c => c[0] === 'arc').map(c => c[3]), [44, 32, 54, 42, 54, 42], 'ivory rim r + 1.2 px, then the disc (zoom 0.1): nothing wider');
+  // the source: the ring comes after the look's gate, inside the marks' loop
+  const s = src(SPRITES);
+  assert.match(s, /^ {6}if \(!LOOK\) continue;\n {6}ctx\.beginPath\(\); ctx\.arc\(h\.x, h\.y, r \+ \(1\.2 \+ BIOME_WORLD\.ring \/ 2\) \* unit, 0, Math\.PI \* 2\); ctx\.lineWidth = BIOME_WORLD\.ring \* unit; ctx\.strokeStyle = 'rgba\(20,26,24,0\.85\)'; ctx\.stroke\(\);$/m);
+  assert.equal(s.split('BIOME_WORLD.ring').length, 3, 'the ring is drawn in that one statement');
+});
+
+test('F-1: ?tiles=off (and ?tileart=off) draws no ring; the demo with the look on draws one per mark', async () => {
+  const { startTileLook } = await import('../demo/src/tilelook-start.mjs');
+  const { m } = await paintMarks();
+  try {
+    for (const search of ['?tiles=off', '?lang=en&tiles=0', '?tileart=off']) {
+      assert.equal(startTileLook({ search, set: m.setTileLook }), null, search);
+      assert.equal(m.tileLook(), null, `${search}: no look handed to the painter`);
+      assert.equal((await paintMarks()).rings.length, 0, `${search}: no ring`);
+    }
+    const off = (await paintMarks()).calls;
+    assert.ok(startTileLook({ search: '?lang=en', set: m.setTileLook }), 'the demo: the look starts');
+    const on = await paintMarks();
+    assert.equal(on.rings.length, 3, 'one ring per mark (town, city, stronghold)');
+    assert.deepEqual(on.rings.map(c => c[2]), [10, 10, 10], 'BIOME_WORLD.ring = 1 screen px at zoom 0.1');
+    // the ring is the only difference: without its arc + stroke the calls are the ones drawn with no look
+    const rest = on.calls.filter((c, i, all) => !(c[0] === 'stroke' && c[1] === RING_INK) && !(c[0] === 'arc' && all[i + 1]?.[0] === 'stroke' && all[i + 1][1] === RING_INK) && !(c[0] === 'beginPath' && all[i + 2]?.[0] === 'stroke' && all[i + 2][1] === RING_INK));
+    assert.deepEqual(rest, off);
+  } finally { m.setTileLook(null); }
+  assert.equal((await paintMarks()).rings.length, 0, 'the look taken away again: no ring');
+});

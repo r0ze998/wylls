@@ -141,7 +141,7 @@ test('the painter draws path art from the store, big art instead of the props, n
   const s = src('../../permutation-server/web/frontier/map/sprites.mjs');
   assert.match(s, /import \{ PATH_ART, pathTilesNow \} from '\.\/pathtiles\.mjs';/);
   assert.match(s, /pathTilesNow\(\)\.version\];/, 'the model is re-read when the art changes');
-  assert.match(s, /if \(t && !\(t\.site !== undefined && t\.state\)\) t\.path = ids;/);
+  assert.match(s, /if \(t && !\(t\.site !== undefined && t\.state\)\) \{ t\.path = ids; t\.pathN = pathNow\.tintByTile\?\.get\(k\) \?\? null; \}/);
   assert.match(s, /this\.image\('paths', s\.key, id\)/);
   const hud = src('../demo/src/pathtiles-hud.mjs');
   // (tile-paths 2026-12-08: the goal layer's list is kept as `base` — the variations' layer avoids its tiles — and the map

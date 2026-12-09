@@ -42,6 +42,13 @@ node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --pre-join   
   The BLS12-381 pairing code (`sdk/vendor/noble`, ≈ 68 KiB; only sealing a wide march needs it) is a dynamic chunk
   (lazy-budget): a reveal check reads `commitWide` from `seal-wide-commit.mjs`, never `seal-wide.mjs`; `check.mjs` fails
   if the code's hash-to-curve tag shows up in a first-load file.
+  Two more cuts (lazy-budget-2, −68 KiB, no change in play): the chronicle's log reader (`flog.mjs`) reads the
+  generated vector-free table `sdk/frontier/abi-v2-log-kinds.mjs` instead of `abi-v2-logs.mjs`, whose ABI test vectors
+  (≈ 30 KiB of hex) were in both the page bundle and the world bundle; and the battle aftermath (`fx/aftermath.mjs`) is a
+  dynamic chunk, loaded by `fx/aftermath-load.mjs` on idle or at the first battle (bus events heard before are replayed at
+  their own seconds; a failed fetch is retried under `../chunk-….mjs?retry=N`, the slot `build.mjs` fills). `check.mjs`
+  fails if `__wyllsAftermath` or the vectors' `body_without_tail` field shows up in a first-load file. The world bundle's
+  bytes change with it, so the demo's world id changes once (saved demo worlds start fresh, as with any world-bundle change).
   The WYL-16 path effects (economyfx, pathexplore, pathchron, diplomacyfx, pathfx-science, pathtiles-hud) are ONE
   dynamic chunk, `src/pathfx-lazy.mjs`, asked for by the first-load script as it runs (lazy-pathfx, Q-MQ66-6 (b);
   on a normal link it is in within seconds, on Slow 3G ≈ 5 s after the nation buttons): the
@@ -65,6 +72,19 @@ node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --pre-join   
   coasts, the climate's own water elsewhere) — and draws one river (8 fixed land tiles of province 0,2, the page's river
   art) whose mouth is a delta. Decoration only: the world bundle, the world id, the rules and every number are the same
   (the survey sees the sea for the fog but does not count it). `?tilesea=off` (or `?tiles=off`): bare paper past the land.
+  The rest of the tile work is lazy in the same way (tiles-all; player's view: docs/frontier/PLAY-DEMO.md §5c):
+  the ground's looks and biomes (`src/tilelook-start.mjs` → `map/tilelook.mjs`, art `art/looks/`), the path-linked
+  buildings (`src/pathtiles-hud.mjs` → `map/pathtiles-variety.mjs`, art `art/paths/<size>/v_*.webp`) and the ambient
+  tile effects (`map/tilefx.mjs`, installed by `src/page-app.mjs`) ride this chunk; the terrain edges are a chunk of
+  the map painter's own (`map/sprites.mjs loadTileEdges` → `map/tileedges.mjs`, no art), fetched only after
+  `src/page-app.mjs` calls `enableTileEdges()` — local play and the devnet page never do (every tile feature is demo only). Only the switch list
+  `map/tileswitch.mjs` (it imports nothing) is in the first-load script. Switches, `off` or `0`: `?tileart`,
+  `?tileprops` (alias `?props`), `?edges`, `?pathvariety`, `?tilefx`, `?tilefields` (#625: the regions' village fields,
+  `map/tilefields.mjs` in the same lazy chunk), `?tilewater` (#629: the water's looks, props and effects,
+  `map/tilewater.mjs`, started by `src/tilewater-start.mjs` from the same chunk), `?tilesea` (#631: the sea and the river, above), `?tileweather` (#634: rain, snow, ash, sand and mist over the land, `map/tileweather.mjs`; also off with Effects off), `?bigbld` (#649: the big buildings, below); `?tiles=off` is all ten. Apart from that list:
+  `?pathtiles=off` (no path art at all) and `?bld2=off` (the bigger village buildings, `src/buildings2-hud.mjs`) take
+  `off` only. Checks (headless, muted, no port): `node tiles-all-check.mjs` (main vs each switch vs all, fps, world
+  comparison), `tile-art-check.mjs`, `tile-edges-check.mjs`, `tile-paths-check.mjs`, `tile-fx-check.mjs`.
   The big buildings (multitile-bld; owner Q-MTB-5 (b), 2026-12-09: **on by default** in this demo): `src/bigbld-hud.mjs` →
   `web/frontier/map/bigbld.mjs`, in the same chunk. A complete great work is drawn as one sprite over 3 hexes, the world
   council's hall and the observatory academy over 2 — only where the neighbouring hexes are free surveyed land, else the
