@@ -8,8 +8,8 @@
 //   R1  (LP83-4) the result screen opens with its "Victory / Defeat" headline in the card's view; on a short window
 //       (667x375) the first focus is the headline (tabindex -1), elsewhere "Keep looking" as before; the focused
 //       element is in the card's view; Tab then goes to one of its buttons; Escape (after the grace) is "Keep looking"
-//   J1  (LP83-9) the join's own done text: the toast after joining says "You joined <nation>." / 「<国>に参加しました。」,
-//       not the generic "Done." / 「完了しました」
+//   J1  (LP83-9) the first village's own done text: after joining, the PlaceHome toast says "Your village is placed" /
+//       「あなたの村が決まりました」, not the generic "Done." / 「完了しました」
 // Always: no request off the host, no non-GET, no page error.
 import { chromium } from 'playwright-core';
 import { muted } from '../../scripts/browser/muted.mjs';
@@ -44,7 +44,6 @@ const route = async r => {
 };
 // (the game's own sound off before the page starts, on top of --mute-audio: owner rule 2026-12-08 20:12)
 const SILENT = () => { try { localStorage.setItem('ps-ffx:v1', JSON.stringify({ muted: true })); localStorage.setItem('wylls-bgm:v1', JSON.stringify({ on: false })); localStorage.setItem('wylls-bell:v1', JSON.stringify({ on: false })); } catch { /* no storage */ } };
-const NATIONS_EN = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
 
 const browser = await chromium.launch(muted({ headless: true }));
 const me = Number(opt.nation), only = new Set(opt.only.split(','));
@@ -75,8 +74,7 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
 
     if (only.has('J1')) {
       const toasts = await page.evaluate(() => globalThis.__flp83Toasts);
-      const name = JA ? null : NATIONS_EN[me];
-      const want = JA ? /に参加しました。/ : new RegExp(`You joined ${name}\\.`);
+      const want = JA ? /^あなたの村が決まりました$/ : /^Your village is placed$/;
       await shot('j1-join');
       check(toasts.some(s => want.test(s)), `${TAG} J1 the join's own done text (${JSON.stringify(toasts)})`);
       check(!toasts.some(s => /^(Done\.|完了しました。?)$/.test(s)), `${TAG} J1 no bare "Done." / 「完了しました」 for the join`);

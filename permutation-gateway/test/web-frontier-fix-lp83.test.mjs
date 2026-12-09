@@ -57,3 +57,14 @@ test('LP83-4: resultKeys gives its first focus through resultFirstFocus (the hea
   // the source: pull() asks resultFirstFocus (one line)
   assert.match(GOALHUD, /try \{ resultFirstFocus\(b, look\(b\)\)\?\.focus\(\{ preventScroll: true \}\); \} finally \{ pulling = false; \}/);
 });
+
+// LP83-9 (join half): right after joining, the first village's PlaceHome said only the generic 「完了しました」 / "Done."
+//         (controller.mjs DONE_TEXT had Join, SetSession and FileTicket, not PlaceHome) — it now has its own words.
+test('LP83-9: the first village\'s PlaceHome has its own done text, with its English', async () => {
+  const src = readFileSync(new URL('../../permutation-server/web/frontier/controller.mjs', import.meta.url), 'utf8');
+  const table = src.slice(src.indexOf('const DONE_TEXT = {'), src.indexOf('};', src.indexOf('const DONE_TEXT = {')));
+  assert.match(table, /PlaceHome: \(\) => L`あなたの村が決まりました`/);
+  const en = (await import('../../permutation-server/web/lang/en-frontier-hand.mjs')).default;
+  assert.equal(en['あなたの村が決まりました'], 'Your village is placed');
+  assert.ok(!/\b(settled|by itself|keeper)\b/i.test(en['あなたの村が決まりました']), 'the play-screen word rule');
+});
