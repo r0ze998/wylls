@@ -256,3 +256,36 @@ test('fix-loop33 (loop-play33 BREAK-1): the Travelers button stands only on free
   assert.match(s, /if \(el\.style\.left !== l\) el\.style\.left = l;/);
   assert.doesNotMatch(s, /marks\.innerHTML !== next/);
 });
+
+test('fix-503-trav2 (owner Q-503T-1 (a), r0ze 18:05): on an upright phone the opening camera moves no marker under the goal card', async () => {
+  const { clearDrop } = await import('../demo/src/travelhud.mjs');
+  // fix-503-trav's case: JA 390 x 844, the goal card top 166 (owner Q-LDC2-1 (a)), folded to bottom 208; tamsin's marker at 204,186 48 x 40
+  const card = { l: 8, t: 166, r: 310, b: 208 }, tamsin = { l: 180, t: 146, r: 228, b: 186 }, lio = { l: 217, t: 216, r: 265, b: 256 };
+  assert.equal(clearDrop([lio], [card]), 0, 'a marker clear of the card: the camera is left where it is');
+  const dy = clearDrop([tamsin, lio], [card]);
+  assert.equal(dy, 208 + 4 - 146, 'the map moves down until the marker starts 4 px under the card');
+  const moved = m => ({ ...m, t: m.t + dy, b: m.b + dy });
+  for (const m of [tamsin, lio].map(moved)) assert.ok(m.t >= card.b || m.b <= card.t || m.l >= card.r || m.r <= card.l, JSON.stringify(m));
+  // all markers move together: one pushed under the Travelers button below the card is carried on past it too
+  const button = { l: 8, t: 216, r: 150, b: 246 }, near = { l: 100, t: 150, r: 148, b: 190 };
+  const d2 = clearDrop([near], [card, button]);
+  assert.equal(d2, 246 + 4 - 150, 'past the card, then past the button it would land on');
+  // an unfolded card (52vh): more than the cap → null, the camera is left alone; no block or no marker → 0
+  assert.equal(clearDrop([tamsin], [{ l: 8, t: 166, r: 310, b: 605 }], Math.round(844 * 0.35)), null);
+  assert.equal(clearDrop([tamsin], []), 0);
+  assert.equal(clearDrop([], [card]), 0);
+  // the page: run from placeMarks, only on an upright phone, only while the camera rests where the page put it
+  // (never after the player moved it), zoom kept, at most twice per place, the card and the Travelers button as blocks
+  const s = src('../demo/src/travelhud.mjs');
+  assert.match(s, /    clearCard\(\);\n    if \(soon < Infinity\) loop\.wakeIn/);
+  assert.match(s, /if \(innerWidth >= 760 \|\| !cam\?\.view \|\| cam\.userMoved \|\| cam\.moving /);
+  assert.match(s, /if \(!card\.classList\.contains\('folded'\)\) \{ marks\.dataset\.clear = 'unfolded'; return; \}/, 'owner Q-503T-1 (a): none while the card is unfolded');
+  assert.match(s, /const blocks = \[card, list\]\.filter\([^\n]*\.map\(b => \(\{ \.\.\.b, t: 0 \}\)\);/, 'each block reaches up to the top: a marker above the card would walk under it next');
+  // (fix-503-trav2: a traveler walking down from above the card into it a second after the landing) — with the block reaching up, it is carried under the card too
+  const above = { l: 20, t: 134, r: 71, b: 174 }, tall = { l: 8, t: 166, r: 310, b: 267 };
+  assert.equal(clearDrop([above], [{ ...tall, t: 0 }]), 267 + 4 - 134);
+  assert.equal(clearDrop([{ ...above, t: 120, b: 160 }], [tall]), 0, 'the bare card alone does not see a marker that has not reached it yet');
+  assert.match(s, /const key = `\$\{at\}\|\$\{ids\}\|/, 'looked at again when the set of markers on screen changes');
+  assert.match(s, /if \(cardPans >= 2\) \{ marks\.dataset\.clear = `\$\{cardPans\}:full`; return; \}/);
+  assert.match(s, /map\.setView\(\{ x: v\.x \+ b\.x - a\.x, y: v\.y \+ b\.y - a\.y, zoom: v\.zoom \}, \{ auto: true, /);
+});
