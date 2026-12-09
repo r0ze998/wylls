@@ -241,6 +241,7 @@ permutation-gateway/test/web-frontier-perf-tiles.test.mjs
 permutation-gateway/test/web-frontier-playtest.test.mjs
 permutation-gateway/test/web-frontier-portrait-art.test.mjs
 permutation-gateway/test/web-frontier-practice.test.mjs
+permutation-gateway/test/web-frontier-prep-503hit.test.mjs
 permutation-gateway/test/web-frontier-s1-fort-checks.test.mjs
 permutation-gateway/test/web-frontier-s1.test.mjs
 permutation-gateway/test/web-frontier-seal-wide.test.mjs
