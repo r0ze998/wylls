@@ -13,9 +13,10 @@ import { lang, inEachLang, fmtNum } from '../../../permutation-server/web/lang.m
 import { decode } from '../../../permutation-server/web/frontier/fcodec.mjs';
 import { fromBase64 } from '../../../permutation-server/web/sdk/bytes.mjs';
 import { battleScene } from '../../../permutation-server/web/frontier/people/battle.mjs';
+import { markSigil } from './marksigil.mjs';
 import { pushFeed } from '../../../permutation-server/web/frontier/hud/feed.mjs';
 import { CIV_NAMES } from '../../../permutation-server/web/i18n.mjs';
-import { NATION_FILL, NATION_DARK, NATION_ON } from '../../../permutation-server/web/frontier/palette.mjs';
+import { NATION_FILL, NATION_DARK } from '../../../permutation-server/web/frontier/palette.mjs';
 import { FrontierMap } from '../../../permutation-server/web/frontier/map/fmap.mjs';
 import { tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { project } from '../../../permutation-server/web/map.mjs';
@@ -2245,6 +2246,7 @@ const CSS = `
 .demo-castle{position:fixed;z-index:2;pointer-events:none;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;font:700 11px/1 var(--ui)}
 .demo-castle svg{filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
 .demo-caravan{position:fixed;z-index:2;pointer-events:none;transform:translate(-50%,-50%);width:13px;height:13px;border-radius:3px;border:2px solid;box-shadow:0 1px 3px rgba(0,0,0,.6);font:700 9px/9px var(--ui);color:#fff;text-align:center}
+.demo-caravan>svg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
 #demo-goal .dg-eco-send{background:#c9a24a;color:#1a1408;border:0;border-radius:6px;padding:5px 9px;font:inherit;font-weight:700;cursor:pointer;min-height:30px;touch-action:manipulation;text-align:left}
 .demo-castle span{margin-top:1px;padding:1px 4px;border-radius:4px;background:rgba(18,38,34,.88);color:#ffd24d;white-space:nowrap}
 #demo-result{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;background:rgba(8,14,12,.62)}
@@ -2278,12 +2280,23 @@ body[data-doc="wide"] #demo-goal{visibility:hidden}
 @media (max-width:759px) and (orientation:landscape) and (max-height:500px) and (pointer:coarse){#demo-goal{top:150px}}
 `;
 
-function flagSvg(n) {
-  const fill = n === null ? '#9a9a92' : NATION_FILL[n], dark = n === null ? '#4a4a44' : NATION_DARK[n];
-  return `<svg width="26" height="30" viewBox="0 0 26 30" aria-hidden="true"><rect x="3" y="2" width="2.4" height="27" rx="1" fill="#3a2a10"/><path d="M5.4 3h17l-4 5 4 5h-17z" fill="${fill}" stroke="${dark}" stroke-width="1.2"/><path d="M11 6.2l1.1 2.2 2.4.3-1.7 1.7.4 2.4-2.2-1.2-2.2 1.2.4-2.4-1.7-1.7 2.4-.3z" fill="#ffd24d" stroke="#5a4208" stroke-width=".5"/></svg>`;
+export { markSigil };
+
+/** A flag castle's flag: grey with a gold star while nobody holds it; its holder's colour and sigil (Q-UX245-1 (a)) once one does. */
+export function flagSvg(n) {
+  const held = Number.isInteger(n) && n >= 0 && n <= 5;
+  const fill = held ? NATION_FILL[n] : '#9a9a92', dark = held ? NATION_DARK[n] : '#4a4a44';
+  return `<svg width="26" height="30" viewBox="0 0 26 30" aria-hidden="true"><rect x="3" y="2" width="2.4" height="27" rx="1" fill="#3a2a10"/><path d="M5.4 3h17l-4 5 4 5h-17z" fill="${fill}" stroke="${dark}" stroke-width="1.2"/>${held ? markSigil(n, 11.8, 8, 3) : '<path d="M11 6.2l1.1 2.2 2.4.3-1.7 1.7.4 2.4-2.2-1.2-2.2 1.2.4-2.4-1.7-1.7 2.4-.3z" fill="#ffd24d" stroke="#5a4208" stroke-width=".5"/>'}</svg>`;
 }
 
-/** The unexplored marker: a cairn with a pennant — grey while nobody holds it, its holder's colour while one does — drawn as a
+/** A cart's (or aid caravan's) mark: the player's own shows ★, a rival's its nation's sigil (Q-UX245-1 (a)). */
+export function caravanMark(n, mine) {
+  if (mine) return '★';
+  const g = markSigil(n, 0, 0, 0.92);
+  return g ? `<svg width="7" height="7" viewBox="-1 -1 2 2" aria-hidden="true" style="display:block">${g.replace('stroke-width=".5"', 'stroke-width=".12"')}</svg>` : '';
+}
+
+/** The unexplored marker: a cairn with a pennant — grey while nobody holds it, its holder's colour and sigil (Q-UX245-1 (a)) while one does — drawn as a
  *  standard with its tile's survey ring and the hold as an arc (path-exploration: pathexplore.mjs markerStandardSvg; the
  *  launcher's canvas copy, map/goalmarker.mjs, keeps the plain mark). */
 /**
@@ -3281,13 +3294,13 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
       }
       for (const c of em.caravans) {
         const sc = eco.cart(c, (wx, wy) => { const p = map.project(wx, wy); return p && Number.isFinite(p.x) && p.x >= 0 && p.y >= 132 && p.x <= innerWidth && p.y <= innerHeight ? p : null; });
-        if (sc) out.push(`<div class="demo-caravan" data-caravan="${c.id}" data-nation="${c.nation}" data-eco="${eco.cartOf(c)}" style="left:${Math.round(sc.x)}px;top:${Math.round(sc.y)}px;background:${NATION_FILL[c.nation]};border-color:${NATION_DARK[c.nation]}">${c.nation === m.player ? '★' : ''}</div>`);
+        if (sc) out.push(`<div class="demo-caravan" data-caravan="${c.id}" data-nation="${c.nation}" data-eco="${eco.cartOf(c)}" style="left:${Math.round(sc.x)}px;top:${Math.round(sc.y)}px;background:${NATION_FILL[c.nation]};border-color:${NATION_DARK[c.nation]}">${caravanMark(c.nation, c.nation === m.player)}</div>`);
       }
     }
     // (item ㉑ diplomacy: every aid caravan on the road, in its sender's colour, ringed in white)
     for (const c of m.diplomacy?.caravans ?? []) {
       const h = tileHex(c.at.p, c.at.q, c.at.tile), w = project(h.q, h.r), sc = map.project(w.x, w.y);
-      if (sc && Number.isFinite(sc.x) && sc.x >= 0 && sc.y >= 132 && sc.x <= innerWidth && sc.y <= innerHeight) out.push(`<div class="demo-caravan demo-aid" data-aid="${c.id}" data-nation="${c.from}" title="${esc(T().aidLabel(nationName(c.from)))}" style="left:${Math.round(sc.x)}px;top:${Math.round(sc.y)}px;background:${NATION_FILL[c.from]};border-color:#fff">${c.from === m.player ? '★' : ''}</div>`);
+      if (sc && Number.isFinite(sc.x) && sc.x >= 0 && sc.y >= 132 && sc.x <= innerWidth && sc.y <= innerHeight) out.push(`<div class="demo-caravan demo-aid" data-aid="${c.id}" data-nation="${c.from}" title="${esc(T().aidLabel(nationName(c.from)))}" style="left:${Math.round(sc.x)}px;top:${Math.round(sc.y)}px;background:${NATION_FILL[c.from]};border-color:#fff">${caravanMark(c.from, c.from === m.player)}</div>`);
     }
     // (item ㉑ exploration: the unexplored marker, shown through the fog — it is posted — with its holder's count)
     const xm = m.exploration;
