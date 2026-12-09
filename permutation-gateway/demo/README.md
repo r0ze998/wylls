@@ -59,6 +59,12 @@ node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --pre-join   
   ride the same chunk; their art (`art/tileprops/`, 70 sprites × 3 sizes, ≈ 585 KiB) is fetched sprite by sprite when a
   tile that carries one is first drawn. `?tileprops=off` loads none of it. `node tile-props-check.mjs` takes the
   before/after pictures and the frame rates (docs/frontier/TILE-PROPS.md).
+  The SEA and the river (demo-sea, owner Q-TW-2 (b)): `src/tilesea-start.mjs` → `web/frontier/map/tilesea.mjs`, in the
+  same chunk. The map paints the first ring that is not open (ring 3: no province, record or rule there) as sea within 2–3
+  tiles of the land — deep water two or more tiles out, the shore dressed by tile-water (reefs and shoals on temperate
+  coasts, the climate's own water elsewhere) — and draws one river (8 fixed land tiles of province 0,2, the page's river
+  art) whose mouth is a delta. Decoration only: the world bundle, the world id, the rules and every number are the same
+  (the survey sees the sea for the fog but does not count it). `?tilesea=off` (or `?tiles=off`): bare paper past the land.
 - `frontier/demo-world.js` — `src/boot.mjs` bundled by esbuild (the page's modules it borrows — keys, codecs, clash
   arguments, clock — are marked side-effect free there, so it carries no text tables or UI: ≈ 640 KiB; `check.mjs` allows under 1,024): the screenshot suite's sample world
   (`screens/liveworld.mjs`: M1 rules in the real herald/relay shapes, clashes by the same `frontier.wasm`, other

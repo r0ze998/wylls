@@ -63,13 +63,15 @@ export function plotYieldChips(FS, now) {
 export function plotBreakdown(item, o) {
   const b = o?.parts, base = BUILD_ITEMS[item]?.perHour;
   if (!b || !Number.isFinite(base)) return '';
-  const t = Number(b.terrain) || 0, r = Number(b.resource) || 0, a = Number(b.adjacency) || 0;
-  if (!t && !r && !a) return '';
+  // (water-rules W1/W3: `water` — a lake beside the tile, only in a world that plays the water rules)
+  const t = Number(b.terrain) || 0, r = Number(b.resource) || 0, a = Number(b.adjacency) || 0, w = Number(b.water) || 0;
+  if (!t && !r && !a && !w) return '';
   // (names in lower case: English reads "3 grassland"; Japanese has no case and is left as it is)
   const bits = [fmtNum(base)];
   if (t) bits.push(L`＋${plotTerrainName(o.terrain).toLowerCase()}${fmtNum(t)}`);
   if (r) bits.push(L`＋${plotResourceName(o.resource).toLowerCase()}${fmtNum(r)}`);
   if (a) bits.push(L`＋となり${fmtNum(a)}`);
+  if (w) bits.push(L`＋湖${fmtNum(w)}`);
   return bits.join('');
 }
 /** The breakdown in parentheses after a number (" (12 + 3 grassland)" / 「（12＋草原3）」), or ''. */
