@@ -168,3 +168,19 @@ test('LPT-1: a pond ripple never asks ellipse() for a negative radius, at any mo
   assert.ok(ellipses > 1000, `${ellipses} rings drawn`);
   assert.ok(worst > 0, `smallest radius ${worst}`);
 });
+
+// fix-631 (verify-pr631's frame cost): a tile of the demo's open sea outside its effect share is marked `fxStill` by the
+// painter (map/tilesea.mjs SEA_FX_SHARE) and carries no effect at all; without the mark (every other page) nothing changes
+test('fix-631: a tile marked fxStill (the demo\'s still open sea) carries no effect; the same tile unmarked keeps its own', () => {
+  let shown = 0;
+  for (let q = -20; q <= 20; q++) {
+    const t = tileAt(q, 3, 'water');
+    const own = tileFxKinds(t, 'temperate');
+    if (own.length) shown++;
+    assert.deepEqual(tileFxKinds({ ...t, fxStill: true }, 'temperate'), [], `(${q},3)`);
+    assert.deepEqual(tileFxKinds({ ...t, fxStill: false }, 'temperate'), own, 'the mark alone decides');
+  }
+  assert.ok(shown > 10, `unmarked water tiles keep their ripples (${shown})`);
+  const idle = readFileSync(new URL('../../permutation-server/web/frontier/fx/idle.mjs', import.meta.url), 'utf8');
+  assert.match(idle, /if \(tile\.name !== 'water' \|\| tile\.fxStill \|\| !visible\(tile\) \|\| !inView\(st, tile\.x, tile\.y, R\)\) continue;/, 'idle life\'s glints skip it too');
+});

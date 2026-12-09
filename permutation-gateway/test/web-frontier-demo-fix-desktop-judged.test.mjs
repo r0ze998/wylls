@@ -94,9 +94,19 @@ test('fix-503e: the CSS and the frame loop — the header static under dg-unstic
   assert.ok(SRC.includes('#demo-goal.dg-unstick > header{position:static}'));
   assert.ok(SRC.includes('#demo-goal > header{position:sticky;top:0;z-index:2;background:#122622}'), 'sticky otherwise (fix-loop60)');
   assert.match(SRC, /const un = goalUnstick\(card\);\n\s+if \(card\.classList\?\.contains\?\.\('dg-unstick'\) !== un\) card\.classList\?\.toggle\?\.\('dg-unstick', un\);\n\s+const so = stuckOf\(card\)/);
-  assert.ok(SRC.includes("(el.closest?.('#demo-goal > header, #demo-goal > .dg-race') && !card.classList?.contains?.('dg-unstick'))) return 0;"));
+  // (lane-d-catchup-2) only the header's controls move under dg-unstick; the race line and fix-lp77's reopen line stay stuck
+  assert.ok(SRC.includes("if (el.closest?.('#demo-goal > header') ? !card.classList?.contains?.('dg-unstick') : el.closest?.('#demo-goal > .dg-race, .dg-reopen')) return 0;"));
   // the type is not what gave way (owner Q-TP-* / Q-VTP*): no smaller ended line on a tight or judged card
   assert.doesNotMatch(SRC, /\.dg-(tight|judged|unstick)[^{]*\.dg-ended[^{]*\{[^}]*font-size/);
+});
+
+test('lane-d-catchup-2: under dg-unstick the reopen line (fix-lp77) still sticks — its button never scrolls, its height is the inset', () => {
+  const reopen = { getBoundingClientRect: () => ({ height: 23.2 }) };
+  const card = { scrollTop: 400, clientTop: 0, clientHeight: 229, getBoundingClientRect: () => ({ top: 112, bottom: 341 }), classList: { contains: c => c === 'dg-unstick' } };
+  card.querySelector = q => (q.includes('dg-reopen') ? reopen : null); card.contains = () => true;
+  const btn = { closest: q => (q.includes('dg-reopen') ? reopen : null), getBoundingClientRect: () => ({ top: -300, bottom: -280 }) };
+  assert.equal(H.revealInGoal(card, btn), 0, 'the reopen button is in sight: nothing moves');
+  assert.deepEqual(H.stuckOf(card), { hh: 0, stuck: 24 });
 });
 
 test('fix-503e: revealInGoal scrolls to a header control once the header scrolls with the body', () => {

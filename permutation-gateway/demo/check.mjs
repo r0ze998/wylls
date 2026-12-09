@@ -139,6 +139,35 @@ check(rebased.size >= 10 && rebased.has('map/sprites.mjs') && missing.length ===
   const one = named.size === 1 ? [...named][0] : null;
   check(slot === 0 && one !== null && bundled.includes(one) && !eager.has(one), `the path effects' retry names its chunk (${[...named].join(' ') || 'none'}; unfilled slots ${slot}; a dynamic chunk, not first-load)`);
 }
+// (lazy-budget-2) the battle aftermath (fx/aftermath.mjs: the book, the scorch / remains painters) is a dynamic chunk, not
+// first-load: fx/stage.mjs installs fx/aftermath-load.mjs, which imports it on idle or at the first battle. The book's
+// global (__wyllsAftermath) is in no eager file and in one dynamic chunk, and the loader's retry names that chunk (the
+// slot build.mjs fills: ../chunk-….mjs, beside the rebased frontier/fx/ URL)
+{
+  const MARK = '__wyllsAftermath';
+  const chunks = (await readdir(join(D, 'frontier'))).filter(f => /^chunk-[A-Z0-9]+\.mjs$/.test(f));
+  const text = async f => readFile(join(D, 'frontier', f), 'utf8');
+  const eagerHas = [], lazyHas = []; let slot = 0; const named = new Set();
+  for (const f of eager) if ((await text(f)).includes(MARK)) eagerHas.push(f);
+  for (const f of chunks) if (!eager.has(f) && (await text(f)).includes(MARK)) lazyHas.push(f);
+  for (const f of bundled) {
+    const src = await text(f);
+    slot += src.split('aftermath-chunk-file-to-be-filled').length - 1;
+    for (const m of src.matchAll(/["'`]\.\.\/(chunk-[A-Z0-9]+\.mjs)["'`]/g)) named.add(m[1]);
+  }
+  check(eagerHas.length === 0 && lazyHas.length === 1, `the battle aftermath is in a dynamic chunk, not first-load (eager: ${eagerHas.join(' ') || 'none'}; dynamic: ${lazyHas.join(' ') || 'none'})`);
+  check(slot === 0 && named.size === 1 && lazyHas.includes([...named][0]), `the battle aftermath's retry names its chunk (${[...named].join(' ') || 'none'}; unfilled slots ${slot})`);
+}
+// (lazy-budget-2) the generated v2 log table's test vectors (sdk/frontier/abi-v2-logs.mjs, ~30 KiB of hex) are in neither
+// the page's first load nor the world bundle: flog.mjs reads the vector-free abi-v2-log-kinds.mjs. A vector field name
+// of that table is the mark.
+{
+  const MARK = 'body_without_tail';
+  const hits = [];
+  for (const f of eager) if ((await readFile(join(D, 'frontier', f), 'utf8')).includes(MARK)) hits.push(f);
+  if ((await readFile(join(D, 'frontier', 'demo-world.js'), 'utf8')).includes(MARK)) hits.push('demo-world.js');
+  check(hits.length === 0, `the log table's test vectors are not in the first-load script (${hits.join(' ') || 'none'})`);
+}
 const world = await readFile(join(D, 'frontier', 'demo-world.js'), 'utf8');
 const worldBytes = (await stat(join(D, 'frontier', 'demo-world.js'))).size;
 // (demo-polish-2: the save's world version is filled in by build.mjs — a save is replayed only by the build that wrote it)

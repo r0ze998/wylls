@@ -21,6 +21,7 @@ import { FrontierMap } from '../../../permutation-server/web/frontier/map/fmap.m
 import { tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { project } from '../../../permutation-server/web/map.mjs';
 import { placeNotices, phoneMarch, sideLift, sideWide, sideWideRoom, PILL_ONLY, SHORT_SHEET } from './phonelayout.mjs';
+import { SIDEWAYS } from './phonelayout.mjs';
 import { redrawLoop } from './redraw.mjs';
 import { loadOf, lootOf } from '../../screens/demoeconomy.mjs';
 // (path-economy: the great work's tile states, carts, roads and moments — visual only, economyfx.mjs; lazy-pathfx,
@@ -217,6 +218,9 @@ export const TEXT = {
     ecoRaidRule: 'A caravan that passes next to a rival host is taken, unless one of your hosts stands there too. Hosts on the march do not raid.',
     // (econ-escort, owner r0ze 2026-12-08 09:30 Q-EL-1/2: the player's caravans travel escorted — demoeconomy.mjs PLAYER_LEVERS)
     ecoEscortRule: n => `Caravans travel escorted: armies under ${num(n)} can't stop them`,
+    // (water-rules, owner Q-TW-1 (b), r0ze 2026-12-09 00:44: the demo's water rules — fplots.mjs WATER_RULES, liveworld `water`)
+    waterRule: w => `Lakes: each lake tile within ${num(w.fishReach)} of your village gives food +${num(w.fish)}/h (up to +${num(w.fishMax)}). A Farm beside a lake +${num(w.farm)} food, a Mint +${num(w.mint)} gold.`,
+    waterYours: (lakes, food) => (lakes > 0 ? `Your village has ${num(lakes)} lake tile${lakes === 1 ? '' : 's'} near it: food +${num(food)}/h.` : 'No lake near your village.'),
     ecoYours: pct => `Your great work: ${pct}% built`,
     mat: ['wood', 'stone', 'gold'],
     matName: ['Wood', 'Stone', 'Gold'],
@@ -541,6 +545,8 @@ export const TEXT = {
     ecoRule: (w, st, g) => `木 ${num(w)}・石 ${num(st)}・金 ${num(g)} を、隊商で国の大建造物の敷地へ運びます。最初に完成させた国の勝ちです。`,
     ecoRaidRule: '隊商がほかの国の軍勢のとなりを通ると奪われます。そこにあなたの軍勢もいれば守れます。進軍中の軍勢は襲いません。',
     ecoEscortRule: n => `隊商は護衛付き：${num(n)}未満の軍は止められない`,
+    waterRule: w => `湖：村から ${num(w.fishReach)} マス以内の湖 1 マスごとに食料 +${num(w.fish)}/時（最大 +${num(w.fishMax)}）。湖のとなりの農場は食料 +${num(w.farm)}、造幣所は金 +${num(w.mint)}。`,
+    waterYours: (lakes, food) => (lakes > 0 ? `あなたの村の近くに湖が ${num(lakes)} マス：食料 +${num(food)}/時。` : 'あなたの村の近くに湖はありません。'),
     ecoYours: pct => `あなたの国の大建造物：${pct}% 完成`,
     mat: ['木', '石', '金'],
     matName: ['木', '石', '金'],
@@ -757,7 +763,7 @@ export function cardModel(g) {
   const rivals = posted ? g.progress.filter(x => x.nation !== g.player && x.captured > 0)
     .map(x => ({ nation: x.nation, captured: x.captured, long: x.capturedLong ?? 0, left: x.reachAt !== null ? Math.max(0, x.reachAt - g.turn) : null, leader: x.nation === g.leader, confirmIn: !g.result && (x.capturedLong ?? 0) >= g.need ? confirmIn(g, x.reachAt) : null }))
     .sort((a, b) => (a.left ?? 1e9) - (b.left ?? 1e9) || b.captured - a.captured) : [];
-  return { posted, need: g.need, hold: g.rules.holdBells, captured: me?.captured ?? 0, capturedLong: me?.capturedLong ?? 0, left: me?.reachAt !== null && me?.reachAt !== undefined ? Math.max(0, me.reachAt - at) : null,
+  return { water: waterModel(g), posted, need: g.need, hold: g.rules.holdBells, captured: me?.captured ?? 0, capturedLong: me?.capturedLong ?? 0, left: me?.reachAt !== null && me?.reachAt !== undefined ? Math.max(0, me.reachAt - at) : null,
     // (fix-loop36, loop-play36 nit-5: the castles the need asks for are all held long, and the world has not judged yet —
     //  its judge runs after the turn's resolve, and the result came ~3 turns (~36 s) after the third ✓ with no word)
     confirming: !g.result && posted && (me?.capturedLong ?? 0) >= g.need,
@@ -766,6 +772,22 @@ export function cardModel(g) {
     turn: g.turn, castles, rivals, nextWave: g.nextWave !== null && g.nextWave !== undefined ? Math.max(0, g.nextWave - g.turn) : null, waveTroops: g.waveTroops, waveLeaderTroops: Number.isFinite(g.waveLeaderTroops) ? g.waveLeaderTroops : null, late: g.late === true && g.nextWave !== null && g.nextWave !== undefined ? (g.rules.lateEvery ?? null) : null, result: g.result, player: g.player, turnSecs: g.turnSecs, posted_: g.posted, science: scienceModel(g), economy: economyModel(g), exploration: explorationModel(g), diplomacy: diplomacyModel(g), race: raceModel(g) };
 }
 
+/**
+ * (water-rules) The water rules' line of the card, or null when the world does not play them (its record has no `water`):
+ * the rules' numbers and the player's own fish (`{lakes, food}`, null before the village). Pure.
+ */
+export function waterModel(g) {
+  const w = g?.water;
+  if (!w || !Number.isFinite(Number(w.fish))) return null;
+  return { farm: w.farm, mint: w.mint, fish: w.fish, fishMax: w.fishMax, fishReach: w.fishReach, own: w.own ?? null };
+}
+/** (water-rules) The card's water lines (HTML), or ''. */
+export function waterLines(m, t = T()) {
+  const w = m?.water;
+  if (!w) return '';
+  const own = m.posted && w.own ? `<p class="dg-muted" data-dg-water-own="${w.own.food}">${esc(t.waterYours(w.own.lakes, w.own.food))}</p>` : '';
+  return `<p class="dg-rule dg-water" data-dg-water="1">${esc(t.waterRule(w))}</p>${own}`;
+}
 /**
  * The science path's part of the card (item ㉑; null when the world has no science path): the player's techs, its village's
  * science, every tech's cost / pledged / first, and the rivals that favour science. Pure (tests read it).
@@ -1515,6 +1537,33 @@ export function councilBannerHtml(b, t = T()) {
 }
 /** How long the council banner stands (wall ms; a click closes it sooner). */
 export const COUNCIL_BANNER_MS = 6_000;
+/**
+ * (fix-0730-ui, owner 07:30 12-09 item 16 = Q-LP77-2 ★a; loop-play77 LP77-2: on a phone the banner stood over the open
+ * goal card's text, with the turn banner behind it and a notice of the same words under it — three messages for one
+ * event) A phone's council banner waits this long (wall ms) — the turn banner goes first.
+ */
+export const COUNCIL_PHONE_WAIT_MS = 1_500;
+/** (fix-0730-ui) … and, while the turn banner is still up after that, on until it has gone — at the most this long in all (wall ms). */
+export const COUNCIL_PHONE_WAIT_MAX_MS = 3_500;
+/** (fix-0730-ui) How much longer a phone's council banner waits (ms; 0: show it): `waited` so far, the turn banner still up or not. Pure. */
+export const councilWait = (waited, tollUp, step = 250) => (waited < COUNCIL_PHONE_WAIT_MS ? COUNCIL_PHONE_WAIT_MS - waited : tollUp && waited + step <= COUNCIL_PHONE_WAIT_MAX_MS ? step : 0);
+/**
+ * (fix-0730-ui) Where a phone's council banner stands (client px): in the band under the dial — below the dial's foot,
+ * across the screen — when the goal card (`cardTop`: its top, null when there is none) leaves it the room; else (a phone
+ * held sideways: the card begins right under the dial) with its foot on the card's top, left of the dial, never above the
+ * top bar's foot `barBottom` (then it lies on the card's header for its few seconds: not on its lines). `h`: the banner's
+ * own height at `width`, asked through `heightAt(width)`. Pure. → `{left, top, width}`
+ */
+export function councilBand({ vw, dial, cardTop = null, barBottom = 0, heightAt, gap = 4, edge = 8 }) {
+  const full = Math.max(120, Math.min(560, vw - 2 * edge)), under = (dial?.b ?? barBottom) + gap;
+  const spot = (left, top, width) => ({ left: Math.round(left), top: Math.round(top), width: Math.round(width) });
+  if (cardTop === null || cardTop === undefined || under + heightAt(full) <= cardTop - 2) return spot((vw - full) / 2, under, full);
+  const beside = Math.min(full, (dial ? dial.l - 6 : vw - edge) - edge);
+  if (beside < 240) return spot((vw - full) / 2, under, full);
+  return spot(edge, Math.max(barBottom + 2, cardTop - 2 - heightAt(beside)), beside);
+}
+/** (fix-0730-ui) Is alert `a` the notice of the very council choice banner `b` shows (a phone tells it once: the banner)? Pure. */
+export const bannerSays = (a, b) => !!a && !!b && (a.kind === 'dipRival' || a.kind === 'dipChosen') && a.bell === b.bell;
 const isHeld = h => h !== null && h !== undefined;
 /** (Q-LP40-3 (a)) The nations that attacked (`a.by`: the factions on the castle's tile in the clash), the player's own left out, in order. Pure. */
 export const attackersOf = (a, player) => [...new Set([].concat(a?.by ?? []).filter(n => Number.isInteger(n) && n >= 0 && n < 6 && n !== player))].sort((x, y) => x - y);
@@ -2086,7 +2135,7 @@ const CSS = `
 #demo-goal header{display:flex;align-items:center;gap:6px;padding:7px 10px;border-bottom:1px solid rgba(201,162,74,.4);font-weight:700}
 #demo-goal header .dg-pill{margin-left:auto;font-weight:600;color:#ffd24d}
 #demo-goal header .dg-again{color:#ffd24d;border-color:#c9a24a}
-#demo-goal header button{background:none;border:1px solid rgba(243,234,210,.4);color:inherit;border-radius:6px;padding:1px 7px;font:inherit;font-weight:500;cursor:pointer}
+#demo-goal header button,#demo-goal .dg-reopen button{background:none;border:1px solid rgba(243,234,210,.4);color:inherit;border-radius:6px;padding:1px 7px;font:inherit;font-weight:500;cursor:pointer}
 /* (typography-2, Q-VTP-2 (b) fixed with Q-TP-4 (a): Show / Fold is one word and never breaks inside it — 「ひら/く」 at 390
    JA ran its second line out of the card over the map. #503 had this alone, and at 320 px the narrower title went under the
    open sheet; now the card is its pill there while the sheet is open (phonelayout.mjs PILL_ONLY), so nothing goes under.
@@ -2096,14 +2145,15 @@ const CSS = `
 #demo-goal .dg-body{padding:7px 10px 9px}
 #demo-goal{scroll-padding-top:calc(var(--dg-stuck,0px) + 8px)}
 #demo-goal > header{position:sticky;top:0;z-index:2;background:#122622}
-#demo-goal > .dg-race{position:sticky;top:var(--dg-hh,0px);z-index:2;background:#122622}
+#demo-goal > .dg-reopen,#demo-goal > .dg-race{position:sticky;top:var(--dg-hh,0px);z-index:2;background:#122622}
 /* (fix-503e, owner Q-MQ54-1 (a), r0ze 2026-12-07 18:55) a judged card whose room is less than its sticky part + the ended
    line (1440x900 rail with "While you wait" long: 229 px; the 14 px header wraps to 99 px, the EN ended line 105 px on
    macOS and a line more on Linux) lets the header scroll too, so the ended line can come into view whole — goalUnstick */
 #demo-goal.dg-unstick > header{position:static}
 #demo-goal :focus-visible{outline-color:#f0d48a}
-#demo-goal .dg-race{margin:0;padding:4px 10px;border-bottom:1px solid rgba(201,162,74,.3);font-size:12px;line-height:1.3;color:#ffd2c8}
+#demo-goal .dg-reopen,#demo-goal .dg-race{margin:0;padding:4px 10px;border-bottom:1px solid rgba(201,162,74,.3);font-size:12px;line-height:1.3;color:#ffd2c8}
 #demo-goal .dg-race>.dg-race-side{display:none}
+#demo-goal .dg-reopen{color:inherit}
 #demo-goal.folded .dg-body{display:none}
 #demo-goal p{margin:0 0 6px}
 #demo-goal .dg-me,#demo-goal .dg-ended{font-weight:700;color:#ffd24d}
@@ -2146,6 +2196,15 @@ const CSS = `
 #demo-council .dcb-sub{font-size:13.5px}
 @keyframes dcb-in{from{opacity:0;transform:translate(-50%,-8px)}to{opacity:1;transform:translate(-50%,0)}}
 @media (prefers-reduced-motion:reduce){#demo-council{animation:none}}
+#demo-council.dcb-phone{flex-direction:row;flex-wrap:wrap;justify-content:center;align-items:center;gap:1px 6px;padding:5px 12px 6px;font-size:13px;line-height:1.3;border-radius:10px}
+#demo-council.dcb-phone:not(.dcb-over){left:var(--dcb-l,8px);top:var(--dcb-t,82px);width:var(--dcb-w,auto);max-width:none;transform:none;animation-name:dcb-in-phone}
+#demo-council.dcb-phone::before,#demo-council.dcb-phone::after{display:none}
+#demo-council.dcb-phone .dcb-turn{font-size:11.5px}
+#demo-council.dcb-phone .dcb-flag{width:11px;height:11px}
+#demo-council.dcb-phone .dcb-title{font-size:14.5px}
+#demo-council.dcb-phone .dcb-sub{flex-basis:100%;font-size:12.5px}
+@keyframes dcb-in-phone{from{opacity:0}to{opacity:1}}
+@media (orientation:landscape) and (max-height:500px){#demo-council.dcb-phone{padding:2px 12px 3px;line-height:1.2}}
 #demo-goal.composing{z-index:37}
 #demo-goal.dg-short:not(.dg-forced) .dg-body{display:none}
 #demo-goal.dg-forced{z-index:37}
@@ -2241,14 +2300,14 @@ const NO_ECO = Object.freeze({ step: () => [], holding: () => false, siteHtml: (
 export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), guards = new Map(), folded = false, now = Date.now(), sciBusy = false, sciSaid = '', ecoBusy = false, ecoSaid = '', dipBusy = false, dipSaid = '', plots = false, reopen = false } = {}) {
   let body;
   const sm = m.science, em = m.economy, xm = m.exploration, dm = m.diplomacy, any = anyRuleOf(m, t);
-  if (!m.posted) body = `<p>${esc(t.pick(m.need, m.hold))}</p>${any ? `<p class="dg-rule">${esc(any)}</p>` : ''}`;
+  if (!m.posted) body = `<p>${esc(t.pick(m.need, m.hold))}</p>${any ? `<p class="dg-rule">${esc(any)}</p>` : ''}${waterLines(m, t)}`;
   else {
     const items = castleRows(m, t, composing, alertAt, now, guards);
     // (Q-LP38-1 (a): after a result no rival "wins in N" line and no march advice — the result line stands instead;
     //  Q-LP38-3 (a): a rival whose castles are all held long is being judged, said as the player's own "confirming")
     const rivals = m.result ? '' : m.rivals.slice(0, 3).map(r => `<p class="dg-rival"${r.long >= m.need ? ' data-dg-rival-confirming="1"' : ''}>${esc(r.long >= m.need ? t.rivalConfirming(nationName(r.nation), m.need, r.confirmIn ?? null) : t.rival(nationName(r.nation), r.captured, m.need, r.left))}</p>`).join('');
-    // (fix-rwp, owner Q-RWP-1 (a): once the result screen was closed, the card offers it again — `reopen`)
-    const ended = m.result ? `<p class="dg-ended" role="status" data-dg-ended="${esc(m.result.state)}">${esc(t.ended(m.result.state, t.raceWith(m.result.nations.filter(n => n !== m.player).map(nationName))))}</p>${reopen ? `<p class="dg-reopen"><button type="button" data-dg="result">${esc(t.reopen)}</button></p>` : ''}` : '';
+    // (fix-rwp, owner Q-RWP-1 (a): once the result screen was closed, the card offers it again — `reopen`, below)
+    const ended = m.result ? `<p class="dg-ended" role="status" data-dg-ended="${esc(m.result.state)}">${esc(t.ended(m.result.state, t.raceWith(m.result.nations.filter(n => n !== m.player).map(nationName))))}</p>` : '';
     // (fix-loop41, loop-play41 nit-1: with more than one path the result line stands above them all, not under "Flag castles")
     body = `<p class="dg-rule">${esc(t.rule(m.need, m.hold))}</p>${any ? '' : ended}<p class="dg-me" data-dg-me="${m.captured}" data-dg-long="${m.capturedLong}"${m.frozenAt !== null && m.frozenAt !== undefined ? ` data-dg-frozen="${m.frozenAt}"` : ''}>${esc(m.frozenAt !== null && m.frozenAt !== undefined ? t.yoursAt(m.capturedLong, m.need, m.captured, m.frozenAt) : t.yours(m.capturedLong, m.need, m.captured))}</p>${m.confirming ? `<p class="dg-me dg-confirming" role="status">${esc(t.confirming(m.need, m.confirmIn))}</p>` : ''}<ul>${items}</ul>${m.since?.length ? `<p class="dg-muted dg-since" data-dg-since="${m.since.length}">${esc(t.since(m.since))}</p>` : ''}${rivals}
       ${m.nextWave !== null ? `<p class="dg-muted">${esc(t.wave(m.nextWave, m.waveTroops, m.waveLeaderTroops))}</p>` : ''}${m.late ? `<p class="dg-muted">${esc(t.late(m.late))}</p>` : ''}${composing || m.result ? '' : `<p class="dg-muted">${esc(t.howto)}</p>`}`;
@@ -2272,10 +2331,17 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
     if (dm) body = `${body}<section class="dg-dip" data-dg-dip="${dm.mine}"${dipAt ? ` data-dg-dip-frozen="${m.frozenAt}"` : ''}><h3 class="dg-path">${esc(t.dipTitle)}</h3><p class="dg-rule">${esc(t.dipRule(dm.need, dm.streakNeed, dm.rules.sessionEvery, dm.rules.firstSession))}</p><p class="dg-rule">${esc(t.dipFavourRule(dm.rules.favourPerVote, dm.rules.maxSpend, dm.rules))}</p>
       ${dipAt ? `<p class="dg-me" data-dg-dip-favour="${dm.favour}">${esc(t.dipYoursAt(dm.streak?.nation === m.player ? dm.streak.count : 0, dm.streakNeed, dm.favour, m.frozenAt))}</p>` : `<p class="dg-me" data-dg-dip-favour="${dm.favour}">${esc(t.dipYours(dm.favour, dm.next))}</p>`}${diplomacyRows(dm, t, { busy: dipBusy || !!m.result })}${dipSaid && !m.result ? `<p class="dg-me" role="status">${esc(dipSaid)}</p>` : ''}<p class="dg-muted">${esc(t.dipNote)}</p></section>`;
   }
+  // (water-rules: the lakes' line under every path — a village rule, not a path of its own)
+  if (m.posted) body = `${body}${waterLines(m, t)}`;
   const head = `<header>${flagSvg(m.player ?? null).replace('width="26" height="30"', 'width="16" height="19"')}<span>${esc(sm || em || xm || dm ? t.titleAny : t.title)}</span>${m.posted && m.result ? `<button type="button" class="dg-pill dg-again" data-demo-reset="now">${esc(t.result(m.result.state))}</button>` : `<span class="dg-pill">${m.posted ? esc(m.confirming ? t.pillConfirming(m.need, m.confirmIn) : t.pill(m.capturedLong, m.need)) + (sm ? ` · ${esc(t.pillSci(sm.known, sm.need))}` : '') + (em ? ` · ${esc(t.pillEco(em.pct))}` : '') + (xm ? ` · ${esc(t.pillExp(xm.mine ? xm.held : 0, xm.hold))}` : '') + (dm ? ` · ${esc(t.pillDip(dm.streak?.nation === m.player ? dm.streak.count : 0, dm.streakNeed))}` : '') : ''}</span>`}<button type="button" data-dg="fold" aria-expanded="${folded ? 'false' : 'true'}">${esc(folded ? t.unfold : t.fold)}</button></header>`;
   // (recs-lp45-46, Q-LP46-1 (a): the race line under the header, in the folded card too — a phone shows only the header)
   const race = m.posted && !m.result && m.race ? `<p class="dg-race" data-dg-race="${m.race.rival?.nation ?? ''}"${m.race.rival?.with?.length ? ` data-dg-race-with="${m.race.rival.with.join(' ')}"` : ''} data-dg-race-path="${esc(m.race.rival?.path ?? '')}">${raceHtml(m.race, t)}</p>` : '';
-  return `${head}${race}<div class="dg-body">${body}</div>`;
+  // (fix-lp77, LP77-1: "Show the result" stood in the body under the "game is over" line — on a sideways phone in English
+  //  (667x375) that is below the card's two-line window and under the bottom sheet: a tap there hit the sheet's handle. It
+  //  is the line under the header now, where the race line stood until the result (no race line after one; own class, not .dg-race): pinned as that
+  //  line is, counted by every layout that keeps the race line in sight, and there in the folded card too)
+  const again = m.posted && m.result && reopen ? `<p class="dg-reopen"><button type="button" data-dg="result">${esc(t.reopen)}</button></p>` : '';
+  return `${head}${race}${again}<div class="dg-body">${body}</div>`;
 }
 /**
  * (lp44-display, Q-LP44-3 (a)) What the player can answer a rival's race with now: hud/outlook.mjs answerOf (its hosts,
@@ -2766,10 +2832,11 @@ export function revealInCard(card, el, pad = 8, inset = 0) {
  * keyboard tests and the squeezed card's shortRoom all read). → the px the two cover at the card's top (0: no layout).
  */
 export function stuckOf(card) {
-  const h = card?.querySelector?.(':scope > header'), r = card?.querySelector?.(':scope > .dg-race');
+  const h = card?.querySelector?.(':scope > header'), r = card?.querySelector?.(':scope > .dg-race') ?? card?.querySelector?.('.dg-reopen');
   const hh = h?.getBoundingClientRect ? h.getBoundingClientRect().height : 0, rh = r?.getBoundingClientRect ? r.getBoundingClientRect().height : 0;
   // (fix-503e) a card that let its header scroll (goalUnstick) has nothing stuck: the focus needs no inset
-  if (card?.classList?.contains?.('dg-unstick')) return { hh: 0, stuck: 0 };
+  // (lane-d-catchup-2) …but the race / reopen line still sticks at its top (--dg-hh 0): that is the inset left
+  if (card?.classList?.contains?.('dg-unstick')) return { hh: 0, stuck: Math.ceil(rh) };
   return { hh: Math.ceil(hh), stuck: Math.ceil(hh + rh) };
 }
 /**
@@ -2786,7 +2853,7 @@ export function goalUnstick(card) {
   if (!e?.getBoundingClientRect || !card.classList?.contains?.('dg-judged')) return false;
   if (card.classList.contains('dg-short') || card.classList.contains('folded')) return false;
   if (!(card.scrollHeight > card.clientHeight + 1)) return false;
-  const h = card.querySelector(':scope > header'), r = card.querySelector(':scope > .dg-race');
+  const h = card.querySelector(':scope > header'), r = card.querySelector(':scope > .dg-race') ?? card.querySelector(':scope > .dg-reopen');
   const part = (h?.getBoundingClientRect?.().height ?? 0) + (r?.getBoundingClientRect?.().height ?? 0);
   return Math.ceil(part) + Math.ceil(e.getBoundingClientRect().height) + 8 > card.clientHeight;
 }
@@ -2796,7 +2863,10 @@ export function goalUnstick(card) {
  * are always in sight: nothing moves. → the scrollTop change asked.
  */
 export function revealInGoal(card, el) {
-  if (!card || !el || (el.closest?.('#demo-goal > header, #demo-goal > .dg-race') && !card.classList?.contains?.('dg-unstick'))) return 0;
+  // (lane-d-catchup-2: #503's fix-503e x fix-lp77's .dg-reopen) the race line and the reopen line stay stuck even when the
+  // header scrolls with the body (dg-unstick moves only the header), so their controls are always in sight
+  if (!card || !el) return 0;
+  if (el.closest?.('#demo-goal > header') ? !card.classList?.contains?.('dg-unstick') : el.closest?.('#demo-goal > .dg-race, .dg-reopen')) return 0;
   return revealInCard(card, el, 8, stuckOf(card).stuck);
 }
 /**
@@ -3194,14 +3264,39 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   // (fix-rwp, owner Q-RWP-3 (a)) The council banner: one at a time (a newer choice replaces it), a polite status, closed by a
   //  click or after COUNCIL_BANNER_MS; below the turn banner's band (31vh), under the page's modals (z-index 190 < the result
   //  screen's 200) unless that screen came with it (dcb-over), never taking the focus.
-  let cbTimer = null;
-  function showCouncil(b) {
+  let cbTimer = null, cbWait = null;
+  // (fix-0730-ui, item 16 = Q-LP77-2 ★a) a phone — upright or sideways —: the banner waits COUNCIL_PHONE_WAIT_MS for the turn
+  //  banner to go (`data-pending` meanwhile: the path effects' own council banner is not asked for in its place), then
+  //  stands in the band under the dial, off the open goal card's lines (councilBand; placed again at every poll)
+  const cbPhone = () => narrow() || !!globalThis.matchMedia?.(SIDEWAYS).matches;
+  // (the page's turn banner — #bell-toll, also when the effects layer carries it — while it can be seen)
+  const tollUp = () => [...doc.querySelectorAll('.bell-toll')].some(e => !e.hidden && e.getClientRects().length > 0 && Number(globalThis.getComputedStyle?.(e).opacity ?? 1) > 0.05);
+  function placeCouncil() {
+    const el = doc.getElementById('demo-council');
+    if (!el || el.hidden || !el.classList.contains('dcb-phone')) return;
+    const box = x => { const r = x?.getClientRects?.().length ? x.getBoundingClientRect() : null; return r && r.width > 0 && r.height > 0 ? r : null; };
+    const dial = box(doc.querySelector('.dial')), c = box(card), bar = box(doc.querySelector('.topbar'));
+    const heightAt = w => { el.style.setProperty('--dcb-w', `${Math.round(w)}px`); return el.offsetHeight; };
+    const at = councilBand({ vw: doc.documentElement.clientWidth, dial: dial ? { l: dial.left, b: dial.bottom } : null, cardTop: c ? c.top : null, barBottom: bar ? bar.bottom : 0, heightAt });
+    el.style.setProperty('--dcb-l', `${at.left}px`); el.style.setProperty('--dcb-t', `${at.top}px`); el.style.setProperty('--dcb-w', `${at.width}px`);
+  }
+  function showCouncil(b, wait = 0) {
     let el = doc.getElementById('demo-council');
-    if (!el) { el = doc.createElement('div'); el.id = 'demo-council'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); el.addEventListener('click', () => { el.hidden = true; }); doc.body.appendChild(el); }
+    if (!el) { el = doc.createElement('div'); el.id = 'demo-council'; el.hidden = true; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); el.addEventListener('click', () => { el.hidden = true; }); doc.body.appendChild(el); }
+    clearTimeout(cbWait);
+    // (a new world meanwhile — Play again —: the old world's council is not told)
+    if (wait > 0) {
+      const of = liveRef, t0 = Date.now();
+      const tick = () => { if (liveRef !== of) { delete el.dataset.pending; return; } const more = councilWait(Date.now() - t0, tollUp()); if (more > 0) cbWait = setTimeout(tick, more); else showCouncil(b); };
+      el.dataset.pending = b.key; cbWait = setTimeout(tick, wait);
+      return;
+    }
+    delete el.dataset.pending;
     el.innerHTML = councilBannerHtml(b);
-    el.className = b.mine ? 'dcb-mine' : 'dcb-rival';
+    el.className = `${b.mine ? 'dcb-mine' : 'dcb-rival'}${cbPhone() ? ' dcb-phone' : ''}`;
     el.dataset.council = String(b.nation); el.dataset.k = String(b.k); el.dataset.bell = String(b.bell);
     el.hidden = false;
+    placeCouncil();
     clearTimeout(cbTimer);
     cbTimer = setTimeout(() => { el.hidden = true; }, COUNCIL_BANNER_MS);
   }
@@ -3230,7 +3325,9 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     // (fix-rwp, Q-RWP-3 (a): a council that chose a nation since the last look — the banner over the map)
     const cbs = councilBanners(base, g).filter(b => !told.has(b.key));
     for (const b of cbs) told.add(b.key);
-    if (cbs.length) showCouncil(cbs.at(-1));
+    // (fix-0730-ui: a phone waits for the turn banner — not when the result came with it: no turn banner is written then)
+    const cbOnPhone = cbs.length && cbPhone() ? cbs.at(-1) : null;
+    if (cbs.length) showCouncil(cbs.at(-1), cbOnPhone && !g.result ? COUNCIL_PHONE_WAIT_MS : 0);
     const fresh = goalAlerts(base, g, attacked).filter(a => !told.has(a.key));
     prevRec = g;
     // (what was compared — and so told — is kept for the next load; written only when it changed: the save is written whole)
@@ -3238,6 +3335,12 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     if (rec && k !== toldKey) { toldKey = k; try { section?.set?.(TOLD_SECTION, rec); } catch { /* no save: as before */ } }
     if (!fresh.length) return;
     for (const a of fresh) told.add(a.key);
+    // (fix-0730-ui, Q-LP77-2 ★a: on a phone the council's choice is told once — by its banner; no notice with the same
+    //  words. The card still flashes for a rival's choice, and every other alert of this look is written as before)
+    const twice = cbOnPhone ? fresh.filter(a => bannerSays(a, cbOnPhone)) : [];
+    for (const a of twice) fresh.splice(fresh.indexOf(a), 1);
+    if (twice.some(WARNING)) flashUntil = Date.now() + FLASH_MS;
+    if (!fresh.length) return;
     // (loop-play35 BREAK-1: only a warning flashes the card and marks its row; a capture is a success notice of its own)
     const warns = fresh.filter(WARNING), took = fresh.filter(a => !WARNING(a));
     for (const a of warns) if (a.castle) alertAt.set(a.castle.nation, Date.now() + FLASH_MS);
@@ -3295,6 +3398,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
       // (fix-rwp, Q-RWP-3 (a): the deciding council and its result in the same look — a fast clock, a skip — the banner stands
       //  above the dimmed result screen, at the top, for its few seconds: under it, it was not seen at all)
       doc.getElementById('demo-council')?.classList.toggle('dcb-over', !!doc.getElementById('demo-result'));
+      placeCouncil();
       // (a new record: the flags' timers and holders; the card's own render wakes the loop by itself)
       const k = JSON.stringify(last); if (k !== recKey) { recKey = k; loop.wake(); }
     } catch { /* the world is not made yet (or is reloading): the next poll */ }
@@ -3314,7 +3418,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   const clearFeed = () => placeNotices(card, doc);
   /** (Q-TG33-2 (a)) The squeezed card's height: header + race line (+ its borders), never less than `mh`. */
   function shortRoom(card, mh) {
-    const h = card.querySelector('header'), r = card.querySelector('.dg-race');
+    const h = card.querySelector('header'), r = card.querySelector('.dg-race') ?? card.querySelector('.dg-reopen');
     if (!h) return mh;
     const need = Math.ceil(h.getBoundingClientRect().height + (r ? r.getBoundingClientRect().height + (parseFloat(getComputedStyle(r).marginTop) || 0) + (parseFloat(getComputedStyle(r).marginBottom) || 0) : 0) + 4);
     return `${Math.max(parseFloat(mh) || 0, need)}px`;
