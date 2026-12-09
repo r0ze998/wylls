@@ -19,7 +19,7 @@ import { NATION_FILL, NATION_DARK, NATION_ON } from '../../../permutation-server
 import { FrontierMap } from '../../../permutation-server/web/frontier/map/fmap.mjs';
 import { tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { project } from '../../../permutation-server/web/map.mjs';
-import { placeNotices, phoneMarch, sideLift, sideWide, sideWideRoom } from './phonelayout.mjs';
+import { placeNotices, phoneMarch, sideLift, sideWide, sideWideRoom, PILL_ONLY, SHORT_SHEET } from './phonelayout.mjs';
 import { SIDEWAYS } from './phonelayout.mjs';
 import { redrawLoop } from './redraw.mjs';
 import { loadOf, lootOf } from '../../screens/demoeconomy.mjs';
@@ -2150,15 +2150,25 @@ export function restoredPrev(sec, g) {
 export const FLASH_MS = 9_000;
 
 const CSS = `
-#demo-goal{position:fixed;left:12px;top:112px;z-index:21;width:310px;max-height:calc(100vh - 260px);overflow:auto;background:rgba(18,38,34,.94);color:#f3ead2;border:1px solid #c9a24a;border-radius:10px;font:13px/1.35 system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.35)}
+#demo-goal{position:fixed;left:12px;top:112px;z-index:21;width:310px;max-height:calc(100vh - 260px);overflow:auto;background:rgba(18,38,34,.94);color:#f3ead2;border:1px solid #c9a24a;border-radius:10px;font:var(--t2)/var(--lh-text) var(--ui);box-shadow:0 4px 14px rgba(0,0,0,.35)}
 #demo-goal header{display:flex;align-items:center;gap:6px;padding:7px 10px;border-bottom:1px solid rgba(201,162,74,.4);font-weight:700}
 #demo-goal header .dg-pill{margin-left:auto;font-weight:600;color:#ffd24d}
 #demo-goal header .dg-again{color:#ffd24d;border-color:#c9a24a}
 #demo-goal header button,#demo-goal .dg-reopen button{background:none;border:1px solid rgba(243,234,210,.4);color:inherit;border-radius:6px;padding:1px 7px;font:inherit;font-weight:500;cursor:pointer}
+/* (typography-2, Q-VTP-2 (b) fixed with Q-TP-4 (a): Show / Fold is one word and never breaks inside it — 「ひら/く」 at 390
+   JA ran its second line out of the card over the map. #503 had this alone, and at 320 px the narrower title went under the
+   open sheet; now the card is its pill there while the sheet is open (phonelayout.mjs PILL_ONLY), so nothing goes under.
+   Owner Q-VTP2-2 (a), 12-05 15:16: one line at every width, not only in the pill mode — with the 14 px card type a broken
+   button made the folded card 141 px (EN) / 124 px (JA) tall instead of 101) */
+#demo-goal header button{flex:none;white-space:nowrap}
 #demo-goal .dg-body{padding:7px 10px 9px}
 #demo-goal{scroll-padding-top:calc(var(--dg-stuck,0px) + 8px)}
 #demo-goal > header{position:sticky;top:0;z-index:2;background:#122622}
 #demo-goal > .dg-reopen,#demo-goal > .dg-race{position:sticky;top:var(--dg-hh,0px);z-index:2;background:#122622}
+/* (fix-503e, owner Q-MQ54-1 (a), r0ze 2026-12-07 18:55) a judged card whose room is less than its sticky part + the ended
+   line (1440x900 rail with "While you wait" long: 229 px; the 14 px header wraps to 99 px, the EN ended line 105 px on
+   macOS and a line more on Linux) lets the header scroll too, so the ended line can come into view whole — goalUnstick */
+#demo-goal.dg-unstick > header{position:static}
 #demo-goal :focus-visible{outline-color:#f0d48a}
 #demo-goal .dg-reopen,#demo-goal .dg-race{margin:0;padding:4px 10px;border-bottom:1px solid rgba(201,162,74,.3);font-size:12px;line-height:1.3;color:#ffd2c8}
 #demo-goal .dg-race>.dg-race-side{display:none}
@@ -2167,10 +2177,10 @@ const CSS = `
 #demo-goal p{margin:0 0 6px}
 #demo-goal .dg-me,#demo-goal .dg-ended{font-weight:700;color:#ffd24d}
 #demo-goal ul{list-style:none;margin:4px 0 6px;padding:0}
-#demo-goal li{display:flex;align-items:center;gap:6px;padding:2px 0;border-top:1px solid rgba(243,234,210,.12);line-height:1.25}
+#demo-goal li{display:flex;align-items:center;gap:6px;padding:2px 0;border-top:1px solid rgba(243,234,210,.12);line-height:var(--lh-label)}
 #demo-goal li .dg-flag{width:12px;height:12px;border-radius:2px;flex:none;border:1px solid rgba(0,0,0,.4)}
 #demo-goal li .dg-name{flex:1;min-width:0}
-#demo-goal li .dg-sub{font-size:11.5px;opacity:.82}
+#demo-goal li .dg-sub{font-size:var(--t1);opacity:.82}
 #demo-goal li .dg-sub::before{content:' · '}
 #demo-goal li .dg-bar{display:block;height:4px;background:rgba(243,234,210,.18);border-radius:2px;margin-top:2px}
 #demo-goal li .dg-bar i{display:block;height:4px;background:#ffd24d;border-radius:2px}
@@ -2179,7 +2189,7 @@ const CSS = `
 #demo-goal button[data-dg-start-go]{background:#c9a24a;color:#1a1408;border:0;border-radius:6px;padding:3px 9px;margin-top:3px;min-height:30px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;touch-action:manipulation}
 #demo-goal .dg-rival{color:#ffb4a6;font-weight:600}
 #demo-goal .dg-muted{opacity:.8;font-size:12px}
-#demo-goal h3.dg-path{margin:8px 0 3px;font-size:12.5px;letter-spacing:.02em;color:#ffd24d;border-top:1px solid rgba(201,162,74,.4);padding-top:6px}
+#demo-goal h3.dg-path{margin:8px 0 3px;font-size:var(--t1);letter-spacing:.02em;color:#ffd24d;border-top:1px solid rgba(201,162,74,.4);padding-top:6px}
 #demo-goal h4.dg-sub-h{margin:6px 0 2px;font-size:12px;color:#e8d9a8}
 #demo-goal ul.dg-dip-nations li,#demo-goal ul.dg-dip-req li{display:block}
 #demo-goal .dg-dip-votes button[aria-pressed="true"]{outline:2px solid #ffd24d}
@@ -2218,26 +2228,26 @@ const CSS = `
 #demo-goal.dg-short:not(.dg-forced) .dg-body{display:none}
 #demo-goal.dg-forced{z-index:37}
 #demo-goal.dg-tight:not(.dg-judged) .dg-me,#demo-goal.dg-tight:not(.dg-judged) .dg-ended,#demo-goal.dg-tight:not(.dg-judged) .dg-rule,#demo-goal.dg-tight:not(.dg-judged) .dg-rival,#demo-goal.dg-tight:not(.dg-judged) .dg-muted{display:none}
-.demo-castle{position:fixed;z-index:2;pointer-events:none;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;font:700 11px/1 system-ui,sans-serif}
+.demo-castle{position:fixed;z-index:2;pointer-events:none;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;font:700 11px/1 var(--ui)}
 .demo-castle svg{filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
-.demo-caravan{position:fixed;z-index:2;pointer-events:none;transform:translate(-50%,-50%);width:13px;height:13px;border-radius:3px;border:2px solid;box-shadow:0 1px 3px rgba(0,0,0,.6);font:700 9px/9px system-ui,sans-serif;color:#fff;text-align:center}
+.demo-caravan{position:fixed;z-index:2;pointer-events:none;transform:translate(-50%,-50%);width:13px;height:13px;border-radius:3px;border:2px solid;box-shadow:0 1px 3px rgba(0,0,0,.6);font:700 9px/9px var(--ui);color:#fff;text-align:center}
 #demo-goal .dg-eco-send{background:#c9a24a;color:#1a1408;border:0;border-radius:6px;padding:5px 9px;font:inherit;font-weight:700;cursor:pointer;min-height:30px;touch-action:manipulation;text-align:left}
 .demo-castle span{margin-top:1px;padding:1px 4px;border-radius:4px;background:rgba(18,38,34,.88);color:#ffd24d;white-space:nowrap}
 #demo-result{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;background:rgba(8,14,12,.62)}
-#demo-result .dr-card{background:#f6efdc;color:#1d2a26;border:2px solid #c9a24a;border-radius:14px;padding:22px 26px;max-width:min(440px,92vw);text-align:center;font:15px/1.45 system-ui,sans-serif;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+#demo-result .dr-card{background:#f6efdc;color:#1d2a26;border:2px solid #c9a24a;border-radius:14px;padding:22px 26px;max-width:min(440px,92vw);text-align:center;font:var(--t2)/var(--lh-text) var(--ui);box-shadow:0 10px 40px rgba(0,0,0,.5)}
 #demo-result h2{margin:0 0 8px;font-size:30px}
 #demo-result.won h2{color:#8a6d00}
 #demo-result.lost h2{color:#81242c}
 #demo-result .dr-card{max-height:92vh;overflow:auto}
 #demo-result .dr-stand{margin:10px 0 0;text-align:left}
-#demo-result .dr-stand h3{margin:0 0 4px;font-size:15px;color:#1f4d44}
+#demo-result .dr-stand h3{margin:0 0 4px;font-size:var(--t2);color:#1f4d44}
 #demo-result .dr-stand ol{list-style:none;margin:0;padding:0}
-#demo-result .dr-stand li{display:flex;align-items:baseline;gap:6px;padding:3px 0;border-top:1px solid rgba(29,42,38,.15);font-size:13.5px;line-height:1.3}
+#demo-result .dr-stand li{display:flex;align-items:baseline;gap:6px;padding:3px 0;border-top:1px solid rgba(29,42,38,.15);font-size:var(--t2);line-height:var(--lh-label)}
 #demo-result .dr-stand li.dr-you{font-weight:700}
 #demo-result .dr-flag{width:11px;height:11px;border-radius:2px;flex:none;border:1px solid rgba(0,0,0,.4);align-self:center}
 #demo-result .dr-who{flex:none;min-width:5.5em}
 #demo-result .dr-what{flex:1;min-width:0}
-#demo-result .dr-note{margin:10px 0 0;font-size:13px;opacity:.85}
+#demo-result .dr-note{margin:10px 0 0;font-size:var(--t2);opacity:.85}
 #demo-result .dr-acts{display:flex;gap:10px;justify-content:center;margin-top:14px;flex-wrap:wrap}
 #demo-result .dr-real{margin:14px 0 0;padding:10px 0 0;border-top:1px solid rgba(29,42,38,.2)}
 #demo-result .dr-real p{margin:0 0 8px;font-size:13.5px;line-height:1.4;color:#1f4d44}
@@ -2246,8 +2256,12 @@ const CSS = `
 #demo-result button{border-radius:8px;padding:9px 16px;font:inherit;font-weight:700;cursor:pointer;border:1px solid #1d2a26;background:#fff}
 #demo-result button.primary{background:#1f4d44;color:#fff;border-color:#1f4d44}
 body[data-doc="wide"] #demo-goal{visibility:hidden}
-#panel .dg-pickline{margin:6px 0 2px;padding:6px 9px;border:1px solid rgba(201,162,74,.6);border-radius:8px;background:rgba(18,38,34,.6);color:#ffd24d;font:600 13px/1.35 system-ui,sans-serif}
-@media (max-width:759px){#demo-goal{top:150px;left:8px;width:calc(100vw - 80px);max-height:52vh}#demo-goal.folded{width:auto;max-width:calc(100vw - 80px)}}
+#panel .dg-pickline{margin:6px 0 2px;padding:6px 9px;border:1px solid rgba(201,162,74,.6);border-radius:8px;background:rgba(18,38,34,.6);color:#ffd24d;font:600 var(--t2)/1.35 var(--ui)}
+/* (lane-d-catchup-2, owner Q-LDC2-1 (a), r0ze 2026-12-09 12:59) an upright phone's dial is 88 px (#503, Q-TP-5 (a): 72 + 16), so the
+   card starts 16 px lower than main's 150 px: the band under the dial is main's again and the phone council banner (fix-0730-ui,
+   councilBand) never touches the card. Where the dial stays 72 px (frontier.css: sideways, coarse pointer) the card keeps 150 px */
+@media (max-width:759px){#demo-goal{top:166px;left:8px;width:calc(100vw - 80px);max-height:52vh}#demo-goal.folded{width:auto;max-width:calc(100vw - 80px)}}
+@media (max-width:759px) and (orientation:landscape) and (max-height:500px) and (pointer:coarse){#demo-goal{top:150px}}
 `;
 
 function flagSvg(n) {
@@ -2831,7 +2845,28 @@ export function revealInCard(card, el, pad = 8, inset = 0) {
 export function stuckOf(card) {
   const h = card?.querySelector?.(':scope > header'), r = card?.querySelector?.(':scope > .dg-race') ?? card?.querySelector?.('.dg-reopen');
   const hh = h?.getBoundingClientRect ? h.getBoundingClientRect().height : 0, rh = r?.getBoundingClientRect ? r.getBoundingClientRect().height : 0;
+  // (fix-503e) a card that let its header scroll (goalUnstick) has nothing stuck: the focus needs no inset
+  // (lane-d-catchup-2) …but the race / reopen line still sticks at its top (--dg-hh 0): that is the inset left
+  if (card?.classList?.contains?.('dg-unstick')) return { hh: 0, stuck: Math.ceil(rh) };
   return { hh: Math.ceil(hh), stuck: Math.ceil(hh + rh) };
+}
+/**
+ * (fix-503e, owner Q-MQ54-1 (a), r0ze 2026-12-07 18:55; merge-queue-54: #503's 14 px type × #489's sticky header) Whether
+ * the judged goal card lets its header scroll with the body (`dg-unstick`): when the card scrolls inside and its room
+ * (clientHeight) is less than the sticky part (header + race line: a judged card has no race line) + the ended line + the
+ * 8 px of scroll-padding, the ended line could never stand whole under it (1440x900, "While you wait" 16 rows: room 229,
+ * header 99, EN ended line 105 on macOS, more with Linux fonts). Not a short or folded card (its room is the header and
+ * race line by design: Q-TG33-2 (a)). Read from the boxes as they are, whatever `dg-unstick` is now (position does not
+ * change their heights), so it does not flip back and forth. Pure but for the reads.
+ */
+export function goalUnstick(card) {
+  const e = card?.querySelector?.('.dg-ended');
+  if (!e?.getBoundingClientRect || !card.classList?.contains?.('dg-judged')) return false;
+  if (card.classList.contains('dg-short') || card.classList.contains('folded')) return false;
+  if (!(card.scrollHeight > card.clientHeight + 1)) return false;
+  const h = card.querySelector(':scope > header'), r = card.querySelector(':scope > .dg-race') ?? card.querySelector(':scope > .dg-reopen');
+  const part = (h?.getBoundingClientRect?.().height ?? 0) + (r?.getBoundingClientRect?.().height ?? 0);
+  return Math.ceil(part) + Math.ceil(e.getBoundingClientRect().height) + 8 > card.clientHeight;
 }
 /**
  * (fix-loop60) A control of the goal card that took the focus comes into the card's view clear of the sticky header and
@@ -2839,7 +2874,10 @@ export function stuckOf(card) {
  * are always in sight: nothing moves. → the scrollTop change asked.
  */
 export function revealInGoal(card, el) {
-  if (!card || !el || el.closest?.('#demo-goal > header, #demo-goal > .dg-race, .dg-reopen')) return 0;
+  // (lane-d-catchup-2: #503's fix-503e x fix-lp77's .dg-reopen) the race line and the reopen line stay stuck even when the
+  // header scrolls with the body (dg-unstick moves only the header), so their controls are always in sight
+  if (!card || !el) return 0;
+  if (el.closest?.('#demo-goal > header') ? !card.classList?.contains?.('dg-unstick') : el.closest?.('#demo-goal > .dg-race, .dg-reopen')) return 0;
   return revealInCard(card, el, 8, stuckOf(card).stuck);
 }
 /**
@@ -2990,6 +3028,25 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   //  on the card, the card is not rebuilt; the next poll catches up.)
   // (bug-hunt-goalhud-1: the page's phone layout is ≤ 759 px — frontier.css, phonelayout.mjs SIDE_SHEET; it was 700 here)
   const narrow = () => !!globalThis.matchMedia?.('(max-width: 759px)').matches;
+  // (fix-503, owner Q-VTP2-1 (b), 12-05 15:16: the card is its one-line pill while the sheet is open at 360 px wide or
+  //  less OR 460 px tall or less — phonelayout.mjs PILL_ONLY. A window 460 px tall but wider than the phone layout — then
+  //  700 px, 759 px since #495 (800x450 is no longer folded by sheetFold either: its sheet stays "peek") — starts with the card open, not folded, and its title and progress line went under the sheet: while
+  //  the village sheet is open there the card folds by itself (dg-sheet-fold) and opens again when it goes down. A card the
+  //  player opened (Show, or a tap on the pill) stays open: byHand, until the player folds it)
+  let byHand = false;
+  function sheetFold() {
+    const s = doc.getElementById('panel')?.dataset.sheet;
+    // (the village sheet: after Join — before it the nations sheet, where the card's pill is still empty)
+    const joined = last?.posted !== null && last?.posted !== undefined;
+    const want = joined && !!globalThis.matchMedia?.(PILL_ONLY).matches && (s === 'half' || s === 'full');
+    const auto = card.classList.contains('dg-sheet-fold');
+    // (fix-503c, owner Q-VTP4-1 (a), 12-05 21:33: a window at 200 % — 720x450, 640x400 — with a drawer open after Join:
+    //  the card under the top row as sideways, its pill and race line above the sheet — phonelayout.mjs SHORT_SHEET.
+    //  fit() calls this first, so the room below is read at the card's new top)
+    card.classList.toggle('dg-high', joined && narrow() && doc.getElementById('panel')?.dataset.drawer === 'open' && !!globalThis.matchMedia?.(SHORT_SHEET).matches);
+    if (want && !auto && !byHand && !card.classList.contains('folded')) { card.classList.add('folded', 'dg-sheet-fold'); render(true); }
+    else if (!want && auto) { card.classList.remove('folded', 'dg-sheet-fold'); render(true); }
+  }
   // (bug-hunt-goalhud-2: one timer at a time — a first tap's 400 ms timer cleared the hold of a second tap made within it)
   let pressEnd = null;
   card.addEventListener('pointerdown', () => { clearTimeout(pressEnd); pressEnd = null; pressing = Date.now(); });
@@ -3006,8 +3063,8 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     const b = e.target.closest?.('[data-dg]');
     if (!b) return;
     // (squeezed to its header by the left column: "Show" opens it over the column, the player's own choice, until "Fold")
-    if (b.dataset.dg === 'fold' && card.classList.contains('dg-short') && !card.classList.contains('folded')) { card.classList.toggle('dg-forced'); pressing = 0; render(true); return; }
-    if (b.dataset.dg === 'fold') { card.classList.toggle('folded'); pressing = 0; render(true); }
+    if (b.dataset.dg === 'fold' && card.classList.contains('dg-short') && !card.classList.contains('folded')) { card.classList.toggle('dg-forced'); byHand = card.classList.contains('dg-forced'); pressing = 0; render(true); return; }
+    if (b.dataset.dg === 'fold') { card.classList.toggle('folded'); byHand = !card.classList.contains('folded'); card.classList.remove('dg-sheet-fold'); pressing = 0; render(true); }
     if (b.dataset.dg === 'sci') contribute(Number(b.dataset.tech), Number(b.dataset.amount));
     if (b.dataset.dg === 'eco') sendCaravan();
     // (fix-rwp, Q-RWP-1 (a): the result screen again — the next render writes it, as at the result)
@@ -3391,6 +3448,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   }
   function fit() {
     phoneMarch(doc);   // (Q-LPP-2, phonelayout.mjs)
+    sheetFold();   // (Q-VTP2-1 (b); and Q-VTP4-1 (a) dg-high)
     // (Q-LP40-2 (a): the goal card folds to its header while a phone's March card stands — phonelayout.mjs marchUp)
     card.classList.toggle('dg-march-fold', narrow() && doc.body.classList.contains('dpl-marchup'));
     const panel = doc.getElementById('panel'), open = narrow() && panel?.dataset.drawer === 'open';
@@ -3486,6 +3544,9 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   // drawer, a march composed, the hand's card), the window (redraw.mjs; demo-overlay-perf — it was every frame)
   // (fix-loop60 BREAK-1: the race line sticks under the header — its height —, and the focus scrolls clear of both)
   function stick() {
+    // (fix-503e, Q-MQ54-1 (a)) first whether the header sticks at all (goalUnstick), then what is stuck
+    const un = goalUnstick(card);
+    if (card.classList?.contains?.('dg-unstick') !== un) card.classList?.toggle?.('dg-unstick', un);
     const so = stuckOf(card), hv = `${so.hh}px`, sv = `${so.stuck}px`;
     if (!card.style?.setProperty) return;
     if (card.style.getPropertyValue('--dg-hh') !== hv) card.style.setProperty('--dg-hh', hv);

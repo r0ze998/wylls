@@ -10,7 +10,7 @@
 // Each view × language × drawer, a fresh context: joined by the in-page world's KEYLESS test join (testPlay.join, nothing
 // signed), 12 turns, the drawer opened by its dock tab (it rests half up). The long notice is the PAGE's own grouped "This
 // turn" card (`?fx=` → `__fx.play('turn')`, three rows, drawn by hud/feed.mjs renderTurnStrip as a turn's own results):
-//   U1  while the notice is up (sampled over 5 s): nothing lies over the race line (centre, left, right) or Show / Fold, and
+//   U1  while the notice is up (sampled over 5 s): nothing lies over the race line (centre, left, right at its middle, top and foot) or Show / Fold, and
 //       the notice is shown at once (not held: no data-dpl-hold)
 //   U2  the drawer's title and × are the topmost element at their own centres; the notice begins under the card and either
 //       fits above the drawer or begins under the drawer's head row, its head, × and lower body on top (z above the drawer's), its column ending above the foot
@@ -74,7 +74,9 @@ function look() {
   const foot = Math.min(innerHeight, ...feet);
   const z = e => parseInt(getComputedStyle(e).zIndex, 10) || 0;
   return {
-    race: rr, hits: rr ? [top(race, rr.l + rr.w / 2, rr.t + rr.h / 2), top(race, rr.l + 6, rr.t + rr.h / 2), top(race, rr.r - 6, rr.t + rr.h / 2)] : [],
+    // (fix-503b, D-verify-typography-pass3-2: the line's top and foot too, not only its middle — at 375x667 the line's lower
+    //  10 px went under the half-open drawer and the middle-only sample still passed on macOS)
+    race: rr, hits: rr ? [rr.t + rr.h / 2, rr.t + 3, rr.b - 3].flatMap(y => [top(race, rr.l + rr.w / 2, y), top(race, rr.l + 6, y), top(race, rr.r - 6, y)]) : [],
     foldHit: shown(fold) ? mid(fold) : 'none', folded: !!card?.classList.contains('folded'), card: R(card),
     bodyHit: strip && fr ? top(strip, Math.min(fr.l + 120, fr.r - 20), Math.min(R(strip).b, fr.b) - 12) : 'gone',
     strip: R(strip), rows: strip?.querySelectorAll('.turn-row').length ?? 0, xHit: x ? mid(x) : 'gone', headHit: head ? mid(head) : 'gone',
@@ -140,7 +142,7 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) for
   const S = [];
   for (let k = 0; k < 5; k++) { S.push(await page.evaluate(look)); await sleep(1000); }
   const L = S[0];
-  const badRace = S.filter(s => !(s.hits.length === 3 && s.hits.every(x => x === 'self'))), badFold = S.filter(s => s.foldHit !== 'self' && s.foldHit !== 'none');
+  const badRace = S.filter(s => !(s.hits.length === 9 && s.hits.every(x => x === 'self'))), badFold = S.filter(s => s.foldHit !== 'self' && s.foldHit !== 'none');
   check(!badRace.length && !badFold.length && S.every(s => !s.held && s.strip), `[${tag}] U1 notice up at once (${L.rows} rows, ${Math.round(L.strip?.h)} px, held ${L.held}): nothing over the race line (${[...new Set(S.map(s => s.hits.join('/')))].join(' | ')}) or Show/Fold (${[...new Set(S.map(s => s.foldHit))].join(', ')}); line ${fmt(L.race)}, notices ${fmt(L.feed)} (margin ${L.mt || '0'})`);
   const bad2 = S.filter(s => s.titleHit !== 'self' || s.pxHit !== 'self' || s.xHit !== 'self' || s.headHit !== 'self' || s.bodyHit !== 'self'
     || (s.card && s.feed.t < s.card.b - 0.5) || (s.headRow && s.feed.t < s.headRow.b - 0.5 && s.feed.b > s.headRow.t + 0.5) || (s.headRow && s.feed.b > s.headRow.t && !(s.feedZ > s.panelZ)) || s.feed.b > s.foot + 0.5);

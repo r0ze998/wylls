@@ -1141,7 +1141,9 @@ march: "Travelers cannot be attacked and never block a march."
 
 - **The list.** The "Travelers" button lists them all. It stands on open map only (on a phone just above the card at the
   bottom, on a wide screen beside the "Playable demo" tag or under the goal card) and is hidden while a card or drawer
-  covers that place (with the goal card open on a small phone, fold the card). It says "Travelers · 1 visiting" while one
+  covers that place (with the goal card open on a small phone, fold the card). On a phone held upright, when the full
+  button has no room anywhere, it shrinks to a pack icon with the number of visitors (also right of the goal card or just
+  above it) and grows back once there is room. On an upright phone it never stands over a town's name plate. It says "Travelers · 1 visiting" while one
   is near you; the walking marker on the map opens a traveler too. Press a traveler to open its panel, which has "Talk" and "Trade".
 - **Visiting.** A traveler within 1 province of your village is visiting: "Visiting your village — you can trade now."
   One unbroken run of such turns is one visit.
@@ -1285,10 +1287,10 @@ changes (`demo/src/bgmhud.mjs`):
 Code: `permutation-server/web/frontier/app.mjs:5417`–`5421` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
 `app.mjs:4139` (the number in the tooltip), `app.mjs:5395`–`5416` (Escape), `app.mjs:3374`–`3375` (the speaker's name),
 `app.mjs:4504` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3656`
-(`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:844` (`syncMotionClass`) and `frontier.css:889`,
-`permutation-gateway/demo/src/goalhud.mjs:2692`–`2767` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2812` (`revealInCard`), `goalhud.mjs:2881` (`resultClosedFocus`), `goalhud.mjs:2902` (`resultKeys`),
-`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:217` (`uprightFence`),
+(`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:844` (`syncMotionClass`) and `frontier.css:935`,
+`permutation-gateway/demo/src/goalhud.mjs:2720`–`2795` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2840` (`revealInCard`), `goalhud.mjs:2957` (`resultClosedFocus`), `goalhud.mjs:2978` (`resultKeys`),
+`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:375` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:978`–`987` (the drawer
 write that calls them).
 

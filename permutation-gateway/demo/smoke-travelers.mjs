@@ -5,7 +5,9 @@
 //
 //   node smoke-travelers.mjs [--lang en|ja] [--mobile] [--pre-join] [--nation 1] [--shots DIR] [--origin URL --prefix /wylls/]
 //
-// Checks: the travelers' button and markers are on the map; a traveler's panel opens from the list and from a marker;
+// Checks: the travelers' button and markers are on the map; a traveler's panel opens from the list and from a real tap
+// on a visible point of a marker (with --mobile: no marker starts under the goal card or the Travelers button, before
+// and after joining — fix-503-trav2, owner Q-503T-1 (a));
 // Talk says its lines in order (EN/JA, never "season"); before joining no trade is offered and nothing is signed but
 // the load-time Ed25519 preflight; (without --pre-join) after joining, a visiting traveler trades food ↔ ore through
 // the panel at the rates it shows, refuses past the visit's limit, and a reload brings back the travelers' places, the
@@ -91,6 +93,32 @@ const rec = () => page.evaluate(async () => (await globalThis.__wyllsDemo.world(
 const summary = () => page.evaluate(async () => (await globalThis.__wyllsDemo.world()).summary());
 const panelText = () => page.locator('#demo-trav-panel').innerText().then(t => t.replace(/\s+/g, ' ').trim()).catch(() => '');
 const click = async sel => { const l = page.locator(sel).first(); await l.waitFor({ state: 'visible', timeout: 8_000 }); await l.click(); };
+// (fix-503-trav2, owner Q-503T-1 (a)) On an upright phone no traveler marker may START under the goal card or the Travelers
+// button (a tap there hits them): the markers that do, once the camera has come to rest where the page put it.
+async function markersUnderCard() {
+  // (fix-503-btn4: at rest = no flight of the page's own under way or still to come — after joining the page flies to the
+  //  landing, holds, then eases back out (fmap landingFly / landing.arriving / landingBack): a still moment between two of
+  //  them is not rest. The same camera for a whole look (900 ms) and no flight pending, up to ~20 s)
+  const rest = () => page.evaluate(() => { const m = globalThis.__wyllsMap ?? null, c = m?.cam; if (!c?.view) return 'none';
+    return c.moving || m.landingFly || m.landing?.arriving || m.landingBack || m.reachFly ? '' : `${c.view.x}|${c.view.y}|${c.view.zoom}`; }).catch(() => 'none');
+  for (let i = 0; i < 20; i++) {
+    let a = '';
+    for (let j = 0; j < 40 && !(a = await rest()); j++) await sleep(150);
+    await sleep(900);
+    if (a === 'none' || (a && a === await rest())) break;
+  }
+  return page.evaluate(() => {
+    const seen = e => { if (!e || e.hidden || !e.getClientRects().length) return false; const s = getComputedStyle(e); return s.visibility !== 'hidden' && Number(s.opacity) > 0.05; };
+    const blocks = [document.getElementById('demo-goal'), document.getElementById('demo-trav-list')].filter(seen).map(e => ({ id: e.id, r: e.getBoundingClientRect() }));
+    const out = [];
+    for (const m of document.querySelectorAll('#demo-travelers .demo-trav')) {
+      const r = m.getBoundingClientRect();
+      for (const k of blocks) if (r.left < k.r.right && r.right > k.r.left && r.top < k.r.bottom && r.bottom > k.r.top) out.push(`${m.dataset.traveler} under #${k.id} (${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)} vs bottom ${Math.round(k.r.bottom)})`);
+    }
+    const cam = globalThis.__wyllsMap?.cam;
+    return { folded: !!document.getElementById('demo-goal')?.classList.contains('folded'), marks: document.querySelectorAll('#demo-travelers .demo-trav').length, card: blocks.find(b => b.id === 'demo-goal')?.r.bottom ?? null, out: out.length ? [...out, `camera moved by the player ${!!cam?.userMoved}, last look ${document.getElementById('demo-travelers')?.dataset.clear ?? 'none'}, ${(globalThis.__wyllsDemo?.world ? '' : '')}view ${cam ? [cam.view.x, cam.view.y].map(Math.round).join(',') : '-'}`] : out };
+  });
+}
 async function openTraveler(id) {
   if (await page.locator(`#demo-trav-panel:not([hidden]) [data-dt-name="${id}"]`).count()) return;
   await click('#demo-trav-list');
@@ -125,12 +153,44 @@ check(!/season|シーズン/i.test(await page.locator('#demo-trav-panel').innerT
 await shot('02-talk');
 const sec0 = await page.evaluate(() => globalThis.__wyllsDemo.section.get('travelers'));
 check(sec0?.v === 1 && sec0.talk?.tamsin === 1, `the talk is kept in the save's own section, v 1 (${JSON.stringify(sec0)})`);
-// a marker opens its own panel (one on screen)
+// a marker opens its own panel (one on screen). It is tapped where it can be seen, as a player taps it: the map's
+// markers lie under the HUD, and fix-503-trav found #503's goal card (top 166 px on an upright phone, owner Q-LDC2-1 (a))
+// over the first marker's centre — a forced centre click pressed the card, and a press outside the panel closes it.
+// (fix-503-trav2, owner Q-503T-1 (a): on a phone the opening camera now keeps every marker clear of the card — checked first —
+//  and the tap must land on a point of the marker a player can see: no click sent to the element itself)
+if (marks && opt.mobile) {
+  const u = await markersUnderCard();
+  // (owner Q-503T-1 (a): the camera is not moved while the card is unfolded — the check is for the folded card)
+  if (!u.folded) say('    (the goal card is unfolded: no nudge by rule, marker check skipped)');
+  else check(u.out.length === 0, `phone, before joining: no traveler marker starts under the goal card or the Travelers button (${u.marks} on screen, card bottom ${u.card}${u.out.length ? `; ${u.out.join('; ')}` : ''})`);
+}
 if (marks) {
-  const id = await page.locator('#demo-travelers .demo-trav').first().getAttribute('data-traveler');
-  await page.locator('#demo-travelers .demo-trav').first().click({ force: true });
-  await sleep(200);
-  check(await page.locator(`#demo-trav-panel [data-dt-name="${id}"]`).count() === 1, `tapping the marker of ${id} opens its panel`);
+  // (fix-503-btn3, owner Q-503B2-1 (b): on an upright phone the town plates are taken for the full Travelers button too, so
+  //  before joining it can stand in the strip above the goal card, and the list's own panel — opened above for Tamsin —
+  //  then drops over the whole map strip. A player closes it to reach a marker: so does this check, logged; the HUD may
+  //  still cover nothing more than that)
+  const underPanel = await page.evaluate(() => {
+    const p = document.getElementById('demo-trav-panel');
+    if (!p || p.hidden) return false;
+    return [...document.querySelectorAll('#demo-travelers .demo-trav')].every(m => { const r = m.getBoundingClientRect(); return [0.1, 0.25, 0.5, 0.75, 0.9].every(fy => [0.25, 0.5, 0.75].every(fx => p.contains(document.elementFromPoint(r.left + r.width * fx, r.top + r.height * fy)) || !m.contains(document.elementFromPoint(r.left + r.width * fx, r.top + r.height * fy)))) && [0.1, 0.25, 0.5, 0.75, 0.9].some(fy => [0.25, 0.5, 0.75].some(fx => p.contains(document.elementFromPoint(r.left + r.width * fx, r.top + r.height * fy)))); });
+  });
+  if (underPanel) { say('    (the open Travelers panel covers every marker: closed first, as a player would)'); await click('#demo-trav-panel [data-dt="close"]'); await sleep(200); }
+  const tap = await page.evaluate(() => {
+    for (const m of document.querySelectorAll('#demo-travelers .demo-trav')) {
+      const r = m.getBoundingClientRect();
+      for (const fy of [0.5, 0.25, 0.75, 0.1, 0.9]) for (const fx of [0.5, 0.25, 0.75]) {
+        const x = r.left + r.width * fx, y = r.top + r.height * fy;
+        if (m.contains(document.elementFromPoint(x, y))) return { id: m.dataset.traveler, x, y };
+      }
+    }
+    return null;
+  });
+  check(!!tap, `a traveler marker has a point a player can tap (${tap ? `${tap.id} at ${Math.round(tap.x)},${Math.round(tap.y)}` : 'every marker is covered by the HUD'})`);
+  if (tap) {
+    await page.mouse.click(tap.x, tap.y);
+    await sleep(200);
+    check(await page.locator(`#demo-trav-panel:not([hidden]) [data-dt-name="${tap.id}"]`).count() === 1, `tapping the marker of ${tap.id} where it shows (${Math.round(tap.x)},${Math.round(tap.y)}) opens its panel`);
+  } else await openTraveler('tamsin');
 }
 await click('#demo-trav-panel [data-dt="close"]');
 check(await page.locator('#demo-trav-panel').isHidden(), 'Close hides the panel');
@@ -147,11 +207,34 @@ if (opt['pre-join']) {
   for (let i = 0; i < 160 && !(me = (await summary()).me); i++) await sleep(250);
   check(!!me, `joined: a village at ${me?.village}`);
   await noWalletPrompt('the village');
+  if (opt.mobile) {
+    // (fix-503-trav2: the landing after joining is a place the page put the camera too)
+    let u = null;
+    for (let i = 0; i < 20 && !(u = await markersUnderCard()).marks; i++) await sleep(300);
+    // (owner Q-503T-1 (a): at most 2 nudges per placement — a traveler that WALKS in under the card after both were used
+    //  is the rule's own limit, logged, not failed; any other marker under the card fails)
+    const capped = u.out.length > 0 && /last look 2:full/.test(u.out.join(' '));
+    if (!u.folded) say('    (the goal card is unfolded after joining: no nudge by rule, marker check skipped)');
+    else if (capped) say(`    (after joining: both nudges of this placement used — owner rule max 2 — and a traveler walked in after them: ${u.out.join('; ')})`);
+    else check(u.out.length === 0, `phone, after joining: no traveler marker starts under the goal card or the Travelers button (${u.marks} on screen, card bottom ${u.card}${u.out.length ? `; ${u.out.join('; ')}` : ''})`);
+  }
   // (a traveler visits within 10 turns of any village: travelers-playtest.mjs; at most ~2 min here)
   let r = null, vis = null;
   for (let i = 0; i < 600; i++) { r = await rec(); vis = r.home && r.travelers.find(t => t.visiting && t.left === r.rules.lotsPerVisit && (t.next === null)); if (vis) break; await sleep(500); }
   check(!!vis, `a traveler visits the village (${vis?.id}, turn ${r?.turn}, rates buy ${vis?.rates?.buy} / sell ${vis?.rates?.sell} food a lot)`);
   if (vis) {
+    // (fix-503-btn2, verify-lane-d3 F-1 / owner Q-503B-1 (a)) the Travelers button stands at once when a traveler visits — on
+    //  an upright phone as the compact chip (pack icon + count) when the full button has no room; its screen-reader name
+    //  and tooltip are then the full words
+    let b = null;
+    for (let i = 0; i < 8; i++) {
+      b = await page.evaluate(() => { const e = document.getElementById('demo-trav-list'), r = e?.getBoundingClientRect(); return e ? { placed: e.classList.contains('placed') && !e.hidden && r.width > 0, compact: e.classList.contains('compact'), label: e.getAttribute('aria-label'), title: e.title, words: e.dataset.words, box: r ? [r.left, r.top, r.width, r.height].map(Math.round).join(',') : '' } : null; });
+      if (b?.placed) break; await sleep(250);
+    }
+    const words = JA ? `旅人・${r.travelers.filter(t => t.visiting).length}人が来訪中` : `Travelers · ${r.travelers.filter(t => t.visiting).length} visiting`;
+    check(!!b?.placed, `the Travelers button stands within 2 s of the visit (turn ${r.turn}; ${b?.compact ? 'compact' : 'full'} at ${b?.box})`);
+    if (b?.compact) check(b.label === b.words && b.title === b.words && b.words === words, `the compact chip's screen-reader name and tooltip are the full words ("${b.label}" / "${b.title}", want "${words}")`);
+    await shot('03-visit-button');
     await openTraveler(vis.id);
     await shot('03a-opened');
     say(`    panel: ${(await panelText()).slice(0, 200)}`);
