@@ -37,9 +37,9 @@ export const BLEED = Object.freeze({ depth: 0.62, outer: 0.62, inner: 0.92, inne
 /** The fringe: how many pieces along one edge, how far into the tile (share of middle-to-edge), how large (of RADIUS). */
 export const FRINGE = Object.freeze({ wood: 5, foot: 3, band: [0.56, 0.92], bush: 0.17, mound: 0.24, stone: 0.055, litter: 0.4 });
 /** The shore's dressing: spacing along the coast (world px), how far onto the land, how large. */
-export const SHORE_DRESS = Object.freeze({ step: 9, inland: 6.5, reed: 14, pebble: 2.8, keep: 0.72 });
+export const SHORE_DRESS = Object.freeze({ step: 9, inland: 6.5, reed: 14, pebble: 2.8, keep: 0.72, span: 8 });
 /** This file's salts in the shared tileHash. */
-export const SALT = Object.freeze({ bleed: 200, island: 201, wood: 202, foot: 203, shore: 204, river: 205, same: 206 });
+export const SALT = Object.freeze({ bleed: 200, island: 201, wood: 202, foot: 203, shore: 204, river: 205, same: 206, phase: 207 });
 
 /**
  * The shared per-tile seed (tile-art's proposal, inbox 2026-12-08-1850-tile-art-shared-seed.md; each worker keeps
@@ -299,10 +299,19 @@ export function paintShoreDress(g, tiles, loops, { paints = () => true, inkAt = 
   //  sea has a coast hundreds of hexes long and a province touches a few of them)
   const box = dressBox(here.values());
   g.save();
+  // (fix-reeds: where a reed stands is the coast's own, not the walk's. The walk used to carry its step round the whole
+  //  loop from the loop's first point, and that point is whichever hex first asked groundblend for the body of water —
+  //  the order the provinces' grounds were baked in —, so two loads of one world put the reeds in different places.
+  //  Now the step starts anew at every hex side of the coast (`span` points of the smoothed loop: groundblend's coast
+  //  has 2^SHORE.rounds = 8 points to a hex corner, the same ones wherever the loop begins), from a phase seeded by
+  //  that point; a spot is laid once however many loops pass it; and the pieces are laid from the top of the picture
+  //  down, not in the walk's order.)
+  const spots = new Map();
   for (const loop of loops ?? []) {
     let carry = 0;
     for (let j = 0; j < loop.length; j++) {
       const [ax, ay] = loop[j], [bx, by] = loop[(j + 1) % loop.length], len = Math.hypot(bx - ax, by - ay);
+      if (j % SHORE_DRESS.span === 0) carry = (tileHash(Math.round(ax * 4), Math.round(ay * 4), SALT.phase) / 4294967296) * SHORE_DRESS.step;
       if (!len) continue;
       if (Math.max(ax, bx) < box[0] || Math.min(ax, bx) > box[2] || Math.max(ay, by) < box[1] || Math.min(ay, by) > box[3]) {
         carry = (carry + Math.ceil((len - carry) / SHORE_DRESS.step) * SHORE_DRESS.step) - len;
@@ -322,14 +331,18 @@ export function paintShoreDress(g, tiles, loops, { paints = () => true, inkAt = 
           if (rnd() > SHORE_DRESS.keep) break;
           // (nothing near the tile's middle: a unit or a building stands there)
           if (Math.hypot(x - t.x, (y - t.y) / 0.6) < RADIUS * 0.5) break;
-          if (rnd() < 0.68) { const ink = inkAt?.(t.q, t.r) ?? null; reed(g, x, y, SHORE_DRESS.reed, rnd, ink); if (rnd() < 0.6) reed(g, x + (rnd() - 0.5) * 7, y + 1.5, SHORE_DRESS.reed * 0.75, rnd, ink); }
-          else for (let i = 0; i < 2; i++) stone(g, x + (rnd() - 0.5) * 4, y + (rnd() - 0.5) * 2, SHORE_DRESS.pebble, rnd);
-          n++;
+          const at = `${x},${y}`;
+          if (!spots.has(at)) spots.set(at, { x, y, t, rnd });
           break;
         }
       }
       carry = (carry + Math.ceil((len - carry) / SHORE_DRESS.step) * SHORE_DRESS.step) - len;
     }
+  }
+  for (const { x, y, t, rnd } of [...spots.values()].sort((a, b) => a.y - b.y || a.x - b.x)) {
+    if (rnd() < 0.68) { const ink = inkAt?.(t.q, t.r) ?? null; reed(g, x, y, SHORE_DRESS.reed, rnd, ink); if (rnd() < 0.6) reed(g, x + (rnd() - 0.5) * 7, y + 1.5, SHORE_DRESS.reed * 0.75, rnd, ink); }
+    else for (let i = 0; i < 2; i++) stone(g, x + (rnd() - 0.5) * 4, y + (rnd() - 0.5) * 2, SHORE_DRESS.pebble, rnd);
+    n++;
   }
   // river banks: reeds beside each arm of the river (middle to the edge it crosses), on both sides
   for (const t of here.values()) {

@@ -151,3 +151,39 @@ test('map/sprites.mjs: the edges are a dynamic import only, off by ?edges=off / 
   assert.match(s, /g\.strokeStyle = EDGES && GRID_SOFT \? GRID_INK_SOFT : GRID_INK;/);
   assert.match(s, /const GRID_SOFT = \/\[\?&\]edgegrid=soft\(\?:&\|\$\)\//);
 });
+
+// fix-reeds (reports/fix-649b.md F-3): the shore's reeds stand where the coast is, whichever hex first asked for the body
+// of water (the order the provinces' grounds are baked in), wherever the coast's loop begins, in whatever order the
+// loops come.
+test('fix-reeds: the shore\'s dressing is the same whichever province asked for the water first (loop start, loop order)', async () => {
+  const { waterBody, waterLoops, forgetShores, SHORE } = await import('../../permutation-server/web/frontier/map/groundblend.mjs');
+  const { SHORE_DRESS } = await import('../../permutation-server/web/frontier/map/tileedges.mjs');
+  assert.equal(SHORE_DRESS.span, 2 ** SHORE.rounds, 'the walk starts anew at every hex side of groundblend\'s coast');
+  assert.equal(SALT.phase, 207, 'a salt of this file\'s own (200..219)');
+  // a lake of a dozen hexes with an island's worth of bends, and a pond beside it; land all round
+  const wet = new Set(['0,0', '1,0', '2,0', '2,-1', '3,-1', '0,1', '-1,1', '-1,2', '1,1', '3,-2', '4,-2', '0,2', '6,0', '6,1', '7,0']);
+  const tiles = [];
+  for (let q = -4; q <= 10; q++) for (let r = -6; r <= 6; r++) tiles.push(tile(q, r, wet.has(`${q},${r}`) ? 'water' : 'grassland'));
+  const by = new Map(tiles.map(t => [`${t.q},${t.r}`, t])), nameAt = (q, r) => by.get(`${q},${r}`)?.name ?? null;
+  const picture = (first, order = l => l) => {
+    forgetShores();
+    for (const k of first) { const [q, r] = k.split(',').map(Number); waterBody(q, r, nameAt); }
+    const g = recorder(), n = paintShoreDress(g, tiles, order(waterLoops(tiles, nameAt)), {});
+    return { n, calls: JSON.stringify(g.calls) };
+  };
+  const a = picture(['0,0', '6,0']);
+  assert.ok(a.n > 40, `pieces laid (${a.n})`);
+  // every other hex of the lake asking first (another start of the flood fill = another first point of the loop)
+  for (const k of ['4,-2', '-1,2', '1,1', '3,-1', '0,2']) assert.deepEqual(picture([k, '6,0']), a, `the lake first asked for at ${k}`);
+  assert.deepEqual(picture(['7,0', '-1,2']), a, 'the pond first');
+  assert.deepEqual(picture(['0,0', '6,0'], l => [...l].reverse()), a, 'the loops in the other order');
+  // a province's picture (some of the tiles) lays exactly its own share of the same pieces, whoever asked first
+  const part = tiles.filter(t => t.q <= 1), share = first => { forgetShores(); for (const [q, r] of first) waterBody(q, r, nameAt); const g = recorder(); paintShoreDress(g, part, waterLoops(part, nameAt), {}); return JSON.stringify(g.calls); };
+  assert.equal(share([[0, 0]]), share([[4, -2]]));
+  forgetShores();
+  // the walk's carry no longer runs round the loop from its first point: it starts at each hex side from a seeded phase
+  const s = src('../../permutation-server/web/frontier/map/tileedges.mjs');
+  assert.match(s, /if \(j % SHORE_DRESS\.span === 0\) carry = \(tileHash\(Math\.round\(ax \* 4\), Math\.round\(ay \* 4\), SALT\.phase\) \/ 4294967296\) \* SHORE_DRESS\.step;/);
+  assert.match(s, /\[\.\.\.spots\.values\(\)\]\.sort\(\(a, b\) => a\.y - b\.y \|\| a\.x - b\.x\)/, 'laid from the top down, not in the walk\'s order');
+  assert.doesNotMatch(s, /Math\.random|Date\.now/);
+});
