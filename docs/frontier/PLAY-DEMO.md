@@ -975,6 +975,20 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   (often on a phone held sideways, where the goal card leaves a thin band of map; a battle's numbers there show only when
   the fight stands low enough). A caption that is up moves under its tile or goes when a notice comes over it or the map
   is panned under the HUD. Reduced motion shows them as before (no motion), with the same rule.
+- **The map's own names keep clear of the goal card** (fix-fml1, owner Q-FML-1 (a)): a village's name plate, a host's
+  pill, a build spot's tag and the guide's words are drawn on the map itself, under every card. They still slide up to
+  96 px (your own village's plate: 150 px) out from under the top rows, a notice, the dock or the open drawer — and now
+  out from under the goal card too (folded or shown), so a name is no longer cut in half by it. A name with no free
+  place that near is left out until the map is moved (the pill of your own host is never left out: it stays where it is).
+- **A battle you open from a notice is framed beside the goal card on a PC** (fix-fml1b, owner Q-VPR541-1 (a)): when
+  you press "View" on a clash notice the camera flies to the fight. On a screen at least 760 px wide and 500 px high, with the goal card
+  open and reaching down to the fight, the fight is now placed in the part of the map to the right of the card (12 px
+  clear of it) instead of the middle of the map, and the title stands over it. So your side's final loss number
+  ("−58 troops") and its result tag ("Bounced home") show at 1440 × 900 and 1280 × 800; before, they fell on the card's
+  edge and were not drawn. The rule above is unchanged (a number is never moved aside). With the card folded nothing
+  changes. Phones, upright or held sideways, are as before. In a narrow PC window (about 1024–1100 px wide) the goal
+  card starts in its short form; if you open it by hand, a battle you view may sit partly under it, so fold the card
+  to see the whole fight (owner Q-VPR542-1 (a)).
 - Building copies cost and take as long as before (the n-th copy: ×1, ×1.5, ×3, ×5.5). **The other nations** place
   their buildings (a science nation's extra Library, an economy nation's extra Quarry) on their best tile by the same
   rule and get the same bonuses (owner Q-BLD-8). **Their buildings are drawn on their tiles** (owner Q-LP67-3) with the
@@ -1308,9 +1322,9 @@ changes (`demo/src/bgmhud.mjs`):
   resource bump, the card's warning flash, a visiting traveler's bob), as the system's "reduce motion" setting does
   (Q-A11Y-5).
 
-Code: `permutation-server/web/frontier/app.mjs:5421`–`5425` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
-`app.mjs:4142` (the number in the tooltip), `app.mjs:5399`–`5420` (Escape), `app.mjs:3377`–`3378` (the speaker's name),
-`app.mjs:4508` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3659`
+Code: `permutation-server/web/frontier/app.mjs:5422`–`5426` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
+`app.mjs:4143` (the number in the tooltip), `app.mjs:5400`–`5421` (Escape), `app.mjs:3377`–`3378` (the speaker's name),
+`app.mjs:4509` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3659`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:847` (`syncMotionClass`) and `frontier.css:935`,
 `permutation-gateway/demo/src/goalhud.mjs:2747`–`2822` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
 `goalhud.mjs:2867` (`revealInCard`), `goalhud.mjs:3027` (`resultClosedFocus`), `goalhud.mjs:3048` (`resultKeys`),
