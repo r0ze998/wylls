@@ -437,7 +437,9 @@ export function installTileWeather(fx, { turn = () => 0, selected = () => null, 
     timer = globalThis.setTimeout(wake, TILEWEATHER_FRAME_MS);
   };
   const offPaint = fx.onPaint('over', (ctx, st) => {
-    if (!on(st)) return 0;
+    // (fix-lp81 LP81-3: the figures say what this frame drew — Effects off reads mode 'off' and nothing, not the last weather
+    //  frame's; `frames` counts only frames that painted weather)
+    if (!on(st)) { stat.mode = st.mode; stat.tiles = 0; stat.marks = 0; stat.faces = 0; stat.banks = 0; stat.kinds = {}; return 0; }
     const t0 = now();
     let sel = null;
     try { sel = selected(); } catch { sel = null; }
