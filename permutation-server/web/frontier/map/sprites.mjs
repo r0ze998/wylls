@@ -466,10 +466,11 @@ export const tileWater = () => WATER;
 let BIG = null;
 export function setBigBuildings(big) {
   BIG = big ?? null;
-  // (fix-649b, verify-pr649 F-3: the model is not re-read — the plan is made per frame — and a map is repainted only if a
-  //  big sprite was drawn on it or one of its tiles carries a headline building's art: with none in view the hook changes
-  //  nothing of what is painted or when)
-  for (const a of ARTS) if (a.bigDrawn || (BIG?.art && [...(a.lastModel?.byHex?.values() ?? [])].some(t => t.path?.some(id => BIG.art[id])))) a.onLoad();
+  // (fix-649b, verify-pr649 F-3: the model is not reset — the plan is made per frame — and a map is repainted only if a
+  //  big sprite was drawn on it or one of its tiles could be: a headline building's art on surveyed land, not the
+  //  viewer's own village (planBig `shown`). With none, the hook changes nothing of what is painted or when — the
+  //  repaint (the map's invalidate) re-reads the world, and main would not have re-read it then)
+  for (const a of ARTS) if (a.bigDrawn || (BIG?.art && [...(a.lastModel?.byHex?.values() ?? [])].some(t => !t.cloud && t.lv >= L2 && !t.hero && t.path?.some(id => BIG.art[id])))) a.onLoad();
 }
 /**
  * demo-sea: the SEA past the open land and the demo's river tiles (map/tilesea.mjs), VISUAL ONLY — the sea lies in the

@@ -92,6 +92,13 @@ test('planBig: pairs for the council and the observatory; not loaded / not shown
   assert.deepEqual(hexes(plan.get(B.get(1, 0))), ['1,0', '2,0']);
   const seen = new Map();
   for (const [t, v] of plan) { assert.ok(!seen.has(t)); seen.set(t, v); }
+  // (fix-649b, verify-pr649 M8: with the default `free` an earlier building may cover a later one's own tile — that one
+  //  then stays one hex; it never plans over a hex already covered)
+  const D = board(); D.get(0, 0).path = ['council_1']; D.get(1, 0).path = ['library_4'];
+  const pd = planBig(D.tiles, { at: D.at });
+  assert.deepEqual(hexes(pd.get(D.get(0, 0))), ['0,0', '1,0']);
+  assert.equal(pd.get(D.get(1, 0)).role, 'cover', 'the observatory tile is under the hall: no second building on it');
+  assert.equal([...pd.values()].filter(v => v.role === 'anchor').length, 1);
   assert.equal(planBig(B.tiles, { at: B.at, ready: () => false }).size, 0, 'a sprite still on its way: the one-hex art');
   assert.equal(planBig(B.tiles, { at: B.at, shown: () => false }).size, 0, 'the art tile not in the tile view / not surveyed');
   assert.equal(planBig([], { at: B.at }).size, 0); assert.equal(planBig(B.tiles, {}).size, 0);
@@ -373,8 +380,14 @@ test('the painter (F-3): handing the hook over re-reads no model and repaints on
   const t = inner(P.art);
   setPathLayer('bigbld-test', [{ p: t.p, q: t.pq, tile: t.idx, id: 'council_3' }]);
   P.paint();
+  // (its art on land not surveyed — the chart: it is never drawn big there, so no repaint either)
+  P.art.lastModel.byHex.get(`${t.q},${t.r}`).lv = 1;
   P.hook();
-  assert.equal(P.loads(), l0 + 1, 'a headline building on the map: one repaint');
+  assert.equal(P.loads(), l0, 'a headline building only on the chart: no repaint');
+  P.hook(false);
+  P.art.lastModel.byHex.get(`${t.q},${t.r}`).lv = 3;
+  P.hook();
+  assert.equal(P.loads(), l0 + 1, 'a headline building on surveyed land: one repaint');
   P.paint();
   assert.equal(P.art.bigDrawn, true);
   P.hook(false);
