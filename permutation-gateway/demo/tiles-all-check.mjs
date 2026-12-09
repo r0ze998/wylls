@@ -31,13 +31,15 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const fails = [];
 const check = (ok, what) => { say(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails.push(what); };
 if (opt.shots) mkdirSync(opt.shots, { recursive: true });
-const ALL_OFF = { tileart: 'off', tileprops: 'off', edges: 'off', pathvariety: 'off', tilefx: 'off', tilewater: 'off', tilesea: 'off' };
+const ALL_OFF = { tileart: 'off', tileprops: 'off', edges: 'off', pathvariety: 'off', tilefx: 'off', tilefields: 'off', tilewater: 'off', tilesea: 'off' };
 const only = k => Object.entries(ALL_OFF).filter(([n]) => n !== k).map(([n, v]) => `&${n}=${v}`).join('');
 const CONFIGS = {
   main: { label: 'main', qs: '', main: true }, main2: { label: 'main (2nd run, control)', qs: '', main: true }, off: { label: 'tiles-all, ?tiles=off', qs: '&tiles=off' },
   art: { label: 'tile-art only', qs: only('tileart') }, props: { label: 'tile-props only', qs: only('tileprops') },
   edges: { label: 'tile-edges only', qs: only('edges') }, paths: { label: 'tile-paths only', qs: only('pathvariety') },
   fx: { label: 'tile-fx only', qs: only('tilefx') },
+  // (tile-fields-biome: the biome fields ride on tile-art's looks — `nofields` is everything on but them)
+  nofields: { label: 'tiles-all, ?tilefields=off', qs: '&tilefields=off' },
   // (tile-water: the water's looks alone — its props ride the props switch, its effects tile-fx's —, and tiles-all without it)
   water: { label: 'tile-water only', qs: only('tilewater') }, nowater: { label: 'tiles-all without tile-water (?tilewater=off)', qs: '&tilewater=off' },
   // (demo-sea: everything but the sea past the land and its river)
