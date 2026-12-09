@@ -35,7 +35,7 @@ How many pictures a kind has is `PICTURES` in `map/tilelook.mjs` (the test check
 
 ## Colour rule
 
-Ground looks, mist and fields keep ΔE76 ≥ 15 from all nation colours (`palette.mjs` FILL / DARK / LAND) under normal vision, protanopia and deuteranopia; props on a tile follow their own rule (≥ 20, normal vision only). The rule, the tests that hold it and what is not checked yet: [TILE-PROPS.md, Colour rule](../../TILE-PROPS.md#colour-rule). New art: pick the colours against that rule before rendering.
+The mist ground and the fields keep ΔE76 ≥ 15 from all nation colours (`palette.mjs` FILL / DARK / LAND) under normal vision, protanopia and deuteranopia; the other biomes' grounds (snow and the rest) are not held to it (owner, 2026-12-09 10:36). Props on a tile follow their own rule (main colour ≥ 20, normal vision only). The rule, the tests that hold it and what is not checked yet: [TILE-PROPS.md, Colour rule](../../TILE-PROPS.md#colour-rule). New art: pick the colours against that rule before rendering.
 
 ## Rebuild
 

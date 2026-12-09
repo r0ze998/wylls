@@ -31,7 +31,7 @@ Chosen from the tile's world coordinates and the kinds of land round it — the 
 
 The owner's grey-teal (2026-12-08 22:11). Every colour laid on a mist lake is inside the band `#7ba39e .. #9fbcb8`: CIELAB dE76 ≥ 18.4 from every nation colour (`palette.mjs` FILL / DARK / LAND) under normal vision, protanopia and deuteranopia (Machado 2009). Lighter runs into Ember's near-white fill (`#c8d4d4` is 10.3 away, `#eef8f6` 4.5), darker into Ember's dark and land colours (`#5f948c` 13.1, `#3a6862` 2.2) — so no white mist bank and no dark-footed crystal. `permutation-gateway/test/web-frontier-tile-water.test.mjs` recomputes the palette; the rendered pixels (shading, cast shadows) were measured once: `mist_lake_1` 98.9 % of the top face ≥ 18.4 (min 14.3), `mist_lake_2` 93.7 % (the stones' and sedge's cast shadows).
 
-The mist lake is ground under the owner colour rule (ground ΔE76 ≥ 15 for every eye; this lake keeps the stricter 18.4). The on-water props below are props: ΔE76 ≥ 20 from the six nation colours under normal vision, colour-blind separation not required ([TILE-PROPS.md, Colour rule](../../TILE-PROPS.md#colour-rule)); no test measures the on-water props' colours yet.
+The mist lake is ground under the owner colour rule (ground ΔE76 ≥ 15 for every eye; this lake keeps the stricter 18.4). The on-water props below are props: ΔE76 ≥ 20 from the six nation colours under normal vision, colour-blind separation not required, and held for each prop's main colour only (whites, flames and accents are exempt). The seven on-water props' main colours are in the table of [TILE-PROPS.md, Colour rule](../../TILE-PROPS.md#colour-rule), which the test checks.
 
 ## On-water props (`art/water/p_*`)
 
