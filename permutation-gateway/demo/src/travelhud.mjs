@@ -25,6 +25,7 @@ import { project } from '../../../permutation-server/web/map.mjs';
 import { LINES } from '../../screens/travelers.mjs';
 import { redrawLoop } from './redraw.mjs';
 import { inCover } from './loadcover.mjs';
+import { COVER_ID } from './loadcover.mjs';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -205,6 +206,21 @@ export function clearDrop(marks, blocks, max = Infinity, air = 4) {
 export const cardLook = cam => (!cam?.view || cam.userMoved ? 'skip' : cam.moving ? 'wait' : 'look');
 /** How soon the nudge looks again while the page's own flight is under way (ms). */
 export const CARD_WAIT_MS = 120;
+/**
+ * (prep-503hit, ★ answer to Q-503HIT-1 — NOT an owner decision yet) WHEN the goal-card nudge may move the camera: nothing moves
+ * after the load cover lifts. `covered` — the load cover stands; `joined` — the viewer has a nation (the landing after joining
+ * is a place the page puts the camera after the lift: Q-503B3-1 (a) keeps its re-check). → 'aim' while the page's own flight is
+ * under way under the cover (its target is corrected in flight, so it lands on the nudged place), 'look' at rest (under the
+ * cover the nudge is then instant: unseen), 'wait' for a flight after the lift (the landing), 'off' after the lift before
+ * joining (the page's own reframing then — a banner looked at, a resize — is never followed by a nudge), 'skip' as cardLook.
+ * Pure (tests read it).
+ */
+export const cardWhen = (cam, covered, joined) => {
+  const k = cardLook(cam);
+  if (k === 'skip') return 'skip';
+  if (!covered && !joined) return 'off';
+  return k === 'wait' ? (covered ? 'aim' : 'wait') : 'look';
+};
 
 const CSS = `
 .demo-trav{position:fixed;z-index:3;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;font:700 11px/1 var(--ui);background:none;border:0;padding:0;cursor:pointer;color:inherit}
@@ -450,12 +466,13 @@ export function startTravelHud(doc = globalThis.document) {
     if (!last || !map || typeof map.project !== 'function') { if (marks.innerHTML) marks.innerHTML = ''; return; }
     // (between two reads of the world: the traveler walks on along its trail, at its speed)
     const into = Math.min(0.999, Math.max(0, (last.into ?? 0) + (Date.now() - polledAt) / 1000 / (last.turnSecs || 12)));
-    const at = (x, into) => {
+    const worldAt = (x, into) => {
       const k = x.walking ? into * last.rules.speed : 0, i = Math.min(x.trail.length - 1, Math.floor(k)), j = Math.min(x.trail.length - 1, i + 1), f = k - Math.floor(k);
       const a = tileHex(x.trail[i].p, x.trail[i].q, x.trail[i].tile), b = tileHex(x.trail[j].p, x.trail[j].q, x.trail[j].tile);
       const wa = project(a.q, a.r), wb = project(b.q, b.r);
-      return map.project(wa.x + (wb.x - wa.x) * f, wa.y + (wb.y - wa.y) * f);
+      return { x: wa.x + (wb.x - wa.x) * f, y: wa.y + (wb.y - wa.y) * f };
     };
+    const at = (x, into) => { const w = worldAt(x, into); return map.project(w.x, w.y); };
     const want = new Map();
     let soon = Infinity;
     for (const x of last.travelers) {
@@ -469,7 +486,7 @@ export function startTravelHud(doc = globalThis.document) {
       if (!s || !Number.isFinite(s.x) || s.x < 0 || s.y < 132 || s.x > innerWidth || s.y > innerHeight) continue;
       // (demo-phone-layout2, loop-play36 nit-8: on a village's tile — a visit — the marker stands above the village's name
       //  plate, as the map's own captions do (fx/effects.mjs tag, map/fmap.mjs pileRise); "Tamsin" lay on "Dabourne Hamlet")
-      want.set(x.id, { x: Math.round(s.x), y: Math.round(overPlate(s.y, plateOf(x, into))), visiting: !!x.visiting, name: x.name[LANG()] });
+      want.set(x.id, { x: Math.round(s.x), y: Math.round(overPlate(s.y, plateOf(x, into))), visiting: !!x.visiting, name: x.name[LANG()], w: worldAt(x, into) });
     }
     // (each marker is one element for as long as it is on screen, moved in place: a walking traveler's marker was made anew
     //  at every step, so a press that began on it could end on its replacement and not count — verify-pr332)
@@ -482,6 +499,8 @@ export function startTravelHud(doc = globalThis.document) {
         el.dataset.look = look; el.className = `demo-trav${m.visiting ? ' visiting' : ''}`; el.setAttribute('aria-label', m.name);
         el.innerHTML = `${packSvg(m.visiting)}<span>${esc(m.name.split(/[,、]/)[0].replace(/^.*の/, ''))}</span>`;
       }
+      // (prep-503hit: the world point it stands on, for the nudge's aim under the cover — a property, no attribute: no page change)
+      el._w = m.w;
       const l = `${m.x}px`, t = `${m.y}px`;
       if (el.style.left !== l) el.style.left = l;
       if (el.style.top !== t) el.style.top = t;
@@ -497,9 +516,18 @@ export function startTravelHud(doc = globalThis.document) {
   // Travelers button: zoom kept, at most twice per place the page put the camera (the opening, the landing after
   // joining — looked at again once that flight ends: cardLook, fix-503-btn4), never after a drag or a pinch, none while the card is unfolded (owner r0ze 2026-12-09 18:05, Q-503T-1 (a),
   // inbox 2026-12-09-1805-r0ze-503t.md). A traveler that later walks under the card is still in the Travelers list.
+  // (prep-503hit, ★ Q-503HIT-1 — awaiting r0ze: nothing moves after the load cover lifts. The nudge is made under the cover only:
+  //  while the page's own flight is under way there (the opening dive, a reframe as the sheet settles) its TARGET is corrected
+  //  in flight — aimCard — so the flight lands on the nudged place; at rest under the cover it is instant. After the lift:
+  //  none before joining (cardWhen 'off'); the landing after joining keeps its re-check once it arrives (Q-503B3-1 (a)))
+  const covered = () => { const c = doc.getElementById(COVER_ID); return !!c && !c.hidden && getComputedStyle(c).visibility !== 'hidden'; };
+  const joined = () => !!last?.home;
   let cardKey = '', cardMine = '', cardPans = 0;
   function clearCard() {
     const cam = map?.cam;
+    const when = innerWidth < 760 ? cardWhen(cam, covered(), joined()) : 'skip';
+    if (when === 'off') return;
+    if (when === 'aim') { aimCard(cam); loop.wakeIn(CARD_WAIT_MS); return; }
     if (innerWidth < 760 && cardLook(cam) === 'wait') { loop.wakeIn(CARD_WAIT_MS); return; }
     if (innerWidth >= 760 || !cam?.view || cam.userMoved || cam.moving || typeof map.unproject !== 'function' || typeof map.setView !== 'function') return;
     const card = doc.getElementById('demo-goal');
@@ -523,7 +551,8 @@ export function startTravelHud(doc = globalThis.document) {
     if (!dy) return;
     const x = innerWidth / 2, y = innerHeight / 2, a = map.unproject(x, y, { logical: true }), b = map.unproject(x, y - dy, { logical: true });
     if (![a?.x, a?.y, b?.x, b?.y].every(Number.isFinite)) return;
-    const calm = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    // (prep-503hit ★ Q-503HIT-1: under the load cover the nudge is instant — unseen, and the cover waits for still frames)
+    const calm = covered() || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
     map.setView({ x: v.x + b.x - a.x, y: v.y + b.y - a.y, zoom: v.zoom }, { auto: true, ms: calm ? 0 : 450, kind: 'fly' });
     cardPans++;
     const w = cam.view; cardMine = `${w.x}|${w.y}|${w.zoom}`;
@@ -531,6 +560,40 @@ export function startTravelHud(doc = globalThis.document) {
     //  settles after joining) can put the camera back exactly there — a new place the page put it, looked at again)
     cardKey = '';
     loop.wake();
+  }
+
+  /** (prep-503hit ★ Q-503HIT-1) Under the load cover, while the page's own flight is under way: the markers on screen are read
+   *  where they will stand when it lands (their world points through the flight's target, the logical view) and the
+   *  target itself is moved down by the drop — the same flight lands on the nudged place. Same rules as clearCard: the
+   *  folded card only, at most 2 nudges per place the page put the camera, never after a player's move. */
+  function aimCard(cam) {
+    if (!cam?.view || cam.userMoved || typeof map.project !== 'function' || typeof map.unproject !== 'function' || typeof cam.retarget !== 'function') return;
+    const card = doc.getElementById('demo-goal');
+    if (!seen(card) || !card.classList.contains('folded')) return;
+    const blocks = [card, list].filter(e => e && !e.hidden && seen(e)).map(box).filter(b => b.r > b.l && b.b > b.t).map(b => ({ ...b, t: 0 }));
+    const v = cam.view, at = `${v.x}|${v.y}|${v.zoom}`;
+    if (at !== cardMine) cardPans = 0;
+    if (cardPans >= 2) return;
+    const ms = [];
+    for (const e of marks.children) {
+      const w = e._w; if (!w) continue;
+      const p0 = map.project(w.x, w.y), p1 = map.project(w.x, w.y, { logical: true });
+      if (![p0?.x, p0?.y, p1?.x, p1?.y].every(Number.isFinite)) continue;
+      const b = box(e), dx = p1.x - p0.x, dy = p1.y - p0.y, foot = { x: (b.l + b.r) / 2 + dx, y: b.b + dy };
+      if (foot.x < 0 || foot.y < 132 || foot.x > innerWidth || foot.y > innerHeight) continue;
+      ms.push({ l: b.l + dx, t: b.t + dy, r: b.r + dx, b: b.b + dy });
+    }
+    if (!blocks.length || !ms.length) return;
+    const dy = clearDrop(ms, blocks, Math.round(innerHeight * 0.35));
+    marks.dataset.clear = `${cardPans}:${dy ?? 'cap'}:aim`;
+    if (!dy) return;
+    const x = innerWidth / 2, y = innerHeight / 2, a = map.unproject(x, y, { logical: true }), b = map.unproject(x, y - dy, { logical: true });
+    if (![a?.x, a?.y, b?.x, b?.y].every(Number.isFinite)) return;
+    cam.retarget({ x: v.x + b.x - a.x, y: v.y + b.y - a.y, zoom: v.zoom });
+    map.sync?.();
+    cardPans++;
+    const w = cam.view; cardMine = `${w.x}|${w.y}|${w.zoom}`;
+    cardKey = '';
   }
 
   async function doTrade(side) {
