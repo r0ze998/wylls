@@ -51,7 +51,7 @@ import { startGoalHud } from './goalhud.mjs';
 import { startTravelHud } from './travelhud.mjs';
 import { startClashKeep } from './clashkeep.mjs';
 import { startPhoneLayout } from './phonelayout.mjs';
-import { startLoadCover } from './loadcover.mjs';
+import { startLoadCover, startLiftHoverGuard } from './loadcover.mjs';
 import { startMusic } from './bgmhud.mjs';
 import * as fxaudio from '../../../permutation-server/web/frontier/fx/audio.mjs';
 
@@ -87,7 +87,7 @@ if (globalThis.document && !tileWeatherOff) pathFxChunk().then(({ installTileWea
 // travelers (their markers on the map, the list and the talk / trade panel: travelhud.mjs) and its background music
 // (bgmhud.mjs: a bed per game state from frontier/bgm/, after the first gesture, its own on / off in the settings)
 if (globalThis.document) {
-  const start = () => { startLoadCover({ FS: fstate.FS }); startPhoneLayout(); startGoalHud(document, { FS: fstate.FS, invalidate: fstate.invalidate }); startTravelHud(); startClashKeep({ FS: fstate.FS, invalidate: fstate.invalidate }); startMusic({ FS: fstate.FS, invalidate: fstate.invalidate }); };
+  const start = () => { startLoadCover({ FS: fstate.FS }); startPhoneLayout(); startGoalHud(document, { FS: fstate.FS, invalidate: fstate.invalidate }); startTravelHud(); startClashKeep({ FS: fstate.FS, invalidate: fstate.invalidate }); startMusic({ FS: fstate.FS, invalidate: fstate.invalidate }); startLiftHoverGuard(); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
   else start();
 }
