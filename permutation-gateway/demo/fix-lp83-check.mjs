@@ -10,6 +10,9 @@
 //       element is in the card's view; Tab then goes to one of its buttons; Escape (after the grace) is "Keep looking"
 //   J1  (LP83-9) the first village's own done text: after joining, the PlaceHome toast says "Your village is placed" /
 //       「あなたの村が決まりました」, not the generic "Done." / 「完了しました」
+//   G1  (LP83-5) right after joining as Aster (a lake village: Food 41/h over the Hamlet's 40), before anything is built,
+//       the guide's pill counts no building: "Guide 1/6" / 「ガイド 1/6」, not 2/6 "Choose troops to train" (desktop:
+//       a phone shows no pill at join)
 // Always: no request off the host, no non-GET, no page error.
 import { chromium } from 'playwright-core';
 import { muted } from '../../scripts/browser/muted.mjs';
@@ -22,7 +25,7 @@ import { TYPES } from './serve.mjs';
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, origin: { type: 'string', default: 'https://r0ze998.github.io' }, prefix: { type: 'string', default: '/wylls/' },
   lang: { type: 'string', default: 'en,ja' }, view: { type: 'string', default: '667x375,390x844,1366x768,1440x900' }, shots: { type: 'string' }, nation: { type: 'string', default: '0' },
-  only: { type: 'string', default: 'R1,J1' },
+  only: { type: 'string', default: 'R1,J1,G1' },
 } });
 if (opt.shots) mkdirSync(opt.shots, { recursive: true });
 const say = (...a) => console.log(...a);
@@ -80,6 +83,11 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
       check(!toasts.some(s => /^(Done\.|完了しました。?)$/.test(s)), `${TAG} J1 no bare "Done." / 「完了しました」 for the join`);
     }
 
+    if (only.has('G1') && !phone) {   // (a phone shows no guide pill at join)
+      const g = await page.evaluate(() => { const m = document.body.innerText.match(/(?:Guide|ガイド) (\d+)\/(\d+)/); return m ? { n: Number(m[1]), of: Number(m[2]), text: m[0] } : null; });
+      await shot('g1-guide');
+      check(!!g && g.n === 1, `${TAG} G1 nothing built yet: the guide says ${g?.text ?? '(no pill)'}`);
+    }
     if (only.has('R1')) {
       await page.evaluate(me => {
         let at = null;

@@ -68,3 +68,18 @@ test('LP83-9: the first village\'s PlaceHome has its own done text, with its Eng
   assert.equal(en['あなたの村が決まりました'], 'Your village is placed');
   assert.ok(!/\b(settled|by itself|keeper)\b/i.test(en['あなたの村が決まりました']), 'the play-screen word rule');
 });
+
+// LP83-5 (guide half): an Aster village by a lake makes Food 41/h at join (the Hamlet's base is 40), and hasBuilt read
+//         the extra 1 as a building — the pill said "Guide 2/6 Choose troops to train" before anything was built. The
+//         program's intro-build flag (Holding flags bit 2, cleared when the first building is queued) now wins.
+test('LP83-5: hasBuilt is false while the intro build is still available, whatever the production says', async () => {
+  const ob = await import('../../permutation-server/web/frontier/onboarding.mjs');
+  const LAKE = [41_000, 30_000, 20_000, 15_000, 0, 15_000, 5_000, 0];   // measured: Aster at join, 808b513c1
+  const h = (flags, production = LAKE, queue = []) => ({ tier: 0, flags, production: production.map(BigInt), queue });
+  assert.equal(ob.hasBuilt(h(2)), false, 'intro flag set: nothing built yet (the lake\'s +1 food is no building)');
+  assert.equal(ob.hasBuilt(h(0)), true, 'flag cleared: the production reading stands as before');
+  assert.equal(ob.hasBuilt(h(2 | 1)), false, 'other flag bits do not matter');
+  // the onboarding steps: build is still the current step for that village
+  const st = ob.onboardingState({ citizen: { faction: 0 }, stage: 'final', holding: h(2), programVersion: 2, now: 0 });
+  assert.equal(st.steps.find(s => s.id === 'build')?.status, 'current');
+});

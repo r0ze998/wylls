@@ -168,6 +168,11 @@ export function hasBuilt(h, now = 0) {
   if (!h) return false;
   // Lazy settlement may still leave the completed effect in the decoded queue.
   if ((h.queue ?? []).some(x => x && x.kind === 1 && Number(x.doneAt) > 0 && Number(x.doneAt) <= now)) return true;
+  // (fix-lp83, loop-play83 LP83-5: the program clears FLAG_INTRO_BUILD_AVAILABLE — Holding flags bit 2 — when the first
+  // building is queued (permutation-frontier proc/holding.rs); while it is still set nothing was ever built, whatever the
+  // production says. An Aster village by a lake makes Food 41/h at join — over the Hamlet's base 40 — and the guide read
+  // that as its first building: "Guide 2/6 Choose troops to train" over the card's "Choose your first building")
+  if ((Number(h.flags ?? 0) & 2) !== 0) return false;
   // (on S1 the ore base is the village's terrain ore, fs1.mjs seasonBase: a village on hills makes more ore than the
   // tier's base before it builds anything; while the terrain is not known its ore says nothing either way)
   const tier = Number(h.tier ?? 0), base = seasonBase(baseProduction(tier), h, { bonusPct: TIER_BONUS_PCT[tier] ?? 0 });
