@@ -34,7 +34,7 @@ import { installPieces, FLY_LANDS, SEAL_PX, COLUMN_SECS, FORMING_SECS } from './
 import { stageBattle, cancelStagedPlay } from './battle.mjs';
 import { endBattle } from '../people/battle.mjs';
 import { installIdle } from './idle.mjs';
-import { installAftermath } from './aftermath.mjs';
+import { installAftermathLazy } from './aftermath-load.mjs';
 import { NARROW } from './safe.mjs';
 
 const fill = f => FACTION_FILL[f] ?? TONE.brassHi;
@@ -530,7 +530,8 @@ export function installStage(fx, { bus = defaultBus } = {}) {
   installPieces(fx);
   installIdle(fx);
   // battle aftermath on the tiles (WYL-16): scorch, debris, riderless mounts, damaged walls, fading over AFTERMATH_TURNS
-  fx.aftermath = installAftermath(fx, { bus });
+  // (lazy-budget: fx/aftermath.mjs comes in its own chunk — at the first aftermath or battle, or when the page is idle)
+  fx.aftermath = installAftermathLazy(fx, { bus });
   const offs = [];
   const on = (type, fn) => offs.push(bus.on(type, p => { if (fx.mounted) fn(p ?? {}); }));
 

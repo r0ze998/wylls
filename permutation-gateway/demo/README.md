@@ -42,6 +42,13 @@ node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --pre-join   
   The BLS12-381 pairing code (`sdk/vendor/noble`, ≈ 68 KiB; only sealing a wide march needs it) is a dynamic chunk
   (lazy-budget): a reveal check reads `commitWide` from `seal-wide-commit.mjs`, never `seal-wide.mjs`; `check.mjs` fails
   if the code's hash-to-curve tag shows up in a first-load file.
+  Two more cuts (lazy-budget-2, −68 KiB, no change in play): the chronicle's log reader (`flog.mjs`) reads the
+  generated vector-free table `sdk/frontier/abi-v2-log-kinds.mjs` instead of `abi-v2-logs.mjs`, whose ABI test vectors
+  (≈ 30 KiB of hex) were in both the page bundle and the world bundle; and the battle aftermath (`fx/aftermath.mjs`) is a
+  dynamic chunk, loaded by `fx/aftermath-load.mjs` on idle or at the first battle (bus events heard before are replayed at
+  their own seconds; a failed fetch is retried under `../chunk-….mjs?retry=N`, the slot `build.mjs` fills). `check.mjs`
+  fails if `__wyllsAftermath` or the vectors' `body_without_tail` field shows up in a first-load file. The world bundle's
+  bytes change with it, so the demo's world id changes once (saved demo worlds start fresh, as with any world-bundle change).
   The WYL-16 path effects (economyfx, pathexplore, pathchron, diplomacyfx, pathfx-science, pathtiles-hud) are ONE
   dynamic chunk, `src/pathfx-lazy.mjs`, asked for by the first-load script as it runs (lazy-pathfx, Q-MQ66-6 (b);
   on a normal link it is in within seconds, on Slow 3G ≈ 5 s after the nation buttons): the
