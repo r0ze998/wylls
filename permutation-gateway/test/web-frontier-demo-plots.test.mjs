@@ -355,9 +355,11 @@ test('Q-BLD-9: the turn floater — "+N" a building tile, more than 6 fold into 
     { ...at(1, 0), item: 0, bonus: 3, copies: [5] }, { ...at(0, 1), item: 4, bonus: 0, copies: [5, 6] }, { ...at(-1, 1), item: 3, bonus: 2, copies: [99] }, { ...at(1, 1), item: 3, bonus: 0, copies: [5] }] } };
   const chips = P.plotYieldChips(FS, 10);
   assert.deepEqual(chips.map(c => [c.item, c.n]), [[0, 15], [4, 2 * (6 + 1)], [3, 6]], 'Farm on grassland 12 + 3 = "+15"; the Mint beside the done Mine (not the one under way); a plot under way shows nothing');
-  assert.deepEqual(S.plotFloatChips(chips).map(c => [c.text, c.icon]), [['+15', 'grain'], ['+14', 'coin'], ['+6', 'ore']]);
+  // (fix-lp67, owner Q-LP67-2 unit: the caption names its resource — the number itself is the turn's real gain, hud/plots.mjs
+  //  plotTurnGains, tested in web-frontier-demo-fix-lp67.test.mjs)
+  assert.deepEqual(S.plotFloatChips(chips).map(c => [c.text, c.icon]), [[S.plotGainWords('Food', 15), 'grain'], [S.plotGainWords('Gold', 14), 'coin'], [S.plotGainWords('Ore', 6), 'ore']]);
   const many = Array.from({ length: 7 }, (_, i) => ({ p: 0, q: 0, tile: i, resource: i < 4 ? 'Food' : 'Ore', n: 10 }));
-  assert.deepEqual(S.plotFloatChips(many, { p: 0, q: 0, tile: 30 }), [{ p: 0, q: 0, tile: 30, text: '+40 · +30', icon: 'grain' }]);
+  assert.deepEqual(S.plotFloatChips(many, { p: 0, q: 0, tile: 30 }), [{ p: 0, q: 0, tile: 30, text: `${S.plotGainWords('Food', 40)} · ${S.plotGainWords('Ore', 30)}`, icon: 'grain' }]);
   const played = [], fx = mode => ({ motionLevel: () => mode, view: () => ({ zoom: 1 }), play: (n, a) => played.push([n, a]) });
   assert.equal(S.playPlotYields(fx('full'), { chips, turn: 9 }), 3);
   assert.ok(played.every(([n, a]) => n === 'tag' && a.dur === S.PLOT_FLOAT_SECS && a.dur <= 1.3));

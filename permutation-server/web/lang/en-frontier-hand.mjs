@@ -526,6 +526,8 @@ export default {
   '小麦': 'Wheat',
   '{0}を{1}のマスに建て始めました（{2} +{3}/時）': 'Started a {0} on a {1} tile ({2} +{3}/h)',
   'いちばん良いマス：{0} +{1}/時': 'Best tile: {0} +{1}/h',
+  // (fix-lp67, Q-LP67-3 (a): another nation's village card names its buildings)
+  '建物：{0}': 'Buildings: {0}',
   '空いているマスがありません': 'No free tile',
   '建てられるのは、村の土地と、村から 3 マス以内の自分のマスだけです': 'A building stands only on your village\'s land or on a tile of yours within 3 of the village',
   'ほかの村の場所や野営地、旗の城には建てられません': 'Not on another village\'s site, a camp or a flag castle',

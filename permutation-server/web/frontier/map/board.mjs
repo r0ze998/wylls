@@ -438,5 +438,9 @@ export function boardRecords(fs) {
     // (walletless demo, buildings on tiles — bld-impl-1: the village's plots, when its world has them; map/sprites.mjs draws them)
     ...(Array.isArray(active.plots) ? { plots: active.plots.map(x => ({ p: x.p, q: x.q, tile: x.tile, item: x.item, bonus: x.bonus, copies: [...(x.copies ?? [])] })) } : {}),
     stores: Array.from(active.stores ?? [], a => ({ value: String(a.value ?? 0), rate: String(a.rate ?? 0), cap: String(a.cap ?? 0), t0: String(a.t0 ?? 0), frac: String(a.frac ?? 0) })) } : null;
-  return { nowBell, hosts, marches, lead: place?.host ?? null, place, village, explores, routes, arrivals, work };
+  // (fix-lp67, owner Q-LP67-3 (a): the other nations' buildings on their tiles, from the sample world's plot record —
+  //  controller.mjs plotsFromMe; map/sprites.mjs draws those on tiles in sight now)
+  const others = Array.isArray(fs?.plots?.others) ? fs.plots.others.map(v => ({ nation: v.nation, p: v.p, q: v.q, site: v.site, tile: v.tile,
+    plots: (v.plots ?? []).map(x => ({ p: x.p, q: x.q, tile: x.tile, item: x.item, copies: [...(x.copies ?? [])] })) })) : null;
+  return { nowBell, hosts, marches, lead: place?.host ?? null, place, village, explores, routes, arrivals, work, ...(others ? { others } : {}) };
 }
