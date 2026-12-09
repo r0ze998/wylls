@@ -41,13 +41,14 @@ import { characterCell } from '../people/onboard.mjs';
 import { onMiniLoad, MINI_ANCHOR, MINI_CELL_U } from '../people/minis.mjs';
 import { onBattleSheetLoad } from '../people/battlesheet.mjs';
 import { PATH_ART, pathTilesNow } from './pathtiles.mjs';
-import { tilePropsNow } from './tileprops.mjs';
+import { TILE_PROP_RINGS, ringPropClear, tilePropsNow } from './tileprops.mjs';
 import { tileSwitchOff } from './tileswitch.mjs';
 import { paintMoments } from '../people/moments.mjs';
 // (the effects engine's ground pass comes through the map's `between` hook: fx/index.mjs startFx)
 import { paintOver as fxOver } from '../fx/engine.mjs';
 import { BOUNDARY_HALO, BOUNDARY_INK, FOG, UNOPENED_FILL, paintSigil, provincePixel, PROVINCE_CIRCUMRADIUS } from './layers.mjs';
 import { applySurvey, fxNow, mutedSprite, paintChart, paintReveal } from './chart.mjs';
+import { bannerSprite, hasBanners, inkSprite, isVariety } from './pathink.mjs';
 import { standing, upright } from './tilt.mjs';
 import { FOG_OF_LEVEL, L2, L3, hexKey } from './survey.mjs';
 import { reducedMotion } from './camera.mjs';
@@ -58,7 +59,7 @@ import { paintBuildingTile, BUILDING_KINDS, buildingArtNow, paintVillageGrowth }
 /** (buildings on tiles, Q-BLD-13) Below this zoom the active village's annexes show again (its tile buildings are small there). */
 const PLOT_ANNEX_ZOOM = 0.75;
 import { OPEN_PASS } from './labelpass.mjs';
-import { RELIEF, paintMountainShadow, paintWoodFloor, reliefSprite, woodOf } from './relief.mjs';
+import { RELIEF, paintMountainShadow, paintWoodFloor, reliefSprite, settled, woodOf } from './relief.mjs';
 import { paintBlend, paintSwell, paintShores, forgetShores, spriteColour, waterLoops, clipOutside } from './groundblend.mjs';
 import { landUse, paintLandUse } from './landuse.mjs';
 import { SEA_DRAWN } from './cloudsea.mjs';
@@ -114,6 +115,16 @@ export const GROUND_PIXELS = 12_000_000;
  * with the budget alone the provinces of one screen pushed each other out, and the land was made again every frame).
  */
 export const GROUND_PIXELS_MAX = 26_000_000;
+/**
+ * (demo-sea, verify-pr631) The sea provinces' ground bitmaps: a cache of their own, in pixels. A sea province's still
+ * ground (its tiles' sprites, the blend, the swell, the shores, the grid, the survey) was drawn tile by tile in EVERY
+ * frame — 134 sea tiles in a desktop view: 34 → 96 ms a frame at a CPU four times slower. It is a bitmap now, as a land
+ * province's is, cut to the box of its sea tiles (SEA_PAD round their centres: on average 0.6 of a province's box) and
+ * kept apart from the land's cache, so the sea can never push the land's bitmaps out (the land of one desktop picture
+ * alone holds 20 M of GROUND_PIXELS_MAX). A sea bitmap that finds no room is not made: its tiles are drawn one by one,
+ * as before.
+ */
+export const SEA_PIXELS = 16_000_000;   // (fix-631: the desktop spectator's picture holds 17 provinces of sea, about 14 M px; 10 M left 5 drawn tile by tile)
 export const GROUND_BAKES = 2;
 /** How strong another nation's territory is drawn for a viewer who has a nation (its wash, its borders): quieter than the viewer's own nation's. */
 export const OTHER_WASH = 0.6;
@@ -383,8 +394,39 @@ export const FLAT = Object.freeze({
 const GRID_INK = 'rgba(24,34,26,0.2)';
 /** A ground bitmap's box around its province's centre (world px): the tiles and their sprites' cells. */
 const GROUND_BOX = Object.freeze({ left: 352, right: 352, top: 258, bottom: 252 });
+/** (demo-sea) What GROUND_BOX leaves round a province's outermost tile centres (304.84 / 200.64 world px), rounded up: a sea province's bitmap is the box of its sea tiles' centres and this much round it. */
+const SEA_PAD = Object.freeze({ left: 48, right: 48, top: 58, bottom: 52 });
+/**
+ * (fix-631) A sea bitmap is made at the screen's scale, not the sprite set's: the smallest of these shares of the set's
+ * resolution that is at least the screen's (the desktop spectator draws the @1x set at 0.72: its sea bitmaps were twice
+ * the pixels it shows, and copying them was a third of its frame's sea cost). A few steps only, so a zoom does not make
+ * them again at every step; while the camera moves the province's bitmap of another step stands in.
+ */
+const SEA_STEPS = Object.freeze([0.5, 0.75, 1]);
 /** A nation's land from afar: how strong its wash is on the world chart and nearer, and its one rim (screen px). */
 export const REALM_FAR = Object.freeze({ fill: 0.22, fillNear: 0.18, colour: 3.6, ink: 1.4 });
+/**
+ * (fix-0730-tiles, owner 2026-12-09 07:30 Q-LPT-4 (b): the world reads as nations, not as terrain) Below the tile view
+ * (zoom < LOD_EDGES.tileIn 0.5: the far bitmaps) a biome's ground is laid at `far` over the temperate green — about half
+ * way back toward green; at the tile view a nation's wash is laid once more at `wash` on a biome's land (snow, mist and
+ * ash swallowed the one wash); the world view's village marks get a dark ring of `ring` screen px round the ivory rim
+ * (all three only with a tile look set — setTileLook: the walletless demo, and not under ?tiles=off / ?tileart=off).
+ */
+export const BIOME_WORLD = Object.freeze({ far: 0.5, wash: 0.6, ring: 1 });
+/** (Q-LPT-4 (b)) A biome's ground sprite laid at BIOME_WORLD.far over the temperate one, made once per pair: the far
+ *  bitmaps draw one sprite a tile, as before. Without a canvas: null (the caller draws the two). */
+const fadedOf = new WeakMap();
+function fadedGround(img, green) {
+  let m = fadedOf.get(img);
+  if (!m) { m = new WeakMap(); fadedOf.set(img, m); }
+  if (m.has(green)) return m.get(green);
+  const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+  const cv = w > 0 && h > 0 ? spare(w, h) : null, g = cv?.getContext?.('2d');
+  let out = null;
+  if (g) { g.drawImage(green, 0, 0, w, h); g.globalAlpha = BIOME_WORLD.far; g.drawImage(img, 0, 0, w, h); g.globalAlpha = 1; out = cv; }
+  m.set(green, out);
+  return out;
+}
 /** The relief of the tile view: how much wider and taller than its sprite a mountain or a wood is drawn, about a foot `foot` hex radii below its tile's centre, and how dark its cast shadow is. */
 export const RISE = Object.freeze({ mountain: Object.freeze({ w: 1.22, h: 1.42, foot: 0.3, shadow: 0.2 }), forest: Object.freeze({ w: 1.06, h: 1.2, foot: 0.34, shadow: 0 }) });
 /**
@@ -415,6 +457,14 @@ export const tileLook = () => LOOK;
 let WATER = null;
 export function setTileWater(water) { WATER = water ?? null; for (const a of ARTS) a.relook(); }
 export const tileWater = () => WATER;
+/**
+ * demo-sea: the SEA past the open land and the demo's river tiles (map/tilesea.mjs), VISUAL ONLY — the sea lies in the
+ * first ring that is not open, where the world has nothing. A lazy chunk's object, handed over by the walletless demo
+ * (demo/src/tilesea-start.mjs); null until then and on every other page: bare paper past the land, as ever.
+ */
+let SEA = null;
+export function setTileSea(sea) { SEA = sea ?? null; for (const a of ARTS) a.relook(); }
+export const tileSea = () => SEA;
 /** (tiles-all) One colour map per biome for tile-edges' code-drawn fringe and reeds (map/tilelook.mjs ink); cleared with the look. */
 let EDGE_INK = {};
 /** (on-tile props) A sprite's whole cell at @1x, when its roster gives no opaque box. */
@@ -435,16 +485,21 @@ const tpCuts = new WeakMap();
 export function tpCut(pic, b, f, wantW) {
   if (!pic || typeof pic !== 'object' || !(wantW > 0)) return null;
   const sw = (b[2] - b[0]) * f, sh = (b[3] - b[1]) * f;
-  const w = TP_STEPS.find(v => v >= wantW * 0.97);
+  let w;
+  for (const v of TP_STEPS) if (v >= wantW * 0.97) { w = v; break; }
   if (!(sw > 0 && sh > 0) || w === undefined || w >= sw * 0.8) return null;
-  let m = tpCuts.get(pic);
-  if (!m) tpCuts.set(pic, (m = new Map()));
-  const k = `${b[0]},${b[1]},${b[2]},${b[3]}|${w}`;
-  if (m.has(k)) return m.get(k);
+  // (perf-tiles: kept per picture, per box (the roster's own array) and per width — no key string for each prop of a frame)
+  let byBox = tpCuts.get(pic);
+  if (!byBox) tpCuts.set(pic, (byBox = new Map()));
+  let m = byBox.get(b);
+  if (!m) byBox.set(b, (m = new Map()));
+  const have = m.get(w);
+  if (have !== undefined) return have;
   const h = Math.max(1, Math.round((w * sh) / sw)), cv = spare(w, h), c = cv?.getContext?.('2d');
   if (c) { c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; c.drawImage(pic, b[0] * f, b[1] * f, sw, sh, 0, 0, w, h); }
-  m.set(k, c ? cv : null);
-  return c ? cv : null;
+  const out = c ? settled(cv) : null;
+  m.set(w, out);
+  return out;
 }
 /**
  * A context that takes every call and shows nothing. The opening prepares its first picture into it (map/fmap.mjs):
@@ -556,6 +611,8 @@ export class SpriteArt {
     ARTS.add(this);
     this.base = base;
     this.images = new Map();
+    // (perf-tiles: the sprites that are here, by set, size and name — the draw asks for thousands a frame without a key string)
+    this.ready = new Map();
     this.outlines = new Map();
     this.thumbs = new Map();
     this.misses = 0;
@@ -566,6 +623,8 @@ export class SpriteArt {
     this.farPixels = 0;
     this.groundCache = new Map();   // "P,Q@set|state" → {cv, x, y, w, h, px}
     this.groundPixels = 0;
+    this.seaCache = new Map();      // (demo-sea) the same for the provinces of the sea, apart from the land's (SEA_PIXELS)
+    this.seaPixels = 0;
     loadTileEdges(() => this.onLoad());
   }
 
@@ -579,6 +638,7 @@ export class SpriteArt {
   /** tile-art: the look of the ground changed (setTileLook): every kept picture of the ground is of the old look. */
   relook() {
     this.groundCache.clear(); this.groundPixels = 0;
+    this.seaCache.clear(); this.seaPixels = 0;
     this.farCache.clear(); this.farLast.clear(); this.farPixels = 0;
     this.modelSig = null;
     this.onLoad();
@@ -611,12 +671,39 @@ export class SpriteArt {
   /** Drop the ground bitmaps used longest ago until the cache is inside its budget; those of the pass `pass` (the picture being painted) and of the one before it stay while there is room at all. */
   trimGround(pass) {
     while (this.groundPixels > GROUND_PIXELS && this.groundCache.size > 1) {
-      const [ok, ov] = this.groundCache.entries().next().value;
+      let [ok, ov] = this.groundCache.entries().next().value;
       // (used in this pass or the one before it: a province further down this pass's own list has not been reached yet)
       if (ov.pass >= pass - 1 && this.groundPixels <= GROUND_PIXELS_MAX) break;
+      // (fix-631b, demo-sea: a picture larger than the cache — the desktop spectator's — drops a bitmap it still uses
+      //  and makes it again at its next remake, every two seconds. The one used longest ago was dropped, and along the
+      //  sea's coast that is a province whose shores cost a third more to make; with the sea on, the one that was
+      //  cheapest to make (`cost`, ms: made + first drawn; the one just made has none yet, and stays) goes instead —
+      //  one already drawn in this pass is made again at the next remake, one further down at its turn in this one.
+      //  The same bitmaps, made again less dearly; every other page keeps the oldest-first rule)
+      if (SEA && ov.pass >= pass - 1) {
+        let best = null;
+        // (one already drawn in this pass first: dropping one further down makes it again in this very pass, and that one drops another)
+        const rank = v => (v.pass === pass ? 0 : 1);
+        for (const [k, v] of this.groundCache) if (v.cost !== undefined && (!best || rank(v) < rank(best[1]) || (rank(v) === rank(best[1]) && v.cost < best[1].cost))) best = [k, v];
+        if (best) [ok, ov] = best;
+      }
       this.groundCache.delete(ok); this.groundPixels -= ov.px;
     }
   }
+  /**
+   * (demo-sea) Room for a sea bitmap of `px` pixels in the sea's cache? The ones used longest ago go first; one that the
+   * picture being painted (`pass`) or the one before it uses is never dropped — then there is no room, and the caller
+   * draws that province's sea tile by tile (no bitmap is made again every frame).
+   */
+  seaRoom(px, pass) {
+    // (the rule itself is the sea's own, in its lazy chunk: map/tilesea.mjs `room`)
+    const r = SEA?.room?.(this.seaCache, this.seaPixels, px, pass, SEA_PIXELS);
+    if (!r) return false;
+    this.seaPixels = r.used;
+    return r.ok;
+  }
+  /** (fix-631) The newest sea bitmap this province of the sea has, of any step or state, or null. */
+  seaStale(e) { let v = null; const pre = `${e.p},${e.q}@`; for (const [k, b] of this.seaCache) if (k.startsWith(pre)) v = b; return v; }
   /** The newest bitmap this province had, at any resolution or state (a stand-in while a new one waits its turn). */
   farStale(e) { return this.farLast.get(`${e.p},${e.q}`) ?? null; }
   /** A ground bitmap of the tile view for this province, of any sprite set and state (the newest), or null. */
@@ -731,9 +818,15 @@ export class SpriteArt {
    * counted: a picture painted with stand-ins is shown but not kept.
    */
   image(set, size, name) {
+    let bySize = this.ready.get(set);
+    if (!bySize) this.ready.set(set, (bySize = new Map()));
+    let byName = bySize.get(size);
+    if (!byName) bySize.set(size, (byName = new Map()));
+    const hit = byName.get(name);
+    if (hit) return hit;
     const key = `${set}/${size}/${name}`;
     const have = this.images.get(key);
-    if (have?.ok) return have.img;
+    if (have?.ok) { byName.set(name, have.img); return have.img; }
     this.misses++;
     if (!have && typeof Image !== 'undefined') {
       const img = new Image();
@@ -960,6 +1053,11 @@ export class SpriteArt {
       ctx.beginPath(); ctx.arc(h.x, h.y, r, 0, Math.PI * 2); ctx.fillStyle = FACTION_COLORS[h.f]; ctx.fill();
       // (a city's mark has an ink edge; so has every mark of a nation whose colour is white, which the ivory rim alone would swallow)
       if (h.tier >= 3 || nationPale(h.f)) { ctx.lineWidth = (h.tier >= 3 ? 1.2 : 0.9) * unit; ctx.strokeStyle = FACTION_DARK_INK[h.f]; ctx.stroke(); }
+      // (Q-LPT-4 (b): a dark ring round the ivory rim, so a mark holds on snow and pale mist as on green. verify-pr643 F-1:
+      // only where the tile look is on — the biomes are its work; local play, the devnet page and ?tiles=off / ?tileart=off
+      // have no look and draw the marks as before)
+      if (!LOOK) continue;
+      ctx.beginPath(); ctx.arc(h.x, h.y, r + (1.2 + BIOME_WORLD.ring / 2) * unit, 0, Math.PI * 2); ctx.lineWidth = BIOME_WORLD.ring * unit; ctx.strokeStyle = 'rgba(20,26,24,0.85)'; ctx.stroke();
     }
     ctx.restore();
   }
@@ -1079,6 +1177,8 @@ export class SpriteArt {
         byId.set(`${pk},${i}`, t);
       }
     }
+    // demo-sea: a province of the sea (fmap's stand-in entry, all water): its tiles past the sea's own edge are cloud again
+    if (SEA) for (const e of entries) if (e.sea) for (const t of byProv.get(`${e.p},${e.q}`) ?? []) if (!SEA.isSea(t.q, t.r, e.seaRings)) { t.name = 'cloud'; t.cloud = true; t.lv = 0; t.fog = 'unopened'; t.past = true; } else if (SEA.offshore(t.q, t.r, e.seaRings)) { t.offshore = true; if (SEA.still?.(t.q, t.r, e.seaRings)) t.fxStill = true; }
     // preview only (?roads=1): a sample road from every held site to its nearest other site, when the account has none
     if (demoRoads) for (const e of entries) {
       if (!e.prov || BigInt(e.prov.roadMask ?? 0) !== 0n) continue;
@@ -1095,7 +1195,9 @@ export class SpriteArt {
     for (const r of relics) { const t = at(r.p, r.q, r.tile); if (t) t.relic = { holder: r.holder ?? null }; }
     for (const w of waystones) { const t = at(w.p, w.q, w.tile); if (t) t.waystone = { faction: w.faction }; }
     // the win paths' tile art (map/pathtiles.mjs, WYL-16): ids on the tile, big first; never on a village's tile
-    for (const [k, ids] of pathTilesNow().byTile) { const t = byId.get(k); if (t && !(t.site !== undefined && t.state)) t.path = ids; }
+    // (fix-0730-tiles: `pathN`, the nation a conquest look's banners wear — the castle's holder)
+    const pathNow = pathTilesNow();
+    for (const [k, ids] of pathNow.byTile) { const t = byId.get(k); if (t && !(t.site !== undefined && t.state)) { t.path = ids; t.pathN = pathNow.tintByTile?.get(k) ?? null; } }
     if (demoSpecials) {
       // the same province each time: per wedge, the first province of the outermost open ring
       const outer = Math.max(1, (ringsOpen ?? 2) - 1);
@@ -1122,6 +1224,8 @@ export class SpriteArt {
     // province with water, from its first hills/mountain tile to the nearest water, avoiding sites.
     const river = new Set();
     for (const r of rivers) { const t = at(r.p, r.q, r.tile); if (t && SITE_LAND.has(t.name) && t.site === undefined) river.add(t); }
+    // (demo-sea: the demo's river, fixed tiles — unlike the page's rivers it does not change with the holdings, so the ground keeps its bitmaps)
+    if (SEA) for (const r of SEA.rivers) { const t = at(r.p, r.q, r.tile); if (t && !t.cloud && SITE_LAND.has(t.name) && t.site === undefined) river.add(t); }
     if (demoRivers) for (const e of entries) {
       if (e.fog === 'unopened') continue;
       const mine = byProv.get(`${e.p},${e.q}`) ?? [];
@@ -1144,7 +1248,7 @@ export class SpriteArt {
       // a river end next to water flows into it (one mouth)
       if ([0, 1, 2, 3, 4, 5].filter((k) => mask >> k & 1).length <= 1) {
         const k = EDGE_DIRS.findIndex(([dq, dr]) => byHex.get(keyOf(t.q + dq, t.r + dr))?.name === 'water');
-        if (k >= 0) { mask |= 1 << k; t.mouth = k; }
+        if (k >= 0) { mask |= 1 << k; t.mouth = k; const w = byHex.get(keyOf(t.q + EDGE_DIRS[k][0], t.r + EDGE_DIRS[k][1])); if (w) w.delta = true; }
       }
       if (mask) t.river = mask;
     }
@@ -1162,10 +1266,11 @@ export class SpriteArt {
       for (const [pk, list] of by) this.homeNearSig.set(pk, list.join('.'));
     }
     // on-tile props (map/tileprops.mjs, tile-props): decoration by the tile's hex and terrain alone; never where the tile
-    // carries something of its own (a site, a road, a river, a relic, a waystone, a path's art, a camp, a Seat's land)
+    // carries something of its own (a site, a road, a river, a relic, a waystone, a path's art, a camp, a Seat's land;
+    // demo-sea: the water a river flows into — its delta stays clear)
     const { pick: tpPick, biomeAt: tpBiome } = tilePropsNow();
     if (tpPick) for (const t of tiles) {
-      if (t.cloud || t.site !== undefined || t.road || t.river || t.relic || t.waystone || t.path || t.camp) continue;
+      if (t.cloud || t.site !== undefined || t.road || t.river || t.delta || t.relic || t.waystone || t.path || t.camp) continue;
       if (!CENTRE_LAND && t.ring === 1) { const pc = provinceCentre(t.p, t.pq); if (Math.max(Math.abs(t.q - pc.q), Math.abs(t.r - pc.r), Math.abs(t.q + t.r - pc.q - pc.r)) <= 1) continue; }
       // (tiles-all: the biome is tile-art's look of the land when the page has one — LOOK.of(q, r).b, '' = temperate —
       //  unless a preview (?propsbiome=) set one; a biome's grassland already carries tile-art's large baked pieces
@@ -1316,7 +1421,10 @@ export class SpriteArt {
       return !tpHosts.has(k) && !tpNow.blocked.has(k);
     };
     // one prop: its sprite about its foot, `it.s` of the tile's cell; what stands is raised upright, what is flat lies in the plane
+    // (a ring-shaped prop never beside a castle or village: Q-LPT-3 (b), map/tileprops.mjs ringPropClear)
+    const holdingAt = (q, r) => { const u = byHex.get(keyOf(q, r)); return !!u && u.site !== undefined && u.state > 0; };
     const tpDraw = (it, t, flat) => {
+      if (TILE_PROP_RINGS.has(it.id) && !ringPropClear(t.q, t.r, holdingAt)) return false;
       const img = this.image(tpNow.props?.[it.id]?.set ?? 'tileprops', s.key, it.id);   // (tile-water's props lie in art/water)
       if (!img) return false;
       const pic = t.lv === L2 && !far ? mutedSprite(img) : img, x = t.x + it.x * RADIUS, y = t.y + it.y * RADIUS, sc = it.s;
@@ -1349,7 +1457,8 @@ export class SpriteArt {
       // (verify-pr629 F-1, Q-VPR629-1 (a): the anchor's climate from its coordinates ALONE — never from the tiles this
       //  picture happens to hold, so a lake across a province border looks the same from every camera, its hidden half's
       //  climate included; the home rule is the tile's OWN, which the bitmap's key knows)
-      biomeAt: (q, r) => (LOOK && !this.homeLook(t) ? LOOK.of(q, r, false, false).b : ''),
+      //  (demo-sea: the open sea has no land climate — also by its coordinates alone)
+      biomeAt: (q, r) => (SEA?.offshore(q, r, ringsOpen) ? '' : LOOK && !this.homeLook(t) ? LOOK.of(q, r, false, false).b : ''),
     })) : null);
     // the still ground of one tile: its sprite, shores and beaches, roads
     // the ground sprite of one tile: the first art's, or — tile-art — its look's, when the page has one (another picture
@@ -1365,7 +1474,12 @@ export class SpriteArt {
     const groundOf = (t) => {
       const img = groundImage(t), lk = lookOf(t);
       if (!img) { polygon(g, hexPoints(t.x, t.y, 0), FLAT[t.name][0], null); return; }
-      draw(img, t);
+      // (Q-LPT-4 (b): from afar a biome's land half way back to the temperate green under it)
+      const green = far && lk?.b && plainGround(t) && t.name !== 'water' ? this.image('terrain', s.key, `${coded(t) ? RELIEF_GROUND[t.name] : t.name}_${t.v}`) : null;
+      const both = green && fadedGround(img, green);
+      if (both) draw(both, t);
+      else if (green) { draw(green, t); g.globalAlpha = BIOME_WORLD.far; draw(img, t); g.globalAlpha = 1; }
+      else draw(img, t);
       // (a look's own ground has what lies low on it painted in; on a biome's land the first art's is recoloured)
       if (lowProp(t) && !lk?.own && !waterOf(t)?.sprite) { const low = this.image('props', s.key, `${t.name}_${t.v}`); if (low) draw(low, t); }
       if (t.tp?.flat.length && tpShown(t)) for (const it of t.tp.flat) tpDraw(it, t, true);
@@ -1450,7 +1564,10 @@ export class SpriteArt {
       paintSwell(g, list, opts);
       if (paintShores(g, list, opts) && edgeOpts) EDGES.paintEdges(g, list, { ...opts, ...edgeOpts, loops: waterLoops(list.filter(t => !t.cloud), chartName) }, 'shore');
       const mine = new Set(list.map(t => t.pk));
-      for (const pk of mine) { const e = this.luBy?.get(pk); if (e) paintLandUse(g, e.list.filter(u => list.includes(u.t)), { muted: t => t.lv === L2 }); }
+      // (tile-fields-biome: on a biome's land the fields and yards wear the biome — LOOK.landuse, map/tilefields.mjs, lazy;
+      //  the biome is the painter's own look of the tile, so the viewer's home province stays temperate with it)
+      const lu = LOOK?.landuse, own = lu ? (g2, u, paint) => { const b = lookOf(u.t)?.b; return !!b && lu(g2, u, b, paint, (name) => this.image('fields', s.key, name), draw); } : null;
+      for (const pk of mine) { const e = this.luBy?.get(pk); if (e) paintLandUse(g, e.list.filter(u => list.includes(u.t)), { muted: t => t.lv === L2, own }); }
     };
     // territory over the ground of one tile: the nation's wash, and its border where the realm ends
     const washOf = (t) => {
@@ -1460,6 +1577,8 @@ export class SpriteArt {
       if (!w || w.mine) return;
       if (w.quiet) g.globalAlpha = OTHER_WASH;
       const o = this.image('factions', s.key, `wash_${ART_FACTIONS[w.f]}`); if (o) draw(o, t);
+      // (Q-LPT-4 (b): the nation's colour over a biome's ground — once more on snow, mist, ash, sand, swamp)
+      if (o && !far && lookOf(t)?.b) { g.globalAlpha = (w.quiet ? OTHER_WASH : 1) * BIOME_WORLD.wash; draw(o, t); g.globalAlpha = w.quiet ? OTHER_WASH : 1; }
       if (w.quiet) g.globalAlpha = OTHER_BORDER;
       w.edges.forEach((style, e) => { if (style) { const b = this.image('factions', s.key, `border_${ART_FACTIONS[w.f]}_${e}_${style}`); if (b) draw(b, t); } });
       if (w.quiet) g.globalAlpha = 1;
@@ -1490,6 +1609,16 @@ export class SpriteArt {
         const none = budget !== null && budget < 0;
         let bakes = none ? 0 : rush ? GROUND_BAKES * 2 : passing ? 1 : GROUND_BAKES, charts = none ? 0 : passing && !rush ? 2 : 8;
         const pass = this.groundPass = (this.groundPass ?? 0) + 1;
+        // (demo-sea, verify-pr631: the sea's bitmaps have a turn of their own, whatever the land's bakes and the frame's time
+        //  did: making one costs about what drawing its tiles one by one costs, and that the frame pays anyway. Without it a
+        //  picture whose land does not fit its cache — the spectator's desktop view — spent every frame's bakes on the land
+        //  and the sea was never made)
+        // (fix-631: as many as the picture lacks, not one a frame — a province of the sea without its bitmap is drawn tile
+        //  by tile, shores and all, which costs what making the bitmap costs; with one a frame the desktop spectator's 17
+        //  provinces of sea drew 9 tile by tile in every picture of the ground, measured 615 → 1,050 ms a frame at a CPU
+        //  four times slower. `none`: nothing is made in this call)
+        let seaBakes = none ? 0 : Infinity, seaAgain = none ? 0 : GROUND_BAKES;
+        const seaRatio = (Math.max(zoom, artZoom) * dpr) / ((s.r / RADIUS) * (lo || 1)), seaStep = SEA_STEPS.find(x => x >= seaRatio) ?? 1;
         let made = 0;
         const late = () => budget !== null && made > 0 && now() - t0 > budget;
         /** Provinces of this picture whose ground bitmap waits its turn (another one stands in): the picture is not final. */
@@ -1497,8 +1626,17 @@ export class SpriteArt {
         const bake = (e, list) => {
           const sv = svOf(e), chartOnly = sv?.kind === 'chart';
           const key = `${e.p},${e.q}@${s.key}${lo ? `~${lo}` : ''}${EDGES ? '+e' : ''}|${e.prov?.roadMask ?? ''}|${ringsOpen ?? ''}|${washSig.get(`${e.p},${e.q}`) ?? ''}|${sv?.sig ?? ''}|${this.luBy?.get(`${e.p},${e.q}`)?.sig ?? ''}|${tpNow.version}|${this.homeProv === `${e.p},${e.q}` ? 'h' : this.homeNearSig?.get(`${e.p},${e.q}`) ?? ''}`;
-          const hit = this.groundCache.get(key);
-          if (hit) { hit.pass = pass; this.groundCache.delete(key); this.groundCache.set(key, hit); return hit; }
+          // (demo-sea: a province of the sea — its bitmaps live in the sea's own cache, cut to the box of its sea tiles;
+          //  `|d…`: the river's delta is on this sea only while the river's own province is in the picture too)
+          const cache = e.sea ? this.seaCache : this.groundCache, ck = e.sea ? `${key}|d${list.filter(t => t.delta).map(t => t.idx).join('.')}~s${seaStep}` : key;
+          const hit = cache.get(ck);
+          if (hit) { hit.pass = pass; cache.delete(ck); cache.set(ck, hit); return hit; }
+          // (fix-631: a sea province's bitmap of another step or state stands in while the camera moves, and while this
+          //  call's turns for making one again are spent; one without any is made now — or it would be drawn tile by tile)
+          const seaOld = e.sea ? this.seaStale(e) : null;
+          if (seaOld && (passing || seaAgain <= 0)) { seaOld.pass = pass; return seaOld; }
+          if (e.sea) list = list.filter(t => !t.cloud);
+          if (e.sea && !list.length) return null;
           // (`rush`: the opening prepares its first picture. A bitmap made while a sprite of it is still on its way is
           // thrown away and made again with every frame, the survey's soft edge and all: a fifth of a second each
           // time. So the province's sprites are asked for first, into a context that paints nothing, and its bitmap
@@ -1518,15 +1656,22 @@ export class SpriteArt {
           // out of the cache, so the way back had none)
           if (passing && !rush && chartOnly && (this.groundStale(e) || this.farStale(e))) return null;
           // (a sheet of chart is cheap: it does not wait for its turn as painted ground does)
-          if (bakes <= 0 && !(chartOnly && charts > 0)) return null;
-          if (late()) return null;
+          if (e.sea ? seaBakes <= 0 : bakes <= 0 && !(chartOnly && charts > 0)) return null;
+          if (!e.sea && late()) return null;
           // (the opening: a province whose record is still on its way is not made twice, once without it)
           if (rush && e.wait) return null;
           if (passing && !rush && !chartOnly && this.groundStale(e)) return null;
-          const c = provincePixel(e.p, e.q), res = (s.r / RADIUS) * (lo || 1), B = GROUND_BOX;
+          const c = provincePixel(e.p, e.q), res = (s.r / RADIUS) * (lo || 1) * (e.sea ? seaStep : 1);
+          let B = GROUND_BOX;
+          if (e.sea) {
+            let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+            for (const t of list) { if (t.x < x0) x0 = t.x; if (t.x > x1) x1 = t.x; if (t.y < y0) y0 = t.y; if (t.y > y1) y1 = t.y; }
+            B = { left: Math.ceil(c.x - x0) + SEA_PAD.left, right: Math.ceil(x1 - c.x) + SEA_PAD.right, top: Math.ceil(c.y - y0) + SEA_PAD.top, bottom: Math.ceil(y1 - c.y) + SEA_PAD.bottom };
+            if (!this.seaRoom(Math.ceil((B.left + B.right) * res) * Math.ceil((B.top + B.bottom) * res), pass)) { if (seaOld) seaOld.pass = pass; return seaOld; }
+          }
           const cv = spare(Math.ceil((B.left + B.right) * res), Math.ceil((B.top + B.bottom) * res)), gg = cv?.getContext?.('2d');
           if (!gg) return null;
-          if (chartOnly) charts--; else bakes--;
+          if (e.sea) { seaBakes--; if (seaOld) seaAgain--; } else if (chartOnly) charts--; else bakes--;
           made++;
           gg.setTransform(res, 0, 0, res, (B.left - c.x) * res, (B.top - c.y) * res);
           const box = { x: c.x - B.left, y: c.y - B.top, w: B.left + B.right, h: B.top + B.bottom };
@@ -1538,9 +1683,8 @@ export class SpriteArt {
             paintChart(gg, list, { res, nameAt: chartName, own: true });
             const v = { cv, x: box.x, y: box.y, w: box.w, h: box.h, px: cv.width * cv.height, pass };
             if (this.misses === before) {
-              this.groundCache.set(key, v);
-              this.groundPixels += v.px;
-              this.trimGround(pass);
+              if (e.sea) { this.seaCache.set(ck, v); this.seaPixels += v.px; }
+              else { this.groundCache.set(key, v); this.groundPixels += v.px; this.trimGround(pass); }
             }
             return v;
           }
@@ -1581,18 +1725,22 @@ export class SpriteArt {
           this.misses += had;
           const v = { cv, x: c.x - B.left, y: c.y - B.top, w: B.left + B.right, h: B.top + B.bottom, px: cv.width * cv.height, pass };
           if (whole) {
-            this.groundCache.set(key, v);
-            this.groundPixels += v.px;
-            this.trimGround(pass);
+            if (e.sea) { this.seaCache.set(ck, v); this.seaPixels += v.px; }
+            else { this.groundCache.set(key, v); this.groundPixels += v.px; this.trimGround(pass); }
           }
           return v;
         };
         const bare = demoRoads || demoRivers || rivers.length > 0;   // preview roads and rivers change with the holdings: no bitmap
-        if (!bare && first) { const fe = entries.find(e => `${e.p},${e.q}` === first && e.terrain && e.fog !== 'unopened'); if (fe) bake(fe, byProv.get(first) ?? []); }
-        if (!bare) for (const e of entries.slice().sort((a, b) => provincePixel(a.p, a.q).y - provincePixel(b.p, b.q).y)) {
+        if (!bare && first) { const fe = entries.find(e => `${e.p},${e.q}` === first && e.terrain && e.fog !== 'unopened' && !e.sea); if (fe) bake(fe, byProv.get(first) ?? []); }
+        // (demo-sea: the provinces of the sea come after the land's — the land takes the frame's bakes first, and the sea lies over the land's edge as its tiles did)
+        if (!bare) for (const e of entries.slice().sort((a, b) => (a.sea ? 1 : 0) - (b.sea ? 1 : 0) || provincePixel(a.p, a.q).y - provincePixel(b.p, b.q).y)) {
+          // (demo-sea: a province of the sea keeps its bitmap in a cache of its own — SEA_PIXELS —, so the land's bitmaps
+          //  keep theirs; one that has no bitmap yet, or no room for one, is drawn tile by tile below: the same picture)
           if (e.fog === 'unopened' || !e.terrain) continue;
           const pk = `${e.p},${e.q}`, list = byProv.get(pk) ?? [];
+          const t0 = SEA ? globalThis.performance?.now?.() ?? 0 : 0;
           let v = bake(e, list);
+          if (!v && e.sea) continue;
           if (!v) {
             // its bitmap waits its turn (a flight crosses many provinces at once): the newest one this province had,
             // of any sprite set or state, stands in, so the land never shows half made (tile by tile, the chart
@@ -1608,6 +1756,8 @@ export class SpriteArt {
           }
           ctx.imageSmoothingEnabled = true;
           ctx.drawImage(v.cv, v.x, v.y, v.w, v.h);
+          // (fix-631b: what a land bitmap cost — its making and its first copy, where the canvas paints what was asked of it)
+          if (SEA && !e.sea && v.cost === undefined) v.cost = (globalThis.performance?.now?.() ?? 0) - t0;
           baked.add(pk);
         }
       }
@@ -1633,7 +1783,8 @@ export class SpriteArt {
     const propsOf = (t) => {
       if (t.cloud) {
         // (`sea`: the map paints the cloud sea as one body over the tiles: map/cloudsea.mjs; no stamp per hex)
-        if (sea) return;
+        // (`past`, demo-sea: past the sea's own edge — bare paper, in the far bitmaps too)
+        if (sea || t.past) return;
         const c = this.image('fog', s.key, `cloud_${t.v}`);
         if (c) draw(c, t);
         EDGE_DIRS.forEach(([dq, dr], e) => {
@@ -1644,14 +1795,17 @@ export class SpriteArt {
         });
         return;
       }
+      // (LP80-1: tile-fx reads a water tile's kind from `t.wk`; the ground bitmap that sets it is cached across model rebuilds)
+      if (t.name === 'water') waterOf(t);
       // (⑭ abolished, 2026-11-18: the map has no centre. Province (0, 0) is land like any other: no Engine, no bell
       // tower, no paving or plaza; it carries what its own tiles carry. Held by web-frontier-no-centre.test.mjs)
       // (a ring that has just opened still sheds its cloud: the chart comes out from under it)
       if (t.lv < L2) {
         if (opening !== null && t.ring === opening && openFrame < 8) { const c = this.image('fog', s.key, `cloud_1_open_${openFrame}`); if (c) draw(c, t); }
         // (the win paths' art is public — the goal card's pins show it through the fog — so it stands on the chart too:
-        //  a piece on the map table; map/pathtiles.mjs, WYL-16 Q-PT-6)
-        else if (t.path && !far) for (const id of t.path) { const img = this.image('paths', s.key, id); if (img) raise(t.x, t.y, () => draw(img, t)); }
+        //  a piece on the map table; map/pathtiles.mjs, WYL-16 Q-PT-6) — tile-paths' variation buildings in the chart's
+        //  sepia ink there, no colour and no shadow (fix-0730-tiles, owner 2026-12-09 Q-LPT-1 (b): map/pathink.mjs)
+        else if (t.path && !far) for (const id of t.path) { const img = this.image('paths', s.key, id); if (img) raise(t.x, t.y, () => draw(isVariety(id) ? inkSprite(img) : img, t)); }
         return;
       }
       // a Seat's camp spreads over its province's centre and six neighbours
@@ -1670,7 +1824,9 @@ export class SpriteArt {
       }
       if (t.waystone) { const img = this.image('specials', s.key, `waystone_${ART_FACTIONS[t.waystone.faction] ?? 'ember'}`); if (img) stand(img, t); return; }
       // (a win path's big art — a great work, the marker, a library, the council — stands instead of the props, as a relic)
-      if (t.path && PATH_ART[t.path[0]].big) { for (const id of t.path) { const img = this.image('paths', s.key, id); if (img) stand(img, t); } return; }
+      // (a conquest look's banners in the castle holder's colour: fix-0730-tiles, Q-LPT-1 (b))
+      const pathImg = (id) => { const img = this.image('paths', s.key, id); return img && hasBanners(id) ? bannerSprite(img, t.pathN) : img; };
+      if (t.path && PATH_ART[t.path[0]].big) { for (const id of t.path) { const img = pathImg(id); if (img) stand(img, t); } return; }
       // (tile-art: a look's own ground carries what lies low on it; what stands on a biome's land wears the biome's colours)
       const lk = lookOf(t);
       const pr0 = t.river ? this.image('rivers_props', s.key, `${t.name}_${String(t.river).padStart(2, '0')}`)
@@ -1686,7 +1842,7 @@ export class SpriteArt {
       if (opening !== null && t.ring === opening && openFrame < 8) { const c = this.image('fog', s.key, `cloud_1_open_${openFrame}`); if (c) draw(c, t); }
       if (t.camp) { const c = this.image('specials', s.key, 'barbarian_1'); if (c) stand(c, t); }
       if (t.tp?.tall.length && tpShown(t) && tpFree(t)) for (const it of t.tp.tall) tpDraw(it, t, false);
-      if (t.path) for (const id of t.path) { const img = this.image('paths', s.key, id); if (img) stand(img, t); }
+      if (t.path) for (const id of t.path) { const img = pathImg(id); if (img) stand(img, t); }
       if (!far && plotsBy) plotOf(t);
       if (!far && rivalBy && t.lv === L3) rivalOf(t);
       if (t.site === undefined) return;
@@ -1832,7 +1988,7 @@ export class SpriteArt {
     // province borders: ink with its halo over painted land, a quiet sepia line on the chart. A line on the ground: laid
     // before what stands on it (it ran across the crowns of a wood and the face of a mountain once those stood upright),
     // and so under the hosts, the people and their labels too
-    if (has('props') && !far) for (const e of entries) if (e.fog !== 'unopened') this.frame(ctx, { p: e.p, q: e.q, fog: 'clear', selected: e.selected, zoom, sv: svOf(e), survey });
+    if (has('props') && !far) for (const e of entries) if (e.fog !== 'unopened' && !e.sea) this.frame(ctx, { p: e.p, q: e.q, fog: 'clear', selected: e.selected, zoom, sv: svOf(e), survey });
     // pass 2: props, holdings, cloud sea
     if (has('props')) { for (const t of tiles) propsOf(t); for (const t of tiles) if (t.hero && !t.cloud && t.state === 1 && t.owner < 6 && t.lv >= L2 && !far) villageOf(t); }
     // the far view's bitmap stops here: land, props, holdings, territory (map/sprites.mjs farBitmap)
@@ -2142,6 +2298,11 @@ export function terrainLookup(terrainOf, onWait = null) {
     const before = onWait ? terrainOf?.waited?.() ?? 0 : 0;
     const t = terrainOf?.(at.p, at.q);
     if (!t && onWait && (terrainOf?.waited?.() ?? 0) !== before) onWait();
+    // (demo-sea, verify-pr631: a province of the sea is a stand-in of 61 water tiles, and only its sea tiles are water —
+    //  past the sea's own edge there is nothing. A picture that asked about such a tile of a sea province it does not hold
+    //  itself — every far bitmap, a ground bitmap made while the next sea province is off screen — read it as water and
+    //  left out the coast and the tile's side there)
+    if (t?.sea && SEA && !SEA.isSea(q, r, t.seaRings)) return null;
     return t ? TERRAIN_KEY[t.names?.[t.terrain[at.idx]]] ?? null : null;
   };
 }
