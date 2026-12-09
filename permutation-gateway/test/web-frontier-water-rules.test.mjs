@@ -184,9 +184,12 @@ test('tile card and build list: the lake in the number\'s breakdown and on a lak
   assert.equal(P.plotBreakdown(0, o), '12＋草原3＋湖2');
   setLang('en');
   assert.equal(EN['＋湖{0}'], ' + {0} lake');
-  assert.equal(EN['湖：{0} マス以内の村は食料 +{1}/時（最大 +{2}）。となりの農場 +{3}、造幣所 +{4}'], 'Lake: villages within {0} fish here, Food +{1}/h (up to +{2}). A Farm beside it +{3}, a Mint +{4}');
+  // (fix-lp81 LP81-2: the units — food for the Farm, gold for the Mint — as the goal card's waterRule says)
+  assert.equal(EN['湖：{0} マス以内の村は食料 +{1}/時（最大 +{2}）。となりの農場は食料 +{3}、造幣所は金 +{4}'], 'Lake: villages within {0} fish here, Food +{1}/h (up to +{2}). A Farm beside it Food +{3}, a Mint Gold +{4}');
+  assert.equal(EN['湖：{0} マス以内の村は食料 +{1}/時（最大 +{2}）。となりの農場 +{3}、造幣所 +{4}'], undefined, 'the unit-less words are gone');
   const insp = src('../../permutation-server/web/frontier/hud/inspect.mjs');
   assert.match(insp, /const waterRule = t\?\.terrain === 'Water' && Number\.isFinite\(FS\?\.sample\?\.water\?\.fish\) \? FS\.sample\.water : null;/);
+  assert.match(insp, /L`湖：\$\{fmtNum\(waterRule\.fishReach\)\} マス以内の村は食料 \+\$\{fmtNum\(waterRule\.fish\)\}\/時（最大 \+\$\{fmtNum\(waterRule\.fishMax\)\}）。となりの農場は食料 \+\$\{fmtNum\(waterRule\.farm\)\}、造幣所は金 \+\$\{fmtNum\(waterRule\.mint\)\}`/);
 });
 
 test('goal-playtest: --water is off unless asked (earlier reports stay comparable); --home lake picks the most lakes', async () => {

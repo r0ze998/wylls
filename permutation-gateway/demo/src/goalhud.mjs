@@ -346,6 +346,9 @@ export const TEXT = {
     cbSub: (who, k, need, mine) => (k >= need ? (mine ? 'Your diplomacy win is being confirmed.' : `${who}'s diplomacy win is being confirmed.`)
       : mine ? `Chosen ${need - k === 1 ? 'once' : `${need - k} times`} more in a row, and you win.` : `Chosen ${need - k === 1 ? 'once' : `${need - k} times`} more in a row, ${who} wins.`),
     cbTurn: turn => `Turn ${num(turn)}`,
+    // (fix-lp81 LP81-1: a phone's banner for a council that chose nobody — councilNobody; the notice's own reasons, dipCountLine)
+    cbNobodyTitle: 'World council: nobody chosen',
+    cbNobodySub: (needVotes, why = null) => (why?.aid ? 'Tie, and the tied nations delivered equal aid.' : why?.short ? `Tie: ${why.short === 'you' ? 'your nation' : why.short} lacked the votes of ${needVotes} nations.` : `A nation needs the votes of ${needVotes} nations.`),
     aidLabel: n => `Aid from ${n}`,
     // (lp44-display, owner r0ze 2026-12-01 21:54 Q-LP44-2 (c): science grows by itself and waiting loses nothing — one press
     //  gives what the village holds (scienceRows), and paths-balance-2 §D: one press a tech wins at t85 with 3 presses vs t90
@@ -659,6 +662,8 @@ export const TEXT = {
     cbSub: (who, k, need, mine) => (k >= need ? (mine ? 'あなたの国の外交の勝利を確かめています。' : `${who}の外交の勝利を確かめています。`)
       : mine ? `あと${need - k}回続けて選ばれると勝ちです。` : `あと${need - k}回続けて選ばれると${who}の勝ちです。`),
     cbTurn: turn => `ターン ${num(turn)}`,
+    cbNobodyTitle: '世界会議：だれも選ばれませんでした',
+    cbNobodySub: (needVotes, why = null) => (why?.aid ? '同票で、援助も同じでした。' : why?.short ? `同票：${why.short === 'you' ? 'あなたの国' : why.short}は${needVotes}国の票に届きませんでした。` : `選ばれるには${needVotes}国の票が必要です。`),
     aidLabel: n => `${n}からの援助`,
     sciWait: perTurn => `村の科学はひとりでに増えます（1ターン +${perTurn}）。待っても損はしません。1回押すと村にある分をまとめて差し出します。技術は、すでに覚えた国が1つあるごとに20%安くなります（3か国まで）。`,
     warnNearFact: (n, k, need) => `警告：${n}が、勝利に必要な旗の城${need}つのうち${k}つを持っています。`,
@@ -1530,8 +1535,23 @@ export function councilBanners(prev, g) {
     .sort((a, b) => a.bell - b.bell)
     .map(x => ({ key: `cb:${x.bell}`, nation: x.chosen, k: Number.isInteger(x.streak) ? x.streak : 1, need, bell: x.bell, mine: x.chosen === g.player }));
 }
-/** The council banner's markup (`b`: one of councilBanners). Pure. */
+/**
+ * (fix-lp81, loop-play81 LP81-1; owner 07:30 item 16 = Q-LP77-2 ★a, Q-LP81-1 ★a) A phone's banner for every session of
+ * record `g` that chose NOBODY and that `prev` did not have (same guards as councilBanners; a session without its count —
+ * `total` — gives none, as goalAlerts' dipNobody notice). On a phone it takes the place of the path effects' own "nobody
+ * chosen" banner (which stood over the goal card) and of the notice with the same words. Pure.
+ * → `[{key, nobody: true, nation: null, bell, needVotes, why}]`, oldest first (`why`: nobodyWhy).
+ */
+export function councilNobody(prev, g) {
+  if (!g?.diplomacy?.rules || !prev?.diplomacy || g.posted === null || g.posted === undefined || prev.posted !== g.posted || prev.player !== g.player) return [];
+  const seen = new Set((prev.diplomacy.sessions ?? []).map(x => x.bell)), rules = g.diplomacy.rules;
+  return (g.diplomacy.sessions ?? []).filter(x => !seen.has(x.bell) && (x.chosen === null || x.chosen === undefined) && Array.isArray(x.total))
+    .sort((a, b) => a.bell - b.bell)
+    .map(x => ({ key: `cb:${x.bell}`, nobody: true, nation: null, bell: x.bell, needVotes: rules.needVotes ?? 3, why: nobodyWhy(x, g.player, rules) }));
+}
+/** The council banner's markup (`b`: one of councilBanners, or of councilNobody). Pure. */
 export function councilBannerHtml(b, t = T()) {
+  if (b.nobody) return `<span class="dcb-turn">${esc(t.cbTurn(b.bell))}</span><strong class="dcb-title">${esc(t.cbNobodyTitle)}</strong><span class="dcb-sub">${esc(t.cbNobodySub(b.needVotes, b.why))}</span>`;
   const who = nationName(b.nation);
   return `<span class="dcb-turn">${esc(t.cbTurn(b.bell))}</span><span class="dcb-flag" style="background:${NATION_FILL[b.nation]}"></span><strong class="dcb-title">${esc(t.cbTitle(who, b.k, b.need, b.mine))}</strong><span class="dcb-sub">${esc(t.cbSub(who, b.k, b.need, b.mine))}</span>`;
 }
@@ -1562,8 +1582,8 @@ export function councilBand({ vw, dial, cardTop = null, barBottom = 0, heightAt,
   if (beside < 240) return spot((vw - full) / 2, under, full);
   return spot(edge, Math.max(barBottom + 2, cardTop - 2 - heightAt(beside)), beside);
 }
-/** (fix-0730-ui) Is alert `a` the notice of the very council choice banner `b` shows (a phone tells it once: the banner)? Pure. */
-export const bannerSays = (a, b) => !!a && !!b && (a.kind === 'dipRival' || a.kind === 'dipChosen') && a.bell === b.bell;
+/** (fix-0730-ui) Is alert `a` the notice of the very council choice banner `b` shows (a phone tells it once: the banner)? (fix-lp81: also a council that chose nobody) Pure. */
+export const bannerSays = (a, b) => !!a && !!b && (b.nobody ? a.kind === 'dipNobody' : a.kind === 'dipRival' || a.kind === 'dipChosen') && a.bell === b.bell;
 const isHeld = h => h !== null && h !== undefined;
 /** (Q-LP40-3 (a)) The nations that attacked (`a.by`: the factions on the castle's tile in the clash), the player's own left out, in order. Pure. */
 export const attackersOf = (a, player) => [...new Set([].concat(a?.by ?? []).filter(n => Number.isInteger(n) && n >= 0 && n < 6 && n !== player))].sort((x, y) => x - y);
@@ -3297,8 +3317,8 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     }
     delete el.dataset.pending;
     el.innerHTML = councilBannerHtml(b);
-    el.className = `${b.mine ? 'dcb-mine' : 'dcb-rival'}${cbPhone() ? ' dcb-phone' : ''}`;
-    el.dataset.council = String(b.nation); el.dataset.k = String(b.k); el.dataset.bell = String(b.bell);
+    el.className = `${b.nobody ? 'dcb-nobody' : b.mine ? 'dcb-mine' : 'dcb-rival'}${cbPhone() ? ' dcb-phone' : ''}`;
+    el.dataset.council = b.nobody ? '' : String(b.nation); el.dataset.k = b.nobody ? '' : String(b.k); el.dataset.bell = String(b.bell);
     el.hidden = false;
     placeCouncil();
     clearTimeout(cbTimer);
@@ -3328,6 +3348,9 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     restored = null;
     // (fix-rwp, Q-RWP-3 (a): a council that chose a nation since the last look — the banner over the map)
     const cbs = councilBanners(base, g).filter(b => !told.has(b.key));
+    // (fix-lp81 LP81-1, Q-LP81-1 ★a: on a phone a council that chose nobody gets the same small banner — under the dial,
+    //  after the turn banner, its notice not written — instead of the path effects' big one over the goal card)
+    if (cbPhone()) { cbs.push(...councilNobody(base, g).filter(b => !told.has(b.key))); cbs.sort((a, b) => a.bell - b.bell); }
     for (const b of cbs) told.add(b.key);
     // (fix-0730-ui: a phone waits for the turn banner — not when the result came with it: no turn banner is written then)
     const cbOnPhone = cbs.length && cbPhone() ? cbs.at(-1) : null;

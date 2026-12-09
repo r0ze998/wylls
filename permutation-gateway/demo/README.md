@@ -81,10 +81,18 @@ node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --pre-join   
   `map/tileswitch.mjs` (it imports nothing) is in the first-load script. Switches, `off` or `0`: `?tileart`,
   `?tileprops` (alias `?props`), `?edges`, `?pathvariety`, `?tilefx`, `?tilefields` (#625: the regions' village fields,
   `map/tilefields.mjs` in the same lazy chunk), `?tilewater` (#629: the water's looks, props and effects,
-  `map/tilewater.mjs`, started by `src/tilewater-start.mjs` from the same chunk), `?tilesea` (#631: the sea and the river, above), `?tileweather` (#634: rain, snow, ash, sand and mist over the land, `map/tileweather.mjs`; also off with Effects off); `?tiles=off` is all nine. Apart from that list:
+  `map/tilewater.mjs`, started by `src/tilewater-start.mjs` from the same chunk), `?tilesea` (#631: the sea and the river, above), `?tileweather` (#634: rain, snow, ash, sand and mist over the land, `map/tileweather.mjs`; also off with Effects off), `?bigbld` (#649: the big buildings, below); `?tiles=off` is all ten. Apart from that list:
   `?pathtiles=off` (no path art at all) and `?bld2=off` (the bigger village buildings, `src/buildings2-hud.mjs`) take
   `off` only. Checks (headless, muted, no port): `node tiles-all-check.mjs` (main vs each switch vs all, fps, world
   comparison), `tile-art-check.mjs`, `tile-edges-check.mjs`, `tile-paths-check.mjs`, `tile-fx-check.mjs`.
+  The big buildings (multitile-bld; owner Q-MTB-5 (b), 2026-12-09: **on by default** in this demo): `src/bigbld-hud.mjs` →
+  `web/frontier/map/bigbld.mjs`, in the same chunk. A complete great work is drawn as one sprite over 3 hexes, the world
+  council's hall and the observatory academy over 2 — only where the neighbouring hexes are free surveyed land, else the
+  one-hex art as before; a host or the selection on a covered hex fades the sprite to 50 %. Decoration only: the building
+  still stands on its one tile for every rule, number and record. Its art (`art/bigbld/`, 18 sprites × 3 sizes, ≈ 220 KiB)
+  is fetched sprite by sprite when one is first drawn. `?bigbld=off` (or `?tiles=off`): the one-hex art, none of it loaded.
+  Only this demo starts it: a local world and the devnet page draw the map as before. `node bigbld-check.mjs --shots DIR
+  [--phone]` plays the default address, `?bigbld=off` and `?tiles=off` in muted headless Chromium.
 - `frontier/demo-world.js` — `src/boot.mjs` bundled by esbuild (the page's modules it borrows — keys, codecs, clash
   arguments, clock — are marked side-effect free there, so it carries no text tables or UI: ≈ 640 KiB; `check.mjs` allows under 1,024): the screenshot suite's sample world
   (`screens/liveworld.mjs`: M1 rules in the real herald/relay shapes, clashes by the same `frontier.wasm`, other
