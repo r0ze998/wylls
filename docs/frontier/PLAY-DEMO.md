@@ -219,7 +219,7 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
     3 px; less with "Screen shake" at "Lighter", none at "Off", with "Motion effects" at
     "Reduced" or "Off", or with the system's reduced motion).
   - The guide's march and castle steps say "Defeat: the game is over" (or "Victory: …") with "Play again", and "While
-    you wait" / "Things you can do" no longer suggest a march.
+    you wait" no longer suggests anything (no march, no Build or Train: see the "Looking ahead" line below, fix-lp84).
   - The goal warnings told before the end ("… wins in N turns unless you take one back", "under attack", "now holds 2
     of the 3 …") are closed: they leave the notice stack, and More → Notifications keeps them greyed. Success notices
     stay as they were.
