@@ -108,7 +108,9 @@ const ramp3 = (a, b, c) => [hex(a), hex(b), hex(c)];
 export const PALETTE = Object.freeze({
   sand: { ground: ramp3('#b8935a', '#dcc088', '#eed9a6'), leaf: ramp3('#56682e', '#879247', '#bdb468'), rock: ramp3('#7a4a30', '#b9794e', '#e0a878'), cap: hex('#f0dcae'), water: ramp3('#1f7f88', '#2aa3a6', '#7fdcd0') },
   snow: { ground: ramp3('#b9c8d6', '#e2eaf0', '#f8fbfc'), leaf: ramp3('#2c4a44', '#7c9a90', '#eef4f4'), rock: ramp3('#5e6570', '#8f98a4', '#dfe6ec'), cap: hex('#ffffff'), water: ramp3('#4a8fb8', '#72b3d2', '#c0e4f0') },
-  ash: { ground: ramp3('#2e2b2a', '#4a4541', '#6a625a'), leaf: ramp3('#3a1f18', '#8e3c22', '#e2762e'), rock: ramp3('#1c1918', '#3f3835', '#6e625a'), cap: hex('#ff8a2a'), water: ramp3('#16303a', '#24485a', '#4f8a94') },
+  // (fix-0730-tiles, owner 2026-12-09 07:30 Q-LPT-3 (b): the ash land's leaves are charred umber / ash-khaki, off the
+  //  nation hues — they were Fjordal's orange, round Fjordal's home)
+  ash: { ground: ramp3('#2e2b2a', '#4a4541', '#6a625a'), leaf: ramp3('#2c2620', '#5e5444', '#9a8c70'), rock: ramp3('#1c1918', '#3f3835', '#6e625a'), cap: hex('#ff8a2a'), water: ramp3('#16303a', '#24485a', '#4f8a94') },
   // (tiles-all, owner 2026-12-08 22:11 Q-VPR608-2 (b): GREY-TEAL, not purple. The ground ramp keeps dE76 >= 19 from every
   //  nation colour (palette.mjs FILL / DARK / LAND) under normal vision, protanopia and deuteranopia — nearest Ember's land
   //  #58727e; evidence/tile-integrate/mist/ and scripts/mistgrey.py)
