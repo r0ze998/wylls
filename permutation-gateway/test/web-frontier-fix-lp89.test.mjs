@@ -90,10 +90,11 @@ test('guide chip: count and step on two rows up to 1099 px, the "N more" count g
 });
 
 // LP89-8: each stat of the goal card's line keeps its name and value together (JA broke 「建造 / 0%」)
-test('goal card stat line: every pair in a no-wrap span, the separators outside', () => {
+test('goal card stat line: every pair in an inline-block span (moved whole to the next line, never past the card), the separators outside', () => {
   const G = readFileSync(new URL('../demo/src/goalhud.mjs', import.meta.url), 'utf8');
   assert.match(G, /const pair = s => `<span class="dg-pair">\$\{esc\(s\)\}<\/span>`;/);
-  assert.match(G, /#demo-goal \.dg-pair\{white-space:nowrap\}/);
+  assert.match(G, /#demo-goal \.dg-pair\{display:inline-block;max-width:100%\}/);
+  assert.match(G, /#demo-goal\.folded \.dg-pair,#demo-goal\.dg-join-fold \.dg-pair,body\.dpl-sideways-ok #demo-goal \.dg-pair\{display:inline\}/, 'one-line strips (nowrap + ellipsis) keep plain inline text: their "…" stays');
   const line = G.split('\n').find(l => l.includes('<span class="dg-pill">${m.posted ?'));
   for (const k of ['t.pillSci(', 't.pillEco(', 't.pillExp(', 't.pillDip(']) assert.ok(line.includes(` · \${pair(${k}`), k);
   assert.ok(line.includes('`<span class="dg-pair">${esc(m.confirming ? t.pillConfirming(m.need, m.confirmIn) : t.pill(m.capturedLong, m.need))}</span>`'), 'the castles stat too');
