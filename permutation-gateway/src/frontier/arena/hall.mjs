@@ -42,7 +42,11 @@ export function surfaceProblems(v, path = '$') {
 /** Fields of a card a public file may carry under neutral names: `player` → `checkKey`, `proof` stays (record IDs). */
 const publicCard = (c, score) => {
   const b = cardBody(c);
-  return { id: c.id, tier: c.tier, tierMeaning: TIERS[c.tier], points: score.total, score, body: { ...b, player: undefined, checkKey: b.player }, linesChecked: (c.checks?.lines ?? []).map(x => x.ok) };
+  // (owner Q-V703-5: the season verifier report's sha256 is in the public file, so a third party tells B from C;
+  //  Q-V703-7 (a): checkKey, match.season and the proofs stay in the file for re-checks — the page never shows them)
+  const sv = c.checks?.seasonVerifier;
+  return { id: c.id, tier: c.tier, tierMeaning: TIERS[c.tier], rated: c.tier === 'A', points: score.total, score,
+    verifierReport: sv?.pass === true && typeof sv.reportDigest === 'string' ? { sha256: sv.reportDigest, season: sv.season ?? null } : null, body: { ...b, player: undefined, checkKey: b.player }, linesChecked: (c.checks?.lines ?? []).map(x => x.ok) };
 };
 
 /**

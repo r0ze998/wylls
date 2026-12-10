@@ -7,7 +7,7 @@
 // between two rated participants, the one with more verified points wins (1), equal points draw (½).
 //
 // Who is paired (anti-farming):
-//   - only cards of tier A or B, not fair-play-flagged (record.mjs, fairplay.mjs), not a smoke match (Q-AIM-17);
+//   - only cards of tier A (Q-V703-5: B is display-only), not fair-play-flagged (record.mjs, fairplay.mjs), not a smoke match (Q-AIM-17);
 //   - the match score is record.mjs matchScore: verified points MIXED with the nation's result (owner Q-AIM-3 (c));
 //   - never two Generals of the SAME CREATOR (same-owner farming), never two of the SAME NATION in that match (allies);
 //   - at most PAIR_CAP_PER_DAY rated pairings between the same two creators per UTC day (win-trading by repetition).
@@ -63,7 +63,8 @@ export function glicko2(p, games, { tau = RATING.tau } = {}) {
   return { r: muNew * SCALE + 1500, rd: Math.min(RATING.maxRd, phiNew * SCALE), vol };
 }
 
-const ratedTier = c => (c.tier === 'A' || c.tier === 'B') && !c.fairPlay?.flagged && c.match?.smoke !== true;
+// (owner Q-V703-5 (a), 2026-12-11: only A is rated — B is shown, not rated)
+const ratedTier = c => c.tier === 'A' && !c.fairPlay?.flagged && c.match?.smoke !== true;
 
 /**
  * Rate every General over `cards` (checked 戦績カード, any order) with `creatorOf(generalId)` (the register).

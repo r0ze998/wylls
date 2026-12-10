@@ -74,6 +74,9 @@ export function tierOf(card, checks) {
   // (Q-AIM-3 (c): a card that carries its nation's result is A only when the land part re-counts too)
   const nationOk = !card.match.result || checks?.nation?.ok === true;
   if (checks?.lines?.length === card.lines.length && checks.lines.every(c => c.ok) && nationOk) return 'A';
+  // (owner Q-V703-5 (a), 2026-12-11: a line the world's records REFUTE — re-read and found wrong, not merely unread —
+  //  makes the card C whatever a season report says)
+  if ((checks?.lines ?? []).some(c => c.refuted) || checks?.nation?.refuted) return 'C';
   const sv = checks?.seasonVerifier;
   if (sv?.pass === true && card.match.season !== null && sv.season === card.match.season && typeof sv.reportDigest === 'string' && /^[0-9a-f]{64}$/.test(sv.reportDigest)) return 'B';
   return 'C';
@@ -100,7 +103,7 @@ async function verifyNation(deriver, card) {
     const r = card.match.result, problems = [];
     if (held !== r.keepsHeld) problems.push(`the nation holds ${held} keeps, not ${r.keepsHeld}`);
     if (provinces.length !== r.keepsTotal) problems.push(`${provinces.length} keeps are open, not ${r.keepsTotal}`);
-    return { ok: problems.length === 0, problems };
+    return problems.length === 0 ? { ok: true, problems } : { ok: false, problems, refuted: true };
   } catch { return { ok: false, problems: ['the keep Provinces are not readable'] }; }
 }
 
@@ -116,9 +119,9 @@ export async function checkCard(card, { deriver = null, seasonVerifier = null, n
   for (const l of card.lines) {
     if (!idOk) { lines.push({ ok: false, problems: ['the card ID does not match its contents'] }); continue; }
     if (!deriver) { lines.push({ ok: false, problems: ['not re-derived (no node of the world was read)'] }); continue; }
-    if (l.kind === JOINED) { lines.push(await verifyJoined(deriver, card.player, l)); continue; }
+    if (l.kind === JOINED) { const j = await verifyJoined(deriver, card.player, l); lines.push(j.ok ? j : { ...j, refuted: true }); continue; }
     const r = await deriver.verifyLine({ kind: l.kind, wallet: card.player, citizen: deriver.addresses.citizen(card.player), nation: l.nation, province: { p: l.p, q: l.q }, quantity: l.quantity, unit: l.unit, bell: l.bell, host: l.host, signatures: l.proof });
-    lines.push({ ok: r.ok, problems: r.problems });
+    lines.push(r.ok ? { ok: true, problems: r.problems } : { ok: false, problems: r.problems, refuted: true });
   }
   const nation = idOk && card.match.result ? await verifyNation(deriver, card) : null;
   const checks = { idOk, lines, ...(nation ? { nation } : {}), seasonVerifier: idOk ? seasonVerifier : null, checkedAt: now };

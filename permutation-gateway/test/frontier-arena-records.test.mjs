@@ -222,3 +222,28 @@ test('smoke-match cards (Q-AIM-17) are never rated', () => {
   const { rows } = rateCards([stub('a', 's1', 0, T0, 2, { match: { world: 's1', nation: 0, endedAt: T0, smoke: true } }), stub('b', 's1', 1, T0, 0)], { creatorOf: id => id, params });
   assert.deepEqual([rows.get('a').preview, rows.get('a').matches, rows.get('b').pairings], [1, 0, 0]);
 });
+
+test('Q-V703-5 (a): B is display-only (only A rated); a line the node REFUTES makes C even with a season PASS; the report sha256 is in the public file', async () => {
+  const w = world(), reg = emptyRegister();
+  const g = registerGeneral(reg, { creator: 'kai', playKey: w.gen.wallet, persona: { name: '風林' }, now: T0 });
+  const lines = await ledger(w);
+  const pass = seasonVerifierOf(Buffer.from(JSON.stringify({ verdict: 'PASS', season: '7', program: PROGRAM, mutated_build: false })), sha);
+  const card = buildCard({ general: g, match: { world: 'w-5', season: `${PROGRAM}:7`, nation: 0, endedAt: T0 }, lines });
+  // no node read: B (unread lines are not refuted)
+  const b = await checkCard(card, { seasonVerifier: pass });
+  assert.equal(b.tier, 'B');
+  // a forged line, re-signed: the node refutes it → C although the season passed
+  const forged = { ...card, lines: card.lines.map(l => (l.kind === 'reinforcement' ? { ...l, quantity: 4000 } : l)) };
+  const f = await checkCard({ ...forged, id: cardId(forged) }, { deriver: w.deriver(), seasonVerifier: pass });
+  assert.equal(f.tier, 'C');
+  assert.ok(f.checks.lines.some(x => x.refuted));
+  // only A is rated: a B card is a preview for the rating
+  const stubB = { ...stub('x', 'm', 0, T0, 2), tier: 'B' }, stubA = stub('y', 'm', 1, T0, 0);
+  const { rows } = rateCards([stubB, stubA], { creatorOf: id => id, params });
+  assert.deepEqual([rows.get('x').preview, rows.get('x').matches, rows.get('y').pairings], [1, 0, 0]);
+  // the public file names the report a B rests on; an A card carries the flag `rated`
+  await admitAfterSmoke(reg, g.id, { now: T0 });
+  const hall = buildHall({ register: reg, cards: [b], params, now: T0 });
+  assert.deepEqual([hall.cards[0].tier, hall.cards[0].rated, hall.cards[0].verifierReport.sha256], ['B', false, pass.reportDigest]);
+  assert.equal(hall.cards[0].body.checkKey, w.gen.wallet, 'Q-V703-7 (a): kept for re-checks');
+});
