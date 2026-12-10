@@ -1,0 +1,48 @@
+name: TEMP keeper flake bench (fix-keeper-flake; removed before review)
+on:
+  push:
+    branches: [grok/fix-keeper-flake]
+jobs:
+  bench:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [base, fixed]
+        features: ['', 'playable-lane']
+    name: bench ${{ matrix.variant }} ${{ matrix.features }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Base variant uses main's engine.rs (the unfixed test)
+        if: matrix.variant == 'base'
+        run: git checkout b2e48093b -- frontier-node/crates/keeper/src/engine.rs && git diff --cached --stat
+      - name: Rust toolchain
+        run: rustup toolchain install 1.95.0 --profile minimal
+      - name: Build the keeper lib test binary
+        working-directory: frontier-node
+        run: |
+          FEAT=""
+          if [ -n "${{ matrix.features }}" ]; then FEAT="--features ${{ matrix.features }}"; fi
+          cargo test --locked -p keeper $FEAT --lib --no-run --message-format=json > "$RUNNER_TEMP/build.json"
+          python3 -c "import json,sys; [print(m['executable']) for m in map(json.loads, open(sys.argv[1])) if m.get('reason')=='compiler-artifact' and m.get('executable') and m['target']['name']=='keeper' and m['profile']['test']]" "$RUNNER_TEMP/build.json" | tail -1 > "$RUNNER_TEMP/bin.txt"
+          cat "$RUNNER_TEMP/bin.txt"
+      - name: Run the one test 500 times (fresh process each = fresh OsRng draws)
+        working-directory: frontier-node/crates/keeper
+        run: |
+          BIN=$(cat "$RUNNER_TEMP/bin.txt")
+          T=engine::tests::ci_keyfree::a_landing_the_feed_saw_ends_the_write_without_a_status_read
+          fail=0; ok=0
+          for i in $(seq 1 500); do
+            if "$BIN" --exact "$T" --test-threads=1 > "$RUNNER_TEMP/out.txt" 2>&1 && grep -q "1 passed" "$RUNNER_TEMP/out.txt"; then
+              ok=$((ok+1))
+            else
+              fail=$((fail+1)); grep -m1 -A1 "panicked at" "$RUNNER_TEMP/out.txt" | tr '\n' ' '; echo
+            fi
+          done
+          echo "RESULT variant=${{ matrix.variant }} features=${{ matrix.features }} ok=$ok fail=$fail"
+          echo "RESULT variant=${{ matrix.variant }} features=${{ matrix.features }} ok=$ok fail=$fail" >> "$GITHUB_STEP_SUMMARY"
+          # all ci_keyfree tests 50x too (fixed variant must stay green)
+          f2=0; for i in $(seq 1 50); do "$BIN" ci_keyfree:: > "$RUNNER_TEMP/o2.txt" 2>&1 || f2=$((f2+1)); done
+          echo "RESULT-ALL9 variant=${{ matrix.variant }} features=${{ matrix.features }} runs=50 fail=$f2" | tee -a "$GITHUB_STEP_SUMMARY"

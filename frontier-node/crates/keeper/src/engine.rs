@@ -2608,7 +2608,16 @@ mod tests {
         crate::testkit::fake_payers(&c, &Budgets::canonical())
     }
 
+    /// fix-keeper-flake: the instruction data is the version byte, then the
+    /// key. The mock's blockhash is constant and a signature is a function
+    /// of payer and message (ed25519 and `FakeSigner` alike), so without the
+    /// key two writes of one tag whose first versions drew the same payer
+    /// (1 in 32 from the delay pool) signed the same transaction, and the
+    /// journal refused the second (`attempts.sig` is the primary key): it
+    /// was never sent (D-merge-train-7; the case verify-pr282 fixed for
+    /// `long_send_pass_refreshes_the_blockhash` alone).
     fn spec(key: &str, class: Class, tag: u8) -> WriteSpec {
+        let id = key.as_bytes().to_vec();
         WriteSpec {
             key: key.into(),
             kind: "test",
@@ -2616,11 +2625,13 @@ mod tests {
             class,
             bell: Some(3),
             region: Some(4),
-            build: Arc::new(|c: &BuildCtx| {
+            build: Arc::new(move |c: &BuildCtx| {
+                let mut data = vec![c.version as u8];
+                data.extend_from_slice(&id);
                 vec![Instruction {
                     program_id: Address::new_from_array([7; 32]),
                     accounts: vec![solana_instruction::AccountMeta::new(c.payer, true)],
-                    data: vec![c.version as u8],
+                    data,
                 }]
             }),
             deadline_slot: None,
