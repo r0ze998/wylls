@@ -169,5 +169,6 @@ test('verify-pr163 / external-wide-orders: --no-wide-orders needs --resident-tur
   //  relay in every world: the person's relay arguments plus --resident-turns, nothing removed, nothing added)
   assert.ok(src.includes("...relayArgsFor(w, ports[i].relay), '--resident-turns', turnsDir]);"));
   assert.ok(!src.includes("['--no-wide-orders']"), 'no world hands --no-wide-orders to an external relay');
-  assert.ok(/stopping: \(\) => stopping !== null, limit \}\) : null;/.test(src));
+  // (ai-marketplace-p1: the call also takes the arena's fair-play gates, only with --ai-generals; nothing else added)
+  assert.ok(/stopping: \(\) => stopping !== null, limit,\n\s+\/\/ \(ai-marketplace-p1[^\n]*\n\s+fairPlayFor: c\.arena \? startArenaWorld\([^\n]*\)\.gateFor : null \}\) : null;/.test(src));
 });
