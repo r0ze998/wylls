@@ -23,7 +23,8 @@ test('[J1] the check runs in the walletless-demo job (shard 3/3) on the Pages-ho
   assert.match(step, /NODE_OPTIONS: --import=\$\{\{ github\.workspace \}\}\/scripts\/browser\/mute-belt\.mjs\n/);
   assert.match(step, /\n\s+run: node postjoin-landing-check\.mjs --dir dist-pages --origin "\$ORIGIN" --prefix "\$BASE" --lang en,ja\s*(\n|$)/);
   const minutes = Number(step.match(/timeout-minutes: (\d+)/)?.[1]);
-  assert.ok(minutes > 0 && minutes <= 3, `a short step (${minutes} min)`);
+  // (fix-lp89: + the two 60 s STILL rows, Cinder 390x844 / 360x640 — ~2.5 min more)
+  assert.ok(minutes > 0 && minutes <= 7, `a short step (${minutes} min)`);
   // (the other shards never run it; the key-tests job is not where it lives)
   assert.equal(ci.split('postjoin-landing-check.mjs').length - 1, job.split('postjoin-landing-check.mjs').length - 1);
 });
