@@ -28,13 +28,18 @@ export function lineupFromRegisterFile(file, read = f => readFileSync(f, 'utf8')
 export function startArenaWorld({ dir, lineup, register, now = () => Date.now(), limits = ARENA_FAIRPLAY }) {
   const byKey = new Map(lineup.map(g => [g.playKey, g]));
   const events = path.join(dir, 'arena-events.jsonl');
-  writeFileSync(path.join(dir, 'arena.json'), JSON.stringify({ schema: ARENA_WORLD_SCHEMA, test_only: true, register, startedAt: now(), generals: lineup, limits }), { flag: 'wx' });
+  writeFileSync(path.join(dir, 'arena.json'), JSON.stringify({ schema: ARENA_WORLD_SCHEMA, test_only: true, register, startedAt: now(), generals: lineup, limits, personCaps: { actsPerDay: limits.actsPerDay, oneActionPerTurn: true } }), { flag: 'wx' });
+  const log = e => { try { appendFileSync(events, JSON.stringify(e) + '\n'); } catch { /* the log never refuses a play */ } };
   return Object.freeze({
     events,
+    /** (owner Q-AIM-8 "equal caps") the person's proxy gate: the same daily allowance, no action timeout (a page waits for its owner). */
+    personGate(wallet) {
+      return createFairPlayGate({ generalId: 'person', limits: { ...limits, actionTimeoutMs: Number.MAX_SAFE_INTEGER }, now, onEvent: e => log({ ...e, person: wallet }) });
+    },
     gateFor(playKey) {
       const g = byKey.get(playKey);
       if (!g) return null;
-      return createFairPlayGate({ generalId: g.id, limits, now, onEvent: e => { try { appendFileSync(events, JSON.stringify(e) + '\n'); } catch { /* the log never refuses a play */ } } });
+      return createFairPlayGate({ generalId: g.id, limits, now, onEvent: log });
     },
   });
 }

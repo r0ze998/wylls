@@ -11,7 +11,7 @@
 // themselves with `scripts/ai-general.mjs check-card` (record.mjs checkCard).
 import { COSMETICS, COSMETIC_SLOTS } from '../../../../permutation-server/web/frontier/fcosmetics.mjs';
 import { bannedWordIn, publicGeneral } from './generals.mjs';
-import { cardBody, cardId, cardPoints, TIERS } from './record.mjs';
+import { cardBody, cardId, matchScore, TIERS } from './record.mjs';
 import { leaderboard, rateCards, RATING } from './rating.mjs';
 
 export const HALL_SCHEMA = 'wylls-hall-v1';
@@ -40,9 +40,9 @@ export function surfaceProblems(v, path = '$') {
 }
 
 /** Fields of a card a public file may carry under neutral names: `player` → `checkKey`, `proof` stays (record IDs). */
-const publicCard = (c, points) => {
+const publicCard = (c, score) => {
   const b = cardBody(c);
-  return { id: c.id, tier: c.tier, tierMeaning: TIERS[c.tier], points, body: { ...b, player: undefined, checkKey: b.player }, linesChecked: (c.checks?.lines ?? []).map(x => x.ok) };
+  return { id: c.id, tier: c.tier, tierMeaning: TIERS[c.tier], points: score.total, score, body: { ...b, player: undefined, checkKey: b.player }, linesChecked: (c.checks?.lines ?? []).map(x => x.ok) };
 };
 
 /**
@@ -101,7 +101,7 @@ export function buildHall({ register, cards, params, now = Date.now(), opts = RA
     rules: { ...Object.fromEntries(Object.entries(opts)), pointWeights: { capture: params.contribution.capture.points, reinforcementPer100: params.contribution.reinforcement.pointsPer100Troops, reinforcementMaxPerProvince: params.contribution.reinforcement.maxPerProvince } },
     leaderboard: board,
     generals,
-    cards: [...cards].sort((a, b) => (b.match.endedAt ?? 0) - (a.match.endedAt ?? 0) || (a.id < b.id ? -1 : 1)).map(c => publicCard(c, cardPoints(c, params))),
+    cards: [...cards].sort((a, b) => (b.match.endedAt ?? 0) - (a.match.endedAt ?? 0) || (a.id < b.id ? -1 : 1)).map(c => publicCard(c, matchScore(c, params))),
     excludedPairings: excluded,
   };
   const problems = surfaceProblems(hall);

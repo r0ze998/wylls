@@ -9,9 +9,9 @@ import { readFileSync } from 'node:fs';
 import { encode } from '../../permutation-server/web/sdk/base58.mjs';
 import { FrontierAddresses } from '../client/src/frontier/addresses.mjs';
 import { decodeAccount } from '../client/src/frontier/codec.mjs';
-import { arenaWorld, SEASON_ID } from './fixtures/arena-world.mjs';
+import { arenaWorld, SEASON_ID, admitAfterSmoke, passSmoke } from './fixtures/arena-world.mjs';
 import { emptyRegister, registerGeneral, admitGeneral } from '../src/frontier/arena/generals.mjs';
-import { buildCard, cardId, cardPoints, checkCard, seasonVerifierOf, tierOf } from '../src/frontier/arena/record.mjs';
+import { buildCard, cardId, cardPoints, checkCard, MATCH_SCORE, matchScore, seasonVerifierOf, tierOf } from '../src/frontier/arena/record.mjs';
 import { glicko2, leaderboard, provisionalWhy, rateCards, RATING } from '../src/frontier/arena/rating.mjs';
 import { buildHall, hallCardProblems, setShowcase, surfaceProblems } from '../src/frontier/arena/hall.mjs';
 
@@ -132,7 +132,7 @@ test('anti-smurf: provisional until enough matches, a small enough ±, enough op
 test('hall file: leaderboard + Generals (no play key) + cards with their bodies; showcase looks checked; no surface word anywhere', async () => {
   const w = world(), reg = emptyRegister();
   const g = registerGeneral(reg, { creator: 'kai', playKey: w.gen.wallet, persona: { name: '風林', motto: '動かざること山の如し' }, now: T0 });
-  admitGeneral(reg, g.id, { now: T0 });
+  await admitAfterSmoke(reg, g.id, { now: T0 });
   setShowcase(reg, g.id, { banner: 'laurel', village: 'lanterns' });
   assert.throws(() => setShowcase(reg, g.id, { banner: 'gold-chain' }), /not a look/);
   const card = await checkCard(buildCard({ general: g, match: { world: 'w-1', season: `${PROGRAM}:7`, nation: 0, endedAt: T0 }, lines: await ledger(w) }), { deriver: w.deriver() });
@@ -173,4 +173,52 @@ test('verify-pr703: the hall refuses a card file it can see is wrong — edited 
   assert.throws(() => buildHall({ register: reg, cards: [card, again], params, now: T0 }), new RegExp(`a record already on card ${card.id}`));
   const second = buildCard({ general: g, match, lines: [] });
   assert.match(hallCardProblems(reg, [card, second]).join(), /a second card of G-[0-9A-Z]+ in match w-1/);
+});
+
+test('Q-AIM-3 (c): the match score mixes verified points with the nation result; the land part re-counts from the node (A needs it)', async () => {
+  const w = world(), reg = emptyRegister();
+  const g = registerGeneral(reg, { creator: 'kai', playKey: w.gen.wallet, persona: { name: '風林' }, now: T0 });
+  const lines = await ledger(w);
+  const mk = result => buildCard({ general: g, match: { world: 'w-n', season: `${PROGRAM}:7`, nation: 0, endedAt: T0, result }, lines });
+  const good = await checkCard(mk({ keepsHeld: 1, keepsTotal: 1, goal: 'achieved' }), { deriver: w.deriver() });
+  assert.deepEqual([good.tier, good.checks.nation.ok], ['A', true]);
+  assert.deepEqual(matchScore(good, params), { points: 13, land: MATCH_SCORE.landPoints, goal: MATCH_SCORE.goalPoints, total: 13 + 20 + 20 });
+  // a land count the node does not show: not A (no season PASS: C), and the problem is named
+  const lie = await checkCard(mk({ keepsHeld: 3, keepsTotal: 5, goal: null }), { deriver: w.deriver() });
+  assert.equal(lie.tier, 'C');
+  assert.match(lie.checks.nation.problems.join(), /holds 1 keeps, not 3/);
+  assert.match(lie.checks.nation.problems.join(), /1 keeps are open, not 5/);
+  assert.throws(() => mk({ keepsHeld: 2, keepsTotal: 1 }), /keepsHeld/);
+  assert.throws(() => mk({ keepsHeld: 0, keepsTotal: 1, goal: 'won' }), /goal/);
+  // a quiet defender beats a raider whose nation lost everything: points alone are not the metric
+  const stubR = (general, nation, captures, result) => ({ id: `R-${general}`, general, generalVersion: 1, tier: 'A', fairPlay: { flagged: false },
+    match: { world: 'm1', nation, endedAt: T0, result }, lines: [{ kind: 'joined' }, ...Array.from({ length: captures }, () => ({ kind: 'capture', p: 1, q: 1, quantity: 1 }))],
+    checks: { lines: Array.from({ length: captures + 1 }, () => ({ ok: true })) } });
+  const raider = stubR('raid', 0, 1, { keepsHeld: 0, keepsTotal: 6, goal: 'missed' }), keeper = stubR('keep', 1, 0, { keepsHeld: 4, keepsTotal: 6, goal: 'achieved' });
+  assert.deepEqual([matchScore(raider, params).total, matchScore(keeper, params).total], [10, 13 + 20]);
+  const { rows } = rateCards([raider, keeper], { creatorOf: id => id, params });
+  assert.deepEqual([rows.get('keep').wins, rows.get('raid').losses], [1, 1]);
+  assert.deepEqual(matchScore({ ...keeper, tier: 'C' }, params).total, 0);
+});
+
+test('Q-AIM-6: a new version (persona change) puts the rating back to provisional — RD to the start, counts to zero, the value kept', () => {
+  const creators = { me: 'kai', o1: 'o1', o2: 'o2', o3: 'o3' };
+  const cards = [];
+  for (let i = 0; i < 12; i++) {
+    const day = T0 + i * 86_400_000, opp = `o${(i % 3) + 1}`, v = i < 9 ? 1 : 2;
+    cards.push({ ...stub('me', `m${i}`, 0, day, 2), generalVersion: v }, stub(opp, `m${i}`, 1, day, 0));
+  }
+  const before = rateCards(cards.slice(0, 18), { creatorOf: id => creators[id], params }).rows.get('me');
+  const after = rateCards(cards, { creatorOf: id => creators[id], params }).rows.get('me');
+  assert.equal(before.matches, 9);
+  assert.equal(after.matches, 3, 'counted again from the new version');
+  assert.ok(after.rd > before.rd, `RD ${after.rd} > ${before.rd}`);
+  assert.ok(after.r > 1500, 'the rating value is kept');
+  assert.ok(provisionalWhy(after).some(x => /rated matches 3\/5/.test(x)));
+  assert.equal(after.resetAt, 'm9');
+});
+
+test('smoke-match cards (Q-AIM-17) are never rated', () => {
+  const { rows } = rateCards([stub('a', 's1', 0, T0, 2, { match: { world: 's1', nation: 0, endedAt: T0, smoke: true } }), stub('b', 's1', 1, T0, 0)], { creatorOf: id => id, params });
+  assert.deepEqual([rows.get('a').preview, rows.get('a').matches, rows.get('b').pairings], [1, 0, 0]);
 });

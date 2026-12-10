@@ -7,8 +7,13 @@
 //   status      --register F --id G --set suspended|retired|registered [--reason R]
 //   showcase    --register F --id G [--village v] [--host h] [--banner b]                looks shown in the 戦績ホール only
 //   list        --register F                                                             Generals + the next world's lineup
-//   card        --register F --id G --world-dir D --rpc URL [--herald URL] --program P --season-id N --nation n [--out F]
-//               the General's 戦績カード of the world in D (arena.json, arena-events.jsonl), its lines derived and checked
+//   card        --register F --id G --world-dir D --rpc URL [--herald URL] --program P --season-id N --nation n
+//               [--goal achieved|missed] [--out F]
+//               the General's 戦績カード of the world in D (arena.json, arena-events.jsonl), its lines derived and checked,
+//               with its nation's result (Q-AIM-3 (c): keeps held at the end, counted from the node; --goal: the world-goal
+//               judge's word); a smoke-match General's card is marked smoke (never rated)
+//   smoke-pass  --register F --card F --rpc URL [--herald URL] --program P --season-id N
+//               Q-AIM-17: re-check a smoke match's card against the node and record the pass (admission needs it)
 //   check-card  --card F [--rpc URL --program P --season-id N] [--season-verifier REPORT.json] [--out F]
 //               anyone's re-check: the ID re-computed, every line re-derived from the world's node, the tier recomputed
 //   hall        --register F --cards F1[,F2…] --out F                                    the public hall file (static JSON)
@@ -20,14 +25,14 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { FrontierAddresses } from '../client/src/frontier/addresses.mjs';
 import { Deriver } from '../src/frontier/achievements.mjs';
-import { admitGeneral, arenaLineup, emptyRegister, registerGeneral, setGeneralStatus } from '../src/frontier/arena/generals.mjs';
+import { admitGeneral, arenaLineup, emptyRegister, recordSmoke, registerGeneral, setGeneralStatus } from '../src/frontier/arena/generals.mjs';
 import { buildCard, checkCard, seasonVerifierOf } from '../src/frontier/arena/record.mjs';
 import { arenaEventsOf } from '../src/frontier/arena/arena-world.mjs';
 import { fairPlaySummary } from '../src/frontier/arena/fairplay.mjs';
 import { buildHall, setShowcase } from '../src/frontier/arena/hall.mjs';
 import { keepProvincesOf, rpcCaller, worldIo } from '../src/frontier/arena/world-io.mjs';
 
-const OPTIONS = Object.fromEntries(['register', 'creator', 'play-key', 'name', 'motto', 'style', 'id', 'set', 'reason', 'village', 'host', 'banner', 'world-dir', 'rpc', 'herald', 'program', 'season-id', 'nation', 'out', 'card', 'season-verifier', 'cards'].map(k => [k, { type: 'string' }]));
+const OPTIONS = Object.fromEntries(['register', 'creator', 'play-key', 'name', 'motto', 'style', 'id', 'set', 'reason', 'village', 'host', 'banner', 'world-dir', 'rpc', 'herald', 'program', 'season-id', 'nation', 'out', 'card', 'season-verifier', 'cards', 'goal'].map(k => [k, { type: 'string' }]));
 const sha = b => createHash('sha256').update(b).digest('hex');
 const PARAMS = JSON.parse(readFileSync(new URL('../src/frontier/prize-params.json', import.meta.url), 'utf8'));
 
@@ -58,7 +63,7 @@ export async function main(argv, { now = Date.now(), out = s => process.stdout.w
       const g = setShowcase(reg, o.id, { village: o.village ?? null, host: o.host ?? null, banner: o.banner ?? null }); saveReg(reg); write({ id: g.id, showcase: g.showcase }); return 0;
     }
     case 'list': {
-      need('register'); const reg = loadReg(), lineup = arenaLineup(reg);
+      need('register'); const reg = loadReg(), lineup = arenaLineup(reg, { now });
       write({ generals: Object.values(reg.generals).map(g => ({ id: g.id, creator: g.creator, name: g.persona.name, version: g.version, status: g.status })), nextWorld: lineup,
         launcher: lineup.length ? `--ai-generals ${path.resolve(o.register)}` : 'no admitted General: admit one first' });
       return 0;
@@ -72,8 +77,12 @@ export async function main(argv, { now = Date.now(), out = s => process.stdout.w
       if (!arena.generals.some(x => x.id === g.id && x.playKey === g.playKey)) throw Object.assign(new Error(`${g.id} did not play in ${dir}`), { code: 'NotInWorld' });
       const events = existsSync(path.join(dir, 'arena-events.jsonl')) ? arenaEventsOf(readFileSync(path.join(dir, 'arena-events.jsonl'), 'utf8'), g.id) : [];
       const { deriver, io, addresses } = deriverOf();
-      const lines = await deriver.lines(await keepProvincesOf({ io, addresses }));
-      const card = buildCard({ general: g, match: { world: path.basename(dir), season: `${o.program}:${o['season-id']}`, nation: Number(o.nation), startedAt: arena.startedAt, endedAt: now }, lines, fairPlay: fairPlaySummary(events) });
+      const provinces = await keepProvincesOf({ io, addresses });
+      const lines = await deriver.lines(provinces);
+      if (o.goal !== undefined && o.goal !== 'achieved' && o.goal !== 'missed') throw Object.assign(new Error('--goal achieved|missed'), { code: 'Usage' });
+      const nation = Number(o.nation), entry = arena.generals.find(x => x.id === g.id);
+      const result = { keepsHeld: provinces.filter(x => Number(x.province.KEEP[0].HOLDER) === nation).length, keepsTotal: provinces.length, goal: o.goal ?? null };
+      const card = buildCard({ general: g, match: { world: path.basename(dir), season: `${o.program}:${o['season-id']}`, nation, startedAt: arena.startedAt, endedAt: now, result, ...(entry.smoke ? { smoke: true } : {}) }, lines, fairPlay: fairPlaySummary(events) });
       write(await checkCard(card, { deriver, now }), o.out); return 0;
     }
     case 'check-card': {
@@ -84,12 +93,19 @@ export async function main(argv, { now = Date.now(), out = s => process.stdout.w
       write(checked, o.out);
       return 0;
     }
+    case 'smoke-pass': {
+      need('register', 'card', 'rpc');
+      const reg = loadReg(), card = JSON.parse(readFileSync(o.card, 'utf8'));
+      const checked = await checkCard(card, { deriver: deriverOf().deriver, now });
+      const g = recordSmoke(reg, card.general, checked, { now });
+      saveReg(reg); write({ id: g.id, smoke: g.smoke, tier: checked.tier }); return 0;
+    }
     case 'hall': {
       need('register', 'cards', 'out');
       const cards = o.cards.split(',').map(f => JSON.parse(readFileSync(f, 'utf8')));
       write(buildHall({ register: loadReg(), cards, params: PARAMS, now }), o.out); return 0;
     }
-    default: throw Object.assign(new Error('commands: register admit status showcase list card check-card hall'), { code: 'Usage' });
+    default: throw Object.assign(new Error('commands: register admit status showcase list card smoke-pass check-card hall'), { code: 'Usage' });
   }
 }
 

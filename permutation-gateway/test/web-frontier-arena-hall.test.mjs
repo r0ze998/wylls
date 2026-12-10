@@ -99,3 +99,13 @@ test('verify-pr703: the language link keeps the hall file; a missing file is ans
   const html = readFileSync(new URL('../../permutation-server/web/frontier/hall.html', import.meta.url), 'utf8');
   assert.ok(html.includes('<div class="hall-table-wrap" tabindex="0" role="region" aria-labelledby="hall-board-h">'));
 });
+
+test('Q-AIM-15 (c): the hall is not published on Pages until real records exist — the demo build skips it, check.mjs holds it out', () => {
+  const build = readFileSync(new URL('../demo/build.mjs', import.meta.url), 'utf8');
+  const m = /^const SKIP = (\[.*\]);$/m.exec(build);
+  assert.ok(m, 'build.mjs SKIP list');
+  const SKIP = eval(m[1]);
+  for (const f of ['/x/web/frontier/hall.html', '/x/web/frontier/hall/hall.mjs', '/x/web/frontier/hall/hall-sample.json']) assert.ok(SKIP.some(re => re.test(f)), f);
+  for (const f of ['/x/web/frontier/index.html', '/x/web/frontier/hallway.png', '/x/web/frontier/app.mjs']) assert.ok(!SKIP.some(re => re.test(f)), f);
+  assert.match(readFileSync(new URL('../demo/check.mjs', import.meta.url), 'utf8'), /is not in dist\/ \(Q-AIM-15\)/);
+});

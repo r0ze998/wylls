@@ -76,7 +76,7 @@ export function render(doc, hall, lang, text, ids = new Map()) {
     const box = el(doc, 'article', 'hall-general');
     const looks = Object.entries(g.showcase ?? {}).filter(([, v]) => v).map(([slot, v]) => el(doc, 'span', `hall-look look-${slot}`, T.looks[v] ?? v));
     box.append(el(doc, 'h3', null, g.persona.name), el(doc, 'p', 'hall-motto', g.persona.motto), el(doc, 'p', 'hall-style', g.persona.style));
-    const meta = el(doc, 'p', 'hall-meta', `${g.creator} · ${T.status[g.status] ?? g.status} · ${T.version}${g.version}${g.contentsChangedAt ? ` · ${T.changed}` : ''}`);
+    const meta = el(doc, 'p', 'hall-meta', `${g.creator} · ${T.status[g.status] ?? g.status} · ${T.version}${g.version}${g.contentsChangedAt ? ` · ${T.changed}` : ''}${(g.badges ?? []).includes('declared') ? ` · ${T.declared}` : ''}`);
     const lk = el(doc, 'p', 'hall-looks'); if (looks.length) lk.append(...looks); else lk.textContent = T.noLooks;
     box.append(meta, lk); gens.append(box);
   }
@@ -90,6 +90,9 @@ export function render(doc, hall, lang, text, ids = new Map()) {
     top.append(el(doc, 'span', `hall-tier tier-${c.tier}`, T.tier[c.tier] ?? c.tier), el(doc, 'span', 'hall-gen', label(b.general)), el(doc, 'span', 'hall-pts', `${c.points} ${T.points}`));
     box.append(top);
     box.append(el(doc, 'p', 'hall-meta', `${T.world} ${b.match.world} · ${T.nation} ${b.match.nation} · ${T.acts} ${b.fairPlay.acts} · ${T.timeouts} ${b.fairPlay.timeouts}${b.fairPlay.flagged ? ` · ${T.flagged}` : ''}`));
+    // (Q-AIM-3 (c): the nation's result is half of what a match is worth: keeps held at the end, the world goal)
+    const r = b.match.result;
+    if (r) box.append(el(doc, 'p', 'hall-meta', `${T.land} ${r.keepsHeld} / ${r.keepsTotal}${r.goal === 'achieved' ? ` · ${T.goalAchieved}` : ''}${c.score ? ` · ${T.points}: ${c.score.points} + ${c.score.land} + ${c.score.goal}` : ''}`));
     const ul = el(doc, 'ul', 'hall-lines');
     for (const l of b.lines) ul.append(el(doc, 'li', null, `${T.kinds[l.kind] ?? l.kind}${l.kind === 'joined' ? '' : ` (${l.p},${l.q}) ${l.quantity} ${T.unit[l.unit] ?? l.unit}`}`));
     box.append(ul);

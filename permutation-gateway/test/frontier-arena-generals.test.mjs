@@ -2,12 +2,13 @@
 // lineup), its Lux-style daily submission cap and change-of-contents cool-down, the surface-word rule, and the fair-play
 // gate of a General's world proxy (Halite-style per-action timeout, a person's daily allowance). Key-free, no network.
 import { test } from 'node:test';
+import { admitAfterSmoke, passSmoke } from './fixtures/arena-world.mjs';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { encode } from '../../permutation-server/web/sdk/base58.mjs';
 import { canonical, digestHex, shortId } from '../src/frontier/arena/canonical.mjs';
-import { admitGeneral, arenaLineup, bannedWordIn, emptyRegister, GENERAL_LIMITS, generalIdOf, GeneralError, publicGeneral, registerGeneral, setGeneralStatus } from '../src/frontier/arena/generals.mjs';
+import { admitGeneral, recordSmoke, SMOKE, publicGeneral as pubG, arenaLineup, bannedWordIn, emptyRegister, GENERAL_LIMITS, generalIdOf, GeneralError, publicGeneral, registerGeneral, setGeneralStatus } from '../src/frontier/arena/generals.mjs';
 import { ARENA_FAIRPLAY, ARENA_MCP_POLICY, checkArenaMcpTools, createFairPlayGate, fairPlaySummary, routeStep } from '../src/frontier/arena/fairplay.mjs';
 import { EXTERNAL_RESIDENTS_MAX } from '../src/frontier/local-play-external-residents.mjs';
 import { TOOLS } from '../../workstreams/03-composability/mcp/src/tools.mjs';
@@ -33,13 +34,13 @@ test('register: a deterministic General ID; the same submission twice is one; a 
   assert.deepEqual([g.version, g.status, reg.submissions.kai.used], [1, 'registered', 1]);
   assert.equal(registerGeneral(reg, { creator: 'kai', playKey: k, persona: persona(), now: T0 + 1 }), g, 'no change, no count');
   assert.equal(reg.submissions.kai.used, 1);
-  admitGeneral(reg, g.id, { now: T0 + 2 });
+  await admitAfterSmoke(reg, g.id, { now: T0 + 2 });
   assert.equal(reg.generals[g.id].status, 'admitted');
   // a new persona: version 2, out of play (change-of-contents flag) until the cool-down has passed
   const g2 = registerGeneral(reg, { creator: 'kai', playKey: k, persona: persona('風林・改'), now: T0 + 10 });
   assert.deepEqual([g2.version, g2.status, g2.versions.length, g2.contentsChangedAt], [2, 'registered', 2, T0 + 10]);
-  await code(() => admitGeneral(reg, g.id, { now: T0 + 11 }), 'ChangeCooldown');
-  assert.equal(admitGeneral(reg, g.id, { now: T0 + 10 + GENERAL_LIMITS.changeCooldownMs }).status, 'admitted');
+  await code(() => admitAfterSmoke(reg, g.id, { now: T0 + 11 }), 'ChangeCooldown');
+  assert.equal((await admitAfterSmoke(reg, g.id, { now: T0 + 10 + GENERAL_LIMITS.changeCooldownMs })).status, 'admitted');
   // another creator cannot take the play key; bad inputs are refused by name
   await code(() => registerGeneral(reg, { creator: 'mio', playKey: k, persona: persona(), now: T0 }), 'PlayKeyTaken');
   await code(() => registerGeneral(reg, { creator: 'Kai Name', playKey: key(), persona: persona(), now: T0 }), 'BadCreator');
@@ -73,18 +74,45 @@ test('Lux-style daily submission cap: five a creator a UTC day (new Generals and
 test('admission: the creator cap, suspension and retirement; the lineup is one General per creator, at most the world\'s slots', async () => {
   const reg = emptyRegister(), ids = {};
   for (const [c, n] of [['kai', 4], ['mio', 1], ['ren', 1]]) for (let i = 0; i < n; i++) { const g = registerGeneral(reg, { creator: c, playKey: key(), persona: persona(`${c}${i}`), now: T0 }); (ids[c] ??= []).push(g.id); }
-  ids.kai.slice(0, 3).forEach((id, i) => admitGeneral(reg, id, { now: T0 + 10 + i }));
-  await code(() => admitGeneral(reg, ids.kai[3], { now: T0 + 20 }), 'CreatorCap');
-  admitGeneral(reg, ids.mio[0], { now: T0 + 30 }); admitGeneral(reg, ids.ren[0], { now: T0 + 31 });
+  for (const [i, id] of ids.kai.slice(0, 3).entries()) await admitAfterSmoke(reg, id, { now: T0 + 10 + i });
+  await code(() => admitAfterSmoke(reg, ids.kai[3], { now: T0 + 20 }), 'CreatorCap');
+  await admitAfterSmoke(reg, ids.mio[0], { now: T0 + 30 }); await admitAfterSmoke(reg, ids.ren[0], { now: T0 + 31 });
   const lineup = arenaLineup(reg);
   assert.equal(EXTERNAL_RESIDENTS_MAX, 2);
   assert.deepEqual(lineup.map(x => x.creator), ['kai', 'mio'], 'oldest admission first, never two of one creator');
   setGeneralStatus(reg, ids.kai[0], 'suspended', { now: T0 + 40, reason: 'timeouts' });
   assert.deepEqual(arenaLineup(reg).map(x => x.id), [ids.kai[1], ids.mio[0]]);
-  await code(() => admitGeneral(reg, ids.kai[0]), 'NotAdmissible');
+  await code(() => admitAfterSmoke(reg, ids.kai[0]), 'NotAdmissible');
   setGeneralStatus(reg, ids.mio[0], 'retired');
   await code(() => registerGeneral(reg, { creator: 'mio', playKey: reg.generals[ids.mio[0]].playKey, persona: persona('復帰'), now: T0 }), 'Retired');
-  await code(() => admitGeneral(reg, 'G-NOPE'), 'UnknownGeneral');
+  await code(() => admitAfterSmoke(reg, 'G-NOPE'), 'UnknownGeneral');
+});
+
+test('Q-AIM-17 smoke match: no admission without a passed smoke match of the CURRENT version; free lineup slots play smoke matches', async () => {
+  const { buildCard } = await import('../src/frontier/arena/record.mjs');
+  const reg = emptyRegister();
+  const a = registerGeneral(reg, { creator: 'kai', playKey: key(), persona: persona('甲'), now: T0 });
+  const b = registerGeneral(reg, { creator: 'mio', playKey: key(), persona: persona('乙'), now: T0 + 1 });
+  await code(() => admitGeneral(reg, a.id, { now: T0 + 2 }), 'SmokeMatchRequired');
+  // the lineup fills free slots with smoke candidates (one per creator), marked smoke
+  assert.deepEqual(arenaLineup(reg, { now: T0 + 3 }).map(x => [x.id, x.smoke]), [[a.id, true], [b.id, true]]);
+  const fp = (acts, flagged = false) => ({ acts, timeouts: 0, noContext: 0, capped: 0, timeoutShare: 0, flagged });
+  const checked = (g, extra = {}, fairPlay = fp(3)) => { const c = buildCard({ general: g, match: { world: 'smoke-1', nation: 2, smoke: true }, fairPlay }); return { ...c, tier: 'A', checks: { idOk: true, lines: c.lines.map(() => ({ ok: true })) }, ...extra }; };
+  await code(() => recordSmoke(reg, a.id, { ...checked(a), tier: 'C' }), 'SmokeNotVerified');
+  await code(() => recordSmoke(reg, a.id, checked(a, {}, fp(0))), 'SmokeNoPlay');
+  await code(() => recordSmoke(reg, a.id, checked(a, {}, fp(5, true))), 'SmokeNoPlay');
+  await code(() => recordSmoke(reg, a.id, checked(b)), 'SmokeNotThisGeneral');
+  assert.equal(recordSmoke(reg, a.id, checked(reg.generals[a.id]), { now: T0 + 4 }).smoke.version, 1);
+  assert.equal(admitGeneral(reg, a.id, { now: T0 + 5 }).status, 'admitted');
+  assert.deepEqual(arenaLineup(reg, { now: T0 + 6 }).map(x => [x.id, !!x.smoke]), [[a.id, false], [b.id, true]]);
+  // a new version needs its own smoke match (and its cool-down first)
+  const old = checked(reg.generals[a.id]);
+  registerGeneral(reg, { creator: 'kai', playKey: reg.generals[a.id].playKey, persona: persona('甲・改'), now: T0 + 10 });
+  await code(() => recordSmoke(reg, a.id, old), 'SmokeOldVersion');
+  await code(() => admitGeneral(reg, a.id, { now: T0 + 10 + GENERAL_LIMITS.changeCooldownMs }), 'SmokeMatchRequired');
+  assert.equal(arenaLineup(reg, { now: T0 + 11 }).some(x => x.id === a.id), false, 'in cool-down: no smoke slot either');
+  assert.equal(SMOKE.minActs, 1);
+  assert.deepEqual(pubG(reg.generals[b.id]).badges, ['declared'], 'Q-AIM-21: the declaration badge on the General');
 });
 
 test('fair-play gate: context → submit within the timeout passes; late is 408, no context is 409, past a person\'s daily allowance 429', () => {

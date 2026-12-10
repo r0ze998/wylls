@@ -20,6 +20,7 @@
 import { decodeAccount } from '../../../client/src/frontier/codec.mjs';
 import { encode as base58 } from '../../../client/src/base58.mjs';
 import { digestHex, shortId } from './canonical.mjs';
+import { keepProvincesOf } from './world-io.mjs';
 
 export const RECORD_CARD_SCHEMA = 'wylls-record-card-v1';
 export const TIERS = Object.freeze({ A: 'line-verifiable', B: 'season-verifier-pass', C: 'preview' });
@@ -36,7 +37,10 @@ export const joinedLine = nation => ({ kind: JOINED, p: 0, q: 0, nation, quantit
  * startedAt, endedAt} (world: the operator's name of the run; season: "<program id>:<season id>", as the verifier's report names it —
  * local TEST worlds reuse one program and season id, so in a local arena a B binds to the run only by the operator's
  * word: Q-AIM-2); `lines`: achievements.mjs lines (only those whose wallet is the General's play key are kept);
- * `fairPlay`: fairPlaySummary() of its events in the match.
+ * `fairPlay`: fairPlaySummary() of its events in the match; `match.result` (owner Q-AIM-3 (c)): the NATION's result —
+ * `{keepsHeld, keepsTotal, goal}`: keeps the General's nation holds at the end / keeps opened (re-counted from the
+ * world's Province accounts by checkCard), and the world-goal judge's word on the nation ('achieved' | 'missed' | null;
+ * the flag-keeps judge runs off chain in the launcher, so this part is the operator's word, not re-derived).
  */
 export function buildCard({ general, match, lines = [], fairPlay = null }) {
   if (!general?.id || !general.playKey) throw new Error('record card: a General ID record is required');
@@ -45,11 +49,20 @@ export function buildCard({ general, match, lines = [], fairPlay = null }) {
     .sort((a, b) => a.bell - b.bell || a.kind.localeCompare(b.kind) || a.p - b.p || a.q - b.q || a.host.localeCompare(b.host));
   const body = {
     schema: RECORD_CARD_SCHEMA, general: general.id, generalVersion: general.version, personaDigest: general.personaDigest, player: general.playKey,
-    match: { world: match.world, season: match.season ?? null, nation: match.nation, startedAt: match.startedAt ?? null, endedAt: match.endedAt ?? null },
+    match: { world: match.world, season: match.season ?? null, nation: match.nation, startedAt: match.startedAt ?? null, endedAt: match.endedAt ?? null,
+      ...(match.result ? { result: nationResult(match.result) } : {}), ...(match.smoke === true ? { smoke: true } : {}) },
     lines: [joinedLine(match.nation), ...own],
     fairPlay: fairPlay ?? { acts: 0, timeouts: 0, noContext: 0, capped: 0, timeoutShare: 0, flagged: false },
   };
   return { ...body, id: cardId(body) };
+}
+
+/** The nation result as a card carries it (Q-AIM-3 (c)); throws on a malformed one. */
+export function nationResult(r) {
+  const { keepsHeld, keepsTotal, goal = null } = r ?? {};
+  if (!Number.isInteger(keepsHeld) || !Number.isInteger(keepsTotal) || keepsHeld < 0 || keepsTotal < keepsHeld) throw new Error('record card: match.result keepsHeld / keepsTotal');
+  if (goal !== null && goal !== 'achieved' && goal !== 'missed') throw new Error('record card: match.result.goal is achieved, missed or null');
+  return { keepsHeld, keepsTotal, goal };
 }
 
 const BODY_KEYS = ['schema', 'general', 'generalVersion', 'personaDigest', 'player', 'match', 'lines', 'fairPlay'];
@@ -58,7 +71,9 @@ export const cardId = body => `R-${shortId(digestHex(cardBody(body)), 16)}`;
 
 /** The tier of a card from its checks (pure). */
 export function tierOf(card, checks) {
-  if (checks?.lines?.length === card.lines.length && checks.lines.every(c => c.ok)) return 'A';
+  // (Q-AIM-3 (c): a card that carries its nation's result is A only when the land part re-counts too)
+  const nationOk = !card.match.result || checks?.nation?.ok === true;
+  if (checks?.lines?.length === card.lines.length && checks.lines.every(c => c.ok) && nationOk) return 'A';
   const sv = checks?.seasonVerifier;
   if (sv?.pass === true && card.match.season !== null && sv.season === card.match.season && typeof sv.reportDigest === 'string' && /^[0-9a-f]{64}$/.test(sv.reportDigest)) return 'B';
   return 'C';
@@ -74,6 +89,19 @@ async function verifyJoined(deriver, player, line) {
     if (Number(C.FACTION) !== line.nation) problems.push(`the Citizen is in nation ${C.FACTION}, not ${line.nation}`);
     return { ok: problems.length === 0, problems };
   } catch { return { ok: false, problems: ['the player\'s Citizen record is not readable in this world'] }; }
+}
+
+/** The land part of the nation result, re-counted from the world's keep Provinces (the goal part is the judge's word). */
+async function verifyNation(deriver, card) {
+  if (!deriver) return { ok: false, problems: ['not re-counted (no node of the world was read)'] };
+  try {
+    const provinces = await keepProvincesOf({ io: deriver.io, addresses: deriver.addresses, profile: deriver.profile });
+    const held = provinces.filter(x => Number(x.province.KEEP[0].HOLDER) === card.match.nation).length;
+    const r = card.match.result, problems = [];
+    if (held !== r.keepsHeld) problems.push(`the nation holds ${held} keeps, not ${r.keepsHeld}`);
+    if (provinces.length !== r.keepsTotal) problems.push(`${provinces.length} keeps are open, not ${r.keepsTotal}`);
+    return { ok: problems.length === 0, problems };
+  } catch { return { ok: false, problems: ['the keep Provinces are not readable'] }; }
 }
 
 /**
@@ -92,7 +120,8 @@ export async function checkCard(card, { deriver = null, seasonVerifier = null, n
     const r = await deriver.verifyLine({ kind: l.kind, wallet: card.player, citizen: deriver.addresses.citizen(card.player), nation: l.nation, province: { p: l.p, q: l.q }, quantity: l.quantity, unit: l.unit, bell: l.bell, host: l.host, signatures: l.proof });
     lines.push({ ok: r.ok, problems: r.problems });
   }
-  const checks = { idOk, lines, seasonVerifier: idOk ? seasonVerifier : null, checkedAt: now };
+  const nation = idOk && card.match.result ? await verifyNation(deriver, card) : null;
+  const checks = { idOk, lines, ...(nation ? { nation } : {}), seasonVerifier: idOk ? seasonVerifier : null, checkedAt: now };
   return { ...card, checks, tier: idOk ? tierOf(card, checks) : 'C' };
 }
 
@@ -123,4 +152,20 @@ export function seasonVerifierOf(reportBytes, sha256hex) {
   try { r = JSON.parse(Buffer.from(reportBytes).toString('utf8')); } catch { return { pass: false, season: null, reportDigest: sha256hex(reportBytes), problem: 'not a JSON report' }; }
   const season = typeof r?.program === 'string' && typeof r?.season === 'string' ? `${r.program}:${r.season}` : null;
   return { pass: r?.verdict === 'PASS' && r?.mutated_build !== true, season, reportDigest: sha256hex(reportBytes) };
+}
+
+/**
+ * Owner Q-AIM-3 (c), 2026-12-11: what a match is worth for the rating — the General's verified points MIXED with its
+ * nation's result, so raw aggression alone is not the metric. ★ weights (provisional, named here):
+ *   score = cardPoints + round(landPoints · keepsHeld / keepsTotal) + (goal achieved ? goalPoints : 0)
+ * A card without a nation result scores its points only; a C card scores nothing (it is never rated).
+ */
+export const MATCH_SCORE = Object.freeze({ landPoints: 20, goalPoints: 20 });
+export function matchScore(card, params, weights = MATCH_SCORE) {
+  const points = cardPoints(card, params);
+  if (card.tier !== 'A' && card.tier !== 'B') return { points: 0, land: 0, goal: 0, total: 0 };
+  const r = card.match.result;
+  const land = r && r.keepsTotal > 0 ? Math.round(weights.landPoints * r.keepsHeld / r.keepsTotal) : 0;
+  const goal = r?.goal === 'achieved' ? weights.goalPoints : 0;
+  return { points, land, goal, total: points + land + goal };
 }

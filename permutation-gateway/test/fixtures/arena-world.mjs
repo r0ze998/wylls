@@ -53,3 +53,22 @@ export function arenaWorld({ program = encode(randomBytes(32)) } = {}) {
   };
   return { program, A, accounts, txs, keeps, gen, io, deriver, fetch };
 }
+
+/**
+ * (Q-AIM-17) A passed smoke match for a test: a card of the General's CURRENT version marked as checked (tier A, one
+ * action) — what `ai-general.mjs smoke-pass` records after re-checking a real card against the world's node.
+ */
+export async function passSmoke(reg, id, now = 0) {
+  const { buildCard } = await import('../../src/frontier/arena/record.mjs');
+  const { recordSmoke } = await import('../../src/frontier/arena/generals.mjs');
+  const g = reg.generals?.[id];
+  if (!g) return null;
+  const card = buildCard({ general: g, match: { world: `smoke-${id}-v${g.version}`, nation: 0, smoke: true }, fairPlay: { acts: 1, timeouts: 0, noContext: 0, capped: 0, timeoutShare: 0, flagged: false } });
+  return recordSmoke(reg, id, { ...card, tier: 'A', checks: { idOk: true, lines: card.lines.map(() => ({ ok: true, problems: [] })) } }, { now });
+}
+/** passSmoke, then admit (the order an operator runs them in). */
+export async function admitAfterSmoke(reg, id, opts) {
+  const { admitGeneral } = await import('../../src/frontier/arena/generals.mjs');
+  await passSmoke(reg, id, opts?.now ?? 0);
+  return admitGeneral(reg, id, opts);
+}

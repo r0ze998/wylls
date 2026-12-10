@@ -3,6 +3,7 @@
 // on (arena/arena-world.mjs, arena/fairplay.mjs). Stand-in processes (runner, herald, relay) in a temp dir, loopback
 // 41502–41521 only (the arena range 41500–41549); every process is stopped by the world's stop. No key, no chain.
 import test from 'node:test';
+import { admitAfterSmoke, passSmoke } from './fixtures/arena-world.mjs';
 import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
@@ -39,6 +40,7 @@ http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'applicat
 const arg = k => process.argv[process.argv.indexOf(k) + 1];
 process.on('SIGINT', () => process.exit(0));
 const seen = path.join(${JSON.stringify(tmp)}, 'seen-' + arg('--listen-port') + '.log');
+fs.writeFileSync(path.join(${JSON.stringify(tmp)}, 'relay-' + arg('--listen-port') + '.json'), JSON.stringify(process.argv.slice(2)));
 http.createServer((req, res) => { fs.appendFileSync(seen, req.method + ' ' + req.url + '\\n'); res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ relay: arg('--wallet'), path: req.url })); })
   .listen(Number(arg('--listen-port')), '127.0.0.1', () => console.log(JSON.stringify({ listen: '127.0.0.1:' + arg('--listen-port') })));
 `);
@@ -49,7 +51,7 @@ http.createServer((req, res) => { fs.appendFileSync(seen, req.method + ' ' + req
   const g0 = registerGeneral(reg, { creator: 'kai', playKey: EXT[0], persona: { name: '風林' }, now: T0 });
   const g1 = registerGeneral(reg, { creator: 'mio', playKey: EXT[1], persona: { name: '火山' }, now: T0 });
   registerGeneral(reg, { creator: 'ren', playKey: WALLET, persona: { name: '待機' }, now: T0 });
-  admitGeneral(reg, g0.id, { now: T0 + 1 }); admitGeneral(reg, g1.id, { now: T0 + 2 });
+  await admitAfterSmoke(reg, g0.id, { now: T0 + 1 }); await admitAfterSmoke(reg, g1.id, { now: T0 + 2 });
   const regFile = path.join(tmp, 'generals.json'); await fsp.writeFile(regFile, JSON.stringify(reg));
   const c = { root: tmp, data: path.join(tmp, 'data'), runner, naturalRunner: runner, herald, depart: runner, preview: runner, resident: runner, artifact: so, artifactSha: 'cd'.repeat(32),
     port: 41502, worldPort: 41504, economy: 'page-signed-v1', worldPreset: NATURAL_WORLD_PRESET,
@@ -112,6 +114,19 @@ test('a General\'s proxy: a submit with no context or past the timeout is answer
   const s0 = fairPlaySummary(arenaEventsOf(ev, arena.generals[0].id));
   assert.deepEqual([s0.acts, s0.timeouts, s0.noContext, s0.capped, s0.flagged], [2, 1, 1, 1, true]);
   assert.equal(fairPlaySummary(arenaEventsOf(ev, arena.generals[1].id)).acts, 1);
+  // owner Q-AIM-8 "equal caps": the PERSON in an arena world gets the same turn cap (their relay: --resident-turns on the
+  // residents' lease directory) and the same daily allowance on their proxy (no action timeout for a person)
+  const relayArgs = JSON.parse(await fsp.readFile(path.join(tmp, 'relay-41507.json'), 'utf8'));
+  const g0 = JSON.parse(await fsp.readFile(path.join(tmp, 'relay-41515.json'), 'utf8'));
+  const at = (a, k) => a[a.indexOf(k) + 1];
+  assert.equal(at(relayArgs, '--wallet'), WALLET);
+  assert.equal(at(relayArgs, '--resident-turns'), at(g0, '--resident-turns'), 'one lease directory for the person and the Generals');
+  assert.equal((await post(41506, '/gw/f/local-play/act/submit')).status, 409, 'the person\'s proxy has its gate too');
+  await post(41506, '/gw/f/local-play/act/context'); await new Promise(r => setTimeout(r, 1100));
+  assert.equal((await post(41506, '/gw/f/local-play/act/submit')).status, 200, 'no action timeout for a person');
+  await post(41506, '/gw/f/local-play/act/context'); assert.equal((await post(41506, '/gw/f/local-play/act/submit')).status, 200);
+  await post(41506, '/gw/f/local-play/act/context');
+  assert.equal((await post(41506, '/gw/f/local-play/act/submit')).status, 429, 'the same daily allowance as a General');
   // the external roster is the ⑤B one, unchanged
   assert.deepEqual(JSON.parse(await fsp.readFile(path.join(dir, 'externals.json'), 'utf8')).wallets, EXT);
   await w.stop();

@@ -7,7 +7,8 @@
 // between two rated participants, the one with more verified points wins (1), equal points draw (½).
 //
 // Who is paired (anti-farming):
-//   - only cards of tier A or B, not fair-play-flagged (record.mjs, fairplay.mjs);
+//   - only cards of tier A or B, not fair-play-flagged (record.mjs, fairplay.mjs), not a smoke match (Q-AIM-17);
+//   - the match score is record.mjs matchScore: verified points MIXED with the nation's result (owner Q-AIM-3 (c));
 //   - never two Generals of the SAME CREATOR (same-owner farming), never two of the SAME NATION in that match (allies);
 //   - at most PAIR_CAP_PER_DAY rated pairings between the same two creators per UTC day (win-trading by repetition).
 // Who is ranked (anti-smurf; Lichess "provisional" while RD is high, Lux/Kaggle "needs many games"):
@@ -15,7 +16,7 @@
 //     and no single opponent creator above MAX_OPPONENT_SHARE of its pairings. Others are listed as provisional.
 // Order: by the conservative value r − 2·RD (TrueSkill-style leaderboards rank by μ − kσ), then r.
 // Every ★ is not an owner decision (Q-AIM-n).
-import { cardPoints } from './record.mjs';
+import { matchScore } from './record.mjs';
 
 export const RATING = Object.freeze({
   initial: 1500, initialRd: 350, initialVol: 0.06,
@@ -62,7 +63,7 @@ export function glicko2(p, games, { tau = RATING.tau } = {}) {
   return { r: muNew * SCALE + 1500, rd: Math.min(RATING.maxRd, phiNew * SCALE), vol };
 }
 
-const ratedTier = c => (c.tier === 'A' || c.tier === 'B') && !c.fairPlay?.flagged;
+const ratedTier = c => (c.tier === 'A' || c.tier === 'B') && !c.fairPlay?.flagged && c.match?.smoke !== true;
 
 /**
  * Rate every General over `cards` (checked 戦績カード, any order) with `creatorOf(generalId)` (the register).
@@ -81,7 +82,14 @@ export function rateCards(cards, { creatorOf, params, opts = RATING } = {}) {
   const excluded = [], pairDay = new Map();
   const matches = [...byMatch.entries()].sort(([wa, a], [wb, b]) => (a[0].match.endedAt ?? 0) - (b[0].match.endedAt ?? 0) || (wa < wb ? -1 : 1));
   for (const [world, list] of matches) {
-    const pts = new Map(list.map(c => [c.general, cardPoints(c, params)]));
+    // (owner Q-AIM-6, 2026-12-11: a new version of a General — a persona change — puts its rating back to provisional:
+    //  the deviation back to the start, the counts that make it ranked back to zero; the rating value itself is kept)
+    for (const c of list) {
+      const r = row(c.general), v = Number(c.generalVersion ?? 1);
+      if (r.version !== undefined && v > r.version) Object.assign(r, { rd: opts.initialRd, vol: opts.initialVol, matches: 0, pairings: 0, opponents: new Map(), resetAt: world });
+      if (r.version === undefined || v > r.version) r.version = v;
+    }
+    const pts = new Map(list.map(c => [c.general, matchScore(c, params).total]));
     const games = new Map(list.map(c => [c.general, []]));
     const day = Math.floor((list[0].match.endedAt ?? 0) / 86_400_000);
     for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {

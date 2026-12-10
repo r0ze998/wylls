@@ -26,21 +26,38 @@ test('ai-general.mjs: register → admit → card → check-card → hall, over 
   assert.match(id, /^G-/);
   await assert.rejects(run(['register', '--register', reg, '--creator', 'kai', '--play-key', w.gen.wallet, '--name', 'NFT将軍']), e => e.code === 'SurfaceWord');
   await assert.rejects(run(['register', '--register', reg, '--creator', 'kai']), e => e.code === 'Usage');
+  const node = ['--rpc', 'http://127.0.0.1:41509', '--herald', 'http://127.0.0.1:41506', '--program', w.program, '--season-id', String(SEASON_ID)];
+  // Q-AIM-17: no admission before one smoke match; the next world gives the General a smoke slot
+  await assert.rejects(run(['admit', '--register', reg, '--id', id]), e => e.code === 'SmokeMatchRequired');
+  await run(['list', '--register', reg]);
+  assert.deepEqual(said.at(-1).nextWorld.map(g => [g.id, g.smoke]), [[id, true]]);
+  const smokeDir = path.join(tmp, 'smoke-1'); mkdirSync(smokeDir);
+  const smokeArena = startArenaWorld({ dir: smokeDir, lineup: said.at(-1).nextWorld, register: reg, now: () => T0 });
+  const sg = smokeArena.gateFor(w.gen.wallet); sg.before('/gw/f/local-play/act/context'); sg.before('/gw/f/local-play/act/submit');
+  const smokeCard = path.join(tmp, 'smoke-card.json');
+  await run(['card', '--register', reg, '--id', id, '--world-dir', smokeDir, '--nation', '0', '--out', smokeCard, ...node], T0 + 1800_000);
+  assert.equal(JSON.parse(readFileSync(smokeCard, 'utf8')).match.smoke, true, 'a smoke match card is marked (never rated)');
+  await run(['smoke-pass', '--register', reg, '--card', smokeCard, ...node]);
+  assert.deepEqual([said.at(-1).tier, said.at(-1).smoke.version], ['A', 1]);
   await run(['admit', '--register', reg, '--id', id]);
   await run(['showcase', '--register', reg, '--id', id, '--banner', 'laurel']);
   await run(['list', '--register', reg]);
   assert.deepEqual(said.at(-1).nextWorld.map(g => g.id), [id]);
+  assert.equal(said.at(-1).nextWorld[0].smoke, undefined);
   assert.equal(said.at(-1).launcher, `--ai-generals ${reg}`);
   // the world the launcher ran (its arena side, as startArenaWorld writes it; three acts, no timeout)
   const dir = path.join(tmp, 'world-1'); mkdirSync(dir);
   const arena = startArenaWorld({ dir, lineup: [{ id, playKey: w.gen.wallet, creator: 'kai' }], register: reg, now: () => T0 });
   const gate = arena.gateFor(w.gen.wallet);
   for (let i = 0; i < 3; i++) { gate.before('/gw/f/local-play/act/context'); gate.before('/gw/f/local-play/act/submit'); }
-  const node = ['--rpc', 'http://127.0.0.1:41509', '--herald', 'http://127.0.0.1:41506', '--program', w.program, '--season-id', String(SEASON_ID)];
   const cardFile = path.join(tmp, 'card.json');
-  await run(['card', '--register', reg, '--id', id, '--world-dir', dir, '--nation', '0', '--out', cardFile, ...node], T0 + 3600_000);
+  await assert.rejects(run(['card', '--register', reg, '--id', id, '--world-dir', dir, '--nation', '0', '--goal', 'won', ...node]), e => e.code === 'Usage');
+  await run(['card', '--register', reg, '--id', id, '--world-dir', dir, '--nation', '0', '--goal', 'achieved', '--out', cardFile, ...node], T0 + 3600_000);
   const card = JSON.parse(readFileSync(cardFile, 'utf8'));
   assert.deepEqual([card.tier, card.lines.map(l => l.kind), card.fairPlay.acts, card.match.world, card.match.season], ['A', ['joined', 'reinforcement', 'capture'], 3, 'world-1', `${w.program}:${SEASON_ID}`]);
+  // Q-AIM-3 (c): the nation's result — keeps held at the end, counted from the node (1 of 1), and the judge's goal word
+  assert.deepEqual(card.match.result, { keepsHeld: 1, keepsTotal: 1, goal: 'achieved' });
+  assert.deepEqual(card.checks.nation, { ok: true, problems: [] });
   // a third party: the same card re-checked from the node → A; without a node → C; edited → C
   const recheck = path.join(tmp, 'recheck.json');
   await run(['check-card', '--card', cardFile, '--out', recheck, ...node]);

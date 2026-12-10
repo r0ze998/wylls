@@ -138,7 +138,29 @@ export function admitGeneral(reg, id, { now = Date.now() } = {}) {
   const active = Object.values(reg.generals).filter(x => x.creator === g.creator && x.status === 'admitted').length;
   if (active >= GENERAL_LIMITS.activePerCreator) bad('CreatorCap', `${g.creator} already has ${active} Generals in play`);
   if (g.contentsChangedAt && now - g.contentsChangedAt < GENERAL_LIMITS.changeCooldownMs) bad('ChangeCooldown', `${id} changed its persona; admissible from ${new Date(g.contentsChangedAt + GENERAL_LIMITS.changeCooldownMs).toISOString()}`);
+  // (owner Q-AIM-17, 2026-12-11: one automated smoke match of THIS version before admission; no manual persona review)
+  if (g.smoke?.version !== g.version) bad('SmokeMatchRequired', `${id} v${g.version} has not passed its smoke match (it plays one in a free slot of the next arena world; then ai-general.mjs smoke-pass)`);
   g.status = 'admitted'; g.admittedAt = now;
+  return g;
+}
+
+/** ★ What a smoke match must show (Q-AIM-17): a checked card of the current version, tier A or B, at least one action, not flagged. */
+export const SMOKE = Object.freeze({ minActs: 1 });
+
+/**
+ * Record a passed smoke match from a CHECKED 戦績カード (record.mjs checkCard: the caller re-checked it against the
+ * world's node). Refused by name when it is not this General's current version, not A/B, has no action or is flagged.
+ */
+export function recordSmoke(reg, id, card, { now = Date.now() } = {}) {
+  checkRegister(reg);
+  const g = reg.generals[id];
+  if (!g) bad('UnknownGeneral', `${id} is not registered`);
+  if (card?.general !== id || card.player !== g.playKey) bad('SmokeNotThisGeneral', 'the card is not this General\'s');
+  if (card.generalVersion !== g.version || card.personaDigest !== g.personaDigest) bad('SmokeOldVersion', `the card is of v${card.generalVersion}, the General is v${g.version}`);
+  if (card.tier !== 'A' && card.tier !== 'B') bad('SmokeNotVerified', `the card is tier ${card.tier ?? '?'} (A or B needed)`);
+  if (card.lines?.[0]?.kind !== 'joined' || card.checks?.lines?.[0]?.ok === false) bad('SmokeNotJoined', 'the General did not join the world');
+  if (!(card.fairPlay?.acts >= SMOKE.minActs) || card.fairPlay.flagged) bad('SmokeNoPlay', `at least ${SMOKE.minActs} action(s) and not flagged for timeouts`);
+  g.smoke = { version: g.version, cardId: card.id, world: card.match?.world ?? null, at: now };
   return g;
 }
 
@@ -157,7 +179,7 @@ export function setGeneralStatus(reg, id, status, { now = Date.now(), reason = '
  * The admitted Generals one world takes, oldest admission first, at most `perWorld` and never two of one creator
  * in one world (two Generals of one creator in one world could only farm each other). → [{id, playKey, creator}].
  */
-export function arenaLineup(reg, { perWorld = GENERAL_LIMITS.perWorld } = {}) {
+export function arenaLineup(reg, { perWorld = GENERAL_LIMITS.perWorld, now = Date.now() } = {}) {
   checkRegister(reg);
   const out = [], creators = new Set();
   for (const g of Object.values(reg.generals).filter(x => x.status === 'admitted').sort((a, b) => a.admittedAt - b.admittedAt || (a.id < b.id ? -1 : 1))) {
@@ -165,8 +187,20 @@ export function arenaLineup(reg, { perWorld = GENERAL_LIMITS.perWorld } = {}) {
     if (creators.has(g.creator)) continue;
     creators.add(g.creator); out.push({ id: g.id, playKey: g.playKey, creator: g.creator });
   }
+  // (Q-AIM-17: a free slot plays a registered General's smoke match — its current version not yet smoke-passed, out of
+  //  cool-down — oldest registration first, still one per creator; its card is marked smoke and never rated)
+  for (const g of Object.values(reg.generals).filter(x => x.status === 'registered' && x.smoke?.version !== x.version
+    && !(x.contentsChangedAt && now - x.contentsChangedAt < GENERAL_LIMITS.changeCooldownMs)).sort((a, b) => a.registeredAt - b.registeredAt || (a.id < b.id ? -1 : 1))) {
+    if (out.length >= perWorld) break;
+    if (creators.has(g.creator)) continue;
+    creators.add(g.creator); out.push({ id: g.id, playKey: g.playKey, creator: g.creator, smoke: true });
+  }
   return out;
 }
 
 /** The public face of a General ID (no play key: the hall shows the General, not its key). */
-export const publicGeneral = g => ({ id: g.id, creator: g.creator, persona: g.persona, personaDigest: g.personaDigest, version: g.version, status: g.status, registeredAt: g.registeredAt, ...(g.contentsChangedAt ? { contentsChangedAt: g.contentsChangedAt } : {}) });
+// (owner Q-AIM-21, 2026-12-11: keep both — the General carries AI-AGENTS-PLAN F6's declaration badges, each card its A/B/C.
+//  Phase 1 earns only "declared" (registration IS the declaration); "committedRationales" and "verifiedPolicy" are not built)
+export const DECLARATION_BADGES = Object.freeze(['declared', 'committedRationales', 'verifiedPolicy']);
+export const publicGeneral = g => ({ id: g.id, creator: g.creator, persona: g.persona, personaDigest: g.personaDigest, version: g.version, status: g.status, registeredAt: g.registeredAt,
+  badges: ['declared'], ...(g.contentsChangedAt ? { contentsChangedAt: g.contentsChangedAt } : {}) });

@@ -1357,7 +1357,12 @@ export async function startWorld(c, wallet, slot, onStop, signal, opts = {}) {
     const trialArgs = marchTrial ? ['--march-trial', MARCH_TRIAL_MODE] : [];
     await fs.writeFile(path.join(dir, 'metadata.json'), JSON.stringify(meta), { flag: 'wx' });
     const relayArgsFor = (w, port, conquest = []) => ['--local-play', '--rpc', meta.rpc_url, '--program', meta.program, '--season', meta.season, '--wallet', w, '--ruleset-hash', RULESET, ...(c.coexist === true ? ['--coexist'] : []), '--prepare-bin', c.depart, '--preview-bin', c.preview, '--resident-bin', c.resident, ...conquest, ...instanceArgs, ...economyArgs, ...trialArgs, '--cu-limit', '1000000', '--loaded-limit', '67108864', '--listen-port', String(port)];
-    const relayArgs = (conquest = []) => relayArgsFor(wallet, relay, conquest);
+    // (ai-marketplace-p1, --ai-generals: the arena side of this world — arena.json, the event log, one fair-play gate per
+    //  General's proxy — and, owner Q-AIM-8 "equal caps" 2026-12-11, the PERSON is held to the same caps as the Generals:
+    //  one action per turn on their relay (--resident-turns, the residents' lease directory) and the daily allowance on
+    //  their proxy (no action timeout for a person: a page waits for its owner's confirmation))
+    const arenaSide = c.arena && natural && (opts.external ?? []).length ? startArenaWorld({ dir, lineup: c.arena.lineup.filter(g => opts.external.includes(g.playKey)), register: c.arena.register, ...(c.arena.limits ? { limits: c.arena.limits } : {}) }) : null;
+    const relayArgs = (conquest = []) => [...relayArgsFor(wallet, relay, conquest), ...(arenaSide ? ['--resident-turns', path.resolve(dir, 'resident-turns')] : [])];
     const startRelay = (conquest = []) => launch('relay', process.execPath, [path.join(c.root, 'permutation-gateway/src/frontier/local-play-relay-server.mjs'), ...relayArgs(conquest)]);
     // (a world with no preset: its relay starts now, as it always has, and is never given a conquest CLI)
     if (!preset) startRelay();
@@ -1369,7 +1374,7 @@ export async function startWorld(c, wallet, slot, onStop, signal, opts = {}) {
     //  local world's operator reads `chat/reports.json` there. A herald built before the chat ignores the flag.)
     const chatArgs = ['--chat-dir', path.join(home ?? dir, 'chat')];
     launch('herald', c.herald, ['--data', path.join(home ?? dir, 'herald'), '--program', meta.program, '--season', String(meta.season_id), '--rpc', meta.rpc_url, '--listen', `127.0.0.1:${internalHerald}`, '--source', 'localnet', '--cluster', 'localnet', ...chatArgs, ...(natural ? [] : ['--local-play-metadata', path.join(dir, 'metadata.json')]), '--relay', `127.0.0.1:${relay}`, ...(HERALD_OUTPUT_MODES.includes(c.heraldOutput) ? ['--output', c.heraldOutput] : [])]);
-    proxy = createWorldProxy({ port: herald, targetPort: internalHerald, launcherPort: c.port });
+    proxy = createWorldProxy({ port: herald, targetPort: internalHerald, launcherPort: c.port, fairPlay: arenaSide ? arenaSide.personGate(wallet) : null });
     await new Promise((resolve, reject) => { proxy.once('error', reject); proxy.listen(herald, '127.0.0.1', resolve); });
     if (second !== null) {
       pairProxy = createWorldProxy({ port: pairPorts.herald, targetPort: internalHerald, launcherPort: c.port, relayPort: pairPorts.relay });
@@ -1407,7 +1412,7 @@ export async function startWorld(c, wallet, slot, onStop, signal, opts = {}) {
     const external = natural && (opts.external ?? []).length ? await startExternalResidents({ wallets: opts.external, dir, ports: externalPorts(c.worldPort, slot, opts.external.length, { worldLimit: WORLD_LIMIT, operatorMax: c.operatorResidents ? Math.max(c.operatorNations ? OPERATOR_NATIONS_MAX : OPERATOR_RESIDENTS_MAX, operatorSlotPorts(c.operatorResidents)) : 0 }),
       rpc, internalHerald, launcherPort: c.port, players: [wallet, ...(second !== null ? [second] : []), ...(operators?.wallets ?? [])], launchSide, relayArgsFor, root: c.root, proxies: externalProxies, stopping: () => stopping !== null, limit,
       // (ai-marketplace-p1, --ai-generals: the admitted AI Generals are these residents; each proxy gets its fair-play gate)
-      fairPlayFor: c.arena ? startArenaWorld({ dir, lineup: c.arena.lineup.filter(g => opts.external.includes(g.playKey)), register: c.arena.register, ...(c.arena.limits ? { limits: c.arena.limits } : {}) }).gateFor : null }) : null;
+      fairPlayFor: arenaSide ? arenaSide.gateFor : null }) : null;
     if (external) await fs.writeFile(path.join(dir, 'processes.json'), JSON.stringify({ started, wallet, ...(second !== null ? { second } : {}), pids: children.map(p => p.pid), ports: [rpc, ws, herald, relay, internalHerald, ...(pairPorts ? [pairPorts.herald, pairPorts.relay] : []), ...(operators?.ports ?? []), ...external.ports] }));
     // (only with --prepare-scale, only now: after this the launcher never touches this world's clock again)
     const prepared = c.prepareScale ? await prepareWorld({ scale: c.prepareScale, dir, rpc, herald, meta, stopping: () => stopping !== null, limit, control }) : null;

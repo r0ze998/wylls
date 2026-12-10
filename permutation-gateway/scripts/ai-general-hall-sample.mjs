@@ -9,7 +9,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { encode } from '../../permutation-server/web/sdk/base58.mjs';
-import { admitGeneral, emptyRegister, registerGeneral } from '../src/frontier/arena/generals.mjs';
+import { admitGeneral, emptyRegister, recordSmoke, registerGeneral } from '../src/frontier/arena/generals.mjs';
 import { buildCard, tierOf } from '../src/frontier/arena/record.mjs';
 import { buildHall, setShowcase } from '../src/frontier/arena/hall.mjs';
 
@@ -34,7 +34,12 @@ export function sampleHall() {
   const reg = emptyRegister();
   const ids = GENERALS.map((g, i) => {
     const r = registerGeneral(reg, { creator: g.creator, playKey: key(g.name), persona: { name: g.name, motto: g.motto, style: g.style }, now: T0 + i * 60_000 });
-    if (i < 5) admitGeneral(reg, r.id, { now: T0 + H + i * 60_000 });
+    if (i < 5) {
+      // (Q-AIM-17: a made-up smoke match first — this is a sample, nothing here was played)
+      const sc = buildCard({ general: r, match: { world: `sample-smoke-${i + 1}`, season: 'sample:0', nation: i % 6, smoke: true }, fairPlay: { acts: 2, timeouts: 0, noContext: 0, capped: 0, timeoutShare: 0, flagged: false } });
+      recordSmoke(reg, r.id, { ...sc, tier: 'A', checks: { idOk: true, lines: sc.lines.map(() => ({ ok: true, problems: [] })) } }, { now: T0 + H / 2 + i * 60_000 });
+      admitGeneral(reg, r.id, { now: T0 + H + i * 60_000 });
+    }
     setShowcase(reg, r.id, g.look);
     return r.id;
   });
@@ -52,11 +57,11 @@ export function sampleHall() {
       if (troops >= 100) lines.push({ kind: 'reinforcement', wallet: g.playKey, nation: k, province: { p: 3 + k, q: -1 - m % 3 }, quantity: troops, unit: 'troops', bell: 90 + m * 5 + k, host: String(2000 + m * 10 + k), signatures: [`sample-proof-${m}-${k}-r`] });
       const acts = 18 + Math.floor(rand() * 20), timeouts = gi === 3 && m % 4 === 0 ? 9 : Math.floor(rand() * 2);
       const share = timeouts / (acts + timeouts);
-      const card = buildCard({ general: g, match: { world, season: 'sample:0', nation: k, startedAt: end - 6 * H, endedAt: end }, lines,
+      const card = buildCard({ general: g, match: { world, season: 'sample:0', nation: k, startedAt: end - 6 * H, endedAt: end, result: { keepsHeld: Math.floor(rand() * 4), keepsTotal: 6, goal: rand() < 0.2 ? 'achieved' : 'missed' } }, lines,
         fairPlay: { acts, timeouts, noContext: 0, capped: 0, timeoutShare: Math.round(share * 1000) / 1000, flagged: share > 0.2 } });
       // the checks a sample can honestly carry: none re-derived from a world; tiers are illustrated as A / B / C
       const pick = rand(), lineOk = pick < 0.7, sv = pick >= 0.7 && pick < 0.85;
-      const checks = { idOk: true, lines: card.lines.map(() => ({ ok: lineOk, problems: lineOk ? [] : ['sample: not re-derived'] })), seasonVerifier: sv ? { pass: true, season: 'sample:0', reportDigest: createHash('sha256').update(world).digest('hex') } : null, checkedAt: end + H };
+      const checks = { idOk: true, lines: card.lines.map(() => ({ ok: lineOk, problems: lineOk ? [] : ['sample: not re-derived'] })), nation: { ok: lineOk, problems: lineOk ? [] : ['sample: not re-counted'] }, seasonVerifier: sv ? { pass: true, season: 'sample:0', reportDigest: createHash('sha256').update(world).digest('hex') } : null, checkedAt: end + H };
       cards.push({ ...card, checks, tier: tierOf(card, checks) });
     });
   }
