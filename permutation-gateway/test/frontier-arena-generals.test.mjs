@@ -157,3 +157,16 @@ test('same information: the arena MCP is the read-only local-play server — its
   assert.deepEqual([...ARENA_MCP_POLICY.scopes], ['wylls.read']);
   assert.match(readFileSync(new URL(`../../${ARENA_MCP_POLICY.server}`, import.meta.url), 'utf8'), /readOnly: true/);
 });
+
+test('Q-V703-4 (c): the persona declares its model; declaring another model is a new version (changed mark, cool-down, smoke again)', async () => {
+  const reg = emptyRegister(), k = key();
+  const g = registerGeneral(reg, { creator: 'kai', playKey: k, persona: persona('風林', { model: 'gemma-4-26b q4 v3' }), now: T0 });
+  assert.equal(g.persona.model, 'gemma-4-26b q4 v3');
+  await admitAfterSmoke(reg, g.id, { now: T0 + 1 });
+  const g2 = registerGeneral(reg, { creator: 'kai', playKey: k, persona: persona('風林', { model: 'gemma-4-26b q4 v4' }), now: T0 + 2 });
+  assert.deepEqual([g2.version, g2.status, g2.contentsChangedAt], [2, 'registered', T0 + 2], 'a model change is a content change');
+  await code(() => admitGeneral(reg, g.id, { now: T0 + 2 + GENERAL_LIMITS.changeCooldownMs }), 'SmokeMatchRequired');
+  assert.equal(registerGeneral(reg, { creator: 'mio', playKey: key(), persona: persona('白鷺'), now: T0 }).persona.model, '', 'undeclared is allowed');
+  await code(() => registerGeneral(reg, { creator: 'ren', playKey: key(), persona: persona('鉄壁', { model: 'x'.repeat(61) }), now: T0 }), 'BadPersona');
+  await code(() => registerGeneral(reg, { creator: 'ren', playKey: key(), persona: persona('鉄壁', { model: 'onchain-llm' }), now: T0 }), 'SurfaceWord');
+});

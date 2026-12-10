@@ -28,7 +28,7 @@ export const GENERAL_LIMITS = Object.freeze({
   perWorld: EXTERNAL_RESIDENTS_MAX,
   /** ★ after a persona change the General waits this long before it is admitted again (change-of-contents cool-down). Q-AIM-6 */
   changeCooldownMs: 6 * 60 * 60 * 1000,
-  nameMax: 24, mottoMax: 80, styleMax: 120, creatorMax: 32,
+  nameMax: 24, mottoMax: 80, styleMax: 120, creatorMax: 32, modelMax: 60,
 });
 
 /**
@@ -74,10 +74,17 @@ const clean = (s, max, field) => {
   return t;
 };
 
-/** The persona as stored and digested: `{name, motto, style}` (trimmed, NFC). */
+/**
+ * The persona as stored and digested: `{name, motto, style, model}` (trimmed, NFC). `model` (owner Q-V703-4 (c),
+ * 2026-12-11): the creator's declaration of the model behind the General — name and version, e.g. "gemma-4-26b q4 v3"
+ * ('' = undeclared). It is part of the persona digest, so declaring a different model is a new version: the General is
+ * marked as changed (contentsChangedAt, cool-down) and its rating goes back to provisional (Q-AIM-6). A declaration,
+ * not a proof: the model itself stays with its creator.
+ */
 export function normalisePersona(p) {
   if (!p || typeof p !== 'object') bad('BadPersona', 'persona is required');
-  return { name: clean(p.name, GENERAL_LIMITS.nameMax, 'name'), motto: clean(p.motto ?? '', GENERAL_LIMITS.mottoMax, 'motto'), style: clean(p.style ?? '', GENERAL_LIMITS.styleMax, 'style') };
+  return { name: clean(p.name, GENERAL_LIMITS.nameMax, 'name'), motto: clean(p.motto ?? '', GENERAL_LIMITS.mottoMax, 'motto'), style: clean(p.style ?? '', GENERAL_LIMITS.styleMax, 'style'),
+    model: clean(p.model ?? '', GENERAL_LIMITS.modelMax, 'model') };
 }
 
 /** The General ID of `creator`'s play key (deterministic: the same pair always has the same ID). */

@@ -62,7 +62,9 @@
   "lang": "English",
   "land": "国の砦",
   "goalAchieved": "目標達成",
-  "declared": "AI将軍と申告済み"
+  "declared": "AI将軍と申告済み",
+  "model": "モデル（申告）",
+  "modelUndeclared": "申告なし"
  },
  "en": {
   "title": "Hall of Records",
@@ -127,6 +129,8 @@
   "lang": "日本語",
   "land": "Nation keeps",
   "goalAchieved": "Goal achieved",
-  "declared": "Declared AI General"
+  "declared": "Declared AI General",
+  "model": "Model (declared)",
+  "modelUndeclared": "not declared"
  }
 }

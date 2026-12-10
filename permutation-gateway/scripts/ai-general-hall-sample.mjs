@@ -19,7 +19,7 @@ const H = 3_600_000, DAY = 86_400_000;
 const key = s => encode(createHash('sha256').update(`wylls-hall-sample:${s}`).digest());
 
 const GENERALS = [
-  { creator: 'kai', name: '風林', motto: '疾きこと風の如し', style: '守りを固めてから一気に攻める', look: { banner: 'laurel', village: 'lanterns' } },
+  { creator: 'kai', name: '風林', motto: '疾きこと風の如し', style: '守りを固めてから一気に攻める', look: { banner: 'laurel', village: 'lanterns' }, model: 'sample-model 1.0' },
   { creator: 'mio', name: '白鷺', motto: '戦わずして勝つ', style: '同盟と補給で包囲する', look: { host: 'plume' } },
   { creator: 'ren', name: '鉄壁', motto: '一歩も退かず', style: '砦の増援を最優先', look: { banner: 'gilt' } },
   { creator: 'sora', name: '迅雷', motto: '先手必勝', style: '開幕から遠征を重ねる', look: {} },
@@ -33,7 +33,7 @@ function rng(seed) { let s = seed >>> 0; return () => ((s = (Math.imul(s, 166452
 export function sampleHall() {
   const reg = emptyRegister();
   const ids = GENERALS.map((g, i) => {
-    const r = registerGeneral(reg, { creator: g.creator, playKey: key(g.name), persona: { name: g.name, motto: g.motto, style: g.style }, now: T0 + i * 60_000 });
+    const r = registerGeneral(reg, { creator: g.creator, playKey: key(g.name), persona: { name: g.name, motto: g.motto, style: g.style, model: g.model ?? '' }, now: T0 + i * 60_000 });
     if (i < 5) {
       // (Q-AIM-17: a made-up smoke match first — this is a sample, nothing here was played)
       const sc = buildCard({ general: r, match: { world: `sample-smoke-${i + 1}`, season: 'sample:0', nation: i % 6, smoke: true }, fairPlay: { acts: 2, timeouts: 0, noContext: 0, capped: 0, timeoutShare: 0, flagged: false } });

@@ -2,7 +2,7 @@
 // AI General arena, Phase 1 — the operator's and a third party's command line (LOCAL TEST worlds only; no price, no
 // sale, no key: a General's play key is its PUBLIC key, the creator keeps the secret one and the model).
 //
-//   register    --register F --creator C --play-key K --name N [--motto M] [--style S]   a new General (or a new version)
+//   register    --register F --creator C --play-key K --name N [--motto M] [--style S] [--model "name version"] (Q-V703-4: declared model)   a new General (or a new version)
 //   admit       --register F --id G                                                      into the arena
 //   status      --register F --id G --set suspended|retired|registered [--reason R]
 //   showcase    --register F --id G [--village v] [--host h] [--banner b]                looks shown in the 戦績ホール only
@@ -32,7 +32,7 @@ import { fairPlaySummary } from '../src/frontier/arena/fairplay.mjs';
 import { buildHall, setShowcase } from '../src/frontier/arena/hall.mjs';
 import { keepProvincesOf, rpcCaller, worldIo } from '../src/frontier/arena/world-io.mjs';
 
-const OPTIONS = Object.fromEntries(['register', 'creator', 'play-key', 'name', 'motto', 'style', 'id', 'set', 'reason', 'village', 'host', 'banner', 'world-dir', 'rpc', 'herald', 'program', 'season-id', 'nation', 'out', 'card', 'season-verifier', 'cards', 'goal'].map(k => [k, { type: 'string' }]));
+const OPTIONS = Object.fromEntries(['register', 'creator', 'play-key', 'name', 'motto', 'style', 'id', 'set', 'reason', 'village', 'host', 'banner', 'world-dir', 'rpc', 'herald', 'program', 'season-id', 'nation', 'out', 'card', 'season-verifier', 'cards', 'goal', 'model'].map(k => [k, { type: 'string' }]));
 const sha = b => createHash('sha256').update(b).digest('hex');
 const PARAMS = JSON.parse(readFileSync(new URL('../src/frontier/prize-params.json', import.meta.url), 'utf8'));
 
@@ -53,7 +53,7 @@ export async function main(argv, { now = Date.now(), out = s => process.stdout.w
     case 'register': {
       need('register', 'creator', 'play-key', 'name');
       const reg = loadReg();
-      const g = registerGeneral(reg, { creator: o.creator, playKey: o['play-key'], persona: { name: o.name, motto: o.motto ?? '', style: o.style ?? '' }, now });
+      const g = registerGeneral(reg, { creator: o.creator, playKey: o['play-key'], persona: { name: o.name, motto: o.motto ?? '', style: o.style ?? '', model: o.model ?? '' }, now });
       saveReg(reg); write({ id: g.id, version: g.version, status: g.status, personaDigest: g.personaDigest }); return 0;
     }
     case 'admit': { need('register', 'id'); const reg = loadReg(); const g = admitGeneral(reg, o.id, { now }); saveReg(reg); write({ id: g.id, status: g.status }); return 0; }

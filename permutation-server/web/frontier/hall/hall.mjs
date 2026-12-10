@@ -76,6 +76,8 @@ export function render(doc, hall, lang, text, ids = new Map()) {
     const box = el(doc, 'article', 'hall-general');
     const looks = Object.entries(g.showcase ?? {}).filter(([, v]) => v).map(([slot, v]) => el(doc, 'span', `hall-look look-${slot}`, T.looks[v] ?? v));
     box.append(el(doc, 'h3', null, g.persona.name), el(doc, 'p', 'hall-motto', g.persona.motto), el(doc, 'p', 'hall-style', g.persona.style));
+    // (Q-V703-4 (c): the declared model, or that none was declared)
+    box.append(el(doc, 'p', 'hall-meta', `${T.model}: ${g.persona.model || T.modelUndeclared}`));
     const meta = el(doc, 'p', 'hall-meta', `${g.creator} · ${T.status[g.status] ?? g.status} · ${T.version}${g.version}${g.contentsChangedAt ? ` · ${T.changed}` : ''}${(g.badges ?? []).includes('declared') ? ` · ${T.declared}` : ''}`);
     const lk = el(doc, 'p', 'hall-looks'); if (looks.length) lk.append(...looks); else lk.textContent = T.noLooks;
     box.append(meta, lk); gens.append(box);
