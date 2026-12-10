@@ -25,7 +25,8 @@
 //   frontier.css now gives a looked-at line that is not the chosen one no height and no press. Each --points-view x language (default: the seven sizes below; a size under
 //   700 px wide or 500 px high is a touch phone: taps, no hover), on the demo as it is (its win-rule line kept):
 //   B4a nothing chosen, a mouse: the pointer rests on each of nine points (10/50/90 % x 10/50/90 %) of each banner and
-//       that point is still that banner's (elementFromPoint) — 54 points — and the row of banners has not moved
+//       that point is still that banner's (elementFromPoint) — 54 points — and the row of banners stands still while
+//       the pointer rests on Ember's (the longest line)
 //   B4b nothing chosen: ONE real click / tap on the lower middle (50 %, 80 %) of Ember's banner chooses Ember
 //   B4c Ember chosen: all 54 points are their banner's; then one real press on the lower middle of each other banner
 //       chooses it at once (a phone's banner is first scrolled clear of the confirm line held to the sheet's foot)
@@ -171,9 +172,12 @@ try {
       await page.waitForTimeout(700); const p = await page.evaluate(pressedNow); await away(); return { name: b.name, ok: p[f] === '1' && p.replace(/0/g, '').length === 1, p }; };
     const row0 = await page.evaluate(rowTop);
     if (!touch) {
-      const miss = await points(220), row1 = await page.evaluate(rowTop);
+      const miss = await points(220);
+      // (the row's top read WHILE the pointer rests on the top of Ember's banner, the longest line)
+      const eb = await page.evaluate(boxOf, 4); await page.mouse.move(eb.x + eb.w * 0.5, eb.y + eb.h * 0.1, { steps: 2 }); await page.waitForTimeout(300);
+      const row1 = await page.evaluate(rowTop); await away();
       check(miss.length === 0, `${tag} B4a nothing chosen: the pointer resting on any of 54 points is still on that banner (missed ${miss.length}${miss.length ? `: ${miss.slice(0, 12).join('; ')}${miss.length > 12 ? ' …' : ''}` : ''})`);
-      check(row1 === row0, `${tag} B4a the row of banners did not move while they were looked at (top ${row0} → ${row1})`);
+      check(row1 === row0, `${tag} B4a the row of banners does not move while Ember's banner is looked at (top ${row0} → ${row1})`);
     }
     const ember = await press(4);
     check(ember.ok, `${tag} B4b nothing chosen: one press on the lower middle of ${ember.name}'s banner chooses it (pressed ${ember.p})`);
