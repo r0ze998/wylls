@@ -1,6 +1,6 @@
 // fix-chips-plate — two owner decisions on the demo's Travelers / Relations buttons (travelhud.mjs, relhud.mjs):
 //   Q-LP84B-1 (a), r0ze 2026-12-10 10:39: on an UPRIGHT phone the selected village's name plate (drawn on the map's canvas,
-//     map/plates.mjs → map.selectedPlate()) is a taken box for the button group, as the town plates are (Q-503B2-1 (b));
+//     map.selectedPlate(), which travelhud.mjs adds to the map — the map's own files are unchanged) is a taken box for the button group, as the town plates are (Q-503B2-1 (b));
 //     also for Relations when it stands alone. Desktop and a phone held sideways: the plate is map, as before.
 //   Q-LP85-1 (a), r0ze 2026-12-10 10:58: on a DESKTOP the two buttons have a fixed home in the top row beside the demo's
 //     tag; they never move into the middle of the map (loop-play85 LP85-6: 1440 EN at x 345, y 699 for the whole game).
@@ -8,43 +8,82 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { pickGroup, groupShapes, pickSlot, uprightPhone, desktopHome } from '../demo/src/travelhud.mjs';
-import { FrontierMap } from '../../permutation-server/web/frontier/map/fmap.mjs';
+import { pickGroup, groupShapes, pickSlot, uprightPhone, desktopHome, villagePlateCall, watchSelectedPlate } from '../demo/src/travelhud.mjs';
+import { paintPlates } from '../../permutation-server/web/frontier/map/plates.mjs';
+import { createLabelPass } from '../../permutation-server/web/frontier/map/labelpass.mjs';
 
 const src = rel => readFileSync(new URL(rel, import.meta.url), 'utf8');
 const TRAV = src('../demo/src/travelhud.mjs'), REL = src('../demo/src/relhud.mjs'), PLATES = src('../../permutation-server/web/frontier/map/plates.mjs');
 const lineOf = (text, start) => { const i = text.indexOf(start); assert.ok(i > 0, `has: ${start}`); return text.slice(i, text.indexOf('\n', i)).trim(); };
 const over = (at, w, h, p) => at.left < p.r && at.left + w > p.l && at.top < p.b && at.top + h > p.t;
 
-// ---------------------------------------------------------------- the map: whose plate a placed box is
-test('plates.mjs marks each drawn village plate\'s screen box with its key, right after painting it', () => {
-  const mark = lineOf(PLATES, '{ const seen = pass.placed?.[pass.placed.length - 1];');
-  const run = new Function('pass', 'key', 'u', mark);
-  const pass = { placed: [{ x: 1 }, { x: 2, y: 3, w: 4, h: 5 }] };
-  run(pass, u => `${u.p},${u.pq},${u.idx}`, { p: 1, pq: 1, idx: 5 });
-  assert.equal(pass.placed[1].plate, '1,1,5');
-  assert.equal(pass.placed[0].plate, undefined);
-  run({ placed: [] }, () => 'x', {});   // nothing placed: no throw
-  run({}, () => 'x', {});               // the open pass (no list): no throw
-  // in the village loop, after the plate is painted (a plate left out — `continue` — is never marked)
-  const paint = PLATES.indexOf('upright(g, u.x, u.y, () => paintPlate(g, ax, ay, m, S, { k, faction: u.owner');
-  const at = PLATES.indexOf(mark);
-  assert.ok(paint > 0 && at > paint && at < PLATES.indexOf('plateAt.set(key(u)', paint));
+// ---------------------------------------------------------------- the selected village's plate (watchSelectedPlate)
+// The map's REAL plate painter on a stub canvas context, through a real label pass: the watcher must find the plate of the
+// selected village among what the frame places (map/plates.mjs is not changed: if its plate call changes, this fails).
+const ctx2d = () => new Proxy({}, { get: (t, k) => (k in t ? t[k] : k === 'measureText' ? s => ({ width: String(s).length * 7, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2 })
+  : k === 'createLinearGradient' || k === 'createRadialGradient' ? () => ({ addColorStop() {} }) : typeof k === 'string' ? () => {} : undefined), set: (t, k, v) => { t[k] = v; return true; } });
+const own = { p: 1, pq: 1, idx: 5, x: 100, y: 200, state: 1, owner: 0, site: 6, hero: true, tier: 1 };
+const other = { p: 0, pq: 1, idx: 56, x: 400, y: 260, state: 1, owner: 4, site: 7, tier: 2 };
+const fakeProto = () => ({ labelPass(z, screen = true) { return createLabelPass({ zoom: z, screen: screen ? (x, y) => ({ x: x * z, y: y * z }) : null }); } });
+function frame(P, map, tiles = [own, other], screen = true) {
+  map.art = { liveNow: { tiles } };
+  const pass = P.labelPass.call(map, 2, screen);
+  paintPlates(ctx2d(), { tiles, zoom: 2, pass });
+  return pass;
+}
+
+test('villagePlateCall: the village plate\'s place call only (own and other villages), not the Seat, the build ring or pills', () => {
+  const u = { x: 10, y: 20 };
+  assert.equal(villagePlateCall(10, 20, { keep: false, reach: 150 }, u), true, 'own village');
+  assert.equal(villagePlateCall(10, 20, { keep: false, reach: undefined }, u), true, 'another village');
+  assert.equal(villagePlateCall(10, 20, { keep: false }, u), false, 'the Seat (no reach)');
+  assert.equal(villagePlateCall(10, 20, { free: true }, u), false, 'the build ring');
+  assert.equal(villagePlateCall(10, 20, { keep: false, reach: 60 }, u), false, 'a pill / the wait tag');
+  assert.equal(villagePlateCall(10, 20, { keep: true, reach: 150 }, u), false);
+  assert.equal(villagePlateCall(11, 20, { keep: false, reach: 150 }, u), false, 'another anchor');
+  assert.equal(villagePlateCall(10, 20, { keep: false, reach: 150 }, null), false, 'no village selected');
+  assert.equal(villagePlateCall(10, 20, undefined, u), false);
 });
 
-test('map.selectedPlate(): the selected village\'s plate in client px, else null', () => {
-  const sel = FrontierMap.prototype.selectedPlate;
-  const canvas = { getBoundingClientRect: () => ({ left: 10, top: 20 }) };
-  const passNow = { placed: [{ x: 0, y: 0, w: 9, h: 9, plate: '2,0,1' }, { x: 100, y: 200, w: 80, h: 30, plate: '1,1,5' }, { x: 5, y: 5, w: 5, h: 5 }] };
-  assert.deepEqual(sel.call({ canvas, passNow, selNow: { kind: 'tile', p: 1, q: 1, idx: 5 } }), { l: 110, t: 220, r: 190, b: 250 });
-  assert.equal(sel.call({ canvas, passNow, selNow: { kind: 'tile', p: 1, q: 1, idx: 6 } }), null, 'a tile with no plate drawn');
-  assert.equal(sel.call({ canvas, passNow, selNow: { kind: 'province', p: 1, q: 1 } }), null, 'a province chosen as a whole');
-  assert.equal(sel.call({ canvas, passNow, selNow: null }), null, 'nothing selected');
-  assert.equal(sel.call({ canvas: null, passNow, selNow: { p: 1, q: 1, idx: 5 } }), null, 'no canvas');
-  assert.equal(sel.call({ canvas, passNow: null, selNow: { p: 1, q: 1, idx: 5 } }), null, 'no frame yet');
-  // the frame keeps the selection with the pass it drew (the screen pass only)
-  const FM = src('../../permutation-server/web/frontier/map/fmap.mjs');
-  assert.match(FM, /if \(w\) this\.passNow = pass;\n\s+if \(w\) this\.selNow = src\.selected \?\? null;/);
+test('watchSelectedPlate: map.selectedPlate() is the selected village\'s plate as the real painter placed it (client px)', () => {
+  const fs = { selected: { kind: 'tile', p: 1, q: 1, idx: 5 } }, P = fakeProto();
+  watchSelectedPlate(P, fs);
+  assert.equal(typeof P.selectedPlate, 'function');
+  const map = Object.create(P);
+  map.canvas = { getBoundingClientRect: () => ({ left: 10, top: 20 }) };
+  assert.equal(map.selectedPlate(), null, 'no frame yet');
+  const pass = frame(P, map);
+  assert.equal(pass.placed.length, 2, 'both plates placed');
+  const b = pass.placed[0];
+  assert.deepEqual(map.selectedPlate(), { l: b.x + 10, t: b.y + 20, r: b.x + b.w + 10, b: b.y + b.h + 20 }, 'the own village (selected)');
+  assert.ok(b.y + b.h <= 200 * 2 && b.x < 100 * 2 && b.x + b.w > 100 * 2, 'over the tile (screen x 200, y 400)');
+  // another village selected: its plate
+  fs.selected = { kind: 'tile', p: 0, q: 1, idx: 56 };
+  const p2 = frame(P, map);
+  assert.equal(map.selectedPlate().l, p2.placed[1].x + 10);
+  // not a village / a province / nothing / its plate not placed: null
+  for (const sel of [{ kind: 'tile', p: 1, q: 1, idx: 9 }, { kind: 'province', p: 1, q: 1 }, null]) { fs.selected = sel; frame(P, map); assert.equal(map.selectedPlate(), null, JSON.stringify(sel)); }
+  fs.selected = { kind: 'tile', p: 1, q: 1, idx: 5 };
+  frame(P, map, [other]);
+  assert.equal(map.selectedPlate(), null, 'the village is not in the drawn model');
+  // a pass that is not the screen's (the flat world pass) leaves the last frame's answer alone
+  frame(P, map);
+  const before = map.selectedPlate();
+  frame(P, map, [own, other], false);
+  assert.deepEqual(map.selectedPlate(), before);
+  // once: a second call does not wrap again
+  const lp = P.labelPass;
+  watchSelectedPlate(P, fs);
+  assert.equal(P.labelPass, lp);
+});
+
+test('the page installs the watcher on the map\'s own prototype, beside its draw hook (demo bundle only; the map is unchanged)', () => {
+  assert.match(TRAV, /P\.draw = function \(\.\.\.a\) \{ map = this; return draw\.apply\(this, a\); \};\n\s+watchSelectedPlate\(P\);/);
+  assert.match(TRAV, /import \{ FS \} from '\.\.\/\.\.\/\.\.\/permutation-server\/web\/frontier\/fstate\.mjs';/);
+  assert.doesNotMatch(src('../../permutation-server/web/frontier/map/fmap.mjs'), /selectedPlate/);
+  assert.doesNotMatch(PLATES, /selectedPlate|fix-chips-plate/);
+  // the map calls labelPass(z, screen) once a frame, with the screen flag the watcher reads
+  assert.match(src('../../permutation-server/web/frontier/map/fmap.mjs'), /const pass = F\.pass = this\.labelPass\(z, !!w\);/);
 });
 
 // ---------------------------------------------------------------- Q-LP84B-1 (a): travelhud.mjs

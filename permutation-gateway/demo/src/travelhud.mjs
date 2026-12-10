@@ -30,6 +30,7 @@ import { redrawLoop } from './redraw.mjs';
 import { inCover } from './loadcover.mjs';
 import { COVER_ID } from './loadcover.mjs';
 import { SIDEWAYS } from './phonelayout.mjs';
+import { FS } from '../../../permutation-server/web/frontier/fstate.mjs';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -163,6 +164,43 @@ export const uprightPhone = view => view.w < 760 && view.h >= view.w;
  */
 export const desktopHome = (view, sideways) => view.w >= 760 && !sideways;
 const sidewaysNow = () => !!globalThis.matchMedia?.(SIDEWAYS)?.matches;
+
+/**
+ * (fix-chips-plate, owner Q-LP84B-1 (a), r0ze 2026-12-10 10:39) Whether a label-pass `place(ax, ay, box, o)` call is the name
+ * plate of the village tile `u` — map/plates.mjs paintPlates places it anchored on the tile with `{keep: false, reach}`
+ * (150 for the viewer's own village, else unset), never `free`. The Seat's plate has no `reach` and stands on a camp, the
+ * build ring is `free`, the other labels keep or reach otherwise. Pure.
+ */
+export const villagePlateCall = (ax, ay, o, u) => !!u && ax === u.x && ay === u.y && !!o && o.keep === false && !o.free && Object.hasOwn(o, 'reach') && (o.reach === undefined || o.reach === 150);
+/**
+ * (fix-chips-plate, owner Q-LP84B-1 (a)) The selected village's name plate is drawn on the map's canvas, so there is no element
+ * to find. On the map's prototype `P` (FrontierMap.prototype; the demo's bundle only): each SCREEN label pass of a frame
+ * (`labelPass(z, true)`) is watched for that plate's `place` (villagePlateCall; the selected tile from `fs.selected`, the
+ * tile from the map's own drawn model), and `map.selectedPlate()` answers its box as placed — `{l, t, r, b}` in client
+ * px — or null (no village tile selected, or its plate not placed in the last frame). Once.
+ */
+export function watchSelectedPlate(P, fs = FS) {
+  if (!P || P.selectedPlate || typeof P.labelPass !== 'function') return;
+  const lp = P.labelPass;
+  P.labelPass = function (z, screen = true, ...rest) {
+    const pass = lp.call(this, z, screen, ...rest);
+    if (!screen || typeof pass?.place !== 'function') return pass;
+    const s = fs?.selected, seen = this.plateSeen = { box: null };
+    const u = s && Number.isInteger(s.idx) ? (this.art?.liveNow?.tiles ?? []).find(t => t.p === s.p && t.pq === s.q && t.idx === s.idx && t.state === 1 && t.site !== undefined) : null;
+    if (!u) return pass;
+    const place = pass.place;
+    pass.place = (ax, ay, b, o) => {
+      const n = pass.placed?.length ?? 0, at = place(ax, ay, b, o);
+      if (at && villagePlateCall(ax, ay, o, u) && (pass.placed?.length ?? 0) > n) seen.box = pass.placed[n];
+      return at;
+    };
+    return pass;
+  };
+  P.selectedPlate = function () {
+    const b = this.plateSeen?.box, r = b ? this.canvas?.getBoundingClientRect?.() : null;
+    return r ? { l: b.x + r.left, t: b.y + r.top, r: b.x + b.w + r.left, b: b.y + b.h + r.top } : null;
+  };
+}
 /**
  * (fix-503-btn2, owner Q-503B-1 (a)) The compact Travelers chip's place, asked only when the full button fits nowhere on an
  * upright phone (#503's taller goal card + a turn summary left a 30 px gap: verify-lane-d3 F-1). `mini` = the chip's {w, h};
@@ -303,6 +341,7 @@ export function startTravelHud(doc = globalThis.document) {
   const loop = redrawLoop(doc);
   const P = FrontierMap.prototype, draw = P.draw;
   P.draw = function (...a) { map = this; return draw.apply(this, a); };
+  watchSelectedPlate(P);
   const section = globalThis.__wyllsDemo?.section;
   let talk = readTalk(section?.get?.(SECTION));
 
@@ -362,7 +401,7 @@ export function startTravelHud(doc = globalThis.document) {
     const plates = upright ? [...doc.querySelectorAll('#demo-castles .demo-castle')].filter(seen).map(box).filter(b => b.r > b.l && b.b > b.t) : [];
     const fullTaken = upright ? [...taken, ...plates] : taken;
     // (fix-chips-plate, owner Q-LP84B-1 (a), r0ze 2026-12-10 10:39) on an upright phone the selected village's name plate —
-    //  drawn on the map's canvas, so no element to find (map.selectedPlate) — is a taken box for the button and its group too
+    //  drawn on the map's canvas, so no element to find (map.selectedPlate: watchSelectedPlate) — is a taken box for the button and its group too
     const selPlate = upright ? map?.selectedPlate?.() ?? null : null;
     if (selPlate) fullTaken.push(selPlate);
     // (fix-chips-plate, owner Q-LP85-1 (a), r0ze 2026-12-10 10:58) a desktop's fixed home: the top row, beside the demo's

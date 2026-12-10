@@ -314,8 +314,6 @@ export function paintPlates(g, { tiles = [], pills = [], constructions = [], hos
     // goes without its name rather than wear it. Sideways it may step, and the viewer's own plate always stands)
     if (!u.hero && at.dy > PLATE_DROP * k) continue;
     upright(g, u.x, u.y, () => paintPlate(g, ax, ay, m, S, { k, faction: u.owner, own: !!u.hero, muted: !sight, leader, dx: lean + at.dx, dy: at.dy }));
-    // (fix-chips-plate, owner Q-LP84B-1 (a)) the pass's screen box of this drawn plate says whose it is: map.selectedPlate()
-    { const seen = pass.placed?.[pass.placed.length - 1]; if (seen) seen.plate = key(u); }
     plateAt.set(key(u), { x: ax + lean - S.w / 2 + at.dx, y: ay - leader * k - S.h + at.dy, w: S.w, h: S.h });
     // (item 25-4) a look the viewer put on their OWN name plate: asked of the one gate (fcosmetics.mjs), null for every other village's
     const look = cosmeticsNow().banner(u);
