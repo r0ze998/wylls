@@ -28,7 +28,8 @@ import { Deriver } from '../src/frontier/achievements.mjs';
 import { admitGeneral, arenaLineup, emptyRegister, recordSmoke, registerGeneral, setGeneralStatus } from '../src/frontier/arena/generals.mjs';
 import { buildCard, checkCard, seasonVerifierOf } from '../src/frontier/arena/record.mjs';
 import { arenaEventsOf } from '../src/frontier/arena/arena-world.mjs';
-import { fairPlaySummary } from '../src/frontier/arena/fairplay.mjs';
+import { fairPlaySummary, fairPlaySummaryFromCounts } from '../src/frontier/arena/fairplay.mjs';
+import { readCounts } from '../src/frontier/arena/event-log.mjs';
 import { buildHall, setShowcase } from '../src/frontier/arena/hall.mjs';
 import { keepProvincesOf, rpcCaller, worldIo } from '../src/frontier/arena/world-io.mjs';
 
@@ -75,14 +76,17 @@ export async function main(argv, { now = Date.now(), out = s => process.stdout.w
       const dir = path.resolve(o['world-dir']);
       const arena = JSON.parse(readFileSync(path.join(dir, 'arena.json'), 'utf8'));
       if (!arena.generals.some(x => x.id === g.id && x.playKey === g.playKey)) throw Object.assign(new Error(`${g.id} did not play in ${dir}`), { code: 'NotInWorld' });
-      const events = existsSync(path.join(dir, 'arena-events.jsonl')) ? arenaEventsOf(readFileSync(path.join(dir, 'arena-events.jsonl'), 'utf8'), g.id) : [];
+      // (Q-V703-6: the relay's per-type counts are exact even when the event lines were capped; an older world: its lines)
+      const counts = readCounts(dir, g.id);
+      const fairPlay = Object.keys(counts.byType).length ? fairPlaySummaryFromCounts(counts.byType)
+        : fairPlaySummary(existsSync(path.join(dir, 'arena-events.jsonl')) ? arenaEventsOf(readFileSync(path.join(dir, 'arena-events.jsonl'), 'utf8'), g.id) : []);
       const { deriver, io, addresses } = deriverOf();
       const provinces = await keepProvincesOf({ io, addresses });
       const lines = await deriver.lines(provinces);
       if (o.goal !== undefined && o.goal !== 'achieved' && o.goal !== 'missed') throw Object.assign(new Error('--goal achieved|missed'), { code: 'Usage' });
       const nation = Number(o.nation), entry = arena.generals.find(x => x.id === g.id);
       const result = { keepsHeld: provinces.filter(x => Number(x.province.KEEP[0].HOLDER) === nation).length, keepsTotal: provinces.length, goal: o.goal ?? null };
-      const card = buildCard({ general: g, match: { world: path.basename(dir), season: `${o.program}:${o['season-id']}`, nation, startedAt: arena.startedAt, endedAt: now, result, ...(entry.smoke ? { smoke: true } : {}) }, lines, fairPlay: fairPlaySummary(events) });
+      const card = buildCard({ general: g, match: { world: path.basename(dir), season: `${o.program}:${o['season-id']}`, nation, startedAt: arena.startedAt, endedAt: now, result, ...(entry.smoke ? { smoke: true } : {}) }, lines, fairPlay });
       write(await checkCard(card, { deriver, now }), o.out); return 0;
     }
     case 'check-card': {

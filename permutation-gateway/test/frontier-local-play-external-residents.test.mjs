@@ -167,8 +167,9 @@ test('verify-pr163 / external-wide-orders: --no-wide-orders needs --resident-tur
   const src = fs.readFileSync(new URL('../src/frontier/local-play-launcher.mjs', import.meta.url), 'utf8');
   // (external-wide-orders: the launcher no longer passes it — an external resident's relay is an operator resident's
   //  relay in every world: the person's relay arguments plus --resident-turns, nothing removed, nothing added)
-  assert.ok(src.includes("...relayArgsFor(w, ports[i].relay), '--resident-turns', turnsDir]);"));
+  // (ai-marketplace-p1, Q-V703-1 (b): plus `--arena-caps` only for an arena General — arenaArgsFor is null otherwise)
+  assert.ok(src.includes("...relayArgsFor(w, ports[i].relay), '--resident-turns', turnsDir, ...(arenaArgsFor ? arenaArgsFor(w) : [])]);"));
   assert.ok(!src.includes("['--no-wide-orders']"), 'no world hands --no-wide-orders to an external relay');
   // (ai-marketplace-p1: the call also takes the arena's fair-play gates, only with --ai-generals; nothing else added)
-  assert.ok(/stopping: \(\) => stopping !== null, limit,\n\s+\/\/ \(ai-marketplace-p1[^\n]*\n\s+fairPlayFor: arenaSide \? arenaSide\.gateFor : null \}\) : null;/.test(src));
+  assert.ok(/stopping: \(\) => stopping !== null, limit,\n\s+\/\/ \(ai-marketplace-p1[^\n]*\n\s+arenaArgsFor: arenaSide \? \(w => \['--arena-caps', arenaSide\.capsFileFor\(w\)\]\) : null \}\) : null;/.test(src));
 });

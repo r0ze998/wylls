@@ -11,6 +11,7 @@ import { main } from '../scripts/ai-general.mjs';
 import { arenaWorld, SEASON_ID } from './fixtures/arena-world.mjs';
 import { surfaceProblems } from '../src/frontier/arena/hall.mjs';
 import { startArenaWorld } from '../src/frontier/arena/arena-world.mjs';
+import { createRelayArenaGate, readArenaCaps } from '../src/frontier/arena/relay-caps.mjs';
 
 const T0 = Date.UTC(2026, 11, 11, 2);
 
@@ -33,7 +34,7 @@ test('ai-general.mjs: register → admit → card → check-card → hall, over 
   assert.deepEqual(said.at(-1).nextWorld.map(g => [g.id, g.smoke]), [[id, true]]);
   const smokeDir = path.join(tmp, 'smoke-1'); mkdirSync(smokeDir);
   const smokeArena = startArenaWorld({ dir: smokeDir, lineup: said.at(-1).nextWorld, register: reg, now: () => T0 });
-  const sg = smokeArena.gateFor(w.gen.wallet); sg.before('/gw/f/local-play/act/context'); sg.before('/gw/f/local-play/act/submit');
+  const sg = createRelayArenaGate(readArenaCaps(smokeArena.capsFileFor(w.gen.wallet)), { now: () => T0 }); sg.before('/f/local-play/act/context'); sg.before('/f/local-play/act/submit');
   const smokeCard = path.join(tmp, 'smoke-card.json');
   await run(['card', '--register', reg, '--id', id, '--world-dir', smokeDir, '--nation', '0', '--out', smokeCard, ...node], T0 + 1800_000);
   assert.equal(JSON.parse(readFileSync(smokeCard, 'utf8')).match.smoke, true, 'a smoke match card is marked (never rated)');
@@ -48,8 +49,9 @@ test('ai-general.mjs: register → admit → card → check-card → hall, over 
   // the world the launcher ran (its arena side, as startArenaWorld writes it; three acts, no timeout)
   const dir = path.join(tmp, 'world-1'); mkdirSync(dir);
   const arena = startArenaWorld({ dir, lineup: [{ id, playKey: w.gen.wallet, creator: 'kai' }], register: reg, now: () => T0 });
-  const gate = arena.gateFor(w.gen.wallet);
-  for (let i = 0; i < 3; i++) { gate.before('/gw/f/local-play/act/context'); gate.before('/gw/f/local-play/act/submit'); }
+  // (the General's RELAY gate, as `--arena-caps` builds it — Q-V703-1 (b); its counts are what the card reads — Q-V703-6)
+  const gate = createRelayArenaGate(readArenaCaps(arena.capsFileFor(w.gen.wallet)), { now: () => T0 });
+  for (let i = 0; i < 3; i++) { gate.before('/f/local-play/act/context'); gate.before('/f/local-play/act/submit'); }
   const cardFile = path.join(tmp, 'card.json');
   await assert.rejects(run(['card', '--register', reg, '--id', id, '--world-dir', dir, '--nation', '0', '--goal', 'won', ...node]), e => e.code === 'Usage');
   await run(['card', '--register', reg, '--id', id, '--world-dir', dir, '--nation', '0', '--goal', 'achieved', '--out', cardFile, ...node], T0 + 3600_000);

@@ -15,9 +15,13 @@
 //   4. DAILY SUBMISSION CAP (Lux-style) — new versions of a General per creator per day: generals.mjs
 //      GENERAL_LIMITS.submissionsPerDay (enforced at registration, not here).
 //
-// Enforced at: the launcher's per-General world proxy (createWorldProxy's `fairPlay` gate, local-play-launcher.mjs)
-// for 2–3; the relay for one-action-per-bell; the register for 4; and agent-mcp.mjs's optional `fairPlay` for an
-// MCP-acting agent (Phase 2's 派遣 path). Every ★ is not an owner decision (Q-AIM-n).
+// Enforced at (owner Q-V703-1 (b), 2026-12-11): the General's own RELAY — `local-play-relay-server.mjs --arena-caps`
+// (arena/relay-caps.mjs) — for 2–3, so a General that skips its proxy and calls the relay port directly meets the same
+// caps; the daily count is summed per General across all worlds in the register's ledger (Q-V703-2 (c),
+// act-ledger.mjs); the relay also holds one action per bell; the register holds 4; agent-mcp.mjs's optional `fairPlay`
+// serves an MCP-acting agent (Phase 2's 派遣 path). NOT built: the zero-fee General key (see AI-GENERALS-MARKET.md §1.8).
+// The 20 s is a staleness limit (Q-V703-2 (a)): an order built on an old view is not held back and fired later — it is
+// not a limit on thinking time (asking the context again opens a new window).
 // (quota.mjs is not imported: it pulls the relay's routes and their chain client; the test holds the number equal
 //  to quota.mjs's own QUOTA.earlyPerDay by reading its source)
 
@@ -48,9 +52,10 @@ export function checkArenaMcpTools(names) {
 
 /** `/gw/f/local-play/<family>/<step>` (and `/gw/f/expedition/preview`) → {family, step} or null. */
 export function routeStep(path) {
-  const m = /^\/gw\/f\/local-play\/([a-z-]+)\/([a-z]+)$/.exec(path);
+  // (the proxy sees `/gw/f/…`, the relay itself `/f/…`: Q-V703-1 (b) puts the gate in the relay)
+  const m = /^(?:\/gw)?\/f\/local-play\/([a-z-]+)\/([a-z]+)$/.exec(path);
   if (m) return { family: m[1], step: m[2] };
-  if (path === '/gw/f/expedition/preview') return { family: 'expedition', step: 'preview' };
+  if (path === '/gw/f/expedition/preview' || path === '/f/expedition/preview') return { family: 'expedition', step: 'preview' };
   return null;
 }
 const OPENS = new Set(['context', 'prepare', 'capability']);
@@ -60,7 +65,8 @@ const OPENS = new Set(['context', 'prepare', 'capability']);
  * proxy before a write is passed on: → null (pass on) or `{status, error, detail}` (answered, not passed on).
  * `onEvent({type, …})` hears every opened context, action, timeout and cap (the arena's event log).
  */
-export function createFairPlayGate({ generalId, limits = ARENA_FAIRPLAY, now = () => Date.now(), onEvent = () => {} } = {}) {
+// `daily` (owner Q-V703-2 (c)): `{spend(day) → boolean}` — the cross-world ledger (act-ledger.mjs); default: this gate's own count.
+export function createFairPlayGate({ generalId, limits = ARENA_FAIRPLAY, now = () => Date.now(), onEvent = () => {}, daily = null } = {}) {
   if (typeof generalId !== 'string' || !generalId) throw new Error('fair-play gate: generalId');
   const opened = new Map();   // family → ms of its last context
   const counts = { acts: 0, timeouts: 0, noContext: 0, capped: 0 };
@@ -81,13 +87,20 @@ export function createFairPlayGate({ generalId, limits = ARENA_FAIRPLAY, now = (
       }
       const d = Math.floor(t / 86_400_000);
       if (d !== dayOf) { dayOf = d; today = 0; }
-      if (today >= limits.actsPerDay) { counts.capped++; event({ type: 'cap', family: r.family }); return { status: 429, error: 'ArenaDailyCap', detail: `${limits.actsPerDay} actions a day (UTC), the same as a person`, retryAt: (d + 1) * 86_400_000 }; }
+      if (daily ? !daily.spend(d) : today >= limits.actsPerDay) { counts.capped++; event({ type: 'cap', family: r.family }); return { status: 429, error: 'ArenaDailyCap', detail: `${limits.actsPerDay} actions a day (UTC), the same as a person`, retryAt: (d + 1) * 86_400_000 }; }
       today++; counts.acts++; opened.delete(r.family);
       event({ type: 'act', family: r.family, heldMs: t - at });
       return null;
     },
     stats: () => ({ ...counts }),
   });
+}
+
+/** The same summary from per-type counts (event-log.mjs readCounts(...).byType — Q-V703-6: exact even when lines were capped). */
+export function fairPlaySummaryFromCounts(byType, limits = ARENA_FAIRPLAY) {
+  const n = t => byType?.[t] ?? 0, acts = n('act'), timeouts = n('timeout');
+  const share = acts + timeouts ? timeouts / (acts + timeouts) : 0;
+  return { acts, timeouts, noContext: n('no-context'), capped: n('cap'), timeoutShare: Math.round(share * 1000) / 1000, flagged: share > limits.timeoutShareFlag };
 }
 
 /** The fair-play summary of one General's events in one match (from the event log): what its 戦績カード carries. */

@@ -2,16 +2,21 @@
 // `--ai-generals <register.json>`). The register's lineup becomes the world's external residents (the ⑤B path, a
 // General = an external resident: its own key, its own relay pinned to it, its own public proxy); this module adds
 // what the arena needs on top: `arena.json` beside the world (who played as which General, the caps in force) and one
-// fair-play gate per General's proxy, whose events go to `arena-events.jsonl` (the 戦績カード's fairPlay summary).
-// Nothing reaches the page; nothing here holds a key.
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+// CAPS FILE per relay (owner Q-V703-1 (b), 2026-12-11: the caps live in the relay — relay-caps.mjs; the launcher
+// starts each General's relay, and the person's, with `--arena-caps <file>`). The daily count is summed per General
+// across all worlds in the register's ledger (`<register>.acts.json`, Q-V703-2 (c)); events go to
+// `arena-events.jsonl` with per-type counts in `arena-counts-<id>.json` (Q-V703-6). Nothing reaches the page; nothing
+// here holds a key.
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { arenaLineup } from './generals.mjs';
-import { ARENA_FAIRPLAY, createFairPlayGate } from './fairplay.mjs';
+import { ARENA_FAIRPLAY } from './fairplay.mjs';
+import { capsFor } from './relay-caps.mjs';
+import { ledgerFileOf } from './act-ledger.mjs';
 
 export const ARENA_WORLD_SCHEMA = 'wylls-arena-world-v1';
 
-/** `--ai-generals <file>` → the lineup `[{id, playKey, creator}]` (admitted Generals, one per creator), or a refusal code. */
+/** `--ai-generals <file>` → the lineup `[{id, playKey, creator, smoke?}]` (one per creator), or a refusal code. */
 export function lineupFromRegisterFile(file, read = f => readFileSync(f, 'utf8')) {
   let reg;
   try { reg = JSON.parse(read(file)); } catch { return { error: 'InvalidAiGenerals' }; }
@@ -22,29 +27,26 @@ export function lineupFromRegisterFile(file, read = f => readFileSync(f, 'utf8')
 }
 
 /**
- * The arena side of one world: writes `arena.json` (flag wx: one per world) and returns `gateFor(playKey)` — the
- * fair-play gate of that General's proxy, logging to `arena-events.jsonl`.
+ * The arena side of one world: writes `arena.json` (flag wx: one per world) and returns the caps file of each relay:
+ * `capsFileFor(playKey)` (a General's) and `personCapsFile(wallet)` (the person's: Q-AIM-8 equal caps, no staleness window).
  */
 export function startArenaWorld({ dir, lineup, register, now = () => Date.now(), limits = ARENA_FAIRPLAY }) {
   const byKey = new Map(lineup.map(g => [g.playKey, g]));
-  const events = path.join(dir, 'arena-events.jsonl');
-  writeFileSync(path.join(dir, 'arena.json'), JSON.stringify({ schema: ARENA_WORLD_SCHEMA, test_only: true, register, startedAt: now(), generals: lineup, limits, personCaps: { actsPerDay: limits.actsPerDay, oneActionPerTurn: true } }), { flag: 'wx' });
-  const log = e => { try { appendFileSync(events, JSON.stringify(e) + '\n'); } catch { /* the log never refuses a play */ } };
+  const ledger = ledgerFileOf(register);
+  writeFileSync(path.join(dir, 'arena.json'), JSON.stringify({ schema: ARENA_WORLD_SCHEMA, test_only: true, register, startedAt: now(), generals: lineup, limits, ledger,
+    personCaps: { actsPerDay: limits.actsPerDay, oneActionPerTurn: true }, capsAt: 'relay' }), { flag: 'wx' });
+  const write = (name, caps) => { const f = path.join(dir, name); writeFileSync(f, JSON.stringify(caps), { flag: 'wx' }); return f; };
   return Object.freeze({
-    events,
-    /** (owner Q-AIM-8 "equal caps") the person's proxy gate: the same daily allowance, no action timeout (a page waits for its owner). */
-    personGate(wallet) {
-      return createFairPlayGate({ generalId: 'person', limits: { ...limits, actionTimeoutMs: Number.MAX_SAFE_INTEGER }, now, onEvent: e => log({ ...e, person: wallet }) });
-    },
-    gateFor(playKey) {
+    events: path.join(dir, 'arena-events.jsonl'), ledger,
+    capsFileFor(playKey) {
       const g = byKey.get(playKey);
-      if (!g) return null;
-      return createFairPlayGate({ generalId: g.id, limits, now, onEvent: log });
+      return g ? write(`arena-caps-${g.id}.json`, capsFor({ id: g.id, ledgerKey: g.id, limits, ledger, dir })) : null;
     },
+    personCapsFile(wallet) { return write('arena-caps-person.json', capsFor({ id: 'person', ledgerKey: `person:${wallet}`, person: true, limits, ledger, dir })); },
   });
 }
 
-/** The events of one General in a world's `arena-events.jsonl`. */
+/** The events of one General in a world's `arena-events.jsonl` (lines are capped — prefer event-log.mjs readCounts). */
 export function arenaEventsOf(text, generalId) {
   return String(text).split('\n').filter(Boolean).flatMap(l => { try { const e = JSON.parse(l); return e.general === generalId ? [e] : []; } catch { return []; } });
 }

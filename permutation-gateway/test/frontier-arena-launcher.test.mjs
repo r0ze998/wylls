@@ -12,8 +12,7 @@ import { parseConfig, startWorld, NATURAL_WORLD_PRESET } from '../src/frontier/l
 import * as LP from '../../permutation-server/web/frontier/flocalplay.mjs';
 import { seasonAddresses } from '../../permutation-server/web/frontier/faddr.mjs';
 import { admitGeneral, emptyRegister, registerGeneral } from '../src/frontier/arena/generals.mjs';
-import { arenaEventsOf, lineupFromRegisterFile } from '../src/frontier/arena/arena-world.mjs';
-import { fairPlaySummary } from '../src/frontier/arena/fairplay.mjs';
+import { lineupFromRegisterFile } from '../src/frontier/arena/arena-world.mjs';
 
 const WALLET = 'BbPGAbHDvV5U43zQ5E8FmSnEzZ7r2vwWAZWTNAPTTSUT';
 const EXT = ['5fQPsn8hoaVddFG26cWQ5QFdqxWtUPNaZ9zH2E6LYzFn', 'C676sUVBzYBPsrUhf931tBwdM4XczCaG4jpChGnmMSwJ'];
@@ -80,54 +79,31 @@ test('--ai-generals: the register\'s admitted Generals are the external resident
   assert.deepEqual(lineupFromRegisterFile(regFile).lineup.map(g => g.creator), ['kai', 'mio']);
 });
 
-test('a General\'s proxy: a submit with no context or past the timeout is answered by the gate (never reaches its relay); the events are logged', { timeout: 60000 }, async t => {
+test('Q-V703-1 (b): the caps live in the relays — each General\'s relay and the person\'s get --arena-caps <file>; the proxies pass writes on', { timeout: 60000 }, async t => {
   const { tmp, c, regFile } = await tree(t);
   const cfg = { ...c, arena: { register: regFile, lineup: lineupFromRegisterFile(regFile).lineup, limits: { actionTimeoutMs: 1000, actsPerDay: 2, timeoutShareFlag: 0.2 } } };
-  // (the gate's clock is the wall clock in the launcher; the limits are shortened for this test only)
   const w = await startWorld(cfg, WALLET, 0, () => {}, undefined, { external: EXT });
   t.after(() => w.stop());
   assert.deepEqual(w.external, { [EXT[0]]: 'http://localhost:41514', [EXT[1]]: 'http://localhost:41516' });
-  const post = (port, route) => fetch(`http://localhost:${port}${route}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://localhost:41502' }, body: '{}' });
-  const r1 = await post(41514, '/gw/f/local-play/act/submit');
-  assert.deepEqual([r1.status, (await r1.json()).error], [409, 'ArenaNoContext']);
-  assert.equal((await post(41514, '/gw/f/local-play/act/context')).status, 200);
-  const ok = await post(41514, '/gw/f/local-play/act/submit');
-  assert.deepEqual([ok.status, (await ok.json()).path], [200, '/f/local-play/act/submit'], 'within the window: passed on to ITS relay');
-  assert.equal((await post(41514, '/gw/f/local-play/march/capability')).status, 200);
-  await new Promise(r => setTimeout(r, 1100));
-  const late = await post(41514, '/gw/f/local-play/march/submit');
-  assert.deepEqual([late.status, (await late.json()).error], [408, 'ArenaActionTimeout']);
-  await post(41514, '/gw/f/local-play/act/context'); assert.equal((await post(41514, '/gw/f/local-play/act/submit')).status, 200);
-  await post(41514, '/gw/f/local-play/act/context');
-  const capped = await post(41514, '/gw/f/local-play/act/submit');
-  assert.deepEqual([capped.status, (await capped.json()).error], [429, 'ArenaDailyCap']);
-  // the other General's gate is its own
-  await post(41516, '/gw/f/local-play/act/context'); assert.equal((await post(41516, '/gw/f/local-play/act/submit')).status, 200);
-  // reads pass untouched; the relay saw exactly what the gate passed on
-  assert.equal((await fetch('http://localhost:41514/h/status')).status, 200);
-  const seen = (await fsp.readFile(path.join(tmp, 'seen-41515.log'), 'utf8')).trim().split('\n');
-  assert.deepEqual(seen, ['POST /f/local-play/act/context', 'POST /f/local-play/act/submit', 'POST /f/local-play/march/capability', 'POST /f/local-play/act/context', 'POST /f/local-play/act/submit', 'POST /f/local-play/act/context']);
   const dir = path.join(c.data, (await fsp.readdir(c.data))[0]);
   const arena = JSON.parse(await fsp.readFile(path.join(dir, 'arena.json'), 'utf8'));
-  assert.deepEqual([arena.schema, arena.test_only, arena.generals.map(g => g.playKey), arena.limits.actsPerDay], ['wylls-arena-world-v1', true, EXT, 2]);
-  const ev = await fsp.readFile(path.join(dir, 'arena-events.jsonl'), 'utf8');
-  const s0 = fairPlaySummary(arenaEventsOf(ev, arena.generals[0].id));
-  assert.deepEqual([s0.acts, s0.timeouts, s0.noContext, s0.capped, s0.flagged], [2, 1, 1, 1, true]);
-  assert.equal(fairPlaySummary(arenaEventsOf(ev, arena.generals[1].id)).acts, 1);
-  // owner Q-AIM-8 "equal caps": the PERSON in an arena world gets the same turn cap (their relay: --resident-turns on the
-  // residents' lease directory) and the same daily allowance on their proxy (no action timeout for a person)
-  const relayArgs = JSON.parse(await fsp.readFile(path.join(tmp, 'relay-41507.json'), 'utf8'));
-  const g0 = JSON.parse(await fsp.readFile(path.join(tmp, 'relay-41515.json'), 'utf8'));
+  assert.deepEqual([arena.schema, arena.test_only, arena.generals.map(g => g.playKey), arena.limits.actsPerDay, arena.capsAt, arena.ledger], ['wylls-arena-world-v1', true, EXT, 2, 'relay', `${regFile}.acts.json`]);
   const at = (a, k) => a[a.indexOf(k) + 1];
-  assert.equal(at(relayArgs, '--wallet'), WALLET);
-  assert.equal(at(relayArgs, '--resident-turns'), at(g0, '--resident-turns'), 'one lease directory for the person and the Generals');
-  assert.equal((await post(41506, '/gw/f/local-play/act/submit')).status, 409, 'the person\'s proxy has its gate too');
-  await post(41506, '/gw/f/local-play/act/context'); await new Promise(r => setTimeout(r, 1100));
-  assert.equal((await post(41506, '/gw/f/local-play/act/submit')).status, 200, 'no action timeout for a person');
-  await post(41506, '/gw/f/local-play/act/context'); assert.equal((await post(41506, '/gw/f/local-play/act/submit')).status, 200);
-  await post(41506, '/gw/f/local-play/act/context');
-  assert.equal((await post(41506, '/gw/f/local-play/act/submit')).status, 429, 'the same daily allowance as a General');
-  // the external roster is the ⑤B one, unchanged
+  const g0 = JSON.parse(await fsp.readFile(path.join(tmp, 'relay-41515.json'), 'utf8')), g1 = JSON.parse(await fsp.readFile(path.join(tmp, 'relay-41517.json'), 'utf8'));
+  const person = JSON.parse(await fsp.readFile(path.join(tmp, 'relay-41507.json'), 'utf8'));
+  const caps = async a => JSON.parse(await fsp.readFile(at(a, '--arena-caps'), 'utf8'));
+  const [c0, c1, cp] = [await caps(g0), await caps(g1), await caps(person)];
+  assert.deepEqual([c0.id, c0.ledgerKey, c0.limits.actionTimeoutMs, c0.limits.actsPerDay, c0.ledger, c0.dir], [arena.generals[0].id, arena.generals[0].id, 1000, 2, `${regFile}.acts.json`, dir]);
+  assert.equal(c1.id, arena.generals[1].id);
+  // owner Q-AIM-8 "equal caps": the PERSON's relay — one action per turn on the residents' lease directory and the
+  // same daily allowance in the relay (no staleness window for a page)
+  assert.deepEqual([at(person, '--wallet'), cp.id, cp.ledgerKey, cp.person, cp.limits.actsPerDay, cp.limits.actionTimeoutMs], [WALLET, 'person', `person:${WALLET}`, true, 2, Number.MAX_SAFE_INTEGER]);
+  assert.equal(at(person, '--resident-turns'), at(g0, '--resident-turns'), 'one lease directory for the person and the Generals');
+  // the proxies no longer gate (one count in one place: the relay); a write reaches the General's own relay
+  const post = (port, route) => fetch(`http://localhost:${port}${route}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://localhost:41502' }, body: '{}' });
+  const r = await post(41514, '/gw/f/local-play/act/submit');
+  assert.deepEqual([r.status, (await r.json()).path], [200, '/f/local-play/act/submit'], 'passed on — the real relay applies the caps (frontier-arena-relay-caps)');
+  assert.equal((await fetch('http://localhost:41514/h/status')).status, 200);
   assert.deepEqual(JSON.parse(await fsp.readFile(path.join(dir, 'externals.json'), 'utf8')).wallets, EXT);
   await w.stop();
   await assert.rejects(fetch('http://localhost:41514/h/status'));
