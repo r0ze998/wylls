@@ -87,13 +87,13 @@ test('Q-V703-1 (b): the caps live in the relays — each General\'s relay and th
   assert.deepEqual(w.external, { [EXT[0]]: 'http://localhost:41514', [EXT[1]]: 'http://localhost:41516' });
   const dir = path.join(c.data, (await fsp.readdir(c.data))[0]);
   const arena = JSON.parse(await fsp.readFile(path.join(dir, 'arena.json'), 'utf8'));
-  assert.deepEqual([arena.schema, arena.test_only, arena.generals.map(g => g.playKey), arena.limits.actsPerDay, arena.capsAt, arena.ledger], ['wylls-arena-world-v1', true, EXT, 2, 'relay', `${regFile}.acts.json`]);
+  assert.deepEqual([arena.schema, arena.test_only, arena.generals.map(g => g.playKey), arena.limits.actsPerDay, arena.capsAt, arena.ledger], ['wylls-arena-world-v1', true, EXT, 2, 'relay', `${regFile}.acts.d`]);
   const at = (a, k) => a[a.indexOf(k) + 1];
   const g0 = JSON.parse(await fsp.readFile(path.join(tmp, 'relay-41515.json'), 'utf8')), g1 = JSON.parse(await fsp.readFile(path.join(tmp, 'relay-41517.json'), 'utf8'));
   const person = JSON.parse(await fsp.readFile(path.join(tmp, 'relay-41507.json'), 'utf8'));
   const caps = async a => JSON.parse(await fsp.readFile(at(a, '--arena-caps'), 'utf8'));
   const [c0, c1, cp] = [await caps(g0), await caps(g1), await caps(person)];
-  assert.deepEqual([c0.id, c0.ledgerKey, c0.limits.actionTimeoutMs, c0.limits.actsPerDay, c0.ledger, c0.dir], [arena.generals[0].id, arena.generals[0].id, 1000, 2, `${regFile}.acts.json`, dir]);
+  assert.deepEqual([c0.id, c0.ledgerKey, c0.limits.actionTimeoutMs, c0.limits.actsPerDay, c0.ledger, c0.dir], [arena.generals[0].id, arena.generals[0].id, 1000, 2, `${regFile}.acts.d`, dir]);
   assert.equal(c1.id, arena.generals[1].id);
   // owner Q-AIM-8 "equal caps": the PERSON's relay — one action per turn on the residents' lease directory and the
   // same daily allowance in the relay (no staleness window for a page)

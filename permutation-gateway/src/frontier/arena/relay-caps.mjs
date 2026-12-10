@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { ARENA_FAIRPLAY, createFairPlayGate } from './fairplay.mjs';
-import { createActLedger } from './act-ledger.mjs';
+import { createActLedger, LedgerTampered } from './act-ledger.mjs';
 import { createEventLog } from './event-log.mjs';
 
 export const ARENA_CAPS_SCHEMA = 'wylls-arena-relay-caps-v1';
@@ -22,7 +22,12 @@ export function arenaCaps(c) {
   if (!abs(c.ledger) || !abs(c.dir)) bad('ledger and dir must be absolute paths');
   const l = c.limits ?? {};
   if (!(Number.isSafeInteger(l.actionTimeoutMs) && l.actionTimeoutMs > 0) || !(Number.isSafeInteger(l.actsPerDay) && l.actsPerDay >= 0) || !(l.timeoutShareFlag >= 0 && l.timeoutShareFlag <= 1)) bad('limits');
-  return Object.freeze({ schema: c.schema, id: c.id, ledgerKey: c.ledgerKey, person: c.person === true, limits: Object.freeze({ ...l }), ledger: c.ledger, dir: c.dir });
+  // (F-D3: the head of this key's ledger chain when the world started — a later shorter or different chain is tampering;
+  //  `{tampered}`: the launcher already found the chain broken → this relay refuses every counted action)
+  const a = c.ledgerAnchor ?? null;
+  if (a !== null && !(typeof a.tampered === 'string' || (Number.isSafeInteger(a.n) && a.n >= 0 && /^[0-9a-f]{64}$/.test(a.h)))) bad('ledgerAnchor');
+  return Object.freeze({ schema: c.schema, id: c.id, ledgerKey: c.ledgerKey, person: c.person === true, limits: Object.freeze({ ...l }), ledger: c.ledger, dir: c.dir,
+    ledgerAnchor: a === null ? null : Object.freeze({ ...a }) });
 }
 
 export const readArenaCaps = file => arenaCaps(JSON.parse(readFileSync(file, 'utf8')));
@@ -30,14 +35,23 @@ export const readArenaCaps = file => arenaCaps(JSON.parse(readFileSync(file, 'ut
 /** The relay's gate for one caps object: `before(path)` → null | {status, error, detail, retryAt?} (fairplay.mjs shape). */
 export function createRelayArenaGate(caps, { now = () => Date.now() } = {}) {
   const c = arenaCaps(caps);
-  const ledger = createActLedger(c.ledger, { now });
+  const ledger = createActLedger(c.ledger, { now, anchors: c.ledgerAnchor?.n !== undefined ? { [c.ledgerKey]: c.ledgerAnchor } : {} });
+  const spend = day => {
+    if (c.ledgerAnchor?.tampered) throw new LedgerTampered(c.ledgerKey, c.ledger, c.ledgerAnchor.tampered);
+    return ledger.reserve(c.ledgerKey, day, c.limits.actsPerDay).ok;
+  };
   const log = createEventLog({ dir: c.dir, id: c.id });
   const gate = createFairPlayGate({ generalId: c.id, limits: c.limits, now, onEvent: e => log.write({ ...e, at: now(), via: 'relay' }),
-    daily: { spend: day => ledger.spend(c.ledgerKey, day, c.limits.actsPerDay).ok } });
+    daily: { spend } });
   // (verify-703-delta: a ledger that cannot be written — its lock held, its file unwritable — must not end the relay
   //  process (the throw escaped the request handler). The action is refused, nothing is sent, the relay stays up.)
   return Object.freeze({ ...gate, before(path) {
     try { return gate.before(path); } catch (e) {
+      // (F-D3: a ledger changed outside the arena fails CLOSED for this key, with words the operator can act on)
+      if (e?.code === 'ArenaLedgerTampered') {
+        log.write({ general: c.id, type: 'ledger-tampered', at: now(), via: 'relay' });
+        return { status: 503, error: 'ArenaLedgerTampered', detail: `${e.message} — this one's counted actions are refused until the operator restores the ledger or starts it again on purpose` };
+      }
       log.write({ general: c.id, type: 'ledger-fault', at: now(), via: 'relay' });
       return { status: 503, error: 'ArenaLedgerUnavailable', detail: 'the daily count could not be written; nothing was sent — try again' };
     }
@@ -45,7 +59,7 @@ export function createRelayArenaGate(caps, { now = () => Date.now() } = {}) {
 }
 
 /** The caps object the launcher writes for a General (`id` = General ID) or the person (`id` = 'person'). */
-export function capsFor({ id, ledgerKey, person = false, limits = ARENA_FAIRPLAY, ledger, dir }) {
+export function capsFor({ id, ledgerKey, person = false, limits = ARENA_FAIRPLAY, ledger, dir, ledgerAnchor = null }) {
   return arenaCaps({ schema: ARENA_CAPS_SCHEMA, id, ledgerKey, person,
-    limits: person ? { ...limits, actionTimeoutMs: Number.MAX_SAFE_INTEGER } : { ...limits }, ledger, dir });
+    limits: person ? { ...limits, actionTimeoutMs: Number.MAX_SAFE_INTEGER } : { ...limits }, ledger, dir, ledgerAnchor });
 }
