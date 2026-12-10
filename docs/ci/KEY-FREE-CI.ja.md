@@ -167,7 +167,7 @@
 - 片側の変更が、もう片側の変更によって初めて試験に届く場合（main の新しい import が PR の変えた src に届く、など）は、どちらのレビューも読んでいません。数の関門と `closure files changed` の一覧だけが頼りです。
 - 道具の試験は `scripts/ci/repin-node-key-reviewed.test.mjs` です。CI では `devnet-dry-run` job の「Re-pin tool tests (key-free)」（`scripts/ci/node-keyfree.sh scripts/ci repin-node-key-reviewed.test.mjs`）が動かします。一時 repository の中で本物の `git merge` をするだけで、build・署名・通信はありません。
 
-### マージ列車（2026-12-08〜10、列車 1〜6・7b・9〜11：#624・#628・#633・#635・#637・#640・#648・#651・#653・#655。列車 12 の #656・#657 は CI で本物の失敗が出て閉じました）
+### マージ列車（2026-12-08〜10、列車 1〜6・7b・9〜11・13〜15：#624・#628・#633・#635・#637・#640・#648・#651・#653・#655・#660（列車 13、試験だけ）・#663（列車 14）・#664（列車 15、文書だけ）。列車 12 の #656・#657 は CI で本物の失敗が出て閉じました）
 
 検証済みの PR をまとめて 1 本の branch（`grok/train-N`）にマージし、CI を 1 回だけ回して `main` に入れるやり方です。手順は repo の中の道具だけで動きますが、手順書そのものと補助スクリプトは repo の外（管理側の作業記録）にあります：`~/Projects/wylls-grok-state/reports/merge-train.md` の「HANDOFF」と、`~/Projects/wylls-grok-state/evidence/merge-train/scripts/`（`merge-one.sh`・`merge-one-refs.sh`・`take-digit-refs.py`・`take-train-refs.py`・`hand-pin.py`・`fix-demo-refs.py`・`union-check.sh`・`mute-game.mjs`・`live-smoke.mjs`）。repo の側で決まっていることだけを書きます。
 
