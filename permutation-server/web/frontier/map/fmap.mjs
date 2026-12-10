@@ -41,7 +41,8 @@ import { createTerrain } from './terrain.mjs';
 import { visibleProvinces } from './viewport.mjs';
 export { visibleProvinces } from './viewport.mjs';
 import { INERT_CTX, SpriteArt, artSize, farRes, terrainLookup, tileSea } from './sprites.mjs';
-import { paintSheet, paintTable, sheetOf, tableShows } from './table.mjs';
+import { sheetOf } from './table.mjs';
+import { paintSurround } from './surround.mjs';
 import { CloudSea, DRIFT_SPEED, SEA_BAKES, SEA_DRAWN, seaExtent, seaField, seaResFar } from './cloudsea.mjs';
 import { project, RADIUS, FLATTEN } from '../../map.mjs';
 import { Camera, EASE, FAR_CAP, MOVE_MS, ZOOM_GIVE, centreReach, chartZoomMin, clampCentre, fitView, freeBox, reducedMotion } from './camera.mjs';
@@ -225,7 +226,7 @@ export const FAR_ZOOM_CAP = FAR_CAP;
 /** A change of level of detail dissolves over this long (ms), after waiting at most LOD_HOLD_MS for the new level's art. */
 export const LOD_FADE_MS = 280;
 export const LOD_HOLD_MS = 700;
-/** The opening fades in from the bare table over this long (ms). */
+/** The opening fades in from the bare surround (map/surround.mjs) over this long (ms). */
 export const REVEAL_MS = 520;
 /** The dissolve's still is gone once the zoom has travelled this far from it (natural log of the zoom ratio). */
 export const LOD_FADE_DRIFT = 0.32;
@@ -234,14 +235,10 @@ export const LOD_FADE_DRIFT = 0.32;
  * pixels each (about 36 MB): a larger canvas is painted whole every frame, as before.
  */
 export const STILL_MAX_PIXELS = 11_000_000;
-/** The picture of the table and the sheet kept under the world has at most this many pixels. */
+/** The picture of the surround kept under the world (map/surround.mjs: the endless sea, the paper under the land) has at most this many pixels. */
 export const BACKDROP_PIXELS = 6_000_000;
 /** While the camera travels, the kept sheet under the land serves until the zoom has grown this much past the fineness it was made at. */
 export const BACKDROP_STRETCH = 1.4;
-/** After the camera has come to rest the sheet under the world is laid properly this much later (ms): not in the frame the camera arrives in. */
-export const BACKDROP_IDLE_MS = 450;
-/** The whole sheet as one picture, for a travelling camera (FrontierMap.quickSheet): at most this many pixels. */
-export const SHEET_PIXELS = 4_000_000;
 /** A kept sheet this much coarser than the budget would allow for the picture at hand still serves it (it was made for the apron's larger box). */
 export const BACKDROP_SHARE = 0.76;
 /** On a screen of one device pixel per CSS pixel the tilted ground is painted this much finer (the near half of the board is drawn larger than life). */
@@ -881,21 +878,11 @@ export class FrontierMap {
     const tall = this.size().height, left = tall > 0 ? 1 - Math.max(0, inset?.bottom ?? 0) / tall : 1;
     set(d, '--map-haze-h', left >= HAZE_FREE ? 'none' : `${Math.round(tall * HAZE_SHARE * Math.max(HAZE_BAND_MIN, left / HAZE_FREE))}px`);
   }
-  /**
-   * The sheet's outline as the picture shows it, for the haze (which lies on the sheet, never on the table beyond
-   * it): `none` while the whole picture is on the sheet, else a CSS polygon in px from the map's corner. The sheet
-   * is a rectangle on the board, so it is seen as a trapezoid: its part on the ground canvas, corner by corner.
-   */
+  /** The haze's clip (CSS clip-path for `--map-sheet`): always `none` now. */
   sheetClip(v, size, T, G) {
-    if (T.flat) return 'none';
-    const sh = sheetOf(this.sheetRings()), m = HAZE_INSET;
-    const sx = x => (x - v.x) * v.zoom + size.width / 2, sy = y => (y - v.y) * v.zoom + size.height / 2;
-    const x0 = sx(-sh.x + m), x1 = sx(sh.x - m), y0 = sy(-sh.y + m), y1 = sy(sh.y - m);
-    if (T.quad().every(p => p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1)) return 'none';
-    // (kept to the ground canvas: a corner far below the picture would lie behind the eye)
-    const a0 = Math.max(x0, G.left), a1 = Math.min(x1, G.left + G.width), b0 = Math.max(y0, G.top), b1 = Math.min(y1, G.top + G.height);
-    if (!(a1 > a0) || !(b1 > b0)) return 'polygon(0 0)';
-    return `polygon(${[[a0, b0], [a1, b0], [a1, b1], [a0, b1]].map(([x, y]) => { const p = T.toBox(x, y); return `${p.x.toFixed(1)}px ${p.y.toFixed(1)}px`; }).join(', ')})`;
+    // (infinite-map, owner r0ze 2026-12-10: the world has no outer edge any more — no sheet lying on a table — so the
+    // haze of a tilted board's far edge lies over the whole board, sea and land alike: never cut along a line)
+    return 'none';
   }
   /** What the page's sheets cover of the canvas (read once a frame at most). */
   inset() {
@@ -1954,7 +1941,7 @@ export class FrontierMap {
       if (start) this.hold(start);
       this.reveal = undefined;
     } else if (prev?.title) {
-      // the title was put away: the opening plays now, from where the camera waited behind it, and the land comes out of the bare table
+      // the title was put away: the opening plays now, from where the camera waited behind it, and the land comes out of the bare surround
       if (start) this.cam.from(was, { ms: MOVE_MS.open, ease: EASE.outCubic, anchor: f });
       this.reveal = now;
     } else if (!prev) {
@@ -2003,8 +1990,8 @@ export class FrontierMap {
     if (gcv.width !== W || gcv.height !== H) { gcv.width = W; gcv.height = H; this.sceneKey = null; this.fade = null; }
     const OW = Math.round(width * dpr), OH = Math.round(height * dpr);
     if (staged && (this.canvas.width !== OW || this.canvas.height !== OH)) { this.canvas.width = OW; this.canvas.height = OH; }
-    // the table the world's sheet lies on (map/table.mjs): stained boards and a pool of lamp light, laid on the world
-    const table = (g, view = groundView(this.cam.drawn, G)) => paintTable(g, { view, size: gsize, ratio: gr, sheet: sheetOf(this.sheetRings()), bare: true });
+    // what the world lies in (infinite-map: no table, no sheet): the endless surround, map/surround.mjs
+    const table = (g, view = groundView(this.cam.drawn, G)) => this.paintSurroundAt(g, view, gsize, gr);
     const inset = this.inset();
     // the depth dressing: on the page, over the stage (custom properties of #map-dress); on a map without a stage, in the canvas
     const dressing = (zoom, deg = 0, shown = 1, haze = 1, sheet = 'none', dusk = 0) => {
@@ -2020,13 +2007,14 @@ export class FrontierMap {
     // (the camera, the sheet and the chart reach the recorded wide land too: rings past the opened ones, map/wideland.mjs)
     this.wideReach = src.wideLand?.reach ?? 0;
     if (!this.open(src, size, { dpr, now })) {
-      // who is looking is not known yet: the table and the bare sheet, seen from the seat. Never the world first, and
+      // who is looking is not known yet: the bare land in its endless surround, seen from the seat. Never the world first, and
       // nothing that says who the viewer is or is not (UX brief §12.3). Painted once: it does not change
       // (on the ground canvas itself, the stage at the seat's angle, under the page's own haze: the opening's dive
       // begins as this very picture)
       const wv = this.waitView(size, inset), key = `${W}x${H}|${this.rings}|${wv.x.toFixed(1)},${wv.y.toFixed(1)},${wv.zoom.toFixed(4)}`;
       const WT = tiltGeo(size, this.tiltMax, this.persp);
-      if (this.bare !== key) { this.paintWait(ctx, wv, G, gsize, gr); this.bare = key; }
+      // (kept while the surround's pieces are all there; painted again while some are still on their way)
+      if (this.bare !== key) this.bare = this.paintWait(ctx, wv, G, gsize, gr) > 0 ? null : key;
       /** The waiting picture's view while it shows: the opening's dive begins exactly there. */
       this.waitAt = wv;
       wipe();
@@ -2089,7 +2077,7 @@ export class FrontierMap {
     if (lod !== 'tile' && this.layers) this.layers = null;
     if (lod !== 'tile' && this.apron) this.apron = null;
     if (dive && dive.landAt === null) {
-      // The dive over the bare sheet (UX brief §13.4). The picture on screen is the sheet on its table, as the camera
+      // The dive over the bare land (UX brief §13.4). The picture on screen is the land in its surround, as the camera
       // sees it on its way down; the picture the camera flies to is made meanwhile, into a context that shows
       // nothing: its sprites are asked for, its ground, its relief and its pieces of the sea are made and kept, a
       // few milliseconds of it a frame. The land comes out of the paper once the province the camera flies to has its
@@ -2167,7 +2155,7 @@ export class FrontierMap {
         if (!this.cam.moving) this.dive = null;
       }
     } else if (this.reveal !== undefined && this.reveal !== null) {
-      // (the title was put away: out of the bare table)
+      // (the title was put away: out of the bare surround)
       const k = motion ? (now - this.reveal) / REVEAL_MS : 1;
       if (!(k < 1)) this.reveal = null;
       else {
@@ -2220,7 +2208,7 @@ export class FrontierMap {
   }
 
   /**
-   * Where the camera stands while nobody knows yet who is looking (UX brief §12.3): the whole sheet on its table, seen
+   * Where the camera stands while nobody knows yet who is looking (UX brief §12.3): the land and the frame round it (map/table.mjs sheetOf: a measure), seen
    * from the seat, in the part of the picture nothing covers. The flat view for a box `size`; the board is at its
    * full angle (the picture is the seat's, not the far view's flat chart).
    */
@@ -2232,26 +2220,26 @@ export class FrontierMap {
     return { x: -(s.x - size.width / 2) / zoom, y: -(s.y - size.height / 2) / zoom, zoom };
   }
   /**
-   * The waiting picture: the table, and on it the sheet with nothing drawn on it yet (its paper, its neatline, its
-   * rose), at the map's flat view `view`. The stage shows it at the seat's angle, under the page's own haze.
+   * The waiting picture: the open land's bare paper in the endless surround (map/surround.mjs), nothing drawn on it
+   * yet, at the map's flat view `view`. The stage shows it at the seat's angle, under the page's own haze.
    */
-  paintWait(g, view, G, gsize, ratio) { this.paintBare(g, groundView(view, G), gsize, ratio); }
+  paintWait(g, view, G, gsize, ratio) { return this.paintBare(g, groundView(view, G), gsize, ratio); }
   /**
-   * The bare sheet on its table at `gv`, the ground canvas's own flat view: the waiting picture, and every picture of
-   * the opening's dive until the land is there. The sheet is the one kept picture of it (`quickSheet`: a copy), so the
-   * waiting picture and the dive's first frame are the same pixels.
+   * The bare land in its surround at `gv`, the ground canvas's own flat view: the waiting picture, and every picture
+   * of the opening's dive until the land is there. The surround's pieces are kept (map/surround.mjs), so the waiting
+   * picture and the dive's first frame are the same pixels.
    */
   paintBare(g, gv, gsize, ratio) {
-    const sheet = sheetOf(this.sheetRings()), z = gv.zoom, hw = gsize.width / 2 / z, hh = gsize.height / 2 / z;
-    const box = { x0: gv.x - hw, y0: gv.y - hh, x1: gv.x + hw, y1: gv.y + hh };
-    const corners = [{ x: box.x0, y: box.y0 }, { x: box.x1, y: box.y0 }, { x: box.x1, y: box.y1 }, { x: box.x0, y: box.y1 }];
-    if (!this.quickSheet(g, { view: gv, size: gsize, ratio, sheet, corners, ringsOpen: this.rings ?? 1 })) {
-      // (no spare canvas to keep the sheet in: painted straight)
-      paintTable(g, { view: gv, size: gsize, ratio, sheet });
-      g.setTransform(ratio * z, 0, 0, ratio * z, ratio * (gsize.width / 2 - gv.x * z), ratio * (gsize.height / 2 - gv.y * z));
-      paintSheet(g, sheet, { box, res: farRes(z * ratio), zoom: z });
-    }
+    const r = this.paintSurroundAt(g, gv, gsize, ratio);
     g.setTransform(ratio, 0, 0, ratio, 0, 0);
+    return r.pending;
+  }
+  /** The surround over all of `g` at its flat view `view` (`size` CSS px, `ratio` device px per CSS px); paints again soon while pieces of it are on their way. */
+  paintSurroundAt(g, view, size, ratio) {
+    const r = paintSurround(g, { view, size, ratio, rings: this.seaName?.name ?? this.rings ?? 1 });
+    // (a resting picture kept with a stand-in square in it is made again: the still layers' key is dropped)
+    if (r.pending > 0) { this.dirty = true; if (this.layers) this.layers.key = null; this.invalidateSoon(60); }
+    return r;
   }
   /** Whether the province the opening flies to has its ground of the tile view, and no sprite is still on its way. */
   homeMade() {
@@ -2269,107 +2257,55 @@ export class FrontierMap {
   }
 
   /**
-   * What lies under the world: the table and the sheet (map/table.mjs). Both are still and lie on the world, so
-   * they are painted once into a picture of the part of the world around the view (a third wider on every side)
-   * and copied from it frame by frame; the picture is made again when the view leaves it or the zoom has moved a
-   * step. Deep inside the land nothing of either can show: one flat fill of paper stands in until the land's
-   * own bitmaps are there. `seen` and `corners`: the part of the world on the canvas.
+   * What lies under the world: the endless surround (map/surround.mjs — the sea round the open land, the paper under
+   * it; infinite-map, owner r0ze 2026-12-10: no table, no sheet, no edge). It is still and lies on the world, so it is
+   * copied from its kept pieces once into a picture of the part of the world around the view (a third wider on every
+   * side) and copied from that frame by frame; the picture is made again when the view leaves it, when the zoom has
+   * moved a step, or while some of its pieces were still on their way. Deep inside the land nothing of it can show:
+   * one flat fill of paper stands in until the land's own bitmaps are there. `seen`: the part of the world on the
+   * canvas. `direct`: the caller keeps the picture itself (the apron): the surround goes straight onto it.
    */
-  backdrop(g, { view, size, ratio, sheet, paperRes, seen, corners, ringsOpen, quick = false, direct = false }) {
+  backdrop(g, { view, size, ratio, seen, ringsOpen, direct = false }) {
     const W = g.canvas?.width ?? Math.round(size.width * ratio), H = g.canvas?.height ?? Math.round(size.height * ratio);
     g.setTransform(1, 0, 0, 1, 0, 0);
     // (inland: every sample of the picture has land five tiles deep around it; the land is close to convex)
-    const field = seaField(this.seaName?.rings === ringsOpen ? this.seaName.name : ringsOpen);
+    const name = this.seaName?.rings === ringsOpen ? this.seaName.name : ringsOpen;
+    const field = seaField(name);
     let inland = true;
     for (let j = 0; j < 4 && inland; j++) for (let i = 0; i < 5 && inland; i++) inland = field.inland(seen.x0 + ((seen.x1 - seen.x0) * i) / 4, seen.y0 + ((seen.y1 - seen.y0) * j) / 3);
-    if (inland) { g.fillStyle = CHART.paper; g.fillRect(0, 0, W, H); return; }
+    if (inland) { g.fillStyle = CHART.paper; g.fillRect(0, 0, W, H); return 0; }
+    if (direct) return this.paintSurroundAt(g, view, size, ratio).pending;
     const px = ratio * view.zoom, w = seen.x1 - seen.x0, h = seen.y1 - seen.y0;
-    const doc = this.canvas.ownerDocument;
     let b = this.under;
-    // while the camera travels a picture made a little finer than the screen serves a range of zooms; at rest it is
-    // made for the screen's own pixels (a plain copy, and sharp)
-    // (a pan, a drag, a glide: the zoom is not travelling. The picture is then made for this zoom's own pixels and
-    // copied, not stretched: a copy costs a third of a smoothed stretch of the whole canvas)
-    const zooming = this.cam.moving && Math.abs(Math.log(this.cam.drawn.zoom / this.cam.view.zoom)) > 1e-4;
-    const moving = zooming;
+    // while the zoom travels a picture made a little finer than the screen serves a range of zooms (stretched up to
+    // BACKDROP_STRETCH); at rest it is made for the screen's own pixels (a plain copy, and sharp). One already as fine
+    // as its budget allows serves any closer zoom; one made for a larger box serves too (BACKDROP_SHARE)
+    const moving = this.cam.moving && Math.abs(Math.log(this.cam.drawn.zoom / this.cam.view.zoom)) > 1e-4;
     const cap = wide => Math.sqrt(BACKDROP_PIXELS / (wide * wide * w * h));
-    const fits = b && b.rings === ringsOpen && b.paper === paperRes && seen.x0 >= b.x0 && seen.y0 >= b.y0 && seen.x1 <= b.x1 && seen.y1 <= b.y1
-      // (a picture already as fine as its budget allows serves any closer zoom, travelling or at rest: with the finer
-      // ground of the fix pass the travelling rule alone never held near the hero zoom, and the sheet was painted
-      // again on every frame of a flight, some 110 ms of each)
-      // (travelling, the sheet under the land may be stretched by up to BACKDROP_STRETCH before it is made again: paper
-      // in motion; made again at every 2% it was painted on most frames of a flight in)
-      // (counted from the zoom it was made at: where the pixel budget holds its fineness below the screen's, it was
-      // still made again on every frame of a flight in, as the budget's own limit rose with the narrowing view)
-      // (and one made for the apron's larger box, a little coarser for the same budget, serves the canvas's own
-      // picture too: BACKDROP_SHARE; else the two would make it again in turn)
+    const fits = b && b.rings === name && !b.pending && seen.x0 >= b.x0 && seen.y0 >= b.y0 && seen.x1 <= b.x1 && seen.y1 <= b.y1
       && ((moving ? px <= Math.max(b.res, b.px ?? 0) * BACKDROP_STRETCH && px >= b.res * 0.6 : Math.abs(px - b.res) < 1e-9) || (px > b.res && b.res >= cap(1.68) * BACKDROP_SHARE));
-    // (`quick`: the picture is travelling. Laying the paper for this picture costs a tenth of a second and more, and
-    // a flight did it three or four times. While the camera travels the picture is made from the whole sheet kept as
-    // one soft picture (quickSheet), which costs a copy; the paper is laid properly once the camera rests)
-    const serves = fits && (quick || !b.quick);
-    // (`direct`: the caller keeps the picture itself, the apron: nothing is kept here for it, the soft sheet goes straight onto it)
-    if (!serves && quick && direct && this.quickSheet(g, { view, size, ratio, sheet, corners, ringsOpen })) return;
-    if (!serves) {
+    if (!fits) {
       // a third more on every side (never more than BACKDROP_PIXELS in all)
       const x0 = seen.x0 - w * 0.34, y0 = seen.y0 - h * 0.34, bw = w * 1.68, bh = h * 1.68;
       const res = Math.min(moving ? px * 1.12 : px, cap(1.68));
       const cw = Math.max(1, Math.ceil(bw * res)), ch = Math.max(1, Math.ceil(bh * res));
-      const cv = b?.cv && b.cv.width === cw && b.cv.height === ch ? b.cv : spareCanvas(doc, cw, ch), bg = cv?.getContext?.('2d', { alpha: false });
-      if (!bg) {
-        // no spare canvas: straight onto the picture
-        if (tableShows(corners, sheet)) paintTable(g, { view, size, ratio, sheet });
-        g.setTransform(ratio * view.zoom, 0, 0, ratio * view.zoom, ratio * (size.width / 2 - view.x * view.zoom), ratio * (size.height / 2 - view.y * view.zoom));
-        paintSheet(g, sheet, { box: seen, res: paperRes, zoom: view.zoom });
-        return;
-      }
-      const box = { x0, y0, x1: x0 + bw, y1: y0 + bh };
-      const bview = { x: x0 + bw / 2, y: y0 + bh / 2, zoom: res }, bsize = { width: bw * res, height: bh * res };
-      const soft = quick && this.quickSheet(bg, { view: bview, size: bsize, ratio: 1, sheet, corners: [{ x: box.x0, y: box.y0 }, { x: box.x1, y: box.y0 }, { x: box.x1, y: box.y1 }, { x: box.x0, y: box.y1 }], ringsOpen });
-      if (!soft) {
-        paintTable(bg, { view: bview, size: bsize, ratio: 1, sheet });
-        bg.setTransform(res, 0, 0, res, -x0 * res, -y0 * res);
-        paintSheet(bg, sheet, { box, res: paperRes, zoom: view.zoom });
-      }
-      b = this.under = { cv, ...box, res, px, rings: ringsOpen, paper: paperRes, quick: !!soft };
+      const cv = b?.cv && b.cv.width === cw && b.cv.height === ch ? b.cv : spareCanvas(this.canvas.ownerDocument, cw, ch), bg = cv?.getContext?.('2d', { alpha: false });
+      // (no spare canvas: straight onto the picture)
+      if (!bg) return this.paintSurroundAt(g, view, size, ratio).pending;
+      const r = this.paintSurroundAt(bg, { x: x0 + bw / 2, y: y0 + bh / 2, zoom: res }, { width: bw * res, height: bh * res }, 1);
+      b = this.under = { cv, x0, y0, x1: x0 + bw, y1: y0 + bh, res, px, rings: name, pending: r.pending > 0 };
     }
     const k = b.res;
-    // (pixel for pixel when the picture was made for this zoom: a copy)
-    if (Math.abs(px - k) < 1e-9) { g.drawImage(b.cv, Math.round((seen.x0 - b.x0) * k), Math.round((seen.y0 - b.y0) * k), W, H, 0, 0, W, H); return; }
-    g.imageSmoothingEnabled = true;
-    g.drawImage(b.cv, (seen.x0 - b.x0) * k, (seen.y0 - b.y0) * k, w * k, h * k, 0, 0, W, H);
-  }
-
-  /**
-   * The whole sheet as one kept picture (its shadow, its paper, its edge, its neatline and rose; nothing round it),
-   * laid over the table: what stands in for the sheet under the world while the camera travels. Made once for a
-   * world's size, at most SHEET_PIXELS; soft close up, which a travelling picture forgives. Returns false where no
-   * spare canvas can be had (the caller paints the sheet itself).
-   */
-  quickSheet(g, { view, size, ratio, sheet, corners, ringsOpen }) {
-    let q = this.sheetPic;
-    if (!q || q.rings !== ringsOpen) {
-      // (room for the cast shadow: it reaches some 80 px of a small sheet's own measure past the edge)
-      const pad = 90 * Math.max(1, sheet.x / 1100), bw = 2 * (sheet.x + pad), bh = 2 * (sheet.y + pad);
-      const res = Math.min(1, Math.sqrt(SHEET_PIXELS / (bw * bh)));
-      const cv = spareCanvas(this.canvas.ownerDocument, Math.ceil(bw * res), Math.ceil(bh * res)), sg = cv?.getContext?.('2d');
-      if (!sg) return false;
-      sg.setTransform(res, 0, 0, res, (sheet.x + pad) * res, (sheet.y + pad) * res);
-      paintSheet(sg, sheet, { box: { x0: -sheet.x - pad, y0: -sheet.y - pad, x1: sheet.x + pad, y1: sheet.y + pad }, res, zoom: res });
-      q = this.sheetPic = { cv, rings: ringsOpen, x: -sheet.x - pad, y: -sheet.y - pad, w: bw, h: bh };
-    }
-    if (tableShows(corners, sheet)) paintTable(g, { view, size, ratio, sheet });
-    const z = view.zoom;
-    g.setTransform(ratio * z, 0, 0, ratio * z, ratio * (size.width / 2 - view.x * z), ratio * (size.height / 2 - view.y * z));
-    g.imageSmoothingEnabled = true;
-    g.drawImage(q.cv, q.x, q.y, q.w, q.h);
     g.setTransform(1, 0, 0, 1, 0, 0);
-    return true;
+    // (pixel for pixel when the picture was made for this zoom: a copy)
+    if (Math.abs(px - k) < 1e-9) g.drawImage(b.cv, Math.round((seen.x0 - b.x0) * k), Math.round((seen.y0 - b.y0) * k), W, H, 0, 0, W, H);
+    else { g.imageSmoothingEnabled = true; g.drawImage(b.cv, (seen.x0 - b.x0) * k, (seen.y0 - b.y0) * k, w * k, h * k, 0, 0, W, H); }
+    return b.pending ? 1 : 0;
   }
 
   /**
    * The apron (UX brief §12.7: what does not change while the camera travels is not painted again): the still ground
-   * of the tile view, the table, the sheet, the land's ground and the cloud sea lying on it, kept in one picture that
+   * of the tile view, the surround, the land's ground and the cloud sea lying on it, kept in one picture that
    * reaches APRON.margin device px past the canvas on every side. A travelling frame copies its part of it (pixel
    * for pixel while only the place changes; stretched a little while the zoom travels, between APRON.out and
    * APRON.in of the zoom it was made at) and paints only what stands and what lives. It is made again when the
@@ -2462,7 +2398,7 @@ export class FrontierMap {
     const { width, height } = size, z = view.zoom;
     const coarse = coarseChart(lod, z), chartCells = [];
     const world = [dpr * z, 0, 0, dpr * z, dpr * (width / 2 - view.x * z), dpr * (height / 2 - view.y * z)];
-    // what lies under the art: the table, and the provinces drawn as plain cells (no terrain yet, or no art);
+    // what lies under the art: the surround, and the provinces drawn as plain cells (no terrain yet, or no art);
     // painted onto the canvas, or once into the ground layer of a resting tile view
     const plain = [];
     const ringsOpen = src.ringsOpen ?? 1, own = src.own ?? [];
@@ -2473,22 +2409,13 @@ export class FrontierMap {
     // (the sea's name for this world, map/cloudsea.mjs seaExtent: the cloud lies over a sparse world's unseeded rings too)
     const seaRings = seaExtent(ringsOpen, src.seeded ?? null);
     this.seaName = { rings: ringsOpen, name: seaRings };
-    // the sheet the world is drawn on (map/table.mjs), and the table where the picture reaches past it. The paper's
-    // grain is made for the same resolution as the provinces' own sheets (the tile view's sprite set, the far
-    // bitmaps' step), so the paper is one
+    // the reach the (unused, SEA_DRAWN off) cloud sea is cut for: the opened rings and the recorded wide land past them
     const sheet = sheetOf(Math.max(ringsOpen, src.wideLand?.reach ?? 0));
-    const paperRes = lod === 'tile' ? artSize(RADIUS * Math.max(z, artZoom) * dpr).r / RADIUS : farRes((this.cam.moving ? Math.min(z, this.cam.view.zoom) : z) * dpr);
     const seen = { x0: view.x - width / 2 / z, y0: view.y - height / 2 / z, x1: view.x + width / 2 / z, y1: view.y + height / 2 / z };
     const corners = [{ x: seen.x0, y: seen.y0 }, { x: seen.x1, y: seen.y0 }, { x: seen.x1, y: seen.y1 }, { x: seen.x0, y: seen.y1 }];
-    // (travelling, and for a moment after: the paper is laid properly once the camera has rested BACKDROP_IDLE_MS,
-    // not in the frame it arrives in)
-    if (this.cam.moving || this.drag?.moved) this.movedAt = now;
-    const travelling = now - (this.movedAt ?? -Infinity) < BACKDROP_IDLE_MS;
-    if (!travelling && this.under?.quick && this.layers?.key) { this.layers.key = null; this.dirty = true; }
-    else if (travelling && this.under?.quick) this.invalidateSoon(BACKDROP_IDLE_MS);
     const under = g => {
       if (prep) return;
-      this.backdrop(g, { view, size, ratio: dpr, sheet, paperRes, seen, corners, ringsOpen, quick: travelling });
+      this.backdrop(g, { view, size, ratio: dpr, seen, ringsOpen });
       g.setTransform(...world);
       for (let i = 0; i < plain.length; i++) { globalThis.__frontierTrace?.(`scene: painter ${i + 1}/${plain.length}`); plain[i](g); }
     };
@@ -2620,7 +2547,7 @@ export class FrontierMap {
       if (coarse) F.KB = chartKeepView(KB, src, survey, F.fx);
     }
     this.chartKeeps = coarse && KB ? F.KB : null;
-    // a resting tile view: the still layers (the table is in the ground layer), then the animated ones
+    // a resting tile view: the still layers (the surround is in the ground layer), then the animated ones
     // (`between`: on the ground, under what stands on it: the viewer's land and the lit tiles, then the effects engine's ground pass)
     // the cloud sea: its still part (the bank and the puffs) and the light and shade that drift over it
     // (the sea's fineness: as fine as the screen; through a flight as fine as the coarser of where the flight began and
@@ -2654,7 +2581,7 @@ export class FrontierMap {
     globalThis.__frontierTrace?.('scene: layered');
     const layered = tileOpts && rest && !prep ? this.paintLayered(ctx, artTiles, tileOpts, world, now, under) : null;
     // a picture that travels (a pan, a drag, a glide, a flight inside the tile view): the still ground under it, the
-    // table, the sheet, the land's ground and the cloud sea, comes from the apron, a picture of it kept a little
+    // surround, the land's ground and the cloud sea, comes from the apron, a picture of it kept a little
     // larger than the canvas and moved with the camera; only what stands and what lives is painted afresh
     const apron = tileOpts && !layered && !still && !prep ? this.groundApron(ctx, { view, size, dpr, seen, ringsOpen, now, away: this.cam.moving && this.cam.view.zoom < z * 0.98, paint: (g, a) => {
       const az = a.view.zoom, aw = [dpr * az, 0, 0, dpr * az, dpr * (a.size.width / 2 - a.view.x * az), dpr * (a.size.height / 2 - a.view.y * az)];
@@ -2664,7 +2591,7 @@ export class FrontierMap {
         if (e.tiles) tiles.push(e.tiles);
         if (e.plain) cells.push(e.plain);
       }
-      this.backdrop(g, { view: a.view, size: a.size, ratio: dpr, sheet, paperRes, seen: a.box, corners: [{ x: a.box.x0, y: a.box.y0 }, { x: a.box.x1, y: a.box.y0 }, { x: a.box.x1, y: a.box.y1 }, { x: a.box.x0, y: a.box.y1 }], ringsOpen, quick: true, direct: true });
+      const surroundLeft = this.backdrop(g, { view: a.view, size: a.size, ratio: dpr, seen: a.box, ringsOpen, direct: true });
       g.setTransform(...aw);
       for (const f of cells) f(g);
       const had = this.art.misses;
@@ -2675,7 +2602,7 @@ export class FrontierMap {
       const zooming = this.cam.moving && Math.abs(Math.log(this.cam.drawn.zoom / this.cam.view.zoom)) > 1e-4;
       const r = SEA_DRAWN ? this.sea.paint(g, { box: a.box, res: seaResFar(seaZoom * Math.min(dpr, this.dpr())), ringsOpen: seaRings, sheet, now: fxNow(), still: reducedMotion(), part: zooming ? 'still' : null }) : { pending: 0, rough: 0 };
       rough += r.rough ?? 0;
-      return { whole: this.art.misses === had && !r.pending && cells.length === 0 };
+      return { whole: this.art.misses === had && !r.pending && !surroundLeft && cells.length === 0 };
     } }) : null;
     if (apron && !apron.whole) { pending++; this.dirty = true; }
     if (!layered && !apron) under(ctx);
@@ -2849,7 +2776,7 @@ export class FrontierMap {
     const sel = tile && src.selected && Number.isInteger(src.selected.idx) ? src.selected : null;
     const selHex = sel ? tileHex(sel.p, sel.q, sel.idx) : null;
     const selOwn = !!sel && (villages.some(v => v.p === sel.p && v.q === sel.q && v.tile === sel.idx) || (!!A && A.mode === 'select'));
-    // (the hexagon under the pointer: on land that exists, never on the cloud sea or the table beyond it)
+    // (the hexagon under the pointer: on land that exists, never on the cloud sea or the sea beyond it)
     const hover = tile && this.hover && ringOpenOf(src)(ringOf(this.hover.p, this.hover.pq)) ? this.hover : null;
     const hoverLit = hover && A ? A.byHex.get(`${hover.q},${hover.r}`) ?? null : null;
     const fx = fxNow(), still = reducedMotion();
@@ -3636,7 +3563,7 @@ export class FrontierMap {
   }
 
   /**
-   * The tile view of a resting camera: the still ground (with the table
+   * The tile view of a resting camera: the still ground (with the surround
    * under it) and the still props are painted once into two bitmaps the size
    * of the canvas and kept until the picture or the data changes; every
    * frame after that is two copies and the animated layers (hosts, people,

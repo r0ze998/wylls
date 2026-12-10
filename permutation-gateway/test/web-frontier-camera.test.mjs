@@ -141,7 +141,9 @@ test('the glide after a drag: the logical view is where it will end; too slow a 
 
 // Rewritten with UX brief §11.3 (the pan was kept over the opened world plus its first ring of cloud and a margin, so
 // most of a picture could be cloud): the centre now stops where the cloud sea would take a third of the picture.
-test('the pan stops where the cloud sea would take more than a third of the picture: softly during a drag, firmly after it', () => {
+// infinite-map (owner r0ze 2026-12-10): the world has no edge, the endless surround lies round the land; the pan is
+// eased from a third to SEA_SHARE (0.6) of the picture, still bounded: the land keeps the rest of the picture in sight.
+test('the pan stops where the surround would take more than SEA_SHARE of the picture (eased, still bounded): softly during a drag, firmly after it', () => {
   const b = cam.landBox(3), R = cam.landRadius(3);
   assert.ok(b.x > b.y && b.x < R && b.x > R * 0.9 && b.y > R * 0.7, `the land's own box: ${b.x} by ${b.y} (a radius of ${R}, squashed)`);
   assert.equal(cam.landBox(3), b, 'kept');
@@ -151,7 +153,9 @@ test('the pan stops where the cloud sea would take more than a third of the pict
   const hard = cam.clampCentre(out, { ringsOpen: 3, size });
   const halfW = size.width / 2 / 1.3, halfH = size.height / 2 / 1.3;
   assert.ok(near((hard.x + halfW - b.x) / (2 * halfW), cam.SEA_SHARE), `of the picture's width, ${((hard.x + halfW - b.x) / (2 * halfW)).toFixed(3)} lies beyond the land's edge`);
-  assert.ok(near(cam.SEA_SHARE, 1 / 3));
+  assert.ok(near(cam.SEA_SHARE, 0.6), 'eased from a third (infinite-map)');
+  assert.ok(hard.x > b.x, 'the centre may stand past the land\'s edge now');
+  assert.ok(hard.x - halfW < b.x - 0.39 * 2 * halfW, 'and the land still keeps 40% of the picture');
   const down = cam.clampCentre({ x: 0, y: 40_000, zoom: 1.3 }, { ringsOpen: 3, size });
   assert.ok(near((down.y + halfH - b.y) / (2 * halfH), cam.SEA_SHARE), 'and of its height');
   assert.equal(hard.zoom, 1.3);
@@ -170,7 +174,7 @@ test('the pan stops where the cloud sea would take more than a third of the pict
   const sheet = { bottom: 440 }, f = cam.freeBox(phone, sheet);
   const north = cam.clampCentre({ x: 0, y: -40_000, zoom: 1.2 }, { ringsOpen: 3, size: phone, inset: sheet });
   const mid = north.y + f.y / 1.2, half = f.height / 2 / 1.2;
-  assert.ok(near((-mid + half - b.y) / (2 * half), cam.SEA_SHARE), 'a third of the uncovered part is sea, whatever the sheet covers');
+  assert.ok(near((-mid + half - b.y) / (2 * half), cam.SEA_SHARE), 'SEA_SHARE of the uncovered part is sea, whatever the sheet covers');
   const rest = cam.fitView(3, phone, { inset: sheet });
   assert.equal(cam.clampCentre(rest, { ringsOpen: 3, size: phone, inset: sheet }), rest, 'the far view above a sheet is inside the limit: a zoom from it does not jump');
 });
