@@ -324,14 +324,18 @@ export function hexAt(x, y) { const [q, r] = String(inverseHex(x, y)).split(',')
  * viewer's survey with nothing built or camped on it: map/sprites.mjs; with no such function every hex is open). The
  * last spot is on the village's own tile, where it may always stand: with water, a wood or a mountain on every side
  * the character stands at the foot of its own gate road. Returns `{x, y, hex: {q, r}, home}` (`home`: on its own tile).
+ * `screened(q, r)`: whether a figure whose feet are on that hex would read as standing on a mountain's summit (one
+ * straight below, two rows down: map/sprites.mjs; loop-play85 LP85-5). A spot on a neighbouring tile there is passed
+ * over for the next good one; if every good spot is screened, the first good one is still taken (never the own tile
+ * for that alone), so the rule only ever moves a figure to another open spot beside its village.
  */
-export function characterSpot(centre, own, taken = [], tier = 1, { unit = TOKEN_UNIT, open = null } = {}) {
+export function characterSpot(centre, own, taken = [], tier = 1, { unit = TOKEN_UNIT, open = null, screened = null } = {}) {
   const spots = characterSpots(own, tier, unit), here = hexAt(centre.x, centre.y);
   const at = ([dx, dy]) => { const x = centre.x + dx * RADIUS, y = centre.y + dy * RADIUS, hex = hexAt(x, y); return { x, y, hex, home: hex.q === here.q && hex.r === here.r }; };
   const clear = p => taken.every(t => !coversHost(p, t, unit * RADIUS, villageShare(own)));
   const ground = p => p.home || !open || !!open(p.hex.q, p.hex.r);
-  const all = spots.map(at), last = all[all.length - 1];
-  return all.find(p => clear(p) && ground(p)) ?? (ground(last) ? last : all[0]);
+  const all = spots.map(at), last = all[all.length - 1], summit = p => !!screened?.(p.hex.q, p.hex.r);
+  return all.find(p => !p.home && clear(p) && ground(p) && !summit(p)) ?? all.find(p => clear(p) && ground(p)) ?? (ground(last) ? last : all[0]);
 }
 
 // ------------------------------------------------------------------ one place at a time (a battle scene has the stage)
@@ -495,7 +499,7 @@ export function leavePose(age, { cycles = LEAVE.cycles } = {}) {
  * `stages` what the scenes have on stage, `ownHosts` the viewer's own hosts' ids): its token's `alpha` goes to 0 and
  * comes back when the scene has left (`now`: the wall clock's seconds, for a test). `tokens`: the hosts' tokens of
  * the province (a character covers none of them); `unit`: a host's token unit in hex radii at this zoom;
- * `open(q, r)`: whether a hex is open ground (`characterSpot`). `places`: where each character is by the records
+ * `open(q, r)`: whether a hex is open ground, `screened(q, r)`: whether a figure there would stand on a summit (`characterSpot`). `places`: where each character is by the records
  * (`characterPlaces`; without it every character stands by its village): a character that leads a host afield has
  * its token in THAT host's province, on that host's tile; one on a sealed march has none (but for the few steps of
  * its walk out).
@@ -503,7 +507,7 @@ export function leavePose(age, { cycles = LEAVE.cycles } = {}) {
  * THAT hex), faction, kind: 'character', alpha, character: {key, own, id, at: village key, home, share: `villageShare`,
  * walk: `walkFrom`, taken}, hosts: []}`.
  */
-export function characterTokens({ p, q, tokens = [], villages = new Set(), heroTiles = null, skipTiles = new Set(), unit = TOKEN_UNIT, open = null, stages = null, ownHosts = null, now = wallSecs(), level = motionLevel(), places = null } = {}) {
+export function characterTokens({ p, q, tokens = [], villages = new Set(), heroTiles = null, skipTiles = new Set(), unit = TOKEN_UNIT, open = null, screened = null, stages = null, ownHosts = null, now = wallSecs(), level = motionLevel(), places = null } = {}) {
   const out = [], onStage = stages ?? stagesNow(now);
   for (const c of list) {
     const id = idOf(c), key = keyOf(c.faction);
@@ -548,7 +552,7 @@ export function characterTokens({ p, q, tokens = [], villages = new Set(), heroT
       if (!h) continue;
       const centre = project(h.q, h.r);
       share = villageShare(hero);
-      spot = characterSpot(centre, hero, tokens.filter(t => !t.character), c.tier, { unit, open });
+      spot = characterSpot(centre, hero, tokens.filter(t => !t.character), c.tier, { unit, open, screened });
       taken = skipTiles.has(c.tile) || takenByScene({ key, own: c.own }, spot, onStage, { ownHosts, share });
     }
     const alpha = veil(id, taken, now, level === 'full');

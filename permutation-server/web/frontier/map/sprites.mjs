@@ -384,6 +384,24 @@ const SITE_LAND = new Set(['grassland', 'plains', 'forest', 'hills']);
 export const ART_FACTIONS = Object.freeze(['ember', 'tide', 'lumen', 'iron', 'stone', 'verdant']);
 /** Neighbour across edge k (axial, r grows downward); edge 0 is the upper-left one. */
 const EDGE_DIRS = [[0, -1], [-1, 0], [-1, 1], [0, 1], [1, 0], [1, -1]];
+const fences = new WeakMap();
+/**
+ * fix-lp85-fogclip (LP85-4, owner 2026-12-10 Q-LP85-3 (a)): the seen land's clip of one model (kept with its tile list):
+ * `clip(g)` clips to the union of every seen tile's hexagon (a Path2D, made once a model, where the page has one).
+ * One clip for the whole props pass: a clip toggled tile by tile near the edge measured slower (each clip makes a mask).
+ */
+export function seenFence(tiles) {
+  const kept = fences.get(tiles);
+  if (kept) return kept;
+  const trace = (p) => { for (const t of tiles) if (!t.cloud && t.lv >= L2) hexPoints(t.x, t.y, 0).forEach(([px, py], j) => (j ? p.lineTo(px, py) : p.moveTo(px, py))); };
+  let path = null;
+  const fence = { clip(g) {
+    if (typeof Path2D === 'function') { if (!path) { path = new Path2D(); trace(path); } g.clip(path); return; }
+    g.beginPath(); trace(g); g.clip();
+  } };
+  fences.set(tiles, fence);
+  return fence;
+}
 /** Strategic-view colours (muted, after Eternum's biome palette and Civ VI's strategic view). */
 export const FLAT = Object.freeze({
   grassland: ['#7d9651', '#6d8546'], plains: ['#bfae6c', '#a8985c'], forest: ['#4d6a3b', '#3c5530'],
@@ -1610,6 +1628,10 @@ export class SpriteArt {
       g.restore();
     };
     const has = (name) => part === null || part === name || part === 'world';
+    // the seen land as a clip (fix-lp85-fogclip): with the fog (a survey that does not show all) at the tile view, the
+    // props pass clips what stands on the seen land to the seen tiles (seenFence). (the far bitmaps need none: the survey
+    // is laid over them whole, map/chart.mjs applySurvey)
+    const fence = !far && survey && !survey.showAll && has('props') ? seenFence(tiles) : null;
     if (has('ground') && far !== 'props') {
       // pass 1: ground and flat overlays (a far bitmap paints them on their own, then softens them: farBitmap)
       const baked = new Set();
@@ -2071,8 +2093,17 @@ export class SpriteArt {
       raise(e.x, e.y, () => put(hit.cv, cw, ch));
     };
     // pass 2: props, holdings, cloud sea
-    if (has('props')) { for (const t of tiles) propsOf(t); for (const t of tiles) if (t.hero && !t.cloud && t.state === 1 && t.owner < 6 && t.lv >= L2 && !far) villageOf(t); }
+    // (fix-lp85-fogclip, LP85-4, owner 2026-12-10 Q-LP85-3 (a): with the fog, what stands on the seen land — a great
+    //  tree, a landmark, a win path's art, a village, a headline building, and any prop painter added to this pass — is
+    //  clipped to the seen tiles, so nothing tall draws over the fog edge. The fog rules are unchanged: a prop of an edge
+    //  tile still draws, cut at the seen boundary. What the chart and the cloud carry — the win paths' ink, the cloud — is
+    //  drawn first, unclipped, as before.)
+    const seenT = t => !t.cloud && t.lv >= L2;
+    if (has('props')) for (const t of tiles) if (!fence || !seenT(t)) propsOf(t);
+    if (fence) { g.save(); fence.clip(g); }
+    if (has('props')) { if (fence) for (const t of tiles) if (seenT(t)) propsOf(t); for (const t of tiles) if (t.hero && !t.cloud && t.state === 1 && t.owner < 6 && t.lv >= L2 && !far) villageOf(t); }
     if (bigAt?.size) for (const e of [...bigAt.values()].filter(v => v.role === 'anchor').sort((a, b) => a.fy - b.fy || a.x - b.x)) bigOf(e);   // (multitile-bld: back to front)
+    if (fence) g.restore();
     if (BIG && !far && has('props')) this.bigDrawn = !!bigAt?.size;
     // the far view's bitmap stops here: land, props, holdings, territory (map/sprites.mjs farBitmap)
     if (far || part === 'props') return tiles.length;
@@ -2098,6 +2129,10 @@ export class SpriteArt {
     // ground a player's character can stand on beside its village (people/onboard.mjs characterSpot): painted land
     // the viewer has surveyed, with no water, wood or mountain, and nothing built or camped on it
     const openGround = (hq, hr) => { const u = byHex.get(keyOf(hq, hr)); return !!u && !u.cloud && u.lv >= L2 && LOW_PROPS.has(u.name) && u.name !== 'water' && u.site === undefined && !u.camp && !(u.centre && u.ring === 1); };
+    // a mountain straight below a hex two rows down (fix-lp85-leader, LP85-5): its peak comes up just under the feet of a
+    // figure on that hex, which then reads as standing on the summit; pass 2b's cut (the tiles in front) does not reach it.
+    // characterSpot takes another spot when it can (people/onboard.mjs)
+    const screenedAt = (hq, hr) => { const u = byHex.get(keyOf(hq - 1, hr + 2)); return !!u && !u.cloud && u.name === 'mountain'; };
     const fightingAt = battleTiles((people?.battles ?? []).filter(shown), (globalThis.performance?.now?.() ?? Date.now()) / 1000);
     // the viewer's own records for the board (map/board.mjs, through the survey): the hosts' stamina, who can act,
     // the hosts whose seal is open and that stand on their destination, the marches the map draws itself
@@ -2172,7 +2207,7 @@ export class SpriteArt {
       const heroTiles = new Set((byProv.get(`${e.p},${e.q}`) ?? []).filter(u => u.hero).map(u => u.idx));
       // (wyl16-units: the tiles a building stands on — buildings on tiles, the viewer's plots — : a host there stands in front of it, smaller)
       const builtTiles = plotsBy ? new Set([...plotsBy.values()].filter(x => x.p === e.p && x.q === e.q).map(x => x.tile)) : null;
-      for (const tok of provinceTokens({ p: e.p, q: e.q, hosts: all, holdingTiles, builtTiles, heroTiles, heroSpots: HERO.hosts, viewerFaction, exploring: people?.exploringHosts ?? new Set(), marching: marchingNow, restBelow: people?.restBelow ?? 0, skipTiles: skip, unit: 0.66 * zoomBoost(RADIUS * zoom), open: openGround, ownHosts, places })) {
+      for (const tok of provinceTokens({ p: e.p, q: e.q, hosts: all, holdingTiles, builtTiles, heroTiles, heroSpots: HERO.hosts, viewerFaction, exploring: people?.exploringHosts ?? new Set(), marching: marchingNow, restBelow: people?.restBelow ?? 0, skipTiles: skip, unit: 0.66 * zoomBoost(RADIUS * zoom), open: openGround, screened: screenedAt, ownHosts, places })) {
         // the gold ring is the viewer's own hosts, never a whole nation's (gold means "yours": UX brief §5.3)
         if (limited) tok.own = (tok.hosts ?? []).some(id => ownHosts.has(String(id)));
         if (!tok.character) {

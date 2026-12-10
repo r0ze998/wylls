@@ -61,6 +61,6 @@ test('P1 P2 the card: not known, kept, ask again', () => {
 
 test('P7 a route not known is never sendable', () => {
   assert.ok(card.includes('const mainOk = !busy && !waiting && !!c.route && (problems.length === 0 || pendable(problems));'));
-  assert.ok(card.includes("data-act=\"march-send\" ${raw(problems.length || busy || !c.route ? 'disabled' : '')}>"));
+  assert.ok(card.includes("data-act=\"march-send\" ${raw(problems.length || busy || !c.route ? 'disabled' : '')} data-stable=\"march-seal\">"));
   assert.doesNotMatch(code(sd), /sendTheMarch|armMarchWait|pendingDriver/, 'the route request sends nothing');
 });
