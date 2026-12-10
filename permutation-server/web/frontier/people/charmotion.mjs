@@ -272,7 +272,7 @@ function nearVictory(tok, T) {
 }
 
 /** The hook's object (people/charmotion-hook.mjs setCharMotion). */
-export const charMotionApi = Object.freeze({ roads: true, cheer: cheerOf, cartBump: cartBumpOf, host: hostOf, march: marchOf, walk: walkOf, leadDust, leader: leaderOf, paintDust, stats: () => ({ ...stat }) });
+export const charMotionApi = Object.freeze({ roads: (level = null) => enabled && full(level), cheer: cheerOf, cartBump: cartBumpOf, host: hostOf, march: marchOf, walk: walkOf, leadDust, leader: leaderOf, paintDust, stats: () => ({ ...stat }) });
 
 // ------------------------------------------------------------------ the village at work (an 'over' painter)
 const SKIN = '#f0cfa4', DARK = 'rgba(34,24,16,0.9)', SHADOW = 'rgba(20,16,10,0.28)', CLOTH = ['#c4573a', '#6f8f45', '#d9a43c', '#8a5a3c'];

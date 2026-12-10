@@ -199,7 +199,8 @@ test('char-motion B: the approved dust is the default; the larger one only when 
 test('char-motion B: road columns, battle cheer, cart bump — only with the motion installed and full', () => {
   setCharMotion(null);
   assert.equal(charMotion()?.roads, undefined, 'no hook: map/fmap.mjs keeps F.KB alone');
-  assert.equal(charMotionApi.roads, true);
+  forceMotion('full'); assert.equal(charMotionApi.roads(), true);
+  forceMotion('reduced'); assert.equal(charMotionApi.roads(), false, 'reduced motion: the marker as before'); forceMotion(null);
   forceMotion('full');
   try {
     // the cheer: two hops after the losses, staggered by the figure, then nothing
@@ -213,7 +214,7 @@ test('char-motion B: road columns, battle cheer, cart bump — only with the mot
   } finally { forceMotion(null); }
   // the sources: each addition behind the hook, the old expression kept when it is null
   const fm = src('../../permutation-server/web/frontier/map/fmap.mjs');
-  assert.match(fm, /if \(!F\.KB && charMotion\(\)\?\.roads\) spots\.push\(\.\.\.marcherSpots\(/);
+  assert.match(fm, /if \(!F\.KB && charMotion\(\)\?\.roads\?\.\(\)\) spots\.push\(\.\.\.marcherSpots\(/);
   const bt = src('../../permutation-server/web/frontier/people/battle.mjs');
   assert.match(bt, /const won = !!cmB && g\.fate === 'Stays'/);
   assert.match(bt, /if \(!paintMini\(ctx, 0, 0, f\.s, f\.kind, o\)\)/, 'the battle figure painter line is main\'s');

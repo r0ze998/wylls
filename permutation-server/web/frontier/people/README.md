@@ -111,6 +111,10 @@ node --test permutation-gateway/test/web-frontier-players.test.mjs permutation-g
 | a victory (a won battle on the bus, a village or camp the viewer took) | the winners' hosts on the tile, and the viewer's character within 2 hexes, hop twice (crouch, jump, landing squash); a host's base ring stays on the ground (`minis.mjs paintMini` `idle.dy`) |
 | a host forming up (Muster / Train: the ghost token) | drills: a thrust, a hold, a step back and a stamp with a puff (1.25 s) |
 | the viewer's village at work | a builder hammers at each scaffold / plot under way (chips at each blow); farmers hoe a finished farm's tile and the fields that carry sheaves; at the viewer's Harvest they hop and chaff rises |
+| the viewer's own march on its road (Q-CM-5 a) | the walking column of `map/marcher.mjs` (the character at the head of a file) on every season's road, not only a conquest season's (`map/fmap.mjs`: main's `F.KB` line, then the hook's) |
+| a battle scene (Q-CM-7 a, `battle.mjs`) | dust under figures that walk (the deploy, a retreat); the side that holds the field cheers (two staggered hops) once the losses are told |
+| village life (Q-CM-7 a, `map/villagelife.mjs`, behind its own `?villagelife=on` too) | walking villagers bob with their stride, standing ones sway; carts jolt — switched by `setVillageLifeMotion` (village life imports nothing new) |
+| travelers and caravans (Q-CM-7 a, the demo's `travelhud.mjs` / `economyfx.mjs`) | a walking traveler's marker steps, a standing one breathes (CSS under `html[data-charmotion="full"]`, none under prefers-reduced-motion); a caravan's cart jolts along its glide |
 
 Reduced motion and Effects off: every pose is null (the still figures) and the work painter draws nothing.
 

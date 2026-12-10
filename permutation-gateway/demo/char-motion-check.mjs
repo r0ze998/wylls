@@ -30,7 +30,7 @@ const { values: opt } = parseArgs({ options: {
   mode: { type: 'string', default: 'stills' }, sizes: { type: 'string', default: '1440x900' }, lang: { type: 'string', default: 'en' },
   clips: { type: 'boolean', default: false }, mp4: { type: 'boolean', default: false }, 'clip-secs': { type: 'string', default: '6' },
   nation: { type: 'string', default: '1' }, turns: { type: 'string', default: '6' }, zoom: { type: 'string' }, samples: { type: 'string' }, runs: { type: 'string', default: '5' },
-  dpr: { type: 'string' },
+  dpr: { type: 'string' }, qs: { type: 'string', default: '' }, dust: { type: 'string', default: 'approved' },
 } });
 const say = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -170,10 +170,14 @@ async function painters() {
       units: await import(`/wylls/${tree}/frontier/people/units.mjs`), marcher: await import(`/wylls/${tree}/frontier/map/marcher.mjs`),
       onboard: await import(`/wylls/${tree}/frontier/people/onboard.mjs`), data: await import(`/wylls/${tree}/frontier/leader-motion-data.mjs`),
       hook: tree === 'branch' ? await import(`/wylls/${tree}/frontier/people/charmotion-hook.mjs`) : null,
+      vl: await import(`/wylls/${tree}/frontier/map/villagelife.mjs`),
     });
     const M = { main: await load('main'), branch: await load('branch') };
     if (M.branch.hook.charMotion() !== null) return { error: 'the hook is installed' };
     const key = M.main.data.MOTION_LEADERS[1].key;
+    // (village life takes the motion level from its caller: the level forced on that tree's fx/motion, else full)
+    const mots = { main: await import('/wylls/main/frontier/fx/motion.mjs'), branch: await import('/wylls/branch/frontier/fx/motion.mjs') };
+    const mot0 = m => (m === M.main ? mots.main : mots.branch).motion();
     const hosts = [
       { x: 120, y: 160, faction: 1, kind: 'spearman', face: 1, own: true, phase: 0.37, p: 0, q: 0, tile: 5, troops: 400 },
       { x: 260, y: 160, faction: 2, kind: 'knight', face: -1, phase: 0.81, p: 0, q: 0, tile: 6, troops: 300, pennon: true },
@@ -184,6 +188,7 @@ async function painters() {
     const views = {
       hosts: (m, g) => { let ok = true; for (const t of hosts) { m.units.paintToken(g, { ...t }, { s: 70, k: 1, t: P / 1000, label: true }); } return ok; },
       march: (m, g) => { let ok = true; for (const sp of [{ x: 200, y: 300, face: 1, kind: 'lead', i: 0 }, { x: 330, y: 300, face: 1, kind: 'mini', i: 0 }, { x: 430, y: 300, face: -1, kind: 'mini', i: 1 }]) ok = m.marcher.paintMarcher(g, sp, { zoom: 1.6, faction: 1, unit: 0, now: T * 1000 }) && ok; m.units.paintToken(g, { x: 600, y: 300, faction: 1, kind: 'scout', walking: true, face: 1, phase: 0.2, own: true }, { s: 70, k: 1, t: P / 1000, label: false }); return ok; },
+      village: (m, g) => { const R = 44, SQ = Math.sqrt(3), FL = 0.76, tiles = []; for (let q = -3; q <= 3; q++) for (let r = -3; r <= 3; r++) tiles.push({ q, r, x: SQ * R * (q + r / 2), y: R * 1.5 * r * FL, name: 'plains', cloud: false, lv: 3, fog: 'clear', p: 0, pq: 0, idx: (q + 50) * 100 + (r + 50), ...(q === 0 && r === 0 ? { site: 0, state: 1, owner: 1, tier: 2, hero: true } : {}) }); g.save(); g.translate(400, 300); m.vl.paintVillageLife(g, { t: T, zoom: 1, px: 1, mode: mot0(m), tiles, view: { x: 0, y: 0, zoom: 1 }, size: { width: 800, height: 600 }, invalidate() {} }); g.restore(); return true; },
       leader: (m, g) => m.onboard.paintCharacter(g, { x: 300, y: 420, character: { id: 'cm-own', key, own: true, share: 1, at: null }, faction: 1, alpha: 1 }, { s: 70, t: P / 1000 }),
     };
     // the sheets: draw until every tree's painters say their art is here (or 6 s)
@@ -199,7 +204,7 @@ async function painters() {
     }
     // controls: the motion installed on the branch's tree — full motion differs from main; reduced motion is main again
     const cmm = await import('/wylls/branch/frontier/people/charmotion.mjs'), mot = await import('/wylls/branch/frontier/fx/motion.mjs'), motMain = await import('/wylls/main/frontier/fx/motion.mjs');
-    M.branch.hook.setCharMotion(cmm.charMotionApi);
+    M.branch.hook.setCharMotion(cmm.charMotionApi); M.branch.vl.setVillageLifeMotion(() => true);
     for (const lv of ['full', 'reduced', 'off']) {
       mot.forceMotion(lv); motMain.forceMotion(lv);
       for (const [name, fn] of Object.entries(views)) {
@@ -208,7 +213,7 @@ async function painters() {
         out[`${name}@1x ${lv}`] = { ...pair, want: lv === 'full' ? 'differs' : 'same' };
       }
     }
-    mot.forceMotion(null); motMain.forceMotion(null); M.branch.hook.setCharMotion(null);
+    mot.forceMotion(null); motMain.forceMotion(null); M.branch.hook.setCharMotion(null); M.branch.vl.setVillageLifeMotion(null);
     return out;
   });
   if (res.error) { check(false, res.error); }
@@ -217,12 +222,53 @@ async function painters() {
     else if (v.want === 'same') check(v.main === v.branch, `painters ${k}: motion installed but ${k.split(' ')[1]}: = main (${v.branch} vs ${v.main})`);
     else check(v.main === v.branch && !/\/0px$/.test(v.main), `painters ${k}: branch (switch off) = main (${v.branch} vs ${v.main})`);
   }
-  if (opt.out) for (const name of ['hosts', 'march', 'leader']) for (const tree of ['main', 'branch', 'on']) {
+  if (opt.out) for (const name of ['hosts', 'march', 'village', 'leader']) for (const tree of ['main', 'branch', 'on']) {
     const url = await page.evaluate(k => globalThis[k], `__cm_${name}_${tree}`);
     if (url) writeFileSync(`${opt.out}/painters-${name}-${tree}.png`, Buffer.from(url.split(',')[1], 'base64'));
   }
   check(problems.length === 0, `painters: no page error (${problems.slice(0, 2).join(' | ')})`);
   await context.close();
+}
+
+// ------------------------------------------------------------------ travelers and caravans: page markers in real time
+// The travelers' markers (demo/src/travelhud.mjs) and the caravans' carts (economyfx.mjs) are page elements moved over the
+// map; their motion is CSS / a jolt on the glide, on the real clock. OFF = the motion taken away on the same page.
+async function live() {
+  if (!opt.out) throw new Error('--out DIR needed');
+  mkdirSync(opt.out, { recursive: true });
+  const size = opt.sizes.split(',')[0], s = await open(opt.dir, size, '&charmotion=on&tileweather=off'), tag = `${size}-${opt.lang}`;
+  for (const [name, sel] of [['travelers', '.demo-trav'], ['caravans', '[data-caravan]']]) {
+    if (opt.samples && !opt.samples.split(',').includes(name)) continue;
+    // find one on the map: zoom out, take the first marker on screen, fly to it
+    await s.page.evaluate(() => { const v = globalThis.__wyllsMap.cam.view; globalThis.__wyllsMap.setView({ x: v.x, y: v.y, zoom: 0.7 }, { ms: 0 }); });
+    await sleep(2500);
+    const box = await s.page.evaluate(q => { const el = [...document.querySelectorAll(q)].find(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.top > 140 && r.bottom < innerHeight - 120; }); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: el._w ?? null }; }, sel);
+    if (!box) { say(`${name}: none on the map at this turn — no clip`); continue; }
+    await s.page.evaluate(([x, y]) => { const m = globalThis.__wyllsMap, v = m.cam.view, z = v.zoom; m.setView({ x: v.x + (x - innerWidth / 2) / z, y: v.y + (y - innerHeight / 2) / z, zoom: 1.8 }, { ms: 0 }); }, [box.x, box.y]);
+    await sleep(2500);
+    s.cropBox = { x: Math.max(0, s.width / 2 - 200), y: Math.max(0, s.height / 2 - 130), width: 400, height: 260 };
+    for (const on of [false, true]) {
+      await s.page.evaluate(b => globalThis.__wyllsCharMotion.enable(b), on);
+      const d = `${opt.out}/frames-${name}-${tag}-${on ? 'ON' : 'OFF'}`; mkdirSync(d, { recursive: true });
+      // (a caravan glides after a turn: the turn is skipped at the start of each run)
+      if (name === 'caravans') await s.page.evaluate(() => globalThis.__wyllsDemo.skip(12_000));
+      const t0 = Date.now();
+      // (the crop follows the marker: it walks / glides)
+      const follow = async () => { const b = await s.page.evaluate(q => { const el = [...document.querySelectorAll(q)].find(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.top > 0 && r.bottom < innerHeight; }); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, sel); if (b) s.cropBox = { x: Math.round(Math.max(0, Math.min(s.width - 300, b.x - 150))), y: Math.round(Math.max(0, Math.min(s.height - 200, b.y - 120))), width: 300, height: 200 }; };
+      for (let i = 0; i < 60; i++) { await follow(); await s.page.screenshot({ clip: s.cropBox, path: `${d}/${String(i).padStart(3, '0')}.jpg`, type: 'jpeg', quality: 88 }); const due = t0 + (i + 1) * 100; if (Date.now() < due) await sleep(due - Date.now()); }
+    }
+    const L = `${opt.out}/frames-${name}-${tag}-OFF`, Rr = `${opt.out}/frames-${name}-${tag}-ON`, mp4 = `${opt.out}/${name}-${tag}-OFF-vs-ON.mp4`;
+    try {
+      execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '10', '-i', `${L}/%03d.jpg`, '-framerate', '10', '-i', `${Rr}/%03d.jpg`, '-filter_complex', '[0][1]hstack', '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '22', mp4]);
+      execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', `${L}/020.jpg`, '-i', `${Rr}/020.jpg`, '-filter_complex', '[0][1]hstack', `${opt.out}/${name}-${tag}-OFF-vs-ON-frame20.jpg`]);
+      rmSync(L, { recursive: true, force: true }); rmSync(Rr, { recursive: true, force: true }); say(`clip ${mp4}`);
+    } catch (e) { say(`ffmpeg: ${e.message}`); }
+    await s.page.evaluate(() => globalThis.__wyllsCharMotion.enable(true));
+    const attr = await s.page.evaluate(() => [document.documentElement.getAttribute('data-charmotion'), [...document.querySelectorAll('.demo-trav')].map(e => e.dataset.cmWalk ?? '-').join('')]);
+    say(`${name}: root ${attr[0]}, travelers' walk flags ${attr[1]}`);
+  }
+  check(s.problems.length === 0, `${tag} live: no console / page / HTTP error (${s.problems.slice(0, 2).join(' | ')})`);
+  await s.context.close();
 }
 
 // ------------------------------------------------------------------ figures alone: the real painters on plain ground
@@ -244,6 +290,7 @@ async function figures() {
   const page = await context.newPage();
   const problems = []; page.on('pageerror', e => problems.push(e.message));
   await page.goto(`${base}cm.html`);
+  await page.evaluate(d => { globalThis.__cmDustPreset = d; }, opt.dust);
   await page.evaluate(async () => {
     const P = 555555.5; let T = 0;
     globalThis.__fxNow = () => T; performance.now = () => P + T * 1000;
@@ -270,6 +317,7 @@ async function figures() {
       g.restore();
       hook.setCharMotion(null);
     };
+    cm.setDustPreset(globalThis.__cmDustPreset ?? 'approved');
     cm.clearVictories(); cm.noteVictory({ p: 0, q: 0, tile: 10, faction: 1, at: 1.0 });
     // warm the sheets (the leaders fade in over 0.3 s from their first frame)
     for (let i = 0; i < 60; i++) { T = -1 + i * 0.02; const c = document.createElement('canvas'); c.width = W; c.height = H; scene(c.getContext('2d'), true); scene(c.getContext('2d'), false); await new Promise(r => setTimeout(r, 60)); }
@@ -281,15 +329,16 @@ async function figures() {
       return out.toDataURL('image/jpeg', 0.9);
     };
   });
-  const d = `${opt.out}/frames-figures`; mkdirSync(d, { recursive: true });
+  const sfx = opt.dust === 'large' ? '-DUST-LARGE' : '';
+  const d = `${opt.out}/frames-figures${sfx}`; mkdirSync(d, { recursive: true });
   const fps = 15, n = Math.round(Number(opt['clip-secs']) * fps);
   for (let i = 0; i < n; i++) {
     const url = await page.evaluate(t => globalThis.__figFrame(t), i / fps);
     writeFileSync(`${d}/${String(i).padStart(3, '0')}.jpg`, Buffer.from(url.split(',')[1], 'base64'));
-    if ([12, 15, 20, 24, 30, 87].includes(i)) writeFileSync(`${opt.out}/figures-OFF-vs-ON-t${(i / fps).toFixed(2)}.jpg`, Buffer.from(url.split(',')[1], 'base64'));
+    if ([12, 15, 20, 24, 30, 87].includes(i)) writeFileSync(`${opt.out}/figures${sfx}-OFF-vs-ON-t${(i / fps).toFixed(2)}.jpg`, Buffer.from(url.split(',')[1], 'base64'));
   }
   if (opt.mp4) {
-    const mp4 = `${opt.out}/figures-OFF-vs-ON.mp4`;
+    const mp4 = `${opt.out}/figures${sfx}-OFF-vs-ON.mp4`;
     try { execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(fps), '-i', `${d}/%03d.jpg`, '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2', '-crf', '22', mp4]); rmSync(d, { recursive: true, force: true }); say(`clip ${mp4}`); } catch (e) { say(`ffmpeg: ${e.message}`); }
   }
   check(problems.length === 0, `figures: no page error (${problems.slice(0, 2).join(' | ')})`);
@@ -307,6 +356,10 @@ const SHOTS = [
   ['farm', 'sheaves', [1.0, 2.2, 3.4], 'grown fields'],
   ['harvest', 'harvest-fields', [0.9, 1.6, 2.4], 'a Harvest: the farmers cheer'],
   ['victory', 'afield', [0.55, 0.75, 0.95, 1.6], 'a victory on the host’s tile (STAND-IN trigger: the record’s battle is not in the sample)', true],
+  // (char-motion B, owner 00:58 Q-CM-5 a / Q-CM-7 a)
+  ['road', 'sealed', [1.0, 1.3, 1.6], 'the own sealed march on its road: the leader and the file walk it with their dust'],
+  ['battle', 'battle', [1.6, 2.0, 6.0, 6.3, 6.6], 'a battle the viewer wins: dust as the lines deploy, the winners cheer after the losses'],
+  ['villagers', 'athome', [1.0, 1.5, 2.0], 'village life (?villagelife=on): villagers bob as they walk, sway as they stand; carts jolt'],
 ];async function stills() {
   if (!opt.out) throw new Error('--out DIR needed');
   mkdirSync(opt.out, { recursive: true });
@@ -314,7 +367,7 @@ const SHOTS = [
   for (const size of opt.sizes.split(',')) {
     // ONE page with the switch on; OFF is the same page with the motion taken away (enable(false): the hook is null, the
     // painters' old path — the identity mode proves that path is main's), so both halves of a pair are the same frame
-    const s = await open(opt.dir, size, '&charmotion=on&tileweather=off');
+    const s = await open(opt.dir, size, `&charmotion=on&tileweather=off${opt.qs}`);
     const tag = `${size}-${opt.lang}`;
     // (the evidence's crop: tighter round the subject than the identity crop)
     s.cropBox = { x: Math.max(0, s.width / 2 - Math.min(270, s.width / 2)), y: Math.max(0, s.height / 2 - Math.min(170, s.height / 2 - 40)), width: Math.min(540, s.width), height: Math.min(340, s.height - 80) };
@@ -332,9 +385,14 @@ const SHOTS = [
         if (name === 'train') return ghost ? { x: ghost.x, y: ghost.y - R * 0.4 } : null;
         if (name === 'build') return hero ? { x: hero.x - R * 1.0, y: hero.y - R * 0.3 } : null;
         if (name === 'farm' || name === 'harvest') return fields[0] ? { x: fields[0].x, y: fields[0].y - R * 0.3 } : hero;
+        if (name === 'road') { const m = globalThis.__wyllsMap?.boardMemo?.marches?.[0], h = m?.hexes?.[Math.min(2, (m?.hexes?.length ?? 1) - 1)]; if (h) { const w = globalThis.__wyllsDemo.modules['../map.mjs'].project(h.q ?? h[0], h.r ?? h[1]); return { x: w.x, y: w.y - R * 0.5 }; } return hero; }
+        if (name === 'villagers' || name === 'battle') return hero ? { x: hero.x, y: hero.y - R * 0.3 } : null;
         return ch ? { x: ch.x - R * 0.4, y: ch.y - R * 0.6 } : hero;
       }, [name]);
-      if (at) await s.page.evaluate(([x, y, z]) => globalThis.__wyllsMap.setView({ x, y, zoom: z }, { ms: 0 }), [at.x, at.y, zoom]);
+      // (a battle stages its own camera: the whole view, not the subject's crop)
+      const crop0 = s.cropBox;
+      if (name === 'battle') s.cropBox = { x: 0, y: 0, width: s.width, height: s.height };
+      else if (at) await s.page.evaluate(([x, y, z]) => globalThis.__wyllsMap.setView({ x, y, zoom: z }, { ms: 0 }), [at.x, at.y, zoom]);
       await sleep(900);
       // (STAND-IN: the victory of a won battle is noted from the bus's battle record — tested in node; the sample has none,
       //  so the probe notes one on the tile of the viewer's first host at 0.2 s on the effects clock: marked in the index)
@@ -367,6 +425,7 @@ const SHOTS = [
           } catch (e) { say(`ffmpeg: ${e.message}`); }
         }
       }
+      s.cropBox = crop0;
       await s.page.evaluate(() => globalThis.__wyllsCharMotion.enable(true));
       const st = await s.page.evaluate(() => globalThis.__wyllsCharMotion.stats());
       say(`${tag} ${name}: ${JSON.stringify(st)}`);
@@ -382,7 +441,7 @@ async function perf() {
   for (const size of opt.sizes.split(',')) {
     const s = await open(opt.dir, size, '&charmotion=on');
     await s.page.evaluate(() => { const P = globalThis.__wyllsDemo.modules['map/fmap.mjs'].FrontierMap.prototype, d = P.draw; globalThis.__cmDraw = []; P.draw = function (...a) { const t = performance.now(); const r = d.apply(this, a); globalThis.__cmDraw.push(performance.now() - t); return r; }; });
-    await s.page.evaluate(() => globalThis.__fx.play(['athome']));
+    await s.page.evaluate(n => globalThis.__fx.play(n.split(',')), opt.samples ?? 'athome');
     await sleep(1000);
     const sample = async () => s.page.evaluate(secs => new Promise(res => {
       globalThis.__cmDraw = []; const t0 = performance.now();
@@ -415,7 +474,7 @@ async function reduced() {
       s.cropBox = { ...s.cropBox, y: s.cropBox.y + 60, height: s.cropBox.height - 60 };
       if (how === 'media') await s.page.emulateMedia({ reducedMotion: 'reduce' });
       else await s.page.evaluate(() => { const FS = globalThis.__wyllsDemo.modules['fstate.mjs'].FS; FS.ui = { ...(FS.ui ?? {}), effects: 'off' }; });
-      await s.page.evaluate(() => globalThis.__fx.play(['athome']));
+      await s.page.evaluate(n => globalThis.__fx.play(n.split(',')), opt.samples ?? 'athome');
       await sleep(900);
       let got = null;
       for (let k = 0; k < 4 && !got?.ok; k++) {
@@ -436,6 +495,7 @@ try {
   if (opt.mode === 'identity') await identity();
   else if (opt.mode === 'painters') await painters();
   else if (opt.mode === 'figures') await figures();
+  else if (opt.mode === 'live') await live();
   else if (opt.mode === 'stills') await stills();
   else if (opt.mode === 'perf') await perf();
   else if (opt.mode === 'reduced') await reduced();
