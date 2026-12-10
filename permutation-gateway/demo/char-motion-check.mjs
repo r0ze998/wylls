@@ -406,22 +406,27 @@ async function perf() {
 
 // ------------------------------------------------------------------ reduced motion / Effects off: the still figures
 async function reduced() {
+  // ONE page with the switch on; the motion taken away (enable(false)) is the OFF picture. A turn's toll (its banner and
+  // ripple, every 12 s of the demo) is not a character's motion: a triple that straddles a toll is taken again (≤ 4 tries).
   for (const size of opt.sizes.split(',')) {
     for (const how of ['media', 'effects-off']) {
-      const shots = {};
-      for (const sw of ['off', 'on']) {
-        const s = await open(opt.dir, size, `&charmotion=${sw}`);
-        if (how === 'media') await s.page.emulateMedia({ reducedMotion: 'reduce' });
-        else await s.page.evaluate(() => { const FS = globalThis.__wyllsDemo.modules['fstate.mjs'].FS; FS.ui = { ...(FS.ui ?? {}), effects: 'off' }; });
-        await s.page.evaluate(() => globalThis.__fx.play(['athome']));
-        await sleep(900);
-        const a = await frozenShot(s, 1.0, opt.out ? `${opt.out}/reduced-${how}-${size}-${sw}-a.png` : null); await release(s);
-        const b = await frozenShot(s, 2.7, opt.out ? `${opt.out}/reduced-${how}-${size}-${sw}-b.png` : null); await release(s);
-        shots[sw] = [sha(a), sha(b)];
-        await s.context.close();
+      const s = await open(opt.dir, size, '&charmotion=on');
+      // (the map only: the crop's top band can hold a HUD banner that fades on its own clock)
+      s.cropBox = { ...s.cropBox, y: s.cropBox.y + 60, height: s.cropBox.height - 60 };
+      if (how === 'media') await s.page.emulateMedia({ reducedMotion: 'reduce' });
+      else await s.page.evaluate(() => { const FS = globalThis.__wyllsDemo.modules['fstate.mjs'].FS; FS.ui = { ...(FS.ui ?? {}), effects: 'off' }; });
+      await s.page.evaluate(() => globalThis.__fx.play(['athome']));
+      await sleep(900);
+      let got = null;
+      for (let k = 0; k < 4 && !got?.ok; k++) {
+        const shot = async (t, on, tag) => { await s.page.evaluate(b => globalThis.__wyllsCharMotion.enable(b), on); const b = await frozenShot(s, t, opt.out ? `${opt.out}/reduced-${how}-${size}-${tag}.png` : null); await release(s); return sha(b); };
+        const a = await shot(1.0, true, 'on-a'), b2 = await shot(2.7, true, 'on-b'), c = await shot(1.0, false, 'off-a');
+        got = { a, b: b2, c, ok: a === b2 && a === c, tries: k + 1 };
       }
-      check(shots.on[0] === shots.on[1], `${size} ${how}: switch ON — two stills 1.7 s apart identical (${shots.on})`);
-      check(shots.on[0] === shots.off[0], `${size} ${how}: switch ON = OFF (${shots.on[0]} vs ${shots.off[0]})`);
+      check(got.a === got.b, `${size} ${how}: switch ON — two stills 1.7 s apart identical (${got.a}, ${got.b}; try ${got.tries})`);
+      check(got.a === got.c, `${size} ${how}: switch ON = OFF (${got.a} vs ${got.c})`);
+      check(s.problems.length === 0, `${size} ${how}: no console / page / HTTP error`);
+      await s.context.close();
     }
   }
 }
