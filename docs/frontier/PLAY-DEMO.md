@@ -4,7 +4,7 @@ The demo is one web page: **https://r0ze998.github.io/wylls/**. It needs no wall
 is sent to a chain or a server. You play a small sample world that runs in your browser, on the real Wylls page.
 Japanese: [PLAY-DEMO.ja.md](PLAY-DEMO.ja.md). How the demo is built and hosted: [permutation-gateway/demo/README.md](../../permutation-gateway/demo/README.md).
 
-Matches main as of 2026-12-10 (through #664, merge trains 1–15: #389, #392, #421, #426, #429, #432, #433, #436, #440, #444, #446, #448, #450, #454, #455, #458, #462, #463, #465, #466, #469, #476, then #480, #484, #485, #488, #489, #492, #493, #496, #500, #502, #504, #508, #511, #513, #515, #517, #525, #526, #531, #532, #536, #544, then #565, #572, #578, #581, #594, #595, #604, #613, #619, #620, then #507, #512, #514, #530, #535, #632, #630, #631, #641, #643, #647, #646, #625, #626, #634, #649, #652, #654, then #661 are in; §5c and §5d describe the tile looks, the water, the sea, the weather, the big buildings and the battle playback (#579, #613, #622, #625, #629, #631, #634, #643, #649, #652); train 13 (#660: #659, tests only) and train 15 (#664: #662, docs only) change nothing described here; train 14 (#663: #661 fix-lp83) is in section 2 "After the result", sections 3 and 3a and section 7a (the result screen's first focus on a short screen, "Your village is placed", the guide's count for a village by a lake, the map keys above the village bar on a wide screen); section 7a describes the keys, the goal card's and the drawer's keyboard focus and the result screen's (#458, #460, #462, #466, #469)). Every number below is read from the code:
+Matches main as of 2026-12-10 (main 83cc44516, through #692, merge trains 1–19: #389, #392, #421, #426, #429, #432, #433, #436, #440, #444, #446, #448, #450, #454, #455, #458, #462, #463, #465, #466, #469, #476, then #480, #484, #485, #488, #489, #492, #493, #496, #500, #502, #504, #508, #511, #513, #515, #517, #525, #526, #531, #532, #536, #544, then #565, #572, #578, #581, #594, #595, #604, #613, #619, #620, then #507, #512, #514, #530, #535, #632, #630, #631, #641, #643, #647, #646, #625, #626, #634, #649, #652, #654, then #661 are in; §5c and §5d describe the tile looks, the water, the sea, the weather, the big buildings and the battle playback (#579, #613, #622, #625, #629, #631, #634, #643, #649, #652); train 13 (#660: #659, tests only) and train 15 (#664: #662, docs only) change nothing described here; train 14 (#663: #661 fix-lp83) is in section 2 "After the result", sections 3 and 3a and section 7a (the result screen's first focus on a short screen, "Your village is placed", the guide's count for a village by a lake, the map keys above the village bar on a wide screen); trains 16–19 (#676: #668, #665; #681: #669, #671, #670, #556, #568, #674, #666; #684: #503, #569, #588, #522, #537, #541, #542; #692: #677, #679, #682) are in sections 2, 2a, 2c, 3, 3a, 5a, 5b, 5c, 6 and 7a (the opening zoom, the goal card's title row, the nation sigils on the map marks, the Travelers button's rules, the turn's captions folded by village, the map's captions and name plates clear of the HUD and the goal card, the wait panel after the result, standing pieces cut at the fog's edge, the nation picker's taps on a phone held sideways, the leader figure's spot, the looks only you see, `?villagelife=on`, notices clear of the open drawer's buttons (#522), the first-building drawer at the build card and no great-work banner behind the result with effects off (#670); #668 and #671 are tests and a focus fix with nothing new to read here, #669 is docs only, #568 is local play only: PLAY-LOCAL.md); section 7a describes the keys, the goal card's and the drawer's keyboard focus and the result screen's (#458, #460, #462, #466, #469)). Every number below is read from the code:
 
 - `DEMO_GOAL` in `permutation-gateway/screens/demogoal.mjs` (the flag castles);
 - `WIN_PATHS` / `NATION_PATHS` / `firstWin` in `permutation-gateway/screens/demowin.mjs` (any one path, the tie rule);
@@ -275,7 +275,13 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
 This is the real flag-keeps win condition of the continuous world, made smaller.
 
 - **Flag castles.** There are 6, one per nation. Each stands on the tile nearest the centre of that nation's ring-1
-  province. A pennant on the map marks each castle in its holder's colour. At the start each castle is guarded by 110
+  province. A pennant on the map marks each castle in its holder's colour, and carries the holder's
+  sigil — circle, triangle, square, diamond, cross or hexagon, the shape on that nation's name plates and banners —
+  where the gold star was, so the six nations read apart without colour; a castle nobody holds is grey with the star.
+  The great work's site, the unexplored marker's pennant and a rival's caravan or aid dot carry the sigil too (your own
+  dots keep ★); the flag in the goal card's header shows your nation's, and the one on the result screen the winning
+  nation's — yours when you win
+  (ux245-marks, #569, owner Q-UX245-1 (a); `demo/src/marksigil.mjs` `markSigil`). At the start each castle is guarded by 110
   troops of the village its nation has from the start.
 - **Win.** Hold **3** flag castles of **other** nations, each for **20 turns** (4 minutes of real time). 3 is half of
   the 6 castles. Your own nation's castle never counts, even if you lose it and take it back. Each castle's 20 turns
@@ -286,7 +292,10 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
 - **How a castle changes hands.** Castle tiles are the only tiles that change hands by battle. After a turn's battles,
   if one nation's host is the only one left standing on a castle, that nation holds it. Leaving the castle does not
   give it up: you keep it until another nation's host is the lone survivor there.
-- **The goal card** is at the top left. It is folded to one line on a phone; press "Show" to open it. Its first part,
+- **The goal card** is at the top left. It is folded to one line on a phone; press "Show" to open it. Right after you
+  join on a phone it is one strip (the progress and "Show"; the title comes back later) and the camera keeps your village
+  between it and the sheet, until you press "Show" or touch the map; the notices ("Your village is placed", the turn's
+  summary) wait until you put the "First village" sheet away (owner r0ze 2026-12-10 Q-LP86-1 (a)). Its first part,
   "Flag castles", shows:
   - "Castles held long: k / 3 (captured now: n)": k is what the win counts (castles of other nations you hold that have
     been held for 20 turns), n is every castle of another nation you hold now. The folded card's line says the same k:
@@ -840,7 +849,12 @@ hand bar closes by itself, so the next step shows (Q-LP38-2 a). Its six steps:
    nation to start. To win, hold 3 flag castles of other nations for 20 turns each, before a rival nation does.",
    followed by "Win by ONE path before any rival nation does: the flag castles, science, the great work, the
    unexplored marker, or the world council." Every screen size says both (on a 375 px phone they stand in the nations sheet; fix-loop41,
-   loop-play41 BREAK-1). The guide's steps themselves lead to the castles only.
+   loop-play41 BREAK-1). The guide's steps themselves lead to the castles only. On a phone held sideways a tap anywhere
+   on a nation's banner picks it (fix-lp85, #677: before, the leader's figure and the confirm line at the sheet's foot
+   took the tap — Aster could not be picked at 667x375). After you join, the camera comes to rest on your village at
+   zoom 1.4 — 1.34 on a dense screen (device pixel ratio 1.5 or more: phones, Retina) — where it was 1.15 and 1.1: a
+   tile is about 107 px wide on a PC and 102 px on a phone, so buildings, trees and weather can be read (zoom-14, #674,
+   owner Q-RMT-1 and Q-Z14-1 (a); `map/opening.mjs` `heroZoom`). The Home button uses the same zoom (it never zooms a closer view out).
 2. **"First build"**: "On the Village tab, put up your first building: a Farm or a Lumber camp."
 3. **"Train troops"**: "Balance food, ore and gold as you train your first troops."
 4. **"Form a host"**: "Muster your reserve troops into a host. Once it is ready, you can move it on the map."
@@ -877,7 +891,9 @@ Press your village or one of your hosts and its **action bar** replaces the dock
 the orders that this thing can ever do here: a host at its village has no "Send home", a lone host has no "Next host",
 and a village at the highest tier has no "Promote". An order that applies but cannot be given right now keeps its
 button, disabled, with the reason in place (the host's stamina and the turn it is back, the province still resolving the
-last turn, a march whose result is not collected yet). A host's march lights the tiles it can reach, each target
+last turn, a march whose result is not collected yet). The march card says the first such reason in its foot too,
+beside the seal button (fix-lp85, #677: for a second or two after each turn the seal was off with the reason only in
+the scrolled list); a mouse press on the seal held across the card's redraw at a turn change is no longer lost. A host's march lights the tiles it can reach, each target
 marked by a glyph as well as a colour. A tap on a tile it cannot reach is answered on the map by an ember ring with a
 bar through it, so it reads without colour. On a wide screen (1,400 px and wider) with a drawer open, the map's tool
 buttons (among them "World") stand above the village or host bar, as they do on narrower screens, so "Promote" no longer
@@ -1067,6 +1083,17 @@ pieces (the mushroom ring and the two rings of standing stones, which look like 
 or a village. The rule, the colour of every piece and the test that holds them: [TILE-PROPS.md](TILE-PROPS.md)
 "Colour rule". Code: `map/tileprops.mjs` `ringPropClear`, `TILE_PROP_RING_CLEAR`.
 
+**At the fog's edge** a tall piece on land you have seen — a great tree, a mountain, a ruin — is cut at the edge of the
+seen tiles, so it no longer stands out over the fog; on its own tile it shows as before (fix-lp85-fogclip, #679, owner
+Q-LP85-3 (a); `map/sprites.mjs` `seenFence`). Rain and sand streaks still cross the edge. **Your leader's figure**
+beside a village no longer takes a spot where a mountain two rows in front made it look as if it stood on the summit,
+when another good spot is free (fix-lp85-leader, #682; `people/onboard.mjs` `characterSpot`, `screened`).
+
+**Looks only you see** (item25-4, #556): your own village's card has a fold "Looks (only you can see these)" with three
+slots — the village (lanterns, garland), your hosts (plume, pennon) and your name plate (gilt, laurel) — all free. They
+are drawn on your own page only, kept in this browser and never sent: no other player, spectator or shared picture
+shows them ([COSMETICS-OWNER-ONLY.md](COSMETICS-OWNER-ONLY.md); `fcosmetics.mjs` `COSMETICS`).
+
 ## 5c. How the land looks: regions, edges, path buildings, moving land (tiles-all, tile-fx)
 
 Everything in this section is **look only**. No rule, number, kind of land, yield, march or battle reads any of it, and
@@ -1154,7 +1181,8 @@ the world's record is the same with every switch below on or off (`map/tileswitc
   a body of water depend only on where the coast is, so two loads of the page, and two players, see the same shore.
   Code: `map/tileedges.mjs` `paintShoreDress`, `map/groundblend.mjs` `waterBody`.
 - **Weather (tile-weather, #634).** At the near view the sky does something over each region: showers of rain come and
-  go over temperate land, snow falls on snow land, ash and embers drift over ash land, gusts of sand cross the sand,
+  go over temperate land, snow falls on snow land, ash and embers drift over ash land, gusts of sand cross the sand
+  (a light sand tint that fades in and out along each streak: fix-lp85, #677; before, near-white streaks that popped),
   and banks of mist roll over mist land and swamp. Where the weather is follows one slow pattern over the whole world
   that drifts east a little each turn (a shower crosses a place in about 8 turns); the same turn gives the same weather
   on the same tile on every screen.
@@ -1208,7 +1236,11 @@ the world's record is the same with every switch below on or off (`map/tileswitc
   | `?bld2=off` | the bigger building art (not part of `?tiles=off`; only `off`) |
 
   Two previews, not defaults: `?propsbiome=sand` (or `snow`, `ash`, `mist`, `swamp`, `temperate`) shows one region's
-  decoration everywhere; `?edgegrid=soft` draws the tile grid fainter on land.
+  decoration everywhere; `?edgegrid=soft` draws the tile grid fainter on land. One more is off unless asked for:
+  `?villagelife=on` (village-life-fx, #665; off by default — owner Q-LP86-4 (a): it stays off until it is made bigger) shows villagers between
+  the houses and out to your buildings, carts between two of your own villages, hearth lights and thin smoke, and
+  buyers on a market's tile — a picture only, still with reduced motion, none with Effects off
+  (`map/villagelife.mjs`, `map/tileswitch.mjs` `TILE_OPT_IN`).
 - **Loading.** None of the pictures is in the page's first-load script. The code comes with the path effects' chunk
   after the page starts (the edges as a chunk of their own, fetched only on the demo), and each picture is fetched when a tile that wears it is
   first drawn. Until then, and if the chunk fails, the map shows the first art.
@@ -1265,9 +1297,17 @@ march: "Travelers cannot be attacked and never block a march."
 
 - **The list.** The "Travelers" button lists them all. It stands on open map only (on a phone just above the card at the
   bottom, on a wide screen beside the "Playable demo" tag or under the goal card) and is hidden while a card or drawer
-  covers that place (with the goal card open on a small phone, fold the card). On a phone held upright, when the full
+  covers that place (with the goal card open on a small phone, fold the card).
+  Those are the first places tried. When they are taken it moves to the next free one — on a phone under the goal card
+  or beside the tag (so near the top before you join), on a wide screen just above the plate in the lower corner or
+  beside the left column — so it can change place while a notice or a camera move covers its spot (`travelhud.mjs`
+  `pickSlot`; loop-play87 LP87-3; the owner's answer Q-LP87-2 (a), keep it on the top row, is not on main yet). On a phone held upright, when the full
   button has no room anywhere, it shrinks to a pack icon with the number of visitors (also right of the goal card or just
-  above it) and grows back once there is room. On an upright phone it never stands over a town's name plate. It says "Travelers · 1 visiting" while one
+  above it) and grows back once there is room. On an upright phone it never stands over a town's name plate.
+  On an upright phone the map is also moved down a little while the page loads, so that no traveler's marker starts
+  under the goal card; once the loading cover lifts nothing moves by itself before you join, and after you join the
+  check is made once more when the camera has landed on your village — never after you drag or pinch, and not while
+  the card is unfolded (fix-503, owner Q-503T-1 (a), Q-503B3-1 (a); `travelhud.mjs` `cardWhen`). It says "Travelers · 1 visiting" while one
   is near you; the walking marker on the map opens a traveler too. Press a traveler to open its panel, which has "Talk" and "Trade".
 - **Visiting.** A traveler within 1 province of your village is visiting: "Visiting your village — you can trade now."
   One unbroken run of such turns is one visit.
@@ -1412,14 +1452,14 @@ changes (`demo/src/bgmhud.mjs`):
   resource bump, the card's warning flash, a visiting traveler's bob), as the system's "reduce motion" setting does
   (Q-A11Y-5).
 
-Code: `permutation-server/web/frontier/app.mjs:5462`–`5466` (the keys), `hud/minimap.mjs:24`–`25` (the four views),
-`app.mjs:4173` (the number in the tooltip), `app.mjs:5440`–`5461` (Escape), `app.mjs:3407`–`3408` (the speaker's name),
-`app.mjs:4544` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3689`
-(`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:859` (`syncMotionClass`) and `frontier.css:915`,
+Code: `permutation-server/web/frontier/app.mjs:5517`–`5521` (the keys), `hud/minimap.mjs:24`–`25` (the four views),
+`app.mjs:4228` (the number in the tooltip), `app.mjs:5495`–`5516` (Escape), `app.mjs:3448`–`3449` (the speaker's name),
+`app.mjs:4599` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3744`
+(`sayFeed`) and `hud/feed.mjs:468` (`said`), `app.mjs:891` (`syncMotionClass`) and `frontier.css:915`,
 `permutation-gateway/demo/src/goalhud.mjs:2793`–`2868` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
 `goalhud.mjs:2913` (`revealInCard`), `goalhud.mjs:3053` (`resultClosedFocus`), `goalhud.mjs:3092` (`resultKeys`),
-`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:293` (`uprightFence`),
-`permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:1003`–`1002` (the drawer
+`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:300` (`uprightFence`),
+`permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:1039`–`1038` (the drawer
 write that calls them).
 
 ## 8. Saving, Start over, Play again (#308)

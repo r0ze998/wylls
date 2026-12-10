@@ -66,6 +66,6 @@ test('B1 each step once; a throw is tried again', () => {
 
 test('M1 the opening follows the viewer until a person moves the camera (unchanged)', () => {
   assert.ok(fmap.includes('if (this.cam.userMoved) return true;'));
-  assert.ok(fmap.includes('let plan = openingPlan(src?.open, src, size, { inset, dpr });'));
+  assert.ok(fmap.includes('let plan = openingPlan(src?.open, src, size, { inset });'));   // (fix-opening, Q-LP86-2 (a): the hero zoom by the map's CSS width, no dpr)
   assert.ok(fmap.includes('if (key === this.openKey) return true;'));
 });

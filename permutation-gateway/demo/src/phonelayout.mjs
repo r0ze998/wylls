@@ -219,6 +219,13 @@ body.dpl-sideways-ok :is(#panel .dg-pickline,.nc-what .nc-pitch,#demo-goal .dg-r
 #demo-goal.dg-auto-fold header>span:not(.dg-pill){display:none}
 #demo-goal.dg-auto-fold header .dg-pill{margin-left:0;flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 }
+/* (fix-opening, owner Q-LP86-1 (a), r0ze 2026-12-10 17:58: after Join on a phone the folded card is its one-line strip —
+   flag + progress + Show, the title dropped as above — until the player opens it or touches the map (goalhud.mjs
+   joinFoldNext); its title rows lay over the village the opening had just framed. The race line stays (Q-LP46-1 (a))) */
+@media (max-width: 759px){
+#demo-goal.dg-join-fold header>span:not(.dg-pill){display:none}
+#demo-goal.dg-join-fold header .dg-pill{margin-left:0;flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+}
 @media ${PILL_ONLY}{
 body:has(#panel:is([data-sheet="half"],[data-sheet="full"])) #demo-goal.folded{width:auto;max-width:calc(100vw - 16px)}
 body:has(#panel:is([data-sheet="half"],[data-sheet="full"])) #demo-goal.folded header>span:not(.dg-pill){display:none}
