@@ -112,7 +112,12 @@ test('nit-3: the phone March card lists the castles nearest first, each with its
   const FS = { provinces: new Map([['-1,0', { province: { p: -1, q: 0, entries: [null, { id: 77n, state: 1, tile: 12 }] } }]]) };
   assert.deepEqual(PL.hostPlace(FS, '77'), { p: -1, q: 0, tile: 12 });
   assert.equal(PL.hostPlace(FS, '78'), null);
-  assert.match(read('permutation-gateway/demo/src/phonelayout.mjs'), /const html = (?:markerHtml\(st\.marker, host, hostPlace\(PAGE_FS, host\)\) \+ )?castlesHtml\(st\.castles, host, hostPlace\(PAGE_FS, host\), st\.castlesOpen\);/);
+  // (phone-play, owner r0ze 2026-12-11 02:02 Q-LP89-2 (a): "Phone march card: list 2–3 nearest camps first (with "N defending"),
+  //  marker last." — the list is marchListHtml now: camps, this castle list with the same host place, the marker)
+  const plSrc = read('permutation-gateway/demo/src/phonelayout.mjs');
+  assert.match(plSrc, /const html = marchListHtml\(\{ camps: st\.camps, castles: st\.castles, marker: st\.marker, host, from: hostPlace\(PAGE_FS, host\), open: st\.castlesOpen \}\);/);
+  // (phone-play-b, owner Q-LP87-4 (a): the camp rows come from the phone-play chunk, phoneplay.mjs — none until it has come)
+  assert.match(plSrc, /return \(play \? play\.campsHtml\(play\.campRows\(camps, from\), host\) : ''\) \+ castlesHtml\(castles, host, from, open\) \+ markerHtml\(marker, host, from\);/);
 });
 
 // ------------------------------------------------------------------ nit-4

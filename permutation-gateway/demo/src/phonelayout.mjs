@@ -317,6 +317,19 @@ export function uprightFence(doc, up, { coverId = 'demo-cover', sideways = SIDEW
 }
 
 let started = null;
+/**
+ * (phone-play-b, owner Q-LP87-4 (a), r0ze 2026-12-10 17:58: the first load's budget) The phone's play rules are not in the
+ * first load: phoneplay.mjs is imported when the phone layout stands (a window 759 px wide and narrower — at the start, or
+ * when a window is made that narrow) and never on a desktop. Until it has come (a few ms after the page's own start, long
+ * before Join), and if its fetch fails, the phone is as it was before the rules: whole notice cards, no camp rows.
+ * `phonePlay()` → the chunk or null; `loadPhonePlay(doc)` → a promise of it (null when the fetch failed; asked again at the
+ * next call). The chunk starts itself on `doc` (its style, its taps).
+ */
+let play = null, playP = null;
+export const phonePlay = () => play;
+export function loadPhonePlay(doc = globalThis.document) {
+  return (playP ??= import('./phoneplay.mjs').then(m => { play = m; m.startPhonePlay(doc); return m; }, () => { playP = null; return null; }));
+}
 /** Once per page: the style, the upright notice and the press handlers of the chosen options. */
 /** (typography-2, owner Q-TP-3 (b)) The lines a phone held sideways clamps (two lines or one with "…"), each a key of
  *  the <body> class that shows it whole: the win rule before Join, the nation's pitch in the confirm line, the goal
@@ -338,7 +351,7 @@ export function sideFull(target, doc = globalThis.document) {
 }
 export function startPhoneLayout(doc = globalThis.document, choice = PHONE_LAYOUT) {
   if (!doc || started) return started;
-  const st = { doc, choice, auto: null, seen: new WeakSet(), castles: [], marker: null, castlesAt: 0, castlesOpen: false, pending: null, guideAt: 0, frontier: () => doc.getElementById('frontier') ?? doc.body };
+  const st = { doc, choice, auto: null, seen: new WeakSet(), castles: [], marker: null, camps: [], castlesAt: 0, castlesOpen: false, pending: null, guideAt: 0, frontier: () => doc.getElementById('frontier') ?? doc.body };
   started = st;
   const style = doc.createElement('style');
   style.id = 'demo-phone-style'; style.textContent = CSS;
@@ -359,6 +372,10 @@ export function startPhoneLayout(doc = globalThis.document, choice = PHONE_LAYOU
   doc.addEventListener('click', e => { const k = sideFull(e.target, doc); if (k) doc.body.classList.toggle(`dpl-full-${k}`); }, true);
   // (Q-TP-4) a tap on the pill-only card's pill shows the card
   doc.addEventListener('click', e => { const b = pillShow(e.target, doc); if (b) b.click(); });
+  // (phone-play, owner Q-LP89-1 (a) / Q-LP87-4 (a)) the phone's play rules — the strip's and the notices' CSS, the one-line
+  //  notices, the camp rows — are a chunk of their own (phoneplay.mjs), asked for only where the phone layout stands
+  const mq = globalThis.matchMedia?.('(max-width: 759px)'), wantPlay = () => { if (mq?.matches) loadPhonePlay(doc); };
+  mq?.addEventListener?.('change', wantPlay); wantPlay();
   // the goal card's own Show / Fold: the player's choice, an automatic fold is no longer undone
   doc.addEventListener('click', e => { if (e.target.closest?.('#demo-goal [data-dg="fold"]')) st.auto = null; }, true);
   // Q-LPP-2 (c): on a phone, the host card's March opens the order sheet of that host (the Hosts → March sheet)
@@ -366,7 +383,7 @@ export function startPhoneLayout(doc = globalThis.document, choice = PHONE_LAYOU
     if (!narrow()) return;
     const m = e.target.closest?.('[data-act="hand-march"]');
     if (m && choice.march === 'c' && m.dataset.host && m.getAttribute('aria-disabled') !== 'true') { m.dataset.act = 'compose'; m.dataset.stay = 'map'; }
-    const c = e.target.closest?.('[data-dpl-castle], [data-dpl-marker]');
+    const c = e.target.closest?.('[data-dpl-castle], [data-dpl-marker], [data-dpl-camp]');
     if (c) st.pending = { p: c.dataset.p, q: c.dataset.q, tile: c.dataset.tile, at: Date.now() };
     const b = e.target.closest?.('[data-dpl]');
     if (b?.dataset.dpl === 'back') pressAct(doc, '.hand [data-act="hand-march"]');
@@ -586,6 +603,7 @@ export function buildPickShort(doc = globalThis.document) {
 export function placeNotices(card, doc = globalThis.document) {
   const st = started, feed = doc.getElementById('feed');
   if (!feed || !st) return;
+  play?.lineToasts(doc);   // (phone-play, Q-LP89-1 (a): a notice during play is one line — before anything below reads its height)
   const choice = st.choice.notices;
   if (!narrow()) {
     // (fix-432b: a phone held sideways with the wide layout — the card in the map's strip, SIDE_WIDE — the notices, at the
@@ -818,7 +836,8 @@ export function phoneMarch(doc = globalThis.document) {
   if (doc.body.classList.contains('dpl-marchup') !== up) doc.body.classList.toggle('dpl-marchup', up);
   if (choice === 'b' && far && host) {
     if (Date.now() - st.castlesAt > 1500) { st.castlesAt = Date.now(); loadCastles(st); }
-    const html = markerHtml(st.marker, host, hostPlace(PAGE_FS, host)) + castlesHtml(st.castles, host, hostPlace(PAGE_FS, host), st.castlesOpen);
+    // (phone-play, owner r0ze 2026-12-11 02:02 Q-LP89-2 (a): "list 2–3 nearest camps first (with "N defending"), marker last")
+    const html = marchListHtml({ camps: st.camps, castles: st.castles, marker: st.marker, host, from: hostPlace(PAGE_FS, host), open: st.castlesOpen });
     const box = pop.querySelector('.dpl-castles');
     if (html && (!box || box.dataset.html !== html)) {
       const had = boxFocusKey(box, doc);
@@ -850,7 +869,7 @@ export function boxFocusKey(box, doc = globalThis.document) {
   const a = doc?.activeElement;
   if (!box || !a || a === box || !box.contains?.(a)) return null;
   const d = a.dataset ?? {};
-  return d.dpl ? `[data-dpl="${d.dpl}"]` : d.dplCastle !== undefined ? `[data-dpl-castle="${d.dplCastle}"]` : d.dplMarker !== undefined ? `[data-dpl-marker="${d.dplMarker}"]` : '[data-dpl="castles"]';
+  return d.dpl ? `[data-dpl="${d.dpl}"]` : d.dplCastle !== undefined ? `[data-dpl-castle="${d.dplCastle}"]` : d.dplMarker !== undefined ? `[data-dpl-marker="${d.dplMarker}"]` : d.dplCamp !== undefined ? `[data-dpl-camp="${d.dplCamp}"]` : '[data-dpl="castles"]';
 }
 /** Focus `key`'s control in the new box (boxFocusKey); a castle row that is gone gives the focus to the list's fold row. */
 export function refocusBox(box, key) {
@@ -864,8 +883,9 @@ export function refocusBox(box, key) {
 export const marchUp = (choice, far) => choice === 'b' && !!far;
 async function loadCastles(st) {
   try {
-    const g = (await globalThis.__wyllsDemo?.world?.())?.goal?.();
-    if (!g || g.player === null || g.player === undefined) { st.castles = []; st.marker = null; return; }
+    const live = await globalThis.__wyllsDemo?.world?.(), g = live?.goal?.();
+    if (!g || g.player === null || g.player === undefined) { st.castles = []; st.marker = null; st.camps = []; return; }
+    st.camps = play ? play.campsOf(live.camps?.()) : [];
     st.marker = markerOf(g);
     // (demo-design-batch, Q-LP33-1: the own nation's castle too while a rival holds it — it counts for that rival)
     st.castles = g.castles.filter(c => c.holder !== g.player).map(c => ({ nation: c.nation, holder: c.holder, p: c.p, q: c.q, tile: c.tile }));
@@ -903,13 +923,21 @@ export function markerOf(g) {
   const to = stops.length ? stops[0] : x.marker;
   return { p: to.p, q: to.q, tile: to.tile, stop: stops.length ? 1 : 0, legs: legs.length, holder: x.holder ?? null, mine: x.holder !== null && x.holder !== undefined && x.holder === g.player };
 }
+/**
+ * (phone-play, owner Q-LP89-2 (a)) The March card's quick list in its order: the nearest camps first, then the flag
+ * castles' folded row (Q-LP36-1 a), the unexplored marker LAST. The camp rows are the phone-play chunk's (phoneplay.mjs
+ * campRows / campsHtml): none until it has come. Pure but for that.
+ */
+export function marchListHtml({ camps = [], castles = [], marker = null, host = '', from = null, open = false } = {}) {
+  return (play ? play.campsHtml(play.campRows(camps, from), host) : '') + castlesHtml(castles, host, from, open) + markerHtml(marker, host, from);
+}
 /** The March card's marker row (HTML): "The unexplored marker · N tiles away" (or "Take the marker from X", "Reinforce the marker"; "stop 1 of 2 on the way") and "March here". '' without it. Pure. */
 export function markerHtml(mk, host, from = null) {
   if (!mk) return '';
   const t = T(), a = from ? tileHex(from.p, from.q, from.tile) : null, b = tileHex(mk.p, mk.q, mk.tile), away = a ? hexDistance(a.q, a.r, b.q, b.r) : null;
   const name = mk.mine ? t.markerReinforce : mk.holder !== null ? t.markerTake(CIV_NAMES[KEYS[mk.holder]] ?? '—') : t.marker;
   const sub = [mk.stop ? t.markerStop(mk.stop, mk.legs - 1) : null, Number.isInteger(away) ? t.away(away) : null].filter(Boolean).join(' · ');
-  return `<ul class="dpl-marker-list" style="list-style:none;margin:0 0 4px;padding:0"><li data-marker="${mk.stop}"${Number.isInteger(away) ? ` data-away="${away}"` : ''}><span>${esc(name)}${sub ? `<small class="dpl-away"> · ${esc(sub)}</small>` : ''}</span><button type="button" data-act="compose" data-host="${esc(host)}" data-stay="map" data-dpl-marker="1" data-p="${mk.p}" data-q="${mk.q}" data-tile="${mk.tile}">${esc(t.march)}</button></li></ul>`;
+  return `<ul class="dpl-marker-list" style="list-style:none;margin:4px 0 0;padding:0"><li data-marker="${mk.stop}"${Number.isInteger(away) ? ` data-away="${away}"` : ''}><span>${esc(name)}${sub ? `<small class="dpl-away"> · ${esc(sub)}</small>` : ''}</span><button type="button" data-act="compose" data-host="${esc(host)}" data-stay="map" data-dpl-marker="1" data-p="${mk.p}" data-q="${mk.q}" data-tile="${mk.tile}">${esc(t.march)}</button></li></ul>`;
 }
 /**
  * The March card's castles (Q-LPP-2 b). Folded (owner r0ze 2026-11-30 Q-LP36-1 a, loop-play36 BREAK-1: the list made the

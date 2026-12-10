@@ -26,6 +26,12 @@
 //   R7  sideways, sheet layout (recs-lp48): a TWO-line race line (the longest prefix of R4's line that wraps to two
 //       lines in this browser's fonts) is whole — not cut — and leaves the card at its sideways place, not lifted
 //   R5  the card folded and opened again (Show / Fold): the line still on screen
+//   R10 (phone-play, owner r0ze 2026-12-11 03:26, Q-PP-1 (a): "Keep rival line in sight as ONE clipped line ending in "…";
+//       tap shows it whole" — on phones, 759 px and narrower, over the older shape of Q-LP46-1 (a) there) under the
+//       one-row play strip (the folded card after Join, src/phoneplay.mjs) a long race line is ONE line, clipped, on screen
+//       with nothing over it; a REAL tap on it shows it whole, a second tap clips it again. On those views R4 and R7 say
+//       the same of their lines (one clipped line, the card at its place, not lifted) and R9's council lines may be that
+//       one clipped line; with the card OPEN, on the wide layout and on a PC the old rules stand unchanged.
 //   R6  sideways, wide layout (fix-432b): with the notices shown (they stand at the top right there), nothing lies over
 //       the race line or the card's Show button. (fix-landscape-notice, verify-pr432b gap 2: THREE notices, long enough
 //       to pass the screen's foot — they were lifted back over the card; now the column ends above the foot, 8 px, and
@@ -88,7 +94,7 @@ function look() {
   const panel = document.getElementById('panel'), hand = document.querySelector('.hand');
   const feet = [panel && panel.dataset.drawer !== 'open' && shown(panel) ? R(panel)?.t : null, shown(hand) ? R(hand)?.t : null].filter(x => x > 120);
   const cs = race ? getComputedStyle(race) : null;
-  return { pad: cs ? parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth) : 0, lh: cs ? parseFloat(cs.lineHeight) || 15 : 15, cut: race ? race.scrollHeight > race.clientHeight + 1 : false, text: race?.textContent ?? '', race: rr, card: R(card), folded: card?.classList.contains('folded'), cls: card?.className ?? '',
+  return { pad: cs ? parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth) : 0, lh: cs ? parseFloat(cs.lineHeight) || 15 : 15, cut: race ? race.scrollHeight > race.clientHeight + 1 : false, cutX: race ? race.scrollWidth > race.clientWidth + 1 : false, strip: !!card?.classList.contains('dg-play-fold'), text: race?.textContent ?? '', race: rr, card: R(card), folded: card?.classList.contains('folded'), cls: card?.className ?? '',
     hits: rr ? [at(rr.l + rr.w / 2, rr.t + rr.h / 2), at(rr.l + 6, rr.t + rr.h / 2), at(rr.r - 6, rr.t + rr.h / 2)] : [], ctl,
     foldHit: fr ? (e => (e && fold.contains(e)) ? 'fold' : e ? e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') : 'none')(document.elementFromPoint(fr.l + fr.w / 2, fr.t + fr.h / 2)) : 'none',
     wide: matchMedia('(min-width: 760px)').matches, notices: document.getElementById('feed')?.childElementCount ?? 0, feed: R(document.getElementById('feed')), foot: feet.length ? Math.min(...feet) : innerHeight, vh: innerHeight, tabs: R(document.getElementById('tabs')), top: R(document.getElementById('topbar'))?.b ?? 0 };
@@ -165,6 +171,28 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
     //  as it did before #432 — an edge of a 44 px button, the page's upright layout, not this check's subject)
     const hit = L.ctl.filter(c => meets(c, L.card, side ? 1 : 4));
     check(!hit.length, `[${tag}] R3 the card covers no control (${L.ctl.length} checked${hit.length ? `; over: ${hit.map(c => c.what).join(', ')}` : ''})`);
+  }
+  const long = lang === 'ja' ? '競争：フィヨルダル（旗の城 3/3 を保持）勝利まで約17ターン · あなた：未踏の印 47/65（約18ターン）· 競争：フィヨルダル（旗の城 3/3 を保持）勝利まで約17ターン · あなた：未踏の印 47/65（約18ターン）'
+    : 'Race: Fjordal (holds 3/3 flag castles) — about 17 turns to win · You: unexplored marker 47/65, about 18 turns · Race: Fjordal (holds 3/3 flag castles) — about 17 turns to win · You: unexplored marker 47/65, about 18 turns';
+  const linesOf = x => (x?.race ? Math.round((x.race.h - x.pad) / x.lh) : 0);
+  if (L.strip) {
+    // R10 (Q-PP-1 (a), r0ze 2026-12-11 03:26): the play strip's race line is ONE clipped line; a tap shows it whole
+    // (the long line is written back into each new drawing of the card while this runs, as for R4)
+    await page.evaluate(t => {
+      const put = () => { const r = document.querySelector('#demo-goal .dg-race'); if (r && r.textContent !== t) r.textContent = t; };
+      globalThis.__raceOne = new MutationObserver(put); globalThis.__raceOne.observe(document.getElementById('demo-goal'), { childList: true, subtree: true, characterData: true }); put();
+    }, long);
+    const seen = async ok => { let x = null; for (let k = 0; k < 8; k++) { await sleep(400); x = await page.evaluate(look); if (x.text === long && ok(x)) break; } return x; };
+    const one = x => linesOf(x) === 1 && (x.cut || x.cutX), whole = x => linesOf(x) >= 2 && !x.cutX;
+    const A = await seen(one);
+    const tap = async x => { if (x?.race) await page.touchscreen.tap(Math.round(x.race.l + 30), Math.round(x.race.t + x.race.h / 2)); };
+    await tap(A); const W = await seen(whole);
+    await tap(W); const B = await seen(one);
+    await page.evaluate(() => { globalThis.__raceOne?.disconnect(); document.body.classList.remove('dpl-race-full', 'dpl-full-race'); });
+    check(!!A && one(A) && A.hits.every(x => x === 'race') && A.race.b <= Math.min(A.foot, A.vh) + 0.5 && Math.round(A.card.t) === Math.round(L.card.t),
+      `[${tag}] R10 (Q-PP-1 (a)) under the play strip a long race line is ONE clipped line (${linesOf(A)} line, ${Math.round(A?.race?.h)} px, clipped ${!!(A?.cut || A?.cutX)}), on screen ${Math.round(A?.race?.t)}–${Math.round(A?.race?.b)} above the foot ${Math.round(A?.foot)}, nothing over it (${A?.hits.join(', ')}), the card at its place (top ${Math.round(A?.card?.t)})`);
+    check(!!W && whole(W) && !!B && one(B), `[${tag}] R10 a real tap on the line shows it whole (${linesOf(W)} lines, clipped ${!!W?.cutX}); a second tap clips it again (${linesOf(B)} line)`);
+    await sleep(600);
   }
   if (side) {
     // R6 / R8 the notices shown again (they stand at the top right on the wide layout): under the card, not over it
@@ -243,8 +271,6 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
   }
   if (side) {
     // R4 a three-line race line: lifted, still above the sheet, under the top bar
-    const long = lang === 'ja' ? '競争：フィヨルダル（旗の城 3/3 を保持）勝利まで約17ターン · あなた：未踏の印 47/65（約18ターン）· 競争：フィヨルダル（旗の城 3/3 を保持）勝利まで約17ターン · あなた：未踏の印 47/65（約18ターン）'
-      : 'Race: Fjordal (holds 3/3 flag castles) — about 17 turns to win · You: unexplored marker 47/65, about 18 turns · Race: Fjordal (holds 3/3 flag castles) — about 17 turns to win · You: unexplored marker 47/65, about 18 turns';
     // (fix-432b: the card is drawn anew at a turn, 2–3 times in 6 s here; an observer writes the long line back into each
     //  new drawing while it is measured — written once, it was often gone before a poll measured it: R4 read NaN)
     await page.evaluate(t => {
@@ -258,7 +284,12 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
       if (x.text === long && k >= 1) lifted = x;
     }
     await page.evaluate(() => globalThis.__raceLong?.disconnect());
-    if (!wideSide) {
+    if (!wideSide && lifted?.strip) {
+      // (Q-PP-1 (a), r0ze 2026-12-11 03:26: under the play strip the three-line line is ONE clipped line — nothing to lift)
+      const hit = lifted.ctl.filter(c => meets(c, lifted.card));
+      check(linesOf(lifted) === 1 && (lifted.cut || lifted.cutX) && lifted.race.b <= lifted.foot + 0.5 && Math.round(lifted.card.t) === 98 && lifted.hits.every(x => x === 'race') && !hit.length,
+        `[${tag}] R4 (Q-PP-1 (a)) a three-line race line is ONE clipped line under the play strip and ends above the sheet, the card at its sideways place over no control (card top ${Math.round(lifted.card.t)}, line ${Math.round(lifted.race.t)}–${Math.round(lifted.race.b)}, ${linesOf(lifted)} line, foot ${Math.round(lifted.foot)}${hit.length ? `; over: ${hit.map(c => c.what).join(', ')}` : ''})`);
+    } else if (!wideSide) {
       const hit = lifted ? lifted.ctl.filter(c => meets(c, lifted.card)) : [];
       check(!!lifted && lifted.race.h > 20 && lifted.race.h <= 40 && lifted.race.b <= lifted.foot + 0.5 && lifted.card.t >= lifted.top - 0.5 && lifted.hits.every(x => x === 'race') && !hit.length,
         `[${tag}] R4 a three-line race line shows two lines and ends above the sheet, the card over no control (card top ${Math.round(lifted?.card.t)}, line ${Math.round(lifted?.race.t)}–${Math.round(lifted?.race.b)}, foot ${Math.round(lifted?.foot)}${hit.length ? `; over: ${hit.map(c => c.what).join(', ')}` : ''})`);
@@ -269,7 +300,10 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
     }
     if (!wideSide) {
       // R7 (recs-lp48) a TWO-line race line: whole (not cut by the clamp), the card at its sideways place, over no control
-      const two = await page.evaluate(t => {
+      // (Q-PP-1 (a): under the play strip one line is all the clamp shows — the two-line prefix is taken by length there,
+      //  about half of R4's line, and it must be ONE clipped line, the card at its place)
+      const strip7 = await page.evaluate(() => !!document.getElementById('demo-goal')?.classList.contains('dg-play-fold'));
+      const two = strip7 ? long.slice(0, Math.ceil(long.length * 0.48)) : await page.evaluate(t => {
         const r = document.querySelector('#demo-goal .dg-race'); if (!r) return '';
         const keep = r.textContent; let best = '';
         for (let n = 1; n <= t.length; n++) { r.textContent = t.slice(0, n); if (r.scrollHeight <= r.clientHeight + 1) best = t.slice(0, n); else break; }
@@ -283,7 +317,10 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
       for (let k = 0; k < 6 && !T2; k++) { await sleep(1000); const x = await page.evaluate(look); if (x.text === two && k >= 1) T2 = x; }
       await page.evaluate(() => globalThis.__raceTwo?.disconnect());
       const n2 = T2?.race ? Math.round((T2.race.h - T2.pad) / T2.lh) : 0, hit2 = T2 ? T2.ctl.filter(c => meets(c, T2.card)) : [];
-      check(!!T2 && n2 === 2 && !T2.cut && Math.round(T2.card.t) === Math.round(L.card.t) && T2.race.b <= T2.foot + 0.5 && !hit2.length && T2.hits.every(x => x === 'race'),
+      // (ONE line whatever its length: clipped where it does not fit — 667 px wide —, whole where it does — 720 / 740 px)
+      if (T2?.strip) check(n2 === 1 && Math.round(T2.card.t) === Math.round(L.card.t) && T2.race.b <= T2.foot + 0.5 && !hit2.length && T2.hits.every(x => x === 'race'),
+        `[${tag}] R7 (Q-PP-1 (a)) a race line of two lines' length is ONE line under the play strip (${T2.cut || T2.cutX ? 'clipped, ending in "…"' : 'it fits whole'}) and not lifted (${two.length} of ${long.length} chars, ${n2} line, card top ${Math.round(T2.card.t)}, line ${Math.round(T2.race.t)}–${Math.round(T2.race.b)}, foot ${Math.round(T2.foot)}${hit2.length ? `; over: ${hit2.map(c => c.what).join(', ')}` : ''})`);
+      else check(!!T2 && n2 === 2 && !T2.cut && Math.round(T2.card.t) === Math.round(L.card.t) && T2.race.b <= T2.foot + 0.5 && !hit2.length && T2.hits.every(x => x === 'race'),
         `[${tag}] R7 a two-line race line is whole and not lifted (${two.length} of ${long.length} chars, ${n2} lines, card top ${Math.round(T2?.card.t)}, line ${Math.round(T2?.race.t)}–${Math.round(T2?.race.b)}, foot ${Math.round(T2?.foot)}${hit2.length ? `; over: ${hit2.map(c => c.what).join(', ')}` : ''})`);
       await shot('two');
     }
@@ -312,8 +349,10 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
     const n = D?.race ? Math.round((D.race.h - D.pad) / D.lh) : 0, e = wideSide ? 3 : 1;
     const was = new Set((O ? O.ctl.filter(c => meets(c, O.card, e)) : []).map(c => c.what)), hit = D ? D.ctl.filter(c => meets(c, D.card, e) && !was.has(c.what)) : [];
     const clamp = side && !wideSide && !!D?.cut && n === 2;
-    check(!!O && !!D && text !== olds[i] && (!D.cut || clamp) && D.hits.every(x => x === 'race') && D.race.b <= Math.min(D.foot, D.vh) + 0.5 && D.race.t >= D.top - 0.5 && !hit.length,
-      `[${tag}] R9 council line ${i + 1} with the rival's counter-votes: ${D?.cut ? (clamp ? 'two lines shown, clamped (R4; Q-FLP62-1)' : 'CUT') : `whole, ${n} line${n === 1 ? '' : 's'}`} (main's words: ${O?.cut ? 'clamped' : 'whole'}), nothing over it (${D?.hits.join(', ')}), line ${Math.round(D?.race?.t)}–${Math.round(D?.race?.b)}, foot ${Math.round(D?.foot)}${was.size ? `; main's words meet too: ${[...was].join(', ')}` : ''}${hit.length ? `; NEW over: ${hit.map(c => c.what).join(', ')}` : ''} — "${text}"`);
+    // (Q-PP-1 (a), r0ze 2026-12-11 03:26: under the play strip the council line too is ONE clipped line; a tap shows it whole — R10)
+    const one = !!D?.strip && n === 1;
+    check(!!O && !!D && text !== olds[i] && (!D.cut || clamp || one) && D.hits.every(x => x === 'race') && D.race.b <= Math.min(D.foot, D.vh) + 0.5 && D.race.t >= D.top - 0.5 && !hit.length,
+      `[${tag}] R9 council line ${i + 1} with the rival's counter-votes: ${one && (D.cut || D.cutX) ? 'ONE clipped line under the play strip (Q-PP-1 (a); a tap shows it whole)' : D?.cut ? (clamp ? 'two lines shown, clamped (R4; Q-FLP62-1)' : 'CUT') : `whole, ${n} line${n === 1 ? '' : 's'}`} (main's words: ${O?.cut ? 'clamped' : 'whole'}), nothing over it (${D?.hits.join(', ')}), line ${Math.round(D?.race?.t)}–${Math.round(D?.race?.b)}, foot ${Math.round(D?.foot)}${was.size ? `; main's words meet too: ${[...was].join(', ')}` : ''}${hit.length ? `; NEW over: ${hit.map(c => c.what).join(', ')}` : ''} — "${text}"`);
     if (clamp) console.log(`note [${tag}] R9 council line ${i + 1}: sideways sheet layout clamps it to two lines (main's words ${O?.cut ? 'clamped too' : 'whole'}) — Q-FLP62-1`);
     await shot(`council-${i + 1}`);
   }

@@ -25,6 +25,7 @@ import { extname, join, normalize, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { TYPES } from './serve.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
+import { wholeCard, lineSays } from './phone-line.mjs';
 
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist-pages', import.meta.url).pathname }, origin: { type: 'string', default: 'https://r0ze998.github.io' },
@@ -125,6 +126,10 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
     await page.evaluate(() => globalThis.__fx.seek(5));
     await sleep(400);
     if (!check(up && await page.evaluate(() => !!document.querySelector('#feed .turn-strip:not(.leaving)')), `[${tag} card ${want}] the page drew the grouped "This turn" notice`)) continue;
+    // (phone-play, owner r0ze 2026-12-11 02:02 Q-LP89-1 (a): "notices show as 1-line toast auto-hiding after ~4s (kept in
+    //  bell)" — on a phone during play the notice comes as ONE line; a tap shows its whole card, which stays: the rules
+    //  below are the whole card's, as before — phone-line.mjs)
+    check(...lineSays(await wholeCard(page, { touch }), `${tag} card ${want}`));
     await sleep(1500);
     const S = [];
     for (let k = 0; k < 5; k++) { S.push(await page.evaluate(look)); await sleep(1000); }
