@@ -772,10 +772,17 @@ Twilight Imperium の議題フェーズ。）
   **農場を建てる（いちばん良いマスに）**・**鉱山を建てる（いちばん良いマスに）**・**書庫を建てる（いちばん良いマスに）**
   （スマートフォンのガイドの行では短く「鉱山を最良マスに建設」）、科学の **書庫を建てる（いちばん良いマスに）**（オーナー Q-BI3-1 (a)）。
   村のカードの「建てる」はマスを選ぶ画面を開きます。
-- **ターンの鐘が鳴るたび**、できあがった自分の建物のマスに、1 時間に作る量（「+15」）が 1 秒ほど出ます（Q-BLD-9）。
-  6 マスより多いときは村に 1 つにまとめます。動きを減らす設定のときと、遠くから見ているときは出ません。読み上げはしません。
+- **ターンの鐘が鳴るたび**、できあがった自分の建物のマスに、いま終わったターンに蔵へ入った量（「食料 +3」）が 1 秒ほど出ます
+  （Q-BLD-9。fix-lp67・Q-LP67-2：1 時間あたりではなく、そのターンに本当に入った量。「+15/時」の農場なら 3・2・3・2・3・2 と出て、
+  蔵の数字が増えた分を超えません）。電話（縦・横）では **村に 1 つ** にまとめ、資源ごとの合計を出します（「食料 +3 · 鉱石 +1 · 金 +1」）。
+  大きい画面でも、2 つが重なるときと 6 マスより多いときはまとめます。数字を上の列や目標カードの上へずらすことはしません：
+  マスの上か下に出し、どちらにも場所がなければ（横向きの電話で目標カードと知らせが出ているときなど）出しません。
+  動きを減らす設定のときと、遠くから見ているときは出ません。読み上げはしません。
 - 費用と時間はこれまでと同じです（n 個目：×1、×1.5、×3、×5.5）。**ほかの国**も、建物（科学の国の書庫、経済の国の石切り場）を
-  同じ決まりでいちばん良いマスに置き、同じ得を受けます（Q-BLD-8）。ほかの国のマスの建物はまだ地図に描きません。devnet とローカルの
+  同じ決まりでいちばん良いマスに置き、同じ得を受けます（Q-BLD-8）。**ほかの国の建物もそのマスに描きます**（Q-LP67-3）：
+  自分の建物と同じ絵で、屋根はその国の色、金の「あなたのもの」の輪はなく、少し薄めです。いま見えているマスだけです（霧の決まりは
+  そのまま。前に見た村は覚えている絵で、建物は描きません）。村のマスに建つ建物は、その村の建て増しとして描きます。
+  **その国の村のカード**にも、見えている間は「建物：書庫」「建物：石切り場 ×2、書庫」のように出ます。devnet とローカルの
   遊びはいまの自動の絵のままです。
 - **大きな建物の絵**（village-bld-wire、r0ze 2026-12-08 20:15）：建物はマスいっぱいの大きな絵で描かれます（village-bld-art の
   Blender スプライト `art/buildings2/`、ページの後から読み込み、最初の読み込みには入りません）。段階 1 → 2 → 3 で建物が増え、
@@ -1110,14 +1117,14 @@ Q-LP42-1 a）。下の「地図の印」で 4 つの印の意味が読めます�
 - **動き**：「その他」の「動きの演出」で「控えめ」か「オフ」を選ぶと、ページのアニメーション（ターンの針の揺れ、資源の跳ね、
   カードの警告の点滅、訪ねてきた旅人の上下）も止まります。システムの「視差効果を減らす」と同じです（Q-A11Y-5）。
 
-コード：`permutation-server/web/frontier/app.mjs:5432`〜`5436`（キー）、`hud/minimap.mjs:22`〜`23`（4 つの表示）、
-`app.mjs:4149`（吹き出しの番号）、`app.mjs:5410`〜`5431`（Esc）、`app.mjs:3384`〜`3385`（スピーカーの名前）、
-`app.mjs:4514`（`giveBackDrawerFocus`）と `hud/kbfocus.mjs:228`〜`237`（`nameOpener`・`findOpener`）、`app.mjs:3666`
-（`sayFeed`）と `hud/feed.mjs:444`（`said`）、`app.mjs:854`（`syncMotionClass`）と `frontier.css:915`、
+コード：`permutation-server/web/frontier/app.mjs:5436`〜`5440`（キー）、`hud/minimap.mjs:22`〜`23`（4 つの表示）、
+`app.mjs:4152`（吹き出しの番号）、`app.mjs:5414`〜`5435`（Esc）、`app.mjs:3387`〜`3388`（スピーカーの名前）、
+`app.mjs:4518`（`giveBackDrawerFocus`）と `hud/kbfocus.mjs:228`〜`237`（`nameOpener`・`findOpener`）、`app.mjs:3669`
+（`sayFeed`）と `hud/feed.mjs:444`（`said`）、`app.mjs:857`（`syncMotionClass`）と `frontier.css:915`、
 `permutation-gateway/demo/src/goalhud.mjs:2733`〜`2808`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
 `goalhud.mjs:2853`（`revealInCard`）、`goalhud.mjs:2989`（`resultClosedFocus`）、`goalhud.mjs:3046`（`resultKeys`）、
 `permutation-gateway/demo/src/skiplinks.mjs`、`permutation-gateway/demo/src/phonelayout.mjs:293`（`uprightFence`）、
-`permutation-server/web/frontier/hud/kbfocus.mjs:89`〜`139`（`landFocus`・`nameRest`）、`app.mjs:998`〜`997`
+`permutation-server/web/frontier/hud/kbfocus.mjs:89`〜`139`（`landFocus`・`nameRest`）、`app.mjs:1001`〜`1000`
 （それを呼ぶ引き出しの書き込み）。
 
 ## 8. 保存・「最初から」・「もう一度遊ぶ」（#308）
