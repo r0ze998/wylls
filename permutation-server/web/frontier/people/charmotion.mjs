@@ -88,14 +88,17 @@ export function idlePose(T, ph = 0, face = 1, kind = 'spearman') {
   let sy = 1 + I.up * k * b, sx = 1 - I.across * k * b, dx = 0, frame = 0, f = face;
   // a weight shift: once per window (its length and its start by the phase), the step frame and a sway
   const win = I.shiftEvery[0] + (I.shiftEvery[1] - I.shiftEvery[0]) * frac(ph * 3.17), u = frac(T / win + ph * 1.9) * win;
-  if (u < I.shiftHold) { const e = Math.sin((u / I.shiftHold) * Math.PI); dx = I.sway * e * (frac(ph * 11.3) < 0.5 ? -1 : 1); if (e > 0.35) frame = 1; }
+  // (verify-pr704: a look-around is whole — 0.9 s on its own 9–15 s beat, the owner's Q-CM-4 (a) — and a weight shift whose
+  //  window meets one is left out whole: one thing at a time, and neither is cut short to a flicker of the mirrored sheet)
+  const lw = I.lookEvery[0] + (I.lookEvery[1] - I.lookEvery[0]) * frac(ph * 5.29), lu = frac(T / lw + ph * 2.71) * lw;
+  const meets = lu < u + I.lookHold || lw - lu < I.shiftHold - u;
+  if (u < I.shiftHold && !meets) { const e = Math.sin((u / I.shiftHold) * Math.PI); dx = I.sway * e * (frac(ph * 11.3) < 0.5 ? -1 : 1); if (e > 0.35) frame = 1; }
   if (rider) {
     const hw = CM_RIDER.horseEvery * (0.5 + frac(ph * 3.17)), hu = frac(T / hw + ph * 1.9) * hw;
     if (hu < CM_RIDER.horseHold) { frame = 1; dx += CM_RIDER.horseSway * Math.sin((hu / CM_RIDER.horseHold) * Math.PI); }
   }
   // a look-around: the other way for a moment (never while it shifts its weight: one thing at a time)
-  const lw = I.lookEvery[0] + (I.lookEvery[1] - I.lookEvery[0]) * frac(ph * 5.29), lu = frac(T / lw + ph * 2.71) * lw;
-  if (lu < I.lookHold && u >= I.shiftHold) f = -face;
+  if (lu < I.lookHold) f = -face;
   return { idle: { sx, sy, dx, frame }, face: f };
 }
 
@@ -457,6 +460,6 @@ export function installCharMotion(fx, { bus = null, work = () => null, chainNow 
     stats: () => ({ ...stat, on: enabled }),
     victory: noteVictory,
     harvest(at = fxT()) { harvestAt = at; },
-    dust: setDustPreset,
+    // (verify-pr704: no dust preset on the page's handle — the larger Q-CM-8 dust is reached only by a review tool that imports setDustPreset)
   };
 }

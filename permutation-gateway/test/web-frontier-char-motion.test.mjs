@@ -247,3 +247,28 @@ test('char-motion B: the travelers\' CSS applies only under html[data-charmotion
   markRoot(doc, true); assert.equal(attrs.get('data-charmotion'), 'full');
   markRoot(doc, false); assert.equal(attrs.has('data-charmotion'), false);
 });
+
+test('char-motion (verify-pr704): a host\'s look-around is whole — 0.9 s every 9–15 s (Q-CM-4 a), never cut short by a weight shift', () => {
+  let looks = 0;
+  for (let i = 0; i < 60; i++) {
+    const ph = (i + 0.5) / 60, starts = [];
+    let prev = 1, start = null;
+    for (let k = 0; k < 40_000; k++) {
+      const T = k * 0.01, p = idlePose(T, ph, 1, 'spearman');
+      if (p.face === -1) assert.ok(p.idle.dx === 0 && p.idle.frame === 0, `no weight shift while it looks (phase ${ph}, T ${T})`);
+      if (p.face !== prev) {
+        if (p.face === -1) { start = T; if (T > 0) starts.push(T); }   // (a look already under way at T = 0 began earlier)
+        else if (start > 0) { looks++; assert.ok(Math.abs(T - start - CM_IDLE.lookHold) < 0.03, `a look lasts ${CM_IDLE.lookHold} s, not ${(T - start).toFixed(2)} s (phase ${ph}, T ${T.toFixed(2)})`); }
+        prev = p.face;
+      }
+    }
+    for (let j = 1; j < starts.length; j++) { const gap = starts[j] - starts[j - 1]; assert.ok(gap > CM_IDLE.lookEvery[0] - 0.03 && gap < CM_IDLE.lookEvery[1] + 0.03, `looks come every 9–15 s, not ${gap.toFixed(2)} s (phase ${ph})`); }
+  }
+  assert.ok(looks > 1500, `${looks} look-arounds seen`);
+});
+
+test('char-motion (verify-pr704): the page\'s handle has no dust preset — the larger Q-CM-8 dust cannot be set from the page', () => {
+  const h = installCharMotion({ onPaint: () => () => {} }, {});
+  try { assert.equal('dust' in h, false); assert.deepEqual(Object.keys(h).sort(), ['enable', 'harvest', 'off', 'stats', 'victory']); } finally { h.off(); }
+  assert.ok(!/setDustPreset|CM_DUST_LARGE|dust\s*\(/.test(readFileSync(new URL('../demo/src/page-app.mjs', import.meta.url), 'utf8')), 'page-app never names the preset');
+});
