@@ -73,6 +73,13 @@ test('a line reference anywhere else in a guide fails (nothing would check it)',
   const problems = run(dir);
   assert.equal(problems.length, 1, problems.join('\n'));
   assert.match(problems[0], /PLAY-DEMO\.md:\d+: a line reference outside the "Code:" paragraph \(`app\.mjs:123`\)/);
+  // verify-pr710: other spellings of a line reference count too; a file name without a line does not
+  for (const [text, bad] of [['`app.mjs:12-34`', 1], ['`app.mjs:12–34`', 1], ['`hud/feed.mjs:468:5`', 1], ['`app.mjs:12`-`34`', 1], ['`app.mjs` and `http://127.0.0.1:4173/`', 0]]) {
+    const c = copy(t);
+    c.edit(DOCS[1], s => s.replace('## 7. 音楽と音', `${text}\n\n## 7. 音楽と音`));
+    assert.notEqual(readFileSync(join(c.dir, DOCS[1]), 'utf8'), readFileSync(join(ROOT, DOCS[1]), 'utf8'), 'the heading is there');
+    assert.equal(run(c.dir).length, bad, text);
+  }
 });
 
 test('an anchor the code no longer has, or has twice, fails and is not written over', t => {

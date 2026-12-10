@@ -235,15 +235,28 @@ def demo_smoke_bad(step, env_text=''):
 # One file named smoke-*.mjs is no smoke: smoke-rel-judge.mjs is smoke.mjs's Relations judge, 34 lines of arithmetic
 # over a recorded list, which a key-free Node test imports (permutation-gateway/test/web-frontier-test-gaps-23.test.mjs,
 # #404). It is listed below and stays listed only while it holds none of the words import / require / process /
-# globalThis / eval / Function (so it can start no browser and reach no key); with one of them it is a smoke again.
-# NOT caught (docs/ci/KEY-FREE-CI.ja.md): an import whose path is computed (`import(name)`, `import('./smo' + 'ke.mjs')`),
-# a smoke started as a child process from inside a script (`spawn('node', ['smoke.mjs'])`), a script named through a
-# package.json script other than `smoke`, and a script with another extension or none. Review covers those.
+# globalThis / eval / Function / crypto / fetch and no `… from '…'` (so it can start no browser and reach no key); with
+# one of them it is a smoke again.
+# verify-pr710: (1) the pure part's tripwire also reads `export … from '…'` (a re-export has none of the words above:
+# `export * from './smoke-hit.mjs'` in smoke-rel-judge.mjs made every importer of it reach a smoke unseen) and the bare
+# globals crypto / fetch (Node has both without an import). (2) The listed entry's shape is its LAST TWO LINES, whole:
+# the --keyless push and the import — the push inside a comment, or undone on the same line, is not the approved file.
+# (3) A script that computes an import path or starts a process (`import(x)`, `import(new URL(…))`, createRequire,
+# node:child_process) AND holds a quoted smoke*.mjs name reaches that smoke: `const S = './smoke-hit.mjs'; await
+# import(S)`, `import(new URL('./smoke-hit.mjs', import.meta.url))`, `spawn('node', ['smoke-hit.mjs'])`.
+# NOT caught (docs/ci/KEY-FREE-CI.ja.md): a smoke name that stands whole in no quoted string (`import('./smo' +
+# 'ke.mjs')`, `import(`./smoke-${n}.mjs`)`), a COPY of a smoke under another name or a symlink to one (it imports no
+# smoke: `cp smoke-hit.mjs hit-check.mjs`), a shell script that runs a smoke or an importer, a script named through a
+# package.json script other than `smoke`, and a script with another extension or none. Review covers those; an
+# importer the workflow does not name (a test a runner finds, a shell script's `node a.mjs`) is still on
+# --list-smoke-importers, which the guard's test pins.
 ALLOWED_IMPORTER = 'permutation-gateway/demo/postjoin-hit-check.mjs'
 ALLOWED_SMOKES = {'smoke-hit.mjs'}
-ALLOWED_MARK = "process.argv.push('--keyless')"
+ALLOWED_SHAPE = re.compile(r"(?:\A|\n)process\.argv\.push\('--keyless'\);\nawait import\('\./smoke-hit\.mjs'\);\s*\Z")
 PURE_SMOKE_PARTS = {'permutation-gateway/demo/smoke-rel-judge.mjs'}
-IMPURE = re.compile(r'\b(import|require|process|globalThis|eval|Function)\b')
+IMPURE = re.compile(r'\b(import|require|process|globalThis|eval|Function|crypto|fetch)\b')
+COMPUTED = re.compile(r'\bimport\s*\(\s*[^\'"`\s)]|\bcreateRequire\b|\bchild_process\b')
+QUOTED_SMOKE = re.compile(r'([\'"`])(?:[^\'"`\n]*/)?(smoke(?:-[\w-]+)?\.mjs)\1')
 SCRIPT_EXT = ('.mjs', '.cjs', '.js', '.ts')
 SCRIPT_TOKEN = re.compile(r'[\w@%+~./-]*\.(?:mjs|cjs|js|ts)(?![\w-])')
 SMOKE_FILE = re.compile(r'smoke(-[\w-]+)?\.mjs')
@@ -268,7 +281,8 @@ def pure_part(rel):
     if rel not in PURE_SMOKE_PARTS:
         return False
     try:
-        return not IMPURE.search(open(os.path.join(ROOT, rel), encoding='utf-8').read())
+        text = open(os.path.join(ROOT, rel), encoding='utf-8').read()
+        return not IMPURE.search(text) and not IMPORT.search(text)
     except OSError:
         return False
 
@@ -292,6 +306,9 @@ def direct_imports(rel):
             else:
                 known = script_index().get(name, []) + [x for e in SCRIPT_EXT for x in script_index().get(name + e, [])]
                 files.update(x for x in known if x in (to, *(to + e for e in SCRIPT_EXT)))
+        if COMPUTED.search(text):                      # a computed import or a child process: the smoke names it holds
+            pure = {p.rsplit('/', 1)[-1] for p in PURE_SMOKE_PARTS if pure_part(p)}
+            smokes |= {m.group(2) for m in QUOTED_SMOKE.finditer(text)} - pure
         _direct[rel] = (smokes, files)
     return _direct[rel]
 
@@ -330,7 +347,7 @@ def allowed_entry_ok():
         text = open(os.path.join(ROOT, ALLOWED_IMPORTER), encoding='utf-8').read()
     except OSError:
         return False
-    return ALLOWED_MARK in text and smokes_reached(ALLOWED_IMPORTER) == ALLOWED_SMOKES
+    return bool(ALLOWED_SHAPE.search(text)) and smokes_reached(ALLOWED_IMPORTER) == ALLOWED_SMOKES
 
 def smoke_importer_bad(step, env_text=''):
     """Commands of the step that run a script importing a demo smoke, other than the one listed entry run plainly."""

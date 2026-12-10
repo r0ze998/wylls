@@ -44,6 +44,9 @@ export const REFS = [
 
 const REF = /`((?:[\w.-]+\/)*[\w.-]+\.[a-z]+):(\d+)`(?:([–〜])`(\d+)`)?/g;       // `path/file.ext:12` or `…:12`–`34`
 const BARE = /`((?:[\w.-]+\/)+[\w.-]+\.[a-z]+)`/g;                                // `dir/file.ext` with no line
+// verify-pr710: outside the paragraph any spelling counts — `app.mjs:12-34`, `app.mjs:12–34`, `app.mjs:12:5` in one pair
+// of backticks went through unseen (REF reads only the paragraph's own `file:12` / `file:12`–`34` form).
+const ANY = /`([^`\n]*[\w-]\.[a-z]{1,4}:\d+[^`\n]*)`/g;
 const CODE = /^(Code:|コード：)/;
 
 /** The one line (1-based) of `lines` that `re` matches, or a problem text. */
@@ -82,7 +85,7 @@ export function checkDoc(root, doc, want) {
   let end = first; while (end + 1 < lines.length && lines[end + 1].trim()) end++;
   lines.forEach((l, i) => {
     if (i >= first && i <= end) return;
-    for (const m of l.matchAll(new RegExp(REF.source, 'g'))) problems.push(`${doc}:${i + 1}: a line reference outside the "Code:" paragraph (\`${m[1]}:${m[2]}\`) — nothing checks it: give it an anchor in scripts/ci/demo-doc-refs.mjs or name the function instead`);
+    for (const m of l.matchAll(new RegExp(ANY.source, 'g'))) problems.push(`${doc}:${i + 1}: a line reference outside the "Code:" paragraph (\`${m[1]}\`) — nothing checks it: give it an anchor in scripts/ci/demo-doc-refs.mjs or name the function instead`);
   });
   const para = lines.slice(first, end + 1).join('\n');
   const found = [...para.matchAll(new RegExp(REF.source, 'g'))];

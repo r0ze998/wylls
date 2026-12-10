@@ -251,6 +251,24 @@ class SmokeImporterRule(unittest.TestCase):
                 self.assertCaught(root, 'node permutation-gateway/demo/fresh-check.mjs --pre-join')    # no flag makes it a smoke run
                 self.assertCaught(root, 'node "fresh-check.mjs"')
 
+    def test_a_computed_import_or_a_child_process_with_a_quoted_smoke_name_is_caught(self):
+        # verify-pr710: the path is not a plain string in the import, but the smoke's name stands whole in the file
+        for body in ["const S = './smoke-hit.mjs';\nawait import(S);\n",
+                     "await import(new URL('./smoke-hit.mjs', import.meta.url));\n",
+                     "import { join } from 'node:path';\nawait import(join(import.meta.dirname, 'smoke-hit.mjs'));\n",
+                     "import { createRequire } from 'node:module';\ncreateRequire(import.meta.url)('./smoke-hit.mjs');\n",
+                     "import { spawnSync } from 'node:child_process';\nspawnSync('node', ['smoke-hit.mjs'], { stdio: 'inherit' });\n"]:
+            with self.subTest(body=body):
+                root = fake_root({D + 'smoke-hit.mjs': '// a smoke\n', D + 'fresh-check.mjs': body})
+                self.assertCaught(root, 'node fresh-check.mjs')
+        # a computed import next to the pure part's name, or a child process with no smoke name, is no smoke run
+        judge = open(os.path.join(ROOT, D + 'smoke-rel-judge.mjs'), encoding='utf-8').read()
+        root = fake_root({D + 'smoke-rel-judge.mjs': judge, D + 'smoke-hit.mjs': '// a smoke\n',
+                          D + 'a.mjs': "const J = './smoke-rel-judge.mjs';\nawait import(J);\n",
+                          D + 'b.mjs': "import { spawnSync } from 'node:child_process';\nspawnSync('node', ['serve.mjs']);\n"})
+        self.assertPasses(root, 'node a.mjs')
+        self.assertPasses(root, 'node b.mjs')
+
     def test_the_same_shape_under_another_name_is_caught(self):
         # #699's own file, copied: the name is what the allowance reads, the content is what makes it a smoke
         root = fake_root({D + 'smoke-hit.mjs': '// a smoke\n', D + 'postjoin-hit-check.mjs': REAL_ENTRY, D + 'postjoin-hit-check2.mjs': REAL_ENTRY,
@@ -272,7 +290,12 @@ class SmokeImporterRule(unittest.TestCase):
         # the allowance is for `smoke-hit.mjs --keyless and nothing else`: another smoke, or no --keyless, is refused
         for body in [REAL_ENTRY.replace("process.argv.push('--keyless');", ''),
                      REAL_ENTRY.replace('./smoke-hit.mjs', './smoke.mjs'),
-                     REAL_ENTRY + "await import('./smoke-save.mjs');\n"]:
+                     REAL_ENTRY + "await import('./smoke-save.mjs');\n",
+                     # verify-pr710: the shape is the last two lines, whole — the push in a comment, the push undone on
+                     # its line, or a child process after it, is not the approved file
+                     REAL_ENTRY.replace("process.argv.push('--keyless');", "// process.argv.push('--keyless');"),
+                     REAL_ENTRY.replace("process.argv.push('--keyless');", "process.argv.push('--keyless'); process.argv.pop();"),
+                     "import { spawnSync } from 'node:child_process';\nspawnSync('node', ['smoke.mjs', '--act']);\n" + REAL_ENTRY]:
             with self.subTest(body=body[-120:]):
                 root = fake_root({D + 'smoke-hit.mjs': '// a smoke\n', D + 'postjoin-hit-check.mjs': body})
                 self.assertCaught(root, 'node postjoin-hit-check.mjs')
@@ -294,7 +317,10 @@ class SmokeImporterRule(unittest.TestCase):
         root = fake_root({D + 'smoke-rel-judge.mjs': judge, 'permutation-gateway/test/judge.test.mjs': t})
         self.assertPasses(root, 'node --test test/judge.test.mjs')
         self.assertPasses(root, "scripts/ci/node-keyfree.sh permutation-gateway 'test/*.test.mjs'")
-        for extra in ["import { chromium } from 'playwright-core';\n", "const { argv } = process;\n", "await globalThis.crypto.subtle.sign('Ed25519', k, d);\n"]:
+        # (verify-pr710: a re-export has no word `import`; crypto and fetch are bare globals in Node)
+        for extra in ["import { chromium } from 'playwright-core';\n", "const { argv } = process;\n", "await globalThis.crypto.subtle.sign('Ed25519', k, d);\n",
+                      "export * from './smoke-hit.mjs';\n", "export { TYPES } from \"./serve.mjs\";\n",
+                      "await crypto.subtle.generateKey('Ed25519', true, ['sign']);\n", "await fetch('http://127.0.0.1:1/');\n"]:
             with self.subTest(extra=extra):
                 root = fake_root({D + 'smoke-rel-judge.mjs': judge + extra, 'permutation-gateway/test/judge.test.mjs': t})
                 self.assertCaught(root, 'node --test test/judge.test.mjs')
