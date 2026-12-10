@@ -42,8 +42,9 @@ test('Q-LP89-1 (a): on a phone the folded goal card is its one-line strip from J
   const before = pl.slice(0, at), open = before.lastIndexOf('@media (max-width: 759px){');
   assert.ok(open > 0 && before.indexOf('\n}\n', open) === -1, 'the strip rule stands inside @media (max-width: 759px)');
   assert.match(pl, /#demo-goal\.dg-play-fold header \.dg-pill\{margin-left:0;flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer\}/);
-  // Q-LP46-1 (a): the race line is never hidden by the strip
-  assert.doesNotMatch(pl, /dg-play-fold[^{]*\.dg-race\{display:none/, 'the race line stays in sight');
+  // Q-LP46-1 (a): the race line is never hidden by the strip, nor clipped by it (Q-PP-1 asks the owner; not built: the
+  // race line's own rules — fix-loop48's lift, fix-432b's two-line clamp sideways, Q-LP69-1's short words — stand as they are)
+  assert.doesNotMatch(pl, /dg-play-fold[^{]*\.dg-race\{/, 'no rule of the strip touches the race line');
   // the insets' rule (hud/insets.mjs, the opening's camera) reads Join's own class only: the camera is not re-aimed in play
   assert.doesNotMatch(src('../../permutation-server/web/frontier/hud/insets.mjs'), /dg-play-fold|dpl-play/);
 });
@@ -161,34 +162,12 @@ test('Q-LP89-2 (a): the March card lists the 3 nearest camps first, with their d
   assert.match(pl, /st\.camps = campsOf\(live\.camps\?\.\(\)\);/);
   assert.match(pl, /const html = marchListHtml\(\{ camps: st\.camps, castles: st\.castles, marker: st\.marker, host, from: hostPlace\(PAGE_FS, host\), open: st\.castlesOpen \}\);/);
   assert.match(pl, /e\.target\.closest\?\.\('\[data-dpl-castle\], \[data-dpl-marker\], \[data-dpl-camp\]'\)/);
-  // "2–3 nearest": two on a screen 860 px high and lower (390x844 too), so the map and the own village still show above
-  // the card (Q-LP36-1 (a)); three on a taller one (430x932)
-  assert.match(pl, /@media \(max-width: 759px\) and \(max-height: 860px\)\{\n\.hand-pop \.dpl-camps-list li:nth-child\(n\+3\)\{display:none\}\n\}/);
+  // "2–3 nearest": two on a screen 940 px high and lower (every phone: 390x844, 430x932 …), so the map and the own village
+  // still show above the card (Q-LP36-1 (a)); three on a taller window with the phone layout
+  assert.match(pl, /@media \(max-width: 759px\) and \(max-height: 940px\)\{\n\.hand-pop \.dpl-camps-list li:nth-child\(n\+3\)\{display:none\}\n\}/);
   // the keyboard's focus survives the list being written anew (bug-hunt-goalhud-1)
   const box = { contains: () => true };
   assert.equal(PL.boxFocusKey(box, { activeElement: { dataset: { dplCamp: '0,1,2' } } }), '[data-dpl-camp="0,1,2"]');
-});
-
-// ------------------------------------------------------------------ ★ Q-PP-1 (a) — WAITS FOR r0ze (inbox 2026-12-11-*-phone-play-questions.md)
-test('★ Q-PP-1 (a): the play strip\'s race line is ONE clipped line, in sight (Q-LP46-1 (a)); a tap shows it whole', () => {
-  assert.match(pl, /#demo-goal\.dg-play-fold \.dg-race\{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer\}/);
-  assert.match(pl, /body\.dpl-race-full #demo-goal\.dg-play-fold \.dg-race,#demo-goal\.dg-play-fold:has\(:focus-visible\) \.dg-race\{white-space:normal;overflow:visible\}/, 'a tap, or the keyboard\'s focus in the card (WCAG 1.4.12: the words are never lost)');
-  assert.match(pl, /body\.dpl-sideways-ok #demo-goal\.dg-play-fold \.dg-race\{-webkit-line-clamp:1;white-space:normal\}/, 'sideways: the two-line clamp (fix-432b) is one line');
-  assert.doesNotMatch(pl, /dg-play-fold[^{]*\.dg-race\{[^}]*display:none/, 'never hidden');
-  assert.equal(PL.RACE_FULL, 'dpl-race-full');
-  const race = { closest: s => (s === '#demo-goal.dg-play-fold .dg-race' ? {} : null) };
-  const doc = sideOk => ({ body: { classList: { contains: c => c === 'dpl-sideways-ok' && sideOk } } });
-  const mm = globalThis.matchMedia;
-  try {
-    globalThis.matchMedia = () => ({ matches: false });
-    assert.equal(PL.raceTap(race, doc(false)), true);
-    assert.equal(PL.raceTap({ closest: () => null }, doc(false)), false);
-    assert.equal(PL.raceTap({ closest: s => (s === 'button, a' || s === '#demo-goal.dg-play-fold .dg-race' ? {} : null) }, doc(false)), false, 'a button in the line keeps its own press');
-    globalThis.matchMedia = q => ({ matches: q === PL.SIDEWAYS });
-    assert.equal(PL.raceTap(race, doc(true)), false, 'sideways: the page\'s own sideFull toggles it (Q-TP-3 (b))');
-  } finally { globalThis.matchMedia = mm; }
-  assert.equal(PL.SIDE_FULL.race, '#demo-goal .dg-race');
-  assert.match(pl, /if \(raceTap\(e\.target, doc\)\) doc\.body\.classList\.toggle\(RACE_FULL\);/);
 });
 
 // ------------------------------------------------------------------ ★ Q-PP-2 (a) — WAITS FOR r0ze

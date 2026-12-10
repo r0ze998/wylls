@@ -296,18 +296,14 @@ body.dpl-marchup .hand-pop.dpl-march>:not(.pop-head):not(.dpl-castles){display:n
 // a notice during play: ONE line — its mark, its sentence (ending in "…"), its × — for LINE_MS, then it leaves by itself
 // (lineToasts below; it stays in More → Notifications). A tap on the line shows the whole card (its "View" …) and it no
 // longer leaves by itself. The order's own status, a refusal and a read's progress keep their cards (lineRule 'asis').
-// (Q-LP89-2 (a) "2–3 nearest": on a screen 860 px high and lower — 360x640, 375x667, 390x844, 393x852, a phone held
+// (Q-LP89-2 (a) "2–3 nearest": on a screen 940 px high and lower — every phone: 360x640, 390x844, 430x932, one held
 // sideways — the March card lists the TWO nearest camps, so the map and the own village still show above the card,
-// Q-LP36-1 (a): with three the card was 325 px high at 390x844 and its top lay on the village; three on a taller one —
-// 430x932, 412x915)
+// Q-LP36-1 (a): with three the card was 325 px high and its top lay on the village (390x844: 6 of 25 points of it in
+// sight; 430x932: 12–16); three on a taller window with the phone layout — a small tablet upright, a zoomed desktop)
 // (WCAG 2.2 SC 2.3.3 / the page's own calm mode: with reduced motion the line neither slides in nor out)
 // sideways during play (the sheet layout, 667x375 …): the village bar is ONE row of buttons — icon and word, 44 px; the
 // figures, the reasons and the note are in each button's card — as in the first look (frontier.css body.opening-low,
 // Q-FO-1 (a)), now for the whole game
-// (phone-play ★ Q-PP-1 (a), WAITS FOR r0ze: "1 row" and the race line "always in sight" (Q-LP46-1 (a)) meet in the strip —
-// the race line under it is ONE clipped line; a tap on it (or the keyboard's focus in the card) shows it whole, a second
-// tap clips it again: RACE_FULL on <body>, so the card's redraws keep it. Sideways the two-line clamp becomes one line and
-// the tap is the page's own sideFull (Q-TP-3 (b)).)
 // (phone-play ★ Q-PP-3 (a), WAITS FOR r0ze: sideways at rest the bottom plate too is ONE row — the village's name (its
 // "attack may come" mark stays; the nation line, the clock and the survey count are in the Village tab) and the guide's
 // row beside it — where it was the name, two small lines and the guide row under them, 150 px: loop-play89 LP89-4's
@@ -316,9 +312,6 @@ const PLAY_CSS = `
 @media (max-width: 759px){
 #demo-goal.dg-play-fold header>span:not(.dg-pill){display:none}
 #demo-goal.dg-play-fold header .dg-pill{margin-left:0;flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
-#demo-goal.dg-play-fold .dg-race{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
-body.dpl-race-full #demo-goal.dg-play-fold .dg-race,#demo-goal.dg-play-fold:has(:focus-visible) .dg-race{white-space:normal;overflow:visible}
-body.dpl-sideways-ok #demo-goal.dg-play-fold .dg-race{-webkit-line-clamp:1;white-space:normal}
 body.dpl-play #feed>.toast[data-dpl-line]{grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:0 8px;padding:2px 4px 2px 8px;cursor:pointer}
 body.dpl-play #feed>.toast[data-dpl-line] .toast-icon{width:24px;height:24px}
 body.dpl-play #feed>.toast[data-dpl-line] .toast-icon .ic{width:14px;height:14px}
@@ -331,7 +324,7 @@ body.dpl-play #feed>.toast.turn-strip[data-dpl-line] .turn-rows{grid-column:2;gr
 body.dpl-play #feed>.toast.turn-strip[data-dpl-line] :is(.turn-row,.turn-text){display:inline;margin:0;padding:0;border:0;background:none}
 body.dpl-play #feed>.toast.turn-strip[data-dpl-line] .turn-row+.turn-row::before{content:" · "}
 }
-@media (max-width: 759px) and (max-height: 860px){
+@media (max-width: 759px) and (max-height: 940px){
 .hand-pop .dpl-camps-list li:nth-child(n+3){display:none}
 }
 @media (max-width: 759px) and (prefers-reduced-motion: reduce){
@@ -403,13 +396,6 @@ export function playShow(target, doc = globalThis.document) {
   if (doc?.body?.classList?.contains?.('dpl-sideways-ok') && globalThis.matchMedia?.(SIDEWAYS).matches) return null;
   return doc.querySelector('#demo-goal [data-dg="fold"]');
 }
-/** (phone-play ★ Q-PP-1 (a)) The <body> class that shows the play strip's race line whole (upright; sideways: SIDE_FULL.race). */
-export const RACE_FULL = 'dpl-race-full';
-/** (phone-play ★ Q-PP-1 (a)) Whether a tap at `target` is on the play strip's clipped race line, upright (sideways: sideFull). */
-export function raceTap(target, doc = globalThis.document) {
-  if (!target?.closest?.('#demo-goal.dg-play-fold .dg-race') || target.closest('button, a')) return false;
-  return !(doc?.body?.classList?.contains?.('dpl-sideways-ok') && globalThis.matchMedia?.(SIDEWAYS).matches);
-}
 export const SIDE_FULL = { pick: '#panel .dg-pickline', pitch: '.nc-what .nc-pitch', race: '#demo-goal .dg-race', head: '#demo-goal header>span' };
 /** The SIDE_FULL key of the clamped line a tap at `target` is on, or null: only after "Continue sideways anyway" on a
  *  phone held sideways (elsewhere these lines are not clamped). */
@@ -442,8 +428,6 @@ export function startPhoneLayout(doc = globalThis.document, choice = PHONE_LAYOU
   // (Q-TP-4) a tap on the pill-only card's pill shows the card
   // (phone-play, Q-LP89-1 (a)) and so does a tap on the play strip's progress
   doc.addEventListener('click', e => { const b = pillShow(e.target, doc) ?? playShow(e.target, doc); if (b) b.click(); });
-  // (phone-play ★ Q-PP-1 (a)) a tap on the strip's one-line race line shows it whole / clips it again
-  doc.addEventListener('click', e => { if (raceTap(e.target, doc)) doc.body.classList.toggle(RACE_FULL); }, true);
   // (phone-play, Q-LP89-1 (a)) a tap on a one-line notice shows its whole card; it then stays until closed
   doc.addEventListener('click', e => { if (lineTap(e.target)) lineToasts(doc); }, true);
   // (and so does the keyboard's focus coming into it — Tab reaches its × —: its "View" is then a Tab away, and a card

@@ -426,9 +426,9 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   - **Held sideways, the village bar is one row during play** (owner Q-LP89-1 (a)): Build, Train, Form … as icon and
     word, 44 px high; the figures and reasons are in each button's card. (At 844x390 and wider the wide layout is
     unchanged.)
-  - Three parts of this are the worker's recommendation and **wait for the owner's answer** (Q-PP-1..3, inbox
-    2026-12-11-0225-phone-play-questions.md; each is its own commit): the closest-rival line under the strip is one
-    clipped line — tap it to read it whole (Q-PP-1); a warning with a deadline ("your castle is under attack", "… wins
+  - Two parts of this are the worker's recommendation and **wait for the owner's answer** (Q-PP-2, Q-PP-3, inbox
+    2026-12-11-0225-phone-play-questions.md; each is its own commit; Q-PP-1 — the closest-rival line as one clipped
+    line — and Q-PP-4 — the same rules after the result — are asked there and not built): a warning with a deadline ("your castle is under attack", "… wins
     in N turns", "an enemy may come", a village lost) is one line too but does not leave by itself (Q-PP-2); sideways
     at rest the bottom plate is one row, the village name and the guide row side by side (Q-PP-3).
   - With the goal card open, notices appear under it, and the open card is kept short enough that a notice still fits
@@ -448,7 +448,7 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
     order sheet up), notices wait: they come back when the order is sent or cancelled (Q-LP37-5 a). Their 45 s on
     screen does not run while they wait, so a long choice loses none of them (Q-LP39-1 a). When more than 3 came while
     you chose, one line says so: "While you chose: N notices — More → Notifications" (Q-LP39-1 b).
-  - A host's card → **March** lists **the nearest camps first** (owner r0ze 2026-12-11 Q-LP89-2 (a)): the two nearest (three on a screen taller than 860 px, e.g. 430x932),
+  - A host's card → **March** lists **the nearest camps first** (owner r0ze 2026-12-11 Q-LP89-2 (a)): the two nearest (three on a window taller than 940 px with the phone layout),
     nearest first, each "Barbarian camp · 8 tiles away · 300 defending" with **"March here"** (camps farther than a
     march's 32 steps are not listed). Under them it keeps the castles behind one row, **"March on a flag castle (5) ›"**, so the map shows above
     the card (Q-LP36-1 a); press it to list them, with **"March here"** on each castle that you do not
