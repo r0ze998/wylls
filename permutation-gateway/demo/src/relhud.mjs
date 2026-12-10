@@ -19,7 +19,7 @@ import { factionName } from '../../../permutation-server/web/frontier/fi18n.mjs'
 import { villageName } from '../../../permutation-server/web/frontier/map/plates.mjs';
 import { RELATION_HELP, RELATION_IDS, RELATION_TEXT, calmPair, relationOf, relationSvg } from '../../../permutation-server/web/frontier/map/relation.mjs';
 import { mapUnder, pickSlot } from './travelhud.mjs';
-import { desktopHome, uprightPhone } from './travelhud.mjs';
+import { desktopHome, uprightPhone, relDeskSlots } from './travelhud.mjs';
 import { SIDEWAYS } from './phonelayout.mjs';
 import { redrawLoop } from './redraw.mjs';
 
@@ -281,7 +281,12 @@ export function startRelationsHud(doc = globalThis.document, { FS = null } = {})
       //  (Q-LP84B-1 (a)) on an upright phone the selected village's name plate (map.selectedPlate) is a taken box
       const home = desktopHome({ w: innerWidth, h: innerHeight }, !!globalThis.matchMedia?.(SIDEWAYS)?.matches) && seen(tag) ? [{ left: Math.max(box(tag).r, ...[tag.closest?.('.search-row')].filter(seen).map(e => box(e).r)) + 8, top: (box(tag).t + box(tag).b - h) / 2 }] : null;
       const plate = uprightPhone({ w: innerWidth, h: innerHeight }) ? map?.selectedPlate?.() ?? null : null;
-      at = pickSlot(home ?? slots, w, h, { w: innerWidth, h: innerHeight }, plate ? [...taken, plate] : taken, hit);
+      // (fix-chips-plate2, owner Q-VPR687-1 (a), r0ze 2026-12-10 18:02) a desktop: the home, else the bottom-left corner (PR
+      //  #675's last slot) — never a mid-map slot once the tag is up. TRAVELERS FIRST: while the Travelers button is up but
+      //  has no place this one takes none; where Travelers stands alone, beside / under / above it first (relDeskSlots)
+      const wait = !!trav && !trav.hidden && !trav.classList.contains('placed');
+      const desk = desktopHome({ w: innerWidth, h: innerHeight }, !!globalThis.matchMedia?.(SIDEWAYS)?.matches) ? relDeskSlots(wait ? 'wait' : tb, home?.[0] ?? null, { left: edge, top: innerHeight - h - 8 }, slots, h) : null;
+      at = pickSlot(desk ?? slots, w, h, { w: innerWidth, h: innerHeight }, plate ? [...taken, plate] : taken, hit);
       btn.classList.toggle('placed', !!at);
       if (at) { if (btn.style.left !== `${at.left}px`) btn.style.left = `${at.left}px`; if (btn.style.top !== `${at.top}px`) btn.style.top = `${at.top}px`; }
     }

@@ -16,7 +16,10 @@
 //                boxes for the full button too; on a desktop and a phone held sideways a plate is map for it, as before.
 //                (fix-chips-plate, owner Q-LP84B-1 (a), r0ze 2026-12-10 10:39) On an upright phone the selected village's
 //                name plate on the map is a taken box too. (Q-LP85-1 (a), 10:58) On a desktop the button and Relations
-//                have a fixed home in the top row beside the demo's tag; they never move into the map.
+//                have a fixed home in the top row beside the demo's tag; they never move into the middle of the map.
+//                (fix-chips-plate2, owner Q-VPR687-1 (a), r0ze 2026-12-10 18:02) Where that home cannot be used — the turn
+//                dial covers it on windows of about 760–1000 px, a notice lies on it — they stand in the bottom-left
+//                corner (PR #675's last slot). Travelers first: Relations never stands there while Travelers is hidden.
 //                It lives under the page's HUD, so it can never be on top of a control.
 //   the panel    who it is, where it walks, Talk (the next of its 3 lines; which line is next is saved in the demo's
 //                save, section `travelers`, v 1) and, while it is visiting your village, Trade: buy or sell 10 ore at
@@ -164,6 +167,19 @@ export const uprightPhone = view => view.w < 760 && view.h >= view.w;
  */
 export const desktopHome = (view, sideways) => view.w >= 760 && !sideways;
 const sidewaysNow = () => !!globalThis.matchMedia?.(SIDEWAYS)?.matches;
+/**
+ * (fix-chips-plate2, owner Q-VPR687-1 (a), r0ze 2026-12-10 18:02: TRAVELERS FIRST) The Relations button's slots on a desktop
+ * when it places itself (relhud.mjs: no group with Travelers), in order. `trav`: 'wait' — the Travelers button is up but has
+ * no place: Relations takes none (it never stands at the home or in the corner while Travelers is hidden); a box
+ * {l, t, r, b} — Travelers stands alone: beside, under, above it first; null — no Travelers button. `home`: the top-row
+ * home ({left, top}) or null (no tag: before joining, where `old`, the slots of before, stay); `corner`: the bottom-left
+ * corner, the last slot; `h`: the button's height. Never a mid-map slot once the tag is up. Pure.
+ */
+export function relDeskSlots(trav, home, corner, old, h) {
+  if (trav === 'wait') return [];
+  const by = trav ? [{ left: trav.r + 8, top: (trav.t + trav.b - h) / 2 }, { left: trav.l, top: trav.b + 8 }, { left: trav.l, top: trav.t - h - 8 }] : [];
+  return home ? [...by, home, corner] : [...old, corner];
+}
 
 /**
  * (fix-chips-plate, owner Q-LP84B-1 (a), r0ze 2026-12-10 10:39) Whether a label-pass `place(ax, ay, box, o)` call is the name
@@ -405,7 +421,8 @@ export function startTravelHud(doc = globalThis.document) {
     const selPlate = upright ? map?.selectedPlate?.() ?? null : null;
     if (selPlate) fullTaken.push(selPlate);
     // (fix-chips-plate, owner Q-LP85-1 (a), r0ze 2026-12-10 10:58) a desktop's fixed home: the top row, beside the demo's
-    //  tag (a row, else Relations under Travelers there) — never a mid-map slot; with no room there it is hidden. Right of the
+    //  tag (a row, else Relations under Travelers there) — never a mid-map slot; with no room there the bottom-left corner
+    //  below (fix-chips-plate2, owner Q-VPR687-1 (a), r0ze 2026-12-10 18:02), and hidden only when that is taken too. Right of the
     //  tag's search row when that ends later (the Japanese tag is shorter than its row: "beside" was on the row there)
     const home = desktopHome(view, sidewaysNow()) && !!beside;
     const homeLeft = home ? Math.max(box(tag).r, ...[tag.closest?.('.search-row')].filter(seen).map(e => box(e).r)) + 8 : 0;
@@ -476,6 +493,10 @@ export function startTravelHud(doc = globalThis.document) {
         }
       } else at = pickSlot([corner(h)], w, h, view, fullTaken, hit);
     }
+    // (fix-chips-plate2, owner Q-VPR687-1 (a), r0ze 2026-12-10 18:02: TRAVELERS FIRST) a desktop where the pair fits together
+    //  neither at the home nor in the corner: Travelers alone, the home then the corner. Relations then places itself after
+    //  it or hides (relhud.mjs, relDeskSlots) — it never stands there while Travelers is hidden
+    if (!at && grouped && desktopHome(view, sidewaysNow())) at = pickSlot([home ? homeAt({ h }) : null, corner(h)], w, h, view, fullTaken, hit);
     list.classList.toggle('compact', compact);
     const words = list.dataset.words ?? '';
     if (compact) {

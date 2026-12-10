@@ -141,7 +141,7 @@ const R_HOME = lineOf(REL, 'const home = desktopHome('), R_PLATE = lineOf(REL, '
 const relRun = new Function('desktopHome', 'relDeskSlots', 'SIDEWAYS', 'innerWidth', 'innerHeight', 'seen', 'box', 'tag', 'map', 'pickSlot', 'uprightPhone', 'slots', 'taken', 'hit', 'w', 'h', 'trav', 'tb', 'edge',
   `${R_HOME}\n${R_PLATE}\n${R_WAIT}\n${R_DESK}\n${R_PICK}\nreturn at;`);
 // (node has no matchMedia: never sideways here.) `trav` = the Travelers button (null: none), `tb` = its box when it stands
-const relAt = (...a) => relRun(desktopHome, relDeskSlots, '(sideways)', ...a, ...(a.length < 13 ? [null, null] : []), 12);
+const relAt = (...a) => relRun(desktopHome, relDeskSlots, '(sideways)', ...a, ...(a.length < 15 ? [null, null] : []), 12);
 const ident = x => x, yes = () => true, seenE = e => !!e;
 
 test('Relations alone, upright phone: keeps off the selected village\'s plate; sideways it may stand on it', () => {
@@ -237,13 +237,14 @@ test('Relations alone on a desktop: its home is beside the tag too; with no tag 
 // when the home cannot be used the buttons use the bottom-left corner (PR #675's last-resort slot, the same lines);
 // TRAVELERS FIRST — Relations never takes that place while Travelers is hidden.
 const cornerOf = (view, edge = 12) => sh => ({ left: edge, top: view.h - sh - 8 });
-// the top row as measured on the PR's build (verify-pr687): the tag ends at 337, the dial starts at x 335 (768 wide),
-// 400 (900 wide), about 450 (1000 wide); with Linux fonts at 1280 the tag is wider and the dial's notice closer
+// the top row: the tag ends at 337; the dial starts at x 335 (768 wide) and 400 (900 wide) as verify-pr687 measured on the
+// PR's build. The 1000-wide and the wide-letter 1280 rows are STAND-INS, not measured (fix-chips-plate2 stopped before its
+// browser run: disk): a dial box close enough to the home that neither the row nor the column fits there
 const VIEWS = [
   { name: '768x1024', view: { w: 768, h: 1024 }, dial: { l: 335, t: 3, r: 515, b: 100 } },
   { name: '900x700', view: { w: 900, h: 700 }, dial: { l: 400, t: 3, r: 580, b: 100 } },
-  { name: '1000x800', view: { w: 1000, h: 800 }, dial: { l: 450, t: 3, r: 630, b: 100 } },
-  { name: '1280x800 wide fonts (letter-spacing stand-in for Linux)', view: { w: 1280, h: 800 }, dial: { l: 550, t: 3, r: 730, b: 100 }, wide: 1.25 },
+  { name: '1000x800', view: { w: 1000, h: 800 }, dial: { l: 430, t: 3, r: 610, b: 100 } },
+  { name: '1280x800 wide fonts (letter-spacing stand-in for Linux)', view: { w: 1280, h: 800 }, dial: { l: 500, t: 3, r: 680, b: 100 }, wide: 1.25 },
 ];
 const CORNER = lineOf(TRAV, 'const corner = sh =>'), ALONE = lineOf(TRAV, 'if (!at && grouped && desktopHome(view, sidewaysNow()))');
 // the page's last-resort lines run as written after the home search said no: #675's block (group, or the button alone), then Travelers alone
