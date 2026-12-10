@@ -2066,6 +2066,10 @@ export class SpriteArt {
     // ground a player's character can stand on beside its village (people/onboard.mjs characterSpot): painted land
     // the viewer has surveyed, with no water, wood or mountain, and nothing built or camped on it
     const openGround = (hq, hr) => { const u = byHex.get(keyOf(hq, hr)); return !!u && !u.cloud && u.lv >= L2 && LOW_PROPS.has(u.name) && u.name !== 'water' && u.site === undefined && !u.camp && !(u.centre && u.ring === 1); };
+    // a mountain straight below a hex two rows down (fix-lp85-leader, LP85-5): its peak comes up just under the feet of a
+    // figure on that hex, which then reads as standing on the summit; pass 2b's cut (the tiles in front) does not reach it.
+    // characterSpot takes another spot when it can (people/onboard.mjs)
+    const screenedAt = (hq, hr) => { const u = byHex.get(keyOf(hq - 1, hr + 2)); return !!u && !u.cloud && u.name === 'mountain'; };
     const fightingAt = battleTiles((people?.battles ?? []).filter(shown), (globalThis.performance?.now?.() ?? Date.now()) / 1000);
     // the viewer's own records for the board (map/board.mjs, through the survey): the hosts' stamina, who can act,
     // the hosts whose seal is open and that stand on their destination, the marches the map draws itself
@@ -2140,7 +2144,7 @@ export class SpriteArt {
       const heroTiles = new Set((byProv.get(`${e.p},${e.q}`) ?? []).filter(u => u.hero).map(u => u.idx));
       // (wyl16-units: the tiles a building stands on — buildings on tiles, the viewer's plots — : a host there stands in front of it, smaller)
       const builtTiles = plotsBy ? new Set([...plotsBy.values()].filter(x => x.p === e.p && x.q === e.q).map(x => x.tile)) : null;
-      for (const tok of provinceTokens({ p: e.p, q: e.q, hosts: all, holdingTiles, builtTiles, heroTiles, heroSpots: HERO.hosts, viewerFaction, exploring: people?.exploringHosts ?? new Set(), marching: marchingNow, restBelow: people?.restBelow ?? 0, skipTiles: skip, unit: 0.66 * zoomBoost(RADIUS * zoom), open: openGround, ownHosts, places })) {
+      for (const tok of provinceTokens({ p: e.p, q: e.q, hosts: all, holdingTiles, builtTiles, heroTiles, heroSpots: HERO.hosts, viewerFaction, exploring: people?.exploringHosts ?? new Set(), marching: marchingNow, restBelow: people?.restBelow ?? 0, skipTiles: skip, unit: 0.66 * zoomBoost(RADIUS * zoom), open: openGround, screened: screenedAt, ownHosts, places })) {
         // the gold ring is the viewer's own hosts, never a whole nation's (gold means "yours": UX brief §5.3)
         if (limited) tok.own = (tok.hosts ?? []).some(id => ownHosts.has(String(id)));
         if (!tok.character) {
