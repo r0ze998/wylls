@@ -317,8 +317,9 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
       for (let k = 0; k < 6 && !T2; k++) { await sleep(1000); const x = await page.evaluate(look); if (x.text === two && k >= 1) T2 = x; }
       await page.evaluate(() => globalThis.__raceTwo?.disconnect());
       const n2 = T2?.race ? Math.round((T2.race.h - T2.pad) / T2.lh) : 0, hit2 = T2 ? T2.ctl.filter(c => meets(c, T2.card)) : [];
-      if (T2?.strip) check(n2 === 1 && (T2.cut || T2.cutX) && Math.round(T2.card.t) === Math.round(L.card.t) && T2.race.b <= T2.foot + 0.5 && !hit2.length && T2.hits.every(x => x === 'race'),
-        `[${tag}] R7 (Q-PP-1 (a)) a race line of two lines' length is ONE clipped line under the play strip and not lifted (${two.length} of ${long.length} chars, ${n2} line, card top ${Math.round(T2.card.t)}, line ${Math.round(T2.race.t)}–${Math.round(T2.race.b)}, foot ${Math.round(T2.foot)}${hit2.length ? `; over: ${hit2.map(c => c.what).join(', ')}` : ''})`);
+      // (ONE line whatever its length: clipped where it does not fit — 667 px wide —, whole where it does — 720 / 740 px)
+      if (T2?.strip) check(n2 === 1 && Math.round(T2.card.t) === Math.round(L.card.t) && T2.race.b <= T2.foot + 0.5 && !hit2.length && T2.hits.every(x => x === 'race'),
+        `[${tag}] R7 (Q-PP-1 (a)) a race line of two lines' length is ONE line under the play strip (${T2.cut || T2.cutX ? 'clipped, ending in "…"' : 'it fits whole'}) and not lifted (${two.length} of ${long.length} chars, ${n2} line, card top ${Math.round(T2.card.t)}, line ${Math.round(T2.race.t)}–${Math.round(T2.race.b)}, foot ${Math.round(T2.foot)}${hit2.length ? `; over: ${hit2.map(c => c.what).join(', ')}` : ''})`);
       else check(!!T2 && n2 === 2 && !T2.cut && Math.round(T2.card.t) === Math.round(L.card.t) && T2.race.b <= T2.foot + 0.5 && !hit2.length && T2.hits.every(x => x === 'race'),
         `[${tag}] R7 a two-line race line is whole and not lifted (${two.length} of ${long.length} chars, ${n2} lines, card top ${Math.round(T2?.card.t)}, line ${Math.round(T2?.race.t)}–${Math.round(T2?.race.b)}, foot ${Math.round(T2?.foot)}${hit2.length ? `; over: ${hit2.map(c => c.what).join(', ')}` : ''})`);
       await shot('two');
