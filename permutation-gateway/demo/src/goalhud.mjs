@@ -2293,7 +2293,7 @@ export function flagSvg(n) {
 /** (fix-sigils, owner Q-LP87-3 (a)) A row's nation bullet — the goal card's castle rows, the result's Final standings —:
  *  the same sigil as the flags (markSigil), filling the bullet's fixed 14 px box (CSS), so no row is told by colour alone. */
 export function rowSigil(n) {
-  const g = markSigil(n, 7, 7, 4.6);
+  const g = markSigil(n, 7, 7, 5.2);
   return g ? `<svg viewBox="0 0 14 14" aria-hidden="true">${g}</svg>` : '';
 }
 

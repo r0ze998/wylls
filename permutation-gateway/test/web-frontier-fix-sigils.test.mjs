@@ -54,7 +54,7 @@ test('same sigil per nation everywhere: rows, standings and the castle flag draw
   assert.equal(new Set(N.map(n => shape(H.rowSigil(n), n))).size, 6, 'six different shapes');
   assert.equal(H.rowSigil(null), '');
   assert.equal(H.rowSigil(6), '');
-  for (const n of N) assert.ok(H.rowSigil(n).includes(markSigil(n, 7, 7, 4.6).slice(0, 40)), 'drawn by markSigil');
+  for (const n of N) assert.ok(H.rowSigil(n).includes(markSigil(n, 7, 7, 5.2).slice(0, 40)), 'drawn by markSigil');
 });
 
 test('no layout jump: both bullets keep a fixed box (flex: none, explicit width/height); the sigil fills it', () => {
