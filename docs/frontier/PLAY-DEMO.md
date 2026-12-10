@@ -1241,6 +1241,11 @@ the world's record is the same with every switch below on or off (`map/tileswitc
   the houses and out to your buildings, carts between two of your own villages, hearth lights and thin smoke, and
   buyers on a market's tile — a picture only, still with reduced motion, none with Effects off
   (`map/villagelife.mjs`, `map/tileswitch.mjs` `TILE_OPT_IN`).
+- `?charmotion=on` (char-motion, owner r0ze 2026-12-11, Phase 1; off by default until the owner has looked, Q-CM-1) moves the
+  characters: the hosts and your leader breathe, shift their weight and look around; a column setting off strides and raises
+  dust; the hosts of a battle you win hop; a host forming up drills; a builder hammers at a building under way and farmers
+  hoe the fields. Reduced motion or Effects off: the still figures. `?charmotion=off` or no switch: the figures as before
+  (`people/charmotion-hook.mjs`, `people/charmotion.mjs`).
 - **Loading.** None of the pictures is in the page's first-load script. The code comes with the path effects' chunk
   after the page starts (the edges as a chunk of their own, fetched only on the demo), and each picture is fetched when a tile that wears it is
   first drawn. Until then, and if the chunk fails, the map shows the first art.

@@ -96,6 +96,24 @@ node --test permutation-gateway/test/web-frontier-players.test.mjs permutation-g
   permutation-gateway/test/web-frontier-leader-motion.test.mjs permutation-gateway/test/web-frontier-leader-demo.test.mjs
 ```
 
+## Procedural motion (char-motion, demo only, behind one switch)
+
+(Owner r0ze 2026-12-11 00:16, Phase 1: procedural motion, no new art.) `charmotion-hook.mjs` is the ONE switch and the hook: `charMotionWanted()` reads `?charmotion=on|1|off|0` (else `CHAR_MOTION_DEMO_DEFAULT`, false until the owner has reviewed: Q-CM-1); `charMotion()` is what the shared painters ask — `units.mjs paintToken`, `map/marcher.mjs paintMarcher`, `onboard.mjs paintCharacter` / `paintStanding` and `fx/pieces.mjs figureFlat`. It is null on every page that never installs the motion (local play, the devnet page, the demo with the switch off), and then each painter takes exactly the path it took before the hook existed (pixel-identical: `demo/char-motion-check.mjs --mode identity`).
+
+`charmotion.mjs` is in the demo's lazy chunk only (`demo/src/pathfx-lazy.mjs`, started by `demo/src/page-app.mjs`). What it moves, every pose a pure function of the effects clock and the figure's own phase (`CM_*` hold the numbers):
+
+| Who | Motion |
+|---|---|
+| a standing host | a deeper breath (2.6 % up), a weight shift every 5–9 s (the step frame and a 2.2 % sway), a look-around every 9–15 s (0.9 s on the sheet's other facing) |
+| a marching host / a set piece's column | a stride (4.5 % lift, a squash at each foot-plant) and a dust puff behind the feet at every plant (0.5 s) |
+| the character standing | a weight shift with a lean that follows it (6.2 s) and a glance every 10–14 s; never mirrored |
+| the character walking | a dust puff at each plant of the walk clip |
+| a victory (a won battle on the bus, a village or camp the viewer took) | the winners' hosts on the tile, and the viewer's character within 2 hexes, hop twice (crouch, jump, landing squash) |
+| a host forming up (Muster / Train: the ghost token) | drills: a thrust, a hold, a step back and a stamp with a puff (1.25 s) |
+| the viewer's village at work | a builder hammers at each scaffold / plot under way (chips at each blow); farmers hoe a finished farm's tile and the fields that carry sheaves; at the viewer's Harvest they hop and chaff rises |
+
+Reduced motion and Effects off: every pose is null (the still figures) and the work painter draws nothing.
+
 ## Using it from another page (replay)
 
 The map draws people itself when its source has `people()`:

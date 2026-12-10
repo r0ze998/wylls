@@ -139,6 +139,92 @@ async function identity() {
   }
 }
 
+// ------------------------------------------------------------------ painters: OFF = main, pixel for pixel, at frozen clocks
+// The full page is not repeatable run to run (main against main differs: the demo world runs on the wall clock), so the
+// proof is drawn at the painters: ONE page imports the shared painters twice — from main's built tree (--base) and from
+// this branch's (--dir), with no hook installed (the switch off) — and paints the same figures with real sheets onto
+// real canvases at the same frozen clock (performance.now and the effects clock), at device scale 1 and 2. The canvases'
+// pixels must be equal. Three views: standing hosts (+ a rider, a ghost forming up, a fighter's lunge, a pennon),
+// the march (paintMarcher: the leader and the file; a walking board token), the leader standing by its village.
+async function painters() {
+  if (!opt.base) throw new Error('--base <main dist> needed');
+  const context = await browser.newContext({ viewport: { width: 800, height: 600 }, serviceWorkers: 'block' });
+  await context.route('**/*', async r => {
+    const u = new URL(r.request().url());
+    if (u.origin !== hostOrigin) return r.abort('blockedbyclient');
+    if (u.pathname === `${pre}cm.html`) return r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><meta charset=utf-8><body></body>' });
+    for (const [k, d] of [['main/', opt.base], ['branch/', opt.dir]]) if (u.pathname.startsWith(pre + k)) {
+      const root = resolve(d) + sep, full = normalize(join(root, decodeURIComponent(u.pathname.slice(pre.length + k.length))));
+      if (full.startsWith(root) && (await stat(full).catch(() => null))?.isFile()) return r.fulfill({ status: 200, contentType: TYPES[extname(full)] ?? 'application/octet-stream', body: await readFile(full) });
+    }
+    return r.fulfill({ status: 404, body: 'not found' });
+  });
+  const page = await context.newPage();
+  const problems = [];
+  page.on('pageerror', e => problems.push(e.message));
+  await page.goto(`${base}cm.html`);
+  const res = await page.evaluate(async () => {
+    const T = 7.3, P = 444444.4;
+    globalThis.__fxNow = () => T; performance.now = () => P;
+    const load = async tree => ({
+      units: await import(`/wylls/${tree}/frontier/people/units.mjs`), marcher: await import(`/wylls/${tree}/frontier/map/marcher.mjs`),
+      onboard: await import(`/wylls/${tree}/frontier/people/onboard.mjs`), data: await import(`/wylls/${tree}/frontier/leader-motion-data.mjs`),
+      hook: tree === 'branch' ? await import(`/wylls/${tree}/frontier/people/charmotion-hook.mjs`) : null,
+    });
+    const M = { main: await load('main'), branch: await load('branch') };
+    if (M.branch.hook.charMotion() !== null) return { error: 'the hook is installed' };
+    const key = M.main.data.MOTION_LEADERS[1].key;
+    const hosts = [
+      { x: 120, y: 160, faction: 1, kind: 'spearman', face: 1, own: true, phase: 0.37, p: 0, q: 0, tile: 5, troops: 400 },
+      { x: 260, y: 160, faction: 2, kind: 'knight', face: -1, phase: 0.81, p: 0, q: 0, tile: 6, troops: 300, pennon: true },
+      { x: 400, y: 160, faction: 1, kind: 'pikeman', face: 1, own: true, ghost: true, alpha: 0.5, phase: 0.12, p: 0, q: 0, tile: 7 },
+      { x: 540, y: 160, faction: 3, kind: 'archer', face: 1, lunge: 0.6, phase: 0.5, p: 0, q: 0, tile: 8 },
+      { x: 680, y: 160, faction: 4, kind: 'horseman', face: -1, phase: 0.66, p: 0, q: 0, tile: 9 },
+    ];
+    const views = {
+      hosts: (m, g) => { let ok = true; for (const t of hosts) { m.units.paintToken(g, { ...t }, { s: 70, k: 1, t: P / 1000, label: true }); } return ok; },
+      march: (m, g) => { let ok = true; for (const sp of [{ x: 200, y: 300, face: 1, kind: 'lead', i: 0 }, { x: 330, y: 300, face: 1, kind: 'mini', i: 0 }, { x: 430, y: 300, face: -1, kind: 'mini', i: 1 }]) ok = m.marcher.paintMarcher(g, sp, { zoom: 1.6, faction: 1, unit: 0, now: T * 1000 }) && ok; m.units.paintToken(g, { x: 600, y: 300, faction: 1, kind: 'scout', walking: true, face: 1, phase: 0.2, own: true }, { s: 70, k: 1, t: P / 1000, label: false }); return ok; },
+      leader: (m, g) => m.onboard.paintCharacter(g, { x: 300, y: 420, character: { id: 'cm-own', key, own: true, share: 1, at: null }, faction: 1, alpha: 1 }, { s: 70, t: P / 1000 }),
+    };
+    // the sheets: draw until every tree's painters say their art is here (or 6 s)
+    // (the leader fades in over 0.3 s from the first frame its sheet is here: the warm-up runs a second earlier on the clock)
+    const sheets = async () => { globalThis.__fxNow = () => T - 1; for (let i = 0; i < 80; i++) { let ok = true; for (const tree of ['main', 'branch']) for (const v of ['march', 'leader']) for (const dpr of [1, 2]) { const g = document.createElement('canvas').getContext('2d'); g.canvas.width = 800 * dpr; g.canvas.height = 600 * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0); ok = views[v](M[tree], g) !== false && ok; } if (ok) break; await new Promise(r => setTimeout(r, 100)); } await new Promise(r => setTimeout(r, 1500)); globalThis.__fxNow = () => T; };
+    await sheets();
+    const hash = async c => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; const h = await crypto.subtle.digest('SHA-256', d); let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return [...new Uint8Array(h)].slice(0, 8).map(b => b.toString(16).padStart(2, '0')).join('') + `/${n}px`; };
+    const out = {};
+    for (const dpr of [1, 2]) for (const [name, fn] of Object.entries(views)) {
+      const pair = {};
+      for (const tree of ['main', 'branch']) { const c = document.createElement('canvas'); c.width = 800 * dpr; c.height = 600 * dpr; const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); fn(M[tree], g); pair[tree] = await hash(c); if (dpr === 2) globalThis[`__cm_${name}_${tree}`] = c.toDataURL('image/png'); }
+      out[`${name}@${dpr}x`] = pair;
+    }
+    // controls: the motion installed on the branch's tree — full motion differs from main; reduced motion is main again
+    const cmm = await import('/wylls/branch/frontier/people/charmotion.mjs'), mot = await import('/wylls/branch/frontier/fx/motion.mjs'), motMain = await import('/wylls/main/frontier/fx/motion.mjs');
+    M.branch.hook.setCharMotion(cmm.charMotionApi);
+    for (const lv of ['full', 'reduced', 'off']) {
+      mot.forceMotion(lv); motMain.forceMotion(lv);
+      for (const [name, fn] of Object.entries(views)) {
+        const pair = {};
+        for (const tree of ['main', 'branch']) { const c = document.createElement('canvas'); c.width = 800; c.height = 600; fn(M[tree], c.getContext('2d')); pair[tree] = await hash(c); if (lv === 'full' && tree === 'branch') globalThis[`__cm_${name}_on`] = c.toDataURL('image/png'); }
+        out[`${name}@1x ${lv}`] = { ...pair, want: lv === 'full' ? 'differs' : 'same' };
+      }
+    }
+    mot.forceMotion(null); motMain.forceMotion(null); M.branch.hook.setCharMotion(null);
+    return out;
+  });
+  if (res.error) { check(false, res.error); }
+  else for (const [k, v] of Object.entries(res)) {
+    if (v.want === 'differs') check(v.main !== v.branch, `painters ${k}: motion installed, full motion: differs from main (${v.branch} vs ${v.main})`);
+    else if (v.want === 'same') check(v.main === v.branch, `painters ${k}: motion installed but ${k.split(' ')[1]}: = main (${v.branch} vs ${v.main})`);
+    else check(v.main === v.branch && !/\/0px$/.test(v.main), `painters ${k}: branch (switch off) = main (${v.branch} vs ${v.main})`);
+  }
+  if (opt.out) for (const name of ['hosts', 'march', 'leader']) for (const tree of ['main', 'branch', 'on']) {
+    const url = await page.evaluate(k => globalThis[k], `__cm_${name}_${tree}`);
+    if (url) writeFileSync(`${opt.out}/painters-${name}-${tree}.png`, Buffer.from(url.split(',')[1], 'base64'));
+  }
+  check(problems.length === 0, `painters: no page error (${problems.slice(0, 2).join(' | ')})`);
+  await context.close();
+}
+
 // ------------------------------------------------------------------ stills and clips: OFF vs ON
 const SHOTS = [
   // [name, sample(s), still times, what, victory stand-in]
@@ -272,6 +358,7 @@ async function reduced() {
 try {
   if (opt.out) mkdirSync(opt.out, { recursive: true });
   if (opt.mode === 'identity') await identity();
+  else if (opt.mode === 'painters') await painters();
   else if (opt.mode === 'stills') await stills();
   else if (opt.mode === 'perf') await perf();
   else if (opt.mode === 'reduced') await reduced();
