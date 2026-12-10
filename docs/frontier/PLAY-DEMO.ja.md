@@ -1219,7 +1219,7 @@ Q-LP42-1 a）。下の「地図の印」で 4 つの印の意味が読めます�
 （`sayFeed`）と `hud/feed.mjs:468`（`said`）、`app.mjs:891`（`syncMotionClass`）と `frontier.css:915`、
 `permutation-gateway/demo/src/goalhud.mjs:2793`〜`2868`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
 `goalhud.mjs:2913`（`revealInCard`）、`goalhud.mjs:3053`（`resultClosedFocus`）、`goalhud.mjs:3092`（`resultKeys`）、
-`permutation-gateway/demo/src/skiplinks.mjs`、`permutation-gateway/demo/src/phonelayout.mjs:300`（`uprightFence`）、
+`permutation-gateway/demo/src/skiplinks.mjs`、`permutation-gateway/demo/src/phonelayout.mjs:358`（`uprightFence`）、
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`〜`139`（`landFocus`・`nameRest`）、`app.mjs:1039`〜`1038`
 （それを呼ぶ引き出しの書き込み）。
 
