@@ -122,12 +122,19 @@ function sweepStale() {
     try { rmSync(dir, { recursive: true, force: true }); console.error(`repin-node-key-reviewed: removed stale ${dir} (older than 2 h, held by no process)`); } catch {}
   }
 }
-const childTmp = (() => {
-  const t = process.env.REPIN_SIDES_CHILD;
-  delete process.env.REPIN_SIDES_CHILD; // not passed on to git / tar / the scanner
-  return t && dirname(t) === os.tmpdir() && SIDES_NAME.test(t.slice(dirname(t).length + 1)) && existsSync(t) ? t : null;
-})();
-if (!childTmp) {
+// Worker or supervisor is decided by the variable's PRESENCE alone: a worker never starts another supervisor (a value
+// check that failed once — TMPDIR with `//`, which os.tmpdir() keeps — made every worker a new supervisor, a chain of
+// processes). A value that is not the dir its parent supervisor made (name, .owner pid = our parent) is fatal (exit 1).
+const childTmp = process.env.REPIN_SIDES_CHILD;
+delete process.env.REPIN_SIDES_CHILD; // not passed on to git / tar / the scanner
+if (childTmp !== undefined) {
+  let ownerPid = null;
+  try { ownerPid = Number(readFileSync(join(childTmp, '.owner'), 'utf8').split('\n')[0]); } catch {}
+  if (!SIDES_NAME.test(childTmp.split('/').pop()) || ownerPid !== process.ppid) {
+    console.error(`repin-node-key-reviewed: REPIN_SIDES_CHILD=${JSON.stringify(childTmp)} is not this worker's temp dir (set only by the tool itself)\nnothing was written`);
+    process.exit(1);
+  }
+} else {
   sweepStale();
   const dir = mkdtempSync(join(os.tmpdir(), SIDES_PREFIX));
   writeFileSync(join(dir, '.owner'), `${process.pid}\n${lstartOf(process.pid) ?? ''}\n`);

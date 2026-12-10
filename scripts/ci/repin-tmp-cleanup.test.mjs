@@ -3,7 +3,8 @@
 // Every run gets its own TMPDIR (a mkdtemp dir), so nothing here reads or removes the real $TMPDIR's entries.
 // 1. SIGTERM / SIGINT / SIGHUP while the tool is busy inside its temp dir (a fixture PR tree whose own scanner waits)
 //    → the dir is gone and the tool exits 128+signo; the fixture files are untouched.
-// 2. a normal run and a refused argument (exit 64) leave no dir behind either.
+// 2. a normal run and a refused argument (exit 64) leave no dir behind either; a TMPDIR spelled with `//` runs one
+//    worker (a path check once made every worker a new supervisor); REPIN_SIDES_CHILD from a caller → exit 1.
 // 3. the start-up sweep: only `repin-sides-` + 6 characters, a real directory, mtime older than 2 h, no live owner
 //    (.owner pid + start time) and held by no process (lsof) is removed; everything else stays.
 // Fixture text only: nothing generates, derives or signs; the processes started are git, node and ps/lsof (read-only).
@@ -108,6 +109,36 @@ test('a normal run (exit 0) and a refused argument (exit 64) leave no repin-side
     const none = spawnSync(process.execPath, [f.tool], { cwd: f.dir, env: runEnv(f.tmp), encoding: 'utf8' });
     assert.equal(none.status, 64, 'outside a merge without refs: still 64');
     assert.deepEqual(sidesIn(f.tmp), []);
+  } finally { f.rm(); }
+});
+
+test('TMPDIR spelled with `//` and a trailing `/` (what "$TMPDIR/x" gives on macOS): one worker, exit 0, no dir left', () => {
+  const f = fixture();
+  try {
+    const odd = f.tmp.replace(/\/([^/]+)$/, '//$1') + '/';
+    // a regression here would chain supervisors; the timeout's SIGTERM goes to the first one, which passes it down
+    const r = spawnSync(process.execPath, [f.tool, '--main', 'main', '--pr', 'main'], { cwd: f.dir, env: runEnv(odd), encoding: 'utf8', timeout: 60000 });
+    assert.equal(r.signal, null, 'finished by itself');
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.equal((r.stdout.match(/^repin-node-key-reviewed: main /gm) ?? []).length, 1, 'one worker printed one summary');
+    assert.deepEqual(sidesIn(f.tmp), []);
+  } finally { f.rm(); }
+});
+
+test('REPIN_SIDES_CHILD set by a caller (not the tool\'s own supervisor) → exit 1, nothing written, no dir made', () => {
+  const f = fixture();
+  try {
+    const fake = path.join(f.tmp, 'repin-sides-zzzzzz');
+    mkdirSync(fake);
+    writeFileSync(path.join(fake, '.owner'), '1\nThu Jan  1 00:00:00 1970\n');
+    const before = [RV, LIST].map(r => readFileSync(path.join(f.dir, r), 'utf8'));
+    for (const value of [fake, path.join(f.tmp, 'elsewhere'), '']) {
+      const r = spawnSync(process.execPath, [f.tool, '--main', 'main', '--pr', 'main'], { cwd: f.dir, env: runEnv(f.tmp, { REPIN_SIDES_CHILD: value }), encoding: 'utf8', timeout: 60000 });
+      assert.equal(r.status, 1, `${JSON.stringify(value)}: ${r.stderr}`);
+      assert.match(r.stderr, /is not this worker's temp dir[\s\S]*nothing was written/);
+    }
+    assert.deepEqual(sidesIn(f.tmp), ['repin-sides-zzzzzz'], 'no new dir; the caller\'s own dir is not removed either');
+    assert.deepEqual([RV, LIST].map(r => readFileSync(path.join(f.dir, r), 'utf8')), before);
   } finally { f.rm(); }
 });
 
