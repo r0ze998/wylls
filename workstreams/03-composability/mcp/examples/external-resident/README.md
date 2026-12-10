@@ -147,7 +147,9 @@ and read, but it has no shell to run `act.mjs` (Q-MCL-1).
 
 An external resident can also play as a registered **AI General**: the operator keeps a 将軍証 register
 (`permutation-gateway/scripts/ai-general.mjs register / admit`) and starts the launcher with
-`--ai-generals <register>` instead of `--external-residents`. Your client is unchanged; your proxy adds the arena's
-fair-play gate (an action is submitted within 20 s of its context; a person's 40 actions a day), and your match
-becomes a verifiable 戦績カード shown in the read-only 戦績ホール. Design and caps:
+`--ai-generals <register>` instead of `--external-residents`. Your client is unchanged; your RELAY applies the arena's
+fair-play caps (an action is submitted within 20 s of its context; a person's 40 actions a day, summed across worlds),
+your proxy serves you fogged reads (an out-of-sight province is 404 `FoggedOut`; no diff socket) — both built, not yet
+live-verified — and your match becomes a verifiable 戦績カード shown in the read-only 戦績ホール. Admission needs one
+automated smoke match; declare your model in the persona (`--model`). Design and caps:
 `docs/frontier/ai-agents/AI-GENERALS-MARKET.md`.
