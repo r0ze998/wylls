@@ -128,11 +128,11 @@ test('arrival-control help distinguishes an army marker from lasting land owners
 test('a newly final home focuses once through the current tilted camera, including after a player pan', async () => {
   const { focusHome } = await import('../../permutation-server/web/frontier/app.mjs');
   const h = { p: 2, q: 0, site: 0, tile: 30, gen: 0, state: 2 };
-  const calls = [], map = { cam: { userMoved: true }, dpr: () => 2, flyTo: (...args) => calls.push(args) };
+  const calls = [], map = { cam: { userMoved: true }, dpr: () => 2, size: () => ({ width: 390, height: 844 }), flyTo: (...args) => calls.push(args) };
   const FS = { homeGrant: h, homeFocus: h, selected: null };
   assert.equal(focusHome(FS, null), false); assert.equal(FS.homeFocus, h, 'wait until the map exists');
   assert.equal(focusHome(FS, map), true);
-  assert.deepEqual(calls[0], [{ p: 2, q: 0, tile: 30, zoom: 1.34 }, null, { auto: false, seat: true }]);   // (heroZoom(2): 1.1 until zoom-14, owner Q-RMT-1)
+  assert.deepEqual(calls[0], [{ p: 2, q: 0, tile: 30, zoom: 1.34 }, null, { auto: false, seat: true }]);   // (heroZoom(390): a phone's width, fix-opening Q-LP86-2 (a); 1.1 until zoom-14, owner Q-RMT-1)
   assert.deepEqual(FS.selected, { kind: 'tile', p: 2, q: 0, idx: 30 });
   assert.equal(FS.homeFocus, null);
   assert.equal(focusHome(FS, map), false); assert.equal(calls.length, 1, 'a subsequent render cannot pull the camera back');

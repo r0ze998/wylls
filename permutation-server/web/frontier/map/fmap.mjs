@@ -216,7 +216,7 @@ export function paintChartCells(ctx, cells, zoom, lens = 'realm') {
   ctx.restore();
   return { cells: cells.length, fills };
 }
-/** Home's zoom on a dpr-1 screen (opening.mjs heroZoom): tile detail, the holding and the hosts beside it in view. */
+/** Home's zoom on a desktop-wide map (opening.mjs heroZoom, 1024 CSS px and wider): tile detail, the holding and the hosts beside it in view. */
 export const HOME_ZOOM = 1.4;
 /**
  * The far view is never nearer than this (map/camera.mjs FAR_CAP). It is always the world's level of detail: on a
@@ -736,7 +736,7 @@ export class FrontierMap {
       const now = ts ?? clock();
       // a landing that began while the village was out of the picture: the camera goes there (never from inside a draw)
       // (closer than the everyday frame, LANDING_ZOOM: the village is the whole subject of the moment; the camera eases back after it)
-      if (this.landingFly) { const f = this.landingFly; this.landingFly = null; this.flyTo({ ...f, zoom: Math.max(this.cam.view.zoom, heroZoom(this.dpr()) * LANDING_ZOOM) }, null, { auto: !this.cam.userMoved, seat: true }); if (this.landing?.arriving) this.landing.moves = this.moves ?? 0; }
+      if (this.landingFly) { const f = this.landingFly; this.landingFly = null; this.flyTo({ ...f, zoom: Math.max(this.cam.view.zoom, heroZoom(this.size().width) * LANDING_ZOOM) }, null, { auto: !this.cam.userMoved, seat: true }); if (this.landing?.arriving) this.landing.moves = this.moves ?? 0; }
       this.landingBeat(); this.landingEase();
       // the reach of a host that was just selected is not all in the picture: the camera eases out to it
       // (asked for inside the last picture: a person who moved the camera since then keeps it)
@@ -1124,7 +1124,7 @@ export class FrontierMap {
     this.back = null;
     const own = (src.own ?? []).filter(o => Number.isInteger(o.p) && Number.isInteger(o.q));
     if (!own.length) {
-      const plan = openingPlan({ ...(src.open ?? {}), ready: true }, src, size, { inset, dpr: this.dpr() });
+      const plan = openingPlan({ ...(src.open ?? {}), ready: true }, src, size, { inset });
       const to = this.aim(plan.at, plan.view.zoom, size, inset);
       this.setView(to, { ms: flightMs(this.cam.drawn, to, size), kind: 'fly' });
       return;
@@ -1134,7 +1134,7 @@ export class FrontierMap {
     const f = (c => this.unproject(size.width / 2 + c.x, size.height / 2 + c.y + this.seatDrop() * c.height, { logical: true, box: true }))(freeBox(size, inset));
     const here = at.findIndex(c => Math.hypot(c.x - f.x, c.y - f.y) < RADIUS * 0.5);
     const c = at[here >= 0 ? (here + 1) % at.length : Math.min(at.length - 1, Math.max(0, src.open?.active ?? 0))];
-    this.flyTo({ x: c.x, y: c.y, zoom: Math.max(this.cam.view.zoom, heroZoom(this.dpr())) }, null, { seat: true });
+    this.flyTo({ x: c.x, y: c.y, zoom: Math.max(this.cam.view.zoom, heroZoom(this.size().width)) }, null, { seat: true });
   }
 
   /**
@@ -1153,7 +1153,7 @@ export class FrontierMap {
     if (!at) return false;
     this.landing = reducedMotion() ? null : { key: villageKey(at), t0: fxNow() };
     this.tellLanding(at, src);
-    if (fly) this.flyTo({ p: at.p, q: at.q, tile: at.tile, zoom: Math.max(this.cam.view.zoom, heroZoom(this.dpr())) }, 900, { auto: !this.cam.userMoved, seat: true });
+    if (fly) this.flyTo({ p: at.p, q: at.q, tile: at.tile, zoom: Math.max(this.cam.view.zoom, heroZoom(this.size().width)) }, 900, { auto: !this.cam.userMoved, seat: true });
     this.tick();
     return true;
   }
@@ -1187,7 +1187,7 @@ export class FrontierMap {
     const b = this.landingBack;
     if (!b || fxNow() < b.when) return;
     this.landingBack = null;
-    const hero = heroZoom(this.dpr());
+    const hero = heroZoom(this.size().width);
     if (b.moves !== (this.moves ?? 0) || !(this.cam.view.zoom > hero * 1.02)) return;
     const size = this.size(), to = this.aim(placePoint(b.at), hero, size, this.inset(), this.seatDrop());
     this.setView(to, { auto: true, ms: 1100, kind: 'fly', ease: EASE.inOutCubic });
@@ -1911,11 +1911,11 @@ export class FrontierMap {
     // a lit reach is framed (frameReach): the opening view waits until that host is let go, then frames its subject again
     if (this.reachFit?.held && this.opened) { this.openKey = null; return true; }
     const inset = this.inset();
-    let plan = openingPlan(src?.open, src, size, { inset, dpr });
+    let plan = openingPlan(src?.open, src, size, { inset });
     if (!plan) {
       this.openWait ??= now;
       if (now - this.openWait < OPEN_WAIT_MS) { this.dirty = true; return !!this.opened; }
-      plan = openingPlan({ ready: true }, { ringsOpen: src?.ringsOpen }, size, { inset, dpr });
+      plan = openingPlan({ ready: true }, { ringsOpen: src?.ringsOpen }, size, { inset });
     }
     const title = !!src?.open?.title;
     // what the sheets cover, in steps (a sheet settling by a pixel is not a new picture)
@@ -2031,7 +2031,7 @@ export class FrontierMap {
       this.updatePointer(null);
       // (what the first picture will need whoever is looking: the rules module for the land's shape; asked for now)
       // (and, while a viewer's record is on its way, the sprites any land of the tile view is made of)
-      try { (src.terrainOf ?? this.terrainOf)?.(0, 0); if (this.art && src.open?.ready === false) this.art.warm(artSize(RADIUS * heroZoom(dpr) * gr).key); } catch { /* no terrain on this page */ }
+      try { (src.terrainOf ?? this.terrainOf)?.(0, 0); if (this.art && src.open?.ready === false) this.art.warm(artSize(RADIUS * heroZoom(size.width) * gr).key); } catch { /* no terrain on this page */ }
       PROBE.end('wait', ctx);
       return;
     }

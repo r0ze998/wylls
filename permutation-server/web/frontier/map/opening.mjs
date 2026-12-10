@@ -24,12 +24,20 @@ import { FAR_CAP, centreOn, fitView, freeBox } from './camera.mjs';
 import { candidatesBox } from './waitview.mjs';
 
 /**
+ * The map's CSS width from which the hero zoom is the desktop's (fix-opening, owner Q-LP86-2 (a), r0ze 2026-12-10 17:58):
+ * every phone, upright or sideways (932 px and narrower), and a tablet held upright are below it; a laptop's window
+ * (1280 px) and a desktop are above it.
+ */
+export const HERO_WIDE = 1024;
+/**
  * The hero zoom (UX brief §12.1): a hex some 107 CSS px wide at the middle of the picture. It was 85 (zoom 1.15),
  * where props, weather and buildings were a few pixels high (owner Q-RMT-1, 2026-12-10: 1.4); before that 115. A
- * little less on a dense screen (a phone), whose picture is narrow, in the same proportion as before (1.1 : 1.15;
- * Q-Z14-1), never below the zoom at which every village carries its plate and badges (map/plates.mjs PLATE_BADGES_R).
+ * little less on a narrow picture (a phone), in the same proportion as before (1.1 : 1.15; Q-Z14-1), never below the
+ * zoom at which every village carries its plate and badges (map/plates.mjs PLATE_BADGES_R). `width`: the map's CSS width.
+ * (fix-opening, owner Q-LP86-2 (a): by the CSS width, not the screen's density — #674 gave a Retina Mac at 1440 px 1.34
+ * and a dpr-1 screen of the same layout 1.4. Below HERO_WIDE: 1.34; from it: 1.4; no width known: 1.4.)
  */
-export const heroZoom = (dpr = 1) => (dpr >= 1.5 ? 1.34 : 1.4);
+export const heroZoom = (width = HERO_WIDE) => (Number.isFinite(width) && width > 0 && width < HERO_WIDE ? 1.34 : 1.4);
 /**
  * The opening never waits longer than this for the viewer's record (ms); then the world view. A safety net only: the
  * page says the viewer is known as soon as the record has answered or failed, and until then the map shows the bare
@@ -99,12 +107,12 @@ export function wedgeBox(faction, ringsOpen, place = undefined, seeded = null) {
  * one no home region is framed, never the wedge); `size` the canvas in CSS
  * px; `inset` what the page's sheets cover.
  */
-export function openingPlan(hint, src, size, { inset = null, dpr = 1 } = {}) {
+export function openingPlan(hint, src, size, { inset = null } = {}) {
   const h = hint ?? { ready: true };
   if (h.ready === false) return null;
   const rings = Math.max(1, src?.ringsOpen ?? 1), place = src?.place;
   const free = freeBox(size, inset);
-  const hero = heroZoom(dpr);
+  const hero = heroZoom(size?.width);
   const plan = (kind, at, zoom) => ({ kind, at, rank: RANK[kind], view: centreOn(at, zoom, size, inset) });
   const own = (src?.own ?? []).filter(o => Number.isInteger(o.p) && Number.isInteger(o.q));
   if (own.length) return plan('home', placePoint(own[Math.min(own.length - 1, Math.max(0, h.active ?? 0))]), hero);
