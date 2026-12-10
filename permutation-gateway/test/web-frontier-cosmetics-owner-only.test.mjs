@@ -276,10 +276,17 @@ test('the source: only the listed files name the cosmetics; chronicle, inspect c
   assert.deepEqual(walk(WEB).filter(f => readFileSync(f, 'utf8').includes('ps-fcos')).map(f => relative(WEB, f)), ['frontier/fcosmetics.mjs']);
   // everything that answers other players, or draws others: the gateway and relay, the herald, the chain programs,
   // the walletless demo's own sources (its result panel is demo/src/goalhud.mjs), the AI residents
+  // (ai-marketplace-p1, owner decision 4 of 2026-12-11 00:36: the map keeps Q3 (a) AND a new public showcase, the
+  //  戦績ホール, shows the looks a General's creator chose FOR THE HALL in the arena register — never the map's stored
+  //  choice: the hall reads the look catalogue only, no storage key, no viewer, nothing the map paints)
+  const HALL = 'permutation-gateway/src/frontier/arena/hall.mjs';
   for (const dir of ['permutation-gateway/src', 'permutation-gateway/demo/src', 'permutation-gateway/citizens', 'permutation-gateway/mcp', 'permutation-server/src', 'permutation-frontier/src', 'frontier-abi', 'workstreams/13-citizens/resident']) {
-    const bad = walk(join(ROOT, dir)).filter(f => word.test(readFileSync(f, 'utf8'))).map(f => relative(ROOT, f));
+    const bad = walk(join(ROOT, dir)).filter(f => word.test(readFileSync(f, 'utf8'))).map(f => relative(ROOT, f)).filter(f => f !== HALL);
     assert.deepEqual(bad, [], `${dir} names the cosmetics`);
   }
+  const hall = read(HALL);
+  assert.match(hall, /^import \{ COSMETICS, COSMETIC_SLOTS \} from '\.\.\/\.\.\/\.\.\/\.\.\/permutation-server\/web\/frontier\/fcosmetics\.mjs';$/m, 'the hall reads the catalogue only');
+  for (const x of ['cosmeticsView', 'cosmeticsNow', 'cosKey', 'COS_PREFIX', 'localStorage']) assert.ok(!hall.includes(x), `the hall does not touch ${x}`);
   // the gate's file asks nothing of the world outside: no import at all, no network, no message, no address bar, no cookie
   const code = read('permutation-server/web/frontier/fcosmetics.mjs').split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
   assert.ok(!/^\s*import\b|\bimport\s*\(/m.test(code), 'no import');
