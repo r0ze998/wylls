@@ -135,6 +135,14 @@ export const WIDE = Object.freeze(new Set(['practice', 'report']));
 export const STAGE = Object.freeze(new Set(['nation']));
 
 /** The kinds that lift the phone sheet from its peek (a selection or an order stays low: the map is being used). */
+/** A phone held sideways (the demo's phonelayout.mjs SIDEWAYS; frontier.css's sideways rules). */
+export const SIDEWAYS_PHONE = '(orientation: landscape) and (max-height: 500px) and (pointer: coarse)';
+/**
+ * (fix-opening, owner Q-FO-1 (a), r0ze 2026-12-10) Whether drawer `kind` opening on a phone stays at the sheet's peek
+ * instead of lifting it (LIFTS): the first village's welcome on a phone held sideways, for the first look only (`low`:
+ * FS.openingLow, until the player first touches the map or the sheet). At 667x375 the lifted sheet left no map at all.
+ */
+export const lowFirstLook = (kind, { sideways = false, low = false } = {}) => kind === 'home' && !!sideways && !!low;
 export const LIFTS = Object.freeze(new Set(['practice', 'report', 'holding', 'hosts', 'marches', 'more', 'guide', 'join', 'nation', 'territory', 'home', 'wait', 'spectate']));
 
 /** A part of the drawer that scrolls by itself above a foot that stays (the order's body above its seal: `data-scroll`) never rests with a row cut by the foot. */

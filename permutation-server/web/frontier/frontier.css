@@ -3089,6 +3089,18 @@ html[data-playback] :is(#demo-goal, #demo-trav-list, #demo-trav-panel, #demo-rel
   html[data-playback] .panel[data-sheet="peek"] { max-height: var(--target) !important; overflow: hidden !important; }
 }
 
+/* (fix-opening, owner Q-FO-1 (a), r0ze 2026-12-10: a phone held sideways, 667x375 — the top bar, the village bar with its
+   two- and three-line buttons and the tabs left no map after Join. For the first look the bar is one row of buttons —
+   icon and word, 44 px; the figures, the reasons and the note wait — until the player touches the map or the sheet
+   (app.mjs openingLowSync); the first village's sheet stays at its peek meanwhile (hud/drawer.mjs lowFirstLook), and that
+   peek is its handle and title row only ("First village" and ✕: the welcome's words come up with the handle) — the
+   resting peek, 150 px, left 40 px of map under the goal strip */
+@media (max-width: 759px) and (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
+  body.opening-low .hand :is(.hand-fig, .hand-why), body.opening-low .hand .hand-note { display: none; }
+  body.opening-low .panel[data-sheet="peek"][data-kind="home"] { max-height: 64px; overflow: hidden; }
+  body.opening-low .hand .hand-btn { grid-template-columns: 22px auto; grid-template-rows: auto; justify-items: start; justify-content: center; align-content: center; align-items: center; column-gap: 6px; min-height: 44px; padding: 2px 4px; }
+}
+
 /* ================================================================== the film's frame: a laptop's width (1280 × 720)
    The demo is filmed with the page laid out at 1280 × 720 CSS px (device scale 1.5: a 1920 × 1080 picture). What stood
    cut, covered or colliding at that size is set right here, under three conditions and no other: between 1100 and
@@ -3163,4 +3175,3 @@ html[data-playback] :is(#demo-goal, #demo-trav-list, #demo-trav-panel, #demo-rel
   .panel[data-doc="wide"] .report.doc .versus-band { margin-bottom: var(--s2); padding: var(--s2) var(--s3); }
   .panel[data-doc="wide"] .report.doc .report-keep { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 0 var(--s1); }
 }
-

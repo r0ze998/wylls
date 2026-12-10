@@ -286,7 +286,10 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
 - **How a castle changes hands.** Castle tiles are the only tiles that change hands by battle. After a turn's battles,
   if one nation's host is the only one left standing on a castle, that nation holds it. Leaving the castle does not
   give it up: you keep it until another nation's host is the lone survivor there.
-- **The goal card** is at the top left. It is folded to one line on a phone; press "Show" to open it. Its first part,
+- **The goal card** is at the top left. It is folded to one line on a phone; press "Show" to open it. Right after you
+  join on a phone it is one strip (the progress and "Show"; the title comes back later) and the camera keeps your village
+  between it and the sheet, until you press "Show" or touch the map; the notices ("Your village is placed", the turn's
+  summary) wait until you put the "First village" sheet away (owner r0ze 2026-12-10 Q-LP86-1 (a)). Its first part,
   "Flag castles", shows:
   - "Castles held long: k / 3 (captured now: n)": k is what the win counts (castles of other nations you hold that have
     been held for 20 turns), n is every castle of another nation you hold now. The folded card's line says the same k:
@@ -1412,14 +1415,14 @@ changes (`demo/src/bgmhud.mjs`):
   resource bump, the card's warning flash, a visiting traveler's bob), as the system's "reduce motion" setting does
   (Q-A11Y-5).
 
-Code: `permutation-server/web/frontier/app.mjs:5462`–`5466` (the keys), `hud/minimap.mjs:24`–`25` (the four views),
-`app.mjs:4173` (the number in the tooltip), `app.mjs:5440`–`5461` (Escape), `app.mjs:3407`–`3408` (the speaker's name),
-`app.mjs:4544` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3689`
-(`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:859` (`syncMotionClass`) and `frontier.css:915`,
+Code: `permutation-server/web/frontier/app.mjs:5512`–`5516` (the keys), `hud/minimap.mjs:24`–`25` (the four views),
+`app.mjs:4223` (the number in the tooltip), `app.mjs:5490`–`5511` (Escape), `app.mjs:3443`–`3444` (the speaker's name),
+`app.mjs:4594` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3739`
+(`sayFeed`) and `hud/feed.mjs:468` (`said`), `app.mjs:891` (`syncMotionClass`) and `frontier.css:915`,
 `permutation-gateway/demo/src/goalhud.mjs:2793`–`2868` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
 `goalhud.mjs:2913` (`revealInCard`), `goalhud.mjs:3053` (`resultClosedFocus`), `goalhud.mjs:3092` (`resultKeys`),
-`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:293` (`uprightFence`),
-`permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:1003`–`1002` (the drawer
+`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:300` (`uprightFence`),
+`permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:1039`–`1038` (the drawer
 write that calls them).
 
 ## 8. Saving, Start over, Play again (#308)

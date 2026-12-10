@@ -3155,6 +3155,18 @@ export function oneAtATime(fn) {
     return running;
   };
 }
+/**
+ * (fix-opening, owner Q-LP86-1 (a), r0ze 2026-12-10 17:58; loop-play86 LP86-1 / loop-play87 LP87-1) Whether the card stands
+ * folded to its one-line strip — flag, progress and Show; the race line under it (Q-LP46-1 (a)) — after Join on a phone
+ * (`dg-join-fold`): the card's title rows lay where the opening had just put the player's village. It folds when the
+ * player joins (`joinedNow`: a Join seen on this page, not a reload of a joined game) and stays until the player opens it
+ * (`byHand`: Show or a tap on the pill), touches the map (`touched`: the village was seen) or the window is a phone's no
+ * more. While it stands the camera frames the village under it (frontier hud/insets.mjs).
+ */
+export function joinFoldNext(on, { joinedNow = false, narrow = false, byHand = false, touched = false } = {}) {
+  if (!narrow || byHand || touched) return false;
+  return !!on || !!joinedNow;
+}
 export function startGoalHud(doc = globalThis.document, { FS = null, invalidate = null, read = (p, q, b) => fetch(`/h/clash/${p},${q}/${b}`).then(r => (r.ok ? r.json() : null)) } = {}) {
   if (!doc || doc.getElementById('demo-goal-style')) return;
   const style = doc.createElement('style');
@@ -3194,7 +3206,19 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   //  the village sheet is open there the card folds by itself (dg-sheet-fold) and opens again when it goes down. A card the
   //  player opened (Show, or a tap on the pill) stays open: byHand, until the player folds it)
   let byHand = false;
+  // (fix-opening, Q-LP86-1 (a): joinFoldNext — `sawUnjoined`: a record before Join was seen on this page)
+  let joinFold = false, sawUnjoined = false, joinTouched = false;
+  const onMap = e => { if (e.target?.closest?.('#frontier-map')) joinTouched = true; };
+  for (const ev of ['pointerdown', 'wheel', 'keydown']) doc.addEventListener(ev, onMap, { capture: true, passive: true });
+  function joinFoldStep() {
+    const joined = last?.posted !== null && last?.posted !== undefined;
+    if (last && !joined) { sawUnjoined = true; joinTouched = false; }
+    const next = joinFoldNext(joinFold, { joinedNow: joined && sawUnjoined && !joinFold && !joinTouched && !byHand, narrow: narrow(), byHand, touched: joinTouched });
+    if (joined) sawUnjoined = false;
+    if (next !== joinFold) { joinFold = next; card.classList.toggle('dg-join-fold', joinFold); }
+  }
   function sheetFold() {
+    joinFoldStep();   // (fix-opening, Q-LP86-1 (a): Join's one-line strip first)
     const s = doc.getElementById('panel')?.dataset.sheet;
     // (the village sheet: after Join — before it the nations sheet, where the card's pill is still empty)
     const joined = last?.posted !== null && last?.posted !== undefined;
@@ -3224,6 +3248,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     if (!b) return;
     // (squeezed to its header by the left column: "Show" opens it over the column, the player's own choice, until "Fold")
     if (b.dataset.dg === 'fold' && card.classList.contains('dg-short') && !card.classList.contains('folded')) { card.classList.toggle('dg-forced'); byHand = card.classList.contains('dg-forced'); pressing = 0; render(true); return; }
+    if (b.dataset.dg === 'fold' && joinFold) { joinFold = false; card.classList.remove('dg-join-fold'); }   // (fix-opening: Show ends Join's fold)
     if (b.dataset.dg === 'fold') { card.classList.toggle('folded'); byHand = !card.classList.contains('folded'); card.classList.remove('dg-sheet-fold'); pressing = 0; render(true); }
     if (b.dataset.dg === 'sci') contribute(Number(b.dataset.tech), Number(b.dataset.amount));
     if (b.dataset.dg === 'eco') sendCaravan();

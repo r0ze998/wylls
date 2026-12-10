@@ -284,13 +284,13 @@ test('the opening view depends on who is looking: village, candidate sites, home
   const cnd = opening.openingPlan(ticket, src, size);
   assert.equal(cnd.kind, 'candidates');
   for (const [p, q] of [[2, 0], [1, 1]]) { const c = layers.provincePixel(p, q), at = fmap.worldToScreen(cnd.view, size, c.x, c.y); assert.ok(at.x > 40 && at.x < size.width - 40 && at.y > 40 && at.y < size.height - 40, `candidate province ${p},${q} is in the picture`); }
-  assert.ok(cnd.view.zoom >= opening.CANDIDATES_MIN && cnd.view.zoom <= opening.heroZoom(1));
+  assert.ok(cnd.view.zoom >= opening.CANDIDATES_MIN && cnd.view.zoom <= opening.heroZoom(size.width));
   const known = [{ p: 2, q: 0, site: 3, tile: 7 }, { p: 1, q: 1, site: 0, tile: 30 }, { p: 1, q: 1, site: 1, tile: 50 }];
   const drawer = { top: 48, right: 400, bottom: 72 };
   const all = opening.openingPlan(ticket, { ...src, survey: { candidates: known } }, { width: 1440, height: 900 }, { inset: drawer });
   for (const k of known) { const c = tilePoint(k.p, k.q, k.tile), at = fmap.worldToScreen(all.view, { width: 1440, height: 900 }, c.x, c.y); assert.ok(at.x > 30 && at.x < 1440 - 400 - 30 && at.y > 48 + 30 && at.y < 900 - 72 - 20, `site ${k.site} is in the free part (${Math.round(at.x)}, ${Math.round(at.y)})`); }
   assert.ok(all.view.zoom >= fmap.LOD_EDGES.tileIn, 'three sites of one wedge: still the tile view');
-  assert.equal(opening.openingPlan(ticket, { ...src, survey: { candidates: known.slice(0, 1) } }, size).view.zoom, opening.heroZoom(1), 'one site: as near as a village');
+  assert.equal(opening.openingPlan(ticket, { ...src, survey: { candidates: known.slice(0, 1) } }, size).view.zoom, opening.heroZoom(size.width), 'one site: as near as a village');
   // under a phone's wait sheet, which leaves a third of the picture, the sites are fitted into what is really left
   // (not into the 40% that `freeBox` never goes below): seen from further out than with the sheet at its peek
   const ph = { width: 390, height: 786 }, far3 = [{ p: 2, q: 0, site: 5, tile: 19 }, { p: 1, q: 1, site: 4, tile: 42 }, { p: 1, q: 1, site: 6, tile: 5 }];
@@ -303,9 +303,11 @@ test('the opening view depends on who is looking: village, candidate sites, home
   const lord = opening.openHint({ mode: 'play', land: { stage: 'final' }, citizen: { faction: 0 }, activeHolding: 1 });
   const h = opening.openingPlan(lord, { ...src, own }, size, { dpr: 2 });
   assert.equal(h.kind, 'home');
-  assert.equal(h.view.zoom, opening.heroZoom(2));
+  // (fix-opening, owner Q-LP86-2 (a): by the map's CSS width, not the screen's density — 1000 px is below HERO_WIDE)
+  assert.equal(h.view.zoom, opening.heroZoom(size.width));
+  assert.equal(opening.openingPlan(lord, { ...src, own }, { width: 1440, height: 900 }, { dpr: 2 }).view.zoom, 1.4, 'a Retina 1440: the desktop\'s');
   assert.deepEqual([h.view.x, h.view.y], [tilePoint(1, 1, 30).x, tilePoint(1, 1, 30).y], 'the active village');
-  assert.ok(opening.heroZoom(2) <= opening.heroZoom(1) && opening.heroZoom(2) * RADIUS >= 48, 'the dense-screen hero zoom keeps every village\'s name tag and its badges (map/plates.mjs PLATE_BADGES_R)');
+  assert.ok(opening.heroZoom(390) <= opening.heroZoom(1440) && opening.heroZoom(390) * RADIUS >= 48, 'the phone\'s hero zoom keeps every village\'s name tag and its badges (map/plates.mjs PLATE_BADGES_R)');
   assert.ok(h.rank > cnd.rank && cnd.rank > w.rank && w.rank > opening.openingPlan(undefined, src, size).rank, 'village > candidates > wedge > world');
   assert.equal(opening.openingPlan(none, src, size).rank, opening.openingPlan(undefined, src, size).rank, 'the view before joining ranks with the world: anything the viewer becomes takes the camera');
   // on a phone: in the part of the map above the sheet
@@ -338,7 +340,7 @@ test('the map opens once the viewer is known, upgrades when a village lands, and
   m.open(src, size, { dpr: 1, now: 5000 });
   assert.equal(m.opened.kind, 'home');
   assert.equal(m.lod, 'tile');
-  assert.deepEqual([m.view.x, m.view.y, m.view.zoom], [tilePoint(2, 0, 7).x, tilePoint(2, 0, 7).y, opening.heroZoom(1)]);
+  assert.deepEqual([m.view.x, m.view.y, m.view.zoom], [tilePoint(2, 0, 7).x, tilePoint(2, 0, 7).y, opening.heroZoom(size.width)]);
   assert.deepEqual(m.cam.drawn, wedge, 'the picture starts from the wedge');
   assert.equal(m.cam.moving, true);
   assert.equal(m.cam.userMoved, false, 'the opening is not a person\'s move');
@@ -367,16 +369,16 @@ test('the title: the camera waits at the opening\'s start behind it, and the ope
   const m = new fmap.FrontierMap(canvas(), { source: () => src });
   m.open(src, size, { dpr: 1, now: 0 });
   assert.equal(m.opened.kind, 'home', 'a player\'s title ends on the player\'s village');
-  assert.equal(m.view.zoom, opening.heroZoom(1), 'the logical view is already the opening view');
+  assert.equal(m.view.zoom, opening.heroZoom(size.width), 'the logical view is already the opening view');
   assert.equal(m.cam.tween, null, 'nothing travels behind the title');
-  assert.ok(near(m.cam.drawn.zoom, opening.heroZoom(1) * opening.OPEN_FROM), 'the picture waits a little above');
+  assert.ok(near(m.cam.drawn.zoom, opening.heroZoom(size.width) * opening.OPEN_FROM), 'the picture waits a little above');
   const waiting = { ...m.cam.drawn };
   m.cam.step(0); m.cam.step(4000);
   assert.deepEqual(m.cam.drawn, waiting, 'however long the title stands');
   // the window changes size behind the title: still waiting, above the same place
   m.open(src, { width: 1200, height: 800 }, { dpr: 1, now: 4100 });
   assert.equal(m.cam.tween, null);
-  assert.ok(near(m.cam.drawn.zoom, opening.heroZoom(1) * opening.OPEN_FROM));
+  assert.ok(near(m.cam.drawn.zoom, opening.heroZoom(1200) * opening.OPEN_FROM));
   m.open(src, size, { dpr: 1, now: 4200 });
   const held = { ...m.cam.drawn };
   src = { ...lordSrc };   // 辺境へ入る
@@ -384,7 +386,7 @@ test('the title: the camera waits at the opening\'s start behind it, and the ope
   assert.deepEqual(m.cam.drawn, held, 'from where the camera waited');
   assert.equal(m.cam.tween.ms, cam.MOVE_MS.open, 'the opening, whole');
   assert.equal(m.reveal, 5000, 'the land comes out of the bare table as the title lifts');
-  assert.equal(m.view.zoom, opening.heroZoom(1));
+  assert.equal(m.view.zoom, opening.heroZoom(size.width));
   assert.equal(m.cam.userMoved, false);
   m.destroy();
 });
@@ -419,7 +421,7 @@ test('home flies to the active village and cycles; the world chart goes out and 
   m.cam.finish();
   m.home();
   assert.deepEqual([m.view.x, m.view.y], [tilePoint(1, 1, 30).x, tilePoint(1, 1, 30).y], 'the active village first');
-  assert.equal(m.view.zoom, opening.heroZoom(1));
+  assert.equal(m.view.zoom, opening.heroZoom(size.width));
   assert.equal(m.lod, 'tile', 'the LOD follows the logical view at once');
   assert.ok(m.cam.moving && m.cam.drawn.zoom === 0.2, 'the picture flies');
   m.home();
