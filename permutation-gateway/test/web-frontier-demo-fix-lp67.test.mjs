@@ -126,10 +126,11 @@ test('Q-LP67-2 (a): a strict caption stands over its tile, else under it, else n
   assert.equal(strictTagPlace(el, free(), A, spots, box), 1, 'the goal card (by the page) over the upper spot');
   const under = { ...el, ownerDocument: { ...el.ownerDocument, elementsFromPoint: () => [card, map] } };
   assert.equal(strictTagPlace(under, free(), A, spots, box), null, 'its tile is under the card');
-  // the turn captions are strict; the old move-aside stays for every other caption
+  // the turn captions are strict — and (fix-maplabels, owner Q-FLP67-3 (a)) every other caption too: no move-aside is left
   const eff = src(`${WEB}fx/effects.mjs`);
-  assert.ok(eff.includes('const at = a.strict ? strictAt ?? want : s.free.place(want.x, want.y, box.w, box.h, 5, A);'));
-  assert.ok(eff.includes('const off = covered || (a.strict && !strictAt) ||'));
+  assert.ok(eff.includes('const at = strictAt ?? want;'));
+  assert.ok(eff.includes('const off = covered || !strictAt ||'));
+  assert.ok(!eff.includes('s.free.place('), 'no caption of the effects is moved aside');
 });
 
 test('Q-LP67-2: the page asks for the turn that just ended (from its start bell), and for the real gains', () => {

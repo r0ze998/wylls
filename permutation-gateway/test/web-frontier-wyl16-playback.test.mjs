@@ -261,7 +261,9 @@ test('P4b the Skip stands in the bottom-right corner of the free stage, kept off
 test('P5 reduced motion → the result at once; effects off → the numbers and the title', () => {
   let s = staged('reduced');
   try {
-    const sc = scene('win'), play = B.startBattle(sc, 0, 1, { warp: K });
+    // (lane-d-catchup: with fix-maplabels #541, owner Q-FLP67-3 (a), a loss number stands where it is struck or is not drawn —
+    //  never moved aside onto the screen; the default tile (q 16, r -7) is off this 800 px stage, so the fight is put on it)
+    const sc = scene('win', { q: 0, r: 0 }), play = B.startBattle(sc, 0, 1, { warp: K });
     const h = stageBattle(s.fx, play, { viewerFaction: 0 });
     assert.equal(s.fx.particles.count, 0, 'no particles');
     assert.deepEqual(s.fx.playing(), ['battle', 'banner'], 'the result and its title');

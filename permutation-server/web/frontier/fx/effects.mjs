@@ -295,7 +295,7 @@ const boxOf = (el, text, px) => { const w = el?.offsetWidth, h = el?.offsetHeigh
  * full opacity and 1.3 times its size on its first frame, settles to 1.0 in
  * 120 ms, rises fast then slowly, holds, lets go upward. A node of the HUD
  * layer placed through the engine's `anchor`, so it is upright under a tilted
- * map and never leaves what the HUD leaves free.
+ * map; where the HUD (or anything of the page) is in its way it is not shown, never moved aside (fix-maplabels).
  */
 function label(a, env) {
   const { x, y } = pointOf(a);
@@ -325,8 +325,15 @@ function label(a, env) {
         up += 9 * inQuad(ko);
       } else alpha = envelope(t, dur, REDUCED_FADE, REDUCED_FADE);
       const p = s.anchor(x, y - lift), box = boxOf(el, text, sizePx);
-      const at = s.free.place(p.x, p.y - up, box.w, box.h, 4);
-      setVars(el, { '--fx-x': `${at.x.toFixed(1)}px`, '--fx-y': `${at.y.toFixed(1)}px`, '--fx-s': scale.toFixed(3), '--fx-o': alpha.toFixed(3) });
+      // (fix-maplabels — owner r0ze 2026-12-06 16:31, Q-FLP67-3 (a): a word of the map is never moved aside onto the HUD's
+      //  rows, the goal card, a notice or the drawer: it stands where it rises from, or is not shown; asked again every
+      //  STRICT_RECHECK s, as a tag is)
+      if (el.strictOk === undefined || !(t - (el.strictAt ?? -Infinity) < STRICT_RECHECK)) {
+        el.strictOk = strictTagPlace(el, s, s.anchor(x, y), [{ x: p.x, y: p.y - up }], { w: box.w * scale + 4, h: box.h * scale + 4 }, full ? Math.max(0, rise - up) : 0) === 0;
+        el.strictAt = t;
+      }
+      if (el.hidden !== !el.strictOk) el.hidden = !el.strictOk;
+      setVars(el, { '--fx-x': `${p.x.toFixed(1)}px`, '--fx-y': `${(p.y - up).toFixed(1)}px`, '--fx-s': scale.toFixed(3), '--fx-o': (el.strictOk ? alpha : 0).toFixed(3) });
     },
   } };
 }
@@ -343,8 +350,9 @@ export const TAG_SECS = 2.2;
  * accent, e.g. a nation's), lift (tiles above the tile's centre where the tag sits, default 1.35), foot (tiles
  * above the centre where its leader starts, default 0.3), dur (default 2.2)}`: a caption of the map. A small
  * bell-metal tag in the serif stands above its tile on a thin brass leader; when the HUD or the edge of the
- * map is in the way the tag moves aside and the leader still points at the tile. A caption whose tile is not
- * on the map on screen, or lies under a sheet, a drawer or the strip, is not shown.
+ * map is in the way it stands under its tile, and where neither is free it is not shown (fix-maplabels, owner
+ * Q-FLP67-3 (a): never moved aside onto the HUD's rows, the goal card, a notice or the drawer). A caption whose
+ * tile is not on the map on screen, or lies under a sheet, a drawer or the strip, is not shown.
  */
 function tag(a, env) {
   const { x, y } = pointOf(a);
@@ -387,11 +395,22 @@ function tag(a, env) {
       // (`strict`, fix-lp67 — owner r0ze 2026-12-06 Q-LP67-2 (a): "never place a caption on the HUD rows or the goal
       //  card"): the tag is never moved aside — moving aside put the turn's captions on top of each other and onto the top
       //  row and the goal card on a phone (loop-play67 BREAK-2/3). It stands above its tile, else below it, else not at all)
-      //  (decided once, at its first frame: a caption that rises never jumps from above its tile to below it, nor blinks)
+      //  (decided at its first frame: a caption that rises never jumps from above its tile to below it, nor blinks)
+      // (fix-maplabels — owner r0ze 2026-12-06 16:31, Q-FLP67-3 (a): EVERY caption of the map is strict — 「+61 マス測量」,
+      //  a moment's, a refusal's, 「送信中…」 —; one that stands on (a pan, a notice that came) asks again every
+      //  STRICT_RECHECK s, its own place first: it stays, or takes the other, or is not shown)
       const spots = [want, { x: A.x, y: A.y + 20 + box.h / 2 - lifted }];
-      if (a.strict && el.strictSpot === undefined) { const k = strictTagPlace(el, s, A, spots, box, a.rise > 0 && full ? a.rise : 0); el.strictSpot = k; }
-      const strictAt = a.strict && el.strictSpot !== null && el.strictSpot !== undefined ? spots[el.strictSpot] : null;
-      const at = a.strict ? strictAt ?? want : s.free.place(want.x, want.y, box.w, box.h, 5, A);
+      const riseBy = a.rise > 0 && full ? Math.max(0, a.rise - lifted) : 0;
+      if (el.strictSpot === undefined || !(t - (el.strictAt ?? -Infinity) < STRICT_RECHECK)) {
+        const order = Number.isInteger(el.strictSpot) ? [spots[el.strictSpot], ...spots.filter((_, i) => i !== el.strictSpot)] : spots;
+        // (the plate lands 1.18 times its size — `pop` below — and the page is asked a little outside its edge: a plate that
+        //  popped over the goal card's top by a pixel was on it, the 390×844 check of fix-maplabels)
+        const k = strictTagPlace(el, s, A, order, full ? { w: box.w * TAG_POP + 4, h: box.h * TAG_POP + 4 } : { w: box.w + 4, h: box.h + 4 }, riseBy);
+        el.strictSpot = k === null ? null : spots.indexOf(order[k]);
+        el.strictAt = t;
+      }
+      const strictAt = Number.isInteger(el.strictSpot) ? spots[el.strictSpot] : null;
+      const at = strictAt ?? want;
       // the leader runs from the tile to the nearest point of the tag's edge
       const ex = Math.min(at.x + box.w / 2 - 6, Math.max(at.x - box.w / 2 + 6, A.x)), ey = Math.min(at.y + box.h / 2, Math.max(at.y - box.h / 2, A.y));
       // (its tile lies under a kept place — the sample world's tag, the chip of the prototype rule —: no dot is drawn
@@ -403,7 +422,7 @@ function tag(a, env) {
       // (nor when a sheet, a drawer or the strip lies over its tile: on a phone with the order card open the refusal's
       // tag stood on the sheet's title, its leader pointing into the sheet; the card says it there)
       const covered = !!s.free.covered || (!!fb && fb.width > 0 && (A.x < fb.left - GRACE || A.x > fb.right + GRACE || A.y < fb.top - GRACE || A.y > fb.bottom + GRACE));
-      const off = covered || (a.strict && !strictAt) || A.x < st.left - 24 || A.x > st.left + st.width + 24 || A.y < st.top - 24 || A.y > st.top + st.height + 24;
+      const off = covered || !strictAt || A.x < st.left - 24 || A.x > st.left + st.width + 24 || A.y < st.top - 24 || A.y > st.top + st.height + 24;
       // (not on the map on screen: the tag takes no place on the page at all, so its leader never reaches past the screen's edge)
       if (el.hidden !== off) el.hidden = off;
       if (off) { setVars(el, { '--fx-o': '0.000' }); return; }
@@ -412,7 +431,7 @@ function tag(a, env) {
         const out = span(t, dur - 0.22, dur);
         o = 1 - inQuad(out);
         lead = outCubic(span(t, 0, 0.12));
-        pop = lerp(1.18, 1, outCubic(span(t, 0.04, 0.04 + POP_SECS)));
+        pop = lerp(TAG_POP, 1, outCubic(span(t, 0.04, 0.04 + POP_SECS)));
       } else o = envelope(t, dur, REDUCED_FADE, REDUCED_FADE);
       setVars(el, {
         '--fx-x': `${at.x.toFixed(1)}px`, '--fx-y': `${at.y.toFixed(1)}px`, '--fx-ax': `${L0.x.toFixed(1)}px`, '--fx-ay': `${L0.y.toFixed(1)}px`,
@@ -424,28 +443,46 @@ function tag(a, env) {
 }
 
 /**
+ * (fix-maplabels — owner r0ze 2026-12-06 16:31, Q-FLP67-3 (a)) The HUD's corner pieces that step back (opacity 0, fx.css
+ * `body[data-fx-piece]`) while a set piece has the stage: a battle's numbers may stand where they were.
+ */
+export const STEPPED_BACK = '#rail, #minimap, .map-tools, .home-pointer, #hud-tl > :not(.search-row), #hud-tl > .search-row > :not(.sample-tag)';
+/**
+ * (fix-maplabels) Whether the page shows something other than the map or the effects at client point (x, y): the demo's
+ * goal card, its chip row, a notice, a toast, the drawer — anything the HUD's own list may not name. `self`: the
+ * effect's own node; `layer`: the effects' layer; `stage`: a set piece has the stage (its stepped-back pieces do not count).
+ */
+export function pageCovers(doc, x, y, { self = null, layer = null, stage = false } = {}) {
+  if (!doc?.elementsFromPoint) return false;
+  const map = doc.getElementById?.('frontier-map') ?? null;
+  let list = [];
+  try { list = doc.elementsFromPoint(x, y); } catch { return false; }
+  const set = stage && !!doc.body?.dataset?.fxPiece;
+  for (const e of list) {
+    if (self && (e === self || self.contains?.(e))) continue;
+    if (layer && (layer === e || layer.contains?.(e))) continue;
+    if (e.closest?.('.fx-tag, .fx-word, #fx-hud, .fx-top')) continue;
+    if (set && e.closest?.(STEPPED_BACK)) continue;
+    return !(map && (e === map || e.contains?.(map)));
+  }
+  return false;
+}
+
+/**
  * (fix-lp67) Where a `strict` tag may stand: the index of the first of `spots` (box middles) whose box — and the way it rises — lies
  * inside the map the HUD leaves free and on no piece of it, and whose tile `A` itself is in sight (not under a piece:
  * the leader would start under the goal card), or null. Besides the HUD's own list (`s.free`) the page itself is asked
  * what lies at the box's corners, edges and middle (`elementsFromPoint`): anything there but the map or the effects —
  * the demo's goal card, its chip row, a notice — is in the way.
+ * (fix-maplabels, Q-FLP67-3 (a): every caption of the map is strict — a word drawn on the canvas too: `el` null and the
+ *  page given as `doc`; `free` instead of `s.free`: the pieces that stay while a set piece has the stage, `stage` true)
  */
-export function strictTagPlace(el, s, A, spots, box, rise = 0) {
-  const fr = s.free, b = fr?.bounds;
-  const doc = el?.ownerDocument, map = doc?.getElementById?.('frontier-map') ?? null, layer = el?.parentElement ?? null;
-  const pageHas = (x, y) => {
-    if (!doc?.elementsFromPoint) return false;
-    let list = [];
-    try { list = doc.elementsFromPoint(x, y); } catch { return false; }
-    for (const e of list) {
-      if (e === el || el.contains?.(e) || (layer && (layer === e || layer.contains?.(e)))) continue;
-      if (e.closest?.('.fx-tag, .fx-word')) continue;
-      return !(map && (e === map || e.contains?.(map)));
-    }
-    return false;
-  };
+export function strictTagPlace(el, s, A, spots, box, rise = 0, { doc = null, free = null, stage = false } = {}) {
+  const fr = free ?? s.free, b = fr?.bounds;
+  const page = el?.ownerDocument ?? doc, layer = el?.parentElement ?? null;
+  const pageHas = (x, y) => pageCovers(page, x, y, { self: el, layer, stage });
   const hits = (l, t, r, bt) => [...(fr?.boxes ?? []), ...(fr?.kept ?? [])].some(o => l < o.right && r > o.left && t < o.bottom && bt > o.top);
-  if (pageHas(A.x, A.y)) return null;
+  if (A && pageHas(A.x, A.y)) return null;
   for (const c of spots) {
     const l = c.x - box.w / 2, r = c.x + box.w / 2, t = c.y - box.h / 2 - rise, bt = c.y + box.h / 2;
     if (b && b.width > 0 && (l < b.left + 2 || r > b.right - 2 || t < b.top + 2 || bt > b.bottom - 2)) continue;
@@ -456,6 +493,10 @@ export function strictTagPlace(el, s, A, spots, box, rise = 0) {
   }
   return null;
 }
+/** How large a tag lands before it settles (its first 0.12 s, full motion). */
+export const TAG_POP = 1.18;
+/** (fix-maplabels) How often a standing caption asks again whether its place is still free (s): the camera may have moved it onto a piece. */
+export const STRICT_RECHECK = 0.2;
 
 // ------------------------------------------------------------------ glow: a set of tiles lights up
 /**
