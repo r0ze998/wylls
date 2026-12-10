@@ -1774,6 +1774,12 @@ button.rose-d3:active { transform: translate(-66px, 0) scale(.94); } button.rose
    host's "Next goal: choose a keep in reach and march" lay on the very keep row it points to, until its ✕. While a card
    of the bar is open the banner steps back (it returns when the card closes, for what is left of its time). */
 @media (min-width: 760px) { body:has(#hand-pop[data-mode="card"]:not([hidden])) .mile-banner { visibility: hidden; } }
+/* fix-lp87 LP87-9: the first host's milestone ("Your first host stands") and the turn's banner ("Turn 54 / A new turn") came
+   at the same toll and stood stacked mid-screen over the village (loop-play87 r0ze-14). They queue: while the turn's banner
+   plays (fx/effects.mjs banner `into` #bell-toll: .fx-banner-host, about 1.6 s) the milestone steps back, then returns for
+   what is left of its time. On a phone too: the milestone stands at the sheet's head there, and the banner's band reached
+   down onto it (390x844, fix-lp87 check). One that opens while the banner plays gets that time back (app.mjs showMilestone). */
+body:has(#bell-toll.fx-banner-host:not([hidden])) .mile-banner { visibility: hidden; }
 
 /* ---- the spectator (screens/spectate.mjs): the nation filter, the turn stepper, standings folded on small screens, highlights that go to their place */
 .choice-col { display: grid; gap: var(--s1); margin: 0 0 var(--s2); }

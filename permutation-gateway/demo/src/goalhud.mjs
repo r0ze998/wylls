@@ -20,6 +20,7 @@ import { NATION_FILL, NATION_DARK } from '../../../permutation-server/web/fronti
 import { FrontierMap } from '../../../permutation-server/web/frontier/map/fmap.mjs';
 import { tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { project } from '../../../permutation-server/web/map.mjs';
+import { createLabelPass } from '../../../permutation-server/web/frontier/map/labelpass.mjs';
 import { placeNotices, phoneMarch, sideLift, sideWide, sideWideRoom, PILL_ONLY, SHORT_SHEET } from './phonelayout.mjs';
 import { SIDEWAYS } from './phonelayout.mjs';   // (polish-vtp7: titleRowWanted)
 import { redrawLoop } from './redraw.mjs';
@@ -2317,6 +2318,26 @@ export function caravanMark(n, mine) {
  * (x, y) of its tile (`.demo-castle`: translate(-50%, -100%)), client px. Pure.
  */
 export const MARKER_BOX = Object.freeze({ w: 44, h: 55 });
+/**
+ * (fix-lp87, LP87-6) A great-work site's pin (the stage's 30 px picture and its "N%" chip, 11 px) as a box standing on the
+ * point (x, y) of its tile, `lift` px above it (PIN_LIFT while the path art is on), client px: the chip is the wider part
+ * once it has 4 characters ("100%"). Pure.
+ */
+export const sitePinBox = (x, y, text = '', lift = 0) => { const w = Math.max(30, 8 + 6.6 * String(text).length), h = 45; return { x: x - w / 2, y: y - lift - h, w, h }; };
+/** (fix-lp87) How far pathtiles-hud.mjs's own style `#pt-lift` raises the pins while the path art is on (`margin-top: -24px`). */
+export const PIN_LIFT = 24;
+/**
+ * (fix-lp87, LP87-6) Where a site's pin stands: it joins the map labels' nudge set (#542, fix-fml1 — map/labelpass.mjs, the
+ * same no-go list: the goal card, the HUD's pieces, the map's top edge). A pin half out of the screen's side slides in; a
+ * pin under the card (or a piece) steps out of it by the shortest way within the labels' reach, else it is not drawn.
+ * "0%" stood half under the goal card's right edge and another was cut at x 0 (loop-play87 r0ze-17). `nogo`: client-px
+ * `{x, y, w, h}`; `bounds` `{w, h}`. Returns the point to stand it on, or null. Pure.
+ */
+export function sitePinAt(x, y, text, nogo = [], bounds = null, lift = 0) {
+  const pass = createLabelPass({ nogo, bounds });
+  const at = pass.place(x, y, sitePinBox(x, y, text, lift), { free: true });
+  return at ? { x: x + at.dx, y: y + at.dy } : null;
+}
 export const markerBox = (x, y) => ({ id: 'demo-marker', x: x - MARKER_BOX.w / 2, y: y - MARKER_BOX.h, width: MARKER_BOX.w, height: MARKER_BOX.h });
 function markerSvg(n, held = 0, hold = 0) { return pathMods?.markerStandardSvg?.(Number.isInteger(n) ? n : null, held, hold) ?? ''; }
 
@@ -3340,8 +3361,13 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     // (item ㉑ economy: every great-work site with its share built, and every caravan on the road, in its nation's colour)
     const em = m.economy, onMap = (hq, hr) => { const w = project(hq, hr), sc = map.project(w.x, w.y); return sc && Number.isFinite(sc.x) && sc.x >= 0 && sc.y >= 132 && sc.x <= innerWidth && sc.y <= innerHeight ? sc : null; };
     if (em) {
+      // (fix-lp87, LP87-6: the labels' own no-go list, client px — map/fmap.mjs nogoBoxes holds the goal card since #542 —, and
+      //  the card's own box as it is now: the fed list is published on events and lagged a card that had just grown)
+      let pinNogo = [];
+      const pinLift = flags.ownerDocument?.getElementById?.('pt-lift') ? PIN_LIFT : 0;
+      if (em.sites.length) try { const boxes = map.nogoBoxes?.() ?? [], ox = map.nogoAtX ?? 0, oy = map.nogoAtY ?? 0; pinNogo = boxes.map(b => ({ x: b.x + ox, y: b.y + oy, w: b.w, h: b.h })); const cr = !card.hidden && card.getBoundingClientRect?.(); if (cr && cr.width > 0) pinNogo.push({ x: cr.left, y: cr.top, w: cr.width, h: cr.height }); } catch { pinNogo = []; }
       for (const x of em.sites) {
-        const h = tileHex(x.p, x.q, x.tile), sc = onMap(h.q, h.r);
+        const h = tileHex(x.p, x.q, x.tile), on = onMap(h.q, h.r), sc = on && sitePinAt(on.x, on.y, `${Math.floor((Number(x.share) || 0) * 100 + 1e-9)}%`, pinNogo, { w: innerWidth, h: innerHeight }, pinLift);
         if (sc) out.push(`<div class="demo-castle demo-site" data-site="${x.nation}" title="${esc(T().siteLabel(nationName(x.nation)))}" style="left:${Math.round(sc.x)}px;top:${Math.round(sc.y)}px">${eco.siteHtml(x, m.player)}</div>`);
       }
       for (const c of em.caravans) {
