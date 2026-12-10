@@ -45,13 +45,13 @@ test('LP86-2: a province still catching up is a neutral wait that says what "Cat
     assert.doesNotMatch(lag, /class="blocked"/, `${lang}: not red`);
     assert.match(lag, /<p class="muted host-wait" role="status" data-host-wait="province">/);
     assert.match(lag, /data-act="nudge" data-p="2" data-q="0"/, 'the button stays');
-    assert.match(text(lag), lang === 'en' ? /a little behind in this province\. It catches up by itself\. "Catch up" asks for it now\. Catch up$/ : /待てば自動で追いつきます。 「追いつかせる」を押すと、今すぐ処理を進めるよう頼みます。 追いつかせる$/);
+    assert.match(text(lag), lang === 'en' ? /a little behind in this province\. It catches up automatically\. "Catch up" asks it to process now\. Catch up$/ : /待てば自動で追いつきます。 「追いつかせる」を押すと、今すぐ処理を進めるよう頼みます。 追いつかせる$/);
     if (lang === 'en') assert.doesNotMatch(lag, CJK);
     assert.match(String(blockLines(['NotResident'], r, { locked: true })), /data-act="nudge"[^>]*disabled/);
     // local play (no keeper to ask): the wait without the button
     const local = String(blockLines(['NotResident'], r, { nudge: false }));
-    assert.doesNotMatch(local, /<button|host-nudge|asks for it now|押すと/);
-    assert.match(text(local), lang === 'en' ? /It catches up by itself\.$/ : /待てば自動で追いつきます。$/);
+    assert.doesNotMatch(local, /<button|host-nudge|asks it to process now|押すと/);
+    assert.match(text(local), lang === 'en' ? /It catches up automatically\.$/ : /待てば自動で追いつきます。$/);
     // a host waiting on an order it already sent: plain words, normal colour
     const pend = String(blockLines(['HostBusy'], r));
     assert.match(pend, /data-host-wait="order"/); assert.doesNotMatch(pend, /class="blocked"/);

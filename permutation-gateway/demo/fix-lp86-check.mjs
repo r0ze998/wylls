@@ -167,7 +167,7 @@ for (const run of opt.runs.split(',')) {
     for (let i = 0; i < 12; i++) { await sleep(500); c2 = await card(); if (c2?.wait.some(w => w.kind === 'province')) break; }
     say(`  note: card behind ${JSON.stringify(c2)}`);
     const lagLine = c2?.wait.find(w => w.kind === 'province');
-    check(!!lagLine && (lang === 'en' ? /^The world is a little behind in this province\. It catches up by itself\. "Catch up" asks for it now\. Catch up$/ : /^世界の処理がこの州で少し遅れています。待てば自動で追いつきます。 「追いつかせる」を押すと、今すぐ処理を進めるよう頼みます。 追いつかせる$/).test(lagLine.t), `${TAG} H1: behind — the neutral wait with what "Catch up" does (${lagLine?.t})`);
+    check(!!lagLine && (lang === 'en' ? /^The world is a little behind in this province\. It catches up automatically\. "Catch up" asks it to process now\. Catch up$/ : /^世界の処理がこの州で少し遅れています。待てば自動で追いつきます。 「追いつかせる」を押すと、今すぐ処理を進めるよう頼みます。 追いつかせる$/).test(lagLine.t), `${TAG} H1: behind — the neutral wait with what "Catch up" does (${lagLine?.t})`);
     check(!!c2 && !c2.red.some(t => /still resolving|決着が済んでいません/.test(t)), `${TAG} H1: behind — no red "still resolving the last turn" (red: ${JSON.stringify(c2?.red)})`);
     if (lagLine) check(lagLine.color !== c2.blockedColor && !/rgb\(2[0-9]{2}, [0-9]{1,2}, [0-9]{1,2}\)/.test(lagLine.color), `${TAG} H1: behind — the line's colour is the card's normal one (${lagLine.color})`);
     await shot('h1-behind');

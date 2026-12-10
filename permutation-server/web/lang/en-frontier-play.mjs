@@ -201,8 +201,8 @@ export default {
   "編成中です。整い次第、進軍できます（目安まで {0}、ゲーム内）。": "Forming up: it can march once formed (in about {0}, game time).",
   "編成中です。世界の処理で整い次第、進軍できます。": "Forming up: it can march once the world has formed it.",
   "先に送った命令の結果を待っています。済めば次の命令を出せます。": "Waiting on the order already sent. Once it is done, the host takes a new order.",
-  "「追いつかせる」を押すと、今すぐ処理を進めるよう頼みます。": "\"Catch up\" asks for it now.",
-  "世界の処理がこの州で少し遅れています。待てば自動で追いつきます。": "The world is a little behind in this province. It catches up by itself.",
+  "「追いつかせる」を押すと、今すぐ処理を進めるよう頼みます。": "\"Catch up\" asks it to process now.",
+  "世界の処理がこの州で少し遅れています。待てば自動で追いつきます。": "The world is a little behind in this province. It catches up automatically.",
 
   // ---- the first village: land choice, confirmed ownership, first real actions
   '村を見る': 'View my village',
