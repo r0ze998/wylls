@@ -36,13 +36,18 @@ export const GENERAL_LIMITS = Object.freeze({
  * 戦績ホール, so a persona carrying one is refused at registration. Lower-cased, matched as substrings (JA) or words (EN).
  */
 export const SURFACE_BANNED = Object.freeze({
-  en: ['crypto', 'nft', 'wallet', 'blockchain', 'chain', 'gas', 'token', 'mint', 'web3', 'solana', 'airdrop', 'onchain', 'on-chain', 'usdc', 'sol'],
-  ja: ['ウォレット', 'チェーン', 'ブロックチェーン', '暗号資産', '仮想通貨', 'ガス代', 'トークン', 'ミント', 'エアドロップ'],
+  en: ['crypto', 'nft', 'wallet', 'blockchain', 'chain', 'gas', 'token', 'mint', 'web3', 'solana', 'airdrop', 'onchain', 'on-chain', 'usdc', 'sol',
+    // (verify-pr703: the plain inflections and the coin names the first list let through — "NFTs", "wallets", "minted", "bitcoin")
+    'cryptos', 'cryptocurrency', 'cryptocurrencies', 'nfts', 'wallets', 'blockchains', 'chains', 'gasless', 'tokens', 'tokenized', 'tokenised',
+    'mints', 'minted', 'minting', 'airdrops', 'bitcoin', 'btc', 'ethereum', 'eth', 'defi', 'dao', 'staking', 'lamport', 'lamports'],
+  ja: ['ウォレット', 'チェーン', 'ブロックチェーン', '暗号資産', '仮想通貨', 'ガス代', 'トークン', 'ミント', 'エアドロップ',
+    'ウオレット', 'クリプト', '暗号通貨', 'ガスレス', 'ガス料', 'ガス手数料', 'ビットコイン', 'イーサリアム', 'ソラナ', 'メタマスク', 'エヌエフティー'],
 });
 
 /** The first banned word in `text`, or null. */
 export function bannedWordIn(text) {
-  const s = String(text ?? '').toLowerCase();
+  // (verify-pr703: NFKC folds full-width letters and half-width kana — "ＮＦＴ", "ｳｫﾚｯﾄ" — and zero-width characters are dropped)
+  const s = String(text ?? '').normalize('NFKC').replace(/[\u200b-\u200d\u2060\ufeff\u00ad]/g, '').toLowerCase();
   for (const w of SURFACE_BANNED.ja) if (s.includes(w)) return w;
   const words = s.split(/[^a-z0-9]+/).filter(Boolean);
   for (const w of SURFACE_BANNED.en) if (w.includes('-') ? s.includes(w) : words.includes(w)) return w;

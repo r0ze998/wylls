@@ -55,6 +55,10 @@ test('surface words (owner decision 5): a persona naming wallets, chains, gas or
     await code(() => registerGeneral(emptyRegister(), { creator: 'kai', playKey: key(), persona: persona(bad), now: T0 }), 'SurfaceWord');
   }
   for (const ok of ['鎖鎌の将', 'Chainmail Kenshin', 'Tokenomi', 'Gaston', 'Solace']) assert.equal(bannedWordIn(ok), null, ok);
+  // (verify-pr703) plurals and inflections, coin names, full-width letters, half-width kana, a zero-width character inside a word
+  for (const bad of ['NFTs', 'wallets', 'tokens', 'Tokenized', 'minted', 'minting', 'chains', 'blockchains', 'cryptocurrency', 'bitcoin', 'BTC', 'Ethereum', 'DeFi', 'gasless', 'airdrops', 'lamports',
+    'ＮＦＴ将軍', 'ｗａｌｌｅｔ', 'ｳｫﾚｯﾄ', 'ウオレット', 'wa\u200bllet', 'クリプト王', '暗号通貨', 'ガスレス', 'ビットコイン', 'イーサリアム', 'ソラナの狐', 'エヌエフティー']) assert.notEqual(bannedWordIn(bad), null, bad);
+  for (const ok of ['Ethan', 'Daoist', 'ラスベガス', 'Method', 'Stakingham']) assert.equal(bannedWordIn(ok), null, ok);
 });
 
 test('Lux-style daily submission cap: five a creator a UTC day (new Generals and new versions), the next day again', async () => {

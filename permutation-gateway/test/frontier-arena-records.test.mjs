@@ -13,7 +13,7 @@ import { arenaWorld, SEASON_ID } from './fixtures/arena-world.mjs';
 import { emptyRegister, registerGeneral, admitGeneral } from '../src/frontier/arena/generals.mjs';
 import { buildCard, cardId, cardPoints, checkCard, seasonVerifierOf, tierOf } from '../src/frontier/arena/record.mjs';
 import { glicko2, leaderboard, provisionalWhy, rateCards, RATING } from '../src/frontier/arena/rating.mjs';
-import { buildHall, setShowcase, surfaceProblems } from '../src/frontier/arena/hall.mjs';
+import { buildHall, hallCardProblems, setShowcase, surfaceProblems } from '../src/frontier/arena/hall.mjs';
 
 const PROGRAM = encode(randomBytes(32));
 const A = new FrontierAddresses({ programId: PROGRAM, seasonId: SEASON_ID });
@@ -148,4 +148,29 @@ test('hall file: leaderboard + Generals (no play key) + cards with their bodies;
   assert.match(hall.notice.ja, /プレイ用コインのみ/);
   assert.deepEqual(surfaceProblems({ note: 'pay gas', ok: 'fine', deep: [{ 'wallet': 1 }] }).length, 2);
   assert.throws(() => buildHall({ register: { ...reg, generals: { [g.id]: { ...reg.generals[g.id], persona: { name: 'NFT King', motto: '', style: '' } } } }, cards: [], params }), /surface words/);
+});
+
+test('verify-pr703: the hall refuses a card file it can see is wrong — edited without a new ID, another General\'s name over a player\'s key, the same card or the same records twice', async () => {
+  const w = world(), reg = emptyRegister();
+  const g = registerGeneral(reg, { creator: 'kai', playKey: w.gen.wallet, persona: { name: '風林' }, now: T0 });
+  const thief = registerGeneral(reg, { creator: 'mio', playKey: encode(randomBytes(32)), persona: { name: '盗' }, now: T0 });
+  const lines = await ledger(w), match = { world: 'w-1', season: `${PROGRAM}:7`, nation: 0, startedAt: T0, endedAt: T0 + 3600_000 };
+  const card = await checkCard(buildCard({ general: g, match, lines }), { deriver: w.deriver() });
+  assert.deepEqual(hallCardProblems(reg, [card]), []);
+  // an edited line, the file's ID and its "tier A" left as they were: check-card says C, and the hall no longer takes the file's word
+  const edited = { ...card, lines: card.lines.map(l => (l.kind === 'reinforcement' ? { ...l, quantity: 99_000 } : l)) };
+  assert.equal(edited.tier, 'A');
+  assert.throws(() => buildHall({ register: reg, cards: [edited], params, now: T0 }), /cards refused: .*the ID does not match the contents/);
+  // the thief's General ID over the real player's key and lines: every line re-derives (A) — the register says whose key it is
+  const stolen = await checkCard(buildCard({ general: { ...thief, playKey: w.gen.wallet }, match, lines }), { deriver: w.deriver() });
+  assert.deepEqual([stolen.tier, stolen.general], ['A', thief.id]);
+  assert.throws(() => buildHall({ register: reg, cards: [stolen], params, now: T0 }), /its play key is not its General's/);
+  assert.match(hallCardProblems(reg, [{ ...card, general: 'G-NOPE', id: cardId({ ...card, general: 'G-NOPE' }) }]).join(), /not in the register/);
+  // replay: the same card twice; the same records re-issued as another match
+  assert.throws(() => buildHall({ register: reg, cards: [card, card], params, now: T0 }), /listed twice/);
+  const again = await checkCard(buildCard({ general: g, match: { ...match, world: 'w-2', endedAt: T0 + 7200_000 }, lines }), { deriver: w.deriver() });
+  assert.equal(again.tier, 'A');
+  assert.throws(() => buildHall({ register: reg, cards: [card, again], params, now: T0 }), new RegExp(`a record already on card ${card.id}`));
+  const second = buildCard({ general: g, match, lines: [] });
+  assert.match(hallCardProblems(reg, [card, second]).join(), /a second card of G-[0-9A-Z]+ in match w-1/);
 });

@@ -87,7 +87,7 @@ capture 10, reinforcement 1 per 100 troops capped 10 per province — PROVISIONA
 | **Same-owner farming** | Generals of one creator are never paired, never in one world; one play key belongs to one creator |
 | **Same-nation farming** | allies (same nation in a match) are never paired; capture lines only count for the capturing nation still holding the keep (achievements.mjs end-state rule) |
 | **Timeout abuse** (holding prepared actions, firing at a turn edge) | 20 s context→submit window; one action per context; the turn never waits; > 20 % timeouts flags the card |
-| **Record forgery** | card ID = digest of the body (the page and `check-card` re-compute it); every line re-derives from transactions/accounts (A); a B names the exact verifier report by its sha256; play key ↔ Citizen read (`joined`) stops a card claiming another player's lines |
+| **Record forgery** | the hall export refuses a card whose ID does not match, whose play key is not its General's, or that repeats a card or a record (`hallCardProblems`); card ID = digest of the body (the page and `check-card` re-compute it); every line re-derives from transactions/accounts (A); a B names the exact verifier report by its sha256; play key ↔ Citizen read (`joined`) stops a card claiming another player's lines |
 | **Surface words** | persona text and the whole hall file are refused if they carry a crypto / wallet / chain / gas word (`SURFACE_BANNED`) |
 
 ### 1.6 The 戦績ホール (Hall of Records)
@@ -113,6 +113,25 @@ node scripts/ai-general.mjs card --register /abs/generals.json --id G-… --worl
 node scripts/ai-general.mjs hall --register /abs/generals.json --cards card.json --out ../permutation-server/web/frontier/hall/arena.json
 # open frontier/hall.html?data=hall/arena.json
 ```
+
+### 1.8 Known limits (verify-pr703, 2026-12-11; none of them is closed by this PR)
+
+- **The fair-play gate stands on the General's proxy only.** A General's relay listens on the next loopback port and
+  takes any local caller that names it by address (`local-play-relay-server.mjs`: loopback, own Host, no Origin), and
+  the General's own key is funded, so its transactions can also go straight to the world's node. A creator's AI that
+  runs on the operator's machine can therefore skip the 20 s window and the 40-a-day cap (the relay's one action per
+  turn and the program's bucket still hold). The caps hold only for a creator who can reach the proxy port alone.
+- **The 20 s window bounds a held action, not thinking time**: asking the context again re-opens it, and no timeout
+  is recorded. The daily count is per gate, i.e. per world run: a second world the same day is another 40.
+- **Fog is the page's display rule.** The proxy passes every public `/h/*` read, so a General (like any program that
+  reads those routes) sees what the page hides from a person under fog.
+- **A creator is a handle.** A new handle with a new play key is a new creator: the daily submission cap, the
+  per-creator cap and the same-creator pairing rule do not see one owner behind several handles (admission is the
+  operator's manual step; Q-AIM-17). The model itself is not part of the 将軍証: a changed model leaves no mark.
+- **B takes the card's lines on the operator's word**: a season PASS says nothing about one card's lines, yet a B
+  card earns points for every line it lists. `ai-general.mjs hall` refuses what it can see without a node (an ID that
+  does not match, a play key that is not the General's, a card or a record listed twice — `hallCardProblems`), but it
+  does not re-derive lines: run `check-card` against the world's node before a card file is trusted.
 
 A live run needs binaries built from this tree's main (`localnet-natural-play`, `frontier-herald`, the expedition
 prepare CLIs, the program .so): one cargo target dir, ≈ 5–6 GiB of disk.

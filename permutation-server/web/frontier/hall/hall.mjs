@@ -98,7 +98,9 @@ export function render(doc, hall, lang, text, ids = new Map()) {
   }
   for (const s of ['hall-board-sec', 'hall-gen-sec', 'hall-card-sec']) $(s).hidden = false;
   const other = lang === 'ja' ? 'en' : 'ja', a = el(doc, 'a', null, T.lang);
-  a.href = `?lang=${other}`; $('hall-lang').replaceChildren(a);
+  // (verify-pr703: the other language of THIS hall file — the link keeps `?data=`)
+  const data = new URLSearchParams(doc.location?.search ?? '').get('data');
+  a.href = `?lang=${other}${data ? `&data=${encodeURIComponent(data)}` : ''}`; $('hall-lang').replaceChildren(a);
 }
 
 async function start() {
@@ -108,8 +110,9 @@ async function start() {
   let text = null;
   try {
     const [t, r] = await Promise.all([fetch(new URL(TEXT_FILE, base)), fetch(new URL(dataPath(location.search), base), { cache: 'no-cache' })]);
+    // (verify-pr703: the words first, so a missing hall file is answered in words, not left at "…")
+    if (t.ok) text = await t.json();
     if (!t.ok || !r.ok) throw new Error(String(r.status));
-    text = await t.json();
     const hall = await r.json();
     const ids = new Map();
     for (const c of hall.cards ?? []) { try { ids.set(c.id, await cardIdOf(c)); } catch { ids.set(c.id, null); } }

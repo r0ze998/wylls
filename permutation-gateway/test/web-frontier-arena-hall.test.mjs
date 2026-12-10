@@ -91,3 +91,11 @@ test('first load: the hall is its own page — no static import from the game re
   assert.doesNotMatch(src, /localStorage|sessionStorage|AudioContext|new Audio|\.play\(/);
   assert.match(readFileSync(`${WEB}frontier/hall.html`, 'utf8'), /<script type="module" src="hall\/hall\.mjs"><\/script>/);
 });
+
+test('verify-pr703: the language link keeps the hall file; a missing file is answered in words; the leaderboard scrolls by keyboard', () => {
+  const page = readFileSync(new URL('../../permutation-server/web/frontier/hall/hall.mjs', import.meta.url), 'utf8');
+  assert.ok(page.includes("a.href = `?lang=${other}${data ? `&data=${encodeURIComponent(data)}` : ''}`"), 'the other language of the same file');
+  assert.ok(page.indexOf('if (t.ok) text = await t.json();') < page.indexOf('if (!t.ok || !r.ok) throw'), 'the words are read before the data file is judged');
+  const html = readFileSync(new URL('../../permutation-server/web/frontier/hall.html', import.meta.url), 'utf8');
+  assert.ok(html.includes('<div class="hall-table-wrap" tabindex="0" role="region" aria-labelledby="hall-board-h">'));
+});

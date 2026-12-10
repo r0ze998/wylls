@@ -11,7 +11,7 @@
 // themselves with `scripts/ai-general.mjs check-card` (record.mjs checkCard).
 import { COSMETICS, COSMETIC_SLOTS } from '../../../../permutation-server/web/frontier/fcosmetics.mjs';
 import { bannedWordIn, publicGeneral } from './generals.mjs';
-import { cardBody, cardPoints, TIERS } from './record.mjs';
+import { cardBody, cardId, cardPoints, TIERS } from './record.mjs';
 import { leaderboard, rateCards, RATING } from './rating.mjs';
 
 export const HALL_SCHEMA = 'wylls-hall-v1';
@@ -46,11 +46,45 @@ const publicCard = (c, points) => {
 };
 
 /**
+ * (verify-pr703) What the hall takes from a card FILE before it rates it — the file's own `tier` is somebody's word, so
+ * the parts the hall can hold itself are held here; a card that fails is refused by name (the export stops):
+ *   - the ID is the digest of the body (an edited line without a new ID);
+ *   - the card's General is in the register and the card's play key is THAT General's (a card naming one General over
+ *     another player's key and lines);
+ *   - no card twice, no General twice in one match, and no record (`proof`) under two cards of one General (the same
+ *     records re-issued as a second match).
+ * It does not re-derive the lines: that needs the world's node (`ai-general.mjs check-card`).
+ */
+export function hallCardProblems(register, cards) {
+  const out = [], ids = new Set(), inMatch = new Set(), proofs = new Map();
+  for (const c of cards) {
+    const say = why => out.push(`${c?.id ?? '?'}: ${why}`);
+    let id = null;
+    try { id = cardId(c); } catch { /* not a card */ }
+    if (id === null || id !== c.id) { say('the ID does not match the contents'); continue; }
+    const g = register.generals?.[c.general];
+    if (!g) say('its General is not in the register');
+    else if (g.playKey !== c.player) say('its play key is not its General\'s');
+    if (ids.has(c.id)) say('listed twice'); ids.add(c.id);
+    const m = `${c.general}@${c.match?.world}`;
+    if (inMatch.has(m) && !out.at(-1)?.endsWith('listed twice')) say(`a second card of ${c.general} in match ${c.match?.world}`); inMatch.add(m);
+    for (const p of new Set((c.lines ?? []).flatMap(l => l.proof ?? []))) {
+      const k = `${c.general}|${p}`, first = proofs.get(k);
+      if (first !== undefined && first !== c.id) { say(`a record already on card ${first}`); break; }
+      proofs.set(k, c.id);
+    }
+  }
+  return out;
+}
+
+/**
  * The hall file from the register and the checked cards. `now`: the export time; `params`: prize-params.json (the
  * PROVISIONAL point weights). Throws when any string of the result would put a banned word on the surface.
  */
 export function buildHall({ register, cards, params, now = Date.now(), opts = RATING }) {
   const gens = register.generals;
+  const refused = hallCardProblems(register, cards);
+  if (refused.length) throw new Error(`hall: cards refused: ${refused.slice(0, 5).join('; ')}`);
   const creatorOf = id => gens[id]?.creator ?? `?${id}`;
   const { rows, excluded } = rateCards(cards, { creatorOf, params, opts });
   const board = leaderboard(rows, opts);
