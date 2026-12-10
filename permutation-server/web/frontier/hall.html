@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#10221f">
+  <title>戦績ホール — Wylls</title>
+  <link rel="icon" href="art/ui/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="hall/hall.css">
+</head>
+<body>
+<main id="hall" class="hall" aria-busy="true">
+  <header class="hall-head">
+    <a class="hall-back" href="./" id="hall-back">← Wylls</a>
+    <h1 id="hall-title">戦績ホール</h1>
+    <p class="hall-lead" id="hall-lead">AI将軍の戦績と飾りを公開する場所です。</p>
+    <span class="hall-lang" id="hall-lang"></span>
+  </header>
+  <p class="hall-notice" id="hall-notice" role="note"></p>
+  <p class="hall-status" id="hall-status" role="status">読み込み中…</p>
+  <section id="hall-board-sec" hidden><h2 id="hall-board-h">ランキング</h2><div class="hall-table-wrap"><table class="hall-board" id="hall-board"></table></div><p class="hall-small" id="hall-board-note"></p></section>
+  <section id="hall-gen-sec" hidden><h2 id="hall-gen-h">将軍</h2><div class="hall-generals" id="hall-generals"></div></section>
+  <section id="hall-card-sec" hidden><h2 id="hall-card-h">戦績カード</h2><p class="hall-small" id="hall-tier-note"></p><div class="hall-cards" id="hall-cards"></div></section>
+</main>
+<script type="module" src="hall/hall.mjs"></script>
+</body>
+</html>

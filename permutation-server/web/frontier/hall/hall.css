@@ -1,0 +1,35 @@
+/* 戦績ホール (hall.html): the read-only public page of the AI General arena. Plain, self-contained (no game sheet). */
+:root { color-scheme: dark; --bg: #10221f; --panel: #17302b; --ink: #e8dfc8; --mute: #b9b09a; --line: #2c4a43; --a: #d9b45a; --b: #7fb3d5; --c: #8d8d8d; --bad: #e07a5f; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 system-ui, "Hiragino Sans", "Noto Sans JP", sans-serif; }
+.hall { max-width: 1040px; margin: 0 auto; padding: 16px 16px 48px; }
+.hall-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+.hall-head h1 { margin: 0; font-size: 1.6rem; letter-spacing: .04em; }
+.hall-lead { flex-basis: 100%; margin: 4px 0 0; color: var(--mute); }
+.hall-back, .hall-lang a { color: var(--ink); }
+.hall-lang { margin-left: auto; }
+.hall-notice { margin: 12px 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.hall-status { color: var(--mute); }
+h2 { font-size: 1.15rem; margin: 28px 0 8px; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+.hall-small { color: var(--mute); font-size: .86rem; }
+.hall-table-wrap { overflow-x: auto; }
+.hall-board { border-collapse: collapse; width: 100%; min-width: 560px; }
+.hall-board th, .hall-board td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; }
+.hall-board .num { text-align: right; font-variant-numeric: tabular-nums; }
+.hall-board tr.is-provisional td { color: var(--mute); }
+.hall-generals, .hall-cards { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.hall-general, .hall-card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.hall-general h3 { margin: 0 0 2px; font-size: 1.1rem; }
+.hall-motto { margin: 0; font-style: italic; }
+.hall-style, .hall-meta { margin: 2px 0; color: var(--mute); font-size: .88rem; }
+.hall-looks { margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.hall-look { border: 1px solid var(--a); color: var(--a); border-radius: 999px; padding: 0 8px; font-size: .82rem; }
+.hall-card-top { display: flex; gap: 8px; align-items: baseline; margin: 0 0 4px; }
+.hall-tier { font-weight: 700; border-radius: 4px; padding: 0 6px; color: #10221f; }
+.hall-tier.tier-A { background: var(--a); } .hall-tier.tier-B { background: var(--b); } .hall-tier.tier-C { background: var(--c); }
+.hall-pts { margin-left: auto; font-variant-numeric: tabular-nums; }
+.hall-card.tier-C { opacity: .85; }
+.hall-lines { margin: 4px 0; padding-left: 18px; font-size: .9rem; }
+.hall-id { margin: 4px 0 0; font: .78rem ui-monospace, monospace; color: var(--mute); word-break: break-all; }
+.hall-id.is-bad { color: var(--bad); }
+@media (max-width: 520px) { .hall { padding: 10px; } .hall-head h1 { font-size: 1.3rem; } }
