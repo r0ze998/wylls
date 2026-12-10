@@ -31,7 +31,7 @@ River tiles, a site's clearing and the old baked mountain and forest art (`?reli
 | The coast: temperate grassland and plains that touch water wear a beach (sand, the kind's green in islands, a boat drawn up, palms, driftwood and shells) | `coast_<grassland\|plains>_<1..3>` |
 | Variants 4–5 of every biome's grassland and plains | `<biome>_<grassland\|plains>_<4..5>`: an oasis / red rock stacks; a frozen pond / snowed boulders; a lake of fire / a stand of dead trees; one giant spire / a ring of glowing caps; a wide pool with pads / drowned trees with lights |
 
-How many pictures a kind has is `PICTURES` in `map/tilelook.mjs` (the test checks the folder against it). River crossings have no look: the demo's worlds carry no river data (`map/sprites.mjs model()` marks rivers only from `rivers`, empty in M1, or the `?rivers=1` preview), so a ford or a bridge would never be drawn; on a biome's land the preview's river tiles are recoloured.
+How many pictures a kind has is `PICTURES` in `map/tilelook.mjs` (the test checks the folder against it). River crossings have no look. `map/sprites.mjs model()` marks rivers from `rivers` (empty in M1), the `?rivers=1` preview, and since #631 the demo's one fixed river (`DEMO_RIVER` in `permutation-gateway/demo/src/tilesea-start.mjs`, 8 land tiles chosen clear of every site, camp and castle); there is no ford or bridge art for any of them. On a biome's land the preview's river tiles are recoloured.
 
 ## Colour rule
 

@@ -4,7 +4,7 @@ The demo is one web page: **https://r0ze998.github.io/wylls/**. It needs no wall
 is sent to a chain or a server. You play a small sample world that runs in your browser, on the real Wylls page.
 Japanese: [PLAY-DEMO.ja.md](PLAY-DEMO.ja.md). How the demo is built and hosted: [permutation-gateway/demo/README.md](../../permutation-gateway/demo/README.md).
 
-Matches main as of 2026-12-10 (through #655, merge trains 1–11: #389, #392, #421, #426, #429, #432, #433, #436, #440, #444, #446, #448, #450, #454, #455, #458, #462, #463, #465, #466, #469, #476, then #480, #484, #485, #488, #489, #492, #493, #496, #500, #502, #504, #508, #511, #513, #515, #517, #525, #526, #531, #532, #536, #544, then #565, #572, #578, #581, #594, #595, #604, #613, #619, #620, then #507, #512, #514, #530, #535, #632, #630, #631, #641, #643, #647, #646, #625, #626, #634, #649, #652, #654 are in; §5c and §5d describe the tile looks, the water, the sea, the weather, the big buildings and the battle playback (#579, #613, #622, #625, #629, #631, #634, #643, #649, #652); train 13 (#660: tests only) changes nothing described here, and train 14 (#663: #661 fix-lp83, newcomer text fixes) is not described yet; section 7a describes the keys, the goal card's and the drawer's keyboard focus and the result screen's (#458, #460, #462, #466, #469)). Every number below is read from the code:
+Matches main as of 2026-12-10 (through #664, merge trains 1–15: #389, #392, #421, #426, #429, #432, #433, #436, #440, #444, #446, #448, #450, #454, #455, #458, #462, #463, #465, #466, #469, #476, then #480, #484, #485, #488, #489, #492, #493, #496, #500, #502, #504, #508, #511, #513, #515, #517, #525, #526, #531, #532, #536, #544, then #565, #572, #578, #581, #594, #595, #604, #613, #619, #620, then #507, #512, #514, #530, #535, #632, #630, #631, #641, #643, #647, #646, #625, #626, #634, #649, #652, #654, then #661 are in; §5c and §5d describe the tile looks, the water, the sea, the weather, the big buildings and the battle playback (#579, #613, #622, #625, #629, #631, #634, #643, #649, #652); train 13 (#660: #659, tests only) and train 15 (#664: #662, docs only) change nothing described here; train 14 (#663: #661 fix-lp83) is in section 2 "After the result", sections 3 and 3a and section 7a (the result screen's first focus on a short screen, "Your village is placed", the guide's count for a village by a lake, the map keys above the village bar on a wide screen); section 7a describes the keys, the goal card's and the drawer's keyboard focus and the result screen's (#458, #460, #462, #466, #469)). Every number below is read from the code:
 
 - `DEMO_GOAL` in `permutation-gateway/screens/demogoal.mjs` (the flag castles);
 - `WIN_PATHS` / `NATION_PATHS` / `firstWin` in `permutation-gateway/screens/demowin.mjs` (any one path, the tie rule);
@@ -192,8 +192,8 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
 - **After the result** (#373, #388; owner r0ze 2026-11-30 Q-LP38-1 (a), Q-V373-1 (a)):
   - "Play again" starts a new world at once. "Keep looking" closes the screen and leaves the finished world on the map.
     A reload shows the result screen again. With a keyboard, the screen opens with the focus on "Keep looking" (on a
-    screen too short to show the "Victory / Defeat" headline and that button together — a phone held sideways — on
-    the headline instead, so the screen opens at its top: fix-lp83); Tab goes between its two buttons only (and "Join the real world" when it stands, §11), and Escape is "Keep looking" (a11y-audit). After a reload the focus comes there
+    screen too short to show the "Victory / Defeat" headline and that button together — a phone held sideways, a small
+    upright phone such as 320x568, any window where the two do not fit — on the headline instead, so the screen opens at its top: fix-lp83); Tab goes between its two buttons only (and "Join the real world" when it stands, §11), and Escape is "Keep looking" (a11y-audit). After a reload the focus comes there
     once the loading cover has gone — on a phone held sideways, once the turn-your-phone notice has gone too (fix-458).
     For its first 1.2 s the screen ignores Escape, Enter and Space (a key meant for the drawer that was open as the game
     was judged closed the Defeat screen at once; a pointer click is taken at once), and once it is closed the card offers
@@ -799,12 +799,15 @@ on by default with the highway at 1.5× (`screens/demomapchanges.mjs` `DEMO_MAP_
 
 ## 3. The guide
 
-The guide is "Guide n/6: …" (n counts the steps already done, so the last step reads 5/6). On a wide screen it is the
+The guide is "Guide n/6: …" (n counts the steps already done, so the last step reads 5/6). "First build" counts only once a building is
+queued: a village by a lake makes 1 more food an hour at the start (41 instead of the Hamlet's 40), and that is not
+read as a building (fix-lp83; before, such a village read "Guide 2/6" at the start). On a wide screen it is the
 pill in the top bar; on a phone it is the row of the bottom plate. On a phone that row is hidden while the village's
 hand bar (Build, Train, Form) is open; after an order you started from the guide's row (its Train, Form or Build), the
 hand bar closes by itself, so the next step shows (Q-LP38-2 a). Its six steps:
 
-1. **"Nation and village"**: press "Choose a nation", pick one and press "Join (nation)". The pick screen says "Pick a
+1. **"Nation and village"**: press "Choose a nation", pick one and press "Join (nation)". When your first village stands, a notice says
+   "Your village is placed" (fix-lp83; before, only "Done."). The pick screen says "Pick a
    nation to start. To win, hold 3 flag castles of other nations for 20 turns each, before a rival nation does.",
    followed by "Win by ONE path before any rival nation does: the flag castles, science, the great work, the
    unexplored marker, or the world council." Every screen size says both (on a 375 px phone they stand in the nations sheet; fix-loop41,
@@ -816,7 +819,8 @@ hand bar closes by itself, so the next step shows (Q-LP38-2 a). Its six steps:
    The guide's button opens the train and form cards set to enough troops to beat the nearest bandit camp even at the
    worst roll, rounded up to a hundred and never under 200 (owner r0ze 2026-11-29, Q-LP33-3). The camp is the one the
    march card would pick from that village (`hud/guide.mjs` `guideTroops`), so the figure is not the same for every
-   nation: Aster's Train card opened at 500 in loop-play83 (its Form card at 300).
+   nation, nor for every village of one nation. In loop-play84 (main dcb3656a5) Aster's Train and Form cards both opened
+   at 300; in loop-play83 its Train card opened at 500 (why the two differ is not yet traced in the code).
    The cards still cap it at what your stores pay for and what your reserve holds. (Before: 200, which lost to the
    camp in a village's own province.)
 5. **"Your first march to empty land"**: "Select a host, then choose an empty tile within reach or another nation's
@@ -846,7 +850,9 @@ and a village at the highest tier has no "Promote". An order that applies but ca
 button, disabled, with the reason in place (the host's stamina and the turn it is back, the province still resolving the
 last turn, a march whose result is not collected yet). A host's march lights the tiles it can reach, each target
 marked by a glyph as well as a colour. A tap on a tile it cannot reach is answered on the map by an ember ring with a
-bar through it, so it reads without colour.
+bar through it, so it reads without colour. On a wide screen (1,400 px and wider) with a drawer open, the map's tool
+buttons (among them "World") stand above the village or host bar, as they do on narrower screens, so "Promote" no longer
+covers "World" (fix-lp83, `frontier.css` `@media (min-width: 1400px)`).
 
 ## 4. Bandit camps (#319)
 
