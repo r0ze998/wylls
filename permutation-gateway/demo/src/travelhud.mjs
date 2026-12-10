@@ -493,16 +493,17 @@ export function startTravelHud(doc = globalThis.document) {
         }
       } else at = pickSlot([corner(h)], w, h, view, fullTaken, hit);
     }
-    // (fix-chips-plate2, owner Q-VPR687-1 (a), r0ze 2026-12-10 18:02: TRAVELERS FIRST) a desktop where the pair fits together
-    //  neither at the home nor in the corner: Travelers alone, the home then the corner. Relations then places itself after
-    //  it or hides (relhud.mjs, relDeskSlots) — it never stands there while Travelers is hidden
-    if (!at && grouped && desktopHome(view, sidewaysNow())) at = pickSlot([home ? homeAt({ h }) : null, corner(h)], w, h, view, fullTaken, hit);
     list.classList.toggle('compact', compact);
     const words = list.dataset.words ?? '';
     if (compact) {
       if (list.getAttribute('aria-label') !== words) list.setAttribute('aria-label', words);
       if (list.title !== words) list.title = words;
     } else if (list.hasAttribute('aria-label') || list.hasAttribute('title')) { list.removeAttribute('aria-label'); list.removeAttribute('title'); }
+    // (fix-chips-plate2, owner Q-VPR687-1 (a), r0ze 2026-12-10 18:02: TRAVELERS FIRST) a desktop where the pair fits together
+    //  neither at the home nor in the corner: Travelers alone, the home then the corner. Relations then places itself after
+    //  it or hides (relhud.mjs, relDeskSlots) — it never stands there while Travelers is hidden.
+    //  (Kept apart from #675's corner block above, so the two PRs merge in either order; full size: `compact` is false here)
+    if (!at && grouped && desktopHome(view, sidewaysNow())) at = pickSlot([home ? homeAt({ h }) : null, corner(h)], w, h, view, fullTaken, hit);
     list.classList.toggle('placed', !!at);
     if (at) { const l = `${at.left}px`, t = `${at.top}px`; if (list.style.left !== l) list.style.left = l; if (list.style.top !== t) list.style.top = t; }
     if (!panel.hidden) {   // the open panel: under the button where that is clear of the bottom card and the tabs, else above it

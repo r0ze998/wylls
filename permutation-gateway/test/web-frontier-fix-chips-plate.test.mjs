@@ -248,9 +248,10 @@ const VIEWS = [
 ];
 const CORNER = lineOf(TRAV, 'const corner = sh =>'), ALONE = lineOf(TRAV, 'if (!at && grouped && desktopHome(view, sidewaysNow()))');
 // the page's last-resort lines run as written after the home search said no: #675's block (group, or the button alone), then Travelers alone
+// (the Travelers-alone line stands a few lines below #675's block in the page, so that both PRs merge in either order)
 const LAST = TRAV.slice(TRAV.indexOf('    if (!at) {\n      if (grouped) {\n        const g = pickGroup(groupShapes(w, h, Math.ceil(rel.offsetWidth)'), TRAV.indexOf("    list.classList.toggle('compact', compact);"));
 const lastRun = new Function('pickGroup', 'groupShapes', 'pickSlot', 'desktopHome', 'sidewaysNow', 'view', 'innerHeight', 'edge', 'w', 'h', 'rel', 'grouped', 'home', 'homeAt', 'fullTaken', 'hit', 'at',
-  `${CORNER}\n${LAST}\nreturn { at, rel };`);
+  `${CORNER}\n${LAST}\n${ALONE}\nreturn { at, rel };`);
 const relStub = (rw, rh) => ({ offsetWidth: rw, offsetHeight: rh, style: {}, dataset: {}, classList: { add() {} } });
 // the whole desktop search as the page does it: the home (group or alone) first, then the last-resort lines
 function deskPlace(view, taken, tw, th, rw, rh, tagBox = dTag, sideways = false) {
