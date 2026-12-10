@@ -18,9 +18,11 @@ test('the guide (EN + JA) does not put the Travelers button at the bottom left �
   // (fix-chips-plate2, owner Q-VPR687-1 (a), r0ze 2026-12-10 18:02: the bottom-left corner is named once, as where the button
   //  stands on a wide screen when its top-row place cannot be used — travelhud.mjs `corner`, the last slot)
   assert.equal((en.match(/bottom[- ]left|lower left/gi) ?? []).length, 1, en);
-  assert.match(en, /where that place cannot be used \([^)]*\) it stands in the bottom-left corner, never in the middle of the map/);
+  assert.match(en, /where that place cannot be used \([^)]*\) it stands in the bottom-left corner \(while the open village bar covers that corner too: just above the bar, or beside the left column\), so it is never hidden for a whole game/);
   assert.equal((ja.match(/左下/g) ?? []).length, 1, ja);
-  assert.match(ja, /そこが使えないとき（[^）]*）は左下の角に出て、地図の真ん中へは動きません/);
+  assert.match(ja, /そこが使えないとき（[^）]*）は左下の角に出ます（開いている村のバーがその角もふさいでいるあいだは、バーのすぐ上か左の列の横）。ゲームのあいだずっと隠れたままにはなりません/);
+  // (★ Q-FCP2-1, not an owner decision yet: the places after the corner — travelhud.mjs `lowLeft`)
+  assert.match(HUD, /const lowLeft = sh => \(home \? \[\{ left: edge, top: low - sh\.h - 8 \}/);
   assert.match(HUD, /const corner = sh => \(\{ left: edge, top: innerHeight - sh - 8 \}\);/);
   // (the page: no fixed bottom-left place — the button's CSS has no bottom, its place comes from pickSlot only)
   assert.doesNotMatch(/#demo-trav-list\{[^}]*\}/.exec(HUD)[0], /bottom:/);

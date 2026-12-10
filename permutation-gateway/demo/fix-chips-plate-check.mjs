@@ -11,9 +11,11 @@
 //       plate; with it on, both buttons step off it (or hide), and each shown button answers a tap at its centre.
 //   S1  (phones, before joining, where the buttons stand) a fake selected plate over the whole screen vs none: sideways
 //       the plate is map — the buttons stand the same (unchanged rule); upright it is a taken box — no button stands.
-//   D1  (desktop, Q-LP85-1 (a)) the group stands in the top row beside the "Playable demo" tag.
+//   D1  (desktop, Q-LP85-1 (a)) the group stands in the top row beside the "Playable demo" tag (1280 px and wider; narrower,
+//       where the turn dial is near that home: both placed, at the home or low on the left — owner Q-VPR687-1 (a), ★ Q-FCP2-1).
 //   D2  (desktop, LP85-6) Relations made as wide as "Relations · 1 fighting you" with the long tag: for 4 s the buttons
-//       never leave the top rows (top < 150 px) — Relations goes under Travelers there, or they hide; never mid-map.
+//       stand in the top rows (top < 150 px) or, when that home is refused, in the bottom-left corner / low on the left
+//       (owner Q-VPR687-1 (a)); never mid-map; Relations never shown while Travelers is hidden (Travelers first).
 // Always: no request off the host, no non-GET, no page error.
 import { chromium } from 'playwright-core';
 import { muted } from '../../scripts/browser/muted.mjs';
@@ -166,8 +168,20 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
     } else if (!phone) {
       const s = await page.evaluate(STATE);
       say(`  D1 ${JSON.stringify({ trav: R(s.trav), rel: R(s.rel), tag: R(s.tag) })}`);
-      check(!!s.trav?.shown && !!s.tag && Math.abs(s.trav.l - (s.tag.r + 8)) <= 1 && s.trav.t < s.tag.b && s.trav.b > s.tag.t, `${TAG} D1 Travelers stands in the top row right of the tag (and its row) (${R(s.trav)} tag ${R(s.tag)})`);
-      check(!!s.rel?.shown && s.rel.t < 150, `${TAG} D1 Relations stands with it at the top (${R(s.rel)})`);
+      // (fix-chips-plate2, owner Q-VPR687-1 (a), r0ze 2026-12-10 18:02) off the home the buttons stand in the bottom-left corner
+      //  (★ Q-FCP2-1, not an owner decision yet: or, while the village bar covers it, low on the left) — never in the middle of the
+      //  map, never hidden for good, and Relations never without Travelers
+      const VW = page.viewportSize().width, VH = page.viewportSize().height;
+      const zone = b => (b.t < 150 ? 'home' : b.l < 470 && b.t > VH * 0.5 ? 'low' : 'mid');
+      const zones = l => l.flatMap(x => [x.trav, x.rel]).filter(b => b?.shown).map(zone);
+      const first = l => l.every(x => !x.rel?.shown || !!x.trav?.shown);
+      if (VW >= 1280) {
+        check(!!s.trav?.shown && !!s.tag && Math.abs(s.trav.l - (s.tag.r + 8)) <= 1 && s.trav.t < s.tag.b && s.trav.b > s.tag.t, `${TAG} D1 Travelers stands in the top row right of the tag (and its row) (${R(s.trav)} tag ${R(s.tag)})`);
+        check(!!s.rel?.shown && s.rel.t < 150, `${TAG} D1 Relations stands with it at the top (${R(s.rel)})`);
+      } else {
+        check(!!s.trav?.shown && !!s.rel?.shown, `${TAG} D1 (the dial is near the home) both buttons are placed, not hidden (trav ${R(s.trav)} rel ${R(s.rel)} tag ${R(s.tag)})`);
+        check(zones([s]).every(z => z !== 'mid'), `${TAG} D1 at the home or low on the left, not mid-map (${zones([s]).join(',')})`);
+      }
       for (const [n, b] of [['Travelers', s.trav], ['Relations', s.rel]]) if (b?.shown) check(b.press, `${TAG} D1 ${n} answers a click at its centre (${b.on})`);
       await shot('d1');
       // D2: LP85-6's widths — the tag with "clock x50", Relations "· 1 fighting you" — held for 4 s
@@ -177,8 +191,9 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
       const tops = log.flatMap(x => [x.trav, x.rel]).filter(b => b?.shown).map(b => Math.round(b.t));
       const last = log.at(-1);
       say(`  D2 last ${JSON.stringify({ trav: R(last.trav), rel: R(last.rel), tag: R(last.tag) })} tops ${[...new Set(tops)].join(',')}`);
-      check(tops.every(t => t < 150), `${TAG} D2 for 4 s no button leaves the top rows (max top ${Math.max(0, ...tops)})`);
-      check(log.every(x => !x.trav?.shown || (Math.abs(x.trav.l - (x.tag.r + 8)) <= 1)), `${TAG} D2 Travelers keeps its home beside the tag`);
+      check(zones(log).every(z => z !== 'mid'), `${TAG} D2 for 4 s no button stands mid-map: the top rows, or the corner / low on the left (zones ${[...new Set(zones(log))].join(',')}; max top ${Math.max(0, ...tops)})`);
+      check(first(log), `${TAG} D2 Travelers first: Relations is never shown while Travelers is hidden (${log.filter(x => x.rel?.shown && !x.trav?.shown).length} samples)`);
+      check(log.filter(x => x.trav?.shown).length >= 12, `${TAG} D2 Travelers is shown (${log.filter(x => x.trav?.shown).length}/16 samples)`);
       for (const [n, b] of [['Travelers', last.trav], ['Relations', last.rel]]) if (b?.shown) check(b.press, `${TAG} D2 ${n} answers a click at its centre (${b.on})`);
       await shot('d2');
       await page.evaluate(() => document.getElementById('fcp-wide')?.remove());
@@ -188,7 +203,7 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
       for (let i = 0; i < 16; i++) { await sleep(250); log3.push(await page.evaluate(() => ({ ...STATE_(), ptr: !!document.querySelector('.home-pointer') }))); }
       const tops3 = log3.flatMap(x => [x.trav, x.rel]).filter(b => b?.shown).map(b => Math.round(b.t));
       say(`  D3 last ${JSON.stringify({ trav: R(log3.at(-1).trav), rel: R(log3.at(-1).rel), shown: log3.at(-1).trav?.shown, pointer: log3.at(-1).ptr })} tops ${[...new Set(tops3)].join(',')}`);
-      check(tops3.every(t => t < 150), `${TAG} D3 camera away from home: no button leaves the top rows (max top ${Math.max(0, ...tops3)})`);
+      check(zones(log3).every(z => z !== 'mid') && first(log3), `${TAG} D3 camera away from home: no button mid-map, Travelers first (zones ${[...new Set(zones(log3))].join(',')}; max top ${Math.max(0, ...tops3)})`);
       await shot('d3');
     }
     check(!problems.length, `${TAG} no page error (${problems.join(' | ').slice(0, 300)})`);

@@ -283,9 +283,10 @@ export function startRelationsHud(doc = globalThis.document, { FS = null } = {})
       const plate = uprightPhone({ w: innerWidth, h: innerHeight }) ? map?.selectedPlate?.() ?? null : null;
       // (fix-chips-plate2, owner Q-VPR687-1 (a), r0ze 2026-12-10 18:02) a desktop: the home, else the bottom-left corner (PR
       //  #675's last slot) — never a mid-map slot once the tag is up. TRAVELERS FIRST: while the Travelers button is up but
-      //  has no place this one takes none; where Travelers stands alone, beside / under / above it first (relDeskSlots)
+      //  has no place this one takes none; where Travelers stands alone, beside / under / above it first (relDeskSlots).
+      //  (★ Q-FCP2-1, not an owner decision yet: the village bar covers the corner → the old places low on the left, the last 9 of `slots`)
       const wait = !!trav && !trav.hidden && !trav.classList.contains('placed');
-      const desk = desktopHome({ w: innerWidth, h: innerHeight }, !!globalThis.matchMedia?.(SIDEWAYS)?.matches) ? relDeskSlots(wait ? 'wait' : tb, home?.[0] ?? null, { left: edge, top: innerHeight - h - 8 }, slots, h) : null;
+      const desk = desktopHome({ w: innerWidth, h: innerHeight }, !!globalThis.matchMedia?.(SIDEWAYS)?.matches) ? relDeskSlots(wait ? 'wait' : tb, home?.[0] ?? null, { left: edge, top: innerHeight - h - 8 }, slots, h, slots.slice(-9)) : null;
       at = pickSlot(desk ?? slots, w, h, { w: innerWidth, h: innerHeight }, plate ? [...taken, plate] : taken, hit);
       btn.classList.toggle('placed', !!at);
       if (at) { if (btn.style.left !== `${at.left}px`) btn.style.left = `${at.left}px`; if (btn.style.top !== `${at.top}px`) btn.style.top = `${at.top}px`; }

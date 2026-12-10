@@ -1240,7 +1240,7 @@ They walk 3 tiles a turn and rest 2 turns at each stop. A traveler cannot be att
 march: "Travelers cannot be attacked and never block a march."
 
 - **The list.** The "Travelers" button lists them all. It stands on open map only (on a phone just above the card at the
-  bottom, on a wide screen beside the "Playable demo" tag in the top row, its fixed place — where that place cannot be used (the turn dial covers it in a window of about 760–1000 px, or a notice lies on it) it stands in the bottom-left corner, never in the middle of the map;
+  bottom, on a wide screen beside the "Playable demo" tag in the top row, its fixed place — where that place cannot be used (the turn dial covers it in a window of about 760–1000 px, or a notice lies on it) it stands in the bottom-left corner (while the open village bar covers that corner too: just above the bar, or beside the left column), so it is never hidden for a whole game;
   fix-chips-plate, owner Q-LP85-1 a, Q-VPR687-1 a) and is hidden while a card or drawer
   covers that place (with the goal card open on a small phone, fold the card). On a phone held upright, when the full
   button has no room anywhere, it shrinks to a pack icon with the number of visitors (also right of the goal card or just

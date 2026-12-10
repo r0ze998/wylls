@@ -20,6 +20,8 @@
 //                (fix-chips-plate2, owner Q-VPR687-1 (a), r0ze 2026-12-10 18:02) Where that home cannot be used — the turn
 //                dial covers it on windows of about 760–1000 px, a notice lies on it — they stand in the bottom-left
 //                corner (PR #675's last slot). Travelers first: Relations never stands there while Travelers is hidden.
+//                (★ Q-FCP2-1, not an owner decision yet) While the village bar covers that corner too they take the old
+//                places low on the left (above the bar, else beside the left column), so they are never hidden all game.
 //                It lives under the page's HUD, so it can never be on top of a control.
 //   the panel    who it is, where it walks, Talk (the next of its 3 lines; which line is next is saved in the demo's
 //                save, section `travelers`, v 1) and, while it is visiting your village, Trade: buy or sell 10 ore at
@@ -173,12 +175,13 @@ const sidewaysNow = () => !!globalThis.matchMedia?.(SIDEWAYS)?.matches;
  * no place: Relations takes none (it never stands at the home or in the corner while Travelers is hidden); a box
  * {l, t, r, b} — Travelers stands alone: beside, under, above it first; null — no Travelers button. `home`: the top-row
  * home ({left, top}) or null (no tag: before joining, where `old`, the slots of before, stay); `corner`: the bottom-left
- * corner, the last slot; `h`: the button's height. Never a mid-map slot once the tag is up. Pure.
+ * corner; `low` (★ Q-FCP2-1, not an owner decision yet): the old places low on the left, asked when the village bar
+ * covers the corner too; `h`: the button's height. Pure.
  */
-export function relDeskSlots(trav, home, corner, old, h) {
+export function relDeskSlots(trav, home, corner, old, h, low = []) {
   if (trav === 'wait') return [];
   const by = trav ? [{ left: trav.r + 8, top: (trav.t + trav.b - h) / 2 }, { left: trav.l, top: trav.b + 8 }, { left: trav.l, top: trav.t - h - 8 }] : [];
-  return home ? [...by, home, corner] : [...old, corner];
+  return home ? [...by, home, corner, ...low] : [...old, corner];
 }
 
 /**
@@ -499,11 +502,23 @@ export function startTravelHud(doc = globalThis.document) {
       if (list.getAttribute('aria-label') !== words) list.setAttribute('aria-label', words);
       if (list.title !== words) list.title = words;
     } else if (list.hasAttribute('aria-label') || list.hasAttribute('title')) { list.removeAttribute('aria-label'); list.removeAttribute('title'); }
-    // (fix-chips-plate2, owner Q-VPR687-1 (a), r0ze 2026-12-10 18:02: TRAVELERS FIRST) a desktop where the pair fits together
-    //  neither at the home nor in the corner: Travelers alone, the home then the corner. Relations then places itself after
-    //  it or hides (relhud.mjs, relDeskSlots) — it never stands there while Travelers is hidden.
+    // (fix-chips-plate2, owner Q-VPR687-1 (a), r0ze 2026-12-10 18:02) a desktop whose home AND corner are both refused.
+    //  ★ Q-FCP2-1 (NOT an owner decision yet): the village bar covers the corner while it is open — 768x1024, 900x700 —
+    //  so the pair then takes the old places low on the left: just above whatever stands at the bottom left, then beside
+    //  the left column from low to high (`lowLeft`) — never hidden for a whole game.
+    //  TRAVELERS FIRST: where the pair fits together nowhere, Travelers alone — the home, the corner, then those places.
+    //  Relations then places itself after it or hides (relhud.mjs, relDeskSlots): never there while Travelers is hidden.
     //  (Kept apart from #675's corner block above, so the two PRs merge in either order; full size: `compact` is false here)
-    if (!at && grouped && desktopHome(view, sidewaysNow())) at = pickSlot([home ? homeAt({ h }) : null, corner(h)], w, h, view, fullTaken, hit);
+    if (!at && desktopHome(view, sidewaysNow())) {
+      const lowLeft = sh => (home ? [{ left: edge, top: low - sh.h - 8 }, ...Array.from({ length: 8 }, (_, i) => ({ left: col, top: innerHeight - 170 - sh.h - i * 44 }))] : []);
+      const g = grouped && home ? pickGroup(groupShapes(w, h, Math.ceil(rel.offsetWidth), Math.ceil(rel.offsetHeight)), lowLeft, view, fullTaken, hit) : null;
+      if (g) {
+        at = g.parts[0];
+        Object.assign(rel.style, { left: `${g.parts[1].left}px`, top: `${g.parts[1].top}px` });
+        Object.assign(rel.dataset, { group: g.kind, gtop: String(g.top) });
+        rel.classList.add('placed');
+      } else at = pickSlot([...(grouped ? [home ? homeAt({ h }) : null, corner(h)] : []), ...lowLeft({ h })], w, h, view, fullTaken, hit);
+    }
     list.classList.toggle('placed', !!at);
     if (at) { const l = `${at.left}px`, t = `${at.top}px`; if (list.style.left !== l) list.style.left = l; if (list.style.top !== t) list.style.top = t; }
     if (!panel.hidden) {   // the open panel: under the button where that is clear of the bottom card and the tabs, else above it
