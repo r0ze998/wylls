@@ -40,6 +40,8 @@ const at = (FS, bell) => (FS?.clock && Number.isInteger(bell) ? bellStart(Number
  * The panel's content: `{timers: [{id, kind, at, ...}], suggestions: [{id, act, data}], soonest}` or null when the viewer
  * has no village yet (no own state to speak of). `offer`: hud/firstbattle.mjs battleOffer's answer (fog already applied).
  * `horizon`: the village card's land projection (screens/holding.mjs horizonFromFS; read from FS when not given).
+ * A finished walletless demo game (onboarding.mjs demoEnded): `{timers: [], suggestions: [], soonest: null, outlook: [],
+ * ended: 'won'|'lost'}` (fix-lp84).
  */
 export function waitModel(FS, { offer = null, horizon } = {}) {
   if (FS?.mode !== 'play' || !activeHolding(FS)) return null;
@@ -59,8 +61,12 @@ export function waitModel(FS, { offer = null, horizon } = {}) {
   // (a ready host and no report awaited: when a march sealed this turn would be reported at the earliest. Said for any
   //  march — the page forgets a march once it is settled, so "first" could not be told from the records)
   // (Q-LP38-1 (a): the walletless demo's finished game advises no march — "seal and depart this turn", "can march now" and
-  //  the march suggestion; onboarding.mjs demoEnded. The host's own waits stay: they are facts, not advice. Orders still go)
+  //  the march suggestion; onboarding.mjs demoEnded. Orders still go. fix-lp84 below: since then nothing else is said either)
   const ended = !!demoEnded(FS);
+  // (fix-lp84 LP84-3 = LP83-8, Q-LP83-6 ★a; the owner's line Q-LP75-4 (a) / Q-VPR604-1 (a): after the result the dial stops
+  //  and no new-turn banner comes) once the game has a result the panel offers nothing more to do — no timers, no outlook,
+  //  no "Things you can do" — only that the game is over and the demo's Play again (renderWaitPanel). Orders still go
+  if (ended) return { timers: [], suggestions: [], soonest: null, outlook: [], ended: demoEnded(FS) };
   if (!due && ready && !ended) {
     const t = earliestReportAt(FS.clock, FS.nowBell, FS.season);
     if (t !== null) timers.push({ id: 'next-report', kind: 'nextReport', at: t });
@@ -188,6 +194,8 @@ export function settledWait(FS, r) {
 export function steadyWaitModel(FS, prev, model) {
   const h = activeHolding(FS), key = h ? `${h.p},${h.q},${h.site},${h.gen ?? 0}` : null, bell = FS?.nowBell ?? null;
   if (!model) return { shown: model, keep: null };
+  // (fix-lp84: a finished game's panel is not answered by the last model's timers)
+  if (model.ended) return { shown: model, keep: null };
   if (model.timers.length) return { shown: model, keep: { key, bell, model } };
   const own = h ? FS?.provinces?.get?.(`${h.p},${h.q}`)?.province ?? null : null;
   const behind = !own || Number(own.resolvedNext) + 1 < Number(bell);
@@ -298,6 +306,12 @@ const dataAttrs = d => raw(Object.entries(d ?? {}).map(([k, v]) => `data-${Strin
  */
 export function renderWaitPanel(FS, model, { open = waitOpen(FS) } = {}) {
   if (!model) return '';
+  // (fix-lp84 LP84-3: the finished game — the guide's own words and press, screens/onboarding.mjs endedGuide)
+  if (model.ended) {
+    const head = html`<h2 class="waitp-h" id="waitp-h"><button type="button" class="waitp-tab" data-act="wait-toggle" aria-expanded="${open ? 'true' : 'false'}" aria-controls="waitp-body">${icon('hourglass')}<span>${L`待つあいだに`}</span>${icon('chevron', 'waitp-mark')}</button></h2>`;
+    const title = model.ended === 'won' ? L`勝利：ゲームは終わりました` : L`敗北：ゲームは終わりました`;
+    return html`<section class="waitp${open ? '' : ' waitp-closed'}" aria-labelledby="waitp-h" data-wait-panel="${open ? 'open' : 'closed'}" data-wait-ended="${model.ended}">${head}<div class="waitp-body" id="waitp-body" ${raw(open ? '' : 'hidden')}><p><strong>${title}</strong></p><p class="muted">${L`この世界のゲームは終わりました。命令はまだ通りますが、結果は変わりません。「もう一度遊ぶ」で新しいゲームを始めます。`}</p><p><button type="button" class="btn small primary" data-act="demo-again">${L`もう一度遊ぶ`}</button></p></div></section>`;
+  }
   const soon = model.soonest && !open ? html`<span class="waitp-soon">${dueHtml(model.soonest.at, FS.chain?.now?.() ?? null)}</span>` : '';
   const head = html`<h2 class="waitp-h" id="waitp-h"><button type="button" class="waitp-tab" data-act="wait-toggle" aria-expanded="${open ? 'true' : 'false'}" aria-controls="waitp-body">${icon('hourglass')}<span>${L`待つあいだに`}</span>${soon}${icon('chevron', 'waitp-mark')}</button></h2>`;
   const timers = model.timers.length ? html`<ul class="waitp-timers">${model.timers.map(t => html`<li class="waitp-t waitp-${t.kind}" data-wait-timer="${t.kind}">${timerLine(FS, t)}</li>`)}</ul>` : html`<p class="muted">${L`いま待っているものはありません。`}</p>`;
