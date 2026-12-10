@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as opening from '../../permutation-server/web/frontier/map/opening.mjs';
 import { RADIUS } from '../../permutation-server/web/map.mjs';
-import { hudInsets } from '../../permutation-server/web/frontier/hud/insets.mjs';
+import { hudInsets, JOIN_PLATE_ROOM } from '../../permutation-server/web/frontier/hud/insets.mjs';
 import { openingHold, openingKeep } from '../../permutation-server/web/frontier/hud/feed.mjs';
 import { joinFoldNext } from '../demo/src/goalhud.mjs';
 
@@ -51,22 +51,23 @@ function page({ w = 390, h = 844, goal = box(166, 216, 8, 310), cls = ['folded',
     getElementById: id => ids[id] ?? null, querySelector: () => null, querySelectorAll: () => [] };
 }
 test('Q-LP86-1 (a): on a phone the goal card folded at Join covers the top of the map — the opening frames the village under it', () => {
+  assert.equal(JOIN_PLATE_ROOM, 28, 'room for the village\'s name plate under the strip (360x640: its top half went under it)');
   // 390x844, the first village's sheet half up: the free part is between the card's foot and the sheet
-  assert.deepEqual(hudInsets(page()), { top: 216, right: 0, bottom: 424, left: 0 });
+  assert.deepEqual(hudInsets(page()), { top: 216 + JOIN_PLATE_ROOM, right: 0, bottom: 424, left: 0 });
   // the Travelers / Relations buttons on the sheet's edge cover the foot too (the palisade stood under them)
-  assert.deepEqual(hudInsets(page({ trav: box(380, 412, 8, 166), rel: box(380, 412, 176, 284) })), { top: 216, right: 0, bottom: 844 - 380, left: 0 });
+  assert.deepEqual(hudInsets(page({ trav: box(380, 412, 8, 166), rel: box(380, 412, 176, 284) })), { top: 216 + JOIN_PLATE_ROOM, right: 0, bottom: 844 - 380, left: 0 });
   // ... but not when they stand above the card (the strip above it, Q-503B-1 (a)), and never past 96 px free
   assert.equal(hudInsets(page({ trav: box(130, 160, 8, 60) })).bottom, 424);
-  assert.equal(hudInsets(page({ trav: box(300, 360, 8, 166) })).bottom, 844 - 216 - 96);
+  assert.equal(hudInsets(page({ trav: box(300, 360, 8, 166) })).bottom, 844 - 216 - JOIN_PLATE_ROOM - 96);
   // not when they stand away from the sheet's edge (under the card, the sheet down: 430x932 JA)
   assert.equal(hudInsets(page({ w: 430, h: 874, sheet: null, goal: box(166, 208, 8, 350), trav: box(341, 375, 8, 150) })).bottom, 0);
   // and not without Join's fold
   assert.equal(hudInsets(page({ cls: ['folded'], trav: box(323, 353, 8, 166) })).bottom, 424);
   // the sheet down, the village bar standing: the same top
-  assert.equal(hudInsets(page({ sheet: null })).top, 216);
+  assert.equal(hudInsets(page({ sheet: null })).top, 216 + JOIN_PLATE_ROOM);
   // 430x932, 375x667: the same rule
-  assert.equal(hudInsets(page({ w: 430, h: 932, goal: box(166, 214, 8, 350), sheet: box(470, 932, 0, 430) })).top, 214);
-  assert.equal(hudInsets(page({ w: 375, h: 667, sheet: box(380, 667, 0, 375) })).top, 216);
+  assert.equal(hudInsets(page({ w: 430, h: 932, goal: box(166, 214, 8, 350), sheet: box(470, 932, 0, 430) })).top, 214 + JOIN_PLATE_ROOM);
+  assert.equal(hudInsets(page({ w: 375, h: 667, sheet: box(380, 667, 0, 375) })).top, 216 + JOIN_PLATE_ROOM);
   // never more than leaves 96 px free above what covers the foot (667x375 sideways: the band is the top bar's)
   assert.equal(hudInsets(page({ w: 667, h: 375, goal: box(98, 128, 58, 572), sheet: box(155, 375, 0, 667) })).top, 59);
   // not at Join's fold: as before (the top bar only) — a card the player opened, or before Join

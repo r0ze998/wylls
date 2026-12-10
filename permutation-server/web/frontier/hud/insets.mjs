@@ -17,6 +17,9 @@ const shown = (el, view) => {
   return !s || (s.display !== 'none' && s.visibility !== 'hidden');
 };
 
+/** (fix-opening) Room kept free under the goal card's one-line strip after Join on a phone, for the village's name plate (CSS px). */
+export const JOIN_PLATE_ROOM = 28;
+
 /** The canvas edges the HUD covers, in CSS px: the strip above; the open drawer at the right (desktop); the sheet or the dock below. */
 export function hudInsets(doc = globalThis.document) {
   const zero = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -50,7 +53,8 @@ export function hudInsets(doc = globalThis.document) {
   //  opens it or touches the map) is counted as covering the top, as long as 96 px stay free above what covers the foot)
   const goal = doc.getElementById?.('demo-goal'), gr = rectOf(goal);
   if ((view?.innerWidth ?? 1440) < 760 && gr && shown(goal, view) && goal.classList?.contains?.('dg-join-fold') && gr.height > 0 && gr.top < c.top + c.height / 2) {
-    out.top = Math.max(out.top, Math.min(gr.bottom - c.top, c.height - out.bottom - 96));
+    // (JOIN_PLATE_ROOM below it: the village's name plate stands above the village, and at 360x640 its top half went under the strip)
+    out.top = Math.max(out.top, Math.min(gr.bottom - c.top + JOIN_PLATE_ROOM, c.height - out.bottom - 96));
     // (and the demo's Travelers / Relations buttons standing on the sheet's edge, below the card: the village's
     //  palisade stood under them on the first village's sheet, 390x844; only where they stand ON that edge — with the sheet
     //  down they may stand under the card, 430x932 JA, and the whole map below them was counted as covered)
