@@ -35,7 +35,7 @@ const world = ({ h = home(), entries = [], nowBell = 119, demo = true, ended = n
   mode: 'play', sample: { territory: { mode: 'arrival-control', authority: 'local-preview' }, landClaim: true, camps: [], ...(demo ? { demo: {}, goal: { kind: 'flag-castles', need: 3, holdBells: 20, castles: PCASTLES } } : {}) },
   season: { programVersion: 2 }, citizen: { faction: 0, explores: 0, arrivals: 1 }, holdings: [h], land: { stage: 'final' },
   provinces: provinces ? new Map([['2,0', { province: { p: 2, q: 0, entries, resolvedNext: nowBell } }]]) : new Map(),
-  nowBell, chain: { now: () => 1000 }, ui: { dismissed: [] }, ownLand: { player: { tiles: 0 } }, demoOutlook: digest, ...(ended ? { demoEnded: { state: ended, bell: 117 } } : {}),
+  nowBell, chain: { now: () => 1000 }, ui: { dismissed: ['onboarding'] /* the guide put away: the panel's own outlook and suggestions (fix-lp85-advice) */ }, ownLand: { player: { tiles: 0 } }, demoOutlook: digest, ...(ended ? { demoEnded: { state: ended, bell: 117 } } : {}),
 });
 
 // ------------------------------------------------------------------ the goal record (the card's input) with science

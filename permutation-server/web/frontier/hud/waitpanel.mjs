@@ -27,6 +27,7 @@ import { villageConfirm, confirmPending } from './provisional.mjs';
 import { horizonFromFS } from '../screens/holding.mjs';
 import { paidAgainCase, horizonHudLine } from '../landhorizon.mjs';
 import { demoOutlook, outlookLine, outlookActs } from './outlook.mjs';
+import { guideStepNow } from '../screens/onboarding.mjs';
 
 /** How many suggestions the panel lists at most. */
 export const WAIT_SUGGESTIONS = 3;
@@ -41,7 +42,8 @@ const at = (FS, bell) => (FS?.clock && Number.isInteger(bell) ? bellStart(Number
  * has no village yet (no own state to speak of). `offer`: hud/firstbattle.mjs battleOffer's answer (fog already applied).
  * `horizon`: the village card's land projection (screens/holding.mjs horizonFromFS; read from FS when not given).
  * A finished walletless demo game (onboarding.mjs demoEnded): `{timers: [], suggestions: [], soonest: null, outlook: [],
- * ended: 'won'|'lost'}` (fix-lp84).
+ * ended: 'won'|'lost'}` (fix-lp84). While the guide runs (screens/onboarding.mjs guideStepNow): no suggestions and no
+ * outlook, and `guide` — its current step (fix-lp85-advice).
  */
 export function waitModel(FS, { offer = null, horizon } = {}) {
   if (FS?.mode !== 'play' || !activeHolding(FS)) return null;
@@ -147,6 +149,11 @@ export function waitModel(FS, { offer = null, horizon } = {}) {
   // (lp44-display, owner Q-LP44-1 (a) / Q-LP44-2 (c): the walletless demo's outlook to the next step — what limits the next
   //  troops and when, the building that makes it sooner, what idle stores can pay for, and the science that grows by
   //  itself; hud/outlook.mjs. Display only)
+  // (fix-lp85-advice LP85-13, owner Q-LP85-2 ★a: until the guide reaches 6/6 the panel repeats its current step instead of
+  //  its own outlook and suggestions — they competed with it, and "Recompute" / "a chain record" meant nothing to a newcomer
+  //  (loop-play85 r0ze-17/18). The timers stay: they are facts, not advice (Q-LP38-1 (a)). Dismissed or done: as before)
+  const guide = guideStepNow(FS);
+  if (guide) return { timers, suggestions: [], soonest: timed[0] ?? null, outlook: [], guide };
   let outlook = [];
   try { outlook = demoOutlook(FS, { ready: !!ready && !ended }); } catch { outlook = []; }
   return { timers, suggestions: suggestions.slice(0, WAIT_SUGGESTIONS), soonest: timed[0] ?? null, outlook };
@@ -315,11 +322,14 @@ export function renderWaitPanel(FS, model, { open = waitOpen(FS) } = {}) {
   const soon = model.soonest && !open ? html`<span class="waitp-soon">${dueHtml(model.soonest.at, FS.chain?.now?.() ?? null)}</span>` : '';
   const head = html`<h2 class="waitp-h" id="waitp-h"><button type="button" class="waitp-tab" data-act="wait-toggle" aria-expanded="${open ? 'true' : 'false'}" aria-controls="waitp-body">${icon('hourglass')}<span>${L`待つあいだに`}</span>${soon}${icon('chevron', 'waitp-mark')}</button></h2>`;
   const timers = model.timers.length ? html`<ul class="waitp-timers">${model.timers.map(t => html`<li class="waitp-t waitp-${t.kind}" data-wait-timer="${t.kind}">${timerLine(FS, t)}</li>`)}</ul>` : html`<p class="muted">${L`いま待っているものはありません。`}</p>`;
+  // (fix-lp85-advice: the guide's current step — its count, words and its one press, the same as the top strip's)
+  const g = model.guide;
+  const guide = g ? html`<h3 class="waitp-sub" id="waitp-guide">${L`ガイド ${g.n}/${g.total}：${g.title}`}</h3><p class="waitp-guide" data-wait-guide="${g.id}">${g.text}</p>${g.go ? html`<p><button type="button" class="btn small primary" data-act="${g.go.act}" ${dataAttrs(g.go.data)}>${g.go.label}</button></p>` : ''}` : '';
   const ahead = model.outlook?.length ? html`<h3 class="waitp-sub" id="waitp-ahead">${L`この先の見込み`}</h3><ul class="waitp-ahead" aria-labelledby="waitp-ahead">${model.outlook.map(x => html`<li class="waitp-a" data-wait-outlook="${x.kind}">${outlookLine(x)}${outlookDo(x)}</li>`)}</ul>` : '';
   const sugg = model.suggestions.length ? html`<h3 class="waitp-sub" id="waitp-sugg">${L`できること`}</h3><ul class="waitp-sugg" aria-labelledby="waitp-sugg">${model.suggestions.map(s => {
     const t = suggestionText(s);
     return html`<li><button type="button" class="waitp-go" data-act="${s.act}" ${dataAttrs(s.data)} data-wait-suggest="${s.id}">${icon(SUGGEST_ICON[s.id] ?? 'next', 'waitp-ic')}<span class="waitp-go-t"><strong>${t.label}</strong><span class="waitp-note">${t.note}</span></span></button></li>`;
   })}</ul>` : '';
   // (folded: the body stays in the document, hidden, so the button's aria-controls always names an element)
-  return html`<section class="waitp${open ? '' : ' waitp-closed'}" aria-labelledby="waitp-h" data-wait-panel="${open ? 'open' : 'closed'}">${head}<div class="waitp-body" id="waitp-body" ${raw(open ? '' : 'hidden')}>${timers}${ahead}${sugg}<p class="waitp-foot muted">${L`あなた自身の記録だけから出しています。時刻は見込みです。`}</p></div></section>`;
+  return html`<section class="waitp${open ? '' : ' waitp-closed'}" aria-labelledby="waitp-h" data-wait-panel="${open ? 'open' : 'closed'}">${head}<div class="waitp-body" id="waitp-body" ${raw(open ? '' : 'hidden')}>${timers}${guide}${ahead}${sugg}<p class="waitp-foot muted">${L`あなた自身の記録だけから出しています。時刻は見込みです。`}</p></div></section>`;
 }
