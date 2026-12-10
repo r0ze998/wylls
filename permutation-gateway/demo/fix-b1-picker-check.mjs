@@ -22,8 +22,12 @@
 //   confirm line showed the looked-at nation's line in the flow: a longer line made the sheet (held to the screen's
 //   foot) grow, the banners rose from under the pointer and the click landed under the banner — EN 1440x900, Ember's
 //   lower half: three clicks, nothing chosen; a phone's first tap on Ember too (the tap's own pointerover looks at it).
-//   frontier.css now gives a looked-at line that is not the chosen one no height and no press. Each --points-view x language (default: the seven sizes below; a size under
-//   700 px wide or 500 px high is a touch phone: taps, no hover), on the demo as it is (its win-rule line kept):
+//   frontier.css now gives a looked-at line that is not the chosen one no height and no press. Each --points-view x language (a size under
+//   700 px wide or 500 px high is a touch phone: taps, no hover), on the demo as it is (its win-rule line kept).
+//   Default (what CI runs): five sizes, one of each layout — 1440x900, 768x1024, 390x844, 360x640, 667x375. The other two
+//   measured sizes lay the picker out as one of these does (1280x800 as 1440x900, 1000x800 as 768x1024: the same plate
+//   and rise, reports/fix-picker.md) and are run by hand: --points-view 1280x800,1000x800 (verify-pr705: all seven
+//   sizes took the CI step past its time limit, ~50 s a size x language there):
 //   B4a nothing chosen, a mouse: the pointer rests on each of nine points (10/50/90 % x 10/50/90 %) of each banner and
 //       that point is still that banner's (elementFromPoint) — 54 points — and the row of banners stands still while
 //       the pointer rests on Ember's (the longest line)
@@ -42,7 +46,7 @@ import { muted } from '../../scripts/browser/muted.mjs';
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist-pages', import.meta.url).pathname }, origin: { type: 'string', default: 'https://r0ze998.github.io' },
   prefix: { type: 'string', default: '/wylls/' }, shots: { type: 'string' }, view: { type: 'string', default: '667x375,667x360,740x360' }, lang: { type: 'string', default: 'en,ja' },
-  'points-view': { type: 'string', default: '1440x900,1280x800,1000x800,768x1024,390x844,360x640,667x375' },
+  'points-view': { type: 'string', default: '1440x900,768x1024,390x844,360x640,667x375' },
 } });
 if (opt.shots) mkdirSync(opt.shots, { recursive: true });
 const fails = [];
