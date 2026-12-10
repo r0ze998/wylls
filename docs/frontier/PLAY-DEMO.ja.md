@@ -1150,8 +1150,8 @@ Q-LP42-1 a）。下の「地図の印」で 4 つの印の意味が読めます�
 `app.mjs:4171`（吹き出しの番号）、`app.mjs:5438`〜`5459`（Esc）、`app.mjs:3405`〜`3406`（スピーカーの名前）、
 `app.mjs:4542`（`giveBackDrawerFocus`）と `hud/kbfocus.mjs:228`〜`237`（`nameOpener`・`findOpener`）、`app.mjs:3687`
 （`sayFeed`）と `hud/feed.mjs:444`（`said`）、`app.mjs:857`（`syncMotionClass`）と `frontier.css:915`、
-`permutation-gateway/demo/src/goalhud.mjs:2780`〜`2855`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
-`goalhud.mjs:2900`（`revealInCard`）、`goalhud.mjs:3036`（`resultClosedFocus`）、`goalhud.mjs:3075`（`resultKeys`）、
+`permutation-gateway/demo/src/goalhud.mjs:2788`〜`2863`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
+`goalhud.mjs:2908`（`revealInCard`）、`goalhud.mjs:3044`（`resultClosedFocus`）、`goalhud.mjs:3083`（`resultKeys`）、
 `permutation-gateway/demo/src/skiplinks.mjs`、`permutation-gateway/demo/src/phonelayout.mjs:293`（`uprightFence`）、
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`〜`139`（`landFocus`・`nameRest`）、`app.mjs:1001`〜`1000`
 （それを呼ぶ引き出しの書き込み）。

@@ -1503,7 +1503,7 @@ export function castleRows(m, t = T(), composing = false, alertAt = new Map(), n
     const bar = c.counting ? `<span class="dg-bar"><i style="width:${Math.round((100 * c.held) / m.hold)}%"></i></span>` : '';
     const go = composing ? `<button type="button" data-act="dest-quick" data-p="${c.p}" data-q="${c.q}" data-tile="${c.tile}"${mine ? ` data-dg-reinforce="1" aria-label="${esc(t.reinforce(t.castle(nationName(c.nation))))}"` : ''}>${esc(t.march)}</button>` : '';
     const alert = (alertAt.get(c.nation) ?? 0) > now;
-    return `<li class="${c.counting && !mine ? 'dg-rivalbar' : ''}${alert ? ' dg-alert' : ''}" data-castle="${c.nation}"><span class="dg-flag" style="background:${c.holder === null ? '#9a9a92' : NATION_FILL[c.holder]}"></span><span class="dg-name">${esc(t.castle(nationName(c.nation)))}<span class="dg-sub">${esc(holder)}${sub ? ` · ${esc(sub)}` : ''}</span>${bar}</span>${go}</li>`;
+    return `<li class="${c.counting && !mine ? 'dg-rivalbar' : ''}${alert ? ' dg-alert' : ''}" data-castle="${c.nation}"><span class="dg-flag" style="background:${c.holder === null ? '#9a9a92' : NATION_FILL[c.holder]}">${rowSigil(c.holder)}</span><span class="dg-name">${esc(t.castle(nationName(c.nation)))}<span class="dg-sub">${esc(holder)}${sub ? ` · ${esc(sub)}` : ''}</span>${bar}</span>${go}</li>`;
   }).join('');
 }
 
@@ -2207,7 +2207,7 @@ const CSS = `
 #demo-goal .dg-me,#demo-goal .dg-ended{font-weight:700;color:#ffd24d}
 #demo-goal ul{list-style:none;margin:4px 0 6px;padding:0}
 #demo-goal li{display:flex;align-items:center;gap:6px;padding:2px 0;border-top:1px solid rgba(243,234,210,.12);line-height:var(--lh-label)}
-#demo-goal li .dg-flag{width:12px;height:12px;border-radius:2px;flex:none;border:1px solid rgba(0,0,0,.4)}
+#demo-goal li .dg-flag{width:14px;height:14px;border-radius:2px;flex:none;border:1px solid rgba(0,0,0,.4)}
 #demo-goal li .dg-name{flex:1;min-width:0}
 #demo-goal li .dg-sub{font-size:var(--t1);opacity:.82}
 #demo-goal li .dg-sub::before{content:' · '}
@@ -2274,7 +2274,8 @@ const CSS = `
 #demo-result .dr-stand ol{list-style:none;margin:0;padding:0}
 #demo-result .dr-stand li{display:flex;align-items:baseline;gap:6px;padding:3px 0;border-top:1px solid rgba(29,42,38,.15);font-size:var(--t2);line-height:var(--lh-label)}
 #demo-result .dr-stand li.dr-you{font-weight:700}
-#demo-result .dr-flag{width:11px;height:11px;border-radius:2px;flex:none;border:1px solid rgba(0,0,0,.4);align-self:center}
+#demo-result .dr-flag{width:14px;height:14px;border-radius:2px;flex:none;border:1px solid rgba(0,0,0,.4);align-self:center}
+#demo-goal li .dg-flag svg,#demo-result .dr-flag svg{display:block;width:100%;height:100%}
 #demo-result .dr-who{flex:none;min-width:5.5em}
 #demo-result .dr-what{flex:1;min-width:0}
 #demo-result .dr-note{margin:10px 0 0;font-size:var(--t2);opacity:.85}
@@ -2301,6 +2302,13 @@ export function flagSvg(n) {
   const held = Number.isInteger(n) && n >= 0 && n <= 5;
   const fill = held ? NATION_FILL[n] : '#9a9a92', dark = held ? NATION_DARK[n] : '#4a4a44';
   return `<svg width="26" height="30" viewBox="0 0 26 30" aria-hidden="true"><rect x="3" y="2" width="2.4" height="27" rx="1" fill="#3a2a10"/><path d="M5.4 3h17l-4 5 4 5h-17z" fill="${fill}" stroke="${dark}" stroke-width="1.2"/>${held ? markSigil(n, 11.8, 8, 3) : '<path d="M11 6.2l1.1 2.2 2.4.3-1.7 1.7.4 2.4-2.2-1.2-2.2 1.2.4-2.4-1.7-1.7 2.4-.3z" fill="#ffd24d" stroke="#5a4208" stroke-width=".5"/>'}</svg>`;
+}
+
+/** (fix-sigils, owner Q-LP87-3 (a)) A row's nation bullet — the goal card's castle rows, the result's Final standings —:
+ *  the same sigil as the flags (markSigil), filling the bullet's fixed 14 px box (CSS), so no row is told by colour alone. */
+export function rowSigil(n) {
+  const g = markSigil(n, 7, 7, 5.2);
+  return g ? `<svg viewBox="0 0 14 14" aria-hidden="true">${g}</svg>` : '';
 }
 
 /** A cart's (or aid caravan's) mark: the player's own shows ★, a rival's its nation's sigil (Q-UX245-1 (a)). */
@@ -2858,7 +2866,7 @@ export function standWords(p, t = T()) {
 /** The standings block (HTML) of the result screen. Pure. */
 export function standingsHtml(rows, t = T()) {
   if (!rows.length) return '';
-  return `<section class="dr-stand" aria-labelledby="dr-stand-h"><h3 id="dr-stand-h">${esc(t.standings)}</h3><ol>${rows.map(r => `<li data-dr-stand="${r.nation}"${r.won ? ' data-dr-won="1"' : ''}${r.you ? ' class="dr-you"' : ''}><span class="dr-flag" style="background:${NATION_FILL[r.nation]}"></span><span class="dr-who">${esc(r.you ? t.standYou(nationName(r.nation)) : nationName(r.nation))}</span><span class="dr-what">${esc(standWords(r.best, t))}${r.won ? ` · <b>${esc(t.standWon)}</b>` : ''}</span></li>`).join('')}</ol></section>`;
+  return `<section class="dr-stand" aria-labelledby="dr-stand-h"><h3 id="dr-stand-h">${esc(t.standings)}</h3><ol>${rows.map(r => `<li data-dr-stand="${r.nation}"${r.won ? ' data-dr-won="1"' : ''}${r.you ? ' class="dr-you"' : ''}><span class="dr-flag" style="background:${NATION_FILL[r.nation]}">${rowSigil(r.nation)}</span><span class="dr-who">${esc(r.you ? t.standYou(nationName(r.nation)) : nationName(r.nation))}</span><span class="dr-what">${esc(standWords(r.best, t))}${r.won ? ` · <b>${esc(t.standWon)}</b>` : ''}</span></li>`).join('')}</ol></section>`;
 }
 /**
  * (a11y-audit A11Y-6) The result screen is a modal dialog (role="dialog" aria-modal="true"): while it stands, Tab and
