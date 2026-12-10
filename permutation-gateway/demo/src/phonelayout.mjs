@@ -799,6 +799,7 @@ export const LINE_MS = 4000;
  *           role="alert", it says what to do again and must be read; WCAG 2.2 SC 2.2.1 Timing Adjustable: no time limit is
  *           put on a message that asks for an action), a replay's read (`replay`), and a notice that carries an answer of
  *           its own (`item`: the away summary's "Seen", a prototype banner's "Send a host", a standing alarm)
+ *   'stay'  ONE line that stays (★ Q-PP-2 (a)): a warning with a deadline, below
  *   'line'  ONE line that leaves by itself after LINE_MS: the turn's card (`turn:…`) and every other notice (`n:…`). It is
  *           not lost: More → Notifications (the bell's list) keeps it, the polite live region has said it (app.mjs sayFeed).
  * Pure.
@@ -808,6 +809,11 @@ export function lineRule(key, item = null) {
   if (k.startsWith('turn:')) return 'line';
   if (!k.startsWith('n:')) return 'asis';
   if (item && (item.kind === 'away' || item.send || item.alarm)) return 'asis';
+  // (phone-play ★ Q-PP-2 (a), WAITS FOR r0ze: a warning with a deadline — the demo's goal warnings (goalhud.mjs WARNING →
+  //  `lead`: your castle attacked or taken, a rival one step from winning …), "an enemy may come" (`incoming`), a village
+  //  or land lost (`lost`) — is one line too but does not leave by itself: 'stay', until it is tapped, closed, or its own
+  //  life ends (hud/feed.mjs TOAST_MS; a warning told before the result is closed at the result, Q-V373-1 (a)))
+  if (item && (item.lead || item.kind === 'incoming' || item.lost)) return 'stay';
   return 'line';
 }
 /**

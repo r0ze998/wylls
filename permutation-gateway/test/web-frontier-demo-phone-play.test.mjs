@@ -184,3 +184,19 @@ test('★ Q-PP-1 (a): the play strip\'s race line is ONE clipped line, in sight 
   assert.equal(PL.SIDE_FULL.race, '#demo-goal .dg-race');
   assert.match(pl, /if \(raceTap\(e\.target, doc\)\) doc\.body\.classList\.toggle\(RACE_FULL\);/);
 });
+
+// ------------------------------------------------------------------ ★ Q-PP-2 (a) — WAITS FOR r0ze
+test('★ Q-PP-2 (a): a warning with a deadline is one line too, but does not leave by itself', () => {
+  assert.equal(PL.lineRule('n:dg:att:2:60', { kind: 'goal', lead: true }), 'stay', 'the demo\'s goal warnings (goalhud WARNING → lead): your castle attacked / taken, a rival close to winning');
+  assert.equal(PL.lineRule('n:dg:cap:2:60', { kind: 'goal', lead: false }), 'line', 'a success notice ("You took …") leaves');
+  assert.equal(PL.lineRule('n:in:60,0,1', { kind: 'incoming' }), 'stay', '"an enemy may come"');
+  assert.equal(PL.lineRule('n:hg:0,1,2:60', { kind: 'holding', lost: true }), 'stay', 'a village lost');
+  assert.equal(PL.lineRule('n:hn:0,1,2:1', { kind: 'holding' }), 'line');
+  assert.equal(PL.lineDue(0, 99_000, { stay: true }), false);
+  // the node carries its rule (CSS is the same one line); no timer is set for a 'stay' line
+  assert.match(pl, /if \(line\) node\.setAttribute\('data-dpl-line', rule\); else node\.removeAttribute\('data-dpl-line'\);/);
+  assert.match(pl, /stay: first\.getAttribute\('data-dpl-line'\) === 'stay'/);
+  assert.match(pl, /if \(first\.getAttribute\('data-dpl-line'\) !== 'stay'\) lineState\.timer = setTimeout\(/);
+  // goalhud marks its warnings `lead` (and closes them at the result: endWarnings, Q-V373-1 (a))
+  assert.match(gh, /demoGoal: a\.kind, lead: WARNING\(a\) \}/);
+});
