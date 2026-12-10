@@ -63,3 +63,61 @@ test('why the act is not a name: the demo\'s row takes the wait panel\'s first p
   assert.match(rest, /return outlookNext\(next, demoOutlook\(FS\), \{ buildTarget: guideNow\(\)\?\.kind === 'build' \}\)/);
   assert.match(APP, /hud\.renderNextRow\(restNext\(\)\)/);
 });
+
+// ------------------------------------------------------------------ owner Q-THP-1 (a), r0ze 2026-12-10 23:27
+// The keyless half of the post-join hit-test runs in every pull request (walletless-demo shard 3/3), so the script and
+// the page cannot drift apart unseen again. What keeps that run key-free is pinned here, as text.
+const WRAP = read('../demo/postjoin-hit-check.mjs'), CI = read('../../.github/workflows/ci.yml');
+const WCODE = WRAP.split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n');
+
+test('[K1] --keyless never presses the start button, sends no order, and counts signatures as --pre-join does', () => {
+  assert.match(CODE, /keyless: \{ type: 'boolean', default: false \}/);
+  assert.match(CODE, /if \(opt\['pre-join'\] && opt\.keyless\) \{[^}]*process\.exit\(64\); \}/, 'the two modes are never one run');
+  // the join: the world's keyless test join in place of the press on the start button
+  const i = CODE.indexOf('if (opt.keyless) {'), j = CODE.indexOf("} else await press('[data-stable=\"join-go\"]:not([disabled])');", i);
+  assert.ok(i > 0 && j > i, 'the start button is pressed only in the else of --keyless');
+  assert.match(CODE.slice(i, j), /testPlay\.join\(f\)/);
+  assert.equal(CODE.split('[data-stable="join-go"]:not([disabled])').length - 1, 1, 'one press on the start button in the whole script');
+  // the host: the world's test premise; the page's Train / Form a host orders only in the else
+  const k = CODE.indexOf('if (opt.keyless) {', j), e = CODE.indexOf('} else {', k), end = CODE.indexOf('const host = (await world()).me.hosts[0];', e);
+  assert.ok(k > j && e > k && end > e);
+  assert.match(CODE.slice(k, e), /testPlay\.placeHost\(\{ p: me\.village\[0\], q: me\.village\[1\], tile: me\.tile \}, 500\)/);
+  assert.doesNotMatch(CODE.slice(k, e), /data-act="(train|muster)"/, 'no order of the page in the keyless branch');
+  for (const order of ['.hand-pop [data-act="train"]:not([disabled])', '.hand-pop [data-act="muster"]:not([disabled])']) {
+    assert.equal(CODE.split(`press('${order}'`).length - 1, 1, order);
+    assert.ok(CODE.indexOf(`press('${order}'`) > e && CODE.indexOf(`press('${order}'`) < end, `${order} only in the signed branch`);
+  }
+  // the count at the end, the same lines as --pre-join
+  assert.match(CODE, /if \(opt\['pre-join'\] \|\| opt\.keyless\) \{\n\s*const g = await page\.evaluate\(\(\) => \[globalThis\.__smokeSigns, globalThis\.__smokePreflight, globalThis\.__smokeOtherKeys\]\);\n\s*check\(g\[0\] === 0 && g\[1\] <= 1,/);
+  assert.match(CODE, /check\(Array\.isArray\(g\[2\]\) && g\[2\]\.length === 0,/);
+  // muted in the page too (r0ze 2026-12-08), beside --mute-audio
+  assert.match(CODE, /chromium\.launch\(muted\(\{ headless: true \}\)\)/);
+  assert.match(CODE, /localStorage\.setItem\('ps-ffx:v1', JSON\.stringify\(\{ v: 1, muted: true \}\)\)/);
+});
+
+test('[K2] postjoin-hit-check.mjs is smoke-hit.mjs --keyless and nothing else', () => {
+  assert.match(WCODE, /if \(process\.argv\.slice\(2\)\.some\(a => \/\^--\(pre-join\|keyless\)\(=\|\$\)\/\.test\(a\)\)\) \{[^}]*process\.exit\(64\); \}/, 'the mode cannot be given or taken away');
+  assert.match(WCODE, /process\.argv\.push\('--keyless'\);\nawait import\('\.\/smoke-hit\.mjs'\);\s*$/);
+  assert.doesNotMatch(WCODE, /chromium|playwright|spawn|exec|fetch\(/, 'it starts nothing itself');
+  // (smoke-hit.mjs refuses a word it does not know: node:util parseArgs is strict by default)
+  assert.doesNotMatch(CODE, /strict: false/);
+});
+
+test('[K3] the keyless run is in the walletless-demo job (shard 3/3), two phone sizes, EN + JA, under the mute belt; the signed run only in key-tests', () => {
+  const job = CI.slice(CI.indexOf('\n  walletless-demo:\n'), CI.indexOf('\n  key-tests:\n')), keys = CI.slice(CI.indexOf('\n  key-tests:\n'));
+  assert.ok(job.length > 100, 'the walletless-demo job');
+  const steps = job.split('\n      - name: ').filter(s => /\n\s+run: [^\n]*postjoin-hit-check\.mjs/.test(s));
+  assert.equal(steps.length, 1, 'one step runs postjoin-hit-check.mjs');
+  const [step] = steps;
+  assert.match(step, /\n\s+if: matrix\.shard == '3\/3'\n/);
+  assert.match(step, /working-directory: permutation-gateway\/demo\n/);
+  assert.match(step, /NODE_OPTIONS: --import=\$\{\{ github\.workspace \}\}\/scripts\/browser\/mute-belt\.mjs\n/);
+  assert.match(step, /\n\s+run: node postjoin-hit-check\.mjs --dir dist-pages --origin "\$ORIGIN" --prefix "\$BASE" --view 360x640,390x844 --lang en,ja\s*(\n|$)/);
+  const minutes = Number(step.match(/timeout-minutes: (\d+)/)?.[1]);
+  assert.ok(minutes > 0 && minutes <= 8, `a bounded step (${minutes} min)`);
+  // outside key-tests smoke-hit.mjs itself runs only as --pre-join; the run with no flag is in key-tests
+  for (const l of job.split('\n').filter(x => /^\s+(run: )?node smoke-hit\.mjs/.test(x))) assert.match(l, /--pre-join/, l.trim());
+  assert.match(keys, /\n\s+node smoke-hit\.mjs\n/, 'the signed run stays in key-tests');
+  assert.doesNotMatch(keys, /postjoin-hit-check\.mjs/);
+  assert.match(read('../../docs/ci/KEY-FREE-CI.ja.md'), /Q-THP-1 = a、r0ze 2026-12-10 23:27/);
+});
