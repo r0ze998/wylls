@@ -159,8 +159,17 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
     await screen('welcome');
     await closeDrawer();
     // a traveler at the village makes the button its widest ("Travelers · 2 visiting"): the widest text it can have is put in
-    await page.evaluate(() => { globalThis.__hitWide = setInterval(() => { const b = document.getElementById('demo-trav-list'); const t = document.documentElement.lang === 'en' ? 'Travelers · 3 visiting' : '旅人・3人が来訪中'; if (b && b.textContent !== t) b.textContent = t; }, 50); });
+    // (triage-hit-postjoin: INTO the button's own parts — src/travelhud.mjs renderList: the words in .tl-full, the visitor
+    //  count in .tl-mini's <b> — never over them. Writing the button's textContent removed both parts, so on an upright
+    //  phone the compact chip of owner Q-503B-1 (a) could not be shown — "compact" then still held the full words — and
+    //  the button found no place at 360x640 beside the village card: "the Travelers button is there (hidden)")
+    await page.evaluate(() => { globalThis.__hitWide = setInterval(() => { const b = document.getElementById('demo-trav-list'); if (!b) return; const t = document.documentElement.lang === 'en' ? 'Travelers · 3 visiting' : '旅人・3人が来訪中';
+      const full = b.querySelector('.tl-full'), count = b.querySelector('.tl-mini b');
+      if (full && full.textContent !== t) full.textContent = t;
+      if (count && count.textContent !== '3') count.textContent = '3'; }, 50); });
     await screen('village', VILLAGE, { pill: true });
+    const parts = await page.evaluate(() => { const b = document.getElementById('demo-trav-list'); return { full: b?.querySelector('.tl-full')?.textContent ?? null, count: b?.querySelector('.tl-mini b')?.textContent ?? null, kids: b?.children.length ?? 0 }; });
+    check(parts.kids === 2 && /3/.test(parts.full ?? '') && parts.count === '3', `village: the Travelers button keeps its two parts with the widest words in them (${JSON.stringify(parts)})`);
     await dump();
     // the village card's own cards: Build, Train (trains), Form a host (forms), then the host's card
     await press('.hand-build'); await screen('build card', ['.hand-pop [data-act="build"]']);
@@ -193,7 +202,10 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
     await press('[data-act="compose-close"]');
     await closeDrawer();
     if (await page.locator('.hand [data-act="hand-close"]').count()) await press('.hand [data-act="hand-close"]', 2000);
-    await screen('plate and guide', width < 760 ? ['[data-act="ob-go"]'] : [], { pill: true });
+    // (triage-hit-postjoin: the phone's guide row is named by its own class, .next-row-go — hud/hud.mjs renderNextRow —, not
+    //  by what its press does: since recs-lp45-46 (owner Q-LP45-1 (a), 2026-12-02) the demo's row carries the wait panel's
+    //  first press, "Build: Farm (best tile)" = data-act "build", where it was "Open the build list" = data-act "ob-go")
+    await screen('plate and guide', width < 760 ? ['.next-row-go'] : [], { pill: true });
     await dump();
     for (const t of ['holding', 'hosts', 'marches', 'nation', 'more']) { if (await page.locator(`#tabs [data-tab="${t}"]`).count()) { await tab(t); await screen(`drawer ${t}`); await closeDrawer(); } }
     await screen('map again', [], { pill: true });
