@@ -4793,7 +4793,10 @@ export const HUD_ACTIONS = {
       if (!b) { if (tries > 0) go(tries - 1); return; }
       const a = globalThis.document?.activeElement;
       if (a && a !== globalThis.document.body && a.isConnected && a.dataset?.act !== 'home-begin' && a.dataset?.kbLand !== '1') return;
-      panel?.scrollIntoView?.({ block: 'nearest', behavior: 'auto' });
+      // (fix-lp84b, LP84-5: the card heads the drawer, as a new choice's card does — renderPanel `head.toHead`. `nearest` put
+      //  its foot on the drawer's foot, so the drawer opened at the land card's upkeep paragraph above "Choose your first
+      //  building": 1440x900 scrollTop 1,031, the card's head at y 322 under that paragraph)
+      panel?.scrollIntoView?.({ block: 'start', behavior: 'auto' });
       b.focus({ preventScroll: true });
     });
     go(8);

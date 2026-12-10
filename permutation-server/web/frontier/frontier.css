@@ -711,6 +711,9 @@ body[data-stage="none"] :is(.lenses, .map-btn[data-map="home"]) { display: none;
   #panel-title { flex: 1 1 auto; max-width: calc(50% - 60px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .panel-close { pointer-events: auto; border-color: transparent; background: none; box-shadow: none; }
   .panel[data-drawer="closed"] .panel-head { display: none; }
+  /* (fix-lp84b, LP84-5: "Choose your first building" brings this card to the sheet's head — its title stood under the
+     sheet's own title band, "Village" over "…building") */
+  #hp-build { scroll-margin-top: calc(var(--target) + 8px); }
   #panel-body { flex: none; overflow: visible; margin: 0 4px; padding: 10px 6px 4px; }
   /* at rest (and for the nation choice) the sheet is bell metal: no paper in it */
   .panel[data-drawer="closed"] #panel-body, .panel[data-kind="nation"] #panel-body { margin: 0; border: 0; background: none; color: var(--hud-ink); }

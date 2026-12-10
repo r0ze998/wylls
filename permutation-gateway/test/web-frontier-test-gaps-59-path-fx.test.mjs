@@ -194,12 +194,18 @@ test('the hold: reduced motion holds too; a bell from before the poll shortens t
   nores.eco.step(rec(39, [site(0, 0.2), site(5, 0.9)]));
   nores.eco.step(rec(40, [site(0, 0.2), site(5, 1, 40)]));
   assert.equal(nores.eco.holding(), false);
-  // effects off: the banner (information) is still asked for, the screen does not wait
+  // effects off: the screen does not wait; (fix-lp84b, LP84-8) with the result in the record no banner is shown — it stood
+  // full-width behind the result card, which says the same —; before a result the banner (information) still shows
   const off = holdRig('off');
   complete(off);
   assert.equal(off.eco.holding(), false);
   off.tick(ECO.BELL_WAIT_S * 1000); off.eco.flush();
-  assert.equal(off.banners().length, 1, 'off: the words remain');
+  assert.equal(off.banners().length, 0, 'off, with the result: no banner behind the result card');
+  const offNoRes = holdRig('off');
+  offNoRes.eco.step(rec(39, [site(0, 0.2), site(5, 0.9)]));
+  offNoRes.eco.step(rec(40, [site(0, 0.2), site(5, 1, 40)]));
+  offNoRes.tick(ECO.BELL_WAIT_S * 1000); offNoRes.eco.flush();
+  assert.equal(offNoRes.banners().length, 1, 'off, no result yet: the words remain');
   // the player's own completion holds as well
   const mine = holdRig('full');
   complete(mine, 0, [0]);
