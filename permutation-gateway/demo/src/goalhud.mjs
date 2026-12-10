@@ -2989,6 +2989,24 @@ export function resultClosedFocus(card, doc = card?.ownerDocument) {
  * the goal card's "Show the result" writes it again (cardHtml `reopen`).
  * `box.dataset.shownAt`: wall ms the screen was written (none: no guard — a fake page, an older box). Pure but for the clock.
  */
+/**
+ * (fix-lp83, loop-play83 LP83-4) On a short window (a phone sideways, 667x375) the card cannot show its "Victory / Defeat"
+ * headline and "Keep looking" at once: revealInCard scrolled the card down to the button and the player met the screen
+ * at its "Time …" line, the headline above the fold. The APG modal dialog pattern's own rule for this case: "if focusing
+ * the first interactive element would scroll the start of the content out of view, add tabindex=-1 to a static element
+ * at the top, such as the title, and focus it" (https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/). So the first
+ * focus goes to the headline (tabindex -1) when the headline and `look` do not both fit in the card's view (`pad` px
+ * clear of each edge); otherwise to `look`, as before. Tab from the headline goes round the buttons; Escape is still
+ * "Keep looking". → the element to focus (`look` when there is no layout, no headline or no card — node, a fake page).
+ */
+export function resultFirstFocus(box, look, pad = 8) {
+  const card = box?.querySelector?.('.dr-card'), h = box?.querySelector?.('#demo-result-title');
+  if (!card?.getBoundingClientRect || !h?.getBoundingClientRect || !look?.getBoundingClientRect) return look;
+  const ht = h.getBoundingClientRect().top, lb = look.getBoundingClientRect().bottom, room = card.clientHeight;
+  if (!(room > 0) || lb - ht + 2 * pad <= room) return look;
+  h.setAttribute?.('tabindex', '-1');
+  return h;
+}
 export const RESULT_GRACE_MS = 1_200;
 export function inResultGrace(box, now = Date.now()) {
   const at = Number(box?.dataset?.shownAt);
@@ -3010,7 +3028,7 @@ export function resultKeys(doc, { coverId = 'demo-cover', uprightId = 'demo-upri
     const b = box();
     if (!b || pulling || above() || b.contains(doc.activeElement)) return;
     pulling = true;
-    try { look(b)?.focus({ preventScroll: true }); } finally { pulling = false; }
+    try { resultFirstFocus(b, look(b))?.focus({ preventScroll: true }); } finally { pulling = false; }
   };
   doc.addEventListener('keydown', e => {
     const b = box();
