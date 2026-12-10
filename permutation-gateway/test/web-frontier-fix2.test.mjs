@@ -94,9 +94,9 @@ test('a village is drawn by code: four tiers with four silhouettes, the nation\'
   assert.deepEqual(PLATES.villagePlace({ hero: true }), { scale: PLATES.HERO.scale, x: PLATES.HERO.at.x, y: PLATES.HERO.at.y });
 });
 
-test('the hero of the screen: the camera stands a little further back (a hex some 80 to 90 px wide), and the viewer\'s own town is still the largest thing on the board', () => {
-  // (brief §12.1 moved the camera back from a hex of 115 px: the town is some 130 px across its palisade where it was 170)
-  for (const dpr of [1, 2]) { const hex = Math.sqrt(3) * RADIUS * heroZoom(dpr); assert.ok(hex >= 80 && hex <= 90, `dpr ${dpr}: a hex is ${hex.toFixed(1)} px wide at the middle`); }
+test('the hero of the screen: a hex some 100 to 110 px wide (zoom 1.4, owner Q-RMT-1), and the viewer\'s own town is still the largest thing on the board', () => {
+  // (brief §12.1 moved the camera back from a hex of 115 px to 85; zoom-14 (2026-12-10) brought it to 107, a little less on a dense screen)
+  for (const dpr of [1, 2]) { const hex = Math.sqrt(3) * RADIUS * heroZoom(dpr); assert.ok(hex >= 100 && hex <= 110, `dpr ${dpr}: a hex is ${hex.toFixed(1)} px wide at the middle`); }
   const ring = village.VILLAGE.ring[1] * PLATES.HERO.scale * RADIUS * heroZoom(1);
   // (the palisade's ring from side to side; the roads and the fields reach further)
   assert.ok(ring * 2 >= 125, `the ring is ${Math.round(ring * 2)} px wide`);
