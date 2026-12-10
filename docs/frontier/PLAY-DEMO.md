@@ -819,8 +819,8 @@ hand bar closes by itself, so the next step shows (Q-LP38-2 a). Its six steps:
    The guide's button opens the train and form cards set to enough troops to beat the nearest bandit camp even at the
    worst roll, rounded up to a hundred and never under 200 (owner r0ze 2026-11-29, Q-LP33-3). The camp is the one the
    march card would pick from that village (`hud/guide.mjs` `guideTroops`), so the figure is not the same for every
-   nation. On today's map Aster's Train and Form cards both open at 300 (loop-play84, main dcb3656a5; loop-play83 saw
-   its Train card at 500).
+   nation, nor for every village of one nation. In loop-play84 (main dcb3656a5) Aster's Train and Form cards both opened
+   at 300; in loop-play83 its Train card opened at 500 (why the two differ is not yet traced in the code).
    The cards still cap it at what your stores pay for and what your reserve holds. (Before: 200, which lost to the
    camp in a village's own province.)
 5. **"Your first march to empty land"**: "Select a host, then choose an empty tile within reach or another nation's
