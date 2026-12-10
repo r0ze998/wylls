@@ -183,6 +183,10 @@ export default {
   '蔵の上限（資源ごと）': 'Store cap (per resource)',
   '同時に建てられる数': 'Things under way at once',
   '村のまわり（マス）': 'Your village\'s land (tiles out)',
+  // (small-start: a promotion widens what the village sees, not its land)
+  '村から見える範囲（マス）': 'What your village sees (tiles out)',
+  '終わると、村から見える範囲がひとまわり広がります。': 'When it is done, your village sees one ring further.',
+  '建設の列をひとつ使います。終わると、村から見える範囲がひとまわり広がります。': 'It takes one place in the building queue. When it is done, your village sees one ring further.',
   '{0}（変わりません）': '{0} (unchanged)',
   '{0}への昇格を始める': 'Begin the promotion to {0}',
   '{0}への昇格': 'Promotion to {0}',

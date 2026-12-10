@@ -293,3 +293,15 @@ test('the demo turns it on (boot.mjs); the page reads it (viewer.mjs, app.mjs)',
   assert.match(src('../demo/src/boot.mjs'), /delay: DEMO\.delaySecs, smallStart: true, mapChanges/);
   assert.match(src('../../permutation-server/web/frontier/app.mjs'), /setSmallStartLand\(!!FS\.sample\?\.smallStart\);/);
 });
+
+test('page: under small start the promote card says the village sees further (not that its land grows); EN for each new line', async () => {
+  const hand = src('../../permutation-server/web/frontier/hud/hand.mjs');
+  assert.match(hand, /const small = !!smallStartOf\(FS\);/);
+  assert.match(hand, /small \? row\('home', L`村から見える範囲（マス）`/);
+  const EN = (await import('../../permutation-server/web/lang/en-frontier-hand.mjs')).default;
+  for (const ja of ['村から見える範囲（マス）', '終わると、村から見える範囲がひとまわり広がります。', '建設の列をひとつ使います。終わると、村から見える範囲がひとまわり広がります。']) assert.ok(EN[ja], ja);
+  const PLAY = (await import('../../permutation-server/web/lang/en-frontier-play.mjs')).default;
+  const legend = src('../../permutation-server/web/frontier/map/legend.mjs');
+  for (const m of legend.matchAll(/L`([^`]*1ターンに3マスまで[^`]*|[^`]*進軍が目的地に着くと[^`]*)`/g)) assert.ok(PLAY[m[1]], m[1]);
+  for (const en of [...Object.values(PLAY)].filter(v => /free tile/.test(v))) assert.doesNotMatch(en, /season/i);
+});
