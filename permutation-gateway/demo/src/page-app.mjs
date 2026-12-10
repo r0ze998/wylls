@@ -6,6 +6,7 @@ import * as fstate from '../../../permutation-server/web/frontier/fstate.mjs';
 import * as fmap from '../../../permutation-server/web/frontier/map/fmap.mjs';
 import * as fgeo from '../../../permutation-server/web/frontier/fgeo.mjs';
 import * as map from '../../../permutation-server/web/map.mjs';
+import * as fxbus from '../../../permutation-server/web/frontier/fx/bus.mjs';
 // the demo's bandit camps: a tent and its defenders over every standing camp (camphud.mjs, demo-npc-camps; before the
 // app's import line, apart from the goal card's lines after it, so the two PRs merge without a conflict here)
 import './freshstart.mjs';
@@ -51,7 +52,7 @@ import { startGoalHud } from './goalhud.mjs';
 import { startTravelHud } from './travelhud.mjs';
 import { startClashKeep } from './clashkeep.mjs';
 import { startPhoneLayout } from './phonelayout.mjs';
-import { startLoadCover } from './loadcover.mjs';
+import { startLoadCover, startLiftHoverGuard } from './loadcover.mjs';
 import { startMusic } from './bgmhud.mjs';
 import * as fxaudio from '../../../permutation-server/web/frontier/fx/audio.mjs';
 
@@ -64,6 +65,8 @@ fxaudio.setBellChoice(true);
 if (globalThis.__wyllsDemo?.modules) globalThis.__wyllsDemo.modules['fx/audio.mjs'] = fxaudio;
 
 if (globalThis.__wyllsDemo?.modules) Object.assign(globalThis.__wyllsDemo.modules, { 'fstate.mjs': fstate, 'map/fmap.mjs': fmap, 'fgeo.mjs': fgeo, '../map.mjs': map });
+// (fix-maplabels: the effects' bus too — demo/fix-maplabels-check.mjs plays each caption of the map through it, as the page does)
+if (globalThis.__wyllsDemo?.modules) Object.assign(globalThis.__wyllsDemo.modules, { 'fx/bus.mjs': fxbus });
 // path-science (WYL-16 path effects): the science path's Library tile state, Contribute flight, tech / world-first /
 // path-complete moments and the card's cap badges — visual only, from the goal record (pathfx-science.mjs)
 import { fx as pageFx } from '../../../permutation-server/web/frontier/fx/engine.mjs';
@@ -96,7 +99,7 @@ if (globalThis.document && villageLifeOn) pathFxChunk().then(({ installVillageLi
 // travelers (their markers on the map, the list and the talk / trade panel: travelhud.mjs) and its background music
 // (bgmhud.mjs: a bed per game state from frontier/bgm/, after the first gesture, its own on / off in the settings)
 if (globalThis.document) {
-  const start = () => { startLoadCover({ FS: fstate.FS }); startPhoneLayout(); startGoalHud(document, { FS: fstate.FS, invalidate: fstate.invalidate }); startTravelHud(); startClashKeep({ FS: fstate.FS, invalidate: fstate.invalidate }); startMusic({ FS: fstate.FS, invalidate: fstate.invalidate }); };
+  const start = () => { startLoadCover({ FS: fstate.FS }); startPhoneLayout(); startGoalHud(document, { FS: fstate.FS, invalidate: fstate.invalidate }); startTravelHud(); startClashKeep({ FS: fstate.FS, invalidate: fstate.invalidate }); startMusic({ FS: fstate.FS, invalidate: fstate.invalidate }); startLiftHoverGuard(); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
   else start();
 }

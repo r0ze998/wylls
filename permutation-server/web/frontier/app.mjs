@@ -69,6 +69,9 @@ import { readOverviews, forgetOverviewRefusals, ringMissMarks } from './map/over
 import * as hand from './hud/hand.mjs';
 import { plotsOn, plotOptions, plotPickLabel, plotTileWords, plotTileTag, plotMissText, plotYieldChips } from './hud/plots.mjs';
 import { isPlotItem } from './fplots.mjs';
+// (fix-lp67, owner Q-LP67-2 unit: the turn captions say what each building brought this turn — a line of its own, so the
+//  open PRs that edit the line above merge cleanly)
+import { plotTurnGains } from './hud/plots.mjs';
 import * as turnlist from './hud/turnlist.mjs';
 import * as waitPanel from './hud/waitpanel.mjs';
 import { demoOutlook, outlookNext } from './hud/outlook.mjs';
@@ -3862,7 +3865,8 @@ function publishNoGo() {
   noGoQueued = true;
   requestAnimationFrame(() => {
     noGoQueued = false;
-    const rects = noGoRects();
+    // (fix-fml1, Q-FML-1 (a): with the pieces the map's labels alone step round — the demo's goal card, hud/insets.mjs NO_GO_MAP)
+    const rects = noGoRects(undefined, { map: true });
     // the map's own top edge is a piece too, for the map alone: a nameplate that would stand half above it slides down
     // or is left out, like one under the dial (the second check: the spectator's 'Emar Town' plate was cut by the edge)
     const cr = $('frontier-map')?.getBoundingClientRect?.();
@@ -4276,8 +4280,9 @@ function ringToll(bell, left = null) {
     const h = hud.activeHolding(FS);
     // (recs-lp41-43, Q-LP43-3 (a): before Join — no nation yet, the nations sheet up — no banner; the bell and the dial only)
     fxEmit('bell', { turn: bell, home: h && Number.isInteger(h.tile) ? { p: h.p, q: h.q, tile: h.tile } : null, banner: tollBanner(FS) && !quiet, quiet });
-    // (buildings on tiles slice 2, Q-BLD-9: "+15" over each own building tile — fx/stage.mjs playPlotYields)
-    if (plotsOn(FS)) { const chips = plotYieldChips(FS, FS.chain?.now?.() ?? null); if (chips.length) fxEmit('plots:yield', { turn: bell, chips, home: FS.plots?.village ?? null }); }
+    // (buildings on tiles slice 2, Q-BLD-9: a caption over each own building tile — fx/stage.mjs playPlotYields; fix-lp67,
+    //  Q-LP67-2 unit: what each building brought into the stores over the turn that just ended, hud/plots.mjs plotTurnGains)
+    if (plotsOn(FS)) { const now = FS.chain?.now?.() ?? null, start = Number.isFinite(FS.clock?.genesisTs) ? bellStart(FS.clock.genesisTs, bell) : now; const chips = plotTurnGains(FS, Number.isFinite(start) && Number.isFinite(now) && start <= now ? start : now); if (chips.length) fxEmit('plots:yield', { turn: bell, chips, home: FS.plots?.village ?? null }); }
     const dial = $('bell-pill');
     if (dial?.classList && !quiet) { dial.classList.remove('toll'); void dial.offsetWidth; dial.classList.add('toll'); }
     // (a clock that runs fast: the page reads again now and when the turn before last is resolved)
