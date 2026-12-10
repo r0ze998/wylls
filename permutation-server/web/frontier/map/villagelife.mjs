@@ -183,7 +183,14 @@ export const CLOTHES = Object.freeze(['#efe6cf', '#c4573a', '#d9a43c', '#6f8f45'
 const SKIN = '#f0cfa4', DARK = 'rgba(34,24,16,0.9)', SHADOW = 'rgba(20,16,10,0.28)';
 
 /** One villager at (x, y) (its feet): a shadow, a dark outline, legs that stride while it walks, a body, a head; `h` its height. */
+// (char-motion, demo only behind its switch, Q-CM-7 (a): a walking villager bobs with its stride, one that stands sways a
+//  little; null = as before. `cmT` is this frame's clock, set by paintVillageLife only while the motion is on and full.
+//  The motion (people/charmotion.mjs, the same lazy chunk) says whether it is on through setVillageLifeMotion: no import here)
+let cmT = null, cmOn = null;
+/** (char-motion) `fn() → boolean`: whether the characters' motion is on; null (the default) = villagers as before. */
+export function setVillageLifeMotion(fn) { cmOn = typeof fn === 'function' ? fn : null; }
 function figure(ctx, x, y, h, cloth, moving, step, load) {
+  if (cmT !== null) { if (moving) y -= Math.abs(Math.sin(step * TAU)) * h * 0.12; else x += Math.sin(cmT * 1.7 + x * 0.37) * h * 0.06; }
   const w = h * 0.42, o = Math.max(0.5, h * 0.09);
   ctx.fillStyle = SHADOW; ctx.fillRect(x - w * 0.8, y - h * 0.06, w * 1.6, h * 0.14);
   // the outline first (reads on pale and dark ground)
@@ -204,7 +211,8 @@ function figure(ctx, x, y, h, cloth, moving, step, load) {
 function cart(ctx, x0, y, s, face, step, moving) {
   // (facing left: the same picture mirrored about its middle)
   if (face < 0) { ctx.save?.(); ctx.translate?.(2 * x0, 0); ctx.scale?.(-1, 1); }
-  const x = x0, h = s * 0.42, bob = moving ? Math.sin(step * TAU * 2) * s * 0.02 : 0;
+  // (char-motion: a cart on the move jolts over the ruts — twice the bob, never below the axle line)
+  const x = x0, h = s * 0.42, bob = moving ? Math.sin(step * TAU * 2) * s * 0.02 * (cmT !== null ? 2 : 1) : 0;
   ctx.fillStyle = DARK; ctx.fillRect(x - s / 2 - 1, y - h - 1 + bob, s + 2, h * 0.75 + 2);
   ctx.fillStyle = '#8b6338'; ctx.fillRect(x - s / 2, y - h * 0.75 + bob, s * 0.62, h * 0.45);                 // the box
   ctx.fillStyle = '#d9c79a'; ctx.fillRect(x - s / 2 + s * 0.05, y - h + bob, s * 0.5, h * 0.3);                // sacks
@@ -229,6 +237,7 @@ export function paintVillageLife(ctx, st) {
   stat.villages = 0; stat.walkers = 0; stat.buyers = 0; stat.carts = 0; stat.lights = 0; stat.puffs = 0; stat.markets = 0; stat.links = 0; stat.hidden = 0;
   if (st.mode === 'off' || !(density > 0)) return 0;
   const T = st.t ?? 0, px = st.px ?? 1, tiles = st.tiles ?? [], sel = st.selected ?? null;
+  cmT = !still && cmOn?.() ? T : null;
   // 1. the land a mark may stand on: in sight, not water, not kept, not the selected tile, not under a host
   const byId = new Map(), open = new Set(), lives = [], own = [];
   const blocked = new Set(), wet = new Set(), hostPts = [];

@@ -24,6 +24,7 @@ import { tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { project } from '../../../permutation-server/web/map.mjs';
 import { LINES } from '../../screens/travelers.mjs';
 import { redrawLoop } from './redraw.mjs';
+import { charMotion } from '../../../permutation-server/web/frontier/people/charmotion-hook.mjs';
 import { inCover } from './loadcover.mjs';
 import { COVER_ID } from './loadcover.mjs';
 
@@ -505,7 +506,7 @@ export function startTravelHud(doc = globalThis.document) {
       if (!s || !Number.isFinite(s.x) || s.x < 0 || s.y < 132 || s.x > innerWidth || s.y > innerHeight) continue;
       // (demo-phone-layout2, loop-play36 nit-8: on a village's tile — a visit — the marker stands above the village's name
       //  plate, as the map's own captions do (fx/effects.mjs tag, map/fmap.mjs pileRise); "Tamsin" lay on "Dabourne Hamlet")
-      want.set(x.id, { x: Math.round(s.x), y: Math.round(overPlate(s.y, plateOf(x, into))), visiting: !!x.visiting, name: x.name[LANG()], w: worldAt(x, into) });
+      want.set(x.id, { x: Math.round(s.x), y: Math.round(overPlate(s.y, plateOf(x, into))), visiting: !!x.visiting, name: x.name[LANG()], w: worldAt(x, into), walk: !!x.walking && into < 0.999 });
     }
     // (each marker is one element for as long as it is on screen, moved in place: a walking traveler's marker was made anew
     //  at every step, so a press that began on it could end on its replacement and not count — verify-pr332)
@@ -520,6 +521,9 @@ export function startTravelHud(doc = globalThis.document) {
       }
       // (prep-503hit: the world point it stands on, for the nudge's aim under the cover — a property, no attribute: no page change)
       el._w = m.w;
+      // (char-motion, demo only behind its switch, Q-CM-7 (a): a walking traveler steps, one that stands breathes — the CSS of
+      //  people/charmotion.mjs; without the switch no attribute is written)
+      if (charMotion()) { const w = m.walk ? '1' : '0'; if (el.dataset.cmWalk !== w) el.dataset.cmWalk = w; }
       const l = `${m.x}px`, t = `${m.y}px`;
       if (el.style.left !== l) el.style.left = l;
       if (el.style.top !== t) el.style.top = t;

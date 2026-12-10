@@ -32,6 +32,7 @@ import { NATION_FILL, NATION_DARK } from '../../../permutation-server/web/fronti
 import { lang } from '../../../permutation-server/web/lang.mjs';
 import { CIV_NAMES } from '../../../permutation-server/web/i18n.mjs';
 import { markSigil } from './marksigil.mjs';
+import { charMotion } from '../../../permutation-server/web/frontier/people/charmotion-hook.mjs';
 
 const KEYS = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
 const nationName = n => (Number.isInteger(n) && n >= 0 && n < 6 ? CIV_NAMES[KEYS[n]] : '—');
@@ -438,7 +439,9 @@ export function createEconomyFx({ fx = pageFx, motion = pageMotion, now = () => 
       const f = ease(Math.max(0, k)) * (gl.pts.length - 1), i = Math.min(gl.pts.length - 2, Math.floor(f)), u = f - i;
       const a = gl.pts[i], b = gl.pts[i + 1], end = gl.pts[gl.pts.length - 1];
       const p = shownBy(a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u), q = shownBy(end.x, end.y);
-      el.style.translate = p && q ? `${(p.x - q.x).toFixed(1)}px ${(p.y - q.y).toFixed(1)}px` : '';
+      // (char-motion, demo only behind its switch, Q-CM-7 (a): the cart jolts over the road as it glides; 0 = as before)
+      const cmC = charMotion(), bump = cmC ? cmC.cartBump(k, id) : 0;
+      el.style.translate = p && q ? `${(p.x - q.x).toFixed(1)}px ${(bump ? p.y - q.y - bump : p.y - q.y).toFixed(1)}px` : '';
       n++;
     }
     if (glides.size) wake?.(16);
