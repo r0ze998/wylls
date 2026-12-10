@@ -141,7 +141,8 @@ test('the look object: which sprite a tile\'s ground is, and when the first art 
   const bc = look.of(bq, 3, true);
   assert.equal(bc.coast, true);
   assert.equal(spriteOf(bc, 'grassland'), bc.b === 'mist' ? spriteOf(bl, 'grassland') : `${bc.b}_coast_grassland_1`);
-  assert.match(spriteOf(bc, 'hills'), new RegExp(`^${bc.b}_hills_[1-3]$`), 'a biome coast of another kind: the biome\'s own');
+  // (tile-variety-6: the biome's own coast hills — coast6.py; the mist still its inland hills)
+  assert.match(spriteOf(bc, 'hills'), new RegExp(bc.b === 'mist' ? `^mist_hills_[1-3]$` : `^${bc.b}_coast_hills_[1-2]$`), 'a biome coast of hills: the biome\'s coast hills');
   // (the viewer's home province is temperate whatever the climate: owner 22:11 Q-VPR608-1 (b))
   assert.equal(look.of(bq, 3, false, true).b, '');
   assert.equal(spriteOf(bl, 'mountain'), null); assert.equal(spriteOf(plain, 'grassland'), null);
@@ -157,13 +158,14 @@ test('the art: every sprite a look can ask for is in art/looks at the three size
   for (const g of Object.keys(PICTURES.coast)) for (let v = 1; v <= PICTURES.coast[g]; v++) names.push(`coast_${g}_${v}`);
   for (const b of BIOMES) for (const g of LOOK_GROUNDS) for (let v = 1; v <= PICTURES.biome[g]; v++) names.push(`${b}_${g}_${v}`);
   // (tiles-all: tile-art-3 #621's biome coasts, one each — the mist's (jade) stay in the folder unused: owner 22:11 grey-teal)
-  for (const b of BIOMES) for (const g of Object.keys(PICTURES.biomeCoast)) for (let v = 1; v <= PICTURES.biomeCoast[g]; v++) names.push(`${b}_coast_${g}_${v}`);
-  assert.equal(names.length, 124);
+  // (tile-variety-6: coast6.py's second and third beaches and two coast hills per biome — not the mist's)
+  for (const b of BIOMES) for (const g of Object.keys(PICTURES.biomeCoast)) for (let v = 1; v <= PICTURES.biomeCoast[g]; v++) if (b !== 'mist' || (v === 1 && g !== 'hills')) names.push(`${b}_coast_${g}_${v}`);
+  assert.equal(names.length, 148);
   for (const g of LOOK_GROUNDS) assert.ok(PICTURES.temperate[g] >= VARIANTS - 3 && PICTURES.biome[g] >= BIOME_VARIANTS);
   let total = 0;
   for (const [size, w, h] of [['@0.5x', 44, 52], ['@1x', 88, 104], ['@2x', 176, 208]]) {
     const dir = new URL(`${size}/`, ART);
-    assert.deepEqual(readdirSync(dir).sort(), names.map(n => `${n}.webp`).sort(), `${size}: the 124 sprites and nothing else`);
+    assert.deepEqual(readdirSync(dir).sort(), names.map(n => `${n}.webp`).sort(), `${size}: the 148 sprites and nothing else`);
     for (const n of names) {
       const f = new URL(`${n}.webp`, dir), d = readFileSync(f);
       total += d.length;

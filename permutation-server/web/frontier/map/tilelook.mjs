@@ -46,7 +46,8 @@ export const PICTURES = Object.freeze({
   coast: Object.freeze({ grassland: 3, plains: 3, hills: 3, water: 3, forest: 2, mountain: 2 }),
   // (tiles-all: tile-art-3 #621's coast grounds — `<biome>_coast_<grassland|plains>_1`; the mist's were made jade, so the
   //  grey-teal mist (owner 22:11) keeps its own pictures on the shore)
-  biomeCoast: Object.freeze({ grassland: 1, plains: 1 }),
+  // (tile-variety-6: two more beaches per biome and the biome's own coast hills — docs/frontier/art/tilevariety6/_src/coast6.py)
+  biomeCoast: Object.freeze({ grassland: 3, plains: 3, hills: 2 }),
 });
 /** The name of a tile's own sprite in art/looks for its look `lk` (createTileLook().of) and its kind of ground, or null. */
 export function spriteOf(lk, name, kind = name) {

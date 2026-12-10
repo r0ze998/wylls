@@ -60,6 +60,13 @@
    "dE": 53.8,
    "sha256": "f0ad5f4d0ae8f8ffe0d7864878c0f1f511fd62fdb281028dcdc603f142746c57"
   },
+  "cairn": {
+   "main": "#80848a",
+   "share": 0.91,
+   "nearest": "Borealis",
+   "dE": 37.6,
+   "sha256": "c2994fd55beb242dd4a747dbf6cbbbf8dc688be6be305889fa5fcd9d65349e82"
+  },
   "camp": {
    "main": "#986340",
    "share": 0.6,
@@ -262,6 +269,13 @@
    "dE": 16.4,
    "sha256": "766a4467622984c158c8173e63f98f79ea603e18578c6b95fb4a4b6d3d12f6fd"
   },
+  "menhir": {
+   "main": "#6c7179",
+   "share": 0.89,
+   "nearest": "Borealis",
+   "dE": 40.8,
+   "sha256": "a85c431b021c556d66dfe7119a015bdac118aeba140bf211dc5da5d1e552a29a"
+  },
   "mesa": {
    "main": "#ba5838",
    "share": 0.94,
@@ -311,6 +325,27 @@
    "dE": 69.3,
    "sha256": "134030792cc4d4b830a209c5617f8b31542eb3d8dde7be7bd963397f3ca97009",
    "flame": true
+  },
+  "outcrop_emerald": {
+   "main": "#2ada61",
+   "share": 0.94,
+   "nearest": "Cinder",
+   "dE": 74.1,
+   "sha256": "dbb2a00a442936e70a9b1f7053c6e18dae162ab216f86930319ca9ae54e5bba7"
+  },
+  "outcrop_rose": {
+   "main": "#e772ab",
+   "share": 0.99,
+   "nearest": "Aster",
+   "dE": 45.7,
+   "sha256": "dae8cea672beb07345f0b1f6958f9f074ee0c546d8f77f1d80fa15c56b6b45fe"
+  },
+  "outcrop_smoke": {
+   "main": "#b1b04a",
+   "share": 0.94,
+   "nearest": "Cinder",
+   "dE": 31.2,
+   "sha256": "b1709dbc15b60c7b83a8c8c1fa679b234513bc6bda8f23f2fb11fbb09a78b5e2"
   },
   "p_boat": {
    "main": "#6d4b2c",
@@ -431,6 +466,13 @@
    "nearest": "Borealis",
    "dE": 51.4,
    "sha256": "6c5d3c57d3b3ab2064bc172e26fa071fdd3a7dad3eb5454a4f170a619135951a"
+  },
+  "stakes": {
+   "main": "#785a3a",
+   "share": 0.65,
+   "nearest": "Fjordal",
+   "dE": 52.8,
+   "sha256": "44e33d526bae1af3113408c961b46f3f7227289a73c7020bddd530833d502ecf"
   },
   "statue": {
    "main": "#2a8570",

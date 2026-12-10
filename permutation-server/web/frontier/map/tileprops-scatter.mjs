@@ -31,7 +31,7 @@ export function tileHash(q, r, salt) {
   return h >>> 0;
 }
 const unit = (q, r, salt) => tileHash(q, r, salt) / 4294967296;
-export const TILE_PROP_SALT = Object.freeze({ landmark: 100, keep: 101, tree: 102, meadow: 103, which: 104, wood: 105, region: 106, region2: 107, placeX: 108, placeY: 109, form: 110, other: 111, third: 112, coast: 113 });
+export const TILE_PROP_SALT = Object.freeze({ landmark: 100, keep: 101, tree: 102, meadow: 103, which: 104, wood: 105, region: 106, region2: 107, placeX: 108, placeY: 109, form: 110, other: 111, third: 112, coast: 113, outcrop: 114, fieldKind: 118, field: 132, fieldX: 133, fieldY: 134 });
 
 /**
  * Every prop: `flat` lies on the ground (drawn with it), the rest stands. Names are the sprite files'. `box` is the
@@ -99,6 +99,11 @@ export const TILE_PROPS = Object.freeze({
   giantlily: { box: [9, 35, 79, 84] }, sunkenshrine: { box: [9, 17, 83, 83] }, mangrove: { box: [14, 6, 83, 82] },
   millruin: { box: [6, 16, 83, 80] }, greatoak: { box: [7, 0, 83, 79] }, henge: { box: [7, 12, 83, 79] }, dolmen: { box: [5, 17, 83, 80] },
   mesa: { box: [11, 7, 85, 78] }, crystal_silver: { box: [15, 14, 83, 69] }, moonpool: { box: [6, 3, 79, 80] },
+  // (tile-variety-6: crystal outcrops lying with the ground — CRYSTAL_FIELD;
+  //  docs/frontier/art/tilevariety6/_src/outcrops6.py), and nobody's exploration marks — a cairn, a lone standing stone,
+  //  plain survey stakes (props6.py; a nation's own stakes are the win-path art survey_<n>)
+  cairn: { box: [17, 15, 76, 75] }, menhir: { box: [16, 12, 80, 70] }, stakes: { box: [11, 24, 83, 78] },
+  outcrop_emerald: { flat: true, box: [10, 29, 83, 77] }, outcrop_rose: { flat: true, box: [10, 29, 83, 79] }, outcrop_smoke: { flat: true, box: [10, 29, 83, 78] },
 });
 /** (tiles-all) What stands on a landmark spot of open land that touches water, per biome (tile-art-3's coast props): taken with COAST_SHARE. */
 export const TILE_PROP_COAST = Object.freeze({ temperate: { lighthouse_ruin: 3, tidepools: 2 }, sand: { tidepools: 3 } });
@@ -108,15 +113,15 @@ export const COAST_SHARE = 0.45;
 export const TILE_PROP_MIX = Object.freeze({
   grassland: { landmark: 1, tree: 0.18, meadow: 0.14,
     landmarks: { ruin_arch: 3, ruin_temple: 2, ruin_tower: 2, stones: 2, fountain: 2, camp: 2, campfire: 2, beastden: 1, monolith: 2, boulders: 2, mushrooms: 2, berries: 2, crystal_blue: 1,
-      statue: 2, windmill: 3, aqueduct: 2, totem: 1, shroomring: 2, sunflowers: 3, bazaar: 2, waterfall: 1, millruin: 2, greatoak: 3, henge: 2, dolmen: 2 },
+      statue: 2, windmill: 3, aqueduct: 2, totem: 1, shroomring: 2, sunflowers: 3, bazaar: 2, waterfall: 1, millruin: 2, greatoak: 3, henge: 2, dolmen: 2, cairn: 2, menhir: 2, stakes: 1 },
     trees: { tree_oak: 4, tree_blossom: 3, tree_maple: 2, tree_ginkgo: 2, tree_birch: 3, tree_poplar: 2 }, meadows: { meadow_red: 3, meadow_blue: 3, meadow_gold: 2, meadow_violet: 3 } },
   plains: { landmark: 1, tree: 0.12, meadow: 0.1,
     landmarks: { ruin_temple: 3, ruin_arch: 2, ruin_tower: 2, stones: 2, monolith: 2, camp: 3, campfire: 2, crag: 3, boulders: 2, crystal_amber: 2, beastden: 1, berries: 1,
-      windmill: 3, obelisk: 2, pumpkins: 3, sunflowers: 3, statue: 2, aqueduct: 2, bazaar: 2, dragonbones: 1, millruin: 3, henge: 2, dolmen: 3 },
+      windmill: 3, obelisk: 2, pumpkins: 3, sunflowers: 3, statue: 2, aqueduct: 2, bazaar: 2, dragonbones: 1, millruin: 3, henge: 2, dolmen: 3, cairn: 2, menhir: 2, stakes: 2 },
     trees: { tree_dead: 2, tree_poplar: 3, tree_oak: 2, tree_pine: 2, tree_ginkgo: 1 }, meadows: { meadow_gold: 3, meadow_red: 3 } },
   hills: { landmark: 1, tree: 0.12, meadow: 0.08,
     landmarks: { crystal_blue: 3, crystal_violet: 3, crystal_amber: 3, crag: 3, boulders: 2, vent: 2, monolith: 2, stones: 2, ruin_tower: 3, beastden: 2,
-      geode: 3, waterfall: 4, dragonbones: 2, totem: 2, statue: 1, hotspring: 2 },
+      geode: 3, waterfall: 4, dragonbones: 2, totem: 2, statue: 1, hotspring: 2, cairn: 3, menhir: 2 },
     trees: { tree_pine: 4, tree_birch: 2, tree_maple: 2, tree_dead: 1 }, meadows: { meadow_violet: 3, meadow_blue: 2 } },
   forest: { landmark: 0.45, tree: 0, meadow: 0,
     landmarks: { mushrooms: 4, crystal_violet: 2, ruin_tower: 2, monolith: 1, beastden: 2, tree_oak: 3, tree_blossom: 1, shroomring: 3, totem: 2, bamboo: 2, statue: 1 }, trees: {}, meadows: {} },
@@ -127,12 +132,12 @@ export const TILE_PROP_MIX = Object.freeze({
  * (grassland, plains, hills) and in its woods instead, and the species its woods turn to.
  */
 export const TILE_PROP_BIOME = Object.freeze({
-  sand: { landmarks: { cactus: 5, palms: 3, crag: 3, ruin_temple: 2, ruin_arch: 2, camp: 2, beastden: 1, monolith: 1, crystal_amber: 2, obelisk: 4, dragonbones: 3, bazaar: 2, statue: 2, mesa: 4 }, trees: { cactus: 3, palms: 2, tree_dead: 1 }, meadows: { meadow_gold: 1 }, meadow: 0.04, wood: ['tree_dead', null] },
-  snow: { landmarks: { snowpines: 5, crystal_blue: 4, stones: 2, ruin_tower: 2, monolith: 2, boulders: 1, camp: 1, icespires: 5, hotspring: 3, totem: 1, mammoth: 3, icecave: 3 }, trees: { snowpines: 4, tree_pine: 1, tree_dead: 1 }, meadows: {}, meadow: 0, wood: ['tree_pine', 'tree_dead', null] },
+  sand: { landmarks: { cactus: 5, palms: 3, crag: 3, ruin_temple: 2, ruin_arch: 2, camp: 2, beastden: 1, monolith: 1, crystal_amber: 2, obelisk: 4, dragonbones: 3, bazaar: 2, statue: 2, mesa: 4, stakes: 1 }, trees: { cactus: 3, palms: 2, tree_dead: 1 }, meadows: { meadow_gold: 1 }, meadow: 0.04, wood: ['tree_dead', null] },
+  snow: { landmarks: { snowpines: 5, crystal_blue: 4, stones: 2, ruin_tower: 2, monolith: 2, boulders: 1, camp: 1, icespires: 5, hotspring: 3, totem: 1, mammoth: 3, icecave: 3, cairn: 3 }, trees: { snowpines: 4, tree_pine: 1, tree_dead: 1 }, meadows: {}, meadow: 0, wood: ['tree_pine', 'tree_dead', null] },
   ash: { landmarks: { vent: 5, obsidian: 5, crag: 2, ruin_tower: 2, beastden: 2, crystal_amber: 2, lavaarch: 5, dragonbones: 3, hotspring: 1, basalt: 4, embertree: 3 }, trees: { tree_dead: 3, obsidian: 1, embertree: 1 }, meadows: {}, meadow: 0, wood: ['tree_dead'] },
-  mist: { landmarks: { glowshrooms: 5, crystal_silver: 4, moonpool: 3, monolith: 3, stones: 3, ruin_arch: 2, fountain: 2, shroomring: 4, geode: 3, bamboo: 3, statue: 2 }, trees: { tree_blossom: 2, tree_poplar: 1, tree_dead: 1, glowshrooms: 1 }, meadows: { meadow_blue: 1 }, meadow: 0.1, wood: ['tree_poplar', 'tree_blossom', null] },
+  mist: { landmarks: { glowshrooms: 5, crystal_silver: 4, moonpool: 3, monolith: 3, stones: 3, ruin_arch: 2, fountain: 2, shroomring: 4, geode: 3, bamboo: 3, statue: 2, menhir: 2 }, trees: { tree_blossom: 2, tree_poplar: 1, tree_dead: 1, glowshrooms: 1 }, meadows: { meadow_blue: 1 }, meadow: 0.1, wood: ['tree_poplar', 'tree_blossom', null] },
   // (tiles-all: tile-art's sixth biome, the swamp — bog trees, toadstools and old stones; verify-pr608/609: it had no set)
-  swamp: { landmarks: { mushrooms: 4, shroomring: 3, tree_dead: 3, ruin_tower: 2, stones: 2, beastden: 2, glowshrooms: 2, bamboo: 2, totem: 1, sunkenshrine: 3, mangrove: 4 }, trees: { tree_dead: 3, tree_poplar: 1, mushrooms: 1, mangrove: 2 }, meadows: {}, meadow: 0, wood: ['tree_dead', 'tree_poplar', null] },
+  swamp: { landmarks: { mushrooms: 4, shroomring: 3, tree_dead: 3, ruin_tower: 2, stones: 2, beastden: 2, glowshrooms: 2, bamboo: 2, totem: 1, sunkenshrine: 3, mangrove: 4, menhir: 1 }, trees: { tree_dead: 3, tree_poplar: 1, mushrooms: 1, mangrove: 2 }, meadows: {}, meadow: 0, wood: ['tree_dead', 'tree_poplar', null] },
 });
 export const TILE_BIOMES = Object.freeze(['temperate', 'sand', 'snow', 'ash', 'mist', 'swamp']);
 /** The species a temperate wood's region may turn to (null: the wood stays firs and crowns), and how much of it turns. */
@@ -141,7 +146,35 @@ export const WOOD_SHARE = Object.freeze({ first: 0.3, second: 0.12, rare: 0.03, 
 /** A wood's sprite tree against the code-drawn tree it stands for: the sprite's scale per unit of that tree's size (a birch is three stems: smaller). */
 export const WOOD_SCALE = Object.freeze({ tree_birch: 0.64, tree_poplar: 0.75, tree_blossom: 0.7, tree_dead: 0.8 });
 /** Sizes (of the sprite's own cell; the sprites are made large: a landmark fills half to two thirds of its hex): a landmark, a great tree, a grove's piece, a wood's tree (times the code tree's size), a meadow. */
-export const TILE_PROP_SIZE = Object.freeze({ landmark: 1, great: 1.12, grove: 0.62, wood: 0.8, meadow: 1 });
+export const TILE_PROP_SIZE = Object.freeze({ landmark: 1, great: 1.12, grove: 0.62, wood: 0.8, meadow: 1, outcrop: 1 });
+
+/**
+ * (tile-variety-6, reports/tile-variety.md row 「水晶」, Q-TV-11 ★: visual only — the card keeps the land's own name)
+ * Crystal country: rare patches of open land (grassland, plains, hills) where crystal outcrops break through the
+ * ground. A patch is a cell of a jittered grid of `cell` tiles (each cell's seed point moved by its own hash; a tile
+ * belongs to the nearest seed: organic edges, not squares); `share` of the cells are crystal country, each of one
+ * colour (`kinds`); inside, `tile` of the open tiles that carry no landmark or tree lie under an outcrop. Outcrops are
+ * FLAT props: baked into the province's still ground bitmap under units, marks and the selection (no per-frame cost).
+ * No two ring props or holdings are involved: an outcrop has no ring shape and nothing reads it.
+ * (The field's salts 132..134 were chosen among the free ones so that the walletless demo's fixed map — every player's
+ *  home the same — shows crystal country on the land a new player has surveyed: five outcrops in two colours within
+ *  four tiles of the village at turn 6 (with 115..117 the nearest was 14 tiles away, under fog). About 13 % of the map.)
+ */
+export const CRYSTAL_FIELD = Object.freeze({ cell: 5, share: 0.14, tile: 0.55, kinds: Object.freeze(['outcrop_emerald', 'outcrop_rose', 'outcrop_smoke']) });
+/** The outcrop colour of crystal country at hex (q, r), or null where (q, r) is not in it. Pure: (q, r) alone. */
+export function crystalFieldAt(q, r) {
+  const N = CRYSTAL_FIELD.cell, cq = Math.floor(q / N), cr = Math.floor(r / N);
+  let best = Infinity, bq = 0, br = 0;
+  for (let dq = -1; dq <= 1; dq++) for (let dr = -1; dr <= 1; dr++) {
+    const gq = cq + dq, gr = cr + dr;
+    const sq = (gq + unit(gq, gr, TILE_PROP_SALT.fieldX)) * N, sr = (gr + unit(gq, gr, TILE_PROP_SALT.fieldY)) * N;
+    const a = q - sq, b = r - sr, d = a * a + a * b + b * b;   // (hex distance², axial)
+    if (d < best) { best = d; bq = gq; br = gr; }
+  }
+  if (unit(bq, br, TILE_PROP_SALT.field) >= CRYSTAL_FIELD.share) return null;
+  const K = CRYSTAL_FIELD.kinds;
+  return K[tileHash(bq, br, TILE_PROP_SALT.fieldKind) % K.length];
+}
 
 const DIRS = [[0, -1], [-1, 0], [-1, 1], [0, 1], [1, 0], [1, -1]];
 const OPEN = new Set(['grassland', 'plains', 'hills']);
@@ -187,7 +220,7 @@ export function tilePropsFor(q, r, name, nb = () => null, biome = 'temperate') {
   const landmarks = B && name !== 'water' ? B.landmarks : base.landmarks, trees = B && open ? B.trees : base.trees;
   const meadows = B && open ? B.meadows : base.meadows, meadowChance = B && open ? B.meadow : base.meadow;
   const flat = [], tall = [];
-  let clear = 0;
+  let clear = 0, outcrop = null;
   const jx = (unit(q, r, TILE_PROP_SALT.placeX) - 0.5) * 0.12, jy = (unit(q, r, TILE_PROP_SALT.placeY) - 0.5) * 0.08;
   const which = unit(q, r, TILE_PROP_SALT.which);
   if (landmarkSpot(q, r) && unit(q, r, TILE_PROP_SALT.keep) < base.landmark) {
@@ -204,6 +237,9 @@ export function tilePropsFor(q, r, name, nb = () => null, biome = 'temperate') {
       (TILE_PROPS[id].flat ? flat : tall).push(item);
       if (name === 'forest') clear = great ? 0.36 : 0.56;
     }
+  } else if (open && unit(q, r, TILE_PROP_SALT.outcrop) < CRYSTAL_FIELD.tile && (outcrop = crystalFieldAt(q, r))) {
+    // (tile-variety-6: crystal country — an outcrop lies on the tile instead of a tree or a meadow)
+    flat.push({ id: outcrop, x: jx, y: 0.02 + jy, s: TILE_PROP_SIZE.outcrop });
   } else if (unit(q, r, TILE_PROP_SALT.tree) < base.tree) {
     const id = weighted(trees, which);
     if (!id.startsWith('tree_') || unit(q, r, TILE_PROP_SALT.form) < 0.55) tall.push({ id, x: jx, y: 0.06 + jy, s: id.startsWith('tree_') ? TILE_PROP_SIZE.great : TILE_PROP_SIZE.landmark * 0.86 });

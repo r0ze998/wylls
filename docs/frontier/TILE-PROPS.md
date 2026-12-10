@@ -22,6 +22,8 @@ would touch a rule is a Q-TV question of the tile-variety proposal.
 | Growth | `mushrooms`, `berries` | grassland, plains, woods |
 | Meadows (flat) | `meadow_red`, `meadow_blue`, `meadow_gold`, `meadow_violet` | grassland, plains, hills |
 | Water | `lilies` (flat; inland water), `reef` (off a shore) | water beside land |
+| Crystal country (flat) | `outcrop_emerald`, `outcrop_rose`, `outcrop_smoke` — low crystals breaking through bedrock, lying with the ground | open land inside a rare patch of crystal country (`crystalFieldAt`, see below) |
+| Exploration marks (nobody's) | `cairn` (piled stones, a pale rag), `menhir` (one grey standing stone, lichen, a cut spiral — no glow), `stakes` (plain wooden survey stakes, a cord, a surveyor's tripod: no nation colour — a nation's own stakes are the win-path art `survey_<n>`) | grassland, plains, hills; cairn on snow, menhir in the mist and the swamp, stakes on sand |
 | The biomes' own | sand: `cactus`, `palms` (an oasis) · snow: `snowpines` (and the blue crystal as ice) · ash: `obsidian`, `vent` anywhere · mist: `glowshrooms` (and violet crystal) | where tile-art's `biomeAt(q, r)` says so (see below) |
 
 70 sprites × 3 sizes (`art/tileprops/@{0.5x,1x,2x}`, 585 KiB on disk; 36 of the first set, 17 of the expansion below, and 17 big props of tile-art-3 (#621) that tiles-all wired into `TILE_PROPS`, `map/tileprops-scatter.mjs`). A mountain carries none (its own art fills
@@ -34,6 +36,27 @@ the tile); open water carries none.
 (water off a shore). Sand also takes the obelisk, the dragon bones, the bazaar and the statue; snow the hot spring and
 the totem; ash the dragon bones and the hot spring; mist the mushroom ring, the geode, the bamboo and the statue.
 Density and every readability rule are unchanged: the new kinds share the same landmark tiles.
+
+**tile-variety-6 (2026-12-10, owner 19:59 「増やしていこう」; reports/tile-variety.md rows still open).** Six more props
+and 24 coast grounds:
+- **Crystal country** (Q-TV-11 ★: visual only, the card keeps the land's own name): `crystalFieldAt(q, r)` — a jittered
+  grid of 5-tile cells (each cell's seed point moved by its own hash; a tile belongs to the nearest seed, so a patch has
+  organic edges; salts 132–134 chosen so the demo's fixed map shows five outcrops in two colours on the land a
+  new player has surveyed), 14 % of the cells are crystal country of one colour (emerald, rose or smoky quartz). Inside, 55 % of the open
+  tiles (grassland, plains, hills) that carry no landmark lie under an outcrop instead of a tree or a meadow. About 13 %
+  of the map is crystal country; an outcrop is on about 6 % of open tiles. Outcrops are **flat** props: drawn into the
+  province's still ground bitmap (no per-frame cost), under units, marks, camps and the selection; not on land below
+  survey level L2 (as every prop).
+  The three outcrops (`outcrop_emerald`, `outcrop_rose`, `outcrop_smoke`) are made by
+  `docs/frontier/art/tilevariety6/_src/outcrops6.py`: the landmark crystals' Blender sprites recoloured and composited
+  small, so they keep the props' light and grade (`props6.py` also has a from-scratch `outcrop` builder, not used).
+- **Exploration marks** (`props6.py`, Blender, built on `tileprops3d.py` unchanged): `cairn`, `menhir`, `stakes` share
+  the landmark tiles (density unchanged).
+- **Biome beaches** (`coast6.py`, built on `tiles2.py` and tile-art-3's beach builder): `<biome>_coast_<grassland|plains>_<2|3>`
+  and the biome's own coast hills `<biome>_coast_hills_<1|2>` for sand, snow, ash and swamp in `art/looks`
+  (`map/tilelook.mjs PICTURES.biomeCoast` = 3 / 3 / 2). The mist keeps its own shore, as before.
+- The **explorer's lighthouse** of the exploration win path (`v_exp_lighthouse`, map/pathtiles-variety.mjs) now stands
+  only on a tile with water beside it, as the harbour does; inland the path shows its other looks.
 
 **Off the nation hues (fix-0730-tiles, owner 2026-12-09 07:30 Q-LPT-3 (b)).** The fairy ring is pale blue (it was Dunmar's
 purple), the big mushrooms brown and cream (they were Aster's red), the maple accent olive-gold and the ash land's leaves
@@ -107,6 +130,7 @@ these six and lets no other in: `pumpkins` (2.1, Fjordal), `meadow_red` (9.9, As
 | `berries` | `#29592a` | Borealis | 60.4 |
 | `boulders` | `#6a854d` | Ember | 51.4 |
 | `cactus` | `#377d48` | Borealis | 53.8 |
+| `cairn` | `#80848a` | Borealis | 37.6 |
 | `camp` | `#986340` | Fjordal | 42.1 |
 | `campfire` | `#8a5f3c` | Fjordal | 46.1 |
 | `crag` | `#c2723d` | Fjordal | 24.3 |
@@ -135,6 +159,7 @@ these six and lets no other in: `pumpkins` (2.1, Fjordal), `meadow_red` (9.9, As
 | `meadow_gold` | `#d8ab32` | Cinder | 16.1 |
 | `meadow_red` | `#cf3a2e` | Aster | 9.9 |
 | `meadow_violet` | `#9864d7` | Dunmar | 16.4 |
+| `menhir` | `#6c7179` | Borealis | 40.8 |
 | `mesa` | `#ba5838` | Aster | 23.8 |
 | `millruin` | `#a99d80` | Ember | 31.8 |
 | `monolith` | `#5e636f` | Borealis | 43.9 |
@@ -142,6 +167,9 @@ these six and lets no other in: `pumpkins` (2.1, Fjordal), `meadow_red` (9.9, As
 | `mushrooms` | `#aa8d6c` | Ember | 38.9 |
 | `obelisk` | `#c7ae73` | Ember | 37.5 |
 | `obsidian` | `#262124` | Borealis | 69.3 |
+| `outcrop_emerald` | `#2ada61` | Cinder | 74.1 |
+| `outcrop_rose` | `#e772ab` | Aster | 45.7 |
+| `outcrop_smoke` | `#b1b04a` | Cinder | 31.2 |
 | `p_boat` | `#6d4b2c` | Aster | 51.6 |
 | `p_buoy` | `#e9b470` | Fjordal | 28.1 |
 | `p_cattails` | `#4c662c` | Ember | 62.8 |
@@ -159,6 +187,7 @@ these six and lets no other in: `pumpkins` (2.1, Fjordal), `meadow_red` (9.9, As
 | `shipwreck` | `#68472b` | Aster | 52.3 |
 | `shroomring` | `#98b1cd` | Borealis | 25.7 |
 | `snowpines` | `#1d4f3e` | Borealis | 51.4 |
+| `stakes` | `#785a3a` | Fjordal | 52.8 |
 | `statue` | `#2a8570` | Borealis | 36.0 |
 | `stones` | `#717985` | Borealis | 37.8 |
 | `sunflowers` | `#e3b125` | Cinder | 10.2 |
@@ -221,7 +250,7 @@ at 18:30, and the Realms Frontier video the owner shared gets its variety from b
 
 - `tileHash(q, r, salt)`: **the tile workers' shared hash** (tile-art's contract, inbox 2026-12-08-1850: each worker
   keeps its own copy of the same formula; the test holds this copy to it). Salts: tile-art 1–5, **tile-props 100–199**
-  (`TILE_PROP_SALT`, 100–112 used), tile-edges 200–219. Base variants keep `artVariant(q, r)`.
+  (`TILE_PROP_SALT`, 100–118 used), tile-edges 200–219. Base variants keep `artVariant(q, r)`.
 - landmark: `landmarkSpot(q, r)` (rule D) and the terrain's share (`TILE_PROP_MIX[terrain].landmark`); the kind by
   weight; a fire vent only beside a mountain; lilies on inland water, sea stacks off a shore.
 - else a tree (one great tree, or a grove of three), else a meadow, each by its own hash and the terrain's chance.
