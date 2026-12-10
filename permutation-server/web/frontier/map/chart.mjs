@@ -152,7 +152,7 @@ export const PAPER_CELL = 620, PAPER_STAINS = 6000;
 /**
  * Bare paper over the box `{x0, y0, x1, y1}` (world px) of a context whose user space is world px at `res` device
  * px each: the parchment, and its age: wide stains and worn, paler patches, laid on the world (the same stain lies
- * under two neighbouring sheets, and under the sheet's own margin: map/table.mjs).
+ * under two neighbouring provinces' sheets; the land's paper over the endless surround: map/surround.mjs).
  */
 export function paintPaper(g, { x0, y0, x1, y1 }, res = 1) {
   if (!g?.fillRect) return;

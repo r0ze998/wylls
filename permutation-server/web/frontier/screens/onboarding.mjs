@@ -287,6 +287,29 @@ export function objectiveModel(FS) {
 }
 
 /**
+ * (fix-lp85-advice, LP85-13; owner r0ze 2026-12-10 10:58 Q-LP85-2 ★a) The walletless demo's guide: its CURRENT step while
+ * the guide runs — not dismissed or turned off, not past its last step (6/6), the walletless demo's game without a result —: objectiveModel's
+ * `{id, n, total, title, text, go}`, else null. Until then the "While you wait" rail (hud/waitpanel.mjs) and the village
+ * drawer (renderGuideRepeat + screens/holding.mjs `guideStep`) only repeat it: three panels gave a newcomer three different
+ * advices at the first build (loop-play85 r0ze-17). After it, both are as they were.
+ */
+export function guideStepNow(FS) {
+  // (the walletless demo only: its six steps are the "6/6" of the owner's line. A conquest world's seven-step guide —
+  //  devnet, play-local — keeps its panels as they were: not asked; Q-FLP85A-1 in reports/fix-lp85-advice.md)
+  if (!FS?.sample?.demo || demoEnded(FS)) return null;
+  let o = null;
+  try { o = objectiveModel(FS); } catch { return null; }
+  return o && o.id && o.id !== 'done' ? o : null;
+}
+
+/** (fix-lp85-advice) The guide's current step at the head of the village drawer: its count, words and the same one press. */
+export function renderGuideRepeat(FS, o = guideStepNow(FS)) {
+  if (!o) return '';
+  return html`<section class="vcard ob-repeat" aria-labelledby="ob-repeat-h" data-guide-repeat="${o.id}">${cardHead({ id: 'ob-repeat-h', ic: 'compass', title: L`ガイド ${o.n}/${o.total}：${o.title}` })}
+    <p>${o.text}</p>${o.go ? html`<div class="actions">${goButton(o.go, 'primary')}</div>` : ''}</section>`;
+}
+
+/**
  * The same as a chip: which step, what to do in a line, and its single button; its count ("guide 4/7") opens
  * the list of steps in the drawer. (The page shows the objective in one place: the "next thing" button of the top
  * strip, or the line under the village plate on a phone — app.mjs. This chip is kept for a screen that wants the

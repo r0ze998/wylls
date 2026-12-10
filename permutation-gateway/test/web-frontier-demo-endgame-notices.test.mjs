@@ -133,7 +133,11 @@ test('Q-LP38-1 (a) the page: a finished game\'s guide says so and offers Play ag
   assert.equal(demoEnded(open), null);
   assert.notEqual(objectiveModel(open).go.act, 'demo-again', 'the game goes on: the march');
   const wm0 = waitModel(open);
-  assert.ok(wm0.suggestions.some(s => s.id === 'march'), 'the game goes on: "Send a host on a march"');
+  // (fix-lp85-advice, Q-LP85-2 ★a: while the guide runs the panel repeats its castle step — the march to a castle —; put
+  //  away, the panel suggests the march itself)
+  assert.equal(wm0.guide?.id, 'castle', 'the game goes on: the guide\'s castle step');
+  const away = world({ entries: [ready(h)] }); away.ui.dismissed = ['onboarding'];
+  assert.ok(waitModel(away).suggestions.some(s => s.id === 'march'), 'the game goes on, the guide put away: "Send a host on a march"');
   assert.ok(wm0.timers.some(t => t.kind === 'hostReady'), 'and "The host … can march now"');
   for (const state of ['lost', 'won']) {
     const fs = world({ entries: [ready(h)], ended: state });

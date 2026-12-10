@@ -106,38 +106,28 @@ test('the paper of a whole sheet: at most PAPER_STAINS stains however wide the w
   assert.ok(count.draws > 0 && count.draws <= 60, 'a screen-sized box far out in the wide world: its own few stains');
 });
 
-test('the minimap of a sparse world paints its seeded ring and the rim, not the full disk', () => {
+// (infinite-map, owner r0ze 2026-12-10: the minimap no longer draws a rim of cloud past the open rings — the sea is
+// its whole face — so `rim` is 0)
+test('the minimap of a sparse world paints its seeded ring, not the full disk, and no rim past the open rings', () => {
   const paint = seeded => { reset(); minimap.paintMinimap(g2d(), { recs: new Map(), rings: 129, seeded, px: 180, dpr: 1 }); return count.hexes; };
-  const rim = 6 * 129;
+  const rim = 0;
   assert.equal(paint(null), 1 + 3 * 128 * 129 + rim, 'a full world of 129 rings: every province, as before');
   assert.equal(paint([128]), 1 + 6 * 128 + rim, 'ring 128 alone: 768 provinces, the centre mark and the rim');
   assert.equal(paint([2, 128]), 1 + 12 + 6 * 128 + rim);
   assert.equal(paint([]), 1 + rim);
 });
 
-test('the sheet\'s outline: walked at 16 px as ever while that is within SHEET_OUTLINE_POINTS, and never more points than that for any world', async () => {
+// infinite-map (owner r0ze 2026-12-10): the sheet with its deckled outline is gone; the frame is a measure only, the
+// same size as before for every world (the waiting picture frames it), with no outline to walk.
+test('the frame round the land has no outline any more, and is the same measure for every world size', async () => {
   const table = await import(`${web}map/table.mjs`);
-  assert.equal(table.SHEET_OUTLINE_POINTS, 4096);
-  // the sheets of ordinary worlds: the same points as before (the 16 px walk)
-  for (const [rings, points] of [[1, null], [3, 836], [12, 3276]]) {
+  assert.equal(table.SHEET_OUTLINE_POINTS, undefined);
+  for (const rings of [1, 3, 12, 64, 128, 129]) {
     const s = sheetOf(rings);
-    if (points !== null) assert.equal(s.points.length, points, `${rings} rings`);
-    assert.equal(s.path.points, s.points.length);
-    const [a, b] = [s.points[10], s.points[11]];
-    assert.ok(Math.abs(Math.hypot(b[0] - a[0], b[1] - a[1]) - 16) < 6, `${rings} rings: a 16 px step`);
+    assert.deepEqual(Object.keys(s).sort(), ['land', 'pad', 'x', 'y'], `${rings} rings`);
+    assert.ok(s.x > s.land.x && s.y > s.land.y, `${rings} rings: room round the land`);
+    assert.equal(sheetOf(rings), s, 'kept');
   }
-  // wide worlds: 36,346 points for 129 rings at the 16 px walk; now within the cap, for every ring count up to the most a season opens
-  let most = 0;
-  // (129 is the most rings a season opens: the camera's land box, camera.mjs landBox, reads no ring beyond 128)
-  for (const rings of [17, 18, 33, 64, 100, 127, 128, 129]) {
-    const s = sheetOf(rings); most = Math.max(most, s.points.length);
-    assert.ok(s.points.length <= table.SHEET_OUTLINE_POINTS, `${rings} rings: ${s.points.length} points`); assert.equal(s.path.points, s.points.length);
-    // the outline still goes round the whole sheet: its points reach all four sides
-    const xs = s.points.map(pt => pt[0]), ys = s.points.map(pt => pt[1]);
-    assert.ok(Math.min(...xs) < -s.x + 40 && Math.max(...xs) > s.x - 40 && Math.min(...ys) < -s.y + 40 && Math.max(...ys) > s.y - 40, `${rings} rings: all four sides`);
-  }
-  assert.ok(most > 4000, `the cap is used (${most})`);
-  assert.equal(sheetOf(129).points.length, 4090);
 });
 
 test('the far view of a sparse world lists its seeded ring and the rings beyond the map, before anything is measured or sorted', async () => {

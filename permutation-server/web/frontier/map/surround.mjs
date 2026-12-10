@@ -1,0 +1,179 @@
+// The surround (owner r0ze 2026-12-10 10:51, infinite-map Option A): the world has no outer edge. There used to be a
+// parchment sheet with a deckled edge, a double ruled neatline and a compass rose, lying on a dark wooden table
+// (map/table.mjs before); past the sheet's edge the world simply stopped. Now an endless SEA lies round the playable
+// land, as far as the camera can go, painted from the world position alone.
+//
+//   the sea      deep water whose tone wanders slowly with the place (three octaves of value noise over the world),
+//                lighter shallows along the open land's coast (by hex steps from the nearest OPEN tile:
+//                map/cloudsea.mjs seaField — the rings that are open are public, the chart shows them), and the chart's
+//                paper under the open land itself (what shows through any seam of the land, as the sheet did)
+//   the swell    small engraved wave marks, a few to a patch of open water, seeded by place, only where they are a
+//                few pixels long or more
+//
+// VISUAL ONLY: nothing here reads a province, a record, the survey or the fog. The same world position gives the same
+// colour on every screen and after every reload (no clock, nothing random), so what lies beyond the playable rings can
+// say nothing about unseen land. No clouds (owner r0ze 2026-11-25: cloudsea.mjs SEA_DRAWN = false).
+//
+// Painted once into square pieces of the world (cloudsea.mjs PIECE device px a side, at one of its finenesses) and
+// kept under the same pixel budget as the cloud sea's pieces (SEA_PIXELS, up to SEA_PIXELS_MAX for one whole
+// picture); a picture copies the pieces it needs. Without a canvas (tests) the painter returns quietly; the colour
+// field is pure.
+import { PIECE, SEA_PIXELS, SEA_PIXELS_MAX, seaField, seaResFar } from './cloudsea.mjs';
+import { CHART } from './chart.mjs';
+
+/** The sea's colours: deep water (tile-water's deep, as rendered), the shallows along a coast, and the paper under the land. */
+export const SURROUND = Object.freeze({ deep: Object.freeze([38, 84, 124]), shallow: Object.freeze([66, 128, 158]), paper: CHART.paperRgb, swell: 'rgba(214,232,240,0.30)', trough: 'rgba(16,40,64,0.22)' });
+/** Hex steps from the open land: paper below `paper`, shallows to `deep`, deep water past it. */
+export const SURROUND_STEPS = Object.freeze({ paper: 0.42, coast: 0.62, deep: 3.4 });
+/** A piece's colour is worked out on a grid of GRID cells a side and smoothed up to the piece. */
+const GRID = 32;
+/** The swell's marks: one cell of the world this many world px a side holds at most one; the share that do. */
+export const SWELL = Object.freeze({ cell: 74, share: 0.42, minPx: 3 });
+/** Pieces newly painted in one call at most (the rest are the flat stand-in until the next frame). */
+export const SURROUND_BAKES = 6;
+/** The pieces are made this much coarser than the screen (the sea is soft; a quarter of the pixels). */
+export const SURROUND_SOFT = 0.5;
+
+const hash = (a, b = 0, c = 0) => { let h = Math.imul(a | 0, 0x27d4eb2d) ^ Math.imul(b | 0, 0x165667b1) ^ Math.imul(c | 0, 0x9e3779b1); h ^= h >>> 15; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; return (h >>> 0) / 4294967296; };
+const smooth = t => t * t * (3 - 2 * t);
+const step = (a, b, x) => (x <= a ? 0 : x >= b ? 1 : smooth((x - a) / (b - a)));
+function noise(x, y, seed) {
+  const x0 = Math.floor(x), y0 = Math.floor(y), fx = smooth(x - x0), fy = smooth(y - y0);
+  const a = hash(x0, y0, seed), b = hash(x0 + 1, y0, seed), c = hash(x0, y0 + 1, seed), d = hash(x0 + 1, y0 + 1, seed);
+  return (a + (b - a) * fx + (c - a + (d - c - b + a) * fx) * fy) * 2 - 1;
+}
+const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+
+/** The slow wander of the water's tone at a world point, about −1..1 (world position alone). */
+export function swellTone(x, y) {
+  return noise(x / 2300, y / 1700, 71) * 0.55 + noise(x / 760, y / 590, 72) * 0.3 + noise(x / 210, y / 170, 73) * 0.15;
+}
+
+/**
+ * The surround's colour `[r, g, b]` (0..255, not rounded) at world point (x, y) of a world whose sea name is `rings`
+ * (cloudsea.mjs seaExtent: the open rings' count, or a sparse world's name). `field` may be given (seaField(rings)).
+ */
+export function surroundAt(x, y, rings, field = seaField(rings)) {
+  const s = field.depth(x, y), n = swellTone(x, y);
+  if (s <= SURROUND_STEPS.paper) return [...SURROUND.paper];
+  const water = mix(SURROUND.shallow, SURROUND.deep, step(SURROUND_STEPS.coast, SURROUND_STEPS.deep, s + n * 0.7));
+  const k = 1 + n * 0.09;
+  const c = [water[0] * k, water[1] * k, water[2] * k];
+  return s < SURROUND_STEPS.coast ? mix(SURROUND.paper, c, step(SURROUND_STEPS.paper, SURROUND_STEPS.coast, s)) : c;
+}
+
+const spare = (w, h) => (typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : typeof document !== 'undefined' ? Object.assign(document.createElement('canvas'), { width: w, height: h }) : null);
+
+/**
+ * The swell marks of the world square [x0, x0 + side) × [y0, y0 + side), from the place alone: `[{x, y, w, turn}]`
+ * (world px; `w` a mark's half width). Only on open water (`steps` hex steps or more from the land).
+ */
+export function swellMarks(x0, y0, side, rings, field = seaField(rings), steps = 1.6) {
+  const C = SWELL.cell, out = [];
+  for (let j = Math.floor(y0 / C); j * C < y0 + side; j++) for (let i = Math.floor(x0 / C); i * C < x0 + side; i++) {
+    if (hash(i, j, 81) >= SWELL.share) continue;
+    const x = (i + 0.15 + hash(i, j, 82) * 0.7) * C, y = (j + 0.15 + hash(i, j, 83) * 0.7) * C;
+    if (field.depth(x, y) < steps) continue;
+    out.push({ x, y, w: 7 + hash(i, j, 84) * 9, turn: (hash(i, j, 85) - 0.5) * 0.3 });
+  }
+  return out;
+}
+
+/**
+ * The kept pieces of the surround. `paint(g, {view, size, ratio, rings})` lays the surround over the whole of `g`
+ * (`view` its flat view, `size` its box in CSS px, `ratio` device px per CSS px; leaves the transform at device px).
+ * Returns `{pending}`: pieces not made yet in this call (shown as their flat stand-in; the caller paints again).
+ */
+export class Surround {
+  constructor() { this.pieces = new Map(); this.pixels = 0; this.pass = 0; }
+
+  /** The square piece (i, j) at fineness `res` of a world named `rings`, made now when `make`. */
+  piece(i, j, res, rings, make) {
+    const key = `${rings}|${res}|${i}|${j}`;
+    const have = this.pieces.get(key);
+    if (have) { this.pieces.delete(key); this.pieces.set(key, have); have.pass = this.pass; return have; }
+    if (!make) return null;
+    const side = PIECE / res, x0 = i * side, y0 = j * side;
+    const cv = spare(PIECE, PIECE), g = cv?.getContext?.('2d', { alpha: false });
+    const small = spare(GRID + 1, GRID + 1), sg = small?.getContext?.('2d');
+    if (!g?.drawImage || !sg?.createImageData) return null;
+    const field = seaField(rings), img = sg.createImageData(GRID + 1, GRID + 1), d = img?.data;
+    const cell = PIECE / GRID;
+    if (d) {
+      for (let b = 0, k = 0; b <= GRID; b++) for (let a = 0; a <= GRID; a++, k += 4) {
+        const c = surroundAt(x0 + (a * side) / GRID, y0 + (b * side) / GRID, rings, field);
+        d[k] = c[0]; d[k + 1] = c[1]; d[k + 2] = c[2]; d[k + 3] = 255;
+      }
+      sg.putImageData(img, 0, 0);
+      // (grid vertex a at the piece's px a · PIECE / GRID: the next piece samples the same vertex on its own edge, so
+      // two pieces meet without a seam)
+      g.imageSmoothingEnabled = true;
+      g.drawImage(small, 0, 0, GRID + 1, GRID + 1, -cell / 2, -cell / 2, PIECE + cell, PIECE + cell);
+    } else {
+      // (a context with no pixel access: the piece is its middle's colour)
+      g.fillStyle = `rgb(${surroundAt(x0 + side / 2, y0 + side / 2, rings, field).map(Math.round).join(',')})`;
+      g.fillRect(0, 0, PIECE, PIECE);
+    }
+    // the swell: a mark is a shallow arc, lit above and shaded below; marks of the neighbouring cells reach in
+    if (16 * res >= SWELL.minPx) {
+      const pad = 24, lw = Math.max(0.9, 1.3 * res * 2);
+      g.lineCap = 'round';
+      for (const m of swellMarks(x0 - pad, y0 - pad, side + pad * 2, rings, field)) {
+        if (m.w * res < SWELL.minPx) continue;
+        const px = (m.x - x0) * res, py = (m.y - y0) * res, w = m.w * res, h = w * 0.32;
+        g.save(); g.translate(px, py); g.rotate(m.turn);
+        g.lineWidth = lw; g.strokeStyle = SURROUND.trough;
+        g.beginPath(); g.moveTo(-w, lw); g.quadraticCurveTo(0, -h + lw, w, lw); g.stroke();
+        g.strokeStyle = SURROUND.swell;
+        g.beginPath(); g.moveTo(-w, 0); g.quadraticCurveTo(0, -h, w, 0); g.stroke();
+        g.restore();
+      }
+    }
+    const v = { cv, x0, y0, side, px: PIECE * PIECE, pass: this.pass };
+    this.pieces.set(key, v); this.pixels += v.px;
+    // the budget: the pieces used longest ago go first; none of this picture's or the last one's while under the cap
+    for (const [k, o] of this.pieces) {
+      if (this.pixels <= SEA_PIXELS || this.pieces.size <= 1) break;
+      if (o.pass >= this.pass - 1 && this.pixels <= SEA_PIXELS_MAX) break;
+      if (k === key) continue;
+      this.pieces.delete(k); this.pixels -= o.px;
+    }
+    return v;
+  }
+
+  paint(g, { view, size, ratio = 1, rings = 1, bakes = SURROUND_BAKES } = {}) {
+    if (!g?.fillRect) return { pending: 0 };
+    this.pass++;
+    const z = view.zoom * ratio, W = size.width * ratio, H = size.height * ratio;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    // (the flat stand-in under everything: the deep water's tone)
+    g.fillStyle = `rgb(${SURROUND.deep.join(',')})`;
+    g.fillRect(0, 0, W, H);
+    // (no canvas to make a piece on at all — a test, a worker without one —: the stand-in is the whole surround)
+    if (!g.drawImage || !(z > 0) || (typeof OffscreenCanvas === 'undefined' && typeof document === 'undefined')) return { pending: 0 };
+    const res = seaResFar(z * SURROUND_SOFT), side = PIECE / res;
+    const wx0 = view.x - size.width / 2 / view.zoom, wy0 = view.y - size.height / 2 / view.zoom;
+    const wx1 = view.x + size.width / 2 / view.zoom, wy1 = view.y + size.height / 2 / view.zoom;
+    const i0 = Math.floor(wx0 / side), i1 = Math.floor(wx1 / side), j0 = Math.floor(wy0 / side), j1 = Math.floor(wy1 / side);
+    // (a picture that would need far more pieces than the budget holds keeps the flat stand-in: never a storm of them)
+    if ((i1 - i0 + 1) * (j1 - j0 + 1) * PIECE * PIECE > SEA_PIXELS_MAX) return { pending: 0 };
+    let pending = 0;
+    g.imageSmoothingEnabled = true;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const had = this.pieces.has(`${rings}|${res}|${i}|${j}`), p = this.piece(i, j, res, rings, bakes > 0);
+      if (!p) { pending++; continue; }
+      if (!had) bakes--;
+      const dx = (p.x0 - view.x) * z + W / 2, dy = (p.y0 - view.y) * z + H / 2, s = p.side * z;
+      // (whole device px at both ends: two pieces meet without a hairline)
+      const ax = Math.floor(dx), ay = Math.floor(dy);
+      g.drawImage(p.cv, ax, ay, Math.ceil(dx + s) - ax, Math.ceil(dy + s) - ay);
+    }
+    return { pending };
+  }
+}
+
+/** The one surround of the page (its pieces are kept across pictures). */
+export const surround = new Surround();
+
+/** Lay the surround over all of `g` (see Surround.paint). */
+export function paintSurround(g, opts) { return surround.paint(g, opts); }

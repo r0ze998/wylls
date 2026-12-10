@@ -238,7 +238,7 @@ test('the sea keeps its third until the picture is nearly as wide as the land; a
     const halfW = desk.width / 2 / zoom;
     assert.ok(halfW / b.x < cam.SEA_HOLD.from, `zoom ${zoom}: the picture is narrower than the land`);
     const hard = cam.clampCentre({ x: 40_000, y: 0, zoom }, { ringsOpen: 3, size: desk });
-    assert.ok(Math.abs((hard.x + halfW - b.x) / (2 * halfW) - cam.SEA_SHARE) < 1e-9, `zoom ${zoom}: a third`);
+    assert.ok(Math.abs((hard.x + halfW - b.x) / (2 * halfW) - cam.SEA_SHARE) < 1e-9, `zoom ${zoom}: SEA_SHARE`);
   }
   // toward the far view the world comes to the middle, as before
   const far = cam.fitView(3, desk);
@@ -303,7 +303,8 @@ test('four wheel notches out from the village keep the point under the pointer; 
 test('a step by the keys from a view a zoom left past the limit is not first pulled back inside', () => {
   const { m, listeners } = flatMap();
   m.opened = { kind: 'home' };   // (the map has opened: its keys answer)
-  m.cam.set({ x: 876.42, y: -399.06, zoom: heroZoom(1) }, { ms: 0 });
+  // (infinite-map: the pan's limit is eased — the camera starts on the limit itself, in the old start's direction)
+  m.cam.set(cam.clampCentre({ x: 876.42 * 40, y: -399.06 * 40, zoom: heroZoom(1) }, { ringsOpen: 3, size: desk }), { ms: 0 });
   m.zoomAt(Math.exp(-400 * 0.0015), 330, 450, { ms: 0 });
   const rest = { ...m.view }, past = m.pastLimit();
   assert.ok(past > 0.01 && past <= cam.ZOOM_GIVE, `it rests ${past.toFixed(3)} past the limit`);
