@@ -430,7 +430,12 @@ export function startTravelHud(doc = globalThis.document) {
     const home = desktopHome(view, sidewaysNow()) && !!beside;
     const homeLeft = home ? Math.max(box(tag).r, ...[tag.closest?.('.search-row')].filter(seen).map(e => box(e).r)) + 8 : 0;
     // (in a column Travelers keeps the tag's line and Relations goes under it — not up into the top bar)
-    const homeAt = sh => ({ left: homeLeft, top: (box(tag).t + box(tag).b - (sh.kind === 'col' ? sh.parts[0].h : sh.h)) / 2 });
+    // (fix-687-f2, verify-pr687b F-2: under Travelers, Relations stands beside the goal card. In Japanese the search row
+    //  ends at x 316 and the card at 322, so the home's edge — 324 — was 2 px from the card where every button keeps 4
+    //  (`pickSlot`), and the column was refused always: at 1280x800 the pair left the top row for mid-map once both labels
+    //  were long. The COLUMN starts at least those 4 px right of the card — JA 326; EN 345, as before. The row's edge, the
+    //  card and the 4 px rule are unchanged)
+    const homeAt = sh => ({ left: sh.kind === 'col' && seen(card) ? Math.max(homeLeft, Math.ceil(box(card).r) + 4) : homeLeft, top: (box(tag).t + box(tag).b - (sh.kind === 'col' ? sh.parts[0].h : sh.h)) / 2 });
     // (recs-lp41-43, owner Q-LP42-2 (b): the Relations button is placed here WITH this one — one group, one slot finder —
     //  so it keeps its place beside Travelers. Where the group stands now comes first while it is still free map: it
     //  moves only when it must (fix-relations2's rule, now for both). The slots are this button's own, for the group's box)

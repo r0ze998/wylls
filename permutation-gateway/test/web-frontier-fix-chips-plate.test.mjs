@@ -165,7 +165,7 @@ const dw = 88, dh = 31, drw = 200, drh = 32;
 const bsAt = sh => ({ left: dTag.r + 8, top: (dTag.t + dTag.b - (sh.kind === 'col' ? sh.parts[0].h : sh.h)) / 2 });   // the page's home `bs`
 const HOME = ['const home = desktopHome(view, sidewaysNow()) && !!beside;', 'const homeLeft = home ?', 'const homeAt = sh =>'].map(k => lineOf(TRAV, k));
 // the page's home lines, run as written: `tag` and its search row (`row`, or none)
-const homeFor = (tag, row, besideSeen = true, view = { w: 1440, h: 900 }, sideways = false) => new Function('desktopHome', 'sidewaysNow', 'view', 'beside', 'tag', 'seen', 'box', `${HOME.join('\n')}\nreturn { home, homeAt };`)(desktopHome, () => sideways, view, besideSeen ? {} : null, { ...tag, closest: () => row }, e => !!e, x => x);
+const homeFor = (tag, row, besideSeen = true, view = { w: 1440, h: 900 }, sideways = false, card = null) => new Function('desktopHome', 'sidewaysNow', 'view', 'beside', 'tag', 'seen', 'box', 'card', `${HOME.join('\n')}\nreturn { home, homeAt };`)(desktopHome, () => sideways, view, besideSeen ? {} : null, { ...tag, closest: () => row }, e => !!e, x => x, card);
 
 test('desktop: the page asks only the top-row home beside the tag (group and alone), never mid-map slots', () => {
   assert.match(TRAV, /return home \? \[homeAt\(sh\)\] : \[now, \.\.\.\(innerWidth < 760 \? \[ab, under, bs\] : \[bs, under, ab, \.\.\.nx\]\)\];/);
@@ -220,6 +220,44 @@ test('desktop (LP85-6): with no room for the row, Relations goes under Travelers
   // nothing fits at home (a banner over the top row): the home alone says no — the page then asks the bottom-left corner
   // (owner Q-VPR687-1 (a), below), never a mid-map slot
   assert.equal(pickGroup(shapes, sh => [bsAt(sh)], D, [...dTaken, { l: 330, t: 40, r: 700, b: 200 }]), null);
+});
+
+// fix-687-f2 (verify-pr687b F-2). Measured in Chromium, Japanese, nation 1, both labels at their longest (「旅人・1人が来訪中」
+// 145x31, 「関係・2か国と交戦中」 183x32): the tag's search row ends at x 316, the goal card at x 322, so the home's left edge
+// (row + 8 = 324) was 2 px from the card where every button keeps 4 (`pickSlot`), and the column — Relations at y 106,
+// beside the card (top 112) — was refused always. At 1280x800 the row reaches the dial (324 + 336 = 660 > 592), so the pair
+// left the top row for 330,599 mid-map and stayed there.
+const JA_LONG = { tag: { l: 54, t: 66, r: 286.828125, b: 98 }, row: { l: 12, t: 64, r: 316, b: 100 }, tw: 145, th: 31, rw: 183, rh: 32 };
+const JA_VIEWS = [
+  { name: '1280x800', view: { w: 1280, h: 800 }, card: { l: 12, t: 112, r: 322, b: 241 }, dial: { l: 592, t: 3, r: 688, b: 99 },
+    rest: [{ l: 12, t: 249.359375, r: 300, b: 496.515625 }, { l: 884, t: 64, r: 1268, b: 554.875 }, { l: 111.0625, t: 671.90625, r: 772.9375, b: 788 }, { l: 329, t: 637, r: 555, b: 674 }] },
+  // (1440x900: the row fits beside the resting dial, 672; the dial's pulse at a turn change reaches x 659 and refuses it)
+  { name: '1440x900', view: { w: 1440, h: 900 }, card: { l: 12, t: 112, r: 322, b: 381 }, dial: { l: 659, t: -3, r: 768, b: 105 },
+    rest: [{ l: 316, t: 772, r: 978, b: 888 }] },
+];
+test('fix-687-f2 desktop JA, labels at their longest (1280x800, 1440x900): the home column — Relations under Travelers — is accepted', () => {
+  const { tag, row, tw, th, rw, rh } = JA_LONG;
+  for (const v of JA_VIEWS) {
+    const taken = [{ l: 0, t: 0, r: v.view.w, b: 52 }, v.dial, row, { l: 12, t: 64, r: 48, b: 100 }, tag, v.card, ...v.rest];
+    const { home, homeAt } = homeFor(tag, row, true, v.view, false, v.card);
+    assert.equal(home, true, v.name);
+    const g = pickGroup(groupShapes(tw, th, rw, rh), sh => [homeAt(sh)], v.view, taken);
+    assert.ok(g, `${v.name}: the home holds the pair (it was refused: 324 is 2 px from the goal card's 322)`);
+    assert.equal(g.kind, 'col', v.name);
+    assert.deepEqual(g.parts, [{ left: 326, top: 67 }, { left: 326, top: 106 }], `${v.name}: Travelers keeps the tag's line, Relations right under it`);
+    // the goal card keeps its 4 px (the rule of every taken box is unchanged), the dial is not met, nothing mid-map
+    assert.ok(g.parts[1].left >= v.card.r + 4 && g.left + rw <= v.dial.l - 4 && g.top + th + 8 + rh < 150);
+    // the row's own edge is not moved: 324, as before (and with the short labels of the join the row is the shape, as before)
+    assert.equal(homeAt({ kind: 'row', h: 32 }).left, 324, v.name);
+    assert.deepEqual(pickGroup(groupShapes(54, th, 54, rh), sh => [homeAt(sh)], v.view, taken)?.parts[0], { left: 324, top: 67 }, `${v.name}: short labels — the row`);
+  }
+  // English (tag to x 337: the home is at 345, clear of the card already): row and column where they were
+  const en = homeFor(dTag, JA_LONG.row, true, D, false, { l: 12, t: 112, r: 322, b: 375 });
+  for (const sh of groupShapes(dw, dh, drw, drh)) assert.deepEqual(en.homeAt(sh), bsAt(sh), `EN ${sh.kind}`);
+  // no goal card on screen: the home's own edge
+  assert.equal(homeFor(tag, row, true, D, false, null).homeAt(groupShapes(tw, th, rw, rh)[1]).left, 324);
+  // a card that ends between two pixels: still 4 whole px clear of it
+  assert.equal(homeFor(tag, row, true, D, false, { l: 12, t: 112, r: 322.5, b: 381 }).homeAt(groupShapes(tw, th, rw, rh)[1]).left, 327);
 });
 
 test('Relations alone on a desktop: its home is beside the tag too; with no tag the old slots stay', () => {
