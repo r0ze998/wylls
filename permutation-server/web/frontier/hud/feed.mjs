@@ -487,14 +487,14 @@ const RESULT_ICON = Object.freeze({ arrival: 'seal', battle: 'swords', incoming:
  * `faction`: the viewer's nation. These are the viewer's own results, so the card is headed by the viewer's own face
  * (the nation's character in the gold ring: people/faces.mjs), the bell where the nation is not known.
  */
-export function renderTurnStrip(strip, { now = -1, faction = null } = {}) {
+export function renderTurnStrip(strip, { now = -1, faction = null, over = false } = {}) {   // (`over`, fix-lp88 LP88-8, Q-FLP88-2 ★(a): the demo's game has its result — the rows without the 「このターンのできごと · ターン N」 heading, the dial stands at the result's turn)
   if (!strip?.items?.length) return '';
   const see = x => (x.battle ? html`<button type="button" class="btn small go" data-act="battle-play" data-p="${x.battle.p}" data-q="${x.battle.q}" data-bell="${x.battle.bell}">${L`見る`}${icon('chevron', 'go-ic')}</button><button type="button" class="btn small" data-act="report-open" data-p="${x.battle.p}" data-q="${x.battle.q}" data-bell="${x.battle.bell}">${L`報告`}</button>`
     : Number.isInteger(x.p) ? html`<button type="button" class="btn small go" data-act="turn-go" data-id="${x.id}">${L`見る`}${icon('chevron', 'go-ic')}</button>` : '');
   const face = playerFace(faction, { size: 34, own: true });
   return html`<div class="toast turn-strip">
     ${face ? html`<span class="toast-face">${raw(face)}</span>` : html`<span class="toast-icon">${icon('bell')}</span>`}
-    <span class="toast-text"><span class="toast-kind">${L`このターンのできごと`}${said(': ')}<span class="toast-stamp">${icon('bell')}${L`ターン ${fmtNum(strip.turn)}`}</span>${said('. ')}</span></span>
+    <span class="toast-text">${over ? '' : html`<span class="toast-kind">${L`このターンのできごと`}${said(': ')}<span class="toast-stamp">${icon('bell')}${L`ターン ${fmtNum(strip.turn)}`}</span>${said('. ')}</span>`}</span>
     <button type="button" class="toast-x" data-act="turn-dismiss" aria-label="${L`閉じる`}">${icon('close')}</button>
     <ol class="turn-rows">${strip.items.map((x, i) => html`<li class="turn-row turn-${x.kind}${i === now ? ' now' : ''}"><span class="turn-ic">${icon(RESULT_ICON[x.kind] ?? 'flag')}</span><span class="turn-text">${noticeText(x)}${said('. ')}</span><span class="turn-acts">${see(x)}</span></li>`)}</ol>
   </div>`;
