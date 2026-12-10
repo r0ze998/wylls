@@ -10,11 +10,13 @@ no browser). The three `gap` cases (D-test-gaps-10-1) were lines that DO run a s
 were `expectedFailure` until Q-TG10-1 = a (r0ze 2026-11-28 19:45) hardened the checker (fix-tg10) and now pass, with the
 fix-tg10 forms below them (same-line other command, variable indirection, `$(…)`, npm flags before `--`).
 """
-import os, subprocess, sys, tempfile, unittest
+import atexit, os, shutil, subprocess, sys, tempfile, unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 CHECKER = os.path.join(ROOT, 'scripts', 'ci', 'check-ci-keyfree.py')
 TMP = tempfile.mkdtemp(prefix='ci-keyfree-test-')
+ROOTS = []                                             # fake trees (SmokeImporterRule)
+atexit.register(lambda: [shutil.rmtree(d, ignore_errors=True) for d in [TMP, *ROOTS]])   # guard-docs: nothing is left in $TMPDIR
 APPROVED_IF = "github.event_name == 'workflow_dispatch' && inputs.key_tests == 'approved'"
 
 
@@ -186,6 +188,7 @@ def workflow_env(run, wf_env=None, job_env=None, step_env=None):
 def fake_root(files):
     """A small tree the checker reads instead of the repository (`--root`)."""
     root = tempfile.mkdtemp(prefix='ci-keyfree-root-')
+    ROOTS.append(root)
     for rel, text in files.items():
         path = os.path.join(root, rel)
         os.makedirs(os.path.dirname(path), exist_ok=True)
