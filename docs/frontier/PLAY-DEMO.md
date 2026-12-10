@@ -229,6 +229,10 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   - The one "next thing" prompt (the top strip's pill; on a phone the row under the village plate) reads only "Game Over
     · Play again": no "Guide n/6", no step, no "· N more", no steps button. The "To do this turn" tab is gone
     (fix-result-guide, owner Q-LP86-3 (a)). Its press starts a new game, like the result screen's "Play again".
+  - The notices stop counting turns (fix-lp88, loop-play88 LP88-8; built as Q-FLP88-2 ★(a), **waiting for the owner's
+    answer**): after the result no "Summary" notice ("Turn N in brief: …") comes, and the card of your own results
+    stands without its "This turn · Turn N" heading — its rows (an arrival, a clash with "View" and "Report") still
+    come, as orders still go through. Before, "Turn 158 in brief" stood beside the dial's "Turn 152 · Game Over".
   - The goal warnings told before the end ("… wins in N turns unless you take one back", "under attack", "now holds 2
     of the 3 …") are closed: they leave the notice stack, and More → Notifications keeps them greyed. Success notices
     stay as they were.

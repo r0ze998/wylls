@@ -3549,7 +3549,7 @@ function tickFeed() {
   let items = fresh;
   if (feedBell !== null && snap.bell !== null && snap.bell > feedBell) {
     const sum = feed.bellSummary(FS.feed ?? [], feedBell);
-    if (sum) items = [sum, ...items];
+    if (sum && !demoEnded(FS)) items = [sum, ...items];   // (fix-lp88, LP88-8, Q-FLP88-2 ★(a): after the demo's result no turn is summed up — the dial stands at the result's turn)
   }
   if (snap.bell !== null) feedBell = snap.bell;
   // this turn's own results for the effects layer (fx/stage.mjs plays them in order and emits `turn:results`).
@@ -3669,7 +3669,7 @@ function renderFeed() {
     // (a standing threat's notice says the count as it is now, not as it was when the threat was first seen)
     // (and once a host of the viewer's is sealed and on its way to that tile, the notice says so and offers no second one)
     .map(x => ({ id: `n:${x.id}`, alarm: (!!x.alarm && !!standing?.has(x.id)) || !!x.lead, markup: feed.renderToast(x.alarm && FS.proto?.threatsUp?.has(x.id) ? protoAlarmNow(x, FS.proto.threatsUp.get(x.id)) : x) }));
-  const stripItem = strip ? [{ id: `turn:${strip.turn}`, markup: feed.renderTurnStrip(strip, { now: turnRowNow(strip), faction: FS.citizen?.faction ?? null }) }] : [];
+  const stripItem = strip ? [{ id: `turn:${strip.turn}`, markup: feed.renderTurnStrip(strip, { now: turnRowNow(strip), faction: FS.citizen?.faction ?? null, over: !!demoEnded(FS) }) }] : [];
   // (a phone shows one notice: a standing threat's comes before the turn's own card, which hid it for as long as that
   // card stood — the threat was then told only by the guide's line; a wide screen shows both, the turn's card first)
   // (2026-11-17, ⑦: the replay asked for outside a report says how its read goes, here — replayNotice)
