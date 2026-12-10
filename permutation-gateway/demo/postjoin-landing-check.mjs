@@ -104,6 +104,19 @@ function harness() {
   };
 }
 
+// (fix-lp89, verify-pr699's 1-in-15 P2 flake and #706's CI run 8ac16fd19: on a slow runner the keyless join came while the
+//  load cover still stood — no player can press Join then, the cover takes every tap. Under the cover the nudge is instant
+//  (ms 0, owner Q-503HIT-1), so P2, which counts the 450 ms nudge, saw 0 although it ran ('2:full', P3 clear). The join now
+//  waits for the cover to go, as a player's press does: ≤ 30 s, then the run says so)
+async function coverGone(page) {
+  for (let i = 0; i < 120; i++) {
+    const up = await page.evaluate(() => { const c = document.getElementById('demo-cover'); if (!c || c.hidden) return false; const s = getComputedStyle(c); return s.visibility !== 'hidden' && s.display !== 'none'; });
+    if (!up) return true;
+    await sleep(250);
+  }
+  return false;
+}
+
 // at rest (smoke-travelers.mjs markersUnderCard's wait): no flight of the page's own moving or pending, the same camera
 // for a whole look (900 ms), up to 20 rounds; then what lies under the card / the Travelers button
 async function atRest(page) {
@@ -154,6 +167,7 @@ for (let run = 1; run <= Number(opt.runs); run++) for (const lang of opt.lang.sp
   await page.goto(`${o}${pre}frontier/index.html?lang=${lang}`);
   await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 30_000 });
   for (let i = 0; i < 80 && !(await page.evaluate(() => !!globalThis.__wyllsMap?.cam?.view && !!globalThis.__wyllsDemo?.modules?.['fgeo.mjs'])); i++) await sleep(250);
+  check(await coverGone(page), `[${tag}] the load cover lifted before the join (a player's press cannot come earlier)`);
   await page.evaluate(harness);
   await page.evaluate(() => { globalThis.__pj.joined = true; });
   const j = await page.evaluate(async n => { const r = await (await globalThis.__wyllsDemo.world()).testPlay.join(n); return { ok: r?.ok ?? null, code: r?.code ?? null }; }, NATION);
@@ -209,6 +223,7 @@ for (const [w, h] of stills) {
   await page.goto(`${o}${pre}frontier/index.html?lang=en`);
   await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 30_000 });
   for (let i = 0; i < 80 && !(await page.evaluate(() => !!globalThis.__wyllsMap?.cam?.view && !!globalThis.__wyllsDemo?.modules?.['fgeo.mjs'])); i++) await sleep(250);
+  check(await coverGone(page), `[${tag}] the load cover lifted before the join`);
   await page.evaluate(stillHarness);
   const j = await page.evaluate(async n => { const W = await globalThis.__wyllsDemo.world(); const r = await W.testPlay.join(n);
     const poll = () => { try { globalThis.__stRec = W.travelers(); } catch {} setTimeout(poll, 300); }; poll(); return { ok: r?.ok ?? null, code: r?.code ?? null }; }, STILL_NATION);
