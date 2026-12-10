@@ -81,24 +81,15 @@ test('the opening on a village is the seat\'s frame: the village a little below 
 });
 
 // ------------------------------------------------------------------ the horizon
-test('the haze lies on the sheet: no clip while the picture is all sheet; where the sheet\'s edge is in the picture, its outline as it is seen', () => {
+// infinite-map (owner r0ze 2026-12-10): there is no sheet whose edge the haze stopped at: the far haze of a tilted
+// board lies over the whole board, sea and land alike, wherever the camera is.
+test('the haze is never cut along a line: no sheet edge in any picture (infinite-map)', () => {
   const { m } = mapOn(desk);
   const G = m.groundLayout(desk), sheet = sheetOf(3);
   const clipAt = v => m.sheetClip(v, desk, m.geo(v.zoom, desk), G);
-  assert.equal(clipAt({ x: 0, y: 0, zoom: 1.15 }), 'none', 'inland: the whole picture is paper');
-  // the camera near the sheet's far edge: the edge is a level line across the picture, the haze stops a little inside it
-  const v = { x: 0, y: -sheet.y + 200, zoom: 1.15 }, clip = clipAt(v);
-  const pts = /^polygon\((.+)\)$/.exec(clip)?.[1].split(', ').map(p => p.split(' ').map(parseFloat));
-  assert.equal(pts?.length, 4, clip);
-  const edge = m.geo(v.zoom, desk).toBox(720, (-sheet.y + fmap.HAZE_INSET - v.y) * v.zoom + 450);
-  assert.ok(near(pts[0][1], edge.y, 0.06) && near(pts[1][1], edge.y, 0.06), 'its top is the sheet\'s far edge as the tilt shows it');
-  assert.ok(edge.y > 0 && edge.y < 450, 'which is in the picture');
-  assert.ok(pts[2][1] >= 900 && pts[3][1] >= 900, 'and it reaches the picture\'s foot');
-  // far off the sheet (never in play: the pan stops long before): nothing to haze
-  assert.equal(clipAt({ x: 0, y: -sheet.y - 4000, zoom: 1.15 }), 'polygon(0 0)');
-  // a flat board has no haze and no clip
+  for (const v of [{ x: 0, y: 0, zoom: 1.15 }, { x: 0, y: -sheet.y + 200, zoom: 1.15 }, { x: 0, y: -sheet.y - 4000, zoom: 1.15 }, { x: 1e6, y: -1e6, zoom: 0.2 }]) assert.equal(clipAt(v), 'none', JSON.stringify(v));
   const flat = mapOn(desk, { tilt: 0 });
-  assert.equal(flat.m.sheetClip(v, desk, flat.m.geo(v.zoom, desk), flat.m.groundLayout(desk)), 'none');
+  assert.equal(flat.m.sheetClip({ x: 0, y: 0, zoom: 1 }, desk, flat.m.geo(1, desk), flat.m.groundLayout(desk)), 'none');
 });
 
 test('the depth dressing: a haze clipped to the sheet, the dark of the room above it, both gone with the tilt', () => {
@@ -227,7 +218,7 @@ function livePage(size) {
 // (rewritten in wave 4, UX brief §13.4: it pinned a stage of its own for the waiting picture, out of which the land
 // was dissolved; for a fifth of a second two pictures of two views lay over one another. The waiting picture is on the
 // ground canvas itself now, the stage at the seat's angle, and the opening is one picture from the first frame on.)
-test('until the viewer is known the map shows the bare sheet on its table, on the ground canvas itself at the seat\'s angle; no input reaches it', () => {
+test('until the viewer is known the map shows the bare land in its endless surround, on the ground canvas itself at the seat\'s angle; no input reaches it', () => {
   const page = livePage(desk);
   let src = { overviews: new Map(), ringsOpen: 3, own: [], open: { mode: 'play', ready: false, stage: 'none' } };
   const m = new fmap.FrontierMap(page.canvas, { source: () => src });
@@ -236,11 +227,11 @@ test('until the viewer is known the map shows the bare sheet on its table, on th
   assert.equal(m.opened, undefined, 'nothing is framed: nobody knows who is looking');
   // the picture: the table and the sheet, painted on the ground canvas, shown at the seat's angle under the page's own haze
   assert.ok(page.ground.width > desk.width && page.ground.height > desk.height);
-  assert.ok(page.ground.ctx.calls.fillRect >= 2, 'the table (its wood, its lamp)');
+  assert.ok(page.ground.ctx.calls.fillRect >= 1, 'the surround (map/surround.mjs: at least its deep-water stand-in)');
   assert.equal(page.stage.style.vars['--map-tilt'], '26.00deg');
   assert.equal(page.dress.style.vars['--map-haze'], '1.000', 'the far rows of the sheet pale as the board\'s do');
   assert.equal(page.dress.style.vars['--map-dusk'], '1.000', 'the dark of the room above the horizon is there');
-  assert.match(page.dress.style.vars['--map-sheet'], /^polygon\(/, 'and the haze keeps to the sheet: the table beyond its far edge stays the table');
+  assert.equal(page.dress.style.vars['--map-sheet'], 'none', 'and the haze is cut along no sheet edge: there is none (infinite-map)');
   // painted once: a second frame of the same wait paints nothing more
   const n = page.ground.ctx.calls.fillRect;
   m.draw(16);
@@ -437,52 +428,83 @@ test('the apron: the still ground of a travelling picture is kept a little large
   });
 });
 
-test('the table is painted only where the sheet does not cover it; the bare table, what an opening fades out of, whole', async () => {
-  const { paintTable } = await import('../../permutation-server/web/frontier/map/table.mjs');
-  const sheet = sheetOf(3), size = { width: 1000, height: 600 };
-  const run = (view, opts = {}) => { const calls = []; const grad = { addColorStop() {} }; const g = new Proxy({ createRadialGradient: () => grad, createPattern: () => null }, { get: (o, k) => (k in o ? o[k] : (...a) => { calls.push([k, ...a]); }), set: () => true }); paintTable(g, { view, size, ratio: 1, sheet, ...opts }); return calls; };
-  // deep on the sheet: nothing of the table can show, nothing is painted
-  assert.equal(run({ x: 0, y: 0, zoom: 1 }).filter(c => c[0] === 'fillRect').length, 0);
-  // the sheet's edge in the picture: the table is clipped to what lies outside the sheet
-  const edge = run({ x: sheet.x - 200, y: 0, zoom: 1 });
-  assert.deepEqual(edge.find(c => c[0] === 'clip'), ['clip', 'evenodd']);
-  const rects = edge.filter(c => c[0] === 'rect');
-  assert.equal(rects.length, 2);
-  assert.ok(near(rects[1][1] + rects[1][3], 500 + 200 - 60), 'the sheet\'s own rectangle, a little inside its deckled edge');
-  assert.equal(edge.filter(c => c[0] === 'fillRect').length, 2, 'the wood and the lamp');
-  // off the sheet altogether, and the bare table: all of it, no clip
-  assert.equal(run({ x: sheet.x + 3000, y: 0, zoom: 1 }).some(c => c[0] === 'clip'), false);
-  const bare = run({ x: 0, y: 0, zoom: 1 }, { bare: true });
-  assert.equal(bare.some(c => c[0] === 'clip'), false);
-  assert.equal(bare.filter(c => c[0] === 'fillRect').length, 2);
+// infinite-map (owner r0ze 2026-12-10): no table, no sheet. The surround (map/surround.mjs) is the same colour at the
+// same world position on every screen, kept in square pieces under the cloud sea's pixel budget, and covers the
+// whole of any picture, however far out.
+test('the surround: its colour is the world position\'s alone; sea past the land, paper under it; it covers every picture', async () => {
+  const sur = await import('../../permutation-server/web/frontier/map/surround.mjs');
+  const cs = await import('../../permutation-server/web/frontier/map/cloudsea.mjs');
+  const land = sheetOf(3).land;
+  // deterministic: the same point, the same colour, every time and from a fresh field
+  for (const [x, y] of [[0, 0], [land.x + 900, 40], [-123456.5, 98765.25], [3e6, -2e6]]) assert.deepEqual(sur.surroundAt(x, y, 3), sur.surroundAt(x, y, 3), `${x},${y}`);
+  assert.deepEqual(sur.surroundAt(0, 0, 3), [...sur.SURROUND.paper], 'the paper under the open land');
+  const far = sur.surroundAt(3e6, -2e6, 3);
+  assert.ok(far[2] > far[0] + 40 && far[2] > far[1], `far out: water (${far.map(Math.round)})`);
+  // it wanders with the place, but stays water: no two far points need be the same, none is paper
+  const tones = new Set();
+  for (let i = 0; i < 40; i++) { const c = sur.surroundAt(5e5 + i * 997, -3e5 + i * 613, 3); tones.add(c.map(Math.round).join(',')); assert.ok(c[2] > c[0] + 30); }
+  assert.ok(tones.size > 10, `${tones.size} tones over 40 points`);
+  // the swell's marks are the place's: the same for any square cut of the world, never on the land
+  const a = sur.swellMarks(10000, 10000, 2000, 3), b = sur.swellMarks(10000, 10000, 2000, 3);
+  assert.deepEqual(a, b);
+  assert.ok(a.length > 100);
+  assert.equal(sur.swellMarks(-500, -400, 1000, 3).length, 0, 'none on the land');
+  // the painter covers the whole picture, even with no pieces made yet (the deep-water stand-in first)
+  const calls = [];
+  const g = new Proxy({}, { get: (o, k) => (...args) => { calls.push([k, ...args]); return undefined; }, set: () => true });
+  const r = new sur.Surround().paint(g, { view: { x: 9e6, y: -9e6, zoom: 0.02 }, size: { width: 1000, height: 600 }, ratio: 2 });
+  assert.deepEqual(calls.find(c => c[0] === 'fillRect'), ['fillRect', 0, 0, 2000, 1200]);
+  assert.equal(r.pending, 0);
+  // pieces kept within the cloud sea's budget
+  assert.equal(cs.PIECE, 512);
+  assert.ok(cs.SEA_PIXELS_MAX >= cs.SEA_PIXELS);
 });
 
-test('while the camera travels the sheet under the world comes from one kept picture of the whole sheet; the paper is laid properly once it rests', () => {
+test('the surround is copied from its kept pieces: a pan reuses them, at most SURROUND_BAKES are made a call, the kept pixels stay within SEA_PIXELS_MAX', () => {
+  const was = globalThis.OffscreenCanvas;
+  let made = 0;
+  globalThis.OffscreenCanvas = class { constructor(w, h) { this.width = w; this.height = h; made++; } getContext() { return new Proxy({ canvas: this }, { get: (o, k) => (k in o ? o[k] : () => undefined), set: () => true }); } };
+  return Promise.all([import('../../permutation-server/web/frontier/map/surround.mjs'), import('../../permutation-server/web/frontier/map/cloudsea.mjs')]).then(([sur, cs]) => {
+    try {
+      const s = new sur.Surround(), size = { width: 1440, height: 900 }, g = new OffscreenCanvas(2880, 1800).getContext('2d');
+      const view = { x: 40000, y: 0, zoom: 0.6 };
+      let r = s.paint(g, { view, size, ratio: 2 }), n = 0;
+      while (r.pending > 0 && n++ < 20) r = s.paint(g, { view, size, ratio: 2 });
+      assert.equal(r.pending, 0, 'all made within a few frames');
+      assert.ok(n >= 1, 'not all in one call: SURROUND_BAKES at a time');
+      const kept = s.pieces.size, before = made;
+      s.paint(g, { view: { ...view, x: view.x + 3 }, size, ratio: 2 });
+      assert.equal(made, before, 'a small pan makes no piece');
+      assert.equal(s.pieces.size, kept);
+      // a long trip out: the kept pixels never grow past the cap
+      for (let i = 0; i < 60; i++) { s.paint(g, { view: { x: 40000 + i * 5000, y: i * 3000, zoom: 0.6 }, size, ratio: 2, bakes: 99 }); assert.ok(s.pixels <= cs.SEA_PIXELS_MAX + 512 * 512, `${s.pixels} px kept`); }
+    } finally { globalThis.OffscreenCanvas = was; }
+  });
+});
+
+test('under the world the backdrop is the surround: kept for the view, served while it fits, straight onto the apron (no sheet, no table)', () => {
   withCanvases((made) => {
     const m = new fmap.FrontierMap({ clientWidth: 1000, clientHeight: 600 }, { source: () => ({ overviews: new Map(), ringsOpen: 3 }) });
     const sheet = sheetOf(3), size = { width: 1000, height: 600 };
     const g = new OffscreenCanvas(1000, 600).getContext('2d');
-    const at = (x, zoom = 1) => { const view = { x, y: 0, zoom }, seen = { x0: x - 500 / zoom, y0: -300 / zoom, x1: x + 500 / zoom, y1: 300 / zoom }; return { view, size, ratio: 1, sheet, paperRes: 1, seen, corners: [{ x: seen.x0, y: seen.y0 }, { x: seen.x1, y: seen.y0 }, { x: seen.x1, y: seen.y1 }, { x: seen.x0, y: seen.y1 }], ringsOpen: 3 }; };
-    const edge = sheet.x - 300;   // (the sheet's edge and the cloud sea: not deep in the land, where the paper is one flat fill)
-    // travelling: the picture kept for the view is filled from the whole sheet's own picture, which is made once
-    m.backdrop(g, { ...at(edge), quick: true });
-    assert.equal(m.under.quick, true);
-    const pic = m.sheetPic;
-    assert.ok(pic && pic.cv.width * pic.cv.height <= fmap.SHEET_PIXELS * 1.01, 'one picture of the whole sheet, inside its budget');
-    assert.ok(pic.x < -sheet.x && pic.w > 2 * sheet.x, 'with room for its shadow');
-    assert.ok(m.under.cv.draws.some(d => d[0] === pic.cv), 'laid into the view\'s own picture');
-    m.backdrop(g, { ...at(edge + 40), quick: true });
-    assert.equal(m.sheetPic, pic, 'made once');
-    // the apron keeps its own picture: the soft sheet goes straight onto it, nothing is kept for it here
-    const kept = m.under, apron = new OffscreenCanvas(1512, 1112).getContext('2d');
-    m.backdrop(apron, { ...at(edge + 3000, 0.5), quick: true, direct: true });
-    assert.equal(m.under, kept);
-    assert.ok(apron.canvas.draws.some(d => d[0] === pic.cv));
-    // at rest: a picture filled that way does not serve; the paper is laid properly
+    const at = (x, zoom = 1) => { const view = { x, y: 0, zoom }, seen = { x0: x - 500 / zoom, y0: -300 / zoom, x1: x + 500 / zoom, y1: 300 / zoom }; return { view, size, ratio: 1, seen, ringsOpen: 3 }; };
+    const edge = sheet.land.x + 200;   // (the land's edge: not deep in the land, where the paper is one flat fill)
+    m.backdrop(g, at(edge));
+    let n = 0;
+    while (m.under.pending && n++ < 20) m.backdrop(g, at(edge));
+    const kept = m.under;
+    assert.ok(kept && !kept.pending && kept.cv.width * kept.cv.height <= fmap.BACKDROP_PIXELS * 1.01, 'one picture for the view, inside its budget');
     m.backdrop(g, at(edge + 40));
-    assert.equal(m.under.quick, false);
+    assert.equal(m.under, kept, 'a pan inside it: served');
+    // the apron keeps its own picture: the surround goes straight onto it, nothing is kept for it here
+    const apron = new OffscreenCanvas(1512, 1112).getContext('2d');
+    m.backdrop(apron, { ...at(edge + 3000, 0.5), direct: true });
+    assert.equal(m.under, kept);
+    assert.ok(apron.canvas.draws.length > 0, 'pieces laid onto the apron');
+    // far, far out: still a picture of the surround, never a void
+    m.backdrop(g, at(5e6, 0.3));
     assert.notEqual(m.under, kept);
-    assert.ok(fmap.BACKDROP_IDLE_MS >= 200 && fmap.BACKDROP_IDLE_MS <= 1000, 'a moment after the camera has come to rest, not in the frame it arrives in');
+    assert.equal(fmap.SHEET_PIXELS, undefined, 'no kept picture of a sheet any more');
     void made;
     m.destroy();
   });

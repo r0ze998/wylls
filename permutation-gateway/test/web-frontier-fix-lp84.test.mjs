@@ -24,7 +24,7 @@ const world = ({ ended = null, entries } = {}) => {
     mode: 'play', sample: { territory: { mode: 'arrival-control', authority: 'local-preview' }, landClaim: true, camps: [], demo: {}, goal: { kind: 'flag-castles', need: 3, holdBells: 20, castles: PCASTLES } },
     season: { programVersion: 2 }, citizen: { faction: 0, explores: 0, arrivals: 1 }, holdings: [h], land: { stage: 'final' },
     provinces: new Map([['2,0', { province: { p: 2, q: 0, entries: entries ?? [host(h)], resolvedNext: 100 } }]]),
-    nowBell: 100, chain: { now: () => 1000 }, ui: { dismissed: [] }, ownLand: { player: { tiles: 0 } }, ...(ended ? { demoEnded: { state: ended, bell: 117 } } : {}),
+    nowBell: 100, chain: { now: () => 1000 }, ui: { dismissed: ['onboarding'] /* the guide put away: the panel's own outlook and suggestions (fix-lp85-advice) */ }, ownLand: { player: { tiles: 0 } }, ...(ended ? { demoEnded: { state: ended, bell: 117 } } : {}),
   };
 };
 const OFFER = { kind: 'real', p: 2, q: 0, bell: 90, mine: true };

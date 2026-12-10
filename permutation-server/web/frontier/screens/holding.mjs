@@ -660,7 +660,13 @@ export function renderHoldingRead(FS) {
   return lines.length ? html`<div class="village-read" data-viewer="${r.viewer}" data-province="${r.province ?? ''}" data-reread="${r.reread.state ?? ''}">${lines}</div>` : '';
 }
 
-export function render(FS) {
+/**
+ * The village drawer's cards. `guideStep` (fix-lp85-advice, owner Q-LP85-2 ★a; app.mjs from screens/onboarding.mjs
+ * guideStepNow): while the guide runs, the card that does its current step stands first under the village's head and is
+ * marked `data-guide-now` — the build card for the first building (the troops card once that building is under way: the
+ * guide then says to prepare troops), the troops card for Train and Form. Nothing moves for the other steps or without one.
+ */
+export function render(FS, { guideStep = null } = {}) {
   // a wide inventory slot chosen in the rail: the captured record's read-only cards stand here instead
   // (screens/wideholding.mjs); the legacy village below is untouched and returns with the wide card's own press
   if (FS.wideSelect) { const w = wideHolding.render(FS); if (w) return w; }
@@ -720,7 +726,10 @@ export function render(FS) {
     ${blockedLine(m.blocks.Harvest)}</section>`;
 
   const queueName = q => queueItemLabel(q.q);
-  const build = html`<section class="vcard" id="hp-build" aria-labelledby="hp-build-h">
+  // (fix-lp85-advice: the card of the guide's current step)
+  const guideCard = guideStep === 'build' ? (building.length && !first ? 'troops' : 'build') : guideStep === 'train' || guideStep === 'muster' ? 'troops' : null;
+  const now = k => raw(guideCard === k ? ' data-guide-now="1"' : '');
+  const build = html`<section class="vcard${guideCard === 'build' ? ' guide-now' : ''}" id="hp-build" aria-labelledby="hp-build-h"${now('build')}>
     ${cardHead({ id: 'hp-build-h', ic: 'hammer', title: first ? L`最初の建設を選ぶ` : L`建設`, side: html`<span class="c-count${queueFull ? ' c-count-warn' : ''}">${L`建設中 ${fmtNum(building.length)}/${fmtNum(m.slots)}`}</span>` })}
     ${first ? html`<p>${L`農場で食料を増やすか、伐採場で木材を増やすか。村の最初の仕事を選びましょう。`}</p><p class="muted">${L`最初の生産施設の工事は60秒です。ほかの工事があると順番を待ちます。資源の費用は通常どおりです。`}</p>` : ''}
     ${building.length ? html`<ul class="queue">${building.map(q => html`<li>${icon('hourglass')}<strong>${queueName(q)}</strong><span class="queue-t">${q.running ? L`あと ${span(q.doneIn)}` : L`順番待ち（あと ${span(q.doneIn)}）`}</span></li>`)}</ul>` : html`<p class="muted">${L`建設の列は空です`}</p>`}
@@ -763,7 +772,7 @@ export function render(FS) {
         : vh.partial === 'unread' ? html`<p class="muted" role="status">${L`読めていない州があるので、この数がすべてとは限りません。`}</p>` : ''}
       <div class="actions"><button type="button" class="btn" data-act="tab" data-tab="hosts">${icon('sword')}${L`この村の軍勢の一覧を開く`}</button></div>
       <p class="muted">${L`編成した軍勢は、記録に出ると「編成の反映待ち」に入ります。進軍の計画は、軍勢の一覧から立てます。`}</p></div>` : '';
-  const troops = html`<section class="vcard" aria-labelledby="hp-troops-h">
+  const troops = html`<section class="vcard${guideCard === 'troops' ? ' guide-now' : ''}" aria-labelledby="hp-troops-h"${now('troops')}>
     ${cardHead({ id: 'hp-troops-h', ic: 'sword', title: L`兵`, side: html`<span class="c-count">${L`控え ${fmtNum(musterable)}`}</span>` })}
     ${label(musterFirst ? L`軍勢を編成する` : L`兵を訓練する`)}
     ${musterFirst ? musterForm : trainForm}
@@ -802,5 +811,6 @@ export function render(FS) {
   const wideCard = claimCard && outpost ? html`${claimCard}${outpost}` : claimCard || outpost;
   // (world goal ②, research: the village's science to the nation's research — hud/research.mjs; only with the judge)
   const researchCard = villageResearchCard(FS, h, { science: m.have[RESOURCE_ORDER.indexOf('Science')] ?? 0, busy: actionBusy, answer: currentGoals(), mask: m.rawHolding?.researchMask ?? null });
-  return [...(wideStatus ? [wideStatus] : []), readNote || orderNote ? html`${head}${readNote}${orderNote}` : head, stores, ...(researchCard ? [researchCard] : []), ...(wideCard ? [wideCard] : []), build, troops, ...(s1On() ? [renderS1Village(FS)] : []), others];
+  const lead = guideCard === 'build' ? [build] : guideCard === 'troops' ? [troops] : [];
+  return [...(wideStatus ? [wideStatus] : []), readNote || orderNote ? html`${head}${readNote}${orderNote}` : head, ...lead, stores, ...(researchCard ? [researchCard] : []), ...(wideCard ? [wideCard] : []), ...(guideCard === 'build' ? [] : [build]), ...(guideCard === 'troops' ? [] : [troops]), ...(s1On() ? [renderS1Village(FS)] : []), others];
 }
