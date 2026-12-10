@@ -105,11 +105,13 @@ function harness() {
   requestAnimationFrame(tick);
   return true;
 }
-// place changes and round trips of one button in the rows from `from` to `to` (ms)
+// place changes and round trips of one button in the rows from `from` to `to` (ms). The ROW counts (top; 'off' when not
+// shown): the loop was edge ↔ under the card. A button sliding along its row is not a hop — Relations follows the width of
+// the Travelers label ("Travelers · 1 visiting" → "Travelers": 175 → 104); those are listed in `seq`, not counted.
 function moves(fr, key, from, to) {
-  const seq = []; let cur = null;
-  for (const f of fr) { if (f.ms > to) break; if (f[key] !== cur) { cur = f[key]; if (f.ms >= from) seq.push(cur); else seq.length = 0, seq.push(cur); } }
-  const ch = Math.max(0, seq.length - 1), trips = seq.filter((p, i) => i >= 2 && seq.slice(0, i - 1).includes(p)).length;
+  const seq = [], row = p => (p === 'off' ? 'off' : p.split(',')[1]); let cur = null;
+  for (const f of fr) { if (f.ms > to) break; if (f[key] !== cur && (cur === null || row(f[key]) !== row(cur))) { cur = f[key]; if (f.ms >= from) seq.push(cur); else seq.length = 0, seq.push(cur); } else if (f[key] !== cur) cur = f[key]; }
+  const rows = seq.map(row), ch = Math.max(0, seq.length - 1), trips = rows.filter((p, i) => i >= 2 && rows.slice(0, i - 1).includes(p)).length;
   return { ch, trips, seq };
 }
 
