@@ -10,8 +10,9 @@
 //      arc, the card above the bar (as before)
 //   F2 (wide screens, Q-LP75-2 ★a: the behaviour PLAY-DEMO §6 now describes) a fan card → the tile pick → Esc: the fan is
 //      back and the Travelers / Relations tags stay aside; Esc again closes the fan and the tags come back
-//   D3 (Q-LP75-3 ★a) the dial's "≈N s real" line: not drawn on a phone (≤ 759 px), drawn on a wide screen; the screen
-//      reader text keeps the real length everywhere
+//   D3 (Q-LP75-3 ★a, then owner Q-MT-1 with #503's 88 px phone face) the dial's "≈N s real" line: not drawn on a phone held
+//      sideways, drawn on an upright phone and a wide screen, clear of the bell; the screen reader text keeps the real length
+//      everywhere
 //   D4 (Q-LP75-4 ★a) once the game has a result, the dial stands at the result's turn with "Game Over" / 「ゲーム終了」 and
 //      stays there over the next turns; the ring calm and full. (The result is made by wrapping the world's goal record
 //      in the page — goal().result set at the current turn — so no 15-minute game is needed; the dial, the goal card and
@@ -93,7 +94,9 @@ for (const run of opt.runs.split(',')) {
     const d3 = await dial();
     const sr = lang === 'en' ? /in real time\)/ : /（実時間で/;
     check(sr.test(d3.text), `${TAG} D3: the screen reader text keeps the real length ("${d3.text}")`);
-    if (phone) check(!!d3.real && d3.real.display === 'none' && d3.real.height === 0, `${TAG} D3: the "≈N s real" line is not drawn on a phone (${JSON.stringify(d3.real)})`);
+    // (lane-d-catchup, owner Q-MT-1: an upright phone draws it on its 88 px face; only a phone held sideways leaves it off, Q-TP2-1 (b))
+    if (phone && vw > vh) check(!!d3.real && d3.real.display === 'none' && d3.real.height === 0, `${TAG} D3: the "≈N s real" line is not drawn on a sideways phone (${JSON.stringify(d3.real)})`);
+    else if (phone) check(!!d3.real && d3.real.display !== 'none' && d3.real.height > 0 && (d3.btnTop === null || d3.real.bottom <= d3.btnTop + 1), `${TAG} D3: upright phone: the line is drawn, clear of the bell (${JSON.stringify(d3.real)}, bell top ${d3.btnTop})`);
     else check(!!d3.real && d3.real.display !== 'none' && d3.real.height > 0 && (d3.btnTop === null || d3.real.bottom <= d3.btnTop + 1), `${TAG} D3: wide screen: the line is drawn, clear of the bell (${JSON.stringify(d3.real)}, bell top ${d3.btnTop})`);
     if (d3.box) await shot('d3-dial', d3.box);
 

@@ -8,6 +8,12 @@
 //                tap one to open its panel.
 //   the list     a "Travelers" button lists all of them, also those off screen. It stands only on free map (fix-loop33,
 //                `pickSlot`): beside the demo's tag, under the goal card or above the card at the bottom left; with no free place it is hidden.
+//                (fix-503-btn2, owner Q-503B-1 (a), r0ze 2026-12-09 20:34) On an upright phone, when the full button fits nowhere,
+//                it shrinks to its pack icon + the visitor count (`pickCompact`; same colours, the full words stay its
+//                screen-reader name and tooltip) in the first free place of: the usual places, right of the goal card, the
+//                strip above the card — town plates count as taken there. It is the full button again once that has room.
+//                (fix-503-btn3, owner Q-503B2-1 (b), r0ze 2026-12-09 21:34) On an upright phone the town plates are taken
+//                boxes for the full button too; on a desktop and a phone held sideways a plate is map for it, as before.
 //                It lives under the page's HUD, so it can never be on top of a control.
 //   the panel    who it is, where it walks, Talk (the next of its 3 lines; which line is next is saved in the demo's
 //                save, section `travelers`, v 1) and, while it is visiting your village, Trade: buy or sell 10 ore at
@@ -19,6 +25,7 @@ import { project } from '../../../permutation-server/web/map.mjs';
 import { LINES } from '../../screens/travelers.mjs';
 import { redrawLoop } from './redraw.mjs';
 import { inCover } from './loadcover.mjs';
+import { COVER_ID } from './loadcover.mjs';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -140,17 +147,89 @@ export function pickGroup(shapes, slotsFor, view, taken = [], hit = () => true, 
   return null;
 }
 
+/**
+ * (fix-503-btn2, owner Q-503B-1 (a), r0ze 2026-12-09 20:34) An upright phone: the page's phone layout (< 760 px wide) held
+ * upright (not wider than tall). Only there may the Travelers button shrink to its compact chip. Pure.
+ */
+export const uprightPhone = view => view.w < 760 && view.h >= view.w;
+/**
+ * (fix-503-btn2, owner Q-503B-1 (a)) The compact Travelers chip's place, asked only when the full button fits nowhere on an
+ * upright phone (#503's taller goal card + a turn summary left a 30 px gap: verify-lane-d3 F-1). `mini` = the chip's {w, h};
+ * `rel` = the Relations button's {w, h} when it stands, else null; `usual(sh)` = the button's usual phone slots for a box
+ * `sh` ({w, h}); `card` = the goal card's box or null. Slots, in order: the usual ones, then right of the card, then the
+ * strip above the card. `taken` must hold the town plates too (the owner's rule). With Relations up the chip is tried in
+ * the group first (`cur` = where the group stands now, kept while free), then alone (Relations then places itself).
+ * → {at: {left, top}, g: group or null} or null. Pure.
+ */
+export function pickCompact(mini, rel, usual, card, edge, view, taken = [], hit = () => true, cur = null) {
+  const more = sh => (card ? [{ left: card.r + 8, top: card.t }, { left: edge, top: card.t - sh.h - 8 }] : []);
+  const slots = sh => [...usual(sh), ...more(sh)];
+  if (rel) {
+    const now = sh => (cur && cur.kind === sh.kind && Number.isFinite(cur.left) && Number.isFinite(cur.top) ? cur : null);
+    const g = pickGroup(groupShapes(mini.w, mini.h, rel.w, rel.h), sh => [now(sh), ...slots(sh)], view, taken, hit);
+    if (g) return { at: g.parts[0], g };
+  }
+  const at = pickSlot(slots(mini), mini.w, mini.h, view, taken, hit);
+  return at ? { at, g: null } : null;
+}
+
 /** Where a marker's foot stands: at its tile's point `y`, or above a name plate `rise` px high there (6 px air). Pure. */
 export const overPlate = (y, rise) => (Number.isFinite(rise) && rise > 0 ? y - rise - 6 : y);
 
+/**
+ * (fix-503-trav2, owner Q-503T-1 (a), r0ze 2026-12-09 18:05) How far down (screen px) the opening camera moves the map so that no marker starts
+ * under what hangs over the top of an upright phone's map: the goal card (top 166 px, owner Q-LDC2-1 (a)) and the
+ * Travelers button under it. A marker there could not be tapped — the tap hit the card. All markers move together, so
+ * the drop grows until none of them, moved, meets a block; 0 when none does; null when it would take more than `max`
+ * (an unfolded card: the camera is left alone). Boxes are {l, t, r, b}. Pure (tests read it).
+ */
+export function clearDrop(marks, blocks, max = Infinity, air = 4) {
+  const meets = (m, k, dy) => m.l < k.r && m.r > k.l && m.t + dy < k.b && m.b + dy > k.t;
+  let dy = 0;
+  for (let round = 0; round <= marks.length * blocks.length; round++) {
+    let next = dy;
+    for (const m of marks) for (const k of blocks) if (meets(m, k, dy)) next = Math.max(next, Math.ceil(k.b + air - m.t));
+    if (next === dy) return dy > max ? null : dy;
+    dy = next;
+    if (dy > max) return null;
+  }
+  return null;
+}
+
+/**
+ * (fix-503-btn4, owner Q-503T-1 (a), r0ze 2026-12-09 18:05) What the goal-card nudge does with the camera now: 'skip' — no
+ * camera, or the player moved it (a drag, a pinch, a touch that halted a flight: never again at this place); 'wait' — a
+ * flight of the page's own is under way (the landing after joining, the opening dive, a nudge): looked at again when it
+ * ends; 'look' — at rest where the page put it. The landing used to leave the nudge waiting on the camera with nothing to
+ * wake it once it arrived. Pure (tests read it).
+ */
+export const cardLook = cam => (!cam?.view || cam.userMoved ? 'skip' : cam.moving ? 'wait' : 'look');
+/** How soon the nudge looks again while the page's own flight is under way (ms). */
+export const CARD_WAIT_MS = 120;
+/**
+ * (prep-503hit, ★ answer to Q-503HIT-1 — NOT an owner decision yet) WHEN the goal-card nudge may move the camera: nothing moves
+ * after the load cover lifts. `covered` — the load cover stands; `joined` — the viewer has a nation (the landing after joining
+ * is a place the page puts the camera after the lift: Q-503B3-1 (a) keeps its re-check). → 'aim' while the page's own flight is
+ * under way under the cover (its target is corrected in flight, so it lands on the nudged place), 'look' at rest (under the
+ * cover the nudge is then instant: unseen), 'wait' for a flight after the lift (the landing), 'off' after the lift before
+ * joining (the page's own reframing then — a banner looked at, a resize — is never followed by a nudge), 'skip' as cardLook.
+ * Pure (tests read it).
+ */
+export const cardWhen = (cam, covered, joined) => {
+  const k = cardLook(cam);
+  if (k === 'skip') return 'skip';
+  if (!covered && !joined) return 'off';
+  return k === 'wait' ? (covered ? 'aim' : 'wait') : 'look';
+};
+
 const CSS = `
-.demo-trav{position:fixed;z-index:3;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;font:700 11px/1 system-ui,sans-serif;background:none;border:0;padding:0;cursor:pointer;color:inherit}
+.demo-trav{position:fixed;z-index:3;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;font:700 11px/1 var(--ui);background:none;border:0;padding:0;cursor:pointer;color:inherit}
 .demo-trav svg{filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
 .demo-trav span{margin-top:1px;padding:1px 4px;border-radius:4px;background:rgba(40,28,12,.88);color:#f6e7bf;white-space:nowrap}
 .demo-trav.visiting span{background:#c9a24a;color:#1a1408}
 .demo-trav.visiting svg{animation:demo-trav-bob 1.4s ease-in-out infinite}
 @keyframes demo-trav-bob{50%{transform:translateY(-3px)}}
-#demo-trav-list{position:fixed;left:12px;top:112px;z-index:4;visibility:hidden;white-space:nowrap;touch-action:manipulation;background:rgba(40,28,12,.94);color:#f6e7bf;border:1px solid #c9a24a;border-radius:18px;padding:6px 12px;font:600 13px/1.2 system-ui,sans-serif;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.35)}
+#demo-trav-list{position:fixed;left:12px;top:112px;z-index:4;visibility:hidden;white-space:nowrap;touch-action:manipulation;background:rgba(40,28,12,.94);color:#f6e7bf;border:1px solid #c9a24a;border-radius:18px;padding:6px 12px;font:600 var(--t2)/1.2 var(--ui);cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.35)}
 #demo-trav-list.placed{visibility:visible}
 body[data-doc="wide"] #demo-trav-list{visibility:hidden}
 /* (fix-vpr533, owner Q-VPR533-1 (a), r0ze 2026-12-06 17:08) while a building's tile is picked (app.mjs pickFold: data-pick-fold on the body) the tag is hidden — it is not used during the pick and sat on lit tiles on a phone held upright; it comes back with the pick's end, picked, Cancel or Esc */
@@ -158,7 +237,14 @@ body[data-pick-fold="build"] #demo-trav-list{visibility:hidden}
 /* recs-a11y (owner Q-A11Y-2 (c)): on the map, light ground and dark tiles alike — the two-colour ring of WCAG C40, as the page's own map tools (frontier.css .map-btn:focus-visible) */
 #demo-trav-list:focus-visible,.demo-trav:focus-visible{outline:3px solid #f0d48a;outline-offset:2px;box-shadow:0 0 0 7px rgba(8,18,16,.8)}
 #demo-trav-list.visiting{background:#c9a24a;color:#1a1408}
-#demo-trav-panel{position:fixed;left:12px;top:150px;z-index:41;width:300px;max-width:calc(100vw - 24px);max-height:60vh;overflow:auto;background:#f6efdc;color:#2a2214;border:2px solid #c9a24a;border-radius:12px;font:13px/1.4 system-ui,sans-serif;box-shadow:0 8px 26px rgba(0,0,0,.45)}
+#demo-trav-list .tl-mini{display:none;align-items:center;gap:3px}
+#demo-trav-list .tl-mini svg{width:18px;height:20px;flex:none}
+#demo-trav-list.compact{padding:4px 9px}
+#demo-trav-list.compact .tl-full{display:none}
+#demo-trav-list.compact .tl-mini{display:flex}
+/* (fix-503-hit) the words and the chip inside the button are not hit targets of their own: a press — and elementFromPoint at the button's hit point — is the button itself, full or compact (smoke-hit "pressable or hidden") */
+#demo-trav-list *{pointer-events:none}
+#demo-trav-panel{position:fixed;left:12px;top:150px;z-index:41;width:300px;max-width:calc(100vw - 24px);max-height:60vh;overflow:auto;background:#f6efdc;color:#2a2214;border:2px solid #c9a24a;border-radius:12px;font:var(--t2)/1.4 var(--ui);box-shadow:0 8px 26px rgba(0,0,0,.45)}
 #demo-trav-panel header{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid rgba(201,162,74,.5);font-weight:700}
 #demo-trav-panel header button{margin-left:auto}
 #demo-trav-panel .dt-body{padding:8px 10px 10px}
@@ -213,7 +299,12 @@ export function startTravelHud(doc = globalThis.document) {
     if (!last) { list.hidden = true; return; }
     const n = last.travelers.filter(x => x.visiting).length;
     const text = T().list(n);
-    if (list.textContent !== text) list.textContent = text;
+    // (fix-503-btn2, Q-503B-1 (a): the full words and the compact chip — pack icon + visitor count — both in the button;
+    //  .compact shows the chip, and then the full words are its screen-reader name and tooltip: placeList)
+    if (list.dataset.words !== text) {
+      list.innerHTML = `<span class="tl-full">${esc(text)}</span><span class="tl-mini" aria-hidden="true">${packSvg(false)}<b>${n}</b></span>`;
+      list.dataset.words = text;
+    }
     list.classList.toggle('visiting', n > 0);
     list.dataset.visiting = String(n);
     list.hidden = false;
@@ -236,7 +327,13 @@ export function startTravelHud(doc = globalThis.document) {
     const rb0 = relBtn(), sizes = `${list.offsetWidth},${list.offsetHeight},${rb0 && !rb0.hidden ? `${rb0.offsetWidth},${rb0.offsetHeight}` : '-'}`;
     if (sizes === lastSizes && Date.now() - placedAt < 200) { loop.wakeIn(200 - (Date.now() - placedAt)); return; }
     placedAt = Date.now(); lastSizes = sizes;
+    // (fix-503-btn2, Q-503B-1 (a): the full button is always tried first — measured with the chip off — so it comes back as
+    //  soon as it has room; the chip is measured only on an upright phone)
+    const view = { w: innerWidth, h: innerHeight }, upright = uprightPhone(view);
+    list.classList.remove('compact');
     const w = Math.ceil(list.offsetWidth), h = Math.ceil(list.offsetHeight);
+    let mini = null;
+    if (upright) { list.classList.add('compact'); mini = { w: Math.ceil(list.offsetWidth), h: Math.ceil(list.offsetHeight) }; list.classList.remove('compact'); }
     const tag = doc.getElementById('sample-tag'), card = doc.getElementById('demo-goal'), edge = innerWidth <= 700 ? 8 : 12;
     const beside = seen(tag) ? { left: box(tag).r + 8, top: (box(tag).t + box(tag).b - h) / 2 } : null;
     // (fix-432b: on a wide page "under the card" is under its left edge — the left edge of the screen but on a phone held
@@ -249,6 +346,10 @@ export function startTravelHud(doc = globalThis.document) {
     // (a tablet's left column can be full from the goal card down to the plate: then beside that column, from low to high)
     const col = Math.max(edge, ...taken.filter(b => b.l < edge + 4 && b.r < innerWidth / 2).map(b => b.r)) + 8;
     const next = innerWidth < 760 ? [] : Array.from({ length: 8 }, (_, i) => ({ left: col, top: innerHeight - 170 - h - i * 44 }));
+    // (fix-503-btn3, owner Q-503B2-1 (b), r0ze 2026-12-09 21:34) on an upright phone only the town plates are taken boxes for
+    //  the FULL button (and its group) too, not only for the chip; desktop and sideways keep main's rule (a plate is map there)
+    const plates = upright ? [...doc.querySelectorAll('#demo-castles .demo-castle')].filter(seen).map(box).filter(b => b.r > b.l && b.b > b.t) : [];
+    const fullTaken = upright ? [...taken, ...plates] : taken;
     // (recs-lp41-43, owner Q-LP42-2 (b): the Relations button is placed here WITH this one — one group, one slot finder —
     //  so it keeps its place beside Travelers. Where the group stands now comes first while it is still free map: it
     //  moves only when it must (fix-relations2's rule, now for both). The slots are this button's own, for the group's box)
@@ -264,7 +365,7 @@ export function startTravelHud(doc = globalThis.document) {
         const now = cur && rel.dataset.group === sh.kind && Number.isFinite(cur.left) && Number.isFinite(cur.top) ? cur : null;
         return [now, ...(innerWidth < 760 ? [ab, under, bs] : [bs, under, ab, ...nx])];
       };
-      const g = pickGroup(groupShapes(w, h, rw, rh), slotsFor, { w: innerWidth, h: innerHeight }, taken, hit);
+      const g = pickGroup(groupShapes(w, h, rw, rh), slotsFor, { w: innerWidth, h: innerHeight }, fullTaken, hit);
       at = g ? g.parts[0] : null;
       if (g) {
         const rl = `${g.parts[1].left}px`, rt = `${g.parts[1].top}px`;
@@ -274,11 +375,37 @@ export function startTravelHud(doc = globalThis.document) {
         if (rel.dataset.gtop !== String(g.top)) rel.dataset.gtop = String(g.top);
         rel.classList.add('placed');
       } else if (rel.dataset.group) delete rel.dataset.group;
-    } else at = pickSlot(innerWidth < 760 ? [above, under, beside] : [beside, under, above, ...next], w, h, { w: innerWidth, h: innerHeight }, taken, hit);
+    } else at = pickSlot(innerWidth < 760 ? [above, under, beside] : [beside, under, above, ...next], w, h, { w: innerWidth, h: innerHeight }, fullTaken, hit);
+    // (fix-503-btn2, owner Q-503B-1 (a)) an upright phone where the full button fits nowhere: the compact chip, in the usual
+    //  places, then right of the goal card, then the strip above it; the town plates are taken boxes for it
+    let compact = false, bh = h;
+    if (!at && upright && mini) {
+      const usual = sh => [{ left: edge, top: low - sh.h - 8 }, under, seen(tag) ? { left: box(tag).r + 8, top: (box(tag).t + box(tag).b - sh.h) / 2 } : null];
+      const rm = grouped ? { w: Math.ceil(rel.offsetWidth), h: Math.ceil(rel.offsetHeight) } : null;
+      const cur = grouped && list.classList.contains('placed') && rel.dataset.group ? { kind: rel.dataset.group, left: parseFloat(list.style.left), top: parseFloat(rel.dataset.gtop) } : null;
+      const c = pickCompact(mini, rm, usual, seen(card) ? box(card) : null, edge, view, fullTaken, hit, cur);
+      if (c) {
+        compact = true; bh = mini.h; at = c.at;
+        if (c.g) {
+          const rl = `${c.g.parts[1].left}px`, rt = `${c.g.parts[1].top}px`;
+          if (rel.style.left !== rl) rel.style.left = rl;
+          if (rel.style.top !== rt) rel.style.top = rt;
+          if (rel.dataset.group !== c.g.kind) rel.dataset.group = c.g.kind;
+          if (rel.dataset.gtop !== String(c.g.top)) rel.dataset.gtop = String(c.g.top);
+          rel.classList.add('placed');
+        } else if (grouped && rel.dataset.group) delete rel.dataset.group;
+      }
+    }
+    list.classList.toggle('compact', compact);
+    const words = list.dataset.words ?? '';
+    if (compact) {
+      if (list.getAttribute('aria-label') !== words) list.setAttribute('aria-label', words);
+      if (list.title !== words) list.title = words;
+    } else if (list.hasAttribute('aria-label') || list.hasAttribute('title')) { list.removeAttribute('aria-label'); list.removeAttribute('title'); }
     list.classList.toggle('placed', !!at);
     if (at) { const l = `${at.left}px`, t = `${at.top}px`; if (list.style.left !== l) list.style.left = l; if (list.style.top !== t) list.style.top = t; }
     if (!panel.hidden) {   // the open panel: under the button where that is clear of the bottom card and the tabs, else above it
-      const top = at ? at.top + h + 6 : 150, ph = Math.min(panel.scrollHeight + 4, innerHeight * 0.6), floor = Math.max(120, low - 8);
+      const top = at ? at.top + bh + 6 : 150, ph = Math.min(panel.scrollHeight + 4, innerHeight * 0.6), floor = Math.max(120, low - 8);
       const x = Math.round(Math.max(8, Math.min(at ? at.left : edge, innerWidth - panel.offsetWidth - 8))), xr = x + panel.offsetWidth;
       // (the page's top bar and its dial are drawn over the panel: it never reaches up under them — verify-pr332, its Close was
       //  covered there. Fits neither under nor above the button — a phone held sideways, or a long talk: on the side with more
@@ -339,12 +466,13 @@ export function startTravelHud(doc = globalThis.document) {
     if (!last || !map || typeof map.project !== 'function') { if (marks.innerHTML) marks.innerHTML = ''; return; }
     // (between two reads of the world: the traveler walks on along its trail, at its speed)
     const into = Math.min(0.999, Math.max(0, (last.into ?? 0) + (Date.now() - polledAt) / 1000 / (last.turnSecs || 12)));
-    const at = (x, into) => {
+    const worldAt = (x, into) => {
       const k = x.walking ? into * last.rules.speed : 0, i = Math.min(x.trail.length - 1, Math.floor(k)), j = Math.min(x.trail.length - 1, i + 1), f = k - Math.floor(k);
       const a = tileHex(x.trail[i].p, x.trail[i].q, x.trail[i].tile), b = tileHex(x.trail[j].p, x.trail[j].q, x.trail[j].tile);
       const wa = project(a.q, a.r), wb = project(b.q, b.r);
-      return map.project(wa.x + (wb.x - wa.x) * f, wa.y + (wb.y - wa.y) * f);
+      return { x: wa.x + (wb.x - wa.x) * f, y: wa.y + (wb.y - wa.y) * f };
     };
+    const at = (x, into) => { const w = worldAt(x, into); return map.project(w.x, w.y); };
     const want = new Map();
     let soon = Infinity;
     for (const x of last.travelers) {
@@ -358,7 +486,7 @@ export function startTravelHud(doc = globalThis.document) {
       if (!s || !Number.isFinite(s.x) || s.x < 0 || s.y < 132 || s.x > innerWidth || s.y > innerHeight) continue;
       // (demo-phone-layout2, loop-play36 nit-8: on a village's tile — a visit — the marker stands above the village's name
       //  plate, as the map's own captions do (fx/effects.mjs tag, map/fmap.mjs pileRise); "Tamsin" lay on "Dabourne Hamlet")
-      want.set(x.id, { x: Math.round(s.x), y: Math.round(overPlate(s.y, plateOf(x, into))), visiting: !!x.visiting, name: x.name[LANG()] });
+      want.set(x.id, { x: Math.round(s.x), y: Math.round(overPlate(s.y, plateOf(x, into))), visiting: !!x.visiting, name: x.name[LANG()], w: worldAt(x, into) });
     }
     // (each marker is one element for as long as it is on screen, moved in place: a walking traveler's marker was made anew
     //  at every step, so a press that began on it could end on its replacement and not count — verify-pr332)
@@ -371,11 +499,101 @@ export function startTravelHud(doc = globalThis.document) {
         el.dataset.look = look; el.className = `demo-trav${m.visiting ? ' visiting' : ''}`; el.setAttribute('aria-label', m.name);
         el.innerHTML = `${packSvg(m.visiting)}<span>${esc(m.name.split(/[,、]/)[0].replace(/^.*の/, ''))}</span>`;
       }
+      // (prep-503hit: the world point it stands on, for the nudge's aim under the cover — a property, no attribute: no page change)
+      el._w = m.w;
       const l = `${m.x}px`, t = `${m.y}px`;
       if (el.style.left !== l) el.style.left = l;
       if (el.style.top !== t) el.style.top = t;
     }
+    clearCard();
     if (soon < Infinity) loop.wakeIn(Math.max(16, soon));
+  }
+
+  // (fix-503-trav2, owner Q-503T-1 (a), r0ze 2026-12-09 18:05, as fix-lp75 pans before the build fan opens) On an upright phone the goal card hangs
+  // over the top of the map, and fix-503-trav found the first traveler's marker under it before joining (a tap there hit
+  // the card). While the camera rests where the page put it (not moved by the player), the map is moved down just
+  // enough that no marker on screen starts under (or above, in the strip it would walk down from) the card or the
+  // Travelers button: zoom kept, at most twice per place the page put the camera (the opening, the landing after
+  // joining — looked at again once that flight ends: cardLook, fix-503-btn4), never after a drag or a pinch, none while the card is unfolded (owner r0ze 2026-12-09 18:05, Q-503T-1 (a),
+  // inbox 2026-12-09-1805-r0ze-503t.md). A traveler that later walks under the card is still in the Travelers list.
+  // (prep-503hit, ★ Q-503HIT-1 — awaiting r0ze: nothing moves after the load cover lifts. The nudge is made under the cover only:
+  //  while the page's own flight is under way there (the opening dive, a reframe as the sheet settles) its TARGET is corrected
+  //  in flight — aimCard — so the flight lands on the nudged place; at rest under the cover it is instant. After the lift:
+  //  none before joining (cardWhen 'off'); the landing after joining keeps its re-check once it arrives (Q-503B3-1 (a)))
+  const covered = () => { const c = doc.getElementById(COVER_ID); return !!c && !c.hidden && getComputedStyle(c).visibility !== 'hidden'; };
+  const joined = () => !!last?.home;
+  let cardKey = '', cardMine = '', cardPans = 0;
+  function clearCard() {
+    const cam = map?.cam;
+    const when = innerWidth < 760 ? cardWhen(cam, covered(), joined()) : 'skip';
+    if (when === 'off') return;
+    if (when === 'aim') { aimCard(cam); loop.wakeIn(CARD_WAIT_MS); return; }
+    if (innerWidth < 760 && cardLook(cam) === 'wait') { loop.wakeIn(CARD_WAIT_MS); return; }
+    if (innerWidth >= 760 || !cam?.view || cam.userMoved || cam.moving || typeof map.unproject !== 'function' || typeof map.setView !== 'function') return;
+    const card = doc.getElementById('demo-goal');
+    // (each block reaches up to the top of the screen: a marker in the strip above the card, or walking down into sight
+    //  there, would walk under the card next — fix-503-trav2 saw a walking traveler do so a second after the landing)
+    const blocks = [card, list].filter(e => e && !e.hidden && seen(e)).map(box).filter(b => b.r > b.l && b.b > b.t).map(b => ({ ...b, t: 0 }));
+    const ms = [...marks.children].map(box);
+    if (!blocks.length || !ms.length || !seen(card)) return;
+    // (owner r0ze 18:05, Q-503T-1 (a): none while the card is unfolded — its body open, the player is reading it)
+    if (!card.classList.contains('folded')) { marks.dataset.clear = 'unfolded'; return; }
+    // (looked at again when the camera, the card, the button or the set of markers on screen changes — not as they walk)
+    const v = cam.view, at = `${v.x}|${v.y}|${v.zoom}`, ids = [...marks.children].map(e => e.dataset.id).sort().join(',');
+    const key = `${at}|${ids}|${blocks.map(b => [b.l, b.r, b.b].map(Math.round).join(',')).join(';')}`;
+    if (key === cardKey) return;
+    cardKey = key;
+    if (at !== cardMine) cardPans = 0;
+    if (cardPans >= 2) { marks.dataset.clear = `${cardPans}:full`; return; }
+    const dy = clearDrop(ms, blocks, Math.round(innerHeight * 0.35));
+    // (what the last look decided, for the smoke's message: nudges at this place : the drop, 0 clear, 'cap' too far)
+    marks.dataset.clear = `${cardPans}:${dy ?? 'cap'}`;
+    if (!dy) return;
+    const x = innerWidth / 2, y = innerHeight / 2, a = map.unproject(x, y, { logical: true }), b = map.unproject(x, y - dy, { logical: true });
+    if (![a?.x, a?.y, b?.x, b?.y].every(Number.isFinite)) return;
+    // (prep-503hit ★ Q-503HIT-1: under the load cover the nudge is instant — unseen, and the cover waits for still frames)
+    const calm = covered() || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    map.setView({ x: v.x + b.x - a.x, y: v.y + b.y - a.y, zoom: v.zoom }, { auto: true, ms: calm ? 0 : 450, kind: 'fly' });
+    cardPans++;
+    const w = cam.view; cardMine = `${w.x}|${w.y}|${w.zoom}`;
+    // (fix-503-btn4: the key was the camera's before this nudge; the page's opening frame (fmap open, again when a sheet
+    //  settles after joining) can put the camera back exactly there — a new place the page put it, looked at again)
+    cardKey = '';
+    loop.wake();
+  }
+
+  /** (prep-503hit ★ Q-503HIT-1) Under the load cover, while the page's own flight is under way: the markers on screen are read
+   *  where they will stand when it lands (their world points through the flight's target, the logical view) and the
+   *  target itself is moved down by the drop — the same flight lands on the nudged place. Same rules as clearCard: the
+   *  folded card only, at most 2 nudges per place the page put the camera, never after a player's move. */
+  function aimCard(cam) {
+    if (!cam?.view || cam.userMoved || typeof map.project !== 'function' || typeof map.unproject !== 'function' || typeof cam.retarget !== 'function') return;
+    const card = doc.getElementById('demo-goal');
+    if (!seen(card) || !card.classList.contains('folded')) return;
+    const blocks = [card, list].filter(e => e && !e.hidden && seen(e)).map(box).filter(b => b.r > b.l && b.b > b.t).map(b => ({ ...b, t: 0 }));
+    const v = cam.view, at = `${v.x}|${v.y}|${v.zoom}`;
+    if (at !== cardMine) cardPans = 0;
+    if (cardPans >= 2) return;
+    const ms = [];
+    for (const e of marks.children) {
+      const w = e._w; if (!w) continue;
+      const p0 = map.project(w.x, w.y), p1 = map.project(w.x, w.y, { logical: true });
+      if (![p0?.x, p0?.y, p1?.x, p1?.y].every(Number.isFinite)) continue;
+      const b = box(e), dx = p1.x - p0.x, dy = p1.y - p0.y, foot = { x: (b.l + b.r) / 2 + dx, y: b.b + dy };
+      if (foot.x < 0 || foot.y < 132 || foot.x > innerWidth || foot.y > innerHeight) continue;
+      ms.push({ l: b.l + dx, t: b.t + dy, r: b.r + dx, b: b.b + dy });
+    }
+    if (!blocks.length || !ms.length) return;
+    const dy = clearDrop(ms, blocks, Math.round(innerHeight * 0.35));
+    marks.dataset.clear = `${cardPans}:${dy ?? 'cap'}:aim`;
+    if (!dy) return;
+    const x = innerWidth / 2, y = innerHeight / 2, a = map.unproject(x, y, { logical: true }), b = map.unproject(x, y - dy, { logical: true });
+    if (![a?.x, a?.y, b?.x, b?.y].every(Number.isFinite)) return;
+    cam.retarget({ x: v.x + b.x - a.x, y: v.y + b.y - a.y, zoom: v.zoom });
+    map.sync?.();
+    cardPans++;
+    const w = cam.view; cardMine = `${w.x}|${w.y}|${w.zoom}`;
+    cardKey = '';
   }
 
   async function doTrade(side) {

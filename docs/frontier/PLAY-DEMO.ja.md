@@ -977,7 +977,7 @@ Twilight Imperium の議題フェーズ。）
 1 ターンに 3 マス歩き、立ち寄る場所ごとに 2 ターン休みます。旅人は攻撃できず、進軍をふさぐことも、進軍と出会うこともありません
 （「旅人は攻撃できず、進軍の邪魔にもなりません。」）。
 
-- **一覧**：「旅人」ボタンで全員が出ます。ボタンは地図の空いたところにだけ出ます（スマホでは下の札のすぐ上、広い画面では「体験版」の札の横か目標の札の下）。札や引き出しがその場所をふさいでいるあいだは消えます（小さいスマホで目標の札を開いているときは、たたむと出ます）。近くに来ているあいだは「旅人・1人が来訪中」になります。地図の上を歩く旅人の印を押しても開きます。旅人を押すと、
+- **一覧**：「旅人」ボタンで全員が出ます。ボタンは地図の空いたところにだけ出ます（スマホでは下の札のすぐ上、広い画面では「体験版」の札の横か目標の札の下）。札や引き出しがその場所をふさいでいるあいだは消えます（小さいスマホで目標の札を開いているときは、たたむと出ます）。縦持ちのスマホでどこにも場所がないときは、荷物の印と来訪人数だけの小さなボタンになり（目標の札の右やすぐ上にも出ます）、場所が空くと元の大きさに戻ります。縦持ちのスマホでは町の名札の上には出ません。近くに来ているあいだは「旅人・1人が来訪中」になります。地図の上を歩く旅人の印を押しても開きます。旅人を押すと、
   「話す」と「取り引き」のある札が開きます。
 - **来訪**：あなたの村から 1 州以内にいる旅人は来訪中です（「あなたの村に来ています。いま取り引きできます。」）。
   そうしたターンがとぎれずに続くあいだが、1 回の来訪です。
@@ -1110,10 +1110,10 @@ Q-LP42-1 a）。下の「地図の印」で 4 つの印の意味が読めます�
 コード：`permutation-server/web/frontier/app.mjs:5432`〜`5436`（キー）、`hud/minimap.mjs:22`〜`23`（4 つの表示）、
 `app.mjs:4149`（吹き出しの番号）、`app.mjs:5410`〜`5431`（Esc）、`app.mjs:3384`〜`3385`（スピーカーの名前）、
 `app.mjs:4514`（`giveBackDrawerFocus`）と `hud/kbfocus.mjs:228`〜`237`（`nameOpener`・`findOpener`）、`app.mjs:3666`
-（`sayFeed`）と `hud/feed.mjs:444`（`said`）、`app.mjs:854`（`syncMotionClass`）と `frontier.css:892`、
-`permutation-gateway/demo/src/goalhud.mjs:2692`〜`2767`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
-`goalhud.mjs:2812`（`revealInCard`）、`goalhud.mjs:2881`（`resultClosedFocus`）、`goalhud.mjs:2938`（`resultKeys`）、
-`permutation-gateway/demo/src/skiplinks.mjs`、`permutation-gateway/demo/src/phonelayout.mjs:217`（`uprightFence`）、
+（`sayFeed`）と `hud/feed.mjs:444`（`said`）、`app.mjs:854`（`syncMotionClass`）と `frontier.css:915`、
+`permutation-gateway/demo/src/goalhud.mjs:2706`〜`2781`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
+`goalhud.mjs:2826`（`revealInCard`）、`goalhud.mjs:2919`（`resultClosedFocus`）、`goalhud.mjs:2976`（`resultKeys`）、
+`permutation-gateway/demo/src/skiplinks.mjs`、`permutation-gateway/demo/src/phonelayout.mjs:285`（`uprightFence`）、
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`〜`139`（`landFocus`・`nameRest`）、`app.mjs:998`〜`997`
 （それを呼ぶ引き出しの書き込み）。
 

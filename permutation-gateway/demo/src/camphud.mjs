@@ -13,9 +13,10 @@ import { tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { project } from '../../../permutation-server/web/map.mjs';
 import { redrawLoop } from './redraw.mjs';
 import { topUnderCover } from './loadcover.mjs';
+import { topUnderLayers } from './loadcover.mjs';
 
 const CSS = `
-.demo-camp{position:fixed;z-index:2;pointer-events:none;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;font:700 11px/1 system-ui,sans-serif}
+.demo-camp{position:fixed;z-index:2;pointer-events:none;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;font:700 11px/1 var(--ui)}
 .demo-camp svg{filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
 .demo-camp span{margin-top:1px;padding:1px 4px;border-radius:4px;background:rgba(58,20,14,.9);color:#ffd9c2;white-space:nowrap}
 `;
@@ -51,7 +52,11 @@ export function startCampHud(doc = globalThis.document) {
       // (only where the map itself is on top: not over a drawer, a report, a card or the HUD — the markers take no
       //  pointer events, so the hit test sees what is under them; it looks through the load cover — loadcover.mjs
       //  topUnderCover — so the markers are there when the cover goes, verify-pr408 D-1)
-      if (map.canvas && doc.elementFromPoint && topUnderCover(doc, s.x, s.y - 8) !== map.canvas) continue;
+      // (prep-503hit, for Q-503HIT-3 — awaiting r0ze: a walking traveler's marker is map too, as for every other overlay's hit
+      //  test (redraw.mjs MARKS): a tent under it was hidden until the traveler walked off and then popped in on a later redraw
+      //  — smoke-steady S0 saw it 2.3 s after the cover went, with the camera still. The tent now stands under the traveler)
+      const top = map.canvas && doc.elementFromPoint ? topUnderCover(doc, s.x, s.y - 8) : null;
+      if (map.canvas && doc.elementFromPoint && (top?.closest?.('#demo-travelers') ? topUnderLayers(doc, s.x, s.y - 8, '#demo-travelers') : top) !== map.canvas) continue;
       out.push(`<div class="demo-camp" data-camp="${c.p},${c.q},${c.tile}" style="left:${Math.round(s.x)}px;top:${Math.round(s.y)}px">${TENT_SVG}<span>${Number(c.troops)}</span></div>`);
     }
     // (compared with what was written, not with innerHTML: the browser writes the tent's <path/> back as <path></path>, so

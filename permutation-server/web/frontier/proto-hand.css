@@ -4,7 +4,7 @@
    stands for as long as any of them does. Colours and sizes are the page's own tokens (frontier.css :root). */
 
 /* ---- the tag every line of the prototype carries */
-.proto-tag { display: inline-block; flex: none; margin-right: 5px; padding: 0 5px; border: 1px dashed currentColor; border-radius: 4px; font: 700 10.5px/1.55 var(--ui); letter-spacing: .06em; white-space: nowrap; vertical-align: 1px; color: var(--brass-hi); }
+.proto-tag { display: inline-block; flex: none; margin-right: 5px; padding: 0 5px; border: 1px dashed currentColor; border-radius: 4px; font: 700 var(--t0)/1.55 var(--ui); letter-spacing: .06em; white-space: nowrap; vertical-align: 1px; color: var(--brass-hi); }
 .proto-note { margin: 0; font-size: 11px; line-height: 1.4; color: var(--hud-ink-2); }
 
 /* ---- the fixed chip beside the turn dial (`data-proto-chip` on it tells the board that the page shows the label: map/protochip.mjs then mounts none of its own) */
@@ -38,7 +38,7 @@
 .pp-land strong { font-weight: 700; }
 .pp-banners { color: #fffaf0; font-weight: 650; }
 .pp-next { color: var(--brass-hi); }
-.pp-ledger { flex: 1 1 100%; min-width: 0; color: var(--hud-ink-2); font-size: 11.5px; overflow-wrap: anywhere; }
+.pp-ledger { flex: 1 1 100%; min-width: 0; color: var(--hud-ink-2); font-size: var(--t1); overflow-wrap: anywhere; }
 /* (while the count follows a record the line is rimmed in gold: the eye is on the board, the plate answers from its corner) */
 .plate-proto.counting .pp-land { border-radius: 5px; box-shadow: 0 0 0 2px var(--you), 0 0 14px rgba(255,215,106,.55); }
 .plate-proto .pp-land { transition: box-shadow .6s ease-out; }
@@ -46,7 +46,7 @@
 @keyframes proto-count { from { color: #fff3cf; } to { color: #ffffff; text-shadow: 0 0 8px rgba(243,213,138,.9); } }
 
 /* ---- the bar's first button of a host */
-.hand-btn .proto-tag { position: absolute; top: 2px; right: 4px; margin: 0; padding: 0 3px; font-size: 9.5px; line-height: 1.4; opacity: .9; }
+.hand-btn .proto-tag { position: absolute; top: 2px; right: 4px; margin: 0; padding: 0 3px; font-size: var(--t0); line-height: 1.4; opacity: .9; }
 .hand-btn.hand-proto { padding-right: 34px; }
 .hand-btn.tone-go { border-color: var(--you); background: linear-gradient(180deg, #5d4c17, #2b250b); box-shadow: inset 0 0 0 1px var(--you), inset 0 2px 8px rgba(243,213,138,.25), 0 2px 0 #06100e, 0 0 14px rgba(243,213,138,.5); }
 .hand-btn.tone-go:hover { background: linear-gradient(180deg, #6c591c, #332c0e); }
@@ -80,7 +80,7 @@
 
 /* (a raise's card: what the banner brings in large; a phone shows that line, the button and no more until くわしく is pressed) */
 .proto-brief { display: none; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; margin: 2px 0 0; }
-.pb-gain { font: 800 22px/1.15 var(--display); color: var(--you); letter-spacing: .01em; }
+.pb-gain { font: 800 var(--t4)/1.15 var(--display); color: var(--you); letter-spacing: .01em; }
 .pb-sub { color: #fffaf0; font-weight: 650; font-size: var(--t1); }
 .pb-more { margin-left: auto; min-height: 32px; padding: 2px 6px; }
 .proto-short { margin-top: 6px; padding: 6px 8px; border-left: 3px solid var(--amber); border-radius: 4px; background: rgba(255,255,255,.06); color: #ffe9b8; font-size: var(--t1); line-height: 1.5; }
@@ -124,7 +124,7 @@
 .next-btn[data-next="guide"] .next-kicker { white-space: nowrap; }
 /* English in the top bar's prompt: the guide's name closer set, so that the step and its one press are not cut (「M…」 for March) */
 html[lang="en"] body[data-proto="banners"] .next-btn[data-next="guide"] { gap: 5px; }
-html[lang="en"] body[data-proto="banners"] .next-btn[data-next="guide"] .next-kicker { padding-right: 5px; font-size: 10.5px; letter-spacing: 0; }
+html[lang="en"] body[data-proto="banners"] .next-btn[data-next="guide"] .next-kicker { padding-right: 5px; font-size: var(--t0); letter-spacing: 0; }
 html[lang="en"] body[data-proto="banners"] .next-btn[data-next="guide"] .attn-long { letter-spacing: -.02em; }
 html[lang="en"] body[data-proto="banners"] .next-btn[data-next="guide"] .next-do { margin-left: 5px; padding-left: 5px; }
 /* English on a wide screen's bar: the tag stands on the button's top edge (beside the word it lay over it) */
@@ -144,14 +144,14 @@ html[lang="en"] body[data-proto="banners"] .next-btn[data-next="guide"] .next-do
   .proto-ticker:not(.open) .pt-row { flex: none; display: inline-flex; gap: 3px; padding: 0 3px 0 0; }
   .proto-ticker:not(.open) .pt-row svg { width: 18px; height: 18px; }
   .proto-ticker:not(.open) .pt-name, .proto-ticker:not(.open) .pt-rank { display: none; }
-  .pt-note { max-width: none; padding-top: 3px; font-size: 10.5px; }
+  .pt-note { max-width: none; padding-top: 3px; font-size: var(--t0); }
   /* the notices stand under the score */
   body[data-proto="banners"] .feed { top: calc(var(--strip) + 134px); }
   .plate-proto { flex-basis: calc(100% - 8px); margin: 0 4px 4px; padding-top: 4px; gap: 1px 8px; }
   .pp-land { flex: 0 1 auto; }
   /* at rest the sheet shows one line of it (the land and the banners), and stands a line taller for it; raised, the rest */
   /* (one line on a resting sheet: small enough that the count of banners at its end is not cut off at 390 px) */
-  .panel[data-sheet="peek"] .plate-proto { flex-wrap: nowrap; white-space: nowrap; overflow: hidden; font-size: 11.5px; gap: 1px 6px; letter-spacing: -.01em; }
+  .panel[data-sheet="peek"] .plate-proto { flex-wrap: nowrap; white-space: nowrap; overflow: hidden; font-size: var(--t1); gap: 1px 6px; letter-spacing: -.01em; }
   .panel[data-sheet="peek"] .plate-proto .ic { display: none; }
   .panel[data-sheet="peek"] .plate-proto :is(.pp-next, .pp-ledger) { display: none; }
   .panel[data-sheet="peek"]:has(#panel-body > .plate .plate-proto) { max-height: calc(var(--peek) + 28px); }
@@ -171,15 +171,15 @@ html[lang="en"] body[data-proto="banners"] .next-btn[data-next="guide"] .next-do
   .mc-proto > span:not(.proto-tag, .mc-proto-fc, .mc-proto-price) { flex: 1 1 0; min-width: 0; }
   .mc-proto .ic { align-self: center; }
   /* the score's note on one line (the same words, smaller: the strip of map between the top and the sheet is short) */
-  .proto-ticker:not(.open) + .pt-note { font-size: 10px; letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: clip; }
+  .proto-ticker:not(.open) + .pt-note { font-size: var(--t0); letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: clip; }
   /* while the hand, a card or a sheet has the foot of the screen, the guide's step stands where the score stood, as one line */
   .proto-score[data-strip="1"] { padding: 0; border: 0; background: none; box-shadow: none; }
   .proto-score[data-strip="1"]:empty { display: none; }
   /* (the step's name stands under the guide's own name, in the strip's own height: side by side the name was cut to a letter or two in English, 「進軍した先…」 in Japanese) */
   .proto-strip { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto auto; align-items: center; column-gap: 7px; row-gap: 0; width: 100%; min-height: 44px; margin: 0; padding: 4px 8px 4px 10px; border: 1px dashed var(--brass-hi); border-radius: 10px; background: rgba(13,29,26,.95); box-shadow: 0 3px 10px rgba(0,0,0,.4); color: #fff3cf; font: 650 12px/1.25 var(--ui); text-align: left; cursor: pointer; }
   .proto-strip .ic { grid-row: 1 / 3; width: 15px; height: 15px; color: var(--you); }
-  .proto-strip .ps-k { grid-column: 2; grid-row: 1; color: var(--brass-hi); font-size: 10px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .proto-strip .ps-t { grid-column: 2; grid-row: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; font-size: 12.5px; color: #fffaf0; }
+  .proto-strip .ps-k { grid-column: 2; grid-row: 1; color: var(--brass-hi); font-size: var(--t0); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .proto-strip .ps-t { grid-column: 2; grid-row: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; font-size: var(--t1); color: #fffaf0; }
   .proto-strip .ps-do { grid-column: 3; grid-row: 1 / 3; padding: 4px 8px; border-radius: 8px; background: linear-gradient(180deg, #f7ecc9, #dcc689); color: #14251f; font-weight: 700; white-space: nowrap; }
   /* the sample world's tag ends before the dial's bell (English, and the stopped clock's words, ran under it): smaller, and on two lines when it must */
   /* (in English also with the prototype off: 「Sample world clock x50」 ran under the bell on the basic game's own page) */
@@ -193,8 +193,8 @@ html[lang="en"] body[data-proto="banners"] .next-btn[data-next="guide"] .next-do
   /* English on the bar's first button: the word on two lines under the tag (it ran off the screen's left edge), the tag where the mark stood */
   html[lang="en"] .hand-btn.hand-proto .hand-ic { visibility: hidden; height: 12px; }
   html[lang="en"] .hand-btn.hand-proto { grid-template-rows: 12px auto auto; padding-left: 1px; padding-right: 1px; }
-  html[lang="en"] .hand-btn.hand-proto .hand-word { white-space: normal; line-height: 1.08; font-size: 11.5px; overflow-wrap: anywhere; }
-  html[lang="en"] .hand-btn .proto-tag { left: 50%; right: auto; translate: -50% 0; font-size: 8.5px; letter-spacing: .02em; }
+  html[lang="en"] .hand-btn.hand-proto .hand-word { white-space: normal; line-height: 1.08; font-size: var(--t1); overflow-wrap: anywhere; }
+  html[lang="en"] .hand-btn .proto-tag { left: 50%; right: auto; translate: -50% 0; font-size: var(--t0); letter-spacing: .02em; }
   /* English on the resting sheet: the plate's line of the prototype on two lines (the banners held were cut off at its end) */
   html[lang="en"] .panel[data-sheet="peek"] .plate-proto { flex-wrap: wrap; white-space: normal; row-gap: 0; }
   html[lang="en"] .panel[data-sheet="peek"] .plate-proto .pp-land { flex: 0 1 auto; }
@@ -210,7 +210,7 @@ html[lang="en"] body[data-proto="banners"] .next-btn[data-next="guide"] .next-do
   .hand-pop[data-pop="banner"] .proto-foot .proto-go { flex: 1 1 auto; min-height: 48px; }
   /* the banner's own card likewise: one line of what it is, the buttons one under the other, the rest and the design's note behind くわしく */
   .proto-brief-own { align-items: baseline; gap: 8px; margin: 0 0 4px; }
-  .proto-brief-own .pb-sub { flex: 1 1 auto; min-width: 0; font-size: 12.5px; line-height: 1.35; }
+  .proto-brief-own .pb-sub { flex: 1 1 auto; min-width: 0; font-size: var(--t1); line-height: 1.35; }
   .proto-brief-own .pb-sub.tone-bad { color: #ffb4a4; font-weight: 650; } .proto-brief-own .pb-sub.tone-warn { color: var(--amber); font-weight: 650; }
   .hand-pop[data-pop="banner"] .proto-full:not(.open) ~ .proto-note { display: none; }
   .hand-pop[data-pop="banner"] .proto-acts { gap: 6px; margin-top: 4px; }
