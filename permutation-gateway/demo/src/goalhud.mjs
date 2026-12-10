@@ -3225,8 +3225,10 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     if (joined) sawUnjoined = false;
     if (next !== joinFold) { joinFold = next; card.classList.toggle('dg-join-fold', joinFold); }
     // (phone-play, Q-LP89-1 (a): during play the folded card stays that one-line strip; <body class="dpl-play"> tells
-    //  phonelayout.mjs that the phone's play rules stand — one-line notices, the sideways one-row village bar)
-    const playing = narrow() && joined && !last?.result;
+    //  the phone-play chunk (phoneplay.mjs) that the phone's play rules stand — one-line notices, the sideways one-row bars)
+    // (Q-PP-4 (a), owner r0ze 2026-12-11 03:26: after the result too — "keep the 1-line notices and sideways 1-row bars
+    //  too (only goal header changes to judged header)": the strip below still ends at the result)
+    const playing = narrow() && joined;
     const play = playFoldNext({ narrow: narrow(), joined, result: !!last?.result, folded: card.classList.contains('folded') });
     if (card.classList.contains('dg-play-fold') !== play) card.classList.toggle('dg-play-fold', play);
     if (doc.body && doc.body.classList.contains('dpl-play') !== playing) doc.body.classList.toggle('dpl-play', playing);

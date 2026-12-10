@@ -116,7 +116,8 @@ test('nit-3: the phone March card lists the castles nearest first, each with its
   //  marker last." — the list is marchListHtml now: camps, this castle list with the same host place, the marker)
   const plSrc = read('permutation-gateway/demo/src/phonelayout.mjs');
   assert.match(plSrc, /const html = marchListHtml\(\{ camps: st\.camps, castles: st\.castles, marker: st\.marker, host, from: hostPlace\(PAGE_FS, host\), open: st\.castlesOpen \}\);/);
-  assert.match(plSrc, /return campsHtml\(campRows\(camps, from\), host\) \+ castlesHtml\(castles, host, from, open\) \+ markerHtml\(marker, host, from\);/);
+  // (phone-play-b, owner Q-LP87-4 (a): the camp rows come from the phone-play chunk, phoneplay.mjs — none until it has come)
+  assert.match(plSrc, /return \(play \? play\.campsHtml\(play\.campRows\(camps, from\), host\) : ''\) \+ castlesHtml\(castles, host, from, open\) \+ markerHtml\(marker, host, from\);/);
 });
 
 // ------------------------------------------------------------------ nit-4

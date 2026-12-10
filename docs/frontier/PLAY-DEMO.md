@@ -298,7 +298,7 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   give it up: you keep it until another nation's host is the lone survivor there.
 - **The goal card** is at the top left. It is folded to one line on a phone; press "Show" to open it. On a phone it
   stays that one strip from Join to the result — the progress and "Show", the title dropped, the closest-rival line
-  under it — so the map shows (owner r0ze 2026-12-11 Q-LP89-1 (a)); "Show" or a tap on the progress opens the card,
+  under it as one clipped line (tap it to read it whole; owner Q-PP-1 (a)) — so the map shows (owner r0ze 2026-12-11 Q-LP89-1 (a)); "Show" or a tap on the progress opens the card,
   "Fold" folds it back to the strip, and at the result the title is back. Right after you join the camera keeps your village
   between it and the sheet, until you press "Show" or touch the map; the notices ("Your village is placed", the turn's
   summary) wait until you put the "First village" sheet away (owner r0ze 2026-12-10 Q-LP86-1 (a)). Its first part,
@@ -414,23 +414,24 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
     all on one screen at 667x375 (fix-loop43); 365 px high or less (740x360) the win rule is a size smaller, so the
     banners keep their names in view (fix-360h, Q-VP495-1 (a)). While the notice stands, the keyboard stays on "Continue sideways anyway"
     (Tab reaches nothing hidden under it; a11y-audit).
-  - **Notices during play are one line** (owner r0ze 2026-12-11 Q-LP89-1 (a)). From Join to the result a notice over
+  - **Notices during play are one line** (owner r0ze 2026-12-11 Q-LP89-1 (a)). From Join on (after the result too) a notice over
     the map — the turn's card too — is one line (its mark, its sentence ending in "…", its ×) and leaves by itself
     after about 4 seconds; **More → Notifications** keeps every one. Tap the line to see the whole card with its "View";
     a card you opened this way stays until you press ×. The line does not leave while a pointer rests on it, while
     the keyboard's focus is in it, or while notices wait for a march order; a screen reader hears its whole sentence once
     (the page's polite region), and with reduced motion it does not slide. Never shortened and never closed for you: the
     status of the order in hand, a refused order (it says what to press again), a read in progress. What the
-    paragraphs below say about a notice's place and its 45 s holds for a whole card: one you tapped, any notice before
-    Join and after the result.
+    paragraphs below say about a notice's place and its 45 s holds for a whole card: one you tapped, and any notice before
+    Join.
   - **Held sideways, the village bar is one row during play** (owner Q-LP89-1 (a)): Build, Train, Form … as icon and
     word, 44 px high; the figures and reasons are in each button's card. (At 844x390 and wider the wide layout is
     unchanged.)
-  - Two parts of this are the worker's recommendation and **wait for the owner's answer** (Q-PP-2, Q-PP-3, inbox
-    2026-12-11-0225-phone-play-questions.md; each is its own commit; Q-PP-1 — the closest-rival line as one clipped
-    line — and Q-PP-4 — the same rules after the result — are asked there and not built): a warning with a deadline ("your castle is under attack", "… wins
-    in N turns", "an enemy may come", a village lost) is one line too but does not leave by itself (Q-PP-2); sideways
-    at rest the bottom plate is one row, the village name and the guide row side by side (Q-PP-3).
+  - Four follow-up answers of the owner (r0ze 2026-12-11 03:26, Q-PP-1..4 (a)): **the closest-rival line under the
+    strip is one clipped line** ending in "…" — tap it to read it whole, tap again to clip it (with the card open it is
+    whole, as before); **a warning with a deadline** ("your castle is under attack", "… wins in N turns", "an enemy may
+    come", a village lost) is one line too but does not leave by itself; **sideways at rest the bottom plate is one
+    row**, the village name and the guide row side by side; and **after the result** ("Keep looking") the one-line
+    notices and the sideways one-row bars stay — only the goal card's header changes to the judged one.
   - With the goal card open, notices appear under it, and the open card is kept short enough that a notice still fits
     above the bottom plate (scroll inside the card for the rest). With the village or host drawer half open (upright,
     e.g. 390x844 or 375x667), a notice that does not fit between the card and the drawer appears under the card and under
@@ -1491,7 +1492,7 @@ Code: `permutation-server/web/frontier/app.mjs:5517`–`5521` (the keys), `hud/m
 (`sayFeed`) and `hud/feed.mjs:468` (`said`), `app.mjs:891` (`syncMotionClass`) and `frontier.css:915`,
 `permutation-gateway/demo/src/goalhud.mjs:2780`–`2855` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
 `goalhud.mjs:2900` (`revealInCard`), `goalhud.mjs:3040` (`resultClosedFocus`), `goalhud.mjs:3079` (`resultKeys`),
-`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:358` (`uprightFence`),
+`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:300` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:1039`–`1038` (the drawer
 write that calls them).
 

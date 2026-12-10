@@ -3,8 +3,12 @@
 //   Q-LP89-1 (a ★): "On phones: goal strip stays 1 row during play, notices show as 1-line toast auto-hiding after ~4s
 //                    (kept in bell), sideways village bar = 1 row."
 //   Q-LP89-2 (a ★): "Phone march card: list 2–3 nearest camps first (with "N defending"), marker last."
+//   03:26 (inbox 2026-12-11-0326-r0ze-pp-v703-v705-v699.md): Q-PP-1 (a ★) "Keep rival line in sight as ONE clipped line ending
+//   in "…"; tap shows it whole"; Q-PP-2 (a ★) "Warnings with a deadline: 1 line too, do NOT auto-leave after 4 s"; Q-PP-3 (a ★)
+//   "Sideways (667×375) plate at rest: ONE row"; Q-PP-4 (a ★) "After the result ("Keep looking"): keep the 1-line notices and
+//   sideways 1-row bars too (only goal header changes to judged header)".
 // The earlier owner rules stay: Join's strip and the held join notices (Q-LP86-1 (a), #691), the sideways first look
-// (Q-FO-1 (a)), the race line in sight with the card folded (Q-LP46-1 (a)), the title row (Q-CLAR-1 (x), #693), no notice
+// (Q-FO-1 (a)), the race line in sight with the card folded (Q-LP46-1 (a); on phones now as ONE clipped line, Q-PP-1 (a)), the title row (Q-CLAR-1 (x), #693), no notice
 // over a drawer's buttons (#522), one notice at a time on a phone (Q-V691D-1 (a)), no summaries after the result
 // (Q-FLP88-2 (a), #700). A desktop (760 px and wider) is not touched: every rule here is inside a phone media query or
 // behind <body class="dpl-play">, which only a phone gets.
@@ -15,9 +19,13 @@ import { setLang } from '../../permutation-server/web/lang.mjs';
 import { tileHex, hexDistance } from '../../permutation-server/web/frontier/fgeo.mjs';
 import { playFoldNext, joinFoldNext } from '../demo/src/goalhud.mjs';
 import * as PL from '../demo/src/phonelayout.mjs';
+import * as PP from '../demo/src/phoneplay.mjs';
 
 const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
-const pl = src('../demo/src/phonelayout.mjs'), gh = src('../demo/src/goalhud.mjs');
+// (phone-play-b: the phone's play rules are a chunk of their own — `pl` is its source, `pll` phonelayout.mjs's)
+const pl = src('../demo/src/phoneplay.mjs'), pll = src('../demo/src/phonelayout.mjs'), gh = src('../demo/src/goalhud.mjs');
+// (the chunk as the page gets it: loaded once; without a document nothing is started)
+await PL.loadPhonePlay(null);
 const BANNED = /season|シーズン/i;
 // (read as text: frontier seal.mjs is not imported here — the march planner's step limit, mirrored by phonelayout CAMP_REACH)
 const MAX_PATH_STEPS = Number(src('../../permutation-server/web/frontier/seal.mjs').match(/^export const MAX_PATH_STEPS = (\d+);/m)?.[1]);
@@ -35,16 +43,19 @@ test('Q-LP89-1 (a): on a phone the folded goal card is its one-line strip from J
   assert.match(gh, /const play = playFoldNext\(\{ narrow: narrow\(\), joined, result: !!last\?\.result, folded: card\.classList\.contains\('folded'\) \}\);/);
   assert.match(gh, /card\.classList\.toggle\('dg-play-fold', play\)/);
   assert.match(gh, /doc\.body\.classList\.toggle\('dpl-play', playing\)/);
-  assert.match(gh, /const playing = narrow\(\) && joined && !last\?\.result;/, 'the phone play rules: a phone, from Join to the result');
+  // Q-PP-4 (a): the phone's play rules (one-line notices, the sideways one-row bars) stand after the result too; only
+  // the strip ends there — the judged header ("You won — Play again", #693) takes its place
+  assert.match(gh, /const playing = narrow\(\) && joined;/, 'the phone play rules: a phone, from Join on — after the result too (Q-PP-4 (a))');
+  assert.doesNotMatch(gh, /const playing = [^;]*result/);
+  assert.match(pl, /after the\n \*  result too \(Q-PP-4 \(a\), owner r0ze 2026-12-11 03:26/);
   // the strip: the title dropped, the progress one clipped line; inside the phone media query only
   const at = pl.indexOf('#demo-goal.dg-play-fold header>span:not(.dg-pill){display:none}');
   assert.ok(at > 0);
   const before = pl.slice(0, at), open = before.lastIndexOf('@media (max-width: 759px){');
   assert.ok(open > 0 && before.indexOf('\n}\n', open) === -1, 'the strip rule stands inside @media (max-width: 759px)');
   assert.match(pl, /#demo-goal\.dg-play-fold header \.dg-pill\{margin-left:0;flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer\}/);
-  // Q-LP46-1 (a): the race line is never hidden by the strip, nor clipped by it (Q-PP-1 asks the owner; not built: the
-  // race line's own rules — fix-loop48's lift, fix-432b's two-line clamp sideways, Q-LP69-1's short words — stand as they are)
-  assert.doesNotMatch(pl, /dg-play-fold[^{]*\.dg-race\{/, 'no rule of the strip touches the race line');
+  // Q-LP46-1 (a): the race line is never hidden by the strip (its shape there: Q-PP-1 (a), below)
+  assert.doesNotMatch(pl, /dg-play-fold[^{]*\.dg-race\{[^}]*display:none/, 'the race line stays in sight');
   // the insets' rule (hud/insets.mjs, the opening's camera) reads Join's own class only: the camera is not re-aimed in play
   assert.doesNotMatch(src('../../permutation-server/web/frontier/hud/insets.mjs'), /dg-play-fold|dpl-play/);
 });
@@ -56,37 +67,37 @@ test('Q-LP89-1 (a): a tap on the strip\'s progress opens the card (Show does too
   const mm = globalThis.matchMedia;
   try {
     globalThis.matchMedia = () => ({ matches: false });
-    assert.equal(PL.playShow(pill, doc()), fold, 'upright: Show');
-    assert.equal(PL.playShow({ closest: () => null }, doc()), null, 'a tap elsewhere');
-    assert.equal(PL.playShow(null, doc()), null);
+    assert.equal(PP.playShow(pill, doc()), fold, 'upright: Show');
+    assert.equal(PP.playShow({ closest: () => null }, doc()), null, 'a tap elsewhere');
+    assert.equal(PP.playShow(null, doc()), null);
     globalThis.matchMedia = q => ({ matches: q === PL.SIDEWAYS });
-    assert.equal(PL.playShow(pill, doc(true)), null, 'sideways after "Continue sideways anyway": sideFull shows the clipped line whole (Q-TP-3 (b))');
-    assert.equal(PL.playShow(pill, doc(false)), fold);
+    assert.equal(PP.playShow(pill, doc(true)), null, 'sideways after "Continue sideways anyway": sideFull shows the clipped line whole (Q-TP-3 (b))');
+    assert.equal(PP.playShow(pill, doc(false)), fold);
   } finally { globalThis.matchMedia = mm; }
-  assert.match(pl, /const b = pillShow\(e\.target, doc\) \?\? playShow\(e\.target, doc\); if \(b\) b\.click\(\);/);
+  assert.match(pl, /const b = playShow\(e\.target, doc\); if \(b\) b\.click\(\);/);
 });
 
 // ------------------------------------------------------------------ Q-LP89-1 (a): one-line notices that leave after ~4 s
 test('Q-LP89-1 (a): a notice during play is one line for ~4 s; an order\'s status, a refusal and a notice with its own answer keep their cards', () => {
-  assert.equal(PL.LINE_MS, 4000, '"~4 s"');
-  assert.equal(PL.lineRule('turn:52'), 'line', 'the turn\'s card');
-  assert.equal(PL.lineRule('n:bd:1,2,3,4,5', { kind: 'build' }), 'line');
-  assert.equal(PL.lineRule('n:sum:51', { kind: 'summary' }), 'line');
+  assert.equal(PP.LINE_MS, 4000, '"~4 s"');
+  assert.equal(PP.lineRule('turn:52'), 'line', 'the turn\'s card');
+  assert.equal(PP.lineRule('n:bd:1,2,3,4,5', { kind: 'build' }), 'line');
+  assert.equal(PP.lineRule('n:sum:51', { kind: 'summary' }), 'line');
   // what must not leave by itself (WCAG 2.2 SC 2.2.1 Timing Adjustable): the order in hand — on its way, done, REFUSED
   // (role="alert": it says what to press again) —, a read's progress, a notice that asks for an answer of its own
-  assert.equal(PL.lineRule('tx'), 'asis', 'the order\'s status / a refused order');
-  assert.equal(PL.lineRule('replay'), 'asis');
-  assert.equal(PL.lineRule('n:aw:1', { kind: 'away', away: { ok: true } }), 'asis', 'the away summary: "Seen"');
-  assert.equal(PL.lineRule('n:pb:1', { kind: 'proto', send: { p: 0, q: 0, tile: 3 } }), 'asis', '"Send a host"');
-  assert.equal(PL.lineRule('n:pb:2', { kind: 'proto', alarm: true }), 'asis', 'a standing alarm');
-  assert.equal(PL.lineRule(undefined), 'asis'); assert.equal(PL.lineRule(''), 'asis');
+  assert.equal(PP.lineRule('tx'), 'asis', 'the order\'s status / a refused order');
+  assert.equal(PP.lineRule('replay'), 'asis');
+  assert.equal(PP.lineRule('n:aw:1', { kind: 'away', away: { ok: true } }), 'asis', 'the away summary: "Seen"');
+  assert.equal(PP.lineRule('n:pb:1', { kind: 'proto', send: { p: 0, q: 0, tile: 3 } }), 'asis', '"Send a host"');
+  assert.equal(PP.lineRule('n:pb:2', { kind: 'proto', alarm: true }), 'asis', 'a standing alarm');
+  assert.equal(PP.lineRule(undefined), 'asis'); assert.equal(PP.lineRule(''), 'asis');
   // its time: LINE_MS from the moment it shows; never while open (tapped), nor while busy (hover, focus, held, hidden)
-  assert.equal(PL.lineDue(1000, 1000 + PL.LINE_MS - 1), false);
-  assert.equal(PL.lineDue(1000, 1000 + PL.LINE_MS), true);
-  assert.equal(PL.lineDue(1000, 99_000, { open: true }), false, 'tapped: the whole card stays until closed');
-  assert.equal(PL.lineDue(1000, 99_000, { busy: true }), false, 'a pointer on it / the focus in it / the notices held / the page hidden');
-  assert.equal(PL.lineDue(1000, 99_000, { stay: true }), false);
-  assert.equal(PL.lineDue(undefined, 99_000), false);
+  assert.equal(PP.lineDue(1000, 1000 + PP.LINE_MS - 1), false);
+  assert.equal(PP.lineDue(1000, 1000 + PP.LINE_MS), true);
+  assert.equal(PP.lineDue(1000, 99_000, { open: true }), false, 'tapped: the whole card stays until closed');
+  assert.equal(PP.lineDue(1000, 99_000, { busy: true }), false, 'a pointer on it / the focus in it / the notices held / the page hidden');
+  assert.equal(PP.lineDue(1000, 99_000, { stay: true }), false);
+  assert.equal(PP.lineDue(undefined, 99_000), false);
   // it leaves by the page's own × (feed-dismiss / turn-dismiss): the list in More → Notifications keeps it; no focus is
   // lost (never while the focus is in it) and nothing new is said (app.mjs sayFeed's polite region said its whole text)
   assert.match(pl, /first\.querySelector\('\.toast-x'\)\?\.click\(\);/);
@@ -98,7 +109,7 @@ test('Q-LP89-1 (a): a notice during play is one line for ~4 s; an order\'s statu
   // only on a phone during play: every rule is behind body.dpl-play inside the phone media query
   for (const m of pl.matchAll(/^(.*\[data-dpl-line\].*)$/gm)) if (m[1].includes('{')) assert.match(m[1], /^body\.dpl-play #feed>\.toast/, m[1].slice(0, 80));
   assert.match(pl, /const playing = doc => narrow\(\) && !!doc\.body\?\.classList\.contains\('dpl-play'\);/);
-  assert.match(pl, /lineToasts\(doc\);\s+\/\/ \(phone-play, Q-LP89-1 \(a\): a notice during play is one line — before anything below reads its height\)/);
+  assert.match(pll, /play\?\.lineToasts\(doc\);\s+\/\/ \(phone-play, Q-LP89-1 \(a\): a notice during play is one line — before anything below reads its height\)/);
   // reduced motion: no slide
   assert.match(pl, /@media \(max-width: 759px\) and \(prefers-reduced-motion: reduce\)\{\nbody\.dpl-play #feed>\.toast\{animation:none;transition:none\}\nbody\.dpl-play #feed>\.toast\.leaving\{transform:none\}/);
   // the phone still shows one notice at a time (frontier.css; Q-V691D-1 (a)) and the held notices' rules are the page's
@@ -115,27 +126,27 @@ test('Q-LP89-1 (a): sideways (the sheet layout) the village bar is one row of bu
 const from = { p: 0, q: 0, tile: 7 };
 const dist = c => { const a = tileHex(from.p, from.q, from.tile), b = tileHex(c.p, c.q, c.tile); return hexDistance(a.q, a.r, b.q, b.r); };
 test('Q-LP89-2 (a): the March card lists the 3 nearest camps first, with their defenders, then the castles, the marker last (EN + JA)', () => {
-  assert.equal(PL.CAMPS_MAX, 3);
-  assert.equal(PL.CAMP_REACH, MAX_PATH_STEPS, 'a march takes at most MAX_PATH_STEPS steps (seal.mjs)');
+  assert.equal(PP.CAMPS_MAX, 3);
+  assert.equal(PP.CAMP_REACH, MAX_PATH_STEPS, 'a march takes at most MAX_PATH_STEPS steps (seal.mjs)');
   const rec = { v: 1, camps: [
     { p: 3, q: -1, tile: 4, troops: 900, up: true }, { p: 0, q: 1, tile: 2, troops: 300, up: true }, { p: 1, q: 0, tile: 9, troops: 500, up: true },
     { p: 0, q: 0, tile: 12, troops: 300, up: false }, { p: -1, q: 1, tile: 5, troops: 700, up: true }, { p: 40, q: 0, tile: 1, troops: 300, up: true } ] };
-  const camps = PL.campsOf(rec);
+  const camps = PP.campsOf(rec);
   assert.equal(camps.length, 5, 'a camp that fell is not listed');
-  assert.deepEqual(PL.campsOf(null), []); assert.deepEqual(PL.campsOf({ v: 2, camps: [] }), []);
-  const rows = PL.campRows(camps, from);
+  assert.deepEqual(PP.campsOf(null), []); assert.deepEqual(PP.campsOf({ v: 2, camps: [] }), []);
+  const rows = PP.campRows(camps, from);
   assert.equal(rows.length, 3);
   const all = camps.map(c => ({ ...c, away: dist(c) })).filter(c => c.away <= MAX_PATH_STEPS).sort((a, b) => a.away - b.away);
   assert.deepEqual(rows.map(r => r.away), all.slice(0, 3).map(r => r.away), 'nearest first');
   assert.ok(rows.every(r => r.away > 0 && r.away <= MAX_PATH_STEPS && !('i' in r)));
   assert.ok(!rows.some(r => r.p === 40), 'a camp out of a march\'s reach is not offered');
-  assert.deepEqual(PL.campRows(camps, null), [], 'no host place: no distance to order by');
-  assert.equal(PL.campRows(camps, from, 2).length, 2);
+  assert.deepEqual(PP.campRows(camps, null), [], 'no host place: no distance to order by');
+  assert.equal(PP.campRows(camps, from, 2).length, 2);
   const castles = [{ nation: 1, holder: 1, p: 2, q: 0, tile: 3 }, { nation: 4, holder: 4, p: -2, q: 1, tile: 8 }];
   const marker = { p: 5, q: 1, tile: 3, stop: 0, legs: 1, holder: null, mine: false };
   for (const l of ['en', 'ja']) {
     setLang(l);
-    const t = PL.TEXT[l], html = PL.campsHtml(rows, 'h7');
+    const t = { ...PL.TEXT[l], ...PP.TEXT[l] }, html = PP.campsHtml(rows, 'h7');
     assert.equal((html.match(/<li data-camp=/g) ?? []).length, 3, l);
     for (const r of rows) {
       assert.ok(html.includes(`data-act="compose" data-host="h7" data-stay="map" data-dpl-camp="${r.p},${r.q},${r.tile}" data-p="${r.p}" data-q="${r.q}" data-tile="${r.tile}"`), `${l}: the order sheet opens with the camp as its destination`);
@@ -149,19 +160,19 @@ test('Q-LP89-2 (a): the March card lists the 3 nearest camps first, with their d
     assert.ok(list.includes(t.castlesFold(2)) && list.includes(t.marker));
   }
   setLang('en');
-  assert.match(PL.campsHtml(rows, 'h7'), /Barbarian camp<small class="dpl-away"> · \d+ tiles? away · \d+ defending<\/small>/);
+  assert.match(PP.campsHtml(rows, 'h7'), /Barbarian camp<small class="dpl-away"> · \d+ tiles? away · \d+ defending<\/small>/);
   setLang('ja');
-  assert.match(PL.campsHtml(rows, 'h7'), /蛮族の野営地<small class="dpl-away"> · \d+ マス先 · 守り \d+<\/small>/);
-  assert.equal(PL.campsHtml([], 'h7'), '');
+  assert.match(PP.campsHtml(rows, 'h7'), /蛮族の野営地<small class="dpl-away"> · \d+ マス先 · 守り \d+<\/small>/);
+  assert.equal(PP.campsHtml([], 'h7'), '');
   // no camp in reach (or none left): the castles' row and the marker, as before
   const none = PL.marchListHtml({ camps: [], castles, marker, host: 'h7', from });
   assert.ok(none.startsWith('<button type="button" class="dpl-fold"') && none.includes('dpl-marker-list'));
   assert.equal(PL.marchListHtml(), '');
   // the page: the camps come from the in-page world's own camps record (camphud.mjs reads the same), and a camp's
   // "March here" names its tile to the order sheet as a castle's does
-  assert.match(pl, /st\.camps = campsOf\(live\.camps\?\.\(\)\);/);
-  assert.match(pl, /const html = marchListHtml\(\{ camps: st\.camps, castles: st\.castles, marker: st\.marker, host, from: hostPlace\(PAGE_FS, host\), open: st\.castlesOpen \}\);/);
-  assert.match(pl, /e\.target\.closest\?\.\('\[data-dpl-castle\], \[data-dpl-marker\], \[data-dpl-camp\]'\)/);
+  assert.match(pll, /st\.camps = play \? play\.campsOf\(live\.camps\?\.\(\)\) : \[\];/);
+  assert.match(pll, /const html = marchListHtml\(\{ camps: st\.camps, castles: st\.castles, marker: st\.marker, host, from: hostPlace\(PAGE_FS, host\), open: st\.castlesOpen \}\);/);
+  assert.match(pll, /e\.target\.closest\?\.\('\[data-dpl-castle\], \[data-dpl-marker\], \[data-dpl-camp\]'\)/);
   // "2–3 nearest": two on a screen 940 px high and lower (every phone: 390x844, 430x932 …), so the map and the own village
   // still show above the card (Q-LP36-1 (a)); three on a taller window with the phone layout
   assert.match(pl, /@media \(max-width: 759px\) and \(max-height: 940px\)\{\n\.hand-pop \.dpl-camps-list li:nth-child\(n\+3\)\{display:none\}\n\}/);
@@ -170,14 +181,14 @@ test('Q-LP89-2 (a): the March card lists the 3 nearest camps first, with their d
   assert.equal(PL.boxFocusKey(box, { activeElement: { dataset: { dplCamp: '0,1,2' } } }), '[data-dpl-camp="0,1,2"]');
 });
 
-// ------------------------------------------------------------------ ★ Q-PP-2 (a) — WAITS FOR r0ze
-test('★ Q-PP-2 (a): a warning with a deadline is one line too, but does not leave by itself', () => {
-  assert.equal(PL.lineRule('n:dg:att:2:60', { kind: 'goal', lead: true }), 'stay', 'the demo\'s goal warnings (goalhud WARNING → lead): your castle attacked / taken, a rival close to winning');
-  assert.equal(PL.lineRule('n:dg:cap:2:60', { kind: 'goal', lead: false }), 'line', 'a success notice ("You took …") leaves');
-  assert.equal(PL.lineRule('n:in:60,0,1', { kind: 'incoming' }), 'stay', '"an enemy may come"');
-  assert.equal(PL.lineRule('n:hg:0,1,2:60', { kind: 'holding', lost: true }), 'stay', 'a village lost');
-  assert.equal(PL.lineRule('n:hn:0,1,2:1', { kind: 'holding' }), 'line');
-  assert.equal(PL.lineDue(0, 99_000, { stay: true }), false);
+// ------------------------------------------------------------------ Q-PP-2 (a)
+test('Q-PP-2 (a), owner r0ze 2026-12-11 03:26: a warning with a deadline is one line too, but does not leave by itself', () => {
+  assert.equal(PP.lineRule('n:dg:att:2:60', { kind: 'goal', lead: true }), 'stay', 'the demo\'s goal warnings (goalhud WARNING → lead): your castle attacked / taken, a rival close to winning');
+  assert.equal(PP.lineRule('n:dg:cap:2:60', { kind: 'goal', lead: false }), 'line', 'a success notice ("You took …") leaves');
+  assert.equal(PP.lineRule('n:in:60,0,1', { kind: 'incoming' }), 'stay', '"an enemy may come"');
+  assert.equal(PP.lineRule('n:hg:0,1,2:60', { kind: 'holding', lost: true }), 'stay', 'a village lost');
+  assert.equal(PP.lineRule('n:hn:0,1,2:1', { kind: 'holding' }), 'line');
+  assert.equal(PP.lineDue(0, 99_000, { stay: true }), false);
   // the node carries its rule (CSS is the same one line); no timer is set for a 'stay' line
   assert.match(pl, /if \(line\) node\.setAttribute\('data-dpl-line', rule\); else node\.removeAttribute\('data-dpl-line'\);/);
   assert.match(pl, /stay: first\.getAttribute\('data-dpl-line'\) === 'stay'/);
@@ -186,8 +197,8 @@ test('★ Q-PP-2 (a): a warning with a deadline is one line too, but does not le
   assert.match(gh, /demoGoal: a\.kind, lead: WARNING\(a\) \}/);
 });
 
-// ------------------------------------------------------------------ ★ Q-PP-3 (a) — WAITS FOR r0ze
-test('★ Q-PP-3 (a): sideways at rest the bottom plate is ONE row during play — the village name and the guide row side by side', () => {
+// ------------------------------------------------------------------ Q-PP-3 (a)
+test('Q-PP-3 (a), owner r0ze 2026-12-11 03:26: sideways at rest the bottom plate is ONE row during play — the village name and the guide row side by side', () => {
   const pre = 'body\\.dpl-play\\.dpl-sideways-ok #panel\\[data-drawer="closed"\\]\\[data-sheet="peek"\\] #panel-body';
   assert.match(pl, new RegExp(`${pre}:has\\(>\\.plate>\\.plate-main\\)\\{display:grid;grid-template-columns:minmax\\(0,auto\\) minmax\\(0,1fr\\);align-items:center;column-gap:8px;padding-bottom:4px\\}`));
   assert.match(pl, new RegExp(`${pre}:has\\(>\\.plate>\\.plate-main\\)>\\.plate\\+\\.next-row\\{grid-column:2;margin:0\\}`), 'the guide row beside the plate');
@@ -200,4 +211,48 @@ test('★ Q-PP-3 (a): sideways at rest the bottom plate is ONE row during play �
   // the plate's own markup (hud/hud.mjs): the name, the sub line, the clock / warning, the survey count, the home mark
   const hud = src('../../permutation-server/web/frontier/hud/hud.mjs');
   for (const c of ['plate-main', 'plate-name', 'plate-sub', 'plate-clock', 'plate-warn', 'plate-survey', 'plate-home', 'next-row']) assert.ok(hud.includes(c), c);
+});
+
+// ------------------------------------------------------------------ Q-PP-1 (a)
+test('Q-PP-1 (a), owner r0ze 2026-12-11 03:26: under the one-row strip the rival line is ONE clipped line, in sight; a tap shows it whole', () => {
+  assert.match(pl, /#demo-goal\.dg-play-fold \.dg-race\{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer\}/);
+  assert.match(pl, /body\.dpl-race-full #demo-goal\.dg-play-fold \.dg-race,#demo-goal\.dg-play-fold:has\(:focus-visible\) \.dg-race\{white-space:normal;overflow:visible\}/, 'a tap, or the keyboard\'s focus in the card (WCAG 1.4.12: the words are never lost)');
+  assert.match(pl, /body\.dpl-sideways-ok #demo-goal\.dg-play-fold \.dg-race\{-webkit-line-clamp:1;white-space:normal\}/, 'sideways: the two-line clamp (fix-432b) is one line');
+  assert.doesNotMatch(pl, /dg-play-fold[^{]*\.dg-race\{[^}]*display:none/, 'never hidden (Q-LP46-1 (a))');
+  // phones only, the folded strip only: every rule is behind .dg-play-fold (goalhud sets it only at 759 px and narrower,
+  // while the card is folded, before the result); the open card's race line and a desktop's are as they were
+  for (const m of pl.matchAll(/^(.*\.dg-race\{.*)$/gm)) assert.match(m[1], /dg-play-fold/, m[1].slice(0, 90));
+  assert.equal(PP.RACE_FULL, 'dpl-race-full');
+  const race = { closest: s => (s === '#demo-goal.dg-play-fold .dg-race' ? {} : null) };
+  const doc = sideOk => ({ body: { classList: { contains: c => c === 'dpl-sideways-ok' && sideOk } } });
+  const mm = globalThis.matchMedia;
+  try {
+    globalThis.matchMedia = () => ({ matches: false });
+    assert.equal(PP.raceTap(race, doc(false)), true);
+    assert.equal(PP.raceTap({ closest: () => null }, doc(false)), false);
+    assert.equal(PP.raceTap({ closest: s => (s === 'button, a' || s === '#demo-goal.dg-play-fold .dg-race' ? {} : null) }, doc(false)), false, 'a button in the line keeps its own press');
+    globalThis.matchMedia = q => ({ matches: q === PL.SIDEWAYS });
+    assert.equal(PP.raceTap(race, doc(true)), false, 'sideways: the page\'s own sideFull toggles it (Q-TP-3 (b))');
+  } finally { globalThis.matchMedia = mm; }
+  assert.equal(PL.SIDE_FULL.race, '#demo-goal .dg-race');
+  assert.match(pl, /if \(raceTap\(e\.target, doc\)\) doc\.body\.classList\.toggle\(RACE_FULL\);/);
+});
+
+// ------------------------------------------------------------------ the first load (owner Q-LP87-4 (a))
+test('Q-LP87-4 (a): the phone play rules are a lazy chunk — imported only where the phone layout stands, never needed for the page to start', async () => {
+  assert.match(pll, /import\('\.\/phoneplay\.mjs'\)\.then\(m => \{ play = m; m\.startPhonePlay\(doc\); return m; \}, \(\) => \{ playP = null; return null; \}\)/);
+  assert.doesNotMatch(pll, /^import [^\n]*phoneplay/m, 'no static import: it is not in the first load');
+  assert.match(pll, /const mq = globalThis\.matchMedia\?\.\('\(max-width: 759px\)'\), wantPlay = \(\) => \{ if \(mq\?\.matches\) loadPhonePlay\(doc\); \};\n  mq\?\.addEventListener\?\.\('change', wantPlay\); wantPlay\(\);/);
+  for (const f of ['goalhud.mjs', 'page-app.mjs', 'travelhud.mjs', 'relhud.mjs']) assert.doesNotMatch(src(`../demo/src/${f}`), /phoneplay\.mjs['"]/, `${f} does not import the chunk`);
+  assert.equal(await PL.loadPhonePlay(null), PL.phonePlay(), 'one load, the same module');
+  assert.equal(PL.phonePlay(), PP);
+  // the eager file keeps no copy of the rules
+  for (const w of ['PLAY_CSS', 'data-dpl-line', 'dpl-camps-list', 'const LINE_MS']) assert.ok(!pll.includes(w), `phonelayout.mjs has no ${w}`);
+  // without the chunk the March card is the castles' row and the marker, and a notice is placed as before
+  assert.match(pll, /return \(play \? play\.campsHtml\(play\.campRows\(camps, from\), host\) : ''\) \+ castlesHtml\(castles, host, from, open\) \+ markerHtml\(marker, host, from\);/);
+  // starting it twice on one document adds one style
+  let styles = 0; const listeners = [];
+  const d = { head: { appendChild: () => { styles++; } }, createElement: () => ({}), addEventListener: (t) => listeners.push(t), getElementById: () => null, body: null };
+  PP.startPhonePlay(d); PP.startPhonePlay(d);
+  assert.equal(styles, 1); assert.deepEqual(listeners, ['click', 'click', 'click', 'focusin']);
 });
