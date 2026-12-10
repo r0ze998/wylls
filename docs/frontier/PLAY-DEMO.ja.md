@@ -795,7 +795,7 @@ Twilight Imperium の議題フェーズ。）
   （ほかの村の札はこれまでどおりよけます）。大建造物の場所の印（「N%」つき）は、画面の端から欠けずに内側へずれ、目標カードの下からも
   上の地図の名前と同じように外へずれます。空きがなければ、地図を動かすまで出しません。「最初の軍勢が立った」などの指導者の言葉は、
   「ターン N・新しいターン」の帯が流れる間（約 1.6 秒）いったん下がり、そのあと戻ります。村の上に二つが重ねて出ることはありません。
-  帯の最中に出た言葉は、表示の時間をそのぶん延ばします。
+  帯で隠れていたぶん、表示の時間を延ばします。
 - **知らせから開いた戦いは、PC では目標カードの横に映します**（fix-fml1b、Q-VPR541-1 (a)）：戦闘の知らせの「見る」を押すと
   カメラが戦いへ飛びます。幅 760 px 以上・高さ 500 px 以上の画面で、開いた目標カードが戦いの高さまで届いているときは、戦いを地図の真ん中ではなく
   カードの右側（12 px 空けて）に置き、題字もその上に出します。これで自軍の最後の損害の数字（「−58 兵」）と結果の札
@@ -1143,9 +1143,9 @@ Q-LP42-1 a）。下の「地図の印」で 4 つの印の意味が読めます�
 - **動き**：「その他」の「動きの演出」で「控えめ」か「オフ」を選ぶと、ページのアニメーション（ターンの針の揺れ、資源の跳ね、
   カードの警告の点滅、訪ねてきた旅人の上下）も止まります。システムの「視差効果を減らす」と同じです（Q-A11Y-5）。
 
-コード：`permutation-server/web/frontier/app.mjs:5440`〜`5441`（キー）、`hud/minimap.mjs:22`〜`23`（4 つの表示）、
-`app.mjs:4156`（吹き出しの番号）、`app.mjs:5418`〜`5436`（Esc）、`app.mjs:3390`〜`3388`（スピーカーの名前）、
-`app.mjs:4522`（`giveBackDrawerFocus`）と `hud/kbfocus.mjs:228`〜`237`（`nameOpener`・`findOpener`）、`app.mjs:3672`
+コード：`permutation-server/web/frontier/app.mjs:5457`〜`5458`（キー）、`hud/minimap.mjs:22`〜`23`（4 つの表示）、
+`app.mjs:4171`（吹き出しの番号）、`app.mjs:5435`〜`5453`（Esc）、`app.mjs:3405`〜`3403`（スピーカーの名前）、
+`app.mjs:4539`（`giveBackDrawerFocus`）と `hud/kbfocus.mjs:228`〜`237`（`nameOpener`・`findOpener`）、`app.mjs:3687`
 （`sayFeed`）と `hud/feed.mjs:444`（`said`）、`app.mjs:857`（`syncMotionClass`）と `frontier.css:915`、
 `permutation-gateway/demo/src/goalhud.mjs:2754`〜`2808`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
 `goalhud.mjs:2874`（`revealInCard`）、`goalhud.mjs:3010`（`resultClosedFocus`）、`goalhud.mjs:3067`（`resultKeys`）、

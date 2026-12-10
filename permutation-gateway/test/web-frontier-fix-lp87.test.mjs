@@ -137,3 +137,16 @@ test('LP87-9: the milestone banner steps back while the turn\'s banner plays (ev
   const ST = read('../../permutation-server/web/frontier/fx/stage.mjs');
   assert.match(ST, /into: fx\.doc\?\.getElementById\?\.\('bell-toll'\) \?\? '#bell-toll'/);
 });
+
+test('LP87-9 (verify-pr688): a turn banner that starts while the milestone stands gives the hidden time back', () => {
+  // In the real play (build → train 300 → form 300, the demo's clock) the first host's line opened ~0.2 s after one toll's
+  // banner and the next toll's banner hid it ~1.3 s later for ~1.6 s of a phone's 4.2 s; showMilestone's underToll never fired.
+  const APP = read('../../permutation-server/web/frontier/app.mjs');
+  assert.match(APP, /\n  mileEnd = mileAt \+ \(small \? MILE_PHONE_MS : milestones\.BANNER_MS\) \+ \(underToll \? TOLL_MS : 0\);\n/);
+  assert.match(APP, /\nconst TOLL_MS = Math\.round\(\(TOLL_BANNER_AT \+ TOLL_BANNER_SECS\) \* 1000\);\n/);
+  const fn = APP.slice(APP.indexOf('\nfunction mileTollBack() {'), APP.indexOf('\n}\n', APP.indexOf('\nfunction mileTollBack() {')) + 3);
+  assert.ok(fn.includes('if (!mileTimer) return;') && fn.includes('mileEnd += TOLL_MS;') && fn.includes('mileTimer = setTimeout(closeMilestone, Math.max(0, mileEnd - Date.now()));'), fn);
+  // it runs at the toll, on the line after the bell's emit, only when that toll shows its banner
+  const bell = APP.indexOf("    fxEmit('bell', { turn: bell, home:"), back = APP.indexOf('    if (tollBanner(FS) && !quiet) mileTollBack();', bell);
+  assert.ok(bell > 0 && back > bell && back - bell < 400, `${bell} ${back}`);
+});
