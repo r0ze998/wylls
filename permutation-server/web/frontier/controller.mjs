@@ -404,7 +404,7 @@ export const sendKey = (name, fields) => `${name}|${JSON.stringify(fields ?? {},
 const sending = new Set();
 
 /** One sponsored action, tracked to its landing; the notice says how it went. */
-async function act(name, { v = {}, fields = {}, signer, requester = null, label, after, onSent, onLost, order = null, say = null } = {}) {
+async function act(name, { v = {}, fields = {}, signer, requester = null, label, after, onSent, onLost, order = null, say = null, via = null } = {}) {
   // `signer: null` = a settle shape (no authority signs; the session key signs the request only);
   // `signer: 'wallet'` = the wallet signs a shape the session key may not (a caravan to another player).
   // (a refusal before anything is sent is an answer to the order too)
@@ -416,7 +416,9 @@ async function act(name, { v = {}, fields = {}, signer, requester = null, label,
   // (devnet play, fdevnetplay.mjs: the same page-signed transport for the devnet lane's commands — the connected wallet
   //  signs and pays; every other order keeps the ordinary path, as before)
   const pl = playLane();
-  const route = localAct.localOrderRoute({ localPlay: pl?.identity ?? null, name, v, signer, requester, names: pl?.lane.names, otherwise: pl?.otherwise });
+  // (item25-1: `via: 'relay'` — the devnet Join the operator pays for — takes the ordinary sponsored path, POST /f/join)
+  const route = via === 'relay' && pl?.otherwise === 'general' ? 'general'
+    : localAct.localOrderRoute({ localPlay: pl?.identity ?? null, name, v, signer, requester, names: pl?.lane.names, otherwise: pl?.otherwise });
   if (route === 'refuse') return early(localPlayReadOnly());
   // LOCAL PLAY: one order at a time per SCOPE (this wallet, world and relay) and per STABLE key (the command, its
   // village, its fields — for Join only the nation: its expiry is re-made from the clock at every press). The ordinary
@@ -485,6 +487,26 @@ const researchRefused = (ans, { apply = false } = {}) => {
   if (text) failed({ ...ans, text, ...(apply ? {} : { retry: false }) });
   else if (!apply && ans && ans.ok === false) failed({ ...ans, retry: false });
 };
+/**
+ * (fix-wide-research-page, Q-LP507-4 (a) second half) The village a research button acts on: the wide village on screen
+ * (`FS.wideSelect`, screens/wideholding.mjs wideResearchCard — `{wide: {p, q, site}}`, decimal strings, as the relay and
+ * flocalplay-research.mjs take it) or the first home (`{holding}`). `at` keys the two-press arm; a button that names
+ * another village than the one on screen (`data-village`, the panel changed under the press) acts on none.
+ */
+export function researchVillageOf(fs, d = {}) {
+  const e = fs?.wideSelect ? fwide.selectedWide(fs) : null;
+  let r = null;
+  if (e?.holding) {
+    const h = e.holding;
+    r = { at: `${h.p},${h.q},${h.site}`, v: { wide: { p: String(h.p), q: String(h.q), site: h.site } } };
+  } else if (!fs?.wideSelect) {
+    const h = activeHolding(fs);
+    if (h) r = { at: `${h.p},${h.q},${h.site}`, v: { holding: { p: h.p, q: h.q, site: h.site } } };
+  }
+  if (!r || (typeof d?.village === 'string' && d.village !== r.at)) return null;
+  return r;
+}
+const researchVillage = d => researchVillageOf(FS, d);
 const territoryRefused = ans => {
   const pc = ans && ans.ok === false ? Number(ans.programCode) : NaN;
   if (territoryRefusalText(pc)) failed({ ...ans, ...(territoryNoRetry(pc) ? { retry: false } : {}), text: () => territoryRefusalText(pc) });
@@ -825,6 +847,8 @@ async function actOnce(name, { v, fields, signer, requester, label, after, onSen
 const DONE_TEXT = {
   Join: () => L`国に加わりました`, SetSession: () => L`ゲーム内の鍵を用意しました`, SetVigil: () => L`夜番の時間を変えました`, FileTicket: () => L`村の申し込みを出しました`,
   SettleExplore: () => L`探索の結果を受け取りました`, SettleTransit: () => L`進軍の結果を受け取りました`,
+  // (fix-lp83, loop-play83 LP83-9: the first village's PlaceHome said only the generic 「完了しました」 / "Done." right after joining)
+  PlaceHome: () => L`あなたの村が決まりました`,
 };
 
 /** Catch up the action's province, which may differ from the host's home. */
@@ -2952,7 +2976,7 @@ export async function confirmHome() {
     if (FS.meStatus !== 'ready') { await refresh(); if (FS.meStatus !== 'ready') return; }
     if (!mine()) return;
     const saved = readHome();
-    if (saved.pending && playLane()) {
+    if (saved.pending && playLane() && saved.pending.via !== 'relay') {
       // LOCAL PLAY: the note is of a page-signed Join or PlaceHome. It is asked about as every local order is — ONCE, at
       // the relay of this scope (wallet, world, relay), only while the page is still that scope (flocalplay-act.mjs
       // `recheckLocalPending`) — never through the ordinary tracker. The note is cleared ONLY on the chain's own word
@@ -4937,6 +4961,16 @@ export const ACTIONS = {
     // (DEVNET PLAY: the same — the connected wallet signs the Join and is its session key; no key is derived or kept)
     if (localPlay || devnetPlay) {
       if (FS.prize || FS.season?.joinGate?.some?.(x => x !== 0)) return failed(localPlayReadOnly());
+      // (item25-1, r0ze Q1 b: a devnet gateway running --sponsor-join — the relay's pool payer pays the Join's fee and
+      //  rent, inside the operator's daily caps. Still no in-game key: the wallet signs the Join and is its session key.
+      //  The note says the Join went through the relay, so a later re-check follows it with the ordinary tracker.)
+      if (!localPlay && devnetPlay?.sponsoredJoin === true) {
+        const noteAt = FS.homeChoice?.busy ? homeNoteNow() : null, noteSent = new Set();
+        return act('Join', { v: { faction: FS.joinDraft.faction }, via: 'relay',
+          fields: { faction: FS.joinDraft.faction, session: fromBase58(FS.wallet.address), session_expiry: BigInt(Math.floor(now()) + SESSION_DAYS - 600) },
+          onSent: r => { if (noteAt) { noteSent.add(r.signature); saveHomeAt(noteAt, { pending: { kind: 'Join', signature: r.signature, via: 'relay' } }); } },
+          onLost: () => dropHomeNote(noteAt, noteSent) });
+      }
       return act('Join', { v: { faction: FS.joinDraft.faction }, fields: { faction: FS.joinDraft.faction, session_expiry: BigInt(Math.floor(now()) + SESSION_DAYS - 600) },
         // (the note carries the scope the Join was SENT under: it is asked about again only at that relay, for that wallet and world)
         onSent: (r, sentUnder) => { if (FS.homeChoice?.busy) saveHomePatch({ pending: { kind: 'Join', signature: r.signature, ...(typeof sentUnder?.scope === 'string' ? { scope: sentUnder.scope } : {}) } }); },
@@ -4997,28 +5031,28 @@ export const ACTIONS = {
   // (world goal ②, research — hud/research.mjs villageResearchCard: the first press says what is given and that it does
   //  not come back; the second signs and sends. The apply copies the nation's techs into the village (anyone may send it))
   'research-arm': d => {
-    const h = activeHolding(FS);
-    if (!h) return;
-    FS.ui = { ...(FS.ui ?? {}), researchArm: { at: `${h.p},${h.q},${h.site}`, tech: num(d.tech), amount: num(d.amount) } };
+    const r = researchVillage(d);
+    if (!r) return;
+    FS.ui = { ...(FS.ui ?? {}), researchArm: { at: r.at, tech: num(d.tech), amount: num(d.amount) } };
     invalidate('panel');
   },
   'research-cancel': () => { FS.ui = { ...(FS.ui ?? {}), researchArm: null }; invalidate('panel'); },
   'research-pledge': async d => {
-    const h = activeHolding(FS), me = FS.citizen?.faction;
+    const r = researchVillage(d), me = FS.citizen?.faction;
     const arm = FS.ui?.researchArm ?? null;
     FS.ui = { ...(FS.ui ?? {}), researchArm: null };
-    if (!h || !Number.isInteger(me) || !arm || arm.at !== `${h.p},${h.q},${h.site}` || arm.tech !== num(d.tech) || arm.amount !== num(d.amount)) { invalidate('panel'); return; }
+    if (!r || !Number.isInteger(me) || !arm || arm.at !== r.at || arm.tech !== num(d.tech) || arm.amount !== num(d.amount)) { invalidate('panel'); return; }
     const name = techName(TECHS[arm.tech]?.key);
-    const t = await act('ResearchPledge', { v: { holding: { p: h.p, q: h.q, site: h.site }, nation: me }, fields: { tech: arm.tech, amount: arm.amount },
+    const t = await act('ResearchPledge', { v: { ...r.v, nation: me }, fields: { tech: arm.tech, amount: arm.amount },
       say: () => L`科学 ${fmtNum(arm.amount)} を「${name}」に差し出しました（残りの費用を超える分は村に残ります）。` });
     researchRefused(t ?? (FS.notice?.ok === false ? FS.notice : null));
     invalidate('panel');
     return t;
   },
-  'research-apply': async () => {
-    const h = activeHolding(FS), me = FS.citizen?.faction;
-    if (!h || !Number.isInteger(me)) return;
-    const t = await act('ResearchApply', { v: { holding: { p: h.p, q: h.q, site: h.site }, nation: me }, fields: {}, say: () => L`国が覚えた技術の効果が、この村に届きました。` });
+  'research-apply': async d => {
+    const r = researchVillage(d), me = FS.citizen?.faction;
+    if (!r || !Number.isInteger(me)) return;
+    const t = await act('ResearchApply', { v: { ...r.v, nation: me }, fields: {}, say: () => L`国が覚えた技術の効果が、この村に届きました。` });
     researchRefused(t ?? (FS.notice?.ok === false ? FS.notice : null), { apply: true });
     invalidate('panel');
     return t;
@@ -5299,6 +5333,16 @@ export const ACTIONS = {
     c.earliest = w.earliest;
     c.arriveBell = Math.min(w.max, Math.max(w.min, w.value + (num(d.d) || 0)));
     c.moved = null;   // (the turn is the player's own choice again)
+    invalidate('panel');
+  },
+  // (fix-lp70, Q-LP70-1 (a): the card's offer of the next free arrival turn — hud/marchcard.mjs takenFoot)
+  'mc-bell-to': d => {
+    const c = FS.compose;
+    if (!c || !FS.season || c.sending || !Number.isInteger(num(d.b))) return;
+    const w = composerArrival(FS);
+    c.earliest = w.earliest;
+    c.arriveBell = Math.min(w.max, Math.max(w.min, num(d.b)));
+    c.moved = null;
     invalidate('panel');
   },
   'mc-stance': d => { if (FS.compose) { FS.compose.stance = Math.max(0, Math.min(3, num(d.v) || 0)); invalidate('panel'); } },

@@ -355,7 +355,9 @@ export function paintPlates(g, { tiles = [], pills = [], constructions = [], hos
       continue;
     }
     const { w, h } = pillSize(g, k, { ...tok, rel: tok.own ? 'own' : relationOf(viewer, tok.faction, relationsAt(tok.p, tok.q)) });
-    const cy = tok.y - s * 1.08 * rowScale(g, tok.x, tok.y);
+    // (`tok.top`: a host's figure's own height over its feet, people/hoststage.mjs hostTop: the pill sits at its head whatever its size;
+    //  map/fmap.mjs hostAt reaches the pill's height above `tok.top`, so a press on the pill takes the host)
+    const cy = tok.y - (tok.top ?? s * 1.08) * rowScale(g, tok.x, tok.y);
     const at = pass.place(tok.x, tok.y, { x: tok.x - w / 2, y: cy - h, w, h }, { keep: !!tok.own, reach: 60 });
     if (!at) continue;
     upright(g, tok.x, tok.y, () => {

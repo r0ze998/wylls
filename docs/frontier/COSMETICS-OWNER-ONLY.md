@@ -17,7 +17,7 @@ plate (the banner over the village). It is drawn on that player's page and nowhe
 |---|---|
 | The owner, on their own play page | their looks on their own village / hosts / name plate |
 | Any other player (a nation-mate too) | the default look |
-| A spectator page, the whole-map view, the council / agent / practice pages | the default look |
+| A spectator page, the whole-map view (`showAll`; the player's own "World" chart is still their own page), the council / agent / practice pages | the default look |
 | Anything the game itself makes to be shown to others (a recap, a share card) | the default look |
 
 So a look says nothing to anyone else: an AI resident and a person look the same on every screen but the person's own.
@@ -96,13 +96,15 @@ the looks survive a reload; client B has no key, nothing pressed, and the defaul
 | Replace the picture only when rendering the local player | [wengchangpc/customskin](https://github.com/wengchangpc/customskin) | no | **chosen**: gate at the render call, by "is this record mine" |
 | Viewer-side theme in browser storage, no network | [NikAgs/ChessSkins](https://github.com/NikAgs/ChessSkins) | no | **chosen** for storage: local storage, no request |
 
-## Not in this slice / open
+## Owner decisions and what is still open
 
-- **Q-I254-1** A share card or recap the game makes for the *owner* to post: default look (recommended, implemented
-  as `shared: true`) or the owner's looks? No such export exists on `main` yet.
-- **Q-I254-2** The free picker and the six placeholder looks: keep as shipped (recommended) or hide until the shop?
-- **Q-I254-3** (for the later shop slice, blocked on r0ze) A purchase must not be linkable to a village by others:
-  an on-chain or public purchase record would tell that a wallet's village is a person's. Needs its own design.
+- **Q-I254-1 — decided (a), r0ze 2026-12-07 15:05.** A share card or recap the game makes for the *owner* to post
+  shows the default look (`shared: true` in the gate). No such export exists on `main` yet; the gate already answers
+  "default" for it.
+- **Q-I254-2 — decided (a), r0ze 2026-12-07 15:05.** The free picker and the six placeholder looks ship as they are.
+- **Q-I254-3** (for the later shop slice; r0ze: decide at shop design time) A purchase must not be linkable to a
+  village by others: an on-chain or public purchase record would tell that a wallet's village is a person's. Needs
+  its own design.
 - An OS screenshot or stream of the owner's own screen shows the owner's looks: that is the owner's own choice
   ("None" hides them).
 - Looks do not sync across devices (local only).

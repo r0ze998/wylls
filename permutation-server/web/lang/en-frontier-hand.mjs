@@ -240,6 +240,7 @@ export default {
   '封をして出発しました。ターン {0} に着きます': 'Sealed and on its way. It arrives on turn {0}',
   '封をして村へ向かいました。ターン {0} に着きます': 'Sealed and heading home. It arrives on turn {0}',
   '国に加わりました': 'You have joined the nation',
+  'あなたの村が決まりました': 'Your village is placed',
   'ゲーム内の鍵を用意しました': 'Your in-game key is ready',
   '夜番の時間を変えました': 'Vigil hours changed',
   '村の申し込みを出しました': 'Village request sent',
@@ -545,6 +546,9 @@ export default {
   // (bld-impl-3, owner Q-BLD3-2 (b) / Q-BLD3-3 (a) / Q-BLD3-4 (a) / Q-BLD3-1 (a), r0ze 2026-12-06 09:15)
   '＋{0}{1}': ' + {1} {0}',
   '＋となり{0}': ' + {0} from neighbours',
+  // (water-rules, owner Q-TW-1 (b): a lake beside the tile — fplots.mjs W1/W3)
+  '＋湖{0}': ' + {0} lake',
+  '湖：{0} マス以内の村は食料 +{1}/時（最大 +{2}）。となりの農場は食料 +{3}、造幣所は金 +{4}': 'Lake: villages within {0} fish here, Food +{1}/h (up to +{2}). A Farm beside it Food +{3}, a Mint Gold +{4}',
   '{0}を{1}のマスに建て始めました（{2} +{3}/時＝{4}）': 'Started a {0} on a {1} tile ({2} +{3}/h = {4})',
   '建てたあとは動かせません。': 'A building cannot be moved once placed.',
   '{0}を建てる（いちばん良いマスに）': 'Build: {0} (best tile)',

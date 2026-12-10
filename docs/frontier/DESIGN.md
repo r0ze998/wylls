@@ -878,7 +878,7 @@ Per-player refundable rent in M1: Citizen + Holding = **9,753,600 lamports ≈ 0
 
 "Measured" rows are SBF builds under LiteSVM. **M0 rows are SBPF v0 unless marked v2** and are re-measured under the pinned v2 build; crypto rows fall 1.9–2.7× on v2 [measured, S-BEACON]. **Every other row is an estimate** and gets the same gate in M1.
 
-**Player instructions (session key or wallet; every one also debits the Citizen's action bucket)**
+**Player instructions (session key or wallet — Join and SetSession take the wallet only; every one also debits the Citizen's action bucket)**
 
 | Instruction | Writable (max) | CU | Source |
 |---|---|---|---|

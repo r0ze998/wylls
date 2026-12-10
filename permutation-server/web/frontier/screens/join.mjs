@@ -11,6 +11,7 @@ import { territoryEnabled } from '../territory.mjs';
 import { html, raw } from '../../util.mjs';
 import { L, Lh, fmtNum, lang } from '../../lang.mjs';
 import { factionName, DOCTRINE_NAMES, HOLDING_STATES, failureText } from '../fi18n.mjs';
+import { doctrineBonusLine } from '../hud/doctrinetext.mjs';
 import { freeByNation, ticketTimes, accrualAt } from '../fland.mjs';
 import { heartlandFull, noFreeHome, homeRingsOpen, seasonPlace, homesLoadingLine } from '../home.mjs';
 import { contiguousRings, worldOf } from '../map/world.mjs';
@@ -29,6 +30,7 @@ import { cardHead, stamp, fold, ring } from './parts.mjs';
 import { bellStart, BELL_SECS } from '../clock.mjs';
 import { leaderWords } from '../map/waitview.mjs';
 import { renderJoinTerms } from './prize.mjs';
+import { guestEntry } from '../realworld.mjs';
 import { tokenUnits } from '../fprize.mjs';
 import { delegationOf, keyHint, registeredKey, renderDelegated } from '../fdelegation.mjs';
 import { deadlineLine, wrongStatusWhy } from '../seasonterms.mjs';
@@ -120,6 +122,8 @@ export function renderNations(FS) {
   if (nationFull(FS) && FS.homeChoice.error) return renderNations({ ...FS, homeChoice: { ...FS.homeChoice, error: null, full: FS.homeChoice.faction } });
   const cards = factionCards(FS);
   const pick = cards.find(c => c.chosen) ?? null;
+  // (item 25-2: a guest who came from the walletless demo — realworld.mjs; no wallet until a payment or prize moment, Q2 a)
+  const guest = guestOf(FS);
   const instant = Number(FS.season?.programVersion ?? 1) >= 2;
   const busy = !!FS.homeChoice?.busy || !!FS.homeChoice?.pending || FS.inFlight > 0 || !!FS.homeConfirmWait;
   // Before the first turn the program has no turn to place a village in (PlaceHome: WrongStatus): say so, no button to fail.
@@ -142,12 +146,13 @@ export function renderNations(FS) {
   </button><span class="bn-figure">${raw(leaderFigure(c.faction, { motion: c.chosen ? 'attack' : 'idle', once: c.chosen ? `pick-${c.faction}` : null, when: 'look' }))}</span></li>`);
   // each nation's character, its doctrine and what it is good at, in a line: the looked-at banner's, else the chosen one's
   const says = cards.map(c => html`<div class="nc-item${c.chosen ? ' nc-def' : ''}" data-n="${c.faction}" ${raw(c.chosen ? 'aria-live="polite"' : 'aria-hidden="true"')}><span class="nc-fig">${raw(leaderFigure(c.faction, { motion: c.chosen ? 'attack' : 'idle', once: c.chosen ? `pick-${c.faction}` : null }))}</span><span class="nc-face">${raw(leaderSvg(c.faction, { size: 76, shape: 'card' }))}</span>${crestSvg(c.faction, { size: 34 })}<div class="nc-text"><strong class="nc-name">${c.name} <span class="nc-title">— ${L`教義：${c.doctrine}`}</span></strong>
-      <span class="nc-pitch">${DOCTRINE_PITCH[c.faction]()}</span>${c.ai ? html`<span class="nc-pitch nc-ai">${L`この国にはAIの住民がいます。選ぶと、そのAIは同じ国の仲間になります。`}</span>` : ''}</div></div>`);
+      <span class="nc-pitch">${DOCTRINE_PITCH[c.faction]()}</span><span class="nc-pitch nc-bonus">${doctrineBonusLine(c.faction)}</span>${c.ai ? html`<span class="nc-pitch nc-ai">${L`この国にはAIの住民がいます。選ぶと、そのAIは同じ国の仲間になります。`}</span>` : ''}</div></div>`);
   const confirm = html`<div class="nation-confirm${pick ? '' : ' nc-empty'}">
     <div class="nc-what" data-stable="join-says">${says}${pick ? '' : html`<div class="nc-item nc-def"><span class="nc-hint">${icon('banner')}</span><div class="nc-text"><strong class="nc-name">${L`旗を一つ選んでください`}</strong><span class="nc-pitch">${L`選ぶのは国だけです。最初の村の場所は自動で決まります。`}</span></div></div>`}</div>
     <div class="nc-go">
       ${gated ? html`<label class="field nc-invite">${L`招待コード`}<input name="invite" autocomplete="off" data-bind="invite" value="${FS.joinDraft?.invite ?? ''}"></label>` : ''}
       ${demoCrypto ? demoCryptoNotice(demoCrypto) : FS.wallet ? html`<button type="button" class="btn primary nc-btn" data-stable="join-go" data-act="${instant ? 'home-confirm' : 'join'}" ${raw(pick && !busy && !early && !closed ? '' : 'disabled')}>${icon('banner')}${busy ? L`村を準備しています…` : early ? L`最初のターンの始まりを待っています` : pick ? L`${pick.name}で始める` : L`国を選んで始める`}</button>${early ? html`<p class="nc-early" role="status">${L`最初のターンが始まると参加できます（あと約 ${early} 分）。国はいま選んでおけます。`}</p>` : ''}${closed ? html`<p class="nc-early" role="status">${closed}</p>` : ''}`
+        : guest.show ? guestJoin(FS, guest, pick, busy)
         : html`<div class="nc-wallet"><span class="nc-wallet-k">${L`始めるには、先にウォレットをつなぎます。`}</span>${walletButtons(FS)}</div>`}
     </div>
     ${instant && FS.homeChoice?.error ? html`<p class="notice error" role="alert">${FS.homeChoice.error.text ?? failureText(FS.homeChoice.error)}</p>${homeErrorActions(FS, busy)}` : ''}
@@ -158,7 +163,7 @@ export function renderNations(FS) {
       : L`読み込みの間に世界かウォレットの状態が変わったので、さきほどの「始める」は取り消しました（何も送っていません）。もう一度押してください。`}</p>` : ''}
     ${nationFull(FS) ? fallbackNation(FS, busy) : ''}
     ${FS.sample?.demo ? demoRestoreNote(FS.sample.demo) : ''}
-    <p class="nc-note">${FS.sample?.demo ? (FS.sample.demo.save?.on ? L`国を選ぶだけで始められます。ほかの五つの国の村を治めているのが人かAIかは、地図を見てもわかりません。この体験版はブラウザの中だけで動き、進み具合はこのブラウザに保存されます（遊び始めてから、画面上の「最初から」でやり直せます）。` : L`国を選ぶだけで始められます。ほかの五つの国の村を治めているのが人かAIかは、地図を見てもわかりません。この体験版はブラウザの中だけで動き、ページを開き直すと最初からになります。`) : territoryEnabled(FS) ? L`国を選ぶだけで始められます。この開発版の進行は、サーバーを再起動すると最初からになります。` : FS.localPlay ? L`この試験用の世界では、このページのテスト用ウォレットが自分で署名します（ウォレットの確認画面も、ゲーム内の鍵もありません）。` : FS.devnetPlay ? L`devnet では、あなたのウォレットが命令ごとに1回だけ署名し、手数料と家賃もウォレットから払います（devnet の SOL で、価値はありません。ゲーム内の鍵は作りません）。` : FS.wallet ? L`ウォレットが2回、確認を求めます。ゲーム内の鍵を作るための署名と、参加のための署名です。` : L`ウォレットを使うのは、参加の署名のときだけです。そのあとの操作はこの端末のゲーム内の鍵が署名し、手数料はゲーム側が立て替えます（テスト用の SOL で、価値はありません）。`}${pick ? html` ${pick.free === null ? L`この国の土地に村を置ける場所の数は、いまは分かりません。` : L`この国の土地には、村を置ける場所があと約 ${fmtNum(pick.free)} あります。`}` : ''}${deadlineLine(FS) ? html` <span class="nc-deadline-in">${deadlineLine(FS)}</span>` : ''}</p>
+    <p class="nc-note">${FS.sample?.demo ? (FS.sample.demo.save?.on ? L`国を選ぶだけで始められます。ほかの五つの国の村を治めているのが人かAIかは、地図を見てもわかりません。この体験版はブラウザの中だけで動き、進み具合はこのブラウザに保存されます（遊び始めてから、画面上の「最初から」でやり直せます）。` : L`国を選ぶだけで始められます。ほかの五つの国の村を治めているのが人かAIかは、地図を見てもわかりません。この体験版はブラウザの中だけで動き、ページを開き直すと最初からになります。`) : guest.show ? L`国を選ぶだけで始められます。最初の村の場所は自動で決まります。` : territoryEnabled(FS) ? L`国を選ぶだけで始められます。この開発版の進行は、サーバーを再起動すると最初からになります。` : FS.localPlay ? L`この試験用の世界では、このページのテスト用ウォレットが自分で署名します（ウォレットの確認画面も、ゲーム内の鍵もありません）。` : FS.devnetPlay?.sponsoredJoin === true ? L`devnet では、参加の手数料と家賃は運営が立て替えます（1日の上限があります）。参加のあとは、あなたのウォレットが命令ごとに1回だけ署名し、手数料と家賃もウォレットから払います（devnet の SOL で、価値はありません。ゲーム内の鍵は作りません）。` : FS.devnetPlay ? L`devnet では、あなたのウォレットが命令ごとに1回だけ署名し、手数料と家賃もウォレットから払います（devnet の SOL で、価値はありません。ゲーム内の鍵は作りません）。` : FS.wallet ? L`ウォレットが2回、確認を求めます。ゲーム内の鍵を作るための署名と、参加のための署名です。` : L`ウォレットを使うのは、参加の署名のときだけです。そのあとの操作はこの端末のゲーム内の鍵が署名し、手数料はゲーム側が立て替えます（テスト用の SOL で、価値はありません）。`}${pick ? html` ${pick.free === null ? L`この国の土地に村を置ける場所の数は、いまは分かりません。` : L`この国の土地には、村を置ける場所があと約 ${fmtNum(pick.free)} あります。`}` : ''}${deadlineLine(FS) ? html` <span class="nc-deadline-in">${deadlineLine(FS)}</span>` : ''}</p>
     ${deadlineLine(FS) ? html`<p class="nc-note nc-deadline">${deadlineLine(FS)}</p>` : ''}
     ${FS.localPlay?.aiNear ? html`<p class="nc-note nc-ai-near">${L`起動オプション --ai-near：あなたの最初の村が建つと、AIの住民が1人、いちばん近いほかの国に入り、近くに村を出します（その1人は、上の「AIあり」の印には入っていません）。`}</p>` : ''}
     ${renderWorldLines(FS)}
@@ -169,6 +174,30 @@ export function renderNations(FS) {
     <ul class="banners" data-stable="join-banners">${banners}</ul>
     ${confirm}
   </section>`;
+}
+
+/** The guest entry's state for this page (realworld.mjs guestEntry over FS). */
+export const guestOf = FS => guestEntry({ arrival: FS.arrival ?? null, mode: FS.mode, sample: FS.sample ?? null, localPlay: FS.localPlay ?? null, wallet: FS.wallet ?? null, joined: !!FS.citizen || !!FS.resident, sponsor: FS.sponsor ?? null, walletShown: !!FS.guestWallet });
+
+/**
+ * (item 25-2) The nation screen's confirm for a guest who came from the walletless demo (r0ze 2026-12-07 Q1 b, Q2 a):
+ * a welcome line, "Join <nation>" — sent without a wallet once the operator-paid Join is open (item 25-1) — and the
+ * wallet only behind "Join with a wallet instead". No crypto words in the guest's own lines.
+ */
+export function guestJoin(FS, g, pick, busy = false) {
+  const go = g.open && pick && !busy;
+  const status = g.asking ? L`準備なしで参加できるか確かめています…`
+    : g.open ? L`登録もインストールもいりません。参加の手続きは運営が引き受けます。`
+    : g.why === 'SponsorCapReached' ? L`今日の分の、準備なしの参加はいっぱいになりました。明日また来てください。`
+    : L`準備なしの参加は、まだ開いていません。開くまでは、ウォレットを使って参加できます。`;
+  const hi = g.nation !== null && pick?.faction === g.nation ? L`体験版からようこそ。体験版と同じ${pick.name}を選んであります。ほかの旗を押せば変えられます。` : pick ? L`体験版からようこそ。` : L`体験版からようこそ。旗を一つ選んでください。`;
+  return html`<div class="nc-guest" data-guest-entry="${g.asking ? 'asking' : g.open ? 'open' : 'closed'}" data-guest-why="${g.why ?? ''}">
+    <p class="nc-guest-hi">${hi}</p>
+    <button type="button" class="btn primary nc-btn" data-stable="join-go" data-act="guest-join" ${raw(go ? '' : 'disabled')}>${icon('banner')}${pick ? L`${pick.name}で始める` : L`国を選んで始める`}</button>
+    <p class="nc-early" role="status">${status}</p>
+    ${g.walletShown ? html`<div class="nc-wallet"><span class="nc-wallet-k">${L`ウォレットで参加する：`}</span>${walletButtons(FS)}</div>`
+      : html`<button type="button" class="btn small nc-guest-alt" data-act="guest-wallet">${L`代わりにウォレットで参加する`}</button>`}
+  </div>`;
 }
 
 /** The walletless demo in a browser without Ed25519 (or a page not on https): what to use instead (Q-WD-8). */

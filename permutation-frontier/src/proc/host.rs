@@ -52,7 +52,7 @@ use permutation_rules::frontier::stance::{Posture, Stance};
 use permutation_rules::frontier::travel::{march_stamina, MAX_PATH_STEPS};
 
 use super::holding::{
-    bps16, finality, live, load_touched, own_province, owned_holding, player_as, site_of, sub,
+    finality, live, load_touched, own_province, owned_holding, player_as, site_of, sub,
     write_holding, Player,
 };
 use crate::addr;
@@ -269,7 +269,11 @@ pub(crate) fn muster_as(p: &Pubkey, a: &[AccountInfo], d: &[u8], auth: &super::A
     if x.tile as usize >= P::TILES || passable & (1u64 << x.tile) == 0 {
         return Err(FrontierError::BadData.into());
     }
-    let dealt = bps16(doctrine(faction)?.dealt_bps(Posture::Stance(Stance::Hold), false))?;
+    // iron (Q-ERA-I1 (b), defence): the village it stands at
+    let dealt = super::holding::dealt_with(
+        super::holding::defending_techs(&holding.try_borrow_data()?, faction)?,
+        doctrine(faction)?.dealt_bps(Posture::Stance(Stance::Hold), false),
+    )?;
     // Caps over states 1–2 and a free entry.
     let slot = {
         let pd = province.try_borrow_data()?;
@@ -372,7 +376,11 @@ pub(crate) fn starter_host(
         b,
     )
     .map_err(|e| host_err(e, FrontierError::BadData))?;
-    let dealt = bps16(doctrine(faction)?.dealt_bps(Posture::Stance(Stance::Hold), false))?;
+    // iron (Q-ERA-I1 (b), defence): the village it stands at
+    let dealt = super::holding::dealt_with(
+        super::holding::defending_techs(&holding.try_borrow_data()?, faction)?,
+        doctrine(faction)?.dealt_bps(Posture::Stance(Stance::Hold), false),
+    )?;
     let slot = {
         let pd = province.try_borrow_data()?;
         let r = Ro(&pd);
@@ -840,7 +848,11 @@ pub(crate) fn depart_as(p: &Pubkey, a: &[AccountInfo], d: &[u8], auth: &super::A
     // Effects.
     let ct_hash = permutation_rules::hash::sha256(&[&x.seal]);
     let seal_root = permutation_rules::hash::sha256(&[&x.commit, &ct_hash]);
-    let dealt = bps16(doctrine(e.faction)?.dealt_bps(Posture::Stance(Stance::Hold), true))?;
+    // iron (Q-ERA-I1 (b), attack): the village it leaves
+    let dealt = super::holding::dealt_with(
+        super::holding::departing_techs(&holding.try_borrow_data()?, e.faction)?,
+        doctrine(e.faction)?.dealt_bps(Posture::Stance(Stance::Hold), true),
+    )?;
     init::transfer(payer, holding, total)?;
     e.set_host(&host);
     put_entry(province, index, &e)?;

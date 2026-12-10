@@ -290,7 +290,7 @@ test('the source: only the listed files name the cosmetics; chronicle, inspect c
   const sprites = 'permutation-server/web/frontier/map/sprites.mjs', platesSrc = 'permutation-server/web/frontier/map/plates.mjs';
   const vil = calls(sprites, /paintVillageCosmetic\(/), host = calls(sprites, /paintHostCosmetic\(/), ban = calls(platesSrc, /paintBannerCosmetic\(/);
   assert.equal(vil.length, 1); assert.match(vil[0], /^\s*if \(look\) raise\(cx, cy, \(\) => paintVillageCosmetic\(g, cx, cy, U, look\)\);$/);
-  assert.equal(host.length, 2); for (const l of host) assert.match(l, /if \(hostLook\) standing\((ctx|sg), up\?\.\(tok\.x, tok\.y\) \?\? null, tok\.x, tok\.y, \(\) => paintHostCosmetic\(\1, tok\.x, tok\.y, size, hostLook\)\);/);
+  assert.equal(host.length, 2); for (const l of host) assert.match(l, /if \(hostLook\) standing\((ctx|sg), up\?\.\(tok\.x, tok\.y\) \?\? null, tok\.x, tok\.y, \(\) => paintHostCosmetic\(\1, tok\.x, tok\.y, hs, hostLook\)\);/);
   assert.equal(ban.length, 1); assert.match(ban[0], /^\s*if \(look\) upright\(g, u\.x, u\.y, \(\) => paintBannerCosmetic\(g, plateAt\.get\(key\(u\)\), look, \{ k \}\)\);$/);
   assert.ok(read(sprites).includes('const look = cosmeticsNow().village(t);'));
   assert.ok(read(sprites).includes('const hostLook = tok.character ? null : cosmeticsNow().host(tok.hosts, ownHosts);'));

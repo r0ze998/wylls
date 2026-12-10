@@ -651,7 +651,7 @@ pub(super) fn claim_site(e: &Env, ix: &Ix, x: &wix::ClaimSite) -> Result<Vec<(Ke
     }
     record_is_zero(&pd, x.site)?;
     hr::site_terrain_ore(&pd, pd[PV::SITES + x.site as usize]).map_err(h_err)?;
-    let cost = hr::settler_cost(holdings_n)
+    let cost = hr::settler_cost(holdings_n, h.research)
         .ok_or_else(|| fail(WIDE_RULE, "the settler cost overflows"))?;
     h.pay(e.now, &cost).map_err(|er| {
         fail(

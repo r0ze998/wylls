@@ -122,6 +122,8 @@ body.dpl-sideways-ok .nation-confirm>.nc-deadline{grid-area:note;margin:0;font-s
 body.dpl-sideways-ok .nation-confirm>.notice{grid-column:1/-1;margin:0;font-size:11px;line-height:1.3}
 body.dpl-sideways-ok .nc-what{min-height:0}
 body.dpl-sideways-ok .nc-what .nc-pitch{font-size:12px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+/* (fix-lp70, Q-LP70-3 (a): sideways the doctrine's numbers take the flavour line's place, so the strip does not rise over the banners' names) */
+body.dpl-sideways-ok .nc-what .nc-pitch:has(+ .nc-bonus){display:none}
 body.dpl-sideways-ok .nc-go .nc-btn{min-height:44px;padding-top:4px;padding-bottom:4px}
 }
 @media ${SIDE_SHEET}{
@@ -147,6 +149,7 @@ body.dpl-sideways-ok #demo-goal header button{min-height:22px;padding:0 7px;flex
 /* (recs-lp48, kept on top of fix-432b: the race line a size smaller, so the longer words — "holds 3/3 flag castles",
    「いちばん近いライバル：…」 — fit fix-432b's two lines on the sheet layout and are not cut by its clamp) */
 body.dpl-sideways-ok #demo-goal .dg-race{padding:1px 8px;font-size:11px;line-height:1.15}
+body.dpl-sideways-ok #demo-goal .dg-reopen{padding:1px 8px;font-size:11px;line-height:1.15}
 }
 /* (fix-432b, CI on Linux: with the council's "· 会議 0/2" in the pill, JA 667x375 squeezed "ひらく" into two lines, the
    header grew, the lift took the card over "最初から". The header is one row — the pill ends in "…", the button never
@@ -359,7 +362,7 @@ export const wideTop = (cardL, cardR, boxes) => Math.max(SIDE_TOP, rowFloor(card
 export const WIDE_TOP_ROW = '.sample-reset, .dial, .lens, .lens-toggle, .hud-tl > *';
 export function sideLift(card, doc = globalThis.document) {
   const side = !!globalThis.matchMedia?.(SIDE_SHEET).matches && !!doc.body?.classList.contains('dpl-sideways-ok');
-  const panel = doc.getElementById('panel'), race = card.querySelector?.('.dg-race');
+  const panel = doc.getElementById('panel'), race = card.querySelector?.('.dg-race') ?? card.querySelector?.('.dg-reopen');
   let top = '';
   const row = () => [...doc.querySelectorAll(WIDE_TOP_ROW)].filter(shown).map(e => e.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0).map(r => ({ l: r.left, t: r.top, r: r.right, b: r.bottom }));
   if (!side && sideWide(doc)) {
@@ -489,7 +492,7 @@ export function placeNotices(card, doc = globalThis.document) {
     const reserve = Math.max(84, notices ? (upCard ? Math.max(feed.getBoundingClientRect().height, feed.scrollHeight) : feed.getBoundingClientRect().height) : 0);
     // (fix-vfl59, Q-VFL59-1 (a): with `upCard` the notices scroll inside, so the card keeps its whole race line — at 375x667
     //  the 90-px floor cut a two-line race line's second line, "You: …")
-    const race = upCard ? card.querySelector('.dg-race') : null, ct = card.getBoundingClientRect().top;
+    const race = upCard ? card.querySelector('.dg-race') ?? card.querySelector('.dg-reopen') : null, ct = card.getBoundingClientRect().top;
     // (fix-489, D-merge-queue-42-1: the race line's foot in the card's content — where it lies with the card scrolled to its
     //  top. A race line that scrolls with the body (main before fix-loop60) is up by scrollTop on screen; fix-loop60's sticky
     //  race line (goalhud.mjs, under the sticky header) stays at that foot, so scrollTop is not added back: it was, and every
@@ -535,7 +538,13 @@ export function placeNotices(card, doc = globalThis.document) {
   const crosses = notices && top + mt + h > foot;
   if (notices && top + mt + h > foot) mt = Math.max(8 - top, Math.floor(foot - h - top));
   // (fix-vfl59, Q-VFL59-1 (a): `upCard` — the column stops above the plate itself, `foot`, not over its top)
-  const overSheet = upDrawer || upCard ? crosses : sheet && (!drawer || (!!cr && sheetMeets(top + mt, h, cr.top, cr.bottom)));
+  // (fix-bh7, owner Q-BH7-4 (a), r0ze 2026-12-07 18:55) a drawer opened high — its top at or above 120 px, the full-height
+  //  drawer (top 60 at 375x667) or a half drawer on a short sideways phone — is not a foot (footTop), so a short notice
+  //  stayed at the feed's z under it (bug-hunt-1207 N1), an attack warning too. Like the half drawer: a notice that meets it
+  //  goes under its head row, over its content, z 23
+  const dr = sheet && drawer && notices ? doc.getElementById('panel')?.getBoundingClientRect() : null;
+  const high = !!dr && dr.height > 0 && dr.top <= 120 && top + mt + h > dr.top;
+  const overSheet = upDrawer || upCard ? crosses || high : sheet && (!drawer || high || (!!cr && sheetMeets(top + mt, h, cr.top, cr.bottom)));
   let cap = 0;
   if (overSheet) { const sf = upCard ? foot : footTop(doc, false); mt = sheetNoticeMargin(top, h, cr && { t: cr.top, b: cr.bottom }, headB, sf); cap = sheetNoticeCap(top, mt, h, sf); }
   if (sheet) capFeed(feed, cap);

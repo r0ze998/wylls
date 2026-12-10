@@ -50,7 +50,14 @@ const V1_GENERATED = {
   'abi-layouts.mjs': { from: 'layouts.json', name: 'LAYOUTS', keep: v => pick(v, ['abi_version', 'contract', 'accounts', 'records', 'season_params', 'rent_per_byte', 'season_tombstone_size', 'reserved_magic']) },
   'abi-presets.mjs': { from: 'presets.json', name: 'PRESETS', keep: v => ({ ...pick(v, ['abi_version', 'contract', 'quicknet', 'payout_params_rev3_borsh', 'presets']), ruleset_hash: v.ruleset_hash ?? v.ruleset_hash_v2, ruleset_hash_v3: v.ruleset_hash_v3 }) },
 };
-export const FRONTIER_GENERATED = Object.freeze({ ...V1_GENERATED, ...Object.fromEntries(Object.entries(V1_GENERATED).map(([name, row]) => [name.replace('abi-', 'abi-v2-'), { ...row, from: `v2/${row.from}` }])) });
+// (lazy-budget-2) The v2 log kinds WITHOUT their test vectors, for the browser: web/frontier/flog.mjs reads only each
+// kind's kind / name / key / payload, and abi-v2-logs.mjs's `vector` rows (~30 KiB of hex) were the walletless demo's
+// first-load bytes (demo/check.mjs budget). abi-v2-logs.mjs is unchanged (the tests and workstreams read its vectors).
+const LOG_KIND_FIELDS = ['kind', 'name', 'key', 'payload'];
+const V2_ONLY = {
+  'abi-v2-log-kinds.mjs': { from: 'v2/logs.json', name: 'LOG_KINDS', keep: v => ({ abi_version: v.abi_version, kinds: v.kinds.map(k => pick(k, LOG_KIND_FIELDS)) }) },
+};
+export const FRONTIER_GENERATED = Object.freeze({ ...V1_GENERATED, ...Object.fromEntries(Object.entries(V1_GENERATED).map(([name, row]) => [name.replace('abi-', 'abi-v2-'), { ...row, from: `v2/${row.from}` }])), ...V2_ONLY });
 
 /** The hand-written Frontier SDK modules (client/src/frontier), in dependency order. */
 export const FRONTIER_MODULES = Object.freeze(['profile.mjs', 'budgets.mjs', 'fees.mjs', 'codec.mjs', 'addresses.mjs', 'seal.mjs', 'shapes.mjs', 'herald.mjs', 'prize.mjs', 'goal-prize.mjs', 'resident.mjs']);

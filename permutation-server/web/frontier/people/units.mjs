@@ -6,10 +6,11 @@
 // horse, long pike, crossbow, armoured rider with a lance, hooded scout, a cart — in two
 // colour blocks: the faction's cloth and steel. Pure canvas drawing; the map decides
 // where tokens stand and what they are doing.
-import { FACTION_FILL, FACTION_DARK, shade } from './avatar.mjs';
+import { FACTION_FILL, FACTION_DARK, FACTION_ON, shade } from './avatar.mjs';
 import { RADIUS, FLATTEN, project } from '../../map.mjs';
 import { tileHex, DIRECTIONS } from '../fgeo.mjs';
 import { paintMini } from './minis.mjs';
+import { hostIdle } from './hoststage.mjs';
 import { standing, upright } from '../map/tilt.mjs';
 import { characterTokens, paintCharacter, HOST_SPOT } from './onboard.mjs';
 import { paintRelationBadge } from '../map/relation.mjs';
@@ -94,6 +95,22 @@ function horse(ctx, x, y, s, face, step, walking, barding = null) {
   ln(ctx, s * 0.045, HORSE_D); ctx.beginPath(); ctx.moveTo(...P(0.3, -0.32)); ctx.bezierCurveTo(...P(0.24, -0.26), ...P(0.2, -0.18), ...P(0.17, -0.1)); ctx.stroke();
   ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(...P(0.38, -0.27), s * 0.012, 0, Math.PI * 2); ctx.fill();
   return { x: x - f * s * 0.04, y: by - s * 0.1 };
+}
+
+/**
+ * A horse without its rider, hooves at (x, y), `s` a token's height (world px): the same horse the riders sit on
+ * (`horse` above), standing, with its saddle cloth in `cloth` (the colour of the side that lost the rider). Drawn by
+ * the battle aftermath (fx/aftermath.mjs) where cavalry fell. Pure canvas drawing.
+ */
+export function riderlessHorse(ctx, x, y, s, { face = 1, cloth = null } = {}) {
+  ctx.save?.();
+  try {
+    const saddle = horse(ctx, x, y, s, face < 0 ? -1 : 1, 0, false, cloth);
+    // the empty saddle: a dark seat and a stirrup hanging loose
+    ctx.fillStyle = LEATHER; ln(ctx, s * 0.02, INK);
+    ctx.beginPath(); ctx.ellipse?.(saddle.x, saddle.y + s * 0.005, s * 0.09, s * 0.03, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ln(ctx, s * 0.018, STEEL_D); ctx.beginPath(); ctx.moveTo(saddle.x, saddle.y + s * 0.03); ctx.lineTo(saddle.x + s * 0.01, saddle.y + s * 0.15); ctx.stroke();
+  } finally { ctx.restore?.(); }
 }
 
 /**
@@ -194,11 +211,37 @@ export const troopsText = n => (n === null || n === undefined || n <= 0 ? '?' : 
  * The pill over a token (screen sized: `k` = 1 / zoom): the faction's colour, troops and
  * "×n", a gold rim for the viewer's own, the status mark at its left. Returns its box.
  */
-/** A pill's text and size (screen sized by `k`). */
-export function pillSize(ctx, k, { troops, n = 1, status = null, text = null, rel = null }) {
+/**
+ * (㉔-5 識別) The nation's sigil at a pill's left end: a disc in the nation's colour carrying its shape (circle,
+ * triangle, square, diamond, cross, hexagon: the shapes of map/layers.mjs SIGILS and people/avatar.mjs sigilPath, as
+ * a village's plate has). A host's pill was told from another nation's by its colour alone: two foes' pills were the
+ * same in grayscale. `r` the disc's radius. A faction outside 0–5 has no sigil (the pill stays as it was).
+ */
+export const PILL_SIGIL_W = 15;
+const SIGILLED = f => Number.isInteger(f) && f >= 0 && f < 6;
+export function pillSigil(ctx, faction, x, y, r, k = 1) {
+  if (!SIGILLED(faction) || !ctx?.beginPath) return false;
+  ctx.save();
+  ctx.setLineDash?.([]);
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = FACTION_FILL[faction]; ctx.fill();
+  ctx.lineWidth = 1 * k; ctx.strokeStyle = 'rgba(255,250,240,.8)'; ctx.stroke();
+  const u = r * 0.58, P = pts => { ctx.beginPath(); pts.forEach(([px, py], i) => (i ? ctx.lineTo(x + px * u, y + py * u) : ctx.moveTo(x + px * u, y + py * u))); ctx.closePath(); };
+  if (faction === 0) { ctx.beginPath(); ctx.arc(x, y, u * 0.9, 0, Math.PI * 2); }
+  else if (faction === 1) P([[0, -1.05], [1, 0.8], [-1, 0.8]]);
+  else if (faction === 2) P([[-0.85, -0.85], [0.85, -0.85], [0.85, 0.85], [-0.85, 0.85]]);
+  else if (faction === 3) P([[0, -1.1], [1, 0], [0, 1.1], [-1, 0]]);
+  else if (faction === 4) P([[-0.33, -1], [0.33, -1], [0.33, -0.33], [1, -0.33], [1, 0.33], [0.33, 0.33], [0.33, 1], [-0.33, 1], [-0.33, 0.33], [-1, 0.33], [-1, -0.33], [-0.33, -0.33]]);
+  else P([[-0.5, -0.87], [0.5, -0.87], [1, 0], [0.5, 0.87], [-0.5, 0.87], [-1, 0]]);
+  ctx.fillStyle = FACTION_ON[faction] ?? '#fff6e2'; ctx.fill();
+  ctx.restore();
+  return true;
+}
+
+/** A pill's text and size (screen sized by `k`). (`faction` 0–5: room for the nation's sigil at its left end.) */
+export function pillSize(ctx, k, { troops, n = 1, status = null, text = null, rel = null, faction = null }) {
   const label = text ?? `${troopsText(troops)}${n > 1 ? ` \u00d7${n}` : ''}`;
   ctx.save(); ctx.font = `700 ${12 * k}px system-ui, -apple-system, sans-serif`;
-  const w = ctx.measureText(label).width + 14 * k + (status ? 12 * k : 0) + (RELATION_MARKED(rel) ? 17 * k : 0);
+  const w = ctx.measureText(label).width + 14 * k + (status ? 12 * k : 0) + (RELATION_MARKED(rel) ? 17 * k : 0) + (SIGILLED(faction) ? PILL_SIGIL_W * k : 0);
   ctx.restore();
   return { label, w, h: 18 * k };
 }
@@ -208,7 +251,8 @@ export function unitPill(ctx, x, y, k, { faction, troops, n = 1, own = false, st
   ctx.save();
   ctx.font = `700 ${12 * k}px system-ui, -apple-system, sans-serif`;
   const mark = RELATION_MARKED(rel);
-  const tw = ctx.measureText(label).width, h = 18 * k, w = tw + 14 * k + (status ? 12 * k : 0) + (mark ? 17 * k : 0);
+  const sg = SIGILLED(faction) ? PILL_SIGIL_W * k : 0;
+  const tw = ctx.measureText(label).width, h = 18 * k, w = tw + 14 * k + (status ? 12 * k : 0) + (mark ? 17 * k : 0) + sg;
   const x0 = x - w / 2, y0 = y - h;
   ctx.fillStyle = 'rgba(16,14,10,.55)'; ctx.beginPath(); ctx.roundRect?.(x0 - 1 * k, y0 + 1.5 * k, w + 2 * k, h, 9 * k); ctx.fill();
   ctx.fillStyle = FACTION_DARK[faction] ?? '#3a3a34'; ctx.beginPath(); ctx.roundRect?.(x0, y0, w, h, 9 * k); ctx.fill();
@@ -216,7 +260,9 @@ export function unitPill(ctx, x, y, k, { faction, troops, n = 1, own = false, st
   if (dashed) ctx.setLineDash([4 * k, 3 * k]);
   ctx.stroke(); ctx.setLineDash([]);
   ctx.fillStyle = '#fffaf0'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-  ctx.fillText(label, x0 + 7 * k + (status ? 12 * k : 0), y0 + h / 2 + 0.5 * k);
+  ctx.fillText(label, x0 + sg + 7 * k + (status ? 12 * k : 0), y0 + h / 2 + 0.5 * k);
+  // (㉔-5: the nation's sigil, so the pill names its nation without its colour; after the status mark, before the number)
+  if (sg) pillSigil(ctx, faction, x0 + (status ? 12 * k : 0) + 9.5 * k, y0 + h / 2, 6.5 * k, k);
   if (status) statusMark(ctx, x0 + 2 * k, y0 + h / 2, 9 * k, status, t);
   // (㉔-3: an ally's or a foe's host carries its relation's mark at the pill's right end: map/relation.mjs)
   if (mark) paintRelationBadge(ctx, rel, x0 + w - 10 * k, y0 + h / 2, 16 * k, { k });
@@ -278,7 +324,9 @@ export function paintToken(ctx, tok, { s, k, t = 0, label = true, up = null }) {
     // (a host away from any village carries its pennon: the tile it stands on is held by it; behind the figure)
     if (tok.pennon) paintPennon(ctx, x, y, s, faction, { t, alpha, side: tok.led ? 1 : -1 });
     // the painted miniature (people/minis.mjs); the canvas figure until its sheet has loaded
-    if (!paintMini(ctx, x, y, s, kind, { faction, face, step, walking, alpha, lunge: tok.lunge ?? 0, own, pulse })) {
+    // (a host that stands — not walking, not lunging, not a ghost forming up — breathes: people/hoststage.mjs)
+    const idle = walking || tok.lunge || tok.ghost ? null : hostIdle(t, tok.phase ?? 0, kind);
+    if (!paintMini(ctx, x, y, s, kind, { faction, face, step, walking, alpha, lunge: tok.lunge ?? 0, own, pulse, idle })) {
       baseDisc(ctx, x, y, s, faction, { own, alpha, pulse });
       unitFigure(ctx, x, y - s * 0.02, s, kind, { faction, face, step, walking, alpha, lunge: tok.lunge ?? 0 });
     }
@@ -299,7 +347,7 @@ const SPOTS_HOLDING = [[[0.44, 0.4]], [[0.44, 0.4], [-0.1, 0.62]], [[0.44, 0.4],
  * `holdingTiles` = Set of tile indices with a holding (`heroTiles`, `heroSpots`: the viewer's own); `exploring` / `marching` = Sets of host ids;
  * `restBelow` the stamina a march needs; `unit`, `open`, `ownHosts`: for the players' characters (people/onboard.mjs characterTokens).
  */
-export function provinceTokens({ p, q, hosts, holdingTiles = new Set(), viewerFaction = null, exploring = new Set(), marching = new Set(), restBelow = 0, skipTiles = new Set(), heroTiles = null, heroSpots = null, unit = undefined, open = null, ownHosts = null, places = null }) {
+export function provinceTokens({ p, q, hosts, holdingTiles = new Set(), builtTiles = null, viewerFaction = null, exploring = new Set(), marching = new Set(), restBelow = 0, skipTiles = new Set(), heroTiles = null, heroSpots = null, unit = undefined, open = null, ownHosts = null, places = null }) {
   // the tiles of this province on which a player's character stands at the head of the host it leads (people/onboard.mjs):
   // that host's figure steps a little to the right, so both are seen
   const led = new Map();
@@ -320,7 +368,9 @@ export function provinceTokens({ p, q, hosts, holdingTiles = new Set(), viewerFa
     const c = centre(p, q, tile);
     // (`heroTiles`: the viewer's own villages, drawn larger: their hosts stand at `heroSpots`, in front of the houses)
     const leads = led.has(tile) && !holdingTiles.has(tile) ? list.findIndex(g => g.hosts.some(h => String(h.id) === led.get(tile))) : -1;
-    const spots = (heroSpots && heroTiles?.has(tile) ? heroSpots : holdingTiles.has(tile) ? SPOTS_HOLDING : SPOTS)[Math.min(list.length, 3) - 1];
+    // (`builtTiles`: tiles a building of the buildings-on-tiles slices stands on: its hosts stand where a village's do, in front of it)
+    const built = !holdingTiles.has(tile) && !!builtTiles?.has(tile);
+    const spots = (heroSpots && heroTiles?.has(tile) ? heroSpots : holdingTiles.has(tile) || built ? SPOTS_HOLDING : SPOTS)[Math.min(list.length, 3) - 1];
     const contested = new Set(list.filter(g => !g.out).map(g => g.faction)).size > 1;
     list.slice(0, 3).forEach((g, i) => {
       const main = [...g.hosts].sort((a, b) => b.troops - a.troops)[0];
@@ -333,7 +383,9 @@ export function provinceTokens({ p, q, hosts, holdingTiles = new Set(), viewerFa
       const [dx, dy] = i === leads && list.length === 1 ? [HOST_SPOT.host[0], HOST_SPOT.host[1] / (FLATTEN * 1.6)] : spots[i];
       const face = contested || list.length > 1 ? (dx <= 0 ? 1 : -1) : hash(p * 61 + tile, q, g.faction) < 0.5 ? 1 : -1;
       out.push({ x: c.x + dx * RADIUS, y: c.y + dy * RADIUS * FLATTEN * 1.6, faction: g.faction, kind, troops, n: g.hosts.length, status: st, face,
-        alpha: st === 'sealed' ? 0.55 : st === 'muster' ? 0.75 : 1, own: g.faction === viewerFaction, dashed: st === 'arriving', phase: hash(tile, i, g.faction), tile, p, q, hosts: g.hosts.map(h => String(h.id)), led: i === leads });
+        alpha: st === 'sealed' ? 0.55 : st === 'muster' ? 0.75 : 1, own: g.faction === viewerFaction, dashed: st === 'arriving', phase: hash(tile, i, g.faction), tile, p, q, hosts: g.hosts.map(h => String(h.id)), led: i === leads,
+        // (its figure's size on the tile, people/hoststage.mjs hostSize: how many groups share the tile, and whether a village or a building stands there)
+        groups: Math.min(list.length, 3), village: holdingTiles.has(tile) || built });
     });
   }
   // the players' characters that stand by a village of this province (people/onboard.mjs): the viewer's own beside

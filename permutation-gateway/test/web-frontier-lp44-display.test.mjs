@@ -108,8 +108,8 @@ test('Q-LP44-1 (a) the wait panel in the demo: the next 200 troops and the idle 
 test('Q-LP44-2 (c) the science card says science grows on its own and nothing is lost by waiting (EN + JA); not before research starts, not after the result', () => {
   assert.equal(perTurnOf(11), '1.8');
   assert.equal(perTurnOf(5), '0.8');
-  for (const [l, t, re] of [['en', TEXT.en, /Your science grows on its own \(\+1\.8 a turn\)\. Nothing is lost by waiting: one press gives all your village holds, and a tech another nation learned first costs 20% less\./],
-    ['ja', TEXT.ja, /村の科学はひとりでに増えます（1ターン \+1\.8）。待っても損はしません。1回押すと村にある分をまとめて差し出し、ほかの国が先に覚えた技術は20%安くなります。/]]) {
+  for (const [l, t, re] of [['en', TEXT.en, /Your science grows on its own \(\+1\.8 a turn\)\. Nothing is lost by waiting: one press gives all your village holds, and a tech costs 20% less for each nation that already knows it \(at most 3 nations\)\./],
+    ['ja', TEXT.ja, /村の科学はひとりでに増えます（1ターン \+1\.8）。待っても損はしません。1回押すと村にある分をまとめて差し出します。技術は、すでに覚えた国が1つあるごとに20%安くなります（3か国まで）。/]]) {
     setLang(l);
     const html = cardHtml(cardModel(goalRec()), t);
     assert.match(html, /data-dg-sci-wait="1"/);
