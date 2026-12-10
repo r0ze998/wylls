@@ -75,6 +75,7 @@ import { promotionAt } from './villagework.mjs';
 import { surveyInput } from './viewer.mjs';
 import { paintPlayerFace } from '../people/faces.mjs';
 import { marcherSpots, marcherTop, paintMarcher, columnLane, marcherBox } from './marcher.mjs';
+import { charMotion } from '../people/charmotion-hook.mjs';
 // the banner rule's prototype (a design; the sample world alone serves its records): map/protoboard.mjs
 import { ProtoBoard, POLE_AT } from './protoboard.mjs';
 import { protoLandAt } from '../proto/board-model.mjs';
@@ -3212,6 +3213,8 @@ export class FrontierMap {
       const unit = B.byId?.get(m.host)?.unit ?? 0, walking = !m.arrived;
       // (a conquest season's board: any other season keeps the marker it had)
       const spots = F.KB ? marcherSpots(at.path, at.k, { zoom: z, lead }).sort((a, b) => a.y - b.y) : [];
+      // (char-motion, Q-CM-5 (a) 2026-12-11: with the demo's motion switch on, every season's road has its walking column; null = as before)
+      if (!F.KB && charMotion()?.roads) spots.push(...marcherSpots(at.path, at.k, { zoom: z, lead }).sort((a, b) => a.y - b.y));
       // (territory-video-2: two columns at the same place — two expeditions out of one village, or arrived at one keep —
       //  stood in one heap with their tags. Each later column steps aside across its road by a figure's width, as
       //  Unciv gives each unit of a tile its own slot: map/marcher.mjs columnLane)

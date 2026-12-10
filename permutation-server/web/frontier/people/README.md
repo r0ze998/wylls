@@ -105,7 +105,7 @@ node --test permutation-gateway/test/web-frontier-players.test.mjs permutation-g
 | Who | Motion |
 |---|---|
 | a standing host | a deeper breath (2.6 % up), a weight shift every 5–9 s (the step frame and a 2.2 % sway), a look-around every 9–15 s (0.9 s on the sheet's other facing) |
-| a marching host / a set piece's column | a stride (4.5 % lift, a squash at each foot-plant) and a dust puff behind the feet at every plant (0.55 s, up to 0.26 of the figure across) |
+| a marching host / a set piece's column | a stride (4.5 % lift, a squash at each foot-plant) and a dust puff behind the feet at every plant (0.5 s, up to 0.18 of the figure across, earth tone at 42 %: the owner's Q-CM-3 (a)) |
 | the character standing | a weight shift with a lean that follows it (6.2 s) and a glance every 10–14 s; never mirrored |
 | the character walking | a dust puff at each plant of the walk clip |
 | a victory (a won battle on the bus, a village or camp the viewer took) | the winners' hosts on the tile, and the viewer's character within 2 hexes, hop twice (crouch, jump, landing squash); a host's base ring stays on the ground (`minis.mjs paintMini` `idle.dy`) |

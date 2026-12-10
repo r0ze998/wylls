@@ -12,7 +12,7 @@
 //                   every 5–9 s (1.6 s: the step frame, a 2.2 % sway); a LOOK-AROUND every 9–15 s (0.9 s facing the
 //                   other way: the sheet's own facing-left column, no new art). Riders keep their horse's shift.
 //   marching host   STRIDE: a 4.5 % lift on top of the sheet's 2 % bob, a squash at each foot-plant (sx +3 %, sy −4 %),
-//                   and a DUST PUFF behind the feet at every plant (0.55 s, 2–3 alive, light earth colour, ≤ 0.26 s across)
+//                   and a DUST PUFF behind the feet at every plant (0.5 s, 2–3 alive, earth colour, 42 %, ≤ 0.18 s across: Q-CM-3 a)
 //   marching leader a dust puff at each plant of the walk clip (two a cycle)
 //   standing leader a WEIGHT SHIFT (1.4 % sway with a 1.3° lean that follows it: overlapping action) on a 6.2 s sine,
 //                   and a GLANCE every 10–14 s (a 2° lean forward for 1.2 s). Never mirrored (people/README.md).
@@ -42,6 +42,7 @@ import { battleVerdict } from './battle.mjs';
 import { setCharMotion } from './charmotion-hook.mjs';
 import { scaffoldsOf } from '../map/villagework.mjs';
 import { scaffoldAt } from '../map/plates.mjs';
+import { setVillageLifeMotion } from '../map/villagelife.mjs';
 
 const TAU = Math.PI * 2;
 const frac = x => x - Math.floor(x);
@@ -59,7 +60,13 @@ export function seedOf(...parts) {
 export const CM_IDLE = Object.freeze({ period: [2.6, 3.6], up: 0.026, across: 0.011, shiftEvery: [5, 9], shiftHold: 1.6, sway: 0.022, lookEvery: [9, 15], lookHold: 0.9 });
 export const CM_RIDER = Object.freeze({ breath: 0.7, horseEvery: 7, horseHold: 0.32, horseSway: 0.012 });
 export const CM_STRIDE = Object.freeze({ lift: 0.045, squashX: 0.03, squashY: 0.04, stretchY: 0.02 });
-export const CM_DUST = Object.freeze({ life: 0.55, r0: 0.08, r1: 0.26, back: 0.3, rise: 0.1, alpha: 0.55, color: [214, 192, 146] });
+// (the owner approved this dust, Q-CM-3 (a), 2026-12-11 00:58: ≤ 0.18 of the figure's height, earth tone, 42 %, 0.5 s)
+export const CM_DUST = Object.freeze({ life: 0.5, r0: 0.05, r1: 0.18, back: 0.24, rise: 0.08, alpha: 0.42, color: [196, 172, 124] });
+/** A larger, lighter dust shown to the owner beside the approved one (Q-CM-8); used only when a review asks for it (setDustPreset). */
+export const CM_DUST_LARGE = Object.freeze({ life: 0.55, r0: 0.08, r1: 0.26, back: 0.3, rise: 0.1, alpha: 0.55, color: [214, 192, 146] });
+let DUST = CM_DUST;
+/** The dust in use: 'approved' (CM_DUST, the default) or 'large' (CM_DUST_LARGE, the Q-CM-8 review). */
+export function setDustPreset(name) { DUST = name === 'large' ? CM_DUST_LARGE : CM_DUST; return DUST; }
 export const CM_LEADER = Object.freeze({ period: 6.2, sway: 0.014, lean: 0.023, glanceEvery: [10, 14], glanceHold: 1.2, glanceLean: 0.035 });
 export const CM_VICTORY = Object.freeze({ after: 0.4, hops: 2, hop: 0.7, crouch: 0.12, air: 0.38, height: 0.32, secs: 1.5, near: 2 });
 export const CM_DRILL = Object.freeze({ cycle: 1.25, thrust: 0.18, hold: 0.42, back: 0.75, lunge: 0.9, stamp: 0.4 });
@@ -105,7 +112,7 @@ export function stridePose(T, pace = 1.9, ph = 0) {
  * The dust puffs of a walker at time `T`: `[{k, side}]` for the plants still raising dust (k 0..1 its age over the
  * puff's life, side ±1 which foot). Plants come every 1 / (2 pace) s.
  */
-export function dustPuffs(T, pace = 1.9, ph = 0, life = CM_DUST.life) {
+export function dustPuffs(T, pace = 1.9, ph = 0, life = DUST.life) {
   const every = 1 / (2 * pace), n = (T + ph / pace) / every, out = [];
   for (let j = 0; j < 4; j++) {
     const idx = Math.floor(n) - j, age = (n - Math.floor(n) + j) * every;
@@ -119,7 +126,7 @@ export function dustPuffs(T, pace = 1.9, ph = 0, life = CM_DUST.life) {
  * The dust of a walker whose clip is at `step` (0..1 of a cycle, planted at 0 and 0.5) and steps `pace` cycles a second:
  * the same puffs as dustPuffs, read from the step alone (a set piece's column, a character's walk clip).
  */
-export function dustAtStep(step, pace = 2, life = CM_DUST.life) {
+export function dustAtStep(step, pace = 2, life = DUST.life) {
   if (!Number.isFinite(step) || !(pace > 0)) return [];
   const half = frac(step) * 2, every = 1 / (2 * pace), out = [];
   for (let j = 0; j < 4; j++) { const age = (frac(half) + j) * every; if (age >= life) break; out.push({ k: age / life, side: (Math.floor(half) + j) & 1 ? -1 : 1 }); }
@@ -129,7 +136,7 @@ export function dustAtStep(step, pace = 2, life = CM_DUST.life) {
 /** Paint the puffs at the feet (x, y) of a figure `s` tall facing `face`: behind it, drifting back and up, fading. */
 export function paintDust(ctx, x, y, s, puffs, face = 1, alpha = 1) {
   if (!puffs?.length || !ctx?.ellipse) return 0;
-  const D = CM_DUST, [r, g, b] = D.color;
+  const D = DUST, [r, g, b] = D.color;
   for (const p of puffs) {
     const k = p.k, e = 1 - (1 - k) * (1 - k), rad = s * (D.r0 + (D.r1 - D.r0) * e);
     const px = x - face * s * (0.06 + D.back * e) + p.side * s * 0.05, py = y - s * 0.02 - s * D.rise * e;
@@ -202,7 +209,7 @@ function hostOf(tok, level = null) {
   if (tok.lunge) return NONE;   // a fight's own lunge
   if (tok.walking) { const s = stridePose(T, 1.6, ph); stat.marchers++; return { ...s, face, puffs: dustPuffs(T, 1.6, ph) }; }
   const vu = victoryAge(tok.p, tok.q, tok.tile, tok.faction, T);
-  if (vu !== null) { const v = victoryPose(vu - CM_VICTORY.after); stat.victories++; if (v) return { idle: { sx: v.sx, sy: v.sy, dx: 0, dy: v.lift, frame: v.landed ? 0 : 1 }, face, lift: 0, puffs: v.landed && v.since < CM_DUST.life ? [{ k: v.since / CM_DUST.life, side: 1 }, { k: v.since / CM_DUST.life, side: -1 }] : null }; }
+  if (vu !== null) { const v = victoryPose(vu - CM_VICTORY.after); stat.victories++; if (v) return { idle: { sx: v.sx, sy: v.sy, dx: 0, dy: v.lift, frame: v.landed ? 0 : 1 }, face, lift: 0, puffs: v.landed && v.since < DUST.life ? [{ k: v.since / DUST.life, side: 1 }, { k: v.since / DUST.life, side: -1 }] : null }; }
   if (tok.ghost) { const d = drillPose(T, ph); stat.drills++; return { idle: d.idle, face, lunge: d.lunge, puffs: d.stamp !== null ? [{ k: d.stamp / CM_DRILL.stamp, side: 1 }] : null }; }
   stat.hosts++;
   return idlePose(T, ph, face, tok.kind);
@@ -226,6 +233,18 @@ function walkOf(step, pace = 2, level = null) {
   stat.marchers++;
   const up = Math.abs(Math.sin(frac(step) * TAU)), plant = (1 - up) ** 3, S = CM_STRIDE;
   return { lift: S.lift * up, idle: { sx: 1 + S.squashX * plant, sy: 1 - S.squashY * plant + S.stretchY * up, dx: 0, frame: 0 }, puffs: dustAtStep(step, pace) };
+}
+/** A battle scene's winners cheering `u` seconds after the losses are told (people/battle.mjs): two staggered hops, or null. */
+function cheerOf(u, ph = 0, level = null) {
+  if (!enabled || !full(level)) return NONE;
+  const v = victoryPose(u - frac(ph) * 0.12);
+  if (v) stat.cheers = (stat.cheers ?? 0) + 1;
+  return v ? { lift: v.lift * 0.7, sx: v.sx, sy: v.sy } : NONE;
+}
+/** A caravan's cart jolting along its glide (demo/src/economyfx.mjs): px to lift its marker at glide share `k`, 0 when off. */
+function cartBumpOf(k, id = '', level = null) {
+  if (!enabled || !full(level) || !(k >= 0 && k < 1)) return 0;
+  return Math.abs(Math.sin((k * 9 + seedOf('cart', id)) * Math.PI)) * 1.6;
 }
 /** A standing leader (people/onboard.mjs paintCharacter): `{dx, lean, lift, sx, sy}` or null. */
 function leaderOf(c, tok, level = null) {
@@ -253,7 +272,7 @@ function nearVictory(tok, T) {
 }
 
 /** The hook's object (people/charmotion-hook.mjs setCharMotion). */
-export const charMotionApi = Object.freeze({ host: hostOf, march: marchOf, walk: walkOf, leadDust, leader: leaderOf, paintDust, stats: () => ({ ...stat }) });
+export const charMotionApi = Object.freeze({ roads: true, cheer: cheerOf, cartBump: cartBumpOf, host: hostOf, march: marchOf, walk: walkOf, leadDust, leader: leaderOf, paintDust, stats: () => ({ ...stat }) });
 
 // ------------------------------------------------------------------ the village at work (an 'over' painter)
 const SKIN = '#f0cfa4', DARK = 'rgba(34,24,16,0.9)', SHADOW = 'rgba(20,16,10,0.28)', CLOTH = ['#c4573a', '#6f8f45', '#d9a43c', '#8a5a3c'];
@@ -366,6 +385,22 @@ export function paintVillageWork(ctx, st) {
   return n;
 }
 
+// ------------------------------------------------------------------ the page's markers (travelers: demo/src/travelhud.mjs)
+/** The travelers' markers step while they walk and breathe while they stand; only under html[data-charmotion="full"]. */
+export const CM_CSS = `
+html[data-charmotion="full"] .demo-trav[data-cm-walk="1"]>svg{animation:cm-trav-step .46s ease-in-out infinite alternate;transform-origin:50% 100%}
+html[data-charmotion="full"] .demo-trav[data-cm-walk="0"]>svg{animation:cm-trav-idle 3.2s ease-in-out infinite;transform-origin:50% 100%}
+@keyframes cm-trav-step{from{transform:translateY(0) rotate(-4deg)}to{transform:translateY(-2.5px) rotate(4deg)}}
+@keyframes cm-trav-idle{0%,100%{transform:scale(1,1)}50%{transform:scale(.985,1.035)}}
+@media (prefers-reduced-motion: reduce){html[data-charmotion] .demo-trav>svg{animation:none!important}}
+`;
+/** Mark the page's root while the motion is on and full (the CSS above applies only then). Pure but for the element. */
+export function markRoot(doc, on) {
+  const el = doc?.documentElement; if (!el?.setAttribute) return;
+  if (on) { if (el.getAttribute('data-charmotion') !== 'full') el.setAttribute('data-charmotion', 'full'); }
+  else if (el.hasAttribute?.('data-charmotion')) el.removeAttribute('data-charmotion');
+}
+
 // ------------------------------------------------------------------ install (the demo's lazy chunk)
 /**
  * Put the motion on: the hook for the painters, a listener for victories and harvests on the bus, and the work painter
@@ -377,6 +412,8 @@ export function installCharMotion(fx, { bus = null, work = () => null, chainNow 
   enabled = true;
   hexOf = typeof hex === 'function' ? hex : null;
   setCharMotion(charMotionApi);
+  // (village life's villagers and carts, map/villagelife.mjs: on with the motion, behind its own ?villagelife=on too)
+  setVillageLifeMotion(() => enabled);
   const read = f => { try { return f(); } catch { return null; } };
   const offs = [];
   let harvestAt = null;
@@ -403,7 +440,11 @@ export function installCharMotion(fx, { bus = null, work = () => null, chainNow 
     const wake = () => { timer = null; const quiet = now() - last; if (quiet >= CM_WORK.frameMs - 8) st.invalidate?.(); else timer = globalThis.setTimeout(wake, CM_WORK.frameMs - quiet); };
     timer = globalThis.setTimeout(wake, CM_WORK.frameMs);
   };
+  const doc = globalThis.document ?? null;
+  if (doc?.createElement && !doc.getElementById?.('cm-style')) { const el = doc.createElement('style'); el.id = 'cm-style'; el.textContent = CM_CSS; doc.head?.appendChild(el); }
+  markRoot(doc, enabled && full());
   const offPaint = fx?.onPaint ? fx.onPaint('over', (ctx, st) => {
+    markRoot(doc, enabled && st.mode === 'full');
     const t0 = now();
     const n = paintVillageWork(ctx, { ...st, work: read(work), chainNow: read(chainNow), fields: read(fields), harvestAt });
     stat.ms = stat.ms * 0.85 + (now() - t0) * 0.15; stat.frames++;
@@ -411,10 +452,11 @@ export function installCharMotion(fx, { bus = null, work = () => null, chainNow 
     return n;
   }) : () => {};
   return {
-    off() { offPaint(); for (const o of offs) try { o?.(); } catch { /* gone */ } if (timer) globalThis.clearTimeout?.(timer); timer = null; setCharMotion(null); clearVictories(); },
-    enable(b) { enabled = !!b; setCharMotion(enabled ? charMotionApi : null); },
+    off() { offPaint(); for (const o of offs) try { o?.(); } catch { /* gone */ } if (timer) globalThis.clearTimeout?.(timer); timer = null; setCharMotion(null); setVillageLifeMotion(null); clearVictories(); markRoot(doc, false); doc?.getElementById?.('cm-style')?.remove?.(); },
+    enable(b) { enabled = !!b; setCharMotion(enabled ? charMotionApi : null); markRoot(doc, enabled && full()); },
     stats: () => ({ ...stat, on: enabled }),
     victory: noteVictory,
     harvest(at = fxT()) { harvestAt = at; },
+    dust: setDustPreset,
   };
 }

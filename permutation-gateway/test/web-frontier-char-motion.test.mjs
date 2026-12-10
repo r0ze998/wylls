@@ -124,7 +124,7 @@ test('char-motion: dust — a puff at each foot-plant, at most 3 alive, fading; 
     assert.ok(p.length >= 1 && p.length <= 3, `${p.length} puffs at ${T}`);
     assert.ok(p.every(x => x.k >= 0 && x.k < 1));
   }
-  assert.equal(CM_DUST.life, 0.55);
+  assert.deepEqual([CM_DUST.life, CM_DUST.r1, CM_DUST.alpha], [0.5, 0.18, 0.42], 'the owner-approved dust (Q-CM-3 a) is the default');
   assert.equal(victoryPose(-0.1), null);
   assert.equal(victoryPose(CM_VICTORY.hops * CM_VICTORY.hop), null);
   const top = Math.max(...[...Array(100)].map((_, i) => victoryPose(i * 0.014)?.lift ?? 0));
@@ -183,4 +183,66 @@ test('char-motion: only the demo installs it — page-app behind charMotionWante
   assert.deepEqual(importers, [], `importers of people/charmotion.mjs: ${importers}`);
   // the painters read the hook and nothing else of it
   for (const f of ['frontier/people/units.mjs', 'frontier/map/marcher.mjs', 'frontier/people/onboard.mjs']) assert.match(src(`../../permutation-server/web/${f}`), /import \{ charMotion \} from '[^']*charmotion-hook\.mjs';/, f);
+});
+
+// ---- Phase 1.5 / Q-CM-5 (a) and Q-CM-7 (a) (owner 2026-12-11 00:58): road columns, battle cheer + dust, villagers, carts, travelers
+import { paintVillageLife, setVillageLifeMotion } from '../../permutation-server/web/frontier/map/villagelife.mjs';
+import { CM_CSS, CM_DUST_LARGE, markRoot, setDustPreset } from '../../permutation-server/web/frontier/people/charmotion.mjs';
+
+test('char-motion B: the approved dust is the default; the larger one only when a review asks (Q-CM-8)', () => {
+  assert.deepEqual([CM_DUST.r1, CM_DUST.alpha, CM_DUST.life], [0.18, 0.42, 0.5]);
+  const size = () => { const ctx = recorder(); charMotionApi.paintDust(ctx, 0, 0, 100, [{ k: 0.5, side: 1 }], 1); return ctx.log.find(l => l.startsWith('ellipse(')); };
+  const a = size(); setDustPreset('large'); const b = size(); setDustPreset('approved'); const c = size();
+  assert.notEqual(a, b); assert.equal(a, c); assert.ok(CM_DUST_LARGE.r1 > CM_DUST.r1);
+});
+
+test('char-motion B: road columns, battle cheer, cart bump — only with the motion installed and full', () => {
+  setCharMotion(null);
+  assert.equal(charMotion()?.roads, undefined, 'no hook: map/fmap.mjs keeps F.KB alone');
+  assert.equal(charMotionApi.roads, true);
+  forceMotion('full');
+  try {
+    // the cheer: two hops after the losses, staggered by the figure, then nothing
+    const c = charMotionApi.cheer(0.3, 0.2);
+    assert.ok(c && c.lift > 0);
+    assert.equal(charMotionApi.cheer(5, 0.2), null);
+    assert.ok(charMotionApi.cartBump(0.3, 'c1') >= 0 && charMotionApi.cartBump(0.3, 'c1') <= 1.6);
+    assert.equal(charMotionApi.cartBump(1, 'c1'), 0);
+    forceMotion('reduced');
+    assert.equal(charMotionApi.cheer(0.3, 0.2), null); assert.equal(charMotionApi.cartBump(0.3, 'c1'), 0);
+  } finally { forceMotion(null); }
+  // the sources: each addition behind the hook, the old expression kept when it is null
+  const fm = src('../../permutation-server/web/frontier/map/fmap.mjs');
+  assert.match(fm, /if \(!F\.KB && charMotion\(\)\?\.roads\) spots\.push\(\.\.\.marcherSpots\(/);
+  const bt = src('../../permutation-server/web/frontier/people/battle.mjs');
+  assert.match(bt, /const won = !!cmB && g\.fate === 'Stays'/);
+  assert.match(bt, /if \(!paintMini\(ctx, 0, 0, f\.s, f\.kind, o\)\)/, 'the battle figure painter line is main\'s');
+  const eco = src('../demo/src/economyfx.mjs');
+  assert.match(eco, /bump \? p\.y - q\.y - bump : p\.y - q\.y/);
+  const tr = src('../demo/src/travelhud.mjs');
+  assert.match(tr, /if \(charMotion\(\)\) \{ const w = m\.walk \? '1' : '0';/);
+});
+
+test('char-motion B: villagers — no hook = the old calls; hook + full = they bob / sway; reduced = the still picture', () => {
+  const R = 44, SQ = Math.sqrt(3), FL = 0.76;
+  const tile = (q, r, more = {}) => ({ q, r, x: SQ * R * (q + r / 2), y: R * 1.5 * r * FL, name: 'plains', cloud: false, lv: 3, fog: 'clear', p: 0, pq: 0, idx: (q + 50) * 100 + (r + 50), ...more });
+  const tiles = []; for (let q = -3; q <= 3; q++) for (let r = -3; r <= 3; r++) tiles.push(q === 0 && r === 0 ? tile(0, 0, { site: 0, state: 1, owner: 1, tier: 2, hero: true }) : tile(q, r));
+  const st = mode => ({ t: 3.7, zoom: 1, px: 1, mode, tiles, view: { x: 0, y: 0, zoom: 1 }, size: { width: 1440, height: 900 }, invalidate() {} });
+  const draw = mode => { const ctx = recorder(); paintVillageLife(ctx, st(mode)); return ctx.log.join('\n'); };
+  setVillageLifeMotion(null);
+  const off = draw('full'), offStill = draw('reduced');
+  setVillageLifeMotion(() => true);
+  try {
+    assert.notEqual(draw('full'), off, 'villagers move with the motion on');
+    assert.equal(draw('reduced'), offStill, 'reduced motion: the same still picture');
+  } finally { setVillageLifeMotion(null); }
+  assert.equal(draw('full'), off, 'removed: as before');
+});
+
+test('char-motion B: the travelers\' CSS applies only under html[data-charmotion="full"]; reduced motion stops it', () => {
+  for (const rule of CM_CSS.split('\n').filter(l => l.includes('{') && !l.startsWith('@') && !l.startsWith('}'))) assert.match(rule, /^html\[data-charmotion(="full")?\]/, rule);
+  assert.match(CM_CSS, /@media \(prefers-reduced-motion: reduce\)\{html\[data-charmotion\] \.demo-trav>svg\{animation:none!important\}\}/);
+  const attrs = new Map(), doc = { documentElement: { setAttribute: (k, v) => attrs.set(k, v), getAttribute: k => attrs.get(k) ?? null, hasAttribute: k => attrs.has(k), removeAttribute: k => attrs.delete(k) } };
+  markRoot(doc, true); assert.equal(attrs.get('data-charmotion'), 'full');
+  markRoot(doc, false); assert.equal(attrs.has('data-charmotion'), false);
 });
