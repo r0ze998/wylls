@@ -3865,7 +3865,8 @@ function publishNoGo() {
   noGoQueued = true;
   requestAnimationFrame(() => {
     noGoQueued = false;
-    const rects = noGoRects();
+    // (fix-fml1, Q-FML-1 (a): with the pieces the map's labels alone step round — the demo's goal card, hud/insets.mjs NO_GO_MAP)
+    const rects = noGoRects(undefined, { map: true });
     // the map's own top edge is a piece too, for the map alone: a nameplate that would stand half above it slides down
     // or is left out, like one under the dial (the second check: the spectator's 'Emar Town' plate was cut by the edge)
     const cr = $('frontier-map')?.getBoundingClientRect?.();

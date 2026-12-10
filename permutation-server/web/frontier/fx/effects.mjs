@@ -659,7 +659,8 @@ const BANNER_OUT = 0.42;
  * 0.25); `vy` a middle line in client px (or a function of the state) that
  * is then kept inside the stage. Its width is the free stretch of the map at
  * that height, and the title is sized to it. `room: 'stage'`: the stage of a
- * set piece (the HUD's corner pieces have stepped back).
+ * set piece (the HUD's corner pieces have stepped back). `within`: `{left,
+ * right}` (client px) the banner keeps inside at that height.
  */
 function banner(a, env) {
   const title = String(a.title ?? '');
@@ -714,7 +715,9 @@ function banner(a, env) {
       const cy = fr.height > h + 8 ? Math.min(fr.bottom - h / 2 - 4, Math.max(fr.top + h / 2 + 4, want)) : fr.top + fr.height / 2;
       // as wide as the map is free at that height (a phone's two columns of buttons stand beside it)
       const sp = s.free.span(cy - h / 2, cy + h / 2, { stage: onStage });
-      const w = sp.width > 120 ? sp : { left: fr.left, width: fr.width };
+      let w = sp.width > 120 ? sp : { left: fr.left, width: fr.width };
+      // (fix-fml1b, Q-VPR541-1 (a): a battle framed beside the demo's goal card has its title over the fight, not over the card)
+      if (a.within) { const l = Math.max(w.left, a.within.left), r = Math.min(w.left + w.width, a.within.right); if (r - l > 120) w = { left: l, width: r - l }; }
       const { fs, wrap } = fit(w.width);
       setVars(el, { '--fx-fs': `${fs.toFixed(1)}px`, '--fx-l': `${w.left.toFixed(1)}px`, '--fx-w': `${w.width.toFixed(1)}px`, '--fx-cy': `${cy.toFixed(1)}px` });
       const wrapped = wrap ? 'true' : 'false';
