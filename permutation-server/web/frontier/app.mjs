@@ -126,7 +126,7 @@ import { startFx, motion as fxMotion, on as fxOn } from './fx/index.mjs';
 import { audio as fxAudio } from './fx/audio.mjs';
 import { speakerOn, speakerPress } from './fx/speaker.mjs';
 import { emit as fxEmit } from './fx/bus.mjs';
-import { tollBanner } from './fx/stage.mjs';
+import { tollBanner, TOLL_BANNER_AT, TOLL_BANNER_SECS } from './fx/stage.mjs';
 import { recordMarks } from './fx/aftermath-marks.mjs';
 import * as keephand from './hud/keephand.mjs';
 import * as provstrip from './hud/provstrip.mjs';
@@ -1488,7 +1488,10 @@ function showMilestone() {
   const small = phone();
   if (small) { const top = $('panel')?.getBoundingClientRect?.().top; if (Number.isFinite(top)) el.style.setProperty('--foot', `${Math.max(0, Math.round((globalThis.innerHeight ?? 0) - top + 8))}px`); }
   mileAt = Date.now();
-  mileTimer = setTimeout(closeMilestone, small ? MILE_PHONE_MS : milestones.BANNER_MS);
+  // (fix-lp87, LP87-9: while the turn's banner plays the milestone steps back — frontier.css —; one that opens under it
+  //  gets that time back, so a phone's 4.2 s line is read whole)
+  const underToll = !!doc.querySelector?.('#bell-toll.fx-banner-host:not([hidden])');
+  mileTimer = setTimeout(closeMilestone, (small ? MILE_PHONE_MS : milestones.BANNER_MS) + (underToll ? Math.round((TOLL_BANNER_AT + TOLL_BANNER_SECS) * 1000) : 0));
   publishNoGo();
 }
 /** How many tokens the resource strip has room for at the width it was last measured at (renderHudTick). */

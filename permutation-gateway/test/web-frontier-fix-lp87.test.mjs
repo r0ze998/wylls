@@ -8,8 +8,9 @@
 //           only that point tested. They join the map labels' nudge set (#542, map/labelpass.mjs): slide in from a side,
 //           step out from under the card, else not drawn.
 //   LP87-9  "Your first host stands" (milestone banner) and "Turn N / A new turn" (the toll's banner) came at one toll and
-//           stood stacked mid-screen over the village: on a wide screen the milestone steps back while the turn's banner
-//           plays (frontier.css), as it already does for an open card of the bar (LP14-13).
+//           stood stacked mid-screen over the village (on a phone the banner's band reached down onto it): the milestone
+//           steps back while the turn's banner plays (frontier.css), as it already does for an open card of the bar
+//           (LP14-13), and one that opens under the banner gets that time back (app.mjs showMilestone).
 // Key-free: no browser, no network, no key.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -122,9 +123,13 @@ test('LP87-6: goalhud places the site pins through sitePinAt with the map\'s own
   assert.match(GOAL, /getElementById\?\.\('pt-lift'\) \? PIN_LIFT : 0/);
 });
 
-test('LP87-9: on a wide screen the milestone banner steps back while the turn\'s banner plays', () => {
+test('LP87-9: the milestone banner steps back while the turn\'s banner plays (every width), and gets that time back', () => {
   const CSS = read('../../permutation-server/web/frontier/frontier.css');
-  assert.ok(CSS.includes('@media (min-width: 760px) { body:has(#bell-toll.fx-banner-host:not([hidden])) .mile-banner { visibility: hidden; } }'));
+  assert.ok(CSS.includes('\nbody:has(#bell-toll.fx-banner-host:not([hidden])) .mile-banner { visibility: hidden; }\n'));
+  const APP = read('../../permutation-server/web/frontier/app.mjs');
+  assert.match(APP, /import \{ tollBanner, TOLL_BANNER_AT, TOLL_BANNER_SECS \} from '\.\/fx\/stage\.mjs';/);
+  assert.match(APP, /const underToll = !!doc\.querySelector\?\.\('#bell-toll\.fx-banner-host:not\(\[hidden\]\)'\);/);
+  assert.match(APP, /\+ \(underToll \? Math\.round\(\(TOLL_BANNER_AT \+ TOLL_BANNER_SECS\) \* 1000\) : 0\)\);/);
   // the toll's banner is carried in #bell-toll with that class while it plays (fx/effects.mjs banner `into`)
   const FX = read('../../permutation-server/web/frontier/fx/effects.mjs');
   assert.match(FX, /el\.classList\.add\('fx-banner', 'fx-banner-host'\)/);

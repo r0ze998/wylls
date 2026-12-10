@@ -10,8 +10,8 @@
 //   P1 (LP87-4)  while a moment's caption stands over the player's OWN village ("Farm built", "Host formed"), that
 //                village's tile is never in the map's hushed set (`__wyllsMap.hiddenLabels`): its name plate stays drawn.
 //                Sampled every animation frame.
-//   P2 (LP87-9)  wide screen: the milestone banner (#mile-banner, "Your first host stands") and the turn's banner
-//                (#bell-toll as fx-banner-host) are never both visible in one frame. Phone: they never overlap.
+//   P2 (LP87-9)  the milestone banner (#mile-banner, "Your first host stands") and the turn's banner (#bell-toll as
+//                fx-banner-host) are never both visible in one frame (every width: on a phone the band reached the milestone)
 //   P3 (LP87-6)  every great-work pin (.demo-site) on screen lies whole inside the screen and clear of the goal card, with
 //                each site carried by the camera to the card's right edge, its foot, and the screen's two sides (zoom 0.55)
 //   P4           no page error; no request off the host
@@ -149,11 +149,12 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
     const S = await page.evaluate(() => ({ ...globalThis.__lp87, caps: [...globalThis.__lp87.caps] }));
     say(`  ${TAG} frames ${S.frames}; caption frames ${S.capOwn} (own village hushed in ${S.capOwnHushed}${S.firstHushAt ? `, first under "${S.firstHushAt}"` : ''}); captions seen: ${S.caps.join(' | ') || 'none'}`);
     say(`  ${TAG} milestone frames ${S.mileFrames}, toll-banner frames ${S.tollFrames}, both visible ${S.both}, overlapping ${S.overlap}`);
-    check(S.capOwn > 0, `${TAG} P1: a moment caption stood over the village (${S.capOwn} frames)`);
+    // (on a phone no caption stands in this play — the strict captions keep off the sheet and the goal card; main and this
+    //  branch alike —: there P1 is counted only)
+    if (wide) check(S.capOwn > 0, `${TAG} P1: a moment caption stood over the village (${S.capOwn} frames)`);
     check(S.capOwnHushed === 0, `${TAG} P1 (LP87-4): the own village's plate was never put away under a caption (${S.capOwnHushed} of ${S.capOwn} frames)`);
     check(S.mileFrames > 0, `${TAG} P2: the first host's milestone banner came (${S.mileFrames} frames)`);
-    if (wide) check(S.both === 0, `${TAG} P2 (LP87-9): milestone and turn banner never both visible (${S.both} frames, ${S.overlap} overlapping)`);
-    else check(S.overlap === 0, `${TAG} P2 (LP87-9, phone): milestone and turn banner never overlap (${S.overlap} of ${S.both} frames both visible)`);
+    check(S.both === 0, `${TAG} P2 (LP87-9): milestone and turn banner never both visible (${S.both} frames, ${S.overlap} overlapping)`);
     // P3: the great-work pins at the card's edge and the screen's sides
     await page.evaluate(() => document.querySelector('[data-act="mile-close"]')?.click());
     await page.evaluate(async () => { const live = await globalThis.__wyllsDemo.world(); live.pause?.(); });
