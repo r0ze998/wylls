@@ -16,7 +16,10 @@
 //   C2  wheeled to the very end: the same
 //   C3  the keyboard: from the card's last control, Shift+Tab back through every control of the body — each focused
 //       control in the card's view and below the race line (not behind the sticky part); then forward Tab to the next
-//       one — the same. (#466 / fix-loop56 revealInCard, as revealInGoal with the sticky part as an inset)
+//       one — the same. (#466 / fix-loop56 revealInCard, as revealInGoal with the sticky part as an inset) A stop not clear
+//       is read once more after two frames (a turn's redraw between the key and the read; fix-c3)
+//   C3b the race line one line taller under a body control that keeps the keyboard focus (a turn's longer race line,
+//       fix-c3 / D-merge-train-8): the control comes out from under it by itself (goalhud.mjs keepGoalFocusClear)
 //   C4  the header's Fold button pressed by the keyboard and pressed again: the card folds and opens, the race line stays
 // Always: no request off the site, no non-GET, no page / console / HTTP error, no signature. Muted (scripts/browser/muted.mjs).
 import { chromium } from 'playwright-core';
@@ -85,6 +88,7 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
   const turns = async n => { for (let i = 0; i < n; i++) { await page.evaluate(() => globalThis.__wyllsDemo.skip(12_000)); await sleep(60); } };
   const shot = async name => { if (opt.shots) await page.screenshot({ path: `${opt.shots}/fl60-${lang}-${v}-${name}.png` }).catch(() => {}); };
   const L = () => page.evaluate(look);
+  const frames = k => page.evaluate(k => new Promise(r => { const f = () => (k-- > 0 ? requestAnimationFrame(f) : r()); f(); }), k);
   await page.goto(`${o}${pre}?lang=${lang}`);
   await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'attached', timeout: 30_000 });
   await sleep(1200);
@@ -129,11 +133,15 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
     for (const key of ['Shift+Tab', 'Tab']) {
       for (let i = 0; i < Math.min(n, 40); i++) {
         await page.keyboard.press(key); await sleep(90); steps++;
-        const F = await L();
+        let F = await L();
         if (!F.focus) break;   // (left the card)
         if (F.focus.sticky) continue;   // (the header's own buttons: always in sight)
         seen.push(F.focus.what);
-        const clear = F.focus.t >= (F.race?.b ?? F.ct) - 1 && F.focus.b <= F.cb + 1;
+        // (fix-c3: a turn's redraw that lands between the key and this read — a longer race line — is put right by the
+        //  page's next frame (keepGoalFocusClear): a stop not clear is read once more after two frames, never a third time)
+        const isClear = G => G.focus.t >= (G.race?.b ?? G.ct) - 1 && G.focus.b <= G.cb + 1;
+        if (!isClear(F) || !inSight(F)) { await frames(2); const G = await L(); if (G.focus && !G.focus.sticky) F = G; }
+        const clear = isClear(F);
         if (!clear) bad.push(`${key} ${F.focus.what} ${Math.round(F.focus.t)}–${Math.round(F.focus.b)} (race ends ${Math.round(F.race?.b)}, card ends ${Math.round(F.cb)})`);
         if (!inSight(F)) bad.push(`${key} race line out of sight: ${where(F)}`);
       }
@@ -142,6 +150,35 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
     }
     check(n > 0 && seen.length > 0 && !bad.length, `[${tag}] C3 keyboard: ${seen.length} focus stops on body controls (${n} controls, back and forth, ${steps} keys) each in the card's view below the race line${bad.length ? `; ${bad.slice(0, 3).join(' | ')}` : ''}`);
     await shot('3-keys');
+    // C3b (fix-c3, D-merge-train-8) the race line grows by a line while a body control keeps the keyboard focus right under
+    // it — what a turn's longer race line did in CI (JA 1280x800: 40 → 56 px over "食料を90届ける" at 233–263, race ends 241)
+    // — and the control comes out from under it by the page's next frames, nothing pressed
+    // (a body control the card can scroll to 8 px under the race line — near the end on a desktop, nearer the top on a
+    //  phone whose card ends sooner —, reached by the keyboard: focused, Tab, Shift+Tab back to it)
+    const pick = await page.evaluate(() => {
+      const c = document.getElementById('demo-goal'), r = c.querySelector(':scope > .dg-race'); c.scrollTop = 0;
+      const all = [...c.querySelectorAll('button:not([disabled]), a[href], input:not([disabled]), select, textarea')].filter(e => e.getClientRects().length && !e.closest(':scope > header, :scope > .dg-race'));
+      const max = c.scrollHeight - c.clientHeight, line = r.getBoundingClientRect().bottom + 8;
+      const k = all.findLastIndex((e, i) => i < all.length - 1 && e.getBoundingClientRect().top - line >= 0 && e.getBoundingClientRect().top - line <= max);
+      if (k >= 0) all[k].focus();
+      return k;
+    });
+    await page.keyboard.press('Tab'); await page.keyboard.press('Shift+Tab'); await sleep(300);
+    // (the focused control placed where revealInGoal places one: 8 px under the race line)
+    await page.evaluate(() => { const c = document.getElementById('demo-goal'), a = document.activeElement, r = c.querySelector(':scope > .dg-race'); if (a && r && c.contains(a)) c.scrollTop += Math.round(a.getBoundingClientRect().top - (r.getBoundingClientRect().bottom + 8)); });
+    await sleep(300);
+    const B0 = await L();
+    // (one line taller — 16 px, the race line's 12 px × 1.3 —, by a style sheet: the page's own redraw of the race line keeps it)
+    const grow = await page.evaluate(() => { const r = document.querySelector('#demo-goal > .dg-race'); if (!r) return 0; const h = r.getBoundingClientRect().height; const st = document.createElement('style'); st.id = 'fix-c3-grow'; st.textContent = '#demo-goal > .dg-race{padding-bottom:20px !important}'; document.head.append(st); return document.querySelector('#demo-goal > .dg-race').getBoundingClientRect().height - h; });
+    await frames(3); await sleep(100);
+    const B1 = await L();
+    await page.evaluate(() => document.getElementById('fix-c3-grow')?.remove());
+    await sleep(300);
+    const under = B0.focus && B0.race ? B0.focus.t < B0.race.b + grow && B0.focus.t >= B0.race.b - 1 : false;   // (clear before, under after)
+    check(pick >= 0 && !!B0.focus && !B0.focus.sticky && grow >= 10 && under && !!B1.focus && B1.focus.what === B0.focus.what && B1.focus.t >= B1.race.b - 1 && B1.focus.b <= B1.cb + 1 && inSight(B1),
+      `[${tag}] C3b the race line ${Math.round(grow)} px taller under the focused ${B0.focus?.what ?? '(none)'} (${Math.round(B0.focus?.t)}–${Math.round(B0.focus?.b)}, race ended ${Math.round(B0.race?.b)}): it came out by itself (${Math.round(B1.focus?.t)}–${Math.round(B1.focus?.b)}, race ends ${Math.round(B1.race?.b)}, card ends ${Math.round(B1.cb)})`);
+    await page.evaluate(() => { document.getElementById('demo-goal').scrollTop = 0; });
+    await sleep(200);
   }
   // C4 Fold / Show by the keyboard (the header's own button)
   await page.locator('#demo-goal [data-dg="fold"]').focus();

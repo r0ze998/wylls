@@ -82,6 +82,15 @@ const tileWeatherOff = tileSwitchOff('tileweather');
 //  list map/sprites.mjs draws the buildings from: none on a view that shows every nation's land)
 const tileWeatherPlots = () => { const sv = fstate.FS?.survey; return sv && !sv.showAll ? sv.board?.work?.plots ?? null : null; };
 if (globalThis.document && !tileWeatherOff) pathFxChunk().then(({ installTileWeather }) => { globalThis.__wyllsTileWeather = installTileWeather(pageFx, { turn: () => fstate.FS.nowBell ?? 0, selected: () => (Number.isInteger(fstate.FS?.selected?.idx) && fstate.FS.selected.kind !== 'province' ? fstate.FS.selected : null), plots: tileWeatherPlots }); }, () => { /* no chunk: no weather */ });
+// village-life-fx (r0ze 2026-12-08 「タイル、上のデザイン、演出。増やしていこう」): ambient village life at the near view
+// (map/villagelife.mjs, same chunk) — villagers between the houses and out to the own village's buildings, carts between
+// own villages, hearth lights and thin smoke by village size, buyers on a market's tile. Visual only, demo only, OFF BY
+// DEFAULT: only ?villagelife=on starts it (owner Q-VLF-1); Effects off = none, reduced motion = a still picture. It keeps
+// clear of the hosts (where the map drew them: __wyllsMap.art.tokens) and the selected tile. __wyllsVillageLife: the probe
+// (and the effects engine in the demo's module list, for village-life-check.mjs --stage's stand-in painter).
+import { tileSwitchOn } from '../../../permutation-server/web/frontier/map/tileswitch.mjs';
+const villageLifeOn = tileSwitchOn('villagelife');
+if (globalThis.document && villageLifeOn) pathFxChunk().then(({ installVillageLife }) => { if (globalThis.__wyllsDemo?.modules) globalThis.__wyllsDemo.modules['fx/engine.mjs'] ??= { fx: pageFx }; globalThis.__wyllsVillageLife = installVillageLife(pageFx, { plots: tileWeatherPlots, selected: () => (Number.isInteger(fstate.FS?.selected?.idx) && fstate.FS.selected.kind !== 'province' ? fstate.FS.selected : null), tokens: () => globalThis.__wyllsMap?.art?.tokens ?? null }); }, () => { /* no chunk: no village life */ });
 
 // the demo's single-player goal (its card, the castle flags on the map and the result screen: goalhud.mjs) and its
 // travelers (their markers on the map, the list and the talk / trade panel: travelhud.mjs) and its background music
