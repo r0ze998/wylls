@@ -1000,7 +1000,11 @@ fn step_keep_snapshot(
             Some(f) => candidates(pd, roster, rd, k.tile, f, b.saturating_add(1))?,
             None => Vec::new(),
         };
+        // fortification (Q-ERA-E2-1 (a)): the fortified bells while the
+        // registered village stands; the stored `required` stays the base
+        k.required = crate::conquest_model::keep_take_bells(pd, &before)?;
         let ev = kkeep::advance_with(&mut k, b, kr, &prm.cq.keep_params(), &mut caps)?;
+        k.required = before.required;
         match ev {
             KeepEvent::None | KeepEvent::Paused => {}
             KeepEvent::Contest(f) => {
@@ -2026,6 +2030,73 @@ mod tests {
     /// identity**, not the first entry; the donor's hand-off is the
     /// deployed retire-Leave; the roster stays paired; the summary fields
     /// advance.
+    /// Fortification (Q-ERA-E-2 (b), Q-ERA-E2-1 (a), owner r0ze 2026-12-05):
+    /// a keep whose holder's village in the province is registered on it
+    /// needs `ceil(required × 1.1)` held bells — a 1-bell keep (taken at once
+    /// below) needs 2. The take re-checks the registration against the site
+    /// mirror: a registration whose village has another generation now (it
+    /// was captured or released since), or of another nation, counts for
+    /// nothing and the keep falls as before; the stored `required` never
+    /// changes.
+    #[test]
+    fn era23_fortification_a_registered_village_holds_the_keep_ten_percent_longer() {
+        use crate::conquest_model::{fortified, keep_take_bells, register_fort};
+        let b = 600;
+        let run = |fort: Option<(u8, u8, u8, u8)>| {
+            let (mut pd, _t, keep_tile) = province(b, 1);
+            let (roster, mut rd) = roster();
+            holding(&mut pd, 2, 1, 1, 4_000_000);
+            // the holder's village at site 3 (generation 5), registered as
+            // `register` = (site, faction) when given; then the mirror's gen
+            if let Some((site, faction, gen_now, _)) = fort {
+                holding(&mut pd, 3, HOLDER, 5, 0);
+                assert_eq!(register_fort(&mut pd, site, faction), Ok(faction == HOLDER));
+                assert_eq!(
+                    register_fort(&mut pd, site, faction),
+                    Ok(false),
+                    "registered once"
+                );
+                pd[P::site(3) + SM::GEN] = gen_now;
+            }
+            let k = read_keep(&pd).unwrap().unwrap();
+            let need = keep_take_bells(&pd, &k).unwrap();
+            assert_eq!(fortified(&pd, &k).unwrap(), need == 2);
+            resident(
+                &mut pd,
+                &roster,
+                &mut rd,
+                0,
+                host(2, 1, 9),
+                1,
+                UnitType::Spearman,
+                9_000_000,
+                keep_tile,
+            );
+            let out = resolve_bell(
+                &mut pd,
+                &roster,
+                &mut rd,
+                None,
+                b,
+                &sha256(&[b"bell-600"]),
+                &frontier_ruleset(),
+                &prm(1),
+            )
+            .unwrap();
+            let k = read_keep(&pd).unwrap().unwrap();
+            assert_eq!(k.required, 1, "the stored required stays the base");
+            (need, out.step.keep_taken.is_some(), k.holder, k.progress)
+        };
+        // no village registered: taken in the first held bell, as before
+        assert_eq!(run(None), (1, true, 1, 0));
+        // the holder's village knows fortification and is registered: 2 bells
+        assert_eq!(run(Some((3, HOLDER, 5, 0))), (2, false, HOLDER, 1));
+        // the village was captured / re-founded since (another mirror gen)
+        assert_eq!(run(Some((3, HOLDER, 6, 0))), (1, true, 1, 0));
+        // a village of another nation cannot register on HOLDER's keep
+        assert_eq!(run(Some((3, 2, 5, 0))), (1, true, 1, 0));
+    }
+
     #[test]
     fn resolve_bell_takes_the_keep_with_the_full_identity_donor() {
         let b = 600; // b % 6 == 0: the hour snapshot is written too

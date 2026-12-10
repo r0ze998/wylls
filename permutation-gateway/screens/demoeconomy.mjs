@@ -59,19 +59,69 @@ export const DEMO_ECONOMY = Object.freeze({
   raidFrom: 0.5, raidEvery: 10, raidTroops: 150,
 });
 
+/**
+ * (econ-levers, owner r0ze 2026-12-08 Q-FRWP-1 (b): PLAYER-ONLY levers for the economy path, measured before any ships)
+ * Every lever is OFF unless the world is made with `economy: { levers: ['fast', …] }` (goal-playtest --levers …, the
+ * page's `?econ-lever=` for a browser smoke). Each applies to the human player's nation only (`st.levers.player`, set when
+ * the player joins); the AI nations' caravans, raids and works are untouched.
+ * (econ-escort, owner r0ze 2026-12-08 09:30 Q-EL-1/2: `escort:200` is ON for the player — PLAYER_LEVERS below, which
+ *  liveworld.mjs gives every world with the economy path, the page's included — and the goal card says so. fast / share /
+ *  haul stay OFF (measurement only). `--levers none` / `?econ-lever=none` turn every lever off for a comparison.)
+ *   fast    the player's caravans walk `speed` tiles a turn (Civ VI's trade-route roads; Unciv unit movement bonus)
+ *   escort  the player's caravans cannot be taken, and a rival host on the road does not block them (Civ V/VI: a
+ *           civilian stacked with a military unit is protected; here the escort is free). `escort:N`: only a rival host
+ *           of N troops or more takes (or blocks) them — raiding stays war, small hosts no longer stop the road
+ *   share   what a player's caravan delivers counts `bps`/10,000 toward the work (Unciv Difficulties.json
+ *           `buildingCostModifier`, which also cheapens the human's wonders; Civ VI Corvée +15 % toward wonders)
+ *   haul    the player's caravans carry `capacity` and `maxOnRoad` may be on the road at once
+ */
+export const LEVERS = Object.freeze({
+  fast: Object.freeze({ speed: 6 }),
+  escort: Object.freeze({ minTroops: null }),
+  share: Object.freeze({ bps: 12_500 }),
+  haul: Object.freeze({ capacity: 360, maxOnRoad: 3 }),
+});
+/** The levers every live world gives the player (econ-escort, owner Q-EL-1/2): caravans that armies under 200 cannot take or stop. */
+export const PLAYER_LEVERS = Object.freeze(['escort:200']);
+/** The number a lever reads from `name:N` (speed, minTroops, bps, capacity). */
+const LEVER_ARG = Object.freeze({ fast: 'speed', escort: 'minTroops', share: 'bps', haul: 'capacity' });
+/** `['fast', 'escort:200', …]` or `'fast,share'` → `{fast: {...}, …}` (unknown names are dropped); `player` is set on join. */
+export function leversOf(list) {
+  const on = {};
+  for (const x of Array.isArray(list) ? list : String(list ?? '').split(',')) {
+    const [k, v] = String(x).trim().split(':');
+    if (!Object.hasOwn(LEVERS, k)) continue;
+    on[k] = { ...LEVERS[k], ...(v !== undefined && Number.isInteger(Number(v)) && Number(v) > 0 ? { [LEVER_ARG[k]]: Number(v) } : {}) };
+  }
+  return { player: null, on };
+}
+const leverOn = (st, nation, k) => !!st.levers && st.levers.player !== null && nation === st.levers.player && !!st.levers.on[k];
+/** The rules that apply to `nation`'s caravans: the player's with its levers on, everyone else's as they are. */
+export function rulesFor(st, nation) {
+  const R = st.rules;
+  if (!st.levers || st.levers.player === null || nation !== st.levers.player) return R;
+  const L = st.levers.on;
+  return { ...R, ...(L.fast ? { speed: L.fast.speed } : {}), ...(L.haul ? { capacity: L.haul.capacity, maxOnRoad: L.haul.maxOnRoad } : {}) };
+}
+/** (lever `share`) A caravan's cargo as it counts toward the work: × `bps`/10,000 for the player, else as it is. */
+const creditOf = (st, nation, k) => (leverOn(st, nation, 'share') ? Math.floor((k * st.levers.on.share.bps) / 10_000) : k);
+/** (lever `escort`) Whether a rival host of `troops` cannot take (or block) `nation`'s caravans: every host, or one under `minTroops`. */
+export const escorted = (st, nation, troops = Infinity) => leverOn(st, nation, 'escort') && (st.levers.on.escort.minTroops === null || troops < st.levers.on.escort.minTroops);
+
 const isNation = n => Number.isInteger(n) && n >= 0 && n < NATIONS;
 const sum = a => a.reduce((x, y) => x + y, 0);
 
 /** A fresh state: `sites` = `[{nation, p, q, tile, hex}]` (one a nation, the world places them); nothing delivered. */
 export function createEconomy(rules = DEMO_ECONOMY, sites = []) {
-  return { rules: { ...rules, cost: [...rules.cost] }, start: null, sites: sites.map(s => ({ ...s })),
+  const { levers = null, ...base } = rules;
+  return { rules: { ...base, cost: [...base.cost] }, levers: levers ? leversOf(levers) : null, start: null, sites: sites.map(s => ({ ...s })),
     nations: Array.from({ length: NATIONS }, () => ({ delivered: MATERIALS.map(() => 0), doneAt: null, sent: 0, taken: 0, raided: 0 })), caravans: [], seq: 0, log: [] };
 }
 
 /** What a nation's work still lacks of each material, after what is delivered and what its caravans on the road carry. */
 export function lackOf(st, nation) {
   const x = st.nations[nation], road = st.caravans.filter(c => c.nation === nation && c.state === 'road');
-  return st.rules.cost.map((c, i) => Math.max(0, c - x.delivered[i] - sum(road.map(r => r.cargo[i]))));
+  return st.rules.cost.map((c, i) => Math.max(0, c - x.delivered[i] - sum(road.map(r => creditOf(st, nation, r.cargo[i])))));
 }
 
 /**
@@ -106,10 +156,13 @@ export function send(st, { nation, from, path, stores, bell }) {
   if (!isNation(nation) || !Number.isInteger(bell)) return { ok: false, code: 'BadData' };
   if (st.nations[nation].doneAt !== null || reachedOf(st).length) return { ok: false, code: 'Done' };
   if (!Array.isArray(path) || path.length < 2) return { ok: false, code: 'NoPath' };
-  if (st.caravans.filter(c => c.nation === nation && c.state === 'road').length >= st.rules.maxOnRoad) return { ok: false, code: 'OnRoad' };
-  const cargo = loadOf(st.rules, lackOf(st, nation), stores ?? []);
+  const R = rulesFor(st, nation);
+  if (st.caravans.filter(c => c.nation === nation && c.state === 'road').length >= R.maxOnRoad) return { ok: false, code: 'OnRoad' };
+  // (lever `share`: the player loads only what the work still lacks once its cargo counts higher)
+  const lack = lackOf(st, nation).map(k => (leverOn(st, nation, 'share') ? Math.ceil((k * 10_000) / st.levers.on.share.bps) : k));
+  const cargo = loadOf(R, lack, stores ?? []);
   if (!sum(cargo)) return { ok: false, code: 'Empty' };
-  const c = { id: ++st.seq, nation, from: { ...from }, path: path.map(h => ({ q: h.q, r: h.r })), cargo, depart: bell, arrive: bell + walkTurns(st.rules, path.length), at: -1, state: 'road', end: null, by: null };
+  const c = { id: ++st.seq, nation, from: { ...from }, path: path.map(h => ({ q: h.q, r: h.r })), cargo, depart: bell, arrive: bell + walkTurns(R, path.length), at: -1, state: 'road', end: null, by: null, ...(R.speed !== st.rules.speed ? { speed: R.speed } : {}) };
   st.caravans.push(c);
   st.nations[nation].sent++;
   st.log.push({ bell, kind: 'send', nation, caravan: c.id, cargo: [...cargo], arrive: c.arrive });
@@ -117,7 +170,17 @@ export function send(st, { nation, from, path, stores, bell }) {
 }
 
 /** Where a caravan stands at bell b: its index along the path (0 = the village, last = the site). */
-export const indexAt = (st, c, b) => Math.max(0, Math.min(c.path.length - 1, (b - c.depart) * st.rules.speed));
+// (path-map-changes, demomapchanges.mjs: a caravan sent with highways on its road carries `cum`, the cumulative step cost
+//  along its path — a highway step costs less — and walks its speed of that a turn; without `cum`, one tile a step as before.
+//  econ-levers: a caravan's own `speed` (the player's `fast` lever) before the rules' speed)
+export const indexAt = (st, c, b) => {
+  const speed = c.speed ?? st.rules.speed;
+  if (!Array.isArray(c.cum)) return Math.max(0, Math.min(c.path.length - 1, (b - c.depart) * speed));
+  const budget = Math.max(0, (b - c.depart) * speed);
+  let i = 0;
+  while (i + 1 < c.cum.length && c.cum[i + 1] <= budget + 1e-9) i++;
+  return i;
+};
 
 /**
  * The judgement of bell b: every caravan on the road walks to its place at b, tile by tile; on each tile it is raided as
@@ -133,7 +196,7 @@ export function step(st, b, hostsNear) {
     const to = indexAt(st, c, b);
     for (let i = c.at + 1; i <= to; i++) {
       const near = hostsNear(c.path[i], R.reach).filter(h => h.troops >= R.raidMinTroops);
-      const rivals = near.filter(h => h.nation !== c.nation), escort = near.some(h => h.nation === c.nation);
+      const rivals = near.filter(h => h.nation !== c.nation && !escorted(st, c.nation, h.troops)), escort = near.some(h => h.nation === c.nation);
       c.at = i;
       if (rivals.length && !escort) {
         const by = [...rivals].sort((x, y) => y.troops - x.troops || x.nation - y.nation)[0];
@@ -146,7 +209,7 @@ export function step(st, b, hostsNear) {
     }
     if (c.state === 'road' && c.at === c.path.length - 1) {
       const x = st.nations[c.nation];
-      c.cargo.forEach((k, i) => { x.delivered[i] = Math.min(R.cost[i], x.delivered[i] + k); });
+      c.cargo.forEach((k, i) => { x.delivered[i] = Math.min(R.cost[i], x.delivered[i] + creditOf(st, c.nation, k)); });
       c.state = 'arrived'; c.end = b;
       st.log.push({ bell: b, kind: 'delivered', nation: c.nation, caravan: c.id, cargo: [...c.cargo] });
       out.delivered.push(c);
@@ -173,15 +236,17 @@ export const shareOf = (st, n) => sum(st.nations[n].delivered) / sum(st.rules.co
 /**
  * What the page reads (the goal record's `economy`): the rules, every site with its nation's share done (a site is
  * a building in plain sight), the player's own delivered/lacking numbers, every caravan on the road (where it is now,
- * its nation and load — caravans are seen on the map), and the player's last caravans' fates.
+ * its nation and load — caravans are seen on the map — and its `route`: the tiles ahead of it to its site, for the page's
+ * drawing only, path-economy), and the player's last caravans' fates.
  */
 export function recordOf(st, player, b) {
   const mine = isNation(player) ? st.nations[player] : null;
-  return { rules: { ...st.rules, cost: [...st.rules.cost] }, start: st.start, materials: MATERIALS.map(m => m.key),
+  const own = isNation(player) ? rulesFor(st, player) : st.rules;
+  return { rules: { ...own, cost: [...own.cost] }, ...(st.levers && Object.keys(st.levers.on).length ? { levers: Object.keys(st.levers.on) } : {}), ...(st.levers?.on.escort ? { escort: st.levers.on.escort.minTroops } : {}), start: st.start, materials: MATERIALS.map(m => m.key),
     sites: st.sites.map(s => ({ nation: s.nation, p: s.p, q: s.q, tile: s.tile, share: Math.round(shareOf(st, s.nation) * 1000) / 1000, done: st.nations[s.nation].doneAt })),
     delivered: mine ? [...mine.delivered] : null, lack: mine ? lackOf(st, player) : null, onRoad: mine ? st.caravans.filter(c => c.nation === player && c.state === 'road').length : 0,
     sent: mine?.sent ?? 0, taken: mine?.taken ?? 0, raided: mine?.raided ?? 0,
-    caravans: st.caravans.filter(c => c.state === 'road').map(c => { const i = indexAt(st, c, b); return { id: c.id, nation: c.nation, hex: { ...c.path[i] }, load: sum(c.cargo), cargo: c.nation === player ? [...c.cargo] : null, arrive: c.arrive, dest: { ...c.path.at(-1) } }; }),
+    caravans: st.caravans.filter(c => c.state === 'road').map(c => { const i = indexAt(st, c, b); return { id: c.id, nation: c.nation, hex: { ...c.path[i] }, load: sum(c.cargo), cargo: c.nation === player ? [...c.cargo] : null, arrive: c.arrive, dest: { ...c.path.at(-1) }, route: c.path.slice(i).map(h => ({ q: h.q, r: h.r })) }; }),
     recent: st.log.filter(x => (x.kind === 'taken' && (x.nation === player || x.mine === true)) || (x.kind === 'delivered' && x.nation === player)).slice(-6).map(x => ({ ...x, cargo: [...x.cargo] })) };
 }
 

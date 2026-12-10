@@ -24,7 +24,7 @@ its gate is open, and only r0ze opens it.
 | `plan.mjs` | The cost model, the `.so` checks (ported from `scripts/build-frontier.sh`), the send gate and the command list; no side effects of its own |
 | `dry-run.mjs` | The command line: wires the real file system and processes into `plan.mjs` |
 | `devnet-playable-profile.json` | The **playable lane**'s profile (owner decision B7: expedition / wide land + the land preview, version 0x4804; no Free City conquest kinds since P14 b, 2026-11-22): its `programId` and `upgradeAuthority` are filled since the 2026-11-23 deploy and are the LIVE program's (the same id as the world-3 profile, so a send through this profile would touch the live program), build `scripts/build-frontier-devnet-playable-sbf.sh`, required marker `PSF_DEVNET_PLAYABLE_BUILD`, cap = the loader's 10 MiB, measured devnet rent 5,080, and the `operator` block read by `frontier-operator` (preset `S1_DEVNET_WIDE_CONTINUOUS` since devnet-continuous-1: the continuous world, season 2; `S1_DEVNET_WIDE_7D` before) |
-| `test/dry-run.test.mjs` | 40 tests (33 + 7 of ⑰ `--with-prize` / `prize.enabled`) with a fake file system and a fake Solana CLI (CI job `devnet-dry-run`, key-free) |
+| `test/dry-run.test.mjs` | 50 tests (43 + 7 of ⑰ `--with-prize` / `prize.enabled`) with a fake file system and a fake Solana CLI (CI job `devnet-dry-run`, key-free) |
 | `test/playable-profile.test.mjs` | 10 tests of the playable profile (marker drift guard both ways, cap, build wiring, gate) |
 | `preflight.mjs`, `preflight-checks.mjs`, `test/preflight.test.mjs` | The **deploy-day preflight** (runbook §8 step 0): every MUST item checked read-only, one PASS / FAIL / WARN / SKIP line each with the fix; 42 tests with fakes (CI job `devnet-dry-run`) |
 | `devnet-new-world-profile.json`, `test/new-world-profile.test.mjs` | **World 3's profile** (the live world): season 3, preset `S1_DEVNET_TERRITORY`, `wide.keepHolder` `NeutralTerritoryV1`, keeper A's 17 roles incl. `territory` (NEW-WORLD-RUNBOOK). Its own note line (rewritten by #400) says it is the live world: announced 2026-11-25 05:29 JST, created 2026-11-26 12:14 JST |
@@ -215,7 +215,7 @@ the gateway's public `/f/season`, keeper A's API (`/v1/status` without a token m
 read, so duties/rent/lag come from its log), `keeper.landed` (keeper A's journal read with `sqlite3 -readonly`: the newest
 `landed` write vs the RPC slot already read for `herald.lag` (no extra call; the herald-based age is shown too, and
 without RPC it falls back to the herald live slot and says "(herald slot; rpc unavailable)"), WARN > 7,500 slots ≈ 30 min, FAIL > 22,500 ≈ 90 min or no landed write; a
-healthy keeper lands anchor/seed/beacon-log every bell even in a quiet world), tunnel name vs the herald's `public-host`, the public page and
+healthy keeper lands anchor/seed/beacon-log every bell even in a quiet world), `keeper.resolve` (once the world runs: every Province's `resolved_next`, one `getProgramAccounts` with a 4-byte slice, against the chain bell and the previous `--state` run's sum; all within 6 bells = OK; not advanced for 20 min = WARN, 60 min = FAIL; a province more than 24 bells behind = WARN, more than 144 = FAIL; `KEEPER_RESOLVE` in `health.mjs`), tunnel name vs the herald's `public-host`, the public page and
 `/h/season` through the tunnel, the join check's result, disk free, and error/restart/STOP lines in the last
 500 lines of each `devnet-*.log` (including `devnet-world-goals.log`).
 
@@ -281,8 +281,9 @@ WARN and every check runs as by default; if only the chain shows the world (Crea
 `postponed: {since, src, reason}` (and `until` once the mode is off again).
 
 It never stops, signals or starts a process, never reads a key, `keeper.seed` or `keeper.token`, and never sends
-a transaction. Devnet RPC: only getGenesisHash / getSlot / getBalance / getAccountInfo to
-`https://api.devnet.solana.com` (the genesis hash is checked first), one call per 1.1 s, 9 calls a run.
+a transaction. Devnet RPC: only getGenesisHash / getSlot / getBalance / getAccountInfo / getProgramAccounts (the last one once a run, for
+`keeper.resolve`, only once the world runs) to
+`https://api.devnet.solana.com` (the genesis hash is checked first), one call per 1.1 s, 9 calls a run (10 with `keeper.resolve`).
 
 `health-loop.sh` runs it every 10 min (`INTERVAL`, seconds) **until it is stopped**: with no `UNTIL` it has no end,
 because the world is continuous (since #400; the old default end, 05:00 JST 11-25, and the old default fast window,

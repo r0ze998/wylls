@@ -44,6 +44,18 @@ async function follow(f) {
 }
 await follow('app.bundle.mjs');
 let eagerBytes = 0; for (const f of eager) eagerBytes += (await stat(join(D, 'frontier', f))).size;
+// (lazy-budget) the BLS12-381 pairing code (sdk/vendor/noble: ~68 KiB, only the wide march seal needs it) stays out of the
+// first-load script: a reveal check reads commitWide from seal-wide-commit.mjs, and controller.mjs imports seal-wide.mjs
+// dynamically. Its hash-to-curve tag is in no eager file, and in one of the page bundle's dynamic chunks.
+{
+  const BLS_TAG = 'BLS12381G2_XMD:SHA-256_SSWU_RO_';
+  const chunks = (await readdir(join(D, 'frontier'))).filter(f => /^chunk-[A-Z0-9]+\.mjs$/.test(f));
+  const has = async f => (await readFile(join(D, 'frontier', f), 'utf8')).includes(BLS_TAG);
+  const eagerBls = [], lazyBls = [];
+  for (const f of eager) if (await has(f)) eagerBls.push(f);
+  for (const f of chunks) if (!eager.has(f) && await has(f)) lazyBls.push(f);
+  check(eagerBls.length === 0 && lazyBls.length >= 1, `the BLS12-381 code is in a dynamic chunk, not first-load (eager: ${eagerBls.join(' ') || 'none'}; dynamic: ${lazyBls.join(' ') || 'none'})`);
+}
 // (verify-pr302) build.mjs rebases each bundled module's import.meta.url to where the module was
 // (`new URL("map/sprites.mjs", import.meta.url)`): without it every art, style and worker URL 404s in the browser,
 // and nothing above would notice. Every rebased module path must exist next to the bundle.
@@ -115,12 +127,69 @@ check(rebased.size >= 10 && rebased.has('map/sprites.mjs') && missing.length ===
     }
   }
 }
+// (fix-lp76, Q-LP76-2 (a): the retry of the path effects' chunk names the chunk's real file — build.mjs fills the slot of
+//  src/pathfx-load.mjs; the named file is a dynamic chunk, not part of the first load)
+{
+  let slot = 0; const named = new Set();
+  for (const f of bundled) {
+    const src = await readFile(join(D, 'frontier', f), 'utf8');
+    slot += src.split('pathfx-chunk-file-to-be-filled').length - 1;
+    for (const m of src.matchAll(/["'`](chunk-[A-Z0-9]+\.mjs)["'`]\s*[,;)]?[^]{0,400}?\?retry=1/g)) named.add(m[1]);
+  }
+  const one = named.size === 1 ? [...named][0] : null;
+  check(slot === 0 && one !== null && bundled.includes(one) && !eager.has(one), `the path effects' retry names its chunk (${[...named].join(' ') || 'none'}; unfilled slots ${slot}; a dynamic chunk, not first-load)`);
+}
+// (lazy-budget-2) the battle aftermath (fx/aftermath.mjs: the book, the scorch / remains painters) is a dynamic chunk, not
+// first-load: fx/stage.mjs installs fx/aftermath-load.mjs, which imports it on idle or at the first battle. The book's
+// global (__wyllsAftermath) is in no eager file and in one dynamic chunk, and the loader's retry names that chunk (the
+// slot build.mjs fills: ../chunk-….mjs, beside the rebased frontier/fx/ URL)
+{
+  const MARK = '__wyllsAftermath';
+  const chunks = (await readdir(join(D, 'frontier'))).filter(f => /^chunk-[A-Z0-9]+\.mjs$/.test(f));
+  const text = async f => readFile(join(D, 'frontier', f), 'utf8');
+  const eagerHas = [], lazyHas = []; let slot = 0; const named = new Set();
+  for (const f of eager) if ((await text(f)).includes(MARK)) eagerHas.push(f);
+  for (const f of chunks) if (!eager.has(f) && (await text(f)).includes(MARK)) lazyHas.push(f);
+  for (const f of bundled) {
+    const src = await text(f);
+    slot += src.split('aftermath-chunk-file-to-be-filled').length - 1;
+    for (const m of src.matchAll(/["'`]\.\.\/(chunk-[A-Z0-9]+\.mjs)["'`]/g)) named.add(m[1]);
+  }
+  check(eagerHas.length === 0 && lazyHas.length === 1, `the battle aftermath is in a dynamic chunk, not first-load (eager: ${eagerHas.join(' ') || 'none'}; dynamic: ${lazyHas.join(' ') || 'none'})`);
+  check(slot === 0 && named.size === 1 && lazyHas.includes([...named][0]), `the battle aftermath's retry names its chunk (${[...named].join(' ') || 'none'}; unfilled slots ${slot})`);
+}
+// (lazy-budget-2) the generated v2 log table's test vectors (sdk/frontier/abi-v2-logs.mjs, ~30 KiB of hex) are in neither
+// the page's first load nor the world bundle: flog.mjs reads the vector-free abi-v2-log-kinds.mjs. A vector field name
+// of that table is the mark.
+{
+  const MARK = 'body_without_tail';
+  const hits = [];
+  for (const f of eager) if ((await readFile(join(D, 'frontier', f), 'utf8')).includes(MARK)) hits.push(f);
+  if ((await readFile(join(D, 'frontier', 'demo-world.js'), 'utf8')).includes(MARK)) hits.push('demo-world.js');
+  check(hits.length === 0, `the log table's test vectors are not in the first-load script (${hits.join(' ') || 'none'})`);
+}
 const world = await readFile(join(D, 'frontier', 'demo-world.js'), 'utf8');
 const worldBytes = (await stat(join(D, 'frontier', 'demo-world.js'))).size;
 // (demo-polish-2: the save's world version is filled in by build.mjs — a save is replayed only by the build that wrote it)
 check(/worldId:"[0-9a-f]{16}"/.test(world) && !world.includes('demo-world-id-to-be-filled'), 'the world bundle carries its save version (16-hex world id)');
 check(worldBytes < 1048576, `world bundle ${(worldBytes / 1024).toFixed(0)} KiB (< 1,024 KiB)`);
-check(eagerBytes + worldBytes <= Number(opt['max-js-kib']) * 1024, `first-load script ${((eagerBytes + worldBytes) / 1024).toFixed(0)} KiB: page bundle ${eager.size} files ${(eagerBytes / 1024).toFixed(0)} KiB + world (≤ ${opt['max-js-kib']} KiB)`);
+// (pmc-enable, owner r0ze 2026-12-08 10:07: the path map changes are ON by default — boot.mjs imports their world side,
+//  frontier/demo-mapchanges.js, beside the kernel, and page-app.mjs the map overlay's chunk (maphud.mjs: the chunk that
+//  exports startMapHud) at once, on every page but ?mapchanges=0 — so both are first-load script, counted here)
+const mcFiles = new Set();
+async function followMc(f) {
+  if (eager.has(f) || mcFiles.has(f)) return; mcFiles.add(f);
+  const src = await readFile(join(D, 'frontier', f), 'utf8');
+  for (const m of src.matchAll(/(?:\bfrom|\bimport)\s*["']\.\/(chunk-[A-Z0-9]+\.mjs)["']/g)) await followMc(m[1]);
+}
+const mapHud = [];
+for (const f of bundled) if (/export\{[^}]*\bstartMapHud\b/.test(await readFile(join(D, 'frontier', f), 'utf8'))) mapHud.push(f);
+for (const f of mapHud) await followMc(f);
+let mcBytes = 0; for (const f of mcFiles) mcBytes += (await stat(join(D, 'frontier', f))).size;
+const mcWorld = await stat(join(D, 'frontier', 'demo-mapchanges.js')).then(x => x.size, () => -1);
+check(mapHud.length === 1 && mcWorld > 0, `the map changes' two parts are in the bundle (overlay chunk ${mapHud.join(' ') || 'none'}, demo-mapchanges.js ${mcWorld} B)`);
+mcBytes += Math.max(0, mcWorld);
+check(eagerBytes + worldBytes + mcBytes <= Number(opt['max-js-kib']) * 1024, `first-load script ${((eagerBytes + worldBytes + mcBytes) / 1024).toFixed(0)} KiB: page bundle ${eager.size} files ${(eagerBytes / 1024).toFixed(0)} KiB + world + map changes ${mcFiles.size + 1} files ${(mcBytes / 1024).toFixed(0)} KiB (≤ ${opt['max-js-kib']} KiB)`);
 const endpoints = world.match(/https?:\/\/[a-z0-9.-]+(?::\d+)?/gi) ?? [];
 const bad = [...new Set(endpoints)].filter(u => /devnet|mainnet|rpc|helius|solana\.com|localhost|127\.0\.0\.1/i.test(u));
 check(bad.length === 0, `the world bundle names no RPC / devnet / localhost endpoint${bad.length ? `: ${bad.join(' ')}` : ''}`);

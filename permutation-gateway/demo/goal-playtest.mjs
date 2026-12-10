@@ -6,7 +6,25 @@
 //
 //   node goal-playtest.mjs [--games 5] [--strategy active|human|normal|slow|thin|careful|idle|turtle|all] [--nation 0..5|all] [--turns 200]
 //                          [--seeds 1,2,3] [--log] [--set key=value,...]   (DEMO_GOAL overrides, e.g. --set holdBells=12,waveEvery=6)
-//                          [--world page|bare]
+//                          [--world page|bare] [--paths all|science,economy,exploration,diplomacy] [--plots] [--world-seeds 1,2,…]
+// --paths (fix-rwp, D-rec-winpaths-3): the win paths the world plays besides the castles — `all` is the page's own five (boot.mjs).
+//   Without it the world has the castles only, and --strategy economy / explore found no path: their players sent 0 orders.
+// --plots (fix-rwp): buildings on tiles (bld-impl-1, the page's `plots: true`) — a scripted Build takes the best tile, as the
+//   lens card's first row ("plot-here", the quick button's choice, Q-BLD-11).
+// --pace normal|slow (fix-rwp, Q-RWP-2): the economy / explore / diplomacy players at a human pace — the first look after
+//   PACE[0] turns (±3, by --seeds), then a look every PACE[1] turns (jittered by --seeds) — so each seed is another game
+//   (the scripted path players look every turn by default, and the demo world is the same game for every world seed).
+// --eco key=value,… (fix-rwp, Q-FRWP-1): DEMO_ECONOMY overrides for a measurement only (arrays as a/b/c, e.g.
+//   --eco cost=560/420/140); the page's own rules are untouched.
+// --levers fast,escort,share,haul (econ-levers, owner Q-FRWP-1 (b)): the player-only economy levers of demoeconomy.mjs
+//   LEVERS for a measurement. Default: the page's (econ-escort, owner Q-EL-1/2: PLAYER_LEVERS, escort:200); `--levers none`
+//   turns every lever off.
+// --water on|off|farm=2,mint=1,fish=1,fishMax=3,fishReach=2 (water-rules, owner Q-TW-1 (b)): the demo-only water rules
+//   (fplots.mjs WATER_RULES; the page's boot turns them on). Default here: off, so earlier reports' numbers stay comparable.
+// --home first|page|lake (water-rules): where the scripted player settles — the join's first free site (default, as before),
+//   the site the built page itself picks (PAGE_HOMES), or the free site with the most lake tiles within 2 (lakeHome).
+// --world-seeds (fix-rwp, Q-RWP-2): the world's own seed (liveworld `seed`: the bell seeds and the AI nations' script; the map
+//   is the round's and stays the same) — one game a seed; --seeds stays the scripted player's own jitter.
 // --world page (demo-design-batch; goal-tune.mjs plays it by default): the page's own world — the bandit camps and the
 // travelers on, as boot.mjs makes it —, where the human-paced players march their first host on the nearest camp they
 // outnumber, as the guide's march step points them, and then the castles. 'bare' (the default here, what the tests and
@@ -19,31 +37,63 @@
 import { parseArgs } from 'node:util';
 import * as W from '../screens/world.mjs';
 import { createLive } from '../screens/liveworld.mjs';
-import { TILE_OFFSETS, tileHex, hexDistance } from '../../permutation-server/web/frontier/fgeo.mjs';
+import { TILE_OFFSETS, tileHex, hexDistance, ringProvinces, wedgeOf } from '../../permutation-server/web/frontier/fgeo.mjs';
+import { villageFish, WATER_RULES } from '../../permutation-server/web/frontier/fplots.mjs';
 
 const { values: opt } = parseArgs({ strict: false, args: import.meta.url === `file://${process.argv[1]}` ? process.argv.slice(2) : [], options: {
   games: { type: 'string', default: '6' }, strategy: { type: 'string', default: 'all' }, nation: { type: 'string', default: 'all' },
   turns: { type: 'string', default: '220' }, seeds: { type: 'string', default: '1' }, log: { type: 'boolean', default: false }, set: { type: 'string', default: '' }, json: { type: 'string' },
-  world: { type: 'string', default: 'bare' },
+  world: { type: 'string', default: 'bare' }, paths: { type: 'string', default: '' }, pace: { type: 'string', default: '' }, eco: { type: 'string', default: '' }, levers: { type: 'string', default: '' }, plots: { type: 'boolean', default: false }, 'world-seeds': { type: 'string', default: '' }, water: { type: 'string', default: '' }, home: { type: 'string', default: 'first' },
 } });
 const over = Object.fromEntries(opt.set.split(',').filter(Boolean).map(kv => { const [k, v] = kv.split('='); return [k, Number(v)]; }));
 const TURN_SECS = 12;
+/** (water-rules) `--water on` (the walletless demo's water rules, fplots.mjs WATER_RULES), `--water farm=3,mint=0,…` (numbers for a measurement), else off. */
+function waterOpt() {
+  const w = String(opt.water ?? '');
+  if (!w || w === 'off') return false;
+  if (w === 'on') return true;
+  return Object.fromEntries(w.split(',').filter(Boolean).map(kv => { const [k, v] = kv.split('='); return [k, Number(v)]; }));
+}
 const NAMES = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
 
+/**
+ * (water-rules, --home page) Where the built demo page puts each nation's first village when the player presses Start (it
+ * places the village itself; measured in the browser 2026-12-09, build of grok/water-rules — evidence/water-rules/probe-n*.png).
+ * The join's own first free site (`--home first`) is another site, so a measurement of what a page player meets uses these.
+ */
+export const PAGE_HOMES = Object.freeze([{ p: 1, q: 1, site: 6 }, { p: -1, q: 2, site: 3 }, { p: -2, q: 2, site: 11 }, { p: -1, q: -1, site: 9 }, { p: 0, q: -2, site: 8 }, { p: 2, q: -2, site: 10 }].map(Object.freeze));
+/**
+ * (water-rules, --home lake) The free home site of `nation` (ring 2, its wedge, no camp) with the most lake tiles within
+ * WATER_RULES.fishReach — the first such in the join's own order on a tie. A measurement only: a player who reads the
+ * water rules and settles by a lake (the page's picker lets a player choose any free site).
+ */
+export function lakeHome(live, nation) {
+  let best = null;
+  for (const { p, q } of ringProvinces(2).filter(x => wedgeOf(x.p, x.q) === nation)) {
+    const pv = live.province(p, q);
+    const terrainAt = (pp, qq, tile) => (live.province(pp, qq)?.terrain?.[tile] ?? null);
+    for (let site = 0; site < pv.siteCount; site++) {
+      if (pv.siteMirror[site].state !== 0 || (pv.camp.state === 1 && pv.sites[site] === pv.camp.tile)) continue;
+      const f = villageFish({ p, q, tile: pv.sites[site] }, terrainAt, WATER_RULES);
+      if (!best || f.lakes > best.lakes) best = { p, q, site, lakes: f.lakes };
+    }
+  }
+  return best ? { p: best.p, q: best.q, site: best.site } : null;
+}
 /** The human-paced players' timing: [first look (turns after the village), [min, max] turns between two looks]. */
 export const PACE = { normal: [12, [3, 6]], slow: [18, [5, 8]], thin: [12, [3, 6]], careful: [12, [3, 6]] };
 /** The troops a human-paced player keeps on each castle it took, from the card's next wave (default: × 1.25). */
 const GUARD = { thin: () => 150, careful: w => Math.max(150, Math.round(w * 2)) };
 
-export async function game({ nation, strategy, turns, set = over, seed = 1, world = opt.world ?? 'bare', camp = 'guide', onLook = null, science = false, economy = false, ecoOpts = null, exploration = false, expOpts = null, diplomacy = false, dipOpts = null, after = 0 }) {
+export async function game({ nation, strategy, turns, set = over, seed = 1, world = opt.world ?? 'bare', camp = 'guide', onLook = null, science = false, economy = false, ecoOpts = null, exploration = false, expOpts = null, diplomacy = false, dipOpts = null, after = 0, plots = false, worldSeed = null, pathPace = null, water = waterOpt(), home = opt.home ?? 'first' }) {
   let real = 1_000_000;
   const page = world !== 'bare';
   const live = createLive({ viewer: await W.viewer({ keyless: true }), keyless: true, stage: 'none', opening: true, territory: true, nations: true, landUpkeep: true, landClaim: true,
-    turn: TURN_SECS, delay: 3, landMs: 400, wall: () => real, goal: Object.keys(set).length ? set : true, ...(page ? { camps: true, travelers: true } : {}), ...(science ? { science } : {}), ...(economy ? { economy } : {}), ...(exploration ? { exploration } : {}), ...(diplomacy ? { diplomacy } : {}) });
+    turn: TURN_SECS, delay: 3, landMs: 400, wall: () => real, goal: Object.keys(set).length ? set : true, ...(page ? { camps: true, travelers: true } : {}), ...(plots ? { plots: true } : {}), ...(Number.isInteger(worldSeed) ? { seed: worldSeed } : {}), ...(science ? { science } : {}), ...(economy ? { economy } : {}), ...(exploration ? { exploration } : {}), ...(diplomacy ? { diplomacy } : {}), ...(water ? { water } : {}) });
   live.seen();
   const step = ms => { real += ms; live.clock(); };
   step(4_000);
-  const j = live.testPlay.join(nation);
+  const j = live.testPlay.join(nation, home === 'lake' ? lakeHome(live, nation) : home === 'page' ? PAGE_HOMES[nation] : null);
   if (!j?.ok) throw new Error(`join: ${JSON.stringify(j)}`);
   const start = live.summary(), T0 = start.turn, t0 = real;
   const events = [];
@@ -59,9 +109,16 @@ export async function game({ nation, strategy, turns, set = over, seed = 1, worl
     lastHolders = holders;
     // (test-gaps-31: `after` turns more of the same play past the result — the page's "Keep looking" — onLook still told)
     if (g.result && (after <= 0 || b - g.result.bell >= after)) {
-      return { ...(pst.eco ? { eco: { ...pst.eco, shares: g.economy.sites.map(x => x.share) } } : {}), ...(g.diplomacy ? { dip: { ...(pst.dip ?? {}), favour: g.diplomacy.favour, sessions: (live.diplomacyLog?.() ?? []).filter(x => x.kind === 'session'), log: live.diplomacyLog?.() ?? [] } } : {}), ...(g.exploration ? { exp: { ...(pst.exp ?? {}), holder: g.exploration.holder, held: g.exploration.held, log: live.explorationLog?.() ?? [] } } : {}), nation: NAMES[nation], strategy, seed, result: g.result.state, by: g.result.nations.map(n => NAMES[n]).join('+'), paths: (g.result.paths ?? []).map(p => p.path).join('+'), turns: g.result.bell - g.posted, realMin: ((g.result.bell - g.posted) * TURN_SECS / 60).toFixed(1), orders, refused, events, waves: live.goalLog().filter(x => x.kind === 'wave'), camp: pst.campLog, firstCastle: firstCastle(events, NAMES[nation]) };
+      return { ...(pst.eco ? { eco: { ...pst.eco, shares: g.economy.sites.map(x => x.share) } } : {}), ...(g.diplomacy ? { dip: { ...(pst.dip ?? {}), favour: g.diplomacy.favour, sessions: (live.diplomacyLog?.() ?? []).filter(x => x.kind === 'session'), log: live.diplomacyLog?.() ?? [] } } : {}), ...(g.exploration ? { exp: { ...(pst.exp ?? {}), holder: g.exploration.holder, held: g.exploration.held, log: live.explorationLog?.() ?? [] } } : {}), nation: NAMES[nation], strategy, seed, ...(water ? { fish: g.water?.own?.food ?? null } : {}), result: g.result.state, by: g.result.nations.map(n => NAMES[n]).join('+'), paths: (g.result.paths ?? []).map(p => p.path).join('+'), turns: g.result.bell - g.posted, realMin: ((g.result.bell - g.posted) * TURN_SECS / 60).toFixed(1), orders, refused, events, waves: live.goalLog().filter(x => x.kind === 'wave'), camp: pst.campLog, firstCastle: firstCastle(events, NAMES[nation]) };
     }
     onLook?.(live, s);   // (fix-loop35: a test's look at the world every turn, before the player's orders)
+    // (fix-rwp, --pace: a path player's look at a human pace; the castle players keep their own PACE)
+    const pp = pathPace && ['economy', 'explore', 'diplomacy'].includes(strategy) ? PACE[pathPace] : null;
+    if (pp) {
+      if (pst.next === null) pst.next = T0 + pp[0] + Math.floor(pst.rnd() * 7) - 3;
+      if (b < pst.next) { step(TURN_SECS * 1000 * 0.5); continue; }
+      pst.next = b + pp[1][0] + Math.floor(pst.rnd() * (pp[1][1] - pp[1][0] + 1));
+    }
     if (strategy === 'economy') await economyPlay(live, s, ord, pst); else if (strategy === 'diplomacy') await diplomacyPlay(live, s, ord, pst); else if (strategy === 'explore') explorePlay(live, s, ord, pst); else play(live, s, ord, strategy, pst);
     step(TURN_SECS * 1000 * 0.5);
   }
@@ -286,15 +343,22 @@ async function main() {
   const strategies = opt.strategy === 'all' ? ['active', 'idle'] : opt.strategy.split(',');
   const nations = opt.nation === 'all' ? [0, 1, 2, 3, 4, 5] : opt.nation.split(',').map(Number);
   const seeds = opt.seeds.split(',').map(Number);
+  const wseeds = opt['world-seeds'] ? opt['world-seeds'].split(',').map(Number) : [null];
+  const P = opt.paths === 'all' ? ['science', 'economy', 'exploration', 'diplomacy'] : opt.paths.split(',').filter(Boolean);
+  const paths = Object.fromEntries(P.map(k => [k, true]));
+  const ecoSet = Object.fromEntries(opt.eco.split(',').filter(Boolean).map(kv => { const [k, v] = kv.split('='); return [k, v.includes('/') ? v.split('/').map(Number) : Number(v)]; }));
+  if (opt.levers) ecoSet.levers = opt.levers.split(',').filter(Boolean);
+  if (Object.keys(ecoSet).length) paths.economy = ecoSet;
   const out = [];
   let n = 0;
-  for (const strategy of strategies) for (const seed of seeds) for (const nation of nations.slice(0, Number(opt.games))) {
+  for (const strategy of strategies) for (const worldSeed of wseeds) for (const seed of seeds) for (const nation of nations.slice(0, Number(opt.games))) {
     n++;
     const t = Date.now();
-    const r = await game({ nation, strategy, turns: Number(opt.turns), seed });
+    const r = await game({ nation, strategy, turns: Number(opt.turns), seed, plots: opt.plots, worldSeed, pathPace: opt.pace || null, ...paths });
+    if (worldSeed !== null) r.worldSeed = worldSeed;
     out.push(r);
     const waves = r.waves.filter(w => w.ok);
-    console.log(`${r.strategy.padEnd(6)} s${seed} ${r.nation.padEnd(8)} → ${r.result.padEnd(4)} ${r.by ? `(${r.by}) ` : ''}after ${r.turns} turns = ${r.realMin} min; player orders ${r.orders}; castle changes ${r.events.length}; AI wave marches ${waves.length} (raids on player ${waves.filter(w => w.target === 'raid').length}); ${r.progress ?? ''} [${((Date.now() - t) / 1000).toFixed(0)} s]`);
+    console.log(`${r.strategy.padEnd(6)} s${seed}${worldSeed !== null ? ` w${worldSeed}` : ''} ${r.nation.padEnd(8)} → ${r.result.padEnd(4)} ${r.by ? `(${r.by}${r.paths ? ` ${r.paths}` : ''}) ` : ''}after ${r.turns} turns = ${r.realMin} min; player orders ${r.orders}; castle changes ${r.events.length}; AI wave marches ${waves.length} (raids on player ${waves.filter(w => w.target === 'raid').length}); ${r.progress ?? ''} [${((Date.now() - t) / 1000).toFixed(0)} s]`);
     if (opt.log) { for (const e of r.events) console.log(`    t+${e.turn}: ${e.castle}'s castle ${e.from} → ${e.to}`); console.log(`    refused ${JSON.stringify(r.refused)}`); }
   }
   if (opt.json) (await import('node:fs')).writeFileSync(opt.json, JSON.stringify(out, null, 1));

@@ -51,7 +51,17 @@ export const SIGHT = Object.freeze({
   explored: 1,
   destination: 1,
   route: 0,
+  // cartography (Q-RS-9 (2) "fog range +1", page only; owner Q-ERA-E-3 (a), 2026-12-05 16:25): a village whose techs in
+  // effect include it sees this many tiles further — the viewer's own and nation-mates' villages, nothing else
+  cartography: 1,
 });
+/** The cartography tech's bit in a village's research mask (permutation-rules research.rs `tech::CARTOGRAPHY` = 7). */
+export const CARTOGRAPHY_BIT = 1 << 7;
+/**
+ * Whether a village of nation `faction` whose research mask is `mask` ({techs, nation}: flocalplay-research.mjs
+ * villageMaskOf) knows cartography in effect — the mask's nation is the village's (a captured village plays without it).
+ */
+export const knowsCartography = (mask, faction) => !!mask && Number.isInteger(faction) && mask.nation === faction && (mask.techs & CARTOGRAPHY_BIT) !== 0;
 /** A tile first seen dissolves out of the chart over this long (ms), later by this much per tile of distance. */
 export const REVEAL_MS = 900;
 export const REVEAL_STAGGER_MS = 80;
@@ -76,7 +86,7 @@ const place = o => (o && int(o.p) && int(o.q) && int(o.tile) ? tileHex(o.p, o.q,
 export function anchorsOf({ villages = [], hosts = [], candidates = [], explored = [], destinations = [], routes = [], extraAnchors = [] } = {}) {
   const out = [];
   const add = (o, radius, level, kind) => { const h = place(o); if (h) out.push({ q: h.q, r: h.r, radius, level, kind }); };
-  for (const v of villages) add(v, SIGHT.village(v.tier ?? 0), L3, 'village');
+  for (const v of villages) add(v, SIGHT.village(v.tier ?? 0) + (v.cartography ? SIGHT.cartography : 0), L3, 'village');
   for (const h of hosts) add(h, h.unit === SCOUT_UNIT ? SIGHT.scout : SIGHT.host, L3, 'host');
   for (const c of candidates) add(c, SIGHT.candidate, L3, 'candidate');
   for (const e of explored) add(e, SIGHT.explored, L2, 'explored');
@@ -107,15 +117,19 @@ export function anchorsOf({ villages = [], hosts = [], candidates = [], explored
  *   tiles               Map hexKey → 2 | 3 (every surveyed tile; empty with showAll)
  *   away                Map hexKey → tiles from the nearest anchor that sees it
  */
-export function buildSurvey({ ringsOpen = 1, seeded = null, showAll = false, anchors = [], memory = null, extraOpen = null } = {}) {
+export function buildSurvey({ ringsOpen = 1, seeded = null, showAll = false, anchors = [], memory = null, extraOpen = null, seaOpen = null } = {}) {
   const tiles = new Map(), away = new Map();
   // (a sparse world, map/world.mjs: only its `seeded` rings exist; an inner ring without a seed is cloud like any ring beyond the map)
   const seededSet = Array.isArray(seeded) ? new Set(seeded) : null;
   // (`extraOpen`: "p,q" of provinces that exist beyond the open rings — the recorded wide land, map/fog.mjs — so that
   //  they can be seen and remembered like any other land)
   const extraSet = Array.isArray(extraOpen) && extraOpen.length ? new Set(extraOpen) : null;
+  // (`seaOpen`, demo-sea: "p,q" of the walletless demo's sea past the open land — map/tilesea.mjs, visual only. Seen and
+  //  remembered as land is, so the fog covers it; never counted: the village plate's figure and a gain are the land's)
+  const seaSet = Array.isArray(seaOpen) && seaOpen.length ? new Set(seaOpen) : null;
   const ringOpen = d => d < ringsOpen && (!seededSet || seededSet.has(d));
-  const provOpen = (p, q) => ringOpen(ringOf(p, q)) || (!!extraSet && extraSet.has(`${p},${q}`));
+  const provOpen = (p, q) => ringOpen(ringOf(p, q)) || (!!extraSet && extraSet.has(`${p},${q}`)) || (!!seaSet && seaSet.has(`${p},${q}`));
+  const quiet = seaSet ? k => { const h = keyHex(k), at = locate(h.q, h.r); return seaSet.has(`${at.p},${at.q}`); } : null;
   const open = (q, r) => { const at = locate(q, r); return provOpen(at.p, at.q); };
   if (!showAll) {
     for (const a of anchors) {
@@ -183,10 +197,11 @@ export function buildSurvey({ ringsOpen = 1, seeded = null, showAll = false, anc
   };
   const levelOf = (p, q, idx) => { const h = int(idx) ? tileHex(p, q, idx) : null; return h ? levelAt(h.q, h.r) : province(p, q).max; };
   let n3 = 0;
-  for (const lv of tiles.values()) if (lv === L3) n3++;
+  let nq = 0;
+  for (const [k, lv] of tiles) { if (quiet && quiet(k)) { nq++; continue; } if (lv === L3) n3++; }
   // (`count()`: the tiles surveyed this season, for the village plate: UX design 14.4; its two figures stay as fields)
-  const count = Object.assign(() => tiles.size, { surveyed: tiles.size, sight: n3 });
-  return { ringsOpen, showAll, levelAt, levelOf, province, tiles, away, anchors, count };
+  const count = Object.assign(() => tiles.size - nq, { surveyed: tiles.size - nq, sight: n3 });
+  return { ringsOpen, showAll, levelAt, levelOf, province, tiles, away, anchors, count, quiet };
 }
 
 /** The survey of a page with no viewer (the spectator, practice): every open tile in sight. */
@@ -267,7 +282,7 @@ export function revealAt(reveals, k, now) {
 export function surveyGain(prev, next) {
   if (!prev?.tiles || !next?.tiles) return null;
   let n = 0, sq = 0, sr = 0;
-  for (const k of next.tiles.keys()) if (!prev.tiles.has(k)) { const h = keyHex(k); n++; sq += h.q; sr += h.r; }
+  for (const k of next.tiles.keys()) if (!prev.tiles.has(k) && !next.quiet?.(k)) { const h = keyHex(k); n++; sq += h.q; sr += h.r; }
   if (!n) return null;
   const cq = sq / n, cr = sr / n;
   let best = null, bd = Infinity;
@@ -311,16 +326,17 @@ export function createSurveyor({ storage = browserStorage, now = () => 0 } = {})
     const body = play ? { ringsOpen, seeded, ready: !!input.ready, wallet: input.wallet ?? null, scope: input.scope ?? null, villages: input.villages ?? [], hosts: input.hosts ?? [],
       candidates: input.candidates ?? [], explored: input.explored ?? [], destinations: input.destinations ?? [], routes: input.routes ?? [], hostIds: input.hostIds ?? [], home: input.home ?? null,
       faction: input.faction ?? null, stage: input.stage ?? 'none', board: input.board ?? null, genesisTs: input.genesisTs ?? null,
-      ...(input.extraAnchors?.length ? { extraAnchors: input.extraAnchors } : {}), ...(input.extraOpen?.length ? { extraOpen: input.extraOpen } : {}) } : { ringsOpen, seeded, open: true };
+      ...(input.extraAnchors?.length ? { extraAnchors: input.extraAnchors } : {}), ...(input.extraOpen?.length ? { extraOpen: input.extraOpen } : {}), ...(input.seaOpen?.length ? { seaOpen: input.seaOpen } : {}) } : { ringsOpen, seeded, open: true, ...(input.seaOpen?.length ? { seaOpen: input.seaOpen } : {}) };
     const sig = sigOf(body);
     if (sig === lastSig && last) return last;
     lastSig = sig;
     let survey;
-    if (!play) survey = openSurvey(ringsOpen, seeded);
+    // (demo-sea: the open survey sees the demo's sea too — map/tilesea.mjs)
+    if (!play) survey = body.seaOpen ? buildSurvey({ ringsOpen, seeded, showAll: true, seaOpen: body.seaOpen }) : openSurvey(ringsOpen, seeded);
     else {
       const key = body.scope && body.wallet ? memoryKey(body.scope, body.wallet) : null;
       if (key !== memKey) { memKey = key; memory = key ? unpackMemory(storage.get(key)) : new Set(); seen = false; reveals = new Map(); gain = null; }
-      survey = buildSurvey({ ringsOpen, seeded, anchors: anchorsOf(body), memory, extraOpen: body.extraOpen ?? null });
+      survey = buildSurvey({ ringsOpen, seeded, anchors: anchorsOf(body), memory, extraOpen: body.extraOpen ?? null, seaOpen: body.seaOpen ?? null });
       if (body.ready) {
         // what comes into sight after the first picture dissolves out of the chart (the first picture is what the records say)
         const t = now();

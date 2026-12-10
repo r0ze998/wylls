@@ -9,7 +9,7 @@ sample world that runs inside the browser.
 ```sh
 cd permutation-gateway/demo
 npm ci --ignore-scripts
-node build.mjs            # → dist/ (≈ 43 MiB on disk, ≈ 3,700 files; a cold load fetches ≈ 5.2 MiB, ≈ 2.0 MiB gzipped)
+node build.mjs            # → dist/ (≈ 5,000 files, 51 MiB + the 27 MiB music pack; sizes below)
 node check.mjs            # key-free checks of dist/ (CI runs these)
 node serve.mjs --port 41751 --prefix /play/ --gzip   # try it: http://127.0.0.1:41751/play/ (--gzip: as static hosts send text)
 node smoke.mjs --loop     # Playwright play-through (signs with the page's test Dev Wallet: manual key-tests job only)
@@ -25,16 +25,79 @@ node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --pre-join   
 - A copy of `permutation-server/web/` — the same HTML, JS modules, CSS, art, Japanese/English text and
   `frontier.wasm` rules kernel the live page uses.
 - `index.html` — the URL to share; it opens `frontier/index.html` by a relative link.
-- `frontier/app.bundle.mjs` + `frontier/chunk-*.mjs` — the page's ≈ 350 ES modules bundled by esbuild (minified,
+- `frontier/app.bundle.mjs` + `frontier/chunk-*.mjs` — the page's ≈ 430 ES modules bundled by esbuild (minified,
   split at the page's own dynamic imports; entry `src/page-app.mjs`, which runs the real `app.mjs` unchanged). Every
-  game page loads `app.bundle.mjs` instead of `app.mjs`: a cold load is ≈ 257 requests / 5.2 MiB (≈ 2.0 MiB gzipped)
-  instead of ≈ 560 / 10 MiB. Each module's `import.meta.url` is rebased at build time to where the module lives, so
+  game page loads `app.bundle.mjs` instead of `app.mjs`, so a cold load asks for a few dozen script files instead of
+  several hundred. Sizes on main 808b513c1 (2026-12-09, after merge train 11; the train's own build of the same tree;
+  `build.mjs` and `check.mjs` print them): 432 modules → 67 files, 4,240 KiB; first-load script 4,538 KiB of the
+  4,608 KiB budget (46 page-bundle files 3,911 KiB + the world bundle 611 KiB + the map changes' 2 files 16 KiB; the
+  train-4 figure was 4,576, lazy-budget-2 below took 68 off and the tile work of trains 9–11 put some back); style
+  sheets 499 → 348 KiB; `dist/` 5,067 files, 51.4 MiB without the music pack (`check.mjs --max-mib`, 60) + 27.0 MiB of
+  music. The copy GitHub Pages served on 7a15e15dc (train 9) measured 4,516.9 KiB of first-load script in 46 files
+  (loop-play81). A cold load of the live page on 808b513c1 took 0.73 s, 250 requests, 2.1 MB transferred
+  (loop-play83, one desktop run in headless Chromium; not a budget). Each module's `import.meta.url` is rebased at build time to where the module lives, so
   its art, style sheets, wasm and seal workers resolve as before. The module files themselves stay in `dist/` (the
   seal workers and the council page load them). A test must not import `fstate.mjs` etc. by URL (that is a second,
   idle copy): the bundle's own instances are on `__wyllsDemo.modules` (`fstate.mjs`, `map/fmap.mjs`, `fgeo.mjs`,
   `../map.mjs`). Style sheets are minified in place.
+  The BLS12-381 pairing code (`sdk/vendor/noble`, ≈ 68 KiB; only sealing a wide march needs it) is a dynamic chunk
+  (lazy-budget): a reveal check reads `commitWide` from `seal-wide-commit.mjs`, never `seal-wide.mjs`; `check.mjs` fails
+  if the code's hash-to-curve tag shows up in a first-load file.
+  Two more cuts (lazy-budget-2, −68 KiB, no change in play): the chronicle's log reader (`flog.mjs`) reads the
+  generated vector-free table `sdk/frontier/abi-v2-log-kinds.mjs` instead of `abi-v2-logs.mjs`, whose ABI test vectors
+  (≈ 30 KiB of hex) were in both the page bundle and the world bundle; and the battle aftermath (`fx/aftermath.mjs`) is a
+  dynamic chunk, loaded by `fx/aftermath-load.mjs` on idle or at the first battle (bus events heard before are replayed at
+  their own seconds; a failed fetch is retried under `../chunk-….mjs?retry=N`, the slot `build.mjs` fills). `check.mjs`
+  fails if `__wyllsAftermath` or the vectors' `body_without_tail` field shows up in a first-load file. The world bundle's
+  bytes change with it, so the demo's world id changes once (saved demo worlds start fresh, as with any world-bundle change).
+  The WYL-16 path effects (economyfx, pathexplore, pathchron, diplomacyfx, pathfx-science, pathtiles-hud) are ONE
+  dynamic chunk, `src/pathfx-lazy.mjs`, asked for by the first-load script as it runs (lazy-pathfx, Q-MQ66-6 (b);
+  on a normal link it is in within seconds, on Slow 3G ≈ 5 s after the nation buttons): the
+  first-load budget in `check.mjs` (4,608 KiB, `--max-js-kib`) counts the entry and its static imports, the world bundle,
+  and — since the path map changes are on by default (#595) — the map overlay's chunk (`maphud.mjs`, with what it
+  imports statically) and `frontier/demo-mapchanges.js`.
+  One loader, `src/pathfx-load.mjs`, serves the page and the goal card (fix-lp76, Q-LP76-1/2 (a)): a failed fetch of
+  the chunk is retried ONCE — on the browser's `online` event or ≈ 15 s later — under `chunk-….mjs?retry=1`
+  (Chromium and WebKit keep a failed module fetch, so the same URL would never be asked again; `build.mjs` writes the
+  chunk's file name into the loader, `check.mjs` holds it); the card does not wait for the retry. Effects that start
+  after the player joined replay the join's fog-lift once if it is younger than ≈ 10 s (`pathexplore.mjs`).
+  `node fix-lp76-check.mjs` plays both cases in Chromium and WebKit against `dist/` (local; needs
+  `node node_modules/playwright-core/cli.js install webkit`; every page silenced in-page as well as by `--mute-audio`).
+  The on-tile props (tile-props: `src/tileprops-hud.mjs` → `web/frontier/map/tileprops-scatter.mjs`, decoration only)
+  ride the same chunk; their art (`art/tileprops/`, 70 sprites × 3 sizes, ≈ 585 KiB) is fetched sprite by sprite when a
+  tile that carries one is first drawn. `?tileprops=off` loads none of it. `node tile-props-check.mjs` takes the
+  before/after pictures and the frame rates (docs/frontier/TILE-PROPS.md).
+  The SEA and the river (demo-sea, owner Q-TW-2 (b)): `src/tilesea-start.mjs` → `web/frontier/map/tilesea.mjs`, in the
+  same chunk. The map paints the first ring that is not open (ring 3: no province, record or rule there) as sea within 2–3
+  tiles of the land — deep water two or more tiles out, the shore dressed by tile-water (reefs and shoals on temperate
+  coasts, the climate's own water elsewhere) — and draws one river (8 fixed land tiles of province 0,2, the page's river
+  art) whose mouth is a delta. Decoration only: the world bundle, the world id, the rules and every number are the same
+  (the survey sees the sea for the fog but does not count it). `?tilesea=off` (or `?tiles=off`): bare paper past the land.
+  The rest of the tile work is lazy in the same way (tiles-all; player's view: docs/frontier/PLAY-DEMO.md §5c):
+  the ground's looks and biomes (`src/tilelook-start.mjs` → `map/tilelook.mjs`, art `art/looks/`), the path-linked
+  buildings (`src/pathtiles-hud.mjs` → `map/pathtiles-variety.mjs`, art `art/paths/<size>/v_*.webp`) and the ambient
+  tile effects (`map/tilefx.mjs`, installed by `src/page-app.mjs`) ride this chunk; the terrain edges are a chunk of
+  the map painter's own (`map/sprites.mjs loadTileEdges` → `map/tileedges.mjs`, no art), fetched only after
+  `src/page-app.mjs` calls `enableTileEdges()` — local play and the devnet page never do (every tile feature is demo only). Only the switch list
+  `map/tileswitch.mjs` (it imports nothing) is in the first-load script. Switches, `off` or `0`: `?tileart`,
+  `?tileprops` (alias `?props`), `?edges`, `?pathvariety`, `?tilefx`, `?tilefields` (#625: the regions' village fields,
+  `map/tilefields.mjs` in the same lazy chunk), `?tilewater` (#629: the water's looks, props and effects,
+  `map/tilewater.mjs`, started by `src/tilewater-start.mjs` from the same chunk), `?tilesea` (#631: the sea and the river, above), `?tileweather` (#634: rain, snow, ash, sand and mist over the land, `map/tileweather.mjs`; also off with Effects off), `?bigbld` (#649: the big buildings, below); `?tiles=off` is all ten. Apart from that list:
+  `?pathtiles=off` (no path art at all) and `?bld2=off` (the bigger village buildings, `src/buildings2-hud.mjs`) take
+  `off` only. Checks (headless, muted, no port): `node tiles-all-check.mjs` (main vs each switch vs all, fps, world
+  comparison), `tile-art-check.mjs`, `tile-edges-check.mjs`, `tile-paths-check.mjs`, `tile-fx-check.mjs`.
+  The big buildings (multitile-bld; owner Q-MTB-5 (b), 2026-12-09: **on by default** in this demo): `src/bigbld-hud.mjs` →
+  `web/frontier/map/bigbld.mjs`, in the same chunk. A complete great work is drawn as one sprite over 3 hexes, the world
+  council's hall and the observatory academy over 2 — only where the building's own tile is surveyed land in the tile
+  view (`shown` in `map/sprites.mjs`: not cloud, survey level 2 or more, not the hero's tile) and the neighbouring hexes
+  are free surveyed land, else the one-hex art as before (so a nation's buildings on land you have not surveyed stay
+  one-hex); a host or the selection on a covered hex fades the sprite to 50 %. Decoration only: the building
+  still stands on its one tile for every rule, number and record. Its art (`art/bigbld/`, 18 sprites × 3 sizes, ≈ 220 KiB)
+  is fetched sprite by sprite when one is first drawn. `?bigbld=off` (or `?tiles=off`): the one-hex art, none of it loaded.
+  Only this demo starts it: a local world and the devnet page draw the map as before. `node bigbld-check.mjs --shots DIR
+  [--phone]` plays the default address, `?bigbld=off` and `?tiles=off` in muted headless Chromium.
 - `frontier/demo-world.js` — `src/boot.mjs` bundled by esbuild (the page's modules it borrows — keys, codecs, clash
-  arguments, clock — are marked side-effect free there, so it carries no text tables or UI: ≈ 550 KiB): the screenshot suite's sample world
+  arguments, clock — are marked side-effect free there, so it carries no text tables or UI: ≈ 611 KiB on 808b513c1 (640 before lazy-budget-2); `check.mjs` allows under 1,024): the screenshot suite's sample world
   (`screens/liveworld.mjs`: M1 rules in the real herald/relay shapes, clashes by the same `frontier.wasm`, other
   nations by a seeded script) plus a `fetch` shim that answers the page's `/h/*`, `/gw/*` and `/coop/*` reads in
   the page. Any request to another origin is refused (`walletless demo: no network`). Each game page loads it
@@ -73,6 +136,14 @@ It works from any static host and any path prefix (`/`, `/play/`, `/wylls/`). It
 - The season record carries `sample.demo = {live}`: the page's tag says "Playable demo / 体験版" and, only when
   `--live-url https://…` is given, links the live world ("The live world / 本物の世界へ"). There is no default: the
   label promises a world to play, so it must not point at the source repository (Q-WD-1).
+- **Join the real world** (item 25-2, owner r0ze 2026-12-07 Q1 b / Q2 a): with `--live-url` the title scene, the result
+  screen (`goalhud.mjs` `realWorldHtml`) and the tag's live link go to the live world with the fragment
+  `#wylls-from=demo&nation=N&lang=xx` (`web/frontier/realworld.mjs` `bridgeHref`): the guest's language and nation only,
+  never the Dev Wallet seed, the in-game key, the save or the world id. The real page reads it once (`readArrival`),
+  removes it from the address bar, chooses that nation and shows a guest entry with no wallet until the guest asks
+  (`screens/join.mjs` `guestJoin`). The walletless Join itself is item 25-1's (`SPONSOR_PATH`, `GUEST_JOIN_READY` false:
+  a stub here). `node realworld-fit.mjs --dir DIST --live URL [--real-port 41310] [--shots DIR]` checks it in a browser
+  (390×844, 667×375, 1440×900, EN + JA).
 - Hosting: put the demo on an origin that never serves the real page. The demo clears every `ps-*` key of
   its origin's `localStorage` (keeping only `ps-lang` and `ps-ffx:v1`) whenever it starts a fresh world (no save, an old one, or
   Start over), so on a shared origin it would wipe the real page's saved wallet choice and in-game key.
@@ -255,7 +326,7 @@ marker and the world council (`demodiplo.mjs`). Their rules are in `docs/frontie
   only captured castles (never your own nation's), each from when it was taken, a capture resets that castle's timer.
   Need = half of the 6 castles (the real `needOf`) = half of the 5 rivals' rounded up.
 - **Lose**: another nation meets the same rule first, or wins by one of the other four paths first (a same-turn tie is your win).
-- **The AI**: 28 turns of grace after your village, then a wave every 10 turns (100 troops ×1.12 a wave); after the first wave at or after turn 120
+- **The AI**: 28 turns of grace after your village, then a wave every 10 turns (100 troops ×1.12 a wave; Borealis's whole wave schedule runs 1 turn later, `waveDelay`, Q-RI21-1 (d)); after the first wave at or after turn 120
   (`lateWave`: the wave of turn 128; Q-DGP-1 (c): the AI only, so that every game ends) a wave every 5 turns (133, 138, …), ×1.2 a wave (capped at 30,000), a wave host
   left at home marches again with the next wave, and the other AI nations no longer take their castles back from the
   leader (the card says "The rival waves now come every 5 turns…"). The rival leader (two nations along from yours)
@@ -286,9 +357,17 @@ marker and the world council (`demodiplo.mjs`). Their rules are in `docs/frontie
   straight to the castles).
 - `node goal-playtest.mjs [--strategy active,human,normal,slow,thin,careful,idle,turtle] [--set holdBells=15,...] [--world bare|page]`: headless games in Node
   (the same world and kernel, a scripted player) — the tuning tool.
-- `node smoke-goal.mjs --path win|lose [--lang ja] [--fast 4] [--reload] [--url https://r0ze998.github.io/wylls/]`:
+- Player-only economy levers (econ-levers, owner r0ze 2026-12-08 Q-FRWP-1 (b)). `escort:200` is ON for the player in every
+  world, the published page's included (econ-escort, owner Q-EL-1/2: `PLAYER_LEVERS`; the goal card says so); `fast`,
+  `share` and `haul` are measurement candidates, OFF. `--levers none` / `?econ-lever=none` turns every lever off. `goal-playtest.mjs --strategy economy --world page --paths all --plots --pace normal --levers
+  escort,share` (also `fast`, `haul`, and `name:N`, e.g. `escort:200`, `share:11500`), and in a browser
+  `frontier/index.html?econ-lever=escort` (the root page's redirect drops the query) or `smoke-economy.mjs --lever escort`.
+  The rules are `screens/demoeconomy.mjs` `LEVERS`; numbers: `~/Projects/wylls-grok-state/reports/econ-levers.md`.
+- `node smoke-goal.mjs --path win|lose [--nation 3] [--lang ja] [--fast 4] [--reload] [--url https://r0ze998.github.io/wylls/]`:
   Playwright, at the Pages host name, played to the result screen through the page's controls (manual key-tests job:
-  the page signs with its test Dev Wallet). `--fast` steps the demo's clock (`__wyllsDemo.skip`, the clock the save
+  the page signs with its test Dev Wallet). The win path's page-driven castle player must win as Dunmar (the default) or
+  Cinder (65–69 turns); Ember (68) is close to Aster's castles at 73, and as Aster, Borealis or Fjordal it is slower
+  (84–109) and races the rivals' science at 108, so with those four the result is said and not failed (fix-smoke-goal, owner Q-MQ56-1 (a); numbers in the script's head). `--fast` steps the demo's clock (`__wyllsDemo.skip`, the clock the save
   reads) while no march of yours is out; `--reload` reloads mid-hold and checks every castle and timer.
 - `node smoke-drawer-focus.mjs [--view 1440x900,390x844] [--lang en,ja]` (fix-kb2, LP21 KB-2): Join and Build by
   keyboard. Both change the drawer's view, and the pressed button used to take the focus to `<body>` with it. Now the
@@ -302,7 +381,13 @@ marker and the world council (`demodiplo.mjs`). Their rules are in `docs/frontie
   `peace-check.mjs` (the "Make peace" button stands only while a press would work), `race-side-check.mjs` (the race line
   on a phone held sideways), `fix-loop55-card.mjs` and `fix-desktop-judged-card.mjs` (the frozen goal card keeps its
   ended line and its "at the end (turn N)" rows while a march is drafted, on a phone and on a tight desktop rail; PR CI's
-  `walletless-demo` job, nothing signs).
+  `walletless-demo` job, nothing signs). Also in that job, nothing signs: `fix-loop59-check.mjs`,
+  `fix-lp59-upright-check.mjs`, `fix-vfl59-check.mjs`, `fix-vfl59v-check.mjs` (tall notices and stacked warnings never
+  cover the race line or the folded card's header), `fix-lp69-check.mjs` (the council race line whole in two lines
+  sideways), `fix-b1-picker-check.mjs` (the nation picker on a sideways phone with the page's own layout) and
+  `fix-loop60-card.mjs` (the card's header and race line stay while the card scrolls). Buildings on tiles have their own
+  checks, not in CI (they join through the page): `smoke-plots.mjs`, `fix-lp66b-check.mjs`, `bld-impl-3-check.mjs`,
+  `fix-bi3-check.mjs`. The full list of CI steps is the `walletless-demo` job in `.github/workflows/ci.yml`.
 - `node smoke-recs-a11y.mjs [--view 1440x900,390x844,667x375] [--lang en,ja] [--only a2,a3,a4,a5,r56,s54]` (recs-a11y,
   owner 2026-12-04): the keyboard / screen-reader answers by real keys — A2 the two-colour ring on the map's controls
   (Q-A11Y-2), A3 one polite region with a text copy of each notice (Q-A11Y-3), A4 the drawer's Escape / "Close" back to
@@ -329,12 +414,12 @@ The focus helpers, by who holds the keyboard (top of the stacking order first):
   disabled: the focus waits on the card, `tabindex="-1"`, and goes back when the control is enabled).
 
 The page's own keys (`.` `,` hosts, `]` `[` holdings, `1`–`4` the map views, Escape) are in
-`permutation-server/web/frontier/app.mjs` (the document `keydown` listener, about line 5060).
+`permutation-server/web/frontier/app.mjs` (the document `keydown` listener, about line 5380).
 
 Tests:
 
 - `permutation-gateway/test/web-frontier-recs-a11y.test.mjs` (8 tests: Q-A11Y-2 … 5, Q-LP56-1, Q-LP54-1; reviewed, key-free in CI).
-- `permutation-gateway/test/web-frontier-a11y-audit.test.mjs` (11 tests: A11Y-1 … A11Y-8 and fix-458) and
+- `permutation-gateway/test/web-frontier-a11y-audit.test.mjs` (12 tests: A11Y-1 … A11Y-8, fix-458 and fix-loop56) and
   `permutation-gateway/test/web-frontier-demo-fix-loop54-kb.test.mjs` (14 tests: `cardFocusKey` / `cardRefocus` /
   `cardMorph`). Both are in `scripts/ci/node-key-reviewed.txt`, so they run key-free in push / PR CI.
 - `node smoke-cover-keys.mjs … --pre-join`: the keyboard under the load cover, 4 sizes × EN/JA (`walletless-demo` job,

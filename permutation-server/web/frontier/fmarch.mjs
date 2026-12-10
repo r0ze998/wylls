@@ -224,6 +224,9 @@ export function checkMarch(m) {
   else if (m.route.dirs.length < 1 || m.route.dirs.length > MAX_PATH_STEPS || m.route.provinces.length > MAX_PATH_PROVINCES) add('Path');
   const w = arrivalWindow(m.season, m.nowBell, m.earliest);
   if (!Number.isInteger(m.arriveBell) || m.arriveBell < w.min || m.arriveBell > w.max) add('ArrivalBell');
+  // (fix-lp70, Q-LP70-1 (a): the sample world lets one arrival of a citizen into a province in a turn — screens/march.mjs
+  //  arrivalTaken; refused here, before the seal, so the second host is never sealed to be routed)
+  else if (m.arrivalTaken === true) add('ArrivalTaken');
   if (!(m.stance >= 0 && m.stance < STANCES.length)) add('Stance');
   if (retreatBps(m.retreat?.choice, m.retreat?.ratio) === null) add('Retreat');
   const presets = tipOptions(m.season).map(o => o.lamports);

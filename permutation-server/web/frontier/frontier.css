@@ -100,6 +100,9 @@ main { position: fixed; inset: 0; overflow: hidden; }
   background: radial-gradient(ellipse 78% 74% at 50% 52%, rgba(6,14,13,0) 58%, rgba(6,14,13,.26)), linear-gradient(to top, rgba(6,14,13,.2), rgba(6,14,13,0) 13%); }
 /* (the waiting picture of UX-DESIGN 12.3 is painted on the ground canvas itself since wave 4: the map makes no second stage for it) */
 #frontier-map { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; background: transparent; }
+/* (a set piece has the stage: the upright words' canvas is wiped and nothing is drawn on it. Opacity 0 takes the empty layer
+   out of what the compositor draws every frame — it still takes the pointer and the focus ring is not shown then (wyl16-perf)) */
+#frontier-map[data-blank]:not(:focus-visible) { opacity: 0; }
 #frontier-map:focus-visible { outline: 3px solid var(--brass-hi); outline-offset: -3px; }
 /* The screen edge while composing a march close to the turn's end (above the canvas, under the HUD). */
 main::after { content: ""; position: absolute; inset: 0; z-index: 6; pointer-events: none; }
@@ -179,8 +182,16 @@ body[data-urgency="crit"] main::after { box-shadow: inset 0 0 0 4px #c8412f; }
 .dial-word { margin-top: 3px; font: 600 8.5px/1 var(--ui); letter-spacing: 0; color: var(--brass-hi); }
 .dial-text:has(.dial-word) .dial-left { font-size: 12.5px; letter-spacing: -.01em; }
 .dial[data-urgency="warn"] .dial-word { color: var(--amber); } .dial[data-urgency="crit"] .dial-word { color: #ffb4a4; }
+/* (fix-lp75, Q-LP75-4 ★(a)) after the demo's result: 「ゲーム 終了」 / "Game Over" in place of the time, a size smaller so it
+   stays inside the ring; on the 72 px phone dial the line's chord is ~41 px — 「終了」 / "Over" alone, the small word kept
+   for a screen reader only (at 12.5 px the pair ran under the ring and the bell, browser check) */
+.dial[data-over="1"] .dial-text:has(.dial-word) .dial-left { font-size: 10.5px; } .dial[data-over="1"] .dial-word { font-size: 7.5px; }
+@media (max-width: 759px) { .dial[data-over="1"] .dial-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
 /* (owner-answers-ui, Q-EUA2-4) a faster clock's real length, its own short line under the time: 「実時間≈10秒」 / "≈10 s real" */
 .dial-real { flex-basis: 100%; text-align: center; margin-top: 2px; font-size: 8px; opacity: .9; }
+/* (fix-lp75, Q-LP75-3 ★(a): on a phone the 72 px dial has no room for that line — loop-play75 LP75-3, it stood half under the
+   bell / hourglass button at 390x844 and 667x375. It is not drawn there; the screen reader still hears the real length) */
+@media (max-width: 759px) { .dial-real { display: none; } }
 .dial-label { font: 600 var(--t1)/1 var(--ui); letter-spacing: .1em; color: var(--brass-hi); }
 .dial-num { margin-top: 3px; font: 700 var(--t4)/1 var(--display); font-variant-numeric: tabular-nums lining-nums; color: #fffaf0; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
 .dial-left { margin-top: 3px; font: 600 var(--t2)/1 var(--ui); font-variant-numeric: tabular-nums; color: var(--hud-ink); }
@@ -1039,6 +1050,9 @@ p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2)
 .pick:has(input:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
 .pick-name { font-size: var(--t1); font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
 .pick-note { font-size: var(--t1); line-height: 1.25; color: var(--ink-2); }
+/* (fix-lp70, Q-LP70-3 (a)) the drilled stance's doctrine bonus: a small brass tag on its button and in its compare row */
+.pick-drill { display: inline-block; margin-top: 2px; padding: 0 4px; border-radius: 3px; background: rgba(138,106,30,.16); color: #5d4711; font: 700 var(--t1)/1.35 var(--ui); white-space: nowrap; }
+.nc-bonus { font-weight: 650; }
 .picks-5 .pick { min-height: 62px; }
 .pic { display: block; max-width: 100%; height: auto; }
 .pic-own { fill: #1c5d55; } .pic-foe { stroke: #8f3a2c; } .pic-move { stroke: #b07a12; }
@@ -1392,6 +1406,16 @@ p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2)
 .nc-wallet { grid-template-columns: minmax(0, 1fr); min-width: 0; max-width: 100%; }
 .nc-wallet .wallet-list { justify-content: flex-end; min-width: 0; max-width: 100%; }
 .nc-wallet .wallet-list li { min-width: 0; max-width: 100%; }
+/* (item 25-2) the guest who came from the walletless demo: a welcome line, the one button, its status, the wallet one press away */
+.nc-guest { display: grid; gap: 4px; justify-items: end; min-width: 0; max-width: 100%; }
+.nc-guest-hi { margin: 0; font-size: var(--t2); line-height: 1.45; color: var(--hud-ink); text-align: right; overflow-wrap: anywhere; }
+.nc-guest .nc-early { margin: 0; text-align: right; }
+.nc-guest .nc-wallet { justify-items: inherit; }
+/* (the same sideways window as fix-b1-picker's block below — written in another order so that block stays the one on its
+   condition: the guest's lines take the whole width under the words, as the wallet list does there) */
+@media (orientation: landscape) and (max-width: 759px) and (max-height: 500px) {
+  .nation-confirm:has(.nc-guest) { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'what' 'go' 'note'; }
+}
 /* a refusal is a line of its own across the plaque, not a cell of the words' column */
 .nation-confirm > .notice { grid-column: 1 / -1; min-width: 0; }
 @media (min-width: 760px) {
@@ -1432,6 +1456,10 @@ p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2)
   .nation-confirm { position: sticky; bottom: 0; z-index: 2; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 12px -10px 0; padding: 8px 12px calc(10px + env(safe-area-inset-bottom)); border-width: 1px 0 0; border-radius: 0; background: #12241f; box-shadow: 0 -6px 12px rgba(0,0,0,.35), inset 0 1px 0 rgba(240,212,138,.25); }
   .nc-what { min-height: 78px; align-items: start; }
   .nc-pitch { font-size: var(--t1); line-height: 1.5; }
+  /* (fix-lp70b, Q-LP70-3 (a) on an upright phone too: the doctrine's numbers take the flavour line's place for every
+     nation, as sideways below. With both lines the looked-at nation's item was 96 px, over the 78 px min-height: the sheet
+     grew 18 px and the cover's recorded taps (test-gaps-25-cover 390x844 C) missed. Desktop keeps the flavour line) */
+  .nc-what .nc-pitch:has(+ .nc-bonus) { display: none; }
   .nc-note { display: none; }
   /* (workstream 07: the season's deadlines stay on a phone: after the join deadline the program refuses the join) */
   .nc-note.nc-deadline { display: block; }
@@ -1442,6 +1470,8 @@ p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2)
      the foot it stood over the banners — a tap on a banner landed on the wallets — so it lies in the sheet's flow and
      is reached by scrolling; the short line of a connected wallet, the one button, stays held to the foot) */
   .nation-confirm:has(.nc-wallet) { position: static; }
+  .nation-confirm:has(.nc-guest) { position: static; }
+  .nc-guest { justify-items: stretch; } .nc-guest-hi, .nc-guest .nc-early { text-align: left; } .nc-guest-alt { justify-self: start; }
 }
 /* (fix-b1-picker, loop-play-507 B1) the same sheet in a short landscape window — a phone held sideways, 667x375, 740x360,
    667x360 — is ~260 px high and the confirm line held to its foot (~150-200 px) stood over every banner: none could be
@@ -1465,6 +1495,9 @@ p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2)
   .nation-confirm > .ws07-world { grid-column: 1 / -1; }
   .nc-what { min-height: 0; }
   .nc-what .nc-pitch { font-size: 12px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  /* (fix-lp70, Q-LP70-3 (a): sideways the doctrine's numbers take the flavour line's place — the strip may not rise over
+     the banners' names: EN Cinder's flavour and numbers, two lines each, covered them. Upright too (above); a desktop shows both) */
+  .nc-what .nc-pitch:has(+ .nc-bonus) { display: none; }
   .nc-go .nc-btn { min-height: 44px; padding-top: 4px; padding-bottom: 4px; }
 }
 /* the wait for the village: who was joined and the state in one line; one clock; a refusal as one clear state; the candidate places; practice offered */
@@ -1758,6 +1791,11 @@ button.rose-d3:active { transform: translate(-66px, 0) scale(.94); } button.rose
 .btn.primary.intro-go:active { transform: translateY(2px); box-shadow: inset 0 2px 4px rgba(90,64,10,.6), 0 0 0 3px rgba(10,22,20,.9), 0 0 0 4px var(--brass-lo), 0 0 20px rgba(240,212,138,.3); }
 .intro-go .ic { width: 20px; height: 20px; }
 .intro-go:focus-visible { outline: 3px solid #fffaf0; outline-offset: 6px; }
+/* (item 25-2) the walletless demo's way into the real world: a quiet line under the title's one button */
+.intro-real { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; padding: 6px 10px; min-height: 44px; border-radius: 6px; font: 600 15px/1.2 var(--ui); letter-spacing: .04em; color: var(--brass-hi, #f0d48a); text-decoration: underline; text-underline-offset: 4px; }
+.intro-real .ic { width: 16px; height: 16px; }
+.intro-real:hover { color: #fffbe8; }
+.intro-real:focus-visible { outline: 3px solid #fffaf0; outline-offset: 3px; }
 @keyframes intro-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 @keyframes intro-pulse { 0% { box-shadow: 0 0 0 0 rgba(127,209,168,.7); } 70% { box-shadow: 0 0 0 8px rgba(127,209,168,0); } 100% { box-shadow: 0 0 0 0 rgba(127,209,168,0); } }
 /* while the title stands, nothing of the game is on screen (app.mjs markTitle also makes the map and the dock inert) */
@@ -1938,6 +1976,11 @@ body[data-title="up"] .dial-pop { display: none; }
 .tx-what { display: block; font-weight: 700; color: #fff3ea; }
 .order-unsent { display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: 4px 8px; border: 1.5px solid var(--bad); border-radius: 3px; background: rgba(155,47,36,.08); color: #7c231a; font: 700 var(--t2)/1.45 var(--ui); }
 .order-unsent .ic { flex: none; width: 16px; height: 16px; margin-top: 2px; }
+/* (fix-lp70, Q-LP70-1 (a)) the arrival turn is taken by another march of the player's: the line and the offer of the next free turn, in the foot */
+.order-taken { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0; padding: 4px 8px; border: 1.5px solid var(--bad); border-radius: 3px; background: rgba(155,47,36,.08); color: #7c231a; font: 700 var(--t2)/1.45 var(--ui); }
+.order-taken > .ic { flex: none; width: 16px; height: 16px; }
+.order-taken > span { flex: 1 1 12em; min-width: 0; }
+.order-taken .btn { flex: none; }
 .march-hint { display: block; margin-top: 2px; }
 .mc-unseen { margin: 2px 0 !important; }
 
@@ -2280,6 +2323,10 @@ body[data-kind="wait"] .plate .plate-go[data-act="join-open"] { display: none; }
 .hand-pop { position: fixed; z-index: 27; color: var(--hud-ink); font: var(--t2)/1.45 var(--ui); }
 .hand-pop[data-mode="card"] { left: 50%; translate: -50% 0; bottom: calc(var(--edge) + var(--hand-h, 118px) + 8px); width: min(780px, calc(100vw - 2 * var(--edge))); max-height: calc(var(--vvh) - var(--strip) - var(--dial) - var(--hand-h, 118px) - 3 * var(--edge)); overflow: auto; overscroll-behavior: contain;
   padding: 10px 12px 12px; border: 1px solid var(--brass-lo); border-radius: 12px; background: var(--tex-metal, none), var(--plate-bg); box-shadow: var(--shadow), var(--plate-edge); }
+/* (fix-vpr604, Q-VPR604-2 (a)) the Build card on a wide screen with no room for the arc: kept inside the free strip right of
+   the "While you wait" panel (app.mjs placeBuildCard sets --pop-l / --pop-w); narrow, its cards go four a row */
+#hand-pop[data-mode="card"][data-span] { left: var(--pop-l); width: var(--pop-w); max-width: none; translate: none; container-type: inline-size; }
+@container (max-width: 699px) { #hand-pop[data-span] .fan { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .hand-pop[data-pop="promote"][data-mode="card"], .hand-pop[data-pop="explore"][data-mode="card"], .hand-pop[data-pop="dissolve"][data-mode="card"], .hand-pop[data-pop="march"][data-mode="card"] { width: min(520px, calc(100vw - 2 * var(--edge))); }
 @media (prefers-reduced-motion: no-preference) { .hand-pop[data-mode="card"]:not([hidden]) { animation: hand-in .2s cubic-bezier(.2,.8,.2,1); } }
 .hand-pop p { margin: 0; }
@@ -2417,6 +2464,12 @@ body[data-kind="wait"] .plate .plate-go[data-act="join-open"] { display: none; }
   /* the corners stand above the bar's rows (it is taller than the dock) */
   body[data-hand="village"] :is(.rail, .minimap, .map-tools), body[data-hand="host"] :is(.rail, .minimap, .map-tools) { bottom: calc(var(--hand-h, 118px) + 2 * var(--edge)); }
   .hand { max-width: calc(100vw - 2 * var(--edge)); }
+}
+/* (fix-lp83, loop-play83 LP83-7) a wide desktop with a drawer open: the map's keys step left of the drawer and down to the
+   bar's height, and the world chart key (World / 全体図, x 903–988 at 1440×900) lay under the village bar's Promote — the
+   corners stand above the bar here too, as below 1400 px */
+@media (min-width: 1400px) {
+  body[data-drawer="open"][data-doc=""]:is([data-hand="village"], [data-hand="host"]) .map-tools { bottom: calc(var(--hand-h, 118px) + 2 * var(--edge)); }
 }
 @media (min-width: 760px) and (max-width: 1099px) {
   body[data-drawer="open"][data-doc=""] .hand, body[data-drawer="open"][data-doc=""] .hand-pop[data-mode="card"] { left: calc((100% - var(--drawer-w) - var(--edge)) / 2); max-width: calc(100vw - var(--drawer-w) - 3 * var(--edge)); }
@@ -2977,6 +3030,15 @@ body[data-nchat="open"] .panel[data-drawer="open"][data-doc=""] { visibility: hi
    from there down. It folds with the bar (the chip row keeps Cancel) and comes back with it */
 @media (max-height: 500px) and (min-width: 760px) {
   body[data-pick-fold="build"] .tabs { display: none; }
+}
+
+/* (fix-wyl16-stack, owner Q-W16L-1 (a)) While a playback the camera flew to plays (app.mjs playbackQuiet sets
+   html[data-playback]), the HUD steps back so the battle is seen whole: the goal card, the chips and the notices fade
+   and take no presses (the Skip button lives in #fx-hud and stays), and a phone's sheet folds to its handle. No
+   transition: the same under reduced motion. Everything comes back when the camera does. */
+html[data-playback] :is(#demo-goal, #demo-trav-list, #demo-trav-panel, #demo-rel-btn, #demo-rel-panel, #demo-camps, #feed, #objective, #proto-chip) { opacity: .12 !important; pointer-events: none !important; }
+@media (max-width: 759px) {
+  html[data-playback] .panel[data-sheet="peek"] { max-height: var(--target) !important; overflow: hidden !important; }
 }
 
 /* ================================================================== the film's frame: a laptop's width (1280 × 720)

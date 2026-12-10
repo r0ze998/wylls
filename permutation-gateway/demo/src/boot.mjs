@@ -20,6 +20,15 @@ import { DEMO } from 'demo:config';
 const CLOCK = createClock();
 // (a browser without Ed25519: the world is made keyless — it shows the nation picker and its notice, and signs nothing)
 let NO_KEYS = false;
+// (econ-levers, owner Q-FRWP-1 (b): a measurement only — `?econ-lever=escort,share` turns player-only economy levers on
+//  for a browser smoke (screens/demoeconomy.mjs LEVERS); without it the page plays with PLAYER_LEVERS (escort:200, owner
+//  Q-EL-1/2, econ-escort); `?econ-lever=none` turns them all off)
+const ECON_LEVERS = new URL(globalThis.location.href).searchParams.get('econ-lever') || null;
+const ECON_OPT = ECON_LEVERS ? { economy: { levers: ECON_LEVERS } } : {};
+// (water-rules, owner Q-TW-1 (b), r0ze 2026-12-09 00:44: the walletless demo plays the water rules — fplots.mjs WATER_RULES,
+//  liveworld option `water`, off in every other world. `?water=off` plays without them (the compare sheet, a measurement);
+//  its save is kept apart — WORLD_ID — so a game is never replayed under the other rules)
+const WATER_ON = new URL(globalThis.location.href).searchParams.get('water') !== 'off';
 const createLive = opts => makeLive({ ...opts, wall: CLOCK.wall, ...(NO_KEYS ? { keyless: true } : {}) });
 
 const realFetch = globalThis.fetch.bind(globalThis);
@@ -27,6 +36,10 @@ const page = new URL(globalThis.location.href);
 // (file:// pages have the origin "null": the page then asks for "null/h/…" relative to itself)
 const WORLD = /^(?:.*\/null)?\/(h|gw|coop)\/.*$/;
 const log = { requests: [], blocked: [], errors: [] };
+// (path-map-changes, owner r0ze 2026-12-08 07:02: each win path's lasting map change — screens/demomapchanges.mjs.
+//  pmc-enable, owner r0ze 2026-12-08 10:07: ON by default, the highway at 1.5x. `?mapchanges=0` turns it off for a
+//  comparison; such a page keeps its own save — WORLD_ID below — so a save never replays in the other world.)
+const MAP_CHANGES = page.searchParams.get('mapchanges') !== '0';
 
 // ------------------------------------------------------------------ storage: the saved guest, or a fresh one
 function chooseLang() {
@@ -38,7 +51,7 @@ function chooseLang() {
 }
 /** A short note for the next load ("your save could not be restored"), read and removed once. */
 const NOTE_KEY = 'wylls-demo-save-note';
-const WORLD_ID = String(DEMO.worldId ?? 'dev');
+const WORLD_ID = String(DEMO.worldId ?? 'dev') + (MAP_CHANGES ? '' : ':mapchanges0') + (WATER_ON ? '' : ':water-off');
 let LS = null;
 try { LS = globalThis.localStorage ?? null; } catch { LS = null; }
 /**
@@ -108,8 +121,11 @@ function world() {
   made ??= (async () => {
     await initKernel(new URL('wasm/frontier.wasm', import.meta.url).href, realFetch);
     const v = await W.viewer({ keyless: NO_KEYS });
+    // (path-map-changes: the world side of the map changes is its own file — build.mjs bundles it as
+    //  frontier/demo-mapchanges.js —, fetched beside the kernel; pmc-enable: on every page but ?mapchanges=0)
+    const mc = MAP_CHANGES ? await import('./demo-mapchanges.js') : null, mapChanges = mc ? { attach: mc.attachMapChanges } : false;
     W.setLiveStorage(true);
-    const live = createLive({ viewer: v, stage: 'none', opening: true, territory: true, nations: true, landUpkeep: true, landClaim: true, travelers: true, camps: true, goal: true, science: true, economy: true, exploration: true, diplomacy: true, plots: true, turn: DEMO.turnSecs, delay: DEMO.delaySecs, landMs: DEMO.landMs });
+    const live = createLive({ viewer: v, stage: 'none', opening: true, water: WATER_ON, territory: true, nations: true, landUpkeep: true, landClaim: true, travelers: true, camps: true, goal: true, science: true, economy: true, exploration: true, diplomacy: true, plots: true, turn: DEMO.turnSecs, delay: DEMO.delaySecs, mapChanges, landMs: DEMO.landMs, ...ECON_OPT });
     return { v, live };
   })();
   return made;

@@ -1,0 +1,3855 @@
+{
+ "version": 1,
+ "about": "village buildings on tiles, the big set (village-bld-art 2026-12-08). Visual only. Source: docs/frontier/art/buildings2/_src",
+ "sizes": [
+  "@0.5x",
+  "@1x",
+  "@2x"
+ ],
+ "pixels": "@1x cell pixels; multiply by 0.5 or 2 for the other sizes",
+ "cell": {
+  "w": 88,
+  "h": 104,
+  "anchor": [
+   44,
+   62
+  ],
+  "ground": [
+   44,
+   55.1
+  ],
+  "hexRadiusPx": 44,
+  "note": "the same cell as art/terrain and art/paths: put the cell's anchor where a terrain cell's anchor goes; `ground` is the hex's centre on the ground plane"
+ },
+ "kinds": [
+  "farm",
+  "lumber",
+  "quarry",
+  "mine",
+  "mint",
+  "library"
+ ],
+ "items": {
+  "farm": 0,
+  "lumber": 1,
+  "quarry": 2,
+  "mine": 3,
+  "mint": 4,
+  "library": 5
+ },
+ "tiers": [
+  1,
+  2,
+  3
+ ],
+ "variants": [
+  "a",
+  "b"
+ ],
+ "tileHash": {
+  "note": "tile-art's tileHash(q, r, salt) contract; salts 500..599 are this set's",
+  "variant": 500,
+  "fxPhase": 501,
+  "growVariant": 502,
+  "sailsPhase": 503,
+  "pick": "variant = variants[tileHash(q, r, 500) % 2]"
+ },
+ "fx": {
+  "note": "points for the page's effects (only with Effects on and not under reduced motion); the sprites are still",
+  "smoke": "a chimney's mouth",
+  "light": "a lamp or lit window group; r = glow radius px; tint cyan where given",
+  "sails": "a windmill's hub; set = sail set (s, l); r = sail length px",
+  "flag": "the top of a bare pole: hang the owner nation's pennant here (the art carries no nation colour)",
+  "timer": "plot only: where the build ring goes"
+ },
+ "buildings": [
+  {
+   "id": "farm_1_a",
+   "file": "farm_1_a.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    16,
+    34,
+    73,
+    78
+   ],
+   "solid": [
+    18,
+    35,
+    71,
+    77
+   ],
+   "footprint": 0.61,
+   "top": 27,
+   "scale": 1.6,
+   "bytes": {
+    "@0.5x": 680,
+    "@1x": 1436,
+    "@2x": 3300
+   },
+   "kind": "farm",
+   "item": 0,
+   "tier": 1,
+   "variant": "a",
+   "fx": [
+    {
+     "at": [
+      21.5,
+      39.4
+     ],
+     "kind": "flag"
+    }
+   ]
+  },
+  {
+   "id": "farm_1_b",
+   "file": "farm_1_b.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    15,
+    34,
+    80,
+    78
+   ],
+   "solid": [
+    17,
+    35,
+    78,
+    77
+   ],
+   "footprint": 0.77,
+   "top": 27,
+   "scale": 1.6,
+   "bytes": {
+    "@0.5x": 692,
+    "@1x": 1408,
+    "@2x": 3320
+   },
+   "kind": "farm",
+   "item": 0,
+   "tier": 1,
+   "variant": "b",
+   "fx": [
+    {
+     "at": [
+      66.5,
+      39.4
+     ],
+     "kind": "flag"
+    }
+   ]
+  },
+  {
+   "id": "farm_2_a",
+   "file": "farm_2_a.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    15,
+    28,
+    78,
+    79
+   ],
+   "solid": [
+    16,
+    29,
+    77,
+    77
+   ],
+   "footprint": 0.75,
+   "top": 33,
+   "scale": 1.35,
+   "bytes": {
+    "@0.5x": 882,
+    "@1x": 1900,
+    "@2x": 4498
+   },
+   "kind": "farm",
+   "item": 0,
+   "tier": 2,
+   "variant": "a",
+   "fx": [
+    {
+     "at": [
+      29.7,
+      38.4
+     ],
+     "kind": "sails",
+     "r": 14.3,
+     "set": "s"
+    },
+    {
+     "at": [
+      35.7,
+      42.1
+     ],
+     "kind": "flag"
+    }
+   ],
+   "base": {
+    "file": "farm_2_a_base.webp",
+    "box": [
+     17,
+     28,
+     78,
+     79
+    ],
+    "bytes": {
+     "@0.5x": 842,
+     "@1x": 1740,
+     "@2x": 4076
+    }
+   }
+  },
+  {
+   "id": "farm_2_b",
+   "file": "farm_2_b.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    10,
+    28,
+    82,
+    79
+   ],
+   "solid": [
+    12,
+    29,
+    80,
+    77
+   ],
+   "footprint": 0.82,
+   "top": 33,
+   "scale": 1.35,
+   "bytes": {
+    "@0.5x": 904,
+    "@1x": 2066,
+    "@2x": 4832
+   },
+   "kind": "farm",
+   "item": 0,
+   "tier": 2,
+   "variant": "b",
+   "fx": [
+    {
+     "at": [
+      58.3,
+      38.4
+     ],
+     "kind": "sails",
+     "r": 14.3,
+     "set": "s"
+    },
+    {
+     "at": [
+      52.3,
+      42.1
+     ],
+     "kind": "flag"
+    }
+   ],
+   "base": {
+    "file": "farm_2_b_base.webp",
+    "box": [
+     10,
+     28,
+     75,
+     79
+    ],
+    "bytes": {
+     "@0.5x": 818,
+     "@1x": 1818,
+     "@2x": 4192
+    }
+   }
+  },
+  {
+   "id": "farm_3_a",
+   "file": "farm_3_a.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    4,
+    15,
+    82,
+    81
+   ],
+   "solid": [
+    5,
+    17,
+    80,
+    79
+   ],
+   "footprint": 0.89,
+   "top": 45,
+   "scale": 1.35,
+   "bytes": {
+    "@0.5x": 1130,
+    "@1x": 2746,
+    "@2x": 6308
+   },
+   "kind": "farm",
+   "item": 0,
+   "tier": 3,
+   "variant": "a",
+   "fx": [
+    {
+     "at": [
+      28.6,
+      30.4
+     ],
+     "kind": "sails",
+     "r": 21.4,
+     "set": "l"
+    },
+    {
+     "at": [
+      34.5,
+      39.7
+     ],
+     "kind": "flag"
+    }
+   ],
+   "base": {
+    "file": "farm_3_a_base.webp",
+    "box": [
+     4,
+     16,
+     82,
+     81
+    ],
+    "bytes": {
+     "@0.5x": 1044,
+     "@1x": 2456,
+     "@2x": 5618
+    }
+   }
+  },
+  {
+   "id": "farm_3_b",
+   "file": "farm_3_b.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    6,
+    15,
+    84,
+    81
+   ],
+   "solid": [
+    8,
+    17,
+    83,
+    79
+   ],
+   "footprint": 0.89,
+   "top": 45,
+   "scale": 1.35,
+   "bytes": {
+    "@0.5x": 1130,
+    "@1x": 2738,
+    "@2x": 6212
+   },
+   "kind": "farm",
+   "item": 0,
+   "tier": 3,
+   "variant": "b",
+   "fx": [
+    {
+     "at": [
+      59.4,
+      30.4
+     ],
+     "kind": "sails",
+     "r": 21.4,
+     "set": "l"
+    },
+    {
+     "at": [
+      53.5,
+      39.7
+     ],
+     "kind": "flag"
+    }
+   ],
+   "base": {
+    "file": "farm_3_b_base.webp",
+    "box": [
+     6,
+     16,
+     84,
+     81
+    ],
+    "bytes": {
+     "@0.5x": 1024,
+     "@1x": 2454,
+     "@2x": 5476
+    }
+   }
+  },
+  {
+   "id": "library_1_a",
+   "file": "library_1_a.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    17,
+    17,
+    76,
+    76
+   ],
+   "solid": [
+    18,
+    19,
+    74,
+    75
+   ],
+   "footprint": 0.68,
+   "top": 43,
+   "scale": 1.55,
+   "bytes": {
+    "@0.5x": 652,
+    "@1x": 1224,
+    "@2x": 2566
+   },
+   "kind": "library",
+   "item": 5,
+   "tier": 1,
+   "variant": "a",
+   "fx": [
+    {
+     "at": [
+      48.1,
+      50.2
+     ],
+     "kind": "light",
+     "r": 10.0
+    },
+    {
+     "at": [
+      33.1,
+      22.0
+     ],
+     "kind": "light",
+     "r": 8.2,
+     "tint": "cyan"
+    },
+    {
+     "at": [
+      57.0,
+      20.5
+     ],
+     "kind": "flag"
+    }
+   ]
+  },
+  {
+   "id": "library_1_b",
+   "file": "library_1_b.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    17,
+    17,
+    79,
+    76
+   ],
+   "solid": [
+    18,
+    19,
+    77,
+    75
+   ],
+   "footprint": 0.75,
+   "top": 43,
+   "scale": 1.55,
+   "bytes": {
+    "@0.5x": 664,
+    "@1x": 1244,
+    "@2x": 2604
+   },
+   "kind": "library",
+   "item": 5,
+   "tier": 1,
+   "variant": "b",
+   "fx": [
+    {
+     "at": [
+      39.9,
+      50.2
+     ],
+     "kind": "light",
+     "r": 10.0
+    },
+    {
+     "at": [
+      54.9,
+      22.0
+     ],
+     "kind": "light",
+     "r": 8.2,
+     "tint": "cyan"
+    },
+    {
+     "at": [
+      31.0,
+      20.5
+     ],
+     "kind": "flag"
+    }
+   ]
+  },
+  {
+   "id": "library_2_a",
+   "file": "library_2_a.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    14,
+    16,
+    77,
+    79
+   ],
+   "solid": [
+    15,
+    17,
+    75,
+    78
+   ],
+   "footprint": 0.7,
+   "top": 45,
+   "scale": 1.45,
+   "bytes": {
+    "@0.5x": 744,
+    "@1x": 1432,
+    "@2x": 3086
+   },
+   "kind": "library",
+   "item": 5,
+   "tier": 2,
+   "variant": "a",
+   "fx": [
+    {
+     "at": [
+      47.8,
+      51.0
+     ],
+     "kind": "light",
+     "r": 10.6
+    },
+    {
+     "at": [
+      32.5,
+      18.4
+     ],
+     "kind": "light",
+     "r": 7.7,
+     "tint": "cyan"
+    },
+    {
+     "at": [
+      49.1,
+      20.6
+     ],
+     "kind": "flag"
+    }
+   ]
+  },
+  {
+   "id": "library_2_b",
+   "file": "library_2_b.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    14,
+    16,
+    81,
+    79
+   ],
+   "solid": [
+    15,
+    17,
+    79,
+    78
+   ],
+   "footprint": 0.8,
+   "top": 45,
+   "scale": 1.45,
+   "bytes": {
+    "@0.5x": 736,
+    "@1x": 1498,
+    "@2x": 3146
+   },
+   "kind": "library",
+   "item": 5,
+   "tier": 2,
+   "variant": "b",
+   "fx": [
+    {
+     "at": [
+      40.2,
+      51.0
+     ],
+     "kind": "light",
+     "r": 10.6
+    },
+    {
+     "at": [
+      55.5,
+      18.4
+     ],
+     "kind": "light",
+     "r": 7.7,
+     "tint": "cyan"
+    },
+    {
+     "at": [
+      38.9,
+      20.6
+     ],
+     "kind": "flag"
+    }
+   ]
+  },
+  {
+   "id": "library_3_a",
+   "file": "library_3_a.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    11,
+    16,
+    82,
+    81
+   ],
+   "solid": [
+    12,
+    17,
+    80,
+    80
+   ],
+   "footprint": 0.82,
+   "top": 45,
+   "scale": 1.35,
+   "bytes": {
+    "@0.5x": 826,
+    "@1x": 1728,
+    "@2x": 3854
+   },
+   "kind": "library",
+   "item": 5,
+   "tier": 3,
+   "variant": "a",
+   "fx": [
+    {
+     "at": [
+      47.6,
+      51.8
+     ],
+     "kind": "light",
+     "r": 11.0
+    },
+    {
+     "at": [
+      33.3,
+      23.6
+     ],
+     "kind": "light",
+     "r": 8.3,
+     "tint": "cyan"
+    },
+    {
+     "at": [
+      44.0,
+      62.2
+     ],
+     "kind": "light",
+     "r": 5.9,
+     "tint": "cyan"
+    },
+    {
+     "at": [
+      67.8,
+      60.1
+     ],
+     "kind": "light",
+     "r": 5.9
+    },
+    {
+     "at": [
+      48.8,
+      20.6
+     ],
+     "kind": "flag"
+    }
+   ]
+  },
+  {
+   "id": "library_3_b",
+   "file": "library_3_b.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    10,
+    16,
+    81,
+    81
+   ],
+   "solid": [
+    11,
+    17,
+    79,
+    80
+   ],
+   "footprint": 0.8,
+   "top": 45,
+   "scale": 1.35,
+   "bytes": {
+    "@0.5x": 818,
+    "@1x": 1752,
+    "@2x": 3864
+   },
+   "kind": "library",
+   "item": 5,
+   "tier": 3,
+   "variant": "b",
+   "fx": [
+    {
+     "at": [
+      40.4,
+      51.8
+     ],
+     "kind": "light",
+     "r": 11.0
+    },
+    {
+     "at": [
+      54.7,
+      23.6
+     ],
+     "kind": "light",
+     "r": 8.3,
+     "tint": "cyan"
+    },
+    {
+     "at": [
+      44.0,
+      62.2
+     ],
+     "kind": "light",
+     "r": 5.9,
+     "tint": "cyan"
+    },
+    {
+     "at": [
+      20.2,
+      60.1
+     ],
+     "kind": "light",
+     "r": 5.9
+    },
+    {
+     "at": [
+      39.2,
+      20.6
+     ],
+     "kind": "flag"
+    }
+   ]
+  },
+  {
+   "id": "lumber_1_a",
+   "file": "lumber_1_a.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    3,
+    18,
+    70,
+    75
+   ],
+   "solid": [
+    4,
+    20,
+    68,
+    74
+   ],
+   "footprint": 0.91,
+   "top": 42,
+   "scale": 1.35,
+   "bytes": {
+    "@0.5x": 700,
+    "@1x": 1466,
+    "@2x": 3182
+   },
+   "kind": "lumber",
+   "item": 1,
+   "tier": 1,
+   "variant": "a",
+   "fx": [
+    {
+     "at": [
+      27.4,
+      43.8
+     ],
+     "kind": "flag"
+    }
+   ]
+  },
+  {
+   "id": "lumber_1_b",
+   "file": "lumber_1_b.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    19,
+    17,
+    85,
+    75
+   ],
+   "solid": [
+    20,
+    18,
+    84,
+    74
+   ],
+   "footprint": 0.91,
+   "top": 44,
+   "scale": 1.35,
+   "bytes": {
+    "@0.5x": 718,
+    "@1x": 1384,
+    "@2x": 3080
+   },
+   "kind": "lumber",
+   "item": 1,
+   "tier": 1,
+   "variant": "b",
+   "fx": [
+    {
+     "at": [
+      60.6,
+      43.8
+     ],
+     "kind": "flag"
+    }
+   ]
+  },
+  {
+   "id": "lumber_2_a",
+   "file": "lumber_2_a.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    2,
+    14,
+    82,
+    79
+   ],
+   "solid": [
+    3,
+    15,
+    80,
+    78
+   ],
+   "footprint": 0.93,
+   "top": 47,
+   "scale": 1.35,
+   "bytes": {
+    "@0.5x": 798,
+    "@1x": 1718,
+    "@2x": 3664
+   },
+   "kind": "lumber",
+   "item": 1,
+   "tier": 2,
+   "variant": "a",
+   "fx": [
+    {
+     "at": [
+      44.4,
+      50.2
+     ],
+     "kind": "light",
+     "r": 4.2
+    },
+    {
+     "at": [
+      23.8,
+      42.3
+     ],
+     "kind": "flag"
+    }
+   ]
+  },
+  {
+   "id": "lumber_2_b",
+   "file": "lumber_2_b.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    5,
+    14,
+    85,
+    79
+   ],
+   "solid": [
+    6,
+    15,
+    84,
+    78
+   ],
+   "footprint": 0.91,
+   "top": 47,
+   "scale": 1.35,
+   "bytes": {
+    "@0.5x": 782,
+    "@1x": 1710,
+    "@2x": 3682
+   },
+   "kind": "lumber",
+   "item": 1,
+   "tier": 2,
+   "variant": "b",
+   "fx": [
+    {
+     "at": [
+      43.6,
+      50.2
+     ],
+     "kind": "light",
+     "r": 4.2
+    },
+    {
+     "at": [
+      64.2,
+      42.3
+     ],
+     "kind": "flag"
+    }
+   ]
+  },
+  {
+   "id": "lumber_3_a",
+   "file": "lumber_3_a.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    4,
+    13,
+    82,
+    80
+   ],
+   "solid": [
+    5,
+    14,
+    80,
+    79
+   ],
+   "footprint": 0.89,
+   "top": 48,
+   "scale": 1.2,
+   "bytes": {
+    "@0.5x": 826,
+    "@1x": 1780,
+    "@2x": 4044
+   },
+   "kind": "lumber",
+   "item": 1,
+   "tier": 3,
+   "variant": "a",
+   "fx": [
+    {
+     "at": [
+      44.4,
+      51.5
+     ],
+     "kind": "light",
+     "r": 3.7
+    },
+    {
+     "at": [
+      33.4,
+      33.7
+     ],
+     "kind": "smoke"
+    },
+    {
+     "at": [
+      52.4,
+      51.5
+     ],
+     "kind": "light",
+     "r": 5.3
+    },
+    {
+     "at": [
+      23.9,
+      42.3
+     ],
+     "kind": "flag"
+    }
+   ]
+  },
+  {
+   "id": "lumber_3_b",
+   "file": "lumber_3_b.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    4,
+    15,
+    84,
+    80
+   ],
+   "solid": [
+    6,
+    17,
+    83,
+    79
+   ],
+   "footprint": 0.89,
+   "top": 45,
+   "scale": 1.2,
+   "bytes": {
+    "@0.5x": 810,
+    "@1x": 1798,
+    "@2x": 3938
+   },
+   "kind": "lumber",
+   "item": 1,
+   "tier": 3,
+   "variant": "b",
+   "fx": [
+    {
+     "at": [
+      43.6,
+      51.5
+     ],
+     "kind": "light",
+     "r": 3.7
+    },
+    {
+     "at": [
+      54.6,
+      33.7
+     ],
+     "kind": "smoke"
+    },
+    {
+     "at": [
+      35.6,
+      51.5
+     ],
+     "kind": "light",
+     "r": 5.3
+    },
+    {
+     "at": [
+      64.1,
+      42.3
+     ],
+     "kind": "flag"
+    }
+   ]
+  },
+  {
+   "id": "mine_1_a",
+   "file": "mine_1_a.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    15,
+    21,
+    73,
+    78
+   ],
+   "solid": [
+    17,
+    22,
+    71,
+    76
+   ],
+   "footprint": 0.61,
+   "top": 40,
+   "scale": 1.5,
+   "bytes": {
+    "@0.5x": 580,
+    "@1x": 1112,
+    "@2x": 2518
+   },
+   "kind": "mine",
+   "item": 3,
+   "tier": 1,
+   "variant": "a",
+   "fx": [
+    {
+     "at": [
+      46.6,
+      51.9
+     ],
+     "kind": "light",
+     "r": 7.9
+    },
+    {
+     "at": [
+      46.6,
+      24.3
+     ],
+     "kind": "flag"
+    }
+   ]
+  },
+  {
+   "id": "mine_1_b",
+   "file": "mine_1_b.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    15,
+    21,
+    73,
+    78
+   ],
+   "solid": [
+    17,
+    23,
+    72,
+    76
+   ],
+   "footprint": 0.64,
+   "top": 39,
+   "scale": 1.5,
+   "bytes": {
+    "@0.5x": 574,
+    "@1x": 1118,
+    "@2x": 2546
+   },
+   "kind": "mine",
+   "item": 3,
+   "tier": 1,
+   "variant": "b",
+   "fx": [
+    {
+     "at": [
+      41.4,
+      51.9
+     ],
+     "kind": "light",
+     "r": 7.9
+    },
+    {
+     "at": [
+      41.4,
+      24.3
+     ],
+     "kind": "flag"
+    }
+   ]
+  },
+  {
+   "id": "mine_2_a",
+   "file": "mine_2_a.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    13,
+    21,
+    81,
+    79
+   ],
+   "solid": [
+    15,
+    22,
+    79,
+    78
+   ],
+   "footprint": 0.8,
+   "top": 40,
+   "scale": 1.35,
+   "bytes": {
+    "@0.5x": 676,
+    "@1x": 1476,
+    "@2x": 3442
+   },
+   "kind": "mine",
+   "item": 3,
+   "tier": 2,
+   "variant": "a",
+   "fx": [
+    {
+     "at": [
+      46.4,
+      53.8
+     ],
+     "kind": "light",
+     "r": 7.1
+    },
+    {
+     "at": [
+      46.4,
+      24.0
+     ],
+     "kind": "flag"
+    }
+   ]
+  },
+  {
+   "id": "mine_2_b",
+   "file": "mine_2_b.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    7,
+    21,
+    82,
+    79
+   ],
+   "solid": [
+    10,
+    22,
+    80,
+    78
+   ],
+   "footprint": 0.82,
+   "top": 40,
+   "scale": 1.35,
+   "bytes": {
+    "@0.5x": 740,
+    "@1x": 1578,
+    "@2x": 3710
+   },
+   "kind": "mine",
+   "item": 3,
+   "tier": 2,
+   "variant": "b",
+   "fx": [
+    {
+     "at": [
+      41.6,
+      53.8
+     ],
+     "kind": "light",
+     "r": 7.1
+    },
+    {
+     "at": [
+      41.6,
+      24.0
+     ],
+     "kind": "flag"
+    }
+   ]
+  },
+  {
+   "id": "mine_3_a",
+   "file": "mine_3_a.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    9,
+    17,
+    82,
+    83
+   ],
+   "solid": [
+    10,
+    19,
+    80,
+    81
+   ],
+   "footprint": 0.82,
+   "top": 43,
+   "scale": 1.35,
+   "bytes": {
+    "@0.5x": 840,
+    "@1x": 1834,
+    "@2x": 4396
+   },
+   "kind": "mine",
+   "item": 3,
+   "tier": 3,
+   "variant": "a",
+   "fx": [
+    {
+     "at": [
+      46.4,
+      55.4
+     ],
+     "kind": "light",
+     "r": 7.1
+    },
+    {
+     "at": [
+      67.2,
+      65.3
+     ],
+     "kind": "light",
+     "r": 8.3
+    },
+    {
+     "at": [
+      73.7,
+      41.1
+     ],
+     "kind": "smoke"
+    },
+    {
+     "at": [
+      40.4,
+      68.2
+     ],
+     "kind": "light",
+     "r": 5.9
+    },
+    {
+     "at": [
+      78.5,
+      61.9
+     ],
+     "kind": "light",
+     "r": 5.9
+    },
+    {
+     "at": [
+      46.4,
+      20.4
+     ],
+     "kind": "flag"
+    }
+   ]
+  },
+  {
+   "id": "mine_3_b",
+   "file": "mine_3_b.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    7,
+    17,
+    82,
+    83
+   ],
+   "solid": [
+    8,
+    19,
+    80,
+    81
+   ],
+   "footprint": 0.82,
+   "top": 43,
+   "scale": 1.35,
+   "bytes": {
+    "@0.5x": 860,
+    "@1x": 1884,
+    "@2x": 4522
+   },
+   "kind": "mine",
+   "item": 3,
+   "tier": 3,
+   "variant": "b",
+   "fx": [
+    {
+     "at": [
+      41.6,
+      55.4
+     ],
+     "kind": "light",
+     "r": 7.1
+    },
+    {
+     "at": [
+      20.8,
+      65.3
+     ],
+     "kind": "light",
+     "r": 8.3
+    },
+    {
+     "at": [
+      14.3,
+      41.1
+     ],
+     "kind": "smoke"
+    },
+    {
+     "at": [
+      47.6,
+      68.2
+     ],
+     "kind": "light",
+     "r": 5.9
+    },
+    {
+     "at": [
+      9.5,
+      61.9
+     ],
+     "kind": "light",
+     "r": 5.9
+    },
+    {
+     "at": [
+      41.6,
+      20.4
+     ],
+     "kind": "flag"
+    }
+   ]
+  },
+  {
+   "id": "mint_1_a",
+   "file": "mint_1_a.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    16,
+    27,
+    72,
+    77
+   ],
+   "solid": [
+    18,
+    28,
+    70,
+    76
+   ],
+   "footprint": 0.59,
+   "top": 34,
+   "scale": 1.6,
+   "bytes": {
+    "@0.5x": 630,
+    "@1x": 1146,
+    "@2x": 2320
+   },
+   "kind": "mint",
+   "item": 4,
+   "tier": 1,
+   "variant": "a",
+   "fx": [
+    {
+     "at": [
+      41.2,
+      51.3
+     ],
+     "kind": "light",
+     "r": 9.9
+    },
+    {
+     "at": [
+      48.2,
+      29.7
+     ],
+     "kind": "smoke"
+    },
+    {
+     "at": [
+      29.2,
+      41.2
+     ],
+     "kind": "flag"
+    }
+   ]
+  },
+  {
+   "id": "mint_1_b",
+   "file": "mint_1_b.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    16,
+    27,
+    76,
+    77
+   ],
+   "solid": [
+    18,
+    28,
+    73,
+    76
+   ],
+   "footprint": 0.66,
+   "top": 34,
+   "scale": 1.6,
+   "bytes": {
+    "@0.5x": 602,
+    "@1x": 1162,
+    "@2x": 2400
+   },
+   "kind": "mint",
+   "item": 4,
+   "tier": 1,
+   "variant": "b",
+   "fx": [
+    {
+     "at": [
+      46.8,
+      51.3
+     ],
+     "kind": "light",
+     "r": 9.9
+    },
+    {
+     "at": [
+      39.8,
+      29.7
+     ],
+     "kind": "smoke"
+    },
+    {
+     "at": [
+      58.8,
+      41.2
+     ],
+     "kind": "flag"
+    }
+   ]
+  },
+  {
+   "id": "mint_2_a",
+   "file": "mint_2_a.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    11,
+    27,
+    78,
+    79
+   ],
+   "solid": [
+    14,
+    28,
+    76,
+    78
+   ],
+   "footprint": 0.73,
+   "top": 34,
+   "scale": 1.45,
+   "bytes": {
+    "@0.5x": 714,
+    "@1x": 1418,
+    "@2x": 3044
+   },
+   "kind": "mint",
+   "item": 4,
+   "tier": 2,
+   "variant": "a",
+   "fx": [
+    {
+     "at": [
+      41.4,
+      52.2
+     ],
+     "kind": "light",
+     "r": 9.7
+    },
+    {
+     "at": [
+      49.1,
+      30.0
+     ],
+     "kind": "smoke"
+    },
+    {
+     "at": [
+      29.3,
+      40.9
+     ],
+     "kind": "flag"
+    }
+   ]
+  },
+  {
+   "id": "mint_2_b",
+   "file": "mint_2_b.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    14,
+    27,
+    81,
+    79
+   ],
+   "solid": [
+    15,
+    28,
+    80,
+    78
+   ],
+   "footprint": 0.82,
+   "top": 34,
+   "scale": 1.45,
+   "bytes": {
+    "@0.5x": 698,
+    "@1x": 1402,
+    "@2x": 2952
+   },
+   "kind": "mint",
+   "item": 4,
+   "tier": 2,
+   "variant": "b",
+   "fx": [
+    {
+     "at": [
+      46.6,
+      52.2
+     ],
+     "kind": "light",
+     "r": 9.7
+    },
+    {
+     "at": [
+      38.9,
+      30.0
+     ],
+     "kind": "smoke"
+    },
+    {
+     "at": [
+      58.7,
+      40.9
+     ],
+     "kind": "flag"
+    }
+   ]
+  },
+  {
+   "id": "mint_3_a",
+   "file": "mint_3_a.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    11,
+    25,
+    82,
+    81
+   ],
+   "solid": [
+    12,
+    26,
+    80,
+    80
+   ],
+   "footprint": 0.82,
+   "top": 36,
+   "scale": 1.35,
+   "bytes": {
+    "@0.5x": 808,
+    "@1x": 1642,
+    "@2x": 3570
+   },
+   "kind": "mint",
+   "item": 4,
+   "tier": 3,
+   "variant": "a",
+   "fx": [
+    {
+     "at": [
+      44.0,
+      51.9
+     ],
+     "kind": "light",
+     "r": 10.8
+    },
+    {
+     "at": [
+      54.1,
+      28.5
+     ],
+     "kind": "smoke"
+    },
+    {
+     "at": [
+      35.7,
+      63.1
+     ],
+     "kind": "light",
+     "r": 5.9
+    },
+    {
+     "at": [
+      52.3,
+      63.1
+     ],
+     "kind": "light",
+     "r": 5.9
+    },
+    {
+     "at": [
+      29.7,
+      39.5
+     ],
+     "kind": "flag"
+    }
+   ]
+  },
+  {
+   "id": "mint_3_b",
+   "file": "mint_3_b.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    11,
+    25,
+    80,
+    81
+   ],
+   "solid": [
+    12,
+    26,
+    78,
+    80
+   ],
+   "footprint": 0.77,
+   "top": 36,
+   "scale": 1.35,
+   "bytes": {
+    "@0.5x": 790,
+    "@1x": 1614,
+    "@2x": 3510
+   },
+   "kind": "mint",
+   "item": 4,
+   "tier": 3,
+   "variant": "b",
+   "fx": [
+    {
+     "at": [
+      44.0,
+      51.9
+     ],
+     "kind": "light",
+     "r": 10.8
+    },
+    {
+     "at": [
+      33.9,
+      28.5
+     ],
+     "kind": "smoke"
+    },
+    {
+     "at": [
+      35.7,
+      63.1
+     ],
+     "kind": "light",
+     "r": 5.9
+    },
+    {
+     "at": [
+      52.3,
+      63.1
+     ],
+     "kind": "light",
+     "r": 5.9
+    },
+    {
+     "at": [
+      58.3,
+      39.5
+     ],
+     "kind": "flag"
+    }
+   ]
+  },
+  {
+   "id": "quarry_1_a",
+   "file": "quarry_1_a.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    15,
+    24,
+    79,
+    78
+   ],
+   "solid": [
+    16,
+    25,
+    78,
+    77
+   ],
+   "footprint": 0.77,
+   "top": 37,
+   "scale": 1.45,
+   "bytes": {
+    "@0.5x": 568,
+    "@1x": 1064,
+    "@2x": 2318
+   },
+   "kind": "quarry",
+   "item": 2,
+   "tier": 1,
+   "variant": "a",
+   "fx": [
+    {
+     "at": [
+      46.6,
+      26.6
+     ],
+     "kind": "flag"
+    }
+   ]
+  },
+  {
+   "id": "quarry_1_b",
+   "file": "quarry_1_b.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    11,
+    24,
+    74,
+    78
+   ],
+   "solid": [
+    13,
+    25,
+    73,
+    77
+   ],
+   "footprint": 0.7,
+   "top": 37,
+   "scale": 1.45,
+   "bytes": {
+    "@0.5x": 564,
+    "@1x": 1068,
+    "@2x": 2318
+   },
+   "kind": "quarry",
+   "item": 2,
+   "tier": 1,
+   "variant": "b",
+   "fx": [
+    {
+     "at": [
+      41.4,
+      26.6
+     ],
+     "kind": "flag"
+    }
+   ]
+  },
+  {
+   "id": "quarry_2_a",
+   "file": "quarry_2_a.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    12,
+    16,
+    82,
+    80
+   ],
+   "solid": [
+    14,
+    17,
+    80,
+    79
+   ],
+   "footprint": 0.82,
+   "top": 45,
+   "scale": 1.35,
+   "bytes": {
+    "@0.5x": 700,
+    "@1x": 1428,
+    "@2x": 3070
+   },
+   "kind": "quarry",
+   "item": 2,
+   "tier": 2,
+   "variant": "a",
+   "fx": [
+    {
+     "at": [
+      71.2,
+      55.7
+     ],
+     "kind": "light",
+     "r": 4.2
+    },
+    {
+     "at": [
+      46.4,
+      18.6
+     ],
+     "kind": "flag"
+    }
+   ]
+  },
+  {
+   "id": "quarry_2_b",
+   "file": "quarry_2_b.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    9,
+    16,
+    77,
+    80
+   ],
+   "solid": [
+    10,
+    17,
+    75,
+    79
+   ],
+   "footprint": 0.77,
+   "top": 45,
+   "scale": 1.35,
+   "bytes": {
+    "@0.5x": 716,
+    "@1x": 1386,
+    "@2x": 2902
+   },
+   "kind": "quarry",
+   "item": 2,
+   "tier": 2,
+   "variant": "b",
+   "fx": [
+    {
+     "at": [
+      23.7,
+      54.3
+     ],
+     "kind": "light",
+     "r": 4.2
+    },
+    {
+     "at": [
+      41.6,
+      18.6
+     ],
+     "kind": "flag"
+    }
+   ]
+  },
+  {
+   "id": "quarry_3_a",
+   "file": "quarry_3_a.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    8,
+    6,
+    84,
+    84
+   ],
+   "solid": [
+    9,
+    7,
+    83,
+    82
+   ],
+   "footprint": 0.89,
+   "top": 55,
+   "scale": 1.35,
+   "bytes": {
+    "@0.5x": 894,
+    "@1x": 1910,
+    "@2x": 4084
+   },
+   "kind": "quarry",
+   "item": 2,
+   "tier": 3,
+   "variant": "a",
+   "fx": [
+    {
+     "at": [
+      71.0,
+      68.1
+     ],
+     "kind": "light",
+     "r": 4.2
+    },
+    {
+     "at": [
+      53.5,
+      59.2
+     ],
+     "kind": "light",
+     "r": 5.9
+    },
+    {
+     "at": [
+      46.4,
+      8.7
+     ],
+     "kind": "flag"
+    }
+   ]
+  },
+  {
+   "id": "quarry_3_b",
+   "file": "quarry_3_b.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    4,
+    6,
+    82,
+    84
+   ],
+   "solid": [
+    5,
+    7,
+    80,
+    82
+   ],
+   "footprint": 0.89,
+   "top": 55,
+   "scale": 1.35,
+   "bytes": {
+    "@0.5x": 914,
+    "@1x": 1912,
+    "@2x": 4082
+   },
+   "kind": "quarry",
+   "item": 2,
+   "tier": 3,
+   "variant": "b",
+   "fx": [
+    {
+     "at": [
+      23.9,
+      66.7
+     ],
+     "kind": "light",
+     "r": 4.2
+    },
+    {
+     "at": [
+      34.5,
+      59.2
+     ],
+     "kind": "light",
+     "r": 5.9
+    },
+    {
+     "at": [
+      41.6,
+      8.7
+     ],
+     "kind": "flag"
+    }
+   ]
+  }
+ ],
+ "plots": [
+  {
+   "id": "plot_a",
+   "file": "plot_a.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    16,
+    32,
+    72,
+    77
+   ],
+   "solid": [
+    17,
+    33,
+    71,
+    76
+   ],
+   "footprint": 0.61,
+   "top": 29,
+   "scale": 1.35,
+   "bytes": {
+    "@0.5x": 574,
+    "@1x": 1158,
+    "@2x": 2588
+   },
+   "kind": "plot",
+   "variant": "a",
+   "fx": [
+    {
+     "at": [
+      44.0,
+      35.8
+     ],
+     "kind": "timer"
+    }
+   ]
+  },
+  {
+   "id": "plot_b",
+   "file": "plot_b.webp",
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "ground": [
+    44,
+    55.1
+   ],
+   "box": [
+    16,
+    32,
+    72,
+    77
+   ],
+   "solid": [
+    17,
+    33,
+    71,
+    76
+   ],
+   "footprint": 0.61,
+   "top": 29,
+   "scale": 1.35,
+   "bytes": {
+    "@0.5x": 566,
+    "@1x": 1108,
+    "@2x": 2528
+   },
+   "kind": "plot",
+   "variant": "b",
+   "fx": [
+    {
+     "at": [
+      44.0,
+      35.8
+     ],
+     "kind": "timer"
+    }
+   ]
+  }
+ ],
+ "sails": {
+  "l": {
+   "frames": [
+    {
+     "id": "sails_l_0",
+     "file": "sails_l_0.webp",
+     "frame": 0,
+     "box": [
+      7,
+      15,
+      50,
+      45
+     ],
+     "bytes": {
+      "@0.5x": 422,
+      "@1x": 814,
+      "@2x": 1468
+     }
+    },
+    {
+     "id": "sails_l_1",
+     "file": "sails_l_1.webp",
+     "frame": 1,
+     "box": [
+      9,
+      17,
+      48,
+      44
+     ],
+     "bytes": {
+      "@0.5x": 434,
+      "@1x": 824,
+      "@2x": 1560
+     }
+    },
+    {
+     "id": "sails_l_2",
+     "file": "sails_l_2.webp",
+     "frame": 2,
+     "box": [
+      9,
+      17,
+      49,
+      44
+     ],
+     "bytes": {
+      "@0.5x": 430,
+      "@1x": 820,
+      "@2x": 1544
+     }
+    },
+    {
+     "id": "sails_l_3",
+     "file": "sails_l_3.webp",
+     "frame": 3,
+     "box": [
+      6,
+      15,
+      51,
+      46
+     ],
+     "bytes": {
+      "@0.5x": 430,
+      "@1x": 788,
+      "@2x": 1516
+     }
+    },
+    {
+     "id": "sails_l_4",
+     "file": "sails_l_4.webp",
+     "frame": 4,
+     "box": [
+      6,
+      15,
+      51,
+      46
+     ],
+     "bytes": {
+      "@0.5x": 362,
+      "@1x": 666,
+      "@2x": 1154
+     }
+    },
+    {
+     "id": "sails_l_5",
+     "file": "sails_l_5.webp",
+     "frame": 5,
+     "box": [
+      6,
+      15,
+      51,
+      46
+     ],
+     "bytes": {
+      "@0.5x": 422,
+      "@1x": 756,
+      "@2x": 1424
+     }
+    }
+   ],
+   "hub": [
+    28.6,
+    30.4
+   ],
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "quarterTurn": true
+  },
+  "s": {
+   "frames": [
+    {
+     "id": "sails_s_0",
+     "file": "sails_s_0.webp",
+     "frame": 0,
+     "box": [
+      15,
+      28,
+      45,
+      49
+     ],
+     "bytes": {
+      "@0.5x": 320,
+      "@1x": 566,
+      "@2x": 1052
+     }
+    },
+    {
+     "id": "sails_s_1",
+     "file": "sails_s_1.webp",
+     "frame": 1,
+     "box": [
+      16,
+      29,
+      43,
+      48
+     ],
+     "bytes": {
+      "@0.5x": 324,
+      "@1x": 588,
+      "@2x": 1144
+     }
+    },
+    {
+     "id": "sails_s_2",
+     "file": "sails_s_2.webp",
+     "frame": 2,
+     "box": [
+      16,
+      29,
+      44,
+      48
+     ],
+     "bytes": {
+      "@0.5x": 332,
+      "@1x": 582,
+      "@2x": 1120
+     }
+    },
+    {
+     "id": "sails_s_3",
+     "file": "sails_s_3.webp",
+     "frame": 3,
+     "box": [
+      14,
+      28,
+      45,
+      49
+     ],
+     "bytes": {
+      "@0.5x": 322,
+      "@1x": 560,
+      "@2x": 1072
+     }
+    },
+    {
+     "id": "sails_s_4",
+     "file": "sails_s_4.webp",
+     "frame": 4,
+     "box": [
+      14,
+      28,
+      46,
+      50
+     ],
+     "bytes": {
+      "@0.5x": 306,
+      "@1x": 500,
+      "@2x": 880
+     }
+    },
+    {
+     "id": "sails_s_5",
+     "file": "sails_s_5.webp",
+     "frame": 5,
+     "box": [
+      14,
+      27,
+      45,
+      49
+     ],
+     "bytes": {
+      "@0.5x": 308,
+      "@1x": 534,
+      "@2x": 1044
+     }
+    }
+   ],
+   "hub": [
+    29.7,
+    38.4
+   ],
+   "cell": [
+    88,
+    104
+   ],
+   "anchor": [
+    44,
+    62
+   ],
+   "quarterTurn": true
+  }
+ },
+ "extras": {
+  "note": "not tile buildings in the rules today (fplots.mjs isPlotItem is 0..5): the workshop is S1's build item 8. Drawn for later use; showing it on a tile would be a rule question (Q-VB-1)",
+  "sprites": [
+   {
+    "id": "workshop_1_a",
+    "file": "workshop_1_a.webp",
+    "cell": [
+     88,
+     104
+    ],
+    "anchor": [
+     44,
+     62
+    ],
+    "ground": [
+     44,
+     55.1
+    ],
+    "box": [
+     16,
+     24,
+     82,
+     77
+    ],
+    "solid": [
+     17,
+     25,
+     80,
+     76
+    ],
+    "footprint": 0.82,
+    "top": 37,
+    "scale": 1.35,
+    "bytes": {
+     "@0.5x": 712,
+     "@1x": 1420,
+     "@2x": 3222
+    },
+    "kind": "workshop",
+    "item": 8,
+    "tier": 1,
+    "variant": "a",
+    "fx": [
+     {
+      "at": [
+       45.6,
+       53.5
+      ],
+      "kind": "light",
+      "r": 9.5
+     },
+     {
+      "at": [
+       36.1,
+       51.7
+      ],
+      "kind": "light",
+      "r": 4.2
+     },
+     {
+      "at": [
+       34.5,
+       27.2
+      ],
+      "kind": "smoke"
+     },
+     {
+      "at": [
+       19.1,
+       49.3
+      ],
+      "kind": "light",
+      "r": 5.9
+     },
+     {
+      "at": [
+       54.7,
+       28.3
+      ],
+      "kind": "flag"
+     }
+    ]
+   },
+   {
+    "id": "workshop_1_b",
+    "file": "workshop_1_b.webp",
+    "cell": [
+     88,
+     104
+    ],
+    "anchor": [
+     44,
+     62
+    ],
+    "ground": [
+     44,
+     55.1
+    ],
+    "box": [
+     12,
+     24,
+     78,
+     77
+    ],
+    "solid": [
+     13,
+     25,
+     76,
+     76
+    ],
+    "footprint": 0.73,
+    "top": 37,
+    "scale": 1.35,
+    "bytes": {
+     "@0.5x": 692,
+     "@1x": 1442,
+     "@2x": 3232
+    },
+    "kind": "workshop",
+    "item": 8,
+    "tier": 1,
+    "variant": "b",
+    "fx": [
+     {
+      "at": [
+       42.4,
+       53.5
+      ],
+      "kind": "light",
+      "r": 9.5
+     },
+     {
+      "at": [
+       51.9,
+       51.7
+      ],
+      "kind": "light",
+      "r": 4.2
+     },
+     {
+      "at": [
+       53.5,
+       27.2
+      ],
+      "kind": "smoke"
+     },
+     {
+      "at": [
+       68.9,
+       49.3
+      ],
+      "kind": "light",
+      "r": 5.9
+     },
+     {
+      "at": [
+       33.3,
+       28.3
+      ],
+      "kind": "flag"
+     }
+    ]
+   }
+  ]
+ },
+ "growth": {
+  "note": "the village's outskirts by its number of buildings (stage 1: 1-2, 2: 3-4, 3: 5-6, 4: 7 or more). A 2 x 2 cell. Draw UNDER the village picture, anchor on the village tile's cell anchor: everything stands behind and beside the village's ring, nothing in front",
+  "cell": {
+   "w": 176,
+   "h": 208,
+   "anchor": [
+    88,
+    124
+   ]
+  },
+  "stages": [
+   {
+    "id": "grow_1_a",
+    "file": "grow_1_a.webp",
+    "cell": [
+     176,
+     208
+    ],
+    "anchor": [
+     88,
+     124
+    ],
+    "ground": [
+     88,
+     117.1
+    ],
+    "box": [
+     18,
+     84,
+     56,
+     130
+    ],
+    "solid": [
+     19,
+     85,
+     55,
+     129
+    ],
+    "footprint": 1.57,
+    "top": 39,
+    "scale": 1.0,
+    "bytes": {
+     "@0.5x": 632,
+     "@1x": 1366,
+     "@2x": 3076
+    },
+    "stage": 1,
+    "variant": "a",
+    "minBuildings": 1,
+    "fx": []
+   },
+   {
+    "id": "grow_1_b",
+    "file": "grow_1_b.webp",
+    "cell": [
+     176,
+     208
+    ],
+    "anchor": [
+     88,
+     124
+    ],
+    "ground": [
+     88,
+     117.1
+    ],
+    "box": [
+     125,
+     84,
+     162,
+     130
+    ],
+    "solid": [
+     127,
+     85,
+     161,
+     129
+    ],
+    "footprint": 1.66,
+    "top": 39,
+    "scale": 1.0,
+    "bytes": {
+     "@0.5x": 608,
+     "@1x": 1276,
+     "@2x": 3064
+    },
+    "stage": 1,
+    "variant": "b",
+    "minBuildings": 1,
+    "fx": []
+   },
+   {
+    "id": "grow_2_a",
+    "file": "grow_2_a.webp",
+    "cell": [
+     176,
+     208
+    ],
+    "anchor": [
+     88,
+     124
+    ],
+    "ground": [
+     88,
+     117.1
+    ],
+    "box": [
+     18,
+     65,
+     159,
+     130
+    ],
+    "solid": [
+     19,
+     66,
+     158,
+     129
+    ],
+    "footprint": 1.59,
+    "top": 58,
+    "scale": 1.0,
+    "bytes": {
+     "@0.5x": 1464,
+     "@1x": 3190,
+     "@2x": 7196
+    },
+    "stage": 2,
+    "variant": "a",
+    "minBuildings": 3,
+    "fx": []
+   },
+   {
+    "id": "grow_2_b",
+    "file": "grow_2_b.webp",
+    "cell": [
+     176,
+     208
+    ],
+    "anchor": [
+     88,
+     124
+    ],
+    "ground": [
+     88,
+     117.1
+    ],
+    "box": [
+     17,
+     65,
+     162,
+     130
+    ],
+    "solid": [
+     18,
+     67,
+     161,
+     129
+    ],
+    "footprint": 1.66,
+    "top": 57,
+    "scale": 1.0,
+    "bytes": {
+     "@0.5x": 1418,
+     "@1x": 3136,
+     "@2x": 7192
+    },
+    "stage": 2,
+    "variant": "b",
+    "minBuildings": 3,
+    "fx": []
+   },
+   {
+    "id": "grow_3_a",
+    "file": "grow_3_a.webp",
+    "cell": [
+     176,
+     208
+    ],
+    "anchor": [
+     88,
+     124
+    ],
+    "ground": [
+     88,
+     117.1
+    ],
+    "box": [
+     10,
+     51,
+     161,
+     130
+    ],
+    "solid": [
+     11,
+     52,
+     159,
+     129
+    ],
+    "footprint": 1.75,
+    "top": 72,
+    "scale": 1.0,
+    "bytes": {
+     "@0.5x": 1966,
+     "@1x": 4472,
+     "@2x": 10474
+    },
+    "stage": 3,
+    "variant": "a",
+    "minBuildings": 5,
+    "fx": [
+     {
+      "at": [
+       44.8,
+       97.4
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       44.6,
+       86.7
+      ],
+      "kind": "smoke"
+     },
+     {
+      "at": [
+       104.5,
+       78.0
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       104.1,
+       66.8
+      ],
+      "kind": "smoke"
+     },
+     {
+      "at": [
+       86.5,
+       73.6
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       86.8,
+       62.0
+      ],
+      "kind": "smoke"
+     },
+     {
+      "at": [
+       122.7,
+       72.6
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       122.4,
+       62.0
+      ],
+      "kind": "smoke"
+     },
+     {
+      "at": [
+       49.4,
+       75.1
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       50.5,
+       64.5
+      ],
+      "kind": "smoke"
+     },
+     {
+      "at": [
+       147.9,
+       88.7
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       27.6,
+       88.8
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       88.9,
+       61.1
+      ],
+      "kind": "light",
+      "r": 5.3
+     },
+     {
+      "at": [
+       43.1,
+       113.5
+      ],
+      "kind": "light",
+      "r": 4.4
+     },
+     {
+      "at": [
+       132.0,
+       104.1
+      ],
+      "kind": "light",
+      "r": 4.4
+     }
+    ]
+   },
+   {
+    "id": "grow_3_b",
+    "file": "grow_3_b.webp",
+    "cell": [
+     176,
+     208
+    ],
+    "anchor": [
+     88,
+     124
+    ],
+    "ground": [
+     88,
+     117.1
+    ],
+    "box": [
+     17,
+     51,
+     166,
+     130
+    ],
+    "solid": [
+     18,
+     52,
+     165,
+     129
+    ],
+    "footprint": 1.75,
+    "top": 72,
+    "scale": 1.0,
+    "bytes": {
+     "@0.5x": 1882,
+     "@1x": 4316,
+     "@2x": 10228
+    },
+    "stage": 3,
+    "variant": "b",
+    "minBuildings": 5,
+    "fx": [
+     {
+      "at": [
+       136.3,
+       97.8
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       137.1,
+       87.2
+      ],
+      "kind": "smoke"
+     },
+     {
+      "at": [
+       76.9,
+       78.5
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       95.3,
+       73.6
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       95.6,
+       62.0
+      ],
+      "kind": "smoke"
+     },
+     {
+      "at": [
+       58.4,
+       73.0
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       59.3,
+       62.4
+      ],
+      "kind": "smoke"
+     },
+     {
+      "at": [
+       131.7,
+       74.5
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       131.2,
+       63.9
+      ],
+      "kind": "smoke"
+     },
+     {
+      "at": [
+       33.0,
+       87.3
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       31.4,
+       76.9
+      ],
+      "kind": "smoke"
+     },
+     {
+      "at": [
+       153.4,
+       90.0
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       155.2,
+       79.6
+      ],
+      "kind": "smoke"
+     },
+     {
+      "at": [
+       87.1,
+       61.1
+      ],
+      "kind": "light",
+      "r": 5.3
+     },
+     {
+      "at": [
+       132.9,
+       113.5
+      ],
+      "kind": "light",
+      "r": 4.4
+     },
+     {
+      "at": [
+       44.0,
+       104.1
+      ],
+      "kind": "light",
+      "r": 4.4
+     }
+    ]
+   },
+   {
+    "id": "grow_4_a",
+    "file": "grow_4_a.webp",
+    "cell": [
+     176,
+     208
+    ],
+    "anchor": [
+     88,
+     124
+    ],
+    "ground": [
+     88,
+     117.1
+    ],
+    "box": [
+     3,
+     51,
+     170,
+     130
+    ],
+    "solid": [
+     4,
+     52,
+     168,
+     129
+    ],
+    "footprint": 1.91,
+    "top": 72,
+    "scale": 1.0,
+    "bytes": {
+     "@0.5x": 2342,
+     "@1x": 5550,
+     "@2x": 13546
+    },
+    "stage": 4,
+    "variant": "a",
+    "minBuildings": 7,
+    "fx": [
+     {
+      "at": [
+       44.8,
+       97.4
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       44.6,
+       86.7
+      ],
+      "kind": "smoke"
+     },
+     {
+      "at": [
+       104.5,
+       78.0
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       104.1,
+       66.8
+      ],
+      "kind": "smoke"
+     },
+     {
+      "at": [
+       86.5,
+       73.6
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       86.8,
+       62.0
+      ],
+      "kind": "smoke"
+     },
+     {
+      "at": [
+       122.7,
+       72.6
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       122.4,
+       62.0
+      ],
+      "kind": "smoke"
+     },
+     {
+      "at": [
+       49.4,
+       75.1
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       50.5,
+       64.5
+      ],
+      "kind": "smoke"
+     },
+     {
+      "at": [
+       147.9,
+       88.7
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       150.0,
+       78.4
+      ],
+      "kind": "smoke"
+     },
+     {
+      "at": [
+       27.6,
+       88.8
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       26.2,
+       78.3
+      ],
+      "kind": "smoke"
+     },
+     {
+      "at": [
+       88.9,
+       61.1
+      ],
+      "kind": "light",
+      "r": 5.3
+     },
+     {
+      "at": [
+       43.1,
+       113.5
+      ],
+      "kind": "light",
+      "r": 4.4
+     },
+     {
+      "at": [
+       132.0,
+       104.1
+      ],
+      "kind": "light",
+      "r": 4.4
+     },
+     {
+      "at": [
+       60.4,
+       65.9
+      ],
+      "kind": "light",
+      "r": 7.5
+     },
+     {
+      "at": [
+       134.5,
+       77.2
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       34.6,
+       78.9
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       109.9,
+       64.8
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       16.1,
+       98.0
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       14.6,
+       88.1
+      ],
+      "kind": "smoke"
+     },
+     {
+      "at": [
+       72.2,
+       67.3
+      ],
+      "kind": "light",
+      "r": 4.4
+     },
+     {
+      "at": [
+       112.6,
+       68.7
+      ],
+      "kind": "light",
+      "r": 4.4
+     },
+     {
+      "at": [
+       145.2,
+       94.7
+      ],
+      "kind": "light",
+      "r": 4.4
+     }
+    ]
+   },
+   {
+    "id": "grow_4_b",
+    "file": "grow_4_b.webp",
+    "cell": [
+     176,
+     208
+    ],
+    "anchor": [
+     88,
+     124
+    ],
+    "ground": [
+     88,
+     117.1
+    ],
+    "box": [
+     6,
+     51,
+     173,
+     130
+    ],
+    "solid": [
+     8,
+     52,
+     172,
+     129
+    ],
+    "footprint": 1.91,
+    "top": 72,
+    "scale": 1.0,
+    "bytes": {
+     "@0.5x": 2294,
+     "@1x": 5450,
+     "@2x": 13092
+    },
+    "stage": 4,
+    "variant": "b",
+    "minBuildings": 7,
+    "fx": [
+     {
+      "at": [
+       136.3,
+       97.8
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       76.9,
+       78.5
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       77.9,
+       67.4
+      ],
+      "kind": "smoke"
+     },
+     {
+      "at": [
+       95.3,
+       73.6
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       95.6,
+       62.0
+      ],
+      "kind": "smoke"
+     },
+     {
+      "at": [
+       58.4,
+       73.0
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       59.3,
+       62.4
+      ],
+      "kind": "smoke"
+     },
+     {
+      "at": [
+       131.7,
+       74.5
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       131.2,
+       63.9
+      ],
+      "kind": "smoke"
+     },
+     {
+      "at": [
+       33.0,
+       87.3
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       153.4,
+       90.0
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       155.2,
+       79.6
+      ],
+      "kind": "smoke"
+     },
+     {
+      "at": [
+       87.1,
+       61.1
+      ],
+      "kind": "light",
+      "r": 5.3
+     },
+     {
+      "at": [
+       132.9,
+       113.5
+      ],
+      "kind": "light",
+      "r": 4.4
+     },
+     {
+      "at": [
+       44.0,
+       104.1
+      ],
+      "kind": "light",
+      "r": 4.4
+     },
+     {
+      "at": [
+       115.6,
+       65.9
+      ],
+      "kind": "light",
+      "r": 7.5
+     },
+     {
+      "at": [
+       46.5,
+       76.4
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       45.8,
+       65.8
+      ],
+      "kind": "smoke"
+     },
+     {
+      "at": [
+       146.7,
+       80.0
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       71.2,
+       64.8
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       164.5,
+       99.3
+      ],
+      "kind": "light",
+      "r": 3.1
+     },
+     {
+      "at": [
+       103.8,
+       67.3
+      ],
+      "kind": "light",
+      "r": 4.4
+     },
+     {
+      "at": [
+       63.4,
+       68.7
+      ],
+      "kind": "light",
+      "r": 4.4
+     },
+     {
+      "at": [
+       30.8,
+       94.7
+      ],
+      "kind": "light",
+      "r": 4.4
+     }
+    ]
+   }
+  ]
+ },
+ "bytes": {
+  "@0.5x": 50650,
+  "@1x": 107532,
+  "@2x": 240662
+ }
+}
