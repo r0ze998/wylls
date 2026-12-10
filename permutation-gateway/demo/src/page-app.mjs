@@ -102,8 +102,10 @@ if (globalThis.document && villageLifeOn) pathFxChunk().then(({ installVillageLi
 // devnet page never install it. Effects off / reduced motion: the still figures. __wyllsCharMotion: the probe.
 import { charMotionWanted } from '../../../permutation-server/web/frontier/people/charmotion-hook.mjs';
 if (globalThis.document && charMotionWanted()) pathFxChunk().then(({ installCharMotion }) => {
+  // (the survey the map draws from: the page's own, or the demo switch's sample records laid over it — fx/demo.mjs board)
+  const survey = () => { try { return globalThis.__wyllsMap?.source?.()?.survey ?? fstate.FS?.survey ?? null; } catch { return fstate.FS?.survey ?? null; } };
   const hexOf = (p, q, tile) => { try { const h = fgeo.tileHex(p, q, tile); return h ? map.project(h.q, h.r) : null; } catch { return null; } };
-  globalThis.__wyllsCharMotion = installCharMotion(pageFx, { bus: fxbus, work: () => fstate.FS?.survey?.board?.work ?? null, chainNow: () => fstate.FS?.survey?.chainNow?.() ?? fstate.FS?.chain?.now?.() ?? 0, fields: () => globalThis.__wyllsMap?.art?.fields?.spots ?? null, viewer: () => fstate.FS?.citizen?.faction ?? null, hexOf });
+  globalThis.__wyllsCharMotion = installCharMotion(pageFx, { bus: fxbus, work: () => survey()?.board?.work ?? null, chainNow: () => survey()?.chainNow?.() ?? fstate.FS?.chain?.now?.() ?? 0, fields: () => globalThis.__wyllsMap?.art?.fields?.spots ?? null, viewer: () => fstate.FS?.citizen?.faction ?? null, hexOf });
 }, () => { /* no chunk: the figures as before */ });
 
 // the demo's single-player goal (its card, the castle flags on the map and the result screen: goalhud.mjs) and its

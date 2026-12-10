@@ -63,7 +63,7 @@ export const CM_DUST = Object.freeze({ life: 0.5, r0: 0.05, r1: 0.18, back: 0.24
 export const CM_LEADER = Object.freeze({ period: 6.2, sway: 0.014, lean: 0.023, glanceEvery: [10, 14], glanceHold: 1.2, glanceLean: 0.035 });
 export const CM_VICTORY = Object.freeze({ after: 0.4, hops: 2, hop: 0.7, crouch: 0.12, air: 0.38, height: 0.32, secs: 1.5, near: 2 });
 export const CM_DRILL = Object.freeze({ cycle: 1.25, thrust: 0.18, hold: 0.42, back: 0.75, lunge: 0.9, stamp: 0.4 });
-export const CM_WORK = Object.freeze({ hammer: 0.8, strike: 0.55, chips: 3, chipLife: 0.35, hoe: 1.4, cheer: 2.2, minR: 30, frameMs: 70, max: 10 });
+export const CM_WORK = Object.freeze({ height: 0.3, hammer: 0.8, strike: 0.55, chips: 3, chipLife: 0.35, hoe: 1.4, cheer: 2.2, minR: 30, frameMs: 70, max: 10 });
 
 // ------------------------------------------------------------------ pure poses
 const NONE = null;
@@ -112,6 +112,17 @@ export function dustPuffs(T, pace = 1.9, ph = 0, life = CM_DUST.life) {
     if (age >= life) break;
     out.push({ k: age / life, side: idx & 1 ? 1 : -1, idx });
   }
+  return out;
+}
+
+/**
+ * The dust of a walker whose clip is at `step` (0..1 of a cycle, planted at 0 and 0.5) and steps `pace` cycles a second:
+ * the same puffs as dustPuffs, read from the step alone (a set piece's column, a character's walk clip).
+ */
+export function dustAtStep(step, pace = 2, life = CM_DUST.life) {
+  if (!Number.isFinite(step) || !(pace > 0)) return [];
+  const half = frac(step) * 2, every = 1 / (2 * pace), out = [];
+  for (let j = 0; j < 4; j++) { const age = (frac(half) + j) * every; if (age >= life) break; out.push({ k: age / life, side: (Math.floor(half) + j) & 1 ? -1 : 1 }); }
   return out;
 }
 
@@ -181,7 +192,7 @@ export const clearVictories = () => { victories.length = 0; };
 export const victoriesNow = () => victories.map(v => ({ ...v }));
 
 // ------------------------------------------------------------------ what the hook hands the painters
-const stat = { hosts: 0, marchers: 0, puffs: 0, leaders: 0, victories: 0, drills: 0, builders: 0, farmers: 0, ms: 0, frames: 0 };
+const stat = { hosts: 0, marchers: 0, puffs: 0, leaders: 0, victories: 0, drills: 0, builders: 0, farmers: 0, home: false, scaffolds: 0, ms: 0, frames: 0 };
 let enabled = true;
 
 /** The pose of a board token (people/units.mjs paintToken), or null (the old path). */
@@ -209,6 +220,13 @@ function leadDust(t, pace, level = null) {
   stat.marchers++;
   return dustPuffs(t, pace, 0);
 }
+/** A walking figure whose own clip is at `step` (fx/pieces.mjs columns, a character's walk): `{lift, idle, puffs}` or null. */
+function walkOf(step, pace = 2, level = null) {
+  if (!enabled || !full(level) || !Number.isFinite(step)) return NONE;
+  stat.marchers++;
+  const up = Math.abs(Math.sin(frac(step) * TAU)), plant = (1 - up) ** 3, S = CM_STRIDE;
+  return { lift: S.lift * up, idle: { sx: 1 + S.squashX * plant, sy: 1 - S.squashY * plant + S.stretchY * up, dx: 0, frame: 0 }, puffs: dustAtStep(step, pace) };
+}
 /** A standing leader (people/onboard.mjs paintCharacter): `{dx, lean, lift, sx, sy}` or null. */
 function leaderOf(c, tok, level = null) {
   if (!enabled || !c || !full(level)) return NONE;
@@ -235,7 +253,7 @@ function nearVictory(tok, T) {
 }
 
 /** The hook's object (people/charmotion-hook.mjs setCharMotion). */
-export const charMotionApi = Object.freeze({ host: hostOf, march: marchOf, leadDust, leader: leaderOf, paintDust, stats: () => ({ ...stat }) });
+export const charMotionApi = Object.freeze({ host: hostOf, march: marchOf, walk: walkOf, leadDust, leader: leaderOf, paintDust, stats: () => ({ ...stat }) });
 
 // ------------------------------------------------------------------ the village at work (an 'over' painter)
 const SKIN = '#f0cfa4', DARK = 'rgba(34,24,16,0.9)', SHADOW = 'rgba(20,16,10,0.28)', CLOTH = ['#c4573a', '#6f8f45', '#d9a43c', '#8a5a3c'];
@@ -285,7 +303,8 @@ export function paintVillageWork(ctx, st) {
   stat.builders = 0; stat.farmers = 0;
   if (!enabled || st.mode !== 'full' || !(st.zoom * RADIUS >= CM_WORK.minR)) return 0;
   const T = st.t ?? fxT(), tiles = st.tiles ?? [], work = st.work ?? null, now = Number(st.chainNow ?? 0), R = RADIUS;
-  const H = Math.max(6 * (st.px ?? 1), 0.22 * R);
+  // (a worker is a little taller than village life's villagers, 0.22 R: it is the one doing the work the owner asked to see)
+  const H = Math.max(8 * (st.px ?? 1), CM_WORK.height * R);
   const vw = st.view && st.size ? { x: st.view.x, y: st.view.y, hw: st.size.width / (2 * st.zoom) + R * 2, hh: st.size.height / (2 * st.zoom) + R * 2 } : null;
   const inView = (x, y) => !vw || (Math.abs(x - vw.x) < vw.hw && Math.abs(y - vw.y) < vw.hh);
   const byId = new Map();
@@ -336,9 +355,10 @@ export function paintVillageWork(ctx, st) {
     if (x.item === 0 && copies.some(d => d <= now)) { farmer(t.x - R * 0.3, t.y + R * 0.18, `${t.q},${t.r},a`, 1); farmer(t.x + R * 0.28, t.y + R * 0.26, `${t.q},${t.r},b`, -1); }
   }
   // (the village's own scaffold: the first item of its queue, unless that building goes up on a plot of its own — as map/sprites.mjs)
+  stat.home = !!home; stat.scaffolds = 0;
   if (home) {
     const onPlot = d => (work.plots ?? []).some(x => !(x.p === work.p && x.q === work.q && x.tile === work.tile) && (x.copies ?? []).some(c => Number(c) === Number(d)));
-    for (const c of scaffoldsOf(work, now)) if (!c.queued && !(c.kind === 'build' && onPlot(c.doneAt))) { const a = scaffoldAt(home, c); builder(a.x, a.y, `s${c.slot}`); }
+    for (const c of scaffoldsOf(work, now)) if ((stat.scaffolds++, true) && !c.queued && !(c.kind === 'build' && onPlot(c.doneAt))) { const a = scaffoldAt(home, c); builder(a.x, a.y, `s${c.slot}`); }
   }
   // FARMING: the fields of the viewer's village that carry sheaves (one farmer a field, at most two)
   for (const [i, f] of (Array.isArray(st.fields) ? st.fields : []).slice(0, 2).entries()) farmer(f.x + R * 0.12, f.y + R * 0.05, `f${i}`, i % 2 ? -1 : 1);

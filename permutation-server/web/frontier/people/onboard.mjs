@@ -655,6 +655,9 @@ export function paintCharacter(ctx, tok, { s, t = 0, up = null, now = fxSecs(), 
 function paintStanding(ctx, x, y, u, { key, own, pose, alpha = 1, up = null, breath = 0, sway = null }) {
   paintContactShadow(ctx, x, y, u, alpha);
   paintYoursRing(ctx, x, y, u, alpha, own);
+  // (char-motion, demo only behind its switch: a walking character raises dust at the walk clip's plants; null = as before)
+  const cmW = pose.motion === 'walk' ? charMotion() : null, wd = cmW ? cmW.walk(pose.share, 1) : null;
+  if (wd) cmW.paintDust(ctx, x, y, characterHeight(u) * 0.62, wd.puffs, 1, alpha);
   let drawn = false;
   if (sway) {
     // (char-motion: about its feet — a sway and a lean that follows it, a hop with its squash; the shadow and the ring stay on the ground)

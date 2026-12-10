@@ -24,6 +24,7 @@
 // and banners carry the information).
 import { RADIUS, FLATTEN } from '../../map.mjs';
 import { paintMini } from '../people/minis.mjs';
+import { charMotion } from '../people/charmotion-hook.mjs';
 import { baseDisc, unitFigure } from '../people/units.mjs';
 import { battleScale, crossedSwords } from '../people/battle.mjs';
 import { clamp01, lerp, span, inQuad, inCubic, outQuad, outCubic, outExpo, outBack, envelope } from './ease.mjs';
@@ -217,7 +218,12 @@ function sealed(a, env) {
 const figure = (ctx, x, y, s, kind, o) => stood(ctx, x, y, () => figureFlat(ctx, x, y, s, kind, o));
 /** How much of a miniature's baked cast shadow the figures of a file or a muster keep (people/minis.mjs `shade`): they stand close, the full shadows ran into one dark band. */
 export const FILE_SHADE = 0.45;
-const figureFlat = (ctx, x, y, s, kind, o) => { if (!paintMini(ctx, x, y, s, kind, { shade: FILE_SHADE, ...o })) { baseDisc(ctx, x, y, s, o.faction, { alpha: o.alpha }); unitFigure(ctx, x, y - s * 0.02, s, kind, o); } };
+const figureFlat = (ctx, x, y, s, kind, o) => {
+  // (char-motion, demo only behind its switch: a walking file's stride and dust — people/charmotion-hook.mjs; null = as before)
+  const cm = o.walking ? charMotion() : null, w = cm ? cm.walk(o.step, 2.1) : null;
+  if (w) { cm.paintDust(ctx, x, y, s, w.puffs, o.face ?? 1, o.alpha ?? 1); if (!paintMini(ctx, x, y - w.lift * s, s, kind, { shade: FILE_SHADE, ...o, idle: w.idle })) { baseDisc(ctx, x, y, s, o.faction, { alpha: o.alpha }); unitFigure(ctx, x, y - s * 0.02, s, kind, o); } return; }
+  if (!paintMini(ctx, x, y, s, kind, { shade: FILE_SHADE, ...o })) { baseDisc(ctx, x, y, s, o.faction, { alpha: o.alpha }); unitFigure(ctx, x, y - s * 0.02, s, kind, o); }
+};
 
 /** How long the departing column is on the map (s), and how far along its route it walks (tiles). */
 export const COLUMN_SECS = 2.8;
