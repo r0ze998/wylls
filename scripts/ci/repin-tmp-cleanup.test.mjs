@@ -95,6 +95,48 @@ for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
   });
 }
 
+// verify-pr680: a process the worker started (a tar still extracting, a scanner) used to run on after a signal to the
+// supervisor alone (a command timeout) and keep writing into the dir while it was removed: ENOTEMPTY → uncaught throw,
+// exit 1, the dir left behind. The PR side's scanner here writes into its cwd (inside the dir) for up to 8 s and only
+// stops when it is signalled; the supervisor now signals the worker's descendants and retries the removal.
+const WRITING_SCANNER = `import { writeFileSync, mkdirSync } from 'node:fs';
+writeFileSync(process.env.REPIN_TEST_SLOW_PID, String(process.pid));
+const t0 = Date.now();
+for (let i = 0; Date.now() - t0 < 8000; i++) { try { mkdirSync('w/' + (i % 50), { recursive: true }); writeFileSync('w/' + (i % 50) + '/f' + i, 'x'); } catch {} }
+`;
+test('SIGTERM to the supervisor alone while a descendant still writes into repin-sides-*: exit 143, the dir is gone, the writer stopped', async () => {
+  const f = fixture();
+  let slowPid = null;
+  try {
+    f.git('checkout', '-q', '-b', 'pr');
+    f.write('scripts/ci/scan-node-key-tests.mjs', WRITING_SCANNER);
+    f.git('add', '-A', '--', '.'); f.git('commit', '-q', '-m', 'pr: a scanner that keeps writing');
+    f.git('checkout', '-q', 'main');
+    const pidFile = path.join(f.dir, 'slow.pid');
+    const child = spawn(process.execPath, [f.tool, '--main', 'main', '--pr', 'pr'], { cwd: f.dir, env: runEnv(f.tmp, { REPIN_TEST_SLOW_PID: pidFile }), stdio: ['ignore', 'pipe', 'pipe'] });
+    let err = '';
+    child.stderr.on('data', d => { err += d; });
+    child.stdout.resume();
+    const exited = new Promise(r => child.on('exit', (code, signal) => r({ code, signal })));
+    for (let i = 0; i < 600 && !existsSync(pidFile); i++) await sleep(50);
+    assert.ok(existsSync(pidFile), `the writing scanner started (stderr: ${err})`);
+    slowPid = Number(readFileSync(pidFile, 'utf8'));
+    await sleep(300);
+    child.kill('SIGTERM');
+    const { code, signal } = await exited;
+    assert.equal(signal, null);
+    assert.equal(code, 143, err);
+    assert.deepEqual(sidesIn(f.tmp), [], 'the temp dir is gone after the signal');
+    let alive = true;
+    for (let i = 0; i < 40 && alive; i++) { try { process.kill(slowPid, 0); await sleep(50); } catch { alive = false; } }
+    assert.equal(alive, false, 'the writer got the signal too (not left running)');
+    slowPid = null;
+  } finally {
+    if (slowPid) { const cmd = spawnSync('ps', ['-o', 'command=', '-p', String(slowPid)], { encoding: 'utf8' }).stdout; if (cmd.includes(f.dir) || cmd.includes('repin-sides-')) { try { process.kill(slowPid, 'SIGKILL'); } catch {} } }
+    f.rm();
+  }
+});
+
 test('a normal run (exit 0) and a refused argument (exit 64) leave no repin-sides-* dir; the exit codes are unchanged', () => {
   const f = fixture();
   try {

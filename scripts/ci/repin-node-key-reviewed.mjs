@@ -81,7 +81,9 @@ const MARKER = /^(<<<<<<<|=======|>>>>>>>|\|\|\|\|\|\|\|)( |$)/;
 //      names no live process, and that no process holds open or as cwd (`lsof`); when lsof cannot run, nothing is swept;
 //   2. creates the dir, runs this same file as the worker (REPIN_SIDES_CHILD=<dir>; stdio inherited, the same argv),
 //      and removes the dir when the worker exits; the worker's exit code is passed on unchanged;
-//   3. on SIGINT/SIGTERM/SIGHUP forwards the signal to the worker, removes the dir once the worker is gone, and exits
+//   3. on SIGINT/SIGTERM/SIGHUP forwards the signal to the worker and to the worker's descendants (git/tar/scanner,
+//      listed with ps just before; verify-pr680), removes the dir once the worker is gone (retrying while a dying tar
+//      still writes), and exits
 //      with 128+signo (143 for SIGTERM: what the shell reported when the old single process was killed).
 // The worker keeps its own 'exit' cleanup (a normal end or die() removes the dir before the supervisor does).
 const SIDES_PREFIX = 'repin-sides-';
@@ -138,12 +140,30 @@ if (childTmp !== undefined) {
   sweepStale();
   const dir = mkdtempSync(join(os.tmpdir(), SIDES_PREFIX));
   writeFileSync(join(dir, '.owner'), `${process.pid}\n${lstartOf(process.pid) ?? ''}\n`);
-  const clean = () => rmSync(dir, { recursive: true, force: true });
+  // retries: a git/tar the worker started can still be writing into the dir for a moment after a signal (verify-pr680:
+  // SIGTERM during `tar -xf` → ENOTEMPTY → uncaught throw, exit 1, the dir left behind in 3 of 8 runs)
+  const clean = () => {
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+    catch (e) { console.error(`repin-node-key-reviewed: could not remove ${dir} (${e.code ?? e.message}); the next run's sweep removes it after 2 h`); }
+  };
+  // the worker's own descendants (git / tar / scanner), read while the worker is still their parent; spawnSync in the
+  // worker cannot pass a signal on, so without this they ran on (orphaned) and kept writing into the dir being removed
+  const descendants = root => {
+    const r = spawnSync('ps', ['-axo', 'pid=,ppid='], { encoding: 'utf8' });
+    if (r.status !== 0) return [];
+    const kids = new Map();
+    for (const l of r.stdout.split('\n')) { const [p, pp] = l.trim().split(/\s+/).map(Number); if (p && pp) kids.set(pp, [...(kids.get(pp) ?? []), p]); }
+    const out = [], todo = [root];
+    while (todo.length) for (const k of kids.get(todo.pop()) ?? []) { out.push(k); todo.push(k); }
+    return out;
+  };
   const child = spawn(process.execPath, [fileURLToPath(import.meta.url), ...process.argv.slice(2)], { stdio: 'inherit', env: { ...process.env, REPIN_SIDES_CHILD: dir } });
   let caught = null;
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => {
     caught ??= sig;
+    const below = child.exitCode === null && child.signalCode === null ? descendants(child.pid) : [];
     try { child.kill(sig); } catch {}
+    for (const pid of below) { try { process.kill(pid, sig); } catch {} }
     setTimeout(() => { clean(); process.exit(128 + os.constants.signals[caught]); }, 5000).unref?.(); // the worker never ignores these; a fallback only
   });
   child.on('error', e => { clean(); console.error(`repin-node-key-reviewed: cannot start the worker: ${e.code ?? ''} ${e.message}\nnothing was written`); process.exit(1); });
