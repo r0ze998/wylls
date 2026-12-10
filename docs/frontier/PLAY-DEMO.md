@@ -352,6 +352,17 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   The marker's half-way warning keeps its own words and gets the same tail. Until the page has read your own village
   (the first moments after joining), warnings have no tail (`demo/src/goalhud.mjs` `canWords`, `hud/outlook.mjs`
   `answerOf`).
+- **While the guide runs, the panel and the village drawer repeat its step** (fix-lp85-advice, owner Q-LP85-2 ★a;
+  loop-play85 LP85-13). Until the guide reaches 6/6 (or you close it with "Close the guide", or turn it off), "While you
+  wait" keeps its timers but shows no "Looking ahead" and no "Things you can do": in their place it says the guide's
+  current step — "Guide 1/6: First build", its sentence ("On the Village tab, put up your first building: a Farm or a
+  Lumber camp.") and the same button as the top strip ("Open the build list"). The village drawer opens with the same
+  step on top, and the card that does it stands first under the village's name with a gold edge: the build card for the
+  first building, the troops card for Train and Form (also while the first building is under way, when the guide says to
+  prepare troops). The march and castle steps move no card. After 6/6, or with the guide closed, the panel and the drawer
+  are as described below. On a phone, the guide row under the village plate is unchanged (it can still show a "Looking
+  ahead" button such as "Build: Mine (best tile)" while the guide says "Open the build list", owner Q-LP45-1 (a); asked
+  again as Q-FLP85A-2).
 - **Looking ahead** (owner Q-LP44-1 a; in the "While you wait" panel). Between orders the panel says what
   limits your next 200 troops (of the kind of your first host; Spearmen without one) and when: "Next 200 Spearmen: Food 81/120 · Ore 45/40 ✓ · Gold 155/20 ✓ — ready about turn 95."
   (no line while a host can march now; "— you can train them now." when every store already covers them; "not at your

@@ -630,7 +630,9 @@ export function panelMarkup(FS, d = drawerOf(FS)) {
   if (d.kind === 'wait' || d.kind === 'join') return [...parts, joinScreen.render(FS)];
   // a dock tab keeps one line of the selection (the inspector itself opens from the map)
   if (FS.selected) parts.push(inspect.renderBrief(FS, terrainRef));
-  if (d.kind === 'holding') parts.push(holdingScreen.render(FS));
+  // (fix-lp85-advice, owner Q-LP85-2 ★a: while the guide runs the village drawer repeats its current step on top, and the
+  //  card that does it stands first — screens/onboarding.mjs guideStepNow; after 6/6 or dismissed, as before)
+  if (d.kind === 'holding') { const g = onboardingCard.guideStepNow(FS); parts.push(onboardingCard.renderGuideRepeat(FS, g), holdingScreen.render(FS, { guideStep: g?.id ?? null })); }
   // (fix-loop5, L5-10: the exploration card only where there is a scout or an exploration to speak of)
   else if (d.kind === 'hosts') parts.push(hostScreen.render(FS), exploreScreen.exploreRelevant(FS, hostScreen.hostRows(FS)) ? exploreScreen.render(FS) : '');
   else if (d.kind === 'marches') {
