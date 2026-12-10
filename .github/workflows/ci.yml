@@ -135,6 +135,14 @@ jobs:
         run: |
           node scripts/ci/doc-links.mjs --baseline scripts/ci/doc-links-baseline.txt
           scripts/ci/node-keyfree.sh scripts/ci doc-links.test.mjs
+      # guard-docs (D-merge-train-15): the walletless demo guide's `file:line` references (PLAY-DEMO EN + JA, section 7a
+      # "Code:") are on the lines their anchors are on today, and no line reference stands anywhere else in the guides.
+      # A train's helper only shifted the old numbers, so old errors stayed (an inverted range, functions 13 lines off).
+      # After a merge: node scripts/ci/demo-doc-refs.mjs --write
+      - name: Docs, the demo guide's code line references are current (no network)
+        run: |
+          node scripts/ci/demo-doc-refs.mjs
+          scripts/ci/node-keyfree.sh scripts/ci demo-doc-refs.test.mjs
       # mute-audio-ci (r0ze 2026-12-01: workers' headless Chromium played the demo BGM out loud): every browser start in
       # the repository (Playwright launch, a hand-started Chrome for CDP, a shell/workflow command line) has --mute-audio,
       # through scripts/browser/muted.mjs; the only way out is muted(…, { audible: '<why>' }), listed by the scan.
@@ -1895,7 +1903,9 @@ jobs:
       # --keyless and nothing else: joined by the in-page world's keyless test join (testPlay.join), the host by the world's
       # test premise (testPlay.placeHost) — the start button is never pressed, no order is sent, and the run fails if
       # anything but the load-time Ed25519 test signed. The signed run (Train / Form a host orders, the form card, the
-      # other sizes) stays in key-tests.
+      # other sizes) stays in key-tests. guard-docs (owner Q-V699-1 (a), r0ze 2026-12-11 03:26): check-ci-keyfree.py now
+      # counts a file that imports a demo smoke as a smoke and lets only this one through, run plainly as below and
+      # without --act / --loop / --claim (docs/ci/KEY-FREE-CI.ja.md).
       - name: Walletless demo, hit-test after joining at two phone sizes (Playwright; keyless test join, only the load-time Ed25519 test signs)
         if: matrix.shard == '3/3'
         working-directory: permutation-gateway/demo
