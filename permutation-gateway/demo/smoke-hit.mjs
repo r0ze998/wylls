@@ -3,7 +3,15 @@
 // overlays (the Travelers button, the goal card, the markers). Headless Chromium on the REAL Pages host name (dist/ routed
 // in the browser, as smoke-travelers.mjs: no socket, every other request refused and counted).
 //
-//   node smoke-hit.mjs [--lang en,ja] [--view 360x640,390x844,768x1024,1280x800] [--pre-join] [--shots DIR]
+//   node smoke-hit.mjs [--lang en,ja] [--view 360x640,390x844,768x1024,1280x800] [--pre-join | --keyless] [--shots DIR]
+//
+// --keyless (triage-hit-postjoin, owner Q-THP-1 (a), r0ze 2026-12-10 23:27): the screens after joining WITHOUT a key. The
+// start button is never pressed: the viewer joins by the in-page world's keyless test join (testPlay.join, as
+// postjoin-landing-check.mjs), and the host the host card / march card / order sheet need is the world's test premise
+// (testPlay.placeHost) — no session key, so the page's Train and "Form a host" orders and the "form card" are left to
+// the signed run (no flag: the manual key-tests job). At the end nothing but the load-time Ed25519 test may have signed
+// and no private key but the fixed sample seeds may have been made (counted as --pre-join counts them). Pull requests
+// run it through postjoin-hit-check.mjs, which can run nothing else.
 //
 // On each screen — the nation picker (start button), the village card (Build / Train …, its name), the guide pill, the
 // host card (March), the order sheet (cancel), the drawers, a report — the browser's own elementFromPoint at the centre of
@@ -21,8 +29,9 @@ import { muted } from '../../scripts/browser/muted.mjs';
 
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, origin: { type: 'string', default: 'https://r0ze998.github.io' }, prefix: { type: 'string', default: '/wylls/' },
-  lang: { type: 'string', default: 'en,ja' }, view: { type: 'string', default: '360x640,390x844,768x1024,1280x800' }, 'pre-join': { type: 'boolean', default: false }, shots: { type: 'string' }, nation: { type: 'string', default: '2' },
+  lang: { type: 'string', default: 'en,ja' }, view: { type: 'string', default: '360x640,390x844,768x1024,1280x800' }, 'pre-join': { type: 'boolean', default: false }, keyless: { type: 'boolean', default: false }, shots: { type: 'string' }, nation: { type: 'string', default: '2' },
 } });
+if (opt['pre-join'] && opt.keyless) { console.error('smoke-hit: --pre-join and --keyless are two different runs'); process.exit(64); }
 const say = (...a) => console.log(...a), sleep = ms => new Promise(r => setTimeout(r, ms));
 const fails = [];
 let TAG = '';
@@ -106,6 +115,11 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
       return sign.apply(this, a);
     };
   });
+  // the game's own sound off before any script of the page runs (r0ze 2026-12-08: muted in the page too; as postjoin-landing-check.mjs)
+  await context.addInitScript(() => {
+    try { localStorage.setItem('ps-ffx:v1', JSON.stringify({ v: 1, muted: true })); localStorage.setItem('wylls-bgm:v1', JSON.stringify({ v: 1, on: false })); localStorage.setItem('wylls-bell:v1', JSON.stringify({ v: 1, on: false })); } catch {}
+    document.addEventListener('play', e => { if (e.target && 'muted' in e.target) e.target.muted = true; }, true);
+  });
   const page = await context.newPage(), problems = [];
   page.on('pageerror', e => problems.push(`page error: ${e.message}`));
   page.on('console', m => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
@@ -151,29 +165,52 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
   await screen('picker chosen', ['[data-stable="join-go"]']);
   }
   if (!opt['pre-join'] && !sideways) {
-    const dump = async () => { if (process.env.HIT_DUMP) say('    acts:', await page.evaluate(() => [...document.querySelectorAll('button,[data-act]')].filter(e => e.getClientRects().length).map(e => `${e.dataset.act ?? ''}|${e.dataset.hand ?? e.dataset.pop ?? ''}|${e.className.split(' ').slice(0, 2).join('.')}`).join('  '))); };
-    await press('[data-stable="join-go"]:not([disabled])');
+    const dump = async () => { if (process.env.HIT_SIGNS) say('    signs:', JSON.stringify(await page.evaluate(() => [globalThis.__smokeSigns, globalThis.__smokePreflight, globalThis.__smokeOtherKeys]))); if (process.env.HIT_DUMP) say('    acts:', await page.evaluate(() => [...document.querySelectorAll('button,[data-act]')].filter(e => e.getClientRects().length).map(e => `${e.dataset.act ?? ''}|${e.dataset.hand ?? e.dataset.pop ?? ''}|${e.className.split(' ').slice(0, 2).join('.')}`).join('  '))); };
+    if (opt.keyless) {
+      const faction = await page.evaluate(n => { const b = document.querySelectorAll('[data-act="pick-faction"]')[n]; return Number(b?.dataset.faction ?? b?.dataset.nation ?? n); }, Number(opt.nation));
+      const j = await page.evaluate(async f => { const r = await (await globalThis.__wyllsDemo.world()).testPlay.join(f); return { ok: r?.ok ?? null, code: r?.code ?? null }; }, faction);
+      check(j.ok === true, `joined nation ${faction} by the world's keyless test join${j.ok ? '' : ` (${j.code})`}`);
+    } else await press('[data-stable="join-go"]:not([disabled])');
     for (let i = 0; i < 160 && !(await world()).me; i++) await sleep(250);
     check(!!(await world()).me, 'joined');
     await sleep(2500);
     await screen('welcome');
     await closeDrawer();
     // a traveler at the village makes the button its widest ("Travelers · 2 visiting"): the widest text it can have is put in
-    await page.evaluate(() => { globalThis.__hitWide = setInterval(() => { const b = document.getElementById('demo-trav-list'); const t = document.documentElement.lang === 'en' ? 'Travelers · 3 visiting' : '旅人・3人が来訪中'; if (b && b.textContent !== t) b.textContent = t; }, 50); });
+    // (triage-hit-postjoin: INTO the button's own parts — src/travelhud.mjs renderList: the words in .tl-full, the visitor
+    //  count in .tl-mini's <b> — never over them. Writing the button's textContent removed both parts, so on an upright
+    //  phone the compact chip of owner Q-503B-1 (a) could not be shown — "compact" then still held the full words — and
+    //  the button found no place at 360x640 beside the village card: "the Travelers button is there (hidden)")
+    await page.evaluate(() => { globalThis.__hitWide = setInterval(() => { const b = document.getElementById('demo-trav-list'); if (!b) return; const t = document.documentElement.lang === 'en' ? 'Travelers · 3 visiting' : '旅人・3人が来訪中';
+      const full = b.querySelector('.tl-full'), count = b.querySelector('.tl-mini b');
+      if (full && full.textContent !== t) full.textContent = t;
+      if (count && count.textContent !== '3') count.textContent = '3'; }, 50); });
     await screen('village', VILLAGE, { pill: true });
+    const parts = await page.evaluate(() => { const b = document.getElementById('demo-trav-list'); return { full: b?.querySelector('.tl-full')?.textContent ?? null, count: b?.querySelector('.tl-mini b')?.textContent ?? null, kids: b?.children.length ?? 0 }; });
+    check(parts.kids === 2 && /3/.test(parts.full ?? '') && parts.count === '3', `village: the Travelers button keeps its two parts with the widest words in them (${JSON.stringify(parts)})`);
     await dump();
     // the village card's own cards: Build, Train (trains), Form a host (forms), then the host's card
     await press('.hand-build'); await screen('build card', ['.hand-pop [data-act="build"]']);
     await press('.hand-train'); await screen('train card', ['.hand-pop [data-act="train"]']);
     await dump();
-    await press('.hand-pop .pop-presets button:last-child', 2000);
-    await press('.hand-pop [data-act="train"]:not([disabled])');
-    for (let i = 0; i < 30 && !((await world()).me.reserve[0] >= 100); i++) await sleep(300);
-    await sleep(1200);
-    if (!(await page.locator('.hand-pop [data-act="muster"]').count())) await press('.hand-muster');
-    await screen('form card', ['.hand-pop [data-act="muster"]']);
-    await press('.hand-pop .pop-presets button:last-child', 2000);
-    for (let i = 0; i < 4 && !(await world()).me.hosts.length; i++) { await press('.hand-pop [data-act="muster"]:not([disabled])', 4000); await sleep(2500); }
+    if (opt.keyless) {
+      // (--keyless: no session key, so the page's Train and "Form a host" orders cannot be sent — they and the "form card"
+      //  stay with the signed run in key-tests. The host the next screens need is the world's own test premise, placeHost:
+      //  500 troops of the viewer's village standing on its tile, nothing ordered, nothing signed)
+      const made = await page.evaluate(async () => { const w = await globalThis.__wyllsDemo.world(), me = w.summary().me; const r = w.testPlay.placeHost({ p: me.village[0], q: me.village[1], tile: me.tile }, 500); return { ok: r?.ok ?? null, code: r?.code ?? null }; });
+      check(made.ok === true, `a host stands at the village by the world's test premise${made.ok ? '' : ` (${made.code})`}`);
+      if (await page.locator('.hand-pop .pop-x').count()) await press('.hand-pop .pop-x', 1500);
+      await sleep(2500);
+    } else {
+      await press('.hand-pop .pop-presets button:last-child', 2000);
+      await press('.hand-pop [data-act="train"]:not([disabled])');
+      for (let i = 0; i < 30 && !((await world()).me.reserve[0] >= 100); i++) await sleep(300);
+      await sleep(1200);
+      if (!(await page.locator('.hand-pop [data-act="muster"]').count())) await press('.hand-muster');
+      await screen('form card', ['.hand-pop [data-act="muster"]']);
+      await press('.hand-pop .pop-presets button:last-child', 2000);
+      for (let i = 0; i < 4 && !(await world()).me.hosts.length; i++) { await press('.hand-pop [data-act="muster"]:not([disabled])', 4000); await sleep(2500); }
+    }
     const host = (await world()).me.hosts[0];
     check(!!host, `a host is formed (${host?.troops})`);
     for (let i = 0; i < 8; i++) { const w = await world(), h = w.me.hosts[0]; if (h && h.state === 1 && h.readyBell < w.turn) break; await skip(1); }
@@ -193,7 +230,10 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
     await press('[data-act="compose-close"]');
     await closeDrawer();
     if (await page.locator('.hand [data-act="hand-close"]').count()) await press('.hand [data-act="hand-close"]', 2000);
-    await screen('plate and guide', width < 760 ? ['[data-act="ob-go"]'] : [], { pill: true });
+    // (triage-hit-postjoin: the phone's guide row is named by its own class, .next-row-go — hud/hud.mjs renderNextRow —, not
+    //  by what its press does: since recs-lp45-46 (owner Q-LP45-1 (a), 2026-12-02) the demo's row carries the wait panel's
+    //  first press, "Build: Farm (best tile)" = data-act "build", where it was "Open the build list" = data-act "ob-go")
+    await screen('plate and guide', width < 760 ? ['.next-row-go'] : [], { pill: true });
     await dump();
     for (const t of ['holding', 'hosts', 'marches', 'nation', 'more']) { if (await page.locator(`#tabs [data-tab="${t}"]`).count()) { await tab(t); await screen(`drawer ${t}`); await closeDrawer(); } }
     await screen('map again', [], { pill: true });
@@ -217,7 +257,7 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
     check(await page.locator('#demo-trav-panel').isHidden() && await page.evaluate(() => document.getElementById('panel').dataset.drawer === 'open'), 'a press on a tab closes the list and opens the tab');
     await closeDrawer();
   }
-  if (opt['pre-join']) {
+  if (opt['pre-join'] || opt.keyless) {
     const g = await page.evaluate(() => [globalThis.__smokeSigns, globalThis.__smokePreflight, globalThis.__smokeOtherKeys]);
     check(g[0] === 0 && g[1] <= 1, `nothing signed but the load-time preflight (other ${g[0]}, preflight ${g[1]})`);
     check(Array.isArray(g[2]) && g[2].length === 0, `no private key but the fixed sample seeds (${g[2]?.join(', ') || 'none'})`);

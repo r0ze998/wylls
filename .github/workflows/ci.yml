@@ -1887,6 +1887,24 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 3
         run: node postjoin-landing-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang en,ja
+      # triage-hit-postjoin (owner Q-THP-1 (a), r0ze 2026-12-10 23:27): the hit-test AFTER joining at two phone sizes
+      # (360x640, 390x844) x EN/JA — welcome, village card, Build / Train cards, host card, March card, order sheet, guide row,
+      # drawers, a report, the Travelers list: no control under a demo overlay, the named controls answer a tap at their
+      # centre. Until now only the manual key-tests job ran it (it joins through the page and signs), so two stale
+      # expectations of the script and one real overlap stood unseen on main. postjoin-hit-check.mjs is smoke-hit.mjs
+      # --keyless and nothing else: joined by the in-page world's keyless test join (testPlay.join), the host by the world's
+      # test premise (testPlay.placeHost) — the start button is never pressed, no order is sent, and the run fails if
+      # anything but the load-time Ed25519 test signed. The signed run (Train / Form a host orders, the form card, the
+      # other sizes) stays in key-tests.
+      - name: Walletless demo, hit-test after joining at two phone sizes (Playwright; keyless test join, only the load-time Ed25519 test signs)
+        if: matrix.shard == '3/3'
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 8
+        run: node postjoin-hit-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 360x640,390x844 --lang en,ja
       # demo-overlay-perf (verify-pr336 Q-V336-1): the demo's overlays are placed again only when something moved, not every
       # frame — on a resting page no overlay layer is rebuilt with what it already shows, layouts stay under half a frame's,
       # a hidden tab runs no overlay frame, and after a pan every camp marker sits on its tile. --pre-join: the start button is
@@ -1969,7 +1987,8 @@ jobs:
       # list open, the panel never under the top bar / dial and its Close answers, placed within two frames of Talk, a walking
       # marker one element). --pre-join: the start button is never pressed, only the load-time Ed25519 test signs (counted).
       # Q-FL33-1 = yes (r0ze 2026-11-29 15:03): this pre-join hit-test is part of the owner-approved exception above; smoke-hit
-      # counts signatures and private keys as smoke.mjs does. The post-join hit-test (it joins and signs) stays in key-tests.
+      # counts signatures and private keys as smoke.mjs does. The post-join hit-test that joins through the page and signs stays
+      # in key-tests; its keyless half runs in shard 3/3 (postjoin-hit-check.mjs, owner Q-THP-1 (a)).
       - name: Walletless demo, pre-join hit-test and travelers placement at 9 screen sizes (Playwright; only the load-time Ed25519 test signs)
         if: matrix.shard == '1/3'
         working-directory: permutation-gateway/demo
