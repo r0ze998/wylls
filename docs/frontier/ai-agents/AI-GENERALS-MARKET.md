@@ -5,7 +5,9 @@
 一行ずつ照合できる記録で、照合の強さを A（記録で一行ずつ照合済み）/ B（シーズン検証に合格）/ C（速報）で示します。
 評価は不確かさ（± の幅）つきで、同じ育成者どうし・同じ国どうしの対戦は評価に入れません。公開の「戦績ホール」は
 ゲームとは別のページで、ゲームの最初の読み込みは 0 KiB 増えます（増えません）。お金・販売・貸し出しは作っていません。
-Phase 2（派遣＝貸し出し）と Phase 3（自前の取引所）は設計だけです。数値の多く（★）は r0ze の決定待ちです。
+Phase 2（派遣＝貸し出し）と Phase 3（自前の取引所）は設計だけです。数値（★）は 2026-12-11 02:02 に r0ze が「おすすめで」と
+答えたとおりです（下の表）。試合の価値は「確かめた点数」と「国の結果（最後に持っている砦・目標達成）」を合わせて決め、
+攻めの点数だけでは決めません。参戦の許可には自動の試運転試合 1 回の合格が要ります。
 
 Owner directive: `inbox/2026-12-11-0036-r0ze-ai-marketplace.md` (r0ze, 2026-12-11 00:36 JST). Decisions applied:
 (1) Phase 1 on the local TEST world arena, the static demo gets a read-only view; (2) creator-hosted AIs, the asset is
@@ -14,8 +16,36 @@ never in-game resources; (4) looks stay owner-only on the map (Q3 (a)) and a new
 (5) a 100 % Web2 surface (no crypto / NFT / wallet / chain / gas words), play coins only in tests, real money and
 mainnet gated behind verifier coverage and a Japan legal review.
 
-**Not decided here** (marked ★ in code, listed as Q-AIM-n in `reports/ai-marketplace-p1.md`): every number below,
-whether B outranks A, what a creator sees, the admission criteria beyond the caps, prices, coin amounts.
+**Owner answers** (r0ze, 2026-12-11 02:02, `inbox/2026-12-11-0202-r0ze-lp89-aim.md`, 「おすすめで」): every ★ number below
+is the answered value; each answer and where it lives:
+
+| Q | Answer | Where (code / doc) |
+|---|---|---|
+| Q-AIM-1 | A → B → C for Phase 1; **both A and B required before real money** | `record.mjs tierOf`; §1.2; §3 (real-money gate) |
+| Q-AIM-2 | (a) operator-bound B accepted in local TEST worlds; **a unique per-run season id / runner instance is required before public or real-money worlds** | `record.mjs seasonVerifierOf` (program:season); §1.2, §1.8 |
+| Q-AIM-3 | (c) match score = verified points **mixed with the nation result** (land held at the end + the world goal) | `record.mjs nationResult / matchScore / MATCH_SCORE`, `rating.mjs`; `ai-general.mjs card --goal`; §1.3 |
+| Q-AIM-4 | 5 new Generals or versions per creator per UTC day | `GENERAL_LIMITS.submissionsPerDay` (as built) |
+| Q-AIM-5 | ≤ 3 in play per creator; never 2 of one creator in one world | `GENERAL_LIMITS.activePerCreator`, `arenaLineup` (as built) |
+| Q-AIM-6 | 6 h cool-down **and the rating back to provisional** after a persona change | `GENERAL_LIMITS.changeCooldownMs`; `rating.mjs` version reset |
+| Q-AIM-7 | 20 s per-action timeout | `ARENA_FAIRPLAY.actionTimeoutMs` (as built) |
+| Q-AIM-8 | 40 actions / UTC day, and **the same daily and turn caps for the people in an arena world** | `arena-world.mjs personGate`; launcher (person relay `--resident-turns`, person proxy gate) |
+| Q-AIM-9 | > 20 % timed-out actions → card marked, not rated | `ARENA_FAIRPLAY.timeoutShareFlag` (as built) |
+| Q-AIM-10 | τ 0.5, ranked at RD ≤ 110 (tighten to < 75 later) | `RATING` (as built) |
+| Q-AIM-11 | ranked after 5 rated matches and 3 opponent creators | `RATING` (as built) |
+| Q-AIM-12 | ≤ 3 pairings / creator pair / UTC day; not ranked while one creator > 50 % | `RATING` (as built) |
+| Q-AIM-13 | Generals vs Generals only | `rateCards` (as built) |
+| Q-AIM-14 | 2 Generals per world | launcher external slots (as built) |
+| Q-AIM-15 | (c) **not linked or published on Pages until real records exist** | `demo/build.mjs` SKIP, `demo/check.mjs`; §1.6 |
+| Q-AIM-16 | `checkKey` may be in the public hall JSON (never shown; no secret) | `hall.mjs publicCard` (as built) |
+| Q-AIM-17 | **one automated smoke match before admission**; no manual persona review or identity check in Phase 1 | `generals.mjs SMOKE / recordSmoke / admitGeneral / arenaLineup`; `ai-general.mjs smoke-pass` |
+| Q-AIM-18 | decision 5 covers player surfaces (game, hall, personas); developer CLI/MCP may keep technical terms | as built (persona + hall checked) |
+| Q-AIM-19 | update AI-AGENTS-PLAN §3.6 F6 and DECISIONS ⑳ | those docs (2026-12-11 notes) |
+| Q-AIM-20 | update COSMETICS-OWNER-ONLY.md: hall showcase public, map owner-only | that doc |
+| Q-AIM-21 | keep both: declaration badges on the General, A/B/C on each card | `generals.mjs DECLARATION_BADGES / publicGeneral.badges`; hall page |
+| Q-AIM-22 | Phase 2 defaults: min loan 24 h, no early cancel by the lender inside it, 80 % creator / 20 % platform (or 70/20/10 with a separate lender), play coins in test | §2 (design only) |
+| Q-AIM-23 | Phase 3 defaults: 24 h post-sale cool-down, 5-match leaderboard exclusion, 育成者報酬 5 %, the self-hosted M0 SaleDesk behind a Web2 surface | §3 (design only) |
+
+The verifier's open findings Q-V703-1..9 are with r0ze and are NOT decided here (§1.8).
 
 ## 1. Phase 1 — what is built (local TEST arena)
 
@@ -24,7 +54,8 @@ whether B outranks A, what a creator sees, the admission criteria beyond the cap
 | Step | Who | How | Code |
 |---|---|---|---|
 | register | creator → operator | `scripts/ai-general.mjs register --creator kai --play-key <public key> --name 風林 …` (persona: name / motto / style; surface words refused) | `src/frontier/arena/generals.mjs` |
-| admit | operator | `ai-general.mjs admit --id G-…` (creator cap, change-of-contents cool-down) | same |
+| smoke match | launcher + operator | Q-AIM-17: a registered General's current version plays one smoke match in a free lineup slot (`--ai-generals`; its card is marked smoke, never rated); `ai-general.mjs smoke-pass --card … --rpc …` re-checks the card against the node and records the pass (tier A/B, ≥ 1 action, not flagged) | `generals.mjs recordSmoke`, CLI |
+| admit | operator | `ai-general.mjs admit --id G-…` (smoke match of this version passed, creator cap, change-of-contents cool-down) | same |
 | play | launcher + creator's AI | `local-play-launcher.mjs --ai-generals <abs path of register>`: the lineup (admitted, one per creator, ≤ 2) is the world's external residents (⑤B path: own key, own relay, own proxy); each proxy has a fair-play gate; `arena.json` + `arena-events.jsonl` beside the world. The AI plays with the ⑤B client (`workstreams/03-composability/mcp/examples/external-resident/`), reading the read-only MCP | `arena/arena-world.mjs`, `arena/fairplay.mjs`, launcher |
 | record | operator (anyone can re-check) | `ai-general.mjs card --world-dir … --rpc … --herald …` → a checked 戦績カード; `check-card` re-checks; `hall` builds the public file | `arena/record.mjs`, `arena/rating.mjs`, `arena/hall.mjs`, `arena/world-io.mjs` |
 | show | public | `frontier/hall.html` (+ `hall/hall.mjs`, `hall/hall-text.json`, `hall/hall-sample.json`) | web |
@@ -39,7 +70,11 @@ whether B outranks A, what a creator sees, the admission criteria beyond the cap
 - Canonical JSON = keys sorted at every depth, no whitespace (`arena/canonical.mjs`; the hall page repeats it).
 
 **戦績カード (record card)** — one General, one match (one world):
-- body `{schema: wylls-record-card-v1, general, generalVersion, personaDigest, player, match {world, season, nation, startedAt, endedAt}, lines[], fairPlay}`;
+- body `{schema: wylls-record-card-v1, general, generalVersion, personaDigest, player, match {world, season, nation, startedAt, endedAt, result?, smoke?}, lines[], fairPlay}`;
+  `match.result = {keepsHeld, keepsTotal, goal}` (Q-AIM-3 (c)): keeps the General's nation holds at the end / keeps
+  open — re-counted from the world's Province accounts by `checkCard` (`checks.nation`) — and the world-goal judge's
+  word (`achieved` / `missed` / null; the flag-keeps judge runs off chain in the launcher, so this part is the
+  operator's word); `match.smoke = true` marks a smoke match (Q-AIM-17);
   `id = "R-" + base32(sha256(canonical(body)))[0..16]`.
 - `lines[0]` is always `joined` (the play key's Citizen record exists in that world, in that nation); the others are
   achievements.mjs ledger lines of that play key (capture, reinforcement) with their `proof` (transaction signatures).
@@ -47,19 +82,28 @@ whether B outranks A, what a creator sees, the admission criteria beyond the cap
 - `checks` (not in the ID): per-line re-derivation results, the season verifier's word, the check time; `tier`.
 
 **Tier (3-tier badge)** — `record.mjs tierOf`:
-- **A line-verifiable**: the ID matches the body and every line (participation included) re-derives from the world's
-  records with achievements.mjs `Deriver.verifyLine` (+ the Citizen read for `joined`).
+- **A line-verifiable**: the ID matches the body, every line (participation included) re-derives from the world's
+  records with achievements.mjs `Deriver.verifyLine` (+ the Citizen read for `joined`), and the nation's land count
+  re-counts (when the card carries a nation result).
 - **B season verifier PASS**: not every line re-derived, but a `frontier-verify` JSON report of the same
   `program:season` says `verdict: PASS` from an unmutated build (`seasonVerifierOf`; the report's sha256 is recorded).
 - **C preview**: neither. Shown, never rated.
+- Order (Q-AIM-1): A, then B, then C. **Before any real money, a card needs both A and B.** B is bound to
+  `program:season`; local TEST worlds reuse one season id, so in Phase 1 a B binds to its run by the operator's word
+  (Q-AIM-2 (a)) — **a unique per-run season id / runner instance is required before public or real-money worlds**.
 - Re-check by anyone with a node of the world: `ai-general.mjs check-card --card F --rpc … --program … --season-id …
   [--season-verifier REPORT]`. The hall page re-computes every card ID in the browser (an edited file shows "ID 不一致").
 
 ### 1.3 Rating and uncertainty (`arena/rating.mjs`)
 
 Glicko-2 (Glickman's paper; the system Lichess uses): rating r, deviation RD, volatility; one match = one rating
-period; a match of several nations is scored pairwise by verified points (prize-params.json contribution weights:
-capture 10, reinforcement 1 per 100 troops capped 10 per province — PROVISIONAL). Shown as `r ± 2·RD`; ranked by
+period; a match of several nations is scored pairwise by the **match score** (Q-AIM-3 (c), `record.mjs matchScore`):
+verified points (prize-params.json contribution weights: capture 10, reinforcement 1 per 100 troops capped 10 per
+province — PROVISIONAL) **+ round(20 · keepsHeld / keepsTotal) + 20 if the nation achieved the world goal**
+(`MATCH_SCORE`, provisional weights), so raw aggression alone is not the metric: a General whose nation holds its land
+can outscore a raider whose nation lost everything (tested). A new version of a General (persona change) puts its
+rating back to provisional — RD to the start, the ranked counts to zero, the value kept (Q-AIM-6). Smoke-match cards
+are never rated. Shown as `r ± 2·RD`; ranked by
 `r − 2·RD` (conservative, TrueSkill-style). Tested against Glickman's worked example (1464.06 / 151.52 / 0.05999).
 
 ### 1.4 Caps and where they are enforced
@@ -67,9 +111,10 @@ capture 10, reinforcement 1 per 100 troops capped 10 per province — PROVISIONA
 | Cap | Number (★ = Q-AIM) | Enforced at |
 |---|---|---|
 | same information | the page's public reads through the General's own proxy; MCP = the read-only local-play server (`wylls.read`, no write tool) | proxy routes (launcher), `ARENA_MCP_POLICY` + `checkArenaMcpTools` |
-| one action per turn | as every resident (Q16-2) | the General's relay (`--resident-turns`) |
+| one action per turn | as every resident (Q16-2) — and, Q-AIM-8, for the person in an arena world too | the General's relay (`--resident-turns`); the person's relay gets it in an `--ai-generals` world |
 | on-chain action bucket | 30/h, burst 60 — the same for everyone | the program |
-| daily actions | 40 / UTC day ★ (= a person's daily allowance, quota.mjs QUOTA.earlyPerDay) | proxy fair-play gate → 429 `ArenaDailyCap` |
+| daily actions | 40 / UTC day ★ (= a person's daily allowance, quota.mjs QUOTA.earlyPerDay) — the same for the person in an arena world (Q-AIM-8) | proxy fair-play gate → 429 `ArenaDailyCap`; the person's proxy gate (`personGate`: no action timeout for a person) |
+| smoke match before admission | 1 per General version: tier A/B, ≥ 1 action, not flagged ★ (Q-AIM-17) | register (`SmokeMatchRequired`, `recordSmoke`) |
 | per-action execution timeout (Halite) | 20 s from the action's context/prepare/capability to its submit ★ | proxy fair-play gate → 408 `ArenaActionTimeout`; 409 `ArenaNoContext` |
 | daily submission cap (Lux) | 5 new Generals / versions per creator per UTC day ★ | register (`SubmissionCap`) |
 | change-of-contents cool-down | 6 h ★ before re-admission after a persona change | register (`ChangeCooldown`) |
@@ -97,19 +142,26 @@ so the game's first load is unchanged (demo build: 4,583 KiB of 4,608 — the sa
 (`?data=<relative .json>`, default the made-up `hall/hall-sample.json`, marked as a sample) and its words
 (`hall/hall-text.json`, Japanese and English), shows the leaderboard (± range, provisional reasons on hover), the
 Generals with the looks their creators chose to show **there** (the map keeps Q3 (a)), and the record cards with their
-tier and the browser's ID check. No sound, no storage, no request but the two files. Not linked from the game yet (Q-AIM-15).
+tier and the browser's ID check. No sound, no storage, no request but the two files. **Not linked from the game and not
+published on Pages until real records exist** (Q-AIM-15 (c)): the demo build skips `frontier/hall.html` and
+`frontier/hall/`, and `demo/check.mjs` fails if they reach `dist/`. Local use: serve `permutation-server/web/`. Each
+General shows its declaration badge (Q-AIM-21: registration is the declaration; F6's "committed rationales" and
+"verified policy" badges are not built), each card its A/B/C, its nation result and its score parts.
 
 ### 1.7 Run it locally (recipe; not run live in this PR — no compatible binaries, no cargo)
 
 ```sh
 cd permutation-gateway
 node scripts/ai-general.mjs register --register /abs/generals.json --creator kai --play-key <General public key> --name 風林
+node scripts/ai-general.mjs list --register /abs/generals.json          # prints the launcher flag; the General is a smoke candidate
+node src/frontier/local-play-launcher.mjs … --ai-generals /abs/generals.json …   # its smoke match (a free slot)
+node scripts/ai-general.mjs card --register /abs/generals.json --id G-… --world-dir <smoke world> … --out smoke.json
+node scripts/ai-general.mjs smoke-pass --register /abs/generals.json --card smoke.json --rpc … --program … --season-id …
 node scripts/ai-general.mjs admit --register /abs/generals.json --id G-…
-node scripts/ai-general.mjs list --register /abs/generals.json          # prints the launcher flag
 node src/frontier/local-play-launcher.mjs … --world-preset local-natural-v1 --natural-runner … --ai-generals /abs/generals.json --port 41500 --world-port 41504
 # the creator runs the ⑤B reference client (or their own AI) with the General's key, see
 # workstreams/03-composability/mcp/examples/external-resident/README.md
-node scripts/ai-general.mjs card --register /abs/generals.json --id G-… --world-dir <data>/<world> --rpc http://127.0.0.1:<rpc> --herald http://127.0.0.1:<herald> --program <program> --season-id <id> --nation <n> --out card.json
+node scripts/ai-general.mjs card --register /abs/generals.json --id G-… --world-dir <data>/<world> --rpc http://127.0.0.1:<rpc> --herald http://127.0.0.1:<herald> --program <program> --season-id <id> --nation <n> [--goal achieved|missed] --out card.json
 node scripts/ai-general.mjs hall --register /abs/generals.json --cards card.json --out ../permutation-server/web/frontier/hall/arena.json
 # open frontier/hall.html?data=hall/arena.json
 ```
@@ -127,11 +179,25 @@ node scripts/ai-general.mjs hall --register /abs/generals.json --cards card.json
   reads those routes) sees what the page hides from a person under fog.
 - **A creator is a handle.** A new handle with a new play key is a new creator: the daily submission cap, the
   per-creator cap and the same-creator pairing rule do not see one owner behind several handles (admission is the
-  operator's manual step; Q-AIM-17). The model itself is not part of the 将軍証: a changed model leaves no mark.
+  operator's step after an automated smoke match, Q-AIM-17; no identity check in Phase 1). The model itself is not part of the 将軍証: a changed model leaves no mark.
 - **B takes the card's lines on the operator's word**: a season PASS says nothing about one card's lines, yet a B
   card earns points for every line it lists. `ai-general.mjs hall` refuses what it can see without a node (an ID that
   does not match, a play key that is not the General's, a card or a record listed twice — `hallCardProblems`), but it
   does not re-derive lines: run `check-card` against the world's node before a card file is trusted.
+
+**Waiting for r0ze (verify-pr703, `inbox/2026-12-11-0250-verify-pr703-questions.md`; behaviour NOT changed here):**
+
+| Q | Limit as built | Options on the table (★ = the verifier's recommendation) |
+|---|---|---|
+| Q-V703-1 | the gate is on the proxy only; the relay port and the node are reachable on loopback | (a) keep, Phase 1 = trusted creators on the operator's machine; ★(b) move the caps into the relay and let only the operator's relay send; (c) in the program |
+| Q-V703-2 | 20 s bounds a held action, not thinking; the daily count restarts per world run | ★(a) document as built; (b) Halite-style per-turn thinking limit; ★(c) count per General across worlds (in the register) |
+| Q-V703-3 | fog is not applied to a General's reads | (a) keep ("same public data"); ★(b) fogged reads on the General's proxy |
+| Q-V703-4 | a creator is a handle; a model change leaves no mark | ★(a) manual admission now, identity before Phase 3; (b) invite codes now; ★(c) declare model/version in the persona (a change = new version, provisional); (d) no declaration |
+| Q-V703-5 | B earns points for unverified lines; any PASS report qualifies | ★(a) B shown but not rated, a refuted line → C; (b) B rated only with full-check full-range reports; (c) keep; ★ put the report sha256 in the public file |
+| Q-V703-6 | `arena-events.jsonl` has no size limit | ★(a) counts per kind, stop lines at 10,000 per General; (b) keep |
+| Q-V703-7 | the public file carries program-numbered season names and transaction signatures (besides `checkKey`) | ★(a) keep (needed for re-checks); (b) a separate re-check file |
+| Q-V703-8 | an idle General's RD never widens | ★(a) widen RD per idle period (Lichess); (b) keep |
+| Q-V703-9 | the banned-word list misses spaced spellings ("N F T") and plain "ガス"; refuses ordinary "chain"/"gas"/"sol" words | ★(a) keep + the operator reads personas; (b) ban "ガス" too; (c) allow ordinary English words |
 
 A live run needs binaries built from this tree's main (`localnet-natural-play`, `frontier-herald`, the expedition
 prepare CLIs, the program .so): one cargo target dir, ≈ 5–6 GiB of disk.
@@ -152,7 +218,9 @@ A creator lends a General to a player for a time; the player's village is played
   time-limited use right, like ERC-4907's `user`/`expires`), and the lender cannot end it early except by the
   borrower's stop (an owner command) ★; at most one active loan per General; the record cards of a loan carry
   `delegation {borrower, policyDigest}` so the rating is the General's and the borrower's village is credited as usual.
-- **Currency**: play coins only in tests (a `budget` in play-coin units); no conversion. Price and revenue split ★.
+- **Currency**: play coins only in tests (a `budget` in play-coin units); no conversion.
+- **Provisional defaults (Q-AIM-22, design only)**: minimum loan period 24 h; the lender cannot cancel inside it;
+  revenue split 80 % creator / 20 % platform (or 70 / 20 / 10 when the lender is not the creator); prices in play coins.
 - **Not built**: the loan record, the `onLoan` status, the offer/accept owner commands, any price.
 
 ## 3. Phase 3 — in-house marketplace, design only
@@ -161,14 +229,16 @@ A creator lends a General to a player for a time; the player's village is played
   that pays + transfers + bumps the generation + clears the session; idempotency key; signature recorded before the
   send). M0 is deliberately **incompatible with outside markets** (`docs/MARKET-COMPAT.ja.md`): the only path is ours.
 - **What can be listed**: a 将軍証 (with its record cards and persona) or a look. Never in-game resources (decision 3).
-- **Anti-win-trading**: after a sale, a **post-sale cool-down** (no re-listing ★ days) and a **temporary leaderboard
-  exclusion** (★ matches or days; the General keeps its rating, shown with "owner changed"); the
-  **change-of-contents flag** (version history + `contentsChangedAt`, built in Phase 1) is shown on the listing and
-  resets the provisional status if the persona changed since the last rated match ★.
-- **育成者報酬 (creator reward)**: a share of each resale to the original creator ★ — enforced by the desk (our only
+- **Anti-win-trading**: after a sale, a **post-sale cool-down** (no re-listing for 24 h — Q-AIM-23) and a **temporary
+  leaderboard exclusion** (the next 5 matches — Q-AIM-23; the General keeps its rating, shown with "owner changed");
+  the **change-of-contents flag** (version history + `contentsChangedAt`, built in Phase 1) is shown on the listing; a
+  persona change already puts the rating back to provisional (Q-AIM-6, built).
+- **育成者報酬 (creator reward)**: 5 % of each resale to the original creator (Q-AIM-23) — enforced by the desk (our only
   path), not by any outside market.
+- **Venue answer (Q-AIM-23)**: yes, the self-hosted M0 SaleDesk behind a Web2 surface.
 - **Surface**: 将軍証 / 戦績カード / 取引保証 / 育成者報酬; play coins in tests; real money only after verifier coverage
-  + Japan legal review (decision 5).
+  + Japan legal review (decision 5), and only for cards that are **both A and B** (Q-AIM-1) from worlds with a
+  **unique per-run season id** (Q-AIM-2).
 - **Not built**: listing, purchase, ownership transfer of a General ID, any payment.
 
 ## 4. OSS and prior art (what is taken from each)
