@@ -315,7 +315,8 @@ export const TODO_LINES = 5;
  * when there is nothing to do.
  */
 export function renderTodo(FS, { max = TODO_LINES, open = false } = {}) {
-  const items = FS.mode === 'play' ? attentionItems(FS) : [];
+  // (fix-result-guide LP86-4, owner Q-LP86-3 (a): once the walletless demo's game has a result, no "To do this turn")
+  const items = FS.mode === 'play' && !demoEnded(FS) ? attentionItems(FS) : [];
   if (!items.length) return '';
   return html`<div class="todo${open ? ' todo-open' : ''}"><h2 class="todo-h"><button type="button" class="todo-tab" data-act="todo-toggle" aria-expanded="${open ? 'true' : 'false'}" aria-controls="todo-list">${icon('bell')}<span>${L`このターンにやること`}</span><span class="todo-n">${fmtNum(items.length)}</span>${icon('chevron', 'todo-mark')}</button></h2>
     ${open ? html`<ol class="todo-list" id="todo-list">${items.slice(0, max).map((x, i) => html`<li class="todo-${x.kind}"><button type="button" class="todo-btn" data-act="attn-go" data-i="${i}"><span class="todo-medal">${icon(TODO_ICON[x.kind] ?? 'flag', 'todo-ic')}</span><span class="todo-text">${x.text}</span>${icon('next', 'todo-go')}</button></li>`)}</ol>` : ''}</div>`;
@@ -329,6 +330,13 @@ export function renderTodo(FS, { max = TODO_LINES, open = false } = {}) {
  * in one line (the control's name), `more` how many other items wait. Null when nothing needs the player.
  */
 export function nextThing(FS, { guide = null, items = null } = {}) {
+  // (fix-result-guide LP86-4, owner r0ze 2026-12-10 Q-LP86-3 (a); the line of #666 / Q-LP75-4 (a) / Q-VPR604-1 (a)): once the
+  //  walletless demo's game has a result the one prompt reads only "Game over · Play again" — no guide step, no count of
+  //  other things, no steps button (kind 'ended'). The press is the demo's own Play again (onboarding.mjs endedGuide)
+  if (FS.mode === 'play' && demoEnded(FS)) {
+    const title = L`ゲーム終了`, label = L`もう一度遊ぶ`;
+    return { kind: 'ended', icon: 'flag', kicker: '', title, label, short: title, text: `${title} · ${label}`, hint: '', act: 'demo-again', data: {}, more: 0 };
+  }
   const list = items ?? (FS.mode === 'play' ? attentionItems(FS) : []);
   const urgent = list[0]?.kind === 'incoming';
   if (guide && !urgent) {
