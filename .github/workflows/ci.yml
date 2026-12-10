@@ -1876,14 +1876,16 @@ jobs:
       # under the folded goal card (forced: the post-join smoke sees no marker there); at true rest no marker is under the
       # card, the nudge ran after that placement (≤ 2 per place), the camera was never the player's. Fails with clearCard off.
       # Joined by the in-page world's keyless test join (testPlay.join: the start button is never pressed, nothing signs).
-      - name: Walletless demo, after joining the landing's goal-card nudge clears a traveler forced under the card (Playwright; nothing signs)
+      # (fix-lp89, loop-play89 LP89-1: + two STILL rows — Cinder on 390x844 and 360x640, 60 s with no input after the landing:
+      #  the own village stays in the free map window, no goal-card nudge after the landing; ~2.5 min more)
+      - name: Walletless demo, after joining the landing's goal-card nudge clears a traveler forced under the card, and nothing moves the camera after the landing (Playwright; nothing signs)
         if: matrix.shard == '3/3'
         working-directory: permutation-gateway/demo
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
           ORIGIN: https://${{ github.repository_owner }}.github.io
           BASE: /${{ github.event.repository.name }}/
-        timeout-minutes: 3
+        timeout-minutes: 7
         run: node postjoin-landing-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang en,ja
       # demo-overlay-perf (verify-pr336 Q-V336-1): the demo's overlays are placed again only when something moved, not every
       # frame — on a resting page no overlay layer is rebuilt with what it already shows, layouts stay under half a frame's,

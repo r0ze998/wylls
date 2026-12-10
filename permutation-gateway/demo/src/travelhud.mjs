@@ -215,12 +215,26 @@ export const CARD_WAIT_MS = 120;
  * joining (the page's own reframing then — a banner looked at, a resize — is never followed by a nudge), 'skip' as cardLook.
  * Pure (tests read it).
  */
-export const cardWhen = (cam, covered, joined) => {
+export const cardWhen = (cam, covered, joined, landed = false) => {
   const k = cardLook(cam);
   if (k === 'skip') return 'skip';
-  if (!covered && !joined) return 'off';
+  if (!covered && (!joined || landed)) return 'off';
   return k === 'wait' ? (covered ? 'aim' : 'wait') : 'look';
 };
+/**
+ * (fix-lp89, loop-play89 LP89-1; owner Q-503HIT-1 ★ / Q-503B3-1 (a) / Q-VLD3-1 (a)) When the landing after joining has been
+ * looked at: the nudge looked again whenever the set of markers on screen changed, so a traveler walking into the strip above
+ * the card at a turn change, ~22 s after joining, moved the camera twice — and a sheet settling then had the opening frame
+ * re-aim and two more nudges followed: on a phone with Cinder the own village went under the first-village sheet. The landing
+ * (its flight, the re-frames while the sheets settle, the nudges after them) is over once the camera has rested at one place
+ * for LAND_REST_MS: `seen` the place the camera was first seen resting at, `here` its place now, `restMs` how long it has
+ * rested there; `joinAt` its place when the viewer was first seen joined — the landing flight has not come while it is still
+ * there, until LAND_LOOK_MS after joining (`joinedMs`). After that nothing the travelers do moves the camera (cardWhen 'off');
+ * a traveler that walks under the card later is still in the Travelers list. Pure (tests read it).
+ */
+export const LAND_REST_MS = 2500;
+export const LAND_LOOK_MS = 6000;
+export const cardLanded = (seen, here, joinAt, restMs, joinedMs) => seen === here && restMs >= LAND_REST_MS && (here !== joinAt || joinedMs >= LAND_LOOK_MS);
 
 const CSS = `
 .demo-trav{position:fixed;z-index:3;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;font:700 11px/1 var(--ui);background:none;border:0;padding:0;cursor:pointer;color:inherit}
@@ -542,13 +556,24 @@ export function startTravelHud(doc = globalThis.document) {
   const covered = () => { const c = doc.getElementById(COVER_ID); return !!c && !c.hidden && getComputedStyle(c).visibility !== 'hidden'; };
   const joined = () => !!last?.home;
   let cardKey = '', cardMine = '', cardPans = 0;
+  // (fix-lp89: the landing's look — where the camera stood when the viewer was first seen joined, and when; the place the last
+  //  look at rest was made at; whether the landing has been looked at: cardLanded)
+  let landAt = null, landT = 0, landSeen = null, landSince = 0, landed = false;
   function clearCard() {
     const cam = map?.cam;
-    const when = innerWidth < 760 ? cardWhen(cam, covered(), joined()) : 'skip';
+    if (joined() && landAt === null) { landAt = cam?.view ? `${cam.view.x}|${cam.view.y}|${cam.view.zoom}` : ''; landT = performance.now(); }
+    else if (!joined() && landAt !== null) { landAt = null; landSeen = null; landSince = 0; landed = false; }
+    const when = innerWidth < 760 ? cardWhen(cam, covered(), joined(), landed) : 'skip';
     if (when === 'off') return;
     if (when === 'aim') { aimCard(cam); loop.wakeIn(CARD_WAIT_MS); return; }
     if (innerWidth < 760 && cardLook(cam) === 'wait') { loop.wakeIn(CARD_WAIT_MS); return; }
     if (innerWidth >= 760 || !cam?.view || cam.userMoved || cam.moving || typeof map.unproject !== 'function' || typeof map.setView !== 'function') return;
+    // (fix-lp89: after joining, the camera at rest at one place for LAND_REST_MS ends the landing — cardLanded)
+    if (joined() && !covered()) {
+      const here = `${cam.view.x}|${cam.view.y}|${cam.view.zoom}`, now = performance.now();
+      if (here !== landSeen) { landSeen = here; landSince = now; }
+      else if (cardLanded(landSeen, here, landAt, now - landSince, now - landT)) { landed = true; return; }
+    }
     const card = doc.getElementById('demo-goal');
     // (each block reaches up to the top of the screen: a marker in the strip above the card, or walking down into sight
     //  there, would walk under the card next — fix-503-trav2 saw a walking traveler do so a second after the landing)
