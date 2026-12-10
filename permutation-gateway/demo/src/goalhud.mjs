@@ -2291,7 +2291,7 @@ const CSS = `
 #demo-result button.dr-real-go:hover,#demo-result button.dr-real-go:focus-visible{background:#1f4d44;color:#fffaf0}
 #demo-result button{border-radius:8px;padding:9px 16px;font:inherit;font-weight:700;cursor:pointer;border:1px solid #1d2a26;background:#fff}
 #demo-result button.primary{background:#1f4d44;color:#fff;border-color:#1f4d44}
-body[data-doc="wide"] #demo-goal{visibility:hidden}
+body[data-doc="wide"] #demo-goal{visibility:hidden}@media (min-width:760px){body:not([data-doc="wide"]):has(#demo-goal:not(.dg-off)) .mile-banner{left:max(50%,calc(334px + min(520px,100vw - 346px)/2));width:min(520px,calc(100vw - 346px))}}/* (fix-lp88, LP88-7: a milestone ("The first march") lay over this card's right half and its Fold at 1000x800 — the card ends at 322 px; the milestone takes the free width right of it, 12 px clear, and is centred again from 1188 px) */
 #panel .dg-pickline{margin:6px 0 2px;padding:6px 9px;border:1px solid rgba(201,162,74,.6);border-radius:8px;background:rgba(18,38,34,.6);color:#ffd24d;font:600 var(--t2)/1.35 var(--ui)}
 /* (lane-d-catchup-2, owner Q-LDC2-1 (a), r0ze 2026-12-09 12:59) an upright phone's dial is 88 px (#503, Q-TP-5 (a): 72 + 16), so the
    card starts 16 px lower than main's 150 px: the band under the dial is main's again and the phone council banner (fix-0730-ui,
