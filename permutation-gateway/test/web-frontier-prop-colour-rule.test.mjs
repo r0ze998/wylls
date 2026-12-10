@@ -105,7 +105,7 @@ function tableFaults(table, ids, { white = WHITE_PROPS, under = UNDER_20 } = {})
 }
 
 test('every prop on main has a main colour in the table, and each main colour keeps the prop rule', () => {
-  assert.equal(PROPS_ON_MAIN.length, 77);
+  assert.equal(PROPS_ON_MAIN.length, 83, '(tile-variety-6: + 3 crystal outcrops, 3 exploration marks)');
   assert.deepEqual(tableFaults(TABLE, PROPS_ON_MAIN), []);
   // the rows say what they measure: the nearest nation colour and its dE are recomputed here
   const names = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];

@@ -13,7 +13,8 @@
 //   economy      its great-work site         the work's stage 1–4 (workStage: share / done)    farmland, market, guild hall, mine, bank,
 //                                                                                              harbour (coast tiles only), caravanserai
 //   exploration  the unexplored marker       held; ⅓ / ⅔ / all of holdBells held (1–4)         outpost, explorer camp, ruins, map stone,
-//                                                                                              lighthouse, beacon tower, landmark
+//                                                                                              lighthouse (coast tiles only —
+//                                                                                              tile-variety-6), beacon tower, landmark
 //   diplomacy    the nation's flag castle    favour or aid · chosen by the council · a streak   embassy, treaty stone, council grounds,
 //                                            or a truce it mediated (1–3)                      festival grounds, monument
 //                a truce                     (both castles / the midpoint)                     the partner nation's embassy flags at each
@@ -65,7 +66,8 @@ const TAKEN_LOOKS = Object.freeze(['v_war_siege', 'v_war_banners', 'v_war_scorch
 const HELD_LOOKS = Object.freeze(['v_war_scorch', 'v_war_ruined', 'v_war_fort']);
 const CAPTOR_LOOKS = Object.freeze(['v_war_tower', 'v_war_banners', 'v_war_fort', 'v_war_victory']);
 // looks only some tiles take (`coast(t)`: a water tile next to it; without the option no tile is coast)
-const COAST_ONLY = new Set(['v_eco_harbour']);
+// (tile-variety-6, reports/tile-variety.md 探索 「前哨 → 灯台（海岸）」: the explorer's lighthouse too — inland it passes to the next look)
+const COAST_ONLY = new Set(['v_eco_harbour', 'v_exp_lighthouse']);
 const SALT = Object.freeze({ science: 300, economy: 301, exploration: 302, diplomacy: 303, conquest: 304, captor: 305, gate: 306, flags: 307 });
 const LOOK_SALT = 320;   // + the path's index: which look an extra tile shows
 
