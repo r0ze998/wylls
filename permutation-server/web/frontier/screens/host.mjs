@@ -163,6 +163,25 @@ export function hostState(r, nowBell) {
   return { id: 'ready', text: L`出陣できる`, tone: 'ok' };
 }
 
+/**
+ * (fix-lp86, loop-play86 LP86-2) What stops a host's March, split into the normal waits and the real refusals. A host that
+ * is forming (HostBusy on a state-2 row: the line above it already says it forms and when), a host waiting on the order it
+ * already sent (HostBusy with a pending order: its place line says which), and a province the world is still bringing up
+ * to this turn (NotResident: it catches up by itself; "Catch up" only asks for it now) are not errors: they stand in the
+ * card's normal colour, in plain words. Only the other reasons keep the red `.blocked` line. Pure (markup).
+ */
+export function blockLines(blocks, r, { nudge = true, locked = false } = {}) {
+  const wait = c => c === 'NotResident' || c === 'HostBusy';
+  const refusals = blocks.filter(c => !wait(c));
+  const said = [];
+  if (blocks.includes('HostBusy') && r?.state === 1) said.push(L`先に送った命令の結果を待っています。済めば次の命令を出せます。`);
+  const behind = blocks.includes('NotResident');
+  if (behind) said.push(L`世界の処理がこの州で少し遅れています。待てば自動で追いつきます。`);
+  // (what the button does goes with the button: local play, which has no keeper to ask, shows neither)
+  const button = behind && nudge ? html` <span class="host-nudge">${L`「追いつかせる」を押すと、今すぐ処理を進めるよう頼みます。`}</span> <button type="button" class="btn small" data-act="nudge" data-p="${r.p}" data-q="${r.q}" ${raw(locked ? 'disabled' : '')}>${L`追いつかせる`}</button>` : '';
+  return html`${said.length ? html`<p class="muted host-wait" role="status" data-host-wait="${behind ? 'province' : 'order'}">${said.join(' ')}${button}</p>` : ''}${refusals.length ? html`<p class="blocked">${refusals.map(errorText).join(' / ')}</p>` : ''}`;
+}
+
 /** The viewer's expeditions into the wide land (TEST-ONLY wide local play, fix-wide-breaks BREAK-1): away, or standing there. */
 function wideLines(FS) {
   const xs = (FS.marches ?? []).filter(m => m.expedition && (m.expedition.stage !== 'settled' || m.expedition.fate === 'stays'));
@@ -262,14 +281,14 @@ export function render(FS) {
         <div class="host-stamina"><span class="host-k">${L`体力`}</span>${bar(r.stamina, RULES.STAMINA_CAP, r.stamina < DEPART_STAMINA ? 'bar-warn' : '')}<span class="host-v">${r.stamina}/${RULES.STAMINA_CAP}</span></div>
         <p class="host-where">${r.inTransit || r.state === 3 ? L`進軍に出ています` : home ? L`${holdingName(h)}にいます` : L`${provinceName(FS, r.p, r.q)}にいます`}${r.pending ? html` · ${PENDING_TEXT[r.pending]?.() ?? ''}` : ''}</p>
       </div>
-      ${r.state === 2 ? html`<p class="muted">${formWait > 0 ? L`編成の反映の目安まで ${countdown(formWait)}（ゲーム内）` : L`世界の処理で編成が反映されるのを待っています。`}</p>` : ''}
+      ${r.state === 2 ? html`<p class="muted">${formWait > 0 ? L`編成中です。整い次第、進軍できます（目安まで ${countdown(formWait)}、ゲーム内）。` : L`編成中です。世界の処理で整い次第、進軍できます。`}</p>` : ''}
       <div class="actions host-acts">
         <button type="button" class="btn primary small" data-act="compose" data-host="${String(r.id)}" ${raw(locked || bell < r.readyBell || blocks.some(b => b !== 'NotResident') || r.stamina < DEPART_STAMINA ? 'disabled' : '')} data-stay="map">${icon('banner')}${L`進軍させる`}</button>
         ${r.unit === SCOUT ? html`<button type="button" class="btn small" data-act="explore-open" data-host="${String(r.id)}" ${raw(locked || actionBlocks('Explore', ctx(r)).length ? 'disabled' : '')}>${icon('scout')}${L`探索`}</button>` : ''}
         <button type="button" class="btn small quiet" data-act="dissolve" data-host="${String(r.id)}" aria-label="${L`${name}を解散する`}" ${raw(locked || actionBlocks('Dissolve', ctx(r)).length ? 'disabled' : '')}>${L`解散`}</button>
       </div>
       ${ways}${draft}
-      ${r.inTransit ? html`<p class="locked-note" role="note">${lockedText()}</p>` : blocks.length ? html`<p class="blocked">${blocks.map(errorText).join(' / ')}${blocks.includes('NotResident') && !FS.localPlay ? html` <button type="button" class="btn small" data-act="nudge" data-p="${r.p}" data-q="${r.q}" ${raw(locked ? 'disabled' : '')}>${L`追いつかせる`}</button>` : ''}</p>` : ''}
+      ${r.inTransit ? html`<p class="locked-note" role="note">${lockedText()}</p>` : blockLines(blocks, r, { nudge: !FS.localPlay, locked })}
     </li>`;
   })}</ul>${awayLines(FS, awayHosts(FS, rows))}${wideLines(FS)}
   <p class="foot-note">${L`出発には行き先にかかわらず体力 ${DEPART_STAMINA} を使います（道のりは封の中にあるため）。`}</p></section>${around}`;

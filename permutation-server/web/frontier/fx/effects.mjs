@@ -617,11 +617,13 @@ function banner(a, env) {
   const VARS = ['--fx-c', '--fx-cy', '--fx-fs', '--fx-o', '--fx-band', '--fx-rule', '--fx-ts', '--fx-to', '--fx-tl', '--fx-so', '--fx-gx', '--fx-go', '--fx-l', '--fx-w'];
   return { layer: 'hud', dur, info: true, dom: {
     el: host,
-    on(el) { dress(el.ownerDocument, el); el.hidden = false; el.classList.add('fx-banner', 'fx-banner-host'); },
+    // (`gone()`, fix-lp86 LP86-5: true — the bell's banner under the game's result — and it is not shown, or hidden at once)
+    on(el) { if (a.gone?.() === true) return; dress(el.ownerDocument, el); el.hidden = false; el.classList.add('fx-banner', 'fx-banner-host'); },
     // (handed back hidden: the page's resting style for it is an invisible line, and no frame of that style is to show)
     off(el) { el.hidden = true; el.classList.remove('fx-banner', 'fx-banner-host'); delete el.dataset.tone; delete el.dataset.wrap; for (const v of VARS) el.style.removeProperty?.(v); el.replaceChildren?.(); el.textContent = title; },
     make(doc) { return dress(doc, node(doc, 'div', 'fx-banner')); },
     update(el, s) {
+      if (a.gone?.() === true) { el.hidden = true; return; }
       const t = s.t;
       // the stage the HUD leaves free; the band's height once it has been laid out (an estimate before)
       const onStage = a.room === 'stage';

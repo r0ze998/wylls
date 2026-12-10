@@ -335,7 +335,7 @@ test('the Hosts tab: March opens while the province is only resolving the last t
   setLang('en');
   const behind = world(); behind.FS.nowBell = 44;   // the province resolved up to 41: two turns behind at 44
   const out = String(hostScreen.render(behind.FS));
-  assert.match(text(out), /still resolving the last turn/, 'the reason line still says so');
+  assert.match(text(out), /a little behind in this province\. It catches up by itself\./, 'the reason line still says so (fix-lp86 LP86-2: in plain words, not red)');
   assert.ok(marchButton(out, id7), 'the March button is there');
   assert.doesNotMatch(marchButton(out, id7), /disabled/, 'March opens while the province only catches up');
   // a host short of stamina, its province also behind: still closed
