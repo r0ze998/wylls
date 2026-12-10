@@ -6,51 +6,22 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { encode, decode } from '../../permutation-server/web/sdk/base58.mjs';
-import { concat, toBase64, u32le, u64le } from '../client/src/bytes.mjs';
-import { FrontierAddresses, hostId } from '../client/src/frontier/addresses.mjs';
-import { decodeAccount, encodeAccount } from '../client/src/frontier/codec.mjs';
-import { Deriver, KEEP_SITE, KEEP_TAKEN } from '../src/frontier/achievements.mjs';
+import { encode } from '../../permutation-server/web/sdk/base58.mjs';
+import { FrontierAddresses } from '../client/src/frontier/addresses.mjs';
+import { decodeAccount } from '../client/src/frontier/codec.mjs';
+import { arenaWorld, SEASON_ID } from './fixtures/arena-world.mjs';
 import { emptyRegister, registerGeneral, admitGeneral } from '../src/frontier/arena/generals.mjs';
 import { buildCard, cardId, cardPoints, checkCard, seasonVerifierOf, tierOf } from '../src/frontier/arena/record.mjs';
 import { glicko2, leaderboard, provisionalWhy, rateCards, RATING } from '../src/frontier/arena/rating.mjs';
 import { buildHall, setShowcase, surfaceProblems } from '../src/frontier/arena/hall.mjs';
 
 const PROGRAM = encode(randomBytes(32));
-const SEASON_ID = 7n;
 const A = new FrontierAddresses({ programId: PROGRAM, seasonId: SEASON_ID });
 const params = JSON.parse(readFileSync(new URL('../src/frontier/prize-params.json', import.meta.url), 'utf8'));
-const log = body => `Program data: UFMy ${toBase64(body)}`;
-const i32 = v => u32le(v < 0 ? v + 2 ** 32 : v);
 const sha = b => createHash('sha256').update(b).digest('hex');
 const T0 = Date.UTC(2026, 11, 11, 1, 0, 0);
 
-function conquest({ p, q, bell, donor, holder, troops = 400 }) {
-  const ev = new Uint8Array(56); ev.set([KEEP_SITE, KEEP_TAKEN, holder, 5], 0);
-  return concat([1, 82], u32le(bell), i32(p), i32(q), u32le(bell), [1], ev, new Uint8Array(32), [holder, 255, 0], u32le(troops), u64le(donor), [0], new Uint8Array(14), [0]);
-}
-const settled = ({ host, bell, troops }) => concat([1, 34], u32le(bell), u64le(host), [1, 0], u32le(troops), new Uint8Array(8 * 8 + 64), [0]);
-
-/** One scripted world: General `gen` (nation 0) captured (4,-1) and reinforces it with 394 troops. */
-function world() {
-  const accounts = new Map(), txs = new Map(), history = new Map();
-  const io = { account: async a => accounts.get(a) ?? null, transaction: async s => txs.get(s) ?? null, signatures: async a => history.get(a) ?? [], keep: async () => null };
-  const member = (p, q, site, faction) => {
-    const wallet = encode(randomBytes(32)), citizen = A.citizen(wallet);
-    accounts.set(citizen, encodeAccount('Citizen', { SEASON_ID, WALLET: decode(wallet), FACTION: faction }, { profile: 2 }));
-    accounts.set(A.holding(p, q, site), encodeAccount('Holding', { SEASON_ID, P: p, Q: q, SITE: site, GEN: 0, OWNER_CITIZEN: decode(citizen) }, { profile: 2 }));
-    return { wallet, citizen, host: seq => hostId(p, q, site, 0, seq), holding: A.holding(p, q, site) };
-  };
-  const gen = member(3, 0, 2, 0);
-  txs.set('sigCap', { err: null, logs: [log(conquest({ p: 4, q: -1, bell: 228, donor: gen.host(0), holder: 0 }))] });
-  txs.set('sigArr', { err: null, logs: [log(settled({ host: gen.host(1), bell: 161, troops: 394_395 }))] });
-  history.set(gen.holding, ['sigArr']);
-  accounts.set(A.province(4, -1), encodeAccount('Province', { SEASON_ID, P: 4, Q: -1, N_ENTRIES: 1,
-    KEEP: [{ TILE: 10, HOLDER: 0, CONTENDER: 255, TROOPS: 500, SINCE_BELL: 229 }],
-    ENTRIES: [{}, { ID: gen.host(1), FACTION: 0, TILE: 10, STATE: 1, TROOPS: 394_395 }] }, { profile: 2 }));
-  const deriver = () => new Deriver({ io, addresses: A, profile: 2 });
-  return { accounts, gen, deriver };
-}
+const world = () => arenaWorld({ program: PROGRAM });
 
 async function ledger(w) {
   const d = w.deriver();
