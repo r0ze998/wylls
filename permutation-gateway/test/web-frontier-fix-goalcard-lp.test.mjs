@@ -1,6 +1,6 @@
 // fix-goalcard-lp (manager-1800, 12-10): goal-card / dial bugs from loop-play85 / loop-play86 that waited for lane D.
 //   LP85-7  the Japanese goal header broke inside words: 「目標：ど / れか一つ / の道で勝 / つ」 (390 and 1440 JA). The title now
-//           breaks only between its phrases (one nowrap span each): 「目標： / どれか / 一つの道で / 勝つ」. A <wbr>
+//           breaks only between its phrases (one nowrap span each): 「目標： / どれか / 一つの / 道で勝つ」. A <wbr>
 //           was tried first: Chromium breaks at it even under white-space: nowrap (the sideways strip's one line wrapped). The text,
 //           its width rule and the pill beside it are unchanged (the title's width is owner question Q-PVTP7-1 / Q-FGC-1).
 //   LP85-9  at each turn's toll a pale square stood round the turn dial: the toll's `chip` burst took the dial's TEXT
@@ -21,9 +21,12 @@ test('LP85-7: the Japanese goal title breaks only between its phrases (both titl
   assert.equal(typeof titleMarkup, 'function', 'goalhud.mjs titleMarkup');
   // the phrases are the title itself, nothing added or lost (a reworded title falls back to plain text: no stale breaks)
   for (const k of ['titleAny', 'title']) assert.equal(TITLE_PHRASES[TEXT.ja[k]]?.join(''), TEXT.ja[k], `JA ${k} has phrases`);
-  assert.deepEqual(TITLE_PHRASES[TEXT.ja.titleAny], ['目標：', 'どれか', '一つの道で', '勝つ']);
+  // (verify-pr686: one phrase per bunsetsu, the widest 3 characters — a 5-character 「一つの道で」 widened the title column at
+  //  320x568 JA, squeezed the pill to 6 lines and the header 120 -> 141 px, the race line's foot under the resting sheet)
+  assert.deepEqual(TITLE_PHRASES[TEXT.ja.titleAny], ['目標：', 'どれか', '一つの', '道で', '勝つ']);
+  for (const w of Object.values(TITLE_PHRASES).flat()) assert.ok([...w].length <= 3, `phrase ${w} at most 3 characters (the title column's width at 320x568)`);
   const ph = (...w) => w.map(x => `<span class="dg-ph">${x}</span>`).join('');
-  assert.equal(titleMarkup(TEXT.ja.titleAny), ph('目標：', 'どれか', '一つの道で', '勝つ'));
+  assert.equal(titleMarkup(TEXT.ja.titleAny), ph('目標：', 'どれか', '一つの', '道で', '勝つ'));
   assert.equal(titleMarkup(TEXT.ja.title), ph('目標：', '旗の城'));
   assert.equal(titleMarkup(TEXT.ja.titleAny).replace(/<[^>]+>/g, ''), TEXT.ja.titleAny, 'the text itself unchanged');
   assert.equal(titleMarkup(TEXT.en.titleAny), 'Goal: win by any one path');

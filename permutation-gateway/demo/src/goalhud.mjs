@@ -2159,7 +2159,7 @@ export function restoredPrev(sec, g) {
  * prints each phrase as one unbroken run, .dg-ph). Squeezed beside the pill the title broke inside words — 「目標：ど / れか一つ
  * / の道で勝 / つ」. Keyed by the whole title: a reworded title has no entry and prints as plain text (no stale phrases).
  */
-export const TITLE_PHRASES = Object.freeze({ '目標：どれか一つの道で勝つ': ['目標：', 'どれか', '一つの道で', '勝つ'], '目標：旗の城': ['目標：', '旗の城'] });
+export const TITLE_PHRASES = Object.freeze({ '目標：どれか一つの道で勝つ': ['目標：', 'どれか', '一つの', '道で', '勝つ'], '目標：旗の城': ['目標：', '旗の城'] });
 /** The goal title as header markup: escaped; a title with phrases (TITLE_PHRASES) as one <span class="dg-ph"> each. Pure. */
 export const titleMarkup = text => (TITLE_PHRASES[text] ? TITLE_PHRASES[text].map(w => `<span class="dg-ph">${esc(w)}</span>`).join('') : esc(text));
 
