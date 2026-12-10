@@ -30,7 +30,7 @@ is the answered value; each answer and where it lives:
 | Q-AIM-5 | ≤ 3 in play per creator; never 2 of one creator in one world | `GENERAL_LIMITS.activePerCreator`, `arenaLineup` (as built) |
 | Q-AIM-6 | 6 h cool-down **and the rating back to provisional** after a persona change | `GENERAL_LIMITS.changeCooldownMs`; `rating.mjs` version reset |
 | Q-AIM-7 | 20 s per-action timeout | `ARENA_FAIRPLAY.actionTimeoutMs` (as built) |
-| Q-AIM-8 | 40 actions / UTC day, and **the same daily and turn caps for the people in an arena world** | `arena-world.mjs personGate`; launcher (person relay `--resident-turns`, person proxy gate) |
+| Q-AIM-8 | 40 actions / UTC day, and **the same daily and turn caps for the people in an arena world** | `arena-world.mjs personCapsFile` → the person's relay `--arena-caps` (round c); launcher (person relay `--resident-turns`) |
 | Q-AIM-9 | > 20 % timed-out actions → card marked, not rated | `ARENA_FAIRPLAY.timeoutShareFlag` (as built) |
 | Q-AIM-10 | τ 0.5, ranked at RD ≤ 110 (tighten to < 75 later) | `RATING` (as built) |
 | Q-AIM-11 | ranked after 5 rated matches and 3 opponent creators | `RATING` (as built) |
@@ -60,7 +60,7 @@ this run; live recipe in §1.8); the zero-fee General key of Q-V703-1 is **NOT b
 | register | creator → operator | `scripts/ai-general.mjs register --creator kai --play-key <public key> --name 風林 …` (persona: name / motto / style; surface words refused) | `src/frontier/arena/generals.mjs` |
 | smoke match | launcher + operator | Q-AIM-17: a registered General's current version plays one smoke match in a free lineup slot (`--ai-generals`; its card is marked smoke, never rated); `ai-general.mjs smoke-pass --card … --rpc …` re-checks the card against the node and records the pass (tier A/B, ≥ 1 action, not flagged) | `generals.mjs recordSmoke`, CLI |
 | admit | operator | `ai-general.mjs admit --id G-…` (smoke match of this version passed, creator cap, change-of-contents cool-down) | same |
-| play | launcher + creator's AI | `local-play-launcher.mjs --ai-generals <abs path of register>`: the lineup (admitted, one per creator, ≤ 2) is the world's external residents (⑤B path: own key, own relay, own proxy); each proxy has a fair-play gate; `arena.json` + `arena-events.jsonl` beside the world. The AI plays with the ⑤B client (`workstreams/03-composability/mcp/examples/external-resident/`), reading the read-only MCP | `arena/arena-world.mjs`, `arena/fairplay.mjs`, launcher |
+| play | launcher + creator's AI | `local-play-launcher.mjs --ai-generals <abs path of register>`: the lineup (admitted, one per creator, ≤ 2) is the world's external residents (⑤B path: own key, own relay, own proxy); each relay has the fair-play caps (`--arena-caps`) and each General's proxy the fog (round c); `arena.json` + `arena-events.jsonl` beside the world. The AI plays with the ⑤B client (`workstreams/03-composability/mcp/examples/external-resident/`), reading the read-only MCP | `arena/arena-world.mjs`, `arena/fairplay.mjs`, launcher |
 | record | operator (anyone can re-check) | `ai-general.mjs card --world-dir … --rpc … --herald …` → a checked 戦績カード; `check-card` re-checks; `hall` builds the public file | `arena/record.mjs`, `arena/rating.mjs`, `arena/hall.mjs`, `arena/world-io.mjs` |
 | show | public | `frontier/hall.html` (+ `hall/hall.mjs`, `hall/hall-text.json`, `hall/hall-sample.json`) | web |
 
@@ -197,6 +197,32 @@ node scripts/ai-general.mjs hall --register /abs/generals.json --cards card.json
   the relay caps hold for everything sent through the relay).
 - **Fog is province-level** (whole province or nothing; the page also masks tiles inside a province) and does not
   cover the aggregate reads (control snapshot, ring overviews) — the same as the operator AI's documented exception.
+- **Found by the delta verification (verify-703-delta, 2026-12-11; `reports/verify-703-delta.md`) — open, not fixed:**
+  - **The fog covers two route shapes only.** `/h/province/P,Q/<file>` and `/h/keep/P,Q.json` are fogged; every other
+    herald read passes a General's proxy unfogged, among them reads that are NOT aggregates: `/h/events` (every
+    record of every province, decoded), `/h/clash/P,Q/<bell>` (a battle's inputs and fighters), `/h/bell/<b>/region/<r>`,
+    `/h/me/<any other player's key>` (their villages and hosts), `/h/world/wide/page|route|territory`,
+    `/h/holding/P,Q,site.json` (any village's record), `/h/siege/P,Q,site/*`, `/h/sieges/*`, `/h/conquest/*`,
+    `/h/caravans.json`, `/h/structures.json`, `/h/roster/*`, `/h/overview*`; and the
+    POST reads through the proxy (`/gw/f/expedition/preview`, `…/conquest/orders`) are not looked at by the fog at
+    all. A General that reads `/h/events` sees what the fog hides. "Generals only read fog-filtered state" needs the
+    proxy to pass a named list of reads (deny by default), each one fogged or judged safe.
+  - **The fog is on the proxy only.** The herald's own port and the node answer every loopback caller, so a General
+    on the operator's machine reads the whole world there — the same limit as the caps below.
+  - **The sight is smaller than the operator AI's**: marching hosts are left out of the anchors (the operator AI's
+    `residentSeenKeeps` counts them), and a General's proxy refuses the nation chat socket too.
+  - **The relay counts requests before it knows whose they are.** A count (the day's allowance, an "act", a
+    "timeout") is taken when a POST arrives, before the route checks the body. Any process on the machine can spend
+    another General's — or the person's — 40 a day with 40 unsigned posts to that relay's port, or make its card
+    "flagged for timeouts" (6 stale posts beside 20 honest actions → 23 % → not rated); and `SMOKE.minActs` 1 is met
+    by one post that never became an action. Counting after the route has accepted the signed body closes this.
+  - **The daily count is a plain file beside the register** (`<register>.acts.json`): deleted, unreadable or edited,
+    the count starts again (fails open). It survives a relay restart. A relay whose ledger cannot be written now
+    answers 503 `ArenaLedgerUnavailable` and stays up (before this verification the relay process ended).
+  - **The person in an arena world with the ordinary march (`--march-trial`)**: the page asks `march/capability`
+    once per page load and each march through `act/context`; the relay's gate wants a context of the SAME route
+    family before every submit, so the person's second march of a page load is refused 409 `ArenaNoContext`.
+  - **A node that cannot be read counts as "refuted"** (`checkCard`): with the node down a B card becomes C.
 - **Live verification of Q-V703-1 and Q-V703-3** — recipe (needs binaries built from this tree's main, ≈ 5–6 GiB):
   1. `--ai-generals` world on ports 41500–41549 with two admitted Generals (§1.7).
   2. Caps: from a General's process, POST `…/act/submit` straight to its RELAY port (proxy port + 1) without a context

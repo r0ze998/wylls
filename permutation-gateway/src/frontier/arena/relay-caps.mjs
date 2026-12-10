@@ -32,8 +32,16 @@ export function createRelayArenaGate(caps, { now = () => Date.now() } = {}) {
   const c = arenaCaps(caps);
   const ledger = createActLedger(c.ledger, { now });
   const log = createEventLog({ dir: c.dir, id: c.id });
-  return createFairPlayGate({ generalId: c.id, limits: c.limits, now, onEvent: e => log.write({ ...e, at: now(), via: 'relay' }),
+  const gate = createFairPlayGate({ generalId: c.id, limits: c.limits, now, onEvent: e => log.write({ ...e, at: now(), via: 'relay' }),
     daily: { spend: day => ledger.spend(c.ledgerKey, day, c.limits.actsPerDay).ok } });
+  // (verify-703-delta: a ledger that cannot be written — its lock held, its file unwritable — must not end the relay
+  //  process (the throw escaped the request handler). The action is refused, nothing is sent, the relay stays up.)
+  return Object.freeze({ ...gate, before(path) {
+    try { return gate.before(path); } catch (e) {
+      log.write({ general: c.id, type: 'ledger-fault', at: now(), via: 'relay' });
+      return { status: 503, error: 'ArenaLedgerUnavailable', detail: 'the daily count could not be written; nothing was sent — try again' };
+    }
+  } });
 }
 
 /** The caps object the launcher writes for a General (`id` = General ID) or the person (`id` = 'person'). */

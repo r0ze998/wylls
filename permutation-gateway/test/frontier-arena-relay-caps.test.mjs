@@ -106,3 +106,24 @@ test('the relay server: --arena-caps parses (absolute only); with a gate, a refu
   assert.deepEqual(seen, ['context', 'submit', 'context'], 'refused submits never reached the act route');
   assert.equal((await fetch('http://127.0.0.1:41530/f/local-play/info')).status, 200, 'reads are not gated');
 });
+
+test('verify-703-delta: a ledger that cannot be written refuses the action (503, nothing sent) and the relay keeps serving', async t => {
+  const d = tmpdir(t), ledger = path.join(d, 'g.json.acts.json');
+  mkdirSync(ledger);   // (the ledger path is a directory: every write of the count fails)
+  const gate = createRelayArenaGate(capsFor({ id: 'G-F', ledgerKey: 'G-F', ledger, dir: d }));
+  assert.equal(gate.before('/f/local-play/act/context'), null);
+  const stop = gate.before('/f/local-play/act/submit');
+  assert.deepEqual([stop.status, stop.error], [503, 'ArenaLedgerUnavailable']);
+  assert.equal(readCounts(d, 'G-F').byType['ledger-fault'], 1);
+  const seen = [];
+  const act = { context: async () => ({}), submit: async () => { seen.push('submit'); return {}; }, status: async () => ({}), close() {}, closed: () => false };
+  const relay = { info: () => ({ localPlay: true }), prepare: async () => ({}), submit: async () => ({}), status: async () => ({}), close() {}, closed: () => false };
+  const s = await serveLocalPlayRelay(relay, 41531, { act, arena: gate });
+  t.after(() => s.close());
+  const post = route => fetch(`http://127.0.0.1:41531${route}`, { method: 'POST', headers: { 'content-type': 'application/json', connection: 'close' }, body: '{}' });
+  await post('/f/local-play/act/context');
+  const r = await post('/f/local-play/act/submit');
+  assert.deepEqual([r.status, (await r.json()).code], [503, 'ArenaLedgerUnavailable']);
+  assert.equal((await post('/f/local-play/act/context')).status, 200, 'the relay is still up');
+  assert.deepEqual(seen, [], 'the refused submit never reached the act route');
+});

@@ -45,7 +45,7 @@ const publicCard = (c, score) => {
   // (owner Q-V703-5: the season verifier report's sha256 is in the public file, so a third party tells B from C;
   //  Q-V703-7 (a): checkKey, match.season and the proofs stay in the file for re-checks — the page never shows them)
   const sv = c.checks?.seasonVerifier;
-  return { id: c.id, tier: c.tier, tierMeaning: TIERS[c.tier], rated: c.tier === 'A', points: score.total, score,
+  return { id: c.id, tier: c.tier, tierMeaning: TIERS[c.tier], rated: c.tier === 'A' && !c.fairPlay?.flagged && c.match?.smoke !== true /* (verify-703-delta: as rating.mjs ratedTier — a flagged or smoke A card is not rated) */, points: score.total, score,
     verifierReport: sv?.pass === true && typeof sv.reportDigest === 'string' ? { sha256: sv.reportDigest, season: sv.season ?? null } : null, body: { ...b, player: undefined, checkKey: b.player }, linesChecked: (c.checks?.lines ?? []).map(x => x.ok) };
 };
 

@@ -33,6 +33,9 @@ test('the page\'s canonical form and card IDs are the arena\'s; an edited card b
 
 test('the sample file is the generator\'s output, marked as a sample, with ranked and provisional Generals and all three tiers', () => {
   assert.deepEqual(JSON.parse(JSON.stringify(sampleHall())), sample, 'run: node scripts/ai-general-hall-sample.mjs');
+  // (verify-703-delta) the file's `rated` says what the rating did: tier A, not flagged for timeouts, not a smoke match
+  for (const c of sample.cards) assert.equal(c.rated, c.tier === 'A' && !c.body.fairPlay.flagged && c.body.match.smoke !== true, c.id);
+  assert.ok(sample.cards.some(c => c.tier === 'A' && c.body.fairPlay.flagged && c.rated === false), 'a flagged A card is in the sample, shown as not rated');
   assert.equal(sample.sample, true);
   assert.ok(sample.leaderboard.some(r => r.ranked) && sample.leaderboard.some(r => !r.ranked));
   assert.deepEqual([...new Set(sample.cards.map(c => c.tier))].sort(), ['A', 'B', 'C']);
