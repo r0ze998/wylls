@@ -42,6 +42,18 @@ const light = f => FACTION_LIGHT[f] ?? TONE.ivory;
 const dark = f => FACTION_DARK[f] ?? TONE.brassLo;
 /** A position argument for effects from an event's `{p, q, tile}` (null when it names no tile). */
 const spot = a => (a && [a.p, a.q, a.tile].every(Number.isInteger) ? { p: a.p, q: a.q, tile: a.tile } : a && Number.isInteger(a.q) && Number.isInteger(a.r) && !Number.isInteger(a.p) ? { q: a.q, r: a.r } : null);
+/**
+ * (fix-lp87, LP87-4) Whether `at` is the tile of the viewer's OWN village as the map draws it now (map/fmap.mjs villageAt:
+ * its tile model's `hero`). A caption over it does not put its label pile away: the own name plate stays drawn and the
+ * caption stands above it (fx/effects.mjs tag: `pileRise`). "Farm built" / "Host formed" hid 「Mibourne」 for ~2.5 s,
+ * exactly while the player acted on it (loop-play87). Any other tile is hushed as before.
+ */
+export function ownVillageAt(fx, at) {
+  if (!at || ![at.p, at.q, at.tile].every(Number.isInteger)) return false;
+  try { return !!fx?.map?.villageAt?.(at.p, at.q, at.tile)?.hero; } catch { return false; }
+}
+/** (fix-lp87, LP87-4) `fx.hush(at, dur, delay)` unless `at` is the viewer's own village (ownVillageAt). */
+const hushNotOwn = (fx, at, dur, delay = 0) => (ownVillageAt(fx, at) ? null : fx.hush(at, dur, delay));
 const worldOf = at => { if (!at) return null; const h = Number.isInteger(at.tile) ? tileHex(at.p, at.q, at.tile) : at; return h ? project(h.q, h.r) : null; };
 
 /** When the toll's banner comes after the stroke and how long it stays (s), and the gap between two results played one after another. */
@@ -96,9 +108,11 @@ export const tollBanner = FS => FS?.land?.stage !== 'none' && FS?.resultScreen !
  * 「ターン N / 新しいターン」 (recs-lp41-43, owner Q-LP43-3 (a): before Join it covered the nations sheet's top on phones for
  * ~1.2 s every turn, loop-play43). `quiet` true: the ripple on the map alone — no banner, no burst on the dial, no bell
  * (fix-vpr604, owner Q-VPR604-1 (a): once the demo's game has its result the dial stands at that turn, and "A new turn"
- * with the chime every turn said the game went on; the world itself still turns underneath).
+ * with the chime every turn said the game went on; the world itself still turns underneath). `ended()` (fix-lp86, LP86-5):
+ * asked when the banner would start and on each of its frames — true once the result is there, and the banner does not
+ * show (or goes at once): the result is judged on the toll's own turn and its screen comes up a moment after the toll.
  */
-export function playToll(fx, { turn, home = null, wait = 0, banner = true, quiet = false } = {}) {
+export function playToll(fx, { turn, home = null, wait = 0, banner = true, quiet = false, ended = null } = {}) {
   const engineInView = fx.onStage(0, 0);
   const h = worldOf(home), v = fx.view();
   // from the Engine when it is in view; else from the viewer's own village; else from the middle of what is looked at
@@ -106,11 +120,12 @@ export function playToll(fx, { turn, home = null, wait = 0, banner = true, quiet
   const seed = `bell|${turn}`;
   fx.play('toll', { ...o, seed });
   if (quiet === true) return;
-  fx.play('chip', { el: '#bell-chip', delay: 0.2, seed });
+  // (fix-goalcard-lp, LP85-9: the round dial face — its text span #bell-chip is square, and the burst drew a pale square round the dial)
+  fx.play('chip', { el: '#bell-pill', delay: 0.2, seed });
   // under the dial, at the top of the stage the HUD leaves free (a phone: between its two columns of buttons, on two lines)
   // (`wait`: a battle is on stage and its verdict stands where this banner would: the stroke and the bell are now, the
   // banner's words come when the scene has ended)
-  if (banner !== false) fx.play('banner', { title: L`ターン ${fmtNum(turn)}`, sub: L`新しいターン`, into: fx.doc?.getElementById?.('bell-toll') ?? '#bell-toll', y: 0, dur: TOLL_BANNER_SECS, delay: TOLL_BANNER_AT + Math.max(0, wait), seed });
+  if (banner !== false) fx.play('banner', { title: L`ターン ${fmtNum(turn)}`, sub: L`新しいターン`, into: fx.doc?.getElementById?.('bell-toll') ?? '#bell-toll', y: 0, dur: TOLL_BANNER_SECS, delay: TOLL_BANNER_AT + Math.max(0, wait), seed, gone: typeof ended === 'function' ? ended : null });
   fx.sound('bell', { delay: 0.2, seed });
 }
 
@@ -248,7 +263,7 @@ export function playLanded(fx, a) {
   fx.play('burst', { ...at, kind: 'spark', n: 28, height: 0.3, power: 1.0, delay: 0.08, seed, colors: [light(a.faction), fill(a.faction), '#fff6dc'] });
   fx.play('mark', { ...at, kind: 'ok', color: fill(a.faction), delay: 0.1, seed });
   fx.play('pip', { ...at, color: fill(a.faction), seed });
-  fx.hush(at, 1.6);
+  hushNotOwn(fx, at, 1.6);
 }
 /** It was refused: the tile beats red. */
 export function playRefused(fx, a) {
@@ -356,7 +371,7 @@ export function playMoment(fx, m, { bus = defaultBus } = {}) {
   const caption = (text, extra = {}) => {
     const delay = extra.delay ?? 0.25, dur = extra.dur ?? 2.1;
     fx.play('tag', { ...at, text, icon: MOMENT_ICON[m.kind], lift: 1.5, seed, ...extra, delay, dur });
-    fx.hush(at, delay + dur + 0.1);
+    hushNotOwn(fx, at, delay + dur + 0.1);
   };
   switch (m.kind) {
     case 'built':
@@ -379,7 +394,7 @@ export function playMoment(fx, m, { bus = defaultBus } = {}) {
       fx.play('ripple', { ...at, color: '#e8c35a', radius: 2.1, delay: 0.07, seed });
       fx.play('pip', { ...at, color: '#e0bd52', seed });
       if (!m.own) break;
-      fx.hush(at, 1.4);
+      hushNotOwn(fx, at, 1.4);
       // where nothing may fly (reduced motion, effects off) a word says it instead of the tokens
       if (fx.motionLevel() !== 'full') caption(L`収穫しました`, { icon: 'grain', tone: 'gold', delay: 0, dur: 1.8 });
       const gain = () => bus.emit('res:gain', { p: m.p, q: m.q, site: m.site ?? null, tile: m.tile });
@@ -649,7 +664,7 @@ export function installStage(fx, { bus = defaultBus } = {}) {
   on('turn:urgent', p => {
     // (fix-vpr604, Q-VPR604-1 (a): no tick of the last 30 s once the game has its result — the dial no longer counts)
     if (p?.quiet === true) return;
-    fx.play('chip', { el: '#bell-chip', color: TONE.ember, fill: 0.4, seed: `urgent|${turn}` });
+    fx.play('chip', { el: '#bell-pill', color: TONE.ember, fill: 0.4, seed: `urgent|${turn}` });
     fx.sound('tick', { seed: 'urgent' });
   });
 

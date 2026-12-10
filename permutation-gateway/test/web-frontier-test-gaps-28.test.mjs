@@ -60,7 +60,7 @@ async function pageFS(live, h, season) {
   assert.equal(pv.ok, true, `/h/province: ${pv.code}`);
   const clock = seasonClock(season.season);
   const FS = { mode: 'play', sample: { ...season.record.sample, demo: {} }, season: season.season, clock, citizen: me.citizen, holdings: me.holdings,
-    provinces: new Map([[key, pv]]), marches: [], chain: { now: () => live.now() }, ui: { dismissed: [] }, ownLand: { player: { tiles: 0 } }, land: { stage: 'final' }, feed: [] };
+    provinces: new Map([[key, pv]]), marches: [], chain: { now: () => live.now() }, ui: { dismissed: ['onboarding'] /* the guide put away: the panel's own outlook and suggestions (fix-lp85-advice) */ }, ownLand: { player: { tiles: 0 } }, land: { stage: 'final' }, feed: [] };
   FS.nowBell = bellAt(clock.genesisTs, live.now());
   FS.demoOutlook = outlookDigest(live.goal());
   return FS;
