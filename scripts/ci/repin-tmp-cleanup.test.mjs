@@ -10,7 +10,7 @@
 // Fixture text only: nothing generates, derives or signs; the processes started are git, node and ps/lsof (read-only).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, copyFileSync, existsSync, readdirSync, utimesSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, copyFileSync, existsSync, readdirSync, utimesSync, symlinkSync, chmodSync } from 'node:fs';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
@@ -136,6 +136,69 @@ test('SIGTERM to the supervisor alone while a descendant still writes into repin
     f.rm();
   }
 });
+
+// verify-680-delta2: a signal that reaches the WORKER alone (a kill by pid), or the worker before the supervisor, while
+// a `tar -xf` (or the scanner) still writes into the dir: the orphaned writer kept writing and the dir was left
+// (ENOTEMPTY). The fake tar (first on PATH) writes files into its -C dir for up to 8 s, then runs the real tar; the
+// writing scanner does the same in its cwd. Each records "pid ppid" (ppid = the worker) when it starts.
+const FAKE_TAR = realTar => `#!/bin/sh
+dest=""; prev=""
+for a in "$@"; do [ "$prev" = "-C" ] && dest="$a"; prev="$a"; done
+[ -f "$REPIN_TEST_SLOW_PID" ] || echo "$$ $PPID" > "$REPIN_TEST_SLOW_PID"
+i=0; end=$(( $(date +%s) + 8 ))
+while [ "$(date +%s)" -lt "$end" ]; do mkdir -p "$dest/w$((i % 50))"; echo x > "$dest/w$((i % 50))/f$i"; i=$((i + 1)); done
+exec ${realTar} "$@"
+`;
+const WRITING_SCANNER_PPID = `import { writeFileSync, mkdirSync } from 'node:fs';
+writeFileSync(process.env.REPIN_TEST_SLOW_PID, process.pid + ' ' + process.ppid);
+const t0 = Date.now();
+for (let i = 0; Date.now() - t0 < 8000; i++) { try { mkdirSync('w/' + (i % 50), { recursive: true }); writeFileSync('w/' + (i % 50) + '/f' + i, 'x'); } catch {} }
+`;
+const REAL_TAR = spawnSync('sh', ['-c', 'command -v tar'], { encoding: 'utf8' }).stdout.trim();
+for (const phase of ['tar', 'scanner']) for (const target of ['worker', 'both']) {
+  test(`SIGTERM to ${target === 'worker' ? 'the worker alone (by pid)' : 'the worker, then the supervisor'} during the ${phase} phase: the dir is gone, nothing of the run is left`, async () => {
+    const f = fixture();
+    const bin = mkdtempSync(path.join(os.tmpdir(), 'repin-faketar-'));
+    let writer = null;
+    try {
+      if (phase === 'tar') { writeFileSync(path.join(bin, 'tar'), FAKE_TAR(REAL_TAR)); chmodSync(path.join(bin, 'tar'), 0o755); }
+      else {
+        f.git('checkout', '-q', '-b', 'pr');
+        f.write('scripts/ci/scan-node-key-tests.mjs', WRITING_SCANNER_PPID);
+        f.git('add', '-A', '--', '.'); f.git('commit', '-q', '-m', 'pr: a scanner that keeps writing');
+        f.git('checkout', '-q', 'main');
+      }
+      const pidFile = path.join(f.dir, 'slow.pid');
+      const extra = { REPIN_TEST_SLOW_PID: pidFile, ...(phase === 'tar' ? { PATH: `${bin}:${process.env.PATH}` } : {}) };
+      const child = spawn(process.execPath, [f.tool, '--main', 'main', '--pr', phase === 'tar' ? 'main' : 'pr'], { cwd: f.dir, env: runEnv(f.tmp, extra), stdio: ['ignore', 'pipe', 'pipe'] });
+      let err = '';
+      child.stderr.on('data', d => { err += d; });
+      child.stdout.resume();
+      const exited = new Promise(r => child.on('exit', (code, signal) => r({ code, signal })));
+      for (let i = 0; i < 600 && !(existsSync(pidFile) && readFileSync(pidFile, 'utf8').includes(' ')); i++) await sleep(50);
+      assert.ok(existsSync(pidFile), `the ${phase} writer started (stderr: ${err})`);
+      const [wpid, worker] = readFileSync(pidFile, 'utf8').trim().split(/\s+/).map(Number);
+      writer = wpid;
+      assert.notEqual(worker, child.pid, 'the writer\'s parent is the worker, not the supervisor');
+      await sleep(300);
+      process.kill(worker, 'SIGTERM');
+      if (target === 'both') child.kill('SIGTERM');
+      const { code, signal } = await exited;
+      assert.equal(signal, null);
+      assert.equal(code, 143, err);
+      assert.doesNotMatch(err, /could not remove/);
+      assert.deepEqual(sidesIn(f.tmp), [], 'the temp dir is gone');
+      await sleep(500);
+      assert.deepEqual(sidesIn(f.tmp), [], 'and nothing recreated it afterwards');
+      for (const pid of [worker, wpid]) assert.throws(() => process.kill(pid, 0), /ESRCH/, `pid ${pid} of the run is gone`);
+      writer = null;
+    } finally {
+      if (writer) { const cmd = spawnSync('ps', ['-o', 'command=', '-p', String(writer)], { encoding: 'utf8' }).stdout; if (cmd.includes(f.dir) || cmd.includes('repin-sides-') || cmd.includes(bin)) { try { process.kill(writer, 'SIGKILL'); } catch {} } }
+      rmSync(bin, { recursive: true, force: true });
+      f.rm();
+    }
+  });
+}
 
 test('a normal run (exit 0) and a refused argument (exit 64) leave no repin-sides-* dir; the exit codes are unchanged', () => {
   const f = fixture();

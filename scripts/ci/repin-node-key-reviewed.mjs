@@ -79,12 +79,15 @@ const MARKER = /^(<<<<<<<|=======|>>>>>>>|\|\|\|\|\|\|\|)( |$)/;
 //   1. sweeps stale dirs: $TMPDIR/repin-sides-XXXXXX (exact prefix + mkdtemp's 6-character suffix; a real directory, not
 //      a symlink) whose mtime is more than 2 h old, whose .owner file (pid + start time of the supervisor that made it)
 //      names no live process, and that no process holds open or as cwd (`lsof`); when lsof cannot run, nothing is swept;
-//   2. creates the dir, runs this same file as the worker (REPIN_SIDES_CHILD=<dir>; stdio inherited, the same argv),
-//      and removes the dir when the worker exits; the worker's exit code is passed on unchanged;
-//   3. on SIGINT/SIGTERM/SIGHUP forwards the signal to the worker and to the worker's descendants (git/tar/scanner,
-//      listed with ps just before; verify-pr680), removes the dir once the worker is gone (retrying while a dying tar
-//      still writes), and exits
-//      with 128+signo (143 for SIGTERM: what the shell reported when the old single process was killed).
+//   2. creates the dir, runs this same file as the worker (REPIN_SIDES_CHILD=<dir>; stdout/stderr inherited, the same
+//      argv) in the worker's own process group, and removes the dir when the worker exits; the worker's exit code is
+//      passed on unchanged;
+//   3. on SIGINT/SIGTERM/SIGHUP signals the worker's whole process group (the worker and the git/tar/scanner it started),
+//      and whenever the worker ends by a signal (also one sent to the worker alone, by pid) signals that group too and
+//      waits until none of it is left (SIGKILL after 3 s) before removing the dir (verify-pr680, verify-680-delta2: an
+//      orphaned `tar -xf` kept writing and the removal failed); exits with 128+signo (143 for SIGTERM: what the shell
+//      reported when the old single process was killed). A worker killed by a signal the supervisor did not get keeps
+//      its own status: 128+signo too.
 // The worker keeps its own 'exit' cleanup (a normal end or die() removes the dir before the supervisor does).
 const SIDES_PREFIX = 'repin-sides-';
 const SIDES_NAME = /^repin-sides-[A-Za-z0-9]{6}$/;
@@ -146,28 +149,36 @@ if (childTmp !== undefined) {
     try { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
     catch (e) { console.error(`repin-node-key-reviewed: could not remove ${dir} (${e.code ?? e.message}); the next run's sweep removes it after 2 h`); }
   };
-  // the worker's own descendants (git / tar / scanner), read while the worker is still their parent; spawnSync in the
-  // worker cannot pass a signal on, so without this they ran on (orphaned) and kept writing into the dir being removed
-  const descendants = root => {
-    const r = spawnSync('ps', ['-axo', 'pid=,ppid='], { encoding: 'utf8' });
+  // The worker runs in its OWN process group (detached; pgid = its pid), and so do the git / tar / scanner it starts with
+  // spawnSync. A signal that reaches only the worker (a kill by pid) used to orphan a running `tar -xf`: reparented to
+  // launchd it kept writing into the dir after the worker died, and the removal failed (ENOTEMPTY; verify-680-delta2:
+  // worker-only during tar 4/4 left ~430 MB). Now, whenever the worker ends by a signal or the supervisor is signalled,
+  // the whole group is signalled (members still alive keep the pgid from being reused), the supervisor waits until no
+  // process of that group is left (SIGKILL to the group after 3 s), and only then removes the dir.
+  // stdin is not passed on: a background process group must not read the terminal (the tool never reads stdin).
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), ...process.argv.slice(2)], { stdio: ['ignore', 'inherit', 'inherit'], detached: true, env: { ...process.env, REPIN_SIDES_CHILD: dir } });
+  const pgid = child.pid;
+  const groupMembers = () => { // pids whose process group is the worker's; [] when ps fails (nothing is signalled then)
+    const r = spawnSync('ps', ['-axo', 'pid=,pgid='], { encoding: 'utf8' });
     if (r.status !== 0) return [];
-    const kids = new Map();
-    for (const l of r.stdout.split('\n')) { const [p, pp] = l.trim().split(/\s+/).map(Number); if (p && pp) kids.set(pp, [...(kids.get(pp) ?? []), p]); }
-    const out = [], todo = [root];
-    while (todo.length) for (const k of kids.get(todo.pop()) ?? []) { out.push(k); todo.push(k); }
-    return out;
+    return r.stdout.split('\n').map(l => l.trim().split(/\s+/).map(Number)).filter(([p, g]) => p > 0 && g === pgid).map(([p]) => p);
   };
-  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), ...process.argv.slice(2)], { stdio: 'inherit', env: { ...process.env, REPIN_SIDES_CHILD: dir } });
+  const signalGroup = sig => { if (pgid && groupMembers().length) { try { process.kill(-pgid, sig); } catch {} } };
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const drainGroup = async sig => {
+    signalGroup(sig);
+    for (let i = 0; i < 60 && groupMembers().length; i++) { if (i === 30) signalGroup('SIGKILL'); await sleep(100); }
+  };
   let caught = null;
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => {
     caught ??= sig;
-    const below = child.exitCode === null && child.signalCode === null ? descendants(child.pid) : [];
-    try { child.kill(sig); } catch {}
-    for (const pid of below) { try { process.kill(pid, sig); } catch {} }
-    setTimeout(() => { clean(); process.exit(128 + os.constants.signals[caught]); }, 5000).unref?.(); // the worker never ignores these; a fallback only
+    signalGroup(sig); // the worker and everything it started
+    setTimeout(() => { clean(); process.exit(128 + os.constants.signals[caught]); }, 10000).unref?.(); // a fallback only
   });
   child.on('error', e => { clean(); console.error(`repin-node-key-reviewed: cannot start the worker: ${e.code ?? ''} ${e.message}\nnothing was written`); process.exit(1); });
-  child.on('exit', (code, signal) => {
+  child.on('exit', async (code, signal) => {
+    // a worker that exited by itself has waited for every child (spawnSync); one that was killed may leave them running
+    if (signal || caught) await drainGroup(caught ?? (['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGKILL'].includes(signal) ? signal : 'SIGTERM'));
     clean();
     if (caught) process.exit(128 + os.constants.signals[caught]);
     process.exit(code ?? 128 + (os.constants.signals[signal] ?? 0));
