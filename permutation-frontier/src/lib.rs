@@ -418,6 +418,16 @@ pub fn dispatch(
     {
         return proc::land::dispatch(program_id, accounts, data);
     }
+    // ⑪(b) slice 5 (0xE8–0xED, `ext-lane-experimental`, localnet only):
+    // a default build never reaches this arm and refuses the bytes as
+    // unknown tags below.
+    #[cfg(feature = "ext-lane-experimental")]
+    if data
+        .first()
+        .is_some_and(|t| frontier_abi::ext_lane::is_ext_tag(*t))
+    {
+        return proc::ext::dispatch(program_id, accounts, data);
+    }
     use frontier_abi::v2::Ix;
     use proc::*;
     markers::touch();
@@ -674,3 +684,26 @@ mod coexist_runtime_tests;
     feature = "conquest-dispatch-experimental"
 ))]
 compile_error!("devnet-playable-sbf does not carry the Free City conquest kinds (conquest-dispatch-experimental; P14 b)");
+
+// ⑪(b) slice 5: the extension instructions live only in the playable lane's
+// host builds and, on SBF, only in the isolated localnet lane localnet-ext-sbf
+// (program id [0x45; 32], marker PSF_LOCALNET_EXT_SBF_BUILD, its build script).
+#[cfg(all(
+    feature = "ext-lane-experimental",
+    not(feature = "expedition-dispatch-experimental")
+))]
+compile_error!("ext-lane-experimental runs on the playable lane only (version 0x4804)");
+#[cfg(all(
+    target_os = "solana",
+    feature = "ext-lane-experimental",
+    not(feature = "localnet-ext-sbf")
+))]
+compile_error!("ext-lane-experimental on SBF requires localnet-ext-sbf (marker, build script)");
+#[cfg(all(feature = "localnet-ext-sbf", not(feature = "localnet-land-sbf")))]
+compile_error!("localnet-ext-sbf extends the localnet land lane only");
+#[cfg(all(feature = "ext-lane-experimental", feature = "devnet-playable-sbf"))]
+compile_error!("ext-lane-experimental never enters the devnet-playable build (nothing to devnet)");
+#[cfg(all(feature = "ext-lane-experimental", feature = "nft-experimental"))]
+compile_error!("ext-lane-experimental and nft-experimental together: undecided");
+#[cfg(all(feature = "ext-lane-experimental", feature = "coexist-experimental"))]
+compile_error!("ext-lane-experimental and coexist-experimental together: undecided");
