@@ -1312,7 +1312,9 @@ march: "Travelers cannot be attacked and never block a march."
   covers that place (with the goal card open on a small phone, fold the card). On a phone held upright, when the full
   button has no room anywhere, it shrinks to a pack icon with the number of visitors (also right of the goal card or just
   above it) and grows back once there is room. On an upright phone it never stands over a town's name plate, nor over the selected village's name plate on the map
-  (owner Q-LP84B-1 a).
+  (owner Q-LP84B-1 a). When it steps aside for a name plate after you join, the map does not re-frame your village for its
+  new place: the map always keeps room for it on the sheet's edge, so the button and the camera never push each other
+  back and forth (fix-687-n4; `travelhud.mjs` `setFootTops`, `hud/insets.mjs` `footBox`).
   On an upright phone the map is also moved down a little while the page loads, so that no traveler's marker starts
   under the goal card; once the loading cover lifts nothing moves by itself before you join, and after you join the
   check is made once more when the camera has landed on your village — never after you drag or pinch, and not while

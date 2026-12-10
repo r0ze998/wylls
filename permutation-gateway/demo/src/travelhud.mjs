@@ -163,6 +163,23 @@ export function pickGroup(shapes, slotsFor, view, taken = [], hit = () => true, 
  */
 export const uprightPhone = view => view.w < 760 && view.h >= view.w;
 /**
+ * (fix-687-n4, verify-687-delta N-4) The page's HUD pieces that move with the map's camera: the home pointer (map/homepointer.mjs,
+ * at the screen's edge toward your village). Like the map-drawn plates, they are left out of what decides `data-foot-top`.
+ */
+export const CAMERA_HUD = '.home-pointer';
+/**
+ * (fix-687-n4, verify-687-delta N-4) Publish the buttons' plate-free place for the map's foot inset (hud/insets.mjs reads
+ * `data-foot-top`): `parts` — [Travelers' {top}, Relations' {top}] (a group) or [Travelers' {top}] (alone), 'none' (no
+ * plate-free place: the inset counts neither), or null (not a phone layout: the attribute is removed, the live box is read).
+ * Only changed values are written.
+ */
+export function setFootTops(list, rel, parts) {
+  const put = (el, v) => { if (!el) return; if (v === null) { if (el.dataset.footTop !== undefined) delete el.dataset.footTop; } else if (el.dataset.footTop !== v) el.dataset.footTop = v; };
+  const v = i => (parts === null ? null : parts === 'none' || !parts[i] || parts[i] === 'none' ? 'none' : String(Math.round(parts[i].top)));
+  put(list, v(0));
+  if (rel) put(rel, v(1));
+}
+/**
  * (fix-chips-plate, owner Q-LP85-1 (a), r0ze 2026-12-10 10:58) A desktop for the buttons' fixed home: the page's wide layout
  * (≥ 760 px) and not a phone held sideways (`sideways`: phonelayout.mjs SIDEWAYS matches — an 844x390 phone has the wide
  * layout too, but its top row has no room: phones keep the slot finder). Pure.
@@ -526,6 +543,20 @@ export function startTravelHud(doc = globalThis.document) {
     }
     list.classList.toggle('placed', !!at);
     if (at) { const l = `${at.left}px`, t = `${at.top}px`; if (list.style.left !== l) list.style.left = l; if (list.style.top !== t) list.style.top = t; }
+    // (fix-687-n4, verify-687-delta N-4) what the map's foot inset reads for these buttons on a phone (hud/insets.mjs
+    //  `footBox`): the place the finder would give them with NO map-drawn plate taken (the selected village's plate,
+    //  Q-LP84B-1 (a); the town plates, Q-503B2-1 (b)) and no memory of where they stand now — never the place they
+    //  moved to for a plate. The plates move with the camera and the camera reads the inset: when the inset read the
+    //  live box, a plate on the buttons moved them off the sheet's edge, the inset shrank, the map re-aimed, the plate
+    //  left, the buttons came back, the inset grew... (390x844, 7 round trips in 5 s). The placement itself is unchanged
+    //  (the home pointer too: it stands at the screen's edge toward the village, so it moves with the camera — CAMERA_HUD)
+    if (innerWidth < 760) {
+      const cam = [...doc.querySelectorAll(CAMERA_HUD)], footTaken = [...doc.querySelectorAll(HUD)].filter(e => seen(e) && !cam.includes(e)).map(box).filter(b => b.r > b.l && b.b > b.t);
+      const footHit = b => { for (const fx of [0.04, 0.5, 0.96]) for (const fy of [0.1, 0.5, 0.9]) { if (!mapUnder(doc.elementsFromPoint(b.l + (b.r - b.l) * fx, b.t + (b.b - b.t) * fy), isMap, list, panel, relBtn(), relPanel(), ...cam)) return false; } return true; };
+      setFootTops(list, grouped ? rel : null, grouped
+        ? pickGroup(groupShapes(w, h, Math.ceil(rel.offsetWidth), Math.ceil(rel.offsetHeight)), sh => [{ left: edge, top: low - sh.h - 8 }, under, seen(tag) ? { left: box(tag).r + 8, top: (box(tag).t + box(tag).b - sh.h) / 2 } : null], view, footTaken, footHit)?.parts ?? 'none'
+        : [pickSlot([above, under, beside], w, h, view, footTaken, footHit) ?? 'none']);
+    } else setFootTops(list, grouped ? rel : null, null);
     if (!panel.hidden) {   // the open panel: under the button where that is clear of the bottom card and the tabs, else above it
       const top = at ? at.top + bh + 6 : 150, ph = Math.min(panel.scrollHeight + 4, innerHeight * 0.6), floor = Math.max(120, low - 8);
       const x = Math.round(Math.max(8, Math.min(at ? at.left : edge, innerWidth - panel.offsetWidth - 8))), xr = x + panel.offsetWidth;

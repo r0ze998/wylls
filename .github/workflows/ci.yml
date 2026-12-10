@@ -1898,6 +1898,22 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 4
         run: node smoke-idle.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 390x844,1280x800 --lang en,ja --pre-join
+      # fix-687-n4 (verify-687-delta N-4): on an upright phone the Travelers / Relations buttons do not hop after Join — the
+      # map's foot inset reads their plate-free place (data-foot-top), not where a plate moved them, so the camera's re-aim
+      # cannot move them back. 390x844, nations 0–5 EN + nation 1 JA, the first village's sheet left open: in the 20 s after
+      # the landing each button changes place ≤ 1 time, no round trip; the plate forced onto Travelers moves it ≤ 1 time and
+      # leaves the inset as it was. Joined by the world's keyless test join (testPlay.join: nothing signs).
+      - name: Walletless demo, phone buttons hold still after Join (no plate / inset / camera loop; Playwright; nothing signs)
+        if: matrix.shard == '3/3'
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 8
+        run: |
+          node fix-687-n4-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 390x844 --lang en --nations 0,1,2,3,4,5
+          node fix-687-n4-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 390x844 --lang ja --nations 1
       # fix-flicker (merge-queue-1 D-merge-queue-1-2, live-check-390 D-live-check-390-1): before joining, the nation picker is
       # sampled once per painted frame (375x667 phone + 1440x900 PC × EN/JA) — at rest across a turn's tick (≥ 4 s), the
       # sheet redrawn by the page from inside an animation frame, a nation pressed: any element moved, gone or back by even

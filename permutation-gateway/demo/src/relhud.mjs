@@ -19,7 +19,7 @@ import { factionName } from '../../../permutation-server/web/frontier/fi18n.mjs'
 import { villageName } from '../../../permutation-server/web/frontier/map/plates.mjs';
 import { RELATION_HELP, RELATION_IDS, RELATION_TEXT, calmPair, relationOf, relationSvg } from '../../../permutation-server/web/frontier/map/relation.mjs';
 import { mapUnder, pickSlot } from './travelhud.mjs';
-import { desktopHome, uprightPhone, relDeskSlots } from './travelhud.mjs';
+import { desktopHome, uprightPhone, relDeskSlots, setFootTops, CAMERA_HUD } from './travelhud.mjs';
 import { SIDEWAYS } from './phonelayout.mjs';
 import { redrawLoop } from './redraw.mjs';
 
@@ -290,6 +290,14 @@ export function startRelationsHud(doc = globalThis.document, { FS = null } = {})
       at = pickSlot(desk ?? slots, w, h, { w: innerWidth, h: innerHeight }, plate ? [...taken, plate] : taken, hit);
       btn.classList.toggle('placed', !!at);
       if (at) { if (btn.style.left !== `${at.left}px`) btn.style.left = `${at.left}px`; if (btn.style.top !== `${at.top}px`) btn.style.top = `${at.top}px`; }
+      // (fix-687-n4, verify-687-delta N-4: travelhud.mjs setFootTops) on a phone the map's foot inset reads the place this
+      //  button would take with no map-drawn plate taken and no memory of where it stands now, never its live place
+      //  (nor the home pointer, which moves with the camera: travelhud.mjs CAMERA_HUD)
+      if (innerWidth < 760) {
+        const cam = [...doc.querySelectorAll(CAMERA_HUD)], footTaken = [...doc.querySelectorAll(HUD)].filter(e => seen(e) && !cam.includes(e)).map(box).filter(b => b.r > b.l && b.b > b.t);
+        const footHit = b => { for (const fx of [0.04, 0.5, 0.96]) for (const fy of [0.1, 0.5, 0.9]) { if (!mapUnder(doc.elementsFromPoint(b.l + (b.r - b.l) * fx, b.t + (b.b - b.t) * fy), isMap, btn, panel, ...cam)) return false; } return true; };
+        setFootTops(btn, null, [pickSlot(slots.slice(1), w, h, { w: innerWidth, h: innerHeight }, footTaken, footHit) ?? 'none']);
+      } else setFootTops(btn, null, null);
     }
     if (!panel.hidden) {
       // under the button where it fits above the bottom cards, else above it; never under the top bar and the dial
