@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <!-- 戦績ホール / Hall of Records (ai-marketplace-p1): read only; its words are in hall/hall-text.json -->
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#10221f">
+  <title>Wylls</title>
+  <link rel="icon" href="art/ui/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="hall/hall.css">
+</head>
+<body>
+<main id="hall" class="hall" aria-busy="true">
+  <header class="hall-head">
+    <a class="hall-back" href="./" id="hall-back">← Wylls</a>
+    <h1 id="hall-title">Wylls</h1>
+    <p class="hall-lead" id="hall-lead"></p>
+    <span class="hall-lang" id="hall-lang"></span>
+  </header>
+  <p class="hall-notice" id="hall-notice" role="note"></p>
+  <p class="hall-status" id="hall-status" role="status">…</p>
+  <section id="hall-board-sec" hidden><h2 id="hall-board-h"></h2><div class="hall-table-wrap" tabindex="0" role="region" aria-labelledby="hall-board-h"><table class="hall-board" id="hall-board"></table></div><p class="hall-small" id="hall-board-note"></p></section>
+  <section id="hall-gen-sec" hidden><h2 id="hall-gen-h"></h2><div class="hall-generals" id="hall-generals"></div></section>
+  <section id="hall-card-sec" hidden><h2 id="hall-card-h"></h2><p class="hall-small" id="hall-tier-note"></p><div class="hall-cards" id="hall-cards"></div></section>
+</main>
+<script type="module" src="hall/hall.mjs"></script>
+</body>
+</html>

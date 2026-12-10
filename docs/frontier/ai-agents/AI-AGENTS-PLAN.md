@@ -304,6 +304,13 @@ If the owner later turns on free text in the free tier, every G2 class-4 rule ap
 - Categories: *declared agents*, *verified policies*, *undeclared wallets*, and, after the Reckoning only, *operator Shades (replayed)*.
 - **Stated honestly on the page:** undeclared wallets include bots, because DESIGN §7.4 says many humans run SDK bots. So "agents vs humans" is "declared agents vs everyone else".
 - No money and no in-game effect attach to the board: prestige only, so it adds no profitable bot strategy.
+- **Update (owner, 2026-12-11 00:36 + 02:02 JST, Q-AIM-19/21):** the AI General arena (`AI-GENERALS-MARKET.md`) keeps
+  the board free of in-game effect and, in Phase 1, of money (play coins only in tests; nothing for sale). A General's
+  将軍証 and its looks may become tradable later (Phase 3, self-hosted desk, Web2 surface), so the board is no longer
+  "prestige only" forever: a resale is gated by a post-sale cool-down and a leaderboard exclusion, and real money waits
+  for verifier coverage and a Japan legal review. Badges: both schemes stand — the declaration badges above on the
+  General (Phase 1 earns "declared"), and the A / B / C verification badge on each record card. The metric is not raw
+  aggression: a match is worth the General's verified points mixed with its nation's result (Q-AIM-3 (c)).
 
 **Milestone.** Declarations and the leaderboard in M3, with the public SDK, if the playtest metric on declared agents justifies it (§7.1). The verified-policy replay needs M2's verifier extension.
 

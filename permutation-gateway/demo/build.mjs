@@ -50,7 +50,9 @@ const WORLD_ID_SLOT = 'demo-world-id-to-be-filled';
 const DEMO = { turnSecs: Number(opt.turn), delaySecs: Number(opt.delay), landMs: Number(opt['land-ms']), liveUrl: opt['live-url'], worldId: WORLD_ID_SLOT };
 
 // What the page never needs in the demo (server-only pages, the art sources, the docs).
-const SKIP = [/\/art\/.*\.(?:blend|psd|kra|xcf|md)$/i, /\/README\.md$/i, /\.test\.mjs$/];
+// (ai-marketplace-p1, owner Q-AIM-15 (c) 2026-12-11: the AI General 戦績ホール — frontier/hall.html and frontier/hall/ —
+//  is not published on Pages until real records exist; it stays in web/ for local use. check.mjs holds it out of dist/)
+const SKIP = [/\/art\/.*\.(?:blend|psd|kra|xcf|md)$/i, /\/README\.md$/i, /\.test\.mjs$/, /\/frontier\/hall(?:\.html|\/.*)?$/];
 const t0 = Date.now();
 await rm(OUT, { recursive: true, force: true });
 await cp(WEB, OUT, { recursive: true, filter: src => !SKIP.some(re => re.test(src)) });

@@ -191,6 +191,7 @@ permutation-gateway/test/citizens-run-check.test.mjs
 permutation-gateway/test/citizens-seat-live-run.test.mjs
 permutation-gateway/test/citizens-seatfix2-chain.test.mjs
 permutation-gateway/test/citizens-social.test.mjs
+permutation-gateway/test/frontier-arena-launcher.test.mjs
 permutation-gateway/test/frontier-conquest-v2-cli-report.test.mjs
 permutation-gateway/test/frontier-local-play-act-instance.test.mjs
 permutation-gateway/test/frontier-local-play-act-loaded-limit.test.mjs

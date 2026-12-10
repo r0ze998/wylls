@@ -36,6 +36,7 @@ import { CONQUEST_ORDERS_ROUTE } from './local-play-conquest-orders.mjs';
 import { createLocalPlayAct, LocalActError, LOCAL_ACT_ROUTES } from './local-play-act.mjs';
 import { createLocalPlayMarch, LocalMarchError, LOCAL_MARCH_ROUTES } from './local-play-march.mjs';
 import { residentTurnsFromArgs } from './local-play-turns.mjs';
+import { createRelayArenaGate, readArenaCaps } from './arena/relay-caps.mjs';
 
 export const MAX_BODY = 16 * 1024;
 
@@ -67,7 +68,9 @@ function readJson(req) {
  * closing the listener closes it. `resident` (local-play-resident.mjs): the return's two player-signed steps
  * (prepare, submit, status), likewise only when given and closed with the listener.
  */
-export function serveLocalPlayRelay(relay, port, { reveal = null, preview = null, resident = null, conquest = null, act = null, march = null, depart = true } = {}) {
+// `arena` (ai-marketplace-p1, `--arena-caps`): an AI General arena relay's fair-play gate (arena/relay-caps.mjs
+// createRelayArenaGate) — asked before a route runs; its refusal is answered here and the route never runs.
+export function serveLocalPlayRelay(relay, port, { reveal = null, preview = null, resident = null, conquest = null, act = null, march = null, depart = true, arena = null } = {}) {
   if (port !== 0 && (!(port >= 41_000 && port <= 41_999) || port === LOCAL_PLAY_REFUSED_PORT)) throw new Error('listen port must be 41000-41999 and not 41970');
   const handlers = {
     [ROUTES.info]: async () => relay.info(),
@@ -125,6 +128,7 @@ export function serveLocalPlayRelay(relay, port, { reveal = null, preview = null
     const key = `${req.method} ${(req.url ?? '').split('?')[0]}`;
     const handle = handlers[key];
     if (!handle) return json(res, 404, { error: 'not found', code: 'NotFound' });
+    if (arena && req.method === 'POST') { const stop = arena.before((req.url ?? '').split('?')[0]); if (stop) { req.resume(); return json(res, stop.status, { error: stop.detail, code: stop.error, ...(stop.retryAt ? { retryAt: stop.retryAt } : {}) }); } }
     try {
       const body = req.method === 'POST' ? await readJson(req) : undefined;
       // A client that goes away before the answer: the response closes
@@ -150,7 +154,9 @@ export function serveLocalPlayRelay(relay, port, { reveal = null, preview = null
 const FLAGS = { '--rpc': 'rpc', '--program': 'program', '--season': 'season', '--wallet': 'wallet', '--ruleset-hash': 'rulesetHash',
   '--prepare-bin': 'prepareBin', '--cu-limit': 'cuLimit', '--loaded-limit': 'loadedLimit', '--listen-port': 'port' };
 const OPTIONAL = { '--preview-bin': 'previewBin', '--resident-bin': 'residentBin', '--conquest-bin': 'conquestBin', '--conquest-capability': 'conquestCapability',
-  '--runner-instance': 'runnerInstance', '--economy': 'economy', '--march-trial': 'marchTrial', '--resident-turns': 'residentTurns' };
+  '--runner-instance': 'runnerInstance', '--economy': 'economy', '--march-trial': 'marchTrial', '--resident-turns': 'residentTurns',
+  // (ai-marketplace-p1, owner Q-V703-1 (b): an AI General arena relay's fair-play caps — arena/relay-caps.mjs)
+  '--arena-caps': 'arenaCaps' };
 /** `--march-trial local-march-trial-v1` (TEST-ONLY; needs `--economy`): the march capability answers `trial: true`. */
 export const MARCH_TRIAL_MODE = 'local-march-trial-v1';
 /**
@@ -228,11 +234,13 @@ export function parseArgs(argv) {
   if (trialWord !== null && trialWord !== MARCH_TRIAL_MODE) throw new Error(`--march-trial must be ${MARCH_TRIAL_MODE}`);
   if (trialWord !== null && economyWord === null) throw new Error('--march-trial needs --economy');
   const residentTurns = cfg.residentTurns ?? null; delete cfg.residentTurns;   // (apart from the relay's closed configuration)
+  const arenaCaps = cfg.arenaCaps ?? null; delete cfg.arenaCaps;   // (apart from the relay's closed configuration)
+  if (arenaCaps !== null && (!path.isAbsolute(arenaCaps) || arenaCaps.includes('\0'))) throw new Error('--arena-caps must be an absolute path');
   if (residentTurns !== null && (!path.isAbsolute(residentTurns) || residentTurns.includes('\0'))) throw new Error('--resident-turns must be an absolute path');
   if (noWideOrders && residentTurns === null) throw new Error('--no-wide-orders needs --resident-turns (a resident\'s relay)');
   if (noWideOrders && conquestBin !== null) throw new Error('--no-wide-orders is not accepted with --conquest-bin');
   if (String(port) !== String(Number.parseInt(port, 10))) throw new Error('--listen-port');
-  return { port, cfg: { localPlay, ...cfg }, previewBin, residentBin, conquestBin, conquestCapability, runnerInstance, economy: economyWord !== null, marchTrial: trialWord !== null, ...(residentTurns === null ? {} : { residentTurns }), ...(coexist ? { coexist: true } : {}), ...(noWideOrders ? { noWideOrders: true } : {}) };
+  return { port, cfg: { localPlay, ...cfg }, previewBin, residentBin, conquestBin, conquestCapability, runnerInstance, economy: economyWord !== null, marchTrial: trialWord !== null, ...(residentTurns === null ? {} : { residentTurns }), ...(coexist ? { coexist: true } : {}), ...(noWideOrders ? { noWideOrders: true } : {}), ...(arenaCaps === null ? {} : { arenaCaps }) };
 }
 
 /**
@@ -290,7 +298,7 @@ export function relaysFromArgs({ cfg, residentBin = null, conquestBin = null, co
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   try {
-    const { port, cfg, previewBin, residentBin, conquestBin, conquestCapability, runnerInstance, economy, marchTrial, residentTurns, coexist, noWideOrders = false } = parseArgs(process.argv.slice(2));
+    const { port, cfg, previewBin, residentBin, conquestBin, conquestCapability, runnerInstance, economy, marchTrial, residentTurns, coexist, noWideOrders = false, arenaCaps = null } = parseArgs(process.argv.slice(2));
     // (TEST-ONLY coexist lane: selected before anything is built, so every pin of this process follows it)
     if (coexist === true) selectLocalLane(COEXIST_LANE);
     // (a resident's relay: one action per bell on every send route — the same lease for all of them)
@@ -305,7 +313,9 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     // (the page-signed economy commands: only when the command line asks for them in words)
     const act = actFromArgs({ cfg, economy, runnerInstance, turns, noWideOrders });
     const march = marchFromArgs({ cfg, economy, runnerInstance, marchTrial, turns });
-    const s = await serveLocalPlayRelay(relay, port, { reveal, preview, resident, conquest, act, march, depart: !noWideOrders });
+    // (ai-marketplace-p1: an arena relay's caps — read once at start; a malformed file refuses the start)
+    const arena = arenaCaps === null ? null : createRelayArenaGate(readArenaCaps(arenaCaps));
+    const s = await serveLocalPlayRelay(relay, port, { reveal, preview, resident, conquest, act, march, depart: !noWideOrders, arena });
     console.log(JSON.stringify({ schema: 'frontier-local-play-relay-v1', listen: `127.0.0.1:${s.port}`, ...relay.info() }));
     const stop = () => s.close().then(() => process.exit(0));
     process.on('SIGINT', stop); process.on('SIGTERM', stop);
