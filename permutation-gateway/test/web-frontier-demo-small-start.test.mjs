@@ -228,6 +228,25 @@ test('world: the cap — 3 free tiles a turn across buildings and marches; the m
   assert.equal(give.building(), true);
 });
 
+test('world: the cap holds across a turn change — a building done in a turn\'s last seconds, counted after the next turn\'s first march, does not start that turn\'s count again (verify-pr695)', async () => {
+  const w = await joined(1);
+  const give = w.live.smallStartTest, sec = () => Math.floor(w.live.now() - W.GENESIS_TS) % 600;
+  // second ~495 of a turn: a Farm ordered now (1 game minute) is done at ~555, after the turn's last look (547) — it is
+  // counted at the next turn's first look (second 7), and a march settles at second 3 of a turn
+  for (let i = 0; i < 2000 && !(sec() >= 495 && sec() < 505); i++) w.step(20);
+  const N = w.live.turn();
+  assert.equal(w.live.order('Build', { item: 0 }, null).ok, true);
+  for (let i = 0; i < 2000 && !(w.live.turn() > N && sec() >= 1 && sec() < 6); i++) w.step(20);
+  assert.equal(w.live.turn(), N + 1);
+  assert.equal(give.march(null, []), true, 'the new turn\'s first march, before its first look');
+  w.step(400);
+  assert.deepEqual(w.auto().map(x => `${x.turn - N}:${x.cause}:${x.ok}`), ['1:march:true', '0:building:true'], 'the late building is counted in its own turn, after the march');
+  assert.deepEqual([give.march(null, []), give.building(), give.march(null, [])], [true, true, false], 'turn N+1: 3 in all, the 4th gives nothing');
+  const per = {};
+  for (const x of w.auto()) if (x.ok) per[x.turn - N] = (per[x.turn - N] ?? 0) + 1;
+  assert.deepEqual(per, { 0: 1, 1: 3 });
+});
+
 test('world: the skip rules — never a village site, a camp\'s tile, a flag castle, another nation\'s tile, or beyond the claim reach', async () => {
   const w = await joined(1);
   const give = w.live.smallStartTest;
@@ -304,4 +323,20 @@ test('page: under small start the promote card says the village sees further (no
   const legend = src('../../permutation-server/web/frontier/map/legend.mjs');
   for (const m of legend.matchAll(/L`([^`]*1ターンに3マスまで[^`]*|[^`]*進軍が目的地に着くと[^`]*)`/g)) assert.ok(PLAY[m[1]], m[1]);
   for (const en of [...Object.values(PLAY)].filter(v => /free tile/.test(v))) assert.doesNotMatch(en, /season/i);
+});
+
+test('page: the legend the demo page shows says the free tiles (verify-pr695: the page gives a sample world\'s legend its state; other pages ask as before)', async () => {
+  assert.match(src('../../permutation-server/web/frontier/app.mjs'), /const help = renderSurveyHelp\(FS\.sample \? FS : null\);/);
+  const { renderSurveyHelp } = await import('../../permutation-server/web/frontier/map/legend.mjs');
+  const sample = { world: 'sample', territory: { mode: 'arrival-control', authority: 'local-preview' }, landClaim: true, smallStart: { v: 1, landRadius: 0, sight: [1, 2, 2, 3], ownTileSight: 1, autoPerTurn: 3 } };
+  const small = String(renderSurveyHelp({ mode: 'play', sample, holdings: [] }));
+  assert.match(small, /建物が1つ完成するごと、進軍が1つ着くごとに、自分の土地の隣の空きマスが1つ無料で増えます（1ターンに3マスまで）/);
+  assert.match(small, /進軍が目的地に着くと、自分の土地の隣の空きマスが1つ自分の土地になります/);
+  assert.doesNotMatch(small, /雲/, 'no cloud in the legend');
+  // a claim world without small start, and a page with no sample world (local play, devnet): what they said before
+  const claim = String(renderSurveyHelp({ mode: 'play', sample: { ...sample, smallStart: undefined }, holdings: [] }));
+  assert.match(claim, /軍勢が着いても土地は増えません/);
+  assert.doesNotMatch(claim, /無料で増えます/);
+  assert.equal(String(renderSurveyHelp(null)), String(renderSurveyHelp()));
+  assert.doesNotMatch(String(renderSurveyHelp()), /無料で増えます|1マス取る/);
 });

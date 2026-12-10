@@ -664,7 +664,7 @@ export function panelMarkup(FS, d = drawerOf(FS)) {
  * already carries a section for it (map/legend.mjs, the board track's: the entry is then said once, there).
  */
 function surveyHelpWithProto() {
-  const help = renderSurveyHelp();
+  const help = renderSurveyHelp(FS.sample ? FS : null);   // (verify-pr695: a sample world's page — the walletless demo — gives the legend its state: small start's free tiles, "Claim a tile"; every other page asks as before)
   if (!FS.proto || [help].flat(Infinity).map(String).join('').includes('proto-legend')) return [help];
   return [help, protoHud.legend(FS)];
 }

@@ -1517,7 +1517,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   // ------------------------------------------------------------------ small-start: the free +1 tile (`smallStart`)
   /** What each village got (and was refused) of the free tiles, in order: `{turn, nation, cause, ok, p, q, tile, why}`. */
   const AUTO_LOG = [];
-  /** A village's count of free tiles this turn, and whether its first building was counted: village id → {count, first}. */
+  /** A village's counts of free tiles by turn, and whether its first building was counted: village id → {counts, first}. */
   const AUTO = new Map();
   const villageId = H => `${H.p},${H.q},${H.site}`;
   /** The tiles a village owns, its own tile first: the viewer's claims, or another nation's tiles near its village (not the viewer's). */
@@ -1538,15 +1538,18 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   }
   /** Give village H tile `c` (picked by smallstart.mjs) at time t for `cause`: owned, counted, its upkeep and the next claim's cost from now on. */
   function autoGive(H, cause, pick, t, b) {
-    const id = villageId(H), a = AUTO.get(id) ?? { count: null, first: false };
+    const id = villageId(H), a = AUTO.get(id) ?? { counts: new Map(), first: false };
     const log = x => { AUTO_LOG.push({ turn: b, nation: H.faction, viewer: H === ME, cause, ...x }); return x.ok; };
     // (★ Q-SS-5: V1's "no claim while the land's upkeep is unpaid" still holds — only the ore and the 1-a-turn limit are waived)
     if (H === ME && LAND.unpaidSince !== null) return log({ ok: false, why: 'UpkeepUnpaid' });
-    const allowed = SS.autoAllowed(a.count, b, SMALL);
+    // (verify-pr695: one count for each turn. A building done in a turn's last seconds is counted at the next turn's first
+    //  look, AFTER that turn's marches settled; one {bell, n} started again there and the newer turn could give a 4th tile)
+    const allowed = SS.autoAllowed(a.counts.get(b) ?? null, b, SMALL);
     if (!allowed.ok) return log({ ok: false, why: 'TurnCap' });
     const c = pick();
     if (!c) return log({ ok: false, why: 'NoFreeTile' });
-    a.count = allowed.count; AUTO.set(id, a);
+    a.counts.set(b, allowed.count); AUTO.set(id, a);
+    for (const old of [...a.counts.keys()]) if (old < b - 2) a.counts.delete(old);
     const pv = provinces.get(key(c.p, c.q)), fs = territoryFor(pv);
     fs.owners[c.tile] = H.faction; fs.since[c.tile] = Math.min(b, fs.bell);
     pv.eventSeq = Number(pv.eventSeq ?? 0) + 1;
@@ -1562,7 +1565,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   }
   /** A completed building of village H (done at `doneAt`): its free tile — the first building's by the best ground for a Farm. */
   function autoBuilding(H, doneAt) {
-    const id = villageId(H), a = AUTO.get(id) ?? { count: null, first: false }, first = !a.first;
+    const id = villageId(H), a = AUTO.get(id) ?? { counts: new Map(), first: false }, first = !a.first;
     a.first = true; AUTO.set(id, a);
     const ctx = plotCtx(H);
     return autoGive(H, 'building', () => SS.pickBuildingTile({ village: ctx.village, owned: ownedOf(H), free: autoFree(H), first, info: ctx.info }), doneAt, bellOf(doneAt));
