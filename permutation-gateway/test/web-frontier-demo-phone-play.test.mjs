@@ -162,3 +162,25 @@ test('Q-LP89-2 (a): the March card lists the 3 nearest camps first, with their d
   const box = { contains: () => true };
   assert.equal(PL.boxFocusKey(box, { activeElement: { dataset: { dplCamp: '0,1,2' } } }), '[data-dpl-camp="0,1,2"]');
 });
+
+// ------------------------------------------------------------------ ★ Q-PP-1 (a) — WAITS FOR r0ze (inbox 2026-12-11-*-phone-play-questions.md)
+test('★ Q-PP-1 (a): the play strip\'s race line is ONE clipped line, in sight (Q-LP46-1 (a)); a tap shows it whole', () => {
+  assert.match(pl, /#demo-goal\.dg-play-fold \.dg-race\{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer\}/);
+  assert.match(pl, /body\.dpl-race-full #demo-goal\.dg-play-fold \.dg-race,#demo-goal\.dg-play-fold:has\(:focus-visible\) \.dg-race\{white-space:normal;overflow:visible\}/, 'a tap, or the keyboard\'s focus in the card (WCAG 1.4.12: the words are never lost)');
+  assert.match(pl, /body\.dpl-sideways-ok #demo-goal\.dg-play-fold \.dg-race\{-webkit-line-clamp:1;white-space:normal\}/, 'sideways: the two-line clamp (fix-432b) is one line');
+  assert.doesNotMatch(pl, /dg-play-fold[^{]*\.dg-race\{[^}]*display:none/, 'never hidden');
+  assert.equal(PL.RACE_FULL, 'dpl-race-full');
+  const race = { closest: s => (s === '#demo-goal.dg-play-fold .dg-race' ? {} : null) };
+  const doc = sideOk => ({ body: { classList: { contains: c => c === 'dpl-sideways-ok' && sideOk } } });
+  const mm = globalThis.matchMedia;
+  try {
+    globalThis.matchMedia = () => ({ matches: false });
+    assert.equal(PL.raceTap(race, doc(false)), true);
+    assert.equal(PL.raceTap({ closest: () => null }, doc(false)), false);
+    assert.equal(PL.raceTap({ closest: s => (s === 'button, a' || s === '#demo-goal.dg-play-fold .dg-race' ? {} : null) }, doc(false)), false, 'a button in the line keeps its own press');
+    globalThis.matchMedia = q => ({ matches: q === PL.SIDEWAYS });
+    assert.equal(PL.raceTap(race, doc(true)), false, 'sideways: the page\'s own sideFull toggles it (Q-TP-3 (b))');
+  } finally { globalThis.matchMedia = mm; }
+  assert.equal(PL.SIDE_FULL.race, '#demo-goal .dg-race');
+  assert.match(pl, /if \(raceTap\(e\.target, doc\)\) doc\.body\.classList\.toggle\(RACE_FULL\);/);
+});
