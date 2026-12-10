@@ -3593,12 +3593,13 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
         //  the owner asked to be always in sight (Q-LP46-1 (a)); at 1280×800 with "While you wait" open it was cut under the
         //  card's edge (41 px). The left column then starts under it: the rail keeps its bottom and scrolls inside.
         let cap = short && !card.classList.contains('dg-forced') ? (mh = shortRoom(card, mh)) : null;
-        // (fix-678-laned: the card the player folded by hand is its header and the race line too — Q-LP46-1 (a), Q-TG33-2 (a).
-        //  With a room of 110 px or more it was not "short", so its cap stayed the room: at 1280×800 EN the title wraps to
-        //  about 100 px and the two-line race line needs about 144 px, while "While you wait" showing only the guide's step
-        //  (fix-lp85-advice, Q-LP85-2 ★a) left 125 px — the line was cut under the card's edge. Too little room for both:
-        //  the card keeps them and the left column starts under it, as for the squeezed card)
-        if (!short && mh && card.classList.contains('folded')) { const need = shortRoom(card, mh); if (parseFloat(need) > parseFloat(mh)) cap = mh = need; }
+        // (fix-678-laned: the card that is not squeezed — folded by hand or open — keeps its header and the race line in sight
+        //  too, Q-LP46-1 (a) / Q-TG33-2 (a). With a room of 110 px or more it was not "short", so its cap stayed the room even
+        //  when the two needed more: at 1280×800 EN the title wraps to about 100 px and the race line takes two or three rows
+        //  (40–56 px), while "While you wait" showing only the guide's step (fix-lp85-advice, Q-LP85-2 ★a) left 125 px — the
+        //  line was cut under the card's edge, folded (merge train 19) and open (the last readings before a result, CI fonts).
+        //  Too little room for both: the card keeps them and the left column starts under it, as for the squeezed card)
+        if (!short && mh) { const need = shortRoom(card, mh); if (parseFloat(need) > parseFloat(mh)) cap = mh = need; }
         railFit(cap);
       } else railFit(null);
       if (!short) card.classList.remove('dg-forced');

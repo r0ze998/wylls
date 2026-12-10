@@ -333,18 +333,25 @@ test('TG43-F6: the judged mark does not change the tight decision or the cap (th
   assert.equal(a.cls.has('dg-tight'), b.cls.has('dg-tight'));
 });
 
-// (fix-678-laned, merge train 19: #678 + lane D failed test-gaps-33-race at 1280x800 EN, card FOLDED — the race line under
-//  the card's edge. The hand-folded card is its header and the race line (Q-LP46-1 (a), Q-TG33-2 (a)); with a room of 110 px
-//  or more it was not "short" and was capped to the room even when the two needed more)
-test('TG43-F7: a card folded by hand keeps its header and race line when the room is too small for them; otherwise as before', () => {
+// (fix-678-laned, merge train 19: #678 + lane D failed test-gaps-33-race at 1280x800 EN — the race line under the card's
+//  edge, card FOLDED (train 19) and card OPEN at the last readings (PR CI, three-row line). A card that is not squeezed is its
+//  header and the race line at least (Q-LP46-1 (a), Q-TG33-2 (a)); with a room of 110 px or more it was capped to the room
+//  even when the two needed more)
+test('TG43-F7: a card, folded or open, keeps its header and race line when the room is too small for them; otherwise as before', () => {
   const parts = { header: 100, race: 40 };   // the 1280x800 EN title on four rows, the race line on two
   const f = runFit({ tops: [245], classes: ['folded'], parts });
-  assert.equal(f.mh, `${100 + 40 + 4}px`, 'room 125 < need 144: the cap is the need');
+  assert.equal(f.mh, `${100 + 40 + 4}px`, 'folded, room 125 < need 144: the cap is the need');
   assert.ok(!f.cls.has('dg-short'), 'still not the squeezed card');
+  const open = runFit({ tops: [245], parts: { header: 100, race: 56 } });
+  assert.equal(open.mh, `${100 + 56 + 4}px`, 'open, a three-row line: room 125 < need 160: the cap is the need');
+  assert.ok(!open.cls.has('dg-short'));
   const roomy = runFit({ tops: [400], classes: ['folded'], parts });
   assert.equal(roomy.mh, `${400 - 112 - 8}px`, 'room 280 >= need: the room, as before');
-  const open = runFit({ tops: [245], parts });
-  assert.equal(open.mh, '125px', 'not folded: the open card scrolls inside under its sticky header and race line, as before');
+  const roomyOpen = runFit({ tops: [400], parts });
+  assert.equal(roomyOpen.mh, '280px', 'open, room >= need: the room, the card scrolls inside under its sticky header and race line, as before');
   const big = runFit({ tops: [800], classes: ['folded'], parts });
   assert.equal(big.mh, '', 'as tall as the page allows: no cap');
+  const squeezed = runFit({ tops: [200], parts });
+  assert.ok(squeezed.cls.has('dg-short'), 'room 80 < 110: the squeezed card, as before');
+  assert.equal(squeezed.mh, '144px', 'its cap is shortRoom, as before');
 });
