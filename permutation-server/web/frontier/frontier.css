@@ -1403,16 +1403,20 @@ p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2)
    The words keep 22rem; the actions take what is left, at most their own width, and wrap inside it) */
 .nation-confirm { display: grid; grid-template-columns: minmax(22rem, 1fr) minmax(0, auto); align-items: center; gap: 2px var(--s4); margin: 8px auto 0; padding: 8px var(--s4) 8px; max-width: 960px; border: 1px solid var(--brass-lo); border-radius: 12px; background: var(--tex-metal, none), var(--plate-bg); box-shadow: var(--shadow), var(--plate-edge); }
 .nc-what { min-width: 0; min-height: 46px; display: grid; align-items: center; }
-/* (fix-picker, D-verify-pr695-8) every nation's line lies in the ONE cell of .nc-what, the lines not shown only hidden
-   (visibility, not display): the cell is always as tall as the longest line, so looking at a banner — or choosing one —
-   never changes the sheet's height. With `display: none` the looked-at nation's longer line made the sheet (held to the
-   screen's foot) grow, the banners rose from under the pointer and the click landed below the banner: EN 1440x900 Ember's
-   lower half took three clicks and chose nothing. A hidden line takes no press and is not read out, as before. */
-.nc-item { grid-area: 1 / 1; display: flex; visibility: hidden; align-items: center; gap: var(--s3); min-width: 0; }
-.nc-item.nc-def { visibility: visible; }
+/* (fix-picker, D-verify-pr695-8) a banner LOOKED AT (pointer, keyboard, the first instant of a tap) may not change the
+   sheet's height: the sheet is held to the screen's foot, so a taller line made the banners rise from under the pointer
+   and the click landed below the banner — EN 1440x900 Ember's lower half: three clicks, nothing chosen; a phone's first
+   tap on Ember too. All lines lie in the one cell of .nc-what. While another nation is looked at, the default line (the
+   chosen nation's, or "choose a banner") keeps its place, hidden, and holds the cell's height; the looked-at line takes
+   NO height: it stands on the cell's foot and rises over the banners' feet on its own ground, and takes no press (a press
+   there is the banner's). Nothing looked at, or a nation chosen: as before (the chosen nation's line is in the flow). */
+.nc-item { grid-area: 1 / 1; display: none; align-items: center; gap: var(--s3); min-width: 0; }
+.nc-item.nc-def { display: flex; }
 #panel:is([data-look="0"], [data-look="1"], [data-look="2"], [data-look="3"], [data-look="4"], [data-look="5"]) .nc-item.nc-def { visibility: hidden; }
 #panel[data-look="0"] .nc-item[data-n="0"], #panel[data-look="1"] .nc-item[data-n="1"], #panel[data-look="2"] .nc-item[data-n="2"],
-#panel[data-look="3"] .nc-item[data-n="3"], #panel[data-look="4"] .nc-item[data-n="4"], #panel[data-look="5"] .nc-item[data-n="5"] { visibility: visible; }
+#panel[data-look="3"] .nc-item[data-n="3"], #panel[data-look="4"] .nc-item[data-n="4"], #panel[data-look="5"] .nc-item[data-n="5"] { display: flex; visibility: visible; }
+.nc-item[data-n]:not(.nc-def) { height: 0; min-height: 0; align-self: end; align-items: flex-end; z-index: 1; pointer-events: none; }
+.nc-item[data-n]:not(.nc-def) > .nc-text { margin: 0 -8px; padding: 6px 8px 0; border-radius: 8px 8px 0 0; background: var(--plate-bg); box-shadow: 0 -1px 0 var(--brass-lo), 0 -6px 10px rgba(0,0,0,.35); }
 .nc-item > .crest { flex: none; }
 .nc-hint { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: rgba(255,255,255,.08); color: var(--brass-hi); }
 .nc-text { display: grid; gap: 1px; min-width: 0; }
