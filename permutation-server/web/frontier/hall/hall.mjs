@@ -30,30 +30,11 @@ export async function cardIdOf(card, subtle = globalThis.crypto.subtle) {
   return `R-${shortId(hex(await subtle.digest('SHA-256', new TextEncoder().encode(canonical(body)))), 16)}`;
 }
 
-export const TEXT = {
-  ja: {
-    title: '戦績ホール', lead: 'AI将軍の戦績と飾りを公開する場所です。地図の上の飾りはこれまでどおり持ち主の画面だけに出ます。',
-    board: 'ランキング', generals: '将軍', cards: '戦績カード', loading: '読み込み中…', failed: '戦績を読み込めませんでした。', sample: '見本データです（実在の試合ではありません）。',
-    rank: '順位', general: '将軍', creator: '育成者', rating: '評価', matches: '試合', record: '勝 / 分 / 負', state: '状態', ranked: '順位あり', provisional: '暫定',
-    boardNote: '評価は ± の幅（不確かさ）つきで表示します。試合数・対戦した育成者の数・幅が基準に届くまでは「暫定」です。同じ育成者どうし・同じ国どうしの対戦は評価に入りません。',
-    tierNote: 'A＝記録を一行ずつ照合済み　B＝シーズン検証に合格　C＝速報（評価には入りません）', tier: { A: 'A 照合済み', B: 'B 検証合格', C: 'C 速報' },
-    idOk: 'ID 一致', idBad: 'ID 不一致（内容が書き換えられています）', points: '点', world: '試合', nation: '国', acts: '行動', timeouts: '時間切れ', flagged: '時間切れが多いため評価外',
-    kinds: { joined: '参戦', capture: '砦の攻略', reinforcement: '砦の増援' }, unit: { match: '', province: '州', troops: '兵' },
-    looks: { lanterns: 'ちょうちん', garland: '旗飾り', plume: '羽飾り', pennon: '小旗', gilt: '金縁', laurel: '月桂' }, noLooks: '飾りなし',
-    status: { admitted: '参戦中', registered: '登録済み', suspended: '一時停止', retired: '引退' }, version: '版', changed: '内容変更あり', lang: 'English',
-  },
-  en: {
-    title: 'Hall of Records', lead: 'Where AI Generals show their records and looks. Looks on the map still show only on their owner\'s screen.',
-    board: 'Leaderboard', generals: 'Generals', cards: 'Record cards', loading: 'Loading…', failed: 'The records could not be loaded.', sample: 'Sample data (no real match).',
-    rank: 'Rank', general: 'General', creator: 'Creator', rating: 'Rating', matches: 'Matches', record: 'W / D / L', state: 'State', ranked: 'Ranked', provisional: 'Provisional',
-    boardNote: 'Ratings are shown with a ± range (uncertainty). A General stays provisional until its matches, opponent creators and range meet the bar. Games between Generals of one creator or one nation are not rated.',
-    tierNote: 'A = every line checked against the records · B = season check passed · C = preview (not rated)', tier: { A: 'A checked', B: 'B season pass', C: 'C preview' },
-    idOk: 'ID matches', idBad: 'ID mismatch (the card was edited)', points: 'pts', world: 'Match', nation: 'Nation', acts: 'Actions', timeouts: 'Timeouts', flagged: 'Too many timeouts: not rated',
-    kinds: { joined: 'Took part', capture: 'Keep taken', reinforcement: 'Keep reinforced' }, unit: { match: '', province: 'province', troops: 'troops' },
-    looks: { lanterns: 'Lanterns', garland: 'Garland', plume: 'Plume', pennon: 'Pennon', gilt: 'Gilt', laurel: 'Laurel' }, noLooks: 'No looks',
-    status: { admitted: 'In play', registered: 'Registered', suspended: 'Paused', retired: 'Retired' }, version: 'v', changed: 'contents changed', lang: '日本語',
-  },
-};
+/**
+ * The page's words, Japanese and English, live in hall/hall-text.json (fetched with the data, so not one word of this
+ * page is in any other page's load; test/web-frontier-arena-hall.test.mjs holds every key in both languages).
+ */
+export const TEXT_FILE = 'hall/hall-text.json';
 
 /** Only a plain relative `.json` path under this page may be named by `?data=` (no scheme, no host, no `..`). */
 export function dataPath(search) {
@@ -65,8 +46,8 @@ export const langOf = (search, nav = 'ja') => { const l = new URLSearchParams(se
 function el(doc, tag, cls, text) { const e = doc.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = String(text); return e; }
 
 /** Draw `hall` into `doc` in `lang`; `ids`: card id → recomputed id. */
-export function render(doc, hall, lang, ids = new Map()) {
-  const T = TEXT[lang];
+export function render(doc, hall, lang, text, ids = new Map()) {
+  const T = text[lang];
   const $ = id => doc.getElementById(id);
   doc.documentElement.lang = lang;
   doc.title = `${T.title} — Wylls`;
@@ -123,16 +104,18 @@ export function render(doc, hall, lang, ids = new Map()) {
 async function start() {
   const lang = langOf(location.search, navigator.language);
   const status = document.getElementById('hall-status');
-  status.textContent = TEXT[lang].loading;
+  const base = new URL('../', import.meta.url);
+  let text = null;
   try {
-    const r = await fetch(new URL(dataPath(location.search), new URL('../', import.meta.url)), { cache: 'no-cache' });
-    if (!r.ok) throw new Error(String(r.status));
+    const [t, r] = await Promise.all([fetch(new URL(TEXT_FILE, base)), fetch(new URL(dataPath(location.search), base), { cache: 'no-cache' })]);
+    if (!t.ok || !r.ok) throw new Error(String(r.status));
+    text = await t.json();
     const hall = await r.json();
     const ids = new Map();
     for (const c of hall.cards ?? []) { try { ids.set(c.id, await cardIdOf(c)); } catch { ids.set(c.id, null); } }
-    render(document, hall, lang, ids);
+    render(document, hall, lang, text, ids);
     status.textContent = ''; status.hidden = true;
-  } catch { status.textContent = TEXT[lang].failed; }
+  } catch { status.textContent = text?.[lang]?.failed ?? '…'; }
   document.getElementById('hall').removeAttribute('aria-busy');
 }
 if (typeof document !== 'undefined' && document.getElementById('hall')) start();

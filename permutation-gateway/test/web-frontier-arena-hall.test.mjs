@@ -13,10 +13,11 @@ import { bannedWordIn } from '../src/frontier/arena/generals.mjs';
 import { surfaceProblems } from '../src/frontier/arena/hall.mjs';
 import { cardId } from '../src/frontier/arena/record.mjs';
 import { sampleHall, SAMPLE_FILE } from '../scripts/ai-general-hall-sample.mjs';
-import { canonical, cardIdOf, dataPath, langOf, TEXT } from '../../permutation-server/web/frontier/hall/hall.mjs';
+import { canonical, cardIdOf, dataPath, langOf, TEXT_FILE } from '../../permutation-server/web/frontier/hall/hall.mjs';
 
 const WEB = fileURLToPath(new URL('../../permutation-server/web/', import.meta.url));
 const sample = JSON.parse(readFileSync(SAMPLE_FILE, 'utf8'));
+const TEXT = JSON.parse(readFileSync(`${WEB}frontier/${TEXT_FILE}`, 'utf8'));
 
 test('the page\'s canonical form and card IDs are the arena\'s; an edited card body gives another ID', async () => {
   for (const v of [sample, { b: [1, { z: null, a: 'ü' }], a: true }, sample.cards[0].body]) assert.equal(canonical(v), nodeCanonical(v));
@@ -46,6 +47,15 @@ test('no surface word: the hall file, the page\'s text tables and the page HTML 
   // the page's code strings too (identifiers aside: every quoted string)
   const src = stripComments(readFileSync(`${WEB}frontier/hall/hall.mjs`, 'utf8'));
   for (const m of src.matchAll(/'([^'\\\n]{2,})'|`([^`\\]{2,})`/g)) assert.equal(bannedWordIn(m[1] ?? m[2]), null, m[0]);
+});
+
+test('the page\'s words: every key in Japanese and in English, nested tables too (the words are a JSON file the page fetches)', () => {
+  const shape = v => (v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, shape(x)])) : typeof v);
+  assert.deepEqual(Object.keys(TEXT).sort(), ['en', 'ja']);
+  assert.deepEqual(shape(TEXT.en), shape(TEXT.ja));
+  const empty = []; const walk = (v, p) => { if (typeof v === 'string') { if (!v && !p.endsWith('.match')) empty.push(p); } else for (const [k, x] of Object.entries(v)) walk(x, `${p}.${k}`); };
+  walk(TEXT, '$'); assert.deepEqual(empty, []);
+  for (const k of ['lanterns', 'garland', 'plume', 'pennon', 'gilt', 'laurel']) assert.ok(TEXT.ja.looks[k] && TEXT.en.looks[k], k);
 });
 
 test('?data= names only a relative .json file under the page; ?lang= picks the language', () => {

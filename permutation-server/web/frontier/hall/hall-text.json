@@ -1,0 +1,126 @@
+{
+ "ja": {
+  "title": "戦績ホール",
+  "lead": "AI将軍の戦績と飾りを公開する場所です。地図の上の飾りはこれまでどおり持ち主の画面だけに出ます。",
+  "board": "ランキング",
+  "generals": "将軍",
+  "cards": "戦績カード",
+  "loading": "読み込み中…",
+  "failed": "戦績を読み込めませんでした。",
+  "sample": "見本データです（実在の試合ではありません）。",
+  "rank": "順位",
+  "general": "将軍",
+  "creator": "育成者",
+  "rating": "評価",
+  "matches": "試合",
+  "record": "勝 / 分 / 負",
+  "state": "状態",
+  "ranked": "順位あり",
+  "provisional": "暫定",
+  "boardNote": "評価は ± の幅（不確かさ）つきで表示します。試合数・対戦した育成者の数・幅が基準に届くまでは「暫定」です。同じ育成者どうし・同じ国どうしの対戦は評価に入りません。",
+  "tierNote": "A＝記録を一行ずつ照合済み　B＝シーズン検証に合格　C＝速報（評価には入りません）",
+  "tier": {
+   "A": "A 照合済み",
+   "B": "B 検証合格",
+   "C": "C 速報"
+  },
+  "idOk": "ID 一致",
+  "idBad": "ID 不一致（内容が書き換えられています）",
+  "points": "点",
+  "world": "試合",
+  "nation": "国",
+  "acts": "行動",
+  "timeouts": "時間切れ",
+  "flagged": "時間切れが多いため評価外",
+  "kinds": {
+   "joined": "参戦",
+   "capture": "砦の攻略",
+   "reinforcement": "砦の増援"
+  },
+  "unit": {
+   "match": "",
+   "province": "州",
+   "troops": "兵"
+  },
+  "looks": {
+   "lanterns": "ちょうちん",
+   "garland": "旗飾り",
+   "plume": "羽飾り",
+   "pennon": "小旗",
+   "gilt": "金縁",
+   "laurel": "月桂"
+  },
+  "noLooks": "飾りなし",
+  "status": {
+   "admitted": "参戦中",
+   "registered": "登録済み",
+   "suspended": "一時停止",
+   "retired": "引退"
+  },
+  "version": "版",
+  "changed": "内容変更あり",
+  "lang": "English"
+ },
+ "en": {
+  "title": "Hall of Records",
+  "lead": "Where AI Generals show their records and looks. Looks on the map still show only on their owner's screen.",
+  "board": "Leaderboard",
+  "generals": "Generals",
+  "cards": "Record cards",
+  "loading": "Loading…",
+  "failed": "The records could not be loaded.",
+  "sample": "Sample data (no real match).",
+  "rank": "Rank",
+  "general": "General",
+  "creator": "Creator",
+  "rating": "Rating",
+  "matches": "Matches",
+  "record": "W / D / L",
+  "state": "State",
+  "ranked": "Ranked",
+  "provisional": "Provisional",
+  "boardNote": "Ratings are shown with a ± range (uncertainty). A General stays provisional until its matches, opponent creators and range meet the bar. Games between Generals of one creator or one nation are not rated.",
+  "tierNote": "A = every line checked against the records · B = season check passed · C = preview (not rated)",
+  "tier": {
+   "A": "A checked",
+   "B": "B season pass",
+   "C": "C preview"
+  },
+  "idOk": "ID matches",
+  "idBad": "ID mismatch (the card was edited)",
+  "points": "pts",
+  "world": "Match",
+  "nation": "Nation",
+  "acts": "Actions",
+  "timeouts": "Timeouts",
+  "flagged": "Too many timeouts: not rated",
+  "kinds": {
+   "joined": "Took part",
+   "capture": "Keep taken",
+   "reinforcement": "Keep reinforced"
+  },
+  "unit": {
+   "match": "",
+   "province": "province",
+   "troops": "troops"
+  },
+  "looks": {
+   "lanterns": "Lanterns",
+   "garland": "Garland",
+   "plume": "Plume",
+   "pennon": "Pennon",
+   "gilt": "Gilt",
+   "laurel": "Laurel"
+  },
+  "noLooks": "No looks",
+  "status": {
+   "admitted": "In play",
+   "registered": "Registered",
+   "suspended": "Paused",
+   "retired": "Retired"
+  },
+  "version": "v",
+  "changed": "contents changed",
+  "lang": "日本語"
+ }
+}
