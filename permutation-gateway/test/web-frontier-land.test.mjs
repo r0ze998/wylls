@@ -19,7 +19,8 @@ import { placeName, placeWhere } from '../../permutation-server/web/frontier/map
 import * as S from '../../permutation-server/web/frontier/map/survey.mjs';
 import { SpriteArt, buildRealms, OTHER_WASH } from '../../permutation-server/web/frontier/map/sprites.mjs';
 import { CLOUD_RINGS, FrontierMap, paintRealmLabels } from '../../permutation-server/web/frontier/map/fmap.mjs';
-import { HEX_W, SHEET, paintSheet, paintTable, sheetOf, tableShows, woodTexture } from '../../permutation-server/web/frontier/map/table.mjs';
+import { HEX_W, SHEET, sheetOf } from '../../permutation-server/web/frontier/map/table.mjs';
+import { paintSurround, surroundAt } from '../../permutation-server/web/frontier/map/surround.mjs';
 import { CloudSea, PUFF, driftTexture, puffsOf, seaField } from '../../permutation-server/web/frontier/map/cloudsea.mjs';
 import { landBox } from '../../permutation-server/web/frontier/map/camera.mjs';
 import * as inspect from '../../permutation-server/web/frontier/hud/inspect.mjs';
@@ -493,7 +494,9 @@ test('the world chart names through the layout and writes the names it is given'
 // Rewritten with UX brief §11.2 and §11.3. The world used to end in two rings of stamped cloud that a gradient
 // dissolved into the table's colour (worldRim). It now ends as a sheet: the cloud sea is a bank between the land's
 // edge and the sheet's bare margin, and the sheet has an edge of its own.
-test('the edge of the world: a cloud bank between the land and the sheet\'s bare margin; the sheet ends as a sheet', () => {
+// infinite-map (owner r0ze 2026-12-10): no sheet, no table, no edge. The frame (sheetOf) is a measure only; what lies
+// round the land is the endless surround (map/surround.mjs), and the (unused) cloud bank's field is kept and tested.
+test('the frame round the world is a measure, not a sheet: no deckle, no rose, no table; the cloud field is kept', () => {
   assert.equal(CLOUD_RINGS, 1, 'one ring of unopened provinces is in the model, so the land knows where it ends');
   const sheet = sheetOf(3), land = landBox(3);
   assert.equal(sheetOf(3), sheet, 'the same sheet every time');
@@ -501,19 +504,8 @@ test('the edge of the world: a cloud bank between the land and the sheet\'s bare
   assert.ok(sheet.x >= land.x + room - 1e-6 && sheet.y > land.y + room * 0.7, 'room beyond the land for the bank, its thinning and a bare margin');
   assert.ok(sheet.x > sheet.y, 'wider than tall, as the squashed ground is');
   assert.ok(sheetOf(6).x > sheet.x + 1000, 'a larger world lies on a larger sheet');
-  // the outline: a rectangle whose edge is deckled (never ruler-straight, never far from the rectangle)
-  let off = 0;
-  for (const [x, y] of sheet.points) {
-    const d = Math.max(Math.abs(x) - sheet.x, Math.abs(y) - sheet.y);
-    assert.ok(d < 20 && d > -60, `an outline point ${d.toFixed(1)} px from the rectangle`);
-    off = Math.max(off, Math.abs(d));
-  }
-  assert.ok(off > 6 && sheet.points.length > 300, 'deckled');
-  assert.ok(Math.abs(sheet.rose.x) < sheet.x && Math.abs(sheet.rose.y) < sheet.y, 'the compass rose stands on the sheet');
-  // the table shows only where the picture reaches past the sheet
-  const inside = [{ x: -500, y: -300 }, { x: 500, y: -300 }, { x: 500, y: 300 }, { x: -500, y: 300 }];
-  assert.equal(tableShows(inside, sheet), false);
-  assert.equal(tableShows([...inside.slice(0, 3), { x: -sheet.x - 100, y: 300 }], sheet), true);
+  // nothing of a sheet is drawn any more: no outline, no rose, no table
+  assert.deepEqual(Object.keys(sheet).sort(), ['land', 'pad', 'x', 'y']);
   // the sea's field: steps from the land, and how much cloud lies at a point
   const sea = seaField(3);
   assert.equal(sea.steps(0, 0), 0, 'the Concord is land');
@@ -544,10 +536,9 @@ test('the edge of the world: a cloud bank between the land and the sheet\'s bare
   assert.ok(many.filter(p => Math.hypot(p.dx, p.dy) > 0.1).length > many.length * 0.8, 'moved off their tiles\' middles');
   assert.ok(Math.max(...many.map(p => p.size)) / Math.min(...many.map(p => p.size)) > 2.2, 'small and large');
   // without a canvas the painters return quietly
-  assert.equal(woodTexture(), null);
   assert.equal(driftTexture(), null);
-  paintTable(null, { view: { x: 0, y: 0, zoom: 1 }, size: { width: 10, height: 10 } });
-  paintSheet(null, sheet);
+  assert.deepEqual(paintSurround(null, { view: { x: 0, y: 0, zoom: 1 }, size: { width: 10, height: 10 } }), { pending: 0 });
+  assert.ok(surroundAt(0, 0, 3).every(Number.isFinite));
   assert.deepEqual(new CloudSea().paint(null, { box: { x0: 0, y0: 0, x1: 10, y1: 10 } }), { pending: 0, seen: false, rough: 0 });
 });
 

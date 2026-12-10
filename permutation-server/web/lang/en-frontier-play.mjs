@@ -198,8 +198,11 @@ export default {
   "いま訓練できる人数 {0}（一隊の上限まで）": "You can afford {0} troops (up to one host’s limit)",
   "編成した軍勢は、このターンが終わり、封が開けられて決着すると行動できます。": "A new host can act once this turn has ended, its seals have been opened and the turn is resolved.",
   "編成の反映待ち": "Forming up",
-  "編成の反映の目安まで {0}（ゲーム内）": "Estimated formation wait: {0} (game time)",
-  "世界の処理で編成が反映されるのを待っています。": "Waiting for the world to process this formation.",
+  "編成中です。整い次第、進軍できます（目安まで {0}、ゲーム内）。": "Forming up: it can march once formed (in about {0}, game time).",
+  "編成中です。世界の処理で整い次第、進軍できます。": "Forming up: it can march once the world has formed it.",
+  "先に送った命令の結果を待っています。済めば次の命令を出せます。": "Waiting on the order already sent. Once it is done, the host takes a new order.",
+  "「追いつかせる」を押すと、今すぐ処理を進めるよう頼みます。": "\"Catch up\" asks it to process now.",
+  "世界の処理がこの州で少し遅れています。待てば自動で追いつきます。": "The world is a little behind in this province. It catches up automatically.",
 
   // ---- the first village: land choice, confirmed ownership, first real actions
   '村を見る': 'View my village',

@@ -19,7 +19,13 @@
 //       one — the same. (#466 / fix-loop56 revealInCard, as revealInGoal with the sticky part as an inset) A stop not clear
 //       is read once more after two frames (a turn's redraw between the key and the read; fix-c3)
 //   C3b the race line one line taller under a body control that keeps the keyboard focus (a turn's longer race line,
-//       fix-c3 / D-merge-train-8): the control comes out from under it by itself (goalhud.mjs keepGoalFocusClear)
+//       fix-c3 / D-merge-train-8): the control comes out from under it by itself (goalhud.mjs keepGoalFocusClear). The
+//       world's clock is held for this check (holdClock: the page's Date.now stands still), so no turn ticks inside it
+//       and the race line grows by the check's own line only (fix-c3b, D-verify-lane-d6-2: a real turn's longer race
+//       line landing in the same ~1 s made it +32 and the one read could come before the page's next frame). Clear =
+//       below the race line and inside the card; when the room left under the taller race line is shorter than the
+//       control + 2 × 8 px (lane D's JA header + a real 3-line race line + this check's line), the control's top 8 px
+//       under the race line instead: revealInCard's own rule for a box that cannot clear both edges (test-gaps-43 TG43-R4)
 //   C4  the header's Fold button pressed by the keyboard and pressed again: the card folds and opens, the race line stays
 // Always: no request off the site, no non-GET, no page / console / HTTP error, no signature. Muted (scripts/browser/muted.mjs).
 import { chromium } from 'playwright-core';
@@ -55,6 +61,13 @@ function router(offsite) {
     return r.fulfill({ status: 404, contentType: 'text/plain', body: 'not found' });
   };
 }
+// (fix-c3b) The page's Date.now, held still while __fl60Hold(true): the demo world's clock (save.mjs createClock) reads
+// Date.now, so a held Date.now is a held world (no turn ticks); frames, timers and performance.now run as usual
+function holdClock() {
+  const real = Date.now.bind(Date); let held = null;
+  Date.now = () => (held !== null ? held : real());
+  globalThis.__fl60Hold = on => { held = on ? real() : null; return held; };
+}
 function countSigns() {
   const S = globalThis.SubtleCrypto?.prototype; if (!S?.sign) return;
   const sign = S.sign; globalThis.__fl60Signs = 0;
@@ -80,6 +93,7 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
   const offsite = [], problems = [];
   await context.route('**/*', router(offsite));
   await context.addInitScript(countSigns);
+  await context.addInitScript(holdClock);
   const page = await context.newPage();
   page.on('pageerror', e => problems.push(`page error: ${e.message}`));
   page.on('console', m => { if (m.type() === 'error' && !/^The AudioContext encountered an error from the audio device/.test(m.text())) problems.push(`console: ${m.text()}`); });
@@ -155,6 +169,9 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
     // — and the control comes out from under it by the page's next frames, nothing pressed
     // (a body control the card can scroll to 8 px under the race line — near the end on a desktop, nearer the top on a
     //  phone whose card ends sooner —, reached by the keyboard: focused, Tab, Shift+Tab back to it)
+    // (fix-c3b: the world's clock held from here to the read — no turn's own longer race line inside the check)
+    const held = await page.evaluate(() => globalThis.__fl60Hold?.(true) ?? null);
+    await frames(2); await sleep(100);
     const pick = await page.evaluate(() => {
       const c = document.getElementById('demo-goal'), r = c.querySelector(':scope > .dg-race'); c.scrollTop = 0;
       const all = [...c.querySelectorAll('button:not([disabled]), a[href], input:not([disabled]), select, textarea')].filter(e => e.getClientRects().length && !e.closest(':scope > header, :scope > .dg-race'));
@@ -172,11 +189,17 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
     const grow = await page.evaluate(() => { const r = document.querySelector('#demo-goal > .dg-race'); if (!r) return 0; const h = r.getBoundingClientRect().height; const st = document.createElement('style'); st.id = 'fix-c3-grow'; st.textContent = '#demo-goal > .dg-race{padding-bottom:20px !important}'; document.head.append(st); return document.querySelector('#demo-goal > .dg-race').getBoundingClientRect().height - h; });
     await frames(3); await sleep(100);
     const B1 = await L();
+    const stood = held !== null && await page.evaluate(h => Date.now() === h, held) && B1.text === B0.text;   // (the clock stood still, the race line's text the same)
     await page.evaluate(() => document.getElementById('fix-c3-grow')?.remove());
+    await page.evaluate(() => globalThis.__fl60Hold?.(false));
     await sleep(300);
     const under = B0.focus && B0.race ? B0.focus.t < B0.race.b + grow && B0.focus.t >= B0.race.b - 1 : false;   // (clear before, under after)
-    check(pick >= 0 && !!B0.focus && !B0.focus.sticky && grow >= 10 && under && !!B1.focus && B1.focus.what === B0.focus.what && B1.focus.t >= B1.race.b - 1 && B1.focus.b <= B1.cb + 1 && inSight(B1),
-      `[${tag}] C3b the race line ${Math.round(grow)} px taller under the focused ${B0.focus?.what ?? '(none)'} (${Math.round(B0.focus?.t)}–${Math.round(B0.focus?.b)}, race ended ${Math.round(B0.race?.b)}): it came out by itself (${Math.round(B1.focus?.t)}–${Math.round(B1.focus?.b)}, race ends ${Math.round(B1.race?.b)}, card ends ${Math.round(B1.cb)})`);
+    // (out = below the race line and inside the card; a room too short for the control + 8 + 8: its top 8 px under the race
+    //  line — revealInCard's rule, TG43-R4 — and its bottom where that puts it)
+    const room = B1.focus && B1.race ? B1.cb - B1.race.b : 0, short = !!B1.focus && room < B1.focus.h + 16;
+    const out = !!B1.focus && !!B1.race && B1.focus.t >= B1.race.b - 1 && (B1.focus.b <= B1.cb + 1 || (short && B1.focus.t <= B1.race.b + 8 + 1));
+    check(stood && pick >= 0 && !!B0.focus && !B0.focus.sticky && grow >= 10 && under && !!B1.focus && B1.focus.what === B0.focus.what && out && inSight(B1),
+      `[${tag}] C3b the race line ${Math.round(grow)} px taller under the focused ${B0.focus?.what ?? '(none)'} (${Math.round(B0.focus?.t)}–${Math.round(B0.focus?.b)}, race ended ${Math.round(B0.race?.b)}): it came out by itself (${Math.round(B1.focus?.t)}–${Math.round(B1.focus?.b)}, race ends ${Math.round(B1.race?.b)}, card ends ${Math.round(B1.cb)}${short ? `; room ${Math.round(room)} px < the control + 16: its top 8 px under the race line` : ''})${stood ? '' : '; the world\'s clock did not stand still or the race line\'s text changed'}`);
     await page.evaluate(() => { document.getElementById('demo-goal').scrollTop = 0; });
     await sleep(200);
   }

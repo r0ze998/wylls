@@ -32,7 +32,7 @@ test('Q-VPR604-1: app.mjs ringToll makes the toll quiet once the demo has its re
   const ring = app.slice(app.indexOf('function ringToll('), app.indexOf('/** The to-do kinds that are a card'));
   assert.ok(ring.length > 200, 'ringToll found');
   assert.match(ring, /const quiet = !!demoEnded\(FS\);/);
-  assert.match(ring, /fxEmit\('bell', \{[^\n]*banner: tollBanner\(FS\) && !quiet, quiet \}\);/);
+  assert.match(ring, /fxEmit\('bell', \{[^\n]*banner: tollBanner\(FS\) && !quiet, quiet, ended: \(\) => !tollBanner\(FS\) \|\| !!demoEnded\(FS\) \}\);/); // (fix-lp86 LP86-5: + ended)
   assert.match(ring, /if \(dial\?\.classList && !quiet\) \{ dial\.classList\.remove\('toll'\);/, 'the dial does not swing');
   assert.match(ring, /fxEmit\('turn:urgent', \{ turn: bell, secondsLeft: left, quiet \}\);/);
   // the world goes on: the toll is still reported (the turn's results, the strip, the stores follow it)

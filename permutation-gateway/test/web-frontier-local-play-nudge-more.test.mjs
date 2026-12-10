@@ -34,7 +34,8 @@ const LATE = { bell: 12, resolvedNext: 10 };
 const BUTTON = / ?<button type="button" class="btn small" data-act="nudge"[^>]*>[^<]*<\/button>/g;
 const buttons = markup => (String(markup).match(/data-act="nudge"/g) ?? []).length;
 // the markup with every such button taken out, whitespace runs made one space (a button's own leading space or line indentation)
-const without = markup => String(markup).replace(BUTTON, '').replace(/\s+/g, ' ');
+// (fix-lp86, LP86-2: the Hosts card says what the button does in a `host-nudge` span beside it; the span goes with the button)
+const without = markup => String(markup).replace(/ ?<span class="host-nudge">[^<]*<\/span>/g, '').replace(BUTTON, '').replace(/\s+/g, ' ');
 const flat = markup => String(markup).replace(/\s+/g, ' ');
 
 // each place, as a function of the page's state → its markup
@@ -95,6 +96,8 @@ test('NO PLACE LEFT: every `data-act="nudge"` button in the page\'s sources is o
   for (const [file, line, text] of found) {
     // the village panel's line takes it through `lag` (blockedLine's `nudge` option); the others name the mode in their own condition
     if (file === 'screens/holding.mjs') assert.match(text, /\$\{lag \? html` <button/, `${file}:${line}`);
+    // (fix-lp86: the Hosts card's line takes it through blockLines' `nudge` option, which the card sets to !FS.localPlay)
+    else if (file === 'screens/host.mjs') { assert.match(text, /const button = behind && nudge \? html` <span class="host-nudge">/, `${file}:${line}`); assert.match(readFileSync(new URL(file, root), 'utf8'), /blockLines\(blocks, r, \{ nudge: !FS\.localPlay, locked \}\)/); }
     else assert.match(text, /&& !FS\.localPlay \? html`\s?<button type="button" class="btn small" data-act="nudge"/, `${file}:${line}`);
   }
 });

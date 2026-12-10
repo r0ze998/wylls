@@ -132,8 +132,13 @@ const read = p => p.evaluate(async () => {
   // what one line of the title needs (a copy laid out on one line, off the flow)
   let need = 0;
   if (title) { const c = title.cloneNode(true); c.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;flex:none;width:auto;min-width:0;max-width:none'; h.appendChild(c); need = w(c); c.remove(); }
+  // (fix-goaltitle, owner Q-LP87-1 (a)) the pill's text before the result counts at its one-line width (a copy on one line)
+  const pill = others.find(e => e.tagName === 'SPAN' && e.classList.contains('dg-pill') && e.textContent);
+  let pillNeed = 0;
+  if (pill) { const c = pill.cloneNode(true); c.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;flex:none;width:auto;min-width:0;max-width:none;margin:0'; h.appendChild(c); pillNeed = w(c); c.remove(); }
   // (the flag at its drawn 16 px: beside a wrapped title the row squeezes it)
-  const room = inner - fixed.reduce((s, e) => s + (/^svg$/i.test(e.tagName) ? Math.max(w(e), parseFloat(e.getAttribute('width')) || 0) : w(e)), 0) - gap * fixed.length;
+  const room = inner - fixed.reduce((s, e) => s + (/^svg$/i.test(e.tagName) ? Math.max(w(e), parseFloat(e.getAttribute('width')) || 0) : w(e)), 0) - gap * fixed.length - (pill ? pillNeed + gap : 0);
+  const flagW = (() => { const f = h.querySelector(':scope > svg'); return f ? Math.round(w(f) * 10) / 10 : null; })();
   const on = card.classList.contains('dg-title-row');
   const tr = title?.getBoundingClientRect(), lh = ts ? parseFloat(ts.lineHeight) || parseFloat(ts.fontSize) * 1.4 : 0;
   const cr = card.getBoundingClientRect(), hr = h.getBoundingClientRect();
@@ -154,14 +159,15 @@ const read = p => p.evaluate(async () => {
     btnOneLine: [...h.querySelectorAll('button')].every(b => b.getClientRects().length === 1 && b.getBoundingClientRect().height < 40),
     hOver: h.scrollWidth > h.clientWidth + 1, pageOver: document.documentElement.scrollWidth > innerWidth + 1,
     font: parseFloat(cs.fontSize), sideways: document.body.classList.contains('dpl-sideways-ok'), auto: card.classList.contains('folded') && document.body.classList.contains('dpl-sideways-ok'),
-    wrapFlex: cs.flexWrap,
+    wrapFlex: cs.flexWrap, pillNeed: Math.round(pillNeed * 10) / 10, flagW,
   };
 });
 const TITLE_MIN = 120;
+const lineOf = m => Math.round(m.font * 1.45);   // (one line of the header's type)
 const seenOn = [], squeezed = [];
 function judge(m, tag, { desktopJudged } = {}) {
   if (m.away) { say(`${tag}: the card is away (${m.cls})`); return; }
-  if (opt.print) say(`${tag}: ${m.on ? 'ROW' : 'one'} card ${m.cardW} room ${m.room} need ${m.need} title ${m.titleW}×${m.rows} rows, header ${m.headH}${m.offH !== null ? ` (off: ${m.offH})` : ''} [${m.cls}] ${m.sideways ? 'sideways' : ''}`);
+  if (opt.print) say(`${tag}: ${m.on ? 'ROW' : 'one'} card ${m.cardW} room ${m.room} need ${m.need} pill ${m.pillNeed} flag ${m.flagW} title ${m.titleW}×${m.rows} rows, header ${m.headH}${m.offH !== null ? ` (off: ${m.offH})` : ''} [${m.cls}] ${m.sideways ? 'sideways' : ''}`);
   // the rule, from the boxes: a shown, wrapping title in the standing card (not the sideways strip, whose title is one clipped line)
   const want = m.titleShown && m.wraps && !m.sideways && m.room < Math.min(TITLE_MIN, m.need) - 0.5;
   const edge = Math.abs(m.room - Math.min(TITLE_MIN, m.need)) <= 1;   // (a sub-pixel tie may go either way)
@@ -175,9 +181,14 @@ function judge(m, tag, { desktopJudged } = {}) {
     check(m.titleAbove, `${tag}: the title is on its own row above the buttons`);
     check(m.titleW >= m.inner - 16 - 6 - 1.5, `${tag}: … as wide as the header lets it (${m.titleW} of ${m.inner})`);
     check(m.rows >= 1 && m.rows <= 2, `${tag}: … on at most 2 rows (${m.rows})`);
-    check(m.offH !== null && m.headH <= m.offH + 0.5, `${tag}: the header is no taller than on one row (${m.headH} against ${m.offH})`);
-  } else if (m.titleShown && m.wraps && !m.sideways && m.rows > 2) squeezed.push(`${tag}: ${m.titleW}px, ${m.rows} rows, header ${m.headH}px`);   // (by the pill's text before the result: not the buttons — Q-PVTP7-1)
-  if (desktopJudged) {
+    // (the buttons' case of #588: two rows no taller than the squeezed one. With the pill's text (fix-goaltitle) the pill
+    //  wraps on row two beside Fold, so the header may grow by a line: the owner chose the title's row over the height)
+    check(m.offH !== null && m.headH <= m.offH + (m.pillNeed ? lineOf(m) + 0.5 : 0.5), `${tag}: the header is no taller than on one row${m.pillNeed ? ' (+ one line: the pill wraps on row two)' : ''} (${m.headH} against ${m.offH})`);
+  } else if (m.titleShown && m.wraps && !m.sideways && m.rows > 2) squeezed.push(`${tag}: ${m.titleW}px, ${m.rows} rows, header ${m.headH}px`);
+  // (fix-goaltitle, LP87-8) the header flag keeps its drawn 16 px
+  if (m.flagW !== null) check(m.flagW >= 15.5, `${tag}: the header flag is not squeezed (${m.flagW}px)`);
+  // (the 310 px card's case; the 320x568 phone's card is 240 px: "You won — Play again" and Fold take a row each there)
+  if (desktopJudged && m.cardW >= 300) {
     check(m.on, `${tag}: the judged header gives the title its own row`);
     check(m.rows === 1 && m.headH <= 72, `${tag}: … two rows in all: the title on one line, header ${m.headH}px (was 99 / 141 with Linux fonts)`);
   }
@@ -223,12 +234,13 @@ async function view({ lang, w, h, touch, rows, wide }) {
   }
 }
 try {
-  const VIEWS = [{ w: 390, h: 844, touch: true }, { w: 667, h: 375, touch: true }, { w: 1280, h: 800, touch: false }, { w: 1440, h: 900, touch: false }];
+  const VIEWS = [{ w: 320, h: 568, touch: true }, { w: 390, h: 844, touch: true }, { w: 667, h: 375, touch: true }, { w: 1280, h: 800, touch: false }, { w: 1440, h: 900, touch: false }];
   for (const lang of ['en', 'ja']) for (const v of VIEWS) for (const wide of WIDE) for (const rows of v.touch ? [0] : [0, 16]) await view({ ...v, lang, rows, wide });
 } finally {
   await browser.close();
 }
-say(`the title on one row but narrow beside the pill's text (not a button; outside the owner's rule): ${squeezed.length} states${opt.print ? `\n       ${squeezed.join('\n       ')}` : ''}`);
+// (fix-goaltitle, owner Q-LP87-1 (a): before the result too — no title of more than two rows beside the pill any more)
+check(squeezed.length === 0, `no title squeezed to more than 2 rows beside the pill or the buttons (${squeezed.length} states)${squeezed.length ? `\n       ${squeezed.join('\n       ')}` : ''}`);
 check(seenOn.length > 0, `the title's own row was seen (${seenOn.length} states)`);
 check(off.length === 0, `no request left the site or the allowed sources (${off.length}) ${off.slice(0, 3).join(' ')}`);
 check(nonGet.length === 0, `no request but GET (${nonGet.length})`);

@@ -40,9 +40,10 @@ test('the measured cases: the judged header (two buttons) gives the title its ow
   // 310 px card, 290 inner: flag 16, "You won — Play again" 160.6, "Fold" 42.6, three 6 px gaps → 52.8 left (measured 52–60)
   assert.equal(wanted({ buttons: [160.6, 42.6] }), true, 'EN judged');
   assert.equal(wanted({ buttons: [152, 50.7], title: '目標：どれか一つの道で勝つ', charPx: 14 }), true, 'JA judged');
-  // before the result the pill is text (it wraps, it shares the row): only Fold counts → 225.9 left
-  assert.equal(wanted({ buttons: [42.1], pill: 150 }), false, 'EN before the result');
-  assert.equal(wanted({ buttons: [42.1], pill: 9_999 }), false, 'a long pill is not a button: not counted');
+  // a span of the header that is not the pill (and not a button) takes no room: only Fold counts → 225.9 left. (The pill's
+  // own text before the result counts since fix-goaltitle, owner Q-LP87-1 (a): web-frontier-fix-goaltitle.test.mjs)
+  assert.equal(wanted({ buttons: [42.1], pill: 150 }), false, 'EN, Fold alone');
+  assert.equal(wanted({ buttons: [42.1], pill: 9_999 }), false, 'a span that is not the pill: not counted');
 });
 
 test('the threshold: under 120 px the title moves, from 120 px it stays', () => {

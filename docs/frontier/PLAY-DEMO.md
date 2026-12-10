@@ -59,7 +59,7 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   count is your own hold, 0 while a rival holds it; the council count is your own councils in a row, 0 while the last
   council chose another nation or nobody).
 - **The race line** (recs-lp45-46, owner Q-LP46-1 (a); also recs-lp41-43's Q-LP41-1 (a) "nearest rival win and your best
-  path" — the two PRs' lines are ONE line since fix-429). It stands under the header, folded or not, and the two stay at the card's top while the rest of the card scrolls under them (wheel or keyboard; a control you Tab to is shown below them — fix-loop60, loop-play60 BREAK-1: one wheel step used to scroll both out of sight) (on a short desktop window with "While you wait" open, the squeezed card is its header and this line, and the left column starts under it — owner Q-TG33-2 (a), recs-race), once you have joined
+  path" — the two PRs' lines are ONE line since fix-429). It stands under the header, folded or not, and the two stay at the card's top while the rest of the card scrolls under them (wheel or keyboard; a control you Tab to is shown below them — fix-loop60, loop-play60 BREAK-1: one wheel step used to scroll both out of sight) (on a short desktop window with "While you wait" open, the squeezed card is its header and this line, and the left column starts under it — owner Q-TG33-2 (a), recs-race; the same for a card you folded yourself or left open when the room above the column is too low for both, e.g. 1280×800 while the guide runs — fix-678-laned), once you have joined
   and until the result: the rival nation that wins soonest, its path and about how many turns, then your own best path:
   "Race: Borealis (science 2/3) — about 31 turns to win · You: flag castles 1/3 held long". Turns are given only where the record
   tells them: the castles' own hold timers once a rival has captured 3 of 3 (it can still lose one), the marker's hold
@@ -210,7 +210,10 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
     was at the result. Orders still go through, but they no longer change the result." (recs-lp45-46, owner Q-LP46-3
     (a)). On a PC and an upright phone the card's title ("Goal: win by any one path") then stands on its own line
     above that button and "Fold" / "Show": beside them it had under 120 px and broke into four rows (polish-vtp7,
-    owner Q-VTP7-1 (b); a phone held sideways keeps its one-row header).
+    owner Q-VTP7-1 (b); a phone held sideways keeps its one-row header). The same holds before the result, where the
+    counts beside the title ("Held long 0/3 · Techs 0/3 · Work 0% · …") left it 60–70 px in three or four rows: the title has its
+    own line and the counts wrap under it beside "Fold" / "Show"; the flag left of the title keeps its full size
+    (fix-goaltitle, owner Q-LP87-1 (a)).
     The castle part's rival lines, the race line and "To attack: …" are gone, and so are the science part's rival
     lines and the great work's rival bars (Q-F389M-1 (a)). The buttons that would still spend are gone too: no
     "Contribute N" in the science part and no "Send caravan" in the great-work part (#396; "Send caravan" is also hidden
@@ -226,6 +229,9 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
     "Reduced" or "Off", or with the system's reduced motion).
   - The guide's march and castle steps say "Defeat: the game is over" (or "Victory: …") with "Play again", and "While
     you wait" no longer suggests anything (no march, no Build or Train: see the "Looking ahead" line below, fix-lp84).
+  - The one "next thing" prompt (the top strip's pill; on a phone the row under the village plate) reads only "Game Over
+    · Play again": no "Guide n/6", no step, no "· N more", no steps button. The "To do this turn" tab is gone
+    (fix-result-guide, owner Q-LP86-3 (a)). Its press starts a new game, like the result screen's "Play again".
   - The goal warnings told before the end ("… wins in N turns unless you take one back", "under attack", "now holds 2
     of the 3 …") are closed: they leave the notice stack, and More → Notifications keeps them greyed. Success notices
     stay as they were.
@@ -358,6 +364,17 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   The marker's half-way warning keeps its own words and gets the same tail. Until the page has read your own village
   (the first moments after joining), warnings have no tail (`demo/src/goalhud.mjs` `canWords`, `hud/outlook.mjs`
   `answerOf`).
+- **While the guide runs, the panel and the village drawer repeat its step** (fix-lp85-advice, owner Q-LP85-2 ★a;
+  loop-play85 LP85-13). Until the guide reaches 6/6 (or you close it with "Close the guide", or turn it off), "While you
+  wait" keeps its timers but shows no "Looking ahead" and no "Things you can do": in their place it says the guide's
+  current step — "Guide 1/6: First build", its sentence ("On the Village tab, put up your first building: a Farm or a
+  Lumber camp.") and the same button as the top strip ("Open the build list"). The village drawer opens with the same
+  step on top, and the card that does it stands first under the village's name with a gold edge: the build card for the
+  first building, the troops card for Train and Form (also while the first building is under way, when the guide says to
+  prepare troops). The march and castle steps move no card. After 6/6, or with the guide closed, the panel and the drawer
+  are as described below. On a phone, the guide row under the village plate is unchanged (it can still show a "Looking
+  ahead" button such as "Build: Mine (best tile)" while the guide says "Open the build list", owner Q-LP45-1 (a); asked
+  again as Q-FLP85A-2).
 - **Looking ahead** (owner Q-LP44-1 a; in the "While you wait" panel). Between orders the panel says what
   limits your next 200 troops (of the kind of your first host; Spearmen without one) and when: "Next 200 Spearmen: Food 81/120 · Ore 45/40 ✓ · Gold 155/20 ✓ — ready about turn 95."
   (no line while a host can march now; "— you can train them now." when every store already covers them; "not at your
@@ -993,6 +1010,13 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   96 px (your own village's plate: 150 px) out from under the top rows, a notice, the dock or the open drawer — and now
   out from under the goal card too (folded or shown), so a name is no longer cut in half by it. A name with no free
   place that near is left out until the map is moved (the pill of your own host is never left out: it stays where it is).
+- **Your own village's name stays while you act on it; great-work marks and the first host's line make room**
+  (fix-lp87, loop-play87 LP87-4/6/9): a moment's caption over your own village ("Farm built", "Host formed") stands
+  above its name plate and no longer puts the plate away for those seconds (any other village's labels still make way).
+  Each great-work site's mark with its "N%" slides in whole from a screen side and steps out from under the goal card,
+  as the map's names do above, or is left out until the map is moved. A leader's line such as "Your first host stands"
+  steps back while the "Turn N · A new turn" banner plays (about 1.6 s) and then returns, instead of both standing over
+  the village at once; the time the banner hides it is given back, so it keeps its full time.
 - **A battle you open from a notice is framed beside the goal card on a PC** (fix-fml1b, owner Q-VPR541-1 (a)): when
   you press "View" on a clash notice the camera flies to the fight. On a screen at least 760 px wide and 500 px high, with the goal card
   open and reaching down to the fight, the fight is now placed in the part of the map to the right of the card (12 px
@@ -1388,14 +1412,14 @@ changes (`demo/src/bgmhud.mjs`):
   resource bump, the card's warning flash, a visiting traveler's bob), as the system's "reduce motion" setting does
   (Q-A11Y-5).
 
-Code: `permutation-server/web/frontier/app.mjs:5437`–`5441` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
-`app.mjs:4153` (the number in the tooltip), `app.mjs:5415`–`5436` (Escape), `app.mjs:3387`–`3388` (the speaker's name),
-`app.mjs:4519` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3669`
-(`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:857` (`syncMotionClass`) and `frontier.css:915`,
-`permutation-gateway/demo/src/goalhud.mjs:2733`–`2808` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2853` (`revealInCard`), `goalhud.mjs:2989` (`resultClosedFocus`), `goalhud.mjs:3046` (`resultKeys`),
+Code: `permutation-server/web/frontier/app.mjs:5462`–`5466` (the keys), `hud/minimap.mjs:24`–`25` (the four views),
+`app.mjs:4173` (the number in the tooltip), `app.mjs:5440`–`5461` (Escape), `app.mjs:3407`–`3408` (the speaker's name),
+`app.mjs:4544` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3689`
+(`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:859` (`syncMotionClass`) and `frontier.css:915`,
+`permutation-gateway/demo/src/goalhud.mjs:2793`–`2868` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2913` (`revealInCard`), `goalhud.mjs:3053` (`resultClosedFocus`), `goalhud.mjs:3092` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:293` (`uprightFence`),
-`permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:1001`–`1000` (the drawer
+`permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:1003`–`1002` (the drawer
 write that calls them).
 
 ## 8. Saving, Start over, Play again (#308)
