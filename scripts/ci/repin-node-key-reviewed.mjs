@@ -57,10 +57,10 @@
 // --digest`, commit it on the PR branch (its CI checks it), and run this again. A stale entry whose targets= file is gone
 // is not re-pinned either (exit 2, review it again). A re-pin only says the merged tree's closure is the one pinned and
 // that it gained no key-API name, child process, worker or computed import; it is not a new review of what main changed.
-import { readFileSync, writeFileSync, existsSync, mkdtempSync, mkdirSync, rmSync, openSync, closeSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdtempSync, mkdirSync, rmSync, openSync, closeSync, lstatSync, readdirSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, spawn } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -70,6 +70,83 @@ const LIST = 'scripts/ci/node-key-tests.txt';
 const scanner = join(root, 'scripts/ci/scan-node-key-tests.mjs');
 const ENTRY = /^(\S+)\s+closure=([0-9a-f]{64})(?:\s+targets=(\S+))?\s+#\s*(\S.*)$/;
 const MARKER = /^(<<<<<<<|=======|>>>>>>>|\|\|\|\|\|\|\|)( |$)/;
+
+// Temporary directory $TMPDIR/repin-sides-XXXXXX (fix-repin-tmp 2026-12-10). Both committed trees are extracted into it
+// (~600 MiB per run). The work below is ONE synchronous run (spawnSync throughout), so a signal handler in this process
+// would only run after the work was done; and with no handler a SIGTERM/SIGINT/SIGHUP (a worker's command timeout)
+// killed the process before its 'exit' cleanup: 10 leaked dirs held 5.9 GiB on 2026-12-10. So the tool runs in two
+// processes: a small supervisor (this file without REPIN_SIDES_CHILD) that
+//   1. sweeps stale dirs: $TMPDIR/repin-sides-XXXXXX (exact prefix + mkdtemp's 6-character suffix; a real directory, not
+//      a symlink) whose mtime is more than 2 h old, whose .owner file (pid + start time of the supervisor that made it)
+//      names no live process, and that no process holds open or as cwd (`lsof`); when lsof cannot run, nothing is swept;
+//   2. creates the dir, runs this same file as the worker (REPIN_SIDES_CHILD=<dir>; stdio inherited, the same argv),
+//      and removes the dir when the worker exits; the worker's exit code is passed on unchanged;
+//   3. on SIGINT/SIGTERM/SIGHUP forwards the signal to the worker, removes the dir once the worker is gone, and exits
+//      with 128+signo (143 for SIGTERM: what the shell reported when the old single process was killed).
+// The worker keeps its own 'exit' cleanup (a normal end or die() removes the dir before the supervisor does).
+const SIDES_PREFIX = 'repin-sides-';
+const SIDES_NAME = /^repin-sides-[A-Za-z0-9]{6}$/;
+const STALE_MS = 2 * 60 * 60 * 1000;
+const lstartOf = pid => { const r = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8' }); return r.status === 0 ? r.stdout.trim() : null; };
+const ownerAlive = dir => { // true unless the .owner file proves its supervisor is gone (no file: unknown → false, lsof decides)
+  let text;
+  try { text = readFileSync(join(dir, '.owner'), 'utf8'); } catch { return false; }
+  const m = /^(\d+)\n(.*)$/m.exec(text);
+  if (!m) return true; // unreadable owner record: keep (conservative)
+  try { process.kill(Number(m[1]), 0); } catch (e) { return e.code !== 'ESRCH'; }
+  const now = lstartOf(m[1]);
+  return now === null || !m[2] || now === m[2]; // ps failed now or then → keep; a different start time → a reused pid, the owner is gone
+};
+function sweepStale() {
+  const base = os.tmpdir();
+  let names;
+  try { names = readdirSync(base); } catch { return; }
+  const old = [];
+  for (const name of names) {
+    if (!SIDES_NAME.test(name)) continue;
+    const dir = join(base, name);
+    try {
+      const st = lstatSync(dir);
+      if (!st.isDirectory() || Date.now() - st.mtimeMs <= STALE_MS) continue;
+      if (ownerAlive(dir)) continue;
+      old.push({ dir, real: realpathSync(dir) });
+    } catch { continue; }
+  }
+  if (!old.length) return;
+  // one listing of every open file and cwd this user can see; any name inside a candidate keeps it
+  const l = spawnSync('lsof', ['-n', '-P', '-w', '-Fn'], { encoding: 'utf8', maxBuffer: 256 << 20 });
+  if (l.error || l.signal || ![0, 1].includes(l.status) || !l.stdout) return; // lsof missing or failed: sweep nothing
+  const held = l.stdout.split('\n').filter(x => x.startsWith('n')).map(x => x.slice(1));
+  for (const { dir, real } of old) {
+    if (held.some(n => n === real || n.startsWith(`${real}/`) || n === dir || n.startsWith(`${dir}/`))) continue;
+    try { rmSync(dir, { recursive: true, force: true }); console.error(`repin-node-key-reviewed: removed stale ${dir} (older than 2 h, held by no process)`); } catch {}
+  }
+}
+const childTmp = (() => {
+  const t = process.env.REPIN_SIDES_CHILD;
+  delete process.env.REPIN_SIDES_CHILD; // not passed on to git / tar / the scanner
+  return t && dirname(t) === os.tmpdir() && SIDES_NAME.test(t.slice(dirname(t).length + 1)) && existsSync(t) ? t : null;
+})();
+if (!childTmp) {
+  sweepStale();
+  const dir = mkdtempSync(join(os.tmpdir(), SIDES_PREFIX));
+  writeFileSync(join(dir, '.owner'), `${process.pid}\n${lstartOf(process.pid) ?? ''}\n`);
+  const clean = () => rmSync(dir, { recursive: true, force: true });
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), ...process.argv.slice(2)], { stdio: 'inherit', env: { ...process.env, REPIN_SIDES_CHILD: dir } });
+  let caught = null;
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => {
+    caught ??= sig;
+    try { child.kill(sig); } catch {}
+    setTimeout(() => { clean(); process.exit(128 + os.constants.signals[caught]); }, 5000).unref?.(); // the worker never ignores these; a fallback only
+  });
+  child.on('error', e => { clean(); console.error(`repin-node-key-reviewed: cannot start the worker: ${e.code ?? ''} ${e.message}\nnothing was written`); process.exit(1); });
+  child.on('exit', (code, signal) => {
+    clean();
+    if (caught) process.exit(128 + os.constants.signals[caught]);
+    process.exit(code ?? 128 + (os.constants.signals[signal] ?? 0));
+  });
+  await new Promise(() => {}); // the supervisor never runs the work itself
+}
 
 // Arguments: only --main/--pr/--base <ref>, each at most once. Anything else (a typo, `--dry-run`, `--check`, a bare
 // word) is refused with exit 64 BEFORE any file is read or written: an ignored `--dry-run` used to write for real
@@ -208,7 +285,7 @@ const present = kept.filter(r => {
 // missing target (a placeholder like `closure=000…0  # TODO review`, a made-up or stale digest) was never a valid review
 // on that side: refused and left out (never re-pinned into a real-looking one). An entry from both sides (both changed:
 // main's closure + the PR's notes) must pass on both.
-const tmp = mkdtempSync(join(os.tmpdir(), 'repin-sides-'));
+const tmp = childTmp; // made by the supervisor above (it removes it too, also after a signal)
 process.on('exit', () => rmSync(tmp, { recursive: true, force: true }));
 const sideSha = { main: mainSha, pr: prSha }, sideName = { main: "main's", pr: "the PR's" };
 const tree = {};

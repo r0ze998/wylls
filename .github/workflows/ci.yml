@@ -545,6 +545,10 @@ jobs:
       # (fixture text only; nothing builds, signs or contacts a network). Shares this small Node job.
       - name: Re-pin tool tests (key-free)
         run: scripts/ci/node-keyfree.sh scripts/ci repin-node-key-reviewed.test.mjs
+      # fix-repin-tmp (2026-12-10): the tool's temp dir is removed on SIGINT/SIGTERM/SIGHUP (exit 128+signo) and stale
+      # repin-sides-* dirs are swept at start; the test runs the tool with TMPDIR = its own temp dir.
+      - name: Re-pin tool temp-dir tests (key-free)
+        run: scripts/ci/node-keyfree.sh scripts/ci repin-tmp-cleanup.test.mjs
       # fix-repin-trunc (2026-12-07): the scanner's own fixture test was run by no job (D-fix-repin-trunc-1). It writes
       # fixture text into temp directories and runs the file-reading scanner on them.
       - name: Key-test scanner tests (key-free)
