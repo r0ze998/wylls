@@ -34,6 +34,7 @@ import { rowScale } from './tilt.mjs';
 import { paintActPip, paintStaminaRing } from './hostmarks.mjs';
 import { QUEUED, SCAFFOLD_SLOTS } from './villagework.mjs';
 import { paintRelationBadge, relationOf } from './relation.mjs';
+import { cosmeticsNow, paintBannerCosmetic } from '../fcosmetics.mjs';
 
 /**
  * The viewer's own village (world px on its tile; RADIUS is a hex's corner radius). Villages are drawn by code
@@ -314,6 +315,9 @@ export function paintPlates(g, { tiles = [], pills = [], constructions = [], hos
     if (!u.hero && at.dy > PLATE_DROP * k) continue;
     upright(g, u.x, u.y, () => paintPlate(g, ax, ay, m, S, { k, faction: u.owner, own: !!u.hero, muted: !sight, leader, dx: lean + at.dx, dy: at.dy }));
     plateAt.set(key(u), { x: ax + lean - S.w / 2 + at.dx, y: ay - leader * k - S.h + at.dy, w: S.w, h: S.h });
+    // (item 25-4) a look the viewer put on their OWN name plate: asked of the one gate (fcosmetics.mjs), null for every other village's
+    const look = cosmeticsNow().banner(u);
+    if (look) upright(g, u.x, u.y, () => paintBannerCosmetic(g, plateAt.get(key(u)), look, { k }));
     n++;
   }
   // a nation's Seat (the camp at the middle of its first province): the nation's sigil and name over it. Its markers

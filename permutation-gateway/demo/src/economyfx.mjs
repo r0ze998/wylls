@@ -16,7 +16,8 @@
 //   the moment    a great work completed: light, coins, a short shake (Vlambeer "the art of screenshake": small and
 //                 brief; Q-W16R-8 shake on) and a banner (the Civ VI/VII wonder-completed moment, Unciv's WonderBuilt
 //                 alert, MPL-2.0, idea only) once the turn's own banner has cleared; the result screen waits for it (not with
-//                 effects off).
+//                 effects off: then no completion banner once the record has a result — fix-lp84b, LP84-8 —, the result
+//                 card says it, and the banner stood full-width behind the card).
 //
 // Effects follow fx/motion.mjs: full = all of it; reduced = no travel, particles or shake (states and words at once);
 // off = only the information effects (the "+N %" words, captions and the banner) and the still tile states. Sound goes
@@ -30,6 +31,7 @@ import { tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { NATION_FILL, NATION_DARK } from '../../../permutation-server/web/frontier/palette.mjs';
 import { lang } from '../../../permutation-server/web/lang.mjs';
 import { CIV_NAMES } from '../../../permutation-server/web/i18n.mjs';
+import { markSigil } from './marksigil.mjs';
 
 const KEYS = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
 const nationName = n => (Number.isInteger(n) && n >= 0 && n < 6 ? CIV_NAMES[KEYS[n]] : '—');
@@ -94,7 +96,11 @@ export const wordsOf = (l = lang()) => (l === 'ja' ? WORDS.ja : WORDS.en);
 /**
  * The site's marker for nation `n` in state `stage` (30×30: a building, larger than a castle's pennant; `mine` underlines it in gold). The
  * stepped monument of the old marker is the complete state; the earlier states build up to it. Pure (tests read it).
+ * (ux245-marks, owner Q-UX245-1 (a)) Every state carries its nation's sigil (marksigil.mjs), so a site is never told by
+ * colour alone: on the tower once it stands (complete, rising), on the second course under the frame (scaffold), inside
+ * the pegged plan while only the earth-coloured first course is laid (foundation: the one state with no nation colour).
  */
+export const SITE_SIGIL = Object.freeze({ foundation: [9.6, 15, 1.7], scaffold: [11, 15, 1.7], rising: [11, 10.5, 1.9], complete: [11, 8.6, 2.3] });
 export function siteSvg(n, stage = 'complete', mine = false) {
   const fill = NATION_FILL[n] ?? '#9a9a92', dark = NATION_DARK[n] ?? '#4a4a44', wood = '#8a5a2b';
   const base = `<path d="M2 20h18v-3H2z" fill="${stage === 'foundation' ? EARTH : fill}" stroke="${stage === 'foundation' ? EARTH_DARK : dark}" stroke-width="1.2"/>`;
@@ -113,7 +119,7 @@ export function siteSvg(n, stage = 'complete', mine = false) {
     body = `<path d="M5 17h12v-4H5zM8 13h6V5l-3-3-3 3z" fill="${fill}" stroke="${dark}" stroke-width="1.2"/><circle cx="11" cy="2.6" r="1.5" fill="${GOLD}" stroke="${GOLD_DARK}" stroke-width=".6"/><path d="M11 1.2V-1" stroke="#3a2a10" stroke-width=".8"/>`;
   }
   const ring = mine ? `<path d="M1 21.2h20" stroke="${GOLD}" stroke-width="1.6" stroke-linecap="round"/>` : '';
-  return `<svg width="30" height="30" viewBox="0 -1 22 23" aria-hidden="true" data-eco-stage="${stage}">${base}${body}${ring}</svg>`;
+  return `<svg width="30" height="30" viewBox="0 -1 22 23" aria-hidden="true" data-eco-stage="${stage}">${base}${body}${markSigil(n, ...(SITE_SIGIL[stage] ?? SITE_SIGIL.complete))}${ring}</svg>`;
 }
 
 /** The site's whole marker body: the state's SVG and the % chip (lit for PULSE_S after it went up). Pure given `lit`. */
@@ -261,16 +267,21 @@ export function createEconomyFx({ fx = pageFx, motion = pageMotion, now = () => 
   let prev = null, holdUntil = 0, painterOff = null;
   // the page's last turn bell (the toll's banner clears TOLL_CLEAR after it) and a completion banner waiting for it
   let lastBell = { turn: -Infinity, at: -Infinity }, pending = null;
+  // (fix-lp84b, LP84-8) the completion banner on the page now ({handles, until} ms), and whether the record has a result
+  // while effects are off: the result screen does not wait then (above), so the banner would stand full-width behind its
+  // card — it is not shown, and one that stands is taken away. The card says the same ("… completed the great work first").
+  let standing = null, endedOff = false;
   const offBell = typeof onBus === 'function' ? onBus('bell', p => { const t = Number(p?.turn); if (Number.isFinite(t)) lastBell = { turn: t, at: now() }; }) : null;
   function flush() {
     if (!pending) return false;
+    if (endedOff) { pending = null; return false; }
     const t = now(), b = pending;
     let delay = null;
     if (lastBell.turn >= b.turn) delay = Math.max(0, MOMENT_DELAY - (t - lastBell.at) / 1000);
     else if (t - b.since >= BELL_WAIT_S * 1000) delay = 0;
     if (delay === null) { timer(flush, 200); return false; }
     pending = null;
-    try { fx.play('banner', { ...b.args, delay }); } catch { /* no banner */ }
+    try { const h = fx.play('banner', { ...b.args, delay }); standing = { handles: Array.isArray(h) ? h : [], until: t + (delay + MOMENT_SECS) * 1000 }; } catch { /* no banner */ }
     if (b.hold) holdUntil = Math.max(holdUntil, t + (delay + MOMENT_SECS - 0.3) * 1000);
     return true;
   }
@@ -343,11 +354,16 @@ export function createEconomyFx({ fx = pageFx, motion = pageMotion, now = () => 
     const mode = motionNow(), t = now();
     const events = economyEvents(prev, g);
     player = g.player;
+    endedOff = mode === 'off' && !!g.result;
+    if (endedOff) {
+      pending = null;
+      if (standing) { if (t < standing.until) for (const h of standing.handles) { try { h?.cancel?.(); } catch { /* gone */ } } standing = null; }
+    }
     const ws = wordsOf();
     if (events.length) {
       // (the result screen waits for a completion seen happen — its banner —: not after a reload, not with effects off)
       const hold = mode !== 'off' && !!g.result && events.some(ev => ev.kind === 'complete' && (g.result.nations ?? []).includes(ev.nation));
-      playEconomy(fx, events, { words: ws, mode, banner: args => { pending = { args, turn: Number(g.turn), since: t, hold }; flush(); } });
+      playEconomy(fx, events, { words: ws, mode, banner: args => { if (endedOff) return; pending = { args, turn: Number(g.turn), since: t, hold }; flush(); } });
       for (const ev of events) if (ev.kind === 'pct' && mode === 'full') lit.set(ev.nation, t + PULSE_S * 1000);
       if (lit.size) wake?.(PULSE_S * 1000 + 50);
     }

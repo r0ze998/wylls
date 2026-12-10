@@ -11,6 +11,9 @@
 //   ?tileweather=off  tile-weather: weather over the land — rain, snow, ash, sand, mist (map/tileweather.mjs; also off with Effects off)
 //   ?bigbld=off       multitile-bld: the headline buildings over 2–3 hexes (map/bigbld.mjs; the one-hex art instead) — demo/src/bigbld-hud.mjs
 //   ?tiles=off        all of the above at once (the map as on main before the tile work)
+// …and ONE switch the other way round, OFF unless asked for (new work behind a switch until the owner has looked, Q-VLF-1):
+//   ?villagelife=on   village-life-fx: villagers, carts between own villages, hearth lights, market bustle (map/villagelife.mjs;
+//                     also off with Effects off; ?tiles=off wins over it)
 // A value of `off` or `0` switches off. No import: this file is in the first-load script (a few hundred bytes).
 export const TILE_SWITCHES = Object.freeze(['tileart', 'tileprops', 'edges', 'pathvariety', 'tilefx', 'tilefields', 'tilewater', 'tilesea', 'tileweather', 'bigbld']);
 const ALIASES = Object.freeze({ tileprops: ['props'] });
@@ -21,4 +24,14 @@ export function tileSwitchOff(name, search = globalThis.location?.search ?? '') 
   try { p = new URLSearchParams(search); } catch { return false; }
   const off = (k) => { const v = p.get(k); return v === 'off' || v === '0'; };
   return off('tiles') || off(name) || (ALIASES[name] ?? []).some(off);
+}
+
+/** Opt-in switches (OFF unless the address asks for them with `on` or `1`): village-life-fx only, for now. */
+export const TILE_OPT_IN = Object.freeze(['villagelife']);
+/** Is the opt-in switch `name` on in the address `search`? `?tiles=off` keeps it off. */
+export function tileSwitchOn(name, search = globalThis.location?.search ?? '') {
+  let p;
+  try { p = new URLSearchParams(search); } catch { return false; }
+  const v = p.get(name);
+  return TILE_OPT_IN.includes(name) && (v === 'on' || v === '1') && !tileSwitchOff(name, search);
 }

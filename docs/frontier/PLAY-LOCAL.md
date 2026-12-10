@@ -3,7 +3,7 @@
 How to check the playable version (expeditions, wide land, keep capture) on your own Mac. The same version is on devnet
 (its world was created on 2026-11-26: [PLAY-DEVNET.md](PLAY-DEVNET.md)).
 It uses a local chain and test keys only. No real key, SOL, devnet or paid API is ever used.
-Matches main as of 2026-11-29 (through #325, and #327, plus fix-loop34; §8 was last re-checked at #244; `--pacing` (#279) and §14's research (#375) added 2026-12-01; `--mcp-goals`, §4's stores check and §11's MCP tools (#428) added 2026-12-02; §11's external-resident `--goals-url` (#453) and its start warning (#454) added 2026-12-03; §11's Claude bridge (mcp-claude-local, #509, and its start line #510) and the `--unexplored-marker` row with §14's line (#478, #482) added 2026-12-05; re-read 2026-12-09 after merge trains 1–4 (#624, #628, #633, #635): they change no launcher flag (`scripts/play-local.sh` and the launcher are untouched); changes to the page code a local world shares with the demo (e.g. the WYL-16 battle playback's camera and screen shake, #579 / #622) are not described here yet. The walletless demo's new looks of the land (regional ground, props, edges, water, land effects) are not drawn in a local world: only the demo's entry script starts them, e.g. `enableTileEdges()` in `map/sprites.mjs` is called by `permutation-gateway/demo/src/page-app.mjs` alone). **English is the page's primary language: every quoted text here is the
+Matches main as of 2026-11-29 (through #325, and #327, plus fix-loop34; §8 was last re-checked at #244; `--pacing` (#279) and §14's research (#375) added 2026-12-01; `--mcp-goals`, §4's stores check and §11's MCP tools (#428) added 2026-12-02; §11's external-resident `--goals-url` (#453) and its start warning (#454) added 2026-12-03; §11's Claude bridge (mcp-claude-local, #509, and its start line #510) and the `--unexplored-marker` row with §14's line (#478, #482) added 2026-12-05; re-read 2026-12-09 after merge trains 1–4 (#624, #628, #633, #635): they change no launcher flag (`scripts/play-local.sh` and the launcher are untouched); changes to the page code a local world shares with the demo (e.g. the WYL-16 battle playback's camera and screen shake, #579 / #622) are not described here yet. The walletless demo's new looks of the land (regional ground, props, edges, water, land effects) are not drawn in a local world: only the demo's entry script starts them, e.g. `enableTileEdges()` in `map/sprites.mjs` is called by `permutation-gateway/demo/src/page-app.mjs` alone. Re-read again 2026-12-10 after merge trains 5–11 (#637, #640, #648, #651, #653, #655): still no launcher change; the regional village fields (#625), the sea and the river (#631), the weather (#634) and the buildings drawn over 2–3 hexes (#649) are demo-only in the same way, and so are the water rules (#630: food from lakes; only `permutation-gateway/demo/src/boot.mjs` turns them on), so a local world's numbers have no lake food). **English is the page's primary language: every quoted text here is the
 English page's own wording** (the top-right button switches 日本語 ⇄ English; the Japanese page's texts are in
 [PLAY-LOCAL.ja.md](PLAY-LOCAL.ja.md)).
 
@@ -1267,7 +1267,22 @@ The world's operator gives it no privilege and never sees its key. The page show
      it costs, and a new plan does not start with it. A building of its own that landed but is not in the herald's record yet
      makes the resident wait for the record, not replan (fix-loop9, LP9-4). On S1 worlds a mine is counted above the village's own
      terrain ore, as the program counts it (LP9-4).
-   - Plans hold the six orders, and in a `--wide` world the wide land's (below): no caravans, no ordinary marches (caravans wait on r0ze, Q4).
+   - Plans hold the six orders, and in a `--wide` world the wide land's (below); no ordinary marches.
+     **Caravans only in a `--coexist` world** (r0ze's Q4 (a), 12-07): when the resident has **its own storehouse** in its village's
+     province and one of the village's stores is at 90% of its cap or more, the plan's first step sends it down to half the cap
+     (in hundreds, up to the storehouse's room of 5,000) from its own village to its own storehouse (`SendCaravan`), and after the
+     village's next two steps it delivers the arrived caravan itself (`SettleCaravan`; local play has no keeper that delivers
+     caravans, as the page's "Deliver the caravan").
+     **With no storehouse of its own in its village's province, the resident builds one first** (Q-I4C-1 (a), 12-07: `BuildVault`,
+     the page's "Build: Storehouse": wood 200 / stone 200 / gold 50 from the village) — only when one of the village's stores is at
+     90% of its cap or more, the village can pay, and it holds fewer than 3 storehouses. It builds on the free tile of its
+     village's province nearest the village (not a site, the keep or a standing camp, no storehouse on it, reachable by a caravan
+     road; equal distance → the lower tile number — Q-VPR568-2 (a), chosen by r0ze on 12-07).
+     Then come the village's next two steps (the herald shows the new storehouse meanwhile), the send to it, two more village
+     steps and the delivery. The caravan steps (up to three) come on top of `--plan-steps` (a plan of up to 15).
+     Each is one action of a turn,
+     and its signature is written to ④ before the send. In any other world no plan holds a caravan and ④ refuses one
+     (`NotLocalOrder`). It reads the same public `/h/caravans.json` as the page's trade card, keeping only its own storehouses and caravans.
    - **Buildings first** (recs-res2-mcp2 / finish-428, #428; `plan.mjs` `PLAN_LIMITS`). A step the village cannot pay within
      10 turns of the step before it is left out of the plan (the `left` list of the `plan made` line says what is missing).
      While the village's guard — its reserve plus its own hosts standing in its province — already holds one host (100), a

@@ -25,16 +25,17 @@ node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --pre-join   
 - A copy of `permutation-server/web/` — the same HTML, JS modules, CSS, art, Japanese/English text and
   `frontier.wasm` rules kernel the live page uses.
 - `index.html` — the URL to share; it opens `frontier/index.html` by a relative link.
-- `frontier/app.bundle.mjs` + `frontier/chunk-*.mjs` — the page's ≈ 420 ES modules bundled by esbuild (minified,
+- `frontier/app.bundle.mjs` + `frontier/chunk-*.mjs` — the page's ≈ 430 ES modules bundled by esbuild (minified,
   split at the page's own dynamic imports; entry `src/page-app.mjs`, which runs the real `app.mjs` unchanged). Every
   game page loads `app.bundle.mjs` instead of `app.mjs`, so a cold load asks for a few dozen script files instead of
-  several hundred. Sizes on main b93df58e3 (2026-12-09, after merge trains 1–4; `build.mjs` and `check.mjs` print
-  them): 423 modules → 65 files, 4,216 KiB; first-load script 4,576 KiB of the 4,608 KiB budget (45 page-bundle files
-  3,921 KiB + the world bundle 640 KiB + the map changes' 2 files 16 KiB); style sheets 499 → 348 KiB; `dist/` 4,973
-  files, 51.0 MiB without the music pack (`check.mjs --max-mib`, 60) + 27.0 MiB of music. The copy GitHub Pages served
-  after train 3 measured 4,559 KiB first-load script (train 2: 4,607; the BLS chunk below left the first load there).
-  The 2026-11-28 figures (cold load ≈ 257 requests / 5.2 MiB, ≈ 2.0 MiB gzipped) are older than the path effects, the
-  tile art and the bigger buildings and have not been measured again. Each module's `import.meta.url` is rebased at build time to where the module lives, so
+  several hundred. Sizes on main 808b513c1 (2026-12-09, after merge train 11; the train's own build of the same tree;
+  `build.mjs` and `check.mjs` print them): 432 modules → 67 files, 4,240 KiB; first-load script 4,538 KiB of the
+  4,608 KiB budget (46 page-bundle files 3,911 KiB + the world bundle 611 KiB + the map changes' 2 files 16 KiB; the
+  train-4 figure was 4,576, lazy-budget-2 below took 68 off and the tile work of trains 9–11 put some back); style
+  sheets 499 → 348 KiB; `dist/` 5,067 files, 51.4 MiB without the music pack (`check.mjs --max-mib`, 60) + 27.0 MiB of
+  music. The copy GitHub Pages served on 7a15e15dc (train 9) measured 4,516.9 KiB of first-load script in 46 files
+  (loop-play81). A cold load of the live page on 808b513c1 took 0.73 s, 250 requests, 2.1 MB transferred
+  (loop-play83, one desktop run in headless Chromium; not a budget). Each module's `import.meta.url` is rebased at build time to where the module lives, so
   its art, style sheets, wasm and seal workers resolve as before. The module files themselves stay in `dist/` (the
   seal workers and the council page load them). A test must not import `fstate.mjs` etc. by URL (that is a second,
   idle copy): the bundle's own instances are on `__wyllsDemo.modules` (`fstate.mjs`, `map/fmap.mjs`, `fgeo.mjs`,
@@ -81,20 +82,22 @@ node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --pre-join   
   `map/tileswitch.mjs` (it imports nothing) is in the first-load script. Switches, `off` or `0`: `?tileart`,
   `?tileprops` (alias `?props`), `?edges`, `?pathvariety`, `?tilefx`, `?tilefields` (#625: the regions' village fields,
   `map/tilefields.mjs` in the same lazy chunk), `?tilewater` (#629: the water's looks, props and effects,
-  `map/tilewater.mjs`, started by `src/tilewater-start.mjs` from the same chunk), `?tilesea` (#631: the sea and the river, above), `?tileweather` (#634: rain, snow, ash, sand and mist over the land, `map/tileweather.mjs`; also off with Effects off), `?bigbld` (#649: the big buildings, below); `?tiles=off` is all ten. Apart from that list:
+  `map/tilewater.mjs`, started by `src/tilewater-start.mjs` from the same chunk), `?tilesea` (#631: the sea and the river, above), `?tileweather` (#634: rain, snow, ash, sand and mist over the land, `map/tileweather.mjs`; also off with Effects off), `?bigbld` (#649: the big buildings, below); `?tiles=off` is all ten. One switch works the other way round, OFF unless asked for: `?villagelife=on` (village-life-fx: villagers, carts between own villages, hearth lights, market bustle — `map/villagelife.mjs` from the same chunk, `tileSwitchOn`; `?tiles=off` still wins; check: `village-life-check.mjs`). Apart from that list:
   `?pathtiles=off` (no path art at all) and `?bld2=off` (the bigger village buildings, `src/buildings2-hud.mjs`) take
   `off` only. Checks (headless, muted, no port): `node tiles-all-check.mjs` (main vs each switch vs all, fps, world
   comparison), `tile-art-check.mjs`, `tile-edges-check.mjs`, `tile-paths-check.mjs`, `tile-fx-check.mjs`.
   The big buildings (multitile-bld; owner Q-MTB-5 (b), 2026-12-09: **on by default** in this demo): `src/bigbld-hud.mjs` →
   `web/frontier/map/bigbld.mjs`, in the same chunk. A complete great work is drawn as one sprite over 3 hexes, the world
-  council's hall and the observatory academy over 2 — only where the neighbouring hexes are free surveyed land, else the
-  one-hex art as before; a host or the selection on a covered hex fades the sprite to 50 %. Decoration only: the building
+  council's hall and the observatory academy over 2 — only where the building's own tile is surveyed land in the tile
+  view (`shown` in `map/sprites.mjs`: not cloud, survey level 2 or more, not the hero's tile) and the neighbouring hexes
+  are free surveyed land, else the one-hex art as before (so a nation's buildings on land you have not surveyed stay
+  one-hex); a host or the selection on a covered hex fades the sprite to 50 %. Decoration only: the building
   still stands on its one tile for every rule, number and record. Its art (`art/bigbld/`, 18 sprites × 3 sizes, ≈ 220 KiB)
   is fetched sprite by sprite when one is first drawn. `?bigbld=off` (or `?tiles=off`): the one-hex art, none of it loaded.
   Only this demo starts it: a local world and the devnet page draw the map as before. `node bigbld-check.mjs --shots DIR
   [--phone]` plays the default address, `?bigbld=off` and `?tiles=off` in muted headless Chromium.
 - `frontier/demo-world.js` — `src/boot.mjs` bundled by esbuild (the page's modules it borrows — keys, codecs, clash
-  arguments, clock — are marked side-effect free there, so it carries no text tables or UI: ≈ 640 KiB; `check.mjs` allows under 1,024): the screenshot suite's sample world
+  arguments, clock — are marked side-effect free there, so it carries no text tables or UI: ≈ 611 KiB on 808b513c1 (640 before lazy-budget-2); `check.mjs` allows under 1,024): the screenshot suite's sample world
   (`screens/liveworld.mjs`: M1 rules in the real herald/relay shapes, clashes by the same `frontier.wasm`, other
   nations by a seeded script) plus a `fetch` shim that answers the page's `/h/*`, `/gw/*` and `/coop/*` reads in
   the page. Any request to another origin is refused (`walletless demo: no network`). Each game page loads it

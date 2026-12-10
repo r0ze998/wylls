@@ -13,9 +13,10 @@ import { lang, inEachLang, fmtNum } from '../../../permutation-server/web/lang.m
 import { decode } from '../../../permutation-server/web/frontier/fcodec.mjs';
 import { fromBase64 } from '../../../permutation-server/web/sdk/bytes.mjs';
 import { battleScene } from '../../../permutation-server/web/frontier/people/battle.mjs';
+import { markSigil } from './marksigil.mjs';
 import { pushFeed } from '../../../permutation-server/web/frontier/hud/feed.mjs';
 import { CIV_NAMES } from '../../../permutation-server/web/i18n.mjs';
-import { NATION_FILL, NATION_DARK, NATION_ON } from '../../../permutation-server/web/frontier/palette.mjs';
+import { NATION_FILL, NATION_DARK } from '../../../permutation-server/web/frontier/palette.mjs';
 import { FrontierMap } from '../../../permutation-server/web/frontier/map/fmap.mjs';
 import { tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { project } from '../../../permutation-server/web/map.mjs';
@@ -2245,6 +2246,7 @@ const CSS = `
 .demo-castle{position:fixed;z-index:2;pointer-events:none;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;font:700 11px/1 var(--ui)}
 .demo-castle svg{filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
 .demo-caravan{position:fixed;z-index:2;pointer-events:none;transform:translate(-50%,-50%);width:13px;height:13px;border-radius:3px;border:2px solid;box-shadow:0 1px 3px rgba(0,0,0,.6);font:700 9px/9px var(--ui);color:#fff;text-align:center}
+.demo-caravan>svg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
 #demo-goal .dg-eco-send{background:#c9a24a;color:#1a1408;border:0;border-radius:6px;padding:5px 9px;font:inherit;font-weight:700;cursor:pointer;min-height:30px;touch-action:manipulation;text-align:left}
 .demo-castle span{margin-top:1px;padding:1px 4px;border-radius:4px;background:rgba(18,38,34,.88);color:#ffd24d;white-space:nowrap}
 #demo-result{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;background:rgba(8,14,12,.62)}
@@ -2278,12 +2280,23 @@ body[data-doc="wide"] #demo-goal{visibility:hidden}
 @media (max-width:759px) and (orientation:landscape) and (max-height:500px) and (pointer:coarse){#demo-goal{top:150px}}
 `;
 
-function flagSvg(n) {
-  const fill = n === null ? '#9a9a92' : NATION_FILL[n], dark = n === null ? '#4a4a44' : NATION_DARK[n];
-  return `<svg width="26" height="30" viewBox="0 0 26 30" aria-hidden="true"><rect x="3" y="2" width="2.4" height="27" rx="1" fill="#3a2a10"/><path d="M5.4 3h17l-4 5 4 5h-17z" fill="${fill}" stroke="${dark}" stroke-width="1.2"/><path d="M11 6.2l1.1 2.2 2.4.3-1.7 1.7.4 2.4-2.2-1.2-2.2 1.2.4-2.4-1.7-1.7 2.4-.3z" fill="#ffd24d" stroke="#5a4208" stroke-width=".5"/></svg>`;
+export { markSigil };
+
+/** A flag castle's flag: grey with a gold star while nobody holds it; its holder's colour and sigil (Q-UX245-1 (a)) once one does. */
+export function flagSvg(n) {
+  const held = Number.isInteger(n) && n >= 0 && n <= 5;
+  const fill = held ? NATION_FILL[n] : '#9a9a92', dark = held ? NATION_DARK[n] : '#4a4a44';
+  return `<svg width="26" height="30" viewBox="0 0 26 30" aria-hidden="true"><rect x="3" y="2" width="2.4" height="27" rx="1" fill="#3a2a10"/><path d="M5.4 3h17l-4 5 4 5h-17z" fill="${fill}" stroke="${dark}" stroke-width="1.2"/>${held ? markSigil(n, 11.8, 8, 3) : '<path d="M11 6.2l1.1 2.2 2.4.3-1.7 1.7.4 2.4-2.2-1.2-2.2 1.2.4-2.4-1.7-1.7 2.4-.3z" fill="#ffd24d" stroke="#5a4208" stroke-width=".5"/>'}</svg>`;
 }
 
-/** The unexplored marker: a cairn with a pennant — grey while nobody holds it, its holder's colour while one does — drawn as a
+/** A cart's (or aid caravan's) mark: the player's own shows ★, a rival's its nation's sigil (Q-UX245-1 (a)). */
+export function caravanMark(n, mine) {
+  if (mine) return '★';
+  const g = markSigil(n, 0, 0, 0.92);
+  return g ? `<svg width="7" height="7" viewBox="-1 -1 2 2" aria-hidden="true" style="display:block">${g.replace('stroke-width=".5"', 'stroke-width=".12"')}</svg>` : '';
+}
+
+/** The unexplored marker: a cairn with a pennant — grey while nobody holds it, its holder's colour and sigil (Q-UX245-1 (a)) while one does — drawn as a
  *  standard with its tile's survey ring and the hold as an arc (path-exploration: pathexplore.mjs markerStandardSvg; the
  *  launcher's canvas copy, map/goalmarker.mjs, keeps the plain mark). */
 /**
@@ -2989,6 +3002,24 @@ export function resultClosedFocus(card, doc = card?.ownerDocument) {
  * the goal card's "Show the result" writes it again (cardHtml `reopen`).
  * `box.dataset.shownAt`: wall ms the screen was written (none: no guard — a fake page, an older box). Pure but for the clock.
  */
+/**
+ * (fix-lp83, loop-play83 LP83-4) On a short window (a phone sideways, 667x375) the card cannot show its "Victory / Defeat"
+ * headline and "Keep looking" at once: revealInCard scrolled the card down to the button and the player met the screen
+ * at its "Time …" line, the headline above the fold. The APG modal dialog pattern's own rule for this case: "if focusing
+ * the first interactive element would scroll the start of the content out of view, add tabindex=-1 to a static element
+ * at the top, such as the title, and focus it" (https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/). So the first
+ * focus goes to the headline (tabindex -1) when the headline and `look` do not both fit in the card's view (`pad` px
+ * clear of each edge); otherwise to `look`, as before. Tab from the headline goes round the buttons; Escape is still
+ * "Keep looking". → the element to focus (`look` when there is no layout, no headline or no card — node, a fake page).
+ */
+export function resultFirstFocus(box, look, pad = 8) {
+  const card = box?.querySelector?.('.dr-card'), h = box?.querySelector?.('#demo-result-title');
+  if (!card?.getBoundingClientRect || !h?.getBoundingClientRect || !look?.getBoundingClientRect) return look;
+  const ht = h.getBoundingClientRect().top, lb = look.getBoundingClientRect().bottom, room = card.clientHeight;
+  if (!(room > 0) || lb - ht + 2 * pad <= room) return look;
+  h.setAttribute?.('tabindex', '-1');
+  return h;
+}
 export const RESULT_GRACE_MS = 1_200;
 export function inResultGrace(box, now = Date.now()) {
   const at = Number(box?.dataset?.shownAt);
@@ -3010,7 +3041,7 @@ export function resultKeys(doc, { coverId = 'demo-cover', uprightId = 'demo-upri
     const b = box();
     if (!b || pulling || above() || b.contains(doc.activeElement)) return;
     pulling = true;
-    try { look(b)?.focus({ preventScroll: true }); } finally { pulling = false; }
+    try { resultFirstFocus(b, look(b))?.focus({ preventScroll: true }); } finally { pulling = false; }
   };
   doc.addEventListener('keydown', e => {
     const b = box();
@@ -3037,6 +3068,27 @@ export function resultKeys(doc, { coverId = 'demo-cover', uprightId = 'demo-upri
   //  body change, so a player who scrolled the card up to read it is not pulled back down by a notice)
   win?.addEventListener?.('resize', () => { pull(); const b = box(); if (b && !above() && b.contains(doc.activeElement)) reveal(b, doc.activeElement); });
   return { pull, above };
+}
+/**
+ * (fix-c3, D-merge-train-8: the CI check "fix-loop60-card C3 keyboard") The sticky header + race line can grow while a
+ * control of the card's body keeps the keyboard focus: a turn's new race line is longer and wraps to one more line
+ * (1280x800 JA, 「競争：ダンマール（旗の城 2/3 を取った）あと1つで、そこから20ターン …」: 40 → 56 px), and the control
+ * revealInGoal had placed 8 px under the old race line (233–263, race ends 225) now lay half under the new one (race
+ * ends 241) until the next key — WCAG 2.2 SC 2.4.11 Focus Not Obscured. focusin alone never sees it: nothing took the
+ * focus. Called where the card's sticky heights are measured anew (stick, on every redraw of the card): a keyboard focus
+ * (:focus-visible) on a body control that now lies (partly) under the sticky part is brought out from under it, as
+ * focusin does (revealInGoal); a focus elsewhere, one already clear, one the player scrolled away below, or a mouse
+ * press's focus: nothing moves. → the scrollTop change asked (0: nothing to do).
+ */
+export function keepGoalFocusClear(card, doc = card?.ownerDocument) {
+  const a = doc?.activeElement;
+  if (!card?.getBoundingClientRect || !a?.getBoundingClientRect || a === card || !card.contains?.(a)) return 0;
+  let keyed = true;
+  try { keyed = a.matches?.(':focus-visible') ?? true; } catch { /* an engine without :focus-visible: as a keyboard focus */ }
+  if (!keyed) return 0;
+  const c = card.getBoundingClientRect(), r = a.getBoundingClientRect(), top = c.top + (card.clientTop || 0);
+  if (!(r.bottom > top && r.top < top + stuckOf(card).stuck)) return 0;
+  return revealInGoal(card, a);
 }
 /** Start the card, the flags and the result screen (once; the page's document). */
 /**
@@ -3281,13 +3333,13 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
       }
       for (const c of em.caravans) {
         const sc = eco.cart(c, (wx, wy) => { const p = map.project(wx, wy); return p && Number.isFinite(p.x) && p.x >= 0 && p.y >= 132 && p.x <= innerWidth && p.y <= innerHeight ? p : null; });
-        if (sc) out.push(`<div class="demo-caravan" data-caravan="${c.id}" data-nation="${c.nation}" data-eco="${eco.cartOf(c)}" style="left:${Math.round(sc.x)}px;top:${Math.round(sc.y)}px;background:${NATION_FILL[c.nation]};border-color:${NATION_DARK[c.nation]}">${c.nation === m.player ? '★' : ''}</div>`);
+        if (sc) out.push(`<div class="demo-caravan" data-caravan="${c.id}" data-nation="${c.nation}" data-eco="${eco.cartOf(c)}" style="left:${Math.round(sc.x)}px;top:${Math.round(sc.y)}px;background:${NATION_FILL[c.nation]};border-color:${NATION_DARK[c.nation]}">${caravanMark(c.nation, c.nation === m.player)}</div>`);
       }
     }
     // (item ㉑ diplomacy: every aid caravan on the road, in its sender's colour, ringed in white)
     for (const c of m.diplomacy?.caravans ?? []) {
       const h = tileHex(c.at.p, c.at.q, c.at.tile), w = project(h.q, h.r), sc = map.project(w.x, w.y);
-      if (sc && Number.isFinite(sc.x) && sc.x >= 0 && sc.y >= 132 && sc.x <= innerWidth && sc.y <= innerHeight) out.push(`<div class="demo-caravan demo-aid" data-aid="${c.id}" data-nation="${c.from}" title="${esc(T().aidLabel(nationName(c.from)))}" style="left:${Math.round(sc.x)}px;top:${Math.round(sc.y)}px;background:${NATION_FILL[c.from]};border-color:#fff">${c.from === m.player ? '★' : ''}</div>`);
+      if (sc && Number.isFinite(sc.x) && sc.x >= 0 && sc.y >= 132 && sc.x <= innerWidth && sc.y <= innerHeight) out.push(`<div class="demo-caravan demo-aid" data-aid="${c.id}" data-nation="${c.from}" title="${esc(T().aidLabel(nationName(c.from)))}" style="left:${Math.round(sc.x)}px;top:${Math.round(sc.y)}px;background:${NATION_FILL[c.from]};border-color:#fff">${caravanMark(c.from, c.from === m.player)}</div>`);
     }
     // (item ㉑ exploration: the unexplored marker, shown through the fog — it is posted — with its holder's count)
     const xm = m.exploration;
@@ -3618,6 +3670,8 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     if (!card.style?.setProperty) return;
     if (card.style.getPropertyValue('--dg-hh') !== hv) card.style.setProperty('--dg-hh', hv);
     if (card.style.getPropertyValue('--dg-stuck') !== sv) card.style.setProperty('--dg-stuck', sv);
+    // (fix-c3: the sticky part grew under a control that keeps the keyboard focus — a longer race line — it comes out)
+    keepGoalFocusClear(card, doc);
   }
   loop.add(() => { fit(); placeFlags(); });
   loop.add(stick);
