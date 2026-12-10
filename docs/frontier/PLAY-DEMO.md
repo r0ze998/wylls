@@ -1003,6 +1003,13 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   as the map's names do above, or is left out until the map is moved. A leader's line such as "Your first host stands"
   steps back while the "Turn N · A new turn" banner plays (about 1.6 s) and then returns, instead of both standing over
   the village at once; the time the banner hides it is given back, so it keeps its full time.
+- **A leader's line keeps clear of the goal card in a narrow PC window** (fix-lp88, loop-play88 LP88-7): on a window
+  760–1187 px wide a leader's line ("The first march", "Your first host stands") lay over the right half of the goal
+  card and its "Fold" button (at 1000 × 800: x 240–760 over the card's 12–322). While the goal card stands, the line
+  now takes the free width to the right of it, 12 px clear (1000 × 800 and 1024 × 768: x 334–854; narrower than 520 px
+  below 866 px). From 1188 px wide it is in the middle as before (1280 × 800, 1440 × 900 unchanged); on a phone it
+  stands at the sheet's head as before. At the turn the result is judged a standing line no longer gets the 1.9 s of
+  the "A new turn" banner back, because that banner does not play there.
 - **A battle you open from a notice is framed beside the goal card on a PC** (fix-fml1b, owner Q-VPR541-1 (a)): when
   you press "View" on a clash notice the camera flies to the fight. On a screen at least 760 px wide and 500 px high, with the goal card
   open and reaching down to the fight, the fight is now placed in the part of the map to the right of the card (12 px
