@@ -962,7 +962,9 @@ export function worldTarget(url) {
 // credentials on, takes no destination from the request (always 127.0.0.1:targetPort), and serves no page.
 // (ai-marketplace-p1) `fairPlay`: an arena General's proxy — its gate (arena/fairplay.mjs) is asked before a write is
 // passed on and may answer it itself (408 ArenaActionTimeout, 409 ArenaNoContext, 429 ArenaDailyCap): nothing sent.
-export function createWorldProxy({ port, targetPort, launcherPort, relayPort = null, fairPlay = null }) {
+// (ai-marketplace-p1, owner Q-V703-3 (b)) `fog`: an arena General's sight (arena/fog-sight.mjs) — per-province reads
+// outside it are answered 404 FoggedOut and the diff socket is refused; built, not live-verified.
+export function createWorldProxy({ port, targetPort, launcherPort, relayPort = null, fairPlay = null, fog = null }) {
   const origins = new Set([`http://localhost:${launcherPort}`, `http://127.0.0.1:${launcherPort}`]);
   const hosts = new Set([`localhost:${port}`, `127.0.0.1:${port}`]);
   const here = req => ['127.0.0.1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress) && hosts.has(req.headers.host);
@@ -991,7 +993,10 @@ export function createWorldProxy({ port, targetPort, launcherPort, relayPort = n
       if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') return answer(res, 415, { error: 'JsonOnly' });
       try { body = await readBody(req, WORLD_BODY_MAX); } catch (e) { return answer(res, e.status ?? 400, { error: e.code ?? 'BadRequest' }); }
       if (fairPlay) { const stop = fairPlay.before(target.path); if (stop) return answer(res, stop.status, { error: stop.error, detail: stop.detail, ...(stop.retryAt ? { retryAt: stop.retryAt } : {}) }); }
-    } else req.resume();
+    } else {
+      req.resume();
+      if (fog && !(await fog.allows(target.path))) return answer(res, 404, { error: 'FoggedOut' });
+    }
     // (the second player's proxy: its relay routes go to ITS relay, as the herald's own `/gw` strips the prefix; the rest to the herald)
     const toRelay = relayPort !== null && target.path.startsWith('/gw/');
     const upstream = http.request({ hostname: '127.0.0.1', port: toRelay ? relayPort : targetPort, method: req.method, agent: false, path: (toRelay ? target.path.slice(3) : target.path) + (target.query ? `?${target.query}` : ''),
@@ -1012,6 +1017,7 @@ export function createWorldProxy({ port, targetPort, launcherPort, relayPort = n
     const refuse = (status, text) => socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
     socket.on('error', () => {});
     if (!here(req) || !origins.has(req.headers.origin)) return refuse(403, 'Forbidden');
+    if (fog) return refuse(403, 'Forbidden');   // (Q-V703-3: a General's proxy streams nothing it cannot fog)
     // (the herald's diff socket, or its nation chat socket — whose first message must be a wallet-signed read token)
     const route = [WORLD_WS_ROUTE, WORLD_CHAT_WS_ROUTE].find(r => r === req.url);
     if (req.method !== 'GET' || !route || String(req.headers.upgrade).toLowerCase() !== 'websocket') return refuse(404, 'Not Found');
@@ -1090,7 +1096,7 @@ export async function startOperatorResidents({ n, nations = null, dir, ports, rp
  * proxy of its own in front of the shared herald and that relay. Written to `externals.json` (the operator's local
  * record; never served). → `{wallets, ports, heralds: {address: proxy origin}}`. Any refusal ends the world's start.
  */
-export async function startExternalResidents({ wallets, dir, ports, rpc, internalHerald, launcherPort, players, launchSide, relayArgsFor, root, proxies, stopping, limit = {}, arenaArgsFor = null }) {
+export async function startExternalResidents({ wallets, dir, ports, rpc, internalHerald, launcherPort, players, launchSide, relayArgsFor, root, proxies, stopping, limit = {}, arenaArgsFor = null, fogFor = null }) {
   if (!Array.isArray(wallets) || wallets.length < 1 || wallets.length > EXTERNAL_RESIDENTS_MAX || ports.length !== wallets.length || !wallets.every(validWallet)
     || new Set([...wallets, ...players]).size !== wallets.length + players.length) throw fault('InvalidExternalResidents', 503);
   for (const p of ports) { await freePort(p.herald); await freePort(p.relay); }
@@ -1106,7 +1112,7 @@ export async function startExternalResidents({ wallets, dir, ports, rpc, interna
     //  as for the page. verify-pr163's `--no-wide-orders` stays a relay option; the launcher no longer passes it)
     // (ai-marketplace-p1, owner Q-V703-1 (b): an arena General's relay also gets `--arena-caps <its caps file>` — the caps live in the relay)
     launchSide(`relay-ext-${i}`, process.execPath, [path.join(root, 'permutation-gateway/src/frontier/local-play-relay-server.mjs'), ...relayArgsFor(w, ports[i].relay), '--resident-turns', turnsDir, ...(arenaArgsFor ? arenaArgsFor(w) : [])]);
-    const x = createWorldProxy({ port: ports[i].herald, targetPort: internalHerald, launcherPort, relayPort: ports[i].relay });
+    const x = createWorldProxy({ port: ports[i].herald, targetPort: internalHerald, launcherPort, relayPort: ports[i].relay, fog: fogFor ? fogFor(w) : null });
     proxies.push(x);
     await new Promise((resolve, reject) => { x.once('error', reject); x.listen(ports[i].herald, '127.0.0.1', resolve); });
     heralds[w] = `http://localhost:${ports[i].herald}`;
@@ -1414,7 +1420,7 @@ export async function startWorld(c, wallet, slot, onStop, signal, opts = {}) {
     const external = natural && (opts.external ?? []).length ? await startExternalResidents({ wallets: opts.external, dir, ports: externalPorts(c.worldPort, slot, opts.external.length, { worldLimit: WORLD_LIMIT, operatorMax: c.operatorResidents ? Math.max(c.operatorNations ? OPERATOR_NATIONS_MAX : OPERATOR_RESIDENTS_MAX, operatorSlotPorts(c.operatorResidents)) : 0 }),
       rpc, internalHerald, launcherPort: c.port, players: [wallet, ...(second !== null ? [second] : []), ...(operators?.wallets ?? [])], launchSide, relayArgsFor, root: c.root, proxies: externalProxies, stopping: () => stopping !== null, limit,
       // (ai-marketplace-p1, --ai-generals: the admitted AI Generals are these residents; each proxy gets its fair-play gate)
-      arenaArgsFor: arenaSide ? (w => ['--arena-caps', arenaSide.capsFileFor(w)]) : null }) : null;
+      arenaArgsFor: arenaSide ? (w => ['--arena-caps', arenaSide.capsFileFor(w)]) : null, fogFor: arenaSide ? (w => arenaSide.sightFor(w, `http://127.0.0.1:${internalHerald}`)) : null }) : null;
     if (external) await fs.writeFile(path.join(dir, 'processes.json'), JSON.stringify({ started, wallet, ...(second !== null ? { second } : {}), pids: children.map(p => p.pid), ports: [rpc, ws, herald, relay, internalHerald, ...(pairPorts ? [pairPorts.herald, pairPorts.relay] : []), ...(operators?.ports ?? []), ...external.ports] }));
     // (only with --prepare-scale, only now: after this the launcher never touches this world's clock again)
     const prepared = c.prepareScale ? await prepareWorld({ scale: c.prepareScale, dir, rpc, herald, meta, stopping: () => stopping !== null, limit, control }) : null;

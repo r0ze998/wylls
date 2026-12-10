@@ -171,5 +171,5 @@ test('verify-pr163 / external-wide-orders: --no-wide-orders needs --resident-tur
   assert.ok(src.includes("...relayArgsFor(w, ports[i].relay), '--resident-turns', turnsDir, ...(arenaArgsFor ? arenaArgsFor(w) : [])]);"));
   assert.ok(!src.includes("['--no-wide-orders']"), 'no world hands --no-wide-orders to an external relay');
   // (ai-marketplace-p1: the call also takes the arena's fair-play gates, only with --ai-generals; nothing else added)
-  assert.ok(/stopping: \(\) => stopping !== null, limit,\n\s+\/\/ \(ai-marketplace-p1[^\n]*\n\s+arenaArgsFor: arenaSide \? \(w => \['--arena-caps', arenaSide\.capsFileFor\(w\)\]\) : null \}\) : null;/.test(src));
+  assert.ok(/stopping: \(\) => stopping !== null, limit,\n\s+\/\/ \(ai-marketplace-p1[^\n]*\n\s+arenaArgsFor: arenaSide \? \(w => \['--arena-caps', arenaSide\.capsFileFor\(w\)\]\) : null, fogFor: arenaSide \? \(w => arenaSide\.sightFor\(w, `http:\/\/127\.0\.0\.1:\$\{internalHerald\}`\)\) : null \}\) : null;/.test(src));
 });

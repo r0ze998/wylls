@@ -104,6 +104,11 @@ test('Q-V703-1 (b): the caps live in the relays — each General\'s relay and th
   const r = await post(41514, '/gw/f/local-play/act/submit');
   assert.deepEqual([r.status, (await r.json()).path], [200, '/f/local-play/act/submit'], 'passed on — the real relay applies the caps (frontier-arena-relay-caps)');
   assert.equal((await fetch('http://localhost:41514/h/status')).status, 200);
+  // Q-V703-3 (b): a General's proxy is fogged — the stand-in herald knows no such General, so nothing is in its sight
+  // and a province read is answered 404 FoggedOut; the person's own proxy is the page's (the page applies its own fog)
+  const fogged = await fetch('http://localhost:41514/h/province/3,0/latest');
+  assert.deepEqual([fogged.status, (await fogged.json()).error], [404, 'FoggedOut']);
+  assert.equal((await fetch('http://localhost:41506/h/province/3,0/latest')).status, 200);
   assert.deepEqual(JSON.parse(await fsp.readFile(path.join(dir, 'externals.json'), 'utf8')).wallets, EXT);
   await w.stop();
   await assert.rejects(fetch('http://localhost:41514/h/status'));

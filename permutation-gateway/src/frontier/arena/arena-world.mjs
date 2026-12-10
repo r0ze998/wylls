@@ -13,6 +13,8 @@ import { arenaLineup } from './generals.mjs';
 import { ARENA_FAIRPLAY } from './fairplay.mjs';
 import { capsFor } from './relay-caps.mjs';
 import { ledgerFileOf } from './act-ledger.mjs';
+import { createGeneralSight } from './fog-sight.mjs';
+import { createHerald } from '../../../../permutation-server/web/frontier/herald.mjs';
 
 export const ARENA_WORLD_SCHEMA = 'wylls-arena-world-v1';
 
@@ -42,6 +44,8 @@ export function startArenaWorld({ dir, lineup, register, now = () => Date.now(),
       const g = byKey.get(playKey);
       return g ? write(`arena-caps-${g.id}.json`, capsFor({ id: g.id, ledgerKey: g.id, limits, ledger, dir })) : null;
     },
+    /** (Q-V703-3 (b)) the fog of a General's proxy, over the world's herald at `heraldBase` (built, not live-verified). */
+    sightFor(playKey, heraldBase) { return byKey.has(playKey) ? createGeneralSight({ wallet: playKey, herald: createHerald({ base: heraldBase, fetch: (...a) => globalThis.fetch(...a) }), now }) : null; },
     personCapsFile(wallet) { return write('arena-caps-person.json', capsFor({ id: 'person', ledgerKey: `person:${wallet}`, person: true, limits, ledger, dir })); },
   });
 }
