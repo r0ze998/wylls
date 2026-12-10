@@ -1412,7 +1412,7 @@ changes (`demo/src/bgmhud.mjs`):
   resource bump, the card's warning flash, a visiting traveler's bob), as the system's "reduce motion" setting does
   (Q-A11Y-5).
 
-Code: `permutation-server/web/frontier/app.mjs:5462`–`5466` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
+Code: `permutation-server/web/frontier/app.mjs:5462`–`5466` (the keys), `hud/minimap.mjs:24`–`25` (the four views),
 `app.mjs:4173` (the number in the tooltip), `app.mjs:5440`–`5461` (Escape), `app.mjs:3407`–`3408` (the speaker's name),
 `app.mjs:4544` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3689`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:859` (`syncMotionClass`) and `frontier.css:915`,
