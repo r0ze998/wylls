@@ -5450,18 +5450,24 @@ export function delegate(doc) {   // (exported for tests: fix-loop29 drives the 
   // panel's redraw came between the two: keepState puts the SAME node into the new markup, but moving it out of the document
   // and back makes Chromium drop the click (the march card's seal at the arrival turn's move: the first press did nothing).
   // Released on it with no click → its click is given once; a late native click of that same press is not run twice.
+  // (verify-pr677: the native click comes AFTER pointerup, so a press is still watched for its click until its wait ends —
+  //  else every ordinary press of a control that stays on screen and enabled ran twice, the second by el.click())
   let pressed = null, given = null;
+  const released = new Set();
   const stableOf = t => t?.closest?.('[data-stable][data-act]') ?? null;
   doc.addEventListener('pointerdown', e => { const el = e.button === 0 ? stableOf(e.target) : null; pressed = el ? { el, id: e.pointerId, clicked: false } : null; }, true);
   doc.addEventListener('click', e => {
     const el = stableOf(e.target);
     if (pressed && el === pressed.el) pressed.clicked = true;
+    for (const h of released) if (el === h.el) h.clicked = true;
     if (given && e.isTrusted && el === given.el && Date.now() - given.at < 600) { given = null; e.preventDefault(); e.stopImmediatePropagation(); }
   }, true);
   doc.addEventListener('pointerup', e => {
     const h = pressed; pressed = null;
     if (!h || e.pointerId !== h.id) return;
+    released.add(h);
     setTimeout(() => {
+      released.delete(h);
       if (h.clicked || !h.el.isConnected || h.el.disabled) return;
       const at = doc.elementFromPoint?.(e.clientX, e.clientY);
       if (!at || !h.el.contains(at)) return;
