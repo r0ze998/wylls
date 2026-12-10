@@ -33,6 +33,7 @@
 //                                  a charging provider needs `allowModel` (the client's explicit flag).
 import { localCandidates, decideLocal, noteOutcome, seenOf, trackVillage, villageOre, refusedForResources, LOCAL_LIMITS, BELLS_PER_DAY } from './brain.mjs';
 import { territorySeen } from './territory.mjs';
+import { noteCaravan, noteCaravanFeed } from './caravan.mjs';
 import { blockedWhy, beginLine, openLines, enterWorld, prune, OPEN_LINE_MS } from './journal.mjs';
 import { expire as expireCommits, take as takeCommits, landed as landedCommit, openView as openCommits, commitStats, affordCheck } from './commit.mjs';
 import { digestLine } from '../../../../permutation-gateway/src/frontier/local-play-goals-digest.mjs';
@@ -57,6 +58,8 @@ export async function localStep({ store, observe, send, follow, bellNow, halted 
     if (r === 'landed' || r === 'failed') {
       line.state = r; line.settledBy = 'follow';
       noteOutcome(st, { kind: l.kind, order: { name: l.order, fields: l.fields }, ...(l.site ? { site: l.site } : {}), ...(l.meta ? { meta: l.meta } : {}) }, r, { bell: l.kind === 'tile' ? l.bell : obs.bell, limits });
+      // (Q4 a: a caravan order whose answer was not known at the send is remembered when it is seen landing)
+      noteCaravan(st, { kind: l.kind, order: { name: l.order }, ...(l.meta ? { meta: l.meta } : {}) }, r, { bell: obs.bell });
       log('reconcile', { line: l.key, order: l.order, outcome: r, signature: l.signature });
       if (commits && r === 'landed') { const k = landedCommit(st, { name: l.order, fields: l.fields }, obs.bell); if (k) log('commit', { what: 'kept', bell: obs.bell, id: k.id, order: k.order, lag: k.lag, by: 'reconcile' }); }
     } else if (nowMs() - (line.signedAtMs ?? 0) >= OPEN_LINE_MS) {
@@ -67,6 +70,8 @@ export async function localStep({ store, observe, send, follow, bellNow, halted 
   if (plan) { try { await plan.reconcile({ obs, follow }); } catch (e) { log('plan', { what: 'reconcile-failed', code: e.code ?? null, why: String(e.message ?? e).slice(0, 200) }); } }
   // (LP9-4: my village's record of landed builds, after the reconcile has counted what landed; on S1 its terrain ore
   //  said to the rulebook before any copy is counted — said in the log once, when it changes)
+  // (F1: a landed storehouse of mine that the feed now shows no longer blocks another one)
+  noteCaravanFeed(st, obs);
   const vnote = trackVillage(st, obs);
   if (vnote) log('village', { why: vnote });
   const ore = villageOre(obs, st);
@@ -217,6 +222,8 @@ export async function localStep({ store, observe, send, follow, bellNow, halted 
   const holdNotSent = line.state === 'not-sent' && r.holdNotSent === true;
   if (r.signature && line.signature && r.signature !== line.signature) log('warning', { why: 'the relay named another signature than the one saved', saved: line.signature, relay: r.signature });
   if (outcome !== 'refused-turn-used') noteOutcome(st, cand, holdNotSent ? 'refused' : line.state === 'unknown' ? 'unknown' : outcome, { bell: obs.bell, code: r.code ?? null, limits, resources: refusedForResources(r), obs, programCode: Number.isInteger(r.programCode) ? r.programCode : null });
+  // (Q4 a: a coexist world's own caravan — a landed send waits for the feed, a landed delivery is never asked again)
+  noteCaravan(st, cand, line.state, { bell: obs.bell });
   if (planned) {
     const outcome4 = line.state === 'refused' && r.code === 'ResidentAlreadyActed' ? 'not-sent' : line.state;
     try { await plan.settle(planned, { outcome: outcome4, signature: line.signature ?? null, code: r.code ?? null, bookedBell: line.signature ? st.lastActBell : null }); }

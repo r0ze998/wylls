@@ -12,6 +12,10 @@
 // No other village, no world-wide list, no operator route, no event feed: under fog it knows what a person knows.
 // S1 (LP9-4): the Season turns the page's S1 rules on (fs1.mjs setS1, as app.mjs loadSeason does), and the village's
 // own Holding says its terrain ore (TERRAIN_ORE, `holding.oreExtra`): the rulebook counts mines above it, as the program.
+//   /h/caravans.json   (Q4 a, a local --coexist world only) the public S1 feed the page's trade card reads: only the
+//                      resident's OWN Vaults and caravans are kept (caravan.mjs ownCaravans), once a turn and while a
+//                      caravan of its own is on the road; of anyone else's storehouse only that its tile in the
+//                      resident's own province is taken (Q-I4C-1 a: where its own storehouse cannot go)
 // KEY-FREE.
 import { createHerald } from '../../../../permutation-server/web/frontier/herald.mjs';
 import { RESOURCE_ORDER } from '../../../../permutation-server/web/frontier/resources.mjs';
@@ -22,6 +26,7 @@ import { knowVillageOre, terrainOreExtra } from './brain.mjs';
 import { bellOf } from '../../../../permutation-gateway/src/frontier/local-play-operator-policy.mjs';
 import { chainSecondsOf, publicHomes, publicWideHomes, getJson } from '../../../03-composability/mcp/examples/external-resident/public.mjs';
 import { wideInventory } from './wide.mjs';
+import { createCaravanEyes, landOfProvince, vaultSitesOf } from './caravan.mjs';
 
 const ring = (p, q) => Math.max(Math.abs(p), Math.abs(q), Math.abs(p + q));
 
@@ -34,8 +39,12 @@ const ring = (p, q) => Math.max(Math.abs(p), Math.abs(q), Math.abs(p + q));
  */
 // `identity` (external-wide-orders, a wide world): `{programId, seasonAddress}` of its relay — with it a village's
 // observation carries `wideInv` (wide.mjs wideInventory: its own wide villages from its own /h/me, the page's parser).
-export function createObserver({ base, wallet, wide = false, identity = null, deps = {} }) {
+// `coexist` (Q4 a): the world's Season carries the coexist ruleset hash (caravan.mjs coexistWorld) — the observation says
+// `coexist: true` and, with a village, carries `caravan` (its own Vaults and caravans, its caravan number), the village's
+// generation and its province's land (the road's masks).
+export function createObserver({ base, wallet, wide = false, identity = null, coexist = false, deps = {} }) {
   const h = deps.herald ?? createHerald({ base, fetch: (...a) => globalThis.fetch(...a) });
+  const caravanEyes = coexist && identity ? (deps.caravanEyes ?? createCaravanEyes({ herald: h, identity, wallet })) : null;
   const get = deps.getJson ?? getJson;
   const homesOf = deps.publicHomes ?? publicHomes;
   const wideHomesOf = deps.publicWideHomes ?? publicWideHomes;
@@ -60,7 +69,7 @@ export function createObserver({ base, wallet, wide = false, identity = null, de
     reads.push('/h/me/<own>');
     const me = await h.me(wallet);
     if (!me.ok) return { unreadable: `me: ${me.code ?? me.error ?? 'no answer'}`, reads };
-    const base0 = { bell, nowSecs, ...season, reads, ...(wide ? { wide: true } : {}) };
+    const base0 = { bell, nowSecs, ...season, reads, ...(wide ? { wide: true } : {}), ...(coexist ? { coexist: true } : {}) };
     if (!me.citizen) return { ...base0, joined: false, faction: null, holding: null };
     const faction = Number(me.citizen.faction);
     // (a wide village, ring 129+, is another family of orders: not this resident's six)
@@ -82,6 +91,8 @@ export function createObserver({ base, wallet, wide = false, identity = null, de
     }
     const tile = Number(raw.tile);
     const holding = { p: Number(raw.p), q: Number(raw.q), site: Number(raw.site), ...(Number.isInteger(tile) && tile >= 0 && tile <= 60 ? { tile } : {}) };
+    // (Q4 a: a caravan names its village with the village's generation)
+    if (coexist && Number.isInteger(Number(raw.gen))) holding.gen = Number(raw.gen);
     // (Q-RECS-5: the village's research mask, Holding RSV_1258 — the herald's decoded holding carries it non-enumerable,
     //  flocalplay-research.mjs villageMaskOf; not read: absent, and no ResearchApply is asked)
     const rm = raw.researchMask;
@@ -96,6 +107,10 @@ export function createObserver({ base, wallet, wide = false, identity = null, de
       const pv = await h.province(holding.p, holding.q);
       if (pv.ok && pv.province) {
         province = { resolvedNext: Number(pv.province.resolvedNext), passableMask: pv.province.passableMask };
+        // (Q4 a: the caravan road's masks of its own province — the page's landOfProvince)
+        if (coexist) { try { province.land = landOfProvince(pv.province); } catch { /* no road planned without it */ } }
+        // (Q-I4C-1 a: the tiles of its own province a storehouse may stand on — the page's siteProblem, caravan.mjs)
+        if (coexist) { try { province.vaultSites = vaultSitesOf(pv.province); } catch { /* no storehouse planned without it */ } }
         // (Q-RES2-1 a: my village's own hosts standing in its own province — its guard, with the reserve; plan.mjs guardOf.
         //  The same province read, the page's own reader; unread stays null: never guessed)
         try { hosts = hostsIn(pv.province, raw, bell).map(x => ({ troops: Number(x.troops), tile: Number(x.tile), state: Number(x.state) })); } catch { hosts = null; }
@@ -104,6 +119,8 @@ export function createObserver({ base, wallet, wide = false, identity = null, de
     const wideInv = wide && identity ? wideInventory(me.record, me.citizen, { wallet, programId: identity.programId, seasonAddress: identity.seasonAddress, seasonId: season.seasonId }) : undefined;
     // (external-wide-orders: the page's land stage of its first village — a wide claim needs it final: NotFinal, Custom 24)
     let landStage = null; try { landStage = landState(me.citizen).stage; } catch { landStage = null; }
-    return { ...base0, joined: true, faction, holding, settled: st, stores, province, ...(hosts ? { hosts } : {}), landStage, ...(wideInv ? { wideInv } : {}) };
+    let caravan;
+    if (caravanEyes) { reads.push('/h/caravans.json (own entries only)'); try { caravan = await caravanEyes.look({ ...base0, holding }, me.citizen); } catch { caravan = undefined; } }
+    return { ...base0, joined: true, faction, holding, settled: st, stores, province, ...(hosts ? { hosts } : {}), landStage, ...(wideInv ? { wideInv } : {}), ...(caravan ? { caravan } : {}) };
   };
 }
