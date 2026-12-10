@@ -210,7 +210,10 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
     was at the result. Orders still go through, but they no longer change the result." (recs-lp45-46, owner Q-LP46-3
     (a)). On a PC and an upright phone the card's title ("Goal: win by any one path") then stands on its own line
     above that button and "Fold" / "Show": beside them it had under 120 px and broke into four rows (polish-vtp7,
-    owner Q-VTP7-1 (b); a phone held sideways keeps its one-row header).
+    owner Q-VTP7-1 (b); a phone held sideways keeps its one-row header). The same holds before the result, where the
+    counts beside the title ("Held long 0/3 · Techs 0/3 · Work 0% · …") left it 60–70 px in three or four rows: the title has its
+    own line and the counts wrap under it beside "Fold" / "Show"; the flag left of the title keeps its full size
+    (fix-goaltitle, owner Q-LP87-1 (a)).
     The castle part's rival lines, the race line and "To attack: …" are gone, and so are the science part's rival
     lines and the great work's rival bars (Q-F389M-1 (a)). The buttons that would still spend are gone too: no
     "Contribute N" in the science part and no "Send caravan" in the great-work part (#396; "Send caravan" is also hidden
@@ -1402,8 +1405,8 @@ Code: `permutation-server/web/frontier/app.mjs:5460`–`5464` (the keys), `hud/m
 `app.mjs:4171` (the number in the tooltip), `app.mjs:5438`–`5459` (Escape), `app.mjs:3405`–`3406` (the speaker's name),
 `app.mjs:4542` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3687`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:857` (`syncMotionClass`) and `frontier.css:915`,
-`permutation-gateway/demo/src/goalhud.mjs:2788`–`2863` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2908` (`revealInCard`), `goalhud.mjs:3044` (`resultClosedFocus`), `goalhud.mjs:3083` (`resultKeys`),
+`permutation-gateway/demo/src/goalhud.mjs:2793`–`2868` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2913` (`revealInCard`), `goalhud.mjs:3053` (`resultClosedFocus`), `goalhud.mjs:3092` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:293` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:1001`–`1000` (the drawer
 write that calls them).

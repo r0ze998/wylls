@@ -2198,6 +2198,11 @@ const CSS = `
    word: 「目標：ど / れか一つ / の道で勝 / つ」 at 390 and 1440 JA. Each phrase is one unbroken run; between two of them the
    title's own white-space decides, so the sideways strip's one clipped line stays one line (a <wbr> broke it in Chromium) */
 #demo-goal header .dg-ph{white-space:nowrap}
+/* (fix-goaltitle, loop-play87 LP87-8) the header flag keeps its drawn 16 px: beside a wrapped title the row squeezed it to ~6 */
+#demo-goal > header > svg{flex:none}
+/* (fix-goaltitle, owner Q-LP87-1 (a)) with the title on its own row the pill's text shares row two with Fold and wraps there
+   (on its content width it took a row of its own and put Fold on a third: header 109 px at 390 EN) */
+#demo-goal.dg-title-row > header > span.dg-pill{flex:1 1 0;min-width:0}
 #demo-goal :focus-visible{outline-color:#f0d48a}
 #demo-goal .dg-reopen,#demo-goal .dg-race{margin:0;padding:4px 10px;border-bottom:1px solid rgba(201,162,74,.3);font-size:12px;line-height:1.3;color:#ffd2c8}
 #demo-goal .dg-race>.dg-race-side{display:none}
@@ -2963,8 +2968,10 @@ function titleNeed(title, view) {
  * less than TITLE_MIN px, and less than it needs on one line (a short title that fits beside them stays there). The
  * room is the header's own width less those parts (the flag at its drawn 16 px) and the gaps, so it reads the same with
  * the class on or off: it does not flip. Not while the title is not shown (the pill-only card under an open sheet), nor in the sideways strip, whose
- * title is one clipped line and whose folded card is as wide as its content (phonelayout.mjs). The pill before the
- * result is text that wraps and shares the row with the title: not counted (the owner's rule names the buttons).
+ * title is one clipped line and whose folded card is as wide as its content (phonelayout.mjs).
+ * (fix-goaltitle, owner r0ze 2026-12-10 18:50 Q-CLAR-1 (x) = Q-LP87-1 (a)) before the result the pill — text that wraps
+ * ("Held long 0/3 · Techs 0/3 · …") — counts too, at its one-line width (measured as the title's need, so the room still
+ * reads the same with the class on or off): it squeezed the title to 60–70 px, 3–4 rows (loop-play87 LP87-2).
  */
 export function titleRowWanted(card, doc = card?.ownerDocument) {
   const h = card?.querySelector?.(':scope > header'), title = h?.querySelector?.(':scope > span:not(.dg-pill)');
@@ -2974,7 +2981,9 @@ export function titleRowWanted(card, doc = card?.ownerDocument) {
   const cs = view.getComputedStyle(h), gap = parseFloat(cs.columnGap) || 0;
   let room = h.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
   for (const e of h.children) {
-    if (e === title || !/^(button|svg)$/i.test(e.tagName) || !e.getClientRects().length) continue;
+    if (e === title || !e.getClientRects().length) continue;
+    // (fix-goaltitle, owner Q-LP87-1 (a)) the pill's text before the result, at its one-line width (it wraps beside the title)
+    if (!/^(button|svg)$/i.test(e.tagName)) { if (e.classList?.contains?.('dg-pill') && e.textContent) room -= titleNeed(e, view) + gap; continue; }
     // (the flag at its drawn size — its width attribute: squeezed beside a wrapped title it reads narrower)
     room -= (/^svg$/i.test(e.tagName) ? parseFloat(e.getAttribute?.('width')) || e.getBoundingClientRect().width : e.getBoundingClientRect().width) + gap;
   }

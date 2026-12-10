@@ -149,6 +149,9 @@ AI かは、地図を見てもわかりません。参加したあとは、地�
     結果は変わりません。」と出ます（recs-lp45-46、オーナー Q-LP46-3 (a)）。PC と縦持ちのスマホでは、このときカードの題名
     （「目標：どれか一つの道で勝つ」）は、そのボタンと「たたむ」／「ひらく」の上の行に 1 行で出ます。横に並べると題名の幅が 120 px を
     下回り、4 行に折れていたためです（polish-vtp7、オーナー Q-VTP7-1 (b)。横持ちのスマホは 1 行の見出しのままです）。
+    結果の前も同じです。題名の横の数（「守り切った 0/3 · 技術 0/3 · 建造 0% · …」）に押されて題名が 60〜70 px、3〜4 行に折れていたので、
+    題名は自分の行に出て、数はその下で「たたむ」／「ひらく」の横に折り返します。題名の左の旗も小さく潰れません
+    （fix-goaltitle、オーナー Q-LP87-1 (a)）。
     城の欄のライバルの行、競争の行と「攻めるには：…」は消えます。
     科学の欄のライバルの行と、大建造物の欄のライバルの棒も消えます（Q-F389M-1 (a)）。使うだけになるボタンも消えます。科学の欄の「N 差し出す」と、
     大建造物の欄の「隊商を出す」です（#396。「隊商を出す」は、道がふさがれているあいだも出ません）。
@@ -1150,8 +1153,8 @@ Q-LP42-1 a）。下の「地図の印」で 4 つの印の意味が読めます�
 `app.mjs:4171`（吹き出しの番号）、`app.mjs:5438`〜`5459`（Esc）、`app.mjs:3405`〜`3406`（スピーカーの名前）、
 `app.mjs:4542`（`giveBackDrawerFocus`）と `hud/kbfocus.mjs:228`〜`237`（`nameOpener`・`findOpener`）、`app.mjs:3687`
 （`sayFeed`）と `hud/feed.mjs:444`（`said`）、`app.mjs:857`（`syncMotionClass`）と `frontier.css:915`、
-`permutation-gateway/demo/src/goalhud.mjs:2788`〜`2863`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
-`goalhud.mjs:2908`（`revealInCard`）、`goalhud.mjs:3044`（`resultClosedFocus`）、`goalhud.mjs:3083`（`resultKeys`）、
+`permutation-gateway/demo/src/goalhud.mjs:2793`〜`2868`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
+`goalhud.mjs:2913`（`revealInCard`）、`goalhud.mjs:3053`（`resultClosedFocus`）、`goalhud.mjs:3092`（`resultKeys`）、
 `permutation-gateway/demo/src/skiplinks.mjs`、`permutation-gateway/demo/src/phonelayout.mjs:293`（`uprightFence`）、
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`〜`139`（`landFocus`・`nameRest`）、`app.mjs:1001`〜`1000`
 （それを呼ぶ引き出しの書き込み）。
