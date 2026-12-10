@@ -31,6 +31,7 @@ import { tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { NATION_FILL, NATION_DARK } from '../../../permutation-server/web/frontier/palette.mjs';
 import { lang } from '../../../permutation-server/web/lang.mjs';
 import { CIV_NAMES } from '../../../permutation-server/web/i18n.mjs';
+import { markSigil } from './marksigil.mjs';
 
 const KEYS = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
 const nationName = n => (Number.isInteger(n) && n >= 0 && n < 6 ? CIV_NAMES[KEYS[n]] : '—');
@@ -95,7 +96,11 @@ export const wordsOf = (l = lang()) => (l === 'ja' ? WORDS.ja : WORDS.en);
 /**
  * The site's marker for nation `n` in state `stage` (30×30: a building, larger than a castle's pennant; `mine` underlines it in gold). The
  * stepped monument of the old marker is the complete state; the earlier states build up to it. Pure (tests read it).
+ * (ux245-marks, owner Q-UX245-1 (a)) Every state carries its nation's sigil (marksigil.mjs), so a site is never told by
+ * colour alone: on the tower once it stands (complete, rising), on the second course under the frame (scaffold), inside
+ * the pegged plan while only the earth-coloured first course is laid (foundation: the one state with no nation colour).
  */
+export const SITE_SIGIL = Object.freeze({ foundation: [9.6, 15, 1.7], scaffold: [11, 15, 1.7], rising: [11, 10.5, 1.9], complete: [11, 8.6, 2.3] });
 export function siteSvg(n, stage = 'complete', mine = false) {
   const fill = NATION_FILL[n] ?? '#9a9a92', dark = NATION_DARK[n] ?? '#4a4a44', wood = '#8a5a2b';
   const base = `<path d="M2 20h18v-3H2z" fill="${stage === 'foundation' ? EARTH : fill}" stroke="${stage === 'foundation' ? EARTH_DARK : dark}" stroke-width="1.2"/>`;
@@ -114,7 +119,7 @@ export function siteSvg(n, stage = 'complete', mine = false) {
     body = `<path d="M5 17h12v-4H5zM8 13h6V5l-3-3-3 3z" fill="${fill}" stroke="${dark}" stroke-width="1.2"/><circle cx="11" cy="2.6" r="1.5" fill="${GOLD}" stroke="${GOLD_DARK}" stroke-width=".6"/><path d="M11 1.2V-1" stroke="#3a2a10" stroke-width=".8"/>`;
   }
   const ring = mine ? `<path d="M1 21.2h20" stroke="${GOLD}" stroke-width="1.6" stroke-linecap="round"/>` : '';
-  return `<svg width="30" height="30" viewBox="0 -1 22 23" aria-hidden="true" data-eco-stage="${stage}">${base}${body}${ring}</svg>`;
+  return `<svg width="30" height="30" viewBox="0 -1 22 23" aria-hidden="true" data-eco-stage="${stage}">${base}${body}${markSigil(n, ...(SITE_SIGIL[stage] ?? SITE_SIGIL.complete))}${ring}</svg>`;
 }
 
 /** The site's whole marker body: the state's SVG and the % chip (lit for PULSE_S after it went up). Pure given `lit`. */

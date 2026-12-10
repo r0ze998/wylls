@@ -28,7 +28,7 @@ import { baseDisc, unitFigure } from '../people/units.mjs';
 import { battleScale, crossedSwords } from '../people/battle.mjs';
 import { clamp01, lerp, span, inQuad, inCubic, outQuad, outCubic, outExpo, outBack, envelope } from './ease.mjs';
 import { REDUCED_FADE } from './motion.mjs';
-import { TONE, rgba, pointOf, hexPath, groundRing, radial, lighter, viewportPoint, setVars, node } from './effects.mjs';
+import { TONE, rgba, pointOf, hexPath, groundRing, radial, lighter, viewportPoint, setVars, node, strictTagPlace } from './effects.mjs';
 import { waxSeal, ribbon, smoothPath, pathAt, roundMark, farPip, standard, isFar, canvasTag, stood } from './draw.mjs';
 import { burn } from './battle.mjs';
 
@@ -183,7 +183,7 @@ function route(a, env) {
 /**
  * `{points, color, caption, dur}`: the ribbon at rest on the ground (props
  * stand on it) with its seal at the far end and its caption on a small
- * bell-metal tag beside the seal (kept inside what the HUD leaves free). A
+ * bell-metal tag under the seal, else over it, else none (never moved aside onto the HUD: fix-maplabels). A
  * still effect: it is drawn with every map paint and wakes nothing; the
  * caller cancels it at the turn.
  */
@@ -200,14 +200,16 @@ function sealed(a, env) {
     const e = path.pts[path.pts.length - 1];
     waxSeal(ctx, e.x, e.y, 15 * s.px, { alpha: o * late });
     if (caption && late > 0.01 && !isFar(s)) {
-      // under the seal on a short leader; moved aside when the HUD or the edge of the map is in the way
-      let tx = e.x, ty = e.y + 40 * s.px;
+      // under the seal on a short leader, else over it (fix-maplabels — owner r0ze 2026-12-06 16:31, Q-FLP67-3 (a): never
+      // moved aside onto the HUD's rows, the goal card, a notice or the drawer; where neither is free it is not drawn)
+      const spots = [{ x: e.x, y: e.y + 40 * s.px }, { x: e.x, y: e.y - 40 * s.px }];
+      let at = spots[0];
       try {
-        const c = s.anchor(tx, ty), box = { w: caption.length * 13 + 30, h: 26 };
-        const at = s.free.place(c.x, c.y, box.w, box.h, 4);
-        if (at.moved) { const w = s.unanchor(at.x, at.y); tx = w.x; ty = w.y; }
+        const box = { w: caption.length * 13 + 30, h: 26 }, seen = spots.map(c => s.anchor(c.x, c.y));
+        const k = strictTagPlace(null, s, s.anchor(e.x, e.y), seen, box, 0, { doc: globalThis.document ?? null });
+        at = k === null ? null : spots[k];
       } catch { /* no page: where it stands */ }
-      canvasTag(ctx, tx, ty, caption, { px: s.px, ax: e.x, ay: e.y + 13 * s.px, accent: color, alpha: 0.96 * o * late });
+      if (at) canvasTag(ctx, at.x, at.y, caption, { px: s.px, ax: e.x, ay: e.y + (at.y > e.y ? 13 : -13) * s.px, accent: color, alpha: 0.96 * o * late });
     }
   } };
 }

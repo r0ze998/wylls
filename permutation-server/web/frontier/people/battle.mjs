@@ -974,7 +974,7 @@ export const LOSS_POP = Object.freeze({ from: 1.3, secs: 0.12 });
 /**
  * The numbers over a side: the running total of its losses, struck again at each contact; the record's own total
  * and the fate at the end. Ivory with an ink outline, readable from the first exchange. `e.place(x, y, halfW,
- * halfH)` (the effects layer's) keeps a number inside what the HUD leaves free.
+ * halfH)` (the effects layer's) says where a number stands — its own place — or null where the HUD is in the way (not drawn).
  */
 function paintLosses(ctx, side, st, t, k, e) {
   const { lossText, fateText, numText, layout } = e;
@@ -994,7 +994,8 @@ function paintLosses(ctx, side, st, t, k, e) {
   const out = last ? 1 - inQuad(span(t, PHASE.end - 0.6, PHASE.end - 0.1)) : 1;
   const pop = lerp(LOSS_POP.from, 1, outCubic(span(u, 0, LOSS_POP.secs))), rise = 8 * k * outCubic(span(u, 0, 0.4));
   let x = st.cx + side.sgn * Math.max((st.rest + 0.2) * st.s, half + 8 * k), y = st.cy - st.s * NEED.above;
-  if (e.place && text) { const at = e.place(x, y, half + 4 * k, size * 0.6 + (last ? (FATE_PLATE_PX + 6) * k : 0)); x = at.x; y = at.y; }
+  // (fix-maplabels, owner Q-FLP67-3 (a): where the HUD or the page is in the way the place says null — not drawn, never moved aside)
+  if (e.place && text) { const at = e.place(x, y, half + 4 * k, size * 0.6 + (last ? (FATE_PLATE_PX + 6) * k : 0)); if (!at) return; x = at.x; y = at.y; }
   if (text) inkText(ctx, text, x, y - rise, size, IVORY, { alpha: out, scale: pop });
   if (last && fateText) {
     // the outcome, on a tag of its own under the number: ember down its edge when nothing is left, else the side's colour

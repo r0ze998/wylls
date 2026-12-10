@@ -39,6 +39,7 @@ import { s1On } from '../fs1.mjs';
 import { campsOn, lootOf } from '../democamps.mjs';
 import { RELATION_TEXT, relationSvg } from '../map/relation.mjs';
 import { renderS1Tile, raidOffers } from '../screens/s1.mjs';
+import { rivalBuildingNames, rivalBuildingsLine } from './plots.mjs';
 
 /** Site states as the overview carries them (herald SITE_STATE) and the v2 mirror (3 = released, free again; 5 = a Free City). */
 const SITE_TEXT = { free: () => L`村を置ける場所`, holding: () => L`村`, camp: () => L`蛮族の野営地`, reserved: () => L`予約済みの場所`, freeCity: () => L`自由都市` };
@@ -299,6 +300,10 @@ export function render(FS, terrainOf, activities = null) {
   const chips = [];
   if ((held || site?.state === 'freeCity') && site.garrison !== null) chips.push(chip(L`守備隊 ${fmtNum(site.garrison)}`, '', 'shield'));
   if (site?.shield) chips.push(html`${chip(L`保護中（攻撃されません）`, 'info', 'shield')}`);
+  // (fix-lp67, owner r0ze 2026-12-06 15:06 Q-LP67-3 (a): another nation's village in sight names what it has built —
+  //  「建物：図書館」 / "Buildings: Library"; a village seen before or never seen says nothing of it: Q-BLD3-5 (a))
+  const rivalBuilt = held && !site.mine && m.level === 3 ? rivalBuildingsLine(rivalBuildingNames(FS, { p: m.p, q: m.q, site: site.index })) : '';
+  if (rivalBuilt) chips.push(html`<span data-rival-buildings>${chip(rivalBuilt, '', 'hammer')}</span>`);
   if (m.clash) chips.push(chip(L`このターンに衝突あり`, 'bad', 'swords'));
   // (walletless demo, demo-npc-camps: a bandit camp's loot, by the world record's rule — web/frontier/democamps.mjs)
   const campRule = t?.camp ? campsOn(FS) : null;

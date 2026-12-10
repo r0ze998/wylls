@@ -98,6 +98,7 @@ export function freeCentre(doc = globalThis.document) {
  * phone's sheet too). The map keeps its labels and anchored marks out of them (`__wyllsMap.setNoGo`, called by
  * app.mjs after layout); the effects keep their words out of them (fx/safe.mjs reads the same list through
  * `__wyllsHud.noGo()`). A wide document or the nation choice covers the map on purpose and is listed as one rectangle.
+ * `{map: true}`: with the pieces of NO_GO_MAP, which the map's labels alone step round (the demo's goal card).
  */
 /**
  * The bar's cards that count as covering the foot of the map: the card of a new host (its tile is chosen on the board
@@ -123,11 +124,20 @@ export const NO_GO = Object.freeze([
   //  「軍勢を編成」 / "Host formed", stood over its open card)
   ['wait', '#rail .waitp'],
 ]);
-export function noGoRects(doc = globalThis.document) {
+/**
+ * (fix-fml1 — owner r0ze 2026-12-06 18:59, Q-FML-1 (a)) The pieces the MAP's labels alone step round (`noGoRects(doc,
+ * {map: true})` → `__wyllsMap.setNoGo`, app.mjs publishNoGo): the walletless demo's goal card. A village's name plate, a
+ * build ring's tag or the guide's words were nudged out from under the plaque or a notice and stood half under the card,
+ * which was on no list (390 x 844: 58 labels cut at 43 of 50 places of the village round the folded card). The effects do
+ * not read it: their captions ask the page itself what lies at their place and are never moved (fx/effects.mjs
+ * strictTagPlace, #537 / #541), and a banner's free band (fx/safe.mjs) stays what it was.
+ */
+export const NO_GO_MAP = Object.freeze([['demo-goal', '#demo-goal']]);
+export function noGoRects(doc = globalThis.document, { map = false } = {}) {
   if (!doc?.querySelector) return [];
   const view = doc.defaultView;
   const out = [];
-  for (const [id, sel] of NO_GO) {
+  for (const [id, sel] of map ? [...NO_GO, ...NO_GO_MAP] : NO_GO) {
     // (the notices are a stack: each one is a piece, the column they stand in is not)
     // (the effects' sample page stands its own notice beside them, fx/demo.mjs: it is a piece like any other)
     const els = id === 'notices' ? [...(doc.querySelectorAll?.(sel) ?? []), ...(doc.querySelectorAll?.('#fx-demo-feed > *') ?? [])] : id === 'hand-fan' ? [...(doc.querySelectorAll?.(sel) ?? [])] : [doc.querySelector(sel)];

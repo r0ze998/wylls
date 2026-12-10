@@ -228,7 +228,9 @@ const off = { card: { l: 8, t: 150, r: 295, b: 214 }, cardClasses: ['dg-off'], d
 test('Q-BH7-4 (a): upright, the drawer at full height (top 60) — a short notice lies over its content, z 23', () => {
   const s = place(UP, page({ ...off, feed: { l: 8, t: 212, r: 367, b: 292 }, panel: FULL, heads: [{ b: 104 }] }));
   assert.equal(s.zIndex, '23', 'over the drawer (z 22), not under it');
-  assert.equal(s.marginTop, '', 'already under the head row (foot 104)');
+  // (merge of fix-lp66 #522, loop-play66 BREAK-3: an open drawer makes room for the notice — it begins right under the head row
+  //  and the drawer's content starts under it, so no drawer button is under a notice; alone, fix-bh7 left it where it was: '')
+  assert.equal(s.marginTop, '-102px', 'top 212 - 102 = 110 = head foot 104 + 6 (fix-lp66: directly under the head row)');
 });
 test('Q-BH7-4 (a): a notice that would meet the high drawer\'s head row goes under it (top 120, head foot 164)', () => {
   const s = place(UP, page({ ...off, feed: { l: 8, t: 112, r: 367, b: 192 }, panel: { ...FULL, t: 120 }, heads: [{ b: 164 }] }));
