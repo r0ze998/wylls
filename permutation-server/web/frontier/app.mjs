@@ -114,7 +114,7 @@ import * as protoHud from './hud/proto.mjs';
 import * as pm from './proto/hand-model.mjs';
 import { renderTabs, factionChip, quotaChip, mountSheet, PHONE_MAX, row, lamports, setClockPace, setChainNow } from './screens/shell.mjs';
 import { cardHead, fold, label } from './screens/parts.mjs';
-import { drawerOf, closeDrawer, drawerTitle, holdsLand, viewerState, LIFTS, DRAWER_ICON, WIDE, STAGE, settleRows, releaseRows } from './hud/drawer.mjs';
+import { drawerOf, closeDrawer, drawerTitle, holdsLand, viewerState, LIFTS, DRAWER_ICON, WIDE, STAGE, settleRows, releaseRows, lowFirstLook, SIDEWAYS_PHONE } from './hud/drawer.mjs';
 import { icon, iconizeMapTools, watchArtIcons } from './hud/icons.mjs';
 import { hudInsets, noGoRects, CARDS_OVER_BOARD } from './hud/insets.mjs';
 // (fix-lp75, Q-LP75-1 ★(a): the build fan's free map and the pan before it opens)
@@ -849,6 +849,19 @@ let sheetRef = null;
 // (fix-wyl16-stack, owner Q-W16L-1 (a): the HUD steps back while a flown-to playback plays — hud/playquiet.mjs)
 const playbackQuiet = createPlaybackQuiet({ root: () => globalThis.document?.documentElement ?? null, phone: () => phone(), sheet: () => sheetRef });
 const phone = () => !!globalThis.matchMedia?.(`(max-width: ${PHONE_MAX}px)`).matches;
+/** (fix-opening, Q-FO-1 (a)) A phone held sideways (hud/drawer.mjs SIDEWAYS_PHONE). */
+const sideways = () => phone() && !!globalThis.matchMedia?.(SIDEWAYS_PHONE).matches;
+/**
+ * (fix-opening, owner Q-FO-1 (a), r0ze 2026-12-10) The first look after Join on a phone held sideways: the first village's
+ * sheet stays at its peek (lowFirstLook) and the village bar is one row of buttons (frontier.css body.opening-low), so the
+ * village shows between the top row and the bar. It starts with the welcome and ends at the player's first touch of the
+ * map or of the sheet's handle (FS.openingLow false) — not at the welcome's own buttons (✕ puts the welcome away and the
+ * bar stays one row); nothing else changes.
+ */
+function openingLowSync() { globalThis.document?.body?.classList?.toggle?.('opening-low', !!FS.openingLow && sideways()); }
+for (const ev of ['pointerdown', 'wheel', 'keydown']) globalThis.document?.addEventListener?.(ev, e => {
+  if (FS.openingLow && e.target?.closest?.('#frontier-map, [data-sheet-handle]')) { FS.openingLow = false; openingLowSync(); try { renderFeed(); } catch { /* before the page is built */ } }
+}, { capture: true, passive: true });
 // (one answer for everything that moves: fx/motion.mjs, the system's setting and the player's own)
 const calm = () => fxMotion() !== 'full';
 /** (recs-a11y, owner Q-A11Y-5 (b)) The player's own "Motion: Reduced / Off" stills the page's CSS animations as the
@@ -893,8 +906,12 @@ function applyDrawer(d) {
   drawerKind = kind;
   // what the drawer covers changes while it slides: the map frames its subject again (a camera nobody moved follows)
   for (const ms of [0, 130, 260, 420]) setTimeout(() => { mapRef?.tick(); if (ms >= 260) publishNoGo(); }, ms);
+  if (d?.kind === 'home' && sideways() && FS.openingLow === undefined) FS.openingLow = true;
+  openingLowSync();
   if (sheetRef && phone()) {
     if (!d) sheetRef.set('peek');
+    // (the nations' sheet stood half up when Join was pressed: the first look puts the welcome at the peek)
+    else if (lowFirstLook(d.kind, { sideways: sideways(), low: !!FS.openingLow })) { if (sheetRef.state() !== 'peek') sheetRef.set('peek'); }
     else if (LIFTS.has(d.kind) && sheetRef.state() === 'peek') sheetRef.set('half');
   }
   return true;
@@ -3611,7 +3628,7 @@ function statusNow() {
   if (noticeSeen.ref !== n) noticeSeen = { ref: n, at: Date.now() };
   // (fix-opening, Q-LP86-1 (a): a "done" held while the first village's sheet is up — hud/feed.mjs openingHold — is told
   //  in full once the sheet is down: its time counts from then)
-  if (feed.openingHold(FS, { phone: phone() }) && n?.ok) noticeSeen.at = Date.now();
+  if (feed.openingHold(FS, { phone: phone(), sideways: sideways() }) && n?.ok) noticeSeen.at = Date.now();
   const st = status.statusOf(FS, { age: Date.now() - noticeSeen.at, canRetry: !!FS.lastAct });
   // a hook for effects and sound (they are another track's): `wylls:status` {state: busy | done | refused | null, act} when it changes
   const key = st?.state ?? null;
@@ -3665,7 +3682,7 @@ function renderFeed() {
     ...feed.stackOrder(stripItem, toasts, { alarmsFirst: phone() })];
   // (fix-opening, owner Q-LP86-1 (a): on a phone the notices wait while the first village's sheet is up — the camera has
   //  just put the village there —; a refusal, an order on its way and a standing threat still show)
-  const opening = feed.openingHold(FS, { phone: phone() });
+  const opening = feed.openingHold(FS, { phone: phone(), sideways: sideways() });
   if (opening) items.splice(0, items.length, ...feed.openingKeep(items, st));
   // (the sheet put away: a map at rest draws no frame and so never read that the sheet left — the opening kept the village
   //  where the sheet's top had been, under the notices that now come (fix-opening, 430x932 JA). It is woken as the sheet

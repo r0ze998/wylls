@@ -101,15 +101,39 @@ test('Q-LP86-1 (a): on a phone the notices wait while the first village\'s sheet
   assert.equal(openingHold(FS, { phone: false }), false, 'a desktop: the notice stands beside the drawer');
   assert.equal(openingHold({ ...FS, titleUp: true }, { phone: true }), false, 'the title card: nothing is shown anyway');
   assert.equal(openingHold({}, { phone: true }), false, 'the sheet put away: they come');
+  // (Q-FO-1 (a)) sideways they wait for the whole first look — until the player touches the map or the sheet's handle
+  assert.equal(openingHold({ openingLow: true }, { phone: true, sideways: true }), true);
+  assert.equal(openingHold({ openingLow: false }, { phone: true, sideways: true }), false);
+  assert.equal(openingHold({ openingLow: true }, { phone: true, sideways: false }), false, 'upright: only while the sheet is up');
   const done = { state: 'done', text: 'Your village is placed' }, refused = { state: 'refused', text: 'No.' }, busy = { state: 'busy', text: 'Sending…' };
   const items = [{ id: 'tx' }, { id: 'replay' }, { id: 'turn:44' }, { id: 'n:a', alarm: false }, { id: 'n:b', alarm: true }];
   assert.deepEqual(openingKeep(items, done).map(x => x.id), ['replay', 'n:b']);
   assert.deepEqual(openingKeep(items, refused).map(x => x.id), ['tx', 'replay', 'n:b']);
   assert.deepEqual(openingKeep([{ id: 'tx' }], busy).map(x => x.id), ['tx']);
   const app = src('../../permutation-server/web/frontier/app.mjs');
-  assert.match(app, /const opening = feed\.openingHold\(FS, \{ phone: phone\(\) \}\);\n  if \(opening\) items\.splice\(0, items\.length, \.\.\.feed\.openingKeep\(items, st\)\);\n[^]*?openingWas = opening;\n  syncStack\(el, items\);/);
+  assert.match(app, /const opening = feed\.openingHold\(FS, \{ phone: phone\(\), sideways: sideways\(\) \}\);\n  if \(opening\) items\.splice\(0, items\.length, \.\.\.feed\.openingKeep\(items, st\)\);\n[^]*?openingWas = opening;\n  syncStack\(el, items\);/);
   // the sheet put away: the map at rest is woken, so the opening re-reads what covers it (430x932 JA stayed under the sheet's old top)
   assert.match(app, /if \(openingWas && !opening\) for \(const ms of \[0, 450, 1000\]\) setTimeout\(\(\) => \{ try \{ globalThis\.__wyllsMap\?\.invalidate\?\.\(\); \}/);
   // a held "done" is told in full once the sheet is down: its time counts from then
-  assert.match(app, /if \(feed\.openingHold\(FS, \{ phone: phone\(\) \}\) && n\?\.ok\) noticeSeen\.at = Date\.now\(\);/);
+  assert.match(app, /if \(feed\.openingHold\(FS, \{ phone: phone\(\), sideways: sideways\(\) \}\) && n\?\.ok\) noticeSeen\.at = Date\.now\(\);/);
+});
+
+// ------------------------------------------------------------------ Q-FO-1 (a), r0ze 2026-12-10 (manager 18:52)
+// A phone held sideways (667x375): the "First village" sheet and the village bar open LOW for the first look only.
+test('Q-FO-1 (a): sideways, the first village\'s sheet stays at its peek and the village bar is one row, for the first look only', async () => {
+  const { lowFirstLook, SIDEWAYS_PHONE } = await import('../../permutation-server/web/frontier/hud/drawer.mjs');
+  assert.equal(SIDEWAYS_PHONE, '(orientation: landscape) and (max-height: 500px) and (pointer: coarse)');
+  assert.equal(lowFirstLook('home', { sideways: true, low: true }), true, 'the welcome, sideways, first look: stays low');
+  assert.equal(lowFirstLook('home', { sideways: true, low: false }), false, 'after the first look: it lifts as before');
+  assert.equal(lowFirstLook('home', { sideways: false, low: true }), false, 'upright: as before');
+  assert.equal(lowFirstLook('holding', { sideways: true, low: true }), false, 'another drawer the player asked for: lifts');
+  const app = src('../../permutation-server/web/frontier/app.mjs'), css = src('../../permutation-server/web/frontier/frontier.css');
+  assert.match(app, /else if \(lowFirstLook\(d\.kind, \{ sideways: sideways\(\), low: !!FS\.openingLow \}\)\) \{ if \(sheetRef\.state\(\) !== 'peek'\) sheetRef\.set\('peek'\); \}\n    else if \(LIFTS\.has\(d\.kind\) && sheetRef\.state\(\) === 'peek'\) sheetRef\.set\('half'\);/);
+  // the first look starts with the welcome sideways and ends at the player's first touch of the map or of the sheet
+  assert.match(app, /if \(d\?\.kind === 'home' && sideways\(\) && FS\.openingLow === undefined\) FS\.openingLow = true;/);
+  assert.match(app, /e\.target\?\.closest\?\.\('#frontier-map, \[data-sheet-handle\]'\)/, 'the map or the sheet\'s handle — not the welcome\'s ✕');
+  // the bar: one row — the figures, the reasons and the note wait
+  assert.match(css, /body\.opening-low \.hand :is\(\.hand-fig, \.hand-why\), body\.opening-low \.hand \.hand-note \{ display: none; \}/);
+  // the welcome at its peek: its handle and title row only
+  assert.match(css, /body\.opening-low \.panel\[data-sheet="peek"\]\[data-kind="home"\] \{ max-height: 64px; overflow: hidden; \}/);
 });

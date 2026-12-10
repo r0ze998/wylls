@@ -406,9 +406,11 @@ function itemActions(x) {
 /**
  * (fix-opening, owner Q-LP86-1 (a), r0ze 2026-12-10 17:58; loop-play86 LP86-1) Whether the map's notices wait: on a phone
  * while the first village's sheet is up (FS.homeGrant, hud/drawer.mjs kind 'home'). "Your village is placed" and the
- * turn's summary stood where the camera had just put the village; they come once the sheet is put away.
+ * turn's summary stood where the camera had just put the village; they come once the sheet is put away. (Q-FO-1 (a): a
+ * phone held sideways, `sideways`, keeps them waiting for the whole first look — FS.openingLow, until the player touches
+ * the map or the sheet's handle —: there the released notice lay over the only band of map left.)
  */
-export const openingHold = (FS, { phone = false } = {}) => !!phone && !!FS?.homeGrant && !FS?.titleUp;
+export const openingHold = (FS, { phone = false, sideways = false } = {}) => !!phone && !FS?.titleUp && (!!FS?.homeGrant || (!!sideways && !!FS?.openingLow));
 /**
  * What still shows of the map's stack (`items`: `[{id, alarm?}]`, app.mjs renderFeed) while the notices wait (openingHold):
  * the order's status (`tx`, status `st`) unless it is a plain "done", a replay's own line, and the alarms; not the turn's
