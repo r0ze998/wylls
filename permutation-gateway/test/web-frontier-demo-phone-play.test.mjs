@@ -161,8 +161,9 @@ test('Q-LP89-2 (a): the March card lists the 3 nearest camps first, with their d
   assert.match(pl, /st\.camps = campsOf\(live\.camps\?\.\(\)\);/);
   assert.match(pl, /const html = marchListHtml\(\{ camps: st\.camps, castles: st\.castles, marker: st\.marker, host, from: hostPlace\(PAGE_FS, host\), open: st\.castlesOpen \}\);/);
   assert.match(pl, /e\.target\.closest\?\.\('\[data-dpl-castle\], \[data-dpl-marker\], \[data-dpl-camp\]'\)/);
-  // "2–3 nearest": two on a short screen (700 px high and lower), so the map still shows above the card (Q-LP36-1 (a))
-  assert.match(pl, /@media \(max-width: 759px\) and \(max-height: 700px\)\{\n\.hand-pop \.dpl-camps-list li:nth-child\(n\+3\)\{display:none\}\n\}/);
+  // "2–3 nearest": two on a screen 860 px high and lower (390x844 too), so the map and the own village still show above
+  // the card (Q-LP36-1 (a)); three on a taller one (430x932)
+  assert.match(pl, /@media \(max-width: 759px\) and \(max-height: 860px\)\{\n\.hand-pop \.dpl-camps-list li:nth-child\(n\+3\)\{display:none\}\n\}/);
   // the keyboard's focus survives the list being written anew (bug-hunt-goalhud-1)
   const box = { contains: () => true };
   assert.equal(PL.boxFocusKey(box, { activeElement: { dataset: { dplCamp: '0,1,2' } } }), '[data-dpl-camp="0,1,2"]');

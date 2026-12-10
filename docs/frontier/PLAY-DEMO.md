@@ -448,7 +448,7 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
     order sheet up), notices wait: they come back when the order is sent or cancelled (Q-LP37-5 a). Their 45 s on
     screen does not run while they wait, so a long choice loses none of them (Q-LP39-1 a). When more than 3 came while
     you chose, one line says so: "While you chose: N notices — More → Notifications" (Q-LP39-1 b).
-  - A host's card → **March** lists **the nearest camps first** (owner r0ze 2026-12-11 Q-LP89-2 (a)): up to three,
+  - A host's card → **March** lists **the nearest camps first** (owner r0ze 2026-12-11 Q-LP89-2 (a)): the two nearest (three on a screen taller than 860 px, e.g. 430x932),
     nearest first, each "Barbarian camp · 8 tiles away · 300 defending" with **"March here"** (camps farther than a
     march's 32 steps are not listed). Under them it keeps the castles behind one row, **"March on a flag castle (5) ›"**, so the map shows above
     the card (Q-LP36-1 a); press it to list them, with **"March here"** on each castle that you do not
