@@ -66,10 +66,10 @@ has to not look like a nation's mark to normal vision.
 | Rule | What is held to it | Test (`permutation-gateway/test/`) |
 |---|---|---|
 | Props: ΔE76 ≥ 20, normal vision, six nation colours, the prop's main colour | Every prop's main colour in the table below (a main colour at ΔE 19 fails, at 20 passes; a prop on main without a row fails; a colour that is only apart for normal vision passes as a prop and fails as ground). Also the source colours the rule was first applied to: the fairy ring's caps, the big mushrooms, the maple accent's crown (`tileprops3d.py`) and the ash land's leaves (`tilelook.mjs` `PALETTE.ash.leaf`) | `web-frontier-prop-colour-rule.test.mjs` |
-| The same, for the new colours of fix-0730-tiles | The six new source colours and the ash leaves are ≥ 20; the old purple, red and orange are gone | `web-frontier-fix-0730-tiles.test.mjs` (arrives with #643) |
+| The same, for the new colours of fix-0730-tiles | The six new source colours and the ash leaves are ≥ 20; the old purple, red and orange are gone | `web-frontier-fix-0730-tiles.test.mjs` (#643, on main since train 9) |
 | Ground: ΔE76 ≥ 15, all nation colours, normal + protanopia + deuteranopia | The mist ground: `PALETTE.mist.ground` and the mist sprites' purples as `gradePixel` regrades them | `web-frontier-tiles-all.test.mjs` (Q-VPR608-2 (b)) |
 | Ground (stricter, its own number): ΔE76 ≥ 18.4, the same colours and visions | The mist lake's water colours | `web-frontier-tile-water.test.mjs` |
-| Fields: ΔE76 ≥ 15, the same colours and visions | Every colour a mist or ash field sprite can hold | `web-frontier-tile-fields-biome.test.mjs` (arrives with #625) |
+| Fields: ΔE76 ≥ 15, the same colours and visions | Every colour a mist or ash field sprite can hold | `web-frontier-tile-fields-biome.test.mjs` (#625, on main since train 9) |
 
 ### What each rule applies to (owner r0ze, 2026-12-09 10:36)
 
@@ -88,8 +88,9 @@ L* ≥ 80, chroma ≤ 14) and, on the eight props that carry a fire, lava or emb
 colours; it groups the rest by hue (greys and darks are one group); the largest group is the main colour (the median
 of its pixels), every other group is an accent. Three props are white to the eye and exempt as a whole (`dragonbones`,
 `icespires`, `p_swans`): their row names what is left after the white threshold. `mushrooms`, `shroomring` and
-`tree_maple` are measured from fix-0730-tiles' recoloured sprites (#643); until #643 is on main their sprites there are
-the old red, purple and orange (main colours `#d03931` ΔE 8.3 Aster, `#a362e1` ΔE 10.3 Dunmar, `#c56621` ΔE 18.9 Fjordal; `--over <dir>` gives the tool #643's three files).
+`tree_maple` are measured from fix-0730-tiles' recoloured sprites (#643, on main since train 9, 7a15e15dc; before it
+they were red, purple and orange: main colours `#d03931` ΔE 8.3 Aster, `#a362e1` ΔE 10.3 Dunmar, `#c56621` ΔE 18.9
+Fjordal).
 
 Six main colours are **under 20 today** and wait for a recolour or the owner's word (Q-F647-1); the test names exactly
 these six and lets no other in: `pumpkins` (2.1, Fjordal), `meadow_red` (9.9, Aster), `sunflowers` (10.2, Cinder),
