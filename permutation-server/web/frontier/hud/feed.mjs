@@ -403,6 +403,30 @@ function itemActions(x) {
   return acts;
 }
 
+/**
+ * (fix-opening, owner Q-LP86-1 (a), r0ze 2026-12-10 17:58; loop-play86 LP86-1) Whether the map's notices wait: on a phone
+ * while the first village's sheet is up (FS.homeGrant, hud/drawer.mjs kind 'home'). "Your village is placed" and the
+ * turn's summary stood where the camera had just put the village; they come once the sheet is put away. (Q-FO-1 (a): a
+ * phone held sideways, `sideways`, keeps them waiting for the whole first look — FS.openingLow, until the player touches
+ * the map or the sheet's handle —: there the released notice lay over the only band of map left.) `sameTurn` false: the turn
+ * the first look began in is over — openingWait —, and with the welcome put away they come.)
+ */
+export const openingHold = (FS, { phone = false, sideways = false, sameTurn = true } = {}) => !!phone && !FS?.titleUp && (!!FS?.homeGrant || (!!sideways && !!FS?.openingLow && !!sameTurn));
+/**
+ * (verify-pr691: CI fix-loop59-check, 667x375) The sideways first look's wait (openingHold `sameTurn`) lasts no longer
+ * than the turn it began in: a player who joined sideways, put the welcome away with its ✕ and only watched got no turn's
+ * card at all for as long as the map was not touched (12 turns in the check), and a held notice's 45 s ran out unseen.
+ * `hold`: the first look stands; `turn`: the world's turn now; `since`: the turn it began in (null: none). Returns
+ * `{ wait, since }` — `since` is kept while `hold` stands, so a wait that a new turn ended does not begin again.
+ */
+export const openingWait = (hold, turn, since = null) => (hold ? { wait: (since ?? turn) === turn, since: since ?? turn } : { wait: false, since: null });
+/**
+ * What still shows of the map's stack (`items`: `[{id, alarm?}]`, app.mjs renderFeed) while the notices wait (openingHold):
+ * the order's status (`tx`, status `st`) unless it is a plain "done", a replay's own line, and the alarms; not the turn's
+ * card (`turn:…`) nor the other notices (`n:…`).
+ */
+export const openingKeep = (items, st) => items.filter(x => (x.id === 'tx' ? st?.state !== 'done' : String(x.id).startsWith('turn:') ? false : String(x.id).startsWith('n:') ? !!x.alarm : true));
+
 /** The live, undismissed notifications: the newest TOAST_MAX. */
 export function liveToasts(feed, { dismissed = new Set(), now = Date.now(), standing = null } = {}) {
   // (an alarm whose threat stands no longer is no notice any more: on real records a banner was taken and, under the
@@ -463,14 +487,14 @@ const RESULT_ICON = Object.freeze({ arrival: 'seal', battle: 'swords', incoming:
  * `faction`: the viewer's nation. These are the viewer's own results, so the card is headed by the viewer's own face
  * (the nation's character in the gold ring: people/faces.mjs), the bell where the nation is not known.
  */
-export function renderTurnStrip(strip, { now = -1, faction = null } = {}) {
+export function renderTurnStrip(strip, { now = -1, faction = null, over = false } = {}) {   // (`over`, fix-lp88 LP88-8, Q-FLP88-2 ★(a): the demo's game has its result — the rows without the 「このターンのできごと · ターン N」 heading, the dial stands at the result's turn)
   if (!strip?.items?.length) return '';
   const see = x => (x.battle ? html`<button type="button" class="btn small go" data-act="battle-play" data-p="${x.battle.p}" data-q="${x.battle.q}" data-bell="${x.battle.bell}">${L`見る`}${icon('chevron', 'go-ic')}</button><button type="button" class="btn small" data-act="report-open" data-p="${x.battle.p}" data-q="${x.battle.q}" data-bell="${x.battle.bell}">${L`報告`}</button>`
     : Number.isInteger(x.p) ? html`<button type="button" class="btn small go" data-act="turn-go" data-id="${x.id}">${L`見る`}${icon('chevron', 'go-ic')}</button>` : '');
   const face = playerFace(faction, { size: 34, own: true });
   return html`<div class="toast turn-strip">
     ${face ? html`<span class="toast-face">${raw(face)}</span>` : html`<span class="toast-icon">${icon('bell')}</span>`}
-    <span class="toast-text"><span class="toast-kind">${L`このターンのできごと`}${said(': ')}<span class="toast-stamp">${icon('bell')}${L`ターン ${fmtNum(strip.turn)}`}</span>${said('. ')}</span></span>
+    <span class="toast-text">${over ? '' : html`<span class="toast-kind">${L`このターンのできごと`}${said(': ')}<span class="toast-stamp">${icon('bell')}${L`ターン ${fmtNum(strip.turn)}`}</span>${said('. ')}</span>`}</span>
     <button type="button" class="toast-x" data-act="turn-dismiss" aria-label="${L`閉じる`}">${icon('close')}</button>
     <ol class="turn-rows">${strip.items.map((x, i) => html`<li class="turn-row turn-${x.kind}${i === now ? ' now' : ''}"><span class="turn-ic">${icon(RESULT_ICON[x.kind] ?? 'flag')}</span><span class="turn-text">${noticeText(x)}${said('. ')}</span><span class="turn-acts">${see(x)}</span></li>`)}</ol>
   </div>`;

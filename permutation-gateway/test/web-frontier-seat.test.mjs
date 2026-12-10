@@ -58,7 +58,8 @@ test('the seat: 26 degrees, a hex some 107 px wide (zoom 1.4, owner Q-RMT-1), th
     const top = g.toStage(size.width / 2, 0);
     assert.ok(g.scaleAt(top.y) < 0.8 && g.scaleAt(top.y) > 0.7, `${size.width}: at the picture's top ${g.scaleAt(top.y).toFixed(3)}`);
   }
-  assert.ok(near(Math.sqrt(3) * RADIUS * heroZoom(1), 106.6, 0.1) && near(Math.sqrt(3) * RADIUS * heroZoom(2), 102.1, 0.1));
+  // (fix-opening, owner Q-LP86-2 (a): by the map's CSS width — a desktop 1.4, a phone 1.34 — not by the screen's density)
+  assert.ok(near(Math.sqrt(3) * RADIUS * heroZoom(desk.width), 106.6, 0.1) && near(Math.sqrt(3) * RADIUS * heroZoom(phone.width), 102.1, 0.1));
 });
 
 test('the opening on a village is the seat\'s frame: the village a little below the middle of the free part, on both sizes', () => {
@@ -68,7 +69,7 @@ test('the opening on a village is the seat\'s frame: the village a little below 
     assert.equal(m.open(m.source(), size), true);
     const free = size.height - inset.top - inset.bottom, c = m.project(homePoint.x, homePoint.y, { box: true, logical: true });
     assert.ok(near(c.x, size.width / 2, 1e-6) && near(c.y, inset.top + free / 2 + fmap.SEAT_DROP * free, 1e-6), `${size.width}: the village is seen at ${c.x.toFixed(1)}, ${c.y.toFixed(1)}`);
-    assert.equal(m.view.zoom, heroZoom(1));
+    assert.equal(m.view.zoom, heroZoom(size.width));
     // H from there changes nothing: it is the same frame
     const was = { ...m.view };
     m.home();

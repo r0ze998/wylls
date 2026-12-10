@@ -2291,7 +2291,7 @@ const CSS = `
 #demo-result button.dr-real-go:hover,#demo-result button.dr-real-go:focus-visible{background:#1f4d44;color:#fffaf0}
 #demo-result button{border-radius:8px;padding:9px 16px;font:inherit;font-weight:700;cursor:pointer;border:1px solid #1d2a26;background:#fff}
 #demo-result button.primary{background:#1f4d44;color:#fff;border-color:#1f4d44}
-body[data-doc="wide"] #demo-goal{visibility:hidden}
+body[data-doc="wide"] #demo-goal{visibility:hidden}@media (min-width:760px){body:not([data-doc="wide"]):has(#demo-goal:not(.dg-off)) .mile-banner{left:max(50%,calc(334px + min(520px,100vw - 346px)/2));width:min(520px,calc(100vw - 346px))}}/* (fix-lp88, LP88-7: a milestone ("The first march") lay over this card's right half and its Fold at 1000x800 — the card ends at 322 px; the milestone takes the free width right of it, 12 px clear, and is centred again from 1188 px) */
 #panel .dg-pickline{margin:6px 0 2px;padding:6px 9px;border:1px solid rgba(201,162,74,.6);border-radius:8px;background:rgba(18,38,34,.6);color:#ffd24d;font:600 var(--t2)/1.35 var(--ui)}
 /* (lane-d-catchup-2, owner Q-LDC2-1 (a), r0ze 2026-12-09 12:59) an upright phone's dial is 88 px (#503, Q-TP-5 (a): 72 + 16), so the
    card starts 16 px lower than main's 150 px: the band under the dial is main's again and the phone council banner (fix-0730-ui,
@@ -3155,6 +3155,18 @@ export function oneAtATime(fn) {
     return running;
   };
 }
+/**
+ * (fix-opening, owner Q-LP86-1 (a), r0ze 2026-12-10 17:58; loop-play86 LP86-1 / loop-play87 LP87-1) Whether the card stands
+ * folded to its one-line strip — flag, progress and Show; the race line under it (Q-LP46-1 (a)) — after Join on a phone
+ * (`dg-join-fold`): the card's title rows lay where the opening had just put the player's village. It folds when the
+ * player joins (`joinedNow`: a Join seen on this page, not a reload of a joined game) and stays until the player opens it
+ * (`byHand`: Show or a tap on the pill), touches the map (`touched`: the village was seen) or the window is a phone's no
+ * more. While it stands the camera frames the village under it (frontier hud/insets.mjs).
+ */
+export function joinFoldNext(on, { joinedNow = false, narrow = false, byHand = false, touched = false } = {}) {
+  if (!narrow || byHand || touched) return false;
+  return !!on || !!joinedNow;
+}
 export function startGoalHud(doc = globalThis.document, { FS = null, invalidate = null, read = (p, q, b) => fetch(`/h/clash/${p},${q}/${b}`).then(r => (r.ok ? r.json() : null)) } = {}) {
   if (!doc || doc.getElementById('demo-goal-style')) return;
   const style = doc.createElement('style');
@@ -3194,7 +3206,19 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   //  the village sheet is open there the card folds by itself (dg-sheet-fold) and opens again when it goes down. A card the
   //  player opened (Show, or a tap on the pill) stays open: byHand, until the player folds it)
   let byHand = false;
+  // (fix-opening, Q-LP86-1 (a): joinFoldNext — `sawUnjoined`: a record before Join was seen on this page)
+  let joinFold = false, sawUnjoined = false, joinTouched = false;
+  const onMap = e => { if (e.target?.closest?.('#frontier-map')) joinTouched = true; };
+  for (const ev of ['pointerdown', 'wheel', 'keydown']) doc.addEventListener(ev, onMap, { capture: true, passive: true });
+  function joinFoldStep() {
+    const joined = last?.posted !== null && last?.posted !== undefined;
+    if (last && !joined) { sawUnjoined = true; joinTouched = false; }
+    const next = joinFoldNext(joinFold, { joinedNow: joined && sawUnjoined && !joinFold && !joinTouched && !byHand, narrow: narrow(), byHand, touched: joinTouched });
+    if (joined) sawUnjoined = false;
+    if (next !== joinFold) { joinFold = next; card.classList.toggle('dg-join-fold', joinFold); }
+  }
   function sheetFold() {
+    joinFoldStep();   // (fix-opening, Q-LP86-1 (a): Join's one-line strip first)
     const s = doc.getElementById('panel')?.dataset.sheet;
     // (the village sheet: after Join — before it the nations sheet, where the card's pill is still empty)
     const joined = last?.posted !== null && last?.posted !== undefined;
@@ -3224,6 +3248,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     if (!b) return;
     // (squeezed to its header by the left column: "Show" opens it over the column, the player's own choice, until "Fold")
     if (b.dataset.dg === 'fold' && card.classList.contains('dg-short') && !card.classList.contains('folded')) { card.classList.toggle('dg-forced'); byHand = card.classList.contains('dg-forced'); pressing = 0; render(true); return; }
+    if (b.dataset.dg === 'fold' && joinFold) { joinFold = false; card.classList.remove('dg-join-fold'); }   // (fix-opening: Show ends Join's fold)
     if (b.dataset.dg === 'fold') { card.classList.toggle('folded'); byHand = !card.classList.contains('folded'); card.classList.remove('dg-sheet-fold'); pressing = 0; render(true); }
     if (b.dataset.dg === 'sci') contribute(Number(b.dataset.tech), Number(b.dataset.amount));
     if (b.dataset.dg === 'eco') sendCaravan();

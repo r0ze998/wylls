@@ -114,7 +114,7 @@ import * as protoHud from './hud/proto.mjs';
 import * as pm from './proto/hand-model.mjs';
 import { renderTabs, factionChip, quotaChip, mountSheet, PHONE_MAX, row, lamports, setClockPace, setChainNow } from './screens/shell.mjs';
 import { cardHead, fold, label } from './screens/parts.mjs';
-import { drawerOf, closeDrawer, drawerTitle, holdsLand, viewerState, LIFTS, DRAWER_ICON, WIDE, STAGE, settleRows, releaseRows } from './hud/drawer.mjs';
+import { drawerOf, closeDrawer, drawerTitle, holdsLand, viewerState, LIFTS, DRAWER_ICON, WIDE, STAGE, settleRows, releaseRows, lowFirstLook, SIDEWAYS_PHONE } from './hud/drawer.mjs';
 import { icon, iconizeMapTools, watchArtIcons } from './hud/icons.mjs';
 import { hudInsets, noGoRects, CARDS_OVER_BOARD } from './hud/insets.mjs';
 // (fix-lp75, Q-LP75-1 ★(a): the build fan's free map and the pan before it opens)
@@ -851,6 +851,38 @@ let sheetRef = null;
 // (fix-wyl16-stack, owner Q-W16L-1 (a): the HUD steps back while a flown-to playback plays — hud/playquiet.mjs)
 const playbackQuiet = createPlaybackQuiet({ root: () => globalThis.document?.documentElement ?? null, phone: () => phone(), sheet: () => sheetRef });
 const phone = () => !!globalThis.matchMedia?.(`(max-width: ${PHONE_MAX}px)`).matches;
+/** (fix-opening, Q-FO-1 (a)) A phone held sideways (hud/drawer.mjs SIDEWAYS_PHONE). */
+const sideways = () => phone() && !!globalThis.matchMedia?.(SIDEWAYS_PHONE).matches;
+/**
+ * (fix-opening, owner Q-FO-1 (a), r0ze 2026-12-10) The first look after Join on a phone held sideways: the first village's
+ * sheet stays at its peek (lowFirstLook) and the village bar is one row of buttons (frontier.css body.opening-low), so the
+ * village shows between the top row and the bar. It starts with the welcome and ends at the player's first touch of the
+ * map or of the sheet's handle (FS.openingLow false) — not at the welcome's own buttons (✕ puts the welcome away and the
+ * bar stays one row); nothing else changes.
+ */
+function openingLowSync() { globalThis.document?.body?.classList?.toggle?.('opening-low', !!FS.openingLow && sideways()); }
+function openingLowEnd() { FS.openingLow = false; openingLowSync(); try { renderFeed(); } catch { /* before the page is built */ } }
+for (const ev of ['pointerdown', 'wheel', 'keydown']) globalThis.document?.addEventListener?.(ev, e => {
+  if (FS.openingLow && e.target?.closest?.('#frontier-map, [data-sheet-handle]')) openingLowEnd();
+}, { capture: true, passive: true });
+// (verify-pr691: Tab into the welcome's own words or its button — they stand under the 64 px peek's cut, the focus was on
+//  a button nobody could see — ends the first look as a touch of the handle does: the sheet's resting peek shows it)
+globalThis.document?.addEventListener?.('keyup', e => {
+  if (FS.openingLow && e.key === 'Tab' && e.target?.closest?.('#panel-body')) openingLowEnd();
+}, { capture: true, passive: true });
+/**
+ * (verify-pr691) Whether the map's notices wait now (hud/feed.mjs openingHold). The sideways first look keeps them waiting
+ * after the welcome is put away only during the turn it began in (feed.openingWait; `openingSince`: that turn, null while
+ * there is no first look): CI's fix-loop59-check joins at 667x375, lets 12 turns pass without a touch of the map and got no
+ * turn's card. While the first village's sheet stands they wait as the owner ruled (Q-LP86-1 (a)).
+ */
+let openingSince = null;
+function openingWaits() {
+  const bell = FS.nowBell ?? (FS.clock ? Math.max(0, Math.floor(((FS.chain?.now?.() ?? 0) - FS.clock.genesisTs) / 600)) : 0);
+  const w = feed.openingWait(!!FS.openingLow && sideways(), bell, openingSince);
+  openingSince = w.since;
+  return feed.openingHold(FS, { phone: phone(), sideways: sideways(), sameTurn: w.wait });
+}
 // (one answer for everything that moves: fx/motion.mjs, the system's setting and the player's own)
 const calm = () => fxMotion() !== 'full';
 /** (recs-a11y, owner Q-A11Y-5 (b)) The player's own "Motion: Reduced / Off" stills the page's CSS animations as the
@@ -895,8 +927,12 @@ function applyDrawer(d) {
   drawerKind = kind;
   // what the drawer covers changes while it slides: the map frames its subject again (a camera nobody moved follows)
   for (const ms of [0, 130, 260, 420]) setTimeout(() => { mapRef?.tick(); if (ms >= 260) publishNoGo(); }, ms);
+  if (d?.kind === 'home' && sideways() && FS.openingLow === undefined) FS.openingLow = true;
+  openingLowSync();
   if (sheetRef && phone()) {
     if (!d) sheetRef.set('peek');
+    // (the nations' sheet stood half up when Join was pressed: the first look puts the welcome at the peek)
+    else if (lowFirstLook(d.kind, { sideways: sideways(), low: !!FS.openingLow })) { if (sheetRef.state() !== 'peek') sheetRef.set('peek'); }
     else if (LIFTS.has(d.kind) && sheetRef.state() === 'peek') sheetRef.set('half');
   }
   return true;
@@ -3551,7 +3587,7 @@ function tickFeed() {
   let items = fresh;
   if (feedBell !== null && snap.bell !== null && snap.bell > feedBell) {
     const sum = feed.bellSummary(FS.feed ?? [], feedBell);
-    if (sum) items = [sum, ...items];
+    if (sum && !demoEnded(FS)) items = [sum, ...items];   // (fix-lp88, LP88-8, Q-FLP88-2 ★(a): after the demo's result no turn is summed up — the dial stands at the result's turn)
   }
   if (snap.bell !== null) feedBell = snap.bell;
   // this turn's own results for the effects layer (fx/stage.mjs plays them in order and emits `turn:results`).
@@ -3629,6 +3665,9 @@ let noticeSeen = { ref: null, at: 0 };
 function statusNow() {
   const n = FS.notice ?? null;
   if (noticeSeen.ref !== n) noticeSeen = { ref: n, at: Date.now() };
+  // (fix-opening, Q-LP86-1 (a): a "done" held while the first village's sheet is up — hud/feed.mjs openingHold — is told
+  //  in full once the sheet is down: its time counts from then)
+  if (openingWaits() && n?.ok) noticeSeen.at = Date.now();
   const st = status.statusOf(FS, { age: Date.now() - noticeSeen.at, canRetry: !!FS.lastAct });
   // a hook for effects and sound (they are another track's): `wylls:status` {state: busy | done | refused | null, act} when it changes
   const key = st?.state ?? null;
@@ -3639,6 +3678,8 @@ function statusNow() {
   return st;
 }
 let statusShown = null;
+/** (fix-opening) Whether the notices waited for the first village's sheet at the last renderFeed (hud/feed.mjs openingHold). */
+let openingWas = false;
 /**
  * The map's stack of notices: the status of the action in hand first, then what happened (at most
  * three). Kept by key, so a notice that arrives slides in and one that leaves fades out without the
@@ -3671,13 +3712,22 @@ function renderFeed() {
     // (a standing threat's notice says the count as it is now, not as it was when the threat was first seen)
     // (and once a host of the viewer's is sealed and on its way to that tile, the notice says so and offers no second one)
     .map(x => ({ id: `n:${x.id}`, alarm: (!!x.alarm && !!standing?.has(x.id)) || !!x.lead, markup: feed.renderToast(x.alarm && FS.proto?.threatsUp?.has(x.id) ? protoAlarmNow(x, FS.proto.threatsUp.get(x.id)) : x) }));
-  const stripItem = strip ? [{ id: `turn:${strip.turn}`, markup: feed.renderTurnStrip(strip, { now: turnRowNow(strip), faction: FS.citizen?.faction ?? null }) }] : [];
+  const stripItem = strip ? [{ id: `turn:${strip.turn}`, markup: feed.renderTurnStrip(strip, { now: turnRowNow(strip), faction: FS.citizen?.faction ?? null, over: !!demoEnded(FS) }) }] : [];
   // (a phone shows one notice: a standing threat's comes before the turn's own card, which hid it for as long as that
   // card stood — the threat was then told only by the guide's line; a wide screen shows both, the turn's card first)
   // (2026-11-17, ⑦: the replay asked for outside a report says how its read goes, here — replayNotice)
   const items = held ? [] : [...(st ? [{ id: 'tx', markup: status.renderStatus(st) }] : []),
     ...(FS.replayAsk ? [{ id: 'replay', markup: replayNotice(FS.replayAsk) }] : []),
     ...feed.stackOrder(stripItem, toasts, { alarmsFirst: phone() })];
+  // (fix-opening, owner Q-LP86-1 (a): on a phone the notices wait while the first village's sheet is up — the camera has
+  //  just put the village there —; a refusal, an order on its way and a standing threat still show)
+  const opening = openingWaits();
+  if (opening) items.splice(0, items.length, ...feed.openingKeep(items, st));
+  // (the sheet put away: a map at rest draws no frame and so never read that the sheet left — the opening kept the village
+  //  where the sheet's top had been, under the notices that now come (fix-opening, 430x932 JA). It is woken as the sheet
+  //  goes and again once it has slid down, so the opening frames the village in the map the sheet left free)
+  if (openingWas && !opening) for (const ms of [0, 450, 1000]) setTimeout(() => { try { globalThis.__wyllsMap?.invalidate?.(); } catch { /* no map */ } }, ms);
+  openingWas = opening;
   syncStack(el, items);
   sayFeed(el);
   publishNoGo();
@@ -4304,7 +4354,7 @@ function ringToll(bell, left = null) {
     //  again when the banner would start and on every frame of it: once the result is there, no "Turn N / A new turn")
     fxEmit('bell', { turn: bell, home: h && Number.isInteger(h.tile) ? { p: h.p, q: h.q, tile: h.tile } : null, banner: tollBanner(FS) && !quiet, quiet, ended: () => !tollBanner(FS) || !!demoEnded(FS) });
     // (verify-pr688, LP87-9: a milestone standing now steps back for this banner — frontier.css —; it gets that time back)
-    if (tollBanner(FS) && !quiet) mileTollBack();
+    if (tollBanner(FS) && !quiet) setTimeout(() => { if (tollBanner(FS) && !demoEnded(FS)) mileTollBack(); }, Math.round(TOLL_BANNER_AT * 1000));   // (fix-lp88, D-merge-train-13: asked when the banner would start, as its own `ended` — at the result's turn no banner plays, so no time back)
     // (buildings on tiles slice 2, Q-BLD-9: a caption over each own building tile — fx/stage.mjs playPlotYields; fix-lp67,
     //  Q-LP67-2 unit: what each building brought into the stores over the turn that just ended, hud/plots.mjs plotTurnGains)
     if (plotsOn(FS)) { const now = FS.chain?.now?.() ?? null, start = Number.isFinite(FS.clock?.genesisTs) ? bellStart(FS.clock.genesisTs, bell) : now; const chips = plotTurnGains(FS, Number.isFinite(start) && Number.isFinite(now) && start <= now ? start : now); if (chips.length) fxEmit('plots:yield', { turn: bell, chips, home: FS.plots?.village ?? null }); }
@@ -4389,7 +4439,7 @@ export function focusHome(state = FS, map = mapRef) {
   // A new grant or the player's explicit "begin" request may leave a view the
   // player panned. Ordinary polls cannot repeat it; an untouched camera keeps
   // the opening's responsive framing after the focus.
-  map.flyTo({ p: h.p, q: h.q, tile: h.tile, zoom: heroZoom(map.dpr?.() ?? 1) }, null, { auto: !map.cam?.userMoved, seat: true });
+  map.flyTo({ p: h.p, q: h.q, tile: h.tile, zoom: heroZoom(map.size?.().width ?? globalThis.innerWidth) }, null, { auto: !map.cam?.userMoved, seat: true });
   return true;
 }
 

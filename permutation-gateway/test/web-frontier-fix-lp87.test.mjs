@@ -147,6 +147,7 @@ test('LP87-9 (verify-pr688): a turn banner that starts while the milestone stand
   const fn = APP.slice(APP.indexOf('\nfunction mileTollBack() {'), APP.indexOf('\n}\n', APP.indexOf('\nfunction mileTollBack() {')) + 3);
   assert.ok(fn.includes('if (!mileTimer) return;') && fn.includes('mileEnd += TOLL_MS;') && fn.includes('mileTimer = setTimeout(closeMilestone, Math.max(0, mileEnd - Date.now()));'), fn);
   // it runs at the toll, on the line after the bell's emit, only when that toll shows its banner
-  const bell = APP.indexOf("    fxEmit('bell', { turn: bell, home:"), back = APP.indexOf('    if (tollBanner(FS) && !quiet) mileTollBack();', bell);
+  // (fix-lp88, D-merge-train-13: asked when the banner would start — web-frontier-fix-lp88.test.mjs)
+  const bell = APP.indexOf("    fxEmit('bell', { turn: bell, home:"), back = APP.indexOf('    if (tollBanner(FS) && !quiet) setTimeout(() => { if (tollBanner(FS) && !demoEnded(FS)) mileTollBack(); }, Math.round(TOLL_BANNER_AT * 1000));', bell);
   assert.ok(bell > 0 && back > bell && back - bell < 400, `${bell} ${back}`);
 });

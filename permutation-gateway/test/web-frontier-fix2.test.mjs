@@ -96,14 +96,14 @@ test('a village is drawn by code: four tiers with four silhouettes, the nation\'
 
 test('the hero of the screen: a hex some 100 to 110 px wide (zoom 1.4, owner Q-RMT-1), and the viewer\'s own town is still the largest thing on the board', () => {
   // (brief §12.1 moved the camera back from a hex of 115 px to 85; zoom-14 (2026-12-10) brought it to 107, a little less on a dense screen)
-  for (const dpr of [1, 2]) { const hex = Math.sqrt(3) * RADIUS * heroZoom(dpr); assert.ok(hex >= 100 && hex <= 110, `dpr ${dpr}: a hex is ${hex.toFixed(1)} px wide at the middle`); }
-  const ring = village.VILLAGE.ring[1] * PLATES.HERO.scale * RADIUS * heroZoom(1);
+  for (const w of [1440, 390]) { const hex = Math.sqrt(3) * RADIUS * heroZoom(w); assert.ok(hex >= 100 && hex <= 110, `${w} px: a hex is ${hex.toFixed(1)} px wide at the middle`); }   // (fix-opening, Q-LP86-2 (a): by CSS width)
+  const ring = village.VILLAGE.ring[1] * PLATES.HERO.scale * RADIUS * heroZoom(1440);
   // (the palisade's ring from side to side; the roads and the fields reach further)
   assert.ok(ring * 2 >= 125, `the ring is ${Math.round(ring * 2)} px wide`);
   const withRoads = ring * 2 * 1.2;
   assert.ok(withRoads >= 150, `with its roads ${Math.round(withRoads)} px`);
-  assert.ok(ring * 2 > Math.sqrt(3) * RADIUS * heroZoom(1) * 1.4, 'wider than a hex and a half');
-  assert.ok(heroZoom(2) <= heroZoom(1) && heroZoom(2) * RADIUS >= PLATES.PLATE_BADGES_R, 'every village keeps its plate and badges');
+  assert.ok(ring * 2 > Math.sqrt(3) * RADIUS * heroZoom(1440) * 1.4, 'wider than a hex and a half');
+  assert.ok(heroZoom(390) <= heroZoom(1440) && heroZoom(390) * RADIUS >= PLATES.PLATE_BADGES_R, 'every village keeps its plate and badges');
 });
 
 // ------------------------------------------------------------------ the land's colour, the far view, the cloud sea
