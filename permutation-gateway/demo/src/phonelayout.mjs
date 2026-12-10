@@ -24,7 +24,8 @@
 //            the resting sheet's top under the card, with the wide layout (844x390 …) it begins under the card and the
 //            column scrolls inside above the screen's foot; neither goes back over the card's race line or Show (fix-loop59:
 //            on the sheet layout too a column too tall for the room down to the tabs is cut there and scrolls inside, z
-//            above the sheet's)
+//            above the sheet's); and wherever a drawer is open on a phone (fix-lp66, loop-play66 BREAK-3) the drawer's
+//            content moves down under the notice column, so no button of the drawer ("Build" …) is ever under a notice
 //   march    'a'  the host card's March on a phone puts the cards away and leaves the map to press, with a strip at the
 //                 top ("Press the destination tile" · World chart · Back)
 //            'b'  the March card lists the rival flag castles with "March here" (one press opens the order with that
@@ -122,6 +123,9 @@ export const SHORT_SHEET = '(max-width: 759px) and (max-height: 460px) and (poin
 export const SIDE_SHORT = `${SIDEWAYS} and (max-height: 365px)`;
 const CSS = `
 #demo-upright{display:none}
+/* (fix-flp66, owner Q-FLP66-1 (a)) the castle-only nation's picker line (goalhud.mjs castlePick): the long line upright,
+   the short one (castleOnlyPickSide) on a phone held sideways, where the line is clamped to two lines */
+.dg-castle-only>.dg-co-side{display:none}
 @media ${SIDEWAYS}{body:not(.dpl-sideways-ok) #demo-upright{display:flex}}
 #demo-upright{position:fixed;inset:0;z-index:1000;align-items:center;justify-content:center;padding:16px;background:#12261f;color:#f3ead2;font:var(--t3)/1.45 var(--ui);text-align:center}
 #demo-upright .du-card{max-width:520px}
@@ -148,6 +152,7 @@ body.dpl-sideways-ok .nc-what .nc-pitch{font-size:12px;line-height:1.3;display:-
 /* (fix-lp70, Q-LP70-3 (a): sideways the doctrine's numbers take the flavour line's place, so the strip does not rise over the banners' names) */
 body.dpl-sideways-ok .nc-what .nc-pitch:has(+ .nc-bonus){display:none}
 body.dpl-sideways-ok .nc-go .nc-btn{min-height:44px;padding-top:4px;padding-bottom:4px}
+body.dpl-sideways-ok .dg-castle-only>.dg-co-full{display:none}body.dpl-sideways-ok .dg-castle-only>.dg-co-side{display:inline}
 /* (typography-2, owner Q-TP-2: (a) "banners down" if S4 still passes, else (b). The leaders' portraits stood 6–10 px over
    the win rule's last line, and the white names lay on the portraits' light art — 1.3–2.8:1. With the banners 9 px lower
    alone, English (a three-line rule at 667x375) left 36 px of banner above the confirm line: S4 (≥ 40) failed, so (b):
@@ -258,6 +263,9 @@ body.dpl-pick .hand,body.dpl-pick .hand-pop,body.dpl-pick #demo-goal{visibility:
 .hand-pop .dpl-castles li button{flex:none;min-height:44px;padding:4px 12px;border-radius:8px;border:0;background:#c9a24a;color:#1a1408;font:inherit;font-weight:700;cursor:pointer;touch-action:manipulation}
 #demo-goal.dpl-cap:not(.folded){max-height:var(--dpl-cap)!important}
 #feed[data-dpl-hold]{visibility:hidden!important}
+#panel.dpl-band #panel-body{margin-top:var(--dpl-band)}
+#panel.dpl-band{scroll-padding-top:calc(var(--target, 44px) + var(--dpl-band))}
+#panel.dpl-band .sheet-handle::after{content:"";position:absolute;left:0;right:0;top:100%;height:var(--dpl-band);background:#19352f;box-shadow:0 1px 0 rgba(240,212,138,.25)}
 #dpl-held{position:fixed;left:8px;right:8px;z-index:41;display:flex;align-items:center;gap:8px;padding:6px 8px;background:rgba(18,38,34,.94);color:#f3ead2;border:1px solid #c9a24a;border-radius:10px;font:var(--t2)/1.3 var(--ui)}
 #dpl-held p{margin:0;flex:1;min-width:0}
 #dpl-held button{flex:none;min-width:44px;min-height:44px;border-radius:8px;border:1px solid rgba(243,234,210,.45);background:none;color:inherit;font:inherit;cursor:pointer}
@@ -530,6 +538,29 @@ export const sheetNoticeMargin = (top, h, c, headB, foot) => {
  * would pass it, else 0 (no cut). At least 40 px. The wide layout's wideNoticeCap. Pure.
  */
 export const sheetNoticeCap = (top, mt, h, foot) => (h > 0 && top + mt + h > foot ? Math.max(40, Math.floor(foot - top - mt)) : 0);
+/** (fix-lp66) The room an open drawer keeps for its own content under a notice (px): one row of 44-px buttons and its gaps. */
+export const DRAWER_ROOM = 52;
+/**
+ * (fix-lp66, loop-play66 BREAK-3) A notice column over an open drawer (sheet layout sideways, or upright): it begins under the
+ * card `c` {t, b} (null: none up) and the drawer's head row foot `headB`, + 6 px, and ends at least DRAWER_ROOM above `foot`
+ * (the tabs, the hand bar, the village/host card), cut there (at least 40 px; it scrolls inside). `band`: how far the drawer's
+ * content moves down so that no part of it is under the column (the column's foot + 6 − headB). `top` the column's top
+ * without its margin, `h` its whole height. Pure. → {mt, cap, band}
+ */
+export const drawerNotice = (top, h, c, headB, foot, room = DRAWER_ROOM) => {
+  const begin = Math.ceil(Math.max(c ? c.b : 0, headB) + 6), maxB = foot - room;
+  const cap = h > 0 && begin + h > maxB ? Math.max(40, Math.floor(maxB - begin)) : 0;
+  const shown = cap ? Math.min(h, cap) : h;
+  return { mt: begin - top, cap, band: h > 0 ? Math.max(0, Math.ceil(begin + shown + 6 - headB)) : 0 };
+};
+/** (fix-lp66) Move the open drawer's content down by `px` (0: back), under a band of the drawer's head colour (CSS above). */
+function drawerBand(doc, px) {
+  const panel = doc.getElementById('panel');
+  if (!panel?.style?.getPropertyValue || !panel.classList) return;
+  const v = px > 0 ? `${px}px` : '';
+  if (panel.style.getPropertyValue('--dpl-band') !== v) { if (v) panel.style.setProperty('--dpl-band', v); else panel.style.removeProperty('--dpl-band'); }
+  panel.classList.toggle('dpl-band', px > 0);
+}
 /** (fix-landscape-notice) A phone held sideways with the sheet layout (SIDE_SHEET), after "Continue sideways anyway". */
 export const sideSheet = (doc = globalThis.document) => !!globalThis.matchMedia?.(SIDE_SHEET).matches && !!doc.body?.classList.contains('dpl-sideways-ok');
 /**
@@ -548,6 +579,7 @@ export function placeNotices(card, doc = globalThis.document) {
     //  top right, lay over the card's right half: its Show button and the race line's end. They begin under the card there,
     //  lifted back over it only when they would pass the screen's foot)
     // (fix-landscape-notice: never back over the card; the column scrolls inside above the screen's foot)
+    drawerBand(doc, 0);
     const { mt, cap } = sideWide(doc) ? wideNoticeTop(card, feed) : { mt: 0, cap: 0 }, v = mt ? `${mt}px` : '';
     if (feed.style.marginTop !== v) feed.style.marginTop = v;
     capFeed(feed, cap);
@@ -634,9 +666,25 @@ export function placeNotices(card, doc = globalThis.document) {
   //  goes under its head row, over its content, z 23
   const dr = sheet && drawer && notices ? doc.getElementById('panel')?.getBoundingClientRect() : null;
   const high = !!dr && dr.height > 0 && dr.top <= 120 && top + mt + h > dr.top;
-  const overSheet = upDrawer || upCard ? crosses || high : sheet && (!drawer || high || (!!cr && sheetMeets(top + mt, h, cr.top, cr.bottom)));
+  let overSheet = upDrawer || upCard ? crosses || high : sheet && (!drawer || high || (!!cr && sheetMeets(top + mt, h, cr.top, cr.bottom)));
   let cap = 0;
   if (overSheet) { const sf = upCard ? foot : footTop(doc, false); mt = sheetNoticeMargin(top, h, cr && { t: cr.top, b: cr.bottom }, headB, sf); cap = sheetNoticeCap(top, mt, h, sf); }
+  // (fix-lp66, loop-play66 BREAK-3: with the drawer open — sideways 667x375 / 667x360 / 740x360, upright 390x844 / 375x667 —
+  //  the notice lay over the drawer's content: its × on the Village card's "Build", a tap meant for Build closed the notice,
+  //  and a new warning each turn kept it there. The drawer now makes room for it, as Material's snackbar moves the controls
+  //  it would cover (CoordinatorLayout): the column begins under the card and the drawer's head row, is cut so that a row of
+  //  the drawer (DRAWER_ROOM) still shows above the tabs, and the drawer's content starts under it — a band of the drawer's
+  //  own head colour lies under the notice, the content scrolls beneath that band. No button of the drawer is under a notice)
+  let band = 0;
+  const held = feed.hasAttribute('data-dpl-hold');
+  if (sheet && drawer && headB > 0 && !held) {
+    const sf = footTop(doc, false), b0 = top + mt + (cap ? Math.min(h, cap) : h);
+    if (b0 > headB) {
+      const d = drawerNotice(top, h, cr && { t: cr.top, b: cr.bottom }, headB, sf);
+      mt = d.mt; cap = d.cap; band = d.band; overSheet = true;
+    }
+  }
+  drawerBand(doc, band);
   if (sheet) capFeed(feed, cap);
   const v = mt ? `${mt}px` : '';
   if (feed.style.marginTop !== v) feed.style.marginTop = v;
