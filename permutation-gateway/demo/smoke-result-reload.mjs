@@ -15,7 +15,8 @@
 //   R2  while the cover stands: the focus is on the cover (#408/#411 K1), Enter / Tab / Escape under it press nothing
 //   R3  sideways (667x375, coarse pointer): after the cover the upright notice holds the focus; Tab ×3 stays on
 //       "Continue sideways anyway"; Escape does not press the result screen under it; pressing Continue moves the focus to
-//       "Keep looking"
+//       "Keep looking" — or, where the headline and "Keep looking" do not fit in the card together (667x375), to the
+//       "Victory / Defeat" headline (fix-lp83, loop-play83 LP83-4: goalhud.mjs resultFirstFocus)
 //   R4  after (every size): the focus is on "Keep looking"; Tab / Shift+Tab go round the result screen's two buttons
 //   R5  no page error at any point after the reload (none at all: "Maximum call stack size exceeded" was the bug)
 //   R6  (fix-loop56, loop-play56 BREAK-1) every focused button of the result screen is IN SIGHT: its box inside the window
@@ -84,6 +85,13 @@ const SIGHT = () => {
   const page = Math.round(scrollY || document.scrollingElement?.scrollTop || 0);
   return { ok: inWin && inCard && page === 0, why: `y ${Math.round(r.top)}-${Math.round(r.bottom)} of ${innerHeight}, card ${Math.round(top)}-${Math.round(bot)} scrollTop ${Math.round(card.scrollTop)}/${card.scrollHeight - card.clientHeight}, page ${page}` };
 };
+// (fix-lp83, loop-play83 LP83-4) the screen's first focus: its "Victory / Defeat" headline where the headline and "Keep looking"
+// do not fit in the card's view together (a phone held sideways, 667x375: goalhud.mjs resultFirstFocus), else "Keep looking"
+const FIRST = () => {
+  const b = document.getElementById('demo-result'), card = b?.querySelector('.dr-card'), h = b?.querySelector('#demo-result-title'), l = b?.querySelector('[data-dr="look"]');
+  if (!card || !h || !l) return 'dr:look';
+  return l.getBoundingClientRect().bottom - h.getBoundingClientRect().top + 16 > card.clientHeight ? 'demo-result-title' : 'dr:look';
+};
 const browser = await chromium.launch(muted({ headless: true }));
 for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) {
   const [vw, vh] = view.split('x').map(Number), phone = vw < 1000, sideways = phone && vw > vh, tag = `${view} ${lang}`;
@@ -108,7 +116,8 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
   await sleep(1500);
   // R6 on the first open too (no reload: no cover, sideways already continued) — the screen's own first focus
   const s1 = ended ? await page.evaluate(SIGHT) : { ok: false, why: 'no result' };
-  check(s1.ok && (await page.evaluate(ACTIVE)) === 'dr:look', `${tag} R6 first open: "Keep looking" focused and in sight (${s1.why})`);
+  const first1 = ended ? await page.evaluate(FIRST) : 'dr:look', act1 = await page.evaluate(ACTIVE);
+  check(s1.ok && act1 === first1, `${tag} R6 first open: ${first1 === 'dr:look' ? '"Keep looking"' : 'the headline (short card, fix-lp83)'} focused and in sight (${act1}; ${s1.why})`);
   const e0 = errs.length;
   await page.reload();
   const seen = [];
@@ -138,7 +147,8 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
     check(await page.evaluate(() => !!document.getElementById('demo-result') && !globalThis.__clicks.includes('look')), `${tag} R3 Escape under the notice does not press the result screen`);
     await page.keyboard.press('Enter'); await sleep(300);
     after = await page.evaluate(STATE);
-    check(!after.up && after.active === 'dr:look', `${tag} R3 "Continue sideways anyway" pressed: the focus goes to "Keep looking" (${after.active})`);
+    const first3 = await page.evaluate(FIRST);
+    check(!after.up && after.active === first3, `${tag} R3 "Continue sideways anyway" pressed: the focus goes to ${first3 === 'dr:look' ? '"Keep looking"' : 'the headline (short card, fix-lp83)'} (${after.active})`);
   } else check(after.active === 'dr:look', `${tag} R4 after the cover: the focus is on "Keep looking" (${after.active})`);
   const s0 = await page.evaluate(SIGHT);
   check(s0.ok, `${tag} R6 "Keep looking" focused in sight: in the window and the card's box, page unscrolled (${s0.why})`);

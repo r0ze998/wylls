@@ -847,6 +847,8 @@ async function actOnce(name, { v, fields, signer, requester, label, after, onSen
 const DONE_TEXT = {
   Join: () => L`国に加わりました`, SetSession: () => L`ゲーム内の鍵を用意しました`, SetVigil: () => L`夜番の時間を変えました`, FileTicket: () => L`村の申し込みを出しました`,
   SettleExplore: () => L`探索の結果を受け取りました`, SettleTransit: () => L`進軍の結果を受け取りました`,
+  // (fix-lp83, loop-play83 LP83-9: the first village's PlaceHome said only the generic 「完了しました」 / "Done." right after joining)
+  PlaceHome: () => L`あなたの村が決まりました`,
 };
 
 /** Catch up the action's province, which may differ from the host's home. */
