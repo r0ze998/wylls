@@ -106,7 +106,8 @@ export function playToll(fx, { turn, home = null, wait = 0, banner = true, quiet
   const seed = `bell|${turn}`;
   fx.play('toll', { ...o, seed });
   if (quiet === true) return;
-  fx.play('chip', { el: '#bell-chip', delay: 0.2, seed });
+  // (fix-goalcard-lp, LP85-9: the round dial face — its text span #bell-chip is square, and the burst drew a pale square round the dial)
+  fx.play('chip', { el: '#bell-pill', delay: 0.2, seed });
   // under the dial, at the top of the stage the HUD leaves free (a phone: between its two columns of buttons, on two lines)
   // (`wait`: a battle is on stage and its verdict stands where this banner would: the stroke and the bell are now, the
   // banner's words come when the scene has ended)
@@ -649,7 +650,7 @@ export function installStage(fx, { bus = defaultBus } = {}) {
   on('turn:urgent', p => {
     // (fix-vpr604, Q-VPR604-1 (a): no tick of the last 30 s once the game has its result — the dial no longer counts)
     if (p?.quiet === true) return;
-    fx.play('chip', { el: '#bell-chip', color: TONE.ember, fill: 0.4, seed: `urgent|${turn}` });
+    fx.play('chip', { el: '#bell-pill', color: TONE.ember, fill: 0.4, seed: `urgent|${turn}` });
     fx.sound('tick', { seed: 'urgent' });
   });
 

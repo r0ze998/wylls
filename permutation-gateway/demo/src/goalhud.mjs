@@ -2154,6 +2154,15 @@ export function restoredPrev(sec, g) {
   return { posted: sec.posted, player: sec.player, turn: sec.turn, castles: sec.castles, progress: sec.progress };
 }
 
+/**
+ * (fix-goalcard-lp, loop-play85 LP85-7) Where a Japanese goal title may break: between these phrases only (the header
+ * prints each phrase as one unbroken run, .dg-ph). Squeezed beside the pill the title broke inside words — 「目標：ど / れか一つ
+ * / の道で勝 / つ」. Keyed by the whole title: a reworded title has no entry and prints as plain text (no stale phrases).
+ */
+export const TITLE_PHRASES = Object.freeze({ '目標：どれか一つの道で勝つ': ['目標：', 'どれか', '一つの道で', '勝つ'], '目標：旗の城': ['目標：', '旗の城'] });
+/** The goal title as header markup: escaped; a title with phrases (TITLE_PHRASES) as one <span class="dg-ph"> each. Pure. */
+export const titleMarkup = text => (TITLE_PHRASES[text] ? TITLE_PHRASES[text].map(w => `<span class="dg-ph">${esc(w)}</span>`).join('') : esc(text));
+
 /** How long the card flashes after a warning (ms). */
 export const FLASH_MS = 9_000;
 
@@ -2184,6 +2193,10 @@ const CSS = `
    The flag stays left of it (16 px + the 6 px gap), the buttons keep the right edge. No type change. */
 #demo-goal.dg-title-row > header{flex-wrap:wrap;row-gap:3px}
 #demo-goal.dg-title-row > header > span:not(.dg-pill){flex:1 1 0;min-width:calc(100% - 23px)}
+/* (fix-goalcard-lp, loop-play85 LP85-7) the Japanese title breaks only between its phrases (titleMarkup), never inside a
+   word: 「目標：ど / れか一つ / の道で勝 / つ」 at 390 and 1440 JA. Each phrase is one unbroken run; between two of them the
+   title's own white-space decides, so the sideways strip's one clipped line stays one line (a <wbr> broke it in Chromium) */
+#demo-goal header .dg-ph{white-space:nowrap}
 #demo-goal :focus-visible{outline-color:#f0d48a}
 #demo-goal .dg-reopen,#demo-goal .dg-race{margin:0;padding:4px 10px;border-bottom:1px solid rgba(201,162,74,.3);font-size:12px;line-height:1.3;color:#ffd2c8}
 #demo-goal .dg-race>.dg-race-side{display:none}
@@ -2371,7 +2384,7 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
   }
   // (water-rules: the lakes' line under every path — a village rule, not a path of its own)
   if (m.posted) body = `${body}${waterLines(m, t)}`;
-  const head = `<header>${flagSvg(m.player ?? null).replace('width="26" height="30"', 'width="16" height="19"')}<span>${esc(sm || em || xm || dm ? t.titleAny : t.title)}</span>${m.posted && m.result ? `<button type="button" class="dg-pill dg-again" data-demo-reset="now">${esc(t.result(m.result.state))}</button>` : `<span class="dg-pill">${m.posted ? esc(m.confirming ? t.pillConfirming(m.need, m.confirmIn) : t.pill(m.capturedLong, m.need)) + (sm ? ` · ${esc(t.pillSci(sm.known, sm.need))}` : '') + (em ? ` · ${esc(t.pillEco(em.pct))}` : '') + (xm ? ` · ${esc(t.pillExp(xm.mine ? xm.held : 0, xm.hold))}` : '') + (dm ? ` · ${esc(t.pillDip(dm.streak?.nation === m.player ? dm.streak.count : 0, dm.streakNeed))}` : '') : ''}</span>`}<button type="button" data-dg="fold" aria-expanded="${folded ? 'false' : 'true'}">${esc(folded ? t.unfold : t.fold)}</button></header>`;
+  const head = `<header>${flagSvg(m.player ?? null).replace('width="26" height="30"', 'width="16" height="19"')}<span>${titleMarkup(sm || em || xm || dm ? t.titleAny : t.title)}</span>${m.posted && m.result ? `<button type="button" class="dg-pill dg-again" data-demo-reset="now">${esc(t.result(m.result.state))}</button>` : `<span class="dg-pill">${m.posted ? esc(m.confirming ? t.pillConfirming(m.need, m.confirmIn) : t.pill(m.capturedLong, m.need)) + (sm ? ` · ${esc(t.pillSci(sm.known, sm.need))}` : '') + (em ? ` · ${esc(t.pillEco(em.pct))}` : '') + (xm ? ` · ${esc(t.pillExp(xm.mine ? xm.held : 0, xm.hold))}` : '') + (dm ? ` · ${esc(t.pillDip(dm.streak?.nation === m.player ? dm.streak.count : 0, dm.streakNeed))}` : '') : ''}</span>`}<button type="button" data-dg="fold" aria-expanded="${folded ? 'false' : 'true'}">${esc(folded ? t.unfold : t.fold)}</button></header>`;
   // (recs-lp45-46, Q-LP46-1 (a): the race line under the header, in the folded card too — a phone shows only the header)
   const race = m.posted && !m.result && m.race ? `<p class="dg-race" data-dg-race="${m.race.rival?.nation ?? ''}"${m.race.rival?.with?.length ? ` data-dg-race-with="${m.race.rival.with.join(' ')}"` : ''} data-dg-race-path="${esc(m.race.rival?.path ?? '')}">${raceHtml(m.race, t)}</p>` : '';
   // (fix-lp77, LP77-1: "Show the result" stood in the body under the "game is over" line — on a sideways phone in English
