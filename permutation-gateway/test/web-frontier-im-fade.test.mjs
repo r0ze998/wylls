@@ -37,7 +37,7 @@ test('the geometry this test uses is the board\'s own (web/map.mjs), and the pai
   assert.match(MAP, /const RADIUS = 44;/);
   assert.match(MAP, /const FLATTEN = 0\.76;/);
   assert.match(MAP, /const project = \(q, r\) => \(\{ x: SQRT3 \* RADIUS \* \(q \+ r \/ 2\), y: RADIUS \* 1\.5 \* r \* FLATTEN \}\);/);
-  assert.match(SPRITES, /const seaFade = \(g, tiles, ringsOpen, res, whole = false\) => SEA\?\.fade\?\.\(g, tiles, ringsOpen, \{ project, hexPoints, step: Math\.sqrt\(3\) \* RADIUS, flatten: FLATTEN, sight: L3, hair: Math\.min\(1\.6, 0\.6 \/ res\), whole \}\) \?\? 0;/);
+  assert.match(SPRITES, /const seaFade = \(g, tiles, ringsOpen, res, whole = false\) => SEA\?\.fade\?\.\(g, tiles, ringsOpen, \{ project, hexPoints, step: Math\.sqrt\(3\) \* RADIUS, flatten: FLATTEN, sight: L3, hair: Math\.min\(1\.6, 0\.6 \/ res\) \+ 1\.5 \/ res, whole \}\) \?\? 0;/);
   assert.equal(L3, 3);
 });
 

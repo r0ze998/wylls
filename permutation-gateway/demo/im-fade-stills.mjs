@@ -4,9 +4,9 @@
 // a time, on dist/ routed in the browser (no socket, no network). For each screen: after joining, at zoom 0.55 / 1.4 /
 // 2.2 the camera is pushed to the north, east, south and west limits of the pan (as a drag would), then the World
 // view. Each state: one still, the camera, the map's own draw time (FrontierMap.draw wrapped) over a pan wiggle that
-// makes every frame paint. `--seam`: at each edge of zoom 1.4 the map canvas is read at 9 pans one device pixel apart
-// and each picture is compared with the first one shifted by the pan: the border must travel with the world (a seam
-// between two tiles' bitmaps, or a fade that is not the world position's, shows as a difference).
+// makes every frame paint. `--seam`: at each edge of zoom 1.4 the ground canvas is read at 8 pans and each picture is
+// compared with the first one shifted by the pan: the border must travel with the world (a seam between two tiles'
+// bitmaps, or a fade that is not the world position's, shows as a difference). `--only-seam`: no stills, zoom 1.4 only.
 //
 //   node im-fade-stills.mjs [--dir dist] [--view 1440x900@1,1440x900@2,390x844@3,667x375@2] [--shots DIR] [--tag before|after] [--frames 60] [--seam]
 import { chromium } from 'playwright-core';
@@ -15,7 +15,7 @@ import { readFile, stat, writeFile, mkdir } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { TYPES } from './serve.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
-const { values: opt } = parseArgs({ options: { dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, view: { type: 'string', default: '1440x900@1,1440x900@2,390x844@3,667x375@2' }, shots: { type: 'string', default: '/tmp/im-fade-shots' }, tag: { type: 'string', default: 'now' }, frames: { type: 'string', default: '60' }, seam: { type: 'boolean', default: false }, zooms: { type: 'string', default: '0.55,1.4,2.2' } } });
+const { values: opt } = parseArgs({ options: { dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, view: { type: 'string', default: '1440x900@1,1440x900@2,390x844@3,667x375@2' }, shots: { type: 'string', default: '/tmp/im-fade-shots' }, tag: { type: 'string', default: 'now' }, frames: { type: 'string', default: '60' }, seam: { type: 'boolean', default: false }, 'only-seam': { type: 'boolean', default: false }, zooms: { type: 'string', default: '0.55,1.4,2.2' } } });
 const say = (...a) => console.log(...a), sleep = ms => new Promise(r => setTimeout(r, ms));
 await mkdir(opt.shots, { recursive: true });
 const o = 'https://r0ze998.github.io', pre = '/wylls/', root = resolve(opt.dir) + sep;
@@ -75,45 +75,47 @@ for (const spec of opt.view.split(',')) {
       states[name] = { cam: c, draw: t };
       say(`${view} ${name}: zoom ${c.zoom.toFixed(3)} at ${c.x.toFixed(0)},${c.y.toFixed(0)} lod ${c.lod}; draw median ${t.median} ms p95 ${t.p95} max ${t.max}`);
     };
-    // the pan's wiggle shifts the world by whole device pixels: read the map canvas, compare with the first shifted
+    // the pan seam check: the GROUND canvas (the tilted stage's `#map-ground`, where the land, the sea band and the
+    // surround are painted; the flat canvas above it carries only labels) is read at 8 pans; each picture is compared
+    // with the first one shifted by the whole number of canvas px that fits best (found, not assumed). A border that
+    // travels with the world differs nowhere but by resampling; a seam between two bitmaps or a fade that is not the
+    // world position's shows as pixels over 24/255. `varied` / `moved`: the probe's own check (not blank; the pan moved it).
     const seam = async name => {
       const r = await page.evaluate(async () => {
-        const m = globalThis.__wyllsMap, cv = m.canvas ?? document.querySelector('canvas'), v0 = { ...m.cam.view };
-        const W = cv.width, H = cv.height, ratio = W / cv.clientWidth;
+        const m = globalThis.__wyllsMap, cv = m.ground ?? m.canvas, v0 = { ...m.cam.view };
+        const W = cv.width, H = cv.height;
         const grab = async dx => {
-          m.cam.view = { ...v0, x: v0.x + dx / (v0.zoom * ratio) }; m.cam.drawn = { ...m.cam.view }; m.dirty = true;
-          for (let i = 0; i < 6; i++) await new Promise(r => requestAnimationFrame(() => r()));
+          m.cam.view = { ...v0, x: v0.x + dx }; m.cam.drawn = { ...m.cam.view }; m.dirty = true;
+          for (let i = 0; i < 8; i++) await new Promise(r => requestAnimationFrame(() => r()));
           const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(cv, 0, 0);
           return g.getImageData(0, 0, W, H).data;
         };
         const a = await grab(0);
-        // (the probe's own check: the picture is not blank, and a pan does change it where it is not shifted back)
         let varied = 0, moved = 0;
         for (let i = 0; i < a.length; i += 4 * 97) if (a[i] !== a[0] || a[i + 1] !== a[1] || a[i + 2] !== a[2]) varied++;
-        let worst = 0, over = 0, n = 0;
-        for (const dx of [1, 2, 3, 5, 8, 13, 21, 34]) {
-          const b = await grab(dx);
-          if (dx === 34) for (let i = 0; i < a.length; i += 4 * 97) if (Math.abs(b[i] - a[i]) > 24) moved++;
-          // the world moved dx device px to the left: b(x, y) = a(x + dx, y)
-          for (let y = 8; y < H - 8; y += 2) for (let x = 8; x < W - 8 - dx; x += 2) {
-            const i = (y * W + x) * 4, j = (y * W + x + dx) * 4;
-            const d = Math.max(Math.abs(b[i] - a[j]), Math.abs(b[i + 1] - a[j + 1]), Math.abs(b[i + 2] - a[j + 2]));
-            if (d > worst) worst = d; if (d > 24) over++; n++;
-          }
+        const diff = (b, s, step) => { let over = 0, worst = 0, n = 0; for (let y = 16; y < H - 16; y += step) for (let x = 16; x < W - 16 - s; x += step) { const i = (y * W + x) * 4, j = (y * W + x + s) * 4; const d = Math.max(Math.abs(b[i] - a[j]), Math.abs(b[i + 1] - a[j + 1]), Math.abs(b[i + 2] - a[j + 2])); if (d > worst) worst = d; if (d > 24) over++; n++; } return { over, worst, n }; };
+        let worst = 0, over = 0, n = 0; const shifts = [];
+        for (const dx of [3, 7, 12, 20, 33, 47, 60, 80]) {
+          const b = await grab(dx / v0.zoom);
+          if (dx === 80) for (let i = 0; i < a.length; i += 4 * 97) if (Math.abs(b[i] - a[i]) > 24) moved++;
+          let best = 0, bestOver = Infinity;
+          for (let s = 0; s <= 400; s++) { const d = diff(b, s, 9); if (d.over < bestOver) { bestOver = d.over; best = s; } }
+          const d = diff(b, best, 2);
+          shifts.push(best); over += d.over; n += d.n; if (d.worst > worst) worst = d.worst;
         }
         m.cam.view = { ...v0 }; m.cam.drawn = { ...v0 }; m.dirty = true;
-        return { canvas: `${W}x${H}`, ratio, samples: n, worst, over, share: +(over / n).toFixed(6), varied, moved };
+        return { canvas: `${W}x${H}`, shifts, samples: n, worst, over, share: +(over / n).toFixed(6), varied, moved };
       });
       states[name].seam = r;
-      say(`${view} ${name} pan seam: ${r.samples} samples, ${r.over} over 24/255 (${(r.share * 100).toFixed(4)} %), worst ${r.worst}; probe: ${r.varied} varied px, ${r.moved} changed by the pan before shifting back`);
+      say(`${view} ${name} pan seam: ground ${r.canvas}, shifts ${r.shifts.join('/')} px, ${r.samples} samples, ${r.over} over 24/255 (${(r.share * 100).toFixed(4)} %), worst ${r.worst}; probe: ${r.varied} varied px, ${r.moved} changed by the pan before shifting back`);
     };
     for (const z of opt.zooms.split(',').map(Number)) for (const [edge, [ex, ey]] of Object.entries(EDGES)) {
       await page.evaluate(([z, ex, ey]) => { const m = globalThis.__wyllsMap; m.home(); m.cam.finish(); m.setView({ zoom: z }); m.cam.finish?.(); m.setView({ x: ex ? ex * 1e6 : 0, y: ey ? ey * 1e6 : 0, zoom: z }, { clamp: true }); }, [z, ex, ey]);
+      if (opt['only-seam']) { if (z !== 1.4) continue; await settle(); states[`z${z}-${edge}`] = { cam: await cam() }; await seam(`z${z}-${edge}`); continue; }
       await shoot(`z${z}-${edge}`);
       if (opt.seam && z === 1.4) await seam(`z${z}-${edge}`);
     }
-    await page.evaluate(() => { const m = globalThis.__wyllsMap; m.worldChart(); });
-    await shoot('world');
+    if (!opt['only-seam']) { await page.evaluate(() => { const m = globalThis.__wyllsMap; m.worldChart(); }); await shoot('world'); }
     out.views[view] = { states, errors };
     say(`${view}: page errors ${errors.length}${errors.length ? ' ' + errors.slice(0, 3).join(' | ') : ''}`);
     await ctx.close();

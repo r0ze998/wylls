@@ -502,8 +502,10 @@ let SEA = null;
  * a sea province's bitmap (map/tilesea.mjs `fade`: one hex wide, seeded, static; a tile in sight keeps its whole hex).
  * `g` world px, `tiles` the bitmap's sea tiles `[{q, r, x, y, lv}]`, `res` its device px per world px. `whole`: a far
  * bitmap — an unseen sea province is one sheet of chart there, all its 61 tiles, and the border worn is the sheet's.
+ * (`hair`: the cut the chart's sheet has, and 1.5 device px more — the clip's own soft edge must lie outside the paint,
+ *  or a hairline of the old border is left where the clip covers a pixel only in part.)
  */
-const seaFade = (g, tiles, ringsOpen, res, whole = false) => SEA?.fade?.(g, tiles, ringsOpen, { project, hexPoints, step: Math.sqrt(3) * RADIUS, flatten: FLATTEN, sight: L3, hair: Math.min(1.6, 0.6 / res), whole }) ?? 0;
+const seaFade = (g, tiles, ringsOpen, res, whole = false) => SEA?.fade?.(g, tiles, ringsOpen, { project, hexPoints, step: Math.sqrt(3) * RADIUS, flatten: FLATTEN, sight: L3, hair: Math.min(1.6, 0.6 / res) + 1.5 / res, whole }) ?? 0;
 export function setTileSea(sea) { SEA = sea ?? null; for (const a of ARTS) a.relook(); }
 export const tileSea = () => SEA;
 /** (tiles-all) One colour map per biome for tile-edges' code-drawn fringe and reeds (map/tilelook.mjs ink); cleared with the look. */
