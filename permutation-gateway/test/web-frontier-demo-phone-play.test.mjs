@@ -91,6 +91,8 @@ test('Q-LP89-1 (a): a notice during play is one line for ~4 s; an order\'s statu
   assert.match(pl, /busy = feed\.hasAttribute\('data-dpl-hold'\) \|\| doc\.hidden === true \|\| first\.matches\?\.\(':hover'\) \|\| first\.contains\(doc\.activeElement\)/);
   assert.match(src('../../permutation-server/web/frontier/app.mjs'), /'feed-dismiss': d => \{ FS\.feedDismissed = new Set\(\[\.\.\.\(FS\.feedDismissed \?\? \[\]\), d\.id\]\); renderFeed\(\); \}/, 'the × dismisses the toast only: FS.feed (the list) keeps the notice');
   assert.match(src('../../permutation-server/web/frontier/index.html'), /id="feed-say"[^>]*aria-live="polite"|aria-live="polite"[^>]*id="feed-say"/, 'the one polite live region (Q-A11Y-3 (b))');
+  // the keyboard: Tab reaches the line's ×; the focus coming in shows the whole card (its "View" a Tab away) and it stays
+  assert.match(pl, /doc\.addEventListener\('focusin', e => \{ if \(e\.target\?\.matches\?\.\(':focus-visible'\) && lineTap\(e\.target, true\)\) lineToasts\(doc\); \}, true\);/);
   // only on a phone during play: every rule is behind body.dpl-play inside the phone media query
   for (const m of pl.matchAll(/^(.*\[data-dpl-line\].*)$/gm)) if (m[1].includes('{')) assert.match(m[1], /^body\.dpl-play #feed>\.toast/, m[1].slice(0, 80));
   assert.match(pl, /const playing = doc => narrow\(\) && !!doc\.body\?\.classList\.contains\('dpl-play'\);/);

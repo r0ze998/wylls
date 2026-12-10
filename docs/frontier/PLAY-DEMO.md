@@ -296,8 +296,10 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
 - **How a castle changes hands.** Castle tiles are the only tiles that change hands by battle. After a turn's battles,
   if one nation's host is the only one left standing on a castle, that nation holds it. Leaving the castle does not
   give it up: you keep it until another nation's host is the lone survivor there.
-- **The goal card** is at the top left. It is folded to one line on a phone; press "Show" to open it. Right after you
-  join on a phone it is one strip (the progress and "Show"; the title comes back later) and the camera keeps your village
+- **The goal card** is at the top left. It is folded to one line on a phone; press "Show" to open it. On a phone it
+  stays that one strip from Join to the result — the progress and "Show", the title dropped, the closest-rival line
+  under it — so the map shows (owner r0ze 2026-12-11 Q-LP89-1 (a)); "Show" or a tap on the progress opens the card,
+  "Fold" folds it back to the strip, and at the result the title is back. Right after you join the camera keeps your village
   between it and the sheet, until you press "Show" or touch the map; the notices ("Your village is placed", the turn's
   summary) wait until you put the "First village" sheet away (owner r0ze 2026-12-10 Q-LP86-1 (a)). Its first part,
   "Flag castles", shows:
@@ -412,6 +414,18 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
     all on one screen at 667x375 (fix-loop43); 365 px high or less (740x360) the win rule is a size smaller, so the
     banners keep their names in view (fix-360h, Q-VP495-1 (a)). While the notice stands, the keyboard stays on "Continue sideways anyway"
     (Tab reaches nothing hidden under it; a11y-audit).
+  - **Notices during play are one line** (owner r0ze 2026-12-11 Q-LP89-1 (a)). From Join to the result a notice over
+    the map — the turn's card too — is one line (its mark, its sentence ending in "…", its ×) and leaves by itself
+    after about 4 seconds; **More → Notifications** keeps every one. Tap the line to see the whole card with its "View";
+    a card you opened this way stays until you press ×. The line does not leave while a pointer rests on it, while
+    the keyboard's focus is in it, or while notices wait for a march order; a screen reader hears its whole sentence once
+    (the page's polite region), and with reduced motion it does not slide. Never shortened and never closed for you: the
+    status of the order in hand, a refused order (it says what to press again), a read in progress. What the
+    paragraphs below say about a notice's place and its 45 s holds for a whole card: one you tapped, any notice before
+    Join and after the result.
+  - **Held sideways, the village bar is one row during play** (owner Q-LP89-1 (a)): Build, Train, Form … as icon and
+    word, 44 px high; the figures and reasons are in each button's card. (At 844x390 and wider the wide layout is
+    unchanged.)
   - With the goal card open, notices appear under it, and the open card is kept short enough that a notice still fits
     above the bottom plate (scroll inside the card for the rest). With the village or host drawer half open (upright,
     e.g. 390x844 or 375x667), a notice that does not fit between the card and the drawer appears under the card and under
@@ -429,7 +443,9 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
     order sheet up), notices wait: they come back when the order is sent or cancelled (Q-LP37-5 a). Their 45 s on
     screen does not run while they wait, so a long choice loses none of them (Q-LP39-1 a). When more than 3 came while
     you chose, one line says so: "While you chose: N notices — More → Notifications" (Q-LP39-1 b).
-  - A host's card → **March** keeps the castles behind one row, **"March on a flag castle (5) ›"**, so the map shows above
+  - A host's card → **March** lists **the nearest camps first** (owner r0ze 2026-12-11 Q-LP89-2 (a)): up to three,
+    nearest first, each "Barbarian camp · 8 tiles away · 300 defending" with **"March here"** (camps farther than a
+    march's 32 steps are not listed). Under them it keeps the castles behind one row, **"March on a flag castle (5) ›"**, so the map shows above
     the card (Q-LP36-1 a); press it to list them, with **"March here"** on each castle that you do not
     hold (your own nation's castle too, while a rival holds it), nearest first, each with its straight distance from the
     host ("Borealis's castle · 13 tiles away"); one press opens the march order with that castle as its destination,
@@ -453,7 +469,8 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
       and the sheet does not grow; a desktop shows both). In the march
       order your nation's drilled stance carries a tag: "Doctrine +10 %" (Aster's Brace), "+10.25 %" (Cinder's Assault),
       "+5 %" (Dunmar's Flank).
-  - Above that row, the March card lists **the unexplored marker** (recs-lp41-43, owner Q-LP42-4 a; Freeciv's goto
+  - Last, under the castles' row (owner Q-LP89-2 (a); it stood first, and a newcomer's first gold button sent the host
+    24 tiles away), the March card lists **the unexplored marker** (recs-lp41-43, owner Q-LP42-4 a; Freeciv's goto
     list): "The unexplored marker · 23 tiles away" (or "Take the marker from Dunmar", "Reinforce the marker"; when it is
     two marches from your village, "· stop 1 of 1 on the way" and the press goes to that stop) with **"March here"**,
     one press like a castle's. It is not listed after the result.

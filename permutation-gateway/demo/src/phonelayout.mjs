@@ -429,6 +429,9 @@ export function startPhoneLayout(doc = globalThis.document, choice = PHONE_LAYOU
   doc.addEventListener('click', e => { if (raceTap(e.target, doc)) doc.body.classList.toggle(RACE_FULL); }, true);
   // (phone-play, Q-LP89-1 (a)) a tap on a one-line notice shows its whole card; it then stays until closed
   doc.addEventListener('click', e => { if (lineTap(e.target)) lineToasts(doc); }, true);
+  // (and so does the keyboard's focus coming into it — Tab reaches its × —: its "View" is then a Tab away, and a card
+  //  that holds the focus is never taken away; WCAG 2.2 SC 2.1.1 Keyboard, SC 2.2.1 Timing Adjustable)
+  doc.addEventListener('focusin', e => { if (e.target?.matches?.(':focus-visible') && lineTap(e.target, true)) lineToasts(doc); }, true);
   // the goal card's own Show / Fold: the player's choice, an automatic fold is no longer undone
   doc.addEventListener('click', e => { if (e.target.closest?.('#demo-goal [data-dg="fold"]')) st.auto = null; }, true);
   // Q-LPP-2 (c): on a phone, the host card's March opens the order sheet of that host (the Hosts → March sheet)
@@ -824,10 +827,10 @@ export function lineRule(key, item = null) {
  */
 export const lineDue = (since, now, { open = false, busy = false, stay = false } = {}) => !open && !busy && !stay && Number.isFinite(since) && now - since >= LINE_MS;
 const lineState = { since: new Map(), open: new Set(), timer: null, watching: null };
-/** (phone-play) A tap on a one-line notice's words or mark (not its ×): its key is marked open. → whether it was one. */
-function lineTap(target) {
+/** (phone-play) A tap on a one-line notice's words or mark (not its ×) — or, with `focus`, the keyboard's focus on any of its controls: its key is marked open. → whether it was one. */
+function lineTap(target, focus = false) {
   const node = target?.closest?.('#feed > .toast[data-dpl-line]');
-  if (!node || target.closest('button, a')) return false;
+  if (!node || (!focus && target.closest('button, a'))) return false;
   lineState.open.add(node.dataset.key);
   return true;
 }
