@@ -226,6 +226,9 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
     "Reduced" or "Off", or with the system's reduced motion).
   - The guide's march and castle steps say "Defeat: the game is over" (or "Victory: …") with "Play again", and "While
     you wait" no longer suggests anything (no march, no Build or Train: see the "Looking ahead" line below, fix-lp84).
+  - The one "next thing" prompt (the top strip's pill; on a phone the row under the village plate) reads only "Game Over
+    · Play again": no "Guide n/6", no step, no "· N more", no steps button. The "To do this turn" tab is gone
+    (fix-result-guide, owner Q-LP86-3 (a)). Its press starts a new game, like the result screen's "Play again".
   - The goal warnings told before the end ("… wins in N turns unless you take one back", "under attack", "now holds 2
     of the 3 …") are closed: they leave the notice stack, and More → Notifications keeps them greyed. Success notices
     stay as they were.
