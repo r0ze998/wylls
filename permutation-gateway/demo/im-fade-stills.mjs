@@ -45,6 +45,8 @@ for (const spec of opt.view.split(',')) {
     const press = async (sel, ms = 8000) => { const l = page.locator(sel).first(); try { await l.waitFor({ state: 'visible', timeout: ms }); if (touch) await l.tap({ timeout: 3000 }); else await l.click({ timeout: 3000 }); return true; } catch { return false; } };
     const world = () => page.evaluate(async () => (await globalThis.__wyllsDemo.world()).summary());
     await page.goto(`${o}${pre}frontier/index.html?lang=en`);
+    // (a phone held sideways is asked to turn upright first: go on sideways, as its button offers)
+    if (touch && width > height) await press('text=Continue sideways anyway', 12_000);
     await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 30_000 });
     await page.waitForFunction(() => !document.getElementById('demo-cover'), null, { timeout: 15_000 }).catch(() => {});
     await press('[data-act="pick-faction"] >> nth=0');
