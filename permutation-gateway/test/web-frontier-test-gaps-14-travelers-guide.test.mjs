@@ -24,11 +24,11 @@ test('the guide (EN + JA) does not put the Travelers button at the bottom left; 
 
 test('the guide names the places pickSlot tries first, says it hides while covered, and that markers open a traveler', () => {
   const en = bullet(EN, '- **The list.**'), ja = bullet(JA, '- **一覧**');
-  // the page: phone order [above, under, beside], wide screen [beside, under, above, …]
-  assert.match(HUD, /pickSlot\(innerWidth < 760 \? \[above, under, beside\] : \[beside, under, above, \.\.\.next\]/);
+  // the page: phone order [above, under, beside], wide screen with the tag only its home right of the tag (fix-chips-plate, Q-LP85-1 (a)), else [beside, under, above, …]
+  assert.match(HUD, /pickSlot\(innerWidth < 760 \? \[above, under, beside\] : home \? \[homeAt\(\{ h \}\)\] : \[beside, under, above, \.\.\.next\]/);
   assert.match(en, /on a phone just above the card at the\s+bottom/);
-  assert.match(en, /on a wide screen beside the "Playable demo" tag or under the goal card/);
-  assert.match(ja, /スマホでは下の札のすぐ上、広い画面では「体験版」の札の横か目標の札の下/);
+  assert.match(en, /on a wide screen beside the "Playable demo" tag in the top row, its fixed place: it never moves onto the map/);
+  assert.match(ja, /スマホでは下の札のすぐ上、広い画面では上の段の「体験版」の札の横が決まった場所で、地図の上へは動きません/);
   // (the tag's words as the page shows them: 体験版 → "Playable demo")
   assert.match(TABLE, /"体験版": "Playable demo",/);
   assert.match(en, /hidden while a card or drawer\s+covers that place/);

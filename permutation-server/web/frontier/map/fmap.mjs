@@ -997,6 +997,17 @@ export class FrontierMap {
     const r = this.canvas?.getBoundingClientRect?.();
     return r ? (this.passNow?.placed ?? []).map(b => ({ x: b.x + r.left, y: b.y + r.top, width: b.w, height: b.h, moved: b.moved })) : [];
   }
+  /**
+   * (fix-chips-plate, owner Q-LP84B-1 (a), r0ze 2026-12-10 10:39) The name plate of the selected village as the last frame
+   * drew it: `{l, t, r, b}` in client px, or null (no village tile selected, or its plate was not drawn). The demo's
+   * Travelers / Relations buttons keep off it on an upright phone (travelhud.mjs, relhud.mjs).
+   */
+  selectedPlate() {
+    const s = this.selNow, r = this.canvas?.getBoundingClientRect?.();
+    if (!r || !s || !Number.isInteger(s.idx)) return null;
+    const b = (this.passNow?.placed ?? []).find(x => x.plate === `${s.p},${s.q},${s.idx}`);
+    return b ? { l: b.x + r.left, t: b.y + r.top, r: b.x + b.w + r.left, b: b.y + b.h + r.top } : null;
+  }
   /** The label pass of a frame at zoom `z` (`screen`: the labels stand upright on the flat canvas over the tilted board). */
   labelPass(z, screen = true) {
     const size = this.size(), hidden = this.hiddenLabels;
@@ -2815,6 +2826,7 @@ export class FrontierMap {
       // where this frame's words may stand (map/labelpass.mjs): clear of the HUD, of each other, and not on a tile whose pile is put away
       const pass = F.pass = this.labelPass(z, !!w);
       if (w) this.passNow = pass;
+      if (w) this.selNow = src.selected ?? null;   // (fix-chips-plate: selectedPlate reads the selection this pass was drawn with)
       realm?.(o);
       // (the wide land's name, one tag a direction, from afar: nearer, the land itself says where it is)
       if (wideLand && lod !== 'tile') paintWideTags(o, wideLand, { seen, zoom: z });

@@ -33,7 +33,8 @@ test('the page hands the seen town plates to the placer on an upright phone only
   assert.equal(fullTakenFor(false, doc, seen, box, base), base, 'desktop / sideways: the HUD boxes alone, as on main');
   // every search of the button reads that list: the full group, the full button alone and the chip
   assert.match(HUD, /pickGroup\(groupShapes\(w, h, rw, rh\), slotsFor, \{ w: innerWidth, h: innerHeight \}, fullTaken, hit\)/);
-  assert.match(HUD, /\} else at = pickSlot\(innerWidth < 760 \? \[above, under, beside\] : \[beside, under, above, \.\.\.next\], w, h, \{ w: innerWidth, h: innerHeight \}, fullTaken, hit\);/);
+  // (fix-chips-plate, owner Q-LP85-1 (a): a desktop with the tag asks only its home beside the tag)
+  assert.match(HUD, /\} else at = pickSlot\(innerWidth < 760 \? \[above, under, beside\] : home \? \[homeAt\(\{ h \}\)\] : \[beside, under, above, \.\.\.next\], w, h, \{ w: innerWidth, h: innerHeight \}, fullTaken, hit\);/);
   assert.match(HUD, /pickCompact\(mini, rm, usual, seen\(card\) \? box\(card\) : null, edge, view, fullTaken, hit, cur\)/);
   // the list is made before the searches, and `upright` is the chip's own test
   assert.ok(HUD.indexOf(FULL) > HUD.indexOf('upright = uprightPhone(view)') && HUD.indexOf(FULL) < HUD.indexOf('const rel = relBtn(), grouped'));

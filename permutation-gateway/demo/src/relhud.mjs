@@ -19,6 +19,8 @@ import { factionName } from '../../../permutation-server/web/frontier/fi18n.mjs'
 import { villageName } from '../../../permutation-server/web/frontier/map/plates.mjs';
 import { RELATION_HELP, RELATION_IDS, RELATION_TEXT, calmPair, relationOf, relationSvg } from '../../../permutation-server/web/frontier/map/relation.mjs';
 import { mapUnder, pickSlot } from './travelhud.mjs';
+import { desktopHome, uprightPhone } from './travelhud.mjs';
+import { SIDEWAYS } from './phonelayout.mjs';
 import { redrawLoop } from './redraw.mjs';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -275,7 +277,11 @@ export function startRelationsHud(doc = globalThis.document, { FS = null } = {})
     let at;
     if (btn.dataset.group && tb) at = { left: parseFloat(btn.style.left), top: parseFloat(btn.style.top) };
     else {
-      at = pickSlot(slots, w, h, { w: innerWidth, h: innerHeight }, taken, hit);
+      // (fix-chips-plate, owner Q-LP85-1 (a)) a desktop's fixed home: the top row beside the demo's tag, never the map;
+      //  (Q-LP84B-1 (a)) on an upright phone the selected village's name plate (map.selectedPlate) is a taken box
+      const home = desktopHome({ w: innerWidth, h: innerHeight }, !!globalThis.matchMedia?.(SIDEWAYS)?.matches) && seen(tag) ? [{ left: Math.max(box(tag).r, ...[tag.closest?.('.search-row')].filter(seen).map(e => box(e).r)) + 8, top: (box(tag).t + box(tag).b - h) / 2 }] : null;
+      const plate = uprightPhone({ w: innerWidth, h: innerHeight }) ? map?.selectedPlate?.() ?? null : null;
+      at = pickSlot(home ?? slots, w, h, { w: innerWidth, h: innerHeight }, plate ? [...taken, plate] : taken, hit);
       btn.classList.toggle('placed', !!at);
       if (at) { if (btn.style.left !== `${at.left}px`) btn.style.left = `${at.left}px`; if (btn.style.top !== `${at.top}px`) btn.style.top = `${at.top}px`; }
     }

@@ -14,6 +14,9 @@
 //                strip above the card — town plates count as taken there. It is the full button again once that has room.
 //                (fix-503-btn3, owner Q-503B2-1 (b), r0ze 2026-12-09 21:34) On an upright phone the town plates are taken
 //                boxes for the full button too; on a desktop and a phone held sideways a plate is map for it, as before.
+//                (fix-chips-plate, owner Q-LP84B-1 (a), r0ze 2026-12-10 10:39) On an upright phone the selected village's
+//                name plate on the map is a taken box too. (Q-LP85-1 (a), 10:58) On a desktop the button and Relations
+//                have a fixed home in the top row beside the demo's tag; they never move into the map.
 //                It lives under the page's HUD, so it can never be on top of a control.
 //   the panel    who it is, where it walks, Talk (the next of its 3 lines; which line is next is saved in the demo's
 //                save, section `travelers`, v 1) and, while it is visiting your village, Trade: buy or sell 10 ore at
@@ -26,6 +29,7 @@ import { LINES } from '../../screens/travelers.mjs';
 import { redrawLoop } from './redraw.mjs';
 import { inCover } from './loadcover.mjs';
 import { COVER_ID } from './loadcover.mjs';
+import { SIDEWAYS } from './phonelayout.mjs';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -152,6 +156,13 @@ export function pickGroup(shapes, slotsFor, view, taken = [], hit = () => true, 
  * upright (not wider than tall). Only there may the Travelers button shrink to its compact chip. Pure.
  */
 export const uprightPhone = view => view.w < 760 && view.h >= view.w;
+/**
+ * (fix-chips-plate, owner Q-LP85-1 (a), r0ze 2026-12-10 10:58) A desktop for the buttons' fixed home: the page's wide layout
+ * (≥ 760 px) and not a phone held sideways (`sideways`: phonelayout.mjs SIDEWAYS matches — an 844x390 phone has the wide
+ * layout too, but its top row has no room: phones keep the slot finder). Pure.
+ */
+export const desktopHome = (view, sideways) => view.w >= 760 && !sideways;
+const sidewaysNow = () => !!globalThis.matchMedia?.(SIDEWAYS)?.matches;
 /**
  * (fix-503-btn2, owner Q-503B-1 (a)) The compact Travelers chip's place, asked only when the full button fits nowhere on an
  * upright phone (#503's taller goal card + a turn summary left a 30 px gap: verify-lane-d3 F-1). `mini` = the chip's {w, h};
@@ -350,6 +361,17 @@ export function startTravelHud(doc = globalThis.document) {
     //  the FULL button (and its group) too, not only for the chip; desktop and sideways keep main's rule (a plate is map there)
     const plates = upright ? [...doc.querySelectorAll('#demo-castles .demo-castle')].filter(seen).map(box).filter(b => b.r > b.l && b.b > b.t) : [];
     const fullTaken = upright ? [...taken, ...plates] : taken;
+    // (fix-chips-plate, owner Q-LP84B-1 (a), r0ze 2026-12-10 10:39) on an upright phone the selected village's name plate —
+    //  drawn on the map's canvas, so no element to find (map.selectedPlate) — is a taken box for the button and its group too
+    const selPlate = upright ? map?.selectedPlate?.() ?? null : null;
+    if (selPlate) fullTaken.push(selPlate);
+    // (fix-chips-plate, owner Q-LP85-1 (a), r0ze 2026-12-10 10:58) a desktop's fixed home: the top row, beside the demo's
+    //  tag (a row, else Relations under Travelers there) — never a mid-map slot; with no room there it is hidden. Right of the
+    //  tag's search row when that ends later (the Japanese tag is shorter than its row: "beside" was on the row there)
+    const home = desktopHome(view, sidewaysNow()) && !!beside;
+    const homeLeft = home ? Math.max(box(tag).r, ...[tag.closest?.('.search-row')].filter(seen).map(e => box(e).r)) + 8 : 0;
+    // (in a column Travelers keeps the tag's line and Relations goes under it — not up into the top bar)
+    const homeAt = sh => ({ left: homeLeft, top: (box(tag).t + box(tag).b - (sh.kind === 'col' ? sh.parts[0].h : sh.h)) / 2 });
     // (recs-lp41-43, owner Q-LP42-2 (b): the Relations button is placed here WITH this one — one group, one slot finder —
     //  so it keeps its place beside Travelers. Where the group stands now comes first while it is still free map: it
     //  moves only when it must (fix-relations2's rule, now for both). The slots are this button's own, for the group's box)
@@ -363,7 +385,7 @@ export function startTravelHud(doc = globalThis.document) {
         const nx = innerWidth < 760 ? [] : Array.from({ length: 8 }, (_, i) => ({ left: col, top: innerHeight - 170 - sh.h - i * 44 }));
         const bs = seen(tag) ? { left: box(tag).r + 8, top: (box(tag).t + box(tag).b - sh.h) / 2 } : null;
         const now = cur && rel.dataset.group === sh.kind && Number.isFinite(cur.left) && Number.isFinite(cur.top) ? cur : null;
-        return [now, ...(innerWidth < 760 ? [ab, under, bs] : [bs, under, ab, ...nx])];
+        return home ? [homeAt(sh)] : [now, ...(innerWidth < 760 ? [ab, under, bs] : [bs, under, ab, ...nx])];
       };
       const g = pickGroup(groupShapes(w, h, rw, rh), slotsFor, { w: innerWidth, h: innerHeight }, fullTaken, hit);
       at = g ? g.parts[0] : null;
@@ -375,7 +397,7 @@ export function startTravelHud(doc = globalThis.document) {
         if (rel.dataset.gtop !== String(g.top)) rel.dataset.gtop = String(g.top);
         rel.classList.add('placed');
       } else if (rel.dataset.group) delete rel.dataset.group;
-    } else at = pickSlot(innerWidth < 760 ? [above, under, beside] : [beside, under, above, ...next], w, h, { w: innerWidth, h: innerHeight }, fullTaken, hit);
+    } else at = pickSlot(innerWidth < 760 ? [above, under, beside] : home ? [homeAt({ h })] : [beside, under, above, ...next], w, h, { w: innerWidth, h: innerHeight }, fullTaken, hit);
     // (fix-503-btn2, owner Q-503B-1 (a)) an upright phone where the full button fits nowhere: the compact chip, in the usual
     //  places, then right of the goal card, then the strip above it; the town plates are taken boxes for it
     let compact = false, bh = h;

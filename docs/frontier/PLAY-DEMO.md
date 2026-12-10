@@ -1240,10 +1240,12 @@ They walk 3 tiles a turn and rest 2 turns at each stop. A traveler cannot be att
 march: "Travelers cannot be attacked and never block a march."
 
 - **The list.** The "Travelers" button lists them all. It stands on open map only (on a phone just above the card at the
-  bottom, on a wide screen beside the "Playable demo" tag or under the goal card) and is hidden while a card or drawer
+  bottom, on a wide screen beside the "Playable demo" tag in the top row, its fixed place: it never moves onto the map;
+  fix-chips-plate, owner Q-LP85-1 a) and is hidden while a card or drawer
   covers that place (with the goal card open on a small phone, fold the card). On a phone held upright, when the full
   button has no room anywhere, it shrinks to a pack icon with the number of visitors (also right of the goal card or just
-  above it) and grows back once there is room. On an upright phone it never stands over a town's name plate. It says "Travelers · 1 visiting" while one
+  above it) and grows back once there is room. On an upright phone it never stands over a town's name plate, nor over the selected village's name plate on the map
+  (owner Q-LP84B-1 a). It says "Travelers · 1 visiting" while one
   is near you; the walking marker on the map opens a traveler too. Press a traveler to open its panel, which has "Talk" and "Trade".
 - **Visiting.** A traveler within 1 province of your village is visiting: "Visiting your village — you can trade now."
   One unbroken run of such turns is one visit.
@@ -1268,7 +1270,9 @@ Your own village keeps its gold double rule; bandit camps keep their tents and t
 no nation's). In this world no nation makes a pact, so every other nation is hostile.
 
 The **"Relations"** button stands right beside "Travelers": the two move together, on open map only ("Relations · 2
-fighting you" while two nations are fighting yours; recs-lp41-43, owner Q-LP42-2 b). It opens a card: your nation and
+fighting you" while two nations are fighting yours; recs-lp41-43, owner Q-LP42-2 b). On a wide screen both keep the top
+row beside the "Playable demo" tag (Relations under Travelers when the row is too long); on an upright phone neither
+stands over the selected village's name plate (fix-chips-plate, owner Q-LP85-1 a, Q-LP84B-1 a). It opens a card: your nation and
 always your own villages, pacts (none here), every hostile nation — the ones fighting you now first — with the villages
 of theirs the map shows now ("none of their villages on screen now" when it shows none), then the neutral camps and
 travelers. "Fighting you" counts every province the page has read, not only the screen (owner Q-LP42-1 a). "Marks on
