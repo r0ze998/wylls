@@ -1318,7 +1318,9 @@ march: "Travelers cannot be attacked and never block a march."
   On an upright phone the map is also moved down a little while the page loads, so that no traveler's marker starts
   under the goal card; once the loading cover lifts nothing moves by itself before you join, and after you join the
   check is made once more when the camera has landed on your village — never after you drag or pinch, and not while
-  the card is unfolded (fix-503, owner Q-503T-1 (a), Q-503B3-1 (a); `travelhud.mjs` `cardWhen`). It says "Travelers · 1 visiting" while one
+  the card is unfolded (fix-503, owner Q-503T-1 (a), Q-503B3-1 (a); `travelhud.mjs` `cardWhen`). Once the camera has rested
+  on your village for 2.5 s that landing is over: a traveler who walks under the card later moves nothing (it is still in
+  the Travelers list; fix-lp89, `cardLanded`). It says "Travelers · 1 visiting" while one
   is near you; the walking marker on the map opens a traveler too. Press a traveler to open its panel, which has "Talk" and "Trade".
 - **Visiting.** A traveler within 1 province of your village is visiting: "Visiting your village — you can trade now."
   One unbroken run of such turns is one visit.

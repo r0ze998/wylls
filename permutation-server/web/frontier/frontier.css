@@ -2969,6 +2969,18 @@ body .hand-pop[data-pop="expedition-compose"][data-mode="card"] {
   html[lang="en"] .strip-r .attn-long > strong { white-space: normal; overflow: visible; }
   html[lang="en"] .strip-r .attn-long > .next-more { display: none; }
 }
+/* (fix-lp89, loop-play89 LP89-2 — owner rule of thumb Q-CLAR-1 x / Q-VTP7-1 b: a text that would get under ~120 px takes a row
+   of its own) At 768 × 1024 the guide chip is as wide as the strip lets it be (159 px) and 「Guide 1/6」 beside the step left
+   the step 8 px — 「O / p」, a letter a line. Up to 1099 px the count stands on its own row over the step, both in the chip's
+   middle column, so the step has the whole column (≈ 100 px at 768, two lines in English as above). */
+@media (min-width: 760px) and (max-width: 1099px) {
+  .strip-r .next-btn:has(> .next-kicker) { display: inline-grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 5px; row-gap: 0; align-content: center; height: auto; min-height: 32px; padding: 1px 5px 1px 3px; }
+  .strip-r .next-btn:has(> .next-kicker) > .next-ic { grid-row: 1 / 3; grid-column: 1; }
+  .strip-r .next-btn:has(> .next-kicker) > .next-go { grid-row: 1 / 3; grid-column: 3; }
+  .strip-r .next-btn:has(> .next-kicker) > .next-kicker { grid-column: 2; padding-right: 0; border-right: 0; font-size: var(--t0); line-height: 1.05; }
+  .strip-r .next-btn:has(> .next-kicker) > .attn-long { grid-column: 2; }
+  .strip-r .next-btn:has(> .next-kicker) > .attn-long > .next-more { display: none; }
+}
 /* the troop cards with their costs: four columns of 79 px broke the English lines into 5–9 lines each
    (「Heavy / mounted. / Strong / against / ranged / (×1.5). …」) and 「Crossbowman」 ran out of its card. In English
    they stand two to a row, the picture beside the text. */

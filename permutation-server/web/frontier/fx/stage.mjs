@@ -508,8 +508,10 @@ export function playReveal(fx, { tiles = [], seed = 'reveal', caption = true } =
     const last = list.reduce((a, t) => Math.max(a, t.at), 0);
     const delay = Math.max(0.3, last * 0.5);
     fx.play('tag', { q: mid.q, r: mid.r, text: L`新しく ${fmtNum(list.length)} マスを測量しました`, icon: 'chart', tone: 'ivory', lift: 1.2, delay, dur: 2.4, seed });
-    // (the caption's own tile: what the map says there makes way for as long as the caption stands)
-    try { const at = locate(mid.q, mid.r); if (at) fx.hush({ p: at.p, q: at.q, tile: at.idx }, 2.4, delay); } catch { /* a tile outside the opened world */ }
+    // (the caption's own tile: what the map says there makes way for as long as the caption stands — but for the viewer's own
+    //  village, whose plate stays and has the caption above it: fix-lp87 LP87-4 hushNotOwn; fix-lp89 / D-merge-train-16 — the
+    //  survey caption still hushed it for a frame, 2 of 11 fix-lp87-check runs on train 23)
+    try { const at = locate(mid.q, mid.r); if (at) hushNotOwn(fx, { p: at.p, q: at.q, tile: at.idx }, 2.4, delay); } catch { /* a tile outside the opened world */ }
   }
 }
 
