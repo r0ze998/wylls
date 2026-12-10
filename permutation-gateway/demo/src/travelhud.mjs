@@ -14,6 +14,14 @@
 //                strip above the card — town plates count as taken there. It is the full button again once that has room.
 //                (fix-503-btn3, owner Q-503B2-1 (b), r0ze 2026-12-09 21:34) On an upright phone the town plates are taken
 //                boxes for the full button too; on a desktop and a phone held sideways a plate is map for it, as before.
+//                (fix-chips-plate, owner Q-LP84B-1 (a), r0ze 2026-12-10 10:39) On an upright phone the selected village's
+//                name plate on the map is a taken box too. (Q-LP85-1 (a), 10:58) On a desktop the button and Relations
+//                have a fixed home in the top row beside the demo's tag; they never move into the middle of the map.
+//                (fix-chips-plate2, owner Q-VPR687-1 (a), r0ze 2026-12-10 18:02) Where that home cannot be used — the turn
+//                dial covers it on windows of about 760–1000 px, a notice lies on it — they stand in the bottom-left
+//                corner (PR #675's last slot). Travelers first: Relations never stands there while Travelers is hidden.
+//                (★ Q-FCP2-1, not an owner decision yet) While the village bar covers that corner too they take the old
+//                places low on the left (above the bar, else beside the left column), so they are never hidden all game.
 //                It lives under the page's HUD, so it can never be on top of a control.
 //   the panel    who it is, where it walks, Talk (the next of its 3 lines; which line is next is saved in the demo's
 //                save, section `travelers`, v 1) and, while it is visiting your village, Trade: buy or sell 10 ore at
@@ -26,6 +34,8 @@ import { LINES } from '../../screens/travelers.mjs';
 import { redrawLoop } from './redraw.mjs';
 import { inCover } from './loadcover.mjs';
 import { COVER_ID } from './loadcover.mjs';
+import { SIDEWAYS } from './phonelayout.mjs';
+import { FS } from '../../../permutation-server/web/frontier/fstate.mjs';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -152,6 +162,81 @@ export function pickGroup(shapes, slotsFor, view, taken = [], hit = () => true, 
  * upright (not wider than tall). Only there may the Travelers button shrink to its compact chip. Pure.
  */
 export const uprightPhone = view => view.w < 760 && view.h >= view.w;
+/**
+ * (fix-687-n4, verify-687-delta N-4) The page's HUD pieces that move with the map's camera: the home pointer (map/homepointer.mjs,
+ * at the screen's edge toward your village). Like the map-drawn plates, they are left out of what decides `data-foot-top`.
+ */
+export const CAMERA_HUD = '.home-pointer';
+/**
+ * (fix-687-n4, verify-687-delta N-4) Publish the buttons' plate-free place for the map's foot inset (hud/insets.mjs reads
+ * `data-foot-top`): `parts` — [Travelers' {top}, Relations' {top}] (a group) or [Travelers' {top}] (alone), 'none' (no
+ * plate-free place: the inset counts neither), or null (not a phone layout: the attribute is removed, the live box is read).
+ * Only changed values are written.
+ */
+export function setFootTops(list, rel, parts) {
+  const put = (el, v) => { if (!el) return; if (v === null) { if (el.dataset.footTop !== undefined) delete el.dataset.footTop; } else if (el.dataset.footTop !== v) el.dataset.footTop = v; };
+  const v = i => (parts === null ? null : parts === 'none' || !parts[i] || parts[i] === 'none' ? 'none' : String(Math.round(parts[i].top)));
+  put(list, v(0));
+  if (rel) put(rel, v(1));
+}
+/**
+ * (fix-chips-plate, owner Q-LP85-1 (a), r0ze 2026-12-10 10:58) A desktop for the buttons' fixed home: the page's wide layout
+ * (≥ 760 px) and not a phone held sideways (`sideways`: phonelayout.mjs SIDEWAYS matches — an 844x390 phone has the wide
+ * layout too, but its top row has no room: phones keep the slot finder). Pure.
+ */
+export const desktopHome = (view, sideways) => view.w >= 760 && !sideways;
+const sidewaysNow = () => !!globalThis.matchMedia?.(SIDEWAYS)?.matches;
+/**
+ * (fix-chips-plate2, owner Q-VPR687-1 (a), r0ze 2026-12-10 18:02: TRAVELERS FIRST) The Relations button's slots on a desktop
+ * when it places itself (relhud.mjs: no group with Travelers), in order. `trav`: 'wait' — the Travelers button is up but has
+ * no place: Relations takes none (it never stands at the home or in the corner while Travelers is hidden); a box
+ * {l, t, r, b} — Travelers stands alone: beside, under, above it first; null — no Travelers button. `home`: the top-row
+ * home ({left, top}) or null (no tag: before joining, where `old`, the slots of before, stay); `corner`: the bottom-left
+ * corner; `low` (★ Q-FCP2-1, not an owner decision yet): the old places low on the left, asked when the village bar
+ * covers the corner too; `h`: the button's height. Pure.
+ */
+export function relDeskSlots(trav, home, corner, old, h, low = []) {
+  if (trav === 'wait') return [];
+  const by = trav ? [{ left: trav.r + 8, top: (trav.t + trav.b - h) / 2 }, { left: trav.l, top: trav.b + 8 }, { left: trav.l, top: trav.t - h - 8 }] : [];
+  return home ? [...by, home, corner, ...low] : [...old, corner];
+}
+
+/**
+ * (fix-chips-plate, owner Q-LP84B-1 (a), r0ze 2026-12-10 10:39) Whether a label-pass `place(ax, ay, box, o)` call is the name
+ * plate of the village tile `u` — map/plates.mjs paintPlates places it anchored on the tile with `{keep: false, reach}`
+ * (150 for the viewer's own village, else unset), never `free`. The Seat's plate has no `reach` and stands on a camp, the
+ * build ring is `free`, the other labels keep or reach otherwise. Pure.
+ */
+export const villagePlateCall = (ax, ay, o, u) => !!u && ax === u.x && ay === u.y && !!o && o.keep === false && !o.free && Object.hasOwn(o, 'reach') && (o.reach === undefined || o.reach === 150);
+/**
+ * (fix-chips-plate, owner Q-LP84B-1 (a)) The selected village's name plate is drawn on the map's canvas, so there is no element
+ * to find. On the map's prototype `P` (FrontierMap.prototype; the demo's bundle only): each SCREEN label pass of a frame
+ * (`labelPass(z, true)`) is watched for that plate's `place` (villagePlateCall; the selected tile from `fs.selected`, the
+ * tile from the map's own drawn model), and `map.selectedPlate()` answers its box as placed — `{l, t, r, b}` in client
+ * px — or null (no village tile selected, or its plate not placed in the last frame). Once.
+ */
+export function watchSelectedPlate(P, fs = FS) {
+  if (!P || P.selectedPlate || typeof P.labelPass !== 'function') return;
+  const lp = P.labelPass;
+  P.labelPass = function (z, screen = true, ...rest) {
+    const pass = lp.call(this, z, screen, ...rest);
+    if (!screen || typeof pass?.place !== 'function') return pass;
+    const s = fs?.selected, seen = this.plateSeen = { box: null };
+    const u = s && Number.isInteger(s.idx) ? (this.art?.liveNow?.tiles ?? []).find(t => t.p === s.p && t.pq === s.q && t.idx === s.idx && t.state === 1 && t.site !== undefined) : null;
+    if (!u) return pass;
+    const place = pass.place;
+    pass.place = (ax, ay, b, o) => {
+      const n = pass.placed?.length ?? 0, at = place(ax, ay, b, o);
+      if (at && villagePlateCall(ax, ay, o, u) && (pass.placed?.length ?? 0) > n) seen.box = pass.placed[n];
+      return at;
+    };
+    return pass;
+  };
+  P.selectedPlate = function () {
+    const b = this.plateSeen?.box, r = b ? this.canvas?.getBoundingClientRect?.() : null;
+    return r ? { l: b.x + r.left, t: b.y + r.top, r: b.x + b.w + r.left, b: b.y + b.h + r.top } : null;
+  };
+}
 /**
  * (fix-503-btn2, owner Q-503B-1 (a)) The compact Travelers chip's place, asked only when the full button fits nowhere on an
  * upright phone (#503's taller goal card + a turn summary left a 30 px gap: verify-lane-d3 F-1). `mini` = the chip's {w, h};
@@ -292,6 +377,7 @@ export function startTravelHud(doc = globalThis.document) {
   const loop = redrawLoop(doc);
   const P = FrontierMap.prototype, draw = P.draw;
   P.draw = function (...a) { map = this; return draw.apply(this, a); };
+  watchSelectedPlate(P);
   const section = globalThis.__wyllsDemo?.section;
   let talk = readTalk(section?.get?.(SECTION));
 
@@ -350,6 +436,23 @@ export function startTravelHud(doc = globalThis.document) {
     //  the FULL button (and its group) too, not only for the chip; desktop and sideways keep main's rule (a plate is map there)
     const plates = upright ? [...doc.querySelectorAll('#demo-castles .demo-castle')].filter(seen).map(box).filter(b => b.r > b.l && b.b > b.t) : [];
     const fullTaken = upright ? [...taken, ...plates] : taken;
+    // (fix-chips-plate, owner Q-LP84B-1 (a), r0ze 2026-12-10 10:39) on an upright phone the selected village's name plate —
+    //  drawn on the map's canvas, so no element to find (map.selectedPlate: watchSelectedPlate) — is a taken box for the button and its group too
+    const selPlate = upright ? map?.selectedPlate?.() ?? null : null;
+    if (selPlate) fullTaken.push(selPlate);
+    // (fix-chips-plate, owner Q-LP85-1 (a), r0ze 2026-12-10 10:58) a desktop's fixed home: the top row, beside the demo's
+    //  tag (a row, else Relations under Travelers there) — never a mid-map slot; with no room there the bottom-left corner
+    //  below (fix-chips-plate2, owner Q-VPR687-1 (a), r0ze 2026-12-10 18:02), and hidden only when that is taken too. Right of the
+    //  tag's search row when that ends later (the Japanese tag is shorter than its row: "beside" was on the row there)
+    const home = desktopHome(view, sidewaysNow()) && !!beside;
+    const homeLeft = home ? Math.max(box(tag).r, ...[tag.closest?.('.search-row')].filter(seen).map(e => box(e).r)) + 8 : 0;
+    // (in a column Travelers keeps the tag's line and Relations goes under it — not up into the top bar)
+    // (fix-687-f2, verify-pr687b F-2: under Travelers, Relations stands beside the goal card. In Japanese the search row
+    //  ends at x 316 and the card at 322, so the home's edge — 324 — was 2 px from the card where every button keeps 4
+    //  (`pickSlot`), and the column was refused always: at 1280x800 the pair left the top row for mid-map once both labels
+    //  were long. The COLUMN starts at least those 4 px right of the card — JA 326; EN 345, as before. The row's edge, the
+    //  card and the 4 px rule are unchanged)
+    const homeAt = sh => ({ left: sh.kind === 'col' && seen(card) ? Math.max(homeLeft, Math.ceil(box(card).r) + 4) : homeLeft, top: (box(tag).t + box(tag).b - (sh.kind === 'col' ? sh.parts[0].h : sh.h)) / 2 });
     // (recs-lp41-43, owner Q-LP42-2 (b): the Relations button is placed here WITH this one — one group, one slot finder —
     //  so it keeps its place beside Travelers. Where the group stands now comes first while it is still free map: it
     //  moves only when it must (fix-relations2's rule, now for both). The slots are this button's own, for the group's box)
@@ -365,7 +468,7 @@ export function startTravelHud(doc = globalThis.document) {
         const nx = innerWidth < 760 ? [] : Array.from({ length: 8 }, (_, i) => ({ left: col, top: innerHeight - 170 - sh.h - i * 44 }));
         const bs = seen(tag) ? { left: box(tag).r + 8, top: (box(tag).t + box(tag).b - sh.h) / 2 } : null;
         const now = cur && rel.dataset.group === sh.kind && Number.isFinite(cur.left) && Number.isFinite(cur.top) ? cur : null;
-        return [now, ...(innerWidth < 760 ? [ab, under, bs] : [bs, under, ab, ...nx])];
+        return home ? [homeAt(sh)] : [now, ...(innerWidth < 760 ? [ab, under, bs] : [bs, under, ab, ...nx])];
       };
       const g = pickGroup(groupShapes(w, h, rw, rh), slotsFor, { w: innerWidth, h: innerHeight }, fullTaken, hit);
       at = g ? g.parts[0] : null;
@@ -377,7 +480,7 @@ export function startTravelHud(doc = globalThis.document) {
         if (rel.dataset.gtop !== String(g.top)) rel.dataset.gtop = String(g.top);
         rel.classList.add('placed');
       } else if (rel.dataset.group) delete rel.dataset.group;
-    } else at = pickSlot(innerWidth < 760 ? [above, under, beside] : [beside, under, above, ...next], w, h, { w: innerWidth, h: innerHeight }, fullTaken, hit);
+    } else at = pickSlot(innerWidth < 760 ? [above, under, beside] : home ? [homeAt({ h })] : [beside, under, above, ...next], w, h, { w: innerWidth, h: innerHeight }, fullTaken, hit);
     // (fix-503-btn2, owner Q-503B-1 (a)) an upright phone where the full button fits nowhere: the compact chip, in the usual
     //  places, then right of the goal card, then the strip above it; the town plates are taken boxes for it
     let compact = false, bh = h;
@@ -421,8 +524,39 @@ export function startTravelHud(doc = globalThis.document) {
       if (list.getAttribute('aria-label') !== words) list.setAttribute('aria-label', words);
       if (list.title !== words) list.title = words;
     } else if (list.hasAttribute('aria-label') || list.hasAttribute('title')) { list.removeAttribute('aria-label'); list.removeAttribute('title'); }
+    // (fix-chips-plate2, owner Q-VPR687-1 (a), r0ze 2026-12-10 18:02) a desktop whose home AND corner are both refused.
+    //  ★ Q-FCP2-1 (NOT an owner decision yet): the village bar covers the corner while it is open — 768x1024, 900x700 —
+    //  so the pair then takes the old places low on the left: just above whatever stands at the bottom left, then beside
+    //  the left column from low to high (`lowLeft`) — never hidden for a whole game.
+    //  TRAVELERS FIRST: where the pair fits together nowhere, Travelers alone — the home, the corner, then those places.
+    //  Relations then places itself after it or hides (relhud.mjs, relDeskSlots): never there while Travelers is hidden.
+    //  (Kept apart from #675's corner block above, so the two PRs merge in either order; full size: `compact` is false here)
+    if (!at && desktopHome(view, sidewaysNow())) {
+      const lowLeft = sh => (home ? [{ left: edge, top: low - sh.h - 8 }, ...Array.from({ length: 8 }, (_, i) => ({ left: col, top: innerHeight - 170 - sh.h - i * 44 }))] : []);
+      const g = grouped && home ? pickGroup(groupShapes(w, h, Math.ceil(rel.offsetWidth), Math.ceil(rel.offsetHeight)), lowLeft, view, fullTaken, hit) : null;
+      if (g) {
+        at = g.parts[0];
+        Object.assign(rel.style, { left: `${g.parts[1].left}px`, top: `${g.parts[1].top}px` });
+        Object.assign(rel.dataset, { group: g.kind, gtop: String(g.top) });
+        rel.classList.add('placed');
+      } else at = pickSlot([...(grouped ? [home ? homeAt({ h }) : null, corner(h)] : []), ...lowLeft({ h })], w, h, view, fullTaken, hit);
+    }
     list.classList.toggle('placed', !!at);
     if (at) { const l = `${at.left}px`, t = `${at.top}px`; if (list.style.left !== l) list.style.left = l; if (list.style.top !== t) list.style.top = t; }
+    // (fix-687-n4, verify-687-delta N-4) what the map's foot inset reads for these buttons on a phone (hud/insets.mjs
+    //  `footBox`): the place the finder would give them with NO map-drawn plate taken (the selected village's plate,
+    //  Q-LP84B-1 (a); the town plates, Q-503B2-1 (b)) and no memory of where they stand now — never the place they
+    //  moved to for a plate. The plates move with the camera and the camera reads the inset: when the inset read the
+    //  live box, a plate on the buttons moved them off the sheet's edge, the inset shrank, the map re-aimed, the plate
+    //  left, the buttons came back, the inset grew... (390x844, 7 round trips in 5 s). The placement itself is unchanged
+    //  (the home pointer too: it stands at the screen's edge toward the village, so it moves with the camera — CAMERA_HUD)
+    if (innerWidth < 760) {
+      const cam = [...doc.querySelectorAll(CAMERA_HUD)], footTaken = [...doc.querySelectorAll(HUD)].filter(e => seen(e) && !cam.includes(e)).map(box).filter(b => b.r > b.l && b.b > b.t);
+      const footHit = b => { for (const fx of [0.04, 0.5, 0.96]) for (const fy of [0.1, 0.5, 0.9]) { if (!mapUnder(doc.elementsFromPoint(b.l + (b.r - b.l) * fx, b.t + (b.b - b.t) * fy), isMap, list, panel, relBtn(), relPanel(), ...cam)) return false; } return true; };
+      setFootTops(list, grouped ? rel : null, grouped
+        ? pickGroup(groupShapes(w, h, Math.ceil(rel.offsetWidth), Math.ceil(rel.offsetHeight)), sh => [{ left: edge, top: low - sh.h - 8 }, under, seen(tag) ? { left: box(tag).r + 8, top: (box(tag).t + box(tag).b - sh.h) / 2 } : null], view, footTaken, footHit)?.parts ?? 'none'
+        : [pickSlot([above, under, beside], w, h, view, footTaken, footHit) ?? 'none']);
+    } else setFootTops(list, grouped ? rel : null, null);
     if (!panel.hidden) {   // the open panel: under the button where that is clear of the bottom card and the tabs, else above it
       const top = at ? at.top + bh + 6 : 150, ph = Math.min(panel.scrollHeight + 4, innerHeight * 0.6), floor = Math.max(120, low - 8);
       const x = Math.round(Math.max(8, Math.min(at ? at.left : edge, innerWidth - panel.offsetWidth - 8))), xr = x + panel.offsetWidth;

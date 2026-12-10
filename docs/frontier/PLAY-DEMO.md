@@ -1307,14 +1307,14 @@ They walk 3 tiles a turn and rest 2 turns at each stop. A traveler cannot be att
 march: "Travelers cannot be attacked and never block a march."
 
 - **The list.** The "Travelers" button lists them all. It stands on open map only (on a phone just above the card at the
-  bottom, on a wide screen beside the "Playable demo" tag or under the goal card) and is hidden while a card or drawer
-  covers that place (with the goal card open on a small phone, fold the card).
-  Those are the first places tried. When they are taken it moves to the next free one — on a phone under the goal card
-  or beside the tag (so near the top before you join), on a wide screen just above the plate in the lower corner or
-  beside the left column — so it can change place while a notice or a camera move covers its spot (`travelhud.mjs`
-  `pickSlot`; loop-play87 LP87-3; the owner's answer Q-LP87-2 (a), keep it on the top row, is not on main yet). On a phone held upright, when the full
+  bottom, on a wide screen beside the "Playable demo" tag in the top row, its fixed place — where that place cannot be used (the turn dial covers it in a window of about 760–1000 px, or a notice lies on it) it stands in the bottom-left corner (while the open village bar covers that corner too: just above the bar, or beside the left column), so it is never hidden for a whole game;
+  fix-chips-plate, owner Q-LP85-1 a, Q-VPR687-1 a) and is hidden while a card or drawer
+  covers that place (with the goal card open on a small phone, fold the card). On a phone held upright, when the full
   button has no room anywhere, it shrinks to a pack icon with the number of visitors (also right of the goal card or just
-  above it) and grows back once there is room. On an upright phone it never stands over a town's name plate.
+  above it) and grows back once there is room. On an upright phone it never stands over a town's name plate, nor over the selected village's name plate on the map
+  (owner Q-LP84B-1 a). When it steps aside for a name plate after you join, the map does not re-frame your village for its
+  new place: the map always keeps room for it on the sheet's edge, so the button and the camera never push each other
+  back and forth (fix-687-n4; `travelhud.mjs` `setFootTops`, `hud/insets.mjs` `footBox`).
   On an upright phone the map is also moved down a little while the page loads, so that no traveler's marker starts
   under the goal card; once the loading cover lifts nothing moves by itself before you join, and after you join the
   check is made once more when the camera has landed on your village — never after you drag or pinch, and not while
@@ -1343,7 +1343,9 @@ Your own village keeps its gold double rule; bandit camps keep their tents and t
 no nation's). In this world no nation makes a pact, so every other nation is hostile.
 
 The **"Relations"** button stands right beside "Travelers": the two move together, on open map only ("Relations · 2
-fighting you" while two nations are fighting yours; recs-lp41-43, owner Q-LP42-2 b). It opens a card: your nation and
+fighting you" while two nations are fighting yours; recs-lp41-43, owner Q-LP42-2 b). On a wide screen both keep the top
+row beside the "Playable demo" tag (Relations under Travelers when the row is too long), or the bottom-left corner when that place cannot be used — Travelers first: Relations never stands there while Travelers is hidden; on an upright phone neither
+stands over the selected village's name plate (fix-chips-plate, owner Q-LP85-1 a, Q-LP84B-1 a, Q-VPR687-1 a). It opens a card: your nation and
 always your own villages, pacts (none here), every hostile nation — the ones fighting you now first — with the villages
 of theirs the map shows now ("none of their villages on screen now" when it shows none), then the neutral camps and
 travelers. "Fighting you" counts every province the page has read, not only the screen (owner Q-LP42-1 a). "Marks on

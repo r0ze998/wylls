@@ -107,7 +107,8 @@ test('Q-LP42-2 (b): one slot finder for the group — a row, else a column; Rela
   assert.match(t, /rel\.dataset\.group = g\.kind/);
   assert.match(r, /if \(btn\.dataset\.group && tb\) at = \{ left: parseFloat\(btn\.style\.left\), top: parseFloat\(btn\.style\.top\) \};/);
   // (where the group stands now first: it moves only when it must)
-  assert.match(t, /return \[now, \.\.\.\(innerWidth < 760/);
+  // (fix-chips-plate, owner Q-LP85-1 (a): but a desktop with the demo's tag has one fixed home, beside it)
+  assert.match(t, /return home \? \[homeAt\(sh\)\] : \[now, \.\.\.\(innerWidth < 760/);
   // (a new width of either button is placed at once, not after the 200 ms wait: the two overlapped for that frame)
   assert.match(t, /if \(sizes === lastSizes && Date\.now\(\) - placedAt < 200\)/);
 });
