@@ -105,7 +105,7 @@ test('Q-AIM-15 (c): the hall is not published on Pages until real records exist 
   const m = /^const SKIP = (\[.*\]);$/m.exec(build);
   assert.ok(m, 'build.mjs SKIP list');
   const SKIP = eval(m[1]);
-  for (const f of ['/x/web/frontier/hall.html', '/x/web/frontier/hall/hall.mjs', '/x/web/frontier/hall/hall-sample.json']) assert.ok(SKIP.some(re => re.test(f)), f);
-  for (const f of ['/x/web/frontier/index.html', '/x/web/frontier/hallway.png', '/x/web/frontier/app.mjs']) assert.ok(!SKIP.some(re => re.test(f)), f);
+  for (const f of ['/x/web/frontier/hall.html', '/x/web/frontier/hall', '/x/web/frontier/hall/hall.mjs', '/x/web/frontier/hall/hall-sample.json']) assert.ok(SKIP.some(re => re.test(f)), f);
+  for (const f of ['/x/web/frontier/index.html', '/x/web/frontier/hallway.png', '/x/web/frontier/halls/x.mjs', '/x/web/frontier/app.mjs']) assert.ok(!SKIP.some(re => re.test(f)), f);
   assert.match(readFileSync(new URL('../demo/check.mjs', import.meta.url), 'utf8'), /is not in dist\/ \(Q-AIM-15\)/);
 });
