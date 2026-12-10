@@ -100,3 +100,13 @@ test('goal card stat line: every pair in an inline-block span (moved whole to th
   assert.ok(line.includes('`<span class="dg-pair">${esc(m.confirming ? t.pillConfirming(m.need, m.confirmIn) : t.pill(m.capturedLong, m.need))}</span>`'), 'the castles stat too');
   assert.ok(!/esc\(t\.pill(?:Sci|Eco|Exp|Dip)\(/.test(line), 'no stat left bare');
 });
+
+// D-merge-train-16: the survey's caption over the own village keeps its name plate (hushNotOwn, fix-lp87 LP87-4), as the moments do
+test('the survey caption hushes its tile with hushNotOwn — never the own village plate', () => {
+  const ST = readFileSync(new URL('../../permutation-server/web/frontier/fx/stage.mjs', import.meta.url), 'utf8');
+  assert.match(ST, /try \{ const at = locate\(mid\.q, mid\.r\); if \(at\) hushNotOwn\(fx, \{ p: at\.p, q: at\.q, tile: at\.idx \}, 2\.4, delay\); \}/);
+  const reveal = ST.slice(ST.indexOf('export function playReveal('), ST.indexOf('export function playGain('));
+  assert.ok(!/\bfx\.hush\(/.test(reveal), 'no plain fx.hush left in playReveal');
+  const chk = readFileSync(new URL('../demo/fix-lp87-check.mjs', import.meta.url), 'utf8');
+  assert.match(chk, /P1 \(survey, D-merge-train-16\)/, 'fix-lp87-check has a survey row');
+});
