@@ -96,9 +96,11 @@ export const tollBanner = FS => FS?.land?.stage !== 'none' && FS?.resultScreen !
  * 「ターン N / 新しいターン」 (recs-lp41-43, owner Q-LP43-3 (a): before Join it covered the nations sheet's top on phones for
  * ~1.2 s every turn, loop-play43). `quiet` true: the ripple on the map alone — no banner, no burst on the dial, no bell
  * (fix-vpr604, owner Q-VPR604-1 (a): once the demo's game has its result the dial stands at that turn, and "A new turn"
- * with the chime every turn said the game went on; the world itself still turns underneath).
+ * with the chime every turn said the game went on; the world itself still turns underneath). `ended()` (fix-lp86, LP86-5):
+ * asked when the banner would start and on each of its frames — true once the result is there, and the banner does not
+ * show (or goes at once): the result is judged on the toll's own turn and its screen comes up a moment after the toll.
  */
-export function playToll(fx, { turn, home = null, wait = 0, banner = true, quiet = false } = {}) {
+export function playToll(fx, { turn, home = null, wait = 0, banner = true, quiet = false, ended = null } = {}) {
   const engineInView = fx.onStage(0, 0);
   const h = worldOf(home), v = fx.view();
   // from the Engine when it is in view; else from the viewer's own village; else from the middle of what is looked at
@@ -110,7 +112,7 @@ export function playToll(fx, { turn, home = null, wait = 0, banner = true, quiet
   // under the dial, at the top of the stage the HUD leaves free (a phone: between its two columns of buttons, on two lines)
   // (`wait`: a battle is on stage and its verdict stands where this banner would: the stroke and the bell are now, the
   // banner's words come when the scene has ended)
-  if (banner !== false) fx.play('banner', { title: L`ターン ${fmtNum(turn)}`, sub: L`新しいターン`, into: fx.doc?.getElementById?.('bell-toll') ?? '#bell-toll', y: 0, dur: TOLL_BANNER_SECS, delay: TOLL_BANNER_AT + Math.max(0, wait), seed });
+  if (banner !== false) fx.play('banner', { title: L`ターン ${fmtNum(turn)}`, sub: L`新しいターン`, into: fx.doc?.getElementById?.('bell-toll') ?? '#bell-toll', y: 0, dur: TOLL_BANNER_SECS, delay: TOLL_BANNER_AT + Math.max(0, wait), seed, gone: typeof ended === 'function' ? ended : null });
   fx.sound('bell', { delay: 0.2, seed });
 }
 

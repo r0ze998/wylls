@@ -78,9 +78,10 @@ test('FORMED (state 1, rested, enough stamina): shown ready; nothing blocks depa
 test('the card tells the two apart in words (English, the glossary\'s words only): pending says it waits for the world; formed says ready', () => {
   setLang('en');
   const pending = plain(card(fs(PENDING))), waiting = plain(card(fs(WAITING))), formed = plain(card(fs(FORMED)));
-  assert.match(pending, /Estimated formation wait|Waiting for the world to process this formation\./);
-  assert.match(waiting, /Waiting for the world to process this formation\./);
-  assert.doesNotMatch(formed, /formation wait|Waiting for the world to process this formation/);
+  // (fix-lp86 LP86-2: the forming line says the host forms and can march once formed)
+  assert.match(pending, /Forming up: it can march once formed \(in about [^)]*, game time\)\.|Forming up: it can march once the world has formed it\./);
+  assert.match(waiting, /Forming up: it can march once the world has formed it\./);
+  assert.doesNotMatch(formed, /Forming up: it can march/);
   assert.notEqual(plain(hostState(row(fs(PENDING)), 10).text), plain(hostState(row(fs(FORMED)), 12).text));
   for (const t of [pending, waiting, formed]) { assert.doesNotMatch(t, BANNED_EN); assert.doesNotMatch(t, CJK, 'no untranslated text on the card'); }
 });

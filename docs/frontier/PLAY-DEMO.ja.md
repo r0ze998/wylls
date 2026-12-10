@@ -1137,9 +1137,9 @@ Q-LP42-1 a）。下の「地図の印」で 4 つの印の意味が読めます�
 - **動き**：「その他」の「動きの演出」で「控えめ」か「オフ」を選ぶと、ページのアニメーション（ターンの針の揺れ、資源の跳ね、
   カードの警告の点滅、訪ねてきた旅人の上下）も止まります。システムの「視差効果を減らす」と同じです（Q-A11Y-5）。
 
-コード：`permutation-server/web/frontier/app.mjs:5437`〜`5441`（キー）、`hud/minimap.mjs:22`〜`23`（4 つの表示）、
-`app.mjs:4153`（吹き出しの番号）、`app.mjs:5415`〜`5436`（Esc）、`app.mjs:3387`〜`3388`（スピーカーの名前）、
-`app.mjs:4519`（`giveBackDrawerFocus`）と `hud/kbfocus.mjs:228`〜`237`（`nameOpener`・`findOpener`）、`app.mjs:3669`
+コード：`permutation-server/web/frontier/app.mjs:5440`〜`5444`（キー）、`hud/minimap.mjs:22`〜`23`（4 つの表示）、
+`app.mjs:4153`（吹き出しの番号）、`app.mjs:5418`〜`5439`（Esc）、`app.mjs:3387`〜`3388`（スピーカーの名前）、
+`app.mjs:4522`（`giveBackDrawerFocus`）と `hud/kbfocus.mjs:228`〜`237`（`nameOpener`・`findOpener`）、`app.mjs:3669`
 （`sayFeed`）と `hud/feed.mjs:444`（`said`）、`app.mjs:857`（`syncMotionClass`）と `frontier.css:915`、
 `permutation-gateway/demo/src/goalhud.mjs:2733`〜`2808`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
 `goalhud.mjs:2853`（`revealInCard`）、`goalhud.mjs:2989`（`resultClosedFocus`）、`goalhud.mjs:3046`（`resultKeys`）、
