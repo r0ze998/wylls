@@ -220,6 +220,7 @@ permutation-gateway/test/web-frontier-fix-b6-b9.test.mjs
 permutation-gateway/test/web-frontier-fix-loop11.test.mjs
 permutation-gateway/test/web-frontier-fix-loop12.test.mjs
 permutation-gateway/test/web-frontier-fix-loop29.test.mjs
+permutation-gateway/test/web-frontier-fix-sigils.test.mjs
 permutation-gateway/test/web-frontier-leader-art.test.mjs
 permutation-gateway/test/web-frontier-live.test.mjs
 permutation-gateway/test/web-frontier-local-muster-wait-controller.test.mjs
