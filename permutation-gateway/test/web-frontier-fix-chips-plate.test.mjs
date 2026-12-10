@@ -8,7 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { pickGroup, groupShapes, pickSlot, uprightPhone, desktopHome, villagePlateCall, watchSelectedPlate } from '../demo/src/travelhud.mjs';
+import { pickGroup, groupShapes, pickSlot, uprightPhone, desktopHome, villagePlateCall, watchSelectedPlate, relDeskSlots } from '../demo/src/travelhud.mjs';
 import { paintPlates } from '../../permutation-server/web/frontier/map/plates.mjs';
 import { createLabelPass } from '../../permutation-server/web/frontier/map/labelpass.mjs';
 
@@ -137,10 +137,11 @@ test('desktop and a phone held sideways: the selected plate stays map for the bu
 });
 
 // ---------------------------------------------------------------- Q-LP84B-1 (a): relhud.mjs alone
-const R_HOME = lineOf(REL, 'const home = desktopHome('), R_PLATE = lineOf(REL, 'const plate = uprightPhone('), R_PICK = lineOf(REL, 'at = pickSlot(home ?? slots');
-const relRun = new Function('desktopHome', 'SIDEWAYS', 'innerWidth', 'innerHeight', 'seen', 'box', 'tag', 'map', 'pickSlot', 'uprightPhone', 'slots', 'taken', 'hit', 'w', 'h',
-  `${R_HOME}\n${R_PLATE}\n${R_PICK}\nreturn at;`);
-const relAt = (...a) => relRun(desktopHome, '(sideways)', ...a);   // (node has no matchMedia: never sideways here)
+const R_HOME = lineOf(REL, 'const home = desktopHome('), R_PLATE = lineOf(REL, 'const plate = uprightPhone('), R_WAIT = lineOf(REL, 'const wait = !!trav'), R_DESK = lineOf(REL, 'const desk = desktopHome('), R_PICK = lineOf(REL, 'at = pickSlot(desk ?? slots');
+const relRun = new Function('desktopHome', 'relDeskSlots', 'SIDEWAYS', 'innerWidth', 'innerHeight', 'seen', 'box', 'tag', 'map', 'pickSlot', 'uprightPhone', 'slots', 'taken', 'hit', 'w', 'h', 'trav', 'tb', 'edge',
+  `${R_HOME}\n${R_PLATE}\n${R_WAIT}\n${R_DESK}\n${R_PICK}\nreturn at;`);
+// (node has no matchMedia: never sideways here.) `trav` = the Travelers button (null: none), `tb` = its box when it stands
+const relAt = (...a) => relRun(desktopHome, relDeskSlots, '(sideways)', ...a, ...(a.length < 13 ? [null, null] : []), 12);
 const ident = x => x, yes = () => true, seenE = e => !!e;
 
 test('Relations alone, upright phone: keeps off the selected village\'s plate; sideways it may stand on it', () => {
@@ -216,7 +217,8 @@ test('desktop (LP85-6): with no room for the row, Relations goes under Travelers
   const r = pickGroup(groupShapes(dw, dh, 110, drh), sh => [bsAt(sh)], D, dTaken);
   assert.equal(r.kind, 'row');
   assert.deepEqual(r.parts[0], { left: 345, top: 67 });
-  // nothing fits at home (a banner over the top row): hidden, never moved into the map
+  // nothing fits at home (a banner over the top row): the home alone says no — the page then asks the bottom-left corner
+  // (owner Q-VPR687-1 (a), below), never a mid-map slot
   assert.equal(pickGroup(shapes, sh => [bsAt(sh)], D, [...dTaken, { l: 330, t: 40, r: 700, b: 200 }]), null);
 });
 
@@ -224,6 +226,114 @@ test('Relations alone on a desktop: its home is beside the tag too; with no tag 
   const rw = 200, rh = 32, slots = [{ left: 330, top: 699 }];
   const at = relAt(1440, 900, seenE, ident, dTag, mapWith({ l: 0, t: 0, r: 9999, b: 9999 }), pickSlot, uprightPhone, slots, [], yes, rw, rh);
   assert.deepEqual(at, { left: 345, top: 66 }, 'beside the tag; the plate is map on a desktop');
-  assert.equal(relAt(1440, 900, seenE, ident, dTag, mapWith(null), pickSlot, uprightPhone, slots, [{ l: 340, t: 50, r: 600, b: 110 }], yes, rw, rh), null, 'home taken: hidden');
+  assert.deepEqual(relAt(1440, 900, seenE, ident, dTag, mapWith(null), pickSlot, uprightPhone, slots, [{ l: 340, t: 50, r: 600, b: 110 }], yes, rw, rh), { left: 12, top: 900 - rh - 8 }, 'home taken: the bottom-left corner (Q-VPR687-1 (a)), not the old mid-map slot');
+  assert.equal(relAt(1440, 900, seenE, ident, dTag, mapWith(null), pickSlot, uprightPhone, slots, [{ l: 340, t: 50, r: 600, b: 110 }, { l: 0, t: 850, r: 300, b: 900 }], yes, rw, rh), null, 'home and corner taken: hidden, never mid-map');
   assert.deepEqual(relAt(1440, 900, () => false, ident, null, mapWith(null), pickSlot, uprightPhone, slots, [], yes, rw, rh), { left: 330, top: 699 }, 'no tag: as before');
+});
+
+// ---------------------------------------------------------------- fix-chips-plate2, owner Q-VPR687-1 (a), r0ze 2026-12-10 18:02
+// verify-pr687 F-1: on wide-layout windows of about 760–1000 px (and with Linux's wider fonts at 1280x800: CI test-gaps-22)
+// the turn dial covers the top-row home for the whole game, and "home or hidden" hid both buttons all game. The answer:
+// when the home cannot be used the buttons use the bottom-left corner (PR #675's last-resort slot, the same lines);
+// TRAVELERS FIRST — Relations never takes that place while Travelers is hidden.
+const cornerOf = (view, edge = 12) => sh => ({ left: edge, top: view.h - sh - 8 });
+// the top row as measured on the PR's build (verify-pr687): the tag ends at 337, the dial starts at x 335 (768 wide),
+// 400 (900 wide), about 450 (1000 wide); with Linux fonts at 1280 the tag is wider and the dial's notice closer
+const VIEWS = [
+  { name: '768x1024', view: { w: 768, h: 1024 }, dial: { l: 335, t: 3, r: 515, b: 100 } },
+  { name: '900x700', view: { w: 900, h: 700 }, dial: { l: 400, t: 3, r: 580, b: 100 } },
+  { name: '1000x800', view: { w: 1000, h: 800 }, dial: { l: 450, t: 3, r: 630, b: 100 } },
+  { name: '1280x800 wide fonts (letter-spacing stand-in for Linux)', view: { w: 1280, h: 800 }, dial: { l: 550, t: 3, r: 730, b: 100 }, wide: 1.25 },
+];
+const CORNER = lineOf(TRAV, 'const corner = sh =>'), ALONE = lineOf(TRAV, 'if (!at && grouped && desktopHome(view, sidewaysNow()))');
+// the page's last-resort lines run as written after the home search said no: #675's block (group, or the button alone), then Travelers alone
+const LAST = TRAV.slice(TRAV.indexOf('    if (!at) {\n      if (grouped) {\n        const g = pickGroup(groupShapes(w, h, Math.ceil(rel.offsetWidth)'), TRAV.indexOf("    list.classList.toggle('compact', compact);"));
+const lastRun = new Function('pickGroup', 'groupShapes', 'pickSlot', 'desktopHome', 'sidewaysNow', 'view', 'innerHeight', 'edge', 'w', 'h', 'rel', 'grouped', 'home', 'homeAt', 'fullTaken', 'hit', 'at',
+  `${CORNER}\n${LAST}\nreturn { at, rel };`);
+const relStub = (rw, rh) => ({ offsetWidth: rw, offsetHeight: rh, style: {}, dataset: {}, classList: { add() {} } });
+// the whole desktop search as the page does it: the home (group or alone) first, then the last-resort lines
+function deskPlace(view, taken, tw, th, rw, rh, tagBox = dTag, sideways = false) {
+  const { home, homeAt } = homeFor(tagBox, null, true, view, sideways);
+  const rel = rw ? relStub(rw, rh) : null, grouped = !!rel;
+  let at = null, kind = null;
+  if (grouped) { const g = pickGroup(groupShapes(tw, th, rw, rh), sh => [homeAt(sh)], view, taken); if (g) { at = g.parts[0]; rel.style.left = `${g.parts[1].left}px`; rel.style.top = `${g.parts[1].top}px`; rel.dataset.group = kind = g.kind; } }
+  else at = pickSlot([homeAt({ h: th })], tw, th, view, taken);
+  const out = lastRun(pickGroup, groupShapes, pickSlot, desktopHome, () => sideways, view, view.h, 12, tw, th, rel, grouped, home, homeAt, taken, yes, at);
+  return { trav: out.at, rel: rel?.dataset.group ? { left: parseFloat(rel.style.left), top: parseFloat(rel.style.top), kind: rel.dataset.group } : null };
+}
+
+test('#675\'s corner lines are in the page, after the chip and before the button is shown (the same lines as PR #675: either merge order)', () => {
+  assert.equal(CORNER, 'const corner = sh => ({ left: edge, top: innerHeight - sh - 8 });');
+  assert.match(TRAV, /\n    if \(!at\) \{\n      if \(grouped\) \{\n        const g = pickGroup\(groupShapes\(w, h, Math\.ceil\(rel\.offsetWidth\), Math\.ceil\(rel\.offsetHeight\)\), sh => \[corner\(sh\.h\)\], view, fullTaken, hit\);/);
+  assert.match(TRAV, /\n      \} else at = pickSlot\(\[corner\(h\)\], w, h, view, fullTaken, hit\);\n    \}\n/);
+  const chip = TRAV.indexOf('const c = pickCompact('), last = TRAV.indexOf('    if (!at) {\n      if (grouped) {'), alone = TRAV.indexOf(ALONE), shown = TRAV.indexOf("list.classList.toggle('placed', !!at);");
+  assert.ok(chip > 0 && chip < last && last < alone && alone < shown, 'order: chip, corner, Travelers alone, shown');
+  // the desktop home is still the only slot asked first (never a mid-map slot): the corner is asked only when it said no
+  assert.match(TRAV, /return home \? \[homeAt\(sh\)\] : \[now,/);
+});
+
+for (const v of VIEWS) {
+  test(`desktop ${v.name}: the dial covers the top-row home → the pair stands in the bottom-left corner, not hidden (F-1)`, () => {
+    const k = v.wide ?? 1, tagBox = { ...dTag, r: Math.round(54 + (dTag.r - 54) * k) }, tw = Math.round(88 * k), rw = Math.round(96 * k);
+    const taken = [tagBox, { l: 0, t: 0, r: v.view.w, b: 52 }, v.dial, { l: 12, t: 112, r: 322, b: 375 }];
+    const { home, homeAt } = homeFor(tagBox, null, true, v.view);
+    assert.equal(home, true, 'a desktop: the home is asked first');
+    // the PR as it was (home or hidden): nothing
+    assert.equal(pickGroup(groupShapes(tw, 31, rw, 32), sh => [homeAt(sh)], v.view, taken), null, 'the home is covered by the dial');
+    assert.equal(pickSlot([homeAt({ h: 31 })], tw, 31, v.view, taken), null, 'also for Travelers alone');
+    const p = deskPlace(v.view, taken, tw, 31, rw, 32, tagBox);
+    assert.deepEqual(p.trav, { left: 12, top: v.view.h - 32 - 8 + 1 }, 'Travelers in the corner (centred on the row\'s line)');
+    assert.equal(p.rel.kind, 'row');
+    assert.deepEqual({ left: p.rel.left, top: p.rel.top }, { left: 12 + tw + 8, top: v.view.h - 40 }, 'Relations beside it');
+    // alone (no Relations button): the corner too
+    assert.deepEqual(deskPlace(v.view, taken, tw, 31, 0, 0, tagBox).trav, { left: 12, top: v.view.h - 39 });
+  });
+}
+
+test('desktop 1440x900 / 1280x800 with room beside the dial: the home, as before — the corner is not used', () => {
+  for (const view of [{ w: 1440, h: 900 }, { w: 1280, h: 800 }]) {
+    const p = deskPlace(view, dTaken.filter(b => b.r <= view.w), 88, 31, 96, 32);
+    assert.deepEqual(p.trav, { left: 345, top: 67 }, `${view.w}`);
+    assert.equal(p.rel.kind, 'row');
+    assert.ok(p.rel.top < 120);
+  }
+});
+
+test('TRAVELERS FIRST: where the pair fits together neither at the home nor in the corner, Travelers stands alone (home, then corner)', () => {
+  assert.equal(ALONE, 'if (!at && grouped && desktopHome(view, sidewaysNow())) at = pickSlot([home ? homeAt({ h }) : null, corner(h)], w, h, view, fullTaken, hit);');
+  const view = { w: 900, h: 700 };
+  // the corner strip is 150 px wide (the tabs start at 170) and one line high: the row and the column do not fit, Travelers does
+  const taken = [dTag, { l: 0, t: 0, r: 900, b: 52 }, { l: 400, t: 3, r: 580, b: 100 }, { l: 170, t: 650, r: 900, b: 700 }, { l: 0, t: 500, r: 300, b: 652 }];
+  const p = deskPlace(view, taken, 88, 31, 200, 32);
+  assert.deepEqual(p.trav, { left: 12, top: 700 - 31 - 8 }, 'Travelers alone in the corner');
+  assert.equal(p.rel, null, 'Relations is not placed with it (relhud.mjs places it after, or hides it)');
+  // the home has room for Travelers only (a wide Relations label, a notice under the home): Travelers keeps the home
+  const t2 = [dTag, { l: 0, t: 0, r: 900, b: 52 }, { l: 450, t: 3, r: 630, b: 100 }, { l: 330, t: 102, r: 700, b: 200 }, { l: 0, t: 640, r: 900, b: 700 }];
+  const p2 = deskPlace(view, t2, 88, 31, 200, 32);
+  assert.deepEqual(p2.trav, { left: 345, top: 67 }, 'Travelers alone at the home');
+  assert.equal(p2.rel, null);
+  // a phone held sideways is not a desktop: the alone line does not run (lane D's rule there is unchanged)
+  const p3 = deskPlace({ w: 844, h: 390 }, [{ l: 0, t: 0, r: 844, b: 330 }, { l: 170, t: 330, r: 844, b: 390 }], 88, 31, 200, 32, dTag, true);
+  assert.equal(p3.trav, null);
+});
+
+test('TRAVELERS FIRST (relhud.mjs): Relations takes no place on a desktop while the Travelers button is up but hidden', () => {
+  const home = { left: 345, top: 66 }, corner = { left: 12, top: 860 }, old = [{ left: 330, top: 699 }];
+  assert.deepEqual(relDeskSlots('wait', home, corner, old, 32), [], 'Travelers has no place: none for Relations');
+  assert.deepEqual(relDeskSlots(null, home, corner, old, 32), [home, corner], 'no Travelers button: the home, then the corner — never the old mid-map slots');
+  assert.deepEqual(relDeskSlots(null, null, corner, old, 32), [...old, corner], 'no tag (before joining): the old slots, the corner last');
+  const tb = { l: 12, t: 861, r: 100, b: 892 };
+  assert.deepEqual(relDeskSlots(tb, home, corner, old, 32), [{ left: 108, top: 860.5 }, { left: 12, top: 900 }, { left: 12, top: 821 }, home, corner], 'Travelers stands alone: beside, under, above it, then the home, then the corner');
+  // the page's lines as written
+  const rw = 96, rh = 32, slots = [{ left: 330, top: 699 }];
+  const hidden = { hidden: false, classList: { contains: () => false } }, placed = { hidden: false, classList: { contains: () => true } }, none = { hidden: true, classList: { contains: () => false } };
+  const dial = [{ l: 335, t: 3, r: 515, b: 100 }];
+  assert.equal(relAt(768, 1024, seenE, ident, dTag, mapWith(null), pickSlot, uprightPhone, slots, dial, yes, rw, rh, hidden, null), null, 'Travelers up, not placed: Relations hidden (not the corner, not the home)');
+  assert.equal(relAt(1440, 900, seenE, ident, dTag, mapWith(null), pickSlot, uprightPhone, slots, [], yes, rw, rh, hidden, null), null, 'also where the home is free (verify-pr687: at 1024 Relations stood alone at Travelers\' home)');
+  assert.deepEqual(relAt(768, 1024, seenE, ident, dTag, mapWith(null), pickSlot, uprightPhone, slots, dial, yes, rw, rh, none, null), { left: 12, top: 1024 - 40 }, 'no Travelers button at all: the corner');
+  // Travelers alone in the corner (CSS-hidden but placed counts as standing: a build pick): Relations beside it
+  const tb2 = { l: 12, t: 985, r: 100, b: 1016 };
+  assert.deepEqual(relAt(768, 1024, seenE, ident, dTag, mapWith(null), pickSlot, uprightPhone, slots, [...dial, tb2], yes, rw, rh, placed, tb2), { left: 108, top: 985 }, 'beside Travelers (pickSlot rounds 984.5)');
+  // phones: the Travelers-first rule is a desktop's — the old slots stay
+  assert.deepEqual(relAt(390, 844, seenE, ident, tag, mapWith(null), pickSlot, uprightPhone, [{ left: 8, top: 325 }], base, yes, 120, 31, hidden, null), { left: 8, top: 325 });
 });

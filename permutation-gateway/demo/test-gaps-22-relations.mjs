@@ -26,6 +26,12 @@
 //     - #396 nit-1/2: the great work completed (testPlay.economyShare) → the result → "Keep looking": no Contribute / Send
 //       caravan button, exactly one game-over line between the any-path rule (4 paths) and the "Flag castles" heading;
 //     - #388: after the result every goal warning in the page's feed is closed (`over`) and none is in the notice stack.
+//   joined, placement only (fix-chips-plate2, owner Q-VPR687-1 (a), verify-pr687 F-1): EN/JA 768x1024, EN 900x700, EN 1000x800
+//     and EN 1280x800 with wider letters (letter-spacing: a stand-in for Linux's fonts on a mac) — windows where the turn
+//     dial covers the desktop's top-row home. After the keyless join and 24 turns, over 4 s:
+//     - the Travelers button AND the Relations button are placed (never hidden for the whole game), each pressable at its centre;
+//     - Travelers first: no frame has Relations placed while Travelers is not;
+//     - neither stands mid-map: each is in the top rows (top < 150) or in the bottom-left corner strip.
 //   every run: nothing signed but the load-time Ed25519 preflight (counted as smoke.mjs counts it), no private key, no
 //   request off the site, no non-GET, no page / console / HTTP error.
 //
@@ -104,7 +110,7 @@ const W = { en: { over: 'The game is over', flag: 'Flag castles' }, ja: { over: 
 const AI = /\bA\.?I\.?\b|人工知能|\bNPC\b|\bCPU\b|\bbot\b/i;
 
 /** One browser context: its checks are collected and printed together (runs go in parallel). */
-async function run(browser, { name, lang, w, h, touch, joined }) {
+async function run(browser, { name, lang, w, h, touch, joined, place, wide }) {
   const lines = [], fails = [];
   let oks = 0;
   const check = (ok, what) => { lines.push(`${ok ? 'ok  ' : 'FAIL'} [${name}] ${what}`); if (ok) oks++; else fails.push(`[${name}] ${what}`); return ok; };
@@ -115,6 +121,8 @@ async function run(browser, { name, lang, w, h, touch, joined }) {
   await context.route('**/*', router(offsite));
   await context.addInitScript(countSigns);
   await context.addInitScript(watchPage);
+  // (wider letters everywhere, as Linux's fonts are on the CI runner: the tag and the buttons grow, the home gets tight)
+  if (wide) await context.addInitScript(() => { const on = () => { const s = document.createElement('style'); s.textContent = '*{letter-spacing:.08em !important}'; document.head.appendChild(s); }; if (document.head) on(); else document.addEventListener('DOMContentLoaded', on); });
   const page = await context.newPage();
   page.on('pageerror', e => problems.push(`page error: ${e.message}`));
   page.on('console', m => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
@@ -219,6 +227,28 @@ async function run(browser, { name, lang, w, h, touch, joined }) {
       await sleep(1500);
       const me = await world(x => x.summary().me);
       check(me?.nation === NATION, `the page's world has the player in nation ${NATION} (village ${me?.village})`);
+      if (place) {
+        // ---------------------------------------------------------------- fix-chips-plate2 (Q-VPR687-1 (a)): both buttons, every frame for 4 s
+        const rec = await page.evaluate(ms => new Promise(done => {
+          const out = [], t0 = performance.now();
+          const one = id => { const b = document.getElementById(id); if (!b || b.hidden) return null; const r = b.getBoundingClientRect(), on = b.classList.contains('placed') && getComputedStyle(b).visibility !== 'hidden' && r.width > 0; if (!on) return '-'; const top = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2); return { l: Math.round(r.left), t: Math.round(r.top), b: Math.round(r.bottom), press: !!top && (top === b || b.contains(top)) }; };
+          const tick = () => { out.push({ trav: one('demo-trav-list'), rel: one('demo-rel-btn') }); if (performance.now() - t0 < ms) requestAnimationFrame(tick); else done(out); };
+          requestAnimationFrame(tick);
+        }), 4000);
+        const on = x => !!x && x !== '-', ih = h, last = rec[rec.length - 1];
+        const tOn = rec.filter(f => on(f.trav)).length, rOn = rec.filter(f => on(f.rel)).length;
+        const inv = rec.filter(f => on(f.rel) && f.trav === '-').length;
+        const home = x => x.t < 150, cornerStrip = x => x.l < 400 && x.b > ih - 60;
+        const mid = rec.filter(f => [f.trav, f.rel].some(x => on(x) && !home(x) && !cornerStrip(x))).length;
+        const dead = rec.filter(f => [f.trav, f.rel].some(x => on(x) && !x.press)).length;
+        const kT = [...new Set(rec.filter(f => on(f.trav)).map(f => `${f.trav.l},${f.trav.t}`))], kR = [...new Set(rec.filter(f => on(f.rel)).map(f => `${f.rel.l},${f.rel.t}`))];
+        check(tOn >= rec.length * 0.9 && on(last.trav), `joined: the Travelers button is placed (${tOn}/${rec.length} frames; at ${kT.join(' → ') || 'nowhere'})`);
+        check(rOn >= rec.length * 0.9 && on(last.rel), `joined: the Relations button is placed (${rOn}/${rec.length} frames; at ${kR.join(' → ') || 'nowhere'})`);
+        check(inv === 0, `joined: Travelers first — Relations is never placed while Travelers is hidden (${inv} frames)`);
+        check(mid === 0, `joined: neither button stands mid-map: the top rows or the bottom-left corner (${mid} frames elsewhere)`);
+        check(dead === 0, `joined: a placed button answers a press at its centre in every frame (${dead} frames covered)`);
+        await shot('place');
+      } else {
       const s = await stays('joined', 4000);
       check(s.placed, `joined: the Relations button is placed (places ${s.seq.join(' → ')}, flips ${s.flips})`);
       check(!s.back, `joined: it never goes back and forth over 4 s (places ${s.seq.join(' → ')})`);
@@ -282,6 +312,7 @@ async function run(browser, { name, lang, w, h, touch, joined }) {
       const open = after.filter(x => !x.over);
       const shown = after.filter(x => x.text && stack.includes(x.text.slice(0, 30)));
       check(after.length >= 1 && open.length === 0 && shown.length === 0, `#388: after the result every goal warning is closed and none is a notice (${after.length} warnings, ${before.length} before the work was completed; open ${open.length}, shown ${shown.length})`);
+      }
     }
     const signs = await page.evaluate(() => [globalThis.__smokeSigns ?? 0, globalThis.__smokePreflight ?? 0, globalThis.__smokeOtherKeys ?? []]);
     check(signs[0] === 0 && signs[1] <= 1 && signs[2].length === 0, `nothing signed but the load-time preflight (other ${signs[0]}, preflight ${signs[1]}, keys ${signs[2].join(',') || 'none'})`);
@@ -300,6 +331,8 @@ const PRE = [[320, 568, true], [360, 640, true], [375, 667, true], [390, 844, tr
 const RUNS = [
   ...(opt.only === 'joined' ? [] : ['en', 'ja'].flatMap(lang => PRE.map(([w, h, touch]) => ({ name: `${lang} ${w}x${h}${touch ? ' touch' : ''} pre-join`, lang, w, h, touch, joined: false })))),
   ...(opt.only === 'pre' ? [] : [{ name: 'en 1280x800 joined', lang: 'en', w: 1280, h: 800, touch: false, joined: true }, { name: 'ja 430x932 touch joined', lang: 'ja', w: 430, h: 932, touch: true, joined: true }]),
+  // (fix-chips-plate2, Q-VPR687-1 (a): where the dial covers the desktop's top-row home — placement only)
+  ...(opt.only === 'pre' ? [] : [['en', 768, 1024], ['ja', 768, 1024], ['en', 900, 700], ['en', 1000, 800], ['en', 1280, 800, true], ['ja', 1440, 900]].map(([lang, w, h, wide]) => ({ name: `${lang} ${w}x${h}${wide ? ' wide letters' : ''} joined place`, lang, w, h, touch: false, joined: true, place: true, wide: !!wide }))),
 ];
 const browser = await chromium.launch(muted({ headless: true }));
 const results = [];
