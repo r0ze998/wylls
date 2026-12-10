@@ -304,6 +304,10 @@ body.dpl-marchup .hand-pop.dpl-march>:not(.pop-head):not(.dpl-castles){display:n
 // the race line under it is ONE clipped line; a tap on it (or the keyboard's focus in the card) shows it whole, a second
 // tap clips it again: RACE_FULL on <body>, so the card's redraws keep it. Sideways the two-line clamp becomes one line and
 // the tap is the page's own sideFull (Q-TP-3 (b)).)
+// (phone-play ★ Q-PP-3 (a), WAITS FOR r0ze: sideways at rest the bottom plate too is ONE row — the village's name (its
+// "attack may come" mark stays; the nation line, the clock and the survey count are in the Village tab) and the guide's
+// row beside it — where it was the name, two small lines and the guide row under them, 150 px: loop-play89 LP89-4's
+// "after the first look the village bar stands at y 172".)
 const PLAY_CSS = `
 @media (max-width: 759px){
 #demo-goal.dg-play-fold header>span:not(.dg-pill){display:none}
@@ -330,6 +334,12 @@ body.dpl-play #feed>.toast.leaving{transform:none}
 @media ${SIDE_SHEET}{
 body.dpl-play.dpl-sideways-ok .hand :is(.hand-fig,.hand-why),body.dpl-play.dpl-sideways-ok .hand .hand-note{display:none}
 body.dpl-play.dpl-sideways-ok .hand .hand-btn{grid-template-columns:22px auto;grid-template-rows:auto;justify-items:start;justify-content:center;align-content:center;align-items:center;column-gap:6px;min-height:44px;padding:2px 4px}
+body.dpl-play.dpl-sideways-ok #panel[data-drawer="closed"][data-sheet="peek"] #panel-body:has(>.plate>.plate-main){display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr);align-items:center;column-gap:8px;padding-bottom:4px}
+body.dpl-play.dpl-sideways-ok #panel[data-drawer="closed"][data-sheet="peek"] #panel-body:has(>.plate>.plate-main)>*{grid-column:1/-1;min-width:0}
+body.dpl-play.dpl-sideways-ok #panel[data-drawer="closed"][data-sheet="peek"] #panel-body:has(>.plate>.plate-main)>.plate{grid-column:1}
+body.dpl-play.dpl-sideways-ok #panel[data-drawer="closed"][data-sheet="peek"] #panel-body:has(>.plate>.plate-main)>.plate+.next-row{grid-column:2;margin:0}
+body.dpl-play.dpl-sideways-ok #panel[data-drawer="closed"][data-sheet="peek"] #panel-body>.plate>.plate-main :is(.plate-sub,.plate-clock,.plate-survey){display:none}
+body.dpl-play.dpl-sideways-ok #panel[data-drawer="closed"][data-sheet="peek"] #panel-body>.plate>.plate-main{min-height:44px}
 }
 `;
 const PHONE_SVG = '<svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><rect x="22" y="8" width="20" height="36" rx="3" fill="none" stroke="#ffd24d" stroke-width="3"/><circle cx="32" cy="39" r="1.8" fill="#ffd24d"/><path d="M12 50a22 22 0 0 0 36 4" fill="none" stroke="#f3ead2" stroke-width="2.5"/><path d="M44 49l5 5-7 2" fill="none" stroke="#f3ead2" stroke-width="2.5"/></svg>';

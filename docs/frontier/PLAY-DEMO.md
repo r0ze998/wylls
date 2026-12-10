@@ -426,6 +426,11 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   - **Held sideways, the village bar is one row during play** (owner Q-LP89-1 (a)): Build, Train, Form … as icon and
     word, 44 px high; the figures and reasons are in each button's card. (At 844x390 and wider the wide layout is
     unchanged.)
+  - Three parts of this are the worker's recommendation and **wait for the owner's answer** (Q-PP-1..3, inbox
+    2026-12-11-0225-phone-play-questions.md; each is its own commit): the closest-rival line under the strip is one
+    clipped line — tap it to read it whole (Q-PP-1); a warning with a deadline ("your castle is under attack", "… wins
+    in N turns", "an enemy may come", a village lost) is one line too but does not leave by itself (Q-PP-2); sideways
+    at rest the bottom plate is one row, the village name and the guide row side by side (Q-PP-3).
   - With the goal card open, notices appear under it, and the open card is kept short enough that a notice still fits
     above the bottom plate (scroll inside the card for the rest). With the village or host drawer half open (upright,
     e.g. 390x844 or 375x667), a notice that does not fit between the card and the drawer appears under the card and under

@@ -202,3 +202,19 @@ test('★ Q-PP-2 (a): a warning with a deadline is one line too, but does not le
   // goalhud marks its warnings `lead` (and closes them at the result: endWarnings, Q-V373-1 (a))
   assert.match(gh, /demoGoal: a\.kind, lead: WARNING\(a\) \}/);
 });
+
+// ------------------------------------------------------------------ ★ Q-PP-3 (a) — WAITS FOR r0ze
+test('★ Q-PP-3 (a): sideways at rest the bottom plate is ONE row during play — the village name and the guide row side by side', () => {
+  const pre = 'body\\.dpl-play\\.dpl-sideways-ok #panel\\[data-drawer="closed"\\]\\[data-sheet="peek"\\] #panel-body';
+  assert.match(pl, new RegExp(`${pre}:has\\(>\\.plate>\\.plate-main\\)\\{display:grid;grid-template-columns:minmax\\(0,auto\\) minmax\\(0,1fr\\);align-items:center;column-gap:8px;padding-bottom:4px\\}`));
+  assert.match(pl, new RegExp(`${pre}:has\\(>\\.plate>\\.plate-main\\)>\\.plate\\+\\.next-row\\{grid-column:2;margin:0\\}`), 'the guide row beside the plate');
+  assert.match(pl, new RegExp(`${pre}>\\.plate>\\.plate-main :is\\(\\.plate-sub,\\.plate-clock,\\.plate-survey\\)\\{display:none\\}`), 'the nation line, the clock and the survey count wait in the Village tab');
+  assert.doesNotMatch(pl, /plate-warn[^{]*\{display:none/, '"an attack may come" stays on the plate');
+  // only the joined village's plate at rest (its .plate-main), only sideways with the sheet layout, only during play
+  const at = pl.indexOf('#panel[data-drawer="closed"][data-sheet="peek"] #panel-body:has(>.plate>.plate-main){display:grid');
+  const open = pl.lastIndexOf('@media ${SIDE_SHEET}{', at);
+  assert.ok(open > 0 && pl.indexOf('\n}\n', open) > at, 'inside @media SIDE_SHEET');
+  // the plate's own markup (hud/hud.mjs): the name, the sub line, the clock / warning, the survey count, the home mark
+  const hud = src('../../permutation-server/web/frontier/hud/hud.mjs');
+  for (const c of ['plate-main', 'plate-name', 'plate-sub', 'plate-clock', 'plate-warn', 'plate-survey', 'plate-home', 'next-row']) assert.ok(hud.includes(c), c);
+});
