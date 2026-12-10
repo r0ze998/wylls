@@ -256,12 +256,14 @@ const FIT = cut(SRC, '  function fit() {');
 //  shortRoom (the squeezed card's header + race line); they are cut with it. The stub page has no #rail and the card no
 //  header, so both leave these cases as they were)
 const FIT_HELPERS = ['  function shortRoom(card, mh) {', '  function railFit(mh) {'].filter(h => SRC.includes(h)).map(h => cut(SRC, h)).join('\n');
-function runFit({ tops = [], composing = false, narrowView = false, drawer = 'closed', innerHeight = 900, classes = [], panelTop = 500 } = {}) {
+function runFit({ tops = [], composing = false, narrowView = false, drawer = 'closed', innerHeight = 900, classes = [], panelTop = 500, parts = null } = {}) {
   const cls = new Set(classes);
   const card = {
     style: { maxHeight: '' },
     classList: { contains: c => cls.has(c), toggle: (c, on = !cls.has(c)) => { if (on) cls.add(c); else cls.delete(c); return on; }, add: (...c) => c.forEach(x => cls.add(x)), remove: (...c) => c.forEach(x => cls.delete(x)) },
-    getClientRects: () => [1], getBoundingClientRect: () => ({ top: 112 }), querySelector: () => null,
+    getClientRects: () => [1], getBoundingClientRect: () => ({ top: 112 }),
+    // (fix-678-laned: `parts` {header, race} gives the card a header and a race line of those heights — shortRoom reads them)
+    querySelector: sel => (parts && sel === 'header' ? { getBoundingClientRect: () => ({ height: parts.header }) } : parts && sel === '.dg-race' ? { getBoundingClientRect: () => ({ height: parts.race }) } : null),
   };
   const items = tops.map(t => (typeof t === 'number' ? { top: t } : t)).map(t => ({ ...t, getBoundingClientRect: () => ({ top: t.top, height: t.h ?? 30, width: t.w ?? 200 }) }));
   const doc = {
@@ -329,4 +331,20 @@ test('TG43-F6: the judged mark does not change the tight decision or the cap (th
   const b = runFit({ tops: [461], composing: true });
   assert.equal(a.mh, b.mh);
   assert.equal(a.cls.has('dg-tight'), b.cls.has('dg-tight'));
+});
+
+// (fix-678-laned, merge train 19: #678 + lane D failed test-gaps-33-race at 1280x800 EN, card FOLDED — the race line under
+//  the card's edge. The hand-folded card is its header and the race line (Q-LP46-1 (a), Q-TG33-2 (a)); with a room of 110 px
+//  or more it was not "short" and was capped to the room even when the two needed more)
+test('TG43-F7: a card folded by hand keeps its header and race line when the room is too small for them; otherwise as before', () => {
+  const parts = { header: 100, race: 40 };   // the 1280x800 EN title on four rows, the race line on two
+  const f = runFit({ tops: [245], classes: ['folded'], parts });
+  assert.equal(f.mh, `${100 + 40 + 4}px`, 'room 125 < need 144: the cap is the need');
+  assert.ok(!f.cls.has('dg-short'), 'still not the squeezed card');
+  const roomy = runFit({ tops: [400], classes: ['folded'], parts });
+  assert.equal(roomy.mh, `${400 - 112 - 8}px`, 'room 280 >= need: the room, as before');
+  const open = runFit({ tops: [245], parts });
+  assert.equal(open.mh, '125px', 'not folded: the open card scrolls inside under its sticky header and race line, as before');
+  const big = runFit({ tops: [800], classes: ['folded'], parts });
+  assert.equal(big.mh, '', 'as tall as the page allows: no cap');
 });
