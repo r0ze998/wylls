@@ -11,6 +11,7 @@ import { RADIUS, FLATTEN, project } from '../../map.mjs';
 import { tileHex, DIRECTIONS } from '../fgeo.mjs';
 import { paintMini } from './minis.mjs';
 import { hostIdle } from './hoststage.mjs';
+import { charMotion } from './charmotion-hook.mjs';
 import { standing, upright } from '../map/tilt.mjs';
 import { characterTokens, paintCharacter, HOST_SPOT } from './onboard.mjs';
 import { paintRelationBadge } from '../map/relation.mjs';
@@ -325,6 +326,16 @@ export function paintToken(ctx, tok, { s, k, t = 0, label = true, up = null }) {
     if (tok.pennon) paintPennon(ctx, x, y, s, faction, { t, alpha, side: tok.led ? 1 : -1 });
     // the painted miniature (people/minis.mjs); the canvas figure until its sheet has loaded
     // (a host that stands — not walking, not lunging, not a ghost forming up — breathes: people/hoststage.mjs)
+    // (char-motion, demo only behind its switch: people/charmotion-hook.mjs — null here = exactly the path above)
+    const cm = charMotion(), pose = cm ? cm.host(tok) : null;
+    if (pose) {
+      if (pose.puffs) cm.paintDust(ctx, x, y, s, pose.puffs, face, alpha);
+      if (!paintMini(ctx, x, y - (pose.lift ?? 0) * s, s, kind, { faction, face: pose.face ?? face, step: pose.step ?? step, walking, alpha, lunge: pose.lunge ?? tok.lunge ?? 0, own, pulse, idle: pose.idle })) {
+        baseDisc(ctx, x, y, s, faction, { own, alpha, pulse });
+        unitFigure(ctx, x, y - s * 0.02, s, kind, { faction, face, step, walking, alpha, lunge: tok.lunge ?? 0 });
+      }
+      return;
+    }
     const idle = walking || tok.lunge || tok.ghost ? null : hostIdle(t, tok.phase ?? 0, kind);
     if (!paintMini(ctx, x, y, s, kind, { faction, face, step, walking, alpha, lunge: tok.lunge ?? 0, own, pulse, idle })) {
       baseDisc(ctx, x, y, s, faction, { own, alpha, pulse });

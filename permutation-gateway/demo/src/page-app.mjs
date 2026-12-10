@@ -95,6 +95,17 @@ import { tileSwitchOn } from '../../../permutation-server/web/frontier/map/tiles
 const villageLifeOn = tileSwitchOn('villagelife');
 if (globalThis.document && villageLifeOn) pathFxChunk().then(({ installVillageLife }) => { if (globalThis.__wyllsDemo?.modules) globalThis.__wyllsDemo.modules['fx/engine.mjs'] ??= { fx: pageFx }; globalThis.__wyllsVillageLife = installVillageLife(pageFx, { plots: tileWeatherPlots, selected: () => (Number.isInteger(fstate.FS?.selected?.idx) && fstate.FS.selected.kind !== 'province' ? fstate.FS.selected : null), tokens: () => globalThis.__wyllsMap?.art?.tokens ?? null }); }, () => { /* no chunk: no village life */ });
 
+// char-motion (owner r0ze 2026-12-11 00:16, Phase 1; inbox 2026-12-11-0016-r0ze-char-motion.md): the characters' procedural
+// motion — leaders and hosts standing (weight shift, look-around) and marching (stride, dust), a victory hop, the village's
+// building / training / farming — from the same lazy chunk. ONE switch (people/charmotion-hook.mjs): ?charmotion=on|off,
+// else CHAR_MOTION_DEMO_DEFAULT. Without it nothing is installed and the shared painters draw as before; local play and the
+// devnet page never install it. Effects off / reduced motion: the still figures. __wyllsCharMotion: the probe.
+import { charMotionWanted } from '../../../permutation-server/web/frontier/people/charmotion-hook.mjs';
+if (globalThis.document && charMotionWanted()) pathFxChunk().then(({ installCharMotion }) => {
+  const hexOf = (p, q, tile) => { try { const h = fgeo.tileHex(p, q, tile); return h ? map.project(h.q, h.r) : null; } catch { return null; } };
+  globalThis.__wyllsCharMotion = installCharMotion(pageFx, { bus: fxbus, work: () => fstate.FS?.survey?.board?.work ?? null, chainNow: () => fstate.FS?.survey?.chainNow?.() ?? fstate.FS?.chain?.now?.() ?? 0, fields: () => globalThis.__wyllsMap?.art?.fields?.spots ?? null, viewer: () => fstate.FS?.citizen?.faction ?? null, hexOf });
+}, () => { /* no chunk: the figures as before */ });
+
 // the demo's single-player goal (its card, the castle flags on the map and the result screen: goalhud.mjs) and its
 // travelers (their markers on the map, the list and the talk / trade panel: travelhud.mjs) and its background music
 // (bgmhud.mjs: a bed per game state from frontier/bgm/, after the first gesture, its own on / off in the settings)

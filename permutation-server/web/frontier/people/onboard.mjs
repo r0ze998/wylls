@@ -103,6 +103,7 @@ import { on as busOn } from '../fx/bus.mjs';
 import { heroZoom } from '../map/opening.mjs';
 import { STANDARD_UNIT } from '../map/ownland.mjs';
 import { stagesNow } from './onstage.mjs';
+import { charMotion } from './charmotion-hook.mjs';
 import { characterPlace, siteHostRows } from '../map/board.mjs';
 
 const clip = key => LEADER_MOTIONS.find(m => m.key === key);
@@ -646,13 +647,25 @@ export function paintCharacter(ctx, tok, { s, t = 0, up = null, now = fxSecs(), 
   const alpha = (full ? clamp01((now - seen.get(c.id)) / FADE_IN) : 1) * pose.alpha * (tok.alpha ?? 1);
   if (alpha <= 0.01) return true;
   const x = tok.x + way.from[0] * RADIUS * pose.walk, y = tok.y + way.from[1] * RADIUS * pose.walk;
-  return paintStanding(ctx, x, y, u, { key: c.key, own: c.own, pose, alpha, up, breath: full && pose.motion === 'idle' ? leaderBreath(t) : 0 });
+  // (char-motion, demo only behind its switch: a weight shift, a glance, a victory hop; null = as before)
+  const cm = full && pose.motion === 'idle' ? charMotion() : null, sway = cm ? cm.leader(c, tok) : null;
+  return paintStanding(ctx, x, y, u, { key: c.key, own: c.own, pose, alpha, up, breath: full && pose.motion === 'idle' ? leaderBreath(t) : 0, ...(sway ? { sway } : {}) });
 }
 /** A character standing at (x, y) in the unit `u`: its shadow and its ring on the ground, the figure upright on them. */
-function paintStanding(ctx, x, y, u, { key, own, pose, alpha = 1, up = null, breath = 0 }) {
+function paintStanding(ctx, x, y, u, { key, own, pose, alpha = 1, up = null, breath = 0, sway = null }) {
   paintContactShadow(ctx, x, y, u, alpha);
   paintYoursRing(ctx, x, y, u, alpha, own);
   let drawn = false;
+  if (sway) {
+    // (char-motion: about its feet — a sway and a lean that follows it, a hop with its squash; the shadow and the ring stay on the ground)
+    const h = characterHeight(u);
+    standing(ctx, up?.(x, y) ?? null, x, y, () => {
+      ctx.save(); ctx.translate(x + sway.dx * h, y - (sway.lift ?? 0) * h); ctx.rotate(sway.lean); ctx.scale(sway.sx ?? 1, sway.sy ?? 1); ctx.translate(-x, -y);
+      drawn = paintLeaderMotion(ctx, x, y, u, { leader: key, motion: pose.motion, share: pose.share, looping: pose.looping, face: 1, alpha, own: false, breath });
+      ctx.restore();
+    });
+    return drawn;
+  }
   standing(ctx, up?.(x, y) ?? null, x, y, () => { drawn = paintLeaderMotion(ctx, x, y, u, { leader: key, motion: pose.motion, share: pose.share, looping: pose.looping, face: 1, alpha, own: false, breath }); });
   return drawn;
 }
