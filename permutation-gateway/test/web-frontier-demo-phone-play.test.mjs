@@ -12,7 +12,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
-import { MAX_PATH_STEPS } from '../../permutation-server/web/frontier/seal.mjs';
 import { tileHex, hexDistance } from '../../permutation-server/web/frontier/fgeo.mjs';
 import { playFoldNext, joinFoldNext } from '../demo/src/goalhud.mjs';
 import * as PL from '../demo/src/phonelayout.mjs';
@@ -20,6 +19,8 @@ import * as PL from '../demo/src/phonelayout.mjs';
 const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
 const pl = src('../demo/src/phonelayout.mjs'), gh = src('../demo/src/goalhud.mjs');
 const BANNED = /season|シーズン/i;
+// (read as text: frontier seal.mjs is not imported here — the march planner's step limit, mirrored by phonelayout CAMP_REACH)
+const MAX_PATH_STEPS = Number(src('../../permutation-server/web/frontier/seal.mjs').match(/^export const MAX_PATH_STEPS = (\d+);/m)?.[1]);
 
 // ------------------------------------------------------------------ Q-LP89-1 (a): the goal strip is one row during play
 test('Q-LP89-1 (a): on a phone the folded goal card is its one-line strip from Join to the result', () => {
