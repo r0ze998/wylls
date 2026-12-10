@@ -330,7 +330,8 @@ test('TG41-N2: the card\'s and the travelers\' panel\'s names follow the languag
   const name = panel.indexOf("if (panel.getAttribute('aria-label') !== name) panel.setAttribute('aria-label', name);");
   assert.ok(write > 0 && name > write && name < panel.indexOf('panel.hidden = false;'), 'the panel renamed on each render, before it shows');
   // and the names are in the page's language: Japanese words in Japanese, not the English 'goal' / 'traveler'
-  const titles = inEachLang(() => cardHtml({ posted: false, player: 1, need: 3, hold: 3 }).match(/<span>([^<]+)<\/span>/)[1]);
+  // (fix-goalcard-lp, LP85-7: a Japanese title is printed as phrase spans — goalhud.mjs titleMarkup — so its text is read with the tags dropped)
+  const titles = inEachLang(() => cardHtml({ posted: false, player: 1, need: 3, hold: 3 }).match(/<header>.*?<span>(.*?)<\/span>(?=<span class="dg-pill|<button)/)[1].replace(/<[^>]+>/g, ''));
   assert.match(titles.ja, /[^\x00-\x7f]/, 'the Japanese card title is Japanese');
   assert.notEqual(titles.en, titles.ja);
 });
