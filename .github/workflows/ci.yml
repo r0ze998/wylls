@@ -1871,6 +1871,20 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 8
         run: node test-gaps-22-relations.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --parallel 2
+      # postjoin-ci (owner Q-503B4-1 (b), r0ze 2026-12-09 23:30): the goal-card nudge exercised AFTER joining, on an upright
+      # phone 390x844, EN + JA. The landing's own camera placements are aimed so that the traveler nearest the village stands
+      # under the folded goal card (forced: the post-join smoke sees no marker there); at true rest no marker is under the
+      # card, the nudge ran after that placement (≤ 2 per place), the camera was never the player's. Fails with clearCard off.
+      # Joined by the in-page world's keyless test join (testPlay.join: the start button is never pressed, nothing signs).
+      - name: Walletless demo, after joining the landing's goal-card nudge clears a traveler forced under the card (Playwright; nothing signs)
+        if: matrix.shard == '3/3'
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 3
+        run: node postjoin-landing-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang en,ja
       # demo-overlay-perf (verify-pr336 Q-V336-1): the demo's overlays are placed again only when something moved, not every
       # frame — on a resting page no overlay layer is rebuilt with what it already shows, layouts stay under half a frame's,
       # a hidden tab runs no overlay frame, and after a pan every camp marker sits on its tile. --pre-join: the start button is
