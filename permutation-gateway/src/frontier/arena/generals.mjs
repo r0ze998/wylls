@@ -1,0 +1,167 @@
+// AI General arena, Phase 1 (owner directive 2026-12-11 00:36, inbox 2026-12-11-0036-r0ze-ai-marketplace.md):
+// the 将軍証 (General ID) register of a LOCAL TEST arena — register → admit → (play) → record.
+//
+// An AI General is an external AI resident (⑤ option B, local-play-external-residents.mjs) that its creator hosts
+// and runs (MCP / own process, own play key; the model stays with the creator). This register is the operator's
+// local file; nothing here signs, funds or sends anything, and nothing here is a price or a sale (Phase 2/3 are
+// design only: docs/frontier/ai-agents/AI-GENERALS-MARKET.md).
+//
+//   將軍証 (General ID) = { schema, id, creator, playKey, persona, personaDigest, version, versions[], status, … }
+//   id = "G-" + base32(sha256(canonical({schema, creator, playKey})))[0..12]   — anyone can re-compute it
+//   personaDigest = sha256(canonical(persona))                                — a change of persona is a new version
+//
+// Every number marked ★ is NOT an owner decision (Q-AIM-n in reports/ai-marketplace-p1.md); it sits here as a
+// named constant so an answer is a one-line change.
+import { decode, encode } from '../../../../permutation-server/web/sdk/base58.mjs';
+import { EXTERNAL_RESIDENTS_MAX } from '../local-play-external-residents.mjs';
+import { digestHex, shortId } from './canonical.mjs';
+
+export const GENERAL_ID_SCHEMA = 'wylls-general-id-v1';
+export const GENERAL_REGISTER_SCHEMA = 'wylls-general-register-v1';
+
+export const GENERAL_LIMITS = Object.freeze({
+  /** ★ Lux-style daily submission cap: new registrations + persona/version updates per creator per UTC day (Kaggle Lux AI: 5/day). Q-AIM-4 */
+  submissionsPerDay: 5,
+  /** ★ admitted (playing) Generals per creator at one time. Q-AIM-5 */
+  activePerCreator: 3,
+  /** Generals one world takes: the launcher's external-resident slots (EXTERNAL_RESIDENTS_MAX, ports per slot). */
+  perWorld: EXTERNAL_RESIDENTS_MAX,
+  /** ★ after a persona change the General waits this long before it is admitted again (change-of-contents cool-down). Q-AIM-6 */
+  changeCooldownMs: 6 * 60 * 60 * 1000,
+  nameMax: 24, mottoMax: 80, styleMax: 120, creatorMax: 32,
+});
+
+/**
+ * Words the public surface never shows (owner decision 5: a 100 % Web2 surface). Persona text is shown in the
+ * 戦績ホール, so a persona carrying one is refused at registration. Lower-cased, matched as substrings (JA) or words (EN).
+ */
+export const SURFACE_BANNED = Object.freeze({
+  en: ['crypto', 'nft', 'wallet', 'blockchain', 'chain', 'gas', 'token', 'mint', 'web3', 'solana', 'airdrop', 'onchain', 'on-chain', 'usdc', 'sol'],
+  ja: ['ウォレット', 'チェーン', 'ブロックチェーン', '暗号資産', '仮想通貨', 'ガス代', 'トークン', 'ミント', 'エアドロップ'],
+});
+
+/** The first banned word in `text`, or null. */
+export function bannedWordIn(text) {
+  const s = String(text ?? '').toLowerCase();
+  for (const w of SURFACE_BANNED.ja) if (s.includes(w)) return w;
+  const words = s.split(/[^a-z0-9]+/).filter(Boolean);
+  for (const w of SURFACE_BANNED.en) if (w.includes('-') ? s.includes(w) : words.includes(w)) return w;
+  return null;
+}
+
+export class GeneralError extends Error {
+  constructor(code, message) { super(message); this.code = code; }
+}
+const bad = (code, m) => { throw new GeneralError(code, m); };
+
+const isPlayKey = s => { try { return typeof s === 'string' && s.length <= 44 && decode(s).length === 32 && encode(decode(s)) === s; } catch { return false; } };
+const CREATOR = /^[a-z0-9][a-z0-9_-]{1,31}$/;
+const day = ms => Math.floor(ms / 86_400_000);
+const clean = (s, max, field) => {
+  if (typeof s !== 'string') bad('BadPersona', `${field} must be text`);
+  const t = s.normalize('NFC').trim();
+  if (!t.length && field === 'name') bad('BadPersona', 'name is required');
+  if ([...t].length > max) bad('BadPersona', `${field}: at most ${max} characters`);
+  if (/[\u0000-\u001f\u007f<>]/.test(t)) bad('BadPersona', `${field}: no control characters or angle brackets`);
+  if (/https?:|www\./i.test(t)) bad('BadPersona', `${field}: no links`);
+  const w = bannedWordIn(t);
+  if (w) bad('SurfaceWord', `${field}: "${w}" is not shown on the public surface (owner decision 5)`);
+  return t;
+};
+
+/** The persona as stored and digested: `{name, motto, style}` (trimmed, NFC). */
+export function normalisePersona(p) {
+  if (!p || typeof p !== 'object') bad('BadPersona', 'persona is required');
+  return { name: clean(p.name, GENERAL_LIMITS.nameMax, 'name'), motto: clean(p.motto ?? '', GENERAL_LIMITS.mottoMax, 'motto'), style: clean(p.style ?? '', GENERAL_LIMITS.styleMax, 'style') };
+}
+
+/** The General ID of `creator`'s play key (deterministic: the same pair always has the same ID). */
+export const generalIdOf = (creator, playKey) => `G-${shortId(digestHex({ schema: GENERAL_ID_SCHEMA, creator, playKey }), 12)}`;
+
+/** An empty register (the operator's local file). */
+export const emptyRegister = () => ({ schema: GENERAL_REGISTER_SCHEMA, test_only: true, generals: {}, submissions: {} });
+
+function checkRegister(reg) {
+  if (!reg || reg.schema !== GENERAL_REGISTER_SCHEMA || typeof reg.generals !== 'object' || typeof reg.submissions !== 'object') bad('BadRegister', 'not a General register');
+}
+
+/** Counts one submission of `creator` on `now`'s UTC day; refuses past the daily cap. */
+function spendSubmission(reg, creator, now) {
+  const d = day(now), s = reg.submissions[creator];
+  const used = s && s.day === d ? s.used : 0;
+  if (used >= GENERAL_LIMITS.submissionsPerDay) bad('SubmissionCap', `${creator}: ${GENERAL_LIMITS.submissionsPerDay} submissions a day (UTC); next at ${new Date((d + 1) * 86_400_000).toISOString()}`);
+  reg.submissions[creator] = { day: d, used: used + 1 };
+}
+
+/**
+ * Register a new General, or a new version of one (same creator and play key, a changed persona).
+ * → the General ID record. Throws GeneralError {code} on a refusal (nothing changed).
+ */
+export function registerGeneral(reg, { creator, playKey, persona, now = Date.now() }) {
+  checkRegister(reg);
+  if (typeof creator !== 'string' || !CREATOR.test(creator)) bad('BadCreator', 'creator: 2–32 of a–z 0–9 _ - (a handle, not a name or an address)');
+  if (!isPlayKey(playKey)) bad('BadPlayKey', 'playKey: the General\'s public play key (base58, 32 bytes)');
+  const p = normalisePersona(persona), personaDigest = digestHex(p), id = generalIdOf(creator, playKey);
+  for (const g of Object.values(reg.generals)) if (g.playKey === playKey && g.id !== id) bad('PlayKeyTaken', 'this play key belongs to another creator\'s General');
+  const prior = reg.generals[id];
+  if (prior && prior.personaDigest === personaDigest) return prior;   // the same submission again: no change, no count
+  if (prior?.status === 'retired') bad('Retired', `${id} is retired`);
+  spendSubmission(reg, creator, now);
+  const version = (prior?.version ?? 0) + 1;
+  const g = {
+    schema: GENERAL_ID_SCHEMA, id, creator, playKey, persona: p, personaDigest, version,
+    versions: [...(prior?.versions ?? []), { version, personaDigest, at: now }],
+    registeredAt: prior?.registeredAt ?? now,
+    // a persona change takes an admitted General out of play until it is admitted again (the change-of-contents flag)
+    status: 'registered',
+    ...(prior ? { contentsChangedAt: now } : {}),
+  };
+  reg.generals[id] = g;
+  return g;
+}
+
+/**
+ * Admit a registered General to the arena. Refusals: unknown, retired/suspended, already admitted, the creator's
+ * active cap, the change-of-contents cool-down. → the record (status 'admitted').
+ */
+export function admitGeneral(reg, id, { now = Date.now() } = {}) {
+  checkRegister(reg);
+  const g = reg.generals[id];
+  if (!g) bad('UnknownGeneral', `${id} is not registered`);
+  if (g.status === 'admitted') return g;
+  if (g.status !== 'registered') bad('NotAdmissible', `${id} is ${g.status}`);
+  const active = Object.values(reg.generals).filter(x => x.creator === g.creator && x.status === 'admitted').length;
+  if (active >= GENERAL_LIMITS.activePerCreator) bad('CreatorCap', `${g.creator} already has ${active} Generals in play`);
+  if (g.contentsChangedAt && now - g.contentsChangedAt < GENERAL_LIMITS.changeCooldownMs) bad('ChangeCooldown', `${id} changed its persona; admissible from ${new Date(g.contentsChangedAt + GENERAL_LIMITS.changeCooldownMs).toISOString()}`);
+  g.status = 'admitted'; g.admittedAt = now;
+  return g;
+}
+
+/** Suspend (operator: fair-play breach) or retire (creator) a General. */
+export function setGeneralStatus(reg, id, status, { now = Date.now(), reason = '' } = {}) {
+  checkRegister(reg);
+  const g = reg.generals[id];
+  if (!g) bad('UnknownGeneral', `${id} is not registered`);
+  if (!['suspended', 'retired', 'registered'].includes(status)) bad('BadStatus', status);
+  if (g.status === 'retired') bad('Retired', `${id} is retired`);
+  g.status = status; g.statusAt = now; if (reason) g.statusReason = String(reason).slice(0, 200);
+  return g;
+}
+
+/**
+ * The admitted Generals one world takes, oldest admission first, at most `perWorld` and never two of one creator
+ * in one world (two Generals of one creator in one world could only farm each other). → [{id, playKey, creator}].
+ */
+export function arenaLineup(reg, { perWorld = GENERAL_LIMITS.perWorld } = {}) {
+  checkRegister(reg);
+  const out = [], creators = new Set();
+  for (const g of Object.values(reg.generals).filter(x => x.status === 'admitted').sort((a, b) => a.admittedAt - b.admittedAt || (a.id < b.id ? -1 : 1))) {
+    if (out.length >= perWorld) break;
+    if (creators.has(g.creator)) continue;
+    creators.add(g.creator); out.push({ id: g.id, playKey: g.playKey, creator: g.creator });
+  }
+  return out;
+}
+
+/** The public face of a General ID (no play key: the hall shows the General, not its key). */
+export const publicGeneral = g => ({ id: g.id, creator: g.creator, persona: g.persona, personaDigest: g.personaDigest, version: g.version, status: g.status, registeredAt: g.registeredAt, ...(g.contentsChangedAt ? { contentsChangedAt: g.contentsChangedAt } : {}) });
