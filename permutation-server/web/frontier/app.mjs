@@ -3609,6 +3609,9 @@ let noticeSeen = { ref: null, at: 0 };
 function statusNow() {
   const n = FS.notice ?? null;
   if (noticeSeen.ref !== n) noticeSeen = { ref: n, at: Date.now() };
+  // (fix-opening, Q-LP86-1 (a): a "done" held while the first village's sheet is up — hud/feed.mjs openingHold — is told
+  //  in full once the sheet is down: its time counts from then)
+  if (feed.openingHold(FS, { phone: phone() }) && n?.ok) noticeSeen.at = Date.now();
   const st = status.statusOf(FS, { age: Date.now() - noticeSeen.at, canRetry: !!FS.lastAct });
   // a hook for effects and sound (they are another track's): `wylls:status` {state: busy | done | refused | null, act} when it changes
   const key = st?.state ?? null;
@@ -3619,6 +3622,8 @@ function statusNow() {
   return st;
 }
 let statusShown = null;
+/** (fix-opening) Whether the notices waited for the first village's sheet at the last renderFeed (hud/feed.mjs openingHold). */
+let openingWas = false;
 /**
  * The map's stack of notices: the status of the action in hand first, then what happened (at most
  * three). Kept by key, so a notice that arrives slides in and one that leaves fades out without the
@@ -3658,6 +3663,15 @@ function renderFeed() {
   const items = held ? [] : [...(st ? [{ id: 'tx', markup: status.renderStatus(st) }] : []),
     ...(FS.replayAsk ? [{ id: 'replay', markup: replayNotice(FS.replayAsk) }] : []),
     ...feed.stackOrder(stripItem, toasts, { alarmsFirst: phone() })];
+  // (fix-opening, owner Q-LP86-1 (a): on a phone the notices wait while the first village's sheet is up — the camera has
+  //  just put the village there —; a refusal, an order on its way and a standing threat still show)
+  const opening = feed.openingHold(FS, { phone: phone() });
+  if (opening) items.splice(0, items.length, ...feed.openingKeep(items, st));
+  // (the sheet put away: a map at rest draws no frame and so never read that the sheet left — the opening kept the village
+  //  where the sheet's top had been, under the notices that now come (fix-opening, 430x932 JA). It is woken as the sheet
+  //  goes and again once it has slid down, so the opening frames the village in the map the sheet left free)
+  if (openingWas && !opening) for (const ms of [0, 450, 1000]) setTimeout(() => { try { globalThis.__wyllsMap?.invalidate?.(); } catch { /* no map */ } }, ms);
+  openingWas = opening;
   syncStack(el, items);
   sayFeed(el);
   publishNoGo();
@@ -4364,7 +4378,7 @@ export function focusHome(state = FS, map = mapRef) {
   // A new grant or the player's explicit "begin" request may leave a view the
   // player panned. Ordinary polls cannot repeat it; an untouched camera keeps
   // the opening's responsive framing after the focus.
-  map.flyTo({ p: h.p, q: h.q, tile: h.tile, zoom: heroZoom(map.dpr?.() ?? 1) }, null, { auto: !map.cam?.userMoved, seat: true });
+  map.flyTo({ p: h.p, q: h.q, tile: h.tile, zoom: heroZoom(map.size?.().width ?? globalThis.innerWidth) }, null, { auto: !map.cam?.userMoved, seat: true });
   return true;
 }
 

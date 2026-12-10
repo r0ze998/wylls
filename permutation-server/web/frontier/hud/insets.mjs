@@ -44,6 +44,21 @@ export function hudInsets(doc = globalThis.document) {
   // (and its card while a tile is being chosen on the board for it: the board's subject is framed above the card)
   const card = doc.getElementById('hand-pop'), k = rectOf(card);
   if (k && shown(card, view) && card.dataset.mode === 'card' && (card.dataset.pop === 'muster' || card.dataset.pop === 'keeps' || card.dataset.pop === 'expedition-compose' || card.dataset.pick === 'dress' || card.dataset.pick === 'build' || (CARDS_OVER_BOARD.includes(card.dataset.pop) && (view?.innerWidth ?? 1440) >= 760)) && k.height > 0 && k.top < c.bottom) out.bottom = Math.max(out.bottom, c.bottom - k.top);
+  // (fix-opening, owner Q-LP86-1 (a), r0ze 2026-12-10 17:58; loop-play86 LP86-1 / loop-play87 LP87-1: on a phone the
+  //  opening put the village in the middle of the free part — under the demo's goal card, which stands across the map
+  //  under the top bar. The card folded to its one-line strip at Join (demo/src/goalhud.mjs dg-join-fold, until the player
+  //  opens it or touches the map) is counted as covering the top, as long as 96 px stay free above what covers the foot)
+  const goal = doc.getElementById?.('demo-goal'), gr = rectOf(goal);
+  if ((view?.innerWidth ?? 1440) < 760 && gr && shown(goal, view) && goal.classList?.contains?.('dg-join-fold') && gr.height > 0 && gr.top < c.top + c.height / 2) {
+    out.top = Math.max(out.top, Math.min(gr.bottom - c.top, c.height - out.bottom - 96));
+    // (and the demo's Travelers / Relations buttons standing on the sheet's edge, below the card: the village's
+    //  palisade stood under them on the first village's sheet, 390x844; only where they stand ON that edge — with the sheet
+    //  down they may stand under the card, 430x932 JA, and the whole map below them was counted as covered)
+    for (const el of [doc.getElementById?.('demo-trav-list'), doc.getElementById?.('demo-rel-btn')]) {
+      const r = rectOf(el);
+      if (r && shown(el, view) && r.height > 0 && r.top >= gr.bottom && r.top < c.bottom - out.bottom && r.bottom >= c.bottom - out.bottom - 64) out.bottom = Math.max(out.bottom, Math.min(c.bottom - r.top, c.height - out.top - 96));
+    }
+  }
   // The phone's notices span the board. A boundary editor must frame its
   // next tile between those notices and the compact route card.
   // (fix-lp66b, owner Q-LP66-4 (a): so must the tile pick of a building — loop-play66 BREAK-1: at 390x844 every lit tile

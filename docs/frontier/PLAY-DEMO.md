@@ -280,7 +280,10 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
 - **How a castle changes hands.** Castle tiles are the only tiles that change hands by battle. After a turn's battles,
   if one nation's host is the only one left standing on a castle, that nation holds it. Leaving the castle does not
   give it up: you keep it until another nation's host is the lone survivor there.
-- **The goal card** is at the top left. It is folded to one line on a phone; press "Show" to open it. Its first part,
+- **The goal card** is at the top left. It is folded to one line on a phone; press "Show" to open it. Right after you
+  join on a phone it is one strip (the progress and "Show"; the title comes back later) and the camera keeps your village
+  between it and the sheet, until you press "Show" or touch the map; the notices ("Your village is placed", the turn's
+  summary) wait until you put the "First village" sheet away (owner r0ze 2026-12-10 Q-LP86-1 (a)). Its first part,
   "Flag castles", shows:
   - "Castles held long: k / 3 (captured now: n)": k is what the win counts (castles of other nations you hold that have
     been held for 20 turns), n is every castle of another nation you hold now. The folded card's line says the same k:

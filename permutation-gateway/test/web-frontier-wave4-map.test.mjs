@@ -272,7 +272,7 @@ const under = (m, bx, by) => m.unproject(bx, by, { logical: true, box: true });
 
 test('four wheel notches out from the village keep the point under the pointer; what the limit does not allow is a slow glide', () => {
   const { m } = flatMap();
-  const seat = { x: 876.42, y: -399.06, zoom: heroZoom(1) };   // the opening view over the fixture's village, near the world's east edge
+  const seat = { x: 876.42, y: -399.06, zoom: heroZoom(1440) };   // the opening view over the fixture's village, near the world's east edge
   const drift = (bx, by, factor) => {
     m.cam.set(seat, { ms: 0 });
     const w = under(m, bx, by);
@@ -303,7 +303,7 @@ test('four wheel notches out from the village keep the point under the pointer; 
 test('a step by the keys from a view a zoom left past the limit is not first pulled back inside', () => {
   const { m, listeners } = flatMap();
   m.opened = { kind: 'home' };   // (the map has opened: its keys answer)
-  m.cam.set({ x: 876.42, y: -399.06, zoom: heroZoom(1) }, { ms: 0 });
+  m.cam.set({ x: 876.42, y: -399.06, zoom: heroZoom(1440) }, { ms: 0 });
   m.zoomAt(Math.exp(-400 * 0.0015), 330, 450, { ms: 0 });
   const rest = { ...m.view }, past = m.pastLimit();
   assert.ok(past > 0.01 && past <= cam.ZOOM_GIVE, `it rests ${past.toFixed(3)} past the limit`);

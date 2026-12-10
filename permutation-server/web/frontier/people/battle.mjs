@@ -673,7 +673,7 @@ export function preloadBattle(scene, figurePx = 0) {
   // (never a coarser set than the hero frame of this screen calls for: a scene may be staged while the camera is still
   // far out, and its sheets were then fetched in both sets; the 2x sheets are also the smaller files)
   const dpr = globalThis.devicePixelRatio || 1;
-  const px = Math.max(leaderCellWidth(figurePx > 0 ? figurePx : CHARACTER_STAND.unit) * dpr, leaderCellWidth(CHARACTER_STAND.unit) * heroZoom(dpr) * dpr);
+  const px = Math.max(leaderCellWidth(figurePx > 0 ? figurePx : CHARACTER_STAND.unit) * dpr, leaderCellWidth(CHARACTER_STAND.unit) * heroZoom(globalThis.innerWidth) * dpr);
   // (WYL-16 roster: the battle frames and a siege's ram are asked for now, with the scene, never with the page)
   preloadBattleSheets((scene?.tiles ?? []).flatMap(t => [...(t.attackers ?? []), ...(t.defenders ?? [])].map(x => x.faction)));
   if ((scene?.tiles ?? []).some(t => siegeOf(t))) preloadRam();

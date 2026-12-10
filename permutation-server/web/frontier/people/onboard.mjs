@@ -281,8 +281,8 @@ export function warmCharacter(faction, motion = 'idle', share = 1) {
  * size it is drawn at now (`px`) where that is larger: the viewer has come closer.
  */
 export const askPx = (px = 0, share = 1) => Math.max(px > 0 ? px : 0, heroCellPx() * share);
-/** The device px of a character's cell at the hero frame of this screen (map/opening.mjs heroZoom): what is fetched ahead of the first frame. */
-export function heroCellPx(dpr = globalThis.devicePixelRatio || 1) { return leaderCellWidth(CHARACTER_UNIT) * heroZoom(dpr) * dpr; }
+/** The device px of a character's cell at the hero frame of this screen (map/opening.mjs heroZoom, by the CSS `width`): what is fetched ahead of the first frame. */
+export function heroCellPx(dpr = globalThis.devicePixelRatio || 1, width = globalThis.innerWidth) { return leaderCellWidth(CHARACTER_UNIT) * heroZoom(width) * dpr; }
 /** The set of sheets a character on the board is drawn from at the hero frame of a screen of device pixel ratio `dpr`. */
 export const heroSheetSet = dpr => motionSheetSet(heroCellPx(dpr));
 
