@@ -3587,7 +3587,7 @@ function tickFeed() {
   let items = fresh;
   if (feedBell !== null && snap.bell !== null && snap.bell > feedBell) {
     const sum = feed.bellSummary(FS.feed ?? [], feedBell);
-    if (sum) items = [sum, ...items];
+    if (sum && !demoEnded(FS)) items = [sum, ...items];   // (fix-lp88, LP88-8, Q-FLP88-2 ★(a): after the demo's result no turn is summed up — the dial stands at the result's turn)
   }
   if (snap.bell !== null) feedBell = snap.bell;
   // this turn's own results for the effects layer (fx/stage.mjs plays them in order and emits `turn:results`).
@@ -3712,7 +3712,7 @@ function renderFeed() {
     // (a standing threat's notice says the count as it is now, not as it was when the threat was first seen)
     // (and once a host of the viewer's is sealed and on its way to that tile, the notice says so and offers no second one)
     .map(x => ({ id: `n:${x.id}`, alarm: (!!x.alarm && !!standing?.has(x.id)) || !!x.lead, markup: feed.renderToast(x.alarm && FS.proto?.threatsUp?.has(x.id) ? protoAlarmNow(x, FS.proto.threatsUp.get(x.id)) : x) }));
-  const stripItem = strip ? [{ id: `turn:${strip.turn}`, markup: feed.renderTurnStrip(strip, { now: turnRowNow(strip), faction: FS.citizen?.faction ?? null }) }] : [];
+  const stripItem = strip ? [{ id: `turn:${strip.turn}`, markup: feed.renderTurnStrip(strip, { now: turnRowNow(strip), faction: FS.citizen?.faction ?? null, over: !!demoEnded(FS) }) }] : [];
   // (a phone shows one notice: a standing threat's comes before the turn's own card, which hid it for as long as that
   // card stood — the threat was then told only by the guide's line; a wide screen shows both, the turn's card first)
   // (2026-11-17, ⑦: the replay asked for outside a report says how its read goes, here — replayNotice)
@@ -4354,7 +4354,7 @@ function ringToll(bell, left = null) {
     //  again when the banner would start and on every frame of it: once the result is there, no "Turn N / A new turn")
     fxEmit('bell', { turn: bell, home: h && Number.isInteger(h.tile) ? { p: h.p, q: h.q, tile: h.tile } : null, banner: tollBanner(FS) && !quiet, quiet, ended: () => !tollBanner(FS) || !!demoEnded(FS) });
     // (verify-pr688, LP87-9: a milestone standing now steps back for this banner — frontier.css —; it gets that time back)
-    if (tollBanner(FS) && !quiet) mileTollBack();
+    if (tollBanner(FS) && !quiet) setTimeout(() => { if (tollBanner(FS) && !demoEnded(FS)) mileTollBack(); }, Math.round(TOLL_BANNER_AT * 1000));   // (fix-lp88, D-merge-train-13: asked when the banner would start, as its own `ended` — at the result's turn no banner plays, so no time back)
     // (buildings on tiles slice 2, Q-BLD-9: a caption over each own building tile — fx/stage.mjs playPlotYields; fix-lp67,
     //  Q-LP67-2 unit: what each building brought into the stores over the turn that just ended, hud/plots.mjs plotTurnGains)
     if (plotsOn(FS)) { const now = FS.chain?.now?.() ?? null, start = Number.isFinite(FS.clock?.genesisTs) ? bellStart(FS.clock.genesisTs, bell) : now; const chips = plotTurnGains(FS, Number.isFinite(start) && Number.isFinite(now) && start <= now ? start : now); if (chips.length) fxEmit('plots:yield', { turn: bell, chips, home: FS.plots?.village ?? null }); }
