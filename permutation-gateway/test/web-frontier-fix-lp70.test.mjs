@@ -80,7 +80,7 @@ test('fix-lp70: a second march into one province in one turn is refused before t
   // the next free turn chosen: nothing in the way
   const moved = String(order.render({ ...FS, compose: { ...FS.compose, arriveBell: 44 } }));
   assert.doesNotMatch(moved, /order-taken|ArrivalTaken|別の軍勢/);
-  assert.match(moved, /data-act="march-send" >|data-act="march-send"\s*>/);
+  assert.match(moved, /data-act="march-send"\s*data-stable="march-seal">/);   // (fix-lp85: the seal is data-stable)
   // every turn taken: said so, no offer
   const full = String(order.render({ ...FS, marches: Array.from({ length: 71 }, (_, i) => ({ entry: { host: String(900 + i), arriveBell: 43 + i }, dest: { p: 2, q: 0, tile: 30 } })) }));
   assert.match(full, /選べる到着のターンは、どれもふさがっています。/);

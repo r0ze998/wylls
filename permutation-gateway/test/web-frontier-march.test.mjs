@@ -300,7 +300,7 @@ test('the order offers the three tip presets only, "never" first among the retre
   // the arrival turn is a stepper over the window (43 … 113): the earliest cannot go earlier
   assert.match(out, /data-act="mc-bell" data-d="-1" aria-label="1ターン早く" disabled/);
   assert.match(out, /ターン 43 に到着/);
-  assert.match(out, /data-act="march-send" >|data-act="march-send"\s*>/, 'ready to send');
+  assert.match(out, /data-act="march-send"\s*data-stable="march-seal">/, 'ready to send');   // (fix-lp85: the seal is data-stable)
   // (wave 2, UX design 11.12) the order's body scrolls by itself and its foot is always whole: one line that sums the
   // order up (where to, the arrival turn, the stance), a press on which shows the whole order, then the seal
   assert.match(out, /^<section class="order" aria-labelledby="mc-title"><div class="order-body" data-scroll="order">/);
@@ -380,7 +380,7 @@ test('an open march follows the current reachable turn in its card, checks, resu
   assert.ok(turn > m.arriveBell, 'the result comes after the arrival turn');
   assert.match(html, new RegExp(`結果はターン ${turn} ごろ（約 ${Math.max(1, Math.round(t.resultIn / 60))} 分後）`));
   assert.doesNotMatch(html, /結果の目安|ゲーム内/);
-  assert.match(html, /data-act="march-send"\s*>/, 'the displayed order can depart');
+  assert.match(html, /data-act="march-send"\s*data-stable="march-seal">/, 'the displayed order can depart');
   assert.ok(composer.marchTiming(FS, m.arriveBell).resultIn > 0);
   let submitted;
   const sent = await march.sendMarch({ ...m, holdingAddress: 'H' }, {

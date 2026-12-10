@@ -135,6 +135,8 @@ const hexPath = (ctx, x, y) => { for (let i = 0; i < 6; i++) { const a = Math.PI
 //   - ONE path holding all the marks of a frame (fewer calls) was the slowest of all on the spectator's page: a path
 //     that spans the screen is rasterised as a screen-sized mask.
 const SPRITE_PX = 64, HEX_W = 96;
+/** (fix-lp85, LP85-5) A streak of blown sand: a light tint of the sand land, never near-white, at most this alpha. */
+const SAND_STREAK = 'rgb(240,214,158)', SAND_ALPHA = 0.5;
 const VEIL = Object.freeze({ rain: 'rgb(52,72,104)', snow: 'rgb(255,255,255)', ash: 'rgb(60,50,48)', sand: 'rgb(226,196,130)' });
 let sprites = null;
 function makeSprites() {
@@ -382,10 +384,12 @@ export function paintTileWeather(ctx, st) {
     }
   }
 
-  // 7. sand: long pale streaks that rush east low over the dunes while a gust passes
+  // 7. sand: long streaks of blown sand that rush east low over the dunes while a gust passes
+  // (fix-lp85, loop-play85 LP85-5: near-white at 0.75, popping on and off whole, they read as white glitch dashes on the
+  //  tan sand. Now a light sand tint, at most SAND_ALPHA, each streak fading in and out along its run and with the gust)
   if (by.sand.length) {
     const list = by.sand, w = R * 0.6, th = Math.max(1.5 * px, R * 0.04);
-    ctx.globalAlpha = 0.75; ctx.fillStyle = 'rgb(255,246,214)';
+    ctx.fillStyle = SAND_STREAK;
     for (let j = 0; j < list.length; j += 3) {
       const t = list[j], m = count(t, 'sand', list[j + 1]), u0 = unit(t.q, t.r, TILEWEATHER_SALT.seed);
       if (!m) continue;
@@ -394,6 +398,7 @@ export function paintTileWeather(ctx, st) {
         const h = frac(u0 * 9.7 + k * 0.41), f = frac(T / (0.9 + 0.4 * frac(h * 5.9)) + h * 3.1);
         const x = t.x + (f - 0.5) * R * 1.7, y = t.y + (frac(h * 5.7) - 0.5) * R * 0.9 * FLATTEN + Math.sin(f * TAU) * R * 0.03, len = w * (0.6 + 0.6 * frac(h * 2.9));
         if (!over(x - len / 2, y) || !over(x + len / 2, y)) continue;
+        ctx.globalAlpha = SAND_ALPHA * Math.sin(f * Math.PI) * Math.min(1, 0.4 + list[j + 1]);
         ctx.fillRect(x - len / 2, y - th / 2, len, th); marks++;
       }
     }

@@ -5446,6 +5446,29 @@ export function delegate(doc) {   // (exported for tests: fix-loop29 drives the 
   const action = name => HUD_ACTIONS[name] ?? W4_ACTIONS[name] ?? (play ? ACTIONS[name] : undefined);
   // (fix-loop12, LP12-5) presses that only look — a tab of the drawer, closing it — and keep the boundary card's draft
   const OUTBOUND_LOOKS = Object.freeze(['tab', 'drawer-close']);
+  // (fix-lp85, loop-play85 LP85-10) A press begun on a `data-stable` control and released on it is ONE press, even when the
+  // panel's redraw came between the two: keepState puts the SAME node into the new markup, but moving it out of the document
+  // and back makes Chromium drop the click (the march card's seal at the arrival turn's move: the first press did nothing).
+  // Released on it with no click → its click is given once; a late native click of that same press is not run twice.
+  let pressed = null, given = null;
+  const stableOf = t => t?.closest?.('[data-stable][data-act]') ?? null;
+  doc.addEventListener('pointerdown', e => { const el = e.button === 0 ? stableOf(e.target) : null; pressed = el ? { el, id: e.pointerId, clicked: false } : null; }, true);
+  doc.addEventListener('click', e => {
+    const el = stableOf(e.target);
+    if (pressed && el === pressed.el) pressed.clicked = true;
+    if (given && e.isTrusted && el === given.el && Date.now() - given.at < 600) { given = null; e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
+  doc.addEventListener('pointerup', e => {
+    const h = pressed; pressed = null;
+    if (!h || e.pointerId !== h.id) return;
+    setTimeout(() => {
+      if (h.clicked || !h.el.isConnected || h.el.disabled) return;
+      const at = doc.elementFromPoint?.(e.clientX, e.clientY);
+      if (!at || !h.el.contains(at)) return;
+      given = { el: h.el, at: Date.now() };
+      h.el.click();
+    }, e.pointerType === 'mouse' ? 0 : 350);
+  }, true);
   doc.addEventListener('click', e => {
     const el = e.target.closest?.('[data-act]');
     const fn = el && !el.disabled ? action(el.dataset.act) : undefined;

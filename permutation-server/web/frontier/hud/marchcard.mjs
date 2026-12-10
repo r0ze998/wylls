@@ -345,7 +345,7 @@ export function render(FS) {
   //  included — changes); its cancel is always there (off until a send waits), and one line always says what a press does.
   //  The general wallet's card is unchanged.)
   const mainOk = !busy && !waiting && !!c.route && (problems.length === 0 || pendable(problems));
-  const localActs = html`<button type="button" class="btn primary seal-btn" data-act="march-send-wait" ${raw(mainOk ? '' : 'disabled')}>${icon('seal')}${waiting ? L`送信待ち` : L`確認した命令で出発`}</button>
+  const localActs = html`<button type="button" class="btn primary seal-btn" data-act="march-send-wait" ${raw(mainOk ? '' : 'disabled')} data-stable="march-seal-wait">${icon('seal')}${waiting ? L`送信待ち` : L`確認した命令で出発`}</button>
       <button type="button" class="btn quiet" data-act="march-wait-cancel" ${raw(waiting ? '' : 'disabled')}>${L`送信待ちを取り消す`}</button>
       <button type="button" class="btn quiet" data-act="compose-close">${L`やめる`}</button>`;
   const devnetRule = devnetWait ? html`<p class="order-irrev order-devnet-rule">${icon('lock')}<span>${L`このページが読む州の決着が遅れていても、押せば待ちます。送るときにだけウォレットが署名を求めます。待っているあいだは何も署名せず、何も送りません。`}</span></p>` : '';
@@ -398,6 +398,8 @@ export function render(FS) {
   // card's foot only. There the turn in the summary changed from 51 to 52 with nothing said: the line above was in
   // the folded part. The same sentence stands in the foot while the sheet is folded on a phone (frontier.css
   // `.mc-moved-foot`); it is hidden from assistive technology there, which has the line above)
+  // (fix-lp85, loop-play85 LP85-10: the seal buttons below are `data-stable` — app.mjs keepState keeps the SAME node through
+  //  the redraw at the arrival turn's move, which replaced it: a press held across it ended on no button and was lost, silently)
   const movedFoot = movedLine ? html`<p class="mc-moved mc-moved-foot" aria-hidden="true">${icon('hourglass')}<span>${L`時間が進んだので、到着はターン ${fmtNum(c.moved.to)} になりました（さきほどまではターン ${fmtNum(c.moved.from)}）。`}</span></p>` : '';
   const fcNow = forecastNow(c);
   const sum = html`<button type="button" class="order-sum" data-act="order-open" aria-label="${w ? L`命令のまとめ：${destName}へ、ターン ${fmtNum(w.value)} に到着、構えは${stanceText}` : L`命令のまとめ：${destName}へ、構えは${stanceText}`}">
@@ -449,7 +451,7 @@ export function render(FS) {
     ${problems.includes('NotResident') && !FS.localPlay ? html`<button type="button" class="btn small" data-act="nudge" data-p="${c.origin.p}" data-q="${c.origin.q}">${L`この州の処理を進める`}</button>` : ''}
     ${waitLine}
     ${busy || c.step ? html`<ol class="send-track" aria-label="${L`送信の段階`}">${SEND_STEPS.map(s => html`<li class="${c.step === s ? 'now' : SEND_STEPS.indexOf(s) < SEND_STEPS.indexOf(c.step) ? 'done' : ''}">${STEP_TEXT[s]()}</li>`)}</ol>` : ''}</div>
-    ${localWait ? foot(html`${takenFoot}${movedFoot}${protoLine}${sum}${localRule}`, localActs) : foot(html`${FS.notice && FS.notice.ok === false && !FS.notice.busy && FS.lastAct?.name === 'march-send' ? html`<p class="order-unsent" role="status">${icon('alert')}<span>${L`まだ送られていません。もう一度、封をして出発してください。`}</span></p>` : ''}${takenFoot}${movedFoot}${protoLine}${sum}${!busy && !c.step && !problems.length && c.route && w ? html`<p class="order-irrev">${icon('lock')}<span>${L`送ったら取り消せません。行き先と構えはターン ${fmtNum(w.value)} が終わるまで封印されます。`}</span></p>` : ''}`, html`<button type="button" class="btn primary seal-btn" data-act="march-send" ${raw(problems.length || busy || !c.route ? 'disabled' : '')}>${icon('seal')}${L`封をして出発する`}</button>
+    ${localWait ? foot(html`${takenFoot}${movedFoot}${protoLine}${sum}${localRule}`, localActs) : foot(html`${FS.notice && FS.notice.ok === false && !FS.notice.busy && FS.lastAct?.name === 'march-send' ? html`<p class="order-unsent" role="status">${icon('alert')}<span>${L`まだ送られていません。もう一度、封をして出発してください。`}</span></p>` : ''}${takenFoot}${movedFoot}${protoLine}${sum}${!busy && !c.step && !problems.length && c.route && w ? html`<p class="order-irrev">${icon('lock')}<span>${L`送ったら取り消せません。行き先と構えはターン ${fmtNum(w.value)} が終わるまで封印されます。`}</span></p>` : ''}`, html`<button type="button" class="btn primary seal-btn" data-act="march-send" ${raw(problems.length || busy || !c.route ? 'disabled' : '')} data-stable="march-seal">${icon('seal')}${L`封をして出発する`}</button>
       <button type="button" class="btn quiet" data-act="compose-close">${L`やめる`}</button>`)}
   </section>`;
 }
