@@ -216,7 +216,7 @@ export function paintChartCells(ctx, cells, zoom, lens = 'realm') {
   return { cells: cells.length, fills };
 }
 /** Home's zoom on a dpr-1 screen (opening.mjs heroZoom): tile detail, the holding and the hosts beside it in view. */
-export const HOME_ZOOM = 1.15;
+export const HOME_ZOOM = 1.4;
 /**
  * The far view is never nearer than this (map/camera.mjs FAR_CAP). It is always the world's level of detail: on a
  * small world, where the far view is nearer than the fixed edges above, the edges follow it (`lodEdges`).
@@ -988,6 +988,14 @@ export class FrontierMap {
     }
     this.nogoNow = out; this.nogoAt = now; this.nogoSrc = this.nogoFed;
     return out;
+  }
+  /**
+   * (fix-fml1) The labels the last frame placed (name plates, host pills, build-ring tags, the guide's words), as seen:
+   * `[{x, y, width, height, moved}]` in client px (`moved`: px the pass nudged it). For checks; the map does not read it.
+   */
+  labelBoxes() {
+    const r = this.canvas?.getBoundingClientRect?.();
+    return r ? (this.passNow?.placed ?? []).map(b => ({ x: b.x + r.left, y: b.y + r.top, width: b.w, height: b.h, moved: b.moved })) : [];
   }
   /** The label pass of a frame at zoom `z` (`screen`: the labels stand upright on the flat canvas over the tilted board). */
   labelPass(z, screen = true) {
@@ -2806,6 +2814,7 @@ export class FrontierMap {
       o.setTransform(...(w ?? world));
       // where this frame's words may stand (map/labelpass.mjs): clear of the HUD, of each other, and not on a tile whose pile is put away
       const pass = F.pass = this.labelPass(z, !!w);
+      if (w) this.passNow = pass;
       realm?.(o);
       // (the wide land's name, one tag a direction, from afar: nearer, the land itself says where it is)
       if (wideLand && lod !== 'tile') paintWideTags(o, wideLand, { seen, zoom: z });

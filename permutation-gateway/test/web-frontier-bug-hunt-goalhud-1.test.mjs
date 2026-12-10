@@ -24,12 +24,17 @@ test('BH1-W: every phone-width query of the goal card and the phone layout is th
   assert.equal(most, 759, 'frontier.css: the phone layout breakpoint');
   assert.match(SIDE_SHEET, /max-width: 759px/);
   for (const [name, src] of [['goalhud.mjs', GOAL], ['phonelayout.mjs', PHONE]]) {
-    const widths = [...src.matchAll(/max-width: ?(\d+)px\)/g)].map(m => Number(m[1]));
+    // (fix-503c: phonelayout.mjs PILL_ONLY's `max-width: 360px` is not the phone layout but the owner's pill-only width —
+    //  Q-TP-4 (a) / Q-VTP2-1 (b): "360 px wide and narrower"; every other width query is the phone layout's 759 px)
+    const widths = [...(name === 'phonelayout.mjs' ? src.replace("export const PILL_ONLY = '(max-width: 360px), ", '') : src).matchAll(/max-width: ?(\d+)px\)/g)].map(m => Number(m[1]));
     assert.ok(widths.length > 0, name);
     assert.deepEqual([...new Set(widths)], [759], `${name}: phone-width queries ${widths.join(', ')}`);
   }
   // the card folded on a phone at start, its phone CSS and the fit loop's narrow() all read it
-  assert.match(GOAL, /@media \(max-width:759px\)\{#demo-goal\{top:150px/);
+  // (Q-LDC2-1 (a)) 16 px lower under the upright phone's 88 px dial; 150 px where the dial stays 72 px (sideways, coarse pointer)
+  assert.match(GOAL, /@media \(max-width:759px\)\{#demo-goal\{top:166px/);
+  assert.ok(GOAL.includes('@media (max-width:759px) and (orientation:landscape) and (max-height:500px) and (pointer:coarse){#demo-goal{top:150px}}'));
+  assert.ok(readFileSync(new URL('../../permutation-server/web/frontier/frontier.css', import.meta.url), 'utf8').includes('@media (max-width: 759px) and (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {\n  .dial { width: var(--dial); height: var(--dial); }'), 'the dial is 72 px under the same query');
   assert.match(GOAL, /if \(globalThis\.matchMedia\?\.\('\(max-width: 759px\)'\)\.matches\) card\.classList\.add\('folded'\);/);
   assert.match(GOAL, /const narrow = \(\) => !!globalThis\.matchMedia\?\.\('\(max-width: 759px\)'\)\.matches;/);
   assert.match(PHONE, /const narrow = \(\) => !!globalThis\.matchMedia\?\.\('\(max-width: 759px\)'\)\.matches;/);

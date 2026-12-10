@@ -69,6 +69,9 @@ import { readOverviews, forgetOverviewRefusals, ringMissMarks } from './map/over
 import * as hand from './hud/hand.mjs';
 import { plotsOn, plotOptions, plotPickLabel, plotTileWords, plotTileTag, plotMissText, plotYieldChips } from './hud/plots.mjs';
 import { isPlotItem } from './fplots.mjs';
+// (fix-lp67, owner Q-LP67-2 unit: the turn captions say what each building brought this turn — a line of its own, so the
+//  open PRs that edit the line above merge cleanly)
+import { plotTurnGains } from './hud/plots.mjs';
 import * as turnlist from './hud/turnlist.mjs';
 import * as waitPanel from './hud/waitpanel.mjs';
 import { demoOutlook, outlookNext } from './hud/outlook.mjs';
@@ -196,6 +199,7 @@ import { kernel as loadKernel } from './wasm.mjs';
 import { kernelRulesetFor } from './flocalplay-lane.mjs';
 import { createRouteCache } from './map/routecache.mjs';
 import { scope } from './fchainio.mjs';
+import { COSMETICS, cosKey, installCosmetics } from './fcosmetics.mjs';
 // (item 25-2) the bridge from the walletless demo: a guest's language and nation, carried in the address's fragment
 import { readArrival, withoutArrival, sponsorStatus, bridgeHref, GUEST_JOIN_READY } from './realworld.mjs';
 import { request as relayRequest } from './fchainio.mjs';
@@ -261,6 +265,15 @@ const setText = (id, text) => { const el = $(id); if (el && el.textContent !== t
  * replaced `FS.ui` with the stored preferences alone, wiping that memory just as a tab press did (loop-play10 LP10-1).
  */
 const saveUiOver = (sc, patch) => ({ ...(FS.ui ?? {}), ...saveUi(uiStorage, uiKey(sc), patch) });
+
+// Looks only their owner sees (item 25 slice 4; fcosmetics.mjs, docs/frontier/COSMETICS-OWNER-ONLY.md): the page gives
+// the one gate who the viewer is (the address this page plays as), which villages are that viewer's own and whether
+// this is the player's own live view. The choice is stored in this browser under the world and that address; it is
+// never sent anywhere.
+const cosmetics = installCosmetics({ read: () => {
+  const sc = scope(), viewer = FS.resident?.asset ?? FS.wallet?.address ?? null;
+  return { key: sc && viewer ? cosKey(sc, viewer) : null, viewer, holdings: FS.holdings, mode: FS.mode, showAll: !!FS.view?.showAll };
+} });
 
 /**
  * The turn dial's text in one line: "ターン 1,034 · 残り 6:12" / "Turn 1,034 · 6:12 left".
@@ -3854,7 +3867,8 @@ function publishNoGo() {
   noGoQueued = true;
   requestAnimationFrame(() => {
     noGoQueued = false;
-    const rects = noGoRects();
+    // (fix-fml1, Q-FML-1 (a): with the pieces the map's labels alone step round — the demo's goal card, hud/insets.mjs NO_GO_MAP)
+    const rects = noGoRects(undefined, { map: true });
     // the map's own top edge is a piece too, for the map alone: a nameplate that would stand half above it slides down
     // or is left out, like one under the dial (the second check: the spectator's 'Emar Town' plate was cut by the edge)
     const cr = $('frontier-map')?.getBoundingClientRect?.();
@@ -4268,8 +4282,9 @@ function ringToll(bell, left = null) {
     const h = hud.activeHolding(FS);
     // (recs-lp41-43, Q-LP43-3 (a): before Join — no nation yet, the nations sheet up — no banner; the bell and the dial only)
     fxEmit('bell', { turn: bell, home: h && Number.isInteger(h.tile) ? { p: h.p, q: h.q, tile: h.tile } : null, banner: tollBanner(FS) && !quiet, quiet });
-    // (buildings on tiles slice 2, Q-BLD-9: "+15" over each own building tile — fx/stage.mjs playPlotYields)
-    if (plotsOn(FS)) { const chips = plotYieldChips(FS, FS.chain?.now?.() ?? null); if (chips.length) fxEmit('plots:yield', { turn: bell, chips, home: FS.plots?.village ?? null }); }
+    // (buildings on tiles slice 2, Q-BLD-9: a caption over each own building tile — fx/stage.mjs playPlotYields; fix-lp67,
+    //  Q-LP67-2 unit: what each building brought into the stores over the turn that just ended, hud/plots.mjs plotTurnGains)
+    if (plotsOn(FS)) { const now = FS.chain?.now?.() ?? null, start = Number.isFinite(FS.clock?.genesisTs) ? bellStart(FS.clock.genesisTs, bell) : now; const chips = plotTurnGains(FS, Number.isFinite(start) && Number.isFinite(now) && start <= now ? start : now); if (chips.length) fxEmit('plots:yield', { turn: bell, chips, home: FS.plots?.village ?? null }); }
     const dial = $('bell-pill');
     if (dial?.classList && !quiet) { dial.classList.remove('toll'); void dial.offsetWidth; dial.classList.add('toll'); }
     // (a clock that runs fast: the page reads again now and when the turn before last is resolved)
@@ -4795,7 +4810,10 @@ export const HUD_ACTIONS = {
       if (!b) { if (tries > 0) go(tries - 1); return; }
       const a = globalThis.document?.activeElement;
       if (a && a !== globalThis.document.body && a.isConnected && a.dataset?.act !== 'home-begin' && a.dataset?.kbLand !== '1') return;
-      panel?.scrollIntoView?.({ block: 'nearest', behavior: 'auto' });
+      // (fix-lp84b, LP84-5: the card heads the drawer, as a new choice's card does — renderPanel `head.toHead`. `nearest` put
+      //  its foot on the drawer's foot, so the drawer opened at the land card's upkeep paragraph above "Choose your first
+      //  building": 1440x900 scrollTop 1,031, the card's head at y 322 under that paragraph)
+      panel?.scrollIntoView?.({ block: 'start', behavior: 'auto' });
       b.focus({ preventScroll: true });
     });
     go(8);
@@ -5068,6 +5086,8 @@ export const HUD_ACTIONS = {
   'fx-bell': d => { fxAudio().setBellOn?.(d.v === 'on'); invalidate('panel'); },
   // the background music's own on / off (fx/music.mjs; only a page with a music pack has `__fxMusic`: the walletless demo)
   'fx-music': d => { globalThis.__fxMusic?.setOn(d.v === 'on'); invalidate('panel'); },
+  // (item 25-4) a look for the viewer's own village, hosts or name plate: stored in this browser only; the map is painted again
+  cosmetic: d => { const look = d.look || null; if (!(d.slot in COSMETICS) || (look !== null && !COSMETICS[d.slot].includes(look))) return; if (cosmetics.choose(d.slot, look)) invalidate('panel', 'map'); },
   'battle-fx': d => { if (!['normal', 'fast', 'off'].includes(d.v)) return; const sc = scope(); FS.ui = sc ? saveUiOver(sc, { battleFx: d.v }) : { ...(FS.ui ?? {}), battleFx: d.v }; invalidate('panel'); },
   attn: () => {
     const items = pillItems();

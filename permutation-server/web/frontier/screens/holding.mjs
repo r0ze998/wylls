@@ -47,6 +47,7 @@ import { expeditionHoldsOf } from '../flocalplay-expedition.mjs';
 import { wideSlots } from '../fwide.mjs';
 import { outpostCard } from './outpostcard.mjs';
 import { sampleClaimModel, sampleClaimCard } from './sampleclaim.mjs';
+import * as cosmeticsCard from './cosmetics.mjs';
 import { landUpkeepMilli, withLand, signedNet, landPart, landPayer } from '../landfood.mjs';
 import { projectHorizon, otherVillageNote, horizonLead, horizonStatusLines, alignLandClock, holdHorizon } from '../landhorizon.mjs';
 
@@ -678,6 +679,8 @@ export function render(FS, { guideStep = null } = {}) {
       : v === 'noneStale' ? L`最後に読めた記録では、まだ村がありません。いまの読み込みは失敗しています。次の読み込みでもう一度確かめます。` : L`まだ村がありません。`}</p>${again.length ? html`<div class="village-read" data-viewer="${v}" data-province="" data-reread="${rd.reread.state ?? ''}">${again}</div>` : ''}`;
   }
   const { holding: h, facts: f } = m;
+  // (item 25-4) the looks only the viewer sees: a fold among this village's others; '' on a page with nobody to choose for
+  const looks = cosmeticsCard.render();
   // (shadows the module's `blockedLine` for this panel: in local play the blocked reasons carry no "catch up" button)
   const blockedLine = blocks => blockedLineOf(blocks, { nudge: !FS.localPlay });
   const actionBusy = FS.inFlight > 0 || !!FS.homeActionBusy;
@@ -792,7 +795,8 @@ export function render(FS, { guideStep = null } = {}) {
       ${f.state === 'provisional' ? row(L`確定`, f.finalTs ? Lh`早くて${dueHtml(f.finalTs, FS.chain?.now?.() ?? null)}` : L`同じターンの申し込みがすべて決まってから`) : ''}
       ${f.shieldLeft > 0 ? row(L`保護`, L`残り ${countdown(f.shieldLeft)}`) : ''}
       ${row(L`休眠まで`, html`${f.dormantIn > 0 ? L`あと ${span(f.dormantIn)}` : L`休眠中`}${termButton('dormant')}`)}
-    </dl>`)}</section>`;
+    </dl>`)}
+    ${looks}</section>`;
 
   // S1: caravans, storehouses, structures, the fort and the nation (screens/s1.mjs)
   // (2026-11-17, ⑦: the reads behind this screen, said under its head when one did not come — renderHoldingRead; it

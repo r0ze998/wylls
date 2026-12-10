@@ -4,7 +4,7 @@ The demo is one web page: **https://r0ze998.github.io/wylls/**. It needs no wall
 is sent to a chain or a server. You play a small sample world that runs in your browser, on the real Wylls page.
 Japanese: [PLAY-DEMO.ja.md](PLAY-DEMO.ja.md). How the demo is built and hosted: [permutation-gateway/demo/README.md](../../permutation-gateway/demo/README.md).
 
-Matches main as of 2026-12-10 (through #655, merge trains 1–11: #389, #392, #421, #426, #429, #432, #433, #436, #440, #444, #446, #448, #450, #454, #455, #458, #462, #463, #465, #466, #469, #476, then #480, #484, #485, #488, #489, #492, #493, #496, #500, #502, #504, #508, #511, #513, #515, #517, #525, #526, #531, #532, #536, #544, then #565, #572, #578, #581, #594, #595, #604, #613, #619, #620, then #507, #512, #514, #530, #535, #632, #630, #631, #641, #643, #647, #646, #625, #626, #634, #649, #652, #654 are in; §5c and §5d describe the tile looks, the water, the sea, the weather, the big buildings and the battle playback (#579, #613, #622, #625, #629, #631, #634, #643, #649, #652); train 13 (#660: tests only) changes nothing described here, and train 14 (#663: #661 fix-lp83, newcomer text fixes) is not described yet; section 7a describes the keys, the goal card's and the drawer's keyboard focus and the result screen's (#458, #460, #462, #466, #469)). Every number below is read from the code:
+Matches main as of 2026-12-10 (through #664, merge trains 1–15: #389, #392, #421, #426, #429, #432, #433, #436, #440, #444, #446, #448, #450, #454, #455, #458, #462, #463, #465, #466, #469, #476, then #480, #484, #485, #488, #489, #492, #493, #496, #500, #502, #504, #508, #511, #513, #515, #517, #525, #526, #531, #532, #536, #544, then #565, #572, #578, #581, #594, #595, #604, #613, #619, #620, then #507, #512, #514, #530, #535, #632, #630, #631, #641, #643, #647, #646, #625, #626, #634, #649, #652, #654, then #661 are in; §5c and §5d describe the tile looks, the water, the sea, the weather, the big buildings and the battle playback (#579, #613, #622, #625, #629, #631, #634, #643, #649, #652); train 13 (#660: #659, tests only) and train 15 (#664: #662, docs only) change nothing described here; train 14 (#663: #661 fix-lp83) is in section 2 "After the result", sections 3 and 3a and section 7a (the result screen's first focus on a short screen, "Your village is placed", the guide's count for a village by a lake, the map keys above the village bar on a wide screen); section 7a describes the keys, the goal card's and the drawer's keyboard focus and the result screen's (#458, #460, #462, #466, #469)). Every number below is read from the code:
 
 - `DEMO_GOAL` in `permutation-gateway/screens/demogoal.mjs` (the flag castles);
 - `WIN_PATHS` / `NATION_PATHS` / `firstWin` in `permutation-gateway/screens/demowin.mjs` (any one path, the tie rule);
@@ -132,7 +132,10 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   first village (about turn N), before any other path can finish." (N = your first village's turn + 73), and the nation
   picker shows "Fastest path for this nation: the flag castles. Aster races you there: …" under Ember's doctrine while
   Ember is chosen or looked at (owner Q-I21-1 (b), recs-i21-ui, display only: in reports/paths-balance-4.md §B/§C Ember
-  wins only by the flag castles; Aster, Ember's castle leader, wins by them at 73 in 39 of 40 games; 40 of 40 since fix-vpr524, the demo's Fjordal at × 1.0). With no rival on any path yet the line is your own part alone.
+  wins only by the flag castles; Aster, Ember's castle leader, wins by them at 73 in 39 of 40 games; 40 of 40 since fix-vpr524, the demo's Fjordal at × 1.0). On a phone held
+  sideways that line is clamped to two lines, so there the picker says the shorter "Fastest path: the flag castles. In test
+  games Aster wins by them in about 73 turns, before any other path can finish." (owner Q-FLP66-1 (a), fix-flp66; the goal
+  card after Join keeps the long line). With no rival on any path yet the line is your own part alone.
   It is an estimate: "about". A rival still short of its last tech is always at least "about 1 turn" away, never "its win is
   being confirmed"; once your own win is reached (it is being confirmed) the line names a rival only if its win is reached
   too (fix-loop48, loop-play48 BREAK-2). On a phone held sideways (after "Continue sideways anyway") the card stands in the
@@ -192,8 +195,8 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
 - **After the result** (#373, #388; owner r0ze 2026-11-30 Q-LP38-1 (a), Q-V373-1 (a)):
   - "Play again" starts a new world at once. "Keep looking" closes the screen and leaves the finished world on the map.
     A reload shows the result screen again. With a keyboard, the screen opens with the focus on "Keep looking" (on a
-    screen too short to show the "Victory / Defeat" headline and that button together — a phone held sideways — on
-    the headline instead, so the screen opens at its top: fix-lp83); Tab goes between its two buttons only (and "Join the real world" when it stands, §11), and Escape is "Keep looking" (a11y-audit). After a reload the focus comes there
+    screen too short to show the "Victory / Defeat" headline and that button together — a phone held sideways, a small
+    upright phone such as 320x568, any window where the two do not fit — on the headline instead, so the screen opens at its top: fix-lp83); Tab goes between its two buttons only (and "Join the real world" when it stands, §11), and Escape is "Keep looking" (a11y-audit). After a reload the focus comes there
     once the loading cover has gone — on a phone held sideways, once the turn-your-phone notice has gone too (fix-458).
     For its first 1.2 s the screen ignores Escape, Enter and Space (a key meant for the drawer that was open as the game
     was judged closed the Defeat screen at once; a pointer click is taken at once), and once it is closed the card offers
@@ -205,7 +208,10 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   - The card keeps the result: its folded line is a "You lost — Play again" (or "You won — Play again") button, and
     under the rule it says "The game is over: Cinder won. The rival nations have stopped, and every count stands as it
     was at the result. Orders still go through, but they no longer change the result." (recs-lp45-46, owner Q-LP46-3
-    (a)). The castle part's rival lines, the race line and "To attack: …" are gone, and so are the science part's rival
+    (a)). On a PC and an upright phone the card's title ("Goal: win by any one path") then stands on its own line
+    above that button and "Fold" / "Show": beside them it had under 120 px and broke into four rows (polish-vtp7,
+    owner Q-VTP7-1 (b); a phone held sideways keeps its one-row header).
+    The castle part's rival lines, the race line and "To attack: …" are gone, and so are the science part's rival
     lines and the great work's rival bars (Q-F389M-1 (a)). The buttons that would still spend are gone too: no
     "Contribute N" in the science part and no "Send caravan" in the great-work part (#396; "Send caravan" is also hidden
     while your road is blocked).
@@ -392,9 +398,11 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
     e.g. 390x844 or 375x667), a notice that does not fit between the card and the drawer appears under the card and under
     the drawer's title and ×, over the top of the drawer's content, for its 45 s or until you press ×: never over the
     card's race line or "Show"/"Fold"; the rest of the drawer still scrolls, a tall notice is cut above the tabs and
-    scrolls inside, and nothing waits — an attack warning is not delayed (fix-lp59-upright, Q-LP59-1 (a)). The drawer
-    opened to full height (its top near the top of the screen) is treated the same: a notice lies over its content,
-    under its title and × (owner Q-BH7-4 (a), fix-bh7; before, a short one stayed hidden under the drawer). With the drawer closed (upright), notices that
+    scrolls inside, and nothing waits — an attack warning is not delayed (fix-lp59-upright, Q-LP59-1 (a)). The drawer opened to full height (its top near the top of the screen) is treated the same: a notice lies over its content, under its title and × (owner Q-BH7-4 (a), fix-bh7; before, a short one stayed hidden under the drawer). With a drawer open — upright, or sideways at
+    667x375, 667x360, 740x360 — the drawer's content moves down under the notice, so a notice never covers the drawer's
+    buttons (the Village card's "Build" among them): a band in the drawer's head colour lies under the notice and the
+    content scrolls beneath it; a tall notice is cut so that one row of the drawer (about 45 px, one 44-px button) still shows, and scrolls inside;
+    when the notice goes, the content moves back up (fix-lp66, loop-play66 BREAK-3). With the drawer closed (upright), notices that
     do not fit between the open card and the bottom plate (several warnings of one turn, a tall "This turn" card) begin
     under the card and are cut above the plate; scroll inside the notice for the rest. They never cover the race line or
     "Fold", and nothing waits (fix-vfl59, Q-VFL59-1 (a)). The same with the card folded: a tall notice begins under the
@@ -583,7 +591,8 @@ caravans and the rivals' works. The header shows "Work N%".
   ("Fjordal: great work complete" for a rival); the result screen waits for that banner (about 5 s). Effects follow the
   settings: **Motion effects: Reduced** (or the system's reduced motion) shows the states and words at once, no travel,
   particles or shake; **Motion effects: Off** keeps only the words, the banner and the still tile states, and the result
-  screen does not wait.
+  screen does not wait. With Off, once the game has a result no completion banner is shown (it stood full-width behind
+  the result card, which says the same: fix-lp84b, LP84-8).
 - **In this demo the great work only counts toward the win.** It changes nothing else.
 
 ## 2d. The unexplored marker: hold it 65 turns (exploration, #386)
@@ -813,12 +822,15 @@ on by default with the highway at 1.5× (`screens/demomapchanges.mjs` `DEMO_MAP_
 
 ## 3. The guide
 
-The guide is "Guide n/6: …" (n counts the steps already done, so the last step reads 5/6). On a wide screen it is the
+The guide is "Guide n/6: …" (n counts the steps already done, so the last step reads 5/6). "First build" counts only once a building is
+queued: a village by a lake makes 1 more food an hour at the start (41 instead of the Hamlet's 40), and that is not
+read as a building (fix-lp83; before, such a village read "Guide 2/6" at the start). On a wide screen it is the
 pill in the top bar; on a phone it is the row of the bottom plate. On a phone that row is hidden while the village's
 hand bar (Build, Train, Form) is open; after an order you started from the guide's row (its Train, Form or Build), the
 hand bar closes by itself, so the next step shows (Q-LP38-2 a). Its six steps:
 
-1. **"Nation and village"**: press "Choose a nation", pick one and press "Join (nation)". The pick screen says "Pick a
+1. **"Nation and village"**: press "Choose a nation", pick one and press "Join (nation)". When your first village stands, a notice says
+   "Your village is placed" (fix-lp83; before, only "Done."). The pick screen says "Pick a
    nation to start. To win, hold 3 flag castles of other nations for 20 turns each, before a rival nation does.",
    followed by "Win by ONE path before any rival nation does: the flag castles, science, the great work, the
    unexplored marker, or the world council." Every screen size says both (on a 375 px phone they stand in the nations sheet; fix-loop41,
@@ -830,7 +842,8 @@ hand bar closes by itself, so the next step shows (Q-LP38-2 a). Its six steps:
    The guide's button opens the train and form cards set to enough troops to beat the nearest bandit camp even at the
    worst roll, rounded up to a hundred and never under 200 (owner r0ze 2026-11-29, Q-LP33-3). The camp is the one the
    march card would pick from that village (`hud/guide.mjs` `guideTroops`), so the figure is not the same for every
-   nation: Aster's Train card opened at 500 in loop-play83 (its Form card at 300).
+   nation, nor for every village of one nation. In loop-play84 (main dcb3656a5) Aster's Train and Form cards both opened
+   at 300; in loop-play83 its Train card opened at 500 (why the two differ is not yet traced in the code).
    The cards still cap it at what your stores pay for and what your reserve holds. (Before: 200, which lost to the
    camp in a village's own province.)
 5. **"Your first march to empty land"**: "Select a host, then choose an empty tile within reach or another nation's
@@ -860,7 +873,9 @@ and a village at the highest tier has no "Promote". An order that applies but ca
 button, disabled, with the reason in place (the host's stamina and the turn it is back, the province still resolving the
 last turn, a march whose result is not collected yet). A host's march lights the tiles it can reach, each target
 marked by a glyph as well as a colour. A tap on a tile it cannot reach is answered on the map by an ember ring with a
-bar through it, so it reads without colour.
+bar through it, so it reads without colour. On a wide screen (1,400 px and wider) with a drawer open, the map's tool
+buttons (among them "World") stand above the village or host bar, as they do on narrower screens, so "Promote" no longer
+covers "World" (fix-lp83, `frontier.css` `@media (min-width: 1400px)`).
 
 ## 4. Bandit camps (#319)
 
@@ -968,13 +983,43 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
 - **Quick buttons build on the best tile at once**, and say so (owner Q-BLD3-4 (a)): the "While you wait" lines'
   **Build: Farm (best tile)** / **Build: Mine (best tile)** / **Build: Library (best tile)**, and the science part's
   **Build a Library (best tile)** (owner Q-BI3-1 (a)). (The village card's own **Build** opens the tile choice.)
-- **At each turn's toll** every building tile of yours that is finished shows what it makes an hour ("+15") for about
-  a second (owner Q-BLD-9). More than six fold into one at the village. Not shown with reduced motion, nor at far zoom;
-  a screen reader does not hear these captions.
+- **At each turn's toll** every building tile of yours that is finished shows what it brought into your stores over the
+  turn that just ended ("Food +3") for about a second (owner Q-BLD-9; fix-lp67, owner Q-LP67-2: the turn's real gain,
+  not the hourly rate — six turns of a "+15/h" Farm say 3, 2, 3, 2, 3, 2, and never more than the store chip went up).
+  On a phone (upright or sideways) they fold into **one caption at the village** with each resource's sum ("Food +3 ·
+  Ore +1 · Gold +1"); on a larger screen too when two would touch, and always past six. A caption is never moved onto the
+  top rows or the goal card: it stands over its tile, or under it, or — when the HUD leaves no room there (often on a
+  phone held sideways, with the goal card and a notice up) — not at all. Not shown with reduced motion, nor at far
+  zoom; a screen reader does not hear these captions.
+- **Every other caption of the map follows the same rule** (fix-maplabels, owner Q-FLP67-3 (a)): "+61 tiles surveyed",
+  a moment's caption ("Building finished", "Arrival", "Host formed"…), "Not sent", "Sending…",
+  "Seal opened", "Possible attack", the village's name as it lands, "Recruits have entered the village", a promotion's
+  line ("Your village's land has grown"), the sealed march's tag by its seal and a battle's loss numbers. Each stands over its tile (a tag: or under it); it is never moved
+  aside onto the top rows, the goal card, a notice or toast, or the drawer. Where neither place is free it is not shown
+  (often on a phone held sideways, where the goal card leaves a thin band of map; a battle's numbers there show only when
+  the fight stands low enough). A caption that is up moves under its tile or goes when a notice comes over it or the map
+  is panned under the HUD. Reduced motion shows them as before (no motion), with the same rule.
+- **The map's own names keep clear of the goal card** (fix-fml1, owner Q-FML-1 (a)): a village's name plate, a host's
+  pill, a build spot's tag and the guide's words are drawn on the map itself, under every card. They still slide up to
+  96 px (your own village's plate: 150 px) out from under the top rows, a notice, the dock or the open drawer — and now
+  out from under the goal card too (folded or shown), so a name is no longer cut in half by it. A name with no free
+  place that near is left out until the map is moved (the pill of your own host is never left out: it stays where it is).
+- **A battle you open from a notice is framed beside the goal card on a PC** (fix-fml1b, owner Q-VPR541-1 (a)): when
+  you press "View" on a clash notice the camera flies to the fight. On a screen at least 760 px wide and 500 px high, with the goal card
+  open and reaching down to the fight, the fight is now placed in the part of the map to the right of the card (12 px
+  clear of it) instead of the middle of the map, and the title stands over it. So your side's final loss number
+  ("−58 troops") and its result tag ("Bounced home") show at 1440 × 900 and 1280 × 800; before, they fell on the card's
+  edge and were not drawn. The rule above is unchanged (a number is never moved aside). With the card folded nothing
+  changes. Phones, upright or held sideways, are as before. In a narrow PC window (about 1024–1100 px wide) the goal
+  card starts in its short form; if you open it by hand, a battle you view may sit partly under it, so fold the card
+  to see the whole fight (owner Q-VPR542-1 (a)).
 - Building copies cost and take as long as before (the n-th copy: ×1, ×1.5, ×3, ×5.5). **The other nations** place
   their buildings (a science nation's extra Library, an economy nation's extra Quarry) on their best tile by the same
-  rule and get the same bonuses (owner Q-BLD-8); their tiles are not drawn on the map yet. Devnet and local play keep
-  today's automatic pictures.
+  rule and get the same bonuses (owner Q-BLD-8). **Their buildings are drawn on their tiles** (owner Q-LP67-3) with the
+  same tile art as yours, in their nation's roof colour, without your gold ring and slightly dimmed — only on tiles in
+  sight now (the fog is unchanged; a village seen before shows its remembered picture without them). A building on a
+  village's own tile is drawn as that village's annex. **Their village's card names them** while it is in sight:
+  "Buildings: Library" / "Buildings: Quarry ×2, Library". Devnet and local play keep today's automatic pictures.
 - **Bigger building art** (village-bld-wire, owner r0ze 2026-12-08 20:15): each building is drawn big on its tile
   from the village-bld-art sprites (Blender, `art/buildings2/`), loaded after the page (not in the first-load script).
   Tier 1 → 2 → 3 adds structures and spreads to the hex edge; the village tile grows outskirts behind the village at
@@ -1207,7 +1252,9 @@ march: "Travelers cannot be attacked and never block a march."
 
 - **The list.** The "Travelers" button lists them all. It stands on open map only (on a phone just above the card at the
   bottom, on a wide screen beside the "Playable demo" tag or under the goal card) and is hidden while a card or drawer
-  covers that place (with the goal card open on a small phone, fold the card). It says "Travelers · 1 visiting" while one
+  covers that place (with the goal card open on a small phone, fold the card). On a phone held upright, when the full
+  button has no room anywhere, it shrinks to a pack icon with the number of visitors (also right of the goal card or just
+  above it) and grows back once there is room. On an upright phone it never stands over a town's name plate. It says "Travelers · 1 visiting" while one
   is near you; the walking marker on the map opens a traveler too. Press a traveler to open its panel, which has "Talk" and "Trade".
 - **Visiting.** A traveler within 1 province of your village is visiting: "Visiting your village — you can trade now."
   One unbroken run of such turns is one visit.
@@ -1338,6 +1385,8 @@ changes (`demo/src/bgmhud.mjs`):
   part, a screen reader reads it as a group named by the drawer's title ("First village") or the part's own heading,
   not as all of its text. While the drawer re-writes itself (the build countdown, about once a second) the focused
   button stays the same button, so nothing is read out again. After a mouse or touch press nothing is moved.
+  "Choose your first building" opens the village drawer with the build card at its top (on a phone just under the
+  sheet's title), not at the land card's upkeep paragraph above it (fix-lp84b, LP84-5).
 - **Screen readers.** The goal card and the travelers' panel are named in the page's language. The card's "Show" / "Fold"
   button says whether the card is open. The speaker button in the top bar is named for what a press does — "Mute
   sound" or "Unmute sound" (section 7) — and is not a pressed / not-pressed switch. A notice is read once, as a short
@@ -1350,14 +1399,14 @@ changes (`demo/src/bgmhud.mjs`):
   resource bump, the card's warning flash, a visiting traveler's bob), as the system's "reduce motion" setting does
   (Q-A11Y-5).
 
-Code: `permutation-server/web/frontier/app.mjs:5417`–`5421` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
-`app.mjs:4139` (the number in the tooltip), `app.mjs:5395`–`5416` (Escape), `app.mjs:3374`–`3375` (the speaker's name),
-`app.mjs:4504` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3656`
-(`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:844` (`syncMotionClass`) and `frontier.css:889`,
-`permutation-gateway/demo/src/goalhud.mjs:2692`–`2767` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2812` (`revealInCard`), `goalhud.mjs:2881` (`resultClosedFocus`), `goalhud.mjs:2938` (`resultKeys`),
-`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:217` (`uprightFence`),
-`permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:978`–`987` (the drawer
+Code: `permutation-server/web/frontier/app.mjs:5437`–`5441` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
+`app.mjs:4153` (the number in the tooltip), `app.mjs:5415`–`5436` (Escape), `app.mjs:3387`–`3388` (the speaker's name),
+`app.mjs:4519` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3669`
+(`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:857` (`syncMotionClass`) and `frontier.css:915`,
+`permutation-gateway/demo/src/goalhud.mjs:2733`–`2808` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2853` (`revealInCard`), `goalhud.mjs:2989` (`resultClosedFocus`), `goalhud.mjs:3046` (`resultKeys`),
+`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:293` (`uprightFence`),
+`permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:1001`–`1000` (the drawer
 write that calls them).
 
 ## 8. Saving, Start over, Play again (#308)

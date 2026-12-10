@@ -32,6 +32,7 @@ import { keyHex, hexKey, L3 } from '../../../permutation-server/web/frontier/map
 import { NATION_FILL, NATION_DARK } from '../../../permutation-server/web/frontier/palette.mjs';
 import { CIV_NAMES } from '../../../permutation-server/web/i18n.mjs';
 import { lang } from '../../../permutation-server/web/lang.mjs';
+import { markSigil } from './marksigil.mjs';
 
 const KEYS = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
 const isNation = n => Number.isInteger(n) && n >= 0 && n < 6;
@@ -87,7 +88,8 @@ const T = () => EXPLORE_TEXT[lang() === 'en' ? 'en' : 'ja'];
  * The unexplored marker as a standard (SVG, 40 × 40; its foot — the ring round the cairn's base — at the box's bottom
  * centre, as the old 24 × 26 mark's): the survey ring on the ground of its tile (dashed sky blue: not explored yet), while held the hold
  * as an arc round it in the holder's colour, the same cairn / pole / pennant paths as before (goalmarker.mjs and the
- * recs1m3 test pin them), a finial and a compass-star emblem on the pennant. `holder` null: grey pennant, no arc.
+ * recs1m3 test pin them), a finial, and on the pennant its holder's sigil (ux245-marks, owner Q-UX245-1 (a): marksigil.mjs —
+ * never colour alone) or, while nobody holds it, the grey compass-star emblem. `holder` null: grey pennant, no arc.
  * Pure (a string; the tests read it).
  */
 export function markerStandardSvg(holder, held = 0, hold = 0) {
@@ -108,7 +110,7 @@ export function markerStandardSvg(holder, held = 0, hold = 0) {
     + `<g transform="translate(8 10)"><path d="M4 24h16l-2-5H6zM7 19h10l-1.5-4h-7zM9 15h6l-1-3h-4z" fill="#b9ae93" stroke="#4a4232" stroke-width="1.1" stroke-linejoin="round"/>`
     + `<path d="M12 12V1.5" stroke="#3a2a10" stroke-width="1.4"/><circle cx="12" cy="1.3" r="1.1" fill="#c9a24a" stroke="#5a4208" stroke-width=".5"/>`
     + `<path d="M12.7 2h8l-2.2 2.6 2.2 2.6h-8z" fill="${fill}" stroke="${dark}" stroke-width="1.1"/>`
-    + `<path d="M15.6 3.1l.55 1.05 1.05.55-1.05.55-.55 1.05-.55-1.05-1.05-.55 1.05-.55z" fill="${own ? '#ffd24d' : '#7a7262'}" stroke="${own ? '#5a4208' : 'none'}" stroke-width=".3"/></g></svg>`;
+    + `${own ? markSigil(holder, 15.6, 4.6, 1.9) : '<path d="M15.6 3.1l.55 1.05 1.05.55-1.05.55-.55 1.05-.55-1.05-1.05-.55 1.05-.55z" fill="#7a7262" stroke="none" stroke-width=".3"/>'}</g></svg>`;
 }
 
 // ------------------------------------------------------------------ 4/5. what happened at the marker: the moments

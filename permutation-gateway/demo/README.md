@@ -82,7 +82,7 @@ node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --pre-join   
   `map/tileswitch.mjs` (it imports nothing) is in the first-load script. Switches, `off` or `0`: `?tileart`,
   `?tileprops` (alias `?props`), `?edges`, `?pathvariety`, `?tilefx`, `?tilefields` (#625: the regions' village fields,
   `map/tilefields.mjs` in the same lazy chunk), `?tilewater` (#629: the water's looks, props and effects,
-  `map/tilewater.mjs`, started by `src/tilewater-start.mjs` from the same chunk), `?tilesea` (#631: the sea and the river, above), `?tileweather` (#634: rain, snow, ash, sand and mist over the land, `map/tileweather.mjs`; also off with Effects off), `?bigbld` (#649: the big buildings, below); `?tiles=off` is all ten. Apart from that list:
+  `map/tilewater.mjs`, started by `src/tilewater-start.mjs` from the same chunk), `?tilesea` (#631: the sea and the river, above), `?tileweather` (#634: rain, snow, ash, sand and mist over the land, `map/tileweather.mjs`; also off with Effects off), `?bigbld` (#649: the big buildings, below); `?tiles=off` is all ten. One switch works the other way round, OFF unless asked for: `?villagelife=on` (village-life-fx: villagers, carts between own villages, hearth lights, market bustle — `map/villagelife.mjs` from the same chunk, `tileSwitchOn`; `?tiles=off` still wins; check: `village-life-check.mjs`). Apart from that list:
   `?pathtiles=off` (no path art at all) and `?bld2=off` (the bigger village buildings, `src/buildings2-hud.mjs`) take
   `off` only. Checks (headless, muted, no port): `node tiles-all-check.mjs` (main vs each switch vs all, fps, world
   comparison), `tile-art-check.mjs`, `tile-edges-check.mjs`, `tile-paths-check.mjs`, `tile-fx-check.mjs`.
@@ -247,11 +247,14 @@ Three travelers walk the map (`screens/travelers.mjs`, the world option `travele
   save's own section `sections.travelers = {v: 1, talk}` (`src/save.mjs`: optional, versioned sections a reader
   ignores when it does not know them; nothing in them is replayed).
 - The page: a marker on each traveler (a ring when it is visiting), a "Travelers" button (on free map only: beside the
-  demo tag, under the goal card or above the bottom-left card; hidden when there is no free place) listing all of them, and a panel (Talk / Trade). GET `/h/demo/travelers` answers the record the panel reads.
+  demo tag, under the goal card or above the bottom-left card; hidden when there is no free place — on an upright phone it first shrinks to its pack icon + visitor count, also right of the goal card or in the strip above it, town plates taken — on an upright phone for the full button too, owner Q-503B2-1 (b): travelhud.mjs pickCompact, owner Q-503B-1 (a); its full words stay its screen-reader name and tooltip, and it is the full button again once there is room) listing all of them, and a panel (Talk / Trade). GET `/h/demo/travelers` answers the record the panel reads.
 - `node travelers-playtest.mjs [--grid]`: the headless playtest the numbers came from (every ring-2 home, 100 turns ≈ a
   20-minute game). `node smoke-travelers.mjs [--lang ja] [--mobile] [--pre-join]`: the Playwright check at the real
   Pages host name (pre-join: talk only, nothing signed but the load-time preflight; otherwise join, trade to the limit,
-  reload). `node smoke-hit.mjs [--view 360x640,…] [--lang en,ja] [--pre-join]`: the hit-test — on every screen no control
+  reload; with --mobile no traveler marker may start under the goal card or the Travelers button: on an upright phone the
+  page's own camera placements nudge the map down for them — travelhud.mjs clearCard, owner Q-503T-1 (a): never after a drag or pinch, at most 2 nudges per placement, none while
+  the card is unfolded; the landing after joining is looked at once its flight ends, and the smoke checks only once no flight
+  of the page's own is under way or pending — the landing, then its ease back out); after joining, the Travelers button must stand within 2 s of a visit, the compact chip named by its full words). `node smoke-hit.mjs [--view 360x640,…] [--lang en,ja] [--pre-join]`: the hit-test — on every screen no control
   lies under the Travelers button or the markers, and the main controls answer a tap at their centre.
 
 ## On a phone (demo-phone-layout)

@@ -24,12 +24,12 @@ import { FAR_CAP, centreOn, fitView, freeBox } from './camera.mjs';
 import { candidatesBox } from './waitview.mjs';
 
 /**
- * The hero zoom (UX brief §12.1): the camera stands a little further back than it did, a hex some 85 CSS px wide at
- * the middle of the picture (it was 115), so the far rows and the horizon they end in are in the everyday frame; a
- * little less on a phone, whose picture is narrow (never below the zoom at which every village carries its plate and
- * badges: map/plates.mjs PLATE_BADGES_R).
+ * The hero zoom (UX brief §12.1): a hex some 107 CSS px wide at the middle of the picture. It was 85 (zoom 1.15),
+ * where props, weather and buildings were a few pixels high (owner Q-RMT-1, 2026-12-10: 1.4); before that 115. A
+ * little less on a dense screen (a phone), whose picture is narrow, in the same proportion as before (1.1 : 1.15;
+ * Q-Z14-1), never below the zoom at which every village carries its plate and badges (map/plates.mjs PLATE_BADGES_R).
  */
-export const heroZoom = (dpr = 1) => (dpr >= 1.5 ? 1.1 : 1.15);
+export const heroZoom = (dpr = 1) => (dpr >= 1.5 ? 1.34 : 1.4);
 /**
  * The opening never waits longer than this for the viewer's record (ms); then the world view. A safety net only: the
  * page says the viewer is known as soon as the record has answered or failed, and until then the map shows the bare
