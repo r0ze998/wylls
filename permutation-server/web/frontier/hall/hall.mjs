@@ -59,7 +59,7 @@ export function render(doc, hall, lang, text, ids = new Map()) {
   // leaderboard
   const table = $('hall-board'); table.replaceChildren();
   const head = el(doc, 'tr');
-  for (const h of [T.rank, T.general, T.creator, T.rating, T.matches, T.record, T.state]) head.append(el(doc, 'th', null, h));
+  for (const [h, num] of [[T.rank, 1], [T.general], [T.creator], [T.rating, 1], [T.matches, 1], [T.record, 1], [T.state]]) head.append(el(doc, 'th', num ? 'num' : null, h));
   table.append(head);
   for (const r of hall.leaderboard ?? []) {
     const tr = el(doc, 'tr', r.ranked ? 'is-ranked' : 'is-provisional');
