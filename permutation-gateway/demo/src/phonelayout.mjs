@@ -296,6 +296,8 @@ body.dpl-marchup .hand-pop.dpl-march>:not(.pop-head):not(.dpl-castles){display:n
 // a notice during play: ONE line — its mark, its sentence (ending in "…"), its × — for LINE_MS, then it leaves by itself
 // (lineToasts below; it stays in More → Notifications). A tap on the line shows the whole card (its "View" …) and it no
 // longer leaves by itself. The order's own status, a refusal and a read's progress keep their cards (lineRule 'asis').
+// (Q-LP89-2 (a) "2–3 nearest": on a short screen — 700 px high and lower: 360x640, 375x667, a phone held sideways — the
+// March card lists the TWO nearest camps, so the map still shows above the card, Q-LP36-1 (a); three on a taller one)
 // (WCAG 2.2 SC 2.3.3 / the page's own calm mode: with reduced motion the line neither slides in nor out)
 // sideways during play (the sheet layout, 667x375 …): the village bar is ONE row of buttons — icon and word, 44 px; the
 // figures, the reasons and the note are in each button's card — as in the first look (frontier.css body.opening-low,
@@ -326,6 +328,9 @@ body.dpl-play #feed>.toast.turn-strip[data-dpl-line] .toast-text{display:none}
 body.dpl-play #feed>.toast.turn-strip[data-dpl-line] .turn-rows{grid-column:2;grid-row:1;display:block;min-width:0;margin:0;padding:0;border:0;list-style:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 body.dpl-play #feed>.toast.turn-strip[data-dpl-line] :is(.turn-row,.turn-text){display:inline;margin:0;padding:0;border:0;background:none}
 body.dpl-play #feed>.toast.turn-strip[data-dpl-line] .turn-row+.turn-row::before{content:" · "}
+}
+@media (max-width: 759px) and (max-height: 700px){
+.hand-pop .dpl-camps-list li:nth-child(n+3){display:none}
 }
 @media (max-width: 759px) and (prefers-reduced-motion: reduce){
 body.dpl-play #feed>.toast{animation:none;transition:none}
