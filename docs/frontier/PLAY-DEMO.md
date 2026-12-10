@@ -1188,6 +1188,9 @@ the world's record is the same with every switch below on or off (`map/tileswitc
   across Borealis's side of the map (province (0, 2)), from between two hills to the coast, and ends in a delta. The
   river is drawn on land tiles, and they stay land: the same food, march and buildings. `?tilesea=off` takes both
   away. Code: `demo/src/tilesea-start.mjs` (`DEMO_RIVER`), `map/tilesea.mjs`.
+  - Sea you have not seen yet is drawn as pale chart paper with wave strokes. Its outer edge has no line: the last
+    ring of those tiles fades into the endless sea, one tile wide (owner 2026-12-11, Q-IM-2). The fade is still (no
+    motion, no clouds) and shows nothing new: sea in your sight keeps its whole tiles. Code: `map/tilesea.mjs` (`SEA_FADE`).
 - **Shores are the same on every load** (fix-reeds #652, fix-foam). The reeds and pebbles along a shore and the tint of
   a body of water depend only on where the coast is, so two loads of the page, and two players, see the same shore.
   Code: `map/tileedges.mjs` `paintShoreDress`, `map/groundblend.mjs` `waterBody`.
