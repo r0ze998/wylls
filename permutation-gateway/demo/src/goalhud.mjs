@@ -3167,6 +3167,14 @@ export function joinFoldNext(on, { joinedNow = false, narrow = false, byHand = f
   if (!narrow || byHand || touched) return false;
   return !!on || !!joinedNow;
 }
+/**
+ * (phone-play, owner r0ze 2026-12-11 02:02 Q-LP89-1 (a): "on phones the goal strip stays 1 row during play"; loop-play89
+ * LP89-4) Whether the folded card is its one-line strip (`dg-play-fold`: flag + progress + Show, the race line under it —
+ * Join's strip, phonelayout.mjs): on a phone (`narrow`), during play — `joined` and no `result` yet —, while the card is
+ * `folded`. Show (or a tap on the progress) opens the card; Fold folds it back to the strip. At the result the header is
+ * the judged one again ("You won — Play again", fix-goaltitle). Pure.
+ */
+export const playFoldNext = ({ narrow = false, joined = false, result = false, folded = false } = {}) => !!narrow && !!joined && !result && !!folded;
 export function startGoalHud(doc = globalThis.document, { FS = null, invalidate = null, read = (p, q, b) => fetch(`/h/clash/${p},${q}/${b}`).then(r => (r.ok ? r.json() : null)) } = {}) {
   if (!doc || doc.getElementById('demo-goal-style')) return;
   const style = doc.createElement('style');
@@ -3216,6 +3224,12 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     const next = joinFoldNext(joinFold, { joinedNow: joined && sawUnjoined && !joinFold && !joinTouched && !byHand, narrow: narrow(), byHand, touched: joinTouched });
     if (joined) sawUnjoined = false;
     if (next !== joinFold) { joinFold = next; card.classList.toggle('dg-join-fold', joinFold); }
+    // (phone-play, Q-LP89-1 (a): during play the folded card stays that one-line strip; <body class="dpl-play"> tells
+    //  phonelayout.mjs that the phone's play rules stand — one-line notices, the sideways one-row village bar)
+    const playing = narrow() && joined && !last?.result;
+    const play = playFoldNext({ narrow: narrow(), joined, result: !!last?.result, folded: card.classList.contains('folded') });
+    if (card.classList.contains('dg-play-fold') !== play) card.classList.toggle('dg-play-fold', play);
+    if (doc.body && doc.body.classList.contains('dpl-play') !== playing) doc.body.classList.toggle('dpl-play', playing);
   }
   function sheetFold() {
     joinFoldStep();   // (fix-opening, Q-LP86-1 (a): Join's one-line strip first)
