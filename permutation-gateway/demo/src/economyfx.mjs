@@ -16,7 +16,8 @@
 //   the moment    a great work completed: light, coins, a short shake (Vlambeer "the art of screenshake": small and
 //                 brief; Q-W16R-8 shake on) and a banner (the Civ VI/VII wonder-completed moment, Unciv's WonderBuilt
 //                 alert, MPL-2.0, idea only) once the turn's own banner has cleared; the result screen waits for it (not with
-//                 effects off).
+//                 effects off: then no completion banner once the record has a result — fix-lp84b, LP84-8 —, the result
+//                 card says it, and the banner stood full-width behind the card).
 //
 // Effects follow fx/motion.mjs: full = all of it; reduced = no travel, particles or shake (states and words at once);
 // off = only the information effects (the "+N %" words, captions and the banner) and the still tile states. Sound goes
@@ -261,16 +262,21 @@ export function createEconomyFx({ fx = pageFx, motion = pageMotion, now = () => 
   let prev = null, holdUntil = 0, painterOff = null;
   // the page's last turn bell (the toll's banner clears TOLL_CLEAR after it) and a completion banner waiting for it
   let lastBell = { turn: -Infinity, at: -Infinity }, pending = null;
+  // (fix-lp84b, LP84-8) the completion banner on the page now ({handles, until} ms), and whether the record has a result
+  // while effects are off: the result screen does not wait then (above), so the banner would stand full-width behind its
+  // card — it is not shown, and one that stands is taken away. The card says the same ("… completed the great work first").
+  let standing = null, endedOff = false;
   const offBell = typeof onBus === 'function' ? onBus('bell', p => { const t = Number(p?.turn); if (Number.isFinite(t)) lastBell = { turn: t, at: now() }; }) : null;
   function flush() {
     if (!pending) return false;
+    if (endedOff) { pending = null; return false; }
     const t = now(), b = pending;
     let delay = null;
     if (lastBell.turn >= b.turn) delay = Math.max(0, MOMENT_DELAY - (t - lastBell.at) / 1000);
     else if (t - b.since >= BELL_WAIT_S * 1000) delay = 0;
     if (delay === null) { timer(flush, 200); return false; }
     pending = null;
-    try { fx.play('banner', { ...b.args, delay }); } catch { /* no banner */ }
+    try { const h = fx.play('banner', { ...b.args, delay }); standing = { handles: Array.isArray(h) ? h : [], until: t + (delay + MOMENT_SECS) * 1000 }; } catch { /* no banner */ }
     if (b.hold) holdUntil = Math.max(holdUntil, t + (delay + MOMENT_SECS - 0.3) * 1000);
     return true;
   }
@@ -343,11 +349,16 @@ export function createEconomyFx({ fx = pageFx, motion = pageMotion, now = () => 
     const mode = motionNow(), t = now();
     const events = economyEvents(prev, g);
     player = g.player;
+    endedOff = mode === 'off' && !!g.result;
+    if (endedOff) {
+      pending = null;
+      if (standing) { if (t < standing.until) for (const h of standing.handles) { try { h?.cancel?.(); } catch { /* gone */ } } standing = null; }
+    }
     const ws = wordsOf();
     if (events.length) {
       // (the result screen waits for a completion seen happen — its banner —: not after a reload, not with effects off)
       const hold = mode !== 'off' && !!g.result && events.some(ev => ev.kind === 'complete' && (g.result.nations ?? []).includes(ev.nation));
-      playEconomy(fx, events, { words: ws, mode, banner: args => { pending = { args, turn: Number(g.turn), since: t, hold }; flush(); } });
+      playEconomy(fx, events, { words: ws, mode, banner: args => { if (endedOff) return; pending = { args, turn: Number(g.turn), since: t, hold }; flush(); } });
       for (const ev of events) if (ev.kind === 'pct' && mode === 'full') lit.set(ev.nation, t + PULSE_S * 1000);
       if (lit.size) wake?.(PULSE_S * 1000 + 50);
     }

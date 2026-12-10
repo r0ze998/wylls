@@ -1267,7 +1267,22 @@ The world's operator gives it no privilege and never sees its key. The page show
      it costs, and a new plan does not start with it. A building of its own that landed but is not in the herald's record yet
      makes the resident wait for the record, not replan (fix-loop9, LP9-4). On S1 worlds a mine is counted above the village's own
      terrain ore, as the program counts it (LP9-4).
-   - Plans hold the six orders, and in a `--wide` world the wide land's (below): no caravans, no ordinary marches (caravans wait on r0ze, Q4).
+   - Plans hold the six orders, and in a `--wide` world the wide land's (below); no ordinary marches.
+     **Caravans only in a `--coexist` world** (r0ze's Q4 (a), 12-07): when the resident has **its own storehouse** in its village's
+     province and one of the village's stores is at 90% of its cap or more, the plan's first step sends it down to half the cap
+     (in hundreds, up to the storehouse's room of 5,000) from its own village to its own storehouse (`SendCaravan`), and after the
+     village's next two steps it delivers the arrived caravan itself (`SettleCaravan`; local play has no keeper that delivers
+     caravans, as the page's "Deliver the caravan").
+     **With no storehouse of its own in its village's province, the resident builds one first** (Q-I4C-1 (a), 12-07: `BuildVault`,
+     the page's "Build: Storehouse": wood 200 / stone 200 / gold 50 from the village) — only when one of the village's stores is at
+     90% of its cap or more, the village can pay, and it holds fewer than 3 storehouses. It builds on the free tile of its
+     village's province nearest the village (not a site, the keep or a standing camp, no storehouse on it, reachable by a caravan
+     road; equal distance → the lower tile number — Q-VPR568-2 (a), chosen by r0ze on 12-07).
+     Then come the village's next two steps (the herald shows the new storehouse meanwhile), the send to it, two more village
+     steps and the delivery. The caravan steps (up to three) come on top of `--plan-steps` (a plan of up to 15).
+     Each is one action of a turn,
+     and its signature is written to ④ before the send. In any other world no plan holds a caravan and ④ refuses one
+     (`NotLocalOrder`). It reads the same public `/h/caravans.json` as the page's trade card, keeping only its own storehouses and caravans.
    - **Buildings first** (recs-res2-mcp2 / finish-428, #428; `plan.mjs` `PLAN_LIMITS`). A step the village cannot pay within
      10 turns of the step before it is left out of the plan (the `left` list of the `plan made` line says what is missing).
      While the village's guard — its reserve plus its own hosts standing in its province — already holds one host (100), a

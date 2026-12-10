@@ -217,7 +217,7 @@ export function paintChartCells(ctx, cells, zoom, lens = 'realm') {
   return { cells: cells.length, fills };
 }
 /** Home's zoom on a dpr-1 screen (opening.mjs heroZoom): tile detail, the holding and the hosts beside it in view. */
-export const HOME_ZOOM = 1.15;
+export const HOME_ZOOM = 1.4;
 /**
  * The far view is never nearer than this (map/camera.mjs FAR_CAP). It is always the world's level of detail: on a
  * small world, where the far view is nearer than the fixed edges above, the edges follow it (`lodEdges`).

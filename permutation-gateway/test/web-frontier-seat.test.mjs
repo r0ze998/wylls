@@ -46,7 +46,7 @@ function rec() {
 }
 
 // ------------------------------------------------------------------ the seat's frame
-test('the seat: 26 degrees, a hex some 85 px wide, the far row three quarters of the middle one', () => {
+test('the seat: 26 degrees, a hex some 107 px wide (zoom 1.4, owner Q-RMT-1), the far row three quarters of the middle one', () => {
   assert.equal(tilt.TILT.deg, 26);
   assert.equal(tilt.TILT.max, 26, 'and no trial goes past it');
   assert.equal(tilt.tiltFromQuery('?tilt=40'), 26);
@@ -58,7 +58,7 @@ test('the seat: 26 degrees, a hex some 85 px wide, the far row three quarters of
     const top = g.toStage(size.width / 2, 0);
     assert.ok(g.scaleAt(top.y) < 0.8 && g.scaleAt(top.y) > 0.7, `${size.width}: at the picture's top ${g.scaleAt(top.y).toFixed(3)}`);
   }
-  assert.ok(near(Math.sqrt(3) * RADIUS * heroZoom(1), 87.6, 0.1) && near(Math.sqrt(3) * RADIUS * heroZoom(2), 83.8, 0.1));
+  assert.ok(near(Math.sqrt(3) * RADIUS * heroZoom(1), 106.6, 0.1) && near(Math.sqrt(3) * RADIUS * heroZoom(2), 102.1, 0.1));
 });
 
 test('the opening on a village is the seat\'s frame: the village a little below the middle of the free part, on both sizes', () => {

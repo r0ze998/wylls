@@ -56,7 +56,7 @@ test('F1 the arrival lands on the build card, as it did', () => {
   const hb = ctl.slice(ctl.indexOf("  'home-begin': () => {"), ctl.indexOf("  'home-scout-train': () =>"));
   order(hb, 'const h = ackHomeGrant();', 'if (!h) return;', "FS.tab = 'holding';");
   const at = app.indexOf("  'home-begin': () => {"), land = app.slice(at, app.indexOf('\n  },\n', at) + 5);
-  order(land, "ACTIONS['home-begin']();", "const panel = $('hp-build');", "panel?.scrollIntoView?.({ block: 'nearest', behavior: 'auto' });");
+  order(land, "ACTIONS['home-begin']();", "const panel = $('hp-build');", "panel?.scrollIntoView?.({ block: 'start', behavior: 'auto' });"); // (fix-lp84b, LP84-5: the card heads the drawer)
   assert.ok(read('frontier/screens/holding.mjs').includes('<section class="vcard" id="hp-build" aria-labelledby="hp-build-h">'), 'the build card it lands on');
 });
 

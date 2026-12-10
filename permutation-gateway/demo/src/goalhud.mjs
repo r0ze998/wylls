@@ -2961,6 +2961,27 @@ export function resultKeys(doc, { coverId = 'demo-cover', uprightId = 'demo-upri
   win?.addEventListener?.('resize', () => { pull(); const b = box(); if (b && !above() && b.contains(doc.activeElement)) reveal(b, doc.activeElement); });
   return { pull, above };
 }
+/**
+ * (fix-c3, D-merge-train-8: the CI check "fix-loop60-card C3 keyboard") The sticky header + race line can grow while a
+ * control of the card's body keeps the keyboard focus: a turn's new race line is longer and wraps to one more line
+ * (1280x800 JA, 「競争：ダンマール（旗の城 2/3 を取った）あと1つで、そこから20ターン …」: 40 → 56 px), and the control
+ * revealInGoal had placed 8 px under the old race line (233–263, race ends 225) now lay half under the new one (race
+ * ends 241) until the next key — WCAG 2.2 SC 2.4.11 Focus Not Obscured. focusin alone never sees it: nothing took the
+ * focus. Called where the card's sticky heights are measured anew (stick, on every redraw of the card): a keyboard focus
+ * (:focus-visible) on a body control that now lies (partly) under the sticky part is brought out from under it, as
+ * focusin does (revealInGoal); a focus elsewhere, one already clear, one the player scrolled away below, or a mouse
+ * press's focus: nothing moves. → the scrollTop change asked (0: nothing to do).
+ */
+export function keepGoalFocusClear(card, doc = card?.ownerDocument) {
+  const a = doc?.activeElement;
+  if (!card?.getBoundingClientRect || !a?.getBoundingClientRect || a === card || !card.contains?.(a)) return 0;
+  let keyed = true;
+  try { keyed = a.matches?.(':focus-visible') ?? true; } catch { /* an engine without :focus-visible: as a keyboard focus */ }
+  if (!keyed) return 0;
+  const c = card.getBoundingClientRect(), r = a.getBoundingClientRect(), top = c.top + (card.clientTop || 0);
+  if (!(r.bottom > top && r.top < top + stuckOf(card).stuck)) return 0;
+  return revealInGoal(card, a);
+}
 /** Start the card, the flags and the result screen (once; the page's document). */
 /**
  * (bug-hunt-goalhud-2) `fn` (async) run one at a time: a call while a run is going asks for one more run after it (any
@@ -3508,6 +3529,8 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     if (!card.style?.setProperty) return;
     if (card.style.getPropertyValue('--dg-hh') !== hv) card.style.setProperty('--dg-hh', hv);
     if (card.style.getPropertyValue('--dg-stuck') !== sv) card.style.setProperty('--dg-stuck', sv);
+    // (fix-c3: the sticky part grew under a control that keeps the keyboard focus — a longer race line — it comes out)
+    keepGoalFocusClear(card, doc);
   }
   loop.add(() => { fit(); placeFlags(); });
   loop.add(stick);
