@@ -178,7 +178,8 @@ test('the painter: covered hexes draw nothing; the big sprite after the props an
   const s = src('../../permutation-server/web/frontier/map/sprites.mjs');
   assert.match(s, /export function setBigBuildings\(big\) \{\n  BIG = big \?\? null;\n/);
   assert.match(s, /\n      if \(bigAt\?\.has\(t\)\) return;\n/, 'a covered hex returns before any prop of its own');
-  const props = s.indexOf("if (has('props')) { for (const t of tiles) propsOf(t);"), big = s.indexOf('if (bigAt?.size) for (const e of'), hosts = s.indexOf('// pass 2b: hosts on their tiles');
+  // (fix-lp85-fogclip: the chart's props first, then the seen land's inside the seen-land clip)
+  const props = s.indexOf("if (has('props')) for (const t of tiles) if (!fence || !seenT(t)) propsOf(t);"), big = s.indexOf('if (bigAt?.size) for (const e of'), hosts = s.indexOf('// pass 2b: hosts on their tiles');
   assert.ok(props > 0 && big > props && hosts > big, 'props → big sprites → hosts (units are never under a building)');
   assert.match(s, /if \(BIG && !far && has\('props'\)\)/, 'not in the far bitmaps');
   // the hook is set by the walletless demo alone (no other page imports the setter)
