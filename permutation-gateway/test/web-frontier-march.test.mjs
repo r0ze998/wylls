@@ -332,6 +332,11 @@ test('the order offers the three tip presets only, "never" first among the retre
   const blocked = String(order.render({ ...FS, compose: { ...FS.compose, tip: '0' } }));
   assert.match(blocked, /data-act="march-send" disabled/);
   assert.match(blocked, /チップが最低額に足りません/);
+  // (fix-lp85, LP85-10: the first reason also stands in the foot, beside the disabled seal — the list above scrolls away)
+  const bfoot = /<footer class="order-foot">[\s\S]*?<\/footer>/.exec(blocked)?.[0] ?? '';
+  assert.match(bfoot, /<p class="order-irrev order-blocked" aria-hidden="true">[\s\S]*?<span>[^<]*チップが最低額に足りません[^<]*<\/span><\/p>/, 'the reason beside the seal');
+  assert.ok(bfoot.indexOf('order-blocked') < bfoot.indexOf('data-act="march-send"'), 'above the seal');
+  assert.doesNotMatch(/<footer class="order-foot">[\s\S]*?<\/footer>/.exec(out)?.[0] ?? '', /order-blocked/, 'a sendable order has no such line');
   // (hud-4: the file's name is an internal word; the error says the rules file is missing)
   const noRules = String(order.render({ ...FS, compose: { ...FS.compose, route: null, routeError: 'NoWasm' } }));
   assert.match(noRules, /このサーバーにはルールのファイルがまだありません/, 'a rules file that failed to load is said in its error');
