@@ -569,7 +569,8 @@ caravans and the rivals' works. The header shows "Work N%".
   ("Fjordal: great work complete" for a rival); the result screen waits for that banner (about 5 s). Effects follow the
   settings: **Motion effects: Reduced** (or the system's reduced motion) shows the states and words at once, no travel,
   particles or shake; **Motion effects: Off** keeps only the words, the banner and the still tile states, and the result
-  screen does not wait.
+  screen does not wait. With Off, once the game has a result no completion banner is shown (it stood full-width behind
+  the result card, which says the same: fix-lp84b, LP84-8).
 - **In this demo the great work only counts toward the win.** It changes nothing else.
 
 ## 2d. The unexplored marker: hold it 65 turns (exploration, #386)
@@ -1324,6 +1325,8 @@ changes (`demo/src/bgmhud.mjs`):
   part, a screen reader reads it as a group named by the drawer's title ("First village") or the part's own heading,
   not as all of its text. While the drawer re-writes itself (the build countdown, about once a second) the focused
   button stays the same button, so nothing is read out again. After a mouse or touch press nothing is moved.
+  "Choose your first building" opens the village drawer with the build card at its top (on a phone just under the
+  sheet's title), not at the land card's upkeep paragraph above it (fix-lp84b, LP84-5).
 - **Screen readers.** The goal card and the travelers' panel are named in the page's language. The card's "Show" / "Fold"
   button says whether the card is open. The speaker button in the top bar is named for what a press does — "Mute
   sound" or "Unmute sound" (section 7) — and is not a pressed / not-pressed switch. A notice is read once, as a short
