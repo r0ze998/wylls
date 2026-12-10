@@ -24,5 +24,8 @@ export { startTileSea } from './tilesea-start.mjs';
 export { installTileFx } from '../../../permutation-server/web/frontier/map/tilefx.mjs';
 // tile-weather: weather over the land (snow, ash, rain showers, sand gusts, mist banks), started by page-app.mjs
 export { installTileWeather } from '../../../permutation-server/web/frontier/map/tileweather.mjs';
+// village-life-fx: villagers, carts between own villages, hearth lights, market bustle — started by page-app.mjs only
+// with ?villagelife=on (off by default until the owner has looked, Q-VLF-1)
+export { installVillageLife } from '../../../permutation-server/web/frontier/map/villagelife.mjs';
 // (multitile-bld: the headline buildings over 2–3 hexes — bigbld-hud.mjs; on by default, ?bigbld=off / ?tiles=off: the one-hex art)
 export { startBigBuildings } from './bigbld-hud.mjs';

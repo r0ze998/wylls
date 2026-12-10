@@ -82,7 +82,7 @@ node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --pre-join   
   `map/tileswitch.mjs` (it imports nothing) is in the first-load script. Switches, `off` or `0`: `?tileart`,
   `?tileprops` (alias `?props`), `?edges`, `?pathvariety`, `?tilefx`, `?tilefields` (#625: the regions' village fields,
   `map/tilefields.mjs` in the same lazy chunk), `?tilewater` (#629: the water's looks, props and effects,
-  `map/tilewater.mjs`, started by `src/tilewater-start.mjs` from the same chunk), `?tilesea` (#631: the sea and the river, above), `?tileweather` (#634: rain, snow, ash, sand and mist over the land, `map/tileweather.mjs`; also off with Effects off), `?bigbld` (#649: the big buildings, below); `?tiles=off` is all ten. Apart from that list:
+  `map/tilewater.mjs`, started by `src/tilewater-start.mjs` from the same chunk), `?tilesea` (#631: the sea and the river, above), `?tileweather` (#634: rain, snow, ash, sand and mist over the land, `map/tileweather.mjs`; also off with Effects off), `?bigbld` (#649: the big buildings, below); `?tiles=off` is all ten. One switch works the other way round, OFF unless asked for: `?villagelife=on` (village-life-fx: villagers, carts between own villages, hearth lights, market bustle — `map/villagelife.mjs` from the same chunk, `tileSwitchOn`; `?tiles=off` still wins; check: `village-life-check.mjs`). Apart from that list:
   `?pathtiles=off` (no path art at all) and `?bld2=off` (the bigger village buildings, `src/buildings2-hud.mjs`) take
   `off` only. Checks (headless, muted, no port): `node tiles-all-check.mjs` (main vs each switch vs all, fps, world
   comparison), `tile-art-check.mjs`, `tile-edges-check.mjs`, `tile-paths-check.mjs`, `tile-fx-check.mjs`.
