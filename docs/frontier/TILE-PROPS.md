@@ -26,7 +26,7 @@ would touch a rule is a Q-TV question of the tile-variety proposal.
 | Exploration marks (nobody's) | `cairn` (piled stones, a pale rag), `menhir` (one grey standing stone, lichen, a cut spiral — no glow), `stakes` (plain wooden survey stakes, a cord, a surveyor's tripod: no nation colour — a nation's own stakes are the win-path art `survey_<n>`) | grassland, plains, hills; cairn on snow, menhir in the mist and the swamp, stakes on sand |
 | The biomes' own | sand: `cactus`, `palms` (an oasis) · snow: `snowpines` (and the blue crystal as ice) · ash: `obsidian`, `vent` anywhere · mist: `glowshrooms` (and violet crystal) | where tile-art's `biomeAt(q, r)` says so (see below) |
 
-70 sprites × 3 sizes (`art/tileprops/@{0.5x,1x,2x}`, 585 KiB on disk; 36 of the first set, 17 of the expansion below, and 17 big props of tile-art-3 (#621) that tiles-all wired into `TILE_PROPS`, `map/tileprops-scatter.mjs`). A mountain carries none (its own art fills
+76 sprites × 3 sizes (`art/tileprops/@{0.5x,1x,2x}`; 36 of the first set, 17 of the expansion below, 17 big props of tile-art-3 (#621) that tiles-all wired into `TILE_PROPS`, `map/tileprops-scatter.mjs`, and 6 of tile-variety-6: three flat crystal outcrops and three exploration marks). A mountain carries none (its own art fills
 the tile); open water carries none.
 
 **Expansion 20:10** (owner 19:59 「タイル、上のデザイン、演出。増やしていこう」): 17 more, each big and of its own colour —
@@ -69,8 +69,8 @@ holds each sprite's opaque box at 55 px of the cell's 88 wide or 50 of its 104 h
 silhouette and a saturated colour of its own: nothing is a small grey-brown cluster.
 
 **Biomes.** `tilePropsFor(q, r, terrain, nb, biome)` takes tile-art's look of the land (`'temperate' | 'sand' | 'snow' |
-'ash' | 'mist'`); `setTilePropsBiome(fn)` gives the painter tile-art's `biomeAt`. Until tile-art's work is merged
-nobody calls it and every tile is 'temperate'. `?propsbiome=sand|snow|ash|mist` shows one biome's set everywhere (a
+'ash' | 'mist'`); `setTilePropsBiome(fn)` gives the painter tile-art's `biomeAt`. The walletless demo's painter passes
+tile-art's look of the land (sprites.mjs `LOOK.of(q, r).b`); without a look every tile is 'temperate'. `?propsbiome=sand|snow|ash|mist` shows one biome's set everywhere (a
 preview for pictures: the ground is not recoloured by it).
 
 ## Colour rule
