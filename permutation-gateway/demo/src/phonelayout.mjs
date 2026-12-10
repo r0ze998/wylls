@@ -561,6 +561,12 @@ function drawerBand(doc, px) {
   if (panel.style.getPropertyValue('--dpl-band') !== v) { if (v) panel.style.setProperty('--dpl-band', v); else panel.style.removeProperty('--dpl-band'); }
   panel.classList.toggle('dpl-band', px > 0);
 }
+/**
+ * (fix-goalcard-lp, loop-play85 LP85-11) The open goal card's max-height on a phone held sideways with the sheet layout:
+ * `cap` as placeNotices sized it, but ending 2 px above the resting sheet (`room`: the sheet's top less the card's top),
+ * never cutting the race line (`raceFoot`: its foot in the card + 2; fix-loop48's sideTop lifts the card for it). Pure.
+ */
+export const sideCardCap = (cap, raceFoot, room) => Math.max(raceFoot, Math.min(cap, Math.floor(room - 2)));
 /** (fix-landscape-notice) A phone held sideways with the sheet layout (SIDE_SHEET), after "Continue sideways anyway". */
 export const sideSheet = (doc = globalThis.document) => !!globalThis.matchMedia?.(SIDE_SHEET).matches && !!doc.body?.classList.contains('dpl-sideways-ok');
 /**
@@ -622,7 +628,11 @@ export function placeNotices(card, doc = globalThis.document) {
     const pinned = !!race && globalThis.getComputedStyle?.(race).position === 'sticky';
     const floor = race?.getClientRects().length ? Math.max(90, Math.ceil(race.getBoundingClientRect().bottom - ct + (pinned ? 0 : card.scrollTop) + 2)) : 90;
     const cap = Math.max(floor, Math.floor(foot - ct - 6 - reserve - 6));
-    const v = `${cap}px`;
+    // (fix-goalcard-lp, loop-play85 LP85-11: sideways with the sheet layout the 90-px floor took the open card 20 px past the
+    //  resting sheet's top — 667x375: card 98–188, sheet 168 — and its rows ran out under the sheet. It ends above the sheet
+    //  there, as fix-loop48 keeps its race line: sideCardCap)
+    const sr = side ? card.querySelector?.('.dg-race') ?? card.querySelector?.('.dg-reopen') : null;
+    const v = `${side ? sideCardCap(cap, sr?.getClientRects?.().length ? Math.ceil(sr.getBoundingClientRect().bottom - ct + 2) : 0, foot - ct) : cap}px`;
     if (card.style.getPropertyValue('--dpl-cap') !== v) card.style.setProperty('--dpl-cap', v);
     card.classList.add('dpl-cap');
   } else card.classList.remove('dpl-cap');

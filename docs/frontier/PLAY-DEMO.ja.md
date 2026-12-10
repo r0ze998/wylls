@@ -162,6 +162,9 @@ AI かは、地図を見てもわかりません。参加したあとは、地�
     端末の「動きを減らす」設定のときは揺れません）。
   - ガイドの進軍と城の手順は「敗北：ゲームは終わりました」（または「勝利：…」）と「もう一度遊ぶ」を出し、「待つあいだに」は
     何もすすめません（進軍も建設も訓練も。下の「この先の見込み」の行、fix-lp84）。
+  - 「次にやること」の札（上の帯の札。スマホでは村の名札の下の行）は「ゲーム終了 · もう一度遊ぶ」だけになります。「ガイド n/6」も
+    手順も「ほか N」も手順の一覧のボタンも出ません。「このターンにやること」のタブも消えます（fix-result-guide、オーナー回答
+    Q-LP86-3 (a)）。押すと、結果の画面の「もう一度遊ぶ」と同じく新しいゲームが始まります。
   - 終わる前に出た目標の警告（「…取り返さないとNターン後に…の勝ちです」「攻められています」「…のうち2つを持っています」）は
     閉じます。知らせの山から消え、「その他 → お知らせ」では灰色のまま残ります。うまくいった知らせはそのままです。
   - 探検の欄は、結果が出たターンのまま止まります（fix-loop46）：「終わったとき、ダンマールが印を守っていました：34 / 65 ターン。」
@@ -790,6 +793,12 @@ Twilight Imperium の議題フェーズ。）
   最大 96 px（自分の村の名札は 150 px）だけ外へずれます。今回から目標カード（たたんだ時も開いた時も）の下からもずれるので、
   名前がカードで半分隠れることはありません。その近さに空きがない名前は、地図を動かすまで出しません（自分の軍勢の札は消さず、
   その場に残します）。
+- **自分の村の名前は、操作している間も消えません。大建造物の印と最初の軍勢の言葉は場所をゆずります**（fix-lp87、loop-play87
+  LP87-4/6/9）：自分の村の上に出る出来事の札（「農場が完成」「軍勢を編成」）は名札の上に立ち、その数秒のあいだ名札を隠しません
+  （ほかの村の札はこれまでどおりよけます）。大建造物の場所の印（「N%」つき）は、画面の端から欠けずに内側へずれ、目標カードの下からも
+  上の地図の名前と同じように外へずれます。空きがなければ、地図を動かすまで出しません。「最初の軍勢が立った」などの指導者の言葉は、
+  「ターン N・新しいターン」の帯が流れる間（約 1.6 秒）いったん下がり、そのあと戻ります。村の上に二つが重ねて出ることはありません。
+  帯で隠れていたぶん、表示の時間を延ばします。
 - **知らせから開いた戦いは、PC では目標カードの横に映します**（fix-fml1b、Q-VPR541-1 (a)）：戦闘の知らせの「見る」を押すと
   カメラが戦いへ飛びます。幅 760 px 以上・高さ 500 px 以上の画面で、開いた目標カードが戦いの高さまで届いているときは、戦いを地図の真ん中ではなく
   カードの右側（12 px 空けて）に置き、題字もその上に出します。これで自軍の最後の損害の数字（「−58 兵」）と結果の札
@@ -1137,12 +1146,12 @@ Q-LP42-1 a）。下の「地図の印」で 4 つの印の意味が読めます�
 - **動き**：「その他」の「動きの演出」で「控えめ」か「オフ」を選ぶと、ページのアニメーション（ターンの針の揺れ、資源の跳ね、
   カードの警告の点滅、訪ねてきた旅人の上下）も止まります。システムの「視差効果を減らす」と同じです（Q-A11Y-5）。
 
-コード：`permutation-server/web/frontier/app.mjs:5437`〜`5441`（キー）、`hud/minimap.mjs:22`〜`23`（4 つの表示）、
-`app.mjs:4153`（吹き出しの番号）、`app.mjs:5415`〜`5436`（Esc）、`app.mjs:3387`〜`3388`（スピーカーの名前）、
-`app.mjs:4519`（`giveBackDrawerFocus`）と `hud/kbfocus.mjs:228`〜`237`（`nameOpener`・`findOpener`）、`app.mjs:3669`
+コード：`permutation-server/web/frontier/app.mjs:5460`〜`5464`（キー）、`hud/minimap.mjs:22`〜`23`（4 つの表示）、
+`app.mjs:4171`（吹き出しの番号）、`app.mjs:5438`〜`5459`（Esc）、`app.mjs:3405`〜`3406`（スピーカーの名前）、
+`app.mjs:4542`（`giveBackDrawerFocus`）と `hud/kbfocus.mjs:228`〜`237`（`nameOpener`・`findOpener`）、`app.mjs:3687`
 （`sayFeed`）と `hud/feed.mjs:444`（`said`）、`app.mjs:857`（`syncMotionClass`）と `frontier.css:915`、
-`permutation-gateway/demo/src/goalhud.mjs:2733`〜`2808`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
-`goalhud.mjs:2853`（`revealInCard`）、`goalhud.mjs:2989`（`resultClosedFocus`）、`goalhud.mjs:3046`（`resultKeys`）、
+`permutation-gateway/demo/src/goalhud.mjs:2788`〜`2863`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
+`goalhud.mjs:2908`（`revealInCard`）、`goalhud.mjs:3044`（`resultClosedFocus`）、`goalhud.mjs:3083`（`resultKeys`）、
 `permutation-gateway/demo/src/skiplinks.mjs`、`permutation-gateway/demo/src/phonelayout.mjs:293`（`uprightFence`）、
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`〜`139`（`landFocus`・`nameRest`）、`app.mjs:1001`〜`1000`
 （それを呼ぶ引き出しの書き込み）。

@@ -126,7 +126,7 @@ import { startFx, motion as fxMotion, on as fxOn } from './fx/index.mjs';
 import { audio as fxAudio } from './fx/audio.mjs';
 import { speakerOn, speakerPress } from './fx/speaker.mjs';
 import { emit as fxEmit } from './fx/bus.mjs';
-import { tollBanner } from './fx/stage.mjs';
+import { tollBanner, TOLL_BANNER_AT, TOLL_BANNER_SECS } from './fx/stage.mjs';
 import { recordMarks } from './fx/aftermath-marks.mjs';
 import * as keephand from './hud/keephand.mjs';
 import * as provstrip from './hud/provstrip.mjs';
@@ -1488,7 +1488,11 @@ function showMilestone() {
   const small = phone();
   if (small) { const top = $('panel')?.getBoundingClientRect?.().top; if (Number.isFinite(top)) el.style.setProperty('--foot', `${Math.max(0, Math.round((globalThis.innerHeight ?? 0) - top + 8))}px`); }
   mileAt = Date.now();
-  mileTimer = setTimeout(closeMilestone, small ? MILE_PHONE_MS : milestones.BANNER_MS);
+  // (fix-lp87, LP87-9: while the turn's banner plays the milestone steps back — frontier.css —; one that opens under it
+  //  gets that time back, so a phone's 4.2 s line is read whole)
+  const underToll = !!doc.querySelector?.('#bell-toll.fx-banner-host:not([hidden])');
+  mileTimer = setTimeout(closeMilestone, (small ? MILE_PHONE_MS : milestones.BANNER_MS) + (underToll ? Math.round((TOLL_BANNER_AT + TOLL_BANNER_SECS) * 1000) : 0));
+  mileEnd = mileAt + (small ? MILE_PHONE_MS : milestones.BANNER_MS) + (underToll ? TOLL_MS : 0);
   publishNoGo();
 }
 /** How many tokens the resource strip has room for at the width it was last measured at (renderHudTick). */
@@ -1496,6 +1500,20 @@ let stripFit = { w: 0, max: 8 };
 /** How long the leader's line stands on a phone (ms), and when the one on screen appeared. */
 const MILE_PHONE_MS = 4200;
 let mileAt = 0;
+/**
+ * (verify-pr688, LP87-9) When the milestone standing now is due to close (ms epoch), and how long one turn banner hides it
+ * (frontier.css). In the real play the first host's line opens just after one toll's banner and the next toll comes ~1.3 s
+ * later (the demo's clock): that banner hid it for ~1.6 s of a phone's 4.2 s with nothing given back. A banner that starts
+ * while it stands now gives that time back (ringToll → mileTollBack), as one that opens under a banner does.
+ */
+let mileEnd = 0;
+const TOLL_MS = Math.round((TOLL_BANNER_AT + TOLL_BANNER_SECS) * 1000);
+function mileTollBack() {
+  if (!mileTimer) return;
+  clearTimeout(mileTimer);
+  mileEnd += TOLL_MS;
+  mileTimer = setTimeout(closeMilestone, Math.max(0, mileEnd - Date.now()));
+}
 /**
  * The landing of the viewer's village (map/fmap.mjs tellLanding) ends with the leader's first line (UX brief
  * §5.1): the "first village" banner, once the standard stands. Only for a village the page holds.
@@ -4279,7 +4297,12 @@ function ringToll(bell, left = null) {
   if (tollBell !== null && bell > tollBell) {
     const h = hud.activeHolding(FS);
     // (recs-lp41-43, Q-LP43-3 (a): before Join — no nation yet, the nations sheet up — no banner; the bell and the dial only)
-    fxEmit('bell', { turn: bell, home: h && Number.isInteger(h.tile) ? { p: h.p, q: h.q, tile: h.tile } : null, banner: tollBanner(FS) && !quiet, quiet });
+    // (fix-lp86, loop-play86 LP86-5, owner Q-RWP-6 (a): the result is judged on this very turn, and its screen came up
+    //  60–170 ms after the toll — the banner was already on its way and played under Victory / Defeat. `ended` is asked
+    //  again when the banner would start and on every frame of it: once the result is there, no "Turn N / A new turn")
+    fxEmit('bell', { turn: bell, home: h && Number.isInteger(h.tile) ? { p: h.p, q: h.q, tile: h.tile } : null, banner: tollBanner(FS) && !quiet, quiet, ended: () => !tollBanner(FS) || !!demoEnded(FS) });
+    // (verify-pr688, LP87-9: a milestone standing now steps back for this banner — frontier.css —; it gets that time back)
+    if (tollBanner(FS) && !quiet) mileTollBack();
     // (buildings on tiles slice 2, Q-BLD-9: a caption over each own building tile — fx/stage.mjs playPlotYields; fix-lp67,
     //  Q-LP67-2 unit: what each building brought into the stores over the turn that just ended, hud/plots.mjs plotTurnGains)
     if (plotsOn(FS)) { const now = FS.chain?.now?.() ?? null, start = Number.isFinite(FS.clock?.genesisTs) ? bellStart(FS.clock.genesisTs, bell) : now; const chips = plotTurnGains(FS, Number.isFinite(start) && Number.isFinite(now) && start <= now ? start : now); if (chips.length) fxEmit('plots:yield', { turn: bell, chips, home: FS.plots?.village ?? null }); }

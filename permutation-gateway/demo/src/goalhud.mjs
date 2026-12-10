@@ -20,6 +20,7 @@ import { NATION_FILL, NATION_DARK } from '../../../permutation-server/web/fronti
 import { FrontierMap } from '../../../permutation-server/web/frontier/map/fmap.mjs';
 import { tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { project } from '../../../permutation-server/web/map.mjs';
+import { createLabelPass } from '../../../permutation-server/web/frontier/map/labelpass.mjs';
 import { placeNotices, phoneMarch, sideLift, sideWide, sideWideRoom, PILL_ONLY, SHORT_SHEET } from './phonelayout.mjs';
 import { SIDEWAYS } from './phonelayout.mjs';   // (polish-vtp7: titleRowWanted)
 import { redrawLoop } from './redraw.mjs';
@@ -1502,7 +1503,7 @@ export function castleRows(m, t = T(), composing = false, alertAt = new Map(), n
     const bar = c.counting ? `<span class="dg-bar"><i style="width:${Math.round((100 * c.held) / m.hold)}%"></i></span>` : '';
     const go = composing ? `<button type="button" data-act="dest-quick" data-p="${c.p}" data-q="${c.q}" data-tile="${c.tile}"${mine ? ` data-dg-reinforce="1" aria-label="${esc(t.reinforce(t.castle(nationName(c.nation))))}"` : ''}>${esc(t.march)}</button>` : '';
     const alert = (alertAt.get(c.nation) ?? 0) > now;
-    return `<li class="${c.counting && !mine ? 'dg-rivalbar' : ''}${alert ? ' dg-alert' : ''}" data-castle="${c.nation}"><span class="dg-flag" style="background:${c.holder === null ? '#9a9a92' : NATION_FILL[c.holder]}"></span><span class="dg-name">${esc(t.castle(nationName(c.nation)))}<span class="dg-sub">${esc(holder)}${sub ? ` · ${esc(sub)}` : ''}</span>${bar}</span>${go}</li>`;
+    return `<li class="${c.counting && !mine ? 'dg-rivalbar' : ''}${alert ? ' dg-alert' : ''}" data-castle="${c.nation}"><span class="dg-flag" style="background:${c.holder === null ? '#9a9a92' : NATION_FILL[c.holder]}">${rowSigil(c.holder)}</span><span class="dg-name">${esc(t.castle(nationName(c.nation)))}<span class="dg-sub">${esc(holder)}${sub ? ` · ${esc(sub)}` : ''}</span>${bar}</span>${go}</li>`;
   }).join('');
 }
 
@@ -2154,6 +2155,15 @@ export function restoredPrev(sec, g) {
   return { posted: sec.posted, player: sec.player, turn: sec.turn, castles: sec.castles, progress: sec.progress };
 }
 
+/**
+ * (fix-goalcard-lp, loop-play85 LP85-7) Where a Japanese goal title may break: between these phrases only (the header
+ * prints each phrase as one unbroken run, .dg-ph). Squeezed beside the pill the title broke inside words — 「目標：ど / れか一つ
+ * / の道で勝 / つ」. Keyed by the whole title: a reworded title has no entry and prints as plain text (no stale phrases).
+ */
+export const TITLE_PHRASES = Object.freeze({ '目標：どれか一つの道で勝つ': ['目標：', 'どれか', '一つの', '道で', '勝つ'], '目標：旗の城': ['目標：', '旗の城'] });
+/** The goal title as header markup: escaped; a title with phrases (TITLE_PHRASES) as one <span class="dg-ph"> each. Pure. */
+export const titleMarkup = text => (TITLE_PHRASES[text] ? TITLE_PHRASES[text].map(w => `<span class="dg-ph">${esc(w)}</span>`).join('') : esc(text));
+
 /** How long the card flashes after a warning (ms). */
 export const FLASH_MS = 9_000;
 
@@ -2184,6 +2194,10 @@ const CSS = `
    The flag stays left of it (16 px + the 6 px gap), the buttons keep the right edge. No type change. */
 #demo-goal.dg-title-row > header{flex-wrap:wrap;row-gap:3px}
 #demo-goal.dg-title-row > header > span:not(.dg-pill){flex:1 1 0;min-width:calc(100% - 23px)}
+/* (fix-goalcard-lp, loop-play85 LP85-7) the Japanese title breaks only between its phrases (titleMarkup), never inside a
+   word: 「目標：ど / れか一つ / の道で勝 / つ」 at 390 and 1440 JA. Each phrase is one unbroken run; between two of them the
+   title's own white-space decides, so the sideways strip's one clipped line stays one line (a <wbr> broke it in Chromium) */
+#demo-goal header .dg-ph{white-space:nowrap}
 #demo-goal :focus-visible{outline-color:#f0d48a}
 #demo-goal .dg-reopen,#demo-goal .dg-race{margin:0;padding:4px 10px;border-bottom:1px solid rgba(201,162,74,.3);font-size:12px;line-height:1.3;color:#ffd2c8}
 #demo-goal .dg-race>.dg-race-side{display:none}
@@ -2193,7 +2207,7 @@ const CSS = `
 #demo-goal .dg-me,#demo-goal .dg-ended{font-weight:700;color:#ffd24d}
 #demo-goal ul{list-style:none;margin:4px 0 6px;padding:0}
 #demo-goal li{display:flex;align-items:center;gap:6px;padding:2px 0;border-top:1px solid rgba(243,234,210,.12);line-height:var(--lh-label)}
-#demo-goal li .dg-flag{width:12px;height:12px;border-radius:2px;flex:none;border:1px solid rgba(0,0,0,.4)}
+#demo-goal li .dg-flag{width:14px;height:14px;border-radius:2px;flex:none;border:1px solid rgba(0,0,0,.4)}
 #demo-goal li .dg-name{flex:1;min-width:0}
 #demo-goal li .dg-sub{font-size:var(--t1);opacity:.82}
 #demo-goal li .dg-sub::before{content:' · '}
@@ -2260,7 +2274,8 @@ const CSS = `
 #demo-result .dr-stand ol{list-style:none;margin:0;padding:0}
 #demo-result .dr-stand li{display:flex;align-items:baseline;gap:6px;padding:3px 0;border-top:1px solid rgba(29,42,38,.15);font-size:var(--t2);line-height:var(--lh-label)}
 #demo-result .dr-stand li.dr-you{font-weight:700}
-#demo-result .dr-flag{width:11px;height:11px;border-radius:2px;flex:none;border:1px solid rgba(0,0,0,.4);align-self:center}
+#demo-result .dr-flag{width:14px;height:14px;border-radius:2px;flex:none;border:1px solid rgba(0,0,0,.4);align-self:center}
+#demo-goal li .dg-flag svg,#demo-result .dr-flag svg{display:block;width:100%;height:100%}
 #demo-result .dr-who{flex:none;min-width:5.5em}
 #demo-result .dr-what{flex:1;min-width:0}
 #demo-result .dr-note{margin:10px 0 0;font-size:var(--t2);opacity:.85}
@@ -2289,6 +2304,13 @@ export function flagSvg(n) {
   return `<svg width="26" height="30" viewBox="0 0 26 30" aria-hidden="true"><rect x="3" y="2" width="2.4" height="27" rx="1" fill="#3a2a10"/><path d="M5.4 3h17l-4 5 4 5h-17z" fill="${fill}" stroke="${dark}" stroke-width="1.2"/>${held ? markSigil(n, 11.8, 8, 3) : '<path d="M11 6.2l1.1 2.2 2.4.3-1.7 1.7.4 2.4-2.2-1.2-2.2 1.2.4-2.4-1.7-1.7 2.4-.3z" fill="#ffd24d" stroke="#5a4208" stroke-width=".5"/>'}</svg>`;
 }
 
+/** (fix-sigils, owner Q-LP87-3 (a)) A row's nation bullet — the goal card's castle rows, the result's Final standings —:
+ *  the same sigil as the flags (markSigil), filling the bullet's fixed 14 px box (CSS), so no row is told by colour alone. */
+export function rowSigil(n) {
+  const g = markSigil(n, 7, 7, 5.2);
+  return g ? `<svg viewBox="0 0 14 14" aria-hidden="true">${g}</svg>` : '';
+}
+
 /** A cart's (or aid caravan's) mark: the player's own shows ★, a rival's its nation's sigil (Q-UX245-1 (a)). */
 export function caravanMark(n, mine) {
   if (mine) return '★';
@@ -2304,6 +2326,26 @@ export function caravanMark(n, mine) {
  * (x, y) of its tile (`.demo-castle`: translate(-50%, -100%)), client px. Pure.
  */
 export const MARKER_BOX = Object.freeze({ w: 44, h: 55 });
+/**
+ * (fix-lp87, LP87-6) A great-work site's pin (the stage's 30 px picture and its "N%" chip, 11 px) as a box standing on the
+ * point (x, y) of its tile, `lift` px above it (PIN_LIFT while the path art is on), client px: the chip is the wider part
+ * once it has 4 characters ("100%"). Pure.
+ */
+export const sitePinBox = (x, y, text = '', lift = 0) => { const w = Math.max(30, 8 + 6.6 * String(text).length), h = 45; return { x: x - w / 2, y: y - lift - h, w, h }; };
+/** (fix-lp87) How far pathtiles-hud.mjs's own style `#pt-lift` raises the pins while the path art is on (`margin-top: -24px`). */
+export const PIN_LIFT = 24;
+/**
+ * (fix-lp87, LP87-6) Where a site's pin stands: it joins the map labels' nudge set (#542, fix-fml1 — map/labelpass.mjs, the
+ * same no-go list: the goal card, the HUD's pieces, the map's top edge). A pin half out of the screen's side slides in; a
+ * pin under the card (or a piece) steps out of it by the shortest way within the labels' reach, else it is not drawn.
+ * "0%" stood half under the goal card's right edge and another was cut at x 0 (loop-play87 r0ze-17). `nogo`: client-px
+ * `{x, y, w, h}`; `bounds` `{w, h}`. Returns the point to stand it on, or null. Pure.
+ */
+export function sitePinAt(x, y, text, nogo = [], bounds = null, lift = 0) {
+  const pass = createLabelPass({ nogo, bounds });
+  const at = pass.place(x, y, sitePinBox(x, y, text, lift), { free: true });
+  return at ? { x: x + at.dx, y: y + at.dy } : null;
+}
 export const markerBox = (x, y) => ({ id: 'demo-marker', x: x - MARKER_BOX.w / 2, y: y - MARKER_BOX.h, width: MARKER_BOX.w, height: MARKER_BOX.h });
 function markerSvg(n, held = 0, hold = 0) { return pathMods?.markerStandardSvg?.(Number.isInteger(n) ? n : null, held, hold) ?? ''; }
 
@@ -2371,7 +2413,7 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
   }
   // (water-rules: the lakes' line under every path — a village rule, not a path of its own)
   if (m.posted) body = `${body}${waterLines(m, t)}`;
-  const head = `<header>${flagSvg(m.player ?? null).replace('width="26" height="30"', 'width="16" height="19"')}<span>${esc(sm || em || xm || dm ? t.titleAny : t.title)}</span>${m.posted && m.result ? `<button type="button" class="dg-pill dg-again" data-demo-reset="now">${esc(t.result(m.result.state))}</button>` : `<span class="dg-pill">${m.posted ? esc(m.confirming ? t.pillConfirming(m.need, m.confirmIn) : t.pill(m.capturedLong, m.need)) + (sm ? ` · ${esc(t.pillSci(sm.known, sm.need))}` : '') + (em ? ` · ${esc(t.pillEco(em.pct))}` : '') + (xm ? ` · ${esc(t.pillExp(xm.mine ? xm.held : 0, xm.hold))}` : '') + (dm ? ` · ${esc(t.pillDip(dm.streak?.nation === m.player ? dm.streak.count : 0, dm.streakNeed))}` : '') : ''}</span>`}<button type="button" data-dg="fold" aria-expanded="${folded ? 'false' : 'true'}">${esc(folded ? t.unfold : t.fold)}</button></header>`;
+  const head = `<header>${flagSvg(m.player ?? null).replace('width="26" height="30"', 'width="16" height="19"')}<span>${titleMarkup(sm || em || xm || dm ? t.titleAny : t.title)}</span>${m.posted && m.result ? `<button type="button" class="dg-pill dg-again" data-demo-reset="now">${esc(t.result(m.result.state))}</button>` : `<span class="dg-pill">${m.posted ? esc(m.confirming ? t.pillConfirming(m.need, m.confirmIn) : t.pill(m.capturedLong, m.need)) + (sm ? ` · ${esc(t.pillSci(sm.known, sm.need))}` : '') + (em ? ` · ${esc(t.pillEco(em.pct))}` : '') + (xm ? ` · ${esc(t.pillExp(xm.mine ? xm.held : 0, xm.hold))}` : '') + (dm ? ` · ${esc(t.pillDip(dm.streak?.nation === m.player ? dm.streak.count : 0, dm.streakNeed))}` : '') : ''}</span>`}<button type="button" data-dg="fold" aria-expanded="${folded ? 'false' : 'true'}">${esc(folded ? t.unfold : t.fold)}</button></header>`;
   // (recs-lp45-46, Q-LP46-1 (a): the race line under the header, in the folded card too — a phone shows only the header)
   const race = m.posted && !m.result && m.race ? `<p class="dg-race" data-dg-race="${m.race.rival?.nation ?? ''}"${m.race.rival?.with?.length ? ` data-dg-race-with="${m.race.rival.with.join(' ')}"` : ''} data-dg-race-path="${esc(m.race.rival?.path ?? '')}">${raceHtml(m.race, t)}</p>` : '';
   // (fix-lp77, LP77-1: "Show the result" stood in the body under the "game is over" line — on a sideways phone in English
@@ -2824,7 +2866,7 @@ export function standWords(p, t = T()) {
 /** The standings block (HTML) of the result screen. Pure. */
 export function standingsHtml(rows, t = T()) {
   if (!rows.length) return '';
-  return `<section class="dr-stand" aria-labelledby="dr-stand-h"><h3 id="dr-stand-h">${esc(t.standings)}</h3><ol>${rows.map(r => `<li data-dr-stand="${r.nation}"${r.won ? ' data-dr-won="1"' : ''}${r.you ? ' class="dr-you"' : ''}><span class="dr-flag" style="background:${NATION_FILL[r.nation]}"></span><span class="dr-who">${esc(r.you ? t.standYou(nationName(r.nation)) : nationName(r.nation))}</span><span class="dr-what">${esc(standWords(r.best, t))}${r.won ? ` · <b>${esc(t.standWon)}</b>` : ''}</span></li>`).join('')}</ol></section>`;
+  return `<section class="dr-stand" aria-labelledby="dr-stand-h"><h3 id="dr-stand-h">${esc(t.standings)}</h3><ol>${rows.map(r => `<li data-dr-stand="${r.nation}"${r.won ? ' data-dr-won="1"' : ''}${r.you ? ' class="dr-you"' : ''}><span class="dr-flag" style="background:${NATION_FILL[r.nation]}">${rowSigil(r.nation)}</span><span class="dr-who">${esc(r.you ? t.standYou(nationName(r.nation)) : nationName(r.nation))}</span><span class="dr-what">${esc(standWords(r.best, t))}${r.won ? ` · <b>${esc(t.standWon)}</b>` : ''}</span></li>`).join('')}</ol></section>`;
 }
 /**
  * (a11y-audit A11Y-6) The result screen is a modal dialog (role="dialog" aria-modal="true"): while it stands, Tab and
@@ -3327,8 +3369,13 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     // (item ㉑ economy: every great-work site with its share built, and every caravan on the road, in its nation's colour)
     const em = m.economy, onMap = (hq, hr) => { const w = project(hq, hr), sc = map.project(w.x, w.y); return sc && Number.isFinite(sc.x) && sc.x >= 0 && sc.y >= 132 && sc.x <= innerWidth && sc.y <= innerHeight ? sc : null; };
     if (em) {
+      // (fix-lp87, LP87-6: the labels' own no-go list, client px — map/fmap.mjs nogoBoxes holds the goal card since #542 —, and
+      //  the card's own box as it is now: the fed list is published on events and lagged a card that had just grown)
+      let pinNogo = [];
+      const pinLift = flags.ownerDocument?.getElementById?.('pt-lift') ? PIN_LIFT : 0;
+      if (em.sites.length) try { const boxes = map.nogoBoxes?.() ?? [], ox = map.nogoAtX ?? 0, oy = map.nogoAtY ?? 0; pinNogo = boxes.map(b => ({ x: b.x + ox, y: b.y + oy, w: b.w, h: b.h })); const cr = !card.hidden && card.getBoundingClientRect?.(); if (cr && cr.width > 0) pinNogo.push({ x: cr.left, y: cr.top, w: cr.width, h: cr.height }); } catch { pinNogo = []; }
       for (const x of em.sites) {
-        const h = tileHex(x.p, x.q, x.tile), sc = onMap(h.q, h.r);
+        const h = tileHex(x.p, x.q, x.tile), on = onMap(h.q, h.r), sc = on && sitePinAt(on.x, on.y, `${Math.floor((Number(x.share) || 0) * 100 + 1e-9)}%`, pinNogo, { w: innerWidth, h: innerHeight }, pinLift);
         if (sc) out.push(`<div class="demo-castle demo-site" data-site="${x.nation}" title="${esc(T().siteLabel(nationName(x.nation)))}" style="left:${Math.round(sc.x)}px;top:${Math.round(sc.y)}px">${eco.siteHtml(x, m.player)}</div>`);
       }
       for (const c of em.caravans) {

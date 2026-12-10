@@ -226,6 +226,9 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
     "Reduced" or "Off", or with the system's reduced motion).
   - The guide's march and castle steps say "Defeat: the game is over" (or "Victory: …") with "Play again", and "While
     you wait" no longer suggests anything (no march, no Build or Train: see the "Looking ahead" line below, fix-lp84).
+  - The one "next thing" prompt (the top strip's pill; on a phone the row under the village plate) reads only "Game Over
+    · Play again": no "Guide n/6", no step, no "· N more", no steps button. The "To do this turn" tab is gone
+    (fix-result-guide, owner Q-LP86-3 (a)). Its press starts a new game, like the result screen's "Play again".
   - The goal warnings told before the end ("… wins in N turns unless you take one back", "under attack", "now holds 2
     of the 3 …") are closed: they leave the notice stack, and More → Notifications keeps them greyed. Success notices
     stay as they were.
@@ -993,6 +996,13 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   96 px (your own village's plate: 150 px) out from under the top rows, a notice, the dock or the open drawer — and now
   out from under the goal card too (folded or shown), so a name is no longer cut in half by it. A name with no free
   place that near is left out until the map is moved (the pill of your own host is never left out: it stays where it is).
+- **Your own village's name stays while you act on it; great-work marks and the first host's line make room**
+  (fix-lp87, loop-play87 LP87-4/6/9): a moment's caption over your own village ("Farm built", "Host formed") stands
+  above its name plate and no longer puts the plate away for those seconds (any other village's labels still make way).
+  Each great-work site's mark with its "N%" slides in whole from a screen side and steps out from under the goal card,
+  as the map's names do above, or is left out until the map is moved. A leader's line such as "Your first host stands"
+  steps back while the "Turn N · A new turn" banner plays (about 1.6 s) and then returns, instead of both standing over
+  the village at once; the time the banner hides it is given back, so it keeps its full time.
 - **A battle you open from a notice is framed beside the goal card on a PC** (fix-fml1b, owner Q-VPR541-1 (a)): when
   you press "View" on a clash notice the camera flies to the fight. On a screen at least 760 px wide and 500 px high, with the goal card
   open and reaching down to the fight, the fight is now placed in the part of the map to the right of the card (12 px
@@ -1388,12 +1398,12 @@ changes (`demo/src/bgmhud.mjs`):
   resource bump, the card's warning flash, a visiting traveler's bob), as the system's "reduce motion" setting does
   (Q-A11Y-5).
 
-Code: `permutation-server/web/frontier/app.mjs:5437`–`5441` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
-`app.mjs:4153` (the number in the tooltip), `app.mjs:5415`–`5436` (Escape), `app.mjs:3387`–`3388` (the speaker's name),
-`app.mjs:4519` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3669`
+Code: `permutation-server/web/frontier/app.mjs:5460`–`5464` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
+`app.mjs:4171` (the number in the tooltip), `app.mjs:5438`–`5459` (Escape), `app.mjs:3405`–`3406` (the speaker's name),
+`app.mjs:4542` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3687`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:857` (`syncMotionClass`) and `frontier.css:915`,
-`permutation-gateway/demo/src/goalhud.mjs:2733`–`2808` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2853` (`revealInCard`), `goalhud.mjs:2989` (`resultClosedFocus`), `goalhud.mjs:3046` (`resultKeys`),
+`permutation-gateway/demo/src/goalhud.mjs:2788`–`2863` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2908` (`revealInCard`), `goalhud.mjs:3044` (`resultClosedFocus`), `goalhud.mjs:3083` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:293` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:1001`–`1000` (the drawer
 write that calls them).
