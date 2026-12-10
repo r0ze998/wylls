@@ -497,6 +497,13 @@ export function setBigBuildings(big) {
  * (demo/src/tilesea-start.mjs); null until then and on every other page: bare paper past the land, as ever.
  */
 let SEA = null;
+/**
+ * (im-fade, owner r0ze 2026-12-11 Q-IM-2 ★) The outer border of the sea OUT OF SIGHT, worn away into the endless sea in
+ * a sea province's bitmap (map/tilesea.mjs `fade`: one hex wide, seeded, static; a tile in sight keeps its whole hex).
+ * `g` world px, `tiles` the bitmap's sea tiles `[{q, r, x, y, lv}]`, `res` its device px per world px. `whole`: a far
+ * bitmap — an unseen sea province is one sheet of chart there, all its 61 tiles, and the border worn is the sheet's.
+ */
+const seaFade = (g, tiles, ringsOpen, res, whole = false) => SEA?.fade?.(g, tiles, ringsOpen, { project, hexPoints, step: Math.sqrt(3) * RADIUS, flatten: FLATTEN, sight: L3, hair: Math.min(1.6, 0.6 / res), whole }) ?? 0;
 export function setTileSea(sea) { SEA = sea ?? null; for (const a of ARTS) a.relook(); }
 export const tileSea = () => SEA;
 /** (tiles-all) One colour map per biome for tile-edges' code-drawn fringe and reeds (map/tilelook.mjs ink); cleared with the look. */
@@ -795,6 +802,9 @@ export class SpriteArt {
       paintChart(g, Array.from({ length: PROVINCE_TILES }, (_, i) => { const h = tileHex(e.p, e.q, i), at = project(h.q, h.r); return { q: h.q, r: h.r, x: at.x, y: at.y, name: TERRAIN_KEY[e.names?.[e.terrain?.[i]]] ?? 'plains' }; }), { res, nameAt: names, own: true, ink });
       return { cv, g };
     };
+    // (im-fade: a sea province's tiles — all of them: its sheet of chart covers the tiles past the sea's edge too — with the
+    //  survey's level of each, for the wear of the sheet's outer border)
+    const farSea = () => { const out = []; for (let i = 0; i < PROVINCE_TILES; i++) { const h = tileHex(e.p, e.q, i), at = project(h.q, h.r); out.push({ q: h.q, r: h.r, x: at.x, y: at.y, lv: survey.levelAt(h.q, h.r) }); } return out; };
     if (sv?.kind === 'chart') {
       // (counted from before the sheet: its chart reads the neighbours' terrain, and one that waits for the next
       // frame, terrainLookup's `onWait`, is a miss like a sprite on its way: the bitmap is shown, not kept)
@@ -802,6 +812,7 @@ export class SpriteArt {
       this.misses = 0;
       const { cv, g } = sheet();
       this.paint(g, [e], { zoom: res, dpr: 1, terrainAt, fogAt, alliedPairs, far: 'props', survey });
+      if (e.sea) { world(g); seaFade(g, farSea(), e.seaRings, res, true); }
       const v = { cv, ...box, px: size * size };
       if (this.misses === 0) keep(k, v);
       this.misses += had;
@@ -839,6 +850,7 @@ export class SpriteArt {
       // (the two sheets read the neighbours' terrain too: a copy made while one of them waits is not kept either)
       const before = this.misses;
       applySurvey(g, { box, res, survey, sig: sv.sig, chart: sheet().cv, plain: sheet(false).cv });
+      if (e.sea) { world(g); seaFade(g, farSea(), e.seaRings, res, true); }
       v = { cv, ...box, px: size * size };
       if (rawBitmap.whole !== false && this.misses === before) keep(k, v);
     }
@@ -1719,6 +1731,7 @@ export class SpriteArt {
             // is a miss; the bitmap painted across it is shown in this frame and not kept, as a sprite on its way)
             const before = this.misses;
             paintChart(gg, list, { res, nameAt: chartName, own: true });
+            if (e.sea) seaFade(gg, list, e.seaRings, res);
             const v = { cv, x: box.x, y: box.y, w: box.w, h: box.h, px: cv.width * cv.height, pass };
             if (this.misses === before) {
               if (e.sea) { this.seaCache.set(ck, v); this.seaPixels += v.px; }
@@ -1759,6 +1772,8 @@ export class SpriteArt {
               applySurvey(gg, { box, res, survey, sig: sv.sig, chart: sheet, plain: bg ? bare : null, coarse: !!lo });
             }
           }
+          // (im-fade: the sea out of sight thins away into the endless sea along its outer edge — after the survey's own edge)
+          if (e.sea) seaFade(gg, list, e.seaRings, res);
           const whole = this.misses === 0;
           this.misses += had;
           const v = { cv, x: c.x - B.left, y: c.y - B.top, w: B.left + B.right, h: B.top + B.bottom, px: cv.width * cv.height, pass };
