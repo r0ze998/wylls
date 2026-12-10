@@ -10,9 +10,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { TOLL_BANNER_AT } from '../../permutation-server/web/frontier/fx/stage.mjs';
 
 const read = p => readFileSync(new URL(p, import.meta.url), 'utf8');
+// (read from the source, not imported: fx/stage.mjs's closure is the whole effects layer)
+const TOLL_BANNER_AT = Number(/\nexport const TOLL_BANNER_AT = ([\d.]+);\n/.exec(read('../../permutation-server/web/frontier/fx/stage.mjs'))?.[1]);
 const GOAL = read('../demo/src/goalhud.mjs'), APP = read('../../permutation-server/web/frontier/app.mjs'), CSS = read('../../permutation-server/web/frontier/frontier.css');
 
 test('LP88-7: the goal card and the milestone are where the rule assumes (card x 12–322, milestone 520 px centred)', () => {
@@ -63,14 +64,16 @@ test('D-merge-train-13: the milestone gets the banner\'s time back only when the
 });
 
 test('D-merge-train-13: behaviour of the line — a result that comes between the toll and the banner gives nothing back', async () => {
-  // the line, run as written, with the page's names stood in
-  const src = /\n    (if \(tollBanner\(FS\) && !quiet\) setTimeout\(.*?\}, Math\.round\(TOLL_BANNER_AT \* 1000\)\);)/.exec(APP)?.[1];
-  assert.ok(src);
+  // the line word for word in the page, and the same line here with the page's names handed in
+  const LINE = 'if (tollBanner(FS) && !quiet) setTimeout(() => { if (tollBanner(FS) && !demoEnded(FS)) mileTollBack(); }, Math.round(TOLL_BANNER_AT * 1000));';
+  assert.ok(APP.includes(`\n    ${LINE}`));
+  const mirror = (FS, quiet, tollBanner, demoEnded, mileTollBack) => { if (tollBanner(FS) && !quiet) setTimeout(() => { if (tollBanner(FS) && !demoEnded(FS)) mileTollBack(); }, Math.round(TOLL_BANNER_AT * 1000)); };
+  assert.ok(String(mirror).includes(LINE), 'the copy run here is the page\'s line');
   const run = async ({ endAfter = null, screenAfter = null, quiet = false }) => {
     const FS = { land: { stage: 'play' }, sample: { demo: true } };
     let back = 0;
     const tollBanner = F => F?.land?.stage !== 'none' && F?.resultScreen !== true, demoEnded = F => F.demoEnded?.state ?? null, mileTollBack = () => { back++; };
-    new Function('FS', 'quiet', 'tollBanner', 'demoEnded', 'mileTollBack', 'TOLL_BANNER_AT', src)(FS, quiet, tollBanner, demoEnded, mileTollBack, TOLL_BANNER_AT);
+    mirror(FS, quiet, tollBanner, demoEnded, mileTollBack);
     if (endAfter !== null) setTimeout(() => { FS.demoEnded = { state: 'lost', bell: 152 }; }, endAfter);
     if (screenAfter !== null) setTimeout(() => { FS.resultScreen = true; }, screenAfter);
     await new Promise(r => setTimeout(r, 450));
