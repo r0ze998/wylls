@@ -1666,6 +1666,18 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 6
         run: node fix-desktop-judged-card.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+      # polish-vtp7 (owner Q-VTP7-1 (b), r0ze 2026-12-07 23:33): the goal card's title takes its own row above the header's
+      # buttons when they leave it under 120 px (the judged header: 4 rows / 99 px, one word per row / 141 px with Linux
+      # fonts -> 2 rows / 64 px). EN + JA x 390x844, 667x375, 1280x800, 1440x900, the page's fonts and a wider face.
+      - name: Walletless demo, the goal card's title takes its own row when the header's buttons leave it under 120 px (Playwright; nothing signs)
+        if: matrix.shard == '3/3'
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 8
+        run: node polish-vtp7-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
       # test-gaps-32 (#389 Q-LP40-1 / Q-FL40-1 (a)): on the built page joined by the world's keyless test join, a REAL click
       # (desktop) and tap (phone) on the player's own figure and on a rival's figure select that figure's village, not the
       # tile under it (#389's map tests press a fake map with one hand-made token); then the result on the real page: every
