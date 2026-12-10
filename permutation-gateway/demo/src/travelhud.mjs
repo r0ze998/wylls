@@ -252,6 +252,11 @@ export function startTravelHud(doc = globalThis.document) {
     // (recs-lp41-43, owner Q-LP42-2 (b): the Relations button is placed here WITH this one — one group, one slot finder —
     //  so it keeps its place beside Travelers. Where the group stands now comes first while it is still free map: it
     //  moves only when it must (fix-relations2's rule, now for both). The slots are this button's own, for the group's box)
+    // (fix-675-trav: the bottom-left corner, tried only when every slot above is refused. With Linux's wider fonts at
+    //  1440×900 the goal card ends 18 px above the pre-join nation panel, and "above" counts that panel as the bottom-left
+    //  thing, so under / above / next all fail while it shows; the strip under the panel was found only when the first
+    //  placement ran before the panel faded in. Placed after it, the button was never placed (CI smoke-travelers, #675))
+    const corner = sh => ({ left: edge, top: innerHeight - sh - 8 });
     const rel = relBtn(), grouped = !!rel && !rel.hidden;
     let at;
     if (grouped) {
@@ -264,7 +269,9 @@ export function startTravelHud(doc = globalThis.document) {
         const now = cur && rel.dataset.group === sh.kind && Number.isFinite(cur.left) && Number.isFinite(cur.top) ? cur : null;
         return [now, ...(innerWidth < 760 ? [ab, under, bs] : [bs, under, ab, ...nx])];
       };
-      const g = pickGroup(groupShapes(w, h, rw, rh), slotsFor, { w: innerWidth, h: innerHeight }, taken, hit);
+      // (fix-675-trav: last of all the bottom-left corner — see `corner` above)
+      const g = pickGroup(groupShapes(w, h, rw, rh), slotsFor, { w: innerWidth, h: innerHeight }, taken, hit)
+        ?? pickGroup(groupShapes(w, h, rw, rh), sh => [corner(sh.h)], { w: innerWidth, h: innerHeight }, taken, hit);
       at = g ? g.parts[0] : null;
       if (g) {
         const rl = `${g.parts[1].left}px`, rt = `${g.parts[1].top}px`;
@@ -274,7 +281,7 @@ export function startTravelHud(doc = globalThis.document) {
         if (rel.dataset.gtop !== String(g.top)) rel.dataset.gtop = String(g.top);
         rel.classList.add('placed');
       } else if (rel.dataset.group) delete rel.dataset.group;
-    } else at = pickSlot(innerWidth < 760 ? [above, under, beside] : [beside, under, above, ...next], w, h, { w: innerWidth, h: innerHeight }, taken, hit);
+    } else at = pickSlot(innerWidth < 760 ? [above, under, beside] : [beside, under, above, ...next], w, h, { w: innerWidth, h: innerHeight }, taken, hit) ?? pickSlot([corner(h)], w, h, { w: innerWidth, h: innerHeight }, taken, hit);
     list.classList.toggle('placed', !!at);
     if (at) { const l = `${at.left}px`, t = `${at.top}px`; if (list.style.left !== l) list.style.left = l; if (list.style.top !== t) list.style.top = t; }
     if (!panel.hidden) {   // the open panel: under the button where that is clear of the bottom card and the tabs, else above it
