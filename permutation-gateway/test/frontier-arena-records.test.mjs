@@ -247,3 +247,21 @@ test('Q-V703-5 (a): B is display-only (only A rated); a line the node REFUTES ma
   assert.deepEqual([hall.cards[0].tier, hall.cards[0].rated, hall.cards[0].verifierReport.sha256], ['B', false, pass.reportDigest]);
   assert.equal(hall.cards[0].body.checkKey, w.gen.wallet, 'Q-V703-7 (a): kept for re-checks');
 });
+
+test('Q-V703-8 (a): RD widens over idle weeks (Lichess-style) and a General idle RATING.idleProvisionalDays days is provisional again', () => {
+  const creators = { me: 'kai', o1: 'o1', o2: 'o2', o3: 'o3' };
+  const cards = [];
+  for (let i = 0; i < 30; i++) { const day = T0 + i * 86_400_000, opp = `o${(i % 3) + 1}`; cards.push(stub('me', `m${i}`, 0, day, i % 3 ? 2 : 0), stub(opp, `m${i}`, 1, day, 1)); }
+  const last = T0 + 29 * 86_400_000;
+  const fresh = rateCards(cards, { creatorOf: id => creators[id], params, asOf: last }).rows.get('me');
+  assert.deepEqual(provisionalWhy(fresh), [], `ranked after 30 matches: ${provisionalWhy(fresh)}`);
+  const later = rateCards(cards, { creatorOf: id => creators[id], params, asOf: last + RATING.idleProvisionalDays * 86_400_000 }).rows.get('me');
+  assert.ok(later.rd > fresh.rd, `RD ${later.rd} > ${fresh.rd} after idle weeks`);
+  assert.equal(later.idleDays, RATING.idleProvisionalDays);
+  assert.ok(provisionalWhy(later).some(x => /idle 30 days/.test(x)));
+  assert.equal(leaderboard(new Map([['me', later]])).find(x => x.id === 'me').ranked, false);
+  // a match in between resets the idle clock
+  const back = rateCards([...cards, stub('me', 'mz', 0, last + 20 * 86_400_000, 2), stub('o1', 'mz', 1, last + 20 * 86_400_000, 0)], { creatorOf: id => creators[id], params, asOf: last + RATING.idleProvisionalDays * 86_400_000 }).rows.get('me');
+  assert.equal(back.idleDays, 10);
+  assert.deepEqual([RATING.idlePeriodDays, RATING.idleProvisionalDays], [7, 30]);
+});

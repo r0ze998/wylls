@@ -34,6 +34,10 @@ export const RATING = Object.freeze({
   pairCapPerDay: 3,
   /** RD never grows past the initial value. */
   maxRd: 350,
+  /** owner Q-V703-8 (a), 2026-12-11 (Lichess-style): every idle week without a rated match is one empty Glicko-2 period (RD widens). */
+  idlePeriodDays: 7,
+  /** owner Q-V703-8 (a): a General with no rated match for this many days is provisional again (the named "N idle days"). */
+  idleProvisionalDays: 30,
 });
 const SCALE = 173.7178;
 
@@ -70,7 +74,15 @@ const ratedTier = c => c.tier === 'A' && !c.fairPlay?.flagged && c.match?.smoke 
  * Rate every General over `cards` (checked 戦績カード, any order) with `creatorOf(generalId)` (the register).
  * Matches are taken in order of their end. → {rows: Map(id → row), excluded: [{match, a, b, why}]}.
  */
-export function rateCards(cards, { creatorOf, params, opts = RATING } = {}) {
+/** Widen `r`'s RD for the idle weeks between its last rated match and `at` (empty Glicko-2 periods, at most 104). */
+function widenIdle(r, at, opts) {
+  if (r.lastPlayedAt === undefined || !(at > r.lastPlayedAt)) return;
+  const periods = Math.min(104, Math.floor((at - r.lastPlayedAt) / (opts.idlePeriodDays * 86_400_000))) - (r.idleWidened ?? 0);
+  for (let i = 0; i < periods; i++) Object.assign(r, glicko2(r, [], { tau: opts.tau }));
+  if (periods > 0) r.idleWidened = (r.idleWidened ?? 0) + periods;
+}
+
+export function rateCards(cards, { creatorOf, params, opts = RATING, asOf = null } = {}) {
   const rows = new Map();
   const row = id => { if (!rows.has(id)) rows.set(id, { id, r: opts.initial, rd: opts.initialRd, vol: opts.initialVol, matches: 0, cards: 0, preview: 0, pairings: 0, opponents: new Map(), wins: 0, draws: 0, losses: 0 }); return rows.get(id); };
   const byMatch = new Map();
@@ -90,6 +102,9 @@ export function rateCards(cards, { creatorOf, params, opts = RATING } = {}) {
       if (r.version !== undefined && v > r.version) Object.assign(r, { rd: opts.initialRd, vol: opts.initialVol, matches: 0, pairings: 0, opponents: new Map(), resetAt: world });
       if (r.version === undefined || v > r.version) r.version = v;
     }
+    // (Q-V703-8: RD widened for each participant's idle weeks before this match)
+    const endedAt = list[0].match.endedAt ?? 0;
+    for (const c of list) widenIdle(row(c.general), endedAt, opts);
     const pts = new Map(list.map(c => [c.general, matchScore(c, params).total]));
     const games = new Map(list.map(c => [c.general, []]));
     const day = Math.floor((list[0].match.endedAt ?? 0) / 86_400_000);
@@ -115,10 +130,12 @@ export function rateCards(cards, { creatorOf, params, opts = RATING } = {}) {
     for (const c of list) { const g = games.get(c.general); if (g.length) next.set(c.general, glicko2(row(c.general), g, { tau: opts.tau })); }
     for (const [id, n] of next) {
       const r = row(id), g = games.get(id);
-      Object.assign(r, n); r.matches++; r.pairings += g.length;
+      Object.assign(r, n); r.matches++; r.pairings += g.length; r.lastPlayedAt = endedAt; r.idleWidened = 0;
       for (const x of g) { r.opponents.set(x.opp, (r.opponents.get(x.opp) ?? 0) + 1); if (x.s === 1) r.wins++; else if (x.s === 0) r.losses++; else r.draws++; }
     }
   }
+  // (Q-V703-8: as of the export, the idle weeks since each General's last rated match widen its RD too, and the idle days count)
+  if (asOf !== null) for (const r of rows.values()) { widenIdle(r, asOf, opts); r.idleDays = r.lastPlayedAt === undefined ? null : Math.floor((asOf - r.lastPlayedAt) / 86_400_000); }
   return { rows, excluded };
 }
 
@@ -130,6 +147,7 @@ export function provisionalWhy(r, opts = RATING) {
   if (r.opponents.size < opts.minOpponentCreators) why.push(`opponent creators ${r.opponents.size}/${opts.minOpponentCreators}`);
   const top = Math.max(0, ...r.opponents.values());
   if (r.pairings && top / r.pairings > opts.maxOpponentShare) why.push(`one opponent creator is ${Math.round(100 * top / r.pairings)} % of its games`);
+  if (r.idleDays != null && r.idleDays >= opts.idleProvisionalDays) why.push(`idle ${r.idleDays} days (provisional after ${opts.idleProvisionalDays})`);
   return why;
 }
 
@@ -137,7 +155,7 @@ export function provisionalWhy(r, opts = RATING) {
 export function leaderboard(rows, opts = RATING) {
   const all = [...rows.values()].map(r => {
     const why = provisionalWhy(r, opts);
-    return { id: r.id, rating: Math.round(r.r), rd: Math.round(r.rd), interval: Math.round(2 * r.rd), conservative: Math.round(r.r - 2 * r.rd), matches: r.matches, cards: r.cards, preview: r.preview,
+    return { id: r.id, rating: Math.round(r.r), rd: Math.round(r.rd), interval: Math.round(2 * r.rd), idleDays: r.idleDays ?? null, conservative: Math.round(r.r - 2 * r.rd), matches: r.matches, cards: r.cards, preview: r.preview,
       wins: r.wins, draws: r.draws, losses: r.losses, opponentCreators: r.opponents.size, ranked: why.length === 0, provisional: why };
   });
   const cmp = (a, b) => b.conservative - a.conservative || b.rating - a.rating || (a.id < b.id ? -1 : 1);

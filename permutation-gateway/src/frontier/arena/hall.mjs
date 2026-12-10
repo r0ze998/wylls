@@ -90,7 +90,7 @@ export function buildHall({ register, cards, params, now = Date.now(), opts = RA
   const refused = hallCardProblems(register, cards);
   if (refused.length) throw new Error(`hall: cards refused: ${refused.slice(0, 5).join('; ')}`);
   const creatorOf = id => gens[id]?.creator ?? `?${id}`;
-  const { rows, excluded } = rateCards(cards, { creatorOf, params, opts });
+  const { rows, excluded } = rateCards(cards, { creatorOf, params, opts, asOf: now });
   const board = leaderboard(rows, opts);
   const generals = Object.values(gens).filter(g => g.status !== 'registered' || rows.has(g.id)).map(g => ({
     ...publicGeneral(g), showcase: normaliseShowcase(g.showcase ?? {}),
