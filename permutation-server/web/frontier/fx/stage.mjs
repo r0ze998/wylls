@@ -42,6 +42,18 @@ const light = f => FACTION_LIGHT[f] ?? TONE.ivory;
 const dark = f => FACTION_DARK[f] ?? TONE.brassLo;
 /** A position argument for effects from an event's `{p, q, tile}` (null when it names no tile). */
 const spot = a => (a && [a.p, a.q, a.tile].every(Number.isInteger) ? { p: a.p, q: a.q, tile: a.tile } : a && Number.isInteger(a.q) && Number.isInteger(a.r) && !Number.isInteger(a.p) ? { q: a.q, r: a.r } : null);
+/**
+ * (fix-lp87, LP87-4) Whether `at` is the tile of the viewer's OWN village as the map draws it now (map/fmap.mjs villageAt:
+ * its tile model's `hero`). A caption over it does not put its label pile away: the own name plate stays drawn and the
+ * caption stands above it (fx/effects.mjs tag: `pileRise`). "Farm built" / "Host formed" hid 「Mibourne」 for ~2.5 s,
+ * exactly while the player acted on it (loop-play87). Any other tile is hushed as before.
+ */
+export function ownVillageAt(fx, at) {
+  if (!at || ![at.p, at.q, at.tile].every(Number.isInteger)) return false;
+  try { return !!fx?.map?.villageAt?.(at.p, at.q, at.tile)?.hero; } catch { return false; }
+}
+/** (fix-lp87, LP87-4) `fx.hush(at, dur, delay)` unless `at` is the viewer's own village (ownVillageAt). */
+const hushNotOwn = (fx, at, dur, delay = 0) => (ownVillageAt(fx, at) ? null : fx.hush(at, dur, delay));
 const worldOf = at => { if (!at) return null; const h = Number.isInteger(at.tile) ? tileHex(at.p, at.q, at.tile) : at; return h ? project(h.q, h.r) : null; };
 
 /** When the toll's banner comes after the stroke and how long it stays (s), and the gap between two results played one after another. */
@@ -248,7 +260,7 @@ export function playLanded(fx, a) {
   fx.play('burst', { ...at, kind: 'spark', n: 28, height: 0.3, power: 1.0, delay: 0.08, seed, colors: [light(a.faction), fill(a.faction), '#fff6dc'] });
   fx.play('mark', { ...at, kind: 'ok', color: fill(a.faction), delay: 0.1, seed });
   fx.play('pip', { ...at, color: fill(a.faction), seed });
-  fx.hush(at, 1.6);
+  hushNotOwn(fx, at, 1.6);
 }
 /** It was refused: the tile beats red. */
 export function playRefused(fx, a) {
@@ -356,7 +368,7 @@ export function playMoment(fx, m, { bus = defaultBus } = {}) {
   const caption = (text, extra = {}) => {
     const delay = extra.delay ?? 0.25, dur = extra.dur ?? 2.1;
     fx.play('tag', { ...at, text, icon: MOMENT_ICON[m.kind], lift: 1.5, seed, ...extra, delay, dur });
-    fx.hush(at, delay + dur + 0.1);
+    hushNotOwn(fx, at, delay + dur + 0.1);
   };
   switch (m.kind) {
     case 'built':
@@ -379,7 +391,7 @@ export function playMoment(fx, m, { bus = defaultBus } = {}) {
       fx.play('ripple', { ...at, color: '#e8c35a', radius: 2.1, delay: 0.07, seed });
       fx.play('pip', { ...at, color: '#e0bd52', seed });
       if (!m.own) break;
-      fx.hush(at, 1.4);
+      hushNotOwn(fx, at, 1.4);
       // where nothing may fly (reduced motion, effects off) a word says it instead of the tokens
       if (fx.motionLevel() !== 'full') caption(L`収穫しました`, { icon: 'grain', tone: 'gold', delay: 0, dur: 1.8 });
       const gain = () => bus.emit('res:gain', { p: m.p, q: m.q, site: m.site ?? null, tile: m.tile });
