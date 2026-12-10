@@ -414,6 +414,8 @@ export function startTravelHud(doc = globalThis.document) {
     // (recs-lp41-43, owner Q-LP42-2 (b): the Relations button is placed here WITH this one — one group, one slot finder —
     //  so it keeps its place beside Travelers. Where the group stands now comes first while it is still free map: it
     //  moves only when it must (fix-relations2's rule, now for both). The slots are this button's own, for the group's box)
+    // (fix-675-trav: the bottom-left corner, the last resort — used only after the compact chip below)
+    const corner = sh => ({ left: edge, top: innerHeight - sh - 8 });
     const rel = relBtn(), grouped = !!rel && !rel.hidden;
     let at;
     if (grouped) {
@@ -456,6 +458,23 @@ export function startTravelHud(doc = globalThis.document) {
           rel.classList.add('placed');
         } else if (grouped && rel.dataset.group) delete rel.dataset.group;
       }
+    }
+    // (fix-675-trav, catchup-675: the LAST resort, after every slot above and the upright phone's compact chip — the
+    //  bottom-left corner, full size, alone or as the group. Desktop and sideways have no chip, so all slots can still be
+    //  refused: with Linux's wider fonts at 1440×900 the pre-join nation panel takes under / above / next, CI smoke-travelers #675)
+    if (!at) {
+      if (grouped) {
+        const g = pickGroup(groupShapes(w, h, Math.ceil(rel.offsetWidth), Math.ceil(rel.offsetHeight)), sh => [corner(sh.h)], view, fullTaken, hit);
+        if (g) {
+          at = g.parts[0];
+          const rl = `${g.parts[1].left}px`, rt = `${g.parts[1].top}px`;
+          if (rel.style.left !== rl) rel.style.left = rl;
+          if (rel.style.top !== rt) rel.style.top = rt;
+          if (rel.dataset.group !== g.kind) rel.dataset.group = g.kind;
+          if (rel.dataset.gtop !== String(g.top)) rel.dataset.gtop = String(g.top);
+          rel.classList.add('placed');
+        }
+      } else at = pickSlot([corner(h)], w, h, view, fullTaken, hit);
     }
     list.classList.toggle('compact', compact);
     const words = list.dataset.words ?? '';
