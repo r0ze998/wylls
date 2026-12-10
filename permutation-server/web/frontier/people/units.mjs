@@ -345,9 +345,9 @@ const SPOTS_HOLDING = [[[0.44, 0.4]], [[0.44, 0.4], [-0.1, 0.62]], [[0.44, 0.4],
  * The tokens of one province: `[{x, y, faction, kind, troops, n, status, face, alpha, own, dashed, hosts}]`.
  * `hosts` = `[{id, faction, unit, troops (whole), stamina, state, arriving?, broken?}]` (already filtered by fog);
  * `holdingTiles` = Set of tile indices with a holding (`heroTiles`, `heroSpots`: the viewer's own); `exploring` / `marching` = Sets of host ids;
- * `restBelow` the stamina a march needs; `unit`, `open`, `ownHosts`: for the players' characters (people/onboard.mjs characterTokens).
+ * `restBelow` the stamina a march needs; `unit`, `open`, `screened`, `ownHosts`: for the players' characters (people/onboard.mjs characterTokens).
  */
-export function provinceTokens({ p, q, hosts, holdingTiles = new Set(), builtTiles = null, viewerFaction = null, exploring = new Set(), marching = new Set(), restBelow = 0, skipTiles = new Set(), heroTiles = null, heroSpots = null, unit = undefined, open = null, ownHosts = null, places = null }) {
+export function provinceTokens({ p, q, hosts, holdingTiles = new Set(), builtTiles = null, viewerFaction = null, exploring = new Set(), marching = new Set(), restBelow = 0, skipTiles = new Set(), heroTiles = null, heroSpots = null, unit = undefined, open = null, screened = null, ownHosts = null, places = null }) {
   // the tiles of this province on which a player's character stands at the head of the host it leads (people/onboard.mjs):
   // that host's figure steps a little to the right, so both are seen
   const led = new Map();
@@ -392,7 +392,7 @@ export function provinceTokens({ p, q, hosts, holdingTiles = new Set(), builtTil
   // the viewer's active village, another player's beside a village that is selected; clear of the hosts above
   // (`unit`: a host's token unit in hex radii at this zoom; `open(q, r)`: whether a hex is ground a character can stand on)
   // (`ownHosts`: the viewer's own hosts' ids: a scene that shows the viewer's character with one of them has taken it)
-  out.push(...characterTokens({ p, q, tokens: out, villages: holdingTiles, heroTiles, skipTiles, unit, open, ownHosts, places }));
+  out.push(...characterTokens({ p, q, tokens: out, villages: holdingTiles, heroTiles, skipTiles, unit, open, screened, ownHosts, places }));
   return out;
 }
 

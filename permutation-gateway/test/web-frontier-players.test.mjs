@@ -264,7 +264,8 @@ test('the map says which ground is open and cuts a character behind what stands 
   assert.match(src, /const LOW_PROPS = new Set\(\['grassland', 'plains', 'hills', 'water'\]\);/);
   // (and whose hosts are the viewer's own: a battle scene that shows the viewer's character with one of them has taken it)
   // (and where each character is by the records: UX design 14.3, the character leads the player's first standing host)
-  assert.match(src, /provinceTokens\(\{[^\n]*unit: 0\.66 \* zoomBoost\(RADIUS \* zoom\), open: openGround, ownHosts, places \}\)/);
+  // (and what stands in front of a hex: a spot there is refused too, fix-lp85-leader LP85-5)
+  assert.match(src, /provinceTokens\(\{[^\n]*unit: 0\.66 \* zoomBoost\(RADIUS \* zoom\), open: openGround, screened: screenedAt, ownHosts, places \}\)/);
   assert.match(src, /const places = characterPlaces\(boardCharacters\(\), \{ board, provinces: entries\.map\(e => e\.prov\)\.filter\(Boolean\), nowBell: board\?\.nowBell \?\? people\?\.bell \?\? 0, away: people\?\.away \?\? \[\] \}\);/);
   assert.match(src, /const h = tok\.hex \?\? tileHex\(tok\.p, tok\.q, tok\.tile\);/);
   // its picture is larger than a host's: the scratch it is cut on is its own cell
