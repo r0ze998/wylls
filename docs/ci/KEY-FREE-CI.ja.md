@@ -155,6 +155,8 @@
 | 3 / 5 / その他 | REFUSED・NEEDS REVIEW は無いが、最後の `--check` が失敗（3 = `node-key-tests.txt` が古い、5 = `node-key-reviewed.txt` に問題）。scanner の stderr も出る | stderr の行を直して、もう一度 |
 | 64 | マージの途中でも、マージの commit でもなく、`--main`・`--pr` も無い。または知らない引数（`--dry-run`・打ち間違い）か、値の無い・2 回渡した `--main`・`--pr`・`--base`。何も書かない | 引数を直す |
 | 1 | どちらかの側の木を検査できなかった（scanner が 0・3・5 以外で終わった）、`--closure-report` が失敗した、または git・tar・scanner の失敗（ref が無い、起動できない、出力が buffer をあふれた、など。`git show` で失敗したときも、そのファイルを空とは読みません）。scanner の報告を最後まで読めなかったときも exit 1 です（2026-12-07、fix-repin-trunc）：`--check` の exit 5 の報告は、最後の行 `total: <行数> (<stale の数> stale review)` で終わります。道具が読んだ行数がそれと違う、またはその行が無いときは、一覧を信用せず何も書きません（以前は macOS の pipe で報告が 64 KiB で切れ、396 行のうち 346 行しか読まずに「needs review 0」と出ました）。2 つのファイルは走らせる前のまま（書き換えていたら元に戻す） | stderr を読む |
+| 130 / 143 / 129 | SIGINT / SIGTERM / SIGHUP で止められた（128 + シグナル番号。2026-12-10、fix-repin-tmp）。一時ディレクトリ `$TMPDIR/repin-sides-XXXXXX`（両側の木、約 600 MiB）は消してから終わります。書き換え途中の 2 つのファイルは元に戻しません（以前と同じ） | `git diff` で 2 つのファイルを確かめ、もう一度走らせる |
+| 1（環境変数） | 呼んだ側が `REPIN_SIDES_CHILD` を設定していた（道具が自分の worker に渡すためだけの変数）。何も書かない | その変数を外す |
 
 **初めてのレビューは書きません**
 
@@ -166,6 +168,7 @@
 - re-pin は「マージ後の木の closure が固定した値である」ことと、「鍵の API の名前・子プロセス・worker・計算した import が増えていない」ことだけを言います。main が変えた中身の、新しいレビューではありません。
 - 片側の変更が、もう片側の変更によって初めて試験に届く場合（main の新しい import が PR の変えた src に届く、など）は、どちらのレビューも読んでいません。数の関門と `closure files changed` の一覧だけが頼りです。
 - 道具の試験は `scripts/ci/repin-node-key-reviewed.test.mjs` です。CI では `devnet-dry-run` job の「Re-pin tool tests (key-free)」（`scripts/ci/node-keyfree.sh scripts/ci repin-node-key-reviewed.test.mjs`）が動かします。一時 repository の中で本物の `git merge` をするだけで、build・署名・通信はありません。
+- 一時ディレクトリ（2026-12-10 追加、fix-repin-tmp。コードが正）：道具は小さな監督プロセスと作業プロセスの 2 つで動きます。監督が `$TMPDIR/repin-sides-XXXXXX` を作り（中に `.owner` = 監督の pid と起動時刻）、作業が終わるか SIGINT・SIGTERM・SIGHUP を受けたら消します（作業は全部同期処理なので、1 プロセスのままではシグナルの後始末が走りませんでした。12-10 に 10 個・5.9 GiB 残っていました）。起動時には、名前がちょうど `repin-sides-` + 6 文字のディレクトリ（symlink は除く）のうち、mtime が 2 時間より古く、`.owner` の監督が生きておらず、`lsof` で開いている・cwd にしているプロセスが無いものだけを消します。`lsof` が走らなければ何も消しません。試験は `scripts/ci/repin-tmp-cleanup.test.mjs`（CI「Re-pin tool temp-dir tests (key-free)」）。
 
 ### マージ列車（2026-12-08〜10、列車 1〜6・7b・9〜11：#624・#628・#633・#635・#637・#640・#648・#651・#653・#655。列車 12 の #656・#657 は CI で本物の失敗が出て閉じました）
 
