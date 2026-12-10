@@ -225,6 +225,77 @@ async function painters() {
   await context.close();
 }
 
+// ------------------------------------------------------------------ figures alone: the real painters on plain ground
+// A magnified OFF | ON clip of every motion, drawn by this branch's built painters (real sheets) with the effects clock
+// stepped at 15 fps: row 1 standing hosts + the leader, row 2 the march (leader + file) and a walking token, row 3 a
+// host forming up (drill), a victory (two hosts + the leader hop; the victory is noted at 1.0 s), the work painter (a
+// builder at a plot under way, farmers on a finished farm and a field). OFF = the hook removed (the painters' old path).
+async function figures() {
+  if (!opt.out) throw new Error('--out DIR needed');
+  const context = await browser.newContext({ viewport: { width: 900, height: 700 }, serviceWorkers: 'block' });
+  await context.route('**/*', async r => {
+    const u = new URL(r.request().url());
+    if (u.origin !== hostOrigin) return r.abort('blockedbyclient');
+    if (u.pathname === `${pre}cm.html`) return r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><meta charset=utf-8><body></body>' });
+    const root = resolve(opt.dir) + sep, full = normalize(join(root, decodeURIComponent(u.pathname.slice(pre.length))));
+    if (full.startsWith(root) && (await stat(full).catch(() => null))?.isFile()) return r.fulfill({ status: 200, contentType: TYPES[extname(full)] ?? 'application/octet-stream', body: await readFile(full) });
+    return r.fulfill({ status: 404, body: 'not found' });
+  });
+  const page = await context.newPage();
+  const problems = []; page.on('pageerror', e => problems.push(e.message));
+  await page.goto(`${base}cm.html`);
+  await page.evaluate(async () => {
+    const P = 555555.5; let T = 0;
+    globalThis.__fxNow = () => T; performance.now = () => P + T * 1000;
+    const units = await import('/wylls/frontier/people/units.mjs'), marcher = await import('/wylls/frontier/map/marcher.mjs');
+    const onboard = await import('/wylls/frontier/people/onboard.mjs'), data = await import('/wylls/frontier/leader-motion-data.mjs');
+    const hook = await import('/wylls/frontier/people/charmotion-hook.mjs'), cm = await import('/wylls/frontier/people/charmotion.mjs');
+    const key = data.MOTION_LEADERS[1].key, W = 900, H = 640, S = 48;
+    const scene = (g, on) => {
+      g.fillStyle = '#7fa65a'; g.fillRect(0, 0, W, H);
+      g.fillStyle = 'rgba(0,0,0,.08)'; for (let y = 0; y < H; y += 213) g.fillRect(0, y, W, 2);
+      hook.setCharMotion(on ? cm.charMotionApi : null);
+      g.save(); g.scale(1.8, 1.8);
+      // row 1: standing hosts and the leader
+      for (const [i, k] of [['spearman', 0.13], ['knight', 0.58], ['pikeman', 0.81]].entries()) units.paintToken(g, { x: 60 + i * 95, y: 100, faction: 1, kind: k[0], face: i === 1 ? -1 : 1, own: true, phase: k[1], p: 0, q: 0, tile: 1 }, { s: S, k: 1, t: P / 1000 + T, label: false });
+      onboard.paintCharacter(g, { x: 400, y: 108, character: { id: 'fig-own', key, own: true, share: 1, at: null }, faction: 1, alpha: 1 }, { s: S, t: P / 1000 + T });
+      // row 2: the march (in place) and a walking token
+      for (const sp of [{ x: 90, y: 222, face: 1, kind: 'lead', i: 0 }, { x: 180, y: 222, face: 1, kind: 'mini', i: 0 }, { x: 245, y: 222, face: 1, kind: 'mini', i: 1 }]) marcher.paintMarcher(g, sp, { zoom: 0.9, faction: 1, unit: 0, now: T * 1000 });
+      units.paintToken(g, { x: 380, y: 222, faction: 2, kind: 'scout', walking: true, face: -1, phase: 0.2, own: false }, { s: S, k: 1, t: P / 1000 + T, label: false });
+      // row 3: drill, victory, work
+      units.paintToken(g, { x: 45, y: 340, faction: 1, kind: 'spearman', ghost: true, alpha: 0.85, face: 1, own: true, phase: 0.3, p: 0, q: 0, tile: 2 }, { s: S, k: 1, t: P / 1000 + T, label: false });
+      for (const [i, k] of ['spearman', 'archer'].entries()) units.paintToken(g, { x: 115 + i * 60, y: 340, faction: 1, kind: k, face: 1, own: true, phase: 0.4 + i * 0.3, p: 0, q: 0, tile: 10 }, { s: S, k: 1, t: P / 1000 + T, label: false });
+      onboard.paintCharacter(g, { x: 235, y: 345, character: { id: 'fig-win', key, own: true, share: 0.7, at: null, place: { p: 0, q: 0, tile: 10 } }, faction: 1, alpha: 1 }, { s: S, t: P / 1000 + T });
+      if (on) cm.paintVillageWork(g, { t: T, zoom: 1.6, px: 1 / 1.6, mode: 'full', tiles: [{ p: 0, pq: 0, idx: 20, q: 9, r: 0, x: 320, y: 330 }, { p: 0, pq: 0, idx: 21, q: 10, r: 0, x: 430, y: 330 }], work: { p: 0, q: 0, tile: 99, queue: [], plots: [{ p: 0, q: 0, tile: 20, item: 1, copies: [9e9] }, { p: 0, q: 0, tile: 21, item: 0, copies: [1] }] }, chainNow: 1000, fields: [], view: null, size: null, harvestAt: 5.5 });
+      g.restore();
+      hook.setCharMotion(null);
+    };
+    cm.clearVictories(); cm.noteVictory({ p: 0, q: 0, tile: 10, faction: 1, at: 1.0 });
+    // warm the sheets (the leaders fade in over 0.3 s from their first frame)
+    for (let i = 0; i < 60; i++) { T = -1 + i * 0.02; const c = document.createElement('canvas'); c.width = W; c.height = H; scene(c.getContext('2d'), true); scene(c.getContext('2d'), false); await new Promise(r => setTimeout(r, 60)); }
+    globalThis.__figFrame = async t => {
+      T = t;
+      const out = document.createElement('canvas'); out.width = W * 2 + 12; out.height = H; const o = out.getContext('2d');
+      o.fillStyle = '#20160c'; o.fillRect(0, 0, out.width, out.height);
+      for (const [j, on] of [[0, false], [1, true]]) { const c = document.createElement('canvas'); c.width = W; c.height = H; scene(c.getContext('2d'), on); o.drawImage(c, j * (W + 12), 0); }
+      return out.toDataURL('image/jpeg', 0.9);
+    };
+  });
+  const d = `${opt.out}/frames-figures`; mkdirSync(d, { recursive: true });
+  const fps = 15, n = Math.round(Number(opt['clip-secs']) * fps);
+  for (let i = 0; i < n; i++) {
+    const url = await page.evaluate(t => globalThis.__figFrame(t), i / fps);
+    writeFileSync(`${d}/${String(i).padStart(3, '0')}.jpg`, Buffer.from(url.split(',')[1], 'base64'));
+    if ([12, 15, 20, 24, 30, 87].includes(i)) writeFileSync(`${opt.out}/figures-OFF-vs-ON-t${(i / fps).toFixed(2)}.jpg`, Buffer.from(url.split(',')[1], 'base64'));
+  }
+  if (opt.mp4) {
+    const mp4 = `${opt.out}/figures-OFF-vs-ON.mp4`;
+    try { execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(fps), '-i', `${d}/%03d.jpg`, '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2', '-crf', '22', mp4]); rmSync(d, { recursive: true, force: true }); say(`clip ${mp4}`); } catch (e) { say(`ffmpeg: ${e.message}`); }
+  }
+  check(problems.length === 0, `figures: no page error (${problems.slice(0, 2).join(' | ')})`);
+  await context.close();
+}
+
 // ------------------------------------------------------------------ stills and clips: OFF vs ON
 const SHOTS = [
   // [name, sample(s), still times, what, victory stand-in]
@@ -359,6 +430,7 @@ try {
   if (opt.out) mkdirSync(opt.out, { recursive: true });
   if (opt.mode === 'identity') await identity();
   else if (opt.mode === 'painters') await painters();
+  else if (opt.mode === 'figures') await figures();
   else if (opt.mode === 'stills') await stills();
   else if (opt.mode === 'perf') await perf();
   else if (opt.mode === 'reduced') await reduced();

@@ -124,7 +124,7 @@ test('char-motion: dust — a puff at each foot-plant, at most 3 alive, fading; 
     assert.ok(p.length >= 1 && p.length <= 3, `${p.length} puffs at ${T}`);
     assert.ok(p.every(x => x.k >= 0 && x.k < 1));
   }
-  assert.equal(CM_DUST.life, 0.5);
+  assert.equal(CM_DUST.life, 0.55);
   assert.equal(victoryPose(-0.1), null);
   assert.equal(victoryPose(CM_VICTORY.hops * CM_VICTORY.hop), null);
   const top = Math.max(...[...Array(100)].map((_, i) => victoryPose(i * 0.014)?.lift ?? 0));

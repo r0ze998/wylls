@@ -12,7 +12,7 @@
 //                   every 5–9 s (1.6 s: the step frame, a 2.2 % sway); a LOOK-AROUND every 9–15 s (0.9 s facing the
 //                   other way: the sheet's own facing-left column, no new art). Riders keep their horse's shift.
 //   marching host   STRIDE: a 4.5 % lift on top of the sheet's 2 % bob, a squash at each foot-plant (sx +3 %, sy −4 %),
-//                   and a DUST PUFF behind the feet at every plant (0.5 s, 2–3 alive, earth colour, ≤ 0.18 s across)
+//                   and a DUST PUFF behind the feet at every plant (0.55 s, 2–3 alive, light earth colour, ≤ 0.26 s across)
 //   marching leader a dust puff at each plant of the walk clip (two a cycle)
 //   standing leader a WEIGHT SHIFT (1.4 % sway with a 1.3° lean that follows it: overlapping action) on a 6.2 s sine,
 //                   and a GLANCE every 10–14 s (a 2° lean forward for 1.2 s). Never mirrored (people/README.md).
@@ -59,7 +59,7 @@ export function seedOf(...parts) {
 export const CM_IDLE = Object.freeze({ period: [2.6, 3.6], up: 0.026, across: 0.011, shiftEvery: [5, 9], shiftHold: 1.6, sway: 0.022, lookEvery: [9, 15], lookHold: 0.9 });
 export const CM_RIDER = Object.freeze({ breath: 0.7, horseEvery: 7, horseHold: 0.32, horseSway: 0.012 });
 export const CM_STRIDE = Object.freeze({ lift: 0.045, squashX: 0.03, squashY: 0.04, stretchY: 0.02 });
-export const CM_DUST = Object.freeze({ life: 0.5, r0: 0.05, r1: 0.18, back: 0.24, rise: 0.08, alpha: 0.42, color: [196, 172, 124] });
+export const CM_DUST = Object.freeze({ life: 0.55, r0: 0.08, r1: 0.26, back: 0.3, rise: 0.1, alpha: 0.55, color: [214, 192, 146] });
 export const CM_LEADER = Object.freeze({ period: 6.2, sway: 0.014, lean: 0.023, glanceEvery: [10, 14], glanceHold: 1.2, glanceLean: 0.035 });
 export const CM_VICTORY = Object.freeze({ after: 0.4, hops: 2, hop: 0.7, crouch: 0.12, air: 0.38, height: 0.32, secs: 1.5, near: 2 });
 export const CM_DRILL = Object.freeze({ cycle: 1.25, thrust: 0.18, hold: 0.42, back: 0.75, lunge: 0.9, stamp: 0.4 });
@@ -202,7 +202,7 @@ function hostOf(tok, level = null) {
   if (tok.lunge) return NONE;   // a fight's own lunge
   if (tok.walking) { const s = stridePose(T, 1.6, ph); stat.marchers++; return { ...s, face, puffs: dustPuffs(T, 1.6, ph) }; }
   const vu = victoryAge(tok.p, tok.q, tok.tile, tok.faction, T);
-  if (vu !== null) { const v = victoryPose(vu - CM_VICTORY.after); stat.victories++; if (v) return { idle: { sx: v.sx, sy: v.sy, dx: 0, frame: v.landed ? 0 : 1 }, face, lift: v.lift, puffs: v.landed && v.since < CM_DUST.life ? [{ k: v.since / CM_DUST.life, side: 1 }, { k: v.since / CM_DUST.life, side: -1 }] : null }; }
+  if (vu !== null) { const v = victoryPose(vu - CM_VICTORY.after); stat.victories++; if (v) return { idle: { sx: v.sx, sy: v.sy, dx: 0, dy: v.lift, frame: v.landed ? 0 : 1 }, face, lift: 0, puffs: v.landed && v.since < CM_DUST.life ? [{ k: v.since / CM_DUST.life, side: 1 }, { k: v.since / CM_DUST.life, side: -1 }] : null }; }
   if (tok.ghost) { const d = drillPose(T, ph); stat.drills++; return { idle: d.idle, face, lunge: d.lunge, puffs: d.stamp !== null ? [{ k: d.stamp / CM_DRILL.stamp, side: 1 }] : null }; }
   stat.hosts++;
   return idlePose(T, ph, face, tok.kind);
