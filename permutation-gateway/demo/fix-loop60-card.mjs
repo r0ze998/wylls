@@ -22,7 +22,10 @@
 //       fix-c3 / D-merge-train-8): the control comes out from under it by itself (goalhud.mjs keepGoalFocusClear). The
 //       world's clock is held for this check (holdClock: the page's Date.now stands still), so no turn ticks inside it
 //       and the race line grows by the check's own line only (fix-c3b, D-verify-lane-d6-2: a real turn's longer race
-//       line landing in the same ~1 s made it +32 and the one read could come before the page's next frame)
+//       line landing in the same ~1 s made it +32 and the one read could come before the page's next frame). Clear =
+//       below the race line and inside the card; when the room left under the taller race line is shorter than the
+//       control + 2 × 8 px (lane D's JA header + a real 3-line race line + this check's line), the control's top 8 px
+//       under the race line instead: revealInCard's own rule for a box that cannot clear both edges (test-gaps-43 TG43-R4)
 //   C4  the header's Fold button pressed by the keyboard and pressed again: the card folds and opens, the race line stays
 // Always: no request off the site, no non-GET, no page / console / HTTP error, no signature. Muted (scripts/browser/muted.mjs).
 import { chromium } from 'playwright-core';
@@ -191,8 +194,12 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
     await page.evaluate(() => globalThis.__fl60Hold?.(false));
     await sleep(300);
     const under = B0.focus && B0.race ? B0.focus.t < B0.race.b + grow && B0.focus.t >= B0.race.b - 1 : false;   // (clear before, under after)
-    check(stood && pick >= 0 && !!B0.focus && !B0.focus.sticky && grow >= 10 && under && !!B1.focus && B1.focus.what === B0.focus.what && B1.focus.t >= B1.race.b - 1 && B1.focus.b <= B1.cb + 1 && inSight(B1),
-      `[${tag}] C3b the race line ${Math.round(grow)} px taller under the focused ${B0.focus?.what ?? '(none)'} (${Math.round(B0.focus?.t)}–${Math.round(B0.focus?.b)}, race ended ${Math.round(B0.race?.b)}): it came out by itself (${Math.round(B1.focus?.t)}–${Math.round(B1.focus?.b)}, race ends ${Math.round(B1.race?.b)}, card ends ${Math.round(B1.cb)})${stood ? '' : '; the world\'s clock did not stand still or the race line\'s text changed'}`);
+    // (out = below the race line and inside the card; a room too short for the control + 8 + 8: its top 8 px under the race
+    //  line — revealInCard's rule, TG43-R4 — and its bottom where that puts it)
+    const room = B1.focus && B1.race ? B1.cb - B1.race.b : 0, short = !!B1.focus && room < B1.focus.h + 16;
+    const out = !!B1.focus && !!B1.race && B1.focus.t >= B1.race.b - 1 && (B1.focus.b <= B1.cb + 1 || (short && B1.focus.t <= B1.race.b + 8 + 1));
+    check(stood && pick >= 0 && !!B0.focus && !B0.focus.sticky && grow >= 10 && under && !!B1.focus && B1.focus.what === B0.focus.what && out && inSight(B1),
+      `[${tag}] C3b the race line ${Math.round(grow)} px taller under the focused ${B0.focus?.what ?? '(none)'} (${Math.round(B0.focus?.t)}–${Math.round(B0.focus?.b)}, race ended ${Math.round(B0.race?.b)}): it came out by itself (${Math.round(B1.focus?.t)}–${Math.round(B1.focus?.b)}, race ends ${Math.round(B1.race?.b)}, card ends ${Math.round(B1.cb)}${short ? `; room ${Math.round(room)} px < the control + 16: its top 8 px under the race line` : ''})${stood ? '' : '; the world\'s clock did not stand still or the race line\'s text changed'}`);
     await page.evaluate(() => { document.getElementById('demo-goal').scrollTop = 0; });
     await sleep(200);
   }
