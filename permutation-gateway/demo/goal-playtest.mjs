@@ -19,6 +19,8 @@
 // --levers fast,escort,share,haul (econ-levers, owner Q-FRWP-1 (b)): the player-only economy levers of demoeconomy.mjs
 //   LEVERS for a measurement. Default: the page's (econ-escort, owner Q-EL-1/2: PLAYER_LEVERS, escort:200); `--levers none`
 //   turns every lever off.
+// --small-start (small-start, owner r0ze 2026-12-10 11:15): the page's one-tile start and free +1 tiles (needs --plots;
+//   web/frontier/smallstart.mjs) — the pace measurement of reports/small-start.md.
 // --water on|off|farm=2,mint=1,fish=1,fishMax=3,fishReach=2 (water-rules, owner Q-TW-1 (b)): the demo-only water rules
 //   (fplots.mjs WATER_RULES; the page's boot turns them on). Default here: off, so earlier reports' numbers stay comparable.
 // --home first|page|lake (water-rules): where the scripted player settles — the join's first free site (default, as before),
@@ -43,7 +45,7 @@ import { villageFish, WATER_RULES } from '../../permutation-server/web/frontier/
 const { values: opt } = parseArgs({ strict: false, args: import.meta.url === `file://${process.argv[1]}` ? process.argv.slice(2) : [], options: {
   games: { type: 'string', default: '6' }, strategy: { type: 'string', default: 'all' }, nation: { type: 'string', default: 'all' },
   turns: { type: 'string', default: '220' }, seeds: { type: 'string', default: '1' }, log: { type: 'boolean', default: false }, set: { type: 'string', default: '' }, json: { type: 'string' },
-  world: { type: 'string', default: 'bare' }, paths: { type: 'string', default: '' }, pace: { type: 'string', default: '' }, eco: { type: 'string', default: '' }, levers: { type: 'string', default: '' }, plots: { type: 'boolean', default: false }, 'world-seeds': { type: 'string', default: '' }, water: { type: 'string', default: '' }, home: { type: 'string', default: 'first' },
+  world: { type: 'string', default: 'bare' }, paths: { type: 'string', default: '' }, pace: { type: 'string', default: '' }, eco: { type: 'string', default: '' }, levers: { type: 'string', default: '' }, plots: { type: 'boolean', default: false }, 'small-start': { type: 'boolean', default: false }, 'world-seeds': { type: 'string', default: '' }, water: { type: 'string', default: '' }, home: { type: 'string', default: 'first' },
 } });
 const over = Object.fromEntries(opt.set.split(',').filter(Boolean).map(kv => { const [k, v] = kv.split('='); return [k, Number(v)]; }));
 const TURN_SECS = 12;
@@ -85,11 +87,11 @@ export const PACE = { normal: [12, [3, 6]], slow: [18, [5, 8]], thin: [12, [3, 6
 /** The troops a human-paced player keeps on each castle it took, from the card's next wave (default: × 1.25). */
 const GUARD = { thin: () => 150, careful: w => Math.max(150, Math.round(w * 2)) };
 
-export async function game({ nation, strategy, turns, set = over, seed = 1, world = opt.world ?? 'bare', camp = 'guide', onLook = null, science = false, economy = false, ecoOpts = null, exploration = false, expOpts = null, diplomacy = false, dipOpts = null, after = 0, plots = false, worldSeed = null, pathPace = null, water = waterOpt(), home = opt.home ?? 'first' }) {
+export async function game({ nation, strategy, turns, set = over, seed = 1, world = opt.world ?? 'bare', camp = 'guide', onLook = null, science = false, economy = false, ecoOpts = null, exploration = false, expOpts = null, diplomacy = false, dipOpts = null, after = 0, plots = false, worldSeed = null, pathPace = null, water = waterOpt(), home = opt.home ?? 'first', smallStart = !!opt['small-start'] }) {
   let real = 1_000_000;
   const page = world !== 'bare';
   const live = createLive({ viewer: await W.viewer({ keyless: true }), keyless: true, stage: 'none', opening: true, territory: true, nations: true, landUpkeep: true, landClaim: true,
-    turn: TURN_SECS, delay: 3, landMs: 400, wall: () => real, goal: Object.keys(set).length ? set : true, ...(page ? { camps: true, travelers: true } : {}), ...(plots ? { plots: true } : {}), ...(Number.isInteger(worldSeed) ? { seed: worldSeed } : {}), ...(science ? { science } : {}), ...(economy ? { economy } : {}), ...(exploration ? { exploration } : {}), ...(diplomacy ? { diplomacy } : {}), ...(water ? { water } : {}) });
+    turn: TURN_SECS, delay: 3, landMs: 400, wall: () => real, goal: Object.keys(set).length ? set : true, ...(page ? { camps: true, travelers: true } : {}), ...(plots ? { plots: true } : {}), ...(Number.isInteger(worldSeed) ? { seed: worldSeed } : {}), ...(science ? { science } : {}), ...(economy ? { economy } : {}), ...(exploration ? { exploration } : {}), ...(diplomacy ? { diplomacy } : {}), ...(water ? { water } : {}), ...(smallStart ? { smallStart: true } : {}) });
   live.seen();
   const step = ms => { real += ms; live.clock(); };
   step(4_000);
