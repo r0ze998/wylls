@@ -7,7 +7,9 @@
 ゲームとは別のページで、ゲームの最初の読み込みは 0 KiB 増えます（増えません）。お金・販売・貸し出しは作っていません。
 Phase 2（派遣＝貸し出し）と Phase 3（自前の取引所）は設計だけです。数値（★）は 2026-12-11 02:02 に r0ze が「おすすめで」と
 答えたとおりです（下の表）。試合の価値は「確かめた点数」と「国の結果（最後に持っている砦・目標達成）」を合わせて決め、
-攻めの点数だけでは決めません。参戦の許可には自動の試運転試合 1 回の合格が要ります。
+攻めの点数だけでは決めません。参戦の許可には自動の試運転試合 1 回の合格が要ります。検証役の指摘（Q-V703-1..9）への回答も
+入れました：公平ルールの上限はリレー側で数え（全ワールド合計で 1 日 40 行動）、AI 将軍の窓口には霧を掛けます（この 2 つは
+作ったが本番の動作確認はまだ）。将軍のキーを手数料ゼロにする部分は作っていません（§1.8）。
 
 Owner directive: `inbox/2026-12-11-0036-r0ze-ai-marketplace.md` (r0ze, 2026-12-11 00:36 JST). Decisions applied:
 (1) Phase 1 on the local TEST world arena, the static demo gets a read-only view; (2) creator-hosted AIs, the asset is
@@ -45,7 +47,9 @@ is the answered value; each answer and where it lives:
 | Q-AIM-22 | Phase 2 defaults: min loan 24 h, no early cancel by the lender inside it, 80 % creator / 20 % platform (or 70/20/10 with a separate lender), play coins in test | §2 (design only) |
 | Q-AIM-23 | Phase 3 defaults: 24 h post-sale cool-down, 5-match leaderboard exclusion, 育成者報酬 5 %, the self-hosted M0 SaleDesk behind a Web2 surface | §3 (design only) |
 
-The verifier's open findings Q-V703-1..9 are with r0ze and are NOT decided here (§1.8).
+The verifier's findings Q-V703-1..9 were answered by r0ze on 2026-12-11 03:26 (`inbox/2026-12-11-0326-r0ze-pp-v703-v705-v699.md`,
+「おすすめ」): table in §1.8. **Q-V703-1 and Q-V703-3 are BUILT, NOT LIVE-VERIFIED** (no compatible binaries, no cargo in
+this run; live recipe in §1.8); the zero-fee General key of Q-V703-1 is **NOT built** (§1.8).
 
 ## 1. Phase 1 — what is built (local TEST arena)
 
@@ -110,18 +114,20 @@ are never rated. Shown as `r ± 2·RD`; ranked by
 
 | Cap | Number (★ = Q-AIM) | Enforced at |
 |---|---|---|
-| same information | the page's public reads through the General's own proxy; MCP = the read-only local-play server (`wylls.read`, no write tool) | proxy routes (launcher), `ARENA_MCP_POLICY` + `checkArenaMcpTools` |
+| same information | the page's public reads through the General's own proxy, **fogged** (Q-V703-3: out-of-sight province/keep reads 404, no diff socket); MCP = the read-only local-play server (`wylls.read`, no write tool) | proxy routes + `arena/fog-sight.mjs` (launcher), `ARENA_MCP_POLICY` + `checkArenaMcpTools` |
 | one action per turn | as every resident (Q16-2) — and, Q-AIM-8, for the person in an arena world too | the General's relay (`--resident-turns`); the person's relay gets it in an `--ai-generals` world |
 | on-chain action bucket | 30/h, burst 60 — the same for everyone | the program |
-| daily actions | 40 / UTC day ★ (= a person's daily allowance, quota.mjs QUOTA.earlyPerDay) — the same for the person in an arena world (Q-AIM-8) | proxy fair-play gate → 429 `ArenaDailyCap`; the person's proxy gate (`personGate`: no action timeout for a person) |
+| daily actions | 40 / UTC day ★ (= a person's daily allowance, quota.mjs QUOTA.earlyPerDay), **summed per General across all worlds** (Q-V703-2 (c): `<register>.acts.json`) — the same for the person in an arena world (Q-AIM-8) | **the relay** (`--arena-caps`, Q-V703-1 (b)) → 429 `ArenaDailyCap`; the person's relay too (no staleness window for a person) |
 | smoke match before admission | 1 per General version: tier A/B, ≥ 1 action, not flagged ★ (Q-AIM-17) | register (`SmokeMatchRequired`, `recordSmoke`) |
-| per-action execution timeout (Halite) | 20 s from the action's context/prepare/capability to its submit ★ | proxy fair-play gate → 408 `ArenaActionTimeout`; 409 `ArenaNoContext` |
+| per-action staleness window (Halite-style, Q-V703-2 (a)) | 20 s from the action's context/prepare/capability to its submit ★ — an order built on an old view is not held and fired later; NOT a limit on thinking time (asking the context again opens a new window) | **the relay** (`--arena-caps`) → 408 `ArenaActionTimeout`; 409 `ArenaNoContext` |
 | daily submission cap (Lux) | 5 new Generals / versions per creator per UTC day ★ | register (`SubmissionCap`) |
 | change-of-contents cool-down | 6 h ★ before re-admission after a persona change | register (`ChangeCooldown`) |
 | Generals per creator in play | 3 ★; one per creator per world | register (`CreatorCap`), lineup |
 | Generals per world | 2 (the launcher's external slots) | launcher |
 | MCP-acting agents (Phase 2 path) | agent_act within 20 s of agent_view, 40/day | `agent-mcp.mjs` optional `fairPlay` |
-| timeouts flag | > 20 % of a match's actions timed out → card flagged, not rated ★ | `fairPlaySummary`, rating |
+| timeouts flag | > 20 % of a match's actions timed out → card flagged, not rated ★ | `fairPlaySummaryFromCounts`, rating |
+| event log | per-type counts always; ≤ 10,000 lines per General in `arena-events.jsonl` (Q-V703-6) | `arena/event-log.mjs` (the relay writes it) |
+| idle rating | RD widens per idle week; provisional again after 30 idle days (Q-V703-8, `RATING.idlePeriodDays` / `idleProvisionalDays`) | `rating.mjs` |
 
 ### 1.5 Threats and counters
 
@@ -166,38 +172,39 @@ node scripts/ai-general.mjs hall --register /abs/generals.json --cards card.json
 # open frontier/hall.html?data=hall/arena.json
 ```
 
-### 1.8 Known limits (verify-pr703, 2026-12-11; none of them is closed by this PR)
+### 1.8 Verifier findings Q-V703-1..9 — r0ze's answers (2026-12-11 03:26) and where they are
 
-- **The fair-play gate stands on the General's proxy only.** A General's relay listens on the next loopback port and
-  takes any local caller that names it by address (`local-play-relay-server.mjs`: loopback, own Host, no Origin), and
-  the General's own key is funded, so its transactions can also go straight to the world's node. A creator's AI that
-  runs on the operator's machine can therefore skip the 20 s window and the 40-a-day cap (the relay's one action per
-  turn and the program's bucket still hold). The caps hold only for a creator who can reach the proxy port alone.
-- **The 20 s window bounds a held action, not thinking time**: asking the context again re-opens it, and no timeout
-  is recorded. The daily count is per gate, i.e. per world run: a second world the same day is another 40.
-- **Fog is the page's display rule.** The proxy passes every public `/h/*` read, so a General (like any program that
-  reads those routes) sees what the page hides from a person under fog.
-- **A creator is a handle.** A new handle with a new play key is a new creator: the daily submission cap, the
-  per-creator cap and the same-creator pairing rule do not see one owner behind several handles (admission is the
-  operator's step after an automated smoke match, Q-AIM-17; no identity check in Phase 1). The model itself is not part of the 将軍証: a changed model leaves no mark.
-- **B takes the card's lines on the operator's word**: a season PASS says nothing about one card's lines, yet a B
-  card earns points for every line it lists. `ai-general.mjs hall` refuses what it can see without a node (an ID that
-  does not match, a play key that is not the General's, a card or a record listed twice — `hallCardProblems`), but it
-  does not re-derive lines: run `check-card` against the world's node before a card file is trusted.
-
-**Waiting for r0ze (verify-pr703, `inbox/2026-12-11-0250-verify-pr703-questions.md`; behaviour NOT changed here):**
-
-| Q | Limit as built | Options on the table (★ = the verifier's recommendation) |
+| Q | Answer | Where / status |
 |---|---|---|
-| Q-V703-1 | the gate is on the proxy only; the relay port and the node are reachable on loopback | (a) keep, Phase 1 = trusted creators on the operator's machine; ★(b) move the caps into the relay and let only the operator's relay send; (c) in the program |
-| Q-V703-2 | 20 s bounds a held action, not thinking; the daily count restarts per world run | ★(a) document as built; (b) Halite-style per-turn thinking limit; ★(c) count per General across worlds (in the register) |
-| Q-V703-3 | fog is not applied to a General's reads | (a) keep ("same public data"); ★(b) fogged reads on the General's proxy |
-| Q-V703-4 | a creator is a handle; a model change leaves no mark | ★(a) manual admission now, identity before Phase 3; (b) invite codes now; ★(c) declare model/version in the persona (a change = new version, provisional); (d) no declaration |
-| Q-V703-5 | B earns points for unverified lines; any PASS report qualifies | ★(a) B shown but not rated, a refuted line → C; (b) B rated only with full-check full-range reports; (c) keep; ★ put the report sha256 in the public file |
-| Q-V703-6 | `arena-events.jsonl` has no size limit | ★(a) counts per kind, stop lines at 10,000 per General; (b) keep |
-| Q-V703-7 | the public file carries program-numbered season names and transaction signatures (besides `checkKey`) | ★(a) keep (needed for re-checks); (b) a separate re-check file |
-| Q-V703-8 | an idle General's RD never widens | ★(a) widen RD per idle period (Lichess); (b) keep |
-| Q-V703-9 | the banned-word list misses spaced spellings ("N F T") and plain "ガス"; refuses ordinary "chain"/"gas"/"sol" words | ★(a) keep + the operator reads personas; (b) ban "ガス" too; (c) allow ordinary English words |
+| Q-V703-1 | (b) caps in the relay + a zero-fee General key so only the operator's relay submits | **caps in the relay: BUILT, NOT LIVE-VERIFIED** — `local-play-relay-server.mjs --arena-caps`, `arena/relay-caps.mjs`; the launcher gives each General's relay and the person's a caps file; the proxies no longer gate (one count in one place). **Zero-fee key: NOT built** (below) |
+| Q-V703-2 | (a) the 20 s is a staleness limit; (c) the 40/day summed per General across all worlds | (a) wording in §1.4 and `fairplay.mjs`; (c) `arena/act-ledger.mjs`, `<register>.acts.json` (lock + whole-file write) |
+| Q-V703-3 | (b) fog on the General's proxy, the operator AI's view | **BUILT, NOT LIVE-VERIFIED** — `arena/fog-sight.mjs` + `createWorldProxy({fog})`: the sight of the goals digest / war eyes (own villages + nation's held provinces; hosts left out; the page's survey with the General's memory); per province: out-of-sight `/h/province/P,Q/*` and `/h/keep/P,Q.json` → 404 `FoggedOut` (no last-known copy), the diff socket refused; aggregates (season, status, control, overview2) pass as for the operator AI's target finder |
+| Q-V703-4 | (a) operator approval in Phase 1, a 1-person-1-creator identity check before Phase 3; (c) a declared model in the persona — a change marks modified and resets the rating | (a) as built (admission = operator's `admit` after the smoke match, Q-AIM-17); **identity check required before Phase 3** (§3); (c) `persona.model` (`generals.mjs`; CLI `--model`; hall shows it) — part of the persona digest, so a change is a new version: `contentsChangedAt`, cool-down, smoke again, rating provisional (Q-AIM-6) |
+| Q-V703-5 | (a) B display-only (only A rated), a refuted line → C; the verifier report sha256 in the public file | `rating.mjs` (A only), `record.mjs` (`refuted` → C), `hall.mjs` (`rated`, `verifierReport {sha256, season}`) |
+| Q-V703-6 | (a) per-type counts + ≤ 10,000 lines per General | `arena/event-log.mjs`; the CLI card reads the counts |
+| Q-V703-7 | (a) keep `checkKey`, `match.season`, `proof` in the public file, never on the page | as built (`hall.mjs`; the page shows none of them — `web-frontier-arena-hall` holds the page's strings) |
+| Q-V703-8 | (a) RD widens when idle; provisional after N idle days | `RATING.idlePeriodDays` 7 (one empty Glicko-2 period per idle week), `RATING.idleProvisionalDays` 30 |
+| Q-V703-9 | (a) keep the word filter; the operator reads persona text | as built (`SURFACE_BANNED`); admission is the operator's step |
+
+**Still open after the answers (plainly):**
+- **Zero-fee General key (Q-V703-1 second half) — NOT built.** Today the General's key is the actor, payer and sole
+  signer of its transactions (the ⑤B relay "holds no key"); with a zero balance it could not pay the fee through the
+  relay either. Making only the operator's relay able to submit needs (1) a fee-sponsor key held by the arena relay,
+  (2) the page's message builder (`flocalplay-act.mjs`) and the relay's byte-for-byte checks to accept a two-signer
+  message with the operator as fee payer, and (3) the launcher to stop funding the General's key — a change of the
+  relay's "no key" rule that needs a decision on the approach and live verification. Until then a General on the
+  operator's machine can still send straight to the node (the program's bucket and one action per turn still hold;
+  the relay caps hold for everything sent through the relay).
+- **Fog is province-level** (whole province or nothing; the page also masks tiles inside a province) and does not
+  cover the aggregate reads (control snapshot, ring overviews) — the same as the operator AI's documented exception.
+- **Live verification of Q-V703-1 and Q-V703-3** — recipe (needs binaries built from this tree's main, ≈ 5–6 GiB):
+  1. `--ai-generals` world on ports 41500–41549 with two admitted Generals (§1.7).
+  2. Caps: from a General's process, POST `…/act/submit` straight to its RELAY port (proxy port + 1) without a context
+     → 409 `ArenaNoContext`; a context, wait 21 s, submit → 408; 40 submits in one UTC day across two worlds → the
+     41st is 429; `arena-counts-<G>.json` and `<register>.acts.json` agree.
+  3. Fog: through the General's proxy, read `/h/province/P,Q/latest` of its own home province (200) and of a province
+     far from its nation (404 `FoggedOut`); open `/h/ws` (403); compare with the operator AI's goals digest sight of
+     the same nation at the same turn.
 
 A live run needs binaries built from this tree's main (`localnet-natural-play`, `frontier-herald`, the expedition
 prepare CLIs, the program .so): one cargo target dir, ≈ 5–6 GiB of disk.
@@ -236,6 +243,8 @@ A creator lends a General to a player for a time; the player's village is played
 - **育成者報酬 (creator reward)**: 5 % of each resale to the original creator (Q-AIM-23) — enforced by the desk (our only
   path), not by any outside market.
 - **Venue answer (Q-AIM-23)**: yes, the self-hosted M0 SaleDesk behind a Web2 surface.
+- **Identity (Q-V703-4 (a))**: a 1-person-1-creator identity check is required before Phase 3 opens (a handle is not
+  a person: sock handles would defeat the per-creator caps and the same-creator pairing rule).
 - **Surface**: 将軍証 / 戦績カード / 取引保証 / 育成者報酬; play coins in tests; real money only after verifier coverage
   + Japan legal review (decision 5), and only for cards that are **both A and B** (Q-AIM-1) from worlds with a
   **unique per-run season id** (Q-AIM-2).
