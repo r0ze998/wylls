@@ -859,9 +859,28 @@ const sideways = () => phone() && !!globalThis.matchMedia?.(SIDEWAYS_PHONE).matc
  * bar stays one row); nothing else changes.
  */
 function openingLowSync() { globalThis.document?.body?.classList?.toggle?.('opening-low', !!FS.openingLow && sideways()); }
+function openingLowEnd() { FS.openingLow = false; openingLowSync(); try { renderFeed(); } catch { /* before the page is built */ } }
 for (const ev of ['pointerdown', 'wheel', 'keydown']) globalThis.document?.addEventListener?.(ev, e => {
-  if (FS.openingLow && e.target?.closest?.('#frontier-map, [data-sheet-handle]')) { FS.openingLow = false; openingLowSync(); try { renderFeed(); } catch { /* before the page is built */ } }
+  if (FS.openingLow && e.target?.closest?.('#frontier-map, [data-sheet-handle]')) openingLowEnd();
 }, { capture: true, passive: true });
+// (verify-pr691: Tab into the welcome's own words or its button — they stand under the 64 px peek's cut, the focus was on
+//  a button nobody could see — ends the first look as a touch of the handle does: the sheet's resting peek shows it)
+globalThis.document?.addEventListener?.('keyup', e => {
+  if (FS.openingLow && e.key === 'Tab' && e.target?.closest?.('#panel-body')) openingLowEnd();
+}, { capture: true, passive: true });
+/**
+ * (verify-pr691) Whether the map's notices wait now (hud/feed.mjs openingHold). The sideways first look keeps them waiting
+ * after the welcome is put away only during the turn it began in (feed.openingWait; `openingSince`: that turn, null while
+ * there is no first look): CI's fix-loop59-check joins at 667x375, lets 12 turns pass without a touch of the map and got no
+ * turn's card. While the first village's sheet stands they wait as the owner ruled (Q-LP86-1 (a)).
+ */
+let openingSince = null;
+function openingWaits() {
+  const bell = FS.nowBell ?? (FS.clock ? Math.max(0, Math.floor(((FS.chain?.now?.() ?? 0) - FS.clock.genesisTs) / 600)) : 0);
+  const w = feed.openingWait(!!FS.openingLow && sideways(), bell, openingSince);
+  openingSince = w.since;
+  return feed.openingHold(FS, { phone: phone(), sideways: sideways(), sameTurn: w.wait });
+}
 // (one answer for everything that moves: fx/motion.mjs, the system's setting and the player's own)
 const calm = () => fxMotion() !== 'full';
 /** (recs-a11y, owner Q-A11Y-5 (b)) The player's own "Motion: Reduced / Off" stills the page's CSS animations as the
@@ -3628,7 +3647,7 @@ function statusNow() {
   if (noticeSeen.ref !== n) noticeSeen = { ref: n, at: Date.now() };
   // (fix-opening, Q-LP86-1 (a): a "done" held while the first village's sheet is up — hud/feed.mjs openingHold — is told
   //  in full once the sheet is down: its time counts from then)
-  if (feed.openingHold(FS, { phone: phone(), sideways: sideways() }) && n?.ok) noticeSeen.at = Date.now();
+  if (openingWaits() && n?.ok) noticeSeen.at = Date.now();
   const st = status.statusOf(FS, { age: Date.now() - noticeSeen.at, canRetry: !!FS.lastAct });
   // a hook for effects and sound (they are another track's): `wylls:status` {state: busy | done | refused | null, act} when it changes
   const key = st?.state ?? null;
@@ -3682,7 +3701,7 @@ function renderFeed() {
     ...feed.stackOrder(stripItem, toasts, { alarmsFirst: phone() })];
   // (fix-opening, owner Q-LP86-1 (a): on a phone the notices wait while the first village's sheet is up — the camera has
   //  just put the village there —; a refusal, an order on its way and a standing threat still show)
-  const opening = feed.openingHold(FS, { phone: phone(), sideways: sideways() });
+  const opening = openingWaits();
   if (opening) items.splice(0, items.length, ...feed.openingKeep(items, st));
   // (the sheet put away: a map at rest draws no frame and so never read that the sheet left — the opening kept the village
   //  where the sheet's top had been, under the notices that now come (fix-opening, 430x932 JA). It is woken as the sheet

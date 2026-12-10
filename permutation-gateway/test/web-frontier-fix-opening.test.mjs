@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import * as opening from '../../permutation-server/web/frontier/map/opening.mjs';
 import { RADIUS } from '../../permutation-server/web/map.mjs';
 import { hudInsets, JOIN_PLATE_ROOM } from '../../permutation-server/web/frontier/hud/insets.mjs';
-import { openingHold, openingKeep } from '../../permutation-server/web/frontier/hud/feed.mjs';
+import { openingHold, openingKeep, openingWait } from '../../permutation-server/web/frontier/hud/feed.mjs';
 import { joinFoldNext } from '../demo/src/goalhud.mjs';
 
 const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
@@ -111,11 +111,35 @@ test('Q-LP86-1 (a): on a phone the notices wait while the first village\'s sheet
   assert.deepEqual(openingKeep(items, refused).map(x => x.id), ['tx', 'replay', 'n:b']);
   assert.deepEqual(openingKeep([{ id: 'tx' }], busy).map(x => x.id), ['tx']);
   const app = src('../../permutation-server/web/frontier/app.mjs');
-  assert.match(app, /const opening = feed\.openingHold\(FS, \{ phone: phone\(\), sideways: sideways\(\) \}\);\n  if \(opening\) items\.splice\(0, items\.length, \.\.\.feed\.openingKeep\(items, st\)\);\n[^]*?openingWas = opening;\n  syncStack\(el, items\);/);
+  assert.match(app, /const opening = openingWaits\(\);\n  if \(opening\) items\.splice\(0, items\.length, \.\.\.feed\.openingKeep\(items, st\)\);\n[^]*?openingWas = opening;\n  syncStack\(el, items\);/);
   // the sheet put away: the map at rest is woken, so the opening re-reads what covers it (430x932 JA stayed under the sheet's old top)
   assert.match(app, /if \(openingWas && !opening\) for \(const ms of \[0, 450, 1000\]\) setTimeout\(\(\) => \{ try \{ globalThis\.__wyllsMap\?\.invalidate\?\.\(\); \}/);
   // a held "done" is told in full once the sheet is down: its time counts from then
-  assert.match(app, /if \(feed\.openingHold\(FS, \{ phone: phone\(\), sideways: sideways\(\) \}\) && n\?\.ok\) noticeSeen\.at = Date\.now\(\);/);
+  assert.match(app, /if \(openingWaits\(\) && n\?\.ok\) noticeSeen\.at = Date\.now\(\);/);
+});
+
+// ------------------------------------------------------------------ verify-pr691 (CI fix-loop59-check, 667x375 EN + JA)
+// The sideways first look kept the notices waiting until the map was touched: a player who joined on a phone held sideways,
+// put the welcome away and only watched got no turn's card at all (12 turns in the check). That wait now ends with the turn
+// the first look began in; while the first village's sheet stands they wait as before (Q-LP86-1 (a)).
+test('verify-pr691: sideways, with the welcome put away the notices wait no longer than the turn the first look began in; Tab into the low welcome ends the first look', () => {
+  assert.equal(openingHold({ openingLow: true }, { phone: true, sideways: true, sameTurn: true }), true, 'the join turn: they wait');
+  assert.equal(openingHold({ openingLow: true }, { phone: true, sideways: true, sameTurn: false }), false, 'a later turn: they come');
+  assert.equal(openingHold({ openingLow: true, homeGrant: { p: 2, q: 0, site: 0 } }, { phone: true, sideways: true, sameTurn: false }), true, 'the sheet still up: the owner\'s rule');
+  assert.equal(openingHold({ homeGrant: { p: 2, q: 0, site: 0 } }, { phone: true, sameTurn: false }), true, 'upright: as before');
+  assert.deepEqual(openingWait(false, 43, null), { wait: false, since: null }, 'nothing waits');
+  assert.deepEqual(openingWait(true, 43, null), { wait: true, since: 43 }, 'the wait begins: this turn is remembered');
+  assert.deepEqual(openingWait(true, 43, 43), { wait: true, since: 43 }, 'the same turn: still waiting');
+  assert.deepEqual(openingWait(true, 44, 43), { wait: false, since: 43 }, 'the next turn: the wait is over');
+  assert.deepEqual(openingWait(true, 55, 43), { wait: false, since: 43 }, 'and it does not begin again while the first look stands');
+  assert.deepEqual(openingWait(false, 55, 43), { wait: false, since: null }, 'the first look over: forgotten');
+  assert.deepEqual(openingWait(true, 0, null), { wait: true, since: 0 }, 'turn 0 is a turn');
+  assert.deepEqual(openingWait(true, 1, 0), { wait: false, since: 0 });
+  const app = src('../../permutation-server/web/frontier/app.mjs');
+  assert.match(app, /const w = feed\.openingWait\(!!FS\.openingLow && sideways\(\), bell, openingSince\);\n  openingSince = w\.since;\n  return feed\.openingHold\(FS, \{ phone: phone\(\), sideways: sideways\(\), sameTurn: w\.wait \}\);/);
+  assert.equal(app.split('feed.openingHold(').length - 1, 1, 'openingHold is asked in one place, behind the turn bound');
+  // keyboard: the welcome's button stood under the 64 px peek's cut with the focus on it
+  assert.match(app, /if \(FS\.openingLow && e\.key === 'Tab' && e\.target\?\.closest\?\.\('#panel-body'\)\) openingLowEnd\(\);/);
 });
 
 // ------------------------------------------------------------------ Q-FO-1 (a), r0ze 2026-12-10 (manager 18:52)
