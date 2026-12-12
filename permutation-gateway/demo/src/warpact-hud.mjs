@@ -14,6 +14,10 @@
 import * as PA from '../../screens/demopact.mjs';
 // (solo-war-p3: the twelve set phrases + emoji, the persona AIs' words — screens/demopersona.mjs; still this lazy chunk)
 import { PHRASES, EMOJI, phraseText } from '../../screens/demopersona.mjs';
+// (solo-war-p4: the war's 1-second visuals and the living world — warvisuals-hud.mjs, started here: still this lazy chunk;
+//  the traitor's dagger and the exile's chain are map/relation.mjs's STATUS_MARKS, one drawing on the map and on the strip)
+import { startWarVisuals } from './warvisuals-hud.mjs';
+import { statusSvg } from '../../../permutation-server/web/frontier/map/relation.mjs';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -186,7 +190,7 @@ export function stripRowHtml(g, { name = n => String(n), l = 'en', fill = [], si
   const newest = [...(rec.says ?? [])].reverse().find(x => x.a !== me && (x.b === me || x.b === null) && bell - x.bell <= 2) ?? null;
   const flags = [0, 1, 2, 3, 4, 5].filter(n => n !== me).map(n => {
     const p = pactWith(n), mark = rec.traitor?.[n] > bell, exiled = rec.exiled?.nation === n && bell < rec.exiled.until, say = newest && newest.a === n ? newest : null;
-    const flag = `<button type="button" class="wp-flag" data-pact-nation="${n}"${p ? ` data-wp-pact="${p.kind}"` : ''}${mark ? ' data-wp-traitor="1"' : ''}${exiled ? ' data-wp-exiled="1"' : ''} title="${esc(`${name(n)} — ${p ? t.status[p.kind](p.end - bell) : t.status.none}${exiled ? ` · ${t.exiled(rec.exiled.until - bell)}` : ''}`)}" aria-label="${esc(`${t.act}: ${name(n)}`)}" style="background:${fill[n] ?? '#888'}">${sigil(n)}${p ? `<i class="wp-tie" aria-hidden="true">${p.kind === 'ally' ? '∞' : '∥'}</i>` : ''}${mark ? '<i class="wp-dagger" aria-hidden="true">†</i>' : ''}${exiled ? '<i class="wp-chain" aria-hidden="true">⛓</i>' : ''}</button>`;
+    const flag = `<button type="button" class="wp-flag" data-pact-nation="${n}"${p ? ` data-wp-pact="${p.kind}"` : ''}${mark ? ' data-wp-traitor="1"' : ''}${exiled ? ' data-wp-exiled="1"' : ''} title="${esc(`${name(n)} — ${p ? t.status[p.kind](p.end - bell) : t.status.none}${exiled ? ` · ${t.exiled(rec.exiled.until - bell)}` : ''}`)}" aria-label="${esc(`${t.act}: ${name(n)}`)}" style="background:${fill[n] ?? '#888'}">${sigil(n)}${p ? `<i class="wp-tie" aria-hidden="true">${p.kind === 'ally' ? '∞' : '∥'}</i>` : ''}${mark ? `<i class="wp-dagger" aria-hidden="true">${statusSvg('traitor', 15, rec.traitor[n] - bell)}</i>` : ''}${exiled ? `<i class="wp-chain" aria-hidden="true">${statusSvg('exiled', 15, rec.exiled.until - bell)}</i>` : ''}</button>`;
     // (solo-war-p3: a speech bubble over the flag — the nation's newest phrase to the player or to all, 2 turns)
     return say ? `<span class="wp-fw">${flag}<span class="wp-bubble" role="status" data-wp-bubble="${n}">${esc(phraseText(say.phrase, l))}</span></span>` : flag;
   }).join('');
@@ -225,7 +229,8 @@ const CSS = `
 #demo-goal .wp-flag:focus-visible{outline:3px solid #f0d48a;outline-offset:2px}
 #demo-goal .wp-tie,#demo-goal .wp-dagger{position:absolute;font-style:normal;font-size:11px;line-height:1;font-weight:800;color:#fff;text-shadow:0 0 2px #000}
 #demo-goal .wp-tie{right:-3px;bottom:-4px}
-#demo-goal .wp-dagger{left:-3px;top:-4px;color:#ffb3a8}
+#demo-goal .wp-dagger{left:-6px;top:-7px}
+#demo-goal .wp-dagger svg,#demo-goal .wp-chain svg{width:15px;height:15px;display:block}
 #demo-goal .wp-line{margin:0 10px 3px;font-size:var(--t2);line-height:1.35}
 #demo-goal .wp-line button{font:inherit;font-weight:700;border-radius:6px;padding:2px 8px;min-height:26px;cursor:pointer;border:1px solid #c9a24a;background:#f6efdc;color:#2a2214}
 #demo-goal .wp-wait{opacity:.75}
@@ -247,7 +252,7 @@ const CSS = `
 #demo-goal .wp-fw{position:relative;display:inline-flex}
 #demo-goal .wp-bubble{position:absolute;left:-4px;bottom:calc(100% + 6px);white-space:nowrap;max-width:200px;overflow:hidden;text-overflow:ellipsis;background:#fff;color:#2a2214;border:1.5px solid #2a2214;border-radius:10px;padding:2px 7px;font-size:12px;font-weight:700;line-height:1.3;z-index:3;pointer-events:none;box-shadow:0 2px 6px rgba(0,0,0,.3)}
 #demo-goal .wp-bubble::after{content:"";position:absolute;left:12px;top:100%;border:5px solid transparent;border-top-color:#2a2214}
-#demo-goal .wp-chain{position:absolute;right:-5px;top:-6px;font-style:normal;font-size:13px;line-height:1;text-shadow:0 0 2px #fff}
+#demo-goal .wp-chain{position:absolute;right:-6px;top:-7px;font-style:normal;line-height:1}
 #demo-goal .wp-flag[data-wp-exiled="1"]{filter:grayscale(.6)}
 #demo-goal .wp-vote button[aria-pressed="true"],#demo-goal .wp-vote-pick button[aria-pressed="true"]{background:#81242c;color:#fff}
 #war-pact-card .wp-sayrow{display:flex;flex-wrap:wrap;gap:4px;padding:0 10px 10px;align-items:center}
@@ -284,6 +289,9 @@ export function startWarPacts(doc = globalThis.document, deps = {}) {
     open: n => show(n),
   };
   globalThis.__wyllsPact = hooks;
+  // (solo-war-p4) the map's pact links, betrayals, marks, win-approach rings, banners, the living world's art, the chronicle
+  //  lines and the ally's sight — VISUAL ONLY (warvisuals-hud.mjs); `fx` / `FS` are the page's, handed down by page-app.mjs
+  if (deps.fx) startWarVisuals(doc, { fx: deps.fx, FS: deps.FS ?? null, invalidate: deps.invalidate, lang: deps.lang, factionName: deps.factionName, fill: deps.fill, statusSvg });
   function render() {
     if (open === null || !g) { if (!card.hidden) { card.hidden = true; html = ''; } return; }
     const m = pactCardModel(g, open, { name, l: L() });

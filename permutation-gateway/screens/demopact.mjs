@@ -116,7 +116,8 @@ export const WHY = {
     BadData: () => 'That is not a choice here',
     NotStarted: () => 'Place your first village first',
     Self: () => 'That is your own nation',
-    TooEarly: a => `Alliances open at turn ${a.from}`,
+    // (solo-war-p4, D-verify-solo-war-p2-4: the Truce and Joint attack buttons said "Alliances open…" too)
+    TooEarly: a => `${a.kind === 'truce' ? 'Truces' : a.kind === 'joint' ? 'Joint attacks' : 'Alliances'} open at turn ${a.from}`,
     LastBell: () => 'The last bell has rung: no more pacts',
     Traitor: a => `Traitor's mark: ${a.left} turn${a.left === 1 ? '' : 's'} left`,
     TheirMark: a => `${a.name ?? 'They'} carry the traitor's mark (${a.left} turn${a.left === 1 ? '' : 's'} left)`,
@@ -145,7 +146,7 @@ export const WHY = {
     BadData: () => 'ここでは選べません',
     NotStarted: () => '先に最初の村を置いてください',
     Self: () => 'あなた自身の国です',
-    TooEarly: a => `同盟は${a.from}ターン目から`,
+    TooEarly: a => `${a.kind === 'truce' ? '停戦' : a.kind === 'joint' ? '共同攻撃' : '同盟'}は${a.from}ターン目から`,
     LastBell: () => '最後の鐘が鳴りました。もう協定は結べません',
     Traitor: a => `裏切り者の印があと${a.left}ターン`,
     TheirMark: a => `${a.name ?? '相手'}は裏切り者の印があと${a.left}ターン`,
@@ -187,7 +188,7 @@ export function offerWhy(st, { from, to, kind, bell, name = null, accepting = fa
   if (T === null) return refuse('NotStarted');
   if (from === to) return refuse('Self');
   if (T >= st.lastBell) return refuse('LastBell');
-  if (T < st.allyFrom) return refuse('TooEarly', { from: st.allyFrom });
+  if (T < st.allyFrom) return refuse('TooEarly', { from: st.allyFrom, kind });
   const mine = traitorLeft(st, from, bell), theirs = traitorLeft(st, to, bell);
   if (kind !== 'joint' && mine) return refuse('Traitor', { left: mine });
   if (kind !== 'joint' && theirs) return refuse('TheirMark', { left: theirs, name });
