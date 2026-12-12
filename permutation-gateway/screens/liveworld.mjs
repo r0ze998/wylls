@@ -1425,8 +1425,8 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     return free.length ? { p: pv.p, q: pv.q, tile: free[0] } : null;
   }
   /** What the page's goal card reads (GET /h/demo/goal): the rules, the castles, every nation's progress, the result. */
-  function goalRecord() {
-    const t = now(), b = bellOf(t);
+  function goalRecord(t = now()) {   // (`t`: the war's personas read the record as of their own step's time — screens/personaworld.mjs step)
+    const b = bellOf(t);
     const castles = castlesNow().map(c => ({ nation: c.nation, p: c.p, q: c.q, tile: c.tile, holder: c.holder === 255 ? null : c.holder, since: c.since }));
     // (fix-loop51, loop-play51 BREAK-1) `judgeNext`: the bell the world's next judgement will stamp (the next resolve step's
     //  goalJudge) — display only: the race line reads the turn the judge will give the player's own science learn already in

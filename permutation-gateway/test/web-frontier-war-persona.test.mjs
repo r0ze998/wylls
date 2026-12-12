@@ -295,6 +295,10 @@ test('world: the player\'s exile vote — refused before T10 and once the vote i
   assert.equal(r.at, w.live.goal().posted + DEMO_WAR.exileAt);
   assert.equal(w.live.goal().pact.exileVote.mine, 4);
   assert.ok((await w.post({ op: 'vote', to: 0 })).ok, 'the vote may change before T45');
+  // (verify-solo-war-p3: a vote that names no nation is refused and leaves the vote as it was — 1.5 was taken as a vote
+  //  nobody counted, null / no `to` as a vote for nation 0)
+  for (const to of [1.5, null, undefined, '', 'x']) assert.equal((await w.post({ op: 'vote', ...(to === undefined ? {} : { to }) })).code, 'BadData', `to ${JSON.stringify(to)}`);
+  assert.equal(w.live.goal().pact.exileVote.mine, 0);
   w.until(46);
   if (w.live.goal().result) return;   // (a match decided before T45 holds no vote)
   const ex = w.live.pactLog().find(x => x.kind === 'exile-vote');
@@ -345,6 +349,22 @@ test('replay: phrases and an exile vote in the save make the same world (no Repl
   assert.ok(two.testPlay.join(2, null).ok);
   await replay(two, { ...found.save, events: ev.slice(seen + 1) }, B.c);
   assert.equal(JSON.stringify({ log: two.pactLog(), pact: two.goal().pact, orders: two.orders }), want);
+});
+
+test('the same match however often the clock is called (verify-solo-war-p3): steps of 12 s, 5 s and 60 s make the same pact log, persona log and result', async () => {
+  // (the personas read the goal record of their own step, not of the wall clock's now: before, a 12 s step — the page's
+  //  skip, a slow frame — or a 60 s jump — a reload's replay — gave nation 2's match another march list and another winner
+  //  than a clock called every few seconds)
+  const run = async ms => {
+    const w = await world({ nation: 2 });
+    for (let left = 66 * TURN * 1000; left > 0; left -= ms) w.step(Math.min(ms, left));
+    const g = w.live.goal();
+    return JSON.stringify({ T: w.T(), result: g.result ? { state: g.result.state, bell: g.result.bell, paths: g.result.paths } : null, log: w.live.pactLog(), marches: w.hooks().personas().log });
+  };
+  const a = await run(12_000);
+  assert.ok(JSON.parse(a).marches.length >= 10 && JSON.parse(a).log.length >= 30, 'the personas marched and dealt');
+  assert.equal(await run(5_000), a, '5 s steps');
+  assert.equal(await run(60_000), a, '60 s steps');
 });
 
 test('the classic world: no personas (persona null), no vote route', async () => {

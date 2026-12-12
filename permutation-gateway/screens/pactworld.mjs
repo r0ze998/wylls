@@ -130,7 +130,7 @@ export function attachPacts(ctx) {
         const at = body?.to === undefined || body?.to === null ? null : to;
         r = PACT.ended ? no('Over') : PA.say(PACT, { from: me, to: at, phrase: body?.phrase, bell: b });
         if (r.ok) PS.heard(me, at, body.phrase, b);
-      } else if (op === 'vote') r = PACT.ended ? no('Over') : PS.vote(me, to, b);
+      } else if (op === 'vote') r = PACT.ended ? no('Over') : PS.vote(me, num(body?.to), b);   // (no `to`, null, '' → BadData, not nation 0)
       else r = no('BadData');
       peace(b);
       return { ...r, turn: b };

@@ -351,7 +351,11 @@ export function attachPersonas(ctx, PACT, { jointMarch }) {
       if (!S.minds || PACT.ended) return;
       const T = b - GOAL.posted;
       scienceWait(b, t, T);
-      const g = ctx.rec();
+      // (verify-solo-war-p3: the record AS OF THIS STEP's time `t`, not the wall clock's now — the clock may be called
+      //  seconds or many turns after the step's own time (a page under a slow frame, a reload's replay in one jump), and
+      //  the record at "now" then carried a later turn's hold counts and council countdown into this turn's threats: the
+      //  same seed played a different match, by how often the clock was called)
+      const g = ctx.rec(t);
       feed(g, b);
       coalition(g, b);
       exileVote(b, T);
@@ -415,7 +419,7 @@ export function attachPersonas(ctx, PACT, { jointMarch }) {
       const T = b - GOAL.posted;
       if (S.exile.done || T >= (WAR.exileAt ?? 45)) return { ok: false, code: 'VoteClosed', why: { en: PA.WHY.en.VoteClosed(), ja: PA.WHY.ja.VoteClosed() } };
       if (T < PACT.allyFrom) return { ok: false, code: 'TooEarly', why: { en: PA.WHY.en.TooEarly({ from: PACT.allyFrom }), ja: PA.WHY.ja.TooEarly({ from: PACT.allyFrom }) } };
-      if (!(to >= 0 && to < NATIONS)) return { ok: false, code: 'BadData', why: { en: PA.WHY.en.BadData(), ja: PA.WHY.ja.BadData() } };
+      if (!(Number.isInteger(to) && to >= 0 && to < NATIONS)) return { ok: false, code: 'BadData', why: { en: PA.WHY.en.BadData(), ja: PA.WHY.ja.BadData() } };
       if (to === me) return { ok: false, code: 'Self', why: { en: PA.WHY.en.Self(), ja: PA.WHY.ja.Self() } };
       S.exile.player = to;
       return { ok: true, vote: to, at: GOAL.posted + (WAR.exileAt ?? 45) };
