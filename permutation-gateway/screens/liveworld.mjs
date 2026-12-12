@@ -1344,7 +1344,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   // ------------------------------------------------------------------ the war's pacts (`war` + `pacts`, solo-war-p2)
   // (alliance, truce, joint attack, gift, betrayal — POST /gw/f/sample/pact; screens/pactworld.mjs attachPacts, its own
   //  bundle that the page fetches only with ?war=1 — the classic page's first load carries none of it. Off without both)
-  const PACT = WAR && typeof pacts === 'function' ? pacts({ WAR, GOAL, R, hostId, provinces, castleTiles, pick, put, scriptMarch: (...a) => scriptMarch(...a), inTransit: (H, id) => inTransit(H, id), all: () => all(), me: () => ME, bellOf, rec: () => goalRecord(), xs: (...a) => exploreSend(...a) }) : null;
+  const PACT = WAR && typeof pacts === 'function' ? pacts({ WAR, GOAL, R, hostId, provinces, castleTiles, pick, put, scriptMarch: (...a) => scriptMarch(...a), inTransit: (H, id) => inTransit(H, id), all: () => all(), me: () => ME, bellOf, rec: goalRecord, xs: exploreSend }) : null;
   /** At T = guardsLeaveAt (the first npc step at or after it): every castle's starting guard that still stands on it disbands. */
   function warGuards(b) {
     if (!WAR || !GOAL || GOAL.posted === null || GOAL.result || WAR_ST.guardsLeft !== null || !DW.guardsGone(b, GOAL.posted, WAR)) return;
@@ -2557,7 +2557,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     pactLog: PACT ? () => PACT.log() : null,
     pactHits: PACT ? () => PACT.hits() : null,
     // (solo-war-p3) a nation's persona AI — null until the match is over (hidden during it: PR 5's guess)
-    persona: PACT ? n => PACT.persona(n) : null,
+    persona: PACT?.persona ?? null,
     /** The path map changes (`mapChanges`, demomapchanges.mjs): the record the map overlay draws, and the log; null when off. */
     mapChanges: MC ? () => { settle(); return MC.record(now()); } : null,
     mapChangesLog: MC ? () => MC.log : null,
