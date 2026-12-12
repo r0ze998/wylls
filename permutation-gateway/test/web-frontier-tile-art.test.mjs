@@ -214,7 +214,7 @@ test('lazy and visual only: who imports what, the switch, and what did not chang
   // (merge train 3: since #612 fix-lp76 the chunk's one dynamic import is demo/src/pathfx-load.mjs's, and #595 gives page-app
   //  the map changes overlay import('./maphud.mjs') — page-app imports no chunk of its own)
   // (solo-war-p2: and the war's pact chunk, fetched only with ?war=1 — no part of the first load either)
-  assert.equal([...app.matchAll(/import\('([^']+)'\)/g)].map(m => m[1]).join(), './maphud.mjs,./warpact-hud.mjs', 'page-app: no chunk import of its own (only the map changes overlay, #595, and the war\'s pacts, ?war=1 only)');
+  assert.equal([...app.matchAll(/import\('([^']+)'\)/g)].map(m => m[1]).join(), './maphud.mjs,./warresult-hud.mjs,./warpact-hud.mjs', 'page-app: no chunk import of its own (only the map changes overlay, #595, and the war\'s pacts and its guess pins + result screen (solo-war-p5), ?war=1 only)');
   assert.equal([...src('../demo/src/pathfx-load.mjs').matchAll(/import\('([^']+)'\)/g)].map(m => m[1]).join(), './pathfx-lazy.mjs', 'pathfx-load: the one dynamic import of the chunk');
   const start = src('../demo/src/tilelook-start.mjs');
   assert.match(start, /tileSwitchOff\('tileart', search\)/);   // (tiles-all: the one switch list, map/tileswitch.mjs)

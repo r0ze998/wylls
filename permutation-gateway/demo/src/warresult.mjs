@@ -25,7 +25,7 @@ export const RESULT_TEXT = {
   en: {
     reveal: 'Who ruled the other nations?',
     honest: 'A practice war: all 5 other nations were AI.',
-    you: 'You', ai: p => `AI “${p}”`, card: (n, p) => `${n} — AI “${p}”`,
+    you: 'You', card: (n, p) => `${n} — AI “${p}”`,
     guess: o => `Your guess: ${o}`, noGuess: 'No guess', right: 'right', wrong: 'wrong', none: 'no guess',
     ally: 'your ally', missing: p => `Not in this war: ${p}`,
     score: (s) => `Read the rulers: ${s.correct}/${s.of}${s.allyHit ? ' · your ally guessed right +1' : ''} — ${s.points} point${s.points === 1 ? '' : 's'}`,
@@ -44,7 +44,7 @@ export const RESULT_TEXT = {
   ja: {
     reveal: '他の国を治めていたのは？',
     honest: '練習戦：他の5カ国はすべてAIでした。',
-    you: 'あなた', ai: p => `AI『${p}』`, card: (n, p) => `${n} — AI『${p}』`,
+    you: 'あなた', card: (n, p) => `${n} — AI『${p}』`,
     guess: o => `あなたの推理：${o}`, noGuess: '推理なし', right: '的中', wrong: 'はずれ', none: '推理なし',
     ally: '同盟相手', missing: p => `この戦争にいなかった性格：${p}`,
     score: (s) => `見破り：${s.of}カ国中${s.correct}カ国${s.allyHit ? '・同盟相手を的中 +1' : ''}（${s.points}点）`,
