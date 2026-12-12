@@ -51,11 +51,13 @@ import { villageFish, WATER_RULES } from '../../permutation-server/web/frontier/
 const { values: opt } = parseArgs({ strict: false, args: import.meta.url === `file://${process.argv[1]}` ? process.argv.slice(2) : [], options: {
   games: { type: 'string', default: '6' }, strategy: { type: 'string', default: 'all' }, nation: { type: 'string', default: 'all' },
   turns: { type: 'string', default: '220' }, seeds: { type: 'string', default: '' }, log: { type: 'boolean', default: false }, set: { type: 'string', default: '' }, json: { type: 'string' },
-  world: { type: 'string', default: 'bare' }, paths: { type: 'string', default: '' }, pace: { type: 'string', default: '' }, eco: { type: 'string', default: '' }, levers: { type: 'string', default: '' }, plots: { type: 'boolean', default: false }, 'small-start': { type: 'boolean', default: false }, 'world-seeds': { type: 'string', default: '' }, water: { type: 'string', default: '' }, home: { type: 'string', default: '' },
+  world: { type: 'string', default: 'bare' }, paths: { type: 'string', default: '' }, pace: { type: 'string', default: '' }, eco: { type: 'string', default: '' }, levers: { type: 'string', default: '' }, plots: { type: 'boolean', default: false }, 'small-start': { type: 'boolean', default: false }, 'world-seeds': { type: 'string', default: '' }, water: { type: 'string', default: '' }, home: { type: 'string', default: 'first' },
   war: { type: 'boolean', default: false }, 'war-json': { type: 'string', default: '' }, 'map-changes': { type: 'string', default: '' },
 } });
 const over = Object.fromEntries(opt.set.split(',').filter(Boolean).map(kv => { const [k, v] = kv.split('='); return [k, Number(v)]; }));
 const TURN_SECS = 12;
+/** (solo-war-p1) `--home` named on the command line (else --war plays the page's own home sites). */
+const HOME_GIVEN = process.argv.some(a => a === '--home' || a.startsWith('--home='));
 /** (solo-war-p1) `--war`: the war option (true, or --war-json's object); false without it. */
 const WAR_OPT = opt.war ? (opt['war-json'] ? JSON.parse(opt['war-json']) : true) : false;
 /** (solo-war-p1) `1..40`, `1,2,3`, `1..5,9` → the list of numbers; [] when empty. */
@@ -103,7 +105,7 @@ export const PACE = { normal: [12, [3, 6]], slow: [18, [5, 8]], thin: [12, [3, 6
 /** The troops a human-paced player keeps on each castle it took, from the card's next wave (default: × 1.25). */
 const GUARD = { thin: () => 150, careful: w => Math.max(150, Math.round(w * 2)) };
 
-export async function game({ nation, strategy, turns, set = over, seed = 1, world = opt.world ?? 'bare', camp = 'guide', onLook = null, science = false, economy = false, ecoOpts = null, exploration = false, expOpts = null, diplomacy = false, dipOpts = null, after = 0, plots = false, worldSeed = null, pathPace = null, water = waterOpt(), home = opt.home || (opt.war ? 'page' : 'first'), smallStart = !!opt['small-start'] || opt.war, war = WAR_OPT, mapChanges = MAP_CHANGES }) {
+export async function game({ nation, strategy, turns, set = over, seed = 1, world = opt.world ?? 'bare', camp = 'guide', onLook = null, science = false, economy = false, ecoOpts = null, exploration = false, expOpts = null, diplomacy = false, dipOpts = null, after = 0, plots = false, worldSeed = null, pathPace = null, water = waterOpt(), home = opt.war && !HOME_GIVEN ? 'page' : (opt.home ?? 'first'), smallStart = !!opt['small-start'] || opt.war, war = WAR_OPT, mapChanges = MAP_CHANGES }) {
   let real = 1_000_000;
   const page = world !== 'bare';
   const live = createLive({ viewer: await W.viewer({ keyless: true }), keyless: true, stage: 'none', opening: true, territory: true, nations: true, landUpkeep: true, landClaim: true,

@@ -245,6 +245,8 @@ test('the time-up words: "Time\'s up — 1st Ember (Science 2/3)" and in Japanes
 test('the page: ?war=1 makes the war world, without camps and travelers, under its own save id', () => {
   const boot = src('../demo/src/boot.mjs');
   assert.match(boot, /const WAR = page\.searchParams\.get\('war'\) === '1';/);
-  assert.match(boot, /\+ \(WAR \? ':war' : ''\) \+ \(WAR_RULES \? /);
-  assert.match(boot, /\.\.\.\(WAR \? \{ war: WAR_RULES \?\? true, camps: false, travelers: false \} : \{\}\)/);
+  assert.match(boot, /const SAVE_WORLD = WORLD_ID \+ \(WAR \? ':war' : ''\) \+ \(WAR_RULES \? /);
+  assert.match(boot, /readSave\(LS, SAVE_WORLD\)/);
+  assert.match(boot, /const WAR_OPT = WAR \? \{ war: WAR_RULES \?\? true, camps: false, travelers: false \} : \{\};/);
+  assert.match(boot, /camps: true[^\n]*mapChanges, \.\.\.WAR_OPT, landMs:/, 'after camps/travelers: true, so the war turns them off');
 });

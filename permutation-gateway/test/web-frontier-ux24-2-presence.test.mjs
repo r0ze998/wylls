@@ -172,8 +172,14 @@ test('the matchers catch the spellings a bare "AI" would miss (verify-pr380), an
 test('the demo\'s own modules (its HUD and the sample world it bundles) say "AI" nowhere a player can read', () => {
   const demo = walk(path.join(ROOT, 'permutation-gateway/demo/src'), p => p.endsWith('.mjs'));
   const world = ['liveworld', 'demogoal', 'travelers', 'territory', 'world', 'claimsworld', 'kernel', 'rules'].map(f => path.join(ROOT, `permutation-gateway/screens/${f}.mjs`));
-  assert.deepEqual(hits([...demo, ...world]), []);
+  assert.deepEqual(hits([...demo, ...world]).filter(h => !WAR_ONLY.some(a => h.file === a.file && h.text.includes(a.has))), []);
 });
+/** (solo-war-p1) The war mode's top line says the other nations are AI: the handoff (wylls-solo-mvp-handoff.md §2.3, owner
+ *  r0ze 2026-12-12) overrides Q-UX-2 in the war only — the line is drawn only when the world record has a `war` field (?war=1). */
+const WAR_ONLY = [
+  { file: 'permutation-gateway/demo/src/goalhud.mjs', has: 'Practice war: the other 5 nations are all AI', why: 'goalhud warStripHtml, ?war=1 only' },
+  { file: 'permutation-gateway/demo/src/goalhud.mjs', has: '練習戦：他の5カ国はすべてAI', why: 'goalhud warStripHtml, ?war=1 only' },
+];
 
 /** The pre-join explainer (the nation picker's note in the demo): the one place that may say it (Q-UX-2). */
 const ALLOWED = [
