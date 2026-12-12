@@ -27,7 +27,7 @@
 //   tiles: setPathLayer('war-living', …) — the existing variation art a stage still lacks (warvisuals.mjs livingTiles);
 //     ?pathtiles=off: none.
 //   chronicle: pactchron.mjs lines into FS.demoCastles; vision: FS.allySight (app.mjs adds the ally's sight to the fog).
-import { pactLinks, statusMarks, allyNations, livingStages, livingChanges, livingTiles, threatsNow, threatRows, warEvents, pickBanner, bannerWords, anchorsOf, seatPoints, stageRank, WAR_TEXT } from './warvisuals.mjs';
+import { warSightAll, pactLinks, statusMarks, allyNations, livingStages, livingChanges, livingTiles, threatsNow, threatRows, warEvents, pickBanner, bannerWords, anchorsOf, seatPoints, stageRank, WAR_TEXT } from './warvisuals.mjs';
 import { pactEvents } from './pactchron.mjs';
 import { setPathLayer, pathTileState, pathTilesNow } from '../../../permutation-server/web/frontier/map/pathtiles.mjs';
 import { setStatusMarks, paintRelationBadge, paintStatusBadge } from '../../../permutation-server/web/frontier/map/relation.mjs';
@@ -306,7 +306,7 @@ export function startWarVisuals(doc = globalThis.document, deps = {}) {
   const name = n => deps.factionName?.(n) ?? String(n);
   // (?war-sight=all — the stills' and the checks' switch only, as ?bigbldcheck=1: every nation's land is in sight through the
   //  ally's-sight path, so a still shows the living world's art in colour, not under the chart's ink; nothing else changes)
-  const sightAll = (() => { try { return new URLSearchParams(globalThis.location?.search ?? '').get('war-sight') === 'all'; } catch { return false; } })();
+  const sightAll = warSightAll(globalThis.location?.search ?? '');   // (Q-VSW4-2 (a): only with ?war-seed=N)
   const tilesOff = (() => { try { return new URLSearchParams(globalThis.location?.search ?? '').get('pathtiles') === 'off'; } catch { return false; } })();
   const style = doc.createElement('style');
   style.id = 'war-fx-style'; style.textContent = CSS; doc.head.appendChild(style);

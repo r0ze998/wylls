@@ -53,7 +53,7 @@ export const TEXT = {
       extend: () => 'You said yes to the extension',
     },
     log: {
-      pact: n => `Alliance with ${n}`, truce: n => `Truce with ${n}`, decline: n => `${n} declined`, betray: n => `${n} broke the pact!`,
+      pact: n => `Alliance with ${n}`, truce: n => `Truce with ${n}`, decline: n => `${n} declined`, betray: n => `${n} broke the pact!`, betrayMine: n => `You broke the pact with ${n}`,
       'joint-came': n => `${n} came to the joint attack`, 'joint-missed': n => `${n} missed the joint attack`, 'last-bell': () => 'The last bell: every pact has ended',
       expire: n => `The pact with ${n} ran out`, extend: n => `Alliance with ${n} extended`,
     },
@@ -97,7 +97,7 @@ export const TEXT = {
       extend: () => '延長に賛成しました',
     },
     log: {
-      pact: n => `${n}と同盟`, truce: n => `${n}と停戦`, decline: n => `${n}が断りました`, betray: n => `${n}が裏切りました！`,
+      pact: n => `${n}と同盟`, truce: n => `${n}と停戦`, decline: n => `${n}が断りました`, betray: n => `${n}が裏切りました！`, betrayMine: n => `${n}との協定を破りました`,
       'joint-came': n => `${n}が共同攻撃に来ました`, 'joint-missed': n => `${n}は共同攻撃に来ませんでした`, 'last-bell': () => '最後の鐘：すべての協定が終わりました',
       expire: n => `${n}との協定が切れました`, extend: n => `${n}との同盟を延長`,
     },
@@ -116,6 +116,9 @@ export const TEXT = {
 export function lastSay(rec, n, me, bell, turns = 2) {
   return [...(rec?.says ?? [])].reverse().find(x => x.a === n && (x.b === me || x.b === null) && bell - x.bell <= turns) ?? null;
 }
+
+/** (Q-VSW4-1 (a)) Whether a pact press puts the card and the sheets away: a betrayal the world took. Pure. */
+export const closesAfter = (body, r) => body?.op === 'betray' && !!r?.ok;
 
 /** (solo-war-p4) The order of the selection sheet's quick pact buttons (the first two that can be pressed now). */
 export const QUICK = Object.freeze(['betray', 'ally', 'truce', 'joint', 'gift']);
@@ -216,8 +219,8 @@ export function stripRowHtml(g, { name = n => String(n), l = 'en', fill = [], si
       lines.push(`<p class="wp-line wp-news wp-vote-result" data-wp-news="exile-vote">${esc(t.vote.result(x === null ? '' : name(x), x === null ? 0 : ev.result.counts[x]))}</p>`);
     }
   }
-  const recent = (rec.log ?? []).filter(x => bell - x.bell <= 2 && (x.a === me || x.b === me || x.kind === 'last-bell') && t.log[x.kind] && !(x.kind === 'decline' && x.a === me) && !(x.kind === 'betray' && x.a === me));
-  for (const x of recent.slice(-2)) { const other = x.a === me ? x.b : x.a; lines.push(`<p class="wp-line wp-news" data-wp-news="${esc(x.kind)}">${esc(t.log[x.kind](other === null || other === undefined ? '' : name(other)))}</p>`); }
+  const recent = (rec.log ?? []).filter(x => bell - x.bell <= 2 && (x.a === me || x.b === me || x.kind === 'last-bell') && t.log[x.kind] && !(x.kind === 'decline' && x.a === me) );
+  for (const x of recent.slice(-2)) { const other = x.a === me ? x.b : x.a, mine = x.kind === 'betray' && x.a === me, k = mine ? 'betrayMine' : x.kind; lines.push(`<p class="wp-line wp-news" data-wp-news="${esc(k)}">${esc(t.log[k](other === null || other === undefined ? '' : name(other)))}</p>`); }   // (Q-VSW4-1: the player's own betrayal stays in the strip once the card is put away)
   return `<div class="wp-row" data-wp-row="1"><span class="wp-k">${esc(t.nations)}</span>${flags}</div>${lines.join('')}`;
 }
 
@@ -324,6 +327,10 @@ export function startWarPacts(doc = globalThis.document, deps = {}) {
     try {
       const r = await (await fetch('/gw/f/sample/pact', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
       said = r.ok ? done(r) : r.why?.[L()] ?? r.why?.en ?? r.code ?? '';
+      // (r0ze Q-VSW4-1 (a): a betrayal that took — from the strip's flag, a Relations row or a village's sheet — puts the card,
+      //  the selection sheet and the Relations card away, so the broken link, the red flash and the dagger are seen at once;
+      //  the result stays in the strip's line and the banner)
+      if (closesAfter(body, r)) { open = null; said = ''; render(); for (const sel of ['[data-act="sel-clear"]', '#demo-rel-panel [data-rel-act="close"]']) { const x = doc.querySelector(sel); if (x && x.getClientRects().length) x.click(); } }
     } catch { said = ''; }
     busy = false;
     await poll();

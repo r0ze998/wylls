@@ -17,6 +17,7 @@ import * as PE from '../screens/demopersona.mjs';
 import { pathFracs } from '../screens/demowar.mjs';
 import * as WV from '../demo/src/warvisuals.mjs';
 import { pactEvents } from '../demo/src/pactchron.mjs';
+import { closesAfter, stripRowHtml } from '../demo/src/warpact-hud.mjs';
 import { warStripModel } from '../demo/src/goalhud.mjs';
 import { RELATION_IDS, STATUS_IDS, STATUS_MARKS, setStatusMarks, statusOf, statusSvg } from '../../permutation-server/web/frontier/map/relation.mjs';
 
@@ -190,4 +191,24 @@ test('relation.mjs STATUS_MARKS: the dagger and the chain beside the relations (
   assert.deepEqual(statusOf(3), []);
   const d = statusSvg('traitor', 18, 8), c = statusSvg('exiled', 18, 5);
   assert.match(d, /status-traitor/); assert.match(d, />8</); assert.match(c, /stroke-dasharray/); assert.notEqual(d.replace(/traitor/g, ''), c.replace(/exiled/g, ''));
+});
+
+test('r0ze Q-VSW4-2 (a): ?war-sight=all takes effect only with ?war-seed=N (the measurement\'s save slot)', () => {
+  assert.equal(WV.warSightAll('?war=1&war-sight=all&war-seed=2'), true);
+  assert.equal(WV.warSightAll('?war=1&war-sight=all'), false, 'a normal match: nothing');
+  assert.equal(WV.warSightAll('?war=1&war-sight=all&war-seed=0'), false);
+  assert.equal(WV.warSightAll('?war=1&war-sight=all&war-seed=abc'), false);
+  assert.equal(WV.warSightAll('?war=1&war-seed=2'), false);
+  assert.equal(WV.warSightAll(''), false);
+});
+
+test('r0ze Q-VSW4-1 (a): a betrayal that took puts the card away; the player\'s own betrayal stays in the strip\'s line', () => {
+  assert.equal(closesAfter({ op: 'betray', to: 1, pact: 3 }, { ok: true, mark: 10 }), true);
+  assert.equal(closesAfter({ op: 'betray', to: 1 }, { ok: false, code: 'NoPact' }), false, 'a refused betrayal keeps the card and its reason');
+  for (const op of ['offer', 'joint', 'gift', 'say', 'accept', 'extend', 'vote']) assert.equal(closesAfter({ op }, { ok: true }), false, op);
+  const g = pactRec({ log: [{ kind: 'betray', bell: 60, a: 0, b: 1, pact: 1, mark: 10 }] });
+  const en = stripRowHtml(g, { name: n => `N${n}`, l: 'en' }), ja = stripRowHtml(g, { name: n => `N${n}`, l: 'ja' });
+  assert.match(en, /data-wp-news="betrayMine">You broke the pact with N1</);
+  assert.match(ja, /N1との協定を破りました/);
+  assert.match(stripRowHtml(pactRec({ log: [{ kind: 'betray', bell: 60, a: 1, b: 0, pact: 1 }] }), { name: n => `N${n}`, l: 'en' }), /data-wp-news="betray">N1 broke the pact!/, 'a rival\'s betrayal as before');
 });

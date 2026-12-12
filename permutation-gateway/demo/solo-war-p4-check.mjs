@@ -146,9 +146,10 @@ if (opt.grey) await shot('1-alliance', { grey: true });
 
 // ------------------------------------------------------------------ the betrayal: two clicks (the strip's flag, Betray)
 // (a fresh alliance cannot be broken before… it can: betray is open while the pact stands — the traitor's mark follows)
-const vidAt = (Date.now() - t0) / 1000;
+// (r0ze Q-VSW4-1 (a): NO script closes the card — the betrayal itself puts it away; the recording starts at the press)
 await page.locator(`#demo-goal [data-pact-nation="${ally}"]`).click();
 await page.locator('#war-pact-card [data-wp="betray"]').waitFor({ state: 'visible', timeout: 10_000 });
+const vidAt = (Date.now() - t0) / 1000;
 const clickAt = Date.now();
 await page.locator('#war-pact-card [data-wp="betray"]').click();
 let news = null;
@@ -156,7 +157,9 @@ for (let i = 0; i < 20 && !(news && news.kind === 'betray'); i++) { await sleep(
 const lag = Date.now() - clickAt;
 check(news?.kind === 'betray' && news.tone === 'betray', `the betrayal banner within ${lag} ms: "${news?.text?.replace(/\s+/g, ' ') ?? ''}"`);
 check(lag <= 1500, `… inside 1.5 s of the click (${lag} ms; the record is read every 0.7 s)`);
-await page.locator('#war-pact-card [data-wp="close"]').click({ timeout: 1500 }).catch(() => {});
+check(await page.locator('#war-pact-card').isHidden(), 'the betrayal put the pact card away by itself (no script closed it)');
+const strip = await page.locator('#demo-goal [data-wp-news="betrayMine"]').innerText().catch(() => '');
+check(/broke the pact|協定を破りました/.test(strip), `the result stays in the strip's line: "${strip}"`);
 await sleep(350); await shot('2-betrayal-moment');
 await sleep(500); await shot('3-betrayal-split');
 const played = await wf('w.played()');
@@ -232,9 +235,9 @@ if (!opt['no-same']) {
 const vid = await page.video()?.path?.().catch?.(() => null);
 await context.close();
 if (opt.video && vid) {
-  const out = `${opt.video}/betrayal-${tag}.webm`;
+  const out = `${opt.video}/betrayal-real-${tag}.webm`;
   try {
-    execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-ss', String(Math.max(0, vidAt + 0.6)), '-t', '3', '-i', vid, '-an', '-c:v', 'libvpx-vp9', '-b:v', '2M', out]);
+    execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-ss', String(Math.max(0, vidAt - 0.3)), '-t', '3', '-i', vid, '-an', '-c:v', 'libvpx-vp9', '-b:v', '2M', out]);
     say(`     video: ${out} (3 s from the betrayal, no audio track)`);
   } catch (e) { say(`     video: ffmpeg failed (${e.message}); raw kept at ${vid}`); renameSync(vid, `${opt.video}/raw-${tag}.webm`); }
   rmSync(videoDir, { recursive: true, force: true });

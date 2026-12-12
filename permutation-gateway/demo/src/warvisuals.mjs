@@ -483,3 +483,11 @@ export function bannerWords(e, { name = n => String(n), l = 'en', matchT = null 
     default: return null;
   }
 }
+
+/**
+ * (r0ze Q-VSW4-2 (a)) The stills' switch `?war-sight=all` (every nation's land in sight) takes effect ONLY with `?war-seed=N`,
+ * the measurement's own save slot — in a normal match it does nothing. `search`: the address's query. Pure.
+ */
+export function warSightAll(search = '') {
+  try { const q = new URLSearchParams(search); return q.get('war-sight') === 'all' && /^[1-9]\d{0,3}$/.test(q.get('war-seed') ?? ''); } catch { return false; }
+}
