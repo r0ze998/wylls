@@ -341,6 +341,32 @@ export function setLang(l) {
 }
 export const toggleLang = () => setLang(current === 'ja' ? 'en' : 'ja');
 
+/**
+ * (first-load-trim) English entries that come after the first load — the demo bundle's lazy part of the old server pages'
+ * dictionaries (demo/src/langsplit.mjs): `{group: {key: English}}`, merged into that group and the merged table. A key a
+ * dictionary already has keeps its English. If one of them was asked for while English was shown (it showed in Japanese),
+ * the page re-renders as on a switch. Returns the number of entries added.
+ */
+export function addEnglish(groups) {
+  let added = 0, seen = false;
+  for (const [g, entries] of Object.entries(groups ?? {})) {
+    const into = EN_GROUPS[g];
+    for (const [k, v] of Object.entries(entries ?? {})) {
+      if (into && !Object.prototype.hasOwnProperty.call(into, k)) into[k] = v;
+      if (EN[k] !== undefined) continue;
+      EN[k] = v; added++;
+      if (missed.delete(k)) seen = true;
+    }
+  }
+  if (seen && current === 'en') {
+    applyDocument();
+    for (const fn of listeners) {
+      try { fn(current); } catch (e) { console.error('lang listener:', e); }
+    }
+  }
+  return added;
+}
+
 // ================================================================== boot (browser only)
 // Module scripts run after the document is parsed: translate the static
 // markup now, and take the toggle's clicks for the whole page.
