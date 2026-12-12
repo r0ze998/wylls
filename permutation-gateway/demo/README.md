@@ -50,6 +50,15 @@ node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --pre-join   
   their own seconds; a failed fetch is retried under `../chunk-….mjs?retry=N`, the slot `build.mjs` fills). `check.mjs`
   fails if `__wyllsAftermath` or the vectors' `body_without_tail` field shows up in a first-load file. The world bundle's
   bytes change with it, so the demo's world id changes once (saved demo worlds start fresh, as with any world-bundle change).
+  The server pages' English (first-load-trim, −69 KiB, no change in play; world bundle and world id unchanged): `lang.mjs`
+  merges every English dictionary, also the lobby / inspector / faction drawers / pages ones
+  (`lang/en-{core,lobby,play,inspector,drawers,pages}.mjs`) of which the game page asks for only a few keys. `build.mjs`
+  splits those six (`src/langsplit.mjs`): a key stays in the first load if every word of it is in the bundle's own code
+  (built once more with the dictionaries empty), a world-side `demo-*.js` or a page's markup; the rest (≈ 630 keys, a
+  70 KiB chunk, `src/lang-rest-table.mjs`) is fetched once the page is idle (`src/lang-rest.mjs`) and merged by
+  `lang.mjs` `addEnglish` — a key asked for before that re-renders the page in English when it comes. `build.mjs`
+  prints the split; `check.mjs` fails if the chunk's mark `__wyllsLangRest` shows up in a first-load file. The
+  unbundled pages (local play, the server pages) keep every dictionary whole: the source table is empty.
   The WYL-16 path effects (economyfx, pathexplore, pathchron, diplomacyfx, pathfx-science, pathtiles-hud) are ONE
   dynamic chunk, `src/pathfx-lazy.mjs`, asked for by the first-load script as it runs (lazy-pathfx, Q-MQ66-6 (b);
   on a normal link it is in within seconds, on Slow 3G ≈ 5 s after the nation buttons): the

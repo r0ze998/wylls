@@ -18,6 +18,8 @@ import { parseArgs } from 'node:util';
 import { createHash } from 'node:crypto';
 import { coverHtml } from './src/loadcover.mjs';
 import { forwardScript } from './src/rootpage.mjs';
+import { SPLIT_GROUPS, splitDictionaries, corpusText } from './src/langsplit.mjs';
+import { EN_GROUPS } from '../../permutation-server/web/lang.mjs';   // (node: the dictionaries as written; the page's language is not read here)
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..', '..');
@@ -154,11 +156,36 @@ const rebase = {
     });
   },
 };
+// (first-load-trim) the old server pages' English dictionaries, split: the keys this bundle could ask for stay in their
+// module, the rest go to the lazy chunk src/lang-rest-table.mjs (src/langsplit.mjs). What the bundle could ask for is read
+// from the bundle itself, built once more here with those dictionaries left empty, plus the world bundle and the pages'
+// static markup.
+const PAGE_ENTRIES = { 'app.bundle': join(HERE, 'src', 'page-app.mjs'), 'agent-page.bundle': join(FRONTIER, 'agent-page.mjs') };
+const PAGE_OPTS = { bundle: true, splitting: true, format: 'esm', platform: 'browser', target: 'es2022', minify: true, legalComments: 'none', charset: 'utf8', entryNames: '[name]', chunkNames: 'chunk-[hash]', outExtension: { '.js': '.mjs' }, logLevel: 'error', tsconfigRaw: {} };
+const LANG_DIR = join(WEB, 'lang'), REST_TABLE = join(HERE, 'src', 'lang-rest-table.mjs');
+const langFile = g => join(LANG_DIR, `en-${g}.mjs`);
+const langSplit = await (async () => {
+  const blank = { name: 'demo-lang-blank', setup(b) { b.onLoad({ filter: /\/lang\/en-[\w-]+\.mjs$/ }, () => ({ loader: 'js', contents: 'export default {};' })); } };
+  const probe = await build({ ...PAGE_OPTS, entryPoints: PAGE_ENTRIES, outdir: join(OUT, 'frontier'), write: false, plugins: [blank] });
+  const texts = probe.outputFiles.map(f => f.text);
+  // (the world bundle and every world-side file beside it: demo-world.js, demo-mapchanges.js, …)
+  for (const f of await readdir(join(OUT, 'frontier'))) if (/^demo-[\w-]+\.js$/.test(f)) texts.push(await readFile(join(OUT, 'frontier', f), 'utf8'));
+  for (const d of [OUT, join(OUT, 'frontier')]) for (const f of await readdir(d)) if (f.endsWith('.html')) texts.push(await readFile(join(d, f), 'utf8'));
+  const groups = {};
+  for (const g of SPLIT_GROUPS) groups[g] = EN_GROUPS[g];
+  return splitDictionaries(groups, corpusText(texts.join('\n')), join(LANG_DIR, 'helpers.mjs'));
+})();
+const langPlugin = {
+  name: 'demo-lang-split',
+  setup(b) {
+    const files = new Map(SPLIT_GROUPS.map(g => [langFile(g), langSplit.eager[g]]));
+    b.onLoad({ filter: /\/lang\/en-[\w-]+\.mjs$/ }, a => (files.has(a.path) ? { loader: 'js', contents: files.get(a.path), resolveDir: LANG_DIR } : undefined));
+    b.onLoad({ filter: /\/lang-rest-table\.mjs$/ }, a => (a.path === REST_TABLE ? { loader: 'js', contents: langSplit.rest, resolveDir: LANG_DIR } : undefined));
+  },
+};
 const pageRes = await build({
-  entryPoints: { 'app.bundle': join(HERE, 'src', 'page-app.mjs'), 'agent-page.bundle': join(FRONTIER, 'agent-page.mjs') },
-  bundle: true, splitting: true, format: 'esm', platform: 'browser', target: 'es2022', minify: true, legalComments: 'none', charset: 'utf8',
-  outdir: join(OUT, 'frontier'), entryNames: '[name]', chunkNames: 'chunk-[hash]', outExtension: { '.js': '.mjs' },
-  plugins: [rebase], metafile: true, logLevel: 'error', tsconfigRaw: {},
+  ...PAGE_OPTS, entryPoints: PAGE_ENTRIES, outdir: join(OUT, 'frontier'),
+  plugins: [langPlugin, rebase], metafile: true,
 });
 // (fix-lp76, Q-LP76-2 (a): the path effects' chunk is asked for once more after a failed fetch, under a URL of its own —
 //  src/pathfx-load.mjs; esbuild named the chunk, so its file name is written into the loader's slot here)
@@ -302,6 +329,7 @@ const world = Object.values(res.metafile.outputs)[0].bytes;
 const pageOut = Object.values(pageRes.metafile.outputs).reduce((n, o) => n + o.bytes, 0), pageIn = Object.keys(pageRes.metafile.inputs).length;
 console.log(`walletless demo → ${relative(process.cwd(), OUT) || '.'}: ${files} files, ${(bytes / 1048576).toFixed(1)} MiB (world bundle ${(world / 1024).toFixed(0)} KiB), ${Date.now() - t0} ms`);
 console.log(`  page bundle: ${pageIn} modules → ${Object.keys(pageRes.metafile.outputs).length} files, ${(pageOut / 1024).toFixed(0)} KiB; css ${(cssIn / 1024).toFixed(0)} → ${(cssOut / 1024).toFixed(0)} KiB`);
+{ const c = Object.values(langSplit.counts); console.log(`  english split: ${c.reduce((n, x) => n + x.live, 0)} keys of the server pages' dictionaries in the first load, ${c.reduce((n, x) => n + x.rest, 0)} in the idle chunk (src/langsplit.mjs)`); }
 console.log(`  base ${opt.base ? `${opt.base} (404.html sends missing paths there)` : '(none: no 404.html; pass --base /wylls/ for GitHub Pages)'}`);
 console.log(`  link preview ${SITE ? `${SITE} (og:/twitter: tags in ${ogPages} pages, ${OG_IMAGE} ${(ogPng.length / 1024).toFixed(0)} KiB)` : '(none: pass --site-url https://… for og:/twitter: tags)'}`);
 console.log(`  world id ${WORLD_ID} (a save from another world build starts fresh)`);

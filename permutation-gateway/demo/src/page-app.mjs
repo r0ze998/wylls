@@ -116,6 +116,10 @@ if (globalThis.document) {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => startRelationsHud(document, { FS: fstate.FS }), { once: true });
   else startRelationsHud(document, { FS: fstate.FS });
 }
+// first-load-trim: the old server pages' English the game page never asks for is a chunk of its own (langsplit.mjs),
+// fetched once the page is idle — nothing on the first screen waits for it (lang-rest.mjs)
+import { startEnglishRest } from './lang-rest.mjs';
+if (globalThis.document) startEnglishRest();
 // path-effects / exploration (owner r0ze 2026-12-07 23:41): the fog lifting, newly explored tiles, the marker's moments
 // and its holding counter on the map — effects only (pathexplore.mjs)
 // (lazy-pathfx: a dynamic import, as the path-tiles above; it starts once the chunk is in and the page is parsed)
