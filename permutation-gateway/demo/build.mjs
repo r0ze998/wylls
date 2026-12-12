@@ -12,13 +12,14 @@
 // No server, no chain, no wallet, no RPC: the bundle is plain static files and works under any path prefix.
 import { build, transform } from 'esbuild';
 import { cp, mkdir, readFile, rm, writeFile, readdir, stat } from 'node:fs/promises';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { dirname, join, relative } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createHash } from 'node:crypto';
 import { coverHtml } from './src/loadcover.mjs';
 import { forwardScript } from './src/rootpage.mjs';
 import { SPLIT_GROUPS, splitDictionaries, corpusText } from './src/langsplit.mjs';
+import { EN_GROUPS } from '../../permutation-server/web/lang.mjs';   // (node: the dictionaries as written; the page's language is not read here)
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..', '..');
@@ -163,7 +164,7 @@ const langSplit = await (async () => {
   texts.push(worldSrc, await readFile(join(OUT, 'frontier', 'demo-mapchanges.js'), 'utf8'));
   for (const d of [OUT, join(OUT, 'frontier')]) for (const f of await readdir(d)) if (f.endsWith('.html')) texts.push(await readFile(join(d, f), 'utf8'));
   const groups = {};
-  for (const g of SPLIT_GROUPS) groups[g] = (await import(pathToFileURL(langFile(g)).href)).default;
+  for (const g of SPLIT_GROUPS) groups[g] = EN_GROUPS[g];
   return splitDictionaries(groups, corpusText(texts.join('\n')), join(LANG_DIR, 'helpers.mjs'));
 })();
 const langPlugin = {
