@@ -17,6 +17,9 @@
 //   reset   "Start over" asks first (dismiss: nothing changes), then clears the world (the nation picker again)
 //   crypto  a browser without WebCrypto Ed25519 (crypto.subtle stubbed): a notice that names the browsers to use and no
 //           join button; a page not on https: its own notice
+//   war3    (solo-war-p3, with --query war=1 only) set phrases, a pact the player accepts or makes and then betrays, the
+//           player's exile vote, and the T45 exile vote itself — all in the save (the clock moved on as in `long`): every
+//           reload replays the same pact log (no ReplayMismatch, `restore: resume`)
 // Every part: no request leaves the static host, no /h or /gw request over the network, no console / page / HTTP error,
 // and no "season" in the demo's words.
 import { chromium } from 'playwright-core';
@@ -225,6 +228,67 @@ if (PARTS.has('long')) {
   check(turnAfter >= turnBefore + turns, `the world caught up: turn ${turnBefore} → ${turnAfter}`);
   check(warm <= Math.max(cold, Number(opt.budget)), `resume within the cold load's time to the village (${warm} ≤ ${Math.max(cold, Number(opt.budget))} ms)`);
   await closeChecks(w, 'long');
+}
+
+// ------------------------------------------------------------------ (solo-war-p3) the war's phrases, betrayal and exile vote in the save
+if (PARTS.has('war3') && /(^|&)war=1(&|$)/.test(opt.query)) {
+  say(`\n[war3] ${srv.url} (${opt.lang})`);
+  const w = await open(), { page } = w;
+  await page.goto(START());
+  await join(page);
+  await villageShown(page);
+  const pact = body => page.evaluate(b => fetch('/gw/f/sample/pact', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then(r => r.json()), body);
+  const goal = () => page.evaluate(async () => (await globalThis.__wyllsDemo.world()).goal());
+  const pactLog = () => page.evaluate(async () => JSON.stringify((await globalThis.__wyllsDemo.world()).pactLog()));
+  /** The save's clock moved on `turns` turns, then a reload (the replay catches the world up, as `long`). */
+  const jump = async turns => {
+    await sleep(600);
+    const blob = await savedBlob(page);
+    await page.evaluate(t => sessionStorage.setItem('sw3-inject', t), JSON.stringify({ ...blob, w: blob.w + turns * 12_000 }));
+    await page.reload();
+    await villageShown(page);
+    for (let i = 0; i < 400; i++) { if ((await summary(page).catch(() => ({}))).me) break; await sleep(50); }
+  };
+  await w.context.addInitScript(() => { const t = sessionStorage.getItem('sw3-inject'); if (t !== null) { localStorage.setItem('wylls-demo-save', t); sessionStorage.removeItem('sw3-inject'); } });
+  const me = (await goal()).player;
+  const s1 = await pact({ op: 'say', to: (me + 1) % 6, phrase: 3 }), s2 = await pact({ op: 'say', to: null, phrase: '🤝' });
+  check(s1.ok && s2.ok, `two set phrases said at T0 (${s1.code ?? 'ok'}, ${s2.code ?? 'ok'})`);
+  await jump(14);
+  let g = await goal();
+  check(g.turn - g.posted >= 14, `the clock moved on: T${g.turn - g.posted}`);
+  // a pact: accept an AI's offer if one waits, else offer one to every AI nation and wait for a yes
+  let p = g.pact.pacts.find(x => x.a === me || x.b === me) ?? null;
+  const offer = g.pact.offers.find(o => o.to === me);
+  if (!p && offer) { const r = await pact({ op: 'accept', offer: offer.id }); if (r.ok) p = r.pact; }
+  if (!p) for (const n of [0, 1, 2, 3, 4, 5].filter(x => x !== me)) await pact({ op: 'offer', to: n, kind: 'truce' });
+  for (let i = 0; i < 40 && !p; i++) { await sleep(1000); g = await goal(); p = g.pact.pacts.find(x => x.a === me || x.b === me) ?? null; }
+  check(!!p, `a pact of the player's (${p ? `${p.kind} with ${p.a === me ? p.b : p.a}` : 'none'})`);
+  const v = await pact({ op: 'vote', to: (me + 2) % 6 });
+  check(v.ok, `the player's exile vote (${v.code ?? `for ${(me + 2) % 6}`})`);
+  const b = p ? await pact({ op: 'betray', pact: p.id }) : { ok: false, code: 'NoPact' };
+  check(b.ok, `the player betrays the pact (mark ${b.mark ?? b.code})`);
+  await pact({ op: 'say', to: p ? (p.a === me ? p.b : p.a) : (me + 1) % 6, phrase: 4 });
+  await jump(36);
+  g = await goal();
+  const log = JSON.parse(await pactLog());
+  check(g.turn - g.posted >= 45 || !!g.result, `the clock moved past T45: T${g.turn - g.posted}${g.result ? ` (match over: ${g.result.state})` : ''}`);
+  check(log.filter(x => x.kind === 'say' && x.a === me).length >= 3, `the player's phrases are in the replayed log (${log.filter(x => x.kind === 'say' && x.a === me).length})`);
+  check(log.some(x => x.kind === 'say' && x.a !== me), `the AI nations spoke (${log.filter(x => x.kind === 'say' && x.a !== me).length} phrases)`);
+  check(log.some(x => x.kind === 'betray' && x.a === me), 'the player\'s betrayal is in the replayed log');
+  const ex = log.find(x => x.kind === 'exile-vote');
+  check(!!ex || (g.result && g.result.bell - g.posted < 45), `the exile vote is in the replayed log (${ex ? `exiled ${ex.b}, votes ${JSON.stringify(ex.counts)}, the player's ${ex.votes?.[me]}` : 'none'})`);
+  if (ex) check(ex.votes[me] === (me + 2) % 6, 'the player\'s saved vote was counted');
+  check((await saveState(page)).restore === 'resume', 'restored from the save (no ReplayMismatch)');
+  result.war3 = { T: g.turn - g.posted, says: log.filter(x => x.kind === 'say').length, betrayals: log.filter(x => x.kind === 'betray').length, exile: ex ? { exiled: ex.b, counts: ex.counts } : null };
+  await shot(page, 'war3-after-jump');
+  const before = await pactLog();
+  await page.reload();
+  await villageShown(page);
+  for (let i = 0; i < 400; i++) { if ((await summary(page).catch(() => ({}))).me) break; await sleep(50); }
+  const after = await pactLog();
+  const A = JSON.parse(before), B = JSON.parse(after);
+  check(JSON.stringify(B.slice(0, A.length)) === JSON.stringify(A) && (await saveState(page)).restore === 'resume', `one more reload: the same pact log again (${A.length} entries → ${B.length}, the first ${A.length} identical)`);
+  await closeChecks(w, 'war3');
 }
 
 // ------------------------------------------------------------------ a damaged / old / differing save → a fresh world, said

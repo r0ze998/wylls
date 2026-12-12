@@ -119,6 +119,12 @@ if (await cardFor('Relations row')) { await shot(page, '3-card-from-relations');
 await page.locator('#demo-rel-btn').click().catch(() => {});
 await scan('offers');
 g = await skipUntil(x => x.pact.pacts.filter(p => p.a === ME || p.b === ME).length >= 1 && !x.pact.offers.some(o => o.from === ME), 4);
+// (solo-war-p3: the persona AIs may turn both down — PR 2's minimal AI said yes 70 %: the player asks the other nations too, as a player would)
+for (let round = 0; round < 4 && !g.pact.pacts.some(p => p.kind === 'ally' && (p.a === ME || p.b === ME)); round++) {
+  for (const n of rivals) await page.evaluate(async b => fetch('/gw/f/sample/pact', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }), { op: 'offer', to: n, kind: 'ally' });
+  g = await skipUntil(x => x.pact.pacts.some(p => p.kind === 'ally' && (p.a === ME || p.b === ME)) || !x.pact.offers.some(o => o.from === ME), 4);
+  if (!g.pact.pacts.some(p => p.kind === 'ally' && (p.a === ME || p.b === ME))) g = await skipUntil(() => false, 3);
+}
 const allies = g.pact.pacts.filter(p => p.kind === 'ally' && (p.a === ME || p.b === ME)).map(p => (p.a === ME ? p.b : p.a));
 check(allies.length >= 1, `the AI answered in 1–2 turns: allies ${JSON.stringify(allies)}; log ${g.pact.log.filter(x => ['accept', 'decline'].includes(x.kind)).map(x => `${x.kind}:${x.a}`).join(' ')}`);
 await sleep(1200);
@@ -138,7 +144,8 @@ if (check(!!offerIn, `an AI nation offered the player a pact (${offerIn ? `${off
 }
 
 // ------------------------------------------------------------------ gift and joint attack to an ally
-const ally = allies[0];
+// (solo-war-p3: the alliance of T10 may have run out or been broken by its persona by now — the ally standing now)
+const ally = (await goal()).pact.pacts.filter(p => p.kind === 'ally' && (p.a === ME || p.b === ME)).sort((a, b) => b.end - a.end).map(p => (p.a === ME ? p.b : p.a))[0] ?? allies[0];
 await page.locator(`#demo-goal [data-pact-nation="${ally}"]`).click();
 if (await cardFor('ally')) {
   const s = await press('gift', 'gift');
@@ -150,7 +157,7 @@ if (await cardFor('ally')) {
 }
 // ------------------------------------------------------------------ betray an ally
 g = await goal();
-const victim = g.pact.pacts.filter(p => p.kind === 'ally' && (p.a === ME || p.b === ME)).map(p => (p.a === ME ? p.b : p.a))[0];
+const victim = g.pact.pacts.filter(p => p.kind === 'ally' && (p.a === ME || p.b === ME)).sort((a, b) => b.end - a.end).map(p => (p.a === ME ? p.b : p.a))[0];
 await page.locator(`#demo-goal [data-pact-nation="${victim}"]`).click();
 if (await cardFor('betray')) {
   const s = await press('betray', 'betray');
@@ -179,12 +186,17 @@ await shot(page, '9-reloaded');
 
 // ------------------------------------------------------------------ the battle: allies on one tile do not fight; betrayed, they do
 g = await goal();
-let partner = g.pact.pacts.filter(p => p.a === ME || p.b === ME).map(p => (p.a === ME ? p.b : p.a))[0] ?? null;
+let partner = g.pact.pacts.filter(p => p.a === ME || p.b === ME).sort((a, b) => b.end - a.end).map(p => (p.a === ME ? p.b : p.a))[0] ?? null;
 if (partner === null) {
   // (every pact used up: offer one more, as the player would)
-  for (const n of [0, 1, 3, 4, 5].filter(x => x !== ME && x !== victim)) await page.evaluate(async b => fetch('/gw/f/sample/pact', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }), { op: 'offer', to: n, kind: 'truce' });
-  g = await skipUntil(x => x.pact.pacts.some(p => p.a === ME || p.b === ME), 4);
-  partner = g.pact.pacts.filter(p => p.a === ME || p.b === ME).map(p => (p.a === ME ? p.b : p.a))[0] ?? null;
+  // (solo-war-p3: the persona AIs may have ended or broken the other pacts, and the player's own mark blocks a new one
+  //  for 10 turns — Q-SW2-3: wait it out, then ask every nation for a truce, a few rounds)
+  g = await skipUntil(x => !(x.pact.traitor?.[ME] > x.turn), 12);
+  for (let round = 0; round < 3 && !g.pact.pacts.some(p => p.a === ME || p.b === ME); round++) {
+    for (const n of [0, 1, 3, 4, 5].filter(x => x !== ME)) await page.evaluate(async b => fetch('/gw/f/sample/pact', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }), { op: 'offer', to: n, kind: 'truce' });
+    g = await skipUntil(x => x.pact.pacts.some(p => p.a === ME || p.b === ME), 4);
+  }
+  partner = g.pact.pacts.filter(p => p.a === ME || p.b === ME).sort((a, b) => b.end - a.end).map(p => (p.a === ME ? p.b : p.a))[0] ?? null;
 }
 if (check(partner !== null, `a nation still in a pact with the player: ${partner}`)) {
   const stand = await live((w, a) => {
@@ -197,11 +209,24 @@ if (check(partner !== null, `a nation still in a pact with the player: ${partner
   await skipUntil(() => false, 3);
   check(JSON.stringify(await troops()) === '[300,300]', `allied, one tile: no battle (${JSON.stringify(await troops())})`);
   await page.evaluate(x => { const m = globalThis.__wyllsDemo.modules['fstate.mjs']; m.FS.selected = { kind: 'tile', p: x.p, q: x.q, idx: x.tile }; m.invalidate('map', 'panel', 'tabs'); }, stand);
-  await page.locator(`#demo-goal [data-pact-nation="${partner}"]`).click();
-  if (await cardFor('battle betrayal')) { const s = await press('betray', 'battle betrayal'); check(/broke the pact|協定を破りました/.test(s), `two clicks → betrayed ${partner}`); await closeCard(); }
+  // (solo-war-p3: the partner's persona may end the pact itself in those turns, or the pact runs out now — then the
+  //  betrayal's battle is the unit test's, test/web-frontier-war-pact.test.mjs, and this run says so. The page's clock
+//  runs while the browser is driven, so the pact must have a few turns left)
+  const gs = await goal(), still = gs.pact.pacts.some(p => ((p.a === ME && p.b === partner) || (p.b === ME && p.a === partner)) && p.end - gs.turn >= 6) && gs.pact.T < gs.pact.lastBell - 6;
+  if (!still) say(`     (${partner}'s pact ended or runs out now — or the last bell (T60) is about to end it —, before the player could betray it: the battle part is skipped)`);
+  else await page.locator(`#demo-goal [data-pact-nation="${partner}"]`).click();
+  if (still && await cardFor('battle betrayal')) {
+    // (solo-war-p3: a persona may break the pact first — the same battle follows, the betrayer the other side)
+    const betrayedFirst = async () => (await live((w, a) => w.pactLog().some(x => x.kind === 'betray' && x.a === a.partner && x.b === a.me && x.bell >= a.from), { partner, me: ME, from: gs.turn }));
+    let first = await betrayedFirst();
+    const s = first ? '' : await press('betray', 'battle betrayal');
+    first = first || (!/broke the pact|協定を破りました/.test(s) && await betrayedFirst());
+    check(/broke the pact|協定を破りました/.test(s) || first, first ? `${partner} (its persona) betrayed the player first: "${s}"` : `two clicks → betrayed ${partner}`);
+    await closeCard();
+  }
   let t = await troops();
-  for (let i = 0; i < 6 && t[0] === 300 && t[1] === 300; i++) { await page.evaluate(() => globalThis.__wyllsDemo.skip(12_000)); await sleep(200); t = await troops(); }
-  check(t[0] < 300 && t[1] < 300, `the betrayal's battle: ${JSON.stringify(t)} (the player's host lost more: the mark's × 1/0.7)`);
+  for (let i = 0; still && i < 6 && t[0] === 300 && t[1] === 300; i++) { await page.evaluate(() => globalThis.__wyllsDemo.skip(12_000)); await sleep(200); t = await troops(); }
+  if (still) check(t[0] < 300 && t[1] < 300, `the betrayal's battle: ${JSON.stringify(t)} (the player's host lost more: the mark's × 1/0.7)`);
   await sleep(1500);
   await shot(page, '10-battle');
 }
