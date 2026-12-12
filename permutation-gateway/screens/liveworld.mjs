@@ -218,6 +218,10 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
    *  world seed (each seed another match); 0 without war. */
   function warDelay(n) { return WAR && WAR.paceJitter > 0 ? pick(WAR.paceJitter + 1, 'war-pace', n) : 0; }
   const warOpt = (k, o) => (WAR ? { ...WAR[k], ...(o && typeof o === 'object' ? o : {}) } : o);
+  // (solo-war-p2, owner Q-SW1-5 (a): the war's cheaper departure — a Depart charges WAR.departStamina instead of the
+  //  32-step march's 74 (cap 120 unchanged, so the kernel's StaminaAboveCap input check holds); the goal record's
+  //  war.rules carries it and the page's march buttons read it. Without war: the program's 74)
+  const DEPART_ST = WAR ? WAR.departStamina : R.DEPART_STAMINA;
   goal = warOpt('goal', goal); science = science && warOpt('science', science); economy = economy && warOpt('economy', economy);
   exploration = exploration && warOpt('exploration', exploration); diplomacy = diplomacy && warOpt('diplomacy', diplomacy);
   const K = kernel();
@@ -1028,7 +1032,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       if (inTransit(x.H, e.id)) continue;
       const here = tileHex(at.p, at.q, e.tile), goal = x.dest ?? EXP.marker;
       if (here.q === goal.hex.q && here.r === goal.hex.r) continue;
-      if (R.staminaAt(e.staminaValue, e.staminaBell, b) < R.DEPART_STAMINA || b < e.readyBell) continue;
+      if (R.staminaAt(e.staminaValue, e.staminaBell, b) < DEPART_ST || b < e.readyBell) continue;
       // (the kernel's own route may be longer than the walk: a shorter leg when a march of this one is refused)
       for (const steps of [R.MAX_PATH_STEPS - 4, 22, 16, 10]) {
         const leg = exploreLeg(here, steps, x.H.faction, goal);
@@ -1867,19 +1871,19 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
         if (e.pendOp !== OP.NONE) return no('HostBusy');
         if (inTransit(H, d.host_id)) return no('HostInTransit');
         if (b < e.readyBell) return no('Cooldown', 'the host fought and cannot depart this bell');
-        if (R.staminaAt(e.staminaValue, e.staminaBell, b) < R.DEPART_STAMINA) return no('Cooldown', `a march needs stamina ${R.DEPART_STAMINA}`);
+        if (R.staminaAt(e.staminaValue, e.staminaBell, b) < DEPART_ST) return no('Cooldown', `a march needs stamina ${DEPART_ST}`);
         if (d.arrive_bell < b + R.MIN_ARRIVAL_LEAD_BELLS || d.arrive_bell > b + R.MAX_ARRIVAL_LEAD_BELLS || d.arrive_bell >= SEASON.endBell) return no('ArrivalBell');
         if (BigInt(d.tip) < TIP_MIN) return no('TipTooLow');
         if (!(d.transit_slot >= 0 && d.transit_slot < R.TRANSIT_SLOTS)) return no('BadData');
         if (H.transit[d.transit_slot]) return no('TransitState', 'that transit record is in use (four marches of a village are out at most)');
         R.touchHolding(H, t);
         const root = toHex(sealRootOf(d.commit, sealCtHash(d.seal)));
-        e.pendOp = OP.SPEND; e.pendBell = b; e.opB = R.DEPART_STAMINA;
+        e.pendOp = OP.SPEND; e.pendBell = b; e.opB = DEPART_ST;
         H.transit[d.transit_slot] = { ...FREE_TRANSIT, state: TS.DEPARTED, unit: e.unit, faction: e.faction, originTile: e.tile, originP: pv.p, originQ: pv.q, hostId: BigInt(d.host_id), departBell: b, arriveBell: d.arrive_bell,
-          departTs: Math.floor(t), depMass: e.troops, marchStamina: R.DEPART_STAMINA, dealtBps: R.dealtBps(e.faction, true), sealRoot: root, tip: BigInt(d.tip), flags: TF.FEE | TF.BOND };
+          departTs: Math.floor(t), depMass: e.troops, marchStamina: DEPART_ST, dealtBps: R.dealtBps(e.faction, true), sealRoot: root, tip: BigInt(d.tip), flags: TF.FEE | TF.BOND };
         H.escrow += BigInt(d.tip) + BigInt(SEASON.marchFee) + BigInt(SEASON.sealBond);
         H.citizen.arrivals++;
-        emit(30, b, { host_id: BigInt(d.host_id), origin_p: pv.p, origin_q: pv.q, origin_tile: e.tile, depart_bell: b, arrive_bell: d.arrive_bell, dep_mass: e.troops, march_stamina: R.DEPART_STAMINA, tip: BigInt(d.tip),
+        emit(30, b, { host_id: BigInt(d.host_id), origin_p: pv.p, origin_q: pv.q, origin_tile: e.tile, depart_bell: b, arrive_bell: d.arrive_bell, dep_mass: e.troops, march_stamina: DEPART_ST, tip: BigInt(d.tip),
           seal_root: hexBytes(root), commit: Uint8Array.from(d.commit), seal: Uint8Array.from(d.seal) });
         return done();
       });
@@ -2130,7 +2134,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       const e = at && entryOf(at, n.id);
       if (!e) { if (!inTransit(H, n.id)) n.at = Infinity; continue; }   // lost: it marches no more
       // (a neighbour gives no order the program would refuse: it waits while its host forms, rests or its province lags)
-      if (e.state !== ES.ROSTER || e.pendOp !== OP.NONE || inTransit(H, n.id) || b < e.readyBell || R.staminaAt(e.staminaValue, e.staminaBell, b) < R.DEPART_STAMINA || !R.residentOk(at.resolvedNext, b)) continue;
+      if (e.state !== ES.ROSTER || e.pendOp !== OP.NONE || inTransit(H, n.id) || b < e.readyBell || R.staminaAt(e.staminaValue, e.staminaBell, b) < DEPART_ST || !R.residentOk(at.resolvedNext, b)) continue;
       // out: an open tile of the viewer's province nobody stands on; home: its own village
       let dest, plan = null;
       // (walletless demo, `nations`: the neighbours march into the viewer's own province once there is one — the one

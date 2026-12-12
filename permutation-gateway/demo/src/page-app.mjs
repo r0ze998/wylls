@@ -135,7 +135,8 @@ if (globalThis.document) pathFxChunk().then(({ startBigBuildings }) => startBigB
 // solo-war-p2 (wylls-solo-mvp-handoff.md PR 2): the war's pact buttons — ally / truce / joint attack / gift / betray, two
 // clicks from a rival village, the war strip's nations row or the Relations card — and the war's cheaper departure for
 // the march buttons (fmarch.mjs setDepartStamina, from the goal record). A chunk of its own, fetched only with ?war=1
+import { setDepartStamina } from '../../../permutation-server/web/frontier/fmarch.mjs';
 import { factionName } from '../../../permutation-server/web/frontier/fi18n.mjs';
 import { NATION_FILL } from '../../../permutation-server/web/frontier/palette.mjs';
 import { lang as pageLang } from '../../../permutation-server/web/lang.mjs';
-if (globalThis.document && new URLSearchParams(globalThis.location?.search ?? '').get('war') === '1') import('./warpact-hud.mjs').then(m => whenParsed(() => m.startWarPacts(document, { lang: pageLang, factionName, fill: NATION_FILL, sigil: rowSigil, flag: flagSvg, invalidate: fstate.invalidate }))).catch(() => {});
+if (globalThis.document && new URLSearchParams(globalThis.location?.search ?? '').get('war') === '1') import('./warpact-hud.mjs').then(m => whenParsed(() => m.startWarPacts(document, { lang: pageLang, factionName, fill: NATION_FILL, sigil: rowSigil, flag: flagSvg, setDepartStamina, invalidate: fstate.invalidate }))).catch(() => {});
