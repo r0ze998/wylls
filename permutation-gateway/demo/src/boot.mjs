@@ -136,6 +136,8 @@ function world() {
     // (path-map-changes: the world side of the map changes is its own file — build.mjs bundles it as
     //  frontier/demo-mapchanges.js —, fetched beside the kernel; pmc-enable: on every page but ?mapchanges=0)
     const mc = MAP_CHANGES ? await import('./demo-mapchanges.js') : null, mapChanges = mc ? { attach: mc.attachMapChanges } : false;
+    // (solo-war-p2: the war's pacts — screens/pactworld.mjs, built as frontier/demo-pacts.js — fetched only with ?war=1)
+    if (WAR) WAR_OPT.pacts = (await import('./demo-pacts.js')).attachPacts;
     W.setLiveStorage(true);
     const live = createLive({ viewer: v, stage: 'none', opening: true, water: WATER_ON, territory: true, nations: true, landUpkeep: true, landClaim: true, travelers: true, camps: true, goal: true, science: true, economy: true, exploration: true, diplomacy: true, plots: true, turn: DEMO.turnSecs, delay: DEMO.delaySecs, smallStart: true, mapChanges, ...WAR_OPT, landMs: DEMO.landMs, ...ECON_OPT });
     return { v, live };

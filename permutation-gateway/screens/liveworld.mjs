@@ -202,7 +202,7 @@ const REFUSED_TEXT = Object.freeze({
 /** (workstream 07) The keyless sample world's fee payer: a 32-byte name made from no key. */
 export const KEYLESS_FEE_PAYER = toBase58(new Uint8Array(32).fill(0x5c));
 
-export function createLive({ viewer, stage = 'holding', territory = false, turn = LIVE.TURN_SECS, delay = LIVE.DELAY, landMs = LIVE.LAND_MS, wall = () => Date.now(), seed = LIVE.SEED, neighbours = true, paused = false, stores = null, opening = false, claims = false , keyless = false, nations = false, landUpkeep = false, landClaim = false, goal = false, war = false, smallStart = false, camps = false, travelers = false, water = false, plots = false, science = false, economy = false, exploration = false, diplomacy = false, mapChanges = false } = {}) {
+export function createLive({ viewer, stage = 'holding', territory = false, turn = LIVE.TURN_SECS, delay = LIVE.DELAY, landMs = LIVE.LAND_MS, wall = () => Date.now(), seed = LIVE.SEED, neighbours = true, paused = false, stores = null, opening = false, claims = false , keyless = false, nations = false, landUpkeep = false, landClaim = false, goal = false, war = false, pacts = false, smallStart = false, camps = false, travelers = false, water = false, plots = false, science = false, economy = false, exploration = false, diplomacy = false, mapChanges = false } = {}) {
   // (`landClaim` plays on the land of `landUpkeep`)
   if (landClaim) landUpkeep = true;
   // (small-start, owner r0ze 2026-12-10 11:15 — the walletless demo: a one-tile start and a free tile for every completed
@@ -218,6 +218,10 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
    *  world seed (each seed another match); 0 without war. */
   function warDelay(n) { return WAR && WAR.paceJitter > 0 ? pick(WAR.paceJitter + 1, 'war-pace', n) : 0; }
   const warOpt = (k, o) => (WAR ? { ...WAR[k], ...(o && typeof o === 'object' ? o : {}) } : o);
+  // (solo-war-p2, owner Q-SW1-5 (a): the war's cheaper departure — a Depart charges WAR.departStamina instead of the
+  //  32-step march's 74 (cap 120 unchanged, so the kernel's StaminaAboveCap input check holds); the goal record's
+  //  war.rules carries it and the page's march buttons read it. Without war: the program's 74)
+  const DEPART_ST = WAR ? WAR.departStamina : R.DEPART_STAMINA;
   goal = warOpt('goal', goal); science = science && warOpt('science', science); economy = economy && warOpt('economy', economy);
   exploration = exploration && warOpt('exploration', exploration); diplomacy = diplomacy && warOpt('diplomacy', diplomacy);
   const K = kernel();
@@ -289,7 +293,9 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   // (`landClaim` + `goal`, verify-pr316: the flag castles still change hands by conquest — arrival and battle — as the
   //  real flag keeps do; every other tile is claimed. `castleTiles` is filled when the goal is made, below)
   const castleTiles = new Map();
-  const resolveField = (state, pv, b, opts) => { const r = resolveTerritory(state, pv, b, landClaim ? { ...opts, arrival: castleTiles.get(key(pv.p, pv.q)) ?? false } : opts); landNote(pv, r.changes ?? [], b); return r; };
+  // (solo-war-p2: an ally's host standing alone on its partner's flag castle defends it, it does not take it — pactworld.mjs held)
+  const castleArrival = (pv, state, b) => { const c = castleTiles.get(key(pv.p, pv.q)) ?? false; return c && PACT ? PACT.held(pv, state, c, b) : c; };
+  const resolveField = (state, pv, b, opts) => { const r = resolveTerritory(state, pv, b, landClaim ? { ...opts, arrival: castleArrival(pv, state, b) } : opts); landNote(pv, r.changes ?? [], b); return r; };
   /** The land's upkeep settled up to `t` (TerritoryPlayer settle_upkeep from the first village's food): every claim settles first (T-5). */
   function settleLandUpkeep(b, t) {
     const food = ME.stores[R.RES.Food];
@@ -1028,7 +1034,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       if (inTransit(x.H, e.id)) continue;
       const here = tileHex(at.p, at.q, e.tile), goal = x.dest ?? EXP.marker;
       if (here.q === goal.hex.q && here.r === goal.hex.r) continue;
-      if (R.staminaAt(e.staminaValue, e.staminaBell, b) < R.DEPART_STAMINA || b < e.readyBell) continue;
+      if (R.staminaAt(e.staminaValue, e.staminaBell, b) < DEPART_ST || b < e.readyBell) continue;
       // (the kernel's own route may be longer than the walk: a shorter leg when a march of this one is refused)
       for (const steps of [R.MAX_PATH_STEPS - 4, 22, 16, 10]) {
         const leg = exploreLeg(here, steps, x.H.faction, goal);
@@ -1334,6 +1340,10 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     for (const pv of provinces.values()) for (const o of territoryFor(pv).owners) if (o >= 0 && o < G.NATIONS) out[o]++;
     return out;
   }
+  // ------------------------------------------------------------------ the war's pacts (`war` + `pacts`, solo-war-p2)
+  // (alliance, truce, joint attack, gift, betrayal — POST /gw/f/sample/pact; screens/pactworld.mjs attachPacts, its own
+  //  bundle that the page fetches only with ?war=1 — the classic page's first load carries none of it. Off without both)
+  const PACT = WAR && typeof pacts === 'function' ? pacts({ WAR, GOAL, R, hostId, provinces, castleTiles, pick, put, scriptMarch: (...a) => scriptMarch(...a), inTransit: (H, id) => inTransit(H, id), all: () => all(), me: () => ME, bellOf }) : null;
   /** At T = guardsLeaveAt (the first npc step at or after it): every castle's starting guard that still stands on it disbands. */
   function warGuards(b) {
     if (!WAR || !GOAL || GOAL.posted === null || GOAL.result || WAR_ST.guardsLeft !== null || !DW.guardsGone(b, GOAL.posted, WAR)) return;
@@ -1446,6 +1456,8 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       paths: WP.WIN_PATHS.filter(p => p.key === 'territory' || (p.key === 'science' && SCI) || (p.key === 'economy' && ECO) || (p.key === 'exploration' && EXP) || (p.key === 'diplomacy' && DIP)).map(p => p.key), favours: WP.NATION_PATHS.map(x => x.path),
       ...(DIP ? { diplomacy: diploRecord(b) } : {}),
       ...(WAR ? { war: DW.warRecord(WAR, b, GOAL.posted, WAR_ST.guardsLeft) } : {}),
+      // (solo-war-p2: the pacts — who is allied, offers, joint attacks, marks; the page's pact buttons read it)
+      ...(PACT ? { pact: PACT.record(b) } : {}),
       ...(MC ? { mapChanges: MC.record(t) } : {}),
       // (water-rules: the rules' numbers and the player's own fish, for the card's one line — display only)
       ...(WATER ? { water: { ...WATER, own: ME ? fishOf(ME) : null } } : {}),
@@ -1861,19 +1873,19 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
         if (e.pendOp !== OP.NONE) return no('HostBusy');
         if (inTransit(H, d.host_id)) return no('HostInTransit');
         if (b < e.readyBell) return no('Cooldown', 'the host fought and cannot depart this bell');
-        if (R.staminaAt(e.staminaValue, e.staminaBell, b) < R.DEPART_STAMINA) return no('Cooldown', `a march needs stamina ${R.DEPART_STAMINA}`);
+        if (R.staminaAt(e.staminaValue, e.staminaBell, b) < DEPART_ST) return no('Cooldown', `a march needs stamina ${DEPART_ST}`);
         if (d.arrive_bell < b + R.MIN_ARRIVAL_LEAD_BELLS || d.arrive_bell > b + R.MAX_ARRIVAL_LEAD_BELLS || d.arrive_bell >= SEASON.endBell) return no('ArrivalBell');
         if (BigInt(d.tip) < TIP_MIN) return no('TipTooLow');
         if (!(d.transit_slot >= 0 && d.transit_slot < R.TRANSIT_SLOTS)) return no('BadData');
         if (H.transit[d.transit_slot]) return no('TransitState', 'that transit record is in use (four marches of a village are out at most)');
         R.touchHolding(H, t);
         const root = toHex(sealRootOf(d.commit, sealCtHash(d.seal)));
-        e.pendOp = OP.SPEND; e.pendBell = b; e.opB = R.DEPART_STAMINA;
+        e.pendOp = OP.SPEND; e.pendBell = b; e.opB = DEPART_ST;
         H.transit[d.transit_slot] = { ...FREE_TRANSIT, state: TS.DEPARTED, unit: e.unit, faction: e.faction, originTile: e.tile, originP: pv.p, originQ: pv.q, hostId: BigInt(d.host_id), departBell: b, arriveBell: d.arrive_bell,
-          departTs: Math.floor(t), depMass: e.troops, marchStamina: R.DEPART_STAMINA, dealtBps: R.dealtBps(e.faction, true), sealRoot: root, tip: BigInt(d.tip), flags: TF.FEE | TF.BOND };
+          departTs: Math.floor(t), depMass: e.troops, marchStamina: DEPART_ST, dealtBps: R.dealtBps(e.faction, true), sealRoot: root, tip: BigInt(d.tip), flags: TF.FEE | TF.BOND };
         H.escrow += BigInt(d.tip) + BigInt(SEASON.marchFee) + BigInt(SEASON.sealBond);
         H.citizen.arrivals++;
-        emit(30, b, { host_id: BigInt(d.host_id), origin_p: pv.p, origin_q: pv.q, origin_tile: e.tile, depart_bell: b, arrive_bell: d.arrive_bell, dep_mass: e.troops, march_stamina: R.DEPART_STAMINA, tip: BigInt(d.tip),
+        emit(30, b, { host_id: BigInt(d.host_id), origin_p: pv.p, origin_q: pv.q, origin_tile: e.tile, depart_bell: b, arrive_bell: d.arrive_bell, dep_mass: e.troops, march_stamina: DEPART_ST, tip: BigInt(d.tip),
           seal_root: hexBytes(root), commit: Uint8Array.from(d.commit), seal: Uint8Array.from(d.seal) });
         return done();
       });
@@ -1981,7 +1993,10 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     const arrivals = built.args.arrivals, arrPos = arrivals.map(a => recs.findIndex(r => r && r.present === 1 && same(r.hostId, a.id)));
     const garrisons = built.args.garrisons.map(g => ({ ...g, site: g.faction === R.NEUTRAL && same(g.id, campId(pv.camp.gen)) ? R.CAMP_SITE : hostParts(g.id).site }));
     const camp = { ...pv.camp };
+    // (solo-war-p2: a marked nation's defence and the joint attacks' arrivals — pactworld.mjs before / after)
+    const pactSnap = PACT?.before(pv, b) ?? null;
     const ap = R.applyOutcome(pv, { bell: b, residents: built.args.residents, arrivals, garrisons, arrPos, camp }, outcome, { withdrawalRestarts: !!proto });
+    PACT?.after(pv, b, pactSnap, recs);
     if (DIP && DIP.start !== null) diploClash(b, built.args.residents, built.args.arrivals, outcome.fighters);
     R.settleBell(pv, b);
     const battleTiles = [...built.args.residents, ...built.args.arrivals].filter(f => outcome.fighters.some(x => same(x.id, f.id) && x.engaged)).map(f => f.tile);
@@ -2121,7 +2136,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       const e = at && entryOf(at, n.id);
       if (!e) { if (!inTransit(H, n.id)) n.at = Infinity; continue; }   // lost: it marches no more
       // (a neighbour gives no order the program would refuse: it waits while its host forms, rests or its province lags)
-      if (e.state !== ES.ROSTER || e.pendOp !== OP.NONE || inTransit(H, n.id) || b < e.readyBell || R.staminaAt(e.staminaValue, e.staminaBell, b) < R.DEPART_STAMINA || !R.residentOk(at.resolvedNext, b)) continue;
+      if (e.state !== ES.ROSTER || e.pendOp !== OP.NONE || inTransit(H, n.id) || b < e.readyBell || R.staminaAt(e.staminaValue, e.staminaBell, b) < DEPART_ST || !R.residentOk(at.resolvedNext, b)) continue;
       // out: an open tile of the viewer's province nobody stands on; home: its own village
       let dest, plan = null;
       // (walletless demo, `nations`: the neighbours march into the viewer's own province once there is one — the one
@@ -2207,7 +2222,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       for (const H of all()) if (H.explore && H.explore.bell <= b) settleExplore(H, t);
       goalJudge(b, t);
     }],
-    ['npc', b => bs(b) + LIVE.NPC_AT, (b, t) => { npcOrders(b, t); proto?.script(b, t); goalWave(b, t); warGuards(b); scienceStep(b, t); econOpen(b, t); econStep(b, t); exploreStep(b, t); diploStep(b, t); }],
+    ['npc', b => bs(b) + LIVE.NPC_AT, (b, t) => { npcOrders(b, t); proto?.script(b, t); goalWave(b, t); warGuards(b); scienceStep(b, t); econOpen(b, t); econStep(b, t); exploreStep(b, t); diploStep(b, t); PACT?.step(b, t); }],
     // (`landUpkeep`: once a turn, after the turn's resolve, as a keeper settles the land's upkeep)
     ...(landUpkeep ? [['land', b => bs(b) + LIVE.NPC_AT + 10, (b, t) => { settleLand(b, t); npcClaims(b, t); }]] : []),
     // (small-start: the buildings done since the last look give their free tiles — ten looks a turn, at fixed world times,
@@ -2446,6 +2461,8 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       if (proto && method === 'POST' && path === '/gw/f/proto/land') return answer(proto.route(body, Math.floor(now()), orders));
       if (TRAVEL && method === 'POST' && path === '/gw/f/sample/trade') { const r = travelTrade(body, now()); orders.push({ name: 'TravelerTrade', ok: r.ok, code: r.code ?? null, turn: bellOf(now()) }); return answer(r); }
       if (ECO && method === 'POST' && path === '/gw/f/sample/caravan') { const r = econSend(body, now()); orders.push({ name: 'CaravanSend', ok: r.ok, code: r.code ?? null, turn: bellOf(now()) }); return answer(r); }
+      // (solo-war-p2: the war's pacts — one route, saved and replayed as every sample order)
+      if (PACT && method === 'POST' && path === '/gw/f/sample/pact') { const r = PACT.post(body, now()); orders.push({ name: PACT.orderName(body), ok: r.ok, code: r.code ?? null, turn: bellOf(now()) }); return answer(r); }
       if (DIP && method === 'POST' && path === '/gw/f/sample/aid') { const r = diploAid(body, now()); orders.push({ name: 'AidSend', ok: r.ok, code: r.code ?? null, turn: bellOf(now()) }); return answer(r); }
       if (DIP && method === 'POST' && path === '/gw/f/sample/mediate') { const r = diploMediate(body, now()); orders.push({ name: 'Mediate', ok: r.ok, code: r.code ?? null, turn: bellOf(now()) }); return answer(r); }
       if (DIP && method === 'POST' && path === '/gw/f/sample/council') { const r = diploPledge(body, now()); orders.push({ name: 'CouncilPledge', ok: r.ok, code: r.code ?? null, turn: bellOf(now()) }); return answer(r); }
@@ -2534,6 +2551,10 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     explorationLog: EXP ? () => EXP.log : null,
     /** The diplomacy path (`diplomacy`): its log of requests, aid, truces and council sessions; null when it is off. */
     diplomacyLog: DIP ? () => DIP.log : null,
+    /** The war's pacts (`war`, solo-war-p2): the record (also the goal record's `pact`) and the log; null without war. */
+    pact: PACT ? () => { settle(); return PACT.record(bellOf(now())); } : null,
+    pactLog: PACT ? () => PACT.log() : null,
+    pactHits: PACT ? () => PACT.hits() : null,
     /** The path map changes (`mapChanges`, demomapchanges.mjs): the record the map overlay draws, and the log; null when off. */
     mapChanges: MC ? () => { settle(); return MC.record(now()); } : null,
     mapChangesLog: MC ? () => MC.log : null,
