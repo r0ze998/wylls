@@ -32,7 +32,8 @@ const CSS = `
 .gp-pin[data-gp-locked="1"]{cursor:default;opacity:.85}
 .gp-pin i{font-style:normal;font-size:9px}
 .gp-pin:focus-visible{outline:3px solid #c9a24a;outline-offset:1px}
-#demo-goal .wp-row .gp-pin{margin-left:-2px;margin-right:3px}
+#demo-goal .wp-row .gp-pair{display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
+#demo-goal .wp-row .gp-pin{margin-left:0;margin-right:3px}
 #war-pact-card header .gp-pin{margin-left:4px}
 #gp-menu{position:fixed;z-index:230;background:#f6efdc;color:#2a2214;border:2px solid #c9a24a;border-radius:10px;padding:6px;box-shadow:0 8px 24px rgba(0,0,0,.45);display:flex;flex-direction:column;gap:3px;min-width:180px;font:var(--t2,14px)/1.3 var(--ui,system-ui)}
 #gp-menu .gp-mh{margin:0 4px 3px;font-weight:700}
@@ -50,7 +51,7 @@ const CSS = `
 #demo-result .dw-skip{position:absolute;right:0;top:6px;padding:4px 10px;min-height:28px;font-size:12px}
 #demo-result .dw-cards{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
 @media (max-width:520px){#demo-result .dw-cards{grid-template-columns:repeat(2,1fr)}}
-#demo-result .dw-card{position:relative;min-height:92px;perspective:600px}
+#demo-result .dw-card{position:relative;min-height:118px;perspective:600px}
 #demo-result .dw-face{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:5px;border-radius:9px;border:1.5px solid #2a2214;background:#fff;text-align:center;backface-visibility:hidden;-webkit-backface-visibility:hidden;transition:transform .55s ease}
 #demo-result .dw-face b{font-size:13px;line-height:1.2}
 #demo-result .dw-face small{font-size:11.5px;line-height:1.25}
@@ -150,7 +151,8 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     const wrapped = () => {
       const html = orig();
       if (!html || !pinsOn() || g?.result) return html;
-      return html.replace(/(<button type="button" class="wp-flag" data-pact-nation="(\d)"[\s\S]*?<\/button>)/g, (m, b, n) => `${b}${chip(Number(n), 'strip')}`);
+      // (verify-solo-war-p5: a flag and its pin wrap to the next line TOGETHER — a pin alone at a line's start read as the next flag's)
+      return html.replace(/(<button type="button" class="wp-flag" data-pact-nation="(\d)"[\s\S]*?<\/button>)/g, (m, b, n) => `<span class="gp-pair">${b}${chip(Number(n), 'strip')}</span>`);
     };
     wrapped.gpWrapped = true;
     P.stripRow = wrapped;
@@ -367,7 +369,8 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     draw(0);
     sec?.querySelector('[data-dw="replay"]')?.addEventListener('click', e => { e.preventDefault(); if (!done) return; play(); });
     return {
-      start() { if (still || !fr) return finish(); whenSeen(sec, play); },
+      // (verify-solo-war-p5: "Skip" before this part came into view ended it — `done` — and the observer's late call must not play it again)
+      start() { if (still || !fr) return finish(); whenSeen(sec, () => { if (!done) play(); }); },
       stop: finish,
     };
   }
