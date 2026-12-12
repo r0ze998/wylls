@@ -73,13 +73,20 @@ for (const s of opt.sessions.split(',')) {
       await page.evaluate(([p]) => { const m = globalThis.__wyllsMap; m.flyTo({ x: p.x, y: p.y, zoom: 0.8 }, 0, { exact: true }); }, [at[0]]);
       await sleep(1200);
       await tidy();
-      await sleep(300);
+      // (the result's screen: "Keep looking" — the map after the win is the still)
+      await page.locator('[data-dr="look"]').click({ timeout: 1500 }).catch(() => {});
+      // (the page's own camera may have moved meanwhile — a landing, a battle: fly again, at once)
+      await page.evaluate(([p]) => { const m = globalThis.__wyllsMap; m.flyTo({ x: p.x, y: p.y, zoom: 0.8 }, 0, { exact: true }); }, [at[0]]);
+      await sleep(600);
       const file = `${axis}-${STAGES.indexOf(stage)}-${stage}`;
       // (the turn's banners — the bell's toll, the council's, the war's — are words over the map, not the map: out of the still)
       await page.addStyleTag({ content: '.bell-toll,.fx-banner,#demo-council,#war-news{visibility:hidden!important}' }).then(h => h.evaluate(e => { e.id = 'sw4-still'; }));
       await page.screenshot({ path: `${opt.shots}/${file}.png` });
       if (opt.grey) { await page.evaluate(() => { document.documentElement.style.filter = 'grayscale(1)'; }); await page.screenshot({ path: `${opt.shots}/${file}-grey.png` }); await page.evaluate(() => { document.documentElement.style.filter = ''; }); }
       await page.evaluate(() => document.getElementById('sw4-still')?.remove());
+      // (the page's clock runs on in real time: a stage that moved while the camera flew is not this still's — taken again later)
+      const now = await page.evaluate(([a, nn]) => globalThis.__wyllsWarFx.stages()?.stage?.[a]?.[nn] ?? null, [axis, n]);
+      if (now !== stage) { say(`  ${k.padEnd(20)} ${NAMES[n]} moved on to ${now} while the camera flew: again later`); continue; }
       const T = st.g.turn - st.g.posted;
       taken.set(k, { seed, player: NAMES[player], nation: NAMES[n], T, file: `${file}.png` });
       say(`  ${k.padEnd(20)} ${NAMES[n].padEnd(8)} T${T}  → ${file}.png`);

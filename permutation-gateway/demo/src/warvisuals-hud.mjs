@@ -259,8 +259,9 @@ export const CSS = `
 @media (prefers-reduced-motion:reduce){#war-news{animation:none}}
 @media (max-width:700px){#war-news{top:58px;left:8px;right:8px;transform:none;max-width:none;padding:5px 12px 6px;animation-name:wn-in-phone}#war-news .wn-title{font-size:14.5px}#war-news .wn-sub{font-size:12px}}
 @keyframes wn-in-phone{from{opacity:0;transform:translateY(-10px)}to{opacity:1;transform:none}}
-#demo-goal .dg-war li[data-wf-level]{position:relative}
-#demo-goal .dg-war .wf-lv{display:inline-flex;align-items:center;gap:3px;margin-left:4px;font-size:11.5px;font-weight:800;border-radius:9px;padding:0 6px;line-height:18px;white-space:nowrap}
+#demo-goal ol.dg-war li[data-wf-level]{position:relative;flex-wrap:wrap;row-gap:1px}
+#demo-goal ol.dg-war li[data-wf-level] .dg-war-v{white-space:nowrap}
+#demo-goal .dg-war .wf-lv{display:inline-flex;align-items:center;gap:3px;margin-left:auto;font-size:11.5px;font-weight:800;border-radius:9px;padding:0 6px;line-height:18px;white-space:nowrap}
 #demo-goal .dg-war .wf-lv[data-wf="rising"]{background:#fff3d6;color:#7a4b00;border:1px solid #c07a12}
 #demo-goal .dg-war .wf-lv[data-wf="near"]{background:#ffe2a8;color:#5a3500;border:2px double #c07a12}
 #demo-goal .dg-war .wf-lv[data-wf="check"]{background:#81242c;color:#fff;border:2px solid #2a0b0d}
@@ -451,7 +452,7 @@ export function startWarVisuals(doc = globalThis.document, deps = {}) {
       // the marks on plates and hosts (relation.mjs): a change asks the map for a frame
       const marksChanged = setStatusMarks(status);
       // the ally's sight (app.mjs fogSurveyExtras): a new list only when it changed (a new survey)
-      const allies = sightAll && !g.result ? [0, 1, 2, 3, 4, 5].filter(n => n !== g.player) : allyNations(g);
+      const allies = sightAll ? [0, 1, 2, 3, 4, 5].filter(n => n !== g.player) : allyNations(g);
       const sightChanged = FS && JSON.stringify(FS.allySight ?? []) !== JSON.stringify(allies);
       if (sightChanged) FS.allySight = allies;
       // the living world's tile art (not with ?pathtiles=off)
