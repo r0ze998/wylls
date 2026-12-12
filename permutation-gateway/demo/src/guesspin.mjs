@@ -47,7 +47,6 @@ export const PIN_TEXT = {
     locked: at => `Guesses locked at turn ${at}`,
     lockedPin: (n, o) => `Your guess for ${n}: ${o} (locked)`,
     menu: n => `Guess ${n}'s ruler`,
-    note: at => `Guess each AI's personality: tap a nation's pin. Locks at turn ${at}.`,
   },
   ja: {
     pin: (n, o) => `${n}への推理：${o}`,
@@ -55,7 +54,6 @@ export const PIN_TEXT = {
     locked: at => `推理は${at}ターン目で固定されました`,
     lockedPin: (n, o) => `${n}への推理：${o}（固定）`,
     menu: n => `${n}の君主は？`,
-    note: at => `各AIの性格を推理：国のピンをタップ。${at}ターン目で固定。`,
   },
 };
 
