@@ -8,20 +8,23 @@
 // kernel's Relations::hostile then keeps the pair's hosts from fighting — a betrayal drops them at once, so the
 // betrayer's hosts on the partner's land fight in the next resolve); rings the last bell (T60: every pact ends, no
 // mark); judges joint attacks by the arrivals at the castle; moves a gift's troops and food; weakens a marked nation's
-// defence after the kernel's write-back; and plays the AI nations' minimal, seeded part (PR 2: answers 1–2 turns later,
-// extensions, the march to an accepted joint attack, one offer to the player each — the personas are PR 3).
+// defence after the kernel's write-back; and plays the AI nations as their PERSONAS (PR 3, screens/personaworld.mjs —
+// answers 1–2 turns later, offers and joint attacks among all six nations, extensions, betrayals, marches, the twelve set
+// phrases, the T45 exile vote; PR 2's minimal AI is gone, owner Q-SW2-7).
 import * as PA from './demopact.mjs';
+import { attachPersonas } from './personaworld.mjs';
 
 const NATIONS = PA.NATIONS, key = (p, q) => `${p},${q}`;
 
 /**
- * `ctx`: the world's own — `{WAR, GOAL, R (screens/rules.mjs), hostId, provinces, castleTiles, pick, put, scriptMarch, inTransit, all, me, bellOf}` (`all`,
+ * `ctx`: the world's own — `{WAR, GOAL, R (screens/rules.mjs), hostId, provinces, castleTiles, pick, put, scriptMarch, inTransit, all, me, bellOf, rec, xs}`
+ * (`rec`: the goal record now; `xs`: liveworld exploreSend — the personas' marker contests) (`all`,
  * `me`: functions, read when called). → the world's hooks.
  */
 export function attachPacts(ctx) {
   const { WAR, GOAL, R, hostId, provinces, castleTiles, pick, put } = ctx, { ES, OP, MILLI } = R;
   const PACT = Object.assign(PA.createPacts(WAR.pact && typeof WAR.pact === 'object' ? WAR.pact : PA.DEMO_PACT, { allyFrom: WAR.allyFrom, lastBell: WAR.lastBell, matchBells: WAR.matchBells }),
-    { bits: 0n, arrivals: [], hits: [], aiOffered: new Set(), jointSeq: 0 });
+    { bits: 0n, arrivals: [], hits: [], jointSeq: 0 });
   const no = code => ({ ok: false, code, why: { en: PA.WHY.en[code](), ja: PA.WHY.ja[code]() } });
   /** The match's posting and end, as the goal has them. */
   function sync() {
@@ -104,9 +107,8 @@ export function attachPacts(ctx) {
     const r = ctx.scriptMarch(H, id, pv, pv.entries[i], { p: c.p, q: c.q, tile: c.tile }, b, t);
     PACT.log.push({ kind: 'joint', bell: b, a: j.b, b: j.a, joint: j.id, castle: j.castle, march: r.ok ? r.arrive : null, code: r.ok ? null : r.code ?? null });
   }
-  /** The AI's seeded yes (per 100) to an offer of each kind, and its answer delay (1–2 turns). */
-  const AI_YES = { ally: 70, truce: 80, joint: 75 };
-  const aiDelay = o => 1 + pick(2, 'pact-delay', o.id, o.bell);
+  /** The persona AIs (PR 3): `rec` is the world's goal record now (their threats read it). */
+  const PS = attachPersonas(ctx, PACT, { jointMarch });
 
   return {
     state: PACT,
@@ -124,7 +126,11 @@ export function attachPacts(ctx) {
         const id = Number.isInteger(num(body?.pact)) ? num(body.pact) : PA.pactOf(PACT, me, to, b)?.id ?? NaN;
         r = op === 'extend' ? PA.extend(PACT, { id, by: me, bell: b }) : PA.betray(PACT, { id, by: me, bell: b });
       } else if (op === 'gift') r = PACT.ended ? no('Over') : giftFrom(ME, to, Number(body?.troops ?? 0), Number(body?.goods ?? 0), b, t);
-      else if (op === 'say') r = PA.say(PACT, { from: me, to: body?.to === undefined || body?.to === null ? null : to, phrase: body?.phrase, bell: b });
+      else if (op === 'say') {
+        const at = body?.to === undefined || body?.to === null ? null : to;
+        r = PACT.ended ? no('Over') : PA.say(PACT, { from: me, to: at, phrase: body?.phrase, bell: b });
+        if (r.ok) PS.heard(me, at, body.phrase, b);
+      } else if (op === 'vote') r = PACT.ended ? no('Over') : PS.vote(me, num(body?.to), b);   // (no `to`, null, '' → BadData, not nation 0)
       else r = no('BadData');
       peace(b);
       return { ...r, turn: b };
@@ -133,33 +139,21 @@ export function attachPacts(ctx) {
     orderName: body => `Pact:${PA.OPS.includes(body?.op) ? body.op : 'bad'}`,
     /**
      * The turn's pacts (the npc step): offers lapse, pacts end (T60: all of them), the joint attacks are judged; then the
-     * AI nations' minimal, seeded part.
+     * AI nations as their personas (screens/personaworld.mjs).
      */
     step(b, t) {
       if (GOAL.posted === null) return;
       sync();
       if (PACT.ended) return;
       const out = PA.step(PACT, b, { arrived });
-      const ai = n => n !== GOAL.player;
-      for (const p of out.asks) for (const n of [p.a, p.b]) if (ai(n) && pick(100, 'pact-extend', p.id, n) < 85) PA.extend(PACT, { id: p.id, by: n, bell: b });
-      for (const o of [...PACT.offers]) {
-        if (!ai(o.to) || b < o.bell + aiDelay(o)) continue;
-        const r = PA.answer(PACT, { id: o.id, by: o.to, yes: pick(100, 'pact-yes', o.id, o.to) < (AI_YES[o.kind] ?? 0), bell: b });
-        if (r.ok && r.joint) jointMarch(r.joint, b, t);
-      }
-      const T = b - GOAL.posted;
-      for (let n = 0; n < NATIONS; n++) {
-        if (!ai(n) || PACT.aiOffered.has(n) || T < PACT.allyFrom + pick(30, 'pact-ai-offer', n)) continue;
-        PACT.aiOffered.add(n);
-        PA.offer(PACT, { from: n, to: GOAL.player, kind: pick(100, 'pact-ai-kind', n) < 65 ? 'ally' : 'truce', bell: b });
-      }
+      PS.step(b, t, out);
       peace(b);
     },
-    /** (the resolve, before the kernel's write-back) The marked nations' resident hosts' troops, or null when none is marked. */
+    /** (the resolve, before the kernel's write-back) The marked nations' resident hosts' troops (or none), and every nation's standing troops (the personas' losses). */
     before(pv, b) {
       if (PACT.posted === null) return null;
       const weak = weakAt(b);
-      return weak.size ? { weak, troops: new Map(pv.entries.filter(e => e.state === ES.ROSTER && weak.has(e.faction)).map(e => [String(e.id), e.troops])) } : null;
+      return { weak, troops: new Map(pv.entries.filter(e => e.state === ES.ROSTER && weak.has(e.faction)).map(e => [String(e.id), e.troops])), all: PS.before(pv) };
     },
     /**
      * (the resolve, after the kernel's write-back) Defence × traitorDefBps / exileDefBps: a marked nation's resident hosts
@@ -169,7 +163,7 @@ export function attachPacts(ctx) {
      * are kept for the joint attacks.
      */
     after(pv, b, snap, recs) {
-      if (snap) for (const e of pv.entries) {
+      if (snap && snap.weak.size) for (const e of pv.entries) {
         if (e.state !== ES.ROSTER || e.pendOp !== OP.NONE || !snap.weak.has(e.faction)) continue;
         const was = snap.troops.get(String(e.id));
         if (!Number.isInteger(was) || e.troops >= was) continue;
@@ -178,6 +172,7 @@ export function attachPacts(ctx) {
         e.troops = Math.max(0, e.troops - extra);
         if (e.troops < R.DESTROYED_BELOW) R.clearEntry(e);
       }
+      if (snap) PS.after(pv, b, snap.all, recs);
       const tiles = castleTiles.get(key(pv.p, pv.q));
       if (tiles) for (const r of recs) if (r && r.present === 1 && tiles.includes(r.tile)) PACT.arrivals.push({ faction: r.faction, p: pv.p, q: pv.q, tile: r.tile, bell: b });
     },
@@ -197,7 +192,13 @@ export function attachPacts(ctx) {
       });
     },
     /** The record (the goal record's `pact`) at bell b. */
-    record(b) { sync(); return PA.pactRecord(PACT, b, GOAL.player); },
+    record(b) { sync(); return { ...PA.pactRecord(PACT, b, GOAL.player), ...PS.record(b), says: PACT.log.filter(x => x.kind === 'say').slice(-12).map(x => ({ ...x })) }; },
+    /** (the council) AI nation n's council vote `v` as its persona casts it: never for a nation it stops (abstains instead). */
+    vote: (n, v) => PS.councilVote(n, v),
+    /** A nation's persona: null until the match is over (PR 5's reveal reads it then). */
+    persona: n => PS.persona(n),
+    /** (tests, the playtest) the personas' minds and log. */
+    personas: () => PS.debug(),
     log: () => PACT.log,
     hits: () => PACT.hits,
   };

@@ -12,6 +12,8 @@
 // colours, and fmarch.mjs's setDepartStamina — the war's cheaper departure, owner Q-SW1-5 (a): the march buttons and
 // "ready in N turns" read the world's number from the goal record's war.rules).
 import * as PA from '../../screens/demopact.mjs';
+// (solo-war-p3: the twelve set phrases + emoji, the persona AIs' words — screens/demopersona.mjs; still this lazy chunk)
+import { PHRASES, EMOJI, phraseText } from '../../screens/demopersona.mjs';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -51,6 +53,15 @@ export const TEXT = {
       'joint-came': n => `${n} came to the joint attack`, 'joint-missed': n => `${n} missed the joint attack`, 'last-bell': () => 'The last bell: every pact has ended',
       expire: n => `The pact with ${n} ran out`, extend: n => `Alliance with ${n} extended`,
     },
+    // (solo-war-p3) set phrases, speech bubbles, the exile vote
+    say: 'Say', sayTo: n => `Say to ${n}`, said: (n, w) => `You said to ${n}: “${w}”`, says: (n, w) => `${n}: “${w}”`,
+    exiled: left => `Exiled — ${left} turn${left === 1 ? '' : 's'} left`,
+    vote: {
+      line: (at, k, mine) => `Exile vote at turn ${at}${k > 0 ? ` (in ${k} turn${k === 1 ? '' : 's'})` : ''}${mine ? ` — your vote: ${mine}` : ''}`,
+      open: 'Vote', change: 'Change', pick: 'Exile which nation?', cancel: 'Cancel',
+      done: n => `Your exile vote: ${n}`,
+      result: (n, k) => (n ? `Exile vote: ${n} is exiled for 10 turns (${k} votes)` : 'Exile vote: nobody is exiled (no lone top with 3 votes)'),
+    },
   },
   ja: {
     act: '外交',
@@ -86,8 +97,21 @@ export const TEXT = {
       'joint-came': n => `${n}が共同攻撃に来ました`, 'joint-missed': n => `${n}は共同攻撃に来ませんでした`, 'last-bell': () => '最後の鐘：すべての協定が終わりました',
       expire: n => `${n}との協定が切れました`, extend: n => `${n}との同盟を延長`,
     },
+    say: '話す', sayTo: n => `${n}に話す`, said: (n, w) => `${n}に「${w}」`, says: (n, w) => `${n}：「${w}」`,
+    exiled: left => `追放中 — あと${left}ターン`,
+    vote: {
+      line: (at, k, mine) => `${at}ターン目に追放投票${k > 0 ? `（あと${k}ターン）` : ''}${mine ? ` — あなたの票：${mine}` : ''}`,
+      open: '投票する', change: '変える', pick: 'どの国を追放しますか？', cancel: 'やめる',
+      done: n => `追放投票：${n}に入れました`,
+      result: (n, k) => (n ? `追放投票：${n}が10ターン追放されます（${k}票）` : '追放投票：追放なし（3票以上の単独首位なし）'),
+    },
   },
 };
+
+/** (solo-war-p3) The newest phrase nation n said to the player or to everyone within the last `turns` turns (the record's `says`), or null. */
+export function lastSay(rec, n, me, bell, turns = 2) {
+  return [...(rec?.says ?? [])].reverse().find(x => x.a === n && (x.b === me || x.b === null) && bell - x.bell <= turns) ?? null;
+}
 
 /** The food a Gift button gives (the world's limit is giftGoodsMax). */
 export const GIFT_GOODS = 100;
@@ -131,8 +155,10 @@ export function pactCardModel(g, to, { name = n => String(n), l = 'en' } = {}) {
     { op: 'gift', key: 'gift', ...o.gift, body: { op: 'gift', to, goods }, what: t.giftWhat(goods) },
     { op: 'betray', key: 'betray', ...o.betray, body: { op: 'betray', to, ...(p ? { pact: p.id } : {}) } },
   ].map(b => ({ ...b, why: why(b) }));
+  const ex = PA.exileLeft(st, to, bell);
   return { nation: to, name: name(to), status: p ? t.status[p.kind](p.end - bell) : t.status.none, kind: p?.kind ?? null,
-    mark: theirs ? t.theirMark(theirs) : '', mine: mine ? t.yourMark(mine) : '', buttons };
+    mark: [theirs ? t.theirMark(theirs) : '', ex ? t.exiled(ex) : ''].filter(Boolean).join(' · '), mine: mine ? t.yourMark(mine) : '', buttons,
+    over: !!g.result, heard: lastSay(rec, to, me, bell, 3) };
 }
 
 /** The card's HTML (pure). */
@@ -142,7 +168,7 @@ export function pactCardHtml(m, l = 'en', { said = '', flag = () => '' } = {}) {
   const btn = b => `<button type="button" class="wp-b wp-${b.key}" data-wp="${b.key}" data-wp-nation="${m.nation}"${b.ok ? '' : ` aria-disabled="true" title="${esc(b.why)}"`}><b>${esc(t[b.key])}</b>${b.ok ? (b.what ? `<small>${esc(b.what)}</small>` : '') : `<small class="wp-why">${esc(b.why)}</small>`}</button>`;
   return `<header>${flag(m.nation)}<span>${esc(t.title(m.name))}</span><button type="button" class="wp-x" data-wp="close">${esc(t.close)}</button></header>
 <p class="wp-status" data-wp-kind="${m.kind ?? 'none'}">${esc(m.status)}${m.mark ? ` · <span class="wp-mark">${esc(m.mark)}</span>` : ''}</p>${m.mine ? `<p class="wp-mark wp-mine">${esc(m.mine)}</p>` : ''}
-<div class="wp-buttons">${m.buttons.map(btn).join('')}</div>${said ? `<p class="wp-said" role="status">${esc(said)}</p>` : ''}`;
+<div class="wp-buttons">${m.buttons.map(btn).join('')}</div>${m.over ? '' : `${m.heard ? `<p class="wp-heard">${esc(t.says(m.name, phraseText(m.heard.phrase, l)))}</p>` : ''}<div class="wp-sayrow" role="group" aria-label="${esc(t.sayTo(m.name))}"><span class="wp-k">${esc(t.say)}</span>${(PHRASES[l] ?? PHRASES.en).map((w, i) => `<button type="button" class="wp-ph" data-wp="say" data-wp-phrase="${i + 1}" data-wp-nation="${m.nation}">${esc(w)}</button>`).join('')}${EMOJI.map(e => `<button type="button" class="wp-ph wp-emo" data-wp="say" data-wp-phrase="${esc(e)}" data-wp-nation="${m.nation}" aria-label="${esc(e)}">${esc(e)}</button>`).join('')}</div>`}${said ? `<p class="wp-said" role="status">${esc(said)}</p>` : ''}`;
 }
 
 /**
@@ -150,14 +176,19 @@ export function pactCardHtml(m, l = 'en', { said = '', flag = () => '' } = {}) {
  * the player with Accept / Decline, an alliance near its end with Extend, the player's own offers waiting, and the last
  * pact events of the player's. `fill[n]`: a nation's colour.
  */
-export function stripRowHtml(g, { name = n => String(n), l = 'en', fill = [], sigil = () => '' } = {}) {
+export function stripRowHtml(g, { name = n => String(n), l = 'en', fill = [], sigil = () => '', voting = false } = {}) {
   const t = TEXT[l] ?? TEXT.en, rec = g?.pact, me = g?.player;
   if (!rec || !Number.isInteger(me) || g.result) return '';
   const bell = g.turn;
   const pactWith = n => rec.pacts.find(p => (p.a === me && p.b === n) || (p.b === me && p.a === n)) ?? null;
+  // (one speech bubble at a time — the newest phrase to the player or to all, 2 turns: two side by side covered each other
+  //  on a phone; every nation's newest is in its pact card)
+  const newest = [...(rec.says ?? [])].reverse().find(x => x.a !== me && (x.b === me || x.b === null) && bell - x.bell <= 2) ?? null;
   const flags = [0, 1, 2, 3, 4, 5].filter(n => n !== me).map(n => {
-    const p = pactWith(n), mark = rec.traitor?.[n] > bell;
-    return `<button type="button" class="wp-flag" data-pact-nation="${n}"${p ? ` data-wp-pact="${p.kind}"` : ''}${mark ? ' data-wp-traitor="1"' : ''} title="${esc(`${name(n)} — ${p ? t.status[p.kind](p.end - bell) : t.status.none}`)}" aria-label="${esc(`${t.act}: ${name(n)}`)}" style="background:${fill[n] ?? '#888'}">${sigil(n)}${p ? `<i class="wp-tie" aria-hidden="true">${p.kind === 'ally' ? '∞' : '∥'}</i>` : ''}${mark ? '<i class="wp-dagger" aria-hidden="true">†</i>' : ''}</button>`;
+    const p = pactWith(n), mark = rec.traitor?.[n] > bell, exiled = rec.exiled?.nation === n && bell < rec.exiled.until, say = newest && newest.a === n ? newest : null;
+    const flag = `<button type="button" class="wp-flag" data-pact-nation="${n}"${p ? ` data-wp-pact="${p.kind}"` : ''}${mark ? ' data-wp-traitor="1"' : ''}${exiled ? ' data-wp-exiled="1"' : ''} title="${esc(`${name(n)} — ${p ? t.status[p.kind](p.end - bell) : t.status.none}${exiled ? ` · ${t.exiled(rec.exiled.until - bell)}` : ''}`)}" aria-label="${esc(`${t.act}: ${name(n)}`)}" style="background:${fill[n] ?? '#888'}">${sigil(n)}${p ? `<i class="wp-tie" aria-hidden="true">${p.kind === 'ally' ? '∞' : '∥'}</i>` : ''}${mark ? '<i class="wp-dagger" aria-hidden="true">†</i>' : ''}${exiled ? '<i class="wp-chain" aria-hidden="true">⛓</i>' : ''}</button>`;
+    // (solo-war-p3: a speech bubble over the flag — the nation's newest phrase to the player or to all, 2 turns)
+    return say ? `<span class="wp-fw">${flag}<span class="wp-bubble" role="status" data-wp-bubble="${n}">${esc(phraseText(say.phrase, l))}</span></span>` : flag;
   }).join('');
   const lines = [];
   for (const o of rec.offers.filter(x => x.to === me)) lines.push(`<p class="wp-line" data-wp-offer="${o.id}">${esc(t.offerIn(name(o.from), o.kind))} <button type="button" data-wp="accept" data-wp-offer="${o.id}">${esc(t.accept)}</button> <button type="button" data-wp="decline" data-wp-offer="${o.id}">${esc(t.decline)}</button></p>`);
@@ -166,6 +197,18 @@ export function stripRowHtml(g, { name = n => String(n), l = 'en', fill = [], si
     lines.push(`<p class="wp-line" data-wp-ask="${p.id}">${esc(t.extendAsk(name(n), p.left))} <button type="button" data-wp="extend" data-wp-pact="${p.id}">${esc(t.extend)}</button></p>`);
   }
   for (const o of rec.offers.filter(x => x.from === me)) lines.push(`<p class="wp-line wp-wait">${esc(t.waiting(name(o.to), o.kind))}</p>`);
+  // (solo-war-p3: the T45 exile vote — two clicks: Vote, then a nation; the result for 3 turns after it)
+  const ev = rec.exileVote;
+  if (ev && Number.isInteger(ev.at)) {
+    const T = bell - (rec.posted ?? bell), k = ev.at - bell, mine = Number.isInteger(ev.mine) ? name(ev.mine) : '';
+    if (!ev.result && T >= (rec.allyFrom ?? 10)) {
+      lines.push(`<p class="wp-line wp-vote" data-wp-vote-line="1">${esc(t.vote.line(ev.at - (rec.posted ?? 0), k, mine))} <button type="button" data-wp="vote-open">${esc(voting ? t.vote.cancel : mine ? t.vote.change : t.vote.open)}</button></p>`);
+      if (voting) lines.push(`<p class="wp-line wp-vote-pick" role="group" aria-label="${esc(t.vote.pick)}">${esc(t.vote.pick)} ${[0, 1, 2, 3, 4, 5].filter(n => n !== me).map(n => `<button type="button" data-wp="vote" data-wp-nation="${n}"${ev.mine === n ? ' aria-pressed="true"' : ''}>${esc(name(n))}</button>`).join(' ')}</p>`);
+    } else if (ev.result && bell - ev.result.bell <= 3) {
+      const x = ev.result.exiled;
+      lines.push(`<p class="wp-line wp-news wp-vote-result" data-wp-news="exile-vote">${esc(t.vote.result(x === null ? '' : name(x), x === null ? 0 : ev.result.counts[x]))}</p>`);
+    }
+  }
   const recent = (rec.log ?? []).filter(x => bell - x.bell <= 2 && (x.a === me || x.b === me || x.kind === 'last-bell') && t.log[x.kind] && !(x.kind === 'decline' && x.a === me) && !(x.kind === 'betray' && x.a === me));
   for (const x of recent.slice(-2)) { const other = x.a === me ? x.b : x.a; lines.push(`<p class="wp-line wp-news" data-wp-news="${esc(x.kind)}">${esc(t.log[x.kind](other === null || other === undefined ? '' : name(other)))}</p>`); }
   return `<div class="wp-row" data-wp-row="1"><span class="wp-k">${esc(t.nations)}</span>${flags}</div>${lines.join('')}`;
@@ -201,6 +244,18 @@ const CSS = `
 #war-pact-card .wp-ally:not([aria-disabled="true"]){border-color:#8a6a1c}
 #war-pact-card .wp-said{font-weight:700;border-top:1px solid rgba(201,162,74,.5);padding-top:6px}
 @media (max-width:700px){#war-pact-card{top:auto;bottom:8px}}
+#demo-goal .wp-fw{position:relative;display:inline-flex}
+#demo-goal .wp-bubble{position:absolute;left:-4px;bottom:calc(100% + 6px);white-space:nowrap;max-width:200px;overflow:hidden;text-overflow:ellipsis;background:#fff;color:#2a2214;border:1.5px solid #2a2214;border-radius:10px;padding:2px 7px;font-size:12px;font-weight:700;line-height:1.3;z-index:3;pointer-events:none;box-shadow:0 2px 6px rgba(0,0,0,.3)}
+#demo-goal .wp-bubble::after{content:"";position:absolute;left:12px;top:100%;border:5px solid transparent;border-top-color:#2a2214}
+#demo-goal .wp-chain{position:absolute;right:-5px;top:-6px;font-style:normal;font-size:13px;line-height:1;text-shadow:0 0 2px #fff}
+#demo-goal .wp-flag[data-wp-exiled="1"]{filter:grayscale(.6)}
+#demo-goal .wp-vote button[aria-pressed="true"],#demo-goal .wp-vote-pick button[aria-pressed="true"]{background:#81242c;color:#fff}
+#war-pact-card .wp-sayrow{display:flex;flex-wrap:wrap;gap:4px;padding:0 10px 10px;align-items:center}
+#war-pact-card .wp-sayrow .wp-k{font-size:12px;font-weight:700;margin-right:2px}
+#war-pact-card .wp-ph{font:inherit;font-size:12px;border-radius:12px;padding:3px 8px;min-height:28px;cursor:pointer;border:1px solid #8a6a1c;background:#fffaf0;color:#2a2214}
+#war-pact-card .wp-emo{font-size:15px;padding:1px 6px}
+#war-pact-card .wp-heard{font-weight:700;margin:0 10px 6px;padding:4px 8px;background:#fff;border:1.5px solid #2a2214;border-radius:10px;display:inline-block}
+@media (max-width:700px){#war-pact-card .wp-ph{min-height:32px}}
 #demo-rel-panel .rel-row[data-nation]{cursor:pointer}
 #demo-rel-panel .rel-row[data-nation]:focus-visible{outline:3px solid #c9a24a;outline-offset:1px}
 `;
@@ -220,10 +275,10 @@ export function startWarPacts(doc = globalThis.document, deps = {}) {
   const card = doc.createElement('section');
   card.id = 'war-pact-card'; card.hidden = true; card.setAttribute('role', 'dialog'); card.setAttribute('aria-modal', 'false');
   doc.body.appendChild(card);
-  let g = null, open = null, said = '', busy = false, html = '';
+  let g = null, open = null, said = '', busy = false, html = '', voting = false;
   const hooks = {
     inspectAction: n => (g?.pact && !g.result && Number.isInteger(g.player) && n !== g.player ? { act: 'war-pact', data: { nation: n }, text: TEXT[L()].act, primary: false } : null),
-    stripRow: () => stripRowHtml(g, { name, l: L(), fill: deps.fill ?? [], sigil: deps.sigil ?? (n => `<b aria-hidden="true">${esc(name(n).slice(0, 1))}</b>`) }),
+    stripRow: () => stripRowHtml(g, { name, l: L(), fill: deps.fill ?? [], sigil: deps.sigil ?? (n => `<b aria-hidden="true">${esc(name(n).slice(0, 1))}</b>`), voting }),
     /** For tests and the play-check: the model of the card for nation n now. */
     model: n => pactCardModel(g, n, { name, l: L() }),
     open: n => show(n),
@@ -268,6 +323,13 @@ export function startWarPacts(doc = globalThis.document, deps = {}) {
       return post({ op: wp, offer: Number(el.dataset.wpOffer) }, () => (wp === 'accept' ? t.done.accept(name(o?.from)) : t.done.decline(name(o?.from))));
     }
     if (wp === 'extend') return post({ op: 'extend', pact: Number(el.dataset.wpPact) }, () => t.done.extend());
+    // (solo-war-p3) a set phrase to the nation of the card; the exile vote's two clicks
+    if (wp === 'say') {
+      const raw = el.dataset.wpPhrase, phrase = /^\d+$/.test(raw) ? Number(raw) : raw, to = Number(el.dataset.wpNation);
+      return post({ op: 'say', to, phrase }, () => t.said(name(to), phraseText(phrase, L())));
+    }
+    if (wp === 'vote-open') { voting = !voting; deps.invalidate?.(); return; }
+    if (wp === 'vote') { voting = false; const to = Number(el.dataset.wpNation); return post({ op: 'vote', to }, () => t.vote.done(name(to))); }
     if (el.getAttribute('aria-disabled') === 'true') { said = el.getAttribute('title') ?? ''; render(); return; }
     const m = open !== null ? pactCardModel(g, open, { name, l: L() }) : null, b = m?.buttons.find(x => x.key === wp);
     if (!b || !b.ok) return;

@@ -51,7 +51,7 @@ test('DEMO_WAR: the handoff\'s times, the five path overrides, waves off; warRul
   assert.deepEqual([DW.DEMO_WAR.allyFrom, DW.DEMO_WAR.guardsLeaveAt, DW.DEMO_WAR.exileAt, DW.DEMO_WAR.lastBell, DW.DEMO_WAR.pinLock], [10, 40, 45, 60, 65]);
   assert.equal(DW.DEMO_WAR.waves, false);
   assert.equal(DW.DEMO_WAR.goal.holdBells, 10);
-  assert.equal(DW.DEMO_WAR.science.cost, 36);
+  assert.equal(DW.DEMO_WAR.science.cost, 38);   // (solo-war-p3, Q-SW3-2 ★: 36 → 38 with the persona AIs)
   assert.equal(DW.DEMO_WAR.diplomacy.firstSession, 25);
   assert.equal(DW.DEMO_WAR.diplomacy.sessionEvery, 20);
   assert.equal(DW.DEMO_WAR.diplomacy.needStreak, 2);
@@ -124,7 +124,7 @@ test('compression applies ONLY with war: the classic world plays DEMO_* as they 
   assert.ok(c.live.camps && c.live.travelers, 'the classic page world keeps its camps and travelers');
   const w = await world({ war: true }), wg = w.live.goal();
   assert.equal(wg.rules.holdBells, 10);
-  assert.equal(wg.science.rules.cost, 36);
+  assert.equal(wg.science.rules.cost, 38);
   assert.deepEqual(wg.economy.rules.cost, [...DW.DEMO_WAR.economy.cost]);
   assert.equal(wg.exploration.rules.holdBells, 20);
   assert.equal(wg.exploration.rules.aiFromBells, DW.DEMO_WAR.exploration.aiFromBells);

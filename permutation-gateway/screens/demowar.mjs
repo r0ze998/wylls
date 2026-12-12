@@ -42,11 +42,14 @@ export const DEMO_WAR = Object.freeze({
   //  reports/solo-war-p1.md: with economy [420, 315, 105], exploration aiFromBells 15 and the council's AI aid from T50 every
   //  match ended at T39–42 — Fjordal's great work, Dunmar's marker — and the council never chose anyone in time)
   goal: Object.freeze({ holdBells: 10 }),
-  science: Object.freeze({ cost: 36 }),
+  /** (solo-war-p3, Q-SW3-2 ★: 36 → 38 — with the persona AIs stopping the other four paths, science, the one path no
+   *  army can stand on, decided 42 % of the matches at 36; 38 is the 40-seed measurement's balance, reports/solo-war-p3.md) */
+  science: Object.freeze({ cost: 38 }),
   /** (tuned: the handoff's [420, 315, 105] finished at T39; 500 at T57, 560 at T72 — caravan-sized steps) */
   economy: Object.freeze({ cost: Object.freeze([520, 390, 130]) }),
-  /** (tuned: aiFromBells 15 → 30 — a marker planted at T~20 was founded at T40–43) */
-  exploration: Object.freeze({ holdBells: 20, aiFromBells: 30, aiEvery: 10 }),
+  /** (tuned: aiFromBells 15 → 30 — a marker planted at T~20 was founded at T40–43; solo-war-p3, Q-SW3-2 ★: 30 → 33 —
+   *  the persona AIs' contests rarely reach the far marker in time, and Dunmar's marker decided 30–50 % of the matches) */
+  exploration: Object.freeze({ holdBells: 20, aiFromBells: 33, aiEvery: 10 }),
   /** (tuned: aiFromBells — the favoured nation's aid — 50 → 5, so Aster can be chosen at the T25/T45/T65 councils) */
   diplomacy: Object.freeze({ firstSession: 25, sessionEvery: 20, needStreak: 2, aiFromBells: 5 }),
 });

@@ -108,11 +108,11 @@ export const PACE = { normal: [12, [3, 6]], slow: [18, [5, 8]], thin: [12, [3, 6
 /** The troops a human-paced player keeps on each castle it took, from the card's next wave (default: × 1.25). */
 const GUARD = { thin: () => 150, careful: w => Math.max(150, Math.round(w * 2)) };
 
-export async function game({ nation, strategy, turns, set = over, seed = 1, world = opt.world ?? 'bare', camp = 'guide', onLook = null, science = false, economy = false, ecoOpts = null, exploration = false, expOpts = null, diplomacy = false, dipOpts = null, after = 0, plots = false, worldSeed = null, pathPace = null, water = waterOpt(), home = opt.war && !HOME_GIVEN ? 'page' : (opt.home ?? 'first'), smallStart = !!opt['small-start'] || opt.war, war = WAR_OPT, mapChanges = MAP_CHANGES }) {
+export async function game({ nation, strategy, turns, set = over, seed = 1, world = opt.world ?? 'bare', camp = 'guide', onLook = null, science = false, economy = false, ecoOpts = null, exploration = false, expOpts = null, diplomacy = false, dipOpts = null, after = 0, plots = false, worldSeed = null, pathPace = null, water = waterOpt(), home = opt.war && !HOME_GIVEN ? 'page' : (opt.home ?? 'first'), smallStart = !!opt['small-start'] || opt.war, war = WAR_OPT, mapChanges = MAP_CHANGES, pacts = PACTS }) {
   let real = 1_000_000;
   const page = world !== 'bare';
   const live = createLive({ viewer: await W.viewer({ keyless: true }), keyless: true, stage: 'none', opening: true, territory: true, nations: true, landUpkeep: true, landClaim: true,
-    turn: TURN_SECS, delay: 3, landMs: 400, wall: () => real, goal: Object.keys(set).length ? set : true, ...(page ? { camps: true, travelers: true } : {}), ...(plots ? { plots: true } : {}), ...(Number.isInteger(worldSeed) ? { seed: worldSeed } : {}), ...(science ? { science } : {}), ...(economy ? { economy } : {}), ...(exploration ? { exploration } : {}), ...(diplomacy ? { diplomacy } : {}), ...(water ? { water } : {}), ...(smallStart ? { smallStart: true } : {}), ...(war ? { war, ...(PACTS ? { pacts: PACTS } : {}) } : {}), ...(mapChanges ? { mapChanges } : {}) });
+    turn: TURN_SECS, delay: 3, landMs: 400, wall: () => real, goal: Object.keys(set).length ? set : true, ...(page ? { camps: true, travelers: true } : {}), ...(plots ? { plots: true } : {}), ...(Number.isInteger(worldSeed) ? { seed: worldSeed } : {}), ...(science ? { science } : {}), ...(economy ? { economy } : {}), ...(exploration ? { exploration } : {}), ...(diplomacy ? { diplomacy } : {}), ...(water ? { water } : {}), ...(smallStart ? { smallStart: true } : {}), ...(war ? { war, ...(pacts ? { pacts } : {}) } : {}), ...(mapChanges ? { mapChanges } : {}) });
   live.seen();
   // (solo-war-p2: the scripted player marches when the world's departure cost allows — the war's 54, else 74)
   BOT_DEPART = live.goal?.()?.war?.rules?.departStamina ?? 74;
@@ -134,7 +134,7 @@ export async function game({ nation, strategy, turns, set = over, seed = 1, worl
     lastHolders = holders;
     // (test-gaps-31: `after` turns more of the same play past the result — the page's "Keep looking" — onLook still told)
     if (g.result && (after <= 0 || b - g.result.bell >= after)) {
-      return { ...(pst.eco ? { eco: { ...pst.eco, shares: g.economy.sites.map(x => x.share) } } : {}), ...(g.diplomacy ? { dip: { ...(pst.dip ?? {}), favour: g.diplomacy.favour, sessions: (live.diplomacyLog?.() ?? []).filter(x => x.kind === 'session'), log: live.diplomacyLog?.() ?? [] } } : {}), ...(g.exploration ? { exp: { ...(pst.exp ?? {}), holder: g.exploration.holder, held: g.exploration.held, log: live.explorationLog?.() ?? [] } } : {}), nation: NAMES[nation], strategy, seed, ...(water ? { fish: g.water?.own?.food ?? null } : {}), result: g.result.state, by: g.result.nations.map(n => NAMES[n]).join('+'), ...(g.result.timeout ? { rank: g.result.rank, ranks: g.result.ranks } : {}), pathWins: (g.result.paths ?? []).map(p => ({ path: p.path, nations: p.nations.map(n => NAMES[n]) })), posted: g.posted, paths: (g.result.paths ?? []).map(p => p.path).join('+'), turns: g.result.bell - g.posted, realMin: ((g.result.bell - g.posted) * TURN_SECS / 60).toFixed(1), orders, refused, events, waves: live.goalLog().filter(x => x.kind === 'wave'), camp: pst.campLog, firstCastle: firstCastle(events, NAMES[nation]) };
+      return { ...(pst.eco ? { eco: { ...pst.eco, shares: g.economy.sites.map(x => x.share) } } : {}), ...(g.diplomacy ? { dip: { ...(pst.dip ?? {}), favour: g.diplomacy.favour, sessions: (live.diplomacyLog?.() ?? []).filter(x => x.kind === 'session'), log: live.diplomacyLog?.() ?? [] } } : {}), ...(g.exploration ? { exp: { ...(pst.exp ?? {}), holder: g.exploration.holder, held: g.exploration.held, log: live.explorationLog?.() ?? [] } } : {}), ...(live.persona ? { personaStats: personaStats(live, g) } : {}), nation: NAMES[nation], strategy, seed, ...(water ? { fish: g.water?.own?.food ?? null } : {}), result: g.result.state, by: g.result.nations.map(n => NAMES[n]).join('+'), ...(g.result.timeout ? { rank: g.result.rank, ranks: g.result.ranks } : {}), pathWins: (g.result.paths ?? []).map(p => ({ path: p.path, nations: p.nations.map(n => NAMES[n]) })), posted: g.posted, paths: (g.result.paths ?? []).map(p => p.path).join('+'), turns: g.result.bell - g.posted, realMin: ((g.result.bell - g.posted) * TURN_SECS / 60).toFixed(1), orders, refused, events, waves: live.goalLog().filter(x => x.kind === 'wave'), camp: pst.campLog, firstCastle: firstCastle(events, NAMES[nation]) };
     }
     onLook?.(live, s);   // (fix-loop35: a test's look at the world every turn, before the player's orders)
     // (fix-rwp, --pace: a path player's look at a human pace; the castle players keep their own PACE)
@@ -389,7 +389,59 @@ async function main() {
     if (opt.log) { for (const e of r.events) console.log(`    t+${e.turn}: ${e.castle}'s castle ${e.from} → ${e.to}`); console.log(`    refused ${JSON.stringify(r.refused)}`); }
   }
   if (opt.war) console.log(warSummary(out));
+  if (opt.war) console.log(personaSummary(out));
   if (opt.json) (await import('node:fs')).writeFileSync(opt.json, JSON.stringify(out, null, 1));
+}
+
+/**
+ * (solo-war-p3) A finished war match's persona facts: each nation's persona (null: the player), the betrayals (who, whom,
+ * T), the exile vote, how many set phrases were said, the pacts made, the winners' nations. Read after the result (the
+ * personas are hidden until then).
+ */
+export function personaStats(live, g) {
+  const log = live.pactLog?.() ?? [], T = b => b - g.posted;
+  const ex = log.find(x => x.kind === 'exile-vote');
+  return { personas: [0, 1, 2, 3, 4, 5].map(n => live.persona(n)),
+    betrayals: log.filter(x => x.kind === 'betray').map(x => ({ a: x.a, b: x.b, T: T(x.bell), mark: x.mark })),
+    exile: ex ? { T: T(ex.bell), exiled: ex.b, counts: ex.counts } : null,
+    says: log.filter(x => x.kind === 'say').length, pacts: log.filter(x => x.kind === 'pact' || x.kind === 'truce').length,
+    joints: log.filter(x => x.kind === 'joint-came' || x.kind === 'joint-missed').map(x => x.kind),
+    winners: g.result.nations, shared: g.result.nations.length > 1, T: T(g.result.bell), timeout: !!g.result.timeout };
+}
+
+/**
+ * (solo-war-p3) The handoff PR 3 acceptance over the war matches: betrayal in ≥ 80 % of matches; each nation's win rate
+ * 10–25 %; no persona over 40 %; each path deciding ≥ 5 % of matches; plus time-ups and shared wins (T65) — Q-SW1-6/7.
+ * A nation's win rate = the matches it is among the winners of (a shared win counts for each) / all matches; a
+ * persona's = the matches the nation it was dealt to won / the matches it was dealt in. → markdown text.
+ */
+export function personaSummary(out) {
+  const rows = out.filter(r => r.personaStats), n = rows.length;
+  if (!n) return '';
+  const pct = (k, d = n) => `${(100 * k / Math.max(1, d)).toFixed(1)} %`;
+  const L = [`\n## persona summary (PR 3 acceptance): ${n} matches`];
+  const betr = rows.filter(r => r.personaStats.betrayals.length).length;
+  L.push(`- matches with a betrayal: ${betr}/${n} = ${pct(betr)} (want ≥ 80 %)`);
+  L.push(`- betrayals: ${rows.reduce((a, r) => a + r.personaStats.betrayals.length, 0)} (by T: ${(() => { const ts = rows.flatMap(r => r.personaStats.betrayals.map(x => x.T)).sort((a, b) => a - b); return ts.length ? `${ts[0]}–${ts[Math.floor(ts.length / 2)]}–${ts.at(-1)}` : '-'; })()})`);
+  const ex = rows.filter(r => r.personaStats.exile), exd = ex.filter(r => r.personaStats.exile.exiled !== null);
+  L.push(`- exile votes held: ${ex.length}/${n}; a nation exiled: ${exd.length} (${pct(exd.length)})`);
+  L.push(`- set phrases said: ${rows.reduce((a, r) => a + r.personaStats.says, 0)}; pacts made: ${rows.reduce((a, r) => a + r.personaStats.pacts, 0)}; joint attacks judged: ${rows.reduce((a, r) => a + r.personaStats.joints.length, 0)}`);
+  const ups = rows.filter(r => r.personaStats.timeout).length, shared = rows.filter(r => r.personaStats.shared && !r.personaStats.timeout), t65 = shared.filter(r => r.personaStats.T === 65).length;
+  L.push(`- time-ups (Q-SW1-6): ${ups}/${n} = ${pct(ups)}; shared wins (Q-SW1-7): ${shared.length}/${n} = ${pct(shared.length)}, of them at T65: ${t65}`);
+  L.push('\n| nation | win rate (want 10–25 %) | wins |\n|---|---|---|');
+  for (let x = 0; x < 6; x++) { const w = rows.filter(r => r.personaStats.winners.includes(x)).length; L.push(`| ${NAMES[x]} | ${pct(w)}${w / n < 0.1 || w / n > 0.25 ? ' ✗' : ''} | ${w} |`); }
+  L.push('\n| persona | dealt | won | win rate (want ≤ 40 %) | betrayals by it |\n|---|---|---|---|---|');
+  for (const id of ['oathkeeper', 'opportunist', 'backstabber', 'avenger', 'expander', 'mediator']) {
+    const dealt = rows.filter(r => r.personaStats.personas.includes(id));
+    const won = dealt.filter(r => r.personaStats.winners.some(w => r.personaStats.personas[w] === id)).length;
+    const by = rows.reduce((a, r) => a + r.personaStats.betrayals.filter(x => r.personaStats.personas[x.a] === id).length, 0);
+    L.push(`| ${id} | ${dealt.length} | ${won} | ${pct(won, dealt.length)}${won / Math.max(1, dealt.length) > 0.4 ? ' ✗' : ''} | ${by} |`);
+  }
+  const pw = rows.filter(r => r.personaStats.winners.includes(NAMES.indexOf(r.nation))).length;
+  L.push(`\n- the scripted player (as each nation) won ${pw}/${n} = ${pct(pw)}`);
+  L.push('\n| path (decided matches; a time-up counts its 1st place\'s best path) | matches (want ≥ 5 %) |\n|---|---|');
+  for (const p of ['territory', 'science', 'economy', 'exploration', 'diplomacy']) { const k = rows.filter(r => (r.pathWins ?? []).some(x => x.path === p) || (r.ranks && String(r.paths).split('+').includes(p))).length; L.push(`| ${p} | ${k} = ${pct(k)}${k / n < 0.05 ? ' ✗' : ''} |`); }
+  return L.join('\n');
 }
 
 /**

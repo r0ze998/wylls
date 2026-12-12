@@ -42,7 +42,7 @@ test('DEMO_PACT: the handoff\'s numbers, kinds and log kinds', () => {
     traitorBells: 10, traitorDefBps: 7_000, exileBells: 10, exileDefBps: 8_000, offerLife: 3 });
   assert.ok(Object.isFrozen(PA.DEMO_PACT));
   assert.deepEqual([...PA.LOG_KINDS], ['offer', 'accept', 'decline', 'pact', 'extend', 'expire', 'truce', 'joint', 'joint-came', 'joint-missed', 'gift', 'betray', 'exile-vote', 'exiled', 'last-bell', 'say']);
-  assert.deepEqual([...PA.OPS], ['offer', 'accept', 'decline', 'extend', 'joint', 'gift', 'betray', 'say']);
+  assert.deepEqual([...PA.OPS], ['offer', 'accept', 'decline', 'extend', 'joint', 'gift', 'betray', 'say', 'vote']);   // ('vote': PR 3's exile vote)
   const st = PA.createPacts();
   assert.deepEqual([st.allyFrom, st.lastBell, st.matchBells], [DEMO_WAR.allyFrom, DEMO_WAR.lastBell, DEMO_WAR.matchBells]);
 });
@@ -266,8 +266,11 @@ test('world: T60 (the last bell) ends every pact; no pact after it', async () =>
   assert.ok(g.pact.lastBellRung - g.posted === 60);
   assert.equal(BigInt(w.live.province(-2, 2).relations), 0n);
   assert.ok(w.live.pactLog().some(x => x.kind === 'last-bell'));
-  assert.ok(!w.live.pactLog().some(x => x.kind === 'betray'));
-  assert.deepEqual(g.pact.traitor, {});
+  // (solo-war-p3: the persona AIs may betray before the bell — the bell itself betrays nobody and marks nobody)
+  const rung = g.pact.lastBellRung;
+  assert.ok(!w.live.pactLog().some(x => x.kind === 'betray' && x.bell >= rung));
+  const marked = Object.fromEntries(w.live.pactLog().filter(x => x.kind === 'betray' && x.mark && x.until > g.turn).map(x => [x.a, x.until]));
+  assert.deepEqual(g.pact.traitor, marked);
   assert.equal((await w.post({ op: 'offer', to: 0, kind: 'ally' })).code, 'LastBell');
 });
 
