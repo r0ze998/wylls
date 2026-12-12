@@ -247,6 +247,8 @@ test('the page: ?war=1 makes the war world, without camps and travelers, under i
   assert.match(boot, /const WAR = page\.searchParams\.get\('war'\) === '1';/);
   assert.match(boot, /const SAVE_WORLD = WORLD_ID \+ \(WAR \? ':war' : ''\) \+ \(WAR_RULES \? /);
   assert.match(boot, /readSave\(LS, SAVE_WORLD\)/);
-  assert.match(boot, /const WAR_OPT = WAR \? \{ war: WAR_RULES \?\? true, camps: false, travelers: false \} : \{\};/);
+  // (solo-war-p4: ?war-seed=N — checks and measurements only — adds the world seed, its save kept apart as ?war-rules')
+  assert.match(boot, /const WAR_OPT = WAR \? \{ war: WAR_RULES \?\? true, camps: false, travelers: false, \.\.\.\(WAR_SEED \? \{ seed: WAR_SEED \} : \{\}\) \} : \{\};/);
+  assert.match(boot, /\(WAR_SEED \? `:s\$\{WAR_SEED\}` : ''\);/);
   assert.match(boot, /camps: true[^\n]*mapChanges, \.\.\.WAR_OPT, landMs:/, 'after camps/travelers: true, so the war turns them off');
 });

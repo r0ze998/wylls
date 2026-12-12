@@ -236,7 +236,8 @@ export function inspectActions(FS, m) {
   if (t?.site?.mine) out.push({ act: 'holding-pick', data: { i: t.site.holdingIndex }, text: L`この村を開く`, primary: true });
   // (solo-war-p2: another nation's village in the demo's war — its pact buttons; the war's lazy chunk sets the hook, nothing elsewhere)
   const pact = t?.site?.state === 'holding' && !t.site.mine && Number.isInteger(t.site.faction) ? globalThis.__wyllsPact?.inspectAction?.(t.site.faction) : null;
-  if (pact) out.push(pact);
+  // (solo-war-p4, D-verify-solo-war-p2-3: the hook may give the pact's quickest buttons too — two presses from the map)
+  if (pact) out.push(...[pact].flat());
   // (B14: never a centre place without a Province — the march would be sealed for land the program cannot reveal it on)
   if (FS.compose && t && !FS.compose.sending && m.place !== PLACE.centre) out.push({ act: 'dest-from-map', data: {}, text: L`ここを進軍の行き先にする`, primary: true });
   // the viewer's own ready hosts on this tile can be sent from here (the march card then opens on the map)

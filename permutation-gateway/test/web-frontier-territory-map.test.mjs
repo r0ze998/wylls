@@ -137,7 +137,8 @@ test('decision 3: each of the viewer\'s own tiles is in sight (the tile itself, 
   assert.deepEqual(ownTileAnchors(owners, null), []);
   // the page: its survey's extra anchors carry them, and a new read is a new survey
   const app = src('app.mjs');
-  assert.match(app, /extraAnchors: \[\.\.\.nationAnchors\(src\), \.\.\.ownTileAnchors\(t\?\.owners, t\?\.ownTag\)\]/);
+  // (verify-solo-war-p4: PR 4 put the war ally's sight between the two — app.mjs allyAnchors, [] on every page but the demo's war)
+  assert.match(app, /extraAnchors: \[\.\.\.nationAnchors\(src\), \.\.\.allyAnchors\(wide\), \.\.\.ownTileAnchors\(t\?\.owners, t\?\.ownTag\)\]/);
   // (territory-map-2: a new read of the viewer's OWN tiles — `ownRev` — is a new survey; others' tiles moving are not)
   assert.ok(app.includes('if (fog) deps.push(territoryRef?.now?.().ownRev ?? 0);'));
 });
