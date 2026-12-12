@@ -33,6 +33,11 @@ export const DEMO_WAR = Object.freeze({
    *  work caravans, marker expeditions, council aid) starts 0..paceJitter turns late, drawn from the world seed — without
    *  it every seed plays the same match and the AI paths finish in one fixed order. */
   paceJitter: 12,
+  /** (solo-war-p2, owner Q-SW1-5 (a ★), Q-SW2-1 ★) The stamina a march's departure costs in war (the program's 74 —
+   *  travel::march_stamina(32) — elsewhere). Stamina comes back +1 a turn up to the cap of 120 (unchanged: the kernel
+   *  checks it as an input) and a battle costs 20, so a host that marched and fought marches again 2 × 54 − 100 = 8 turns
+   *  later (74: 48), one that only marched at once (74: 28). */
+  departStamina: 54,
   // (the handoff's starting values, tuned on `goal-playtest.mjs --war --paths all --world-seeds 1..40 --strategy normal`,
   //  reports/solo-war-p1.md: with economy [420, 315, 105], exploration aiFromBells 15 and the council's AI aid from T50 every
   //  match ended at T39–42 — Fjordal's great work, Dunmar's marker — and the council never chose anyone in time)
@@ -57,6 +62,8 @@ export function warRules(over = true) {
   const o = over && typeof over === 'object' ? over : {};
   const out = { ...DEMO_WAR, ...o };
   for (const k of WAR_PATH_RULES) out[k] = Object.freeze({ ...DEMO_WAR[k], ...(o[k] && typeof o[k] === 'object' ? o[k] : {}) });
+  // (the departure's stamina: a whole number 1..120 — the cap the kernel checks — else the war's own)
+  if (!(Number.isInteger(out.departStamina) && out.departStamina >= 1 && out.departStamina <= 120)) out.departStamina = DEMO_WAR.departStamina;
   return Object.freeze(out);
 }
 
@@ -150,6 +157,6 @@ export function timeoutResult(ranks, player, bell) {
  * left. Display only.
  */
 export function warRecord(rules, bell, posted, guardsLeft = null) {
-  return { rules: { matchBells: rules.matchBells, allyFrom: rules.allyFrom, guardsLeaveAt: rules.guardsLeaveAt, exileAt: rules.exileAt, lastBell: rules.lastBell, pinLock: rules.pinLock, waves: !!rules.waves },
+  return { rules: { matchBells: rules.matchBells, allyFrom: rules.allyFrom, guardsLeaveAt: rules.guardsLeaveAt, exileAt: rules.exileAt, lastBell: rules.lastBell, pinLock: rules.pinLock, waves: !!rules.waves, departStamina: rules.departStamina },
     T: matchTurn(bell, posted), left: turnsLeft(bell, posted, rules), guardsLeft };
 }

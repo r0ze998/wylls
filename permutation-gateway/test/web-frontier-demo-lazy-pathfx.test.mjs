@@ -34,7 +34,8 @@ test('page-app and the goal card ask for the one chunk; ?pathtiles=off starts no
   assert.match(app, /^import \{ pathFxChunk \} from '\.\/pathfx-load\.mjs';$/m, 'page-app: the shared loader');
   assert.match(g, /^import \{ pathFxChunk, pathFxFirst \} from '\.\/pathfx-load\.mjs';$/m, 'goalhud: the same loader');
   // (merge train 3: #595 path-map-changes adds page-app's one other dynamic import, the map changes overlay maphud.mjs)
-  assert.equal([...app.matchAll(/import\('([^']+)'\)/g)].map(m => m[1]).join(), './maphud.mjs', 'page-app: no chunk import of its own (only the map changes overlay, #595)');
+  // (solo-war-p2: and the war's pact chunk, fetched only with ?war=1 — no part of the first load either)
+  assert.equal([...app.matchAll(/import\('([^']+)'\)/g)].map(m => m[1]).join(), './maphud.mjs,./warpact-hud.mjs', 'page-app: no chunk import of its own (only the map changes overlay, #595, and the war\'s pacts, ?war=1 only)');
   assert.doesNotMatch(g, /import\(/, 'goalhud: no dynamic import of its own');
   for (const f of ['startPathTiles', 'startSciencePathFx', 'startExploreFx', 'startDiplomacyFx']) assert.match(app, new RegExp(`pathFxChunk\\(\\)\\.then\\(\\(\\{ ${f} \\}\\)`));
   assert.match(app, /if \(globalThis\.document && !pathTilesOff\) pathFxChunk\(\)\.then\(\(\{ startPathTiles \}\)/);
