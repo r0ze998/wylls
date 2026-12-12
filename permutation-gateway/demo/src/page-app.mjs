@@ -143,4 +143,4 @@ import { setDepartStamina } from '../../../permutation-server/web/frontier/fmarc
 import { factionName } from '../../../permutation-server/web/frontier/fi18n.mjs';
 import { NATION_FILL } from '../../../permutation-server/web/frontier/palette.mjs';
 import { lang as pageLang } from '../../../permutation-server/web/lang.mjs';
-if (globalThis.document && new URLSearchParams(globalThis.location?.search ?? '').get('war') === '1') import('./warpact-hud.mjs').then(m => whenParsed(() => m.startWarPacts(document, { lang: pageLang, factionName, fill: NATION_FILL, sigil: rowSigil, flag: flagSvg, setDepartStamina, invalidate: fstate.invalidate }))).catch(() => {});
+if (globalThis.document && new URLSearchParams(globalThis.location?.search ?? '').get('war') === '1') import('./warpact-hud.mjs').then(m => whenParsed(() => m.startWarPacts(document, { lang: pageLang, factionName, fill: NATION_FILL, sigil: rowSigil, flag: flagSvg, setDepartStamina, invalidate: fstate.invalidate, fx: pathFx, FS: fstate.FS }))).catch(() => {});

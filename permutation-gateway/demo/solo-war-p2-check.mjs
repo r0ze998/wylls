@@ -160,8 +160,14 @@ g = await goal();
 const victim = g.pact.pacts.filter(p => p.kind === 'ally' && (p.a === ME || p.b === ME)).sort((a, b) => b.end - a.end).map(p => (p.a === ME ? p.b : p.a))[0];
 await page.locator(`#demo-goal [data-pact-nation="${victim}"]`).click();
 if (await cardFor('betray')) {
-  const s = await press('betray', 'betray');
-  check(/broke the pact|協定を破りました/.test(s), `Betray: "${s}"`);
+  // (solo-war-p4, r0ze Q-VSW4-1 (a): a betrayal that took puts the card away — its result is the strip's line, and the
+  //  player's mark is on the card when it is opened again)
+  await card().locator('[data-wp="betray"]').click();
+  let line = '';
+  for (let i = 0; i < 40 && !line; i++) { await sleep(150); line = await page.locator('#demo-goal [data-wp-news="betrayMine"]').innerText().catch(() => ''); }
+  check(/broke the pact|協定を破りました/.test(line), `Betray: the strip says "${line}"`);
+  check(await card().isHidden(), 'the card was put away by the betrayal');
+  await page.locator(`#demo-goal [data-pact-nation="${victim}"]`).click();
   await sleep(400);
   const mine = await page.locator('#war-pact-card .wp-mine').innerText().catch(() => '');
   check(/traitor|裏切り者の印/.test(mine), `the card shows the player's mark: "${mine}"`);

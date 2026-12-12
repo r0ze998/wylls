@@ -2449,7 +2449,9 @@ export function warStripHtml(w, t = T(), result = null) {
   if (!w) return '';
   const top = `<p class="dg-war-top" data-dg-war-left="${w.left}">${esc(t.war.top(w.left))}</p>`;
   if (!w.posted) return top;
-  const rows = w.rows.map(r => `<li data-dg-war-path="${r.path}"${r.you ? ' data-dg-war-you="1"' : ''}><span class="dg-war-v">${esc(warRowWords(r, t))}</span><span class="dg-war-lead" title="${esc(r.lead === null ? t.war.nobody : t.war.leads(r.you ? `${nationName(r.lead)} (${t.war.you})` : nationName(r.lead)))}">${r.lead === null ? '<span class="dg-war-none">—</span>' : `<span class="dg-flag" aria-hidden="true" style="background:${NATION_FILL[r.lead]}">${rowSigil(r.lead)}</span>`}<span class="dg-war-ln">${esc(r.lead === null ? t.war.nobody : t.war.leads(r.you ? t.war.you : nationName(r.lead)))}</span></span></li>`).join('');
+  // (solo-war-p4: who is rising / near / in check on the path — the war's lazy visuals chunk, warvisuals-hud.mjs; none without it)
+  const wf = result ? null : globalThis.__wyllsWarFx?.badge, bad = r => wf?.(r.path) ?? null;
+  const rows = w.rows.map(r => { const b = bad(r); return `<li data-dg-war-path="${r.path}"${r.you ? ' data-dg-war-you="1"' : ''}${b ? ` data-wf-level="${b.level}"` : ''}><span class="dg-war-v">${esc(warRowWords(r, t))}</span><span class="dg-war-lead" title="${esc(r.lead === null ? t.war.nobody : t.war.leads(r.you ? `${nationName(r.lead)} (${t.war.you})` : nationName(r.lead)))}">${r.lead === null ? '<span class="dg-war-none">—</span>' : `<span class="dg-flag" aria-hidden="true" style="background:${NATION_FILL[r.lead]}">${rowSigil(r.lead)}</span>`}<span class="dg-war-ln">${esc(r.lead === null ? t.war.nobody : t.war.leads(r.you ? t.war.you : nationName(r.lead)))}</span></span>${b ? b.html : ''}</li>`; }).join('');
   const guards = result ? '' : `<p class="dg-war-guards" data-dg-war-guards="${w.guardsLeft ? 'gone' : w.guardsIn ?? ''}">${esc(w.guardsLeft ? t.war.guardsGone : t.war.guardsIn(w.guardsIn ?? 0))}</p>`;
   return `${top}<ol class="dg-war" aria-label="${esc(t.war.strip)}">${rows}</ol>${guards}`;
 }

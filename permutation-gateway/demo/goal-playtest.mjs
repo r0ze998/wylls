@@ -52,7 +52,7 @@ const { values: opt } = parseArgs({ strict: false, args: import.meta.url === `fi
   games: { type: 'string', default: '6' }, strategy: { type: 'string', default: 'all' }, nation: { type: 'string', default: 'all' },
   turns: { type: 'string', default: '220' }, seeds: { type: 'string', default: '' }, log: { type: 'boolean', default: false }, set: { type: 'string', default: '' }, json: { type: 'string' },
   world: { type: 'string', default: 'bare' }, paths: { type: 'string', default: '' }, pace: { type: 'string', default: '' }, eco: { type: 'string', default: '' }, levers: { type: 'string', default: '' }, plots: { type: 'boolean', default: false }, 'small-start': { type: 'boolean', default: false }, 'world-seeds': { type: 'string', default: '' }, water: { type: 'string', default: '' }, home: { type: 'string', default: 'first' },
-  war: { type: 'boolean', default: false }, 'war-json': { type: 'string', default: '' }, 'map-changes': { type: 'string', default: '' },
+  war: { type: 'boolean', default: false }, living: { type: 'boolean', default: false }, 'war-json': { type: 'string', default: '' }, 'map-changes': { type: 'string', default: '' },
 } });
 const over = Object.fromEntries(opt.set.split(',').filter(Boolean).map(kv => { const [k, v] = kv.split('='); return [k, Number(v)]; }));
 const TURN_SECS = 12;
@@ -78,6 +78,8 @@ function waterOpt() {
   return Object.fromEntries(w.split(',').filter(Boolean).map(kv => { const [k, v] = kv.split('='); return [k, Number(v)]; }));
 }
 const NAMES = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
+/** (solo-war-p4) `--living`: the living world's stages (demo/src/warvisuals.mjs) counted over every record of every game. */
+const LIVING = opt.living ? await import('./src/warvisuals.mjs') : null;
 
 /**
  * (water-rules, --home page) Where the built demo page puts each nation's first village when the player presses Start (it
@@ -108,7 +110,7 @@ export const PACE = { normal: [12, [3, 6]], slow: [18, [5, 8]], thin: [12, [3, 6
 /** The troops a human-paced player keeps on each castle it took, from the card's next wave (default: × 1.25). */
 const GUARD = { thin: () => 150, careful: w => Math.max(150, Math.round(w * 2)) };
 
-export async function game({ nation, strategy, turns, set = over, seed = 1, world = opt.world ?? 'bare', camp = 'guide', onLook = null, science = false, economy = false, ecoOpts = null, exploration = false, expOpts = null, diplomacy = false, dipOpts = null, after = 0, plots = false, worldSeed = null, pathPace = null, water = waterOpt(), home = opt.war && !HOME_GIVEN ? 'page' : (opt.home ?? 'first'), smallStart = !!opt['small-start'] || opt.war, war = WAR_OPT, mapChanges = MAP_CHANGES, pacts = PACTS }) {
+export async function game({ nation, strategy, turns, set = over, seed = 1, world = opt.world ?? 'bare', camp = 'guide', onLook = null, onEnd = null, science = false, economy = false, ecoOpts = null, exploration = false, expOpts = null, diplomacy = false, dipOpts = null, after = 0, plots = false, worldSeed = null, pathPace = null, water = waterOpt(), home = opt.war && !HOME_GIVEN ? 'page' : (opt.home ?? 'first'), smallStart = !!opt['small-start'] || opt.war, war = WAR_OPT, mapChanges = MAP_CHANGES, pacts = PACTS }) {
   let real = 1_000_000;
   const page = world !== 'bare';
   const live = createLive({ viewer: await W.viewer({ keyless: true }), keyless: true, stage: 'none', opening: true, territory: true, nations: true, landUpkeep: true, landClaim: true,
@@ -134,6 +136,7 @@ export async function game({ nation, strategy, turns, set = over, seed = 1, worl
     lastHolders = holders;
     // (test-gaps-31: `after` turns more of the same play past the result — the page's "Keep looking" — onLook still told)
     if (g.result && (after <= 0 || b - g.result.bell >= after)) {
+      onEnd?.(live, s);   // (solo-war-p4: the last record, with its result — the living world's 'victory' stage)
       return { ...(pst.eco ? { eco: { ...pst.eco, shares: g.economy.sites.map(x => x.share) } } : {}), ...(g.diplomacy ? { dip: { ...(pst.dip ?? {}), favour: g.diplomacy.favour, sessions: (live.diplomacyLog?.() ?? []).filter(x => x.kind === 'session'), log: live.diplomacyLog?.() ?? [] } } : {}), ...(g.exploration ? { exp: { ...(pst.exp ?? {}), holder: g.exploration.holder, held: g.exploration.held, log: live.explorationLog?.() ?? [] } } : {}), ...(live.persona ? { personaStats: personaStats(live, g) } : {}), nation: NAMES[nation], strategy, seed, ...(water ? { fish: g.water?.own?.food ?? null } : {}), result: g.result.state, by: g.result.nations.map(n => NAMES[n]).join('+'), ...(g.result.timeout ? { rank: g.result.rank, ranks: g.result.ranks } : {}), pathWins: (g.result.paths ?? []).map(p => ({ path: p.path, nations: p.nations.map(n => NAMES[n]) })), posted: g.posted, paths: (g.result.paths ?? []).map(p => p.path).join('+'), turns: g.result.bell - g.posted, realMin: ((g.result.bell - g.posted) * TURN_SECS / 60).toFixed(1), orders, refused, events, waves: live.goalLog().filter(x => x.kind === 'wave'), camp: pst.campLog, firstCastle: firstCastle(events, NAMES[nation]) };
     }
     onLook?.(live, s);   // (fix-loop35: a test's look at the world every turn, before the player's orders)
@@ -381,7 +384,11 @@ async function main() {
     const seed = seed0 === 'world' ? (worldSeed ?? 1) : seed0;
     n++;
     const t = Date.now();
-    const r = await game({ nation, strategy, turns: Number(opt.turns), seed, plots: opt.plots || opt.war, worldSeed, pathPace: opt.pace || null, ...paths });
+    // (solo-war-p4 --living: the living world's stages of every record — demo/src/warvisuals.mjs livingStages)
+    const lv = LIVING ? { st: null, max: {}, first: {} } : null;
+    const look = lv ? (_live, s) => { lv.st = LIVING.livingStages(s.goal, lv.st); if (!lv.st) return; for (const axis of lv.st.axes) lv.st.stage[axis].forEach((x, n) => { const k = `${axis}:${x}`; if (!lv.first[k]) lv.first[k] = { nation: n, T: s.goal.turn - s.goal.posted }; }); } : null;
+    const r = await game({ nation, strategy, turns: Number(opt.turns), seed, plots: opt.plots || opt.war, worldSeed, pathPace: opt.pace || null, ...paths, ...(lv ? { onLook: look, onEnd: look } : {}) });
+    if (lv) r.living = lv.first;
     if (worldSeed !== null) r.worldSeed = worldSeed;
     out.push(r);
     const waves = r.waves.filter(w => w.ok);
@@ -390,6 +397,7 @@ async function main() {
   }
   if (opt.war) console.log(warSummary(out));
   if (opt.war) console.log(personaSummary(out));
+  if (LIVING) console.log(livingSummary(out));
   if (opt.json) (await import('node:fs')).writeFileSync(opt.json, JSON.stringify(out, null, 1));
 }
 
@@ -415,6 +423,20 @@ export function personaStats(live, g) {
  * A nation's win rate = the matches it is among the winners of (a shared win counts for each) / all matches; a
  * persona's = the matches the nation it was dealt to won / the matches it was dealt in. → markdown text.
  */
+/**
+ * (solo-war-p4, handoff PR 4 "完了条件（Living World）") How many games showed each axis at each stage (any nation, any
+ * record), and the first game of each — a world seed, a nation and the match turn to look at it in the browser.
+ */
+export function livingSummary(out) {
+  const axes = ['territory', 'science', 'economy', 'exploration', 'diplomacy'], stages = ['early', 'mid', 'near', 'check', 'victory'];
+  const lines = ['living world (games with the stage at least once, of ' + out.length + '):'];
+  for (const a of axes) {
+    const cells = stages.map(st => { const hit = out.filter(r => r.living?.[`${a}:${st}`]); const f = hit[0]; return `${st} ${hit.length}${f ? ` (w${f.worldSeed ?? '-'} ${f.nation} → ${NAMES[f.living[`${a}:${st}`].nation]} T${f.living[`${a}:${st}`].T})` : ''}`; });
+    lines.push(`  ${a.padEnd(11)} ${cells.join(' · ')}`);
+  }
+  return lines.join('\n');
+}
+
 export function personaSummary(out) {
   const rows = out.filter(r => r.personaStats), n = rows.length;
   if (!n) return '';
