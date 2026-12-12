@@ -117,6 +117,9 @@ export function lastSay(rec, n, me, bell, turns = 2) {
   return [...(rec?.says ?? [])].reverse().find(x => x.a === n && (x.b === me || x.b === null) && bell - x.bell <= turns) ?? null;
 }
 
+/** (solo-war-p4) The order of the selection sheet's quick pact buttons (the first two that can be pressed now). */
+export const QUICK = Object.freeze(['betray', 'ally', 'truce', 'joint', 'gift']);
+
 /** The food a Gift button gives (the world's limit is giftGoodsMax). */
 export const GIFT_GOODS = 100;
 
@@ -282,8 +285,18 @@ export function startWarPacts(doc = globalThis.document, deps = {}) {
   doc.body.appendChild(card);
   let g = null, open = null, said = '', busy = false, html = '', voting = false;
   const hooks = {
-    inspectAction: n => (g?.pact && !g.result && Number.isInteger(g.player) && n !== g.player ? { act: 'war-pact', data: { nation: n }, text: TEXT[L()].act, primary: false } : null),
+    // (solo-war-p4, D-verify-solo-war-p2-3: a rival village tapped on the map (1) offers its two quickest pact buttons that can
+    //  be pressed now in the selection sheet — betray first, then ally, truce, joint attack, gift — and "Diplomacy" for the
+    //  card: a pact is two presses from the map, as from the strip's flag)
+    inspectAction: n => {
+      if (!(g?.pact && !g.result && Number.isInteger(g.player) && n !== g.player)) return null;
+      const t = TEXT[L()], m = pactCardModel(g, n, { name, l: L() });
+      const quick = (m?.buttons ?? []).filter(b => b.ok).sort((a, b) => QUICK.indexOf(a.key) - QUICK.indexOf(b.key)).slice(0, 2);
+      return [...quick.map(b => ({ act: 'war-pact', data: { nation: n, op: b.key }, text: `${t[b.key]}${b.what ? ` — ${b.what}` : ''}`, primary: false })), { act: 'war-pact', data: { nation: n }, text: t.act, primary: false }];
+    },
     stripRow: () => stripRowHtml(g, { name, l: L(), fill: deps.fill ?? [], sigil: deps.sigil ?? (n => `<b aria-hidden="true">${esc(name(n).slice(0, 1))}</b>`), voting }),
+    /** (solo-war-p4) The Relations card's word for the player's pact with n: "Allied — 12 turns left" / "Truce — 6 turns left", or ''. */
+    pactWord: n => { const m = pactCardModel(g, n, { name, l: L() }); return m?.kind ? m.status : ''; },
     /** For tests and the play-check: the model of the card for nation n now. */
     model: n => pactCardModel(g, n, { name, l: L() }),
     open: n => show(n),
@@ -321,6 +334,14 @@ export function startWarPacts(doc = globalThis.document, deps = {}) {
     if (!el) return;
     e.preventDefault(); e.stopPropagation();
     const t = TEXT[L()];
+    if (el.dataset.act === 'war-pact' && el.dataset.op) {
+      // (a pact button from the selection sheet: the card's own button, pressed — the card opens with its answer)
+      const n = Number(el.dataset.nation), b = pactCardModel(g, n, { name, l: L() })?.buttons.find(x => x.key === el.dataset.op);
+      show(n);
+      if (!b?.ok) return;
+      const nm = name(n), wp = b.key;
+      return post(b.body, r => (wp === 'ally' || wp === 'truce' ? t.done.offer(nm, wp) : wp === 'joint' ? t.done.joint(nm) : wp === 'gift' ? t.done.gift(nm, b.body.goods) : t.done.betray(nm, r.mark)));
+    }
     if (el.dataset.act === 'war-pact') return show(el.dataset.nation);
     if (el.dataset.pactNation !== undefined) return show(el.dataset.pactNation);
     if (el.classList.contains('rel-row')) return show(el.dataset.nation);

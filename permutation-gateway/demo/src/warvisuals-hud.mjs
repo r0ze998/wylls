@@ -118,12 +118,15 @@ export function paintPacts(ctx, m, s, { seats = [], status = null } = {}) {
   }
   for (const b of m.broken) {
     const mx = (b.ax + b.bx) / 2, my = (b.ay + b.by) / 2, dx = b.bx - b.ax, dy = b.by - b.ay, L = Math.hypot(dx, dy) || 1;
-    const gap = Math.min(L * 0.18, R * 0.9), ux = dx / L, uy = dy / L, fade = Math.max(0.35, 1 - b.age * 0.18);
+    const gap = Math.min(L * 0.28, R * 2.2), ux = dx / L, uy = dy / L, fade = Math.max(0.45, 1 - b.age * 0.15);
     ctx.globalAlpha = 0.8 * fade; ctx.strokeStyle = WAR_TONE.ink; ctx.lineWidth = 14 * px; ctx.lineCap = 'round';
     line(ctx, b.ax, b.ay, mx - ux * gap, my - uy * gap); line(ctx, mx + ux * gap, my + uy * gap, b.bx, b.by);
     ctx.globalAlpha = fade; ctx.strokeStyle = WAR_TONE.ember; ctx.lineWidth = 9 * px; ctx.setLineDash?.([16 * px, 6 * px]);
     line(ctx, b.ax, b.ay, mx - ux * gap, my - uy * gap); line(ctx, mx + ux * gap, my + uy * gap, b.bx, b.by); ctx.setLineDash?.([]); ctx.lineCap = 'butt';
-    handshake(ctx, mx, my, Math.max(R * 0.7, 34 * px), px, { split: Math.max(R * 0.2, 8 * px), alpha: fade });
+    // the crack across the gap, then the handshake split in two halves pulled apart
+    ctx.globalAlpha = fade; ctx.strokeStyle = WAR_TONE.ink; ctx.lineWidth = 8 * px; crack(ctx, mx, my, dx, dy, Math.max(R * 1.6, 56 * px));
+    ctx.strokeStyle = WAR_TONE.ember; ctx.lineWidth = 4.5 * px; crack(ctx, mx, my, dx, dy, Math.max(R * 1.6, 56 * px));
+    handshake(ctx, mx, my, Math.max(R * 0.7, 34 * px), px, { split: Math.max(R * 0.45, 16 * px), alpha: fade });
     ctx.globalAlpha = 1;
     n++;
   }
@@ -145,7 +148,7 @@ export function paintPacts(ctx, m, s, { seats = [], status = null } = {}) {
   if (status) for (const id of ['traitor', 'exiled']) for (const [f, left] of Object.entries(status[id] ?? {})) {
     const at = seats[Number(f)];
     if (!at) continue;
-    const size = Math.max(R * 0.62, 22 * px), dx = id === 'traitor' ? -R * 0.55 : R * 0.55;
+    const size = Math.max(R * 0.75, 30 * px), dx = id === 'traitor' ? -R * 0.6 : R * 0.6;
     paintStatusBadge(ctx, id, at.x + dx, at.y - R * 1.15, size, { k: px, left });
     n++;
   }
@@ -254,7 +257,8 @@ export const CSS = `
 #war-news[data-tone="near"]{border-color:#c07a12}
 @keyframes wn-in{from{opacity:0;transform:translate(-50%,-10px)}to{opacity:1;transform:translate(-50%,0)}}
 @media (prefers-reduced-motion:reduce){#war-news{animation:none}}
-@media (max-width:700px){#war-news{top:58px;padding:5px 12px 6px;max-width:94vw}#war-news .wn-title{font-size:14.5px}#war-news .wn-sub{font-size:12px}}
+@media (max-width:700px){#war-news{top:58px;left:8px;right:8px;transform:none;max-width:none;padding:5px 12px 6px;animation-name:wn-in-phone}#war-news .wn-title{font-size:14.5px}#war-news .wn-sub{font-size:12px}}
+@keyframes wn-in-phone{from{opacity:0;transform:translateY(-10px)}to{opacity:1;transform:none}}
 #demo-goal .dg-war li[data-wf-level]{position:relative}
 #demo-goal .dg-war .wf-lv{display:inline-flex;align-items:center;gap:3px;margin-left:4px;font-size:11.5px;font-weight:800;border-radius:9px;padding:0 6px;line-height:18px;white-space:nowrap}
 #demo-goal .dg-war .wf-lv[data-wf="rising"]{background:#fff3d6;color:#7a4b00;border:1px solid #c07a12}
@@ -299,6 +303,9 @@ export function startWarVisuals(doc = globalThis.document, deps = {}) {
   const world = deps.world ?? (() => globalThis.__wyllsDemo?.world?.());
   const L = () => (deps.lang?.() === 'en' ? 'en' : 'ja');
   const name = n => deps.factionName?.(n) ?? String(n);
+  // (?war-sight=all — the stills' and the checks' switch only, as ?bigbldcheck=1: every nation's land is in sight through the
+  //  ally's-sight path, so a still shows the living world's art in colour, not under the chart's ink; nothing else changes)
+  const sightAll = (() => { try { return new URLSearchParams(globalThis.location?.search ?? '').get('war-sight') === 'all'; } catch { return false; } })();
   const tilesOff = (() => { try { return new URLSearchParams(globalThis.location?.search ?? '').get('pathtiles') === 'off'; } catch { return false; } })();
   const style = doc.createElement('style');
   style.id = 'war-fx-style'; style.textContent = CSS; doc.head.appendChild(style);
@@ -444,7 +451,7 @@ export function startWarVisuals(doc = globalThis.document, deps = {}) {
       // the marks on plates and hosts (relation.mjs): a change asks the map for a frame
       const marksChanged = setStatusMarks(status);
       // the ally's sight (app.mjs fogSurveyExtras): a new list only when it changed (a new survey)
-      const allies = allyNations(g);
+      const allies = sightAll && !g.result ? [0, 1, 2, 3, 4, 5].filter(n => n !== g.player) : allyNations(g);
       const sightChanged = FS && JSON.stringify(FS.allySight ?? []) !== JSON.stringify(allies);
       if (sightChanged) FS.allySight = allies;
       // the living world's tile art (not with ?pathtiles=off)
@@ -476,6 +483,17 @@ export function startWarVisuals(doc = globalThis.document, deps = {}) {
     badge: path => { const r = g ? threatRows(g, th ?? threatsNow(g)).find(x => x.path === path) : null; return r?.level ? { level: r.level, html: stripBadge(r, { name, l: L() }) } : null; }, stages: () => stages, links: () => links, objects: () => objs, status: () => status, played: () => [...played],
     news: () => (news.hidden ? null : { kind: news.dataset.kind, tone: news.dataset.tone, text: news.innerText }),
     living: () => livingList,
+    /** (checks and stills) Where nation n's object of `axis` stands now — its castles held, its library or castle, its great
+     *  work, the marker, its council seat — as world points [{x, y}]. */
+    where: (axis, n) => {
+      if (!g) return [];
+      if (axis === 'science') { const lib = libraryOf(n) ?? seatPoints(g)[n]; return lib ? [lib] : []; }
+      if (axis === 'diplomacy') { const s = seatPoints(g)[n]; return s ? [s] : []; }
+      const st = stages?.stage?.[axis]?.[n] ?? 'early';
+      const at = anchorsOf(g, n, axis, st === 'early' ? 'mid' : st);
+      const list = at.length ? at : axis === 'territory' ? [((g.castles ?? []).find(c => c.nation === n))].filter(Boolean) : axis === 'exploration' && g.exploration?.marker ? [g.exploration.marker] : [];
+      return list.map(a => { const h = tileHex(a.p, a.q, a.tile); return project(h.q, h.r); });
+    },
     /**
      * (browser checks and clips only, as diplomacyfx.mjs preview: the page never calls it) Play `events` (warEvents'
      * shapes) on the current seats — the betrayal's composition, a banner. Nothing is written to the world.

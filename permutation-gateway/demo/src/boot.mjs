@@ -48,6 +48,9 @@ const WAR = page.searchParams.get('war') === '1';
 // (solo-war-p1: `?war-rules=<JSON>` — a measurement only, as ?econ-lever: numbers over DEMO_WAR, e.g. a match no path can
 //  finish to see the time-up screen; its save is kept apart too)
 const WAR_RULES = (() => { if (!WAR) return null; try { const o = JSON.parse(page.searchParams.get('war-rules') ?? 'null'); return o && typeof o === 'object' ? o : null; } catch { return null; } })();
+// (solo-war-p4: `?war-seed=N` — a check and a measurement only, as ?war-rules: the world seed of goal-playtest --world-seeds,
+//  so a browser check can look at the match a measured seed plays; its save is kept apart too)
+const WAR_SEED = WAR && /^[1-9]\d{0,3}$/.test(page.searchParams.get('war-seed') ?? '') ? Number(page.searchParams.get('war-seed')) : null;
 
 // ------------------------------------------------------------------ storage: the saved guest, or a fresh one
 function chooseLang() {
@@ -61,9 +64,9 @@ function chooseLang() {
 const NOTE_KEY = 'wylls-demo-save-note';
 const WORLD_ID = String(DEMO.worldId ?? 'dev') + (MAP_CHANGES ? '' : ':mapchanges0') + (WATER_ON ? '' : ':water-off');
 /** (solo-war-p1) The save's world id: WORLD_ID, and the war's (with its measurement rules) kept apart. */
-const SAVE_WORLD = WORLD_ID + (WAR ? ':war' : '') + (WAR_RULES ? `:${JSON.stringify(WAR_RULES)}` : '');
+const SAVE_WORLD = WORLD_ID + (WAR ? ':war' : '') + (WAR_RULES ? `:${JSON.stringify(WAR_RULES)}` : '') + (WAR_SEED ? `:s${WAR_SEED}` : '');
 /** (solo-war-p1) The war's world options (none without ?war=1): the five paths compressed, no camps, no travelers. */
-const WAR_OPT = WAR ? { war: WAR_RULES ?? true, camps: false, travelers: false } : {};
+const WAR_OPT = WAR ? { war: WAR_RULES ?? true, camps: false, travelers: false, ...(WAR_SEED ? { seed: WAR_SEED } : {}) } : {};
 let LS = null;
 try { LS = globalThis.localStorage ?? null; } catch { LS = null; }
 /**
