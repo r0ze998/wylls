@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Build the walletless static demo: `node build.mjs [--out dist] [--live-url URL] [--base /wylls/] [--site-url https://r0ze998.github.io/wylls/] [--turn 12] [--delay 3]`.
+// Build the walletless static demo: `node build.mjs [--out dist] [--live-url URL] [--base /wylls/] [--site-url https://r0ze998.github.io/wylls/] [--turn 12] [--delay 3] [--default-mode war|classic]`.
 //
 //   dist/                 a copy of permutation-server/web/ (the real page: HTML, JS modules, CSS, art, i18n, wasm)
 //   dist/index.html       the one URL to share: opens frontier/ (the game page) at once
@@ -37,7 +37,12 @@ const { values: opt } = parseArgs({ options: {
   // it there are none. Its path must be --base when both are given.
   'site-url': { type: 'string', default: '' },
   turn: { type: 'string', default: '12' }, delay: { type: 'string', default: '3' }, 'land-ms': { type: 'string', default: '400' },
+  // (solo-war-p6, wylls-solo-mvp-handoff.md PR 6 "War を既定にする（旧デモは ?classic=1 で残す）"): what the bare address plays —
+  //  'war' (the 75-turn war; the old demo at ?classic=1) or 'classic' (the old demo; the war at ?war=1). THE one switch of the
+  //  default (src/warmode.mjs); every other link works under either
+  'default-mode': { type: 'string', default: 'war' },
 } });
+if (!['war', 'classic'].includes(opt['default-mode'])) throw new Error(`--default-mode must be war or classic (got ${opt['default-mode']})`);
 const OUT = opt.out;
 if (opt.base && !/^\/(?:[\w.-]+\/)*$/.test(opt.base)) throw new Error(`--base must start and end with "/" (got ${opt.base})`);
 const SITE = opt['site-url'];
@@ -49,7 +54,7 @@ if (SITE) {
 // (worldId: the save's world version, src/save.mjs — filled in below with a hash of the built world bundle, so a save
 //  is replayed only by the world build that wrote it)
 const WORLD_ID_SLOT = 'demo-world-id-to-be-filled';
-const DEMO = { turnSecs: Number(opt.turn), delaySecs: Number(opt.delay), landMs: Number(opt['land-ms']), liveUrl: opt['live-url'], worldId: WORLD_ID_SLOT };
+const DEMO = { turnSecs: Number(opt.turn), delaySecs: Number(opt.delay), landMs: Number(opt['land-ms']), liveUrl: opt['live-url'], worldId: WORLD_ID_SLOT, defaultMode: opt['default-mode'] };
 
 // What the page never needs in the demo (server-only pages, the art sources, the docs).
 const SKIP = [/\/art\/.*\.(?:blend|psd|kra|xcf|md)$/i, /\/README\.md$/i, /\.test\.mjs$/];
@@ -333,4 +338,5 @@ console.log(`  page bundle: ${pageIn} modules → ${Object.keys(pageRes.metafile
 console.log(`  base ${opt.base ? `${opt.base} (404.html sends missing paths there)` : '(none: no 404.html; pass --base /wylls/ for GitHub Pages)'}`);
 console.log(`  link preview ${SITE ? `${SITE} (og:/twitter: tags in ${ogPages} pages, ${OG_IMAGE} ${(ogPng.length / 1024).toFixed(0)} KiB)` : '(none: pass --site-url https://… for og:/twitter: tags)'}`);
 console.log(`  world id ${WORLD_ID} (a save from another world build starts fresh)`);
+console.log(`  default mode ${DEMO.defaultMode} (the other: ${DEMO.defaultMode === 'war' ? '?classic=1' : '?war=1'})`);
 console.log(`  turn ${DEMO.turnSecs} s, first toll after ${DEMO.delaySecs} s, live world link ${DEMO.liveUrl || '(none: pass --live-url https://… to show one)'}`);

@@ -242,11 +242,13 @@ test('the time-up words: "Time\'s up — 1st Ember (Science 2/3)" and in Japanes
   assert.match(warFirstWords(r, 4, TEXT.en).names, /^you \(\S+\)$/);
 });
 
-test('the page: ?war=1 makes the war world, without camps and travelers, under its own save id', () => {
+test('the page: the war world (?war=1, and since solo-war-p6 the build\'s default — warmode.mjs), without camps and travelers, under its own save id', () => {
   const boot = src('../demo/src/boot.mjs');
-  assert.match(boot, /const WAR = page\.searchParams\.get\('war'\) === '1';/);
+  // (solo-war-p6: WAR comes from warmode.mjs pageMode — ?war=1, ?classic=1, ?seed=N and DEMO.defaultMode; the save id
+  //  carries the war's seed, and its world options the seed — web-frontier-war-hash.test.mjs checks the mode itself)
+  assert.match(boot, /const MODE = pageMode\(page\.searchParams, \{ defaultMode: DEMO\.defaultMode \?\? 'war', saved: SAVED_WORLD, base: WORLD_ID \}\);\nWAR = MODE\.war;/);
   assert.match(boot, /const SAVE_WORLD = WORLD_ID \+ \(WAR \? ':war' : ''\) \+ \(WAR_RULES \? /);
   assert.match(boot, /readSave\(LS, SAVE_WORLD\)/);
-  assert.match(boot, /const WAR_OPT = WAR \? \{ war: WAR_RULES \?\? true, camps: false, travelers: false \} : \{\};/);
+  assert.match(boot, /const WAR_OPT = WAR \? \{ war: WAR_RULES \?\? true, camps: false, travelers: false, seed: MODE\.seed \} : \{\};/);
   assert.match(boot, /camps: true[^\n]*mapChanges, \.\.\.WAR_OPT, landMs:/, 'after camps/travelers: true, so the war turns them off');
 });

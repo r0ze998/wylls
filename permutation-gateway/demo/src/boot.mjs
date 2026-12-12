@@ -14,6 +14,7 @@ import { createLive as makeLive } from '../../screens/liveworld.mjs';
 import { keyFromSeed, verify } from '../../../permutation-server/web/session.mjs';
 import { initKernel } from './kernel.mjs';
 import { SAVE_KEY, createClock, createRecorder, readSave, replay } from './save.mjs';
+import { pageMode } from './warmode.mjs';
 import { DEMO } from 'demo:config';
 
 // the world's clock is the save's (save.mjs): held while a POST is taken, set by the replay
@@ -44,11 +45,13 @@ const MAP_CHANGES = page.searchParams.get('mapchanges') !== '0';
 //  the five win paths compressed (screens/demowar.mjs), no bandit camps, no travelers, no castle waves. Its save is kept apart
 //  — SAVE_WORLD ':war' —: a war save never replays in the classic world, nor a classic save in the war (the page that opens the
 //  other mode finds an 'old' save and starts fresh, as ?water=off and ?mapchanges=0 do))
-const WAR = page.searchParams.get('war') === '1';
+// (solo-war-p6, PR 6: the war is the DEFAULT — build.mjs --default-mode, DEMO.defaultMode, one switch —; the old demo is
+//  `?classic=1`; the war's seed is `?seed=N` (the challenge link; PR 4's `?war-seed=N` kept as its alias) or the saved war's;
+//  warmode.mjs. WAR is set below, once the save's world id is known)
+let WAR = false;
 // (solo-war-p1: `?war-rules=<JSON>` — a measurement only, as ?econ-lever: numbers over DEMO_WAR, e.g. a match no path can
 //  finish to see the time-up screen; its save is kept apart too)
-const WAR_RULES = (() => { if (!WAR) return null; try { const o = JSON.parse(page.searchParams.get('war-rules') ?? 'null'); return o && typeof o === 'object' ? o : null; } catch { return null; } })();
-
+let WAR_RULES = null;
 // ------------------------------------------------------------------ storage: the saved guest, or a fresh one
 function chooseLang() {
   const asked = page.searchParams.get('lang');
@@ -60,12 +63,18 @@ function chooseLang() {
 /** A short note for the next load ("your save could not be restored"), read and removed once. */
 const NOTE_KEY = 'wylls-demo-save-note';
 const WORLD_ID = String(DEMO.worldId ?? 'dev') + (MAP_CHANGES ? '' : ':mapchanges0') + (WATER_ON ? '' : ':water-off');
-/** (solo-war-p1) The save's world id: WORLD_ID, and the war's (with its measurement rules) kept apart. */
-const SAVE_WORLD = WORLD_ID + (WAR ? ':war' : '') + (WAR_RULES ? `:${JSON.stringify(WAR_RULES)}` : '');
-/** (solo-war-p1) The war's world options (none without ?war=1): the five paths compressed, no camps, no travelers. */
-const WAR_OPT = WAR ? { war: WAR_RULES ?? true, camps: false, travelers: false } : {};
 let LS = null;
 try { LS = globalThis.localStorage ?? null; } catch { LS = null; }
+/** (solo-war-p6) The world id of the save in this browser, before it is read (a bare address resumes the saved war's seed). */
+const SAVED_WORLD = (() => { try { const x = JSON.parse(LS?.getItem(SAVE_KEY) ?? 'null'); return typeof x?.world === 'string' ? x.world : null; } catch { return null; } })();
+/** (solo-war-p6) The page's mode and the war's seed (warmode.mjs pageMode): `{war, mode, seed, seedFrom, challenge}`. */
+const MODE = pageMode(page.searchParams, { defaultMode: DEMO.defaultMode ?? 'war', saved: SAVED_WORLD, base: WORLD_ID });
+WAR = MODE.war;
+WAR_RULES = (() => { if (!WAR) return null; try { const o = JSON.parse(page.searchParams.get('war-rules') ?? 'null'); return o && typeof o === 'object' ? o : null; } catch { return null; } })();
+/** (solo-war-p1) The save's world id: WORLD_ID, and the war's (with its measurement rules) kept apart; (solo-war-p6) with its seed. */
+const SAVE_WORLD = WORLD_ID + (WAR ? ':war' : '') + (WAR_RULES ? `:${JSON.stringify(WAR_RULES)}` : '') + (WAR ? `:s${MODE.seed}` : '');
+/** (solo-war-p1) The war's world options (none in the classic world): the five paths compressed, no camps, no travelers, its seed. */
+const WAR_OPT = WAR ? { war: WAR_RULES ?? true, camps: false, travelers: false, seed: MODE.seed } : {};
 /**
  * The page's own `ps-` keys a fresh world keeps: the language, and the UI sound's mute (`ps-ffx:v1`, fx/audio.mjs
  * MUTE_KEY: r0ze 2026-11-30 17:17 Q-BGM-3, the mute is the player's choice on this device, not the world's). Every
@@ -136,7 +145,7 @@ function world() {
     // (path-map-changes: the world side of the map changes is its own file — build.mjs bundles it as
     //  frontier/demo-mapchanges.js —, fetched beside the kernel; pmc-enable: on every page but ?mapchanges=0)
     const mc = MAP_CHANGES ? await import('./demo-mapchanges.js') : null, mapChanges = mc ? { attach: mc.attachMapChanges } : false;
-    // (solo-war-p2: the war's pacts — screens/pactworld.mjs, built as frontier/demo-pacts.js — fetched only with ?war=1)
+    // (solo-war-p2: the war's pacts — screens/pactworld.mjs, built as frontier/demo-pacts.js — fetched only in the war)
     if (WAR) WAR_OPT.pacts = (await import('./demo-pacts.js')).attachPacts;
     W.setLiveStorage(true);
     const live = createLive({ viewer: v, stage: 'none', opening: true, water: WATER_ON, territory: true, nations: true, landUpkeep: true, landClaim: true, travelers: true, camps: true, goal: true, science: true, economy: true, exploration: true, diplomacy: true, plots: true, turn: DEMO.turnSecs, delay: DEMO.delaySecs, smallStart: true, mapChanges, ...WAR_OPT, landMs: DEMO.landMs, ...ECON_OPT });
@@ -249,4 +258,7 @@ globalThis.fetch = async function demoFetch(input, init = {}) {
 // (skip: tests fast-forward the world's clock — the save's own clock, so a reload replays it; nothing else calls it)
 // (sections: the page's own parts of the save that are no world input — the travelers' talk (src/travelhud.mjs); save.mjs)
 globalThis.__wyllsDemo = Object.freeze({ log, world: () => ready().then(x => x.live), config: DEMO, modules: {}, skip: ms => CLOCK.skip(ms), save: () => ({ ...SAVER.state(), restore: RESTORE, key: SAVE_KEY, world: SAVE_WORLD }),
-  section: Object.freeze({ get: name => SAVER.section(name), set: (name, value) => SAVER.setSection(name, value) }), war: WAR });
+  section: Object.freeze({ get: name => SAVER.section(name), set: (name, value) => SAVER.setSection(name, value) }), war: WAR,
+  // (solo-war-p6: the war's seed and where it came from — warmode.mjs —, the build's default mode, and the save's inputs as
+  //  saved — every event, a copy — for the result's number, warhash.mjs; nothing is sent anywhere)
+  mode: Object.freeze({ ...MODE, defaultMode: DEMO.defaultMode ?? 'war', world: SAVE_WORLD }), inputs: () => structuredClone(SAVER.events) });

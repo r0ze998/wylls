@@ -427,6 +427,15 @@ const campsNow = () => page.evaluate(async () => (await globalThis.__wyllsDemo.w
 const campsLog = () => page.evaluate(async () => (await globalThis.__wyllsDemo.world()).campsLog?.() ?? null);
 async function campsOnMap(step) {
   const c = await campsNow();
+  // (solo-war-p6: the war — the bare address of a bundle built with the war as its default, PR 6 — plays WITHOUT bandit
+  //  camps by design (wylls-solo-mvp-handoff.md PR 1 "削るノイズ", liveworld war → camps: false): there the check is that none
+  //  stands and the page has no camps rule; the classic demo, ?classic=1, keeps the 18-camp check below)
+  if (await page.evaluate(() => globalThis.__wyllsDemo.war === true)) {
+    check(!c || (c.camps ?? []).filter(x => x.up).length === 0, `${step}: the war: no bandit camp stands on the map (${c?.camps?.filter(x => x.up).length ?? 'none'})`);
+    const rule = await page.evaluate(() => globalThis.__wyllsDemo.modules['fstate.mjs']?.FS?.sample?.camps ?? null);
+    check(rule === null, `${step}: the war: the page has no camps rule (${JSON.stringify(rule)})`);
+    return c;
+  }
   check(c?.v === 1 && c.camps.length === 18 && c.camps.every(x => x.up), `${step}: 18 bandit camps stand on the map (${c?.camps.filter(x => x.up).length ?? 'none'})`);
   const rule = await page.evaluate(() => globalThis.__wyllsDemo.modules['fstate.mjs']?.FS?.sample?.camps ?? null);
   check(rule?.v === 1 && rule.kind === 'bandit-camps' && rule.lootMilli?.ore > 0, `${step}: the page read the camps rule from the world record (${JSON.stringify(rule)})`);

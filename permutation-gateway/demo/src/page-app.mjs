@@ -137,16 +137,28 @@ if (globalThis.document) pathFxChunk().then(({ startBuildings2 }) => whenParsed(
 import { setBigBuildings } from '../../../permutation-server/web/frontier/map/sprites.mjs';
 if (globalThis.document) pathFxChunk().then(({ startBigBuildings }) => startBigBuildings({ set: setBigBuildings, FS: fstate.FS }), () => { /* no chunk: the one-hex art */ });
 // solo-war-p5 (wylls-solo-mvp-handoff.md PR 5): the war's one-click guess pins and its result screen (reveal, timeline,
-// timelapse) — a chunk of its own, fetched only with ?war=1 (warresult-hud.mjs; the imports below are hoisted)
-if (globalThis.document && new URLSearchParams(globalThis.location?.search ?? '').get('war') === '1') import('./warresult-hud.mjs').then(m => whenParsed(() => m.startWarResult(document, { lang: pageLang, factionName, fill: NATION_FILL, flag: flagSvg, invalidate: fstate.invalidate, resultFirstFocus, motion: warMotion, geo: { tileHex: warTileHex, locate: warLocate, ringOf: warRingOf } }))).catch(() => {});
-import { resultFirstFocus } from './goalhud.mjs';
+// timelapse) — a chunk of its own, fetched only in the war (warresult-hud.mjs; the imports below are hoisted)
+// (solo-war-p6: "the war" is the world's own answer — __wyllsDemo.war, boot.mjs: the build's default mode (the war, PR 6),
+//  ?war=1, ?classic=1, ?seed=N; warmode.mjs — not this page's reading of its address)
+const WAR_PAGE = globalThis.__wyllsDemo?.war === true;
+if (globalThis.document && WAR_PAGE) import('./warresult-hud.mjs').then(m => whenParsed(() => m.startWarResult(document, { lang: pageLang, factionName, fill: NATION_FILL, flag: flagSvg, invalidate: fstate.invalidate, resultFirstFocus, motion: warMotion, geo: { tileHex: warTileHex, locate: warLocate, ringOf: warRingOf }, standingsModel, standWords, track: TRACK }))).catch(() => {});
+import { resultFirstFocus, standingsModel, standWords } from './goalhud.mjs';
+// solo-war-p6 (PR 6 計測): the minimal measurement — track.mjs; NO request of any kind (the destination is r0ze's decision,
+// Q-SW6-1): ?debug=track writes each event to the console. `visit` once per tab session; the war's events come from
+// warresult-hud.mjs (deps.track). __wyllsTrack: the same tracker, for checks.
+import { createTracker, refOf } from './track.mjs';
+const TRACK = globalThis.document ? (() => { try { return createTracker({ session: (() => { try { return globalThis.sessionStorage; } catch { return null; } })(), search: globalThis.location?.search ?? '' }); } catch { return null; } })() : null;
+if (TRACK) {
+  globalThis.__wyllsTrack = TRACK;
+  TRACK.visit({ ref: refOf(document.referrer, globalThis.location?.href), lang: pageLang(), phone: !!globalThis.matchMedia?.('(max-width: 600px), (pointer: coarse)').matches });
+}
 import { motion as warMotion } from '../../../permutation-server/web/frontier/fx/motion.mjs';
 import { tileHex as warTileHex, locate as warLocate, ringOf as warRingOf } from '../../../permutation-server/web/frontier/fgeo.mjs';
 // solo-war-p2 (wylls-solo-mvp-handoff.md PR 2): the war's pact buttons — ally / truce / joint attack / gift / betray, two
 // clicks from a rival village, the war strip's nations row or the Relations card — and the war's cheaper departure for
-// the march buttons (fmarch.mjs setDepartStamina, from the goal record). A chunk of its own, fetched only with ?war=1
+// the march buttons (fmarch.mjs setDepartStamina, from the goal record). A chunk of its own, fetched only in the war
 import { setDepartStamina } from '../../../permutation-server/web/frontier/fmarch.mjs';
 import { factionName } from '../../../permutation-server/web/frontier/fi18n.mjs';
 import { NATION_FILL } from '../../../permutation-server/web/frontier/palette.mjs';
 import { lang as pageLang } from '../../../permutation-server/web/lang.mjs';
-if (globalThis.document && new URLSearchParams(globalThis.location?.search ?? '').get('war') === '1') import('./warpact-hud.mjs').then(m => whenParsed(() => m.startWarPacts(document, { lang: pageLang, factionName, fill: NATION_FILL, sigil: rowSigil, flag: flagSvg, setDepartStamina, invalidate: fstate.invalidate }))).catch(() => {});
+if (globalThis.document && WAR_PAGE) import('./warpact-hud.mjs').then(m => whenParsed(() => m.startWarPacts(document, { lang: pageLang, factionName, fill: NATION_FILL, sigil: rowSigil, flag: flagSvg, setDepartStamina, invalidate: fstate.invalidate }))).catch(() => {});

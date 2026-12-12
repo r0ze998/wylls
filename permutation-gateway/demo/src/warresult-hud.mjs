@@ -15,8 +15,20 @@
 // player's setting and prefers-reduced-motion) shows each part at its end. The buttons: "Same war again" (the same seed —
 // the page's own URL), "New war" (a new ?war-seed, PR 4's switch; PR 6 renames it), "Keep looking". The result card
 // (PR 6) is not shown until it exists. Nothing here asks a server.
+//
+// (solo-war-p6, PR 6) "Same war again" and "New war" put the seed in the address (?seed=N, warmode.mjs rematchUrl — the same
+// seed, or a new one from crypto.getRandomValues) before boot.mjs starts over; "Result card" opens the card (sharecard.mjs:
+// the text to copy, the 1200×630 picture to save or share, the challenge link); the result's number "War #N" (warhash.mjs,
+// SHA-256 over the save's inputs, never sent) heads it. The measurement (track.mjs, handed in as deps.track: console only
+// with ?debug=track, no request) is called from here: war_start, war_end, war_abandon, betrayal, win_threat, rematch, share
+// — each once per match (the save's `track` section remembers what was counted, so a reload counts nothing twice).
 import { GUESS_SCHEMES, createGuess, fromSection, cyclePin, setPin, lockGuess, shouldLock, pinChipHtml, pinMenuHtml, PIN_TEXT } from './guesspin.mjs';
 import { RESULT_TEXT, revealModel, timelineModel, eventText, landAt, countsOf, endTurn, lapseView, hexXY, revealHtml, timelineHtml, lapseHtml } from './warresult.mjs';
+import { optionWord } from './guesspin.mjs';
+import { newSeed as drawSeed, rematchUrl, warUrl } from './warmode.mjs';
+import { warRecord, warHash, warNumber } from './warhash.mjs';
+import { CARD_W, CARD_H, cardModel, cardText, drawCard, pactStats, rankOf, svgForImage, cardFileName } from './sharecard.mjs';
+import { threatsOf } from '../../screens/demopersona.mjs';
 // (the page's own — goalhud.mjs resultFirstFocus, fx/motion.mjs motion, fgeo.mjs tileHex / locate / ringOf — come in `deps`:
 //  importing them here would make the bundler split the first load's shared chunks anew, +6.6 KB measured)
 
@@ -99,11 +111,27 @@ const CSS = `
 #demo-result.dw-still .dw-face,#demo-result.dw-still .dw-ev{transition:none}
 `;
 
-/** A random seed for "New war" (1–9999, the page's own choice — never the world's: the world reads only its seed). */
+/** A random seed for "New war" (solo-war-p6: warmode.mjs newSeed — 1 … 999,999 from crypto.getRandomValues; the page's own
+ *  choice, never the world's: the world reads only its seed). `rand`: a u32 source (tests hand their own). */
 export function newSeed(rand = globalThis.crypto?.getRandomValues ? () => globalThis.crypto.getRandomValues(new Uint32Array(1))[0] : null, now = 0) {
-  const x = rand ? rand() : now;
-  return (x % 9999) + 1;
+  return drawSeed(rand ?? (() => now));
 }
+
+/** (solo-war-p6) The result card's buttons and lines. */
+export const SHARE_TEXT = {
+  en: { card: 'Result card', cardH: 'Result card', copy: 'Copy text', png: 'Save picture', share: 'Share…', link: 'Copy challenge link', copied: 'Copied.', linkCopied: 'Challenge link copied.', saved: 'Picture saved.', shared: 'Shared.', failed: 'Could not copy: select the text and copy it.', noPic: 'This browser cannot make the picture.', warNo: n => `War #${n}`, picAlt: n => `Result card of War #${n}` },
+  ja: { card: '結果カード', cardH: '結果カード', copy: '文面をコピー', png: '画像を保存', share: '共有…', link: '挑戦リンクをコピー', copied: 'コピーしました。', linkCopied: '挑戦リンクをコピーしました。', saved: '画像を保存しました。', shared: '共有しました。', failed: 'コピーできませんでした。文面を選んでコピーしてください。', noPic: 'このブラウザでは画像を作れません。', warNo: n => `戦争 #${n}`, picAlt: n => `戦争 #${n} の結果カード` },
+};
+const SHARE_CSS = `
+#demo-result .dw-warno{margin:-4px 0 6px;text-align:center;font-weight:700;letter-spacing:.02em;color:#1f4d44}
+#demo-result .dw-share{margin:8px 0 4px;padding:8px 0 0;border-top:1px solid rgba(29,42,38,.2)}
+#demo-result .dw-share h3{margin:0 0 4px;font-size:var(--t2);color:#1f4d44}
+#demo-result .dw-text{margin:0 0 6px;padding:8px 10px;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;background:#fff;border:1px solid rgba(29,42,38,.35);border-radius:7px;user-select:text;-webkit-user-select:text}
+#demo-result .dw-sbtn{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 6px}
+#demo-result .dw-sbtn button{min-height:34px;padding:5px 12px;font-size:13px}
+#demo-result .dw-pic{display:block;width:100%;max-width:480px;height:auto;border:1px solid rgba(29,42,38,.35);border-radius:6px}
+#demo-result .dw-status{min-height:1.3em;margin:2px 0;font-size:12.5px;font-weight:700}
+`;
 
 /**
  * Start the pins and the war result screen (once): `deps` = `{lang, factionName, fill, flag, invalidate, resultFirstFocus,
@@ -117,7 +145,7 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
   const name = n => deps.factionName?.(n) ?? String(n);
   const flag = n => deps.flag?.(n) ?? '';
   const style = doc.createElement('style');
-  style.id = 'war-result-style'; style.textContent = CSS;
+  style.id = 'war-result-style'; style.textContent = CSS + SHARE_CSS;
   doc.head.appendChild(style);
   const demo = () => globalThis.__wyllsDemo;
   // (?guess=identity — a check of Phase 1's scheme only: the same UI with ? / HUMAN / AI; nothing in this world can tell)
@@ -141,6 +169,35 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
   const bell = () => (Number.isInteger(g?.turn) ? g.turn : null);
   const chip = (n, where) => pinChipHtml(guess, n, { name: name(n), l: L(), where });
   const pinsOn = () => !!g?.war && g.posted !== null && g.posted !== undefined && Number.isInteger(g.player);
+
+  // ------------------------------------------------------------------ (solo-war-p6) the measurement: once per match
+  // (the save's `track` section: what this match has counted — a reload, a second tab of the same save count nothing twice;
+  //  a new war is a new save, so a new section. Only the facts the table names; nothing leaves the page: track.mjs)
+  const T = () => deps.track ?? globalThis.__wyllsTrack ?? null;
+  const mode = () => demo()?.mode ?? {};
+  let counted = (() => { const x = demo()?.section?.get('track'); return x && x.v === 1 && Array.isArray(x.keys) ? new Set(x.keys) : new Set(); })();
+  /** Count `event` once under `key` (false when it was counted already). */
+  function once(key, event, props) {
+    if (counted.has(key)) return false;
+    counted.add(key);
+    try { demo()?.section?.set('track', { v: 1, keys: [...counted].slice(-400) }); } catch { /* counted for this page only */ }
+    T()?.track(event, props);
+    return true;
+  }
+  const turnOf = b => (Number.isInteger(b) && Number.isInteger(g?.posted) ? b - g.posted : null);
+  /** war_start at T0, betrayal per betray entry, win_threat per nation × path × level (the record's own numbers, polled). */
+  function measure() {
+    if (!g?.war || !pinsOn()) return;
+    if (!counted.has('start')) { const re = !!T()?.takeRematch?.(); once('start', 'war_start', { seed: mode().seed ?? null, nation: g.player, challenge: !!mode().challenge && !re, nth: T()?.startWar?.() ?? null }); }
+    for (const x of g.pact?.log ?? []) if (x.kind === 'betray') once(`betray:${x.bell}:${x.a}:${x.b}:${x.pact ?? ''}`, 'betrayal', { turn: turnOf(x.bell), by_player: x.a === g.player, on_player: x.b === g.player });
+    if (g.result) return;
+    let th = null;
+    try { th = threatsOf(g, g.turn); } catch { th = null; }
+    for (const t of th ?? []) for (const x of t.paths ?? []) for (const lv of ['near', 'check']) {
+      if (x.level === lv || (lv === 'near' && x.level === 'check')) once(`threat:${t.nation}:${x.path}:${lv}`, 'win_threat', { path: x.path, level: lv, turn: g.war?.T ?? null, is_player: t.nation === g.player });
+    }
+  }
+  win.addEventListener('pagehide', () => { if (g?.war && pinsOn() && !g.result) T()?.track('war_abandon', { turn: g.war?.T ?? null }); });
 
   // ------------------------------------------------------------------ the pins on the tokens
   // (the strip: __wyllsPact.stripRow wrapped — a chip after each rival flag; warpact-hud.mjs is not edited: PR 4 changes it)
@@ -285,7 +342,110 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     const lapse = lapseRun(grid.querySelector('.dw-lapse'), f.frames, { castles: g.castles, l, matchBells, still });
     runs = [reveal, line, lapse];
     reveal.start(() => line.start(() => lapse.start()));
+    // (solo-war-p6) the card, the number, war_end
+    shareParts(box, { rm, events, f, l, matchBells });
     return true;
+  }
+  /** (solo-war-p6) The result's number (the save's section keeps how many inputs it read, so a reload reads the same). */
+  async function resultNumber() {
+    const D = demo(), all = D?.inputs?.() ?? [], kept = D?.section?.get('warno');
+    const n = kept && kept.v === 1 && Number.isInteger(kept.n) && kept.n <= all.length ? kept.n : all.length;
+    const rec = warRecord({ world: D?.mode?.world ?? '', seed: D?.mode?.seed ?? null, player: g.player, posted: g.posted, inputs: all.slice(0, n), result: g.result });
+    const hash = await warHash(rec);
+    if (!kept || kept.hash !== hash || kept.n !== n) { try { D?.section?.set('warno', { v: 1, n, hash }); } catch { /* shown, not kept */ } }
+    return { hash, no: warNumber(hash) };
+  }
+  let card = null;
+  function shareParts(box, { rm, events, f, l, matchBells }) {
+    const st = SHARE_TEXT[l], acts = box.querySelector('.dr-acts'), h2 = box.querySelector('#demo-result-title');
+    const stats = pactStats(f.log, g.player), turns = Math.max(0, Math.min(matchBells, g.result.bell - g.posted));
+    // war_end (the score is the reveal's own; secs: the match's turns × the turn's seconds — the world's clock, not the tab's)
+    const res = g.result.timeout ? 'timeout' : g.result.state === 'won' ? 'won' : 'lost';
+    let rows = [];
+    try { rows = deps.standingsModel?.(g) ?? []; } catch { rows = []; }
+    const rank = rankOf(rows, g.player, g.result), me = rows.find(r => r.nation === g.player);
+    once('end', 'war_end', { result: res, path: (g.result.paths ?? []).map(p => p.path).join('+') || null, rank, turns, secs: turns * (g.turnSecs ?? 12),
+      betrayals: stats.betrayals, player_betrayed: stats.betrayed, player_was_betrayed: stats.wasBetrayed, pin_score: rm.score.correct });
+    if (!acts || !h2) return;
+    acts.insertAdjacentHTML('afterbegin', `<button type="button" data-dw="card" aria-expanded="false" aria-controls="dw-share">${esc(st.card)}</button>`);
+    resultNumber().then(({ no }) => {
+      box.dataset.dwWar = String(no);
+      if (!box.querySelector('.dw-warno')) h2.insertAdjacentHTML('afterend', `<p class="dw-warno" data-dw-warno="${no}">${esc(st.warNo(no))}</p>`);
+      const allyN = rm.ally, allyCard = allyN === null ? null : rm.cards.find(c => c.nation === allyN);
+      let best = '';
+      try { best = me?.best ? deps.standWords?.(me.best) ?? '' : ''; } catch { best = ''; }
+      const link = warUrl(win.location.href, mode().seed ?? 1);
+      const m = cardModel({ l, no, turns, turnSecs: g.turnSecs ?? 12, nation: name(g.player), rank, best, stats,
+        ally: allyCard ? { name: name(allyN), guess: allyCard.pin && allyCard.pin !== '?' ? optionWord(allyCard.pin, l).long : null, truth: allyCard.persona ? optionWord(allyCard.persona, l).long : null } : null,
+        score: { correct: rm.score.correct, of: rm.score.of }, link, events, matchBells });
+      card = { m, text: cardText(m), blob: null };
+      box.dataset.dwCard = '1';
+    }).catch(e => { box.dataset.dwCardError = String(e?.message ?? e); });
+  }
+  /** The picture (made once): a canvas the card is painted on, as a PNG Blob (null when this browser cannot). */
+  async function cardPng() {
+    if (!card) return null;
+    if (card.blob) return card.blob;
+    const cv = doc.createElement('canvas');
+    cv.width = CARD_W; cv.height = CARD_H;
+    const ctx = cv.getContext?.('2d');
+    if (!ctx) return null;
+    let img = null;
+    try {
+      const url = URL.createObjectURL(new Blob([svgForImage(flag(g.player))], { type: 'image/svg+xml' }));
+      img = await new Promise(res => { const i = new win.Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = url; });
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch { img = null; }
+    drawCard(ctx, card.m, { flag: img, fill: (deps.fill ?? [])[g.player] ?? '#8a6a1c' });
+    card.blob = await new Promise(res => { try { cv.toBlob(b => res(b), 'image/png'); } catch { res(null); } });
+    return card.blob;
+  }
+  function openCard(box, btn) {
+    const l = L(), st = SHARE_TEXT[l];
+    let sec = box.querySelector('#dw-share');
+    if (sec) { sec.hidden = !sec.hidden; btn.setAttribute('aria-expanded', String(!sec.hidden)); return; }
+    if (!card) return;
+    const canShare = typeof win.navigator?.share === 'function';
+    box.querySelector('.dr-acts')?.insertAdjacentHTML('beforebegin', `<section class="dw-share" id="dw-share" aria-labelledby="dw-share-h"><h3 id="dw-share-h">${esc(st.cardH)}</h3><pre class="dw-text" data-dw-text tabindex="0">${esc(card.text)}</pre><div class="dw-sbtn"><button type="button" data-dw="copy">${esc(st.copy)}</button><button type="button" data-dw="png">${esc(st.png)}</button>${canShare ? `<button type="button" data-dw="share">${esc(st.share)}</button>` : ''}<button type="button" data-dw="link">${esc(st.link)}</button></div><p class="dw-status" role="status" aria-live="polite"></p><img class="dw-pic" alt="${esc(st.picAlt(card.m.no))}" hidden></section>`);
+    btn.setAttribute('aria-expanded', 'true');
+    sec = box.querySelector('#dw-share');
+    cardPng().then(b => { const im = sec.querySelector('.dw-pic'); if (b && im) { im.src = URL.createObjectURL(b); im.hidden = false; } });
+  }
+  const say = (box, text) => { const p = box.querySelector('#dw-share .dw-status'); if (p) p.textContent = text; };
+  async function copyText(text) {
+    try { await win.navigator.clipboard.writeText(text); return true; } catch { /* the old way below */ }
+    try {
+      const ta = doc.createElement('textarea');
+      ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+      doc.body.appendChild(ta); ta.select();
+      const ok = doc.execCommand?.('copy');
+      ta.remove();
+      return !!ok;
+    } catch { return false; }
+  }
+  async function shareAct(box, what) {
+    const st = SHARE_TEXT[L()];
+    if (!card) return;
+    if (what === 'copy') { const ok = await copyText(card.text); say(box, ok ? st.copied : st.failed); if (ok) T()?.track('share', { kind: 'copy' }); return; }
+    if (what === 'link') { const ok = await copyText(card.m.link); say(box, ok ? st.linkCopied : st.failed); if (ok) T()?.track('share', { kind: 'link' }); return; }
+    const blob = await cardPng();
+    if (what === 'png') {
+      if (!blob) { say(box, st.noPic); return; }
+      const a = doc.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = cardFileName(card.m); a.hidden = true;
+      doc.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      say(box, st.saved); T()?.track('share', { kind: 'png' });
+      return;
+    }
+    if (what === 'share') {
+      const file = blob && typeof win.File === 'function' ? new win.File([blob], cardFileName(card.m), { type: 'image/png' }) : null;
+      const withFile = file && win.navigator.canShare?.({ files: [file] });
+      try {
+        await win.navigator.share(withFile ? { files: [file], text: card.text } : { text: card.text, url: card.m.link });
+        say(box, st.shared); T()?.track('share', { kind: withFile ? 'png' : 'link' });
+      } catch { /* the player closed the sheet */ }
+    }
   }
   /** (1) the cards turn one by one (the player's own at once), then the missing persona and the score. */
   function revealRun(sec, still) {
@@ -380,14 +540,29 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     const io = new win.IntersectionObserver(es => { if (es.some(x => x.isIntersecting)) { io.disconnect(); fn(); } }, { threshold: 0.25 });
     io.observe(el);
   }
-  // the screen's own buttons (skip, events, and New war: a new ?war-seed before boot.mjs starts over)
+  // (solo-war-p6) any other "Play again" / "Start over" of the page's (data-demo-reset: the goal card, the top bar, the demo
+  //  tag) in a war whose seed came from the save: the seed into the address first, so the page boot.mjs loads again plays
+  //  this war again — not the default seed. (A seed already in the address stays; Same war / New war below set their own.)
   win.addEventListener('click', e => {
-    const b = e.target?.closest?.('#demo-result [data-dw], #demo-result [data-war-new]');
+    const b = e.target?.closest?.('[data-demo-reset]');
+    if (!b || b.dataset.warNew || b.dataset.warSame || mode().seedFrom !== 'save' || !Number.isInteger(mode().seed)) return;
+    try { win.history.replaceState(win.history.state, '', rematchUrl(win.location.href, mode().seed, { defaultMode: mode().defaultMode ?? 'war' })); } catch { /* the default seed, then */ }
+  }, true);
+  // the screen's own buttons (skip, events, the result card, and Same war / New war: ?seed= before boot.mjs starts over)
+  win.addEventListener('click', e => {
+    const b = e.target?.closest?.('#demo-result [data-dw], #demo-result [data-war-new], #demo-result [data-war-same]');
     if (!b) return;
-    if (b.dataset.warNew) {
-      try { const u = new URL(win.location.href); u.searchParams.set('war-seed', String(newSeed())); win.history.replaceState(win.history.state, '', u); } catch { /* the same war, then */ }
+    if (b.dataset.warNew || b.dataset.warSame) {
+      // (solo-war-p6: the seed into the address — ?seed=N, warmode.mjs — so the page boot.mjs loads again plays that war;
+      //  "Same war again" keeps this one's, "New war" draws a new one)
+      const same = !!b.dataset.warSame, seed = same ? mode().seed ?? null : newSeed();
+      T()?.track('rematch', { same_seed: same });
+      T()?.markRematch?.();
+      if (seed !== null) { try { win.history.replaceState(win.history.state, '', rematchUrl(win.location.href, seed, { defaultMode: mode().defaultMode ?? 'war' })); } catch { /* the same address, then */ } }
       return;   // (boot.mjs's own click handler starts over — the page loads the new address)
     }
+    if (b.dataset.dw === 'card') { e.preventDefault(); openCard(b.closest('#demo-result'), b); return; }
+    if (['copy', 'png', 'share', 'link'].includes(b.dataset.dw)) { e.preventDefault(); shareAct(b.closest('#demo-result'), b.dataset.dw); return; }
     if (b.dataset.dw === 'skip') { e.preventDefault(); for (const r of [...runs]) r.stop(); b.remove(); doc.querySelector('#demo-result [data-dr="look"]')?.focus?.({ preventScroll: true }); }
     if (b.dataset.dw === 'events') {
       const list = b.nextElementSibling, open = list?.hidden === true;
@@ -407,6 +582,7 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     wrapStrip();
     if (pinsOn() && guess.lockedAt === null && shouldLock(g)) change(lockGuess(guess, g.turn));
     decorate();
+    measure();
     const box = doc.getElementById('demo-result');
     if (box && !box.dataset.dwTaken && g.result) {
       const had = box.contains(doc.activeElement);
@@ -417,6 +593,9 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
   const hooks = {
     take,
     guess: () => structuredClone(guess),
+    /** (solo-war-p6, tests) the result card's text and number once made, or null. */
+    card: () => (card ? { text: card.text, no: card.m.no, link: card.m.link } : null),
+    cardPng,
     schemes: GUESS_SCHEMES,
     poll,
   };

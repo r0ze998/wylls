@@ -392,7 +392,9 @@ test('page hooks: the selection sheet offers "Diplomacy" on a rival village only
   assert.match(goal, /\$\{warStripHtml\(m\.war, t, m\.result\)\}\$\{m\.pactRow \?\? ''\}/);
   assert.match(goal, /m\.pactRow = m\.war && !m\.result \? globalThis\.__wyllsPact\?\.stripRow\?\.\(\) : '';/);
   const app = src2('../demo/src/page-app.mjs');
-  assert.match(app, /get\('war'\) === '1'\) import\('\.\/warpact-hud\.mjs'\)/, 'the chunk is fetched only with ?war=1');
+  // (solo-war-p6: "the war" is the world's answer — __wyllsDemo.war: ?war=1 or, since PR 6, the build's default)
+  assert.match(app, /if \(globalThis\.document && WAR_PAGE\) import\('\.\/warpact-hud\.mjs'\)/, 'the chunk is fetched only in the war');
+  assert.match(app, /const WAR_PAGE = globalThis\.__wyllsDemo\?\.war === true;/);
   assert.match(src2('../demo/src/boot.mjs'), /if \(WAR\) WAR_OPT\.pacts = \(await import\('\.\/demo-pacts\.js'\)\)\.attachPacts;/);
 });
 

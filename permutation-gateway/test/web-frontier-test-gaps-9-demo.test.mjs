@@ -25,7 +25,10 @@ import { SAVE_KEY, SAVE_V, createClock, createRecorder, readSave, replay } from 
 const HERE = new URL('.', import.meta.url);
 const WEB = new URL('../../permutation-server/web/', import.meta.url);
 const WORLD_ID = '0123456789abcdef';
-const DEMO = { turnSecs: 12, delaySecs: 3, landMs: 400, liveUrl: '', worldId: WORLD_ID };
+// (solo-war-p6: the build's default mode is the war — build.mjs --default-mode war —; the #308 save checks below are the
+//  CLASSIC demo's, so they load it where the site serves it now, at ?classic=1 (load's `query`); the war at the bare address
+//  has its own check at the end)
+const DEMO = { turnSecs: 12, delaySecs: 3, landMs: 400, liveUrl: '', worldId: WORLD_ID, defaultMode: 'war' };
 const NOTE_KEY = 'wylls-demo-save-note';
 
 register(`data:text/javascript,${encodeURIComponent(`
@@ -34,6 +37,8 @@ register(`data:text/javascript,${encodeURIComponent(`
     // (pmc-enable: the map changes are ON by default, so boot.mjs imports './demo-mapchanges.js' — the file build.mjs
     //  bundles from screens/demomapchanges-world.mjs next to demo-world.js; here the source itself answers it)
     if (spec === './demo-mapchanges.js' && String(ctx.parentURL).includes('/demo/src/boot.mjs')) return { shortCircuit: true, url: ${JSON.stringify(new URL('../screens/demomapchanges-world.mjs', import.meta.url).href)} };
+    // (solo-war-p6: the war — the bare address — imports './demo-pacts.js', built from screens/pactworld.mjs)
+    if (spec === './demo-pacts.js' && String(ctx.parentURL).includes('/demo/src/boot.mjs')) return { shortCircuit: true, url: ${JSON.stringify(new URL('../screens/pactworld.mjs', import.meta.url).href)} };
     return next(spec, ctx);
   }`)}`);
 
@@ -74,9 +79,10 @@ let loads = 0;
  * One page load of the demo boot at the real Pages address. `storage`: what the browser kept from before; `secure`:
  * an https page; `confirm`: the answer to Start over's question. Returns the stand-ins and the boot's handles.
  */
-async function load({ storage = new Store(), secure = true, confirm = () => false, lang = 'en' } = {}) {
+async function load({ storage = new Store(), secure = true, confirm = () => false, lang = 'en', query = 'classic=1' } = {}) {
   const page = { reloads: 0, listeners: {}, docListeners: {}, confirms: [] };
-  const href = `https://r0ze998.github.io/wylls/frontier/index.html${lang ? `?lang=${lang}` : ''}`;
+  const q = [query, lang ? `lang=${lang}` : ''].filter(Boolean).join('&');
+  const href = `https://r0ze998.github.io/wylls/frontier/index.html${q ? `?${q}` : ''}`;
   globalThis.location = { href, origin: 'https://r0ze998.github.io', hostname: 'r0ze998.github.io', protocol: 'https:', reload() { page.reloads++; } };
   globalThis.localStorage = storage;
   globalThis.document = { visibilityState: 'visible', addEventListener: (t, f) => { (page.docListeners[t] ??= []).push(f); } };
@@ -390,4 +396,27 @@ test('Q-BGM-3 (r0ze 2026-11-30 17:17): a fresh world keeps the UI sound\'s mute 
     await load({ storage, secure: false, lang: null });
     assert.equal(storage.getItem('ps-ffx:v1'), MUTED, 'and the fresh world after it keeps it');
   }
+});
+
+// ------------------------------------------------------------------ (solo-war-p6) the war is the bare address's
+test('solo-war-p6: the BARE address plays the war (DEMO.defaultMode war) under its own save id with its seed; a classic save is NOT replayed into the war (old → a fresh war); ?classic=1 is the classic world', async () => {
+  const classicSave = goodSave();
+  const storage = withItems({ [SAVE_KEY]: classicSave, 'ps-lang': 'en' });
+  const x = await load({ storage, secure: false, query: '' });
+  assert.equal(x.demo.war, true, 'the bare address: the war');
+  assert.equal(x.demo.mode.seed, 1);
+  assert.equal(x.demo.mode.seedFrom, 'default');
+  assert.equal(x.demo.save().world, `${WORLD_ID}:war:s1`, 'the war\'s save id carries the seed');
+  assert.equal(x.demo.save().restore, 'old', 'the classic save is not replayed into the war');
+  assert.equal(x.storage.getItem(SAVE_KEY), null, 'and is dropped as any old save');
+  const live = await x.demo.world();
+  assert.ok(live.goal().war, 'a war world');
+  const y = await load({ secure: false, query: 'classic=1' });
+  assert.equal(y.demo.war, false);
+  assert.equal(y.demo.save().world, WORLD_ID, '?classic=1: the classic world\'s own save id');
+  assert.equal((await y.demo.world()).goal().war, undefined);
+  const z = await load({ secure: false, query: 'seed=4242' });
+  assert.equal(z.demo.war, true);
+  assert.equal(z.demo.mode.challenge, true);
+  assert.equal(z.demo.save().world, `${WORLD_ID}:war:s4242`);
 });
