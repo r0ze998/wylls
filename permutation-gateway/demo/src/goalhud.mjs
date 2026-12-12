@@ -3466,6 +3466,8 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
       // (solo-war-p1: the war has no "real world" line)
       if (m.war) box.querySelector('[data-real-world]')?.remove();
       doc.body.appendChild(box);
+      // (solo-war-p5: the war's four parts — reveal, ranking, timeline, timelapse — from its lazy chunk, warresult-hud.mjs)
+      if (m.war) globalThis.__wyllsWarResult?.take(box);
       // (a11y-audit A11Y-6: the modal result takes the focus — on "Keep looking", the action that loses nothing: "Play again"
       //  starts a new world, and the APG modal dialog pattern puts the first focus on the least destructive action —
       //  https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/; SC 2.4.3. resultKeys holds it there — and gives it only once
