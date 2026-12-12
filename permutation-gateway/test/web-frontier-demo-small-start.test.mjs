@@ -1,5 +1,6 @@
 // SMALL START (owner r0ze 2026-12-10 11:15, inbox 2026-12-10-1115-r0ze-small-start-plus1-tile.md; Phase 1, the walletless
-// demo): a one-tile start (1 owned tile, 1 buildable tile, a Hamlet sees 7 tiles) and a free +1 tile for every completed
+// demo): a one-tile start (1 owned tile, 1 buildable tile of its own — and since fix-smallstart-adjacent-build the free
+// tiles next to it, web-frontier-demo-smallstart-adjacent.test.mjs —, a Hamlet sees 7 tiles) and a free +1 tile for every completed
 // building and every arrived march, at most 3 a turn, the manual claim apart. Keyless: the sample world is made with the
 // keyless viewer and signs nothing; orders go through the world's own instructions.
 //   - the pure rule (web/frontier/smallstart.mjs): candidates, the building's tile (the first one by the best ground for a

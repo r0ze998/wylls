@@ -5,6 +5,9 @@
 //
 //   start       a village owns one tile (its own); its buildable land is that tile and its owned tiles (no free
 //               worked disc: `landRadius` 0); it sees `sight[tier]` tiles round it (a Hamlet 1 = 7 tiles)
+//   build next  (fix-smallstart-adjacent-build, owner r0ze 2026-12-12 19:00) a building may also stand on a free tile
+//               next to that land (at turn 0 the 6 round the village; fplots.mjs plotLand `edge`), and the tile becomes
+//               the village's when the Build is placed — one of the turn's `autoPerTurn` free tiles (★ Q-FSAB-1)
 //   +1 tile     every COMPLETED building (each copy: Farm and the other five kinds) and every ARRIVED march (one that
 //               stays at its destination) gives the village one free tile next to its land — at most `autoPerTurn` (3)
 //               a turn, buildings and marches together; the manual claim (10 ore, 1 a turn) is apart from it
