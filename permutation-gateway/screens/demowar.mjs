@@ -1,0 +1,155 @@
+// The walletless demo's WAR mode (solo MVP PR 1, owner r0ze 2026-12-12 18:03 JST, wylls-solo-mvp-handoff.md §3 "PR 1"):
+// a 75-turn match (12 s × 75 = 15 min) with ALL FIVE win paths live and compressed — flag castles, science, the great
+// work, the unexplored marker and the world council — and the noise left out (bandit camps, travelers, the periodic castle
+// waves, the long goal card). PURE, as demodiplo.mjs: no world, no clock, no DOM — liveworld.mjs (option `war`) keeps the
+// state and calls these; demo/src/goalhud.mjs reads the same numbers for the war strip.
+//
+// The match clock is T = bell − posted (`posted`: the bell the player's first village was placed, liveworld GOAL.posted).
+// The first win of any path ends the match at once (demowin.mjs firstWin, a same-turn tie shared). With no winner by
+// T = matchBells the match is over on time: every nation is ranked by its best path's progress — the same `frac` the
+// result screen's standings show (goalhud.mjs pathsOf / standingsModel, after the result: council leanings not counted) —,
+// then by its territory tiles, then the same rank (1, 1, 3 …).
+
+import { PATH_KEYS } from './demowin.mjs';
+
+/**
+ * The war's numbers. The five path objects are OVERRIDES passed into each path's own rules (DEMO_GOAL, DEMO_SCIENCE,
+ * DEMO_ECONOMY, DEMO_EXPLORATION, DEMO_DIPLOMACY stay as they are: the classic demo is untouched). Starting values of the
+ * handoff, tuned on `goal-playtest.mjs --war` (reports/solo-war-p1.md has the before/after).
+ */
+export const DEMO_WAR = Object.freeze({
+  /** The match length in turns (12 s × 75 = 15 min). */
+  matchBells: 75,
+  /** Alliances open (PR 2). */
+  allyFrom: 10,
+  /** Every nation's flag-castle guard (DEMO_GOAL.guardTroops) leaves its castle at this T. */
+  guardsLeaveAt: 40,
+  /** The exile vote (PR 3), the last bell (PR 2: every pact ends), the guess pins lock (PR 5). */
+  exileAt: 45, lastBell: 60, pinLock: 65,
+  /** The periodic castle waves (liveworld goalWave): off in war. `true` brings them back for a measurement only
+   *  (until PR 3's persona AI marches instead). */
+  waves: false,
+  /** Q-SW1-1 ★ (a measurement's finding, reports/solo-war-p1.md): each AI nation's own win path (its science pledges, great
+   *  work caravans, marker expeditions, council aid) starts 0..paceJitter turns late, drawn from the world seed — without
+   *  it every seed plays the same match and the AI paths finish in one fixed order. */
+  paceJitter: 12,
+  // (the handoff's starting values, tuned on `goal-playtest.mjs --war --paths all --world-seeds 1..40 --strategy normal`,
+  //  reports/solo-war-p1.md: with economy [420, 315, 105], exploration aiFromBells 15 and the council's AI aid from T50 every
+  //  match ended at T39–42 — Fjordal's great work, Dunmar's marker — and the council never chose anyone in time)
+  goal: Object.freeze({ holdBells: 10 }),
+  science: Object.freeze({ cost: 36 }),
+  /** (tuned: the handoff's [420, 315, 105] finished at T39; 500 at T57, 560 at T72 — caravan-sized steps) */
+  economy: Object.freeze({ cost: Object.freeze([520, 390, 130]) }),
+  /** (tuned: aiFromBells 15 → 30 — a marker planted at T~20 was founded at T40–43) */
+  exploration: Object.freeze({ holdBells: 20, aiFromBells: 30, aiEvery: 10 }),
+  /** (tuned: aiFromBells — the favoured nation's aid — 50 → 5, so Aster can be chosen at the T25/T45/T65 councils) */
+  diplomacy: Object.freeze({ firstSession: 25, sessionEvery: 20, needStreak: 2, aiFromBells: 5 }),
+});
+
+/** The path override objects of DEMO_WAR (the keys a world option of the same name takes). */
+export const WAR_PATH_RULES = Object.freeze(['goal', 'science', 'economy', 'exploration', 'diplomacy']);
+
+/**
+ * The war's rules with `over` (the world option `war` when it is an object; `true`: none) laid over DEMO_WAR — the path
+ * objects merged key by key, so `{science: {cost: 30}}` keeps the other numbers. → a frozen object.
+ */
+export function warRules(over = true) {
+  const o = over && typeof over === 'object' ? over : {};
+  const out = { ...DEMO_WAR, ...o };
+  for (const k of WAR_PATH_RULES) out[k] = Object.freeze({ ...DEMO_WAR[k], ...(o[k] && typeof o[k] === 'object' ? o[k] : {}) });
+  return Object.freeze(out);
+}
+
+/** The match turn T of `bell` (null before the posting). */
+export const matchTurn = (bell, posted) => (Number.isInteger(posted) && Number.isInteger(bell) ? bell - posted : null);
+/** Turns left in the match at `bell` (the full length before the posting, 0 once over). */
+export const turnsLeft = (bell, posted, rules = DEMO_WAR) => { const T = matchTurn(bell, posted); return T === null ? rules.matchBells : Math.max(0, rules.matchBells - T); };
+/** The match is over on time at `bell` (T ≥ matchBells). */
+export const timeUp = (bell, posted, rules = DEMO_WAR) => { const T = matchTurn(bell, posted); return T !== null && T >= rules.matchBells; };
+/** The castle guards have left by `bell` (T ≥ guardsLeaveAt). */
+export const guardsGone = (bell, posted, rules = DEMO_WAR) => { const T = matchTurn(bell, posted); return T !== null && T >= rules.guardsLeaveAt; };
+
+/**
+ * Each path's progress of nation `n` in a goal record `g` (liveworld goalRecord's shape) at its result: the very `frac`
+ * of goalhud.mjs pathsOf after a result (council leanings not counted), without its turn estimates. A path a nation has
+ * not started on is absent. → `[{path, frac, k?, need?, pct?, held?, hold?}]` in PATH_KEYS order.
+ */
+export function pathFracs(g, n) {
+  const out = [];
+  if (!g) return out;
+  const paths = Array.isArray(g.paths) && g.paths.length ? g.paths : ['territory'];
+  const need = Number(g.need) || 0;
+  if (paths.includes('territory') && need > 0) {
+    const x = (g.progress ?? []).find(y => y.nation === n);
+    const k = Math.min(need, x?.captured ?? 0), long = Math.min(need, x?.capturedLong ?? 0);
+    out.push({ path: 'territory', frac: (long + 0.5 * (k - long)) / need, k: x?.captured ?? 0, need });
+  }
+  const sc = g.science;
+  if (paths.includes('science') && sc && Array.isArray(sc.known)) {
+    const sn = sc.rules?.need ?? 3, k = Math.min(sn, Number(sc.known[n] ?? 0));
+    out.push({ path: 'science', frac: k / sn, k, need: sn });
+  }
+  const e = g.economy;
+  if (paths.includes('economy') && e && Array.isArray(e.sites)) {
+    const site = e.sites.find(x => x.nation === n);
+    if (site) { const sh = Math.max(0, Math.min(1, Number(site.share) || 0)); out.push({ path: 'economy', frac: sh, pct: Math.floor(sh * 1000) / 10 }); }
+  }
+  const x = paths.includes('exploration') ? g.exploration : null;
+  if (x && x.rules && x.holder === n) out.push({ path: 'exploration', frac: Math.min(1, (x.held ?? 0) / x.rules.holdBells), held: x.held ?? 0, hold: x.rules.holdBells });
+  const d = paths.includes('diplomacy') ? g.diplomacy : null;
+  if (d && d.rules && d.start !== null && d.start !== undefined) {
+    const dn = d.rules.needStreak ?? 2, k = d.streak && d.streak.nation === n ? Math.min(dn, Number(d.streak.count) || 0) : 0;
+    if (k > 0) out.push({ path: 'diplomacy', frac: Math.min(1, k / dn), k, need: dn });
+  }
+  return out;
+}
+
+/** A nation's best path: the highest frac, the earlier path of PATH_KEYS on a tie; null when it has none above 0. */
+export function bestPath(fracs) {
+  const ok = (fracs ?? []).filter(p => p.frac > 0);
+  if (!ok.length) return null;
+  return [...ok].sort((a, b) => b.frac - a.frac || PATH_KEYS.indexOf(a.path) - PATH_KEYS.indexOf(b.path))[0];
+}
+
+/**
+ * The time-up ranking (handoff PR 1): best path's frac (high first), then territory tiles (more first), then the same
+ * rank — competition ranking, 1, 1, 3. `g`: the goal record at the last bell; `tiles[n]`: nation n's territory tiles;
+ * `nations`: how many. → `[{nation, rank, path, frac, tiles}]` sorted by rank, then nation.
+ */
+export function timeoutRanks(g, tiles = [], nations = 6) {
+  const rows = [];
+  for (let n = 0; n < nations; n++) {
+    const best = bestPath(pathFracs(g, n));
+    rows.push({ nation: n, path: best?.path ?? null, frac: best?.frac ?? 0, tiles: Number(tiles[n]) || 0, ...(best ? { best } : {}) });
+  }
+  rows.sort((a, b) => b.frac - a.frac || b.tiles - a.tiles || a.nation - b.nation);
+  rows.forEach((r, i) => { const p = rows[i - 1]; r.rank = p && p.frac === r.frac && p.tiles === r.tiles ? p.rank : i + 1; });
+  return rows;
+}
+
+/**
+ * The match's result on time: `{state, timeout: true, bell, nations, paths, ranks, rank}` — `state` 'won' when the player is
+ * ranked first (a shared first too, as a same-turn tie is a shared win: demowin.mjs resultOf), else 'lost' (Q-SW1-3 ★: the
+ * page's end music, path effects and save read won/lost; `timeout` tells the result screen to say "Time's up"); `nations`:
+ * the first-ranked; `paths`: their best paths (`[{path, nations}]`, PATH_KEYS order; empty when nobody moved on any path);
+ * `rank`: the player's own. The world's other paths stop here as at any result.
+ */
+export function timeoutResult(ranks, player, bell) {
+  const first = ranks.filter(r => r.rank === 1);
+  const byPath = new Map();
+  for (const r of first) if (r.path) byPath.set(r.path, [...(byPath.get(r.path) ?? []), r.nation]);
+  const paths = [...byPath].sort((a, b) => PATH_KEYS.indexOf(a[0]) - PATH_KEYS.indexOf(b[0])).map(([path, nations]) => ({ path, nations: nations.sort((a, b) => a - b) }));
+  const rank = ranks.find(r => r.nation === player)?.rank ?? null;
+  return { state: rank === 1 ? 'won' : 'lost', timeout: true, bell, nations: first.map(r => r.nation).sort((a, b) => a - b), paths,
+    ranks: ranks.map(r => ({ nation: r.nation, rank: r.rank, path: r.path, frac: r.frac, tiles: r.tiles, ...(r.best ? { best: { ...r.best } } : {}) })),
+    rank };
+}
+
+/**
+ * The war strip's facts for the page (goalRecord's `war` field): the rules' times, T, turns left, whether the guards have
+ * left. Display only.
+ */
+export function warRecord(rules, bell, posted, guardsLeft = null) {
+  return { rules: { matchBells: rules.matchBells, allyFrom: rules.allyFrom, guardsLeaveAt: rules.guardsLeaveAt, exileAt: rules.exileAt, lastBell: rules.lastBell, pinLock: rules.pinLock, waves: !!rules.waves },
+    T: matchTurn(bell, posted), left: turnsLeft(bell, posted, rules), guardsLeft };
+}

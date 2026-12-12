@@ -139,6 +139,22 @@ export const TEXT = {
     // (item 25-2: the bridge into the real world — plain words only: frontier/realworld.mjs)
     realLine: 'The same six nations, shared with other rulers, in a world that never ends.',
     realGo: 'Join the real world',
+    // (solo-war-p1, wylls-solo-mvp-handoff.md PR 1 + §2.3: the war mode's strip and time-up — the solo war says plainly that
+    //  the other nations are AI; Q-UX-2 "don't say AI" holds outside the war only)
+    war: {
+      top: left => `Practice war: the other 5 nations are all AI · ${left} ${left === 1 ? 'turn' : 'turns'} left`,
+      row: { territory: (k, need) => `Castles ${k}/${need}`, science: (k, need) => `Science ${k}/${need}`, economy: pct => `Great Work ${pct}%`, exploration: (held, hold) => `Marker ${held}/${hold}`, diplomacy: (k, need) => `Council ${k}/${need}` },
+      leads: n => `${n} leads`, nobody: 'nobody yet', you: 'you',
+      guardsIn: n => `Castle guards leave in ${n} ${n === 1 ? 'turn' : 'turns'}`,
+      guardsGone: 'The castle guards have left: every flag castle is open',
+      title: 'Win race', strip: 'Win race: your progress on each path, and who leads it',
+      timeUp: "Time's up",
+      timeUpLine: (first, what) => `Time's up — 1st ${first}${what ? ` (${what})` : ''}`,
+      rank: (r, of) => (r === 1 ? 'You placed 1st.' : `You placed ${r === 2 ? '2nd' : r === 3 ? '3rd' : `${r}th`} of ${of}.`),
+      timeUpText: 'Nobody completed a path in 75 turns: the nations are ranked by their furthest path, then by their land.',
+      pill: 'Time\'s up — Play again',
+      ended: (who, you) => `The match is over on time: ${you ? 'you placed 1st' : `${who} placed 1st`}. Every count stands as it was at turn 75.`,
+    },
     // (owner r0ze 2026-11-30 Q-LP38-3 (a): a rival's win is being judged — the rival line said "wins in 0 turns")
     rivalConfirming: (n, need, left = null) => `Rival ${n} has held ${need} — the result comes ${whenEn(left)}.`,
     // (owner r0ze 2026-11-30 Q-LP37-2 (c): the defenders on a castle the player holds, as the page last read them)
@@ -492,6 +508,20 @@ export const TEXT = {
     reopen: '結果の画面を見る',
     realLine: '同じ六つの国を、ほかの領主たちと分け合う、終わらない世界があります。',
     realGo: '本物の世界に参加する',
+    war: {
+      top: left => `練習戦：他の5カ国はすべてAI · 残り${left}ターン`,
+      row: { territory: (k, need) => `旗城 ${k}/${need}`, science: (k, need) => `科学 ${k}/${need}`, economy: pct => `大事業 ${pct}%`, exploration: (held, hold) => `マーカー ${held}/${hold}`, diplomacy: (k, need) => `評議会 ${k}/${need}` },
+      leads: n => `首位 ${n}`, nobody: 'まだ誰も', you: 'あなた',
+      guardsIn: n => `旗城の守備隊が退くまで${n}ターン`,
+      guardsGone: '旗城の守備隊が退いた：どの旗城も手薄です',
+      title: '勝利レース', strip: '勝利レース：勝ち筋ごとのあなたの進み具合と首位の国',
+      timeUp: '時間切れ',
+      timeUpLine: (first, what) => `時間切れ — 1位 ${first}${what ? `（${what}）` : ''}`,
+      rank: (r, of) => (r === 1 ? 'あなたは1位です。' : `あなたは${of}カ国中${r}位です。`),
+      timeUpText: '75ターンで勝ち筋を達成した国はありませんでした。いちばん進んだ勝ち筋、次に領土の広さで順位を決めました。',
+      pill: '時間切れ — もう一度遊ぶ',
+      ended: (who, you) => `試合は時間切れで終わりました：${you ? 'あなたが1位' : `${who}が1位`}です。数字はすべて75ターン目のままです。`,
+    },
     rivalConfirming: (n, need, left = null) => `ライバル ${n}が${need}つ守り切りました。${whenJa(left)}結果が出ます。`,
     guard: n => `守り手 ${num(n)}`,
     warnNear: (n, k, need) => `警告：${n}が、勝利に必要な旗の城${need}つのうち${k}つを持っています。取り返さないと、まもなく勝利へ向かいます。`,
@@ -781,7 +811,7 @@ export function cardModel(g) {
     confirming: !g.result && posted && (me?.capturedLong ?? 0) >= g.need,
     confirmIn: !g.result && posted && (me?.capturedLong ?? 0) >= g.need ? confirmIn(g, me?.reachAt) : null,
     frozenAt: g.frozen ? g.frozen.bell : null, since: g.frozen ? [...sinceLines(g.castles, g.frozen.live), ...sinceTechs(g.science, g.frozen.live.science), ...sinceWorks(g.economy, g.frozen.live.economy), ...sinceMarker(g.frozen.live.exploration, g.frozen.bell), ...sinceCouncils(g.frozen.live.diplomacy, g.frozen.bell)] : [],
-    turn: g.turn, castles, rivals, nextWave: g.nextWave !== null && g.nextWave !== undefined ? Math.max(0, g.nextWave - g.turn) : null, waveTroops: g.waveTroops, waveLeaderTroops: Number.isFinite(g.waveLeaderTroops) ? g.waveLeaderTroops : null, late: g.late === true && g.nextWave !== null && g.nextWave !== undefined ? (g.rules.lateEvery ?? null) : null, result: g.result, player: g.player, turnSecs: g.turnSecs, posted_: g.posted, science: scienceModel(g), economy: economyModel(g), exploration: explorationModel(g), diplomacy: diplomacyModel(g), race: raceModel(g) };
+    turn: g.turn, castles, rivals, nextWave: g.nextWave !== null && g.nextWave !== undefined ? Math.max(0, g.nextWave - g.turn) : null, waveTroops: g.waveTroops, waveLeaderTroops: Number.isFinite(g.waveLeaderTroops) ? g.waveLeaderTroops : null, late: g.late === true && g.nextWave !== null && g.nextWave !== undefined ? (g.rules.lateEvery ?? null) : null, result: g.result, player: g.player, turnSecs: g.turnSecs, posted_: g.posted, science: scienceModel(g), economy: economyModel(g), exploration: explorationModel(g), diplomacy: diplomacyModel(g), race: raceModel(g), war: warStripModel(g) };
 }
 
 /**
@@ -2208,6 +2238,14 @@ const CSS = `
 #demo-goal .dg-race>.dg-race-side{display:none}
 #demo-goal .dg-reopen{color:inherit}
 #demo-goal.folded .dg-body{display:none}
+#demo-goal .dg-war-top,#demo-goal ol.dg-war,#demo-goal .dg-war-guards{padding-left:10px;padding-right:10px}
+#demo-goal .dg-war-top{margin:4px 0 2px;font-weight:700;font-size:var(--t2);line-height:var(--lh-label)}
+#demo-goal ol.dg-war{list-style:none;margin:2px 0 4px;padding-top:0;padding-bottom:0}
+#demo-goal ol.dg-war li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 0;border-top:1px solid rgba(29,42,38,.12);font-size:var(--t2);line-height:var(--lh-label)}
+#demo-goal ol.dg-war li[data-dg-war-you] .dg-war-v{font-weight:700}
+#demo-goal .dg-war-lead{display:flex;align-items:center;gap:4px;opacity:.85;white-space:nowrap}
+#demo-goal .dg-war-guards{margin:0;padding-bottom:5px;border-bottom:1px solid rgba(201,162,74,.3);font-size:var(--t2);opacity:.85}
+#demo-goal .dg-war-guards[data-dg-war-guards="gone"]{opacity:1;font-weight:700;color:#ffd2c8}
 #demo-goal p{margin:0 0 6px}
 #demo-goal .dg-me,#demo-goal .dg-ended{font-weight:700;color:#ffd24d}
 #demo-goal ul{list-style:none;margin:4px 0 6px;padding:0}
@@ -2273,6 +2311,7 @@ const CSS = `
 #demo-result h2{margin:0 0 8px;font-size:30px}
 #demo-result.won h2{color:#8a6d00}
 #demo-result.lost h2{color:#81242c}
+#demo-result.timeout h2{color:#1f4d44}
 #demo-result .dr-card{max-height:92vh;overflow:auto}
 #demo-result .dr-stand{margin:10px 0 0;text-align:left}
 #demo-result .dr-stand h3{margin:0 0 4px;font-size:var(--t2);color:#1f4d44}
@@ -2382,6 +2421,48 @@ const NO_ECO = Object.freeze({ step: () => [], holding: () => false, siteHtml: (
  * (owner r0ze 2026-11-30 Q-LP38-1 (a): once the game has a result the pill is "You won/lost — Play again" — the demo's
  *  Play again, data-demo-reset — and a result line stands under the rule; no rival "wins in N" line, no march advice.)
  */
+/**
+ * (solo-war-p1, wylls-solo-mvp-handoff.md PR 1) The war mode's win race strip from goal record `g` (its `war` field: null
+ * without one — every other world's card is what it was): turns left, the castle guards' state, and one row a path — the
+ * player's own progress (the card's own pathsOf numbers) and the nation that leads that path (the highest frac, the lower
+ * nation on a tie; none while nobody has moved on it). Pure.
+ */
+export function warStripModel(g) {
+  if (!g?.war) return null;
+  const at = turnOfCount(g), keys = Array.isArray(g.paths) && g.paths.length ? g.paths : ['territory'];
+  const nations = Array.isArray(g.favours) && g.favours.length ? g.favours.length : 6;
+  const all = Array.from({ length: nations }, (_, n) => pathsOf(g, n, at));
+  const rows = keys.map(path => {
+    const mine = all[g.player]?.find(p => p.path === path) ?? null;
+    let lead = null;
+    all.forEach((ps, n) => { const p = ps.find(x => x.path === path); if (p && p.frac > 0 && (!lead || p.frac > lead.frac)) lead = { nation: n, frac: p.frac }; });
+    const need = path === 'territory' ? Number(g.need) || 3 : path === 'science' ? g.science?.rules?.need ?? 3 : path === 'diplomacy' ? g.diplomacy?.rules?.needStreak ?? 2 : null;
+    const hold = path === 'exploration' ? g.exploration?.rules?.holdBells ?? 20 : null;
+    const v = path === 'territory' ? [Math.min(need, mine?.k ?? 0), need] : path === 'science' ? [mine?.k ?? 0, need] : path === 'economy' ? [mine?.pct ?? 0] : path === 'exploration' ? [mine?.held ?? 0, hold] : [mine?.k ?? 0, need];
+    return { path, v, frac: mine?.frac ?? 0, lead: lead?.nation ?? null, you: lead?.nation === g.player };
+  });
+  const w = g.war, T0 = Number.isInteger(w.T) ? w.T : null;
+  return { left: g.result ? 0 : w.left, T: T0, guardsLeft: w.guardsLeft !== null && w.guardsLeft !== undefined, guardsIn: T0 === null ? null : Math.max(0, w.rules.guardsLeaveAt - T0), rows, posted: g.posted !== null && g.posted !== undefined };
+}
+/** The words of one strip row's progress (`row.v` by its path). */
+const warRowWords = (row, t) => (row.path === 'economy' ? t.war.row.economy(row.v[0]) : t.war.row[row.path](...row.v));
+/** The war strip (HTML) of model `w` (warStripModel), or '' without one. Pure. */
+export function warStripHtml(w, t = T(), result = null) {
+  if (!w) return '';
+  const top = `<p class="dg-war-top" data-dg-war-left="${w.left}">${esc(t.war.top(w.left))}</p>`;
+  if (!w.posted) return top;
+  const rows = w.rows.map(r => `<li data-dg-war-path="${r.path}"${r.you ? ' data-dg-war-you="1"' : ''}><span class="dg-war-v">${esc(warRowWords(r, t))}</span><span class="dg-war-lead" title="${esc(r.lead === null ? t.war.nobody : t.war.leads(r.you ? `${nationName(r.lead)} (${t.war.you})` : nationName(r.lead)))}">${r.lead === null ? '<span class="dg-war-none">—</span>' : `<span class="dg-flag" aria-hidden="true" style="background:${NATION_FILL[r.lead]}">${rowSigil(r.lead)}</span>`}<span class="dg-war-ln">${esc(r.lead === null ? t.war.nobody : t.war.leads(r.you ? t.war.you : nationName(r.lead)))}</span></span></li>`).join('');
+  const guards = result ? '' : `<p class="dg-war-guards" data-dg-war-guards="${w.guardsLeft ? 'gone' : w.guardsIn ?? ''}">${esc(w.guardsLeft ? t.war.guardsGone : t.war.guardsIn(w.guardsIn ?? 0))}</p>`;
+  return `${top}<ol class="dg-war" aria-label="${esc(t.war.strip)}">${rows}</ol>${guards}`;
+}
+/** (solo-war-p1) A time-up result's first place in words: "Ember (Science 2/3)"; the player's own as "You (Aster)". Pure. */
+export function warFirstWords(r, player, t = T()) {
+  const first = (r?.ranks ?? []).filter(x => x.rank === 1);
+  const names = first.map(x => (x.nation === player ? `${t.war.you} (${nationName(x.nation)})` : nationName(x.nation))).join(' + ');
+  const b = first[0]?.best ?? null;
+  const what = !b ? '' : b.path === 'economy' ? t.war.row.economy(b.pct ?? Math.floor(b.frac * 100)) : b.path === 'exploration' ? t.war.row.exploration(b.held, b.hold) : t.war.row[b.path](Math.min(b.k ?? 0, b.need ?? 0), b.need);
+  return { names, what: first.length === 1 || first.every(x => x.path === first[0].path) ? what : '' };
+}
 export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), guards = new Map(), folded = false, now = Date.now(), sciBusy = false, sciSaid = '', ecoBusy = false, ecoSaid = '', dipBusy = false, dipSaid = '', plots = false, reopen = false } = {}) {
   let body;
   const sm = m.science, em = m.economy, xm = m.exploration, dm = m.diplomacy, any = anyRuleOf(m, t);
@@ -2392,7 +2473,7 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
     //  Q-LP38-3 (a): a rival whose castles are all held long is being judged, said as the player's own "confirming")
     const rivals = m.result ? '' : m.rivals.slice(0, 3).map(r => `<p class="dg-rival"${r.long >= m.need ? ' data-dg-rival-confirming="1"' : ''}>${esc(r.long >= m.need ? t.rivalConfirming(nationName(r.nation), m.need, r.confirmIn ?? null) : t.rival(nationName(r.nation), r.captured, m.need, r.left))}</p>`).join('');
     // (fix-rwp, owner Q-RWP-1 (a): once the result screen was closed, the card offers it again — `reopen`, below)
-    const ended = m.result ? `<p class="dg-ended" role="status" data-dg-ended="${esc(m.result.state)}">${esc(t.ended(m.result.state, t.raceWith(m.result.nations.filter(n => n !== m.player).map(nationName))))}</p>` : '';
+    const ended = m.result ? `<p class="dg-ended" role="status" data-dg-ended="${esc(m.result.state)}"${m.result.timeout ? ' data-dg-ended-timeout="1"' : ''}>${esc(m.result.timeout ? t.war.ended(warFirstWords(m.result, m.player, t).names, m.result.rank === 1) : t.ended(m.result.state, t.raceWith(m.result.nations.filter(n => n !== m.player).map(nationName))))}</p>` : '';
     // (fix-loop41, loop-play41 nit-1: with more than one path the result line stands above them all, not under "Flag castles")
     body = `<p class="dg-rule">${esc(t.rule(m.need, m.hold))}</p>${any ? '' : ended}<p class="dg-me" data-dg-me="${m.captured}" data-dg-long="${m.capturedLong}"${m.frozenAt !== null && m.frozenAt !== undefined ? ` data-dg-frozen="${m.frozenAt}"` : ''}>${esc(m.frozenAt !== null && m.frozenAt !== undefined ? t.yoursAt(m.capturedLong, m.need, m.captured, m.frozenAt) : t.yours(m.capturedLong, m.need, m.captured))}</p>${m.confirming ? `<p class="dg-me dg-confirming" role="status">${esc(t.confirming(m.need, m.confirmIn))}</p>` : ''}<ul>${items}</ul>${m.since?.length ? `<p class="dg-muted dg-since" data-dg-since="${m.since.length}">${esc(t.since(m.since))}</p>` : ''}${rivals}
       ${m.nextWave !== null ? `<p class="dg-muted">${esc(t.wave(m.nextWave, m.waveTroops, m.waveLeaderTroops))}</p>` : ''}${m.late ? `<p class="dg-muted">${esc(t.late(m.late))}</p>` : ''}${composing || m.result ? '' : `<p class="dg-muted">${esc(t.howto)}</p>`}`;
@@ -2418,15 +2499,15 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
   }
   // (water-rules: the lakes' line under every path — a village rule, not a path of its own)
   if (m.posted) body = `${body}${waterLines(m, t)}`;
-  const head = `<header>${flagSvg(m.player ?? null).replace('width="26" height="30"', 'width="16" height="19"')}<span>${titleMarkup(sm || em || xm || dm ? t.titleAny : t.title)}</span>${m.posted && m.result ? `<button type="button" class="dg-pill dg-again" data-demo-reset="now">${esc(t.result(m.result.state))}</button>` : `<span class="dg-pill">${m.posted ? esc(m.confirming ? t.pillConfirming(m.need, m.confirmIn) : t.pill(m.capturedLong, m.need)) + (sm ? ` · ${esc(t.pillSci(sm.known, sm.need))}` : '') + (em ? ` · ${esc(t.pillEco(em.pct))}` : '') + (xm ? ` · ${esc(t.pillExp(xm.mine ? xm.held : 0, xm.hold))}` : '') + (dm ? ` · ${esc(t.pillDip(dm.streak?.nation === m.player ? dm.streak.count : 0, dm.streakNeed))}` : '') : ''}</span>`}<button type="button" data-dg="fold" aria-expanded="${folded ? 'false' : 'true'}">${esc(folded ? t.unfold : t.fold)}</button></header>`;
+  const head = `<header>${flagSvg(m.player ?? null).replace('width="26" height="30"', 'width="16" height="19"')}<span>${titleMarkup(sm || em || xm || dm ? t.titleAny : t.title)}</span>${m.posted && m.result ? `<button type="button" class="dg-pill dg-again" data-demo-reset="now">${esc(m.result.timeout ? t.war.pill : t.result(m.result.state))}</button>` : m.war ? '' : `<span class="dg-pill">${m.posted ? esc(m.confirming ? t.pillConfirming(m.need, m.confirmIn) : t.pill(m.capturedLong, m.need)) + (sm ? ` · ${esc(t.pillSci(sm.known, sm.need))}` : '') + (em ? ` · ${esc(t.pillEco(em.pct))}` : '') + (xm ? ` · ${esc(t.pillExp(xm.mine ? xm.held : 0, xm.hold))}` : '') + (dm ? ` · ${esc(t.pillDip(dm.streak?.nation === m.player ? dm.streak.count : 0, dm.streakNeed))}` : '') : ''}</span>`}<button type="button" data-dg="fold" aria-expanded="${folded ? 'false' : 'true'}">${esc(folded ? t.unfold : t.fold)}</button></header>`;
   // (recs-lp45-46, Q-LP46-1 (a): the race line under the header, in the folded card too — a phone shows only the header)
-  const race = m.posted && !m.result && m.race ? `<p class="dg-race" data-dg-race="${m.race.rival?.nation ?? ''}"${m.race.rival?.with?.length ? ` data-dg-race-with="${m.race.rival.with.join(' ')}"` : ''} data-dg-race-path="${esc(m.race.rival?.path ?? '')}">${raceHtml(m.race, t)}</p>` : '';
+  const race = m.posted && !m.result && m.race && !m.war ? `<p class="dg-race" data-dg-race="${m.race.rival?.nation ?? ''}"${m.race.rival?.with?.length ? ` data-dg-race-with="${m.race.rival.with.join(' ')}"` : ''} data-dg-race-path="${esc(m.race.rival?.path ?? '')}">${raceHtml(m.race, t)}</p>` : '';
   // (fix-lp77, LP77-1: "Show the result" stood in the body under the "game is over" line — on a sideways phone in English
   //  (667x375) that is below the card's two-line window and under the bottom sheet: a tap there hit the sheet's handle. It
   //  is the line under the header now, where the race line stood until the result (no race line after one; own class, not .dg-race): pinned as that
   //  line is, counted by every layout that keeps the race line in sight, and there in the folded card too)
   const again = m.posted && m.result && reopen ? `<p class="dg-reopen"><button type="button" data-dg="result">${esc(t.reopen)}</button></p>` : '';
-  return `${head}${race}${again}<div class="dg-body">${body}</div>`;
+  return `${head}${warStripHtml(m.war, t, m.result)}${race}${again}<div class="dg-body">${body}</div>`;
 }
 /**
  * (lp44-display, Q-LP44-3 (a)) What the player can answer a rival's race with now: hud/outlook.mjs answerOf (its hosts,
@@ -2760,6 +2841,9 @@ export function standingsModel(g) {
     const best = (by ? ps.find(p => p.path === by) : null) ?? [...ps].sort((a, b) => b.frac - a.frac || (a.left ?? 1e9) - (b.left ?? 1e9))[0] ?? null;
     rows.push({ nation: n, you: n === g.player, won: !!by, best: best && (best.frac > 0 || by) ? best : null });
   }
+  // (solo-war-p1: a time-up stands in the world's own ranking — frac, then land, demowar.mjs timeoutRanks)
+  const ranks = Array.isArray(g.result.ranks) ? g.result.ranks : null;
+  if (ranks) { const at2 = n => ranks.findIndex(x => x.nation === n); return rows.map(r => ({ ...r, won: false })).sort((a, b) => at2(a.nation) - at2(b.nation)); }
   return rows.sort((a, b) => b.won - a.won || (b.best?.frac ?? 0) - (a.best?.frac ?? 0) || a.nation - b.nation);
 }
 /**
@@ -3332,12 +3416,14 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
 
   // (fix-loop54-kb BREAK-1: the card control the keyboard is on, by name — cardFocusKey — kept while the focus waits on the
   //  card itself for that control to come back enabled)
-  let kbKey = null;
+  let kbKey = null, warFolded = false;
   function render(force = false) {
     // (Q-LP40-5 (a): once the game has a result the card stands as it was judged, with a "Since then" line)
     const g = last?.result && ended ? frozenRecord(last, ended, endedSci, endedEco, endedDip) : last;
     if (!g) { card.hidden = true; return; }
     const t = T(), m = cardModel(g);
+    // (solo-war-p1: the war's card starts folded to its header and win race strip — the long card, with its orders, one "Show" away)
+    if (m.war && !warFolded) { warFolded = true; if (!byHand) card.classList.add('folded'); }
     if (ecoSaid && ecoSaidGone(g, ecoSaidId)) { ecoSaid = ''; ecoSaidId = null; }
     const composing = !!doc.getElementById('mc-title');
     // (fix-loop55, loop-play55 nit-1: a phone composing a march trims the card to its castles — `composing` hides the
@@ -3370,8 +3456,13 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
       box.id = 'demo-result'; box.className = won ? 'won' : 'lost'; box.dataset.shownAt = String(Date.now());
       box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-labelledby', 'demo-result-title'); box.dataset.result = m.result.state;
       const rw = resultWords(m, t); box.dataset.path = rw.paths.join('+');
-      box.innerHTML = `<div class="dr-card">${flagSvg(won ? m.player : m.result.nations[0])}<h2 id="demo-result-title">${esc(won ? t.won : t.lost)}</h2><p class="dr-path" data-dr-path="${esc(rw.paths.join('+'))}">${esc(rw.line)}</p><p>${esc(m.result.paths ? rw.text : won ? t.wonText(m.need, m.hold) : t.lostText(who, m.need, m.hold))}</p>
-        <p data-dr-time="${turns}">${esc(t.time(e.real, e.turns, e.clock))}</p>${standingsHtml(standingsModel(g), t)}<p class="dr-note" data-dr-note="1">${esc(t.lookNote)}</p><div class="dr-acts"><button type="button" class="primary" data-demo-reset="now">${esc(t.again)}</button><button type="button" data-dr="look">${esc(t.look)}</button></div>${realWorldHtml(realHref(FS, m.player), t)}</div>`;
+      // (solo-war-p1: a time-up says "Time's up — 1st Ember (Science 2/3)" and the player's rank; the war has no "real world" line)
+      const up = m.result.timeout ? warFirstWords(m.result, m.player, t) : null;
+      if (up) { box.classList.add('timeout'); box.dataset.timeout = '1'; box.dataset.rank = String(m.result.rank ?? ''); }
+      const head = up ? `<h2 id="demo-result-title">${esc(t.war.timeUp)}</h2><p class="dr-path" data-dr-path="${esc(rw.paths.join('+'))}" data-dr-timeup="1">${esc(t.war.timeUpLine(up.names, up.what))}</p><p data-dr-rank="${m.result.rank ?? ''}">${esc(t.war.rank(m.result.rank, (m.result.ranks ?? []).length || 6))}${t === TEXT.ja ? '' : ' '}${esc(t.war.timeUpText)}</p>`
+        : `<h2 id="demo-result-title">${esc(won ? t.won : t.lost)}</h2><p class="dr-path" data-dr-path="${esc(rw.paths.join('+'))}">${esc(rw.line)}</p><p>${esc(m.result.paths ? rw.text : won ? t.wonText(m.need, m.hold) : t.lostText(who, m.need, m.hold))}</p>`;
+      box.innerHTML = `<div class="dr-card">${flagSvg(won ? m.player : m.result.nations[0])}${head}
+        <p data-dr-time="${turns}">${esc(t.time(e.real, e.turns, e.clock))}</p>${standingsHtml(standingsModel(g), t)}<p class="dr-note" data-dr-note="1">${esc(t.lookNote)}</p><div class="dr-acts"><button type="button" class="primary" data-demo-reset="now">${esc(t.again)}</button><button type="button" data-dr="look">${esc(t.look)}</button></div>${m.war ? '' : realWorldHtml(realHref(FS, m.player), t)}</div>`;
       doc.body.appendChild(box);
       // (a11y-audit A11Y-6: the modal result takes the focus — on "Keep looking", the action that loses nothing: "Play again"
       //  starts a new world, and the APG modal dialog pattern puts the first focus on the least destructive action —
