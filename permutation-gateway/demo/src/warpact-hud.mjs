@@ -102,6 +102,9 @@ export function jointTarget(g, me, to) {
   return can.includes(g?.leader) ? g.leader : can[0];
 }
 
+/** The arrival the page names for a joint attack, in turns from now (r0ze Q-VSW2-1 (a), 2026-12-12 22:44). */
+export const JOINT_LEAD = 10;
+
 /**
  * The pact card's model for nation `to` (pure): `{nation, name, status, mark, mine, buttons: [{op, key, ok, why, body,
  * what}]}` from the goal record `g`. `name(n)`: the nation's name; `l`: 'en' | 'ja'.
@@ -113,7 +116,12 @@ export function pactCardModel(g, to, { name = n => String(n), l = 'en' } = {}) {
   const bell = g.turn, castles = (g.castles ?? []).map(c => c.nation);
   const o = PA.playerOptions(st, { me, to, bell, name: name(to), castles });
   const p = PA.pactOf(st, me, to, bell), theirs = PA.traitorLeft(st, to, bell), mine = PA.traitorLeft(st, me, bell);
-  const jc = jointTarget(g, me, to), arrive = bell + (st.rules.jointMinLead ?? 3) + 1;
+  // (r0ze 2026-12-12 22:44 Q-VSW2-1 (a): the page names an arrival JOINT_LEAD turns ahead — an AI ally answers 1–2 turns
+  //  later and marches 2–7 turns, so 4 turns made it 'miss' 78 % of the time; kept before the match's last turn, never under
+  //  the rule's own minimum lead)
+  const jc = jointTarget(g, me, to), minLead = (st.rules.jointMinLead ?? 3) + 1;
+  const end = st.posted !== null && st.posted !== undefined ? st.posted + st.matchBells - 1 : Infinity;
+  const arrive = Math.max(bell + minLead, Math.min(bell + JOINT_LEAD, end));
   const goods = Math.min(GIFT_GOODS, st.rules.giftGoodsMax);
   const why = x => (x.ok ? '' : x.why?.[l] ?? x.why?.en ?? x.code);
   const buttons = [

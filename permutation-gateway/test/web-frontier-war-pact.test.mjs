@@ -354,6 +354,11 @@ test('page: the pact card — five buttons, two clicks; unavailable ones greyed 
   const j = m.buttons.find(b => b.key === 'joint');
   assert.equal(j.ok, true);
   assert.ok(j.body.arrive >= g.turn + 3 && ![2, ally].includes(j.body.castle), JSON.stringify(j.body));
+  // r0ze 2026-12-12 22:44 Q-VSW2-1 (a): the page names an arrival 10 turns ahead (an AI ally answers 1–2 turns later and
+  // marches 2–7), never past the match's last turn
+  assert.equal(H.JOINT_LEAD, 10);
+  assert.equal(j.body.arrive, Math.min(g.turn + 10, g.pact.posted + 75 - 1), JSON.stringify(j.body));
+  assert.match(j.what, /10/, j.what);
   // the strip's row: five flags, the ally's marked; an AI offer to the player shows Accept / Decline
   const row = H.stripRowHtml(g, { name, l: 'en' });
   assert.equal((row.match(/data-pact-nation="/g) ?? []).length, 5);
