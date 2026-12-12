@@ -155,7 +155,10 @@ export function relationsHtml(m, l = 'en') {
   out.push(`<p class="rel-row" data-rel="own">${tag('own')} ${esc(t.yours)}: ${names(m.own)}</p>`);
   out.push(`<p class="rel-row" data-rel="mates">${tag('ally')} ${esc(t.mates)}: ${names(m.mates)}</p>`);
   out.push(`<h4>${esc(t.pacts)}</h4>`);
-  out.push(m.pacts.length ? m.pacts.map(p => `<p class="rel-row" data-rel="pact" data-nation="${p.nation}">${tag('ally')} <b>${esc(factionName(p.nation))}</b> — ${p.villages.length ? `${esc(t.seen)}: ${names(p.villages)}` : esc(t.unseen)}</p>`).join('') : `<p class="rel-muted" data-rel="nopacts">${esc(t.noPacts)}</p>`);
+  // (solo-war-p4, D-verify-solo-war-p2-6: in the demo's war the pact's own kind and turns left — "Truce — 6 turns left" —
+  //  from the war's lazy chunk; nothing elsewhere)
+  const pw = n => globalThis.__wyllsPact?.pactWord?.(n) ?? '';
+  out.push(m.pacts.length ? m.pacts.map(p => `<p class="rel-row" data-rel="pact" data-nation="${p.nation}">${tag('ally')} <b>${esc(factionName(p.nation))}</b>${pw(p.nation) ? ` <span class="rel-pact">(${esc(pw(p.nation))})</span>` : ''} — ${p.villages.length ? `${esc(t.seen)}: ${names(p.villages)}` : esc(t.unseen)}</p>`).join('') : `<p class="rel-muted" data-rel="nopacts">${esc(t.noPacts)}</p>`);
   out.push(`<h4>${esc(t.wars)}</h4>`);
   out.push(m.wars.length ? m.wars.map(w => `<p class="rel-row" data-rel="war" data-nation="${w.nation}"${w.fighting ? ' data-fighting="1"' : ''}>${tag('hostile')} <b>${esc(factionName(w.nation))}</b>${w.fighting ? ` <span class="rel-now">${esc(t.fighting)}</span>` : ''} — ${w.villages.length ? `${esc(t.seen)}: ${names(w.villages)}` : esc(t.unseen)}</p>`).join('') : `<p class="rel-muted">${esc(t.noWars)}</p>`);
   out.push(`<h4>${esc(t.neutral)}</h4>`);

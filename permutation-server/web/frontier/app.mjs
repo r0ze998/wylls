@@ -1145,10 +1145,11 @@ function surveyNow() {
   if (fog) deps.push(wideLandRaw?.land?.() ?? null, FS.conquest?.control ?? null, ...FS.overviews.values());
   // (territory-map, owner 2026-11-25 item 3: a new read of the viewer's own tiles — they see themselves — is a new survey)
   if (fog) deps.push(territoryRef?.now?.().ownRev ?? 0);
+  deps.push(FS.allySight ?? null);   // (solo-war-p4: an ally's sight — a new list is a new survey)
   deps.push(tileSea());   // (demo-sea: the walletless demo's sea, once its chunk is here)
   if (FS.survey && deps.length === surveyDeps.length && deps.every((x, i) => x === surveyDeps[i])) return FS.survey;
   surveyDeps = deps;
-  const input = { ...surveyInput(FS, { terrainOf: terrainRef, ready: viewerKnown || !!FS.land, scope: scope() || null }), ...(fog ? fogSurveyExtras() : {}) };
+  const input = { ...surveyInput(FS, { terrainOf: terrainRef, ready: viewerKnown || !!FS.land, scope: scope() || null }), ...(fog ? fogSurveyExtras() : FS.allySight?.length ? { extraAnchors: allyAnchors() } : {}) };
   // (demo-sea: the sea past the open land — map/tilesea.mjs, visual only — can be seen like land, so the fog covers it too)
   const seaOpen = tileSea()?.provinces(Math.max(1, input.ringsOpen ?? 1)) ?? [];
   if (seaOpen.length) input.seaOpen = seaOpen;
@@ -1176,8 +1177,14 @@ function fogSurveyExtras() {
   const src = nationSources({ overviews: FS.overviews, wide, faction: FS.citizen?.faction ?? null, terrainOf: terrainRef, own, control: FS.conquest?.control?.provinces ?? null });
   // (territory-map, owner 2026-11-25 item 3: the viewer's own tiles are always in view — each own tile sees itself)
   const t = territoryRef?.now?.() ?? null;
-  return { extraAnchors: [...nationAnchors(src), ...ownTileAnchors(t?.owners, t?.ownTag)], extraOpen: (wide?.cells ?? []).map(c => c.key).sort() };
+  return { extraAnchors: [...nationAnchors(src), ...allyAnchors(wide), ...ownTileAnchors(t?.owners, t?.ownTag)], extraOpen: (wide?.cells ?? []).map(c => c.key).sort() };
 }
+/**
+ * (solo-war-p4, r0ze Q-SW2-8 (a)) The walletless demo's war shares an ALLY's sight while the alliance stands — never a
+ * truce's: its villages and held land see for the viewer too (map/fog.mjs nationSources, as a nation-mate's). FS.allySight
+ * ([nations]) is set by the war's lazy chunk from the goal record's pacts; absent on every other page: no anchors.
+ */
+const allyAnchors = (wide = null) => (FS.allySight ?? []).flatMap(f => nationAnchors(nationSources({ overviews: FS.overviews, wide, faction: f, terrainOf: terrainRef, control: FS.conquest?.control?.provinces ?? null })));
 function fogUpdate() {
   const sc = scope() || null, w = FS.wallet?.address ?? null;
   // (territory-video-2: with a village standing, a local world's 「この試験世界について」 folds to one line, once)
