@@ -3435,8 +3435,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     const was = doc.activeElement, wasIn = !!was && (was === card || card.contains(was));
     if (was !== card) kbKey = wasIn ? cardFocusKey(was) : null;
     const folded = card.classList.contains('folded') || (card.classList.contains('dg-short') && !card.classList.contains('dg-forced'));
-    // (solo-war-p2: the war strip's nations row, from the war's lazy chunk — warpact-hud.mjs)
-    m.pactRow = m.war && m.posted && !m.result ? globalThis.__wyllsPact?.stripRow?.() ?? '' : '';
+    m.pactRow = m.war && !m.result ? globalThis.__wyllsPact?.stripRow?.() : '';
     const next = cardHtml(m, t, { reopen: !!m.result && dismissed === m.result.bell, composing, alertAt, guards: g.frozen ? new Map() : guards, folded, sciBusy, sciSaid, ecoBusy, ecoSaid, dipBusy, dipSaid, plots: plotsOn(FS) });
     // (fix-460: with the focus on a control of the card, the new markup is patched into the nodes on the page — cardMorph —
     //  so that control stays the same node: no new focus event, nothing re-announced; otherwise written anew as before)

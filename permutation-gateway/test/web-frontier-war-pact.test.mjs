@@ -382,7 +382,7 @@ test('page hooks: the selection sheet offers "Diplomacy" on a rival village only
   } finally { delete globalThis.__wyllsPact; }
   const goal = src2('../demo/src/goalhud.mjs');
   assert.match(goal, /\$\{warStripHtml\(m\.war, t, m\.result\)\}\$\{m\.pactRow \?\? ''\}/);
-  assert.match(goal, /m\.pactRow = m\.war && m\.posted && !m\.result \? globalThis\.__wyllsPact\?\.stripRow\?\.\(\) \?\? '' : '';/);
+  assert.match(goal, /m\.pactRow = m\.war && !m\.result \? globalThis\.__wyllsPact\?\.stripRow\?\.\(\) : '';/);
   const app = src2('../demo/src/page-app.mjs');
   assert.match(app, /get\('war'\) === '1'\) import\('\.\/warpact-hud\.mjs'\)/, 'the chunk is fetched only with ?war=1');
   assert.match(src2('../demo/src/boot.mjs'), /if \(WAR\) WAR_OPT\.pacts = \(await import\('\.\/demo-pacts\.js'\)\)\.attachPacts;/);
