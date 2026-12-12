@@ -293,7 +293,9 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   // (`landClaim` + `goal`, verify-pr316: the flag castles still change hands by conquest — arrival and battle — as the
   //  real flag keeps do; every other tile is claimed. `castleTiles` is filled when the goal is made, below)
   const castleTiles = new Map();
-  const resolveField = (state, pv, b, opts) => { const r = resolveTerritory(state, pv, b, landClaim ? { ...opts, arrival: castleTiles.get(key(pv.p, pv.q)) ?? false } : opts); landNote(pv, r.changes ?? [], b); return r; };
+  // (solo-war-p2: an ally's host standing alone on its partner's flag castle defends it, it does not take it — pactworld.mjs held)
+  const castleArrival = (pv, state, b) => { const c = castleTiles.get(key(pv.p, pv.q)) ?? false; return c && PACT ? PACT.held(pv, state, c, b) : c; };
+  const resolveField = (state, pv, b, opts) => { const r = resolveTerritory(state, pv, b, landClaim ? { ...opts, arrival: castleArrival(pv, state, b) } : opts); landNote(pv, r.changes ?? [], b); return r; };
   /** The land's upkeep settled up to `t` (TerritoryPlayer settle_upkeep from the first village's food): every claim settles first (T-5). */
   function settleLandUpkeep(b, t) {
     const food = ME.stores[R.RES.Food];

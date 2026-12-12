@@ -183,6 +183,21 @@ export function attachPacts(ctx) {
       const tiles = castleTiles.get(key(pv.p, pv.q));
       if (tiles) for (const r of recs) if (r && r.present === 1 && tiles.includes(r.tile)) PACT.arrivals.push({ faction: r.faction, p: pv.p, q: pv.q, tile: r.tile, bell: b });
     },
+    /**
+     * (the territory's arrival control, `castles` = the province's flag-castle tiles) The castle tiles an arrival may still
+     * take at bell b: a castle whose standing hosts are all of nations in a pact with its holder stays its holder's — an
+     * ally on its partner's castle is a joint defence, not a capture (Q-SW2-9 ★).
+     */
+    held(pv, state, castles, b) {
+      const bits = PA.peaceBits(PACT, b);
+      if (!bits) return castles;
+      return castles.filter(t => {
+        const holder = state.owners[t];
+        if (!(holder >= 0 && holder < NATIONS)) return true;
+        const there = pv.entries.filter(e => e.state === ES.ROSTER && e.tile === t).map(e => e.faction);
+        return !(there.length && there.every(f => f === holder || (bits & (1n << BigInt(holder * 8 + f))) !== 0n));
+      });
+    },
     /** The record (the goal record's `pact`) at bell b. */
     record(b) { sync(); return PA.pactRecord(PACT, b, GOAL.player); },
     log: () => PACT.log,

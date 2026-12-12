@@ -381,9 +381,24 @@ test('page hooks: the selection sheet offers "Diplomacy" on a rival village only
     assert.equal(inspectActions(FS, { ...m, tile: { idx: 3, site: { state: 'holding', mine: true, faction: 2, holdingIndex: 0 } } }).some(a => a.act === 'war-pact'), false, 'not on the player\'s own village');
   } finally { delete globalThis.__wyllsPact; }
   const goal = src2('../demo/src/goalhud.mjs');
-  assert.match(goal, /\$\{warStripHtml\(m\.war, t, m\.result\)\}\$\{pactRow\}/);
-  assert.match(goal, /pactRow: m\.war && m\.posted && !m\.result \? globalThis\.__wyllsPact\?\.stripRow\?\.\(\) \?\? '' : ''/);
+  assert.match(goal, /\$\{warStripHtml\(m\.war, t, m\.result\)\}\$\{m\.pactRow \?\? ''\}/);
+  assert.match(goal, /m\.pactRow = m\.war && m\.posted && !m\.result \? globalThis\.__wyllsPact\?\.stripRow\?\.\(\) \?\? '' : '';/);
   const app = src2('../demo/src/page-app.mjs');
   assert.match(app, /get\('war'\) === '1'\) import\('\.\/warpact-hud\.mjs'\)/, 'the chunk is fetched only with ?war=1');
   assert.match(src2('../demo/src/boot.mjs'), /if \(WAR\) WAR_OPT\.pacts = \(await import\('\.\/demo-pacts\.js'\)\)\.attachPacts;/);
+});
+
+test('an ally standing alone on its partner\'s flag castle defends it — the arrival control does not hand it over; a foe or no pact still takes it', async () => {
+  const { warRules } = await import('../screens/demowar.mjs');
+  const P = attachPacts({ WAR: warRules(true), GOAL: { posted: 100, castles: [], result: null, player: 2 }, provinces: new Map(), castleTiles: new Map(), pick: () => 0, put: () => 0,
+    scriptMarch: () => ({ ok: false }), inTransit: () => false, all: () => [], me: () => null, bellOf: t => t });
+  P.state.posted = 100;
+  const owners = Array(61).fill(255); owners[5] = 0;
+  const on = f => ({ entries: [{ state: 1, tile: 5, faction: f }] });
+  assert.deepEqual(P.held(on(2), { owners }, [5], 111), [5], 'no pact: an arrival takes it');
+  PA.makePact(P.state, 2, 0, 'ally', 110);
+  assert.deepEqual(P.held(on(2), { owners }, [5], 111), [], 'allied: it stays the holder\'s');
+  assert.deepEqual(P.held(on(3), { owners }, [5], 111), [5], 'a third nation takes it');
+  assert.deepEqual(P.held({ entries: [] }, { owners }, [5], 111), [5]);
+  assert.deepEqual(P.held(on(2), { owners }, [5], 130), [5], 'after the pact\'s end, it is taken');
 });

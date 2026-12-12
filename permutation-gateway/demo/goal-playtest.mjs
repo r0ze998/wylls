@@ -67,6 +67,7 @@ export function seedList(text) {
 /** (solo-war-p1) The path map changes (the page's pmc-enable): on with --war unless `--map-changes off`; `--map-changes on` without --war. */
 // (solo-war-p2: --war attaches the war's pacts as the page does — screens/pactworld.mjs; --pacts off: none)
 const PACTS = opt.war && opt.pacts !== 'off' ? (await import('../screens/pactworld.mjs')).attachPacts : null;
+let BOT_DEPART = 74;
 const MAP_CHANGES = opt['map-changes'] === 'on' || (opt.war && opt['map-changes'] !== 'off') ? { attach: (await import('../screens/demomapchanges-world.mjs')).attachMapChanges } : false;
 /** (water-rules) `--water on` (the walletless demo's water rules, fplots.mjs WATER_RULES), `--water farm=3,mint=0,…` (numbers for a measurement), else off. */
 function waterOpt() {
@@ -113,6 +114,8 @@ export async function game({ nation, strategy, turns, set = over, seed = 1, worl
   const live = createLive({ viewer: await W.viewer({ keyless: true }), keyless: true, stage: 'none', opening: true, territory: true, nations: true, landUpkeep: true, landClaim: true,
     turn: TURN_SECS, delay: 3, landMs: 400, wall: () => real, goal: Object.keys(set).length ? set : true, ...(page ? { camps: true, travelers: true } : {}), ...(plots ? { plots: true } : {}), ...(Number.isInteger(worldSeed) ? { seed: worldSeed } : {}), ...(science ? { science } : {}), ...(economy ? { economy } : {}), ...(exploration ? { exploration } : {}), ...(diplomacy ? { diplomacy } : {}), ...(water ? { water } : {}), ...(smallStart ? { smallStart: true } : {}), ...(war ? { war, ...(PACTS ? { pacts: PACTS } : {}) } : {}), ...(mapChanges ? { mapChanges } : {}) });
   live.seen();
+  // (solo-war-p2: the scripted player marches when the world's departure cost allows — the war's 54, else 74)
+  BOT_DEPART = live.goal?.()?.war?.rules?.departStamina ?? 74;
   const step = ms => { real += ms; live.clock(); };
   step(4_000);
   const j = live.testPlay.join(nation, home === 'lake' ? lakeHome(live, nation) : home === 'page' ? PAGE_HOMES[nation] : null);
@@ -206,7 +209,7 @@ export function explorePlay(live, s, ord, st, { go = null, reinforce = 150, home
   const reserve = live.summary().me.reserve[0];
   if (reserve >= 200) ord('Muster', { unit: 0, troops: Math.min(reserve, 30_000), tile: m.tile }, { p: m.village[0], q: m.village[1] });
   const mk = x.marker, onMarker = h => h.province[0] === mk.p && h.province[1] === mk.q && h.tile === mk.tile;
-  const ready = live.summary().me.hosts.filter(h => h.state === 1 && h.unit === 0 && h.stamina >= 74 && h.readyBell <= b && !m.marches.some(z => z.host === h.id) && !onMarker(h))
+  const ready = live.summary().me.hosts.filter(h => h.state === 1 && h.unit === 0 && h.stamina >= BOT_DEPART && h.readyBell <= b && !m.marches.some(z => z.host === h.id) && !onMarker(h))
     .sort((a, c) => c.troops - a.troops);
   const atHome = h => h.province[0] === m.village[0] && h.province[1] === m.village[1];
   let homeLeft = ready.filter(atHome).reduce((a, h) => a + h.troops, 0);
@@ -309,7 +312,7 @@ function play(live, s, ord, strategy, st) {
   const foes = c => standing(c).filter(e => e.faction !== mine).reduce((a, e) => a + Math.floor(e.troops / 1000), 0);
   const ours = c => standing(c).filter(e => e.faction === mine).reduce((a, e) => a + Math.floor(e.troops / 1000), 0);
   const onCastle = h => g.castles.find(c => c.p === h.province[0] && c.q === h.province[1] && c.tile === h.tile);
-  const ready = m.hosts.filter(h => h.state === 1 && h.unit === 0 && h.stamina >= 74 && h.readyBell <= b && !m.marches.some(x => x.host === h.id) && h.troops >= 100 && !onCastle(h))
+  const ready = m.hosts.filter(h => h.state === 1 && h.unit === 0 && h.stamina >= BOT_DEPART && h.readyBell <= b && !m.marches.some(x => x.host === h.id) && h.troops >= 100 && !onCastle(h))
     .sort((a, b2) => b2.troops - a.troops);
   const d = c => { const h = tileHex(c.p, c.q, c.tile); return hexDistance(h.q, h.r, home.q, home.r); };
   const coming = c => m.marches.filter(x => st.dest.get(x.host) === `${c.p},${c.q},${c.tile}`).length;
