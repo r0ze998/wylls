@@ -109,6 +109,28 @@ export function attachPacts(ctx) {
   }
   /** The persona AIs (PR 3): `rec` is the world's goal record now (their threats read it). */
   const PS = attachPersonas(ctx, PACT, { jointMarch });
+  // (solo-war-p5, handoff PR 5 "war.frames()") The territory timelapse of the result screen, recorded INSIDE the world: after
+  // every resolve (the world's own step at its fixed time — a replay makes the same frames), the land's owners that changed
+  // since the last frame, `[p, q, tile, owner]` (255: nobody), and the threat levels first reached this turn (near / check,
+  // once a nation × path × level, from the personas' own step). The first frame, at the match's first resolve, holds every
+  // owned tile; the last is the result's bell. Diffs only: a 75-turn match is a few hundred entries, not 75 maps.
+  const FR = { last: new Map(), frames: [], seen: new Set(), done: false };
+  function frame(b) {
+    if (GOAL.posted === null || FR.done || b < GOAL.posted) return;
+    const set = [], th = [];
+    for (const [k, land] of ctx.land) {
+      const was = FR.last.get(k), [p, q] = k.split(',').map(Number), now = land.owners.map(o => (o >= 0 && o < NATIONS ? o : 255));
+      now.forEach((o, tile) => { if ((was ? was[tile] : 255) !== o) set.push([p, q, tile, o]); });
+      FR.last.set(k, now);
+    }
+    for (const t of PS.threats() ?? []) for (const x of t.paths) for (const lv of ['near', 'check']) {
+      if (x.level !== lv && !(lv === 'near' && x.level === 'check')) continue;
+      const id = `${t.nation}:${x.path}:${lv}`;
+      if (!FR.seen.has(id)) { FR.seen.add(id); th.push([t.nation, x.path, lv]); }
+    }
+    if (GOAL.result) FR.done = true;
+    if (set.length || th.length || FR.done || !FR.frames.length) FR.frames.push({ T: b - GOAL.posted, bell: b, set, ...(th.length ? { th } : {}) });
+  }
 
   return {
     state: PACT,
@@ -197,6 +219,10 @@ export function attachPacts(ctx) {
     vote: (n, v) => PS.councilVote(n, v),
     /** A nation's persona: null until the match is over (PR 5's reveal reads it then). */
     persona: n => PS.persona(n),
+    /** (solo-war-p5, the resolve) Record bell b's frame of the timelapse. */
+    frame,
+    /** (solo-war-p5) The timelapse `{v, posted, end, frames: [{T, bell, set, th?}]}` — null until the match is over (no fog at the end; none during it). */
+    frames: () => (GOAL.result && FR.done ? JSON.parse(JSON.stringify({ v: 1, posted: GOAL.posted, end: GOAL.result.bell, frames: FR.frames })) : null),
     /** (tests, the playtest) the personas' minds and log. */
     personas: () => PS.debug(),
     log: () => PACT.log,
