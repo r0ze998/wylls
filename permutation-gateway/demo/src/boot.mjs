@@ -40,6 +40,14 @@ const log = { requests: [], blocked: [], errors: [] };
 //  pmc-enable, owner r0ze 2026-12-08 10:07: ON by default, the highway at 1.5x. `?mapchanges=0` turns it off for a
 //  comparison; such a page keeps its own save — WORLD_ID below — so a save never replays in the other world.)
 const MAP_CHANGES = page.searchParams.get('mapchanges') !== '0';
+// (solo-war-p1, owner r0ze 2026-12-12 18:03, wylls-solo-mvp-handoff.md PR 1: `?war=1` plays the WAR mode — a 75-turn match with
+//  the five win paths compressed (screens/demowar.mjs), no bandit camps, no travelers, no castle waves. Its save is kept apart
+//  — SAVE_WORLD ':war' —: a war save never replays in the classic world, nor a classic save in the war (the page that opens the
+//  other mode finds an 'old' save and starts fresh, as ?water=off and ?mapchanges=0 do))
+const WAR = page.searchParams.get('war') === '1';
+// (solo-war-p1: `?war-rules=<JSON>` — a measurement only, as ?econ-lever: numbers over DEMO_WAR, e.g. a match no path can
+//  finish to see the time-up screen; its save is kept apart too)
+const WAR_RULES = (() => { if (!WAR) return null; try { const o = JSON.parse(page.searchParams.get('war-rules') ?? 'null'); return o && typeof o === 'object' ? o : null; } catch { return null; } })();
 
 // ------------------------------------------------------------------ storage: the saved guest, or a fresh one
 function chooseLang() {
@@ -52,6 +60,10 @@ function chooseLang() {
 /** A short note for the next load ("your save could not be restored"), read and removed once. */
 const NOTE_KEY = 'wylls-demo-save-note';
 const WORLD_ID = String(DEMO.worldId ?? 'dev') + (MAP_CHANGES ? '' : ':mapchanges0') + (WATER_ON ? '' : ':water-off');
+/** (solo-war-p1) The save's world id: WORLD_ID, and the war's (with its measurement rules) kept apart. */
+const SAVE_WORLD = WORLD_ID + (WAR ? ':war' : '') + (WAR_RULES ? `:${JSON.stringify(WAR_RULES)}` : '');
+/** (solo-war-p1) The war's world options (none without ?war=1): the five paths compressed, no camps, no travelers. */
+const WAR_OPT = WAR ? { war: WAR_RULES ?? true, camps: false, travelers: false } : {};
 let LS = null;
 try { LS = globalThis.localStorage ?? null; } catch { LS = null; }
 /**
@@ -67,7 +79,7 @@ function freshStorage() {
   // stage none: no Citizen yet (the page shows the nation picker); W.storageFor reads the viewer only for later stages
   for (const [k, v] of Object.entries(W.storageFor(null, { stage: 'none', lang, live: true }))) LS.setItem(k, v);
 }
-const FOUND = readSave(LS, WORLD_ID);
+const FOUND = readSave(LS, SAVE_WORLD);
 /** What happened to the save at this load: 'none' | 'resume' | 'old' | 'corrupt' | 'failed' (a replay that differed) | 'unavailable'. */
 let RESTORE = FOUND.status;
 try {
@@ -81,7 +93,7 @@ try {
     freshStorage();
   }
 } catch (e) { log.errors.push(`storage: ${e?.message ?? e}`); }
-const SAVER = createRecorder({ storage: LS, worldId: WORLD_ID, clock: CLOCK, from: FOUND.status === 'resume' ? FOUND.save : null });
+const SAVER = createRecorder({ storage: LS, worldId: SAVE_WORLD, clock: CLOCK, from: FOUND.status === 'resume' ? FOUND.save : null });
 
 /** Start over: the save and the demo's page storage go, then the page loads a new world (`note`: said at that load). */
 function startOver(note = null) {
@@ -125,7 +137,7 @@ function world() {
     //  frontier/demo-mapchanges.js —, fetched beside the kernel; pmc-enable: on every page but ?mapchanges=0)
     const mc = MAP_CHANGES ? await import('./demo-mapchanges.js') : null, mapChanges = mc ? { attach: mc.attachMapChanges } : false;
     W.setLiveStorage(true);
-    const live = createLive({ viewer: v, stage: 'none', opening: true, water: WATER_ON, territory: true, nations: true, landUpkeep: true, landClaim: true, travelers: true, camps: true, goal: true, science: true, economy: true, exploration: true, diplomacy: true, plots: true, turn: DEMO.turnSecs, delay: DEMO.delaySecs, smallStart: true, mapChanges, landMs: DEMO.landMs, ...ECON_OPT });
+    const live = createLive({ viewer: v, stage: 'none', opening: true, water: WATER_ON, territory: true, nations: true, landUpkeep: true, landClaim: true, travelers: true, camps: true, goal: true, science: true, economy: true, exploration: true, diplomacy: true, plots: true, turn: DEMO.turnSecs, delay: DEMO.delaySecs, smallStart: true, mapChanges, ...WAR_OPT, landMs: DEMO.landMs, ...ECON_OPT });
     return { v, live };
   })();
   return made;
@@ -234,5 +246,5 @@ globalThis.fetch = async function demoFetch(input, init = {}) {
 // (modules: the page bundle's own module instances, filled by src/page-app.mjs for tests; see there)
 // (skip: tests fast-forward the world's clock — the save's own clock, so a reload replays it; nothing else calls it)
 // (sections: the page's own parts of the save that are no world input — the travelers' talk (src/travelhud.mjs); save.mjs)
-globalThis.__wyllsDemo = Object.freeze({ log, world: () => ready().then(x => x.live), config: DEMO, modules: {}, skip: ms => CLOCK.skip(ms), save: () => ({ ...SAVER.state(), restore: RESTORE, key: SAVE_KEY, world: WORLD_ID }),
-  section: Object.freeze({ get: name => SAVER.section(name), set: (name, value) => SAVER.setSection(name, value) }) });
+globalThis.__wyllsDemo = Object.freeze({ log, world: () => ready().then(x => x.live), config: DEMO, modules: {}, skip: ms => CLOCK.skip(ms), save: () => ({ ...SAVER.state(), restore: RESTORE, key: SAVE_KEY, world: SAVE_WORLD }),
+  section: Object.freeze({ get: name => SAVER.section(name), set: (name, value) => SAVER.setSection(name, value) }), war: WAR });

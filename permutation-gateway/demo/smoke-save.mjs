@@ -3,6 +3,10 @@
 // static bundle (dist/) under a path prefix:
 //
 //   node smoke-save.mjs [--dir dist] [--port 0] [--prefix /wylls/] [--lang en|ja] [--shots DIR] [--only save,long,bad,reset,crypto] [--long 300] [--width 1440 --height 900]
+//                       [--query war=1] [--mute-game]
+//   --query (solo-war-p1): the page's query on every load (`war=1`: the war mode — its own save, boot.mjs WORLD_ID ':war').
+//   --mute-game (solo-war-p1, r0ze 2026-12-08 20:12): the game's own sound off too (fx/audio.mjs MUTE_KEY, the music and
+//     the bell), on top of the browser's --mute-audio.
 //
 //   save    join, train, wait a turn → reload: the same village, hosts, land and orders, the same turn, the same in-game
 //           key; an order after the reload is accepted; a second reload too; the reload reaches the village as fast as
@@ -25,6 +29,7 @@ const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, port: { type: 'string', default: '0' }, prefix: { type: 'string', default: '/wylls/' },
   lang: { type: 'string', default: 'en' }, shots: { type: 'string' }, only: { type: 'string', default: 'save,long,bad,reset,crypto' }, long: { type: 'string', default: '300' }, nation: { type: 'string', default: '1' },
   budget: { type: 'string', default: '10000' }, width: { type: 'string', default: '1440' }, height: { type: 'string', default: '900' },
+  query: { type: 'string', default: '' }, 'mute-game': { type: 'boolean', default: false },
 } });
 const JA = opt.lang === 'ja';
 const PARTS = new Set(opt.only.split(','));
@@ -37,10 +42,14 @@ const result = { lang: opt.lang };
 
 const srv = await serveStatic({ dir: opt.dir, port: Number(opt.port), prefix: opt.prefix });
 const browser = await chromium.launch(muted({ headless: true }));
+/** The page every part opens: the static host's root, with --query. */
+const START = () => srv.url + (opt.query ? `?${opt.query}` : '');
+const MUTE_GAME = () => { try { localStorage.setItem('ps-ffx:v1', JSON.stringify({ v: 1, muted: true })); localStorage.setItem('wylls-bgm:v1', JSON.stringify({ v: 1, on: false })); localStorage.setItem('wylls-bell:v1', JSON.stringify({ v: 1, on: false })); } catch { /* no storage: nothing plays either */ } };
 
 /** A fresh browser profile (its own localStorage) with the request and error watch of smoke.mjs. */
 async function open({ init = null } = {}) {
   const context = await browser.newContext({ viewport: { width: Number(opt.width), height: Number(opt.height) }, locale: JA ? 'ja-JP' : 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
+  if (opt['mute-game']) await context.addInitScript(MUTE_GAME);
   if (init) await context.addInitScript(init);
   const page = await context.newPage();
   const w = { context, page, problems: [], offsite: [], network: [], dialogs: [] };
@@ -128,7 +137,7 @@ if (PARTS.has('save')) {
   say(`\n[save] ${srv.url} (${opt.lang})`);
   const w = await open(), { page } = w;
   const t0 = Date.now();
-  await page.goto(srv.url);
+  await page.goto(START());
   const me = await join(page);
   await villageShown(page);
   const cold = Date.now() - t0;
@@ -195,7 +204,7 @@ if (PARTS.has('long')) {
   say(`\n[long] ${srv.url} (${opt.lang}): ${turns} turns`);
   const w = await open(), { page } = w;
   const t0 = Date.now();
-  await page.goto(srv.url);
+  await page.goto(START());
   await join(page);
   await villageShown(page);
   const cold = Date.now() - t0;
@@ -222,7 +231,7 @@ if (PARTS.has('long')) {
 if (PARTS.has('bad')) {
   say(`\n[bad] ${srv.url} (${opt.lang})`);
   const w = await open(), { page } = w;
-  await page.goto(srv.url);
+  await page.goto(START());
   const me = await join(page);
   check(!!me, 'joined');
   await train(page, 40);
@@ -266,7 +275,7 @@ if (PARTS.has('bad')) {
 if (PARTS.has('reset')) {
   say(`\n[reset] ${srv.url} (${opt.lang})`);
   const w = await open(), { page } = w;
-  await page.goto(srv.url);
+  await page.goto(START());
   const me = await join(page);
   check(!!me, 'joined');
   await sleep(1000);
@@ -303,7 +312,7 @@ if (PARTS.has('crypto')) {
   for (const [code, init] of Object.entries(stubs)) {
     say(`\n[crypto ${code}] ${srv.url} (${opt.lang})`);
     const w = await open({ init }), { page } = w;
-    await page.goto(srv.url);
+    await page.goto(START());
     await picker(page);
     await page.locator('[data-act="pick-faction"]').nth(Number(opt.nation)).click();
     const notice = page.locator(`[data-demo-crypto="${code}"]`);
