@@ -16,6 +16,7 @@ import { mkdirSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { TYPES } from './serve.mjs';
+import { tileHex, hexDistance } from '../../permutation-server/web/frontier/fgeo.mjs';
 
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, origin: { type: 'string', default: 'https://r0ze998.github.io' }, prefix: { type: 'string', default: '/wylls/' },
@@ -43,6 +44,7 @@ const route = async r => {
 const SILENT = () => { try { localStorage.setItem('ps-ffx:v1', JSON.stringify({ v: 1, muted: true })); localStorage.setItem('wylls-bgm:v1', JSON.stringify({ v: 1, on: false })); localStorage.setItem('wylls-bell:v1', JSON.stringify({ v: 1, on: false })); } catch { /* no storage */ } };
 const browser = await chromium.launch(muted({ headless: true }));
 const k3 = t => `${t.p},${t.q},${t.tile}`;
+const dist = (a, b) => { const x = tileHex(a.p, a.q, a.tile), y = tileHex(b.p, b.q, b.tile); return hexDistance(x.q, x.r, y.q, y.r); };
 
 for (const run of opt.runs.split(',')) {
   const [lang, view, mode] = run.split('-');
@@ -98,15 +100,17 @@ for (const run of opt.runs.split(',')) {
     return s.x > r.left + 4 && s.x < r.right - 4 && s.y > r.top + 4 && s.y < r.bottom - 4 ? s : null;
   }, t);
   /** Build `item` on a free tile next to the land: the lens, then a click on that lit tile on the map (the list's row when the tile is under the HUD). */
-  const buildNext = async (item, avoid = []) => {
+  const buildNext = async (item, avoid = [], pick = null, quiet = false) => {
     const lit = await lens(item);
+    // (`quiet`: the outward walk tries the next building when this one cannot be pressed now — queue full, short of goods)
+    if (!lit && quiet) { await page.keyboard.press('Escape').catch(() => {}); await sleep(300); return null; }
     check(lit, `${TAG}: building ${item} → the map lights its tiles`);
     const opts = ((await fsPlots())?.options?.[item] ?? []);
     const edges = opts.filter(x => x.land === 'edge' && !avoid.includes(k3(x)));
     const marked = await page.evaluate(() => document.querySelectorAll('#hand-pop .plot-new').length);
     check(edges.length > 0 && marked === opts.filter(x => x.land === 'edge').length, `${TAG}: ${edges.length} lit tile(s) are new land next to the village's land, each row marked "${lang === 'ja' ? '新しい土地' : 'New land'}" (${marked})`);
     if (!edges.length) return null;
-    const t = edges[0];
+    const t = pick ? pick(edges) : edges[0];
     // the cursor on the new-land tile: its tag on the map says so (the live line too)
     await page.evaluate(() => document.querySelectorAll('[data-act="feed-dismiss"]').forEach(b => b.click()));
     await shot(`lens-${item}`);
@@ -156,22 +160,54 @@ for (const run of opt.runs.split(',')) {
     await page.evaluate(() => globalThis.__wyllsDemo.skip(12_000));
     await sleep(2500);
     check(await world(live => live.turn()) > turn0, `${TAG}: the next turn`);
-    const qy = await buildNext(2, [f, lc].filter(Boolean).map(k3));
+    const village = (await fsPlots()).village, farthest = es => [...es].sort((a, b) => dist(b, village) - dist(a, village))[0];
+    const qy = await buildNext(2, [f, lc].filter(Boolean).map(k3), farthest);
     const l3 = await land();
     check(!!qy && l3.includes(k3(qy)) && l3.length >= 3, `${TAG}: the next turn the land grows again (${l3.length + 1} tiles)`);
     await page.evaluate(() => document.querySelectorAll('[data-act="feed-dismiss"]').forEach(b => b.click()));
     await sleep(400);
     await shot('04-next-turn');
 
+    // (owner Q-FSAB-4 (b): no reach) real Builds, turn after turn, each on the new land farthest from the village, until one
+    // stands 4+ tiles out — the frontier moves outward (a Hamlet's 2 build slots: a few turns' wait between them)
+    let far = null, items = [4, 5, 3, 0, 1, 2], n = 0;
+    for (let round = 0; round < 8 && !(far && dist(far, village) >= 4); round++) {
+      for (let i = 0; i < 10; i++) { await page.evaluate(() => globalThis.__wyllsDemo.skip(12_000)); await sleep(350); }
+      await sleep(1500);
+      let t = null;
+      for (let k = 0; k < items.length && !t; k++) t = await buildNext(items[n++ % items.length], [], farthest, true);
+      if (t) far = t;
+      await page.evaluate(() => document.querySelectorAll('[data-act="feed-dismiss"]').forEach(b => b.click()));
+      await sleep(300);
+    }
+    const lfar = await land();
+    check(!!far && dist(far, village) >= 4 && lfar.includes(k3(far)), `${TAG}: a building ${far ? dist(far, village) : '-'} tiles from the village on the grown frontier, by a real ${phone ? 'tap' : 'click'} — its tile is the village's (${lfar.length + 1} tiles)`);
+    await shot('05-far-frontier');
+
     // reload: the save resumes the same land and buildings
-    const plotsBefore = JSON.stringify((await plots()).map(k3).sort()), landBefore = JSON.stringify([...l3].sort());
+    const plotsBefore = JSON.stringify((await plots()).map(k3).sort()), landBefore = JSON.stringify([...lfar].sort());
     await page.reload();
     for (let i = 0; i < 120; i++) { if (await page.evaluate(async () => { try { return (await globalThis.__wyllsDemo.world()).summary().me != null; } catch { return false; } })) break; await sleep(250); }
     await sleep(2500);
     const landAfter = JSON.stringify([...(await land())].filter(x => JSON.parse(landBefore).includes(x)).sort());
     check(landAfter === landBefore, `${TAG}: reload — the same land is the village's (${landAfter})`);
     check(JSON.stringify((await plots()).map(k3).filter(x => JSON.parse(plotsBefore).includes(x)).sort()) === plotsBefore, `${TAG}: reload — the same buildings stand on it`);
-    await shot('05-reloaded');
+    await shot('06-reloaded');
+
+    // (owner Q-FSAB-1 (c): no cap) more than 3 building-claims in one turn: one real Build, then the same rule's placement
+    // (smallStartTest.place: the Build's plot rule + claim without its cost/queue — the 2 build slots allow no more by hand)
+    // after the turn's 3 free tiles are used; this is after the reload check: a test placement is not a saved order
+    const tb = await world(live => live.turn());
+    const r = await world(live => {
+      const g = live.smallStartTest, out = [g.building(), g.march(null, []), g.building(), g.march(null, [])];
+      for (const item of [0, 1, 2, 3, 5]) { const e = live.plots().options[item].find(o => o.land === 'edge'); out.push(e ? g.place(item, e).claimed : 'none'); }
+      return out;
+    });
+    const per = await world((live, b) => live.summary().land.auto.filter(x => x.viewer && x.ok && x.turn === b).map(x => x.cause), tb);
+    check(r[3] === false && r.slice(4).every(x => x === true) && per.filter(x => x === 'plot').length >= 5 && await world(live => live.turn()) === tb,
+      `${TAG}: one turn — the 3 free tiles then a 4th refused (#695 cap), and 5 more building-claims all taken (${r.join(' ')}; this turn: ${per.join(' ')})`);
+    await sleep(2500);
+    await shot('07-five-claims-one-turn');
   } catch (e) {
     check(false, `${TAG}: ${e.message}`);
     await shot('99-error');
