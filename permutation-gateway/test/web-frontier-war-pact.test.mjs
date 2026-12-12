@@ -390,7 +390,8 @@ test('page hooks: the selection sheet offers "Diplomacy" on a rival village only
 
 test('an ally standing alone on its partner\'s flag castle defends it — the arrival control does not hand it over; a foe or no pact still takes it', async () => {
   const { warRules } = await import('../screens/demowar.mjs');
-  const P = attachPacts({ WAR: warRules(true), GOAL: { posted: 100, castles: [], result: null, player: 2 }, provinces: new Map(), castleTiles: new Map(), pick: () => 0, put: () => 0,
+  const R = await import('../screens/rules.mjs');
+  const P = attachPacts({ WAR: warRules(true), R, hostId: () => 0n, GOAL: { posted: 100, castles: [], result: null, player: 2 }, provinces: new Map(), castleTiles: new Map(), pick: () => 0, put: () => 0,
     scriptMarch: () => ({ ok: false }), inTransit: () => false, all: () => [], me: () => null, bellOf: t => t });
   P.state.posted = 100;
   const owners = Array(61).fill(255); owners[5] = 0;

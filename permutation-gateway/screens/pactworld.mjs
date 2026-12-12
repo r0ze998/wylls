@@ -11,17 +11,15 @@
 // defence after the kernel's write-back; and plays the AI nations' minimal, seeded part (PR 2: answers 1–2 turns later,
 // extensions, the march to an accepted joint attack, one offer to the player each — the personas are PR 3).
 import * as PA from './demopact.mjs';
-import * as R from './rules.mjs';
-import { hostId } from '../../permutation-server/web/frontier/faddr.mjs';
 
-const { ES, OP, MILLI } = R, NATIONS = PA.NATIONS, key = (p, q) => `${p},${q}`;
+const NATIONS = PA.NATIONS, key = (p, q) => `${p},${q}`;
 
 /**
- * `ctx`: the world's own — `{WAR, GOAL, provinces, castleTiles, pick, put, scriptMarch, inTransit, all, me, bellOf}` (`all`,
+ * `ctx`: the world's own — `{WAR, GOAL, R (screens/rules.mjs), hostId, provinces, castleTiles, pick, put, scriptMarch, inTransit, all, me, bellOf}` (`all`,
  * `me`: functions, read when called). → the world's hooks.
  */
 export function attachPacts(ctx) {
-  const { WAR, GOAL, provinces, castleTiles, pick, put } = ctx;
+  const { WAR, GOAL, R, hostId, provinces, castleTiles, pick, put } = ctx, { ES, OP, MILLI } = R;
   const PACT = Object.assign(PA.createPacts(WAR.pact && typeof WAR.pact === 'object' ? WAR.pact : PA.DEMO_PACT, { allyFrom: WAR.allyFrom, lastBell: WAR.lastBell, matchBells: WAR.matchBells }),
     { bits: 0n, arrivals: [], hits: [], aiOffered: new Set(), jointSeq: 0 });
   const no = code => ({ ok: false, code, why: { en: PA.WHY.en[code](), ja: PA.WHY.ja[code]() } });

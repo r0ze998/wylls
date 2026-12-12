@@ -1343,7 +1343,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   // ------------------------------------------------------------------ the war's pacts (`war` + `pacts`, solo-war-p2)
   // (alliance, truce, joint attack, gift, betrayal — POST /gw/f/sample/pact; screens/pactworld.mjs attachPacts, its own
   //  bundle that the page fetches only with ?war=1 — the classic page's first load carries none of it. Off without both)
-  const PACT = WAR && typeof pacts === 'function' ? pacts({ WAR, GOAL, provinces, castleTiles, pick, put, scriptMarch: (...a) => scriptMarch(...a), inTransit: (H, id) => inTransit(H, id), all: () => all(), me: () => ME, bellOf }) : null;
+  const PACT = WAR && typeof pacts === 'function' ? pacts({ WAR, GOAL, R, hostId, provinces, castleTiles, pick, put, scriptMarch: (...a) => scriptMarch(...a), inTransit: (H, id) => inTransit(H, id), all: () => all(), me: () => ME, bellOf }) : null;
   /** At T = guardsLeaveAt (the first npc step at or after it): every castle's starting guard that still stands on it disbands. */
   function warGuards(b) {
     if (!WAR || !GOAL || GOAL.posted === null || GOAL.result || WAR_ST.guardsLeft !== null || !DW.guardsGone(b, GOAL.posted, WAR)) return;
