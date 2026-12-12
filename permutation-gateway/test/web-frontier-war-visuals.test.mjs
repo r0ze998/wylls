@@ -199,6 +199,10 @@ test('r0ze Q-VSW4-2 (a): ?war-sight=all takes effect only with ?war-seed=N (the 
   assert.equal(WV.warSightAll('?war=1&war-sight=all&war-seed=0'), false);
   assert.equal(WV.warSightAll('?war=1&war-sight=all&war-seed=abc'), false);
   assert.equal(WV.warSightAll('?war=1&war-seed=2'), false);
+  // (solo-war-p6: ?seed=N is the seed's name since PR 6; still only with a seed in the address)
+  assert.equal(WV.warSightAll('?war-sight=all&seed=2841'), true);
+  assert.equal(WV.warSightAll('?war-sight=all&seed=0'), false);
+  assert.equal(WV.warSightAll('?seed=2841'), false);
   assert.equal(WV.warSightAll(''), false);
 });
 
