@@ -6,7 +6,8 @@
 // says what that is. Every surface asks it: the tile view, the far views,
 // the minimap, labels, hover tips, the inspector and search.
 //
-//   L0 cloud sea   the ring is not open (the land does not exist yet)
+//   L0 not open    the ring is not open (the land does not exist yet: bare paper — no cloud is drawn, owner r0ze
+//                  2026-11-25 「縁の雲いらんな」; the level keeps its old name 'cloud' in code)
 //   L1 chart       an open ring the viewer never had in sight: terrain only
 //   L2 surveyed    seen before, not in sight now: the land and its villages, muted
 //   L3 in sight    within sight of the viewer's villages and hosts now: everything
@@ -86,7 +87,8 @@ const place = o => (o && int(o.p) && int(o.q) && int(o.tile) ? tileHex(o.p, o.q,
 export function anchorsOf({ villages = [], hosts = [], candidates = [], explored = [], destinations = [], routes = [], extraAnchors = [] } = {}) {
   const out = [];
   const add = (o, radius, level, kind) => { const h = place(o); if (h) out.push({ q: h.q, r: h.r, radius, level, kind }); };
-  for (const v of villages) add(v, SIGHT.village(v.tier ?? 0) + (v.cartography ? SIGHT.cartography : 0), L3, 'village');
+  // (small-start, owner r0ze 2026-12-10 11:15: a village may carry its own `sight` — the walletless demo's Hamlet sees 1)
+  for (const v of villages) add(v, (int(v.sight) ? v.sight : SIGHT.village(v.tier ?? 0)) + (v.cartography ? SIGHT.cartography : 0), L3, 'village');
   for (const h of hosts) add(h, h.unit === SCOUT_UNIT ? SIGHT.scout : SIGHT.host, L3, 'host');
   for (const c of candidates) add(c, SIGHT.candidate, L3, 'candidate');
   for (const e of explored) add(e, SIGHT.explored, L2, 'explored');

@@ -941,6 +941,21 @@ In this demo (buildings on tiles, §5a) the claim in your first village's provin
 first village** outside the village's own land (ties: the lowest tile number), so each claim adds building land (owner
 r0ze Q-LP66-2 (a)); the claim's cost preview names the tile.
 
+**Small start** (owner r0ze 2026-12-10 11:15, `web/frontier/smallstart.mjs`). Your village starts with **one tile, its
+own**: it is your only building land, and the village sees **1 tile round it** (7 tiles in all; it saw 4 round it, 61
+tiles, before). The land grows by itself:
+- **every building that is finished** (each copy of a Farm, Lumber camp, Quarry, Mine, Mint or Library, stacked ones
+  too) gives you **one free tile next to your land**, the one nearest your village. Your **first** building gives the
+  free neighbouring tile with the best ground for a Farm (grassland + wheat, then grassland, then plains);
+- **every march that arrives** and stays gives one free tile: its destination when that is free and touches your land,
+  else the tile of its way nearest the destination that does, else the free tile nearest your village;
+- at most **3 free tiles a turn**, buildings and marches together (more that turn give nothing). They cost no ore but
+  count as owned tiles: the food upkeep above and the next claim's ore (+2 % a tile) count them.
+- A free tile is never a village site, a camp's tile, a flag castle, another nation's tile, or beyond the claim's 3
+  provinces. While the upkeep is unpaid no free tile comes. Each tile you own sees 1 tile round it.
+- **"Claim a tile"** is still there to take a tile you choose (10 ore + 2 %, 1 a turn) and is not limited by the 3.
+- The other nations play by the same rule. A save from before this change starts a new game.
+
 ## 5a. Buildings on tiles (bld-impl-1, bld-impl-2, bld-impl-3)
 
 Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) stands **on a map tile you choose**
@@ -983,8 +998,8 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   the nearest. When the best tile makes the same as the next one and won only by being nearer, it says so:
   **"Best: nearest"** ("Best tile (nearest): Grassland +15/h"; owner Q-LP66-3 (a), Q-FLP66B-1 (a)).
 - **Where:** the village's own tile (one kind of building there too, owner r0ze Q-BLD-I4 (c); it shows as an addition
-  to the village picture), your village's land (the tiles within its worked radius: 1 for a hamlet, 2 for a town and city,
-  3 for a stronghold) and your own claimed tiles (§5) within 3 of the village. Not on a tile another nation's territory
+  to the village picture) and your own tiles (§5: claimed or free) within 3 of the village. (Before small start,
+  12-10, the village's worked radius was land too: 1 for a hamlet, 2 for a town and city, 3 for a stronghold.) Not on a tile another nation's territory
   owns (owner Q-BH7-8 (a), fix-bh7). Not on water, another village's site, a camp's tile (even after the camp is
   cleared: it comes back there; owner Q-BH7-10 (a)) or a flag castle; a mountain only for a Mine.
 - **One kind to a tile.** A 2nd and 3rd copy of the same kind may go on the same tile (level 2 and 3, the picture

@@ -95,6 +95,7 @@ import { judgeTileClaim, keepTileOf, nationVillageIn, provinceDistance, tileUpke
 import * as TV from './travelers.mjs';
 import * as DC from '../../permutation-server/web/frontier/democamps.mjs';
 import * as PL from '../../permutation-server/web/frontier/fplots.mjs';
+import * as SS from '../../permutation-server/web/frontier/smallstart.mjs';
 
 const { GENESIS_TS, BELL, LATEST_UNIX, LATEST_SLOT, HOME, CAMP_TILE, HOSTS, PROGRAM, SEASON_ID } = W;
 const { ES, OP, TS, TF, QK, FATE, OUTCOME, NO_BELL, NO_TILE, MILLI } = R;
@@ -200,9 +201,12 @@ const REFUSED_TEXT = Object.freeze({
 /** (workstream 07) The keyless sample world's fee payer: a 32-byte name made from no key. */
 export const KEYLESS_FEE_PAYER = toBase58(new Uint8Array(32).fill(0x5c));
 
-export function createLive({ viewer, stage = 'holding', territory = false, turn = LIVE.TURN_SECS, delay = LIVE.DELAY, landMs = LIVE.LAND_MS, wall = () => Date.now(), seed = LIVE.SEED, neighbours = true, paused = false, stores = null, opening = false, claims = false , keyless = false, nations = false, landUpkeep = false, landClaim = false, goal = false, camps = false, travelers = false, water = false, plots = false, science = false, economy = false, exploration = false, diplomacy = false, mapChanges = false } = {}) {
+export function createLive({ viewer, stage = 'holding', territory = false, turn = LIVE.TURN_SECS, delay = LIVE.DELAY, landMs = LIVE.LAND_MS, wall = () => Date.now(), seed = LIVE.SEED, neighbours = true, paused = false, stores = null, opening = false, claims = false , keyless = false, nations = false, landUpkeep = false, landClaim = false, goal = false, smallStart = false, camps = false, travelers = false, water = false, plots = false, science = false, economy = false, exploration = false, diplomacy = false, mapChanges = false } = {}) {
   // (`landClaim` plays on the land of `landUpkeep`)
   if (landClaim) landUpkeep = true;
+  // (small-start, owner r0ze 2026-12-10 11:15 — the walletless demo: a one-tile start and a free tile for every completed
+  //  building and arrived march, web/frontier/smallstart.mjs. Needs `landClaim` and `plots`; off in every other world)
+  const SMALL = smallStart && landClaim && plots ? SS.SMALL_START : null;
   const K = kernel();
   const turnSecs = Math.max(0.2, Number(turn) || LIVE.TURN_SECS), rate = 600 / turnSecs;
   const T1 = bs(LIVE.TURN + 1);   // the first toll: turn 43 begins
@@ -380,7 +384,9 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     for (const x of LAND.tiles.values()) { const i = Math.min(63, x.distance); v.setUint16(176 + 2 * i, v.getUint16(176 + 2 * i, true) + 1, true); }
     return { ...base, player: { slot: String(slotNow()), archiveSequence: String(st.log.length), rule: 1, citizenTag: tag.toString(), faction: ME.faction, tiles: LAND.tiles.size, excessSum: String(excess),
       upkeepMilliPerHour: String(landRate()), paidTo: String(LAND.paidTo ?? 0), remainder: String(LAND.remainder), unpaid: LAND.unpaidSince !== null, unpaidSince: LAND.unpaidSince,
-      decayAfterBells: TERRITORY_V1.decayAfterBells, nextClaimCost: String(claimCostV1(LAND.tiles.size)), bytes_b64: toBase64(b) } };
+      decayAfterBells: TERRITORY_V1.decayAfterBells, nextClaimCost: String(claimCostV1(LAND.tiles.size)), bytes_b64: toBase64(b),
+      // (small-start: the tiles themselves — the page's sight of its own land; JSON only, not in the account's bytes)
+      ...(SMALL ? { ownTiles: [...LAND.tiles.values()].map(x => `${x.p},${x.q},${x.tile}`).sort() } : {}) } };
   }
   const st = {
     log: [], slots: new Map(), closed: new Map(), reports: new Map(), clashes: new Map(),
@@ -1475,7 +1481,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     const own = H === ME ? [...LAND.tiles.values()] : npcOwnTiles(H);
     // (fix-bh7, owner Q-BH7-8 (a)) a tile another nation's territory owns is not this village's land (fplots.mjs plotLand)
     const foreign = (p, q, tile) => { const o = territories.get(key(p, q))?.owners[tile]; return o !== undefined && o !== null && o !== 255 && o !== H.faction; };
-    return { village: { p: H.p, q: H.q, tile: pv.sites[H.site], tier: H.tier }, own, plots: H.plots, info, foreign, ...(WATER ? { water: WATER } : {}) };
+    return { village: { p: H.p, q: H.q, tile: pv.sites[H.site], tier: H.tier, ...(SMALL ? { landRadius: SMALL.landRadius } : {}) }, own, plots: H.plots, info, foreign, ...(WATER ? { water: WATER } : {}) };
   }
   /** (slice 2) The tiles another nation holds in and next to a village's province (the land record's owners). */
   function npcOwnTiles(H) {
@@ -1508,6 +1514,78 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     return add;
   }
   const PLOT_NPC_LOG = [];
+  // ------------------------------------------------------------------ small-start: the free +1 tile (`smallStart`)
+  /** What each village got (and was refused) of the free tiles, in order: `{turn, nation, cause, ok, p, q, tile, why}`. */
+  const AUTO_LOG = [];
+  /** A village's counts of free tiles by turn, and whether its first building was counted: village id → {counts, first}. */
+  const AUTO = new Map();
+  const villageId = H => `${H.p},${H.q},${H.site}`;
+  /** The tiles a village owns, its own tile first: the viewer's claims, or another nation's tiles near its village (not the viewer's). */
+  function ownedOf(H) {
+    const home = { p: H.p, q: H.q, tile: provinces.get(key(H.p, H.q)).sites[H.site] };
+    if (H === ME) return [home, ...[...LAND.tiles.values()].map(x => ({ p: x.p, q: x.q, tile: x.tile }))];
+    return [home, ...npcOwnTiles(H).filter(x => !LAND.tiles.has(`${x.p},${x.q},${x.tile}`))];
+  }
+  /** A tile free for the +1: in the map, nobody's, not a village site, a camp's tile or a flag castle, within the claim reach of the village. */
+  function autoFree(H) {
+    return (p, q, tile) => {
+      const pv = provinces.get(key(p, q));
+      if (!pv || !(tile >= 0 && tile < 61) || hexDistance(p, q, H.p, H.q) > TERRITORY_V1.range) return false;
+      if (territoryFor(pv).owners[tile] !== 255) return false;
+      if (pv.sites.slice(0, pv.siteCount).includes(tile) || keepTileOf(pv) === tile || (pv.camp.state === 1 && pv.camp.tile === tile)) return false;
+      return CAMPS?.list.get(key(p, q))?.tile !== tile && !(castleTiles.get(key(p, q)) ?? []).includes(tile);
+    };
+  }
+  /** Give village H tile `c` (picked by smallstart.mjs) at time t for `cause`: owned, counted, its upkeep and the next claim's cost from now on. */
+  function autoGive(H, cause, pick, t, b) {
+    const id = villageId(H), a = AUTO.get(id) ?? { counts: new Map(), first: false };
+    const log = x => { AUTO_LOG.push({ turn: b, nation: H.faction, viewer: H === ME, cause, ...x }); return x.ok; };
+    // (★ Q-SS-5: V1's "no claim while the land's upkeep is unpaid" still holds — only the ore and the 1-a-turn limit are waived)
+    if (H === ME && LAND.unpaidSince !== null) return log({ ok: false, why: 'UpkeepUnpaid' });
+    // (verify-pr695: one count for each turn. A building done in a turn's last seconds is counted at the next turn's first
+    //  look, AFTER that turn's marches settled; one {bell, n} started again there and the newer turn could give a 4th tile)
+    const allowed = SS.autoAllowed(a.counts.get(b) ?? null, b, SMALL);
+    if (!allowed.ok) return log({ ok: false, why: 'TurnCap' });
+    const c = pick();
+    if (!c) return log({ ok: false, why: 'NoFreeTile' });
+    a.counts.set(b, allowed.count); AUTO.set(id, a);
+    for (const old of [...a.counts.keys()]) if (old < b - 2) a.counts.delete(old);
+    const pv = provinces.get(key(c.p, c.q)), fs = territoryFor(pv);
+    fs.owners[c.tile] = H.faction; fs.since[c.tile] = Math.min(b, fs.bell);
+    pv.eventSeq = Number(pv.eventSeq ?? 0) + 1;
+    if (H === ME) {
+      if (LAND.paidTo === null) LAND.paidTo = Math.floor(t);
+      LAND.tiles.set(`${c.p},${c.q},${c.tile}`, { p: c.p, q: c.q, tile: c.tile, bell: b, distance: landDistance(c.p, c.q), auto: cause });
+      LAND.claimed++;
+    } else {
+      const mine = NPC_LAND.get(id) ?? { tiles: 0, last: -1 };
+      NPC_LAND.set(id, { ...mine, tiles: mine.tiles + 1 });
+    }
+    return log({ ok: true, p: c.p, q: c.q, tile: c.tile, why: c.why });
+  }
+  /** A completed building of village H (done at `doneAt`): its free tile — the first building's by the best ground for a Farm. */
+  function autoBuilding(H, doneAt) {
+    const id = villageId(H), a = AUTO.get(id) ?? { counts: new Map(), first: false }, first = !a.first;
+    a.first = true; AUTO.set(id, a);
+    const ctx = plotCtx(H);
+    return autoGive(H, 'building', () => SS.pickBuildingTile({ village: ctx.village, owned: ownedOf(H), free: autoFree(H), first, info: ctx.info }), doneAt, bellOf(doneAt));
+  }
+  /** An arrived march of village H: its free tile — the destination, a tile of its route, or the nearest. */
+  function autoMarch(H, dest, route, t) {
+    const v = { p: H.p, q: H.q, tile: provinces.get(key(H.p, H.q)).sites[H.site] };
+    return autoGive(H, 'march', () => SS.pickMarchTile({ village: v, owned: ownedOf(H), free: autoFree(H), dest, route }), t, bellOf(t));
+  }
+  /** Every building copy done by `t` and not yet counted, in the order they were done (each village in the world's order). */
+  function autoBuildings(t) {
+    for (const H of all()) {
+      if (!H.plots?.length) continue;
+      H.autoCounted ??= new Set();
+      const due = [];
+      for (const x of H.plots) x.copies.forEach((d, i) => { const k = `${x.p},${x.q},${x.tile}#${i}`; if (d <= t && !H.autoCounted.has(k)) due.push({ d, k }); });
+      due.sort((a, b) => a.d - b.d || (a.k < b.k ? -1 : a.k > b.k ? 1 : 0));
+      for (const x of due) { H.autoCounted.add(x.k); autoBuilding(H, x.d); }
+    }
+  }
   /** The tile one Build of `d.item` goes on: `d.tile` ({p, q, tile}: tests, headless), the page's choice just made, else the best. */
   function plotFor(H, d) {
     const ctx = plotCtx(H), pick = d.tile ?? (H.plotNext && H.plotNext.item === d.item ? H.plotNext : null);
@@ -1761,7 +1839,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     if (mine.some(s => s.citizenTag === H.citizen.tag) || mine.length >= 4) return no('QuotaRefused', 'the nation\'s arrival slots of that bell are taken (the sample world does not rank and displace)');
     const i = [0, 1, 2, 3].find(x => !mine.some(s => s.i === x));
     slotPut({ p: pv.p, q: pv.q, bell: arrive, faction: tr.faction, i, unit: tr.unit, stance: p.stance, tile: p.destTile, retreatBps: p.retreatBps, hostId: tr.hostId, citizenTag: H.citizen.tag, depMass: tr.depMass, dealtBps: R.dealtBps(tr.faction, true, p.stance),
-      ...(proto ? { route: routeTiles(tileHex(tr.originP, tr.originQ, tr.originTile), dirs) } : {}) });
+      ...(proto || SMALL ? { route: routeTiles(tileHex(tr.originP, tr.originQ, tr.originTile), dirs) } : {}) });
     emit(31, bellOf(t), { p: pv.p, q: pv.q, arrive, faction: tr.faction, i, host_id: tr.hostId, tile: p.destTile, stance: p.stance, retreat: p.retreatBps });
     return { ok: true, i };
   }
@@ -1913,6 +1991,8 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       if (win === pos && rec.fate === FATE.STAYS) H.citizen.works += R.WORKS_CAMP;
       // (the prototype of the banner rule only: the trail of a host that stays, from the route its Reveal carried)
       if (proto && rec.fate === FATE.STAYS) proto.arrived(pv, tr.hostId, slotsOf(pv.p, pv.q, b).find(s => same(s.hostId, tr.hostId))?.route ?? null);
+      // (small-start: a march that arrived — it stays at its destination — gives its village a free tile)
+      if (SMALL && rec.fate === FATE.STAYS) { const sl = slotsOf(pv.p, pv.q, b).find(s => same(s.hostId, tr.hostId)); autoMarch(H, { p: pv.p, q: pv.q, tile: sl?.tile ?? rec.tile }, sl?.route ?? [], t); }
     } else {
       // no slot in a resolved set: never revealed (or the reveal was refused): routed, half its troops, no stamina
       outcome = OUTCOME.ROUTED; troops = R.routSurvivors(tr.troopsAfter);
@@ -2045,6 +2125,9 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     ['npc', b => bs(b) + LIVE.NPC_AT, (b, t) => { npcOrders(b, t); proto?.script(b, t); goalWave(b, t); scienceStep(b, t); econOpen(b, t); econStep(b, t); exploreStep(b, t); diploStep(b, t); }],
     // (`landUpkeep`: once a turn, after the turn's resolve, as a keeper settles the land's upkeep)
     ...(landUpkeep ? [['land', b => bs(b) + LIVE.NPC_AT + 10, (b, t) => { settleLand(b, t); npcClaims(b, t); }]] : []),
+    // (small-start: the buildings done since the last look give their free tiles — ten looks a turn, at fixed world times,
+    //  so a read never moves a tile: step n is turn ⌊n/10⌋, 60 game seconds apart)
+    ...(SMALL ? [['grow', n => bs(Math.floor(n / 10)) + (n % 10) * 60 + 7, (n, t) => autoBuildings(t)]] : []),
   ];
   // what happened before the world starts has happened: each step begins at the first bell whose time is still to come
   for (const [name, at] of STEPS) { let b = LIVE.TURN - 6; while (at(b) <= START) b++; st.next[name] = b; }
@@ -2197,7 +2280,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   /** What the season record says of the sample world (the hook for the page: the clock's rate, 0 while it stands). */
   // (verify-pr327: the goal's castles carry their holder now — the goal card's own castlesNow — so that the guide's castle
   //  step follows a castle lost where the page no longer reads the province: it has no host left there)
-  const sampleNow = () => ({ world: 'sample', ...(territory ? { territory: { mode: 'arrival-control', authority: 'local-preview' } } : {}), turnSecs, rate: frozen ? 0 : rate, paused: frozen, seed, simpler: opening ? SIMPLER.filter(x => !x.startsWith('no joining')).concat(landClaim ? ['first-home is a local development rule; land is claimed one tile at a time by territory rule V1 (every province of this map is territory land, the camp tile is the keep tile); no chain transactions or funds'] : 'first-home and arrival-control are local development rules; no chain transactions or funds') : proto ? [...SIMPLER, ...SIMPLER_CLAIMS] : SIMPLER, ...(stores ? { stores: [...stores] } : {}), ...(proto ? { proto: { claims: proto.season() } } : {}), ...(landUpkeep ? { landUpkeep: true } : {}), ...(landClaim ? { landClaim: true } : {}), ...(plots ? { plots: true } : {}), ...(WATER ? { water: { ...WATER } } : {}), ...(GOAL ? { goal: { kind: 'flag-castles', perNation: GOAL.rules.perNation, need: G.needOf(GOAL.castles.length, GOAL.rules, G.mostOwn(GOAL.castles)), holdBells: GOAL.rules.holdBells, castles: castlesNow().map(c => ({ nation: c.nation, p: c.p, q: c.q, tile: c.tile, holder: c.holder === 255 ? null : c.holder })) } } : {}) });
+  const sampleNow = () => ({ world: 'sample', ...(territory ? { territory: { mode: 'arrival-control', authority: 'local-preview' } } : {}), turnSecs, rate: frozen ? 0 : rate, paused: frozen, seed, simpler: opening ? SIMPLER.filter(x => !x.startsWith('no joining')).concat(landClaim ? ['first-home is a local development rule; land is claimed one tile at a time by territory rule V1 (every province of this map is territory land, the camp tile is the keep tile); no chain transactions or funds'] : 'first-home and arrival-control are local development rules; no chain transactions or funds') : proto ? [...SIMPLER, ...SIMPLER_CLAIMS] : SIMPLER, ...(stores ? { stores: [...stores] } : {}), ...(proto ? { proto: { claims: proto.season() } } : {}), ...(landUpkeep ? { landUpkeep: true } : {}), ...(landClaim ? { landClaim: true } : {}), ...(plots ? { plots: true } : {}), ...(SMALL ? { smallStart: { v: SMALL.v, landRadius: SMALL.landRadius, sight: [...SMALL.sight], ownTileSight: SMALL.ownTileSight, autoPerTurn: SMALL.autoPerTurn } } : {}), ...(WATER ? { water: { ...WATER } } : {}), ...(GOAL ? { goal: { kind: 'flag-castles', perNation: GOAL.rules.perNation, need: G.needOf(GOAL.castles.length, GOAL.rules, G.mostOwn(GOAL.castles)), holdBells: GOAL.rules.holdBells, castles: castlesNow().map(c => ({ nation: c.nation, p: c.p, q: c.q, tile: c.tile, holder: c.holder === 255 ? null : c.holder })) } } : {}) });
 
   return {
     orders, reveals,
@@ -2233,7 +2316,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
           walls: ME.walls, garrison: Math.floor(provinces.get(key(ME.p, ME.q)).siteMirror[ME.site].garrison / MILLI), explore: ME.explore ? { bell: ME.explore.bell, tiles: ME.explore.tiles.filter(x => x !== NO_TILE) } : null, works: ME.citizen.works, floorLeft: ME.citizen.exploresFloorLeft,
           bucket: Math.floor(ME.citizen.bucketMilli / 1000), quota: st.quota.left, shieldUntilBell: bellFrom(ME.shieldUntil), finalAt: ME.state === 1 ? ME.finalTs : null } : null,
         neighbours: all().filter(H => H.npc).map(of), ...(territory ? { territory: [...provinces.values()].map(pv => ({ p: pv.p, q: pv.q, ...territoryOf(pv) })) } : {}), records: st.log.length, ...(proto ? { proto: proto.summary() } : {}),
-        ...(landUpkeep ? { land: { tiles: [...LAND.tiles.values()].map(x => ({ ...x })), claimed: LAND.claimed, unpaidSince: LAND.unpaidSince, upkeepMilliPerHour: landRate(), npc: Object.fromEntries(NPC_LAND) } } : {}),
+        ...(landUpkeep ? { land: { tiles: [...LAND.tiles.values()].map(x => ({ ...x })), claimed: LAND.claimed, unpaidSince: LAND.unpaidSince, upkeepMilliPerHour: landRate(), npc: Object.fromEntries(NPC_LAND), ...(SMALL ? { auto: AUTO_LOG.map(x => ({ ...x })) } : {}) } } : {}),
         ...(GOAL ? { goal: goalRecord() } : {}) };
     },
     /** The log's records after `after` (decoded names for tests: `{seq, kind, bell, fields}`). */
@@ -2319,6 +2402,11 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
      * startOrder the relay runs after its signature checks; `march(host, dest)` departs one of the viewer's hosts by
      * the neighbours' own script (sealed, revealed by the keeper).
      */
+    /** (small-start) A test's premise: one completed building / one arrived march of the viewer's village NOW, by the world's own rule (true: a tile was given). */
+    smallStartTest: SMALL ? {
+      building() { const t = Math.floor(settle()); return !!ME && autoBuilding(ME, t); },
+      march(dest, route) { const t = Math.floor(settle()); return !!ME && autoMarch(ME, dest, route ?? [], t); },
+    } : null,
     campsTest: CAMPS ? {
       join(faction, at = null) {
         const t = Math.floor(settle()), acc = { wallet: viewer.wallet, citizen: viewer.citizen };

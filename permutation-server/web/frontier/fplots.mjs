@@ -172,7 +172,8 @@ export function plotLand(village, own = [], foreign = null) {
   const at = village && tileHex(village.p, village.q, village.tile);
   if (!at) return [];
   const out = [{ p: village.p, q: village.q, tile: village.tile, hq: at.q, hr: at.r, d: 0, land: 'home' }], seen = new Set([`${at.q},${at.r}`]);
-  const rad = PLOT_LAND_RADIUS[village.tier ?? 0] ?? PLOT_LAND_RADIUS[0];
+  // (small-start, owner r0ze 2026-12-10 11:15: `village.landRadius` 0 — the land is the village's own tile and its owned tiles)
+  const rad = Number.isInteger(village.landRadius) ? village.landRadius : PLOT_LAND_RADIUS[village.tier ?? 0] ?? PLOT_LAND_RADIUS[0];
   for (let dq = -rad; dq <= rad; dq++) for (let dr = Math.max(-rad, -dq - rad); dr <= Math.min(rad, -dq + rad); dr++) {
     const hq = at.q + dq, hr = at.r + dr, k = `${hq},${hr}`;
     if (seen.has(k)) continue;

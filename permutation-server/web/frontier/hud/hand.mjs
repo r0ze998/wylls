@@ -40,6 +40,7 @@ import { icon, RESOURCE_ICON } from './icons.mjs';
 import { tileName, provinceName } from './place.mjs';
 import { plotsOn, plotPickCard, plotBestShort, plotBestLine, plotNoTile } from './plots.mjs';
 import { grownSince, trainCost, maxTrain, shortOf, HOST_TROOPS, WORKED_RADIUS, UNIT_STATS } from './rulebook.mjs';
+import { smallStartOf } from '../smallstart.mjs';
 import { costChips, costWords, shortWords, took, unitGood, unitStrength, whyText, exploreResultTurn, exploreResultLine } from './orderparts.mjs';
 import * as proto from './proto.mjs';
 import { delegationOf, handNote } from '../fdelegation.mjs';
@@ -470,6 +471,8 @@ function promotePop(FS, model) {
   const freeIn = model.m.queue.length >= model.m.slots ? Math.min(...model.m.queue.map(q => q.doneIn)) : 0;
   const why = code ? whyText(code, { tier: model.tier, freeIn, short: p.short }) : null;
   const g = p.gives;
+  // (small-start, owner r0ze 2026-12-10 11:15: no worked disc — a promotion widens what the village sees, ★ Q-SS-6 [1,2,2,3], not its land)
+  const small = !!smallStartOf(FS);
   // (a thing the promotion leaves as it is says so: "2 → 2" read as a gain)
   const row = (ic, k, a, b) => html`<li class="${a === b ? 'same' : ''}">${icon(ic)}<span class="gain-k">${k}</span><span class="gain-v">${a === b ? html`<span class="num">${L`${b}（変わりません）`}</span>` : html`<span class="num">${a}</span>${icon('next', 'gain-to')}<strong class="num">${b}</strong>`}</span></li>`;
   return html`${popHead(L`${TIERS[p.from]}から${TIERS[p.to]}へ`, p.running ? L`昇格中 · あと ${took(p.doneIn)}` : took(p.secs))}
@@ -477,11 +480,11 @@ function promotePop(FS, model) {
       ${row('grain', L`村の基本の産出`, `+${fmtNum(g.prodPct[0])}%`, `+${fmtNum(g.prodPct[1])}%`)}
       ${row('crate', L`蔵の上限（資源ごと）`, fmtNum(g.cap[0]), fmtNum(g.cap[1]))}
       ${row('hammer', L`同時に建てられる数`, fmtNum(g.slots[0]), fmtNum(g.slots[1]))}
-      ${row('home', L`村のまわり（マス）`, fmtNum(g.radius[0]), fmtNum(g.radius[1]))}
+      ${small ? row('home', L`村から見える範囲（マス）`, fmtNum(g.radius[0]), fmtNum(g.radius[1])) : row('home', L`村のまわり（マス）`, fmtNum(g.radius[0]), fmtNum(g.radius[1]))}
     </ul>
     ${p.running ? '' : html`<div class="pop-foot"><span class="pop-total">${costChips(p.cost, model.m.have)}</span>
       <button type="button" class="btn primary pop-go" data-act="build" data-item="${p.item}" ${raw(why ? 'aria-disabled="true"' : '')}>${icon('tierup')}${L`${TIERS[p.to]}への昇格を始める`}</button></div>`}
-    <p class="pop-line${why && !p.running ? ' pop-why' : ''}">${p.running ? L`終わると、村のまわりの土地がひとまわり広がります。` : why ?? (g.radius[1] > g.radius[0] ? L`建設の列をひとつ使います。終わると、村のまわりの土地がひとまわり広がります。` : L`建設の列をひとつ使います。`)}</p>`;
+    <p class="pop-line${why && !p.running ? ' pop-why' : ''}">${small ? (p.running ? L`終わると、村から見える範囲がひとまわり広がります。` : why ?? (g.radius[1] > g.radius[0] ? L`建設の列をひとつ使います。終わると、村から見える範囲がひとまわり広がります。` : L`建設の列をひとつ使います。`)) : p.running ? L`終わると、村のまわりの土地がひとまわり広がります。` : why ?? (g.radius[1] > g.radius[0] ? L`建設の列をひとつ使います。終わると、村のまわりの土地がひとまわり広がります。` : L`建設の列をひとつ使います。`)}</p>`;
 }
 
 const DIR_TEXT = [() => L`東`, () => L`北東`, () => L`北西`, () => L`西`, () => L`南西`, () => L`南東`];

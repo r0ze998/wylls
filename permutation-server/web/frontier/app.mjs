@@ -43,6 +43,7 @@ import { effectiveStatus } from './fcodec.mjs';
 import { FrontierMap } from './map/fmap.mjs';
 import { openHint, heroZoom } from './map/opening.mjs';
 import { createSurveyor } from './map/survey.mjs';
+import { setSmallStartLand } from './smallstart.mjs';
 // the local test world's fog of war (map/fog.mjs: LOCAL_FOG is its one switch)
 import { mountWideLegend } from './map/widelegend.mjs';
 import { FOG_RULES, LOCAL_FOG, createFogger, fogActive, fogModeOf, fogMemoryKey, nationAnchors, nationSources, viewClash, viewTile, wideLandUnitless } from './map/fog.mjs';
@@ -663,7 +664,7 @@ export function panelMarkup(FS, d = drawerOf(FS)) {
  * already carries a section for it (map/legend.mjs, the board track's: the entry is then said once, there).
  */
 function surveyHelpWithProto() {
-  const help = renderSurveyHelp();
+  const help = renderSurveyHelp(FS.sample ? FS : null);   // (verify-pr695: a sample world's page — the walletless demo — gives the legend its state: small start's free tiles, "Claim a tile"; every other page asks as before)
   if (!FS.proto || [help].flat(Infinity).map(String).join('').includes('proto-legend')) return [help];
   return [help, protoHud.legend(FS)];
 }
@@ -1136,6 +1137,8 @@ let surveyDeps = [], revealTold = -Infinity;
 function surveyNow() {
   // asked every frame: the anchors are read again only when something they are read from was replaced
   const deps = [FS.mode, FS.record, FS.wallet, FS.citizen, FS.land, FS.holdings, FS.chronicle, FS.marches, FS.activeHolding, FS.nowBell, viewerKnown, terrainRef?.status?.(), ...FS.provinces.values()];
+  // (small-start: the viewer's own tiles see — a new land summary is a new survey)
+  if (FS.sample?.smallStart) deps.push(FS.ownLand?.player ?? null);
   // (the fog of war: the nation's villages and provinces see too, and the wide land can be seen — read from the overviews
   //  and the wide land, so a new one of either is a new survey)
   const fog = fogActive(FS);
@@ -1149,6 +1152,7 @@ function surveyNow() {
   // (demo-sea: the sea past the open land — map/tilesea.mjs, visual only — can be seen like land, so the fog covers it too)
   const seaOpen = tileSea()?.provinces(Math.max(1, input.ringsOpen ?? 1)) ?? [];
   if (seaOpen.length) input.seaOpen = seaOpen;
+  setSmallStartLand(!!FS.sample?.smallStart);
   FS.survey = surveyor(input);
   fogUpdate();
   // (territory-map-2: the territory reader keeps only what is in sight — a new sight is read again soon)

@@ -64,6 +64,7 @@ import { paintBlend, paintSwell, paintShores, forgetShores, spriteColour, waterL
 import { landUse, paintLandUse } from './landuse.mjs';
 import { SEA_DRAWN } from './cloudsea.mjs';
 import { cosmeticsNow, paintHostCosmetic, paintVillageCosmetic } from '../fcosmetics.mjs';
+import { drawnWorkedRadius } from '../smallstart.mjs';
 
 /** The tile view's land is painted as one country (map/groundblend.mjs: blended kinds of land, whole coasts); `?country=0` shows the hexagons as they were. */
 const SHORES_DRAWN = !/[?&]country=0(?:&|$)/.test(globalThis.location?.search ?? '');
@@ -292,7 +293,7 @@ export function buildRealms(all, { grow = 0, levelAt = null, own = null } = {}) 
       const c = project(h.q, h.r);
       holdings.push({ x: c.x, y: c.y, f, tier });
       if (own?.has(`${e.p},${e.q},${idx}`)) { mineAt.push({ q: h.q, r: h.r, tier, f }); return; }
-      const rad = ([1, 2, 2, 3][tier] ?? 1) + grow;
+      const rad = drawnWorkedRadius(tier, [1, 2, 2, 3]) + grow;
       for (let dq = -rad; dq <= rad; dq++) for (let dr = Math.max(-rad, -dq - rad); dr <= Math.min(rad, -dq + rad); dr++) {
         const d = Math.max(Math.abs(dq), Math.abs(dr), Math.abs(dq + dr));
         const k = keyOf(h.q + dq, h.r + dr);
@@ -1321,7 +1322,7 @@ export class SpriteArt {
     const owner = new Map();
     for (const t of tiles) {
       if (t.cloud || t.state !== 1 || !(t.owner < 6)) continue;
-      const rad = [1, 2, 2, 3][t.tier] ?? 1;
+      const rad = drawnWorkedRadius(t.tier, [1, 2, 2, 3]);
       for (let dq = -rad; dq <= rad; dq++) for (let dr = Math.max(-rad, -dq - rad); dr <= Math.min(rad, -dq + rad); dr++) {
         const d = Math.max(Math.abs(dq), Math.abs(dr), Math.abs(dq + dr));
         const key = keyOf(t.q + dq, t.r + dr);

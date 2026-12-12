@@ -24,6 +24,7 @@ import { L } from '../../lang.mjs';
 import { FACTION_COLORS } from '../fi18n.mjs';
 import { SIGILS } from './layers.mjs';
 import { WORKED_RADIUS } from './survey.mjs';
+import { drawnWorkedRadius } from '../smallstart.mjs';
 import { YOU, YOURS, fxNow, strokeYours } from './chart.mjs';
 import { upright } from './tilt.mjs';
 import { NATION_INK, NATION_ON, nationPale } from '../palette.mjs';
@@ -102,7 +103,8 @@ const hk = (q, r) => `${q},${r}`;
  * tile a nearer village claims); the village's own tile is always in.
  */
 export function landTiles({ q, r, tier = 0 }, accept = () => true) {
-  const rad = WORKED_RADIUS[tier] ?? WORKED_RADIUS[0];
+  // (small-start: no worked disc — the village tile alone; its owned tiles are drawn as territory)
+  const rad = drawnWorkedRadius(tier, WORKED_RADIUS);
   const out = [];
   for (let dq = -rad; dq <= rad; dq++) for (let dr = Math.max(-rad, -dq - rad); dr <= Math.min(rad, -dq + rad); dr++) {
     const d = Math.max(Math.abs(dq), Math.abs(dr), Math.abs(dq + dr));

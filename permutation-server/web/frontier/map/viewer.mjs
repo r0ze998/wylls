@@ -13,11 +13,13 @@
 //   board          the viewer's own records for the board's painters (map/board.mjs boardRecords): its hosts, the
 //                  host its character leads, its marches, the active village at work
 import { hostParts } from '../faddr.mjs';
+import { tileHex } from '../fgeo.mjs';
 import { boardRecords, isStanding } from './board.mjs';
 import { hostOfHolding, hostsIn } from '../fland.mjs';
 import { activeHolding } from '../fstate.mjs';
 import { worldOf } from './world.mjs';
-import { knowsCartography } from './survey.mjs';
+import { knowsCartography, L3 } from './survey.mjs';
+import { smallStartOf, smallSight } from '../smallstart.mjs';
 
 const int = Number.isInteger;
 
@@ -32,7 +34,10 @@ export function surveyInput(fs, { terrainOf = null, ready = true, scope = null }
   const holdings = (fs.holdings ?? []).filter(h => h && int(h.p) && int(h.q) && int(h.tile));
   // (cartography, Q-ERA-E-3 (a): a village of the viewer's whose techs in effect include it sees one tile further; the
   //  herald's holding carries its research mask non-enumerable, herald.mjs `researchMask`)
-  const villages = holdings.map(h => ({ p: h.p, q: h.q, tile: h.tile, tier: h.tier ?? 0, state: h.state ?? null, ...(knowsCartography(h.researchMask ?? null, h.faction) ? { cartography: true } : {}) }));
+  // (small-start, owner r0ze 2026-12-10 11:15 — the walletless demo: a Hamlet sees 1 tile, 7 tiles in all; each tile the
+  //  viewer owns sees round it too, `sample.smallStart.ownTileSight` — smallstart.mjs)
+  const small = smallStartOf(fs);
+  const villages = holdings.map(h => ({ p: h.p, q: h.q, tile: h.tile, tier: h.tier ?? 0, state: h.state ?? null, ...(small ? { sight: smallSight(h.tier ?? 0, small) } : {}), ...(knowsCartography(h.researchMask ?? null, h.faction) ? { cartography: true } : {}) }));
   const hosts = [], hostIds = [];
   for (const env of fs.provinces?.values?.() ?? []) {
     const pv = env?.province;
@@ -93,5 +98,17 @@ export function surveyInput(fs, { terrainOf = null, ready = true, scope = null }
   return { mode, ringsOpen, ...sparse, ready, scope, wallet: fs.wallet?.address ?? null, stage, faction: int(fs.citizen?.faction) ? fs.citizen.faction : null,
     villages, hosts: dedupe(hosts), candidates, explored: dedupe(explored), destinations: dedupe(destinations), hostIds: [...new Set(hostIds)].sort(),
     home: a && int(a.tile) ? { p: a.p, q: a.q, tile: a.tile, state: a.state ?? null, tier: a.tier ?? 0 } : null,
-    routes: dedupe(routes), board, genesisTs: fs.clock?.genesisTs ?? null, chainNow: () => fs.chain?.now?.() ?? 0 };
+    routes: dedupe(routes), board, genesisTs: fs.clock?.genesisTs ?? null, chainNow: () => fs.chain?.now?.() ?? 0,
+    ...(small ? { extraAnchors: ownTileSight(fs.ownLand?.player?.ownTiles, small.ownTileSight) } : {}) };
+}
+/** (small-start) The viewer's own tiles ("p,q,tile", the land summary's JSON) as survey anchors that see `radius` round them. */
+export function ownTileSight(keys, radius) {
+  const out = [];
+  if (!Array.isArray(keys) || !int(radius)) return out;
+  for (const k of keys) {
+    const m = /^(-?\d+),(-?\d+),(\d+)$/.exec(String(k));
+    const h = m ? tileHex(Number(m[1]), Number(m[2]), Number(m[3])) : null;
+    if (h) out.push({ q: h.q, r: h.r, radius, level: L3, kind: 'own-tile' });
+  }
+  return out;
 }

@@ -32,6 +32,9 @@ export default {
   "近くの州のマスを、村の画面の「1マス取る」で鉱石を払って1つずつ自分の土地にします。": "Claim tiles in nearby provinces one at a time, paying ore: \"Claim a tile\" on the village screen.",
   "小さな旗は、軍勢がいま立っている場所です。領地の所有は国の色で示します。軍勢が着いても土地は増えません。土地は「1マス取る」で取ります。": "Small flags show where hosts are standing. National colours show territory ownership. A host arriving does not add land: land is claimed with \"Claim a tile\".",
   "国の色を塗ったマスが、現在その国の領地です。マスは「1マス取る」で1つずつ取ります（鉱石を払い、1ターンに1マス）。いま視界にないマスの所有は表示しません。": "Tiles filled with a nation's colour belong to that nation. Tiles are claimed one at a time with \"Claim a tile\" (paid in ore, one a turn). Ownership of tiles out of sight is not shown.",
+  // (small-start, owner r0ze 2026-12-10 11:15: one free tile a finished building / arrived march, 3 a turn)
+  "小さな旗は、軍勢がいま立っている場所です。領地の所有は国の色で示します。進軍が目的地に着くと、自分の土地の隣の空きマスが1つ自分の土地になります。": "Small flags show where hosts are standing. National colours show territory ownership. When a march reaches its destination, one free tile next to your land becomes yours.",
+  "国の色を塗ったマスが、現在その国の領地です。建物が1つ完成するごと、進軍が1つ着くごとに、自分の土地の隣の空きマスが1つ無料で増えます（1ターンに3マスまで）。狙ったマスは「1マス取る」で取ります（鉱石を払い、1ターンに1マス）。いま視界にないマスの所有は表示しません。": "Tiles filled with a nation's colour are that nation's land now. Every finished building and every march that arrives adds one free tile next to your land (up to 3 a turn). To take a tile you choose, use \"Claim a tile\" (it costs ore; 1 a turn). Ownership of tiles out of sight is not shown.",
   "マスを取る": "Claim tiles",
   "村の画面の「1マス取る」で、近くの州のマスを鉱石で1つずつ自分の土地にします（1ターンに1マス）。": "\"Claim a tile\" on the village screen makes one tile of a nearby province your land, paid in ore (one a turn).",
   "土地を養う": "Feed your land",
