@@ -1,0 +1,119 @@
+// infinite-zoomout (owner r0ze 2026-12-13 08:04, ★ high priority: "the zoomed-out whole map is not an infinite map yet,
+// it has a weird shape"). VISUAL ONLY. Held here:
+//   - the demo's sea OUT OF SIGHT thins away into the endless sea from the coast outwards (map/tilesea.mjs SEA_VEIL /
+//     veilKeep / veilGrid / `veil`): kept along the coast, gone past the band, its edge wandering with the place (no
+//     offset copy of the land's outline, no scallop per hex); seeded and static; a grid aligned to the world (two
+//     bitmaps agree where they meet); only tiles out of sight are touched; nothing about the survey is written;
+//   - the far view draws a province of the sea as a sheet of its SEA tiles only (no 61-tile sheet past the sea's own
+//     edge: the first closed ring's hex-stepped rosette), and the province view draws no border round it;
+//   - the surround's paper round the open land thins into the water over a wandering width (map/surround.mjs);
+//     the paper under the open land itself is as before.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { SEA_VEIL, TILESEA_SALT, createTileSea, isSeaTile, veilGrid, veilKeep, veilWander } from '../../permutation-server/web/frontier/map/tilesea.mjs';
+import { PROVINCE_TILES, ringProvinces, tileHex } from '../../permutation-server/web/frontier/fgeo.mjs';
+import { seaField } from '../../permutation-server/web/frontier/map/cloudsea.mjs';
+import { SURROUND, SURROUND_STEPS, surroundAt } from '../../permutation-server/web/frontier/map/surround.mjs';
+
+const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
+const TILESEA = src('../../permutation-server/web/frontier/map/tilesea.mjs');
+const SPRITES = src('../../permutation-server/web/frontier/map/sprites.mjs');
+const RINGS_OPEN = 3, RADIUS = 44, FLATTEN = 0.76, STEP = Math.sqrt(3) * RADIUS;
+const project = (q, r) => ({ x: STEP * (q + r / 2), y: RADIUS * 1.5 * r * FLATTEN });
+const depth = seaField(RINGS_OPEN).depth;
+const seaTiles = () => { const out = []; for (const { p, q } of ringProvinces(RINGS_OPEN)) for (let i = 0; i < PROVINCE_TILES; i++) { const h = tileHex(p, q, i); if (isSeaTile(h.q, h.r, RINGS_OPEN)) out.push({ ...h, ...project(h.q, h.r) }); } return out; };
+
+test('the veil: seeded salts of the contract (700..799), pure (no clock, no random), the wander within −1..1', () => {
+  for (const s of Object.values(TILESEA_SALT)) assert.ok(s >= 700 && s <= 799);
+  assert.doesNotMatch(TILESEA, /Math\.random|Date\.now|performance\.now/);
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < 4000; i++) { const w = veilWander(i * 37.3 - 70000, (i % 97) * 51.1 - 2000, STEP); lo = Math.min(lo, w); hi = Math.max(hi, w); }
+  assert.ok(lo >= -1 && hi <= 1 && hi - lo > 1, `wander ${lo}..${hi}`);
+  assert.equal(veilWander(123.4, -567.8, STEP), veilWander(123.4, -567.8, STEP));
+});
+
+test('kept along the coast, gone past the band whatever the wander; between, monotone in the depth at one place', () => {
+  for (let i = 0; i < 500; i++) {
+    const x = i * 91.7 - 20000, y = (i * 53) % 9000 - 4500;
+    assert.equal(veilKeep(x, y, SEA_VEIL.from - SEA_VEIL.wander - 0.01, STEP), 1);
+    assert.equal(veilKeep(x, y, SEA_VEIL.cut[1], STEP), 0);
+    let last = 1;
+    for (let d = 0; d <= 3; d += 0.1) { const k = veilKeep(x, y, d, STEP); assert.ok(k <= last + 1e-12 && k >= 0 && k <= 1); last = k; }
+  }
+});
+
+test('the edge wanders: along the whole coast the depth where half the paint is left spreads over more than a hex step (no offset copy of the outline)', () => {
+  const half = [];
+  for (const t of seaTiles()) {
+    let d = 0; while (d < 3 && veilKeep(t.x, t.y, d, STEP) > 0.5) d += 0.02;
+    half.push(d);
+  }
+  const min = Math.min(...half), max = Math.max(...half);
+  assert.ok(max - min > 1, `half-depth spread ${min.toFixed(2)}..${max.toFixed(2)}`);
+});
+
+test('the grid is aligned to the world: two boxes that overlap sample the same values at their shared vertices', () => {
+  const a = veilGrid(-900, -700, 300, 400, depth, STEP), b = veilGrid(-200, -100, 1100, 900, depth, STEP);
+  assert.ok(a.any || b.any);
+  let shared = 0;
+  for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) {
+    const ai = b.i0 + i - a.i0, aj = b.j0 + j - a.j0;
+    if (ai < 0 || aj < 0 || ai >= a.w || aj >= a.h) continue;
+    assert.equal(a.erase[aj * a.w + ai], b.erase[j * b.w + i]); shared++;
+  }
+  assert.ok(shared > 100, `shared ${shared}`);
+});
+
+test('the painter: one clip of the tiles out of sight, destination-out, the grid laid on world vertices, the context restored; all in sight → nothing drawn', () => {
+  const made = [];
+  globalThis.OffscreenCanvas = class { constructor(w, h) { this.width = w; this.height = h; made.push(this); } getContext() { return { createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData: () => {} }; } };
+  try {
+    const ops = [];
+    const g = new Proxy({}, { get: (_, k) => (k === 'drawImage' ? (...a) => ops.push(['drawImage', ...a]) : (...a) => ops.push([k, ...a])), set: (_, k, v) => (ops.push(['=' + k, v]), true) });
+    const sea = createTileSea();
+    const tiles = seaTiles().slice(0, 140).map((t, i) => ({ ...t, lv: i % 3 === 0 ? 3 : 1 }));
+    const hexPoints = (x, y) => [[x, y - 1], [x + 1, y], [x, y + 1]];
+    const n = sea.veil(g, tiles, { hexPoints, depth, step: STEP, sight: 3, hair: 0 });
+    assert.equal(n, tiles.filter(t => t.lv < 3).length);
+    const names = ops.map(o => o[0]);
+    assert.equal(names[0], 'save'); assert.equal(names.at(-1), 'restore');
+    assert.equal(names.filter(x => x === 'clip').length, 1);
+    assert.equal(names.filter(x => x === 'moveTo').length, n);
+    assert.ok(ops.some(o => o[0] === '=globalCompositeOperation' && o[1] === 'destination-out'));
+    const d = ops.find(o => o[0] === 'drawImage');
+    const cell = SEA_VEIL.cell * STEP;
+    const onVertex = v => Math.abs(v / cell + 0.5 - Math.round(v / cell + 0.5)) < 1e-9;
+    assert.ok(onVertex(d[6]) && onVertex(d[7]), 'the grid\'s first pixel centred on a world vertex');
+    assert.ok(Math.abs(d[8] - d[4] * cell) < 1e-9 && Math.abs(d[9] - d[5] * cell) < 1e-9, 'one pixel a cell');
+    ops.length = 0;
+    assert.equal(sea.veil(g, tiles.map(t => ({ ...t, lv: 3 })), { hexPoints, depth, step: STEP }), 0);
+    assert.equal(ops.length, 0);
+    for (const t of tiles) assert.ok(t.lv === 1 || t.lv === 3, 'levels untouched');
+  } finally { delete globalThis.OffscreenCanvas; }
+});
+
+test('the veil reads no survey, fog or record and writes no level; the module still imports only the geometry', () => {
+  const body = TILESEA.slice(TILESEA.indexOf('    veil: (g, tiles'), TILESEA.indexOf('    entry: (p, q, ringsOpen)'));
+  assert.ok(body.length > 200);
+  assert.doesNotMatch(body, /survey|fog|record|\.lv\s*=[^=]/);
+  assert.deepEqual([...TILESEA.matchAll(/^import .* from '([^']+)';$/gm)].map(m => m[1]), ['../fgeo.mjs']);
+});
+
+test('the painter hooks: the four sea bitmaps are veiled; the far sheet of a sea province is its sea tiles only; no province border round the sea', () => {
+  assert.equal((SPRITES.match(/seaVeil\(g{1,2}, /g) ?? []).length, 4);
+  assert.match(SPRITES, /paintChart\(g, e\.sea && SEA \? all\.filter\(t => SEA\.isSea\(t\.q, t\.r, e\.seaRings\)\) : all,/);
+  assert.match(SPRITES, /if \(lod === 'province'\) for \(const e of entries\) \{\n\s+if \(e\.fog === 'unopened' \|\| e\.sea\) continue;/);
+  assert.doesNotMatch(SPRITES, /SEA\?\.fade\?\./);
+});
+
+test('the surround: paper under the open land as before; past it the paper thins out over a wandering width, deep water beyond', () => {
+  assert.deepEqual(surroundAt(0, 0, RINGS_OPEN), [...SURROUND.paper]);
+  // along the coast, at one depth just past the land, some places are still mostly paper and some mostly water
+  const paperish = c => c[0] > 150, f = seaField(RINGS_OPEN);
+  let p = 0, w = 0;
+  for (const t of seaTiles()) { const c = surroundAt(t.x, t.y, RINGS_OPEN, f); const s = f.depth(t.x, t.y); if (s > 0.85 && s < 1.05) (paperish(c) ? p++ : w++); }
+  assert.ok(p > 5 && w > 5, `paperish ${p} watery ${w}`);
+  // and past the coast's reach, water everywhere
+  for (const t of seaTiles()) { const s = f.depth(t.x, t.y); if (s >= SURROUND_STEPS.coast + SURROUND_STEPS.wander * 2 + 0.05) assert.ok(!paperish(surroundAt(t.x, t.y, RINGS_OPEN, f)), `water at depth ${s}`); }
+});

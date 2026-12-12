@@ -62,7 +62,7 @@ import { OPEN_PASS } from './labelpass.mjs';
 import { RELIEF, paintMountainShadow, paintWoodFloor, reliefSprite, settled, woodOf } from './relief.mjs';
 import { paintBlend, paintSwell, paintShores, forgetShores, spriteColour, waterLoops, clipOutside } from './groundblend.mjs';
 import { landUse, paintLandUse } from './landuse.mjs';
-import { SEA_DRAWN } from './cloudsea.mjs';
+import { SEA_DRAWN, seaField } from './cloudsea.mjs';
 import { cosmeticsNow, paintHostCosmetic, paintVillageCosmetic } from '../fcosmetics.mjs';
 import { drawnWorkedRadius } from '../smallstart.mjs';
 
@@ -495,9 +495,17 @@ export function setBigBuildings(big) {
 /**
  * demo-sea: the SEA past the open land and the demo's river tiles (map/tilesea.mjs), VISUAL ONLY — the sea lies in the
  * first ring that is not open, where the world has nothing. A lazy chunk's object, handed over by the walletless demo
- * (demo/src/tilesea-start.mjs); null until then and on every other page: bare paper past the land, as ever.
+ * (demo/src/tilesea-start.mjs); null until then and on every other page: the endless sea (map/surround.mjs) past the land.
  */
 let SEA = null;
+/**
+ * (infinite-zoomout, owner r0ze 2026-12-13; im-fade #709's call sites) The sea OUT OF SIGHT thins away into the endless
+ * sea from the coast outwards, wandering with the place (map/tilesea.mjs `veil`, SEA_VEIL: seeded, static; a tile in
+ * sight keeps its paint). `g` world px, `tiles` the bitmap's sea tiles `[{q, r, x, y, lv}]`, `res` its device px per
+ * world px. (`hair`: the cut the chart's sheet has, and 1.5 device px more — the clip's own soft edge must lie outside
+ * the paint, or a hairline of the old border is left where the clip covers a pixel only in part.)
+ */
+const seaVeil = (g, tiles, ringsOpen, res) => SEA?.veil?.(g, tiles, { hexPoints, depth: seaField(ringsOpen).depth, step: Math.sqrt(3) * RADIUS, sight: L3, hair: Math.min(1.6, 0.6 / res) + 1.5 / res }) ?? 0;
 export function setTileSea(sea) { SEA = sea ?? null; for (const a of ARTS) a.relook(); }
 export const tileSea = () => SEA;
 /** (tiles-all) One colour map per biome for tile-edges' code-drawn fringe and reeds (map/tilelook.mjs ink); cleared with the look. */
@@ -793,9 +801,14 @@ export class SpriteArt {
       const cv = canvas(), g = cv.getContext('2d');
       world(g);
       const names = (q, r) => { const n = terrainAt(q, r); return n === 'cloud' ? null : n; };
-      paintChart(g, Array.from({ length: PROVINCE_TILES }, (_, i) => { const h = tileHex(e.p, e.q, i), at = project(h.q, h.r); return { q: h.q, r: h.r, x: at.x, y: at.y, name: TERRAIN_KEY[e.names?.[e.terrain?.[i]]] ?? 'plains' }; }), { res, nameAt: names, own: true, ink });
+      // (infinite-zoomout: a province of the sea is a sheet of its SEA tiles only — the tiles past the sea's own edge are the
+      //  endless sea, as in the tile view; the whole 61-tile sheet drew the first closed ring's outline round the world)
+      const all = Array.from({ length: PROVINCE_TILES }, (_, i) => { const h = tileHex(e.p, e.q, i), at = project(h.q, h.r); return { q: h.q, r: h.r, x: at.x, y: at.y, name: TERRAIN_KEY[e.names?.[e.terrain?.[i]]] ?? 'plains' }; });
+      paintChart(g, e.sea && SEA ? all.filter(t => SEA.isSea(t.q, t.r, e.seaRings)) : all, { res, nameAt: names, own: true, ink });
       return { cv, g };
     };
+    // (infinite-zoomout: a sea province's sea tiles with the survey's level of each, for the veil)
+    const farSea = () => { const out = []; for (let i = 0; i < PROVINCE_TILES; i++) { const h = tileHex(e.p, e.q, i); if (!SEA?.isSea(h.q, h.r, e.seaRings)) continue; const at = project(h.q, h.r); out.push({ q: h.q, r: h.r, x: at.x, y: at.y, lv: survey?.levelAt?.(h.q, h.r) ?? 0 }); } return out; };
     if (sv?.kind === 'chart') {
       // (counted from before the sheet: its chart reads the neighbours' terrain, and one that waits for the next
       // frame, terrainLookup's `onWait`, is a miss like a sprite on its way: the bitmap is shown, not kept)
@@ -803,6 +816,7 @@ export class SpriteArt {
       this.misses = 0;
       const { cv, g } = sheet();
       this.paint(g, [e], { zoom: res, dpr: 1, terrainAt, fogAt, alliedPairs, far: 'props', survey });
+      if (e.sea) { world(g); seaVeil(g, farSea(), e.seaRings, res); }
       const v = { cv, ...box, px: size * size };
       if (this.misses === 0) keep(k, v);
       this.misses += had;
@@ -840,6 +854,7 @@ export class SpriteArt {
       // (the two sheets read the neighbours' terrain too: a copy made while one of them waits is not kept either)
       const before = this.misses;
       applySurvey(g, { box, res, survey, sig: sv.sig, chart: sheet().cv, plain: sheet(false).cv });
+      if (e.sea) { world(g); seaVeil(g, farSea(), e.seaRings, res); }
       v = { cv, ...box, px: size * size };
       if (rawBitmap.whole !== false && this.misses === before) keep(k, v);
     }
@@ -1015,8 +1030,10 @@ export class SpriteArt {
     this.farPending = deferred;
     if (deferred && !this.farTimer) this.farTimer = setTimeout(() => { this.farTimer = null; this.onLoad(); }, 16);
     // province edges only where provinces are the unit of play (faint, never a board grid)
+    // (infinite-zoomout: not round a province of the demo's sea — no province of play, and its outline ran far out over
+    //  the endless sea, the first closed ring's hex-stepped rosette again; the tile view draws none there either)
     if (lod === 'province') for (const e of entries) {
-      if (e.fog === 'unopened') continue;
+      if (e.fog === 'unopened' || e.sea) continue;
       const o = this.outline(e.p, e.q);
       if (!o.path) continue;
       // (on the chart a border is a sepia line)
@@ -1720,6 +1737,7 @@ export class SpriteArt {
             // is a miss; the bitmap painted across it is shown in this frame and not kept, as a sprite on its way)
             const before = this.misses;
             paintChart(gg, list, { res, nameAt: chartName, own: true });
+            if (e.sea) seaVeil(gg, list, e.seaRings, res);
             const v = { cv, x: box.x, y: box.y, w: box.w, h: box.h, px: cv.width * cv.height, pass };
             if (this.misses === before) {
               if (e.sea) { this.seaCache.set(ck, v); this.seaPixels += v.px; }
@@ -1760,6 +1778,8 @@ export class SpriteArt {
               applySurvey(gg, { box, res, survey, sig: sv.sig, chart: sheet, plain: bg ? bare : null, coarse: !!lo });
             }
           }
+          // (infinite-zoomout: the sea out of sight thins away into the endless sea — after the survey's own edge)
+          if (e.sea) seaVeil(gg, list, e.seaRings, res);
           const whole = this.misses === 0;
           this.misses += had;
           const v = { cv, x: c.x - B.left, y: c.y - B.top, w: B.left + B.right, h: B.top + B.bottom, px: cv.width * cv.height, pass };
@@ -1822,7 +1842,7 @@ export class SpriteArt {
     const propsOf = (t) => {
       if (t.cloud) {
         // (`sea`: the map paints the cloud sea as one body over the tiles: map/cloudsea.mjs; no stamp per hex)
-        // (`past`, demo-sea: past the sea's own edge — bare paper, in the far bitmaps too)
+        // (`past`, demo-sea: past the sea's own edge — the endless sea (map/surround.mjs), in the far bitmaps too)
         if (sea || t.past) return;
         const c = this.image('fog', s.key, `cloud_${t.v}`);
         if (c) draw(c, t);

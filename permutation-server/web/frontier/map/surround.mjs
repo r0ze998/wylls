@@ -23,8 +23,13 @@ import { CHART } from './chart.mjs';
 
 /** The sea's colours: deep water (tile-water's deep, as rendered), the shallows along a coast, and the paper under the land. */
 export const SURROUND = Object.freeze({ deep: Object.freeze([38, 84, 124]), shallow: Object.freeze([66, 128, 158]), paper: CHART.paperRgb, swell: 'rgba(214,232,240,0.30)', trough: 'rgba(16,40,64,0.22)' });
-/** Hex steps from the open land: paper below `paper`, shallows to `deep`, deep water past it. */
-export const SURROUND_STEPS = Object.freeze({ paper: 0.42, coast: 0.62, deep: 3.4 });
+/**
+ * Hex steps from the open land: paper below `paper`, shallows to `deep`, deep water past it. Between `paper` and `coast`
+ * the paper thins into the water; (infinite-zoomout, owner r0ze 2026-12-13) that thinning is `coast` − `paper` wide and
+ * WANDERS with the place (`wander` hex steps either way, the swell's own tone): the paper's edge round the land is soft
+ * and irregular, not the open land's hex-stepped outline in a line. (Was 0.42 → 0.62, a line on the land's last hexes.)
+ */
+export const SURROUND_STEPS = Object.freeze({ paper: 0.42, coast: 1.35, wander: 0.35, deep: 3.4 });
 /** A piece's colour is worked out on a grid of GRID cells a side and smoothed up to the piece. */
 const GRID = 32;
 /** The swell's marks: one cell of the world this many world px a side holds at most one; the share that do. */
@@ -59,7 +64,9 @@ export function surroundAt(x, y, rings, field = seaField(rings)) {
   const water = mix(SURROUND.shallow, SURROUND.deep, step(SURROUND_STEPS.coast, SURROUND_STEPS.deep, s + n * 0.7));
   const k = 1 + n * 0.09;
   const c = [water[0] * k, water[1] * k, water[2] * k];
-  return s < SURROUND_STEPS.coast ? mix(SURROUND.paper, c, step(SURROUND_STEPS.paper, SURROUND_STEPS.coast, s)) : c;
+  // (the paper thins out over a wandering width: never under the open land itself, `paper` steps and in)
+  const e = s + (n * 1.4 + noise(x / 330, y / 260, 74) * 0.6) * SURROUND_STEPS.wander * Math.min(1, (s - SURROUND_STEPS.paper) * 4);
+  return e < SURROUND_STEPS.coast ? mix(SURROUND.paper, c, step(SURROUND_STEPS.paper, SURROUND_STEPS.coast, e)) : c;
 }
 
 const spare = (w, h) => (typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : typeof document !== 'undefined' ? Object.assign(document.createElement('canvas'), { width: w, height: h }) : null);

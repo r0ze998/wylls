@@ -1203,6 +1203,13 @@ the world's record is the same with every switch below on or off (`map/tileswitc
   across Borealis's side of the map (province (0, 2)), from between two hills to the coast, and ends in a delta. The
   river is drawn on land tiles, and they stay land: the same food, march and buildings. `?tilesea=off` takes both
   away. Code: `demo/src/tilesea-start.mjs` (`DEMO_RIVER`), `map/tilesea.mjs`.
+- **No edge to the world when you zoom out (infinite-zoomout, owner r0ze 2026-12-13).** The sea you have not seen yet
+  is drawn as pale chart paper, and that paper fades into the open sea over about two tiles from the coast, more in
+  some places and less in others (the same on every load). At the World view and the far view the paper sea is only
+  the sea's own tiles, so the world is no longer framed by a ring of pale hexes, and there is no province border out at
+  sea. Round the open land the pale shallows thin into the water unevenly, so the coast is soft and not a line along the
+  hexes. This changes only the picture: nothing hidden is shown, and a sea tile you can see keeps all its colour. Code:
+  `map/tilesea.mjs` (`SEA_VEIL`), `map/surround.mjs` (`SURROUND_STEPS`).
 - **Shores are the same on every load** (fix-reeds #652, fix-foam). The reeds and pebbles along a shore and the tint of
   a body of water depend only on where the coast is, so two loads of the page, and two players, see the same shore.
   Code: `map/tileedges.mjs` `paintShoreDress`, `map/groundblend.mjs` `waterBody`.
@@ -1254,7 +1261,7 @@ the world's record is the same with every switch below on or off (`map/tileswitc
   | `?tilefx=off` | the ambient effects |
   | `?tilefields=off` | the regions' own village fields and yards (every field is the temperate picture again) |
   | `?tilewater=off` | the water's extra pictures, the things floating on it and its fish, glints and lamp (the water as before) |
-  | `?tilesea=off` | the sea and the river past the land (bare paper there, as before) |
+  | `?tilesea=off` | the sea and the river past the land (the open sea there, as on the on-chain page) |
   | `?tileweather=off` | the weather over the land: rain, snow, ash, sand and mist (also off with Effects off) |
   | `?bigbld=off` | the big buildings: a complete great work over 3 hexes, the council's hall and the observatory over 2 (the one-hex pictures instead) |
   | `?tiles=off` | all ten above at once: the map as it was before the tile work |
