@@ -393,6 +393,7 @@ permutation-gateway/test/frontier-outbound-snapshot.test.mjs
 permutation-gateway/test/web-frontier-conquest-identity.test.mjs
 permutation-gateway/test/web-frontier-land-freshness.test.mjs
 permutation-gateway/test/web-frontier-local-play-world-expiry.test.mjs
+permutation-gateway/test/web-frontier-test-gaps-10-demo-smoke.test.mjs
 permutation-gateway/test/web-sdk.test.mjs
 scripts/demo/sixnation/test/cli.test.mjs
 workstreams/01-national-strategy/test/coop.entry-focus-world.test.mjs
