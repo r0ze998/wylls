@@ -111,7 +111,7 @@ test('Q-LP66-3 (a) / Q-FLP66B-1 (a): why the best is the best — "nearest" only
   assert.equal(PL.plotBestWhy([{ bonus: 6 }, { bonus: 3 }]), null, 'more yield: no tie');
   assert.equal(PL.plotBestWhy([{ bonus: 3 }]), null, 'one tile: no tie');
   assert.equal(PL.plotBestWhy([{ bonus: 0, cost: 1 }, { bonus: 0, cost: 1 }]), 'nearest');
-  assert.match(src('../../permutation-server/web/frontier/fplots.mjs'), /Number\(b\.stack\) - Number\(a\.stack\) \|\| a\.cost - b\.cost \|\| a\.d - b\.d/, 'the sort: bonus, stack, least loss, nearest');
+  assert.match(src('../../permutation-server/web/frontier/fplots.mjs'), /Number\(b\.stack\) - Number\(a\.stack\) \|\| a\.cost - b\.cost \|\| (?:Number\(a\.land === 'edge'\) - Number\(b\.land === 'edge'\) \|\| )?a\.d - b\.d/, 'the sort: bonus, stack, least loss, nearest');
   assert.match(src('../screens/liveworld.mjs'), /contested: j\.contested, cost: j\.cost,/, 'the world record carries the cost (the page reads its options from it)');
 });
 
@@ -173,7 +173,7 @@ test('Q-LP66-1 (a): the page — a Build press with no tile goes the quick butto
   assert.match(body, /if \(!opts\.length \|\| !v\) return buildOnBest\(item\);/, 'no free tile → the best-tile ask, whose refusal is the visible notice');
   assert.doesNotMatch(body, /summary\(\(\) => plotRefusalText\('NoPlot'/, 'not only the hidden live line');
   const ctl = src('../../permutation-server/web/frontier/controller.mjs');
-  assert.match(ctl, /if \(!r \|\| r\.ok === false\) return failed\(\{ code: 'PlotRule', retry: false, text: \(\) => plotRefusalText\(r\?\.refused, item\) \}\);/, 'the refusal is a failed() notice');
+  assert.match(ctl, /if \(!r \|\| r\.ok === false\) return failed\(\{ code: 'PlotRule', retry: false, text: \(\) => plotRefusalText\(r\?\.refused, item(?:, !!FS\.sample\?\.smallStart)?\) \}\);/, 'the refusal is a failed() notice');
   const hold = src('../../permutation-server/web/frontier/screens/holding.mjs');
   assert.match(hold, /plot = FS && c\.kind === 'building' && plotsOn\(FS\) \? \{ line: plotBestLine\(FS, c\.item\), none: plotNoTile\(FS, c\.item\) \}/);
   assert.match(hold, /<span class="br-plot\$\{plot\.none \? ' br-plot-none' : ''\}">\$\{plot\.line\}<\/span>/);

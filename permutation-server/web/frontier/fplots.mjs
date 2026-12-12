@@ -164,14 +164,19 @@ export const plotLevel = x => (!x ? 0 : Array.isArray(x.copies) ? x.copies.lengt
  *   own      the player's own claimed tiles `[{p, q, tile}]` (or "p,q,tile" strings)
  * (r0ze 2026-12-05 14:04, Q-BLD-I4 (c)) The village's own tile is land too (`home`, d 0): it holds one building kind,
  * as any tile (the same kind stacks to level 3); a village's site is no bar there, its own village stands on it.
+ *   edge     (fix-smallstart-adjacent-build) `(p, q, tile) → bool`: a free tile next to the land above may be taken by
+ *            building on it (`land: 'edge'`). Absent: no such land (as before).
+ *   village.frontier  (owner r0ze 2026-12-12 19:35, Q-FSAB-4 (b): small start) true: no reach from the village for owned
+ *            tiles and new land — the land grows outward turn by turn; absent: owned tiles within PLOT_CLAIM_REACH (3).
  *   foreign  (fix-bh7, owner Q-BH7-8 (a), r0ze 2026-12-07 18:55) `(p, q, tile) → bool`: another nation's territory owns
  *            the tile — it is not the village's land (bug-hunt-1207 R6: a Farm went up on a tile nation 2 owned). Absent:
  *            no tile is foreign (as before).
  */
-export function plotLand(village, own = [], foreign = null) {
+export function plotLand(village, own = [], foreign = null, edge = null) {
   const at = village && tileHex(village.p, village.q, village.tile);
   if (!at) return [];
   const out = [{ p: village.p, q: village.q, tile: village.tile, hq: at.q, hr: at.r, d: 0, land: 'home' }], seen = new Set([`${at.q},${at.r}`]);
+  const reach = village.frontier === true ? Infinity : PLOT_CLAIM_REACH;
   // (small-start, owner r0ze 2026-12-10 11:15: `village.landRadius` 0 — the land is the village's own tile and its owned tiles)
   const rad = Number.isInteger(village.landRadius) ? village.landRadius : PLOT_LAND_RADIUS[village.tier ?? 0] ?? PLOT_LAND_RADIUS[0];
   for (let dq = -rad; dq <= rad; dq++) for (let dr = Math.max(-rad, -dq - rad); dr <= Math.min(rad, -dq + rad); dr++) {
@@ -187,9 +192,26 @@ export function plotLand(village, own = [], foreign = null) {
     const h = o && tileHex(o.p, o.q, o.tile);
     if (!h || seen.has(`${h.q},${h.r}`)) continue;
     const d = hexDistance(at.q, at.r, h.q, h.r);
-    if (d > PLOT_CLAIM_REACH) continue;
+    if (d > reach) continue;
     seen.add(`${h.q},${h.r}`);
     out.push({ p: o.p, q: o.q, tile: o.tile, hq: h.q, hr: h.r, d, land: 'claim' });
+  }
+  // (fix-smallstart-adjacent-build, owner r0ze 2026-12-12 19:00: under small start a building may also stand on a FREE tile
+  //  next to the village's land — its own tile and its owned tiles —, and standing there makes the tile the village's.
+  //  `edge(p, q, tile)` says a tile may be taken so now (the world: nobody's, not a site/camp/castle, the turn's free tiles
+  //  not used up); absent, there is no such land (every world but small start). Within the reach, as owned tiles: none
+  //  under small start (Q-FSAB-4 (b)).)
+  if (typeof edge === 'function') {
+    for (const x of [...out]) for (const [dq, dr] of DIRECTIONS) {
+      const hq = x.hq + dq, hr = x.hr + dr, k = `${hq},${hr}`;
+      if (seen.has(k)) continue;
+      const d = hexDistance(at.q, at.r, hq, hr);
+      if (d > reach) continue;
+      const l = locate(hq, hr);
+      if ((foreign && foreign(l.p, l.q, l.idx)) || !edge(l.p, l.q, l.idx)) continue;
+      seen.add(k);
+      out.push({ p: l.p, q: l.q, tile: l.idx, hq, hr, d, land: 'edge' });
+    }
   }
   return out.sort((a, b) => a.d - b.d || a.hr - b.hr || a.hq - b.hq);
 }
@@ -197,7 +219,7 @@ export function plotLand(village, own = [], foreign = null) {
 /**
  * Whether one copy of `item` may go on tile `at` (`{p, q, tile}`): `{ok: true, bonus, parts, level (the level it
  * makes), stack (a copy of the same kind stands there), terrain, resource, land, d}` or `{ok: false, code}`.
- *   ctx  `{village, own, plots, info(p, q, tile) → {terrain, resource, blocked} | null, foreign?}`; `blocked`: a village's
+ *   ctx  `{village, own, plots, info(p, q, tile) → {terrain, resource, blocked} | null, foreign?, edge?}`; `blocked`: a village's
  *        site, a camp, a flag castle — no building there.
  * Codes: NotPlotItem, NotYourLand (not the village's land nor an own tile within 3), PlotUnread (the tile is not read),
  * PlotBlocked, PlotTerrain (water; a mountain for anything but a Mine), PlotTaken (another kind stands there), PlotFull (3).
@@ -205,7 +227,8 @@ export function plotLand(village, own = [], foreign = null) {
 export function plotJudge(item, at, ctx) {
   if (!isPlotItem(item)) return { ok: false, code: 'NotPlotItem' };
   const p = Number(at?.p), q = Number(at?.q), tile = Number(at?.tile);
-  const land = plotLand(ctx.village, ctx.own, ctx.foreign).find(x => x.p === p && x.q === q && x.tile === tile);
+  // (`ctx.landIndex`: plotOptions' one plotLand for all its judges — the land grows without bound under small start)
+  const land = ctx.landIndex ? ctx.landIndex.get(tkey(p, q, tile)) : plotLand(ctx.village, ctx.own, ctx.foreign, ctx.edge).find(x => x.p === p && x.q === q && x.tile === tile);
   if (!land) return { ok: false, code: 'NotYourLand' };
   const inf = ctx.info(p, q, tile);
   if (!inf) return { ok: false, code: 'PlotUnread' };
@@ -241,11 +264,14 @@ export function plotContested(item, terrain, resource = 0) {
  */
 export function plotOptions(item, ctx) {
   if (!isPlotItem(item)) return [];
-  const land = plotLand(ctx.village, ctx.own, ctx.foreign), out = [];
+  const land = plotLand(ctx.village, ctx.own, ctx.foreign, ctx.edge), out = [];
+  ctx = { ...ctx, landIndex: new Map(land.map(x => [tkey(x.p, x.q, x.tile), x])) };
   for (const t of land) { const j = plotJudge(item, t, ctx); if (j.ok) out.push(j); }
   const best = plotOtherBest(item, land, ctx);
   for (const j of out) j.cost = j.stack ? 0 : plotLossCost(item, j, best);
-  return out.sort((a, b) => b.bonus - a.bonus || Number(b.stack) - Number(a.stack) || a.cost - b.cost || a.d - b.d || a.hr - b.hr || a.hq - b.hq);
+  // (fix-smallstart-adjacent-build: on a tie the village's own land comes before a free tile next to it — the quick
+  //  buttons keep the turn's free tiles; no `edge` land, no change)
+  return out.sort((a, b) => b.bonus - a.bonus || Number(b.stack) - Number(a.stack) || a.cost - b.cost || Number(a.land === 'edge') - Number(b.land === 'edge') || a.d - b.d || a.hr - b.hr || a.hq - b.hq);
 }
 /** A kind's own tile bonus on a tile (terrain + resource, Q-BLD-5; adjacency is not a property of the ground). */
 const groundBonus = (k, terrain, resource) => { const b = plotBonusParts(k, terrain, resource); return b.terrain + b.resource; };

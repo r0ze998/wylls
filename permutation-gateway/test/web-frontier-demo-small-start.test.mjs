@@ -1,5 +1,6 @@
 // SMALL START (owner r0ze 2026-12-10 11:15, inbox 2026-12-10-1115-r0ze-small-start-plus1-tile.md; Phase 1, the walletless
-// demo): a one-tile start (1 owned tile, 1 buildable tile, a Hamlet sees 7 tiles) and a free +1 tile for every completed
+// demo): a one-tile start (1 owned tile, 1 buildable tile of its own — and since fix-smallstart-adjacent-build the free
+// tiles next to it, web-frontier-demo-smallstart-adjacent.test.mjs —, a Hamlet sees 7 tiles) and a free +1 tile for every completed
 // building and every arrived march, at most 3 a turn, the manual claim apart. Keyless: the sample world is made with the
 // keyless viewer and signs nothing; orders go through the world's own instructions.
 //   - the pure rule (web/frontier/smallstart.mjs): candidates, the building's tile (the first one by the best ground for a
@@ -133,15 +134,18 @@ function freeTile(w) {
 }
 const near = (a, b) => hexDistance(...[tileHex(a.p, a.q, a.tile), tileHex(b.p, b.q, b.tile)].flatMap(h => [h.q, h.r]));
 
-test('world: the start — 1 owned tile (the village), 1 buildable tile, no free tile yet; the record says sample.smallStart', async () => {
+test('world: the start — 1 owned tile (the village); buildable: the village tile and the free tiles next to it (fix-smallstart-adjacent-build); the record says sample.smallStart', async () => {
   const w = await joined(1);
   const r = w.live.plots();
   assert.equal(r.village.landRadius, 0);
+  const home = { p: w.me().village[0], q: w.me().village[1], tile: w.me().tile };
   for (const item of PL.PLOT_ITEMS) {
     const opts = r.options[item];
-    assert.ok(opts.every(o => o.land === 'home'), `item ${item}: only the village tile is land`);
+    assert.ok(opts.every(o => o.land === 'home' || o.land === 'edge'), `item ${item}: the village tile and new land only`);
+    assert.ok(opts.filter(o => o.land === 'edge').every(o => near(o, home) === 1), `item ${item}: new land is next to the village`);
   }
-  assert.equal(r.options[0].length, 1, 'a Farm: the village tile, the one buildable tile');
+  assert.equal(r.options[0].filter(o => o.land === 'home').length, 1, 'a Farm: the village tile');
+  assert.ok(r.options[0].filter(o => o.land === 'edge').length >= 2 && r.options[0].length <= 7, 'a Farm: and the free tiles round it (at most 6)');
   assert.equal(w.land().tiles.length, 0, 'no claimed tile: the village tile is the one owned tile');
   assert.deepEqual(w.land().auto.filter(x => x.viewer), [], 'the other nations\' first buildings may have given theirs');
   const s = w.live.herald('/h/season', new URL('http://x/h/season')).body.sample.smallStart;
@@ -151,7 +155,8 @@ test('world: the start — 1 owned tile (the village), 1 buildable tile, no free
 test('world: +1 tile for every completed building copy — the first by the best Farm ground next to the village; owned, buildable, upkeep and claim cost count it', async () => {
   const w = await joined(1);
   const [p, q] = w.me().village, home = { p, q, tile: w.me().tile };
-  assert.equal(w.live.order('Build', { item: 0 }, null).ok, true);
+  // (on the village tile: a Farm on a free tile next to it would take that tile at once — fix-smallstart-adjacent-build)
+  assert.equal(w.live.order('Build', { item: 0, tile: home }, null).ok, true);
   assert.equal(w.auto().length, 0, 'nothing before it is done');
   for (let i = 0; i < 3; i++) w.turn();
   const a = w.auto();
@@ -234,8 +239,8 @@ test('world: the cap holds across a turn change — a building done in a turn\'s
   // second ~495 of a turn: a Farm ordered now (1 game minute) is done at ~555, after the turn's last look (547) — it is
   // counted at the next turn's first look (second 7), and a march settles at second 3 of a turn
   for (let i = 0; i < 2000 && !(sec() >= 495 && sec() < 505); i++) w.step(20);
-  const N = w.live.turn();
-  assert.equal(w.live.order('Build', { item: 0 }, null).ok, true);
+  const N = w.live.turn(), [hp, hq] = w.me().village;
+  assert.equal(w.live.order('Build', { item: 0, tile: { p: hp, q: hq, tile: w.me().tile } }, null).ok, true);
   for (let i = 0; i < 2000 && !(w.live.turn() > N && sec() >= 1 && sec() < 6); i++) w.step(20);
   assert.equal(w.live.turn(), N + 1);
   assert.equal(give.march(null, []), true, 'the new turn\'s first march, before its first look');
@@ -281,8 +286,10 @@ test('world: the other nations play the same rule — their buildable land is th
   assert.ok([...turns.values()].every(n => n <= 3), 'at most 3 a turn for each nation too');
   const others = w.live.nationPlots();
   for (const v of others.villages) for (const pl of v.plots) {
+    // (owner Q-FSAB-4 (b), fix-smallstart-adjacent-build: no reach under small start — every AI building stands on its own
+    //  land instead, web-frontier-demo-smallstart-adjacent.test.mjs)
     const d = near(pl, { p: v.p, q: v.q, tile: v.tile });
-    assert.ok(d <= PL.PLOT_CLAIM_REACH, 'within reach');
+    assert.ok(Number.isInteger(d), 'on the map');
   }
 });
 
@@ -330,7 +337,7 @@ test('page: the legend the demo page shows says the free tiles (verify-pr695: th
   const { renderSurveyHelp } = await import('../../permutation-server/web/frontier/map/legend.mjs');
   const sample = { world: 'sample', territory: { mode: 'arrival-control', authority: 'local-preview' }, landClaim: true, smallStart: { v: 1, landRadius: 0, sight: [1, 2, 2, 3], ownTileSight: 1, autoPerTurn: 3 } };
   const small = String(renderSurveyHelp({ mode: 'play', sample, holdings: [] }));
-  assert.match(small, /建物が1つ完成するごと、進軍が1つ着くごとに、自分の土地の隣の空きマスが1つ無料で増えます（1ターンに3マスまで）/);
+  assert.match(small, /自分の土地の隣の空きマスに建物を建てると、そのマスが自分の土地になります（何マスでも）。建物が1つ完成するごと、進軍が1つ着くごとにも、自分の土地の隣の空きマスが1つ無料で増えます（1ターンに3マスまで）/);
   assert.match(small, /進軍が目的地に着くと、自分の土地の隣の空きマスが1つ自分の土地になります/);
   assert.doesNotMatch(small, /雲/, 'no cloud in the legend');
   // a claim world without small start, and a page with no sample world (local play, devnet): what they said before

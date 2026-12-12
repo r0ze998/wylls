@@ -5259,7 +5259,7 @@ export const ACTIONS = {
       const [p, q, tile] = String(d.plot ?? '').split(',').map(Number);
       let r;
       try { r = await io.request('POST', '/f/sample/plot', { body: d.plot ? { item, p, q, tile } : { item, best: true } }); } catch (e) { return failed({ code: e?.code ?? 'Unavailable' }); }
-      if (!r || r.ok === false) return failed({ code: 'PlotRule', retry: false, text: () => plotRefusalText(r?.refused, item) });
+      if (!r || r.ok === false) return failed({ code: 'PlotRule', retry: false, text: () => plotRefusalText(r?.refused, item, !!FS.sample?.smallStart) });
       spot = r;
     }
     const hs = h ? settled(h, now()) : null;

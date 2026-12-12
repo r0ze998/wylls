@@ -17,6 +17,15 @@ import { isPlotItem, plotYield, plotBestWhy } from '../fplots.mjs';
 export const plotsOn = FS => FS?.sample?.plots === true && FS?.plots?.v === 1;
 /** The tiles `item` may go on now, best first (the world's own list), or []. */
 export const plotOptions = (FS, item) => (plotsOn(FS) && isPlotItem(item) ? FS.plots.options?.[item] ?? [] : []);
+/**
+ * (fix-smallstart-adjacent-build, owner r0ze 2026-12-12 19:00) Whether tile `o` of the world's list is a free tile next to
+ * the village's land (fplots.mjs plotLand `edge`, small start only): building there makes it the village's land.
+ */
+export const plotNewLand = o => o?.land === 'edge';
+/** The tiles of the list for `item` that are new land (`plotNewLand`): the ones the map lights as "build here to claim". */
+export const plotNewLandTiles = (FS, item) => plotOptions(FS, item).filter(plotNewLand);
+/** The few words the map's tag, the lens's row and the live line add to a new-land tile. */
+export const plotNewLandWords = () => L`新しい土地：建てるとこのマスが村の土地になります`;
 /** The plots that stand (and are under way) of the viewer's village. */
 export const plotsNow = FS => (plotsOn(FS) ? FS.plots.plots ?? [] : []);
 export const buildingName = item => BUILDINGS[BUILD_ITEMS[item]?.resource] ?? '';
@@ -92,7 +101,8 @@ export function plotTileWords(FS, item, o) {
   const rate = L`${RESOURCES[BUILD_ITEMS[item].resource]} +${fmtNum(plotPerHour(item, o))}/時` + breakdownTail(item, o);
   const lvl = o.stack ? L`、${fmtNum(o.level)}段目` : '';
   const best = i === 0 ? (plotBestWhy(list) === 'nearest' ? L`。いちばん良いマス：いちばん近い` : L`。いちばん良いマス`) : '';
-  return L`マス ${fmtNum(i + 1)}/${fmtNum(list.length)}：${ground}、${where}。ここに${buildingName(item)}：${rate}${plotLiftWords(o)}${lvl}${best}`;
+  const fresh = plotNewLand(o) ? L`。${plotNewLandWords()}` : '';
+  return L`マス ${fmtNum(i + 1)}/${fmtNum(list.length)}：${ground}、${where}。ここに${buildingName(item)}：${rate}${plotLiftWords(o)}${lvl}${best}` + fresh;
 }
 /**
  * (bld-impl-3) The same tile in a few words for the map's one-line tag at the tile ("Grassland (Wheat) · Food +18 · Best"):
@@ -103,12 +113,15 @@ export function plotTileTag(FS, item, o) {
   const list = plotOptions(FS, item), best = list.length && list[0].p === o.p && list[0].q === o.q && list[0].tile === o.tile;
   const ground = o.resource ? L`${plotTerrainName(o.terrain)}（${plotResourceName(o.resource)}）` : plotTerrainName(o.terrain);
   const rate = `${RESOURCES[BUILD_ITEMS[item].resource]} +${fmtNum(plotPerHour(item, o))}`;
-  return best ? L`${ground} · ${rate} · いちばん良い` : `${ground} · ${rate}`;
+  const tag = best ? L`${ground} · ${rate} · いちばん良い` : `${ground} · ${rate}`;
+  return plotNewLand(o) ? `${tag} · ${L`新しい土地`}` : tag;
 }
 /** The words once a copy is ordered on a tile. */
 export const plotPlacedWords = (item, o) => {
   // (bld-impl-3, Q-BLD3-3 (a): with the number's breakdown when the tile adds to it)
   const sum = plotBreakdown(item, o), res = RESOURCES[BUILD_ITEMS[item].resource], n = fmtNum(plotPerHour(item, o));
+  // (fix-smallstart-adjacent-build: a building on a free tile next to the land took that tile)
+  if (plotNewLand(o)) return `${plotPlacedWords(item, { ...o, land: 'claim' })}${L`。このマスが村の土地になりました`}`;
   return sum ? L`${buildingName(item)}を${plotTerrainName(o.terrain)}のマスに建て始めました（${res} +${n}/時＝${sum}）`
     : L`${buildingName(item)}を${plotTerrainName(o.terrain)}のマスに建て始めました（${res} +${n}/時）`;
 };
@@ -137,10 +150,12 @@ export function plotBestShort(FS, item) {
 /** (fix-lp66b, Q-LP66-1 (a)) Whether `item` stands on a tile in this world and none is free for it now. */
 export const plotNoTile = (FS, item) => plotsOn(FS) && isPlotItem(item) && plotOptions(FS, item).length === 0;
 /** Why the world refused a tile (fplots.mjs plotJudge codes), in words. */
-export function plotRefusalText(code, item = null) {
+export function plotRefusalText(code, item = null, small = false) {
   const name = item === null ? L`建物` : buildingName(item);
   switch (code) {
-    case 'NotYourLand': return L`建てられるのは、村の土地と、村から 3 マス以内の自分のマスだけです`;
+    // (fix-smallstart-adjacent-build: under small start — `small` — the free tiles next to the land are land to build on too)
+    case 'NotYourLand': return small ? L`建てられるのは、自分の土地と、そのとなりの空きマスだけです` : L`建てられるのは、村の土地と、村から 3 マス以内の自分のマスだけです`;
+    case 'EdgeUpkeep': return L`土地の維持費が払えていないあいだは、となりの空きマスに建てて土地を増やせません`;
     case 'PlotBlocked': return L`ほかの村の場所や野営地、旗の城には建てられません`;
     case 'PlotTerrain': return L`水のマスには建てられません。山に建てられるのは鉱山だけです`;
     case 'PlotTaken': return L`このマスには別の建物があります。1 マスに建てられるのは 1 種類だけです`;
@@ -166,7 +181,7 @@ export function plotPickCard(FS) {
   const row = (o, i) => {
     const ground = o.resource ? L`${plotTerrainName(o.terrain)}（${plotResourceName(o.resource)}）` : plotTerrainName(o.terrain);
     return html`<li><button type="button" class="btn small plot-row${i === 0 ? ' best' : ''}" data-act="plot-here" data-item="${item}" data-plot="${o.p},${o.q},${o.tile}" aria-label="${plotTileWords(FS, item, o)}">
-      <span class="plot-where">${plotDirection(FS.plots?.village, o)}</span><span class="plot-ground">${ground}${o.stack ? L`、${fmtNum(o.level)}段目` : ''}</span>
+      <span class="plot-where">${plotDirection(FS.plots?.village, o)}</span><span class="plot-ground">${ground}${o.stack ? L`、${fmtNum(o.level)}段目` : ''}</span>${plotNewLand(o) ? html`<span class="plot-new">${L`新しい土地`}</span>` : ''}
       <strong class="plot-rate">${res} +${fmtNum(plotPerHour(item, o))}${plotBreakdown(item, o) ? html`<span class="plot-sum">${breakdownTail(item, o)}</span>` : ''}${plotLiftWords(o)}</strong>${i === 0 ? html`<span class="plot-best">${near ? L`いちばん良い：いちばん近い` : L`いちばん良い`}</span>` : ''}</button></li>`;
   };
   return html`<div class="pop-head"><strong class="pop-title">${plotPickLabel(item)()}</strong><span class="pop-sub">${L`地図の光っているマスか、下の行を押します`}</span></div>
