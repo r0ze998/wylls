@@ -14,6 +14,8 @@ import * as W from '../screens/world.mjs';
 import { createLive } from '../screens/liveworld.mjs';
 import * as PL from '../../permutation-server/web/frontier/fplots.mjs';
 import { tileHex, locate, hexDistance } from '../../permutation-server/web/frontier/fgeo.mjs';
+import * as T from '../../permutation-server/web/frontier/flocalplay-territory.mjs';
+import { ownTileSight } from '../../permutation-server/web/frontier/map/viewer.mjs';
 
 const TURN = 12;
 const V = { p: 0, q: 0, tile: 30 }, VH = tileHex(0, 0, 30);
@@ -244,4 +246,27 @@ test('page: the lit tiles that are new land, their words (tag, live line, row, p
   const EN = (await import('../../permutation-server/web/lang/en-frontier-hand.mjs')).default;
   for (const ja of ['新しい土地：建てるとこのマスが村の土地になります', '新しい土地', '。このマスが村の土地になりました', '建てられるのは、自分の土地と、そのとなりの空きマスだけです', '土地の維持費が払えていないあいだは、となりの空きマスに建てて土地を増やせません']) assert.ok(EN[ja], ja);
   for (const en of ['新しい土地', '。このマスが村の土地になりました'].map(k => EN[k])) assert.doesNotMatch(en, /season|wallet|chain|token|sol\b/i, 'no crypto words');
+});
+
+// ------------------------------------------------------------------ the map's sight of the land that grew (verify-fix-smallstart-adjacent)
+test('page: the land summary the page reads keeps the tiles themselves (`ownTiles`) — the map sees round every tile the village took, also past the village\'s own sight', async () => {
+  const w = await joined(1);
+  const a = edgesOf(w, 0)[0];
+  assert.equal((await w.build(0, a)).build?.ok, true);
+  const b = edgesOf(w, 1).find(o => near(o, w.home()) === 2);
+  assert.ok(b, 'new land two tiles out, next to the tile just taken (a Hamlet sees 1 tile round the village)');
+  assert.equal((await w.build(1, b)).build?.ok, true);
+  const citizen = (await W.viewer({ keyless: true })).citizen;
+  const json = w.live.herald(`/h/world/wide/territory/player/${citizen}`, new URL('http://x/')).body;
+  // (the page's own reader of that answer: controller.mjs ownLandFromHerald → FS.ownLand.player → map/viewer.mjs surveyInput)
+  const got = T.heraldTerritoryPlayer(json, { citizen });
+  assert.ok(got?.player, JSON.stringify(json).slice(0, 200));
+  assert.deepEqual(got.player.ownTiles, [k3(a), k3(b)].sort(), 'the tiles reach the page (they were dropped: the bytes alone were read)');
+  assert.equal(got.player.tiles, 2);
+  assert.equal(ownTileSight(got.player.ownTiles, 1).length, 2, 'each is an anchor of the map\'s sight');
+  // an answer without the list (every world but small start), or with a list that is not the record's, reads as before
+  const { ownTiles: _o, ...plain } = json.player;
+  assert.equal(T.heraldTerritoryPlayer({ ...json, player: plain }, { citizen }).player.ownTiles, undefined);
+  assert.equal(T.heraldTerritoryPlayer({ ...json, player: { ...json.player, ownTiles: [k3(a)] } }, { citizen }).player.ownTiles, undefined, 'not as many as the record says');
+  assert.equal(T.heraldTerritoryPlayer({ ...json, player: { ...json.player, ownTiles: [k3(a), 'x'] } }, { citizen }).player.ownTiles, undefined, 'not tiles');
 });
