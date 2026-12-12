@@ -315,7 +315,7 @@ export function startWarVisuals(doc = globalThis.document, deps = {}) {
   news.addEventListener('click', () => { news.hidden = true; });
   doc.body.appendChild(news);
   let liveRef = null, prev = null, stages = null, prevStages = null, g = null, th = null, links = pactLinks(null), objs = [], status = null, seats = [], busy = false, newsTimer = null, newsRank = 99, livingList = [], removePainter = null, pulse = null, drawn = '';
-  const told = new Set(), chron = new Set(), played = [];
+  const told = new Set(), chron = new Set(), chronLines = [], played = [];
   const invalidate = () => { try { deps.invalidate?.('map'); } catch { /* */ } try { fx?.map?.invalidate?.(); } catch { /* no map yet */ } };
   const ensurePainter = () => {
     if (removePainter || typeof fx?.onPaint !== 'function') return;
@@ -439,7 +439,7 @@ export function startWarVisuals(doc = globalThis.document, deps = {}) {
       const live = await world();
       const rec = live?.goal ? live.goal() : null;
       if (!rec?.war) return;
-      if (live !== liveRef) { liveRef = live; prev = null; stages = null; prevStages = null; told.clear(); chron.clear(); played.length = 0; }
+      if (live !== liveRef) { liveRef = live; prev = null; stages = null; prevStages = null; told.clear(); chron.clear(); chronLines.length = 0; played.length = 0; }
       g = rec;
       th = threatsNow(g);
       prevStages = stages;
@@ -465,7 +465,11 @@ export function startWarVisuals(doc = globalThis.document, deps = {}) {
       if (top && !doc.getElementById('demo-result')) showNews(top);
       if (FS) {
         const lines = pactEvents(prev, g, evs).filter(e => !chron.has(e.key));
-        if (lines.length) { for (const e of lines) chron.add(e.key); FS.demoCastles = [...(FS.demoCastles ?? []), ...lines.map(e => ({ ...e, seq: `wp-${e.key}` }))].sort((x, y) => x.bell - y.bell); }
+        for (const e of lines) { chron.add(e.key); chronLines.push({ ...e, seq: `wp-${e.key}` }); }
+        // (verify-solo-war-p4: the goal card's own feed empties FS.demoCastles when it first meets the world — goalhud.mjs warn —
+        //  and after a reload that can come after this look: the war's lines it took away are put back, each once by its seq)
+        const have = new Set((FS.demoCastles ?? []).map(x => x.seq)), lost = chronLines.filter(e => !have.has(e.seq));
+        if (lost.length) FS.demoCastles = [...(FS.demoCastles ?? []), ...lost].sort((x, y) => x.bell - y.bell);
       }
       // (a near / check that fell back may be told again later)
       if (stages) for (const axis of stages.axes) for (let n = 0; n < 6; n++) for (const lv of ['near', 'check']) if (stages.level[axis][n] !== lv && !(lv === 'near' && stages.level[axis][n] === 'check')) told.delete(`${lv}:${axis}:${n}`);

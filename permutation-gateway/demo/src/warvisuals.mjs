@@ -422,6 +422,7 @@ export const WAR_TEXT = {
     stop: 'Stop the leader — every nation can see it',
     betray: (a, b) => `${a} betrayed ${b}!`,
     betraySub: m => `The pact is broken — the traitor's mark for ${m} turns`,
+    betrayFree: 'The pact is broken — no mark: the betrayed nation is in exile',
     pact: (a, b) => `Alliance: ${a} and ${b}`,
     pactSub: 'Allied nations do not fight and share their sight',
     exiled: n => `${n} is exiled for 10 turns`,
@@ -447,6 +448,7 @@ export const WAR_TEXT = {
     stop: '首位を止めよう — どの国にも見えています',
     betray: (a, b) => `${a}が${b}を裏切った！`,
     betraySub: m => `協定は破られた — 裏切り者の印が${m}ターン`,
+    betrayFree: '協定は破られた — 相手が追放中のため印はつきません',
     pact: (a, b) => `同盟：${a}と${b}`,
     pactSub: '同盟国は戦わず、視界を共有します',
     exiled: n => `${n}が10ターン追放された`,
@@ -472,7 +474,7 @@ export function bannerWords(e, { name = n => String(n), l = 'en', matchT = null 
   switch (e?.kind) {
     case 'check': return { title: e.own ? t.checkYou(t.path[e.path], e.left) : t.check(who(e.nation), t.path[e.path], e.left), sub: e.own ? t.prog(e.prog) : t.stop, tone: 'check', nation: e.nation };
     case 'near': return { title: e.own ? t.nearYou(t.path[e.path], t.prog(e.prog)) : t.near(who(e.nation), t.path[e.path], t.prog(e.prog)), sub: matchT !== null ? t.turn(matchT) : '', tone: 'near', nation: e.nation };
-    case 'betray': return { title: t.betray(who(e.a), who(e.b)), sub: t.betraySub(e.mark ?? 10), tone: 'betray', nation: e.a };
+    case 'betray': return { title: t.betray(who(e.a), who(e.b)), sub: e.mark === 0 ? t.betrayFree : t.betraySub(e.mark ?? 10), tone: 'betray', nation: e.a };
     case 'exiled': return { title: t.exiled(who(e.nation)), sub: t.exiledSub, tone: 'exiled', nation: e.nation };
     case 'last-bell': return { title: t.lastBell, sub: t.lastBellSub, tone: 'bell', nation: null };
     case 'pact': return { title: t.pact(who(e.a), who(e.b)), sub: t.pactSub, tone: 'pact', nation: null };

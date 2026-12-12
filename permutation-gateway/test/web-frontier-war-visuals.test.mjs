@@ -152,6 +152,11 @@ test('warEvents / pickBanner: the moments once each; the banner order check > be
   const w = WV.bannerWords(ev[0], { name: n => (n === 0 ? 'You' : `N${n}`), l: 'en' });
   assert.equal(w.title, 'N1 betrayed You!'); assert.equal(w.tone, 'betray');
   assert.match(WV.bannerWords({ kind: 'check', nation: 3, path: 'territory', left: 4, own: false }, { name: n => `N${n}`, l: 'ja' }).title, /N3が旗城で勝利まであと4ターン/);
+  // (verify-solo-war-p4: breaking a pact with an exiled nation leaves no mark — pact log `mark: 0` — and the banner says so, not "for 0 turns")
+  assert.equal(WV.bannerWords({ kind: 'betray', a: 1, b: 2, mark: 0 }, { name: n => `N${n}`, l: 'en' }).sub, WV.WAR_TEXT.en.betrayFree);
+  assert.equal(WV.bannerWords({ kind: 'betray', a: 1, b: 2, mark: 0 }, { name: n => `N${n}`, l: 'ja' }).sub, WV.WAR_TEXT.ja.betrayFree);
+  assert.match(WV.bannerWords({ kind: 'betray', a: 1, b: 2, mark: 10 }, { name: n => `N${n}`, l: 'en' }).sub, /mark for 10 turns/);
+  assert.doesNotMatch(WV.WAR_TEXT.en.betrayFree + WV.WAR_TEXT.ja.betrayFree, /\b0\b/);
   // threat crossings from two stage answers
   const s0 = { posted: 40, axes: ['economy'], level: { economy: [null, 'rising', null, null, null, null] }, stage: { economy: ['early', 'mid', 'early', 'early', 'early', 'early'] }, left: { economy: Array(6).fill(null) } };
   const s1 = { ...s0, level: { economy: [null, 'check', null, null, null, null] }, stage: { economy: ['early', 'check', 'early', 'early', 'early', 'early'] } };
