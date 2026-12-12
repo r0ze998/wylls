@@ -10,6 +10,12 @@
 // is not saved, so a reload would bring no result screen back), a player who gives no order, the clock skipped to the end.
 //
 //   node smoke-result-reload.mjs [--dir dist] [--view 390x844,1440x900,667x375] [--lang en,ja] [--origin URL --prefix /wylls/]
+//                                [--query war=1] [--mute-game]
+//   --query (solo-war-p5): the page's query on every load (`war=1`: the war — its result screen is the war's four parts,
+//     warresult-hud.mjs: a taller card, so its first focus follows resultFirstFocus at every size (the headline where
+//     "Keep looking" is not in the card's view with it), and its Tab ring has the parts' own buttons too).
+//   --mute-game (solo-war-p5, r0ze 2026-12-08 20:12): the game's own sound off too (fx/audio.mjs MUTE_KEY, the music and
+//     the bell), on top of the browser's --mute-audio.
 //
 //   R1  the world ends (#demo-result) and is reloaded; the result screen comes back under the load cover
 //   R2  while the cover stands: the focus is on the cover (#408/#411 K1), Enter / Tab / Escape under it press nothing
@@ -33,6 +39,7 @@ import { TYPES } from './serve.mjs';
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, origin: { type: 'string', default: 'https://r0ze998.github.io' }, prefix: { type: 'string', default: '/wylls/' },
   lang: { type: 'string', default: 'en,ja' }, view: { type: 'string', default: '390x844,1440x900,667x375' }, shots: { type: 'string', default: '' },
+  query: { type: 'string', default: '' }, 'mute-game': { type: 'boolean', default: false },
 } });
 const say = (...a) => console.log(...a);
 const fails = [];
@@ -72,8 +79,8 @@ function countSigns() {
   };
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const ACTIVE = () => { const a = document.activeElement; return a?.id || (a?.dataset?.dr && `dr:${a.dataset.dr}`) || (a?.dataset?.du && `du:${a.dataset.du}`) || (a?.dataset?.demoReset && 'again') || a?.tagName; };
-const STATE = () => { const u = document.getElementById('demo-upright'); const a = document.activeElement; return { cover: !!document.getElementById('demo-cover'), result: !!document.getElementById('demo-result'), up: !!u && getComputedStyle(u).display !== 'none', active: a?.id || (a?.dataset?.dr && `dr:${a.dataset.dr}`) || (a?.dataset?.du && `du:${a.dataset.du}`) || (a?.dataset?.demoReset && 'again') || a?.tagName, clicks: globalThis.__clicks.slice() }; };
+const ACTIVE = () => { const a = document.activeElement; return a?.id || (a?.dataset?.dr && `dr:${a.dataset.dr}`) || (a?.dataset?.du && `du:${a.dataset.du}`) || (a?.dataset?.demoReset && 'again') || (a?.dataset?.dw && `dw:${a.dataset.dw}`) || a?.tagName; };
+const STATE = () => { const u = document.getElementById('demo-upright'); const a = document.activeElement; return { cover: !!document.getElementById('demo-cover'), result: !!document.getElementById('demo-result'), up: !!u && getComputedStyle(u).display !== 'none', active: a?.id || (a?.dataset?.dr && `dr:${a.dataset.dr}`) || (a?.dataset?.du && `du:${a.dataset.du}`) || (a?.dataset?.demoReset && 'again') || (a?.dataset?.dw && `dw:${a.dataset.dw}`) || a?.tagName, clicks: globalThis.__clicks.slice() }; };
 
 // the focused element's box against the window and the card's visible box (a 1-px slack for sub-pixel layout)
 const SIGHT = () => {
@@ -93,17 +100,20 @@ const FIRST = () => {
   return l.getBoundingClientRect().bottom - h.getBoundingClientRect().top + 16 > card.clientHeight ? 'demo-result-title' : 'dr:look';
 };
 const browser = await chromium.launch(muted({ headless: true }));
+const WAR = /(^|&)war=1(&|$)/.test(opt.query);
+const MUTE_GAME = () => { try { localStorage.setItem('ps-ffx:v1', JSON.stringify({ v: 1, muted: true })); localStorage.setItem('wylls-bgm:v1', JSON.stringify({ v: 1, on: false })); localStorage.setItem('wylls-bell:v1', JSON.stringify({ v: 1, on: false })); } catch { /* no storage: nothing plays either */ } };
 for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) {
   const [vw, vh] = view.split('x').map(Number), phone = vw < 1000, sideways = phone && vw > vh, tag = `${view} ${lang}`;
   const ctx = await browser.newContext({ viewport: { width: vw, height: vh }, isMobile: phone, hasTouch: phone, locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
   await ctx.route('**/*', route);
   await ctx.addInitScript(countSigns);
+  if (opt['mute-game']) await ctx.addInitScript(MUTE_GAME);
   offsite.length = 0;
   const page = await ctx.newPage();
   const errs = [];
   page.on('pageerror', e => errs.push(e.message));
   await page.addInitScript(() => { globalThis.__clicks = []; document.addEventListener('click', e => { const t = e.target; globalThis.__clicks.push(t?.dataset?.dr || t?.dataset?.demoReset || t?.dataset?.du || t?.tagName); }, true); });
-  await page.goto(`${o}${pre}frontier/index.html?lang=${lang}`);
+  await page.goto(`${o}${pre}frontier/index.html?lang=${lang}${opt.query ? `&${opt.query}` : ''}`);
   await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'attached', timeout: 40_000 });
   for (let i = 0; i < 200 && (await page.evaluate(() => !!document.getElementById('demo-cover'))); i++) await sleep(100);
   await page.evaluate(() => document.body.classList.add('dpl-sideways-ok'));
@@ -149,12 +159,18 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
     after = await page.evaluate(STATE);
     const first3 = await page.evaluate(FIRST);
     check(!after.up && after.active === first3, `${tag} R3 "Continue sideways anyway" pressed: the focus goes to ${first3 === 'dr:look' ? '"Keep looking"' : 'the headline (short card, fix-lp83)'} (${after.active})`);
-  } else check(after.active === 'dr:look', `${tag} R4 after the cover: the focus is on "Keep looking" (${after.active})`);
+  } else if (WAR) { const f = await page.evaluate(FIRST); check(after.active === f, `${tag} R4 after the cover: the focus is on ${f === 'dr:look' ? '"Keep looking"' : 'the headline (a war card taller than its view: resultFirstFocus)'} (${after.active})`); }
+  else check(after.active === 'dr:look', `${tag} R4 after the cover: the focus is on "Keep looking" (${after.active})`);
   const s0 = await page.evaluate(SIGHT);
   check(s0.ok, `${tag} R6 "Keep looking" focused in sight: in the window and the card's box, page unscrolled (${s0.why})`);
   const ring = [], sights = [];
   for (const k of ['Tab', 'Tab', 'Shift+Tab']) { await page.keyboard.press(k); ring.push(await page.evaluate(ACTIVE)); sights.push(await page.evaluate(SIGHT)); }
-  check(ring.join() === 'again,dr:look,again', `${tag} R4 Tab / Shift+Tab go round the result screen (${ring})`);
+  if (WAR) {
+    // (the war's ring: its parts' buttons (Skip while they run, All events, Replay), Same war again, New war, Keep looking)
+    const all = await page.evaluate(() => [...document.querySelectorAll('#demo-result button:not([disabled])')].map(b => b.dataset.dr ? `dr:${b.dataset.dr}` : b.dataset.demoReset ? 'again' : b.dataset.dw ? `dw:${b.dataset.dw}` : b.tagName));
+    check(ring.every(x => all.includes(x)) && new Set(ring.slice(0, 2)).size === 2 && ring[2] === ring[0] && all.filter(x => x === 'again').length === 2 && all.includes('dr:look'), `${tag} R4 Tab / Shift+Tab go round the war result screen (${ring}; its buttons ${all})`);
+    check(await page.evaluate(() => document.getElementById('demo-result')?.classList.contains('dr-war') && document.querySelectorAll('#demo-result [data-dw-part]').length === 4), `${tag} R7 (war) the reloaded screen is the war's: four parts`);
+  } else check(ring.join() === 'again,dr:look,again', `${tag} R4 Tab / Shift+Tab go round the result screen (${ring})`);
   check(sights.every(x => x.ok), `${tag} R6 after each Tab / Shift+Tab the focused button is in sight (${sights.map(x => x.why).join(' | ')})`);
   if (opt.shots) await page.screenshot({ path: join(opt.shots, `${view}-${lang}.png`) });
   const after0 = errs.slice(e0);
