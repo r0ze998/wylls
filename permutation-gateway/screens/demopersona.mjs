@@ -1,0 +1,388 @@
+// The walletless demo's WAR-mode PERSONA AIs (solo MVP PR 3, owner r0ze 2026-12-12 18:03 JST, wylls-solo-mvp-handoff.md §3
+// "PR 3"): six characters — the Oathkeeper, the Opportunist, the Backstabber, the Avenger, the Expander, the Mediator —
+// five of which are dealt to the five AI nations of a solo match (one is missing each match: a clue for PR 5's guess pin).
+// PURE, as demopact.mjs: no world, no clock, no DOM, no Math.random. The world (screens/personaworld.mjs, attached with the
+// pacts) keeps the minds, feeds them the events and asks these functions; every roll it passes in comes from the world seed.
+//
+// Prior art looked at (the 09:45 rule): Unciv's NextTurnAutomation / DiplomacyAutomation (github.com/yairm210/Unciv
+// core/src/com/unciv/logic/automation/civilization/: an opinion number per pair built from modifiers — "declared friendship
+// +", "betrayed us −", "you destroyed our city −" — with a personality per leader (Personality.kt: weights such as
+// `declareWar`, `loyal`, `aggressive`) that bias the same decisions), freeciv's AI diplomacy (github.com/freeciv/freeciv
+// ai/default/daidiplomacy.c: `pplayer->ai_common.love[]`, love up when gifted / allied, down when attacked; "countdown"
+// to war against the player that is winning the space race — dai_diplomacy_actions: "Stop the space race"), and
+// Civilization's "stop the runaway leader" pattern (the same daidiplomacy.c's war on the spaceship leader). Taken here:
+// one OPINION number per pair from named deltas (Unciv/freeciv love), the persona as a set of WEIGHTS over the same
+// decisions (Unciv Personality), and a coalition against the nation near a win (freeciv's space-race countdown) — over all
+// five win paths, not only one.
+//
+// What this module decides (the world does the moves):
+//   deal         dealPersonas: 5 of the 6 personas, no repeats, to the 5 AI nations from a seeded roll.
+//   opinion      opinion[a][b] ∈ [-100, 100], 0 at the start, moved by the handoff's deltas (OPINION); an Avenger betrayed
+//                by b holds −100 for b to the end (a grudge).
+//   threat       pathThreat / threatsOf / leaderOf: each nation's level on each win path — 'rising' (frac ≥ 0.5), 'near'
+//                (frac ≥ 0.75, or the path's own near step), 'check' (the last step / the hold counting down). Exported
+//                for PR 4's banners and map pulses: the same `frac` as goalhud.mjs raceModel / standingsModel (demowar.mjs
+//                pathFracs, which is that frac).
+//   betray       betrayalU: U = gain × 30 + thinness × 20 − opinion × 0.5 + betrayBias; wantsBetray: U > 50 inside the
+//                persona's window (else T ≥ 41), never from the last bell (T60) on.
+//   answer       wantsAccept / wantsExtend: opinion + a seeded roll against the persona's threshold, the leader's
+//                coalition pulling either way.
+//   exile        exileVoteOf (the T45 vote: the lowest opinion, or the nation near a win) and demodiplo.mjs exileTally.
+//   phrases      PHRASES (the handoff's twelve, JA/EN) + EMOJI; phraseFor / replyTo: what a persona says, seeded.
+
+import { EMOJI, NATIONS } from './demopact.mjs';
+import { pathFracs } from './demowar.mjs';
+import { PATH_KEYS } from './demowin.mjs';
+
+export { EMOJI };
+
+/** The six personas, in the handoff's order. */
+export const PERSONA_IDS = Object.freeze(['oathkeeper', 'opportunist', 'backstabber', 'avenger', 'expander', 'mediator']);
+
+/**
+ * The persona numbers (handoff PR 3's starting values, then tuned on `goal-playtest.mjs --war --paths all --world-seeds
+ * 1..40` — reports/solo-war-p3.md has the before/after). The handoff's own keys:
+ *   acceptAlly     the score an offer must reach (opinion + a roll of ±ROLL): higher = harder to win over.
+ *   offerAlly      the chance a look offers a pact.
+ *   betrayBias     added to the betrayal utility U (−999: never).
+ *   punishTraitor  the opinion lost of a nation that betrayed a third nation.
+ *   stopLeader     the chance it joins the coalition against a nation near a win.
+ *   extend         the chance it says yes to extending an alliance.
+ *   followStrongest (the Opportunist) offers to and favours the strongest nation; betrayWindow (the Backstabber)
+ *   [T from, T to]; grudge (the Avenger) keeps −100 for a betrayer; quietUntil (the Expander) no pacts before this T;
+ *   offersTruce (the Mediator) offers truces to nations at war with it.
+ * The war's own (not in the handoff; the moves the castle waves made before — liveworld goalWave, off in war):
+ *   captureFrom    the T from which it marches on castles it does not hold (null: never — it only retakes its own).
+ *   marchEvery     turns between two of its military looks.
+ */
+export const PERSONA = Object.freeze({
+  oathkeeper: Object.freeze({ acceptAlly: 10, offerAlly: 0.30, betrayBias: -999, punishTraitor: 60, stopLeader: 0.6, extend: 0.9, captureFrom: null, marchEvery: 5 }),
+  opportunist: Object.freeze({ acceptAlly: 0, offerAlly: 0.25, betrayBias: 35, punishTraitor: 10, stopLeader: 0.8, extend: 0.5, followStrongest: true, captureFrom: 45, marchEvery: 5 }),
+  backstabber: Object.freeze({ acceptAlly: -10, offerAlly: 0.45, betrayBias: 45, punishTraitor: 0, stopLeader: 0.4, extend: 0.8, betrayWindow: Object.freeze([41, 59]), captureFrom: 41, marchEvery: 4 }),
+  avenger: Object.freeze({ acceptAlly: 5, offerAlly: 0.20, betrayBias: 10, punishTraitor: 40, stopLeader: 0.5, extend: 0.7, grudge: true, captureFrom: null, marchEvery: 4 }),
+  expander: Object.freeze({ acceptAlly: 30, offerAlly: 0.05, betrayBias: 15, punishTraitor: 10, stopLeader: 0.3, extend: 0.4, quietUntil: 30, captureFrom: 30, marchEvery: 4 }),
+  mediator: Object.freeze({ acceptAlly: 0, offerAlly: 0.30, betrayBias: -20, punishTraitor: 30, stopLeader: 1.0, extend: 0.8, offersTruce: true, captureFrom: null, marchEvery: 6 }),
+});
+
+/** The personas' names: Japanese, and English as the reveal says them. */
+export const PERSONA_NAMES = Object.freeze({
+  en: Object.freeze({ oathkeeper: 'The Oathkeeper', opportunist: 'The Opportunist', backstabber: 'The Backstabber', avenger: 'The Avenger', expander: 'The Expander', mediator: 'The Mediator' }),
+  ja: Object.freeze({ oathkeeper: '誓約者', opportunist: '日和見', backstabber: '裏切り者', avenger: '復讐者', expander: '拡張家', mediator: '調停者' }),
+});
+
+/** The opinion deltas (handoff PR 3). */
+export const OPINION = Object.freeze({
+  /** An alliance made: both +15. Each turn of a standing alliance: both +2. */
+  pact: 15, allyTurn: 2,
+  /** A gift: +1 per 10 (troops or food), at most +20 a gift. */
+  giftPer10: 1, giftMax: 20,
+  /** A joint attack: the partner came +20, did not come −30. */
+  jointCame: 20, jointMissed: -30,
+  /** Damage taken: −1 per 10 troops lost, at most −40 a turn (a pair). A flag castle taken: −50. */
+  lossPer10: -1, lossTurnMax: -40, castle: -50,
+  /** Betrayed: −100 (the Avenger keeps it). A common enemy (both lost troops to the same nation in one turn): +10. */
+  betrayed: -100, commonEnemy: 10,
+  /** The bounds. */
+  min: -100, max: 100,
+});
+
+/** The betrayal utility's weights and the line it must pass (handoff PR 3). */
+export const BETRAY = Object.freeze({ gainX: 30, thinX: 20, opinionX: 0.5, over: 50, from: 41 });
+
+/** The threat levels' lines (handoff PR 4's table; `near` / `check` exported for its banners). */
+export const THREAT = Object.freeze({
+  /** frac ≥ rising: 'rising'; ≥ near: 'near'. */
+  rising: 0.5, near: 0.75,
+  /** The great work: ≥ economyCheck done is 'check' (the last caravans). */
+  economyCheck: 0.9,
+  /** The marker: held more than half is 'near'; ≤ holdLeft turns of its hold left is 'check'. */
+  holdLeft: 5,
+  /** The council: chosen once is 'near'; the next council within sessionIn turns is 'check'. */
+  sessionIn: 5,
+});
+export const LEVELS = Object.freeze([null, 'rising', 'near', 'check']);
+const rank = l => LEVELS.indexOf(l ?? null);
+
+/** The roll of an offer's answer (± this) — the score is opinion + roll. */
+export const ROLL = 25;
+
+/** The twelve set phrases (handoff PR 3), Japanese and English; phrase k is [k − 1]. No phrase says "I am human / AI". */
+export const PHRASES = Object.freeze({
+  ja: Object.freeze(['同盟しよう', 'あの国を一緒に叩こう', '信じて', '約束は守る', '裏切ったな', '助けて', '了解', '次はお前だ', '断る', '停戦しよう', '首位を止めよう', 'ありがとう']),
+  en: Object.freeze(['Alliance?', "Let's hit them together", 'Trust me', 'I keep my word', 'You betrayed me', 'Help', 'OK', "You're next", 'No', 'Truce?', 'Stop the leader', 'Thanks']),
+});
+/** Phrase numbers by meaning. */
+export const P = Object.freeze({ ally: 1, hit: 2, trust: 3, word: 4, betrayed: 5, help: 6, ok: 7, next: 8, no: 9, truce: 10, stop: 11, thanks: 12 });
+
+/** A phrase's words (a number 1..12, or an emoji as it is). */
+export const phraseText = (phrase, l = 'en') => (Number.isInteger(phrase) ? (PHRASES[l] ?? PHRASES.en)[phrase - 1] ?? '' : EMOJI.includes(phrase) ? phrase : '');
+
+// ------------------------------------------------------------------ the deal
+/** A seeded roll for tests and tools: `seedRand(seed)(k)` → 0..k−1 (mulberry32). The world uses its own seeded pick. */
+export function seedRand(seed) {
+  let a = (Number(seed) >>> 0) || 0x9e3779b9;
+  return k => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    const x = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    return k > 0 ? Math.floor(x * k) : 0;
+  };
+}
+
+/**
+ * The solo deal: the six personas shuffled by `rand` (rand(k) → 0..k−1), the first five to the five AI nations in nation
+ * order — no repeats, one missing. → an array of NATIONS: the player's slot null.
+ */
+export function dealPersonas(player, rand) {
+  const ids = [...PERSONA_IDS];
+  for (let i = ids.length - 1; i > 0; i--) { const j = rand(i + 1); [ids[i], ids[j]] = [ids[j], ids[i]]; }
+  const out = new Array(NATIONS).fill(null);
+  let k = 0;
+  for (let n = 0; n < NATIONS; n++) if (n !== player) out[n] = ids[k++];
+  return out;
+}
+/** The persona dealt to nobody this match. */
+export const missingPersona = personas => PERSONA_IDS.find(id => !personas.includes(id)) ?? null;
+
+// ------------------------------------------------------------------ opinions
+/** Fresh minds: `personas[n]` (null: the player); opinion[a][b] = 0; no grudges. */
+export function createMinds(personas) {
+  return { personas: [...personas], opinion: Array.from({ length: NATIONS }, () => new Array(NATIONS).fill(0)), grudge: Array.from({ length: NATIONS }, () => new Set()) };
+}
+const clamp = v => Math.max(OPINION.min, Math.min(OPINION.max, Math.round(v)));
+/** opinion[a][b] moved by d (an Avenger's grudge stays at −100). */
+export function addOpinion(m, a, b, d) {
+  if (a === b || !(a >= 0 && a < NATIONS) || !(b >= 0 && b < NATIONS)) return;
+  if (m.grudge[a].has(b)) { m.opinion[a][b] = OPINION.min; return; }
+  m.opinion[a][b] = clamp(m.opinion[a][b] + d);
+}
+export const opinionOf = (m, a, b) => m.opinion[a]?.[b] ?? 0;
+
+/**
+ * One event into the minds (the pact log's kinds and the world's own):
+ *   {kind: 'pact', a, b}               an alliance made: both +15;
+ *   {kind: 'ally-turn', a, b}           a turn of a standing alliance: both +2;
+ *   {kind: 'gift', a, b, troops, goods} b of a: +1 per 10, ≤ +20;
+ *   {kind: 'joint-came' | 'joint-missed', a, b}   a (who offered) of b (who accepted): +20 / −30;
+ *   {kind: 'castle', from, to}          to (who lost its castle) of from: −50 (an Avenger: a grudge);
+ *   {kind: 'betray', a, b}              b (betrayed) of a: −100 (an Avenger: a grudge, −100 to the end); every third nation
+ *                                       of a: −punishTraitor (its persona's; the player: none) — not when the betrayed was
+ *                                       exiled (`mark: 0`: no mark, no blame).
+ */
+export function opinionEvent(m, ev) {
+  const { kind, a, b } = ev;
+  if (kind === 'pact') { addOpinion(m, a, b, OPINION.pact); addOpinion(m, b, a, OPINION.pact); }
+  else if (kind === 'ally-turn') { addOpinion(m, a, b, OPINION.allyTurn); addOpinion(m, b, a, OPINION.allyTurn); }
+  else if (kind === 'gift') addOpinion(m, b, a, Math.min(OPINION.giftMax, Math.floor(((Number(ev.troops) || 0) + (Number(ev.goods) || 0)) / 10) * OPINION.giftPer10));
+  else if (kind === 'joint-came') addOpinion(m, a, b, OPINION.jointCame);
+  else if (kind === 'joint-missed' && !ev.betrayed) addOpinion(m, a, b, OPINION.jointMissed);
+  else if (kind === 'castle') {
+    addOpinion(m, ev.to, ev.from, OPINION.castle);
+    // (the Avenger hunts whoever took its castle to the end, as a betrayer)
+    if (PERSONA[m.personas[ev.to]]?.grudge && ev.from >= 0 && ev.from < NATIONS) { m.grudge[ev.to].add(ev.from); m.opinion[ev.to][ev.from] = OPINION.min; }
+  }
+  else if (kind === 'betray') {
+    addOpinion(m, b, a, OPINION.betrayed);
+    if (PERSONA[m.personas[b]]?.grudge) { m.grudge[b].add(a); m.opinion[b][a] = OPINION.min; }
+    // (breaking a pact with an exiled nation carries no mark, and the others do not hold it against the breaker)
+    if (ev.mark !== 0) for (let c = 0; c < NATIONS; c++) if (c !== a && c !== b) addOpinion(m, c, a, -(PERSONA[m.personas[c]]?.punishTraitor ?? 0));
+  }
+}
+
+/**
+ * A turn's damage into the minds: `losses` = `[{from, to, troops}]` (who lost how many to whom this turn). Each victim of
+ * a pair −1 per 10 troops, at most −40 a turn; two victims of the same nation in the same turn +10 each other.
+ */
+export function lossTurn(m, losses) {
+  const by = new Map();
+  for (const x of losses ?? []) {
+    if (!(x.troops > 0) || x.from === x.to) continue;
+    const k = `${x.from}>${x.to}`;
+    by.set(k, { from: x.from, to: x.to, troops: (by.get(k)?.troops ?? 0) + x.troops });
+  }
+  const victims = new Map();
+  for (const x of by.values()) {
+    addOpinion(m, x.to, x.from, Math.max(OPINION.lossTurnMax, Math.floor(x.troops / 10) * OPINION.lossPer10));
+    victims.set(x.from, [...(victims.get(x.from) ?? []), x.to]);
+  }
+  for (const vs of victims.values()) for (const a of vs) for (const b of vs) if (a !== b) addOpinion(m, a, b, OPINION.commonEnemy);
+}
+
+// ------------------------------------------------------------------ threats (the five paths; PR 4 reuses these)
+/**
+ * One path's level for one nation: `x` = a demowar.mjs pathFracs row (`{path, frac, k?, need?, held?, hold?}`), `g` = the
+ * goal record (for the territory's hold count and the council's next session), `bell` = now. → null | 'rising' | 'near' | 'check'.
+ *   territory    check: holds the need's castles (the last ones counting down); near: frac ≥ 0.75, or need − 1 held long.
+ *   science      check: one tech short and its research over half (`sciPart`, the world's; the page has none) — or none
+ *                short; near: one tech short (2/3).
+ *   economy      check: ≥ 90 %; near: ≥ 75 %.
+ *   exploration  check: ≤ holdLeft turns of the hold left; near: more than half held.
+ *   diplomacy    check: chosen once and the next council within sessionIn turns; near: chosen once.
+ */
+export function pathThreat(x, { g = null, bell = null, sciPart = null, nation = null } = {}) {
+  if (!x || !(x.frac > 0)) return null;
+  const f = x.frac;
+  let near = f >= THREAT.near, check = f >= 1;
+  if (x.path === 'territory') {
+    const pr = (g?.progress ?? []).find(y => y.nation === nation), need = x.need ?? 0;
+    if (need > 0 && (x.k ?? 0) >= need) check = true;
+    if (need > 0 && (pr?.capturedLong ?? 0) >= need - 1 && need > 1) near = true;
+  } else if (x.path === 'science') {
+    const need = x.need ?? 3;
+    if ((x.k ?? 0) >= need - 1) { near = true; if (sciPart !== null && sciPart >= 0.5) check = true; }
+  } else if (x.path === 'economy') {
+    if (f >= THREAT.economyCheck) check = true;
+  } else if (x.path === 'exploration') {
+    const hold = x.hold ?? 0, held = x.held ?? 0;
+    if (hold > 0 && held * 2 > hold) near = true;
+    if (hold > 0 && held > 0 && hold - held <= THREAT.holdLeft) check = true;
+  } else if (x.path === 'diplomacy') {
+    near = true;
+    const next = g?.diplomacy?.nextSession;
+    if (Number.isInteger(next) && Number.isInteger(bell) && next - bell <= THREAT.sessionIn) check = true;
+  }
+  return check ? 'check' : near ? 'near' : f >= THREAT.rising ? 'rising' : null;
+}
+
+/**
+ * Every nation's threat (pure, from the goal record `g` at `bell`): `[{nation, level, path, frac, paths: [{path, frac,
+ * level}]}]` — `level`/`path`: the highest level over its paths (then the higher frac, then PATH_KEYS order).
+ * `sciPart[n]`: the world's share of the research toward nation n's next tech (optional).
+ */
+export function threatsOf(g, bell, { sciPart = null } = {}) {
+  const out = [];
+  for (let n = 0; n < NATIONS; n++) {
+    const paths = pathFracs(g, n).map(x => ({ path: x.path, frac: x.frac, level: pathThreat(x, { g, bell, nation: n, sciPart: x.path === 'science' && sciPart ? sciPart[n] ?? null : null }) }));
+    const top = [...paths].sort((a, b) => rank(b.level) - rank(a.level) || b.frac - a.frac || PATH_KEYS.indexOf(a.path) - PATH_KEYS.indexOf(b.path))[0] ?? null;
+    out.push({ nation: n, level: top?.level ?? null, path: top?.path ?? null, frac: top?.frac ?? 0, paths });
+  }
+  return out;
+}
+
+/** The nation the others stop: the highest level of 'near' or 'check' (then the higher frac, then the lower nation), or null. */
+export function leaderOf(threats, { not = null } = {}) {
+  return [...(threats ?? [])].filter(t => rank(t.level) >= rank('near') && t.nation !== not)
+    .sort((a, b) => rank(b.level) - rank(a.level) || b.frac - a.frac || a.nation - b.nation)[0] ?? null;
+}
+/** Whether a level is 'near' or above. */
+export const isNear = l => rank(l) >= rank('near');
+
+/** The strongest nation by its best path's frac (then the lower nation), among `among` (nations). */
+export function strongestOf(threats, among) {
+  return [...(threats ?? [])].filter(t => among.includes(t.nation)).sort((a, b) => b.frac - a.frac || a.nation - b.nation)[0]?.nation ?? null;
+}
+
+// ------------------------------------------------------------------ decisions
+/** The betrayal utility (handoff PR 3): gain × 30 + thinness × 20 − opinion × 0.5 + betrayBias. gain, thin ∈ [0, 1]. */
+export const betrayalU = ({ gain = 0, thin = 0, opinion = 0, bias = 0 }) => gain * BETRAY.gainX + thin * BETRAY.thinX - opinion * BETRAY.opinionX + bias;
+
+/** Whether persona `id` betrays at match turn T with utility U: U > 50 inside its window (else T ≥ 41), never from `lastBell` on. */
+export function wantsBetray(id, { T, U, lastBell = 60 }) {
+  const p = PERSONA[id];
+  if (!p || p.betrayBias <= -999 || !Number.isInteger(T) || T >= lastBell) return false;
+  const [lo, hi] = p.betrayWindow ?? [BETRAY.from, lastBell - 1];
+  return T >= lo && T <= hi && U > BETRAY.over;
+}
+
+/**
+ * Whether persona `id` takes an offer of `kind` from `from`: opinion + roll (±ROLL, the world's seeded roll in
+ * [−ROLL, ROLL]) + the coalition's pull ≥ acceptAlly. `leader`: the nation near a win (or null); `stop`: whether this AI
+ * joined the coalition against it; `strongest`: the strongest other nation (the Opportunist's favourite); `T`.
+ */
+export function acceptScore(id, { kind = 'ally', opinion = 0, roll = 0, leader = null, stop = false, from, strongest = null, T = 0 }) {
+  const p = PERSONA[id];
+  if (!p) return -Infinity;
+  let s = opinion + roll;
+  if (kind === 'truce') s += 15;
+  if (kind === 'joint') s += 10;
+  if (p.quietUntil && T < p.quietUntil) s -= 40;
+  if (p.followStrongest && from === strongest) s += 25;
+  if (leader !== null && stop) s += from === leader ? (p.followStrongest ? 0 : -45) : 15;
+  return s;
+}
+export const wantsAccept = (id, o) => acceptScore(id, o) >= (PERSONA[id]?.acceptAlly ?? Infinity);
+
+/** Whether persona `id` says yes to an alliance's extension: its `extend` chance (roll 0..99), not with a nation it stops, not below −20. */
+export function wantsExtend(id, { roll = 0, opinion = 0, partnerIsLeader = false, stop = false }) {
+  const p = PERSONA[id];
+  if (!p || opinion < -20 || (partnerIsLeader && stop)) return false;
+  return roll < Math.round(p.extend * 100);
+}
+
+/**
+ * Who persona `id` (nation n) offers a pact to now, or null: `open` = the nations it may offer to (no pact, no mark); the
+ * Opportunist the strongest; while stopping a leader, never the leader; else the highest opinion (+ `jitter`, then the
+ * lower nation).
+ * The kind: a truce for the Mediator toward a nation it has fought (opinion < 0), else an alliance.
+ */
+export function offerChoice(m, n, { open, leader = null, stop = false, strongest = null, T = 0, jitter = null }) {
+  const id = m.personas[n], p = PERSONA[id];
+  if (!p || (p.quietUntil && T < p.quietUntil)) return null;
+  let list = open.filter(x => x !== n && !(stop && x === leader));
+  if (!list.length) return null;
+  if (p.followStrongest && strongest !== null && list.includes(strongest)) list = [strongest];
+  // (`jitter[x]`: the world's seeded 0..9 a nation — equal opinions do not always fall to the lowest nation)
+  const score = x => opinionOf(m, n, x) + (jitter?.[x] ?? 0);
+  const to = [...list].sort((a, b) => score(b) - score(a) || a - b)[0];
+  if (opinionOf(m, n, to) < -30 && !p.offersTruce) return null;
+  return { to, kind: p.offersTruce && opinionOf(m, n, to) < 0 ? 'truce' : 'ally' };
+}
+
+/** A nation's vote at the T45 exile vote (AI): the nation near a win (not itself) if any, else its lowest opinion (then the lower nation). */
+export function exileVoteOf(m, n, { leader = null } = {}) {
+  if (leader !== null && leader !== n) return leader;
+  const others = Array.from({ length: NATIONS }, (_, x) => x).filter(x => x !== n);
+  return others.sort((a, b) => opinionOf(m, n, a) - opinionOf(m, n, b) || a - b)[0];
+}
+
+/** An answer's reply delay: 1 or 2 turns (r: the world's seeded roll, any integer). */
+export const replyDelay = r => 1 + (Math.abs(Math.trunc(r)) % 2);
+
+// ------------------------------------------------------------------ phrases
+/**
+ * What persona `id` says (a phrase number or an emoji) in a situation, seeded by `roll` (0..99):
+ *   offer-ally, offer-truce, offer-joint, accept, decline, betrayed, stop, thanks, came, missed, help.
+ */
+export function phraseFor(id, what, roll = 0) {
+  const r = Math.abs(Math.trunc(roll)) % 100;
+  switch (what) {
+    case 'offer-ally': return id === 'backstabber' && r < 50 ? P.trust : P.ally;
+    case 'offer-truce': return P.truce;
+    case 'offer-joint': return P.hit;
+    case 'accept': return id === 'oathkeeper' ? P.word : id === 'backstabber' ? P.trust : r < 50 ? P.ok : '🤝';
+    case 'decline': return id === 'expander' && r < 50 ? '👎' : P.no;
+    case 'betrayed': return id === 'avenger' ? P.next : r < 50 ? P.betrayed : '😠';
+    case 'stop': return P.stop;
+    case 'thanks': return r < 50 ? P.thanks : '🙏';
+    case 'came': return id === 'oathkeeper' ? P.word : '👍';
+    case 'missed': return '👎';
+    case 'help': return P.help;
+    default: return null;
+  }
+}
+
+/**
+ * Persona `id`'s answer to a phrase `said` by another nation (seeded `roll` 0..99): `opinion` of the speaker, `allied`
+ * (a pact with it), `stop` (in the coalition against a leader), `leader` (whether the speaker is that leader). → a phrase /
+ * emoji, or null (no answer).
+ */
+export function replyTo(id, said, { roll = 0, opinion = 0, allied = false, stop = false, leader = false } = {}) {
+  const r = Math.abs(Math.trunc(roll)) % 100, warm = opinion >= 10 || allied;
+  switch (said) {
+    case P.ally: case P.truce: return null;   // (an offer's words: the offer itself is answered)
+    case P.hit: return warm && !leader ? P.ok : P.no;
+    case P.trust: return id === 'oathkeeper' ? (warm ? P.word : '👎') : id === 'backstabber' ? P.trust : warm ? '👍' : r < 50 ? '👎' : null;
+    case P.word: return warm ? (id === 'oathkeeper' ? P.word : '👍') : id === 'avenger' ? '😠' : null;
+    case P.betrayed: return id === 'backstabber' ? (r < 50 ? P.trust : null) : id === 'avenger' ? P.next : r < 50 ? '😠' : null;
+    case P.help: return allied ? P.ok : warm && r < 50 ? '🙏' : P.no;
+    case P.ok: case P.thanks: return warm && r < 50 ? '👍' : null;
+    case P.next: return id === 'avenger' || id === 'expander' ? P.next : '😠';
+    case P.no: return r < 30 ? '👎' : null;
+    case P.stop: return leader ? P.no : stop || id === 'mediator' ? P.ok : id === 'opportunist' ? (r < 50 ? P.ok : null) : r < 30 ? '👍' : null;
+    case '👍': case '🤝': case '🙏': return warm ? '👍' : null;
+    case '👎': case '😠': case '⚔️': return id === 'avenger' || id === 'expander' ? '⚔️' : opinion < 0 ? '😠' : null;
+    default: return null;
+  }
+}

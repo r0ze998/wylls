@@ -27,8 +27,8 @@
 //   betray       a member ends a pact at once: the bits drop, so the betrayer's hosts on the partner's land fight in
 //                the next resolve. The betrayer carries the TRAITOR'S MARK `traitorBells` turns: no new pacts, and its
 //                defence × traitorDefBps (liveworld.mjs: its resident hosts' losses in a battle × 1/0.7). Breaking a
-//                pact with an EXILED nation leaves no mark (the exile vote itself is PR 3: `exiled` and its defence
-//                hook only).
+//                pact with an EXILED nation leaves no mark (the T45 exile vote: PR 3, screens/personaworld.mjs with
+//                demodiplo.mjs exileTally, writes `exiled` through exile()).
 //   joint        two ALLIES name a flag castle and an arrival turn at least `jointMinLead` turns ahead; at most
 //                `jointMax` joint attacks of a nation at once. At its turn the world looks whether the partner (the
 //                nation that accepted) had a host arrive at that castle by then: came / missed.
@@ -61,9 +61,9 @@ export const PACT_KINDS = Object.freeze(['ally', 'truce']);
 export const OFFER_KINDS = Object.freeze(['ally', 'truce', 'joint']);
 export const LOG_KINDS = Object.freeze(['offer', 'accept', 'decline', 'pact', 'extend', 'expire', 'truce', 'joint', 'joint-came', 'joint-missed',
   'gift', 'betray', 'exile-vote', 'exiled', 'last-bell', 'say']);
-/** The ops of POST /gw/f/sample/pact. */
-export const OPS = Object.freeze(['offer', 'accept', 'decline', 'extend', 'joint', 'gift', 'betray', 'say']);
-/** The set phrases (PR 3 fills their words) and the emoji a `say` may carry. */
+/** The ops of POST /gw/f/sample/pact ('vote': the T45 exile vote, PR 3 — screens/personaworld.mjs). */
+export const OPS = Object.freeze(['offer', 'accept', 'decline', 'extend', 'joint', 'gift', 'betray', 'say', 'vote']);
+/** The set phrases (their words: demopersona.mjs PHRASES, PR 3) and the emoji a `say` may carry. */
 export const PHRASES = 12;
 export const EMOJI = Object.freeze(['👍', '👎', '🤝', '⚔️', '😠', '🙏']);
 
@@ -139,6 +139,7 @@ export const WHY = {
     NoGoods: () => 'Not enough food in the village',
     BadPhrase: () => 'Pick a phrase',
     Over: () => 'The match is over',
+    VoteClosed: () => 'The exile vote is over',
   },
   ja: {
     BadData: () => 'ここでは選べません',
@@ -167,6 +168,7 @@ export const WHY = {
     NoGoods: () => '村の食料が足りません',
     BadPhrase: () => '定型句を選んでください',
     Over: () => '試合は終わりました',
+    VoteClosed: () => '追放投票は終わりました',
   },
 };
 /** A refusal `{ok: false, code, why: {en, ja}, ...args}`. */

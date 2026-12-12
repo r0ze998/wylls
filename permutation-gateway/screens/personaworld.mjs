@@ -1,0 +1,434 @@
+// The war's PERSONA AIs in the sample world (solo MVP PR 3; the rules: screens/demopersona.mjs). Attached with the pacts
+// (screens/pactworld.mjs attachPacts) and so built into the same lazily fetched file, frontier/demo-pacts.js (?war=1
+// only): the classic page's first load carries none of it.
+//
+// What the world does here, every npc step of the match: it deals the personas (5 of 6, from the world seed), feeds the
+// minds (the pact log, the turn's battle losses, castles taken, the alliances standing), finds the nation near a win on
+// any of the five paths (demopersona.mjs threatsOf / leaderOf over the goal record — the card's own frac), and then lets
+// each AI nation act as its persona: answer offers (1–2 turns later), offer pacts and joint attacks (to the player and
+// to each other), say yes or no to extensions, betray inside its window, march — on the castles of the nation near a
+// win, on its caravan road, on the marker, on a grudge, to retake its own castle, or (the land-hungry personas) on castles
+// it does not hold —, and speak in the twelve set phrases. At T45 (the second council) it holds the EXILE VOTE. The
+// periodic castle waves (liveworld goalWave) stay off in war: these marches are the AI's military.
+//
+// Determinism: every roll is the world's seeded `pick` (no Math.random); the player's acts come only through
+// POST /gw/f/sample/pact — a save replays the same match.
+import * as PA from './demopact.mjs';
+import * as PE from './demopersona.mjs';
+import { exileTally } from './demodiplo.mjs';
+import { favours } from './demowin.mjs';
+import { tileHex, hexDistance } from '../../permutation-server/web/frontier/fgeo.mjs';
+
+const NATIONS = PA.NATIONS, key = (p, q) => `${p},${q}`;
+
+/** The marches' numbers (the war's own; tuned on goal-playtest --war, reports/solo-war-p3.md). */
+export const PERSONA_WAR = Object.freeze({
+  /** A march's troops at most: base + perTurn × T (the AI's budget grows over the match, as the waves did). */
+  marchBase: 100, marchPerTurn: 3,
+  /** Troops wanted against a defence: defenders × overBps / 10 000 + overAdd, at least minTroops. */
+  overBps: 13_000, overAdd: 40, minTroops: 100,
+  /** Persona hosts a nation keeps in the field at most (the rest of its hosts are its village's own). */
+  maxHosts: 5,
+  /** The first military look (T) and diplomacy looks every `lookEvery` turns. */
+  marchFrom: 8, lookEvery: 3,
+  /** An AI's joint attack on a leader's castle: arriving this many turns ahead. */
+  jointLead: 5,
+  /** The marker's holder is contested from this many turns of its hold (an expedition walks there in several marches). */
+  markerFrom: 4,
+  /** The great work furthest on is blocked on its road from this share (the others are not). */
+  roadFrom: 0.85,
+  /** (the council) The chance a persona other than the Mediator withholds its vote from a nation it stops. */
+  withholdPct: 50,
+  /** A marker contest may take this many times a march's budget (the holder's expedition is 300 strong). */
+  markerX: 2,
+});
+
+/**
+ * `ctx`: the world's (as attachPacts gets it, with `rec` — the goal record now); `PACT`: the pacts' state; `jointMarch`:
+ * attachPacts's own (an AI partner of a joint attack marches). → the hooks attachPacts calls.
+ */
+export function attachPersonas(ctx, PACT, { jointMarch }) {
+  const { WAR, GOAL, R, hostId, provinces, pick, put } = ctx, { ES, MILLI } = R;
+  /** The marches' numbers: PERSONA_WAR, under a measurement's `war.persona` overrides (goal-playtest --war-json). */
+  const PW = { ...PERSONA_WAR, ...(WAR.persona && typeof WAR.persona === 'object' ? WAR.persona : {}) };
+  const S = { minds: null, personas: null, cursor: 0, losses: [], holders: null, intents: [], stop: new Map(), leader: null, said: new Set(),
+    exile: { done: false, player: null, result: null }, hosts: new Map(), contest: new Map(), road: null, seq: new Map(), log: [], threats: null };
+  const roll = (n, ...k) => pick(n, 'persona', ...k);
+  const isAi = n => n !== GOAL.player && n >= 0 && n < NATIONS;
+  const villageOf = n => ctx.all().find(H => H.npc && H.faction === n) ?? null;
+  const allied = (a, b, bell) => !!PA.pactOf(PACT, a, b, bell);
+
+  /**
+   * (D-solo-war-p3-1: PR 1's pace jitter, owner Q-SW1-1 (a), for science) An AI nation that favours science waits its
+   * 0..paceJitter turns (liveworld warDelay: the same seeded pick) before it pledges — but its village kept making science
+   * meanwhile and pledged the whole stock at the end of the wait, so every science nation still learned at the same turn
+   * (Borealis and Ember shared T65 in most matches). Its science made during the wait is dropped, as the other paths'
+   * budgets do not grow while they wait (liveworld econStep).
+   */
+  function scienceWait(b, t, T) {
+    if (!(WAR.paceJitter > 0)) return;
+    for (const H of ctx.all()) {
+      if (!H.npc || !isAi(H.faction) || !favours(H.faction, 'science') || T >= pick(WAR.paceJitter + 1, 'war-pace', H.faction)) continue;
+      R.settleHolding(H, Math.floor(t));
+      H.stores[R.RES.Science].value = 0;
+    }
+  }
+  /** The deal, once the match has a player and a posting. */
+  function init() {
+    if (S.minds || GOAL.player === null || GOAL.posted === null) return;
+    S.personas = PE.dealPersonas(GOAL.player, k => roll(k, 'deal', k));
+    S.minds = PE.createMinds(S.personas);
+  }
+  const say = (from, to, phrase, b) => { if (phrase !== null && phrase !== undefined) PA.say(PACT, { from, to, phrase, bell: b }); };
+  const later = (at, x) => S.intents.push({ at, ...x });
+
+  // ---------------------------------------------------------------- what the world looks like this turn
+  /** One pass over the land: every nation's standing troops, the troops on each tile, where each persona host is. */
+  function survey() {
+    const troops = new Array(NATIONS).fill(0), at = new Map(), where = new Map();
+    for (const pv of provinces.values()) for (const e of pv.entries) {
+      if (e.state !== ES.ROSTER || e.troops <= 0 || !(e.faction >= 0 && e.faction < NATIONS)) continue;
+      const k = Math.floor(e.troops / MILLI);
+      troops[e.faction] += k;
+      const tk = `${pv.p},${pv.q},${e.tile}`, m = at.get(tk) ?? new Array(NATIONS).fill(0);
+      m[e.faction] += k; at.set(tk, m);
+      if (S.hosts.has(String(e.id))) where.set(String(e.id), { pv, e });
+    }
+    for (const id of [...S.hosts.keys()]) if (!where.has(id)) S.hosts.delete(id);
+    return { troops, at, where };
+  }
+  /** The troops standing on a tile that would fight nation n (not its own, not its pact partners'). */
+  const foesAt = (W, n, d, b) => (W.at.get(`${d.p},${d.q},${d.tile}`) ?? []).reduce((s, k, f) => s + (f !== n && !allied(n, f, b) ? k : 0), 0);
+  const budget = T => PW.marchBase + PW.marchPerTurn * Math.max(0, T);
+  const want = foes => Math.max(PW.minTroops, Math.ceil((foes * PW.overBps) / 10_000) + (foes > 0 ? PW.overAdd : 0));
+
+  /** A march of nation n's persona host (an idle one at home, else a new one) on `dest` with `troops`. → the march's answer. */
+  function send(W, n, dest, troops, b, t, what) {
+    const H = villageOf(n);
+    if (!H || !dest) return { ok: false, code: 'NoVillage' };
+    const pv = provinces.get(key(H.p, H.q));
+    let e = null, id = null;
+    for (const [hid, x] of W.where) if (x.e.faction === n && x.pv === pv && x.e.tile === H.tile && !ctx.inTransit(H, x.e.id)) { e = x.e; id = x.e.id; break; }
+    if (e) {
+      if (e.troops < troops * MILLI) { e.troops = troops * MILLI; e.staminaValue = R.STAMINA_CAP; e.staminaBell = b; pv.rosterEpoch++; }
+    } else {
+      const mine = [...S.hosts.values()].filter(x => x === n).length;
+      const roster = pv.entries.filter(x => x.state === ES.ROSTER || x.state === ES.MUSTER_PENDING);
+      if (mine >= PW.maxHosts || roster.length >= R.PROVINCE_HOST_CAP || roster.filter(x => x.faction === n).length >= R.FACTION_RESIDENT_CAP || !pv.entries.some(x => x.state === ES.FREE) || !H.transit.some(x => !x)) {
+        S.log.push({ kind: 'march', bell: b, nation: n, what, dest, ok: false, code: 'Full' });
+        return { ok: false, code: 'Full' };
+      }
+      const seq = (S.seq.get(n) ?? 0) + 1;
+      S.seq.set(n, seq);
+      id = hostId({ p: H.p, q: H.q, site: H.site, gen: 0, seq: 1_000 + seq });
+      const i = put(pv, { id, faction: n, unit: 0, tile: H.tile, state: ES.ROSTER, troops: troops * MILLI, staminaValue: R.STAMINA_CAP, staminaBell: b, dealtBps: R.dealtBps(n, false), readyBell: b, fromBell: b });
+      pv.rosterEpoch++;
+      e = pv.entries[i];
+      S.hosts.set(String(id), n);
+      W.where.set(String(id), { pv, e });
+    }
+    const r = ctx.scriptMarch(H, id, pv, e, { p: dest.p, q: dest.q, tile: dest.tile }, b, t);
+    S.log.push({ kind: 'march', bell: b, nation: n, what, dest: { p: dest.p, q: dest.q, tile: dest.tile }, troops, ok: r.ok, code: r.code ?? null, arrive: r.arrive ?? null });
+    return r;
+  }
+
+  // ---------------------------------------------------------------- the minds
+  /** The pact log since the last look, the turn's losses, the castles taken, a turn of every alliance → the opinions. */
+  function feed(g, b) {
+    const m = S.minds;
+    for (; S.cursor < PACT.log.length; S.cursor++) {
+      const x = PACT.log[S.cursor];
+      if (x.kind === 'pact' || x.kind === 'gift' || x.kind === 'joint-came' || x.kind === 'joint-missed') PE.opinionEvent(m, x);
+      else if (x.kind === 'betray') PE.opinionEvent(m, { kind: 'betray', a: x.a, b: x.b, mark: x.mark });
+      // (reactions: the AI betrayed answers; an AI given a gift thanks; a joint attack's offerer says how it went)
+      if (x.kind === 'betray' && isAi(x.b)) later(b + PE.replyDelay(roll(2, 'rb', x.bell, x.a, x.b)), { what: 'say', from: x.b, to: x.a, phrase: PE.phraseFor(S.personas[x.b], 'betrayed', roll(100, 'pb', x.bell, x.b)) });
+      if (x.kind === 'gift' && isAi(x.b)) later(b + PE.replyDelay(roll(2, 'rg', x.bell, x.a)), { what: 'say', from: x.b, to: x.a, phrase: PE.phraseFor(S.personas[x.b], 'thanks', roll(100, 'pg', x.bell, x.b)) });
+      if ((x.kind === 'joint-came' || x.kind === 'joint-missed') && isAi(x.a)) say(x.a, x.b, PE.phraseFor(S.personas[x.a], x.kind === 'joint-came' ? 'came' : 'missed', roll(100, 'pj', x.joint)), b);
+    }
+    PE.lossTurn(m, S.losses.splice(0));
+    const now = (g.castles ?? []).map(c => c.holder);
+    if (S.holders) now.forEach((h, i) => {
+      const was = S.holders[i];
+      if (h === was || !(h >= 0 && h < NATIONS)) return;
+      if (was >= 0 && was < NATIONS) {
+        PE.opinionEvent(m, { kind: 'castle', from: h, to: was });
+        // (an AI that lost a castle asks its allies for help)
+        if (isAi(was)) for (const p of PACT.pacts) if (p.kind === 'ally' && b < p.end && (p.a === was || p.b === was)) { say(was, p.a === was ? p.b : p.a, PE.P.help, b); break; }
+      }
+    });
+    S.holders = now;
+    for (const p of PACT.pacts) if (p.kind === 'ally' && b < p.end && b > p.from) PE.opinionEvent(m, { kind: 'ally-turn', a: p.a, b: p.b });
+  }
+  /**
+   * The nations near a win and who stops them: every AI rolls its `stopLeader` chance once for each nation at 'near' or
+   * 'check' (again when its level rises). `S.leader` = the top one (demopersona leaderOf); `S.stop[n]` = the nations n
+   * stops. The marker's holder (held ≥ markerFrom turns) is a target of its own: an expedition takes turns to walk there.
+   */
+  function coalition(g, b) {
+    S.threats = PE.threatsOf(g, b);
+    if (S.road === null) S.road = S.threats.filter(t => (t.paths.find(y => y.path === 'economy')?.frac ?? 0) >= PW.roadFrom).sort((a, c) => c.frac - a.frac || a.nation - c.nation)[0]?.nation ?? null;
+    const L = PE.leaderOf(S.threats);
+    S.leader = L ? { nation: L.nation, level: L.level, path: L.path } : null;
+    const x = g.exploration, marker = x?.holder ?? null;
+    const hot = S.threats.filter(t => PE.isNear(t.level)).map(t => ({ nation: t.nation, level: t.level }));
+    if (marker !== null && (x.held ?? 0) >= PW.markerFrom && !hot.some(t => t.nation === marker)) hot.push({ nation: marker, level: 'marker' });
+    for (let n = 0; n < NATIONS; n++) {
+      if (!isAi(n)) continue;
+      const p = PE.PERSONA[S.personas[n]], was = S.stop.get(n) ?? new Map(), now = new Map();
+      for (const h of hot) {
+        if (h.nation === n) continue;
+        const k = `${h.nation}:${h.level}`;
+        const yes = was.has(h.nation) && was.get(h.nation).k === k ? was.get(h.nation).yes : roll(100, 'stop', n, h.nation, h.level, b) < Math.round(p.stopLeader * 100);
+        now.set(h.nation, { k, yes });
+        // (the Mediator and the Opportunist rally the others, once a nation)
+        const said = `${n}>${h.nation}`;
+        if (yes && h.level !== 'marker' && (S.personas[n] === 'mediator' || S.personas[n] === 'opportunist') && !S.said.has(said)) { S.said.add(said); say(n, null, PE.P.stop, b); }
+      }
+      S.stop.set(n, now);
+    }
+  }
+  /** The nations AI n stops now, the top threat first. */
+  const stops = n => S.threats ? [...(S.stop.get(n) ?? [])].filter(([, v]) => v.yes).map(([x]) => x).sort((a, c) => (S.threats[c].level === 'check') - (S.threats[a].level === 'check') || S.threats[c].frac - S.threats[a].frac || a - c) : [];
+  /** The nation AI n stops first (or null): the one it turns down, votes out and will not extend with. */
+  const stopping = n => stops(n).find(x => PE.isNear(S.threats[x].level)) ?? null;
+  const strongest = n => PE.strongestOf(S.threats, Array.from({ length: NATIONS }, (_, x) => x).filter(x => x !== n));
+
+  // ---------------------------------------------------------------- answers, extensions, offers, betrayals
+  /** AI n's answer to each offer addressed to it, 1–2 turns after it came. */
+  function answers(n, b, t, T) {
+    for (const o of [...PACT.offers]) {
+      if (o.to !== n || b < o.bell + PE.replyDelay(pick(2, 'pact-delay', o.id, o.bell))) continue;
+      const id = S.personas[n], L = stopping(n);
+      const yes = PE.wantsAccept(id, { kind: o.kind, opinion: PE.opinionOf(S.minds, n, o.from), roll: roll(2 * PE.ROLL + 1, 'yes', o.id) - PE.ROLL, leader: L, stop: L !== null, from: o.from, strongest: strongest(n), T });
+      const r = PA.answer(PACT, { id: o.id, by: n, yes, bell: b });
+      if (!r.ok) continue;
+      say(n, o.from, PE.phraseFor(id, yes ? 'accept' : 'decline', roll(100, 'pa', o.id)), b);
+      if (r.joint) jointMarch(r.joint, b, t);
+    }
+  }
+  /** The AI members' answers to the alliances that ask "extend?" this turn. */
+  function extensions(asks, b) {
+    for (const p of asks) for (const n of [p.a, p.b]) {
+      if (!isAi(n)) continue;
+      const other = n === p.a ? p.b : p.a, L = stopping(n);
+      if (PE.wantsExtend(S.personas[n], { roll: roll(100, 'ext', p.id, n), opinion: PE.opinionOf(S.minds, n, other), partnerIsLeader: L === other, stop: L !== null })) PA.extend(PACT, { id: p.id, by: n, bell: b });
+    }
+  }
+  /** The castle a betrayal (or the leader's fall) would give nation n: the partner's own flag castle when n can take it now. */
+  function castleGain(W, g, n, m, b, T) {
+    const c = (g.castles ?? []).find(x => x.nation === m && x.holder === m);
+    if (!c) return null;
+    const foes = (W.at.get(`${c.p},${c.q},${c.tile}`) ?? [])[m] ?? 0;
+    return want(foes) <= budget(T) ? c : null;
+  }
+  /** AI n weighs each pact it has (handoff PR 3's U), betrays at most one a look; the betrayer then marches on the partner's castle. */
+  function betrayals(W, g, n, b, t, T) {
+    const id = S.personas[n], p = PE.PERSONA[id];
+    if (!p || p.betrayBias <= -999 || T >= PACT.lastBell) return;
+    for (const pact of PACT.pacts.filter(x => b < x.end && (x.a === n || x.b === n))) {
+      const m = pact.a === n ? pact.b : pact.a, L = S.threats[m];
+      const c = (p.captureFrom !== null && T >= p.captureFrom) || S.minds.grudge[n].has(m) ? castleGain(W, g, n, m, b, T) : null;
+      let gain = c ? 1 : 0;
+      if (PE.isNear(L?.level)) gain = Math.max(gain, L.level === 'check' ? 1 : 0.7);
+      if (PA.exileLeft(PACT, m, b)) gain = Math.max(gain, 0.5);
+      if (p.followStrongest && strongest(n) !== m) gain = Math.max(gain, 0.4);
+      // (a partner ahead in the race: the backstabber's "for a win path" — handoff 勝ち筋のために)
+      const fr = x => S.threats?.[x]?.frac ?? 0;
+      if (fr(m) > fr(n)) gain = Math.max(gain, 0.5);
+      const mine = W.troops[n], theirs = W.troops[m], thin = mine + theirs > 0 ? mine / (mine + theirs) : 0;
+      const U = PE.betrayalU({ gain, thin, opinion: PE.opinionOf(S.minds, n, m), bias: p.betrayBias });
+      if (!PE.wantsBetray(id, { T, U, lastBell: PACT.lastBell })) continue;
+      const r = PA.betray(PACT, { id: pact.id, by: n, bell: b });
+      if (!r.ok) continue;
+      S.log.push({ kind: 'betray', bell: b, nation: n, partner: m, U: Math.round(U), gain, thin: Math.round(thin * 100) / 100 });
+      if (c) send(W, n, c, Math.min(budget(T), want(foesAt(W, n, c, b))), b, t, 'betray');
+      return;
+    }
+  }
+  /** AI n's offer of a look (its `offerAlly` chance), sent 1–2 turns later; while stopping a leader on the castles, a joint attack with an ally. */
+  function offers(g, n, b, T) {
+    const id = S.personas[n], p = PE.PERSONA[id];
+    if (T < PACT.allyFrom || T >= PACT.lastBell || PA.traitorLeft(PACT, n, b)) return;
+    const L = stopping(n);
+    if (L !== null && PE.isNear(S.threats[L].paths.find(y => y.path === 'territory')?.level)) {
+      const ally = PACT.pacts.find(x => x.kind === 'ally' && b < x.end && (x.a === n || x.b === n) && (x.a === n ? x.b : x.a) !== L);
+      const target = (g.progress ?? []).find(x => x.nation === L)?.castles?.[0];
+      const castle = target ? (g.castles ?? []).find(c => c.p === target.p && c.q === target.q && c.tile === target.tile) : null;
+      if (ally && castle && roll(100, 'joint', n, b) < 50) {
+        const to = ally.a === n ? ally.b : ally.a;
+        const r = PA.offer(PACT, { from: n, to, kind: 'joint', bell: b, castle: castle.nation, arrive: b + PW.jointLead, castles: GOAL.castles.map(c => c.nation) });
+        if (r.ok) { say(n, to, PE.phraseFor(id, 'offer-joint', roll(100, 'pj', n, b)), b); return; }
+      }
+    }
+    if (roll(100, 'offer', n, b) >= Math.round(p.offerAlly * 100)) return;
+    const open = Array.from({ length: NATIONS }, (_, x) => x).filter(x => x !== n && !PA.pactOf(PACT, n, x, b) && !PA.traitorLeft(PACT, x, b));
+    const c = PE.offerChoice(S.minds, n, { open, leader: L, stop: L !== null, strongest: strongest(n), T, jitter: Array.from({ length: NATIONS }, (_, x) => roll(10, 'oj', n, x, b)) });
+    if (c) later(b + PE.replyDelay(roll(2, 'od', n, b)) - 1, { what: 'offer', from: n, to: c.to, kind: c.kind });
+  }
+  /** The intents due: an offer made (with its words), a phrase said. */
+  function due(b) {
+    for (const x of S.intents.filter(y => y.at <= b)) {
+      S.intents.splice(S.intents.indexOf(x), 1);
+      if (x.what === 'offer') {
+        const r = PA.offer(PACT, { from: x.from, to: x.to, kind: x.kind, bell: b });
+        if (r.ok) say(x.from, x.to, PE.phraseFor(S.personas[x.from], x.kind === 'truce' ? 'offer-truce' : 'offer-ally', roll(100, 'po', r.offer.id)), b);
+      } else if (x.what === 'say' && !PACT.ended) say(x.from, x.to, x.phrase, b);
+    }
+  }
+
+  // ---------------------------------------------------------------- marches
+  /** The places AI n would march on now, best first: `[{p, q, tile, what}]`. */
+  function targets(g, n, b, T) {
+    const out = [], id = S.personas[n], p = PE.PERSONA[id], castles = g.castles ?? [];
+    const pair = c => c.holder !== null && c.holder !== undefined && c.holder !== n && allied(n, c.holder, b);
+    for (const L of stops(n)) {
+      if (allied(n, L, b)) continue;
+      const th = S.threats[L], lv = path => th.paths.find(y => y.path === path)?.level ?? null;
+      if (lv('territory') === 'check') for (const c of (g.progress ?? []).find(x => x.nation === L)?.castles ?? []) out.push({ p: c.p, q: c.q, tile: c.tile, what: 'stop' });
+      // (a caravan road: only the great work that reached roadFrom first in the match — the coalition's one economy
+      //  target. A host on every road from 'near' on froze every great work at 75 %; on every road at 'check', the nearer
+      //  site always won the race; on the furthest-on road, both sites ended blocked — the blockers stay)
+      if (S.road === L) { const r = (g.economy?.roads ?? []).find(x => x.nation === L); if (r && !r.blocked?.length && !S.log.some(x => x.what === 'stop-road' && x.ok && x.arrive >= b && x.dest.p === r.mid.p && x.dest.q === r.mid.q && x.dest.tile === r.mid.tile)) out.push({ ...r.mid, what: 'stop-road' }); }
+      const mk = g.exploration?.marker;
+      if (mk && g.exploration.holder === L) out.push({ p: mk.p, q: mk.q, tile: mk.tile, what: 'stop-marker' });
+      // (science and the council have no place to stand on: the coalition stops them with pacts and the exile vote)
+    }
+    for (const c of castles) if (S.minds.grudge[n].has(c.holder) && !pair(c)) out.push({ p: c.p, q: c.q, tile: c.tile, what: 'grudge' });
+    const own = castles.find(c => c.nation === n);
+    if (own && own.holder !== n && own.holder !== null && !pair(own) && (p.captureFrom === null || T < p.captureFrom)) out.push({ p: own.p, q: own.q, tile: own.tile, what: 'retake' });
+    if (p.captureFrom !== null && T >= p.captureFrom) {
+      const H = villageOf(n), home = H && tileHex(H.p, H.q, H.tile);
+      const d = c => { const h = tileHex(c.p, c.q, c.tile); return home ? hexDistance(h.q, h.r, home.q, home.r) : 0; };
+      for (const c of castles.filter(x => x.holder !== n && !pair(x) && x.nation !== n).sort((a, c2) => d(a) - d(c2) || a.nation - c2.nation)) out.push({ p: c.p, q: c.q, tile: c.tile, what: 'capture' });
+    }
+    return out;
+  }
+  /** AI n's military look: the first target its budget can take that a march reaches. */
+  function march(W, g, n, b, t, T) {
+    const seen = new Set();
+    for (const d of targets(g, n, b, T)) {
+      // (the marker is far — out of one march's reach: an expedition that walks its legs there, the world's own contest
+      //  host — liveworld exploreSend, which its exploreStep walks; one in the field a nation)
+      if (d.what === 'stop-marker') {
+        if (typeof ctx.xs !== 'function' || (S.contest.get(n) ?? -99) > b - 12) continue;
+        const H = villageOf(n), troops = Math.min(budget(T) * PW.markerX, want(foesAt(W, n, d, b)));
+        if (!H) continue;
+        S.contest.set(n, b);
+        const id = ctx.xs(H, troops, b, t, 'contest');
+        S.log.push({ kind: 'march', bell: b, nation: n, what: d.what, dest: { p: d.p, q: d.q, tile: d.tile }, troops, ok: !!id, code: id ? null : 'Full', arrive: null });
+        return;
+      }
+      const k = `${d.p},${d.q},${d.tile}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      // (a host of its own already there — standing or on the way — is enough)
+      if (((W.at.get(k) ?? [])[n] ?? 0) > 0) continue;
+      if (S.log.some(x => x.kind === 'march' && x.ok && x.nation === n && x.arrive >= b && `${x.dest.p},${x.dest.q},${x.dest.tile}` === k)) continue;
+      const troops = want(foesAt(W, n, d, b));
+      if (troops > budget(T)) continue;
+      const r = send(W, n, d, troops, b, t, d.what);
+      if (r.ok || r.code === 'Full') return;
+    }
+  }
+
+  // ---------------------------------------------------------------- the exile vote (T45, with the second council)
+  function exileVote(b, T) {
+    if (S.exile.done || T < (WAR.exileAt ?? 45)) return;
+    S.exile.done = true;
+    const votes = {};
+    // (an AI names the nation near a win when it is in the coalition against it, else the one it likes least)
+    for (let n = 0; n < NATIONS; n++) votes[n] = isAi(n) ? PE.exileVoteOf(S.minds, n, { leader: stopping(n) }) : (S.exile.player ?? null);
+    const r = exileTally(votes, { need: 3 });
+    S.exile.result = { bell: b, votes, counts: r.counts, exiled: r.exiled, tied: r.tied };
+    PACT.log.push({ kind: 'exile-vote', bell: b, a: null, b: r.exiled, votes: { ...votes }, counts: [...r.counts], tied: r.tied });
+    if (r.exiled !== null) PA.exile(PACT, { nation: r.exiled, bell: b, votes: [...r.counts] });
+  }
+
+  return {
+    /** The personas' turn (after demopact step: `out` its asks). */
+    step(b, t, out) {
+      init();
+      if (!S.minds || PACT.ended) return;
+      const T = b - GOAL.posted;
+      scienceWait(b, t, T);
+      const g = ctx.rec();
+      feed(g, b);
+      coalition(g, b);
+      exileVote(b, T);
+      extensions(out.asks, b);
+      due(b);
+      const W = survey();
+      for (let n = 0; n < NATIONS; n++) {
+        if (!isAi(n)) continue;
+        answers(n, b, t, T);
+        if ((T + roll(PW.lookEvery, 'look', n)) % PW.lookEvery === 0) { betrayals(W, g, n, b, t, T); offers(g, n, b, T); }
+        const every = PE.PERSONA[S.personas[n]].marchEvery;
+        if (T >= PW.marchFrom && (T + roll(every, 'march', n)) % every === 0) march(W, g, n, b, t, T);
+      }
+    },
+    /** (resolve) The standing troops of every nation's hosts in a province before the kernel's write-back. */
+    before(pv) {
+      const m = new Map();
+      for (const e of pv.entries) if (e.state === ES.ROSTER && e.faction >= 0 && e.faction < NATIONS) m.set(String(e.id), { f: e.faction, tile: e.tile, troops: e.troops });
+      return m;
+    },
+    /** (resolve) The losses of the turn, nation to nation: on each tile a nation's loss goes evenly to the other nations there. */
+    after(pv, b, before, recs) {
+      if (!before || !S.minds) return;
+      const lost = new Map(), there = new Map();
+      const add = (tile, f) => { const s = there.get(tile) ?? new Set(); s.add(f); there.set(tile, s); };
+      for (const [id, x] of before) {
+        add(x.tile, x.f);
+        const e = pv.entries.find(y => String(y.id) === id && y.state === ES.ROSTER);
+        const k = Math.floor((x.troops - (e ? e.troops : 0)) / MILLI);
+        if (k > 0) lost.set(`${x.tile}:${x.f}`, (lost.get(`${x.tile}:${x.f}`) ?? 0) + k);
+      }
+      for (const r of recs ?? []) if (r && r.faction >= 0 && r.faction < NATIONS) add(r.tile, r.faction);
+      for (const [k, troops] of lost) {
+        const [tile, f] = k.split(':').map(Number), foes = [...(there.get(tile) ?? [])].filter(x => x !== f);
+        for (const x of foes) S.losses.push({ from: x, to: f, troops: troops / foes.length });
+      }
+    },
+    /** The player's phrase to `to` (or everyone): the AI nations addressed answer 1–2 turns later, as their personas would. */
+    heard(from, to, phrase, b) {
+      if (!S.minds) return;
+      const list = to === null ? Array.from({ length: NATIONS }, (_, x) => x).filter(x => isAi(x) && roll(100, 'all', x, b) < 40) : isAi(to) ? [to] : [];
+      for (const n of list) {
+        const L = stopping(n);
+        const r = PE.replyTo(S.personas[n], phrase, { roll: roll(100, 'reply', n, b), opinion: PE.opinionOf(S.minds, n, from), allied: allied(n, from, b), stop: L !== null, leader: L === from });
+        if (r !== null) later(b + PE.replyDelay(roll(2, 'rd', n, b)), { what: 'say', from: n, to: from, phrase: r });
+      }
+    },
+    /**
+     * (the council, liveworld diploVoteOf) AI nation n's council vote: its own choice `v` (demodiplo aiVoteOf, from the
+     * aid it got), unless n is in the coalition against v — then the Mediator names nobody (handoff: "勝利に近い国に反対票";
+     * a vote against is a vote withheld, the council has no negative vote), another persona with `withholdPct` % (one
+     * seeded roll a pair: it keeps its stance). Every persona withholding left the council 4 % of the matches, the
+     * Mediator alone 30 % (reports/solo-war-p3.md).
+     */
+    councilVote(n, v) {
+      if (!S.minds || !isAi(n) || v === null || v === undefined) return v;
+      return stops(n).includes(v) && (S.personas[n] === 'mediator' || roll(100, 'withhold', n, v) < PW.withholdPct) ? null : v;
+    },
+    /** The player's exile vote (POST op 'vote' `{to}`): open from allyFrom until the vote; may be changed. */
+    vote(me, to, b) {
+      const T = b - GOAL.posted;
+      if (S.exile.done || T >= (WAR.exileAt ?? 45)) return { ok: false, code: 'VoteClosed', why: { en: PA.WHY.en.VoteClosed(), ja: PA.WHY.ja.VoteClosed() } };
+      if (T < PACT.allyFrom) return { ok: false, code: 'TooEarly', why: { en: PA.WHY.en.TooEarly({ from: PACT.allyFrom }), ja: PA.WHY.ja.TooEarly({ from: PACT.allyFrom }) } };
+      if (!(to >= 0 && to < NATIONS)) return { ok: false, code: 'BadData', why: { en: PA.WHY.en.BadData(), ja: PA.WHY.ja.BadData() } };
+      if (to === me) return { ok: false, code: 'Self', why: { en: PA.WHY.en.Self(), ja: PA.WHY.ja.Self() } };
+      S.exile.player = to;
+      return { ok: true, vote: to, at: GOAL.posted + (WAR.exileAt ?? 45) };
+    },
+    /** The record's part (the goal record's `pact`): the exile vote; the personas only once the match is over. */
+    record(b) {
+      const at = GOAL.posted === null ? null : GOAL.posted + (WAR.exileAt ?? 45);
+      return { exileVote: { at, mine: S.exile.player, result: S.exile.result ? { ...S.exile.result, votes: { ...S.exile.result.votes }, counts: [...S.exile.result.counts] } : null },
+        ...(GOAL.result && S.personas ? { personas: [...S.personas] } : {}) };
+    },
+    /** A nation's persona — only once the match is over (hidden during the match: PR 5's guess). */
+    persona: n => (GOAL.result && S.personas ? S.personas[n] ?? null : null),
+    /** (tests and the playtest) The minds and the personas' own log, read after the match (or by a test of its own world). */
+    debug: () => ({ personas: S.personas, opinion: S.minds?.opinion.map(r => [...r]), grudge: S.minds?.grudge.map(s => [...s]), leader: S.leader, stop: Object.fromEntries([...S.stop].map(([n, m]) => [n, stops(n)])), log: S.log, exile: S.exile }),
+  };
+}
