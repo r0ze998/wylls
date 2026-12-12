@@ -1485,13 +1485,16 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     // (fix-bh7, owner Q-BH7-8 (a)) a tile another nation's territory owns is not this village's land (fplots.mjs plotLand)
     const foreign = (p, q, tile) => { const o = territories.get(key(p, q))?.owners[tile]; return o !== undefined && o !== null && o !== 255 && o !== H.faction; };
     const edge = autoEdge(H, t);
-    return { village: { p: H.p, q: H.q, tile: pv.sites[H.site], tier: H.tier, ...(SMALL ? { landRadius: SMALL.landRadius } : {}) }, own, plots: H.plots, info, foreign, ...(WATER ? { water: WATER } : {}), ...(edge ? { edge } : {}) };
+    return { village: { p: H.p, q: H.q, tile: pv.sites[H.site], tier: H.tier, ...(SMALL ? { landRadius: SMALL.landRadius, frontier: true } : {}) }, own, plots: H.plots, info, foreign, ...(WATER ? { water: WATER } : {}), ...(edge ? { edge } : {}) };
   }
-  /** (slice 2) The tiles another nation holds in and next to a village's province (the land record's owners). */
+  /**
+   * (slice 2) The tiles another nation holds in and next to a village's province (the land record's owners); under small
+   * start (Q-FSAB-4 (b): the land grows without a reach) in every province.
+   */
   function npcOwnTiles(H) {
     const out = [];
     for (const pv of provinces.values()) {
-      if (hexDistance(pv.p, pv.q, H.p, H.q) > 1 || !territories.has(key(pv.p, pv.q))) continue;
+      if ((!SMALL && hexDistance(pv.p, pv.q, H.p, H.q) > 1) || !territories.has(key(pv.p, pv.q))) continue;
       territories.get(key(pv.p, pv.q)).owners.forEach((o, tile) => { if (o === H.faction) out.push({ p: pv.p, q: pv.q, tile }); });
     }
     return out;
@@ -1532,11 +1535,14 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     if (H === ME) return [home, ...[...LAND.tiles.values()].map(x => ({ p: x.p, q: x.q, tile: x.tile }))];
     return [home, ...npcOwnTiles(H).filter(x => !LAND.tiles.has(`${x.p},${x.q},${x.tile}`))];
   }
-  /** A tile free for the +1: in the map, nobody's, not a village site, a camp's tile or a flag castle, within the claim reach of the village. */
-  function autoFree(H) {
+  /**
+   * A tile free for the +1: in the map, nobody's, not a village site, a camp's tile or a flag castle, within the claim reach
+   * of the village (`ranged` false: any distance — a building's new land, Q-FSAB-4 (b)).
+   */
+  function autoFree(H, ranged = true) {
     return (p, q, tile) => {
       const pv = provinces.get(key(p, q));
-      if (!pv || !(tile >= 0 && tile < 61) || hexDistance(p, q, H.p, H.q) > TERRITORY_V1.range) return false;
+      if (!pv || !(tile >= 0 && tile < 61) || (ranged && hexDistance(p, q, H.p, H.q) > TERRITORY_V1.range)) return false;
       if (territoryFor(pv).owners[tile] !== 255) return false;
       if (pv.sites.slice(0, pv.siteCount).includes(tile) || keepTileOf(pv) === tile || (pv.camp.state === 1 && pv.camp.tile === tile)) return false;
       return CAMPS?.list.get(key(p, q))?.tile !== tile && !(castleTiles.get(key(p, q)) ?? []).includes(tile);
@@ -1545,33 +1551,34 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   /**
    * (fix-smallstart-adjacent-build, owner r0ze 2026-12-12 19:00) The free tiles next to village H's land that a building may
    * stand on at time `t` — and take by standing there (`autoPlot`) —, as fplots.mjs plotLand's `edge`; null when none may
-   * be taken now: not small start, the land's upkeep unpaid (★ Q-SS-5 as the free tiles), or the turn's free tiles (3,
-   * buildings, marches and these together: the #695 cap, ★ Q-FSAB-1) used up.
+   * be taken now: not small start, or the land's upkeep unpaid (★ Q-FSAB-5: as V1's claims and the free tiles, ★ Q-SS-5).
+   * (owner r0ze 19:35, Q-FSAB-1 (c): no count a turn — only the Build's cost and queue limit them; Q-FSAB-4 (b): no reach
+   *  from the village — any free tile next to the land, so the frontier moves outward turn by turn)
    */
   function autoEdge(H, t) {
     if (!SMALL) return null;
     if (H === ME && LAND.unpaidSince !== null) return null;
-    const b = bellOf(t), a = AUTO.get(villageId(H));
-    if (!SS.autoAllowed(a?.counts.get(b) ?? null, b, SMALL).ok) return null;
-    return autoFree(H);
+    return autoFree(H, false);
   }
-  /** A building of village H placed at `t` on a free tile next to its land (`j`: plotJudge's answer, land 'edge'): the tile is the village's now, counted with the turn's free tiles. */
+  /** A building of village H placed at `t` on a free tile next to its land (`j`: plotJudge's answer, land 'edge'): the tile is the village's now (not counted with the turn's free tiles, Q-FSAB-1 (c)). */
   function autoPlot(H, j, t) {
-    return autoGive(H, 'plot', () => ({ p: j.p, q: j.q, tile: j.tile, hq: j.hq, hr: j.hr, why: 'plot' }), t, bellOf(t));
+    return autoGive(H, 'plot', () => ({ p: j.p, q: j.q, tile: j.tile, hq: j.hq, hr: j.hr, why: 'plot' }), t, bellOf(t), false);
   }
   /** Give village H tile `c` (picked by smallstart.mjs) at time t for `cause`: owned, counted, its upkeep and the next claim's cost from now on. */
-  function autoGive(H, cause, pick, t, b) {
+  function autoGive(H, cause, pick, t, b, capped = true) {
     const id = villageId(H), a = AUTO.get(id) ?? { counts: new Map(), first: false };
     const log = x => { AUTO_LOG.push({ turn: b, nation: H.faction, viewer: H === ME, cause, ...x }); return x.ok; };
     // (★ Q-SS-5: V1's "no claim while the land's upkeep is unpaid" still holds — only the ore and the 1-a-turn limit are waived)
     if (H === ME && LAND.unpaidSince !== null) return log({ ok: false, why: 'UpkeepUnpaid' });
     // (verify-pr695: one count for each turn. A building done in a turn's last seconds is counted at the next turn's first
     //  look, AFTER that turn's marches settled; one {bell, n} started again there and the newer turn could give a 4th tile)
-    const allowed = SS.autoAllowed(a.counts.get(b) ?? null, b, SMALL);
-    if (!allowed.ok) return log({ ok: false, why: 'TurnCap' });
+    // (`capped` false: a building's new land, not one of the turn's free tiles — owner Q-FSAB-1 (c))
+    const allowed = capped ? SS.autoAllowed(a.counts.get(b) ?? null, b, SMALL) : null;
+    if (allowed && !allowed.ok) return log({ ok: false, why: 'TurnCap' });
     const c = pick();
     if (!c) return log({ ok: false, why: 'NoFreeTile' });
-    a.counts.set(b, allowed.count); AUTO.set(id, a);
+    if (allowed) a.counts.set(b, allowed.count);
+    AUTO.set(id, a);
     for (const old of [...a.counts.keys()]) if (old < b - 2) a.counts.delete(old);
     const pv = provinces.get(key(c.p, c.q)), fs = territoryFor(pv);
     fs.owners[c.tile] = H.faction; fs.since[c.tile] = Math.min(b, fs.bell);
@@ -1627,11 +1634,11 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     // (`best: true`: the quick buttons, Q-BLD-11 — the best tile by the rule, as a Build without a choice would take)
     const item = Number(body?.item), ctx = plotCtx(ME);
     const j = body?.best === true ? PL.bestPlot(item, ctx) ?? { ok: false, code: PL.isPlotItem(item) ? 'NoPlot' : 'NotPlotItem' } : PL.plotJudge(item, { p: Number(body?.p), q: Number(body?.q), tile: Number(body?.tile) }, ctx);
-    // (fix-smallstart-adjacent-build: a free tile next to the land that may not be taken NOW — the turn's free tiles used
-    //  up, the upkeep unpaid — is said so, not as "not your land")
-    if (!j.ok && j.code === 'NotYourLand' && SMALL && body?.best !== true) {
-      const any = PL.plotJudge(item, { p: Number(body?.p), q: Number(body?.q), tile: Number(body?.tile) }, { ...ctx, edge: autoFree(ME) });
-      if (any.ok && any.land === 'edge') return { ok: false, code: 'PlotRule', refused: LAND.unpaidSince !== null ? 'EdgeUpkeep' : 'EdgeTurnCap' };
+    // (fix-smallstart-adjacent-build: a free tile next to the land that may not be taken NOW — the upkeep unpaid — is said
+    //  so, not as "not your land")
+    if (!j.ok && j.code === 'NotYourLand' && SMALL && body?.best !== true && LAND.unpaidSince !== null) {
+      const any = PL.plotJudge(item, { p: Number(body?.p), q: Number(body?.q), tile: Number(body?.tile) }, { ...ctx, edge: autoFree(ME, false) });
+      if (any.ok && any.land === 'edge') return { ok: false, code: 'PlotRule', refused: 'EdgeUpkeep' };
     }
     if (!j.ok) return { ok: false, code: 'PlotRule', refused: j.code };
     ME.plotNext = { item, p: j.p, q: j.q, tile: j.tile };
@@ -2437,6 +2444,20 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     smallStartTest: SMALL ? {
       building() { const t = Math.floor(settle()); return !!ME && autoBuilding(ME, t); },
       march(dest, route) { const t = Math.floor(settle()); return !!ME && autoMarch(ME, dest, route ?? [], t); },
+      /**
+       * (fix-smallstart-adjacent-build) One copy of `item` placed on `tile` ({p, q, tile}) NOW by the Build's own plot rule and
+       * claim (plotFor → plotAdd → autoPlot), without its cost or queue — a Hamlet's 2 slots and the build times keep a real
+       * player to a few a turn; a test's premise for more. `{ok, land, claimed}` or `{ok: false, code}`.
+       */
+      place(item, tile) {
+        const t = Math.floor(settle());
+        if (!ME) return no('NotOwner');
+        const spot = plotFor(ME, { item, tile }, t);
+        if (!spot.ok) return { ok: false, code: spot.code };
+        PL.plotAdd(ME.plots, item, spot, t);
+        const claimed = spot.land === 'edge' ? autoPlot(ME, spot, t) : false;
+        return { ok: true, land: spot.land, claimed };
+      },
     } : null,
     campsTest: CAMPS ? {
       join(faction, at = null) {

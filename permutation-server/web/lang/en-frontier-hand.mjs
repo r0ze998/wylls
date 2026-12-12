@@ -573,7 +573,6 @@ export default {
   '新しい土地：建てるとこのマスが村の土地になります': 'New land: building here makes this tile your village\'s',
   '新しい土地': 'New land',
   '。このマスが村の土地になりました': '. This tile is now your village\'s land',
-  '建てられるのは、村から 3 マス以内の自分の土地と、そのとなりの空きマスだけです': 'A building stands only on your land within 3 of the village or on a free tile next to it',
-  'このターンに増やせる土地（3 マス）を使い切りました。となりの空きマスには次のターンに建てられます': 'Your land grew by 3 tiles this turn already. Build on a free tile next to it next turn',
+  '建てられるのは、自分の土地と、そのとなりの空きマスだけです': 'A building stands only on your land or on a free tile next to it',
   '土地の維持費が払えていないあいだは、となりの空きマスに建てて土地を増やせません': 'While your land\'s upkeep is unpaid, building cannot add a tile next to it',
 };

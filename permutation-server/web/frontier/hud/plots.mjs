@@ -154,8 +154,7 @@ export function plotRefusalText(code, item = null, small = false) {
   const name = item === null ? L`建物` : buildingName(item);
   switch (code) {
     // (fix-smallstart-adjacent-build: under small start — `small` — the free tiles next to the land are land to build on too)
-    case 'NotYourLand': return small ? L`建てられるのは、村から 3 マス以内の自分の土地と、そのとなりの空きマスだけです` : L`建てられるのは、村の土地と、村から 3 マス以内の自分のマスだけです`;
-    case 'EdgeTurnCap': return L`このターンに増やせる土地（3 マス）を使い切りました。となりの空きマスには次のターンに建てられます`;
+    case 'NotYourLand': return small ? L`建てられるのは、自分の土地と、そのとなりの空きマスだけです` : L`建てられるのは、村の土地と、村から 3 マス以内の自分のマスだけです`;
     case 'EdgeUpkeep': return L`土地の維持費が払えていないあいだは、となりの空きマスに建てて土地を増やせません`;
     case 'PlotBlocked': return L`ほかの村の場所や野営地、旗の城には建てられません`;
     case 'PlotTerrain': return L`水のマスには建てられません。山に建てられるのは鉱山だけです`;

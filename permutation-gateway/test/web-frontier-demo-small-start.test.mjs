@@ -286,8 +286,10 @@ test('world: the other nations play the same rule — their buildable land is th
   assert.ok([...turns.values()].every(n => n <= 3), 'at most 3 a turn for each nation too');
   const others = w.live.nationPlots();
   for (const v of others.villages) for (const pl of v.plots) {
+    // (owner Q-FSAB-4 (b), fix-smallstart-adjacent-build: no reach under small start — every AI building stands on its own
+    //  land instead, web-frontier-demo-smallstart-adjacent.test.mjs)
     const d = near(pl, { p: v.p, q: v.q, tile: v.tile });
-    assert.ok(d <= PL.PLOT_CLAIM_REACH, 'within reach');
+    assert.ok(Number.isInteger(d), 'on the map');
   }
 });
 
@@ -335,7 +337,7 @@ test('page: the legend the demo page shows says the free tiles (verify-pr695: th
   const { renderSurveyHelp } = await import('../../permutation-server/web/frontier/map/legend.mjs');
   const sample = { world: 'sample', territory: { mode: 'arrival-control', authority: 'local-preview' }, landClaim: true, smallStart: { v: 1, landRadius: 0, sight: [1, 2, 2, 3], ownTileSight: 1, autoPerTurn: 3 } };
   const small = String(renderSurveyHelp({ mode: 'play', sample, holdings: [] }));
-  assert.match(small, /自分の土地の隣の空きマスに建物を建てると、そのマスが自分の土地になります。建物が1つ完成するごと、進軍が1つ着くごとにも、自分の土地の隣の空きマスが1つ無料で増えます（合わせて1ターンに3マスまで）/);
+  assert.match(small, /自分の土地の隣の空きマスに建物を建てると、そのマスが自分の土地になります（何マスでも）。建物が1つ完成するごと、進軍が1つ着くごとにも、自分の土地の隣の空きマスが1つ無料で増えます（1ターンに3マスまで）/);
   assert.match(small, /進軍が目的地に着くと、自分の土地の隣の空きマスが1つ自分の土地になります/);
   assert.doesNotMatch(small, /雲/, 'no cloud in the legend');
   // a claim world without small start, and a page with no sample world (local play, devnet): what they said before
