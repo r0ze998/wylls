@@ -108,7 +108,7 @@ test('wiring: the demo build splits with the bundle as the corpus, the page star
   assert.match(src('../demo/src/lang-rest-table.mjs'), /^export const mark = '__wyllsLangRest';$/m);
   assert.match(build, /plugins: \[blank\]/);
   assert.match(build, /plugins: \[langPlugin, rebase\], metafile: true/);
-  assert.match(build, /texts\.push\(worldSrc, /);
+  assert.match(build, /if \(\/\^demo-\[\\w-\]\+\\\.js\$\/\.test\(f\)\) texts\.push\(/);
   assert.match(check, /the unused part of the English dictionaries is in a dynamic chunk, not first-load/);
   // the unbundled page keeps every dictionary whole: the source table is empty
   assert.match(src('../demo/src/lang-rest-table.mjs'), /^export default \{\};$/m);

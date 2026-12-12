@@ -161,7 +161,8 @@ const langSplit = await (async () => {
   const blank = { name: 'demo-lang-blank', setup(b) { b.onLoad({ filter: /\/lang\/en-[\w-]+\.mjs$/ }, () => ({ loader: 'js', contents: 'export default {};' })); } };
   const probe = await build({ ...PAGE_OPTS, entryPoints: PAGE_ENTRIES, outdir: join(OUT, 'frontier'), write: false, plugins: [blank] });
   const texts = probe.outputFiles.map(f => f.text);
-  texts.push(worldSrc, await readFile(join(OUT, 'frontier', 'demo-mapchanges.js'), 'utf8'));
+  // (the world bundle and every world-side file beside it: demo-world.js, demo-mapchanges.js, …)
+  for (const f of await readdir(join(OUT, 'frontier'))) if (/^demo-[\w-]+\.js$/.test(f)) texts.push(await readFile(join(OUT, 'frontier', f), 'utf8'));
   for (const d of [OUT, join(OUT, 'frontier')]) for (const f of await readdir(d)) if (f.endsWith('.html')) texts.push(await readFile(join(d, f), 'utf8'));
   const groups = {};
   for (const g of SPLIT_GROUPS) groups[g] = EN_GROUPS[g];
