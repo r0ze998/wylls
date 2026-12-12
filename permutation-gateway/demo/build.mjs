@@ -96,7 +96,7 @@ const res = await build({
   bundle: true, format: 'esm', platform: 'browser', target: 'es2022', minify: true, legalComments: 'none', charset: 'utf8',
   outfile: join(OUT, 'frontier', 'demo-world.js'),
   // (path-map-changes: boot.mjs fetches the map changes' world side at run time — on every page but ?mapchanges=0)
-  external: ['./demo-mapchanges.js'],
+  external: ['./demo-mapchanges.js', './demo-pacts.js'],
   inject: [join(HERE, 'src', 'shim-globals.mjs')],
   nodePaths: [join(HERE, 'node_modules')],
   plugins: [virtual], metafile: true, logLevel: 'warning',
@@ -110,6 +110,13 @@ await build({
   entryPoints: [join(HERE, '..', 'screens', 'demomapchanges-world.mjs')],
   bundle: true, format: 'esm', platform: 'browser', target: 'es2022', minify: true, legalComments: 'none', charset: 'utf8',
   outfile: join(OUT, 'frontier', 'demo-mapchanges.js'), logLevel: 'warning', tsconfigRaw: {},
+});
+// (solo-war-p2) the war's pacts' world side (screens/pactworld.mjs), its own file: boot.mjs imports it only with ?war=1,
+// so it is no part of the classic page's first load
+await build({
+  entryPoints: [join(HERE, '..', 'screens', 'pactworld.mjs')],
+  bundle: true, format: 'esm', platform: 'browser', target: 'es2022', minify: true, legalComments: 'none', charset: 'utf8',
+  outfile: join(OUT, 'frontier', 'demo-pacts.js'), logLevel: 'warning', tsconfigRaw: {},
 });
 // the world's id: sha256 of the bundle as built (with the slot in it), first 16 hex
 const worldFile = join(OUT, 'frontier', 'demo-world.js');

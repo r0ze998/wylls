@@ -48,7 +48,7 @@ if (globalThis.document && !tileWaterOff) pathFxChunk().then(({ startTileWater }
 // demo-sea: the sea past the land and one river into it (visual only; ?tilesea=off)
 if (globalThis.document && !tileSwitchOff('tilesea')) pathFxChunk().then(({ startTileSea }) => startTileSea({ set: setTileSea }), () => { /* no chunk: bare paper past the land */ });
 if (globalThis.document && !tilePropsOff) pathFxChunk().then(({ startTileProps }) => startTileProps({ FS: fstate.FS, invalidate: fstate.invalidate }), () => { /* no chunk: the map without the props */ });
-import { startGoalHud } from './goalhud.mjs';
+import { startGoalHud, flagSvg, rowSigil } from './goalhud.mjs';
 import { startTravelHud } from './travelhud.mjs';
 import { startClashKeep } from './clashkeep.mjs';
 import { startPhoneLayout } from './phonelayout.mjs';
@@ -132,3 +132,10 @@ if (globalThis.document) pathFxChunk().then(({ startBuildings2 }) => whenParsed(
 // or ?tiles=off: nothing is handed to the painter — the one-hex art (bigbld-hud.mjs reads the switch). The same lazy chunk
 import { setBigBuildings } from '../../../permutation-server/web/frontier/map/sprites.mjs';
 if (globalThis.document) pathFxChunk().then(({ startBigBuildings }) => startBigBuildings({ set: setBigBuildings, FS: fstate.FS }), () => { /* no chunk: the one-hex art */ });
+// solo-war-p2 (wylls-solo-mvp-handoff.md PR 2): the war's pact buttons — ally / truce / joint attack / gift / betray, two
+// clicks from a rival village, the war strip's nations row or the Relations card — and the war's cheaper departure for
+// the march buttons (fmarch.mjs setDepartStamina, from the goal record). A chunk of its own, fetched only with ?war=1
+import { factionName } from '../../../permutation-server/web/frontier/fi18n.mjs';
+import { NATION_FILL } from '../../../permutation-server/web/frontier/palette.mjs';
+import { lang as pageLang } from '../../../permutation-server/web/lang.mjs';
+if (globalThis.document && new URLSearchParams(globalThis.location?.search ?? '').get('war') === '1') import('./warpact-hud.mjs').then(m => whenParsed(() => m.startWarPacts(document, { lang: pageLang, factionName, fill: NATION_FILL, sigil: rowSigil, flag: flagSvg, invalidate: fstate.invalidate }))).catch(() => {});

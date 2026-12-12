@@ -65,6 +65,8 @@ export function seedList(text) {
   return String(text ?? '').split(',').filter(Boolean).flatMap(x => { const m = /^(\d+)\.\.(\d+)$/.exec(x.trim()); if (!m) return [Number(x)]; const a = Number(m[1]), b = Number(m[2]); return Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i); });
 }
 /** (solo-war-p1) The path map changes (the page's pmc-enable): on with --war unless `--map-changes off`; `--map-changes on` without --war. */
+// (solo-war-p2: --war attaches the war's pacts as the page does — screens/pactworld.mjs; --pacts off: none)
+const PACTS = opt.war && opt.pacts !== 'off' ? (await import('../screens/pactworld.mjs')).attachPacts : null;
 const MAP_CHANGES = opt['map-changes'] === 'on' || (opt.war && opt['map-changes'] !== 'off') ? { attach: (await import('../screens/demomapchanges-world.mjs')).attachMapChanges } : false;
 /** (water-rules) `--water on` (the walletless demo's water rules, fplots.mjs WATER_RULES), `--water farm=3,mint=0,…` (numbers for a measurement), else off. */
 function waterOpt() {
@@ -109,7 +111,7 @@ export async function game({ nation, strategy, turns, set = over, seed = 1, worl
   let real = 1_000_000;
   const page = world !== 'bare';
   const live = createLive({ viewer: await W.viewer({ keyless: true }), keyless: true, stage: 'none', opening: true, territory: true, nations: true, landUpkeep: true, landClaim: true,
-    turn: TURN_SECS, delay: 3, landMs: 400, wall: () => real, goal: Object.keys(set).length ? set : true, ...(page ? { camps: true, travelers: true } : {}), ...(plots ? { plots: true } : {}), ...(Number.isInteger(worldSeed) ? { seed: worldSeed } : {}), ...(science ? { science } : {}), ...(economy ? { economy } : {}), ...(exploration ? { exploration } : {}), ...(diplomacy ? { diplomacy } : {}), ...(water ? { water } : {}), ...(smallStart ? { smallStart: true } : {}), ...(war ? { war } : {}), ...(mapChanges ? { mapChanges } : {}) });
+    turn: TURN_SECS, delay: 3, landMs: 400, wall: () => real, goal: Object.keys(set).length ? set : true, ...(page ? { camps: true, travelers: true } : {}), ...(plots ? { plots: true } : {}), ...(Number.isInteger(worldSeed) ? { seed: worldSeed } : {}), ...(science ? { science } : {}), ...(economy ? { economy } : {}), ...(exploration ? { exploration } : {}), ...(diplomacy ? { diplomacy } : {}), ...(water ? { water } : {}), ...(smallStart ? { smallStart: true } : {}), ...(war ? { war, ...(PACTS ? { pacts: PACTS } : {}) } : {}), ...(mapChanges ? { mapChanges } : {}) });
   live.seen();
   const step = ms => { real += ms; live.clock(); };
   step(4_000);
@@ -421,7 +423,7 @@ export function warSummary(out) {
     if (!rs.length) continue;
     const ts = rs.filter(r => r.result !== 'none').map(r => r.turns).sort((a, b) => a - b), pc = new Map();
     for (const r of rs) for (const p of r.ranks ? [{ path: 'time-up' }] : r.pathWins ?? []) pc.set(p.path, (pc.get(p.path) ?? 0) + 1);
-    L.push(`| ${nat} | ${rs.filter(r => r.result === 'won').length} | ${rs.filter(r => r.result === 'lost').length} | ${rs.filter(r => r.result === 'timeout').length} | ${ts[0]}–${ts[Math.floor(ts.length / 2)]}–${ts.at(-1)} | ${[...pc].map(([k, v]) => `${k} ${v}`).join(', ')} |`);
+    L.push(`| ${nat} | ${rs.filter(r => r.result === 'won').length} | ${rs.filter(r => r.result === 'lost').length} | ${rs.filter(r => r.ranks).length} | ${ts[0]}–${ts[Math.floor(ts.length / 2)]}–${ts.at(-1)} | ${[...pc].map(([k, v]) => `${k} ${v}`).join(', ')} |`);
   }
   return L.join('\n');
 }

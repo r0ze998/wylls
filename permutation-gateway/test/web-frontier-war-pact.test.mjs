@@ -10,9 +10,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../screens/world.mjs';
 import { createLive } from '../screens/liveworld.mjs';
+import { attachPacts } from '../screens/pactworld.mjs';
 import * as PA from '../screens/demopact.mjs';
 import { DEMO_WAR } from '../screens/demowar.mjs';
 import { createClock, createRecorder, readSave, replay } from '../demo/src/save.mjs';
+import { readFileSync } from 'node:fs';
+
+const src2 = f => readFileSync(new URL(f, import.meta.url), 'utf8');
 
 const TURN = 12;
 /** A page-like world (boot.mjs's options) on a hand-moved clock; `war`: the option, or absent for the classic world. */
@@ -20,7 +24,7 @@ async function world({ war = true, nation = 2, wall = null } = {}) {
   let real = 1_000_000;
   const live = createLive({ viewer: await W.viewer({ keyless: true }), keyless: true, stage: 'none', opening: true, territory: true, nations: true, landUpkeep: true, landClaim: true,
     turn: TURN, delay: 3, landMs: 400, wall: wall ?? (() => real), goal: true, science: true, economy: true, exploration: true, diplomacy: true, plots: true, smallStart: true, camps: true, travelers: true,
-    ...(war !== undefined ? { war } : {}) });
+    ...(war !== undefined ? { war, pacts: attachPacts } : {}) });
   live.seen();
   const step = ms => { real += ms; live.clock(); };
   step(4_000);
@@ -296,7 +300,7 @@ test('replay: the same pact orders at the same clock readings make the same worl
   const mem = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k) }; };
   const hand = () => { let t = 0; const c = createClock(() => t); return { c, move: ms => { t += ms; } }; };
   const make = async c => createLive({ viewer: await W.viewer({ keyless: true }), keyless: true, stage: 'none', opening: true, territory: true, nations: true, landUpkeep: true, landClaim: true,
-    turn: TURN, delay: 3, landMs: 400, wall: c.wall, goal: true, science: true, economy: true, exploration: true, diplomacy: true, plots: true, smallStart: true, camps: true, travelers: true, war: true });
+    turn: TURN, delay: 3, landMs: 400, wall: c.wall, goal: true, science: true, economy: true, exploration: true, diplomacy: true, plots: true, smallStart: true, camps: true, travelers: true, war: true, pacts: attachPacts });
   const ls = mem(), A = hand(), one = await make(A.c), rec = createRecorder({ storage: ls, worldId: 'war', clock: A.c });
   A.move(700); rec.seen(one); A.move(4_000);
   // (the join is the test's own instruction, not a POST: both worlds take it at the same clock reading)
@@ -324,4 +328,62 @@ test('replay: the same pact orders at the same clock readings make the same worl
   assert.ok(two.testPlay.join(2, null).ok);
   await replay(two, { ...found.save, events: ev.slice(seen + 1) }, B.c);
   assert.equal(JSON.stringify({ log: two.pactLog(), pact: two.goal().pact, orders: two.orders }), want);
+});
+
+// ------------------------------------------------------------------ the page (demo/src/warpact-hud.mjs, pure parts) and its hooks
+test('page: the pact card — five buttons, two clicks; unavailable ones greyed with the reason (EN + JA); offers with Accept / Decline in the strip', async () => {
+  const H = await import('../demo/src/warpact-hud.mjs');
+  const w = await world();
+  const name = n => ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'][n];
+  let m = H.pactCardModel(w.live.goal(), 0, { name, l: 'en' });
+  assert.deepEqual(m.buttons.map(b => b.key), ['ally', 'truce', 'joint', 'gift', 'betray']);
+  assert.equal(m.buttons[0].ok, false);
+  assert.equal(m.buttons[0].why, 'Alliances open at turn 10');
+  assert.equal(H.pactCardModel(w.live.goal(), 0, { name, l: 'ja' }).buttons[0].why, '同盟は10ターン目から');
+  assert.equal(m.buttons.find(b => b.key === 'gift').ok, true);
+  assert.equal(m.buttons.find(b => b.key === 'betray').why, 'You have no pact with them');
+  const html = H.pactCardHtml(m, 'en');
+  assert.match(html, /data-wp="ally"[^>]*aria-disabled="true"[^>]*title="Alliances open at turn 10"/);
+  assert.equal(H.pactCardModel(w.live.goal(), 2, { name }), null, 'not the player\'s own nation');
+  const { pact, ally } = await allyOne(w);
+  const g = w.live.goal();
+  m = H.pactCardModel(g, ally, { name, l: 'en' });
+  assert.match(m.status, /^Allied — \d+ turns left$/);
+  assert.equal(m.buttons.find(b => b.key === 'betray').ok, true);
+  assert.equal(m.buttons.find(b => b.key === 'betray').body.pact, pact.id);
+  const j = m.buttons.find(b => b.key === 'joint');
+  assert.equal(j.ok, true);
+  assert.ok(j.body.arrive >= g.turn + 3 && ![2, ally].includes(j.body.castle), JSON.stringify(j.body));
+  // the strip's row: five flags, the ally's marked; an AI offer to the player shows Accept / Decline
+  const row = H.stripRowHtml(g, { name, l: 'en' });
+  assert.equal((row.match(/data-pact-nation="/g) ?? []).length, 5);
+  assert.match(row, new RegExp(`data-pact-nation="${ally}" data-wp-pact="ally"`));
+  const withOffer = { ...g, pact: { ...g.pact, offers: [{ id: 99, from: 4, to: 2, kind: 'truce', bell: g.turn, expires: g.turn + 3, left: 3 }] } };
+  assert.match(H.stripRowHtml(withOffer, { name, l: 'en' }), /Ember offers a truce <button type="button" data-wp="accept" data-wp-offer="99">Accept<\/button> <button type="button" data-wp="decline" data-wp-offer="99">Decline<\/button>/);
+  assert.match(H.stripRowHtml(withOffer, { name, l: 'ja' }), /Emberが停戦を申し込んでいます <button[^>]*>受ける<\/button> <button[^>]*>断る<\/button>/);
+  // a real press of the card's body commits in one POST (the second click)
+  const r = await w.post(m.buttons.find(b => b.key === 'gift').body);
+  assert.ok(r.ok, JSON.stringify(r));
+  // no crypto words on the surface
+  for (const l of ['en', 'ja']) assert.doesNotMatch(JSON.stringify(H.TEXT[l], (k, v) => (typeof v === 'function' ? v.toString() : v)), /wallet|token|crypto|USDC|\bSOL\b|\bgas\b|ウォレット|トークン/i);
+});
+
+test('page hooks: the selection sheet offers "Diplomacy" on a rival village only through the war chunk\'s hook; the war strip carries the chunk\'s row', async () => {
+  const { inspectActions } = await import('../../permutation-server/web/frontier/hud/inspect.mjs');
+  const FS = { mode: 'play', pins: [], holdings: [] };
+  const m = { p: 1, q: 1, tile: { idx: 3, site: { state: 'holding', mine: false, faction: 4 } } };
+  const before = inspectActions(FS, m).map(a => a.act);
+  assert.equal(before.includes('war-pact'), false, 'no hook: as before');
+  try {
+    globalThis.__wyllsPact = { inspectAction: n => ({ act: 'war-pact', data: { nation: n }, text: 'Diplomacy' }) };
+    const acts = inspectActions(FS, m);
+    assert.deepEqual(acts.find(a => a.act === 'war-pact'), { act: 'war-pact', data: { nation: 4 }, text: 'Diplomacy' });
+    assert.equal(inspectActions(FS, { ...m, tile: { idx: 3, site: { state: 'holding', mine: true, faction: 2, holdingIndex: 0 } } }).some(a => a.act === 'war-pact'), false, 'not on the player\'s own village');
+  } finally { delete globalThis.__wyllsPact; }
+  const goal = src2('../demo/src/goalhud.mjs');
+  assert.match(goal, /\$\{warStripHtml\(m\.war, t, m\.result\)\}\$\{pactRow\}/);
+  assert.match(goal, /pactRow: m\.war && m\.posted && !m\.result \? globalThis\.__wyllsPact\?\.stripRow\?\.\(\) \?\? '' : ''/);
+  const app = src2('../demo/src/page-app.mjs');
+  assert.match(app, /get\('war'\) === '1'\) import\('\.\/warpact-hud\.mjs'\)/, 'the chunk is fetched only with ?war=1');
+  assert.match(src2('../demo/src/boot.mjs'), /if \(WAR\) WAR_OPT\.pacts = \(await import\('\.\/demo-pacts\.js'\)\)\.attachPacts;/);
 });

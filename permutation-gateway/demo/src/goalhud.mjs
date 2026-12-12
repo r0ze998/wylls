@@ -2461,7 +2461,7 @@ export function warFirstWords(r, player, t = T()) {
   const what = !b ? '' : b.path === 'economy' ? t.war.row.economy(b.pct ?? Math.floor(b.frac * 100)) : b.path === 'exploration' ? t.war.row.exploration(b.held, b.hold) : t.war.row[b.path](Math.min(b.k ?? 0, b.need ?? 0), b.need);
   return { names, what: first.length === 1 || first.every(x => x.path === first[0].path) ? what : '' };
 }
-export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), guards = new Map(), folded = false, now = Date.now(), sciBusy = false, sciSaid = '', ecoBusy = false, ecoSaid = '', dipBusy = false, dipSaid = '', plots = false, reopen = false } = {}) {
+export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), guards = new Map(), folded = false, now = Date.now(), sciBusy = false, sciSaid = '', ecoBusy = false, ecoSaid = '', dipBusy = false, dipSaid = '', plots = false, reopen = false, pactRow = '' } = {}) {
   let body;
   const sm = m.science, em = m.economy, xm = m.exploration, dm = m.diplomacy, any = anyRuleOf(m, t);
   if (!m.posted) body = `<p>${esc(t.pick(m.need, m.hold))}</p>${any ? `<p class="dg-rule">${esc(any)}</p>` : ''}${waterLines(m, t)}`;
@@ -2505,7 +2505,8 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
   //  is the line under the header now, where the race line stood until the result (no race line after one; own class, not .dg-race): pinned as that
   //  line is, counted by every layout that keeps the race line in sight, and there in the folded card too)
   const again = m.posted && m.result && reopen ? `<p class="dg-reopen"><button type="button" data-dg="result">${esc(t.reopen)}</button></p>` : '';
-  return `${head}${warStripHtml(m.war, t, m.result)}${race}${again}<div class="dg-body">${body}</div>`;
+  // (solo-war-p2: the war's nations row — its flags open the pact buttons; HTML of the war's lazy chunk, warpact-hud.mjs)
+  return `${head}${warStripHtml(m.war, t, m.result)}${pactRow}${race}${again}<div class="dg-body">${body}</div>`;
 }
 /**
  * (lp44-display, Q-LP44-3 (a)) What the player can answer a rival's race with now: hud/outlook.mjs answerOf (its hosts,
@@ -3434,7 +3435,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     const was = doc.activeElement, wasIn = !!was && (was === card || card.contains(was));
     if (was !== card) kbKey = wasIn ? cardFocusKey(was) : null;
     const folded = card.classList.contains('folded') || (card.classList.contains('dg-short') && !card.classList.contains('dg-forced'));
-    const next = cardHtml(m, t, { reopen: !!m.result && dismissed === m.result.bell, composing, alertAt, guards: g.frozen ? new Map() : guards, folded, sciBusy, sciSaid, ecoBusy, ecoSaid, dipBusy, dipSaid, plots: plotsOn(FS) });
+    const next = cardHtml(m, t, { reopen: !!m.result && dismissed === m.result.bell, composing, alertAt, guards: g.frozen ? new Map() : guards, folded, sciBusy, sciSaid, ecoBusy, ecoSaid, dipBusy, dipSaid, plots: plotsOn(FS), pactRow: m.war && m.posted && !m.result ? globalThis.__wyllsPact?.stripRow?.() ?? '' : '' });
     // (fix-460: with the focus on a control of the card, the new markup is patched into the nodes on the page — cardMorph —
     //  so that control stays the same node: no new focus event, nothing re-announced; otherwise written anew as before)
     if ((next !== html || force) && wasIn && was !== card && cardMorph(card, next, doc)) { html = next; force = false; }

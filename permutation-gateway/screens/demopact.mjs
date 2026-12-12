@@ -405,3 +405,12 @@ export function playerOptions(st, { me, to, bell, name = null, castles = null })
     betray: p ? { ok: true, pact: p.id } : ok(refuse('NoPact')),
   };
 }
+
+/** (the page) A state the judges can read, made from a record (pactRecord's shape): the page greys its buttons by the same rules. */
+export function stateFromRecord(rec, { matchBells = 75, ended = false } = {}) {
+  if (!rec) return null;
+  return { rules: { ...DEMO_PACT, ...rec.rules }, allyFrom: rec.allyFrom, lastBell: rec.lastBell, matchBells, posted: rec.posted, seq: 0, ended, lastBellRung: rec.lastBellRung ?? null,
+    pacts: (rec.pacts ?? []).map(p => ({ ...p, extend: [...(p.extend ?? [])] })), offers: (rec.offers ?? []).map(o => ({ ...o })), joints: (rec.joints ?? []).map(j => ({ ...j })),
+    traitor: new Map(Object.entries(rec.traitor ?? {}).map(([n, u]) => [Number(n), u])), exiled: rec.exiled ?? null,
+    gifts: new Map(Object.entries(rec.gifts ?? {}).map(([n, b]) => [Number(n), b])), log: [] };
+}

@@ -1,0 +1,191 @@
+// The war's pacts in the sample world (solo MVP PR 2; the rules: screens/demopact.mjs). Attached to a world by
+// liveworld.mjs's `pacts` option (createLive({war, pacts: attachPacts})), as the path map changes are
+// (demomapchanges-world.mjs): the walletless demo builds this file into its own bundle, frontier/demo-pacts.js, which
+// boot.mjs fetches only with ?war=1 — the classic page's first load carries none of it.
+//
+// What the world does here: it holds the pact state; answers POST /gw/f/sample/pact {op: offer|accept|decline|extend|
+// joint|gift|betray|say}; sets every province's relations bits from the pacts standing (bit a*8+b and b*8+a: the
+// kernel's Relations::hostile then keeps the pair's hosts from fighting — a betrayal drops them at once, so the
+// betrayer's hosts on the partner's land fight in the next resolve); rings the last bell (T60: every pact ends, no
+// mark); judges joint attacks by the arrivals at the castle; moves a gift's troops and food; weakens a marked nation's
+// defence after the kernel's write-back; and plays the AI nations' minimal, seeded part (PR 2: answers 1–2 turns later,
+// extensions, the march to an accepted joint attack, one offer to the player each — the personas are PR 3).
+import * as PA from './demopact.mjs';
+import * as R from './rules.mjs';
+import { hostId } from '../../permutation-server/web/frontier/faddr.mjs';
+
+const { ES, OP, MILLI } = R, NATIONS = PA.NATIONS, key = (p, q) => `${p},${q}`;
+
+/**
+ * `ctx`: the world's own — `{WAR, GOAL, provinces, castleTiles, pick, put, scriptMarch, inTransit, all, me, bellOf}` (`all`,
+ * `me`: functions, read when called). → the world's hooks.
+ */
+export function attachPacts(ctx) {
+  const { WAR, GOAL, provinces, castleTiles, pick, put } = ctx;
+  const PACT = Object.assign(PA.createPacts(WAR.pact && typeof WAR.pact === 'object' ? WAR.pact : PA.DEMO_PACT, { allyFrom: WAR.allyFrom, lastBell: WAR.lastBell, matchBells: WAR.matchBells }),
+    { bits: 0n, arrivals: [], hits: [], aiOffered: new Set(), jointSeq: 0 });
+  const no = code => ({ ok: false, code, why: { en: PA.WHY.en[code](), ja: PA.WHY.ja[code]() } });
+  /** The match's posting and end, as the goal has them. */
+  function sync() {
+    if (PACT.posted === null && GOAL.posted !== null) PACT.posted = GOAL.posted;
+    if (GOAL.result) PACT.ended = true;
+  }
+  /** Every province's relations bits from the pacts standing at bell b (one write when they change). */
+  function peace(b) {
+    const bits = PA.peaceBits(PACT, b);
+    if (bits === PACT.bits) return;
+    PACT.bits = bits;
+    for (const pv of provinces.values()) { pv.relations = bits; pv.rosterEpoch++; }
+  }
+  const castleOf = n => GOAL.castles.find(c => c.nation === n) ?? null;
+  /** (a joint attack) Whether the partner — the nation that accepted — had a host arrive at the castle by its turn; null while that turn is not resolved. */
+  function arrived(j) {
+    const c = castleOf(j.castle), pv = c && provinces.get(key(c.p, c.q));
+    if (!c || !pv) return false;
+    if (pv.resolvedNext <= j.arrive) return null;
+    return PACT.arrivals.some(x => x.faction === j.b && x.p === c.p && x.q === c.q && x.tile === c.tile && x.bell >= j.bell && x.bell <= j.arrive);
+  }
+  /** The nations under the traitor's mark or exiled at bell b: faction → defence bps (< 10 000). */
+  function weakAt(b) {
+    const out = new Map();
+    for (let n = 0; n < NATIONS; n++) { const bps = PA.defenceBps(PACT, n, b); if (bps < 10_000) out.set(n, bps); }
+    return out;
+  }
+  /** A gift's troops out of village H: its reserve first, then its idle hosts at home (each keeps MIN_HOST_TROOPS). → taken. */
+  function troopsOut(H, n, dry = false) {
+    let left = n;
+    const res = [...H.reserve];
+    for (let u = 0; u < res.length && left > 0; u++) { const k = Math.min(res[u], left); res[u] -= k; left -= k; }
+    const pv = provinces.get(key(H.p, H.q)), take = [];
+    for (const e of pv.entries) {
+      if (left <= 0) break;
+      if (e.state !== ES.ROSTER || e.faction !== H.faction || e.pendOp !== OP.NONE || e.tile !== H.tile || ctx.inTransit(H, e.id)) continue;
+      const k = Math.min(left, Math.max(0, Math.floor((e.troops - R.MIN_HOST_TROOPS) / MILLI)));
+      if (k > 0) { take.push([e, k]); left -= k; }
+    }
+    if (left > 0 || dry) return n - left;
+    H.reserve = res;
+    for (const [e, k] of take) { e.troops -= k * MILLI; pv.rosterEpoch++; }
+    return n;
+  }
+  /** A gift's troops into village H: its biggest host at home, else its reserve. */
+  function troopsIn(H, n) {
+    const pv = provinces.get(key(H.p, H.q));
+    const e = pv.entries.filter(x => x.state === ES.ROSTER && x.faction === H.faction && x.tile === H.tile && x.pendOp === OP.NONE).sort((a, c) => c.troops - a.troops)[0];
+    if (e && e.troops + n * MILLI <= R.MAX_HOST_TROOPS) { e.troops += n * MILLI; pv.rosterEpoch++; } else H.reserve[0] += n;
+  }
+  const villageOf = n => { const ME = ctx.me(); return ME && ME.faction === n ? ME : ctx.all().find(H => H.npc && H.faction === n) ?? null; };
+  /** A gift from village `from` to nation `to` of troops / goods (food): judged, then moved. */
+  function giftFrom(from, to, troops, goods, b, t) {
+    const why = PA.giftWhy(PACT, { from: from.faction, to, troops, goods, bell: b });
+    if (why) return why;
+    const dest = villageOf(to);
+    if (!dest) return no('BadData');
+    const food = from.stores[R.RES.Food];
+    R.settleAccrual(food, Math.floor(t));
+    if (goods > 0 && food.value < goods * MILLI) return no('NoGoods');
+    if (troops > 0 && troopsOut(from, troops, true) < troops) return no('NoTroops');
+    if (troops > 0) { troopsOut(from, troops); troopsIn(dest, troops); }
+    if (goods > 0) {
+      food.value -= goods * MILLI;
+      const into = dest.stores[R.RES.Food];
+      R.settleAccrual(into, Math.floor(t));
+      into.value = Math.min(Math.max(into.cap, into.value), into.value + goods * MILLI);
+    }
+    return PA.gift(PACT, { from: from.faction, to, troops, goods, bell: b });
+  }
+  /** An AI partner of a joint attack marches a host on the castle (a new host of its village, as a wave's). */
+  function jointMarch(j, b, t) {
+    const H = ctx.all().find(X => X.npc && X.faction === j.b), c = castleOf(j.castle);
+    if (!H || !c) return;
+    const pv = provinces.get(key(H.p, H.q)), roster = pv.entries.filter(e => e.state === ES.ROSTER || e.state === ES.MUSTER_PENDING);
+    if (roster.length >= R.PROVINCE_HOST_CAP || roster.filter(e => e.faction === H.faction).length >= R.FACTION_RESIDENT_CAP || !pv.entries.some(e => e.state === ES.FREE) || !H.transit.some(x => !x)) return;
+    const id = hostId({ p: H.p, q: H.q, site: H.site, gen: 0, seq: 80 + ++PACT.jointSeq });
+    const i = put(pv, { id, faction: H.faction, unit: 0, tile: H.tile, state: ES.ROSTER, troops: 150 * MILLI, staminaValue: R.STAMINA_CAP, staminaBell: b, dealtBps: R.dealtBps(H.faction, false), readyBell: b, fromBell: b });
+    pv.rosterEpoch++;
+    const r = ctx.scriptMarch(H, id, pv, pv.entries[i], { p: c.p, q: c.q, tile: c.tile }, b, t);
+    PACT.log.push({ kind: 'joint', bell: b, a: j.b, b: j.a, joint: j.id, castle: j.castle, march: r.ok ? r.arrive : null, code: r.ok ? null : r.code ?? null });
+  }
+  /** The AI's seeded yes (per 100) to an offer of each kind, and its answer delay (1–2 turns). */
+  const AI_YES = { ally: 70, truce: 80, joint: 75 };
+  const aiDelay = o => 1 + pick(2, 'pact-delay', o.id, o.bell);
+
+  return {
+    state: PACT,
+    /** The player's pact order (POST /gw/f/sample/pact `{op, …}`) → `{ok, code?, why?, pact?, joint?, turn}`. */
+    post(body, t) {
+      const b = ctx.bellOf(t), op = body?.op, ME = ctx.me();
+      if (!ME || GOAL.posted === null) return { ...no('NotStarted'), turn: b };
+      sync();
+      const me = ME.faction, to = Number(body?.to), num = x => (x === undefined || x === null || x === '' ? NaN : Number(x));
+      let r;
+      if (op === 'offer') r = PA.offer(PACT, { from: me, to, kind: body?.kind === 'joint' ? 'bad' : body?.kind, bell: b });
+      else if (op === 'joint') r = PA.offer(PACT, { from: me, to, kind: 'joint', bell: b, castle: num(body?.castle), arrive: num(body?.arrive), castles: GOAL.castles.map(c => c.nation) });
+      else if (op === 'accept' || op === 'decline') r = PA.answer(PACT, { id: num(body?.offer), by: me, yes: op === 'accept', bell: b });
+      else if (op === 'extend' || op === 'betray') {
+        const id = Number.isInteger(num(body?.pact)) ? num(body.pact) : PA.pactOf(PACT, me, to, b)?.id ?? NaN;
+        r = op === 'extend' ? PA.extend(PACT, { id, by: me, bell: b }) : PA.betray(PACT, { id, by: me, bell: b });
+      } else if (op === 'gift') r = PACT.ended ? no('Over') : giftFrom(ME, to, Number(body?.troops ?? 0), Number(body?.goods ?? 0), b, t);
+      else if (op === 'say') r = PA.say(PACT, { from: me, to: body?.to === undefined || body?.to === null ? null : to, phrase: body?.phrase, bell: b });
+      else r = no('BadData');
+      peace(b);
+      return { ...r, turn: b };
+    },
+    /** The order's name in the world's orders ('Pact:' + a known op). */
+    orderName: body => `Pact:${PA.OPS.includes(body?.op) ? body.op : 'bad'}`,
+    /**
+     * The turn's pacts (the npc step): offers lapse, pacts end (T60: all of them), the joint attacks are judged; then the
+     * AI nations' minimal, seeded part.
+     */
+    step(b, t) {
+      if (GOAL.posted === null) return;
+      sync();
+      if (PACT.ended) return;
+      const out = PA.step(PACT, b, { arrived });
+      const ai = n => n !== GOAL.player;
+      for (const p of out.asks) for (const n of [p.a, p.b]) if (ai(n) && pick(100, 'pact-extend', p.id, n) < 85) PA.extend(PACT, { id: p.id, by: n, bell: b });
+      for (const o of [...PACT.offers]) {
+        if (!ai(o.to) || b < o.bell + aiDelay(o)) continue;
+        const r = PA.answer(PACT, { id: o.id, by: o.to, yes: pick(100, 'pact-yes', o.id, o.to) < (AI_YES[o.kind] ?? 0), bell: b });
+        if (r.ok && r.joint) jointMarch(r.joint, b, t);
+      }
+      const T = b - GOAL.posted;
+      for (let n = 0; n < NATIONS; n++) {
+        if (!ai(n) || PACT.aiOffered.has(n) || T < PACT.allyFrom + pick(30, 'pact-ai-offer', n)) continue;
+        PACT.aiOffered.add(n);
+        PA.offer(PACT, { from: n, to: GOAL.player, kind: pick(100, 'pact-ai-kind', n) < 65 ? 'ally' : 'truce', bell: b });
+      }
+      peace(b);
+    },
+    /** (the resolve, before the kernel's write-back) The marked nations' resident hosts' troops, or null when none is marked. */
+    before(pv, b) {
+      if (PACT.posted === null) return null;
+      const weak = weakAt(b);
+      return weak.size ? { weak, troops: new Map(pv.entries.filter(e => e.state === ES.ROSTER && weak.has(e.faction)).map(e => [String(e.id), e.troops])) } : null;
+    },
+    /**
+     * (the resolve, after the kernel's write-back) Defence × traitorDefBps / exileDefBps: a marked nation's resident hosts
+     * lose (loss × 10 000 / bps) in a battle instead of the kernel's loss — "the attackers deal × 1/0.7 against it". The
+     * kernel's dealt_bps cannot carry it: 10 000 ≤ dealt_bps ≤ 11 500 (clash.rs BadMultiplier), and a dealer's multiplier
+     * is the same against every foe. A host left under the destroyed line is gone. Then the arrivals at a flag castle
+     * are kept for the joint attacks.
+     */
+    after(pv, b, snap, recs) {
+      if (snap) for (const e of pv.entries) {
+        if (e.state !== ES.ROSTER || e.pendOp !== OP.NONE || !snap.weak.has(e.faction)) continue;
+        const was = snap.troops.get(String(e.id));
+        if (!Number.isInteger(was) || e.troops >= was) continue;
+        const lost = was - e.troops, extra = Math.ceil((lost * 10_000) / snap.weak.get(e.faction)) - lost;
+        PACT.hits.push({ bell: b, p: pv.p, q: pv.q, nation: e.faction, host: String(e.id), lost: Math.floor(lost / MILLI), extra: Math.floor(Math.min(extra, e.troops) / MILLI) });
+        e.troops = Math.max(0, e.troops - extra);
+        if (e.troops < R.DESTROYED_BELOW) R.clearEntry(e);
+      }
+      const tiles = castleTiles.get(key(pv.p, pv.q));
+      if (tiles) for (const r of recs) if (r && r.present === 1 && tiles.includes(r.tile)) PACT.arrivals.push({ faction: r.faction, p: pv.p, q: pv.q, tile: r.tile, bell: b });
+    },
+    /** The record (the goal record's `pact`) at bell b. */
+    record(b) { sync(); return PA.pactRecord(PACT, b, GOAL.player); },
+    log: () => PACT.log,
+    hits: () => PACT.hits,
+  };
+}

@@ -1,0 +1,290 @@
+// The walletless demo's WAR-mode PACT buttons (solo MVP PR 2, owner r0ze 2026-12-12 18:03 JST, wylls-solo-mvp-handoff.md
+// §3 "PR 2" UI): every pact is two clicks — a nation (1) → one of five buttons, Ally / Truce / Joint attack / Gift /
+// Betray (2) commits it. Three ways to the nation: a rival village tapped on the map (the selection sheet's "Diplomacy",
+// hud/inspect.mjs inspectActions through `__wyllsPact.inspectAction`), a flag of the war strip's nations row (goalhud.mjs
+// cardHtml `pactRow` from `__wyllsPact.stripRow`), a row of the Relations card (relhud.mjs, `.rel-row[data-nation]`).
+// A button that cannot be pressed now is greyed with its reason (screens/demopact.mjs, the world's own judges over the
+// goal record's `pact`). Offers addressed to the player stand in the strip with Accept / Decline; an alliance near its
+// end asks "Extend?". Every press is a world input, POST /gw/f/sample/pact — saved and replayed as every sample order.
+//
+// A CHUNK OF ITS OWN, loaded only with ?war=1 (page-app.mjs): the first-load budget (demo/check.mjs, 4,608 KiB) is
+// untouched. It imports nothing of the page: the page hands in what it needs (its language, its nation names and
+// colours, and fmarch.mjs's setDepartStamina — the war's cheaper departure, owner Q-SW1-5 (a): the march buttons and
+// "ready in N turns" read the world's number from the goal record's war.rules).
+import * as PA from '../../screens/demopact.mjs';
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/** The words, English and Japanese (the solo war says it plainly: the other nations are AI; no crypto words). */
+export const TEXT = {
+  en: {
+    act: 'Diplomacy',
+    nations: 'Nations',
+    title: n => `Diplomacy — ${n}`,
+    close: 'Close',
+    ally: 'Ally', truce: 'Truce', joint: 'Joint attack', gift: 'Gift', betray: 'Betray',
+    jointWhat: (c, k) => `${c}'s castle, arriving in ${k} turns`,
+    giftWhat: g => `${g} food`,
+    status: {
+      ally: (left) => `Allied — ${left} turn${left === 1 ? '' : 's'} left`,
+      truce: (left) => `Truce — ${left} turn${left === 1 ? '' : 's'} left`,
+      none: 'No pact',
+    },
+    theirMark: left => `Traitor's mark: ${left} turn${left === 1 ? '' : 's'} left`,
+    yourMark: left => `You carry the traitor's mark: ${left} turn${left === 1 ? '' : 's'} left`,
+    offerIn: (n, k) => `${n} offers ${k === 'ally' ? 'an alliance' : k === 'truce' ? 'a truce' : 'a joint attack'}`,
+    accept: 'Accept', decline: 'Decline',
+    waiting: (n, k) => `Waiting for ${n}'s answer (${k === 'ally' ? 'alliance' : k === 'truce' ? 'truce' : 'joint attack'})`,
+    extendAsk: (n, left) => `Alliance with ${n} ends in ${left} turn${left === 1 ? '' : 's'}`,
+    extend: 'Extend',
+    done: {
+      offer: (n, k) => `${k === 'ally' ? 'Alliance' : 'Truce'} offered to ${n}: the answer comes in 1–2 turns`,
+      joint: n => `Joint attack offered to ${n}`,
+      gift: (n, g) => `${g} food sent to ${n}`,
+      betray: (n, m) => `You broke the pact with ${n}${m ? ` — the traitor's mark for ${m} turns` : ''}`,
+      accept: n => `Pact with ${n}`,
+      decline: n => `You declined ${n}`,
+      extend: () => 'You said yes to the extension',
+    },
+    log: {
+      pact: n => `Alliance with ${n}`, truce: n => `Truce with ${n}`, decline: n => `${n} declined`, betray: n => `${n} broke the pact!`,
+      'joint-came': n => `${n} came to the joint attack`, 'joint-missed': n => `${n} missed the joint attack`, 'last-bell': () => 'The last bell: every pact has ended',
+      expire: n => `The pact with ${n} ran out`, extend: n => `Alliance with ${n} extended`,
+    },
+  },
+  ja: {
+    act: '外交',
+    nations: '国',
+    title: n => `外交 — ${n}`,
+    close: '閉じる',
+    ally: '同盟', truce: '停戦', joint: '共同攻撃', gift: '贈る', betray: '裏切る',
+    jointWhat: (c, k) => `${c}の旗城・${k}ターン後に到着`,
+    giftWhat: g => `食料 ${g}`,
+    status: {
+      ally: (left) => `同盟中 — あと${left}ターン`,
+      truce: (left) => `停戦中 — あと${left}ターン`,
+      none: '協定なし',
+    },
+    theirMark: left => `裏切り者の印があと${left}ターン`,
+    yourMark: left => `あなたには裏切り者の印があと${left}ターン`,
+    offerIn: (n, k) => `${n}が${k === 'ally' ? '同盟' : k === 'truce' ? '停戦' : '共同攻撃'}を申し込んでいます`,
+    accept: '受ける', decline: '断る',
+    waiting: (n, k) => `${n}の返事を待っています（${k === 'ally' ? '同盟' : k === 'truce' ? '停戦' : '共同攻撃'}）`,
+    extendAsk: (n, left) => `${n}との同盟はあと${left}ターンで終わります`,
+    extend: '延長する',
+    done: {
+      offer: (n, k) => `${n}に${k === 'ally' ? '同盟' : '停戦'}を申し込みました。返事は1〜2ターン後です`,
+      joint: n => `${n}に共同攻撃を申し込みました`,
+      gift: (n, g) => `${n}に食料 ${g} を贈りました`,
+      betray: (n, m) => `${n}との協定を破りました${m ? `。裏切り者の印が${m}ターン` : ''}`,
+      accept: n => `${n}と協定を結びました`,
+      decline: n => `${n}の申し込みを断りました`,
+      extend: () => '延長に賛成しました',
+    },
+    log: {
+      pact: n => `${n}と同盟`, truce: n => `${n}と停戦`, decline: n => `${n}が断りました`, betray: n => `${n}が裏切りました！`,
+      'joint-came': n => `${n}が共同攻撃に来ました`, 'joint-missed': n => `${n}は共同攻撃に来ませんでした`, 'last-bell': () => '最後の鐘：すべての協定が終わりました',
+      expire: n => `${n}との協定が切れました`, extend: n => `${n}との同盟を延長`,
+    },
+  },
+};
+
+/** The food a Gift button gives (the world's limit is giftGoodsMax). */
+export const GIFT_GOODS = 100;
+
+/**
+ * The castle a joint attack with `to` names: the rival castle leader's (the goal record's `leader`) when it is neither
+ * side's, else the first other nation's castle. → nation or null.
+ */
+export function jointTarget(g, me, to) {
+  const can = (g?.castles ?? []).map(c => c.nation).filter(n => n !== me && n !== to);
+  if (!can.length) return null;
+  return can.includes(g?.leader) ? g.leader : can[0];
+}
+
+/**
+ * The pact card's model for nation `to` (pure): `{nation, name, status, mark, mine, buttons: [{op, key, ok, why, body,
+ * what}]}` from the goal record `g`. `name(n)`: the nation's name; `l`: 'en' | 'ja'.
+ */
+export function pactCardModel(g, to, { name = n => String(n), l = 'en' } = {}) {
+  const t = TEXT[l] ?? TEXT.en, rec = g?.pact, me = g?.player;
+  if (!rec || !Number.isInteger(me) || !Number.isInteger(to) || to === me) return null;
+  const st = PA.stateFromRecord(rec, { matchBells: g.war?.rules?.matchBells ?? 75, ended: !!g.result });
+  const bell = g.turn, castles = (g.castles ?? []).map(c => c.nation);
+  const o = PA.playerOptions(st, { me, to, bell, name: name(to), castles });
+  const p = PA.pactOf(st, me, to, bell), theirs = PA.traitorLeft(st, to, bell), mine = PA.traitorLeft(st, me, bell);
+  const jc = jointTarget(g, me, to), arrive = bell + (st.rules.jointMinLead ?? 3) + 1;
+  const goods = Math.min(GIFT_GOODS, st.rules.giftGoodsMax);
+  const why = x => (x.ok ? '' : x.why?.[l] ?? x.why?.en ?? x.code);
+  const buttons = [
+    { op: 'offer', key: 'ally', ...o.ally, body: { op: 'offer', to, kind: 'ally' } },
+    { op: 'offer', key: 'truce', ...o.truce, body: { op: 'offer', to, kind: 'truce' } },
+    { op: 'joint', key: 'joint', ...o.joint, body: { op: 'joint', to, castle: jc, arrive }, what: o.joint.ok && jc !== null ? t.jointWhat(name(jc), arrive - bell) : '' },
+    { op: 'gift', key: 'gift', ...o.gift, body: { op: 'gift', to, goods }, what: t.giftWhat(goods) },
+    { op: 'betray', key: 'betray', ...o.betray, body: { op: 'betray', to, ...(p ? { pact: p.id } : {}) } },
+  ].map(b => ({ ...b, why: why(b) }));
+  return { nation: to, name: name(to), status: p ? t.status[p.kind](p.end - bell) : t.status.none, kind: p?.kind ?? null,
+    mark: theirs ? t.theirMark(theirs) : '', mine: mine ? t.yourMark(mine) : '', buttons };
+}
+
+/** The card's HTML (pure). */
+export function pactCardHtml(m, l = 'en', { said = '', flag = () => '' } = {}) {
+  const t = TEXT[l] ?? TEXT.en;
+  if (!m) return '';
+  const btn = b => `<button type="button" class="wp-b wp-${b.key}" data-wp="${b.key}" data-wp-nation="${m.nation}"${b.ok ? '' : ` aria-disabled="true" title="${esc(b.why)}"`}><b>${esc(t[b.key])}</b>${b.ok ? (b.what ? `<small>${esc(b.what)}</small>` : '') : `<small class="wp-why">${esc(b.why)}</small>`}</button>`;
+  return `<header>${flag(m.nation)}<span>${esc(t.title(m.name))}</span><button type="button" class="wp-x" data-wp="close">${esc(t.close)}</button></header>
+<p class="wp-status" data-wp-kind="${m.kind ?? 'none'}">${esc(m.status)}${m.mark ? ` · <span class="wp-mark">${esc(m.mark)}</span>` : ''}</p>${m.mine ? `<p class="wp-mark wp-mine">${esc(m.mine)}</p>` : ''}
+<div class="wp-buttons">${m.buttons.map(btn).join('')}</div>${said ? `<p class="wp-said" role="status">${esc(said)}</p>` : ''}`;
+}
+
+/**
+ * The war strip's nations row (pure): the five other nations' flags (a press opens the card), the offers addressed to
+ * the player with Accept / Decline, an alliance near its end with Extend, the player's own offers waiting, and the last
+ * pact events of the player's. `fill[n]`: a nation's colour.
+ */
+export function stripRowHtml(g, { name = n => String(n), l = 'en', fill = [], sigil = () => '' } = {}) {
+  const t = TEXT[l] ?? TEXT.en, rec = g?.pact, me = g?.player;
+  if (!rec || !Number.isInteger(me) || g.result) return '';
+  const bell = g.turn;
+  const pactWith = n => rec.pacts.find(p => (p.a === me && p.b === n) || (p.b === me && p.a === n)) ?? null;
+  const flags = [0, 1, 2, 3, 4, 5].filter(n => n !== me).map(n => {
+    const p = pactWith(n), mark = rec.traitor?.[n] > bell;
+    return `<button type="button" class="wp-flag" data-pact-nation="${n}"${p ? ` data-wp-pact="${p.kind}"` : ''}${mark ? ' data-wp-traitor="1"' : ''} title="${esc(`${name(n)} — ${p ? t.status[p.kind](p.end - bell) : t.status.none}`)}" aria-label="${esc(`${t.act}: ${name(n)}`)}" style="background:${fill[n] ?? '#888'}">${sigil(n)}${p ? `<i class="wp-tie" aria-hidden="true">${p.kind === 'ally' ? '∞' : '∥'}</i>` : ''}${mark ? '<i class="wp-dagger" aria-hidden="true">†</i>' : ''}</button>`;
+  }).join('');
+  const lines = [];
+  for (const o of rec.offers.filter(x => x.to === me)) lines.push(`<p class="wp-line" data-wp-offer="${o.id}">${esc(t.offerIn(name(o.from), o.kind))} <button type="button" data-wp="accept" data-wp-offer="${o.id}">${esc(t.accept)}</button> <button type="button" data-wp="decline" data-wp-offer="${o.id}">${esc(t.decline)}</button></p>`);
+  for (const p of rec.pacts.filter(x => (x.a === me || x.b === me) && x.kind === 'ally' && x.left <= (rec.rules?.extendAsk ?? 3) && !(x.extend ?? []).includes(me) && x.end - (rec.posted ?? 0) < rec.lastBell)) {
+    const n = p.a === me ? p.b : p.a;
+    lines.push(`<p class="wp-line" data-wp-ask="${p.id}">${esc(t.extendAsk(name(n), p.left))} <button type="button" data-wp="extend" data-wp-pact="${p.id}">${esc(t.extend)}</button></p>`);
+  }
+  for (const o of rec.offers.filter(x => x.from === me)) lines.push(`<p class="wp-line wp-wait">${esc(t.waiting(name(o.to), o.kind))}</p>`);
+  const recent = (rec.log ?? []).filter(x => bell - x.bell <= 2 && (x.a === me || x.b === me || x.kind === 'last-bell') && t.log[x.kind] && !(x.kind === 'decline' && x.a === me) && !(x.kind === 'betray' && x.a === me));
+  for (const x of recent.slice(-2)) { const other = x.a === me ? x.b : x.a; lines.push(`<p class="wp-line wp-news" data-wp-news="${esc(x.kind)}">${esc(t.log[x.kind](other === null || other === undefined ? '' : name(other)))}</p>`); }
+  return `<div class="wp-row" data-wp-row="1"><span class="wp-k">${esc(t.nations)}</span>${flags}</div>${lines.join('')}`;
+}
+
+const CSS = `
+#demo-goal .wp-row{display:flex;align-items:center;gap:5px;padding:2px 10px 4px;flex-wrap:wrap}
+#demo-goal .wp-k{font-size:12px;opacity:.8;margin-right:2px}
+#demo-goal .wp-flag{position:relative;width:26px;height:26px;min-height:26px;border-radius:6px;border:1.5px solid rgba(255,255,255,.55);padding:0;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation}
+#demo-goal .wp-flag svg{width:16px;height:16px}
+#demo-goal .wp-flag b{color:#fff;font-size:12px;text-shadow:0 0 2px #000}
+#demo-goal .wp-flag[data-wp-pact="ally"]{outline:2px solid #f0d48a;outline-offset:1px}
+#demo-goal .wp-flag[data-wp-pact="truce"]{outline:2px dashed #b8c98a;outline-offset:1px}
+#demo-goal .wp-flag:focus-visible{outline:3px solid #f0d48a;outline-offset:2px}
+#demo-goal .wp-tie,#demo-goal .wp-dagger{position:absolute;font-style:normal;font-size:11px;line-height:1;font-weight:800;color:#fff;text-shadow:0 0 2px #000}
+#demo-goal .wp-tie{right:-3px;bottom:-4px}
+#demo-goal .wp-dagger{left:-3px;top:-4px;color:#ffb3a8}
+#demo-goal .wp-line{margin:0 10px 3px;font-size:var(--t2);line-height:1.35}
+#demo-goal .wp-line button{font:inherit;font-weight:700;border-radius:6px;padding:2px 8px;min-height:26px;cursor:pointer;border:1px solid #c9a24a;background:#f6efdc;color:#2a2214}
+#demo-goal .wp-wait{opacity:.75}
+#demo-goal .wp-news{font-weight:700}
+#war-pact-card{position:fixed;z-index:62;left:50%;top:90px;transform:translateX(-50%);width:340px;max-width:calc(100vw - 16px);background:#f6efdc;color:#2a2214;border:2px solid #c9a24a;border-radius:12px;font:var(--t2)/1.4 var(--ui);box-shadow:0 8px 26px rgba(0,0,0,.45)}
+#war-pact-card header{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid rgba(201,162,74,.5);font-weight:700}
+#war-pact-card header svg{width:22px;height:22px;flex:none}
+#war-pact-card .wp-x{margin-left:auto;border-radius:7px;padding:5px 9px;min-height:32px;font:inherit;font-weight:700;cursor:pointer;border:1px solid #2a2214;background:#fff}
+#war-pact-card p{margin:6px 10px}
+#war-pact-card .wp-mark{color:#81242c;font-weight:700}
+#war-pact-card .wp-buttons{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:4px 10px 10px}
+#war-pact-card .wp-b{display:flex;flex-direction:column;align-items:flex-start;gap:1px;text-align:left;border-radius:8px;padding:7px 9px;min-height:44px;font:inherit;cursor:pointer;border:1.5px solid #2a2214;background:#fff;color:#2a2214}
+#war-pact-card .wp-b small{font-size:12px;opacity:.85}
+#war-pact-card .wp-b[aria-disabled="true"]{cursor:not-allowed;background:#e4ddcb;color:#6d6555;border-style:dashed}
+#war-pact-card .wp-betray:not([aria-disabled="true"]){border-color:#81242c;color:#81242c}
+#war-pact-card .wp-ally:not([aria-disabled="true"]){border-color:#8a6a1c}
+#war-pact-card .wp-said{font-weight:700;border-top:1px solid rgba(201,162,74,.5);padding-top:6px}
+@media (max-width:700px){#war-pact-card{top:auto;bottom:8px}}
+#demo-rel-panel .rel-row[data-nation]{cursor:pointer}
+#demo-rel-panel .rel-row[data-nation]:focus-visible{outline:3px solid #c9a24a;outline-offset:1px}
+`;
+
+/**
+ * Start the war's pact UI (once): `deps` = `{lang, factionName, fill, sigil?, flag?, setDepartStamina, invalidate?}`, the
+ * page's own. Polls the in-page world's goal record (`__wyllsDemo.world()`), sets `__wyllsPact` (the hooks the
+ * selection sheet and the goal card read), and posts the presses.
+ */
+export function startWarPacts(doc = globalThis.document, deps = {}) {
+  if (!doc || doc.getElementById('war-pact-style')) return null;
+  const L = () => (deps.lang?.() === 'en' ? 'en' : 'ja');
+  const name = n => deps.factionName?.(n) ?? String(n);
+  const style = doc.createElement('style');
+  style.id = 'war-pact-style'; style.textContent = CSS;
+  doc.head.appendChild(style);
+  const card = doc.createElement('section');
+  card.id = 'war-pact-card'; card.hidden = true; card.setAttribute('role', 'dialog'); card.setAttribute('aria-modal', 'false');
+  doc.body.appendChild(card);
+  let g = null, open = null, said = '', busy = false, html = '';
+  const hooks = {
+    inspectAction: n => (g?.pact && !g.result && Number.isInteger(g.player) && n !== g.player ? { act: 'war-pact', data: { nation: n }, text: TEXT[L()].act, primary: false } : null),
+    stripRow: () => stripRowHtml(g, { name, l: L(), fill: deps.fill ?? [], sigil: deps.sigil ?? (n => `<b aria-hidden="true">${esc(name(n).slice(0, 1))}</b>`) }),
+    /** For tests and the play-check: the model of the card for nation n now. */
+    model: n => pactCardModel(g, n, { name, l: L() }),
+    open: n => show(n),
+  };
+  globalThis.__wyllsPact = hooks;
+  function render() {
+    if (open === null || !g) { if (!card.hidden) { card.hidden = true; html = ''; } return; }
+    const m = pactCardModel(g, open, { name, l: L() });
+    if (!m) { card.hidden = true; return; }
+    const next = pactCardHtml(m, L(), { said, flag: deps.flag ?? (() => '') });
+    if (next !== html) { card.innerHTML = next; html = next; card.setAttribute('aria-label', TEXT[L()].title(m.name)); }
+    card.hidden = false;
+  }
+  function show(n) {
+    open = Number(n); said = '';
+    render();
+    card.querySelector('.wp-b:not([aria-disabled="true"])')?.focus?.();
+  }
+  async function post(body, done) {
+    if (busy) return;
+    busy = true;
+    try {
+      const r = await (await fetch('/gw/f/sample/pact', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+      said = r.ok ? done(r) : r.why?.[L()] ?? r.why?.en ?? r.code ?? '';
+    } catch { said = ''; }
+    busy = false;
+    await poll();
+    deps.invalidate?.();
+  }
+  doc.addEventListener('click', e => {
+    const el = e.target?.closest?.('[data-act="war-pact"],[data-pact-nation],#demo-rel-panel .rel-row[data-nation],[data-wp]');
+    if (!el) return;
+    e.preventDefault(); e.stopPropagation();
+    const t = TEXT[L()];
+    if (el.dataset.act === 'war-pact') return show(el.dataset.nation);
+    if (el.dataset.pactNation !== undefined) return show(el.dataset.pactNation);
+    if (el.classList.contains('rel-row')) return show(el.dataset.nation);
+    const wp = el.dataset.wp;
+    if (wp === 'close') { open = null; said = ''; render(); return; }
+    if (wp === 'accept' || wp === 'decline') {
+      const o = g?.pact?.offers?.find(x => x.id === Number(el.dataset.wpOffer));
+      return post({ op: wp, offer: Number(el.dataset.wpOffer) }, () => (wp === 'accept' ? t.done.accept(name(o?.from)) : t.done.decline(name(o?.from))));
+    }
+    if (wp === 'extend') return post({ op: 'extend', pact: Number(el.dataset.wpPact) }, () => t.done.extend());
+    if (el.getAttribute('aria-disabled') === 'true') { said = el.getAttribute('title') ?? ''; render(); return; }
+    const m = open !== null ? pactCardModel(g, open, { name, l: L() }) : null, b = m?.buttons.find(x => x.key === wp);
+    if (!b || !b.ok) return;
+    const n = name(open);
+    post(b.body, r => (wp === 'ally' || wp === 'truce' ? t.done.offer(n, wp) : wp === 'joint' ? t.done.joint(n) : wp === 'gift' ? t.done.gift(n, b.body.goods) : t.done.betray(n, r.mark)));
+  }, true);
+  doc.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && open !== null) { open = null; said = ''; render(); return; }
+    const row = e.target?.closest?.('#demo-rel-panel .rel-row[data-nation]');
+    if (row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); show(row.dataset.nation); }
+  });
+  // (the Relations card's nation rows are a way in: reachable by keyboard too)
+  const mark = () => { for (const r of doc.querySelectorAll('#demo-rel-panel .rel-row[data-nation]:not([tabindex])')) { r.setAttribute('tabindex', '0'); r.setAttribute('role', 'button'); } };
+  try { new MutationObserver(mark).observe(doc.body, { childList: true, subtree: true }); } catch { /* no observer: mouse and touch only */ }
+  let lastDepart = null;
+  async function poll() {
+    try {
+      const live = await globalThis.__wyllsDemo?.world?.();
+      g = live?.goal ? live.goal() : null;
+      const d = g?.war?.rules?.departStamina;
+      if (d !== lastDepart && deps.setDepartStamina) { lastDepart = d; deps.setDepartStamina(d); deps.invalidate?.(); }
+    } catch { /* the world is not made yet (or is reloading): the next poll */ }
+    render();
+  }
+  setInterval(poll, 1000);
+  poll();
+  return hooks;
+}
