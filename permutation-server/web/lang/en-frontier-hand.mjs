@@ -569,4 +569,11 @@ export default {
   '城壁と昇格は村そのものに建ちます（マスは選びません）。': 'Walls and a promotion stand on the village itself (no tile to choose).',
   'このマスはまだ読めていません。もう一度選んでください。': 'This tile is not read yet. Choose it again.',
   'このマスの建物は 3 段目です。次は別のマスに建てます。': 'The building here is at level 3. Build the next one on another tile.',
+  // (fix-smallstart-adjacent-build, owner r0ze 2026-12-12 19:00: build on a free tile next to your land to claim it)
+  '新しい土地：建てるとこのマスが村の土地になります': 'New land: building here makes this tile your village\'s',
+  '新しい土地': 'New land',
+  '。このマスが村の土地になりました': '. This tile is now your village\'s land',
+  '建てられるのは、村から 3 マス以内の自分の土地と、そのとなりの空きマスだけです': 'A building stands only on your land within 3 of the village or on a free tile next to it',
+  'このターンに増やせる土地（3 マス）を使い切りました。となりの空きマスには次のターンに建てられます': 'Your land grew by 3 tiles this turn already. Build on a free tile next to it next turn',
+  '土地の維持費が払えていないあいだは、となりの空きマスに建てて土地を増やせません': 'While your land\'s upkeep is unpaid, building cannot add a tile next to it',
 };

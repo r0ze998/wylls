@@ -1,0 +1,235 @@
+// fix-smallstart-adjacent-build (owner r0ze 2026-12-12 19:00, inbox 2026-12-12-1900-r0ze-smallstart-adjacent-build.md):
+// under small start (#695) a village owns one tile, so its first Farm took that tile and its Lumber Camp had none
+// ("NoPlot"). A building may now stand on a FREE tile next to the village's land — at turn 0 the six tiles round the
+// village — and standing there makes the tile the village's. Those claims count with the #695 free tiles (3 a turn,
+// buildings, marches and these together); the other nations build by the same rule.
+//   - the rule (web/frontier/fplots.mjs plotLand `edge`): which tiles, what is refused (far, water, a site, another kind);
+//   - the world (screens/liveworld.mjs): turn 0 Farm + Lumber Camp on adjacent tiles through POST /gw/f/sample/plot and the
+//     Build, the tiles owned, the cap, the refusal words, the AI, the same inputs → the same land;
+//   - the page (web/frontier/hud/plots.mjs): the new-land tiles of the list, their words, EN for each new line.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as W from '../screens/world.mjs';
+import { createLive } from '../screens/liveworld.mjs';
+import * as PL from '../../permutation-server/web/frontier/fplots.mjs';
+import { tileHex, locate, hexDistance } from '../../permutation-server/web/frontier/fgeo.mjs';
+
+const TURN = 12;
+const V = { p: 0, q: 0, tile: 30 }, VH = tileHex(0, 0, 30);
+const at = (dq, dr) => { const l = locate(VH.q + dq, VH.r + dr); return { p: l.p, q: l.q, tile: l.idx }; };
+const k3 = t => `${t.p},${t.q},${t.tile}`;
+const near = (a, b) => hexDistance(...[tileHex(a.p, a.q, a.tile), tileHex(b.p, b.q, b.tile)].flatMap(h => [h.q, h.r]));
+
+// ------------------------------------------------------------------ the rule (pure)
+const ground = (terrain = PL.T.GRASSLAND, extra = {}) => (p, q, tile) => ({ terrain: extra[`${p},${q},${tile}`]?.terrain ?? terrain, resource: 0, blocked: !!extra[`${p},${q},${tile}`]?.blocked });
+const ctxOf = (o = {}) => ({ village: { ...V, tier: 0, landRadius: 0 }, own: [], plots: [], info: ground(), edge: () => true, ...o });
+
+test('rule: with `edge` the land is the village tile and the free tiles next to the land; without it nothing changes', () => {
+  const land = PL.plotLand({ ...V, tier: 0, landRadius: 0 }, [], null, () => true);
+  assert.equal(land.length, 7, 'turn 0: the village tile and its 6 neighbours');
+  assert.deepEqual(land.map(x => x.land).sort(), ['edge', 'edge', 'edge', 'edge', 'edge', 'edge', 'home']);
+  assert.ok(land.filter(x => x.land === 'edge').every(x => x.d === 1));
+  assert.equal(PL.plotLand({ ...V, tier: 0, landRadius: 0 }).length, 1, 'no edge: the #695 land (the village tile)');
+  assert.deepEqual([0, 1, 3].map(tier => PL.plotLand({ ...V, tier }).length), [7, 19, 37], 'no small start: Q-BLD-2 as before');
+  // an owned tile: its own neighbours are new land too (8 round two touching tiles)
+  const two = PL.plotLand({ ...V, tier: 0, landRadius: 0 }, [at(1, 0)], null, () => true);
+  assert.deepEqual([two.filter(x => x.land === 'claim').length, two.filter(x => x.land === 'edge').length], [1, 8]);
+  // the world's "may be taken now" and another nation's tile both keep a tile out
+  const notOne = PL.plotLand({ ...V, tier: 0, landRadius: 0 }, [], null, (p, q, tile) => k3({ p, q, tile }) !== k3(at(0, 1)));
+  assert.equal(notOne.length, 6);
+  const foreign = PL.plotLand({ ...V, tier: 0, landRadius: 0 }, [], (p, q, tile) => k3({ p, q, tile }) === k3(at(-1, 0)), () => true);
+  assert.ok(!foreign.some(x => k3(x) === k3(at(-1, 0))), 'another nation\'s tile is never new land');
+  // within the claim reach (3), as owned tiles: an owned tile at 3 does not open land at 4
+  const far = PL.plotLand({ ...V, tier: 0, landRadius: 0 }, [at(1, 0), at(2, 0), at(3, 0)], null, () => true);
+  assert.ok(far.every(x => x.d <= PL.PLOT_CLAIM_REACH));
+  assert.ok(far.some(x => x.land === 'edge' && x.d === 3));
+});
+
+test('rule: an adjacent free tile is judged as any tile — water, a site/camp/castle and another kind are refused; a tile two away is not land', () => {
+  const water = at(1, 0), site = at(0, 1), farm = at(-1, 1);
+  const ctx = ctxOf({ info: ground(PL.T.GRASSLAND, { [k3(water)]: { terrain: PL.T.WATER }, [k3(site)]: { blocked: true } }) });
+  const okFarm = PL.plotJudge(PL.FARM, at(1, -1), ctx);
+  assert.deepEqual([okFarm.ok, okFarm.land, okFarm.d], [true, 'edge', 1]);
+  assert.equal(PL.plotJudge(PL.FARM, water, ctx).code, 'PlotTerrain', 'water');
+  assert.equal(PL.plotJudge(PL.FARM, site, ctx).code, 'PlotBlocked', 'a village site, a camp, a flag castle');
+  assert.equal(PL.plotJudge(PL.FARM, at(2, 0), ctx).code, 'NotYourLand', 'not next to the land');
+  const plots = [];
+  PL.plotAdd(plots, 1, PL.plotJudge(1, farm, ctx), 0);
+  assert.equal(PL.plotJudge(PL.FARM, farm, { ...ctx, plots }).code, 'PlotTaken', 'another kind stands there');
+  assert.equal(PL.plotJudge(PL.FARM, at(1, -1), { ...ctx, edge: undefined }).code, 'NotYourLand', 'no edge now (the cap): not land');
+});
+
+test('rule: on a tie the village\'s own land comes first (the quick buttons keep the turn\'s free tiles); a better tile next to it wins', () => {
+  const ctx = ctxOf();
+  assert.equal(PL.bestPlot(PL.FARM, ctx).land, 'home', 'grassland everywhere: the village tile');
+  const better = ctxOf({ info: (p, q, tile) => ({ terrain: k3({ p, q, tile }) === k3(at(0, -1)) ? PL.T.GRASSLAND : PL.T.PLAINS, resource: k3({ p, q, tile }) === k3(at(0, -1)) ? PL.RESOURCE.WHEAT : 0, blocked: false }) });
+  const b = PL.bestPlot(PL.FARM, better);
+  assert.deepEqual([k3(b), b.land], [k3(at(0, -1)), 'edge']);
+});
+
+// ------------------------------------------------------------------ the demo world
+const DEMO = { stage: 'none', opening: true, water: true, territory: true, nations: true, landUpkeep: true, landClaim: true, travelers: true, camps: true, goal: true,
+  science: true, economy: true, exploration: true, diplomacy: true, plots: true, turn: TURN, delay: 3, landMs: 400 };
+async function joined(nation = 1, extra = {}) {
+  let real = 1_000_000;
+  const live = createLive({ viewer: await W.viewer({ keyless: true }), keyless: true, ...DEMO, wall: () => real, smallStart: true, ...extra });
+  live.seen();
+  const step = ms => { real += ms; live.clock(); };
+  step(4_000);
+  const j = live.campsTest.join(nation);
+  assert.equal(j.ok, true, JSON.stringify(j));
+  step(TURN * 1000); step(TURN * 500);
+  const me = () => live.summary().me, land = () => live.summary().land;
+  const home = () => ({ p: me().village[0], q: me().village[1], tile: me().tile });
+  /** The page's way: the tile first (POST /gw/f/sample/plot), then the Build. */
+  const build = async (item, t) => {
+    const c = (await live.relay('POST', '/gw/f/sample/plot', { item, p: t.p, q: t.q, tile: t.tile })).body;
+    if (!c.ok) return { choose: c };
+    return { choose: c, build: live.order('Build', { item }, null) };
+  };
+  return { live, step, turn: () => step(TURN * 1000), me, land, home, build, auto: () => land().auto.filter(x => x.viewer) };
+}
+const edgesOf = (w, item) => w.live.plots().options[item].filter(o => o.land === 'edge');
+
+test('world: turn 0 — a Farm and a Lumber Camp on two tiles next to the village: both build, both tiles become the village\'s', async () => {
+  const w = await joined(1);
+  const home = w.home();
+  assert.equal(w.land().tiles.length, 0, 'the village tile alone');
+  const f = edgesOf(w, 0)[0];
+  assert.ok(f, 'a Farm may stand next to the village at turn 0');
+  const r1 = await w.build(0, f);
+  assert.equal(r1.choose.ok, true, JSON.stringify(r1));
+  assert.equal(r1.build.ok, true, JSON.stringify(r1.build));
+  const l = edgesOf(w, 1).find(o => k3(o) !== k3(f));
+  const r2 = await w.build(1, l);
+  assert.equal(r2.build?.ok, true, JSON.stringify(r2));
+  assert.deepEqual(w.land().tiles.map(k3).sort(), [k3(f), k3(l)].sort(), 'both tiles are owned');
+  for (const t of [f, l]) assert.equal(near(t, home), 1);
+  assert.deepEqual(w.auto().map(x => [x.cause, x.ok, x.why]), [['plot', true, 'plot'], ['plot', true, 'plot']]);
+  const owner = t => w.live.summary().territory.find(x => x.p === t.p && x.q === t.q).owners[t.tile];
+  assert.equal(owner(f), 1, 'the territory record: nation 1 owns the Farm\'s tile');
+  assert.equal(owner(l), 1);
+  const plots = w.live.plots();
+  assert.deepEqual(plots.plots.map(x => [k3(x), x.item]).sort(), [[k3(f), 0], [k3(l), 1]].sort());
+  // the owned tiles are land now ('claim'); the land's new edge is next to them
+  assert.ok(plots.options[2].some(o => k3(o) === k3(f) && o.land === 'claim') || plots.options[0].some(o => k3(o) === k3(f) && o.land === 'claim'));
+  assert.ok(edgesOf(w, 2).some(o => near(o, home) === 2), 'new land two away: next to the tiles just taken');
+});
+
+test('world: the cap — 3 tiles a turn in all (buildings done, marches, and building next to the land); then new land waits for the next turn', async () => {
+  const w = await joined(1);
+  const give = w.live.smallStartTest;
+  assert.deepEqual([give.building(), give.building()], [true, true], 'two free tiles this turn already');
+  const e = edgesOf(w, 0)[0];
+  const r = await w.build(0, e);
+  assert.equal(r.build?.ok, true, JSON.stringify(r));
+  assert.equal(w.land().tiles.length, 3);
+  assert.deepEqual(edgesOf(w, 1), [], 'the turn\'s 3 are used: no new land is offered');
+  const owned = new Set([k3(w.home()), ...w.land().tiles.map(k3)]);
+  const cand = (() => {
+    // a free tile next to the land, as the page would have lit it a moment ago
+    for (const t of w.land().tiles) for (let dq = -1; dq <= 1; dq++) for (let dr = -1; dr <= 1; dr++) {
+      if (dq === dr) continue;
+      const h = tileHex(t.p, t.q, t.tile), l = locate(h.q + dq, h.r + dr), c = { p: l.p, q: l.q, tile: l.idx };
+      const info = w.live.testPlay.plotInfo(c.p, c.q, c.tile);
+      if (!owned.has(k3(c)) && info && !info.blocked && !info.foreign && info.terrain !== PL.T.WATER && info.terrain !== PL.T.MOUNTAIN && near(c, w.home()) <= 2) return c;
+    }
+    return null;
+  })();
+  assert.ok(cand, 'a free tile next to the land');
+  const next = (await w.live.relay('POST', '/gw/f/sample/plot', { item: 1, ...cand })).body;
+  assert.deepEqual([next.ok, next.refused], [false, 'EdgeTurnCap'], 'said as the turn\'s cap, not "not your land"');
+  assert.equal(w.live.order('Build', { item: 1, tile: cand }, null).ok, false, 'the Build on it is refused too');
+  assert.equal(w.land().tiles.length, 3, 'nothing more was taken');
+  assert.equal(give.march(null, []), false, 'a march gives nothing more this turn either');
+  w.turn();
+  assert.ok(edgesOf(w, 1).length > 0, 'the next turn: new land again');
+  const per = {};
+  for (const x of w.auto()) if (x.ok) per[x.turn] = (per[x.turn] ?? 0) + 1;
+  assert.ok(Object.values(per).every(n => n <= 3), JSON.stringify(per));
+});
+
+test('world: a tile two away from the land is refused (not your land); the Build on it is refused and nothing is claimed', async () => {
+  const w = await joined(1);
+  const home = w.home(), h = tileHex(home.p, home.q, home.tile);
+  let far = null;
+  for (const [dq, dr] of [[2, 0], [-2, 0], [0, 2], [0, -2], [2, -2], [-2, 2]]) {
+    const l = locate(h.q + dq, h.r + dr), c = { p: l.p, q: l.q, tile: l.idx }, info = w.live.testPlay.plotInfo(c.p, c.q, c.tile);
+    if (info && !info.blocked && !info.foreign && info.terrain !== PL.T.WATER && info.terrain !== PL.T.MOUNTAIN) { far = c; break; }
+  }
+  assert.ok(far, 'a plain tile two away');
+  const r = await w.build(0, far);
+  assert.deepEqual([r.choose.ok, r.choose.refused], [false, 'NotYourLand']);
+  assert.equal(w.live.order('Build', { item: 0, tile: far }, null).ok, false);
+  assert.equal(w.land().tiles.length, 0);
+});
+
+test('world: the next turn the land grows again — tile by tile next to what was taken', async () => {
+  const w = await joined(1);
+  const home = w.home();
+  const a = edgesOf(w, 0)[0];
+  assert.equal((await w.build(0, a)).build?.ok, true);
+  w.turn();
+  // a Lumber Camp next to the Farm's tile, two from the village
+  const b = edgesOf(w, 1).find(o => near(o, a) === 1 && near(o, home) === 2);
+  assert.ok(b, 'new land next to the tile taken last turn');
+  assert.equal((await w.build(1, b)).build?.ok, true);
+  assert.ok(w.land().tiles.some(x => k3(x) === k3(b)));
+  assert.equal(near(b, home), 2, 'the land spread a ring');
+});
+
+test('world: the other nations build by the same rule — every building of theirs stands on their own land; at most 3 tiles a turn', async () => {
+  const w = await joined(1);
+  for (let i = 0; i < 60; i++) w.turn();
+  const terr = new Map(w.live.summary().territory.map(x => [`${x.p},${x.q}`, x.owners]));
+  const others = w.live.nationPlots();
+  let n = 0;
+  for (const v of others.villages) for (const pl of v.plots) {
+    const home = k3(pl) === k3({ p: v.p, q: v.q, tile: v.tile });
+    assert.ok(home || terr.get(`${pl.p},${pl.q}`)?.[pl.tile] === v.nation, `${k3(pl)} is nation ${v.nation}'s (${terr.get(`${pl.p},${pl.q}`)?.[pl.tile]})`);
+    n++;
+  }
+  assert.ok(n > 0, 'the AI built');
+  const per = new Map();
+  for (const x of w.land().auto.filter(y => !y.viewer && y.ok)) { const k = `${x.nation}|${x.turn}`; per.set(k, (per.get(k) ?? 0) + 1); }
+  assert.ok([...per.values()].every(c => c <= 3));
+});
+
+test('world: the same inputs make the same land and buildings (the save\'s replay relies on it)', async () => {
+  const run = async () => {
+    const w = await joined(2);
+    const f = edgesOf(w, 0)[0];
+    await w.build(0, f);
+    await w.build(1, edgesOf(w, 1).find(o => k3(o) !== k3(f)));
+    for (let i = 0; i < 20; i++) w.turn();
+    return JSON.stringify([w.land(), w.live.plots().plots, w.live.nationPlots()]);
+  };
+  assert.equal(await run(), await run());
+});
+
+test('world: without small start there is no new land (the plots world as it was)', async () => {
+  const w = await joined(1, { smallStart: false });
+  for (const item of PL.PLOT_ITEMS) assert.ok(w.live.plots().options[item].every(o => o.land !== 'edge'));
+});
+
+// ------------------------------------------------------------------ the page
+test('page: the lit tiles that are new land, their words (tag, live line, row, placed, refusals); EN for each new line', async () => {
+  const H = await import('../../permutation-server/web/frontier/hud/plots.mjs');
+  const opts = [{ p: 0, q: 0, tile: 30, land: 'home', terrain: 0, resource: 0, bonus: 3 }, { p: 0, q: 0, tile: 31, land: 'edge', terrain: 2, resource: 0, bonus: 3 }];
+  const FS = { sample: { plots: true, smallStart: { v: 1 } }, plots: { v: 1, village: V, plots: [], options: { 1: opts } } };
+  assert.deepEqual(H.plotNewLandTiles(FS, 1).map(o => o.tile), [31]);
+  assert.equal(H.plotNewLand(opts[0]), false);
+  assert.match(H.plotTileTag(FS, 1, opts[1]), /新しい土地$/);
+  assert.doesNotMatch(H.plotTileTag(FS, 1, opts[0]), /新しい土地/);
+  assert.match(H.plotTileWords(FS, 1, opts[1]), /新しい土地：建てるとこのマスが村の土地になります$/);
+  assert.match(H.plotPlacedWords(1, opts[1]), /このマスが村の土地になりました$/);
+  assert.doesNotMatch(H.plotPlacedWords(1, opts[0]), /村の土地になりました/);
+  assert.match(String(H.plotPickCard({ ...FS, buildPick: { item: 1 } })), /class="plot-new"/);
+  assert.match(H.plotRefusalText('NotYourLand', 1, true), /となりの空きマス/);
+  assert.doesNotMatch(H.plotRefusalText('NotYourLand', 1), /となりの空きマス/, 'other worlds: the words they had');
+  assert.match(H.plotRefusalText('EdgeTurnCap', 1), /次のターン/);
+  const EN = (await import('../../permutation-server/web/lang/en-frontier-hand.mjs')).default;
+  for (const ja of ['新しい土地：建てるとこのマスが村の土地になります', '新しい土地', '。このマスが村の土地になりました', '建てられるのは、村から 3 マス以内の自分の土地と、そのとなりの空きマスだけです',
+    'このターンに増やせる土地（3 マス）を使い切りました。となりの空きマスには次のターンに建てられます', '土地の維持費が払えていないあいだは、となりの空きマスに建てて土地を増やせません']) assert.ok(EN[ja], ja);
+  for (const en of ['新しい土地', '。このマスが村の土地になりました'].map(k => EN[k])) assert.doesNotMatch(en, /season|wallet|chain|token|sol\b/i, 'no crypto words');
+});
