@@ -6,7 +6,7 @@
 //            a right-click (desktop) / a long press (phone) opens the list; the pins live in the save's `guess` section;
 //   reload   the page reloaded mid-match: the same pins;
 //   lock     at T65 every pin locks (a click moves nothing);
-//   result   played to the end: #demo-result (role="dialog") with the four parts — the reveal (the six cards turn, the
+//   result   played to the end: #demo-result (role="dialog") with the parts (Pot PR 5: five, with the alliance-rate changes after the reveal) — the reveal (the six cards turn, the
 //            truth beside the pins, ✓ / ✗, the missing persona, the score = the world's truth against the saved pins), the
 //            ranking, the timeline, the timelapse — all of it over in ≤ 30 s; the buttons Same war again / New war / Keep
 //            looking, and (solo-war-p6) Result card first;
@@ -199,7 +199,8 @@ await box.waitFor({ state: 'visible', timeout: 20_000 }).catch(() => {});
 const t0 = Date.now();
 check(await box.getAttribute('role') === 'dialog' && (await box.getAttribute('class')).includes('dr-war'), 'the war result screen (role="dialog", dr-war)');
 const parts = await page.locator('#demo-result [data-dw-part]').evaluateAll(es => es.map(e => e.dataset.dwPart));
-check(parts.join() === 'reveal,standing,timeline,lapse', `four parts: ${parts.join(', ')}`);
+// (Pot PR 5: + the alliance-rate changes, 'rates', after the reveal)
+check(parts.join() === 'reveal,rates,standing,timeline,lapse', `five parts: ${parts.join(', ')}`);
 await sleep(1500);
 await shot(page, '5-result-reveal');
 const truth = await live(w => [0, 1, 2, 3, 4, 5].map(n => w.persona(n)));

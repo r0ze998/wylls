@@ -12,7 +12,7 @@
 //   node smoke-result-reload.mjs [--dir dist] [--view 390x844,1440x900,667x375] [--lang en,ja] [--origin URL --prefix /wylls/]
 //                                [--query war=1] [--mute-game]
 //   --query (solo-war-p5): the page's query on every load (solo-war-p6: on a bundle built with the war as its default the
-//     bare address is the war already, and `classic=1` the old demo) (`war=1`: the war — its result screen is the war's four parts,
+//     bare address is the war already, and `classic=1` the old demo) (`war=1`: the war — its result screen is the war's parts (Pot PR 5: five, with the alliance-rate changes),
 //     warresult-hud.mjs: a taller card, so its first focus follows resultFirstFocus at every size (the headline where
 //     "Keep looking" is not in the card's view with it), and its Tab ring has the parts' own buttons too).
 //   --mute-game (solo-war-p5, r0ze 2026-12-08 20:12): the game's own sound off too (fx/audio.mjs MUTE_KEY, the music and
@@ -173,7 +173,9 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
     // (the war's ring: its parts' buttons (Skip while they run, All events, Replay), Same war again, New war, Keep looking)
     const all = await page.evaluate(() => [...document.querySelectorAll('#demo-result button:not([disabled])')].map(b => b.dataset.dr ? `dr:${b.dataset.dr}` : b.dataset.demoReset ? 'again' : b.dataset.dw ? `dw:${b.dataset.dw}` : b.tagName));
     check(ring.every(x => all.includes(x)) && new Set(ring.slice(0, 2)).size === 2 && ring[2] === ring[0] && all.filter(x => x === 'again').length === 2 && all.includes('dr:look'), `${tag} R4 Tab / Shift+Tab go round the war result screen (${ring}; its buttons ${all})`);
-    check(await page.evaluate(() => document.getElementById('demo-result')?.classList.contains('dr-war') && document.querySelectorAll('#demo-result [data-dw-part]').length === 4), `${tag} R7 (war) the reloaded screen is the war's: four parts`);
+    // (Pot PR 5: + the alliance-rate changes, 履行率の変化 — five parts: reveal, rates, standing, timeline, lapse)
+    const parts = await page.evaluate(() => (document.getElementById('demo-result')?.classList.contains('dr-war') ? [...document.querySelectorAll('#demo-result [data-dw-part]')].map(x => x.dataset.dwPart).join(',') : ''));
+    check(parts === 'reveal,rates,standing,timeline,lapse', `${tag} R7 (war) the reloaded screen is the war's: its five parts (${parts})`);
   } else check(ring.join() === 'again,dr:look,again', `${tag} R4 Tab / Shift+Tab go round the result screen (${ring})`);
   check(sights.every(x => x.ok), `${tag} R6 after each Tab / Shift+Tab the focused button is in sight (${sights.map(x => x.why).join(' | ')})`);
   if (opt.shots) await page.screenshot({ path: join(opt.shots, `${view}-${lang}.png`) });

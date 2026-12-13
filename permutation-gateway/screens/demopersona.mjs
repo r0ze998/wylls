@@ -30,7 +30,7 @@
 //   exile        exileVoteOf (the T45 vote: the lowest opinion, or the nation near a win) and demodiplo.mjs exileTally.
 //   phrases      PHRASES (the handoff's twelve, JA/EN) + EMOJI; phraseFor / replyTo: what a persona says, seeded.
 
-import { EMOJI, NATIONS, SHARE_PCTS } from './demopact.mjs';
+import { EMOJI, NATIONS, SHARE_PCTS, tally } from './demopact.mjs';
 import { pathFracs } from './demowar.mjs';
 import { PATH_KEYS } from './demowin.mjs';
 
@@ -104,7 +104,68 @@ export const PERSONA_REP = Object.freeze({
     expander: Object.freeze([65, 88]), opportunist: Object.freeze([55, 80]), backstabber: Object.freeze([45, 75]),
   }),
   matches: Object.freeze([8, 40]),
+  /**
+   * (Pot PR 5, Q-POT5-2 ★) The alliances a simulated past match formed, for the weight of the past against this match's
+   * ended alliances (maskedRep): a seat of M matches had M × formedPerMatch alliances behind its rate. 2 ≈ what an AI nation
+   * forms in a match (Pot PR 2's 240 headless matches: 461–607 per persona over 240 → 1.9–2.5).
+   */
+  formedPerMatch: 2,
 });
+
+/**
+ * (Pot PR 5, spec ch.3 「仮面の札」, Q-POT5-2 ★) The MASKED SEAT's numbers now: `past` = the seat's simulated past
+ * (`{rate, matches}`, the record's `pact.rep[n]`), `row` = this match's tally (`pact.fulfil[n]`, demopact.mjs tally) — the
+ * alliances of THIS match that have ENDED join the past (an alliance still standing moves nothing yet):
+ *   rate = (past rate × past alliances + fulfilled) ÷ (past alliances + fulfilled + broke), whole %; past alliances =
+ *          matches × formedPerMatch. With nothing ended, exactly the past rate.
+ *   matches = the past matches while the match runs; +1 once it is over (`over`) — this match is then one more played.
+ * A seat with 0 matches shows NO rate (spec: 「0戦の席は『0戦』と出し、履行率は出さない」) — the player's own seat while the
+ * match runs; at the end it has 1 match and this match's rate (null when it formed no alliance). → `{rate, matches, ended}`.
+ */
+export function maskedRep(past, row = null, { over = false } = {}) {
+  const pm = Number.isInteger(past?.matches) && past.matches > 0 ? past.matches : 0;
+  const pr = pm > 0 && Number.isInteger(past?.rate) ? past.rate : null;
+  const f = Number.isInteger(row?.fulfilled) ? row.fulfilled : 0, b = Number.isInteger(row?.broke) ? row.broke : 0;
+  const matches = pm + (over ? 1 : 0);
+  if (matches === 0) return { rate: null, matches: 0, ended: f + b };
+  const pa = pr === null ? 0 : pm * PERSONA_REP.formedPerMatch, den = pa + f + b;
+  return { rate: den > 0 ? Math.round(((pr === null ? 0 : (pr * pa) / 100) + f) * 100 / den) : null, matches, ended: f + b };
+}
+
+/**
+ * (Pot PR 5, the Mask-Off's 履行率の変化) Every seat's masked numbers through the match, from the full pact log: a step at
+ * each turn an alliance ENDED (a betrayal, a run-out, the last bell) and the match's end (`end`: the result's bell — the
+ * standing alliances end, matches +1). `past[n]`: the record's `pact.rep`. `posted`: the match's first bell (T = bell − posted).
+ * → `[{nation, from: {rate, matches}, to: {rate, matches}, steps: [{T, rate, matches, why}]}]` × NATIONS — `steps[0]` is T0
+ * (the past), the last is the end. `why`: 'start' | 'betray' | 'kept' (an alliance ended without this seat betraying it,
+ * incl. the partner's betrayal) | 'end'. Pure; the same log, the same steps.
+ */
+export function repHistory(past, log, { posted = 0, end = null } = {}) {
+  const L = log ?? [], out = [];
+  const ends = new Set(['betray', 'expire', 'last-bell']);
+  const at = [];
+  L.forEach((x, i) => { if (ends.has(x.kind) && (x.kind !== 'expire' || x.pact !== undefined) && (x.kind === 'last-bell' || x.what === 'ally')) at.push(i); });
+  for (let n = 0; n < NATIONS; n++) out.push({ nation: n, from: maskedRep(past?.[n] ?? null), to: null, steps: [{ T: 0, ...pick(maskedRep(past?.[n] ?? null)), why: 'start' }] });
+  let last = new Array(NATIONS).fill(null).map(() => ({ fulfilled: 0, broke: 0 }));
+  for (const i of at) {
+    const rows = tally(L.slice(0, i + 1)), x = L[i];
+    for (let n = 0; n < NATIONS; n++) {
+      const r = rows[n];
+      if (r.fulfilled === last[n].fulfilled && r.broke === last[n].broke) continue;
+      const why = r.broke > last[n].broke ? 'betray' : 'kept';
+      out[n].steps.push({ T: x.bell - posted, ...pick(maskedRep(past?.[n] ?? null, r)), why });
+    }
+    last = rows.map(r => ({ fulfilled: r.fulfilled, broke: r.broke }));
+  }
+  const fin = tally(L, { over: end !== null });
+  for (let n = 0; n < NATIONS; n++) {
+    const to = maskedRep(past?.[n] ?? null, fin[n], { over: end !== null });
+    if (end !== null) out[n].steps.push({ T: end - posted, ...pick(to), why: 'end' });
+    out[n].to = pick(to);
+  }
+  return out;
+}
+const pick = r => ({ rate: r.rate, matches: r.matches });
 /**
  * A seat's simulated past: `{rate, matches}` for persona `id` from two rolls (`roll(k)` → 0..k−1, the world's seeded pick).
  * No persona (the player): `{rate: null, matches: 0}` — "0 matches" and no rate (spec ch.3 仮面の札).
