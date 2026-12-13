@@ -31,6 +31,15 @@ const fails = [];
 const check = (ok, what) => { say(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails.push(what); return ok; };
 if (opt.shots) mkdirSync(opt.shots, { recursive: true });
 const CRYPTO = /\b(wallet|token|crypto|blockchain|NFT|Solana|USDC|on-chain|lamports?|SOL)\b|ウォレット|トークン|暗号資産|ブロックチェーン/i;
+// (Pot PR 1, owner r0ze 2026-12-13 18:09 「USDCは別に出していいよ」: "Demo USDC" is allowed in the pot UI ONLY — every pot
+//  element carries data-pot (pothud.mjs). `potSplit(page, selectors)`: the elements' text WITHOUT their pot elements (the
+//  crypto check below runs on it as before) and the pot elements' text, which may say "Demo USDC" and no other crypto word)
+const potSplit = (pg, sels) => pg.evaluate(ss => {
+  const out = { text: [], pot: [] };
+  for (const s of ss) { const el = document.querySelector(s); let t = el?.innerText ?? ''; for (const p of el?.querySelectorAll('[data-pot]') ?? []) { out.pot.push(p.innerText); t = t.replace(p.innerText, ''); } out.text.push(t); }
+  return { text: out.text.join('\n'), pot: out.pot.join('\n') };
+}, sels);
+const potOk = pot => !CRYPTO.test(pot.replace(/Demo USDC/g, ''));
 const ME = Number(opt.nation);
 
 const srv = await serveStatic({ dir: opt.dir, port: Number(opt.port), prefix: opt.prefix });
@@ -69,9 +78,10 @@ async function press(key, what) {
 }
 async function closeCard() { await card().locator('[data-wp="close"]').click().catch(() => {}); await sleep(200); }
 async function scan(what) {
-  const text = await page.evaluate(() => [document.getElementById('demo-goal')?.innerText ?? '', document.getElementById('war-pact-card')?.innerText ?? '', document.getElementById('demo-rel-panel')?.innerText ?? ''].join('\n'));
+  const { text, pot } = await potSplit(page, ['#demo-goal', '#war-pact-card', '#demo-rel-panel']);
   const hit = text.match(CRYPTO);
   check(!hit, `${what}: no crypto words on the war card / strip / pact card (${hit ? hit[0] : 'none'})`);
+  check(potOk(pot), `${what}: the pot says "Demo USDC" and no other crypto word (${pot.replace(/\n/g, ' | ')})`);
 }
 
 // ------------------------------------------------------------------ join and T10

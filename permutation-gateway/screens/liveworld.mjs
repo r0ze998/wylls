@@ -92,6 +92,7 @@ import * as D from './demodiplo.mjs';
 import { SIGHT } from '../../permutation-server/web/frontier/map/survey.mjs';
 import * as WP from './demowin.mjs';
 import * as DW from './demowar.mjs';
+import * as DP from './demopot.mjs';
 import { judgeTileClaim, keepTileOf, nationVillageIn, provinceDistance, tileUpkeepV1 } from '../../permutation-server/web/frontier/sampleland.mjs';
 import * as TV from './travelers.mjs';
 import * as DC from '../../permutation-server/web/frontier/democamps.mjs';
@@ -213,6 +214,9 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   //  goal; off in every other world, whose rules are what they were. `war`: true, or an object over DEMO_WAR)
   const WAR = war && goal && nations && territory ? DW.warRules(war) : null;
   if (WAR) { camps = false; travelers = false; }
+  // (Pot PR 1, owner r0ze 2026-12-13 18:09: the war's Demo USDC pot — demopot.mjs DEMO_POT, `war.pot` an object over it for a
+  //  measurement. Read from the result only (goalRecord `pot`): nothing of the world reads it back, so who wins is untouched)
+  const POT = WAR ? DP.potRules(WAR.pot) : null;
   /** A path's options: the war's overrides (WAR[key]) under the caller's own object; without war, the caller's option as it was. */
   /** (solo-war-p1, Q-SW1-1 ★) The turns an AI nation's own win path starts late in this match: 0..WAR.paceJitter from the
    *  world seed (each seed another match); 0 without war. */
@@ -1457,6 +1461,8 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       paths: WP.WIN_PATHS.filter(p => p.key === 'territory' || (p.key === 'science' && SCI) || (p.key === 'economy' && ECO) || (p.key === 'exploration' && EXP) || (p.key === 'diplomacy' && DIP)).map(p => p.key), favours: WP.NATION_PATHS.map(x => x.path),
       ...(DIP ? { diplomacy: diploRecord(b) } : {}),
       ...(WAR ? { war: DW.warRecord(WAR, b, GOAL.posted, WAR_ST.guardsLeft) } : {}),
+      // (Pot PR 1: the pot — each seat's entry, the bonus, and once judged who was paid what; display only)
+      ...(POT ? { pot: DP.potRecord(POT, GOAL.result) } : {}),
       // (solo-war-p2: the pacts — who is allied, offers, joint attacks, marks; the page's pact buttons read it)
       ...(PACT ? { pact: PACT.record(b) } : {}),
       ...(MC ? { mapChanges: MC.record(t) } : {}),
