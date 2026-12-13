@@ -183,9 +183,13 @@ test('flowRun: steps light in order; Skip / stop → the end at once; reduced mo
   const mk = steps => {
     const els = Array.from({ length: steps }, (_, k) => ({ k, cls: new Set(), classList: null }));
     for (const e of els) e.classList = { add: c => e.cls.add(c) };
-    const root = { dataset: { pfSteps: String(steps) }, cls: new Set(), listeners: [], querySelectorAll: sel => els.filter(e => sel === `[data-pf-step="${e.k}"]`), addEventListener: (t, f) => root.listeners.push(f) };
+    // (verify-pot-stack-4-6: the flow's own Skip button, on the page until the flow ends; `focused`: it holds the focus)
+    const skip = { removed: 0, remove() { skip.removed++; } }, look = { focused: 0, focus() { look.focused++; } };
+    const root = { dataset: { pfSteps: String(steps) }, cls: new Set(), listeners: [], querySelectorAll: sel => els.filter(e => sel === `[data-pf-step="${e.k}"]`), addEventListener: (t, f) => root.listeners.push(f),
+      querySelector: sel => (sel === '[data-pf="skip"]' && !skip.removed ? skip : null),
+      ownerDocument: { activeElement: null, querySelector: sel => (sel === '#demo-result [data-dr="look"]' ? look : null) } };
     root.classList = { add: c => root.cls.add(c) };
-    return { root, els, lit: () => els.filter(e => e.cls.has('pf-on')).map(e => e.k) };
+    return { root, els, skip, look, lit: () => els.filter(e => e.cls.has('pf-on')).map(e => e.k) };
   };
   let timers = [];
   const setT = (f, ms) => { timers.push({ f, ms }); return timers.length; }, clearT = id => { timers[id - 1] = null; };
@@ -195,24 +199,34 @@ test('flowRun: steps light in order; Skip / stop → the end at once; reduced mo
   assert.deepEqual(a.lit(), [0]);
   for (const t of [...timers].sort((x, y) => x.ms - y.ms).slice(0, 2)) t.f();
   assert.deepEqual(a.lit(), [0, 1, 2]);
+  assert.equal(a.skip.removed, 0, 'the flow\'s Skip stays while it runs');
   ra.stop();
   assert.deepEqual(a.lit(), [0, 1, 2, 3]);
   assert.equal(a.root.dataset.pfDone, '1');
   assert.equal(ended, 1);
+  // (verify-pot-stack-4-6) at the end the Skip is REMOVED, not only hidden: a hidden button stayed in the result screen's Tab
+  // ring (goalhud.mjs resultKeys lists every button not disabled) and stopped it; without the focus on it nothing is refocused
+  assert.equal(a.skip.removed, 1, 'the flow\'s Skip leaves the page at the end');
+  assert.equal(a.look.focused, 0);
   ra.stop();
   assert.equal(ended, 1, 'once');
+  assert.equal(a.skip.removed, 1, 'once');
   // Skip inside the flow
   timers = [];
   const b = mk(3), rb = flowRun(b.root, { setT, clearT });
   rb.start();
+  b.root.ownerDocument.activeElement = b.skip;   // (pressed by keyboard: the Skip holds the focus)
   b.root.listeners[0]({ target: { closest: s => (s === '[data-pf="skip"]' ? {} : null) }, preventDefault() {} });
   assert.deepEqual(b.lit(), [0, 1, 2]);
   assert.ok(rb.done());
+  assert.equal(b.skip.removed, 1);
+  assert.equal(b.look.focused, 1, 'the focus the Skip held goes to "Keep looking"');
   // reduced motion
   timers = [];
   const c = mk(5), rc = flowRun(c.root, { still: true, setT, clearT });
   rc.start();
   assert.deepEqual(c.lit(), [0, 1, 2, 3, 4]);
+  assert.equal(c.skip.removed, 1, 'reduced motion: the end at once, so no Skip is left');
   assert.ok(c.root.cls.has('pf-still'));
   assert.equal(timers.length, 0, 'no timer, no travel');
   assert.match(POTBOX_CSS, /@media \(prefers-reduced-motion:reduce\)\{[^}]*\.pf \[data-pf-step\]\{transition:none\}\.pf \.pf-arrow\.pf-on \.pf-coin\{animation:none\}/);
