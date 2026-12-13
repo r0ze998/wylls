@@ -110,6 +110,12 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
   check(j?.ok === true, `[${tag}] joined nation 1 by the world's keyless test join`);
   await turns(Number(opt.turns));
   await sleep(1500);
+  // (checks-hygiene, 12-14, as #729 did for fix-vfl59: the first village's welcome — the drawer's 'home' sheet, FS.homeGrant —
+  //  opens when the page's poll first sees the joined village, 0.7–2.4 s after the join locally and later on a slow runner.
+  //  When the close below came first, the welcome opened after it and stood open: "C3 keyboard … Vote … 243–264 (race ends 234, card ends 257)".
+  //  Wait for it (≤ 10 s; a world where it never comes goes on as before), so the close is not raced; what is checked after
+  //  it is unchanged.)
+  await page.waitForFunction(() => document.getElementById('panel')?.dataset.kind === 'home', null, { timeout: 10_000 }).catch(() => {});
   for (let i = 0; i < 3 && await page.evaluate(() => document.getElementById('panel')?.dataset.drawer === 'open'); i++) { await page.evaluate(() => document.querySelector('[data-act="drawer-close"]')?.click()); await sleep(400); }
   await page.evaluate(() => document.querySelector('.hand [data-act="hand-close"]')?.click());
   await page.evaluate(() => { const f = document.getElementById('feed'); if (f) f.style.display = 'none'; });   // (a notice may lie over the card by design: placeNotices)

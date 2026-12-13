@@ -42,6 +42,12 @@ const potSplit = (pg, sels) => pg.evaluate(ss => {
   return { text: out.text.join('\n'), pot: out.pot.join('\n') };
 }, sels);
 const potOk = pot => !CRYPTO.test(pot.replace(/Demo USDC/g, ''));
+// (checks-hygiene 12-14, D-verify-war-seat-row-3: since Pot PR 6 (#731) the RESULT screen's pot story ends with the ONE line
+//  「本番の卓なら、これが本物のUSDC」 / "At a real table, this would be real USDC" (sharecard.mjs; r0ze 18:09) — the only "USDC"
+//  outside "Demo USDC", as solo-war-p6-check.mjs's REAL_LINES. `realOut`: a pot text without that line, and how often it
+//  stood there; the result screen may say it once, in this page's language; the war card during the match never.)
+const REAL_LINES = ['At a real table, this would be real USDC', '本番の卓なら、これが本物のUSDC'];
+const realOut = pot => { let n = 0, t = String(pot); for (const r of REAL_LINES) { const parts = t.split(r); n += parts.length - 1; t = parts.join(''); } return { text: t, n }; };
 const PERSONAS = /oathkeeper|opportunist|backstabber|avenger|expander|mediator|誓約者|日和見|復讐者|拡張家|調停者/i;
 const ME = Number(opt.nation), JA = opt.lang === 'ja';
 
@@ -241,7 +247,8 @@ check(acts.join() === 'card,same,new,look', `the buttons: ${acts.join(', ')}`);
 check(await page.locator('#demo-result [data-demo-reset="now"][data-war-same]').innerText() === (JA ? '同じ条件で再戦' : 'Same war again'), 'Same war again');
 const { text: rtext, pot: rpot } = await potSplit(page, ['#demo-result']);
 check(!CRYPTO.test(rtext), `no crypto words on the result screen (${(rtext.match(CRYPTO) ?? ['none'])[0]})`);
-check(potOk(rpot) && /Demo USDC/.test(rpot), `the result screen's pot settlement: ${rpot}`);
+{ const real = realOut(rpot), other = REAL_LINES[JA ? 0 : 1];
+  check(potOk(real.text) && /Demo USDC/.test(rpot) && real.n <= 1 && !rpot.includes(other), `the result screen's pot settlement ("Demo USDC", the real-table line at most once (${real.n}), no other crypto word): ${rpot}`); }
 await page.locator('#demo-result .dr-card').evaluate(c => { c.scrollTop = 0; });
 await shot(page, '7-result-done');
 await page.locator('#demo-result [data-dw-part="lapse"]').scrollIntoViewIfNeeded().catch(() => {});
