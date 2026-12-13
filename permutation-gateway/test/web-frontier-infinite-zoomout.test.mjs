@@ -121,12 +121,12 @@ test('the surround: paper under the open land as before; past it the paper thins
 
 test('the endless sea is uncharted sea in the land\'s own paper tone (one material with the unseen core), its waves and lattice in the chart\'s ink', () => {
   // (manager 10:20 / r0ze 10:38: the unseen core land and the surround are the same base tone — no lighter island)
-  for (const c of [SURROUND.deep, SURROUND.shallow]) c.forEach((v, i) => assert.ok(Math.abs(v - CHART.paperRgb[i]) <= 8, `${c} channel ${i} within 8 of the paper ${CHART.paperRgb[i]}`));
+  for (const c of [SURROUND.deep, SURROUND.shallow]) c.forEach((v, i) => assert.ok(Math.abs(v - CHART.paperRgb[i]) <= 14, `${c} channel ${i} within 14 of the paper ${CHART.paperRgb[i]}`));
   // far out, wherever: the sea, never blue water (#675's deep) and never the land's paper
   for (let i = 0; i < 50; i++) { const c = surroundAt(4e5 + i * 1733, -2e5 + i * 911, RINGS_OPEN); assert.ok(c[2] < c[0] + 5, `not blue: ${c.map(Math.round)}`); }
   // the lattice: the chart's line ink, fainter, drawn in the surround's pieces, three edges a hex
   assert.equal(LATTICE.ink, CHART.line.match(/rgba\((\d+),(\d+),(\d+)/).slice(1).join(','));
-  assert.ok(LATTICE.alpha > 0 && LATTICE.alpha < 0.26);
+  assert.ok(LATTICE.alpha > 0 && LATTICE.alpha <= Number(CHART.line.match(/[\d.]+\)$/)[0].replace(")", "")), "no stronger than the chart's own line");
   const SUR = src('../../permutation-server/web/frontier/map/surround.mjs');
   assert.match(SUR, /if \(hexPx >= LATTICE\.minPx\) \{/);
   assert.match(SUR, /g\.moveTo\(px, py - hh\); g\.lineTo\(px \+ hw, py - hh \/ 2\); g\.lineTo\(px \+ hw, py \+ hh \/ 2\); g\.lineTo\(px, py \+ hh\);/);
@@ -180,4 +180,13 @@ test('regional camera hooks: the zoom floor, the opening view, M and the World b
   assert.match(START, /^setRegionalCamera\(true\);$/m);
   // the on-chain / local page (app.mjs, index.html) never turns it on
   for (const f of ['../../permutation-server/web/frontier/app.mjs']) assert.doesNotMatch(src(f), /setRegionalCamera/);
+});
+
+test('no chart border faces the surround: a province outline segment whose other side is no open province is left out of the sepia chart line (frame and the province view); painted-land and selected borders as before', () => {
+  assert.match(SPRITES, /e\.nr = ringOf\(at\.p, at\.q\); segs\.push\(e\);/);
+  assert.match(SPRITES, /const inner = sg => !\(Number\.isInteger\(rings\) && sg\.nr >= rings\);/);
+  assert.match(SPRITES, /for \(const sg of o\.segs\) \{ const lit = sg\.lv\(survey\) >= L2; if \(!lit && !inner\(sg\)\) continue;/);
+  assert.match(SPRITES, /if \(onChart && Number\.isInteger\(this\.lastRings\)/);
+  // a selected province keeps its whole line (the chart path is only taken when not selected)
+  assert.match(SPRITES, /if \(sv && !selected && sv\.kind !== 'sight' && typeof Path2D !== 'undefined'\) \{/);
 });

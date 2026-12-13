@@ -33,7 +33,7 @@ import { FLATTEN, RADIUS } from '../../map.mjs';
  * edges of the screen. (Was deep blue water, #675: the unseen land and its sea band then read as a pale island.) Sea
  * that is SEEN is still painted water (map/tilewater.mjs); this is only the sea nobody has seen, which is all of it here.
  */
-export const SURROUND = Object.freeze({ deep: Object.freeze([224, 212, 180]), shallow: Object.freeze([228, 215, 182]), paper: CHART.paperRgb, swell: 'rgba(248,240,218,0.34)', trough: 'rgba(92,76,46,0.24)' });
+export const SURROUND = Object.freeze({ deep: Object.freeze([219, 207, 176]), shallow: Object.freeze([222, 210, 178]), paper: CHART.paperRgb, swell: 'rgba(248,240,218,0.34)', trough: 'rgba(92,76,46,0.24)' });
 /**
  * Hex steps from the open land: paper below `paper`, shallows to `deep`, deep water past it. Between `paper` and `coast`
  * the paper thins into the water; (infinite-zoomout, owner r0ze 2026-12-13) that thinning is `coast` − `paper` wide and
@@ -46,7 +46,7 @@ export const SURROUND_STEPS = Object.freeze({ paper: 0.42, coast: 1.35, wander: 
  * (map/chart.mjs CHART.line), so the board itself has no edge: `alpha` of the chart's line, drawn once the hexes are
  * `minPx` device px across. It is the world's grid (every tile's hex is where the world puts it) and says nothing else.
  */
-export const LATTICE = Object.freeze({ ink: '110,94,60', alpha: 0.22, minPx: 7 });
+export const LATTICE = Object.freeze({ ink: '110,94,60', alpha: 0.26, minPx: 7 });
 /** A piece's colour is worked out on a grid of GRID cells a side and smoothed up to the piece. */
 const GRID = 32;
 /** The swell's marks: one cell of the world this many world px a side holds at most one; the share that do. */

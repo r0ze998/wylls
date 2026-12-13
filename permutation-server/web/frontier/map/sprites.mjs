@@ -906,7 +906,8 @@ export class SpriteArt {
         if (at.p === p && at.q === q) continue;
         const e = sharedEdge(a, project(n.q, n.r));
         // (for the survey: the higher level of the two tiles the segment lies between)
-        if (e) { e.lv = sv => Math.max(sv.levelAt(h.q, h.r), sv.levelAt(n.q, n.r)); segs.push(e); }
+        // (`nr`: the ring of the province on the other side — infinite-zoomout: no chart border faces the surround)
+        if (e) { e.lv = sv => Math.max(sv.levelAt(h.q, h.r), sv.levelAt(n.q, n.r)); e.nr = ringOf(at.p, at.q); segs.push(e); }
       }
     }
     const path = typeof Path2D === 'undefined' ? null : new Path2D();
@@ -936,13 +937,21 @@ export class SpriteArt {
     const ink = selected ? 4 : 1.25;
     let over = o.path, chart = null;
     if (sv && !selected && sv.kind !== 'sight' && typeof Path2D !== 'undefined') {
-      if (sv.kind === 'chart') { over = null; chart = o.path; }
-      else {
+      // (infinite-zoomout, manager 10:20: the chart's sepia border is not drawn where the other side is no open
+      //  province — the surround lies there, and that line was the battlefield's hex-stepped outline. Borders between
+      //  two provinces, over painted land, and a selected province's are drawn as before)
+      const rings = this.lastRings;
+      const inner = sg => !(Number.isInteger(rings) && sg.nr >= rings);
+      if (sv.kind === 'chart') {
+        over = null;
+        if (o.chartIn?.rings !== rings) { const pth = new Path2D(); for (const sg of o.segs) if (inner(sg)) { pth.moveTo(sg[0][0], sg[0][1]); pth.lineTo(sg[1][0], sg[1][1]); } o.chartIn = { rings, path: pth }; }
+        chart = o.chartIn.path;
+      } else {
         // which segments have paint on either side (kept until the province's survey changes)
-        if (o.parts?.sig !== sv.sig) {
+        if (o.parts?.sig !== sv.sig || o.parts?.rings !== rings) {
           const on = new Path2D(), off = new Path2D();
-          for (const sg of o.segs) { const t = sg.lv(survey) >= L2 ? on : off; t.moveTo(sg[0][0], sg[0][1]); t.lineTo(sg[1][0], sg[1][1]); }
-          o.parts = { sig: sv.sig, on, off };
+          for (const sg of o.segs) { const lit = sg.lv(survey) >= L2; if (!lit && !inner(sg)) continue; const t = lit ? on : off; t.moveTo(sg[0][0], sg[0][1]); t.lineTo(sg[1][0], sg[1][1]); }
+          o.parts = { sig: sv.sig, rings, on, off };
         }
         over = o.parts.on; chart = o.parts.off;
       }
@@ -1037,7 +1046,14 @@ export class SpriteArt {
       const o = this.outline(e.p, e.q);
       if (!o.path) continue;
       // (on the chart a border is a sepia line)
-      ctx.strokeStyle = svOf(e)?.kind === 'chart' ? 'rgba(96,80,48,0.34)' : 'rgba(24,30,26,0.22)'; ctx.lineWidth = 1.4 / zoom; ctx.stroke(o.path);
+      const onChart = svOf(e)?.kind === 'chart';
+      // (infinite-zoomout: on the chart, not along a side that faces no open province — see frame)
+      let line = o.path;
+      if (onChart && Number.isInteger(this.lastRings) && typeof Path2D !== 'undefined') {
+        if (o.chartIn?.rings !== this.lastRings) { const pth = new Path2D(); for (const sg of o.segs) if (!(sg.nr >= this.lastRings)) { pth.moveTo(sg[0][0], sg[0][1]); pth.lineTo(sg[1][0], sg[1][1]); } o.chartIn = { rings: this.lastRings, path: pth }; }
+        line = o.chartIn.path;
+      }
+      ctx.strokeStyle = onChart ? 'rgba(96,80,48,0.34)' : 'rgba(24,30,26,0.22)'; ctx.lineWidth = 1.4 / zoom; ctx.stroke(line);
       // (the selected province: ivory over ink; gold is kept for what is the viewer's own)
       if (e.selected) { ctx.strokeStyle = 'rgba(14,22,20,.7)'; ctx.lineWidth = 5.5 / zoom; ctx.stroke(o.path); ctx.strokeStyle = '#f4efe0'; ctx.lineWidth = 2.6 / zoom; ctx.stroke(o.path); }
     }
