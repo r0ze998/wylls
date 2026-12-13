@@ -30,7 +30,7 @@
 //   exile        exileVoteOf (the T45 vote: the lowest opinion, or the nation near a win) and demodiplo.mjs exileTally.
 //   phrases      PHRASES (the handoff's twelve, JA/EN) + EMOJI; phraseFor / replyTo: what a persona says, seeded.
 
-import { EMOJI, NATIONS } from './demopact.mjs';
+import { EMOJI, NATIONS, SHARE_PCTS } from './demopact.mjs';
 import { pathFracs } from './demowar.mjs';
 import { PATH_KEYS } from './demowin.mjs';
 
@@ -63,6 +63,58 @@ export const PERSONA = Object.freeze({
   expander: Object.freeze({ acceptAlly: 30, offerAlly: 0.05, betrayBias: 15, punishTraitor: 10, stopLeader: 0.3, extend: 0.4, quietUntil: 30, captureFrom: 30, marchEvery: 4 }),
   mediator: Object.freeze({ acceptAlly: 0, offerAlly: 0.30, betrayBias: -20, punishTraitor: 30, stopLeader: 1.0, extend: 0.8, offersTruce: true, captureFrom: null, marchEvery: 6 }),
 });
+
+/**
+ * (Pot PR 2, spec ch.3 「1×3設計」) The shares: what each persona OFFERS (weights over SHARE_PCTS 20 / 35 / 50, out of 100 —
+ * one seeded roll an offer) and how much an offered share PULLS its answer (`SHARE_PULL[pct]` × the persona's `x`: added
+ * to the acceptance score). Higher shares are accepted more often by every persona. A first cut, deterministic; Pot PR 3
+ * weighs the share against winner-take-all and the proposer's fulfilment rate.
+ *   oathkeeper   offers fair (35 mostly), cares least about the number (it keeps its word either way).
+ *   opportunist  offers cheap (20), is moved most by a big share.
+ *   backstabber  lures with a real split (50): a promise it does not mean to keep costs it nothing.
+ *   avenger      standard; expander cheap (it wants the land, not a partner); mediator fair.
+ */
+export const SHARE_PULL = Object.freeze({ 20: -12, 35: 0, 50: 12 });
+export const PERSONA_SHARE = Object.freeze({
+  oathkeeper: Object.freeze({ offer: Object.freeze([20, 55, 25]), x: 0.5 }),
+  opportunist: Object.freeze({ offer: Object.freeze([55, 35, 10]), x: 1.5 }),
+  backstabber: Object.freeze({ offer: Object.freeze([10, 30, 60]), x: 0.75 }),
+  avenger: Object.freeze({ offer: Object.freeze([30, 50, 20]), x: 1 }),
+  expander: Object.freeze({ offer: Object.freeze([50, 40, 10]), x: 1 }),
+  mediator: Object.freeze({ offer: Object.freeze([15, 55, 30]), x: 1 }),
+});
+/** The share persona `id` offers with a roll 0..99 (its PERSONA_SHARE weights; an unknown persona: 35). */
+export function shareChoice(id, roll = 0) {
+  const w = PERSONA_SHARE[id]?.offer;
+  if (!w) return 35;
+  let r = Math.abs(Math.trunc(roll)) % 100;
+  for (let i = 0; i < SHARE_PCTS.length; i++) { if (r < w[i]) return SHARE_PCTS[i]; r -= w[i]; }
+  return SHARE_PCTS[SHARE_PCTS.length - 1];
+}
+
+/**
+ * (Pot PR 2 → Pot PR 5's masked card, owner Q-2 (a) 2026-12-13 18:29) THE ONE CONFIG of the solo MVP's SIMULATED PAST
+ * of each persona: its alliance fulfilment rate (whole %, [lo, hi]) and matches played ([lo, hi], every persona the
+ * same). The ranges OVERLAP so a rate does not name its persona; each match draws a seat's numbers inside them from the
+ * world seed (the per-match jitter: the same seed, the same numbers). The player's own seat has no past (0 matches, no rate).
+ */
+export const PERSONA_REP = Object.freeze({
+  rate: Object.freeze({
+    oathkeeper: Object.freeze([85, 98]), mediator: Object.freeze([75, 92]), avenger: Object.freeze([70, 90]),
+    expander: Object.freeze([65, 88]), opportunist: Object.freeze([55, 80]), backstabber: Object.freeze([45, 75]),
+  }),
+  matches: Object.freeze([8, 40]),
+});
+/**
+ * A seat's simulated past: `{rate, matches}` for persona `id` from two rolls (`roll(k)` → 0..k−1, the world's seeded pick).
+ * No persona (the player): `{rate: null, matches: 0}` — "0 matches" and no rate (spec ch.3 仮面の札).
+ */
+export function simulatedRep(id, roll) {
+  const r = PERSONA_REP.rate[id];
+  if (!r) return { rate: null, matches: 0 };
+  const [mlo, mhi] = PERSONA_REP.matches;
+  return { rate: r[0] + roll(r[1] - r[0] + 1, 'rate'), matches: mlo + roll(mhi - mlo + 1, 'matches') };
+}
 
 /** The personas' names: Japanese, and English as the reveal says them. */
 export const PERSONA_NAMES = Object.freeze({
@@ -291,10 +343,12 @@ export function wantsBetray(id, { T, U, lastBell = 60 }) {
  * [−ROLL, ROLL]) + the coalition's pull ≥ acceptAlly. `leader`: the nation near a win (or null); `stop`: whether this AI
  * joined the coalition against it; `strongest`: the strongest other nation (the Opportunist's favourite); `T`.
  */
-export function acceptScore(id, { kind = 'ally', opinion = 0, roll = 0, leader = null, stop = false, from, strongest = null, T = 0 }) {
+export function acceptScore(id, { kind = 'ally', opinion = 0, roll = 0, leader = null, stop = false, from, strongest = null, T = 0, share = null }) {
   const p = PERSONA[id];
   if (!p) return -Infinity;
   let s = opinion + roll;
+  // (Pot PR 2: an alliance's share pulls the answer — a real split is taken more often than a cheap one)
+  if (kind === 'ally' && SHARE_PULL[share] !== undefined) s += Math.round(SHARE_PULL[share] * (PERSONA_SHARE[id]?.x ?? 1));
   if (kind === 'truce') s += 15;
   if (kind === 'joint') s += 10;
   if (p.quietUntil && T < p.quietUntil) s -= 40;

@@ -81,6 +81,17 @@ function handshake(ctx, x, y, size, px, { split = 0, alpha = 1 } = {}) {
   ctx.strokeStyle = WAR_TONE.ember; ctx.lineWidth = 2.4 * px; crack(ctx, x, y, 1, 0, size * 1.1);
 }
 
+/** (Pot PR 2) An alliance's share as a small number ("35%") on a dark tab at (x, y); `void`: struck out (a betrayal voided it). */
+function shareTag(ctx, x, y, share, px, { void: gone = false } = {}) {
+  const size = Math.max(R * 0.32, MIN_PX.text * px), w = size * 2.3, h = size * 1.25;
+  ctx.save();
+  ctx.fillStyle = WAR_TONE.ink; ctx.strokeStyle = gone ? WAR_TONE.ember : WAR_TONE.brassHi; ctx.lineWidth = 1.4 * px;
+  ctx.beginPath(); ctx.rect(x - w / 2, y - h / 2, w, h); ctx.fill(); ctx.stroke();
+  text(ctx, `${share}%`, x, y + 0.5 * px, size, { fill: gone ? WAR_TONE.ember : WAR_TONE.brassHi });
+  if (gone) { ctx.strokeStyle = WAR_TONE.ember; ctx.lineWidth = 2.4 * px; line(ctx, x - w * 0.42, y + h * 0.3, x + w * 0.42, y - h * 0.3); }
+  ctx.restore();
+}
+
 /** The still pact marks (pactLinks) and the castles' status badges. → things drawn. */
 export function paintPacts(ctx, m, s, { seats = [], status = null } = {}) {
   const px = s?.px ?? 1;
@@ -113,6 +124,8 @@ export function paintPacts(ctx, m, s, { seats = [], status = null } = {}) {
       const size = Math.max(R * 0.7, 34 * px);
       handshake(ctx, mx, my, size, px);
       if (l.blink) leftDisc(ctx, mx + size * 0.85, my - size * 0.45, l.left, px, WAR_TONE.brass);
+      // (Pot PR 2, spec ch.3 「地図の見え方」: the alliance's share, a small number beside the handshake)
+      if (l.share) shareTag(ctx, mx, my + size * 0.95, l.share, px);
     }
     n++;
   }
@@ -127,6 +140,8 @@ export function paintPacts(ctx, m, s, { seats = [], status = null } = {}) {
     ctx.globalAlpha = fade; ctx.strokeStyle = WAR_TONE.ink; ctx.lineWidth = 8 * px; crack(ctx, mx, my, dx, dy, Math.max(R * 1.6, 56 * px));
     ctx.strokeStyle = WAR_TONE.ember; ctx.lineWidth = 4.5 * px; crack(ctx, mx, my, dx, dy, Math.max(R * 1.6, 56 * px));
     handshake(ctx, mx, my, Math.max(R * 0.7, 34 * px), px, { split: Math.max(R * 0.45, 16 * px), alpha: fade });
+    // (Pot PR 2: the betrayal voids the share — its number struck out in ember)
+    if (b.share) { ctx.globalAlpha = fade; shareTag(ctx, mx, my + Math.max(R * 0.7, 34 * px) * 0.95, b.share, px, { void: true }); }
     ctx.globalAlpha = 1;
     n++;
   }

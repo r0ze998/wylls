@@ -49,18 +49,18 @@ test('DEMO_PACT: the handoff\'s numbers, kinds and log kinds', () => {
 
 test('the T10 gate, the refusal words (EN + JA, no crypto words), one open offer a kind, offers lapse after offerLife', () => {
   const st = fresh();
-  const early = PA.offer(st, { from: 2, to: 0, kind: 'ally', bell: 109 });
+  const early = PA.offer(st, { from: 2, to: 0, kind: 'ally', share: 35, bell: 109 });
   assert.equal(early.ok, false);
   assert.equal(early.code, 'TooEarly');
   assert.equal(early.why.en, 'Alliances open at turn 10');
   assert.equal(early.why.ja, '同盟は10ターン目から');
-  assert.equal(PA.offer(PA.createPacts(), { from: 2, to: 0, kind: 'ally', bell: 1 }).code, 'NotStarted');
-  assert.equal(PA.offer(st, { from: 2, to: 2, kind: 'ally', bell: 110 }).code, 'Self');
-  assert.equal(PA.offer(st, { from: 2, to: 9, kind: 'ally', bell: 110 }).code, 'BadData');
-  const o = PA.offer(st, { from: 2, to: 0, kind: 'ally', bell: 110 });
+  assert.equal(PA.offer(PA.createPacts(), { from: 2, to: 0, kind: 'ally', share: 35, bell: 1 }).code, 'NotStarted');
+  assert.equal(PA.offer(st, { from: 2, to: 2, kind: 'ally', share: 35, bell: 110 }).code, 'Self');
+  assert.equal(PA.offer(st, { from: 2, to: 9, kind: 'ally', share: 35, bell: 110 }).code, 'BadData');
+  const o = PA.offer(st, { from: 2, to: 0, kind: 'ally', share: 35, bell: 110 });
   assert.ok(o.ok);
   assert.equal(o.offer.expires, 113);
-  assert.equal(PA.offer(st, { from: 0, to: 2, kind: 'ally', bell: 111 }).code, 'Pending', 'one open offer a kind a pair, either way');
+  assert.equal(PA.offer(st, { from: 0, to: 2, kind: 'ally', share: 35, bell: 111 }).code, 'Pending', 'one open offer a kind a pair, either way');
   assert.ok(PA.offer(st, { from: 2, to: 0, kind: 'truce', bell: 111 }).ok, 'another kind may stand beside it');
   const s = PA.step(st, 113);
   assert.deepEqual(s.lapsed.map(x => x.id), [o.offer.id], 'the alliance offer lapses at its 3rd turn');
@@ -84,7 +84,7 @@ test('alliance: accept makes the pact, its relations bits both ways; truce too; 
   assert.equal(t.pact.end, 121);
   assert.equal(PA.peaceBits(st, 111), (1n << 2n) | (1n << 16n), 'bit 0*8+2 and 2*8+0');
   assert.equal(PA.offer(st, { from: 0, to: 2, kind: 'truce', bell: 112 }).code, 'Already');
-  const a = PA.answer(st, { id: PA.offer(st, { from: 0, to: 2, kind: 'ally', bell: 112 }).offer.id, by: 2, yes: true, bell: 113 });
+  const a = PA.answer(st, { id: PA.offer(st, { from: 0, to: 2, kind: 'ally', share: 35, bell: 112 }).offer.id, by: 2, yes: true, bell: 113 });
   assert.equal(a.pact.kind, 'ally');
   assert.equal(st.pacts.length, 1, 'the alliance replaced the truce');
   assert.equal(a.pact.end, 133);
@@ -97,18 +97,18 @@ test('alliance: accept makes the pact, its relations bits both ways; truce too; 
   assert.equal(both.pact.end, 153);
   // not extended → expires at its end
   const st2 = fresh();
-  PA.answer(st2, { id: PA.offer(st2, { from: 1, to: 3, kind: 'ally', bell: 110 }).offer.id, by: 3, yes: true, bell: 110 });
+  PA.answer(st2, { id: PA.offer(st2, { from: 1, to: 3, kind: 'ally', share: 35, bell: 110 }).offer.id, by: 3, yes: true, bell: 110 });
   assert.equal(PA.step(st2, 130).expired.length, 1);
   assert.equal(PA.peaceBits(st2, 130), 0n);
   // decline
-  const d = PA.offer(st2, { from: 1, to: 4, kind: 'ally', bell: 131 });
+  const d = PA.offer(st2, { from: 1, to: 4, kind: 'ally', share: 35, bell: 131 });
   assert.ok(PA.answer(st2, { id: d.offer.id, by: 4, yes: false, bell: 131 }).ok);
   assert.ok(st2.log.some(x => x.kind === 'decline'));
 });
 
 test('betrayal: the pact ends at once, the traitor\'s mark 10 turns (no new pacts, offered none, defence × 0.7); a pact with an exile breaks without a mark', () => {
   const st = fresh();
-  const p = PA.answer(st, { id: PA.offer(st, { from: 2, to: 0, kind: 'ally', bell: 110 }).offer.id, by: 0, yes: true, bell: 110 }).pact;
+  const p = PA.answer(st, { id: PA.offer(st, { from: 2, to: 0, kind: 'ally', share: 35, bell: 110 }).offer.id, by: 0, yes: true, bell: 110 }).pact;
   assert.equal(PA.betray(st, { id: p.id, by: 3, bell: 115 }).code, 'NoPact', 'only a member betrays');
   const b = PA.betray(st, { id: p.id, by: 2, bell: 115 });
   assert.ok(b.ok);
@@ -117,14 +117,14 @@ test('betrayal: the pact ends at once, the traitor\'s mark 10 turns (no new pact
   assert.equal(PA.traitorLeft(st, 2, 115), 10);
   assert.equal(PA.traitorLeft(st, 2, 124), 1);
   assert.equal(PA.traitorLeft(st, 2, 125), 0);
-  const no = PA.offer(st, { from: 2, to: 1, kind: 'ally', bell: 119 });
+  const no = PA.offer(st, { from: 2, to: 1, kind: 'ally', share: 35, bell: 119 });
   assert.equal(no.code, 'Traitor');
   assert.equal(no.why.en, 'Traitor\'s mark: 6 turns left');
   assert.equal(no.why.ja, '裏切り者の印があと6ターン');
   assert.equal(PA.offer(st, { from: 1, to: 2, kind: 'truce', bell: 119 }).code, 'TheirMark');
   assert.equal(PA.defenceBps(st, 2, 119), 7_000);
   assert.equal(PA.defenceBps(st, 0, 119), 10_000);
-  assert.ok(PA.offer(st, { from: 2, to: 1, kind: 'ally', bell: 125 }).ok, 'the mark is gone after 10 turns');
+  assert.ok(PA.offer(st, { from: 2, to: 1, kind: 'ally', share: 35, bell: 125 }).ok, 'the mark is gone after 10 turns');
   assert.ok(st.log.some(x => x.kind === 'betray' && x.a === 2 && x.b === 0 && x.mark === 10));
   // an exile's pact breaks without a mark; the exile's defence is × 0.8
   const st2 = fresh();
@@ -137,7 +137,7 @@ test('betrayal: the pact ends at once, the traitor\'s mark 10 turns (no new pact
 
 test('the last bell (T60): every pact and offer ends, no betrayal, no mark; no pact after it', () => {
   const st = fresh();
-  for (const [a, b] of [[0, 1], [2, 3]]) PA.answer(st, { id: PA.offer(st, { from: a, to: b, kind: 'ally', bell: 150 }).offer.id, by: b, yes: true, bell: 150 });
+  for (const [a, b] of [[0, 1], [2, 3]]) PA.answer(st, { id: PA.offer(st, { from: a, to: b, kind: 'ally', share: 35, bell: 150 }).offer.id, by: b, yes: true, bell: 150 });
   PA.offer(st, { from: 4, to: 5, kind: 'truce', bell: 159 });
   assert.equal(st.pacts.length, 2);
   assert.ok(st.pacts.every(p => p.end === 160), 'an alliance never runs past the last bell');
@@ -149,13 +149,13 @@ test('the last bell (T60): every pact and offer ends, no betrayal, no mark; no p
   assert.equal(st.traitor.size, 0);
   assert.equal(st.log.filter(x => x.kind === 'last-bell').length, 1);
   assert.ok(!st.log.some(x => x.kind === 'betray'));
-  assert.equal(PA.offer(st, { from: 0, to: 1, kind: 'ally', bell: 161 }).code, 'LastBell');
+  assert.equal(PA.offer(st, { from: 0, to: 1, kind: 'ally', share: 35, bell: 161 }).code, 'LastBell');
 });
 
 test('joint attack: allies only, arrival ≥ 3 turns ahead, one at a time, a rival castle; came / missed by the partner\'s arrival', () => {
   const st = fresh();
   assert.equal(PA.offer(st, { from: 2, to: 0, kind: 'joint', bell: 110, castle: 4, arrive: 115 }).code, 'NotAlly');
-  PA.answer(st, { id: PA.offer(st, { from: 2, to: 0, kind: 'ally', bell: 110 }).offer.id, by: 0, yes: true, bell: 110 });
+  PA.answer(st, { id: PA.offer(st, { from: 2, to: 0, kind: 'ally', share: 35, bell: 110 }).offer.id, by: 0, yes: true, bell: 110 });
   assert.equal(PA.offer(st, { from: 2, to: 0, kind: 'joint', bell: 111, castle: 4, arrive: 113 }).code, 'TooSoon');
   assert.equal(PA.offer(st, { from: 2, to: 0, kind: 'joint', bell: 111, castle: 0, arrive: 115 }).code, 'BadCastle');
   assert.equal(PA.offer(st, { from: 2, to: 0, kind: 'joint', bell: 111, castle: 4, arrive: 175 }).code, 'TooLate');
@@ -163,7 +163,7 @@ test('joint attack: allies only, arrival ≥ 3 turns ahead, one at a time, a riv
   assert.ok(o.ok);
   const j = PA.answer(st, { id: o.offer.id, by: 0, yes: true, bell: 112 }).joint;
   assert.equal(j.state, 'pending');
-  PA.answer(st, { id: PA.offer(st, { from: 2, to: 1, kind: 'ally', bell: 112 }).offer.id, by: 1, yes: true, bell: 112 });
+  PA.answer(st, { id: PA.offer(st, { from: 2, to: 1, kind: 'ally', share: 35, bell: 112 }).offer.id, by: 1, yes: true, bell: 112 });
   assert.equal(PA.offer(st, { from: 2, to: 1, kind: 'joint', bell: 112, castle: 4, arrive: 118 }).code, 'JointBusy');
   assert.equal(PA.step(st, 113, { arrived: () => true }).judged.length, 0, 'not before its turn');
   assert.equal(PA.step(st, 114, { arrived: () => null }).judged.length, 0, 'not while its turn is unresolved');
@@ -201,7 +201,7 @@ test('playerOptions: the five buttons with their reasons', () => {
   assert.equal(o.ally.code, 'TooEarly');
   assert.equal(o.gift.ok, true);
   assert.equal(o.betray.code, 'NoPact');
-  PA.answer(st, { id: PA.offer(st, { from: 2, to: 0, kind: 'ally', bell: 110 }).offer.id, by: 0, yes: true, bell: 110 });
+  PA.answer(st, { id: PA.offer(st, { from: 2, to: 0, kind: 'ally', share: 35, bell: 110 }).offer.id, by: 0, yes: true, bell: 110 });
   const p = PA.playerOptions(st, { me: 2, to: 0, bell: 111, castles: [0, 1, 2, 3, 4, 5] });
   assert.equal(p.ally.code, 'Already');
   assert.equal(p.joint.ok, true);
@@ -212,7 +212,7 @@ test('playerOptions: the five buttons with their reasons', () => {
 /** Offers an alliance to every other nation at T10 and waits for the AI's seeded answers. → the allied nation (the first). */
 async function allyOne(w) {
   w.turns(10);
-  for (const n of [0, 1, 3, 4, 5]) assert.ok((await w.post({ op: 'offer', to: n, kind: 'ally' })).ok);
+  for (const n of [0, 1, 3, 4, 5]) assert.ok((await w.post({ op: 'offer', to: n, kind: 'ally', share_pct: 35 })).ok);
   w.turns(3);
   const g = w.live.goal();
   const p = g.pact.pacts.find(x => x.kind === 'ally' && (x.a === 2 || x.b === 2));
@@ -271,7 +271,7 @@ test('world: T60 (the last bell) ends every pact; no pact after it', async () =>
   assert.ok(!w.live.pactLog().some(x => x.kind === 'betray' && x.bell >= rung));
   const marked = Object.fromEntries(w.live.pactLog().filter(x => x.kind === 'betray' && x.mark && x.until > g.turn).map(x => [x.a, x.until]));
   assert.deepEqual(g.pact.traitor, marked);
-  assert.equal((await w.post({ op: 'offer', to: 0, kind: 'ally' })).code, 'LastBell');
+  assert.equal((await w.post({ op: 'offer', to: 0, kind: 'ally', share_pct: 35 })).code, 'LastBell');
 });
 
 test('world: a gift moves the goods (food) and is refused again within 5 turns; the AI offers the player a pact from T10', async () => {
@@ -291,7 +291,7 @@ test('world: a gift moves the goods (food) and is refused again within 5 turns; 
 
 test('the classic world has no /pact route and no pact record; war-only', async () => {
   const w = await world({ war: false });
-  const r = await w.live.relay('POST', '/gw/f/sample/pact', { op: 'offer', to: 0, kind: 'ally' });
+  const r = await w.live.relay('POST', '/gw/f/sample/pact', { op: 'offer', to: 0, kind: 'ally', share_pct: 35 });
   assert.notEqual(r?.body?.ok, true);
   assert.equal(w.live.pact, null);
   assert.equal(w.live.pactLog, null);
@@ -311,7 +311,7 @@ test('replay: the same pact orders at the same clock readings make the same worl
   assert.ok(one.testPlay.join(2, null).ok);
   const send = async body => rec.post('POST', '/gw/f/sample/pact', JSON.stringify(body), () => one.relay('POST', '/gw/f/sample/pact', body));
   A.move(10 * TURN * 1000);
-  for (const n of [0, 1, 3, 4, 5]) await send({ op: 'offer', to: n, kind: 'ally' });
+  for (const n of [0, 1, 3, 4, 5]) await send({ op: 'offer', to: n, kind: 'ally', share_pct: 35 });
   A.move(3 * TURN * 1000);
   const p = one.goal().pact.pacts[0];
   assert.ok(p);
@@ -351,7 +351,7 @@ test('page: the pact card — five buttons, two clicks; unavailable ones greyed 
   const { pact, ally } = await allyOne(w);
   const g = w.live.goal();
   m = H.pactCardModel(g, ally, { name, l: 'en' });
-  assert.match(m.status, /^Allied — \d+ turns left$/);
+  assert.match(m.status, /^Allied — \d+ turns left · share 35%$/);   // (Pot PR 2: the pact says its share)
   assert.equal(m.buttons.find(b => b.key === 'betray').ok, true);
   assert.equal(m.buttons.find(b => b.key === 'betray').body.pact, pact.id);
   const j = m.buttons.find(b => b.key === 'joint');

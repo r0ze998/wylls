@@ -51,7 +51,7 @@ export function attachPersonas(ctx, PACT, { jointMarch }) {
   const { WAR, GOAL, R, hostId, provinces, pick, put } = ctx, { ES, MILLI } = R;
   /** The marches' numbers: PERSONA_WAR, under a measurement's `war.persona` overrides (goal-playtest --war-json). */
   const PW = { ...PERSONA_WAR, ...(WAR.persona && typeof WAR.persona === 'object' ? WAR.persona : {}) };
-  const S = { minds: null, personas: null, cursor: 0, losses: [], holders: null, intents: [], stop: new Map(), leader: null, said: new Set(),
+  const S = { minds: null, personas: null, rep: null, cursor: 0, losses: [], holders: null, intents: [], stop: new Map(), leader: null, said: new Set(),
     exile: { done: false, player: null, result: null }, hosts: new Map(), contest: new Map(), road: null, seq: new Map(), log: [], threats: null };
   const roll = (n, ...k) => pick(n, 'persona', ...k);
   const isAi = n => n !== GOAL.player && n >= 0 && n < NATIONS;
@@ -78,6 +78,8 @@ export function attachPersonas(ctx, PACT, { jointMarch }) {
     if (S.minds || GOAL.player === null || GOAL.posted === null) return;
     S.personas = PE.dealPersonas(GOAL.player, k => roll(k, 'deal', k));
     S.minds = PE.createMinds(S.personas);
+    // (Pot PR 2: each seat's simulated past — fulfilment rate and matches played, PE.PERSONA_REP — drawn once from the seed)
+    S.rep = S.personas.map((id, n) => PE.simulatedRep(id, (k, w) => roll(k, 'rep', n, w)));
   }
   const say = (from, to, phrase, b) => { if (phrase !== null && phrase !== undefined) PA.say(PACT, { from, to, phrase, bell: b }); };
   const later = (at, x) => S.intents.push({ at, ...x });
@@ -199,7 +201,7 @@ export function attachPersonas(ctx, PACT, { jointMarch }) {
     for (const o of [...PACT.offers]) {
       if (o.to !== n || b < o.bell + PE.replyDelay(pick(2, 'pact-delay', o.id, o.bell))) continue;
       const id = S.personas[n], L = stopping(n);
-      const yes = PE.wantsAccept(id, { kind: o.kind, opinion: PE.opinionOf(S.minds, n, o.from), roll: roll(2 * PE.ROLL + 1, 'yes', o.id) - PE.ROLL, leader: L, stop: L !== null, from: o.from, strongest: strongest(n), T });
+      const yes = PE.wantsAccept(id, { kind: o.kind, opinion: PE.opinionOf(S.minds, n, o.from), roll: roll(2 * PE.ROLL + 1, 'yes', o.id) - PE.ROLL, leader: L, stop: L !== null, from: o.from, strongest: strongest(n), T, share: o.share ?? null });
       const r = PA.answer(PACT, { id: o.id, by: n, yes, bell: b });
       if (!r.ok) continue;
       say(n, o.from, PE.phraseFor(id, yes ? 'accept' : 'decline', roll(100, 'pa', o.id)), b);
@@ -270,7 +272,9 @@ export function attachPersonas(ctx, PACT, { jointMarch }) {
     for (const x of S.intents.filter(y => y.at <= b)) {
       S.intents.splice(S.intents.indexOf(x), 1);
       if (x.what === 'offer') {
-        const r = PA.offer(PACT, { from: x.from, to: x.to, kind: x.kind, bell: b });
+        // (Pot PR 2: an alliance offer carries the persona's share, one seeded roll an offer)
+        const share = x.kind === 'ally' ? PE.shareChoice(S.personas[x.from], roll(100, 'share', x.from, x.to, b)) : null;
+        const r = PA.offer(PACT, { from: x.from, to: x.to, kind: x.kind, bell: b, share });
         if (r.ok) say(x.from, x.to, PE.phraseFor(S.personas[x.from], x.kind === 'truce' ? 'offer-truce' : 'offer-ally', roll(100, 'po', r.offer.id)), b);
       } else if (x.what === 'say' && !PACT.ended) say(x.from, x.to, x.phrase, b);
     }
@@ -428,6 +432,8 @@ export function attachPersonas(ctx, PACT, { jointMarch }) {
     record(b) {
       const at = GOAL.posted === null ? null : GOAL.posted + (WAR.exileAt ?? 45);
       return { exileVote: { at, mine: S.exile.player, result: S.exile.result ? { ...S.exile.result, votes: { ...S.exile.result.votes }, counts: [...S.exile.result.counts] } : null },
+        // (Pot PR 2: every seat's simulated past — `{rate, matches}`; the player's {null, 0} — the offer line's and PR 5's mask)
+        ...(S.rep ? { rep: S.rep.map(x => ({ ...x })) } : {}),
         ...(GOAL.result && S.personas ? { personas: [...S.personas] } : {}) };
     },
     /** (solo-war-p5) The threats of this turn's step (demopersona threatsOf), or null before the first: the result screen's near / check marks. */

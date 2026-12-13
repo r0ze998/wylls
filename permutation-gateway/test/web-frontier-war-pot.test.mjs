@@ -152,7 +152,7 @@ test('a save\'s replay makes the same pot (save.mjs: the inputs replayed, the po
   assert.ok(live.testPlay.join(1, null).ok);
   A.move(12 * TURN * 1000);
   const send = body => rec.post('POST', '/gw/f/sample/pact', JSON.stringify(body), () => live.relay('POST', '/gw/f/sample/pact', body));
-  assert.ok((await send({ op: 'offer', to: 3, kind: 'ally' })).body.ok);
+  assert.ok((await send({ op: 'offer', to: 3, kind: 'ally', share_pct: 35 })).body.ok);
   for (let k = 0; k < 90 && !live.goal().result; k++) { A.move(TURN * 1000); live.summary(); }
   rec.write();
   const pot = live.goal().pot;

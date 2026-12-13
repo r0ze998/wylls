@@ -39,7 +39,7 @@ async function play({ seed = 1, phrase = 3 } = {}) {
   assert.ok(live.testPlay.join(2, null).ok);
   const send = body => rec.post('POST', '/gw/f/sample/pact', JSON.stringify(body), () => live.relay('POST', '/gw/f/sample/pact', body));
   A.move(12 * TURN * 1000);
-  assert.ok((await send({ op: 'offer', to: 4, kind: 'ally' })).body.ok);
+  assert.ok((await send({ op: 'offer', to: 4, kind: 'ally', share_pct: 35 })).body.ok);
   assert.ok((await send({ op: 'say', to: 4, phrase })).body.ok);
   for (let k = 0; k < 90 && !live.goal().result; k++) { A.move(TURN * 1000); live.summary(); }
   assert.ok(live.goal().result, 'the match is over');
