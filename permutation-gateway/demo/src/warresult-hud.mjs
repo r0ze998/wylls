@@ -27,7 +27,9 @@ import { RESULT_TEXT, revealModel, timelineModel, eventText, landAt, countsOf, e
 import { optionWord } from './guesspin.mjs';
 import { newSeed as drawSeed, rematchUrl, warUrl } from './warmode.mjs';
 import { warRecord, warHash, warNumber } from './warhash.mjs';
-import { CARD_W, CARD_H, cardModel, cardText, drawCard, pactStats, rankOf, svgForImage, cardFileName } from './sharecard.mjs';
+import { CARD_W, CARD_H, cardModel, cardText, drawCard, pactStats, rankOf, svgForImage, cardFileName, potCard, repCard, mineHtml, MINE_CSS } from './sharecard.mjs';
+// (Pot PR 6: the player's alliance record at the end — kept / broke — the same tally the masks and the Mask-Off read)
+import { tally } from '../../screens/demopact.mjs';
 import { threatsOf, repHistory } from '../../screens/demopersona.mjs';
 // (Pot PR 5: the masks — the strip / pact card's masked seats are warpact-hud.mjs's; the Mask-Off's fronts use the same drawing)
 import { MASK_CSS } from './warmask.mjs';
@@ -163,7 +165,7 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
   const name = n => deps.factionName?.(n) ?? String(n);
   const flag = n => deps.flag?.(n) ?? '';
   const style = doc.createElement('style');
-  style.id = 'war-result-style'; style.textContent = CSS + SHARE_CSS + MASK_CSS;
+  style.id = 'war-result-style'; style.textContent = CSS + SHARE_CSS + MASK_CSS + MINE_CSS;
   doc.head.appendChild(style);
   const demo = () => globalThis.__wyllsDemo;
   // (?guess=identity — a check of Phase 1's scheme only: the same UI with ? / HUMAN / AI; nothing in this world can tell)
@@ -367,8 +369,14 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     runs = [reveal, line, lapse, flow];
     reveal.start(() => line.start(() => lapse.start()));
     flow.start();
+    // (Pot PR 6) "Your result": the pot row (payout, shares paid / received), the record before → after, the real-table
+    // line and the seat button — under the pot's flow (or the standings' head when there is no flow)
+    const film = filmOn(win.location?.search ?? ''), mine = mineParts(f, hist, film, l);
+    const mineAt = stand.querySelector('.pf') ?? potRow;
+    if (mineAt) mineAt.insertAdjacentHTML('afterend', mineHtml(mine));
+    else stand.insertAdjacentHTML('afterbegin', mineHtml(mine));
     // (solo-war-p6) the card, the number, war_end
-    shareParts(box, { rm, events, f, l, matchBells });
+    shareParts(box, { rm, events, f, l, matchBells, mine });
     return true;
   }
   /** (solo-war-p6) The result's number (the save's section keeps how many inputs it read, so a reload reads the same). */
@@ -380,8 +388,16 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     if (!kept || kept.hash !== hash || kept.n !== n) { try { D?.section?.set('warno', { v: 1, n, hash }); } catch { /* shown, not kept */ } }
     return { hash, no: warNumber(hash) };
   }
+  /** (Pot PR 6) The card's pot and record facts for the player (`{pot, rep, film, names, l}` — a partial cardModel). */
+  function mineParts(f, hist, film, l) {
+    const me = g.player, pot = potCard(g.pot, me);
+    let row = null;
+    try { row = tally(f.log, { over: true })[me] ?? null; } catch { row = null; }
+    const rep = repCard(row, hist?.[me] ?? null), names = [0, 1, 2, 3, 4, 5].map(n => name(n));
+    return { l, pot, rep, film, names };
+  }
   let card = null;
-  function shareParts(box, { rm, events, f, l, matchBells }) {
+  function shareParts(box, { rm, events, f, l, matchBells, mine = {} }) {
     const st = SHARE_TEXT[l], acts = box.querySelector('.dr-acts'), h2 = box.querySelector('#demo-result-title');
     const stats = pactStats(f.log, g.player), turns = Math.max(0, Math.min(matchBells, g.result.bell - g.posted));
     // war_end (the score is the reveal's own; secs: the match's turns × the turn's seconds — the world's clock, not the tab's)
@@ -406,7 +422,7 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
       const link = warUrl(win.location.href, mode().seed ?? 1);
       const m = cardModel({ l, no, turns, turnSecs: g.turnSecs ?? 12, nation: name(g.player), rank, best, stats,
         ally: allyCard ? { name: name(allyN), guess: allyCard.pin && allyCard.pin !== '?' ? optionWord(allyCard.pin, l).long : null, truth: allyCard.persona ? optionWord(allyCard.persona, l).long : null } : null,
-        score: { correct: rm.score.correct, of: rm.score.of }, link, events, matchBells });
+        score: { correct: rm.score.correct, of: rm.score.of }, link, events, matchBells, pot: mine.pot ?? null, rep: mine.rep ?? null, film: !!mine.film, names: mine.names ?? [] });
       card = { m, text: cardText(m), blob: null };
       box.dataset.dwCard = '1';
     }).catch(e => { box.dataset.dwCardError = String(e?.message ?? e); });
@@ -435,7 +451,7 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     if (sec) { sec.hidden = !sec.hidden; btn.setAttribute('aria-expanded', String(!sec.hidden)); return; }
     if (!card) return;
     const canShare = typeof win.navigator?.share === 'function';
-    box.querySelector('.dr-acts')?.insertAdjacentHTML('beforebegin', `<section class="dw-share" id="dw-share" aria-labelledby="dw-share-h"><h3 id="dw-share-h">${esc(st.cardH)}</h3><pre class="dw-text" data-dw-text tabindex="0">${esc(card.text)}</pre><div class="dw-sbtn"><button type="button" data-dw="copy">${esc(st.copy)}</button><button type="button" data-dw="png">${esc(st.png)}</button>${canShare ? `<button type="button" data-dw="share">${esc(st.share)}</button>` : ''}<button type="button" data-dw="link">${esc(st.link)}</button></div><p class="dw-status" role="status" aria-live="polite"></p><img class="dw-pic" alt="${esc(st.picAlt(card.m.no))}" hidden></section>`);
+    box.querySelector('.dr-acts')?.insertAdjacentHTML('beforebegin', `<section class="dw-share" id="dw-share" aria-labelledby="dw-share-h"><h3 id="dw-share-h">${esc(st.cardH)}</h3><pre class="dw-text" data-dw-text data-pot="card" tabindex="0">${esc(card.text)}</pre><div class="dw-sbtn"><button type="button" data-dw="copy">${esc(st.copy)}</button><button type="button" data-dw="png">${esc(st.png)}</button>${canShare ? `<button type="button" data-dw="share">${esc(st.share)}</button>` : ''}<button type="button" data-dw="link">${esc(st.link)}</button></div><p class="dw-status" role="status" aria-live="polite"></p><img class="dw-pic" alt="${esc(st.picAlt(card.m.no))}" hidden></section>`);
     btn.setAttribute('aria-expanded', 'true');
     sec = box.querySelector('#dw-share');
     cardPng().then(b => { const im = sec.querySelector('.dw-pic'); if (b && im) { im.src = URL.createObjectURL(b); im.hidden = false; } });
@@ -623,7 +639,7 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     take,
     guess: () => structuredClone(guess),
     /** (solo-war-p6, tests) the result card's text and number once made, or null. */
-    card: () => (card ? { text: card.text, no: card.m.no, link: card.m.link } : null),
+    card: () => (card ? { text: card.text, no: card.m.no, link: card.m.link, pot: card.m.pot, rep: card.m.rep, film: card.m.film, names: card.m.names } : null),
     cardPng,
     schemes: GUESS_SCHEMES,
     poll,
