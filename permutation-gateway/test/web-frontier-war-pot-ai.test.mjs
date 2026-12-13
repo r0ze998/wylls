@@ -137,7 +137,10 @@ test('world: the AIs\' alliance offers carry their persona\'s share; the Backsta
 test('world: the same seed, the same share decisions (offers, answers, breaks and the weigh log)', async () => {
   const run = async () => {
     const w = await world({ nation: 2, seed: 5 });
+    // (verify-pot-pr3) the page's handle on the weigh log names every persona: nothing until the match is over
+    assert.equal(w.live.war.personas(), null);
     const g = w.toResult();
+    assert.deepEqual(w.live.war.personas().weigh, w.hooks().personas().weigh);
     return JSON.stringify({ log: w.live.pactLog(), weigh: w.hooks().personas().weigh, result: g.result, pot: g.pot });
   };
   const a = await run();
