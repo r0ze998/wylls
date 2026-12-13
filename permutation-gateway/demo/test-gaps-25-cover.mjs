@@ -129,6 +129,29 @@ async function run(browser, { name, lang, w, h, touch, slot }) {
       return !!FS?.playReady && !!document.querySelector('#panel [data-act="pick-faction"]') && !!cam?.drawn && !cam.moving && !globalThis.__wyllsMap?.reachFly;
     }, null, { timeout: HOLD_MS, polling: 100 }).then(() => true, () => false);
     check(ready, 'under the held cover the page reads its record, shows the nation picker and its camera comes to rest');
+    // (infinite-zoomout, owner r0ze 2026-12-13: the walletless demo's camera is regional — its opening shows a slice of the
+    //  battlefield, never the whole world — so the picker's view may hold no camp at all where the map is uncovered (main's
+    //  whole-world opening always held all 18). Then, and only then, the camera is placed as the page's own opening places
+    //  it (setView, auto) with the nearest camp in the middle of the uncovered part, and comes to rest — still under the
+    //  held cover. A judges the same thing as before: a marker placed while the cover stands, by the look-through hit test)
+    if (slot) {
+      const moved = await page.evaluate(async () => {
+        const m = globalThis.__wyllsMap, D = globalThis.__wyllsDemo;
+        if (!m?.regionPoint || document.querySelector('#demo-camps > .demo-camp')) return false;
+        const live = await D.world(), rec = live?.camps?.(), camps = rec?.v === 1 && Array.isArray(rec.camps) ? rec.camps.filter(c => c.up) : [];
+        const G = D.modules['fgeo.mjs'], M = D.modules['../map.mjs'];
+        if (!camps.length || !G || !M) return false;
+        const panel = document.getElementById('panel')?.getBoundingClientRect(), bottom = panel && panel.top > 160 ? panel.top : innerHeight;
+        const aim = m.unproject(innerWidth / 2, (160 + bottom) / 2, { logical: true }), v = m.cam.view;
+        const w = camps.map(c => { const h = G.tileHex(c.p, c.q, c.tile); return M.project(h.q, h.r); }).sort((a, b) => Math.hypot(a.x - aim.x, a.y - aim.y) - Math.hypot(b.x - aim.x, b.y - aim.y))[0];
+        m.setView({ x: v.x + w.x - aim.x, y: v.y + w.y - aim.y, zoom: v.zoom }, { auto: true });
+        return true;
+      });
+      if (moved) {
+        say('    (the regional opening holds no camp in the uncovered map: the camera placed on the nearest camp, as an opening places it)');
+        await page.waitForFunction(() => !globalThis.__wyllsMap?.cam?.moving, null, { timeout: 5000, polling: 100 }).catch(() => {});
+      }
+    }
     // (the buttons settle in their slot ~0.75 s after load: wait for every overlay where it belongs, then for 20 still frames)
     const shownJs = `(s => { const e = document.querySelector(s); return !!e && !e.hidden && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden'; })`;
     const A = { trav: '#demo-trav-list', rel: '#demo-rel-btn', camp: '#demo-camps > .demo-camp' };

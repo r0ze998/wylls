@@ -5503,7 +5503,9 @@ function mountNationFocus(doc) {
 let nationLook = null;
 function stageFrame() {
   if (FS.mode !== 'play' || drawerOf(FS)?.kind !== 'nation') return null;
-  return Number.isInteger(nationLook) ? { nation: nationLook } : {};
+  // (`wait`, infinite-zoomout: the land candidates of the choice are still loading — the walletless demo's regional camera
+  //  glides to the nation once they are in, map/fmap.mjs open; every other page reads `nation` alone)
+  return Number.isInteger(nationLook) ? { nation: nationLook, ...(FS.homeChoice?.loading ? { wait: true } : {}) } : {};
 }
 function mountNationLook() {
   globalThis.addEventListener?.('wylls:nation-focus', e => {
@@ -6270,7 +6272,8 @@ export async function boot() {
     mini?.addEventListener('pointerup', e => {
       const r = mini.getBoundingClientRect();
       const fr = minimap.frameOf(ringsOpenNow() + 1, r.width);
-      const w = fr.toWorld(e.clientX - r.left, e.clientY - r.top);
+      // (regionPoint: the walletless demo's regional camera stays over the battlefield — map/fmap.mjs; the place as given elsewhere)
+      const w = map.regionPoint(fr.toWorld(e.clientX - r.left, e.clientY - r.top));
       map.flyTo({ x: w.x, y: w.y }, null, { exact: true });
     });
     onLangChange(renderLenses);
