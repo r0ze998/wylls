@@ -81,6 +81,8 @@ export default {
   '{0} を選びました': '{0} selected',
   // the turn dial (UX design section 6): the HUD clock counts turns; the bell is what tolls when one ends
   'ターン —': 'Turn —',
+  'ターン — · 開始前': 'Turn — · Before start',
+  '開始前': 'Before start',
   'ターン {0} · 残り {1}': 'Turn {0} · {1} left',
   'ターン {0} · 受付終了': 'Turn {0} · no new orders',
   'ターン': 'Turn',
