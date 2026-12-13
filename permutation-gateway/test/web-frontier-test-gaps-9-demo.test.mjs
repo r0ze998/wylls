@@ -472,6 +472,18 @@ test('war-save-split: another seed over the war in progress (a challenge link) s
   const storage = withItems({ 'ps-wallet': 'War Guest', 'ps-lang': 'en', [WAR_SAVE_KEY]: warSave(77), [SLOT_KEY]: 'war' });
   const same = await load({ storage, secure: false, query: 'war=1&seed=77', lang: null });
   assert.equal(same.demo.save().restore, 'resume', 'the challenge link of the war in progress resumes it');
+  // (verify-war-save-split F-1) a war that was only LOOKED at — no nation joined, no input in its save — is no "war you were
+  //  playing": another war opened over it loses nothing, and nothing is said (neither 'replaced' nor 'old')
+  const looked = withItems({ 'ps-lang': 'en', [WAR_SAVE_KEY]: warSave(77), [SLOT_KEY]: 'war' });
+  const l = await load({ storage: looked, secure: false, query: 'war=1&seed=4242', lang: null });
+  assert.deepEqual({ restore: l.demo.save().restore, was: l.demo.save().was, seed: l.demo.save().seed }, { restore: 'none', was: undefined, seed: undefined }, 'a war nobody joined: nothing said');
+  assert.equal(l.demo.save().world, `${WORLD_ID}:war:s4242`);
+  assert.equal(looked.getItem(WAR_SAVE_KEY), null, 'the looked-at war\'s save is gone all the same (one war save)');
+  const lrec = await l.get('/h/season');
+  assert.equal(lrec.body.sample.demo.save.restore, 'none', 'the page is told nothing');
+  assert.equal('was' in lrec.body.sample.demo.save, false);
+  // the war in progress was PLAYED (an input in its save: the join, an order)
+  storage.setItem(WAR_SAVE_KEY, warSave(77, { events: [{ w: 100, k: 'seen' }, { w: 200, k: 'post', m: 'POST', p: '/gw/frontier/act', b: null, r: '0' }] }));
   const x = await load({ storage, secure: false, query: 'war=1&seed=4242', lang: null });
   assert.deepEqual({ restore: x.demo.save().restore, was: x.demo.save().was, seed: x.demo.save().seed }, { restore: 'replaced', was: 77, seed: 4242 });
   assert.equal(x.demo.save().world, `${WORLD_ID}:war:s4242`);

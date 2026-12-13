@@ -228,6 +228,7 @@ http://127.0.0.1:41850/wylls/ (`serve.mjs` answers a missing path with `dist/404
   and come back when that mode is opened again (`wylls-demo-slot` names the slot whose keys are live; `save.mjs`
   `openSlot`). The war has ONE save: opening another seed (a challenge link, a typed `?seed=`) over a war in progress
   replaces it, and the nation picker says so (`restore: 'replaced'`; both seeds on the note's `data-war-*`) — not "an earlier version".
+  A war that was only looked at (no nation joined: no input in its save) is replaced without a word — nothing was lost.
   A browser from before the slots has its one save sorted once (`adoptLegacy`).
 - **Versions**: `v` (the format) and `world` (sha256 of the built `demo-world.js`, first 16 hex, filled in by
   `build.mjs`). A save of another format or world build, a damaged one, or one whose replay answers differently

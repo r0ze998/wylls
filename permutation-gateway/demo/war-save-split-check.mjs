@@ -14,6 +14,7 @@
 //     playing was replaced" (EN / JA), on screen and uncovered, never "earlier version"; a reload says nothing; the
 //     classic game is still there
 //   6 the genuine old case: a war save of another world build → "from an earlier version of the demo", as before
+//   7 a war nobody joined (only looked at), then another war's link: nothing is said (nothing was lost)
 // Every step: no request off the static host, no console / page / HTTP error.
 import { chromium } from 'playwright-core';
 import { mkdirSync } from 'node:fs';
@@ -251,6 +252,22 @@ try {
   const oldText = (await o.count()) ? (await o.first().innerText()).replace(/\s+/g, ' ').trim() : '';
   check(st.restore === 'old' && st.was === undefined && (JA ? /体験版が新しくなる前/ : /earlier version of the demo/).test(oldText) && (await note().count()) === 1, `an earlier build's war save keeps its message: "${oldText}"`);
   await shot('6-old-note');
+
+  // ---------------------------------------------------------------- 7 a war only LOOKED at is no "war you were playing"
+  // (verify-war-save-split F-1: the picker opened, no nation joined — its save has no input; another war opened over it
+  //  loses nothing, so the picker says nothing: neither "replaced" nor "an earlier version")
+  say('\n[7] another war over a war nobody joined');
+  await sleep(600);
+  await open('');
+  await picker(); await uncovered();
+  const looked = JSON.parse((await stored())['wylls-demo-save:war'] ?? 'null');
+  check(!!looked && !looked.events.some(e => e.k === 'post') && (await summary()).me === null, `a war that was only looked at is saved without an input (${looked?.world}, ${looked?.events.length} events)`);
+  await open(`war=1&seed=${OTHER + 1}`);
+  check(await picker(), 'the other war opens at its nation picker');
+  await uncovered(); await sleep(800);
+  st = (await demo()).save;
+  check(st.restore === 'none' && st.was === undefined && st.world.endsWith(`:war:s${OTHER + 1}`) && (await note().count()) === 0, `nothing is said (restore ${st.restore}, notes ${await note().count()})`);
+  await shot('7-looked-only-no-note');
 
   check(offsite.length === 0, `no request left the static host (${offsite.length})`);
   const log = await page.evaluate(() => ({ blocked: globalThis.__wyllsDemo.log.blocked, errors: globalThis.__wyllsDemo.log.errors }));

@@ -109,10 +109,16 @@ const WAS = (() => {
   // (the same seed: the save's FORMAT is another — an old save, not another war)
   return was === MODE.seed ? null : was;
 })();
-/** What happened to the save at this load: 'none' | 'resume' | 'old' | 'replaced' (another war, WAS) | 'corrupt' | 'failed' (a replay that differed) | 'unavailable'. */
-let RESTORE = WAS !== null ? 'replaced' : FOUND.status;
+/**
+ * (verify-war-save-split F-1) Was the replaced war PLAYED? A war that was only looked at — the picker opened, no nation
+ * joined: its save holds no input — is no "war you were playing": nothing was lost, so nothing is said ('none').
+ * (A save that cannot be read here counts as played: the note is the safe side.)
+ */
+const PLAYED = WAS !== null && (() => { try { return JSON.parse(LS.getItem(KEY)).events.some(e => e?.k === 'post'); } catch { return true; } })();
+/** What happened to the save at this load: 'none' | 'resume' | 'old' | 'replaced' (another war that was played, WAS) | 'corrupt' | 'failed' (a replay that differed) | 'unavailable'. */
+let RESTORE = WAS !== null ? (PLAYED ? 'replaced' : 'none') : FOUND.status;
 /** (war-save-split) What the page is told with 'replaced': the seed that was, and this war's. */
-const SWAP = WAS !== null ? { was: WAS, seed: MODE.seed } : {};
+const SWAP = RESTORE === 'replaced' ? { was: WAS, seed: MODE.seed } : {};
 try {
   const note = LS?.getItem(NOTE_KEY);
   if (note !== null && note !== undefined) { LS.removeItem(NOTE_KEY); if (RESTORE === 'none' && ['old', 'corrupt', 'failed'].includes(note)) RESTORE = note; }
