@@ -136,6 +136,12 @@ if (globalThis.document) pathFxChunk().then(({ startBuildings2 }) => whenParsed(
 // or ?tiles=off: nothing is handed to the painter — the one-hex art (bigbld-hud.mjs reads the switch). The same lazy chunk
 import { setBigBuildings } from '../../../permutation-server/web/frontier/map/sprites.mjs';
 if (globalThis.document) pathFxChunk().then(({ startBigBuildings }) => startBigBuildings({ set: setBigBuildings, FS: fstate.FS }), () => { /* no chunk: the one-hex art */ });
+// solo-war-p5 (wylls-solo-mvp-handoff.md PR 5): the war's one-click guess pins and its result screen (reveal, timeline,
+// timelapse) — a chunk of its own, fetched only with ?war=1 (warresult-hud.mjs; the imports below are hoisted)
+if (globalThis.document && new URLSearchParams(globalThis.location?.search ?? '').get('war') === '1') import('./warresult-hud.mjs').then(m => whenParsed(() => m.startWarResult(document, { lang: pageLang, factionName, fill: NATION_FILL, flag: flagSvg, invalidate: fstate.invalidate, resultFirstFocus, motion: warMotion, geo: { tileHex: warTileHex, locate: warLocate, ringOf: warRingOf } }))).catch(() => {});
+import { resultFirstFocus } from './goalhud.mjs';
+import { motion as warMotion } from '../../../permutation-server/web/frontier/fx/motion.mjs';
+import { tileHex as warTileHex, locate as warLocate, ringOf as warRingOf } from '../../../permutation-server/web/frontier/fgeo.mjs';
 // solo-war-p2 (wylls-solo-mvp-handoff.md PR 2): the war's pact buttons — ally / truce / joint attack / gift / betray, two
 // clicks from a rival village, the war strip's nations row or the Relations card — and the war's cheaper departure for
 // the march buttons (fmarch.mjs setDepartStamina, from the goal record). A chunk of its own, fetched only with ?war=1

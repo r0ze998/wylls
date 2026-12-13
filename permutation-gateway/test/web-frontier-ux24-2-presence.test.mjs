@@ -179,6 +179,14 @@ test('the demo\'s own modules (its HUD and the sample world it bundles) say "AI"
 const WAR_ONLY = [
   { file: 'permutation-gateway/demo/src/goalhud.mjs', has: 'Practice war: the other 5 nations are all AI', why: 'goalhud warStripHtml, ?war=1 only' },
   { file: 'permutation-gateway/demo/src/goalhud.mjs', has: '練習戦：他の5カ国はすべてAI', why: 'goalhud warStripHtml, ?war=1 only' },
+  // (solo-war-p5: the war's result screen reveals each AI's persona — "Dunmar — AI “The Opportunist”" — and says again that the
+  //  other five were AI; the guess pin's Phase 1 scheme names HUMAN / AI. warresult-hud.mjs is fetched only with ?war=1, and
+  //  the identity scheme only with ?guess=identity on top of it)
+  { file: 'permutation-gateway/demo/src/warresult.mjs', has: "honest: 'A practice war: all 5 other nations were AI.'", why: 'war result screen, ?war=1 only' },
+  { file: 'permutation-gateway/demo/src/warresult.mjs', has: "honest: '練習戦：他の5カ国はすべてAIでした。'", why: 'war result screen, ?war=1 only' },
+  { file: 'permutation-gateway/demo/src/warresult.mjs', has: 'card: (n, p) => `${n} — AI “${p}”`', why: 'war result screen reveal, ?war=1 only' },
+  { file: 'permutation-gateway/demo/src/warresult.mjs', has: 'card: (n, p) => `${n} — AI『${p}』`', why: 'war result screen reveal, ?war=1 only' },
+  { file: 'permutation-gateway/demo/src/guesspin.mjs', has: "human: 'HUMAN', ai: 'AI' }", why: 'guess pin identity scheme (Phase 1), ?war=1&guess=identity only' },
 ];
 
 /** The pre-join explainer (the nation picker's note in the demo): the one place that may say it (Q-UX-2). */

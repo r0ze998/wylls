@@ -430,6 +430,8 @@ export function attachPersonas(ctx, PACT, { jointMarch }) {
       return { exileVote: { at, mine: S.exile.player, result: S.exile.result ? { ...S.exile.result, votes: { ...S.exile.result.votes }, counts: [...S.exile.result.counts] } : null },
         ...(GOAL.result && S.personas ? { personas: [...S.personas] } : {}) };
     },
+    /** (solo-war-p5) The threats of this turn's step (demopersona threatsOf), or null before the first: the result screen's near / check marks. */
+    threats: () => S.threats,
     /** A nation's persona — only once the match is over (hidden during the match: PR 5's guess). */
     persona: n => (GOAL.result && S.personas ? S.personas[n] ?? null : null),
     /** (tests and the playtest) The minds and the personas' own log, read after the match (or by a test of its own world). */
