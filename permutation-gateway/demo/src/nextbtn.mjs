@@ -45,6 +45,8 @@ export const ITEM_GROUP = Object.freeze({ incoming: 'urgent', build: 'village', 
 export const VOTE_SOON = 5;
 /** A betrayal of the player is urgent this many turns (the strip's news line stands as long). */
 export const BETRAYED_TURNS = 2;
+/** The compact button's width (its mark and its count only), px. */
+export const COMPACT_W = 72;
 /** A long press (ms). */
 export const LONG_PRESS_MS = 500;
 
@@ -261,6 +263,8 @@ const CSS = `
 #war-next[data-nb-kind="urgent"] .nb-ic{background:#e0766c;color:#fff}
 #war-next[data-nb-kind="watch"]{border-color:rgba(201,162,74,.55);font-weight:600}
 #war-next .nb-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+#war-next.nb-compact{padding:5px 8px;gap:5px}
+#war-next.nb-compact .nb-t{display:none}
 #war-next .nb-more{flex:none;font-size:12px;font-weight:700;border-radius:9px;padding:1px 7px;background:#f6efdc;color:#2a2214}
 #war-next.nb-new{animation:nb-pop .5s ease-out 1}
 @keyframes nb-pop{0%{transform:scale(1)}40%{transform:scale(1.07)}100%{transform:scale(1)}}
@@ -324,12 +328,18 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
 
   /** What the button never covers (beside the village sheet, read on its own). */
   const AVOID = ['#demo-goal', '#panel', '#war-pact-card', '#demo-result', '#demo-upright'];
-  let away = false;
+  let away = false, fullW = 220;
   function place() {
     const rect = sel => { const el = q(sel); return el && shown(el) ? el.getBoundingClientRect() : null; };
     const top = rect('#topbar')?.bottom ?? 0;
-    const at = placeOf({ tools: rect('.map-tools'), hand: rect('#hand'), tabs: rect('#tabs') }, win.innerWidth, win.innerHeight,
-      { avoid: AVOID.map(rect), size: { w: btn.offsetWidth || 220, h: btn.offsetHeight || 44 }, top: Math.max(8, top + 4) });
+    const r = { tools: rect('.map-tools'), hand: rect('#hand'), tabs: rect('#tabs') }, avoid = AVOID.map(rect), h = btn.offsetHeight || 44;
+    if (!btn.classList.contains('nb-compact') && btn.offsetWidth) fullW = btn.offsetWidth;
+    let at = placeOf(r, win.innerWidth, win.innerHeight, { avoid, size: { w: fullW, h }, top: Math.max(8, top + 4) });
+    // (no room for the words — a sideways phone with its sheet up: the button keeps its mark and its count, the words stay
+    //  in its name and its tooltip; only with no room for that either is it hidden)
+    let compact = false;
+    if (at.hidden) { const c = placeOf(r, win.innerWidth, win.innerHeight, { avoid, size: { w: COMPACT_W, h }, top: Math.max(8, top + 4) }); if (!c.hidden) { at = c; compact = true; } }
+    btn.classList.toggle('nb-compact', compact);
     btn.style.right = `${at.right}px`; btn.style.bottom = `${at.bottom}px`;
     away = at.hidden;
     if (away) btn.hidden = true;
@@ -402,8 +412,11 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
    */
   function focusSoon(sel) {
     let tries = 0, done = null, still = 0;
+    let opened = false;
     const tick = () => {
       const el = q(sel);
+      // (a line of the strip under the folded card — a sideways phone shows the card's header only: the card unfolds)
+      if (el && !shown(el) && !opened) { opened = true; unfold(); }
       if (el && el === done && doc.activeElement === el) { if (++still >= 3) return; }
       else if (el && shown(el)) { focus(el); done = el; still = 0; }
       if (++tries < 20) setTimeout(tick, 100);

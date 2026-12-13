@@ -252,6 +252,11 @@ test('the countdown, the count, the place (desktop above the zoom column; phone 
   assert.deepEqual(N.placeOf({ tools: R(577, 60, 659, 104), hand: R(0, 210, 667, 317), tabs: R(0, 316, 667, 375) }, 667, 375, { avoid: [R(58, 98, 409, 293)], top: 56 }), { right: 8, bottom: 173, hidden: false });
   // it steps up above what it would cover (the war strip here) …
   assert.deepEqual(N.placeOf({ tools: null, hand: R(0, 608, 390, 786), tabs: null }, 390, 844, { avoid: [R(150, 500, 390, 600)], top: 56 }), { right: 8, bottom: 352, hidden: false });
+  // a sideways phone with its sheet up (from y 170) and the war strip to x 478: no room for the words, room for the compact
+  //  button (its mark and its count; the words stay in its name)
+  const side = [{ tools: R(577, 60, 659, 104), hand: R(0, 170, 667, 317), tabs: R(0, 316, 667, 375) }, 667, 375];
+  assert.equal(N.placeOf(...side, { avoid: [R(58, 98, 478, 168)], size: { w: 220, h: 44 }, top: 56 }).hidden, true);
+  assert.deepEqual(N.placeOf(...side, { avoid: [R(58, 98, 478, 168)], size: { w: N.COMPACT_W, h: 44 }, top: 56 }), { right: 8, bottom: 213, hidden: false });
   // … and with no room left under the top bar it is hidden (a raised sheet over most of the screen)
   assert.equal(N.placeOf({ tools: null, hand: R(0, 80, 390, 786), tabs: R(0, 785, 390, 844) }, 390, 844, { top: 56 }).hidden, true);
   const all = N.listHtml([{ id: 'offer:1', kind: 'urgent', label: { en: 'A <b>', ja: 'あ' } }, { id: 'watch', kind: 'watch', label: { en: 'W', ja: 'ワ' } }], 'en');
