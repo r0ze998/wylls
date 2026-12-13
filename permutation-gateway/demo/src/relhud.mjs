@@ -252,7 +252,9 @@ export function startRelationsHud(doc = globalThis.document, { FS = null } = {})
   let placedAt = 0;
   function place() {
     if (btn.hidden) return;
-    if (Date.now() - placedAt < 200) { loop.wakeIn(200 - (Date.now() - placedAt)); return; }
+    // (fix-trav-label-shift: not under the load cover — each pass in the frame of the change it answers, as travelhud.mjs placeList)
+    const cover = doc.getElementById('demo-cover');
+    if (!(cover && !cover.hidden) && Date.now() - placedAt < 200) { loop.wakeIn(200 - (Date.now() - placedAt)); return; }
     placedAt = Date.now();
     const w = Math.ceil(btn.offsetWidth), h = Math.ceil(btn.offsetHeight), edge = innerWidth <= 700 ? 8 : 12;
     const trav = doc.getElementById('demo-trav-list'), tag = doc.getElementById('sample-tag'), card = doc.getElementById('demo-goal');
