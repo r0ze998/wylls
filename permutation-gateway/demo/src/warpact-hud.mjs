@@ -22,6 +22,9 @@ import { PHRASES, EMOJI, phraseText } from '../../screens/demopersona.mjs';
 //  the traitor's dagger and the exile's chain are map/relation.mjs's STATUS_MARKS, one drawing on the map and on the strip)
 import { startWarVisuals } from './warvisuals-hud.mjs';
 import { statusSvg } from '../../../permutation-server/web/frontier/map/relation.mjs';
+// (Pot PR 5: the masked rulers — every other seat's card shows only its alliance rate and matches until the Mask-Off;
+//  warmask.mjs, pure, the one rule screens/demopersona.mjs maskedRep)
+import { maskSvg, seatRep, repLong, seatMiniHtml, seatCardHtml, seatTagHtml, MASK_CSS } from './warmask.mjs';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -190,7 +193,7 @@ export function pactCardModel(g, to, { name = n => String(n), l = 'en', choosing
   // (Pot PR 2, spec ch.3 1×3, owner Q-1 (a): Ally pressed → the same row is the shares 20 / 35 / 50, each saying what it means;
   //  a press sends `{op: 'offer', kind: 'ally', share_pct}` — the card's second press. Only while Ally can be pressed)
   const shares = choosing && o.ally.ok ? PA.SHARE_PCTS.map(pct => ({ op: 'offer', key: 'share', pct, ok: true, why: '', body: { op: 'offer', to, kind: 'ally', share_pct: pct }, what: t.share.what[pct] })) : null;
-  return { nation: to, name: name(to), status: p ? t.status[p.kind](p.end - bell, p.share) : t.status.none, kind: p?.kind ?? null, share: p?.share ?? null, shares,
+  return { nation: to, name: name(to), status: p ? t.status[p.kind](p.end - bell, p.share) : t.status.none, kind: p?.kind ?? null, share: p?.share ?? null, shares, seat: seatRep(g, to),
     mark: [theirs ? t.theirMark(theirs) : '', ex ? t.exiled(ex) : ''].filter(Boolean).join(' · '), mine: mine ? t.yourMark(mine) : '', buttons,
     over: !!g.result, heard: lastSay(rec, to, me, bell, 3) };
 }
@@ -201,7 +204,7 @@ export function pactCardHtml(m, l = 'en', { said = '', flag = () => '' } = {}) {
   if (!m) return '';
   const btn = b => `<button type="button" class="wp-b wp-${b.key}" data-wp="${b.key}" data-wp-nation="${m.nation}"${b.ok ? '' : ` aria-disabled="true" title="${esc(b.why)}"`}><b>${esc(t[b.key])}</b>${b.ok ? (b.what ? `<small>${esc(b.what)}</small>` : '') : `<small class="wp-why">${esc(b.why)}</small>`}</button>`;
   return `<header>${flag(m.nation)}<span>${esc(t.title(m.name))}</span><button type="button" class="wp-x" data-wp="close">${esc(t.close)}</button></header>
-<p class="wp-status" data-wp-kind="${m.kind ?? 'none'}">${esc(m.status)}${m.mark ? ` · <span class="wp-mark">${esc(m.mark)}</span>` : ''}</p>${m.mine ? `<p class="wp-mark wp-mine">${esc(m.mine)}</p>` : ''}
+${m.seat && !m.over ? seatCardHtml(m.nation, m.seat, l) : ''}<p class="wp-status" data-wp-kind="${m.kind ?? 'none'}">${esc(m.status)}${m.mark ? ` · <span class="wp-mark">${esc(m.mark)}</span>` : ''}</p>${m.mine ? `<p class="wp-mark wp-mine">${esc(m.mine)}</p>` : ''}
 ${m.shares ? `<p class="wp-share-pick">${esc(t.share.pick)}</p><div class="wp-buttons wp-shares" data-wp-shares="${m.nation}">${m.shares.map(b => `<button type="button" class="wp-b wp-share" data-wp="share" data-wp-share="${b.pct}" data-wp-nation="${m.nation}"><b>${esc(t.share.label(b.pct))}</b><small>${esc(b.what)}</small></button>`).join('')}<button type="button" class="wp-b wp-back" data-wp="share-back"><b>${esc(t.share.back)}</b></button></div>` : `<div class="wp-buttons">${m.buttons.map(btn).join('')}</div>`}${m.over ? '' : `${m.heard ? `<p class="wp-heard">${esc(t.says(m.name, phraseText(m.heard.phrase, l)))}</p>` : ''}<div class="wp-sayrow" role="group" aria-label="${esc(t.sayTo(m.name))}"><span class="wp-k">${esc(t.say)}</span>${(PHRASES[l] ?? PHRASES.en).map((w, i) => `<button type="button" class="wp-ph" data-wp="say" data-wp-phrase="${i + 1}" data-wp-nation="${m.nation}">${esc(w)}</button>`).join('')}${EMOJI.map(e => `<button type="button" class="wp-ph wp-emo" data-wp="say" data-wp-phrase="${esc(e)}" data-wp-nation="${m.nation}" aria-label="${esc(e)}">${esc(e)}</button>`).join('')}</div>`}${said ? `<p class="wp-said" role="status">${esc(said)}</p>` : ''}`;
 }
 
@@ -220,13 +223,16 @@ export function stripRowHtml(g, { name = n => String(n), l = 'en', fill = [], si
   const newest = [...(rec.says ?? [])].reverse().find(x => x.a !== me && (x.b === me || x.b === null) && bell - x.bell <= 2) ?? null;
   const flags = [0, 1, 2, 3, 4, 5].filter(n => n !== me).map(n => {
     const p = pactWith(n), mark = rec.traitor?.[n] > bell, exiled = rec.exiled?.nation === n && bell < rec.exiled.until, say = newest && newest.a === n ? newest : null;
-    const flag = `<button type="button" class="wp-flag" data-pact-nation="${n}"${p ? ` data-wp-pact="${p.kind}"` : ''}${mark ? ' data-wp-traitor="1"' : ''}${exiled ? ' data-wp-exiled="1"' : ''} title="${esc(`${name(n)} — ${p ? t.status[p.kind](p.end - bell, p.share) : t.status.none}${exiled ? ` · ${t.exiled(rec.exiled.until - bell)}` : ''}`)}" aria-label="${esc(`${t.act}: ${name(n)}`)}" style="background:${fill[n] ?? '#888'}">${sigil(n)}${p ? `<i class="wp-tie" aria-hidden="true">${p.kind === 'ally' ? '∞' : '∥'}</i>` : ''}${mark ? `<i class="wp-dagger" aria-hidden="true">${statusSvg('traitor', 15, rec.traitor[n] - bell)}</i>` : ''}${exiled ? `<i class="wp-chain" aria-hidden="true">${statusSvg('exiled', 15, rec.exiled.until - bell)}</i>` : ''}</button>`;
+    // (Pot PR 5: a masked ruler — the ivory half-mask on its flag, its alliance rate and matches under it and in its label)
+    const r = seatRep(g, n), rl = r ? repLong(r, l) : '';
+    const flag = `<button type="button" class="wp-flag" data-pact-nation="${n}"${p ? ` data-wp-pact="${p.kind}"` : ''}${mark ? ' data-wp-traitor="1"' : ''}${exiled ? ' data-wp-exiled="1"' : ''} title="${esc(`${name(n)} — ${rl ? `${rl} — ` : ''}${p ? t.status[p.kind](p.end - bell, p.share) : t.status.none}${exiled ? ` · ${t.exiled(rec.exiled.until - bell)}` : ''}`)}" aria-label="${esc(`${t.act}: ${name(n)}${rl ? ` (${rl})` : ''}`)}" style="background:${fill[n] ?? '#888'}">${sigil(n)}<i class="wp-mask" aria-hidden="true">${maskSvg(15)}</i>${p ? `<i class="wp-tie" aria-hidden="true">${p.kind === 'ally' ? '∞' : '∥'}</i>` : ''}${mark ? `<i class="wp-dagger" aria-hidden="true">${statusSvg('traitor', 15, rec.traitor[n] - bell)}</i>` : ''}${exiled ? `<i class="wp-chain" aria-hidden="true">${statusSvg('exiled', 15, rec.exiled.until - bell)}</i>` : ''}</button>`;
     // (solo-war-p3: a speech bubble over the flag — the nation's newest phrase to the player or to all, 2 turns)
-    return say ? `<span class="wp-fw">${flag}<span class="wp-bubble" role="status" data-wp-bubble="${n}">${esc(phraseText(say.phrase, l))}</span></span>` : flag;
+    const head = say ? `<span class="wp-fw">${flag}<span class="wp-bubble" role="status" data-wp-bubble="${n}">${esc(phraseText(say.phrase, l))}</span></span>` : flag;
+    return `<span class="wp-seat">${head}${seatMiniHtml(n, r, l)}</span>`;
   }).join('');
   const lines = [];
   // (Pot PR 2: an alliance offer says its share and the proposer's record — fulfilment rate and matches, the masked seat's facts)
-  for (const o of rec.offers.filter(x => x.to === me)) lines.push(`<p class="wp-line" data-wp-offer="${o.id}"${o.kind === 'ally' && o.share ? ` data-wp-share="${o.share}"` : ''}>${esc(t.offerIn(name(o.from), o.kind, o.share))}${o.kind === 'ally' ? ` <span class="wp-rep" data-wp-rep="${o.from}">${esc(`· ${t.rep(rec.rep?.[o.from] ?? null)}`)}</span>` : ''} <button type="button" data-wp="accept" data-wp-offer="${o.id}">${esc(t.accept)}</button> <button type="button" data-wp="decline" data-wp-offer="${o.id}">${esc(t.decline)}</button></p>`);
+  for (const o of rec.offers.filter(x => x.to === me)) lines.push(`<p class="wp-line" data-wp-offer="${o.id}"${o.kind === 'ally' && o.share ? ` data-wp-share="${o.share}"` : ''}>${esc(t.offerIn(name(o.from), o.kind, o.share))}${o.kind === 'ally' ? ` <span class="wp-rep" data-wp-rep="${o.from}">${esc(`· ${t.rep(seatRep(g, o.from))}`)}</span>` : ''} <button type="button" data-wp="accept" data-wp-offer="${o.id}">${esc(t.accept)}</button> <button type="button" data-wp="decline" data-wp-offer="${o.id}">${esc(t.decline)}</button></p>`);
   for (const p of rec.pacts.filter(x => (x.a === me || x.b === me) && x.kind === 'ally' && x.left <= (rec.rules?.extendAsk ?? 3) && !(x.extend ?? []).includes(me) && x.end - (rec.posted ?? 0) < rec.lastBell)) {
     const n = p.a === me ? p.b : p.a;
     lines.push(`<p class="wp-line" data-wp-ask="${p.id}">${esc(t.extendAsk(name(n), p.left))} <button type="button" data-wp="extend" data-wp-pact="${p.id}">${esc(t.extend)}</button></p>`);
@@ -310,7 +316,7 @@ export function startWarPacts(doc = globalThis.document, deps = {}) {
   const L = () => (deps.lang?.() === 'en' ? 'en' : 'ja');
   const name = n => deps.factionName?.(n) ?? String(n);
   const style = doc.createElement('style');
-  style.id = 'war-pact-style'; style.textContent = CSS;
+  style.id = 'war-pact-style'; style.textContent = CSS + MASK_CSS;
   doc.head.appendChild(style);
   const card = doc.createElement('section');
   card.id = 'war-pact-card'; card.hidden = true; card.setAttribute('role', 'dialog'); card.setAttribute('aria-modal', 'false');
@@ -418,7 +424,21 @@ export function startWarPacts(doc = globalThis.document, deps = {}) {
     if (row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); show(row.dataset.nation); }
   });
   // (the Relations card's nation rows are a way in: reachable by keyboard too)
-  const mark = () => { for (const r of doc.querySelectorAll('#demo-rel-panel .rel-row[data-nation]:not([tabindex])')) { r.setAttribute('tabindex', '0'); r.setAttribute('role', 'button'); } };
+  const mark = () => {
+    for (const r of doc.querySelectorAll('#demo-rel-panel .rel-row[data-nation]:not([tabindex])')) { r.setAttribute('tabindex', '0'); r.setAttribute('role', 'button'); }
+    // (Pot PR 5: each nation's row carries its masked seat — the small mask, its rate and matches — after the nation's name)
+    for (const r of doc.querySelectorAll('#demo-rel-panel .rel-row[data-nation]')) {
+      const n = Number(r.dataset.nation), b = r.querySelector(':scope > b');
+      const sr = seatRep(g, n);
+      if (!b || !Number.isInteger(n) || !sr || n === g.player || g.result) continue;
+      // (compared by its numbers, never by outerHTML: the browser writes the SVG back differently, and a write here is a
+      //  mutation this observer sees — an outerHTML compare would rewrite the tag forever)
+      const key = `${sr.rate ?? ''}|${sr.matches}|${L()}`, old = r.querySelector(':scope > .wm-tag');
+      if (old && old.dataset.wmKey === key) continue;
+      const html = seatTagHtml(n, sr, L()).replace('<span class="wm-tag"', `<span class="wm-tag" data-wm-key="${key}"`);
+      if (old) old.outerHTML = html; else b.insertAdjacentHTML('afterend', html);
+    }
+  };
   try { new MutationObserver(mark).observe(doc.body, { childList: true, subtree: true }); } catch { /* no observer: mouse and touch only */ }
   let lastDepart = null;
   async function poll() {
@@ -429,6 +449,7 @@ export function startWarPacts(doc = globalThis.document, deps = {}) {
       if (d !== lastDepart && deps.setDepartStamina) { lastDepart = d; deps.setDepartStamina(d); deps.invalidate?.(); }
     } catch { /* the world is not made yet (or is reloading): the next poll */ }
     render();
+    mark();
   }
   setInterval(poll, 1000);
   poll();

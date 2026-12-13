@@ -14,6 +14,7 @@ import { chromium } from 'playwright-core';
 import { mkdirSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { serveStatic } from './serve.mjs';
+import { seatRep } from './src/warmask.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const { values: opt } = parseArgs({ options: {
@@ -152,7 +153,8 @@ if (check(!!offerIn, `an AI offered the player an alliance (${offerIn ? `from ${
   await line.waitFor({ state: 'attached', timeout: 10_000 }).catch(() => {});
   await line.scrollIntoViewIfNeeded().catch(() => {});
   const text = await line.innerText().catch(() => '');
-  const rep = g.pact.rep?.[offerIn.from];
+  // (Pot PR 5: the line shows the masked seat's numbers now — the past + this match's ended alliances, warmask.mjs seatRep)
+  const rep = seatRep(g, offerIn.from);
   const repText = rep && Number.isInteger(rep.rate) ? (JA ? `同盟履行率${rep.rate}%（${rep.matches}戦）` : `kept ${rep.rate}% of alliances (${rep.matches} matches)`) : (JA ? `${rep?.matches ?? 0}戦` : `${rep?.matches ?? 0} matches`);
   check(new RegExp(JA ? `取り分${offerIn.share}%` : `share ${offerIn.share}%`).test(text) && text.includes(repText), `the strip line: "${text}" (record: ${JSON.stringify(rep)})`);
   check(PCT_OK(offerIn.share), 'the AI\'s offer has a share of 20 / 35 / 50');

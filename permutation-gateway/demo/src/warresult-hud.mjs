@@ -23,12 +23,14 @@
 // with ?debug=track, no request) is called from here: war_start, war_end, war_abandon, betrayal, win_threat, rematch, share
 // — each once per match (the save's `track` section remembers what was counted, so a reload counts nothing twice).
 import { GUESS_SCHEMES, createGuess, fromSection, cyclePin, setPin, lockGuess, shouldLock, pinChipHtml, pinMenuHtml, PIN_TEXT } from './guesspin.mjs';
-import { RESULT_TEXT, revealModel, timelineModel, eventText, landAt, countsOf, endTurn, lapseView, hexXY, revealHtml, timelineHtml, lapseHtml } from './warresult.mjs';
+import { RESULT_TEXT, revealModel, timelineModel, eventText, landAt, countsOf, endTurn, lapseView, hexXY, revealHtml, timelineHtml, lapseHtml, ratesHtml } from './warresult.mjs';
 import { optionWord } from './guesspin.mjs';
 import { newSeed as drawSeed, rematchUrl, warUrl } from './warmode.mjs';
 import { warRecord, warHash, warNumber } from './warhash.mjs';
 import { CARD_W, CARD_H, cardModel, cardText, drawCard, pactStats, rankOf, svgForImage, cardFileName } from './sharecard.mjs';
-import { threatsOf } from '../../screens/demopersona.mjs';
+import { threatsOf, repHistory } from '../../screens/demopersona.mjs';
+// (Pot PR 5: the masks — the strip / pact card's masked seats are warpact-hud.mjs's; the Mask-Off's fronts use the same drawing)
+import { MASK_CSS } from './warmask.mjs';
 // (Pot PR 4: the winner-takes-all flow in the pot row — potbox.mjs, pure; its runner and style potbox-hud.mjs)
 import { flowModel, flowHtml } from './potbox.mjs';
 import { flowRun, potCss } from './potbox-hud.mjs';
@@ -67,7 +69,19 @@ const CSS = `
 #demo-result .dw-skip{position:absolute;right:0;top:6px;padding:4px 10px;min-height:28px;font-size:12px}
 #demo-result .dw-cards{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
 @media (max-width:520px){#demo-result .dw-cards{grid-template-columns:repeat(2,1fr)}}
-#demo-result .dw-card{position:relative;min-height:118px;perspective:600px}
+#demo-result .dw-card{position:relative;min-height:150px;perspective:600px}
+#demo-result .dw-mask{line-height:0;margin:1px 0}
+#demo-result .dw-mrep{font-weight:700}
+#demo-result .dw-mpin{opacity:.8;font-style:italic}
+#demo-result .dw-rep{font-weight:700;color:#1f4d44;font-variant-numeric:tabular-nums}
+#demo-result .dw-rnote{margin:0 0 6px;font-size:13px;opacity:.85}
+#demo-result .dw-rlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px;font-size:12.5px}
+#demo-result .dw-rlist li{display:grid;grid-template-columns:12px minmax(60px,1fr) 150px;grid-template-rows:auto auto;column-gap:6px;align-items:center}
+#demo-result .dw-rlist li.dw-mine b{text-decoration:underline}
+#demo-result .dw-rlist .dw-rto{grid-column:2 / 4;font-variant-numeric:tabular-nums;opacity:.9}
+#demo-result .dw-dot{width:10px;height:10px;border-radius:2px;border:1px solid rgba(0,0,0,.4);display:inline-block}
+#demo-result .dw-spark{display:block;width:150px;height:26px}
+#demo-result .dw-reveal:not(.dw-done) ~ .dw-rates .dw-spark,#demo-result .dw-reveal:not(.dw-done) ~ .dw-rates .dw-rto{visibility:hidden}
 #demo-result .dw-face{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:5px;border-radius:9px;border:1.5px solid #2a2214;background:#fff;text-align:center;backface-visibility:hidden;-webkit-backface-visibility:hidden;transition:transform .55s ease}
 #demo-result .dw-face b{font-size:13px;line-height:1.2}
 #demo-result .dw-face small{font-size:11.5px;line-height:1.25}
@@ -149,7 +163,7 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
   const name = n => deps.factionName?.(n) ?? String(n);
   const flag = n => deps.flag?.(n) ?? '';
   const style = doc.createElement('style');
-  style.id = 'war-result-style'; style.textContent = CSS + SHARE_CSS;
+  style.id = 'war-result-style'; style.textContent = CSS + SHARE_CSS + MASK_CSS;
   doc.head.appendChild(style);
   const demo = () => globalThis.__wyllsDemo;
   // (?guess=identity — a check of Phase 1's scheme only: the same UI with ? / HUMAN / AI; nothing in this world can tell)
@@ -319,8 +333,10 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     // (a match decided before turn 65 locks the pins at its end; the lock is saved with them)
     if (guess.lockedAt === null) change(lockGuess(guess, g.result.bell));
     const l = L(), t = RESULT_TEXT[l], me = g.player, matchBells = g.war?.rules?.matchBells ?? 75;
-    const rm = revealModel({ me, personas: f.personas, guess, log: f.log });
-    const events = timelineModel({ me, log: f.log, frames: f.frames, castles: g.castles, result: g.result, posted: g.posted });
+    // (Pot PR 5) every seat's alliance record through the war: the record's simulated past + this war's ended alliances
+    const hist = g.pact?.rep ? repHistory(g.pact.rep, f.log, { posted: g.posted, end: g.result.bell }) : null;
+    const rm = revealModel({ me, personas: f.personas, guess, log: f.log, hist });
+    const events = timelineModel({ me, log: f.log, frames: f.frames, castles: g.castles, result: g.result, posted: g.posted, hist, pot: g.pot });
     box.classList.add('dr-war');
     box.dataset.dwScore = `${rm.score.correct}/${rm.score.of}`;
     const card = box.querySelector('.dr-card'), h2 = card?.querySelector('#demo-result-title'), note = card?.querySelector('.dr-note'), acts = card?.querySelector('.dr-acts');
@@ -330,7 +346,7 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     for (let el = h2.nextElementSibling; el && el !== note && el !== acts; el = el.nextElementSibling) part2.push(el);
     const grid = doc.createElement('div');
     grid.className = 'dw-grid';
-    grid.innerHTML = `<div class="dw-col dw-a">${revealHtml(rm, l, { name, flag })}<div class="dw-part dw-standing" data-dw-part="standing"></div></div><div class="dw-col dw-b">${timelineHtml(events, l, { name, matchBells, fill: deps.fill ?? [] })}${lapseHtml(l, { matchBells })}</div>`;
+    grid.innerHTML = `<div class="dw-col dw-a">${revealHtml(rm, l, { name, flag })}${ratesHtml(hist, l, { name, fill: deps.fill ?? [], me, matchBells })}<div class="dw-part dw-standing" data-dw-part="standing"></div></div><div class="dw-col dw-b">${timelineHtml(events, l, { name, matchBells, fill: deps.fill ?? [] })}${lapseHtml(l, { matchBells })}</div>`;
     const stand = grid.querySelector('.dw-standing');
     for (const el of part2) stand.appendChild(el);
     // (Pot PR 4) the pot row's flow: the pot → its winners → each share → its ally → the final amounts (from the record)

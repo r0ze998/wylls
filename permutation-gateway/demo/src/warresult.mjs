@@ -11,6 +11,12 @@
 // The solo war says it plainly: the other five nations are AI. No crypto words.
 import { pinOf, score, allyOf, optionWord, schemeOf } from './guesspin.mjs';
 import { PERSONA_IDS } from '../../screens/demopersona.mjs';
+// (Pot PR 5: the Mask-Off — the masked fronts (warmask.mjs), the alliance-rate changes (demopersona.mjs repHistory, passed in
+//  as `hist`), the pot's story on the timeline: shares made / void / ended, the pot taken and the shares paid (potbox.mjs))
+import { maskSvg, repLong } from './warmask.mjs';
+import { movesOf } from './potbox.mjs';
+import { splitPot } from '../../screens/demopot.mjs';
+import { usdc } from './pothud.mjs';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const NATIONS = 6;
@@ -23,53 +29,76 @@ const PATHS = {
 /** The screen's words. */
 export const RESULT_TEXT = {
   en: {
-    reveal: 'Who ruled the other nations?',
+    reveal: 'Mask-Off: who ruled the other nations?',
     honest: 'A practice war: all 5 other nations were AI.',
+    // (Pot PR 5) the masked front, the rate change on the back, the rate part
+    masked: 'Masked', rates: 'Alliance record, turn by turn', ratesNote: 'Each seat\'s rate of alliances kept: its past matches plus this war\'s alliances as they ended.',
+    change: (a, b) => (Number.isInteger(a.rate) && Number.isInteger(b.rate) ? `kept ${a.rate}% → ${b.rate}% · ${a.matches} → ${b.matches} matches`
+      : Number.isInteger(b.rate) ? `${a.matches} → ${b.matches} match${b.matches === 1 ? '' : 'es'} · kept ${b.rate}%` : `${a.matches} → ${b.matches} match${b.matches === 1 ? '' : 'es'} · no alliance`),
     you: 'You', card: (n, p) => `${n} — AI “${p}”`,
     guess: o => `Your guess: ${o}`, noGuess: 'No guess', right: 'right', wrong: 'wrong', none: 'no guess',
     ally: 'your ally', missing: p => `Not in this war: ${p}`,
     score: (s) => `Read the rulers: ${s.correct}/${s.of}${s.allyHit ? ' · your ally guessed right +1' : ''} — ${s.points} point${s.points === 1 ? '' : 's'}`,
-    skip: 'Skip', timeline: 'Pacts and betrayals', lapse: 'Territory, turn by turn', turn: (k, of) => `Turn ${k} / ${of}`, replay: 'Replay',
+    skip: 'Skip', timeline: 'The pot\'s story: pacts, shares and betrayals', lapse: 'Territory, turn by turn', turn: (k, of) => `Turn ${k} / ${of}`, replay: 'Replay',
     events: k => `All events (${k})`, hide: 'Hide events', noEvents: 'No pact, betrayal or castle change in this war.',
     sameWar: 'Same war again', newWar: 'New war', tiles: k => `${k} tile${k === 1 ? '' : 's'}`,
     ev: {
-      pact: (a, b) => `${a} and ${b} allied`, truce: (a, b) => `${a} and ${b} made a truce`, extend: (a, b) => `${a} and ${b} extended their alliance`,
+      pact: (a, b, _, e) => `${a} and ${b} allied${e?.share ? ` (${e.share}% share)` : ''}`, truce: (a, b) => `${a} and ${b} made a truce`, extend: (a, b) => `${a} and ${b} extended their alliance`,
       'joint-came': (a, b) => `${b} came to ${a}'s joint attack`, 'joint-missed': (a, b) => `${b} missed ${a}'s joint attack`,
-      betray: (a, b) => `${a} betrayed ${b}`, exiled: a => `${a} was exiled for 10 turns`, 'last-bell': () => 'The last bell: every pact ended',
+      betray: (a, b, _, e) => `${a} betrayed ${b}${e?.share ? ` — the ${e.share}% share is void` : ''}${rated(e) ? ` · ${a}: ${rateWord(e.rate.from)} → ${rateWord(e.rate.to)}` : ''}`,
+      expire: (a, b, _, e) => `${a} and ${b}'s alliance ran out${e?.share ? ` (the ${e.share}% share ended)` : ''}`,
+      exiled: a => `${a} was exiled for 10 turns`, 'last-bell': (_, __, ___, e) => `The last bell: every pact ended${e?.shares ? ` — ${e.shares} share${e.shares === 1 ? '' : 's'} void` : ''}`,
       near: (a, _, p) => `${a} neared a win by ${PATHS.en[p] ?? p}`, check: (a, _, p) => `${a} was one step from a win by ${PATHS.en[p] ?? p}`,
       castle: (a, b) => `${a} took ${b}'s flag castle`, retake: a => `${a} took back its flag castle`,
-      result: (a, _, p) => (p ? `${a} won by ${PATHS.en[p] ?? p}` : `Time's up — ${a} first`),
+      result: (a, _, p, e) => `${p ? `${a} won by ${PATHS.en[p] ?? p}` : `Time's up — ${a} first`}${potWords(e?.pot, 'en')}`,
     },
   },
   ja: {
-    reveal: '他の国を治めていたのは？',
+    reveal: '仮面が外れる：他の国を治めていたのは？',
     honest: '練習戦：他の5カ国はすべてAIでした。',
+    masked: '仮面', rates: '履行率の変化', ratesNote: '各席の同盟履行率：これまでの試合に、この戦争で終わった同盟を足したもの。',
+    change: (a, b) => (Number.isInteger(a.rate) && Number.isInteger(b.rate) ? `履行率${a.rate}% → ${b.rate}%・${a.matches} → ${b.matches}戦`
+      : Number.isInteger(b.rate) ? `${a.matches} → ${b.matches}戦・履行率${b.rate}%` : `${a.matches} → ${b.matches}戦・同盟なし`),
     you: 'あなた', card: (n, p) => `${n} — AI『${p}』`,
     guess: o => `あなたの推理：${o}`, noGuess: '推理なし', right: '的中', wrong: 'はずれ', none: '推理なし',
     ally: '同盟相手', missing: p => `この戦争にいなかった性格：${p}`,
     score: (s) => `見破り：${s.of}カ国中${s.correct}カ国${s.allyHit ? '・同盟相手を的中 +1' : ''}（${s.points}点）`,
-    skip: 'スキップ', timeline: '同盟と裏切りの年表', lapse: '領土の移り変わり', turn: (k, of) => `${k} / ${of}ターン`, replay: 'もう一度',
+    skip: 'スキップ', timeline: 'ポットの流れの年表：同盟・取り分・裏切り', lapse: '領土の移り変わり', turn: (k, of) => `${k} / ${of}ターン`, replay: 'もう一度',
     events: k => `すべての出来事（${k}）`, hide: '閉じる', noEvents: 'この戦争では同盟・裏切り・旗城の移り変わりはありませんでした。',
     sameWar: '同じ条件で再戦', newWar: '新しい戦争', tiles: k => `${k}タイル`,
     ev: {
-      pact: (a, b) => `${a}と${b}が同盟`, truce: (a, b) => `${a}と${b}が停戦`, extend: (a, b) => `${a}と${b}が同盟を延長`,
+      pact: (a, b, _, e) => `${a}と${b}が同盟${e?.share ? `（取り分${e.share}%）` : ''}`, truce: (a, b) => `${a}と${b}が停戦`, extend: (a, b) => `${a}と${b}が同盟を延長`,
       'joint-came': (a, b) => `${b}が${a}の共同攻撃に来た`, 'joint-missed': (a, b) => `${b}は${a}の共同攻撃に来なかった`,
-      betray: (a, b) => `${a}が${b}を裏切った`, exiled: a => `${a}が10ターン追放された`, 'last-bell': () => '最後の鐘：すべての協定が終わった',
+      betray: (a, b, _, e) => `${a}が${b}を裏切った${e?.share ? `。取り分${e.share}%は無効` : ''}${rated(e) ? `・${a}：${rateWord(e.rate.from)} → ${rateWord(e.rate.to)}` : ''}`,
+      expire: (a, b, _, e) => `${a}と${b}の同盟が期限切れ${e?.share ? `（取り分${e.share}%は終了）` : ''}`,
+      exiled: a => `${a}が10ターン追放された`, 'last-bell': (_, __, ___, e) => `最後の鐘：すべての協定が終わった${e?.shares ? `（取り分${e.shares}件は無効）` : ''}`,
       near: (a, _, p) => `${a}が${PATHS.ja[p] ?? p}で勝利に接近`, check: (a, _, p) => `${a}が${PATHS.ja[p] ?? p}で勝利まであと一手`,
       castle: (a, b) => `${a}が${b}の旗城を奪った`, retake: a => `${a}が自国の旗城を取り戻した`,
-      result: (a, _, p) => (p ? `${a}が${PATHS.ja[p] ?? p}で勝利` : `時間切れ — 1位 ${a}`),
+      result: (a, _, p, e) => `${p ? `${a}が${PATHS.ja[p] ?? p}で勝利` : `時間切れ — 1位 ${a}`}${potWords(e?.pot, 'ja')}`,
     },
   },
 };
+/** A rate in a sentence: "74%" (or "—" without one). */
+const rateWord = r => (Number.isInteger(r?.rate) ? `${r.rate}%` : '—');
+/** (verify-pot-stack-4-6) A betrayal's rate words are said only when the betrayer HAS a rate on one side at least: the player's
+ *  own seat has none during the war (0 matches, Q-POT5-5 a), and "Cinder: — → —" says nothing. */
+const rated = e => !!e?.rate && (Number.isInteger(e.rate.from?.rate) || Number.isInteger(e.rate.to?.rate));
+/** The result's pot words: " — took the pot (100); shares paid: A → B 35% (35)" — bare numbers, no currency word (filming mode too). */
+function potWords(p, l) {
+  if (!p || !p.winners?.length) return '';
+  const nm = p.name ?? (n => String(n)), who = p.winners.map(nm).join(l === 'en' ? ' and ' : '・');
+  const paid = p.moves.map(x => `${nm(x.from)} → ${nm(x.to)} ${x.pct}% (${usdc(x.amt)})`).join(l === 'en' ? ', ' : '、');
+  return l === 'en' ? ` — ${who} took the pot (${usdc(p.total)})${paid ? `; shares paid: ${paid}` : ''}` : `。${who}がポット（${usdc(p.total)}）を総取り${paid ? `。取り分の支払い：${paid}` : ''}`;
+}
 /** Each event kind's mark: a SHAPE of its own (never colour alone). */
-export const EVENT_MARKS = Object.freeze({ pact: '∞', truce: '∥', extend: '↻', 'joint-came': '◎', 'joint-missed': '✕', betray: '†', exiled: '⛓', 'last-bell': '🔔', near: '▲', check: '‼', castle: '⚑', retake: '⚑', result: '★' });
+export const EVENT_MARKS = Object.freeze({ pact: '∞', truce: '∥', extend: '↻', 'joint-came': '◎', 'joint-missed': '✕', betray: '†', expire: '⌛', exiled: '⛓', 'last-bell': '🔔', near: '▲', check: '‼', castle: '⚑', retake: '⚑', result: '★' });
 
 /**
  * The reveal's model: the six cards (the player's first, the other AI nations by number, the ally LAST), each AI's
  * truth, the player's pin and whether it hit; the persona no nation was dealt; the score. `personas[n]`: the world's
  * persona(n) for n = 0..5 (null for the player's nation). `guess`: the pin state (guesspin.mjs). `log`: the full pact log.
  */
-export function revealModel({ me, personas, guess, log = [] }) {
+export function revealModel({ me, personas, guess, log = [], hist = null }) {
   const truth = {};
   for (let n = 0; n < NATIONS; n++) if (n !== me && personas?.[n]) truth[n] = personas[n];
   const ally = allyOf(log, me);
@@ -78,12 +107,14 @@ export function revealModel({ me, personas, guess, log = [] }) {
   for (let n = 0; n < NATIONS; n++) {
     if (n === me) continue;
     const pin = pinOf(guess, n), real = truth[n] ?? null;
-    cards.push({ nation: n, persona: real, pin, hit: pin === '?' || real === null ? null : pin === real, ally: n === ally });
+    cards.push({ nation: n, persona: real, pin, hit: pin === '?' || real === null ? null : pin === real, ally: n === ally, ...(hist?.[n] ? { rep: { from: hist[n].from, to: hist[n].to } } : {}) });
   }
-  cards.sort((a, b) => a.ally - b.ally || a.nation - b.nation);
+  // (Pot PR 5, spec ch.3: 「推理ピンを置いた国から札がめくれる」 — the nations the player pinned turn first, then the rest; the
+  //  ally stays the LAST card (spec ch.3 ⑤ 「同盟相手は最後にめくる」), pinned or not — Q-POT5-3 ★)
+  cards.sort((a, b) => a.ally - b.ally || (a.pin === '?') - (b.pin === '?') || a.nation - b.nation);
   const dealt = Object.values(truth);
   const missing = scheme.id === 'persona' ? PERSONA_IDS.filter(id => !dealt.includes(id)) : [];
-  return { me, ally, cards: [{ nation: me, you: true }, ...cards], missing, score: score(guess?.pins ?? {}, truth, { ally }), scheme: scheme.id };
+  return { me, ally, cards: [{ nation: me, you: true, ...(hist?.[me] ? { rep: { from: hist[me].from, to: hist[me].to } } : {}) }, ...cards], missing, score: score(guess?.pins ?? {}, truth, { ally }), scheme: scheme.id };
 }
 
 /** The flag castles' tiles: `"p,q,tile"` → the castle's nation. */
@@ -94,14 +125,18 @@ const castleKeys = castles => new Map((castles ?? []).map(c => [`${c.p},${c.q},$
  * came / missed, betrayals, the exile, the last bell), the frames (near / check first reached; a flag castle's tile
  * changing hands after the first frame) and the result. → `[{T, kind, a, b, path?, mine}]` in turn order.
  */
-export function timelineModel({ me, log = [], frames = null, castles = [], result = null, posted }) {
+export function timelineModel({ me, log = [], frames = null, castles = [], result = null, posted, hist = null, pot = null }) {
   const out = [], T = b => b - posted;
-  const push = (t, kind, a, b = null, path = null) => out.push({ T: t, kind, a, b, ...(path ? { path } : {}), mine: a === me || b === me });
+  const push = (t, kind, a, b = null, path = null, more = null) => out.push({ T: t, kind, a, b, ...(path ? { path } : {}), mine: a === me || b === me, ...(more ?? {}) });
+  // (Pot PR 5: the betrayer's rate before → after its betrayal — repHistory's step of that turn)
+  const rateAt = (n, t) => { const st = hist?.[n]?.steps; if (!st) return null; const i = st.findIndex((x, k) => k > 0 && x.T === t && x.why === 'betray'); return i > 0 ? { from: st[i - 1], to: st[i] } : null; };
   for (const x of log) {
-    if (x.kind === 'pact' || x.kind === 'truce' || x.kind === 'joint-came' || x.kind === 'joint-missed' || x.kind === 'betray') push(T(x.bell), x.kind, x.a, x.b);
+    if (x.kind === 'pact' || x.kind === 'truce' || x.kind === 'joint-came' || x.kind === 'joint-missed') push(T(x.bell), x.kind, x.a, x.b, null, x.share ? { share: x.share } : null);
+    else if (x.kind === 'betray') { const r = x.what === 'ally' ? rateAt(x.a, T(x.bell)) : null; push(T(x.bell), 'betray', x.a, x.b, null, { ...(x.share ? { share: x.share } : {}), ...(r ? { rate: r } : {}) }); }
+    else if (x.kind === 'expire' && x.what === 'ally' && x.pact !== undefined) push(T(x.bell), 'expire', x.a, x.b, null, x.share ? { share: x.share } : null);
     else if (x.kind === 'extend' && x.done) push(T(x.bell), 'extend', x.a, x.b);
     else if (x.kind === 'exiled') push(T(x.bell), 'exiled', x.a);
-    else if (x.kind === 'last-bell') push(T(x.bell), 'last-bell', null);
+    else if (x.kind === 'last-bell') { const k = (x.ended ?? []).filter(e => e.what === 'ally' && e.share).length; push(T(x.bell), 'last-bell', null, null, null, k ? { shares: k } : null); }
   }
   const ck = castleKeys(castles), holder = new Map();
   (frames?.frames ?? []).forEach((f, i) => {
@@ -118,7 +153,9 @@ export function timelineModel({ me, log = [], frames = null, castles = [], resul
   });
   if (result) {
     const win = result.paths?.[0];
-    push(T(result.bell), 'result', (win?.nations ?? result.nations ?? [])[0] ?? null, null, result.timeout ? null : win?.path ?? null);
+    // (Pot PR 5: the result says who took the pot and the shares it paid — the record's pot, potbox.mjs movesOf)
+    const pm = pot && pot.state === 'paid' && pot.winners?.length ? { winners: [...pot.winners], total: pot.total, moves: movesOf(splitPot(pot.total, pot.winners, pot.paid.length), pot.shares ?? []) } : null;
+    push(T(result.bell), 'result', (win?.nations ?? result.nations ?? [])[0] ?? null, null, result.timeout ? null : win?.path ?? null, pm ? { pot: pm } : null);
   }
   // (stable by turn: within a turn the log's own order, then the frames')
   return out.map((e, i) => ({ e, i })).sort((x, y) => x.e.T - y.e.T || x.i - y.i).map(x => x.e);
@@ -127,7 +164,7 @@ export function timelineModel({ me, log = [], frames = null, castles = [], resul
 /** An event's sentence. */
 export function eventText(e, l = 'en', name = n => String(n)) {
   const t = (RESULT_TEXT[l] ?? RESULT_TEXT.en).ev, f = t[e.kind];
-  return f ? f(e.a === null ? '' : name(e.a), e.b === null ? '' : name(e.b), e.path ?? null) : e.kind;
+  return f ? f(e.a === null ? '' : name(e.a), e.b === null ? '' : name(e.b), e.path ?? null, e.pot ? { ...e, pot: { ...e.pot, name } } : e) : e.kind;
 }
 
 // ------------------------------------------------------------------ the timelapse (pure geometry and land state)
@@ -181,12 +218,16 @@ export function lapseView(fr, castles, w, h, { tileHex, locate, ringOf }, pad = 
 export function revealHtml(m, l = 'en', { name = n => String(n), flag = () => '' } = {}) {
   const t = RESULT_TEXT[l] ?? RESULT_TEXT.en, w = o => optionWord(o, l).long;
   const card = (c, i) => {
-    if (c.you) return `<li class="dw-card dw-you" style="--i:${i}" data-dw-nation="${c.nation}"><div class="dw-face dw-back"><span class="dw-flag">${flag(c.nation)}</span><b>${esc(name(c.nation))}</b><small>${esc(t.you)}</small></div></li>`;
+    // (Pot PR 5) the seat's alliance record: before → after this war (the back), the masked numbers (the front)
+    const chg = c.rep ? `<small class="dw-rep" data-dw-rate-from="${c.rep.from.rate ?? ''}" data-dw-rate-to="${c.rep.to.rate ?? ''}" data-dw-m-from="${c.rep.from.matches}" data-dw-m-to="${c.rep.to.matches}">${esc(t.change(c.rep.from, c.rep.to))}</small>` : '';
+    if (c.you) return `<li class="dw-card dw-you" style="--i:${i}" data-dw-nation="${c.nation}"><div class="dw-face dw-back"><span class="dw-flag">${flag(c.nation)}</span><b>${esc(name(c.nation))}</b><small>${esc(t.you)}</small>${chg}</div></li>`;
     const mark = c.hit === true ? '<i class="dw-ok" aria-hidden="true">✓</i>' : c.hit === false ? '<i class="dw-no" aria-hidden="true">✗</i>' : '<i class="dw-none" aria-hidden="true">–</i>';
     const verdict = c.hit === true ? t.right : c.hit === false ? t.wrong : t.none;
-    const front = `<div class="dw-face dw-front" aria-hidden="true"><span class="dw-flag">${flag(c.nation)}</span><b>${esc(name(c.nation))}</b><small>?</small></div>`;
-    const back = `<div class="dw-face dw-back"><span class="dw-flag">${flag(c.nation)}</span><b>${esc(t.card(name(c.nation), c.persona ? w(c.persona) : '?'))}</b>${c.ally ? `<small class="dw-ally">∞ ${esc(t.ally)}</small>` : ''}<small class="dw-pin" data-dw-hit="${c.hit === null ? 'none' : c.hit}">${mark} ${esc(c.pin === '?' ? t.noGuess : t.guess(w(c.pin)))} <span class="dw-sr">(${esc(verdict)})</span></small></div>`;
-    return `<li class="dw-card" style="--i:${i}" data-dw-nation="${c.nation}" data-dw-persona="${esc(c.persona ?? '')}"${c.ally ? ' data-dw-ally="1"' : ''}>${front}${back}</li>`;
+    // (Pot PR 5: the front is the MASKED seat — the ivory half-mask, the rate and matches it carried into this war — and the
+    //  pin the player put on it; the back, the persona, the pin's answer and the rate's change)
+    const front = `<div class="dw-face dw-front" aria-hidden="true"><span class="dw-flag">${flag(c.nation)}</span><b>${esc(name(c.nation))}</b><span class="dw-mask">${maskSvg(34)}</span><small class="dw-mrep">${esc(c.rep ? repLong(c.rep.from, l) : t.masked)}</small>${c.pin !== '?' ? `<small class="dw-mpin">${esc(t.guess(w(c.pin)))}</small>` : ''}</div>`;
+    const back = `<div class="dw-face dw-back"><span class="dw-flag">${flag(c.nation)}</span><b>${esc(t.card(name(c.nation), c.persona ? w(c.persona) : '?'))}</b>${c.ally ? `<small class="dw-ally">∞ ${esc(t.ally)}</small>` : ''}<small class="dw-pin" data-dw-hit="${c.hit === null ? 'none' : c.hit}">${mark} ${esc(c.pin === '?' ? t.noGuess : t.guess(w(c.pin)))} <span class="dw-sr">(${esc(verdict)})</span></small>${chg}</div>`;
+    return `<li class="dw-card" style="--i:${i}" data-dw-nation="${c.nation}" data-dw-persona="${esc(c.persona ?? '')}"${c.ally ? ' data-dw-ally="1"' : ''}${c.pin !== '?' ? ' data-dw-pinned="1"' : ''}>${front}${back}</li>`;
   };
   return `<section class="dw-part dw-reveal" data-dw-part="reveal" aria-labelledby="dw-reveal-h"><h3 id="dw-reveal-h">${esc(t.reveal)}</h3><p class="dw-honest">${esc(t.honest)}</p>
 <ol class="dw-cards">${m.cards.map(card).join('')}</ol>${m.missing.length ? `<p class="dw-missing" data-dw-missing="${esc(m.missing.join(','))}">${esc(t.missing(m.missing.map(w).join(', ')))}</p>` : ''}
@@ -212,4 +253,31 @@ export function timelineHtml(events, l = 'en', { name = n => String(n), matchBel
 export function lapseHtml(l = 'en', { matchBells = 75 } = {}) {
   const t = RESULT_TEXT[l] ?? RESULT_TEXT.en;
   return `<section class="dw-part dw-lapse" data-dw-part="lapse" aria-labelledby="dw-lp-h"><h3 id="dw-lp-h">${esc(t.lapse)} <span class="dw-turn" data-dw-turn="0">${esc(t.turn(0, matchBells))}</span></h3><canvas class="dw-canvas" width="560" height="300" role="img" aria-label="${esc(t.lapse)}"></canvas><ol class="dw-legend"></ol><button type="button" class="dw-replay" data-dw="replay">▶ ${esc(t.replay)}</button></section>`;
+}
+
+/**
+ * (Pot PR 5, the Mask-Off's 履行率の変化) Part (1b): every seat's alliance rate through the war — a step line per seat over the
+ * match's turns (demopersona.mjs repHistory: a step where an alliance ended, ✝ where the seat betrayed one), its rate and
+ * matches before → after. `hist`: repHistory's rows; `me`: the player's nation (its row says "You").
+ */
+export function ratesHtml(hist, l = 'en', { name = n => String(n), fill = [], me = null, matchBells = 75 } = {}) {
+  const t = RESULT_TEXT[l] ?? RESULT_TEXT.en;
+  if (!hist?.length) return '';
+  const W = 150, H = 26;
+  const x = T => Math.max(0, Math.min(W, (T / matchBells) * W));
+  const row = h => {
+    const pts = h.steps.filter(s => Number.isInteger(s.rate));
+    // (each row's own scale, its rates ±3 points, at least 8 points tall: a change of a few points must be seen; the numbers
+    //  themselves are written beside the line)
+    const rs = pts.map(s => s.rate), lo = Math.min(...rs, 100) - 3, span = Math.max(8, Math.max(...rs, 0) + 3 - lo);
+    const y = r => (H - 3) - ((r - lo) / span) * (H - 6);
+    let d = '';
+    pts.forEach((s, i) => { d += i ? ` H${x(s.T).toFixed(1)} V${y(s.rate).toFixed(1)}` : `M${x(s.T).toFixed(1)} ${y(s.rate).toFixed(1)}`; });
+    if (pts.length) d += ` H${x(Math.max(pts.at(-1).T, h.steps.at(-1).T)).toFixed(1)}`;
+    const marks = h.steps.filter(s => s.why === 'betray' && Number.isInteger(s.rate)).map(s => `<circle cx="${x(s.T).toFixed(1)}" cy="${y(s.rate).toFixed(1)}" r="2.6" fill="#9b1f2a"/>`).join('');
+    const svg = `<svg class="dw-spark" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true" focusable="false"><line x1="0" y1="${H - 1}" x2="${W}" y2="${H - 1}" stroke="rgba(29,42,38,.25)"/>${d ? `<path d="${d}" fill="none" stroke="#1d2a26" stroke-width="4" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="${esc(fill[h.nation] ?? '#1f4d44')}" stroke-width="2.2" stroke-linejoin="round"/>` : ''}${marks}</svg>`;
+    const betrays = h.steps.filter(s => s.why === 'betray').length;
+    return `<li data-dw-rates="${h.nation}" data-dw-rate-from="${h.from.rate ?? ''}" data-dw-rate-to="${h.to.rate ?? ''}" data-dw-m-from="${h.from.matches}" data-dw-m-to="${h.to.matches}" data-dw-steps="${h.steps.length}" data-dw-broke="${betrays}"${h.nation === me ? ' class="dw-mine"' : ''}><i class="dw-dot" style="background:${esc(fill[h.nation] ?? '#888')}"></i><b>${esc(h.nation === me ? `${name(h.nation)} (${t.you})` : name(h.nation))}</b>${svg}<span class="dw-rto">${esc(t.change(h.from, h.to))}</span></li>`;
+  };
+  return `<section class="dw-part dw-rates" data-dw-part="rates" aria-labelledby="dw-rates-h"><h3 id="dw-rates-h">${esc(t.rates)}</h3><p class="dw-rnote">${esc(t.ratesNote)}</p><ol class="dw-rlist">${hist.map(row).join('')}</ol></section>`;
 }
