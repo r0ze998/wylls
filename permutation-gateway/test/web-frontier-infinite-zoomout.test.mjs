@@ -119,11 +119,11 @@ test('the surround: paper under the open land as before; past it the paper thins
   for (const t of seaTiles()) { const s = f.depth(t.x, t.y); if (s >= SURROUND_STEPS.coast + SURROUND_STEPS.wander * 2 + 0.05) assert.ok(!paperish(surroundAt(t.x, t.y, RINGS_OPEN, f)), `water at depth ${s}`); }
 });
 
-test('the endless sea is uncharted sea: the chart\'s own unseen water (CHART.wash.water over CHART.paper, once near and twice from afar), its lattice going on faintly', () => {
+test('the endless sea is uncharted sea: between the chart\'s own unseen water (CHART.wash.water over CHART.paper) and the paper, its lattice going on faintly', () => {
   const [wr, wg, wb, wa] = CHART.wash.water.match(/[\d.]+/g).map(Number), w = [wr, wg, wb];
-  const once = CHART.paperRgb.map((p, i) => p * (1 - wa) + w[i] * wa), twice = once.map((p, i) => p * (1 - wa) + w[i] * wa);
-  // the open sea lies between the chart's unseen water near and from afar, channel by channel (a little margin)
-  for (const c of [SURROUND.deep, SURROUND.shallow]) c.forEach((v, i) => assert.ok(v >= Math.min(once[i], twice[i]) - 6 && v <= Math.max(once[i], twice[i]) + 6, `${c} channel ${i}: ${twice[i].toFixed(0)}..${once[i].toFixed(0)}`));
+  const once = CHART.paperRgb.map((p, i) => p * (1 - wa) + w[i] * wa);
+  // the open sea is a little cooler than the land's paper and a little warmer than the chart's water: one sheet with it
+  for (const c of [SURROUND.deep, SURROUND.shallow]) c.forEach((v, i) => assert.ok(v >= once[i] - 1 && v <= CHART.paperRgb[i] - 4, `${c} channel ${i}: ${once[i].toFixed(0)}..${CHART.paperRgb[i]}`));
   // far out, wherever: the sea, never blue water (#675's deep) and never the land's paper
   for (let i = 0; i < 50; i++) { const c = surroundAt(4e5 + i * 1733, -2e5 + i * 911, RINGS_OPEN); assert.ok(c[2] < c[0] + 5, `not blue: ${c.map(Math.round)}`); }
   // the lattice: the chart's line ink, fainter, drawn in the surround's pieces, three edges a hex

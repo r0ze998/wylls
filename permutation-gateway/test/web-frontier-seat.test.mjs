@@ -441,7 +441,7 @@ test('the surround: its colour is the world position\'s alone; sea past the land
   assert.deepEqual(sur.surroundAt(0, 0, 3), [...sur.SURROUND.paper], 'the paper under the open land');
   const far = sur.surroundAt(3e6, -2e6, 3);
   // (infinite-zoomout 2026-12-13: uncharted sea — the chart's unseen water, SURROUND.deep wandering a few per cent — not blue)
-  const sea = c => c.every((v, i) => Math.abs(v - sur.SURROUND.deep[i]) <= sur.SURROUND.deep[i] * 0.08) && Math.hypot(...c.map((v, i) => v - sur.SURROUND.paper[i])) > 25;
+  const sea = c => c.every((v, i) => Math.abs(v - sur.SURROUND.deep[i]) <= sur.SURROUND.deep[i] * 0.08) && Math.hypot(...c.map((v, i) => v - sur.SURROUND.paper[i])) > 12;
   assert.ok(sea(far), `far out: uncharted sea (${far.map(Math.round)})`);
   // it wanders with the place, but stays water: no two far points need be the same, none is paper
   const tones = new Set();

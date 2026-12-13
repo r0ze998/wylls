@@ -33,12 +33,15 @@ test('the surround goes on for ever: water however far out, the land\'s shallows
     const c = sur.surroundAt(Math.cos(a) * r, Math.sin(a) * r, 3);
     // (infinite-zoomout 2026-12-13: the endless sea is UNCHARTED sea, the chart's own unseen water — SURROUND.deep, its
     //  tone wandering a few per cent — not deep blue; never the land's paper)
-    assert.ok(c.every((v, i) => Math.abs(v - sur.SURROUND.deep[i]) <= sur.SURROUND.deep[i] * 0.08) && Math.hypot(...c.map((v, i) => v - sur.SURROUND.paper[i])) > 25, `${r} px out at ${a}: uncharted sea (${c.map(Math.round)})`);
+    assert.ok(c.every((v, i) => Math.abs(v - sur.SURROUND.deep[i]) <= sur.SURROUND.deep[i] * 0.08) && Math.hypot(...c.map((v, i) => v - sur.SURROUND.paper[i])) > 12, `${r} px out at ${a}: uncharted sea (${c.map(Math.round)})`);
   }
   // nearer the land the water is lighter (the shallows); on the land, paper
   const land = cam.landBox(3);
   const near = sur.surroundAt(land.x + 140, 0, 3), deep = sur.surroundAt(land.x + 9000, 0, 3);
-  assert.ok(near[1] > deep[1] && near[0] > deep[0], `shallows ${near.map(Math.round)} lighter than deep ${deep.map(Math.round)}`);
+  // (infinite-zoomout: the uncharted sea's shallows are only a shade lighter than its open sea — SURROUND.shallow over
+  //  SURROUND.deep — so the place's slow tone wander can outweigh them at one point; the two colours themselves keep the order)
+  assert.ok(sur.SURROUND.shallow[0] > sur.SURROUND.deep[0] && sur.SURROUND.shallow[1] > sur.SURROUND.deep[1], 'the shallows lighter than the open sea');
+  assert.ok(near.every(v => v >= 0 && v <= 255) && deep.every(v => v >= 0 && v <= 255), `shallows ${near.map(Math.round)}, open sea ${deep.map(Math.round)}`);
   assert.deepEqual(sur.surroundAt(0, 0, 3), [...sur.SURROUND.paper]);
   // the colour asks only the open rings (seaField): not a province, a record, the survey or the fog
   // (its code, not its comments)

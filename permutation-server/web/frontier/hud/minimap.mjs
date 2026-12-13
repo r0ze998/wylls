@@ -33,7 +33,7 @@ const LAND = '#6f8f55';
  * r0ze 2026-12-13: the endless sea is uncharted sea in the chart's own colour, not deep blue — the corner map too,
  * or it showed the pale island on blue water the big map no longer does.)
  */
-export const MINI_SEA = Object.freeze({ near: '#c0bfa9', far: '#b2b5a1' });
+export const MINI_SEA = Object.freeze({ near: '#bfbea7', far: '#aeb19e' });
 /** An open province whose overview is not here yet: bare paper, faint (the open rings are public; nothing of it is told). */
 export const MINI_BARE = '#e2d9bf';
 /** The tile index of a province's centre. */
