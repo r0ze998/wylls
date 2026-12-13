@@ -65,31 +65,121 @@ export const PERSONA = Object.freeze({
 });
 
 /**
- * (Pot PR 2, spec ch.3 「1×3設計」) The shares: what each persona OFFERS (weights over SHARE_PCTS 20 / 35 / 50, out of 100 —
- * one seeded roll an offer) and how much an offered share PULLS its answer (`SHARE_PULL[pct]` × the persona's `x`: added
- * to the acceptance score). Higher shares are accepted more often by every persona. A first cut, deterministic; Pot PR 3
- * weighs the share against winner-take-all and the proposer's fulfilment rate.
- *   oathkeeper   offers fair (35 mostly), cares least about the number (it keeps its word either way).
- *   opportunist  offers cheap (20), is moved most by a big share.
- *   backstabber  lures with a real split (50): a promise it does not mean to keep costs it nothing.
- *   avenger      standard; expander cheap (it wants the land, not a partner); mediator fair.
+ * (Pot PR 3, spec ch.3 「1×3設計」 + ch.6's Pot PR 3 row 「性格ごとに取り分（20／35／50）と総取りを比べて、守るか破るかを決める。
+ * 相手の履行率も判断に入れる」; owner Q-POT2-2 (a) and Q-POT2-5 (a), 2026-12-13 21:41) THE AI'S SHARE DECISIONS, replacing
+ * Pot PR 2's first-cut offer weights. Deterministic: the world passes the seeded rolls in; no LLM, no Math.random.
+ *
+ * Prior art looked at (the 09:45 rule): freeciv's AI treaty evaluation (github.com/freeciv/freeciv ai/default/daidiplomacy.c
+ * dai_goldequiv_clause: every clause of a treaty is valued in gold for this AI, summed, and the treaty is taken when the sum
+ * is ≥ 0 — an alliance clause is worth less, or refused, from a player it does not trust), Unciv's trade evaluation
+ * (github.com/yairm210/Unciv core/src/com/unciv/logic/trade/TradeEvaluation.kt isTradeAcceptable / evaluateBuyCost: each
+ * item's value to each side, "we don't trust you" modifiers from the diplomacy manager), and its DiplomacyAutomation.kt
+ * (wantsToSignDeclarationOfFrienship: motivation points summed from opinion, threat and the other civ's record). Taken
+ * here: a share is VALUED in the pot's own unit (% of the pot) for this AI — what it expects to receive from the partner's
+ * promise minus what it expects to pay on its own — next to the old opinion score, and the partner's SHOWN fulfilment rate
+ * (the masked card, maskedRep — the number the page shows) discounts what its promise is worth (freeciv's trust).
+ *
+ * The share's expected value (shareValue, in % of the pot): a share pays only if the war is DECIDED while the alliance still
+ * stands, and every alliance ends at the T60 last bell (Q-POT2-2 (a)) — so `pay` = P(decided before T60) by the highest
+ * threat level on the board now (POT_MIND.decide; 37/240 matches were decided before T60 in Pot PR 2's measurement, none
+ * before T45), lower for an alliance that runs out before T45 (it needs an extension), 0 from T60. Then:
+ *   value(pct) = pct × pay × (P(partner wins) × keep(partner) − P(I win) × keep(me))
+ * — P(… wins): the threat fracs squared and normalised (winChances); keep(partner) = its shown rate / 100 (unknownRate for a
+ * seat with no rate: the player's 0 matches); keep(me) = the persona's own intent to pay (PERSONA_SHARE.keep: the
+ * Backstabber 0 — a promise it means to break costs it nothing). A strong nation loses by promising; a weak one gains.
+ *
+ *   OFFER  (shareOffer) each share's utility = taste[i] + lure × SHARE_PULL[pct] (a bigger share is accepted more often) +
+ *          potX × value(pct) + noise × (roll − 50) / 50; the highest wins (ties: the lower share).
+ *   ACCEPT (acceptScore, kind 'ally' with a share) adds shareX × SHARE_PULL[pct] × keep(proposer) / keep(unknown) (the
+ *          share as a signal, discounted by the proposer's record), rateX × (its rate − unknownRate) (the record itself)
+ *          and potX × value(pct) (the pot against going alone for winner-takes-all).
+ *   BREAK  (breakPot → betrayalU's `pot`) breaking voids my promise (saved = pct × pay × P(I win)) and the partner's to me
+ *          (lost = pct × pay × P(partner wins) × keep(partner)), and costs my shown rate (rep = the points one more broken
+ *          alliance takes off maskedRep × the turns left to T60 / repTurns — fewer offers will come): pot = breakX ×
+ *          (saved − lost) − repX × rep. The windows stay (wantsBetray: the Oathkeeper never; the Backstabber T41–59; no one
+ *          from T60).
  */
 export const SHARE_PULL = Object.freeze({ 20: -12, 35: 0, 50: 12 });
-export const PERSONA_SHARE = Object.freeze({
-  oathkeeper: Object.freeze({ offer: Object.freeze([20, 55, 25]), x: 0.5 }),
-  opportunist: Object.freeze({ offer: Object.freeze([55, 35, 10]), x: 1.5 }),
-  backstabber: Object.freeze({ offer: Object.freeze([10, 30, 60]), x: 0.75 }),
-  avenger: Object.freeze({ offer: Object.freeze([30, 50, 20]), x: 1 }),
-  expander: Object.freeze({ offer: Object.freeze([50, 40, 10]), x: 1 }),
-  mediator: Object.freeze({ offer: Object.freeze([15, 55, 30]), x: 1 }),
+export const POT_MIND = Object.freeze({
+  /** P(the war is decided before the last bell) by the highest threat level of any nation now. */
+  decide: Object.freeze({ none: 0.08, rising: 0.12, near: 0.3, check: 0.55 }),
+  /** No war is decided before this turn; an alliance whose end comes before it pays only if extended (× extendLate). */
+  decideFrom: 45, extendLate: 0.6,
+  /** The fulfilment rate assumed for a seat that shows none (0 matches). */
+  unknownRate: 70,
+  /** Win chances: max(frac, winFloor) ^ winPow, normalised. */
+  winPow: 2, winFloor: 0.05,
+  /** A break's cost in the shown rate weighs (turns left to the last bell) / repTurns. */
+  repTurns: 20,
 });
-/** The share persona `id` offers with a roll 0..99 (its PERSONA_SHARE weights; an unknown persona: 35). */
-export function shareChoice(id, roll = 0) {
-  const w = PERSONA_SHARE[id]?.offer;
-  if (!w) return 35;
-  let r = Math.abs(Math.trunc(roll)) % 100;
-  for (let i = 0; i < SHARE_PCTS.length; i++) { if (r < w[i]) return SHARE_PCTS[i]; r -= w[i]; }
-  return SHARE_PCTS[SHARE_PCTS.length - 1];
+/**
+ * The personas' share weights (keys above): keep (its own intent to pay, 0..1), taste (points for 20 / 35 / 50), lure,
+ * noise, shareX, rateX, potX (points per % of the pot), repX (points per rate point a break costs), breakX.
+ *   oathkeeper   pays what it promises (keep 1), leans to the fair 35, trusts records most, a break would cost it most.
+ *   opportunist  moved most by a big share (shareX 1.5) and by the pot; cheap offers; a break costs it little.
+ *   backstabber  LURES with 50 (lure 0.6, taste +2, keep 0: its promise costs it nothing); does not care about records.
+ *   avenger      standard; trusts records; a break costs it.
+ *   expander     cheap offers (it wants the land); medium.
+ *   mediator     fair offers, trusts records, a break costs it.
+ */
+export const PERSONA_SHARE = Object.freeze({
+  oathkeeper: Object.freeze({ keep: 1, taste: Object.freeze([-4, 6, 0]), lure: 0.2, noise: 8, shareX: 0.5, rateX: 0.6, potX: 1, repX: 4, breakX: 0 }),
+  opportunist: Object.freeze({ keep: 0.6, taste: Object.freeze([4, 0, -6]), lure: 0.3, noise: 8, shareX: 1.5, rateX: 0.2, potX: 1.5, repX: 1.5, breakX: 1.5 }),
+  backstabber: Object.freeze({ keep: 0, taste: Object.freeze([-6, 0, 2]), lure: 0.6, noise: 8, shareX: 0.75, rateX: 0.1, potX: 1, repX: 0.5, breakX: 1.5 }),
+  avenger: Object.freeze({ keep: 0.9, taste: Object.freeze([0, 4, 0]), lure: 0.3, noise: 8, shareX: 1, rateX: 0.6, potX: 1, repX: 2.5, breakX: 0.5 }),
+  expander: Object.freeze({ keep: 0.85, taste: Object.freeze([6, 0, -6]), lure: 0.2, noise: 8, shareX: 1, rateX: 0.3, potX: 1, repX: 2, breakX: 1 }),
+  mediator: Object.freeze({ keep: 0.95, taste: Object.freeze([-4, 6, 0]), lure: 0.4, noise: 8, shareX: 1, rateX: 0.5, potX: 1, repX: 3, breakX: 0.5 }),
+});
+/** How sure a promise is from a seat showing `rate` (null: unknownRate). */
+export const keepOf = rate => (Number.isInteger(rate) ? rate : POT_MIND.unknownRate) / 100;
+/** Every nation's chance to win, from the threats' fracs (threatsOf): max(frac, floor)^winPow, normalised. */
+export function winChances(threats) {
+  const w = Array.from({ length: NATIONS }, (_, n) => Math.max(POT_MIND.winFloor, threats?.[n]?.frac ?? 0) ** POT_MIND.winPow);
+  const sum = w.reduce((a, b) => a + b, 0);
+  return w.map(x => x / sum);
+}
+/** P(a share promised at match turn T pays): the board's highest level's decide chance; × extendLate if it ends before decideFrom; 0 from the last bell. */
+export function payChance(T, threats, { lastBell = 60, allyBells = 20 } = {}) {
+  if (!Number.isInteger(T) || T >= lastBell) return 0;
+  const top = (threats ?? []).reduce((a, t) => (rank(t?.level) > rank(a) ? t.level : a), null);
+  const d = POT_MIND.decide[top ?? 'none'];
+  return Math.min(T + allyBells, lastBell) >= POT_MIND.decideFrom ? d : d * POT_MIND.extendLate;
+}
+/** A share's expected value for me in % of the pot: pct × pay × (pOther × keepOther − pSelf × keepSelf). */
+export const shareValue = (pct, { pSelf = 0, pOther = 0, keepOther = 1, keepSelf = 1, pay = 0 } = {}) => pct * pay * (pOther * keepOther - pSelf * keepSelf);
+/**
+ * The share persona `id` offers to a seat: `pSelf` / `pTo` (winChances), `rateTo` (the target's shown rate), `pay`
+ * (payChance), `rolls` (three seeded 0..100, one a share). → `{share, u: [u20, u35, u50]}` (u rounded to 0.1); an unknown
+ * persona: 35.
+ */
+export function shareOffer(id, { pSelf = 0, pTo = 0, rateTo = null, pay = 0, rolls = [50, 50, 50] } = {}) {
+  const w = PERSONA_SHARE[id];
+  if (!w) return { share: 35, u: [0, 0, 0] };
+  const u = SHARE_PCTS.map((pct, i) => Math.round(10 * (w.taste[i] + w.lure * SHARE_PULL[pct]
+    + w.potX * shareValue(pct, { pSelf, pOther: pTo, keepOther: keepOf(rateTo), keepSelf: w.keep, pay })
+    + w.noise * ((Math.trunc(rolls[i] ?? 50) - 50) / 50))) / 10);
+  let best = 0;
+  for (let i = 1; i < u.length; i++) if (u[i] > u[best]) best = i;
+  return { share: SHARE_PCTS[best], u };
+}
+/** (kept for callers of Pot PR 2's API) The share with no board known: shareOffer with even chances and three rolls from one. */
+export const shareChoice = (id, roll = 0) => shareOffer(id, { rolls: [0, 1, 2].map(i => (Math.abs(Math.trunc(roll)) * (7 + 13 * i) + 31 * i) % 101) }).share;
+/** The points one more broken alliance takes off a seat's shown rate (maskedRep with broke + 1); 0 with no rate. */
+export function rateDrop(past, row) {
+  const now = maskedRep(past, row).rate;
+  const after = maskedRep(past, { fulfilled: row?.fulfilled ?? 0, broke: (row?.broke ?? 0) + 1 }).rate;
+  return now === null || after === null ? 0 : now - after;
+}
+/**
+ * Breaking an alliance of share `pct` (the keep/break pot term): `pSelf` / `pPartner` (winChances), `ratePartner` (its shown
+ * rate), `pay` (payChance now), `drop` (rateDrop), T. → `{saved, lost, rep, pot}`: pot = breakX × (saved − lost) − repX × rep.
+ */
+export function breakPot(id, { pct = null, pSelf = 0, pPartner = 0, ratePartner = null, pay = 0, drop = 0, T = 0, lastBell = 60 } = {}) {
+  const w = PERSONA_SHARE[id];
+  if (!w) return { saved: 0, lost: 0, rep: 0, pot: 0 };
+  const s = SHARE_PCTS.includes(pct) ? pct : 0;
+  const saved = s * pay * pSelf, lost = s * pay * pPartner * keepOf(ratePartner), rep = drop * Math.max(0, lastBell - T) / POT_MIND.repTurns;
+  return { saved, lost, rep, pot: w.breakX * (saved - lost) - w.repX * rep };
 }
 
 /**
@@ -388,8 +478,8 @@ export function strongestOf(threats, among) {
 }
 
 // ------------------------------------------------------------------ decisions
-/** The betrayal utility (handoff PR 3): gain × 30 + thinness × 20 − opinion × 0.5 + betrayBias. gain, thin ∈ [0, 1]. */
-export const betrayalU = ({ gain = 0, thin = 0, opinion = 0, bias = 0 }) => gain * BETRAY.gainX + thin * BETRAY.thinX - opinion * BETRAY.opinionX + bias;
+/** The betrayal utility (handoff PR 3): gain × 30 + thinness × 20 − opinion × 0.5 + betrayBias (+ Pot PR 3's `pot`: breakPot). gain, thin ∈ [0, 1]. */
+export const betrayalU = ({ gain = 0, thin = 0, opinion = 0, bias = 0, pot = 0 }) => gain * BETRAY.gainX + thin * BETRAY.thinX - opinion * BETRAY.opinionX + bias + pot;
 
 /** Whether persona `id` betrays at match turn T with utility U: U > 50 inside its window (else T ≥ 41), never from `lastBell` on. */
 export function wantsBetray(id, { T, U, lastBell = 60 }) {
@@ -404,12 +494,18 @@ export function wantsBetray(id, { T, U, lastBell = 60 }) {
  * [−ROLL, ROLL]) + the coalition's pull ≥ acceptAlly. `leader`: the nation near a win (or null); `stop`: whether this AI
  * joined the coalition against it; `strongest`: the strongest other nation (the Opportunist's favourite); `T`.
  */
-export function acceptScore(id, { kind = 'ally', opinion = 0, roll = 0, leader = null, stop = false, from, strongest = null, T = 0, share = null }) {
+export function acceptScore(id, { kind = 'ally', opinion = 0, roll = 0, leader = null, stop = false, from, strongest = null, T = 0, share = null, rate = null, pSelf = 0, pFrom = 0, pay = 0 }) {
   const p = PERSONA[id];
   if (!p) return -Infinity;
   let s = opinion + roll;
-  // (Pot PR 2: an alliance's share pulls the answer — a real split is taken more often than a cheap one)
-  if (kind === 'ally' && SHARE_PULL[share] !== undefined) s += Math.round(SHARE_PULL[share] * (PERSONA_SHARE[id]?.x ?? 1));
+  // (Pot PR 3: an alliance's share, weighed against going alone — PERSONA_SHARE: the share as a signal discounted by the
+  //  proposer's shown rate, the rate itself, and the share's expected value in the pot)
+  const w = PERSONA_SHARE[id];
+  if (kind === 'ally' && w && SHARE_PULL[share] !== undefined) {
+    const keep = keepOf(rate);
+    s += Math.round(w.shareX * SHARE_PULL[share] * keep / keepOf(null) + w.rateX * ((Number.isInteger(rate) ? rate : POT_MIND.unknownRate) - POT_MIND.unknownRate)
+      + w.potX * shareValue(share, { pSelf, pOther: pFrom, keepOther: keep, keepSelf: w.keep, pay }));
+  }
   if (kind === 'truce') s += 15;
   if (kind === 'joint') s += 10;
   if (p.quietUntil && T < p.quietUntil) s -= 40;

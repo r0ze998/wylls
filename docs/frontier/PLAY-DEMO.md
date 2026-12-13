@@ -20,6 +20,11 @@ pot, the winner gives the other that share of its payout (a winner whose shares 
 of them scaled down). An extension keeps the share; a betrayal voids it; the last bell at turn 60 ends every alliance
 and its share. An offer you receive shows its share and how often the offering nation kept its past alliances
 ("kept 85% of alliances (24 matches)"). The map shows each alliance's share beside its link.
+The AI nations choose and weigh shares by character (Pot PR 3; `screens/demopersona.mjs` shareOffer): a share is
+worth something only if the war is decided before the turn-60 bell while the alliance stands, so each AI compares it
+with going alone for the whole pot, reads the other nation's record (the same rate you see), and leans by persona —
+one lures with half, another pays what it promises and offers the standard share. Breaking an alliance voids both
+shares and lowers the breaker's record, which the AIs also weigh.
 
 **Pot box, share lines and the pot's flow** (Pot PR 4; `demo/src/potbox.mjs`): under the pot line the goal card says who
 is on course to take the pot if the war ended now ("On course: Aster 65 → Borealis 35 (35%)", from the time-up ranking
