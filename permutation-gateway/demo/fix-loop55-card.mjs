@@ -36,7 +36,7 @@ let oks = 0;
 const check = (ok, what) => { if (ok) oks++; else { console.log(`FAIL ${what}`); fails.push(what); } };
 const say = what => console.log(`     ${what}`);
 const D = resolve(opt.dir) + sep, REPO = fileURLToPath(new URL('../../', import.meta.url));
-const SRC_OK = ['permutation-gateway/demo/src/', 'permutation-server/web/', 'permutation-gateway/screens/demoeconomy.mjs', 'permutation-gateway/screens/demogoal.mjs', 'permutation-gateway/screens/rules.mjs', 'permutation-gateway/screens/demowin.mjs'];   // (as test-gaps-32-card.mjs)
+const SRC_OK = ['permutation-gateway/demo/src/', 'permutation-server/web/', 'permutation-gateway/screens/demoeconomy.mjs', 'permutation-gateway/screens/demogoal.mjs', 'permutation-gateway/screens/rules.mjs', 'permutation-gateway/screens/demowin.mjs', 'permutation-gateway/screens/demopot.mjs'];   // (as test-gaps-32-card.mjs)   // (Pot PR 1: goalhud.mjs's pothud.mjs reads USDC_UNIT from demopot.mjs — pure, no imports)
 const o = new URL(opt.origin).origin, pre = `/${String(opt.prefix).replace(/^\/+|\/+$/g, '')}/`.replace('//', '/');
 const FIXTURE = `${pre}frontier/fix-loop55-card.html`, BOOT = `${pre}__fl55/boot.mjs`, SRC = `${pre}__src/`;
 if (opt.shots) mkdirSync(opt.shots, { recursive: true });

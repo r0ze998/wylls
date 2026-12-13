@@ -38,6 +38,15 @@ const fails = [];
 const check = (ok, what) => { say(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails.push(what); return ok; };
 if (opt.shots) mkdirSync(opt.shots, { recursive: true });
 const CRYPTO = /\b(wallet|token|crypto|blockchain|NFT|Solana|USDC|on-chain|lamports?|SOL|hash|chain)\b|ウォレット|トークン|暗号資産|ブロックチェーン|ハッシュ/i;
+// (Pot PR 1, owner r0ze 2026-12-13 18:09 「USDCは別に出していいよ」: "Demo USDC" is allowed in the pot UI ONLY — every pot
+//  element carries data-pot (pothud.mjs). `potSplit(page, selectors)`: the elements' text WITHOUT their pot elements (the
+//  crypto check below runs on it as before) and the pot elements' text, which may say "Demo USDC" and no other crypto word)
+const potSplit = (pg, sels) => pg.evaluate(ss => {
+  const out = { text: [], pot: [] };
+  for (const s of ss) { const el = document.querySelector(s); let t = el?.innerText ?? ''; for (const p of el?.querySelectorAll('[data-pot]') ?? []) { out.pot.push(p.innerText); t = t.replace(p.innerText, ''); } out.text.push(t); }
+  return { text: out.text.join('\n'), pot: out.pot.join('\n') };
+}, sels);
+const potOk = pot => !CRYPTO.test(pot.replace(/Demo USDC/g, ''));
 const ME = Number(opt.nation), JA = opt.lang === 'ja';
 const tag = `${opt.lang}-${opt.phone ? 'phone' : 'desktop'}`;
 
@@ -182,7 +191,9 @@ if (allyLine) check(JA ? /^同盟相手 .+ — /.test(lines[3]) && /の正体は
 const link = `${srv.url.replace(/frontier\/?$/, '')}?war=1&seed=${mm.seed}`;
 check(lines[L - 1] === (JA ? `同じ戦争に挑む → ${card.link}` : `Play the same war → ${card.link}`) && new URL(card.link).search === `?war=1&seed=${mm.seed}`, `line ${L}: ${lines[L - 1]}`);
 check(!/\p{Extended_Pictographic}/u.test(card.text) && !/[\t<>]/.test(card.text) && lines.every(l => l === l.trim()), 'plain text: no emoji, no tab, no markup, no edge spaces');
-check(!CRYPTO.test(card.text) && !CRYPTO.test(await page.locator('#demo-result').innerText()), 'no crypto words on the card or the result screen');
+{ const { text: rtext, pot: rpot } = await potSplit(page, ['#demo-result']);
+  check(!CRYPTO.test(card.text) && !CRYPTO.test(rtext), 'no crypto words on the card or the result screen');
+  check(potOk(rpot), `the result screen's pot says "Demo USDC" and no other crypto word (${rpot})`); }
 await page.locator('#dw-share [data-dw="copy"]').click();
 await sleep(500);
 const clip = await page.evaluate(() => navigator.clipboard.readText());

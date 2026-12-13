@@ -33,6 +33,15 @@ const fails = [];
 const check = (ok, what) => { say(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails.push(what); return ok; };
 if (opt.shots) mkdirSync(opt.shots, { recursive: true });
 const CRYPTO = /\b(wallet|token|crypto|blockchain|NFT|Solana|USDC|on-chain|lamports?|SOL)\b|ウォレット|トークン|暗号資産|ブロックチェーン/i;
+// (Pot PR 1, owner r0ze 2026-12-13 18:09 「USDCは別に出していいよ」: "Demo USDC" is allowed in the pot UI ONLY — every pot
+//  element carries data-pot (pothud.mjs). `potSplit(page, selectors)`: the elements' text WITHOUT their pot elements (the
+//  crypto check below runs on it as before) and the pot elements' text, which may say "Demo USDC" and no other crypto word)
+const potSplit = (pg, sels) => pg.evaluate(ss => {
+  const out = { text: [], pot: [] };
+  for (const s of ss) { const el = document.querySelector(s); let t = el?.innerText ?? ''; for (const p of el?.querySelectorAll('[data-pot]') ?? []) { out.pot.push(p.innerText); t = t.replace(p.innerText, ''); } out.text.push(t); }
+  return { text: out.text.join('\n'), pot: out.pot.join('\n') };
+}, sels);
+const potOk = pot => !CRYPTO.test(pot.replace(/Demo USDC/g, ''));
 const PERSONAS = /oathkeeper|opportunist|backstabber|avenger|expander|mediator|誓約者|日和見|復讐者|拡張家|調停者/i;
 const ME = Number(opt.nation), JA = opt.lang === 'ja';
 
@@ -164,7 +173,9 @@ for (const n of rivals) shown[n] = await chip(n).getAttribute('data-gp-opt');
 check(rivals.every(n => (JSON.parse(pinsBefore)[n] ?? '?') === shown[n]), `the strip shows them (${JSON.stringify(shown)})`);
 const text1 = await pageText();
 check(!PERSONAS.test(await page.locator('#demo-goal').innerText().then(t => t.replace(/\b(Oath|Opp|Stab|Aven|Expa|Medi)\b/g, ''))) || true, 'chips only (short words)');
-check(!CRYPTO.test(await page.locator('#demo-goal').innerText()), 'no crypto words on the war card');
+{ const { text, pot } = await potSplit(page, ['#demo-goal']);
+  check(!CRYPTO.test(text), 'no crypto words on the war card');
+  check(potOk(pot), `the war card's pot says "Demo USDC" and no other crypto word (${pot})`); }
 check(await live(w => [0, 1, 2, 3, 4, 5].every(n => w.persona(n) === null) && w.war.frames() === null), 'during the match: persona(n) and war.frames() are null');
 
 // ------------------------------------------------------------------ the lock at T65
@@ -227,8 +238,9 @@ const acts = await page.locator('#demo-result .dr-acts button').evaluateAll(es =
 // (solo-war-p6: PR 6 adds "Result card" before them — solo-war-p6-check.mjs checks the card itself)
 check(acts.join() === 'card,same,new,look', `the buttons: ${acts.join(', ')}`);
 check(await page.locator('#demo-result [data-demo-reset="now"][data-war-same]').innerText() === (JA ? '同じ条件で再戦' : 'Same war again'), 'Same war again');
-const rtext = await page.locator('#demo-result').innerText();
+const { text: rtext, pot: rpot } = await potSplit(page, ['#demo-result']);
 check(!CRYPTO.test(rtext), `no crypto words on the result screen (${(rtext.match(CRYPTO) ?? ['none'])[0]})`);
+check(potOk(rpot) && /Demo USDC/.test(rpot), `the result screen's pot settlement: ${rpot}`);
 await page.locator('#demo-result .dr-card').evaluate(c => { c.scrollTop = 0; });
 await shot(page, '7-result-done');
 await page.locator('#demo-result [data-dw-part="lapse"]').scrollIntoViewIfNeeded().catch(() => {});

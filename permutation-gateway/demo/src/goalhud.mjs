@@ -35,6 +35,7 @@ import { BASE_PROD, TIER_BONUS_PCT, BUILDINGS, RES } from '../../screens/rules.m
 import { NATION_PATHS } from '../../screens/demowin.mjs';
 import { answerOf } from '../../../permutation-server/web/frontier/hud/outlook.mjs';
 import { plotsOn } from '../../../permutation-server/web/frontier/hud/plots.mjs';
+import { potLineHtml, potSettleHtml, POT_CSS } from './pothud.mjs';
 import { bridgeHref } from '../../../permutation-server/web/frontier/realworld.mjs';
 
 const KEYS = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
@@ -810,7 +811,7 @@ export function cardModel(g) {
     confirming: !g.result && posted && (me?.capturedLong ?? 0) >= g.need,
     confirmIn: !g.result && posted && (me?.capturedLong ?? 0) >= g.need ? confirmIn(g, me?.reachAt) : null,
     frozenAt: g.frozen ? g.frozen.bell : null, since: g.frozen ? [...sinceLines(g.castles, g.frozen.live), ...sinceTechs(g.science, g.frozen.live.science), ...sinceWorks(g.economy, g.frozen.live.economy), ...sinceMarker(g.frozen.live.exploration, g.frozen.bell), ...sinceCouncils(g.frozen.live.diplomacy, g.frozen.bell)] : [],
-    turn: g.turn, castles, rivals, nextWave: g.nextWave !== null && g.nextWave !== undefined ? Math.max(0, g.nextWave - g.turn) : null, waveTroops: g.waveTroops, waveLeaderTroops: Number.isFinite(g.waveLeaderTroops) ? g.waveLeaderTroops : null, late: g.late === true && g.nextWave !== null && g.nextWave !== undefined ? (g.rules.lateEvery ?? null) : null, result: g.result, player: g.player, turnSecs: g.turnSecs, posted_: g.posted, science: scienceModel(g), economy: economyModel(g), exploration: explorationModel(g), diplomacy: diplomacyModel(g), race: raceModel(g), war: warStripModel(g) };
+    turn: g.turn, castles, rivals, nextWave: g.nextWave !== null && g.nextWave !== undefined ? Math.max(0, g.nextWave - g.turn) : null, waveTroops: g.waveTroops, waveLeaderTroops: Number.isFinite(g.waveLeaderTroops) ? g.waveLeaderTroops : null, late: g.late === true && g.nextWave !== null && g.nextWave !== undefined ? (g.rules.lateEvery ?? null) : null, result: g.result, player: g.player, turnSecs: g.turnSecs, posted_: g.posted, science: scienceModel(g), economy: economyModel(g), exploration: explorationModel(g), diplomacy: diplomacyModel(g), race: raceModel(g), war: warStripModel(g), pot: g.war && g.pot ? g.pot : null };
 }
 
 /**
@@ -2518,7 +2519,10 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
   //  line is, counted by every layout that keeps the race line in sight, and there in the folded card too)
   const again = m.posted && m.result && reopen ? `<p class="dg-reopen"><button type="button" data-dg="result">${esc(t.reopen)}</button></p>` : '';
   // (solo-war-p2: the war's nations row — its flags open the pact buttons; HTML of the war's lazy chunk, warpact-hud.mjs)
-  return `${head}${warStripHtml(m.war, t, m.result)}${m.pactRow ?? ''}${race}${again}<div class="dg-body">${body}</div>`;
+  // (Pot PR 1: the war's Demo USDC pot right under the card's header, above the strip — the first line a phone's short card
+  //  window shows: pothud.mjs; '' in the classic card, which has no pot)
+  const pot = m.pot ? potLineHtml(m.pot, m.player, t === TEXT.en ? 'en' : 'ja', { name: nationName }) : '';
+  return `${head}${pot}${warStripHtml(m.war, t, m.result)}${m.pactRow ?? ''}${race}${again}<div class="dg-body">${body}</div>`;
 }
 /**
  * (lp44-display, Q-LP44-3 (a)) What the player can answer a rival's race with now: hud/outlook.mjs answerOf (its hosts,
@@ -3266,7 +3270,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   if (!doc || doc.getElementById('demo-goal-style')) return;
   setMatch(warMatch(null));   // (war-turn-dial: the war's page says no world turn before its record is read)
   const style = doc.createElement('style');
-  style.id = 'demo-goal-style'; style.textContent = CSS;
+  style.id = 'demo-goal-style'; style.textContent = `${CSS}\n${POT_CSS}`;
   doc.head.appendChild(style);
   const card = doc.createElement('section');
   card.id = 'demo-goal'; card.setAttribute('aria-label', T().title);
@@ -3475,7 +3479,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
       const head = up ? `<h2 id="demo-result-title">${esc(t.war.timeUp)}</h2><p class="dr-path" data-dr-path="${esc(rw.paths.join('+'))}" data-dr-timeup="1">${esc(t.war.timeUpLine(up.names, up.what))}</p><p data-dr-rank="${m.result.rank ?? ''}">${esc(t.war.rank(m.result.rank, (m.result.ranks ?? []).length || 6))}${t === TEXT.ja ? '' : ' '}${esc(t.war.timeUpText)}</p>`
         : `<h2 id="demo-result-title">${esc(won ? t.won : t.lost)}</h2><p class="dr-path" data-dr-path="${esc(rw.paths.join('+'))}">${esc(rw.line)}</p><p>${esc(m.result.paths ? rw.text : won ? t.wonText(m.need, m.hold) : t.lostText(who, m.need, m.hold))}</p>`;
       box.innerHTML = `<div class="dr-card">${flagSvg(won ? m.player : m.result.nations[0])}${head}
-        <p data-dr-time="${turns}">${esc(t.time(e.real, e.turns, e.clock))}</p>${standingsHtml(standingsModel(g), t)}<p class="dr-note" data-dr-note="1">${esc(t.lookNote)}</p><div class="dr-acts"><button type="button" class="primary" data-demo-reset="now">${esc(t.again)}</button><button type="button" data-dr="look">${esc(t.look)}</button></div>${realWorldHtml(realHref(FS, m.player), t)}</div>`;
+        <p data-dr-time="${turns}">${esc(t.time(e.real, e.turns, e.clock))}</p>${m.pot ? potSettleHtml(m.pot, m.player, t === TEXT.en ? 'en' : 'ja', { name: nationName }) : ''}${standingsHtml(standingsModel(g), t)}<p class="dr-note" data-dr-note="1">${esc(t.lookNote)}</p><div class="dr-acts"><button type="button" class="primary" data-demo-reset="now">${esc(t.again)}</button><button type="button" data-dr="look">${esc(t.look)}</button></div>${realWorldHtml(realHref(FS, m.player), t)}</div>`;
       // (solo-war-p1: the war has no "real world" line)
       if (m.war) box.querySelector('[data-real-world]')?.remove();
       // (solo-war-p5: the war's four parts — reveal, ranking, timeline, timelapse — from its lazy chunk, warresult-hud.mjs)
