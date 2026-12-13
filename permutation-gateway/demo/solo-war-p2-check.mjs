@@ -71,6 +71,8 @@ async function press(key, what) {
   const dis = await b.getAttribute('aria-disabled');
   if (dis === 'true') { check(false, `${what}: ${key} is greyed: ${await b.getAttribute('title')}`); return ''; }
   await b.click();
+  // (Pot PR 2, owner Q-1 (a): Ally turns the row into the shares 20 / 35 / 50 — the share's press sends the offer)
+  if (key === 'ally') { const sh = card().locator('[data-wp="share"][data-wp-share="35"]'); await sh.waitFor({ state: 'visible', timeout: 5_000 }).catch(() => {}); check(await card().locator('[data-wp="share"]').count() === 3, `${what}: Ally shows the three shares`); await sh.click(); }
   for (let i = 0; i < 40; i++) { const now = await page.locator('#war-pact-card .wp-said').innerText().catch(() => ''); if (now && now !== old) break; await sleep(150); }
   const said = await page.locator('#war-pact-card .wp-said').innerText().catch(() => '');
   say(`     said: ${said}`);
@@ -131,7 +133,7 @@ await scan('offers');
 g = await skipUntil(x => x.pact.pacts.filter(p => p.a === ME || p.b === ME).length >= 1 && !x.pact.offers.some(o => o.from === ME), 4);
 // (solo-war-p3: the persona AIs may turn both down — PR 2's minimal AI said yes 70 %: the player asks the other nations too, as a player would)
 for (let round = 0; round < 4 && !g.pact.pacts.some(p => p.kind === 'ally' && (p.a === ME || p.b === ME)); round++) {
-  for (const n of rivals) await page.evaluate(async b => fetch('/gw/f/sample/pact', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }), { op: 'offer', to: n, kind: 'ally' });
+  for (const n of rivals) await page.evaluate(async b => fetch('/gw/f/sample/pact', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }), { op: 'offer', to: n, kind: 'ally', share_pct: 35 });
   g = await skipUntil(x => x.pact.pacts.some(p => p.kind === 'ally' && (p.a === ME || p.b === ME)) || !x.pact.offers.some(o => o.from === ME), 4);
   if (!g.pact.pacts.some(p => p.kind === 'ally' && (p.a === ME || p.b === ME))) g = await skipUntil(() => false, 3);
 }
@@ -288,7 +290,11 @@ await context.close();
   const c2 = p2.locator('#war-pact-card');
   await c2.waitFor({ state: 'visible', timeout: 10_000 }).catch(() => {});
   if (check(await c2.isVisible(), 'map village: the pact card opened (click 1)')) {
-    await c2.locator('[data-wp="ally"]').click();
+    // (Pot PR 2, Q-POT2-7 ★: the sheet's quick "Ally" opens the card already on its three shares; the share's press sends.
+    //  The sheet's "Diplomacy" opens the card on its five buttons: Ally first, then the share)
+    if (!(await c2.locator('[data-wp="share"]').count())) await c2.locator('[data-wp="ally"]').click();
+    check(await c2.locator('[data-wp="share"]').count() === 3, 'map village: the card shows the three shares');
+    await c2.locator('[data-wp="share"][data-wp-share="35"]').click();
     let said = '';
     for (let i = 0; i < 40 && !said; i++) { said = await p2.locator('#war-pact-card .wp-said').innerText().catch(() => ''); await sleep(150); }
     check(/offered|申し込みました/.test(said), `map village → Ally (click 2): "${said}"`);

@@ -35,8 +35,17 @@
 //   gift         up to `giftTroopsMax` troops and/or `giftGoodsMax` goods (food) to any other nation, once every
 //                `giftEvery` turns a giver.
 //   say          a set phrase (PR 3's twelve) or an emoji to a nation, only logged.
+//   share        (Pot PR 2, spec ch.3 「1×3設計」, r0ze 2026-12-13) an ALLIANCE offer carries its share `share` ∈ SHARE_PCTS
+//                (20 / 35 / 50 — demopot.mjs; the old fixed 25 % is gone): if either ally wins the pot, the winner passes that
+//                share of its own payout to the other. The pact keeps it: an extension does not change it (re-offer after the
+//                end to change it); a betrayal voids it; the last bell ends it with every pact. A truce / joint attack has none.
+//   fulfilment   (Pot PR 2, spec ch.3 「履行の数え方」) when an alliance ends — betrayal, the last bell, its end, the match's
+//                end — each member that did not betray it FULFILLED it; rate = fulfilled ÷ alliances formed (tally()).
+
+import { SHARE_PCTS } from './demopot.mjs';
 
 export const NATIONS = 6;
+export { SHARE_PCTS };
 
 /** The pact numbers (handoff PR 2, starting values). `allyFrom` / `lastBell` are the war's own (demowar.mjs DEMO_WAR). */
 export const DEMO_PACT = Object.freeze({
@@ -140,6 +149,7 @@ export const WHY = {
     NoGoods: () => 'Not enough food in the village',
     BadPhrase: () => 'Pick a phrase',
     Over: () => 'The match is over',
+    BadShare: () => 'Pick a share: 20%, 35% or 50%',
     VoteClosed: () => 'The exile vote is over',
   },
   ja: {
@@ -169,6 +179,7 @@ export const WHY = {
     NoGoods: () => '村の食料が足りません',
     BadPhrase: () => '定型句を選んでください',
     Over: () => '試合は終わりました',
+    BadShare: () => '取り分を20%・35%・50%から選んでください',
     VoteClosed: () => '追放投票は終わりました',
   },
 };
@@ -211,16 +222,20 @@ export function jointWhy(st, { from, to, castle, arrive, bell, castles = null })
   return null;
 }
 
+/** (Pot PR 2) Whether `x` is a share an alliance may carry (20 / 35 / 50; a number, not a string). */
+export const isShare = x => SHARE_PCTS.includes(x);
+
 /**
- * An offer (POST op 'offer' / 'joint'): `{from, to, kind, bell, castle?, arrive?, castles?, name?}` → `{ok: true, offer}`
- * or a refusal. The offer stands `offerLife` turns.
+ * An offer (POST op 'offer' / 'joint'): `{from, to, kind, bell, share?, castle?, arrive?, castles?, name?}` → `{ok: true,
+ * offer}` or a refusal. The offer stands `offerLife` turns. An alliance needs its `share` (SHARE_PCTS; anything else,
+ * missing included: BadShare); a truce or a joint attack carries none (a share given is ignored).
  */
-export function offer(st, { from, to, kind, bell, castle = null, arrive = null, castles = null, name = null }) {
-  const why = offerWhy(st, { from, to, kind, bell, name }) ?? (kind === 'joint' ? jointWhy(st, { from, to, castle, arrive, bell, castles }) : null);
+export function offer(st, { from, to, kind, bell, share = null, castle = null, arrive = null, castles = null, name = null }) {
+  const why = offerWhy(st, { from, to, kind, bell, name }) ?? (kind === 'joint' ? jointWhy(st, { from, to, castle, arrive, bell, castles }) : kind === 'ally' && !isShare(share) ? refuse('BadShare') : null);
   if (why) return why;
-  const o = { id: ++st.seq, from, to, kind, bell, expires: bell + st.rules.offerLife, ...(kind === 'joint' ? { castle, arrive } : {}) };
+  const o = { id: ++st.seq, from, to, kind, bell, expires: bell + st.rules.offerLife, ...(kind === 'ally' ? { share } : {}), ...(kind === 'joint' ? { castle, arrive } : {}) };
   st.offers.push(o);
-  st.log.push({ kind: 'offer', bell, a: from, b: to, offer: o.id, what: kind, ...(kind === 'joint' ? { castle, arrive } : {}) });
+  st.log.push({ kind: 'offer', bell, a: from, b: to, offer: o.id, what: kind, ...(kind === 'ally' ? { share } : {}), ...(kind === 'joint' ? { castle, arrive } : {}) });
   return { ok: true, offer: { ...o } };
 }
 
@@ -247,17 +262,21 @@ export function answer(st, { id, by, yes, bell, name = null }) {
     st.log.push({ kind: 'joint', bell, a: j.a, b: j.b, joint: j.id, castle: j.castle, arrive: j.arrive });
     return { ok: true, joint: { ...j } };
   }
-  return { ok: true, pact: { ...makePact(st, o.from, o.to, o.kind, bell) } };
+  return { ok: true, pact: { ...makePact(st, o.from, o.to, o.kind, bell, { share: o.share ?? null }) } };
 }
 
-/** A pact of `kind` between a and b from `bell` (an alliance replaces a truce). Logged 'pact' (alliance) / 'truce'. */
-export function makePact(st, a, b, kind, bell) {
+/**
+ * A pact of `kind` between a and b from `bell` (an alliance replaces a truce). Logged 'pact' (alliance) / 'truce'.
+ * `share`: an alliance's share (Pot PR 2; the offer's), kept by the pact for its whole life.
+ */
+export function makePact(st, a, b, kind, bell, { share = null } = {}) {
   const old = pactOf(st, a, b, bell);
   if (old) st.pacts.splice(st.pacts.indexOf(old), 1);
   const [x, y] = pairOf(a, b);
-  const p = { id: ++st.seq, a: x, b: y, kind, from: bell, end: Math.min(bell + (kind === 'ally' ? st.rules.allyBells : st.rules.truceBells), st.posted + st.lastBell), askedExtend: false, extend: [] };
+  const sh = kind === 'ally' && isShare(share) ? { share } : {};
+  const p = { id: ++st.seq, a: x, b: y, kind, from: bell, end: Math.min(bell + (kind === 'ally' ? st.rules.allyBells : st.rules.truceBells), st.posted + st.lastBell), askedExtend: false, extend: [], ...sh };
   st.pacts.push(p);
-  st.log.push({ kind: kind === 'ally' ? 'pact' : 'truce', bell, a: x, b: y, pact: p.id, end: p.end });
+  st.log.push({ kind: kind === 'ally' ? 'pact' : 'truce', bell, a: x, b: y, pact: p.id, end: p.end, ...sh });
   return p;
 }
 
@@ -269,6 +288,7 @@ export const pactById = (st, id, bell) => st.pacts.find(p => p.id === Number(id)
  * yes → `allyBells` more (never past the last bell). → `{ok: true, pact, extended}` or a refusal.
  */
 export function extend(st, { id, by, bell }) {
+  if (st.ended) return refuse('Over');
   const p = pactById(st, id, bell);
   if (!p || (p.a !== by && p.b !== by)) return refuse('NoPact');
   if (p.kind !== 'ally') return refuse('BadData');
@@ -291,6 +311,8 @@ export function extend(st, { id, by, bell }) {
  * → `{ok: true, pact, mark}` or a refusal.
  */
 export function betray(st, { id, by, bell }) {
+  // (Pot PR 2: the shares are read at the result — a pact broken after it would change nothing but the record)
+  if (st.ended) return refuse('Over');
   const p = pactById(st, id, bell);
   if (!p || (p.a !== by && p.b !== by)) return refuse('NoPact');
   const partner = by === p.a ? p.b : p.a;
@@ -299,7 +321,7 @@ export function betray(st, { id, by, bell }) {
   if (mark) st.traitor.set(by, bell + mark);
   for (const j of st.joints) if (j.state === 'pending' && samePair(j, by, partner)) { j.state = 'missed'; j.betrayed = true; st.log.push({ kind: 'joint-missed', bell, a: j.a, b: j.b, joint: j.id, castle: j.castle, betrayed: true }); }
   st.offers = st.offers.filter(o => !samePair({ a: o.from, b: o.to }, by, partner));
-  st.log.push({ kind: 'betray', bell, a: by, b: partner, pact: p.id, what: p.kind, mark, until: mark ? bell + mark : null });
+  st.log.push({ kind: 'betray', bell, a: by, b: partner, pact: p.id, what: p.kind, mark, until: mark ? bell + mark : null, ...(p.share ? { share: p.share } : {}) });
   return { ok: true, pact: { ...p, end: bell }, mark };
 }
 
@@ -360,11 +382,11 @@ export function step(st, bell, { arrived = () => null } = {}) {
     for (const o of st.offers) st.log.push({ kind: 'expire', bell, a: o.from, b: o.to, offer: o.id, what: o.kind, lastBell: true });
     st.offers = [];
     st.pacts = [];
-    st.log.push({ kind: 'last-bell', bell, a: null, b: null, ended: ended.map(p => ({ pact: p.id, a: p.a, b: p.b, what: p.kind })) });
+    st.log.push({ kind: 'last-bell', bell, a: null, b: null, ended: ended.map(p => ({ pact: p.id, a: p.a, b: p.b, what: p.kind, ...(p.share ? { share: p.share } : {}) })) });
     out.lastBell = true;
   }
   for (const p of [...st.pacts]) {
-    if (bell >= p.end) { st.pacts.splice(st.pacts.indexOf(p), 1); out.expired.push(p); st.log.push({ kind: 'expire', bell, a: p.a, b: p.b, pact: p.id, what: p.kind }); continue; }
+    if (bell >= p.end) { st.pacts.splice(st.pacts.indexOf(p), 1); out.expired.push(p); st.log.push({ kind: 'expire', bell, a: p.a, b: p.b, pact: p.id, what: p.kind, ...(p.share ? { share: p.share } : {}) }); continue; }
     if (p.kind === 'ally' && !p.askedExtend && p.end - bell <= st.rules.extendAsk && p.end < st.posted + st.lastBell) { p.askedExtend = true; out.asks.push(p); }
   }
   for (const j of st.joints) {
@@ -378,6 +400,46 @@ export function step(st, bell, { arrived = () => null } = {}) {
   return out;
 }
 
+// ------------------------------------------------------------------ Pot PR 2: shares and fulfilment
+/**
+ * The share promises of the alliances standing at `bell` (Pot PR 2 → demopot.mjs applyShares): each alliance with a share
+ * gives two, one each way — `[{from, to, pct, pact}]` — since whichever ally wins passes the share to the other (spec ch.3
+ * 「取り分の意味」). A betrayed, run-out or last-bell-ended alliance is not standing, so its share is void. Pure.
+ */
+export function liveShares(st, bell) {
+  const out = [];
+  for (const p of st.pacts) if (p.kind === 'ally' && isShare(p.share) && bell < p.end && bell >= p.from) out.push({ from: p.a, to: p.b, pct: p.share, pact: p.id }, { from: p.b, to: p.a, pct: p.share, pact: p.id });
+  return out;
+}
+
+/** A fulfilment rate in whole percent: fulfilled ÷ formed, rounded; null when none was formed. */
+export const fulfilRate = (fulfilled, formed) => (formed > 0 ? Math.round((fulfilled * 100) / formed) : null);
+
+/**
+ * This match's ALLIANCE fulfilment of every nation (spec ch.3 「履行の数え方」), counted from the pact log: an alliance
+ * formed counts `formed` for both members; when it ends — a betrayal (the betrayer `broke`, the partner `fulfilled`), its
+ * end (both fulfilled), the last bell (both) — or, with `over` (the match is over), while it still stands (both: the
+ * match's end), each member that did not betray it fulfilled it. A truce is not an alliance and is not counted. An
+ * extension is the same alliance (counted once). → `[{formed, fulfilled, broke, open, rate}]` × NATIONS — `rate`:
+ * fulfilled ÷ (fulfilled + broke), i.e. over the alliances that have ENDED (null when none has): an alliance still standing
+ * is neither kept nor broken yet; at the match's end every one has ended, so rate = fulfilled ÷ formed. Pure.
+ */
+export function tally(log, { over = false } = {}) {
+  const out = Array.from({ length: NATIONS }, () => ({ formed: 0, fulfilled: 0, broke: 0, open: 0, rate: null }));
+  const open = new Map();
+  const keep = (id, by = null) => { const x = open.get(id); if (!x) return; open.delete(id); for (const n of [x.a, x.b]) if (n === by) out[n].broke++; else out[n].fulfilled++; };
+  for (const x of log ?? []) {
+    if (x.kind === 'pact' && isNation(x.a) && isNation(x.b)) { open.set(x.pact, { a: x.a, b: x.b }); out[x.a].formed++; out[x.b].formed++; }
+    else if (x.kind === 'betray' && x.what === 'ally') keep(x.pact, x.a);
+    else if (x.kind === 'expire' && x.what === 'ally' && x.pact !== undefined) keep(x.pact);
+    else if (x.kind === 'last-bell') for (const e of x.ended ?? []) if (e.what === 'ally') keep(e.pact);
+  }
+  if (over) for (const id of [...open.keys()]) keep(id);
+  for (const x of open.values()) { out[x.a].open++; out[x.b].open++; }
+  for (const r of out) r.rate = fulfilRate(r.fulfilled, r.fulfilled + r.broke);
+  return out;
+}
+
 /** A copy of the state for the record (the goal record's `pact` field and pactLog). Display only. */
 export function pactRecord(st, bell, player = null) {
   const traitor = {};
@@ -387,6 +449,8 @@ export function pactRecord(st, bell, player = null) {
     offers: st.offers.filter(o => bell < o.expires).map(o => ({ ...o, left: o.expires - bell, ...(player !== null ? { mine: o.from === player, forMe: o.to === player } : {}) })),
     joints: st.joints.map(j => ({ ...j })), traitor, exiled: st.exiled && bell < st.exiled.until ? { ...st.exiled } : null,
     gifts: Object.fromEntries(st.gifts), defence: Array.from({ length: NATIONS }, (_, n) => defenceBps(st, n, bell)),
+    // (Pot PR 2) this match's alliance fulfilment, every nation (tally; the match's end ends the standing ones)
+    fulfil: tally(st.log, { over: !!st.ended }),
     log: st.log.slice(-40).map(x => ({ ...x })) };
 }
 

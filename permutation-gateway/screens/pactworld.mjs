@@ -141,7 +141,8 @@ export function attachPacts(ctx) {
       sync();
       const me = ME.faction, to = Number(body?.to), num = x => (x === undefined || x === null || x === '' ? NaN : Number(x));
       let r;
-      if (op === 'offer') r = PA.offer(PACT, { from: me, to, kind: body?.kind === 'joint' ? 'bad' : body?.kind, bell: b });
+      // (Pot PR 2: an alliance offer names its share, `share_pct` 20 / 35 / 50 — a number; missing or any other value: BadShare)
+      if (op === 'offer') r = PA.offer(PACT, { from: me, to, kind: body?.kind === 'joint' ? 'bad' : body?.kind, bell: b, share: body?.share_pct ?? null });
       else if (op === 'joint') r = PA.offer(PACT, { from: me, to, kind: 'joint', bell: b, castle: num(body?.castle), arrive: num(body?.arrive), castles: GOAL.castles.map(c => c.nation) });
       else if (op === 'accept' || op === 'decline') r = PA.answer(PACT, { id: num(body?.offer), by: me, yes: op === 'accept', bell: b });
       else if (op === 'extend' || op === 'betray') {
@@ -212,6 +213,15 @@ export function attachPacts(ctx) {
         const there = pv.entries.filter(e => e.state === ES.ROSTER && e.tile === t).map(e => e.faction);
         return !(there.length && there.every(f => f === holder || (bits & (1n << BigInt(holder * 8 + f))) !== 0n));
       });
+    },
+    /**
+     * (Pot PR 2 → demopot.mjs applyShares) The share promises standing at the result: the alliances standing at the
+     * result's bell, both ways ([] before the result, or with none standing — the last bell, a betrayal or its end voided them).
+     */
+    shares() {
+      sync();
+      const at = GOAL.result ? GOAL.result.judgedBell ?? GOAL.result.bell : null;
+      return Number.isInteger(at) ? PA.liveShares(PACT, at).map(({ from, to, pct }) => ({ from, to, pct })) : [];
     },
     /** The record (the goal record's `pact`) at bell b. */
     record(b) { sync(); return { ...PA.pactRecord(PACT, b, GOAL.player), ...PS.record(b), says: PACT.log.filter(x => x.kind === 'say').slice(-12).map(x => ({ ...x })) }; },

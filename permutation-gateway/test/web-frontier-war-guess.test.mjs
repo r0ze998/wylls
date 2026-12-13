@@ -189,7 +189,7 @@ test('frames after a save\'s replay are the same frames (pact orders in the save
   assert.ok(one.testPlay.join(2, null).ok);
   const send = async body => rec.post('POST', '/gw/f/sample/pact', JSON.stringify(body), () => one.relay('POST', '/gw/f/sample/pact', body));
   A.move(12 * TURN * 1000);
-  assert.ok((await send({ op: 'offer', to: 4, kind: 'ally' })).body.ok);
+  assert.ok((await send({ op: 'offer', to: 4, kind: 'ally', share_pct: 35 })).body.ok);
   assert.ok((await send({ op: 'say', to: 4, phrase: 3 })).body.ok);
   rec.setSection('guess', GP.setPin(GP.createGuess(), 4, 'oathkeeper', one.goal().turn));
   for (let k = 0; k < 90 && !one.goal().result; k++) { A.move(TURN * 1000); one.summary(); }

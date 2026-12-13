@@ -112,7 +112,7 @@ check(!(await pactLog()).slice(logLen).some(x => x.kind === 'say' && x.a === riv
 let g = await skipUntil(x => x.pact && x.pact.T >= 10, 30);
 check(g.pact.T >= 10, `T${g.pact.T}`);
 // the player's own offers: the answers come 1–2 turns later
-for (const n of rivals.slice(1, 4)) await page.evaluate(async b => fetch('/gw/f/sample/pact', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }), { op: 'offer', to: n, kind: 'ally' });
+for (const n of rivals.slice(1, 4)) await page.evaluate(async b => fetch('/gw/f/sample/pact', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }), { op: 'offer', to: n, kind: 'ally', share_pct: 35 });
 const offeredAt = (await goal()).turn;
 await sleep(400);
 let answers = (await pactLog()).filter(x => (x.kind === 'accept' || x.kind === 'decline') && x.b === ME && x.bell >= offeredAt);

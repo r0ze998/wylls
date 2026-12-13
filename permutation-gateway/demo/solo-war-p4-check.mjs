@@ -115,7 +115,7 @@ let ally = null;
 for (let round = 0; round < 6 && ally === null; round++) {
   g = await A.goal();
   const open = new Set(g.pact.offers.filter(o => o.from === ME).map(o => o.to));
-  for (const n of rivals) if (!open.has(n) && !g.pact.pacts.some(p => p.a === n || p.b === n)) await post({ op: 'offer', to: n, kind: 'ally' });
+  for (const n of rivals) if (!open.has(n) && !g.pact.pacts.some(p => p.a === n || p.b === n)) await post({ op: 'offer', to: n, kind: 'ally', share_pct: 35 });
   // an AI's own offer to the player: accepted
   for (const o of g.pact.offers.filter(x => x.to === ME && x.kind === 'ally')) await post({ op: 'accept', offer: o.id });
   await A.skip(2); await sleep(900);

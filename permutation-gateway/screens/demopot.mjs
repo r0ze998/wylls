@@ -69,12 +69,18 @@ export function splitPot(total, winners, seats = DEMO_POT.seats) {
  * paid and whose pct is one of SHARE_PCTS moves floor(pct % of `from`'s split payout) to `to`. Promises are applied in
  * their order, each on the payout `from` had from the split (not on what an earlier promise moved), so their order does
  * not change the amounts. → a new array; the total is unchanged.
+ * (Pot PR 2, Q-POT2-1 ★) A winner whose promises add up to MORE than 100 % (several alliances: 50 + 35 + 20) pays each of
+ * them scaled by 100 / that total — floor(payout × pct / total) — so it never pays out more than its payout (no negative
+ * amount), and the order still does not matter.
  */
 export function applyShares(paid, shares = []) {
   const out = [...paid], base = [...paid];
+  const ok = s => s && whole(s.from, 0, out.length - 1) && whole(s.to, 0, out.length - 1) && s.from !== s.to && SHARE_PCTS.includes(s.pct);
+  const owed = new Array(out.length).fill(0);
+  for (const s of shares ?? []) if (ok(s)) owed[s.from] += s.pct;
   for (const s of shares ?? []) {
-    if (!s || !whole(s.from, 0, out.length - 1) || !whole(s.to, 0, out.length - 1) || s.from === s.to || !SHARE_PCTS.includes(s.pct)) continue;
-    const move = Math.floor(base[s.from] * s.pct / 100);
+    if (!ok(s)) continue;
+    const move = Math.floor(base[s.from] * s.pct / Math.max(100, owed[s.from]));
     if (move <= 0) continue;
     out[s.from] -= move;
     out[s.to] += move;

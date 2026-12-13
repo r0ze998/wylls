@@ -139,7 +139,7 @@ check(of(A.tracked, 'visit').length === 1, 'visit once per tab session');
 //  the save records it as an input —, and pins a guess on each rival's chip)
 await a.skipUntil(x => (x.war?.T ?? 0) >= 11, 30);
 for (const n of [0, 1, 2, 3, 4, 5].filter(x => x !== ME)) {
-  const r = await page.evaluate(async to => (await (await fetch('/gw/f/sample/pact', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'offer', to, kind: 'ally' }) })).json()), n);
+  const r = await page.evaluate(async to => (await (await fetch('/gw/f/sample/pact', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'offer', to, kind: 'ally', share_pct: 35 }) })).json()), n);
   say(`     offer an alliance to ${n}: ${r.ok ? 'sent' : r.code}`);
   await page.locator(`#demo-goal .gp-pin[data-gp-nation="${n}"]`).click({ timeout: 5_000 }).catch(() => {});
   await sleep(150);

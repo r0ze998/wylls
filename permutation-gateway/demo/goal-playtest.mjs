@@ -45,6 +45,7 @@
 import { parseArgs } from 'node:util';
 import * as W from '../screens/world.mjs';
 import { createLive } from '../screens/liveworld.mjs';
+import { splitPot } from '../screens/demopot.mjs';
 import { TILE_OFFSETS, tileHex, hexDistance, ringProvinces, wedgeOf } from '../../permutation-server/web/frontier/fgeo.mjs';
 import { villageFish, WATER_RULES } from '../../permutation-server/web/frontier/fplots.mjs';
 
@@ -397,6 +398,7 @@ async function main() {
   }
   if (opt.war) console.log(warSummary(out));
   if (opt.war) console.log(personaSummary(out));
+  if (opt.war) console.log(shareSummary(out));
   if (LIVING) console.log(livingSummary(out));
   if (opt.json) (await import('node:fs')).writeFileSync(opt.json, JSON.stringify(out, null, 1));
 }
@@ -414,7 +416,60 @@ export function personaStats(live, g) {
     exile: ex ? { T: T(ex.bell), exiled: ex.b, counts: ex.counts } : null,
     says: log.filter(x => x.kind === 'say').length, pacts: log.filter(x => x.kind === 'pact' || x.kind === 'truce').length,
     joints: log.filter(x => x.kind === 'joint-came' || x.kind === 'joint-missed').map(x => x.kind),
-    winners: g.result.nations, shared: g.result.nations.length > 1, T: T(g.result.bell), timeout: !!g.result.timeout };
+    winners: g.result.nations, shared: g.result.nations.length > 1, T: T(g.result.bell), timeout: !!g.result.timeout,
+    share: shareStats(log, g) };
+}
+
+/**
+ * (Pot PR 2) A finished war match's shares and alliance fulfilment: the alliance offers by share (offered / accepted), the
+ * alliances' ends (betrayed / ran out / last bell / standing at the result), the world's own tally (g.pact.fulfil) and an
+ * independent recount from the full log (`check`: the two agree, and fulfilled + broke = formed for every nation), the
+ * seats' simulated past (g.pact.rep) and the pot's share promises paid (g.pot.shares, moved units).
+ */
+export function shareStats(log, g) {
+  const offers = log.filter(x => x.kind === 'offer' && x.what === 'ally'), byId = new Map(offers.map(x => [x.offer, x]));
+  const acc = log.filter(x => x.kind === 'accept' && x.what === 'ally').map(x => byId.get(x.offer)).filter(Boolean);
+  const per = pct => ({ offered: offers.filter(x => x.share === pct).length, accepted: acc.filter(x => x.share === pct).length, noShare: offers.filter(x => ![20, 35, 50].includes(x.share)).length });
+  // the recount: formed at 'pact'; each end once
+  const formed = new Array(6).fill(0), kept = new Array(6).fill(0), broke = new Array(6).fill(0), open = new Map(), ends = { betray: 0, expire: 0, lastBell: 0, standing: 0 };
+  for (const x of log) {
+    if (x.kind === 'pact') { open.set(x.pact, [x.a, x.b]); formed[x.a]++; formed[x.b]++; }
+    else if (x.kind === 'betray' && x.what === 'ally' && open.has(x.pact)) { const [a, b] = open.get(x.pact); open.delete(x.pact); broke[x.a]++; kept[x.a === a ? b : a]++; ends.betray++; }
+    else if (x.kind === 'expire' && x.what === 'ally' && open.has(x.pact)) { for (const n of open.get(x.pact)) kept[n]++; open.delete(x.pact); ends.expire++; }
+    else if (x.kind === 'last-bell') for (const e of x.ended ?? []) if (e.what === 'ally' && open.has(e.pact)) { for (const n of open.get(e.pact)) kept[n]++; open.delete(e.pact); ends.lastBell++; }
+  }
+  for (const pair of open.values()) { for (const n of pair) kept[n]++; ends.standing++; }
+  const f = g.pact?.fulfil ?? [];
+  const check = f.length === 6 && f.every((r, n) => r.formed === formed[n] && r.fulfilled === kept[n] && r.broke === broke[n] && r.fulfilled + r.broke === r.formed);
+  return { by: { 20: per(20), 35: per(35), 50: per(50) }, noShare: per(20).noShare, ends, fulfil: f.map(r => ({ ...r })), check,
+    rep: g.pact?.rep ?? null, paidShares: g.pot?.shares ?? [], moved: (g.pot?.shares ?? []).length ? (s => g.pot.paid.map((x, n) => x - s[n]))(splitPot(g.pot.total, g.pot.winners, g.pot.seats)) : null };
+}
+
+/**
+ * (Pot PR 2) The shares and fulfilment over the war matches: offers / acceptance by share, how alliances ended, the tally's
+ * recount check, each persona's fulfilment this match vs its simulated past, and the matches whose pot moved a share.
+ */
+export function shareSummary(out) {
+  const rows = out.filter(r => r.personaStats?.share), n = rows.length;
+  if (!n) return '';
+  const S = r => r.personaStats.share, pct = (k, d) => `${(100 * k / Math.max(1, d)).toFixed(1)} %`;
+  const L = [`\n## shares and fulfilment (Pot PR 2): ${n} matches`];
+  L.push(`- the tally's recount from the full log agrees: ${rows.filter(r => S(r).check).length}/${n}; alliance offers without a share: ${rows.reduce((a, r) => a + S(r).noShare, 0)}`);
+  L.push('\n| share | offered | accepted | acceptance |\n|---|---|---|---|');
+  for (const p of [20, 35, 50]) { const o = rows.reduce((a, r) => a + S(r).by[p].offered, 0), k = rows.reduce((a, r) => a + S(r).by[p].accepted, 0); L.push(`| ${p} % | ${o} | ${k} | ${pct(k, o)} |`); }
+  const e = k => rows.reduce((a, r) => a + S(r).ends[k], 0);
+  L.push(`\n- alliances ended by: betrayal ${e('betray')}, running out ${e('expire')}, the last bell ${e('lastBell')}, standing at the result (match end) ${e('standing')}`);
+  L.push('\n| persona | alliances formed | fulfilled | broke | this-match rate (fulfilled ÷ formed) | simulated past rate (min–max) | simulated matches (min–max) |\n|---|---|---|---|---|---|---|');
+  for (const id of ['oathkeeper', 'mediator', 'avenger', 'expander', 'opportunist', 'backstabber', null]) {
+    let fo = 0, fu = 0, br = 0; const rates = [], ms = [];
+    for (const r of rows) r.personaStats.personas.forEach((p, x) => { if (p !== id) return; const t = S(r).fulfil[x]; if (t) { fo += t.formed; fu += t.fulfilled; br += t.broke; } const rp = S(r).rep?.[x]; if (rp?.rate !== null && rp?.rate !== undefined) rates.push(rp.rate); if (rp) ms.push(rp.matches); });
+    const mm = a => (a.length ? `${Math.min(...a)}–${Math.max(...a)}` : '-');
+    L.push(`| ${id ?? 'the player (scripted)'} | ${fo} | ${fu} | ${br} | ${fo ? pct(fu, fo) : '-'} | ${mm(rates)} | ${mm(ms)} |`);
+  }
+  const standing = rows.filter(r => S(r).paidShares.length), paid = standing.filter(r => (S(r).moved ?? []).some(x => x !== 0));
+  L.push(`\n- decided before the last bell (T < 60): ${rows.filter(r => r.personaStats.T < 60).length}/${n}; with alliances (shares) standing at the result: ${standing.length}/${n}; of them a WINNER's share moved Demo USDC to its ally: ${paid.length}/${n}`);
+  for (const r of paid.slice(0, 8)) L.push(`  - w${r.worldSeed ?? '-'} ${r.nation} T${r.personaStats.T}: winners ${r.personaStats.winners.map(x => NAMES[x]).join('+')}; promises ${S(r).paidShares.map(x => `${NAMES[x.from]}→${NAMES[x.to]} ${x.pct}%`).join(', ')}; moved ${S(r).moved.map(x => (x / 1e6).toFixed(2)).join(' / ')}`);
+  return L.join('\n');
 }
 
 /**

@@ -301,9 +301,11 @@ const pairKey = (a, b) => (a < b ? `${a}:${b}` : `${b}:${a}`);
 
 /**
  * The pact marks of record `g` (pure): `{links, offers, broken, joints, key}` in world points.
- *   links   [{a, b, kind: 'ally'|'truce', left, blink, own}] — an alliance or a truce standing now
+ *   links   [{a, b, kind: 'ally'|'truce', left, blink, own, share}] — an alliance or a truce standing now (Pot PR 2: an
+ *           alliance's share 20 / 35 / 50, drawn small beside its handshake; null for a truce)
  *   offers  [{a, b, kind, own}] — an offer waiting for its answer (not a joint attack's: that is a pin)
- *   broken  [{a, b, bell, age, by}] — a betrayal within BROKEN_TURNS turns (the pact log's `betray`)
+ *   broken  [{a, b, bell, age, by, share}] — a betrayal within BROKEN_TURNS turns (the pact log's `betray`; `share`: the
+ *           alliance's voided share, drawn struck out)
  *   joints  [{a, b, castle, arrive, state, at, own, inT}] — the joint attacks: pending (a pin and its turn), came, missed
  * Each with the two seats' points (`ax, ay, bx, by`, and the joint's castle `x, y`).
  */
@@ -318,7 +320,7 @@ export function pactLinks(g) {
     const xy = pts(p.a, p.b);
     if (!xy || bell >= p.end) continue;
     const left = p.end - bell;
-    links.push({ a: p.a, b: p.b, kind: p.kind, left, blink: left <= BLINK_LEFT, own: p.a === me || p.b === me, ...xy });
+    links.push({ a: p.a, b: p.b, kind: p.kind, left, blink: left <= BLINK_LEFT, own: p.a === me || p.b === me, share: p.kind === 'ally' ? p.share ?? null : null, ...xy });
   }
   const linked = new Set(links.map(l => pairKey(l.a, l.b)));
   for (const o of rec.offers ?? []) {
@@ -335,7 +337,7 @@ export function pactLinks(g) {
     const xy = pts(x.a, x.b);
     if (!xy) continue;
     seen.add(k);
-    broken.push({ a: x.a, b: x.b, by: x.a, bell: x.bell, age: bell - x.bell, own: x.a === me || x.b === me, ...xy });
+    broken.push({ a: x.a, b: x.b, by: x.a, bell: x.bell, age: bell - x.bell, own: x.a === me || x.b === me, share: x.share ?? null, ...xy });
   }
   for (const j of rec.joints ?? []) {
     const c = (g.castles ?? []).find(z => z.nation === j.castle), at = c && tileOf(c) ? tileHex(c.p, c.q, c.tile) : null;
@@ -343,7 +345,7 @@ export function pactLinks(g) {
     const pt = project(at.q, at.r);
     joints.push({ id: j.id, a: j.a, b: j.b, castle: j.castle, arrive: j.arrive, state: j.state, inT: j.arrive - bell, own: j.a === me || j.b === me, x: pt.x, y: pt.y });
   }
-  const key = JSON.stringify([links.map(l => [l.a, l.b, l.kind, l.blink, l.left <= BLINK_LEFT ? l.left : 0]), offers.map(o => [o.a, o.b, o.kind]), broken.map(b => [b.a, b.b, b.bell, b.age]), joints.map(j => [j.id, j.state, j.inT])]);
+  const key = JSON.stringify([links.map(l => [l.a, l.b, l.kind, l.blink, l.left <= BLINK_LEFT ? l.left : 0, l.share]), offers.map(o => [o.a, o.b, o.kind]), broken.map(b => [b.a, b.b, b.bell, b.age, b.share]), joints.map(j => [j.id, j.state, j.inT])]);
   return { links, offers, broken, joints, key };
 }
 

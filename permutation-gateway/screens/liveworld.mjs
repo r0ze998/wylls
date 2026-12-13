@@ -1462,7 +1462,8 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       ...(DIP ? { diplomacy: diploRecord(b) } : {}),
       ...(WAR ? { war: DW.warRecord(WAR, b, GOAL.posted, WAR_ST.guardsLeft) } : {}),
       // (Pot PR 1: the pot — each seat's entry, the bonus, and once judged who was paid what; display only)
-      ...(POT ? { pot: DP.potRecord(POT, GOAL.result) } : {}),
+      // (Pot PR 2: the alliances standing at the result pass their shares — pactworld.mjs shares, demopot.mjs applyShares)
+      ...(POT ? { pot: DP.potRecord(POT, GOAL.result, { shares: PACT?.shares() ?? [] }) } : {}),
       // (solo-war-p2: the pacts — who is allied, offers, joint attacks, marks; the page's pact buttons read it)
       ...(PACT ? { pact: PACT.record(b) } : {}),
       ...(MC ? { mapChanges: MC.record(t) } : {}),
