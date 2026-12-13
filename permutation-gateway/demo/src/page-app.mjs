@@ -2,6 +2,8 @@
 // frontier/app.bundle.mjs and every game page loads it in place of app.mjs). It runs the real app.mjs unchanged.
 // A bundle has its own copy of every module, so a test that imports "fstate.mjs" by URL would get a second, idle
 // copy: the bundle's own instances are listed on __wyllsDemo.modules for the smoke (and any verifier) instead.
+// (first: the regional camera is set before app.mjs makes the map — camera-start.mjs)
+import './camera-start.mjs';
 import * as fstate from '../../../permutation-server/web/frontier/fstate.mjs';
 import * as fmap from '../../../permutation-server/web/frontier/map/fmap.mjs';
 import * as fgeo from '../../../permutation-server/web/frontier/fgeo.mjs';

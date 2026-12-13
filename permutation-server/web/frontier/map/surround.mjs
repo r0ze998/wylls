@@ -27,12 +27,13 @@ import { FLATTEN, RADIUS } from '../../map.mjs';
  * The sea's colours: the open sea, the sea along a coast, the paper under the land, and the swell's two strokes.
  * (infinite-zoomout, owner r0ze 2026-12-13 08:04 + Grok 09:05: "the unseen chart / sea must continue as the same world
  * out to the edges of the viewport, not end as a pale blob") The endless sea is UNCHARTED sea: it is drawn the way the
- * chart draws water nobody has seen (map/chart.mjs CHART.wash.water over CHART.paper, a shade warmer —
- * one sheet with the land's paper —, with its waves in the chart's sepia ink and its hex LATTICE), so the open land's unseen paper and the sea past it are one chart to the
+ * chart draws water nobody has seen (map/chart.mjs CHART.paper itself (manager 10:20 / r0ze 10:38: the
+ * unseen core land and the surround are ONE material — the same paper tone; what tells the sea is its ink: the chart's
+ * waves in sepia), with the chart's hex LATTICE carried on), so the open land's unseen paper and the sea past it are one chart to the
  * edges of the screen. (Was deep blue water, #675: the unseen land and its sea band then read as a pale island.) Sea
  * that is SEEN is still painted water (map/tilewater.mjs); this is only the sea nobody has seen, which is all of it here.
  */
-export const SURROUND = Object.freeze({ deep: Object.freeze([204, 200, 174]), shallow: Object.freeze([212, 205, 177]), paper: CHART.paperRgb, swell: 'rgba(248,240,218,0.34)', trough: 'rgba(92,76,46,0.24)' });
+export const SURROUND = Object.freeze({ deep: Object.freeze([224, 212, 180]), shallow: Object.freeze([228, 215, 182]), paper: CHART.paperRgb, swell: 'rgba(248,240,218,0.34)', trough: 'rgba(92,76,46,0.24)' });
 /**
  * Hex steps from the open land: paper below `paper`, shallows to `deep`, deep water past it. Between `paper` and `coast`
  * the paper thins into the water; (infinite-zoomout, owner r0ze 2026-12-13) that thinning is `coast` − `paper` wide and

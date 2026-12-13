@@ -47,7 +47,7 @@ test('kept along the coast, gone past the band whatever the wander; between, mon
 test('the edge wanders: along the whole coast the depth where half the paint is left spreads over more than a hex step (no offset copy of the outline)', () => {
   const half = [];
   for (const t of seaTiles()) {
-    let d = 0; while (d < 3 && veilKeep(t.x, t.y, d, STEP) > 0.5) d += 0.02;
+    let d = -1.5; while (d < 3 && veilKeep(t.x, t.y, d, STEP) > 0.5) d += 0.02;
     half.push(d);
   }
   const min = Math.min(...half), max = Math.max(...half);
@@ -119,11 +119,9 @@ test('the surround: paper under the open land as before; past it the paper thins
   for (const t of seaTiles()) { const s = f.depth(t.x, t.y); if (s >= SURROUND_STEPS.coast + SURROUND_STEPS.wander * 2 + 0.05) assert.ok(!paperish(surroundAt(t.x, t.y, RINGS_OPEN, f)), `water at depth ${s}`); }
 });
 
-test('the endless sea is uncharted sea: between the chart\'s own unseen water (CHART.wash.water over CHART.paper) and the paper, its lattice going on faintly', () => {
-  const [wr, wg, wb, wa] = CHART.wash.water.match(/[\d.]+/g).map(Number), w = [wr, wg, wb];
-  const once = CHART.paperRgb.map((p, i) => p * (1 - wa) + w[i] * wa);
-  // the open sea is a little cooler than the land's paper and a little warmer than the chart's water: one sheet with it
-  for (const c of [SURROUND.deep, SURROUND.shallow]) c.forEach((v, i) => assert.ok(v >= once[i] - 1 && v <= CHART.paperRgb[i] - 4, `${c} channel ${i}: ${once[i].toFixed(0)}..${CHART.paperRgb[i]}`));
+test('the endless sea is uncharted sea in the land\'s own paper tone (one material with the unseen core), its waves and lattice in the chart\'s ink', () => {
+  // (manager 10:20 / r0ze 10:38: the unseen core land and the surround are the same base tone — no lighter island)
+  for (const c of [SURROUND.deep, SURROUND.shallow]) c.forEach((v, i) => assert.ok(Math.abs(v - CHART.paperRgb[i]) <= 8, `${c} channel ${i} within 8 of the paper ${CHART.paperRgb[i]}`));
   // far out, wherever: the sea, never blue water (#675's deep) and never the land's paper
   for (let i = 0; i < 50; i++) { const c = surroundAt(4e5 + i * 1733, -2e5 + i * 911, RINGS_OPEN); assert.ok(c[2] < c[0] + 5, `not blue: ${c.map(Math.round)}`); }
   // the lattice: the chart's line ink, fainter, drawn in the surround's pieces, three edges a hex
@@ -132,4 +130,54 @@ test('the endless sea is uncharted sea: between the chart\'s own unseen water (C
   const SUR = src('../../permutation-server/web/frontier/map/surround.mjs');
   assert.match(SUR, /if \(hexPx >= LATTICE\.minPx\) \{/);
   assert.match(SUR, /g\.moveTo\(px, py - hh\); g\.lineTo\(px \+ hw, py - hh \/ 2\); g\.lineTo\(px \+ hw, py \+ hh \/ 2\); g\.lineTo\(px, py \+ hh\);/);
+});
+
+// ---- the regional camera (owner r0ze 2026-12-13 10:38, Civ 7 style) ----
+import * as CAM from '../../permutation-server/web/frontier/map/camera.mjs';
+const FMAP = src('../../permutation-server/web/frontier/map/fmap.mjs');
+
+test('regional camera: the farthest zoom shows at most REGION.fill of the battlefield both ways, so the map fills the screen', () => {
+  assert.deepEqual({ ...CAM.REGION }, { fill: 0.9, share: 0.2 });
+  const b = CAM.landBox(RINGS_OPEN);
+  for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }, { width: 667, height: 375 }, { width: 1920, height: 1080 }]) {
+    const z = CAM.regionZoomMin(RINGS_OPEN, size);
+    assert.ok(size.width / z <= 2 * b.x * CAM.REGION.fill + 1e-6 && size.height / z <= 2 * b.y * CAM.REGION.fill + 1e-6, `${size.width}x${size.height} at ${z}`);
+    assert.ok(Math.abs(Math.max(size.width / z / (2 * b.x), size.height / z / (2 * b.y)) - CAM.REGION.fill) < 1e-9, 'one side exactly at the fill');
+  }
+  assert.equal(CAM.regionZoomMin(RINGS_OPEN, { width: 0, height: 0 }), 0);
+});
+
+test('regional camera: off by default (every other page keeps its camera); on, a pan pushed out keeps at most REGION.share of the picture past the battlefield', () => {
+  assert.equal(CAM.regionalCamera(), false);
+  const size = { width: 1440, height: 900 }, b = CAM.landBox(RINGS_OPEN);
+  const z = CAM.regionZoomMin(RINGS_OPEN, size), out = { x: 1e6, y: 0, zoom: z };
+  const before = CAM.clampCentre(out, { ringsOpen: RINGS_OPEN, size });
+  try {
+    CAM.setRegionalCamera(true);
+    assert.equal(CAM.regionalCamera(), true);
+    for (const zoom of [z, z * 1.5, z * 3]) for (let a = 0; a < 16; a++) {
+      const v = CAM.clampCentre({ x: Math.cos(a) * 1e6, y: Math.sin(a) * 1e6, zoom }, { ringsOpen: RINGS_OPEN, size });
+      const halfW = size.width / 2 / zoom, halfH = size.height / 2 / zoom;
+      assert.ok((Math.abs(v.x) + halfW - b.x) / (2 * halfW) <= CAM.REGION.share + 1e-9, `x past by ${((Math.abs(v.x) + halfW - b.x) / (2 * halfW)).toFixed(3)}`);
+      assert.ok((Math.abs(v.y) + halfH - b.y) / (2 * halfH) <= CAM.REGION.share + 1e-9, `y past by ${((Math.abs(v.y) + halfH - b.y) / (2 * halfH)).toFixed(3)}`);
+    }
+    // a centre inside the battlefield is left alone
+    assert.deepEqual(CAM.clampCentre({ x: 10, y: -10, zoom: z }, { ringsOpen: RINGS_OPEN, size }), { x: 10, y: -10, zoom: z });
+  } finally { CAM.setRegionalCamera(false); }
+  // and off again: the same answer as before it was on (SEA_SHARE's eased limit)
+  assert.deepEqual(CAM.clampCentre(out, { ringsOpen: RINGS_OPEN, size }), before);
+});
+
+test('regional camera hooks: the zoom floor, the opening view, M and the World button follow it; only the walletless demo turns it on, before app.mjs', () => {
+  assert.match(FMAP, /return regionalCamera\(\) \? Math\.max\(chart, Math\.min\(ZOOM_MAX \* 0\.5, regionZoomMin\(this\.ringsNow\(\), size\)\)\) : chart;/);
+  assert.match(FMAP, /if \(regionalCamera\(\)\) return centreOn\(\{ x: 0, y: 0 \}, this\.zoomMin\(size\), size, this\.inset\(\)\);/);
+  assert.match(FMAP, /if \(regionalCamera\(\)\) \{ this\.back = null; this\.setView\(\{ zoom: this\.zoomMin\(size\) \}, \{ clamp: true, ms: MOVE_MS\.zoom \* 2 \}\); return; \}/);
+  assert.match(FMAP, /MAP_TOOLS\.filter\(t => !\(t\.id === 'chart' && regionalCamera\(\)\)\)\.map\(/);
+  const PAGE = src('../demo/src/page-app.mjs'), START = src('../demo/src/camera-start.mjs');
+  const first = PAGE.match(/^import [^\n]*$/m)[0];
+  assert.equal(first, "import './camera-start.mjs';", 'the first import of the demo page');
+  assert.ok(PAGE.indexOf("import './camera-start.mjs';") < PAGE.indexOf("frontier/app.mjs'"));
+  assert.match(START, /^setRegionalCamera\(true\);$/m);
+  // the on-chain / local page (app.mjs, index.html) never turns it on
+  for (const f of ['../../permutation-server/web/frontier/app.mjs']) assert.doesNotMatch(src(f), /setRegionalCamera/);
 });

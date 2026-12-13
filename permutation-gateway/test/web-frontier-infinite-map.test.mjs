@@ -31,9 +31,9 @@ test('the surround is the world position\'s alone: the same colour from any fiel
 test('the surround goes on for ever: water however far out, the land\'s shallows by the coast, never a wall or a void', () => {
   for (const r of [5e3, 5e4, 5e5, 5e6, 5e7]) for (let a = 0; a < 8; a++) {
     const c = sur.surroundAt(Math.cos(a) * r, Math.sin(a) * r, 3);
-    // (infinite-zoomout 2026-12-13: the endless sea is UNCHARTED sea, the chart's own unseen water — SURROUND.deep, its
-    //  tone wandering a few per cent — not deep blue; never the land's paper)
-    assert.ok(c.every((v, i) => Math.abs(v - sur.SURROUND.deep[i]) <= sur.SURROUND.deep[i] * 0.08) && Math.hypot(...c.map((v, i) => v - sur.SURROUND.paper[i])) > 12, `${r} px out at ${a}: uncharted sea (${c.map(Math.round)})`);
+    // (infinite-zoomout 2026-12-13: the endless sea is UNCHARTED sea in the chart's own paper tone — SURROUND.deep, its
+    //  tone wandering a few per cent — never #675's deep blue; what tells it is sea is the chart's wave ink, swellMarks)
+    assert.ok(c.every((v, i) => Math.abs(v - sur.SURROUND.deep[i]) <= sur.SURROUND.deep[i] * 0.08) && c[2] < c[0] + 5, `${r} px out at ${a}: uncharted sea (${c.map(Math.round)})`);
   }
   // nearer the land the water is lighter (the shallows); on the land, paper
   const land = cam.landBox(3);

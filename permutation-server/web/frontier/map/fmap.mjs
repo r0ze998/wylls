@@ -45,7 +45,7 @@ import { sheetOf } from './table.mjs';
 import { paintSurround } from './surround.mjs';
 import { CloudSea, DRIFT_SPEED, SEA_BAKES, SEA_DRAWN, seaExtent, seaField, seaResFar } from './cloudsea.mjs';
 import { project, RADIUS, FLATTEN } from '../../map.mjs';
-import { Camera, EASE, FAR_CAP, MOVE_MS, ZOOM_GIVE, centreReach, chartZoomMin, clampCentre, fitView, freeBox, reducedMotion } from './camera.mjs';
+import { Camera, EASE, FAR_CAP, MOVE_MS, ZOOM_GIVE, centreOn, centreReach, chartZoomMin, clampCentre, fitView, freeBox, reducedMotion, regionZoomMin, regionalCamera } from './camera.mjs';
 import { OPEN_FROM, OPEN_WAIT_MS, heroZoom, lookPoint, openingPlan, placePoint } from './opening.mjs';
 import { nearness, paintDressing } from './dressing.mjs';
 import { PROBE } from './probe.mjs';
@@ -1052,7 +1052,10 @@ export class FrontierMap {
   /** The furthest the map zooms out: a little past the far view. */
   zoomMin(size = this.size()) {
     if (!(size.width > 0) || !(size.height > 0)) return ZOOM_MIN;
-    return chartZoomMin(this.ringsNow(), size, { inset: this.inset(), floor: ZOOM_MIN });
+    const chart = chartZoomMin(this.ringsNow(), size, { inset: this.inset(), floor: ZOOM_MIN });
+    // (the regional camera, owner r0ze 2026-12-13 10:38: never farther than a region of the battlefield — the map fills
+    //  the screen; capped below the nearest zoom for a world of one ring: map/camera.mjs REGION)
+    return regionalCamera() ? Math.max(chart, Math.min(ZOOM_MAX * 0.5, regionZoomMin(this.ringsNow(), size))) : chart;
   }
   clampZoom(zoom, size = this.size()) { return Math.min(ZOOM_MAX, Math.max(this.zoomMin(size), zoom)); }
   /** The camera's limits: the zoom range always; the opened world plus a margin for a pan a person makes (`clamp`). */
@@ -1212,6 +1215,8 @@ export class FrontierMap {
   /** The far view of this canvas: the opened world above the sheet, at world LOD. */
   farView(src = this.source?.(), size = this.size()) {
     // (the recorded wide land, when there is one, is part of the world the far view shows: map/wideland.mjs)
+    // (the regional camera: the farthest it goes — a region of the battlefield about its middle; no whole-world view)
+    if (regionalCamera()) return centreOn({ x: 0, y: 0 }, this.zoomMin(size), size, this.inset());
     return fitView(Math.max(1, src?.ringsOpen ?? 1, src?.wideLand?.reach ?? 0), size, { inset: this.inset(), cap: FAR_ZOOM_CAP });
   }
 
@@ -1227,6 +1232,8 @@ export class FrontierMap {
   /** The world chart (the button, M): fly out to the far view; again, fly back to where the camera was (from a world view reached another way: home). */
   worldChart() {
     const size = this.size();
+    // (the regional camera retires the world chart: M zooms out as far as the camera goes, about where it looks)
+    if (regionalCamera()) { this.back = null; this.setView({ zoom: this.zoomMin(size) }, { clamp: true, ms: MOVE_MS.zoom * 2 }); return; }
     if (this.chartOn()) {
       const b = this.back;
       this.back = null;
@@ -1277,7 +1284,8 @@ export class FrontierMap {
     box.className = 'map-tools';
     box.setAttribute('role', 'group');
     const act = { in: () => this.zoomBy(1.25), out: () => this.zoomBy(0.8), home: () => this.home(), chart: () => this.worldChart() };
-    const buttons = MAP_TOOLS.map(t => {
+    // (the regional camera retires the World button: the bottom-right minimap is the overview — owner r0ze 2026-12-13 10:38)
+    const buttons = MAP_TOOLS.filter(t => !(t.id === 'chart' && regionalCamera())).map(t => {
       const b = doc.createElement('button');
       b.type = 'button';
       b.className = 'map-btn';

@@ -64,13 +64,19 @@ try {
       await sleep(700);
       await page.screenshot({ path: join(opt.shots, `${opt.tag}-${name}-${st}.png`) });
       states[st] = { cam: c, draw: t };
-      say(`${name} ${st}: zoom ${c.zoom.toFixed(3)} at ${c.x.toFixed(0)},${c.y.toFixed(0)} lod ${c.lod}; draw median ${t.median} p95 ${t.p95} max ${t.max}`);
+      say(`${name} ${st}: zoomMin ${(await page.evaluate(() => globalThis.__wyllsMap.zoomMin())).toFixed(3)} tools ${await page.evaluate(() => [...document.querySelectorAll('.map-btn[data-map]')].map(b => b.dataset.map).join('/'))}; zoom ${c.zoom.toFixed(3)} at ${c.x.toFixed(0)},${c.y.toFixed(0)} lod ${c.lod}; draw median ${t.median} p95 ${t.p95} max ${t.max}`);
     };
     const views = async when => {
+      // (the regional camera, owner r0ze 2026-12-13 10:38: `max` = zoomed out as far as the camera goes; `edge-*` = at that
+      //  zoom, a pan pushed 1,000,000 world px out (clamped as a person's pan is); `far` = the farView the opening uses)
       await page.evaluate(() => { const m = globalThis.__wyllsMap; m.setView(m.farView(), {}); m.cam.finish?.(); });
       await shoot(`${when}-world`);
-      await page.evaluate(() => { const m = globalThis.__wyllsMap; m.setView({ zoom: 0.0001 }, {}); m.cam.finish?.(); });
+      await page.evaluate(() => { const m = globalThis.__wyllsMap; m.setView({ zoom: 0.0001 }, { clamp: true }); m.cam.finish?.(); });
       await shoot(`${when}-farthest`);
+      for (const [name, x, y] of [['edge-e', 1e6, 0], ['edge-w', -1e6, 0], ['edge-n', 0, -1e6], ['edge-s', 0, 1e6]]) {
+        await page.evaluate(([x, y]) => { const m = globalThis.__wyllsMap; m.setView({ x, y, zoom: 0.0001 }, { clamp: true }); m.cam.finish?.(); }, [x, y]);
+        await shoot(`${when}-${name}`);
+      }
       await page.evaluate(() => { const m = globalThis.__wyllsMap; m.setView({ x: 1e6, y: -2e5, zoom: 0.55 }, { clamp: true }); m.cam.finish?.(); });
       await shoot(`${when}-z055-edge`);
       await page.evaluate(() => { const m = globalThis.__wyllsMap; m.setView({ x: -1e6, y: 1e6, zoom: 0.3 }, { clamp: true }); m.cam.finish?.(); });

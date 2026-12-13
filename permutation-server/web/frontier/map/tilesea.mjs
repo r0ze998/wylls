@@ -53,7 +53,8 @@ export function tileHash(q, r, salt = 0) {
  * infinite-zoomout (owner r0ze 2026-12-13 08:04: "the zoomed-out whole map is not an infinite map yet, it has a weird
  * shape"): the sea OUT OF SIGHT (the chart's paper with its wave strokes, and the muted sea seen before) does not end in
  * a line. From the coast outwards its paint thins away into the endless sea (map/surround.mjs) over the band's width —
- * all of it kept along the coast, none from `to` hex steps on —, and where it thins wanders with the place (two octaves
+ * already part gone on the coast itself (manager 10:20: no darker rim along the core's outline; the chart draws the
+ * coast's ink on the sea's side), none from `to` hex steps on —, and where it thins wanders with the place (two octaves
  * of seeded value noise, `wander` hex steps either way, features ~5 and ~1.6 tiles across), so its outer edge is no
  * offset copy of the land's outline and no scallop per hex. `cut`: whatever the wander, nothing is left past `cut[1]`
  * (the band's ragged last tiles: SEA_BAND.far).
@@ -64,7 +65,7 @@ export function tileHash(q, r, salt = 0) {
  * revealed. A tile's survey level is read only for "in sight or not" (a sea tile in sight keeps its whole paint).
  * (Supersedes im-fade #709's one-hex radial wear; its four call sites in map/sprites.mjs are kept.)
  */
-export const SEA_VEIL = Object.freeze({ from: 0.75, to: 2.45, wander: 0.7, cut: Object.freeze([2.05, 2.85]), cell: 0.34 });
+export const SEA_VEIL = Object.freeze({ from: -0.6, to: 1.3, wander: 0.7, cut: Object.freeze([1.4, 2.4]), cell: 0.34 });
 const vhash = (a, b, c) => tileHash(a, b, c) / 4294967296;
 const vsmooth = t => t * t * (3 - 2 * t);
 const vstep = (a, b, x) => (x <= a ? 0 : x >= b ? 1 : vsmooth((x - a) / (b - a)));
