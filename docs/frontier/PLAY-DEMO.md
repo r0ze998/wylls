@@ -1,7 +1,14 @@
-# How to play the walletless demo
+# How to play the demo
 
-The demo is one web page: **https://r0ze998.github.io/wylls/**. It needs no wallet, no sign-up and no install. Nothing
-is sent to a chain or a server. You play a small sample world that runs in your browser, on the real Wylls page.
+The demo is one web page: **https://r0ze998.github.io/wylls/**. It is free and needs no sign-up and no install. Nothing
+you do is sent to a server. You play a small sample world that runs in your browser, on the real Wylls page.
+
+**Which game the address opens** (solo MVP PR 6, #720; `permutation-gateway/demo/src/warmode.mjs`). The plain address
+now opens the **War**: a 75-turn match against five AI rulers, with the five win paths compressed and no bandit camps,
+no travelers and no castle waves (`permutation-gateway/screens/demowar.mjs`). **This guide describes the older demo,
+which is still there at `https://r0ze998.github.io/wylls/?classic=1`** — add `?classic=1` wherever this guide gives the
+page's address or an address switch. The two games keep separate saves. `?seed=N` (the War's "play the same war" link)
+opens the War with that seed, unless the address also has `?classic=1`. The War has no guide of its own here yet.
 Japanese: [PLAY-DEMO.ja.md](PLAY-DEMO.ja.md). How the demo is built and hosted: [permutation-gateway/demo/README.md](../../permutation-gateway/demo/README.md).
 
 Matches main as of 2026-12-10 (main 83cc44516, through #692, merge trains 1–19: #389, #392, #421, #426, #429, #432, #433, #436, #440, #444, #446, #448, #450, #454, #455, #458, #462, #463, #465, #466, #469, #476, then #480, #484, #485, #488, #489, #492, #493, #496, #500, #502, #504, #508, #511, #513, #515, #517, #525, #526, #531, #532, #536, #544, then #565, #572, #578, #581, #594, #595, #604, #613, #619, #620, then #507, #512, #514, #530, #535, #632, #630, #631, #641, #643, #647, #646, #625, #626, #634, #649, #652, #654, then #661 are in; §5c and §5d describe the tile looks, the water, the sea, the weather, the big buildings and the battle playback (#579, #613, #622, #625, #629, #631, #634, #643, #649, #652); train 13 (#660: #659, tests only) and train 15 (#664: #662, docs only) change nothing described here; train 14 (#663: #661 fix-lp83) is in section 2 "After the result", sections 3 and 3a and section 7a (the result screen's first focus on a short screen, "Your village is placed", the guide's count for a village by a lake, the map keys above the village bar on a wide screen); trains 16–19 (#676: #668, #665; #681: #669, #671, #670, #556, #568, #674, #666; #684: #503, #569, #588, #522, #537, #541, #542; #692: #677, #679, #682) are in sections 2, 2a, 2c, 3, 3a, 5a, 5b, 5c, 6 and 7a (the opening zoom, the goal card's title row, the nation sigils on the map marks, the Travelers button's rules, the turn's captions folded by village, the map's captions and name plates clear of the HUD and the goal card, the wait panel after the result, standing pieces cut at the fog's edge, the nation picker's taps on a phone held sideways, the leader figure's spot, the looks only you see, `?villagelife=on`, notices clear of the open drawer's buttons (#522), the first-building drawer at the build card and no great-work banner behind the result with effects off (#670); #668 and #671 are tests and a focus fix with nothing new to read here, #669 is docs only, #568 is local play only: PLAY-LOCAL.md); section 7a describes the keys, the goal card's and the drawer's keyboard focus and the result screen's (#458, #460, #462, #466, #469)). Every number below is read from the code:
@@ -156,7 +163,7 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
 - **Before you pick a nation** the card shows the pick sentence and the same "Win by ONE path …" line.
   The picker's note ends with "A game takes about 15–25 minutes." — not the join close ("Joining is open until turn
   756 (about 2 h 20 min left)"), which a newcomer read as the game's length (owner Q-LP64-2 (a), loop-play64 FT-1;
-  `seasonterms.mjs` `deadlineLine`). A closed join is still said; the wallet and devnet pages keep the join line.
+  `seasonterms.mjs` `deadlineLine`). A closed join is still said; the real world's pages keep the join line.
 - **Each rival nation favours one path** (`NATION_PATHS`, by nation): Aster diplomacy (the world council), Borealis science, Cinder
   the great work, Dunmar exploration, Ember science, Fjordal the great work. No nation favours the flag castles; the castle **leader** (the nation two along
   from yours, §2a) marches every castle wave whatever path it favours. The other paths' rivals are listed in their
@@ -1013,7 +1020,7 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   at most +2, for every copy on the tile. A neighbour built later adds its +1 from the turn it is finished. The lens
   shows it ("Mint here: Gold +7/h"), and a tile beside a Mint or a Library says what it would add there
   ("(next door: Gold +1/h)").
-- **Lakes help** (water rules, #630, owner Q-TW-1 (b); the walletless demo only — devnet and local play do not have
+- **Lakes help** (water rules, #630, owner Q-TW-1 (b); this demo only — the real world and local play do not have
   them): each **lake tile within 2 tiles of a village** gives that village **+1 food an hour, at most +3**; a **Farm on a
   tile next to a lake +2 food** an hour and a **Mint next to a lake +1 gold** an hour, for every copy on the tile. The
   Build list shows it in the sum ("Food +17 (12 + 3 grassland + 2 lake)"), a lake tile's card says it ("Lake: villages
@@ -1074,7 +1081,7 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   same tile art as yours, in their nation's roof colour, without your gold ring and slightly dimmed — only on tiles in
   sight now (the fog is unchanged; a village seen before shows its remembered picture without them). A building on a
   village's own tile is drawn as that village's annex. **Their village's card names them** while it is in sight:
-  "Buildings: Library" / "Buildings: Quarry ×2, Library". Devnet and local play keep today's automatic pictures.
+  "Buildings: Library" / "Buildings: Quarry ×2, Library". The real world and local play keep today's automatic pictures.
 - **Bigger building art** (village-bld-wire, owner r0ze 2026-12-08 20:15): each building is drawn big on its tile
   from the village-bld-art sprites (Blender, `art/buildings2/`), loaded after the page (not in the first-load script).
   Tier 1 → 2 → 3 adds structures and spreads to the hex edge; the village tile grows outskirts behind the village at
@@ -1238,9 +1245,9 @@ the world's record is the same with every switch below on or off (`map/tileswitc
   Mint and Library drawn large on their tiles, more of each with tier 1 → 2 → 3. `?bld2=off` shows the earlier
   code-drawn pictures.
 - **Where this shows.** Regions, the decoration of §5b, the path buildings, the ambient effects, the sea and the
-  river, the weather, the big buildings and the bigger buildings are in this demo only (owner Q-TP-2: the live devnet page only after r0ze has looked again; Q-VB-4 (a)).
+  river, the weather, the big buildings and the bigger buildings are in this demo only (owner Q-TP-2: the real world's page only after r0ze has looked again; Q-VB-4 (a)).
   The edges too: they live in the map's own painter, but it draws them only when the demo's entry asks for them
-  (`enableTileEdges()` in `demo/src/page-app.mjs`; manager 2026-12-08 22:56). Local play and the devnet page draw the
+  (`enableTileEdges()` in `demo/src/page-app.mjs`; manager 2026-12-08 22:56). Local play and the real world's page draw the
   ground exactly as before the tile work.
 - **Switches.** Add one to the page's address (`…/wylls/?tiles=off`; join several with `&`). `off` or `0` switches
   off. Each only removes pictures.
@@ -1523,8 +1530,8 @@ Nothing is saved or replayed then.
 
 ## 10. What the demo is not
 
-- **Not the devnet world.** Nothing is signed by a real wallet, no SOL is used, and no other player is in your world.
-  The devnet game is [PLAY-DEVNET.md](PLAY-DEVNET.md); the full local game is [PLAY-LOCAL.md](PLAY-LOCAL.md).
+- **Not the real world.** Nothing you do leaves your browser, nothing costs anything, and no other player is in your
+  world. The real world's guide is [PLAY-DEVNET.md](PLAY-DEVNET.md); the full local game is [PLAY-LOCAL.md](PLAY-LOCAL.md).
 - **Some rules exist only in the demo:**
   - the castles, the waves and the result screen;
   - the five win paths as they are here: science compressed (a tech costs 60, its effect is not applied), the great
@@ -1565,12 +1572,13 @@ Pages build; empty = none of this shows), three places offer to go there (owner 
 
 The press opens the real world in the same tab (the demo's save stays in this browser). It carries two things only: the
 language you played in and the nation you played (address fragment `#wylls-from=demo&nation=N&lang=xx`; a fragment is
-never sent to a server). It carries nothing of the demo's guest key — that key is the page's test Dev Wallet with a fixed
+never sent to a server). It carries nothing of the demo's guest key — that key is the page's built-in test key with a fixed
 seed, the same for every guest, and it never leaves the demo — nor the save, the world or the result.
 
 On the real world's page you see your language, your nation already chosen on the nation screen ("Welcome from the demo.
-Cinder is chosen, as in the demo; press another banner to change it.") and **no wallet**. The join without a wallet is
-paid by the operator (item 25-1) and is **not open yet**: the button "Join Cinder" stays off, and the line says "Joining
-without any setup is not open yet. Until it opens, you can join with a wallet." The wallets show only after "Join with a
-wallet instead". The fragment leaves the address bar at once, so a reload or a copied address is an ordinary visit.
+Cinder is chosen, as in the demo; press another banner to change it.") and **nothing to set up**. That join without any setup is
+paid by the operator (item 25-1) and is **not open yet**: the button "Join Cinder" stays off, and the real world's page
+says so in its own words: "Joining without any setup is not open yet. Until it opens, you can join with a wallet." The
+other way to join shows only after its button "Join with a wallet instead" (both lines are that page's, not the
+demo's). The fragment leaves the address bar at once, so a reload or a copied address is an ordinary visit.
 
