@@ -125,6 +125,11 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) for
   check(j?.ok === true, `[${tag}] joined nation 1 by the world's keyless test join`);
   await turns(12);
   await sleep(1500);
+  // (pot-pr4 CI fix, 12-14: the first village's welcome — the drawer's 'home' sheet, FS.homeGrant — opens when the page's
+  //  poll first sees the joined village: 0.3–1.1 s after the join locally, later on a slow runner. The close below ran
+  //  before it there and the welcome then stood open: "drawer closed (open) … card 166–289". Wait for it (≤ 10 s; a world
+  //  where it never comes goes on as before), so the close is not raced; what is checked after it is unchanged.)
+  await page.waitForFunction(() => document.getElementById('panel')?.dataset.kind === 'home', null, { timeout: 10_000 }).catch(() => {});
   for (let i = 0; i < 3 && await page.evaluate(() => document.getElementById('panel')?.dataset.drawer === 'open'); i++) { await page.evaluate(() => document.querySelector('[data-act="drawer-close"]')?.click()); await sleep(400); }
   await page.evaluate(() => document.querySelector('.hand [data-act="hand-close"]')?.click());
   // earlier notices away (dismissed by the page's own ×), so the tall one is the one shown
