@@ -417,7 +417,7 @@ export function personaStats(live, g) {
     says: log.filter(x => x.kind === 'say').length, pacts: log.filter(x => x.kind === 'pact' || x.kind === 'truce').length,
     joints: log.filter(x => x.kind === 'joint-came' || x.kind === 'joint-missed').map(x => x.kind),
     winners: g.result.nations, shared: g.result.nations.length > 1, T: T(g.result.bell), timeout: !!g.result.timeout,
-    share: shareStats(log, g) };
+    share: shareStats(log, g), weigh: (live.war?.personas?.()?.weigh ?? []).map(x => ({ ...x })) };
 }
 
 /**
@@ -441,7 +441,10 @@ export function shareStats(log, g) {
   for (const pair of open.values()) { for (const n of pair) kept[n]++; ends.standing++; }
   const f = g.pact?.fulfil ?? [];
   const check = f.length === 6 && f.every((r, n) => r.formed === formed[n] && r.fulfilled === kept[n] && r.broke === broke[n] && r.fulfilled + r.broke === r.formed);
-  return { by: { 20: per(20), 35: per(35), 50: per(50) }, noShare: per(20).noShare, ends, fulfil: f.map(r => ({ ...r })), check,
+  // (Pot PR 3: every alliance offer — from, to, share, accepted — and every betrayal's share, for the per-persona tables)
+  const accIds = new Set(log.filter(x => x.kind === 'accept' && x.what === 'ally').map(x => x.offer));
+  const list = offers.map(x => [x.a, x.b, x.share, accIds.has(x.offer) ? 1 : 0]), broken = log.filter(x => x.kind === 'betray' && x.what === 'ally').map(x => [x.a, x.share ?? null]);
+  return { by: { 20: per(20), 35: per(35), 50: per(50) }, noShare: per(20).noShare, ends, fulfil: f.map(r => ({ ...r })), check, list, broken,
     rep: g.pact?.rep ?? null, paidShares: g.pot?.shares ?? [], moved: (g.pot?.shares ?? []).length ? (s => g.pot.paid.map((x, n) => x - s[n]))(splitPot(g.pot.total, g.pot.winners, g.pot.seats)) : null };
 }
 
@@ -465,6 +468,29 @@ export function shareSummary(out) {
     for (const r of rows) r.personaStats.personas.forEach((p, x) => { if (p !== id) return; const t = S(r).fulfil[x]; if (t) { fo += t.formed; fu += t.fulfilled; br += t.broke; } const rp = S(r).rep?.[x]; if (rp?.rate !== null && rp?.rate !== undefined) rates.push(rp.rate); if (rp) ms.push(rp.matches); });
     const mm = a => (a.length ? `${Math.min(...a)}–${Math.max(...a)}` : '-');
     L.push(`| ${id ?? 'the player (scripted)'} | ${fo} | ${fu} | ${br} | ${fo ? pct(fu, fo) : '-'} | ${mm(rates)} | ${mm(ms)} |`);
+  }
+  // (Pot PR 3) the shares each persona offered, and what it accepted as the one asked; the betrayals by the share broken
+  const IDS = ['oathkeeper', 'opportunist', 'backstabber', 'avenger', 'expander', 'mediator', null];
+  L.push('\n| persona | offered 20 / 35 / 50 (as proposer) | accepted 20 / 35 / 50 (as the one asked: accepted ÷ received) | betrayals of a 20 / 35 / 50 alliance |\n|---|---|---|---|');
+  for (const id of IDS) {
+    const off = { 20: 0, 35: 0, 50: 0 }, rec = { 20: 0, 35: 0, 50: 0 }, acc = { 20: 0, 35: 0, 50: 0 }, br = { 20: 0, 35: 0, 50: 0 };
+    for (const r of rows) {
+      const ps = r.personaStats.personas;
+      for (const [a, b, sh, ok] of S(r).list ?? []) { if (ps[a] === id && off[sh] !== undefined) off[sh]++; if (ps[b] === id && rec[sh] !== undefined) { rec[sh]++; acc[sh] += ok; } }
+      for (const [a, sh] of S(r).broken ?? []) if (ps[a] === id && br[sh] !== undefined) br[sh]++;
+    }
+    const to = off[20] + off[35] + off[50];
+    L.push(`| ${id ?? 'the player (scripted)'} | ${[20, 35, 50].map(k => `${off[k]} (${to ? Math.round(100 * off[k] / to) : 0} %)`).join(' / ')} | ${[20, 35, 50].map(k => `${acc[k]}/${rec[k]} = ${rec[k] ? Math.round(100 * acc[k] / rec[k]) : '-'} %`).join(' / ')} | ${br[20]} / ${br[35]} / ${br[50]} |`);
+  }
+  // (Pot PR 3) how often the pot and the shown rate TURNED a decision (the same decision without them)
+  L.push('\n| persona | alliance answers | turned by the pot + record: to yes / to no | breaks the pot term caused / prevented |\n|---|---|---|---|');
+  for (const id of IDS.filter(Boolean)) {
+    let ans = 0, toYes = 0, toNo = 0, br = 0, kept = 0;
+    for (const r of rows) for (const x of r.personaStats.weigh ?? []) {
+      if (r.personaStats.personas[x.nation] !== id) continue;
+      if (x.what === 'answer') { ans++; if (x.flip) { if (x.yes) toYes++; else toNo++; } } else if (x.what === 'break') { if (x.broke) br++; else kept++; }
+    }
+    L.push(`| ${id} | ${ans} | ${toYes} / ${toNo} | ${br} / ${kept} |`);
   }
   const standing = rows.filter(r => S(r).paidShares.length), paid = standing.filter(r => (S(r).moved ?? []).some(x => x !== 0));
   L.push(`\n- decided before the last bell (T < 60): ${rows.filter(r => r.personaStats.T < 60).length}/${n}; with alliances (shares) standing at the result: ${standing.length}/${n}; of them a WINNER's share moved Demo USDC to its ally: ${paid.length}/${n}`);

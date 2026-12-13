@@ -135,17 +135,18 @@ test('fulfilment counting (spec ch.3): kept unless you betrayed it — betrayal,
 
 // ------------------------------------------------------------------ the AI's shares and the simulated past
 test('the personas\' shares: every offer has one; higher shares are accepted more often; deterministic', () => {
+  // (Pot PR 3 replaced Pot PR 2's offer weights with shareOffer — test/web-frontier-war-pot-ai.test.mjs has its rules)
   for (const id of PE.PERSONA_IDS) {
     const w = PE.PERSONA_SHARE[id];
     assert.ok(w, id);
-    assert.equal(w.offer.reduce((a, b) => a + b, 0), 100, id);
+    assert.equal(w.taste.length, 3, id);
     const got = new Set(Array.from({ length: 100 }, (_, r) => PE.shareChoice(id, r)));
     for (const s of got) assert.ok(PA.SHARE_PCTS.includes(s), `${id} ${s}`);
     assert.equal(PE.shareChoice(id, 37), PE.shareChoice(id, 37));
     const base = { kind: 'ally', opinion: 0, roll: 0, from: 1, T: 40 };
     const s20 = PE.acceptScore(id, { ...base, share: 20 }), s35 = PE.acceptScore(id, { ...base, share: 35 }), s50 = PE.acceptScore(id, { ...base, share: 50 });
     assert.ok(s20 < s35 && s35 < s50, `${id}: ${s20} < ${s35} < ${s50}`);
-    assert.equal(s35, PE.acceptScore(id, base), '35 % is the standard (no pull)');
+    assert.equal(s35, PE.acceptScore(id, base), '35 % is the standard (no pull with no board and no record known)');
     assert.equal(PE.acceptScore(id, { ...base, kind: 'truce', share: 50 }), PE.acceptScore(id, { ...base, kind: 'truce' }), 'a truce has no share');
   }
   assert.equal(PE.shareChoice('nobody', 5), 35);
