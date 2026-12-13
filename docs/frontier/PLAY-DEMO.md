@@ -40,7 +40,7 @@ minutes on the demo's game clock. The first turn begins 3 seconds after the page
 While the page builds its first screen (about 1–2 s), it shows a plain cover — the mark and "Opening the world…" —
 and the cover goes in one step once that screen has come to rest, so nothing you see moves while it loads
 (`demo/src/loadcover.mjs`; at the latest after 8 s; fix-loop43). The Travelers and Relations buttons and the camp
-markers are already in place under the cover. A tap while the cover stands lands on the cover and does nothing (fix-408b).
+markers are already in place under the cover, and the cover waits until the buttons have come to rest too (fix-trav-label-shift). A tap while the cover stands lands on the cover and does nothing (fix-408b).
 The keyboard reaches nothing under it either (the browser's own shortcuts — keys with Ctrl, ⌘ or Alt, and the F
 keys: reload, find, zoom — still work): the cover holds the focus, so Tab, Enter and Space reach no button, and a
 screen reader reads only the cover ("Opening the world…", a status) until it goes (fix-cover-keyboard). If something under the
