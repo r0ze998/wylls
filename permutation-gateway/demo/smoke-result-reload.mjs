@@ -11,7 +11,8 @@
 //
 //   node smoke-result-reload.mjs [--dir dist] [--view 390x844,1440x900,667x375] [--lang en,ja] [--origin URL --prefix /wylls/]
 //                                [--query war=1] [--mute-game]
-//   --query (solo-war-p5): the page's query on every load (`war=1`: the war — its result screen is the war's four parts,
+//   --query (solo-war-p5): the page's query on every load (solo-war-p6: on a bundle built with the war as its default the
+//     bare address is the war already, and `classic=1` the old demo) (`war=1`: the war — its result screen is the war's four parts,
 //     warresult-hud.mjs: a taller card, so its first focus follows resultFirstFocus at every size (the headline where
 //     "Keep looking" is not in the card's view with it), and its Tab ring has the parts' own buttons too).
 //   --mute-game (solo-war-p5, r0ze 2026-12-08 20:12): the game's own sound off too (fx/audio.mjs MUTE_KEY, the music and
@@ -100,7 +101,10 @@ const FIRST = () => {
   return l.getBoundingClientRect().bottom - h.getBoundingClientRect().top + 16 > card.clientHeight ? 'demo-result-title' : 'dr:look';
 };
 const browser = await chromium.launch(muted({ headless: true }));
-const WAR = /(^|&)war=1(&|$)/.test(opt.query);
+// (solo-war-p6: the bare address plays the war when the bundle was built with the war as its default — build.mjs
+//  --default-mode, embedded in the world bundle's config —; ?classic=1 the old demo, ?war=1 / ?seed=N the war: warmode.mjs)
+const DEFAULT_WAR = /defaultMode:"war"/.test(await readFile(join(resolve(opt.dir), 'frontier', 'demo-world.js'), 'utf8').catch(() => ''));
+const WAR = /(^|&)war=1(&|$)/.test(opt.query) || (!/(^|&)classic=1(&|$)/.test(opt.query) && (DEFAULT_WAR || /(^|&)seed=\d+(&|$)/.test(opt.query)));
 const MUTE_GAME = () => { try { localStorage.setItem('ps-ffx:v1', JSON.stringify({ v: 1, muted: true })); localStorage.setItem('wylls-bgm:v1', JSON.stringify({ v: 1, on: false })); localStorage.setItem('wylls-bell:v1', JSON.stringify({ v: 1, on: false })); } catch { /* no storage: nothing plays either */ } };
 for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) {
   const [vw, vh] = view.split('x').map(Number), phone = vw < 1000, sideways = phone && vw > vh, tag = `${view} ${lang}`;
