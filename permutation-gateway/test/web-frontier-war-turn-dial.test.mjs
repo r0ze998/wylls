@@ -172,3 +172,29 @@ test('which places of a text name a turn', () => {
   assert.match(app, /dialMarkup\(FS\.clock \? stoppedChip\(matchChip\(bellChip\(FS\.clock, now\)\), FS\.worldEnded\) : null\)/);
   assert.match(app, /const chipNow = FS\.clock \? matchChip\(bellChip\(FS\.clock, now\)\) : null;/);
 });
+
+// verify-war-turn-dial (Q-WTD-1 ★(a) "no countdown"): before the first village the dial said "Before start" over a ring
+// that still drained and turned amber with every turn of the sample world, and the English words ran onto its stroke.
+test('before the war\'s first village the dial\'s ring counts nothing down either', () => {
+  const app = src('../../permutation-server/web/frontier/app.mjs'), css = src('../../permutation-server/web/frontier/frontier.css');
+  // the tick's own test: the dial's state of the meter it draws (hud.bellModel is a chip with `frac` and `urgency`)
+  assert.match(app, /\n    const wait = !over && \['unknown', 'before'\]\.includes\(chipMatch\(matchChip\(m\)\)\?\.state\);\n    const urgency = over \|\| wait \? 'calm' : m\.urgency;\n/);
+  assert.match(app, /setProperty\('--f', over \? '0\.000' : wait \? '1\.000' : m\.frac\.toFixed\(3\)\);/, 'the ring stands empty (--f 1: nothing of the arc drawn)');
+  assert.match(app, /if \(\(pill\.dataset\.wait \?\? ''\) !== \(wait \? '1' : ''\)\) pill\.dataset\.wait = wait \? '1' : '';/);
+  assert.match(css, /\n\.dial\[data-wait="1"\] \.dial-left \{ font-size: 11px; letter-spacing: -\.01em; \}\n/, 'and "Before start" stays inside it');
+  assert.match(css, /\.dial-arc \{[^}]*stroke-dashoffset: calc\(var\(--f, 0\) \* 100px\)/, '--f 1 is the empty ring');
+  const meter = (bell, extra = {}) => ({ bell, secondsLeft: 40, beforeGenesis: false, ended: false, frac: 0.93, urgency: 'warn', ...extra });
+  const waits = m => ['unknown', 'before'].includes(chipMatch(matchChip(m))?.state);
+  try {
+    setMatch(null);
+    assert.equal(waits(meter(42)), false, 'the classic demo, a real world: the ring as it was');
+    setMatch({ known: false });
+    assert.equal(waits(meter(42)), true, 'the war\'s record not read yet');
+    setMatch({ posted: null, of: 75 });
+    assert.equal(waits(meter(42)), true, 'no first village yet');
+    assert.equal(waits({ bell: null, secondsLeft: null, frac: 0, urgency: 'calm' }), false, 'no clock: nothing to say');
+    setMatch({ posted: POSTED, of: 75 });
+    assert.equal(waits(meter(POSTED)), false, 'the match is on: the ring drains with its turns');
+    assert.equal(waits(meter(POSTED + 80)), false);
+  } finally { setMatch(null); setTurnSlot(null); }
+});

@@ -3306,9 +3306,15 @@ function renderHudTick(now) {
   if (pill) {
     // (fix-lp75, Q-LP75-4 ★(a): after the demo's result the ring stops draining and never turns urgent — overChip)
     const over = !!demoEnded(FS);
-    if (pill.dataset.urgency !== (over ? 'calm' : m.urgency)) pill.dataset.urgency = over ? 'calm' : m.urgency;
-    $('bell-fill')?.style.setProperty('--f', over ? '0.000' : m.frac.toFixed(3));
+    // (verify-war-turn-dial, Q-WTD-1 ★(a) "no countdown": before the war's first village — and while its record is being
+    //  read — the dial says 「開始前」 / "Before start" and its ring counts nothing down either: it stands empty and calm
+    //  (it drained and turned amber with every turn of the sample world under those words); frontier.css [data-wait])
+    const wait = !over && ['unknown', 'before'].includes(chipMatch(matchChip(m))?.state);
+    const urgency = over || wait ? 'calm' : m.urgency;
+    if (pill.dataset.urgency !== urgency) pill.dataset.urgency = urgency;
+    $('bell-fill')?.style.setProperty('--f', over ? '0.000' : wait ? '1.000' : m.frac.toFixed(3));
     if ((pill.dataset.over ?? '') !== (over ? '1' : '')) pill.dataset.over = over ? '1' : '';
+    if ((pill.dataset.wait ?? '') !== (wait ? '1' : '')) pill.dataset.wait = wait ? '1' : '';
   }
   // The screen edge warns only while a march is being composed (the bell closes its arrival choice).
   const body = globalThis.document?.body;
