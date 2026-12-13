@@ -45,7 +45,7 @@ export const RESULT_TEXT = {
     ev: {
       pact: (a, b, _, e) => `${a} and ${b} allied${e?.share ? ` (${e.share}% share)` : ''}`, truce: (a, b) => `${a} and ${b} made a truce`, extend: (a, b) => `${a} and ${b} extended their alliance`,
       'joint-came': (a, b) => `${b} came to ${a}'s joint attack`, 'joint-missed': (a, b) => `${b} missed ${a}'s joint attack`,
-      betray: (a, b, _, e) => `${a} betrayed ${b}${e?.share ? ` — the ${e.share}% share is void` : ''}${e?.rate ? ` · ${a}: ${rateWord(e.rate.from)} → ${rateWord(e.rate.to)}` : ''}`,
+      betray: (a, b, _, e) => `${a} betrayed ${b}${e?.share ? ` — the ${e.share}% share is void` : ''}${rated(e) ? ` · ${a}: ${rateWord(e.rate.from)} → ${rateWord(e.rate.to)}` : ''}`,
       expire: (a, b, _, e) => `${a} and ${b}'s alliance ran out${e?.share ? ` (the ${e.share}% share ended)` : ''}`,
       exiled: a => `${a} was exiled for 10 turns`, 'last-bell': (_, __, ___, e) => `The last bell: every pact ended${e?.shares ? ` — ${e.shares} share${e.shares === 1 ? '' : 's'} void` : ''}`,
       near: (a, _, p) => `${a} neared a win by ${PATHS.en[p] ?? p}`, check: (a, _, p) => `${a} was one step from a win by ${PATHS.en[p] ?? p}`,
@@ -69,7 +69,7 @@ export const RESULT_TEXT = {
     ev: {
       pact: (a, b, _, e) => `${a}と${b}が同盟${e?.share ? `（取り分${e.share}%）` : ''}`, truce: (a, b) => `${a}と${b}が停戦`, extend: (a, b) => `${a}と${b}が同盟を延長`,
       'joint-came': (a, b) => `${b}が${a}の共同攻撃に来た`, 'joint-missed': (a, b) => `${b}は${a}の共同攻撃に来なかった`,
-      betray: (a, b, _, e) => `${a}が${b}を裏切った${e?.share ? `。取り分${e.share}%は無効` : ''}${e?.rate ? `・${a}：${rateWord(e.rate.from)} → ${rateWord(e.rate.to)}` : ''}`,
+      betray: (a, b, _, e) => `${a}が${b}を裏切った${e?.share ? `。取り分${e.share}%は無効` : ''}${rated(e) ? `・${a}：${rateWord(e.rate.from)} → ${rateWord(e.rate.to)}` : ''}`,
       expire: (a, b, _, e) => `${a}と${b}の同盟が期限切れ${e?.share ? `（取り分${e.share}%は終了）` : ''}`,
       exiled: a => `${a}が10ターン追放された`, 'last-bell': (_, __, ___, e) => `最後の鐘：すべての協定が終わった${e?.shares ? `（取り分${e.shares}件は無効）` : ''}`,
       near: (a, _, p) => `${a}が${PATHS.ja[p] ?? p}で勝利に接近`, check: (a, _, p) => `${a}が${PATHS.ja[p] ?? p}で勝利まであと一手`,
@@ -80,6 +80,9 @@ export const RESULT_TEXT = {
 };
 /** A rate in a sentence: "74%" (or "—" without one). */
 const rateWord = r => (Number.isInteger(r?.rate) ? `${r.rate}%` : '—');
+/** (verify-pot-stack-4-6) A betrayal's rate words are said only when the betrayer HAS a rate on one side at least: the player's
+ *  own seat has none during the war (0 matches, Q-POT5-5 a), and "Cinder: — → —" says nothing. */
+const rated = e => !!e?.rate && (Number.isInteger(e.rate.from?.rate) || Number.isInteger(e.rate.to?.rate));
 /** The result's pot words: " — took the pot (100); shares paid: A → B 35% (35)" — bare numbers, no currency word (filming mode too). */
 function potWords(p, l) {
   if (!p || !p.winners?.length) return '';

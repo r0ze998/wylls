@@ -256,6 +256,12 @@ test('the pot\'s story on the timeline: shares made, void at a betrayal (with th
     assert.match(WR.eventText(e, 'en', n => `N${n}`), new RegExp(`^N${e.a} betrayed N${e.b} — the ${e.share}% share is void · N${e.a}: \\d+% → \\d+%$`));
     assert.match(WR.eventText(e, 'ja', n => `N${n}`), new RegExp(`取り分${e.share}%は無効・N${e.a}：\\d+% → \\d+%$`));
   }
+  // (verify-pot-stack-4-6) a betrayer WITHOUT a rate — the player's own seat, 0 matches until the end — gets no rate words
+  // ("N2: — → —" said nothing); with a rate on one side the words stay
+  const norate = { kind: 'betray', a: 2, b: 4, share: 50, rate: { from: { rate: null, matches: 0 }, to: { rate: null, matches: 0 } } };
+  assert.equal(WR.eventText(norate, 'en', n => `N${n}`), 'N2 betrayed N4 — the 50% share is void');
+  assert.equal(WR.eventText(norate, 'ja', n => `N${n}`), 'N2がN4を裏切った。取り分50%は無効');
+  assert.match(WR.eventText({ ...norate, rate: { from: { rate: null, matches: 0 }, to: { rate: 67, matches: 1 } } }, 'en', n => `N${n}`), /· N2: — → 67%$/);
   assert.equal(ev.filter(e => e.kind === 'expire').length, log.filter(x => x.kind === 'expire' && x.what === 'ally' && x.pact !== undefined).length, 'every alliance that ran out');
   const lb = log.find(x => x.kind === 'last-bell');
   if (lb) { const e = ev.find(x => x.kind === 'last-bell'), k = lb.ended.filter(x => x.what === 'ally').length; assert.equal(e.shares ?? 0, k); if (k) assert.match(WR.eventText(e, 'en'), new RegExp(`${k} shares? void`)); }

@@ -55,6 +55,15 @@ export function flowRun(el, { still = false, step = FLOW_STEP_MS, setT = setTime
     for (const x of timers) clearT(x);
     for (let k = 0; k < steps; k++) light(k);
     el.dataset.pfDone = '1';
+    // (verify-pot-stack-4-6) the flow's own Skip LEAVES the page at the end, as the Mask-Off's Skip does (warresult-hud.mjs):
+    // hidden by style alone it stayed in the result screen's Tab ring (goalhud.mjs resultKeys: every button not disabled), and
+    // a Tab onto a hidden button moves nothing — from "Keep looking" the ring stood still. The focus it held goes to "Keep looking".
+    const skip = el.querySelector?.('[data-pf="skip"]');
+    if (skip) {
+      const doc = el.ownerDocument, had = !!doc && doc.activeElement === skip;
+      skip.remove?.();
+      if (had) doc.querySelector?.('#demo-result [data-dr="look"]')?.focus?.({ preventScroll: true });
+    }
     const n = then; then = null; n?.();
   };
   el?.addEventListener?.('click', e => { if (e.target?.closest?.('[data-pf="skip"]')) { e.preventDefault(); finish(); } });

@@ -3,7 +3,7 @@
 // the shore, reefs and shoals along it, a delta where the river comes out. VISUAL ONLY: the sea lies in the first
 // ring that is not open (no province, no record, no rule there) and the river is the painter's river art on land
 // tiles; nothing the world, the kernel or the rules read changes. Part of the lazy chunk (pathfx-lazy.mjs).
-// `?tilesea=off` (or `?tiles=off`): bare paper past the land, no river, as before.
+// `?tilesea=off` (or `?tiles=off`): the endless uncharted sea (map/surround.mjs) right past the land, no river.
 import { createTileSea } from '../../../permutation-server/web/frontier/map/tilesea.mjs';
 import { tileSwitchOff } from '../../../permutation-server/web/frontier/map/tileswitch.mjs';
 
