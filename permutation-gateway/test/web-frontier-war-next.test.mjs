@@ -72,6 +72,10 @@ test('a real war world at T0: guide → idle village → win-path actions → pi
   const rank = s.map(x => N.ORDER.indexOf(x.kind));
   assert.deepEqual(rank, [...rank].sort((a, b) => a - b), 'never out of r0ze\'s order');
   assert.equal(N.moreOf(s), 7, 'every other step but "watch"');
+  // (verify-war-next-button, Q-WNB-3 ★ (a): "watch" takes the camera to the player's own village when the page reads one —
+  //  the nation's flag castle, another province, only without it)
+  assert.deepEqual(N.nextSteps(g, page({ home: { p: -2, q: 2, tile: 39 } })).at(-1).target.camera, { p: -2, q: 2, tile: 39 }, 'watch: the own village');
+  assert.deepEqual(N.nextSteps(g, page()).at(-1).target.camera, N.seatOf(g, g.player), 'watch without a village read: the own castle');
   // (no pact opportunity before T10: alliances open at turn 10)
   assert.equal(s.some(x => x.kind === 'pact'), false);
   const html = N.buttonHtml(s, 'ja');

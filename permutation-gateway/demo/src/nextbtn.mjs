@@ -107,6 +107,7 @@ export function seatOf(g, n) {
  *   paths       the goal card's path buttons that can be pressed now: `[{dg, path, text}]`
  *   guess       the guess pins' state (warresult-hud.mjs __wyllsWarResult.guess()), or null
  *   secsLeft    seconds to the next turn, or null
+ *   home        the player's own village `{p, q, tile?}` (FS.holdings[0]) — the "watch" press's camera (Q-WNB-3 ★ (a)), or null
  *   name(n)     a nation's name
  * → `[{id, kind, sub?, label: {en, ja}, target: {camera?, card?}, open: {do, …}}]`. `open` says what a press does; every
  * `do` is in OPEN_DO (opens or focuses — never sends).
@@ -194,7 +195,9 @@ export function nextSteps(g, page = {}) {
   }
 
   // ---- watch until the next turn (it passes by itself)
-  add('watch', { id: 'watch', label: both(l => words(l).watch(page.secsLeft)), target: { camera: seatOf(g, me) }, open: { do: 'home' } });
+  // (verify-war-next-button: the camera goes to the player's OWN VILLAGE — Q-WNB-3 ★ (a) — not to the nation's flag castle,
+  //  which stands in another province; the castle only while no village is read)
+  add('watch', { id: 'watch', label: both(l => words(l).watch(page.secsLeft)), target: { camera: page.home ?? seatOf(g, me) }, open: { do: 'home' } });
   return out;
 }
 
@@ -324,7 +327,8 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
     let secsLeft = null;
     try { secsLeft = secsToTurn(summaryNow); } catch { secsLeft = null; }
     const go = q('[data-stable="join-go"]:not([disabled])');
-    return { joined, joinReady: shown(go), joinText: shown(go) ? (go.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 40) : '', guide, items, paths, guess: wr?.guess?.() ?? null, secsLeft, name };
+    const h0 = fs?.holdings?.[0], home = h0 && int(h0.p) && int(h0.q) ? { p: h0.p, q: h0.q, ...(int(h0.tile) ? { tile: h0.tile } : {}) } : null;
+    return { home, joined, joinReady: shown(go), joinText: shown(go) ? (go.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 40) : '', guide, items, paths, guess: wr?.guess?.() ?? null, secsLeft, name };
   }
 
   /** What the button never covers (beside the village sheet, read on its own). */
@@ -348,6 +352,12 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
     btn.classList.toggle('nb-compact', compact);
     btn.style.right = `${at.right}px`; btn.style.bottom = `${at.bottom}px`;
     away = at.hidden;
+    // (verify-war-next-button: a card of the village bar drawn OVER the button — a phone's build list stands above the sheet,
+    //  over the whole map: the button waits behind it, as behind the join drawer, and is out of the tab order meanwhile)
+    if (!away && !btn.hidden && btn.getClientRects().length) {
+      const b = btn.getBoundingClientRect(), over = doc.elementFromPoint?.((b.left + b.right) / 2, (b.top + b.bottom) / 2) ?? null;
+      if (over && !btn.contains(over) && over.closest?.('#hand-pop')) away = true;
+    }
     if (away) btn.hidden = true;
     if (list) placeList();
   }
@@ -537,7 +547,12 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
   }, true);
   win.addEventListener('resize', () => place());
   // (the sheet, the strip and the drawers move between polls: the place is measured again four times a second — rect reads only)
-  setInterval(() => { if (steps.length && !shown(q('#demo-result'))) { const was = btn.hidden; btn.hidden = false; place(); if (!away && was) btn.hidden = false; } }, 250);
+  const remeasure = () => { watchSizes(); if (steps.length && !shown(q('#demo-result'))) { const was = btn.hidden; btn.hidden = false; place(); if (!away && was) btn.hidden = false; } };
+  // (verify-war-next-button: the sheet and the strip also GROW by themselves — a notice line at a turn change; a size change is
+  //  measured before the next paint, so the button is never drawn over them for the rest of a quarter second)
+  const sized = new WeakSet(), ro = win.ResizeObserver ? new win.ResizeObserver(() => remeasure()) : null;
+  function watchSizes() { if (ro) for (const sel of ['#hand', '#demo-goal']) { const el = q(sel); if (el && !sized.has(el)) { sized.add(el); ro.observe(el); } } }
+  setInterval(remeasure, 250);
 
   const hooks = { steps: () => steps.map(s => ({ ...s })), press: i => run(steps[i ?? 0]), poll, list: () => openList() };
   globalThis.__wyllsNext = hooks;
