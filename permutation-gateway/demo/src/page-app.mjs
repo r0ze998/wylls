@@ -162,3 +162,6 @@ import { factionName } from '../../../permutation-server/web/frontier/fi18n.mjs'
 import { NATION_FILL } from '../../../permutation-server/web/frontier/palette.mjs';
 import { lang as pageLang } from '../../../permutation-server/web/lang.mjs';
 if (globalThis.document && WAR_PAGE) import('./warpact-hud.mjs').then(m => whenParsed(() => m.startWarPacts(document, { lang: pageLang, factionName, fill: NATION_FILL, sigil: rowSigil, flag: flagSvg, setDepartStamina, invalidate: fstate.invalidate, fx: pathFx, FS: fstate.FS }))).catch(() => {});
+// war-next-button (owner r0ze 2026-12-13 08:01, §4.2): the war's bottom-right "next step" button — a chunk of its own, war only (nextbtn.mjs)
+if (globalThis.document && WAR_PAGE) import('./nextbtn.mjs').then(m => whenParsed(() => m.startNextButton(document, { lang: pageLang, factionName, FS: fstate.FS, items: warNextItems, motion: warMotion }))).catch(() => {});
+import { attentionItems as warNextItems } from '../../../permutation-server/web/frontier/hud/hud.mjs';

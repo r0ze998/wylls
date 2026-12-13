@@ -161,12 +161,12 @@ await click('#demo-rel-panel [data-rel-act="close"]');
 check(await page.locator('#demo-rel-panel').isHidden(), 'Close puts the card away');
 
 // a reload keeps the save and the same village (nothing of the card is saved)
-const before = await page.evaluate(() => { try { return JSON.parse(localStorage.getItem('wylls-demo-save'))?.world ?? null; } catch { return null; } });
+const before = await page.evaluate(() => { try { return JSON.parse(localStorage.getItem(globalThis.__wyllsDemo?.save?.().key ?? 'wylls-demo-save'))?.world ?? null; } catch { return null; } });
 check(typeof before === 'string' && before.length > 0, `a save is kept (world ${before})`);
 await page.reload();
 let me2 = null;
 for (let i = 0; i < 200 && !(me2 = await world(w => w.summary().me).catch(() => null)); i++) await sleep(250);
-const after = await page.evaluate(() => { try { return JSON.parse(localStorage.getItem('wylls-demo-save'))?.world ?? null; } catch { return null; } });
+const after = await page.evaluate(() => { try { return JSON.parse(localStorage.getItem(globalThis.__wyllsDemo?.save?.().key ?? 'wylls-demo-save'))?.world ?? null; } catch { return null; } });
 check(after === before, `after a reload the save is the same world (${after})`);
 check(!!me2 && String(me2.village) === String(me.village), `after a reload the same village (${me2?.village})`);
 
