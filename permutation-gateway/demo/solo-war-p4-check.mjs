@@ -210,12 +210,12 @@ if (!opt['no-same']) {
   // A's save (its inputs) replayed by a second page with ?pathtiles=off and the player's Effects off: the replay must take
   // (restore 'resume', no ReplayMismatch) and reach the same world — the same result, the same logs (VISUAL ONLY)
   await sleep(700);
-  const blob = await page.evaluate(() => localStorage.getItem('wylls-demo-save'));
+  const blob = await page.evaluate(() => localStorage.getItem(globalThis.__wyllsDemo.save().key));   // (war-save-split: the war's own save key)
   const logsOf = X => X.live((w, b) => JSON.stringify([w.goal().result, w.pactLog(), w.diplomacyLog(), w.explorationLog(), w.economyLog(), w.scienceLog()].map(l => (Array.isArray(l) ? l.filter(x => !(x.bell >= b)) : l))), g.result?.bell ?? g.turn);   // (before the result's own bell: the save is written ~0.6 s behind)
   const la = await logsOf(A);
   const ctx2 = await browser.newContext(ctxOpts);
   await ctx2.addInitScript(MUTE_GAME);
-  await ctx2.addInitScript(t => { if (!sessionStorage.getItem('sw4-done')) { localStorage.setItem('wylls-demo-save', t); sessionStorage.setItem('sw4-done', '1'); } }, blob);
+  await ctx2.addInitScript(t => { if (!sessionStorage.getItem('sw4-done')) { localStorage.setItem('wylls-demo-save:war', t); sessionStorage.setItem('sw4-done', '1'); } }, blob);
   // (Effects off: the player's own setting, FS.ui.effects — fx/motion.mjs reads it; set in the page)
   await ctx2.addInitScript(() => { setInterval(() => { const FS = globalThis.__wyllsDemo?.modules?.['fstate.mjs']?.FS; if (FS?.ui && FS.ui.effects !== 'off') FS.ui = { ...FS.ui, effects: 'off', shake: 'off' }; }, 200); });
   const B = await open(ctx2, '&pathtiles=off');
