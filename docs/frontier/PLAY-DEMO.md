@@ -18,8 +18,8 @@ is practice money with no value: nothing to pay, and nothing leaves the browser.
 three shares — 20% (cheap), 35% (standard), 50% (real split) — and pressing one sends the offer. If either ally wins the
 pot, the winner gives the other that share of its payout (a winner whose shares add up to more than 100% pays each
 of them scaled down). An extension keeps the share; a betrayal voids it; the last bell at turn 60 ends every alliance
-and its share. An offer you receive shows its share and how often the offering nation kept its past alliances
-("kept 85% of alliances (24 matches)"). The map shows each alliance's share beside its link.
+and its share. An offer you receive shows its share; how often the offering nation kept its past alliances stands
+under its flag in the row above ("85%" over "24 matches"). The map shows each alliance's share beside its link.
 The AI nations choose and weigh shares by character (Pot PR 3; `screens/demopersona.mjs` shareOffer): a share is
 worth something only if the war is decided before the turn-60 bell while the alliance stands, so each AI compares it
 with going alone for the whole pot, reads the other nation's record (the same rate you see), and leans by persona —

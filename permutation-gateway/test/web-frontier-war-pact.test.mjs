@@ -413,3 +413,33 @@ test('an ally standing alone on its partner\'s flag castle defends it — the ar
   assert.deepEqual(P.held({ entries: [] }, { owners }, [5], 111), [5]);
   assert.deepEqual(P.held(on(2), { owners }, [5], 130), [5], 'after the pact\'s end, it is taken');
 });
+
+// (war-seat-row, owner Q-VPOTS-1 (a), r0ze 2026-12-13 22:56: two rows of masked seats pushed the offers and the exile vote
+//  under the war card's edge — the five seats stand on ONE row, the pin chip on the flag's corner, no "Nations" word in sight)
+test('war-seat-row: the strip\'s five seats are one 5-column row named for a screen reader; the pin sits on the flag\'s corner; rate over matches under the flag', async () => {
+  const { stripRowHtml } = await import('../demo/src/warpact-hud.mjs');
+  const w = await world();
+  w.turns(14);
+  const g = w.live.goal();
+  for (const [l, word] of [['en', 'Nations'], ['ja', '国']]) {
+    const html = stripRowHtml(g, { name: n => `N${n}`, l });
+    const row = html.match(/<div class="wp-row"[^>]*>/)[0];
+    assert.equal(row, `<div class="wp-row" data-wp-row="1" role="group" aria-label="${word}">`, 'the row: a named group');
+    assert.ok(!/class="wp-k"/.test(html), 'no label in sight');
+    const kids = html.slice(html.indexOf(row) + row.length, html.indexOf('</div>')).match(/<span class="wp-seat">/g) ?? [];
+    assert.equal(kids.length, 5, 'five seats');
+    // each seat: the flag (a button that opens the pact card, labelled with the nation and its record), then the mini card
+    for (const s of html.split('<span class="wp-seat">').slice(1)) {
+      assert.match(s, /^(?:<span class="wp-fw">)?<button type="button" class="wp-flag" data-pact-nation="\d"[^>]* aria-label="[^"]+"/);
+      assert.match(s, /<\/button>(?:<span class="wp-bubble"[\s\S]*?<\/span><\/span>)?<small class="wm-mini" data-wm-seat="\d"[^>]*>(?:<b>\d+%<\/b>)?<span>[^<]+<\/span><\/small><\/span>/, 'rate over matches, under the flag');
+    }
+  }
+  const hud = src2('../demo/src/warpact-hud.mjs'), mask = src2('../demo/src/warmask.mjs'), res = src2('../demo/src/warresult-hud.mjs');
+  assert.ok(hud.includes('#demo-goal .wp-row{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));'), 'five equal columns: the seats never wrap');
+  assert.ok(!/#demo-goal \.wp-row\{[^}]*flex-wrap/.test(hud));
+  assert.ok(mask.includes('#demo-goal .wp-seat{display:flex;flex-direction:column;align-items:flex-start;min-width:0}'));
+  assert.ok(res.includes('#demo-goal .wp-row .gp-pair{position:relative;display:inline-flex}'));
+  assert.match(res, /#demo-goal \.wp-row \.gp-pin\{position:absolute;z-index:1;left:\d+px;top:-\d+px;margin:0;min-width:24px;/, 'the pin: on the flag\'s upper right corner, still 24 x 22 px at least');
+  // the pin's wrap keeps the flag and its pin one box (warresult-hud.mjs wrapStrip)
+  assert.ok(res.includes('`<span class="gp-pair">${b}${chip(Number(n), \'strip\')}</span>`'));
+});

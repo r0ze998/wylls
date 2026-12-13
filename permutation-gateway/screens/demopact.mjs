@@ -402,9 +402,9 @@ export function step(st, bell, { arrived = () => null } = {}) {
 
 // ------------------------------------------------------------------ Pot PR 2: shares and fulfilment
 /**
- * The share promises of the alliances standing at `bell` (Pot PR 2 → demopot.mjs applyShares): each alliance with a share
- * gives two, one each way — `[{from, to, pct, pact}]` — since whichever ally wins passes the share to the other (spec ch.3
- * 「取り分の意味」). A betrayed, run-out or last-bell-ended alliance is not standing, so its share is void. Pure.
+ * The share promises of the alliances in `st.pacts` that cover `bell` (Pot PR 2 → demopot.mjs applyShares), two per alliance, one each way — `[{from, to, pct, pact}]` (spec ch.3 「取り分の意味」).
+ * It reads the pacts AS THEY ARE WHEN CALLED — the world calls it when the result is applied, after the next turn's pact step — so an alliance betrayed, run out or ended by the last bell,
+ * also in turn T+1 of a win at turn T, is void (owner Q-VPOT2-1 (a) 12-13: kept as built; reports/verify-pot-pr2.md D-verify-pot-pr2-1). Pure.
  */
 export function liveShares(st, bell) {
   const out = [];

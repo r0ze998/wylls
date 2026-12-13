@@ -313,12 +313,16 @@ test('page: an AI\'s offer shows its share and the proposer\'s record; the pact\
   const g = w.live.goal();
   const withOffer = { ...g, pact: { ...g.pact, offers: [{ id: 99, from: 4, to: 2, kind: 'ally', share: 50, bell: g.turn, expires: g.turn + 3, left: 3 }], rep: g.pact.rep.map((x, n) => (n === 4 ? { rate: 92, matches: 24 } : n === 1 ? { rate: null, matches: 0 } : x)) } };
   const en = H.stripRowHtml(withOffer, { name, l: 'en' });
-  assert.match(en, /data-wp-offer="99" data-wp-share="50">Ember offers an alliance — share 50% <span class="wp-rep" data-wp-rep="4">· kept 92% of alliances \(24 matches\)<\/span> <button[^>]*data-wp="accept"/);
+  // (war-seat-row, owner Q-WSR-1 (c) 12-13 23:32: the line is the offer and its share only; the proposer's record stands under its flag)
+  assert.match(en, /data-wp-offer="99" data-wp-share="50">Ember offers an alliance — share 50% <button[^>]*data-wp="accept"[^>]*>Accept<\/button> <button[^>]*data-wp="decline"[^>]*>Decline<\/button><\/p>/);
+  assert.match(en, /data-wm-seat="4" data-wm-matches="24" data-wm-rate="92"[^>]*><b>92%<\/b><span>24 matches<\/span>/, 'the record: under the proposer\'s flag');
   const ja = H.stripRowHtml(withOffer, { name, l: 'ja' });
-  assert.match(ja, /Emberが同盟を申し込んでいます — 取り分50% <span class="wp-rep" data-wp-rep="4">· 同盟履行率92%（24戦）<\/span>/);
+  assert.match(ja, /Emberが同盟を申し込んでいます — 取り分50% <button[^>]*>受ける<\/button> <button[^>]*>断る<\/button><\/p>/);
+  assert.match(ja, /data-wm-seat="4" data-wm-matches="24" data-wm-rate="92"[^>]*><b>92%<\/b><span>24戦<\/span>/);
+  for (const h of [en, ja]) assert.ok(!/wp-rep|kept 92% of alliances|同盟履行率92%（/.test(h.slice(h.indexOf('</div>'))), 'no record words in the lines under the row');
   const zero = { ...withOffer, pact: { ...withOffer.pact, offers: [{ ...withOffer.pact.offers[0], from: 1 }] } };
-  assert.match(H.stripRowHtml(zero, { name, l: 'en' }), /· 0 matches<\/span>/);
-  assert.match(H.stripRowHtml(zero, { name, l: 'ja' }), /· 0戦<\/span>/);
+  assert.match(H.stripRowHtml(zero, { name, l: 'en' }), /data-wm-seat="1" data-wm-matches="0"[^>]*><span>0 matches<\/span>/);
+  assert.match(H.stripRowHtml(zero, { name, l: 'ja' }), /data-wm-seat="1" data-wm-matches="0"[^>]*><span>0戦<\/span>/);
   assert.equal(H.TEXT.en.status.ally(12, 35), 'Allied — 12 turns left · share 35%');
   assert.equal(H.TEXT.ja.status.ally(12, 35), '同盟中 — あと12ターン・取り分35%');
   assert.equal(H.TEXT.en.log.betray('Ember', { share: 50 }), 'Ember broke the pact! The 50% share is void');

@@ -81,9 +81,10 @@ export function seatTagHtml(n, r, l = 'en') {
 /** The style (the lazy chunks add it once). */
 export const MASK_CSS = `
 .wm-mask{display:inline-block;vertical-align:middle;flex:none}
-#demo-goal .wp-seat{display:inline-flex;flex-direction:column;align-items:flex-start;gap:1px;vertical-align:top}
-#demo-goal .wm-mini{display:flex;flex-direction:column;align-items:flex-start;font-size:10px;line-height:1.1;opacity:.92;padding-left:1px;white-space:nowrap}
+#demo-goal .wp-seat{display:flex;flex-direction:column;align-items:flex-start;min-width:0}
+#demo-goal .wm-mini{display:flex;flex-direction:column;align-items:flex-start;font-size:10px;line-height:1;opacity:.92;padding:1px 0 0 1px;white-space:nowrap}
 #demo-goal .wm-mini b{font-size:11px;font-variant-numeric:tabular-nums}
+#demo-goal .wm-mini span{font-size:9px}
 #demo-goal .wp-flag .wp-mask{position:absolute;left:-5px;bottom:-5px;line-height:0;font-style:normal}
 #war-pact-card .wm-card{display:flex;align-items:center;gap:8px;margin:6px 10px 2px;padding:5px 8px;border:1.5px solid #8a6a1c;border-radius:9px;background:#fffaf0}
 #war-pact-card .wm-k{display:flex;flex-direction:column;gap:1px;line-height:1.25}
