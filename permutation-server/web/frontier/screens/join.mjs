@@ -170,7 +170,7 @@ export function renderNations(FS) {
     ${FS.prize && !FS.citizen ? renderJoinTerms(FS) : ''}
   </div>`;
   return html`<section class="nations" aria-labelledby="join-faction">
-    <header class="nations-head"><h3 id="join-faction">${L`国を選ぶ`}</h3>${FS.sample?.demo?.war === true ? html`<span class="nh-demo" data-demo-label="1" data-demo-war="1">${L`練習戦`}</span>` : FS.sample?.demo ? html`<span class="nh-demo" data-demo-label="1">${L`体験版・ウォレット不要`}</span>` : ''}<p>${L`六つの国が、果てのない辺境を分け合っています。国で決まるのは、村を置く土地と教義、そしてあなたの姿です。`}</p></header>
+    <header class="nations-head"><h3 id="join-faction">${L`国を選ぶ`}</h3>${FS.sample?.demo?.war === true ? html`<span class="nh-demo" data-demo-label="1" data-demo-war="1">${L`練習戦`}</span>` : FS.sample?.demo ? html`<span class="nh-demo" data-demo-label="1">${L`体験版・無料・登録不要`}</span>` : ''}<p>${L`六つの国が、果てのない辺境を分け合っています。国で決まるのは、村を置く土地と教義、そしてあなたの姿です。`}</p></header>
     <ul class="banners" data-stable="join-banners">${banners}</ul>
     ${confirm}
   </section>`;
@@ -218,9 +218,15 @@ export function demoCryptoNotice(code) {
     : L`体験版は、ブラウザの署名の機能（WebCrypto の Ed25519）を使います。このブラウザはそれに対応していません。Chrome または Edge 137 以降、Firefox 129 以降、Safari 17 以降で開いてください。`}</p></div>`;
 }
 
-/** The walletless demo: why a saved world was not continued (an old demo version, or a save that could not be read). */
+/**
+ * The walletless demo: why a saved world was not continued (an old demo version, a save that could not be read, or —
+ * war-save-split, owner Q-VSW6-3 (b) — another war opened over the war in progress: a challenge link or a typed ?seed=).
+ */
 export function demoRestoreNote(demo) {
   const r = demo?.save?.restore;
+  // (the two wars' numbers — the address's seed= — are on the element for the checks, not in the sentence: "seed" is no
+  //  play-screen word, and "#N" is the result's number, warhash.mjs; ★ Q-WSS-1)
+  if (r === 'replaced') return html`<p class="notice" role="status" data-demo-restore="replaced" data-war-seed="${Number(demo.save.seed)}" data-war-was="${Number(demo.save.was)}">${L`別の戦争を開いたので、遊んでいた戦争は置き換わりました。新しい戦争を始めます。`}</p>`;
   if (r === 'old') return html`<p class="notice" role="status" data-demo-restore="old">${L`保存されていた体験版の世界は、体験版が新しくなる前のものなので、続きから遊べません。新しい世界で始めます。`}</p>`;
   if (r === 'corrupt' || r === 'failed') return html`<p class="notice" role="status" data-demo-restore="${r}">${L`保存されていた体験版の世界を読み込めなかったので、新しい世界で始めます。`}</p>`;
   return '';
