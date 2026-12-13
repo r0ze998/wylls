@@ -47,7 +47,6 @@ export const TEXT = {
     yourMark: left => `You carry the traitor's mark: ${left} turn${left === 1 ? '' : 's'} left`,
     offerIn: (n, k, share) => `${n} offers ${k === 'ally' ? 'an alliance' : k === 'truce' ? 'a truce' : 'a joint attack'}${k === 'ally' && share ? ` — share ${share}%` : ''}`,
     // (Pot PR 2) the proposer's alliance record: its fulfilment rate and matches played ("0 matches" and no rate without any)
-    rep: r => (r && Number.isInteger(r.rate) ? `kept ${r.rate}% of alliances (${r.matches} match${r.matches === 1 ? '' : 'es'})` : `${r?.matches ?? 0} matches`),
     // (Pot PR 2, spec ch.3 1×3: the Ally button's row becomes the three shares — the press sends the offer)
     share: {
       pick: 'Pick the share — if either of you wins the pot, the winner gives the other this much',
@@ -99,7 +98,6 @@ export const TEXT = {
     theirMark: left => `裏切り者の印があと${left}ターン`,
     yourMark: left => `あなたには裏切り者の印があと${left}ターン`,
     offerIn: (n, k, share) => `${n}が${k === 'ally' ? '同盟' : k === 'truce' ? '停戦' : '共同攻撃'}を申し込んでいます${k === 'ally' && share ? ` — 取り分${share}%` : ''}`,
-    rep: r => (r && Number.isInteger(r.rate) ? `同盟履行率${r.rate}%（${r.matches}戦）` : `${r?.matches ?? 0}戦`),
     share: {
       pick: '取り分を選ぶ — どちらかがポットを取ったら、勝った側がこの割合を相手に渡します',
       back: '戻る',
@@ -231,8 +229,8 @@ export function stripRowHtml(g, { name = n => String(n), l = 'en', fill = [], si
     return `<span class="wp-seat">${head}${seatMiniHtml(n, r, l)}</span>`;
   }).join('');
   const lines = [];
-  // (Pot PR 2: an alliance offer says its share and the proposer's record — fulfilment rate and matches, the masked seat's facts)
-  for (const o of rec.offers.filter(x => x.to === me)) lines.push(`<p class="wp-line" data-wp-offer="${o.id}"${o.kind === 'ally' && o.share ? ` data-wp-share="${o.share}"` : ''}>${esc(t.offerIn(name(o.from), o.kind, o.share))}${o.kind === 'ally' ? ` <span class="wp-rep" data-wp-rep="${o.from}">${esc(`· ${t.rep(seatRep(g, o.from))}`)}</span>` : ''} <button type="button" data-wp="accept" data-wp-offer="${o.id}">${esc(t.accept)}</button> <button type="button" data-wp="decline" data-wp-offer="${o.id}">${esc(t.decline)}</button></p>`);
+  // (Pot PR 2: an alliance offer says its share; war-seat-row, owner Q-WSR-1 (c) 12-13 23:32: the proposer's record — rate and matches — stands only under its flag in the row above, so the line is one or two rows, not three)
+  for (const o of rec.offers.filter(x => x.to === me)) lines.push(`<p class="wp-line" data-wp-offer="${o.id}"${o.kind === 'ally' && o.share ? ` data-wp-share="${o.share}"` : ''}>${esc(t.offerIn(name(o.from), o.kind, o.share))} <button type="button" data-wp="accept" data-wp-offer="${o.id}">${esc(t.accept)}</button> <button type="button" data-wp="decline" data-wp-offer="${o.id}">${esc(t.decline)}</button></p>`);
   for (const p of rec.pacts.filter(x => (x.a === me || x.b === me) && x.kind === 'ally' && x.left <= (rec.rules?.extendAsk ?? 3) && !(x.extend ?? []).includes(me) && x.end - (rec.posted ?? 0) < rec.lastBell)) {
     const n = p.a === me ? p.b : p.a;
     lines.push(`<p class="wp-line" data-wp-ask="${p.id}">${esc(t.extendAsk(name(n), p.left))} <button type="button" data-wp="extend" data-wp-pact="${p.id}">${esc(t.extend)}</button></p>`);
@@ -288,7 +286,6 @@ const CSS = `
 #war-pact-card .wp-share-pick{font-size:12px;font-weight:700;margin:4px 10px 0}
 #war-pact-card .wp-share b{font-size:17px;font-variant-numeric:tabular-nums}
 #war-pact-card .wp-share{border-color:#8a6a1c}
-#demo-goal .wp-rep{opacity:.85;font-size:12px}
 #war-pact-card .wp-said{font-weight:700;border-top:1px solid rgba(201,162,74,.5);padding-top:6px}
 @media (max-width:700px){#war-pact-card{top:auto;bottom:8px}}
 #demo-goal .wp-fw{position:relative;display:inline-flex}

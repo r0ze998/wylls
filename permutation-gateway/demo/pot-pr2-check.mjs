@@ -156,7 +156,10 @@ if (check(!!offerIn, `an AI offered the player an alliance (${offerIn ? `from ${
   // (Pot PR 5: the line shows the masked seat's numbers now — the past + this match's ended alliances, warmask.mjs seatRep)
   const rep = seatRep(g, offerIn.from);
   const repText = rep && Number.isInteger(rep.rate) ? (JA ? `同盟履行率${rep.rate}%（${rep.matches}戦）` : `kept ${rep.rate}% of alliances (${rep.matches} matches)`) : (JA ? `${rep?.matches ?? 0}戦` : `${rep?.matches ?? 0} matches`);
-  check(new RegExp(JA ? `取り分${offerIn.share}%` : `share ${offerIn.share}%`).test(text) && text.includes(repText), `the strip line: "${text}" (record: ${JSON.stringify(rep)})`);
+  // (war-seat-row, owner Q-WSR-1 (c) 12-13 23:32: the line says the share only; the record stands under the proposer's flag, in the row above)
+  const mini = await page.locator(`#demo-goal .wm-mini[data-wm-seat="${offerIn.from}"]`).first().evaluate(m => ({ rate: m.dataset.wmRate ?? null, matches: m.dataset.wmMatches })).catch(() => null);
+  check(new RegExp(JA ? `取り分${offerIn.share}%` : `share ${offerIn.share}%`).test(text) && !text.includes(repText), `the strip line says the share and not the record: "${text}"`);
+  check(!!mini && Number(mini.matches) === (rep?.matches ?? 0) && (Number.isInteger(rep?.rate) && rep.matches > 0 ? Number(mini.rate) === rep.rate : mini.rate === null), `the record is under the proposer's flag: ${JSON.stringify(mini)} (record: ${JSON.stringify(rep)})`);
   check(PCT_OK(offerIn.share), 'the AI\'s offer has a share of 20 / 35 / 50');
   await line.scrollIntoViewIfNeeded().catch(() => {});
   await shot('4-offer-in');
