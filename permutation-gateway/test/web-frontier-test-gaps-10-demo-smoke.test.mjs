@@ -197,7 +197,9 @@ test('#309 CI wiring: the PR job runs the smoke at the real Pages host, 2 entrie
   assert.match(step, /ORIGIN: https:\/\/\$\{\{ github\.repository_owner \}\}\.github\.io/, 'the real Pages host (not a loopback one)');
   assert.match(step, /BASE: \/\$\{\{ github\.event\.repository\.name \}\}\//);
   // (demo-ogp) with the link-preview tags for the site's absolute address, checked by check.mjs
-  assert.match(step, /node build\.mjs --out dist-pages --base "\$BASE" --live-url "\$LIVE_URL" --site-url "\$ORIGIN\$BASE"\n/, 'built as pages-demo.yml builds it');
+  // (solo-war-p6: built as pages-demo.yml builds it, with the default switch at 'classic' — the checks of this step are the
+  //  classic demo's, the code the site serves at ?classic=1; the bundle exactly as deployed is the next step's, below)
+  assert.match(step, /node build\.mjs --out dist-pages --base "\$BASE" --live-url "\$LIVE_URL" --site-url "\$ORIGIN\$BASE" --default-mode classic\n/, 'built as pages-demo.yml builds it (the classic demo)');
   assert.match(step, /node check\.mjs --dir dist-pages --site-url "\$ORIGIN\$BASE"\n/);
   assert.match(step, /for entry in '' frontier\/index\.html; do for lang in en ja; do for view in '' --mobile; do\n/);
   const runs = step.split('\n').filter(l => /smoke(-[\w-]+)?\.mjs/.test(l) && !l.trim().startsWith('#'));
@@ -222,7 +224,21 @@ test('#309 CI wiring: the PR job runs the smoke at the real Pages host, 2 entrie
   assert.ok(travPre.length > 0, 'smoke-travelers.mjs has a --pre-join branch');
   assert.doesNotMatch(travPre, /join-go|pick-faction/, 'its --pre-join branch never joins');
   assert.match(travPre, /s\[0\] === 0 && s\[1\] <= 1/, 'and counts the load-time preflight apart (0 other signatures)');
+  // (solo-war-p6) THE BUNDLE AS DEPLOYED: pages-demo.yml's own arguments (no --default-mode: the war at the bare address),
+  // in the same walletless-demo job, at the same real Pages host; check.mjs and the tags on every page; the smoke at both
+  // entries × EN/JA (the war) and at ?classic=1 (the old demo inside it) — every run --pre-join
+  const { text: dep, line: depLine } = stepText(ci, 'Walletless demo as deployed — the war at the bare address, the old demo at ?classic=1 (pre-join)');
+  const beforeDep = ci.split('\n').slice(0, depLine).join('\n');
+  assert.ok(beforeDep.lastIndexOf('\n  walletless-demo:') > beforeDep.lastIndexOf('\n  key-tests:'), 'the deployed bundle\'s step is in the walletless-demo job');
+  assert.match(dep, /ORIGIN: https:\/\/\$\{\{ github\.repository_owner \}\}\.github\.io/);
+  assert.match(dep, /node build\.mjs --out dist-war --base "\$BASE" --live-url "\$LIVE_URL" --site-url "\$ORIGIN\$BASE"\n/, 'built exactly as pages-demo.yml builds it');
+  assert.doesNotMatch(dep, /--default-mode/, 'no switch: the default the site deploys');
+  assert.match(dep, /node check\.mjs --dir dist-war --site-url "\$ORIGIN\$BASE"\n/);
+  assert.match(dep, /for entry in '' frontier\/index\.html '\?classic=1'; do for lang in en ja; do\n/);
+  const depRuns = dep.split('\n').filter(l => /smoke(-[\w-]+)?\.mjs/.test(l) && !l.trim().startsWith('#'));
+  assert.ok(depRuns.length === 2 && depRuns.every(l => /--pre-join$/.test(l.trim()) && !/--act|--loop|--claim/.test(l)), `every smoke there is --pre-join (${depRuns.length})`);
   const pages = text('.github/workflows/pages-demo.yml');
+  assert.doesNotMatch(pages, /--default-mode/, 'pages-demo.yml deploys the build\'s default (the war, solo-war-p6)');
   assert.match(pages, /BASE: \/\$\{\{ github\.event\.repository\.name \}\}\//);
   assert.match(pages, /node build\.mjs --base "\$BASE" --live-url "\$LIVE_URL" --site-url "\$SITE_URL"\n/, 'pages-demo.yml: the same build arguments');
   assert.match(pages, /SITE_URL: https:\/\/\$\{\{ github\.repository_owner \}\}\.github\.io\/\$\{\{ github\.event\.repository\.name \}\}\/\n/, 'pages-demo.yml: the site URL is ORIGIN + BASE, as in ci.yml');

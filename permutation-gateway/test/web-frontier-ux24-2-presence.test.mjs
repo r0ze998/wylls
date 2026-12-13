@@ -195,6 +195,14 @@ const ALLOWED = [
   { file: 'permutation-server/web/lang/en-frontier-play.mjs', has: 'ruled by people or by AI, the map will not tell you', why: 'the pre-join explainer, English' },
   { file: 'permutation-server/web/lang/en-frontier-play.mjs', has: 'ほかの五つの国の村を治めているのが人かAIかは、地図を見てもわかりません', why: 'the pre-join explainer: its Japanese key in the EN table' },
 ];
+/** (solo-war-p6, verify-solo-war-p6 Q-VSW6-1: the handoff §2.3 overrides Q-UX-2 in the WAR — the solo war says honestly that
+ *  the other five nations are AI on its entrance too. Shown only when the world says it is the war: join.mjs warNote, under
+ *  `FS.sample?.demo?.war === true` (boot.mjs withDemo `war: WAR`); the classic demo (?classic=1) keeps the explainer above) */
+const WAR_ENTRANCE = [
+  { file: 'permutation-server/web/frontier/screens/join.mjs', has: 'これは練習戦です。ほかの5カ国はすべてAIが治めています。', why: 'join.mjs warNote, the war only' },
+  { file: 'permutation-server/web/lang/en-frontier-play.mjs', has: 'これは練習戦です。ほかの5カ国はすべてAIが治めています。', why: 'the war note: its Japanese key in the EN table' },
+  { file: 'permutation-server/web/lang/en-frontier-play.mjs', has: 'This is a practice war: the other 5 nations are all ruled by AI.', why: 'the war note, English' },
+];
 /** Lines of the shared page the walletless demo never shows, each with the gate that keeps it out of the demo. */
 const NOT_IN_DEMO = [
   { file: 'permutation-server/web/frontier/screens/join.mjs', has: 'AIあり', why: 'c.ai: FS.localPlay.aiNations (a local world launcher\'s operator AI residents, Q-LP16-4)' },
@@ -235,7 +243,7 @@ test('the real page\'s play modules: "AI" only in the pre-join explainer and in 
     ...walk(path.join(web, 'lang'), p => /en-(frontier[\w-]*|core|inspector)\.mjs$/.test(p)),
   ];
   const found = hits(files);
-  const known = [...ALLOWED, ...NOT_IN_DEMO];
+  const known = [...ALLOWED, ...WAR_ENTRANCE, ...NOT_IN_DEMO];
   // (test-gaps-20: an entry clears only its own words, not the whole line — a new "AI" put on the same line as an allowed
   //  one, e.g. inside the OperatorMember string, still fails; verify-pr380's "the allow-list matches by line")
   const rest = h => known.filter(k => k.file === h.file).sort((a, b) => b.has.length - a.has.length).reduce((t, k) => t.split(k.has).join(' '), h.text);
@@ -247,7 +255,9 @@ test('the real page\'s play modules: "AI" only in the pre-join explainer and in 
   const join = readFileSync(path.join(web, 'frontier/screens/join.mjs'), 'utf8');
   assert.match(join, /const ai = Array\.isArray\(FS\.localPlay\?\.aiNations\) \? FS\.localPlay\.aiNations : \[\];/);
   assert.match(join, /\$\{FS\.localPlay\?\.aiNear \? html`<p class="nc-note nc-ai-near">/);
-  assert.match(join, /<p class="nc-note">\$\{FS\.sample\?\.demo \? \(FS\.sample\.demo\.save\?\.on \? L`国を選ぶだけで始められます。ほかの五つの国の村を治めているのが人かAIかは/);
+  // (solo-war-p6: the war's note first — only when the world says war —, then the classic demo's explainer, unchanged)
+  assert.match(join, /<p class="nc-note">\$\{FS\.sample\?\.demo\?\.war === true \? warNote\(FS\) : FS\.sample\?\.demo \? \(FS\.sample\.demo\.save\?\.on \? L`国を選ぶだけで始められます。ほかの五つの国の村を治めているのが人かAIかは/);
+  assert.match(join, /export const warNote = FS => \(FS\.sample\?\.demo\?\.save\?\.on\n/);
 });
 
 // ---------------------------------------------------------------------------------------------------- the bundle (test-gaps-20)
