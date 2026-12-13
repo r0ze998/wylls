@@ -14,7 +14,8 @@
 // Clocks (Q-MCP7A-1 ★): 'lockstep' (default) — the world moves only when the agent ends its turn with
 // submit_orders {commit:true}; it may think as long as it likes, so the state says parity:false (no prize, no ranking).
 // 'realtime' — 12 real seconds a turn, like a human seat (the world catches up on every call; get_match_events
-// {waitForTurn:true} waits for the next turn).
+// {waitForTurn:true} waits for the next turn). On both clocks the world stops when the match is over (the Port stops
+// the realtime clock at the end: Q-VMCP7B-1, owner r0ze 2026-12-13 22:56).
 //
 // Guard 3 (prompt injection): every tool answer is checked by warport-schema.mjs scanOutput before it leaves; an answer
 // with any string outside the whitelist is replaced by {ok:false, error:{code:'OutputRejected'}} (it never happens in

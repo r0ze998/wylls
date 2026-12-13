@@ -47,7 +47,8 @@ const isNation = n => Number.isInteger(n) && n >= 0 && n < 6;
  * createWarPort({live, seat, clock, caps, match, log}):
  *   live   createLive's world (war + pacts), the seat already joined (mcp/headless-match.mjs makes both);
  *   seat   the nation the Port plays (the world's viewer: solo has one seat, ME);
- *   clock  {kind: 'lockstep'|'realtime', now() → wall ms, advance(ms)?, sleep(ms)?};
+ *   clock  {kind: 'lockstep'|'realtime', now() → the world's wall in ms, advance(ms)? (lockstep), and for realtime
+ *          real() → the running wall, pin(w), stop(w), stopped(), sleep(ms)? (mcp/headless-match.mjs realtimeClock)};
  *   caps   PORT_CAPS overrides; match {id, mode, seed, world}; log: the setup's input events (seen, join).
  */
 export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = [] }) {
@@ -69,6 +70,12 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
   const T = b => b - posted;
   const wall = () => Math.floor(clock.now());
   const summary = () => live.summary();
+  // (realtime) The Port drives the world's wall: `clock.now()` is what the world reads, `clock.real()` the running clock.
+  const driven = !lockstep && ['real', 'pin', 'stop', 'stopped'].every(k => typeof clock[k] === 'function');
+  const real = () => (driven ? clock.real() : clock.now());
+  // The points of the wall at which the Port looks for the end: this one (where the Port is made) and every whole turn
+  // after it — the very points a lockstep Port stops at (`nextTurn`), so both clocks see a match end at the same point.
+  const anchor = clock.now(), turnMs = live.summary().turnSecs * 1000;
   const home = s => ({ p: s.me.village[0], q: s.me.village[1] });
 
   // ---------------------------------------------------------------- the clock and the turn
@@ -80,9 +87,35 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
     return { turn: T(s.turn), msLeftInTurn: ms, phase };
   }
 
+  /**
+   * Realtime: bring the world up to the running clock — and no further than the match's end (Q-VMCP7B-1, owner r0ze
+   * 2026-12-13 22:56). The world itself runs on after its result (liveworld.mjs: "the world goes on; the result stays"),
+   * so a Port that let it follow the real clock read other ranks, another turn and another stateHash at every call after
+   * the end. The Port walks the wall through its turn points instead; at the first one where the result is in, the
+   * clock is stopped there for good (every Port on this clock): state, result and events answer the ended match from
+   * then on, however long the real clock runs and however long the seat was silent across the end. A result that comes
+   * in between two points (a call in the middle of the last turn) takes the world on to the turn's point at once — where
+   * a silent seat's Port would have stopped it. Nothing of the world is changed: the same steps, in the same order, as
+   * the unpinned clock would have run up to that point. Lockstep: nothing to do (the world moves at `commit` only, and a
+   * commit after the end is MatchEnded).
+   */
+  function sync() {
+    if (!driven || clock.stopped()) return;
+    const to = clock.real();
+    for (let k = Math.floor((clock.now() - anchor) / turnMs) + 1; anchor + k * turnMs <= to; k++) {
+      clock.pin(anchor + k * turnMs);
+      live.clock();
+      if (live.goal().result) { clock.stop(anchor + k * turnMs); return; }
+    }
+    clock.pin(to);
+    live.clock();
+    if (live.goal().result) { clock.stop(anchor + (Math.floor((to - anchor) / turnMs) + 1) * turnMs); live.clock(); }
+  }
+
   // ---------------------------------------------------------------- the news
   function push(e) { news.push({ seq: news.length + 1, ...e }); }
   function observe() {
+    sync();
     const s = summary(), g = s.goal, nowT = T(s.turn);
     if (seen.T === null) seen.T = nowT;
     for (let k = seen.T + 1; k <= nowT; k++) push({ turn: k, kind: 'turn-resolved' });
@@ -389,8 +422,8 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
     const since = input.since ?? 0, limit = Math.min(input.limit ?? C.eventsLimit, C.eventsLimit);
     // (realtime: wait for the next turn's news, by the injected clock's sleep; lockstep: never waits — commit moves the world)
     if (input.waitForTurn && !lockstep && typeof clock.sleep === 'function' && !s.goal.result) {
-      const from = timing(s).turn, until = wall() + (input.timeoutMs ?? 15_000);
-      while (timing().turn === from && wall() < until) { await clock.sleep(250); live.clock(); }
+      const from = timing(s).turn, until = real() + (input.timeoutMs ?? 15_000);
+      while (timing().turn === from && real() < until && !live.goal().result) { await clock.sleep(250); if (driven) sync(); else live.clock(); }
       s = observe();
     }
     const list = news.filter(e => e.seq > since).slice(0, limit).map(e => structuredClone(e));
