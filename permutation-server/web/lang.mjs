@@ -143,6 +143,9 @@ let turnSlot = null;
 export function setTurnSlot(fn) { turnSlot = typeof fn === 'function' ? fn : null; }
 /** Is the value between `before` and `after` (a template's literal parts) the name of a turn? `prev`: the value before it is. */
 export const isTurnSlot = (before, after, prev = false) => before.endsWith('ターン ')
+  // (verify-war-turn-dial: 「到着のターン（${n}）は決着済みです」 — the castle panel's line of a march that has arrived, conquest.mjs;
+  //  a count's 「${n} ターン（${分}）」 has no 「の」 before it)
+  || (before.endsWith('のターン（') && after.startsWith('）'))
   || ((before.endsWith('第') || before.endsWith('第 ')) && /^ ?(?:ターン|〜)/.test(after))
   || (before.endsWith('〜') && /^ ?ターン/.test(after))
   || (prev && before === '〜');

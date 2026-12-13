@@ -157,6 +157,10 @@ test('which places of a text name a turn', () => {
   assert.equal(isTurnSlot('〜', '', true), true, 'a range\'s end after a turn');
   assert.equal(isTurnSlot('〜', '', false), false);
   assert.equal(isTurnSlot('あと ', ' ターンで'), false, 'a count of turns');
+  // (verify-war-turn-dial: the castle panel's line of a march that has arrived — conquest.mjs — printed the world's turn)
+  assert.equal(isTurnSlot('到着のターン（', '）は決着済みです。'), true);
+  assert.equal(isTurnSlot(' ターン（', '）続けて保つと'), false, 'a count\'s length in minutes');
+  assert.match(src('../../permutation-server/web/frontier/screens/conquest.mjs'), /L`到着のターン（\$\{fmtNum\(r\.arriveBell \?\? 0\)\}）は決着済みです。/);
   assert.equal(isTurnSlot('ターン', 'で旗を立てられます'), false, 'a time after 「ターン」 without the space (proto: clockOf)');
   assert.equal(isTurnSlot('第 ', ' 回：'), false, 'a round, not a turn');
   assert.equal(isTurnSlot('兵 ', '）'), false);
