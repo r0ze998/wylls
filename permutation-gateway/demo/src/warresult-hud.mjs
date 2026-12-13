@@ -368,9 +368,13 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
       betrayals: stats.betrayals, player_betrayed: stats.betrayed, player_was_betrayed: stats.wasBetrayed, pin_score: rm.score.correct });
     if (!acts || !h2) return;
     acts.insertAdjacentHTML('afterbegin', `<button type="button" data-dw="card" aria-expanded="false" aria-controls="dw-share">${esc(st.card)}</button>`);
+    // (the number's line is laid out NOW, empty, and filled when the hash is in: the card's height is final before the page
+    //  places the first focus — resultFirstFocus — so a line arriving later never pushes "Keep looking" out of sight)
+    if (!box.querySelector('.dw-warno')) h2.insertAdjacentHTML('afterend', '<p class="dw-warno" aria-hidden="true">&nbsp;</p>');
     resultNumber().then(({ no }) => {
       box.dataset.dwWar = String(no);
-      if (!box.querySelector('.dw-warno')) h2.insertAdjacentHTML('afterend', `<p class="dw-warno" data-dw-warno="${no}">${esc(st.warNo(no))}</p>`);
+      const line = box.querySelector('.dw-warno');
+      if (line) { line.dataset.dwWarno = String(no); line.textContent = st.warNo(no); line.removeAttribute('aria-hidden'); }
       const allyN = rm.ally, allyCard = allyN === null ? null : rm.cards.find(c => c.nation === allyN);
       let best = '';
       try { best = me?.best ? deps.standWords?.(me.best) ?? '' : ''; } catch { best = ''; }

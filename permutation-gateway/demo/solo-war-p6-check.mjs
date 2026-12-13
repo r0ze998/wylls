@@ -193,7 +193,7 @@ await shot(page, '4-card-picture');
 const personas1 = await a.live(w => [0, 1, 2, 3, 4, 5].map(n => w.persona(n)));
 // reload: the same number
 await page.reload();
-await page.locator('#demo-result.dr-war .dw-warno').waitFor({ state: 'visible', timeout: 40_000 }).catch(() => {});
+await page.locator('#demo-result.dr-war .dw-warno[data-dw-warno]').waitFor({ state: 'visible', timeout: 40_000 }).catch(() => {});
 check(await page.locator('#demo-result .dw-warno').innerText().catch(() => '') === noText && of(A.tracked, 'war_end').length === 1, `reloaded: the same "${noText}", no second war_end`);
 
 // ================================================================== 4. the challenge link in a fresh browser: the same war
