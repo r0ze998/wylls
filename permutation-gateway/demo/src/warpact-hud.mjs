@@ -294,7 +294,7 @@ const CSS = `
 #demo-goal .wp-fw{position:relative;display:inline-flex}
 #demo-goal .wp-bubble{position:absolute;left:-4px;bottom:calc(100% + 6px);white-space:nowrap;max-width:200px;overflow:hidden;text-overflow:ellipsis;background:#fff;color:#2a2214;border:1.5px solid #2a2214;border-radius:10px;padding:2px 7px;font-size:12px;font-weight:700;line-height:1.3;z-index:3;pointer-events:none;box-shadow:0 2px 6px rgba(0,0,0,.3)}
 #demo-goal .wp-bubble::after{content:"";position:absolute;left:12px;top:100%;border:5px solid transparent;border-top-color:#2a2214}
-#demo-goal .wp-chain{position:absolute;left:6px;bottom:-7px;font-style:normal;line-height:1}
+#demo-goal .wp-chain{position:absolute;left:9px;bottom:-1px;font-style:normal;line-height:1}
 #demo-goal .wp-seat:nth-child(n+4) .wp-bubble{left:auto;right:-4px}
 #demo-goal .wp-seat:nth-child(n+4) .wp-bubble::after{left:auto;right:12px}
 #demo-goal .wp-flag[data-wp-exiled="1"]{filter:grayscale(.6)}
