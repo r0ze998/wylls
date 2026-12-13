@@ -5486,7 +5486,9 @@ function mountNationFocus(doc) {
 let nationLook = null;
 function stageFrame() {
   if (FS.mode !== 'play' || drawerOf(FS)?.kind !== 'nation') return null;
-  return Number.isInteger(nationLook) ? { nation: nationLook } : {};
+  // (`wait`, infinite-zoomout: the land candidates of the choice are still loading — the walletless demo's regional camera
+  //  glides to the nation once they are in, map/fmap.mjs open; every other page reads `nation` alone)
+  return Number.isInteger(nationLook) ? { nation: nationLook, ...(FS.homeChoice?.loading ? { wait: true } : {}) } : {};
 }
 function mountNationLook() {
   globalThis.addEventListener?.('wylls:nation-focus', e => {

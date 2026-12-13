@@ -227,3 +227,29 @@ test('regional camera: a canvas made larger (a window, a phone turned) brings a 
   // the floor does rise with the canvas
   assert.ok(CAM.regionZoomMin(RINGS_OPEN, { width: 2560, height: 1300 }) > CAM.regionZoomMin(RINGS_OPEN, { width: 1440, height: 900 }) * 1.5);
 });
+
+test('CI round 5: an opening framed again for a sheet that grew a little does not glide the regional camera; the landing check joins after the cover, as a player must', async () => {
+  const { REGION_REAIM } = await import('../../permutation-server/web/frontier/map/fmap.mjs');
+  assert.equal(REGION_REAIM, 0.12);
+  // only under the regional camera, only the same subject at the same size, no title, no flight under way, and only a small shift
+  assert.match(FMAP, /if \(regionalCamera\(\) && prev && prev\.subject === subject && prev\.width === size\.width && prev\.height === size\.height && !title && !prev\.title && !this\.cam\.moving\n\s+&& Math\.hypot\(to\.x - this\.cam\.view\.x, to\.y - this\.cam\.view\.y\) \* to\.zoom < REGION_REAIM \* Math\.min\(size\.width, size\.height\)\) return true;/);
+  // (it comes after the opening's key is taken, so the same frame is not worked out again every tick)
+  assert.ok(FMAP.indexOf('this.openKey = key;') < FMAP.indexOf('REGION_REAIM * Math.min(size.width, size.height)) return true;'));
+  const PJ = src('../demo/postjoin-landing-check.mjs');
+  const wait = PJ.indexOf("await page.waitForFunction(() => !document.getElementById('demo-cover')"), join = PJ.indexOf('testPlay.join(n)');
+  assert.ok(wait > 0 && wait < join, 'the join waits for the load cover');
+});
+
+test('CI round 5: while the picker\'s land candidates load under the regional camera the map waits — no glide, pictures spaced AMBIENT_QUIET_MS — and every other page is as before', async () => {
+  const { AMBIENT_QUIET_MS, AMBIENT_FRAME_MS } = await import('../../permutation-server/web/frontier/map/fmap.mjs');
+  assert.equal(AMBIENT_QUIET_MS, 300); assert.equal(AMBIENT_FRAME_MS, 70);
+  // the page says the candidates are loading on the nation frame only (app.mjs stageFrame)
+  const APP = src('../../permutation-server/web/frontier/app.mjs');
+  assert.match(APP, /return Number\.isInteger\(nationLook\) \? \{ nation: nationLook, \.\.\.\(FS\.homeChoice\?\.loading \? \{ wait: true \} : \{\}\) \} : \{\};/);
+  // read at the top of every opening, only under the regional camera
+  assert.match(FMAP, /open\(src, size, \{ dpr = this\.dpr\(\), now = clock\(\) \} = \{\}\) \{\n(?:\s*\/\/[^\n]*\n)*\s*this\.quietFor = regionalCamera\(\) && !!src\?\.open\?\.frame\?\.wait && !\(src\?\.own\?\.length\);/);
+  assert.match(FMAP, /if \(this\.quietFor && this\.opened\) return true;/);
+  // the frame loop: ambient spaced, and a picture held only while the camera rests
+  assert.match(FMAP, /\(this\.quietFor \? AMBIENT_QUIET_MS : AMBIENT_FRAME_MS\)/);
+  assert.match(FMAP, /const hold = this\.quietFor && !this\.cam\.moving && now - \(this\.drawnAt \?\? -Infinity\) < AMBIENT_QUIET_MS;\n\s+if \(this\.dirty && !hold\)/);
+});

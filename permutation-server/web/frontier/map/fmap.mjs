@@ -104,6 +104,8 @@ export const WATCH_WORDS_MS = 9000;
 export const BUSY_MS = 3500;
 /** The shortest time between two frames drawn for ambient animation alone (FrontierMap.ambient): the people's own step (people/crowds.mjs PEOPLE_FRAME_MS). */
 export const AMBIENT_FRAME_MS = 70;
+/** (infinite-zoomout) The ambient frames' spacing while the nation picker's land candidates load under the regional camera. */
+export const AMBIENT_QUIET_MS = 300;
 /** Where the board says, by the village, that the viewer's lead host is away on a sealed march (world px from the tile's centre): where the character stands. */
 export const AWAY_AT = Object.freeze({ x: RADIUS * 1.78, y: RADIUS * 0.12 });
 /** A pick's lit set takes this much of its colour as a wash (every tile of it may be taken: map/picktile.mjs). */
@@ -128,6 +130,8 @@ export const LOD_EDGES = Object.freeze({ provinceIn: 0.14, provinceOut: 0.12, ti
 /** Legacy helper floor; the live camera's minimum follows the fitted world (zoomMin). */
 export const ZOOM_MIN = 0.02;
 export const ZOOM_MAX = 2.2;
+/** (infinite-zoomout) Under the regional camera an opening framed again moves the camera only when that moves it by this share of the picture's smaller side or more. */
+export const REGION_REAIM = 0.12;
 /** Below eight CSS pixels across a province, draw the chart as batched cells,
  * not 61 terrain tiles and a bitmap per province. Near-world art is unchanged. */
 export const COARSE_CHART_PX = 8;
@@ -744,8 +748,15 @@ export class FrontierMap {
       if (this.proto.on || this.shakeSet) { this.protoShake(); if (this.shakeSet) this.dirty = true; }
       if (this.reachFly) { const f = this.reachFly; this.reachFly = null; if (f.moves === (this.moves ?? 0)) this.setView(f.to, { auto: true, ms: MOVE_MS.reach, kind: 'fly', ease: EASE.inOutCubic }); }
       if (this.cam.step(now)) this.dirty = true;
-      if (this.ticked && !this.dirty && !(now - (this.drawnAt ?? -Infinity) < AMBIENT_FRAME_MS)) this.dirty = true;
-      if (this.dirty) { this.ticked = false; this.drawnAt = now; this.draw(now); }
+      // (infinite-zoomout: while the picker's land candidates load under the regional camera, ambient-only frames are
+      //  spaced AMBIENT_QUIET_MS — the tile-detail picture's moving effects held the reading past its loading line on a
+      //  slow machine. A camera move or a change of what is shown still draws at once)
+      if (this.ticked && !this.dirty && !(now - (this.drawnAt ?? -Infinity) < (this.quietFor ? AMBIENT_QUIET_MS : AMBIENT_FRAME_MS))) this.dirty = true;
+      // (infinite-zoomout: the same while the picker's candidates load — every redraw of the tile-detail picture, the
+      //  nation's wash and each "loading" step of the page, held the reading back on a slow machine: at most one picture
+      //  per AMBIENT_QUIET_MS then, unless the camera moves; the picture is drawn as soon as the reading is in)
+      const hold = this.quietFor && !this.cam.moving && now - (this.drawnAt ?? -Infinity) < AMBIENT_QUIET_MS;
+      if (this.dirty && !hold) { this.ticked = false; this.drawnAt = now; this.draw(now); }
       this.raf = globalThis.requestAnimationFrame?.(this.frame);
     };
     this.raf = globalThis.requestAnimationFrame?.(this.frame);
@@ -1948,9 +1959,17 @@ export class FrontierMap {
    * know who is looking.
    */
   open(src, size, { dpr = this.dpr(), now = clock() } = {}) {
+    // (infinite-zoomout: the picker's land candidates are loading — read on every opening asked, whatever it decides)
+    this.quietFor = regionalCamera() && !!src?.open?.frame?.wait && !(src?.own?.length);
     if (this.cam.userMoved) return true;
     // a lit reach is framed (frameReach): the opening view waits until that host is let go, then frames its subject again
     if (this.reachFit?.held && this.opened) { this.openKey = null; return true; }
+    // (infinite-zoomout, CI round 5: under the regional camera a nation pressed in the picker is glided to once its land
+    //  candidates are in — the glide crosses tile-detail land, and on a slow machine its frames held the candidates' load
+    //  back until the picker showed its "loading" line for a frame: smoke-steady S2, the press's layout in two steps.
+    //  Its layout settles first, the map glides right after. Every other page: as before)
+    // (no frame asked for here: the page draws the map again when the candidates are in — controller refreshHomes)
+    if (this.quietFor && this.opened) return true;
     const inset = this.inset();
     let plan = openingPlan(src?.open, src, size, { inset });
     if (!plan) {
@@ -1972,6 +1991,13 @@ export class FrontierMap {
     // (verify-infinite-zoomout: the regional camera aims at the zoom it will rest at — aimed at the plan's whole-world
     //  zoom and then held at the regional floor, the subject stood far off the uncovered part: openZoom)
     const to = this.aim(plan.at, this.openZoom(plan.view.zoom, size), size, inset, drop);
+    // (infinite-zoomout, CI round 5: under the regional camera the same opening framed again for a sheet that grew a little —
+    //  a nation pressed in the picker, its confirm row 20 px taller — glided the whole tile-detail picture, and the press's
+    //  layout landed over two slow frames (smoke-steady S2, 3 of 3 at CPU ×4; main and the plan's-zoom aim never moved).
+    //  A shift under REGION_REAIM of the picture's smaller side keeps the camera where it stands: the battlefield is already
+    //  on the uncovered part. A new subject, a new size, the title, a flight under way: as before)
+    if (regionalCamera() && prev && prev.subject === subject && prev.width === size.width && prev.height === size.height && !title && !prev.title && !this.cam.moving
+      && Math.hypot(to.x - this.cam.view.x, to.y - this.cam.view.y) * to.zoom < REGION_REAIM * Math.min(size.width, size.height)) return true;
     // the dive is under way and its end moved (the page's sheets settled, the viewer became more, the window changed
     // size): the same flight ends there, with no new start
     if (this.dive && !this.dive.calm && this.cam.moving && prev && !title && !prev.title) { this.cam.retarget(to); this.sync(); return true; }
