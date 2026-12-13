@@ -440,10 +440,12 @@ test('the surround: its colour is the world position\'s alone; sea past the land
   for (const [x, y] of [[0, 0], [land.x + 900, 40], [-123456.5, 98765.25], [3e6, -2e6]]) assert.deepEqual(sur.surroundAt(x, y, 3), sur.surroundAt(x, y, 3), `${x},${y}`);
   assert.deepEqual(sur.surroundAt(0, 0, 3), [...sur.SURROUND.paper], 'the paper under the open land');
   const far = sur.surroundAt(3e6, -2e6, 3);
-  assert.ok(far[2] > far[0] + 40 && far[2] > far[1], `far out: water (${far.map(Math.round)})`);
+  // (infinite-zoomout 2026-12-13: uncharted sea in the chart's paper tone — SURROUND.deep wandering a few per cent — never blue)
+  const sea = c => c.every((v, i) => Math.abs(v - sur.SURROUND.deep[i]) <= sur.SURROUND.deep[i] * 0.08) && c[2] < c[0] + 5;
+  assert.ok(sea(far), `far out: uncharted sea (${far.map(Math.round)})`);
   // it wanders with the place, but stays water: no two far points need be the same, none is paper
   const tones = new Set();
-  for (let i = 0; i < 40; i++) { const c = sur.surroundAt(5e5 + i * 997, -3e5 + i * 613, 3); tones.add(c.map(Math.round).join(',')); assert.ok(c[2] > c[0] + 30); }
+  for (let i = 0; i < 40; i++) { const c = sur.surroundAt(5e5 + i * 997, -3e5 + i * 613, 3); tones.add(c.map(Math.round).join(',')); assert.ok(sea(c)); }
   assert.ok(tones.size > 10, `${tones.size} tones over 40 points`);
   // the swell's marks are the place's: the same for any square cut of the world, never on the land
   const a = sur.swellMarks(10000, 10000, 2000, 3), b = sur.swellMarks(10000, 10000, 2000, 3);
