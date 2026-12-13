@@ -21,7 +21,7 @@
 //
 // Transport: newline-delimited JSON-RPC 2.0 on stdin/stdout (the MCP stdio
 // transport); logs go to stderr only.
-import { createInterface } from 'node:readline';
+import { serveStdio } from './stdio.mjs';
 import { pathToFileURL } from 'node:url';
 
 export const PROTOCOL_VERSION = '2025-06-18';
@@ -199,19 +199,8 @@ export function createAgentMcp({ relay, agentId, capability, herald = null, fetc
   return { handle, tools: Object.keys(tools), toJSON: () => ({ relay: base, agentId, herald, capability: '[held]' }) };
 }
 
-/** The stdio transport: one JSON-RPC message per line in, one per line out. */
-export function serveStdio(server, { input = process.stdin, output = process.stdout } = {}) {
-  const rl = createInterface({ input, crlfDelay: Infinity });
-  rl.on('line', async line => {
-    if (!line.trim()) return;
-    let msg;
-    try { msg = JSON.parse(line); } catch { output.write(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } }) + '\n'); return; }
-    let res;
-    try { res = await server.handle(msg); } catch { res = { jsonrpc: '2.0', id: null, error: { code: -32603, message: 'internal error' } }; }
-    if (res) output.write(JSON.stringify(res) + '\n');
-  });
-  return rl;
-}
+/** The stdio transport (mcp/stdio.mjs; re-exported here for this server's callers). */
+export { serveStdio };
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const env = process.env;
