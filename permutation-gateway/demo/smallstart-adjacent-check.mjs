@@ -128,7 +128,7 @@ for (const run of opt.runs.split(',')) {
     return t;
   };
   try {
-    await page.goto(`${o}${pre}?lang=${lang}${war ? '&war=1' : ''}`);
+    await page.goto(`${o}${pre}?lang=${lang}${war ? '&war=1' : '&classic=1'}`);   // (solo-war-p6: the bare address is the war now; the classic run asks for ?classic=1)
     await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 30_000 });
     for (let i = 0; i < 40 && await page.evaluate(() => !!document.getElementById('demo-cover')); i++) await sleep(250);
     check(await page.evaluate(() => { try { return JSON.parse(localStorage.getItem('ps-ffx:v1')).muted === true && JSON.parse(localStorage.getItem('wylls-bgm:v1')).on === false; } catch { return false; } }), `${TAG}: the game's sound is off (SFX muted, BGM off)`);

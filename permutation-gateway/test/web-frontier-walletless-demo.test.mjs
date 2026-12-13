@@ -66,6 +66,9 @@ test('demo-polish-1: a demo world says nothing of the test-world end turn (1,008
     assert.match(deadlineLine(FS), /until turn 1,008/, 'a test world (not a demo) still says its limit');
     // (Q-LP64-2 (a), owner r0ze 2026-12-06: the demo picker says how long a game takes, not the join close ~2 h away)
     assert.equal(deadlineLine({ ...FS, sample: { demo: { live: '' } } }), 'A game takes about 15–25 minutes.');
+    // (solo-war-p6, Q-VSW6-1: the war's match is 75 turns ≈ 15 minutes; the classic demo, above, keeps its line)
+    assert.equal(deadlineLine({ ...FS, sample: { demo: { live: '', war: true } } }), 'A war lasts 75 turns (about 15 minutes).');
+    assert.equal(deadlineLine({ ...FS, sample: { demo: { war: false } } }), 'A game takes about 15–25 minutes.', '?classic=1: unchanged');
     assert.equal(deadlineLine(FS).split('. ')[0], 'Joining is open until turn 756 (about 1 h 40 min left)', 'a wallet / devnet / test world keeps the join line');
     assert.equal(deadlineLine({ ...FS, sample: { demo: {} }, chain: { now: () => 760 * 600 } }), 'Joining closed at turn 756.', 'a closed join is still said in the demo');
     setTermsPace(() => null);
@@ -73,6 +76,7 @@ test('demo-polish-1: a demo world says nothing of the test-world end turn (1,008
     setTermsPace(() => 60);
     setLang('ja');
     assert.equal(deadlineLine({ ...FS, sample: { demo: {} } }), '1 ゲームは約 15〜25 分です。');
+    assert.equal(deadlineLine({ ...FS, sample: { demo: { war: true } } }), '1 試合は75ターン（約15分）です。');
     assert.match(deadlineLine(FS), /^参加の受付は第756ターンまで（あと約 1 時間 40 分）。/);
     // once the end turn has passed the demo says so as every test world does (the program refuses new orders then)
     assert.match(deadlineLine({ ...FS, sample: { demo: {} }, chain: { now: () => 1010 * 600 } }), /第1,008ターンで新しい命令の受付を終えました/);
@@ -82,9 +86,16 @@ test('demo-polish-1: a demo world says nothing of the test-world end turn (1,008
 
 test('demo-polish-1: the pre-join screen says "playable demo" in a demo world only (EN + JA, no "season")', () => {
   const join = web('frontier/screens/join.mjs');
-  assert.match(join, /\$\{FS\.sample\?\.demo \? html`<span class="nh-demo" data-demo-label="1">\$\{L`体験版・ウォレット不要`\}<\/span>` : ''\}/);
+  // (solo-war-p6, Q-VSW6-1: the WAR's chip has no wallet word — handoff §1 — and says what it is; the classic demo's chip,
+  //  ?classic=1, is unchanged)
+  assert.match(join, /\$\{FS\.sample\?\.demo\?\.war === true \? html`<span class="nh-demo" data-demo-label="1" data-demo-war="1">\$\{L`練習戦`\}<\/span>` : FS\.sample\?\.demo \? html`<span class="nh-demo" data-demo-label="1">\$\{L`体験版・ウォレット不要`\}<\/span>` : ''\}/);
   assert.equal(EN['体験版・ウォレット不要'], 'Playable demo · no wallet needed');
   assert.doesNotMatch(EN['体験版・ウォレット不要'], /season/i);
+  assert.equal(EN['練習戦'], 'Practice war');
+  for (const k of ['練習戦', '1 試合は75ターン（約15分）です。', ...Object.keys(EN).filter(x => x.startsWith('国を選ぶだけで始められます。これは練習戦です。') || x.startsWith('ブラウザの中だけで動く練習戦です。'))]) {
+    assert.ok(EN[k], `EN for ${k}`);
+    assert.doesNotMatch(`${k} ${EN[k]}`, /wallet|ウォレット|token|トークン|USDC|gas|ガス/i, 'no wallet word on the war\'s entrance');
+  }
 });
 
 test('demo-polish-1: a demo world hides the map\'s "Records" button (no recorded wide world there; verify-pr301 F2)', () => {

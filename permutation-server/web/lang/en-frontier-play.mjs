@@ -28,6 +28,12 @@ export default {
   "保存されていた体験版の世界を読み込めなかったので、新しい世界で始めます。": "Your saved demo world couldn't be loaded, so a new world starts here.",
   "体験版": "Playable demo",
   "体験版・ウォレット不要": "Playable demo · no wallet needed",
+  // (solo-war-p6, Q-VSW6-1: the war's entrance — no wallet word; the other five nations are AI, said honestly in the war)
+  "練習戦": "Practice war",
+  "国を選ぶだけで始められます。これは練習戦です。ほかの5カ国はすべてAIが治めています。この体験版はブラウザの中だけで動き、進み具合はこのブラウザに保存されます（遊び始めてから、画面上の「最初から」でやり直せます）。": "Choose a nation to begin. This is a practice war: the other 5 nations are all ruled by AI. This demo runs only in your browser, and your progress is saved in this browser (once you are playing, \"Start over\" at the top of the screen begins again).",
+  "国を選ぶだけで始められます。これは練習戦です。ほかの5カ国はすべてAIが治めています。この体験版はブラウザの中だけで動き、ページを開き直すと最初からになります。": "Choose a nation to begin. This is a practice war: the other 5 nations are all ruled by AI. This demo runs only in your browser; reloading the page starts over.",
+  "ブラウザの中だけで動く練習戦です。登録はいりません。進み具合はこのブラウザに保存され、ページを開き直すと続きから遊べます。時間表示はゲーム内の時間です（{0}）。": "A practice war that runs only in your browser: no sign-up. Your progress is saved in this browser, so you can reopen the page and carry on. Times are game time ({0}).",
+  "ブラウザの中だけで動く練習戦です。登録はいりません。ページを開き直すと最初からになります。時間表示はゲーム内の時間です（{0}）。": "A practice war that runs only in your browser: no sign-up. Reloading the page starts over. Times are game time ({0}).",
   // (walletless demo, demo-claim-1: land is claimed one tile at a time by territory rule V1, not taken on arrival)
   "近くの州のマスを、村の画面の「1マス取る」で鉱石を払って1つずつ自分の土地にします。": "Claim tiles in nearby provinces one at a time, paying ore: \"Claim a tile\" on the village screen.",
   "小さな旗は、軍勢がいま立っている場所です。領地の所有は国の色で示します。軍勢が着いても土地は増えません。土地は「1マス取る」で取ります。": "Small flags show where hosts are standing. National colours show territory ownership. A host arriving does not add land: land is claimed with \"Claim a tile\".",
@@ -881,6 +887,7 @@ export default {
   '参加の受付は第{0}ターンで締め切られました。': 'Joining closed at turn {0}.',
   '参加の受付は第{0}ターンまで（あと約 {1}）。': 'Joining is open until turn {0} (about {1} left). ',
   '1 ゲームは約 15〜25 分です。': 'A game takes about 15–25 minutes.',
+  '1 試合は75ターン（約15分）です。': 'A war lasts 75 turns (about 15 minutes).',
   '進軍の戦い方です。突撃は側撃に、側撃は迎撃に、迎撃は突撃に強く、待機の構えには相性がありません。': 'How a march fights. Assault beats Flank, Flank beats Brace and Brace beats Assault; Hold has no edge either way.',
   '撤退の倍率': 'Retreat ratio',
   '守り手の兵が自軍のこの倍率を超えていたら、戦わずに引き返します（損失なし）。': 'If the defenders outnumber your host by more than this ratio, it turns back without a fight (no loss).',

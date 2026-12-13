@@ -2,15 +2,16 @@
 // The war's turn dial in a browser (war-turn-dial, owner r0ze 2026-12-13 08:01 §4.1): headless Chromium, MUTED twice over
 // (--mute-audio via scripts/browser/muted.mjs, and the game's own sound, music and bell off in localStorage before the page
 // loads — r0ze 2026-12-08 20:12), on the built static bundle:
-//   war      `?war=1`: the dial before the first village ("Turn — · Before start"), right after it ("Turn 0/75 · … left"),
+//   war      the bare address (the war is the default since solo MVP PR 6): the dial before the first village ("Turn — · Before start"), right after it ("Turn 0/75 · … left"),
 //            and some turns on ("Turn N/75", N the goal record's own war.T); the dial's card the same; and NO text on the
 //            page (visible text, aria-label, title) names a turn by the sample world's own count (40-something)
+//   links    `?war=1` and `?seed=7` (a challenge link): the same dial before and right after the first village
 //   end      the clock moved on until the match has a result: the dial stands at the result's match turn ("Turn N/75 · Game
 //            Over"), and the result screen names no world turn either
-//   classic  the classic demo (`?classic=1`, the default before solo MVP PR 6): the dial says the world's own turn, as before
+//   classic  the classic demo (`?classic=1`): the dial says the world's own turn, as before
 // Every part: no request off the static host, no console / page error.
 //
-//   node war-turn-dial-check.mjs [--dir dist] [--port 0] [--lang en|ja] [--width 1440 --height 900] [--nation 2] [--turns 5] [--shots DIR] [--only war,end,classic] [--phone]
+//   node war-turn-dial-check.mjs [--dir dist] [--port 0] [--lang en|ja] [--width 1440 --height 900] [--nation 2] [--turns 5] [--shots DIR] [--only war,links,end,classic] [--phone]
 import { chromium } from 'playwright-core';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -20,7 +21,7 @@ import { muted } from '../../scripts/browser/muted.mjs';
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, port: { type: 'string', default: '0' }, prefix: { type: 'string', default: '/wylls/' },
   lang: { type: 'string', default: 'en' }, width: { type: 'string', default: '1440' }, height: { type: 'string', default: '900' }, nation: { type: 'string', default: '2' },
-  turns: { type: 'string', default: '5' }, shots: { type: 'string' }, only: { type: 'string', default: 'war,end,classic' }, phone: { type: 'boolean', default: false },
+  turns: { type: 'string', default: '5' }, shots: { type: 'string' }, only: { type: 'string', default: 'war,links,end,classic' }, phone: { type: 'boolean', default: false },
 } });
 const PARTS = new Set(opt.only.split(',')), JA = opt.lang === 'ja';
 const say = (...a) => console.log(...a);
@@ -42,7 +43,7 @@ async function open(query) {
   page.on('pageerror', e => w.problems.push(`page error: ${e.message}`));
   page.on('console', m => { if (m.type() === 'error') w.problems.push(`console: ${m.text()}`); });
   page.on('request', r => { const u = new URL(r.url()); if (!(u.protocol === 'data:' || u.protocol === 'blob:' || u.href.startsWith(srv.url))) w.offsite.push(u.href); });
-  await page.goto(`${srv.url}?${query}&lang=${opt.lang}`);
+  await page.goto(`${srv.url}?${query ? `${query}&` : ''}lang=${opt.lang}`);
   return w;
 }
 const summary = page => page.evaluate(async () => (await globalThis.__wyllsDemo.world()).summary());
@@ -84,8 +85,23 @@ async function done(w, what) {
   await w.context.close();
 }
 
+// (after solo MVP PR 6 the war is the page's DEFAULT: the bare address plays it; `?war=1` and a challenge link's `?seed=N` too)
+if (PARTS.has('links')) {
+  for (const q of ['war=1', 'seed=7']) {
+    const w = await open(q), { page } = w;
+    await page.locator('#demo-cover').waitFor({ state: 'detached', timeout: 30_000 }).catch(() => {});
+    await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 60_000 });
+    const before = await dialSays(page, JA ? /開始前/ : /Before start/);
+    check(before === (JA ? 'ターン — · 開始前' : 'Turn — · Before start'), `?${q}: before the first village the dial says "${before}"`);
+    check(!!(await join(page)), `?${q}: joined`);
+    const first = await dialSays(page, /\d+\/75/);
+    check((JA ? /^ターン [01]\/75 · 残り/ : /^Turn [01]\/75 · /).test(first), `?${q}: right after the first village the dial says "${first}"`);
+    await done(w, `?${q}`);
+  }
+}
+
 if (PARTS.has('war')) {
-  const w = await open('war=1'), { page } = w;
+  const w = await open(''), { page } = w;
   await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 60_000 });
   await page.locator('#demo-cover').waitFor({ state: 'detached', timeout: 30_000 }).catch(() => {});
   const before = await dialSays(page, JA ? /開始前/ : /Before start/);
@@ -140,7 +156,7 @@ if (PARTS.has('war')) {
 }
 
 if (PARTS.has('end')) {
-  const w = await open('war=1'), { page } = w;
+  const w = await open(''), { page } = w;
   await page.locator('#demo-cover').waitFor({ state: 'detached', timeout: 30_000 }).catch(() => {});
   check(!!(await join(page)), `end: joined (${tag})`);
   let g = await goal(page);

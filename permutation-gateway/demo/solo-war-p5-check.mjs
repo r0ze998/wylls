@@ -9,10 +9,10 @@
 //   result   played to the end: #demo-result (role="dialog") with the four parts — the reveal (the six cards turn, the
 //            truth beside the pins, ✓ / ✗, the missing persona, the score = the world's truth against the saved pins), the
 //            ranking, the timeline, the timelapse — all of it over in ≤ 30 s; the buttons Same war again / New war / Keep
-//            looking (no result card yet);
+//            looking, and (solo-war-p6) Result card first;
 //   reload2  the finished world reloaded: the result screen and its score come back; "Skip" ends every part at once;
 //   still    reduced motion: every part stands at its end at once;
-//   new      "New war": the page starts over under a new ?war-seed.
+//   new      "New war": the page starts over under a new ?seed= (solo-war-p6; PR 5 named it ?war-seed=).
 // Every part: no crypto words, no persona named during the match, no request off the static host, no console/page error.
 //
 //   node solo-war-p5-check.mjs [--dir dist] [--port 0] [--lang en|ja] [--width 1440 --height 900] [--phone] [--nation 2] [--shots DIR] [--identity]
@@ -223,8 +223,9 @@ const betrayals = (await live(w => w.pactLog())).filter(x => x.kind === 'betray'
 check(await page.locator('#demo-result .dw-list [data-dw-ev="betray"]').count() === betrayals, `every betrayal on the timeline (${betrayals})`);
 const legend = await page.locator('#demo-result .dw-legend li').count();
 check(legend === 6, `the timelapse legend: 6 nations (${legend})`);
-const acts = await page.locator('#demo-result .dr-acts button').evaluateAll(es => es.map(e => e.dataset.warSame ? 'same' : e.dataset.warNew ? 'new' : e.dataset.dr ?? e.textContent));
-check(acts.join() === 'same,new,look', `the buttons: ${acts.join(', ')} (no result card yet)`);
+const acts = await page.locator('#demo-result .dr-acts button').evaluateAll(es => es.map(e => e.dataset.warSame ? 'same' : e.dataset.warNew ? 'new' : e.dataset.dw === 'card' ? 'card' : e.dataset.dr ?? e.textContent));
+// (solo-war-p6: PR 6 adds "Result card" before them — solo-war-p6-check.mjs checks the card itself)
+check(acts.join() === 'card,same,new,look', `the buttons: ${acts.join(', ')}`);
 check(await page.locator('#demo-result [data-demo-reset="now"][data-war-same]').innerText() === (JA ? '同じ条件で再戦' : 'Same war again'), 'Same war again');
 const rtext = await page.locator('#demo-result').innerText();
 check(!CRYPTO.test(rtext), `no crypto words on the result screen (${(rtext.match(CRYPTO) ?? ['none'])[0]})`);
@@ -270,7 +271,8 @@ await page.locator('#demo-result [data-war-new]').click();
 await page.waitForLoadState('load').catch(() => {});
 await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 60_000 }).catch(() => {});
 const url = page.url();
-check(/[?&]war-seed=\d+/.test(url) && /[?&]war=1/.test(url), `New war: the page starts over under ${new URL(url).search}`);
+// (solo-war-p6: the seed's name is ?seed= now — ?war-seed= is its alias, warmode.mjs)
+check(/[?&]seed=\d+/.test(url) && !/[?&]war-seed=/.test(url) && /[?&]war=1/.test(url), `New war: the page starts over under ${new URL(url).search}`);
 check(!(await page.locator('#demo-result').count()), 'a fresh world: no result screen');
 check(await page.evaluate(() => globalThis.__wyllsDemo.section.get('guess')) === null, 'and no pins from the last war');
 check(await muteOk(), 'still muted');

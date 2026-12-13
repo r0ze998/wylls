@@ -199,6 +199,10 @@ test('r0ze Q-VSW4-2 (a): ?war-sight=all takes effect only with ?war-seed=N (the 
   assert.equal(WV.warSightAll('?war=1&war-sight=all&war-seed=0'), false);
   assert.equal(WV.warSightAll('?war=1&war-sight=all&war-seed=abc'), false);
   assert.equal(WV.warSightAll('?war=1&war-seed=2'), false);
+  // (solo-war-p6, Q-VSW4-2 (a) / Q-VSW6-4: PR 6's ?seed=N is a normal match — challenge links, rematches —: the switch is ignored)
+  assert.equal(WV.warSightAll('?war-sight=all&seed=2841'), false, 'a ?seed= match ignores it');
+  assert.equal(WV.warSightAll('?war=1&war-sight=all&seed=2'), false);
+  assert.equal(WV.warSightAll('?war-sight=all&seed=7&war-seed=2'), true, 'only ?war-seed= turns it on');
   assert.equal(WV.warSightAll(''), false);
 });
 
