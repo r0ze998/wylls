@@ -17,6 +17,29 @@
 // Pure: cardModel / cardText / pactStats take the facts; drawCard paints on a 2D context it is handed; the page's wiring
 // (clipboard, download, navigator.share) is warresult-hud.mjs.
 
+// (Pot PR 6, owner r0ze 2026-12-13 18:09 JST, inbox 2026-12-13-1809; spec ch.6 「12/13追加」 Pot PR 6 「結果カードのポットの行、
+//  「本番の卓なら」の1行と席の予約」) The card and the result screen gain, for the war's Demo USDC pot (screens/demopot.mjs):
+//    - the POT ROW: the player's payout (entry → payout, net) and the alliance shares the player paid or received;
+//    - the player's ALLIANCE RECORD: kept / broke and the masked rate before → after (Pot PR 5 maskedRep / repHistory);
+//    - the one line 「本番の卓なら、これが本物のUSDC」 / "At a real table, this would be real USDC" (r0ze 18:09 allows
+//      "USDC" / "Demo USDC" here and in the pot UI ONLY — no wallet / connect / sign-up / chain / token word anywhere);
+//    - the SEAT RESERVATION button (Q-POT6-1 ★ a): a link to a page r0ze will supply — SEAT_URL below. Empty = no button.
+//      The demo collects nothing and sends nothing (no form, no e-mail, no request: the link just opens r0ze's page).
+//  FILMING MODE (?film=1, Pot PR 4): the pot row says "POT" numbers with no currency word; the real-table line and the
+//  seat button are left out. The War # (warhash.mjs) does not include the pot (Q-POT1-3 a).
+import { flowModel } from './potbox.mjs';
+import { usdc } from './pothud.mjs';
+
+/**
+ * (Pot PR 6, Q-POT6-1 ★ a) The page "Reserve a seat at a real table" opens — r0ze's to set (one value; an https:// address).
+ * '' (the default): no button anywhere. Nothing is collected or sent by the demo either way.
+ */
+export const SEAT_URL = '';
+/** The address the button may open: SEAT_URL when it is an https:// address, else null (no button). */
+export function seatHref(url = SEAT_URL) {
+  try { const u = new URL(String(url ?? '')); return u.protocol === 'https:' ? u.href : null; } catch { return null; }
+}
+
 /** The picture's size (the usual link-preview shape). */
 export const CARD_W = 1200, CARD_H = 630;
 
@@ -32,6 +55,20 @@ export const CARD_TEXT = {
     noAlly: 'No ally — I stood alone.',
     read: (k, of) => `Read the rulers: ${k}/${of}`,
     link: url => `Play the same war → ${url}`,
+    // (Pot PR 6) the pot row, the shares, the record, the real-table line, the seat button. `c`: the currency's naming.
+    pot: { demo: x => `Pot ${x} Demo USDC`, film: x => `POT ${x}` },
+    potMine: (pot, got, net) => `${pot} · I took ${got} (${net})`,
+    potOther: (pot, who, entry) => `${pot} · ${who} took it · my entry −${entry}`,
+    potShare: (pot, who, got, net) => `${pot} · ${who} took it · my share ${got} (${net})`,
+    winners: k => `${k} winners`,
+    shareIn: (who, pct, amt) => `Ally share from ${who}: ${pct}% = +${amt}`,
+    shareOut: (who, pct, amt) => `Ally share to ${who}: ${pct}% = −${amt}`,
+    rep: (kept, broke, from, to) => `My record: kept ${kept}, broke ${broke} · ${from} → ${to}`,
+    repSide: (rate, k) => (Number.isInteger(rate) ? `${rate}% · ${k} match${k === 1 ? '' : 'es'}` : `${k} match${k === 1 ? '' : 'es'}`),
+    real: 'At a real table, this would be real USDC',
+    seat: 'Reserve a seat at a real table',
+    seatNote: 'Opens a page outside the game. The game sends nothing.',
+    mineH: 'Your result',
     // (the picture's own lines)
     pic: { rulers: (k, of) => `Read the rulers ${k}/${of}`, turns: n => `turn ${n}`, play: 'Play the same war' },
   },
@@ -44,6 +81,19 @@ export const CARD_TEXT = {
     noAlly: '同盟相手なし — ひとりで戦った。',
     read: (k, of) => `君主の見破り：${k}/${of}`,
     link: url => `同じ戦争に挑む → ${url}`,
+    pot: { demo: x => `ポット ${x} Demo USDC`, film: x => `POT ${x}` },
+    potMine: (pot, got, net) => `${pot}・私の受け取り ${got}（${net}）`,
+    potOther: (pot, who, entry) => `${pot}・${who}が総取り・私の参加 −${entry}`,
+    potShare: (pot, who, got, net) => `${pot}・${who}が総取り・私の取り分 ${got}（${net}）`,
+    winners: k => `勝者${k}国`,
+    shareIn: (who, pct, amt) => `同盟の取り分 ${who}から ${pct}%＝+${amt}`,
+    shareOut: (who, pct, amt) => `同盟の取り分 ${who}へ ${pct}%＝−${amt}`,
+    rep: (kept, broke, from, to) => `私の履行：守った ${kept}・破った ${broke}・${from} → ${to}`,
+    repSide: (rate, k) => (Number.isInteger(rate) ? `${rate}%・${k}戦` : `${k}戦`),
+    real: '本番の卓なら、これが本物のUSDC',
+    seat: '本番の卓の席を予約',
+    seatNote: 'ゲームの外のページが開きます。ゲームからは何も送りません。',
+    mineH: 'あなたの結果',
     pic: { rulers: (k, of) => `君主の見破り ${k}/${of}`, turns: n => `${n}ターン`, play: '同じ戦争に挑む' },
   },
 };
@@ -90,13 +140,63 @@ export function rankOf(rows, me, result) {
  * from the page's: l, the war's number, the match's turns × the turn's seconds, names and words already in the page's
  * language (the persona words from guesspin OPTION_WORDS).
  */
-export function cardModel({ l = 'en', no, turns, turnSecs = 12, nation, rank, best = '', stats, ally = null, score, link, events = [], matchBells = 75 }) {
-  return { l: CARD_TEXT[l] ? l : 'en', no, secs: Math.max(0, turns) * turnSecs, turns, nation, rank, best, stats, ally, score, link, events, matchBells };
+export function cardModel({ l = 'en', no, turns, turnSecs = 12, nation, rank, best = '', stats, ally = null, score, link, events = [], matchBells = 75, pot = null, rep = null, film = false, names = [] }) {
+  return { l: CARD_TEXT[l] ? l : 'en', no, secs: Math.max(0, turns) * turnSecs, turns, nation, rank, best, stats, ally, score, link, events, matchBells, pot, rep, film: !!film, names: [...names] };
 }
+
+/**
+ * (Pot PR 6) The player's side of the paid pot (screens/demopot.mjs potRecord, state 'paid'), or null: `{total, entry, got,
+ * net, mine, winners, shareIn: [{nation, pct, amt}], shareOut: [...]}` — amounts in base units; the shares as Pot PR 4's flow
+ * moved them (potbox.mjs flowModel: a winner's promises over 100 % scaled, Q-POT2-1 ★). `got`/`net`: the record's own.
+ */
+export function potCard(pot, me) {
+  const fm = flowModel(pot);
+  if (!fm || !Number.isInteger(me) || me < 0 || me >= pot.paid.length) return null;
+  return { total: pot.total, entry: pot.stakes?.[me] ?? 0, got: pot.paid[me], net: pot.net?.[me] ?? pot.paid[me] - (pot.stakes?.[me] ?? 0), mine: fm.winners.some(w => w.nation === me),
+    winners: fm.winners.map(w => w.nation),
+    shareIn: fm.moves.filter(x => x.to === me).map(x => ({ nation: x.from, pct: x.pct, amt: x.amt })),
+    shareOut: fm.moves.filter(x => x.from === me).map(x => ({ nation: x.to, pct: x.pct, amt: x.amt })) };
+}
+
+/**
+ * (Pot PR 6) The player's alliance record across this war, or null: `{kept, broke, from: {rate, matches}, to: {rate,
+ * matches}}` — `row`: the player's tally at the end (demopact.mjs tally(log, {over: true}) — fulfilled / broke), `hist`: the
+ * player's repHistory row (Pot PR 5: from = before the war, to = after it). The player has no past in the solo demo
+ * (Q-POT5-5 ★ / Q-POT6-2 ★): "0 matches" → "N% · 1 match".
+ */
+export function repCard(row, hist) {
+  if (!hist?.from || !hist?.to) return null;
+  const side = x => ({ rate: Number.isInteger(x.rate) ? x.rate : null, matches: Number.isInteger(x.matches) ? x.matches : 0 });
+  return { kept: row?.fulfilled ?? 0, broke: row?.broke ?? 0, from: side(hist.from), to: side(hist.to) };
+}
+
+/** (Pot PR 6) The pot row's lines (plain text): the payout line, then a line per share paid or received. [] without a pot. */
+export function potLines(m) {
+  const p = m.pot, name = n => m.names?.[n] ?? String(n);
+  if (!p) return [];
+  const t = words(m.l), head = (m.film ? t.pot.film : t.pot.demo)(usdc(p.total)), who = p.winners.length > 1 ? t.winners(p.winners.length) : name(p.winners[0]);
+  const first = p.mine ? t.potMine(head, usdc(p.got), usdc(p.net, { sign: true }))
+    : p.got > 0 ? t.potShare(head, who, usdc(p.got), usdc(p.net, { sign: true }))
+      : t.potOther(head, who, usdc(p.entry));
+  return [first, ...p.shareIn.map(x => t.shareIn(name(x.nation), x.pct, usdc(x.amt))), ...p.shareOut.map(x => t.shareOut(name(x.nation), x.pct, usdc(x.amt)))];
+}
+/** (Pot PR 6) The record's line (plain text), or '' without one. */
+export function repLine(m) {
+  const r = m.rep;
+  if (!r) return '';
+  const t = words(m.l), side = x => t.repSide(x.matches > 0 ? x.rate : null, x.matches);
+  return t.rep(r.kept, r.broke, side(r.from), side(r.to));
+}
+/** (Pot PR 6) The real-table line, or '' (no pot, or filming mode). */
+export const realLine = m => (m.pot && !m.film ? words(m.l).real : '');
 
 /** The text card, its lines joined by "\n" (no trailing space; the link last). */
 export function cardText(m) {
   const t = words(m.l), lines = [t.title(m.no, clockOf(m.secs)), t.ruled(m.nation, m.rank, m.best), t.pacts(m.stats.pacts, m.stats.kept, m.stats.betrayed)];
+  // (Pot PR 6) the record, the pot row, the real-table line (each only when there is one)
+  if (m.rep) lines.push(repLine(m));
+  lines.push(...potLines(m));
+  if (realLine(m)) lines.push(realLine(m));
   if (m.ally) {
     lines.push(t.ally(m.ally.name, m.ally.guess));
     if (m.ally.truth) lines.push(t.allyWas(m.ally.name, m.ally.truth));
@@ -125,14 +225,27 @@ export function drawCard(ctx, m, { flag = null, fill = '#8a6a1c', font = 'system
   ctx.fillStyle = '#1d2a26'; ctx.textBaseline = 'alphabetic';
   ctx.font = `800 64px ${font}`; ctx.fillText(t.title(m.no, clockOf(m.secs)), x0, 130, W - x0 - 60);
   ctx.font = `700 42px ${font}`; ctx.fillText(t.ruled(m.nation, m.rank, m.best), x0, 196, W - x0 - 60);
-  ctx.font = `500 32px ${font}`;
-  ctx.fillText(t.pacts(m.stats.pacts, m.stats.kept, m.stats.betrayed), x0, 252, W - x0 - 60);
-  ctx.fillText(t.pic.rulers(m.score.correct, m.score.of), x0, 300, W - x0 - 60);
-  ctx.font = `400 28px ${font}`; ctx.fillStyle = '#3a3a30';
+  const packed = !!(m.pot || m.rep);
+  ctx.font = `500 ${packed ? 28 : 32}px ${font}`;
+  ctx.fillText(t.pacts(m.stats.pacts, m.stats.kept, m.stats.betrayed), x0, packed ? 240 : 252, W - x0 - 60);
+  ctx.fillText(t.pic.rulers(m.score.correct, m.score.of), x0, packed ? 278 : 300, W - x0 - 60);
+  // (Pot PR 6) with the pot row / the record the lower half is packed tighter: the record under the score, the ally
+  // lines, then the pot row in a band of its own (its shares beside it), the real-table line under it (not filming)
+  if (m.rep) { ctx.fillStyle = '#1f4d44'; ctx.font = `600 24px ${font}`; ctx.fillText(repLine(m), x0, 316, W - x0 - 60); }
+  ctx.font = `400 ${packed ? 24 : 28}px ${font}`; ctx.fillStyle = '#3a3a30';
   const allyLines = m.ally ? [t.ally(m.ally.name, m.ally.guess), ...(m.ally.truth ? [t.allyWas(m.ally.name, m.ally.truth)] : [])] : [t.noAlly];
-  allyLines.forEach((s, i) => ctx.fillText(s, 60, 362 + i * 38, W - 120));
+  allyLines.forEach((s, i) => ctx.fillText(s, 60, (packed ? 356 : 362) + i * (packed ? 30 : 38), W - 120));
+  const pl = potLines(m);
+  if (pl.length) {
+    const py = 348 + allyLines.length * 30;
+    ctx.fillStyle = 'rgba(201,162,74,.22)'; ctx.fillRect(44, py, W - 88, 58);
+    ctx.fillStyle = '#5a4410'; ctx.font = `800 28px ${font}`; ctx.fillText(pl[0], 60, py + 38, pl.length > 1 ? 560 : W - 120);
+    if (pl.length > 1) { ctx.font = `500 20px ${font}`; pl.slice(1, 3).forEach((s, i) => ctx.fillText(s, 640, py + (pl.length > 2 ? 24 + i * 24 : 36), W - 700)); }
+    const rl = realLine(m);
+    if (rl) { ctx.fillStyle = '#3a3a30'; ctx.font = `italic 500 22px ${font}`; ctx.fillText(rl, 60, py + 86, W - 120); }
+  }
   // the mini timeline
-  const ax = 80, bx = W - 80, ay = 520, span = Math.max(1, m.matchBells || 75), xs = T => ax + (bx - ax) * Math.min(1, Math.max(0, T / span));
+  const ax = 80, bx = W - 80, ay = packed ? 552 : 520, span = Math.max(1, m.matchBells || 75), xs = T => ax + (bx - ax) * Math.min(1, Math.max(0, T / span));
   ctx.strokeStyle = '#1d2a26'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, ay); ctx.stroke();
   for (const e of m.events ?? []) {
     const x = xs(e.T), h = e.mine ? 34 : 20;
@@ -141,13 +254,39 @@ export function drawCard(ctx, m, { flag = null, fill = '#8a6a1c', font = 'system
     else { ctx.beginPath(); ctx.arc(x, ay - h / 2, e.mine ? 8 : 6, 0, Math.PI * 2); ctx.fill(); }
   }
   ctx.fillStyle = '#3a3a30'; ctx.font = `400 20px ${font}`;
-  ctx.fillText(t.pic.turns(0), ax, ay + 28);
+  ctx.fillText(t.pic.turns(0), ax, ay + (packed ? 22 : 28));
   const endLabel = t.pic.turns(Math.min(span, Math.max(0, m.turns ?? span)));
-  ctx.fillText(endLabel, xs(Math.min(span, Math.max(0, m.turns ?? span))) - ctx.measureText(endLabel).width / 2, ay + 28);
+  ctx.fillText(endLabel, xs(Math.min(span, Math.max(0, m.turns ?? span))) - ctx.measureText(endLabel).width / 2, ay + (packed ? 22 : 28));
   // the challenge link
-  ctx.fillStyle = '#1f4d44'; ctx.font = `700 24px ${font}`;
-  ctx.fillText(`${t.pic.play}: ${m.link}`, 60, H - 44, W - 120);
+  ctx.fillStyle = '#1f4d44'; ctx.font = `700 ${packed ? 22 : 24}px ${font}`;
+  ctx.fillText(`${t.pic.play}: ${m.link}`, 60, H - (packed ? 30 : 44), W - 120);
 }
 
 /** The picture's file name. */
 export const cardFileName = m => `wylls-war-${m.no}.png`;
+
+const escH = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+/**
+ * (Pot PR 6) The result screen's "Your result" box (HTML; '' without a pot and a record): the pot row (data-pot="mine" —
+ * the one place, with the other pot elements, the checks let "Demo USDC" stand), the record, the real-table line
+ * (data-pot="real") and the seat button — an <a> to `seat` (seatHref(SEAT_URL)) opened in a new tab, no referrer, nothing
+ * sent; left out while SEAT_URL is empty. Filming mode: POT numbers, no real-table line, no seat button.
+ */
+export function mineHtml(m, { seat = seatHref() } = {}) {
+  if (!m?.pot && !m?.rep) return '';
+  const t = words(m.l), pl = potLines(m), p = m.pot, r = m.rep, rl = realLine(m), href = !m.film && p ? seat : null;
+  const potP = p ? `<p class="dw-yours-pot" data-pot="mine" data-pot-got="${p.got}" data-pot-net="${p.net}" data-pot-in="${p.shareIn.map(x => `${x.nation}:${x.pct}:${x.amt}`).join(' ')}" data-pot-out="${p.shareOut.map(x => `${x.nation}:${x.pct}:${x.amt}`).join(' ')}"${m.film ? ' data-film="1"' : ''}><b>${escH(pl[0])}</b>${pl.slice(1).map(x => `<span>${escH(x)}</span>`).join('')}</p>` : '';
+  const repP = r ? `<p class="dw-yours-rep" data-rep-kept="${r.kept}" data-rep-broke="${r.broke}" data-rep-from="${r.from.matches > 0 && Number.isInteger(r.from.rate) ? r.from.rate : ''}/${r.from.matches}" data-rep-to="${r.to.matches > 0 && Number.isInteger(r.to.rate) ? r.to.rate : ''}/${r.to.matches}">${escH(repLine(m))}</p>` : '';
+  const realP = rl ? `<p class="dw-real" data-pot="real">${escH(rl)}</p>` : '';
+  const seatA = href ? `<p class="dw-seat"><a href="${escH(href)}" target="_blank" rel="noopener noreferrer" data-dw-seat="1">${escH(t.seat)}</a> <small>${escH(t.seatNote)}</small></p>` : '';
+  return `<section class="dw-yours" data-dw-yours="1" aria-labelledby="dw-yours-h"><h3 id="dw-yours-h">${escH(t.mineH)}</h3>${potP}${repP}${realP}${seatA}</section>`;
+}
+/** (Pot PR 6) The box's CSS (the result screen's lazy chunk adds it once). */
+export const MINE_CSS = `#demo-result .dw-yours{margin:10px 0 0;padding:8px 10px;border:1.5px solid rgba(201,162,74,.55);border-radius:8px;background:rgba(201,162,74,.08)}
+#demo-result .dw-yours h3{margin:0 0 4px;font-size:var(--t1,14px)}
+#demo-result .dw-yours p{margin:2px 0;font-variant-numeric:tabular-nums}
+#demo-result .dw-yours-pot b{display:block}
+#demo-result .dw-yours-pot span{display:block;font-size:.92em}
+#demo-result .dw-yours-rep{color:#1f4d44;font-weight:600}
+#demo-result .dw-real{font-style:italic;opacity:.9}
+#demo-result .dw-seat a{font-weight:700}`;

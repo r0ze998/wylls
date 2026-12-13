@@ -46,7 +46,11 @@ const potSplit = (pg, sels) => pg.evaluate(ss => {
   for (const s of ss) { const el = document.querySelector(s); let t = el?.innerText ?? ''; for (const p of el?.querySelectorAll('[data-pot]') ?? []) { out.pot.push(p.innerText); t = t.replace(p.innerText, ''); } out.text.push(t); }
   return { text: out.text.join('\n'), pot: out.pot.join('\n') };
 }, sels);
-const potOk = pot => !CRYPTO.test(pot.replace(/Demo USDC/g, ''));
+// (Pot PR 6, r0ze 18:09: the result card / screen may also say the ONE line 「本番の卓なら、これが本物のUSDC」 / "At a real table,
+//  this would be real USDC" — the only "USDC" outside "Demo USDC"; every other crypto word stays out)
+const REAL_LINES = ['At a real table, this would be real USDC', '本番の卓なら、これが本物のUSDC'];
+const potFree = text => REAL_LINES.reduce((t, r) => t.split(r).join(''), String(text)).replace(/Demo USDC/g, '');
+const potOk = pot => !CRYPTO.test(potFree(pot));
 const ME = Number(opt.nation), JA = opt.lang === 'ja';
 const tag = `${opt.lang}-${opt.phone ? 'phone' : 'desktop'}`;
 
@@ -178,7 +182,10 @@ await cardBtn.click();
 await page.locator('#dw-share').waitFor({ state: 'visible', timeout: 10_000 }).catch(() => {});
 const shown = await page.locator('#dw-share [data-dw-text]').innerText();
 const card = await page.evaluate(() => globalThis.__wyllsWarResult.card());
-const lines = card.text.split('\n');
+// (Pot PR 6: the record, the pot row, its shares and the real-table line sit between the pacts and the ally — pot-pr6-check
+//  checks them; this check reads PR 6's own seven lines around them)
+const POT_LINE = /^(My record: |私の履行：|Pot \d|ポット \d|POT \d|Ally share |同盟の取り分 )/;
+const lines = card.text.split('\n').filter(x => !POT_LINE.test(x) && !REAL_LINES.includes(x));
 check(shown === card.text, 'the card\'s text is shown as it will be copied');
 const allyLine = lines.length === 7;   // (the handoff's seven lines with an ally; six without: "No ally — I stood alone.")
 check((allyLine || lines[3] === (JA ? '同盟相手なし — ひとりで戦った。' : 'No ally — I stood alone.')) && lines[0] === (JA ? `Wylls — 戦争 #${no} · ` : `Wylls — War #${no} · `) + `${Math.floor(we[0].props.secs / 60)}:${String(we[0].props.secs % 60).padStart(2, '0')}`, `line 1: ${lines[0]}`);
@@ -192,7 +199,7 @@ const link = `${srv.url.replace(/frontier\/?$/, '')}?war=1&seed=${mm.seed}`;
 check(lines[L - 1] === (JA ? `同じ戦争に挑む → ${card.link}` : `Play the same war → ${card.link}`) && new URL(card.link).search === `?war=1&seed=${mm.seed}`, `line ${L}: ${lines[L - 1]}`);
 check(!/\p{Extended_Pictographic}/u.test(card.text) && !/[\t<>]/.test(card.text) && lines.every(l => l === l.trim()), 'plain text: no emoji, no tab, no markup, no edge spaces');
 { const { text: rtext, pot: rpot } = await potSplit(page, ['#demo-result']);
-  check(!CRYPTO.test(card.text) && !CRYPTO.test(rtext), 'no crypto words on the card or the result screen');
+  check(!CRYPTO.test(potFree(card.text)) && !CRYPTO.test(rtext), 'no crypto words on the card or the result screen (but "Demo USDC" and the real-table line)');
   check(potOk(rpot), `the result screen's pot says "Demo USDC" and no other crypto word (${rpot})`); }
 await page.locator('#dw-share [data-dw="copy"]').click();
 await sleep(500);
