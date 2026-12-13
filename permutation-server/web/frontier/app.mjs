@@ -256,6 +256,7 @@ import { identityOf, displayName, withProfile, tagKey } from './people/identity.
 import { lifeAt, lordLine } from './people/life.mjs';
 import { instantHomeEnabled, homeSites, homeRingsOpen, seasonPlace, homePlaceOf, homeRingsOf, sameHome } from './home.mjs';
 import * as kbfocus from './hud/kbfocus.mjs';
+import { matchChip, chipMatch } from './matchturn.mjs';
 
 const $ = id => globalThis.document?.getElementById(id);
 const setText = (id, text) => { const el = $(id); if (el && el.textContent !== text) el.textContent = text; };
@@ -285,16 +286,21 @@ export function chipText(chip) {
   if (!chip || (chip.bell === null && !chip.beforeGenesis)) return L`ターン —`;
   // (owner-answers-ui, Q-EUA2-4: on a faster clock the dial's game time also says its real length — seasonterms realTail)
   if (chip.beforeGenesis) return `${L`開始まで ${countdown(chip.secondsLeft)}`}${realTail(chip.secondsLeft)}`;
+  // (war-turn-dial, owner r0ze 2026-12-13 §4.1: in the demo's war the dial says the MATCH turn, "37/75" — matchturn.mjs
+  //  chipMatch — and 「開始前」 / "Before start" until the first village; the world's own turn everywhere else, as before)
+  const mt = chipMatch(chip), turn = mt?.state === 'on' ? mt.text : fmtNum(chip.bell);
+  if (mt?.state === 'unknown') return L`ターン —`;
+  if (mt?.state === 'before') return L`ターン — · 開始前`;
   // (fix-lp75, Q-LP75-4 ★(a): the walletless demo's game has a result — the dial stands at the result's turn: overChip; on
   //  the dial 「終了」 / "Over" is the large word and 「ゲーム」 / "Game" stands small beside it, as 「残り」 / "left" does)
-  if (chip.over) return L`ターン ${fmtNum(chip.bell)} · ゲーム終了`;
+  if (chip.over) return L`ターン ${turn} · ゲーム終了`;
   // (past the program's end turn: this program takes no new order — said as that, not as the world being over)
   // (a local-play world its launcher has ended: the last turn it reached, and that it is over — B5)
   // (a KEPT world its launcher stopped is paused, its progress saved — owner decision 2026-11-24, LP14-1)
-  if (chip.stopped && chip.paused) return L`ターン ${fmtNum(chip.bell)} · 一時停止`;
-  if (chip.stopped) return L`ターン ${fmtNum(chip.bell)} · 終了済み`;
-  if (chip.ended) return L`ターン ${fmtNum(chip.bell)} · 受付終了`;
-  return `${L`ターン ${fmtNum(chip.bell)} · 残り ${countdown(chip.secondsLeft)}`}${realTail(chip.secondsLeft)}`;
+  if (chip.stopped && chip.paused) return L`ターン ${turn} · 一時停止`;
+  if (chip.stopped) return L`ターン ${turn} · 終了済み`;
+  if (chip.ended) return L`ターン ${turn} · 受付終了`;
+  return `${L`ターン ${turn} · 残り ${countdown(chip.secondsLeft)}`}${realTail(chip.secondsLeft)}`;
 }
 
 /** The dial's three places: the small label, the large figure, the line under it. */
@@ -302,8 +308,12 @@ export function dialParts(chip) {
   if (!chip || (chip.bell === null && !chip.beforeGenesis)) return { label: L`ターン`, num: '—', left: '' };
   if (chip.beforeGenesis) return { label: L`開始まで`, num: countdown(chip.secondsLeft), left: '' };
   // (fix-lp75, Q-LP75-4 ★(a): after the demo's result — overChip)
-  if (chip.over) return { label: L`ターン`, num: fmtNum(chip.bell), left: L`終了` };
-  return { label: L`ターン`, num: fmtNum(chip.bell), left: chip.stopped ? worldEndedWord({ kept: !!chip.paused }) : chip.ended ? L`受付終了` : countdown(chip.secondsLeft) };
+  // (war-turn-dial: the match turn in the war — chipText)
+  const mt = chipMatch(chip), turn = mt?.state === 'on' ? mt.text : fmtNum(chip.bell);
+  if (mt?.state === 'unknown') return { label: L`ターン`, num: '—', left: '' };
+  if (mt?.state === 'before') return { label: L`ターン`, num: '—', left: L`開始前` };
+  if (chip.over) return { label: L`ターン`, num: turn, left: L`終了` };
+  return { label: L`ターン`, num: turn, left: chip.stopped ? worldEndedWord({ kept: !!chip.paused }) : chip.ended ? L`受付終了` : countdown(chip.secondsLeft) };
 }
 
 /**
@@ -317,7 +327,7 @@ export function dialMarkup(chip) {
   const out = [];
   // (owner-answers-ui, Q-EUA2-4: on a faster clock the line's real-time tail is too long for the round dial — it is
   //  kept whole for a screen reader, and the dial shows the few characters of realShort beside "left" instead)
-  const tail = chip && !chip.stopped && !chip.ended && !chip.over ? realTail(chip.secondsLeft) : '';
+  const tail = chip && !chip.stopped && !chip.ended && !chip.over && !['unknown', 'before'].includes(chipMatch(chip)?.state) ? realTail(chip.secondsLeft) : '';
   if (tail && rest.endsWith(tail)) rest = rest.slice(0, -tail.length);
   // (the word that says the time is what is LEFT, 「残り」 / "left", stands beside the time, small: 「9:26」 alone read as
   // time gone as well as time left: the design review of 2026-10-24. The rest of the glue stays for a screen reader)
@@ -356,8 +366,9 @@ function renderChip() {
   const now = FS.chain?.now() ?? null;
   const chip = $('bell-chip');
   // (fix-lp75, Q-LP75-4 ★(a): the demo's game has a result — the dial stands at its turn, overChip)
-  const over = FS.clock && demoEnded(FS) ? overChip(stoppedChip(bellChip(FS.clock, now), FS.worldEnded), FS.demoEnded) : null;
-  if (chip) setHtmlIfChanged(chip, over ? dialMarkup(over) : dialMarkup(FS.clock ? stoppedChip(bellChip(FS.clock, now), FS.worldEnded) : null));
+  // (war-turn-dial: matchChip — the demo's war says its match turn; any other page's chip is as it was)
+  const over = FS.clock && demoEnded(FS) ? overChip(stoppedChip(matchChip(bellChip(FS.clock, now)), FS.worldEnded), FS.demoEnded) : null;
+  if (chip) setHtmlIfChanged(chip, over ? dialMarkup(over) : dialMarkup(FS.clock ? stoppedChip(matchChip(bellChip(FS.clock, now)), FS.worldEnded) : null));
   renderHudTick(now);
   FS.stale = staleness({ latestUnix: FS.record?.latestUnix, chainNow: now, behind: FS.chain?.behind() ?? null });
   const banner = $('stale-banner');
@@ -1494,7 +1505,7 @@ function renderDialPop(now = FS.chain?.now?.() ?? null) {
   const list = FS.mode === 'play' && holdsLand(FS) ? turnlist.renderTurnList(turnlist.turnModel(FS, { next: items, now: now ?? 0 })) : '';
   // (verify-pr604, fix-lp75 Q-LP75-4 ★(a): after the demo's result the card under the dial says what the dial says — the
   //  result's turn and that the game is over, overChip; it read "Turn 159 · Next turn in 3:20" under a dial at "Turn 151 · Game Over")
-  const chipNow = FS.clock ? bellChip(FS.clock, now) : null;
+  const chipNow = FS.clock ? matchChip(bellChip(FS.clock, now)) : null;
   const card = dialcard.renderDialCard(demoEnded(FS) ? overChip(chipNow, FS.demoEnded) : chipNow, items, list), markup = String(card);
   // (the time left ticks every second: the card is rewritten around the control that has the focus, which keeps it)
   if (lastHtml.get('dial-pop') !== markup) { lastHtml.set('dial-pop', markup); keepState(el, () => setHtml(el, card)); }
@@ -3295,9 +3306,15 @@ function renderHudTick(now) {
   if (pill) {
     // (fix-lp75, Q-LP75-4 ★(a): after the demo's result the ring stops draining and never turns urgent — overChip)
     const over = !!demoEnded(FS);
-    if (pill.dataset.urgency !== (over ? 'calm' : m.urgency)) pill.dataset.urgency = over ? 'calm' : m.urgency;
-    $('bell-fill')?.style.setProperty('--f', over ? '0.000' : m.frac.toFixed(3));
+    // (verify-war-turn-dial, Q-WTD-1 ★(a) "no countdown": before the war's first village — and while its record is being
+    //  read — the dial says 「開始前」 / "Before start" and its ring counts nothing down either: it stands empty and calm
+    //  (it drained and turned amber with every turn of the sample world under those words); frontier.css [data-wait])
+    const wait = !over && ['unknown', 'before'].includes(chipMatch(matchChip(m))?.state);
+    const urgency = over || wait ? 'calm' : m.urgency;
+    if (pill.dataset.urgency !== urgency) pill.dataset.urgency = urgency;
+    $('bell-fill')?.style.setProperty('--f', over ? '0.000' : wait ? '1.000' : m.frac.toFixed(3));
     if ((pill.dataset.over ?? '') !== (over ? '1' : '')) pill.dataset.over = over ? '1' : '';
+    if ((pill.dataset.wait ?? '') !== (wait ? '1' : '')) pill.dataset.wait = wait ? '1' : '';
   }
   // The screen edge warns only while a march is being composed (the bell closes its arrival choice).
   const body = globalThis.document?.body;
