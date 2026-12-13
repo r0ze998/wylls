@@ -239,7 +239,7 @@ const K = await open(`?classic=1&lang=${opt.lang}`), k = tools(K.page);
 await K.page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 60_000 });
 await sleep(1500);
 { const e = await entrance(K.page);
-  check(e.war === null && e.chip === (JA ? '体験版・ウォレット不要' : 'Playable demo · no wallet needed') && (JA ? /人かAIかは、地図を見てもわかりません/.test(e.note) && /1 ゲームは約 15〜25 分です。/.test(e.note) : /ruled by people or by AI, the map will not tell you/.test(e.note) && /A game takes about 15–25 minutes\./.test(e.note)), `?classic=1 keeps the old entrance exactly: "${e.chip}" / ${e.note.slice(0, 80)}…`);
+  check(e.war === null && e.chip === (JA ? '体験版・無料・登録不要' : 'Playable demo · free, no sign-up') && (JA ? /人かAIかは、地図を見てもわかりません/.test(e.note) && /1 ゲームは約 15〜25 分です。/.test(e.note) : /ruled by people or by AI, the map will not tell you/.test(e.note) && /A game takes about 15–25 minutes\./.test(e.note)), `?classic=1 keeps the old entrance exactly: "${e.chip}" / ${e.note.slice(0, 80)}…`);
   await shot(K.page, '0-entrance-classic'); }
 const mk = await k.mode(), gk = await k.goal();
 check(mk.war === false && mk.mode === 'classic' && !/:war/.test(mk.world) && !gk.war, `?classic=1: the old demo (war ${mk.war}, no war record, its own save ${mk.world.replace(/^[0-9a-f]{16}/, '<id>')})`);

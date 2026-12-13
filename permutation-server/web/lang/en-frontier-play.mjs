@@ -15,10 +15,10 @@ export default {
   "国の色を塗ったマスが、現在その国の領地です。無主地は軍勢の到着後に獲得し、敵の領地は戦いの結果で所有が変わります。いま視界にないマスの所有は表示しません。": "Tiles filled with a nation's colour belong to that nation. Hosts claim unowned land on arrival, while battles decide ownership of enemy land. Ownership is hidden on tiles outside your current view.",
   "領土ルールの開発版": "Territory development world",
   "国を選ぶだけで始められます。ほかの五つの国の村を治めているのが人かAIかは、地図を見てもわかりません。この体験版はブラウザの中だけで動き、ページを開き直すと最初からになります。": "Choose a nation to begin. Whether the villages of the other five nations are ruled by people or by AI, the map will not tell you. This demo runs only in your browser; reloading the page starts over.",
-  "ブラウザの中だけで動く体験版です。ウォレットも登録もいりません。ページを開き直すと最初からになります。時間表示はゲーム内の時間です（{0}）。": "A playable demo that runs only in your browser: no wallet, no sign-up. Reloading the page starts over. Times are game time ({0}).",
+  "ブラウザの中だけで動く体験版です。無料で、登録もいりません。ページを開き直すと最初からになります。時間表示はゲーム内の時間です（{0}）。": "A playable demo that runs only in your browser: free, no sign-up. Reloading the page starts over. Times are game time ({0}).",
   // (demo-polish-2: the saved demo, Start over, and the Ed25519 notice)
   "国を選ぶだけで始められます。ほかの五つの国の村を治めているのが人かAIかは、地図を見てもわかりません。この体験版はブラウザの中だけで動き、進み具合はこのブラウザに保存されます（遊び始めてから、画面上の「最初から」でやり直せます）。": "Choose a nation to begin. Whether the villages of the other five nations are ruled by people or by AI, the map will not tell you. This demo runs only in your browser, and your progress is saved in this browser (once you are playing, \"Start over\" at the top of the screen begins again).",
-  "ブラウザの中だけで動く体験版です。ウォレットも登録もいりません。進み具合はこのブラウザに保存され、ページを開き直すと続きから遊べます。時間表示はゲーム内の時間です（{0}）。": "A playable demo that runs only in your browser: no wallet, no sign-up. Your progress is saved in this browser, so you can reopen the page and carry on. Times are game time ({0}).",
+  "ブラウザの中だけで動く体験版です。無料で、登録もいりません。進み具合はこのブラウザに保存され、ページを開き直すと続きから遊べます。時間表示はゲーム内の時間です（{0}）。": "A playable demo that runs only in your browser: free, no sign-up. Your progress is saved in this browser, so you can reopen the page and carry on. Times are game time ({0}).",
   "体験版を最初からやり直しますか？ 村も土地も消え、元には戻せません。": "Start the demo over? Your village and land will be gone, and this can't be undone.",
   "最初から": "Start over",
   "このブラウザでは体験版を始められません": "This browser can't start the demo",
@@ -28,7 +28,7 @@ export default {
   "保存されていた体験版の世界を読み込めなかったので、新しい世界で始めます。": "Your saved demo world couldn't be loaded, so a new world starts here.",
   "別の戦争を開いたので、遊んでいた戦争は置き換わりました。新しい戦争を始めます。": "You opened a different war, so the war you were playing was replaced. A new war starts here.",
   "体験版": "Playable demo",
-  "体験版・ウォレット不要": "Playable demo · no wallet needed",
+  "体験版・無料・登録不要": "Playable demo · free, no sign-up",
   // (solo-war-p6, Q-VSW6-1: the war's entrance — no wallet word; the other five nations are AI, said honestly in the war)
   "練習戦": "Practice war",
   "国を選ぶだけで始められます。これは練習戦です。ほかの5カ国はすべてAIが治めています。この体験版はブラウザの中だけで動き、進み具合はこのブラウザに保存されます（遊び始めてから、画面上の「最初から」でやり直せます）。": "Choose a nation to begin. This is a practice war: the other 5 nations are all ruled by AI. This demo runs only in your browser, and your progress is saved in this browser (once you are playing, \"Start over\" at the top of the screen begins again).",
