@@ -52,8 +52,9 @@ const CSS = `
 .gp-pin[data-gp-locked="1"]{cursor:default;opacity:.85}
 .gp-pin i{font-style:normal;font-size:9px}
 .gp-pin:focus-visible{outline:3px solid #c9a24a;outline-offset:1px}
-#demo-goal .wp-row .gp-pair{display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
-#demo-goal .wp-row .gp-pin{margin-left:0;margin-right:3px}
+#demo-goal .wp-row .gp-pair{position:relative;display:inline-flex}
+#demo-goal .wp-row .gp-pin{position:absolute;z-index:1;left:21px;top:-5px;margin:0;min-width:24px;padding:0 3px}
+#demo-goal .wp-row .gp-pin i{position:absolute;right:-4px;top:-6px}
 #war-pact-card header .gp-pin{margin-left:4px}
 #gp-menu{position:fixed;z-index:230;background:#f6efdc;color:#2a2214;border:2px solid #c9a24a;border-radius:10px;padding:6px;box-shadow:0 8px 24px rgba(0,0,0,.45);display:flex;flex-direction:column;gap:3px;min-width:180px;font:var(--t2,14px)/1.3 var(--ui,system-ui)}
 #gp-menu .gp-mh{margin:0 4px 3px;font-weight:700}
@@ -228,7 +229,7 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     const wrapped = () => {
       const html = orig();
       if (!html || !pinsOn() || g?.result) return html;
-      // (verify-solo-war-p5: a flag and its pin wrap to the next line TOGETHER — a pin alone at a line's start read as the next flag's)
+      // (verify-solo-war-p5: a flag and its pin are ONE box; war-seat-row, Q-VPOTS-1 (a): the pin sits on the flag's upper right corner)
       return html.replace(/(<button type="button" class="wp-flag" data-pact-nation="(\d)"[\s\S]*?<\/button>)/g, (m, b, n) => `<span class="gp-pair">${b}${chip(Number(n), 'strip')}</span>`);
     };
     wrapped.gpWrapped = true;

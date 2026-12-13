@@ -252,12 +252,13 @@ export function stripRowHtml(g, { name = n => String(n), l = 'en', fill = [], si
   }
   const recent = (rec.log ?? []).filter(x => bell - x.bell <= 2 && (x.a === me || x.b === me || x.kind === 'last-bell') && t.log[x.kind] && !(x.kind === 'decline' && x.a === me) );
   for (const x of recent.slice(-2)) { const other = x.a === me ? x.b : x.a, mine = x.kind === 'betray' && x.a === me, k = mine ? 'betrayMine' : x.kind, share = x.share ?? rec.pacts.find(p => p.id === x.pact)?.share ?? null; lines.push(`<p class="wp-line wp-news" data-wp-news="${esc(k)}"${share ? ` data-wp-share="${share}"` : ''}>${esc(t.log[k](other === null || other === undefined ? '' : name(other), { share }))}</p>`); }   // (Q-VSW4-1: the player's own betrayal stays in the strip once the card is put away)
-  return `<div class="wp-row" data-wp-row="1"><span class="wp-k">${esc(t.nations)}</span>${flags}</div>${lines.join('')}`;
+  // (war-seat-row, owner Q-VPOTS-1 (a) 12-13: the five masked seats on ONE row — a 5-column grid, no "Nations" word in
+  //  sight (it is the row's name for a screen reader); two rows of seats pushed the offers and the vote under the card's edge)
+  return `<div class="wp-row" data-wp-row="1" role="group" aria-label="${esc(t.nations)}">${flags}</div>${lines.join('')}`;
 }
 
 const CSS = `
-#demo-goal .wp-row{display:flex;align-items:center;gap:5px;padding:2px 10px 4px;flex-wrap:wrap}
-#demo-goal .wp-k{font-size:12px;opacity:.8;margin-right:2px}
+#demo-goal .wp-row{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));column-gap:2px;align-items:start;padding:1px 6px}
 #demo-goal .wp-flag{position:relative;width:26px;height:26px;min-height:26px;border-radius:6px;border:1.5px solid rgba(255,255,255,.55);padding:0;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation}
 #demo-goal .wp-flag svg{width:16px;height:16px}
 #demo-goal .wp-flag b{color:#fff;font-size:12px;text-shadow:0 0 2px #000}
@@ -293,7 +294,9 @@ const CSS = `
 #demo-goal .wp-fw{position:relative;display:inline-flex}
 #demo-goal .wp-bubble{position:absolute;left:-4px;bottom:calc(100% + 6px);white-space:nowrap;max-width:200px;overflow:hidden;text-overflow:ellipsis;background:#fff;color:#2a2214;border:1.5px solid #2a2214;border-radius:10px;padding:2px 7px;font-size:12px;font-weight:700;line-height:1.3;z-index:3;pointer-events:none;box-shadow:0 2px 6px rgba(0,0,0,.3)}
 #demo-goal .wp-bubble::after{content:"";position:absolute;left:12px;top:100%;border:5px solid transparent;border-top-color:#2a2214}
-#demo-goal .wp-chain{position:absolute;right:-6px;top:-7px;font-style:normal;line-height:1}
+#demo-goal .wp-chain{position:absolute;left:6px;bottom:-7px;font-style:normal;line-height:1}
+#demo-goal .wp-seat:nth-child(n+4) .wp-bubble{left:auto;right:-4px}
+#demo-goal .wp-seat:nth-child(n+4) .wp-bubble::after{left:auto;right:12px}
 #demo-goal .wp-flag[data-wp-exiled="1"]{filter:grayscale(.6)}
 #demo-goal .wp-vote button[aria-pressed="true"],#demo-goal .wp-vote-pick button[aria-pressed="true"]{background:#81242c;color:#fff}
 #war-pact-card .wp-sayrow{display:flex;flex-wrap:wrap;gap:4px;padding:0 10px 10px;align-items:center}
