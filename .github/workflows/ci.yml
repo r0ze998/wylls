@@ -2175,6 +2175,13 @@ jobs:
           node solo-war-p6-check.mjs --dir dist-war --lang ja --phone --width 390 --height 844
           node smoke-save.mjs --dir dist-war --lang en --mute-game
           node smoke-result-reload.mjs --dir dist-war --view 390x844,1440x900,667x375 --lang en,ja --mute-game
+          # war-save-split (owner Q-VSW6-3 (b)): the war and the classic demo keep separate saves — a war played, ?classic=1
+          # played, the bare address resumes the war (same village, orders, in-game key), ?classic=1 resumes the classic game;
+          # a challenge link of another war says "a different war … was replaced" (not "an earlier version"); an earlier
+          # build's war save keeps the old message; and the classic demo's own save part inside the same bundle
+          node war-save-split-check.mjs --dir dist-war --lang en
+          node war-save-split-check.mjs --dir dist-war --lang ja --phone --width 390 --height 844
+          node smoke-save.mjs --dir dist-war --lang en --mute-game --query classic=1 --only save,bad,reset
       # test-gaps-29: every browser script of the play-through logged its launches, every browser muted
       - name: Every browser this job started ran muted (the runtime belt's log)
         env:
