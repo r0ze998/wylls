@@ -1,0 +1,522 @@
+// The war's NEXT-STEP BUTTON (owner r0ze 2026-12-13 08:01 JST, inbox 2026-12-13-0801-r0ze-all-approved.md §4.2): one
+// context-sensitive button at the bottom right — on a desktop above the zoom buttons, at the right end of the village bar;
+// on a phone at the right edge above the village sheet / the tab bar — with a short label and 「ほか N」, the count of the
+// other things waiting. A press moves the camera and OPENS or FOCUSES the next pending choice; it NEVER sends an order: the
+// choice is the player's own second press. A long press (or a right-click, the menu key, Shift+F10, ArrowUp) lists every
+// waiting thing; a row of the list does what a press of the button does for it.
+//
+// The order (r0ze's, as written): pick a nation → urgent (a pact offer / the T45 exile vote / a betrayal or a threat) →
+// the guide's build / train / muster → an idle village → a ready army's march → a win-path action → a pact opportunity
+// (T10+) → an unset guess pin (before T65) → watch until the next turn (12 s, the turn passes by itself) → the match result /
+// play again.
+//
+// Nothing here is a new rule or a new world input. It reads what the page already shows and REUSES the page's own openers:
+//   - the app's one prompt (the top bar's guide step, #attn-pill — app.mjs nextNow / hud.mjs nextThing) and its to-do items
+//     (hud.mjs attentionItems, pressed as the to-do list's rows are: data-act="attn-go");
+//   - the pact card (__wyllsPact.open, warpact-hud.mjs) and the war strip's Accept / Decline / Extend / Vote buttons
+//     (focused, never pressed; "Vote" opens the nation list — the vote itself is the player's press);
+//   - the guess pins' chips and their list (warresult-hud.mjs: the chip's own contextmenu);
+//   - the goal card's path buttons (focused in the unfolded card, never pressed);
+//   - the join drawer's nation buttons and the result screen (goalhud.mjs: "Show the result").
+// The camera moves through the map's own `wylls:fly-to` (fmap.mjs flyToPlace).
+//
+// A CHUNK OF ITS OWN, loaded only in the war (page-app.mjs): the first-load budget (demo/check.mjs) is untouched.
+//
+// Prior art looked at (the "unfamiliar feature" rule): Civilization VI's end-turn button (one context button bottom right
+// naming the next blocker — "Choose production", "Unit needs orders" — a press goes to it; Unciv's NextTurnButton
+// (github.com/yairm210/Unciv core/src/com/unciv/ui/screens/worldscreen/status/NextTurnButton.kt: an ordered list of
+// NextTurnAction, the first whose condition holds names the button); freeciv-web's "Turn done" button (one fixed control,
+// no list). Taken: Unciv's shape — an ordered list of (condition, label, action) read every refresh, the first one shown —
+// with Civ's "N more" and a list on a long press. Not taken: the end-turn press itself — turns here pass by themselves.
+import { pactCardModel, TEXT as PACT_TEXT } from './warpact-hud.mjs';
+import { threatRows } from './warvisuals.mjs';
+import { pinOf } from './guesspin.mjs';
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const int = Number.isInteger;
+
+/** The groups, in r0ze's order (a step's `kind`). */
+export const ORDER = Object.freeze(['pick', 'urgent', 'guide', 'village', 'march', 'todo', 'path', 'pact', 'pin', 'watch', 'result']);
+/** The urgent ones, in r0ze's order (a step's `sub`). */
+export const URGENT = Object.freeze(['offer', 'extend', 'vote', 'betrayed', 'threat', 'incoming']);
+/** The to-do kinds (hud.mjs attentionItems) and the group each is shown in. */
+export const ITEM_GROUP = Object.freeze({ incoming: 'urgent', build: 'village', muster: 'village', full: 'village', dormant: 'village', draft: 'march', idle: 'march', raid: 'todo', settle: 'todo', explore: 'todo' });
+/** The exile vote is urgent from this many turns before it (Q-WNB-1 ★). */
+export const VOTE_SOON = 5;
+/** A betrayal of the player is urgent this many turns (the strip's news line stands as long). */
+export const BETRAYED_TURNS = 2;
+/** A long press (ms). */
+export const LONG_PRESS_MS = 500;
+
+/**
+ * The page's actions (data-act) a press of this button may run: each OPENS something (a drawer, a card, a list, the march
+ * card with a host in hand) and none sends an order (app.mjs SENDS — web-frontier-war-next.test.mjs checks the two lists
+ * never meet). A guide step whose own press is not one of these (it would send: a scout trained, a result taken) is shown
+ * as the guide's steps card instead ('guide-open').
+ */
+export const OPENERS = Object.freeze(['attn-go', 'join-open', 'guide-open', 'ob-go', 'tab', 'practice-open', 'report-open', 'explore-open', 'compose']);
+/** What a step's `open.do` may be: every one opens or focuses; none presses a control that sends. */
+export const OPEN_DO = Object.freeze(['join', 'act', 'attn', 'focus', 'pact', 'pin', 'path', 'home', 'result']);
+/** The only controls a step may PRESS on the page (besides OPENERS): toggles that show a choice. */
+export const TOGGLES = Object.freeze(['[data-wp="vote-open"]', '#demo-goal [data-dg="fold"]', '#demo-goal [data-dg="result"]']);
+
+const PATH_WORD = {
+  en: { territory: 'Castles', science: 'Science', economy: 'Great Work', exploration: 'Marker', diplomacy: 'Council' },
+  ja: { territory: '旗城', science: '科学', economy: '大事業', exploration: 'マーカー', diplomacy: '評議会' },
+};
+/** The button's words, English and Japanese. */
+export const NEXT_TEXT = {
+  en: {
+    pick: 'Pick a nation', found: 'Found your village', founding: 'Your village is being founded',
+    betrayed: n => `${n} betrayed you`, threat: (n, p) => `${n} is close to winning (${p})`,
+    vote: k => (k > 0 ? `Exile vote in ${k} turn${k === 1 ? '' : 's'}` : 'Exile vote now'),
+    pact: n => `Ally with ${n}?`, pin: (n, k) => `Guess ${n}'s ruler${k > 1 ? ` (${k} left)` : ''}`,
+    watch: s => (int(s) ? `Next turn in ${s} s` : 'Watch the next turn'), result: 'Result · Play again',
+    more: k => `${k} more`, name: 'Next step', all: 'Everything waiting', how: 'long press: everything waiting',
+    label: (s, k) => `Next step: ${s}${k > 0 ? ` (${k} more waiting)` : ''}`,
+  },
+  ja: {
+    pick: '国を選ぶ', found: '村を置く', founding: '村をつくっています',
+    betrayed: n => `${n}が裏切りました`, threat: (n, p) => `${n}が勝利目前（${p}）`,
+    vote: k => (k > 0 ? `追放投票まであと${k}ターン` : '追放投票'),
+    pact: n => `${n}と同盟する？`, pin: (n, k) => `${n}の君主を推理${k > 1 ? `（あと${k}国）` : ''}`,
+    watch: s => (int(s) ? `次のターンまで${s}秒` : '次のターンを待つ'), result: '結果 · もう一度',
+    more: k => `ほか ${k}`, name: '次にやること', all: '待っていること', how: '長押し：待っていることの一覧',
+    label: (s, k) => `次にやること：${s}${k > 0 ? `（ほか ${k}）` : ''}`,
+  },
+};
+const words = l => NEXT_TEXT[l] ?? NEXT_TEXT.en;
+/** Both languages of a set phrase. */
+const both = f => ({ en: f('en'), ja: f('ja') });
+
+/** Nation n's flag castle (the camera's target for anything about n), or null. */
+export function seatOf(g, n) {
+  const c = (g?.castles ?? []).find(x => x.nation === n && int(x.p) && int(x.q));
+  return c ? { p: c.p, q: c.q, ...(int(c.tile) ? { tile: c.tile } : {}) } : null;
+}
+
+/**
+ * THE ORDER (pure): the steps waiting now, first = the button's. `g`: the goal record (`__wyllsDemo.world().goal()`).
+ * `page`: what the page shows —
+ *   joined      the viewer has a nation (FS.citizen.faction)
+ *   joinReady   the join drawer's "found here" press stands ready (a nation is picked); joinText: its own words ("Join Cinder")
+ *   guide       the app's one prompt while the guide runs: `{act, data, short}` (#attn-pill, data-next="guide"), or null
+ *   items       hud.mjs attentionItems(FS) — `[{kind, short, p, q}]`
+ *   paths       the goal card's path buttons that can be pressed now: `[{dg, path, text}]`
+ *   guess       the guess pins' state (warresult-hud.mjs __wyllsWarResult.guess()), or null
+ *   secsLeft    seconds to the next turn, or null
+ *   name(n)     a nation's name
+ * → `[{id, kind, sub?, label: {en, ja}, target: {camera?, card?}, open: {do, …}}]`. `open` says what a press does; every
+ * `do` is in OPEN_DO (opens or focuses — never sends).
+ */
+export function nextSteps(g, page = {}) {
+  const name = page.name ?? (n => String(n)), out = [];
+  const add = (kind, s) => out.push({ kind, target: {}, ...s });
+  if (g?.result && int(g?.posted)) {
+    add('result', { id: 'result', label: both(l => words(l).result), target: { card: 'result' }, open: { do: 'result' } });
+    return out;
+  }
+  if (!page.joined || !g || !int(g.posted)) {
+    if (!page.joined) add('pick', { id: 'pick', label: both(l => (page.joinReady ? page.joinText || words(l).found : words(l).pick)), target: { card: 'join' }, open: { do: 'join', ready: !!page.joinReady } });
+    else add('watch', { id: 'watch', label: both(l => words(l).founding), target: {}, open: { do: 'home' } });
+    return out;
+  }
+  const me = g.player, bell = g.turn, rec = g.pact ?? null, T = int(g.war?.T) ? g.war.T : bell - g.posted;
+  const rules = g.war?.rules ?? {}, allyFrom = rec?.allyFrom ?? rules.allyFrom ?? 10, pinLock = rules.pinLock ?? 65;
+  const items = (page.items ?? []).map((x, i) => ({ ...x, i }));
+  const item = x => ({ id: `item:${x.kind}:${x.p ?? ''},${x.q ?? ''}`, sub: x.kind, label: { en: x.short ?? x.text ?? x.kind, ja: x.short ?? x.text ?? x.kind }, target: { camera: int(x.p) && int(x.q) ? { p: x.p, q: x.q, ...(int(x.tile) ? { tile: x.tile } : {}) } : null }, open: { do: 'attn', kind: x.kind, p: x.p ?? null, q: x.q ?? null, i: x.i } });
+
+  // ---- urgent: a pact offer (and an alliance asking to be extended) / the exile vote / a betrayal or a threat
+  if (rec && int(me)) {
+    for (const o of (rec.offers ?? []).filter(x => x.to === me)) add('urgent', { id: `offer:${o.id}`, sub: 'offer', nation: o.from, label: both(l => PACT_TEXT[l].offerIn(name(o.from), o.kind)), target: { camera: seatOf(g, o.from), card: 'strip' }, open: { do: 'focus', sel: `#demo-goal [data-wp="accept"][data-wp-offer="${o.id}"]` } });
+    // (as the strip asks it: stripRowHtml's "Extend?" line)
+    for (const p of (rec.pacts ?? []).filter(x => (x.a === me || x.b === me) && x.kind === 'ally' && x.left <= (rec.rules?.extendAsk ?? 3) && !(x.extend ?? []).includes(me) && x.end - (rec.posted ?? 0) < rec.lastBell)) {
+      const n = p.a === me ? p.b : p.a;
+      add('urgent', { id: `extend:${p.id}`, sub: 'extend', nation: n, label: both(l => PACT_TEXT[l].extendAsk(name(n), p.left)), target: { camera: seatOf(g, n), card: 'strip' }, open: { do: 'focus', sel: `#demo-goal [data-wp="extend"][data-wp-pact="${p.id}"]` } });
+    }
+    const ev = rec.exileVote;
+    if (ev && int(ev.at) && !ev.result && T >= allyFrom && !int(ev.mine) && ev.at - bell >= 0 && ev.at - bell <= VOTE_SOON) {
+      add('urgent', { id: 'vote', sub: 'vote', label: both(l => words(l).vote(ev.at - bell)), target: { card: 'strip' }, open: { do: 'focus', ensure: '[data-wp="vote-open"]', when: '.wp-vote-pick', sel: '#demo-goal [data-wp="vote"]' } });
+    }
+    const seen = new Set();
+    for (const x of [...(rec.log ?? [])].reverse()) {
+      if (x.kind !== 'betray' || x.b !== me || !int(x.a) || bell - x.bell > BETRAYED_TURNS || seen.has(x.a)) continue;
+      seen.add(x.a);
+      add('urgent', { id: `betrayed:${x.a}:${x.bell}`, sub: 'betrayed', nation: x.a, label: both(l => words(l).betrayed(name(x.a))), target: { camera: seatOf(g, x.a), card: 'pact' }, open: { do: 'pact', nation: x.a } });
+    }
+  }
+  const threats = (() => { try { return threatRows(g); } catch { return []; } })();
+  const near = new Set();
+  for (const r of threats) {
+    if (r.nation === null || r.nation === me) continue;
+    if (r.level === 'near' || r.level === 'check') near.add(r.nation);
+    if (r.level !== 'check' || out.some(s => s.sub === 'threat' && s.nation === r.nation)) continue;
+    add('urgent', { id: `threat:${r.nation}:${r.path}`, sub: 'threat', nation: r.nation, label: both(l => words(l).threat(name(r.nation), PATH_WORD[l][r.path] ?? r.path)), target: { camera: seatOf(g, r.nation), card: 'pact' }, open: { do: 'pact', nation: r.nation } });
+  }
+  for (const x of items.filter(y => ITEM_GROUP[y.kind] === 'urgent')) add('urgent', item(x));
+
+  // ---- the guide's step (build / train / muster …: the app's own one prompt), then the to-do items by group
+  if (page.guide && page.guide.act) {
+    const act = OPENERS.includes(page.guide.act) ? page.guide.act : 'guide-open';
+    const lead = page.guide.short ?? '';
+    add('guide', { id: `guide:${page.guide.act}:${lead}`, label: { en: lead, ja: lead }, target: { card: 'guide' }, open: { do: 'act', act, data: act === page.guide.act ? { ...(page.guide.data ?? {}) } : {} } });
+  }
+  for (const grp of ['village', 'march', 'todo']) {
+    const xs = items.filter(y => ITEM_GROUP[y.kind] === grp);
+    // (the march group: a march being written first, then the hosts ready to march)
+    if (grp === 'march') xs.sort((a, b) => (a.kind === 'draft' ? 0 : 1) - (b.kind === 'draft' ? 0 : 1));
+    for (const x of xs) add(grp, item(x));
+  }
+
+  // ---- a win-path action (the goal card's buttons: focused in the card, the press is the player's)
+  for (const p of page.paths ?? []) add('path', { id: `path:${p.path}:${p.dg}`, sub: p.path, label: both(l => `${PATH_WORD[l][p.path] ?? p.path}: ${p.text}`), target: { card: 'goal' }, open: { do: 'path', sel: p.sel ?? `#demo-goal [data-dg="${p.dg}"]` } });
+
+  // ---- a pact opportunity (T10+): no alliance yet, no offer of the player's waiting — the first nation an alliance can
+  //      be offered to now, past the nations about to win and those with a traitor's mark (Q-WNB-4 ★)
+  if (rec && int(me) && T >= allyFrom) {
+    const mine = (rec.pacts ?? []).some(x => (x.a === me || x.b === me) && x.kind === 'ally');
+    const waiting = (rec.offers ?? []).some(x => x.from === me);
+    if (!mine && !waiting) {
+      const can = [0, 1, 2, 3, 4, 5].filter(n => n !== me).map(n => ({ n, m: (() => { try { return pactCardModel(g, n, { name }); } catch { return null; } })() }))
+        .filter(x => x.m?.buttons?.find(b => b.key === 'ally')?.ok && !(rec.traitor?.[x.n] > bell));
+      const pick = can.find(x => !near.has(x.n)) ?? null;
+      if (pick) add('pact', { id: `pact:${pick.n}`, nation: pick.n, label: both(l => words(l).pact(name(pick.n))), target: { camera: seatOf(g, pick.n), card: 'pact' }, open: { do: 'pact', nation: pick.n } });
+    }
+  }
+
+  // ---- an unset guess pin (before the lock at T65)
+  const gs = page.guess;
+  if (gs && (gs.lockedAt === null || gs.lockedAt === undefined) && T < pinLock && int(me)) {
+    const unset = [0, 1, 2, 3, 4, 5].filter(n => n !== me && pinOf(gs, n) === '?');
+    if (unset.length) add('pin', { id: 'pin', nation: unset[0], n: unset.length, label: both(l => words(l).pin(name(unset[0]), unset.length)), target: { camera: seatOf(g, unset[0]), card: 'strip' }, open: { do: 'pin', nation: unset[0] } });
+  }
+
+  // ---- watch until the next turn (it passes by itself)
+  add('watch', { id: 'watch', label: both(l => words(l).watch(page.secsLeft)), target: { camera: seatOf(g, me) }, open: { do: 'home' } });
+  return out;
+}
+
+/** A turn is this many world seconds (screens/liveworld.mjs: a bell = 600 s of the world's clock). */
+export const BELL_WORLD_SECS = 600;
+/**
+ * The real seconds to the next turn from the world's summary (`{into, turnSecs, paused}` — `into`: the world seconds into
+ * the turn; `turnSecs`: the real seconds a turn lasts, 12), or null (paused, or nothing to read).
+ */
+export function secsToTurn(s) {
+  if (!s || s.paused || !Number.isFinite(s.into) || !Number.isFinite(s.turnSecs)) return null;
+  return Math.max(0, Math.ceil(((BELL_WORLD_SECS - Math.min(BELL_WORLD_SECS, Math.max(0, s.into))) / BELL_WORLD_SECS) * s.turnSecs));
+}
+
+/** The count of the OTHER things waiting (「ほか N」): every step but the first, without the "watch" line. */
+export const moreOf = steps => (steps.length && steps[0].kind !== 'watch' ? steps.slice(1).filter(s => s.kind !== 'watch').length : 0);
+
+/** The button's inner HTML for `steps` in language `l` (pure). */
+export function buttonHtml(steps, l = 'en') {
+  const s = steps[0];
+  if (!s) return '';
+  const k = moreOf(steps), t = words(l);
+  return `<span class="nb-ic" aria-hidden="true">${s.kind === 'watch' ? '⏳' : s.kind === 'urgent' ? '!' : s.kind === 'result' ? '⚑' : '➜'}</span><span class="nb-t">${esc(s.label[l] ?? s.label.en)}</span>${k > 0 ? `<span class="nb-more" aria-hidden="true">${esc(t.more(k))}</span>` : ''}`;
+}
+/** The list (long press): every step, the first marked. */
+export function listHtml(steps, l = 'en') {
+  const t = words(l);
+  return `<p class="nb-lh">${esc(t.all)}</p>${steps.map((s, i) => `<button type="button" role="menuitem" class="nb-row nb-${s.kind}" data-nb-i="${i}" data-nb-id="${esc(s.id ?? '')}"${i === 0 ? ' aria-current="true"' : ''}>${esc(s.label[l] ?? s.label.en)}</button>`).join('')}`;
+}
+
+/**
+ * Where the button stands (pure): `r` = the client rectangles the page has now — `tools` (.map-tools, the zoom column:
+ * desktop, in the lower half; a phone's stand at the top), `hand` (the village sheet), `tabs` (the tab bar) — and the viewport `w × h`. Desktop: right-aligned with the
+ * zoom column, above it. Phone (no zoom column shown): the right edge, above the village sheet when it is up, else above the
+ * tab bar. Then it steps up above anything in `avoid` it would cover (the war strip, the village sheet, the join drawer, the
+ * pact card, the result screen); with no room left under the top bar (`top`), it is hidden.
+ * → `{right, bottom, hidden}` in px from the viewport's right and bottom edges.
+ */
+export function placeOf(r, w, h, { gap = 8, avoid = [], size = { w: 220, h: 44 }, top = 56 } = {}) {
+  const ok = x => x && x.width > 0 && x.height > 0;
+  let right, bottom;
+  // (a phone has its map tools at the top right — the World button under the dial: no edge to stand on)
+  if (ok(r.tools) && r.tools.top > h / 2) { right = Math.max(gap, Math.round(w - r.tools.right)); bottom = Math.round(h - r.tools.top + gap); }
+  else {
+    // (a sheet raised over most of the screen is not an edge to stand on: the tab bar is, and the sheet is then avoided)
+    const tops = [ok(r.hand) && r.hand.top > h / 2 ? r.hand.top : null, ok(r.tabs) ? r.tabs.top : null].filter(x => x !== null);
+    right = gap; bottom = Math.round(h - (tops.length ? Math.min(...tops) : h) + gap);
+  }
+  const all = [...avoid, ok(r.hand) ? r.hand : null].filter(ok);
+  for (let k = 0; k <= all.length; k++) {
+    const box = { left: w - right - size.w, right: w - right, top: h - bottom - size.h, bottom: h - bottom };
+    const hit = all.find(a => box.left < a.right - 1 && a.left < box.right - 1 && box.top < a.bottom - 1 && a.top < box.bottom - 1);
+    if (!hit) return { right, bottom, hidden: box.top < top };
+    bottom = Math.round(h - hit.top + gap);
+  }
+  return { right, bottom, hidden: true };
+}
+
+const CSS = `
+#war-next{position:fixed;z-index:24;display:flex;align-items:center;gap:7px;max-width:min(300px,calc(100vw - 24px));min-height:44px;padding:5px 12px 5px 8px;border-radius:12px;border:2px solid #c9a24a;background:#163a33;color:#f3ead2;font:700 var(--t2,14px)/1.25 var(--ui,system-ui);cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.45);touch-action:manipulation;-webkit-user-select:none;user-select:none;text-align:left}
+#war-next:hover{background:#1c4a41}
+#war-next:focus-visible{outline:3px solid #f0d48a;outline-offset:2px}
+#war-next[hidden]{display:none}
+#war-next .nb-ic{flex:none;width:24px;height:24px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:#c9a24a;color:#1c1408;font-size:13px;line-height:1}
+#war-next[data-nb-kind="urgent"]{border-color:#e0766c}
+#war-next[data-nb-kind="urgent"] .nb-ic{background:#e0766c;color:#fff}
+#war-next[data-nb-kind="watch"]{border-color:rgba(201,162,74,.55);font-weight:600}
+#war-next .nb-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+#war-next .nb-more{flex:none;font-size:12px;font-weight:700;border-radius:9px;padding:1px 7px;background:#f6efdc;color:#2a2214}
+#war-next.nb-new{animation:nb-pop .5s ease-out 1}
+@keyframes nb-pop{0%{transform:scale(1)}40%{transform:scale(1.07)}100%{transform:scale(1)}}
+@media (prefers-reduced-motion:reduce){#war-next.nb-new{animation:none}}
+#war-next.nb-still.nb-new{animation:none}
+@media (max-width:700px){#war-next{max-width:min(220px,calc(100vw - 16px));font-size:13px;padding:4px 10px 4px 6px}}
+#nb-list{position:fixed;z-index:70;min-width:220px;max-width:min(340px,calc(100vw - 16px));max-height:min(60vh,420px);overflow:auto;background:#f6efdc;color:#2a2214;border:2px solid #c9a24a;border-radius:12px;padding:6px;box-shadow:0 8px 26px rgba(0,0,0,.45);font:var(--t2,14px)/1.35 var(--ui,system-ui)}
+#nb-list .nb-lh{margin:2px 6px 6px;font-size:12px;font-weight:700;opacity:.8}
+#nb-list .nb-row{display:block;width:100%;text-align:left;font:inherit;border:1px solid transparent;border-radius:8px;padding:8px 10px;min-height:40px;background:none;color:inherit;cursor:pointer}
+#nb-list .nb-row[aria-current="true"]{font-weight:700;border-color:#c9a24a}
+#nb-list .nb-row:hover,#nb-list .nb-row:focus-visible{background:#fff;outline:2px solid #8a6a1c}
+#nb-list .nb-urgent{color:#81242c}
+.nb-hl{outline:3px solid #f0d48a !important;outline-offset:2px}
+`;
+
+/**
+ * Start the button (once): `deps` = `{lang, factionName, FS, items, motion?}` (the page's own, page-app.mjs; `items(FS)` = hud.mjs
+ * attentionItems — handed in, not imported: an import of a first-load module from this chunk splits the first load anew). Polls the in-page
+ * world's goal record each second, as the other war chunks do. `__wyllsNext` (tests and the play-check): `{steps(), press(i)}`.
+ */
+export function startNextButton(doc = globalThis.document, deps = {}) {
+  if (!doc || doc.getElementById('war-next')) return null;
+  const win = doc.defaultView ?? globalThis;
+  const L = () => (deps.lang?.() === 'en' ? 'en' : 'ja');
+  const name = n => deps.factionName?.(n) ?? String(n);
+  const FS = () => deps.FS ?? null;
+  const style = doc.createElement('style');
+  style.id = 'war-next-style'; style.textContent = CSS;
+  doc.head.appendChild(style);
+  const btn = doc.createElement('button');
+  btn.type = 'button'; btn.id = 'war-next'; btn.hidden = true;
+  btn.setAttribute('aria-haspopup', 'menu'); btn.setAttribute('aria-expanded', 'false');
+  doc.body.appendChild(btn);
+  let g = null, steps = [], key = '', list = null, timer = null, longDone = false, lastFirst = '', summaryNow = null, listSteps = [];
+
+  const q = sel => { try { return doc.querySelector(sel); } catch { return null; } };
+  const shown = el => !!el && el.getClientRects().length > 0 && !el.closest('[hidden]');
+  /** The page's snapshot for nextSteps (DOM reads only). */
+  function snapshot() {
+    const fs = FS(), joined = int(fs?.citizen?.faction);
+    const pill = q('#attn-pill');
+    const guide = pill && !pill.hidden && pill.dataset.next === 'guide' && pill.dataset.act
+      ? { act: pill.dataset.act, data: Object.fromEntries(Object.entries(pill.dataset).filter(([k]) => !['key', 'act', 'next'].includes(k))), short: (pill.querySelector('.attn-long strong')?.textContent ?? '').trim() }
+      : null;
+    let items = [];
+    try { items = fs && deps.items ? deps.items(fs) : []; } catch { items = []; }
+    const paths = [];
+    for (const sec of doc.querySelectorAll('#demo-goal .dg-body section[class^="dg-"], #demo-goal .dg-body [data-dg-start]')) {
+      const b = sec.querySelector('button[data-dg="sci"]:not([disabled]),button[data-dg="eco"]:not([disabled]),button[data-dg="aid"]:not([disabled]),button[data-dg="med"]:not([disabled]),button[data-dg="buy"]:not([disabled]),button[data-dg="counter"]:not([disabled]),button[data-act="village-build"][data-dg-start-go]');
+      if (!b) continue;
+      const path = b.dataset.dgStartGo ?? ({ 'dg-sci': 'science', 'dg-eco': 'economy', 'dg-exp': 'exploration', 'dg-dip': 'diplomacy' })[[...sec.classList].find(c => c.startsWith('dg-'))] ?? 'territory';
+      const sel = b.dataset.dg ? `#demo-goal [data-dg="${b.dataset.dg}"]` : `#demo-goal [data-dg-start-go="${b.dataset.dgStartGo}"]`;
+      if (!paths.some(p => p.path === path)) paths.push({ dg: b.dataset.dg ?? 'start', path, sel, text: (b.textContent ?? '').trim().slice(0, 40) });
+    }
+    const wr = globalThis.__wyllsWarResult;
+    let secsLeft = null;
+    try { secsLeft = secsToTurn(summaryNow); } catch { secsLeft = null; }
+    const go = q('[data-stable="join-go"]:not([disabled])');
+    return { joined, joinReady: shown(go), joinText: shown(go) ? (go.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 40) : '', guide, items, paths, guess: wr?.guess?.() ?? null, secsLeft, name };
+  }
+
+  /** What the button never covers (beside the village sheet, read on its own). */
+  const AVOID = ['#demo-goal', '#panel', '#war-pact-card', '#demo-result', '#demo-upright'];
+  let away = false;
+  function place() {
+    const rect = sel => { const el = q(sel); return el && shown(el) ? el.getBoundingClientRect() : null; };
+    const top = rect('#topbar')?.bottom ?? 0;
+    const at = placeOf({ tools: rect('.map-tools'), hand: rect('#hand'), tabs: rect('#tabs') }, win.innerWidth, win.innerHeight,
+      { avoid: AVOID.map(rect), size: { w: btn.offsetWidth || 220, h: btn.offsetHeight || 44 }, top: Math.max(8, top + 4) });
+    btn.style.right = `${at.right}px`; btn.style.bottom = `${at.bottom}px`;
+    away = at.hidden;
+    if (away) btn.hidden = true;
+    if (list) placeList();
+  }
+  function placeList() {
+    const r = btn.getBoundingClientRect();
+    list.style.right = `${Math.max(8, Math.round(win.innerWidth - r.right))}px`;
+    list.style.bottom = `${Math.round(win.innerHeight - r.top + 6)}px`;
+  }
+
+  function render() {
+    const l = L(), resultUp = shown(q('#demo-result'));
+    const s = steps[0];
+    // (never over the result screen: while it stands, the button waits behind it)
+    btn.hidden = !s || resultUp;
+    if (!s) return;
+    const k = moreOf(steps), next = `${l}|${buttonHtml(steps, l)}`;
+    if (next !== key) {
+      key = next;
+      btn.innerHTML = buttonHtml(steps, l);
+      btn.dataset.nbKind = s.kind; btn.dataset.nbId = s.id; btn.dataset.nbMore = String(k);
+      const label = words(l).label(s.label[l] ?? s.label.en, k);
+      btn.setAttribute('aria-label', label); btn.title = `${label} — ${words(l).how}`;
+      if (s.id !== lastFirst) {
+        lastFirst = s.id;
+        // (a new first thing: one small pop — none under reduced motion, nor when the player's Effects are reduced / off)
+        btn.classList.toggle('nb-still', deps.motion ? deps.motion() !== 'full' : false);
+        btn.classList.remove('nb-new'); void btn.offsetWidth; btn.classList.add('nb-new');
+      }
+    }
+    place();
+  }
+
+  async function poll() {
+    try {
+      const live = await globalThis.__wyllsDemo?.world?.();
+      g = live?.goal ? live.goal() : null;
+      summaryNow = live?.summary ? live.summary() : null;
+    } catch { /* the world is not made yet (or is reloading): the next poll */ }
+    if (g && !g.war) { btn.hidden = true; return; }
+    try { steps = nextSteps(g, snapshot()); } catch { steps = []; }
+    render();
+  }
+
+  // ------------------------------------------------------------------ what a press does (never a send)
+  const fly = c => { if (!c || !int(c.p) || !int(c.q)) return; try { win.dispatchEvent(new win.CustomEvent('wylls:fly-to', { detail: { p: c.p, q: c.q, ...(int(c.tile) ? { tile: c.tile } : {}) } })); } catch { /* no map */ } };
+  /** Run one of the page's openers, as a press of a control carrying it would (app.mjs's click handler). */
+  function act(name, data = {}) {
+    if (!OPENERS.includes(name)) return false;
+    const b = doc.createElement('button');
+    b.type = 'button'; b.hidden = true; b.dataset.act = name;
+    for (const [k, v] of Object.entries(data ?? {})) b.dataset[k] = String(v);
+    doc.body.appendChild(b);
+    try { b.click(); } finally { b.remove(); }
+    return true;
+  }
+  /** Bring a control into sight and give it the focus (and a brief ring) — never press it. */
+  function focus(el) {
+    if (!el) return false;
+    try { el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); } catch { /* old engine */ }
+    el.focus?.({ preventScroll: true });
+    el.classList.add('nb-hl');
+    setTimeout(() => el.classList.remove('nb-hl'), 1800);
+    return true;
+  }
+  /**
+   * Focus `sel` once it stands — again if the card it is in is drawn anew (the strip and the goal card redraw on their own
+   * poll: a node focused before the redraw is gone after it). Up to 2 s; never a press.
+   */
+  function focusSoon(sel) {
+    let tries = 0, done = null, still = 0;
+    const tick = () => {
+      const el = q(sel);
+      if (el && el === done && doc.activeElement === el) { if (++still >= 3) return; }
+      else if (el && shown(el)) { focus(el); done = el; still = 0; }
+      if (++tries < 20) setTimeout(tick, 100);
+    };
+    tick();
+  }
+  const unfold = () => { const c = q('#demo-goal'); if (c && (c.classList.contains('folded') || (c.classList.contains('dg-short') && !c.classList.contains('dg-forced')))) q('#demo-goal [data-dg="fold"]')?.click(); };
+  const later = f => (win.requestAnimationFrame ?? (x => setTimeout(x, 16)))(() => setTimeout(f, 30));
+  function run(s) {
+    if (!s) return;
+    closeList(false);
+    const o = s.open ?? {};
+    if (s.target?.camera && o.do !== 'attn') fly(s.target.camera);
+    switch (o.do) {
+      case 'join': {
+        const go = q('[data-stable="join-go"]:not([disabled])');
+        if (o.ready && shown(go)) { focus(go); return; }
+        const pick = q('[data-act="pick-faction"]:not([disabled])');
+        if (!shown(pick)) act('join-open');
+        later(() => focus(q('[data-act="pick-faction"][aria-pressed="true"]') ?? q('[data-act="pick-faction"]:not([disabled])')));
+        return;
+      }
+      case 'act': act(o.act, o.data); return;
+      case 'attn': {
+        // (the item as it is NOW: the to-do list may have moved since the last poll)
+        let xs = [];
+        try { xs = deps.items ? deps.items(FS()) : []; } catch { xs = []; }
+        const i = xs.findIndex(x => x.kind === o.kind && (o.p === null || x.p === o.p) && (o.q === null || x.q === o.q));
+        if (i >= 0) act('attn-go', { i });
+        return;
+      }
+      case 'focus': {
+        if (o.ensure && !q(`#demo-goal ${o.when}`)) q(`#demo-goal ${o.ensure}`)?.click();
+        later(() => focusSoon(o.sel));
+        return;
+      }
+      case 'pact': globalThis.__wyllsPact?.open?.(o.nation); return;
+      case 'pin': {
+        const chip = q(`#demo-goal .gp-pin[data-gp-nation="${o.nation}"]`);
+        if (!chip) return;
+        focus(chip);
+        // (the chip's own list — warresult-hud.mjs opens it on a contextmenu; a pick there is the player's press)
+        later(() => { try { chip.dispatchEvent(new win.MouseEvent('contextmenu', { bubbles: true, cancelable: true })); } catch { /* no list: the chip has the focus */ } });
+        return;
+      }
+      case 'path': {
+        unfold();
+        later(() => focusSoon(o.sel));
+        return;
+      }
+      case 'result': {
+        const box = q('#demo-result');
+        if (box) { focus(box.querySelector('[data-demo-reset="now"]') ?? box.querySelector('button')); return; }
+        q('#demo-goal [data-dg="result"]')?.click();
+        return;
+      }
+      case 'home': default: return;
+    }
+  }
+
+  // ------------------------------------------------------------------ the list (long press / right-click / keys)
+  function closeList(back = true) {
+    if (!list) return;
+    list.remove(); list = null;
+    btn.setAttribute('aria-expanded', 'false');
+    if (back) btn.focus?.({ preventScroll: true });
+  }
+  function openList() {
+    closeList(false);
+    if (!steps.length) return;
+    listSteps = steps.slice();
+    list = doc.createElement('div');
+    list.id = 'nb-list'; list.setAttribute('role', 'menu'); list.setAttribute('aria-label', words(L()).all);
+    list.innerHTML = listHtml(steps, L());
+    doc.body.appendChild(list);
+    btn.setAttribute('aria-expanded', 'true');
+    placeList();
+    list.querySelector('.nb-row')?.focus?.();
+  }
+  doc.addEventListener('click', e => {
+    const row = e.target?.closest?.('#nb-list [data-nb-i]');
+    if (row) { e.preventDefault(); e.stopPropagation(); const s = listSteps[Number(row.dataset.nbI)]; closeList(false); run(s); return; }
+    if (list && !e.target?.closest?.('#nb-list, #war-next')) closeList(false);
+  }, true);
+  btn.addEventListener('click', e => {
+    e.preventDefault();
+    if (longDone) { longDone = false; return; }
+    run(steps[0]);
+  });
+  btn.addEventListener('contextmenu', e => { e.preventDefault(); if (!longDone) openList(); });
+  btn.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    longDone = false; clearTimeout(timer);
+    timer = setTimeout(() => { longDone = true; openList(); }, LONG_PRESS_MS);
+  });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) btn.addEventListener(ev, () => clearTimeout(timer));
+  btn.addEventListener('keydown', e => {
+    if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey) || e.key === 'ArrowUp') { e.preventDefault(); openList(); }
+  });
+  doc.addEventListener('keydown', e => {
+    if (!list) return;
+    const rows = [...list.querySelectorAll('.nb-row')], i = rows.indexOf(doc.activeElement);
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeList(); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); rows[(i + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length]?.focus(); }
+    else if (e.key === 'Tab') closeList(false);
+  }, true);
+  win.addEventListener('resize', () => place());
+  // (the sheet, the strip and the drawers move between polls: the place is measured again four times a second — rect reads only)
+  setInterval(() => { if (steps.length && !shown(q('#demo-result'))) { const was = btn.hidden; btn.hidden = false; place(); if (!away && was) btn.hidden = false; } }, 250);
+
+  const hooks = { steps: () => steps.map(s => ({ ...s })), press: i => run(steps[i ?? 0]), poll, list: () => openList() };
+  globalThis.__wyllsNext = hooks;
+  setInterval(poll, 1000);
+  poll();
+  return hooks;
+}

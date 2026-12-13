@@ -1,0 +1,232 @@
+#!/usr/bin/env node
+// The war's NEXT-STEP BUTTON in the browser (owner r0ze 2026-12-13 08:01 JST, §4.2; demo/src/nextbtn.mjs): headless Chromium,
+// MUTED twice over (the browser's --mute-audio via scripts/browser/muted.mjs, and the game's own sound, music and bell off in
+// localStorage before the page loads — r0ze 2026-12-08 20:12), on the built static bundle with `?war=1`, no server.
+// It plays a whole match pressing the button (and, for what waits behind it, the rows of its long-press list):
+//   - each case opens the right thing: the join drawer's nations → "Found your village" focused; the guide's step; an idle
+//     village's card; a ready army in hand; a win-path button focused in the goal card; the pact card of the nation; the
+//     strip's Accept / Extend focused, the exile vote's nation list; the guess pin's list; the result screen;
+//   - NOTHING IS SENT by a press: the page's own requests (POST) and the world's orders are counted around every press and
+//     never move — the choice is the player's own second press (the check makes some of them itself, to move the match on);
+//   - the button never covers the war strip, the village sheet or the result dialog (it waits behind the result screen),
+//     it has a name (aria-label), it is reachable with Tab, and its long press lists everything waiting.
+// Every part: no console/page error, no request off the static host.
+//
+//   node war-next-check.mjs [--dir dist] [--port 0] [--lang en|ja] [--width 1440 --height 900] [--phone] [--nation 2] [--shots DIR]
+import { chromium } from 'playwright-core';
+import { mkdirSync } from 'node:fs';
+import { parseArgs } from 'node:util';
+import { serveStatic } from './serve.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
+
+const { values: opt } = parseArgs({ options: {
+  dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, port: { type: 'string', default: '0' }, prefix: { type: 'string', default: '/wylls/' },
+  lang: { type: 'string', default: 'en' }, width: { type: 'string', default: '1440' }, height: { type: 'string', default: '900' }, nation: { type: 'string', default: '2' },
+  shots: { type: 'string' }, phone: { type: 'boolean', default: false },
+} });
+const say = (...a) => console.log(...a);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const fails = [];
+const check = (ok, what) => { say(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails.push(what); return ok; };
+if (opt.shots) mkdirSync(opt.shots, { recursive: true });
+const ME = Number(opt.nation), JA = opt.lang === 'ja', W = Number(opt.width), H = Number(opt.height);
+const tag = `${opt.lang}-${opt.phone ? 'phone' : 'desktop'}-${W}x${H}`;
+
+const srv = await serveStatic({ dir: opt.dir, port: Number(opt.port), prefix: opt.prefix });
+const browser = await chromium.launch(muted({ headless: true }));
+const MUTE_GAME = () => { try { localStorage.setItem('ps-ffx:v1', JSON.stringify({ v: 1, muted: true })); localStorage.setItem('wylls-bgm:v1', JSON.stringify({ v: 1, on: false })); localStorage.setItem('wylls-bell:v1', JSON.stringify({ v: 1, on: false })); } catch { /* no storage */ } };
+const context = await browser.newContext({ viewport: { width: W, height: H }, locale: JA ? 'ja-JP' : 'en-US', timezoneId: 'UTC', serviceWorkers: 'block', ...(opt.phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}) });
+await context.addInitScript(MUTE_GAME);
+const page = await context.newPage(), problems = [], offsite = [];
+page.on('pageerror', e => problems.push(`page error: ${e.message}`));
+page.on('console', m => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
+page.on('request', r => { const u = new URL(r.url()); if (!(u.protocol === 'data:' || u.protocol === 'blob:' || u.href.startsWith(srv.url))) offsite.push(u.href); });
+const shot = async name => { if (opt.shots) await page.screenshot({ path: `${opt.shots}/${tag}-${name}.png` }); };
+await page.goto(`${srv.url}?war=1&lang=${opt.lang}`);
+
+const live = (fn, arg) => page.evaluate(async ([f, a]) => { const w = await globalThis.__wyllsDemo.world(); return new Function('w', 'a', `return (${f})(w, a)`)(w, a); }, [fn.toString(), arg ?? null]);
+const goal = () => live(w => w.goal());
+const FS = path => page.evaluate(p => { const F = globalThis.__wyllsDemo.modules['fstate.mjs']?.FS; return p.split('.').reduce((o, k) => (o == null ? o : o[k]), F); }, path);
+const steps = () => page.evaluate(() => globalThis.__wyllsNext?.steps() ?? []);
+const muteOk = () => page.evaluate(() => JSON.parse(localStorage.getItem('ps-ffx:v1') ?? '{}').muted === true && JSON.parse(localStorage.getItem('wylls-bgm:v1') ?? '{}').on === false && JSON.parse(localStorage.getItem('wylls-bell:v1') ?? '{}').on === false);
+/** What has been sent so far: the page's POSTs to the in-page world and the world's orders. */
+// (the page's own once-a-turn catch-up request, controller.mjs shouldAutoNudge → POST /gw/f/nudge, is no order and comes by itself: not counted)
+const sent = async () => { const p = await page.evaluate(() => globalThis.__wyllsDemo.log.requests.filter(r => r.method === 'POST' && r.path !== '/gw/f/nudge').map(r => r.path)); return { posts: p.length, paths: p, orders: await live(w => w.orders.length) }; };
+const btn = page.locator('#war-next');
+const upright = async () => { for (let i = 0; i < 6 && opt.phone && W > H && await page.locator('#demo-upright button').first().isVisible().catch(() => false); i++) { await page.locator('#demo-upright [data-du="go"], #demo-upright button').first().click({ timeout: 3_000 }).catch(() => {}); await sleep(400); } };
+const skip = async (n = 1) => { for (let i = 0; i < n; i++) { await page.evaluate(() => globalThis.__wyllsDemo.skip(12_000)); await sleep(200); } };
+const rect = sel => page.evaluate(s => { const e = document.querySelector(s); if (!e || !e.getClientRects().length) return null; const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, r: r.right, b: r.bottom }; }, sel);
+const meets = (a, b) => !!a && !!b && a.x < b.r - 1 && b.x < a.r - 1 && a.y < b.b - 1 && b.y < a.b - 1;
+/** Put away what a press opened (the pact card, the pin list, the vote list, a card of the village bar, a drawer). */
+async function tidy() {
+  await page.keyboard.press('Escape').catch(() => {});
+  await page.locator('#war-pact-card [data-wp="close"]').click({ timeout: 1_000 }).catch(() => {});
+  if (await page.locator('#gp-menu').count()) await page.keyboard.press('Escape').catch(() => {});
+  if (await page.locator('#demo-goal .wp-vote-pick').count()) await page.locator('#demo-goal [data-wp="vote-open"]').click({ timeout: 1_000 }).catch(() => {});
+  for (let i = 0; i < 2 && await page.locator('[data-act="drawer-close"]:visible').count(); i++) await page.locator('[data-act="drawer-close"]:visible').first().click({ timeout: 1_000 }).catch(() => {});
+  if (await page.locator('[data-act="hand-close"]:visible').count() && await FS('hand.pop')) await page.locator('[data-act="hand-close"]:visible').first().click({ timeout: 1_000 }).catch(() => {});
+  await sleep(250);
+}
+const focused = sel => page.evaluate(s => { const a = document.activeElement; return !!a && a.matches(s); }, sel);
+
+// ------------------------------------------------------------------ the button pressed, checked: nothing sent, the right thing open
+const covered = new Map();
+const keyOf = s => (s.kind === 'urgent' || s.kind === 'village' || s.kind === 'march' || s.kind === 'todo' ? `${s.kind}/${s.sub}` : s.kind);
+/** Press step `s` (the button when it is first, else the list's row) and check what opened. */
+async function pressStep(s, how) {
+  if (await btn.isHidden()) { await tidy(); if (await btn.isHidden()) { say(`note ${keyOf(s)}: the button is hidden now (something it must not cover stands there)`); return false; } }
+  const folded = await page.evaluate(() => document.getElementById('demo-goal')?.classList.contains('folded') ?? null);
+  try { return await pressOne(s, how); } finally {
+    // (the player folds the goal card back after a look at a path button: an unfolded card fills a sideways phone)
+    if (folded && !(await page.evaluate(() => document.getElementById('demo-goal')?.classList.contains('folded') ?? true))) { await page.locator('#demo-goal [data-dg="fold"]').click({ timeout: 2_000 }).catch(() => {}); await sleep(300); }
+  }
+}
+async function pressOne(s, how) {
+  const before = await sent();
+  if (how === 'button') await btn.click();
+  else {
+    await openList();
+    const row = page.locator(`#nb-list [data-nb-id="${s.id}"]`).first();
+    if (!(await row.count())) { say(`note ${keyOf(s)}: its row was gone before the press`); await page.keyboard.press('Escape'); return false; }
+    await row.click();
+  }
+  await sleep(900);
+  const after = await sent();
+  check(after.posts === before.posts && after.orders === before.orders, `${keyOf(s)} (${how}): nothing sent by the press (POST ${before.posts}→${after.posts}${after.posts > before.posts ? ` ${after.paths.slice(before.posts).join(' ')}` : ''}, orders ${before.orders}→${after.orders})`);
+  let ok = true, what = '';
+  const o = s.open;
+  switch (o.do) {
+    case 'join': ok = o.ready ? await focused('[data-stable="join-go"]') : await focused('[data-act="pick-faction"]'); what = o.ready ? '"found here" focused' : 'a nation button focused'; break;
+    case 'act': { const pop = await FS('hand.pop'), gopen = await FS('guideOpen'), sel = await FS('selected'); ok = !!pop || !!gopen || !!sel || !!(await FS('compose')); what = `pop ${pop ?? '-'} guide ${!!gopen} selected ${sel?.kind ?? '-'}`; break; }
+    case 'attn': { const hand = await FS('hand'), sel = await FS('selected'); ok = !!sel && (s.sub !== 'idle' || !!hand?.host) && (!['build', 'muster'].includes(s.sub) || !!hand?.pop || !!sel); what = `selected ${sel?.kind ?? '-'} hand ${JSON.stringify(hand)}`; break; }
+    case 'focus': ok = await focused(o.sel); if (s.sub === 'vote') ok = ok && await page.locator('#demo-goal .wp-vote-pick').isVisible(); what = `${o.sel} focused`; break;
+    case 'pact': ok = await page.locator('#war-pact-card').isVisible() && Number(await page.locator('#war-pact-card [data-wp-nation]').first().getAttribute('data-wp-nation')) === o.nation; what = `the pact card of nation ${o.nation}`; break;
+    case 'pin': ok = await page.locator('#gp-menu').isVisible().catch(() => false); what = `the guess list of nation ${o.nation}`; break;
+    case 'path': ok = await focused(o.sel) && await page.locator(o.sel).first().isVisible(); what = `${o.sel} focused in the card`; break;
+    case 'result': ok = await page.locator('#demo-result').isVisible(); what = 'the result screen'; break;
+    case 'home': ok = true; what = 'the camera only'; break;
+  }
+  check(ok, `${keyOf(s)} (${how}): ${s.label[opt.lang] ?? s.label.en} → ${what}`);
+  if (!covered.has(keyOf(s))) { covered.set(keyOf(s), how); await shot(`case-${keyOf(s).replace('/', '-')}`); }
+  return ok;
+}
+async function openList() {
+  if (opt.phone) {
+    const box = await btn.boundingBox();
+    await btn.dispatchEvent('pointerdown', { pointerType: 'touch', button: 0, isPrimary: true, clientX: box.x + box.width / 2, clientY: box.y + box.height / 2 });
+    await sleep(700);
+    await btn.dispatchEvent('pointerup', { pointerType: 'touch', button: 0, isPrimary: true });
+  } else await btn.click({ button: 'right' });
+  await page.locator('#nb-list').waitFor({ state: 'visible', timeout: 3_000 }).catch(() => {});
+}
+/** The button never covers the war strip, the village sheet or the result dialog. */
+async function clear(label) {
+  const b = await rect('#war-next');
+  if (!b) return;
+  const strip = await rect('#demo-goal'), hand = await rect('#hand'), res = await rect('#demo-result');
+  check(!meets(b, strip) && !meets(b, hand) && !meets(b, res) && b.x >= 0 && b.r <= W && b.y >= 0 && b.b <= H, `${label}: the button (${Math.round(b.x)},${Math.round(b.y)}–${Math.round(b.r)},${Math.round(b.b)}) is on screen and clear of the strip, the village sheet and the result`);
+}
+
+// ------------------------------------------------------------------ before the match: pick a nation
+await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 60_000 });
+await upright();
+check(await muteOk(), 'the game\'s own sound, music and bell are off (and the browser is --mute-audio)');
+await page.waitForFunction(() => (globalThis.__wyllsNext?.steps() ?? []).length > 0, null, { timeout: 20_000 });
+let s = await steps();
+const preShown = await btn.isVisible();
+if (!preShown) say('note before joining the join drawer leaves no room on this screen: the button waits until it closes (the drawer is the choice)');
+check(s.length === 1 && s[0].kind === 'pick', `before the match: one step, ${s[0]?.label.en}`);
+check(/^(Next step: Pick a nation|次にやること：国を選ぶ)/.test(await btn.getAttribute('aria-label')), `its name: ${await btn.getAttribute('aria-label')}`);
+await sleep(2500);
+await shot('0-pick');
+if (preShown) await pressStep(s[0], 'button');
+await page.locator('[data-act="pick-faction"]').nth(ME).click();   // (the player's own press)
+for (let i = 0; i < 30 && !(s = await steps())[0]?.open?.ready; i++) await sleep(200);
+check(s[0]?.kind === 'pick' && s[0].open.ready && s[0].label[opt.lang] === (await page.locator('[data-stable="join-go"]:not([disabled])').first().innerText()).replace(/\s+/g, ' ').trim(), `a nation picked: the button says the page's own words "${s[0]?.label[opt.lang]}"`);
+const goAt = await page.locator('[data-stable="join-go"]:not([disabled])').first().boundingBox();
+check(!!goAt && await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('[data-stable="join-go"]'), [goAt.x + goAt.width / 2, goAt.y + goAt.height / 2]), 'the join button is not covered by the next-step button');
+if (await btn.isVisible()) await pressStep(s[0], 'button'); else say('note the join drawer leaves no room: the button waits until it closes');
+check(!(await live(w => w.summary().me)), 'the press did not found the village (the player\'s own press does)');
+await shot('1-found');
+await page.locator('[data-stable="join-go"]:not([disabled])').first().click();   // (the player's own press)
+let me = null;
+for (let i = 0; i < 160 && !me; i++) { await sleep(250); me = (await live(w => w.summary())).me; }
+check(!!me, `joined as nation ${ME}`);
+for (let i = 0; i < 3 && await page.locator('[data-act="drawer-close"]:visible').count(); i++) { await page.locator('[data-act="drawer-close"]:visible').first().click({ timeout: 2_000 }).catch(() => {}); await sleep(500); }
+await sleep(1500);
+await btn.waitFor({ state: 'visible', timeout: 10_000 }).catch(() => {});
+check(await btn.isVisible(), 'in the match, the button stands');
+await clear('T0');
+
+// keyboard: Tab reaches it; ArrowUp opens the list; Escape closes it and gives the focus back
+await btn.focus();
+check(await focused('#war-next'), 'the button takes the keyboard focus');
+await page.keyboard.press('ArrowUp'); await sleep(300);
+const rows0 = await page.locator('#nb-list [data-nb-i]').count();
+s = await steps();
+check(rows0 === s.length && rows0 > 1, `ArrowUp lists everything waiting (${rows0} rows = ${s.length} steps)`);
+check(await focused('#nb-list .nb-row'), 'the list has the focus');
+await shot('2-list');
+await page.keyboard.press('Escape'); await sleep(200);
+check(!(await page.locator('#nb-list').count()) && await focused('#war-next'), 'Escape closes the list and the focus is back on the button');
+const tabbed = await page.evaluate(() => { const b = document.getElementById('war-next'); return b.tabIndex >= 0 && !b.disabled; });
+check(tabbed, 'reachable with Tab (a button, tabindex 0)');
+// a long press (phone) / right-click (desktop) opens the list; a plain press after it is not a press of the step
+await openList();
+check(await page.locator('#nb-list').isVisible(), `${opt.phone ? 'a long press' : 'a right-click'} opens the list`);
+await page.keyboard.press('Escape'); await sleep(200);
+
+// a ready army (the test's premise: one host of the player's at home — screens/liveworld testPlay.standHost — so the
+// "ready army's march" case is met in this match; nothing is sent by the page)
+const home = await live(w => { const g = w.goal(); return g.castles.find(c => c.nation === g.player) ?? null; });
+const host = await live((w, h) => w.testPlay.standHost({ faction: w.goal().player, troops: 200, p: h.p, q: h.q, tile: h.tile }), home);
+check(host?.ok, `a host of the player's stands at home (${JSON.stringify(host)})`);
+
+// ------------------------------------------------------------------ the match: press what is first, and each new case from the list
+const order = ['pick', 'urgent', 'guide', 'village', 'march', 'todo', 'path', 'pact', 'pin', 'watch', 'result'];
+let lastT = -1, g = await goal();
+for (let k = 0; k < 110 && !g.result; k++) {
+  s = await steps();
+  const ranks = s.map(x => order.indexOf(x.kind));
+  if (JSON.stringify(ranks) !== JSON.stringify([...ranks].sort((a, b) => a - b))) check(false, `T${g.war.T}: steps out of order: ${s.map(x => x.kind).join()}`);
+  // (read at once: the button, its count and the steps of the same poll)
+  const b = await page.evaluate(() => { const e = document.getElementById('war-next'), st = globalThis.__wyllsNext.steps(); return { label: e.querySelector('.nb-t')?.textContent ?? '', more: Number(e.dataset.nbMore), moreText: e.querySelector('.nb-more')?.textContent ?? '', first: st[0] ?? null, n: st.filter((x, i) => i > 0 && x.kind !== 'watch').length, hidden: e.hidden }; });
+  if (b.first && !b.hidden && b.label !== (b.first.label[opt.lang] ?? b.first.label.en)) check(false, `T${g.war.T}: the button says "${b.label}", the first step is "${b.first.label[opt.lang]}"`);
+  if (b.more > 0 && b.moreText !== (JA ? `ほか ${b.more}` : `${b.more} more`)) check(false, `T${g.war.T}: the count says "${b.moreText}" for ${b.more}`);
+  if (b.first && b.first.kind !== 'watch' && b.more !== b.n) check(false, `T${g.war.T}: the count ${b.more} is not the ${b.n} other things waiting`);
+  if (s[0] && !covered.has(keyOf(s[0]))) { await pressStep(s[0], 'button'); await tidy(); }
+  for (const x of s.slice(1)) if (!covered.has(keyOf(x))) { await pressStep(x, 'row'); await tidy(); }
+  if (g.war.T !== lastT && g.war.T % 15 === 0) { await clear(`T${g.war.T}`); await shot(`T${g.war.T}`); }
+  lastT = g.war.T;
+  await skip(1);
+  g = await goal();
+}
+// "watch": the last line before the result, pressed from the list (camera only)
+check(covered.size >= 6, `cases pressed: ${[...covered.keys()].join(', ')}`);
+
+// ------------------------------------------------------------------ the result
+g = await goal();
+check(!!g.result, `the match is over at T${g.result ? g.result.bell - g.posted : '-'}`);
+await page.locator('#demo-result').waitFor({ state: 'visible', timeout: 20_000 }).catch(() => {});
+await sleep(1200);
+check(await btn.isHidden(), 'while the result screen stands, the button waits behind it');
+await page.locator('#demo-result [data-dw="skip"]').click({ timeout: 2_000 }).catch(() => {});
+await page.locator('#demo-result [data-dr="look"]').click({ timeout: 5_000 }).catch(() => {});
+await sleep(1500);
+check(!(await page.locator('#demo-result').isVisible().catch(() => false)), '"Keep looking" puts the result screen away');
+await btn.waitFor({ state: 'visible', timeout: 5_000 }).catch(() => {});
+s = await steps();
+check(s.length === 1 && s[0].kind === 'result', `after the result: ${s.map(x => x.label[opt.lang]).join(' | ')}`);
+await clear('after the result');
+await shot('9-result-button');
+await pressStep(s[0], 'button');
+check(await page.locator('#demo-result').isVisible(), 'the press brings the result screen back (no new war started)');
+check(Number.isInteger((await goal()).posted) && !!(await goal()).result, 'the same finished match (nothing started over)');
+await shot('9-result-again');
+
+await context.close(); await browser.close(); await srv.close?.();
+check(offsite.length === 0, `no request left the static host (${offsite.length})`);
+check(problems.length === 0, `no console / page error${problems.length ? `: ${[...new Set(problems)].slice(0, 3).join(' | ')}` : ''}`);
+say(`\ncases: ${[...covered].map(([k, v]) => `${k} (${v})`).join(', ')}`);
+say(fails.length ? `\n${fails.length} FAILED` : '\nall ok');
+process.exit(fails.length ? 1 : 0);
