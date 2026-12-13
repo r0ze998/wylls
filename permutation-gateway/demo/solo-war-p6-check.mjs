@@ -88,6 +88,11 @@ const ATTRS = {
   war_abandon: ['turn'], betrayal: ['turn', 'by_player', 'on_player'], win_threat: ['path', 'level', 'turn', 'is_player'], rematch: ['same_seed'], share: ['kind'],
 };
 const attrsOk = x => JSON.stringify(Object.keys(x.props)) === JSON.stringify(ATTRS[x.event]);
+// (Q-VSW6-1: the entrance — the nation picker's chip, its note, the length line and the demo tag's long text)
+const WALLETISH = /wallet|ウォレット|token|トークン|USDC|\bgas\b|ガス|crypto|暗号資産|blockchain|ブロックチェーン/i;
+const entrance = page => page.evaluate(() => ({ chip: document.querySelector('.nh-demo')?.textContent?.trim() ?? null, war: document.querySelector('.nh-demo')?.dataset.demoWar ?? null,
+  note: [...document.querySelectorAll('.nations .nc-note')].map(e => e.textContent.trim()).join(' | '), tag: document.querySelector('#sample-tag, .sample-tag, [data-sample]')?.getAttribute('aria-label') ?? null,
+  text: document.querySelector('.nations')?.innerText ?? '' }));
 
 // ================================================================== 1. the bare address: the war
 const A = await open(`?lang=${opt.lang}&debug=track`), { page } = A, a = tools(page);
@@ -97,6 +102,12 @@ const m0 = await a.mode();
 check(m0.war === true && m0.seed === 1 && m0.seedFrom === 'default' && m0.defaultMode === 'war' && /:war:s1$/.test(m0.world), `the bare address plays the war (${JSON.stringify({ war: m0.war, seed: m0.seed, from: m0.seedFrom, world: m0.world.replace(/^[0-9a-f]{16}/, '<id>') })})`);
 const v = of(A.tracked, 'visit');
 check(v.length === 1 && attrsOk(v[0]) && v[0].props.lang === opt.lang && v[0].props.ref === '' && typeof v[0].props.phone === 'boolean', `visit ${JSON.stringify(v[0]?.props)}`);
+{ const e = await entrance(page);
+  check(e.war === '1' && e.chip === (JA ? '練習戦' : 'Practice war'), `the war's entrance chip: "${e.chip}"`);
+  check(JA ? /これは練習戦です。ほかの5カ国はすべてAIが治めています。/.test(e.note) && /1 試合は75ターン（約15分）です。/.test(e.note) : /This is a practice war: the other 5 nations are all ruled by AI\./.test(e.note) && /A war lasts 75 turns \(about 15 minutes\)\./.test(e.note), `the war's entrance note: ${e.note}`);
+  check(!WALLETISH.test(e.text) && !WALLETISH.test(e.tag ?? ''), `no wallet / token / gas word on the war's entrance (tag: ${e.tag})`);
+  check(!/15–25|15〜25|people or by AI|人かAIか/.test(e.text), 'none of the classic demo\'s lines on the war\'s entrance');
+  await shot(page, '0-entrance'); }
 check(await a.join(ME), `joined as nation ${ME} (${tag})`);
 await sleep(1500);
 let s = of(A.tracked, 'war_start');
@@ -227,6 +238,9 @@ check(s.length === 2 && s[1].props.challenge === false && s[1].props.nth === 2 &
 const K = await open(`?classic=1&lang=${opt.lang}`), k = tools(K.page);
 await K.page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 60_000 });
 await sleep(1500);
+{ const e = await entrance(K.page);
+  check(e.war === null && e.chip === (JA ? '体験版・ウォレット不要' : 'Playable demo · no wallet needed') && (JA ? /人かAIかは、地図を見てもわかりません/.test(e.note) && /1 ゲームは約 15〜25 分です。/.test(e.note) : /ruled by people or by AI, the map will not tell you/.test(e.note) && /A game takes about 15–25 minutes\./.test(e.note)), `?classic=1 keeps the old entrance exactly: "${e.chip}" / ${e.note.slice(0, 80)}…`);
+  await shot(K.page, '0-entrance-classic'); }
 const mk = await k.mode(), gk = await k.goal();
 check(mk.war === false && mk.mode === 'classic' && !/:war/.test(mk.world) && !gk.war, `?classic=1: the old demo (war ${mk.war}, no war record, its own save ${mk.world.replace(/^[0-9a-f]{16}/, '<id>')})`);
 check(!K.requests.some(u => /demo-pacts\.js/.test(u)) && !(await K.page.evaluate(() => !!globalThis.__wyllsWarResult)), 'no war chunk fetched in the classic demo');

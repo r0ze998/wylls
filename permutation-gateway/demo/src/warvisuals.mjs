@@ -485,11 +485,11 @@ export function bannerWords(e, { name = n => String(n), l = 'en', matchT = null 
 }
 
 /**
- * (r0ze Q-VSW4-2 (a)) The stills' switch `?war-sight=all` (every nation's land in sight) takes effect ONLY with `?war-seed=N` (or PR 6's `?seed=N`),
+ * (r0ze Q-VSW4-2 (a)) The stills' switch `?war-sight=all` (every nation's land in sight) takes effect ONLY with `?war-seed=N` (never with PR 6's `?seed=N`),
  * the measurement's own save slot — in a normal match it does nothing. `search`: the address's query. Pure.
  */
 export function warSightAll(search = '') {
-  // (solo-war-p6: ?seed=N — PR 6's name for the seed, ?war-seed=N its alias — counts too, any seed warmode.mjs accepts:
-  //  the switch still needs a seed named in the address, so a bare match or a resumed save never sees every nation's land)
-  try { const q = new URLSearchParams(search); return q.get('war-sight') === 'all' && (/^[1-9]\d{0,3}$/.test(q.get('war-seed') ?? '') || /^[1-9]\d{0,9}$/.test(q.get('seed') ?? '')); } catch { return false; }
+  // (solo-war-p6, r0ze Q-VSW4-2 (a) kept — verify-solo-war-p6 Q-VSW6-4: ONLY ?war-seed=N, the measurement switch; PR 6's ?seed=N
+  //  is every challenge / rematch address, a normal match, so a ?seed= address ignores ?war-sight=all)
+  try { const q = new URLSearchParams(search); return q.get('war-sight') === 'all' && /^[1-9]\d{0,3}$/.test(q.get('war-seed') ?? ''); } catch { return false; }
 }

@@ -163,18 +163,28 @@ export function renderNations(FS) {
       : L`読み込みの間に世界かウォレットの状態が変わったので、さきほどの「始める」は取り消しました（何も送っていません）。もう一度押してください。`}</p>` : ''}
     ${nationFull(FS) ? fallbackNation(FS, busy) : ''}
     ${FS.sample?.demo ? demoRestoreNote(FS.sample.demo) : ''}
-    <p class="nc-note">${FS.sample?.demo ? (FS.sample.demo.save?.on ? L`国を選ぶだけで始められます。ほかの五つの国の村を治めているのが人かAIかは、地図を見てもわかりません。この体験版はブラウザの中だけで動き、進み具合はこのブラウザに保存されます（遊び始めてから、画面上の「最初から」でやり直せます）。` : L`国を選ぶだけで始められます。ほかの五つの国の村を治めているのが人かAIかは、地図を見てもわかりません。この体験版はブラウザの中だけで動き、ページを開き直すと最初からになります。`) : guest.show ? L`国を選ぶだけで始められます。最初の村の場所は自動で決まります。` : territoryEnabled(FS) ? L`国を選ぶだけで始められます。この開発版の進行は、サーバーを再起動すると最初からになります。` : FS.localPlay ? L`この試験用の世界では、このページのテスト用ウォレットが自分で署名します（ウォレットの確認画面も、ゲーム内の鍵もありません）。` : FS.devnetPlay?.sponsoredJoin === true ? L`devnet では、参加の手数料と家賃は運営が立て替えます（1日の上限があります）。参加のあとは、あなたのウォレットが命令ごとに1回だけ署名し、手数料と家賃もウォレットから払います（devnet の SOL で、価値はありません。ゲーム内の鍵は作りません）。` : FS.devnetPlay ? L`devnet では、あなたのウォレットが命令ごとに1回だけ署名し、手数料と家賃もウォレットから払います（devnet の SOL で、価値はありません。ゲーム内の鍵は作りません）。` : FS.wallet ? L`ウォレットが2回、確認を求めます。ゲーム内の鍵を作るための署名と、参加のための署名です。` : L`ウォレットを使うのは、参加の署名のときだけです。そのあとの操作はこの端末のゲーム内の鍵が署名し、手数料はゲーム側が立て替えます（テスト用の SOL で、価値はありません）。`}${pick ? html` ${pick.free === null ? L`この国の土地に村を置ける場所の数は、いまは分かりません。` : L`この国の土地には、村を置ける場所があと約 ${fmtNum(pick.free)} あります。`}` : ''}${deadlineLine(FS) ? html` <span class="nc-deadline-in">${deadlineLine(FS)}</span>` : ''}</p>
+    <p class="nc-note">${FS.sample?.demo?.war === true ? warNote(FS) : FS.sample?.demo ? (FS.sample.demo.save?.on ? L`国を選ぶだけで始められます。ほかの五つの国の村を治めているのが人かAIかは、地図を見てもわかりません。この体験版はブラウザの中だけで動き、進み具合はこのブラウザに保存されます（遊び始めてから、画面上の「最初から」でやり直せます）。` : L`国を選ぶだけで始められます。ほかの五つの国の村を治めているのが人かAIかは、地図を見てもわかりません。この体験版はブラウザの中だけで動き、ページを開き直すと最初からになります。`) : guest.show ? L`国を選ぶだけで始められます。最初の村の場所は自動で決まります。` : territoryEnabled(FS) ? L`国を選ぶだけで始められます。この開発版の進行は、サーバーを再起動すると最初からになります。` : FS.localPlay ? L`この試験用の世界では、このページのテスト用ウォレットが自分で署名します（ウォレットの確認画面も、ゲーム内の鍵もありません）。` : FS.devnetPlay?.sponsoredJoin === true ? L`devnet では、参加の手数料と家賃は運営が立て替えます（1日の上限があります）。参加のあとは、あなたのウォレットが命令ごとに1回だけ署名し、手数料と家賃もウォレットから払います（devnet の SOL で、価値はありません。ゲーム内の鍵は作りません）。` : FS.devnetPlay ? L`devnet では、あなたのウォレットが命令ごとに1回だけ署名し、手数料と家賃もウォレットから払います（devnet の SOL で、価値はありません。ゲーム内の鍵は作りません）。` : FS.wallet ? L`ウォレットが2回、確認を求めます。ゲーム内の鍵を作るための署名と、参加のための署名です。` : L`ウォレットを使うのは、参加の署名のときだけです。そのあとの操作はこの端末のゲーム内の鍵が署名し、手数料はゲーム側が立て替えます（テスト用の SOL で、価値はありません）。`}${pick ? html` ${pick.free === null ? L`この国の土地に村を置ける場所の数は、いまは分かりません。` : L`この国の土地には、村を置ける場所があと約 ${fmtNum(pick.free)} あります。`}` : ''}${deadlineLine(FS) ? html` <span class="nc-deadline-in">${deadlineLine(FS)}</span>` : ''}</p>
     ${deadlineLine(FS) ? html`<p class="nc-note nc-deadline">${deadlineLine(FS)}</p>` : ''}
     ${FS.localPlay?.aiNear ? html`<p class="nc-note nc-ai-near">${L`起動オプション --ai-near：あなたの最初の村が建つと、AIの住民が1人、いちばん近いほかの国に入り、近くに村を出します（その1人は、上の「AIあり」の印には入っていません）。`}</p>` : ''}
     ${renderWorldLines(FS)}
     ${FS.prize && !FS.citizen ? renderJoinTerms(FS) : ''}
   </div>`;
   return html`<section class="nations" aria-labelledby="join-faction">
-    <header class="nations-head"><h3 id="join-faction">${L`国を選ぶ`}</h3>${FS.sample?.demo ? html`<span class="nh-demo" data-demo-label="1">${L`体験版・ウォレット不要`}</span>` : ''}<p>${L`六つの国が、果てのない辺境を分け合っています。国で決まるのは、村を置く土地と教義、そしてあなたの姿です。`}</p></header>
+    <header class="nations-head"><h3 id="join-faction">${L`国を選ぶ`}</h3>${FS.sample?.demo?.war === true ? html`<span class="nh-demo" data-demo-label="1" data-demo-war="1">${L`練習戦`}</span>` : FS.sample?.demo ? html`<span class="nh-demo" data-demo-label="1">${L`体験版・ウォレット不要`}</span>` : ''}<p>${L`六つの国が、果てのない辺境を分け合っています。国で決まるのは、村を置く土地と教義、そしてあなたの姿です。`}</p></header>
     <ul class="banners" data-stable="join-banners">${banners}</ul>
     ${confirm}
   </section>`;
 }
+
+/**
+ * (solo-war-p6, verify-solo-war-p6 Q-VSW6-1; wylls-solo-mvp-handoff.md §1 "入口の画面でのウォレット・ガス・トークン・USDCの表示｜出さない"
+ * and §2.3: the solo war says honestly that the other five nations are AI — it overrides Q-UX-2 in the war only) The nation
+ * picker's note in the walletless demo's WAR (`FS.sample.demo.war`, boot.mjs): no wallet word, the other five are AI. The
+ * classic demo (?classic=1) keeps its own note, unchanged. The match's length is deadlineLine's (seasonterms.mjs).
+ */
+export const warNote = FS => (FS.sample?.demo?.save?.on
+  ? L`国を選ぶだけで始められます。これは練習戦です。ほかの5カ国はすべてAIが治めています。この体験版はブラウザの中だけで動き、進み具合はこのブラウザに保存されます（遊び始めてから、画面上の「最初から」でやり直せます）。`
+  : L`国を選ぶだけで始められます。これは練習戦です。ほかの5カ国はすべてAIが治めています。この体験版はブラウザの中だけで動き、ページを開き直すと最初からになります。`);
 
 /** The guest entry's state for this page (realworld.mjs guestEntry over FS). */
 export const guestOf = FS => guestEntry({ arrival: FS.arrival ?? null, mode: FS.mode, sample: FS.sample ?? null, localPlay: FS.localPlay ?? null, wallet: FS.wallet ?? null, joined: !!FS.citizen || !!FS.resident, sponsor: FS.sponsor ?? null, walletShown: !!FS.guestWallet });

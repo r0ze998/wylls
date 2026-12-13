@@ -201,7 +201,7 @@ ready().catch(e => log.errors.push(`world: ${e?.message ?? e}`));   // (made at 
  * The demo's own field on the season record: the page says "playable demo", links the live world, says whether the
  * world is saved in this browser (and what became of an old save), and whether this browser can sign (Ed25519).
  */
-const withDemo = (body, crypto) => (body && typeof body === 'object' && body.sample ? { ...body, sample: { ...body.sample, demo: { live: DEMO.liveUrl, save: { ...SAVER.state(), restore: RESTORE }, crypto } } } : body);
+const withDemo = (body, crypto) => (body && typeof body === 'object' && body.sample ? { ...body, sample: { ...body.sample, demo: { live: DEMO.liveUrl, save: { ...SAVER.state(), restore: RESTORE }, crypto, war: WAR } } } : body);
 
 async function route(method, url, bodyText) {
   const path = url.pathname.replace(/^.*\/null(?=\/)/, '');

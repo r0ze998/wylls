@@ -563,7 +563,11 @@ check(new URL(page.url()).origin === new URL(srv.url).origin && /\/frontier\/ind
 check(await page.evaluate(() => !globalThis.solana && !globalThis.phantom && !globalThis.backpack && !globalThis.solflare), 'a clean browser: no injected wallet provider');
 await noWalletPrompt('the nation picker');
 const pre = (await page.locator('[data-demo-label]').first().innerText().catch(() => '')).trim();
-check(JA ? pre === '体験版・ウォレット不要' : pre === 'Playable demo · no wallet needed', `the pre-join screen says what it is: "${pre}"`);
+// (solo-war-p6, Q-VSW6-1: the WAR — the bare address of a war-default bundle — says "Practice war" and no wallet word on its
+//  entrance (handoff §1); the classic demo, ?classic=1, keeps "Playable demo · no wallet needed" exactly)
+const preWar = await page.evaluate(() => globalThis.__wyllsDemo?.war === true);
+check(preWar ? (JA ? pre === '練習戦' : pre === 'Practice war') && !/wallet|ウォレット/i.test(await page.locator('.nations').innerText().catch(() => ''))
+  : (JA ? pre === '体験版・ウォレット不要' : pre === 'Playable demo · no wallet needed'), `the pre-join screen says what it is: "${pre}"${preWar ? ' (the war: no wallet word on its entrance)' : ''}`);
 const preText = await page.locator('body').innerText();
 check(!/1,008|1008/.test(preText), 'the pre-join screen does not show the test-world end turn (1,008)');
 await relationsButton('pre-join', true);
