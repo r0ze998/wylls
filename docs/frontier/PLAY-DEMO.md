@@ -1204,9 +1204,9 @@ the world's record is the same with every switch below on or off (`map/tileswitc
   river is drawn on land tiles, and they stay land: the same food, march and buildings. `?tilesea=off` takes both
   away. Code: `demo/src/tilesea-start.mjs` (`DEMO_RIVER`), `map/tilesea.mjs`.
 - **The camera stays over the battlefield, and the world has no edge (infinite-zoomout, owner r0ze 2026-12-13,
-  Civ 7 style).** The farthest you can zoom out shows a region of the battlefield that fills the whole screen (at most
-  90 % of the six nations' land along the screen's tighter side: zoom ≈ 0.57 on a 1440×900 desktop, ≈ 0.38–0.41 on a
-  390×844 phone). You cannot pan out into empty space: at most a fifth of the picture may lie past the battlefield's
+  Civ 7 style).** The farthest you can zoom out shows a region of the battlefield that fills the whole screen — never
+  the whole map in one frame (at most 60 % of the six nations' land along the screen's tighter side: zoom ≈ 0.85 on a
+  1440×900 desktop, ≈ 0.6 on a 390×844 phone, ≈ 0.39 on a phone held sideways). You cannot pan out into empty space: at most a fifth of the picture may lie past the battlefield's
   edge. The "World" button is gone; the round minimap at the bottom right is the overview (a press on it moves the map
   there), and M now zooms out as far as the camera goes. Past the open land the sea goes on without end, drawn as
   uncharted sea in the same paper tone as the land you have not seen, with the chart's waves in brown ink and a faint

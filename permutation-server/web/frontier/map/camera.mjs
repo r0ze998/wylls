@@ -99,7 +99,9 @@ export const SEA_HOLD = Object.freeze({ from: 0.9, to: 1.5 });
  *           box) along its tighter side of the screen (the whole canvas: the HUD lies over the map, it does not cut it)
  *   share   of the picture's width or height, how much may lie past the battlefield's edge (SEA_SHARE's regional value)
  */
-export const REGION = Object.freeze({ fill: 0.9, share: 0.2 });
+// (fill 0.9 at first; r0ze 2026-12-13 13:05 「このUIUXがいらんよね」「全体のアップ（マップ）が見れる仕様」: even 90 % showed
+//  almost the whole map — never the whole map in one frame, a regional slice only, as in Civ 7: 0.6, Q-IMZ-2 revised)
+export const REGION = Object.freeze({ fill: 0.6, share: 0.2 });
 let REGIONAL = false;
 /** Turn the regional camera on or off for this page (before the map is made). */
 export function setRegionalCamera(on = true) { REGIONAL = !!on; }

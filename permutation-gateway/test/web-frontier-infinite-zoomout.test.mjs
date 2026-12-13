@@ -137,7 +137,10 @@ import * as CAM from '../../permutation-server/web/frontier/map/camera.mjs';
 const FMAP = src('../../permutation-server/web/frontier/map/fmap.mjs');
 
 test('regional camera: the farthest zoom shows at most REGION.fill of the battlefield both ways, so the map fills the screen', () => {
-  assert.deepEqual({ ...CAM.REGION }, { fill: 0.9, share: 0.2 });
+  assert.deepEqual({ ...CAM.REGION }, { fill: 0.6, share: 0.2 });
+  // (r0ze 13:05: never the whole map in one frame — a regional slice: 1440×900 between 0.80 and 0.90)
+  const desk = CAM.regionZoomMin(RINGS_OPEN, { width: 1440, height: 900 });
+  assert.ok(desk >= 0.8 && desk <= 0.9, `1440x900 floor ${desk}`);
   const b = CAM.landBox(RINGS_OPEN);
   for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }, { width: 667, height: 375 }, { width: 1920, height: 1080 }]) {
     const z = CAM.regionZoomMin(RINGS_OPEN, size);

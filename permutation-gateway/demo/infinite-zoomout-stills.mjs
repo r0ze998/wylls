@@ -90,6 +90,14 @@ try {
     await press('[data-act="drawer-close"]', 1500);
     const w = await world().catch(() => ({}));
     say(`${name}: joined, turn ${w.turn ?? w.bell ?? '?'}`);
+    // (r0ze 13:05: the first-village fly-in at the tighter floor — the camera as the join left it — and the minimap's jump)
+    await shoot('post-landing');
+    if (!opt.only || opt.only.split(',').includes('post-minimap')) {
+      const mm = page.locator('#minimap-canvas').first();
+      const box = await mm.boundingBox().catch(() => null);
+      if (box) { const before = await cam(); await mm.click({ position: { x: box.width * 0.22, y: box.height * 0.3 } }).catch(() => {}); await settle(); const after = await cam(); say(`${name} minimap jump: ${before.x.toFixed(0)},${before.y.toFixed(0)} → ${after.x.toFixed(0)},${after.y.toFixed(0)} zoom ${after.zoom.toFixed(3)}`); await shoot('post-minimap'); }
+      else say(`${name} minimap: not on screen at this size`);
+    }
     await views('post');
     out.runs[name] = { states, errors };
     say(`${name}: page errors ${errors.length}${errors.length ? ' ' + errors.slice(0, 3).join(' | ') : ''}`);
