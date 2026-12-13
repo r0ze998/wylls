@@ -52,7 +52,7 @@ export function attachPersonas(ctx, PACT, { jointMarch }) {
   /** The marches' numbers: PERSONA_WAR, under a measurement's `war.persona` overrides (goal-playtest --war-json). */
   const PW = { ...PERSONA_WAR, ...(WAR.persona && typeof WAR.persona === 'object' ? WAR.persona : {}) };
   const S = { minds: null, personas: null, rep: null, cursor: 0, losses: [], holders: null, intents: [], stop: new Map(), leader: null, said: new Set(),
-    exile: { done: false, player: null, result: null }, hosts: new Map(), contest: new Map(), road: null, seq: new Map(), log: [], threats: null };
+    exile: { done: false, player: null, result: null }, hosts: new Map(), contest: new Map(), road: null, seq: new Map(), log: [], threats: null, pot: null, weigh: [] };
   const roll = (n, ...k) => pick(n, 'persona', ...k);
   const isAi = n => n !== GOAL.player && n >= 0 && n < NATIONS;
   const villageOf = n => ctx.all().find(H => H.npc && H.faction === n) ?? null;
@@ -201,9 +201,13 @@ export function attachPersonas(ctx, PACT, { jointMarch }) {
     for (const o of [...PACT.offers]) {
       if (o.to !== n || b < o.bell + PE.replyDelay(pick(2, 'pact-delay', o.id, o.bell))) continue;
       const id = S.personas[n], L = stopping(n);
-      const yes = PE.wantsAccept(id, { kind: o.kind, opinion: PE.opinionOf(S.minds, n, o.from), roll: roll(2 * PE.ROLL + 1, 'yes', o.id) - PE.ROLL, leader: L, stop: L !== null, from: o.from, strongest: strongest(n), T, share: o.share ?? null });
+      // (Pot PR 3: the share weighed against winner-takes-all, with the proposer's SHOWN rate — the masked card's number)
+      const P = S.pot, base = { kind: o.kind, opinion: PE.opinionOf(S.minds, n, o.from), roll: roll(2 * PE.ROLL + 1, 'yes', o.id) - PE.ROLL, leader: L, stop: L !== null, from: o.from, strongest: strongest(n), T, share: o.share ?? null };
+      const yes = PE.wantsAccept(id, { ...base, rate: P.shown[o.from], pSelf: P.win[n], pFrom: P.win[o.from], pay: P.pay });
       const r = PA.answer(PACT, { id: o.id, by: n, yes, bell: b });
       if (!r.ok) continue;
+      // (the measurement: did the pot and the record turn this answer? — the same answer without them)
+      if (o.kind === 'ally') S.weigh.push({ what: 'answer', bell: b, nation: n, from: o.from, share: o.share ?? null, yes, flip: yes !== PE.wantsAccept(id, base) });
       say(n, o.from, PE.phraseFor(id, yes ? 'accept' : 'decline', roll(100, 'pa', o.id)), b);
       if (r.joint) jointMarch(r.joint, b, t);
     }
@@ -238,11 +242,15 @@ export function attachPersonas(ctx, PACT, { jointMarch }) {
       const fr = x => S.threats?.[x]?.frac ?? 0;
       if (fr(m) > fr(n)) gain = Math.max(gain, 0.5);
       const mine = W.troops[n], theirs = W.troops[m], thin = mine + theirs > 0 ? mine / (mine + theirs) : 0;
-      const U = PE.betrayalU({ gain, thin, opinion: PE.opinionOf(S.minds, n, m), bias: p.betrayBias });
-      if (!PE.wantsBetray(id, { T, U, lastBell: PACT.lastBell })) continue;
+      // (Pot PR 3: the pot term — a break voids both promises and costs my shown rate)
+      const P = S.pot, bp = PE.breakPot(id, { pct: pact.share ?? null, pSelf: P.win[n], pPartner: P.win[m], ratePartner: P.shown[m], pay: P.pay, drop: PE.rateDrop(S.rep[n], P.rows[n]), T, lastBell: PACT.lastBell });
+      const U = PE.betrayalU({ gain, thin, opinion: PE.opinionOf(S.minds, n, m), bias: p.betrayBias, pot: bp.pot });
+      const wants = PE.wantsBetray(id, { T, U, lastBell: PACT.lastBell });
+      if (wants !== PE.wantsBetray(id, { T, U: U - bp.pot, lastBell: PACT.lastBell })) S.weigh.push({ what: 'break', bell: b, nation: n, partner: m, share: pact.share ?? null, pot: Math.round(bp.pot * 10) / 10, flip: true, broke: wants });
+      if (!wants) continue;
       const r = PA.betray(PACT, { id: pact.id, by: n, bell: b });
       if (!r.ok) continue;
-      S.log.push({ kind: 'betray', bell: b, nation: n, partner: m, U: Math.round(U), gain, thin: Math.round(thin * 100) / 100 });
+      S.log.push({ kind: 'betray', bell: b, nation: n, partner: m, U: Math.round(U), gain, thin: Math.round(thin * 100) / 100, share: pact.share ?? null, pot: Math.round(bp.pot * 10) / 10 });
       if (c) send(W, n, c, Math.min(budget(T), want(foesAt(W, n, c, b))), b, t, 'betray');
       return;
     }
@@ -272,8 +280,10 @@ export function attachPersonas(ctx, PACT, { jointMarch }) {
     for (const x of S.intents.filter(y => y.at <= b)) {
       S.intents.splice(S.intents.indexOf(x), 1);
       if (x.what === 'offer') {
-        // (Pot PR 2: an alliance offer carries the persona's share, one seeded roll an offer)
-        const share = x.kind === 'ally' ? PE.shareChoice(S.personas[x.from], roll(100, 'share', x.from, x.to, b)) : null;
+        // (Pot PR 3: the persona's share for this target — its value against winner-takes-all, the target's shown rate — three
+        //  seeded rolls an offer, demopersona shareOffer)
+        const P = S.pot, so = x.kind === 'ally' ? PE.shareOffer(S.personas[x.from], { pSelf: P.win[x.from], pTo: P.win[x.to], rateTo: P.shown[x.to], pay: P.pay, rolls: [0, 1, 2].map(i => roll(101, 'share', x.from, x.to, b, i)) }) : null;
+        const share = so ? so.share : null;
         const r = PA.offer(PACT, { from: x.from, to: x.to, kind: x.kind, bell: b, share });
         if (r.ok) say(x.from, x.to, PE.phraseFor(S.personas[x.from], x.kind === 'truce' ? 'offer-truce' : 'offer-ally', roll(100, 'po', r.offer.id)), b);
       } else if (x.what === 'say' && !PACT.ended) say(x.from, x.to, x.phrase, b);
@@ -348,6 +358,16 @@ export function attachPersonas(ctx, PACT, { jointMarch }) {
     if (r.exiled !== null) PA.exile(PACT, { nation: r.exiled, bell: b, votes: [...r.counts] });
   }
 
+  /**
+   * (Pot PR 3) What every AI sees of the pot this turn: each nation's win chance (demopersona winChances over the threats),
+   * this match's tally, each seat's SHOWN rate (maskedRep: the simulated past + this match's ended alliances — the same
+   * number the masked card shows; the player's seat: none while the match runs) and the chance a share pays (payChance).
+   */
+  function potView(T) {
+    const rows = PA.tally(PACT.log);
+    S.pot = { win: PE.winChances(S.threats), rows, shown: rows.map((r, n) => PE.maskedRep(S.rep?.[n] ?? null, r).rate), pay: PE.payChance(T, S.threats, { lastBell: PACT.lastBell, allyBells: PACT.rules.allyBells }) };
+  }
+
   return {
     /** The personas' turn (after demopact step: `out` its asks). */
     step(b, t, out) {
@@ -362,6 +382,7 @@ export function attachPersonas(ctx, PACT, { jointMarch }) {
       const g = ctx.rec(t);
       feed(g, b);
       coalition(g, b);
+      potView(T);
       exileVote(b, T);
       extensions(out.asks, b);
       due(b);
@@ -441,6 +462,6 @@ export function attachPersonas(ctx, PACT, { jointMarch }) {
     /** A nation's persona — only once the match is over (hidden during the match: PR 5's guess). */
     persona: n => (GOAL.result && S.personas ? S.personas[n] ?? null : null),
     /** (tests and the playtest) The minds and the personas' own log, read after the match (or by a test of its own world). */
-    debug: () => ({ personas: S.personas, opinion: S.minds?.opinion.map(r => [...r]), grudge: S.minds?.grudge.map(s => [...s]), leader: S.leader, stop: Object.fromEntries([...S.stop].map(([n, m]) => [n, stops(n)])), log: S.log, exile: S.exile }),
+    debug: () => ({ weigh: S.weigh, personas: S.personas, opinion: S.minds?.opinion.map(r => [...r]), grudge: S.minds?.grudge.map(s => [...s]), leader: S.leader, stop: Object.fromEntries([...S.stop].map(([n, m]) => [n, stops(n)])), log: S.log, exile: S.exile }),
   };
 }

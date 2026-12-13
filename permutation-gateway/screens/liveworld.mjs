@@ -2566,7 +2566,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     // (solo-war-p3) a nation's persona AI — null until the match is over (hidden during it: PR 5's guess)
     persona: PACT?.persona ?? null,
     // (solo-war-p5) the war's territory timelapse: per-turn land diffs recorded in the world (null until the match is over)
-    war: PACT && { frames: PACT.frames },
+    war: PACT && { frames: PACT.frames, personas: PACT.personas },
     /** The path map changes (`mapChanges`, demomapchanges.mjs): the record the map overlay draws, and the log; null when off. */
     mapChanges: MC ? () => { settle(); return MC.record(now()); } : null,
     mapChangesLog: MC ? () => MC.log : null,
