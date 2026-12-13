@@ -9,8 +9,8 @@
 // When it goes (coverStep, pure): the page has read its record (FS.playReady) or failed to (FS.error: the error must be
 // seen), the map's camera is not travelling, and the layout — the drawer, the rail, the goal card, the dock, the camera's
 // drawn view, and (fix-trav-label-shift) the Travelers / Relations buttons with the plates they step round — has been the
-// same for COVER_STILL painted frames in a row, with no placement of the buttons owed. At the latest after COVER_MAX_MS
-// whatever stands.
+// same for COVER_STILL painted frames in a row (under the cover the buttons are placed in the frame of the change they
+// answer, not up to 200 ms later: travelhud.mjs placeList, relhud.mjs place). At the latest after COVER_MAX_MS whatever stands.
 
 export const COVER_ID = 'demo-cover';
 export const COVER_STILL = 10;
@@ -181,10 +181,6 @@ export function frameKey(doc = globalThis.document, cam = globalThis.__wyllsMap?
   return parts.join('|');
 }
 
-/** (fix-trav-label-shift) Whether a placement of the buttons is still owed: travelhud.mjs placeList places at most every
- *  200 ms and marks the button (`_placeDue`, a property: no page change) while a pass waits for that time — longer than
- *  COVER_STILL frames, so the cover could go between the change and the pass that answers it. Counted as moving. */
-export const placeDue = (doc = globalThis.document) => PLACED_IDS.some(id => !!doc?.getElementById?.(id)?._placeDue);
 
 /**
  * (prep-503hit, ★ answer to Q-503HIT-1 — awaiting r0ze: nothing moves after the load cover lifts) THE LIFT IS NOT A HOVER.
@@ -241,7 +237,7 @@ export function startLoadCover({ FS, doc = globalThis.document, now = () => perf
   const tick = () => {
     if (done) return;
     const cam = globalThis.__wyllsMap?.cam;
-    const out = coverStep(s, { ready: !!FS?.playReady || !!FS?.error, moving: !!cam?.moving || !!globalThis.__wyllsMap?.reachFly || placeDue(doc), key: frameKey(doc, cam), now: now() });
+    const out = coverStep(s, { ready: !!FS?.playReady || !!FS?.error, moving: !!cam?.moving || !!globalThis.__wyllsMap?.reachFly, key: frameKey(doc, cam), now: now() });
     s = out.s;
     if (out.lift) lift(); else requestAnimationFrame(tick);
   };

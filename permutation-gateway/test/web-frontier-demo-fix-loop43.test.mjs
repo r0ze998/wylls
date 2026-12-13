@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { TEXT, resultWords } from '../demo/src/goalhud.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
-import { coverStep, coverHtml, coverWords, COVER_STILL, COVER_MAX_MS, COVER_ID, inCover, topUnderCover, frameKey, placeDue, PLACED_IDS } from '../demo/src/loadcover.mjs';
+import { coverStep, coverHtml, coverWords, COVER_STILL, COVER_MAX_MS, COVER_ID, inCover, topUnderCover, frameKey, PLACED_IDS } from '../demo/src/loadcover.mjs';
 
 const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
 const res = (state, paths) => ({ state, bell: 144, nations: [...new Set(paths.flatMap(p => p.nations))].sort((a, b) => a - b), paths });
@@ -169,8 +169,8 @@ test('LPT-10: the entry page hands the address\'s ?… and #… on to the game p
 // #demo-rel-btn moves" right after the cover went): the Travelers / Relations buttons were placed before the last plate
 // stood (a great-work site's pin pushed out from under the goal card into the strip above it, where the buttons stand),
 // nothing woke their placer for it, and the cover — which did not look at them — went; its own removal woke the placer.
-const fakeEl = (rect, { cls = [], style = {}, due = false } = {}) => ({
-  getClientRects: () => (rect ? [rect] : []), getBoundingClientRect: () => rect, style, _placeDue: due,
+const fakeEl = (rect, { cls = [], style = {} } = {}) => ({
+  getClientRects: () => (rect ? [rect] : []), getBoundingClientRect: () => rect, style,
   classList: { contains: c => cls.includes(c) },
 });
 const fakeDoc = (els, plates = []) => ({ body: { dataset: {} }, getElementById: id => els[id] ?? null, querySelectorAll: sel => (sel === '#demo-castles > .demo-castle' ? plates : []) });
@@ -199,28 +199,13 @@ test('fix-trav-label-shift: the cover\'s frame key holds the Travelers / Relatio
   assert.equal(typeof frameKey({ body: { dataset: {} }, getElementById: () => null }, cam), 'string');
 });
 
-test('fix-trav-label-shift: a placement still owed keeps the cover (coverStep moving), and the cover goes once it is made', () => {
-  const trav = fakeEl(rc(8, 127, 99, 31), { cls: ['placed'], due: true });
-  const doc = fakeDoc({ 'demo-trav-list': trav });
-  assert.equal(placeDue(doc), true);
-  assert.equal(placeDue(fakeDoc({})), false);
-  assert.equal(placeDue(null), false);
-  let s = null, lifted = false;
-  for (let i = 0; i < COVER_STILL + 5; i++) { const o = coverStep(s, { ready: true, moving: placeDue(doc), key: 'k', now: i * 16 }); s = o.s; lifted ||= o.lift; }
-  assert.equal(lifted, false, 'still frames alone do not lift it while the buttons\' pass waits for its 200 ms');
-  trav._placeDue = false;
-  assert.equal(coverStep(s, { ready: true, moving: placeDue(doc), key: 'k', now: 400 }).lift, true);
-});
-
-test('fix-trav-label-shift: the page wires it — the watcher, the placer\'s mark, the plates\' wake', () => {
-  const cover = src('../demo/src/loadcover.mjs');
-  assert.ok(cover.includes("moving: !!cam?.moving || !!globalThis.__wyllsMap?.reachFly || placeDue(doc), key: frameKey(doc, cam), now: now() });"));
+test('fix-trav-label-shift: the page wires it — no 200 ms wait under the cover, the plates\' wake', () => {
   const trav = src('../demo/src/travelhud.mjs');
-  assert.ok(trav.includes("if (sizes === lastSizes && Date.now() - placedAt < 200) { list._placeDue = true; loop.wakeIn(200 - (Date.now() - placedAt)); return; }"));
-  assert.ok(trav.includes("placedAt = Date.now(); lastSizes = sizes; list._placeDue = false;"));
-  assert.ok(trav.includes("if (list.hidden) { list._placeDue = false; const rb = relBtn();"), 'no button, nothing owed');
+  assert.ok(trav.includes("if (sizes === lastSizes && Date.now() - placedAt < 200) { if (!covered()) { loop.wakeIn(200 - (Date.now() - placedAt)); return; } }"));
   const rel = src('../demo/src/relhud.mjs');
-  assert.ok(rel.includes("if (Date.now() - placedAt < 200) { btn._placeDue = true; loop.wakeIn(200 - (Date.now() - placedAt)); return; }\n    placedAt = Date.now(); btn._placeDue = false;"), 'the Relations button placed alone: the same mark');
+  assert.ok(rel.includes("if (!(cover && !cover.hidden) && Date.now() - placedAt < 200) { loop.wakeIn(200 - (Date.now() - placedAt)); return; }"), 'the Relations button placed alone: the same');
+  // (a first try marked an owed pass and held the cover for it: every gated pass — a traveler's step — held it, to its 8 s)
+  for (const f of ['loadcover', 'travelhud', 'relhud']) assert.doesNotMatch(src(`../demo/src/${f}.mjs`), /_placeDue/);
   const goal = src('../demo/src/goalhud.mjs');
   assert.ok(goal.includes("const plates = out.filter(x => x.startsWith('<div class=\"demo-castle')).join('');\n    if (plates !== platesHtml) { platesHtml = plates; loop.wake(1); }"));
   // the caravans are no plates (on the road all game: no wake for them), the three plates are

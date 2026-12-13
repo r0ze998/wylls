@@ -251,11 +251,11 @@ export function startRelationsHud(doc = globalThis.document, { FS = null } = {})
   const hit = b => { for (const fx of [0.04, 0.5, 0.96]) for (const fy of [0.1, 0.5, 0.9]) { if (!mapUnder(doc.elementsFromPoint(b.l + (b.r - b.l) * fx, b.t + (b.b - b.t) * fy), isMap, btn, panel)) return false; } return true; };
   let placedAt = 0;
   function place() {
-    if (btn.hidden) { btn._placeDue = false; return; }
-    // (fix-trav-label-shift: a pass that waits for its 200 ms says so — a property, no page change — and the load cover
-    //  stays until it is made: loadcover.mjs placeDue, as travelhud.mjs placeList)
-    if (Date.now() - placedAt < 200) { btn._placeDue = true; loop.wakeIn(200 - (Date.now() - placedAt)); return; }
-    placedAt = Date.now(); btn._placeDue = false;
+    if (btn.hidden) return;
+    // (fix-trav-label-shift: not under the load cover — each pass in the frame of the change it answers, as travelhud.mjs placeList)
+    const cover = doc.getElementById('demo-cover');
+    if (!(cover && !cover.hidden) && Date.now() - placedAt < 200) { loop.wakeIn(200 - (Date.now() - placedAt)); return; }
+    placedAt = Date.now();
     const w = Math.ceil(btn.offsetWidth), h = Math.ceil(btn.offsetHeight), edge = innerWidth <= 700 ? 8 : 12;
     const trav = doc.getElementById('demo-trav-list'), tag = doc.getElementById('sample-tag'), card = doc.getElementById('demo-goal');
     const tb = trav && trav.classList.contains('placed') && seen(trav) ? box(trav) : null;
