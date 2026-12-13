@@ -941,8 +941,8 @@ beside the seal button (fix-lp85, #677: for a second or two after each turn the 
 the scrolled list); a mouse press on the seal held across the card's redraw at a turn change is no longer lost. A host's march lights the tiles it can reach, each target
 marked by a glyph as well as a colour. A tap on a tile it cannot reach is answered on the map by an ember ring with a
 bar through it, so it reads without colour. On a wide screen (1,400 px and wider) with a drawer open, the map's tool
-buttons (among them "World") stand above the village or host bar, as they do on narrower screens, so "Promote" no longer
-covers "World" (fix-lp83, `frontier.css` `@media (min-width: 1400px)`).
+buttons stand above the village or host bar, as they do on narrower screens, so "Promote" no longer covers them
+(fix-lp83, `frontier.css` `@media (min-width: 1400px)`; the "World" button it was about is gone since infinite-zoomout).
 
 ## 4. Bandit camps (#319)
 
@@ -1244,6 +1244,18 @@ the world's record is the same with every switch below on or off (`map/tileswitc
   across Borealis's side of the map (province (0, 2)), from between two hills to the coast, and ends in a delta. The
   river is drawn on land tiles, and they stay land: the same food, march and buildings. `?tilesea=off` takes both
   away. Code: `demo/src/tilesea-start.mjs` (`DEMO_RIVER`), `map/tilesea.mjs`.
+- **The camera stays over the battlefield, and the world has no edge (infinite-zoomout, owner r0ze 2026-12-13,
+  Civ 7 style).** The farthest you can zoom out shows a region of the battlefield that fills the whole screen — never
+  the whole map in one frame (at most 60 % of the six nations' land along the screen's tighter side: zoom ≈ 0.85 on a
+  1440×900 desktop, ≈ 0.6 on a 390×844 phone, ≈ 0.39 on a phone held sideways). You cannot pan out into empty space: at most a fifth of the picture may lie past the battlefield's
+  edge. The "World" button is gone; the round minimap at the bottom right is the overview (a press on it moves the map
+  there), and M now zooms out as far as the camera goes. Past the open land the sea goes on without end, drawn as
+  uncharted sea in the same paper tone as the land you have not seen, with the chart's waves in brown ink and a faint
+  hex grid that carries on from the land's grid, so no edge of the world shows anywhere. The demo's band of sea next
+  to the coast fades into it from the coast outwards, by different amounts in different places (the same on every
+  load). No province border is drawn out at sea. Sea you have seen is still painted blue water. Rules, fog and saves
+  are unchanged; nothing hidden is shown. Code: `map/camera.mjs` (`REGION`), `demo/src/camera-start.mjs`,
+  `map/surround.mjs` (`SURROUND`, `LATTICE`), `map/tilesea.mjs` (`SEA_VEIL`).
 - **Shores are the same on every load** (fix-reeds #652, fix-foam). The reeds and pebbles along a shore and the tint of
   a body of water depend only on where the coast is, so two loads of the page, and two players, see the same shore.
   Code: `map/tileedges.mjs` `paintShoreDress`, `map/groundblend.mjs` `waterBody`.
@@ -1295,7 +1307,7 @@ the world's record is the same with every switch below on or off (`map/tileswitc
   | `?tilefx=off` | the ambient effects |
   | `?tilefields=off` | the regions' own village fields and yards (every field is the temperate picture again) |
   | `?tilewater=off` | the water's extra pictures, the things floating on it and its fish, glints and lamp (the water as before) |
-  | `?tilesea=off` | the sea and the river past the land (bare paper there, as before) |
+  | `?tilesea=off` | the sea and the river past the land (the uncharted sea there, as on the on-chain page) |
   | `?tileweather=off` | the weather over the land: rain, snow, ash, sand and mist (also off with Effects off) |
   | `?bigbld=off` | the big buildings: a complete great work over 3 hexes, the council's hall and the observatory over 2 (the one-hex pictures instead) |
   | `?tiles=off` | all ten above at once: the map as it was before the tile work |
