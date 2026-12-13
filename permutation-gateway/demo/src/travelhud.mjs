@@ -320,13 +320,15 @@ export function startTravelHud(doc = globalThis.document) {
   let placedAt = 0, lastSizes = '';
   function placeList() {
     // (Q-LP42-2 (b): with no Travelers button the Relations button places itself alone — relhud.mjs)
-    if (list.hidden) { const rb = relBtn(); if (rb?.dataset.group) delete rb.dataset.group; return; }
+    if (list.hidden) { list._placeDue = false; const rb = relBtn(); if (rb?.dataset.group) delete rb.dataset.group; return; }
     // (at most every 200 ms: a change inside that time is placed when it is up)
     // (Q-LP42-2 (b): a new width of either button — "Travelers · 1 visiting", "Relations · 2 fighting you" — is placed at
     //  once, not up to 200 ms later: the browser showed the two buttons overlapping for that frame)
     const rb0 = relBtn(), sizes = `${list.offsetWidth},${list.offsetHeight},${rb0 && !rb0.hidden ? `${rb0.offsetWidth},${rb0.offsetHeight}` : '-'}`;
-    if (sizes === lastSizes && Date.now() - placedAt < 200) { loop.wakeIn(200 - (Date.now() - placedAt)); return; }
-    placedAt = Date.now(); lastSizes = sizes;
+    // (fix-trav-label-shift: while a pass waits for that time the button says so — a property, no page change — and the
+    //  load cover stays until it is made: loadcover.mjs placeDue)
+    if (sizes === lastSizes && Date.now() - placedAt < 200) { list._placeDue = true; loop.wakeIn(200 - (Date.now() - placedAt)); return; }
+    placedAt = Date.now(); lastSizes = sizes; list._placeDue = false;
     // (fix-503-btn2, Q-503B-1 (a): the full button is always tried first — measured with the chip off — so it comes back as
     //  soon as it has room; the chip is measured only on an upright phone)
     const view = { w: innerWidth, h: innerHeight }, upright = uprightPhone(view);

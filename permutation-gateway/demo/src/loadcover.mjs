@@ -8,7 +8,9 @@
 //
 // When it goes (coverStep, pure): the page has read its record (FS.playReady) or failed to (FS.error: the error must be
 // seen), the map's camera is not travelling, and the layout — the drawer, the rail, the goal card, the dock, the camera's
-// drawn view — has been the same for COVER_STILL painted frames in a row. At the latest after COVER_MAX_MS whatever stands.
+// drawn view, and (fix-trav-label-shift) the Travelers / Relations buttons with the plates they step round — has been the
+// same for COVER_STILL painted frames in a row, with no placement of the buttons owed. At the latest after COVER_MAX_MS
+// whatever stands.
 
 export const COVER_ID = 'demo-cover';
 export const COVER_STILL = 10;
@@ -154,13 +156,35 @@ export function topUnderLayers(doc, x, y, sel) {
 const r = n => Math.round(n);
 const rectKey = el => { if (!el || !el.getClientRects().length) return '-'; const b = el.getBoundingClientRect(); return `${r(b.left)},${r(b.top)},${r(b.width)},${r(b.height)}`; };
 
-/** What a frame shows, for coverStep: the drawn layout of the parts that moved during load, and the camera. */
+/** (fix-trav-label-shift) The map's own buttons placed by a hit test — Travelers, Relations (travelhud.mjs placeList): what a
+ *  frame shows of them ('-' while not placed: they stand `visibility: hidden` until then), the chip or the full words. */
+export const PLACED_IDS = Object.freeze(['demo-trav-list', 'demo-rel-btn']);
+const placedKey = el => {
+  if (!el || !el.getClientRects().length || !el.classList?.contains('placed')) return '-';
+  return `${rectKey(el)}${el.classList.contains('compact') ? 'c' : ''}`;
+};
+/** (fix-trav-label-shift) The plates the buttons step round on an upright phone (travelhud.mjs `plates`, owner Q-503B2-1 (b)):
+ *  the towns' flags, the great-work sites' pins, the unexplored marker — where goalhud.mjs placeFlags wrote them (their own
+ *  style: no layout read). Not the caravans: they are on the road all game, and the buttons do not read them. */
+const platesKey = doc => { const out = []; for (const e of doc.querySelectorAll?.('#demo-castles > .demo-castle') ?? []) out.push(`${e.style.left}${e.style.top}`); return out.join(''); };
+
+/** What a frame shows, for coverStep: the drawn layout of the parts that moved during load, and the camera.
+ *  (fix-trav-label-shift: and the Travelers / Relations buttons and the plates they step round — the buttons were placed
+ *   before the last plate stood, the cover went on the 10 still frames of everything else, and its own removal woke
+ *   their placer: they jumped in the first frames the player saw, CI smoke-steady S0 390x844 en) */
 export function frameKey(doc = globalThis.document, cam = globalThis.__wyllsMap?.cam) {
   const parts = ['panel', 'rail', 'demo-goal', 'tabs', 'minimap'].map(id => rectKey(doc.getElementById(id)));
   const v = cam?.drawn;
   parts.push(doc.body?.dataset.drawer ?? '', v ? `${r(v.x)},${r(v.y)},${v.zoom.toFixed(4)}` : '-');
+  for (const id of PLACED_IDS) parts.push(placedKey(doc.getElementById(id)));
+  parts.push(platesKey(doc));
   return parts.join('|');
 }
+
+/** (fix-trav-label-shift) Whether a placement of the buttons is still owed: travelhud.mjs placeList places at most every
+ *  200 ms and marks the button (`_placeDue`, a property: no page change) while a pass waits for that time — longer than
+ *  COVER_STILL frames, so the cover could go between the change and the pass that answers it. Counted as moving. */
+export const placeDue = (doc = globalThis.document) => PLACED_IDS.some(id => !!doc?.getElementById?.(id)?._placeDue);
 
 /**
  * (prep-503hit, ★ answer to Q-503HIT-1 — awaiting r0ze: nothing moves after the load cover lifts) THE LIFT IS NOT A HOVER.
@@ -217,7 +241,7 @@ export function startLoadCover({ FS, doc = globalThis.document, now = () => perf
   const tick = () => {
     if (done) return;
     const cam = globalThis.__wyllsMap?.cam;
-    const out = coverStep(s, { ready: !!FS?.playReady || !!FS?.error, moving: !!cam?.moving || !!globalThis.__wyllsMap?.reachFly, key: frameKey(doc, cam), now: now() });
+    const out = coverStep(s, { ready: !!FS?.playReady || !!FS?.error, moving: !!cam?.moving || !!globalThis.__wyllsMap?.reachFly || placeDue(doc), key: frameKey(doc, cam), now: now() });
     s = out.s;
     if (out.lift) lift(); else requestAnimationFrame(tick);
   };

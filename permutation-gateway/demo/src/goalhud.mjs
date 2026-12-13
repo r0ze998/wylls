@@ -3269,7 +3269,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   // (fix-loop32, LP32 BREAK-7: the map's markers live in the page's own <main id="frontier">, the stacking context of the map
   //  and the HUD: from <body> their z-index 2 put them over everything in it — the right drawer, its report, the notices)
   (doc.getElementById('frontier') ?? doc.body).appendChild(flags);
-  let map = null, last = null, dismissed = null, html = '', pressing = 0, flagsHtml = '', recKey = '';
+  let map = null, last = null, dismissed = null, html = '', pressing = 0, flagsHtml = '', platesHtml = '', recKey = '';
   // the warnings: the last record seen (null until the first: a reload tells nothing old), the world's clash records read
   // so far, the keys told, the card's flash and the castles it marks
   let prevRec = null, clashAfter = null, flashUntil = 0, guards = new Map();
@@ -3488,6 +3488,8 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   }
   function placeFlags() {
     const g = last;
+    // (fix-trav-label-shift: the plates gone with the record or the map — the buttons that stepped round them look again)
+    if ((!g || !map || typeof map.project !== 'function') && platesHtml) { platesHtml = ''; loop.wake(1); }
     if (!g || !map || typeof map.project !== 'function') { markerHex = null; if (flagsHtml) { flags.innerHTML = ''; flagsHtml = ''; } return; }
     const m = cardModel(g), out = [];
     for (const c of m.castles) {
@@ -3531,6 +3533,14 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     //  matched and the flags were made anew every frame — demo-overlay-perf)
     const next = out.join('');
     if (flagsHtml !== next) { flags.innerHTML = next; flagsHtml = next; }
+    // (fix-trav-label-shift: on an upright phone the Travelers / Relations buttons step round these plates — travelhud.mjs
+    //  `plates`, owner Q-503B2-1 (b) — but nothing told their placer of a plate that came, went or moved with the camera at
+    //  rest: this layer's changes wake no overlay (redraw.mjs MARKS), and a pin pushed out from under the goal card stands
+    //  in the strip above it, where the buttons stand. They stayed on it until something else woke them — at load, the
+    //  cover's own removal: they jumped in the first frames the player saw. One more frame for the overlays when a plate
+    //  changed; not for the caravans, which are on the road all game and are not read by the buttons)
+    const plates = out.filter(x => x.startsWith('<div class="demo-castle')).join('');
+    if (plates !== platesHtml) { platesHtml = plates; loop.wake(1); }
   }
 
   // the castles the player's nation holds that were fought on since the last look (the world's own CLASH records, the
