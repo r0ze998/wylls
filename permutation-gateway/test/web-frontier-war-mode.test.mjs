@@ -248,9 +248,25 @@ test('the page: the war world (?war=1, and since solo-war-p6 the build\'s defaul
   //  carries the war's seed, and its world options the seed — web-frontier-war-hash.test.mjs checks the mode itself)
   assert.match(boot, /const MODE = pageMode\(page\.searchParams, \{ defaultMode: DEMO\.defaultMode \?\? 'war', saved: SAVED_WORLD, base: WORLD_ID \}\);\nWAR = MODE\.war;/);
   assert.match(boot, /const SAVE_WORLD = WORLD_ID \+ \(WAR \? ':war' : ''\) \+ \(WAR_RULES \? /);
-  assert.match(boot, /readSave\(LS, SAVE_WORLD\)/);
+  assert.match(boot, /readSave\(LS, SAVE_WORLD, KEY\)/);   // (war-save-split: the war's own save key, save.mjs slotKey)
+  assert.match(boot, /const KEY = slotKey\(SLOT\);/);
   // (solo-war-p4's ?war-seed=N is warmode.mjs's alias of PR 6's ?seed=N: the seed goes into the world options and the save id)
   assert.match(boot, /const WAR_OPT = WAR \? \{ war: WAR_RULES \?\? true, camps: false, travelers: false, seed: MODE\.seed \} : \{\};/);
   assert.match(boot, /\(WAR \? `:s\$\{MODE\.seed\}` : ''\);/);
   assert.match(boot, /camps: true[^\n]*mapChanges, \.\.\.WAR_OPT, landMs:/, 'after camps/travelers: true, so the war turns them off');
+});
+
+// (owner Q-VSW6D-1 (b), r0ze 2026-12-13 11:26: "wallet を抜いて War 向けの説明に書き換えて" — the link preview / search text)
+test('Q-VSW6D-1: the link preview and the entry page\'s description describe the war and have no wallet / crypto word (build.mjs)', () => {
+  const build = readFileSync(new URL('../demo/build.mjs', import.meta.url), 'utf8');
+  const og = /\n  description: '([^']+)',\n/.exec(build)?.[1], root = /<meta name="description" content="([^"]+)">/.exec(build)?.[1];
+  assert.equal(og, 'A 15-minute war of six nations in your browser: ally, betray and race five paths to victory. Free, no sign-up.');
+  assert.equal(root, 'Wylls — a 15-minute war of six nations in your browser. Free, no sign-up.');
+  for (const text of [og, root]) {
+    assert.doesNotMatch(text, /wallet|crypto|chain|token|solana|web3|nft/i);
+    assert.match(text, /war/i);
+    assert.ok(text.length <= 160, 'a link preview shows about 160 characters (check.mjs)');
+  }
+  // (one text for the three tags: name=description, og:description, twitter:description)
+  for (const tag of ["['name', 'description', OG.description]", "['property', 'og:description', OG.description]", "['name', 'twitter:description', OG.description]"]) assert.ok(build.includes(tag), tag);
 });

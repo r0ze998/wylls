@@ -13,8 +13,8 @@ import * as W from '../../screens/world.mjs';
 import { createLive as makeLive } from '../../screens/liveworld.mjs';
 import { keyFromSeed, verify } from '../../../permutation-server/web/session.mjs';
 import { initKernel } from './kernel.mjs';
-import { SAVE_KEY, createClock, createRecorder, readSave, replay } from './save.mjs';
-import { pageMode } from './warmode.mjs';
+import { WAR_SAVE_KEY, adoptLegacy, createClock, createRecorder, openSlot, readSave, replay, slotKey, worldOf } from './save.mjs';
+import { pageMode, parseSeed } from './warmode.mjs';
 import { DEMO } from 'demo:config';
 
 // the world's clock is the save's (save.mjs): held while a POST is taken, set by the replay
@@ -43,8 +43,9 @@ const log = { requests: [], blocked: [], errors: [] };
 const MAP_CHANGES = page.searchParams.get('mapchanges') !== '0';
 // (solo-war-p1, owner r0ze 2026-12-12 18:03, wylls-solo-mvp-handoff.md PR 1: `?war=1` plays the WAR mode — a 75-turn match with
 //  the five win paths compressed (screens/demowar.mjs), no bandit camps, no travelers, no castle waves. Its save is kept apart
-//  — SAVE_WORLD ':war' —: a war save never replays in the classic world, nor a classic save in the war (the page that opens the
-//  other mode finds an 'old' save and starts fresh, as ?water=off and ?mapchanges=0 do))
+//  — SAVE_WORLD ':war' —: a war save never replays in the classic world, nor a classic save in the war (war-save-split: each
+//  mode has its own save key, so opening the other mode leaves this one's game where it was; ?water=off and ?mapchanges=0
+//  still find an 'old' save in their mode's slot and start fresh))
 // (solo-war-p6, PR 6: the war is the DEFAULT — build.mjs --default-mode, DEMO.defaultMode, one switch —; the old demo is
 //  `?classic=1`; the war's seed is `?seed=N` (the challenge link; PR 4's `?war-seed=N` kept as its alias) or the saved war's;
 //  warmode.mjs. WAR is set below, once the save's world id is known)
@@ -65,8 +66,12 @@ const NOTE_KEY = 'wylls-demo-save-note';
 const WORLD_ID = String(DEMO.worldId ?? 'dev') + (MAP_CHANGES ? '' : ':mapchanges0') + (WATER_ON ? '' : ':water-off');
 let LS = null;
 try { LS = globalThis.localStorage ?? null; } catch { LS = null; }
-/** (solo-war-p6) The world id of the save in this browser, before it is read (a bare address resumes the saved war's seed). */
-const SAVED_WORLD = (() => { try { const x = JSON.parse(LS?.getItem(SAVE_KEY) ?? 'null'); return typeof x?.world === 'string' ? x.world : null; } catch { return null; } })();
+// (war-save-split, owner Q-VSW6-3 (b): the war and the classic demo keep separate saves — save.mjs slotKey. A browser from
+//  before the slots has its one save put in its own slot first)
+const SLOT = pageMode(page.searchParams, { defaultMode: DEMO.defaultMode ?? 'war' }).war ? 'war' : 'classic';
+adoptLegacy(LS, SLOT, String(DEMO.worldId ?? 'dev'));
+/** (solo-war-p6) The world id of the WAR saved in this browser, before it is read (a bare address resumes the saved war's seed). */
+const SAVED_WORLD = worldOf(LS, WAR_SAVE_KEY);
 /** (solo-war-p6) The page's mode and the war's seed (warmode.mjs pageMode): `{war, mode, seed, seedFrom, challenge}`. */
 const MODE = pageMode(page.searchParams, { defaultMode: DEMO.defaultMode ?? 'war', saved: SAVED_WORLD, base: WORLD_ID });
 WAR = MODE.war;
@@ -74,6 +79,8 @@ WAR_RULES = (() => { if (!WAR) return null; try { const o = JSON.parse(page.sear
 /** (solo-war-p1) The save's world id: WORLD_ID, and the war's (with its measurement rules) kept apart; (solo-war-p6) with its seed. */
 const SAVE_WORLD = WORLD_ID + (WAR ? ':war' : '') + (WAR_RULES ? `:${JSON.stringify(WAR_RULES)}` : '') + (WAR ? `:s${MODE.seed}` : '');
 /** (solo-war-p1) The war's world options (none in the classic world): the five paths compressed, no camps, no travelers, its seed. */
+/** (war-save-split) This page's save: the war's or the classic world's, each under its own key. */
+const KEY = slotKey(SLOT);
 const WAR_OPT = WAR ? { war: WAR_RULES ?? true, camps: false, travelers: false, seed: MODE.seed } : {};
 /**
  * The page's own `ps-` keys a fresh world keeps: the language, and the UI sound's mute (`ps-ffx:v1`, fx/audio.mjs
@@ -88,9 +95,24 @@ function freshStorage() {
   // stage none: no Citizen yet (the page shows the nation picker); W.storageFor reads the viewer only for later stages
   for (const [k, v] of Object.entries(W.storageFor(null, { stage: 'none', lang, live: true }))) LS.setItem(k, v);
 }
-const FOUND = readSave(LS, SAVE_WORLD);
-/** What happened to the save at this load: 'none' | 'resume' | 'old' | 'corrupt' | 'failed' (a replay that differed) | 'unavailable'. */
-let RESTORE = FOUND.status;
+// (war-save-split: the page keys of the mode that is not open wait in its stash, this mode's come back — a resumed world
+//  is played with its own guest; the first-village notes `wylls-home:` go with them, freshstart.mjs)
+openSlot(LS, SLOT, k => pageKey(k) || k.startsWith('wylls-home:'));
+const FOUND = readSave(LS, SAVE_WORLD, KEY);
+/**
+ * (war-save-split) The seed of the war this page replaced: the war's one save was this build's war under ANOTHER seed (a
+ * challenge link, a typed ?seed=) — not an older version, and the page says so (join.mjs demoRestoreNote 'replaced').
+ */
+const WAS = (() => {
+  const pre = SAVE_WORLD.slice(0, SAVE_WORLD.lastIndexOf(':s') + 2);
+  const was = WAR && FOUND.status === 'old' && SAVED_WORLD?.startsWith(pre) ? parseSeed(SAVED_WORLD.slice(pre.length)) : null;
+  // (the same seed: the save's FORMAT is another — an old save, not another war)
+  return was === MODE.seed ? null : was;
+})();
+/** What happened to the save at this load: 'none' | 'resume' | 'old' | 'replaced' (another war, WAS) | 'corrupt' | 'failed' (a replay that differed) | 'unavailable'. */
+let RESTORE = WAS !== null ? 'replaced' : FOUND.status;
+/** (war-save-split) What the page is told with 'replaced': the seed that was, and this war's. */
+const SWAP = WAS !== null ? { was: WAS, seed: MODE.seed } : {};
 try {
   const note = LS?.getItem(NOTE_KEY);
   if (note !== null && note !== undefined) { LS.removeItem(NOTE_KEY); if (RESTORE === 'none' && ['old', 'corrupt', 'failed'].includes(note)) RESTORE = note; }
@@ -98,11 +120,11 @@ try {
     const asked = page.searchParams.get('lang');
     if (asked === 'ja' || asked === 'en') LS.setItem('ps-lang', asked);
   } else if (LS) {
-    if (FOUND.status === 'old' || FOUND.status === 'corrupt') LS.removeItem(SAVE_KEY);
+    if (FOUND.status === 'old' || FOUND.status === 'corrupt') LS.removeItem(KEY);
     freshStorage();
   }
 } catch (e) { log.errors.push(`storage: ${e?.message ?? e}`); }
-const SAVER = createRecorder({ storage: LS, worldId: SAVE_WORLD, clock: CLOCK, from: FOUND.status === 'resume' ? FOUND.save : null });
+const SAVER = createRecorder({ storage: LS, worldId: SAVE_WORLD, clock: CLOCK, from: FOUND.status === 'resume' ? FOUND.save : null, key: KEY });
 
 /** Start over: the save and the demo's page storage go, then the page loads a new world (`note`: said at that load). */
 function startOver(note = null) {
@@ -201,7 +223,7 @@ ready().catch(e => log.errors.push(`world: ${e?.message ?? e}`));   // (made at 
  * The demo's own field on the season record: the page says "playable demo", links the live world, says whether the
  * world is saved in this browser (and what became of an old save), and whether this browser can sign (Ed25519).
  */
-const withDemo = (body, crypto) => (body && typeof body === 'object' && body.sample ? { ...body, sample: { ...body.sample, demo: { live: DEMO.liveUrl, save: { ...SAVER.state(), restore: RESTORE }, crypto, war: WAR } } } : body);
+const withDemo = (body, crypto) => (body && typeof body === 'object' && body.sample ? { ...body, sample: { ...body.sample, demo: { live: DEMO.liveUrl, save: { ...SAVER.state(), restore: RESTORE, ...SWAP }, crypto, war: WAR } } } : body);
 
 async function route(method, url, bodyText) {
   const path = url.pathname.replace(/^.*\/null(?=\/)/, '');
@@ -257,7 +279,7 @@ globalThis.fetch = async function demoFetch(input, init = {}) {
 // (modules: the page bundle's own module instances, filled by src/page-app.mjs for tests; see there)
 // (skip: tests fast-forward the world's clock — the save's own clock, so a reload replays it; nothing else calls it)
 // (sections: the page's own parts of the save that are no world input — the travelers' talk (src/travelhud.mjs); save.mjs)
-globalThis.__wyllsDemo = Object.freeze({ log, world: () => ready().then(x => x.live), config: DEMO, modules: {}, skip: ms => CLOCK.skip(ms), save: () => ({ ...SAVER.state(), restore: RESTORE, key: SAVE_KEY, world: SAVE_WORLD }),
+globalThis.__wyllsDemo = Object.freeze({ log, world: () => ready().then(x => x.live), config: DEMO, modules: {}, skip: ms => CLOCK.skip(ms), save: () => ({ ...SAVER.state(), restore: RESTORE, ...SWAP, key: KEY, world: SAVE_WORLD }),
   section: Object.freeze({ get: name => SAVER.section(name), set: (name, value) => SAVER.setSection(name, value) }), war: WAR,
   // (solo-war-p6: the war's seed and where it came from — warmode.mjs —, the build's default mode, and the save's inputs as
   //  saved — every event, a copy — for the result's number, warhash.mjs; nothing is sent anywhere)

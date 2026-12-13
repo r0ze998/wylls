@@ -222,6 +222,13 @@ http://127.0.0.1:41850/wylls/ (`serve.mjs` answers a missing path with `dist/404
   world is deterministic, so it is the same world (every answer is checked against its digest). The page's own
   `ps-*` keys (its guest wallet, in-game key, seal book) stay as they are, as in the real game. It is written after
   every POST, at every turn change and on `pagehide`.
+- **One save per mode** (war-save-split, owner Q-VSW6-3 (b)): the classic demo (`?classic=1`) saves under
+  `wylls-demo-save`, the war under `wylls-demo-save:war`, so opening one mode never takes the other mode's game away.
+  The page's own keys belong to one game: the keys of the mode that is not open wait in `wylls-demo-page:<slot>`
+  and come back when that mode is opened again (`wylls-demo-slot` names the slot whose keys are live; `save.mjs`
+  `openSlot`). The war has ONE save: opening another seed (a challenge link, a typed `?seed=`) over a war in progress
+  replaces it, and the nation picker says so (`restore: 'replaced'`; both seeds on the note's `data-war-*`) — not "an earlier version".
+  A browser from before the slots has its one save sorted once (`adoptLegacy`).
 - **Versions**: `v` (the format) and `world` (sha256 of the built `demo-world.js`, first 16 hex, filled in by
   `build.mjs`). A save of another format or world build, a damaged one, or one whose replay answers differently
   starts a fresh world, and the nation picker says so in one line. So a deploy that changes the world bundle starts
