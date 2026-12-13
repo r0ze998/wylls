@@ -262,7 +262,7 @@ await writeFile(join(OUT, 'index.html'), `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 ${forwardScript()}
 <noscript><meta http-equiv="refresh" content="0; url=frontier/index.html"></noscript>
-<meta name="description" content="Wylls — a shared world of six nations. Playable demo in your browser: no wallet, no sign-up.">
+<meta name="description" content="Wylls — a 15-minute war of six nations in your browser. Free, no sign-up.">
 <title>Wylls — playable demo</title>
 <link rel="icon" href="frontier/art/ui/logo.svg" type="image/svg+xml">
 </head>
@@ -294,7 +294,9 @@ const ogPng = await readFile(join(HERE, OG_IMAGE));
 await writeFile(join(OUT, OG_IMAGE), ogPng);
 const OG = Object.freeze({
   title: 'Wylls — a world of six nations, playable in your browser',
-  description: 'Pick one of six nations, grow your villages and take rival flag castles. A free demo that plays in your browser: no wallet, no sign-up.',
+  // (owner Q-VSW6D-1 (b), r0ze 2026-12-13 11:26: the link preview describes the WAR — the bare address's game since
+  //  solo-war-p6 — and has no wallet word: no crypto word on a player-facing surface, link previews included)
+  description: 'A 15-minute war of six nations in your browser: ally, betray and race five paths to victory. Free, no sign-up.',
   imageAlt: 'The Wylls map: hex land with villages, a nation\'s flag and its hero',
   site: '@wyllsOS',
 });
