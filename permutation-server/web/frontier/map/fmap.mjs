@@ -45,7 +45,7 @@ import { sheetOf } from './table.mjs';
 import { paintSurround } from './surround.mjs';
 import { CloudSea, DRIFT_SPEED, SEA_BAKES, SEA_DRAWN, seaExtent, seaField, seaResFar } from './cloudsea.mjs';
 import { project, RADIUS, FLATTEN } from '../../map.mjs';
-import { Camera, EASE, FAR_CAP, MOVE_MS, ZOOM_GIVE, centreReach, chartZoomMin, clampCentre, fitView, freeBox, reducedMotion } from './camera.mjs';
+import { Camera, EASE, FAR_CAP, MOVE_MS, ZOOM_GIVE, centreOn, centreReach, chartZoomMin, clampCentre, fitView, freeBox, reducedMotion, regionZoomMin, regionalCamera } from './camera.mjs';
 import { OPEN_FROM, OPEN_WAIT_MS, heroZoom, lookPoint, openingPlan, placePoint } from './opening.mjs';
 import { nearness, paintDressing } from './dressing.mjs';
 import { PROBE } from './probe.mjs';
@@ -104,6 +104,8 @@ export const WATCH_WORDS_MS = 9000;
 export const BUSY_MS = 3500;
 /** The shortest time between two frames drawn for ambient animation alone (FrontierMap.ambient): the people's own step (people/crowds.mjs PEOPLE_FRAME_MS). */
 export const AMBIENT_FRAME_MS = 70;
+/** (infinite-zoomout) The ambient frames' spacing while the nation picker's land candidates load under the regional camera. */
+export const AMBIENT_QUIET_MS = 300;
 /** Where the board says, by the village, that the viewer's lead host is away on a sealed march (world px from the tile's centre): where the character stands. */
 export const AWAY_AT = Object.freeze({ x: RADIUS * 1.78, y: RADIUS * 0.12 });
 /** A pick's lit set takes this much of its colour as a wash (every tile of it may be taken: map/picktile.mjs). */
@@ -128,6 +130,8 @@ export const LOD_EDGES = Object.freeze({ provinceIn: 0.14, provinceOut: 0.12, ti
 /** Legacy helper floor; the live camera's minimum follows the fitted world (zoomMin). */
 export const ZOOM_MIN = 0.02;
 export const ZOOM_MAX = 2.2;
+/** (infinite-zoomout) Under the regional camera an opening framed again moves the camera only when that moves it by this share of the picture's smaller side or more. */
+export const REGION_REAIM = 0.12;
 /** Below eight CSS pixels across a province, draw the chart as batched cells,
  * not 61 terrain tiles and a bitmap per province. Near-world art is unchanged. */
 export const COARSE_CHART_PX = 8;
@@ -744,8 +748,15 @@ export class FrontierMap {
       if (this.proto.on || this.shakeSet) { this.protoShake(); if (this.shakeSet) this.dirty = true; }
       if (this.reachFly) { const f = this.reachFly; this.reachFly = null; if (f.moves === (this.moves ?? 0)) this.setView(f.to, { auto: true, ms: MOVE_MS.reach, kind: 'fly', ease: EASE.inOutCubic }); }
       if (this.cam.step(now)) this.dirty = true;
-      if (this.ticked && !this.dirty && !(now - (this.drawnAt ?? -Infinity) < AMBIENT_FRAME_MS)) this.dirty = true;
-      if (this.dirty) { this.ticked = false; this.drawnAt = now; this.draw(now); }
+      // (infinite-zoomout: while the picker's land candidates load under the regional camera, ambient-only frames are
+      //  spaced AMBIENT_QUIET_MS — the tile-detail picture's moving effects held the reading past its loading line on a
+      //  slow machine. A camera move or a change of what is shown still draws at once)
+      if (this.ticked && !this.dirty && !(now - (this.drawnAt ?? -Infinity) < (this.quietFor ? AMBIENT_QUIET_MS : AMBIENT_FRAME_MS))) this.dirty = true;
+      // (infinite-zoomout: the same while the picker's candidates load — every redraw of the tile-detail picture, the
+      //  nation's wash and each "loading" step of the page, held the reading back on a slow machine: at most one picture
+      //  per AMBIENT_QUIET_MS then, unless the camera moves; the picture is drawn as soon as the reading is in)
+      const hold = this.quietFor && !this.cam.moving && now - (this.drawnAt ?? -Infinity) < AMBIENT_QUIET_MS;
+      if (this.dirty && !hold) { this.ticked = false; this.drawnAt = now; this.draw(now); }
       this.raf = globalThis.requestAnimationFrame?.(this.frame);
     };
     this.raf = globalThis.requestAnimationFrame?.(this.frame);
@@ -1052,9 +1063,19 @@ export class FrontierMap {
   /** The furthest the map zooms out: a little past the far view. */
   zoomMin(size = this.size()) {
     if (!(size.width > 0) || !(size.height > 0)) return ZOOM_MIN;
-    return chartZoomMin(this.ringsNow(), size, { inset: this.inset(), floor: ZOOM_MIN });
+    const chart = chartZoomMin(this.ringsNow(), size, { inset: this.inset(), floor: ZOOM_MIN });
+    // (the regional camera, owner r0ze 2026-12-13 10:38: never farther than a region of the battlefield — the map fills
+    //  the screen; capped below the nearest zoom for a world of one ring: map/camera.mjs REGION)
+    return regionalCamera() ? Math.max(chart, Math.min(ZOOM_MAX * 0.5, regionZoomMin(this.ringsNow(), size))) : chart;
   }
   clampZoom(zoom, size = this.size()) { return Math.min(ZOOM_MAX, Math.max(this.zoomMin(size), zoom)); }
+  /**
+   * The zoom an opening view is aimed at. (verify-infinite-zoomout) Under the regional camera the plan's zoom (the
+   * whole world fitted, far below the regional floor) is held at the floor BEFORE the aim: `aim` moves the centre by
+   * what the sheets cover over the zoom, so an aim at the plan's zoom put the battlefield (and the six castles the
+   * nation picker is about) off the uncovered part of the picture once the zoom was held. Every other page: the plan's.
+   */
+  openZoom(zoom, size = this.size()) { return regionalCamera() ? this.clampZoom(zoom, size) : zoom; }
   /** The camera's limits: the zoom range always; the opened world plus a margin for a pan a person makes (`clamp`). */
   limitView(v, { clamp = false, soft = 0, give = 0 } = {}) {
     const size = this.size();
@@ -1082,6 +1103,18 @@ export class FrontierMap {
     this.cam.set(this.cam.view, { clamp: true, ms, tag: 'settle' });
     this.sync();
     return true;
+  }
+
+  /**
+   * A place named from outside the picture (a press on the minimap), as a centre the regional camera may rest at: held
+   * inside the pan's limit at the zoom the camera is at. (verify-infinite-zoomout: a press on the minimap's sea flew
+   * the camera to a whole screen of uncharted sea, no land in it — a flight itself is not held by the limit, wyl16-panlimit.)
+   * Every other page: the place as given.
+   */
+  regionPoint(pt) {
+    if (!regionalCamera()) return pt;
+    const v = this.limitView({ x: pt.x, y: pt.y, zoom: this.cam.view.zoom }, { clamp: true });
+    return { ...pt, x: v.x, y: v.y };
   }
 
   /** Centre on a province (and zoom to its LOD); with `ms` the picture flies there. */
@@ -1125,7 +1158,7 @@ export class FrontierMap {
     const own = (src.own ?? []).filter(o => Number.isInteger(o.p) && Number.isInteger(o.q));
     if (!own.length) {
       const plan = openingPlan({ ...(src.open ?? {}), ready: true }, src, size, { inset });
-      const to = this.aim(plan.at, plan.view.zoom, size, inset);
+      const to = this.aim(plan.at, this.openZoom(plan.view.zoom, size), size, inset);
       this.setView(to, { ms: flightMs(this.cam.drawn, to, size), kind: 'fly' });
       return;
     }
@@ -1212,6 +1245,8 @@ export class FrontierMap {
   /** The far view of this canvas: the opened world above the sheet, at world LOD. */
   farView(src = this.source?.(), size = this.size()) {
     // (the recorded wide land, when there is one, is part of the world the far view shows: map/wideland.mjs)
+    // (the regional camera: the farthest it goes — a region of the battlefield about its middle; no whole-world view)
+    if (regionalCamera()) return centreOn({ x: 0, y: 0 }, this.zoomMin(size), size, this.inset());
     return fitView(Math.max(1, src?.ringsOpen ?? 1, src?.wideLand?.reach ?? 0), size, { inset: this.inset(), cap: FAR_ZOOM_CAP });
   }
 
@@ -1227,6 +1262,8 @@ export class FrontierMap {
   /** The world chart (the button, M): fly out to the far view; again, fly back to where the camera was (from a world view reached another way: home). */
   worldChart() {
     const size = this.size();
+    // (the regional camera retires the world chart: M zooms out as far as the camera goes, about where it looks)
+    if (regionalCamera()) { this.back = null; this.setView({ zoom: this.zoomMin(size) }, { clamp: true, ms: MOVE_MS.zoom * 2 }); return; }
     if (this.chartOn()) {
       const b = this.back;
       this.back = null;
@@ -1277,7 +1314,8 @@ export class FrontierMap {
     box.className = 'map-tools';
     box.setAttribute('role', 'group');
     const act = { in: () => this.zoomBy(1.25), out: () => this.zoomBy(0.8), home: () => this.home(), chart: () => this.worldChart() };
-    const buttons = MAP_TOOLS.map(t => {
+    // (the regional camera retires the World button: the bottom-right minimap is the overview — owner r0ze 2026-12-13 10:38)
+    const buttons = MAP_TOOLS.filter(t => !(t.id === 'chart' && regionalCamera())).map(t => {
       const b = doc.createElement('button');
       b.type = 'button';
       b.className = 'map-btn';
@@ -1319,14 +1357,28 @@ export class FrontierMap {
   watchSize() {
     const c = this.canvas;
     if (typeof ResizeObserver !== 'undefined' && c?.nodeType === 1) {
-      this.resizer = new ResizeObserver(() => this.invalidate());
+      this.resizer = new ResizeObserver(() => { this.invalidate(); this.holdFloor(); });
       this.resizer.observe(c);
       // the page's sheet too: while nobody has moved the camera, its subject stays in the uncovered part
       const panel = c.ownerDocument?.getElementById?.('panel');
       if (panel) this.resizer.observe(panel);
     }
     const win = c?.ownerDocument?.defaultView;
-    if (win?.addEventListener) { this.onResize = () => this.invalidate(); win.addEventListener('resize', this.onResize); }
+    if (win?.addEventListener) { this.onResize = () => { this.invalidate(); this.holdFloor(); }; win.addEventListener('resize', this.onResize); }
+  }
+
+  /**
+   * (verify-infinite-zoomout) The regional camera's floor rises with the canvas (a window made larger, a phone turned):
+   * a view left below it showed the whole battlefield as an island again until the next zoom. Brought to the floor and
+   * inside the pan's limit at once. Every other page: nothing. True when the camera moved.
+   */
+  holdFloor() {
+    if (!regionalCamera()) return false;
+    const size = this.size();
+    if (!(size.width > 0) || !(size.height > 0) || !(this.cam.view.zoom < this.zoomMin(size) - 1e-9)) return false;
+    this.cam.set(this.cam.view, { clamp: true, tag: 'settle' });
+    this.sync();
+    return true;
   }
 
   bind() {
@@ -1907,9 +1959,17 @@ export class FrontierMap {
    * know who is looking.
    */
   open(src, size, { dpr = this.dpr(), now = clock() } = {}) {
+    // (infinite-zoomout: the picker's land candidates are loading — read on every opening asked, whatever it decides)
+    this.quietFor = regionalCamera() && !!src?.open?.frame?.wait && !(src?.own?.length);
     if (this.cam.userMoved) return true;
     // a lit reach is framed (frameReach): the opening view waits until that host is let go, then frames its subject again
     if (this.reachFit?.held && this.opened) { this.openKey = null; return true; }
+    // (infinite-zoomout, CI round 5: under the regional camera a nation pressed in the picker is glided to once its land
+    //  candidates are in — the glide crosses tile-detail land, and on a slow machine its frames held the candidates' load
+    //  back until the picker showed its "loading" line for a frame: smoke-steady S2, the press's layout in two steps.
+    //  Its layout settles first, the map glides right after. Every other page: as before)
+    // (no frame asked for here: the page draws the map again when the candidates are in — controller refreshHomes)
+    if (this.quietFor && this.opened) return true;
     const inset = this.inset();
     let plan = openingPlan(src?.open, src, size, { inset });
     if (!plan) {
@@ -1928,7 +1988,16 @@ export class FrontierMap {
     this.opened = { kind: plan.kind, rank: plan.rank, width: size.width, height: size.height, title, subject, at: plan.at };
     // (the plan's view is the flat one: the subject goes where it is seen in the middle of the uncovered part)
     const drop = plan.kind === 'home' ? this.seatDrop() : 0;
-    const to = this.aim(plan.at, plan.view.zoom, size, inset, drop);
+    // (verify-infinite-zoomout: the regional camera aims at the zoom it will rest at — aimed at the plan's whole-world
+    //  zoom and then held at the regional floor, the subject stood far off the uncovered part: openZoom)
+    const to = this.aim(plan.at, this.openZoom(plan.view.zoom, size), size, inset, drop);
+    // (infinite-zoomout, CI round 5: under the regional camera the same opening framed again for a sheet that grew a little —
+    //  a nation pressed in the picker, its confirm row 20 px taller — glided the whole tile-detail picture, and the press's
+    //  layout landed over two slow frames (smoke-steady S2, 3 of 3 at CPU ×4; main and the plan's-zoom aim never moved).
+    //  A shift under REGION_REAIM of the picture's smaller side keeps the camera where it stands: the battlefield is already
+    //  on the uncovered part. A new subject, a new size, the title, a flight under way: as before)
+    if (regionalCamera() && prev && prev.subject === subject && prev.width === size.width && prev.height === size.height && !title && !prev.title && !this.cam.moving
+      && Math.hypot(to.x - this.cam.view.x, to.y - this.cam.view.y) * to.zoom < REGION_REAIM * Math.min(size.width, size.height)) return true;
     // the dive is under way and its end moved (the page's sheets settled, the viewer became more, the window changed
     // size): the same flight ends there, with no new start
     if (this.dive && !this.dive.calm && this.cam.moving && prev && !title && !prev.title) { this.cam.retarget(to); this.sync(); return true; }
