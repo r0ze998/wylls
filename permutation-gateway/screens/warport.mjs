@@ -439,10 +439,17 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
   /** The input log, save.mjs-shaped (`{v, world, seed, seat, posted, w, events}`): replayPort() makes the same world from it. */
   function portLog() { return { v: 1, world: M.world, seed: M.seed, seat, posted, w: wall(), events: structuredClone(inputs) }; }
 
+  // (verify-mcp-pr7a) ONE act at a time: submit and diplomacy await the world between their guard and their stored answer,
+  // so two calls sent without waiting (a client that pipelines, a retry racing its first send) would both pass the
+  // idempotency and turn checks — the same requestId applied twice, two commits for one turn. Each act now starts when the
+  // one before it has answered: the second of the same requestId is a replay, the second commit of a turn is StaleTurn.
+  let line = Promise.resolve();
+  const inTurn = act => input => { const p = line.then(() => act(input)); line = p.then(() => {}, () => {}); return p; };
+
   observe();
   return {
     seat, caps: { ...C }, clock: lockstep ? 'lockstep' : 'realtime',
-    state, submit, diplomacy, pin, events, result,
+    state, submit: inTurn(submit), diplomacy: inTurn(diplomacy), pin, events, result,
     /** The input log (save.mjs events + the kernel orders and marches the headless seat sends). */
     inputs: portLog,
     /** The pins as a save section (guesspin.mjs: the page keeps them there too) — never a world input. */

@@ -90,6 +90,8 @@ export const TOOLS = Object.freeze([
 export const TOOL = Object.freeze(Object.fromEntries(TOOLS.map(t => [t.name, t])));
 
 // ------------------------------------------------------------------ the validator
+/** An unknown input field's name that a hint may repeat (verify-mcp-pr7a: anything else is told as its parent's path). */
+const SAFE_KEY = /^[A-Za-z0-9_-]{1,32}$/;
 const isInt = x => typeof x === 'number' && Number.isInteger(x);
 const typeOk = (t, x) => (t === 'integer' ? isInt(x) : t === 'number' ? typeof x === 'number' && Number.isFinite(x) : t === 'string' ? typeof x === 'string'
   : t === 'boolean' ? typeof x === 'boolean' : t === 'array' ? Array.isArray(x) : t === 'object' ? !!x && typeof x === 'object' && !Array.isArray(x) : false);
@@ -119,7 +121,8 @@ export function violation(schema, x, path = '') {
   }
   if (schema.type === 'object') {
     const props = schema.properties ?? {};
-    for (const k of Object.keys(x)) if (!Object.hasOwn(props, k) && schema.additionalProperties === false) return at(k);
+    // (an unknown field is named only when its name is a plain short word: the hint never carries the caller's own text)
+    for (const k of Object.keys(x)) if (!Object.hasOwn(props, k) && schema.additionalProperties === false) return SAFE_KEY.test(k) ? at(k) : here;
     for (const k of schema.required ?? []) if (!Object.hasOwn(x, k) || x[k] === undefined) return at(k);
     for (const [k, s] of Object.entries(props)) if (Object.hasOwn(x, k)) { const v = violation(s, x[k], at(k)); if (v) return v; }
   }
@@ -137,7 +140,7 @@ export function validate(tool, input) {
   // (owner 18:09: an alliance offer without a share, or with any other share, is BadRequest — named exactly)
   if (tool === 'send_diplomacy' && x?.action?.op === 'offer' && x.action.kind === 'ally' && !SHARE_PCTS.includes(x.action.share_pct)) return { index: -1, code: 'BadRequest', hint: 'action.share_pct' };
   const v = violation(t.inputSchema, x);
-  if (v) return { index: -1, code: 'BadRequest', hint: v };
+  if (v) return { index: -1, code: 'BadRequest', hint: SAFE_STRING.test(v) ? v : 'input' };
   if (tool === 'submit_orders' && x.orders.length === 0 && x.commit !== true) return { index: -1, code: 'BadRequest', hint: 'orders' };
   if (tool === 'submit_orders') for (let i = 0; i < x.orders.length; i++) { const o = x.orders[i]; if (o.kind === 'explore' && o.tiles.length !== o.n) return { index: -1, code: 'BadRequest', hint: `orders.${i}.tiles` }; }
   if (tool === 'send_diplomacy' && x.action.op === 'gift' && !((x.action.troops ?? 0) + (x.action.goods ?? 0) > 0)) return { index: -1, code: 'BadRequest', hint: 'action' };
