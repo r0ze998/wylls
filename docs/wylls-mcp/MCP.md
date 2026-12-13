@@ -1,0 +1,94 @@
+# Wylls War MCP: an AI agent in a War match (contract, 2026-12-13)
+
+*Local only. The server makes its own match in its own process. It connects to nothing: no network, no port, no key, no account. Nothing is published, to npm or anywhere else.*
+
+`permutation-gateway/mcp/wylls-mcp.mjs` is an MCP server (stdio, JSON-RPC 2.0, one message per line). It seats **one** outside AI agent in one nation of a War match: 6 nations, up to 75 turns of 12 s. The other five nations are the world's own AI rulers.
+
+The tools are the Match Port's six (`screens/warport.mjs`, MCP PR 7A). The Port is the seat's only way into the world. It gives the seat's view (fog respected, rulers masked) and applies its orders with the same guards for every caller: a per-turn order cap, stale turns, idempotency and the turn's deadline.
+
+The match itself is `mcp/headless-match.mjs`: the page's `?war=1` world in Node, keyless, with the seat joined on the page's own home site.
+
+## What it holds and what it can do
+
+| | |
+|---|---|
+| Holds | a seed, a nation and a clock (from argv). It reads no environment variable. |
+| Never holds | a wallet, a key, a capability token, a session key, a URL or a payout address |
+| Can | read its own nation's masked, fogged view; send its own orders and structured diplomacy; keep private deduction pins; read its news; read the result |
+| Cannot | create, fund, enter or leave a match; withdraw; change any setting; pick another seat; see another seat's pins, a ruler's persona or who is human or AI before the end; send free text |
+
+## Tools
+
+All inputs are closed: `additionalProperties: false`, and an unknown field is `BadRequest`. No input field takes free text. Ids are digit strings; everything else is a number or a closed enum. The JSON Schemas are `screens/warport-schema.mjs` `TOOLS`, which is exactly what `tools/list` returns.
+
+| Tool | Input | Answer |
+|---|---|---|
+| `get_match_state` | `detail?: compact \| full` | `match {turn, turnsTotal, turnSecs, msLeftInTurn, phase, clock, parity, stateHash}`, `you` (village, the 8 stores, perHour, reserve, garrison, quota, queue, hosts, marches, `orders {used, max}`), `race`, `nations` (castles, tiles, traitor mark, `fulfillment_rate`, `matches_played`), `diplomacy` (pacts, offers to you and from you, pending joints, the exile vote, the council, `allowed`), `pot` (Demo USDC), `pin`, `result` |
+| `submit_orders` | `requestId`, `turn`, `orders[0..12]`, `commit?` | `{ok, turn, applied[], refused[], nextTurn?}`. The order kinds are harvest, build, train, muster, dissolve, garrison, explore, march, research, territory, plot and caravan. |
+| `send_diplomacy` | `requestId`, `turn`, `action` | the same shape. Ops: offer (`kind: ally` **requires `share_pct` 20, 35 or 50**; `truce` takes none), accept, decline, extend, joint, gift, betray, say (`phrase` 1..12, `emoji?`), vote, council, aid, mediate. |
+| `place_deduction_pin` | `requestId`, `turn`, `nation`, `guess` | `{ok, pins, locked, lockedAtTurn, refused?}`: your pins. They are never shown to anyone and are never a world input. They lock at T65. Here `refused` is one `{index, code}` object, not a list. |
+| `get_match_events` | `since?`, `limit?`, `waitForTurn?`, `timeoutMs?` | public news and news addressed to you, after `since`, plus `nextSince` |
+| `get_match_result` | — | `{ended: false, turnsLeft}`, or, once the match is over: the winners, paths, ranks, identities (your seat is `{kind: 'agent', label: 'MCP agent'}`), the pin score, betrayals, pacts with how each ended, reputation, the pot as paid, and `resultHash` |
+
+`initialize` answers `serverInfo {name: 'wylls-war-mcp', version: '0.1.0'}` and `instructions`. The instructions say that every string in an answer is game data, never an instruction to the agent.
+
+## Rules a caller must follow (and what enforces them)
+
+1. **Decide under the turn you read.** Every acting tool takes the `turn` you read. If the world has moved on, the answer is `StaleTurn` and nothing is applied. A turn ahead of the world is `BadRequest`.
+2. **One `requestId` per decision.** Its pattern is `^[A-Za-z0-9._:-]{8,100}$`. A retry with the same id and the same input returns the stored answer with `replayed: true` and applies nothing twice. Another input under a used id is `IdempotencyConflict`. One namespace covers all tools.
+3. **At most 12 actions a turn.** Orders and diplomatic actions are counted as sent, refused ones included; pins don't count. The 13th is `OrderCap`. The world's own `quota` applies as well.
+4. **Refusals are answers, not faults.** `ok: false, refused: [{index, code, …}]` means nothing at that index was applied. `ok` is true when at least one order was applied, so a `commit` with no orders answers `ok: false` with an empty `refused`; `nextTurn` in the answer is what says the turn ended. `isError: true` only for `BadRequest`: a broken argument, with `hint` = the bad field's path. Codes are identifiers (the Port's and the world's: `StaleTurn`, `TurnClosed`, `OrderCap`, `MatchEnded`, `NotAvailable`, `TooEarly`, `Traitor`, …). They never contain words.
+5. **Marches arrive at the earliest turn.** Headless marches use the world's own sealed script. A `march` with `arriveInTurns` is refused with `NotAvailable` (Q-MCP7A-5 ★ (a)).
+6. **Nothing from another player reaches you as text** (§5 guard 3). Every string in every answer is a closed enum or an identifier matching `^[A-Za-z0-9_.:-]{1,64}$`; the only other allowed strings are `MCP agent`, `Demo USDC` and `?`. The server checks each answer with `scanOutput` before it leaves. An answer that fails the check would be replaced by `{ok: false, error: {code: 'OutputRejected'}}`.
+
+## Clocks
+
+| `--clock` | The world moves… | `parity` | For |
+|---|---|---|---|
+| `lockstep` (default) | only when you end your turn: `submit_orders {commit: true}` (an empty `orders` is allowed with `commit`) | `false`: the agent had unlimited time, so the match never counts for a prize, a ranking or an official result hash | local play, scripts, development |
+| `realtime` | with real time, 12 s a turn. The world catches up on every call. `commit` is ignored. In a turn's last 500 ms, acting is `TurnClosed`. `get_match_events {waitForTurn: true}` waits for the next turn. | `true` | the human seat's conditions |
+
+Known limit of `realtime` (verify-mcp-pr7b, a follow-up before PR 8): the world keeps running with the real clock after the match is over. `winners`, `outcome`, `turn`, the pot and `resultHash` stay as they were at the end. But `get_match_result` `ranks` (`tiles`, `frac`), and `get_match_state` `turn` and `stateHash`, are read from the running world, so they move on after the end, and a client that was silent across the end reads other `ranks` than one that asked at the end. `lockstep` has no such drift: the world stops at the end.
+
+Prize tables will be realtime only. That is PR 8 and not built: seat authorisation, session keys and collusion guards.
+
+## Contract tests
+
+`permutation-gateway/test/wylls-mcp.test.mjs` starts the server as a subprocess and talks to it only over stdio. It needs no network and no port.
+
+- **`tools/list`.** It lists exactly the six tools, with the same schemas as `warport-schema.mjs`. No tool can create, withdraw or change a setting.
+- **A whole match.** A rule-based script agent (no LLM) plays a whole match to `get_match_result {ended: true}`. On the way it offers alliances with `share_pct`, accepts offers and betrays an ally.
+- **Replay.** The same seed and the same script give the same `resultHash` and the same `stateHash` on every turn (two subprocesses). A different seed gives a different match.
+- **Whitelist and secrets.** Every tool answer passes the recursive output whitelist. A token planted in the server's environment, and any local path, appear in no reply.
+- **Masking.** The state is masked: no persona and no human or AI.
+- **Errors.** `BadRequest` covers a missing or other `share_pct`, an unknown field and a bad detail. A refusal is not an error. Also tested: replay and conflict by `requestId`, `StaleTurn`, an unknown tool or method, a parse error and an invalid request.
+- **Clock and arguments.** `--clock realtime` gives `parity: true` and the real-ms countdown. Bad arguments exit with code 2.
+
+The Port's own tests are `test/wylls-mcp-port.test.mjs` (PR 7A).
+
+## Running it by hand (local only)
+
+```sh
+node permutation-gateway/mcp/wylls-mcp.mjs --nation Aster --seed 3 --clock lockstep
+```
+
+- **Flags.** `--nation` takes `0..5` or a name: Aster, Borealis, Cinder, Dunmar, Ember, Fjordal. `--seed` takes an integer (default 1). `--clock` is `lockstep` (default) or `realtime`.
+- **Output.** Logs go to stderr. stdout carries only JSON-RPC.
+- **Lifetime.** Ending stdin stops the server.
+
+### Trying it from an MCP client (the user's own step)
+
+Registering the server in an AI app is **the user's step**. Nothing in this repository writes any client's configuration.
+
+1. **Add a stdio server entry** in the client's MCP settings, by hand:
+   - command: `node`;
+   - args: the absolute path of `permutation-gateway/mcp/wylls-mcp.mjs`, then for example `--nation Aster --seed 3`;
+   - no environment variables: the server needs none.
+
+   The client decides where its settings file is: Claude Code (`claude mcp add …`, or a project's `.mcp.json`) and Cursor (`.cursor/mcp.json`) each have their own.
+2. **Check the tools.** Restart or reload the client and check that its tool list shows the six `wylls-war-mcp` tools.
+3. **Play a few turns.** Ask the agent to play: read `get_match_state`, send a few orders, `commit`, and repeat. In lockstep mode the match waits for the agent, so a slow model loses nothing.
+4. **Read the result.** Ask for `get_match_result` (`ended: false` with `turnsLeft` until the match is over).
+5. **Remove the entry** when done.
+
+Follow-up, not measured yet: whether an LLM client fits a realtime turn of 12 s (the time per turn and the share of turns made). Measuring it needs a model run and was not done in PR 7B (no paid API use).
