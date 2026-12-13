@@ -76,8 +76,12 @@ test('a real war world at T0: guide → idle village → win-path actions → pi
   assert.equal(s.some(x => x.kind === 'pact'), false);
   const html = N.buttonHtml(s, 'ja');
   assert.match(html, /Open the build list/);
-  assert.match(html, /ほか 7/);
-  assert.match(N.buttonHtml(s, 'en'), /7 more/);
+  const text = h => h.replace(/<[^>]+>/g, '');
+  assert.match(text(html), /ほか 7$/);
+  assert.match(text(N.buttonHtml(s, 'en')), /7 more$/);
+  // (the compact form hides the words — the count's number stays: 「ほか」/"more" are .nb-mw)
+  assert.match(html, /<span class="nb-more" aria-hidden="true"><span class="nb-mw">ほか <\/span>7<\/span>$/);
+  assert.match(N.buttonHtml(s, 'en'), /<span class="nb-more" aria-hidden="true">7<span class="nb-mw"> more<\/span><\/span>$/);
 });
 
 test('a guide step whose own press would send is shown as the guide\'s steps card; the to-do items press "attn-go" as the to-do rows do', async () => {

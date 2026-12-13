@@ -13,6 +13,9 @@
 // Every part: no console/page error, no request off the static host.
 //
 //   node war-next-check.mjs [--dir dist] [--port 0] [--lang en|ja] [--width 1440 --height 900] [--phone] [--nation 2] [--shots DIR]
+//                           [--query war=1] [--classic]
+// (solo-war-p6 #720: the war is the page's DEFAULT — the bare address plays it; --query adds to the address. --classic: the
+//  classic demo, ?classic=1 — the page loads, a nation can be picked, and there is NO next-step button and no chunk of it.)
 import { chromium } from 'playwright-core';
 import { mkdirSync } from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -22,7 +25,7 @@ import { muted } from '../../scripts/browser/muted.mjs';
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, port: { type: 'string', default: '0' }, prefix: { type: 'string', default: '/wylls/' },
   lang: { type: 'string', default: 'en' }, width: { type: 'string', default: '1440' }, height: { type: 'string', default: '900' }, nation: { type: 'string', default: '2' },
-  shots: { type: 'string' }, phone: { type: 'boolean', default: false },
+  shots: { type: 'string' }, phone: { type: 'boolean', default: false }, query: { type: 'string', default: '' }, classic: { type: 'boolean', default: false },
 } });
 const say = (...a) => console.log(...a);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -42,7 +45,9 @@ page.on('pageerror', e => problems.push(`page error: ${e.message}`));
 page.on('console', m => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
 page.on('request', r => { const u = new URL(r.url()); if (!(u.protocol === 'data:' || u.protocol === 'blob:' || u.href.startsWith(srv.url))) offsite.push(u.href); });
 const shot = async name => { if (opt.shots) await page.screenshot({ path: `${opt.shots}/${tag}-${name}.png` }); };
-await page.goto(`${srv.url}?war=1&lang=${opt.lang}`);
+const chunkLoads = [];
+page.on('response', r => { if (/\/frontier\/chunk-[A-Z0-9]+\.mjs$/.test(r.url())) chunkLoads.push(r); });
+await page.goto(`${srv.url}?lang=${opt.lang}${opt.classic ? '&classic=1' : ''}${opt.query ? `&${opt.query}` : ''}`);
 
 const live = (fn, arg) => page.evaluate(async ([f, a]) => { const w = await globalThis.__wyllsDemo.world(); return new Function('w', 'a', `return (${f})(w, a)`)(w, a); }, [fn.toString(), arg ?? null]);
 const goal = () => live(w => w.goal());
@@ -99,10 +104,11 @@ async function pressOne(s, how) {
     case 'join': ok = o.ready ? await focused('[data-stable="join-go"]') : await focused('[data-act="pick-faction"]'); what = o.ready ? '"found here" focused' : 'a nation button focused'; break;
     case 'act': { const pop = await FS('hand.pop'), gopen = await FS('guideOpen'), sel = await FS('selected'); ok = !!pop || !!gopen || !!sel || !!(await FS('compose')); what = `pop ${pop ?? '-'} guide ${!!gopen} selected ${sel?.kind ?? '-'}`; break; }
     case 'attn': { const hand = await FS('hand'), sel = await FS('selected'); ok = !!sel && (s.sub !== 'idle' || !!hand?.host) && (!['build', 'muster'].includes(s.sub) || !!hand?.pop || !!sel); what = `selected ${sel?.kind ?? '-'} hand ${JSON.stringify(hand)}`; break; }
-    case 'focus': ok = await focused(o.sel); if (s.sub === 'vote') ok = ok && await page.locator('#demo-goal .wp-vote-pick').isVisible(); what = `${o.sel} focused`; break;
+    case 'focus': for (let i = 0; i < 12 && !(await focused(o.sel)); i++) await sleep(200); ok = await focused(o.sel);
+      if (!ok) say(`note focus: ${await page.evaluate(sel => { const all = [...document.querySelectorAll(sel)]; const a = document.activeElement; return `${all.length} match(es), ${all.filter(e => e.getClientRects().length).length} on screen; focus on ${a?.tagName}.${a?.className} ${a?.textContent?.slice(0, 30)}`; }, o.sel)}`); if (s.sub === 'vote') ok = ok && await page.locator('#demo-goal .wp-vote-pick').isVisible(); what = `${o.sel} focused`; break;
     case 'pact': ok = await page.locator('#war-pact-card').isVisible() && Number(await page.locator('#war-pact-card [data-wp-nation]').first().getAttribute('data-wp-nation')) === o.nation; what = `the pact card of nation ${o.nation}`; break;
     case 'pin': ok = await page.locator('#gp-menu').isVisible().catch(() => false); what = `the guess list of nation ${o.nation}`; break;
-    case 'path': ok = await focused(o.sel) && await page.locator(o.sel).first().isVisible(); what = `${o.sel} focused in the card`; break;
+    case 'path': for (let i = 0; i < 12 && !(await focused(o.sel)); i++) await sleep(200); ok = await focused(o.sel) && await page.locator(o.sel).first().isVisible(); what = `${o.sel} focused in the card`; break;
     case 'result': ok = await page.locator('#demo-result').isVisible(); what = 'the result screen'; break;
     case 'home': ok = true; what = 'the camera only'; break;
   }
@@ -118,6 +124,8 @@ async function openList() {
     await btn.dispatchEvent('pointerup', { pointerType: 'touch', button: 0, isPrimary: true });
   } else await btn.click({ button: 'right' });
   await page.locator('#nb-list').waitFor({ state: 'visible', timeout: 3_000 }).catch(() => {});
+  const lr = await rect('#nb-list');
+  if (lr && (lr.y < 0 || lr.b > H + 1 || lr.x < 0 || lr.r > W + 1)) check(false, `the list is on screen (${Math.round(lr.x)},${Math.round(lr.y)}–${Math.round(lr.r)},${Math.round(lr.b)})`);
 }
 /** The button never covers the war strip, the village sheet or the result dialog. */
 async function clear(label) {
@@ -127,6 +135,27 @@ async function clear(label) {
   check(!meets(b, strip) && !meets(b, hand) && !meets(b, res) && b.x >= 0 && b.r <= W && b.y >= 0 && b.b <= H, `${label}: the button (${Math.round(b.x)},${Math.round(b.y)}–${Math.round(b.r)},${Math.round(b.b)}) is on screen and clear of the strip, the village sheet and the result`);
 }
 
+if (opt.classic) {
+  // ------------------------------------------------------------------ the classic demo: no button, no chunk of it
+  await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 60_000 });
+  await upright();
+  check(await page.evaluate(() => globalThis.__wyllsDemo?.war) === false, '?classic=1: the classic demo (__wyllsDemo.war false)');
+  await sleep(4000);
+  check(!(await page.locator('#war-next').count()) && !(await page.evaluate(() => 'startNextButton' in globalThis || !!globalThis.__wyllsNext)), '?classic=1: no next-step button on the page');
+  let fetched = false;
+  for (const r of chunkLoads) { const t = await r.text().catch(() => ''); if (t.includes('startNextButton')) fetched = true; }
+  check(!fetched, `?classic=1: the button's chunk is never fetched (${chunkLoads.length} chunks looked at)`);
+  await page.locator('[data-act="pick-faction"]').nth(ME).click();
+  await page.locator('[data-stable="join-go"]:not([disabled])').first().click();
+  for (let i = 0; i < 80 && !(await page.evaluate(async () => (await globalThis.__wyllsDemo.world()).summary().me)); i++) await sleep(250);
+  await sleep(3000);
+  check(!(await page.locator('#war-next').count()), '?classic=1, joined: still no next-step button');
+  await shot('classic');
+  await context.close(); await browser.close(); await srv.close?.();
+  check(problems.length === 0, `no console / page error${problems.length ? `: ${[...new Set(problems)].slice(0, 3).join(' | ')}` : ''}`);
+  say(fails.length ? `\n${fails.length} FAILED` : '\nall ok');
+  process.exit(fails.length ? 1 : 0);
+}
 // ------------------------------------------------------------------ before the match: pick a nation
 await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 60_000 });
 await upright();

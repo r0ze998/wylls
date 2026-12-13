@@ -216,8 +216,8 @@ export const moreOf = steps => (steps.length && steps[0].kind !== 'watch' ? step
 export function buttonHtml(steps, l = 'en') {
   const s = steps[0];
   if (!s) return '';
-  const k = moreOf(steps), t = words(l);
-  return `<span class="nb-ic" aria-hidden="true">${s.kind === 'watch' ? '⏳' : s.kind === 'urgent' ? '!' : s.kind === 'result' ? '⚑' : '➜'}</span><span class="nb-t">${esc(s.label[l] ?? s.label.en)}</span>${k > 0 ? `<span class="nb-more" aria-hidden="true">${esc(t.more(k))}</span>` : ''}`;
+  const k = moreOf(steps);
+  return `<span class="nb-ic" aria-hidden="true">${s.kind === 'watch' ? '⏳' : s.kind === 'urgent' ? '!' : s.kind === 'result' ? '⚑' : '➜'}</span><span class="nb-t">${esc(s.label[l] ?? s.label.en)}</span>${k > 0 ? `<span class="nb-more" aria-hidden="true">${l === 'ja' ? `<span class="nb-mw">ほか </span>${k}` : `${k}<span class="nb-mw"> more</span>`}</span>` : ''}`;
 }
 /** The list (long press): every step, the first marked. */
 export function listHtml(steps, l = 'en') {
@@ -264,7 +264,8 @@ const CSS = `
 #war-next[data-nb-kind="watch"]{border-color:rgba(201,162,74,.55);font-weight:600}
 #war-next .nb-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 #war-next.nb-compact{padding:5px 8px;gap:5px}
-#war-next.nb-compact .nb-t{display:none}
+#war-next.nb-compact .nb-t,#war-next.nb-compact .nb-mw{display:none}
+#war-next.nb-compact .nb-more{padding:1px 6px}
 #war-next .nb-more{flex:none;font-size:12px;font-weight:700;border-radius:9px;padding:1px 7px;background:#f6efdc;color:#2a2214}
 #war-next.nb-new{animation:nb-pop .5s ease-out 1}
 @keyframes nb-pop{0%{transform:scale(1)}40%{transform:scale(1.07)}100%{transform:scale(1)}}
@@ -338,7 +339,12 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
     // (no room for the words — a sideways phone with its sheet up: the button keeps its mark and its count, the words stay
     //  in its name and its tooltip; only with no room for that either is it hidden)
     let compact = false;
-    if (at.hidden) { const c = placeOf(r, win.innerWidth, win.innerHeight, { avoid, size: { w: COMPACT_W, h }, top: Math.max(8, top + 4) }); if (!c.hidden) { at = c; compact = true; } }
+    if (at.hidden) {
+      // (its real width: the mark and 「ほか N」 — measured, not assumed)
+      btn.classList.add('nb-compact');
+      const c = placeOf(r, win.innerWidth, win.innerHeight, { avoid, size: { w: Math.max(COMPACT_W, btn.offsetWidth || 0), h }, top: Math.max(8, top + 4) });
+      if (!c.hidden) { at = c; compact = true; }
+    }
     btn.classList.toggle('nb-compact', compact);
     btn.style.right = `${at.right}px`; btn.style.bottom = `${at.bottom}px`;
     away = at.hidden;
@@ -346,9 +352,12 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
     if (list) placeList();
   }
   function placeList() {
-    const r = btn.getBoundingClientRect();
+    const r = btn.getBoundingClientRect(), H = win.innerHeight, above = r.top - 14, below = H - r.bottom - 14;
     list.style.right = `${Math.max(8, Math.round(win.innerWidth - r.right))}px`;
-    list.style.bottom = `${Math.round(win.innerHeight - r.top + 6)}px`;
+    // (above the button; a button high on a sideways phone has the room below it instead — never off the screen)
+    const up = above >= Math.min(list.scrollHeight, 240) || above >= below;
+    list.style.maxHeight = `${Math.min(420, Math.max(120, Math.round(up ? above : below)))}px`;
+    if (up) { list.style.top = ''; list.style.bottom = `${Math.round(H - r.top + 6)}px`; } else { list.style.bottom = ''; list.style.top = `${Math.round(r.bottom + 6)}px`; }
   }
 
   function render() {
@@ -411,15 +420,18 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
    * poll: a node focused before the redraw is gone after it). Up to 2 s; never a press.
    */
   function focusSoon(sel) {
-    let tries = 0, done = null, still = 0;
-    let opened = false;
+    let tries = 0, done = null, opened = false;
     const tick = () => {
-      const el = q(sel);
+      // (the first match that is on screen: a line may stand twice — a copy kept hidden by a layout)
+      let el = null; try { el = [...doc.querySelectorAll(sel)].find(shown) ?? doc.querySelector(sel); } catch { el = null; }
+      const at = doc.activeElement;
       // (a line of the strip under the folded card — a sideways phone shows the card's header only: the card unfolds)
       if (el && !shown(el) && !opened) { opened = true; unfold(); }
-      if (el && el === done && doc.activeElement === el) { if (++still >= 3) return; }
-      else if (el && shown(el)) { focus(el); done = el; still = 0; }
-      if (++tries < 20) setTimeout(tick, 100);
+      // (focused again only while the player has not moved the focus: still on the old node, or on nothing since the redraw)
+      const free = !done || at === done || !at || at === doc.body || !at.isConnected;
+      if (el && shown(el) && at !== el && free) { focus(el); done = el; }
+      if (done && at && at !== done && at !== el && at !== doc.body && at.isConnected) return;   // (the player went elsewhere)
+      if (++tries < 25) setTimeout(tick, 100);
     };
     tick();
   }
