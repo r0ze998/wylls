@@ -131,8 +131,46 @@ const PLACEHOLDER = /\{(\d+)\}/g;
 /** Fill {0}, {1}… with `args` (a placeholder without a value stays as written). */
 export const format = (template, args) => template.replace(PLACEHOLDER, (m, i) => (+i < args.length ? String(args[+i]) : m));
 
+// ------------------------------------------------------------------ the turn a text names (war-turn-dial)
+// (war-turn-dial, owner r0ze 2026-12-13 08:01 §4.1: in the war the page says the MATCH turn — T = turn − the turn the match
+//  was posted — wherever it names a turn; display only. The page's texts name a turn in one shape, 「ターン ${n}」 /
+//  「第${n}ターン」 (and a range's 「〜${n}」), a few hundred times: so the one place is here. While a page has set `turnSlot`
+//  (frontier/matchturn.mjs setMatch — the walletless demo's war only), the value in such a place is passed through it
+//  before the text is made, in either language (the place is found in the code's own Japanese, so the English follows).
+//  A count of turns (「あと ${n} ターン」, 「${n}ターン守る」) is not such a place. No page sets it otherwise: nothing changes.)
+let turnSlot = null;
+/** `fn(value)` → what to print in a text's turn places, or null to print them as given (the default). */
+export function setTurnSlot(fn) { turnSlot = typeof fn === 'function' ? fn : null; }
+/** Is the value between `before` and `after` (a template's literal parts) the name of a turn? `prev`: the value before it is. */
+export const isTurnSlot = (before, after, prev = false) => before.endsWith('ターン ')
+  // (verify-war-turn-dial: 「到着のターン（${n}）は決着済みです」 — the castle panel's line of a march that has arrived, conquest.mjs;
+  //  a count's 「${n} ターン（${分}）」 has no 「の」 before it)
+  || (before.endsWith('のターン（') && after.startsWith('）'))
+  || ((before.endsWith('第') || before.endsWith('第 ')) && /^ ?(?:ターン|〜)/.test(after))
+  || (before.endsWith('〜') && /^ ?ターン/.test(after))
+  || (prev && before === '〜');
+const slotCache = new WeakMap(); // a call site's strings array → the indexes of its turn places
+/** The turn places of a template (the indexes of its values). */
+export function turnSlots(strings) {
+  let at = slotCache.get(strings);
+  if (at === undefined) {
+    at = [];
+    for (let i = 0; i + 1 < strings.length; i++) if (isTurnSlot(strings[i] ?? '', strings[i + 1] ?? '', at.includes(i - 1))) at.push(i);
+    slotCache.set(strings, at);
+  }
+  return at;
+}
+function turnValues(strings, values) {
+  const at = turnSlots(strings);
+  if (!at.length) return values;
+  const out = values.slice();
+  for (const i of at) if (i < out.length) out[i] = turnSlot(out[i]);
+  return out;
+}
+
 /** Plain text in the current language (see the top of this file). */
 export function L(strings, ...values) {
+  if (turnSlot) values = turnValues(strings, values);
   if (current === 'en') {
     const en = lookup(keyOf(strings), values);
     if (en !== undefined) return format(en, values);
@@ -144,6 +182,7 @@ export function L(strings, ...values) {
 
 /** Markup in the current language: literal parts trusted, values escaped as html`` does. */
 export function Lh(strings, ...values) {
+  if (turnSlot) values = turnValues(strings, values);
   if (current === 'en') {
     const en = lookup(keyOf(strings), values);
     if (en !== undefined) {
