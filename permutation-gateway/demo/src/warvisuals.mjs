@@ -45,6 +45,13 @@ const rankOf = l => LEVELS.indexOf(l ?? null);
 
 /** The share of a great work from which it stands in scaffolding (economyfx.mjs STAGE_AT.scaffold): the economy's 'mid'. */
 export const ECONOMY_MID = 0.25;
+/**
+ * (Pot PR 4, spec ch.6 「取り分の線」) An alliance line's weight by its share: 20 % (cheap) thin, 35 % (standard) as the
+ * line always was, 50 % (real split) thick — the share told by the line itself as well as by its small "35%" tag.
+ */
+export const SHARE_WEIGHT = Object.freeze({ 20: 0.55, 35: 1, 50: 1.6 });
+/** The weight factor of share `s` (1 for none or another number: a truce, an old record). */
+export const shareWeight = s => SHARE_WEIGHT[s] ?? 1;
 /** How many turns a broken link stays on the map after a betrayal. */
 export const BROKEN_TURNS = 3;
 /** An alliance or truce blinks in its last turns (handoff: 3). */
@@ -385,7 +392,7 @@ export function warEvents(prev, g, prevStages = null, stages = null) {
     const key = logKey(x);
     if (seen.has(key)) continue;
     const own = x.a === me || x.b === me;
-    if (x.kind === 'betray') out.push({ key, kind: 'betray', bell: x.bell, a: x.a, b: x.b, own, mark: x.mark ?? null });
+    if (x.kind === 'betray') out.push({ key, kind: 'betray', bell: x.bell, a: x.a, b: x.b, own, mark: x.mark ?? null, share: x.share ?? null });
     else if (x.kind === 'pact') out.push({ key, kind: 'pact', bell: x.bell, a: x.a, b: x.b, own });
     else if (x.kind === 'exiled') out.push({ key, kind: 'exiled', bell: x.bell, nation: x.a, own: x.a === me });
     else if (x.kind === 'last-bell') out.push({ key, kind: 'last-bell', bell: x.bell, own: true });

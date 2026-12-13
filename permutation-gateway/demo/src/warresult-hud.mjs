@@ -29,6 +29,10 @@ import { newSeed as drawSeed, rematchUrl, warUrl } from './warmode.mjs';
 import { warRecord, warHash, warNumber } from './warhash.mjs';
 import { CARD_W, CARD_H, cardModel, cardText, drawCard, pactStats, rankOf, svgForImage, cardFileName } from './sharecard.mjs';
 import { threatsOf } from '../../screens/demopersona.mjs';
+// (Pot PR 4: the winner-takes-all flow in the pot row — potbox.mjs, pure; its runner and style potbox-hud.mjs)
+import { flowModel, flowHtml } from './potbox.mjs';
+import { flowRun, potCss } from './potbox-hud.mjs';
+import { filmOn } from './pothud.mjs';
 // (the page's own — goalhud.mjs resultFirstFocus, fx/motion.mjs motion, fgeo.mjs tileHex / locate / ringOf — come in `deps`:
 //  importing them here would make the bundler split the first load's shared chunks anew, +6.6 KB measured)
 
@@ -329,6 +333,9 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     grid.innerHTML = `<div class="dw-col dw-a">${revealHtml(rm, l, { name, flag })}<div class="dw-part dw-standing" data-dw-part="standing"></div></div><div class="dw-col dw-b">${timelineHtml(events, l, { name, matchBells, fill: deps.fill ?? [] })}${lapseHtml(l, { matchBells })}</div>`;
     const stand = grid.querySelector('.dw-standing');
     for (const el of part2) stand.appendChild(el);
+    // (Pot PR 4) the pot row's flow: the pot → its winners → each share → its ally → the final amounts (from the record)
+    const potRow = stand.querySelector('.dr-pot'), fm = flowModel(g.pot);
+    if (potRow && fm) { potCss(doc); potRow.insertAdjacentHTML('afterend', flowHtml(fm, { l, name, me, film: filmOn(win.location?.search ?? ''), fill: deps.fill ?? [] })); }
     h2.after(grid);
     grid.querySelector('.dw-reveal')?.insertAdjacentHTML('afterbegin', `<button type="button" class="dw-skip" data-dw="skip">${esc(t.skip)}</button>`);
     // the buttons: "Same war again" (goalhud's data-demo-reset="now" — the same URL, the same seed), "New war", "Keep looking"
@@ -340,8 +347,10 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     const reveal = revealRun(grid.querySelector('.dw-reveal'), still);
     const line = timelineRun(grid.querySelector('.dw-timeline'), events, { l, name, still });
     const lapse = lapseRun(grid.querySelector('.dw-lapse'), f.frames, { castles: g.castles, l, matchBells, still });
-    runs = [reveal, line, lapse];
+    const flow = flowRun(stand.querySelector('.pf'), { still });
+    runs = [reveal, line, lapse, flow];
     reveal.start(() => line.start(() => lapse.start()));
+    flow.start();
     // (solo-war-p6) the card, the number, war_end
     shareParts(box, { rm, events, f, l, matchBells });
     return true;
