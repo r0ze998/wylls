@@ -2521,7 +2521,9 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
   // (solo-war-p2: the war's nations row — its flags open the pact buttons; HTML of the war's lazy chunk, warpact-hud.mjs)
   // (Pot PR 1: the war's Demo USDC pot right under the card's header, above the strip — the first line a phone's short card
   //  window shows: pothud.mjs; '' in the classic card, which has no pot)
-  const pot = m.pot ? potLineHtml(m.pot, m.player, t === TEXT.en ? 'en' : 'ja', { name: nationName }) : '';
+  // (Pot PR 4: `m.potCourse`, set by render — the pot box's second line, who is on course to take the pot: potbox-hud.mjs, the
+  //  war's lazy chunk, `__wyllsPotBox.courseHtml`)
+  const pot = m.pot ? potLineHtml(m.pot, m.player, t === TEXT.en ? 'en' : 'ja', { name: nationName, course: m.potCourse ?? '' }) : '';
   return `${head}${pot}${warStripHtml(m.war, t, m.result)}${m.pactRow ?? ''}${race}${again}<div class="dg-body">${body}</div>`;
 }
 /**
@@ -2841,6 +2843,8 @@ function rivalWords(rv, t, side = false) {
   if (rv.oneMore) return t.raceOneMore(who, Math.min(rv.need, rv.k), rv.need, rv.oneMore);
   return t.raceRival(who, raceWords(rv, t, false, side), rv.left);
 }
+/** (Pot PR 4) The pot box's second line for the card (render sets m.potCourse): the war's lazy chunk's hook, '' / undefined without it. */
+const potCourseOf = t => globalThis.__wyllsPotBox?.courseHtml?.(t === TEXT.en ? 'en' : 'ja');
 /**
  * (recs-lp45-46, owner Q-LP46-2 (a)) The result screen's "Final standings": every nation's best path at the result's turn —
  * a winner's the path it won by —, winners first, then the furthest along. `[{nation, you, won, best: path | null}]`; []
@@ -3453,6 +3457,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     if (was !== card) kbKey = wasIn ? cardFocusKey(was) : null;
     const folded = card.classList.contains('folded') || (card.classList.contains('dg-short') && !card.classList.contains('dg-forced'));
     m.pactRow = m.war && !m.result ? globalThis.__wyllsPact?.stripRow?.() : '';
+    m.potCourse = potCourseOf(t);
     const next = cardHtml(m, t, { reopen: !!m.result && dismissed === m.result.bell, composing, alertAt, guards: g.frozen ? new Map() : guards, folded, sciBusy, sciSaid, ecoBusy, ecoSaid, dipBusy, dipSaid, plots: plotsOn(FS) });
     // (fix-460: with the focus on a control of the card, the new markup is patched into the nodes on the page — cardMorph —
     //  so that control stays the same node: no new focus event, nothing re-announced; otherwise written anew as before)

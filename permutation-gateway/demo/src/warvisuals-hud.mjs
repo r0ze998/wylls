@@ -27,8 +27,10 @@
 //   tiles: setPathLayer('war-living', …) — the existing variation art a stage still lacks (warvisuals.mjs livingTiles);
 //     ?pathtiles=off: none.
 //   chronicle: pactchron.mjs lines into FS.demoCastles; vision: FS.allySight (app.mjs adds the ally's sight to the fog).
-import { warSightAll, pactLinks, statusMarks, allyNations, livingStages, livingChanges, livingTiles, threatsNow, threatRows, warEvents, pickBanner, bannerWords, anchorsOf, seatPoints, stageRank, WAR_TEXT } from './warvisuals.mjs';
+import { shareWeight, warSightAll, pactLinks, statusMarks, allyNations, livingStages, livingChanges, livingTiles, threatsNow, threatRows, warEvents, pickBanner, bannerWords, anchorsOf, seatPoints, stageRank, WAR_TEXT } from './warvisuals.mjs';
 import { pactEvents } from './pactchron.mjs';
+// (Pot PR 4: the pot box's hook — who is on course to take the pot — lives in this lazy chunk too; it reads this file's record)
+import { startPotBox } from './potbox-hud.mjs';
 import { setPathLayer, pathTileState, pathTilesNow } from '../../../permutation-server/web/frontier/map/pathtiles.mjs';
 import { setStatusMarks, paintRelationBadge, paintStatusBadge } from '../../../permutation-server/web/frontier/map/relation.mjs';
 import { paintGlyph } from '../../../permutation-server/web/frontier/map/glyphs.mjs';
@@ -115,7 +117,8 @@ export function paintPacts(ctx, m, s, { seats = [], status = null } = {}) {
       if (l.blink) leftDisc(ctx, mx + r * 1.6, sy, l.left, px, WAR_TONE.olive);
     } else {
       // a dark bed, then each half in its nation's colour, then a thin ivory core: thick and two-coloured (handoff PR 4)
-      const w = (l.own ? 13 : 10) * px;
+      // (Pot PR 4, spec ch.6 「取り分の線」: the line's weight tells the share — 20 % thin, 35 % as before, 50 % thick)
+      const w = (l.own ? 13 : 10) * px * shareWeight(l.share);
       ctx.globalAlpha = 0.85; ctx.strokeStyle = WAR_TONE.ink; ctx.lineWidth = w + 4 * px; ctx.lineCap = 'round'; line(ctx, l.ax, l.ay, l.bx, l.by);
       ctx.globalAlpha = 1; ctx.lineWidth = w;
       ctx.strokeStyle = NATION_FILL[l.a] ?? WAR_TONE.brass; line(ctx, l.ax, l.ay, mx, my);
@@ -378,6 +381,9 @@ export function startWarVisuals(doc = globalThis.document, deps = {}) {
       ctx.strokeStyle = NATION_FILL[e.b] ?? WAR_TONE.ember; line(ctx, mx + ux * gap, my + uy * gap, b.x, b.y); ctx.lineCap = 'butt';
       ctx.strokeStyle = WAR_TONE.ember; ctx.lineWidth = 5 * px; crack(ctx, mx, my, dx, dy, Math.max(R * 1.6, 60 * px) * (0.6 + 0.4 * ease));
       handshake(ctx, mx, my - (full ? R * 0.4 * ease : 0), Math.max(R * 0.8, 30 * px), px, { split: Math.max(R * 0.2, 8 * px) + (full ? R * 0.7 * ease : R * 0.4), alpha: o });
+      // (Pot PR 4: the alliance's share snaps with it — its tag turns ember, is struck out and drops away from the break;
+      //  reduced motion: struck out in place)
+      if (e.share) { ctx.globalAlpha = o; shareTag(ctx, mx, my + Math.max(R * 0.8, 30 * px) * 0.95 + (full ? R * 1.1 * ease : 0), e.share, px, { void: ease > 0.15 || !full }); }
       ctx.globalAlpha = 1;
     } });
     // the red flash on the betrayed land (its castle and its land round it), a ring of ember
@@ -495,10 +501,11 @@ export function startWarVisuals(doc = globalThis.document, deps = {}) {
       if (marksChanged || sightChanged || key !== drawn) { drawn = key; invalidate(); }
     } catch (err) { globalThis.console?.debug?.('war fx:', err); } finally { busy = false; }
   }
+  startPotBox(doc, { goal: () => g, name, lang: L });
   const timer = setInterval(look, LOOK_MS);
   look();
   const handle = {
-    look, rows: () => (g ? threatRows(g, th ?? threatsNow(g)) : []),
+    look, goal: () => g, rows: () => (g ? threatRows(g, th ?? threatsNow(g)) : []),
     /** The war strip's badge for `path` (goalhud.mjs warStripHtml asks): `{level, html}` or null — who is rising / near / in check. */
     badge: path => { const r = g ? threatRows(g, th ?? threatsNow(g)).find(x => x.path === path) : null; return r?.level ? { level: r.level, html: stripBadge(r, { name, l: L() }) } : null; }, stages: () => stages, links: () => links, objects: () => objs, status: () => status, played: () => [...played],
     news: () => (news.hidden ? null : { kind: news.dataset.kind, tone: news.dataset.tone, text: news.innerText }),

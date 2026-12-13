@@ -23,36 +23,52 @@ export function usdc(units, { sign = false } = {}) {
   return sign && units ? `${units > 0 ? '+' : '−'}${text}` : text;
 }
 
-/** The pot's words. `who(names)`: the winners' names joined. */
+/**
+ * (Pot PR 4) FILMING MODE — `?film=1` (spec ch.6 Pot PR 4 「撮影モード（通貨表記を消したPOT表示。動画3面とitch.io用）」): the
+ * same pot, the same numbers, but no currency word anywhere — "POT 100" instead of "Pot 100 Demo USDC", and the
+ * "practice money" note (a note about the currency) is left out. Everything else on the page is identical. The switch is
+ * read from the address only (a link to film from; nothing is kept), so "Same war again" / "New war" keep it (warmode.mjs
+ * rematchUrl keeps the other parameters).
+ */
+export function filmOn(search = globalThis.location?.search ?? '') {
+  try { return new URLSearchParams(search).get('film') === '1'; } catch { return false; }
+}
+/** How an amount is named: `pot(x)` the pot's head ("Pot 100 Demo USDC" / "POT 100"), `amt(x)` an amount of it. */
+export const POT_CUR = {
+  en: { demo: { pot: x => `Pot ${x} Demo USDC`, amt: x => `${x} Demo USDC` }, film: { pot: x => `POT ${x}`, amt: x => `POT ${x}` } },
+  ja: { demo: { pot: x => `ポット ${x} Demo USDC`, amt: x => `${x} Demo USDC` }, film: { pot: x => `POT ${x}`, amt: x => `POT ${x}` } },
+};
+/** The pot's words. `who(names)`: the winners' names joined. `c`: POT_CUR's naming (Demo USDC, or filming mode's POT). */
 export const POT_TEXT = {
   en: {
-    open: (pot, entry) => `Pot ${pot} Demo USDC · your entry ${entry} · winner takes all`,
-    why: (seats, entry, bonus) => `${seats} seats × ${entry} + ${bonus} bonus. Demo USDC is practice money with no value.`,
-    paidYou: (pot, got, net) => `Pot ${pot} Demo USDC → you ${got} (${net})`,
-    paidOther: (pot, who, entry) => `Pot ${pot} Demo USDC → ${who} · your entry −${entry}`,
-    paidShare: (pot, who, got, net) => `Pot ${pot} Demo USDC → ${who} · your ally's share ${got} (${net})`,
+    open: (pot, entry, c = POT_CUR.en.demo) => `${c.pot(pot)} · your entry ${entry} · winner takes all`,
+    why: (seats, entry, bonus, film = false) => `${seats} seats × ${entry} + ${bonus} bonus. ${film ? 'Winner takes all.' : 'Demo USDC is practice money with no value.'}`,
+    paidYou: (pot, got, net, c = POT_CUR.en.demo) => `${c.pot(pot)} → you ${got} (${net})`,
+    paidOther: (pot, who, entry, c = POT_CUR.en.demo) => `${c.pot(pot)} → ${who} · your entry −${entry}`,
+    paidShare: (pot, who, got, net, c = POT_CUR.en.demo) => `${c.pot(pot)} → ${who} · your ally's share ${got} (${net})`,
     shares: list => `Alliance shares: ${list}.`, shareOne: (from, to, pct, amt) => `${from} → ${to} ${pct}% (${amt})`,
     settleTitle: 'Pot settlement',
-    settle: (pot, who, each) => (each ? `${pot} Demo USDC split between ${who}: ${each} each.` : `${pot} Demo USDC to ${who}.`),
+    settle: (pot, who, each, c = POT_CUR.en.demo) => (each ? `${c.amt(pot)} split between ${who}: ${each} each.` : `${c.amt(pot)} to ${who}.`),
     mine: (entry, got, net) => `Your entry ${entry} → payout ${got} (net ${net}).`,
     note: 'Demo USDC is practice money with no value.',
     you: name => `You (${name})`, and: ' and ',
   },
   ja: {
-    open: (pot, entry) => `ポット ${pot} Demo USDC・あなたの参加 ${entry}・勝者が総取り`,
-    why: (seats, entry, bonus) => `${seats}席×${entry}＋ボーナス${bonus}。Demo USDCは練習用で、お金の価値はありません。`,
-    paidYou: (pot, got, net) => `ポット ${pot} Demo USDC → あなた ${got}（${net}）`,
-    paidOther: (pot, who, entry) => `ポット ${pot} Demo USDC → ${who}・あなたの参加 −${entry}`,
-    paidShare: (pot, who, got, net) => `ポット ${pot} Demo USDC → ${who}・同盟の取り分 ${got}（${net}）`,
+    open: (pot, entry, c = POT_CUR.ja.demo) => `${c.pot(pot)}・あなたの参加 ${entry}・勝者が総取り`,
+    why: (seats, entry, bonus, film = false) => `${seats}席×${entry}＋ボーナス${bonus}。${film ? '勝者が総取り。' : 'Demo USDCは練習用で、お金の価値はありません。'}`,
+    paidYou: (pot, got, net, c = POT_CUR.ja.demo) => `${c.pot(pot)} → あなた ${got}（${net}）`,
+    paidOther: (pot, who, entry, c = POT_CUR.ja.demo) => `${c.pot(pot)} → ${who}・あなたの参加 −${entry}`,
+    paidShare: (pot, who, got, net, c = POT_CUR.ja.demo) => `${c.pot(pot)} → ${who}・同盟の取り分 ${got}（${net}）`,
     shares: list => `同盟の取り分：${list}。`, shareOne: (from, to, pct, amt) => `${from} → ${to} ${pct}%（${amt}）`,
     settleTitle: 'ポットの精算',
-    settle: (pot, who, each) => (each ? `${pot} Demo USDC を${who}で山分け：1国 ${each}。` : `${pot} Demo USDC は${who}のものに。`),
+    settle: (pot, who, each, c = POT_CUR.ja.demo) => (each ? `${c.amt(pot)} を${who}で山分け：1国 ${each}。` : `${c.amt(pot)} は${who}のものに。`),
     mine: (entry, got, net) => `あなたの参加 ${entry} → 受け取り ${got}（差し引き ${net}）。`,
     note: 'Demo USDCは練習用で、お金の価値はありません。',
     you: name => `あなた（${name}）`, and: '・',
   },
 };
 const words = l => POT_TEXT[l === 'en' ? 'en' : 'ja'];
+const curOf = (l, film) => POT_CUR[l === 'en' ? 'en' : 'ja'][film ? 'film' : 'demo'];
 
 /** The record's facts for the player: the pot, the entry, the player's payout and net, the winners. Null without a pot. */
 export function potModel(pot, player) {
@@ -69,27 +85,28 @@ export function potModel(pot, player) {
 const whoOf = (m, l, name) => m.winners.map(n => (n === m.me ? words(l).you(name(n)) : name(n))).join(words(l).and);
 
 /** The card's line (HTML) under the race strip's top line, or '' without a pot. `name(n)`: a nation's name. */
-export function potLineHtml(pot, player, l = 'ja', { name = n => String(n) } = {}) {
+export function potLineHtml(pot, player, l = 'ja', { name = n => String(n), film = filmOn(), course = '' } = {}) {
   const m = potModel(pot, player);
   if (!m) return '';
-  const t = words(l);
-  const text = !m.paid ? t.open(usdc(m.total), usdc(m.entry))
-    : m.mine ? t.paidYou(usdc(m.total), usdc(m.got), usdc(m.net, { sign: true }))
-      : m.got > 0 ? t.paidShare(usdc(m.total), whoOf(m, l, name), usdc(m.got), usdc(m.net, { sign: true }))
-        : t.paidOther(usdc(m.total), whoOf(m, l, name), usdc(m.entry));
-  return `<p class="dg-pot" data-pot="${m.paid ? 'paid' : 'open'}" data-pot-total="${m.total}" data-pot-got="${m.got}" title="${esc(t.why(m.seats, usdc(m.entry), usdc(m.bonus)))}">${esc(text)}</p>`;
+  const t = words(l), c = curOf(l, film);
+  const text = !m.paid ? t.open(usdc(m.total), usdc(m.entry), c)
+    : m.mine ? t.paidYou(usdc(m.total), usdc(m.got), usdc(m.net, { sign: true }), c)
+      : m.got > 0 ? t.paidShare(usdc(m.total), whoOf(m, l, name), usdc(m.got), usdc(m.net, { sign: true }), c)
+        : t.paidOther(usdc(m.total), whoOf(m, l, name), usdc(m.entry), c);
+  // (Pot PR 4: `course` — the pot box's second line, potbox.mjs from the war's lazy chunk: who is on course to take it)
+  return `<p class="dg-pot" data-pot="${m.paid ? 'paid' : 'open'}" data-pot-total="${m.total}" data-pot-got="${m.got}"${film ? ' data-film="1"' : ''} title="${esc(t.why(m.seats, usdc(m.entry), usdc(m.bonus), film))}">${esc(text)}</p>${course}`;
 }
 
 /** The result screen's settlement (HTML): who took the pot (or how it was split) and the player's entry → payout. */
-export function potSettleHtml(pot, player, l = 'ja', { name = n => String(n) } = {}) {
+export function potSettleHtml(pot, player, l = 'ja', { name = n => String(n), film = filmOn() } = {}) {
   const m = potModel(pot, player);
   if (!m || !m.paid) return '';
-  const t = words(l);
+  const t = words(l), c = curOf(l, film);
   // (each promise's amount as applyShares moved it: a winner's promises over 100 % are scaled, Q-POT2-1 ★)
   const split = splitPot(m.total, m.winners, m.seats), owed = new Array(m.seats).fill(0), nm = n => (n === m.me ? t.you(name(n)) : name(n));
   for (const x of m.shares) owed[x.from] += x.pct;
   const sh = m.shares.length ? ` ${t.shares(m.shares.map(x => t.shareOne(nm(x.from), nm(x.to), x.pct, usdc(Math.floor(split[x.from] * x.pct / Math.max(100, owed[x.from]))))).join(l === 'en' ? ', ' : '、'))}` : '';
-  return `<p class="dr-pot" data-pot="settle" data-pot-winners="${m.winners.join(' ')}" data-pot-got="${m.got}" data-pot-net="${m.net}"${m.shares.length ? ` data-pot-shares="${m.shares.length}"` : ''}><b>${esc(t.settleTitle)}</b> ${esc(t.settle(usdc(m.total), whoOf(m, l, name), m.each === null ? null : usdc(m.each)))}${esc(sh)} ${esc(t.mine(usdc(m.entry), usdc(m.got), usdc(m.net, { sign: true })))} <small>${esc(t.note)}</small></p>`;
+  return `<p class="dr-pot" data-pot="settle" data-pot-winners="${m.winners.join(' ')}" data-pot-got="${m.got}" data-pot-net="${m.net}"${m.shares.length ? ` data-pot-shares="${m.shares.length}"` : ''}${film ? ' data-film="1"' : ''}><b>${esc(t.settleTitle)}</b> ${esc(t.settle(usdc(m.total), whoOf(m, l, name), m.each === null ? null : usdc(m.each), c))}${esc(sh)} ${esc(t.mine(usdc(m.entry), usdc(m.got), usdc(m.net, { sign: true })))}${film ? '' : ` <small>${esc(t.note)}</small>`}</p>`;
 }
 
 /** The pot's CSS (the card's line and the result screen's settlement). */
