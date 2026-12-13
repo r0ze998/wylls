@@ -14,7 +14,8 @@ import { readFileSync } from 'node:fs';
 import { SEA_VEIL, TILESEA_SALT, createTileSea, isSeaTile, veilGrid, veilKeep, veilWander } from '../../permutation-server/web/frontier/map/tilesea.mjs';
 import { PROVINCE_TILES, ringProvinces, tileHex } from '../../permutation-server/web/frontier/fgeo.mjs';
 import { seaField } from '../../permutation-server/web/frontier/map/cloudsea.mjs';
-import { SURROUND, SURROUND_STEPS, surroundAt } from '../../permutation-server/web/frontier/map/surround.mjs';
+import { LATTICE, SURROUND, SURROUND_STEPS, surroundAt } from '../../permutation-server/web/frontier/map/surround.mjs';
+import { CHART } from '../../permutation-server/web/frontier/map/chart.mjs';
 
 const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
 const TILESEA = src('../../permutation-server/web/frontier/map/tilesea.mjs');
@@ -110,10 +111,25 @@ test('the painter hooks: the four sea bitmaps are veiled; the far sheet of a sea
 test('the surround: paper under the open land as before; past it the paper thins out over a wandering width, deep water beyond', () => {
   assert.deepEqual(surroundAt(0, 0, RINGS_OPEN), [...SURROUND.paper]);
   // along the coast, at one depth just past the land, some places are still mostly paper and some mostly water
-  const paperish = c => c[0] > 150, f = seaField(RINGS_OPEN);
+  const mid = SURROUND.paper.map((v, i) => (v + SURROUND.shallow[i]) / 2), paperish = c => c[0] > mid[0], f = seaField(RINGS_OPEN);
   let p = 0, w = 0;
   for (const t of seaTiles()) { const c = surroundAt(t.x, t.y, RINGS_OPEN, f); const s = f.depth(t.x, t.y); if (s > 0.85 && s < 1.05) (paperish(c) ? p++ : w++); }
   assert.ok(p > 5 && w > 5, `paperish ${p} watery ${w}`);
   // and past the coast's reach, water everywhere
   for (const t of seaTiles()) { const s = f.depth(t.x, t.y); if (s >= SURROUND_STEPS.coast + SURROUND_STEPS.wander * 2 + 0.05) assert.ok(!paperish(surroundAt(t.x, t.y, RINGS_OPEN, f)), `water at depth ${s}`); }
+});
+
+test('the endless sea is uncharted sea: the chart\'s own unseen water (CHART.wash.water over CHART.paper, once near and twice from afar), its lattice going on faintly', () => {
+  const [wr, wg, wb, wa] = CHART.wash.water.match(/[\d.]+/g).map(Number), w = [wr, wg, wb];
+  const once = CHART.paperRgb.map((p, i) => p * (1 - wa) + w[i] * wa), twice = once.map((p, i) => p * (1 - wa) + w[i] * wa);
+  // the open sea lies between the chart's unseen water near and from afar, channel by channel (a little margin)
+  for (const c of [SURROUND.deep, SURROUND.shallow]) c.forEach((v, i) => assert.ok(v >= Math.min(once[i], twice[i]) - 6 && v <= Math.max(once[i], twice[i]) + 6, `${c} channel ${i}: ${twice[i].toFixed(0)}..${once[i].toFixed(0)}`));
+  // far out, wherever: the sea, never blue water (#675's deep) and never the land's paper
+  for (let i = 0; i < 50; i++) { const c = surroundAt(4e5 + i * 1733, -2e5 + i * 911, RINGS_OPEN); assert.ok(c[2] < c[0] + 5, `not blue: ${c.map(Math.round)}`); }
+  // the lattice: the chart's line ink, fainter, drawn in the surround's pieces, three edges a hex
+  assert.equal(LATTICE.ink, CHART.line.match(/rgba\((\d+),(\d+),(\d+)/).slice(1).join(','));
+  assert.ok(LATTICE.alpha > 0 && LATTICE.alpha < 0.26);
+  const SUR = src('../../permutation-server/web/frontier/map/surround.mjs');
+  assert.match(SUR, /if \(hexPx >= LATTICE\.minPx\) \{/);
+  assert.match(SUR, /g\.moveTo\(px, py - hh\); g\.lineTo\(px \+ hw, py - hh \/ 2\); g\.lineTo\(px \+ hw, py \+ hh \/ 2\); g\.lineTo\(px, py \+ hh\);/);
 });

@@ -3,11 +3,12 @@
 // (map/table.mjs before); past the sheet's edge the world simply stopped. Now an endless SEA lies round the playable
 // land, as far as the camera can go, painted from the world position alone.
 //
-//   the sea      deep water whose tone wanders slowly with the place (three octaves of value noise over the world),
+//   the sea      uncharted sea (infinite-zoomout 2026-12-13: the chart's own unseen water, not deep blue — SURROUND)
+//                whose tone wanders slowly with the place (three octaves of value noise over the world),
 //                lighter shallows along the open land's coast (by hex steps from the nearest OPEN tile:
 //                map/cloudsea.mjs seaField — the rings that are open are public, the chart shows them), and the chart's
 //                paper under the open land itself (what shows through any seam of the land, as the sheet did)
-//   the swell    small engraved wave marks, a few to a patch of open water, seeded by place, only where they are a
+//   the swell    small engraved wave marks in the chart's ink, a few to a patch of open water, seeded by place, only where they are a
 //                few pixels long or more
 //
 // VISUAL ONLY: nothing here reads a province, a record, the survey or the fog. The same world position gives the same
@@ -20,9 +21,18 @@
 // field is pure.
 import { PIECE, SEA_PIXELS, SEA_PIXELS_MAX, seaField, seaResFar } from './cloudsea.mjs';
 import { CHART } from './chart.mjs';
+import { FLATTEN, RADIUS } from '../../map.mjs';
 
-/** The sea's colours: deep water (tile-water's deep, as rendered), the shallows along a coast, and the paper under the land. */
-export const SURROUND = Object.freeze({ deep: Object.freeze([38, 84, 124]), shallow: Object.freeze([66, 128, 158]), paper: CHART.paperRgb, swell: 'rgba(214,232,240,0.30)', trough: 'rgba(16,40,64,0.22)' });
+/**
+ * The sea's colours: the open sea, the sea along a coast, the paper under the land, and the swell's two strokes.
+ * (infinite-zoomout, owner r0ze 2026-12-13 08:04 + Grok 09:05: "the unseen chart / sea must continue as the same world
+ * out to the edges of the viewport, not end as a pale blob") The endless sea is UNCHARTED sea: it is drawn the way the
+ * chart draws water nobody has seen (map/chart.mjs CHART.wash.water over CHART.paper — one wash near, two from afar —,
+ * with its waves in the chart's sepia ink), so the open land's unseen paper and the sea past it are one chart to the
+ * edges of the screen. (Was deep blue water, #675: the unseen land and its sea band then read as a pale island.) Sea
+ * that is SEEN is still painted water (map/tilewater.mjs); this is only the sea nobody has seen, which is all of it here.
+ */
+export const SURROUND = Object.freeze({ deep: Object.freeze([182, 185, 165]), shallow: Object.freeze([192, 191, 169]), paper: CHART.paperRgb, swell: 'rgba(248,240,218,0.34)', trough: 'rgba(92,76,46,0.24)' });
 /**
  * Hex steps from the open land: paper below `paper`, shallows to `deep`, deep water past it. Between `paper` and `coast`
  * the paper thins into the water; (infinite-zoomout, owner r0ze 2026-12-13) that thinning is `coast` − `paper` wide and
@@ -30,6 +40,12 @@ export const SURROUND = Object.freeze({ deep: Object.freeze([38, 84, 124]), shal
  * and irregular, not the open land's hex-stepped outline in a line. (Was 0.42 → 0.62, a line on the land's last hexes.)
  */
 export const SURROUND_STEPS = Object.freeze({ paper: 0.42, coast: 1.35, wander: 0.35, deep: 3.4 });
+/**
+ * (infinite-zoomout) The chart's hex lattice goes on over the uncharted sea, fainter than on the open land
+ * (map/chart.mjs CHART.line), so the board itself has no edge: `alpha` of the chart's line, drawn once the hexes are
+ * `minPx` device px across. It is the world's grid (every tile's hex is where the world puts it) and says nothing else.
+ */
+export const LATTICE = Object.freeze({ ink: '110,94,60', alpha: 0.22, minPx: 7 });
 /** A piece's colour is worked out on a grid of GRID cells a side and smoothed up to the piece. */
 const GRID = 32;
 /** The swell's marks: one cell of the world this many world px a side holds at most one; the share that do. */
@@ -62,7 +78,7 @@ export function surroundAt(x, y, rings, field = seaField(rings)) {
   const s = field.depth(x, y), n = swellTone(x, y);
   if (s <= SURROUND_STEPS.paper) return [...SURROUND.paper];
   const water = mix(SURROUND.shallow, SURROUND.deep, step(SURROUND_STEPS.coast, SURROUND_STEPS.deep, s + n * 0.7));
-  const k = 1 + n * 0.09;
+  const k = 1 + n * 0.05;
   const c = [water[0] * k, water[1] * k, water[2] * k];
   // (the paper thins out over a wandering width: never under the open land itself, `paper` steps and in)
   const e = s + (n * 1.4 + noise(x / 330, y / 260, 74) * 0.6) * SURROUND_STEPS.wander * Math.min(1, (s - SURROUND_STEPS.paper) * 4);
@@ -121,18 +137,35 @@ export class Surround {
       g.fillStyle = `rgb(${surroundAt(x0 + side / 2, y0 + side / 2, rings, field).map(Math.round).join(',')})`;
       g.fillRect(0, 0, PIECE, PIECE);
     }
-    // the swell: a mark is a shallow arc, lit above and shaded below; marks of the neighbouring cells reach in
+    // the lattice: three edges of every hex (its neighbours draw the other three), one path for the piece
+    const hexPx = Math.sqrt(3) * RADIUS * res;
+    if (hexPx >= LATTICE.minPx) {
+      const R = RADIUS, F = FLATTEN, W = Math.sqrt(3) * R, rowH = 1.5 * R * F;
+      const r0 = Math.floor(y0 / rowH) - 1, r1 = Math.ceil((y0 + side) / rowH) + 1;
+      g.beginPath();
+      for (let r = r0; r <= r1; r++) {
+        const cy = r * rowH, off = (r * W) / 2, q0 = Math.floor((x0 - off) / W) - 1, q1 = Math.ceil((x0 + side - off) / W) + 1;
+        for (let q = q0; q <= q1; q++) {
+          const cx = q * W + off, px = (cx - x0) * res, py = (cy - y0) * res, hw = (W / 2) * res, hh = R * F * res;
+          // top, upper right, lower right corners → bottom: the edges top→upper-right→lower-right→bottom
+          g.moveTo(px, py - hh); g.lineTo(px + hw, py - hh / 2); g.lineTo(px + hw, py + hh / 2); g.lineTo(px, py + hh);
+        }
+      }
+      g.lineWidth = 0.8; g.strokeStyle = `rgba(${LATTICE.ink},${LATTICE.alpha})`; g.lineJoin = 'round';
+      g.stroke();
+    }
+    // the swell: a mark is the chart's own wave (map/chart.mjs water glyph: a rise and a fall) in its sepia ink, over a
+    // faint paper-light crest; marks of the neighbouring cells reach in
     if (16 * res >= SWELL.minPx) {
-      const pad = 24, lw = Math.max(0.9, 1.3 * res * 2);
+      const pad = 24, lw = Math.max(0.8, 1.1 * res * 2);
       g.lineCap = 'round';
       for (const m of swellMarks(x0 - pad, y0 - pad, side + pad * 2, rings, field)) {
         if (m.w * res < SWELL.minPx) continue;
-        const px = (m.x - x0) * res, py = (m.y - y0) * res, w = m.w * res, h = w * 0.32;
+        const px = (m.x - x0) * res, py = (m.y - y0) * res, w = m.w * res, h = w * 0.36;
+        const wave = (dy) => { g.beginPath(); g.moveTo(-w, dy); g.quadraticCurveTo(-w / 2, -h + dy, 0, dy); g.quadraticCurveTo(w / 2, h * 0.85 + dy, w, dy); g.stroke(); };
         g.save(); g.translate(px, py); g.rotate(m.turn);
-        g.lineWidth = lw; g.strokeStyle = SURROUND.trough;
-        g.beginPath(); g.moveTo(-w, lw); g.quadraticCurveTo(0, -h + lw, w, lw); g.stroke();
-        g.strokeStyle = SURROUND.swell;
-        g.beginPath(); g.moveTo(-w, 0); g.quadraticCurveTo(0, -h, w, 0); g.stroke();
+        g.lineWidth = lw; g.strokeStyle = SURROUND.swell; wave(-lw * 0.8);
+        g.strokeStyle = SURROUND.trough; wave(0);
         g.restore();
       }
     }
