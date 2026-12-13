@@ -215,8 +215,8 @@ export function attachPacts(ctx) {
       });
     },
     /**
-     * (Pot PR 2 → demopot.mjs applyShares) The share promises standing at the result: the alliances standing at the
-     * result's bell, both ways ([] before the result, or with none standing — the last bell, a betrayal or its end voided them).
+     * (Pot PR 2 → demopot.mjs applyShares) The share promises of the alliances still standing WHEN THE RESULT IS APPLIED, both ways ([] before the result, or with none standing). The result of
+     * turn T is applied after turn T+1's pact step: the last bell, a betrayal or an alliance's end voids them, in turn T+1 too (owner Q-VPOT2-1 (a) 12-13: kept as built; D-verify-pot-pr2-1).
      */
     shares() {
       sync();
