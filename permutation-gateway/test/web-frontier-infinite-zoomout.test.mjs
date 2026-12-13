@@ -193,3 +193,37 @@ test('no chart border faces the surround: a province outline segment whose other
   // a selected province keeps its whole line (the chart path is only taken when not selected)
   assert.match(SPRITES, /if \(sv && !selected && sv\.kind !== 'sight' && typeof Path2D !== 'undefined'\) \{/);
 });
+
+// ---- verify-infinite-zoomout (independent verification of #719, 2026-12-13): two ways the regional camera was left ----
+test('regional camera: the opening view and Home without a village are aimed at the zoom the camera rests at (not the whole-world fit held at the floor afterwards)', () => {
+  // (found by play: aimed at the plan's zoom 0.118 and then held at the floor 0.567, the camera stood 1,754 world px south
+  //  of the battlefield before joining — 7 % of a 1440x900 picture was land, 1.4 % on a 390x844 phone, no castle in sight)
+  assert.match(FMAP, /openZoom\(zoom, size = this\.size\(\)\) \{ return regionalCamera\(\) \? this\.clampZoom\(zoom, size\) : zoom; \}/);
+  assert.match(FMAP, /const to = this\.aim\(plan\.at, this\.openZoom\(plan\.view\.zoom, size\), size, inset, drop\);/);
+  assert.match(FMAP, /const to = this\.aim\(plan\.at, this\.openZoom\(plan\.view\.zoom, size\), size, inset\);/);
+  assert.doesNotMatch(FMAP, /this\.aim\(plan\.at, plan\.view\.zoom,/);
+});
+
+test('regional camera: a press on the minimap is aimed inside the pan\'s limit (never a whole screen of uncharted sea); every other page and every flight as before', () => {
+  assert.match(FMAP, /regionPoint\(pt\) \{\n    if \(!regionalCamera\(\)\) return pt;\n    const v = this\.limitView\(\{ x: pt\.x, y: pt\.y, zoom: this\.cam\.view\.zoom \}, \{ clamp: true \}\);\n    return \{ \.\.\.pt, x: v\.x, y: v\.y \};\n  \}/);
+  const APP = src('../../permutation-server/web/frontier/app.mjs');
+  assert.match(APP, /const w = map\.regionPoint\(fr\.toWorld\(e\.clientX - r\.left, e\.clientY - r\.top\)\);\n      map\.flyTo\(\{ x: w\.x, y: w\.y \}, null, \{ exact: true \}\);/);
+  // only the minimap asks for it; a flight itself is still not held by the limit (web-frontier-wyl16-panlimit L5)
+  assert.equal((APP.match(/regionPoint\(/g) ?? []).length, 1);
+  // the clamp it asks for: at the farthest zoom, a point far out over the sea comes back to where land fills the picture
+  const size = { width: 1440, height: 900 }, b = CAM.landBox(RINGS_OPEN);
+  try {
+    CAM.setRegionalCamera(true);
+    const z = CAM.regionZoomMin(RINGS_OPEN, size), v = CAM.clampCentre({ x: 0, y: -1885, zoom: z }, { ringsOpen: RINGS_OPEN, size });
+    assert.ok(Math.abs(v.y) < b.y, `centre ${v.y} inside the battlefield's box ${b.y}`);
+  } finally { CAM.setRegionalCamera(false); }
+});
+
+test('regional camera: a canvas made larger (a window, a phone turned) brings a view below the new floor back to it at once; every other page: nothing', () => {
+  // (found by play: 1440x900 at the floor 0.567, the window made 2560x1300 — floor 1.009 — kept zoom 0.567: the island again)
+  assert.match(FMAP, /this\.resizer = new ResizeObserver\(\(\) => \{ this\.invalidate\(\); this\.holdFloor\(\); \}\);/);
+  assert.match(FMAP, /this\.onResize = \(\) => \{ this\.invalidate\(\); this\.holdFloor\(\); \};/);
+  assert.match(FMAP, /holdFloor\(\) \{\n    if \(!regionalCamera\(\)\) return false;\n    const size = this\.size\(\);\n    if \(!\(size\.width > 0\) \|\| !\(size\.height > 0\) \|\| !\(this\.cam\.view\.zoom < this\.zoomMin\(size\) - 1e-9\)\) return false;\n    this\.cam\.set\(this\.cam\.view, \{ clamp: true, tag: 'settle' \}\);/);
+  // the floor does rise with the canvas
+  assert.ok(CAM.regionZoomMin(RINGS_OPEN, { width: 2560, height: 1300 }) > CAM.regionZoomMin(RINGS_OPEN, { width: 1440, height: 900 }) * 1.5);
+});

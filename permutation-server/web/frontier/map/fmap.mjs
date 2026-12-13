@@ -1058,6 +1058,13 @@ export class FrontierMap {
     return regionalCamera() ? Math.max(chart, Math.min(ZOOM_MAX * 0.5, regionZoomMin(this.ringsNow(), size))) : chart;
   }
   clampZoom(zoom, size = this.size()) { return Math.min(ZOOM_MAX, Math.max(this.zoomMin(size), zoom)); }
+  /**
+   * The zoom an opening view is aimed at. (verify-infinite-zoomout) Under the regional camera the plan's zoom (the
+   * whole world fitted, far below the regional floor) is held at the floor BEFORE the aim: `aim` moves the centre by
+   * what the sheets cover over the zoom, so an aim at the plan's zoom put the battlefield (and the six castles the
+   * nation picker is about) off the uncovered part of the picture once the zoom was held. Every other page: the plan's.
+   */
+  openZoom(zoom, size = this.size()) { return regionalCamera() ? this.clampZoom(zoom, size) : zoom; }
   /** The camera's limits: the zoom range always; the opened world plus a margin for a pan a person makes (`clamp`). */
   limitView(v, { clamp = false, soft = 0, give = 0 } = {}) {
     const size = this.size();
@@ -1085,6 +1092,18 @@ export class FrontierMap {
     this.cam.set(this.cam.view, { clamp: true, ms, tag: 'settle' });
     this.sync();
     return true;
+  }
+
+  /**
+   * A place named from outside the picture (a press on the minimap), as a centre the regional camera may rest at: held
+   * inside the pan's limit at the zoom the camera is at. (verify-infinite-zoomout: a press on the minimap's sea flew
+   * the camera to a whole screen of uncharted sea, no land in it — a flight itself is not held by the limit, wyl16-panlimit.)
+   * Every other page: the place as given.
+   */
+  regionPoint(pt) {
+    if (!regionalCamera()) return pt;
+    const v = this.limitView({ x: pt.x, y: pt.y, zoom: this.cam.view.zoom }, { clamp: true });
+    return { ...pt, x: v.x, y: v.y };
   }
 
   /** Centre on a province (and zoom to its LOD); with `ms` the picture flies there. */
@@ -1128,7 +1147,7 @@ export class FrontierMap {
     const own = (src.own ?? []).filter(o => Number.isInteger(o.p) && Number.isInteger(o.q));
     if (!own.length) {
       const plan = openingPlan({ ...(src.open ?? {}), ready: true }, src, size, { inset });
-      const to = this.aim(plan.at, plan.view.zoom, size, inset);
+      const to = this.aim(plan.at, this.openZoom(plan.view.zoom, size), size, inset);
       this.setView(to, { ms: flightMs(this.cam.drawn, to, size), kind: 'fly' });
       return;
     }
@@ -1327,14 +1346,28 @@ export class FrontierMap {
   watchSize() {
     const c = this.canvas;
     if (typeof ResizeObserver !== 'undefined' && c?.nodeType === 1) {
-      this.resizer = new ResizeObserver(() => this.invalidate());
+      this.resizer = new ResizeObserver(() => { this.invalidate(); this.holdFloor(); });
       this.resizer.observe(c);
       // the page's sheet too: while nobody has moved the camera, its subject stays in the uncovered part
       const panel = c.ownerDocument?.getElementById?.('panel');
       if (panel) this.resizer.observe(panel);
     }
     const win = c?.ownerDocument?.defaultView;
-    if (win?.addEventListener) { this.onResize = () => this.invalidate(); win.addEventListener('resize', this.onResize); }
+    if (win?.addEventListener) { this.onResize = () => { this.invalidate(); this.holdFloor(); }; win.addEventListener('resize', this.onResize); }
+  }
+
+  /**
+   * (verify-infinite-zoomout) The regional camera's floor rises with the canvas (a window made larger, a phone turned):
+   * a view left below it showed the whole battlefield as an island again until the next zoom. Brought to the floor and
+   * inside the pan's limit at once. Every other page: nothing. True when the camera moved.
+   */
+  holdFloor() {
+    if (!regionalCamera()) return false;
+    const size = this.size();
+    if (!(size.width > 0) || !(size.height > 0) || !(this.cam.view.zoom < this.zoomMin(size) - 1e-9)) return false;
+    this.cam.set(this.cam.view, { clamp: true, tag: 'settle' });
+    this.sync();
+    return true;
   }
 
   bind() {
@@ -1936,7 +1969,9 @@ export class FrontierMap {
     this.opened = { kind: plan.kind, rank: plan.rank, width: size.width, height: size.height, title, subject, at: plan.at };
     // (the plan's view is the flat one: the subject goes where it is seen in the middle of the uncovered part)
     const drop = plan.kind === 'home' ? this.seatDrop() : 0;
-    const to = this.aim(plan.at, plan.view.zoom, size, inset, drop);
+    // (verify-infinite-zoomout: the regional camera aims at the zoom it will rest at — aimed at the plan's whole-world
+    //  zoom and then held at the regional floor, the subject stood far off the uncovered part: openZoom)
+    const to = this.aim(plan.at, this.openZoom(plan.view.zoom, size), size, inset, drop);
     // the dive is under way and its end moved (the page's sheets settled, the viewer became more, the window changed
     // size): the same flight ends there, with no new start
     if (this.dive && !this.dive.calm && this.cam.moving && prev && !title && !prev.title) { this.cam.retarget(to); this.sync(); return true; }

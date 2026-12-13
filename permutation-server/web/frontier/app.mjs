@@ -6253,7 +6253,8 @@ export async function boot() {
     mini?.addEventListener('pointerup', e => {
       const r = mini.getBoundingClientRect();
       const fr = minimap.frameOf(ringsOpenNow() + 1, r.width);
-      const w = fr.toWorld(e.clientX - r.left, e.clientY - r.top);
+      // (regionPoint: the walletless demo's regional camera stays over the battlefield — map/fmap.mjs; the place as given elsewhere)
+      const w = map.regionPoint(fr.toWorld(e.clientX - r.left, e.clientY - r.top));
       map.flyTo({ x: w.x, y: w.y }, null, { exact: true });
     });
     onLangChange(renderLenses);
