@@ -2281,7 +2281,7 @@ const CSS = `
 #demo-council.dcb-over{z-index:210;top:12px}
 /* (demo-polish, final-live-pass I-2) a phone's result card fills the screen with its headline at the top: the deciding council's
    banner stood on "Victory" / "Defeat" for its ~6 s — there it goes to the bottom edge instead */
-@media (max-width:700px){#demo-council.dcb-over{top:auto;bottom:calc(12px + env(safe-area-inset-bottom,0px))}}
+@media (max-width:759px){#demo-council.dcb-over{top:auto;bottom:calc(12px + env(safe-area-inset-bottom,0px))}}
 #demo-council.dcb-mine{border-color:#8a6d00}
 #demo-council.dcb-rival{border-color:#81242c}
 #demo-council .dcb-turn{font-size:12px;opacity:.75}
