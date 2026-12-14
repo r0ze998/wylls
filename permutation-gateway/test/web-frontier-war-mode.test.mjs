@@ -236,6 +236,10 @@ test('the time-up words: "Time\'s up — 1st Ember (Science 2/3)" and in Japanes
   assert.equal(TEXT.en.war.timeUpLine('Ember', en.what), "Time's up — 1st Ember (Science 2/3)");
   assert.match(TEXT.en.war.timeUpLine(en.names, en.what), /^Time's up — 1st \S+ \(Science 2\/3\)$/);
   assert.match(TEXT.ja.war.timeUpLine(ja.names, ja.what), /^時間切れ — 1位 .+（科学 2\/3）$/);
+  // (demo-polish, Q-VWP-2 (b)) a time-up FIRST place is a win (Q-SW1-3): the result headline says "Victory (time's up)"; any other rank "Time's up"
+  assert.equal(TEXT.en.war.timeUpWon, "Victory (time's up)"); assert.equal(TEXT.ja.war.timeUpWon, '勝利（時間切れ）');
+  assert.equal(TEXT.en.war.timeUp, "Time's up"); assert.equal(TEXT.ja.war.timeUp, '時間切れ');
+  assert.match(readFileSync(new URL('../demo/src/goalhud.mjs', import.meta.url), 'utf8'), /const head = up \? `<h2 id="demo-result-title">\$\{esc\(won \? t\.war\.timeUpWon : t\.war\.timeUp\)\}<\/h2>/);
   assert.equal(TEXT.en.war.rank(3, 6), 'You placed 3rd of 6.');
   assert.equal(TEXT.ja.war.rank(4, 6), 'あなたは6カ国中4位です。');
   // the player first: named as "you (Ember)"

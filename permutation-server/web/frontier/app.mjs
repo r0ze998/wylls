@@ -421,8 +421,9 @@ function renderSampleTag() {
     // (demo-polish-2, Q-WD-6: the world is saved in this browser; "Start over" — handled by the demo's world script,
     //  which asks first — clears it. Without storage the tag says a reload starts over, as before)
     const saved = !!demo.save?.on;
+    // (demo-polish, Q-FLP-2 (a): the WAR's tag names no sign-up either — not even to deny it)
     // (solo-war-p6, Q-VSW6-1: the WAR's tag has no wallet word — handoff §1; classic-no-wallet, Q-VWSS-2 (a): nor has the classic demo's, ?classic=1)
-    const long = demo.war === true ? (saved ? L`ブラウザの中だけで動く練習戦です。登録はいりません。進み具合はこのブラウザに保存され、ページを開き直すと続きから遊べます。時間表示はゲーム内の時間です（${pace}）。` : L`ブラウザの中だけで動く練習戦です。登録はいりません。ページを開き直すと最初からになります。時間表示はゲーム内の時間です（${pace}）。`)
+    const long = demo.war === true ? (saved ? L`ブラウザだけで遊べる無料の練習戦です。進み具合はこのブラウザに保存され、ページを開き直すと続きから遊べます。時間表示はゲーム内の時間です（${pace}）。` : L`ブラウザだけで遊べる無料の練習戦です。ページを開き直すと最初からになります。時間表示はゲーム内の時間です（${pace}）。`)
       : saved ? L`ブラウザの中だけで動く体験版です。無料で、登録もいりません。進み具合はこのブラウザに保存され、ページを開き直すと続きから遊べます。時間表示はゲーム内の時間です（${pace}）。` : L`ブラウザの中だけで動く体験版です。無料で、登録もいりません。ページを開き直すと最初からになります。時間表示はゲーム内の時間です（${pace}）。`;
     const reset = saved ? html`<button type="button" class="sample-reset" data-demo-reset="1" data-confirm="${L`体験版を最初からやり直しますか？ 村も土地も消え、元には戻せません。`}">${L`最初から`}</button>` : '';
     setHtmlIfChanged(el, html`${icon('info')}<span>${L`体験版`}</span><span class="sample-pace">${pace}</span>${live ? html`<a class="sample-live" href="${demoBridge() ?? live}" target="_blank" rel="noopener">${L`本物の世界へ`}</a>` : ''}${reset}`);

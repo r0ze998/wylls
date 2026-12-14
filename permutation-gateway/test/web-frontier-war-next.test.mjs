@@ -231,6 +231,8 @@ test('never posts: a whole match — every step\'s press is an opener or a focus
     for (const k of ['guide', 'march', 'path', 'pin', 'watch', 'result']) assert.ok(seen.has(k), `${k} seen (${[...seen].join()})`);
   } finally { globalThis.fetch = realFetch; }
   const code = src('../demo/src/nextbtn.mjs');
+  // (demo-polish, final-live-pass I-3) a phone: the label wraps to two lines in a narrower button — never cut — and the count is "+N"
+  assert.match(code, /@media \(max-width:700px\)\{#war-next:not\(\.nb-compact\)\{max-width:min\(184px,calc\(100vw - 16px\)\)\}\n#war-next:not\(\.nb-compact\) \.nb-t\{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere\}\n#war-next:not\(\.nb-compact\) \.nb-mw\{display:none\}\n#war-next:not\(\.nb-compact\) \.nb-more::before\{content:"\+"\}\}/);
   assert.doesNotMatch(code, /fetch\(|XMLHttpRequest|\/gw\/|sendBeacon/, 'the module has no request of its own');
   // (the only page controls it PRESSES: the openers through a data-act button, and the TOGGLES)
   assert.deepEqual([...code.matchAll(/q\('([^']+)'\)\?\.click\(\)/g)].map(m => m[1]), ['#demo-goal [data-dg="fold"]', '#demo-goal [data-dg="result"]']);

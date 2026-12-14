@@ -275,6 +275,12 @@ const CSS = `
 @media (prefers-reduced-motion:reduce){#war-next.nb-new{animation:none}}
 #war-next.nb-still.nb-new{animation:none}
 @media (max-width:700px){#war-next{max-width:min(220px,calc(100vw - 16px));font-size:13px;padding:4px 10px 4px 6px}}
+/* (demo-polish, final-live-pass I-3 / Q-VPGV-1) a phone: the label is never cut ("Open the buil…") — it wraps to two lines in a NARROWER
+   button (184 px, was 220: less of the village under it), and the count is "+4" (the words 「ほか」/"more" stay in the list's heading) */
+@media (max-width:700px){#war-next:not(.nb-compact){max-width:min(184px,calc(100vw - 16px))}
+#war-next:not(.nb-compact) .nb-t{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
+#war-next:not(.nb-compact) .nb-mw{display:none}
+#war-next:not(.nb-compact) .nb-more::before{content:"+"}}
 #nb-list{position:fixed;z-index:70;min-width:220px;max-width:min(340px,calc(100vw - 16px));max-height:min(60vh,420px);overflow:auto;background:#f6efdc;color:#2a2214;border:2px solid #c9a24a;border-radius:12px;padding:6px;box-shadow:0 8px 26px rgba(0,0,0,.45);font:var(--t2,14px)/1.35 var(--ui,system-ui)}
 #nb-list .nb-lh{margin:2px 6px 6px;font-size:12px;font-weight:700;opacity:.8}
 #nb-list .nb-row{display:block;width:100%;text-align:left;font:inherit;border:1px solid transparent;border-radius:8px;padding:8px 10px;min-height:40px;background:none;color:inherit;cursor:pointer}
