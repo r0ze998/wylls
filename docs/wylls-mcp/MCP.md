@@ -34,7 +34,7 @@ All inputs are closed: `additionalProperties: false`, and an unknown field is `B
 
 ## Rules a caller must follow (and what enforces them)
 
-1. **Decide under the turn you read.** Every acting tool takes the `turn` you read. If the world has moved on, the answer is `StaleTurn` and nothing is applied. A turn ahead of the world is `BadRequest`.
+1. **Decide under the turn you read.** Every acting tool takes the `turn` you read. If the world has moved on, the answer is `StaleTurn` and nothing is applied. A turn ahead of the world is `BadRequest`. `turn` is an integer from 0 to 77: the match's 75 turns and the two after them, where a match at the turn limit is seen to be over (below). Above 77 it is `BadRequest` (`hint: turn`).
 2. **One `requestId` per decision.** Its pattern is `^[A-Za-z0-9._:-]{8,100}$`. A retry with the same id and the same input returns the stored answer with `replayed: true` and applies nothing twice. Another input under a used id is `IdempotencyConflict`. One namespace covers all tools.
 3. **At most 12 actions a turn.** Orders and diplomatic actions are counted as sent, refused ones included; pins don't count. The 13th is `OrderCap`. The world's own `quota` applies as well.
 4. **Refusals are answers, not faults.** `ok: false, refused: [{index, code, …}]` means nothing at that index was applied. `ok` is true when at least one order was applied, so a `commit` with no orders answers `ok: false` with an empty `refused`; `nextTurn` in the answer is what says the turn ended. `isError: true` only for `BadRequest`: a broken argument, with `hint` = the bad field's path. Codes are identifiers (the Port's and the world's: `StaleTurn`, `TurnClosed`, `OrderCap`, `MatchEnded`, `NotAvailable`, `TooEarly`, `Traitor`, …). They never contain words.
@@ -54,9 +54,9 @@ All inputs are closed: `additionalProperties: false`, and an unknown field is `B
 - A client that was silent across the end therefore reads the same state and the same result as one that asked every turn. (The news list's order and numbering still follow when the client looked; it ends on the same `match-ended`.)
 - With the same seed and the same inputs at the same times, `realtime` and `lockstep` give the same result, `resultHash` included. Their `stateHash` values differ, because the state names its clock and its `parity`.
 - The state's `turn` at the end is the turn in which the Port saw the result. It was two turns after the result's own `turn` (the turn the win was made in) in every match measured: 46 `lockstep` matches ended by a win (seeds 1 to 8, each of the six seats, no orders), and the same in `realtime` for the 6 of them that were also played there.
-- The turn limit, `realtime`: a match that reaches the limit without a win ends as `timeout`. The result's `turn` is 75 and the state's `turn` is 77 (seed 5, nation 2, no orders; the same for every call pattern).
-- The turn limit, `lockstep`, a known limit (verify-mcp-realtime-end; so since PR 7A, not changed by the realtime stop): such a match does not end. The tools' `turn` argument stops at 75, so at turn 76 a `commit` is `BadRequest` (`hint: turn`), the world cannot move on to the turn where the time-out is seen, and `get_match_result` keeps answering `ended: false`. This was 2 of 48 matches measured (seeds 1 and 5, nation 2, no orders).
-- For the same reason, when the state's `turn` at the end is above 75, an act sent with that `turn` is `BadRequest`, not `MatchEnded`. With a `turn` of 75 or less it is `MatchEnded`. Nothing reaches the world either way.
+- The turn limit, on both clocks: a match that reaches the limit without a win ends as `timeout`. The result's `turn` is 75 and the state's `turn` is 77, two after it, as for a win. The state shows turn 76 as an open turn past `turnsTotal` (`get_match_result`: `ended: false, turnsLeft: 0`) before that. Measured: seeds 1 and 5, nation 2, no orders (2 of the 48 matches of seeds 1 to 8 × six seats); in `realtime` the same for every call pattern.
+- In `lockstep` the seat gets there by its own commits: 77 of them, turns 0 to 76. The commit of turn 76 answers `nextTurn: 77` and the match is over. The result is `realtime`'s for the same match, `resultHash` included. (Until PR mcp-lockstep-timeout the `turn` argument stopped at 75, the commit of turn 76 was `BadRequest` and such a match never ended; owner r0ze 2026-12-14 09:02, Q-VMRE-1 (a).)
+- After the end an act sent with the ended state's own `turn` (76 or 77 in a long match) or an earlier one is `MatchEnded`. A `turn` above 77 is `BadRequest`. Nothing reaches the world either way. A joint attack's `arrive` stays within 0 to 75.
 
 Prize tables will be realtime only. That is PR 8 and not built: seat authorisation, session keys and collusion guards.
 
@@ -72,8 +72,9 @@ Prize tables will be realtime only. That is PR 8 and not built: seat authorisati
 - **Errors.** `BadRequest` covers a missing or other `share_pct`, an unknown field and a bad detail. A refusal is not an error. Also tested: replay and conflict by `requestId`, `StaleTurn`, an unknown tool or method, a parse error and an invalid request.
 - **Clock and arguments.** `--clock realtime` gives `parity: true` and the real-ms countdown. Bad arguments exit with code 2.
 - **The end in realtime.** With an injected fast clock (the server's logic in the test's own process), a caller every turn and a caller silent across the end read the same ended match, and state, result and events stay identical over 70 simulated minutes.
+- **The turn limit.** Seed 5, Cinder, commits only, over stdio: `tools/list` publishes `turn` up to 77, the match ends as `timeout` after 77 commits (state turn 77, result turn 75), a commit after that is `MatchEnded`, and `turn: 78` is `BadRequest`.
 
-The Port's own tests are `test/wylls-mcp-port.test.mjs` (PR 7A).
+The Port's own tests are `test/wylls-mcp-port.test.mjs` (PR 7A). They hold the turn limit too: seeds 1 and 5, nation 2, commits only, `lockstep` against `realtime` (the same result, `resultHash` and end state; the input log replays).
 
 ## Running it by hand (local only)
 

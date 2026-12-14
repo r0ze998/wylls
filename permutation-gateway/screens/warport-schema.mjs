@@ -34,7 +34,19 @@ export const AGENT_LABEL = 'MCP agent';
 export const POT_CURRENCY = 'Demo USDC';
 
 const REQUEST_ID = { type: 'string', pattern: '^[A-Za-z0-9._:-]{8,100}$' };
-const TURN = { type: 'integer', minimum: 0, maximum: 75 };
+/** A match's turns (the war's rules.matchBells; the Port's test holds the two together). */
+export const MATCH_TURNS = 75;
+/**
+ * The highest `turn` a tool takes: MATCH_TURNS + 2. A match that reaches the turn limit is seen to be over at the
+ * state's turn 77 (its result's turn is 75), as a match won is seen two turns after its result's turn. A lockstep seat
+ * gets there by committing turns 75 and 76, so those must be valid (owner r0ze 2026-12-14 09:02, Q-VMRE-1 (a): with a
+ * maximum of 75 the commit of turn 76 was BadRequest and such a match never ended), and an act sent with the ended
+ * state's own turn (76 or 77) is answered MatchEnded, not BadRequest. A turn above 77 stays BadRequest.
+ */
+export const TURN_MAX = MATCH_TURNS + 2;
+const TURN = { type: 'integer', minimum: 0, maximum: TURN_MAX };
+/** A joint attack's arrival turn: within the match's own turns (unchanged). */
+const ARRIVE_TURN = { type: 'integer', minimum: 0, maximum: MATCH_TURNS };
 const NATION = { type: 'integer', minimum: 0, maximum: 5 };
 const ID = { type: 'string', pattern: '^[0-9]{1,20}$' };
 const obj = (props, required = []) => ({ type: 'object', required, additionalProperties: false, properties: props });
@@ -63,7 +75,7 @@ export const DIPLOMACY_SCHEMAS = Object.freeze([
   obj({ op: { const: 'accept' }, offer: ID }, ['op', 'offer']),
   obj({ op: { const: 'decline' }, offer: ID }, ['op', 'offer']),
   obj({ op: { const: 'extend' }, pact: ID }, ['op', 'pact']),
-  obj({ op: { const: 'joint' }, to: NATION, castle: NATION, arrive: TURN }, ['op', 'to', 'castle', 'arrive']),
+  obj({ op: { const: 'joint' }, to: NATION, castle: NATION, arrive: ARRIVE_TURN }, ['op', 'to', 'castle', 'arrive']),
   obj({ op: { const: 'gift' }, to: NATION, troops: { type: 'integer', minimum: 0, maximum: 100 }, goods: { type: 'integer', minimum: 0, maximum: 200 } }, ['op', 'to']),
   obj({ op: { const: 'betray' }, pact: ID }, ['op', 'pact']),
   obj({ op: { const: 'say' }, to: NATION, phrase: { type: 'integer', minimum: 1, maximum: 12 }, emoji: { type: 'string', enum: [...EMOJI_IDS] } }, ['op', 'phrase']),
