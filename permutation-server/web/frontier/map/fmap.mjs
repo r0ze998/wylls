@@ -54,7 +54,7 @@ import { edgeNear, edgeSegments, paintEdge } from './world.mjs';
 import { CHART, YOURS, fxNow, paintCandidates, paintWedge } from './chart.mjs';
 import { wedgeBox } from './opening.mjs';
 import { homeLook, placeKey } from './homeland.mjs';
-import { STANDARD_AT, STANDARD_UNIT, landShape, landTiles, landingAt, paintBeacon, paintOwnBreath, paintOwnLand, paintOwnOutline, paintProvisionalTag, paintStandard, standardUnit, villageKey } from './ownland.mjs';
+import { STANDARD_MOVE_MS, STANDARD_UNIT, landShape, landTiles, landingAt, paintBeacon, paintOwnBreath, paintOwnLand, paintOwnOutline, paintProvisionalTag, paintStandard, standardMoveAt, standardSide, standardUnit, villageKey } from './ownland.mjs';
 import { reachSteps } from '../hud/reach.mjs';
 import { NOTE_MS, reachText, reachTop, actionPalette, actorText, arrivalText, blockText, paintActionGround, paintActionPulse, paintActionTop, paintReachDim, paintLandLens, reachBox, rolledOut, paintHoverGround, paintHoverTop, paintRefusal, paintRibbon, paintSelectionGround, paintSelectionTop, paintTag } from './actions.mjs';
 import { edgePointer, mountHomePointer } from './homepointer.mjs';
@@ -1236,10 +1236,10 @@ export class FrontierMap {
     if (!h) return;
     const own = (src.own ?? []).find(o => villageKey(o) === villageKey(at)) ?? at;
     const maxD = WORKED_RADIUS[Math.max(0, Math.min(WORKED_RADIUS.length - 1, Number(own.tier ?? 0)))] ?? 1, T = LANDING;
-    const c = project(h.q, h.r), u = standardUnit(this.cam.view.zoom) / STANDARD_UNIT;
+    const c = project(h.q, h.r), u = standardUnit(this.cam.view.zoom) / STANDARD_UNIT, sAt = this.standardSpot(at, src.survey, fxNow(), true);
     // (`replay`: the demo switch plays the landing of a village that landed long ago)
     fxEmit('landing', { p: at.p, q: at.q, tile: at.tile, faction: src.viewerFaction ?? null, name: own.name ?? null, maxD, replay: !!this.keepLanding, flood: T.floodAt / 1000,
-      impact: (T.floodAt + maxD * T.ring + T.borderGap + T.standardGap + T.drop * T.impact) / 1000, standard: { x: c.x + STANDARD_AT.x * u, y: c.y + STANDARD_AT.y * u } });
+      impact: (T.floodAt + maxD * T.ring + T.borderGap + T.standardGap + T.drop * T.impact) / 1000, standard: { x: c.x + sAt.x * u, y: c.y + sAt.y * u } });
   }
 
   /** The far view of this canvas: the opened world above the sheet, at world LOD. */
@@ -3424,6 +3424,32 @@ export class FrontierMap {
     return { hex: tileHex(n.p, n.q, n.tile), text: n.text, age };
   }
 
+  /**
+   * Where the standard of the viewer's village `v` ({p, q, tile}) stands now, from its tile's centre (STANDARD_UNIT
+   * world px): `{x, y, lift, fly}` (map/ownland.mjs standardMoveAt). Its side is read from the board record's own plots
+   * (`survey.board.work`: the tiles the viewer's buildings stand on, finished or going up; bot-standard-move, owner
+   * Q-BOT-4 (a)); a side that changes is crossed over STANDARD_MOVE_MS, at once when `still` (reduced motion) or the
+   * first time the village is seen. Visual only: `this.standardSides` remembers each village's side and move.
+   */
+  standardSpot(v, survey, now, still = false) {
+    const h = v ? tileHex(v.p, v.q, v.tile) : null, w = survey?.board?.work ?? null;
+    let side = 'right';
+    if (h && w && Array.isArray(w.plots) && w.plots.length) {
+      const built = [];
+      for (const x of w.plots) {
+        if (!Array.isArray(x?.copies) || !x.copies.length) continue;   // (a plot over a province's edge counts too: hexes are the world's)
+        const b = tileHex(x.p, x.q, x.tile);
+        if (b) built.push(b);
+      }
+      side = standardSide(h, built);
+    }
+    const sides = (this.standardSides ??= new Map()), key = v ? villageKey(v) : '', was = sides.get(key);
+    if (!was || still) sides.set(key, { side, from: null, at: 0 });
+    else if (was.side !== side) sides.set(key, { side, from: was.side, at: now });
+    const m = sides.get(key);
+    return m.from ? standardMoveAt(m.from, m.side, (now - m.at) / STANDARD_MOVE_MS) : standardMoveAt(null, m.side, 1);
+  }
+
   /** Over what stands on the land: the outlines of the ground marks, the route, the refusal, the standards. */
   topPass(ctx, F) {
     const { z, fx, still, src } = F;
@@ -3494,8 +3520,11 @@ export class FrontierMap {
         const c = project(h.q, h.r), land = lands.find(x => x.key === villageKey(v));
         const flood = land ? this.floodOf(land, fx) : null;
         if (flood && !flood.standard.shown) continue;
-        const sx = c.x + STANDARD_AT.x * (u / STANDARD_UNIT), sy = c.y + STANDARD_AT.y * (u / STANDARD_UNIT);
-        standing(ctx, F.up?.(sx, sy) ?? null, sx, sy, () => paintStandard(ctx, sx, sy, { u, zoom: z, faction: F.faction, now: fx, still, lift: flood?.standard.lift ?? 0, alpha: flood?.standard.alpha ?? 1, dust: flood?.dust ?? null }));
+        // (bot-standard-move, Q-BOT-4 (a): up-left while one of the viewer's buildings stands on its right-hand tiles; moving
+        // over in an arc, at once under reduced motion: map/ownland.mjs STANDARD_SIDES / standardSide / standardMoveAt)
+        const at = this.standardSpot(v, F.survey, fx, still);
+        const sx = c.x + at.x * (u / STANDARD_UNIT), sy = c.y + at.y * (u / STANDARD_UNIT);
+        standing(ctx, F.up?.(sx, sy) ?? null, sx, sy, () => paintStandard(ctx, sx, sy, { u, zoom: z, faction: F.faction, now: fx, still, lift: Math.max(flood?.standard.lift ?? 0, at.lift), alpha: flood?.standard.alpha ?? 1, dust: flood?.dust ?? null, fly: at.fly }));
         F.live = true;
       }
     }
