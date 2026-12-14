@@ -99,10 +99,19 @@ test('demo-polish-1: the pre-join screen says "playable demo" in a demo world on
   assert.equal((web('frontier/app.mjs').match(/L`ブラウザの中だけで動く体験版です。無料で、登録もいりません。/g) ?? []).length, 2, 'the demo tag\'s two long lines');
   assert.doesNotMatch(web('frontier/app.mjs'), /L`ブラウザの中だけで動く[^`]*ウォレット/, 'the demo tag has no wallet word');
   assert.equal(EN['練習戦'], 'Practice war');
-  for (const k of ['練習戦', '1 試合は75ターン（約15分）です。', ...Object.keys(EN).filter(x => x.startsWith('国を選ぶだけで始められます。これは練習戦です。') || x.startsWith('ブラウザの中だけで動く練習戦です。'))]) {
+  for (const k of ['練習戦', '1 試合は75ターン（約15分）です。', ...Object.keys(EN).filter(x => x.startsWith('国を選ぶだけで始められます。これは練習戦です。') || x.startsWith('ブラウザだけで遊べる無料の練習戦です。'))]) {
     assert.ok(EN[k], `EN for ${k}`);
     assert.doesNotMatch(`${k} ${EN[k]}`, /wallet|ウォレット|token|トークン|USDC|gas|ガス/i, 'no wallet word on the war\'s entrance');
   }
+  // (demo-polish, Q-FLP-2 (a)) the WAR's tag tooltip names no sign-up / wallet / connect — not even to deny it
+  const warTag = Object.keys(EN).filter(x => x.startsWith('ブラウザだけで遊べる無料の練習戦です。'));
+  assert.equal(warTag.length, 2, 'the war tag\'s two long lines (saved / not saved)');
+  assert.equal((web('frontier/app.mjs').match(/L`ブラウザだけで遊べる無料の練習戦です。/g) ?? []).length, 2);
+  for (const k of warTag) {
+    assert.match(EN[k], /^A free practice war that runs in your browser\. /);
+    assert.doesNotMatch(`${k} ${EN[k]}`, /sign.?up|登録|wallet|ウォレット|connect|接続|log.?in|ログイン|account|アカウント/i, 'no sign-up / wallet / connect word in the war tag');
+  }
+  assert.doesNotMatch(web('frontier/app.mjs'), /練習戦です。登録/, 'the old wording is gone');
 });
 
 test('demo-polish-1: a demo world hides the map\'s "Records" button (no recorded wide world there; verify-pr301 F2)', () => {

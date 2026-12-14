@@ -21,6 +21,7 @@ import { mkdirSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { serveStatic } from './serve.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
+import { showWarCard } from './phone-war-card.mjs';   // (phone-goalcard-village: a phone's folded war card — Show first)
 
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, port: { type: 'string', default: '0' }, prefix: { type: 'string', default: '/wylls/' },
@@ -75,7 +76,7 @@ async function skipUntil(until, max = 100) {
 const guess = () => page.evaluate(() => globalThis.__wyllsWarResult?.guess() ?? null);
 const chip = n => page.locator(`#demo-goal .gp-pin[data-gp-nation="${n}"]`);
 const pageText = () => page.evaluate(() => document.body.innerText);
-async function stripVisible() { await page.locator('#demo-goal [data-pact-nation]').first().waitFor({ state: 'visible', timeout: 30_000 }).catch(() => {}); }
+async function stripVisible() { await showWarCard(page); await page.locator('#demo-goal [data-pact-nation]').first().waitFor({ state: 'visible', timeout: 30_000 }).catch(() => {}); }
 async function longPress(loc) {
   const box = await loc.boundingBox();
   if (!box) return;
@@ -192,6 +193,7 @@ if (!g.result) {
   check(locked.lockedAt !== null, `T${g.war.T}: the pins locked (at bell ${locked.lockedAt})`);
   check(await chip(rivals[0]).getAttribute('data-gp-locked') === '1', 'the chip says so');
   const was = JSON.stringify(locked.pins);
+  await showWarCard(page);   // (phone-goalcard-village: a notice may have folded the phone's card meanwhile — Show, as the player)
   await chip(rivals[0]).click(); await sleep(300);
   check(JSON.stringify((await guess()).pins) === was, 'a click on a locked pin moves nothing');
   await shot(page, '4-locked');

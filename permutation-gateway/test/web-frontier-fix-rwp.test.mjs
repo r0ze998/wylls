@@ -120,6 +120,8 @@ test('Q-RWP-3 (a) the council banner\'s words (EN + JA): who was chosen, k/need,
   assert.match(GH, /el\.setAttribute\('role', 'status'\); el\.setAttribute\('aria-live', 'polite'\);/);
   assert.match(GH, /#demo-council\{position:fixed;[^}]*z-index:190;/, 'under the result screen (200)');
   assert.match(GH, /#demo-council\.dcb-over\{z-index:210;top:12px\}/, 'the deciding council with its result in the same look: above the dimmed screen, at the top');
+  // (demo-polish, final-live-pass I-2) on a phone the result's headline is at the top: the banner stands at the bottom edge there
+  assert.match(GH, /@media \(max-width:759px\)\{#demo-council\.dcb-over\{top:auto;bottom:calc\(12px \+ env\(safe-area-inset-bottom,0px\)\)\}\}/);
   assert.match(GH, /doc\.getElementById\('demo-council'\)\?\.classList\.toggle\('dcb-over', !!doc\.getElementById\('demo-result'\)\);/);
   assert.match(GH, /@media \(prefers-reduced-motion:reduce\)\{#demo-council\{animation:none\}\}/);
 });

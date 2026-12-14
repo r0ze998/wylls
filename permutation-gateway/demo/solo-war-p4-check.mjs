@@ -23,6 +23,7 @@ import { execFileSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { serveStatic } from './serve.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
+import { showWarCard } from './phone-war-card.mjs';   // (phone-goalcard-village: a phone's folded war card — Show first)
 
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, port: { type: 'string', default: '41651' }, prefix: { type: 'string', default: '/wylls/' },
@@ -66,6 +67,7 @@ async function open(ctx, query) {
     let me = null;
     for (let i = 0; i < 160 && !me; i++) { await sleep(250); me = (await live(w => w.summary())).me; }
     await page.locator('.panel-close[data-act="drawer-close"]').first().click().catch(() => {});
+    await showWarCard(page);
     return !!me;
   }
   return { page, problems, offsite, live, goal, skip, join };

@@ -29,12 +29,13 @@ export default {
   "別の戦争を開いたので、遊んでいた戦争は置き換わりました。新しい戦争を始めます。": "You opened a different war, so the war you were playing was replaced. A new war starts here.",
   "体験版": "Playable demo",
   "体験版・無料・登録不要": "Playable demo · free, no sign-up",
-  // (solo-war-p6, Q-VSW6-1: the war's entrance — no wallet word; the other five nations are AI, said honestly in the war)
+  // (solo-war-p6: the war's entrance — no wallet word; who rules the other nations stays hidden until the Mask-Off)
+  // (demo-polish: the tag tooltip dropped "no sign-up" — "ブラウザだけで遊べる無料の練習戦です")
   "練習戦": "Practice war",
   "国を選ぶだけで始められます。これは練習戦です。ほかの国を治めているのが誰かは、最後まで分かりません。この体験版はブラウザの中だけで動き、進み具合はこのブラウザに保存されます（遊び始めてから、画面上の「最初から」でやり直せます）。": "Choose a nation to begin. This is a practice war. Who rules each other nation stays hidden until the end. This demo runs only in your browser, and your progress is saved in this browser (once you are playing, \"Start over\" at the top of the screen begins again).",
   "国を選ぶだけで始められます。これは練習戦です。ほかの国を治めているのが誰かは、最後まで分かりません。この体験版はブラウザの中だけで動き、ページを開き直すと最初からになります。": "Choose a nation to begin. This is a practice war. Who rules each other nation stays hidden until the end. This demo runs only in your browser; reloading the page starts over.",
-  "ブラウザの中だけで動く練習戦です。登録はいりません。進み具合はこのブラウザに保存され、ページを開き直すと続きから遊べます。時間表示はゲーム内の時間です（{0}）。": "A practice war that runs only in your browser: no sign-up. Your progress is saved in this browser, so you can reopen the page and carry on. Times are game time ({0}).",
-  "ブラウザの中だけで動く練習戦です。登録はいりません。ページを開き直すと最初からになります。時間表示はゲーム内の時間です（{0}）。": "A practice war that runs only in your browser: no sign-up. Reloading the page starts over. Times are game time ({0}).",
+  "ブラウザだけで遊べる無料の練習戦です。進み具合はこのブラウザに保存され、ページを開き直すと続きから遊べます。時間表示はゲーム内の時間です（{0}）。": "A free practice war that runs in your browser. Your progress is saved in this browser, so you can reopen the page and carry on. Times are game time ({0}).",
+  "ブラウザだけで遊べる無料の練習戦です。ページを開き直すと最初からになります。時間表示はゲーム内の時間です（{0}）。": "A free practice war that runs in your browser. Reloading the page starts over. Times are game time ({0}).",
   // (walletless demo, demo-claim-1: land is claimed one tile at a time by territory rule V1, not taken on arrival)
   "近くの州のマスを、村の画面の「1マス取る」で鉱石を払って1つずつ自分の土地にします。": "Claim tiles in nearby provinces one at a time, paying ore: \"Claim a tile\" on the village screen.",
   "小さな旗は、軍勢がいま立っている場所です。領地の所有は国の色で示します。軍勢が着いても土地は増えません。土地は「1マス取る」で取ります。": "Small flags show where hosts are standing. National colours show territory ownership. A host arriving does not add land: land is claimed with \"Claim a tile\".",

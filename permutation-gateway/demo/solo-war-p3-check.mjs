@@ -17,6 +17,7 @@ import { mkdirSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { serveStatic } from './serve.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
+import { showWarCard } from './phone-war-card.mjs';   // (phone-goalcard-village: a phone's folded war card — Show first)
 
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, port: { type: 'string', default: '0' }, prefix: { type: 'string', default: '/wylls/' },
@@ -73,7 +74,7 @@ async function scan(what) {
   check(!who, `${what}: no persona named on the page during the match (${who ? who[0] : 'none'})`);
 }
 /** Keep the war strip's long card folded on a phone so the nations row stays in view (Q-SW1-2: it starts folded). */
-async function stripVisible() { await page.locator('#demo-goal [data-pact-nation]').first().waitFor({ state: 'visible', timeout: 30_000 }).catch(() => {}); }
+async function stripVisible() { await showWarCard(page); await page.locator('#demo-goal [data-pact-nation]').first().waitFor({ state: 'visible', timeout: 30_000 }).catch(() => {}); }
 
 // ------------------------------------------------------------------ join
 await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 60_000 });

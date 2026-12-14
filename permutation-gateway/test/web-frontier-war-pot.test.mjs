@@ -175,6 +175,19 @@ test('usdc(): whole amounts whole, cents rounded down, a sign on request', () =>
   assert.equal(usdc(90 * U, { sign: true }), '+90');
   assert.equal(usdc(-10 * U, { sign: true }), '−10');
   assert.equal(usdc(0, { sign: true }), '0');
+  // (demo-polish B-2) down = toward −∞: a net (payout − entry) is rounded with the payout's own rule, so the line adds up
+  assert.equal(usdc(1), '0', 'a payout of 0.000001 shows 0 …');
+  assert.equal(usdc(1 - 10 * U, { sign: true }), '−10', '… and its net −10, never −9.99');
+  assert.equal(usdc(33_333_333 - 10 * U, { sign: true }), '+23.33');
+  assert.equal(usdc(-9_990_000, { sign: true }), '−9.99');
+  assert.equal(usdc(-9_990_001, { sign: true }), '−10');
+  assert.equal(usdc(-1, { sign: true }), '−0.01');
+  assert.equal(usdc(9_999, { sign: true }), '0', 'under a cent: no sign on a shown zero');
+  // payout and net agree at the cent for every payout: shown net = shown payout − entry
+  for (const got of [0, 1, 9_999, 10_000, 33_333_333, 33_333_334, 65 * U, 100 * U]) {
+    const cents = x => Math.round(Number(usdc(x)) * 100), net = usdc(got - 10 * U, { sign: true });
+    assert.equal(Math.round(Number(net.replace('−', '-').replace('+', '')) * 100), cents(got) - 1000, `payout ${got}`);
+  }
 });
 
 test('the card\'s line: "Pot 100 Demo USDC · your entry 10 · winner takes all" at the start; the payout after; EN and JA', () => {
@@ -202,6 +215,16 @@ test('the result screen\'s settlement: who took the pot or how it was split; the
   assert.match(won, /Pot settlement<\/b> 100 Demo USDC to You \(Cinder\)\. Your entry 10 → payout 100 \(net \+90\)\./);
   const lost = potSettleHtml(DP.potRecord(DP.DEMO_POT, { nations: [3], timeout: true }), 2, 'en', { name });
   assert.match(lost, /100 Demo USDC to Dunmar\. Your entry 10 → payout 0 \(net −10\)\./);
+  // (demo-polish, Q-VWP-1 (b)) promises over 100 % were scaled (Q-POT2-1 (a), the rule unchanged): the settlement says so — the player's
+  // own ("Your promises"), another winner's by name; at 100 % or under, no such line
+  const sh = (from, tos, pct = 35) => ({ shares: tos.map(to => ({ from, to, pct })) });
+  const over = potSettleHtml(DP.potRecord(DP.DEMO_POT, { nations: [2] }, sh(2, [0, 4, 5])), 2, 'en', { name });
+  assert.match(over, /\(33\.33\)\.<span data-pot-scaled="2:105"> Your promises came to 105%, so they were scaled\.<\/span> Your entry 10 → payout 0 \(net −10\)\./);
+  assert.match(potSettleHtml(DP.potRecord(DP.DEMO_POT, { nations: [2] }, sh(2, [0, 4, 5])), 2, 'ja', { name }), /<span data-pot-scaled="2:105"> あなたの約束は合計105%だったので、縮めて払いました。<\/span> あなたの参加 10 → 受け取り 0（差し引き −10）。/);
+  assert.match(potSettleHtml(DP.potRecord(DP.DEMO_POT, { nations: [3] }, sh(3, [0, 1, 2, 4, 5])), 2, 'en', { name }), new RegExp(`<span data-pot-scaled="3:175"> ${name(3)}&#39;s promises came to 175%, so they were scaled\\.</span> Your entry 10 → payout 20 \\(net \\+10\\)\\.`));
+  for (const tos of [[0], [0, 4]]) assert.doesNotMatch(potSettleHtml(DP.potRecord(DP.DEMO_POT, { nations: [2] }, sh(2, tos)), 2, 'en', { name }), /scaled/);
+  assert.doesNotMatch(potSettleHtml(DP.potRecord(DP.DEMO_POT, { nations: [2] }, { shares: [{ from: 2, to: 0, pct: 50 }, { from: 2, to: 4, pct: 50 }] }), 2, 'en', { name }), /scaled/, 'exactly 100 %: paid in full, not scaled');
+  assert.doesNotMatch(`${POT_TEXT.en.scaled('X', 105, false)} ${POT_TEXT.ja.scaled('X', 105, true)}`, /wallet|sign.?up|登録|connect|接続|chain|token/i);
   const tie = potSettleHtml(DP.potRecord(DP.DEMO_POT, { nations: [0, 2] }), 2, 'ja', { name });
   assert.match(tie, /100 Demo USDC をAster・あなた（Cinder）で山分け：1国 50。/);
   assert.match(potSettleHtml(DP.potRecord(DP.DEMO_POT, { nations: [4] }), 2, 'ja', { name }), /100 Demo USDC はEmberのものに。/);

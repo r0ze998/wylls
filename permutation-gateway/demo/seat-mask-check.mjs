@@ -62,7 +62,7 @@ await page.evaluate(() => {
   for (const c of document.querySelectorAll('#demo-result .dw-card')) c.classList.add('dw-on');
   document.querySelector('#demo-result .dw-reveal')?.scrollIntoView({ block: 'start' });
 });
-await sleep(300);
+await sleep(900);
 const reveal = await page.locator('#demo-result .dw-reveal').innerText();
 check(/The masks are off|仮面が外れました/.test(reveal), 'the Mask-Off headline');
 check(/Outside AI|持ち込まれた相手/.test(reveal), 'the brought-in seat is named');
