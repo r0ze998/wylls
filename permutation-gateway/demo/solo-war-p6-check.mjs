@@ -26,6 +26,7 @@ import { parseArgs } from 'node:util';
 import { serveStatic } from './serve.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 import { warRecord, warHash, warNumber } from './src/warhash.mjs';
+import { showWarCard } from './phone-war-card.mjs';   // (phone-goalcard-village: a phone's folded war card — Show first)
 
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, port: { type: 'string', default: '0' }, prefix: { type: 'string', default: '/wylls/' },
@@ -142,12 +143,17 @@ check(of(A.tracked, 'visit').length === 1, 'visit once per tab session');
 // (an ally for the card's ally lines: at T11 the player offers an alliance to every rival through the page's own POST —
 //  the save records it as an input —, and pins a guess on each rival's chip)
 await a.skipUntil(x => (x.war?.T ?? 0) >= 11, 30);
+// (phone-goalcard-village, owner Q-VBOT-2 (a): a phone's folded war card is its header row — the chips are one Show away; the
+//  player presses Show, pins, and folds the card again)
+const cardShown = await showWarCard(page);
+if (cardShown) await sleep(400);
 for (const n of [0, 1, 2, 3, 4, 5].filter(x => x !== ME)) {
   const r = await page.evaluate(async to => (await (await fetch('/gw/f/sample/pact', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'offer', to, kind: 'ally', share_pct: 35 }) })).json()), n);
   say(`     offer an alliance to ${n}: ${r.ok ? 'sent' : r.code}`);
   await page.locator(`#demo-goal .gp-pin[data-gp-nation="${n}"]`).click({ timeout: 5_000 }).catch(() => {});
   await sleep(150);
 }
+if (cardShown) await page.evaluate(() => { const c = document.getElementById('demo-goal'); if (c && !c.classList.contains('folded')) c.querySelector('[data-dg="fold"]')?.click(); });
 let g = await a.skipUntil(x => !!x.result, 110);
 check(!!g.result, `the match is over at T${g.result ? g.result.bell - g.posted : '-'} (${g.result?.state}${g.result?.timeout ? ', time up' : ''})`);
 const box = page.locator('#demo-result.dr-war');

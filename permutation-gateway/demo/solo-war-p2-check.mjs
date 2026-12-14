@@ -19,6 +19,7 @@ import { mkdirSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { serveStatic } from './serve.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
+import { showWarCard } from './phone-war-card.mjs';   // (phone-goalcard-village: a phone's folded war card — Show first)
 
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, port: { type: 'string', default: '0' }, prefix: { type: 'string', default: '/wylls/' },
@@ -97,6 +98,7 @@ let me = null;
 for (let i = 0; i < 160 && !me; i++) { await sleep(250); me = (await live(w => w.summary())).me; }
 check(!!me, `joined as nation ${ME} (${tag})`);
 // before T10: the card greys Ally with the reason
+await showWarCard(page);
 await page.locator('#demo-goal [data-pact-nation]').first().waitFor({ state: 'visible', timeout: 30_000 }).catch(() => {});
 check(await page.locator('#demo-goal [data-pact-nation]').count() === 5, 'the war strip\'s nations row: five flags');
 await page.locator('#demo-goal [data-pact-nation]').first().click();
@@ -193,6 +195,7 @@ const before = { log: JSON.stringify(g.pact.log.slice(-20)), turn: g.turn, trait
 
 // ------------------------------------------------------------------ reload: the same world
 await page.reload();
+await showWarCard(page, { timeout: 90_000 });
 await page.locator('#demo-goal [data-pact-nation]').first().waitFor({ state: 'visible', timeout: 90_000 }).catch(() => {});
 await sleep(1500);
 g = await goal();

@@ -2337,6 +2337,15 @@ body[data-doc="wide"] #demo-goal{visibility:hidden}@media (min-width:760px){body
    councilBand) never touches the card. Where the dial stays 72 px (frontier.css: sideways, coarse pointer) the card keeps 150 px */
 @media (max-width:759px){#demo-goal{top:166px;left:8px;width:calc(100vw - 80px);max-height:52vh}#demo-goal.folded{width:auto;max-width:calc(100vw - 80px)}}
 @media (max-width:759px) and (orientation:landscape) and (max-height:500px) and (pointer:coarse){#demo-goal{top:150px}}
+/* (phone-goalcard-village, owner Q-VBOT-2 (a), r0ze 2026-12-14 22:05) a phone in the war: the folded card is its one header row —
+   flag, title, Show — as the classic card's join strip is; the pot, the race strip and the five seats are one tap away (Show).
+   Folded they stood 190 px (390x844) / 149 px (667x375) over the village the opening had just framed. A line that needs an
+   answer now — an offer to the player, an alliance near its end, the exile vote in its last turns (warpact-hud.mjs wp-soon) —
+   and the news of the last turns stay in sight */
+@media (max-width:759px){
+#demo-goal.dg-is-war.folded>:is(.dg-pot,.dg-war-top,ol.dg-war,.dg-war-guards,.wp-row,.wp-line.wp-wait,.wp-vote:not(.wp-soon)){display:none}
+#demo-goal.dg-is-war.folded>header>span:not(.dg-pill){display:inline!important}
+}
 `;
 
 export { markSigil };
@@ -3463,6 +3472,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     //  so that control stays the same node: no new focus event, nothing re-announced; otherwise written anew as before)
     if ((next !== html || force) && wasIn && was !== card && cardMorph(card, next, doc)) { html = next; force = false; }
     if (next !== html || force) { card.innerHTML = next; html = next; }
+    card.classList.toggle('dg-is-war', !!m.war);   // (phone-goalcard-village: a phone's folded war card is its header row — CSS above)
     // (a11y-audit A11Y-3: the card's name is its own title in the page's language — it was the English word 'goal' in
     //  Japanese too: SC 2.4.6, SC 3.1.2)
     const name = m.science || m.economy || m.exploration || m.diplomacy ? t.titleAny : t.title;
