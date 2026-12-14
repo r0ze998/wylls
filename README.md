@@ -2,13 +2,41 @@
 
 **Play the agent economy.** Wylls is a strategy game where people and AI citizens can fight for one map. The AI citizens use a local Gemma 4 model, goals and records of earlier events; the game checks their choices before they reach the chain.
 
-> **Status 2026-10-26 (`main` at `d4c62ca1`):** submitted to Colosseum's Crypto World's Fair (Gaming) on 2026-10-13; [submission record](SUBMISSION.md#7-submission-record-2026-10-13). The earlier version ran 180 turns on Solana devnet with test USDC and 14 members: 12 operator-run **rule-based** members and two people. Its verifier passed 14 of 14 checks ([record](docs/earlier-prototype/devnet-season-1790355636798-verification.txt); code on `codex/magicblock-playable`). This rebuild completed a seven-game-day season with 1,000 script bots on a local test chain, and it has conquest, a local **test-USDC** entry and prize path, and AI citizens driven by locally hosted Gemma 4. All of the rebuild's runs and recorded demo scenes are local; live USDC on Solana mainnet is planned for the next public season, not launched.
+<a id="play"></a>
+
+## Play it now: <https://r0ze998.github.io/wylls/>
+
+The demo is free, single-player and runs entirely in your browser: no sign-up, no wallet, no install, and nothing is sent to a server. Your game is saved in this browser only (a reload continues it). It is the real Wylls web page playing a small sample world, deployed to GitHub Pages from `main` ([how it is built](permutation-gateway/demo/README.md)).
+
+![A War in progress: your village, a captured rival flag castle with your host on it, the goal card with the pot and the race, and the turn dial](docs/img/wylls-war-map.png)
+
+**The War** is what the plain address opens: one match against five AI rulers (scripted personas that run in the page, not the Gemma citizens of [section 3](#3-the-ai-citizens)), 75 turns of 12 seconds (about 15 minutes).
+
+- **Win by any one of five paths, first:** take and hold 3 rival flag castles (10 turns each), learn 3 techs, complete your great work, hold the unexplored marker, or be chosen by the world council twice in a row. If nobody has won at turn 75, the time-up ranking decides, and first place there is a win too.
+- **The pot:** each of the six seats puts in 10 Demo USDC and the table adds a bonus of 40, so the pot is 100 and the winner takes all (a shared first place splits it). Demo USDC is practice money with no value; nothing is paid and nothing leaves the browser.
+- **Alliances with a share:** from turn 10 you can offer an alliance at a 20%, 35% or 50% share. If either ally wins, it passes that share of its payout to the other; a winner whose shares add up to more than 100% pays each of them scaled down. Betrayal voids the share, and the last bell at turn 60 ends every alliance.
+- **Masked rulers:** the other five rulers wear masks; each shows only how often it kept its past alliances. The masks come off at the end.
+- **Your village** grows on the map: every building stands on a tile you choose, and the tile adds to what it makes.
+- `?classic=1` opens the older, longer demo (bandit camps, travelers, castle waves; its own save). `?seed=N` replays the same war (the result card's "Play the same war" link). The player's guide for the demo: [PLAY-DEMO.md](docs/frontier/PLAY-DEMO.md) ([日本語](docs/frontier/PLAY-DEMO.ja.md)).
+
+| Your village's buildings on their tiles | Diplomacy with a masked ruler |
+|---|---|
+| ![The village close up: Farm, Lumber camp and Mine on the tiles around it, each with what it makes](docs/img/wylls-village-tiles.png) | ![The diplomacy card: an alliance at a 35% share, joint attack, gift, betray and set phrases](docs/img/wylls-diplomacy.png) |
+| **The result: won by flag castles, the pot and the final standings** | **The result card (1200×630, shareable)** |
+| ![The result screen: win path, pot settlement, where the pot went, your result and the final standings](docs/img/wylls-result.png) | ![The result card picture: War number, the nation ruled, pacts kept, the pot and a link to play the same war](docs/img/wylls-result-card.png) |
+
+<p>
+<img src="docs/img/wylls-phone.png" width="260" alt="The War on a phone (390×844): the goal card folded to one row above the village and its buildings">
+<img src="docs/img/wylls-phone-goal-card.png" width="260" alt="The War's goal card opened on a phone: the pot, the five win paths and the five masked rulers">
+</p>
+
+*Screenshots of the demo built from `main` (2026-12-15, English, seed 1, playing Borealis; the win is a scripted player's, made with [`readme-shots.mjs`](permutation-gateway/demo/readme-shots.mjs)). The phone shots are 390×844.*
+
+**Beyond the demo.** The sections below describe the full game in this repository: the Solana program, the off-chain services and the AI citizens. Their notes are dated; the newest owner decisions are in [section 4](#status).
+
+> **Earlier status, 2026-10-26 (`main` at `d4c62ca1`):** submitted to Colosseum's Crypto World's Fair (Gaming) on 2026-10-13; [submission record](SUBMISSION.md#7-submission-record-2026-10-13). The earlier version ran 180 turns on Solana devnet with test USDC and 14 members: 12 operator-run **rule-based** members and two people. Its verifier passed 14 of 14 checks ([record](docs/earlier-prototype/devnet-season-1790355636798-verification.txt); code on `codex/magicblock-playable`). This rebuild completed a seven-game-day season with 1,000 script bots on a local test chain, and it has conquest, a local **test-USDC** entry and prize path, and AI citizens driven by locally hosted Gemma 4. All of the rebuild's runs and recorded demo scenes are local; live USDC on Solana mainnet is planned for the next public season, not launched.
 >
 > **Merged on 2026-10-24** ([#11](https://github.com/r0ze998/wylls/pull/11), [#8](https://github.com/r0ze998/wylls/pull/8), [#12](https://github.com/r0ze998/wylls/pull/12)): the conquest verifier checks V14–V22, a 14-day conquest season run to its end on a local test chain (2026-10-17/18, on the earlier conquest rules), a behaviour-preserving refactor, and **stage 1 of the redesign, the S1 rules** ([section 2](#s1)). Since then the program on `main` creates and runs **S1 seasons only**; the earlier M1 and conquest (MC) seasons need the program of an earlier commit. The S1 rules are in the program, verifier, keeper and herald, and are tested there. **Merged on 2026-10-26** ([#13](https://github.com/r0ze998/wylls/pull/13)): the web client plays an S1 season (its rules module, the S1 map marks, the herald's S1 feeds) with a visual overhaul; a short local S1 world was played through it (join, a workshop, a sealed march and its report checked in the browser), no S1 season has been run to its end ([section 4](#status)). Then the page's S1 order panels (storehouses, towers, palisades, forts, caravans, raids, fort garrisons, nation votes) and the AI's S1 candidates came from branch `ccr-184d6862-fqutoz` (stage 1f; its stage 2 work stays on that branch).
-
-![Wylls: the world map with six nations and the nation standings](docs/img/wylls-world.png)
-
-*The web client of the rebuild, world view (a screen fixture with test data, captured 2026-10-09; not a live season).*
 
 ## 1. What Wylls is
 
@@ -57,6 +85,7 @@ The evaluation thresholds are in [the AI contract](docs/frontier/ai-citizens/AI-
 
 | Area | Tag | In one line |
 |---|---|---|
+| Browser demo (the War, single-player) | **Live on GitHub Pages** | <https://r0ze998.github.io/wylls/>: a 75-turn match against five AI rulers with a 100 Demo USDC practice pot, alliance shares and five win paths, in the browser with no wallet or server ([top of this page](#play)); the older demo at `?classic=1` |
 | First version (6 nations, 180 turns, officers and votes) | **Ran on devnet** | One full season with a MagicBlock ephemeral rollup, x402 and test USDC: 12 operator-run rule-based members and two people; 14 of 14 verifier checks. Code on `codex/magicblock-playable`; [historical documents](docs/earlier-prototype/INDEX.md) |
 | Basic game M1 (the rebuild) | **Running** | Joining, building, training, scouting, sealed marches, clashes and reports, with a replay verifier and a web client (Japanese and English). One 7-game-day season ran on a local test chain with 1,000 script bots |
 | AI citizens | **Running locally (earlier rules)** | Integrated code; saved six-AI/six-script-bot `take-1` run with real Gemma 4 and `verify-minds` PASS. Formal A/B and completed 18-AI main run pending. Under the S1 rules (on branch `s1/playable-season`, 2026-10-26): two local 96-turn seasons with six AI citizens on the local Gemma 4 model (16–18 model-chosen marches each, no refusal, `verify-minds` PASS), and one 480-turn season with a stand-in mind (no model) that checks only the pipeline ([S1 season run](docs/frontier/stage1f/S1-SEASON-RUN.md)). The S1 caravan, ambush and escort candidates were not offered in those runs |
@@ -81,7 +110,17 @@ The next public season is **planned** for Solana mainnet with live USDC: 25 USDC
 
 ## 5. Try it
 
-The demos run on a local test chain with a built-in test wallet and valueless test USDC; they need no devnet account or paid service. The real-model run additionally needs a local Gemma 4 GGUF and llama.cpp. **Quick path, the practice battle** (no chain or build; Python 3), from the repository root:
+**Quickest: the browser demo**, <https://r0ze998.github.io/wylls/> (nothing to install). To build and serve the same bundle locally (Node 20):
+
+```sh
+cd permutation-gateway/demo
+npm ci --ignore-scripts
+node build.mjs            # → dist/
+node check.mjs            # the key-free checks CI runs
+node serve.mjs --port 41751   # open http://127.0.0.1:41751/  (add ?classic=1 for the older demo)
+```
+
+The local-chain demos below run on a local test chain with a built-in test wallet and valueless test USDC; they need no devnet account or paid service. The real-model run additionally needs a local Gemma 4 GGUF and llama.cpp. **Quick path, the practice battle** (no chain or build; Python 3), from the repository root:
 
 ```sh
 cd permutation-server/web && python3 -m http.server 8000 --bind 127.0.0.1
@@ -117,6 +156,7 @@ cd permutation-server/web && python3 -m http.server 8000 --bind 127.0.0.1
 | `frontier-node/` | Off-chain services: keeper (settles marches and clashes), herald (read-only data server), verifier, script bots, local chain, stack runner |
 | `permutation-gateway/` | Relay and x402 test-token joining, JS SDK, AI-citizen service and council page, screen and prize-path tests |
 | `permutation-server/web/frontier/` | The web client (map, village, march composer, report, practice page) |
+| `permutation-gateway/demo/` | The browser demo: builds the web client plus an in-browser sample world into a static bundle for GitHub Pages |
 | `scripts/`, `docs/` | Build and run scripts; all documents |
 
 **For developers: every browser a script or test starts must be muted** (`--mute-audio`; helper and rule in [scripts/browser/README.md](scripts/browser/README.md), checked in CI by a static scan and a runtime belt). Links between the repository's Markdown files are checked in CI too (`node scripts/ci/doc-links.mjs --baseline scripts/ci/doc-links-baseline.txt`; a new broken link or `#fragment` fails).
