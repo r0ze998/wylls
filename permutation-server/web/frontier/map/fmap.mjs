@@ -54,7 +54,7 @@ import { edgeNear, edgeSegments, paintEdge } from './world.mjs';
 import { CHART, YOURS, fxNow, paintCandidates, paintWedge } from './chart.mjs';
 import { wedgeBox } from './opening.mjs';
 import { homeLook, placeKey } from './homeland.mjs';
-import { STANDARD_MOVE_MS, STANDARD_UNIT, landShape, landTiles, landingAt, paintBeacon, paintOwnBreath, paintOwnLand, paintOwnOutline, paintProvisionalTag, paintStandard, standardMoveAt, standardSide, standardUnit, villageKey } from './ownland.mjs';
+import { STANDARD_MOVE_MS, STANDARD_UNIT, landShape, landTiles, landingAt, paintBeacon, paintOwnBreath, paintOwnLand, paintOwnOutline, paintProvisionalTag, paintStandard, standardMoveAt, standardPole, standardSide, standardUnit, villageKey } from './ownland.mjs';
 import { reachSteps } from '../hud/reach.mjs';
 import { NOTE_MS, reachText, reachTop, actionPalette, actorText, arrivalText, blockText, paintActionGround, paintActionPulse, paintActionTop, paintReachDim, paintLandLens, reachBox, rolledOut, paintHoverGround, paintHoverTop, paintRefusal, paintRibbon, paintSelectionGround, paintSelectionTop, paintTag } from './actions.mjs';
 import { edgePointer, mountHomePointer } from './homepointer.mjs';
@@ -3426,7 +3426,8 @@ export class FrontierMap {
 
   /**
    * Where the standard of the viewer's village `v` ({p, q, tile}) stands now, from its tile's centre (STANDARD_UNIT
-   * world px): `{x, y, lift, fly}` (map/ownland.mjs standardMoveAt). Its side is read from the board record's own plots
+   * world px): `{x, y, lift, fly, mix}` (map/ownland.mjs standardMoveAt) with `side` (where it goes) and `from` (where it
+   * comes from while it moves, else `side`): right, left, or top (Q-BSM-1 (c)). Its side is read from the board record's own plots
    * (`survey.board.work`: the tiles the viewer's buildings stand on, finished or going up; bot-standard-move, owner
    * Q-BOT-4 (a)); a side that changes is crossed over STANDARD_MOVE_MS, at once when `still` (reduced motion) or the
    * first time the village is seen. Visual only: `this.standardSides` remembers each village's side and move.
@@ -3446,8 +3447,8 @@ export class FrontierMap {
     const sides = (this.standardSides ??= new Map()), key = v ? villageKey(v) : '', was = sides.get(key);
     if (!was || still) sides.set(key, { side, from: null, at: 0 });
     else if (was.side !== side) sides.set(key, { side, from: was.side, at: now });
-    const m = sides.get(key);
-    return m.from ? standardMoveAt(m.from, m.side, (now - m.at) / STANDARD_MOVE_MS) : standardMoveAt(null, m.side, 1);
+    const m = sides.get(key), k = m.from ? (now - m.at) / STANDARD_MOVE_MS : 1;
+    return { ...standardMoveAt(m.from, m.side, k), side: m.side, from: k < 1 ? m.from : m.side };
   }
 
   /** Over what stands on the land: the outlines of the ground marks, the route, the refusal, the standards. */
@@ -3522,9 +3523,11 @@ export class FrontierMap {
         if (flood && !flood.standard.shown) continue;
         // (bot-standard-move, Q-BOT-4 (a): up-left while one of the viewer's buildings stands on its right-hand tiles; moving
         // over in an arc, at once under reduced motion: map/ownland.mjs STANDARD_SIDES / standardSide / standardMoveAt)
-        const at = this.standardSpot(v, F.survey, fx, still);
+        // (Q-BSM-1 (c): the top spot's pole reaches above the plate, which keeps its place: standardPole)
+        const at = this.standardSpot(v, F.survey, fx, still), plateTop = plateRise({ hero: true, tier: v.tier ?? 1 }, z) / z;
+        const pole = standardPole(at.from, plateTop, u) + (standardPole(at.side, plateTop, u) - standardPole(at.from, plateTop, u)) * at.mix;
         const sx = c.x + at.x * (u / STANDARD_UNIT), sy = c.y + at.y * (u / STANDARD_UNIT);
-        standing(ctx, F.up?.(sx, sy) ?? null, sx, sy, () => paintStandard(ctx, sx, sy, { u, zoom: z, faction: F.faction, now: fx, still, lift: Math.max(flood?.standard.lift ?? 0, at.lift), alpha: flood?.standard.alpha ?? 1, dust: flood?.dust ?? null, fly: at.fly }));
+        standing(ctx, F.up?.(sx, sy) ?? null, sx, sy, () => paintStandard(ctx, sx, sy, { u, zoom: z, faction: F.faction, now: fx, still, lift: Math.max(flood?.standard.lift ?? 0, at.lift), alpha: flood?.standard.alpha ?? 1, dust: flood?.dust ?? null, fly: at.fly, pole }));
         F.live = true;
       }
     }

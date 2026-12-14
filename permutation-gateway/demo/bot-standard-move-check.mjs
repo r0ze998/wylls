@@ -8,7 +8,8 @@
 //   S2  the first Farm is built on the NE tile (the world's own order API, the page's best tile): once it stands the
 //       standard is on the LEFT (the map's own record: __wyllsMap.standardSides), crossed over in an arc under full
 //       motion (frames kept), at once under --reduced (the name plate's place is pure code: web-frontier-hero.test.mjs)
-//   S3  (--all) every tile building: the side the record's rule gives (map/ownland.mjs standardSide) is the side drawn
+//   S3  (--all) every tile building: the side the record's rule gives (map/ownland.mjs standardSide) is the side drawn;
+//       the demo's six fill NE and NW, so it is the top spot behind the village (owner Q-BSM-1 (c), 2026-12-14 22:05)
 // Always: no page error. Stills: <shots>/<tag>-*.png. Exit 1 on a failed point.
 //   node bot-standard-move-check.mjs --dir DIST [--shots DIR] [--size 1440x900] [--lang en] [--mode war|classic] [--tag T] [--all] [--reduced]
 import { chromium } from 'playwright-core';
@@ -84,7 +85,7 @@ const fly = (zoomK, want) => page.evaluate(async ([zoomK, want]) => {
 }, [zoomK, want]);
 const CLEAR = phone ? [VW / 2, VH * 0.5] : [VW * 0.56, VH * 0.52];
 const clip = phone ? { x: 0, y: VH * 0.26, width: VW, height: VH * 0.48 } : { x: CLEAR[0] - 380, y: CLEAR[1] - 280, width: 760, height: 540 };
-const shot = async name => { if (opt.shots) await page.screenshot({ path: `${opt.shots}/${TAG}-${name}.png`, clip }); };
+const shot = async name => { if (!opt.shots) return; if (!phone) await page.mouse.move(2, VH - 2).catch(() => {}); await page.screenshot({ path: `${opt.shots}/${TAG}-${name}.png`, clip }); };   // (the mouse off the map: no hover card in the stills)
 
 // ---- S1 the landing: frames from the join on (the page's own fly-in; nothing moved by this check until it is over)
 await page.locator('[data-act="pick-faction"]').nth(Number(opt.nation)).click();
@@ -137,6 +138,7 @@ const s2 = await state();
 say('after build', JSON.stringify(s2));
 const farm = s2.plots.find(p => p.item === 0);
 ok(s2.side === s2.rule, `S2 the side drawn (${s2.side}) is the record's rule (${s2.rule})`);
+if (opt.all) ok(s2.side === 'top' && s2.plots.some(p => p.d?.[0] === 1 && p.d?.[1] === -1) && s2.plots.some(p => p.d?.[0] === 0 && p.d?.[1] === -1), 'S3 NE and NW both built: the standard stands on the top spot behind the village (Q-BSM-1 (c))');
 if (!opt.all) {
   ok(!!farm && farm.d?.[0] === 1 && farm.d?.[1] === -1, `S2 the first Farm stands on the NE tile (${JSON.stringify(farm?.d)})`);
   ok(s2.side === 'left', 'S2 with the Farm on the NE tile the standard stands up-left');
