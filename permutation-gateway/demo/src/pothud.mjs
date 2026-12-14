@@ -13,14 +13,16 @@ import { USDC_UNIT, splitPot } from '../../screens/demopot.mjs';
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /**
- * An amount in base units as Demo USDC: whole when it is whole ("100"), else to the cent, rounded down ("33.33" — the
+ * An amount in base units as Demo USDC: whole when it is whole ("100"), else to the cent, rounded DOWN ("33.33" — the
  * record keeps every base unit; the page shows cents). `sign`: '+' / '−' before a non-zero amount.
+ * Rounded down means toward −∞, not toward zero (demo-polish B-2): a net is payout − entry, so a negative net is
+ * rounded with the payout's own rule — a payout of 0.000001 shows "0" and its net "−10", never "0 (net −9.99)".
  */
 export function usdc(units, { sign = false } = {}) {
-  const u = Math.abs(Math.trunc(Number(units) || 0));
-  const whole = Math.floor(u / USDC_UNIT), cents = Math.floor((u % USDC_UNIT) / (USDC_UNIT / 100));
+  const CENT = USDC_UNIT / 100, c = Math.floor(Math.trunc(Number(units) || 0) / CENT), a = Math.abs(c);
+  const whole = Math.floor(a / 100), cents = a % 100;
   const text = cents ? `${whole}.${String(cents).padStart(2, '0')}` : String(whole);
-  return sign && units ? `${units > 0 ? '+' : '−'}${text}` : text;
+  return sign && c ? `${c > 0 ? '+' : '−'}${text}` : text;
 }
 
 /**

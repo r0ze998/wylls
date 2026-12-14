@@ -175,6 +175,19 @@ test('usdc(): whole amounts whole, cents rounded down, a sign on request', () =>
   assert.equal(usdc(90 * U, { sign: true }), '+90');
   assert.equal(usdc(-10 * U, { sign: true }), '−10');
   assert.equal(usdc(0, { sign: true }), '0');
+  // (demo-polish B-2) down = toward −∞: a net (payout − entry) is rounded with the payout's own rule, so the line adds up
+  assert.equal(usdc(1), '0', 'a payout of 0.000001 shows 0 …');
+  assert.equal(usdc(1 - 10 * U, { sign: true }), '−10', '… and its net −10, never −9.99');
+  assert.equal(usdc(33_333_333 - 10 * U, { sign: true }), '+23.33');
+  assert.equal(usdc(-9_990_000, { sign: true }), '−9.99');
+  assert.equal(usdc(-9_990_001, { sign: true }), '−10');
+  assert.equal(usdc(-1, { sign: true }), '−0.01');
+  assert.equal(usdc(9_999, { sign: true }), '0', 'under a cent: no sign on a shown zero');
+  // payout and net agree at the cent for every payout: shown net = shown payout − entry
+  for (const got of [0, 1, 9_999, 10_000, 33_333_333, 33_333_334, 65 * U, 100 * U]) {
+    const cents = x => Math.round(Number(usdc(x)) * 100), net = usdc(got - 10 * U, { sign: true });
+    assert.equal(Math.round(Number(net.replace('−', '-').replace('+', '')) * 100), cents(got) - 1000, `payout ${got}`);
+  }
 });
 
 test('the card\'s line: "Pot 100 Demo USDC · your entry 10 · winner takes all" at the start; the payout after; EN and JA', () => {

@@ -160,6 +160,34 @@ test('drawCard with the pot: the record, the pot row, a share, the real-table li
   assert.ok(!bt.some(s => /USDC/.test(s)), 'film: no currency word on the picture');
 });
 
+test('demo-polish B-1 / B-2: three or more shares — the picture draws EVERY line of the card text, inside the pot band; 105 % promised shows payout 0 (−10)', () => {
+  const rec = () => { const calls = []; const ctx = new Proxy({ measureText: s => ({ width: String(s).length * 10 }) }, { get: (o, k) => (k in o ? o[k] : (...a) => calls.push([k, ...a])), set: (o, k, v) => { calls.push([`=${String(k)}`, v]); return true; } }); return { ctx, calls }; };
+  for (const [allies, first] of [[[0, 4, 5], 'Pot 100 Demo USDC · I took 0 (−10)'], [[0, 1, 3, 4, 5], 'Pot 100 Demo USDC · I took 0 (−10)'], [[0, 4], 'Pot 100 Demo USDC · I took 30 (+20)'], [[5], 'Pot 100 Demo USDC · I took 65 (+55)']]) {
+    const pot = SC.potCard(paid([2], allies.map(to => ({ from: 2, to, pct: 35 }))), 2);
+    for (const l of ['en', 'ja']) for (const film of [false, true]) {
+      const m = M({ l, pot, rep: REP0, film }), pl = SC.potLines(m), a = rec();
+      assert.equal(pl.length, 1 + allies.length);
+      if (l === 'en' && !film) assert.equal(pl[0], first);
+      SC.drawCard(a.ctx, m);
+      const texts = a.calls.filter(c => c[0] === 'fillText'), band = a.calls.filter(c => c[0] === 'fillRect')[2];
+      // card text = picture: every pot line of the text is on the picture, once
+      for (const s of pl) assert.equal(texts.filter(c => c[1] === s).length, 1, `${l} ${allies.length} shares: ${s}`);
+      for (const s of SC.cardText(m).split('\n').filter(x => pl.includes(x))) assert.ok(texts.some(c => c[1] === s), s);
+      // every share line sits in the band, right of the pot row, inside the frame, and no two share the same spot
+      const [, bx, by, bw, bh] = band, sh = pl.slice(1).map(s => texts.find(c => c[1] === s));
+      for (const c of sh) { assert.ok(c[3] > by && c[3] <= by + bh, `${c[1]} y ${c[3]} in ${by}..${by + bh}`); assert.ok(c[2] >= 580 && c[2] + c[4] <= bx + bw, `${c[1]} x ${c[2]} w ${c[4]}`); }
+      assert.equal(new Set(sh.map(c => `${c[2]},${c[3]}`)).size, sh.length);
+      const row = texts.find(c => c[1] === pl[0]);
+      if (sh.length) assert.ok(row[2] + row[4] <= Math.min(...sh.map(c => c[2])), 'the pot row ends before the shares begin');
+    }
+  }
+  // six lines (a co-winner paid by / paying five) still fit: 3 rows × 2 columns
+  const six = { total: 100 * U, entry: 10 * U, got: 0, net: -10 * U, mine: true, winners: [2], shareIn: [{ nation: 0, pct: 20, amt: U }], shareOut: [0, 1, 3, 4, 5].map(nation => ({ nation, pct: 20, amt: 20 * U })) };
+  const a = rec(); SC.drawCard(a.ctx, M({ pot: six, rep: REP0 }));
+  const ys = a.calls.filter(c => c[0] === 'fillText' && /^Ally share/.test(c[1])).map(c => c[3]);
+  assert.equal(ys.length, 6); assert.equal(new Set(ys).size, 3);
+});
+
 test('wiring: the result screen builds the box and hands the card its pot, record and filming flag; nothing is sent; the War # keeps the pot out', async () => {
   const hud = await src('warresult-hud.mjs');
   assert.match(hud, /mineAt\.insertAdjacentHTML\('afterend', mineHtml\(mine\)\)/);

@@ -239,8 +239,12 @@ export function drawCard(ctx, m, { flag = null, fill = '#8a6a1c', font = 'system
   if (pl.length) {
     const py = 348 + allyLines.length * 30;
     ctx.fillStyle = 'rgba(201,162,74,.22)'; ctx.fillRect(44, py, W - 88, 58);
-    ctx.fillStyle = '#5a4410'; ctx.font = `800 28px ${font}`; ctx.fillText(pl[0], 60, py + 38, pl.length > 1 ? 560 : W - 120);
-    if (pl.length > 1) { ctx.font = `500 20px ${font}`; pl.slice(1, 3).forEach((s, i) => ctx.fillText(s, 640, py + (pl.length > 2 ? 24 + i * 24 : 36), W - 700)); }
+    // (demo-polish B-1) EVERY share line is drawn — the picture's numbers must add up like the card's text: one or two
+    // beside the pot row as before; three or more (up to six: a line per other nation) in two columns of three, smaller.
+    const sh = pl.slice(1), cols = sh.length > 2;
+    ctx.fillStyle = '#5a4410'; ctx.font = `800 ${cols ? 24 : 28}px ${font}`; ctx.fillText(pl[0], 60, py + (cols ? 37 : 38), !sh.length ? W - 120 : cols ? 525 : 560);
+    if (cols) { ctx.font = `500 16px ${font}`; sh.forEach((s, i) => ctx.fillText(s, 600 + (i % 2) * 278, py + (sh.length > 4 ? 17 : 26) + Math.floor(i / 2) * 18, 268)); }
+    else if (sh.length) { ctx.font = `500 20px ${font}`; sh.forEach((s, i) => ctx.fillText(s, 640, py + (sh.length > 1 ? 24 + i * 24 : 36), W - 700)); }
     const rl = realLine(m);
     if (rl) { ctx.fillStyle = '#3a3a30'; ctx.font = `italic 500 22px ${font}`; ctx.fillText(rl, 60, py + 86, W - 120); }
   }

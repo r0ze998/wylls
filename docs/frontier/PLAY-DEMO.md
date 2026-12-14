@@ -49,7 +49,9 @@ betrayal (with the betrayer's rate), and who took the pot and the shares it paid
 **Your result and the result card** (Pot PR 6; `demo/src/sharecard.mjs`): under the pot's flow a "Your result" box
 gives your pot row (your entry → payout and net, and one line per alliance share you received or paid), your alliance
 record for this war ("My record: kept 2, broke 1 · 0 matches → 67% · 1 match") and the line "At a real table, this
-would be real USDC". The result card's text and its 1200×630 picture carry the same lines; the challenge link is
+would be real USDC". The result card's text and its 1200×630 picture carry the same lines — every share line, however
+many. Amounts are shown to the cent, rounded down, and the net is the shown payout minus your entry (a payout under one
+cent shows "0 (−10)"). The challenge link is
 unchanged (`?war=1&seed=N`) and the War # does not include the pot. In filming mode (`film=1`) the pot row says "POT"
 with no currency word and the real-table line is left out. A "Reserve a seat at a real table" button appears only when
 `SEAT_URL` in `sharecard.mjs` is set (empty for now); it opens that page and the game sends nothing.
