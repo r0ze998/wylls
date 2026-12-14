@@ -165,6 +165,43 @@ test('a 75-turn match over stdio only: the script agent plays to ended:true, off
   } finally { await srv.stop(); }
 });
 
+test('the turn limit over stdio (lockstep, seed 5, Cinder, commits only): tools/list takes turn up to 77, the match ends as `timeout`, then MatchEnded; turn 78 is BadRequest (F1)', async () => {
+  const srv = startServer(['--seed', '5', '--nation', '2']);
+  try {
+    await srv.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'script', version: '1' } });
+    const list = (await srv.rpc('tools/list')).result.tools;
+    for (const n of ['submit_orders', 'send_diplomacy', 'place_deduction_pin']) assert.equal(list.find(t => t.name === n).inputSchema.properties.turn.maximum, 77, n);
+    let k = 0, s, commits = 0;
+    const id = () => `req-limit-${String(++k).padStart(6, '0')}`;
+    while (!(s = (await srv.call('get_match_state')).out).result) {
+      assert.ok(++commits <= 77, `still open at turn ${s.match.turn}`);
+      const c = await srv.call('submit_orders', { requestId: id(), turn: s.match.turn, orders: [], commit: true });
+      assert.equal(c.isError, false, `the commit of turn ${s.match.turn}`);
+      assert.equal(c.out.nextTurn, s.match.turn + 1);
+    }
+    assert.equal(commits, 77);
+    assert.equal(s.match.turn, 77);
+    assert.equal(s.match.phase, 'ended');
+    const r = (await srv.call('get_match_result')).out;
+    assert.equal(r.ended, true);
+    assert.equal(r.outcome, 'timeout');
+    assert.equal(r.turn, 75);
+    assert.match(r.resultHash, /^[0-9a-f]{64}$/);
+    const after = await srv.call('submit_orders', { requestId: id(), turn: 77, orders: [], commit: true });
+    assert.equal(after.isError, false);
+    assert.deepEqual(after.out.refused, [{ index: -1, code: 'MatchEnded' }]);
+    const far = await srv.call('submit_orders', { requestId: id(), turn: 78, orders: [], commit: true });
+    assert.equal(far.isError, true);
+    assert.deepEqual(far.out.refused, [{ index: -1, code: 'BadRequest', hint: 'turn' }]);
+    // (a joint attack's arrival turn keeps the match's own turns: 76 is no turn to arrive in)
+    const joint = await srv.call('send_diplomacy', { requestId: id(), turn: 77, action: { op: 'joint', to: 0, castle: 1, arrive: 76 } });
+    assert.equal(joint.isError, true);
+    assert.deepEqual(joint.out.refused, [{ index: -1, code: 'BadRequest', hint: 'action.arrive' }]);
+    assert.deepEqual((await srv.call('get_match_state')).out, s, 'the ended state stands');
+    assert.deepEqual((await srv.call('get_match_result')).out, r);
+  } finally { await srv.stop(); }
+});
+
 test('the same seed and the same script → the same resultHash and the same stateHash every turn (two subprocesses)', async () => {
   const runs = [];
   for (let k = 0; k < 2; k++) {

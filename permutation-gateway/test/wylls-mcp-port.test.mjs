@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHeadlessMatch, replayWorld, warWorldOptions, lockstepClock, realtimeClock, WALL0 } from '../mcp/headless-match.mjs';
 import { createWarPort, replayPort, portRefusal, PORT_CAPS } from '../screens/warport.mjs';
-import { validate, scanOutput, TOOLS, TOOL, SHARE_PCTS, AGENT_LABEL } from '../screens/warport-schema.mjs';
+import { validate, scanOutput, TOOLS, TOOL, SHARE_PCTS, AGENT_LABEL, MATCH_TURNS, TURN_MAX } from '../screens/warport-schema.mjs';
 import { PERSONA_IDS } from '../screens/demopersona.mjs';
 import { canonical } from '../demo/src/warhash.mjs';
 import * as W from '../screens/world.mjs';
@@ -253,6 +253,92 @@ test('realtime with orders (the scripted agent, a call set every turn) ends as l
   while (!(s = c.port.state()).result) t += 12_000;
   t += 50 * 12_000;
   assert.equal(c.port.state().match.turn, s.match.turn + 50);
+});
+
+test('the turn limit: a lockstep seat that only commits reaches ended:true with `timeout`, the very result realtime gives; then MatchEnded and nothing moves; a turn above 77 is BadRequest (F1, Q-VMRE-1 (a))', async () => {
+  assert.equal(TURN_MAX, MATCH_TURNS + 2);
+  for (const tool of ['submit_orders', 'send_diplomacy', 'place_deduction_pin']) assert.equal(TOOL[tool].inputSchema.properties.turn.maximum, 77, `${tool}: turn goes up to 77`);
+  for (const seed of [1, 5]) {
+    const name = `seed ${seed}, nation 2`;
+    const L = await createHeadlessMatch({ seed, nation: 2 }), R = ids();
+    assert.equal(L.live.goal().war.rules.matchBells, MATCH_TURNS, 'the schema\'s match length is the war\'s');
+    let s, commits = 0, sawAhead = false;
+    while (!(s = L.port.state('full')).result) {
+      const T = s.match.turn;
+      assert.ok(T <= 76 && ++commits <= 77, `${name}: still open at turn ${T} after ${commits} commits`);
+      if (T === 76) {
+        // (turn 76 is open and past turnsTotal: the result is not in yet, and a turn above 77 is refused before the Port looks)
+        assert.equal(s.match.phase, 'open');
+        assert.deepEqual(await L.port.result(), { ended: false, turn: 76, turnsLeft: 0 });
+        const n = L.port.inputs().events.length;
+        for (const turn of [78, 100, 1_000_000]) {
+          const far = await L.port.submit({ requestId: R(), turn, orders: [], commit: true });
+          assert.equal(far.isError, true, `${name}: turn ${turn}`);
+          assert.deepEqual(far.refused, [{ index: -1, code: 'BadRequest', hint: 'turn' }]);
+          assert.equal((await L.port.diplomacy({ requestId: R(), turn, action: { op: 'say', phrase: 7 } })).refused[0].code, 'BadRequest');
+          assert.equal(L.port.pin({ requestId: R(), turn, nation: 0, guess: 'ai' }).refused.code, 'BadRequest');
+        }
+        // (77 is a turn the schema takes, but it is ahead of the world: the Port's own BadRequest, as for any turn ahead)
+        const ahead = await L.port.submit({ requestId: R(), turn: 77, orders: [], commit: true });
+        assert.deepEqual(ahead.refused, [{ index: -1, code: 'BadRequest', hint: 'turn' }]);
+        assert.equal(L.port.state().match.turn, 76, 'none of them moved the world');
+        assert.equal(L.port.inputs().events.length, n);
+        sawAhead = true;
+      }
+      const c = await L.port.submit({ requestId: R(), turn: T, orders: [], commit: true });
+      assert.deepEqual(c.refused, [], `${name}: the commit of turn ${T} is taken`);
+      assert.equal(c.nextTurn, T + 1);
+    }
+    assert.equal(sawAhead, true);
+    assert.equal(commits, 77, `${name}: 77 commits (turns 0 to 76)`);
+    const lr = await L.port.result(), le = await L.port.events({}), log = L.port.inputs();
+    assert.equal(lr.ended, true);
+    assert.equal(lr.outcome, 'timeout', name);
+    assert.equal(lr.turn, 75, 'the result\'s turn is the last turn of the match');
+    assert.equal(s.match.turn, 77, 'the state\'s turn is the turn the result came in (Q-MRE-1 (a))');
+    assert.equal(s.match.turnsTotal, 75);
+    assert.equal(s.match.phase, 'ended');
+    assert.equal(le.events.at(-1).kind, 'match-ended');
+    assert.deepEqual(scanOutput(s), []); assert.deepEqual(scanOutput(lr), []); assert.deepEqual(scanOutput(le), []);
+    // realtime, the same match (a call every turn; silent across the end): the same end state, the same result, resultHash included
+    for (const [pattern, stepMs] of [['every turn', 12_000], ['silent across the end', 400 * 12_000]]) {
+      let fake = 0;
+      const m = await createHeadlessMatch({ seed, nation: 2, clock: 'realtime', realNow: () => fake });
+      let x, calls = 0;
+      while (!(x = m.port.state('full')).result) { fake += stepMs; assert.ok(++calls < 200, `${name} realtime ${pattern}`); }
+      const rr = await m.port.result();
+      assert.equal(rr.outcome, 'timeout');
+      assert.equal(rr.resultHash, lr.resultHash, `${name} realtime ${pattern}: the resultHash`);
+      assert.deepEqual(rr, lr, `${name} realtime ${pattern}: the whole result`);
+      assert.deepEqual(worldPart(x), worldPart(s), `${name} realtime ${pattern}: the state at the end`);
+      assert.equal(m.port.inputs().w, log.w, 'both clocks stop the world at the same wall');
+      if (stepMs === 12_000) assert.deepEqual((await m.port.events({})).events, le.events, 'the news of a caller every turn');
+      assert.equal((await m.port.submit({ requestId: R(), turn: x.match.turn, orders: [{ kind: 'harvest' }] })).refused[0].code, 'MatchEnded', 'realtime: an act with the ended state\'s turn (77)');
+    }
+    // after the end (as #738): acts are MatchEnded with the state's own turn, 76 and 75 too; 78 is still BadRequest; nothing moves
+    for (const turn of [77, 76, 75]) {
+      const a = await L.port.submit({ requestId: R(), turn, orders: [], commit: true });
+      assert.deepEqual(a.refused, [{ index: -1, code: 'MatchEnded' }], `${name}: commit with turn ${turn} after the end`);
+      assert.equal(a.nextTurn, undefined);
+      assert.equal(a.isError, undefined);
+      assert.equal((await L.port.submit({ requestId: R(), turn, orders: [{ kind: 'harvest' }] })).refused[0].code, 'MatchEnded');
+      assert.equal((await L.port.diplomacy({ requestId: R(), turn, action: { op: 'say', phrase: 7 } })).refused[0].code, 'MatchEnded');
+    }
+    const late = await L.port.submit({ requestId: R(), turn: 78, orders: [], commit: true });
+    assert.equal(late.isError, true);
+    assert.deepEqual(late.refused, [{ index: -1, code: 'BadRequest', hint: 'turn' }]);
+    const p = L.port.pin({ requestId: R(), turn: 77, nation: 0, guess: 'ai' });
+    assert.equal(p.ok, false);
+    assert.equal(p.refused.code, 'PinLocked');
+    assert.deepEqual(L.port.state('full'), s, `${name}: the state stands`);
+    assert.deepEqual(await L.port.result(), lr);
+    assert.deepEqual(await L.port.events({}), le);
+    assert.deepEqual(L.port.inputs(), log, 'nothing reached the world after the end');
+    // the log replays to the same ended world
+    const fresh = await replayWorld(seed);
+    await replayPort(fresh.live, log, fresh.clock);
+    assert.equal(canonical(fresh.live.summary()), canonical(L.live.summary()), `${name}: the input log replays`);
+  }
 });
 
 test('OrderCap: maxOrdersPerTurn per seat per turn (orders + diplomatic actions; refused ones count; pins do not)', async () => {
