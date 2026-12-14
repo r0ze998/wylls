@@ -1295,6 +1295,19 @@ the world's record is the same with every switch below on or off (`map/tileswitc
 - **Bigger buildings on your tiles** (village-bld, §5a "Bigger building art"): the Farm, Lumber camp, Quarry, Mine,
   Mint and Library drawn large on their tiles, more of each with tier 1 → 2 → 3. `?bld2=off` shows the earlier
   code-drawn pictures.
+- **Your buildings at work** (buildings-on-tiles, owner r0ze 2026-12-14): each of your own buildings shows on its tile
+  that it is working. A Farm's crop rows ripple in the wind and its hands hoe along them (one at tier 1, two at tier 2,
+  three at tier 3); a Lumber camp's woodcutter swings an axe and chips fly (a carrier takes logs off from tier 2); a
+  Quarry's mason strikes with a pick in a puff of dust (a spoil cart from tier 2); a Mine's cart rolls out of the
+  entrance and back (a miner with a pick from tier 2); a Mint's smith hammers at an anvil in the forge's glow, with
+  sparks; a Library's scholars walk with their books by a lamp; a building still going up has its builder hammering. A
+  building on your village's own tile (its annex) has its hands at the village's front-left. When a village stands just
+  below a building's tile (your own village is drawn larger than its tile), the Farm's field spreads over the tile's upper
+  part and the hands work beside the building. Only your own buildings, only at the near view (from about 30 px of
+  hex radius on screen: the normal zoom of a phone and a PC), only on tiles in sight; kept clear of a host's figure and
+  the selected tile. Reduced motion: the hands stand still at their work, no chips, dust or sparks. Effects off: none.
+  A phone gets one hand a building and a slower frame. Visual only (no rule, number or save changes). Loaded after the
+  page (not in the first-load script). `?bldwork=off` (or `?tiles=off`) turns it off. Code: `map/bldwork.mjs`.
 - **Where this shows.** Regions, the decoration of §5b, the path buildings, the ambient effects, the sea and the
   river, the weather, the big buildings and the bigger buildings are in this demo only (owner Q-TP-2: the real world's page only after r0ze has looked again; Q-VB-4 (a)).
   The edges too: they live in the map's own painter, but it draws them only when the demo's entry asks for them
@@ -1318,6 +1331,7 @@ the world's record is the same with every switch below on or off (`map/tileswitc
   | `?tiles=off` | all ten above at once: the map as it was before the tile work |
   | `?pathtiles=off` | every win-path picture on the tiles, the path-linked buildings included (not part of `?tiles=off`; only `off`) |
   | `?bld2=off` | the bigger building art (not part of `?tiles=off`; only `off`) |
+| `?bldwork=off` | your buildings at work (also off with `?tiles=off`) |
 
   Two previews, not defaults: `?propsbiome=sand` (or `snow`, `ash`, `mist`, `swamp`, `temperate`) shows one region's
   decoration everywhere; `?edgegrid=soft` draws the tile grid fainter on land. One more is off unless asked for:
