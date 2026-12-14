@@ -17,7 +17,7 @@ import { muted } from '../../scripts/browser/muted.mjs';
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, shots: { type: 'string' }, size: { type: 'string', default: '1440x900' },
   lang: { type: 'string', default: 'en' }, mode: { type: 'string', default: '' }, tag: { type: 'string', default: '' }, nation: { type: 'string', default: '1' },
-  query: { type: 'string', default: '' }, items: { type: 'string', default: '0,1,2,3,4,5' }, frames: { type: 'string', default: '0' },
+  query: { type: 'string', default: '' }, items: { type: 'string', default: '0,1,2,3,4,5' }, perf: { type: 'string', default: '' }, frames: { type: 'string', default: '0' },
 } });
 const [VW, VH] = opt.size.split('x').map(Number), phone = VW < 700;
 const TAG = opt.tag || `${opt.mode || 'default'}-${opt.lang}-${phone ? 'phone' : 'desk'}`;
@@ -132,10 +132,28 @@ const fx2 = await page.evaluate(() => globalThis.__wyllsBld2?.stats?.fx ?? null)
 // a frames strip near the farm when asked
 const frames = Number(opt.frames);
 if (frames && opt.shots) {
-  const farm = before.rows.find(r => r.kind === 'farm' && r.screen);
-  if (farm) for (let i = 0; i < frames; i++) { await page.screenshot({ path: `${opt.shots}/${TAG}-farm-f${String(i).padStart(2, '0')}.png`, clip: { x: Math.max(0, farm.screen[0] - 110), y: Math.max(0, farm.screen[1] - 110), width: 220, height: 200 } }); await sleep(200); }
+  // (close: the page's zoom × 2, the farm's tile in the clear middle of the map; notices hidden for the strip only)
+  await page.addStyleTag({ content: '.toast,.notice,.dcb-rival{visibility:hidden!important}' }).catch(() => {});
+  await fly(2, CLEAR); await sleep(2000);
+  const farm = (await look()).rows.find(r => r.kind === 'farm' && r.screen);
+  const w = phone ? 300 : 360, h = phone ? 260 : 300;
+  if (farm) for (let i = 0; i < frames; i++) { await page.screenshot({ path: `${opt.shots}/${TAG}-farm-f${String(i).padStart(2, '0')}.png`, clip: { x: Math.max(0, Math.min(VW - w, farm.screen[0] - w / 2)), y: Math.max(0, Math.min(VH - h, farm.screen[1] - h * 0.55)), width: w, height: h } }); await sleep(150); }
+  await fly(0.5, CLEAR);
 }
-const out = { tag: TAG, size: opt.size, lang: opt.lang, mode: opt.mode || 'default', zoom0, orders, look: before, fxCount: { t0: fx0, t3s: fx1, t8s: fx2 }, problems };
+// phone frame time (CPU x N via CDP), the village at the page's zoom, the map panned a little every frame (each frame paints)
+let perf = null;
+if (opt.perf) {
+  await fly(1, CLEAR); await sleep(1500);
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: Number(opt.perf) });
+  const runs = [];
+  for (let k = 0; k < 3; k++) runs.push(await page.evaluate(secs => new Promise(res => { const m = globalThis.__wyllsMap, v0 = { ...(m.cam?.view ?? {}) }, d = []; let last = performance.now(); const t0 = last; const f = () => { const now = performance.now(); d.push(now - last); last = now; try { if (Number.isFinite(v0.x)) m.setView({ x: v0.x + 20 * Math.sin((now - t0) / 500), y: v0.y, zoom: v0.zoom }, { ms: 0 }); } catch { /* */ } if (now - t0 < secs * 1000) requestAnimationFrame(f); else { d.shift(); d.sort((a, b) => a - b); res({ mean: Math.round(d.reduce((a, b) => a + b, 0) / d.length * 10) / 10, p95: Math.round(d[Math.floor(d.length * 0.95)] * 10) / 10, n: d.length }); } }; requestAnimationFrame(f); }), 6));
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  runs.sort((a, b) => a.mean - b.mean);
+  perf = { cpu: Number(opt.perf), median: runs[1], runs, work: await page.evaluate(() => globalThis.__wyllsBldWork?.stats?.() ?? null) };
+  say('perf', JSON.stringify(perf));
+}
+const out = { perf, tag: TAG, size: opt.size, lang: opt.lang, mode: opt.mode || 'default', zoom0, orders, look: before, fxCount: { t0: fx0, t3s: fx1, t8s: fx2 }, problems };
 say(JSON.stringify(out, null, 1));
 if (opt.shots) writeFileSync(`${opt.shots}/${TAG}-probe.json`, JSON.stringify(out, null, 2));
 await context.close(); await browser.close();
