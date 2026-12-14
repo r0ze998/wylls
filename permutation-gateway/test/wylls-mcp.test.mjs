@@ -14,7 +14,8 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { scanOutput, TOOLS as PORT_TOOLS, AGENT_LABEL } from '../screens/warport-schema.mjs';
-import { parseArgs } from '../mcp/wylls-mcp.mjs';
+import { parseArgs, createWyllsMcp } from '../mcp/wylls-mcp.mjs';
+import { createHeadlessMatch } from '../mcp/headless-match.mjs';
 
 const SERVER = fileURLToPath(new URL('../mcp/wylls-mcp.mjs', import.meta.url));
 const PLANTED = 'planted-secret-token-7b1e0c9a3f';
@@ -290,6 +291,43 @@ test('--clock realtime: parity:true, a turn counts down in real ms, commit does 
     const { out: s2 } = await srv.call('get_match_state', {});
     assert.ok(s2.match.turn - s.match.turn <= 1, 'the world did not jump ahead');
   } finally { await srv.stop(); }
+});
+
+test('realtime, an injected fast clock (the server in this process): after the end, get_match_state / get_match_result / get_match_events answer the same over many simulated minutes (Q-VMCP7B-1)', async () => {
+  const play = async stepMs => {
+    let fake = 0, id = 0;
+    const mcp = createWyllsMcp({ match: createHeadlessMatch({ seed: 4, nation: 1, clock: 'realtime', realNow: () => fake }) });
+    const call = async (name, args = {}) => {
+      const msg = await mcp.handle({ jsonrpc: '2.0', id: ++id, method: 'tools/call', params: { name, arguments: args } });
+      assert.ok(msg.result, JSON.stringify(msg.error));
+      assert.deepEqual(scanOutput(msg.result.structuredContent), []);
+      assert.deepEqual(JSON.parse(msg.result.content[0].text), msg.result.structuredContent);
+      return msg.result.structuredContent;
+    };
+    let s, calls = 0;
+    while (!(s = await call('get_match_state', { detail: 'full' })).result) { fake += stepMs; assert.ok(++calls < 500); }
+    const r = await call('get_match_result'), e = await call('get_match_events', {});
+    assert.equal(r.ended, true);
+    assert.equal(s.match.clock, 'realtime');
+    assert.equal(s.match.parity, true);
+    assert.equal(s.match.phase, 'ended');
+    assert.ok(r.turn <= s.match.turn && s.match.turn <= s.match.turnsTotal + 2, `the state's turn ${s.match.turn} is the end's (the result's ${r.turn} of ${s.match.turnsTotal}), not the running clock's`);
+    const from = fake;
+    for (let i = 0; i < 60; i++) {
+      fake += 73_009;
+      assert.deepEqual(await call('get_match_state', { detail: 'full' }), s);
+      assert.deepEqual(await call('get_match_result'), r);
+      assert.deepEqual(await call('get_match_events', {}), e);
+    }
+    assert.ok(fake - from > 70 * 60_000, 'over 70 simulated minutes');
+    assert.deepEqual(await call('get_match_events', { waitForTurn: true, timeoutMs: 15_000 }), e, 'a waiting read answers at once');
+    const late = await call('submit_orders', { requestId: 'after-the-end-1', turn: s.match.turn, orders: [{ kind: 'harvest' }], commit: true });
+    assert.equal(late.refused[0].code, 'MatchEnded');
+    return { s, r, last: { ...e.events.at(-1), seq: 0 }, turn: e.turn, phase: e.phase };
+  };
+  // a caller every turn and a caller silent across the end read the same ended match
+  const a = await play(12_000), b = await play(300 * 12_000);
+  assert.deepEqual(b, a);
 });
 
 test('arguments: bad ones exit 2 with the usage on stderr (nothing on stdout); parseArgs', async () => {

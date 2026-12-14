@@ -36,13 +36,20 @@ export function lockstepClock(w0 = WALL0) {
   return { kind: 'lockstep', now: () => w, advance(ms) { w += ms; }, set(x) { w = x; } };
 }
 /**
- * A realtime clock: the wall runs with `realNow()` (ms) from WALL0. `sleep(ms)` waits (get_match_events waitForTurn).
+ * A realtime clock: `real()` runs with `realNow()` (ms) from WALL0. `sleep(ms)` waits (get_match_events waitForTurn).
  * Before the match is joined, `advance` moves it on too (the opening's +4 s / +6 s), as an offset.
+ *
+ * `now()` is the WORLD's wall: `real()` until a Port takes it over, then the reading the Port last pinned (`pin(w)`: the
+ * Port brings the world up to the real clock itself, a turn at a time, so that it sees the match end where it ends), and
+ * for good the reading the match ended at (`stop(w)`; `stopped()`): a world that is over does not run on with the real
+ * clock (Q-VMCP7B-1, owner r0ze 2026-12-13 22:56). One clock, one world: every Port on it shares the pin and the stop.
  */
 export function realtimeClock(realNow = () => Date.now(), w0 = WALL0) {
   const start = realNow();
-  let off = 0;
-  return { kind: 'realtime', now: () => w0 + off + (realNow() - start), advance(ms) { off += ms; }, set(x) { off = x - w0 - (realNow() - start); },
+  let off = 0, pinned = null, over = false;
+  const real = () => w0 + off + (realNow() - start);
+  return { kind: 'realtime', real, now: () => pinned ?? real(), advance(ms) { off += ms; }, set(x) { off = x - w0 - (realNow() - start); },
+    pin(w) { if (!over) pinned = w; }, stop(w) { if (!over) { pinned = w; over = true; } }, stopped: () => over,
     sleep: ms => new Promise(r => setTimeout(r, ms)) };
 }
 

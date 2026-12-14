@@ -48,7 +48,15 @@ All inputs are closed: `additionalProperties: false`, and an unknown field is `B
 | `lockstep` (default) | only when you end your turn: `submit_orders {commit: true}` (an empty `orders` is allowed with `commit`) | `false`: the agent had unlimited time, so the match never counts for a prize, a ranking or an official result hash | local play, scripts, development |
 | `realtime` | with real time, 12 s a turn. The world catches up on every call. `commit` is ignored. In a turn's last 500 ms, acting is `TurnClosed`. `get_match_events {waitForTurn: true}` waits for the next turn. | `true` | the human seat's conditions |
 
-Known limit of `realtime` (verify-mcp-pr7b, a follow-up before PR 8): the world keeps running with the real clock after the match is over. `winners`, `outcome`, `turn`, the pot and `resultHash` stay as they were at the end. But `get_match_result` `ranks` (`tiles`, `frac`), and `get_match_state` `turn` and `stateHash`, are read from the running world, so they move on after the end, and a client that was silent across the end reads other `ranks` than one that asked at the end. `lockstep` has no such drift: the world stops at the end.
+**The end of the match stops the world, on both clocks.** Once the result is in, the Port's view stands still: `get_match_state` (`turn`, `stateHash`, `phase: ended`, `msLeftInTurn`), `get_match_result` (`ranks` with `tiles` and `frac`, the pot, `resultHash`) and `get_match_events` answer the ended match, the same on every later call, however long the real clock runs.
+
+- In `realtime` the Port brings the world up to the real clock itself, a turn at a time, and stops the world's clock at the first of its turn points where the result is in. These are the same points a `lockstep` Port stops at, one whole turn apart.
+- A client that was silent across the end therefore reads the same state and the same result as one that asked every turn. (The news list's order and numbering still follow when the client looked; it ends on the same `match-ended`.)
+- With the same seed and the same inputs at the same times, `realtime` and `lockstep` give the same result, `resultHash` included. Their `stateHash` values differ, because the state names its clock and its `parity`.
+- The state's `turn` at the end is the turn in which the Port saw the result. It was two turns after the result's own `turn` (the turn the win was made in) in every match measured: 46 `lockstep` matches ended by a win (seeds 1 to 8, each of the six seats, no orders), and the same in `realtime` for the 6 of them that were also played there.
+- The turn limit, `realtime`: a match that reaches the limit without a win ends as `timeout`. The result's `turn` is 75 and the state's `turn` is 77 (seed 5, nation 2, no orders; the same for every call pattern).
+- The turn limit, `lockstep`, a known limit (verify-mcp-realtime-end; so since PR 7A, not changed by the realtime stop): such a match does not end. The tools' `turn` argument stops at 75, so at turn 76 a `commit` is `BadRequest` (`hint: turn`), the world cannot move on to the turn where the time-out is seen, and `get_match_result` keeps answering `ended: false`. This was 2 of 48 matches measured (seeds 1 and 5, nation 2, no orders).
+- For the same reason, when the state's `turn` at the end is above 75, an act sent with that `turn` is `BadRequest`, not `MatchEnded`. With a `turn` of 75 or less it is `MatchEnded`. Nothing reaches the world either way.
 
 Prize tables will be realtime only. That is PR 8 and not built: seat authorisation, session keys and collusion guards.
 
@@ -63,6 +71,7 @@ Prize tables will be realtime only. That is PR 8 and not built: seat authorisati
 - **Masking.** The state is masked: no persona and no human or AI.
 - **Errors.** `BadRequest` covers a missing or other `share_pct`, an unknown field and a bad detail. A refusal is not an error. Also tested: replay and conflict by `requestId`, `StaleTurn`, an unknown tool or method, a parse error and an invalid request.
 - **Clock and arguments.** `--clock realtime` gives `parity: true` and the real-ms countdown. Bad arguments exit with code 2.
+- **The end in realtime.** With an injected fast clock (the server's logic in the test's own process), a caller every turn and a caller silent across the end read the same ended match, and state, result and events stay identical over 70 simulated minutes.
 
 The Port's own tests are `test/wylls-mcp-port.test.mjs` (PR 7A).
 

@@ -26,7 +26,7 @@ const ids = () => { let k = 0; return () => `req-${String(++k).padStart(6, '0')}
  * nearest rival flag castle, offers Borealis an alliance at 35 % at T12, takes any alliance offer of 35 %+, says thanks,
  * then commits. `seen(out)` gets every output (the whitelist scan). → the per-turn stateHashes and the result.
  */
-async function playAgent(port, { seen = () => {}, until = 200 } = {}) {
+async function playAgent(port, { seen = () => {}, until = 200, tick = () => {} } = {}) {
   const R = ids(), hashes = [];
   for (let k = 0; k < until; k++) {
     const s = port.state();
@@ -50,6 +50,7 @@ async function playAgent(port, { seen = () => {}, until = 200 } = {}) {
     if (T === 20) seen(await port.diplomacy({ requestId: R(), turn: T, action: { op: 'say', phrase: 12, emoji: 'pray' } }));
     if (T === 30) seen(port.pin({ requestId: R(), turn: T, nation: 1, guess: 'oathkeeper' }));
     seen(await port.submit({ requestId: R(), turn: T, orders: [], commit: true }));
+    tick();
   }
   const result = await port.result();
   seen(result);
@@ -169,6 +170,89 @@ test('TurnClosed in the turn\'s last ms (realtime, injected clock); the next tur
   assert.equal(ok.ok, true);
   assert.equal(ok.nextTurn, undefined, 'realtime ignores commit');
   assert.equal(m.port.state().match.turn, T + 1);
+});
+
+/** A state without what tells the clock (lockstep / realtime, parity, the real ms, the hash over them): the world's part. */
+const worldPart = s => ({ ...s, match: { ...s.match, clock: null, parity: null, msLeftInTurn: null, stateHash: null } });
+
+test('realtime: the world stops at the match\'s end — state, result and events stay the same over many simulated minutes, whatever the call pattern (Q-VMCP7B-1)', async () => {
+  const TURN = 12_000;
+  // lockstep, the same seed, no orders: what the ended match is
+  const L = await createHeadlessMatch({ seed: 3, nation: 0 }), R = ids();
+  let ls;
+  while (!(ls = L.port.state('full')).result) await L.port.submit({ requestId: R(), turn: ls.match.turn, orders: [], commit: true });
+  const lr = await L.port.result(), le = await L.port.events({});
+  assert.equal(lr.ended, true);
+  // realtime, an injected clock: a call every turn, every 5 turns, in the middle of turns, and one call after 200 silent turns
+  const ends = [];
+  for (const [name, stepMs] of [['every turn', TURN], ['every 5 turns', 5 * TURN], ['mid-turn', 7_300], ['silent across the end', 200 * TURN]]) {
+    let fake = 0;
+    const m = await createHeadlessMatch({ seed: 3, nation: 0, clock: 'realtime', realNow: () => fake });
+    let s, calls = 0;
+    while (!(s = m.port.state('full')).result) { fake += stepMs; assert.ok(++calls < 2_000, name); }
+    const at = fake;
+    const r = await m.port.result(), e = await m.port.events({}), log = m.port.inputs();
+    assert.equal(m.clock.stopped(), true, `${name}: the clock is stopped`);
+    assert.equal(s.match.phase, 'ended');
+    // the ended match is lockstep's: the same world part of the state, the same result (ranks, hash, all of it), the same news
+    assert.deepEqual(worldPart(s), worldPart(ls), `${name}: the state at the end is lockstep's`);
+    assert.deepEqual(r, lr, `${name}: the result is lockstep's`);
+    // (the news is built as the Port looks at the world, so its order and numbering follow the caller's pattern: a call
+    //  every turn reads lockstep's own list; every pattern ends on the same match-ended)
+    if (stepMs === TURN) assert.deepEqual(e.events, le.events, `${name}: the news is lockstep's`);
+    assert.deepEqual({ ...e.events.at(-1), seq: 0 }, { ...le.events.at(-1), seq: 0 }, `${name}: the last news`);
+    assert.equal(e.events.at(-1).kind, 'match-ended');
+    assert.equal(e.turn, le.turn);
+    // … and it stays: 90 simulated minutes of calls (uneven steps, a turn's last ms among them)
+    for (let i = 0; i < 90; i++) {
+      fake += i % 7 === 0 ? TURN - 100 : 61_337;
+      assert.deepEqual(m.port.state('full'), s, `${name}: state after ${fake - at} ms`);
+      assert.deepEqual(m.port.state(), m.port.state('compact'));
+      assert.equal(m.port.state().match.stateHash, s.match.stateHash);
+      assert.deepEqual(await m.port.result(), r, `${name}: result after ${fake - at} ms`);
+      assert.deepEqual(await m.port.events({}), e, `${name}: events after ${fake - at} ms`);
+    }
+    assert.ok(fake - at > 60 * 60_000, 'over an hour of simulated time');
+    // a waiting read answers at once, an act is MatchEnded, and nothing reached the world
+    assert.deepEqual(await m.port.events({ waitForTurn: true, timeoutMs: 15_000 }), e);
+    assert.equal((await m.port.submit({ requestId: R(), turn: s.match.turn, orders: [{ kind: 'harvest' }] })).refused[0].code, 'MatchEnded');
+    assert.equal((await m.port.diplomacy({ requestId: R(), turn: s.match.turn, action: { op: 'say', phrase: 7 } })).refused[0].code, 'MatchEnded');
+    assert.deepEqual(m.port.inputs(), log, `${name}: the input log (and its end wall) did not move`);
+    assert.equal(m.live.summary().turn, m.live.goal().posted + s.match.turn, `${name}: the world itself stands at the end`);
+    ends.push({ name, hash: s.match.stateHash, w: log.w });
+    // the log replays to the same stopped world
+    if (stepMs === TURN) {
+      const fresh = await replayWorld(3);
+      await replayPort(fresh.live, log, fresh.clock);
+      assert.equal(canonical(fresh.live.summary()), canonical(m.live.summary()));
+    }
+  }
+  // every call pattern stops at the same wall with the same stateHash (it differs from lockstep's only by the clock's name and parity)
+  for (const x of ends) { assert.equal(x.hash, ends[0].hash, x.name); assert.equal(x.w, ends[0].w, x.name); }
+  assert.equal(ends[0].w, L.port.inputs().w, 'the wall the world stops at is the one lockstep stops at');
+  assert.notEqual(ends[0].hash, ls.match.stateHash);
+});
+
+test('realtime with orders (the scripted agent, a call set every turn) ends as lockstep does, and stays; a clock that cannot be pinned keeps running (the old behaviour)', async () => {
+  const a = await createHeadlessMatch({ seed: 5, nation: 2 });
+  const A = await playAgent(a.port);
+  let fake = 0;
+  const b = await createHeadlessMatch({ seed: 5, nation: 2, clock: 'realtime', realNow: () => fake });
+  const B = await playAgent(b.port, { tick: () => { fake += 12_000; } });
+  assert.equal(A.result.ended, true);
+  assert.deepEqual(B.result, A.result, 'the same inputs at the same walls: the same result, resultHash and ranks');
+  assert.equal(B.hashes.length, A.hashes.length);
+  const end = b.port.state('full');
+  assert.deepEqual(worldPart(end), worldPart(a.port.state('full')));
+  for (let i = 0; i < 40; i++) { fake += 97_001; assert.deepEqual(b.port.state('full'), end); assert.deepEqual(await b.port.result(), B.result); }
+  // (a realtime clock without real / pin / stop — not headless-match's — is followed as before: the world is not stopped)
+  let t = 0;
+  const C = realtimeClock(() => t), plain = { kind: 'realtime', now: C.real, advance: C.advance, sleep: C.sleep };
+  const c = await createHeadlessMatch({ seed: 3, nation: 0, clock: plain });
+  let s;
+  while (!(s = c.port.state()).result) t += 12_000;
+  t += 50 * 12_000;
+  assert.equal(c.port.state().match.turn, s.match.turn + 50);
 });
 
 test('OrderCap: maxOrdersPerTurn per seat per turn (orders + diplomatic actions; refused ones count; pins do not)', async () => {
