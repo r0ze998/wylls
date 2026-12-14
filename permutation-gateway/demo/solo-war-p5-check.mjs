@@ -220,7 +220,7 @@ check(cards.slice(1).every(c => c.p === truth[c.n]), 'each AI card holds the wor
 const allyCard = cards.findIndex(c => c.ally);
 check(allyCard === -1 || allyCard === 5, `the ally (if any) last (${allyCard === -1 ? 'no ally' : `nation ${cards[allyCard].n}`})`);
 const honest = await page.locator('#demo-result .dw-honest').innerText();
-check(JA ? /他の5カ国はすべてAI/.test(honest) : /all 5 other nations were AI/.test(honest), `honest: "${honest}"`);
+check(JA ? honest === '仮面が外れました。' : honest === 'The masks are off.', `honest: "${honest}"`);
 // the parts run one after the other: wait for the timelapse's last turn, scrolling the card to each part (a phone)
 for (const p of ['timeline', 'lapse']) await page.locator(`#demo-result [data-dw-part="${p}"]`).scrollIntoViewIfNeeded().catch(() => {});
 let doneAt = null, midShot = false;

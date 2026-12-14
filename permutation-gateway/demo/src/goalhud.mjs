@@ -141,10 +141,10 @@ export const TEXT = {
     // (item 25-2: the bridge into the real world — plain words only: frontier/realworld.mjs)
     realLine: 'The same six nations, shared with other rulers, in a world that never ends.',
     realGo: 'Join the real world',
-    // (solo-war-p1, wylls-solo-mvp-handoff.md PR 1 + §2.3: the war mode's strip and time-up — the solo war says plainly that
-    //  the other nations are AI; Q-UX-2 "don't say AI" holds outside the war only)
+    // The war's strip. Who rules the other nations is hidden until the Mask-Off: the line counts the turns and does not
+    // name a person, a built-in ruler, or a ruler someone brought.
     war: {
-      top: left => `Practice war: the other 5 nations are all AI · ${left} ${left === 1 ? 'turn' : 'turns'} left`,
+      top: left => `Rivals stay masked until the end · ${left} ${left === 1 ? 'turn' : 'turns'} left`,
       row: { territory: (k, need) => `Castles ${k}/${need}`, science: (k, need) => `Science ${k}/${need}`, economy: pct => `Great Work ${pct}%`, exploration: (held, hold) => `Marker ${held}/${hold}`, diplomacy: (k, need) => `Council ${k}/${need}` },
       leads: n => `${n} leads`, nobody: 'nobody yet', you: 'you',
       guardsIn: n => `Castle guards leave in ${n} ${n === 1 ? 'turn' : 'turns'}`,
@@ -510,7 +510,7 @@ export const TEXT = {
     realLine: '同じ六つの国を、ほかの領主たちと分け合う、終わらない世界があります。',
     realGo: '本物の世界に参加する',
     war: {
-      top: left => `練習戦：他の5カ国はすべてAI · 残り${left}ターン`,
+      top: left => `相手の正体は最後まで伏せたまま · 残り${left}ターン`,
       row: { territory: (k, need) => `旗城 ${k}/${need}`, science: (k, need) => `科学 ${k}/${need}`, economy: pct => `大事業 ${pct}%`, exploration: (held, hold) => `マーカー ${held}/${hold}`, diplomacy: (k, need) => `評議会 ${k}/${need}` },
       leads: n => `首位 ${n}`, nobody: 'まだ誰も', you: 'あなた',
       guardsIn: n => `旗城の守備隊が退くまで${n}ターン`,

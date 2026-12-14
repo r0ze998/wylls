@@ -107,8 +107,34 @@ export function attachPacts(ctx) {
     const r = ctx.scriptMarch(H, id, pv, pv.entries[i], { p: c.p, q: c.q, tile: c.tile }, b, t);
     PACT.log.push({ kind: 'joint', bell: b, a: j.b, b: j.a, joint: j.id, castle: j.castle, march: r.ok ? r.arrive : null, code: r.ok ? null : r.code ?? null });
   }
+  /**
+   * One queued order of a held seat, applied on the turn step (the same moment the personas act). `body` is the cleaned
+   * order from personaworld (numbers and a closed `do` only). The same judges as the player's own POST.
+   */
+  function actAs(nation, body, b, t) {
+    const op = body.do, to = Number(body.to), num = x => (x === undefined || x === null || x === '' ? NaN : Number(x));
+    let r;
+    if (op === 'offer') r = PA.offer(PACT, { from: nation, to, kind: body.kind, bell: b, share: body.share_pct ?? null });
+    else if (op === 'joint') r = PA.offer(PACT, { from: nation, to, kind: 'joint', bell: b, castle: num(body.castle), arrive: num(body.arrive), castles: GOAL.castles.map(c => c.nation) });
+    else if (op === 'accept' || op === 'decline') r = PA.answer(PACT, { id: num(body.offer), by: nation, yes: op === 'accept', bell: b });
+    else if (op === 'extend' || op === 'betray') {
+      const id = Number.isInteger(num(body.pact)) ? num(body.pact) : PA.pactOf(PACT, nation, to, b)?.id ?? NaN;
+      r = op === 'extend' ? PA.extend(PACT, { id, by: nation, bell: b }) : PA.betray(PACT, { id, by: nation, bell: b });
+    } else if (op === 'gift') {
+      const H = villageOf(nation);
+      r = !H || PACT.ended ? no(PACT.ended ? 'Over' : 'BadData') : giftFrom(H, to, Number(body.troops ?? 0), Number(body.goods ?? 0), b, t);
+    } else if (op === 'say') {
+      const at = body.to === undefined ? null : to;
+      r = PACT.ended ? no('Over') : PA.say(PACT, { from: nation, to: at, phrase: body.phrase, bell: b });
+      if (r.ok) PS.heard(nation, at, body.phrase, b);
+    } else r = no('BadData');
+    if (r?.joint) jointMarch(r.joint, b, t);
+    peace(b);
+    return r;
+  }
   /** The persona AIs (PR 3): `rec` is the world's goal record now (their threats read it). */
-  const PS = attachPersonas(ctx, PACT, { jointMarch });
+  let PS;
+  PS = attachPersonas(ctx, PACT, { jointMarch, actAs });
   // (solo-war-p5, handoff PR 5 "war.frames()") The territory timelapse of the result screen, recorded INSIDE the world: after
   // every resolve (the world's own step at its fixed time — a replay makes the same frames), the land's owners that changed
   // since the last frame, `[p, q, tile, owner]` (255: nobody), and the threat levels first reached this turn (near / check,
@@ -142,7 +168,11 @@ export function attachPacts(ctx) {
       const me = ME.faction, to = Number(body?.to), num = x => (x === undefined || x === null || x === '' ? NaN : Number(x));
       let r;
       // (Pot PR 2: an alliance offer names its share, `share_pct` 20 / 35 / 50 — a number; missing or any other value: BadShare)
-      if (op === 'offer') r = PA.offer(PACT, { from: me, to, kind: body?.kind === 'joint' ? 'bad' : body?.kind, bell: b, share: body?.share_pct ?? null });
+      // A rival seat claimed by a ruler someone brought (the local bridge). `hold` stops that seat's persona; `seat`
+      // queues one of its orders for the next turn step. Neither names the ruler, and neither is a button on the page.
+      if (op === 'hold') r = PS.hold(Number(body?.nation));
+      else if (op === 'seat') r = PS.queue(Number(body?.nation), body, b);
+      else if (op === 'offer') r = PA.offer(PACT, { from: me, to, kind: body?.kind === 'joint' ? 'bad' : body?.kind, bell: b, share: body?.share_pct ?? null });
       else if (op === 'joint') r = PA.offer(PACT, { from: me, to, kind: 'joint', bell: b, castle: num(body?.castle), arrive: num(body?.arrive), castles: GOAL.castles.map(c => c.nation) });
       else if (op === 'accept' || op === 'decline') r = PA.answer(PACT, { id: num(body?.offer), by: me, yes: op === 'accept', bell: b });
       else if (op === 'extend' || op === 'betray') {
@@ -159,7 +189,7 @@ export function attachPacts(ctx) {
       return { ...r, turn: b };
     },
     /** The order's name in the world's orders ('Pact:' + a known op). */
-    orderName: body => `Pact:${PA.OPS.includes(body?.op) ? body.op : 'bad'}`,
+    orderName: body => (body?.op === 'hold' || body?.op === 'seat' ? `Seat:${body.op === 'hold' ? 'hold' : (typeof body.do === 'string' && /^[a-z]{1,12}$/.test(body.do) ? body.do : 'bad')}` : `Pact:${PA.OPS.includes(body?.op) ? body.op : 'bad'}`),
     /**
      * The turn's pacts (the npc step): offers lapse, pacts end (T60: all of them), the joint attacks are judged; then the
      * AI nations as their personas (screens/personaworld.mjs).

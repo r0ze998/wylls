@@ -96,7 +96,8 @@ if (PARTS.has('strip') || PARTS.has('guards') || PARTS.has('win')) {
   await skipUntil(page, g => g.war && g.war.T >= 3, 10);
   await page.locator('#demo-goal ol.dg-war').waitFor({ state: 'visible', timeout: 15_000 });
   const top = await page.locator('#demo-goal .dg-war-top').innerText();
-  check(opt.lang === 'ja' ? /練習戦：他の5カ国はすべてAI · 残り\d+ターン/.test(top) : /Practice war: the other 5 nations are all AI · \d+ turns left/.test(top), `the war's top line: "${top}"`);
+  check(opt.lang === 'ja' ? /相手の正体は最後まで伏せたまま · 残り\d+ターン/.test(top) : /Rivals stay masked until the end · \d+ turns left/.test(top), `the war's top line: "${top}"`);
+  check(!/AI|人工知能/.test(top), `the top line does not name a controller: "${top}"`);
   check(await page.locator('#demo-goal li[data-dg-war-path]').count() === 5, 'five path rows');
   check(await page.locator('#demo-goal.folded').count() === 1, 'the war card starts folded (the strip stands, the long card one Show away)');
   await sleep(1500);

@@ -30,7 +30,9 @@ const PATHS = {
 export const RESULT_TEXT = {
   en: {
     reveal: 'Mask-Off: who ruled the other nations?',
-    honest: 'A practice war: all 5 other nations were AI.',
+    honest: 'The masks are off.',
+    // A seat someone brought a ruler into. The built-in rulers keep the personality line below.
+    agentCard: n => `${n} — Outside AI`,
     // (Pot PR 5) the masked front, the rate change on the back, the rate part
     masked: 'Masked', rates: 'Alliance record, turn by turn', ratesNote: 'Each seat\'s rate of alliances kept: its past matches plus this war\'s alliances as they ended.',
     change: (a, b) => (Number.isInteger(a.rate) && Number.isInteger(b.rate) ? `kept ${a.rate}% → ${b.rate}% · ${a.matches} → ${b.matches} matches`
@@ -55,7 +57,8 @@ export const RESULT_TEXT = {
   },
   ja: {
     reveal: '仮面が外れる：他の国を治めていたのは？',
-    honest: '練習戦：他の5カ国はすべてAIでした。',
+    honest: '仮面が外れました。',
+    agentCard: n => `${n} — 持ち込まれた相手`,
     masked: '仮面', rates: '履行率の変化', ratesNote: '各席の同盟履行率：これまでの試合に、この戦争で終わった同盟を足したもの。',
     change: (a, b) => (Number.isInteger(a.rate) && Number.isInteger(b.rate) ? `履行率${a.rate}% → ${b.rate}%・${a.matches} → ${b.matches}戦`
       : Number.isInteger(b.rate) ? `${a.matches} → ${b.matches}戦・履行率${b.rate}%` : `${a.matches} → ${b.matches}戦・同盟なし`),
@@ -98,16 +101,18 @@ export const EVENT_MARKS = Object.freeze({ pact: '∞', truce: '∥', extend: '�
  * truth, the player's pin and whether it hit; the persona no nation was dealt; the score. `personas[n]`: the world's
  * persona(n) for n = 0..5 (null for the player's nation). `guess`: the pin state (guesspin.mjs). `log`: the full pact log.
  */
-export function revealModel({ me, personas, guess, log = [], hist = null }) {
+export function revealModel({ me, personas, rulers = null, guess, log = [], hist = null }) {
+  const kindOf = n => (Array.isArray(rulers) && (rulers[n] === 'agent' || rulers[n] === 'builtin' || rulers[n] === 'human') ? rulers[n] : null);
   const truth = {};
-  for (let n = 0; n < NATIONS; n++) if (n !== me && personas?.[n]) truth[n] = personas[n];
+  // A brought-in seat has no persona to score: the card names it on its own, and a personality pin cannot match it.
+  for (let n = 0; n < NATIONS; n++) if (n !== me && kindOf(n) !== 'agent' && personas?.[n]) truth[n] = personas[n];
   const ally = allyOf(log, me);
   const scheme = schemeOf(guess);
   const cards = [];
   for (let n = 0; n < NATIONS; n++) {
     if (n === me) continue;
-    const pin = pinOf(guess, n), real = truth[n] ?? null;
-    cards.push({ nation: n, persona: real, pin, hit: pin === '?' || real === null ? null : pin === real, ally: n === ally, ...(hist?.[n] ? { rep: { from: hist[n].from, to: hist[n].to } } : {}) });
+    const pin = pinOf(guess, n), brought = kindOf(n) === 'agent', real = brought ? null : (truth[n] ?? null);
+    cards.push({ nation: n, persona: real, kind: brought ? 'agent' : 'builtin', pin, hit: brought || pin === '?' || real === null ? null : pin === real, ally: n === ally, ...(hist?.[n] ? { rep: { from: hist[n].from, to: hist[n].to } } : {}) });
   }
   // (Pot PR 5, spec ch.3: 「推理ピンを置いた国から札がめくれる」 — the nations the player pinned turn first, then the rest; the
   //  ally stays the LAST card (spec ch.3 ⑤ 「同盟相手は最後にめくる」), pinned or not — Q-POT5-3 ★)
@@ -226,8 +231,9 @@ export function revealHtml(m, l = 'en', { name = n => String(n), flag = () => ''
     // (Pot PR 5: the front is the MASKED seat — the ivory half-mask, the rate and matches it carried into this war — and the
     //  pin the player put on it; the back, the persona, the pin's answer and the rate's change)
     const front = `<div class="dw-face dw-front" aria-hidden="true"><span class="dw-flag">${flag(c.nation)}</span><b>${esc(name(c.nation))}</b><span class="dw-mask">${maskSvg(34)}</span><small class="dw-mrep">${esc(c.rep ? repLong(c.rep.from, l) : t.masked)}</small>${c.pin !== '?' ? `<small class="dw-mpin">${esc(t.guess(w(c.pin)))}</small>` : ''}</div>`;
-    const back = `<div class="dw-face dw-back"><span class="dw-flag">${flag(c.nation)}</span><b>${esc(t.card(name(c.nation), c.persona ? w(c.persona) : '?'))}</b>${c.ally ? `<small class="dw-ally">∞ ${esc(t.ally)}</small>` : ''}<small class="dw-pin" data-dw-hit="${c.hit === null ? 'none' : c.hit}">${mark} ${esc(c.pin === '?' ? t.noGuess : t.guess(w(c.pin)))} <span class="dw-sr">(${esc(verdict)})</span></small>${chg}</div>`;
-    return `<li class="dw-card" style="--i:${i}" data-dw-nation="${c.nation}" data-dw-persona="${esc(c.persona ?? '')}"${c.ally ? ' data-dw-ally="1"' : ''}${c.pin !== '?' ? ' data-dw-pinned="1"' : ''}>${front}${back}</li>`;
+    const who = c.kind === 'agent' ? t.agentCard(name(c.nation)) : t.card(name(c.nation), c.persona ? w(c.persona) : '?');
+    const back = `<div class="dw-face dw-back"><span class="dw-flag">${flag(c.nation)}</span><b>${esc(who)}</b>${c.ally ? `<small class="dw-ally">∞ ${esc(t.ally)}</small>` : ''}<small class="dw-pin" data-dw-hit="${c.hit === null ? 'none' : c.hit}">${mark} ${esc(c.pin === '?' ? t.noGuess : t.guess(w(c.pin)))} <span class="dw-sr">(${esc(verdict)})</span></small>${chg}</div>`;
+    return `<li class="dw-card" style="--i:${i}" data-dw-nation="${c.nation}" data-dw-kind="${c.kind}" data-dw-persona="${esc(c.persona ?? '')}"${c.ally ? ' data-dw-ally="1"' : ''}${c.pin !== '?' ? ' data-dw-pinned="1"' : ''}>${front}${back}</li>`;
   };
   return `<section class="dw-part dw-reveal" data-dw-part="reveal" aria-labelledby="dw-reveal-h"><h3 id="dw-reveal-h">${esc(t.reveal)}</h3><p class="dw-honest">${esc(t.honest)}</p>
 <ol class="dw-cards">${m.cards.map(card).join('')}</ol>${m.missing.length ? `<p class="dw-missing" data-dw-missing="${esc(m.missing.join(','))}">${esc(t.missing(m.missing.map(w).join(', ')))}</p>` : ''}

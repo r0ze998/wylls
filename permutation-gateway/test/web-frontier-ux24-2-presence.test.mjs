@@ -174,18 +174,13 @@ test('the demo\'s own modules (its HUD and the sample world it bundles) say "AI"
   const world = ['liveworld', 'demogoal', 'travelers', 'territory', 'world', 'claimsworld', 'kernel', 'rules'].map(f => path.join(ROOT, `permutation-gateway/screens/${f}.mjs`));
   assert.deepEqual(hits([...demo, ...world]).filter(h => !WAR_ONLY.some(a => h.file === a.file && h.text.includes(a.has))), []);
 });
-/** (solo-war-p1) The war mode's top line says the other nations are AI: the handoff (wylls-solo-mvp-handoff.md §2.3, owner
- *  r0ze 2026-12-12) overrides Q-UX-2 in the war only — the line is drawn only when the world record has a `war` field (?war=1). */
+/** The Mask-Off (the result screen, after the match, ?war=1 only) is the one place a war names who ruled a seat.
+ *  During the match the strip and the entrance do not. The guess pin's Phase 1 scheme names HUMAN / AI only with
+ *  ?guess=identity on top of the war. */
 const WAR_ONLY = [
-  { file: 'permutation-gateway/demo/src/goalhud.mjs', has: 'Practice war: the other 5 nations are all AI', why: 'goalhud warStripHtml, ?war=1 only' },
-  { file: 'permutation-gateway/demo/src/goalhud.mjs', has: '練習戦：他の5カ国はすべてAI', why: 'goalhud warStripHtml, ?war=1 only' },
-  // (solo-war-p5: the war's result screen reveals each AI's persona — "Dunmar — AI “The Opportunist”" — and says again that the
-  //  other five were AI; the guess pin's Phase 1 scheme names HUMAN / AI. warresult-hud.mjs is fetched only with ?war=1, and
-  //  the identity scheme only with ?guess=identity on top of it)
-  { file: 'permutation-gateway/demo/src/warresult.mjs', has: "honest: 'A practice war: all 5 other nations were AI.'", why: 'war result screen, ?war=1 only' },
-  { file: 'permutation-gateway/demo/src/warresult.mjs', has: "honest: '練習戦：他の5カ国はすべてAIでした。'", why: 'war result screen, ?war=1 only' },
-  { file: 'permutation-gateway/demo/src/warresult.mjs', has: 'card: (n, p) => `${n} — AI “${p}”`', why: 'war result screen reveal, ?war=1 only' },
-  { file: 'permutation-gateway/demo/src/warresult.mjs', has: 'card: (n, p) => `${n} — AI『${p}』`', why: 'war result screen reveal, ?war=1 only' },
+  { file: 'permutation-gateway/demo/src/warresult.mjs', has: 'card: (n, p) => `${n} — AI “${p}”`', why: 'Mask-Off: a built-in ruler\'s personality, after the match' },
+  { file: 'permutation-gateway/demo/src/warresult.mjs', has: 'card: (n, p) => `${n} — AI『${p}』`', why: 'Mask-Off: a built-in ruler\'s personality, after the match' },
+  { file: 'permutation-gateway/demo/src/warresult.mjs', has: 'Outside AI', why: 'Mask-Off: a seat someone brought a ruler into, after the match' },
   { file: 'permutation-gateway/demo/src/guesspin.mjs', has: "human: 'HUMAN', ai: 'AI' }", why: 'guess pin identity scheme (Phase 1), ?war=1&guess=identity only' },
 ];
 
@@ -195,14 +190,9 @@ const ALLOWED = [
   { file: 'permutation-server/web/lang/en-frontier-play.mjs', has: 'ruled by people or by AI, the map will not tell you', why: 'the pre-join explainer, English' },
   { file: 'permutation-server/web/lang/en-frontier-play.mjs', has: 'ほかの五つの国の村を治めているのが人かAIかは、地図を見てもわかりません', why: 'the pre-join explainer: its Japanese key in the EN table' },
 ];
-/** (solo-war-p6, verify-solo-war-p6 Q-VSW6-1: the handoff §2.3 overrides Q-UX-2 in the WAR — the solo war says honestly that
- *  the other five nations are AI on its entrance too. Shown only when the world says it is the war: join.mjs warNote, under
- *  `FS.sample?.demo?.war === true` (boot.mjs withDemo `war: WAR`); the classic demo (?classic=1) keeps the explainer above) */
-const WAR_ENTRANCE = [
-  { file: 'permutation-server/web/frontier/screens/join.mjs', has: 'これは練習戦です。ほかの5カ国はすべてAIが治めています。', why: 'join.mjs warNote, the war only' },
-  { file: 'permutation-server/web/lang/en-frontier-play.mjs', has: 'これは練習戦です。ほかの5カ国はすべてAIが治めています。', why: 'the war note: its Japanese key in the EN table' },
-  { file: 'permutation-server/web/lang/en-frontier-play.mjs', has: 'This is a practice war: the other 5 nations are all ruled by AI.', why: 'the war note, English' },
-];
+/** The war's entrance no longer names who rules the other nations (that waits for the Mask-Off). Kept so a later
+ *  edit that puts the word back on the entrance is a deliberate allow-list change, not a silent one. Empty. */
+const WAR_ENTRANCE = [];
 /** Lines of the shared page the walletless demo never shows, each with the gate that keeps it out of the demo. */
 const NOT_IN_DEMO = [
   { file: 'permutation-server/web/frontier/screens/join.mjs', has: 'AIあり', why: 'c.ai: FS.localPlay.aiNations (a local world launcher\'s operator AI residents, Q-LP16-4)' },

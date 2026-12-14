@@ -183,8 +183,8 @@ export function renderNations(FS) {
  * classic demo (?classic=1) keeps its own note, unchanged. The match's length is deadlineLine's (seasonterms.mjs).
  */
 export const warNote = FS => (FS.sample?.demo?.save?.on
-  ? L`国を選ぶだけで始められます。これは練習戦です。ほかの5カ国はすべてAIが治めています。この体験版はブラウザの中だけで動き、進み具合はこのブラウザに保存されます（遊び始めてから、画面上の「最初から」でやり直せます）。`
-  : L`国を選ぶだけで始められます。これは練習戦です。ほかの5カ国はすべてAIが治めています。この体験版はブラウザの中だけで動き、ページを開き直すと最初からになります。`);
+  ? L`国を選ぶだけで始められます。これは練習戦です。ほかの国を治めているのが誰かは、最後まで分かりません。この体験版はブラウザの中だけで動き、進み具合はこのブラウザに保存されます（遊び始めてから、画面上の「最初から」でやり直せます）。`
+  : L`国を選ぶだけで始められます。これは練習戦です。ほかの国を治めているのが誰かは、最後まで分かりません。この体験版はブラウザの中だけで動き、ページを開き直すと最初からになります。`);
 
 /** The guest entry's state for this page (realworld.mjs guestEntry over FS). */
 export const guestOf = FS => guestEntry({ arrival: FS.arrival ?? null, mode: FS.mode, sample: FS.sample ?? null, localPlay: FS.localPlay ?? null, wallet: FS.wallet ?? null, joined: !!FS.citizen || !!FS.resident, sponsor: FS.sponsor ?? null, walletShown: !!FS.guestWallet });

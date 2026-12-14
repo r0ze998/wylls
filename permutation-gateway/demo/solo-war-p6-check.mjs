@@ -117,7 +117,8 @@ const v = of(A.tracked, 'visit');
 check(v.length === 1 && attrsOk(v[0]) && v[0].props.lang === opt.lang && v[0].props.ref === '' && typeof v[0].props.phone === 'boolean', `visit ${JSON.stringify(v[0]?.props)}`);
 { const e = await entrance(page);
   check(e.war === '1' && e.chip === (JA ? '練習戦' : 'Practice war'), `the war's entrance chip: "${e.chip}"`);
-  check(JA ? /これは練習戦です。ほかの5カ国はすべてAIが治めています。/.test(e.note) && /1 試合は75ターン（約15分）です。/.test(e.note) : /This is a practice war: the other 5 nations are all ruled by AI\./.test(e.note) && /A war lasts 75 turns \(about 15 minutes\)\./.test(e.note), `the war's entrance note: ${e.note}`);
+  check(JA ? /これは練習戦です。ほかの国を治めているのが誰かは、最後まで分かりません。/.test(e.note) && /1 試合は75ターン（約15分）です。/.test(e.note) : /This is a practice war\. Who rules each other nation stays hidden until the end\./.test(e.note) && /A war lasts 75 turns \(about 15 minutes\)\./.test(e.note), `the war's entrance note: ${e.note}`);
+  check(!/すべてAI|ruled by AI/.test(e.note), 'the entrance does not say the other nations are AI');
   check(!WALLETISH.test(e.text) && !WALLETISH.test(e.tag ?? ''), `no wallet / token / gas word on the war's entrance (tag: ${e.tag})`);
   check(!/15–25|15〜25|people or by AI|人かAIか/.test(e.text), 'none of the classic demo\'s lines on the war\'s entrance');
   await shot(page, '0-entrance'); }

@@ -47,14 +47,18 @@ export const PERSONA_WAR = Object.freeze({
  * `ctx`: the world's (as attachPacts gets it, with `rec` — the goal record now); `PACT`: the pacts' state; `jointMarch`:
  * attachPacts's own (an AI partner of a joint attack marches). → the hooks attachPacts calls.
  */
-export function attachPersonas(ctx, PACT, { jointMarch }) {
+export function attachPersonas(ctx, PACT, { jointMarch, actAs }) {
   const { WAR, GOAL, R, hostId, provinces, pick, put } = ctx, { ES, MILLI } = R;
   /** The marches' numbers: PERSONA_WAR, under a measurement's `war.persona` overrides (goal-playtest --war-json). */
   const PW = { ...PERSONA_WAR, ...(WAR.persona && typeof WAR.persona === 'object' ? WAR.persona : {}) };
   const S = { minds: null, personas: null, rep: null, cursor: 0, losses: [], holders: null, intents: [], stop: new Map(), leader: null, said: new Set(),
     exile: { done: false, player: null, result: null }, hosts: new Map(), contest: new Map(), road: null, seq: new Map(), log: [], threats: null, pot: null, weigh: [] };
   const roll = (n, ...k) => pick(n, 'persona', ...k);
-  const isAi = n => n !== GOAL.player && n >= 0 && n < NATIONS;
+  // A seat a person brought their own ruler into (the local bridge). It is not played by its persona. The set is empty
+  // unless a saved POST asked for it, so a match with no bridge is the same match as before.
+  const held = new Set();
+  const box = [];
+  const isAi = n => n !== GOAL.player && !held.has(n) && n >= 0 && n < NATIONS;
   const villageOf = n => ctx.all().find(H => H.npc && H.faction === n) ?? null;
   const allied = (a, b, bell) => !!PA.pactOf(PACT, a, b, bell);
 
@@ -368,6 +372,58 @@ export function attachPersonas(ctx, PACT, { jointMarch }) {
     S.pot = { win: PE.winChances(S.threats), rows, shown: rows.map((r, n) => PE.maskedRep(S.rep?.[n] ?? null, r).rate), pay: PE.payChance(T, S.threats, { lastBell: PACT.lastBell, allyBells: PACT.rules.allyBells }) };
   }
 
+  const DO = new Set(['march', 'offer', 'accept', 'decline', 'extend', 'betray', 'say', 'joint', 'gift']);
+  const whole = n => Number.isInteger(n);
+  /** A cleaned order, or null. No free text: numbers and a closed `do` / `kind` only. */
+  function seatOrder(body) {
+    if (!body || !DO.has(body.do)) return null;
+    const to = body.to;
+    if (body.do === 'march') {
+      if (!whole(body.p) || !whole(body.q) || !whole(body.tile) || body.tile < 0) return null;
+      const troops = body.troops === undefined ? null : body.troops;
+      if (troops !== null && (!whole(troops) || troops < 100 || troops > 30000)) return null;
+      return { do: 'march', p: body.p, q: body.q, tile: body.tile, ...(troops !== null ? { troops } : {}) };
+    }
+    if (body.do === 'offer') {
+      if (!whole(to) || to < 0 || to >= NATIONS) return null;
+      if (body.kind === 'ally') return [20, 35, 50].includes(body.share_pct) ? { do: 'offer', kind: 'ally', to, share_pct: body.share_pct } : null;
+      if (body.kind === 'truce') return body.share_pct === undefined ? { do: 'offer', kind: 'truce', to } : null;
+      return null;
+    }
+    if (body.do === 'joint') {
+      if (!whole(to) || !whole(body.castle) || !whole(body.arrive)) return null;
+      return { do: 'joint', to, castle: body.castle, arrive: body.arrive };
+    }
+    if (body.do === 'accept' || body.do === 'decline') return whole(body.offer) ? { do: body.do, offer: body.offer } : null;
+    if (body.do === 'extend' || body.do === 'betray') {
+      if (!whole(to) && !whole(body.pact)) return null;
+      return { do: body.do, ...(whole(to) ? { to } : {}), ...(whole(body.pact) ? { pact: body.pact } : {}) };
+    }
+    if (body.do === 'say') {
+      if (!whole(body.phrase) || body.phrase < 1 || body.phrase > 12) return null;
+      if (to !== undefined && to !== null && (!whole(to) || to < 0 || to >= NATIONS)) return null;
+      return { do: 'say', phrase: body.phrase, ...(whole(to) ? { to } : {}) };
+    }
+    if (body.do === 'gift') {
+      if (!whole(to)) return null;
+      const troops = whole(body.troops) ? body.troops : 0, goods = whole(body.goods) ? body.goods : 0;
+      if (troops < 0 || goods < 0 || (troops === 0 && goods === 0)) return null;
+      return { do: 'gift', to, troops, goods };
+    }
+    return null;
+  }
+  /** Apply queued orders whose bell has come, on this step, before the personas act. */
+  function flush(W, b, t, T) {
+    for (const x of box) {
+      if (x.done || x.at > b) continue;
+      x.done = true;
+      if (x.body.do === 'march') {
+        const troops = Math.max(PW.minTroops, Math.min(budget(T), x.body.troops ?? budget(T)));
+        send(W, x.nation, { p: x.body.p, q: x.body.q, tile: x.body.tile }, troops, b, t, 'seat');
+      } else if (actAs) x.result = actAs(x.nation, x.body, b, t);
+    }
+  }
+
   return {
     /** The personas' turn (after demopact step: `out` its asks). */
     step(b, t, out) {
@@ -387,6 +443,7 @@ export function attachPersonas(ctx, PACT, { jointMarch }) {
       extensions(out.asks, b);
       due(b);
       const W = survey();
+      flush(W, b, t, T);
       for (let n = 0; n < NATIONS; n++) {
         if (!isAi(n)) continue;
         answers(n, b, t, T);
@@ -455,13 +512,39 @@ export function attachPersonas(ctx, PACT, { jointMarch }) {
       return { exileVote: { at, mine: S.exile.player, result: S.exile.result ? { ...S.exile.result, votes: { ...S.exile.result.votes }, counts: [...S.exile.result.counts] } : null },
         // (Pot PR 2: every seat's simulated past — `{rate, matches}`; the player's {null, 0} — the offer line's and PR 5's mask)
         ...(S.rep ? { rep: S.rep.map(x => ({ ...x })) } : {}),
-        ...(GOAL.result && S.personas ? { personas: [...S.personas] } : {}) };
+        ...(GOAL.result && S.personas ? { personas: [...S.personas] } : {}),
+        // Who ruled each seat, only once the match is over (the Mask-Off). Absent while it is being played.
+        ...(GOAL.result ? { rulers: Array.from({ length: NATIONS }, (_, n) => (n === GOAL.player ? 'human' : held.has(n) ? 'agent' : 'builtin')) } : {}) };
     },
     /** (solo-war-p5) The threats of this turn's step (demopersona threatsOf), or null before the first: the result screen's near / check marks. */
     threats: () => S.threats,
     /** A nation's persona — only once the match is over (hidden during the match: PR 5's guess). */
     persona: n => (GOAL.result && S.personas ? S.personas[n] ?? null : null),
     /** (tests and the playtest) The minds and the personas' own log, read after the match (or by a test of its own world). */
-    debug: () => ({ weigh: S.weigh, personas: S.personas, opinion: S.minds?.opinion.map(r => [...r]), grudge: S.minds?.grudge.map(s => [...s]), leader: S.leader, stop: Object.fromEntries([...S.stop].map(([n, m]) => [n, stops(n)])), log: S.log, exile: S.exile }),
+    debug: () => ({ weigh: S.weigh, personas: S.personas, opinion: S.minds?.opinion.map(r => [...r]), grudge: S.minds?.grudge.map(s => [...s]), leader: S.leader, stop: Object.fromEntries([...S.stop].map(([n, m]) => [n, stops(n)])), log: S.log, exile: S.exile, held: [...held] }),
+    /** Claim rival seat `n` for a ruler brought in from outside. The persona of that seat stops. Idempotent. */
+    hold(n) {
+      if (!Number.isInteger(n) || n < 0 || n >= NATIONS || n === GOAL.player) return { ok: false, code: 'BadData' };
+      held.add(n);
+      return { ok: true, nation: n };
+    },
+    /** Queue one order for a held seat. It is applied on the next turn step, with the other rulers, not at the moment it arrived. */
+    queue(n, body, bell) {
+      if (!held.has(n)) return { ok: false, code: 'BadData' };
+      if (!seatOrder(body)) return { ok: false, code: 'BadData' };
+      const turn = GOAL.posted === null ? 0 : bell - GOAL.posted;
+      if (box.filter(x => x.nation === n && x.turn === turn && !x.done).length >= 12) return { ok: false, code: 'OrderCap' };
+      box.push({ nation: n, turn, at: bell, body: seatOrder(body), done: false });
+      return { ok: true, queued: true };
+    },
+    /**
+     * Who rules seat `n`, once the match is over: 'human' (the player), 'agent' (a seat someone claimed), 'builtin'
+     * (the persona dealt to it). Null while the match is being played — the same rule as persona().
+     */
+    kind(n) {
+      if (!GOAL.result || !Number.isInteger(n) || n < 0 || n >= NATIONS) return null;
+      if (n === GOAL.player) return 'human';
+      return held.has(n) ? 'agent' : 'builtin';
+    },
   };
 }

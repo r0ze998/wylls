@@ -217,7 +217,8 @@ test('the win race strip: top line, one row a path with its leader, the guards l
   assert.deepEqual(m.rows.map(r => r.path), ['territory', 'science', 'economy', 'exploration', 'diplomacy']);
   for (const lang of ['en', 'ja']) {
     const html = warStripHtml(m, TEXT[lang]);
-    assert.match(html, lang === 'en' ? /Practice war: the other 5 nations are all AI · \d+ turns left/ : /練習戦：他の5カ国はすべてAI · 残り\d+ターン/);
+    assert.match(html, lang === 'en' ? /Rivals stay masked until the end · \d+ turns left/ : /相手の正体は最後まで伏せたまま · 残り\d+ターン/);
+    assert.doesNotMatch(html, /AI|人工知能/);
     assert.equal((html.match(/data-dg-war-path=/g) ?? []).length, 5);
     assert.match(html, lang === 'en' ? /Castle guards leave in \d+ turns/ : /旗城の守備隊が退くまで\d+ターン/);
     // no crypto words on the war's surfaces

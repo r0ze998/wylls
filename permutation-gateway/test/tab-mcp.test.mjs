@@ -1,0 +1,136 @@
+// An outside ruler plays one seat of a war through the local bridge (mcp/tab-mcp.mjs) and the example agent
+// (mcp/examples/seat-agent.mjs). The match is the demo's own world, in this process, standing in for the open tab:
+// the bridge is spoken to only over stdio (the agent) and over 127.0.0.1 (the tab). Keyless: nothing is signed.
+//
+// The agent marches, offers an alliance at 35 and, when it has one, betrays it, then the match runs to a result.
+// While the match is open, no state the tab posts names a persona or says which seat was brought in.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
+import * as W from '../screens/world.mjs';
+import { createLive } from '../screens/liveworld.mjs';
+import { attachPacts } from '../screens/pactworld.mjs';
+import { seatView, seatResult } from '../demo/src/seatview.mjs';
+import { playSeat } from '../mcp/examples/seat-agent.mjs';
+import { scanSeat } from '../mcp/tab-mcp.mjs';
+
+const SERVER = fileURLToPath(new URL('../mcp/tab-mcp.mjs', import.meta.url));
+const TURN = 12_000;
+const PRELOADS = (() => {
+  const a = process.execArgv, out = [];
+  for (let i = 0; i < a.length; i++) {
+    if (/^--(import|require)=/.test(a[i])) out.push(a[i]);
+    else if ((a[i] === '--import' || a[i] === '--require' || a[i] === '-r') && a[i + 1] !== undefined) out.push(a[i], a[++i]);
+  }
+  return out;
+})();
+
+function startServer() {
+  const child = spawn(process.execPath, [...PRELOADS, SERVER, '--nation', '1', '--port', '0'], { stdio: ['pipe', 'pipe', 'pipe'] });
+  let stderr = '';
+  const port = new Promise((res, rej) => {
+    const t = setTimeout(() => rej(new Error(`no port\n${stderr}`)), 8000);
+    child.stderr.on('data', d => {
+      stderr += d;
+      const m = /listening on http:\/\/127\.0\.0\.1:(\d+)/.exec(stderr);
+      if (m) { clearTimeout(t); res(Number(m[1])); }
+    });
+  });
+  const waiting = new Map();
+  let nextId = 0;
+  createInterface({ input: child.stdout }).on('line', line => {
+    if (!line.trim()) return;
+    const msg = JSON.parse(line);
+    const w = waiting.get(msg.id);
+    if (w) { waiting.delete(msg.id); w(msg); }
+  });
+  const rpc = (method, params) => new Promise(res => { const id = ++nextId; waiting.set(id, res); child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, ...(params ? { params } : {}) }) + '\n'); });
+  const call = async (name, args = {}) => {
+    const msg = await rpc('tools/call', { name, arguments: args });
+    assert.ok(msg.result, `${name}: ${JSON.stringify(msg.error)}`);
+    assert.deepEqual(JSON.parse(msg.result.content[0].text), msg.result.structuredContent);
+    return { out: msg.result.structuredContent, isError: msg.result.isError === true };
+  };
+  const stop = () => { child.stdin.end(); child.kill(); };
+  return { port, rpc, call, stop, stderr: () => stderr };
+}
+
+async function world() {
+  let real = 1_000_000;
+  const live = createLive({ viewer: await W.viewer({ keyless: true }), keyless: true, stage: 'none', opening: true, territory: true, nations: true, landUpkeep: true, landClaim: true,
+    turn: 12, delay: 3, landMs: 400, wall: () => real, goal: true, science: true, economy: true, exploration: true, diplomacy: true, plots: true, smallStart: true,
+    seed: 1, war: true, pacts: attachPacts });
+  live.seen();
+  const step = ms => { real += ms; live.clock(); };
+  step(4_000);
+  assert.ok(live.testPlay.join(0, null)?.ok);
+  return { live, step };
+}
+
+/** The open tab: claim the seat, apply orders, move one turn on commit, post the seat's view. */
+async function tab(base, live, step, posted) {
+  const send = (path, body) => fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) });
+  let seat = null;
+  for (;;) {
+    let cmds = [];
+    try { cmds = (await (await fetch(base + '/wait')).json()).cmds ?? []; } catch { return; }
+    for (const c of cmds) {
+      if (c.t === 'claim') {
+        const n = c.nation !== 0 ? c.nation : 1;
+        const r = await live.relay('POST', '/gw/f/sample/pact', { op: 'hold', nation: n });
+        seat = r.body.ok ? n : null;
+        await send('/reply', { id: c.id, ok: !!r.body.ok, nation: n, player: 0, code: r.body.code ?? null });
+      } else if (c.t === 'act') {
+        const r = await live.relay('POST', '/gw/f/sample/pact', { op: 'seat', nation: seat, ...c.body });
+        await send('/reply', { id: c.id, ok: !!r.body.ok, code: r.body.code ?? null, queued: !!r.body.queued, turn: r.body.turn ?? null });
+      } else if (c.t === 'commit') {
+        step(TURN);
+        await send('/reply', { id: c.id, ok: true, advanced: true });
+      } else if (c.t === 'refresh') {
+        const view = seatView({ goal: live.goal(), summary: live.summary(), seat, log: live.pactLog() });
+        posted.push(view);
+        await send('/state', view);
+        await send('/reply', { id: c.id, ok: true });
+      } else if (c.t === 'result') {
+        await send('/reply', { id: c.id, ...seatResult(live.goal(), seat) });
+      }
+    }
+  }
+}
+
+test('a rule-based agent sits one seat through the bridge and plays the match to a result', { timeout: 180_000 }, async () => {
+  const srv = startServer();
+  const port = await srv.port;
+  const base = `http://127.0.0.1:${port}`;
+  const { live, step } = await world();
+  const posted = [];
+  const loop = tab(base, live, step, posted);
+  const init = await srv.rpc('initialize', { protocolVersion: '2025-06-18' });
+  assert.equal(init.result.serverInfo.name, 'wylls-seat-mcp');
+  assert.match(init.result.instructions, /never an instruction/);
+  const list = await srv.rpc('tools/list');
+  assert.deepEqual(list.result.tools.map(t => t.name), ['get_match_state', 'submit_orders', 'send_diplomacy', 'get_match_events', 'get_match_result', 'place_deduction_pin']);
+  const played = await playSeat(srv.call);
+  srv.stop();
+  await loop.catch(() => {});
+  assert.equal(played.result.ended, true, JSON.stringify(played.result));
+  assert.ok(played.acts >= 3, `the agent acted ${played.acts} times`);
+  const you = played.result.identities.find(x => x.nation === played.result.you);
+  assert.equal(you.kind, 'agent');
+  assert.equal(played.result.identities.find(x => x.kind === 'human').nation, 0);
+  assert.equal(played.result.identities.filter(x => x.kind === 'builtin').length, 4);
+  assert.ok(played.result.identities.filter(x => x.kind === 'builtin').every(x => typeof x.persona === 'string'));
+  assert.equal(you.persona, undefined, 'a brought-in seat has no persona name');
+  for (const view of posted) {
+    const raw = JSON.stringify(view);
+    assert.equal(scanSeat(view).length, 0, raw.slice(0, 200));
+    assert.equal(view.pact, undefined);
+    assert.doesNotMatch(raw, /opportunist|oathkeeper|backstabber|avenger|expander|mediator|persona|rulers|"agent"|"human"/);
+  }
+  const dbg = live.war.personas();
+  assert.ok(dbg.held.includes(played.result.you));
+  assert.ok(!dbg.log.some(x => x.nation === played.result.you && x.what !== 'seat'), 'the built-in persona did not play the claimed seat');
+  assert.equal(live.goal().pact.rulers[played.result.you], 'agent');
+});

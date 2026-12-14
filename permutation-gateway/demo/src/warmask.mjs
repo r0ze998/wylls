@@ -2,7 +2,7 @@
 // and the table's 「仮面の札」, ch.6 「12/13追加」 Pot PR 5). Until the Mask-Off at the end, every other seat is a MASKED RULER:
 // its card shows ONLY its alliance fulfilment rate (e.g. 92%) and its matches played (e.g. 24 matches / 24戦); a seat with 0
 // matches shows "0 matches" / 「0戦」 and NO rate. Its persona and whether it is a person or an AI stay hidden until the end
-// (the war card's "Practice war: the other 5 nations are all AI" honesty line stays — it names no persona).
+// The war card does not say who rules a seat. The Mask-Off (warresult.mjs) does, once the match is over.
 //
 // PURE: words, the mask's drawing and the seat's numbers from the goal record (screens/demopersona.mjs maskedRep — the one
 // rule: Pot PR 2's simulated past + this match's ended alliances; the record carries both, `pact.rep` and `pact.fulfil`).
