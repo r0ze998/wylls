@@ -31,6 +31,11 @@ is on course to take the pot if the war ended now ("On course: Aster 65 → Bore
 and the alliances standing now). On the map an alliance line is thin at 20%, normal at 35% and thick at 50%; when it is
 betrayed the share tag snaps off with the broken line. On the result screen, "Where the pot went" shows the pot going to
 the winner, then each share going to its ally (Skip shows the end; with reduced motion it shows the end at once).
+**On a phone the War's goal card starts as one row** (phone-goalcard-village, owner Q-VBOT-2 (a); `demo/src/goalhud.mjs`
+`dg-is-war`): its title and "Show", so the village the opening frames below it is in sight. "Show" opens the pot line,
+the race strip and the five masked seats (everything above); "Fold" makes it one row again. Folded, a line that needs
+an answer now stays in sight under the title: an offer to you (Accept / Decline), an alliance near its end (Extend), the
+exile vote in its last 5 turns before you vote, and the pact news of the last turns. Wider windows are as before.
 **Filming mode**: add `film=1` to the address (`?war=1&film=1`) to show "POT 100" with no currency word anywhere;
 everything else is the same.
 **Masked rulers and the Mask-Off** (Pot PR 5; `demo/src/warmask.mjs`, `screens/demopersona.mjs` `maskedRep`): during the
@@ -1310,8 +1315,8 @@ the world's record is the same with every switch below on or off (`map/tileswitc
   page (not in the first-load script). `?bldwork=off` (or `?tiles=off`) turns it off. Code: `map/bldwork.mjs`.
 - **Your standard makes room** (bot-standard-move, owner r0ze 2026-12-14 Q-BOT-4 (a)): your village's standard stands
   at its right-hand side. When one of your buildings (finished or going up) stands on the tile up-right of the village
-  (where the pennon flies) or on the tile to its right (where the pole is planted) — on the demo's map the first Farm
-  goes up-right — the standard moves to the village's other side, up-left, its pennon flying to the left, away from the
+  (where the pennon flies) or on the tile to its right (where the pole is planted) — on the demo's map Borealis's first
+  Farm goes up-right (other nations' first Farm may take another tile) — the standard moves to the village's other side, up-left, its pennon flying to the left, away from the
   houses. If both sides hold buildings, it stands on the side whose up tile is free (if only the tiles to the right and
   left are built, on the right). When both up tiles (up-right and up-left) hold buildings, it stands straight up behind
   the village, on a taller pole whose pennon flies above the name plate (owner Q-BSM-1 (c)). Your village's name plate

@@ -206,6 +206,10 @@ ${m.seat && !m.over ? seatCardHtml(m.nation, m.seat, l) : ''}<p class="wp-status
 ${m.shares ? `<p class="wp-share-pick">${esc(t.share.pick)}</p><div class="wp-buttons wp-shares" data-wp-shares="${m.nation}">${m.shares.map(b => `<button type="button" class="wp-b wp-share" data-wp="share" data-wp-share="${b.pct}" data-wp-nation="${m.nation}"><b>${esc(t.share.label(b.pct))}</b><small>${esc(b.what)}</small></button>`).join('')}<button type="button" class="wp-b wp-back" data-wp="share-back"><b>${esc(t.share.back)}</b></button></div>` : `<div class="wp-buttons">${m.buttons.map(btn).join('')}</div>`}${m.over ? '' : `${m.heard ? `<p class="wp-heard">${esc(t.says(m.name, phraseText(m.heard.phrase, l)))}</p>` : ''}<div class="wp-sayrow" role="group" aria-label="${esc(t.sayTo(m.name))}"><span class="wp-k">${esc(t.say)}</span>${(PHRASES[l] ?? PHRASES.en).map((w, i) => `<button type="button" class="wp-ph" data-wp="say" data-wp-phrase="${i + 1}" data-wp-nation="${m.nation}">${esc(w)}</button>`).join('')}${EMOJI.map(e => `<button type="button" class="wp-ph wp-emo" data-wp="say" data-wp-phrase="${esc(e)}" data-wp-nation="${m.nation}" aria-label="${esc(e)}">${esc(e)}</button>`).join('')}</div>`}${said ? `<p class="wp-said" role="status">${esc(said)}</p>` : ''}`;
 }
 
+/** (phone-goalcard-village) The exile vote's line counts as needing an answer — in sight in a phone's folded war card
+ *  (goalhud.mjs dg-is-war) — in its last this many turns, while the player has not voted. */
+export const VOTE_SOON = 5;
+
 /**
  * The war strip's nations row (pure): the five other nations' flags (a press opens the card), the offers addressed to
  * the player with Accept / Decline, an alliance near its end with Extend, the player's own offers waiting, and the last
@@ -241,7 +245,7 @@ export function stripRowHtml(g, { name = n => String(n), l = 'en', fill = [], si
   if (ev && Number.isInteger(ev.at)) {
     const T = bell - (rec.posted ?? bell), k = ev.at - bell, mine = Number.isInteger(ev.mine) ? name(ev.mine) : '';
     if (!ev.result && T >= (rec.allyFrom ?? 10)) {
-      lines.push(`<p class="wp-line wp-vote" data-wp-vote-line="1">${esc(t.vote.line(ev.at - (rec.posted ?? 0), k, mine))} <button type="button" data-wp="vote-open">${esc(voting ? t.vote.cancel : mine ? t.vote.change : t.vote.open)}</button></p>`);
+      lines.push(`<p class="wp-line wp-vote${k <= VOTE_SOON && !mine ? ' wp-soon' : ''}" data-wp-vote-line="1">${esc(t.vote.line(ev.at - (rec.posted ?? 0), k, mine))} <button type="button" data-wp="vote-open">${esc(voting ? t.vote.cancel : mine ? t.vote.change : t.vote.open)}</button></p>`);
       if (voting) lines.push(`<p class="wp-line wp-vote-pick" role="group" aria-label="${esc(t.vote.pick)}">${esc(t.vote.pick)} ${[0, 1, 2, 3, 4, 5].filter(n => n !== me).map(n => `<button type="button" data-wp="vote" data-wp-nation="${n}"${ev.mine === n ? ' aria-pressed="true"' : ''}>${esc(name(n))}</button>`).join(' ')}</p>`);
     } else if (ev.result && bell - ev.result.bell <= 3) {
       const x = ev.result.exiled;

@@ -20,6 +20,7 @@ import { serveStatic } from './serve.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 import * as B from './src/potbox.mjs';
 import { potRecord, DEMO_POT } from '../screens/demopot.mjs';
+import { showWarCard } from './phone-war-card.mjs';   // (phone-goalcard-village: a phone's folded war card — Show first)
 
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, port: { type: 'string', default: '0' }, prefix: { type: 'string', default: '/wylls/' },
@@ -125,6 +126,7 @@ await go.click();
 let me = null;
 for (let i = 0; i < 160 && !me; i++) { await sleep(250); me = (await summary()).me; }
 check(!!me, `joined as nation ${ME} (${tag})`);
+await showWarCard(page);
 await page.locator('#demo-goal [data-pact-nation]').first().waitFor({ state: 'visible', timeout: 30_000 }).catch(() => {});
 
 // ------------------------------------------------------------------ 1. the pot box
