@@ -99,6 +99,10 @@ if (PARTS.has('strip') || PARTS.has('guards') || PARTS.has('win')) {
   const phoneFold = await page.evaluate(() => globalThis.matchMedia('(max-width: 759px)').matches);
   await page.locator('#demo-goal.dg-is-war').waitFor({ state: 'visible', timeout: 15_000 }).catch(() => {});
   if (phoneFold) {
+    // (verify-phone-goalcard-village: the card writes its strip at its own poll after the join — until then it holds the top
+    //  line only (warStripHtml without `posted`). Wait for the strip to be in the card, hidden as it is, before counting what
+    //  the fold hides; the desktop path below waits for it to be visible, as before)
+    await page.locator('#demo-goal ol.dg-war').waitFor({ state: 'attached', timeout: 15_000 }).catch(() => {});
     check(await page.locator('#demo-goal.folded').count() === 1, 'phone: the war card starts folded');
     const hid = await page.evaluate(() => [...document.querySelectorAll('#demo-goal > :is(.dg-pot, .dg-war-top, ol.dg-war, .dg-war-guards, .wp-row)')].map(e => [e.className, e.getClientRects().length]));
     check(hid.length >= 4 && hid.every(([, n]) => n === 0), `phone: the folded war card is its header row — pot, strip and seats hidden (${hid.map(([c, n]) => `${c}:${n}`).join(' ')})`);
