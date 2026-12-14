@@ -33,8 +33,8 @@ export default {
   "練習戦": "Practice war",
   "国を選ぶだけで始められます。これは練習戦です。ほかの5カ国はすべてAIが治めています。この体験版はブラウザの中だけで動き、進み具合はこのブラウザに保存されます（遊び始めてから、画面上の「最初から」でやり直せます）。": "Choose a nation to begin. This is a practice war: the other 5 nations are all ruled by AI. This demo runs only in your browser, and your progress is saved in this browser (once you are playing, \"Start over\" at the top of the screen begins again).",
   "国を選ぶだけで始められます。これは練習戦です。ほかの5カ国はすべてAIが治めています。この体験版はブラウザの中だけで動き、ページを開き直すと最初からになります。": "Choose a nation to begin. This is a practice war: the other 5 nations are all ruled by AI. This demo runs only in your browser; reloading the page starts over.",
-  "ブラウザの中だけで動く練習戦です。登録はいりません。進み具合はこのブラウザに保存され、ページを開き直すと続きから遊べます。時間表示はゲーム内の時間です（{0}）。": "A practice war that runs only in your browser: no sign-up. Your progress is saved in this browser, so you can reopen the page and carry on. Times are game time ({0}).",
-  "ブラウザの中だけで動く練習戦です。登録はいりません。ページを開き直すと最初からになります。時間表示はゲーム内の時間です（{0}）。": "A practice war that runs only in your browser: no sign-up. Reloading the page starts over. Times are game time ({0}).",
+  "ブラウザだけで遊べる無料の練習戦です。進み具合はこのブラウザに保存され、ページを開き直すと続きから遊べます。時間表示はゲーム内の時間です（{0}）。": "A free practice war that runs in your browser. Your progress is saved in this browser, so you can reopen the page and carry on. Times are game time ({0}).",
+  "ブラウザだけで遊べる無料の練習戦です。ページを開き直すと最初からになります。時間表示はゲーム内の時間です（{0}）。": "A free practice war that runs in your browser. Reloading the page starts over. Times are game time ({0}).",
   // (walletless demo, demo-claim-1: land is claimed one tile at a time by territory rule V1, not taken on arrival)
   "近くの州のマスを、村の画面の「1マス取る」で鉱石を払って1つずつ自分の土地にします。": "Claim tiles in nearby provinces one at a time, paying ore: \"Claim a tile\" on the village screen.",
   "小さな旗は、軍勢がいま立っている場所です。領地の所有は国の色で示します。軍勢が着いても土地は増えません。土地は「1マス取る」で取ります。": "Small flags show where hosts are standing. National colours show territory ownership. A host arriving does not add land: land is claimed with \"Claim a tile\".",

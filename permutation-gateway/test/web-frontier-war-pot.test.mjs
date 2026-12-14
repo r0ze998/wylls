@@ -215,6 +215,16 @@ test('the result screen\'s settlement: who took the pot or how it was split; the
   assert.match(won, /Pot settlement<\/b> 100 Demo USDC to You \(Cinder\)\. Your entry 10 → payout 100 \(net \+90\)\./);
   const lost = potSettleHtml(DP.potRecord(DP.DEMO_POT, { nations: [3], timeout: true }), 2, 'en', { name });
   assert.match(lost, /100 Demo USDC to Dunmar\. Your entry 10 → payout 0 \(net −10\)\./);
+  // (demo-polish, Q-VWP-1 (b)) promises over 100 % were scaled (Q-POT2-1 (a), the rule unchanged): the settlement says so — the player's
+  // own ("Your promises"), another winner's by name; at 100 % or under, no such line
+  const sh = (from, tos, pct = 35) => ({ shares: tos.map(to => ({ from, to, pct })) });
+  const over = potSettleHtml(DP.potRecord(DP.DEMO_POT, { nations: [2] }, sh(2, [0, 4, 5])), 2, 'en', { name });
+  assert.match(over, /\(33\.33\)\.<span data-pot-scaled="2:105"> Your promises came to 105%, so they were scaled\.<\/span> Your entry 10 → payout 0 \(net −10\)\./);
+  assert.match(potSettleHtml(DP.potRecord(DP.DEMO_POT, { nations: [2] }, sh(2, [0, 4, 5])), 2, 'ja', { name }), /<span data-pot-scaled="2:105"> あなたの約束は合計105%だったので、縮めて払いました。<\/span> あなたの参加 10 → 受け取り 0（差し引き −10）。/);
+  assert.match(potSettleHtml(DP.potRecord(DP.DEMO_POT, { nations: [3] }, sh(3, [0, 1, 2, 4, 5])), 2, 'en', { name }), new RegExp(`<span data-pot-scaled="3:175"> ${name(3)}&#39;s promises came to 175%, so they were scaled\\.</span> Your entry 10 → payout 20 \\(net \\+10\\)\\.`));
+  for (const tos of [[0], [0, 4]]) assert.doesNotMatch(potSettleHtml(DP.potRecord(DP.DEMO_POT, { nations: [2] }, sh(2, tos)), 2, 'en', { name }), /scaled/);
+  assert.doesNotMatch(potSettleHtml(DP.potRecord(DP.DEMO_POT, { nations: [2] }, { shares: [{ from: 2, to: 0, pct: 50 }, { from: 2, to: 4, pct: 50 }] }), 2, 'en', { name }), /scaled/, 'exactly 100 %: paid in full, not scaled');
+  assert.doesNotMatch(`${POT_TEXT.en.scaled('X', 105, false)} ${POT_TEXT.ja.scaled('X', 105, true)}`, /wallet|sign.?up|登録|connect|接続|chain|token/i);
   const tie = potSettleHtml(DP.potRecord(DP.DEMO_POT, { nations: [0, 2] }), 2, 'ja', { name });
   assert.match(tie, /100 Demo USDC をAster・あなた（Cinder）で山分け：1国 50。/);
   assert.match(potSettleHtml(DP.potRecord(DP.DEMO_POT, { nations: [4] }), 2, 'ja', { name }), /100 Demo USDC はEmberのものに。/);

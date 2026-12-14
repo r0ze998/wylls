@@ -150,7 +150,7 @@ export const TEXT = {
       guardsIn: n => `Castle guards leave in ${n} ${n === 1 ? 'turn' : 'turns'}`,
       guardsGone: 'The castle guards have left: every flag castle is open',
       title: 'Win race', strip: 'Win race: your progress on each path, and who leads it',
-      timeUp: "Time's up",
+      timeUp: "Time's up", timeUpWon: "Victory (time's up)",
       timeUpLine: (first, what) => `Time's up — 1st ${first}${what ? ` (${what})` : ''}`,
       rank: (r, of) => (r === 1 ? 'You placed 1st.' : `You placed ${r === 2 ? '2nd' : r === 3 ? '3rd' : `${r}th`} of ${of}.`),
       timeUpText: 'Nobody completed a path in 75 turns: the nations are ranked by their furthest path, then by their land.',
@@ -516,7 +516,7 @@ export const TEXT = {
       guardsIn: n => `旗城の守備隊が退くまで${n}ターン`,
       guardsGone: '旗城の守備隊が退いた：どの旗城も手薄です',
       title: '勝利レース', strip: '勝利レース：勝ち筋ごとのあなたの進み具合と首位の国',
-      timeUp: '時間切れ',
+      timeUp: '時間切れ', timeUpWon: '勝利（時間切れ）',
       timeUpLine: (first, what) => `時間切れ — 1位 ${first}${what ? `（${what}）` : ''}`,
       rank: (r, of) => (r === 1 ? 'あなたは1位です。' : `あなたは${of}カ国中${r}位です。`),
       timeUpText: '75ターンで勝ち筋を達成した国はありませんでした。いちばん進んだ勝ち筋、次に領土の広さで順位を決めました。',
@@ -2279,6 +2279,9 @@ const CSS = `
 #demo-council{position:fixed;left:50%;top:31vh;transform:translateX(-50%);z-index:190;display:flex;flex-direction:column;align-items:center;gap:2px;max-width:min(560px,92vw);padding:10px 22px 12px;background:#f6efdc;color:#1d2a26;border:2px solid #c9a24a;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.45);font:15px/1.35 system-ui,sans-serif;text-align:center;cursor:pointer;animation:dcb-in .35s ease-out}
 #demo-council[hidden]{display:none}
 #demo-council.dcb-over{z-index:210;top:12px}
+/* (demo-polish, final-live-pass I-2) a phone's result card fills the screen with its headline at the top: the deciding council's
+   banner stood on "Victory" / "Defeat" for its ~6 s — there it goes to the bottom edge instead */
+@media (max-width:700px){#demo-council.dcb-over{top:auto;bottom:calc(12px + env(safe-area-inset-bottom,0px))}}
 #demo-council.dcb-mine{border-color:#8a6d00}
 #demo-council.dcb-rival{border-color:#81242c}
 #demo-council .dcb-turn{font-size:12px;opacity:.75}
@@ -3491,7 +3494,8 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
       // (solo-war-p1: a time-up says "Time's up — 1st Ember (Science 2/3)" and the player's rank; the war has no "real world" line)
       const up = m.result.timeout ? warFirstWords(m.result, m.player, t) : null;
       if (up) { box.classList.add('timeout'); box.dataset.timeout = '1'; box.dataset.rank = String(m.result.rank ?? ''); }
-      const head = up ? `<h2 id="demo-result-title">${esc(t.war.timeUp)}</h2><p class="dr-path" data-dr-path="${esc(rw.paths.join('+'))}" data-dr-timeup="1">${esc(t.war.timeUpLine(up.names, up.what))}</p><p data-dr-rank="${m.result.rank ?? ''}">${esc(t.war.rank(m.result.rank, (m.result.ranks ?? []).length || 6))}${t === TEXT.ja ? '' : ' '}${esc(t.war.timeUpText)}</p>`
+      // (demo-polish, Q-VWP-2 (b): a time-up FIRST place is a win — Q-SW1-3 — and its headline says so, like the war card and the strip)
+      const head = up ? `<h2 id="demo-result-title">${esc(won ? t.war.timeUpWon : t.war.timeUp)}</h2><p class="dr-path" data-dr-path="${esc(rw.paths.join('+'))}" data-dr-timeup="1">${esc(t.war.timeUpLine(up.names, up.what))}</p><p data-dr-rank="${m.result.rank ?? ''}">${esc(t.war.rank(m.result.rank, (m.result.ranks ?? []).length || 6))}${t === TEXT.ja ? '' : ' '}${esc(t.war.timeUpText)}</p>`
         : `<h2 id="demo-result-title">${esc(won ? t.won : t.lost)}</h2><p class="dr-path" data-dr-path="${esc(rw.paths.join('+'))}">${esc(rw.line)}</p><p>${esc(m.result.paths ? rw.text : won ? t.wonText(m.need, m.hold) : t.lostText(who, m.need, m.hold))}</p>`;
       box.innerHTML = `<div class="dr-card">${flagSvg(won ? m.player : m.result.nations[0])}${head}
         <p data-dr-time="${turns}">${esc(t.time(e.real, e.turns, e.clock))}</p>${m.pot ? potSettleHtml(m.pot, m.player, t === TEXT.en ? 'en' : 'ja', { name: nationName }) : ''}${standingsHtml(standingsModel(g), t)}<p class="dr-note" data-dr-note="1">${esc(t.lookNote)}</p><div class="dr-acts"><button type="button" class="primary" data-demo-reset="now">${esc(t.again)}</button><button type="button" data-dr="look">${esc(t.look)}</button></div>${realWorldHtml(realHref(FS, m.player), t)}</div>`;

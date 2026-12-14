@@ -339,6 +339,12 @@ test('page: the pact card — five buttons, two clicks; unavailable ones greyed 
   const w = await world();
   const name = n => ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'][n];
   let m = H.pactCardModel(w.live.goal(), 0, { name, l: 'en' });
+  // (demo-polish, Q-FLP-1 (a)) the card never stands taller than the screen: it scrolls inside, Close stays in sight; a sideways phone gets a wider one
+  const hudSrc = src2('../demo/src/warpact-hud.mjs');
+  assert.match(hudSrc, /#war-pact-card\{max-height:calc\(100vh - 98px\);max-height:calc\(100dvh - 98px\);overflow-y:auto;overscroll-behavior:contain;/);
+  assert.match(hudSrc, /#war-pact-card header\{position:sticky;top:0;z-index:2;background:#f6efdc;/);
+  assert.match(hudSrc, /@media \(max-width:700px\)\{#war-pact-card\{max-height:calc\(100vh - 16px\);max-height:calc\(100dvh - 16px\)\}\}/);
+  assert.match(hudSrc, /@media \(max-height:480px\) and \(orientation:landscape\)\{#war-pact-card\{top:auto;bottom:8px;width:520px;max-height:calc\(100vh - 16px\);max-height:calc\(100dvh - 16px\)\}\}/);
   assert.deepEqual(m.buttons.map(b => b.key), ['ally', 'truce', 'joint', 'gift', 'betray']);
   assert.equal(m.buttons[0].ok, false);
   assert.equal(m.buttons[0].why, 'Alliances open at turn 10');

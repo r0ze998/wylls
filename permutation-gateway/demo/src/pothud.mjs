@@ -49,6 +49,7 @@ export const POT_TEXT = {
     paidOther: (pot, who, entry, c = POT_CUR.en.demo) => `${c.pot(pot)} → ${who} · your entry −${entry}`,
     paidShare: (pot, who, got, net, c = POT_CUR.en.demo) => `${c.pot(pot)} → ${who} · your ally's share ${got} (${net})`,
     shares: list => `Alliance shares: ${list}.`, shareOne: (from, to, pct, amt) => `${from} → ${to} ${pct}% (${amt})`,
+    scaled: (who, pct, mine) => `${mine ? 'Your promises' : `${who}'s promises`} came to ${pct}%, so they were scaled.`,
     settleTitle: 'Pot settlement',
     settle: (pot, who, each, c = POT_CUR.en.demo) => (each ? `${c.amt(pot)} split between ${who}: ${each} each.` : `${c.amt(pot)} to ${who}.`),
     mine: (entry, got, net) => `Your entry ${entry} → payout ${got} (net ${net}).`,
@@ -62,6 +63,7 @@ export const POT_TEXT = {
     paidOther: (pot, who, entry, c = POT_CUR.ja.demo) => `${c.pot(pot)} → ${who}・あなたの参加 −${entry}`,
     paidShare: (pot, who, got, net, c = POT_CUR.ja.demo) => `${c.pot(pot)} → ${who}・同盟の取り分 ${got}（${net}）`,
     shares: list => `同盟の取り分：${list}。`, shareOne: (from, to, pct, amt) => `${from} → ${to} ${pct}%（${amt}）`,
+    scaled: (who, pct, mine) => `${mine ? 'あなた' : who}の約束は合計${pct}%だったので、縮めて払いました。`,
     settleTitle: 'ポットの精算',
     settle: (pot, who, each, c = POT_CUR.ja.demo) => (each ? `${c.amt(pot)} を${who}で山分け：1国 ${each}。` : `${c.amt(pot)} は${who}のものに。`),
     mine: (entry, got, net) => `あなたの参加 ${entry} → 受け取り ${got}（差し引き ${net}）。`,
@@ -108,7 +110,10 @@ export function potSettleHtml(pot, player, l = 'ja', { name = n => String(n), fi
   const split = splitPot(m.total, m.winners, m.seats), owed = new Array(m.seats).fill(0), nm = n => (n === m.me ? t.you(name(n)) : name(n));
   for (const x of m.shares) owed[x.from] += x.pct;
   const sh = m.shares.length ? ` ${t.shares(m.shares.map(x => t.shareOne(nm(x.from), nm(x.to), x.pct, usdc(Math.floor(split[x.from] * x.pct / Math.max(100, owed[x.from]))))).join(l === 'en' ? ', ' : '、'))}` : '';
-  return `<p class="dr-pot" data-pot="settle" data-pot-winners="${m.winners.join(' ')}" data-pot-got="${m.got}" data-pot-net="${m.net}"${m.shares.length ? ` data-pot-shares="${m.shares.length}"` : ''}${film ? ' data-film="1"' : ''}><b>${esc(t.settleTitle)}</b> ${esc(t.settle(usdc(m.total), whoOf(m, l, name), m.each === null ? null : usdc(m.each), c))}${esc(sh)} ${esc(t.mine(usdc(m.entry), usdc(m.got), usdc(m.net, { sign: true })))}${film ? '' : ` <small>${esc(t.note)}</small>`}</p>`;
+  // (demo-polish, Q-VWP-1 (b)) a winner whose promises came to more than 100 % paid them scaled (Q-POT2-1 (a), unchanged): say so —
+  // a winner taking "0" under "Victory" had no word of why. A line per such winner, in seat order; exactly 100 % is not scaled.
+  const over = m.winners.filter(n => owed[n] > 100), sc = over.map(n => ` ${t.scaled(name(n), owed[n], n === m.me)}`).join('');
+  return `<p class="dr-pot" data-pot="settle" data-pot-winners="${m.winners.join(' ')}" data-pot-got="${m.got}" data-pot-net="${m.net}"${m.shares.length ? ` data-pot-shares="${m.shares.length}"` : ''}${film ? ' data-film="1"' : ''}><b>${esc(t.settleTitle)}</b> ${esc(t.settle(usdc(m.total), whoOf(m, l, name), m.each === null ? null : usdc(m.each), c))}${esc(sh)}${over.length ? `<span data-pot-scaled="${over.map(n => `${n}:${owed[n]}`).join(' ')}">${esc(sc)}</span>` : ''} ${esc(t.mine(usdc(m.entry), usdc(m.got), usdc(m.net, { sign: true })))}${film ? '' : ` <small>${esc(t.note)}</small>`}</p>`;
 }
 
 /** The pot's CSS (the card's line and the result screen's settlement). */

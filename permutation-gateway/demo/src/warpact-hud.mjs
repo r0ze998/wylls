@@ -292,6 +292,13 @@ const CSS = `
 #war-pact-card .wp-share{border-color:#8a6a1c}
 #war-pact-card .wp-said{font-weight:700;border-top:1px solid rgba(201,162,74,.5);padding-top:6px}
 @media (max-width:700px){#war-pact-card{top:auto;bottom:8px}}
+/* (demo-polish, Q-FLP-1 (a), final-live-pass I-1) the card never stands taller than the screen: it scrolls INSIDE, its header (Close) stays
+   in sight. A sideways phone (667×375: the card was 510–562 px tall, its top — Close, the record, EN's Alliance / Truce — off the screen)
+   also gets a wider card, so less of it is below the fold. */
+#war-pact-card{max-height:calc(100vh - 98px);max-height:calc(100dvh - 98px);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+#war-pact-card header{position:sticky;top:0;z-index:2;background:#f6efdc;border-radius:10px 10px 0 0}
+@media (max-width:700px){#war-pact-card{max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px)}}
+@media (max-height:480px) and (orientation:landscape){#war-pact-card{top:auto;bottom:8px;width:520px;max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px)}}
 #demo-goal .wp-fw{position:relative;display:inline-flex}
 #demo-goal .wp-bubble{position:absolute;left:-4px;bottom:calc(100% + 6px);white-space:nowrap;max-width:200px;overflow:hidden;text-overflow:ellipsis;background:#fff;color:#2a2214;border:1.5px solid #2a2214;border-radius:10px;padding:2px 7px;font-size:12px;font-weight:700;line-height:1.3;z-index:3;pointer-events:none;box-shadow:0 2px 6px rgba(0,0,0,.3)}
 #demo-goal .wp-bubble::after{content:"";position:absolute;left:12px;top:100%;border:5px solid transparent;border-top-color:#2a2214}
