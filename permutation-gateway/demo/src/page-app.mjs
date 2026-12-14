@@ -93,6 +93,13 @@ if (globalThis.document && !tileWeatherOff) pathFxChunk().then(({ installTileWea
 // DEFAULT: only ?villagelife=on starts it (owner Q-VLF-1); Effects off = none, reduced motion = a still picture. It keeps
 // clear of the hosts (where the map drew them: __wyllsMap.art.tokens) and the selected tile. __wyllsVillageLife: the probe
 // (and the effects engine in the demo's module list, for village-life-check.mjs --stage's stand-in painter).
+// buildings-on-tiles (r0ze 2026-12-14 19:28 「農場とか作ってもタイルに表示されないので、表示されるようにして動いている様子が
+// 欲しい。」): each own building at work on its tile (map/bldwork.mjs, same chunk) — the Farm's crops ripple and its hands
+// hoe, a woodcutter chops, a mason strikes, a mine cart rolls, a smith hammers, scholars walk; a builder on a plot under
+// way. Visual only, demo only; on by default; Effects off = none, reduced motion = a still picture; ?bldwork=off /
+// ?tiles=off: none. It reads the board record's own plots (the list map/sprites.mjs draws the buildings from), its
+// village tile and the chain clock. __wyllsBldWork: the probe reads its per-frame figures.
+if (globalThis.document && !tileSwitchOff('bldwork')) pathFxChunk().then(({ installBuildingWork }) => { const rec = () => { const sv = fstate.FS?.survey; return sv && !sv.showAll ? sv.board?.work ?? null : null; }; globalThis.__wyllsBldWork = installBuildingWork(pageFx, { plots: tileWeatherPlots, village: rec, now: () => Number(fstate.FS?.survey?.chainNow?.() ?? 0), selected: () => (Number.isInteger(fstate.FS?.selected?.idx) && fstate.FS.selected.kind !== 'province' ? fstate.FS.selected : null), tokens: () => globalThis.__wyllsMap?.art?.tokens ?? null }); }, () => { /* no chunk: the buildings stand still */ });
 import { tileSwitchOn } from '../../../permutation-server/web/frontier/map/tileswitch.mjs';
 const villageLifeOn = tileSwitchOn('villagelife');
 if (globalThis.document && villageLifeOn) pathFxChunk().then(({ installVillageLife }) => { if (globalThis.__wyllsDemo?.modules) globalThis.__wyllsDemo.modules['fx/engine.mjs'] ??= { fx: pageFx }; globalThis.__wyllsVillageLife = installVillageLife(pageFx, { plots: tileWeatherPlots, selected: () => (Number.isInteger(fstate.FS?.selected?.idx) && fstate.FS.selected.kind !== 'province' ? fstate.FS.selected : null), tokens: () => globalThis.__wyllsMap?.art?.tokens ?? null }); }, () => { /* no chunk: no village life */ });

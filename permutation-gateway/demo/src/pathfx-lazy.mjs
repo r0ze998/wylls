@@ -29,3 +29,6 @@ export { installTileWeather } from '../../../permutation-server/web/frontier/map
 export { installVillageLife } from '../../../permutation-server/web/frontier/map/villagelife.mjs';
 // (multitile-bld: the headline buildings over 2–3 hexes — bigbld-hud.mjs; on by default, ?bigbld=off / ?tiles=off: the one-hex art)
 export { startBigBuildings } from './bigbld-hud.mjs';
+// (buildings-on-tiles: the own buildings at work on their tiles — crops in the wind, woodcutter, mason, mine cart, smith,
+// scholars, a builder on a plot; on by default, ?bldwork=off / ?tiles=off: none. Visual only)
+export { installBuildingWork } from '../../../permutation-server/web/frontier/map/bldwork.mjs';

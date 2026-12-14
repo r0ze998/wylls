@@ -183,7 +183,7 @@ export const CLOTHES = Object.freeze(['#efe6cf', '#c4573a', '#d9a43c', '#6f8f45'
 const SKIN = '#f0cfa4', DARK = 'rgba(34,24,16,0.9)', SHADOW = 'rgba(20,16,10,0.28)';
 
 /** One villager at (x, y) (its feet): a shadow, a dark outline, legs that stride while it walks, a body, a head; `h` its height. */
-function figure(ctx, x, y, h, cloth, moving, step, load) {
+export function figure(ctx, x, y, h, cloth, moving, step, load) {
   const w = h * 0.42, o = Math.max(0.5, h * 0.09);
   ctx.fillStyle = SHADOW; ctx.fillRect(x - w * 0.8, y - h * 0.06, w * 1.6, h * 0.14);
   // the outline first (reads on pale and dark ground)
@@ -201,7 +201,7 @@ function figure(ctx, x, y, h, cloth, moving, step, load) {
 }
 
 /** A cart at (x, y) facing `face`: a draught ox ahead, the box with its load, two wheels. `s`: the cart's length. */
-function cart(ctx, x0, y, s, face, step, moving) {
+export function cart(ctx, x0, y, s, face, step, moving) {
   // (facing left: the same picture mirrored about its middle)
   if (face < 0) { ctx.save?.(); ctx.translate?.(2 * x0, 0); ctx.scale?.(-1, 1); }
   const x = x0, h = s * 0.42, bob = moving ? Math.sin(step * TAU * 2) * s * 0.02 : 0;
