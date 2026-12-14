@@ -1313,6 +1313,16 @@ the world's record is the same with every switch below on or off (`map/tileswitc
   the selected tile. Reduced motion: the hands stand still at their work, no chips, dust or sparks. Effects off: none.
   A phone gets one hand a building and a slower frame. Visual only (no rule, number or save changes). Loaded after the
   page (not in the first-load script). `?bldwork=off` (or `?tiles=off`) turns it off. Code: `map/bldwork.mjs`.
+- **Your standard makes room** (bot-standard-move, owner r0ze 2026-12-14 Q-BOT-4 (a)): your village's standard stands
+  at its right-hand side. When one of your buildings (finished or going up) stands on the tile up-right of the village
+  (where the pennon flies) or on the tile to its right (where the pole is planted) — on the demo's map the first Farm
+  goes up-right — the standard moves to the village's other side, up-left, its pennon flying to the left, away from the
+  houses. If both sides hold buildings, it stands on the side whose up tile is free (if only the tiles to the right and
+  left are built, on the right). When both up tiles (up-right and up-left) hold buildings, it stands straight up behind
+  the village, on a taller pole whose pennon flies above the name plate (owner Q-BSM-1 (c)). Your village's name plate
+  and your leader figure keep their places. It is pulled up and carried over the village in an arc
+  (under a second); with reduced motion it simply stands on the new side. The landing of your first village is as before
+  (no building yet: the standard comes down on the right). Visual only. Code: `map/ownland.mjs` `standardSide`.
 - **Where this shows.** Regions, the decoration of §5b, the path buildings, the ambient effects, the sea and the
   river, the weather, the big buildings and the bigger buildings are in this demo only (owner Q-TP-2: the real world's page only after r0ze has looked again; Q-VB-4 (a)).
   The edges too: they live in the map's own painter, but it draws them only when the demo's entry asks for them
