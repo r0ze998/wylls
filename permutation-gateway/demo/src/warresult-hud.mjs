@@ -23,7 +23,7 @@
 // with ?debug=track, no request) is called from here: war_start, war_end, war_abandon, betrayal, win_threat, rematch, share
 // — each once per match (the save's `track` section remembers what was counted, so a reload counts nothing twice).
 import { GUESS_SCHEMES, createGuess, fromSection, cyclePin, setPin, lockGuess, shouldLock, pinChipHtml, pinMenuHtml, PIN_TEXT } from './guesspin.mjs';
-import { RESULT_TEXT, revealModel, timelineModel, eventText, landAt, countsOf, endTurn, lapseView, hexXY, revealHtml, timelineHtml, lapseHtml, ratesHtml, skipHost } from './warresult.mjs';
+import { RESULT_TEXT, revealModel, timelineModel, eventText, landAt, countsOf, endTurn, lapseView, hexXY, revealHtml, timelineHtml, lapseHtml, ratesHtml, skipHost, lapseMarks, markLook, EVENT_MARKS } from './warresult.mjs';
 import { optionWord } from './guesspin.mjs';
 import { newSeed as drawSeed, rematchUrl, warUrl } from './warmode.mjs';
 import { warRecord, warHash, warNumber } from './warhash.mjs';
@@ -71,6 +71,8 @@ const CSS = `
 #demo-result .dw-honest{margin:0 0 6px;font-size:13px;opacity:.85}
 #demo-result .dw-skip{position:absolute;right:0;top:6px;padding:4px 10px;min-height:28px;font-size:12px}
 #demo-result .dw-part.dw-skipping>h3{padding-right:64px}
+#demo-result .dw-scrub{display:block;width:100%;margin:6px 0 2px;min-height:28px;accent-color:#1f4d44}
+#demo-result .dw-scrub[hidden]{display:none}
 #demo-result .dw-cards{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
 @media (max-width:520px){#demo-result .dw-cards{grid-template-columns:repeat(2,1fr)}}
 #demo-result .dw-card{position:relative;min-height:150px;perspective:600px}
@@ -384,7 +386,7 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     box.classList.toggle('dw-still', still);
     const reveal = revealRun(partEl.reveal, still, () => partEnded('reveal'));
     const line = timelineRun(partEl.timeline, events, { l, name, still, onEnd: () => partEnded('timeline') });
-    const lapse = lapseRun(partEl.lapse, f.frames, { castles: g.castles, l, matchBells, still, onEnd: () => partEnded('lapse'), onPlay: () => partEnded('lapse', false) });
+    const lapse = lapseRun(partEl.lapse, f.frames, { castles: g.castles, events, l, matchBells, still, onEnd: () => partEnded('lapse'), onPlay: () => partEnded('lapse', false) });
     const flow = flowRun(stand.querySelector('.pf'), { still });
     runs = [reveal, line, lapse, flow];
     // (victory-moments) the winning path's moment first (victorymoment.mjs, fetched now), then the parts as before
@@ -588,12 +590,19 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     };
   }
   /** (4) the land turn by turn on a canvas (every nation's colour; the castles ringed; no fog), then its last turn. */
-  function lapseRun(sec, fr, { castles, l, matchBells, still, onEnd, onPlay }) {
+  function lapseRun(sec, fr, { castles, events = [], l, matchBells, still, onEnd, onPlay }) {
     const cv = sec?.querySelector('.dw-canvas'), turnEl = sec?.querySelector('.dw-turn'), legend = sec?.querySelector('.dw-legend'), t = RESULT_TEXT[l];
+    const scrub = sec?.querySelector('.dw-scrub');
     const end = endTurn(fr), fill = deps.fill ?? [];
     let raf = null, done = false, view = null;
     const ctx = cv?.getContext?.('2d');
-    const draw = T => {
+    // (Q-TL-1 / Q-TL-2) the castle pulses and the betrayals' † marks, each started the first time its turn is drawn
+    let marks = [];
+    try { marks = fr ? lapseMarks(events, { fr, castles, tileHex: deps.geo.tileHex }) : []; } catch { marks = []; }
+    const started = new Map(), seen = { pulse: 0, betray: 0 };
+    const live = now => marks.filter(m => started.has(m) && markLook(m, now - started.get(m)));
+    /** The turn `T`; `now` (the run's clock) draws the marks — null (the last frame, the slider, reduced motion): none. */
+    const draw = (T, now = null) => {
       if (!ctx) return;
       const w = cv.width, h = cv.height;
       view ??= lapseView(fr, castles, w, h, deps.geo);
@@ -607,25 +616,61 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
         ctx.fill();
         if (o !== undefined) { ctx.lineWidth = Math.max(0.6, s * 0.18); ctx.strokeStyle = 'rgba(29,42,38,.55)'; ctx.stroke(); }
       }
-      for (const c of castles ?? []) {
+      const drawCastles = () => { for (const c of castles ?? []) {
         const hx = deps.geo.tileHex(c.p, c.q, c.tile); if (!hx) continue;
         const p = hexXY(hx.q, hx.r, s), o = land.get(`${c.p},${c.q},${c.tile}`);
         ctx.beginPath(); ctx.arc(view.ox + p.x, view.oy + p.y, Math.max(3, s * 1.1), 0, Math.PI * 2);
         ctx.lineWidth = 2; ctx.strokeStyle = '#1d2a26'; ctx.stroke();
         ctx.beginPath(); ctx.arc(view.ox + p.x, view.oy + p.y, Math.max(1.5, s * 0.55), 0, Math.PI * 2);
         ctx.fillStyle = o === undefined ? '#fff' : fill[o] ?? '#888'; ctx.fill();
-      }
+      } };
+      if (now !== null) {
+        for (const m of marks) if (m.T <= T && !started.has(m)) { started.set(m, now); seen[m.kind]++; }
+        const on = live(now), at = m => { const p = hexXY(m.q, m.r, s); return { x: view.ox + p.x, y: view.oy + p.y }; };
+        // the betrayed land flashes red once (under the castles and the marks)
+        for (const m of on) {
+          const k = m.kind === 'betray' ? markLook(m, now - started.get(m)).flash : 0;
+          if (!(k > 0)) continue;
+          ctx.fillStyle = `rgba(214,30,40,${(0.7 * k).toFixed(3)})`;
+          for (const x of view.tiles) if (land.get(x.key) === m.b) { hex(view.ox + x.x * s, view.oy + x.y * s, s * 0.98); ctx.fill(); }
+        }
+        drawCastles();
+        for (const m of on) {
+          const lk = markLook(m, now - started.get(m)), p = at(m);
+          ctx.save(); ctx.globalAlpha = lk.alpha;
+          if (m.kind === 'pulse') {
+            const r0 = Math.max(3, s * 1.1);
+            ctx.beginPath(); ctx.arc(p.x, p.y, r0 + lk.grow * Math.max(10, s * 3.2), 0, Math.PI * 2);
+            ctx.lineWidth = 4; ctx.strokeStyle = '#1d2a26'; ctx.stroke();
+            ctx.lineWidth = 2.5; ctx.strokeStyle = fill[m.nation] ?? '#888'; ctx.stroke();
+          } else {
+            // the timeline's own betrayal mark: a red square with the white † (EVENT_MARKS.betray)
+            const z = Math.max(14, s * 3.2);
+            ctx.fillStyle = '#9b1f2a'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
+            ctx.fillRect(p.x - z / 2, p.y - z / 2, z, z); ctx.strokeRect(p.x - z / 2, p.y - z / 2, z, z);
+            ctx.fillStyle = '#fff'; ctx.font = `800 ${Math.round(z * 0.72)}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText(EVENT_MARKS.betray, p.x, p.y + z * 0.04);
+          }
+          ctx.restore();
+        }
+        if (cv) { cv.dataset.dwPulses = String(seen.pulse); cv.dataset.dwBetrays = String(seen.betray); cv.dataset.dwLive = String(on.length); cv.dataset.dwLiveKinds = [...new Set(on.map(m => m.kind))].join(','); }
+      } else { drawCastles(); if (cv) { cv.dataset.dwLive = '0'; cv.dataset.dwLiveKinds = ''; } }
       if (turnEl) { turnEl.textContent = t.turn(T, matchBells); turnEl.dataset.dwTurn = String(T); }
       if (legend) {
         const c = countsOf(land);
         legend.innerHTML = c.map((k, n) => `<li data-dw-tiles="${n}:${k}"><i style="background:${fill[n] ?? '#888'}"></i>${esc(name(n))} ${esc(t.tiles(k))}</li>`).join('');
       }
     };
-    const finish = () => { if (done) return; done = true; if (raf) (win.cancelAnimationFrame ?? clearTimeout)(raf); draw(end); sec?.classList.add('dw-done'); onEnd?.(); };
+    // (Q-TL-4) the turn slider under the map, once it has played: ←/→ (the range input's own keys), a drag, a tap — no marks
+    const showScrub = on => { if (!scrub) return; scrub.hidden = !on; if (on) { scrub.max = String(end); scrub.value = String(end); scrub.setAttribute('aria-valuetext', t.turn(end, matchBells)); } };
+    scrub?.addEventListener('input', () => { if (!done) return; const T = Math.max(0, Math.min(end, Number(scrub.value) || 0)); draw(T); scrub.setAttribute('aria-valuetext', t.turn(T, matchBells)); });
+    const finish = () => { if (done) return; done = true; if (raf) (win.cancelAnimationFrame ?? clearTimeout)(raf); draw(end); sec?.classList.add('dw-done'); showScrub(!!fr); onEnd?.(); };
     const play = () => {
       done = false;
       onPlay?.();   // (timelapse-full G1: "Replay" plays it again — "Skip" stands in it again until it ends)
-      const t0 = performance.now(), tick = () => { if (done) return; const k = Math.min(1, (performance.now() - t0) / PACE.lapse); draw(Math.round(k * end)); if (k >= 1) finish(); else raf = (win.requestAnimationFrame ?? (f => setTimeout(f, 16)))(tick); };
+      showScrub(false); started.clear(); seen.pulse = 0; seen.betray = 0;
+      // (a mark still showing at the last turn — a castle taken on the winning turn — plays out, ≤ 1 s more, before the end)
+      const t0 = performance.now(), tick = () => { if (done) return; const now = performance.now(), k = Math.min(1, (now - t0) / PACE.lapse); draw(Math.round(k * end), now); if (k >= 1 && !live(now).length) finish(); else raf = (win.requestAnimationFrame ?? (f => setTimeout(f, 16)))(tick); };
       tick();
     };
     draw(0);

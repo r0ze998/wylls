@@ -194,6 +194,49 @@ export const skipHost = done => SKIP_PARTS.find(p => !done?.[p]) ?? null;
 /** The frames' last turn. */
 export const endTurn = fr => (fr?.frames?.length ? fr.frames[fr.frames.length - 1].T : 0);
 
+// (timelapse-full, owner r0ze 2026-12-15 19:34 Q-TL-1 (a) / Q-TL-2 (a)) The timelapse's marks, at the turn the timeline says:
+//   pulse   a flag castle changing hands ("took" / "took back"): a ring in the TAKER's colour grows from the castle and
+//           fades, ~0.6 s;
+//   betray  a betrayal: the timeline's own † mark (EVENT_MARKS.betray, the same red square) over the betrayer's land for
+//           ~1 s, and the betrayed nation's land flashes red once.
+// No words. Reduced motion, Skip, the scrub slider and the last frame: no marks (they move; a still picture has none).
+/** How long each mark stands (ms, the page's clock — a turn of the 10 s run is ~130 ms, so a mark outlives its turn). */
+export const MARK_MS = Object.freeze({ pulse: 600, betray: 1000 });
+/**
+ * The marks of a timeline (timelineModel's events) on the timelapse: `[{kind: 'pulse', T, nation, q, r}]` at the castle's
+ * hex, `[{kind: 'betray', T, a, b, q, r}]` at the betrayer's land at that turn (the own tile nearest its land's centre; no
+ * land: its castle). `geo.tileHex` (fgeo.mjs) maps a tile to its hex. In the events' order.
+ */
+export function lapseMarks(events, { fr, castles = [], tileHex }) {
+  const out = [], hexOf = k => { const [p, q, t] = k.split(',').map(Number); return tileHex(p, q, t); };
+  for (const e of events ?? []) {
+    if (e.kind === 'castle' || e.kind === 'retake') {
+      const c = castles.find(x => x.nation === e.b), hx = c ? tileHex(c.p, c.q, c.tile) : null;
+      if (hx && e.a !== null) out.push({ kind: 'pulse', T: e.T, nation: e.a, q: hx.q, r: hx.r });
+    } else if (e.kind === 'betray' && e.a !== null) {
+      const own = [...landAt(fr, e.T)].filter(([, o]) => o === e.a).map(([k]) => hexOf(k)).filter(Boolean);
+      let at = null;
+      if (own.length) {
+        const pts = own.map(h => ({ h, ...hexXY(h.q, h.r, 1) })), cx = pts.reduce((a, x) => a + x.x, 0) / pts.length, cy = pts.reduce((a, x) => a + x.y, 0) / pts.length;
+        at = pts.reduce((b, x) => ((x.x - cx) ** 2 + (x.y - cy) ** 2 < (b.x - cx) ** 2 + (b.y - cy) ** 2 ? x : b)).h;
+      } else { const c = castles.find(x => x.nation === e.a); at = c ? tileHex(c.p, c.q, c.tile) : null; }
+      if (at) out.push({ kind: 'betray', T: e.T, a: e.a, b: e.b, q: at.q, r: at.r });
+    }
+  }
+  return out;
+}
+/**
+ * A mark's look `age` ms after its turn first showed, or null once it is over: a pulse `{alpha, grow}` (grow 0 → 1: the ring's
+ * size), a betrayal `{alpha, flash}` (alpha: the † — whole, then out in its last fifth; flash: the red on the betrayed land,
+ * up and down ONCE in its first half second).
+ */
+export function markLook(m, age) {
+  const d = MARK_MS[m?.kind];
+  if (!d || !(age >= 0) || age >= d) return null;
+  const k = age / d;
+  if (m.kind === 'pulse') return { alpha: 1 - k, grow: k };
+  return { alpha: k < 0.8 ? 1 : (1 - k) / 0.2, flash: age < 500 ? Math.sin(Math.PI * (age / 500)) : 0 };
+}
 /** A tile's centre in px (pointy-top axial hexes of `size`). */
 export function hexXY(q, r, size) { return { x: size * Math.sqrt(3) * (q + r / 2), y: size * 1.5 * r }; }
 /**
@@ -257,10 +300,10 @@ export function timelineHtml(events, l = 'en', { name = n => String(n), matchBel
   return `<section class="dw-part dw-timeline" data-dw-part="timeline" aria-labelledby="dw-tl-h"><h3 id="dw-tl-h">${esc(t.timeline)}</h3>${events.length ? `<div class="dw-line" data-dw-count="${events.length}"><span class="dw-axis" aria-hidden="true"></span><span class="dw-cursor" aria-hidden="true"></span>${marks}<span class="dw-t0" aria-hidden="true">0</span><span class="dw-t1" aria-hidden="true">${matchBells}</span></div>
 <p class="dw-caption" aria-live="off"></p><button type="button" class="dw-more" data-dw="events" aria-expanded="false">${esc(t.events(events.length))}</button><ol class="dw-list" hidden>${list}</ol>` : `<p class="dw-caption">${esc(t.noEvents)}</p>`}</section>`;
 }
-/** Part (4): the timelapse's frame (a canvas the page paints), its turn and its legend. */
+/** Part (4): the timelapse's frame (a canvas the page paints), its turn, the turn slider (Q-TL-4: shown once it has played) and its legend. */
 export function lapseHtml(l = 'en', { matchBells = 75 } = {}) {
   const t = RESULT_TEXT[l] ?? RESULT_TEXT.en;
-  return `<section class="dw-part dw-lapse" data-dw-part="lapse" aria-labelledby="dw-lp-h"><h3 id="dw-lp-h">${esc(t.lapse)} <span class="dw-turn" data-dw-turn="0">${esc(t.turn(0, matchBells))}</span></h3><canvas class="dw-canvas" width="560" height="300" role="img" aria-label="${esc(t.lapse)}"></canvas><ol class="dw-legend"></ol><button type="button" class="dw-replay" data-dw="replay">▶ ${esc(t.replay)}</button></section>`;
+  return `<section class="dw-part dw-lapse" data-dw-part="lapse" aria-labelledby="dw-lp-h"><h3 id="dw-lp-h">${esc(t.lapse)} <span class="dw-turn" data-dw-turn="0">${esc(t.turn(0, matchBells))}</span></h3><canvas class="dw-canvas" width="560" height="300" role="img" aria-label="${esc(t.lapse)}"></canvas><input type="range" class="dw-scrub" min="0" max="${matchBells}" step="1" value="0" aria-label="${esc(t.lapse)}" hidden><ol class="dw-legend"></ol><button type="button" class="dw-replay" data-dw="replay">▶ ${esc(t.replay)}</button></section>`;
 }
 
 /**

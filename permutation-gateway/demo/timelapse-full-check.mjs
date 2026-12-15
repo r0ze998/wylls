@@ -12,6 +12,10 @@
 //       no Skip left, the focus on "Keep looking";
 //   T4  (--reduced) reduced motion: every part stands at its end at once, no Skip;
 //   T5  (--reload) the finished world reloaded: the result screen and its timelapse (last turn) come back;
+//   T7  (Q-TL-1/2, r0ze 19:34) the marks while it plays: one ring pulse per castle event and one † per betrayal of the
+//       timeline (the canvas's own count), none left at the end; stills of the canvas with a † and with a pulse;
+//   T8  (Q-TL-4) the turn slider: hidden while it plays, under the map once it has ended (also after Skip / reduced
+//       motion); ← ×5 moves the map, the turn label and the legend to T−5 with no marks; → back to the end;
 //   T6  (--film) filming mode: the pot as "POT" and no "USDC" anywhere on the result screen;
 //   every run: no crypto words outside the pot's "Demo USDC" (and its one real-table line), no page / console error, no
 //   request off the static host, the game's sound off.
@@ -92,8 +96,13 @@ const state = () => page.evaluate(() => ({
   lapse: !!document.querySelector('#demo-result .dw-lapse.dw-done'), turn: Number(document.querySelector('#demo-result .dw-turn')?.dataset.dwTurn ?? -1),
   legend: [...document.querySelectorAll('#demo-result .dw-legend li')].map(li => Number(li.dataset.dwTiles.split(':')[1])),
   focus: document.activeElement?.dataset?.dr ?? document.activeElement?.dataset?.dw ?? document.activeElement?.tagName,
+  scrub: (x => (x ? { hidden: x.hidden, value: Number(x.value), max: Number(x.max), text: x.getAttribute('aria-valuetext'), label: x.getAttribute('aria-label') } : null))(document.querySelector('#demo-result .dw-scrub')),
+  marks: (c => ({ pulses: Number(c?.dataset.dwPulses ?? 0), betrays: Number(c?.dataset.dwBetrays ?? 0), live: Number(c?.dataset.dwLive ?? 0), kinds: c?.dataset.dwLiveKinds ?? '' }))(document.querySelector('#demo-result .dw-canvas')),
+  events: [...document.querySelectorAll('#demo-result .dw-list [data-dw-ev]')].map(e => e.dataset.dwEv),
 }));
+const canvasShot = async name => { if (opt.shots) await page.locator('#demo-result .dw-canvas').screenshot({ path: `${opt.shots}/${tag}-${name}.png` }).catch(() => {}); };
 const strip = [];
+let scrubHiddenOk = true, markShots = { betray: false, pulse: false };
 const grab = () => page.evaluate(() => document.querySelector('#demo-result .dw-canvas')?.toDataURL('image/png') ?? null);
 
 if (opt.reduced) {
@@ -102,10 +111,12 @@ if (opt.reduced) {
   check(s.reveal && s.line && s.lapse && s.skip === null, `reduced motion: every part at its end at once, no Skip (${JSON.stringify({ r: s.reveal, l: s.line, m: s.lapse, skip: s.skip })})`);
   check(s.turn === END, `reduced motion: the timelapse shows the last turn (${s.turn} = ${END})`);
   await shot('reduced');
+  check(s.marks.pulses === 0 && s.marks.betrays === 0 && s.marks.live === 0, `T7 reduced motion: no marks (${JSON.stringify(s.marks)})`);
+  check(s.scrub && !s.scrub.hidden && s.scrub.value === END, `T8 reduced motion: the turn slider stands under the map at T${s.scrub?.value}`);
 } else {
   // T1–T3: watch the parts
   const hosts = [], samples = [];
-  let shots = { reveal: false, timeline: false, mid: false }, lastGrab = 0, skipped = false, endAt = null;
+  let shots = { reveal: false, timeline: false, mid: false, betray: false, pulse: false }, lastGrab = 0, skipped = false, endAt = null, scrubWhilePlaying = 0;
   while (Date.now() - t0 < 45_000) {
     const s = await state();
     if (s.skip && hosts.at(-1) !== s.skip) hosts.push(s.skip);
@@ -114,6 +125,8 @@ if (opt.reduced) {
     if (s.line && !s.lapse) {
       await page.locator('#demo-result [data-dw-part="lapse"]').scrollIntoViewIfNeeded().catch(() => {});
       if (s.turn > 0) samples.push({ T: s.turn, legend: s.legend });
+      if (s.scrub && !s.scrub.hidden) scrubWhilePlaying++;
+      for (const k of ['betray', 'pulse']) if (!shots[k] && s.marks.kinds.split(',').includes(k)) { shots[k] = true; await canvasShot(`3-mark-${k}-T${s.turn}`); }
       if (Date.now() - lastGrab >= 1_000 && s.turn > 0) { lastGrab = Date.now(); const d = await grab(); if (d) strip.push({ T: s.turn, d }); }
       if (!shots.mid && s.turn >= END / 2) { shots.mid = true; await shot('3-lapse-mid'); }
     }
@@ -130,6 +143,7 @@ if (opt.reduced) {
     if (s.lapse) { endAt = Date.now() - t0; break; }
     await sleep(400);
   }
+  scrubHiddenOk = scrubWhilePlaying === 0; markShots = { betray: shots.betray, pulse: shots.pulse };
   if (opt['skip-in'] === 'none') {
     check(hosts.join('>') === 'reveal>timeline>lapse', `T1 Skip stood in the part that played: ${hosts.join(' > ')}`);
     const fin = await state();
@@ -141,6 +155,25 @@ if (opt.reduced) {
   check(samples.length >= ({ none: 5, lapse: 1 }[opt['skip-in']] ?? 0) && bad.length === 0, `T2 legend in step with the turn label at ${samples.length} sampled turns${bad.length ? ` — off at T${bad[0].T}: ${bad[0].legend} vs ${countsAt(bad[0].T)}` : ''}`);
 }
 const fin = await state();
+if (!opt.reduced) {
+  check(scrubHiddenOk, 'T8 the turn slider is hidden while the timelapse plays');
+  if (opt['skip-in'] === 'none') {
+    const flips = fin.events.filter(k => k === 'castle' || k === 'retake').length, bets = fin.events.filter(k => k === 'betray').length;
+    check(fin.marks.pulses === flips && fin.marks.betrays === bets && fin.marks.live === 0, `T7 marks while it played: ${fin.marks.pulses} pulses / ${flips} castle events, ${fin.marks.betrays} † / ${bets} betrayals; none left at the end`);
+    check(markShots.betray || bets === 0, `T7 a † seen on the map during the run${markShots.betray ? '' : ' (not caught by the 400 ms sampling)'}`);
+  }
+  check(fin.scrub && !fin.scrub.hidden && fin.scrub.value === END && fin.scrub.max === END && fin.scrub.label === (JA ? '領土の移り変わり' : 'Territory, turn by turn'), `T8 the turn slider under the map once it has ended (T${fin.scrub?.value}/${fin.scrub?.max}, "${fin.scrub?.label}")`);
+  await page.locator('#demo-result .dw-scrub').focus();
+  for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowLeft');
+  await sleep(200);
+  const back = await state();
+  check(back.turn === END - 5 && back.scrub.value === END - 5 && JSON.stringify(back.legend) === JSON.stringify(countsAt(END - 5)) && back.marks.live === 0 && /\d/.test(back.scrub.text ?? ''), `T8 ← ×5: the map, the turn label (T${back.turn}), the legend and "${back.scrub.text}" at T${END - 5}, no marks`);
+  await canvasShot(`6-scrub-T${END - 5}`);
+  for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight');
+  await sleep(200);
+  const fwd = await state();
+  check(fwd.turn === END && JSON.stringify(fwd.legend) === JSON.stringify(countsAt(END)), `T8 → ×5: back at T${fwd.turn}`);
+}
 check(JSON.stringify(fin.legend) === JSON.stringify(countsAt(END)), `T2 the legend at the end = the land at T${END} (${fin.legend})`);
 await page.locator('#demo-result [data-dw-part="lapse"]').scrollIntoViewIfNeeded().catch(() => {});
 await shot('4-end');

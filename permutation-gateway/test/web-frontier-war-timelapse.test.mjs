@@ -6,6 +6,10 @@
 //   - the legend (warresult-hud.mjs lapseRun: countsOf(landAt(T)) at every drawn turn) is in step with the timeline: at the
 //     turn of each "took … flag castle" / "took back" event the timelapse's map shows that castle in the taker's colour, and
 //     every betrayal / castle event falls inside the timelapse's turns;
+//   - the marks (owner r0ze 2026-12-15 19:34 Q-TL-1 (a) / Q-TL-2 (a)): a ring pulse in the taker's colour on a castle that
+//     changes hands (~0.6 s), the timeline's † over the betrayer's land (~1 s) with one red flash of the betrayed land —
+//     one mark per timeline event, at its turn, on the right hex; none in a still picture;
+//   - the turn slider (Q-TL-4 (a)): under the map, hidden until the run has ended, the existing words only;
 //   - "Skip" (G1): it stands in the part that plays — reveal, timeline, timelapse — and is gone once all three ended
 //     (warresult.mjs skipHost; it used to leave with the reveal, and the timeline + timelapse could not be skipped).
 import test from 'node:test';
@@ -15,6 +19,7 @@ import * as W from '../screens/world.mjs';
 import { createLive } from '../screens/liveworld.mjs';
 import { attachPacts } from '../screens/pactworld.mjs';
 import * as WR from '../demo/src/warresult.mjs';
+import { tileHex } from '../../permutation-server/web/frontier/fgeo.mjs';
 
 const TURN = 12;
 /** A page-like war world (boot.mjs's options, as web-frontier-war-guess.test.mjs) played by an idle player to its result. */
@@ -80,11 +85,78 @@ for (const seed of [1, 2, 3]) {
 
 test('the page wiring: Skip follows the playing part (skipHost), the reveal no longer removes it, Replay brings it back', async () => {
   const hud = await readFile(new URL('../demo/src/warresult-hud.mjs', import.meta.url), 'utf8');
-  assert.match(hud, /skipHost \} from '\.\/warresult\.mjs'/);
+  assert.match(hud, /skipHost, lapseMarks, markLook, EVENT_MARKS \} from '\.\/warresult\.mjs'/);
   assert.match(hud, /const at = skipHost\(ended\)/);
   assert.doesNotMatch(hud, /sec\?\.querySelector\('\.dw-skip'\)\?\.remove\(\)/, 'the reveal\'s end does not take Skip away');
   assert.match(hud, /revealRun\(partEl\.reveal, still, \(\) => partEnded\('reveal'\)\)/);
   assert.match(hud, /onEnd: \(\) => partEnded\('timeline'\)/);
   assert.match(hud, /onEnd: \(\) => partEnded\('lapse'\), onPlay: \(\) => partEnded\('lapse', false\)/);
   assert.match(hud, /runs = \[reveal, line, lapse, flow\];/, 'one Skip still stops every part');
+});
+
+test('marks: one ring pulse per castle event at its castle in the taker\'s colour, one † per betrayal on the betrayer\'s own land', async () => {
+  for (const seed of [1, 3]) {
+    const { g, fr, log } = await ended({ seed });
+    const ev = WR.timelineModel({ me: g.player, log, frames: fr, castles: g.castles, result: g.result, posted: g.posted });
+    const marks = WR.lapseMarks(ev, { fr, castles: g.castles, tileHex });
+    const flips = ev.filter(e => e.kind === 'castle' || e.kind === 'retake'), betrays = ev.filter(e => e.kind === 'betray');
+    const pulses = marks.filter(m => m.kind === 'pulse'), daggers = marks.filter(m => m.kind === 'betray');
+    assert.equal(pulses.length, flips.length, `seed ${seed}: a pulse per castle event`);
+    assert.equal(daggers.length, betrays.length, `seed ${seed}: a † per betrayal`);
+    pulses.forEach((m, i) => {
+      const e = flips[i], c = g.castles.find(x => x.nation === e.b), hx = tileHex(c.p, c.q, c.tile);
+      assert.deepEqual([m.T, m.nation, m.q, m.r], [e.T, e.a, hx.q, hx.r], 'at the castle, at its turn, the taker\'s colour');
+    });
+    daggers.forEach((m, i) => {
+      const e = betrays[i];
+      assert.deepEqual([m.T, m.a, m.b], [e.T, e.a, e.b]);
+      const own = [...WR.landAt(fr, e.T)].filter(([, o]) => o === e.a).map(([k]) => { const [p, q, t] = k.split(',').map(Number); const h = tileHex(p, q, t); return `${h.q},${h.r}`; });
+      assert.ok(own.includes(`${m.q},${m.r}`), `seed ${seed} T${e.T}: the † stands on a tile the betrayer holds then`);
+    });
+  }
+});
+
+test('marks: a betrayer with no land gets its castle; a castle event with an unknown castle or no taker, none; other events, none', () => {
+  const castles = [{ nation: 0, p: 0, q: 0, tile: 0 }, { nation: 1, p: 0, q: 0, tile: 30 }];
+  const fr = { frames: [{ T: 0, set: [[0, 0, 0, 0], [0, 0, 30, 1]] }] };
+  const ev = [{ T: 5, kind: 'betray', a: 4, b: 1 }, { T: 6, kind: 'castle', a: null, b: 0 }, { T: 7, kind: 'castle', a: 3, b: 9 }, { T: 8, kind: 'pact', a: 1, b: 2 }];
+  assert.deepEqual(WR.lapseMarks(ev, { fr, castles, tileHex }), []);
+  const one = WR.lapseMarks([{ T: 5, kind: 'betray', a: 0, b: 1 }], { fr, castles: [], tileHex });
+  const h = tileHex(0, 0, 0);
+  assert.deepEqual(one, [{ kind: 'betray', T: 5, a: 0, b: 1, q: h.q, r: h.r }], 'its only tile');
+  const viaCastle = WR.lapseMarks([{ T: 5, kind: 'betray', a: 1, b: 0 }], { fr: { frames: [] }, castles, tileHex });
+  const hc = tileHex(0, 0, 30);
+  assert.deepEqual([viaCastle[0].q, viaCastle[0].r], [hc.q, hc.r], 'no land: its castle');
+});
+
+test('mark looks: the pulse grows and fades in 0.6 s; the † stands 1 s (out in its last fifth), the red flash up and down once in 0.5 s', () => {
+  assert.deepEqual(WR.MARK_MS, { pulse: 600, betray: 1000 });
+  const P = { kind: 'pulse' }, B = { kind: 'betray' };
+  assert.deepEqual(WR.markLook(P, 0), { alpha: 1, grow: 0 });
+  assert.deepEqual(WR.markLook(P, 300), { alpha: 0.5, grow: 0.5 });
+  assert.equal(WR.markLook(P, 600), null);
+  assert.equal(WR.markLook(P, -1), null);
+  assert.equal(WR.markLook(B, 0).alpha, 1);
+  assert.equal(WR.markLook(B, 0).flash, 0);
+  assert.ok(Math.abs(WR.markLook(B, 250).flash - 1) < 1e-9, 'the flash peaks at 0.25 s');
+  assert.equal(WR.markLook(B, 600).flash, 0, 'once: no second flash');
+  assert.equal(WR.markLook(B, 700).alpha, 1);
+  assert.ok(Math.abs(WR.markLook(B, 900).alpha - 0.5) < 1e-9);
+  assert.equal(WR.markLook(B, 1000), null);
+  assert.equal(WR.markLook({ kind: 'pact' }, 10), null);
+});
+
+test('the turn slider: under the map, hidden until the run ends, labelled with the part\'s own heading; the page wires it', async () => {
+  for (const l of ['en', 'ja']) {
+    const html = WR.lapseHtml(l, { matchBells: 75 });
+    const m = html.match(/<input type="range" class="dw-scrub" min="0" max="75" step="1" value="0" aria-label="([^"]+)" hidden>/);
+    assert.ok(m, l);
+    assert.equal(m[1], WR.RESULT_TEXT[l].lapse, 'no new words: the heading\'s');
+    assert.ok(html.indexOf('dw-canvas') < html.indexOf('dw-scrub') && html.indexOf('dw-scrub') < html.indexOf('dw-legend'), 'under the map, above the legend');
+  }
+  const hud = await readFile(new URL('../demo/src/warresult-hud.mjs', import.meta.url), 'utf8');
+  assert.match(hud, /showScrub\(!!fr\); onEnd\?\.\(\);/, 'shown when the run ends (Skip, reduced motion, the end)');
+  assert.match(hud, /showScrub\(false\); started\.clear\(\)/, 'hidden while it plays (Replay)');
+  assert.match(hud, /scrub\?\.addEventListener\('input', \(\) => \{ if \(!done\) return; const T = Math\.max\(0, Math\.min\(end, Number\(scrub\.value\) \|\| 0\)\); draw\(T\);/, 'a drag draws that turn, without marks');
+  assert.match(hud, /draw\(Math\.round\(k \* end\), now\); if \(k >= 1 && !live\(now\)\.length\) finish\(\)/, 'marks only while it plays; one still showing at the end plays out');
 });
