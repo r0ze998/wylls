@@ -44,6 +44,9 @@ export const VM_PACE = Object.freeze({ one: 3000, each: 2000, hold: 450, fade: 2
 /** (vm-veil-skip, owner Q-V751-1 a) The veil's dark base layer at full strength: ~0.9, so the page's words (council banner,
  *  goal card, toasts) do not read through the picture; the path's tint lies over it. */
 export const VM_VEIL = 0.9;
+/** (vm-veil-skip) …and the page under the overlay blurred (px, CSS backdrop-filter): at ~0.97 cover a bright word on a dark
+ *  panel still shows as a faint trace (~2–3 %); blurred, it no longer reads as a word. Not part of drawVictoryFrame. */
+export const VM_BLUR = 8;
 
 const NATIONS = 6;
 const isNation = n => Number.isInteger(n) && n >= 0 && n < NATIONS;
@@ -394,7 +397,7 @@ export function drawVictoryFrame(ctx, path, nation, size, { t = 1, lang = 'en', 
 
 // ------------------------------------------------------------------ the page: the overlay
 const CSS = `
-#victory-moment{position:fixed;inset:0;z-index:250;cursor:pointer;touch-action:manipulation;opacity:1;transition:opacity ${VM_PACE.fade}ms ease}
+#victory-moment{position:fixed;inset:0;z-index:250;cursor:pointer;touch-action:manipulation;opacity:1;transition:opacity ${VM_PACE.fade}ms ease;-webkit-backdrop-filter:blur(${VM_BLUR}px);backdrop-filter:blur(${VM_BLUR}px)}
 #victory-moment canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 #victory-moment.vm-out{opacity:0}
 #victory-moment[data-vm-still="1"]{transition:none}

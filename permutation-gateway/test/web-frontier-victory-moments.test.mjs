@@ -132,7 +132,13 @@ test('drawVictoryFrame: the veil\'s dark base is ~0.9 at full strength (the page
     assert.ok(!frame(p, 1, { veil: false }).calls.some(x => x[0] === 'set' && x[1] === 'fillStyle' && x[2] === 'rgba(5,9,10,0.900)'), `${p}: veil: false paints no veil`);
   }
   const early = frame('science', 1, { t: 0.03 }).calls.find(x => x[0] === 'set' && x[1] === 'fillStyle');
-  assert.ok(Number(/,([\d.]+)\)$/.exec(early[2])[1]) < 0.9, 'the veil still fades in over the first frames');
+  assert.ok(Number(/,([\d.]+)\)$/.exec(early[2])[1]) < 0.9, 'the veil still fades in over the first frames');});
+
+test('playMoment: the overlay also blurs the page under it (a bright word\'s faint trace no longer reads), reduced motion too', async () => {
+  assert.equal(VM.VM_BLUR, 8);
+  const vm = await src('victorymoment.mjs');
+  assert.match(vm, /#victory-moment\{position:fixed;inset:0;z-index:250;[^\n]*?ease;-webkit-backdrop-filter:blur\(\$\{VM_BLUR\}px\);backdrop-filter:blur\(\$\{VM_BLUR\}px\)\}/, 'on the overlay itself (every mode), not in drawVictoryFrame');
+  assert.doesNotMatch(vm.slice(vm.indexOf('export function drawVictoryFrame'), vm.indexOf('// ------------------------------------------------------------------ the page: the overlay')), /blur|backdrop|ctx\.filter/, 'drawVictoryFrame (the timelapse\'s last frame) has no blur');
 });
 
 // ------------------------------------------------------------------ the overlay (a small fake page)
