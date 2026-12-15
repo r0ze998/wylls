@@ -96,6 +96,12 @@ const box = page.locator('#demo-result');
 await box.waitFor({ state: 'visible', timeout: 30_000 });
 await page.waitForSelector('#demo-result.dr-war [data-dw-part="lapse"]', { timeout: 20_000 });
 const t0 = Date.now();
+// (#751, merged before G2) a won war's victory moment (~3–4 s, #demo-result.dw-vm) plays BEFORE the parts: wait it out and
+// time it apart — the parts' own run is this change's; the whole screen is the moment + the parts
+let vmMs = 0;
+{ const v0 = Date.now(); for (let i = 0; i < 100; i++) { if (!(await page.evaluate(() => !!document.querySelector('#demo-result.dw-vm')))) break; await sleep(100); } vmMs = Date.now() - v0; }
+const p0 = Date.now();
+say(`     victory moment before the parts: ${(vmMs / 1000).toFixed(1)} s`);
 const state = () => page.evaluate(() => ({
   skip: document.querySelector('#demo-result .dw-skip')?.closest('[data-dw-part]')?.dataset.dwPart ?? null,
   reveal: !!document.querySelector('#demo-result .dw-reveal.dw-done'), line: !!document.querySelector('#demo-result .dw-line.dw-all') || !document.querySelector('#demo-result .dw-line'),
@@ -157,7 +163,9 @@ if (opt.reduced) {
     check(hosts.join('>') === 'reveal>timeline>lapse', `T1 Skip stood in the part that played: ${hosts.join(' > ')}`);
     const fin = await state();
     check(fin.skip === null, 'T1 no Skip once every part has ended');
-    check(endAt !== null && endAt <= 31_000, `T1 the result screen's animation over in ≤ ~30 s (${endAt === null ? '-' : (endAt / 1000).toFixed(1)} s)`);
+    const parts = endAt === null ? null : endAt - (p0 - t0);
+    check(parts !== null && parts <= 28_000, `T1 the parts (reveal, timeline, timelapse) over in ${parts === null ? '-' : (parts / 1000).toFixed(1)} s (≤ 28 s)`);
+    say(`     the whole result screen: ${(endAt / 1000).toFixed(1)} s (victory moment ${(vmMs / 1000).toFixed(1)} s + parts)`);
     check(fin.turn === END, `T2 the timelapse ends at the match's last turn (T${fin.turn} = T${END})`);
   } else check(skipped, `T3 Skip was pressed in the ${opt['skip-in']}`);
   const bad = samples.filter(x => JSON.stringify(x.legend) !== JSON.stringify(countsAt(x.T)));
