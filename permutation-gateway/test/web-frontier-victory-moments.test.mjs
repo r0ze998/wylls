@@ -1,0 +1,202 @@
+// The five WIN PATHS' VICTORY MOMENTS (victory-moments, Week 4 item 1; spec canvas ch.2 「勝利の瞬間」):
+//   - the path → moment mapping (momentPlan): which moments a result plays, the player's path first, the lead nation, no
+//     moment for a time-up or an unknown path, the key a reload is told by;
+//   - the painter (drawVictoryFrame): each path paints, the five final frames differ, the winner's colour is in it, the only
+//     words are the path's name (the result screen's own, goalhud.mjs TEXT pathName), no currency / wallet word;
+//   - the overlay (playMoment): a tap, a click or a stop ends it at once and calls onEnd once; reduced motion paints the END
+//     frame only, held, and ends without a fade; the pace stays within ~2–4 s;
+//   - the wiring: fetched lazily by warresult-hud.mjs only (never the first load), once per result (the save's `vm` section),
+//     none with effects off, the result screen's parts started after it.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import * as VM from '../demo/src/victorymoment.mjs';
+import { NATION_FILL } from '../../permutation-server/web/frontier/palette.mjs';
+
+const src = f => readFile(new URL(`../demo/src/${f}`, import.meta.url), 'utf8');
+const PATHS = ['territory', 'science', 'economy', 'exploration', 'diplomacy'];
+
+/** A recording 2D context: every call and every style set, in order. */
+function rec() {
+  const calls = [];
+  const grad = () => ({ addColorStop: (o, c) => calls.push(['stop', o, c]) });
+  const ctx = new Proxy({}, {
+    get(t, k) {
+      if (k === 'calls') return calls;
+      if (k === 'measureText') return s => ({ width: String(s).length * 10 });
+      if (k === 'createRadialGradient' || k === 'createLinearGradient') return (...a) => { calls.push([k, ...a.map(x => Math.round(x))]); return grad(); };
+      if (k in t) return t[k];
+      return (...a) => { calls.push([k, ...a.map(x => (typeof x === 'number' ? Math.round(x * 10) / 10 : x))]); };
+    },
+    set(t, k, v) { t[k] = v; calls.push(['set', k, typeof v === 'string' ? v : typeof v === 'number' ? Math.round(v * 1000) / 1000 : 'obj']); return true; },
+  });
+  return ctx;
+}
+const frame = (path, n, o = {}) => { const c = rec(); const ok = VM.drawVictoryFrame(c, path, n, { w: 1440, h: 900 }, o); return { ok, calls: c.calls }; };
+const texts = calls => calls.filter(c => c[0] === 'fillText').map(c => c[1]);
+const rgbOf = hex => { const n = parseInt(hex.slice(1), 16); return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},`; };
+
+test('momentPlan: every path maps to its own moment; time-up, no result or an unknown path → none', () => {
+  for (const p of PATHS) {
+    const plan = VM.momentPlan({ bell: 90, state: 'lost', paths: [{ path: p, nations: [3] }], nations: [3] }, 0);
+    assert.deepEqual(plan.segs, [{ path: p, nations: [3] }]);
+    assert.equal(plan.nation, 3, 'an AI rival\'s win: the rival\'s colour leads');
+    assert.equal(plan.mine, false);
+  }
+  assert.equal(VM.momentPlan(null, 0), null);
+  assert.equal(VM.momentPlan({ bell: 90, state: 'won', timeout: true, rank: 1, paths: [], nations: [0] }, 0), null, 'a time-up has no path moment');
+  assert.equal(VM.momentPlan({ bell: 90, state: 'won', paths: [{ path: 'cheese', nations: [0] }] }, 0), null);
+  assert.equal(VM.momentPlan({ bell: 90, state: 'won', paths: [{ path: 'science', nations: [9] }] }, 0), null, 'no valid nation');
+});
+
+test('momentPlan: the player\'s own path first and the player leads a shared win; the key names the result', () => {
+  const r = { bell: 120, state: 'won', paths: [{ path: 'territory', nations: [4] }, { path: 'science', nations: [1, 2] }], nations: [4, 1, 2] };
+  const p = VM.momentPlan(r, 2);
+  assert.deepEqual(p.segs.map(s => s.path), ['science', 'territory']);
+  assert.deepEqual(p.segs[0].nations, [2, 1], 'the player\'s crest first in a shared win');
+  assert.equal(p.nation, 2); assert.equal(p.mine, true);
+  const q = VM.momentPlan(r, 0);
+  assert.deepEqual(q.segs.map(s => s.path), ['territory', 'science'], 'a loser sees the record\'s order');
+  assert.equal(q.nation, 4); assert.equal(q.mine, false);
+  assert.equal(VM.momentPlan(r, 2).key, p.key, 'the same result → the same key');
+  assert.notEqual(VM.momentPlan({ ...r, bell: 121 }, 2).key, p.key);
+});
+
+test('momentTiming: one path ~3 s, two paths ≤ ~4.5 s; reduced motion holds the end frame, no fade', () => {
+  const one = VM.momentTiming(1), two = VM.momentTiming(2), still = VM.momentTiming(1, true);
+  assert.ok(one.total >= 2000 && one.total <= 4000, `one path ${one.total} ms`);
+  assert.ok(two.total <= 4500, `two paths ${two.total} ms`);
+  assert.ok(still.total >= 1500 && still.total <= 4000);
+  assert.ok(VM.VM_PACE.loadWait <= 2000, 'a chunk not in after ~1.5 s: no moment, the result screen at once');
+});
+
+test('drawVictoryFrame: each path paints; the five final frames differ; the winner\'s colour is in each', () => {
+  const sigs = new Map();
+  for (const p of PATHS) for (const n of [0, 3, 5]) {
+    const f = frame(p, n);
+    assert.equal(f.ok, true, `${p} ${n}`);
+    assert.ok(f.calls.length > 40, `${p}: a real picture (${f.calls.length} calls)`);
+    const col = NATION_FILL[n], rgb = rgbOf(col);
+    assert.ok(f.calls.some(c => (c[0] === 'set' && c[1] === 'fillStyle' && c[2] === col) || (c[0] === 'stop' && String(c[2]).startsWith(rgb))), `${p}: nation ${n}'s colour`);
+    if (n === 0) sigs.set(p, JSON.stringify(f.calls.filter(c => c[0] !== 'fillText')));
+  }
+  assert.equal(new Set(sigs.values()).size, 5, 'five different pictures');
+  // another nation's moment of the same path is another picture too
+  assert.notEqual(JSON.stringify(frame('territory', 1).calls), JSON.stringify(frame('territory', 2).calls));
+  // a shared win draws a crest for each (the lead's first)
+  const crestsIn = calls => calls.filter(c => c[0] === 'quadraticCurveTo').length / 2;
+  for (const p of PATHS) assert.equal(crestsIn(frame(p, [2, 4]).calls) - crestsIn(frame(p, 2).calls), 1, `${p}: one more crest`);
+  assert.equal(frame('nope', 0).ok, false); assert.equal(frame('science', 7).ok, false);
+  assert.equal(VM.drawVictoryFrame(rec(), 'science', 0, { w: 0, h: 10 }), false);
+  assert.equal(VM.drawVictoryFrame(rec(), 'science', 0, 300), true, 'a number: a square');
+});
+
+test('drawVictoryFrame: the only words are the path\'s name — the result screen\'s own (EN / JA), no currency or wallet word', async () => {
+  // (goalhud.mjs's own table, read as text: importing goalhud here would pull the page's whole closure into this test)
+  const gh = await src('goalhud.mjs');
+  for (const l of ['en', 'ja']) {
+    const n = VM.VM_NAMES[l], line = `pathName: { territory: '${n.territory}', science: '${n.science}', economy: '${n.economy}', exploration: '${n.exploration}', diplomacy: '${n.diplomacy}' },`;
+    assert.ok(gh.includes(line), `${l}: the same names as the result screen's path line (goalhud TEXT.${l}.pathName)`);
+  }
+  const banned = /USDC|\$|POT|pot|wallet|ウォレット|token|トークン|chain|チェーン|crypto|SOL\b|ドル/;
+  for (const p of PATHS) for (const l of ['en', 'ja']) {
+    for (const t of [0.05, 0.3, 0.6, 1]) {
+      const w = texts(frame(p, 1, { t, lang: l }).calls);
+      for (const s of w) { assert.equal(s, VM.VM_NAMES[l][p]); assert.doesNotMatch(s, banned); }
+    }
+    assert.deepEqual(texts(frame(p, 1, { lang: l }).calls), [VM.VM_NAMES[l][p]], 'the final frame names its path once');
+    assert.deepEqual(texts(frame(p, 1, { label: false }).calls), [], 'label: false → no words at all');
+  }
+});
+
+test('drawVictoryFrame: t moves the picture (an animation) and t = 1 is the default (the final frame)', () => {
+  for (const p of PATHS) {
+    const a = JSON.stringify(frame(p, 2, { t: 0.2 }).calls), b = JSON.stringify(frame(p, 2, { t: 0.6 }).calls), z = JSON.stringify(frame(p, 2, { t: 1 }).calls);
+    assert.notEqual(a, b, `${p}: 0.2 ≠ 0.6`); assert.notEqual(b, z, `${p}: 0.6 ≠ 1`);
+    assert.equal(JSON.stringify(frame(p, 2).calls), z);
+    assert.equal(JSON.stringify(frame(p, 2, { t: 3 }).calls), z, 't is clamped');
+  }
+  assert.ok(!frame('science', 0, { veil: false }).calls.some(c => c[0] === 'createRadialGradient' && c[1] === 720 && c[2] === 405), 'veil: false → no veil');
+});
+
+// ------------------------------------------------------------------ the overlay (a small fake page)
+function fakeDoc() {
+  const els = new Map(), body = { children: [], appendChild(e) { this.children.push(e); e.parent = this; if (e.id) els.set(e.id, e); } };
+  const mk = tag => {
+    const ls = {};
+    const e = { tag, id: '', dataset: {}, style: {}, children: [], attrs: {}, listeners: ls, removed: false,
+      classList: { s: new Set(), add(c) { this.s.add(c); }, remove(c) { this.s.delete(c); }, contains(c) { return this.s.has(c); } },
+      setAttribute(k, v) { this.attrs[k] = v; }, appendChild(c) { this.children.push(c); }, addEventListener(k, f) { (ls[k] ??= []).push(f); },
+      remove() { this.removed = true; els.delete(this.id); }, getContext: () => (e.ctx ??= rec()) };
+    return e;
+  };
+  const win = { innerWidth: 390, innerHeight: 844, devicePixelRatio: 2, addEventListener() {}, removeEventListener() {}, requestAnimationFrame: () => 1, cancelAnimationFrame() {} };
+  return { defaultView: win, head: { appendChild() {} }, body, createElement: mk, getElementById: id => els.get(id) ?? null };
+}
+const PLAN = VM.momentPlan({ bell: 80, state: 'lost', paths: [{ path: 'exploration', nations: [3] }] }, 0);
+
+test('playMoment: the overlay names the path and the winner; a tap, a click or stop() ends it at once, onEnd once', () => {
+  for (const how of ['pointerdown', 'click', 'stop']) {
+    const doc = fakeDoc();
+    let ends = 0;
+    const p = VM.playMoment(doc, PLAN, { onEnd: () => ends++, raf: () => 1 });
+    const el = doc.getElementById('victory-moment');
+    assert.ok(el, 'the overlay is on the page');
+    assert.equal(el.dataset.vmPath, 'exploration'); assert.equal(el.dataset.vmNation, '3'); assert.equal(el.dataset.vmMine, '0'); assert.equal(el.dataset.vmStill, '0');
+    assert.equal(el.attrs['aria-hidden'], 'true', 'a picture: the result dialog under it says it in words');
+    assert.equal(ends, 0);
+    if (how === 'stop') p.stop(); else el.listeners[how][0]({ preventDefault() {}, stopPropagation() {} });
+    assert.equal(ends, 1, how); assert.equal(el.removed, true);
+    p.stop(); assert.equal(ends, 1, 'onEnd once');
+  }
+});
+
+test('playMoment: reduced motion paints the END frame only (no movement) and ends after its hold, without a fade', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const doc = fakeDoc();
+  let ends = 0;
+  VM.playMoment(doc, PLAN, { still: true, onEnd: () => ends++ });
+  const el = doc.getElementById('victory-moment');
+  assert.equal(el.dataset.vmStill, '1');
+  const cv = el.children[0], drawn = cv.ctx.calls.filter(c => !(c[0] === 'clearRect' || c[0] === 'setTransform'));
+  const end = rec(); end.setTransform?.(2, 0, 0, 2, 0, 0);
+  VM.drawVictoryFrame(end, 'exploration', [3], { w: 390, h: 844 }, { t: 1, lang: 'en' });
+  const want = end.calls.filter(c => !(c[0] === 'setTransform'));
+  assert.deepEqual(drawn.filter(c => !(c[0] === 'set' && (c[1] === 'width' || c[1] === 'height'))), want, 'the first paint is the final frame');
+  t.mock.timers.tick(VM.momentTiming(1, true).total - 10);
+  assert.equal(ends, 0);
+  t.mock.timers.tick(20);
+  assert.equal(ends, 1, 'held, then the result screen');
+  assert.ok(!el.classList.contains('vm-out'), 'no fade under reduced motion');
+});
+
+test('playMoment: full motion runs frame by frame, then fades out and ends', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const doc = fakeDoc();
+  let clock = 0, ends = 0, queued = null;
+  VM.playMoment(doc, PLAN, { onEnd: () => ends++, now: () => clock, raf: f => { queued = f; return 1; } });
+  const el = doc.getElementById('victory-moment');
+  const { total } = VM.momentTiming(1);
+  for (clock = 0; clock < total && queued; clock += 250) { const f = queued; queued = null; f(); }
+  clock = total + 1; queued?.();
+  assert.ok(el.classList.contains('vm-out'), 'fading');
+  t.mock.timers.tick(VM.VM_PACE.fade + 5);
+  assert.equal(ends, 1);
+});
+
+test('wiring: a lazy chunk at the win (never the first load), once per result, none with effects off, the parts after it', async () => {
+  const hud = await src('warresult-hud.mjs');
+  assert.match(hud, /import\('\.\/victorymoment\.mjs'\)/, 'fetched by a dynamic import');
+  assert.doesNotMatch(hud, /^import[^;]*victorymoment/m, 'never a static import');
+  assert.match(hud, /runs = \[reveal, line, lapse, flow\];\n.*\n    moment\(box, \(\) => \{ reveal\.start\(\(\) => line\.start\(\(\) => lapse\.start\(\)\)\); flow\.start\(\); \}\);/, 'the result screen\'s parts start after the moment');
+  assert.match(hud, /demo\(\)\?\.section\?\.set\('vm', \{ v: 1, key \}\)/, 'the save remembers the played result');
+  assert.match(hud, /seen\.key === key\)\) return go\(\);/, 'a reload at the result: the screen at once');
+  assert.match(hud, /lvl === 'off'/, 'effects off: no moment');
+  assert.match(hud, /still: lvl !== 'full'/, 'reduced motion: the end frame');
+  assert.match(hud, /#demo-result\.dw-vm\{opacity:0;pointer-events:none\}/, 'the screen waits under the moment, focusable');
+  assert.match(hud, /win\.addEventListener\('keydown', e => \{ if \(!vmEnd/, 'any key skips');
+  for (const f of ['goalhud.mjs', 'page-app.mjs', 'boot.mjs']) assert.doesNotMatch(await src(f), /victorymoment/, `${f} (first load) does not name it`);
+  const vm = await src('victorymoment.mjs');
+  assert.doesNotMatch(vm.replace(/^\s*\/\/.*$/gm, ''), /\bfetch\(|sendBeacon|XMLHttpRequest|localStorage|new Audio|AudioContext|\.play\(\)/, 'nothing sent, nothing kept, no sound');
+  assert.match(vm, /^import \{ NATION_FILL, NATION_DARK, NATION_ON, NATION_LIGHT \} from '\.\.\/\.\.\/\.\.\/permutation-server\/web\/frontier\/palette\.mjs';$/m, 'one import: the palette');
+});

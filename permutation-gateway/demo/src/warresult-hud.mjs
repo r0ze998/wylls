@@ -128,6 +128,7 @@ const CSS = `
 #demo-result .dw-legend{list-style:none;margin:4px 0;padding:0;display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12px}
 #demo-result .dw-legend li{display:flex;align-items:center;gap:4px}
 #demo-result .dw-legend i{width:12px;height:12px;border-radius:2px;border:1px solid rgba(0,0,0,.4);display:inline-block}
+#demo-result.dw-vm{opacity:0;pointer-events:none}
 @media (prefers-reduced-motion:reduce){#demo-result .dw-face,#demo-result .dw-ev{transition:none}}
 #demo-result.dw-still .dw-face,#demo-result.dw-still .dw-ev{transition:none}
 `;
@@ -214,6 +215,7 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     if (g.result) return;
     let th = null;
     try { th = threatsOf(g, g.turn); } catch { th = null; }
+    if ((th ?? []).some(t => (t.paths ?? []).some(x => x.level === 'check'))) loadMoment();   // (victory-moments: ready before the win)
     for (const t of th ?? []) for (const x of t.paths ?? []) for (const lv of ['near', 'check']) {
       if (x.level === lv || (lv === 'near' && x.level === 'check')) once(`threat:${t.nation}:${x.path}:${lv}`, 'win_threat', { path: x.path, level: lv, turn: g.war?.T ?? null, is_player: t.nation === g.player });
     }
@@ -368,8 +370,8 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     const lapse = lapseRun(grid.querySelector('.dw-lapse'), f.frames, { castles: g.castles, l, matchBells, still });
     const flow = flowRun(stand.querySelector('.pf'), { still });
     runs = [reveal, line, lapse, flow];
-    reveal.start(() => line.start(() => lapse.start()));
-    flow.start();
+    // (victory-moments) the winning path's moment first (victorymoment.mjs, fetched now), then the parts as before
+    moment(box, () => { reveal.start(() => line.start(() => lapse.start())); flow.start(); });
     // (Pot PR 6) "Your result": the pot row (payout, shares paid / received), the record before → after, the real-table
     // line and the seat button — under the pot's flow (or the standings' head when there is no flow)
     const film = filmOn(win.location?.search ?? ''), mine = mineParts(f, hist, film, l);
@@ -380,6 +382,40 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     shareParts(box, { rm, events, f, l, matchBells, mine });
     return true;
   }
+  // ------------------------------------------------------------------ (victory-moments) the path's moment before the screen
+  // ~3 s over the page between the win and this screen (victorymoment.mjs: one look per path in the winner's colour and
+  // crest, the path's name its only words). A lazy chunk of its own, fetched when a nation is first one step from a win
+  // (check) or at the result. Once per result: the save's `vm` section keeps the result's key, so a reload at the result
+  // shows the screen at once. Effects off: none; reduced motion: the end frame, held. A tap, a click or any key ends it
+  // (the key does nothing else: the screen's focused button stays as it was). Not fetched in time (1.5 s): no moment.
+  let vmMod = null, vmEnd = null;
+  const loadMoment = () => (vmMod ??= import('./victorymoment.mjs').catch(() => { vmMod = null; return null; }));
+  const motionLevel = () => { try { return deps.motion?.() ?? 'full'; } catch { return 'full'; } };
+  function moment(box, begin) {
+    let started = false;
+    const go = () => { if (started) return; started = true; vmEnd = null; box.classList.remove('dw-vm'); begin(); };
+    const lvl = motionLevel(), seen = demo()?.section?.get('vm');
+    // (the plan is pure and tiny: decided here, so a moment that would not play never fetches the chunk)
+    const r = g.result, paths = (r?.paths ?? []).filter(p => ['territory', 'science', 'economy', 'exploration', 'diplomacy'].includes(p?.path));
+    const key = `${g.posted}:${r?.bell}`;
+    if (!r || r.timeout || !paths.length || lvl === 'off' || (seen && seen.v === 1 && seen.key === key)) return go();
+    try { demo()?.section?.set('vm', { v: 1, key }); } catch { /* played once on this page only */ }
+    box.classList.add('dw-vm');
+    let play = null;
+    vmEnd = () => { play?.stop(); go(); };
+    const late = setTimeout(() => { if (!play) vmEnd?.(); }, 1_500);
+    loadMoment().then(M => {
+      clearTimeout(late);
+      if (started) return;
+      const plan = M?.momentPlan(r, g.player);
+      if (!plan) return go();
+      box.dataset.dwMoment = plan.segs.map(x => x.path).join('+');
+      play = M.playMoment(doc, plan, { still: lvl !== 'full', lang: L(), onEnd: go });
+    });
+  }
+  // (a key or a press while the moment stands ends it — and only that: before the overlay is in, the screen under it is hidden)
+  win.addEventListener('keydown', e => { if (!vmEnd || ['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return; e.preventDefault(); e.stopPropagation(); vmEnd(); }, true);
+  win.addEventListener('click', e => { if (!vmEnd) return; e.preventDefault(); e.stopPropagation(); vmEnd(); }, true);
   /** (solo-war-p6) The result's number (the save's section keeps how many inputs it read, so a reload reads the same). */
   async function resultNumber() {
     const D = demo(), all = D?.inputs?.() ?? [], kept = D?.section?.get('warno');
@@ -642,6 +678,8 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     /** (solo-war-p6, tests) the result card's text and number once made, or null. */
     card: () => (card ? { text: card.text, no: card.m.no, link: card.m.link, pot: card.m.pot, rep: card.m.rep, film: card.m.film, names: card.m.names } : null),
     cardPng,
+    /** (victory-moments, checks and stills) play a path's moment now — `nations` its winners, the lead first — over the page. */
+    previewMoment: async (path, nations, { still = false, lang = L() } = {}) => { const M = await loadMoment(); const plan = M?.momentPlan({ bell: 0, state: 'won', paths: [{ path, nations }] }, g?.player ?? null); return plan ? (M.playMoment(doc, plan, { still, lang }), plan) : null; },
     schemes: GUESS_SCHEMES,
     poll,
   };
