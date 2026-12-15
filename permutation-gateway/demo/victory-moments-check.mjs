@@ -12,6 +12,11 @@
 //   --reduced the page with prefers-reduced-motion: the moment is ONE still end frame (no animation).
 //   --reload  reloads the page at the result: the moment is not played again (the save's `vm` section), the result stands.
 //   --skip-key presses a key during the moment: it ends at once and the result screen stands.
+//   --tap-guard (vm-veil-skip, Q-V751-2 a) taps (phone) / clicks (desktop) the middle of the overlay ~0.1 s after it appears
+//             — and, on desktop, presses Space at ~0.2 s — : ignored, the moment stays; a tap at ~0.5 s ends it and the
+//             result screen stands. The overlay's age at each press is read in the page (pointerdown / keydown, capture),
+//             by the event's timeStamp — what the moment judges by — and at its handler.
+//   --par N   matches at a time (default 3; --tap-guard wants 1: a busy page lands the early press late)
 import { chromium } from 'playwright-core';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -22,7 +27,7 @@ const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, port: { type: 'string', default: '41830' }, prefix: { type: 'string', default: '/wylls/' },
   shots: { type: 'string', default: '' }, paths: { type: 'string', default: 'territory,science,economy,exploration,diplomacy' },
   lang: { type: 'string', default: 'en,ja' }, view: { type: 'string', default: 'desktop,phone' },
-  check: { type: 'boolean', default: false }, reduced: { type: 'boolean', default: false }, reload: { type: 'boolean', default: false }, 'skip-key': { type: 'boolean', default: false },
+  check: { type: 'boolean', default: false }, reduced: { type: 'boolean', default: false }, reload: { type: 'boolean', default: false }, 'skip-key': { type: 'boolean', default: false }, 'tap-guard': { type: 'boolean', default: false }, par: { type: 'string', default: '3' },
   film: { type: 'boolean', default: false }, preview: { type: 'string', default: '' }, sessions: { type: 'string', default: '' }, tag: { type: 'string', default: '' },
 } });
 if (!opt.shots) throw new Error('--shots DIR');
@@ -35,6 +40,15 @@ const SESSIONS = { territory: [1, 3], economy: [1, 0], diplomacy: [1, 2], scienc
 if (opt.sessions) for (const s of opt.sessions.split(',')) { const [p, w, n] = s.split(':'); SESSIONS[p] = [Number(w), Number(n)]; }
 const VIEWS = { desktop: { viewport: { width: 1440, height: 900 } }, phone: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 } };
 const MUTE_GAME = () => { try { localStorage.setItem('ps-ffx:v1', JSON.stringify({ v: 1, muted: true })); localStorage.setItem('wylls-bgm:v1', JSON.stringify({ v: 1, on: false })); localStorage.setItem('wylls-bell:v1', JSON.stringify({ v: 1, on: false })); } catch {} };
+// (--tap-guard, before the page's own scripts) when the overlay is first in, and every press's age against it
+const TAP_LOG = () => {
+  globalThis.__vmAt = null; globalThis.__vmTaps = [];
+  let seen; globalThis.__vmIn = new Promise(r => { seen = r; });
+  new MutationObserver(() => { if (globalThis.__vmAt === null && document.getElementById('victory-moment')) { globalThis.__vmAt = performance.now(); seen(true); } })
+    .observe(document, { childList: true, subtree: true });
+  const log = k => e => { if (globalThis.__vmAt !== null && !e.repeat) globalThis.__vmTaps.push([k === 'keydown' ? `key:${e.key}` : `${k}:${e.pointerType ?? ''}`, Math.round(e.timeStamp - globalThis.__vmAt), Math.round(performance.now() - globalThis.__vmAt), !!document.getElementById('victory-moment')]); };
+  for (const k of ['pointerdown', 'click', 'keydown']) addEventListener(k, log(k), true);
+};
 const srv = await serveStatic({ dir: opt.dir, port: Number(opt.port), prefix: opt.prefix });
 const browser = await chromium.launch(muted({ headless: true }));
 const problems = [], rows = [];
@@ -45,6 +59,7 @@ async function one(path, lang, view) {
   const tag = `${path}-${lang}-${view}${opt.reduced ? '-reduced' : ''}${opt.tag ? `-${opt.tag}` : ''}`;
   const ctx = await browser.newContext({ ...VIEWS[view], locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', serviceWorkers: 'block', reducedMotion: opt.reduced ? 'reduce' : 'no-preference' });
   await ctx.addInitScript(MUTE_GAME);
+  if (opt['tap-guard']) await ctx.addInitScript(TAP_LOG);
   const page = await ctx.newPage();
   const errs = [];
   page.on('pageerror', e => errs.push(e.message));
@@ -68,6 +83,7 @@ async function one(path, lang, view) {
   const r = res.result, paths = (r.paths ?? []).map(p => `${p.path}:${(p.nations ?? []).map(n => NAMES[n]).join('+')}`).join(' ');
   say(`[${tag}] w${seed} as ${NAMES[player]} → ${r.state} ${r.timeout ? 'timeout' : paths} at T${res.T}`);
   const t0 = Date.now(), shots = [];
+  let row_tap = null;
   // (a timeline sampled every 100 ms in the page: the result box made, hidden under the moment, the overlay, the screen up)
   await page.evaluate(() => {
     const T0 = performance.now(), log = globalThis.__vmLog = [];
@@ -85,9 +101,43 @@ async function one(path, lang, view) {
   await snap('0-instant');
   let vm0 = await vmState();
   if (opt['skip-key']) { await sleep(500); await page.keyboard.press('Space'); await sleep(250); }
-  else { await sleep(Math.max(0, 1200 - (Date.now() - t0))); vm0 = vm0 ?? await vmState(); await snap('1-1200ms'); await sleep(Math.max(0, 2600 - (Date.now() - t0))); await snap('2-2600ms'); }
+  else if (opt['tap-guard']) {
+    // (the overlay's age is the page's own clock — TAP_LOG; wait for it in the page and press at once, no round trips: a
+    // page busy simulating the war answers an evaluate in 100+ ms. Economy's moment comes seconds after the result.)
+    // (an in-page promise the observer resolves: waitForSelector polls on animation frames, late on a busy desktop page)
+    const ok = await page.evaluate(() => Promise.race([globalThis.__vmIn, new Promise(r => setTimeout(() => r(false), 15_000))])).catch(() => false);
+    const { width: W, height: H } = page.viewportSize(), press = () => (view === 'phone' ? page.touchscreen.tap(W / 2, H / 2) : page.mouse.click(W / 2, H / 2));
+    if (!ok) fail(`${tag}: no overlay to tap`);
+    else {
+      const tp = Date.now();
+      await press();
+      if (view !== 'phone') await page.keyboard.press('Space');
+      await sleep(120);
+      const [kept, nEarly] = await page.evaluate(() => [!!document.getElementById('victory-moment'), globalThis.__vmTaps.length]);
+      await snap('1-early-press');
+      await sleep(Math.max(0, 500 - (Date.now() - tp))); await press();
+      await sleep(250);
+      const taps = await page.evaluate(() => globalThis.__vmTaps);
+      const gone = await page.evaluate(() => !document.getElementById('victory-moment'));
+      const early = taps.slice(0, nEarly), late = taps.slice(nEarly);
+      row_tap = { taps, keptAfterEarly: kept, goneAfterLate: gone };
+      say(`  presses (kind, ms after the overlay at the event's timeStamp / at its handler, overlay there) ${JSON.stringify(taps)}; kept after early ${kept}; gone after late ${gone}`);
+      // (only conclusive when the early presses really landed in the first 0.3 s: say so instead of passing)
+      if (!early.length || early.some(x => x[1] >= 300)) fail(`${tag}: INCONCLUSIVE — the early presses did not all land in the first 0.3 s (${JSON.stringify(taps)})`);
+      else if (!kept || early.some(x => !x[3])) fail(`${tag}: a press in the first 0.3 s skipped the moment (${JSON.stringify(taps)})`);
+      if (!late.length) fail(`${tag}: no late press logged`);
+      else if (!gone || late[0][1] < 300) fail(`${tag}: a press at ${late[0][1]} ms did not skip (${JSON.stringify(taps)})`);
+    }
+  }
+  else {
+    // (stills at the overlay's +1.2 s and +2.6 s — economy's moment comes 5–7 s after the result; none: from the result)
+    const ok = await page.waitForSelector('#victory-moment', { state: 'attached', timeout: 9_000 }).then(() => true, () => false);
+    const t1 = ok ? Date.now() : t0;
+    await sleep(Math.max(0, 1200 - (Date.now() - t1))); vm0 = vm0 ?? await vmState(); await snap('1-1200ms'); await sleep(Math.max(0, 2600 - (Date.now() - t1))); await snap('2-2600ms');
+  }
   let up = false;
-  for (let i = 0; i < 80 && !up; i++) { up = await resultUp(); if (!up) await sleep(100); }
+  // (vm-veil-skip) up to ~16 s more: economy's moment starts 5–7 s after the result, and a loaded machine answers slowly
+  for (let i = 0; i < 160 && !up; i++) { up = await resultUp(); if (!up) await sleep(100); }
   const upAt = Date.now() - t0;
   await sleep(300);
   await snap('3-result');
@@ -97,7 +147,7 @@ async function one(path, lang, view) {
   const timeline = await page.evaluate(() => globalThis.__vmLog ?? []);
   // (economy: the moment starts after economyfx's own completion hold, seconds later — read it from the timeline)
   if (!vm0) { const m = timeline.map(x => /vm:(\w+):(\d+):n(\d+):s(\d)/.exec(x[1])).find(Boolean); if (m) vm0 = { path: m[1], phase: m[2], nation: m[3], still: m[4], from: 'timeline' }; }
-  const row = { timeline, tag, seed, player: NAMES[player], state: r.state, paths, T: res.T, moment: vm0, resultAfterMs: upAt, momentGone: !vmAfter, parts, shots };
+  const row = { tap: row_tap, timeline, tag, seed, player: NAMES[player], state: r.state, paths, T: res.T, moment: vm0, resultAfterMs: upAt, momentGone: !vmAfter, parts, shots };
   if (opt.check) {
     const want = (r.paths ?? [])[0];
     if (!r.timeout && !vm0) fail(`${tag}: no moment at the result`);
@@ -156,7 +206,7 @@ const jobs = [];
 for (const path of opt.paths.split(',')) for (const lang of opt.lang.split(',')) for (const view of opt.view.split(',')) jobs.push([path, lang, view]);
 // (three at a time: each match is ~70 turns of the page's own world)
 const queue = [...jobs];
-await Promise.all([0, 1, 2].map(async () => { while (queue.length) { const j = queue.shift(); try { await (opt.preview ? preview : one)(...j); } catch (e) { fail(`${j.join('-')}: ${e.message}`); } } }));
+await Promise.all(Array.from({ length: Math.max(1, Number(opt.par) || 3) }, (_, k) => k).map(async () => { while (queue.length) { const j = queue.shift(); try { await (opt.preview ? preview : one)(...j); } catch (e) { fail(`${j.join('-')}: ${e.message}`); } } }));
 await browser.close();
 await srv.close?.();
 writeFileSync(`${opt.shots}/runs${opt.tag ? `-${opt.tag}` : ''}${opt.reduced ? '-reduced' : ''}.json`, JSON.stringify(rows, null, 1));
