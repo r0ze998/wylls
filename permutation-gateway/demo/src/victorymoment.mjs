@@ -409,7 +409,7 @@ const CSS = `
  * says the same in words), each segment's frames on a canvas, then gone; `onEnd()` once. `still`: reduced motion — each
  * segment's END frame, held (no movement, no fade). A tap, a click or any key (`skip()`) ends it — but not in its first
  * VM_PACE.skipAfter ms (0.3 s: a tap already on its way when the win lands; owner Q-V751-2 a); `stop()` ends it at once.
- * `lang`: the name plate's. `now` / `raf` can be given (tests). → `{stop, skip, el}`; `skip(how)` → true when it ended it.
+ * `lang`: the name plate's. `now` / `raf` can be given (tests). → `{stop, skip, el}`; `skip(how, at)` → true when it ended it.
  */
 export function playMoment(doc, plan, { still = false, lang = 'en', onEnd = null, now = () => globalThis.performance?.now?.() ?? Date.now(), raf = null } = {}) {
   const win = doc?.defaultView ?? globalThis;
@@ -426,12 +426,16 @@ export function playMoment(doc, plan, { still = false, lang = 'en', onEnd = null
   if (!doc?.createElement || !plan?.segs?.length) { end(); return { stop: end, skip: () => (end(), true), el: null }; }
   const t0 = now();
   // (a skip in the first 0.3 s is ignored — swallowed, not passed on: the screen under the overlay must not take it either;
-  // `how` 'press' | 'click': the click of a press that began in those 0.3 s is ignored too, however late it comes)
+  // `how` 'press' | 'click': the click of a press that began in those 0.3 s is ignored too, however late it comes.
+  // `at`: when the input HAPPENED (the event's timeStamp, the same clock as performance.now) — a page busy painting the
+  // first frames runs a tap's handler 0.2–0.3 s late, and the tap, not its handler, is what was too early; a press from
+  // before the overlay (a tap already on its way at the win) counts as early too. No usable `at`: the handler's time.)
   let early = false;
-  const skip = how => {
+  const skip = (how, at) => {
     if (ended) return true;
+    const t = now(), when = Number.isFinite(at) && at <= t && at > t0 - 5_000 ? at : t;
     if (how === 'click' && early) { early = false; return false; }
-    if (now() - t0 < VM_PACE.skipAfter) { if (how === 'press') early = true; return false; }
+    if (when - t0 < VM_PACE.skipAfter) { if (how === 'press') early = true; return false; }
     end(); return true;
   };
   if (!doc.getElementById('victory-moment-style')) { const st = doc.createElement('style'); st.id = 'victory-moment-style'; st.textContent = CSS; doc.head?.appendChild(st); }
@@ -453,8 +457,8 @@ export function playMoment(doc, plan, { still = false, lang = 'en', onEnd = null
   }
   size();
   win.addEventListener?.('resize', size);
-  el.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); skip('press'); });
-  el.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); skip('click'); });
+  el.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); skip('press', e.timeStamp); });
+  el.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); skip('click', e.timeStamp); });
   const { each, total } = momentTiming(plan.segs.length, still);
   const paint = (i, t) => {
     if (!ctx) return;

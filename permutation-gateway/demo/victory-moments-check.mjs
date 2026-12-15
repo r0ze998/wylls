@@ -14,7 +14,8 @@
 //   --skip-key presses a key during the moment: it ends at once and the result screen stands.
 //   --tap-guard (vm-veil-skip, Q-V751-2 a) taps (phone) / clicks (desktop) the middle of the overlay ~0.1 s after it appears
 //             — and, on desktop, presses Space at ~0.2 s — : ignored, the moment stays; a tap at ~0.5 s ends it and the
-//             result screen stands. The overlay's age at each press is read in the page (pointerdown / keydown, capture).
+//             result screen stands. The overlay's age at each press is read in the page (pointerdown / keydown, capture),
+//             by the event's timeStamp — what the moment judges by — and at its handler.
 //   --par N   matches at a time (default 3; --tap-guard wants 1: a busy page lands the early press late)
 import { chromium } from 'playwright-core';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -44,7 +45,7 @@ const TAP_LOG = () => {
   globalThis.__vmAt = null; globalThis.__vmTaps = [];
   new MutationObserver(() => { if (globalThis.__vmAt === null && document.getElementById('victory-moment')) globalThis.__vmAt = performance.now(); })
     .observe(document, { childList: true, subtree: true });
-  const log = k => e => { if (globalThis.__vmAt !== null && !e.repeat) globalThis.__vmTaps.push([k === 'keydown' ? `key:${e.key}` : `${k}:${e.pointerType ?? ''}`, Math.round(performance.now() - globalThis.__vmAt), !!document.getElementById('victory-moment')]); };
+  const log = k => e => { if (globalThis.__vmAt !== null && !e.repeat) globalThis.__vmTaps.push([k === 'keydown' ? `key:${e.key}` : `${k}:${e.pointerType ?? ''}`, Math.round(e.timeStamp - globalThis.__vmAt), Math.round(performance.now() - globalThis.__vmAt), !!document.getElementById('victory-moment')]); };
   for (const k of ['pointerdown', 'click', 'keydown']) addEventListener(k, log(k), true);
 };
 const srv = await serveStatic({ dir: opt.dir, port: Number(opt.port), prefix: opt.prefix });
@@ -118,16 +119,23 @@ async function one(path, lang, view) {
       const gone = await page.evaluate(() => !document.getElementById('victory-moment'));
       const early = taps.slice(0, nEarly), late = taps.slice(nEarly);
       row_tap = { taps, keptAfterEarly: kept, goneAfterLate: gone };
-      say(`  presses (kind, ms after the overlay, overlay there) ${JSON.stringify(taps)}; kept after early ${kept}; gone after late ${gone}`);
+      say(`  presses (kind, ms after the overlay at the event's timeStamp / at its handler, overlay there) ${JSON.stringify(taps)}; kept after early ${kept}; gone after late ${gone}`);
       // (only conclusive when the early presses really landed in the first 0.3 s: say so instead of passing)
       if (!early.length || early.some(x => x[1] >= 300)) fail(`${tag}: INCONCLUSIVE — the early presses did not all land in the first 0.3 s (${JSON.stringify(taps)})`);
-      else if (!kept || early.some(x => !x[2])) fail(`${tag}: a press in the first 0.3 s skipped the moment (${JSON.stringify(taps)})`);
+      else if (!kept || early.some(x => !x[3])) fail(`${tag}: a press in the first 0.3 s skipped the moment (${JSON.stringify(taps)})`);
       if (!late.length) fail(`${tag}: no late press logged`);
       else if (!gone || late[0][1] < 300) fail(`${tag}: a press at ${late[0][1]} ms did not skip (${JSON.stringify(taps)})`);
     }
   }
+  else {
+    // (stills at the overlay's +1.2 s and +2.6 s — economy's moment comes 5–7 s after the result; none: from the result)
+    const ok = await page.waitForSelector('#victory-moment', { state: 'attached', timeout: 9_000 }).then(() => true, () => false);
+    const t1 = ok ? Date.now() : t0;
+    await sleep(Math.max(0, 1200 - (Date.now() - t1))); vm0 = vm0 ?? await vmState(); await snap('1-1200ms'); await sleep(Math.max(0, 2600 - (Date.now() - t1))); await snap('2-2600ms');
+  }
   let up = false;
-  for (let i = 0; i < 80 && !up; i++) { up = await resultUp(); if (!up) await sleep(100); }
+  // (vm-veil-skip) up to ~16 s more: economy's moment starts 5–7 s after the result, and a loaded machine answers slowly
+  for (let i = 0; i < 160 && !up; i++) { up = await resultUp(); if (!up) await sleep(100); }
   const upAt = Date.now() - t0;
   await sleep(300);
   await snap('3-result');

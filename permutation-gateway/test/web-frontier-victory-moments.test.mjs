@@ -207,6 +207,22 @@ test('playMoment: the click of a press that began in the first 0.3 s does not sk
   clock = 600; el.listeners.pointerdown[0](EV); assert.equal(ends, 1, 'a fresh press skips');
 });
 
+test('playMoment: a press is judged by when it HAPPENED (event timeStamp), not when a busy page runs its handler', () => {
+  const doc = fakeDoc();
+  let ends = 0, clock = 1000;
+  const p = VM.playMoment(doc, PLAN, { onEnd: () => ends++, raf: () => 1, now: () => clock });
+  const el = doc.getElementById('victory-moment');
+  clock = 1000 + 420; el.listeners.pointerdown[0]({ ...EV, timeStamp: 1000 + 100 });
+  assert.equal(ends, 0, 'tapped at 0.1 s, handled at 0.42 s: ignored');
+  assert.equal(p.skip('click', 1000 + 110), false, 'its click too');
+  assert.equal(p.skip('key', 1000 - 50), false, 'pressed before the overlay was in (on its way at the win): ignored');
+  clock = 1000 + 450; assert.equal(p.skip('key', 'x'), true, 'no usable timeStamp: the handler\'s time (0.45 s) → skipped');
+  assert.equal(ends, 1);
+  const q = VM.playMoment(fakeDoc(), PLAN, { raf: () => 1, now: () => clock });
+  clock += 120; assert.equal(q.skip('key', 99_999), false, 'a timeStamp from the future is not trusted: the handler\'s time (0.12 s) → ignored');
+  clock += 300; assert.equal(q.skip('key', 99_999), true, '…and at 0.42 s skipped');
+});
+
 test('playMoment: reduced motion paints the END frame only (no movement) and ends after its hold, without a fade', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const doc = fakeDoc();
@@ -253,11 +269,11 @@ test('wiring: a lazy chunk at the win (never the first load), once per result, n
   assert.match(hud, /win\.addEventListener\('keydown', e => \{ if \(!vmEnd/, 'any key skips');
   // (verify-pr751) …but the browser's own chords (Ctrl / ⌘ / Alt + key, F-keys) pass through, and a held key's repeats do not skip
   assert.match(hud, /if \(!vmEnd \|\| e\.ctrlKey \|\| e\.metaKey \|\| e\.altKey \|\| \/\^F\\d\{1,2\}\$\/\.test\(e\.key\)/, 'browser chords and F-keys are left alone');
-  assert.match(hud, /if \(!e\.repeat\) vmSkip\(\);/, 'an auto-repeat does not skip');
+  assert.match(hud, /if \(!e\.repeat\) vmSkip\('key', e\.timeStamp\);/, 'an auto-repeat does not skip; a key is judged by when it was pressed');
   // (vm-veil-skip, Q-V751-2 a) keys and clicks go through the moment's own skip (ignored in its first 0.3 s; nothing while the
   // chunk is still coming); the chunk-late timer still ends it at once
-  assert.match(hud, /vmSkip = how => \{ if \(play\?\.skip\?\.\(how\) \?\? false\) go\(\); \};/, 'a skip only when the moment took it');
-  assert.match(hud, /e\.stopPropagation\(\); vmSkip\('click'\); \}, true\);/, 'a click: the moment decides');
+  assert.match(hud, /vmSkip = \(how, at\) => \{ if \(play\?\.skip\?\.\(how, at\) \?\? false\) go\(\); \};/, 'a skip only when the moment took it');
+  assert.match(hud, /e\.stopPropagation\(\); vmSkip\('click', e\.timeStamp\); \}, true\);/, 'a click: the moment decides, by when it happened');
   assert.match(hud, /const late = setTimeout\(\(\) => \{ if \(!play\) vmEnd\?\.\(\); \}, 1_500\);/, 'chunk late: the screen at once');
   for (const f of ['goalhud.mjs', 'page-app.mjs', 'boot.mjs']) assert.doesNotMatch(await src(f), /victorymoment/, `${f} (first load) does not name it`);
   const vm = await src('victorymoment.mjs');

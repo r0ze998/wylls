@@ -404,7 +404,7 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     box.classList.add('dw-vm');
     let play = null;
     vmEnd = () => { play?.stop(); go(); };
-    vmSkip = how => { if (play?.skip?.(how) ?? false) go(); };
+    vmSkip = (how, at) => { if (play?.skip?.(how, at) ?? false) go(); };
     const late = setTimeout(() => { if (!play) vmEnd?.(); }, 1_500);
     loadMoment().then(M => {
       clearTimeout(late);
@@ -418,8 +418,8 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
   // (a key or a press while the moment stands ends it — and only that: before the overlay is in, the screen under it is hidden)
   // (verify-pr751) not the browser's own keys: a chord with Ctrl / ⌘ / Alt (reload, find, the address bar…) and F1–F12 pass
   // through untouched; a key HELD since before the win (auto-repeat) is swallowed but does not skip — only a fresh press does
-  win.addEventListener('keydown', e => { if (!vmEnd || e.ctrlKey || e.metaKey || e.altKey || /^F\d{1,2}$/.test(e.key) || ['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return; e.preventDefault(); e.stopPropagation(); if (!e.repeat) vmSkip(); }, true);
-  win.addEventListener('click', e => { if (!vmEnd) return; e.preventDefault(); e.stopPropagation(); vmSkip('click'); }, true);
+  win.addEventListener('keydown', e => { if (!vmEnd || e.ctrlKey || e.metaKey || e.altKey || /^F\d{1,2}$/.test(e.key) || ['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return; e.preventDefault(); e.stopPropagation(); if (!e.repeat) vmSkip('key', e.timeStamp); }, true);
+  win.addEventListener('click', e => { if (!vmEnd) return; e.preventDefault(); e.stopPropagation(); vmSkip('click', e.timeStamp); }, true);
   /** (solo-war-p6) The result's number (the save's section keeps how many inputs it read, so a reload reads the same). */
   async function resultNumber() {
     const D = demo(), all = D?.inputs?.() ?? [], kept = D?.section?.get('warno');
