@@ -440,6 +440,9 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
   // through untouched; a key HELD since before the win (auto-repeat) is swallowed but does not skip — only a fresh press does
   win.addEventListener('keydown', e => { if (!vmEnd || e.ctrlKey || e.metaKey || e.altKey || /^F\d{1,2}$/.test(e.key) || ['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return; e.preventDefault(); e.stopPropagation(); if (!e.repeat) vmEnd(); }, true);
   win.addEventListener('click', e => { if (!vmEnd) return; e.preventDefault(); e.stopPropagation(); vmEnd(); }, true);
+  // (verify-pr752) …and no click on the result screen while it holds after "Skip" (SKIP_HOLD_MS): Enter pressed twice on
+  // Skip pressed "Keep looking" — where the focus goes — and closed the screen (the CSS rule holds the pointer, the slider's drag)
+  win.addEventListener('click', e => { if (!e.target?.closest?.('#demo-result.dw-hold')) return; e.preventDefault(); e.stopPropagation(); }, true);
   /** (solo-war-p6) The result's number (the save's section keeps how many inputs it read, so a reload reads the same). */
   async function resultNumber() {
     const D = demo(), all = D?.inputs?.() ?? [], kept = D?.section?.get('warno');
@@ -733,7 +736,8 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
       e.preventDefault();
       // (verify-pr752) the focus going to "Keep looking" scrolls the card (goalhud.mjs revealInCard), so on a phone another
       // control comes under the finger — the turn slider, after a Skip in the timelapse at 390x844: the second tap of a
-      // double tap moved the map off its last turn. The card takes no press for SKIP_HOLD_MS after a Skip.
+      // double tap moved the map off its last turn. The card takes no press for SKIP_HOLD_MS after a Skip (nor a click by
+      // key: the capture listener beside the moment's).
       const held = b.closest('#demo-result');
       held?.classList.add('dw-hold');
       setTimeout(() => held?.classList.remove('dw-hold'), SKIP_HOLD_MS);

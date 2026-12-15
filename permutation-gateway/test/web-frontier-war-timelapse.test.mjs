@@ -100,6 +100,7 @@ test('the page wiring: Skip follows the playing part (skipHost), the reveal no l
   assert.match(hud, /\.dw-part\.dw-skipping>h3\{padding-right:84px\}/);
   assert.match(hud, /#demo-result\.dw-hold \.dr-card \*\{pointer-events:none\}/);
   assert.match(hud, /held\?\.classList\.add\('dw-hold'\);\n\s+setTimeout\(\(\) => held\?\.classList\.remove\('dw-hold'\), SKIP_HOLD_MS\);/);
+  assert.match(hud, /if \(!e\.target\?\.closest\?\.\('#demo-result\.dw-hold'\)\) return; e\.preventDefault\(\); e\.stopPropagation\(\); \}, true\);/, 'a click by key (Enter twice on Skip) is held too');
   const SKIP_HOLD_MS = Number(hud.match(/export const SKIP_HOLD_MS = (\d+);/)?.[1]);
   assert.ok(SKIP_HOLD_MS >= 300 && SKIP_HOLD_MS <= 800, 'longer than a double tap, shorter than a second look');
 });
