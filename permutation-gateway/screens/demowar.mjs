@@ -41,7 +41,10 @@ export const DEMO_WAR = Object.freeze({
   // (the handoff's starting values, tuned on `goal-playtest.mjs --war --paths all --world-seeds 1..40 --strategy normal`,
   //  reports/solo-war-p1.md: with economy [420, 315, 105], exploration aiFromBells 15 and the council's AI aid from T50 every
   //  match ended at T39–42 — Fjordal's great work, Dunmar's marker — and the council never chose anyone in time)
-  goal: Object.freeze({ holdBells: 10 }),
+  //  (judge-lines, owner Q-JL-1 (b) 2026-12-15 19:34: 10 → 15 — an engaged castle player took the castles right after
+  //  the guards left at T40 and won at T45–49, a 9.8-min match. 20 lengthened it more but no AI nation won by castles
+  //  any more (territory 2 % of the acceptance run's matches); reports/judge-lines.md Round 2)
+  goal: Object.freeze({ holdBells: 15 }),
   /** (solo-war-p3, Q-SW3-2 ★: 36 → 38 — with the persona AIs stopping the other four paths, science, the one path no
    *  army can stand on, decided 42 % of the matches at 36; 38 is the 40-seed measurement's balance, reports/solo-war-p3.md) */
   science: Object.freeze({ cost: 38 }),

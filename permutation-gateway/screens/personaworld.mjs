@@ -245,8 +245,10 @@ export function attachPersonas(ctx, PACT, { jointMarch }) {
       // (Pot PR 3: the pot term — a break voids both promises and costs my shown rate)
       const P = S.pot, bp = PE.breakPot(id, { pct: pact.share ?? null, pSelf: P.win[n], pPartner: P.win[m], ratePartner: P.shown[m], pay: P.pay, drop: PE.rateDrop(S.rep[n], P.rows[n]), T, lastBell: PACT.lastBell });
       const U = PE.betrayalU({ gain, thin, opinion: PE.opinionOf(S.minds, n, m), bias: p.betrayBias, pot: bp.pot });
-      const wants = PE.wantsBetray(id, { T, U, lastBell: PACT.lastBell });
-      if (wants !== PE.wantsBetray(id, { T, U: U - bp.pot, lastBell: PACT.lastBell })) S.weigh.push({ what: 'break', bell: b, nation: n, partner: m, share: pact.share ?? null, pot: Math.round(bp.pot * 10) / 10, flip: true, broke: wants });
+      // (judge-lines, owner Q-JL-2 (b): another nation near a win opens the early window of a persona with `earlyFrom`)
+      const near = (S.threats ?? []).some((x, k) => k !== n && PE.isNear(x?.level));
+      const wants = PE.wantsBetray(id, { T, U, lastBell: PACT.lastBell, near });
+      if (wants !== PE.wantsBetray(id, { T, U: U - bp.pot, lastBell: PACT.lastBell, near })) S.weigh.push({ what: 'break', bell: b, nation: n, partner: m, share: pact.share ?? null, pot: Math.round(bp.pot * 10) / 10, flip: true, broke: wants });
       if (!wants) continue;
       const r = PA.betray(PACT, { id: pact.id, by: n, bell: b });
       if (!r.ok) continue;

@@ -50,7 +50,7 @@ test('DEMO_WAR: the handoff\'s times, the five path overrides, waves off; warRul
   assert.equal(DW.DEMO_WAR.matchBells, 75);
   assert.deepEqual([DW.DEMO_WAR.allyFrom, DW.DEMO_WAR.guardsLeaveAt, DW.DEMO_WAR.exileAt, DW.DEMO_WAR.lastBell, DW.DEMO_WAR.pinLock], [10, 40, 45, 60, 65]);
   assert.equal(DW.DEMO_WAR.waves, false);
-  assert.equal(DW.DEMO_WAR.goal.holdBells, 10);
+  assert.equal(DW.DEMO_WAR.goal.holdBells, 15);   // (judge-lines, owner Q-JL-1 (b): 10 → 15)
   assert.equal(DW.DEMO_WAR.science.cost, 38);   // (solo-war-p3, Q-SW3-2 ★: 36 → 38 with the persona AIs)
   assert.equal(DW.DEMO_WAR.diplomacy.firstSession, 25);
   assert.equal(DW.DEMO_WAR.diplomacy.sessionEvery, 20);
@@ -60,7 +60,7 @@ test('DEMO_WAR: the handoff\'s times, the five path overrides, waves off; warRul
   const r = DW.warRules({ science: { cost: 30 }, matchBells: 60 });
   assert.equal(r.science.cost, 30);
   assert.equal(r.matchBells, 60);
-  assert.equal(r.goal.holdBells, 10, 'the other paths keep their war numbers');
+  assert.equal(r.goal.holdBells, 15, 'the other paths keep their war numbers');
   assert.deepEqual(DW.warRules(true), DW.warRules({}));
   // the classic numbers are untouched (the war's are override objects)
   assert.deepEqual([DEMO_GOAL.holdBells, DEMO_SCIENCE.cost, DEMO_ECONOMY.cost, DEMO_EXPLORATION.holdBells, DEMO_DIPLOMACY.firstSession], [20, 60, [700, 525, 175], 65, 50]);
@@ -123,7 +123,7 @@ test('compression applies ONLY with war: the classic world plays DEMO_* as they 
   assert.equal(cg.war, undefined);
   assert.ok(c.live.camps && c.live.travelers, 'the classic page world keeps its camps and travelers');
   const w = await world({ war: true }), wg = w.live.goal();
-  assert.equal(wg.rules.holdBells, 10);
+  assert.equal(wg.rules.holdBells, 15);
   assert.equal(wg.science.rules.cost, 38);
   assert.deepEqual(wg.economy.rules.cost, [...DW.DEMO_WAR.economy.cost]);
   assert.equal(wg.exploration.rules.holdBells, 20);
