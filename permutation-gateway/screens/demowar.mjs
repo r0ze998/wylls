@@ -41,18 +41,22 @@ export const DEMO_WAR = Object.freeze({
   // (the handoff's starting values, tuned on `goal-playtest.mjs --war --paths all --world-seeds 1..40 --strategy normal`,
   //  reports/solo-war-p1.md: with economy [420, 315, 105], exploration aiFromBells 15 and the council's AI aid from T50 every
   //  match ended at T39–42 — Fjordal's great work, Dunmar's marker — and the council never chose anyone in time)
-  //  (judge-lines, owner Q-JL-1 (b) 2026-12-15 19:34: 10 → 15 — an engaged castle player took the castles right after
-  //  the guards left at T40 and won at T45–49, a 9.8-min match. 20 lengthened it more but no AI nation won by castles
-  //  any more (territory 2 % of the acceptance run's matches); reports/judge-lines.md Round 2)
-  goal: Object.freeze({ holdBells: 15 }),
+  //  (judge-lines, owner Q-JL-1 (b) / Q-JL-5 (b) 2026-12-15: 10 → 24 — an engaged castle player won at T45–49, a 9.8-min
+  //  match; 24 puts every scripted style's mean result at T65+ (the 14-day line 13–17 min). reports/judge-lines.md Round 3)
+  goal: Object.freeze({ holdBells: 24 }),
   /** (solo-war-p3, Q-SW3-2 ★: 36 → 38 — with the persona AIs stopping the other four paths, science, the one path no
    *  army can stand on, decided 42 % of the matches at 36; 38 is the 40-seed measurement's balance, reports/solo-war-p3.md) */
-  science: Object.freeze({ cost: 38 }),
+  //  (judge-lines Round 3, owner Q-JL-5 (b): 38 → 54 — a focused science player finished at T59; the AI science nations'
+  //  own pace (aiSciencePerHour, liveworld scienceStart) keeps them in the race at the dearer techs: without it they won 0–1 %)
+  science: Object.freeze({ cost: 54, aiSciencePerHour: 3 }),
   /** (tuned: the handoff's [420, 315, 105] finished at T39; 500 at T57, 560 at T72 — caravan-sized steps) */
-  economy: Object.freeze({ cost: Object.freeze([520, 390, 130]) }),
+  //  (judge-lines Round 3, owner Q-JL-5 (b): [520, 390, 130] → [600, 450, 150] — a focused great-work player finished at T62)
+  economy: Object.freeze({ cost: Object.freeze([600, 450, 150]) }),
   /** (tuned: aiFromBells 15 → 30 — a marker planted at T~20 was founded at T40–43; solo-war-p3, Q-SW3-2 ★: 30 → 33 —
-   *  the persona AIs' contests rarely reach the far marker in time, and Dunmar's marker decided 30–50 % of the matches) */
-  exploration: Object.freeze({ holdBells: 20, aiFromBells: 33, aiEvery: 10 }),
+   *  the persona AIs' contests rarely reach the far marker in time, and Dunmar's marker decided 30–50 % of the matches;
+   *  judge-lines Round 3, owner Q-JL-6 (c): holdBells 20 → 40 and aiFromBells 33 → 20 — a player who rushed the marker at
+   *  T~10 held it to a T30–35 win; the AI marker nation (Dunmar) sets out earlier to stay in the race) */
+  exploration: Object.freeze({ holdBells: 40, aiFromBells: 20, aiEvery: 10 }),
   /** (tuned: aiFromBells — the favoured nation's aid — 50 → 5, so Aster can be chosen at the T25/T45/T65 councils) */
   diplomacy: Object.freeze({ firstSession: 25, sessionEvery: 20, needStreak: 2, aiFromBells: 5 }),
 });

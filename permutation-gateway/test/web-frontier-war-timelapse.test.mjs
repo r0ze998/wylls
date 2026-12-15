@@ -173,7 +173,7 @@ test('the turn slider: under the map, hidden until the run ends, labelled with t
 });
 
 test('final frame: seeds 1–3 — time up → none; a win → the lead path\'s frame, drawn on the timelapse canvas without a veil', async () => {
-  const want = { 1: null, 2: 'science', 3: 'diplomacy' };
+  const want = { 1: null, 2: null, 3: 'diplomacy' };   // (judge-lines Round 3: seed 2 now runs to the time-up — no frame)
   for (const seed of [1, 2, 3]) {
     const { g } = await ended({ seed });
     const plan = VM.momentPlan(g.result, g.player), seg = plan?.segs?.[0] ?? null;

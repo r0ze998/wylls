@@ -503,6 +503,10 @@ export function shareSummary(out) {
  * 10–25 %; no persona over 40 %; each path deciding ≥ 5 % of matches; plus time-ups and shared wins (T65) — Q-SW1-6/7.
  * A nation's win rate = the matches it is among the winners of (a shared win counts for each) / all matches; a
  * persona's = the matches the nation it was dealt to won / the matches it was dealt in. → markdown text.
+ * (judge-lines, owner Q-JL-3 D3 2026-12-15 23:34) THE NATION LINE'S DEFINITION: this run's 10–25 % (the scripted `normal`
+ * player, 40 world seeds × 6 nations) AND, in a batch of a newcomer-paced player (wylls-grok-state evidence/judge-lines
+ * jl-batch.mjs `newcomer` — first look T≈6, then every 3–6 turns, accepts half the offers, never betrays), every AI-held
+ * seat wins ≥ 5 % of the matches it plays — a nation that can never win against an ordinary player fails the line.
  */
 /**
  * (solo-war-p4, handoff PR 4 "完了条件（Living World）") How many games showed each axis at each stage (any nation, any

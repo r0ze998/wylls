@@ -12,7 +12,7 @@ The demo is free, single-player and runs entirely in your browser: no sign-up, n
 
 **The War** is what the plain address opens: one match against five AI rulers (scripted personas that run in the page, not the Gemma citizens of [section 3](docs/HISTORY.md#3-the-ai-citizens)), 75 turns of 12 seconds (about 15 minutes).
 
-- **Win by any one of five paths, first:** take and hold 3 rival flag castles (15 turns each), learn 3 techs, complete your great work, hold the unexplored marker, or be chosen by the world council twice in a row. If nobody has won at turn 75, the time-up ranking decides, and first place there is a win too.
+- **Win by any one of five paths, first:** take and hold 3 rival flag castles (24 turns each), learn 3 techs, complete your great work, hold the unexplored marker, or be chosen by the world council twice in a row. If nobody has won at turn 75, the time-up ranking decides, and first place there is a win too.
 - **The pot:** each of the six seats puts in 10 Demo USDC and the table adds a bonus of 40, so the pot is 100 and the winner takes all (a shared first place splits it). Demo USDC is practice money with no value; nothing is paid and nothing leaves the browser.
 - **Alliances with a share:** from turn 10 you can offer an alliance at a 20%, 35% or 50% share. If either ally wins, it passes that share of its payout to the other; a winner whose shares add up to more than 100% pays each of them scaled down. Betrayal voids the share, and the last bell at turn 60 ends every alliance.
 - **Masked rulers:** the other five rulers wear masks; each shows only how often it kept its past alliances and how many matches it has played. The masks come off at the end.
