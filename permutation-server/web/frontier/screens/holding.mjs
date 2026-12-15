@@ -28,7 +28,7 @@ import { span, NEAR_FULL_SECS } from '../hud/hud.mjs';
 import { termButton } from '../hud/glossary.mjs';
 import { row, dueHtml } from './shell.mjs';
 import { villageConfirm } from '../hud/provisional.mjs';
-import { countdown } from '../clock.mjs';
+import { countdown, turnTermsOn, turnsFor } from '../clock.mjs';
 import { realTail, termsRate } from '../seasonterms.mjs';
 import { cardHead, label, fold, chip, stamp } from './parts.mjs';
 import { renderVillageOrders } from './villageorders.mjs';
@@ -708,7 +708,7 @@ export function render(FS, { guideStep = null } = {}) {
   const head = html`<section class="vcard village-head" aria-labelledby="holding-title">
     ${cardHead({ id: 'holding-title', ic: 'home', pic: villageDrawn(faction, h.tier), title: holdingName(h), sub: [TIERS[h.tier] ?? '', factionName(faction)].filter(Boolean).join(' · '), side: stamp(HOLDING_STATES[f.state], f.state === 'final' ? 'ok' : 'warn') })}
     ${f.shieldLeft > 0 || f.dormantIn <= 0 || f.state === 'provisional' ? html`<ul class="fact-chips">
-      ${f.shieldLeft > 0 ? html`<li>${chip(`${L`保護 あと ${countdown(f.shieldLeft)}`}${realTail(f.shieldLeft)}`, 'info', 'shield')}${termButton('shield')}</li>` : ''}
+      ${f.shieldLeft > 0 ? html`<li>${chip(turnTermsOn() ? L`保護 あと ${fmtNum(turnsFor(f.shieldLeft))} ターン` : `${L`保護 あと ${countdown(f.shieldLeft)}`}${realTail(f.shieldLeft)}`, 'info', 'shield')}${termButton('shield')}</li>` : ''}
       ${f.dormantIn <= 0 ? html`<li>${chip(L`休眠中`, 'bad', 'moon')}${termButton('dormant')}</li>` : ''}
       ${f.state === 'provisional' ? html`<li class="fact-note">${provisionalNote(FS, h)}</li>` : ''}</ul>` : ''}
   </section>`;

@@ -277,6 +277,18 @@ export function pipeline(clock, b, { now, anchor = null, archive = null, seed = 
   return { ...base, state: 'resolving', until: null };
 }
 
+/**
+ * (live-playtest-1215, owner Q-LPT-7 (a), r0ze 2026-12-15 19:34) TURN TERMS: in the walletless demo's War the numbers a
+ * player decides by are said in turns (a build "3 turns", a wait "in 2 turns", the shield "40 turns"); the game's clock
+ * stays on the turn dial only (`countdown`, unchanged). Off everywhere else — app.mjs asks the page's world: the War of the
+ * walletless demo (FS.sample.demo.war).
+ */
+let turnTerms = () => false;
+export function setTurnTerms(on) { turnTerms = typeof on === 'function' ? on : () => !!on; }
+export const turnTermsOn = () => { try { return turnTerms() === true; } catch { return false; } };
+/** Whole turns a length of game time takes (at least 1): what a turn-terms line says. */
+export const turnsFor = secs => Math.max(1, Math.ceil(Math.max(0, Number(secs) || 0) / BELL_SECS));
+
 /** mm:ss (or h:mm:ss) for a countdown; '0:00' when past. */
 export function countdown(secs) {
   const s = Math.max(0, Math.ceil(secs));
