@@ -293,6 +293,15 @@ test('Q-LPT-7: turn terms — the War says build times, waits, due times and the
     assert.equal(took(3600), '6 ターン');
     assert.equal(span(1200), '2 ターン');
     assert.equal(waitWords({}, 1800), '3 ターン後');
+    // (verify-lp1215-nits) with the page's clock a wait is counted as the dial counts turns: on turn 7 (10 game seconds
+    // in) an arrival at the start of turn 11 is "in 4 turns", and a result drawn 60 s into turn 13 is "in 6 turns" — its
+    // length alone (3,650 s) rounded up to 7, beside "Result around turn 13"
+    const G = 1_000_000, at7 = { chain: { now: () => G + 7 * 600 + 10 }, clock: { genesisTs: G } };
+    assert.equal(waitWords(at7, 11 * 600 - (7 * 600 + 10)), '4 ターン後');
+    assert.equal(waitWords(at7, 13 * 600 + 60 - (7 * 600 + 10)), '6 ターン後');
+    assert.equal(C.turnsFor(13 * 600 + 60 - (7 * 600 + 10)), 7, 'the length alone');
+    assert.equal(waitWords({ chain: { now: () => G + 7 * 600 + 599.5 }, clock: { genesisTs: G } }, 0.5), '1 ターン後', 'the next turn\'s start');
+    assert.equal(waitWords(at7, 30), '1 ターン後', 'never "in 0 turns"');
     assert.equal(dueText(10_000 + 1300, 10_000), '3 ターン後');
     setLang('en');
     assert.equal(took(60), '1 turn');
