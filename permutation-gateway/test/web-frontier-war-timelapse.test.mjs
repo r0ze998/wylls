@@ -95,6 +95,13 @@ test('the page wiring: Skip follows the playing part (skipHost), the reveal no l
   assert.match(hud, /onEnd: \(\) => partEnded\('timeline'\)/);
   assert.match(hud, /onEnd: \(\) => partEnded\('lapse'\), onPlay: \(\) => partEnded\('lapse', false\)/);
   assert.match(hud, /runs = \[reveal, line, lapse, flow\];/, 'one Skip still stops every part');
+  // (verify-pr752) the Japanese "スキップ" is ~69 px wide: the heading keeps 84 px clear of it; and after a Skip the card takes
+  // no press for SKIP_HOLD_MS (the focus scrolls the card: a double tap's second press landed on the turn slider)
+  assert.match(hud, /\.dw-part\.dw-skipping>h3\{padding-right:84px\}/);
+  assert.match(hud, /#demo-result\.dw-hold \.dr-card \*\{pointer-events:none\}/);
+  assert.match(hud, /held\?\.classList\.add\('dw-hold'\);\n\s+setTimeout\(\(\) => held\?\.classList\.remove\('dw-hold'\), SKIP_HOLD_MS\);/);
+  const SKIP_HOLD_MS = Number(hud.match(/export const SKIP_HOLD_MS = (\d+);/)?.[1]);
+  assert.ok(SKIP_HOLD_MS >= 300 && SKIP_HOLD_MS <= 800, 'longer than a double tap, shorter than a second look');
 });
 
 test('marks: one ring pulse per castle event at its castle in the taker\'s colour, one † per betrayal on the betrayer\'s own land', async () => {

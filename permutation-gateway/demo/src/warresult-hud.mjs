@@ -43,6 +43,8 @@ import { filmOn } from './pothud.mjs';
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 /** The reveal's pace (one card every REVEAL_STEP ms after the player's own), the timeline's and the timelapse's run. */
 export const PACE = Object.freeze({ revealStep: 1_300, timeline: 8_000, lapse: 10_000 });
+/** (verify-pr752) How long the result card takes no pointer press after "Skip" (ms): a double tap's second press lands on nothing. */
+export const SKIP_HOLD_MS = 500;
 /** A press held this long opens the pin's list (a touch screen's "right-click"). */
 export const LONG_PRESS_MS = 500;
 
@@ -70,7 +72,8 @@ const CSS = `
 #demo-result .dw-part h3{margin:0 0 4px;font-size:var(--t2);color:#1f4d44}
 #demo-result .dw-honest{margin:0 0 6px;font-size:13px;opacity:.85}
 #demo-result .dw-skip{position:absolute;right:0;top:6px;padding:4px 10px;min-height:28px;font-size:12px}
-#demo-result .dw-part.dw-skipping>h3{padding-right:64px}
+#demo-result .dw-part.dw-skipping>h3{padding-right:84px}
+#demo-result.dw-hold .dr-card *{pointer-events:none}
 #demo-result .dw-scrub{display:block;width:100%;margin:6px 0 2px;min-height:28px;accent-color:#1f4d44}
 #demo-result .dw-scrub[hidden]{display:none}
 #demo-result .dw-cards{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
@@ -726,7 +729,16 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     }
     if (b.dataset.dw === 'card') { e.preventDefault(); openCard(b.closest('#demo-result'), b); return; }
     if (['copy', 'png', 'share', 'link'].includes(b.dataset.dw)) { e.preventDefault(); shareAct(b.closest('#demo-result'), b.dataset.dw); return; }
-    if (b.dataset.dw === 'skip') { e.preventDefault(); for (const r of [...runs]) r.stop(); b.remove(); doc.querySelector('#demo-result [data-dr="look"]')?.focus?.({ preventScroll: true }); }
+    if (b.dataset.dw === 'skip') {
+      e.preventDefault();
+      // (verify-pr752) the focus going to "Keep looking" scrolls the card (goalhud.mjs revealInCard), so on a phone another
+      // control comes under the finger — the turn slider, after a Skip in the timelapse at 390x844: the second tap of a
+      // double tap moved the map off its last turn. The card takes no press for SKIP_HOLD_MS after a Skip.
+      const held = b.closest('#demo-result');
+      held?.classList.add('dw-hold');
+      setTimeout(() => held?.classList.remove('dw-hold'), SKIP_HOLD_MS);
+      for (const r of [...runs]) r.stop(); b.remove(); doc.querySelector('#demo-result [data-dr="look"]')?.focus?.({ preventScroll: true });
+    }
     if (b.dataset.dw === 'events') {
       const list = b.nextElementSibling, open = list?.hidden === true;
       if (list) list.hidden = !open;
