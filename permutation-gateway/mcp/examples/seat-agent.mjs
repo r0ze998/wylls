@@ -14,7 +14,8 @@ const RID = /^[A-Za-z0-9._:-]{8,100}$/;
 
 /**
  * Play until the match ends. `call(name, args)` is tools/call and returns `{out, isError}`.
- * One march a turn at a castle the seat does not hold, one alliance offer (share 35) from turn 10,
+ * One march order a turn at a castle the seat does not hold (seat-pace: the tab takes one from turn 8, then one every
+ * 4 turns, and answers the others TooEarly / Cooldown — this example does not plan around it), one alliance offer (share 35) from turn 10,
  * one betrayal from turn 40 if an alliance is standing, then commit. → `{result, acts}`.
  */
 export async function playSeat(call, { maxTurns = 90 } = {}) {

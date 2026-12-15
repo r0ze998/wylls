@@ -669,6 +669,7 @@ body[data-stage="none"] :is(.lenses, .map-btn[data-map="home"]) { display: none;
      lines a little closer) */
   .dial { width: calc(var(--dial) + 16px); height: calc(var(--dial) + 16px); }
   .dial-word { margin-top: 1px; } .dial-real { margin-top: 0; }
+  .dr-pre { display: none; } /* (Q-LPT-4 (a): 「≈10秒」 on the phone's face; the hidden text keeps 「実時間で約 10 秒」) */
   .dial-top .ic { width: 13px; height: 13px; }
   #quota-chip { display: none !important; }
   .strip-r .hud-btn { width: var(--target); height: var(--target); }
