@@ -30,7 +30,8 @@ const INSTRUCTIONS = 'You rule one nation of a Wylls match that is open in a bro
   + 'Marches keep the built-in rulers\' pace: none before turn you.marchFrom (8), then at most one every you.marchEvery (4) turns; you.nextMarchTurn is the first turn one is taken, and a march sent earlier is refused TooEarly or Cooldown with nextMarchTurn. '
   + 'submit_orders {commit:true} ends your turn when the tab is in lockstep; on the public demo the clock moves on its own and commit is ignored. '
   + 'Diplomacy is the fixed set: offer (an alliance needs share_pct 20, 35 or 50), accept, decline, extend, betray, joint, gift, say (phrase 1 to 12). No free text. '
-  + 'When match.phase is ended, call get_match_result. A refusal is an answer; nothing was applied.';
+  + 'When match.phase is ended, call get_match_result. A refusal is an answer; nothing was applied. '
+  + 'NoPage means the tab is not answering (it may be reloading): wait and read get_match_state again; the seat comes back once the person allows it.';
 
 const NAMES = NATION_NAMES;
 const text = obj => [{ type: 'text', text: JSON.stringify(obj) }];
@@ -111,7 +112,7 @@ document.getElementById('go').onclick = () => {
  * `log` writes to stderr in the real server.
  */
 export function createTabMcp({ nation = 1, log = () => {} } = {}) {
-  let latest = null, latestAt = 0, seat = null;
+  let latest = null, latestAt = 0, seat = null, held = null;
   const cmds = [], readers = [], replies = new Map(), done = new Map();
   const pins = {};
   let seq = 0;
@@ -138,17 +139,31 @@ export function createTabMcp({ nation = 1, log = () => {} } = {}) {
   function onState(body) { if (body && body.v === 1) { latest = body; latestAt = Date.now(); } return { ok: true }; }
   function onReply(body) { const fn = replies.get(body?.id); if (fn) { replies.delete(body.id); fn(body); } return { ok: true }; }
 
+  // (seat-fixes, verify-pr764 follow-up 1) A reloaded tab has lost its side of the seat (the world still holds it: the
+  // hold is a saved order and the reload replayed it). It answers NoSeat until it is claimed again, so the bridge claims
+  // again — the seat it held, never a new one — and asks once more. A tab that did not answer at all (the window is gone
+  // while the page reloads, before Allow is pressed again) is NoPage, not the state from before the reload.
   async function refresh() {
-    const r = await ask({ t: 'refresh' });
-    return r?.ok === false && !latest ? { ok: false, code: 'NoPage' } : latest;
+    let r = await ask({ t: 'refresh' });
+    if (r?.code === 'NoSeat') { const c = await reclaim(); if (!c.ok) return c; r = await ask({ t: 'refresh' }); }
+    if (r?.ok === false) return { ok: false, code: r.code === 'NoSeat' ? 'NoSeat' : 'NoPage' };
+    return latest;
   }
   async function ensure() {
     if (seat !== null) return { ok: true, nation: seat };
-    const r = await ask({ t: 'claim', nation });
+    const r = await ask({ t: 'claim', nation: held ?? nation });
     if (!r?.ok) return { ok: false, code: r?.code ?? 'NoPage' };
-    seat = r.nation;
+    seat = held = r.nation;
     log(`seat ${seat} (${NAMES[seat] ?? '?'})`);
     return { ok: true, nation: seat };
+  }
+  function reclaim() { seat = null; latest = null; return ensure(); }
+  // an order the tab answered NoSeat was not applied: claim again (the same seat) and send it once more
+  async function act(body) {
+    const r = await ask({ t: 'act', body });
+    if (r?.code !== 'NoSeat') return r;
+    const c = await reclaim();
+    return c.ok ? ask({ t: 'act', body }) : c;
   }
   function remembered(id, body) {
     const prev = done.get(id);
@@ -198,7 +213,7 @@ export function createTabMcp({ nation = 1, log = () => {} } = {}) {
       for (let i = 0; i < (args.orders ?? []).length; i++) {
         const o = args.orders[i];
         if (!o || o.kind !== 'march') { refused.push({ index: i, code: 'BadRequest' }); continue; }
-        const r = await ask({ t: 'act', body: { do: 'march', p: o.p, q: o.q, tile: o.tile, ...(o.troops ? { troops: o.troops } : {}) } });
+        const r = await act({ do: 'march', p: o.p, q: o.q, tile: o.tile, ...(o.troops ? { troops: o.troops } : {}) });
         // (seat-pace) a march refused for the built-in rulers' pace (TooEarly / Cooldown) names the turn it is taken again
         if (Number.isInteger(r?.nextMarchTurn)) nextMarchTurn = r.nextMarchTurn;
         if (r?.ok) applied.push({ index: i }); else refused.push({ index: i, code: r?.code ?? 'BadRequest', ...(Number.isInteger(r?.nextMarchTurn) ? { nextMarchTurn: r.nextMarchTurn } : {}) });
@@ -212,7 +227,7 @@ export function createTabMcp({ nation = 1, log = () => {} } = {}) {
       if (!a || typeof a !== 'object' || typeof a.op !== 'string') return remember(id, args, { ok: false, isError: true, code: 'BadRequest' });
       const body = { do: a.op, ...a };
       delete body.op;
-      const r = await ask({ t: 'act', body });
+      const r = await act(body);
       return remember(id, args, { ok: !!r?.ok, turn: s.match.turn, code: r?.code ?? null, queued: !!r?.queued, applied: r?.ok ? [{ index: 0 }] : [], refused: r?.ok ? [] : [{ index: 0, code: r?.code ?? 'BadRequest' }] });
     }
     return { ok: false, code: 'BadRequest' };

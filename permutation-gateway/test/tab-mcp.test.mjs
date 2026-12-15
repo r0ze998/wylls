@@ -30,8 +30,8 @@ const PRELOADS = (() => {
   return out;
 })();
 
-function startServer() {
-  const child = spawn(process.execPath, [...PRELOADS, SERVER, '--nation', '1', '--port', /^[0-9]{1,5}$/.test(process.env.WYLLS_TAB_TEST_PORT ?? '') ? process.env.WYLLS_TAB_TEST_PORT : '0'], { stdio: ['pipe', 'pipe', 'pipe'] });
+function startServer(nation = '1') {
+  const child = spawn(process.execPath, [...PRELOADS, SERVER, '--nation', nation, '--port', /^[0-9]{1,5}$/.test(process.env.WYLLS_TAB_TEST_PORT ?? '') ? process.env.WYLLS_TAB_TEST_PORT : '0'], { stdio: ['pipe', 'pipe', 'pipe'] });
   let stderr = '';
   const port = new Promise((res, rej) => {
     const t = setTimeout(() => rej(new Error(`no port\n${stderr}`)), 8000);
@@ -72,19 +72,29 @@ async function world() {
   return { live, step };
 }
 
-/** The open tab: claim the seat, apply orders, move one turn on commit, post the seat's view. */
-async function tab(base, live, step, posted) {
+/**
+ * The open tab: claim the seat, apply orders, move one turn on commit, post the seat's view. As demo/src/seatbridge.mjs:
+ * one seat per tab, kept in `session` (its sessionStorage) for a reload; no seat on this side → refresh and act answer
+ * NoSeat. `ctl.gone` set: the page reloaded — this loop drops what its last read brought and ends.
+ */
+async function tab(base, live, step, posted, { session = {}, ctl = {} } = {}) {
   const send = (path, body) => fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) });
   let seat = null;
   for (;;) {
     let cmds = [];
     try { cmds = (await (await fetch(base + '/wait')).json()).cmds ?? []; } catch { return; }
+    if (ctl.gone) return;
     for (const c of cmds) {
       if (c.t === 'claim') {
+        const again = seat ?? (session.seat && session.seat.posted === live.goal().posted ? session.seat.n : null);
+        if (again !== null) { seat = again; await send('/reply', { id: c.id, ok: true, nation: again, player: 0 }); continue; }
         const n = c.nation !== 0 ? c.nation : 1;
         const r = await live.relay('POST', '/gw/f/sample/pact', { op: 'hold', nation: n });
         seat = r.body.ok ? n : null;
+        if (seat !== null) session.seat = { n: seat, posted: live.goal().posted };
         await send('/reply', { id: c.id, ok: !!r.body.ok, nation: n, player: 0, code: r.body.code ?? null });
+      } else if (seat === null && (c.t === 'act' || c.t === 'refresh')) {
+        await send('/reply', { id: c.id, ok: false, code: 'NoSeat' });
       } else if (c.t === 'act') {
         const r = await live.relay('POST', '/gw/f/sample/pact', { op: 'seat', nation: seat, ...c.body });
         await send('/reply', { id: c.id, ok: !!r.body.ok, code: r.body.code ?? null, queued: !!r.body.queued, turn: r.body.turn ?? null, ...(Number.isInteger(r.body.nextMarchTurn) ? { nextMarchTurn: r.body.nextMarchTurn } : {}) });
@@ -195,6 +205,90 @@ test('a held seat marches at the built-in rulers\' pace: T7 TooEarly, T8 taken, 
   for (const k of [2, 3, 4, 5]) assert.deepEqual(live.seatPace(k), { nextMarchTurn: 8, marchFrom: 8, marchEvery: 4 });
   assert.deepEqual(live.seatPace(1), { nextMarchTurn: 16, marchFrom: 8, marchEvery: 4 });
   assert.equal(live.seatPace(0), null, 'not for the player\'s own nation');
+});
+
+// (seat-fixes, verify-pr764 follow-up 1) After a reload the page has lost its side of the seat, the world has not (the
+// hold is a saved order and the reload replays it). The SAME bridge process claims again — its own seat — and the agent
+// goes on: same nation, its march pace where it was, one held seat, one hold order, no order applied twice. A new bridge
+// that asks for another nation after a reload gets the tab's seat too, never a second one.
+test('a reload with the seat held: the same bridge takes it again (same seat, pace kept, no second seat or order) and plays to the end', { timeout: 240_000 }, async () => {
+  const srv = startServer();
+  const port = await srv.port;
+  const base = `http://127.0.0.1:${port}`;
+  const { live, step } = await world();
+  const posted = [], session = {};
+  const ctl1 = {};
+  const loop1 = tab(base, live, step, posted, { session, ctl: ctl1 });
+  let srv2 = null, loop2 = null, loop3 = null;
+  const ctl2 = {};
+  try {
+    await srv.rpc('initialize', { protocolVersion: '2025-06-18' });
+    let n = 0;
+    const rid = () => `reload-${String(++n).padStart(6, '0')}`;
+    const stateOf = async (s2 = srv) => { for (let i = 0; i < 4; i++) { const { out } = await s2.call('get_match_state', {}); if (out?.match) return out; } return null; };
+    const to = async turn => {
+      for (let s = await stateOf(); s.match.turn < turn; s = await stateOf()) await srv.call('submit_orders', { requestId: rid(), turn: s.match.turn, orders: [], commit: true });
+      return stateOf();
+    };
+    const march = async s => { const c = s.castles.find(x => x.holder !== s.you.nation); return (await srv.call('submit_orders', { requestId: rid(), turn: s.match.turn, orders: [{ kind: 'march', p: c.p, q: c.q, tile: c.tile }] })).out; };
+    let s = await to(8);
+    const seat = s.you.nation;
+    assert.equal(seat, 1);
+    let r = await march(s);
+    assert.equal(r.ok, true, JSON.stringify(r));
+    s = await to(9);
+    const holds = () => live.orders.filter(o => o.name === 'Seat:hold').length;   // (every hold order, taken or not)
+    const marches = () => live.orders.filter(o => o.name === 'Seat:march' && o.ok).length;
+    assert.deepEqual([holds(), marches()], [1, 1]);
+
+    // the reload: the page's side is gone (its last read is dropped, as the old window's), a new page side with no seat
+    ctl1.gone = true;
+    loop2 = tab(base, live, step, posted, { session, ctl: ctl2 });
+    s = await stateOf();
+    assert.ok(s?.match, 'the same bridge reads the state again after the reload');
+    assert.equal(s.you.nation, seat, 'the same seat');
+    assert.equal(s.match.turn, 9, 'the state after the reload, not one from before it');
+    assert.equal(s.you.nextMarchTurn, 12, 'the march pace is where it was');
+    r = await march(s);
+    assert.equal(r.ok, false);
+    assert.deepEqual(r.refused, [{ index: 0, code: 'Cooldown', nextMarchTurn: 12 }], 'a march inside the 4 turns is still the cooldown\'s');
+    assert.deepEqual([holds(), marches()], [1, 1], 'no second hold order, no march applied twice');
+
+    // an order already answered before the reload, asked again with its request id: the bridge's answer, not a second order
+    const again = (await srv.call('send_diplomacy', { requestId: 'reload-say-0001', turn: 9, action: { op: 'say', phrase: 2 } })).out;
+    assert.equal(again.ok, true);
+    const says = () => live.orders.filter(o => o.name === 'Seat:say').length;
+    const said = says();
+    ctl2.gone = true;
+    const loop2b = tab(base, live, step, posted, { session });
+    const replay = (await srv.call('send_diplomacy', { requestId: 'reload-say-0001', turn: 9, action: { op: 'say', phrase: 2 } })).out;
+    assert.equal(replay.replayed, true);
+    assert.equal(says(), said, 'the replayed request id sent nothing');
+
+    // a NEW bridge asking for another nation, after another reload: it gets the tab's seat, not a second one
+    srv.stop();
+    await Promise.allSettled([loop1, loop2, loop2b]);
+    srv2 = startServer('3');
+    const port2 = await srv2.port;
+    loop3 = tab(`http://127.0.0.1:${port2}`, live, step, posted, { session });
+    await srv2.rpc('initialize', { protocolVersion: '2025-06-18' });
+    s = await stateOf(srv2);
+    assert.equal(s.you.nation, seat, 'the tab keeps its one seat');
+    assert.equal(holds(), 1);
+    assert.equal(s.you.nextMarchTurn, 12);
+
+    // and the match goes on to its end with that seat
+    const played = await playSeat(srv2.call, { prefix: 'after-' });
+    assert.equal(played.result.ended, true, JSON.stringify(played.result));
+    assert.equal(played.result.you, seat);
+    assert.equal(played.result.identities.find(x => x.nation === seat).kind, 'agent');
+    assert.equal(live.goal().pact.rulers[seat], 'agent');
+    assert.deepEqual(live.war.personas().held, [seat], 'one held seat, the whole match');
+    assert.equal(holds(), 1, 'one hold order, the whole match');
+    assert.equal(live.goal().pact.rulers.filter(k => k === 'agent').length, 1, 'one outside ruler at the Mask-Off');
+    for (const view of posted) assert.equal(scanSeat(view).length, 0);
+  } finally { srv.stop(); srv2?.stop(); }
+  await Promise.allSettled([loop1, loop2, loop3].filter(Boolean));
 });
 
 test('the bridge answers only its own window: Host must be loopback, no CORS, any other origin refused', async () => {

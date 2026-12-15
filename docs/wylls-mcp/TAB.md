@@ -33,7 +33,7 @@ Claude Code: `claude mcp add`, or a project `.mcp.json`. Claude Desktop and Curs
 ## Open the seat
 
 1. Open the demo and choose your nation (not the one you passed to `--nation`).
-2. Press **Open a seat** (the pill right of **Relations** at the top left, once a nation is chosen; not shown on a screen narrower than 700 px).
+2. Press **Open a seat** (a pill next to **Relations**, once a nation is chosen: right of it where that is free map, else below, above or left of it — never under the turn dial or a card; hidden while none of the four is free, e.g. the Relations card open over them; not shown on a screen narrower than 700 px).
 3. A small window from the bridge opens (`http://127.0.0.1:17331/pair`). Press **Allow** there and leave it open. The button then says **A seat is open** once the ruler has taken the seat. This is the same on the public site (`https://r0ze998.github.io/wylls/`) and on a demo served from this computer: the page itself never calls the bridge (its fetch is the demo's no-network shim), the window carries the messages with `postMessage`.
 4. If no bridge is running, the window shows the browser's "can't connect" page; close it and the button can be pressed again.
 
@@ -41,7 +41,7 @@ Then tell the client to play. It should read the state, march, and use the diplo
 
 A match with the button never pressed is the demo as it was: five built-in rulers, and the Mask-Off names five personalities. The world's record does not even carry a ruler list then (`pact.rulers` appears at the end only when a seat was held), and the seeded `goal-playtest --war` runs are byte-identical to the ones before this bridge existed.
 
-Once pressed, the claim is a saved world order like every other: a reload replays it, so the seat stays held (its persona stays stopped, and its march pace below is where it was) even though the bridge connection is gone until you press **Open a seat** again. After a reload, restart the bridge (the client's MCP server) before pressing: a bridge process that already took the seat does not take it again in the reloaded tab — the button stays at "Looking for the bridge…", the client keeps reading the state from before the reload and its orders answer `NoSeat` (verify-pr764, measured; a new bridge process takes the same seat again).
+Once pressed, the claim is a saved world order like every other: a reload replays it, so the seat stays held (its persona stays stopped, and its march pace below is where it was) even though the bridge's window no longer carries its messages until you press **Open a seat** again and **Allow** in the window. The bridge process can keep running: while the page reloads, `get_match_state` answers `NoPage` (not the state from before the reload); once Allow is pressed, the reloaded tab answers `NoSeat` until the bridge claims again, and the bridge does that by itself — the seat it held, never a new one — so the client goes on with the same nation, at the same pace, and an order it sends meanwhile is sent again after the claim (a `NoSeat` order was not applied). The tab keeps its one seat in its own sessionStorage for the reload, so a claim after it — from the same bridge, or from a restarted one that asks for another nation — gets that same seat: one held seat, one hold order. (Before seat-fixes the same bridge process could not take the seat again after a reload: verify-pr764.)
 
 ## What the ruler can do
 
