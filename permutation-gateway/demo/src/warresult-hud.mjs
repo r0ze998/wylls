@@ -409,13 +409,14 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
   // crest, the path's name its only words). A lazy chunk of its own, fetched when a nation is first one step from a win
   // (check) or at the result. Once per result: the save's `vm` section keeps the result's key, so a reload at the result
   // shows the screen at once. Effects off: none; reduced motion: the end frame, held. A tap, a click or any key ends it
-  // (the key does nothing else: the screen's focused button stays as it was). Not fetched in time (1.5 s): no moment.
-  let vmMod = null, vmEnd = null;
+  // (the key does nothing else: the screen's focused button stays as it was) — not in the moment's first 0.3 s, nor while
+  // its chunk is still coming (vm-veil-skip, Q-V751-2 a: swallowed, not a skip). Not fetched in time (1.5 s): no moment.
+  let vmMod = null, vmEnd = null, vmSkip = null;
   const loadMoment = () => (vmMod ??= import('./victorymoment.mjs').catch(() => { vmMod = null; return null; }));
   const motionLevel = () => { try { return deps.motion?.() ?? 'full'; } catch { return 'full'; } };
   function moment(box, begin) {
     let started = false;
-    const go = () => { if (started) return; started = true; vmEnd = null; box.classList.remove('dw-vm'); begin(); };
+    const go = () => { if (started) return; started = true; vmEnd = vmSkip = null; box.classList.remove('dw-vm'); begin(); };
     const lvl = motionLevel(), seen = demo()?.section?.get('vm');
     // (the plan is pure and tiny: decided here, so a moment that would not play never fetches the chunk)
     const r = g.result, paths = (r?.paths ?? []).filter(p => ['territory', 'science', 'economy', 'exploration', 'diplomacy'].includes(p?.path));
@@ -425,6 +426,7 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     box.classList.add('dw-vm');
     let play = null;
     vmEnd = () => { play?.stop(); go(); };
+    vmSkip = (how, at) => { if (play?.skip?.(how, at) ?? false) go(); };
     const late = setTimeout(() => { if (!play) vmEnd?.(); }, 1_500);
     loadMoment().then(M => {
       clearTimeout(late);
@@ -438,8 +440,8 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
   // (a key or a press while the moment stands ends it — and only that: before the overlay is in, the screen under it is hidden)
   // (verify-pr751) not the browser's own keys: a chord with Ctrl / ⌘ / Alt (reload, find, the address bar…) and F1–F12 pass
   // through untouched; a key HELD since before the win (auto-repeat) is swallowed but does not skip — only a fresh press does
-  win.addEventListener('keydown', e => { if (!vmEnd || e.ctrlKey || e.metaKey || e.altKey || /^F\d{1,2}$/.test(e.key) || ['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return; e.preventDefault(); e.stopPropagation(); if (!e.repeat) vmEnd(); }, true);
-  win.addEventListener('click', e => { if (!vmEnd) return; e.preventDefault(); e.stopPropagation(); vmEnd(); }, true);
+  win.addEventListener('keydown', e => { if (!vmEnd || e.ctrlKey || e.metaKey || e.altKey || /^F\d{1,2}$/.test(e.key) || ['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return; e.preventDefault(); e.stopPropagation(); if (!e.repeat) vmSkip('key', e.timeStamp); }, true);
+  win.addEventListener('click', e => { if (!vmEnd) return; e.preventDefault(); e.stopPropagation(); vmSkip('click', e.timeStamp); }, true);
   // (verify-pr752) …and no click on the result screen while it holds after "Skip" (SKIP_HOLD_MS): Enter pressed twice on
   // Skip pressed "Keep looking" — where the focus goes — and closed the screen (the CSS rule holds the pointer, the slider's drag)
   win.addEventListener('click', e => { if (!e.target?.closest?.('#demo-result.dw-hold')) return; e.preventDefault(); e.stopPropagation(); }, true);
