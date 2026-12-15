@@ -228,6 +228,28 @@ test('the win race strip: top line, one row a path with its leader, the guards l
   assert.equal(warStripHtml(null), '');
 });
 
+test('the win race strip says "you lead" (not "you leads") on a path the player leads; a rival reads "<Nation> leads"', async () => {
+  const w = await world({ war: true, nation: 4 });
+  w.turns(5);
+  const m = warStripModel(w.live.goal());
+  m.rows[0] = { ...m.rows[0], lead: 4, you: true };   // the player (Ember) leads the castles
+  m.rows[1] = { ...m.rows[1], lead: 1, you: false };  // Borealis leads science
+  m.rows[2] = { ...m.rows[2], lead: null, you: false };
+  const en = warStripHtml(m, TEXT.en), ja = warStripHtml(m, TEXT.ja);
+  const lines = html => [...html.matchAll(/<span class="dg-war-ln">([^<]*)<\/span>/g)].map(x => x[1]);
+  // (nation names follow the page's language, not the table: only the words around them are checked here)
+  const [a, b, c] = lines(en);
+  assert.equal(a, 'you lead');
+  assert.match(b, /^\S+ leads$/);
+  assert.equal(c, 'nobody yet');
+  assert.doesNotMatch(en, /you leads/);
+  assert.match(en, /title="\S+ \(you\) leads"/);
+  const [ja0, ja1, ja2] = lines(ja);
+  assert.equal(ja0, '首位 あなた');
+  assert.match(ja1, /^首位 \S+$/);
+  assert.equal(ja2, 'まだ誰も');
+});
+
 test('the time-up words: "Time\'s up — 1st Ember (Science 2/3)" and in Japanese', () => {
   const r = { timeout: true, rank: 3, ranks: [{ nation: 4, rank: 1, path: 'science', frac: 2 / 3, best: { path: 'science', frac: 2 / 3, k: 2, need: 3 } }, { nation: 1, rank: 2 }, { nation: 0, rank: 3 }] };
   const en = warFirstWords(r, 0, TEXT.en), ja = warFirstWords(r, 0, TEXT.ja);
