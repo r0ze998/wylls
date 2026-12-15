@@ -170,8 +170,12 @@ export function attachPacts(ctx) {
       // (Pot PR 2: an alliance offer names its share, `share_pct` 20 / 35 / 50 — a number; missing or any other value: BadShare)
       // A rival seat claimed by a ruler someone brought (the local bridge). `hold` stops that seat's persona; `seat`
       // queues one of its orders for the next turn step. Neither names the ruler, and neither is a button on the page.
-      if (op === 'hold') r = PS.hold(Number(body?.nation));
+      if (op === 'hold') r = PS.hold(Number(body?.nation), body?.kind);
+      else if (op === 'release') r = PS.release(Number(body?.nation));
+      else if (op === 'resume') r = PS.resume();
       else if (op === 'seat') r = PS.queue(Number(body?.nation), body, b);
+      else if (op === 'play') r = PS.queue(GOAL.player, body, b, true);
+      else if (op === 'live' || op === 'for') r = PS.queue(Number(body?.nation), body, b, true);
       else if (op === 'offer') r = PA.offer(PACT, { from: me, to, kind: body?.kind === 'joint' ? 'bad' : body?.kind, bell: b, share: body?.share_pct ?? null });
       else if (op === 'joint') r = PA.offer(PACT, { from: me, to, kind: 'joint', bell: b, castle: num(body?.castle), arrive: num(body?.arrive), castles: GOAL.castles.map(c => c.nation) });
       else if (op === 'accept' || op === 'decline') r = PA.answer(PACT, { id: num(body?.offer), by: me, yes: op === 'accept', bell: b });
@@ -189,7 +193,9 @@ export function attachPacts(ctx) {
       return { ...r, turn: b };
     },
     /** The order's name in the world's orders ('Pact:' + a known op). */
-    orderName: body => (body?.op === 'hold' || body?.op === 'seat' ? `Seat:${body.op === 'hold' ? 'hold' : (typeof body.do === 'string' && /^[a-z]{1,12}$/.test(body.do) ? body.do : 'bad')}` : `Pact:${PA.OPS.includes(body?.op) ? body.op : 'bad'}`),
+    orderName: body => ((body?.op === 'hold' || body?.op === 'release' || body?.op === 'resume' || body?.op === 'seat' || body?.op === 'play' || body?.op === 'live' || body?.op === 'for')
+      ? `Seat:${body.op === 'seat' || body.op === 'play' || body.op === 'live' || body.op === 'for' ? (typeof body.do === 'string' && /^[a-z]{1,16}$/.test(body.do) ? body.do : 'bad') : body.op}`
+      : `Pact:${PA.OPS.includes(body?.op) ? body.op : 'bad'}`),
     /**
      * The turn's pacts (the npc step): offers lapse, pacts end (T60: all of them), the joint attacks are judged; then the
      * AI nations as their personas (screens/personaworld.mjs).

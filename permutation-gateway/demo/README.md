@@ -6,6 +6,16 @@ sample world that runs inside the browser.
 **How to play it** (the goal, the guide, camps, travelers, saving — for players): [docs/frontier/PLAY-DEMO.md](../../docs/frontier/PLAY-DEMO.md)
 (日本語: [PLAY-DEMO.ja.md](../../docs/frontier/PLAY-DEMO.ja.md)). This file is for building and hosting it.
 
+**Online matches** (several people in one war, with the built-in rulers filling empty seats). Nothing to install and no account.
+Play online on the war page, or open a shared `?room=` link. Each person plays their own nation: their name and
+resources, their village, their camera, their guide, and their build, train, harvest and march. Those orders are
+applied on every browser at the same turn. The browser that created the room only runs the clock; it is not named,
+and its nation is not shown as anyone else's. The offers are carried by the public trackers
+`wss://tracker.openwebtorrent.com` and `wss://tracker.webtorrent.dev` (the same kind of door WebTorrent uses). A tab
+on the same computer also hears the room directly. Solo play is unchanged: do not open Play online. A match with no
+one else still starts, and the empty seats are the built-in rulers. Who sat where is shown only on the Mask-Off.
+There is no entry, no pot and no wallet.
+
 ```sh
 cd permutation-gateway/demo
 npm ci --ignore-scripts
