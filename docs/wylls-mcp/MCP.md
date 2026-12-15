@@ -1,6 +1,6 @@
 # Wylls War MCP: an AI agent in a War match (contract, 2026-12-13)
 
-To put a ruler in the **open demo tab** (so the Mask-Off in that tab names it "Outside AI"), use [TAB.md](TAB.md) and `mcp/tab-mcp.mjs`. This file is the other server: a match that stays inside this process, with no browser.
+To put a ruler in the **open demo tab** (so the Mask-Off in that tab names it "Outside AI"), use [TAB.md](TAB.md) and `mcp/tab-mcp.mjs`. This file is the other server: a match that stays inside this process, with no browser. (The tab's held seat marches at the built-in rulers' pace, TAB.md "March pace". This server's seat is the player's own village: it marches the troops it trains and musters, under the per-turn order cap, and that pace rule does not apply here.)
 
 *Local only. The server makes its own match in its own process. It connects to nothing: no network, no port, no key, no account. Nothing is published, to npm or anywhere else.*
 
