@@ -63,8 +63,12 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs }) {
   // The viewer's nation is played by its persona after that person leaves. No notice is posted.
   let playerAuto = false;
   const box = [];
-  const isAi = n => n >= 0 && n < NATIONS && !held.has(n) && (n !== GOAL.player || playerAuto);
-  const villageOf = n => ctx.all().find(H => H.npc && H.faction === n) ?? null;
+  const seatSet = () => (ctx.seats ? ctx.seats() : new Set());
+  let born = null;
+  const isHumanNation = n => { const s = seatSet(); return s.size ? s.has(n) : n === GOAL.player; };
+  const ruledHuman = n => (born ? born.has(n) : isHumanNation(n));
+  const isAi = n => n >= 0 && n < NATIONS && !isHumanNation(n) && !held.has(n) && !(n === GOAL.player && !playerAuto);
+  const villageOf = n => ctx.homeOf?.(n) ?? ctx.all().find(H => H.npc && H.faction === n) ?? null;
   const allied = (a, b, bell) => !!PA.pactOf(PACT, a, b, bell);
 
   /**
@@ -84,8 +88,17 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs }) {
   }
   /** The deal, once the match has a player and a posting. */
   function init() {
-    if (S.minds || GOAL.player === null || GOAL.posted === null) return;
-    S.personas = PE.dealPersonas(GOAL.player, k => roll(k, 'deal', k));
+    if (S.minds || GOAL.posted === null) return;
+    const skip = seatSet();
+    if (skip.size) {
+      const ids = [...PE.PERSONA_IDS];
+      for (let i = ids.length - 1; i > 0; i--) { const j = roll(i + 1, 'deal', i + 1); [ids[i], ids[j]] = [ids[j], ids[i]]; }
+      S.personas = new Array(NATIONS).fill(null);
+      let k = 0;
+      for (let n = 0; n < NATIONS; n++) if (!skip.has(n)) S.personas[n] = ids[k++];
+    }     else if (GOAL.player !== null) S.personas = PE.dealPersonas(GOAL.player, k => roll(k, 'deal', k));
+    else return;
+    if (skip.size) born = new Set(skip);
     S.minds = PE.createMinds(S.personas);
     // (Pot PR 2: each seat's simulated past — fulfilment rate and matches played, PE.PERSONA_REP — drawn once from the seed)
     S.rep = S.personas.map((id, n) => PE.simulatedRep(id, (k, w) => roll(k, 'rep', n, w)));
@@ -377,7 +390,7 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs }) {
     S.pot = { win: PE.winChances(S.threats), rows, shown: rows.map((r, n) => PE.maskedRep(S.rep?.[n] ?? null, r).rate), pay: PE.payChance(T, S.threats, { lastBell: PACT.lastBell, allyBells: PACT.rules.allyBells }) };
   }
 
-  const DO = new Set(['march', 'offer', 'accept', 'decline', 'extend', 'betray', 'say', 'joint', 'gift']);
+  const DO = new Set(['march', 'offer', 'accept', 'decline', 'extend', 'betray', 'say', 'joint', 'gift', 'vote', 'build', 'train', 'harvest', 'muster', 'plot']);
   const whole = n => Number.isInteger(n);
   /** A cleaned order, or null. No free text: numbers and a closed `do` / `kind` only. */
   function seatOrder(body) {
@@ -416,6 +429,14 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs }) {
       return { do: 'gift', to, troops, goods };
     }
     if (body.do === 'vote') return whole(to) && to >= 0 && to < NATIONS && to !== body.nation ? { do: 'vote', to } : null;
+    if (body.do === 'build') return whole(body.item) ? { do: 'build', item: body.item } : null;
+    if (body.do === 'train') return whole(body.unit) && whole(body.n) ? { do: 'train', unit: body.unit, n: body.n } : null;
+    if (body.do === 'harvest') return { do: 'harvest' };
+    if (body.do === 'muster') return whole(body.unit) && whole(body.troops) && whole(body.tile) ? { do: 'muster', unit: body.unit, troops: body.troops, tile: body.tile } : null;
+    if (body.do === 'plot') {
+      if (!whole(body.item)) return null;
+      return body.best === true ? { do: 'plot', item: body.item, best: true } : (whole(body.p) && whole(body.q) && whole(body.tile) ? { do: 'plot', item: body.item, p: body.p, q: body.q, tile: body.tile } : null);
+    }
     return null;
   }
   /** An exile vote from the viewer or from a held seat. Open from allyFrom until the vote; may be changed. */
@@ -439,6 +460,7 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs }) {
         const troops = Math.max(PW.minTroops, Math.min(budget(T), x.body.troops ?? budget(T)));
         send(W, x.nation, { p: x.body.p, q: x.body.q, tile: x.body.tile }, troops, b, t, 'seat');
       } else if (x.body.do === 'vote') x.result = castVote(x.nation, x.body.to, b);
+      else if (x.body.do === 'build' || x.body.do === 'train' || x.body.do === 'harvest' || x.body.do === 'muster' || x.body.do === 'plot') x.result = ctx.liveAct?.(x.nation, x.body, t);
       else if (actAs) x.result = actAs(x.nation, x.body, b, t);
     }
   }
@@ -525,7 +547,7 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs }) {
         ...(S.rep ? { rep: S.rep.map(x => ({ ...x })) } : {}),
         ...(GOAL.result && S.personas ? { personas: [...S.personas] } : {}),
         // Who ruled each seat, only once the match is over (the Mask-Off). Absent while it is being played.
-        ...(GOAL.result ? { rulers: Array.from({ length: NATIONS }, (_, n) => (n === GOAL.player ? 'human' : (were.get(n) ?? 'builtin'))) } : {}) };
+        ...(GOAL.result ? { rulers: Array.from({ length: NATIONS }, (_, n) => (ruledHuman(n) ? 'human' : (were.get(n) ?? 'builtin'))) } : {}) };
     },
     /** (solo-war-p5) The threats of this turn's step (demopersona threatsOf), or null before the first: the result screen's near / check marks. */
     threats: () => S.threats,
@@ -542,8 +564,13 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs }) {
     },
     /** The persona of seat `n` plays it again. Who sat there is kept for the Mask-Off. No line is written in the log. */
     release(n) {
-      if (!held.has(n)) return { ok: false, code: 'BadData' };
+      if (!isHumanNation(n) && !held.has(n)) return { ok: false, code: 'BadData' };
       held.delete(n);
+      ctx.releaseSeat?.(n);
+      if (S.personas && !S.personas[n]) {
+        const id = PE.PERSONA_IDS.find(x => !S.personas.includes(x));
+        if (id) { S.personas[n] = id; if (S.minds?.personas) S.minds.personas[n] = id; }
+      }
       return { ok: true, nation: n };
     },
     /** The viewer's nation is played by the persona nobody was dealt, after that person is gone. */
@@ -560,7 +587,8 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs }) {
     /** Queue one order for a held seat, or for the viewer when `asPlayer`. It is applied on the next turn step, with the other rulers. */
     queue(n, body, bell, asPlayer = false) {
       const mine = n === GOAL.player;
-      if (mine ? (!asPlayer || playerAuto) : !held.has(n)) return { ok: false, code: 'BadData' };
+      const allowed = isHumanNation(n) || held.has(n) || (mine && asPlayer);
+      if (!allowed || (mine && playerAuto && !isHumanNation(n))) return { ok: false, code: 'BadData' };
       if (!seatOrder(body)) return { ok: false, code: 'BadData' };
       const turn = GOAL.posted === null ? 0 : bell - GOAL.posted;
       if (box.filter(x => x.nation === n && x.turn === turn && !x.done).length >= 12) return { ok: false, code: 'OrderCap' };
@@ -573,7 +601,7 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs }) {
      */
     kind(n) {
       if (!GOAL.result || !Number.isInteger(n) || n < 0 || n >= NATIONS) return null;
-      if (n === GOAL.player) return 'human';
+      if (ruledHuman(n)) return 'human';
       return were.get(n) ?? 'builtin';
     },
   };

@@ -1,18 +1,11 @@
 // One shared war, copied by doing the same things at the same moment.
-// The viewer's nation is joined on every browser. Every other person is a held seat.
+// Each browser's "you" is that person's own nation. The villages do not depend on who is looking.
 // Orders land on the turn step (the same door the built-in rulers use). No free text.
 
-/** Join `viewer` and hold every other person in `humans`. Call it with the clock still at the start. */
-export async function beginMatch(live, { viewer, humans = [] } = {}) {
-  const joined = live.testPlay.join(viewer);
-  if (!joined?.ok) return joined ?? { ok: false, code: 'Join' };
-  for (const n of humans) {
-    if (n === viewer) continue;
-    const r = await live.relay('POST', '/gw/f/sample/pact', { op: 'hold', nation: n, kind: 'human' });
-    const body = r?.body ?? r;
-    if (!body?.ok) return body ?? { ok: false, code: 'Hold' };
-  }
-  return { ok: true };
+/** A village for every person. `view` is the nation this page calls "you". The villages do not depend on it. */
+export async function beginMatch(live, { view, humans = [] } = {}) {
+  const opened = live.testPlay.openMatch?.({ nations: humans, view });
+  return opened ?? { ok: false, code: 'Join' };
 }
 
 /** One order, already checked by the host. `cmd` is a pact post (`play`, `seat`, `hold`, `release`, `resume`). */
@@ -45,28 +38,28 @@ export function presentGoal(g, seat) {
   return { ...g, player: seat, result: { ...g.result, state: won ? 'won' : 'lost', rank } };
 }
 
-/** A pact click from the page, turned into a turn-step order for `nation` (the viewer's is `play`). */
-export function asOrder(body, nation, viewer) {
+/** A pact click from the page, turned into a turn-step order for this person's nation. */
+export function asOrder(body, nation) {
   if (!body || typeof body !== 'object') return null;
-  if (body.op === 'play' || body.op === 'seat' || body.op === 'hold' || body.op === 'release' || body.op === 'resume') return body;
+  if (body.op === 'live' || body.op === 'for' || body.op === 'play' || body.op === 'seat' || body.op === 'hold' || body.op === 'release' || body.op === 'resume') return body;
   const known = ['offer', 'accept', 'decline', 'extend', 'betray', 'gift', 'say', 'vote', 'joint', 'truce'];
   if (!known.includes(body.op)) return null;
   const rest = { ...body, do: body.op === 'truce' ? 'offer' : body.op };
-  if (body.op === 'truce') { rest.kind = 'truce'; }
+  if (body.op === 'truce') rest.kind = 'truce';
   delete rest.op;
-  return nation === viewer ? { op: 'play', ...rest } : { op: 'seat', nation, ...rest };
+  return { op: 'for', nation, ...rest };
 }
 
 /**
  * An order a peer is allowed to ask for. A person orders only their own nation.
  * A brought-in ruler (`hold` / `seat` without kind human) may take an empty seat. Nobody else may.
  */
-export function orderAllowed(cmd, { nation, viewer, humans }) {
+export function orderAllowed(cmd, { nation, humans }) {
   if (!cmd || typeof cmd.op !== 'string' || cmd.kind === 'human' || cmd.op === 'resume') return false;
   const n = Number(cmd.nation);
-  const taken = n === viewer || (humans ?? []).includes(n);
-  if (cmd.op === 'play') return nation === viewer;
-  if (cmd.op === 'seat' && n === nation && nation !== viewer) return true;
-  if ((cmd.op === 'hold' || cmd.op === 'release' || cmd.op === 'seat') && !taken) return true;
+  const people = humans ?? [];
+  if ((cmd.op === 'live' || cmd.op === 'for') && n === nation && people.includes(n)) return true;
+  if (cmd.op === 'seat' && n === nation && people.includes(n)) return true;
+  if ((cmd.op === 'hold' || cmd.op === 'release') && !people.includes(n)) return true;
   return false;
 }

@@ -1,5 +1,5 @@
-// Online match: several people, one war. The host's nation is the viewer on every browser; every other
-// person is a held seat. The same orders at the same moment make the same castles. Until the end the
+// Online match: several people, one war. Each browser calls its own nation "you". The villages are the
+// same on every browser. The same orders at the same moment make the same castles. Until the end the
 // record does not say who is a person. At the end the Mask-Off does.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -39,30 +39,45 @@ test('seats: a preference that is free is kept, a clash takes the lowest free na
     assert.equal(LEAK.test(text), false, text);
   }
   assert.equal(validCode(roomCode(() => 1)), true);
-  assert.equal(orderAllowed({ op: 'seat', nation: 2, do: 'offer', to: 0, kind: 'ally', share_pct: 35 }, { nation: 2, viewer: 0, humans: [0, 2] }), true);
-  assert.equal(orderAllowed({ op: 'play', do: 'march', p: 1, q: 1, tile: 2 }, { nation: 2, viewer: 0, humans: [0, 2] }), false);
-  assert.equal(orderAllowed({ op: 'hold', nation: 4 }, { nation: 2, viewer: 0, humans: [0, 2] }), true);
-  assert.equal(orderAllowed({ op: 'hold', nation: 2, kind: 'human' }, { nation: 2, viewer: 0, humans: [0, 2] }), false);
-  assert.deepEqual(asOrder({ op: 'offer', to: 3, kind: 'ally', share_pct: 20 }, 2, 0), { op: 'seat', nation: 2, do: 'offer', to: 3, kind: 'ally', share_pct: 20 });
+  assert.equal(orderAllowed({ op: 'for', nation: 2, do: 'offer', to: 0, kind: 'ally', share_pct: 35 }, { nation: 2, humans: [0, 2] }), true);
+  assert.equal(orderAllowed({ op: 'live', nation: 2, do: 'build', item: 0 }, { nation: 2, humans: [0, 2] }), true);
+  assert.equal(orderAllowed({ op: 'live', nation: 0, do: 'build', item: 0 }, { nation: 2, humans: [0, 2] }), false);
+  assert.equal(orderAllowed({ op: 'hold', nation: 4 }, { nation: 2, humans: [0, 2] }), true);
+  assert.equal(orderAllowed({ op: 'hold', nation: 2, kind: 'human' }, { nation: 2, humans: [0, 2] }), false);
+  assert.deepEqual(asOrder({ op: 'offer', to: 3, kind: 'ally', share_pct: 20 }, 2), { op: 'for', nation: 2, do: 'offer', to: 3, kind: 'ally', share_pct: 20 });
 });
 
 test('two browsers, one war: the same orders make the same castles, a person who leaves is still a person at the Mask-Off', async () => {
   const a = await make({ seed: 9, bells: 8 });
   const b = await make({ seed: 9, bells: 8 });
   const humans = [0, 3];
-  assert.equal((await beginMatch(a.live, { viewer: 0, humans })).ok, true);
-  assert.equal((await beginMatch(b.live, { viewer: 0, humans })).ok, true);
+  assert.equal((await beginMatch(a.live, { view: 0, humans })).ok, true);
+  assert.equal((await beginMatch(b.live, { view: 3, humans })).ok, true);
+  assert.equal(a.live.goal().player, 0);
+  assert.equal(b.live.goal().player, 3);
+  assert.equal(a.live.summary().me.nation, 0);
+  assert.equal(b.live.summary().me.nation, 3);
+  assert.deepEqual(a.live.testPlay.seats().map(s => s.village), b.live.testPlay.seats().map(s => s.village));
+  assert.notDeepEqual(a.live.testPlay.seats()[0].village, a.live.testPlay.seats()[1].village);
   assert.equal(a.live.goal().pact?.rulers, undefined, 'no ruler list while the match is open');
-  assert.equal(JSON.stringify(snapshot(a.live.goal())).includes('human'), false);
   const castle = a.live.goal().castles.find(c => c.nation === 1);
-  const order = { op: 'seat', nation: 3, do: 'march', p: castle.p, q: castle.q, tile: castle.tile };
-  const offer = { op: 'play', do: 'offer', to: 4, kind: 'ally', share_pct: 35 };
-  assert.equal((await applyOrder(a.live, order)).ok, true);
-  assert.equal((await applyOrder(b.live, order)).ok, true);
-  assert.equal((await applyOrder(a.live, offer)).ok, true);
-  assert.equal((await applyOrder(b.live, offer)).ok, true);
+  const other = a.live.goal().castles.find(c => c.nation === 2);
+  const march = (nation, c) => ({ op: 'for', nation, do: 'march', p: c.p, q: c.q, tile: c.tile });
+  const build = nation => ({ op: 'live', nation, do: 'build', item: 0 });
+  for (const live of [a.live, b.live]) {
+    assert.equal((await applyOrder(live, build(0))).ok, true);
+    assert.equal((await applyOrder(live, build(3))).ok, true);
+    assert.equal((await applyOrder(live, march(0, castle))).ok, true);
+    assert.equal((await applyOrder(live, march(3, other))).ok, true);
+  }
   for (let i = 0; i < 4; i++) { a.step(TURN * 1000); b.step(TURN * 1000); }
   assert.equal(sameWorld(a.live.goal(), b.live.goal()), true, JSON.stringify(snapshot(a.live.goal())) + ' vs ' + JSON.stringify(snapshot(b.live.goal())));
+  assert.deepEqual(a.live.testPlay.seats(), b.live.testPlay.seats());
+  for (const n of [0, 3]) {
+    const seat = a.live.testPlay.seats().find(s => s.nation === n);
+    assert.ok(seat.plots.length + seat.queue.length > 0, `nation ${n} built on both worlds`);
+    assert.ok(seat.marches > 0, `nation ${n} marched on both worlds`);
+  }
   assert.equal((await applyOrder(a.live, { op: 'release', nation: 3 })).ok, true);
   assert.equal((await applyOrder(b.live, { op: 'release', nation: 3 })).ok, true);
   for (let i = 0; i < 8; i++) { a.step(TURN * 1000); b.step(TURN * 1000); }

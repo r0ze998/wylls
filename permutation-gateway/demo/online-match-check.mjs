@@ -54,6 +54,8 @@ await a.locator('[data-online-phase="play"]').waitFor({ state: 'visible', timeou
 await b.locator('[data-online-phase="play"]').waitFor({ state: 'visible', timeout: 20_000 });
 await a.locator('#demo-goal').waitFor({ state: 'visible', timeout: 30_000 });
 await b.locator('#demo-goal').waitFor({ state: 'visible', timeout: 30_000 });
+await a.locator('#faction-chip').waitFor({ state: 'visible', timeout: 20_000 });
+await b.locator('#faction-chip').waitFor({ state: 'visible', timeout: 20_000 });
 await a.locator('.nations').waitFor({ state: 'hidden', timeout: 20_000 });
 await b.locator('.nations').waitFor({ state: 'hidden', timeout: 20_000 });
 for (const page of [a, b]) {
@@ -61,6 +63,10 @@ for (const page of [a, b]) {
   if (await close.count()) await close.first().click().catch(() => {});
 }
 await sleep(400);
+const chip = page => page.locator('#faction-chip').innerText();
+const chipA = await chip(a), chipB = await chip(b);
+check(/Aster/.test(chipA) && !/Borealis/.test(chipA), `Aster's top bar is Aster (${chipA})`);
+check(/Borealis/.test(chipB) && !/Aster/.test(chipB), `Borealis's top bar is Borealis (${chipB})`);
 const youA = await a.locator('[data-online-phase="play"]').getAttribute('data-online-seat');
 const youB = await b.locator('[data-online-phase="play"]').getAttribute('data-online-seat');
 check(youA === '0' && youB === '1', `the two players sit different nations (${youA}, ${youB})`);
@@ -70,17 +76,57 @@ check(/You are Aster/.test(playA) && /You are Borealis/.test(playB), `each page 
 check(!/\b(human|AI|ping)\b/i.test(playA + playB), 'during the match the order bar does not say who is a person');
 const snap = () => page => page.evaluate(async () => globalThis.__wyllsMatch.snapshot());
 let sa = await snap()(a), sb = await snap()(b);
+check(sa.me === 0 && sb.me === 1, `each world is seen as its own nation (${sa.me}, ${sb.me})`);
 check(JSON.stringify(sa.castles) === JSON.stringify(sb.castles) && sa.turn === sb.turn, `same world at the start (turn ${sa.turn})`);
 check(sa.rulers === null && sb.rulers === null, 'no ruler list during the match');
+const own = page => page.evaluate(() => {
+  const FS = globalThis.__wyllsDemo.modules['fstate.mjs']?.FS;
+  const h = FS?.holdings?.[0];
+  return {
+    faction: FS?.citizen?.faction ?? null,
+    home: h ? [h.p, h.q, h.site] : null,
+    guide: document.querySelector('#attn-pill')?.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+    res: document.querySelector('#res-strip')?.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+  };
+});
+const seatOf = (s, n) => (s.seats ?? []).find(x => x.nation === n);
+let viewA = await own(a), viewB = await own(b);
+check(viewA.faction === 0 && viewB.faction === 1, `each page's record is its own nation (${viewA.faction}, ${viewB.faction})`);
+check(JSON.stringify(viewA.home) === JSON.stringify(seatOf(sa, 0)?.village) && JSON.stringify(viewB.home) === JSON.stringify(seatOf(sb, 1)?.village), `each page's village is its own (${JSON.stringify(viewA.home)} / ${JSON.stringify(viewB.home)})`);
+check(viewA.res.length > 0 && viewB.res.length > 0, 'each top bar shows its own resources');
+check(!/You are Borealis/.test(viewA.guide) && !/You are Aster/.test(viewB.guide), `each guide stays with its own nation (${viewA.guide.slice(0, 80)} | ${viewB.guide.slice(0, 80)})`);
+for (const page of [a, b]) {
+  const built = await page.evaluate(() => globalThis.__wyllsMatch.act({ do: 'build', item: 0 }));
+  say('build', JSON.stringify(built));
+  check(built?.ok === true, 'the build was accepted on the shared turn');
+}
+await a.locator('[data-online-to="2"]').click();
+await a.locator('[data-online-march]').click();
+await b.locator('[data-online-to="3"]').click();
+await b.locator('[data-online-march]').click();
+await sleep(1200);
+for (let i = 0; i < 3; i++) { await a.evaluate(() => globalThis.__wyllsDemo.skip(12_000)); await sleep(700); }
+sa = await snap()(a); sb = await snap()(b);
+const settled = s => (s.seats ?? []).map(({ nation, village, plots, queue, marches }) => ({ nation, village, plots, queue, marches }));
+check(sa.turn === sb.turn, `same turn after building and marching (${sa.turn})`);
+check(JSON.stringify(settled(sa)) === JSON.stringify(settled(sb)), 'both browsers hold the same villages');
+const mine = (s, n) => (s.seats ?? []).find(x => x.nation === n);
+check((mine(sa, 0)?.plots.length ?? 0) + (mine(sa, 0)?.queue.length ?? 0) > 0, 'Aster built');
+check((mine(sa, 1)?.plots.length ?? 0) + (mine(sa, 1)?.queue.length ?? 0) > 0, 'Borealis built');
+check((mine(sa, 0)?.marches ?? 0) > 0, 'Aster marched');
+check((mine(sa, 1)?.marches ?? 0) > 0, 'Borealis marched');
+for (const page of [a, b]) {
+  await page.evaluate(async () => {
+    const s = await globalThis.__wyllsMatch.snapshot();
+    const home = (s.seats ?? []).find(x => x.nation === s.me)?.village;
+    if (home) globalThis.dispatchEvent(new CustomEvent('wylls:fly-to', { detail: { p: home[0], q: home[1] } }));
+  });
+}
+await sleep(700);
 if (opt.shots) {
   await a.screenshot({ path: `${opt.shots}/match-a.png` });
   await b.screenshot({ path: `${opt.shots}/match-b.png` });
 }
-await a.locator('[data-online-to="2"]').click();
-await a.locator('[data-online-do="offer"][data-share="35"]').click();
-await b.locator('[data-online-to="4"]').click();
-await b.locator('[data-online-march]').click();
-await sleep(700);
 for (let i = 0; i < 12; i++) {
   await a.evaluate(() => globalThis.__wyllsDemo.skip(12_000));
   await sleep(600);

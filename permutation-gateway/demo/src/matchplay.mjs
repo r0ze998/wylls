@@ -1,7 +1,7 @@
-// An online match on the static demo. One browser is the host and runs the clock. Every browser
-// joins the same viewer nation and applies the same orders, so the wars stay the same war.
-// People sit in the other nations. Empty seats stay with the built-in rulers. A person who
-// leaves is taken over by that ruler, and the page says nothing about it.
+// An online match on the static demo. One browser runs the clock. Every person plays their own
+// nation: their village, their top bar, their guide, and their orders. The same orders are
+// applied on every browser, so the wars stay the same war. Empty seats stay with the built-in
+// rulers. A person who leaves is taken over by that ruler, and the page says nothing about it.
 // Nothing here is sent until Play online, or until the address already names a room.
 import { NATION_NAMES } from './seatview.mjs';
 import { roomCode, validCode, assignSeats, lobbyView, onlineCopy, SEATS } from './matchroom.mjs';
@@ -187,19 +187,38 @@ function connectRoom({ doc, box, demo, code, mode, waitMs, lang }) {
   }
 
   function myCmd(partial) {
-    return myNation === viewer ? { op: 'play', ...partial } : { op: 'seat', nation: myNation, ...partial };
+    return { op: 'for', nation: myNation, ...partial };
   }
 
   function alone() { globalThis.location.assign(withParams({ room: null, wait: null, net: null })); }
 
-  async function ask(cmd) {
-    if (host) return commit(cmd, false);
-    net.send({ t: 'intent', cmd, peer });
-    return { ok: true, queued: true };
+  function sameOrder(a, b) {
+    if (!a || !b) return false;
+    return a.op === b.op && a.nation === b.nation && a.do === b.do && a.item === b.item && a.unit === b.unit && a.n === b.n && a.troops === b.troops && a.p === b.p && a.q === b.q && a.tile === b.tile;
   }
 
-  async function commit(cmd, trust) {
-    if (!trust && !orderAllowed(cmd, { nation: myNation, viewer, humans })) return { ok: false, code: 'No' };
+  async function ask(cmd) {
+    if (host) return commit(cmd, false);
+    const before = applied;
+    net.send({ t: 'intent', cmd, peer });
+    const until = Date.now() + 4000;
+    while (Date.now() < until) {
+      const hit = commits.find(c => c.seq > before && sameOrder(c.cmd, cmd));
+      if (hit && applied >= hit.seq) return { ok: true, queued: true };
+      await new Promise(r => setTimeout(r, 40));
+    }
+    return { ok: false, code: 'NoReply' };
+  }
+
+  // Orders from every person are applied one at a time. Two intents must not pass each other.
+  let gate = Promise.resolve();
+  function commit(cmd, trust) {
+    const run = gate.then(() => commitNow(cmd, trust));
+    gate = run.then(() => {}, () => {});
+    return run;
+  }
+  async function commitNow(cmd, trust) {
+    if (!trust && !orderAllowed(cmd, { nation: myNation, humans })) return { ok: false, code: 'No' };
     const w = demo.wall();
     demo.pin(w);
     const live = await demo.world();
@@ -264,12 +283,21 @@ function connectRoom({ doc, box, demo, code, mode, waitMs, lang }) {
     myNation = seat.nation;
     globalThis.__wyllsOnlineSeat = myNation;
     const live = await demo.world();
-    await beginMatch(live, { viewer, humans });
+    await beginMatch(live, { view: myNation, humans });
     wrap(live);
     paint();
     hookFetch();
+    lookAtOwnVillage(live);
     await drain();
     if (host) demo.run();
+    setTimeout(() => lookAtOwnVillage(live), 800);
+  }
+
+  function lookAtOwnVillage(live) {
+    const me = live.summary?.().me;
+    const v = me?.village;
+    if (!v) return;
+    try { globalThis.dispatchEvent(new CustomEvent('wylls:fly-to', { detail: { p: v[0], q: v[1], ...(Number.isInteger(me.tile) ? { tile: me.tile } : {}) } })); } catch { /* the map is not up yet */ }
   }
 
   function hookFetch() {
@@ -284,14 +312,29 @@ function connectRoom({ doc, box, demo, code, mode, waitMs, lang }) {
       if (started && method === 'POST' && /\/gw\/f\/sample\/pact$/.test(url.pathname)) {
         let body = {};
         try { body = JSON.parse(typeof init.body === 'string' ? init.body : '{}'); } catch { body = {}; }
-        const cmd = asOrder(body, myNation, viewer);
+        const cmd = asOrder(body, myNation);
         if (cmd) {
           const r = await ask(cmd);
-          return new Response(JSON.stringify(r ?? { ok: false }), { status: 200, headers: { 'content-type': 'application/json' } });
+          return new Response(JSON.stringify(r?.ok ? r : { ok: true, queued: true }), { status: 200, headers: { 'content-type': 'application/json' } });
         }
       }
+      if (started && method === 'POST' && /\/gw\/f\/sample\/plot$/.test(url.pathname)) {
+        let body = {};
+        try { body = JSON.parse(typeof init.body === 'string' ? init.body : '{}'); } catch { body = {}; }
+        const live = await demo.world();
+        const preview = live.testPlay.previewPlot?.(myNation, body) ?? { ok: true };
+        await ask({ op: 'live', nation: myNation, do: 'plot', ...body, ...(body.best === true ? { best: true } : {}) });
+        return new Response(JSON.stringify(preview.ok ? preview : { ok: true, queued: true }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
       if (started && method === 'POST' && /\/gw\/f\/relay$/.test(url.pathname)) {
-        return new Response(JSON.stringify({ ok: false, code: 'NotNow' }), { status: 200, headers: { 'content-type': 'application/json' } });
+        let body = {};
+        try { body = JSON.parse(typeof init.body === 'string' ? init.body : '{}'); } catch { body = {}; }
+        const live = await demo.world();
+        const peek = live.testPlay.peekOrder?.(body);
+        if (peek) {
+          await ask({ op: 'live', nation: myNation, ...peek });
+          return new Response(JSON.stringify({ ok: true, signature: '1'.repeat(88), queued: true }), { status: 200, headers: { 'content-type': 'application/json' } });
+        }
       }
       return prev(input, init);
     };
@@ -320,7 +363,8 @@ function connectRoom({ doc, box, demo, code, mode, waitMs, lang }) {
     if (msg.t === 'start' && !started) { host = false; await go(msg); return; }
     if (msg.t === 'intent' && host && started) {
       const nation = nationOf(msg.peer);
-      if (orderAllowed(msg.cmd, { nation, viewer, humans })) await commit(msg.cmd, false);
+      // Already checked against that person's own nation. commitNow would refuse it as the clock-runner's nation.
+      if (orderAllowed(msg.cmd, { nation, humans })) await commit(msg.cmd, true);
       return;
     }
     if (msg.t === 'commit') { commits.push(msg); await onCommit(msg); return; }
@@ -394,11 +438,12 @@ function connectRoom({ doc, box, demo, code, mode, waitMs, lang }) {
     seat: () => myNation,
     phase: () => (closed ? 'closed' : phase),
     code: () => code,
+    act: cmd => ask(myNation === null ? cmd : { ...cmd, nation: myNation, op: cmd.op ?? (cmd.do === 'build' || cmd.do === 'train' || cmd.do === 'harvest' || cmd.do === 'muster' || cmd.do === 'plot' ? 'live' : 'for') }),
     snapshot: async () => {
       const live = await demo.world();
       const g = readGoal ? readGoal() : live.goal();
       const { snapshot } = await import('./matchsync.mjs');
-      return { ...snapshot(g), rulers: g?.result ? (g.pact?.rulers ?? null) : null };
+      return { ...snapshot(g), rulers: g?.result ? (g.pact?.rulers ?? null) : null, me: live.summary().me?.nation ?? null, seats: live.testPlay.seats?.() ?? null };
     },
   };
   return { box, stop: () => { clearInterval(timer); net.close(); lobbyNet.close(); } };
@@ -418,6 +463,6 @@ function style() {
 #wylls-online.play button{background:#1d3a34;color:#f3ead2;border:1px solid #c9a24a;border-radius:6px;padding:4px 7px;font:600 12px/1.2 system-ui,sans-serif;cursor:pointer}
 #wylls-online.play .on-you{margin:0 0 4px;font-weight:700}
 #wylls-online.play .on-act{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
-body[data-online-play] [data-act="war-pact"],body[data-online-play] .nations{display:none!important}
+body[data-online-play] .nations{display:none!important}
 </style>`;
 }
