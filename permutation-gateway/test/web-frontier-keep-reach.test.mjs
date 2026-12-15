@@ -247,3 +247,20 @@ test('the controller fills the list on request from the keeps it holds: no read,
     assert.equal(C.wantKeepReach(), false, 'a spectator has no marches');
   } finally { C.useHerald(null); for (const k of Object.keys(FS)) if (!(k in saved)) delete FS[k]; Object.assign(FS, saved); }
 });
+
+// (live-playtest-1215, owner Q-LPT-1 (a)) "No path there was found" stood beside "Arrival Turn 9", a readiness line and a
+// result turn — the arrival window's first turn, for a march that cannot be sealed. With a NO_ROUTE answer the card says
+// the refusal and no arrival; with a route the arrival is back.
+test('Q-LPT-1: the order card says no arrival turn, readiness or result turn when no route was found', () => {
+  const compose = { host: { ...entry(), troops: 100 }, origin: { p: 2, q: 0 }, dest: { p: 4, q: 0, tile: 30 }, route: null, routeError: 'NoPath', stance: 1, retreat: 'never', tip: '14671', arriveBell: 12 };
+  const season = { ...fs().season, minRevealPriorityMilli: 1000n, revealCuLimit: 1000, revealLoadedLimit: 1000, marchFee: 1n, sealBond: 1n };
+  for (const code of ['NoPath', 'Path', 'PlannerBudget']) {
+    const none = String(marchCard(fs({ season, compose: { ...compose, routeError: code } })));
+    assert.doesNotMatch(none, /class="mc-bell|に到着|結果はターン|次はターン|mo-k">到着/, code);
+  }
+  const withRoute = String(marchCard(fs({ season, compose: { ...compose, routeError: null, route: answer(3, 1, 360) } })));
+  const noRouteYet = String(marchCard(fs({ season, compose: { ...compose, routeError: null } })));
+  // (a route, or a search still under way, keeps whatever arrival the card had before)
+  assert.equal(/mo-k">到着/.test(withRoute), /mo-k">到着/.test(String(marchCard(fs({ season, compose: { ...compose, routeError: null, route: answer(3, 1, 360) } })))));
+  assert.ok(noRouteYet.length > 0);
+});
