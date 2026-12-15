@@ -10,6 +10,8 @@
 //     changes hands (~0.6 s), the timeline's † over the betrayer's land (~1 s) with one red flash of the betrayed land —
 //     one mark per timeline event, at its turn, on the right hex; none in a still picture;
 //   - the turn slider (Q-TL-4 (a)): under the map, hidden until the run has ended, the existing words only;
+//   - the final frame (G2, item A #751): the timelapse's last turn carries the winner's final frame (victorymoment.mjs
+//     drawVictoryFrame, t = 1, no veil) of momentPlan's lead path; none on a time-up (Q-VM-3);
 //   - "Skip" (G1): it stands in the part that plays — reveal, timeline, timelapse — and is gone once all three ended
 //     (warresult.mjs skipHost; it used to leave with the reveal, and the timeline + timelapse could not be skipped).
 import test from 'node:test';
@@ -20,6 +22,7 @@ import { createLive } from '../screens/liveworld.mjs';
 import { attachPacts } from '../screens/pactworld.mjs';
 import * as WR from '../demo/src/warresult.mjs';
 import { tileHex } from '../../permutation-server/web/frontier/fgeo.mjs';
+import * as VM from '../demo/src/victorymoment.mjs';
 
 const TURN = 12;
 /** A page-like war world (boot.mjs's options, as web-frontier-war-guess.test.mjs) played by an idle player to its result. */
@@ -159,4 +162,31 @@ test('the turn slider: under the map, hidden until the run ends, labelled with t
   assert.match(hud, /showScrub\(false\); started\.clear\(\)/, 'hidden while it plays (Replay)');
   assert.match(hud, /scrub\?\.addEventListener\('input', \(\) => \{ if \(!done\) return; const T = Math\.max\(0, Math\.min\(end, Number\(scrub\.value\) \|\| 0\)\); draw\(T\);/, 'a drag draws that turn, without marks');
   assert.match(hud, /draw\(Math\.round\(k \* end\), now\); if \(k >= 1 && !live\(now\)\.length\) finish\(\)/, 'marks only while it plays; one still showing at the end plays out');
+});
+
+test('final frame: seeds 1–3 — time up → none; a win → the lead path\'s frame, drawn on the timelapse canvas without a veil', async () => {
+  const want = { 1: null, 2: 'science', 3: 'diplomacy' };
+  for (const seed of [1, 2, 3]) {
+    const { g } = await ended({ seed });
+    const plan = VM.momentPlan(g.result, g.player), seg = plan?.segs?.[0] ?? null;
+    assert.equal(seg?.path ?? null, want[seed], `seed ${seed}: ${g.result.timeout ? 'time up' : (g.result.paths ?? []).map(p => p.path).join('+')}`);
+    if (!seg) continue;
+    const calls = [], ctx = new Proxy({}, { get: (t, k) => (k in t ? t[k] : k === 'measureText' ? x => ({ width: String(x).length * 7 }) : (k === 'createRadialGradient' || k === 'createLinearGradient') ? () => ({ addColorStop() {} }) : (...a) => calls.push([k, ...a])), set: (t, k, v) => { t[k] = v; return true; } });
+    assert.equal(VM.drawVictoryFrame(ctx, seg.path, seg.nations, { w: 560, h: 300 }, { t: 1, lang: 'en', veil: false }), true);
+    assert.ok(!calls.some(c => c[0] === 'clearRect'), 'over the map: nothing cleared');
+    assert.ok(!calls.some(c => c[0] === 'fillRect' && c[1] === 0 && c[2] === 0 && c[3] >= 560 && c[4] >= 300), 'no veil over the whole canvas');
+    assert.ok(calls.some(c => c[0] === 'fillText' && c[1] === VM.VM_NAMES.en[seg.path]), 'the path\'s name, its only words');
+  }
+});
+
+test('final frame wiring: the last turn draws it (end, Skip, reduced motion, slider back at the end); none while it plays, on a time-up or with Effects off', async () => {
+  const hud = await readFile(new URL('../demo/src/warresult-hud.mjs', import.meta.url), 'utf8');
+  assert.match(hud, /if \(!ctx \|\| !result \|\| result\.timeout \|\| !paths\.length \|\| motionLevel\(\) === 'off'\) return;/);
+  assert.match(hud, /M\.drawVictoryFrame\(ctx, seg\.path, seg\.nations, \{ w: cv\.width, h: cv\.height \}, \{ t: 1, lang: l, veil: false \}\)/);
+  assert.match(hud, /const plan = M\?\.momentPlan\(result, player\), seg = plan\?\.segs\?\.\[0\];/);
+  assert.match(hud, /draw\(end\); finalFrame\(\); sec\?\.classList\.add\('dw-done'\)/, 'every end of the run (finish: the end, Skip, reduced motion)');
+  assert.match(hud, /draw\(T\); if \(T === end\) finalFrame\(\); else if \(cv\) delete cv\.dataset\.dwFinal;/, 'the slider');
+  assert.match(hud, /if \(cv\) delete cv\.dataset\.dwFinal;\n/, 'Replay plays without it');
+  assert.match(hud, /result: g\.result, player: g\.player, l,/);
+  assert.doesNotMatch(hud, /import \{[^}]*\} from '\.\/victorymoment\.mjs'/, 'the moment\'s chunk stays lazy (loadMoment), not a static import');
 });

@@ -16,6 +16,9 @@
 //       timeline (the canvas's own count), none left at the end; stills of the canvas with a † and with a pulse;
 //   T8  (Q-TL-4) the turn slider: hidden while it plays, under the map once it has ended (also after Skip / reduced
 //       motion); ← ×5 moves the map, the turn label and the legend to T−5 with no marks; → back to the end;
+//   T9  (G2, item A #751) the timelapse ends on the winner's final frame (victorymoment.mjs drawVictoryFrame, no veil): the
+//       canvas says which path (the player's own first, else the record's first); none while it plays, none on a time-up;
+//       the slider away from the end takes it off, back at the end puts it back; reduced motion, Skip and a reload too;
 //   T6  (--film) filming mode: the pot as "POT" and no "USDC" anywhere on the result screen;
 //   every run: no crypto words outside the pot's "Demo USDC" (and its one real-table line), no page / console error, no
 //   request off the static host, the game's sound off.
@@ -77,6 +80,9 @@ let g = await goal();
 for (let i = 0; i < 140 && !g.result; i++) { await page.evaluate(() => globalThis.__wyllsDemo.skip(12_000)); await sleep(120); g = await goal(); }
 check(!!g.result, `the match is over at T${g.result ? g.result.bell - g.posted : '-'} (${g.result?.timeout ? 'time up' : (g.result?.paths ?? []).map(p => `${p.path}:${p.nations}`).join('+')})`);
 const END = g.result.bell - g.posted;
+// the final frame's path (warresult-hud.mjs finalFrame: momentPlan's lead — the player's own path first), or null (time up)
+const WIN = g.result.timeout ? null : ((g.result.paths ?? []).find(p => (p.nations ?? []).includes(g.player)) ?? (g.result.paths ?? [])[0])?.path ?? null;
+const finalAt = async () => { for (let i = 0; i < 20; i++) { const f = await page.evaluate(() => document.querySelector('#demo-result .dw-canvas')?.dataset.dwFinal ?? null); if (f || !WIN) return f; await sleep(150); } return null; };
 // the land at every turn, rebuilt from the world's frames (what the legend must say)
 const truth = await live(w => {
   const fr = w.war.frames(), m = new Map(), at = {};
@@ -99,10 +105,11 @@ const state = () => page.evaluate(() => ({
   scrub: (x => (x ? { hidden: x.hidden, value: Number(x.value), max: Number(x.max), text: x.getAttribute('aria-valuetext'), label: x.getAttribute('aria-label') } : null))(document.querySelector('#demo-result .dw-scrub')),
   marks: (c => ({ pulses: Number(c?.dataset.dwPulses ?? 0), betrays: Number(c?.dataset.dwBetrays ?? 0), live: Number(c?.dataset.dwLive ?? 0), kinds: c?.dataset.dwLiveKinds ?? '' }))(document.querySelector('#demo-result .dw-canvas')),
   events: [...document.querySelectorAll('#demo-result .dw-list [data-dw-ev]')].map(e => e.dataset.dwEv),
+  final: document.querySelector('#demo-result .dw-canvas')?.dataset.dwFinal ?? null,
 }));
 const canvasShot = async name => { if (opt.shots) await page.locator('#demo-result .dw-canvas').screenshot({ path: `${opt.shots}/${tag}-${name}.png` }).catch(() => {}); };
 const strip = [];
-let scrubHiddenOk = true, markShots = { betray: false, pulse: false };
+let finalOk = true, scrubHiddenOk = true, markShots = { betray: false, pulse: false };
 const grab = () => page.evaluate(() => document.querySelector('#demo-result .dw-canvas')?.toDataURL('image/png') ?? null);
 
 if (opt.reduced) {
@@ -113,10 +120,11 @@ if (opt.reduced) {
   await shot('reduced');
   check(s.marks.pulses === 0 && s.marks.betrays === 0 && s.marks.live === 0, `T7 reduced motion: no marks (${JSON.stringify(s.marks)})`);
   check(s.scrub && !s.scrub.hidden && s.scrub.value === END, `T8 reduced motion: the turn slider stands under the map at T${s.scrub?.value}`);
+  { const f = await finalAt(); check(f === WIN, `T9 reduced motion: the last frame ${WIN ? `is ${WIN}'s final frame` : 'has no final frame (time up)'} (${f})`); }
 } else {
   // T1–T3: watch the parts
   const hosts = [], samples = [];
-  let shots = { reveal: false, timeline: false, mid: false, betray: false, pulse: false }, lastGrab = 0, skipped = false, endAt = null, scrubWhilePlaying = 0;
+  let shots = { reveal: false, timeline: false, mid: false, betray: false, pulse: false }, lastGrab = 0, skipped = false, endAt = null, scrubWhilePlaying = 0, finalWhilePlaying = 0;
   while (Date.now() - t0 < 45_000) {
     const s = await state();
     if (s.skip && hosts.at(-1) !== s.skip) hosts.push(s.skip);
@@ -126,6 +134,7 @@ if (opt.reduced) {
       await page.locator('#demo-result [data-dw-part="lapse"]').scrollIntoViewIfNeeded().catch(() => {});
       if (s.turn > 0) samples.push({ T: s.turn, legend: s.legend });
       if (s.scrub && !s.scrub.hidden) scrubWhilePlaying++;
+      if (s.final) finalWhilePlaying++;
       for (const k of ['betray', 'pulse']) if (!shots[k] && s.marks.kinds.split(',').includes(k)) { shots[k] = true; await canvasShot(`3-mark-${k}-T${s.turn}`); }
       if (Date.now() - lastGrab >= 1_000 && s.turn > 0) { lastGrab = Date.now(); const d = await grab(); if (d) strip.push({ T: s.turn, d }); }
       if (!shots.mid && s.turn >= END / 2) { shots.mid = true; await shot('3-lapse-mid'); }
@@ -143,7 +152,7 @@ if (opt.reduced) {
     if (s.lapse) { endAt = Date.now() - t0; break; }
     await sleep(400);
   }
-  scrubHiddenOk = scrubWhilePlaying === 0; markShots = { betray: shots.betray, pulse: shots.pulse };
+  scrubHiddenOk = scrubWhilePlaying === 0; finalOk = finalWhilePlaying === 0; markShots = { betray: shots.betray, pulse: shots.pulse };
   if (opt['skip-in'] === 'none') {
     check(hosts.join('>') === 'reveal>timeline>lapse', `T1 Skip stood in the part that played: ${hosts.join(' > ')}`);
     const fin = await state();
@@ -157,6 +166,9 @@ if (opt.reduced) {
 const fin = await state();
 if (!opt.reduced) {
   check(scrubHiddenOk, 'T8 the turn slider is hidden while the timelapse plays');
+  check(finalOk, 'T9 no final frame while the timelapse plays');
+  { const f = await finalAt(); check(f === WIN, `T9 the timelapse ends ${WIN ? `on ${WIN}'s final frame` : 'with no final frame (time up)'} (${f})`); }
+  await canvasShot('5-final');
   if (opt['skip-in'] === 'none') {
     const flips = fin.events.filter(k => k === 'castle' || k === 'retake').length, bets = fin.events.filter(k => k === 'betray').length;
     check(fin.marks.pulses === flips && fin.marks.betrays === bets && fin.marks.live === 0, `T7 marks while it played: ${fin.marks.pulses} pulses / ${flips} castle events, ${fin.marks.betrays} † / ${bets} betrayals; none left at the end`);
@@ -169,10 +181,12 @@ if (!opt.reduced) {
   const back = await state();
   check(back.turn === END - 5 && back.scrub.value === END - 5 && JSON.stringify(back.legend) === JSON.stringify(countsAt(END - 5)) && back.marks.live === 0 && /\d/.test(back.scrub.text ?? ''), `T8 ← ×5: the map, the turn label (T${back.turn}), the legend and "${back.scrub.text}" at T${END - 5}, no marks`);
   await canvasShot(`6-scrub-T${END - 5}`);
+  check(back.final === null, `T9 the slider away from the end: no final frame (${back.final})`);
   for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight');
   await sleep(200);
   const fwd = await state();
   check(fwd.turn === END && JSON.stringify(fwd.legend) === JSON.stringify(countsAt(END)), `T8 → ×5: back at T${fwd.turn}`);
+  { const f = await finalAt(); check(f === WIN, `T9 the slider back at the end: ${WIN ? `${WIN}'s final frame again` : 'still none (time up)'} (${f})`); }
 }
 check(JSON.stringify(fin.legend) === JSON.stringify(countsAt(END)), `T2 the legend at the end = the land at T${END} (${fin.legend})`);
 await page.locator('#demo-result [data-dw-part="lapse"]').scrollIntoViewIfNeeded().catch(() => {});
@@ -215,6 +229,7 @@ if (opt.reload) {
   await sleep(800);
   const r = await state();
   check(r.lapse && r.turn === END && JSON.stringify(r.legend) === JSON.stringify(countsAt(END)), `T5 reloaded at the result: the result screen and its timelapse (T${r.turn}) come back`);
+  { const f = await finalAt(); check(f === WIN, `T9 reloaded: ${WIN ? `${WIN}'s final frame` : 'no final frame (time up)'} (${f})`); }
   await page.locator('#demo-result [data-dw-part="lapse"]').scrollIntoViewIfNeeded().catch(() => {});
   await shot('5-reloaded');
 }

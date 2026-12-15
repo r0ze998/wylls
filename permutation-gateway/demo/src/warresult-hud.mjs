@@ -386,7 +386,7 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     box.classList.toggle('dw-still', still);
     const reveal = revealRun(partEl.reveal, still, () => partEnded('reveal'));
     const line = timelineRun(partEl.timeline, events, { l, name, still, onEnd: () => partEnded('timeline') });
-    const lapse = lapseRun(partEl.lapse, f.frames, { castles: g.castles, events, l, matchBells, still, onEnd: () => partEnded('lapse'), onPlay: () => partEnded('lapse', false) });
+    const lapse = lapseRun(partEl.lapse, f.frames, { castles: g.castles, events, result: g.result, player: g.player, l, matchBells, still, onEnd: () => partEnded('lapse'), onPlay: () => partEnded('lapse', false) });
     const flow = flowRun(stand.querySelector('.pf'), { still });
     runs = [reveal, line, lapse, flow];
     // (victory-moments) the winning path's moment first (victorymoment.mjs, fetched now), then the parts as before
@@ -590,7 +590,7 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     };
   }
   /** (4) the land turn by turn on a canvas (every nation's colour; the castles ringed; no fog), then its last turn. */
-  function lapseRun(sec, fr, { castles, events = [], l, matchBells, still, onEnd, onPlay }) {
+  function lapseRun(sec, fr, { castles, events = [], result = null, player = null, l, matchBells, still, onEnd, onPlay }) {
     const cv = sec?.querySelector('.dw-canvas'), turnEl = sec?.querySelector('.dw-turn'), legend = sec?.querySelector('.dw-legend'), t = RESULT_TEXT[l];
     const scrub = sec?.querySelector('.dw-scrub');
     const end = endTurn(fr), fill = deps.fill ?? [];
@@ -663,12 +663,28 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     };
     // (Q-TL-4) the turn slider under the map, once it has played: ←/→ (the range input's own keys), a drag, a tap — no marks
     const showScrub = on => { if (!scrub) return; scrub.hidden = !on; if (on) { scrub.max = String(end); scrub.value = String(end); scrub.setAttribute('aria-valuetext', t.turn(end, matchBells)); } };
-    scrub?.addEventListener('input', () => { if (!done) return; const T = Math.max(0, Math.min(end, Number(scrub.value) || 0)); draw(T); scrub.setAttribute('aria-valuetext', t.turn(T, matchBells)); });
-    const finish = () => { if (done) return; done = true; if (raf) (win.cancelAnimationFrame ?? clearTimeout)(raf); draw(end); sec?.classList.add('dw-done'); showScrub(!!fr); onEnd?.(); };
+    scrub?.addEventListener('input', () => { if (!done) return; const T = Math.max(0, Math.min(end, Number(scrub.value) || 0)); draw(T); if (T === end) finalFrame(); else if (cv) delete cv.dataset.dwFinal; scrub.setAttribute('aria-valuetext', t.turn(T, matchBells)); });
+    // (timelapse-full G2, item A #751) the timelapse ENDS on the winner's final frame: victorymoment.mjs drawVictoryFrame at
+    // t = 1 with no veil, over the last turn's map — the lead path of momentPlan (the player's own path first, else the
+    // record's order), in the winner's colour and crest, the path's name its only words. A still picture: drawn whenever the
+    // last turn is (the run's end, Skip, reduced motion, Replay's end, a reload, the slider back at the end). None on a time-up
+    // (momentPlan null, Q-VM-3) or with Effects off (as the moment itself); the chunk is the moment's own lazy one.
+    const finalFrame = () => {
+      if (cv) delete cv.dataset.dwFinal;
+      const paths = (result?.paths ?? []).filter(p => ['territory', 'science', 'economy', 'exploration', 'diplomacy'].includes(p?.path));
+      if (!ctx || !result || result.timeout || !paths.length || motionLevel() === 'off') return;
+      loadMoment().then(M => {
+        if (!done || Number(turnEl?.dataset.dwTurn ?? end) !== end) return;   // (the slider moved away meanwhile)
+        const plan = M?.momentPlan(result, player), seg = plan?.segs?.[0];
+        if (!seg || cv.dataset.dwFinal) return;
+        if (M.drawVictoryFrame(ctx, seg.path, seg.nations, { w: cv.width, h: cv.height }, { t: 1, lang: l, veil: false })) cv.dataset.dwFinal = seg.path;
+      });
+    };
+    const finish = () => { if (done) return; done = true; if (raf) (win.cancelAnimationFrame ?? clearTimeout)(raf); draw(end); finalFrame(); sec?.classList.add('dw-done'); showScrub(!!fr); onEnd?.(); };
     const play = () => {
       done = false;
       onPlay?.();   // (timelapse-full G1: "Replay" plays it again — "Skip" stands in it again until it ends)
-      showScrub(false); started.clear(); seen.pulse = 0; seen.betray = 0;
+      showScrub(false); started.clear(); seen.pulse = 0; seen.betray = 0; if (cv) delete cv.dataset.dwFinal;
       // (a mark still showing at the last turn — a castle taken on the winning turn — plays out, ≤ 1 s more, before the end)
       const t0 = performance.now(), tick = () => { if (done) return; const now = performance.now(), k = Math.min(1, (now - t0) / PACE.lapse); draw(Math.round(k * end), now); if (k >= 1 && !live(now).length) finish(); else raf = (win.requestAnimationFrame ?? (f => setTimeout(f, 16)))(tick); };
       tick();
