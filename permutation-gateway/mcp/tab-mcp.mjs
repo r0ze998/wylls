@@ -117,10 +117,16 @@ export function createTabMcp({ nation = 1, log = () => {} } = {}) {
   const pins = {};
   let seq = 0;
   const push = cmd => { cmds.push(cmd); const r = readers.shift(); if (r) r(cmds.splice(0)); };
-  const take = (ms = 20000) => cmds.length ? Promise.resolve(cmds.splice(0)) : new Promise(res => {
+  // (verify-pr768) `gone(fn)`: call fn when the reader's connection closes. A window that went away while it was reading
+  // (the person pressed "Open a seat" again after a reload: the same window loads /pair anew) left its read waiting here
+  // for up to 20 s, and the NEXT command was handed to that dead read — the first call after every Allow was lost and
+  // answered NoPage 8 s later (measured in Chromium). A closed read is taken off the list at once.
+  const take = (ms = 20000, gone = null) => cmds.length ? Promise.resolve(cmds.splice(0)) : new Promise(res => {
     const fn = xs => { clearTimeout(t); res(xs); };
-    const t = setTimeout(() => { const i = readers.indexOf(fn); if (i >= 0) readers.splice(i, 1); res([]); }, ms);
+    const drop = () => { const i = readers.indexOf(fn); if (i >= 0) readers.splice(i, 1); };
+    const t = setTimeout(() => { drop(); res([]); }, ms);
     readers.push(fn);
+    gone?.(() => { clearTimeout(t); drop(); res([]); });
   });
   const ask = (cmd, ms = 8000) => new Promise(res => {
     const id = ++seq;
@@ -275,7 +281,7 @@ export function createTabMcp({ nation = 1, log = () => {} } = {}) {
     const send = (code, body, type = 'application/json') => { res.writeHead(code, { 'content-type': type }); res.end(typeof body === 'string' ? body : JSON.stringify(body)); };
     if (req.method === 'GET' && url.pathname === '/health') return send(200, { ok: true });
     if (req.method === 'GET' && url.pathname === '/pair') return send(200, PAIR, 'text/html; charset=utf-8');
-    if (req.method === 'GET' && url.pathname === '/wait') { take().then(list => send(200, { cmds: list })); return; }
+    if (req.method === 'GET' && url.pathname === '/wait') { take(20000, fn => res.on('close', fn)).then(list => { if (!res.destroyed && !res.writableEnded) send(200, { cmds: list }); }); return; }
     if (req.method === 'POST' && (url.pathname === '/state' || url.pathname === '/reply')) {
       const chunks = [];
       req.on('data', d => chunks.push(d));

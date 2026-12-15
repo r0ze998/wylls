@@ -9,7 +9,7 @@ import { createLive } from '../screens/liveworld.mjs';
 import { attachPacts } from '../screens/pactworld.mjs';
 import * as GP from '../demo/src/guesspin.mjs';
 import * as WR from '../demo/src/warresult.mjs';
-import { bridgePort } from '../demo/src/seatbridge.mjs';
+import { bridgePort, startSeatBridge } from '../demo/src/seatbridge.mjs';
 
 const TURN = 12;
 async function world({ nation = 0, seed = 1 } = {}) {
@@ -89,4 +89,49 @@ test('the button\'s port: default 17331, ?bridge=N, ?bridge=0 hides it, filming 
   assert.equal(bridgePort('?bridge=0'), 0);
   assert.equal(bridgePort('?bridge=nope'), 17331);
   assert.equal(bridgePort('?war=1&film=1'), 0);
+});
+
+// (verify-pr768) The page's own side of the seat (demo/src/seatbridge.mjs claim), on real worlds, with a stand-in document.
+// Found in a muted browser: after "Start over" with the same nation, the tab took the LAST match's kept seat for the new
+// match without holding it (the start turn and the nation are the same in every match) — every order answered BadData.
+test('the tab\'s kept seat: a reload of the same match gets it back with no second hold; a NEW match of the same nation holds again', async () => {
+  const el = () => ({ style: {}, classList: { contains: () => false, toggle() {} }, setAttribute() {}, addEventListener() {}, contains: () => false, getBoundingClientRect: () => ({ width: 0 }) });
+  const doc = () => { const btn = el(), box = { ...el(), querySelector: () => btn }; return { createElement: () => box, body: { appendChild() {} }, getElementById: () => null, defaultView: null }; };
+  const had = { fetch: globalThis.fetch, session: Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage') };
+  const store = new Map();
+  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: { getItem: k => store.get(k) ?? null, setItem: (k, v) => { store.set(k, String(v)); } } });
+  let now = null;   // the world the page's fetch reaches
+  globalThis.fetch = async (path, init) => { const r = await now.live.relay('POST', path, JSON.parse(init.body)); return { json: async () => r.body }; };
+  const tabs = [];
+  const open = w => { now = w; const t = startSeatBridge(doc(), { world: () => w.live, search: '?bridge=41881' }); tabs.push(t); return t; };
+  const holds = w => w.live.orders.filter(o => o.name === 'Seat:hold' && o.ok).length;
+  try {
+    // match 1: the first claim holds the seat asked for and keeps it
+    const w1 = await world();
+    const t1 = open(w1);
+    assert.deepEqual(await t1.claim(3), { ok: true, nation: 3, player: 0 });
+    assert.equal(holds(w1), 1);
+    assert.deepEqual(JSON.parse(store.get('wylls-seat:v1')), { n: 3, posted: w1.live.goal().posted, player: 0 });
+    assert.deepEqual(await t1.claim(4), { ok: true, nation: 3, player: 0 }, 'the same tab keeps its one seat whichever nation is asked for');
+    // a reload of the same match (the same world here: its orders carry the hold): the kept seat, no second hold order
+    const t1b = open(w1);
+    assert.equal((await t1b.act({ do: 'say', phrase: 1 })).code, 'NoSeat', 'a reloaded tab has no seat until it is claimed');
+    assert.deepEqual(await t1b.claim(4), { ok: true, nation: 3, player: 0 });
+    assert.equal(holds(w1), 1, 'no second hold order');
+    assert.equal((await t1b.act({ do: 'say', phrase: 1 })).ok, true);
+    // match 2: a NEW world, the same nation and the same start turn (Start over / Play again keep sessionStorage)
+    const w2 = await world();
+    assert.equal(w2.live.goal().posted, w1.live.goal().posted, 'every new match starts at the same turn: that alone cannot tell matches apart');
+    const t2 = open(w2);
+    assert.deepEqual(await t2.claim(4), { ok: true, nation: 4, player: 0 }, 'the last match\'s seat is not taken for this one');
+    assert.equal(holds(w2), 1, 'the new match\'s world took a hold order');
+    assert.equal((await t2.act({ do: 'say', phrase: 1 })).ok, true, 'and its orders are taken');
+    assert.equal(JSON.parse(store.get('wylls-seat:v1')).n, 4);
+    w2.end();
+    assert.deepEqual(w2.live.goal().pact.rulers.map((k, n) => (k === 'agent' ? n : null)).filter(n => n !== null), [4], 'one held seat at the end');
+  } finally {
+    for (const t of tabs) t.stop();
+    globalThis.fetch = had.fetch;
+    if (had.session) Object.defineProperty(globalThis, 'sessionStorage', had.session); else delete globalThis.sessionStorage;
+  }
 });

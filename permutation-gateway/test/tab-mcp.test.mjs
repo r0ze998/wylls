@@ -86,7 +86,7 @@ async function tab(base, live, step, posted, { session = {}, ctl = {} } = {}) {
     if (ctl.gone) return;
     for (const c of cmds) {
       if (c.t === 'claim') {
-        const again = seat ?? (session.seat && session.seat.posted === live.goal().posted ? session.seat.n : null);
+        const again = seat ?? (session.seat && session.seat.posted === live.goal().posted && live.orders.some(o => o.name === 'Seat:hold' && o.ok) ? session.seat.n : null);   // (verify-pr768) only when this match's world took the hold
         if (again !== null) { seat = again; await send('/reply', { id: c.id, ok: true, nation: again, player: 0 }); continue; }
         const n = c.nation !== 0 ? c.nation : 1;
         const r = await live.relay('POST', '/gw/f/sample/pact', { op: 'hold', nation: n });
@@ -351,6 +351,38 @@ test('another site cannot reach the bridge blind: a cross-site request without O
     assert.equal((await req('/health', { host, 'sec-fetch-site': 'none' })).status, 200, 'typed into the address bar');
     assert.equal((await req('/health', { host })).status, 200, 'a local program (no fetch metadata)');
     await asked;
+  } finally { srv.close(); }
+});
+
+// (verify-pr768) Found in a muted browser: pressing "Open a seat" again loads /pair anew in the same window, whose last
+// read of /wait was still waiting in the bridge. The next command went to that dead read and was lost (NoPage after 8 s).
+test('a window that went away while reading /wait swallows no command: the next reader gets it', async () => {
+  const mcp = createTabMcp({ nation: 1 });
+  const srv = createServer(mcp.http);
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const port = srv.address().port, host = `127.0.0.1:${port}`;
+  const read = () => new Promise((res, rej) => {
+    const q = request({ host: '127.0.0.1', port, path: '/wait', method: 'GET', headers: { host, 'sec-fetch-site': 'same-origin' } }, r => { let b = ''; r.on('data', d => { b += d; }); r.on('end', () => res(JSON.parse(b).cmds)); });
+    q.on('error', rej); q.end();
+  });
+  try {
+    // the old window: its read is waiting, then the window is gone (the connection closes)
+    const old = request({ host: '127.0.0.1', port, path: '/wait', method: 'GET', headers: { host, 'sec-fetch-site': 'same-origin' } });
+    old.on('error', () => {});
+    old.end();
+    await new Promise(r => setTimeout(r, 150));
+    old.destroy();
+    await new Promise(r => setTimeout(r, 150));
+    // the agent asks; the new window reads a moment later and gets the claim
+    const asked = mcp.handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_match_state', arguments: {} } });
+    await new Promise(r => setTimeout(r, 100));
+    const cmds = await read();
+    assert.deepEqual(cmds.map(c => c.t), ['claim'], 'the command was not handed to the closed read');
+    // answer it, so the call ends at once (a seat, then a refresh that this stand-in refuses)
+    const post = (path, body) => new Promise((res, rej) => { const q = request({ host: '127.0.0.1', port, path, method: 'POST', headers: { host, 'content-type': 'application/json' } }, r => { r.resume(); r.on('end', res); }); q.on('error', rej); q.end(JSON.stringify(body)); });
+    await post('/reply', { id: cmds[0].id, ok: false, code: 'NotStarted' });
+    const out = (await asked).result.structuredContent;
+    assert.deepEqual(out, { ok: false, code: 'NotStarted' });
   } finally { srv.close(); }
 });
 

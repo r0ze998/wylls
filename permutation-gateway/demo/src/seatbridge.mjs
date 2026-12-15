@@ -67,7 +67,9 @@ export function startSeatBridge(doc = globalThis.document, { world = () => globa
   const isMap = e => !!e && (e.id === 'frontier-map' || e.id === 'frontier' || !!e.closest?.('#map-clip,#demo-castles,#demo-camps,#demo-travelers'));
   const free = (l, t, w, h, vw, vh) => {
     if (l < 4 || t < 4 || l + w > vw - 4 || t + h > vh - 4) return false;
-    for (const fx of [0.04, 0.5, 0.96]) for (const fy of [0.1, 0.5, 0.9]) {
+    // (verify-pr768: the pill's own edges and corners, not 4 % inside them — at 1440 px with "Relations · 5 fighting you"
+    //  the pill's last 2 px lay under the turn dial and the inner points did not see it)
+    for (const fx of [0, 0.5, 1]) for (const fy of [0, 0.5, 1]) {
       const under = (doc.elementsFromPoint?.(l + w * fx, t + h * fy) ?? []).find(e => !box.contains(e) && !e.closest?.('#demo-cover'));
       if (!isMap(under)) return false;
     }
@@ -130,9 +132,14 @@ export function startSeatBridge(doc = globalThis.document, { world = () => globa
   // save in localStorage already carries the same hold order) with the match it belongs to, so after a reload a claim — from
   // the same bridge, or from a new one asking for another nation — gets that seat back, with no second hold order and no
   // second seat. A new match (another start turn or nation) does not match the kept one.
+  // (verify-pr768) The start turn and the nation are the same in every new match of the same nation (Start over / Play
+  // again reload the page and keep sessionStorage), so they alone took the last match's seat for this one: no hold order
+  // was sent, the button said "A seat is open" and the world refused every order (BadData) while the built-in ruler played
+  // on. The kept seat counts only when THIS match's world took a hold order (the reload replays it into `orders`).
   const KEEP = 'wylls-seat:v1';
-  const kept = goal => {
+  const kept = (goal, w) => {
     try {
+      if (!(w?.orders ?? []).some(o => o?.name === 'Seat:hold' && o.ok)) return null;
       const k = JSON.parse(globalThis.sessionStorage?.getItem(KEEP) ?? 'null');
       return k && Number.isInteger(k.n) && k.posted === goal?.posted && k.player === goal?.player && k.n !== goal?.player ? k.n : null;
     } catch { return null; }
@@ -144,7 +151,7 @@ export function startSeatBridge(doc = globalThis.document, { world = () => globa
     try { goal = w?.goal(); } catch { goal = null; }
     player = goal?.player ?? null;
     if (player === null) return { ok: false, code: 'NotStarted' };
-    const again = seat ?? kept(goal);
+    const again = seat ?? kept(goal, w);
     if (again !== null) { seat = again; paint('on'); return { ok: true, nation: again, player }; }
     const want = Number.isInteger(nation) && nation >= 0 && nation < 6 && nation !== player ? nation : [0, 1, 2, 3, 4, 5].find(n => n !== player);
     const r = await postPact({ op: 'hold', nation: want });
