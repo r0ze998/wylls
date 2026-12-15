@@ -260,7 +260,11 @@ test('Q-LPT-1: the order card says no arrival turn, readiness or result turn whe
   }
   const withRoute = String(marchCard(fs({ season, compose: { ...compose, routeError: null, route: answer(3, 1, 360) } })));
   const noRouteYet = String(marchCard(fs({ season, compose: { ...compose, routeError: null } })));
-  // (a route, or a search still under way, keeps whatever arrival the card had before)
-  assert.equal(/mo-k">到着/.test(withRoute), /mo-k">到着/.test(String(marchCard(fs({ season, compose: { ...compose, routeError: null, route: answer(3, 1, 360) } })))));
-  assert.ok(noRouteYet.length > 0);
+  // (a route — or a search still under way — keeps the arrival cell, the readiness line and the arrival bell; no refusal
+  // line. nits-1216: these two used to compare a render with itself / check a non-empty string — D-verify-lp1215-nits-3)
+  for (const [name, html] of [['route', withRoute], ['searching', noRouteYet]]) {
+    for (const re of [/mo-k">到着/, /次はターン/, /class="mc-bell/, /に到着/]) assert.match(html, re, `${name}: ${re}`);
+    const line = html.match(/<span class="mc-route[^>]*>[^<]*/)?.[0];
+    assert.ok(line, `${name}: a route line`); assert.doesNotMatch(line, /見つかりません/, `${name}: the route line is no refusal`);
+  }
 });

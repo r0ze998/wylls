@@ -300,6 +300,27 @@ test('playMoment: full motion runs frame by frame, then fades out and ends', asy
   assert.equal(ends, 1);
 });
 
+// (nits-1216, D-verify-pr751-5) data-vm-nation kept the first segment's nation through the second segment
+test('playMoment: two paths — data-vm-nation follows the segment on screen (its lead crest), as data-vm-path does', () => {
+  const plan = VM.momentPlan({ bell: 80, state: 'lost', paths: [{ path: 'science', nations: [2] }, { path: 'diplomacy', nations: [4, 1] }] }, 0);
+  for (const still of [false, true]) {
+    const doc = fakeDoc();
+    let clock = 0, queued = null;
+    const timers = [];
+    const realSet = globalThis.setTimeout;
+    globalThis.setTimeout = (f, ms) => { timers.push(f); return 0; };
+    try {
+      VM.playMoment(doc, plan, { still, now: () => clock, raf: f => { queued = f; return 1; } });
+      const el = doc.getElementById('victory-moment');
+      assert.deepEqual([el.dataset.vmPhase, el.dataset.vmPath, el.dataset.vmNation], ['0', 'science', '2'], `still=${still}: first segment`);
+      const { each } = VM.momentTiming(2, still);
+      clock = each + 10;
+      if (still) timers.shift()(); else { const f = queued; queued = null; f(); }
+      assert.deepEqual([el.dataset.vmPhase, el.dataset.vmPath, el.dataset.vmNation], ['1', 'diplomacy', '4'], `still=${still}: second segment, its own lead`);
+    } finally { globalThis.setTimeout = realSet; }
+  }
+});
+
 test('wiring: a lazy chunk at the win (never the first load), once per result, none with effects off, the parts after it', async () => {
   const hud = await src('warresult-hud.mjs');
   assert.match(hud, /import\('\.\/victorymoment\.mjs'\)/, 'fetched by a dynamic import');

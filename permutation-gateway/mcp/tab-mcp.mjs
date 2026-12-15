@@ -112,7 +112,7 @@ document.getElementById('go').onclick = () => {
  * `log` writes to stderr in the real server.
  */
 export function createTabMcp({ nation = 1, log = () => {} } = {}) {
-  let latest = null, latestAt = 0, seat = null, held = null;
+  let latest = null, seat = null, held = null;
   const cmds = [], readers = [], replies = new Map(), done = new Map();
   const pins = {};
   let seq = 0;
@@ -142,7 +142,7 @@ export function createTabMcp({ nation = 1, log = () => {} } = {}) {
   };
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-  function onState(body) { if (body && body.v === 1) { latest = body; latestAt = Date.now(); } return { ok: true }; }
+  function onState(body) { if (body && body.v === 1) { latest = body; } return { ok: true }; }
   function onReply(body) { const fn = replies.get(body?.id); if (fn) { replies.delete(body.id); fn(body); } return { ok: true }; }
 
   // (seat-fixes, verify-pr764 follow-up 1) A reloaded tab has lost its side of the seat (the world still holds it: the
