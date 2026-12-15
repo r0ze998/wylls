@@ -28,10 +28,11 @@ function eventOf(e, i, posted) {
 
 /**
  * `goal`: live.goal(). `summary`: live.summary() (the viewer's; only the seat's own village is copied out of
- * `neighbours`). `seat`: the nation the bridge claimed. `log`: live.pactLog().
+ * `neighbours`). `seat`: the nation the bridge claimed. `log`: live.pactLog(). `pace`: live.seatPace(seat) (seat-pace:
+ * the built-in rulers' march pace — `{nextMarchTurn, marchFrom, marchEvery}`), or null.
  * → the seat's state, or null when `seat` is not a nation.
  */
-export function seatView({ goal, summary, seat, log = [] } = {}) {
+export function seatView({ goal, summary, seat, log = [], pace = null } = {}) {
   if (nation(seat) === null) return null;
   const g = goal ?? {}, posted = num(g.posted), turn = posted === null ? 0 : (num(g.turn) ?? posted) - posted;
   const pact = g.pact ?? {};
@@ -55,7 +56,9 @@ export function seatView({ goal, summary, seat, log = [] } = {}) {
   return {
     v: 1,
     match: { turn, turnsTotal: num(g.war?.rules?.matchBells) ?? 75, phase: g.result ? 'ended' : 'open' },
-    you: { nation: seat, nationName: NATION_NAMES[seat], village: Array.isArray(mine?.village) ? mine.village.slice(0, 3) : null, hosts },
+    you: { nation: seat, nationName: NATION_NAMES[seat], village: Array.isArray(mine?.village) ? mine.village.slice(0, 3) : null, hosts,
+      // (seat-pace) the first turn a march order is taken: not before marchFrom, then one march every marchEvery turns
+      ...(num(pace?.nextMarchTurn) !== null ? { nextMarchTurn: pace.nextMarchTurn, marchFrom: num(pace.marchFrom), marchEvery: num(pace.marchEvery) } : {}) },
     castles,
     nations: [0, 1, 2, 3, 4, 5].map(n => ({
       nation: n,

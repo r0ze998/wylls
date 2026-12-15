@@ -87,12 +87,12 @@ async function tab(base, live, step, posted) {
         await send('/reply', { id: c.id, ok: !!r.body.ok, nation: n, player: 0, code: r.body.code ?? null });
       } else if (c.t === 'act') {
         const r = await live.relay('POST', '/gw/f/sample/pact', { op: 'seat', nation: seat, ...c.body });
-        await send('/reply', { id: c.id, ok: !!r.body.ok, code: r.body.code ?? null, queued: !!r.body.queued, turn: r.body.turn ?? null });
+        await send('/reply', { id: c.id, ok: !!r.body.ok, code: r.body.code ?? null, queued: !!r.body.queued, turn: r.body.turn ?? null, ...(Number.isInteger(r.body.nextMarchTurn) ? { nextMarchTurn: r.body.nextMarchTurn } : {}) });
       } else if (c.t === 'commit') {
         step(TURN);
         await send('/reply', { id: c.id, ok: true, advanced: true });
       } else if (c.t === 'refresh') {
-        const view = seatView({ goal: live.goal(), summary: live.summary(), seat, log: live.pactLog() });
+        const view = seatView({ goal: live.goal(), summary: live.summary(), seat, log: live.pactLog(), pace: live.seatPace(seat) });
         posted.push(view);
         await send('/state', view);
         await send('/reply', { id: c.id, ok: true });
@@ -136,6 +136,65 @@ test('a rule-based agent sits one seat through the bridge and plays the match to
   assert.ok(dbg.held.includes(played.result.you));
   assert.ok(!dbg.log.some(x => x.nation === played.result.you && x.what !== 'seat'), 'the built-in persona did not play the claimed seat');
   assert.equal(live.goal().pact.rulers[played.result.you], 'agent');
+});
+
+// (seat-pace, owner Q-V753-1 b) A held seat marches at the built-in rulers' pace: from turn 8, at most one every 4 turns.
+// A refused march is an answer through the bridge (TooEarly / Cooldown, with the turn it is taken), and the seat's state
+// names that turn before the agent sends anything.
+test('a held seat marches at the built-in rulers\' pace: T7 TooEarly, T8 taken, T10 Cooldown, T12 taken', { timeout: 120_000 }, async () => {
+  const srv = startServer();
+  const port = await srv.port;
+  const { live, step } = await world();
+  const posted = [];
+  const loop = tab(`http://127.0.0.1:${port}`, live, step, posted);
+  try {
+    await srv.rpc('initialize', { protocolVersion: '2025-06-18' });
+    let n = 0;
+    const rid = () => `pace-${String(++n).padStart(6, '0')}`;
+    const state = async () => (await srv.call('get_match_state', {})).out;
+    const to = async turn => {
+      for (let s = await state(); s.match.turn < turn; s = await state()) await srv.call('submit_orders', { requestId: rid(), turn: s.match.turn, orders: [], commit: true });
+      const s = await state();
+      assert.equal(s.match.turn, turn);
+      return s;
+    };
+    const march = async s => {
+      const c = s.castles.find(x => x.holder !== s.you.nation);
+      return (await srv.call('submit_orders', { requestId: rid(), turn: s.match.turn, orders: [{ kind: 'march', p: c.p, q: c.q, tile: c.tile }, { kind: 'march', p: c.p, q: c.q, tile: c.tile }] })).out;
+    };
+    let s = await state();
+    assert.deepEqual([s.you.nextMarchTurn, s.you.marchFrom, s.you.marchEvery], [8, 8, 4], 'the state names the pace before any march');
+    s = await to(7);
+    let r = await march(s);
+    assert.equal(r.ok, false);
+    assert.deepEqual(r.refused, [{ index: 0, code: 'TooEarly', nextMarchTurn: 8 }, { index: 1, code: 'TooEarly', nextMarchTurn: 8 }]);
+    assert.equal(r.nextMarchTurn, 8);
+    s = await to(8);
+    assert.equal(s.you.nextMarchTurn, 8);
+    r = await march(s);
+    assert.equal(r.ok, true);
+    assert.deepEqual(r.applied, [{ index: 0 }]);
+    assert.deepEqual(r.refused, [{ index: 1, code: 'Cooldown', nextMarchTurn: 12 }], 'a second march in the same turn is the cooldown\'s');
+    assert.equal((await state()).you.nextMarchTurn, 12);
+    // diplomacy is not paced (the human's 2-click set; Q-SP-1)
+    const d = (await srv.call('send_diplomacy', { requestId: rid(), turn: 8, action: { op: 'say', phrase: 1 } })).out;
+    assert.equal(d.ok, true);
+    s = await to(10);
+    r = await march(s);
+    assert.equal(r.ok, false);
+    assert.deepEqual(r.refused.map(x => [x.code, x.nextMarchTurn]), [['Cooldown', 12], ['Cooldown', 12]]);
+    s = await to(12);
+    r = await march(s);
+    assert.equal(r.ok, true);
+    assert.deepEqual(r.applied, [{ index: 0 }]);
+    assert.equal((await state()).you.nextMarchTurn, 16);
+    for (const view of posted) assert.equal(scanSeat(view).length, 0);
+  } finally { srv.stop(); }
+  await loop.catch(() => {});
+  // every rival seat answers its pace in the same shape (the page cannot tell the held seat by asking)
+  for (const k of [2, 3, 4, 5]) assert.deepEqual(live.seatPace(k), { nextMarchTurn: 8, marchFrom: 8, marchEvery: 4 });
+  assert.deepEqual(live.seatPace(1), { nextMarchTurn: 16, marchFrom: 8, marchEvery: 4 });
+  assert.equal(live.seatPace(0), null, 'not for the player\'s own nation');
 });
 
 test('the bridge answers only its own window: Host must be loopback, no CORS, any other origin refused', async () => {
