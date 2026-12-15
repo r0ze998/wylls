@@ -146,7 +146,7 @@ export const TEXT = {
     war: {
       top: left => `Practice war: the other 5 nations are all AI · ${left} ${left === 1 ? 'turn' : 'turns'} left`,
       row: { territory: (k, need) => `Castles ${k}/${need}`, science: (k, need) => `Science ${k}/${need}`, economy: pct => `Great Work ${pct}%`, exploration: (held, hold) => `Marker ${held}/${hold}`, diplomacy: (k, need) => `Council ${k}/${need}` },
-      leads: n => `${n} leads`, nobody: 'nobody yet', you: 'you',
+      leads: n => `${n} leads`, youLead: 'you lead', nobody: 'nobody yet', you: 'you',
       guardsIn: n => `Castle guards leave in ${n} ${n === 1 ? 'turn' : 'turns'}`,
       guardsGone: 'The castle guards have left: every flag castle is open',
       title: 'Win race', strip: 'Win race: your progress on each path, and who leads it',
@@ -512,7 +512,7 @@ export const TEXT = {
     war: {
       top: left => `練習戦：他の5カ国はすべてAI · 残り${left}ターン`,
       row: { territory: (k, need) => `旗城 ${k}/${need}`, science: (k, need) => `科学 ${k}/${need}`, economy: pct => `大事業 ${pct}%`, exploration: (held, hold) => `マーカー ${held}/${hold}`, diplomacy: (k, need) => `評議会 ${k}/${need}` },
-      leads: n => `首位 ${n}`, nobody: 'まだ誰も', you: 'あなた',
+      leads: n => `首位 ${n}`, youLead: '首位 あなた', nobody: 'まだ誰も', you: 'あなた',
       guardsIn: n => `旗城の守備隊が退くまで${n}ターン`,
       guardsGone: '旗城の守備隊が退いた：どの旗城も手薄です',
       title: '勝利レース', strip: '勝利レース：勝ち筋ごとのあなたの進み具合と首位の国',
@@ -2474,7 +2474,7 @@ export function warStripHtml(w, t = T(), result = null) {
   if (!w.posted) return top;
   // (solo-war-p4: who is rising / near / in check on the path — the war's lazy visuals chunk, warvisuals-hud.mjs; none without it)
   const wf = result ? null : globalThis.__wyllsWarFx?.badge, bad = r => wf?.(r.path) ?? null;
-  const rows = w.rows.map(r => { const b = bad(r); return `<li data-dg-war-path="${r.path}"${r.you ? ' data-dg-war-you="1"' : ''}${b ? ` data-wf-level="${b.level}"` : ''}><span class="dg-war-v">${esc(warRowWords(r, t))}</span><span class="dg-war-lead" title="${esc(r.lead === null ? t.war.nobody : t.war.leads(r.you ? `${nationName(r.lead)} (${t.war.you})` : nationName(r.lead)))}">${r.lead === null ? '<span class="dg-war-none">—</span>' : `<span class="dg-flag" aria-hidden="true" style="background:${NATION_FILL[r.lead]}">${rowSigil(r.lead)}</span>`}<span class="dg-war-ln">${esc(r.lead === null ? t.war.nobody : t.war.leads(r.you ? t.war.you : nationName(r.lead)))}</span></span>${b ? b.html : ''}</li>`; }).join('');
+  const rows = w.rows.map(r => { const b = bad(r); return `<li data-dg-war-path="${r.path}"${r.you ? ' data-dg-war-you="1"' : ''}${b ? ` data-wf-level="${b.level}"` : ''}><span class="dg-war-v">${esc(warRowWords(r, t))}</span><span class="dg-war-lead" title="${esc(r.lead === null ? t.war.nobody : t.war.leads(r.you ? `${nationName(r.lead)} (${t.war.you})` : nationName(r.lead)))}">${r.lead === null ? '<span class="dg-war-none">—</span>' : `<span class="dg-flag" aria-hidden="true" style="background:${NATION_FILL[r.lead]}">${rowSigil(r.lead)}</span>`}<span class="dg-war-ln">${esc(r.lead === null ? t.war.nobody : r.you ? t.war.youLead : t.war.leads(nationName(r.lead)))}</span></span>${b ? b.html : ''}</li>`; }).join('');
   const guards = result ? '' : `<p class="dg-war-guards" data-dg-war-guards="${w.guardsLeft ? 'gone' : w.guardsIn ?? ''}">${esc(w.guardsLeft ? t.war.guardsGone : t.war.guardsIn(w.guardsIn ?? 0))}</p>`;
   return `${top}<ol class="dg-war" aria-label="${esc(t.war.strip)}">${rows}</ol>${guards}`;
 }
