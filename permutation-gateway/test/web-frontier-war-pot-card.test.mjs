@@ -220,3 +220,31 @@ test('Q-LPT-3: the pacts line names its truces; the record line is the alliance 
   // alliances only: the pacts line reads as before
   assert.match(SC.cardText(M()), /\nPacts 3 · kept 2 · betrayed 1\n/);
 });
+
+// (main-fixes-1216, D-online-match-18) #757's record line at a 100 % rate, "Alliance record: kept 1, broke 0 · 0 matches →
+// 100% · 1 match", is 61 characters: the text card's own 60-character rule (pot-pr6-check). The text card now puts a
+// record over CARD_LINE_MAX on two lines — the same words (Q-LPT-3 (a)), the separator between kept/broke and the rates
+// becomes the break. A line that fits stays one line; the result box and the picture keep one line.
+test('D-online-match-18: the record line fits the card at a 100 % rate and with long records (EN / JA)', () => {
+  const at100 = { kept: 1, broke: 0, from: { rate: null, matches: 0 }, to: { rate: 100, matches: 1 } };
+  assert.equal(SC.CARD_LINE_MAX, 60);
+  assert.equal([...SC.repLine(M({ rep: at100 }))].length, 61);
+  assert.deepEqual(SC.repLines(M({ rep: at100 })), ['Alliance record: kept 1, broke 0', '0 matches → 100% · 1 match']);
+  assert.match(SC.cardText(M({ rep: at100 })), /\nPacts 3 · kept 2 · betrayed 1\nAlliance record: kept 1, broke 0\n0 matches → 100% · 1 match\nMy ally Ember/);
+  // 60 characters exactly: one line, as before
+  assert.deepEqual(SC.repLines(M({ rep: { ...at100, broke: 1, to: { rate: 50, matches: 1 } } })), ['Alliance record: kept 1, broke 1 · 0 matches → 50% · 1 match']);
+  // Japanese: the same rule; the 100 % line is 30 characters, one line
+  assert.deepEqual(SC.repLines(M({ l: 'ja', rep: at100 })), ['同盟の履行：守った 1・破った 0・0戦 → 100%・1戦']);
+  // no record: no line
+  assert.deepEqual(SC.repLines(M()), []);
+  // every card line but the link ≤ 60, every record the page can show (kept/broke 0–20, rates 0–100, 0–999 matches)
+  for (const l of ['en', 'ja']) for (const kept of [0, 1, 9, 20]) for (const broke of [0, 1, 9, 20]) for (const [fr, fm, tr, tm] of [[null, 0, 100, 1], [null, 0, null, 1], [67, 12, 100, 13], [100, 99, 100, 100], [33, 998, 100, 999]]) {
+    const m = M({ l, pot: null, rep: { kept, broke, from: { rate: fr, matches: fm }, to: { rate: tr, matches: tm } } });
+    const text = SC.cardText(m), lines = text.split('\n'), rls = SC.repLines(m);
+    for (const x of lines) assert.ok(/https?:/.test(x) || [...x].length <= SC.CARD_LINE_MAX, `${l}: "${x}" (${[...x].length})`);
+    assert.ok(text.includes(rls.join('\n')), 'the record\'s lines in the card, in order');
+    assert.equal(rls.join(' ').replace(/[ ·・]/g, ''), SC.repLine(m).replace(/[ ·・]/g, ''), 'the same words as the one-line record');
+  }
+  // the result screen's box keeps the record on one line (it wraps by width)
+  assert.ok(SC.mineHtml(M({ rep: at100 })).includes('>Alliance record: kept 1, broke 0 · 0 matches → 100% · 1 match</p>'));
+});
