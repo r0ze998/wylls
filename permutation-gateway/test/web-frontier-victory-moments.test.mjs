@@ -195,6 +195,9 @@ test('wiring: a lazy chunk at the win (never the first load), once per result, n
   assert.match(hud, /still: lvl !== 'full'/, 'reduced motion: the end frame');
   assert.match(hud, /#demo-result\.dw-vm\{opacity:0;pointer-events:none\}/, 'the screen waits under the moment, focusable');
   assert.match(hud, /win\.addEventListener\('keydown', e => \{ if \(!vmEnd/, 'any key skips');
+  // (verify-pr751) …but the browser's own chords (Ctrl / ⌘ / Alt + key, F-keys) pass through, and a held key's repeats do not skip
+  assert.match(hud, /if \(!vmEnd \|\| e\.ctrlKey \|\| e\.metaKey \|\| e\.altKey \|\| \/\^F\\d\{1,2\}\$\/\.test\(e\.key\)/, 'browser chords and F-keys are left alone');
+  assert.match(hud, /if \(!e\.repeat\) vmEnd\(\);/, 'an auto-repeat does not skip');
   for (const f of ['goalhud.mjs', 'page-app.mjs', 'boot.mjs']) assert.doesNotMatch(await src(f), /victorymoment/, `${f} (first load) does not name it`);
   const vm = await src('victorymoment.mjs');
   assert.doesNotMatch(vm.replace(/^\s*\/\/.*$/gm, ''), /\bfetch\(|sendBeacon|XMLHttpRequest|localStorage|new Audio|AudioContext|\.play\(\)/, 'nothing sent, nothing kept, no sound');
