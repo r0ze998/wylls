@@ -46,9 +46,6 @@ test('the text card: the record, the pot row, the shares, the real-table line �
     'I ruled Cinder · 2nd',
     'Pacts 3 · kept 2 · betrayed 1',
     'My record: kept 2, broke 1 · 0 matches → 67% · 1 match',
-    'Pot 100 Demo USDC · Ember took it · my share 35 (+25)',
-    'Ally share from Ember: 35% = +35',
-    'At a real table, this would be real USDC',
     'My ally Ember — I guessed: The Mediator',
     'Ember was The Opportunist.',
     'Read the rulers: 4/5',
@@ -59,16 +56,13 @@ test('the text card: the record, the pot row, the shares, the real-table line �
     'Emberを率いた · 2位',
     '協定 3 · 守った 2 · 裏切った 1',
     '私の履行：守った 1・破った 0・0戦 → 100%・1戦',
-    'ポット 100 Demo USDC・私の受け取り 65（+55）',
-    '同盟の取り分 Cinderへ 35%＝−35',
-    '本番の卓なら、これが本物のUSDC',
     '同盟相手なし — ひとりで戦った。',
     '君主の見破り：4/5',
     '同じ戦争に挑む → https://r0ze998.github.io/wylls/?war=1&seed=2841',
   ].join('\n'));
   // a loser's row; a tie; no alliance formed (no rate after: "1 match")
-  assert.match(SC.cardText(M({ pot: SC.potCard(paid([4]), 0) })), /\nPot 100 Demo USDC · Ember took it · my entry −10\n/);
-  assert.match(SC.cardText(M({ pot: SC.potCard(paid([1, 2]), 2) })), /\nPot 100 Demo USDC · I took 50 \(\+40\)\n/);
+  assert.doesNotMatch(SC.cardText(M({ pot: SC.potCard(paid([4]), 0) })), /USDC|pot|entry|Pot /i);
+  assert.doesNotMatch(SC.cardText(M({ pot: SC.potCard(paid([1, 2]), 2) })), /USDC|pot|entry|Pot /i);
   assert.match(SC.cardText(M({ rep: { kept: 0, broke: 0, from: { rate: null, matches: 0 }, to: { rate: null, matches: 1 } } })), /\nMy record: kept 0, broke 0 · 0 matches → 1 match\n/);
   // without a pot and a record: PR 6's seven lines, unchanged
   assert.equal(SC.cardText(M()).split('\n').length, 7);
@@ -78,8 +72,7 @@ test('filming mode: POT numbers, no currency word, no real-table line', () => {
   const pot = paid([4], [{ from: 4, to: 2, pct: 50 }]);
   for (const l of ['en', 'ja']) {
     const text = SC.cardText(M({ l, pot: SC.potCard(pot, 2), rep: REP0, film: true }));
-    assert.doesNotMatch(text, /USDC|本物|real table/, `${l}: no currency word, no real-table line`);
-    assert.match(text, /\nPOT 100[ ・]/, `${l}: "POT 100"`);
+    assert.doesNotMatch(text, /USDC|本物|real table|POT /, `${l}: the card names no pot`);
     assert.equal(SC.realLine(M({ l, pot: SC.potCard(pot, 2), film: true })), '');
   }
   assert.equal(SC.realLine(M({ pot: null })), '', 'no pot: no line');
@@ -102,8 +95,7 @@ test('the text still pastes cleanly with the pot: plain text, every line but the
     const s = typeof v === 'function' ? v.toString() : JSON.stringify(v, (kk, vv) => (typeof vv === 'function' ? vv.toString() : vv));
     assert.doesNotMatch(strip(s), BANNED, `${l}.${k}`);
   }
-  assert.equal(SC.CARD_TEXT.ja.real, '本番の卓なら、これが本物のUSDC');
-  assert.equal(SC.CARD_TEXT.en.real, 'At a real table, this would be real USDC');
+  assert.equal(SC.realLine(M({ pot: SC.potCard(paid([4]), 2) })), '');
 });
 
 test('the record: the player\'s repHistory row + the end tally (kept / broke), 0 matches → this war\'s rate', () => {
@@ -124,18 +116,14 @@ test('the result screen\'s "Your result" box: pot row (data-pot), record, real-t
   const pot = SC.potCard(paid([4], [{ from: 4, to: 2, pct: 35 }]), 2);
   const html = SC.mineHtml(M({ pot, rep: REP0 }));
   assert.match(html, /<section class="dw-yours" data-dw-yours="1"/);
-  assert.match(html, /<p class="dw-yours-pot" data-pot="mine" data-pot-got="35000000" data-pot-net="25000000" data-pot-in="4:35:35000000" data-pot-out=""><b>Pot 100 Demo USDC · Ember took it · my share 35 \(\+25\)<\/b><span>Ally share from Ember: 35% = \+35<\/span><\/p>/);
+  assert.doesNotMatch(html, /data-pot|USDC|POT |dw-real|dw-seat|entry|pot/);
   assert.match(html, /<p class="dw-yours-rep" data-rep-kept="2" data-rep-broke="1" data-rep-from="\/0" data-rep-to="67\/1">My record: kept 2, broke 1 · 0 matches → 67% · 1 match<\/p>/);
-  assert.match(html, /<p class="dw-real" data-pot="real">At a real table, this would be real USDC<\/p>/);
-  assert.doesNotMatch(html, /dw-seat|<a /, 'SEAT_URL empty: no button');
   assert.equal(SC.SEAT_URL, '', 'the default: no address (r0ze supplies it, Q-POT6-1)');
-  const withSeat = SC.mineHtml(M({ pot, rep: REP0 }), { seat: SC.seatHref('https://example.org/seat?x=1') });
-  assert.match(withSeat, /<a href="https:\/\/example\.org\/seat\?x=1" target="_blank" rel="noopener noreferrer" data-dw-seat="1">Reserve a seat at a real table<\/a>/);
-  const film = SC.mineHtml(M({ pot, rep: REP0, film: true }), { seat: 'https://example.org/seat' });
-  assert.match(film, /data-film="1"><b>POT 100 · Ember took it/);
-  assert.doesNotMatch(film, /USDC|dw-real|dw-seat/);
-  assert.match(SC.mineHtml(M({ l: 'ja', pot, rep: REP0 })), /<h3 id="dw-yours-h">あなたの結果<\/h3>.*本番の卓なら、これが本物のUSDC/);
-  assert.equal(SC.mineHtml(M()), '', 'no pot, no record: nothing');
+  const film = SC.mineHtml(M({ pot, rep: REP0, film: true }));
+  assert.doesNotMatch(film, /USDC|POT |dw-real|dw-seat|data-pot/);
+  assert.match(SC.mineHtml(M({ l: 'ja', pot, rep: REP0 })), /<h3 id="dw-yours-h">あなたの結果<\/h3>/);
+  assert.doesNotMatch(SC.mineHtml(M({ l: 'ja', pot, rep: REP0 })), /USDC|ポット|本番の卓/);
+  assert.equal(SC.mineHtml(M()), '', 'no record: nothing');
   // seatHref: https only (no http, javascript:, mailto:, relative, empty)
   for (const bad of ['', 'http://example.org/', 'javascript:alert(1)', 'mailto:a@b.c', '/seat', null, undefined]) assert.equal(SC.seatHref(bad), null, String(bad));
   assert.equal(SC.seatHref(), null);
@@ -148,16 +136,14 @@ test('drawCard with the pot: the record, the pot row, a share, the real-table li
   SC.drawCard(a.ctx, M({ pot, rep: REP0, events: [{ T: 10, kind: 'pact', mine: true }] }));
   const texts = a.calls.filter(c => c[0] === 'fillText');
   const at = s => texts.find(c => c[1] === s);
-  for (const s of ['My record: kept 2, broke 1 · 0 matches → 67% · 1 match', 'Pot 100 Demo USDC · Ember took it · my share 35 (+25)', 'Ally share from Ember: 35% = +35', 'At a real table, this would be real USDC']) assert.ok(at(s), s);
-  // every line inside the frame, and the lower lines above the timeline's tallest mark (552 − 34)
+  assert.ok(at('My record: kept 2, broke 1 · 0 matches → 67% · 1 match'), 'the record is on the picture');
+  for (const s of texts.map(c => c[1])) assert.doesNotMatch(String(s), /USDC|POT |real table|took it|my share|my entry/);
   for (const c of texts) assert.ok(c[3] > 40 && c[3] < 612, `${c[1]} at y ${c[3]}`);
-  assert.ok(at('At a real table, this would be real USDC')[3] < 552 - 34, 'the real-table line clears the timeline');
   assert.ok(at('Play the same war: https://r0ze998.github.io/wylls/?war=1&seed=2841'));
   const b = rec();
   SC.drawCard(b.ctx, M({ pot, rep: REP0, film: true }));
   const bt = b.calls.filter(c => c[0] === 'fillText').map(c => c[1]);
-  assert.ok(bt.includes('POT 100 · Ember took it · my share 35 (+25)'));
-  assert.ok(!bt.some(s => /USDC/.test(s)), 'film: no currency word on the picture');
+  assert.ok(!bt.some(s => /USDC|POT /.test(s)), 'film: no pot line on the picture');
 });
 
 test('demo-polish B-1 / B-2: three or more shares — the picture draws EVERY line of the card text, inside the pot band; 105 % promised shows payout 0 (−10)', () => {
@@ -169,23 +155,11 @@ test('demo-polish B-1 / B-2: three or more shares — the picture draws EVERY li
       assert.equal(pl.length, 1 + allies.length);
       if (l === 'en' && !film) assert.equal(pl[0], first);
       SC.drawCard(a.ctx, m);
-      const texts = a.calls.filter(c => c[0] === 'fillText'), band = a.calls.filter(c => c[0] === 'fillRect')[2];
-      // card text = picture: every pot line of the text is on the picture, once
-      for (const s of pl) assert.equal(texts.filter(c => c[1] === s).length, 1, `${l} ${allies.length} shares: ${s}`);
-      for (const s of SC.cardText(m).split('\n').filter(x => pl.includes(x))) assert.ok(texts.some(c => c[1] === s), s);
-      // every share line sits in the band, right of the pot row, inside the frame, and no two share the same spot
-      const [, bx, by, bw, bh] = band, sh = pl.slice(1).map(s => texts.find(c => c[1] === s));
-      for (const c of sh) { assert.ok(c[3] > by && c[3] <= by + bh, `${c[1]} y ${c[3]} in ${by}..${by + bh}`); assert.ok(c[2] >= 580 && c[2] + c[4] <= bx + bw, `${c[1]} x ${c[2]} w ${c[4]}`); }
-      assert.equal(new Set(sh.map(c => `${c[2]},${c[3]}`)).size, sh.length);
-      const row = texts.find(c => c[1] === pl[0]);
-      if (sh.length) assert.ok(row[2] + row[4] <= Math.min(...sh.map(c => c[2])), 'the pot row ends before the shares begin');
+      const texts = a.calls.filter(c => c[0] === 'fillText').map(c => c[1]);
+      for (const s of pl) assert.equal(texts.filter(x => x === s).length, 0, `${l}: the picture hides ${s}`);
+      assert.doesNotMatch(SC.cardText(m), /USDC|POT |ポット|本番の卓/);
     }
   }
-  // six lines (a co-winner paid by / paying five) still fit: 3 rows × 2 columns
-  const six = { total: 100 * U, entry: 10 * U, got: 0, net: -10 * U, mine: true, winners: [2], shareIn: [{ nation: 0, pct: 20, amt: U }], shareOut: [0, 1, 3, 4, 5].map(nation => ({ nation, pct: 20, amt: 20 * U })) };
-  const a = rec(); SC.drawCard(a.ctx, M({ pot: six, rep: REP0 }));
-  const ys = a.calls.filter(c => c[0] === 'fillText' && /^Ally share/.test(c[1])).map(c => c[3]);
-  assert.equal(ys.length, 6); assert.equal(new Set(ys).size, 3);
 });
 
 test('wiring: the result screen builds the box and hands the card its pot, record and filming flag; nothing is sent; the War # keeps the pot out', async () => {

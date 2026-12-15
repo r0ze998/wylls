@@ -238,15 +238,15 @@ test('the page: goalhud asks the box for its second line; the result screen\'s p
   const w = await world({ seed: 1 });
   w.turns(5);
   const g = w.live.goal(), m = cardModel(g);
-  // without the war's chunk: Pot PR 1's line exactly
-  assert.match(cardHtml(m, TEXT.en), /<\/header><p class="dg-pot" data-pot="open"[^>]*>[^<]*<\/p><p class="dg-war-top"/);
-  // with it: the box's second line right under the pot line
+  // the card names no pot and no "on course" line, even when a course string is handed in
+  assert.match(cardHtml(m, TEXT.en), /<\/header><p class="dg-war-top"/);
   m.potCourse = B.courseHtml(B.potCourse(g), { l: 'en', name, me: g.player });
-  assert.match(cardHtml(m, TEXT.en), /<\/header><p class="dg-pot" data-pot="open"[^>]*>[^<]*<\/p><p class="dg-pot dg-pot-course" data-pot="course"[^>]*>On course: [^<]*<\/p><p class="dg-war-top"/);
+  const card = cardHtml(m, TEXT.en);
+  assert.doesNotMatch(card, /data-pot|USDC|On course|Took the pot|winner takes all/);
   const gh = src('goalhud.mjs');
   assert.match(gh, /const potCourseOf = t => globalThis\.__wyllsPotBox\?\.courseHtml\?\.\(t === TEXT\.en \? 'en' : 'ja'\);/);
   assert.match(gh, /m\.potCourse = potCourseOf\(t\);/);
-  assert.match(gh, /course: m\.potCourse \?\? '' \}\) : '';/, 'no pot (the classic card) → no box line');
+  assert.doesNotMatch(gh, /potLineHtml|potSettleHtml/, 'the card and the result screen do not paint the pot');
   assert.doesNotMatch(gh, /from '\.\/potbox/, 'goalhud (first load) imports nothing of the box');
   const wr = src('warresult-hud.mjs');
   assert.match(wr, /const potRow = stand\.querySelector\('\.dr-pot'\), fm = flowModel\(g\.pot\);/);

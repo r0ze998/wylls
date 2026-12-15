@@ -44,7 +44,11 @@ await sleep(600);
 const top = await page.locator('#demo-goal').innerText();
 check(/Rivals stay masked until the end|相手の正体は最後まで伏せたまま/.test(top), `masked line: ${top.split('\n')[0]}`);
 check(!/\bAI\b|人工知能/.test(await page.locator('#demo-goal').innerText()), 'the war card does not say AI');
-if (opt.shots) await page.screenshot({ path: `${opt.shots}/masked-rivals.png` });
+check(!/USDC|winner takes all|your entry|ポット|総取り|あなたの参加|Took the pot|On course/i.test(top), 'the war card does not name a pot, an entry or a payout');
+if (opt.shots) {
+  await page.locator('#demo-goal').screenshot({ path: `${opt.shots}/goal-card.png` });
+  await page.screenshot({ path: `${opt.shots}/masked-rivals.png` });
+}
 const claimed = await page.evaluate(async () => {
   const r = await fetch('/gw/f/sample/pact', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op: 'hold', nation: 1 }) });
   return r.json();
@@ -67,6 +71,9 @@ const reveal = await page.locator('#demo-result .dw-reveal').innerText();
 check(/The masks are off|仮面が外れました/.test(reveal), 'the Mask-Off headline');
 check(/Outside AI|持ち込まれた相手/.test(reveal), 'the brought-in seat is named');
 check(/AI “The |AI『/.test(reveal), 'a built-in personality is named on another card');
+const timeline = await page.locator('#demo-result .dw-timeline').innerText();
+check(/How the war unfolded: pacts and betrayals|戦争の流れ：同盟と裏切り/.test(timeline), `timeline title: ${timeline.split('\n')[0]}`);
+check(!/USDC|pot|ポット|取り分|winner takes|your entry/i.test(timeline), 'the timeline does not name a pot or a share of one');
 const kind = await page.locator('#demo-result [data-dw-kind="agent"]').count();
 check(kind === 1, `one brought-in card (${kind})`);
 if (opt.shots) await page.screenshot({ path: `${opt.shots}/mask-off.png` });

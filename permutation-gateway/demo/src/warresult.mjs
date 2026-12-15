@@ -16,7 +16,6 @@ import { PERSONA_IDS } from '../../screens/demopersona.mjs';
 import { maskSvg, repLong } from './warmask.mjs';
 import { movesOf } from './potbox.mjs';
 import { splitPot } from '../../screens/demopot.mjs';
-import { usdc } from './pothud.mjs';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const NATIONS = 6;
@@ -41,18 +40,18 @@ export const RESULT_TEXT = {
     guess: o => `Your guess: ${o}`, noGuess: 'No guess', right: 'right', wrong: 'wrong', none: 'no guess',
     ally: 'your ally', missing: p => `Not in this war: ${p}`,
     score: (s) => `Read the rulers: ${s.correct}/${s.of}${s.allyHit ? ' · your ally guessed right +1' : ''} — ${s.points} point${s.points === 1 ? '' : 's'}`,
-    skip: 'Skip', timeline: 'The pot\'s story: pacts, shares and betrayals', lapse: 'Territory, turn by turn', turn: (k, of) => `Turn ${k} / ${of}`, replay: 'Replay',
+    skip: 'Skip', timeline: 'How the war unfolded: pacts and betrayals', lapse: 'Territory, turn by turn', turn: (k, of) => `Turn ${k} / ${of}`, replay: 'Replay',
     events: k => `All events (${k})`, hide: 'Hide events', noEvents: 'No pact, betrayal or castle change in this war.',
     sameWar: 'Same war again', newWar: 'New war', tiles: k => `${k} tile${k === 1 ? '' : 's'}`,
     ev: {
-      pact: (a, b, _, e) => `${a} and ${b} allied${e?.share ? ` (${e.share}% share)` : ''}`, truce: (a, b) => `${a} and ${b} made a truce`, extend: (a, b) => `${a} and ${b} extended their alliance`,
+      pact: (a, b) => `${a} and ${b} allied`, truce: (a, b) => `${a} and ${b} made a truce`, extend: (a, b) => `${a} and ${b} extended their alliance`,
       'joint-came': (a, b) => `${b} came to ${a}'s joint attack`, 'joint-missed': (a, b) => `${b} missed ${a}'s joint attack`,
-      betray: (a, b, _, e) => `${a} betrayed ${b}${e?.share ? ` — the ${e.share}% share is void` : ''}${rated(e) ? ` · ${a}: ${rateWord(e.rate.from)} → ${rateWord(e.rate.to)}` : ''}`,
-      expire: (a, b, _, e) => `${a} and ${b}'s alliance ran out${e?.share ? ` (the ${e.share}% share ended)` : ''}`,
-      exiled: a => `${a} was exiled for 10 turns`, 'last-bell': (_, __, ___, e) => `The last bell: every pact ended${e?.shares ? ` — ${e.shares} share${e.shares === 1 ? '' : 's'} void` : ''}`,
+      betray: (a, b, _, e) => `${a} betrayed ${b}${rated(e) ? ` · ${a}: ${rateWord(e.rate.from)} → ${rateWord(e.rate.to)}` : ''}`,
+      expire: (a, b) => `${a} and ${b}'s alliance ran out`,
+      exiled: a => `${a} was exiled for 10 turns`, 'last-bell': () => 'The last bell: every pact ended',
       near: (a, _, p) => `${a} neared a win by ${PATHS.en[p] ?? p}`, check: (a, _, p) => `${a} was one step from a win by ${PATHS.en[p] ?? p}`,
       castle: (a, b) => `${a} took ${b}'s flag castle`, retake: a => `${a} took back its flag castle`,
-      result: (a, _, p, e) => `${p ? `${a} won by ${PATHS.en[p] ?? p}` : `Time's up — ${a} first`}${potWords(e?.pot, 'en')}`,
+      result: (a, _, p) => (p ? `${a} won by ${PATHS.en[p] ?? p}` : `Time's up — ${a} first`),
     },
   },
   ja: {
@@ -66,18 +65,18 @@ export const RESULT_TEXT = {
     guess: o => `あなたの推理：${o}`, noGuess: '推理なし', right: '的中', wrong: 'はずれ', none: '推理なし',
     ally: '同盟相手', missing: p => `この戦争にいなかった性格：${p}`,
     score: (s) => `見破り：${s.of}カ国中${s.correct}カ国${s.allyHit ? '・同盟相手を的中 +1' : ''}（${s.points}点）`,
-    skip: 'スキップ', timeline: 'ポットの流れの年表：同盟・取り分・裏切り', lapse: '領土の移り変わり', turn: (k, of) => `${k} / ${of}ターン`, replay: 'もう一度',
+    skip: 'スキップ', timeline: '戦争の流れ：同盟と裏切り', lapse: '領土の移り変わり', turn: (k, of) => `${k} / ${of}ターン`, replay: 'もう一度',
     events: k => `すべての出来事（${k}）`, hide: '閉じる', noEvents: 'この戦争では同盟・裏切り・旗城の移り変わりはありませんでした。',
     sameWar: '同じ条件で再戦', newWar: '新しい戦争', tiles: k => `${k}タイル`,
     ev: {
-      pact: (a, b, _, e) => `${a}と${b}が同盟${e?.share ? `（取り分${e.share}%）` : ''}`, truce: (a, b) => `${a}と${b}が停戦`, extend: (a, b) => `${a}と${b}が同盟を延長`,
+      pact: (a, b) => `${a}と${b}が同盟`, truce: (a, b) => `${a}と${b}が停戦`, extend: (a, b) => `${a}と${b}が同盟を延長`,
       'joint-came': (a, b) => `${b}が${a}の共同攻撃に来た`, 'joint-missed': (a, b) => `${b}は${a}の共同攻撃に来なかった`,
-      betray: (a, b, _, e) => `${a}が${b}を裏切った${e?.share ? `。取り分${e.share}%は無効` : ''}${rated(e) ? `・${a}：${rateWord(e.rate.from)} → ${rateWord(e.rate.to)}` : ''}`,
-      expire: (a, b, _, e) => `${a}と${b}の同盟が期限切れ${e?.share ? `（取り分${e.share}%は終了）` : ''}`,
-      exiled: a => `${a}が10ターン追放された`, 'last-bell': (_, __, ___, e) => `最後の鐘：すべての協定が終わった${e?.shares ? `（取り分${e.shares}件は無効）` : ''}`,
+      betray: (a, b, _, e) => `${a}が${b}を裏切った${rated(e) ? `・${a}：${rateWord(e.rate.from)} → ${rateWord(e.rate.to)}` : ''}`,
+      expire: (a, b) => `${a}と${b}の同盟が期限切れ`,
+      exiled: a => `${a}が10ターン追放された`, 'last-bell': () => '最後の鐘：すべての協定が終わった',
       near: (a, _, p) => `${a}が${PATHS.ja[p] ?? p}で勝利に接近`, check: (a, _, p) => `${a}が${PATHS.ja[p] ?? p}で勝利まであと一手`,
       castle: (a, b) => `${a}が${b}の旗城を奪った`, retake: a => `${a}が自国の旗城を取り戻した`,
-      result: (a, _, p, e) => `${p ? `${a}が${PATHS.ja[p] ?? p}で勝利` : `時間切れ — 1位 ${a}`}${potWords(e?.pot, 'ja')}`,
+      result: (a, _, p) => (p ? `${a}が${PATHS.ja[p] ?? p}で勝利` : `時間切れ — 1位 ${a}`),
     },
   },
 };
@@ -86,13 +85,6 @@ const rateWord = r => (Number.isInteger(r?.rate) ? `${r.rate}%` : '—');
 /** (verify-pot-stack-4-6) A betrayal's rate words are said only when the betrayer HAS a rate on one side at least: the player's
  *  own seat has none during the war (0 matches, Q-POT5-5 a), and "Cinder: — → —" says nothing. */
 const rated = e => !!e?.rate && (Number.isInteger(e.rate.from?.rate) || Number.isInteger(e.rate.to?.rate));
-/** The result's pot words: " — took the pot (100); shares paid: A → B 35% (35)" — bare numbers, no currency word (filming mode too). */
-function potWords(p, l) {
-  if (!p || !p.winners?.length) return '';
-  const nm = p.name ?? (n => String(n)), who = p.winners.map(nm).join(l === 'en' ? ' and ' : '・');
-  const paid = p.moves.map(x => `${nm(x.from)} → ${nm(x.to)} ${x.pct}% (${usdc(x.amt)})`).join(l === 'en' ? ', ' : '、');
-  return l === 'en' ? ` — ${who} took the pot (${usdc(p.total)})${paid ? `; shares paid: ${paid}` : ''}` : `。${who}がポット（${usdc(p.total)}）を総取り${paid ? `。取り分の支払い：${paid}` : ''}`;
-}
 /** Each event kind's mark: a SHAPE of its own (never colour alone). */
 export const EVENT_MARKS = Object.freeze({ pact: '∞', truce: '∥', extend: '↻', 'joint-came': '◎', 'joint-missed': '✕', betray: '†', expire: '⌛', exiled: '⛓', 'last-bell': '🔔', near: '▲', check: '‼', castle: '⚑', retake: '⚑', result: '★' });
 

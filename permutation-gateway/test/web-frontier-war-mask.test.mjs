@@ -253,26 +253,27 @@ test('the pot\'s story on the timeline: shares made, void at a betrayal (with th
   assert.ok(allyBet.length > 0);
   for (const e of allyBet) {
     assert.ok(e.rate && e.rate.to.rate <= e.rate.from.rate, `the betrayer's rate fell (${JSON.stringify(e.rate)})`);
-    assert.match(WR.eventText(e, 'en', n => `N${n}`), new RegExp(`^N${e.a} betrayed N${e.b} — the ${e.share}% share is void · N${e.a}: \\d+% → \\d+%$`));
-    assert.match(WR.eventText(e, 'ja', n => `N${n}`), new RegExp(`取り分${e.share}%は無効・N${e.a}：\\d+% → \\d+%$`));
+    assert.match(WR.eventText(e, 'en', n => `N${n}`), new RegExp(`^N${e.a} betrayed N${e.b} · N${e.a}: \\d+% → \\d+%$`));
+    assert.match(WR.eventText(e, 'ja', n => `N${n}`), new RegExp(`N${e.a}：\\d+% → \\d+%$`));
+    assert.doesNotMatch(WR.eventText(e, 'en', n => `N${n}`) + WR.eventText(e, 'ja', n => `N${n}`), /share|取り分|pot|ポット/);
   }
   // (verify-pot-stack-4-6) a betrayer WITHOUT a rate — the player's own seat, 0 matches until the end — gets no rate words
   // ("N2: — → —" said nothing); with a rate on one side the words stay
   const norate = { kind: 'betray', a: 2, b: 4, share: 50, rate: { from: { rate: null, matches: 0 }, to: { rate: null, matches: 0 } } };
-  assert.equal(WR.eventText(norate, 'en', n => `N${n}`), 'N2 betrayed N4 — the 50% share is void');
-  assert.equal(WR.eventText(norate, 'ja', n => `N${n}`), 'N2がN4を裏切った。取り分50%は無効');
+  assert.equal(WR.eventText(norate, 'en', n => `N${n}`), 'N2 betrayed N4');
+  assert.equal(WR.eventText(norate, 'ja', n => `N${n}`), 'N2がN4を裏切った');
   assert.match(WR.eventText({ ...norate, rate: { from: { rate: null, matches: 0 }, to: { rate: 67, matches: 1 } } }, 'en', n => `N${n}`), /· N2: — → 67%$/);
   assert.equal(ev.filter(e => e.kind === 'expire').length, log.filter(x => x.kind === 'expire' && x.what === 'ally' && x.pact !== undefined).length, 'every alliance that ran out');
   const lb = log.find(x => x.kind === 'last-bell');
-  if (lb) { const e = ev.find(x => x.kind === 'last-bell'), k = lb.ended.filter(x => x.what === 'ally').length; assert.equal(e.shares ?? 0, k); if (k) assert.match(WR.eventText(e, 'en'), new RegExp(`${k} shares? void`)); }
+  if (lb) { const e = ev.find(x => x.kind === 'last-bell'), k = lb.ended.filter(x => x.what === 'ally').length; assert.equal(e.shares ?? 0, k); assert.doesNotMatch(WR.eventText(e, 'en'), /share|pot/); }
   const res = ev.at(-1);
   assert.deepEqual(res.pot.winners, g.pot.winners);
   const txt = WR.eventText(res, 'en', n => `N${n}`);
-  assert.match(txt, new RegExp(` — ${g.pot.winners.map(n => `N${n}`).join(' and ')} took the pot \\(100\\)`));
-  assert.ok(!/USDC/.test(WR.timelineHtml(ev, 'en', { name: n => `N${n}` }) + WR.timelineHtml(ev, 'ja', { name: n => `N${n}` })), 'no currency word on the timeline (filming mode too)');
-  assert.match(WR.timelineHtml(ev, 'ja', { name: n => `N${n}` }), /ポットの流れの年表/);
-  // a synthetic paid pot with a share: the result says the share it paid
+  assert.doesNotMatch(txt, /pot|share|USDC/);
+  const line = WR.timelineHtml(ev, 'en', { name: n => `N${n}` }) + WR.timelineHtml(ev, 'ja', { name: n => `N${n}` });
+  assert.ok(!/USDC|pot|ポット|取り分|share/.test(line), 'the timeline names pacts and betrayals, not a pot');
+  assert.match(WR.timelineHtml(ev, 'en', { name: n => `N${n}` }), /How the war unfolded: pacts and betrayals/);
+  assert.match(WR.timelineHtml(ev, 'ja', { name: n => `N${n}` }), /戦争の流れ：同盟と裏切り/);
   const e2 = { ...res, pot: { winners: [0], total: 100_000_000, moves: [{ from: 0, to: 1, pct: 35, amt: 35_000_000 }] } };
-  assert.match(WR.eventText(e2, 'en', n => `N${n}`), /N0 took the pot \(100\); shares paid: N0 → N1 35% \(35\)$/);
-  assert.match(WR.eventText(e2, 'ja', n => `N${n}`), /N0がポット（100）を総取り。取り分の支払い：N0 → N1 35% \(35\)$/);
+  assert.doesNotMatch(WR.eventText(e2, 'en', n => `N${n}`) + WR.eventText(e2, 'ja', n => `N${n}`), /pot|ポット|share|取り分/);
 });

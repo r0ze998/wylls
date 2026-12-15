@@ -35,7 +35,7 @@ import { BASE_PROD, TIER_BONUS_PCT, BUILDINGS, RES } from '../../screens/rules.m
 import { NATION_PATHS } from '../../screens/demowin.mjs';
 import { answerOf } from '../../../permutation-server/web/frontier/hud/outlook.mjs';
 import { plotsOn } from '../../../permutation-server/web/frontier/hud/plots.mjs';
-import { potLineHtml, potSettleHtml, POT_CSS } from './pothud.mjs';
+import { POT_CSS } from './pothud.mjs';
 import { bridgeHref } from '../../../permutation-server/web/frontier/realworld.mjs';
 
 const KEYS = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
@@ -2531,12 +2531,8 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
   //  line is, counted by every layout that keeps the race line in sight, and there in the folded card too)
   const again = m.posted && m.result && reopen ? `<p class="dg-reopen"><button type="button" data-dg="result">${esc(t.reopen)}</button></p>` : '';
   // (solo-war-p2: the war's nations row — its flags open the pact buttons; HTML of the war's lazy chunk, warpact-hud.mjs)
-  // (Pot PR 1: the war's Demo USDC pot right under the card's header, above the strip — the first line a phone's short card
-  //  window shows: pothud.mjs; '' in the classic card, which has no pot)
-  // (Pot PR 4: `m.potCourse`, set by render — the pot box's second line, who is on course to take the pot: potbox-hud.mjs, the
-  //  war's lazy chunk, `__wyllsPotBox.courseHtml`)
-  const pot = m.pot ? potLineHtml(m.pot, m.player, t === TEXT.en ? 'en' : 'ja', { name: nationName, course: m.potCourse ?? '' }) : '';
-  return `${head}${pot}${warStripHtml(m.war, t, m.result)}${m.pactRow ?? ''}${race}${again}<div class="dg-body">${body}</div>`;
+  // The record may still carry a pot (demopot.mjs). The card does not: no entry, no prize, no winner-takes-all line.
+  return `${head}${warStripHtml(m.war, t, m.result)}${m.pactRow ?? ''}${race}${again}<div class="dg-body">${body}</div>`;
 }
 /**
  * (lp44-display, Q-LP44-3 (a)) What the player can answer a rival's race with now: hud/outlook.mjs answerOf (its hosts,
@@ -3498,7 +3494,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
       const head = up ? `<h2 id="demo-result-title">${esc(won ? t.war.timeUpWon : t.war.timeUp)}</h2><p class="dr-path" data-dr-path="${esc(rw.paths.join('+'))}" data-dr-timeup="1">${esc(t.war.timeUpLine(up.names, up.what))}</p><p data-dr-rank="${m.result.rank ?? ''}">${esc(t.war.rank(m.result.rank, (m.result.ranks ?? []).length || 6))}${t === TEXT.ja ? '' : ' '}${esc(t.war.timeUpText)}</p>`
         : `<h2 id="demo-result-title">${esc(won ? t.won : t.lost)}</h2><p class="dr-path" data-dr-path="${esc(rw.paths.join('+'))}">${esc(rw.line)}</p><p>${esc(m.result.paths ? rw.text : won ? t.wonText(m.need, m.hold) : t.lostText(who, m.need, m.hold))}</p>`;
       box.innerHTML = `<div class="dr-card">${flagSvg(won ? m.player : m.result.nations[0])}${head}
-        <p data-dr-time="${turns}">${esc(t.time(e.real, e.turns, e.clock))}</p>${m.pot ? potSettleHtml(m.pot, m.player, t === TEXT.en ? 'en' : 'ja', { name: nationName }) : ''}${standingsHtml(standingsModel(g), t)}<p class="dr-note" data-dr-note="1">${esc(t.lookNote)}</p><div class="dr-acts"><button type="button" class="primary" data-demo-reset="now">${esc(t.again)}</button><button type="button" data-dr="look">${esc(t.look)}</button></div>${realWorldHtml(realHref(FS, m.player), t)}</div>`;
+        <p data-dr-time="${turns}">${esc(t.time(e.real, e.turns, e.clock))}</p>${standingsHtml(standingsModel(g), t)}<p class="dr-note" data-dr-note="1">${esc(t.lookNote)}</p><div class="dr-acts"><button type="button" class="primary" data-demo-reset="now">${esc(t.again)}</button><button type="button" data-dr="look">${esc(t.look)}</button></div>${realWorldHtml(realHref(FS, m.player), t)}</div>`;
       // (solo-war-p1: the war has no "real world" line)
       if (m.war) box.querySelector('[data-real-world]')?.remove();
       // (solo-war-p5: the war's four parts — reveal, ranking, timeline, timelapse — from its lazy chunk, warresult-hud.mjs)

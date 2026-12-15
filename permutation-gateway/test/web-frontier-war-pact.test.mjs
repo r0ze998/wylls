@@ -357,7 +357,7 @@ test('page: the pact card — five buttons, two clicks; unavailable ones greyed 
   const { pact, ally } = await allyOne(w);
   const g = w.live.goal();
   m = H.pactCardModel(g, ally, { name, l: 'en' });
-  assert.match(m.status, /^Allied — \d+ turns left · share 35%$/);   // (Pot PR 2: the pact says its share)
+  assert.match(m.status, /^Allied — \d+ turns left$/);
   assert.equal(m.buttons.find(b => b.key === 'betray').ok, true);
   assert.equal(m.buttons.find(b => b.key === 'betray').body.pact, pact.id);
   const j = m.buttons.find(b => b.key === 'joint');

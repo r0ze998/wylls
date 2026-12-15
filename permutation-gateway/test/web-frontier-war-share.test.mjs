@@ -39,8 +39,8 @@ test('share_pct: an alliance offer needs 20, 35 or 50 (a number); missing / othe
   for (const bad of [null, undefined, 25, 0, 100, '35', 35.5, -20]) {
     const r = PA.offer(st, { from: 2, to: 0, kind: 'ally', share: bad, bell: 110 });
     assert.equal(r.code, 'BadShare', String(bad));
-    assert.equal(r.why.en, 'Pick a share: 20%, 35% or 50%');
-    assert.equal(r.why.ja, '取り分を20%・35%・50%から選んでください');
+    assert.equal(r.why.en, 'Pick 20%, 35% or 50%');
+    assert.equal(r.why.ja, '20%・35%・50%から選んでください');
   }
   assert.equal(st.offers.length, 0);
   for (const [to, share] of [[0, 20], [1, 35], [3, 50]]) {
@@ -285,23 +285,25 @@ test('page: the card — Ally turns the row into 20% / 35% / 50% (each saying wh
   const c = H.pactCardModel(g, 0, { name, l: 'en', choosing: true });
   assert.deepEqual(c.shares.map(b => b.pct), [20, 35, 50]);
   assert.deepEqual(c.shares.map(b => b.body), [20, 35, 50].map(s => ({ op: 'offer', to: 0, kind: 'ally', share_pct: s })));
-  assert.deepEqual(c.shares.map(b => b.what), ['Cheap: buys them cheaply', 'Standard', 'Real split: half and half']);
+  assert.deepEqual(c.shares.map(b => b.what), ['Loose', 'Steady', 'Close']);
   const html = H.pactCardHtml(c, 'en');
   assert.match(html, /data-wp-shares="0"/);
   assert.equal((html.match(/data-wp="share" data-wp-share="/g) ?? []).length, 3);
-  assert.match(html, /data-wp-share="50"[^>]*><b>50%<\/b><small>Real split: half and half<\/small>/);
+  assert.match(html, /data-wp-share="50"[^>]*><b>50%<\/b><small>Close<\/small>/);
   assert.match(html, /data-wp="share-back"/);
   assert.doesNotMatch(html, /data-wp="truce"/, 'the row is replaced, not added to');
   const ja = H.pactCardHtml(H.pactCardModel(g, 0, { name, l: 'ja', choosing: true }), 'ja');
-  assert.match(ja, /<b>20%<\/b><small>安く買う<\/small>/);
-  assert.match(ja, /<b>35%<\/b><small>標準<\/small>/);
-  assert.match(ja, /<b>50%<\/b><small>本気の折半<\/small>/);
+  assert.match(ja, /<b>20%<\/b><small>ゆるく<\/small>/);
+  assert.match(ja, /<b>35%<\/b><small>ふつう<\/small>/);
+  assert.match(ja, /<b>50%<\/b><small>かたく<\/small>/);
+  assert.doesNotMatch(html + ja, /pot|ポット|USDC|総取り|winner takes/i);
   // the press sends the body
   const r = await w.post(c.shares[1].body);
   assert.ok(r.ok);
   // not choosable when Ally cannot be pressed (an offer waiting)
   assert.equal(H.pactCardModel(w.live.goal(), 0, { name, l: 'en', choosing: true }).shares, null);
-  assert.match(H.TEXT.en.done.offer('Aster', 'ally', 35), /Alliance \(share 35%\) offered to Aster/);
+  assert.match(H.TEXT.en.done.offer('Aster', 'ally', 35), /Alliance offered to Aster/);
+  assert.doesNotMatch(H.TEXT.en.done.offer('Aster', 'ally', 35), /share|pot|USDC/);
 });
 
 test('page: an AI\'s offer shows its share and the proposer\'s record; the pact\'s share in the status and news; the map\'s share tag', async () => {
@@ -314,19 +316,20 @@ test('page: an AI\'s offer shows its share and the proposer\'s record; the pact\
   const withOffer = { ...g, pact: { ...g.pact, offers: [{ id: 99, from: 4, to: 2, kind: 'ally', share: 50, bell: g.turn, expires: g.turn + 3, left: 3 }], rep: g.pact.rep.map((x, n) => (n === 4 ? { rate: 92, matches: 24 } : n === 1 ? { rate: null, matches: 0 } : x)) } };
   const en = H.stripRowHtml(withOffer, { name, l: 'en' });
   // (war-seat-row, owner Q-WSR-1 (c) 12-13 23:32: the line is the offer and its share only; the proposer's record stands under its flag)
-  assert.match(en, /data-wp-offer="99" data-wp-share="50">Ember offers an alliance — share 50% <button[^>]*data-wp="accept"[^>]*>Accept<\/button> <button[^>]*data-wp="decline"[^>]*>Decline<\/button><\/p>/);
+  assert.match(en, /data-wp-offer="99" data-wp-share="50">Ember offers an alliance <button[^>]*data-wp="accept"[^>]*>Accept<\/button> <button[^>]*data-wp="decline"[^>]*>Decline<\/button><\/p>/);
   assert.match(en, /data-wm-seat="4" data-wm-matches="24" data-wm-rate="92"[^>]*><b>92%<\/b><span>24 matches<\/span>/, 'the record: under the proposer\'s flag');
   const ja = H.stripRowHtml(withOffer, { name, l: 'ja' });
-  assert.match(ja, /Emberが同盟を申し込んでいます — 取り分50% <button[^>]*>受ける<\/button> <button[^>]*>断る<\/button><\/p>/);
+  assert.match(ja, /Emberが同盟を申し込んでいます <button[^>]*>受ける<\/button> <button[^>]*>断る<\/button><\/p>/);
   assert.match(ja, /data-wm-seat="4" data-wm-matches="24" data-wm-rate="92"[^>]*><b>92%<\/b><span>24戦<\/span>/);
   for (const h of [en, ja]) assert.ok(!/wp-rep|kept 92% of alliances|同盟履行率92%（/.test(h.slice(h.indexOf('</div>'))), 'no record words in the lines under the row');
   const zero = { ...withOffer, pact: { ...withOffer.pact, offers: [{ ...withOffer.pact.offers[0], from: 1 }] } };
   assert.match(H.stripRowHtml(zero, { name, l: 'en' }), /data-wm-seat="1" data-wm-matches="0"[^>]*><span>0 matches<\/span>/);
   assert.match(H.stripRowHtml(zero, { name, l: 'ja' }), /data-wm-seat="1" data-wm-matches="0"[^>]*><span>0戦<\/span>/);
-  assert.equal(H.TEXT.en.status.ally(12, 35), 'Allied — 12 turns left · share 35%');
-  assert.equal(H.TEXT.ja.status.ally(12, 35), '同盟中 — あと12ターン・取り分35%');
-  assert.equal(H.TEXT.en.log.betray('Ember', { share: 50 }), 'Ember broke the pact! The 50% share is void');
-  assert.equal(H.TEXT.ja.log.extend('Ember', { share: 20 }), 'Emberとの同盟を延長（取り分は20%のまま）');
+  assert.equal(H.TEXT.en.status.ally(12, 35), 'Allied — 12 turns left');
+  assert.equal(H.TEXT.ja.status.ally(12, 35), '同盟中 — あと12ターン');
+  assert.equal(H.TEXT.en.log.betray('Ember', { share: 50 }), 'Ember broke the pact!');
+  assert.equal(H.TEXT.ja.log.extend('Ember', { share: 20 }), 'Emberとの同盟を延長');
+  assert.doesNotMatch(en + ja, /share \d|取り分|pot|ポット|USDC/);
   // the map: an alliance's link carries its share; a broken one its voided share
   const rec = { ...g, pact: { ...g.pact, pacts: [{ id: 1, a: 0, b: 1, kind: 'ally', share: 35, from: g.turn - 1, end: g.turn + 10 }, { id: 2, a: 3, b: 5, kind: 'truce', from: g.turn - 1, end: g.turn + 5 }], offers: [],
     log: [{ kind: 'betray', bell: g.turn, a: 2, b: 4, pact: 3, what: 'ally', share: 50, mark: 10 }] } };

@@ -241,13 +241,14 @@ test('words: "Demo USDC" is the pot\'s only crypto-ish word — no wallet, token
   }
 });
 
-test('the war card shows the pot line under its header, above the strip; the classic card none', async () => {
+test('the war card does not show an entry, a pot or a winner-takes-all line; the classic card none', async () => {
   const w = await world({ seed: 1 });
   w.step(5 * TURN * 1000);
   const g = w.live.goal();
   const html = cardHtml(cardModel(g), TEXT.en);
-  assert.match(html, /<\/header><p class="dg-pot" data-pot="open"[^>]*>[^<]*<\/p><p class="dg-war-top"/);
-  assert.match(cardHtml(cardModel(g), TEXT.ja), /ポット 100 Demo USDC/);
+  assert.match(html, /<\/header><p class="dg-war-top"/);
+  assert.doesNotMatch(html, /data-pot|USDC|winner takes all|your entry/);
+  assert.doesNotMatch(cardHtml(cardModel(g), TEXT.ja), /USDC|ポット|総取り|あなたの参加/);
   const c = await world({ war: false });
   c.step(5 * TURN * 1000);
   assert.doesNotMatch(cardHtml(cardModel(c.live.goal()), TEXT.en), /data-pot|USDC/);

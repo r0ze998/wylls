@@ -187,16 +187,14 @@ export function repLine(m) {
   const t = words(m.l), side = x => t.repSide(x.matches > 0 ? x.rate : null, x.matches);
   return t.rep(r.kept, r.broke, side(r.from), side(r.to));
 }
-/** (Pot PR 6) The real-table line, or '' (no pot, or filming mode). */
-export const realLine = m => (m.pot && !m.film ? words(m.l).real : '');
+/** The result card does not mention a real table or a currency. */
+export const realLine = () => '';
 
 /** The text card, its lines joined by "\n" (no trailing space; the link last). */
 export function cardText(m) {
   const t = words(m.l), lines = [t.title(m.no, clockOf(m.secs)), t.ruled(m.nation, m.rank, m.best), t.pacts(m.stats.pacts, m.stats.kept, m.stats.betrayed)];
   // (Pot PR 6) the record, the pot row, the real-table line (each only when there is one)
   if (m.rep) lines.push(repLine(m));
-  lines.push(...potLines(m));
-  if (realLine(m)) lines.push(realLine(m));
   if (m.ally) {
     lines.push(t.ally(m.ally.name, m.ally.guess));
     if (m.ally.truth) lines.push(t.allyWas(m.ally.name, m.ally.truth));
@@ -225,7 +223,7 @@ export function drawCard(ctx, m, { flag = null, fill = '#8a6a1c', font = 'system
   ctx.fillStyle = '#1d2a26'; ctx.textBaseline = 'alphabetic';
   ctx.font = `800 64px ${font}`; ctx.fillText(t.title(m.no, clockOf(m.secs)), x0, 130, W - x0 - 60);
   ctx.font = `700 42px ${font}`; ctx.fillText(t.ruled(m.nation, m.rank, m.best), x0, 196, W - x0 - 60);
-  const packed = !!(m.pot || m.rep);
+  const packed = !!m.rep;
   ctx.font = `500 ${packed ? 28 : 32}px ${font}`;
   ctx.fillText(t.pacts(m.stats.pacts, m.stats.kept, m.stats.betrayed), x0, packed ? 240 : 252, W - x0 - 60);
   ctx.fillText(t.pic.rulers(m.score.correct, m.score.of), x0, packed ? 278 : 300, W - x0 - 60);
@@ -235,19 +233,6 @@ export function drawCard(ctx, m, { flag = null, fill = '#8a6a1c', font = 'system
   ctx.font = `400 ${packed ? 24 : 28}px ${font}`; ctx.fillStyle = '#3a3a30';
   const allyLines = m.ally ? [t.ally(m.ally.name, m.ally.guess), ...(m.ally.truth ? [t.allyWas(m.ally.name, m.ally.truth)] : [])] : [t.noAlly];
   allyLines.forEach((s, i) => ctx.fillText(s, 60, (packed ? 356 : 362) + i * (packed ? 30 : 38), W - 120));
-  const pl = potLines(m);
-  if (pl.length) {
-    const py = 348 + allyLines.length * 30;
-    ctx.fillStyle = 'rgba(201,162,74,.22)'; ctx.fillRect(44, py, W - 88, 58);
-    // (demo-polish B-1) EVERY share line is drawn — the picture's numbers must add up like the card's text: one or two
-    // beside the pot row as before; three or more (up to six: a line per other nation) in two columns of three, smaller.
-    const sh = pl.slice(1), cols = sh.length > 2;
-    ctx.fillStyle = '#5a4410'; ctx.font = `800 ${cols ? 24 : 28}px ${font}`; ctx.fillText(pl[0], 60, py + (cols ? 37 : 38), !sh.length ? W - 120 : cols ? 525 : 560);
-    if (cols) { ctx.font = `500 16px ${font}`; sh.forEach((s, i) => ctx.fillText(s, 600 + (i % 2) * 278, py + (sh.length > 4 ? 17 : 26) + Math.floor(i / 2) * 18, 268)); }
-    else if (sh.length) { ctx.font = `500 20px ${font}`; sh.forEach((s, i) => ctx.fillText(s, 640, py + (sh.length > 1 ? 24 + i * 24 : 36), W - 700)); }
-    const rl = realLine(m);
-    if (rl) { ctx.fillStyle = '#3a3a30'; ctx.font = `italic 500 22px ${font}`; ctx.fillText(rl, 60, py + 86, W - 120); }
-  }
   // the mini timeline
   const ax = 80, bx = W - 80, ay = packed ? 552 : 520, span = Math.max(1, m.matchBells || 75), xs = T => ax + (bx - ax) * Math.min(1, Math.max(0, T / span));
   ctx.strokeStyle = '#1d2a26'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, ay); ctx.stroke();
@@ -276,14 +261,11 @@ const escH = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;
  * (data-pot="real") and the seat button — an <a> to `seat` (seatHref(SEAT_URL)) opened in a new tab, no referrer, nothing
  * sent; left out while SEAT_URL is empty. Filming mode: POT numbers, no real-table line, no seat button.
  */
-export function mineHtml(m, { seat = seatHref() } = {}) {
-  if (!m?.pot && !m?.rep) return '';
-  const t = words(m.l), pl = potLines(m), p = m.pot, r = m.rep, rl = realLine(m), href = !m.film && p ? seat : null;
-  const potP = p ? `<p class="dw-yours-pot" data-pot="mine" data-pot-got="${p.got}" data-pot-net="${p.net}" data-pot-in="${p.shareIn.map(x => `${x.nation}:${x.pct}:${x.amt}`).join(' ')}" data-pot-out="${p.shareOut.map(x => `${x.nation}:${x.pct}:${x.amt}`).join(' ')}"${m.film ? ' data-film="1"' : ''}><b>${escH(pl[0])}</b>${pl.slice(1).map(x => `<span>${escH(x)}</span>`).join('')}</p>` : '';
+export function mineHtml(m) {
+  if (!m?.rep) return '';
+  const t = words(m.l), r = m.rep;
   const repP = r ? `<p class="dw-yours-rep" data-rep-kept="${r.kept}" data-rep-broke="${r.broke}" data-rep-from="${r.from.matches > 0 && Number.isInteger(r.from.rate) ? r.from.rate : ''}/${r.from.matches}" data-rep-to="${r.to.matches > 0 && Number.isInteger(r.to.rate) ? r.to.rate : ''}/${r.to.matches}">${escH(repLine(m))}</p>` : '';
-  const realP = rl ? `<p class="dw-real" data-pot="real">${escH(rl)}</p>` : '';
-  const seatA = href ? `<p class="dw-seat"><a href="${escH(href)}" target="_blank" rel="noopener noreferrer" data-dw-seat="1">${escH(t.seat)}</a> <small>${escH(t.seatNote)}</small></p>` : '';
-  return `<section class="dw-yours" data-dw-yours="1" aria-labelledby="dw-yours-h"><h3 id="dw-yours-h">${escH(t.mineH)}</h3>${potP}${repP}${realP}${seatA}</section>`;
+  return `<section class="dw-yours" data-dw-yours="1" aria-labelledby="dw-yours-h"><h3 id="dw-yours-h">${escH(t.mineH)}</h3>${repP}</section>`;
 }
 /** (Pot PR 6) The box's CSS (the result screen's lazy chunk adds it once). */
 export const MINE_CSS = `#demo-result .dw-yours{margin:10px 0 0;padding:8px 10px;border:1.5px solid rgba(201,162,74,.55);border-radius:8px;background:rgba(201,162,74,.08)}

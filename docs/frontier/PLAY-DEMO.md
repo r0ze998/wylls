@@ -9,62 +9,34 @@ no travelers and no castle waves (`permutation-gateway/screens/demowar.mjs`). **
 which is still there at `https://r0ze998.github.io/wylls/?classic=1`** — add `?classic=1` wherever this guide gives the
 page's address or an address switch. The two games keep separate saves. `?seed=N` (the War's "play the same war" link)
 opens the War with that seed, unless the address also has `?classic=1`. The War has no guide of its own here yet.
-**The War's pot** (Pot PR 1; `permutation-gateway/screens/demopot.mjs` `DEMO_POT`): each of the six seats puts in 10
-Demo USDC and the table adds a bonus of 40, so the pot is 100 Demo USDC and the winner takes all; a shared first place
-(the same turn, or a tie at time-up) splits it equally. The goal card says "Pot 100 Demo USDC · your entry 10 · winner
-takes all" from the start and the payout after the result; the result screen has a "Pot settlement" line. Demo USDC
-is practice money with no value: nothing to pay, and nothing leaves the browser. The classic demo has no pot.
-**Alliance shares** (Pot PR 2; `screens/demopact.mjs`): pressing Ally in a nation's pact card turns the button row into
-three shares — 20% (cheap), 35% (standard), 50% (real split) — and pressing one sends the offer. If either ally wins the
-pot, the winner gives the other that share of its payout (a winner whose shares add up to more than 100% pays each
-of them scaled down). An extension keeps the share; a betrayal voids it; the last bell at turn 60 ends every alliance
-and its share. An offer you receive shows its share; how often the offering nation kept its past alliances stands
-under its flag in the row above ("85%" over "24 matches"). The map shows each alliance's share beside its link.
-The AI nations choose and weigh shares by character (Pot PR 3; `screens/demopersona.mjs` shareOffer): a share is
-worth something only if the war is decided before the turn-60 bell while the alliance stands, so each AI compares it
-with going alone for the whole pot, reads the other nation's record (the same rate you see), and leans by persona —
-one lures with half, another pays what it promises and offers the standard share. Breaking an alliance voids both
-shares and lowers the breaker's record, which the AIs also weigh.
-
-**Pot box, share lines and the pot's flow** (Pot PR 4; `demo/src/potbox.mjs`): under the pot line the goal card says who
-is on course to take the pot if the war ended now ("On course: Aster 65 → Borealis 35 (35%)", from the time-up ranking
-and the alliances standing now). On the map an alliance line is thin at 20%, normal at 35% and thick at 50%; when it is
-betrayed the share tag snaps off with the broken line. On the result screen, "Where the pot went" shows the pot going to
-the winner, then each share going to its ally (Skip shows the end; with reduced motion it shows the end at once).
+**The War has no entry fee and no prize.** Nothing is staked, and the goal card, the result screen and the Mask-Off
+do not name a pot, an entry, or a winner-takes-all payout. Pressing Ally still offers an alliance in one of three
+strengths (loose, steady, close). An extension keeps it; a betrayal ends it; the last bell at turn 60 ends every
+alliance. An offer you receive shows who sent it; how often that nation kept its past alliances stands under its flag
+("85%" over "24 matches").
 **On a phone the War's goal card starts as one row** (phone-goalcard-village, owner Q-VBOT-2 (a); `demo/src/goalhud.mjs`
-`dg-is-war`): its title and "Show", so the village the opening frames below it is in sight. "Show" opens the pot line,
-the race strip and the five masked seats (everything above); "Fold" makes it one row again. Folded, a line that needs
-an answer now stays in sight under the title: an offer to you (Accept / Decline), an alliance near its end (Extend), the
-exile vote in its last 5 turns before you vote, and the pact news of the last turns. Wider windows are as before.
-**Filming mode**: add `film=1` to the address (`?war=1&film=1`) to show "POT 100" with no currency word anywhere;
-everything else is the same.
-**Masked rulers and the Mask-Off** (Pot PR 5; `demo/src/warmask.mjs`, `screens/demopersona.mjs` `maskedRep`): during the
-War every other nation's flag wears an ivory half-mask, and its card shows only its alliance record — the share of
-alliances it kept and its matches played ("92% · 24 matches"; a seat with no matches shows "0 matches" and no rate).
-The record is a seeded past (the same war, the same numbers) plus this war's alliances as they end, so a betrayal
-lowers the betrayer's rate at once; your own seat stays at 0 matches until the war is over. At the end the masks come
-off: the nations you pinned turn first and your ally last, then "Alliance record, turn by turn" shows each seat's rate
-before and after (one match more), and the timeline tells the pot's story — each alliance's share, the shares void at a
-betrayal (with the betrayer's rate), and who took the pot and the shares it paid.
-**Your result and the result card** (Pot PR 6; `demo/src/sharecard.mjs`): under the pot's flow a "Your result" box
-gives your pot row (your entry → payout and net, and one line per alliance share you received or paid), your alliance
-record for this war ("My record: kept 2, broke 1 · 0 matches → 67% · 1 match") and the line "At a real table, this
-would be real USDC". The result card's text and its 1200×630 picture carry the same lines — every share line, however
-many. Amounts are shown to the cent, rounded down, and the net is the shown payout minus your entry (a payout under one
-cent shows "0 (−10)"). The challenge link is
-unchanged (`?war=1&seed=N`) and the War # does not include the pot. In filming mode (`film=1`) the pot row says "POT"
-with no currency word and the real-table line is left out. A "Reserve a seat at a real table" button appears only when
-`SEAT_URL` in `sharecard.mjs` is set (empty for now); it opens that page and the game sends nothing.
+`dg-is-war`): its title and "Show", so the village the opening frames below it is in sight. "Show" opens the race
+strip and the five masked seats; "Fold" makes it one row again. Folded, a line that needs an answer now stays in sight
+under the title: an offer to you (Accept / Decline), an alliance near its end (Extend), the exile vote in its last 5
+turns before you vote, and the pact news of the last turns. Wider windows are as before.
+**Masked rulers and the Mask-Off** (`demo/src/warmask.mjs`, `screens/demopersona.mjs` `maskedRep`): during the War every
+other nation's flag wears an ivory half-mask, and its card shows only its alliance record — the share of alliances it
+kept and its matches played ("92% · 24 matches"; a seat with no matches shows "0 matches" and no rate). Who rules each
+rival stays hidden until the end. The record is a seeded past (the same war, the same numbers) plus this war's alliances
+as they end, so a betrayal lowers the betrayer's rate at once; your own seat stays at 0 matches until the war is over.
+At the end the masks come off: the nations you pinned turn first and your ally last, then the rate changes, and the
+timeline is titled "How the war unfolded: pacts and betrayals". It names alliances, betrayals and castles. It does not
+name a pot.
+**Your result and the result card** (`demo/src/sharecard.mjs`): a "Your result" box gives your alliance record for this
+war ("My record: kept 2, broke 1 · 0 matches → 67% · 1 match"). The result card's text and its 1200×630 picture carry
+the same record. The challenge link is unchanged (`?war=1&seed=N`).
 
 **Last polish before "demo done"** (demo-polish, owner's "go with the recommendations"): a first place at time-up is a
-win, and the result headline says "Victory (time's up)" (any other rank at time-up still reads "Time's up"). When a
-winner's alliance promises came to more than 100 %, the pot settlement adds "Your promises came to 105%, so they were
-scaled." (another winner's by its name) — the rule itself is unchanged: the promises are paid scaled, and such a
-winner may take 0. The diplomacy card never stands taller than the screen: it scrolls inside with Close in sight, and
-on a phone held sideways (667x375) it is wider, so an alliance can be offered there too. The War tag's tooltip reads
-"A free practice war that runs in your browser." On a phone the next-step button shows its whole label on two lines
-with the count as "+4", and when a world council decides the match its banner stands at the bottom edge, off the
-result headline.
+win, and the result headline says "Victory (time's up)" (any other rank at time-up still reads "Time's up"). The
+diplomacy card never stands taller than the screen: it scrolls inside with Close in sight, and on a phone held sideways
+(667x375) it is wider, so an alliance can be offered there too. The War tag's tooltip reads "A free practice war that
+runs in your browser." On a phone the next-step button shows its whole label on two lines with the count as "+4", and
+when a world council decides the match its banner stands at the bottom edge, off the result headline.
 Japanese: [PLAY-DEMO.ja.md](PLAY-DEMO.ja.md). How the demo is built and hosted: [permutation-gateway/demo/README.md](../../permutation-gateway/demo/README.md).
 
 Matches main as of 2026-12-10 (main 83cc44516, through #692, merge trains 1–19: #389, #392, #421, #426, #429, #432, #433, #436, #440, #444, #446, #448, #450, #454, #455, #458, #462, #463, #465, #466, #469, #476, then #480, #484, #485, #488, #489, #492, #493, #496, #500, #502, #504, #508, #511, #513, #515, #517, #525, #526, #531, #532, #536, #544, then #565, #572, #578, #581, #594, #595, #604, #613, #619, #620, then #507, #512, #514, #530, #535, #632, #630, #631, #641, #643, #647, #646, #625, #626, #634, #649, #652, #654, then #661 are in; §5c and §5d describe the tile looks, the water, the sea, the weather, the big buildings and the battle playback (#579, #613, #622, #625, #629, #631, #634, #643, #649, #652); train 13 (#660: #659, tests only) and train 15 (#664: #662, docs only) change nothing described here; train 14 (#663: #661 fix-lp83) is in section 2 "After the result", sections 3 and 3a and section 7a (the result screen's first focus on a short screen, "Your village is placed", the guide's count for a village by a lake, the map keys above the village bar on a wide screen); trains 16–19 (#676: #668, #665; #681: #669, #671, #670, #556, #568, #674, #666; #684: #503, #569, #588, #522, #537, #541, #542; #692: #677, #679, #682) are in sections 2, 2a, 2c, 3, 3a, 5a, 5b, 5c, 6 and 7a (the opening zoom, the goal card's title row, the nation sigils on the map marks, the Travelers button's rules, the turn's captions folded by village, the map's captions and name plates clear of the HUD and the goal card, the wait panel after the result, standing pieces cut at the fog's edge, the nation picker's taps on a phone held sideways, the leader figure's spot, the looks only you see, `?villagelife=on`, notices clear of the open drawer's buttons (#522), the first-building drawer at the build card and no great-work banner behind the result with effects off (#670); #668 and #671 are tests and a focus fix with nothing new to read here, #669 is docs only, #568 is local play only: PLAY-LOCAL.md); section 7a describes the keys, the goal card's and the drawer's keyboard focus and the result screen's (#458, #460, #462, #466, #469)). Every number below is read from the code:

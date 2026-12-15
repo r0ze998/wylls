@@ -149,7 +149,7 @@ export const WHY = {
     NoGoods: () => 'Not enough food in the village',
     BadPhrase: () => 'Pick a phrase',
     Over: () => 'The match is over',
-    BadShare: () => 'Pick a share: 20%, 35% or 50%',
+    BadShare: () => 'Pick 20%, 35% or 50%',
     VoteClosed: () => 'The exile vote is over',
   },
   ja: {
@@ -179,7 +179,7 @@ export const WHY = {
     NoGoods: () => '村の食料が足りません',
     BadPhrase: () => '定型句を選んでください',
     Over: () => '試合は終わりました',
-    BadShare: () => '取り分を20%・35%・50%から選んでください',
+    BadShare: () => '20%・35%・50%から選んでください',
     VoteClosed: () => '追放投票は終わりました',
   },
 };
