@@ -17,21 +17,24 @@
 // Pure: cardModel / cardText / pactStats take the facts; drawCard paints on a 2D context it is handed; the page's wiring
 // (clipboard, download, navigator.share) is warresult-hud.mjs.
 
-// (Pot PR 6, owner r0ze 2026-12-13 18:09 JST, inbox 2026-12-13-1809; spec ch.6 「12/13追加」 Pot PR 6 「結果カードのポットの行、
-//  「本番の卓なら」の1行と席の予約」) The card and the result screen gain, for the war's Demo USDC pot (screens/demopot.mjs):
-//    - the POT ROW: the player's payout (entry → payout, net) and the alliance shares the player paid or received;
+// (Pot PR 6, owner r0ze 2026-12-13 18:09 JST; spec ch.6 「12/13追加」 Pot PR 6; the amount is the PRIZE FROM WYLLS since owner
+//  r0ze 2026-12-15 22:39 — no entry, nobody pays in) The card and the result screen gain, for the war's prize
+//  (screens/demopot.mjs):
+//    - the PRIZE ROW: who received the prize, what the player received, and the alliance shares the player passed on or
+//      received — no entry, no "net", no minus sign on anything the player owns;
 //    - the player's ALLIANCE RECORD: kept / broke and the masked rate before → after (Pot PR 5 maskedRep / repHistory);
-//    - the one line 「本番の卓なら、これが本物のUSDC」 / "At a real table, this would be real USDC" (r0ze 18:09 allows
-//      "USDC" / "Demo USDC" here and in the pot UI ONLY — no wallet / connect / sign-up / chain / token word anywhere);
 //    - the SEAT RESERVATION button (Q-POT6-1 ★ a): a link to a page r0ze will supply — SEAT_URL below. Empty = no button.
 //      The demo collects nothing and sends nothing (no form, no e-mail, no request: the link just opens r0ze's page).
-//  FILMING MODE (?film=1, Pot PR 4): the pot row says "POT" numbers with no currency word; the real-table line and the
-//  seat button are left out. The War # (warhash.mjs) does not include the pot (Q-POT1-3 a).
+//  The Pot PR 6 line 「本番の卓なら、これが本物のUSDC」 / "At a real table, this would be real USDC" is GONE (2026-12-15: it
+//  implied a pooled real-money table). "Demo USDC" stays allowed here and in the prize UI only — no wallet / connect /
+//  sign-up / chain / token word anywhere.
+//  FILMING MODE (?film=1, Pot PR 4): the prize row says "PRIZE" numbers with no currency word; the seat button is left
+//  out. The War # (warhash.mjs) does not include the prize (Q-POT1-3 a).
 import { flowModel } from './potbox.mjs';
 import { usdc } from './pothud.mjs';
 
 /**
- * (Pot PR 6, Q-POT6-1 ★ a) The page "Reserve a seat at a real table" opens — r0ze's to set (one value; an https:// address).
+ * (Pot PR 6, Q-POT6-1 ★ a; reworded 2026-12-15, Q-OM-2) The page "Reserve a seat in the full game" opens — r0ze's to set (one value; an https:// address).
  * '' (the default): no button anywhere. Nothing is collected or sent by the demo either way.
  */
 export const SEAT_URL = '';
@@ -55,18 +58,17 @@ export const CARD_TEXT = {
     noAlly: 'No ally — I stood alone.',
     read: (k, of) => `Read the rulers: ${k}/${of}`,
     link: url => `Play the same war → ${url}`,
-    // (Pot PR 6) the pot row, the shares, the record, the real-table line, the seat button. `c`: the currency's naming.
-    pot: { demo: x => `Pot ${x} Demo USDC`, film: x => `POT ${x}` },
-    potMine: (pot, got, net) => `${pot} · I took ${got} (${net})`,
-    potOther: (pot, who, entry) => `${pot} · ${who} took it · my entry −${entry}`,
-    potShare: (pot, who, got, net) => `${pot} · ${who} took it · my share ${got} (${net})`,
+    // (Pot PR 6) the prize row, the shares, the record, the seat button. `pot`: the prize's head in the currency's naming.
+    pot: { demo: x => `Prize from Wylls: ${x} Demo USDC`, film: x => `PRIZE ${x}` },
+    potMine: (head, got) => `${head} → me ${got}`,
+    potOther: (head, who) => `${head} → ${who}`,
+    potShare: (head, who, got) => `${head} → ${who} · my share ${got}`,
     winners: k => `${k} winners`,
-    shareIn: (who, pct, amt) => `Ally share from ${who}: ${pct}% = +${amt}`,
-    shareOut: (who, pct, amt) => `Ally share to ${who}: ${pct}% = −${amt}`,
+    shareIn: (who, pct, amt) => `Ally share from ${who}: ${pct}% = ${amt}`,
+    shareOut: (who, pct, amt) => `Ally share to ${who}: ${pct}% = ${amt}`,
     rep: (kept, broke, from, to) => `My record: kept ${kept}, broke ${broke} · ${from} → ${to}`,
     repSide: (rate, k) => (Number.isInteger(rate) ? `${rate}% · ${k} match${k === 1 ? '' : 'es'}` : `${k} match${k === 1 ? '' : 'es'}`),
-    real: 'At a real table, this would be real USDC',
-    seat: 'Reserve a seat at a real table',
+    seat: 'Reserve a seat in the full game',
     seatNote: 'Opens a page outside the game. The game sends nothing.',
     mineH: 'Your result',
     // (the picture's own lines)
@@ -81,17 +83,16 @@ export const CARD_TEXT = {
     noAlly: '同盟相手なし — ひとりで戦った。',
     read: (k, of) => `君主の見破り：${k}/${of}`,
     link: url => `同じ戦争に挑む → ${url}`,
-    pot: { demo: x => `ポット ${x} Demo USDC`, film: x => `POT ${x}` },
-    potMine: (pot, got, net) => `${pot}・私の受け取り ${got}（${net}）`,
-    potOther: (pot, who, entry) => `${pot}・${who}が総取り・私の参加 −${entry}`,
-    potShare: (pot, who, got, net) => `${pot}・${who}が総取り・私の取り分 ${got}（${net}）`,
+    pot: { demo: x => `Wyllsが出す賞金：${x} Demo USDC`, film: x => `PRIZE ${x}` },
+    potMine: (head, got) => `${head} → 私 ${got}`,
+    potOther: (head, who) => `${head} → ${who}`,
+    potShare: (head, who, got) => `${head} → ${who}・私の取り分 ${got}`,
     winners: k => `勝者${k}国`,
-    shareIn: (who, pct, amt) => `同盟の取り分 ${who}から ${pct}%＝+${amt}`,
-    shareOut: (who, pct, amt) => `同盟の取り分 ${who}へ ${pct}%＝−${amt}`,
+    shareIn: (who, pct, amt) => `同盟の取り分 ${who}から ${pct}%＝${amt}`,
+    shareOut: (who, pct, amt) => `同盟の取り分 ${who}へ ${pct}%＝${amt}`,
     rep: (kept, broke, from, to) => `私の履行：守った ${kept}・破った ${broke}・${from} → ${to}`,
     repSide: (rate, k) => (Number.isInteger(rate) ? `${rate}%・${k}戦` : `${k}戦`),
-    real: '本番の卓なら、これが本物のUSDC',
-    seat: '本番の卓の席を予約',
+    seat: '本番のゲームの席を予約',
     seatNote: 'ゲームの外のページが開きます。ゲームからは何も送りません。',
     mineH: 'あなたの結果',
     pic: { rulers: (k, of) => `君主の見破り ${k}/${of}`, turns: n => `${n}ターン`, play: '同じ戦争に挑む' },
@@ -145,14 +146,15 @@ export function cardModel({ l = 'en', no, turns, turnSecs = 12, nation, rank, be
 }
 
 /**
- * (Pot PR 6) The player's side of the paid pot (screens/demopot.mjs potRecord, state 'paid'), or null: `{total, entry, got,
- * net, mine, winners, shareIn: [{nation, pct, amt}], shareOut: [...]}` — amounts in base units; the shares as Pot PR 4's flow
- * moved them (potbox.mjs flowModel: a winner's promises over 100 % scaled, Q-POT2-1 ★). `got`/`net`: the record's own.
+ * (Pot PR 6) The player's side of the paid prize (screens/demopot.mjs prizeRecord, state 'paid'), or null: `{total, got,
+ * mine, winners, shareIn: [{nation, pct, amt}], shareOut: [...]}` — amounts in base units; the shares as Pot PR 4's flow
+ * moved them (potbox.mjs flowModel: a winner's promises over 100 % scaled, Q-POT2-1 ★). `got`: the record's own. There is
+ * no entry and no net: nobody paid anything in.
  */
-export function potCard(pot, me) {
-  const fm = flowModel(pot);
-  if (!fm || !Number.isInteger(me) || me < 0 || me >= pot.paid.length) return null;
-  return { total: pot.total, entry: pot.stakes?.[me] ?? 0, got: pot.paid[me], net: pot.net?.[me] ?? pot.paid[me] - (pot.stakes?.[me] ?? 0), mine: fm.winners.some(w => w.nation === me),
+export function potCard(prize, me) {
+  const fm = flowModel(prize);
+  if (!fm || !Number.isInteger(me) || me < 0 || me >= prize.paid.length) return null;
+  return { total: prize.total, got: prize.paid[me], mine: fm.winners.some(w => w.nation === me),
     winners: fm.winners.map(w => w.nation),
     shareIn: fm.moves.filter(x => x.to === me).map(x => ({ nation: x.from, pct: x.pct, amt: x.amt })),
     shareOut: fm.moves.filter(x => x.from === me).map(x => ({ nation: x.to, pct: x.pct, amt: x.amt })) };
@@ -170,14 +172,14 @@ export function repCard(row, hist) {
   return { kept: row?.fulfilled ?? 0, broke: row?.broke ?? 0, from: side(hist.from), to: side(hist.to) };
 }
 
-/** (Pot PR 6) The pot row's lines (plain text): the payout line, then a line per share paid or received. [] without a pot. */
+/** (Pot PR 6) The prize row's lines (plain text): who received the prize (and the player's part), then a line per share passed on or received. [] without a prize. */
 export function potLines(m) {
   const p = m.pot, name = n => m.names?.[n] ?? String(n);
   if (!p) return [];
   const t = words(m.l), head = (m.film ? t.pot.film : t.pot.demo)(usdc(p.total)), who = p.winners.length > 1 ? t.winners(p.winners.length) : name(p.winners[0]);
-  const first = p.mine ? t.potMine(head, usdc(p.got), usdc(p.net, { sign: true }))
-    : p.got > 0 ? t.potShare(head, who, usdc(p.got), usdc(p.net, { sign: true }))
-      : t.potOther(head, who, usdc(p.entry));
+  const first = p.mine ? t.potMine(head, usdc(p.got))
+    : p.got > 0 ? t.potShare(head, who, usdc(p.got))
+      : t.potOther(head, who);
   return [first, ...p.shareIn.map(x => t.shareIn(name(x.nation), x.pct, usdc(x.amt))), ...p.shareOut.map(x => t.shareOut(name(x.nation), x.pct, usdc(x.amt)))];
 }
 /** (Pot PR 6) The record's line (plain text), or '' without one. */
@@ -187,16 +189,12 @@ export function repLine(m) {
   const t = words(m.l), side = x => t.repSide(x.matches > 0 ? x.rate : null, x.matches);
   return t.rep(r.kept, r.broke, side(r.from), side(r.to));
 }
-/** (Pot PR 6) The real-table line, or '' (no pot, or filming mode). */
-export const realLine = m => (m.pot && !m.film ? words(m.l).real : '');
-
 /** The text card, its lines joined by "\n" (no trailing space; the link last). */
 export function cardText(m) {
   const t = words(m.l), lines = [t.title(m.no, clockOf(m.secs)), t.ruled(m.nation, m.rank, m.best), t.pacts(m.stats.pacts, m.stats.kept, m.stats.betrayed)];
-  // (Pot PR 6) the record, the pot row, the real-table line (each only when there is one)
+  // (Pot PR 6) the record, the prize row (each only when there is one)
   if (m.rep) lines.push(repLine(m));
   lines.push(...potLines(m));
-  if (realLine(m)) lines.push(realLine(m));
   if (m.ally) {
     lines.push(t.ally(m.ally.name, m.ally.guess));
     if (m.ally.truth) lines.push(t.allyWas(m.ally.name, m.ally.truth));
@@ -229,8 +227,8 @@ export function drawCard(ctx, m, { flag = null, fill = '#8a6a1c', font = 'system
   ctx.font = `500 ${packed ? 28 : 32}px ${font}`;
   ctx.fillText(t.pacts(m.stats.pacts, m.stats.kept, m.stats.betrayed), x0, packed ? 240 : 252, W - x0 - 60);
   ctx.fillText(t.pic.rulers(m.score.correct, m.score.of), x0, packed ? 278 : 300, W - x0 - 60);
-  // (Pot PR 6) with the pot row / the record the lower half is packed tighter: the record under the score, the ally
-  // lines, then the pot row in a band of its own (its shares beside it), the real-table line under it (not filming)
+  // (Pot PR 6) with the prize row / the record the lower half is packed tighter: the record under the score, the ally
+  // lines, then the prize row in a band of its own (its shares beside it)
   if (m.rep) { ctx.fillStyle = '#1f4d44'; ctx.font = `600 24px ${font}`; ctx.fillText(repLine(m), x0, 316, W - x0 - 60); }
   ctx.font = `400 ${packed ? 24 : 28}px ${font}`; ctx.fillStyle = '#3a3a30';
   const allyLines = m.ally ? [t.ally(m.ally.name, m.ally.guess), ...(m.ally.truth ? [t.allyWas(m.ally.name, m.ally.truth)] : [])] : [t.noAlly];
@@ -240,13 +238,11 @@ export function drawCard(ctx, m, { flag = null, fill = '#8a6a1c', font = 'system
     const py = 348 + allyLines.length * 30;
     ctx.fillStyle = 'rgba(201,162,74,.22)'; ctx.fillRect(44, py, W - 88, 58);
     // (demo-polish B-1) EVERY share line is drawn — the picture's numbers must add up like the card's text: one or two
-    // beside the pot row as before; three or more (up to six: a line per other nation) in two columns of three, smaller.
+    // beside the prize row as before; three or more (up to six: a line per other nation) in two columns of three, smaller.
     const sh = pl.slice(1), cols = sh.length > 2;
     ctx.fillStyle = '#5a4410'; ctx.font = `800 ${cols ? 24 : 28}px ${font}`; ctx.fillText(pl[0], 60, py + (cols ? 37 : 38), !sh.length ? W - 120 : cols ? 525 : 560);
     if (cols) { ctx.font = `500 16px ${font}`; sh.forEach((s, i) => ctx.fillText(s, 600 + (i % 2) * 278, py + (sh.length > 4 ? 17 : 26) + Math.floor(i / 2) * 18, 268)); }
     else if (sh.length) { ctx.font = `500 20px ${font}`; sh.forEach((s, i) => ctx.fillText(s, 640, py + (sh.length > 1 ? 24 + i * 24 : 36), W - 700)); }
-    const rl = realLine(m);
-    if (rl) { ctx.fillStyle = '#3a3a30'; ctx.font = `italic 500 22px ${font}`; ctx.fillText(rl, 60, py + 86, W - 120); }
   }
   // the mini timeline
   const ax = 80, bx = W - 80, ay = packed ? 552 : 520, span = Math.max(1, m.matchBells || 75), xs = T => ax + (bx - ax) * Math.min(1, Math.max(0, T / span));
@@ -271,19 +267,18 @@ export const cardFileName = m => `wylls-war-${m.no}.png`;
 
 const escH = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 /**
- * (Pot PR 6) The result screen's "Your result" box (HTML; '' without a pot and a record): the pot row (data-pot="mine" —
- * the one place, with the other pot elements, the checks let "Demo USDC" stand), the record, the real-table line
- * (data-pot="real") and the seat button — an <a> to `seat` (seatHref(SEAT_URL)) opened in a new tab, no referrer, nothing
- * sent; left out while SEAT_URL is empty. Filming mode: POT numbers, no real-table line, no seat button.
+ * (Pot PR 6) The result screen's "Your result" box (HTML; '' without a prize and a record): the prize row (data-pot="mine"
+ * — the one place, with the other prize elements, the checks let "Demo USDC" stand), the record and the seat button — an
+ * <a> to `seat` (seatHref(SEAT_URL)) opened in a new tab, no referrer, nothing sent; left out while SEAT_URL is empty.
+ * Filming mode: PRIZE numbers, no seat button.
  */
 export function mineHtml(m, { seat = seatHref() } = {}) {
   if (!m?.pot && !m?.rep) return '';
-  const t = words(m.l), pl = potLines(m), p = m.pot, r = m.rep, rl = realLine(m), href = !m.film && p ? seat : null;
-  const potP = p ? `<p class="dw-yours-pot" data-pot="mine" data-pot-got="${p.got}" data-pot-net="${p.net}" data-pot-in="${p.shareIn.map(x => `${x.nation}:${x.pct}:${x.amt}`).join(' ')}" data-pot-out="${p.shareOut.map(x => `${x.nation}:${x.pct}:${x.amt}`).join(' ')}"${m.film ? ' data-film="1"' : ''}><b>${escH(pl[0])}</b>${pl.slice(1).map(x => `<span>${escH(x)}</span>`).join('')}</p>` : '';
+  const t = words(m.l), pl = potLines(m), p = m.pot, r = m.rep, href = !m.film && p ? seat : null;
+  const potP = p ? `<p class="dw-yours-pot" data-pot="mine" data-pot-got="${p.got}" data-pot-in="${p.shareIn.map(x => `${x.nation}:${x.pct}:${x.amt}`).join(' ')}" data-pot-out="${p.shareOut.map(x => `${x.nation}:${x.pct}:${x.amt}`).join(' ')}"${m.film ? ' data-film="1"' : ''}><b>${escH(pl[0])}</b>${pl.slice(1).map(x => `<span>${escH(x)}</span>`).join('')}</p>` : '';
   const repP = r ? `<p class="dw-yours-rep" data-rep-kept="${r.kept}" data-rep-broke="${r.broke}" data-rep-from="${r.from.matches > 0 && Number.isInteger(r.from.rate) ? r.from.rate : ''}/${r.from.matches}" data-rep-to="${r.to.matches > 0 && Number.isInteger(r.to.rate) ? r.to.rate : ''}/${r.to.matches}">${escH(repLine(m))}</p>` : '';
-  const realP = rl ? `<p class="dw-real" data-pot="real">${escH(rl)}</p>` : '';
   const seatA = href ? `<p class="dw-seat"><a href="${escH(href)}" target="_blank" rel="noopener noreferrer" data-dw-seat="1">${escH(t.seat)}</a> <small>${escH(t.seatNote)}</small></p>` : '';
-  return `<section class="dw-yours" data-dw-yours="1" aria-labelledby="dw-yours-h"><h3 id="dw-yours-h">${escH(t.mineH)}</h3>${potP}${repP}${realP}${seatA}</section>`;
+  return `<section class="dw-yours" data-dw-yours="1" aria-labelledby="dw-yours-h"><h3 id="dw-yours-h">${escH(t.mineH)}</h3>${potP}${repP}${seatA}</section>`;
 }
 /** (Pot PR 6) The box's CSS (the result screen's lazy chunk adds it once). */
 export const MINE_CSS = `#demo-result .dw-yours{margin:10px 0 0;padding:8px 10px;border:1.5px solid rgba(201,162,74,.55);border-radius:8px;background:rgba(201,162,74,.08)}
@@ -292,5 +287,4 @@ export const MINE_CSS = `#demo-result .dw-yours{margin:10px 0 0;padding:8px 10px
 #demo-result .dw-yours-pot b{display:block}
 #demo-result .dw-yours-pot span{display:block;font-size:.92em}
 #demo-result .dw-yours-rep{color:#1f4d44;font-weight:600}
-#demo-result .dw-real{font-style:italic;opacity:.9}
 #demo-result .dw-seat a{font-weight:700}`;

@@ -205,7 +205,7 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs = null }) {
     for (const o of [...PACT.offers]) {
       if (o.to !== n || b < o.bell + PE.replyDelay(pick(2, 'pact-delay', o.id, o.bell))) continue;
       const id = S.personas[n], L = stopping(n);
-      // (Pot PR 3: the share weighed against winner-takes-all, with the proposer's SHOWN rate — the masked card's number)
+      // (Pot PR 3: the share weighed against going alone for the whole prize, with the proposer's SHOWN rate — the masked card's number)
       const P = S.pot, base = { kind: o.kind, opinion: PE.opinionOf(S.minds, n, o.from), roll: roll(2 * PE.ROLL + 1, 'yes', o.id) - PE.ROLL, leader: L, stop: L !== null, from: o.from, strongest: strongest(n), T, share: o.share ?? null };
       const yes = PE.wantsAccept(id, { ...base, rate: P.shown[o.from], pSelf: P.win[n], pFrom: P.win[o.from], pay: P.pay });
       const r = PA.answer(PACT, { id: o.id, by: n, yes, bell: b });
@@ -284,7 +284,7 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs = null }) {
     for (const x of S.intents.filter(y => y.at <= b)) {
       S.intents.splice(S.intents.indexOf(x), 1);
       if (x.what === 'offer') {
-        // (Pot PR 3: the persona's share for this target — its value against winner-takes-all, the target's shown rate — three
+        // (Pot PR 3: the persona's share for this target — its value against going alone for the whole prize, the target's shown rate — three
         //  seeded rolls an offer, demopersona shareOffer)
         const P = S.pot, so = x.kind === 'ally' ? PE.shareOffer(S.personas[x.from], { pSelf: P.win[x.from], pTo: P.win[x.to], rateTo: P.shown[x.to], pay: P.pay, rolls: [0, 1, 2].map(i => roll(101, 'share', x.from, x.to, b, i)) }) : null;
         const share = so ? so.share : null;

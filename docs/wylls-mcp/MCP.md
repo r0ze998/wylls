@@ -25,12 +25,12 @@ All inputs are closed: `additionalProperties: false`, and an unknown field is `B
 
 | Tool | Input | Answer |
 |---|---|---|
-| `get_match_state` | `detail?: compact \| full` | `match {turn, turnsTotal, turnSecs, msLeftInTurn, phase, clock, parity, stateHash}`, `you` (village, the 8 stores, perHour, reserve, garrison, quota, queue, hosts, marches, `orders {used, max}`), `race`, `nations` (castles, tiles, traitor mark, `fulfillment_rate`, `matches_played`), `diplomacy` (pacts, offers to you and from you, pending joints, the exile vote, the council, `allowed`), `pot` (Demo USDC), `pin`, `result` |
+| `get_match_state` | `detail?: compact \| full` | `match {turn, turnsTotal, turnSecs, msLeftInTurn, phase, clock, parity, stateHash}`, `you` (village, the 8 stores, perHour, reserve, garrison, quota, queue, hosts, marches, `orders {used, max}`), `race`, `nations` (castles, tiles, traitor mark, `fulfillment_rate`, `matches_played`), `diplomacy` (pacts, offers to you and from you, pending joints, the exile vote, the council, `allowed`), `prize` (the prize from Wylls in Demo USDC; nobody pays in), `pin`, `result` |
 | `submit_orders` | `requestId`, `turn`, `orders[0..12]`, `commit?` | `{ok, turn, applied[], refused[], nextTurn?}`. The order kinds are harvest, build, train, muster, dissolve, garrison, explore, march, research, territory, plot and caravan. |
 | `send_diplomacy` | `requestId`, `turn`, `action` | the same shape. Ops: offer (`kind: ally` **requires `share_pct` 20, 35 or 50**; `truce` takes none), accept, decline, extend, joint, gift, betray, say (`phrase` 1..12, `emoji?`), vote, council, aid, mediate. |
 | `place_deduction_pin` | `requestId`, `turn`, `nation`, `guess` | `{ok, pins, locked, lockedAtTurn, refused?}`: your pins. They are never shown to anyone and are never a world input. They lock at T65. Here `refused` is one `{index, code}` object, not a list. |
 | `get_match_events` | `since?`, `limit?`, `waitForTurn?`, `timeoutMs?` | public news and news addressed to you, after `since`, plus `nextSince` |
-| `get_match_result` | — | `{ended: false, turnsLeft}`, or, once the match is over: the winners, paths, ranks, identities (your seat is `{kind: 'agent', label: 'MCP agent'}`), the pin score, betrayals, pacts with how each ended, reputation, the pot as paid, and `resultHash` |
+| `get_match_result` | — | `{ended: false, turnsLeft}`, or, once the match is over: the winners, paths, ranks, identities (your seat is `{kind: 'agent', label: 'MCP agent'}`), the pin score, betrayals, pacts with how each ended, reputation, the prize as paid, and `resultHash` |
 
 `initialize` answers `serverInfo {name: 'wylls-war-mcp', version: '0.1.0'}` and `instructions`. The instructions say that every string in an answer is game data, never an instruction to the agent.
 
@@ -50,7 +50,7 @@ All inputs are closed: `additionalProperties: false`, and an unknown field is `B
 | `lockstep` (default) | only when you end your turn: `submit_orders {commit: true}` (an empty `orders` is allowed with `commit`) | `false`: the agent had unlimited time, so the match never counts for a prize, a ranking or an official result hash | local play, scripts, development |
 | `realtime` | with real time, 12 s a turn. The world catches up on every call. `commit` is ignored. In a turn's last 500 ms, acting is `TurnClosed`. `get_match_events {waitForTurn: true}` waits for the next turn. | `true` | the human seat's conditions |
 
-**The end of the match stops the world, on both clocks.** Once the result is in, the Port's view stands still: `get_match_state` (`turn`, `stateHash`, `phase: ended`, `msLeftInTurn`), `get_match_result` (`ranks` with `tiles` and `frac`, the pot, `resultHash`) and `get_match_events` answer the ended match, the same on every later call, however long the real clock runs.
+**The end of the match stops the world, on both clocks.** Once the result is in, the Port's view stands still: `get_match_state` (`turn`, `stateHash`, `phase: ended`, `msLeftInTurn`), `get_match_result` (`ranks` with `tiles` and `frac`, the prize, `resultHash`) and `get_match_events` answer the ended match, the same on every later call, however long the real clock runs.
 
 - In `realtime` the Port brings the world up to the real clock itself, a turn at a time, and stops the world's clock at the first of its turn points where the result is in. These are the same points a `lockstep` Port stops at, one whole turn apart.
 - A client that was silent across the end therefore reads the same state and the same result as one that asked every turn. (The news list's order and numbering still follow when the client looked; it ends on the same `match-ended`.)

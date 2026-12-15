@@ -214,9 +214,10 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   //  goal; off in every other world, whose rules are what they were. `war`: true, or an object over DEMO_WAR)
   const WAR = war && goal && nations && territory ? DW.warRules(war) : null;
   if (WAR) { camps = false; travelers = false; }
-  // (Pot PR 1, owner r0ze 2026-12-13 18:09: the war's Demo USDC pot — demopot.mjs DEMO_POT, `war.pot` an object over it for a
-  //  measurement. Read from the result only (goalRecord `pot`): nothing of the world reads it back, so who wins is untouched)
-  const POT = WAR ? DP.potRules(WAR.pot) : null;
+  // (owner r0ze 2026-12-15 22:39: the war's prize from Wylls — demopot.mjs DEMO_PRIZE, `war.prize` an object over it for a
+  //  measurement; no entry, nobody pays in. Read from the result only (goalRecord `prize`): nothing of the world reads it
+  //  back, so who wins is untouched)
+  const PRIZE = WAR ? DP.prizeRules(WAR.prize) : null;
   /** A path's options: the war's overrides (WAR[key]) under the caller's own object; without war, the caller's option as it was. */
   /** (solo-war-p1, Q-SW1-1 ★) The turns an AI nation's own win path starts late in this match: 0..WAR.paceJitter from the
    *  world seed (each seed another match); 0 without war. */
@@ -1461,9 +1462,9 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       paths: WP.WIN_PATHS.filter(p => p.key === 'territory' || (p.key === 'science' && SCI) || (p.key === 'economy' && ECO) || (p.key === 'exploration' && EXP) || (p.key === 'diplomacy' && DIP)).map(p => p.key), favours: WP.NATION_PATHS.map(x => x.path),
       ...(DIP ? { diplomacy: diploRecord(b) } : {}),
       ...(WAR ? { war: DW.warRecord(WAR, b, GOAL.posted, WAR_ST.guardsLeft) } : {}),
-      // (Pot PR 1: the pot — each seat's entry, the bonus, and once judged who was paid what; display only)
+      // (the prize from Wylls — and once judged who received what; display only; nobody pays anything in)
       // (Pot PR 2: the alliances still standing when the result is applied pass their shares — an ending in the turn after the winning turn voids, Q-VPOT2-1 (a); pactworld.mjs shares, demopot.mjs applyShares)
-      ...(POT ? { pot: DP.potRecord(POT, GOAL.result, { shares: PACT?.shares() ?? [] }) } : {}),
+      ...(PRIZE ? { prize: DP.prizeRecord(PRIZE, GOAL.result, { shares: PACT?.shares() ?? [] }) } : {}),
       // (solo-war-p2: the pacts — who is allied, offers, joint attacks, marks; the page's pact buttons read it)
       ...(PACT ? { pact: PACT.record(b) } : {}),
       ...(MC ? { mapChanges: MC.record(t) } : {}),

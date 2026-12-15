@@ -33,7 +33,7 @@ import { tally } from '../../screens/demopact.mjs';
 import { threatsOf, repHistory } from '../../screens/demopersona.mjs';
 // (Pot PR 5: the masks — the strip / pact card's masked seats are warpact-hud.mjs's; the Mask-Off's fronts use the same drawing)
 import { MASK_CSS } from './warmask.mjs';
-// (Pot PR 4: the winner-takes-all flow in the pot row — potbox.mjs, pure; its runner and style potbox-hud.mjs)
+// (Pot PR 4: the prize's flow in the prize row — potbox.mjs, pure; its runner and style potbox-hud.mjs)
 import { flowModel, flowHtml } from './potbox.mjs';
 import { flowRun, potCss } from './potbox-hud.mjs';
 import { filmOn } from './pothud.mjs';
@@ -341,7 +341,7 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     // (Pot PR 5) every seat's alliance record through the war: the record's simulated past + this war's ended alliances
     const hist = g.pact?.rep ? repHistory(g.pact.rep, f.log, { posted: g.posted, end: g.result.bell }) : null;
     const rm = revealModel({ me, personas: f.personas, rulers: g.pact?.rulers ?? null, guess, log: f.log, hist });
-    const events = timelineModel({ me, log: f.log, frames: f.frames, castles: g.castles, result: g.result, posted: g.posted, hist, pot: g.pot });
+    const events = timelineModel({ me, log: f.log, frames: f.frames, castles: g.castles, result: g.result, posted: g.posted, hist, pot: g.prize });
     box.classList.add('dr-war');
     box.dataset.dwScore = `${rm.score.correct}/${rm.score.of}`;
     const card = box.querySelector('.dr-card'), h2 = card?.querySelector('#demo-result-title'), note = card?.querySelector('.dr-note'), acts = card?.querySelector('.dr-acts');
@@ -355,7 +355,7 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     const stand = grid.querySelector('.dw-standing');
     for (const el of part2) stand.appendChild(el);
     // (Pot PR 4) the pot row's flow: the pot → its winners → each share → its ally → the final amounts (from the record)
-    const potRow = stand.querySelector('.dr-pot'), fm = flowModel(g.pot);
+    const potRow = stand.querySelector('.dr-pot'), fm = flowModel(g.prize);
     if (potRow && fm) { potCss(doc); potRow.insertAdjacentHTML('afterend', flowHtml(fm, { l, name, me, film: filmOn(win.location?.search ?? ''), fill: deps.fill ?? [] })); }
     h2.after(grid);
     grid.querySelector('.dw-reveal')?.insertAdjacentHTML('afterbegin', `<button type="button" class="dw-skip" data-dw="skip">${esc(t.skip)}</button>`);
@@ -372,8 +372,8 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     runs = [reveal, line, lapse, flow];
     // (victory-moments) the winning path's moment first (victorymoment.mjs, fetched now), then the parts as before
     moment(box, () => { reveal.start(() => line.start(() => lapse.start())); flow.start(); });
-    // (Pot PR 6) "Your result": the pot row (payout, shares paid / received), the record before → after, the real-table
-    // line and the seat button — under the pot's flow (or the standings' head when there is no flow)
+    // (Pot PR 6) "Your result": the prize row (what you received, shares passed / received), the record before → after
+    // and the seat button — under the prize's flow (or the standings' head when there is no flow)
     const film = filmOn(win.location?.search ?? ''), mine = mineParts(f, hist, film, l);
     const mineAt = stand.querySelector('.pf') ?? potRow;
     if (mineAt) mineAt.insertAdjacentHTML('afterend', mineHtml(mine));
@@ -429,7 +429,7 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
   }
   /** (Pot PR 6) The card's pot and record facts for the player (`{pot, rep, film, names, l}` — a partial cardModel). */
   function mineParts(f, hist, film, l) {
-    const me = g.player, pot = potCard(g.pot, me);
+    const me = g.player, pot = potCard(g.prize, me);
     let row = null;
     try { row = tally(f.log, { over: true })[me] ?? null; } catch { row = null; }
     const rep = repCard(row, hist?.[me] ?? null), names = [0, 1, 2, 3, 4, 5].map(n => name(n));

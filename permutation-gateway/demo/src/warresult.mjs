@@ -12,10 +12,11 @@
 import { pinOf, score, allyOf, optionWord, schemeOf } from './guesspin.mjs';
 import { PERSONA_IDS } from '../../screens/demopersona.mjs';
 // (Pot PR 5: the Mask-Off — the masked fronts (warmask.mjs), the alliance-rate changes (demopersona.mjs repHistory, passed in
-//  as `hist`), the pot's story on the timeline: shares made / void / ended, the pot taken and the shares paid (potbox.mjs))
+//  as `hist`), the prize's story on the timeline: shares made / void / ended, the prize from Wylls received and the shares
+//  paid (potbox.mjs))
 import { maskSvg, repLong } from './warmask.mjs';
 import { movesOf } from './potbox.mjs';
-import { splitPot } from '../../screens/demopot.mjs';
+import { splitPrize } from '../../screens/demopot.mjs';
 import { usdc } from './pothud.mjs';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -41,7 +42,7 @@ export const RESULT_TEXT = {
     guess: o => `Your guess: ${o}`, noGuess: 'No guess', right: 'right', wrong: 'wrong', none: 'no guess',
     ally: 'your ally', missing: p => `Not in this war: ${p}`,
     score: (s) => `Read the rulers: ${s.correct}/${s.of}${s.allyHit ? ' · your ally guessed right +1' : ''} — ${s.points} point${s.points === 1 ? '' : 's'}`,
-    skip: 'Skip', timeline: 'The pot\'s story: pacts, shares and betrayals', lapse: 'Territory, turn by turn', turn: (k, of) => `Turn ${k} / ${of}`, replay: 'Replay',
+    skip: 'Skip', timeline: 'The prize\'s story: pacts, shares and betrayals', lapse: 'Territory, turn by turn', turn: (k, of) => `Turn ${k} / ${of}`, replay: 'Replay',
     events: k => `All events (${k})`, hide: 'Hide events', noEvents: 'No pact, betrayal or castle change in this war.',
     sameWar: 'Same war again', newWar: 'New war', tiles: k => `${k} tile${k === 1 ? '' : 's'}`,
     ev: {
@@ -66,7 +67,7 @@ export const RESULT_TEXT = {
     guess: o => `あなたの推理：${o}`, noGuess: '推理なし', right: '的中', wrong: 'はずれ', none: '推理なし',
     ally: '同盟相手', missing: p => `この戦争にいなかった性格：${p}`,
     score: (s) => `見破り：${s.of}カ国中${s.correct}カ国${s.allyHit ? '・同盟相手を的中 +1' : ''}（${s.points}点）`,
-    skip: 'スキップ', timeline: 'ポットの流れの年表：同盟・取り分・裏切り', lapse: '領土の移り変わり', turn: (k, of) => `${k} / ${of}ターン`, replay: 'もう一度',
+    skip: 'スキップ', timeline: '賞金の流れの年表：同盟・取り分・裏切り', lapse: '領土の移り変わり', turn: (k, of) => `${k} / ${of}ターン`, replay: 'もう一度',
     events: k => `すべての出来事（${k}）`, hide: '閉じる', noEvents: 'この戦争では同盟・裏切り・旗城の移り変わりはありませんでした。',
     sameWar: '同じ条件で再戦', newWar: '新しい戦争', tiles: k => `${k}タイル`,
     ev: {
@@ -86,12 +87,12 @@ const rateWord = r => (Number.isInteger(r?.rate) ? `${r.rate}%` : '—');
 /** (verify-pot-stack-4-6) A betrayal's rate words are said only when the betrayer HAS a rate on one side at least: the player's
  *  own seat has none during the war (0 matches, Q-POT5-5 a), and "Cinder: — → —" says nothing. */
 const rated = e => !!e?.rate && (Number.isInteger(e.rate.from?.rate) || Number.isInteger(e.rate.to?.rate));
-/** The result's pot words: " — took the pot (100); shares paid: A → B 35% (35)" — bare numbers, no currency word (filming mode too). */
+/** The result's prize words: " — won the prize from Wylls (100); shares paid: A → B 35% (35)" — bare numbers, no currency word (filming mode too). */
 function potWords(p, l) {
   if (!p || !p.winners?.length) return '';
   const nm = p.name ?? (n => String(n)), who = p.winners.map(nm).join(l === 'en' ? ' and ' : '・');
   const paid = p.moves.map(x => `${nm(x.from)} → ${nm(x.to)} ${x.pct}% (${usdc(x.amt)})`).join(l === 'en' ? ', ' : '、');
-  return l === 'en' ? ` — ${who} took the pot (${usdc(p.total)})${paid ? `; shares paid: ${paid}` : ''}` : `。${who}がポット（${usdc(p.total)}）を総取り${paid ? `。取り分の支払い：${paid}` : ''}`;
+  return l === 'en' ? ` — ${who} won the prize from Wylls (${usdc(p.total)})${paid ? `; shares paid: ${paid}` : ''}` : `。${who}がWyllsの賞金（${usdc(p.total)}）を獲得${paid ? `。取り分の支払い：${paid}` : ''}`;
 }
 /** Each event kind's mark: a SHAPE of its own (never colour alone). */
 export const EVENT_MARKS = Object.freeze({ pact: '∞', truce: '∥', extend: '↻', 'joint-came': '◎', 'joint-missed': '✕', betray: '†', expire: '⌛', exiled: '⛓', 'last-bell': '🔔', near: '▲', check: '‼', castle: '⚑', retake: '⚑', result: '★' });
@@ -159,8 +160,8 @@ export function timelineModel({ me, log = [], frames = null, castles = [], resul
   });
   if (result) {
     const win = result.paths?.[0];
-    // (Pot PR 5: the result says who took the pot and the shares it paid — the record's pot, potbox.mjs movesOf)
-    const pm = pot && pot.state === 'paid' && pot.winners?.length ? { winners: [...pot.winners], total: pot.total, moves: movesOf(splitPot(pot.total, pot.winners, pot.paid.length), pot.shares ?? []) } : null;
+    // (Pot PR 5: the result says who received the prize and the shares it paid — the record's prize, potbox.mjs movesOf)
+    const pm = pot && pot.state === 'paid' && pot.winners?.length ? { winners: [...pot.winners], total: pot.total, moves: movesOf(splitPrize(pot.total, pot.winners, pot.paid.length), pot.shares ?? []) } : null;
     push(T(result.bell), 'result', (win?.nations ?? result.nations ?? [])[0] ?? null, null, result.timeout ? null : win?.path ?? null, pm ? { pot: pm } : null);
   }
   // (stable by turn: within a turn the log's own order, then the frames')

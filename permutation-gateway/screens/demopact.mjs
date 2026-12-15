@@ -36,8 +36,8 @@
 //                `giftEvery` turns a giver.
 //   say          a set phrase (PR 3's twelve) or an emoji to a nation, only logged.
 //   share        (Pot PR 2, spec ch.3 「1×3設計」, r0ze 2026-12-13) an ALLIANCE offer carries its share `share` ∈ SHARE_PCTS
-//                (20 / 35 / 50 — demopot.mjs; the old fixed 25 % is gone): if either ally wins the pot, the winner passes that
-//                share of its own payout to the other. The pact keeps it: an extension does not change it (re-offer after the
+//                (20 / 35 / 50 — demopot.mjs; the old fixed 25 % is gone): if either ally wins the prize (from Wylls), the winner
+//                passes that share of its part of the prize to the other. The pact keeps it: an extension does not change it (re-offer after the
 //                end to change it); a betrayal voids it; the last bell ends it with every pact. A truce / joint attack has none.
 //   fulfilment   (Pot PR 2, spec ch.3 「履行の数え方」) when an alliance ends — betrayal, the last bell, its end, the match's
 //                end — each member that did not betray it FULFILLED it; rate = fulfilled ÷ alliances formed (tally()).

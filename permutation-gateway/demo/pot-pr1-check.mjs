@@ -1,9 +1,9 @@
-// Pot PR 1 (owner r0ze 2026-12-13 18:09 JST, inbox 2026-12-13-1809): the war's Demo USDC pot on the BUILT page — headless
+// Pot PR 1 → the PRIZE FROM WYLLS (owner r0ze 2026-12-15 22:39 JST, inbox 2026-12-15-2239; no entry fee, nobody pays in): the war's prize on the BUILT page — headless
 // Chromium, MUTED twice over (the browser's --mute-audio via scripts/browser/muted.mjs, and the game's own sound, music and
 // bell off in localStorage before the page loads). Keyless as the other war checks: the page signs with its test Dev Wallet
 // in the browser (local / key-tests only, like solo-war-p1-check.mjs).
-//   1. at the start (before and after the village is placed): the card's pot line "Pot 100 Demo USDC · your entry 10 ·
-//      winner takes all" (JA: 「ポット 100 Demo USDC・あなたの参加 10・勝者が総取り」) and the world's record: open, 6 × 10 + 40;
+//   1. at the start (before and after the village is placed): the card's prize line "Prize from Wylls: 100 Demo USDC"
+//      (JA: 「Wyllsが出す賞金：100 Demo USDC」) and the world's record: open, 100 from Wylls, nobody owes anything;
 //   2. a full match to its result: the card's line names the payout, the result screen has the settlement line, the page
 //      agrees with the world's record (winners = the result's nations, every base unit paid);
 //   3. a time-up match (?war-rules=… slow paths): the first place(s) paid (Q-SW1-3);
@@ -83,14 +83,14 @@ async function finish(w, what) {
   check(w.problems.length === 0, `${what}: no console / page error${w.problems.length ? `: ${[...new Set(w.problems)].slice(0, 3).join(' | ')}` : ''}`);
   await w.context.close();
 }
-const OPEN_RE = JA ? /^ポット 100 Demo USDC・あなたの参加 10・勝者が総取り$/ : /^Pot 100 Demo USDC · your entry 10 · winner takes all$/;
+const OPEN_RE = JA ? /^Wyllsが出す賞金：100 Demo USDC$/ : /^Prize from Wylls: 100 Demo USDC$/;
 
 // ================================================================== 1–2. a full match
 {
   const w = await open('war=1'), { page } = w;
   check(await muteOk(page), 'the game\'s own sound and music are off (and the browser is --mute-audio)');
   const pre = await goal(page);
-  check(pre.pot?.state === 'open' && pre.pot.total === 100 * U && pre.pot.stakes.every(x => x === 10 * U) && pre.pot.stakes.length === 6, `before the village: the world's pot is open, 6 × 10 + 40 = 100 (${JSON.stringify({ state: pre.pot?.state, total: pre.pot?.total })})`);
+  check(pre.prize?.state === 'open' && pre.prize.total === 100 * U && pre.prize.from === 'wylls' && pre.prize.paid.every(x => x === 0) && !('stakes' in pre.prize), `before the village: the world's prize is open, 100 from Wylls, nobody owes anything (${JSON.stringify({ state: pre.prize?.state, total: pre.prize?.total })})`);
   const g0 = await join(page);
   check(!!g0, `joined as nation ${opt.nation} (${tag})`);
   await skipUntil(page, g => g.war && g.war.T >= 2, 10);
@@ -103,15 +103,15 @@ const OPEN_RE = JA ? /^ポット 100 Demo USDC・あなたの参加 10・勝者�
   await shot(page, '1-start-pot');
   const g = await skipUntil(page, x => !!x.result, 90);
   check(!!g.result, `the match decided at T${g.result ? g.result.bell - g.posted : '?'} (${g.result?.timeout ? 'time-up' : JSON.stringify(g.result?.paths)})`);
-  check(g.pot?.state === 'paid' && JSON.stringify(g.pot.winners) === JSON.stringify([...g.result.nations].sort((a, b) => a - b)) && g.pot.paid.reduce((a, b) => a + b, 0) === g.pot.total,
-    `the world's pot paid to the result's winners ${JSON.stringify(g.pot?.winners)} (paid ${JSON.stringify(g.pot?.paid)})`);
+  check(g.prize?.state === 'paid' && JSON.stringify(g.prize.winners) === JSON.stringify([...g.result.nations].sort((a, b) => a - b)) && g.prize.paid.reduce((a, b) => a + b, 0) === g.prize.total,
+    `the world's pot paid to the result's winners ${JSON.stringify(g.prize?.winners)} (paid ${JSON.stringify(g.prize?.paid)})`);
   await page.locator('#demo-result [data-pot="settle"]').waitFor({ state: 'attached', timeout: 30_000 }).catch(() => {});
   await sleep(1500);
   const v1 = await potView(page);
-  const mine = g.pot.paid[g.player];
+  const mine = g.prize.paid[g.player];
   check(v1.state === 'paid' && v1.got === mine, `the card's line after the result: "${v1.line}" (got ${v1.got} = world ${mine})`);
-  check(v1.settle !== null && v1.winners === g.pot.winners.join(' ') && v1.sgot === mine, `the result screen's settlement: "${v1.settle}"`);
-  check(JA ? /ポットの精算/.test(v1.settle ?? '') && /あなたの参加 10 → 受け取り/.test(v1.settle ?? '') : /Pot settlement/.test(v1.settle ?? '') && /Your entry 10 → payout/.test(v1.settle ?? ''), 'the settlement names the entry and the payout');
+  check(v1.settle !== null && v1.winners === g.prize.winners.join(' ') && v1.sgot === mine, `the result screen's settlement: "${v1.settle}"`);
+  check(JA ? /Wyllsが出す賞金/.test(v1.settle ?? '') && /あなたの受け取り/.test(v1.settle ?? '') && !/参加費|参加 \d|差し引き|総取り/.test(v1.settle ?? '') : /Prize from Wylls/.test(v1.settle ?? '') && /You received/.test(v1.settle ?? '') && !/entry|net|takes all|\bpot\b/i.test(v1.settle ?? ''), 'the prize line names what you received; no entry, no net');
   check(potClean(v1.line) && potClean(v1.settle) && !CRYPTO.test(v1.text), 'after the result: no crypto word but "Demo USDC" (and only in the pot elements)');
   // the settlement in view: scroll the result card to it
   await page.locator('#demo-result [data-pot="settle"]').scrollIntoViewIfNeeded().catch(() => {});
@@ -128,7 +128,7 @@ const OPEN_RE = JA ? /^ポット 100 Demo USDC・あなたの参加 10・勝者�
   check(!!(await join(page)), 'joined (time-up world)');
   const g = await skipUntil(page, x => !!x.result, 100);
   const first = (g.result?.ranks ?? []).filter(r => r.rank === 1).map(r => r.nation).sort((a, b) => a - b);
-  check(g.result?.timeout === true && JSON.stringify(g.pot?.winners) === JSON.stringify(first) && g.pot.timeout === true, `time-up: the first place(s) ${JSON.stringify(first)} paid (${JSON.stringify(g.pot?.paid)})`);
+  check(g.result?.timeout === true && JSON.stringify(g.prize?.winners) === JSON.stringify(first) && g.prize.timeout === true, `time-up: the first place(s) ${JSON.stringify(first)} paid (${JSON.stringify(g.prize?.paid)})`);
   await page.locator('#demo-result [data-pot="settle"]').waitFor({ state: 'attached', timeout: 30_000 }).catch(() => {});
   await sleep(1200);
   const v = await potView(page);
@@ -143,7 +143,7 @@ const OPEN_RE = JA ? /^ポット 100 Demo USDC・あなたの参加 10・勝者�
   const w = await open('classic=1'), { page } = w;
   await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 60_000 });
   const g = await goal(page);
-  check(g.pot === undefined && g.war === undefined, 'the classic world has no pot');
+  check(g.prize === undefined && g.war === undefined, 'the classic world has no prize');
   check(await page.locator('[data-pot]').count() === 0 && !/USDC/.test(await page.locator('body').innerText()), 'the classic page shows no pot and no USDC');
   await finish(w, 'classic');
 }
