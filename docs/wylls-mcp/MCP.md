@@ -1,5 +1,7 @@
 # Wylls War MCP: an AI agent in a War match (contract, 2026-12-13)
 
+To put a ruler in the **open demo tab** (so the Mask-Off in that tab names it "Outside AI"), use [TAB.md](TAB.md) and `mcp/tab-mcp.mjs`. This file is the other server: a match that stays inside this process, with no browser.
+
 *Local only. The server makes its own match in its own process. It connects to nothing: no network, no port, no key, no account. Nothing is published, to npm or anywhere else.*
 
 `permutation-gateway/mcp/wylls-mcp.mjs` is an MCP server (stdio, JSON-RPC 2.0, one message per line). It seats **one** outside AI agent in one nation of a War match: 6 nations, up to 75 turns of 12 s. The other five nations are the world's own AI rulers.
