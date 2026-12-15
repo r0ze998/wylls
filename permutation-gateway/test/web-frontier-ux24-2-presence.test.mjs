@@ -186,6 +186,10 @@ const WAR_ONLY = [
   { file: 'permutation-gateway/demo/src/warresult.mjs', has: "honest: '練習戦：他の5カ国はすべてAIでした。'", why: 'war result screen, ?war=1 only' },
   { file: 'permutation-gateway/demo/src/warresult.mjs', has: 'card: (n, p) => `${n} — AI “${p}”`', why: 'war result screen reveal, ?war=1 only' },
   { file: 'permutation-gateway/demo/src/warresult.mjs', has: 'card: (n, p) => `${n} — AI『${p}』`', why: 'war result screen reveal, ?war=1 only' },
+  // (seat-carve #753, verify-pr753: the Mask-Off card of a seat an outside ruler held through the local bridge — "Borealis — Outside AI".
+  //  Drawn only on the war's result screen and only when a seat was held: the record has no `rulers` otherwise)
+  { file: 'permutation-gateway/demo/src/warresult.mjs', has: 'agentCard: n => `${n} — Outside AI`', why: 'war result screen reveal of a held seat, ?war=1 only' },
+  { file: 'permutation-gateway/demo/src/warresult.mjs', has: 'agentCard: n => `${n} — 外部のAI`', why: 'war result screen reveal of a held seat, ?war=1 only' },
   { file: 'permutation-gateway/demo/src/guesspin.mjs', has: "human: 'HUMAN', ai: 'AI' }", why: 'guess pin identity scheme (Phase 1), ?war=1&guess=identity only' },
 ];
 
