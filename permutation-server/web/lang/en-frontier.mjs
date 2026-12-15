@@ -107,7 +107,7 @@ export default {
   '撃退': 'Repelled',
   '敗北': 'Defeat',
   '{0}が守り切った': '{0} held out',
-  '{0}の勝利': '{0} wins',
+  '{0}が制す': '{0} takes the field',
   '封印済み · あなたにだけ見えます': 'Sealed · only you can see this',
   '封印済み': 'Sealed',
   '収穫しました': 'Harvested',
