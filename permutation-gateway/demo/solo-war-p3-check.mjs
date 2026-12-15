@@ -73,7 +73,7 @@ async function scan(what) {
   check(potOk(pot), `${what}: the pot says "Demo USDC" and no other crypto word (${pot.replace(/\n/g, ' | ')})`);
   check(!who, `${what}: no persona named on the page during the match (${who ? who[0] : 'none'})`);
 }
-/** Keep the war strip's long card folded on a phone so the nations row stays in view (Q-SW1-2: it starts folded). */
+/** On a phone the war card starts folded (its header row only): press its Show (phone-war-card.mjs) so the nations row is in view, then wait for it. */
 async function stripVisible() { await showWarCard(page); await page.locator('#demo-goal [data-pact-nation]').first().waitFor({ state: 'visible', timeout: 30_000 }).catch(() => {}); }
 
 // ------------------------------------------------------------------ join
