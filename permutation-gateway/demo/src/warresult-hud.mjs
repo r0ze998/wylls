@@ -23,7 +23,7 @@
 // with ?debug=track, no request) is called from here: war_start, war_end, war_abandon, betrayal, win_threat, rematch, share
 // — each once per match (the save's `track` section remembers what was counted, so a reload counts nothing twice).
 import { GUESS_SCHEMES, createGuess, fromSection, cyclePin, setPin, lockGuess, shouldLock, pinChipHtml, pinMenuHtml, PIN_TEXT } from './guesspin.mjs';
-import { RESULT_TEXT, revealModel, timelineModel, eventText, landAt, countsOf, endTurn, lapseView, hexXY, revealHtml, timelineHtml, lapseHtml, ratesHtml } from './warresult.mjs';
+import { RESULT_TEXT, revealModel, timelineModel, eventText, landAt, countsOf, endTurn, lapseView, hexXY, revealHtml, timelineHtml, lapseHtml, ratesHtml, skipHost } from './warresult.mjs';
 import { optionWord } from './guesspin.mjs';
 import { newSeed as drawSeed, rematchUrl, warUrl } from './warmode.mjs';
 import { warRecord, warHash, warNumber } from './warhash.mjs';
@@ -70,6 +70,7 @@ const CSS = `
 #demo-result .dw-part h3{margin:0 0 4px;font-size:var(--t2);color:#1f4d44}
 #demo-result .dw-honest{margin:0 0 6px;font-size:13px;opacity:.85}
 #demo-result .dw-skip{position:absolute;right:0;top:6px;padding:4px 10px;min-height:28px;font-size:12px}
+#demo-result .dw-part.dw-skipping>h3{padding-right:64px}
 #demo-result .dw-cards{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
 @media (max-width:520px){#demo-result .dw-cards{grid-template-columns:repeat(2,1fr)}}
 #demo-result .dw-card{position:relative;min-height:150px;perspective:600px}
@@ -358,16 +359,32 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     const potRow = stand.querySelector('.dr-pot'), fm = flowModel(g.pot);
     if (potRow && fm) { potCss(doc); potRow.insertAdjacentHTML('afterend', flowHtml(fm, { l, name, me, film: filmOn(win.location?.search ?? ''), fill: deps.fill ?? [] })); }
     h2.after(grid);
-    grid.querySelector('.dw-reveal')?.insertAdjacentHTML('afterbegin', `<button type="button" class="dw-skip" data-dw="skip">${esc(t.skip)}</button>`);
+    // (timelapse-full G1) "Skip" stands in the part that plays (warresult.mjs skipHost): the reveal, then the timeline, then
+    // the timelapse — it was removed with the reveal's end, and the timeline + timelapse (~18 s) could not be skipped
+    const partEl = { reveal: grid.querySelector('.dw-reveal'), timeline: grid.querySelector('.dw-timeline'), lapse: grid.querySelector('.dw-lapse') };
+    const ended = { reveal: false, timeline: false, lapse: false };
+    const placeSkip = () => {
+      const at = skipHost(ended), sec = at ? partEl[at] : null;
+      let b = grid.querySelector('.dw-skip');
+      for (const el of Object.values(partEl)) el?.classList.toggle('dw-skipping', !!sec && el === sec);
+      if (!sec) { if (b) { const had = doc.activeElement === b; b.remove(); if (had) doc.querySelector('#demo-result [data-dr="look"]')?.focus?.({ preventScroll: true }); } return; }
+      if (b?.parentElement === sec) return;
+      const had = !!b && doc.activeElement === b;
+      if (!b) { sec.insertAdjacentHTML('afterbegin', `<button type="button" class="dw-skip" data-dw="skip">${esc(t.skip)}</button>`); b = sec.querySelector('.dw-skip'); }
+      else sec.insertAdjacentElement('afterbegin', b);
+      if (had) b.focus({ preventScroll: true });
+    };
+    const partEnded = (part, yes = true) => { ended[part] = yes; placeSkip(); };
+    placeSkip();
     // the buttons: "Same war again" (goalhud's data-demo-reset="now" — the same URL, the same seed), "New war", "Keep looking"
     const again = acts?.querySelector('[data-demo-reset="now"]');
     if (again) { again.textContent = t.sameWar; again.dataset.warSame = '1'; again.insertAdjacentHTML('afterend', `<button type="button" data-demo-reset="now" data-war-new="1">${esc(t.newWar)}</button>`); }
     // the parts' animations, one after the other
     const still = !fullMotion();
     box.classList.toggle('dw-still', still);
-    const reveal = revealRun(grid.querySelector('.dw-reveal'), still);
-    const line = timelineRun(grid.querySelector('.dw-timeline'), events, { l, name, still });
-    const lapse = lapseRun(grid.querySelector('.dw-lapse'), f.frames, { castles: g.castles, l, matchBells, still });
+    const reveal = revealRun(partEl.reveal, still, () => partEnded('reveal'));
+    const line = timelineRun(partEl.timeline, events, { l, name, still, onEnd: () => partEnded('timeline') });
+    const lapse = lapseRun(partEl.lapse, f.frames, { castles: g.castles, l, matchBells, still, onEnd: () => partEnded('lapse'), onPlay: () => partEnded('lapse', false) });
     const flow = flowRun(stand.querySelector('.pf'), { still });
     runs = [reveal, line, lapse, flow];
     // (victory-moments) the winning path's moment first (victorymoment.mjs, fetched now), then the parts as before
@@ -532,10 +549,10 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     }
   }
   /** (1) the cards turn one by one (the player's own at once), then the missing persona and the score. */
-  function revealRun(sec, still) {
+  function revealRun(sec, still, onEnd) {
     const cards = [...(sec?.querySelectorAll('.dw-card:not(.dw-you)') ?? [])];
     let timers = [], done = false, next = null;
-    const finish = () => { if (done) return; done = true; for (const x of timers) clearTimeout(x); for (const c of cards) c.classList.add('dw-on'); sec?.classList.add('dw-done'); sec?.querySelector('.dw-skip')?.remove(); const n = next; next = null; n?.(); };
+    const finish = () => { if (done) return; done = true; for (const x of timers) clearTimeout(x); for (const c of cards) c.classList.add('dw-on'); sec?.classList.add('dw-done'); onEnd?.(); const n = next; next = null; n?.(); };
     return {
       start(then) {
         next = then;
@@ -547,7 +564,7 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     };
   }
   /** (3) the cursor sweeps the match's turns; each mark lights as it passes, the caption says the newest. */
-  function timelineRun(sec, events, { l, name, still }) {
+  function timelineRun(sec, events, { l, name, still, onEnd }) {
     const line = sec?.querySelector('.dw-line'), cap = sec?.querySelector('.dw-caption'), marks = [...(line?.querySelectorAll('.dw-ev') ?? [])];
     let raf = null, done = false, next = null;
     const show = frac => {
@@ -557,7 +574,7 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
       for (const m of marks) { const on = parseFloat(m.style.left) <= frac * 100 + 0.01; m.classList.toggle('dw-seen', on); if (on) last = m; }
       if (cap && last) { const e = events[Number(last.style.getPropertyValue('--i'))]; if (e) cap.textContent = `${e.T}: ${eventText(e, l, name)}`; }
     };
-    const finish = () => { if (done) return; done = true; if (raf) (win.cancelAnimationFrame ?? clearTimeout)(raf); line?.classList.add('dw-all'); show(1); if (cap && events.length) cap.textContent = `${events[events.length - 1].T}: ${eventText(events[events.length - 1], l, name)}`; const n = next; next = null; n?.(); };
+    const finish = () => { if (done) return; done = true; if (raf) (win.cancelAnimationFrame ?? clearTimeout)(raf); line?.classList.add('dw-all'); show(1); if (cap && events.length) cap.textContent = `${events[events.length - 1].T}: ${eventText(events[events.length - 1], l, name)}`; onEnd?.(); const n = next; next = null; n?.(); };
     return {
       start(then) {
         next = then;
@@ -571,7 +588,7 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     };
   }
   /** (4) the land turn by turn on a canvas (every nation's colour; the castles ringed; no fog), then its last turn. */
-  function lapseRun(sec, fr, { castles, l, matchBells, still }) {
+  function lapseRun(sec, fr, { castles, l, matchBells, still, onEnd, onPlay }) {
     const cv = sec?.querySelector('.dw-canvas'), turnEl = sec?.querySelector('.dw-turn'), legend = sec?.querySelector('.dw-legend'), t = RESULT_TEXT[l];
     const end = endTurn(fr), fill = deps.fill ?? [];
     let raf = null, done = false, view = null;
@@ -604,9 +621,10 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
         legend.innerHTML = c.map((k, n) => `<li data-dw-tiles="${n}:${k}"><i style="background:${fill[n] ?? '#888'}"></i>${esc(name(n))} ${esc(t.tiles(k))}</li>`).join('');
       }
     };
-    const finish = () => { if (done) return; done = true; if (raf) (win.cancelAnimationFrame ?? clearTimeout)(raf); draw(end); sec?.classList.add('dw-done'); };
+    const finish = () => { if (done) return; done = true; if (raf) (win.cancelAnimationFrame ?? clearTimeout)(raf); draw(end); sec?.classList.add('dw-done'); onEnd?.(); };
     const play = () => {
       done = false;
+      onPlay?.();   // (timelapse-full G1: "Replay" plays it again — "Skip" stands in it again until it ends)
       const t0 = performance.now(), tick = () => { if (done) return; const k = Math.min(1, (performance.now() - t0) / PACE.lapse); draw(Math.round(k * end)); if (k >= 1) finish(); else raf = (win.requestAnimationFrame ?? (f => setTimeout(f, 16)))(tick); };
       tick();
     };

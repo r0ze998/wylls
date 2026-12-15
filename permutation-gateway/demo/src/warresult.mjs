@@ -183,6 +183,14 @@ export function countsOf(land) {
   for (const o of land.values()) if (o >= 0 && o < NATIONS) c[o]++;
   return c;
 }
+/**
+ * (timelapse-full G1) Where the screen's "Skip" stands: the first of the animated parts — the reveal, the timeline, the
+ * timelapse, in their playing order — that has not ended (`done[part]` false), or null once all three have (no Skip then).
+ * The button follows the part that plays, so on a phone, scrolled down to the timelapse, it is in sight; one press still
+ * ends every part at once.
+ */
+export const SKIP_PARTS = Object.freeze(['reveal', 'timeline', 'lapse']);
+export const skipHost = done => SKIP_PARTS.find(p => !done?.[p]) ?? null;
 /** The frames' last turn. */
 export const endTurn = fr => (fr?.frames?.length ? fr.frames[fr.frames.length - 1].T : 0);
 
