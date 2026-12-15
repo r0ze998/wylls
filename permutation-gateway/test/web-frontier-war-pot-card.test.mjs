@@ -5,7 +5,7 @@
 //   - the player's alliance record: kept / broke and the masked rate before → after (Pot PR 5 maskedRep / repHistory);
 //   - the Pot PR 6 real-table line (「本番の卓なら、これが本物のUSDC」) is GONE: it implied a pooled real-money table;
 //   - filming mode (?film=1): PRIZE numbers, no currency word, no seat button;
-//   - the seat-reservation button (Q-POT6-1 ★ a; reworded Q-OM-2): only when SEAT_URL is set (empty), nothing sent;
+//   - the seat-reservation button (Q-POT6-1 ★ a; reworded, open Q-OM-4): only when SEAT_URL is set (empty), nothing sent;
 //   - the War # (warhash.mjs) keeps the prize out (Q-POT1-3 a); the ?seed= challenge link is PR 6's.
 // (File name kept: CI lists it.)
 import test from 'node:test';

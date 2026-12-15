@@ -3,7 +3,7 @@
 // PAYS ANYTHING — no entry, no stake, no net, no amount below zero. Keyless: the sample world is made with the keyless
 // viewer and signs nothing; the player joins through the world's own test instruction. (File name kept: CI lists it.)
 //   - the pure module (screens/demopot.mjs): the amount in one place, base units (USDC's 6 decimals), the equal split of a
-//     shared first place (Q-POT1-1 ★: the remainder to the lowest nation index), the share promises (Pot PR 2, Q-OM-1 ★);
+//     shared first place (Q-POT1-1 ★: the remainder to the lowest nation index), the share promises (Pot PR 2; r0ze 22:48 Q-OM-1 (a));
 //   - NOBODY IS EVER DEBITED: every paid amount ≥ 0 and the paid amounts add up to exactly the prize, for every winner set
 //     and every share list (a property run) and in the war world over many seeds;
 //   - the world (screens/liveworld.mjs goalRecord `prize`): open from the start, paid to the result's winners (a path's
@@ -93,7 +93,7 @@ test('prizeRecord: open before the result (all zero, nobody owes anything), paid
   assert.equal(JSON.stringify(up), JSON.stringify(structuredClone(up)), 'plain JSON (the save and the page carry it)');
 });
 
-test('the share promises (Q-OM-1 ★): a winner shares pct % of its part of the prize with its ally; only 20/35/50; the total kept', () => {
+test('the share promises (r0ze Q-OM-1 (a)): a winner shares pct % of its part of the prize with its ally; only 20/35/50; the total kept', () => {
   const paid = DP.splitPrize(DP.prizeTotal(), [1]);
   assert.deepEqual(DP.applyShares(paid, [{ from: 1, to: 4, pct: 35 }]), [0, 65 * U, 0, 0, 35 * U, 0]);
   assert.deepEqual(DP.applyShares(paid, [{ from: 1, to: 4, pct: 25 }]), paid, 'the old fixed 25 % is no share any more');

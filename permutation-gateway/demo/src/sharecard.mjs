@@ -34,7 +34,7 @@ import { flowModel } from './potbox.mjs';
 import { usdc } from './pothud.mjs';
 
 /**
- * (Pot PR 6, Q-POT6-1 ★ a; reworded 2026-12-15, Q-OM-2) The page "Reserve a seat in the full game" opens — r0ze's to set (one value; an https:// address).
+ * (Pot PR 6, Q-POT6-1 ★ a; reworded 2026-12-15, open Q-OM-4) The page "Reserve a seat in the full game" opens — r0ze's to set (one value; an https:// address).
  * '' (the default): no button anywhere. Nothing is collected or sent by the demo either way.
  */
 export const SEAT_URL = '';

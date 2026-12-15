@@ -1,7 +1,7 @@
 // THE WAR's 1×3 VARIABLE ALLIANCE SHARE (Pot PR 2, owner r0ze 2026-12-13 18:09 JST + Q-1 (a) 18:29; spec ch.3 「1×3設計：可変
 // 取り分契約外交と仮面の信用履歴」): an alliance offer carries share_pct ∈ {20, 35, 50} (the fixed 25 % is gone); the pact keeps
 // it (an extension does not change it), a betrayal voids it, the T60 last bell ends it; the alliances standing at the
-// result pass their shares through demopot.mjs applyShares (a share divides the PRIZE FROM WYLLS — owner 2026-12-15, Q-OM-1 ★:
+// result pass their shares through demopot.mjs applyShares (a share divides the PRIZE FROM WYLLS — owner 2026-12-15, r0ze 22:48 Q-OM-1 (a):
 // the winner shares the Wylls prize with its allies as promised; nobody pays in); each seat's alliance fulfilment is counted (fulfilled ÷ formed)
 // and every AI seat shows a simulated past (rate + matches, one config). Keyless: the sample world is made with the keyless
 // viewer and signs nothing; the player joins through the world's own test instruction.

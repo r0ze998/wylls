@@ -15,7 +15,7 @@
 // demowar.mjs timeoutResult — Q-SW1-3 ★: the time-up's first place won) splits the prize equally; Q-POT1-1 ★: the base
 // units left over go to the lowest nation index among the winners.
 //
-// `shares` — the alliances' share promises (20 / 35 / 50 %, spec ch.3 1x3; Pot PR 2, Q-OM-1 ★ kept as "the winner shares
+// `shares` — the alliances' share promises (20 / 35 / 50 %, spec ch.3 1x3; Pot PR 2; owner r0ze 2026-12-15 22:48, Q-OM-1 (a): kept as "the winner shares
 // the Wylls prize with its allies as promised"): `[{from, to, pct}]`, a winner `from` passing `pct` % of its part of the
 // prize to its ally `to`. A share only divides the prize: nobody is debited, and the amounts still add up to the prize.
 //
