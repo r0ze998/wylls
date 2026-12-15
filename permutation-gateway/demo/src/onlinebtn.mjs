@@ -10,8 +10,8 @@
 // Not in filming mode (?film=1) and not with ?online=0.
 
 const TEXT = {
-  en: { open: 'Play online', gate: c => `Online match ${c}`, join: 'Join this match', alone: 'Play alone', note: 'Nothing is sent until you join.', tip: 'Play this war with other people. Empty seats are the built-in rulers.' },
-  ja: { open: 'いっしょに戦う', gate: c => `みんなの戦い ${c}`, join: 'この戦いに入る', alone: 'ひとりで戦う', note: '入るまで、何も送りません。', tip: 'この戦争をほかの人といっしょに戦います。空いた席は組み込みの君主が治めます。' },
+  en: { open: 'Play online', gate: c => `Online match ${c}`, join: 'Join this match', alone: 'Play alone', note: 'Nothing is sent until you join.', privacy: 'Finds players through public servers; players in your match can see your IP address.', tip: 'Play this war with other people. Empty seats are the built-in rulers.' },
+  ja: { open: 'いっしょに戦う', gate: c => `みんなの戦い ${c}`, join: 'この戦いに入る', alone: 'ひとりで戦う', note: '入るまで、何も送りません。', privacy: '公開のサーバーで相手を探します。同じ戦いの人にはあなたの IP アドレスが見えます。', tip: 'この戦争をほかの人といっしょに戦います。空いた席は組み込みの君主が治めます。' },
 };
 const T = l => TEXT[l === 'ja' ? 'ja' : 'en'];
 const CODE_RE = /^[A-HJ-NP-Z2-9]{4,12}$/;
@@ -39,7 +39,7 @@ export function startOnlineButton(doc = globalThis.document, { lang = () => 'en'
 #wylls-online-gate h2{margin:0;font-size:22px}
 #wylls-online-gate button{background:#1d3a34;color:#f3ead2;border:1px solid #c9a24a;border-radius:8px;padding:8px 12px;font:600 15px/1.2 var(--ui,system-ui,sans-serif);cursor:pointer}
 #wylls-online-gate .row{display:flex;gap:8px;flex-wrap:wrap}
-#wylls-online-gate small{opacity:.85}
+#wylls-online-gate small{opacity:.85;display:block}
 </style>`;
   doc.body.appendChild(box);
   let stop = false, loading = null;
@@ -55,11 +55,13 @@ export function startOnlineButton(doc = globalThis.document, { lang = () => 'en'
     gate.id = 'wylls-online-gate';
     gate.setAttribute('role', 'dialog');
     gate.setAttribute('aria-modal', 'true');
-    gate.innerHTML = '<section><h2></h2><p class="row"><button type="button" data-online="join"></button><button type="button" data-online="alone"></button></p><small></small></section>';
+    gate.innerHTML = '<section><h2></h2><p class="row"><button type="button" data-online="join"></button><button type="button" data-online="alone"></button></p><small></small><small data-online="privacy"></small></section>';
     gate.querySelector('h2').textContent = t.gate(CODE_RE.test(room) ? room : '');
     gate.querySelector('[data-online="join"]').textContent = t.join;
     gate.querySelector('[data-online="alone"]').textContent = t.alone;
     gate.querySelector('small').textContent = t.note;
+    // (owner r0ze 00:53, Q-OM-5 (a): one line about who sees what — the same words as the Play online menu, matchroom.mjs)
+    gate.querySelector('[data-online="privacy"]').textContent = t.privacy;
     // (not inside the pill's box: that one is hidden until placed; and only once the loading cover is gone — its click
     //  fence, index.html #demo-cover, swallows every click outside the cover while it stands)
     const coverUp = () => { const c = doc.getElementById('demo-cover'); return !!c && c.isConnected && !c.hidden && doc.defaultView?.getComputedStyle(c).display !== 'none'; };
@@ -93,9 +95,13 @@ export function startOnlineButton(doc = globalThis.document, { lang = () => 'en'
     try { const g = (await globalThis.__wyllsDemo?.world?.())?.goal?.(); chosen = g?.player !== null && g?.player !== undefined; } catch { chosen = false; }
     const rel = doc.getElementById('demo-rel-btn'), view = doc.defaultView;
     const r = rel && !rel.hidden && view?.getComputedStyle(rel).visibility === 'visible' ? rel.getBoundingClientRect() : null;
-    const on = !chosen && !!r && r.width > 0;
+    // (a phone held sideways, ≤ 500 px tall: the nation picker hides "Relations" — the pill stands under the logo instead)
+    const short = !chosen && !(r && r.width > 0) && (view?.innerHeight ?? 999) <= 500;
+    const on = !chosen && (!!r && r.width > 0 || short);
     box.classList.toggle('placed', on);
-    if (on) { box.style.left = `${Math.round(r.right + 8)}px`; box.style.top = `${Math.round(r.top)}px`; }
+    if (on && !short) { box.style.left = `${Math.round(r.right + 8)}px`; box.style.top = `${Math.round(r.top)}px`; }
+    else if (short) { box.style.left = '12px'; box.style.top = '62px'; }
+    box.style.zIndex = short ? '60' : '';
     if (chosen) { box.remove(); return; }
     paint();
     setTimeout(place, 500);

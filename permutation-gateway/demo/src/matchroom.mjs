@@ -51,6 +51,8 @@ const COPY = {
     open: 'Play online', quick: 'Quick join', fresh: 'New match', join: 'Join', alone: 'Play alone',
     gate: code => `Online match ${code}`, gateJoin: 'Join this match', gateNote: 'Nothing is sent until you join.',
     title: 'Online match', code: 'Match code', copy: 'Copy link', start: 'Start now', copied: 'Link copied', looking: 'Looking for a match…',
+    // (owner r0ze 2026-12-16 00:53, Q-OM-5 (a): the one privacy line, in the menu and on the Join gate)
+    privacy: 'Finds players through public servers; players in your match can see your IP address.',
     seats: (n, of) => `${n} / ${of} seated`, soon: s => `Starts in ${s}s`, you: n => `You are ${n}`,
     closed: 'This match has already started.', badCode: 'A match code is 4–12 letters and digits.',
     hint: 'Empty seats are filled when the match starts. Who is who stays hidden until the end.',
@@ -63,6 +65,7 @@ const COPY = {
     open: 'いっしょに戦う', quick: '空いている戦いに入る', fresh: '新しい戦い', join: '入る', alone: 'ひとりで戦う',
     gate: code => `みんなの戦い ${code}`, gateJoin: 'この戦いに入る', gateNote: '入るまで、何も送りません。',
     title: 'みんなの戦い', code: '合い言葉', copy: 'リンクを写す', start: '今すぐ始める', copied: '写しました', looking: '戦いを探しています…',
+    privacy: '公開のサーバーで相手を探します。同じ戦いの人にはあなたの IP アドレスが見えます。',
     seats: (n, of) => `${n} / ${of} 席`, soon: s => `あと ${s} 秒で始まります`, you: n => `あなたは${n}`,
     closed: 'この戦いはすでに始まっています。', badCode: '合い言葉は 4〜12 文字の英字と数字です。',
     hint: '空いた席は開戦のときに埋まります。誰が誰かは、最後まで分かりません。',

@@ -58,14 +58,16 @@ export function openMenu(doc = globalThis.document, { lang = () => 'en', anchor 
   pop.id = 'wylls-online-menu';
   pop.setAttribute('role', 'dialog');
   pop.innerHTML = `<style>
-#wylls-online-menu{position:fixed;z-index:30;background:#122622;color:#f3ead2;border:1px solid #c9a24a;border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px;width:230px;font:600 13px/1.2 var(--ui,system-ui,sans-serif);box-shadow:0 6px 18px rgba(0,0,0,.45)}
+#wylls-online-menu{position:fixed;z-index:61;background:#122622;color:#f3ead2;border:1px solid #c9a24a;border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px;width:230px;font:600 13px/1.2 var(--ui,system-ui,sans-serif);box-shadow:0 6px 18px rgba(0,0,0,.45)}
 #wylls-online-menu button{background:#1d3a34;color:#f3ead2;border:1px solid #c9a24a;border-radius:6px;padding:7px 9px;cursor:pointer;text-align:left;font:inherit}
 #wylls-online-menu input{background:#0e1c19;color:#f3ead2;border:1px solid #c9a24a;border-radius:6px;padding:6px 8px;font:inherit;text-transform:uppercase}
-#wylls-online-menu small{opacity:.85;font-weight:400}
-</style><button type="button" data-online="fresh"></button><button type="button" data-online="quick"></button><input data-online="code" maxlength="12" autocomplete="off" spellcheck="false"><button type="button" data-online="join"></button><small data-online="msg"></small>`;
+#wylls-online-menu small{opacity:.85;font-weight:400;line-height:1.35}
+</style><button type="button" data-online="fresh"></button><button type="button" data-online="quick"></button><input data-online="code" maxlength="12" autocomplete="off" spellcheck="false"><button type="button" data-online="join"></button><small data-online="msg"></small><small data-online="privacy"></small>`;
   pop.querySelector('[data-online="fresh"]').textContent = t.fresh;
   pop.querySelector('[data-online="quick"]').textContent = t.quick;
   pop.querySelector('[data-online="join"]').textContent = t.join;
+  // (owner r0ze 2026-12-16 00:53, Q-OM-5 (a): one line, before anything is sent)
+  pop.querySelector('[data-online="privacy"]').textContent = t.privacy;
   const input = pop.querySelector('[data-online="code"]');
   input.placeholder = t.code;
   input.setAttribute('aria-label', t.code);

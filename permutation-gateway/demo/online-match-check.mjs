@@ -115,6 +115,9 @@ const menuNet = await A.page.evaluate(() => globalThis.__netCount);
 check(menuNet.ws.length === 0 && menuNet.rtc === 0, 'opening the menu still sends nothing');
 const menuText = await A.page.locator('#wylls-online-menu').innerText();
 check(!/wallet|sign.?up|log.?in|account|connect|ウォレット|登録|ログイン|接続/i.test(menuText), `the menu has no wallet / sign-up / connect word: ${menuText.replace(/\n/g, ' | ')}`);
+const PRIV = JA ? '公開のサーバーで相手を探します。同じ戦いの人にはあなたの IP アドレスが見えます。' : 'Finds players through public servers; players in your match can see your IP address.';
+const inView = (page, sel) => page.evaluate(s => { const e = document.querySelector(s); if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth; }, sel);
+check((await A.page.locator('#wylls-online-menu [data-online="privacy"]').innerText()) === PRIV && await inView(A.page, '#wylls-online-menu [data-online="privacy"]'), 'the menu shows the privacy line, whole and on screen');
 await shot(A.page, '2-menu');
 
 // ---------------------------------------------------------------- 2. New match, the link, Join
@@ -130,6 +133,7 @@ for (const p of P.slice(1)) {
   await join.waitFor({ state: 'visible', timeout: 60_000 });
   const gate = await p.page.evaluate(() => globalThis.__netCount);
   check(gate.ws.length === 0 && gate.rtc === 0, `person ${p.i + 1}: the shared link asks first — nothing sent before Join`);
+  if (p.i === 1) check((await p.page.locator('#wylls-online-gate [data-online="privacy"]').innerText()) === PRIV && await inView(p.page, '#wylls-online-gate [data-online="privacy"]'), 'the Join gate shows the privacy line, whole and on screen');
   if (p.i === 1) await shot(p.page, '3-gate');
   await join.click();
   await p.page.locator('[data-online-phase="lobby"]').waitFor({ state: 'visible', timeout: 60_000 });

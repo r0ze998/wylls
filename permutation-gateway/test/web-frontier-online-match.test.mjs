@@ -59,6 +59,10 @@ test('seats and words: a free preference is kept, a clash takes the lowest free 
     assert.equal(LEAK.test(text), false, text);
     assert.doesNotMatch(text, /wallet|sign.?up|log.?in|account|ウォレット|登録|ログイン/i, 'no wallet / sign-up word');
   }
+  // (owner r0ze 2026-12-16 00:53, Q-OM-5 (a)) the one privacy line, word for word, in the menu and on the Join gate
+  assert.equal(onlineCopy('en').privacy, 'Finds players through public servers; players in your match can see your IP address.');
+  assert.equal(onlineCopy('ja').privacy, '公開のサーバーで相手を探します。同じ戦いの人にはあなたの IP アドレスが見えます。');
+  for (const l of ['en', 'ja']) assert.doesNotMatch(onlineCopy(l).privacy, /wallet|connect|sign.?up|log.?in|account|ウォレット|接続|登録|ログイン/i);
   for (let i = 0; i < 50; i++) { assert.equal(validCode(roomCode()), true); assert.equal(validPeer(peerCode()), true); }
   for (const bad of ['', 'abc', 'K7MQP0', 'K7MQPW<', 'A'.repeat(13), null, 7]) assert.equal(validCode(bad), false, String(bad));
 });
