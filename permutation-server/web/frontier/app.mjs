@@ -347,7 +347,12 @@ export function dialMarkup(chip) {
     rest = rest.slice(i + text.length);
   }
   if (rest) glue(rest, !!parts.left && out.length > 0 && String(out[out.length - 1]).includes('dial-left'));
-  if (tail) out.push(html`<span class="visually-hidden">${tail}</span>`, html`<span class="dial-word dial-real" aria-hidden="true">${realShort(chip.secondsLeft)}</span>`);
+  if (tail) {
+    // (live-playtest-1215, owner Q-LPT-4 (a): on an upright phone 「実時間≈10秒」 was clipped by the 88 px face — the 「実時間」
+    //  word goes in its own span that the phone rule hides (「≈10秒」); the hidden text keeps the whole real length)
+    const short = realShort(chip.secondsLeft), pre = short.match(/^\u5b9f\u6642\u9593\s?/)?.[0] ?? '';   // (「実時間」 — the JA word the phone drops)
+    out.push(html`<span class="visually-hidden">${tail}</span>`, html`<span class="dial-word dial-real" aria-hidden="true">${pre ? html`<span class="dr-pre">${pre}</span>` : ''}${short.slice(pre.length)}</span>`);
+  }
   return out;
 }
 
