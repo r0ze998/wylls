@@ -254,16 +254,19 @@ test('the controller fills the list on request from the keeps it holds: no read,
 test('Q-LPT-1: the order card says no arrival turn, readiness or result turn when no route was found', () => {
   const compose = { host: { ...entry(), troops: 100 }, origin: { p: 2, q: 0 }, dest: { p: 4, q: 0, tile: 30 }, route: null, routeError: 'NoPath', stance: 1, retreat: 'never', tip: '14671', arriveBell: 12 };
   const season = { ...fs().season, minRevealPriorityMilli: 1000n, revealCuLimit: 1000, revealLoadedLimit: 1000, marchFee: 1n, sealBond: 1n };
+  // (verify-pr770: a clock and a chain time, so the result-turn line is drawn at all — without them it is absent with a
+  // route too, and the 結果はターン checks below and above pass for any code)
+  const clock = { genesisTs: 0, window: () => 60, margin: 30 }, chain = { now: () => 600 * 10 + 100 };
   for (const code of ['NoPath', 'Path', 'PlannerBudget']) {
-    const none = String(marchCard(fs({ season, compose: { ...compose, routeError: code } })));
+    const none = String(marchCard(fs({ season, clock, chain, compose: { ...compose, routeError: code } })));
     assert.doesNotMatch(none, /class="mc-bell|に到着|結果はターン|次はターン|mo-k">到着/, code);
   }
-  const withRoute = String(marchCard(fs({ season, compose: { ...compose, routeError: null, route: answer(3, 1, 360) } })));
-  const noRouteYet = String(marchCard(fs({ season, compose: { ...compose, routeError: null } })));
+  const withRoute = String(marchCard(fs({ season, clock, chain, compose: { ...compose, routeError: null, route: answer(3, 1, 360) } })));
+  const noRouteYet = String(marchCard(fs({ season, clock, chain, compose: { ...compose, routeError: null } })));
   // (a route — or a search still under way — keeps the arrival cell, the readiness line and the arrival bell; no refusal
   // line. nits-1216: these two used to compare a render with itself / check a non-empty string — D-verify-lp1215-nits-3)
   for (const [name, html] of [['route', withRoute], ['searching', noRouteYet]]) {
-    for (const re of [/mo-k">到着/, /次はターン/, /class="mc-bell/, /に到着/]) assert.match(html, re, `${name}: ${re}`);
+    for (const re of [/mo-k">到着/, /次はターン/, /class="mc-bell/, /に到着/, /結果はターン/]) assert.match(html, re, `${name}: ${re}`);
     const line = html.match(/<span class="mc-route[^>]*>[^<]*/)?.[0];
     assert.ok(line, `${name}: a route line`); assert.doesNotMatch(line, /見つかりません/, `${name}: the route line is no refusal`);
   }
