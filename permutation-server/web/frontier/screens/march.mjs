@@ -13,7 +13,7 @@ import { STANCES } from '../seal.mjs';
 import { RETREAT_CHOICES, tipOptions, arrivalWindow, earliestBell, DEPART_MARGIN_SECS } from '../fmarch.mjs';
 import { minLeadOf } from '../fpacing.mjs';
 import { UNIT_ORDER, holdingByRef, ticketTimes } from '../fland.mjs';
-import { bellStart, bellAt } from '../clock.mjs';
+import { bellStart, bellAt, turnTermsOn, turnsFor } from '../clock.mjs';
 import { icon } from '../hud/icons.mjs';
 import { PLACE, placeNow } from '../map/world.mjs';
 
@@ -132,6 +132,8 @@ export function composerMarch(FS, arrival = composerArrival(FS)) {
  * 2026-11-14); there the wait is said in the wall's own time and named the test clock. Every other world: as it was.
  */
 export function waitWords(FS, gameSecs) {
+  // (Q-LPT-7 (a): in the War, in turns — clock.mjs turn terms)
+  if (turnTermsOn()) return L`${fmtNum(turnsFor(gameSecs))} ターン後`;
   // (fix-loop22: and a --wide TEST world's stated clock — `FS.localPlay.wideLand.scale`, what app.mjs setTermsPace reads —:
   //  its order card said "in about 15 min" for 15 real seconds at ×60)
   const k = Number.isInteger(FS?.localPlay?.clockScale) ? FS.localPlay.clockScale : FS?.localPlay?.wideLand?.scale;

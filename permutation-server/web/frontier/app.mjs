@@ -38,7 +38,7 @@ import { createHerald, nextPoll, staleness } from './herald.mjs';
 import { setTermsPace, realTail, realShort } from './seasonterms.mjs';
 import { setPin, setRelay } from './fchainio.mjs';
 import { checkBeacon } from './seal.mjs';
-import { ChainClock, bellChip, bellAt, countdown, seasonClock, bellStart, pollCap, worldContinues } from './clock.mjs';
+import { ChainClock, bellChip, bellAt, countdown, seasonClock, bellStart, pollCap, worldContinues, setTurnTerms } from './clock.mjs';
 import { effectiveStatus } from './fcodec.mjs';
 import { FrontierMap } from './map/fmap.mjs';
 import { openHint, heroZoom } from './map/opening.mjs';
@@ -5806,6 +5806,8 @@ async function loadSeason(herald) {
   // (fix-loop16, LP16-10: a capture demo's clock is measured at about ×1 until the player has joined — the join card
   //  said "about 5 days left" in a ×60 world that lasts minutes. The launcher states the world's clock (`clockScale`; a
   //  wide world's `wideLand.scale`): while the measured pace is unknown or under half of it, the stated one is used)
+  // (live-playtest-1215, owner Q-LPT-7 (a): the walletless demo's War says the numbers a player decides by in turns)
+  setTurnTerms(() => FS.sample?.demo?.war === true);
   setTermsPace(() => {
     const stated = Number(FS.localPlay?.clockScale ?? FS.localPlay?.wideLand?.scale ?? 0);
     const r = FS.chain?.accelerated ? (FS.chain.rateKnown === false ? null : FS.chain.rate) : 1;
