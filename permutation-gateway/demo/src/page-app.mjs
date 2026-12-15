@@ -152,13 +152,22 @@ if (globalThis.document) pathFxChunk().then(({ startBigBuildings }) => startBigB
 const WAR_PAGE = globalThis.__wyllsDemo?.war === true;
 if (globalThis.document && WAR_PAGE) import('./warresult-hud.mjs').then(m => whenParsed(() => m.startWarResult(document, { lang: pageLang, factionName, fill: NATION_FILL, flag: flagSvg, invalidate: fstate.invalidate, resultFirstFocus, motion: warMotion, geo: { tileHex: warTileHex, locate: warLocate, ringOf: warRingOf }, standingsModel, standWords, track: TRACK }))).catch(() => {});
 import { resultFirstFocus, standingsModel, standWords } from './goalhud.mjs';
-// solo-war-p6 (PR 6 計測): the minimal measurement — track.mjs; NO request of any kind (the destination is r0ze's decision,
-// Q-SW6-1): ?debug=track writes each event to the console. `visit` once per tab session; the war's events come from
+// solo-war-p6 (PR 6 計測): the minimal measurement — track.mjs still makes no request of its own
+// (Q-SW6-1): ?debug=track writes each event to the console. `visit` once per tab session; the war's events come from
 // warresult-hud.mjs (deps.track). __wyllsTrack: the same tracker, for checks.
+// playcount.mjs is separate: only a build with PLAY_COUNT_URL posts start/finish, and not through the world's fetch.
 import { createTracker, refOf } from './track.mjs';
+import { installPlayCount } from './playcount.mjs';
+if (globalThis.document) { try { installPlayCount(); } catch { /* counting never blocks the page */ } }
 const TRACK = globalThis.document ? (() => { try { return createTracker({ session: (() => { try { return globalThis.sessionStorage; } catch { return null; } })(), search: globalThis.location?.search ?? '' }); } catch { return null; } })() : null;
 if (TRACK) {
   globalThis.__wyllsTrack = TRACK;
+  const rawTrack = TRACK.track.bind(TRACK);
+  TRACK.track = (event, props) => {
+    const out = rawTrack(event, props);
+    if (event === 'war_start' || event === 'war_end') { try { globalThis.__wyllsPlayCount?.(event === 'war_start' ? 'start' : 'finish'); } catch { /* the game continues */ } }
+    return out;
+  };
   TRACK.visit({ ref: refOf(document.referrer, globalThis.location?.href), lang: pageLang(), phone: !!globalThis.matchMedia?.('(max-width: 600px), (pointer: coarse)').matches });
 }
 import { motion as warMotion } from '../../../permutation-server/web/frontier/fx/motion.mjs';
