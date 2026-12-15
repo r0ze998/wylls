@@ -131,6 +131,10 @@ try {
   }
 } catch (e) { log.errors.push(`storage: ${e?.message ?? e}`); }
 const SAVER = createRecorder({ storage: LS, worldId: SAVE_WORLD, clock: CLOCK, from: FOUND.status === 'resume' ? FOUND.save : null, key: KEY });
+// An online room does not resume or overwrite the solo save. The clock stays at 0 until the match's host lets it run,
+// so every browser in the room starts from the same moment.
+const ONLINE_ROOM = /^[A-HJ-NP-Z2-9]{4,12}$/.test(page.searchParams.get('room') ?? '');
+if (ONLINE_ROOM) { SAVER.disable('online'); CLOCK.set(0); }
 
 /** Start over: the save and the demo's page storage go, then the page loads a new world (`note`: said at that load). */
 function startOver(note = null) {
@@ -215,7 +219,7 @@ const ready = () => (readyP ??= CRYPTO.then(c => {
   if (NO_KEYS) SAVER.disable(c);
   return world();
 }).then(async x => {
-  if (FOUND.status !== 'resume' || NO_KEYS) return x;
+  if (FOUND.status !== 'resume' || NO_KEYS || ONLINE_ROOM) return x;
   try { await replay(x.live, FOUND.save, CLOCK); } catch (e) {
     log.errors.push(`save: ${e?.message ?? e}`);
     startOver('failed');
@@ -285,7 +289,7 @@ globalThis.fetch = async function demoFetch(input, init = {}) {
 // (modules: the page bundle's own module instances, filled by src/page-app.mjs for tests; see there)
 // (skip: tests fast-forward the world's clock — the save's own clock, so a reload replays it; nothing else calls it)
 // (sections: the page's own parts of the save that are no world input — the travelers' talk (src/travelhud.mjs); save.mjs)
-globalThis.__wyllsDemo = Object.freeze({ log, world: () => ready().then(x => x.live), config: DEMO, modules: {}, skip: ms => CLOCK.skip(ms), save: () => ({ ...SAVER.state(), restore: RESTORE, ...SWAP, key: KEY, world: SAVE_WORLD }),
+globalThis.__wyllsDemo = Object.freeze({ log, world: () => ready().then(x => x.live), config: DEMO, modules: {}, skip: ms => CLOCK.skip(ms), wall: () => CLOCK.wall(), pin: w => CLOCK.set(w), run: () => CLOCK.release(), online: ONLINE_ROOM, save: () => ({ ...SAVER.state(), restore: RESTORE, ...SWAP, key: KEY, world: SAVE_WORLD }),
   section: Object.freeze({ get: name => SAVER.section(name), set: (name, value) => SAVER.setSection(name, value) }), war: WAR,
   // (solo-war-p6: the war's seed and where it came from — warmode.mjs —, the build's default mode, and the save's inputs as
   //  saved — every event, a copy — for the result's number, warhash.mjs; nothing is sent anywhere)

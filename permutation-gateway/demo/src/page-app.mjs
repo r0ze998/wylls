@@ -175,4 +175,6 @@ if (globalThis.document && WAR_PAGE) import('./warpact-hud.mjs').then(m => whenP
 if (globalThis.document && WAR_PAGE) import('./nextbtn.mjs').then(m => whenParsed(() => m.startNextButton(document, { lang: pageLang, factionName, FS: fstate.FS, items: warNextItems, motion: warMotion }))).catch(() => {});
 // A seat for a ruler someone brought (seatbridge.mjs, its own chunk, war only). The button does nothing until pressed.
 if (globalThis.document && WAR_PAGE) import('./seatbridge.mjs').then(m => whenParsed(() => m.startSeatBridge(document, { lang: pageLang }))).catch(() => {});
+// An online match (matchplay.mjs, its own chunk, war only). Nothing is sent until Play online or a room link.
+if (globalThis.document && WAR_PAGE) import('./matchplay.mjs').then(m => whenParsed(() => m.startOnlineMatch(document, { lang: pageLang }))).catch(() => {});
 import { attentionItems as warNextItems } from '../../../permutation-server/web/frontier/hud/hud.mjs';
