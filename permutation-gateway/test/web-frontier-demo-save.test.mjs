@@ -175,7 +175,10 @@ test('the demo boot: reads answered only after the replay; every POST through th
   // (demo-solo-goal: the result screen's "Play again" — data-demo-reset="now" — starts over without the question; the tag's
   //  Start over still asks)
   assert.match(boot, /if \(b\.getAttribute\('data-demo-reset'\) === 'now' \|\| globalThis\.confirm\(b\.getAttribute\('data-confirm'\) \|\| 'Start over\?'\)\) startOver\(\);/);
-  assert.match(boot, /if \(FOUND\.status !== 'resume' \|\| NO_KEYS\) return x;/);
+  // (online-match: a room's page — ?room= — resumes nothing: its storage is a memory copy, its POSTs go through the room)
+  assert.match(boot, /if \(FOUND\.status !== 'resume' \|\| NO_KEYS \|\| ONLINE\) return x;/);
+  assert.match(boot, /const r = ONLINE && method === 'POST' \? await \(ONLINE_GATE \? ONLINE_GATE\(url\.pathname, text\) : json\(409, \{ ok: false, code: 'NotStarted' \}\)\) : await route\(method, url, text\);/);
+  assert.match(boot, /^import \{ ONLINE_ROOM \} from '\.\/onlinestore\.mjs';$/m);
   assert.match(boot, /try \{ await replay\(x\.live, FOUND\.save, CLOCK\); \} catch \(e\) \{\n\s+log\.errors\.push\(`save: \$\{e\?\.message \?\? e\}`\);\n\s+startOver\('failed'\);/);
   assert.match(boot, /const v = await W\.viewer\(\{ keyless: NO_KEYS \}\);/);
   // the page storage is cleared only for a fresh world

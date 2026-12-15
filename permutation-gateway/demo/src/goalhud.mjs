@@ -145,6 +145,8 @@ export const TEXT = {
     //  the other nations are AI; Q-UX-2 "don't say AI" holds outside the war only)
     war: {
       top: left => `Practice war: the other 5 nations are all AI · ${left} ${left === 1 ? 'turn' : 'turns'} left`,
+      // (online-match) in an online war the other nations are people and built-in rulers: the line says no more than that
+      topOnline: left => `Online war · ${left} ${left === 1 ? 'turn' : 'turns'} left`,
       row: { territory: (k, need) => `Castles ${k}/${need}`, science: (k, need) => `Science ${k}/${need}`, economy: pct => `Great Work ${pct}%`, exploration: (held, hold) => `Marker ${held}/${hold}`, diplomacy: (k, need) => `Council ${k}/${need}` },
       leads: n => `${n} leads`, nobody: 'nobody yet', you: 'you',
       guardsIn: n => `Castle guards leave in ${n} ${n === 1 ? 'turn' : 'turns'}`,
@@ -511,6 +513,7 @@ export const TEXT = {
     realGo: '本物の世界に参加する',
     war: {
       top: left => `練習戦：他の5カ国はすべてAI · 残り${left}ターン`,
+      topOnline: left => `みんなの戦い · 残り${left}ターン`,
       row: { territory: (k, need) => `旗城 ${k}/${need}`, science: (k, need) => `科学 ${k}/${need}`, economy: pct => `大事業 ${pct}%`, exploration: (held, hold) => `マーカー ${held}/${hold}`, diplomacy: (k, need) => `評議会 ${k}/${need}` },
       leads: n => `首位 ${n}`, nobody: 'まだ誰も', you: 'あなた',
       guardsIn: n => `旗城の守備隊が退くまで${n}ターン`,
@@ -2470,7 +2473,7 @@ const warRowWords = (row, t) => (row.path === 'economy' ? t.war.row.economy(row.
 /** The war strip (HTML) of model `w` (warStripModel), or '' without one. Pure. */
 export function warStripHtml(w, t = T(), result = null) {
   if (!w) return '';
-  const top = `<p class="dg-war-top" data-dg-war-left="${w.left}">${esc(t.war.top(w.left))}</p>`;
+  const top = `<p class="dg-war-top" data-dg-war-left="${w.left}">${esc(Number.isInteger(globalThis.__wyllsOnlineSeat) ? t.war.topOnline(w.left) : t.war.top(w.left))}</p>`;
   if (!w.posted) return top;
   // (solo-war-p4: who is rising / near / in check on the path — the war's lazy visuals chunk, warvisuals-hud.mjs; none without it)
   const wf = result ? null : globalThis.__wyllsWarFx?.badge, bad = r => wf?.(r.path) ?? null;

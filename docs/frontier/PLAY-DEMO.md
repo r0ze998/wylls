@@ -1,7 +1,8 @@
 # How to play the demo
 
-The demo is one web page: **https://r0ze998.github.io/wylls/**. It is free and needs no sign-up and no install. Nothing
-you do is sent to a server. You play a small sample world that runs in your browser, on the real Wylls page.
+The demo is one web page: **https://r0ze998.github.io/wylls/**. It is free and needs no sign-up and no install. Played
+alone, nothing you do is sent to a server. You play a small sample world that runs in your browser, on the real Wylls
+page. The one exception is **Play online** (below), and only after you press it.
 
 **Which game the address opens** (solo MVP PR 6, #720; `permutation-gateway/demo/src/warmode.mjs`). The plain address
 now opens the **War**: a 75-turn match against five AI rulers, with the five win paths compressed and no bandit camps,
@@ -15,6 +16,24 @@ at time-up) splits it equally. There is no entry fee: nobody pays anything to pl
 no amount you see goes down because of the prize. The goal card says "Prize from Wylls: 100 Demo USDC" from the start
 and who received it after the result; the result screen has a "Prize from Wylls" line ("You received 35."). Demo USDC
 is practice money with no value, and nothing leaves the browser. The classic demo has no prize.
+**Play online** (online-match, rebuilt from #761; `demo/src/onlinebtn.mjs`, `matchplay.mjs`, `matchnet.mjs`): on the War's
+first screen a **Play online** pill stands right of **Relations** until you choose a nation. It opens nothing until you
+press **New match**, **Quick join** or **Join** (with a match code); a shared link (`?room=CODE`) first asks **Join this
+match** / **Play alone**. In the lobby each person may pick the nation they would like; the room creator can **Start
+now**, otherwise the war starts after the wait (45 s), with the built-in rulers in every empty seat. Each person then
+plays their own nation — their village, top bar, guide, builds and marches — and the small **Your orders** panel offers
+alliances (20/35/50 %), truces, betrayal, a march on another nation's castle (not the opposite one: out of reach) and the
+answers to offers; the War's own diplomacy card works too (Ally → share: two presses). Every browser plays the same war:
+the room creator's browser keeps the clock and the one numbered list of orders, and every browser applies them at the
+same moment; the page's own doors that would change only this browser's world (a march from the map, say) answer
+"In an online match this order goes through "Your orders"." If someone closes their tab, their nation goes on under a
+built-in ruler and nothing is said; if the room creator leaves, the next person keeps the clock. A reload puts you back in
+your seat. Who was a person shows only at the Mask-Off ("Aster — Human"). The prize from Wylls and its settlement are
+the same on every screen, and nobody pays anything. What it sends: the match code's hash and encrypted connection offers
+to two public WebTorrent trackers (third parties), the IP address to them and to two public STUN servers (Google,
+Cloudflare), and the game's orders to the other players directly (WebRTC) — who see your IP address. A room's page keeps
+its own storage in memory: your solo war's save is never touched. There is no relay server (TURN): two computers on very
+strict networks may not find each other; the war then starts with the built-in rulers in their place.
 **Alliance shares** (Pot PR 2; `screens/demopact.mjs`): pressing Ally in a nation's pact card turns the button row into
 three shares — 20% (cheap), 35% (standard), 50% (real split) — and pressing one sends the offer. If either ally wins the
 prize, the winner shares the Wylls prize with its ally as promised: it gives the other that share of its part of the

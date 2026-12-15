@@ -175,4 +175,7 @@ if (globalThis.document && WAR_PAGE) import('./warpact-hud.mjs').then(m => whenP
 if (globalThis.document && WAR_PAGE) import('./nextbtn.mjs').then(m => whenParsed(() => m.startNextButton(document, { lang: pageLang, factionName, FS: fstate.FS, items: warNextItems, motion: warMotion }))).catch(() => {});
 // (seat-carve, from #745) "Open a seat" for a ruler someone brought (seatbridge.mjs, its own chunk, war only). Nothing is sent until it is pressed.
 if (globalThis.document && WAR_PAGE) import('./seatbridge.mjs').then(m => whenParsed(() => m.startSeatBridge(document, { lang: pageLang }))).catch(() => {});
+// (online-match) "Play online" (onlinebtn.mjs, its own small chunk, war only): it opens nothing and sends nothing until pressed;
+// the online stack itself is another chunk the button loads at that press.
+if (globalThis.document && WAR_PAGE) import('./onlinebtn.mjs').then(m => whenParsed(() => m.startOnlineButton(document, { lang: pageLang, name: factionName }))).catch(() => {});
 import { attentionItems as warNextItems } from '../../../permutation-server/web/frontier/hud/hud.mjs';

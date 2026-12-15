@@ -58,8 +58,19 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs = null }) {
   // persona. The set stays empty unless a saved POST {op:'hold'} asked for it, so a match with no bridge is the same match.
   const held = new Set();
   const box = [];
-  const isAi = n => n !== GOAL.player && !held.has(n) && n >= 0 && n < NATIONS;
-  const villageOf = n => ctx.all().find(H => H.npc && H.faction === n) ?? null;
+  // (online-match, from #761) An online match's people (ctx.seats(): the same set on every browser; empty in a solo war).
+  // `born`: the people the match started with — a person who leaves is still a person at the Mask-Off; `were`: who
+  // claimed a held seat ('agent' / 'human'), kept after a release; `exileBy`: a held seat's or a person's exile vote.
+  // (#761 also had `resume`/`playerAuto` — the persona taking over "the viewer's" nation — but the viewer differs per
+  //  browser, so every browser would have given a different nation to it; a person who leaves is `release`d instead.)
+  const were = new Map(), exileBy = new Map();
+  let born = null;
+  const seatSet = () => (ctx.seats ? ctx.seats() : new Set());
+  const isHumanNation = n => { const s = seatSet(); return s.size ? s.has(n) : n === GOAL.player; };
+  const ruledHuman = n => (born ? born.has(n) : n === GOAL.player);
+  // (a person released on their own browser — a lost link — is the built-in ruler's there too: that page stops playing)
+  const isAi = n => n >= 0 && n < NATIONS && !isHumanNation(n) && !held.has(n) && (n !== GOAL.player || (born !== null && !seatSet().has(n)));
+  const villageOf = n => ctx.homeOf?.(n) ?? ctx.all().find(H => H.npc && H.faction === n) ?? null;
   const allied = (a, b, bell) => !!PA.pactOf(PACT, a, b, bell);
 
   /**
@@ -79,8 +90,19 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs = null }) {
   }
   /** The deal, once the match has a player and a posting. */
   function init() {
-    if (S.minds || GOAL.player === null || GOAL.posted === null) return;
-    S.personas = PE.dealPersonas(GOAL.player, k => roll(k, 'deal', k));
+    if (S.minds || GOAL.posted === null) return;
+    const skip = seatSet();
+    if (skip.size) {
+      // (online-match) every person's seat is skipped, the rest dealt in seat order from one seeded shuffle — the same on
+      // every browser, whoever is looking (dealPersonas deals around the one viewer)
+      const ids = [...PE.PERSONA_IDS];
+      for (let i = ids.length - 1; i > 0; i--) { const j = roll(i + 1, 'deal', i + 1); [ids[i], ids[j]] = [ids[j], ids[i]]; }
+      S.personas = new Array(NATIONS).fill(null);
+      let k = 0;
+      for (let n = 0; n < NATIONS; n++) if (!skip.has(n)) S.personas[n] = ids[k++];
+      born = new Set(skip);
+    } else if (GOAL.player !== null) S.personas = PE.dealPersonas(GOAL.player, k => roll(k, 'deal', k));
+    else return;
     S.minds = PE.createMinds(S.personas);
     // (Pot PR 2: each seat's simulated past — fulfilment rate and matches played, PE.PERSONA_REP — drawn once from the seed)
     S.rep = S.personas.map((id, n) => PE.simulatedRep(id, (k, w) => roll(k, 'rep', n, w)));
@@ -355,7 +377,7 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs = null }) {
     S.exile.done = true;
     const votes = {};
     // (an AI names the nation near a win when it is in the coalition against it, else the one it likes least)
-    for (let n = 0; n < NATIONS; n++) votes[n] = isAi(n) ? PE.exileVoteOf(S.minds, n, { leader: stopping(n) }) : (S.exile.player ?? null);
+    for (let n = 0; n < NATIONS; n++) votes[n] = isAi(n) ? PE.exileVoteOf(S.minds, n, { leader: stopping(n) }) : exileBy.has(n) ? exileBy.get(n) : seatSet().size || born ? null : (S.exile.player ?? null);
     const r = exileTally(votes, { need: 3 });
     S.exile.result = { bell: b, votes, counts: r.counts, exiled: r.exiled, tied: r.tied };
     PACT.log.push({ kind: 'exile-vote', bell: b, a: null, b: r.exiled, votes: { ...votes }, counts: [...r.counts], tied: r.tied });
@@ -372,7 +394,8 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs = null }) {
     S.pot = { win: PE.winChances(S.threats), rows, shown: rows.map((r, n) => PE.maskedRep(S.rep?.[n] ?? null, r).rate), pay: PE.payChance(T, S.threats, { lastBell: PACT.lastBell, allyBells: PACT.rules.allyBells }) };
   }
 
-  const DO = new Set(['march', 'offer', 'accept', 'decline', 'extend', 'betray', 'say', 'joint', 'gift']);
+  // (online-match) a person's own orders also come this way: the exile vote and the village's build / train / harvest / muster / plot
+  const DO = new Set(['march', 'offer', 'accept', 'decline', 'extend', 'betray', 'say', 'joint', 'gift', 'vote', 'build', 'train', 'harvest', 'muster', 'plot']);
   const whole = n => Number.isInteger(n);
   /** (seat-carve) A held seat's order, cleaned, or null. No free text: numbers and a closed `do` / `kind` only. */
   function seatOrder(body) {
@@ -410,7 +433,35 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs = null }) {
       if (troops < 0 || goods < 0 || (troops === 0 && goods === 0)) return null;
       return { do: 'gift', to, troops, goods };
     }
+    // (online-match) the exile vote and a person's village orders: numbers only, in range
+    const small = (x, lo, hi) => whole(x) && x >= lo && x <= hi;
+    if (body.do === 'vote') return small(to, 0, NATIONS - 1) ? { do: 'vote', to } : null;
+    if (body.do === 'build') return small(body.item, 0, 63) ? { do: 'build', item: body.item } : null;
+    if (body.do === 'train') return small(body.unit, 0, 15) && small(body.n, 1, 10_000) ? { do: 'train', unit: body.unit, n: body.n } : null;
+    if (body.do === 'harvest') return { do: 'harvest' };
+    if (body.do === 'muster') return small(body.unit, 0, 15) && small(body.troops, 1, 1_000_000) && small(body.tile, 0, 255) ? { do: 'muster', unit: body.unit, troops: body.troops, tile: body.tile } : null;
+    if (body.do === 'plot') {
+      if (!small(body.item, 0, 63)) return null;
+      return body.best === true ? { do: 'plot', item: body.item, best: true } : (whole(body.p) && whole(body.q) && small(body.tile, 0, 255) ? { do: 'plot', item: body.item, p: body.p, q: body.q, tile: body.tile } : null);
+    }
     return null;
+  }
+  /**
+   * The exile vote of nation `me` — the viewer's own (POST op 'vote'), a held seat's or, in an online match, any person's
+   * (queued, applied on the step). Open from allyFrom until the vote; may be changed. Every browser stores a person's vote
+   * the same way, whoever is looking (`exileBy`); the viewer's own also stays `S.exile.player` (the record's `mine`).
+   */
+  function castVote(me, to, b) {
+    const T = b - GOAL.posted;
+    if (S.exile.done || T >= (WAR.exileAt ?? 45)) return { ok: false, code: 'VoteClosed', why: { en: PA.WHY.en.VoteClosed(), ja: PA.WHY.ja.VoteClosed() } };
+    if (T < PACT.allyFrom) return { ok: false, code: 'TooEarly', why: { en: PA.WHY.en.TooEarly({ from: PACT.allyFrom }), ja: PA.WHY.ja.TooEarly({ from: PACT.allyFrom }) } };
+    if (!(Number.isInteger(to) && to >= 0 && to < NATIONS)) return { ok: false, code: 'BadData', why: { en: PA.WHY.en.BadData(), ja: PA.WHY.ja.BadData() } };
+    if (to === me) return { ok: false, code: 'Self', why: { en: PA.WHY.en.Self(), ja: PA.WHY.ja.Self() } };
+    const online = seatSet().size > 0;
+    if (me !== GOAL.player && !held.has(me) && !(online && isHumanNation(me))) return { ok: false, code: 'BadData', why: { en: PA.WHY.en.BadData(), ja: PA.WHY.ja.BadData() } };
+    if (me === GOAL.player) S.exile.player = to;
+    if (me !== GOAL.player || online) exileBy.set(me, to);
+    return { ok: true, vote: to, at: GOAL.posted + (WAR.exileAt ?? 45) };
   }
   /** (seat-carve) Apply a held seat's queued orders whose bell has come, on this step, before the personas act. */
   function flush(W, b, t, T) {
@@ -420,7 +471,9 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs = null }) {
       if (x.body.do === 'march') {
         const troops = Math.max(PW.minTroops, Math.min(budget(T), x.body.troops ?? budget(T)));
         send(W, x.nation, { p: x.body.p, q: x.body.q, tile: x.body.tile }, troops, b, t, 'seat');
-      } else if (actAs) x.result = actAs(x.nation, x.body, b, t);
+      } else if (x.body.do === 'vote') x.result = castVote(x.nation, x.body.to, b);
+      else if (x.body.do === 'build' || x.body.do === 'train' || x.body.do === 'harvest' || x.body.do === 'muster' || x.body.do === 'plot') x.result = ctx.liveAct?.(x.nation, x.body, t) ?? { ok: false, code: 'BadData' };
+      else if (actAs) x.result = actAs(x.nation, x.body, b, t);
     }
   }
 
@@ -497,15 +550,8 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs = null }) {
       return stops(n).includes(v) && (S.personas[n] === 'mediator' || roll(100, 'withhold', n, v) < PW.withholdPct) ? null : v;
     },
     /** The player's exile vote (POST op 'vote' `{to}`): open from allyFrom until the vote; may be changed. */
-    vote(me, to, b) {
-      const T = b - GOAL.posted;
-      if (S.exile.done || T >= (WAR.exileAt ?? 45)) return { ok: false, code: 'VoteClosed', why: { en: PA.WHY.en.VoteClosed(), ja: PA.WHY.ja.VoteClosed() } };
-      if (T < PACT.allyFrom) return { ok: false, code: 'TooEarly', why: { en: PA.WHY.en.TooEarly({ from: PACT.allyFrom }), ja: PA.WHY.ja.TooEarly({ from: PACT.allyFrom }) } };
-      if (!(Number.isInteger(to) && to >= 0 && to < NATIONS)) return { ok: false, code: 'BadData', why: { en: PA.WHY.en.BadData(), ja: PA.WHY.ja.BadData() } };
-      if (to === me) return { ok: false, code: 'Self', why: { en: PA.WHY.en.Self(), ja: PA.WHY.ja.Self() } };
-      S.exile.player = to;
-      return { ok: true, vote: to, at: GOAL.posted + (WAR.exileAt ?? 45) };
-    },
+    /** The player's exile vote (POST op 'vote' `{to}`): open from allyFrom until the vote; may be changed. (castVote) */
+    vote: castVote,
     /** The record's part (the goal record's `pact`): the exile vote; the personas only once the match is over. */
     record(b) {
       const at = GOAL.posted === null ? null : GOAL.posted + (WAR.exileAt ?? 45);
@@ -515,7 +561,8 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs = null }) {
         ...(GOAL.result && S.personas ? { personas: [...S.personas] } : {}),
         // (seat-carve) Who ruled each seat, only once the match is over AND only when a seat was held (the Mask-Off's
         // "Outside AI"): a match with no bridge keeps the record it always had, byte for byte.
-        ...(GOAL.result && held.size ? { rulers: Array.from({ length: NATIONS }, (_, n) => (n === GOAL.player ? 'human' : held.has(n) ? 'agent' : 'builtin')) } : {}) };
+        // (online-match) and in an online match: every person 'human' (a person who left too), the rest as above
+        ...(GOAL.result && (held.size || were.size || born) ? { rulers: Array.from({ length: NATIONS }, (_, n) => (ruledHuman(n) ? 'human' : held.has(n) ? 'agent' : (were.get(n) ?? 'builtin'))) } : {}) };
     },
     /** (solo-war-p5) The threats of this turn's step (demopersona threatsOf), or null before the first: the result screen's near / check marks. */
     threats: () => S.threats,
@@ -524,14 +571,27 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs = null }) {
     /** (tests and the playtest) The minds and the personas' own log, read after the match (or by a test of its own world). */
     debug: () => ({ weigh: S.weigh, personas: S.personas, opinion: S.minds?.opinion.map(r => [...r]), grudge: S.minds?.grudge.map(s => [...s]), leader: S.leader, stop: Object.fromEntries([...S.stop].map(([n, m]) => [n, stops(n)])), log: S.log, exile: S.exile, ...(held.size ? { held: [...held] } : {}) }),
     /** (seat-carve) Claim rival seat `n` for a ruler brought in from outside: that seat's persona stops. Idempotent. */
-    hold(n) {
-      if (!Number.isInteger(n) || n < 0 || n >= NATIONS || n === GOAL.player) return { ok: false, code: 'BadData' };
+    hold(n, kind = 'agent') {
+      if (!Number.isInteger(n) || n < 0 || n >= NATIONS || n === GOAL.player || isHumanNation(n)) return { ok: false, code: 'BadData' };
       held.add(n);
+      were.set(n, kind === 'human' ? 'human' : 'agent');
+      return { ok: true, nation: n };
+    },
+    /** (online-match) Seat `n` goes back to its built-in ruler: a held seat, or a person who left. Who sat there is kept for the Mask-Off; nothing is logged. */
+    release(n) {
+      if (!Number.isInteger(n) || n < 0 || n >= NATIONS || (!held.has(n) && !(seatSet().size && isHumanNation(n)))) return { ok: false, code: 'BadData' };
+      held.delete(n);
+      ctx.releaseSeat?.(n);
+      if (S.personas && !S.personas[n]) {
+        const id = PE.PERSONA_IDS.find(x => !S.personas.includes(x)) ?? null;
+        if (id) { S.personas[n] = id; if (S.minds?.personas) S.minds.personas[n] = id; }
+      }
       return { ok: true, nation: n };
     },
     /** (seat-carve) Queue one order of a held seat. Applied on the next turn step with the other rulers, not on arrival. */
-    queue(n, body, bell) {
-      if (!held.has(n)) return { ok: false, code: 'BadData' };
+    queue(n, body, bell, person = false) {
+      // (online-match) `person`: a person's own order in an online match (op live / for) — their nation must be a person's
+      if (!(held.has(n) || (person && seatSet().size > 0 && isHumanNation(n)))) return { ok: false, code: 'BadData' };
       const o = seatOrder(body);
       if (!o) return { ok: false, code: 'BadData' };
       const turn = GOAL.posted === null ? 0 : bell - GOAL.posted;

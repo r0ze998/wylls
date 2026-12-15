@@ -32,8 +32,12 @@ export const RESULT_TEXT = {
   en: {
     reveal: 'Mask-Off: who ruled the other nations?',
     honest: 'A practice war: all 5 other nations were AI.',
+    // (online-match) an online war: some seats were people — the solo line would be untrue
+    honestOnline: 'An online war: people and built-in rulers.',
     // (seat-carve, from #745) a seat a ruler was brought into through the local bridge; the built-in rulers keep their card
     agentCard: n => `${n} — Outside AI`,
+    // (online-match, from #761) a seat a person played in an online match (a person who left too)
+    humanCard: n => `${n} — Human`,
     // (Pot PR 5) the masked front, the rate change on the back, the rate part
     masked: 'Masked', rates: 'Alliance record, turn by turn', ratesNote: 'Each seat\'s rate of alliances kept: its past matches plus this war\'s alliances as they ended.',
     change: (a, b) => (Number.isInteger(a.rate) && Number.isInteger(b.rate) ? `kept ${a.rate}% → ${b.rate}% · ${a.matches} → ${b.matches} matches`
@@ -59,7 +63,9 @@ export const RESULT_TEXT = {
   ja: {
     reveal: '仮面が外れる：他の国を治めていたのは？',
     honest: '練習戦：他の5カ国はすべてAIでした。',
+    honestOnline: 'みんなの戦い：人と組み込みの君主が戦いました。',
     agentCard: n => `${n} — 外部のAI`,
+    humanCard: n => `${n} — 人間`,
     masked: '仮面', rates: '履行率の変化', ratesNote: '各席の同盟履行率：これまでの試合に、この戦争で終わった同盟を足したもの。',
     change: (a, b) => (Number.isInteger(a.rate) && Number.isInteger(b.rate) ? `履行率${a.rate}% → ${b.rate}%・${a.matches} → ${b.matches}戦`
       : Number.isInteger(b.rate) ? `${a.matches} → ${b.matches}戦・履行率${b.rate}%` : `${a.matches} → ${b.matches}戦・同盟なし`),
@@ -104,17 +110,19 @@ export const EVENT_MARKS = Object.freeze({ pact: '∞', truce: '∥', extend: '�
  */
 export function revealModel({ me, personas, rulers = null, guess, log = [], hist = null }) {
   // (seat-carve) `rulers`: the record's pact.rulers — present only when a seat was held ('agent'); absent: all built-in
+  //  (online-match) and in an online match every person's seat is 'human'
   const brought = n => Array.isArray(rulers) && rulers[n] === 'agent';
+  const person = n => Array.isArray(rulers) && rulers[n] === 'human';
   const truth = {};
-  // a brought-in seat has no persona to score: its card names it on its own, and a personality pin cannot match it
-  for (let n = 0; n < NATIONS; n++) if (n !== me && !brought(n) && personas?.[n]) truth[n] = personas[n];
+  // a brought-in seat or a person's has no persona to score: its card names it on its own, and a personality pin cannot match it
+  for (let n = 0; n < NATIONS; n++) if (n !== me && !brought(n) && !person(n) && personas?.[n]) truth[n] = personas[n];
   const ally = allyOf(log, me);
   const scheme = schemeOf(guess);
   const cards = [];
   for (let n = 0; n < NATIONS; n++) {
     if (n === me) continue;
-    const pin = pinOf(guess, n), real = truth[n] ?? null, agent = brought(n);
-    cards.push({ nation: n, persona: real, ...(agent ? { kind: 'agent' } : {}), pin, hit: agent || pin === '?' || real === null ? null : pin === real, ally: n === ally, ...(hist?.[n] ? { rep: { from: hist[n].from, to: hist[n].to } } : {}) });
+    const pin = pinOf(guess, n), real = truth[n] ?? null, agent = brought(n), human = person(n);
+    cards.push({ nation: n, persona: real, ...(agent ? { kind: 'agent' } : human ? { kind: 'human' } : {}), pin, hit: agent || human || pin === '?' || real === null ? null : pin === real, ally: n === ally, ...(hist?.[n] ? { rep: { from: hist[n].from, to: hist[n].to } } : {}) });
   }
   // (Pot PR 5, spec ch.3: 「推理ピンを置いた国から札がめくれる」 — the nations the player pinned turn first, then the rest; the
   //  ally stays the LAST card (spec ch.3 ⑤ 「同盟相手は最後にめくる」), pinned or not — Q-POT5-3 ★)
@@ -233,10 +241,10 @@ export function revealHtml(m, l = 'en', { name = n => String(n), flag = () => ''
     // (Pot PR 5: the front is the MASKED seat — the ivory half-mask, the rate and matches it carried into this war — and the
     //  pin the player put on it; the back, the persona, the pin's answer and the rate's change)
     const front = `<div class="dw-face dw-front" aria-hidden="true"><span class="dw-flag">${flag(c.nation)}</span><b>${esc(name(c.nation))}</b><span class="dw-mask">${maskSvg(34)}</span><small class="dw-mrep">${esc(c.rep ? repLong(c.rep.from, l) : t.masked)}</small>${c.pin !== '?' ? `<small class="dw-mpin">${esc(t.guess(w(c.pin)))}</small>` : ''}</div>`;
-    const back = `<div class="dw-face dw-back"><span class="dw-flag">${flag(c.nation)}</span><b>${esc(c.kind === 'agent' ? t.agentCard(name(c.nation)) : t.card(name(c.nation), c.persona ? w(c.persona) : '?'))}</b>${c.ally ? `<small class="dw-ally">∞ ${esc(t.ally)}</small>` : ''}<small class="dw-pin" data-dw-hit="${c.hit === null ? 'none' : c.hit}">${mark} ${esc(c.pin === '?' ? t.noGuess : t.guess(w(c.pin)))} <span class="dw-sr">(${esc(verdict)})</span></small>${chg}</div>`;
-    return `<li class="dw-card" style="--i:${i}" data-dw-nation="${c.nation}"${c.kind === 'agent' ? ' data-dw-kind="agent"' : ''} data-dw-persona="${esc(c.persona ?? '')}"${c.ally ? ' data-dw-ally="1"' : ''}${c.pin !== '?' ? ' data-dw-pinned="1"' : ''}>${front}${back}</li>`;
+    const back = `<div class="dw-face dw-back"><span class="dw-flag">${flag(c.nation)}</span><b>${esc(c.kind === 'agent' ? t.agentCard(name(c.nation)) : c.kind === 'human' ? t.humanCard(name(c.nation)) : t.card(name(c.nation), c.persona ? w(c.persona) : '?'))}</b>${c.ally ? `<small class="dw-ally">∞ ${esc(t.ally)}</small>` : ''}<small class="dw-pin" data-dw-hit="${c.hit === null ? 'none' : c.hit}">${mark} ${esc(c.pin === '?' ? t.noGuess : t.guess(w(c.pin)))} <span class="dw-sr">(${esc(verdict)})</span></small>${chg}</div>`;
+    return `<li class="dw-card" style="--i:${i}" data-dw-nation="${c.nation}"${c.kind === 'agent' || c.kind === 'human' ? ` data-dw-kind="${c.kind}"` : ''} data-dw-persona="${esc(c.persona ?? '')}"${c.ally ? ' data-dw-ally="1"' : ''}${c.pin !== '?' ? ' data-dw-pinned="1"' : ''}>${front}${back}</li>`;
   };
-  return `<section class="dw-part dw-reveal" data-dw-part="reveal" aria-labelledby="dw-reveal-h"><h3 id="dw-reveal-h">${esc(t.reveal)}</h3><p class="dw-honest">${esc(t.honest)}</p>
+  return `<section class="dw-part dw-reveal" data-dw-part="reveal" aria-labelledby="dw-reveal-h"><h3 id="dw-reveal-h">${esc(t.reveal)}</h3><p class="dw-honest">${esc(m.cards.some(c => c.kind === 'human') ? t.honestOnline : t.honest)}</p>
 <ol class="dw-cards">${m.cards.map(card).join('')}</ol>${m.missing.length ? `<p class="dw-missing" data-dw-missing="${esc(m.missing.join(','))}">${esc(t.missing(m.missing.map(w).join(', ')))}</p>` : ''}
 <p class="dw-score" data-dw-score="${m.score.correct}/${m.score.of}" data-dw-points="${m.score.points}"${m.score.allyHit ? ' data-dw-allyhit="1"' : ''}>${esc(t.score(m.score))}</p></section>`;
 }

@@ -337,7 +337,7 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     box.dataset.dwTaken = '1'; delete box.dataset.dwWait;
     // (a match decided before turn 65 locks the pins at its end; the lock is saved with them)
     if (guess.lockedAt === null) change(lockGuess(guess, g.result.bell));
-    const l = L(), t = RESULT_TEXT[l], me = g.player, matchBells = g.war?.rules?.matchBells ?? 75;
+    const l = L(), t = RESULT_TEXT[l], me = Number.isInteger(globalThis.__wyllsOnlineSeat) ? globalThis.__wyllsOnlineSeat : g.player, matchBells = g.war?.rules?.matchBells ?? 75;
     // (Pot PR 5) every seat's alliance record through the war: the record's simulated past + this war's ended alliances
     const hist = g.pact?.rep ? repHistory(g.pact.rep, f.log, { posted: g.posted, end: g.result.bell }) : null;
     const rm = revealModel({ me, personas: f.personas, rulers: g.pact?.rulers ?? null, guess, log: f.log, hist });
