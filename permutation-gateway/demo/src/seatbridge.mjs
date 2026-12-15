@@ -113,7 +113,8 @@ export function startSeatBridge(doc = globalThis.document, { world = () => globa
   }
   async function act(body) {
     if (seat === null) return { ok: false, code: 'NoSeat' };
-    const r = await postPact({ op: 'seat', nation: seat, ...body });
+    // (verify-pr753: the door and the seat come last, so nothing in an order's body can name another door or nation)
+    const r = await postPact({ ...body, op: 'seat', nation: seat });
     return { ok: !!r?.ok, code: r?.code ?? null, queued: !!r?.queued, turn: r?.turn ?? null };
   }
   async function commit() {

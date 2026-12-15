@@ -16,7 +16,7 @@ import { createLive } from '../screens/liveworld.mjs';
 import { attachPacts } from '../screens/pactworld.mjs';
 import { seatView, seatResult } from '../demo/src/seatview.mjs';
 import { playSeat } from '../mcp/examples/seat-agent.mjs';
-import { scanSeat, createTabMcp, loopbackHost, loopbackOrigin } from '../mcp/tab-mcp.mjs';
+import { scanSeat, createTabMcp, loopbackHost, loopbackOrigin, crossSite } from '../mcp/tab-mcp.mjs';
 import { createServer, request } from 'node:http';
 
 const SERVER = fileURLToPath(new URL('../mcp/tab-mcp.mjs', import.meta.url));
@@ -164,5 +164,50 @@ test('the bridge answers only its own window: Host must be loopback, no CORS, an
     assert.equal((await req('/health', { host: `127.0.0.1:${port}`, origin: 'https://r0ze998.github.io' })).status, 403, 'the public page cannot call the bridge itself');
     assert.equal((await req('/health', { host: `evil.example:${port}` })).status, 421, 'a rebinding Host is refused');
     assert.equal((await req('/state', { host: `127.0.0.1:${port}` }, 'OPTIONS')).status, 405, 'no preflight is answered');
+  } finally { srv.close(); }
+});
+
+// (verify-pr753, measured in Chromium: a page on another site did `fetch(bridge + '/wait', {mode: 'no-cors'})` — no Origin
+// header on that request — and the agent's queued claim was gone before the real window read it)
+test('another site cannot reach the bridge blind: a cross-site request without Origin is refused and swallows no command', async () => {
+  assert.ok(crossSite('cross-site') && crossSite('same-site'));
+  assert.ok(!crossSite('same-origin') && !crossSite('none') && !crossSite(undefined));
+  const mcp = createTabMcp({ nation: 1 });
+  const srv = createServer(mcp.http);
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const port = srv.address().port, host = `127.0.0.1:${port}`;
+  const req = (path, headers, method = 'GET') => new Promise((res, rej) => {
+    const q = request({ host: '127.0.0.1', port, path, method, headers }, r => { let b = ''; r.on('data', d => { b += d; }); r.on('end', () => res({ status: r.statusCode, body: b })); });
+    q.on('error', rej); q.end();
+  });
+  try {
+    // the agent asks for the seat: a claim waits for the window
+    const asked = mcp.handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_match_state', arguments: {} } });
+    await new Promise(r => setTimeout(r, 50));
+    for (const site of ['cross-site', 'same-site']) {
+      assert.equal((await req('/wait', { host, 'sec-fetch-site': site, 'sec-fetch-mode': 'no-cors' })).status, 403, `${site} GET /wait`);
+      assert.equal((await req('/state', { host, 'sec-fetch-site': site }, 'POST')).status, 403, `${site} POST /state`);
+      assert.equal((await req('/health', { host, 'sec-fetch-site': site })).status, 403, `${site} GET /health`);
+    }
+    // the public page opens the window across sites: that one page still loads
+    assert.equal((await req('/pair', { host, 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate' })).status, 200);
+    // the window's own read still gets the claim: nothing above took it
+    const own = await req('/wait', { host, 'sec-fetch-site': 'same-origin' });
+    assert.equal(own.status, 200);
+    assert.deepEqual(JSON.parse(own.body).cmds.map(c => c.t), ['claim']);
+    assert.equal((await req('/health', { host, 'sec-fetch-site': 'none' })).status, 200, 'typed into the address bar');
+    assert.equal((await req('/health', { host })).status, 200, 'a local program (no fetch metadata)');
+    await asked;
+  } finally { srv.close(); }
+});
+
+test('the window forwards to the bridge\'s two doors only (/state, /reply), never to a path the opener names', async () => {
+  const mcp = createTabMcp({ nation: 1 });
+  const srv = createServer(mcp.http);
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  try {
+    const html = await (await fetch(`http://127.0.0.1:${srv.address().port}/pair`)).text();
+    assert.match(html, /ev\.data\.path !== '\/state' && ev\.data\.path !== '\/reply'\)\) return;/);
+    assert.doesNotMatch(html, /\|\| !ev\.data\.path\) return/);
   } finally { srv.close(); }
 });

@@ -8,9 +8,9 @@
 // Use this one when the ruler should sit in the demo that is open in the browser. How to connect: docs/wylls-mcp/TAB.md.
 //
 // Trade-off, stated in that doc: a page served over https (the public GitHub Pages demo) cannot open a socket to
-// 127.0.0.1, so the button opens this server's own page and that page carries the messages. A demo opened on this
-// computer talks to the bridge directly. The bridge binds to 127.0.0.1 only. It trusts whatever page on this
-// computer connects — there is no account.
+// 127.0.0.1, so the button opens this server's own page and that page carries the messages (a demo opened on this
+// computer goes the same way, see below). The bridge binds to 127.0.0.1 only. It trusts the page that opened its
+// window once Allow is pressed there — there is no account.
 //
 // (seat-carve, carved from #745 by the Cursor agent; the Demo USDC pot is untouched) Narrower than #745, same trust
 // model (Allow in the bridge's own window): the tab ALWAYS goes through /pair (the demo page's fetch is a no-network
@@ -91,7 +91,8 @@ document.getElementById('go').onclick = () => {
   s.textContent = 'Carrying messages. You can leave this window open.';
   const post = (path, body) => fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) });
   window.addEventListener('message', ev => {
-    if (ev.source !== window.opener || ev.data?.wylls !== 1 || !ev.data.path) return;
+    // (verify-pr753) only the bridge's two doors: the tab that opened this window cannot make it post anywhere else
+    if (ev.source !== window.opener || ev.data?.wylls !== 1 || (ev.data.path !== '/state' && ev.data.path !== '/reply')) return;
     post(ev.data.path, ev.data.body);
   });
   const loop = async () => {
@@ -247,6 +248,11 @@ export function createTabMcp({ nation = 1, log = () => {} } = {}) {
     if (origin && !(loopbackOrigin(origin) && sameHostPort(origin, req.headers.host))) { res.writeHead(403, { 'content-type': 'application/json' }); res.end('{"ok":false}'); return; }
     if (req.method === 'OPTIONS') { res.writeHead(405); res.end(); return; }
     const url = new URL(req.url, 'http://127.0.0.1');
+    // (verify-pr753) A browser sends no Origin on a no-cors GET, an <img>, a frame or a link, so another site could still
+    // reach GET /wait blind and swallow the commands queued for the real window (measured). Browsers do label such a
+    // request `Sec-Fetch-Site: cross-site` / `same-site`: refused, except opening the /pair page itself (the public page
+    // opens it across sites). No such header (curl, a local program, an old browser): as before.
+    if (crossSite(req.headers['sec-fetch-site']) && !(req.method === 'GET' && url.pathname === '/pair')) { res.writeHead(403, { 'content-type': 'application/json' }); res.end('{"ok":false}'); return; }
     const send = (code, body, type = 'application/json') => { res.writeHead(code, { 'content-type': type }); res.end(typeof body === 'string' ? body : JSON.stringify(body)); };
     if (req.method === 'GET' && url.pathname === '/health') return send(200, { ok: true });
     if (req.method === 'GET' && url.pathname === '/pair') return send(200, PAIR, 'text/html; charset=utf-8');
@@ -269,6 +275,10 @@ export function createTabMcp({ nation = 1, log = () => {} } = {}) {
 /** `Host:` names this loopback bridge (127.0.0.1 / localhost / [::1], any port). Anything else: a rebinding page, refused. */
 export function loopbackHost(host) {
   return typeof host === 'string' && /^(127\.0\.0\.1|localhost|\[::1\])(:[0-9]{1,5})?$/i.test(host);
+}
+/** `Sec-Fetch-Site` says the request was started by another site's page (not this bridge's own window, not typed by the person). */
+export function crossSite(site) {
+  return typeof site === 'string' && site !== 'same-origin' && site !== 'none';
 }
 /** `Origin` and `Host` name the same port: the request came from the bridge's own /pair page. */
 export function sameHostPort(origin, host) {
