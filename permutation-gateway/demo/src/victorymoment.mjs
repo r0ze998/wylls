@@ -40,7 +40,10 @@ export const VM_NAMES = Object.freeze({
   ja: Object.freeze({ territory: '旗の城', science: '科学', economy: '経済', exploration: '探検', diplomacy: '外交' }),
 });
 /** The pace: one path's moment, a second path's (a result won by two paths plays both), the hold at the end, the fade. */
-export const VM_PACE = Object.freeze({ one: 3000, each: 2000, hold: 450, fade: 260, still: 2200, stillEach: 1500, loadWait: 1500 });
+export const VM_PACE = Object.freeze({ one: 3000, each: 2000, hold: 450, fade: 260, still: 2200, stillEach: 1500, loadWait: 1500, skipAfter: 300 });
+/** (vm-veil-skip, owner Q-V751-1 a) The veil's dark base layer at full strength: ~0.9, so the page's words (council banner,
+ *  goal card, toasts) do not read through the picture; the path's tint lies over it. */
+export const VM_VEIL = 0.9;
 
 const NATIONS = 6;
 const isNation = n => Number.isInteger(n) && n >= 0 && n < NATIONS;
@@ -139,12 +142,13 @@ function rays(ctx, x, y, r0, r1, t, alpha, color = GOLD, upper = false) {
   }
   ctx.restore();
 }
-/** The veil over the map (the map stays faintly seen through it), tinted by the path. */
+/** The veil over the page, tinted by the path. */
 function veil(ctx, w, h, a, tint) {
   if (a <= 0) return;
   const g = ctx.createRadialGradient?.(w / 2, h * 0.45, Math.min(w, h) * 0.1, w / 2, h * 0.45, Math.max(w, h) * 0.75);
-  // (over the live map: dark enough that its words and panels do not read through, light enough that the land still shows)
-  ctx.fillStyle = rgba('#05090a', 0.6 * a); ctx.fillRect(0, 0, w, h);
+  // (over the live page: a ~0.9 dark base (VM_VEIL), so its words and panels do not read through — only the picture and
+  // the plate do; was 0.6, see verify-pr751 Q-V751-1)
+  ctx.fillStyle = rgba('#05090a', VM_VEIL * a); ctx.fillRect(0, 0, w, h);
   if (g) { g.addColorStop(0, rgba(tint, 0.72 * a)); g.addColorStop(1, rgba('#05090a', 0.8 * a)); ctx.fillStyle = g; } else ctx.fillStyle = rgba(tint, 0.75 * a);
   ctx.fillRect(0, 0, w, h);
 }
@@ -400,8 +404,9 @@ const CSS = `
 /**
  * Play `plan` (momentPlan) over the page: a full-screen overlay (`#victory-moment`, aria-hidden: the result dialog under it
  * says the same in words), each segment's frames on a canvas, then gone; `onEnd()` once. `still`: reduced motion — each
- * segment's END frame, held (no movement, no fade). A tap, a click or any key ends it at once (`stop()` too).
- * `lang`: the name plate's. `now` / `raf` can be given (tests). → `{stop, el}`.
+ * segment's END frame, held (no movement, no fade). A tap, a click or any key (`skip()`) ends it — but not in its first
+ * VM_PACE.skipAfter ms (0.3 s: a tap already on its way when the win lands; owner Q-V751-2 a); `stop()` ends it at once.
+ * `lang`: the name plate's. `now` / `raf` can be given (tests). → `{stop, skip, el}`; `skip(how)` → true when it ended it.
  */
 export function playMoment(doc, plan, { still = false, lang = 'en', onEnd = null, now = () => globalThis.performance?.now?.() ?? Date.now(), raf = null } = {}) {
   const win = doc?.defaultView ?? globalThis;
@@ -415,7 +420,17 @@ export function playMoment(doc, plan, { still = false, lang = 'en', onEnd = null
     el?.remove?.();
     const f = onEnd; onEnd = null; f?.();
   };
-  if (!doc?.createElement || !plan?.segs?.length) { end(); return { stop: end, el: null }; }
+  if (!doc?.createElement || !plan?.segs?.length) { end(); return { stop: end, skip: () => (end(), true), el: null }; }
+  const t0 = now();
+  // (a skip in the first 0.3 s is ignored — swallowed, not passed on: the screen under the overlay must not take it either;
+  // `how` 'press' | 'click': the click of a press that began in those 0.3 s is ignored too, however late it comes)
+  let early = false;
+  const skip = how => {
+    if (ended) return true;
+    if (how === 'click' && early) { early = false; return false; }
+    if (now() - t0 < VM_PACE.skipAfter) { if (how === 'press') early = true; return false; }
+    end(); return true;
+  };
   if (!doc.getElementById('victory-moment-style')) { const st = doc.createElement('style'); st.id = 'victory-moment-style'; st.textContent = CSS; doc.head?.appendChild(st); }
   el = doc.createElement('div');
   el.id = 'victory-moment';
@@ -435,8 +450,8 @@ export function playMoment(doc, plan, { still = false, lang = 'en', onEnd = null
   }
   size();
   win.addEventListener?.('resize', size);
-  el.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); end(); });
-  el.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); end(); });
+  el.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); skip('press'); });
+  el.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); skip('click'); });
   const { each, total } = momentTiming(plan.segs.length, still);
   const paint = (i, t) => {
     if (!ctx) return;
@@ -445,12 +460,12 @@ export function playMoment(doc, plan, { still = false, lang = 'en', onEnd = null
     drawVictoryFrame(ctx, s.path, s.nations, { w: W, h: H }, { t, lang });
     el.dataset.vmPhase = String(i); el.dataset.vmPath = s.path;
   };
-  const t0 = now(), next = raf ?? (f => (win.requestAnimationFrame ?? (g => setTimeout(g, 16)))(f));
+  const next = raf ?? (f => (win.requestAnimationFrame ?? (g => setTimeout(g, 16)))(f));
   if (still) {
     // (reduced motion: each segment's end frame, held; no frame loop, no fade)
     const show = i => { if (ended) return; if (i >= plan.segs.length) return end(); paint(i, 1); timer = setTimeout(() => show(i + 1), each); };
     show(0);
-    return { stop: end, el };
+    return { stop: end, skip, el };
   }
   const tick = () => {
     frame = null;
@@ -465,5 +480,5 @@ export function playMoment(doc, plan, { still = false, lang = 'en', onEnd = null
     frame = next(tick);
   };
   tick();
-  return { stop: end, el };
+  return { stop: end, skip, el };
 }

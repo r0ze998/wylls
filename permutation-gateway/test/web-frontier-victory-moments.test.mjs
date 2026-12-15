@@ -3,8 +3,9 @@
 //     moment for a time-up or an unknown path, the key a reload is told by;
 //   - the painter (drawVictoryFrame): each path paints, the five final frames differ, the winner's colour is in it, the only
 //     words are the path's name (the result screen's own, goalhud.mjs TEXT pathName), no currency / wallet word;
-//   - the overlay (playMoment): a tap, a click or a stop ends it at once and calls onEnd once; reduced motion paints the END
-//     frame only, held, and ends without a fade; the pace stays within ~2–4 s;
+//   - the overlay (playMoment): a tap, a click or a stop ends it and calls onEnd once — a tap / click / skip in its first
+//     0.3 s is ignored (vm-veil-skip, Q-V751-2 a), stop() is not; the veil's dark base is ~0.9 (Q-V751-1 a); reduced motion
+//     paints the END frame only, held, and ends without a fade; the pace stays within ~2–4 s;
 //   - the wiring: fetched lazily by warresult-hud.mjs only (never the first load), once per result (the save's `vm` section),
 //     none with effects off, the result screen's parts started after it.
 import test from 'node:test';
@@ -119,6 +120,21 @@ test('drawVictoryFrame: t moves the picture (an animation) and t = 1 is the defa
   assert.ok(!frame('science', 0, { veil: false }).calls.some(c => c[0] === 'createRadialGradient' && c[1] === 720 && c[2] === 405), 'veil: false → no veil');
 });
 
+test('drawVictoryFrame: the veil\'s dark base is ~0.9 at full strength (the page\'s words do not read through); veil: false unchanged', () => {
+  assert.equal(VM.VM_VEIL, 0.9);
+  for (const p of PATHS) {
+    const c = frame(p, 1).calls, i = c.findIndex(x => x[0] === 'fillRect');
+    assert.deepEqual(c[i - 1], ['set', 'fillStyle', 'rgba(5,9,10,0.900)'], `${p}: the first fill is the dark base at 0.9`);
+    assert.deepEqual(c[i], ['fillRect', 0, 0, 1440, 900], `${p}: over the whole page`);
+    // (the tint over it ends dark at the edges: base 0.9 then the edge stop 0.8 → ≥ 0.98 covered; the centre ≥ 0.97)
+    const stops = c.filter(x => x[0] === 'stop').slice(0, 2).map(x => Number(/,([\d.]+)\)$/.exec(x[2])[1]));
+    assert.ok(1 - (1 - 0.9) * (1 - stops[0]) >= 0.97 && 1 - (1 - 0.9) * (1 - stops[1]) >= 0.97, `${p}: ${stops}`);
+    assert.ok(!frame(p, 1, { veil: false }).calls.some(x => x[0] === 'set' && x[1] === 'fillStyle' && x[2] === 'rgba(5,9,10,0.900)'), `${p}: veil: false paints no veil`);
+  }
+  const early = frame('science', 1, { t: 0.03 }).calls.find(x => x[0] === 'set' && x[1] === 'fillStyle');
+  assert.ok(Number(/,([\d.]+)\)$/.exec(early[2])[1]) < 0.9, 'the veil still fades in over the first frames');
+});
+
 // ------------------------------------------------------------------ the overlay (a small fake page)
 function fakeDoc() {
   const els = new Map(), body = { children: [], appendChild(e) { this.children.push(e); e.parent = this; if (e.id) els.set(e.id, e); } };
@@ -138,8 +154,9 @@ const PLAN = VM.momentPlan({ bell: 80, state: 'lost', paths: [{ path: 'explorati
 test('playMoment: the overlay names the path and the winner; a tap, a click or stop() ends it at once, onEnd once', () => {
   for (const how of ['pointerdown', 'click', 'stop']) {
     const doc = fakeDoc();
-    let ends = 0;
-    const p = VM.playMoment(doc, PLAN, { onEnd: () => ends++, raf: () => 1 });
+    let ends = 0, clock = 1000;
+    const p = VM.playMoment(doc, PLAN, { onEnd: () => ends++, raf: () => 1, now: () => clock });
+    clock += 400;
     const el = doc.getElementById('victory-moment');
     assert.ok(el, 'the overlay is on the page');
     assert.equal(el.dataset.vmPath, 'exploration'); assert.equal(el.dataset.vmNation, '3'); assert.equal(el.dataset.vmMine, '0'); assert.equal(el.dataset.vmStill, '0');
@@ -149,6 +166,39 @@ test('playMoment: the overlay names the path and the winner; a tap, a click or s
     assert.equal(ends, 1, how); assert.equal(el.removed, true);
     p.stop(); assert.equal(ends, 1, 'onEnd once');
   }
+});
+
+const EV = { preventDefault() {}, stopPropagation() {} };
+test('playMoment: a tap, a click or a key (skip) in the first 0.3 s is ignored; at 0.35 s it ends the moment; stop() at once', () => {
+  for (const how of ['pointerdown', 'click', 'skip']) {
+    for (const still of [false, true]) {
+      const doc = fakeDoc();
+      let ends = 0, clock = 5000;
+      const p = VM.playMoment(doc, PLAN, { still, onEnd: () => ends++, raf: () => 1, now: () => clock });
+      const el = doc.getElementById('victory-moment');
+      const hit = () => (how === 'skip' ? p.skip() : el.listeners[how][0](EV));
+      clock = 5000 + 200; assert.equal(hit(), how === 'skip' ? false : undefined); assert.equal(ends, 0, `${how} at 0.2 s (still ${still}): ignored`);
+      assert.equal(el.removed, false);
+      clock = 5000 + 299; hit(); assert.equal(ends, 0, `${how} at 0.299 s: ignored`);
+      clock = 5000 + 350; hit(); assert.equal(ends, 1, `${how} at 0.35 s (still ${still}): skipped`); assert.equal(el.removed, true);
+      assert.equal(p.skip(), true, 'already ended'); assert.equal(ends, 1);
+    }
+  }
+  const doc = fakeDoc();
+  let ends = 0;
+  const p = VM.playMoment(doc, PLAN, { onEnd: () => ends++, raf: () => 1, now: () => 0 });
+  p.stop(); assert.equal(ends, 1, 'stop() (the chunk-late path, a reload) is not held back');
+  assert.equal(VM.VM_PACE.skipAfter, 300);
+});
+
+test('playMoment: the click of a press that began in the first 0.3 s does not skip, even when it lands after 0.3 s', () => {
+  const doc = fakeDoc();
+  let ends = 0, clock = 0;
+  const p = VM.playMoment(doc, PLAN, { onEnd: () => ends++, raf: () => 1, now: () => clock });
+  const el = doc.getElementById('victory-moment');
+  clock = 250; el.listeners.pointerdown[0](EV);
+  clock = 420; assert.equal(p.skip('click'), false); assert.equal(ends, 0, 'the early press\'s click (the page\'s capture listener calls skip(\'click\'))');
+  clock = 600; el.listeners.pointerdown[0](EV); assert.equal(ends, 1, 'a fresh press skips');
 });
 
 test('playMoment: reduced motion paints the END frame only (no movement) and ends after its hold, without a fade', async t => {
@@ -197,7 +247,12 @@ test('wiring: a lazy chunk at the win (never the first load), once per result, n
   assert.match(hud, /win\.addEventListener\('keydown', e => \{ if \(!vmEnd/, 'any key skips');
   // (verify-pr751) …but the browser's own chords (Ctrl / ⌘ / Alt + key, F-keys) pass through, and a held key's repeats do not skip
   assert.match(hud, /if \(!vmEnd \|\| e\.ctrlKey \|\| e\.metaKey \|\| e\.altKey \|\| \/\^F\\d\{1,2\}\$\/\.test\(e\.key\)/, 'browser chords and F-keys are left alone');
-  assert.match(hud, /if \(!e\.repeat\) vmEnd\(\);/, 'an auto-repeat does not skip');
+  assert.match(hud, /if \(!e\.repeat\) vmSkip\(\);/, 'an auto-repeat does not skip');
+  // (vm-veil-skip, Q-V751-2 a) keys and clicks go through the moment's own skip (ignored in its first 0.3 s; nothing while the
+  // chunk is still coming); the chunk-late timer still ends it at once
+  assert.match(hud, /vmSkip = how => \{ if \(play\?\.skip\?\.\(how\) \?\? false\) go\(\); \};/, 'a skip only when the moment took it');
+  assert.match(hud, /e\.stopPropagation\(\); vmSkip\('click'\); \}, true\);/, 'a click: the moment decides');
+  assert.match(hud, /const late = setTimeout\(\(\) => \{ if \(!play\) vmEnd\?\.\(\); \}, 1_500\);/, 'chunk late: the screen at once');
   for (const f of ['goalhud.mjs', 'page-app.mjs', 'boot.mjs']) assert.doesNotMatch(await src(f), /victorymoment/, `${f} (first load) does not name it`);
   const vm = await src('victorymoment.mjs');
   assert.doesNotMatch(vm.replace(/^\s*\/\/.*$/gm, ''), /\bfetch\(|sendBeacon|XMLHttpRequest|localStorage|new Audio|AudioContext|\.play\(\)/, 'nothing sent, nothing kept, no sound');
