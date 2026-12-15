@@ -297,3 +297,44 @@ test('Q-VSW6D-1: the link preview and the entry page\'s description describe the
   // (one text for the three tags: name=description, og:description, twitter:description)
   for (const tag of ["['name', 'description', OG.description]", "['property', 'og:description', OG.description]", "['name', 'twitter:description', OG.description]"]) assert.ok(build.includes(tag), tag);
 });
+
+// (live-playtest-1215, owner Q-LPT-7 (a), slice 1) In the War the numbers a player decides by are said in turns: build times,
+// the strip's spans, the march card's waits, the "while you wait" due times and the shield; the game clock stays on the dial.
+// Off by default (every other world, every other test): clock.mjs setTurnTerms; app.mjs turns it on for FS.sample.demo.war.
+test('Q-LPT-7: turn terms — the War says build times, waits, due times and the shield in turns; off elsewhere', async () => {
+  const C = await import('../../permutation-server/web/frontier/clock.mjs');
+  const { took } = await import('../../permutation-server/web/frontier/hud/orderparts.mjs');
+  const { span } = await import('../../permutation-server/web/frontier/hud/hud.mjs');
+  const { waitWords } = await import('../../permutation-server/web/frontier/screens/march.mjs');
+  const { dueText } = await import('../../permutation-server/web/frontier/screens/shell.mjs');
+  const { setLang } = await import('../../permutation-server/web/lang.mjs');
+  try {
+    assert.equal(C.turnTermsOn(), false, 'off by default');
+    assert.equal(took(3600), '1時間');
+    C.setTurnTerms(() => true);
+    assert.equal(C.turnsFor(600), 1); assert.equal(C.turnsFor(601), 2); assert.equal(C.turnsFor(0), 1);
+    assert.equal(took(3600), '6 ターン');
+    assert.equal(span(1200), '2 ターン');
+    assert.equal(waitWords({}, 1800), '3 ターン後');
+    // (verify-lp1215-nits) with the page's clock a wait is counted as the dial counts turns: on turn 7 (10 game seconds
+    // in) an arrival at the start of turn 11 is "in 4 turns", and a result drawn 60 s into turn 13 is "in 6 turns" — its
+    // length alone (3,650 s) rounded up to 7, beside "Result around turn 13"
+    const G = 1_000_000, at7 = { chain: { now: () => G + 7 * 600 + 10 }, clock: { genesisTs: G } };
+    assert.equal(waitWords(at7, 11 * 600 - (7 * 600 + 10)), '4 ターン後');
+    assert.equal(waitWords(at7, 13 * 600 + 60 - (7 * 600 + 10)), '6 ターン後');
+    assert.equal(C.turnsFor(13 * 600 + 60 - (7 * 600 + 10)), 7, 'the length alone');
+    assert.equal(waitWords({ chain: { now: () => G + 7 * 600 + 599.5 }, clock: { genesisTs: G } }, 0.5), '1 ターン後', 'the next turn\'s start');
+    assert.equal(waitWords(at7, 30), '1 ターン後', 'never "in 0 turns"');
+    assert.equal(dueText(10_000 + 1300, 10_000), '3 ターン後');
+    setLang('en');
+    assert.equal(took(60), '1 turn');
+    assert.equal(took(3600), '6 turns');
+    assert.equal(waitWords({}, 1200), 'in 2 turns');
+    assert.equal(C.countdown(3725), '1:02:05', 'the dial keeps the clock');
+    C.setTurnTerms(() => { throw new Error('no page'); });
+    assert.equal(C.turnTermsOn(), false, 'a provider that throws is off');
+  } finally { C.setTurnTerms(false); setLang('ja'); }
+  assert.equal(took(3600), '1時間');
+  const app = readFileSync(new URL('../../permutation-server/web/frontier/app.mjs', import.meta.url), 'utf8');
+  assert.match(app, /\n  setTurnTerms\(\(\) => FS\.sample\?\.demo\?\.war === true\);\n  setTermsPace\(/);
+});

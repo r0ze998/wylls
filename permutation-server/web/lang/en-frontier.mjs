@@ -107,7 +107,7 @@ export default {
   '撃退': 'Repelled',
   '敗北': 'Defeat',
   '{0}が守り切った': '{0} held out',
-  '{0}の勝利': '{0} wins',
+  '{0}が制す': '{0} takes the field',
   '封印済み · あなたにだけ見えます': 'Sealed · only you can see this',
   '封印済み': 'Sealed',
   '収穫しました': 'Harvested',
@@ -630,6 +630,9 @@ export default {
   'あなたの{0} — ターン {1} に到着（行き先はこの端末ではわかりません）': 'Your {0} — arriving on turn {1} (this device does not hold their destination)',
   '{0}の{1}{2}': '{1} of {0}',
   '保護 あと {0}': 'Shielded for {0}',
+  // (live-playtest-1215, Q-LPT-7 (a): the War's turn terms)
+  '保護 あと {0} ターン': n => plural(n, 'Shielded for {0} turn', 'Shielded for {0} turns'),
+  '{0} ターン後': n => plural(n, 'in {0} turn', 'in {0} turns'),
   '残り {0}': '{0} left',
   '同じターンの申し込みがすべて決まると確定します（遅くとも申し込みから約 4 時間）。': 'Confirmed once every village requested in the same turn is placed (about 4 hours after the request at the latest).',
   '未測量の土地です。守り手は、ここからはわかりません。': 'Unsurveyed land. Its defenders cannot be told from here.',

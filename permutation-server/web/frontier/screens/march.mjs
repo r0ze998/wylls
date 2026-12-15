@@ -13,7 +13,7 @@ import { STANCES } from '../seal.mjs';
 import { RETREAT_CHOICES, tipOptions, arrivalWindow, earliestBell, DEPART_MARGIN_SECS } from '../fmarch.mjs';
 import { minLeadOf } from '../fpacing.mjs';
 import { UNIT_ORDER, holdingByRef, ticketTimes } from '../fland.mjs';
-import { bellStart, bellAt } from '../clock.mjs';
+import { bellStart, bellAt, turnTermsOn, turnsFor } from '../clock.mjs';
 import { icon } from '../hud/icons.mjs';
 import { PLACE, placeNow } from '../map/world.mjs';
 
@@ -132,6 +132,15 @@ export function composerMarch(FS, arrival = composerArrival(FS)) {
  * 2026-11-14); there the wait is said in the wall's own time and named the test clock. Every other world: as it was.
  */
 export function waitWords(FS, gameSecs) {
+  // (Q-LPT-7 (a): in the War, in turns — clock.mjs turn terms. Counted as the dial counts turns when the page has its
+  //  clock: the turn the wait ends in minus the turn it is now. verify-lp1215-nits: a result is drawn a little after its
+  //  turn begins, and its length rounded up said "Result around turn 13 (in 7 turns)" on turn 7, for the first tenth of
+  //  every turn; an arrival, at a turn's start, reads the same either way.)
+  if (turnTermsOn()) {
+    const now = FS?.chain?.now?.(), g = FS?.clock?.genesisTs;
+    const to = Number.isFinite(now) && Number.isFinite(g) ? bellAt(g, now + gameSecs + 1e-6) : null, from = to === null ? null : bellAt(g, now);
+    return L`${fmtNum(Number.isInteger(to) && Number.isInteger(from) ? Math.max(1, to - from) : turnsFor(gameSecs))} ターン後`;
+  }
   // (fix-loop22: and a --wide TEST world's stated clock — `FS.localPlay.wideLand.scale`, what app.mjs setTermsPace reads —:
   //  its order card said "in about 15 min" for 15 real seconds at ×60)
   const k = Number.isInteger(FS?.localPlay?.clockScale) ? FS.localPlay.clockScale : FS?.localPlay?.wideLand?.scale;

@@ -2568,6 +2568,8 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     pactHits: PACT ? () => PACT.hits() : null,
     // (solo-war-p3) a nation's persona AI — null until the match is over (hidden during it: PR 5's guess)
     persona: PACT?.persona ?? null,
+    // (seat-pace) a rival seat's march pace for the outside ruler's view (seatview.mjs); the same shape for every rival seat
+    seatPace: PACT?.seatPace ? n => { settle(); return PACT.seatPace(n); } : null,
     // (solo-war-p5) the war's territory timelapse: per-turn land diffs recorded in the world (null until the match is over)
     // (verify-pot-pr3: `personas` — the playtest's weigh log — also only once the match is over: it names every persona)
     war: PACT && { frames: PACT.frames, personas: () => (GOAL.result ? PACT.personas() : null) },

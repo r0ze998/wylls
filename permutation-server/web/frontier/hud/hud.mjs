@@ -21,7 +21,7 @@ import { RESOURCES, RESOURCE_ORDER, TIERS, factionName, failureText } from '../f
 import { storesAt, holdingFacts, SETTLER, ticketTimes } from '../fland.mjs';
 import { hostRows } from '../screens/host.mjs';
 import { DEPART_STAMINA } from '../fmarch.mjs';
-import { bellChip, countdown, BELL_SECS } from '../clock.mjs';
+import { bellChip, countdown, BELL_SECS, turnTermsOn, turnsFor } from '../clock.mjs';
 import { ownTag, ownIdentity, holdingName } from '../people/ui.mjs';
 import { leaderSvg } from '../people/leaders.mjs';
 import { playerFace } from '../people/faces.mjs';
@@ -86,6 +86,8 @@ export function resourceModel(holding, now, { land = 0 } = {}) {
 /** A span for the strip: "12:30" under an hour, "3時間20分" under a day, else "5日". */
 export function span(secs) {
   const s = Math.max(0, Math.ceil(secs));
+  // (Q-LPT-7 (a): in the War, in turns — clock.mjs turn terms)
+  if (turnTermsOn()) return L`${fmtNum(turnsFor(s))} ターン`;
   if (s < 3600) return countdown(s);
   if (s < 86_400) return L`${Math.floor(s / 3600)}時間${Math.floor((s % 3600) / 60)}分`;
   return L`${Math.floor(s / 86_400)}日`;

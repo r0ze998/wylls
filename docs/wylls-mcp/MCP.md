@@ -1,6 +1,6 @@
 # Wylls War MCP: an AI agent in a War match (contract, 2026-12-13)
 
-To put a ruler in the **open demo tab** (so the Mask-Off in that tab names it "Outside AI"), use [TAB.md](TAB.md) and `mcp/tab-mcp.mjs`. This file is the other server: a match that stays inside this process, with no browser.
+To put a ruler in the **open demo tab** (so the Mask-Off in that tab names it "Outside AI"), use [TAB.md](TAB.md) and `mcp/tab-mcp.mjs`. This file is the other server: a match that stays inside this process, with no browser. (The tab's held seat marches at the built-in rulers' pace, TAB.md "March pace". This server's seat is the player's own village: it marches the troops it trains and musters, under the per-turn order cap, and that pace rule does not apply here.)
 
 *Local only. The server makes its own match in its own process. It connects to nothing: no network, no port, no key, no account. Nothing is published, to npm or anywhere else.*
 
@@ -59,6 +59,7 @@ All inputs are closed: `additionalProperties: false`, and an unknown field is `B
 - The turn limit, on both clocks: a match that reaches the limit without a win ends as `timeout`. The result's `turn` is 75 and the state's `turn` is 77, two after it, as for a win. The state shows turn 76 as an open turn past `turnsTotal` (`get_match_result`: `ended: false, turnsLeft: 0`) before that. Measured: seeds 1 and 5, nation 2, no orders (2 of the 48 matches of seeds 1 to 8 × six seats); in `realtime` the same for every call pattern.
 - In `lockstep` the seat gets there by its own commits: 77 of them, turns 0 to 76. The commit of turn 76 answers `nextTurn: 77` and the match is over. The result is `realtime`'s for the same match, `resultHash` included. (Until PR mcp-lockstep-timeout the `turn` argument stopped at 75, the commit of turn 76 was `BadRequest` and such a match never ended; owner r0ze 2026-12-14 09:02, Q-VMRE-1 (a).)
 - After the end an act sent with the ended state's own `turn` (76 or 77 in a long match) or an earlier one is `MatchEnded`. A `turn` above 77 is `BadRequest`. Nothing reaches the world either way. A joint attack's `arrive` stays within 0 to 75.
+- `place_deduction_pin` does not answer `MatchEnded`. After the end it answers `ok: false` with `refused: {code: 'PinLocked'}` for the ended state's own `turn` (77 after a time-out), `StaleTurn` for an earlier one, and `BadRequest` (`isError`) for any later one, which in a match ended by a win includes the turns up to 77 that `submit_orders` and `send_diplomacy` answer with `MatchEnded`. The pins stand as they were.
 
 Prize tables will be realtime only. That is PR 8 and not built: seat authorisation, session keys and collusion guards.
 

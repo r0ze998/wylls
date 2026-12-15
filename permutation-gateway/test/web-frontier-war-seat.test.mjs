@@ -34,12 +34,17 @@ test('a held rival seat is unnamed during the match; its persona stops; its queu
   assert.equal((await post(w, { op: 'hold', nation: 1 })).ok, true);
   assert.equal((await post(w, { op: 'hold', nation: 1 })).ok, true, 'holding again changes nothing');
   const castle = w.live.goal().castles.find(c => c.nation === 3);
-  assert.equal((await post(w, { op: 'seat', nation: 1, do: 'march', p: castle.p, q: castle.q, tile: castle.tile })).queued, true);
+  // (seat-pace, Q-V753-1 b: the built-in rulers' pace) a march before turn 8 is refused; the diplomacy below is not paced
+  const early = await post(w, { op: 'seat', nation: 1, do: 'march', p: castle.p, q: castle.q, tile: castle.tile });
+  assert.deepEqual([early.ok, early.code, early.nextMarchTurn], [false, 'TooEarly', 8]);
   assert.equal((await post(w, { op: 'seat', nation: 1, do: 'offer', to: 2, kind: 'ally' })).ok, false, 'an alliance offer without a share is refused');
   assert.equal((await post(w, { op: 'seat', nation: 1, do: 'offer', to: 2, kind: 'ally', share_pct: 35 })).queued, true);
   assert.equal((await post(w, { op: 'seat', nation: 1, do: 'say', phrase: 1, text: 'free text' })).queued, true, 'extra fields are dropped, not carried');
   assert.equal((await post(w, { op: 'seat', nation: 1, do: 'chat', text: 'hi' })).ok, false, 'no free-text order');
   assert.equal(w.live.goal().pact.rulers, undefined, 'still unnamed after the orders');
+  const turn = () => w.live.goal().turn - w.live.goal().posted;
+  while (turn() < 8) w.step(TURN * 1000);
+  assert.equal((await post(w, { op: 'seat', nation: 1, do: 'march', p: castle.p, q: castle.q, tile: castle.tile })).queued, true);
   w.step(TURN * 1000);
   w.end();
   const g = w.live.goal();

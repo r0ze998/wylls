@@ -12,7 +12,7 @@ import * as E from '../screens/demoeconomy.mjs';
 import * as WP from '../screens/demowin.mjs';
 import * as G from '../screens/demogoal.mjs';
 import { hexDistance, locate, tileHex } from '../../permutation-server/web/frontier/fgeo.mjs';
-import { TEXT, economyModel, economyRows, resultWords, goalAlerts, alertNotice, WARNING } from '../demo/src/goalhud.mjs';
+import { TEXT, economyModel, economyRows, resultWords, goalAlerts, alertNotice, WARNING, raidReachOf } from '../demo/src/goalhud.mjs';
 
 const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
 const hand = () => { let real = 1_000_000; return { wall: () => real, move: ms => { real += ms; } }; };
@@ -263,4 +263,30 @@ test('the castles still win with economy on: the scripted castle player wins by 
     assert.equal(a.result, 'won', `${nation}: ${a.result} ${a.by} ${a.paths}`);
     assert.equal(a.paths, 'territory');
   }
+});
+
+// (live-playtest-1215, owner Q-LPT-1 (a)) Borealis's host at its village, seed 1: "March here: raid Fjordal's road" opened an
+// order "No path there was found" that could not be sealed, beside an arrival turn. The goal card now offers a raid only on a
+// road the composing host can reach (raidReachOf: the march card's own planner); unknown (no rules module yet) keeps it.
+test('Q-LPT-1: a raid button only for a road the composing host can reach; raidReachOf asks the planner once per host, place and turn', () => {
+  const sites = [0, 1, 2, 3, 4, 5].map(n => ({ nation: n, p: 1, q: 0, tile: 6, share: n === 5 ? 0.5 : n === 2 ? 0.4 : 0, done: null }));
+  const g = { posted: 10, player: 1, turn: 20, need: 3, rules: G.DEMO_GOAL, castles: [], progress: [], favours: WP.NATION_PATHS.map(x => x.path),
+    economy: { rules: E.DEMO_ECONOMY, start: 10, sites, delivered: [0, 0, 0], lack: [520, 390, 130], onRoad: 0, village: [50, 90, 30], caravans: [], recent: [],
+      roads: [{ nation: 5, own: false, mid: { p: 2, q: -2, tile: 4 }, length: 11, turns: 4, blocked: [] }, { nation: 2, own: false, mid: { p: 1, q: 0, tile: 1 }, length: 27, turns: 9, blocked: [] }], reach: null } };
+  const em = economyModel(g);
+  const fjordalOut = d => !(d.p === 2 && d.q === -2);
+  const rows = economyRows(em, TEXT.en, { composing: true, canRaid: fjordalOut });
+  assert.doesNotMatch(rows, /data-dg-raid="5"/, 'no raid on a road out of reach');
+  assert.match(rows, /data-dg-raid="2"/, 'a reachable road keeps its raid');
+  assert.match(economyRows(em, TEXT.en, { composing: true, canRaid: null }), /data-dg-raid="5"/, 'not known: as before');
+  // raidReachOf: null without a draft or a rules module; the planner's answer, asked once per key
+  assert.equal(raidReachOf({ compose: null, kernel: {} }), null);
+  assert.equal(raidReachOf({ compose: { host: { tile: 3, unit: 2 }, origin: { p: 0, q: 1 } }, kernel: null }), null);
+  let asked = 0;
+  const FS = { compose: { host: { tile: 3, unit: 2 }, origin: { p: 0, q: 1 } }, kernel: {}, nowBell: 7, record: { rings: [] } };
+  const reach = raidReachOf(FS, (k, a) => { asked++; return { ok: !(a.to.p === 2 && a.to.q === -2) }; });
+  assert.equal(reach({ p: 2, q: -2, tile: 4 }), false);
+  assert.equal(reach({ p: 2, q: -2, tile: 4 }), false);
+  assert.equal(reach({ p: 1, q: 0, tile: 1 }), true);
+  assert.equal(asked, 2, 'one planner call per host, place and turn');
 });

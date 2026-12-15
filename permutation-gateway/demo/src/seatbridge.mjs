@@ -88,8 +88,10 @@ export function startSeatBridge(doc = globalThis.document, { world = () => globa
     let goal = null, summary = null, log = [];
     try { goal = w.goal(); } catch { /* not yet */ }
     try { summary = w.summary(); } catch { /* the viewer's summary */ }
+    let pace = null;
     try { log = w.pactLog?.() ?? []; } catch { log = []; }
-    return seatView({ goal, summary, seat, log });
+    try { pace = w.seatPace?.(seat) ?? null; } catch { pace = null; }
+    return seatView({ goal, summary, seat, log, pace });
   };
   const identities = async () => {
     const w = await live();
@@ -115,7 +117,8 @@ export function startSeatBridge(doc = globalThis.document, { world = () => globa
     if (seat === null) return { ok: false, code: 'NoSeat' };
     // (verify-pr753: the door and the seat come last, so nothing in an order's body can name another door or nation)
     const r = await postPact({ ...body, op: 'seat', nation: seat });
-    return { ok: !!r?.ok, code: r?.code ?? null, queued: !!r?.queued, turn: r?.turn ?? null };
+    // (seat-pace) a march answers the next turn a march is taken (TooEarly / Cooldown refusals carry it too)
+    return { ok: !!r?.ok, code: r?.code ?? null, queued: !!r?.queued, turn: r?.turn ?? null, ...(Number.isInteger(r?.nextMarchTurn) ? { nextMarchTurn: r.nextMarchTurn } : {}) };
   }
   async function commit() {
     // The open demo's clock runs on its own. A lockstep page (?seatclock=lock) moves one turn when the ruler ends it,

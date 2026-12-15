@@ -7,7 +7,7 @@
 import { html } from '../../util.mjs';
 import { L, fmtNum } from '../../lang.mjs';
 import { RESOURCES, RESOURCE_ORDER, TIERS, errorText } from '../fi18n.mjs';
-import { countdown, bellAt } from '../clock.mjs';
+import { countdown, bellAt, turnTermsOn, turnsFor } from '../clock.mjs';
 import { ticketTimes } from '../fland.mjs';
 import { icon, RESOURCE_ICON } from './icons.mjs';
 import { UNIT_STATS, QUEUE_SLOTS, TRANSIT_SLOTS, WALLS } from './rulebook.mjs';
@@ -15,6 +15,8 @@ import { UNIT_STATS, QUEUE_SLOTS, TRANSIT_SLOTS, WALLS } from './rulebook.mjs';
 /** A length of time in words: "12:30" under an hour, "1時間30分" under a day, else days (hud/hud.mjs `span`, kept here so the drawer's cards need not load the HUD). */
 export function took(secs) {
   const s = Math.max(0, Math.ceil(secs));
+  // (Q-LPT-7 (a): in the War, in turns — clock.mjs turn terms)
+  if (turnTermsOn()) return L`${fmtNum(turnsFor(s))} ターン`;
   if (s < 3600) return countdown(s);
   if (s < 86_400) return s % 3600 < 60 ? L`${Math.floor(s / 3600)}時間` : L`${Math.floor(s / 3600)}時間${Math.floor((s % 3600) / 60)}分`;
   return L`${Math.floor(s / 86_400)}日`;
