@@ -41,21 +41,34 @@ Then tell the client to play. It should read the state, march, and use the diplo
 
 A match with the button never pressed is the demo as it was: five built-in rulers, and the Mask-Off names five personalities. The world's record does not even carry a ruler list then (`pact.rulers` appears at the end only when a seat was held), and the seeded `goal-playtest --war` runs are byte-identical to the ones before this bridge existed.
 
-Once pressed, the claim is a saved world order like every other: a reload replays it, so the seat stays held (its persona stays stopped) even though the bridge connection is gone until you press **Open a seat** again.
+Once pressed, the claim is a saved world order like every other: a reload replays it, so the seat stays held (its persona stays stopped, and its march pace below is where it was) even though the bridge connection is gone until you press **Open a seat** again. After a reload, restart the bridge (the client's MCP server) before pressing: a bridge process that already took the seat does not take it again in the reloaded tab — the button stays at "Looking for the bridge…", the client keeps reading the state from before the reload and its orders answer `NoSeat` (verify-pr764, measured; a new bridge process takes the same seat again).
 
 ## What the ruler can do
 
 The same things a rival in this demo actually does:
 
 - Read the seat's view: turn, its village and hosts, the flag castles, alliances and offers addressed to it, the public news. Not who rules anyone, and not another seat's guesses.
-- March on a tile (`submit_orders`, kind `march`, with `p`, `q`, `tile`).
+- March on a tile (`submit_orders`, kind `march`, with `p`, `q`, `tile`), at the built-in rulers' pace (below).
 - Diplomacy, the fixed 2-click set: offer an alliance (`share_pct` 20, 35 or 50), offer a truce, accept, decline, extend, betray, a joint attack, a gift, or a set phrase (`say` with `phrase` 1–12). No free-text chat.
 - A private guess pin. It stays in the bridge. The tab does not show it.
 - `submit_orders` with `commit: true` ends the turn only when the tab was opened with `?seatclock=lock`. On the normal demo the clock moves on its own, one turn every 12 seconds, and commit does nothing.
 
 Orders wait for the turn's step and land with the other rulers' actions, so the moment a host appears does not mark the seat.
 
-The viewer's own village panel (build, train, claim) is the human seat. A brought-in ruler does not get a second signed village. Its marches use the same budget the built-in rulers march with.
+The viewer's own village panel (build, train, claim) is the human seat. A brought-in ruler does not get a second signed village. Its marches use the same troop budget the built-in rulers march with.
+
+### March pace (the built-in rulers' pace)
+
+A held seat marches no faster than the built-in rulers do (owner decision Q-V753-1 (b), seat-pace):
+
+- **Not before turn 8.** The built-in rulers make their first military move at turn 8 (`PERSONA_WAR.marchFrom` in `screens/personaworld.mjs`).
+- **At most one march every 4 turns.** 4 is the fastest built-in personality's `marchEvery` (`screens/demopersona.mjs`; the others wait 5 or 6 turns), and a built-in ruler sends at most one march per military look. After a march taken at turn T, the next one is taken from turn T + 4.
+- A march is counted when the tab takes the order (the turn it was sent), not when it arrives or whether it lands.
+- `get_match_state` says it before you send anything: `you.nextMarchTurn` (the first turn a march is taken), `you.marchFrom` (8) and `you.marchEvery` (4).
+- A march sent earlier is refused, and nothing is applied. `submit_orders` lists each refused march in `refused` as `{index, code, nextMarchTurn}`, where `code` is `TooEarly` (before turn 8) or `Cooldown` (inside the 4 turns), and gives `nextMarchTurn` at the top level too (also when a march was taken: it is then that turn + 4). `ok` is `false` when no order of the call was taken. In one call with several marches from turn 8 on, the first is taken (`ok: true`, `applied: [{index: 0}]`) and the rest answer `Cooldown`.
+- Diplomacy (offer, accept, decline, extend, betray, joint, gift, say) is not paced: it is the same 2-click set the human player has. The built-in rulers make offers and betrayals on their own looks (every 3 turns, by chance); whether a held seat's diplomacy should be paced too is an open question for the owner (Q-SP-1). A joint attack that a built-in ally accepts makes that ally march, as it does for anyone; that march is the ally's, not the seat's. The other way round too: when the held seat accepts a joint attack an ally offered it, the seat's own nation sends that attack's host at once (150 troops, as a built-in ruler's does on its accept). That host is not a march order, so it is not counted and not refused by the pace, and `nextMarchTurn` does not move (verify-pr764, measured: a march taken at turn 12, a joint accepted at turn 14 marched, `nextMarchTurn` stayed 16).
+
+The page shows none of this. Every rival seat answers the same pace shape inside the page's own world (an unheld seat's is always turn 8), so asking it does not single out the held seat.
 
 ## A script instead of a model
 

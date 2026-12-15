@@ -26,6 +26,9 @@ test('LP75-3 / Q-MT-1: an upright phone draws the "≈N s real" line at 11 px on
   // the sideways phone (Q-TP2-1 (b)): 72 px face, the line off the face
   const side = css.indexOf('\n@media (max-width: 759px) and (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {\n  .dial { width: var(--dial); height: var(--dial); }\n  .dial-real { display: none; }\n');
   assert.ok(side > phone, 'the sideways rule hides it, after the upright one');
+  // (Q-LPT-4 (a)) the upright phone hides the JA word 「実時間」 only, inside the same block as its face rule
+  assert.ok(css.indexOf('  .dr-pre { display: none; }', phone) > phone && css.indexOf('  .dr-pre { display: none; }', phone) < side);
+  assert.equal((css.match(/\.dr-pre\b/g) ?? []).length, 1);
   // nothing else in the sheet sizes, shows or hides it
   assert.equal((css.match(/\.dial-real\b/g) ?? []).length, 3);
 });
@@ -37,7 +40,9 @@ test('LP75-3: the screen reader keeps the real length on every screen (EN/JA) �
       setLang(l);
       const dial = [].concat(dialMarkup({ bell: 74, secondsLeft: 400 })).join('');
       assert.ok(dial.includes(`<span class="visually-hidden">${hidden}</span>`), `${l}: ${dial}`);
-      assert.ok(dial.endsWith(`<span class="dial-word dial-real" aria-hidden="true">${short}</span>`), `${l}: ${dial}`);
+      // (live-playtest-1215, Q-LPT-4 (a): JA puts 「実時間」 in a span the upright phone hides — the face reads 「≈8秒」)
+      const drawn = l === 'ja' ? `<span class="dr-pre">実時間</span>${short.slice(3)}` : short;
+      assert.ok(dial.endsWith(`<span class="dial-word dial-real" aria-hidden="true">${drawn}</span>`), `${l}: ${dial}`);
     }
   } finally { ST.setTermsPace(() => 1); setLang('ja'); }
 });

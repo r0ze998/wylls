@@ -49,7 +49,9 @@ export const CARD_TEXT = {
   en: {
     title: (no, time) => `Wylls — War #${no} · ${time}`,
     ruled: (nation, rank, best) => `I ruled ${nation} · ${ord(rank)}${best ? ` · ${best}` : ''}`,
-    pacts: (n, kept, betrayed) => `Pacts ${n} · kept ${kept} · betrayed ${betrayed}`,
+    // (live-playtest-1215, owner Q-LPT-3 (a): the pacts line names its truces, the record line says it counts alliances —
+    //  "Pacts 1 · kept 1" over "My record: kept 0" read as two answers to one question)
+    pacts: (n, kept, betrayed, truces = 0) => `Pacts ${n}${truces ? ` (${truces} truce${truces === 1 ? '' : 's'})` : ''} · kept ${kept} · betrayed ${betrayed}`,
     ally: (nation, guess) => (guess ? `My ally ${nation} — I guessed: ${guess}` : `My ally ${nation} — I made no guess`),
     allyWas: (nation, truth) => `${nation} was ${truth}.`,
     noAlly: 'No ally — I stood alone.',
@@ -63,7 +65,7 @@ export const CARD_TEXT = {
     winners: k => `${k} winners`,
     shareIn: (who, pct, amt) => `Ally share from ${who}: ${pct}% = +${amt}`,
     shareOut: (who, pct, amt) => `Ally share to ${who}: ${pct}% = −${amt}`,
-    rep: (kept, broke, from, to) => `My record: kept ${kept}, broke ${broke} · ${from} → ${to}`,
+    rep: (kept, broke, from, to) => `Alliance record: kept ${kept}, broke ${broke} · ${from} → ${to}`,
     repSide: (rate, k) => (Number.isInteger(rate) ? `${rate}% · ${k} match${k === 1 ? '' : 'es'}` : `${k} match${k === 1 ? '' : 'es'}`),
     real: 'At a real table, this would be real USDC',
     seat: 'Reserve a seat at a real table',
@@ -75,7 +77,7 @@ export const CARD_TEXT = {
   ja: {
     title: (no, time) => `Wylls — 戦争 #${no} · ${time}`,
     ruled: (nation, rank, best) => `${nation}を率いた · ${rank}位${best ? ` · ${best}` : ''}`,
-    pacts: (n, kept, betrayed) => `協定 ${n} · 守った ${kept} · 裏切った ${betrayed}`,
+    pacts: (n, kept, betrayed, truces = 0) => `協定 ${n}${truces ? `（停戦 ${truces}）` : ''} · 守った ${kept} · 裏切った ${betrayed}`,
     ally: (nation, guess) => (guess ? `同盟相手 ${nation} — 私の推理：${guess}` : `同盟相手 ${nation} — 推理なし`),
     allyWas: (nation, truth) => `${nation}の正体は${truth}でした。`,
     noAlly: '同盟相手なし — ひとりで戦った。',
@@ -88,7 +90,7 @@ export const CARD_TEXT = {
     winners: k => `勝者${k}国`,
     shareIn: (who, pct, amt) => `同盟の取り分 ${who}から ${pct}%＝+${amt}`,
     shareOut: (who, pct, amt) => `同盟の取り分 ${who}へ ${pct}%＝−${amt}`,
-    rep: (kept, broke, from, to) => `私の履行：守った ${kept}・破った ${broke}・${from} → ${to}`,
+    rep: (kept, broke, from, to) => `同盟の履行：守った ${kept}・破った ${broke}・${from} → ${to}`,
     repSide: (rate, k) => (Number.isInteger(rate) ? `${rate}%・${k}戦` : `${k}戦`),
     real: '本番の卓なら、これが本物のUSDC',
     seat: '本番の卓の席を予約',
@@ -103,18 +105,19 @@ const words = l => CARD_TEXT[l] ?? CARD_TEXT.en;
 export const clockOf = secs => { const s = Math.max(0, Math.round(Number(secs) || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
 /**
- * The player's pacts from the pact log: `{pacts, kept, betrayed, wasBetrayed, betrayals}` — pacts: alliances and truces the
+ * The player's pacts from the pact log: `{pacts, truces, kept, betrayed, wasBetrayed, betrayals}` — pacts: alliances and truces the
+ * player made (truces: how many of them were truces, Q-LPT-3 (a));
  * player made; betrayed: those the player broke; kept: the rest (ended on time, at the last bell, still standing, or broken
  * by the other side — the player kept their word); wasBetrayed: pacts the other side broke; betrayals: every betrayal in
  * the match (anyone's).
  */
 export function pactStats(log, me) {
-  let pacts = 0, betrayed = 0, wasBetrayed = 0, betrayals = 0;
+  let pacts = 0, truces = 0, betrayed = 0, wasBetrayed = 0, betrayals = 0;
   for (const x of log ?? []) {
-    if ((x.kind === 'pact' || x.kind === 'truce') && (x.a === me || x.b === me)) pacts++;
+    if ((x.kind === 'pact' || x.kind === 'truce') && (x.a === me || x.b === me)) { pacts++; if (x.kind === 'truce') truces++; }
     else if (x.kind === 'betray') { betrayals++; if (x.a === me) betrayed++; else if (x.b === me) wasBetrayed++; }
   }
-  return { pacts, kept: Math.max(0, pacts - betrayed), betrayed, wasBetrayed, betrayals };
+  return { pacts, truces, kept: Math.max(0, pacts - betrayed), betrayed, wasBetrayed, betrayals };
 }
 
 /**
@@ -192,7 +195,7 @@ export const realLine = m => (m.pot && !m.film ? words(m.l).real : '');
 
 /** The text card, its lines joined by "\n" (no trailing space; the link last). */
 export function cardText(m) {
-  const t = words(m.l), lines = [t.title(m.no, clockOf(m.secs)), t.ruled(m.nation, m.rank, m.best), t.pacts(m.stats.pacts, m.stats.kept, m.stats.betrayed)];
+  const t = words(m.l), lines = [t.title(m.no, clockOf(m.secs)), t.ruled(m.nation, m.rank, m.best), t.pacts(m.stats.pacts, m.stats.kept, m.stats.betrayed, m.stats.truces ?? 0)];
   // (Pot PR 6) the record, the pot row, the real-table line (each only when there is one)
   if (m.rep) lines.push(repLine(m));
   lines.push(...potLines(m));
@@ -227,7 +230,7 @@ export function drawCard(ctx, m, { flag = null, fill = '#8a6a1c', font = 'system
   ctx.font = `700 42px ${font}`; ctx.fillText(t.ruled(m.nation, m.rank, m.best), x0, 196, W - x0 - 60);
   const packed = !!(m.pot || m.rep);
   ctx.font = `500 ${packed ? 28 : 32}px ${font}`;
-  ctx.fillText(t.pacts(m.stats.pacts, m.stats.kept, m.stats.betrayed), x0, packed ? 240 : 252, W - x0 - 60);
+  ctx.fillText(t.pacts(m.stats.pacts, m.stats.kept, m.stats.betrayed, m.stats.truces ?? 0), x0, packed ? 240 : 252, W - x0 - 60);
   ctx.fillText(t.pic.rulers(m.score.correct, m.score.of), x0, packed ? 278 : 300, W - x0 - 60);
   // (Pot PR 6) with the pot row / the record the lower half is packed tighter: the record under the score, the ally
   // lines, then the pot row in a band of its own (its shares beside it), the real-table line under it (not filming)

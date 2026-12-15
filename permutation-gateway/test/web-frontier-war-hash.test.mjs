@@ -209,8 +209,8 @@ test('pactStats: pacts the player made (alliances + truces), kept = not broken b
     { kind: 'pact', bell: 60, a: 2, b: 4, pact: 1 }, { kind: 'truce', bell: 61, a: 3, b: 2, pact: 2 }, { kind: 'pact', bell: 62, a: 0, b: 1, pact: 3 },
     { kind: 'betray', bell: 80, a: 2, b: 4, pact: 1 }, { kind: 'pact', bell: 70, a: 2, b: 5, pact: 4 }, { kind: 'betray', bell: 90, a: 5, b: 2, pact: 4 },
     { kind: 'betray', bell: 91, a: 0, b: 1, pact: 3 }, { kind: 'offer', bell: 59, a: 2, b: 4 }];
-  assert.deepEqual(SC.pactStats(log, 2), { pacts: 3, kept: 2, betrayed: 1, wasBetrayed: 1, betrayals: 3 });
-  assert.deepEqual(SC.pactStats([], 2), { pacts: 0, kept: 0, betrayed: 0, wasBetrayed: 0, betrayals: 0 });
+  assert.deepEqual(SC.pactStats(log, 2), { pacts: 3, truces: 1, kept: 2, betrayed: 1, wasBetrayed: 1, betrayals: 3 });
+  assert.deepEqual(SC.pactStats([], 2), { pacts: 0, truces: 0, kept: 0, betrayed: 0, wasBetrayed: 0, betrayals: 0 });
   const rows = [{ nation: 4, won: true, best: { frac: 1 } }, { nation: 1, won: false, best: { frac: 0.6 } }, { nation: 2, won: false, best: { frac: 0.6 } }, { nation: 0, won: false, best: { frac: 0.3 } }];
   assert.equal(SC.rankOf(rows, 4, { nations: [4] }), 1);
   assert.equal(SC.rankOf(rows, 2, { nations: [4] }), 2, 'equal progress shares a place');
