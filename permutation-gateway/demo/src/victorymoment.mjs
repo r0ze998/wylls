@@ -40,7 +40,7 @@ export const VM_NAMES = Object.freeze({
   ja: Object.freeze({ territory: '旗の城', science: '科学', economy: '経済', exploration: '探検', diplomacy: '外交' }),
 });
 /** The pace: one path's moment, a second path's (a result won by two paths plays both), the hold at the end, the fade. */
-export const VM_PACE = Object.freeze({ one: 3000, each: 2000, hold: 450, fade: 260, still: 2200, stillEach: 1500, loadWait: 1500, skipAfter: 300 });
+export const VM_PACE = Object.freeze({ one: 3000, each: 2000, hold: 450, fade: 260, still: 2200, stillEach: 1500, loadWait: 1500, skipAfter: 300, eatClick: 700 });
 /** (vm-veil-skip, owner Q-V751-1 a) The veil's dark base layer at full strength: ~0.9, so the page's words (council banner,
  *  goal card, toasts) do not read through the picture; the path's tint lies over it. */
 export const VM_VEIL = 0.9;
@@ -409,21 +409,38 @@ const CSS = `
  * says the same in words), each segment's frames on a canvas, then gone; `onEnd()` once. `still`: reduced motion — each
  * segment's END frame, held (no movement, no fade). A tap, a click or any key (`skip()`) ends it — but not in its first
  * VM_PACE.skipAfter ms (0.3 s: a tap already on its way when the win lands; owner Q-V751-2 a); `stop()` ends it at once.
+ * The press that ends it does nothing else: its own click (a tap's comes after the moment is gone) is taken by the emptied,
+ * unseen overlay (`#victory-moment-catch`), which goes with it.
  * `lang`: the name plate's. `now` / `raf` can be given (tests). → `{stop, skip, el}`; `skip(how, at)` → true when it ended it.
  */
 export function playMoment(doc, plan, { still = false, lang = 'en', onEnd = null, now = () => globalThis.performance?.now?.() ?? Date.now(), raf = null } = {}) {
   const win = doc?.defaultView ?? globalThis;
-  let ended = false, frame = null, timer = null, el = null;
-  const end = () => {
+  let ended = false, frame = null, timer = null, el = null, cv = null, uncatch = null, caughtAt = 0;
+  // (verify-pr766) `caught`: ended by a PRESS — that press's own click is still to come (a tap's: after the finger lifts),
+  // and with the overlay gone it landed on the screen under it: measured on a phone, on the result screen's own "Skip",
+  // whose whole reveal the same tap then skipped. So the overlay is not removed but emptied: no picture, no veil, no blur,
+  // not `#victory-moment` any more — an unseen sheet that takes that one click and goes with it (or with the next press,
+  // or after VM_PACE.eatClick ms when no click comes: a drag, a long press). `at`: when that press happened — on a page
+  // that lags, the clicks of EARLIER taps can still be waiting; they are swallowed too and the sheet stays for its own.
+  const end = (caught = false, at = 0) => {
     if (ended) return;
     ended = true;
     if (frame !== null) (win.cancelAnimationFrame ?? clearTimeout)(frame);
     clearTimeout(timer);
     win.removeEventListener?.('resize', size);
-    el?.remove?.();
+    if (caught === true && el) {
+      const sheet = el; caughtAt = at;
+      // (the canvas stays in it, emptied to 0 x 0: a mouse click is only fired when what was pressed is still on the page)
+      if (cv) cv.width = cv.height = 0;
+      sheet.id = 'victory-moment-catch';
+      sheet.style.cssText = 'position:fixed;inset:0;z-index:250;opacity:0;overflow:hidden;touch-action:manipulation';
+      const tm = setTimeout(() => uncatch?.(), VM_PACE.eatClick);
+      uncatch = () => { uncatch = null; clearTimeout(tm); sheet.remove?.(); };
+    } else el?.remove?.();
     const f = onEnd; onEnd = null; f?.();
   };
-  if (!doc?.createElement || !plan?.segs?.length) { end(); return { stop: end, skip: () => (end(), true), el: null }; }
+  const stop = () => { end(); uncatch?.(); };
+  if (!doc?.createElement || !plan?.segs?.length) { end(); return { stop, skip: () => (end(), true), el: null }; }
   const t0 = now();
   // (a skip in the first 0.3 s is ignored — swallowed, not passed on: the screen under the overlay must not take it either;
   // `how` 'press' | 'click': the click of a press that began in those 0.3 s is ignored too, however late it comes.
@@ -436,7 +453,7 @@ export function playMoment(doc, plan, { still = false, lang = 'en', onEnd = null
     const t = now(), when = Number.isFinite(at) && at <= t && at > t0 - 5_000 ? at : t;
     if (how === 'click' && early) { early = false; return false; }
     if (when - t0 < VM_PACE.skipAfter) { if (how === 'press') early = true; return false; }
-    end(); return true;
+    end(how === 'press', when); return true;
   };
   if (!doc.getElementById('victory-moment-style')) { const st = doc.createElement('style'); st.id = 'victory-moment-style'; st.textContent = CSS; doc.head?.appendChild(st); }
   el = doc.createElement('div');
@@ -444,7 +461,7 @@ export function playMoment(doc, plan, { still = false, lang = 'en', onEnd = null
   el.setAttribute('aria-hidden', 'true');
   el.dataset.vmPath = plan.segs[0].path; el.dataset.vmNation = String(plan.nation); el.dataset.vmMine = plan.mine ? '1' : '0';
   el.dataset.vmPaths = plan.segs.map(s => s.path).join('+'); el.dataset.vmStill = still ? '1' : '0'; el.dataset.vmPhase = '0';
-  const cv = doc.createElement('canvas');
+  cv = doc.createElement('canvas');
   el.appendChild(cv);
   doc.body.appendChild(el);
   const ctx = cv.getContext?.('2d') ?? null;
@@ -457,8 +474,9 @@ export function playMoment(doc, plan, { still = false, lang = 'en', onEnd = null
   }
   size();
   win.addEventListener?.('resize', size);
-  el.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); skip('press', e.timeStamp); });
-  el.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); skip('click', e.timeStamp); });
+  // (after a press ended it the element is the unseen sheet: the press's own click — or the next press — goes with it)
+  el.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); if (ended) uncatch?.(); else skip('press', e.timeStamp); });
+  el.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); if (!ended) skip('click', e.timeStamp); else if (!(e.timeStamp + 1 < caughtAt)) uncatch?.(); });
   const { each, total } = momentTiming(plan.segs.length, still);
   const paint = (i, t) => {
     if (!ctx) return;
@@ -472,7 +490,7 @@ export function playMoment(doc, plan, { still = false, lang = 'en', onEnd = null
     // (reduced motion: each segment's end frame, held; no frame loop, no fade)
     const show = i => { if (ended) return; if (i >= plan.segs.length) return end(); paint(i, 1); timer = setTimeout(() => show(i + 1), each); };
     show(0);
-    return { stop: end, skip, el };
+    return { stop, skip, el };
   }
   const tick = () => {
     frame = null;
@@ -487,5 +505,5 @@ export function playMoment(doc, plan, { still = false, lang = 'en', onEnd = null
     frame = next(tick);
   };
   tick();
-  return { stop: end, skip, el };
+  return { stop, skip, el };
 }
