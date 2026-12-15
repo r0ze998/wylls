@@ -13,8 +13,8 @@ const NUM_KEYS = ['to', 'share_pct', 'offer', 'pact', 'phrase', 'castle', 'arriv
 const KINDS = new Set(['ally', 'truce']);
 
 /** A village for every person. `view` is the nation this page calls "you". The villages do not depend on it. */
-export async function beginMatch(live, { view, humans = [] } = {}) {
-  const opened = live.testPlay.openMatch?.({ nations: humans, view });
+export async function beginMatch(live, { view, humans = [], session = null } = {}) {
+  const opened = live.testPlay.openMatch?.({ nations: humans, view, session });
   return opened ?? { ok: false, code: 'Join' };
 }
 

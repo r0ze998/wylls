@@ -11,6 +11,7 @@ import { attachPacts } from '../screens/pactworld.mjs';
 import * as GP from '../demo/src/guesspin.mjs';
 import * as WR from '../demo/src/warresult.mjs';
 import { createClock } from '../demo/src/save.mjs';
+import { openTransport, LIVE_MS } from '../demo/src/matchnet.mjs';
 import { assignSeats, lobbyView, onlineCopy, roomCode, validCode, peerCode, validPeer } from '../demo/src/matchroom.mjs';
 /** Words that would say who is a person, or that someone connected: the lobby and the order panel must not match. */
 const LEAK = /\b(ping|latency|joined the|has left|disconnected|reconnect|humans?|connect(ed|ion)?)\b|\bAI\b|ボット|人間|参加しました|退出し|接続/i;
@@ -90,6 +91,31 @@ test('orders: only whitelisted fields pass; a person orders only their own natio
   assert.deepEqual(asOrder({ op: 'offer', to: 3, kind: 'ally', share_pct: 20 }, 2), { op: 'for', nation: 2, do: 'offer', to: 3, kind: 'ally', share_pct: 20 });
   assert.deepEqual(asOrder({ op: 'truce', to: 3 }, 2), { op: 'for', nation: 2, do: 'offer', to: 3, kind: 'truce' });
   assert.equal(asOrder({ op: 'pick', nation: 1 }, 2), null, 'any other door is refused, not passed to this browser\'s world alone');
+});
+
+test('B-2: one live link per peer id — a second link claiming a live id is dropped; it may take the id once the first link closed or fell silent', () => {
+  let t = 1_000_000;
+  const got = [];
+  const room = 'HOSTILE' + String(Math.floor(Math.random() * 1e6)).replace(/[01]/g, '7').slice(0, 5);
+  const net = openTransport({ room, mode: 'local', now: () => t, onMessage: (m, from) => got.push([m.t, m.peer, from]) });
+  let n = 0;
+  const say = (via, peer, t2 = 'hello') => net._deliver(JSON.stringify({ t: t2, peer, room, id: `m${++n}` }), via);
+  try {
+    say('rtc:LINKA', 'VICTIMPEER');
+    say('rtc:LINKB', 'VICTIMPEER', 'intent');        // a hostile second link says the victim's id: dropped
+    say('rtc:LINKB', 'OTHERPEER2');                   // that link may still be someone (its first id is now bound)
+    say('rtc:LINKB', 'VICTIMPEER', 'commit');         // and never another id
+    say('bc', 'VICTIMPEER', 'intent');                // this computer's channel cannot take a live link's id either
+    assert.deepEqual(got, [['hello', 'VICTIMPEER', 'VICTIMPEER'], ['hello', 'OTHERPEER2', 'OTHERPEER2']]);
+    t += LIVE_MS - 1; say('rtc:LINKC', 'VICTIMPEER');
+    assert.equal(got.length, 2, 'still live (spoke < 10 s ago)');
+    t += 2; say('rtc:LINKC', 'VICTIMPEER');
+    assert.deepEqual(got.at(-1), ['hello', 'VICTIMPEER', 'VICTIMPEER'], 'silent ≥ 10 s: a reload takes its id back');
+    say('rtc:LINKA', 'VICTIMPEER', 'intent');
+    assert.equal(got.length, 3, 'the old link, now displaced, is refused');
+    net._gone('rtc:LINKC'); say('rtc:LINKD', 'VICTIMPEER');
+    assert.equal(got.length, 4, 'a closed link frees its id at once');
+  } finally { net.close(); }
 });
 
 test('the lockstep clock: a pinned clock never runs on its own — the save recorder\'s holds (freeze / thaw / release) do not let it go; unpin runs on from there', () => {

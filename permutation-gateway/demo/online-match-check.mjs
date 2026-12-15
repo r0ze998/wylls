@@ -194,9 +194,22 @@ await same('at the start');
 await shot(A.page, '5-start-a'); await shot(P[1].page, '5-start-b');
 
 // ---------------------------------------------------------------- 4. build and march, each
+// (B-1, verify-online-match) the page's OWN Build buttons — the order bar's Build, a building, a tile row — no test hook
 for (const p of P) {
-  const r = await p.page.evaluate(() => globalThis.__wyllsMatch.act({ do: 'build', item: 0 }));
-  check(r?.ok === true, `person ${p.i + 1}: a build went into the shared list (${JSON.stringify(r)?.slice(0, 80)})`);
+  const before = await p.page.evaluate(() => globalThis.__wyllsMatch.snapshot().then(x => x.applied));
+  for (const c of await p.page.locator('[data-act="drawer-close"]').all()) await c.click({ timeout: 2_000 }).catch(() => {});
+  // (the order bar's Build on a wide screen; on a phone the welcome sheet stands over the bar and "Open the build list" opens
+  //  the same building fan — the way a player gets there)
+  const bar = p.page.locator('[data-act="hand-pop"][data-pop="build"]').first();
+  if (await bar.isVisible().catch(() => false)) await bar.click({ timeout: 20_000 });
+  else await p.page.locator('#war-next').click({ timeout: 20_000 });
+  await p.page.locator('button.fan-tok[data-act="build"]').first().click({ timeout: 20_000 });
+  await p.page.locator('button.plot-row[data-act="plot-here"]').first().click({ timeout: 20_000 });
+  let after = before;
+  for (let k = 0; k < 40 && after < before + 2; k++) { await sleep(250); after = await p.page.evaluate(() => globalThis.__wyllsMatch.snapshot().then(x => x.applied)); }
+  const toast = await p.page.evaluate(() => [...document.querySelectorAll('.toast, [role="alert"]')].map(e => e.innerText.replace(/\n/g, ' ')).join(' | '));
+  check(after >= before + 2 && !/No in-game key|ゲーム内の鍵|did not work|うまくいきません/i.test(toast), `person ${p.i + 1}: the page's own Build (tile + building) went into the shared list (#${before} → #${after}${toast ? `; ${toast.slice(0, 120)}` : ''})`);
+  await shot(p.page, `5b-built-by-button-${p.i + 1}`);
 }
 for (const p of P) await p.page.evaluate(() => { const d = document.querySelector('#wylls-online details'); if (d) d.open = true; });
 for (const p of P) {

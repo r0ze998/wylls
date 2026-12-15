@@ -14,7 +14,9 @@
 //
 // Every message is checked here before matchplay.mjs sees it: a JSON object under MAX_CHARS, this room's, a string id
 // (a repeat is dropped), and at most RATE messages a sender in RATE_MS (more are dropped). A WebRTC channel is bound to
-// the peer that first spoke on it: a message claiming another peer is dropped. No eval, no HTML.
+// the peer that first spoke on it (a message claiming another peer is dropped), and a peer id belongs to ONE live link:
+// a second link claiming an id another link holds is dropped while that link is open and spoke in the last 10 s. No eval,
+// no HTML.
 
 export const TRACKERS = Object.freeze(['wss://tracker.openwebtorrent.com', 'wss://tracker.webtorrent.dev']);
 export const STUN = Object.freeze(['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478']);
@@ -90,8 +92,8 @@ function iceDone(pc) {
 }
 
 /** The tracker swarm for `room`: `deliver(raw, sender)` gets every channel message; `send(text)` writes to every open channel. */
-function openWebRTC(room, deliver, trackers, iceServers) {
-  if (typeof WebSocket !== 'function' || typeof RTCPeerConnection !== 'function') return { send() {}, close() {}, stats: () => ({ trackers: 0, channels: 0 }) };
+function openWebRTC(room, deliver, trackers, iceServers, onGone = () => {}) {
+  if (typeof WebSocket !== 'function' || typeof RTCPeerConnection !== 'function') return { send() {}, sendTo() {}, close() {}, stats: () => ({ trackers: 0, channels: 0 }) };
   const self = token(20);
   const channels = new Map();      // remote peer_id → data channel (one each)
   const pcs = new Map();           // offer id / answer key → {pc, at}
@@ -106,7 +108,7 @@ function openWebRTC(room, deliver, trackers, iceServers) {
     if (closed || channels.has(remote) || channels.size >= MAX_CHANNELS) { try { dc.close(); } catch { /* gone */ } return; }
     channels.set(remote, dc);
     dc.onmessage = ev => deliver(typeof ev.data === 'string' ? ev.data : null, `rtc:${remote}`);
-    dc.onclose = () => { if (channels.get(remote) === dc) channels.delete(remote); };
+    dc.onclose = () => { if (channels.get(remote) === dc) { channels.delete(remote); onGone(`rtc:${remote}`); } };
   };
   const drop = id => { const x = pcs.get(id); if (x) { pcs.delete(id); try { x.pc?.close(); } catch { /* gone */ } } };
   const tidy = () => { const t = Date.now(); for (const [id, x] of pcs) if (!x.linked && t - x.at > STALE_MS) drop(id); };
@@ -178,42 +180,65 @@ function openWebRTC(room, deliver, trackers, iceServers) {
   }).catch(() => {});
   return {
     send(text) { for (const dc of channels.values()) if (dc.readyState === 'open') { try { dc.send(text); } catch { /* closing */ } } },
+    /** Only to the channels in `vias` ('rtc:<remote>'). */
+    sendTo(text, vias) { for (const [remote, dc] of channels) if (vias.has(`rtc:${remote}`) && dc.readyState === 'open') { try { dc.send(text); } catch { /* closing */ } } },
     close() { closed = true; if (timer) clearInterval(timer); for (const ws of sockets) { try { ws.close(); } catch { /* gone */ } } for (const id of [...pcs.keys()]) drop(id); for (const dc of channels.values()) { try { dc.close(); } catch { /* gone */ } } channels.clear(); },
     stats: () => ({ trackers: opened, channels: channels.size }),
   };
 }
 
+/** (B-2) A peer id belongs to ONE live link: another link claiming it is dropped until that link has closed or been silent this long. */
+export const LIVE_MS = 10_000;
+
 /**
  * A room's transport. `mode`: 'local' — this computer only (BroadcastChannel; the same-computer test runs); 'auto' — that
- * and WebRTC through the trackers. `onMessage(msg, from)`: a checked message and who sent it ('rtc:<peer>' bound to a
- * channel, or 'bc:<msg.peer>' on this computer). Messages are objects; each gets an id; a repeat is dropped.
+ * and WebRTC through the trackers. `onMessage(msg, from)`: a checked message and who sent it ('<peer>' for a WebRTC link,
+ * bound to that link, or 'bc:<msg.peer>' on this computer). Messages are objects; each gets an id; a repeat is dropped.
+ * (B-2, verify-online-match: #765 first bound a link to the first peer id it carried but let a SECOND link claim an id
+ *  that was already live — anyone with the code could speak as another person or as the clock. Now one live link per
+ *  peer id: a link (or this computer's channel) claiming an id another link holds is dropped while that link is open
+ *  and has spoken in the last LIVE_MS; a reload takes its id back once the old link closed or fell silent.)
+ * `send(msg, {to})`: `to` (peer ids) limits the WebRTC links it goes to; this computer's channel always hears it.
  */
-export function openTransport({ room, mode = 'auto', onMessage, trackers = TRACKERS, stun = true }) {
-  const seen = new Map(), gate = rateGate(), bound = new Map();
+export function openTransport({ room, mode = 'auto', onMessage, trackers = TRACKERS, stun = true, now = () => Date.now() }) {
+  const seen = new Map(), gate = rateGate(), bound = new Map(), owner = new Map(), open = new Set();
   let closed = false;
   const remember = id => { seen.set(id, 1); if (seen.size > 5000) seen.delete(seen.keys().next().value); };
+  const live = o => !!o && (o.via === 'bc' || open.has(o.via)) && now() - o.last < LIVE_MS;
+  /** Whether link `via` may speak as `peer` now (and record it). */
+  const claim = (via, peer) => {
+    const o = owner.get(peer);
+    if (o && o.via !== via && live(o)) return false;
+    owner.set(peer, { via, last: now() });
+    if (owner.size > 256) owner.delete(owner.keys().next().value);
+    return true;
+  };
   const deliver = (raw, via) => {
     if (closed) return;
     const msg = parseMessage(raw, room);
     if (!msg || seen.has(msg.id)) return;
-    // a channel speaks for one peer: the first `peer` it carried; another is dropped
-    if (via.startsWith('rtc:') && typeof msg.peer === 'string') {
+    const peer = typeof msg.peer === 'string' ? msg.peer : null;
+    if (via.startsWith('rtc:')) {
+      open.add(via);
       const was = bound.get(via);
-      if (was === undefined) bound.set(via, msg.peer); else if (was !== msg.peer) return;
-    }
-    const sender = via.startsWith('rtc:') ? (bound.get(via) ?? via) : `bc:${typeof msg.peer === 'string' ? msg.peer : '?'}`;
+      if (was !== undefined && was !== peer) return;        // a link speaks for one peer
+      if (peer === null || !claim(via, peer)) return;        // ... and only for an id no other live link holds
+      if (was === undefined) bound.set(via, peer);
+    } else if (peer !== null && !claim('bc', peer)) return;
+    const sender = via.startsWith('rtc:') ? peer : `bc:${peer ?? '?'}`;
     if (!gate.ok(sender)) return;
     remember(msg.id);
     try { onMessage(msg, sender); } catch { /* a bad message ends here */ }
   };
+  const gone = via => { open.delete(via); bound.delete(via); for (const [p, o] of owner) if (o.via === via) owner.delete(p); };
   let bc = null;
   if (typeof BroadcastChannel === 'function') {
     try { bc = new BroadcastChannel('wylls-m2-' + room); bc.onmessage = e => deliver(e.data, 'bc'); } catch { bc = null; }
   }
   // (`stun` false: no STUN server is asked — `?ice=none`, a same-computer test run; links on one computer still form)
-  const rtc = mode === 'local' ? null : openWebRTC(room, deliver, trackers, stun ? STUN.map(urls => ({ urls })) : []);
+  const rtc = mode === 'local' ? null : openWebRTC(room, deliver, trackers, stun ? STUN.map(urls => ({ urls })) : [], gone);
   return {
-    send(msg) {
+    send(msg, { to = null } = {}) {
       if (closed) return;
       const full = { ...msg, room, id: token(16) };
       remember(full.id);
@@ -221,9 +246,14 @@ export function openTransport({ room, mode = 'auto', onMessage, trackers = TRACK
       try { text = JSON.stringify(full); } catch { return; }
       if (text.length > MAX_CHARS) return;
       try { bc?.postMessage(full); } catch { /* closed */ }
-      try { rtc?.send(text); } catch { /* not open yet */ }
+      try {
+        if (to) { const want = new Set(to); rtc?.sendTo(text, new Set([...bound].filter(([, p]) => want.has(p)).map(([v]) => v))); }
+        else rtc?.send(text);
+      } catch { /* not open yet */ }
     },
     close() { closed = true; try { bc?.close(); } catch { /* closed */ } rtc?.close(); },
     stats: () => ({ local: !!bc, ...(rtc ? rtc.stats() : { trackers: 0, channels: 0 }) }),
+    /** (tests) the delivery door, as a link would use it. */
+    _deliver: deliver, _gone: gone,
   };
 }

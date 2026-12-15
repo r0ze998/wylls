@@ -16,6 +16,14 @@ import { roomCode, peerCode, validCode, validPeer, assignSeats, lobbyView, onlin
 import { beginMatch, applyOrder, presentGoal, asOrder, orderAllowed, cleanOrder, snapshot, worldDigest } from './matchsync.mjs';
 import { openTransport } from './matchnet.mjs';
 import { GO_KEY } from './onlinebtn.mjs';
+// (B-1, verify-online-match: the page's own Build / Train / Harvest / Form a host sign with the page's in-game key — FS.session.
+//  A room skips the page's Join, so the key is derived here exactly as the Join derives it: the page's wallet signs the
+//  session text, fsession keeps the key (in the room's memory storage), and the world registers its public key as this
+//  viewer's session. These are the page bundle's own module instances — the chunk adds no copy of them.)
+import * as fsession from '../../../permutation-server/web/frontier/fsession.mjs';
+import * as walletMod from '../../../permutation-server/web/wallet.mjs';
+import * as chainio from '../../../permutation-server/web/frontier/fchainio.mjs';
+import { FS } from '../../../permutation-server/web/frontier/fstate.mjs';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const int = (x, lo, hi) => Number.isInteger(x) && x >= lo && x <= hi;
@@ -123,7 +131,7 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
   let seq = 0, applied = 0, lastHost = Date.now(), pendingWall = null, readGoal = null, desync = 0, catching = false;
   const commits = [], waiting = [], heldBy = new Map(), gone = new Set(), asks = new Map(), problems = [];
   const nationOf = id => seats.find(s => s.id === id)?.nation ?? null;
-  const net = openTransport({ room, mode: netMode(), stun: stunOn(), onMessage: (m, from) => { onMsg(m, from).catch(e => { problems.push(`${m.t}: ${e?.message ?? e}`); }); } });
+  const net = openTransport({ room, mode: netMode(), stun: stunOn(), onMessage: (m, from) => { onMsg(m, from).catch(e => { problems.push(`${m.t}: ${e?.message ?? e} @ ${String(e?.stack ?? "").split("\n").slice(1, 4).join(" | ")}`); }); } });
   const ads = host ? openTransport({ room: 'LOBBYWYLLS', mode: netMode(), stun: stunOn(), onMessage: () => {} }) : null;
 
   // ---------------------------------------------------------------- the page
@@ -245,7 +253,7 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
       seq += 1; applied = seq;
       const msg = { t: 'commit', peer, seq, w, cmd: c, by, ...(askId ? { rid: askId } : {}) };
       commits.push(msg);
-      net.send(msg);
+      net.send(msg, { to: seatedIds() });
       return r;
     });
     gate = run.then(() => {}, () => {});
@@ -304,7 +312,8 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
     try { session()?.setItem(GO_KEY(room), 'played'); } catch { /* a reload asks at the gate */ }
     O.pin(startW);
     const live = await demo.world();
-    const r = await beginMatch(live, { view: myNation, humans });
+    const key = await pageKey();
+    const r = await beginMatch(live, { view: myNation, humans, session: key?.publicKeyBytes ?? null });
     if (!r?.ok) { closed = true; paint(); return; }
     readGoal = live.goal.bind(live);
     live.goal = () => presentGoal(readGoal(), myNation);
@@ -314,6 +323,19 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
     setTimeout(() => lookAtOwnVillage(live), 900);
     if (hostId === peer) { O.unpin(); lastHost = Date.now(); }
     await drain();
+  }
+  /** The page's in-game key for this room (see the imports): derived, kept, and set as FS.session; null if no wallet yet. */
+  async function pageKey() {
+    try {
+      let w = walletMod.connected();
+      for (let k = 0; k < 40 && !w; k++) { await new Promise(res => setTimeout(res, 250)); w = walletMod.connected(); }
+      const pin = chainio.pinned();
+      if (!w || !pin) { problems.push('key: no wallet or world yet'); return null; }
+      const s = await fsession.derive({ wallet: w, cluster: pin.cluster, programId: pin.programId, seasonId: pin.seasonId });
+      fsession.remember(s);
+      FS.session = s;
+      return s;
+    } catch (e) { problems.push(`key: ${e?.code ?? e?.message ?? e}`); return null; }
   }
   function lookAtOwnVillage(live) {
     const me = live.summary?.().me, v = me?.village;
@@ -345,8 +367,12 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
       const peek = live.testPlay.peekOrder?.(body);
       const cmd = peek ? cleanOrder({ op: 'live', nation: myNation, ...peek }) : null;
       if (!cmd) return J(200, { ok: false, code: 'OnlineOnly', error: onlineCopy('en').onlineOnly });
+      // (B-1) the page checks that the relay's signature is the fee payer's over ITS message: the world gives it (relayAck),
+      // after the order is in the shared list; the order itself runs at the next turn step on every browser
+      const ack = await live.testPlay.relayAck?.(body);
+      if (!ack?.ok) return J(200, { ok: false, code: ack?.code ?? 'RelayRejected' });
       const r = await ask(cmd);
-      return r?.ok ? J(200, { ok: true, signature: '1'.repeat(88), queued: true }) : J(200, { ok: false, code: r?.code ?? 'NoReply' });
+      return r?.ok ? J(200, { ok: true, signature: ack.signature, queued: true }) : J(200, { ok: false, code: r?.code ?? 'NoReply' });
     }
     return J(200, { ok: false, code: 'OnlineOnly', error: onlineCopy('en').onlineOnly });
   }
@@ -367,7 +393,7 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
       // a seated person back after a reload, or a late peer: the creator sends the whole match so far
       if (m.left !== undefined && sender === hostId && fin(m.left)) startsAt = Date.now() + m.left;
       // (a released person who comes back gets it too: their page replays the match, sees its seat released, and says so)
-      if (started && hostId === peer && sender !== peer && m.on !== true) sendState();
+      if (started && hostId === peer && sender !== peer && m.on !== true) sendState(sender);
       if (!started) paint();
       return;
     }
@@ -391,10 +417,11 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
     if (m.t === 'intent' && started && hostId === peer && sender && (from === sender || from === `bc:${sender}`)) {
       const c = orderAllowed(m.cmd, { peer: sender, nationOf, humans, heldBy });
       const id = typeof m.rid === 'string' && m.rid.length <= 40 ? m.rid : null;
-      if (!c || gone.has(sender)) { if (id) net.send({ t: 'nack', peer, rid: id, to: sender }); return; }
+      if (!c || gone.has(sender)) { if (id) net.send({ t: 'nack', peer, rid: id, to: sender }, { to: [sender] }); return; }
       await commit(c, sender, id);
       return;
     }
+    if (m.t === 'closed' && m.to === peer && sender && sender === hostId && fromHostOrBinding(from, sender) && !started) { closed = true; paint(); return; }
     if (m.t === 'nack' && typeof m.rid === 'string' && m.to === peer && asks.has(m.rid) && sender === hostId) { asks.get(m.rid)({ ok: false, code: 'NotYours' }); return; }
     if (m.t === 'commit' && sender === hostId && hostId !== peer && fromHostOrBinding(from, sender) && validCommit(m)) {
       if (m.seq <= applied || waiting.some(x => x.seq === m.seq) || waiting.length > MAX_COMMITS) return;
@@ -413,10 +440,14 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
   function fromHostOrBinding(from, sender) { return from === sender || from === `bc:${sender}`; }
 
   /** (the creator) The whole match so far for a page that reloads or comes late: the seats and every order, in parts. */
-  function sendState() {
+  //  (B-2: only to a SEATED person, and only to that person's link; anyone else hears "closed" — not the seats or orders)
+  function sendState(to) {
+    if (!seats.some(s => s.id === to)) { net.send({ t: 'closed', peer, to }, { to: [to] }); return; }
     const w = O.wall(), parts = Math.max(1, Math.ceil(commits.length / PART));
-    for (let i = 0; i < parts; i++) net.send({ t: 'state', peer, seats, seed: seedNow(), w0: startW, w, seq, part: i, parts, commits: commits.slice(i * PART, (i + 1) * PART) });
+    for (let i = 0; i < parts; i++) net.send({ t: 'state', peer, seats, seed: seedNow(), w0: startW, w, seq, part: i, parts, commits: commits.slice(i * PART, (i + 1) * PART) }, { to: [to] });
   }
+  /** After the start the clock's list and readings go to the seated people's links only (and this computer's tabs). */
+  function seatedIds() { return seats.map(s => s.id); }
   function alive() { const t = Date.now(); return [...peers.entries()].filter(([id, p]) => id === peer || t - p.seen < 6_000).map(([id, p]) => ({ id, pref: p.pref, at: p.at })); }
   function hello() { net.send({ t: 'hello', peer, at: arrived, pref, ...(host && !started ? { creator: true } : {}), ...(started && hostId === peer ? { clock: true } : {}), ...(started ? { on: true } : {}), ...(!started && hostId === peer ? { left: Math.max(0, startsAt - Date.now()) } : {}) }); }
 
@@ -447,7 +478,7 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
     if (!over && readGoal?.()?.result) { over = true; setTimeout(() => { clearInterval(timer); net.close(); }, 60_000); }
     if (hostId === peer) {
       const w = O.wall();
-      net.send({ t: 'wall', peer, w, seq, h: worldDigest(readGoal?.() ?? live.goal(), live.testPlay.seats?.() ?? null) });
+      net.send({ t: 'wall', peer, w, seq, h: worldDigest(readGoal?.() ?? live.goal(), live.testPlay.seats?.() ?? null) }, { to: seatedIds() });
       // a seated peer unseen GONE_MS: its nation (and a seat it brought a ruler into) goes back to the built-in rulers
       for (const s of over ? [] : seats) {
         if (s.id === peer || gone.has(s.id)) continue;
@@ -511,7 +542,7 @@ function style() {
 #wylls-online.play button{background:#1d3a34;color:#f3ead2;border:1px solid #c9a24a;border-radius:6px;padding:4px 7px;font:600 12px/1.2 var(--ui,system-ui,sans-serif);cursor:pointer}
 #wylls-online.play button[aria-pressed="true"]{outline:2px solid #f3ead2}
 #wylls-online.play .on-act{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
-@media (max-width:759px){#wylls-online.play{top:340px;right:6px;width:min(250px,72vw)}}
+@media (max-width:759px){#wylls-online.play{top:252px;right:6px;width:min(250px,60vw)}}
 body[data-online-play] .nations{display:none!important}
 </style>`;
 }

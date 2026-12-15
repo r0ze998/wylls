@@ -2656,7 +2656,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
         return startOrder('PlaceHome', spot, { ...acc, province: A.of('Province', spot), holding: A.of('Holding', spot) }, t);
       },
       /** One village for every person, in nation order. ME is only which nation this page calls "you". */
-      openMatch({ nations: list, view }) {
+      openMatch({ nations: list, view, session = null }) {
         const want = [...new Set(list ?? [])].filter(n => Number.isInteger(n) && n >= 0 && n < 6).sort((a, b) => a - b);
         if (!want.includes(view)) return no('BadData');
         const t = Math.floor(settle()), b = bellOf(t);
@@ -2676,7 +2676,11 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
         }
         // (online-match) every person's caravans get the player levers (demoeconomy.mjs leverFor), not only the viewer's
         ME = homes.get(view);
-        JOINED = { faction: view, flags: ME.citizen.flags, session: new Uint8Array(32).fill(0x22), sessionExpiry: t + 30 * R.DAY };
+        // (online-match B-1: `session` — the 32-byte public key of the page's own in-game key, derived as the page's Join does —
+        //  so the page signs its real Build / Train / Harvest / Muster; only the viewer's own record reads it)
+        const viewerKey = session instanceof Uint8Array && session.length === 32 ? Uint8Array.from(session) : new Uint8Array(32).fill(0x22);
+        if (session instanceof Uint8Array && session.length === 32) viewerSession = toBase58(viewerKey);
+        JOINED = { faction: view, flags: ME.citizen.flags, session: viewerKey, sessionExpiry: t + 30 * R.DAY };
         land = true;
         if (GOAL && GOAL.posted === null) {
           GOAL.posted = b; GOAL.player = view;
@@ -2705,6 +2709,25 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
           queue: (H.queue ?? []).filter(Boolean).map(q => q.arg ?? q.kind),
           marches: (H.transit ?? []).filter(x => x && x.state >= 1 && x.state <= 3).length,
         }));
+      },
+      /**
+       * (online-match B-1) The relay's answer to the page's own signed Build / Train / Harvest / Muster in an online match —
+       * the same checks as `sponsor` (shape, this relay's fee payer, the viewer's session signature) and the fee payer's
+       * real signature over the page's message, recorded so the page's tracker reads it as landed — WITHOUT running it:
+       * the order itself goes into the room's shared list and runs on every browser at the next turn step. → {ok, signature}.
+       */
+      async relayAck(body) {
+        if (keyless) return no('RelayRejected');
+        const fk = await fee();
+        let tx, shape;
+        try { const wire = fromBase64(String(body?.tx ?? '')); tx = parseTransaction(wire); shape = classify(tx, { programId: PROGRAM, wireBytes: wire.length }); } catch { return no('InvalidTransaction'); }
+        if (!shape.ok || !['Build', 'Train', 'Harvest', 'Muster'].includes(shape.name)) return no('RelayRejected');
+        if (shape.feePayer !== fk.publicKey) return no('RelayRejected');
+        const sig = tx.signatures[tx.signers.indexOf(shape.authority)];
+        if (!shape.authority || shape.authority !== viewerSession || !(await verify(shape.authority, tx.message, sig))) return no('BadSignature');
+        const signature = toBase58(await fk.sign(tx.message));
+        st.sent.set(signature, { at: wall() + landMs, slot: slotNow() });
+        return { ok: true, signature };
       },
       /** The instruction inside a relay transaction, without running it. */
       peekOrder(body) {

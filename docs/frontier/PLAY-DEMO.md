@@ -33,7 +33,12 @@ the same on every screen, and nobody pays anything. What it sends: the match cod
 to two public WebTorrent trackers (third parties), the IP address to them and to two public STUN servers (Google,
 Cloudflare), and the game's orders to the other players directly (WebRTC) — who see your IP address. A room's page keeps
 its own storage in memory: your solo war's save is never touched. There is no relay server (TURN): two computers on very
-strict networks may not find each other; the war then starts with the built-in rulers in their place.
+strict networks may not find each other; the war then starts with the built-in rulers in their place. Limits, plainly:
+the match code is a door, not a password — anyone who has it (Quick join lists open matches) can take an empty seat and
+see the match; the room creator's browser keeps the clock and the list of orders, so it could cheat; and a person's
+place is held by their one live connection — a second connection claiming it is refused, but if theirs goes silent for
+10 seconds, someone who knows their in-room id could take it over. Messages are not signed yet. The menu and the Join
+screen say: "Finds players through public servers; players in your match can see your IP address."
 **Alliance shares** (Pot PR 2; `screens/demopact.mjs`): pressing Ally in a nation's pact card turns the button row into
 three shares — 20% (cheap), 35% (standard), 50% (real split) — and pressing one sends the offer. If either ally wins the
 prize, the winner shares the Wylls prize with its ally as promised: it gives the other that share of its part of the
