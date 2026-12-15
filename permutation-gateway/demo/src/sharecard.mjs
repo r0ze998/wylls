@@ -205,7 +205,22 @@ export function cardText(m) {
     if (m.ally.truth) lines.push(t.allyWas(m.ally.name, m.ally.truth));
   } else lines.push(t.noAlly);
   lines.push(t.read(m.score.correct, m.score.of), t.link(m.link));
-  return lines.map(x => x.replace(/\s+$/, '')).join('\n');
+  return lines.flatMap(x => (x && x === repLine(m) ? repLines(m) : [x])).map(x => x.replace(/\s+$/, '')).join('\n');
+}
+/** The longest line of the text card, in characters (the link excepted): it pastes into a chat or a text box unwrapped. */
+export const CARD_LINE_MAX = 60;
+/**
+ * (main-fixes-1216, D-online-match-18) The record as the TEXT card's lines: repLine as it is when it fits CARD_LINE_MAX,
+ * else the same words on two lines — "kept / broke" first, then the rates "from → to" (the separator between the two
+ * parts becomes the line break). #757's line at a 100 % rate, "Alliance record: kept 1, broke 0 · 0 matches → 100% ·
+ * 1 match", is 61 characters. The result screen's box and the picture keep the one line (they wrap / fit by width).
+ */
+export function repLines(m) {
+  const full = repLine(m);
+  if (!full) return [];
+  if ([...full].length <= CARD_LINE_MAX) return [full];
+  const r = m.rep, cut = words(m.l).rep(r.kept, r.broke, '\u0000', '').indexOf('\u0000');
+  return [full.slice(0, cut).replace(/\s*[·・]\s*$/, ''), full.slice(cut)];
 }
 
 /** An SVG string an <img> can load (the page's flag SVGs carry no xmlns: an image needs it). */
