@@ -463,6 +463,18 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs = null }) {
     if (me !== GOAL.player || online) exileBy.set(me, to);
     return { ok: true, vote: to, at: GOAL.posted + (WAR.exileAt ?? 45) };
   }
+  /**
+   * (seat-pace, Q-V753-1 b) A held seat marches at the built-in rulers' pace: not before turn PW.marchFrom (8), and at
+   * most one march every SEAT_EVERY turns — the fastest persona's `marchEvery` (4; the others look every 5 or 6). A
+   * march order counts when the queue takes it (the turn it was sent), as a persona's look counts when it happens. →
+   * the first turn a held seat's march order is taken again.
+   */
+  const SEAT_EVERY = Math.min(...Object.values(PE.PERSONA).map(x => x.marchEvery));
+  function nextMarch(n) {
+    let last = null;
+    for (const x of box) if (x.nation === n && x.body.do === 'march' && (last === null || x.turn > last)) last = x.turn;
+    return last === null ? PW.marchFrom : Math.max(PW.marchFrom, last + SEAT_EVERY);
+  }
   /** (seat-carve) Apply a held seat's queued orders whose bell has come, on this step, before the personas act. */
   function flush(W, b, t, T) {
     for (const x of box) {
@@ -596,8 +608,24 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs = null }) {
       if (!o) return { ok: false, code: 'BadData' };
       const turn = GOAL.posted === null ? 0 : bell - GOAL.posted;
       if (box.filter(x => x.nation === n && x.turn === turn && !x.done).length >= 12) return { ok: false, code: 'OrderCap' };
+      // (seat-pace) the built-in rulers' march pace: TooEarly before turn 8, Cooldown inside the 4 turns after a march
+      // (online-match merge: for a seat a ruler was brought into only — a person's own march in an online match is a
+      //  player's march, unpaced, as in the solo war)
+      if (o.do === 'march' && held.has(n)) {
+        const next = nextMarch(n);
+        if (turn < next) return { ok: false, code: turn < PW.marchFrom ? 'TooEarly' : 'Cooldown', nextMarchTurn: next };
+      }
       box.push({ nation: n, turn, at: bell, body: o, done: false });
-      return { ok: true, queued: true };
+      return { ok: true, queued: true, ...(o.do === 'march' && held.has(n) ? { nextMarchTurn: nextMarch(n) } : {}) };
+    },
+    /**
+     * (seat-pace) The march pace of rival seat n, for that seat's own view (the bridge's get_match_state): the first turn
+     * its march order is taken, and the rule's two numbers. The same shape for every rival seat, held or not (an unheld
+     * seat has sent no seat march, so its answer is the rule's first turn). Null for the player's own nation or before the start.
+     */
+    pace(n) {
+      if (!Number.isInteger(n) || n < 0 || n >= NATIONS || n === GOAL.player || GOAL.posted === null) return null;
+      return { nextMarchTurn: nextMarch(n), marchFrom: PW.marchFrom, marchEvery: SEAT_EVERY };
     },
   };
 }

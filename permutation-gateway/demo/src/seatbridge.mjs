@@ -58,12 +58,39 @@ export function startSeatBridge(doc = globalThis.document, { world = () => globa
   paint('open');
   box.hidden = true;
   doc.body.appendChild(box);
+  // (seat-fixes, verify-pr764 follow-up 2) Right of Relations is not always free: at 1280 px "Relations · 1 fighting you"
+  // pushed the pill under the turn dial (only its left 26 px took a click). The pill now tries four places around the
+  // Relations pill — right, below, above, left — and takes the first one inside the window where only the map lies under
+  // it (the test relhud.mjs places its own pill by, travelhud.mjs mapUnder: written out here so this lazy chunk pulls in no
+  // eager module). Where it stands now is tried first, so it does not jump while it is still free. None free (the
+  // Relations card open over all four): not shown until one is.
+  const isMap = e => !!e && (e.id === 'frontier-map' || e.id === 'frontier' || !!e.closest?.('#map-clip,#demo-castles,#demo-camps,#demo-travelers'));
+  const free = (l, t, w, h, vw, vh) => {
+    if (l < 4 || t < 4 || l + w > vw - 4 || t + h > vh - 4) return false;
+    // (verify-pr768: the pill's own edges and corners, not 4 % inside them — at 1440 px with "Relations · 5 fighting you"
+    //  the pill's last 2 px lay under the turn dial and the inner points did not see it)
+    for (const fx of [0, 0.5, 1]) for (const fy of [0, 0.5, 1]) {
+      const under = (doc.elementsFromPoint?.(l + w * fx, t + h * fy) ?? []).find(e => !box.contains(e) && !e.closest?.('#demo-cover'));
+      if (!isMap(under)) return false;
+    }
+    return true;
+  };
   const place = () => {
     const rel = doc.getElementById('demo-rel-btn'), view = doc.defaultView;
     const r = rel && !rel.hidden && view?.getComputedStyle(rel).visibility === 'visible' ? rel.getBoundingClientRect() : null;
-    const on = !!r && r.width > 0 && (view?.innerWidth ?? 0) >= 700;
-    box.classList.toggle('placed', on);
-    if (on) { const left = `${Math.round(r.right + 8)}px`, top = `${Math.round(r.top)}px`; if (box.style.left !== left) box.style.left = left; if (box.style.top !== top) box.style.top = top; }
+    const vw = view?.innerWidth ?? 0, vh = view?.innerHeight ?? 0;
+    let at = null;
+    if (r && r.width > 0 && vw >= 700) {
+      const w = Math.ceil(btn.offsetWidth), h = Math.ceil(btn.offsetHeight);
+      const now = box.classList.contains('placed') ? { l: parseFloat(box.style.left), t: parseFloat(box.style.top) } : null;
+      const slots = [{ l: r.right + 8, t: r.top }, { l: r.left, t: r.bottom + 8 }, { l: r.left, t: r.top - h - 8 }, { l: r.left - w - 8, t: r.top }]
+        .map(s => ({ l: Math.round(s.l), t: Math.round(s.t) }));
+      // (where it stands now only while that is still one of the four: the Relations pill may have moved)
+      const keep = now && slots.some(s => s.l === now.l && s.t === now.t) ? [now] : [];
+      at = [...keep, ...slots].find(s => free(s.l, s.t, w, h, vw, vh)) ?? null;
+    }
+    box.classList.toggle('placed', !!at);
+    if (at) { const left = `${at.l}px`, top = `${at.t}px`; if (box.style.left !== left) box.style.left = left; if (box.style.top !== top) box.style.top = top; }
   };
   const arm = async () => {
     const w = await live();
@@ -88,8 +115,10 @@ export function startSeatBridge(doc = globalThis.document, { world = () => globa
     let goal = null, summary = null, log = [];
     try { goal = w.goal(); } catch { /* not yet */ }
     try { summary = w.summary(); } catch { /* the viewer's summary */ }
+    let pace = null;
     try { log = w.pactLog?.() ?? []; } catch { log = []; }
-    return seatView({ goal, summary, seat, log });
+    try { pace = w.seatPace?.(seat) ?? null; } catch { pace = null; }
+    return seatView({ goal, summary, seat, log, pace });
   };
   const identities = async () => {
     const w = await live();
@@ -98,16 +127,37 @@ export function startSeatBridge(doc = globalThis.document, { world = () => globa
     return seatResult(goal, seat);
   };
 
+  // (seat-fixes, verify-pr764 follow-up 1) This tab holds at most one seat. A reload loses `seat` here, but the world
+  // still holds it (the hold is a saved order, replayed). The tab keeps the seat's number in its own sessionStorage (the
+  // save in localStorage already carries the same hold order) with the match it belongs to, so after a reload a claim — from
+  // the same bridge, or from a new one asking for another nation — gets that seat back, with no second hold order and no
+  // second seat. A new match (another start turn or nation) does not match the kept one.
+  // (verify-pr768) The start turn and the nation are the same in every new match of the same nation (Start over / Play
+  // again reload the page and keep sessionStorage), so they alone took the last match's seat for this one: no hold order
+  // was sent, the button said "A seat is open" and the world refused every order (BadData) while the built-in ruler played
+  // on. The kept seat counts only when THIS match's world took a hold order (the reload replays it into `orders`).
+  const KEEP = 'wylls-seat:v1';
+  const kept = (goal, w) => {
+    try {
+      if (!(w?.orders ?? []).some(o => o?.name === 'Seat:hold' && o.ok)) return null;
+      const k = JSON.parse(globalThis.sessionStorage?.getItem(KEEP) ?? 'null');
+      return k && Number.isInteger(k.n) && k.posted === goal?.posted && k.player === goal?.player && k.n !== goal?.player ? k.n : null;
+    } catch { return null; }
+  };
+  const keep = (n, goal) => { try { globalThis.sessionStorage?.setItem(KEEP, JSON.stringify({ n, posted: goal.posted, player: goal.player })); } catch { /* no storage: a reload claims again */ } };
   async function claim(nation) {
     const w = await live();
     let goal = null;
     try { goal = w?.goal(); } catch { goal = null; }
     player = goal?.player ?? null;
     if (player === null) return { ok: false, code: 'NotStarted' };
+    const again = seat ?? kept(goal, w);
+    if (again !== null) { seat = again; paint('on'); return { ok: true, nation: again, player }; }
     const want = Number.isInteger(nation) && nation >= 0 && nation < 6 && nation !== player ? nation : [0, 1, 2, 3, 4, 5].find(n => n !== player);
     const r = await postPact({ op: 'hold', nation: want });
     if (!r?.ok) return { ok: false, code: r?.code ?? 'BadData' };
     seat = want;
+    keep(want, goal);
     paint('on');
     return { ok: true, nation: want, player };
   }
@@ -115,7 +165,8 @@ export function startSeatBridge(doc = globalThis.document, { world = () => globa
     if (seat === null) return { ok: false, code: 'NoSeat' };
     // (verify-pr753: the door and the seat come last, so nothing in an order's body can name another door or nation)
     const r = await postPact({ ...body, op: 'seat', nation: seat });
-    return { ok: !!r?.ok, code: r?.code ?? null, queued: !!r?.queued, turn: r?.turn ?? null };
+    // (seat-pace) a march answers the next turn a march is taken (TooEarly / Cooldown refusals carry it too)
+    return { ok: !!r?.ok, code: r?.code ?? null, queued: !!r?.queued, turn: r?.turn ?? null, ...(Number.isInteger(r?.nextMarchTurn) ? { nextMarchTurn: r.nextMarchTurn } : {}) };
   }
   async function commit() {
     // The open demo's clock runs on its own. A lockstep page (?seatclock=lock) moves one turn when the ruler ends it,
@@ -127,7 +178,8 @@ export function startSeatBridge(doc = globalThis.document, { world = () => globa
 
   async function handle(cmd, send) {
     if (!cmd || typeof cmd.id !== 'number') return;
-    if (cmd.t === 'refresh') { await send('/state', await snapshot()); await send('/reply', { id: cmd.id, ok: true }); }
+    // (seat-fixes) no seat on this side (a reloaded tab, not claimed yet): NoSeat, and the bridge claims again
+    if (cmd.t === 'refresh') { if (seat === null) { await send('/reply', { id: cmd.id, ok: false, code: 'NoSeat' }); return; } await send('/state', await snapshot()); await send('/reply', { id: cmd.id, ok: true }); }
     else if (cmd.t === 'claim') { const r = await claim(cmd.nation); await send('/reply', { id: cmd.id, ...r }); }
     else if (cmd.t === 'act') { const r = await act(cmd.body ?? {}); await send('/reply', { id: cmd.id, ...r }); }
     else if (cmd.t === 'commit') { const r = await commit(); await send('/reply', { id: cmd.id, ...r }); }

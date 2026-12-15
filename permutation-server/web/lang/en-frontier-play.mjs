@@ -182,7 +182,7 @@ export default {
   "この試しの世界の最後の記録": "This test world's last record",
   "国の領土と支配記録": "National territory and control record",
   "州・時間は、州を保った時間の記録です（1州を1時間で1州・時間）。": "Province-hours record how long provinces were held (one province for one hour is one province-hour).",
-  "{0}の勝利": "{0} wins",
+  "{0}が制す": "{0} takes the field",
   "この試しの世界は第{0}ターンで新しい命令の受付を終えました。試しの世界の上限で、勝ち負けの決まりではありません。": "This test world stopped taking new orders at turn {0}. That is a limit of test worlds, not a rule for winning.",
   "最後の戦いの記録を待っています。": "Waiting for the record of the last clashes.",
   "この試しの世界が新しい命令を受け付けるのは第{0}ターンまでです（残り：{1}）。試しの世界の上限で、勝ち負けの決まりではありません。": "This test world takes new orders until turn {0} ({1} left). That is a limit of test worlds, not a rule for winning.",

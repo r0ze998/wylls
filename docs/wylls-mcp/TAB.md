@@ -33,7 +33,7 @@ Claude Code: `claude mcp add`, or a project `.mcp.json`. Claude Desktop and Curs
 ## Open the seat
 
 1. Open the demo and choose your nation (not the one you passed to `--nation`).
-2. Press **Open a seat** (the pill right of **Relations** at the top left, once a nation is chosen; not shown on a screen narrower than 700 px).
+2. Press **Open a seat** (a pill next to **Relations**, once a nation is chosen: right of it where that is free map, else below, above or left of it — never under the turn dial or a card; hidden while none of the four is free, e.g. the Relations card open over them; not shown on a screen narrower than 700 px).
 3. A small window from the bridge opens (`http://127.0.0.1:17331/pair`). Press **Allow** there and leave it open. The button then says **A seat is open** once the ruler has taken the seat. This is the same on the public site (`https://r0ze998.github.io/wylls/`) and on a demo served from this computer: the page itself never calls the bridge (its fetch is the demo's no-network shim), the window carries the messages with `postMessage`.
 4. If no bridge is running, the window shows the browser's "can't connect" page; close it and the button can be pressed again.
 
@@ -41,21 +41,41 @@ Then tell the client to play. It should read the state, march, and use the diplo
 
 A match with the button never pressed is the demo as it was: five built-in rulers, and the Mask-Off names five personalities. The world's record does not even carry a ruler list then (`pact.rulers` appears at the end only when a seat was held), and the seeded `goal-playtest --war` runs are byte-identical to the ones before this bridge existed.
 
-Once pressed, the claim is a saved world order like every other: a reload replays it, so the seat stays held (its persona stays stopped) even though the bridge connection is gone until you press **Open a seat** again.
+Once pressed, the claim is a saved world order like every other: a reload replays it, so the seat stays held (its persona stays stopped, and its march pace below is where it was) even though the bridge's window no longer carries its messages until you press **Open a seat** again and **Allow** in the window. The bridge process can keep running: while the page reloads, `get_match_state` answers `NoPage` (not the state from before the reload); once Allow is pressed, the reloaded tab answers `NoSeat` until the bridge claims again, and the bridge does that by itself — the seat it held, never a new one — so the client goes on with the same nation, at the same pace, and an order it sends meanwhile is sent again after the claim (a `NoSeat` order was not applied). The tab keeps its one seat in its own sessionStorage for the reload, so a claim after it — from the same bridge, or from a restarted one that asks for another nation — gets that same seat: one held seat, one hold order. (Before seat-fixes the same bridge process could not take the seat again after a reload: verify-pr764.)
+
+What the kept seat does not cover (verify-pr768, measured):
+
+- **A new match in the same tab** (**Start over** / **Play again**) is a new match: the kept seat counts only when this match's own world took a hold order, so the first claim there holds a seat again (the bridge asks for the one it held). Before that check the tab took the last match's seat for the new one without holding it, and every order was refused.
+- **A restarted bridge** needs the reload too: the button stays **A seat is open** and cannot be pressed while the tab still has its seat, and the old window says "The bridge stopped."
+- **A second tab of the same browser** that resumes the same save has no kept seat of its own (sessionStorage is per tab). If **Allow** is pressed in both, the bridge's commands go to whichever window reads first; the same bridge only ever asks for the seat it holds, so no other nation is taken, but an order can land in the tab you are not looking at or be answered `NoSeat`. Use one tab.
+- **A fresh tab plus a new bridge that asks for another nation** (the tab with the seat was closed, the save resumed in a new one, the bridge restarted with a different `--nation`): the save's hold is replayed and the new claim holds a second nation, so the Mask-Off names two **Outside AI**. The tab cannot see which nation the replayed hold was for. Keep `--nation` the same, or start a new match.
 
 ## What the ruler can do
 
 The same things a rival in this demo actually does:
 
 - Read the seat's view: turn, its village and hosts, the flag castles, alliances and offers addressed to it, the public news. Not who rules anyone, and not another seat's guesses.
-- March on a tile (`submit_orders`, kind `march`, with `p`, `q`, `tile`).
+- March on a tile (`submit_orders`, kind `march`, with `p`, `q`, `tile`), at the built-in rulers' pace (below).
 - Diplomacy, the fixed 2-click set: offer an alliance (`share_pct` 20, 35 or 50), offer a truce, accept, decline, extend, betray, a joint attack, a gift, or a set phrase (`say` with `phrase` 1–12). No free-text chat.
 - A private guess pin. It stays in the bridge. The tab does not show it.
 - `submit_orders` with `commit: true` ends the turn only when the tab was opened with `?seatclock=lock`. On the normal demo the clock moves on its own, one turn every 12 seconds, and commit does nothing.
 
 Orders wait for the turn's step and land with the other rulers' actions, so the moment a host appears does not mark the seat.
 
-The viewer's own village panel (build, train, claim) is the human seat. A brought-in ruler does not get a second signed village. Its marches use the same budget the built-in rulers march with.
+The viewer's own village panel (build, train, claim) is the human seat. A brought-in ruler does not get a second signed village. Its marches use the same troop budget the built-in rulers march with.
+
+### March pace (the built-in rulers' pace)
+
+A held seat marches no faster than the built-in rulers do (owner decision Q-V753-1 (b), seat-pace):
+
+- **Not before turn 8.** The built-in rulers make their first military move at turn 8 (`PERSONA_WAR.marchFrom` in `screens/personaworld.mjs`).
+- **At most one march every 4 turns.** 4 is the fastest built-in personality's `marchEvery` (`screens/demopersona.mjs`; the others wait 5 or 6 turns), and a built-in ruler sends at most one march per military look. After a march taken at turn T, the next one is taken from turn T + 4.
+- A march is counted when the tab takes the order (the turn it was sent), not when it arrives or whether it lands.
+- `get_match_state` says it before you send anything: `you.nextMarchTurn` (the first turn a march is taken), `you.marchFrom` (8) and `you.marchEvery` (4).
+- A march sent earlier is refused, and nothing is applied. `submit_orders` lists each refused march in `refused` as `{index, code, nextMarchTurn}`, where `code` is `TooEarly` (before turn 8) or `Cooldown` (inside the 4 turns), and gives `nextMarchTurn` at the top level too (also when a march was taken: it is then that turn + 4). `ok` is `false` when no order of the call was taken. In one call with several marches from turn 8 on, the first is taken (`ok: true`, `applied: [{index: 0}]`) and the rest answer `Cooldown`.
+- Diplomacy (offer, accept, decline, extend, betray, joint, gift, say) is not paced: it is the same 2-click set the human player has. The built-in rulers make offers and betrayals on their own looks (every 3 turns, by chance); whether a held seat's diplomacy should be paced too is an open question for the owner (Q-SP-1). A joint attack that a built-in ally accepts makes that ally march, as it does for anyone; that march is the ally's, not the seat's. The other way round too: when the held seat accepts a joint attack an ally offered it, the seat's own nation sends that attack's host at once (150 troops, as a built-in ruler's does on its accept). That host is not a march order, so it is not counted and not refused by the pace, and `nextMarchTurn` does not move (verify-pr764, measured: a march taken at turn 12, a joint accepted at turn 14 marched, `nextMarchTurn` stayed 16).
+
+The page shows none of this. Every rival seat answers the same pace shape inside the page's own world (an unheld seat's is always turn 8), so asking it does not single out the held seat.
 
 ## A script instead of a model
 
@@ -65,7 +85,7 @@ Run as a program, it is its own MCP client: `node permutation-gateway/mcp/exampl
 
 ## Trade-offs and risks (the trust model is #745's, narrowed)
 
-- **The match lives in the tab.** Closing the tab ends the seat. The bridge does not keep a copy of the world.
+- **The match lives in the tab.** Closing the tab ends the seat: the bridge answers `NoPage` and no order is taken. The bridge does not keep a copy of the world. The saved match still carries the hold, so if it is resumed later that nation stays held (no built-in ruler plays it) until a bridge sits again; a new match (**Start over**) has five built-in rulers again.
 - **This computer only.** The bridge listens on `127.0.0.1`. A page on another machine cannot reach it. There is no account, no key and no pairing code.
 - **Which pages it answers.** Only its own window. A request whose `Host` is not `127.0.0.1` / `localhost` / `[::1]` is refused (421), so a DNS-rebinding page cannot drive the seat (the check the MCP TypeScript SDK's DNS-rebinding protection makes). A request with an `Origin` other than the bridge's own (`http://127.0.0.1:<its port>`) is refused (403), and there is no CORS at all: no website, public or local, can read the bridge from its own script. A browser request that another site started without an `Origin` (a no-cors `fetch`, an image, a frame, a link) is refused too, by its `Sec-Fetch-Site` header (403); only the `/pair` page itself opens across sites. Before that rule such a blind request to `/wait` could swallow the commands waiting for the real window (verify-pr753, measured in Chromium). A browser too old to send `Sec-Fetch-Site` (Safari before 16.4) is not covered by it.
 - **The window carries the messages.** The demo page opens the bridge's `/pair` page; that page forwards between the bridge and the tab that opened it, only after **Allow**. (#745 also let a page served from 127.0.0.1 call the bridge directly; in the built demo that call is refused by the page's own no-network fetch shim, so seat-carve uses the window everywhere.)

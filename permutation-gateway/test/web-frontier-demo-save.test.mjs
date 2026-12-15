@@ -305,3 +305,17 @@ test('war-save-split: openSlot — the live page keys go to their slot\'s stash 
   assert.equal(worldOf(g), 'id:war:s1');
   assert.equal(adoptLegacy(null, 'war', 'id'), null);
 });
+
+// (live-playtest-1215, owner Q-LPT-6 (a)) In a war a PRESSED "Play again" / "Start over" plays a new war: boot.mjs puts a new
+// seed (warmode.mjs newSeed → rematchUrl ?seed=N) in the address only after the confirm, and only for a pressed control that is
+// not the result screen's "Same war again" / "New war" (they set their own seed); a start-over of the page's own (a save that
+// cannot be replayed: startOver(note)) keeps the seed; the result HUD no longer pins the saved seed on those presses.
+test('Q-LPT-6: Play again / Start over in a war draws a new seed after the confirm; Same war / New war and the page\'s own start-over do not', () => {
+  const boot = src('../demo/src/boot.mjs'), hud = src('../demo/src/warresult-hud.mjs');
+  assert.match(boot, /import \{ pageMode, parseSeed, newSeed, rematchUrl \} from '\.\/warmode\.mjs';/);
+  const so = boot.slice(boot.indexOf('function startOver(note = null) {'));
+  assert.match(so, /^function startOver\(note = null\) \{\n(?:  \/\/[^\n]*\n)+  if \(WAR && resetBy && !resetBy\.dataset\?\.warNew && !resetBy\.dataset\?\.warSame\) \{\n    try \{ globalThis\.history\.replaceState\(globalThis\.history\.state, '', rematchUrl\(globalThis\.location\.href, newSeed\(\), \{ defaultMode: DEMO\.defaultMode \?\? 'war' \}\)\); \}/);
+  // resetBy is set around the confirm only: a cancelled "Start over" changes nothing
+  assert.match(boot, /  resetBy = b;\n  if \(b\.getAttribute\('data-demo-reset'\) === 'now' \|\| globalThis\.confirm\(b\.getAttribute\('data-confirm'\) \|\| 'Start over\?'\)\) startOver\(\);\n  resetBy = null;\n/);
+  assert.doesNotMatch(hud, /mode\(\)\.seedFrom !== 'save'/);
+});

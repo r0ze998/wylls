@@ -16,7 +16,7 @@ import { createLive as makeLive } from '../../screens/liveworld.mjs';
 import { keyFromSeed, verify } from '../../../permutation-server/web/session.mjs';
 import { initKernel } from './kernel.mjs';
 import { WAR_SAVE_KEY, adoptLegacy, createClock, createRecorder, openSlot, readSave, replay, slotKey, worldOf } from './save.mjs';
-import { pageMode, parseSeed } from './warmode.mjs';
+import { pageMode, parseSeed, newSeed, rematchUrl } from './warmode.mjs';
 import { DEMO } from 'demo:config';
 
 // the world's clock is the save's (save.mjs): held while a POST is taken, set by the replay
@@ -140,8 +140,18 @@ const ONLINE = ONLINE_ROOM && WAR ? ONLINE_ROOM : null;
 let ONLINE_GATE = null;
 if (ONLINE) { SAVER.disable('online'); CLOCK.pin(0); }
 
+/** The data-demo-reset control whose press is being answered (the click handler below), or null (a start-over of the page's own). */
+let resetBy = null;
 /** Start over: the save and the demo's page storage go, then the page loads a new world (`note`: said at that load). */
 function startOver(note = null) {
+  // (live-playtest-1215, owner Q-LPT-6 (a), r0ze 2026-12-15 19:34: in a war, a pressed "Play again" / "Start over" plays a NEW
+  //  war — a new seed into the address (warmode.mjs newSeed / rematchUrl) once the start-over is confirmed. The bare address
+  //  and a challenge link keep their seed (1 by default; with it every war ended the same way); "Same war again" / "New war"
+  //  on the result screen set their own seed first (warresult-hud.mjs); a start-over of the page's own (a save that cannot
+  //  be replayed) keeps the war's seed.)
+  if (WAR && resetBy && !resetBy.dataset?.warNew && !resetBy.dataset?.warSame) {
+    try { globalThis.history.replaceState(globalThis.history.state, '', rematchUrl(globalThis.location.href, newSeed(), { defaultMode: DEMO.defaultMode ?? 'war' })); } catch { /* the same war, then */ }
+  }
   SAVER.clear();
   try {
     for (const k of Object.keys(LS ?? {})) if (pageKey(k)) LS.removeItem(k);
@@ -154,7 +164,9 @@ globalThis.document?.addEventListener('click', e => {
   if (!b) return;
   e.preventDefault();
   // ("Play again" on the goal's result screen: data-demo-reset="now", the game is over — nothing to ask)
+  resetBy = b;
   if (b.getAttribute('data-demo-reset') === 'now' || globalThis.confirm(b.getAttribute('data-confirm') || 'Start over?')) startOver();
+  resetBy = null;
 });
 globalThis.addEventListener?.('pagehide', () => SAVER.write());
 globalThis.document?.addEventListener('visibilitychange', () => { if (globalThis.document.visibilityState === 'hidden') SAVER.write(); });

@@ -48,7 +48,7 @@ test('the text card: the record, the prize row, the shares — EN and JA, word f
     'Wylls — War #2841 · 15:00',
     'I ruled Cinder · 2nd',
     'Pacts 3 · kept 2 · betrayed 1',
-    'My record: kept 2, broke 1 · 0 matches → 67% · 1 match',
+    'Alliance record: kept 2, broke 1 · 0 matches → 67% · 1 match',
     'Prize from Wylls: 100 Demo USDC → Ember · my share 35',
     'Ally share from Ember: 35% = 35',
     'My ally Ember — I guessed: The Mediator',
@@ -60,7 +60,7 @@ test('the text card: the record, the prize row, the shares — EN and JA, word f
     'Wylls — 戦争 #2841 · 15:00',
     'Emberを率いた · 2位',
     '協定 3 · 守った 2 · 裏切った 1',
-    '私の履行：守った 1・破った 0・0戦 → 100%・1戦',
+    '同盟の履行：守った 1・破った 0・0戦 → 100%・1戦',
     'Wyllsが出す賞金：100 Demo USDC → 私 65',
     '同盟の取り分 Cinderへ 35%＝35',
     '同盟相手なし — ひとりで戦った。',
@@ -70,7 +70,7 @@ test('the text card: the record, the prize row, the shares — EN and JA, word f
   // a loser's row (no "my entry −10" any more: nobody paid in); a tie; no alliance formed (no rate after: "1 match")
   assert.match(SC.cardText(M({ pot: SC.potCard(paid([4]), 0) })), /\nPrize from Wylls: 100 Demo USDC → Ember\n/);
   assert.match(SC.cardText(M({ pot: SC.potCard(paid([1, 2]), 2) })), /\nPrize from Wylls: 100 Demo USDC → me 50\n/);
-  assert.match(SC.cardText(M({ rep: { kept: 0, broke: 0, from: { rate: null, matches: 0 }, to: { rate: null, matches: 1 } } })), /\nMy record: kept 0, broke 0 · 0 matches → 1 match\n/);
+  assert.match(SC.cardText(M({ rep: { kept: 0, broke: 0, from: { rate: null, matches: 0 }, to: { rate: null, matches: 1 } } })), /\nAlliance record: kept 0, broke 0 · 0 matches → 1 match\n/);
   // without a prize and a record: PR 6's seven lines, unchanged
   assert.equal(SC.cardText(M()).split('\n').length, 7);
   assert.equal('real' in SC.CARD_TEXT.en || 'real' in SC.CARD_TEXT.ja, false, 'the real-table line is gone');
@@ -115,10 +115,10 @@ test('the record: the player\'s repHistory row + the end tally (kept / broke), 0
   const row = PA.tally(log, { over: true })[2];
   const r = SC.repCard(row, hist[2]);
   assert.deepEqual(r, { kept: 1, broke: 1, from: { rate: null, matches: 0 }, to: { rate: 50, matches: 1 } });
-  assert.equal(SC.repLine(M({ rep: r })), 'My record: kept 1, broke 1 · 0 matches → 50% · 1 match');
+  assert.equal(SC.repLine(M({ rep: r })), 'Alliance record: kept 1, broke 1 · 0 matches → 50% · 1 match');
   assert.equal(SC.repCard(row, null), null);
   // a seat WITH a past (future-proof: the line reads both sides)
-  assert.equal(SC.repLine(M({ rep: SC.repCard(PA.tally(log, { over: true })[4], hist[4]) })), `My record: kept 1, broke 0 · 70% · 12 matches → ${hist[4].to.rate}% · 13 matches`);
+  assert.equal(SC.repLine(M({ rep: SC.repCard(PA.tally(log, { over: true })[4], hist[4]) })), `Alliance record: kept 1, broke 0 · 70% · 12 matches → ${hist[4].to.rate}% · 13 matches`);
 });
 
 test('the result screen\'s "Your result" box: prize row (data-pot), record, seat button only when SEAT_URL is set; film hides it; no real-table line', () => {
@@ -126,7 +126,7 @@ test('the result screen\'s "Your result" box: prize row (data-pot), record, seat
   const html = SC.mineHtml(M({ pot: prize, rep: REP0 }));
   assert.match(html, /<section class="dw-yours" data-dw-yours="1"/);
   assert.match(html, /<p class="dw-yours-pot" data-pot="mine" data-pot-got="35000000" data-pot-in="4:35:35000000" data-pot-out=""><b>Prize from Wylls: 100 Demo USDC → Ember · my share 35<\/b><span>Ally share from Ember: 35% = 35<\/span><\/p>/);
-  assert.match(html, /<p class="dw-yours-rep" data-rep-kept="2" data-rep-broke="1" data-rep-from="\/0" data-rep-to="67\/1">My record: kept 2, broke 1 · 0 matches → 67% · 1 match<\/p>/);
+  assert.match(html, /<p class="dw-yours-rep" data-rep-kept="2" data-rep-broke="1" data-rep-from="\/0" data-rep-to="67\/1">Alliance record: kept 2, broke 1 · 0 matches → 67% · 1 match<\/p>/);
   assert.doesNotMatch(html, /dw-real|real table|data-pot-net/);
   assert.doesNotMatch(html, /dw-seat|<a /, 'SEAT_URL empty: no button');
   assert.equal(SC.SEAT_URL, '', 'the default: no address (r0ze supplies it, Q-POT6-1)');
@@ -151,7 +151,7 @@ test('drawCard with the prize: the record, the prize row, a share; no real-table
   SC.drawCard(a.ctx, M({ pot: prize, rep: REP0, events: [{ T: 10, kind: 'pact', mine: true }] }));
   const texts = a.calls.filter(c => c[0] === 'fillText');
   const at = s => texts.find(c => c[1] === s);
-  for (const s of ['My record: kept 2, broke 1 · 0 matches → 67% · 1 match', 'Prize from Wylls: 100 Demo USDC → Ember · my share 35', 'Ally share from Ember: 35% = 35']) assert.ok(at(s), s);
+  for (const s of ['Alliance record: kept 2, broke 1 · 0 matches → 67% · 1 match', 'Prize from Wylls: 100 Demo USDC → Ember · my share 35', 'Ally share from Ember: 35% = 35']) assert.ok(at(s), s);
   assert.ok(!texts.some(c => /real table|real USDC/.test(c[1])), 'no real-table line on the picture');
   // every line inside the frame, and the lower lines above the timeline's tallest mark (552 − 34)
   for (const c of texts) assert.ok(c[3] > 40 && c[3] < 612, `${c[1]} at y ${c[3]}`);
@@ -207,4 +207,21 @@ test('wiring: the result screen builds the box and hands the card its prize, rec
   // goalhud imports none of it: the first load is unchanged (the war's result chunk only)
   const goal = await src('goalhud.mjs');
   assert.doesNotMatch(goal, /sharecard\.mjs/);
+});
+
+// (live-playtest-1215, owner Q-LPT-3 (a)) m2 of that playtest: one truce accepted at T55, no alliance — the card said
+// "Pacts 1 · kept 1" over "My record: kept 0" (alliances only). The pacts line now names its truces and the record line
+// says it is the alliance record.
+test('Q-LPT-3: the pacts line names its truces; the record line is the alliance record (EN / JA)', () => {
+  const log = [{ kind: 'offer', bell: 100, a: 1, b: 0, what: 'truce' }, { kind: 'accept', bell: 100, a: 0, b: 1, what: 'truce' }, { kind: 'truce', bell: 100, a: 0, b: 1, pact: 24, end: 105 }];
+  const st = SC.pactStats(log, 0);
+  assert.deepEqual([st.pacts, st.truces, st.kept], [1, 1, 1]);
+  const rep = { kept: 0, broke: 0, from: { rate: null, matches: 0 }, to: { rate: null, matches: 1 } };
+  const en = SC.cardText(M({ stats: st, rep })), ja = SC.cardText(M({ l: 'ja', stats: st, rep }));
+  assert.match(en, /\nPacts 1 \(1 truce\) · kept 1 · betrayed 0\n/);
+  assert.match(en, /\nAlliance record: kept 0, broke 0 · 0 matches → 1 match\n/);
+  assert.match(ja, /\n協定 1（停戦 1） · 守った 1 · 裏切った 0\n/);
+  assert.match(ja, /\n同盟の履行：守った 0・破った 0・0戦 → 1戦\n/);
+  // alliances only: the pacts line reads as before
+  assert.match(SC.cardText(M()), /\nPacts 3 · kept 2 · betrayed 1\n/);
 });

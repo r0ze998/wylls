@@ -268,6 +268,8 @@ export function attachPacts(ctx) {
     vote: (n, v) => PS.councilVote(n, v),
     /** A nation's persona: null until the match is over (PR 5's reveal reads it then). */
     persona: n => PS.persona(n),
+    /** (seat-pace) Rival seat n's march pace (`{nextMarchTurn, marchFrom, marchEvery}`), for the bridge's seat view. */
+    seatPace: n => { sync(); return PS.pace(n); },
     /** (solo-war-p5, the resolve) Record bell b's frame of the timelapse. */
     frame,
     /** (solo-war-p5) The timelapse `{v, posted, end, frames: [{T, bell, set, th?}]}` — null until the match is over (no fog at the end; none during it). */

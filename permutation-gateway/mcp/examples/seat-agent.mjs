@@ -14,14 +14,17 @@ const RID = /^[A-Za-z0-9._:-]{8,100}$/;
 
 /**
  * Play until the match ends. `call(name, args)` is tools/call and returns `{out, isError}`.
- * One march a turn at a castle the seat does not hold, one alliance offer (share 35) from turn 10,
+ * One march order a turn at a castle the seat does not hold (seat-pace: the tab takes one from turn 8, then one every
+ * 4 turns, and answers the others TooEarly / Cooldown — this example does not plan around it), one alliance offer (share 35) from turn 10,
  * one betrayal from turn 40 if an alliance is standing, then commit. → `{result, acts}`.
  */
-export async function playSeat(call, { maxTurns = 90 } = {}) {
-  let n = 0, offered = false, betrayed = false, acts = 0;
-  const rid = tag => { const id = `${tag}-${String(++n).padStart(6, '0')}`; if (!RID.test(id)) throw new Error('request id'); return id; };
+export async function playSeat(call, { maxTurns = 90, waitMs = 600_000, prefix = '' } = {}) {
+  let n = 0, offered = false, betrayed = false, acts = 0, waited = 0;
+  const rid = tag => { const id = `${prefix}${tag}-${String(++n).padStart(6, '0')}`; if (!RID.test(id)) throw new Error('request id'); return id; };
   for (let i = 0; i < maxTurns; i++) {
     const { out: s } = await call('get_match_state', {});
+    // (seat-fixes) the tab is reloading (NoPage until Allow is pressed again; NoSeat while it is claimed again): wait, the seat comes back
+    if (!s?.match && (s?.code === 'NoPage' || s?.code === 'NoSeat') && waited < waitMs) { waited += 1000; i--; await new Promise(r => setTimeout(r, 1000)); continue; }
     if (!s?.match) return { result: s, acts };
     if (s.match.phase === 'ended' || s.result) break;
     const me = s.you.nation, turn = s.match.turn;
