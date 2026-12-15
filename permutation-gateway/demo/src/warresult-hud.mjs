@@ -586,14 +586,9 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     const io = new win.IntersectionObserver(es => { if (es.some(x => x.isIntersecting)) { io.disconnect(); fn(); } }, { threshold: 0.25 });
     io.observe(el);
   }
-  // (solo-war-p6) any other "Play again" / "Start over" of the page's (data-demo-reset: the goal card, the top bar, the demo
-  //  tag) in a war whose seed came from the save: the seed into the address first, so the page boot.mjs loads again plays
-  //  this war again — not the default seed. (A seed already in the address stays; Same war / New war below set their own.)
-  win.addEventListener('click', e => {
-    const b = e.target?.closest?.('[data-demo-reset]');
-    if (!b || b.dataset.warNew || b.dataset.warSame || mode().seedFrom !== 'save' || !Number.isInteger(mode().seed)) return;
-    try { win.history.replaceState(win.history.state, '', rematchUrl(win.location.href, mode().seed, { defaultMode: mode().defaultMode ?? 'war' })); } catch { /* the default seed, then */ }
-  }, true);
+  // (solo-war-p6 put the saved war's seed into the address on any other "Play again" / "Start over", so the page replayed
+  //  the same war. live-playtest-1215, owner Q-LPT-6 (a): those now draw a NEW seed — boot.mjs's start-over handler, after
+  //  its confirm. Same war / New war below still set their own.)
   // the screen's own buttons (skip, events, the result card, and Same war / New war: ?seed= before boot.mjs starts over)
   win.addEventListener('click', e => {
     const b = e.target?.closest?.('#demo-result [data-dw], #demo-result [data-war-new], #demo-result [data-war-same]');
