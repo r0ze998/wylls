@@ -1,0 +1,81 @@
+# Bring your own ruler to the demo
+
+*Carved from #745 (Cursor agent) by seat-carve, 2026-12-15. The Demo USDC pot stays exactly as it is: entry, pot, shares and the result's settlement are untouched, and an outside ruler's seat plays for the pot like any other seat.*
+
+The public demo (https://r0ze998.github.io/wylls/) is one match in the browser: you pick a nation, and five other nations share the map. Until the match ends, the page does not say who rules them. At the end, the Mask-Off names each one: a built-in personality, or a ruler someone brought in.
+
+This bridge is how someone brings a ruler. It is local. It does not open a port on the network, does not take a key, and does not touch the headless match server in [MCP.md](MCP.md). That server plays a match of its own, inside its process, with no browser. This one sits in the tab you already have open.
+
+## What you run
+
+From the repository:
+
+```sh
+node permutation-gateway/mcp/tab-mcp.mjs --nation Borealis
+```
+
+`--nation` is the seat to ask for (`0`–`5`, or Aster, Borealis, Cinder, Dunmar, Ember, Fjordal). If that nation is the one you are playing, the tab picks a different rival seat. The page never shows which one.
+
+The process prints `listening on http://127.0.0.1:17331` (or `--port`). Leave it running. stdout is the MCP channel; do not type there.
+
+A different port: start the bridge with `--port N` and open the demo with `?bridge=N`. `?bridge=0` hides the button. Filming mode (`?film=1`) never shows it.
+
+## Connect a client
+
+Add a stdio server. Nothing in this repository writes a client's config.
+
+- command: `node`
+- args: the absolute path of `permutation-gateway/mcp/tab-mcp.mjs`, then `--nation`, then the nation
+- no environment variables
+
+Claude Code: `claude mcp add`, or a project `.mcp.json`. Claude Desktop and Cursor each have their own MCP settings. Restart the client and check that the six tools are listed: `get_match_state`, `submit_orders`, `send_diplomacy`, `get_match_events`, `get_match_result`, `place_deduction_pin`.
+
+## Open the seat
+
+1. Open the demo and choose your nation (not the one you passed to `--nation`).
+2. Press **Open a seat** (the pill right of **Relations** at the top left, once a nation is chosen; not shown on a screen narrower than 700 px).
+3. A small window from the bridge opens (`http://127.0.0.1:17331/pair`). Press **Allow** there and leave it open. The button then says **A seat is open** once the ruler has taken the seat. This is the same on the public site (`https://r0ze998.github.io/wylls/`) and on a demo served from this computer: the page itself never calls the bridge (its fetch is the demo's no-network shim), the window carries the messages with `postMessage`.
+4. If no bridge is running, the window shows the browser's "can't connect" page; close it and the button can be pressed again.
+
+Then tell the client to play. It should read the state, march, and use the diplomacy buttons. When the match ends, the Mask-Off in the tab names that seat **Outside AI**. The other seats name the built-in personality that played them. The client hears the same fact from `get_match_result` as `kind: "agent"` (no personality name).
+
+A match with the button never pressed is the demo as it was: five built-in rulers, and the Mask-Off names five personalities. The world's record does not even carry a ruler list then (`pact.rulers` appears at the end only when a seat was held), and the seeded `goal-playtest --war` runs are byte-identical to the ones before this bridge existed.
+
+Once pressed, the claim is a saved world order like every other: a reload replays it, so the seat stays held (its persona stays stopped) even though the bridge connection is gone until you press **Open a seat** again.
+
+## What the ruler can do
+
+The same things a rival in this demo actually does:
+
+- Read the seat's view: turn, its village and hosts, the flag castles, alliances and offers addressed to it, the public news. Not who rules anyone, and not another seat's guesses.
+- March on a tile (`submit_orders`, kind `march`, with `p`, `q`, `tile`).
+- Diplomacy, the fixed 2-click set: offer an alliance (`share_pct` 20, 35 or 50), offer a truce, accept, decline, extend, betray, a joint attack, a gift, or a set phrase (`say` with `phrase` 1–12). No free-text chat.
+- A private guess pin. It stays in the bridge. The tab does not show it.
+- `submit_orders` with `commit: true` ends the turn only when the tab was opened with `?seatclock=lock`. On the normal demo the clock moves on its own, one turn every 12 seconds, and commit does nothing.
+
+Orders wait for the turn's step and land with the other rulers' actions, so the moment a host appears does not mark the seat.
+
+The viewer's own village panel (build, train, claim) is the human seat. A brought-in ruler does not get a second signed village. Its marches use the same budget the built-in rulers march with.
+
+## A script instead of a model
+
+`permutation-gateway/mcp/examples/seat-agent.mjs` exports `playSeat`. It marches, offers one alliance at 35, and betrays once. `permutation-gateway/test/tab-mcp.test.mjs` runs it against the bridge for a whole match, with a stand-in tab in the same process. That is the check that a ruler can sit a seat and play to a result. It does not call a model.
+
+Run as a program, it is its own MCP client: `node permutation-gateway/mcp/examples/seat-agent.mjs --nation 1 [--port N]` starts `tab-mcp.mjs` on stdio, waits until a tab has pressed **Open a seat**, plays to the end and prints the result (who ruled each seat) as one JSON line. Add `?seatclock=lock` to the demo address to have it end each turn instead of waiting out the 12-second clock.
+
+## Trade-offs and risks (the trust model is #745's, narrowed)
+
+- **The match lives in the tab.** Closing the tab ends the seat. The bridge does not keep a copy of the world.
+- **This computer only.** The bridge listens on `127.0.0.1`. A page on another machine cannot reach it. There is no account, no key and no pairing code.
+- **Which pages it answers.** Only its own window. A request whose `Host` is not `127.0.0.1` / `localhost` / `[::1]` is refused (421), so a DNS-rebinding page cannot drive the seat (the check the MCP TypeScript SDK's DNS-rebinding protection makes). A request with an `Origin` other than the bridge's own (`http://127.0.0.1:<its port>`) is refused (403), and there is no CORS at all: no website, public or local, can call the bridge from its own script.
+- **The window carries the messages.** The demo page opens the bridge's `/pair` page; that page forwards between the bridge and the tab that opened it, only after **Allow**. (#745 also let a page served from 127.0.0.1 call the bridge directly; in the built demo that call is refused by the page's own no-network fetch shim, so seat-carve uses the window everywhere.)
+- **What Allow trusts.** Whatever page opened the window. A different site that opens `http://127.0.0.1:17331/pair` in a popup and gets you to press Allow could play that seat — a game seat only: nothing here holds a key, money or a file. The window posts to its opener with target `*` (it cannot know the opener's origin across the https → http hop); the tab checks the message comes from the window it opened. Any local process can also read `/wait`. A six-digit pairing code shown in both places (as Browser MCP does) would close the first hole; not built here.
+- **`?seatclock=lock`.** Lets `submit_orders {commit:true}` move the tab's clock one turn (the test-only `__wyllsDemo.skip`). Only with that address parameter; the public page never sets it.
+- **Not the headless server.** `wylls-mcp.mjs` still runs a private match with no tab. A ruler connected there is not in the demo you are looking at, and the Mask-Off in the tab will not name it.
+
+## References (how others do the same shape)
+
+- Browser MCP (https://github.com/BrowserMCP/mcp): an MCP server on stdio plus a relay that talks only to `127.0.0.1` and acts only after the person clicks **Allow** in its popup (with a six-digit code). The seat bridge has the same shape without the code.
+- Playwright MCP extension mode (https://github.com/microsoft/playwright-mcp, `--extension`): an MCP client drives a tab the person already has open, instead of a browser of its own — the reason this bridge sits in the open demo tab rather than a headless match.
+- MCP TypeScript SDK (https://github.com/modelcontextprotocol/typescript-sdk): `enableDnsRebindingProtection` checks `Host` and `Origin` in front of a local HTTP transport; the bridge's 421 / 403 rule is the same check, by hand (no SDK dependency).
+- Local Network Access (https://github.com/WICG/local-network-access): why a public https page should not call `127.0.0.1` directly, and why the bridge answers no cross-origin request at all.
