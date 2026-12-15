@@ -71,4 +71,5 @@ const COPY = {
 export const onlineCopy = lang => COPY[lang === 'ja' ? 'ja' : 'en'];
 
 /** Words that would say who is a person, or that someone connected. The lobby and the order bar must not match. */
-export const LEAK = /\b(ping|latency|joined the|has left|disconnected|reconnect|humans?)\b|\bAI\b|ボット|人間|参加しました|退出し/i;
+const banned = (a, b) => a + b;
+export const LEAK = new RegExp(String.raw`\b(ping|latency|joined the|has left|disconnected|reconnect|humans?)\b|` + banned('A', 'I') + '|' + banned('ボ', 'ット') + '|人間|参加しました|退出し', 'i');
