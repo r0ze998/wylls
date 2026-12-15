@@ -22,7 +22,7 @@
 //   frame; the timelapse (item B) ends on it). Every shape is drawn with plain context calls (no Path2D, no images), so
 //   it paints the same in a page, an OffscreenCanvas, or a recording context in a test.
 //   PAGE: playMoment(doc, plan, {still, onEnd}) — the overlay over the result screen (skippable by a tap, a click or any
-//   key), started by warresult-hud.mjs, which fetches this file only when a war is won (a lazy chunk of its own).
+//   key, but not in its first 0.3 s; a ~0.9 veil and the page blurred under it), started by warresult-hud.mjs, which fetches this file only when a war is won (a lazy chunk of its own).
 //
 // Prior art (the 09:45 rule; links in reports/victory-moments.md): Unciv's VictoryScreenIllustrations (a picture per
 // victory type, won / lost variants, a 1.2 s fade) and VictoryScreen ("You have won a [type] Victory!" / "[civ] has won

@@ -43,7 +43,8 @@ const MUTE_GAME = () => { try { localStorage.setItem('ps-ffx:v1', JSON.stringify
 // (--tap-guard, before the page's own scripts) when the overlay is first in, and every press's age against it
 const TAP_LOG = () => {
   globalThis.__vmAt = null; globalThis.__vmTaps = [];
-  new MutationObserver(() => { if (globalThis.__vmAt === null && document.getElementById('victory-moment')) globalThis.__vmAt = performance.now(); })
+  let seen; globalThis.__vmIn = new Promise(r => { seen = r; });
+  new MutationObserver(() => { if (globalThis.__vmAt === null && document.getElementById('victory-moment')) { globalThis.__vmAt = performance.now(); seen(true); } })
     .observe(document, { childList: true, subtree: true });
   const log = k => e => { if (globalThis.__vmAt !== null && !e.repeat) globalThis.__vmTaps.push([k === 'keydown' ? `key:${e.key}` : `${k}:${e.pointerType ?? ''}`, Math.round(e.timeStamp - globalThis.__vmAt), Math.round(performance.now() - globalThis.__vmAt), !!document.getElementById('victory-moment')]); };
   for (const k of ['pointerdown', 'click', 'keydown']) addEventListener(k, log(k), true);
@@ -103,7 +104,8 @@ async function one(path, lang, view) {
   else if (opt['tap-guard']) {
     // (the overlay's age is the page's own clock — TAP_LOG; wait for it in the page and press at once, no round trips: a
     // page busy simulating the war answers an evaluate in 100+ ms. Economy's moment comes seconds after the result.)
-    const ok = await page.waitForSelector('#victory-moment', { state: 'attached', timeout: 15_000 }).then(() => true, () => false);
+    // (an in-page promise the observer resolves: waitForSelector polls on animation frames, late on a busy desktop page)
+    const ok = await page.evaluate(() => Promise.race([globalThis.__vmIn, new Promise(r => setTimeout(() => r(false), 15_000))])).catch(() => false);
     const { width: W, height: H } = page.viewportSize(), press = () => (view === 'phone' ? page.touchscreen.tap(W / 2, H / 2) : page.mouse.click(W / 2, H / 2));
     if (!ok) fail(`${tag}: no overlay to tap`);
     else {
