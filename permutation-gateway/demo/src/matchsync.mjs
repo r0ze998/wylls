@@ -54,7 +54,9 @@ export function orderAllowed(cmd, { peer, nationOf, humans = [], heldBy = new Ma
   const mine = nationOf(peer);
   if ((c.op === 'live' || c.op === 'for') && mine !== null && c.nation === mine && humans.includes(mine)) return c;
   if (c.op === 'seat' && heldBy.get(c.nation) === peer) return c;
-  if (c.op === 'hold' && !humans.includes(c.nation) && !heldBy.has(c.nation) && ![...heldBy.values()].includes(peer)) return c;
+  // (a peer may hold one empty seat; the same peer holding its own seat again — #768's re-take after a reload — is allowed)
+  const mineHeld = [...heldBy].filter(([, by]) => by === peer).map(([n]) => n);
+  if (c.op === 'hold' && !humans.includes(c.nation) && (heldBy.get(c.nation) ?? peer) === peer && mineHeld.every(n => n === c.nation)) return c;
   return null;
 }
 

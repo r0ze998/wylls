@@ -81,6 +81,7 @@ test('orders: only whitelisted fields pass; a person orders only their own natio
   assert.deepEqual(ok({ op: 'seat', nation: 4, do: 'march', p: 1, q: 2, tile: 3 }, 'P1'), { op: 'seat', nation: 4, do: 'march', p: 1, q: 2, tile: 3 });
   assert.equal(ok({ op: 'seat', nation: 4, do: 'march', p: 1, q: 2, tile: 3 }, 'P2'), null, 'a seat another peer holds');
   assert.equal(ok({ op: 'hold', nation: 5 }, 'P1'), null, 'one held seat a peer');
+  assert.deepEqual(ok({ op: 'hold', nation: 4 }, 'P1'), { op: 'hold', nation: 4 }, 'the same peer re-holding its own seat (#768 re-take after a reload)');
   assert.deepEqual(ok({ op: 'hold', nation: 5 }, 'P2'), { op: 'hold', nation: 5 });
   assert.equal(ok({ op: 'hold', nation: 0 }, 'P3'), null, 'a person\'s seat');
   assert.equal(ok({ op: 'hold', nation: 4 }, 'P3'), null, 'a held seat');
