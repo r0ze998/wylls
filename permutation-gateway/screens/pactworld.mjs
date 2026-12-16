@@ -52,18 +52,23 @@ export function attachPacts(ctx) {
     for (let n = 0; n < NATIONS; n++) { const bps = PA.defenceBps(PACT, n, b); if (bps < 10_000) out.set(n, bps); }
     return out;
   }
-  /** A gift's troops out of village H: its reserve first, then its idle hosts at home (each keeps MIN_HOST_TROOPS). → taken. */
-  function troopsOut(H, n, dry = false) {
+  /**
+   * A gift's troops out of village H: its reserve first, then its idle hosts at home (each keeps MIN_HOST_TROOPS). → taken.
+   * (room-queue-sum) `sh`: a dry run's scratch copy (liveworld shadowKernel): the reserve and the hosts' troops as this
+   * turn's queued orders left them; a full take is kept there (`dry` writes nothing else).
+   */
+  function troopsOut(H, n, dry = false, sh = null) {
     let left = n;
-    const res = [...H.reserve];
+    const res = [...(sh?.reserve ?? H.reserve)];
     for (let u = 0; u < res.length && left > 0; u++) { const k = Math.min(res[u], left); res[u] -= k; left -= k; }
     const pv = provinces.get(key(H.p, H.q)), take = [];
     for (const e of pv.entries) {
       if (left <= 0) break;
       if (e.state !== ES.ROSTER || e.faction !== H.faction || e.pendOp !== OP.NONE || e.tile !== H.tile || ctx.inTransit(H, e.id)) continue;
-      const k = Math.min(left, Math.max(0, Math.floor((e.troops - R.MIN_HOST_TROOPS) / MILLI)));
+      const k = Math.min(left, Math.max(0, Math.floor((e.troops - (sh?.taken?.get(e.id) ?? 0) * MILLI - R.MIN_HOST_TROOPS) / MILLI)));
       if (k > 0) { take.push([e, k]); left -= k; }
     }
+    if (left <= 0 && dry && sh) { sh.reserve = res; sh.taken ??= new Map(); for (const [e, k] of take) sh.taken.set(e.id, (sh.taken.get(e.id) ?? 0) + k); }
     if (left > 0 || dry) return n - left;
     H.reserve = res;
     for (const [e, k] of take) { e.troops -= k * MILLI; pv.rosterEpoch++; }
@@ -79,16 +84,24 @@ export function attachPacts(ctx) {
   // the viewer differs per browser, so a gift from or to another person must not depend on who is looking
   const villageOf = n => { const home = ctx.homeOf?.(n); if (home) return home; const ME = ctx.me(); return ME && ME.faction === n ? ME : ctx.all().find(H => H.npc && H.faction === n) ?? null; };
   /** A gift from village `from` to nation `to` of troops / goods (food): judged, then moved. */
-  function giftFrom(from, to, troops, goods, b, t, dry = false) {
-    const why = PA.giftWhy(PACT, { from: from.faction, to, troops, goods, bell: b });
+  // (room-queue-sum) `sh`: a dry run's scratch copy — the pact state (its last gift: GiftWait), the food and the troops as
+  // this turn's queued orders left them; a gift that passes takes its food and troops there and is logged on that copy
+  function giftFrom(from, to, troops, goods, b, t, dry = false, sh = null) {
+    sh = dry ? sh : null;
+    const why = PA.giftWhy(sh?.pact ?? PACT, { from: from.faction, to, troops, goods, bell: b });
     if (why) return why;
     const dest = villageOf(to);
     if (!dest) return no('BadData');
-    const food = from.stores[R.RES.Food];
+    const food = sh ? ctx.shadowKernel(from, sh, t).stores[R.RES.Food] : from.stores[R.RES.Food];
     // (room-order-checks: `dry` reads the food as settled at t without writing the store — R.accrualAt is settleAccrual's value)
     const foodNow = dry ? R.accrualAt(food, Math.floor(t)) : (R.settleAccrual(food, Math.floor(t)), food.value);
     if (goods > 0 && foodNow < goods * MILLI) return no('NoGoods');
-    if (troops > 0 && troopsOut(from, troops, true) < troops) return no('NoTroops');
+    // (with `sh`, a full take is kept on the scratch copy: nothing below refuses any more)
+    if (troops > 0 && troopsOut(from, troops, true, sh) < troops) return no('NoTroops');
+    if (sh) {
+      if (goods > 0) { R.settleAccrual(food, Math.floor(t)); food.value -= goods * MILLI; }
+      PA.gift(sh.pact, { from: from.faction, to, troops, goods, bell: b });
+    }
     if (dry) return { ok: true, dry: true };
     if (troops > 0) { troopsOut(from, troops); troopsIn(dest, troops); }
     if (goods > 0) {
@@ -118,9 +131,10 @@ export function attachPacts(ctx) {
    * (room-order-checks) `dry`: the same judges on a COPY of the pact state, with nothing done after them (no march, no
    * gift moved, no reply heard, no relations bits): a person's order checked on the asker's own world before it is queued.
    */
-  function actAs(nation, body, b, t, dry = false) {
+  // (room-queue-sum) `sh`: a dry run's scratch copy, kept across this turn's queued orders (`sh.pact` the pact state copy)
+  function actAs(nation, body, b, t, dry = false, sh = null) {
     const op = body.do, to = Number(body.to), num = x => (x === undefined || x === null || x === '' ? NaN : Number(x));
-    const st = dry ? structuredClone(PACT) : PACT;
+    const st = dry ? (sh ? (sh.pact ??= structuredClone(PACT)) : structuredClone(PACT)) : PACT;
     let r;
     if (op === 'offer') r = PA.offer(st, { from: nation, to, kind: body.kind, bell: b, share: body.share_pct ?? null });
     else if (op === 'joint') r = PA.offer(st, { from: nation, to, kind: 'joint', bell: b, castle: num(body.castle), arrive: num(body.arrive), castles: GOAL.castles.map(c => c.nation) });
@@ -130,7 +144,7 @@ export function attachPacts(ctx) {
       r = op === 'extend' ? PA.extend(st, { id, by: nation, bell: b }) : PA.betray(st, { id, by: nation, bell: b });
     } else if (op === 'gift') {
       const H = villageOf(nation);
-      r = !H || PACT.ended ? no(PACT.ended ? 'Over' : 'BadData') : giftFrom(H, to, Number(body.troops ?? 0), Number(body.goods ?? 0), b, t, dry);
+      r = !H || PACT.ended ? no(PACT.ended ? 'Over' : 'BadData') : giftFrom(H, to, Number(body.troops ?? 0), Number(body.goods ?? 0), b, t, dry, sh);
     } else if (op === 'say') {
       const at = body.to === undefined ? null : to;
       r = PACT.ended ? no('Over') : PA.say(st, { from: nation, to: at, phrase: body.phrase, bell: b });
@@ -141,6 +155,8 @@ export function attachPacts(ctx) {
     peace(b);
     return r;
   }
+  /** A person's village orders (liveworld liveAct): the queue's step applies these by `do`, as the pre-check judges them. */
+  const VILLAGE = ['build', 'train', 'harvest', 'muster', 'plot'];
   /** The persona AIs (PR 3): `rec` is the world's goal record now (their threats read it). */
   const PS = attachPersonas(ctx, PACT, { jointMarch, actAs });
   // (solo-war-p5, handoff PR 5 "war.frames()") The territory timelapse of the result screen, recorded INSIDE the world: after
@@ -218,10 +234,20 @@ export function attachPacts(ctx) {
       const q = PS.queueCheck(n, body, b, true);
       if (!q.ok) return q;
       const o = q.o;
+      // (room-queue-sum, owner Q-ROC-1 (a)) this turn's orders of nation n already in the queue are judged first, dry, in
+      // the queue's order and as the step applies them (personaworld flush: by `do`), into one scratch copy `sh` of what
+      // they share — the stores, the build queue and wall slots, the reserve and roster, the action bucket, the gift's
+      // food / troops / wait, the pact state, the tiles —; a queued order the step would refuse spends nothing there.
+      // The order is then judged on that copy, as a solo page judges the same click after the earlier ones were paid.
+      const sh = {};
+      for (const x of PS.queued(n, b)) {
+        if (VILLAGE.includes(x.do)) ctx.liveAct(n, x, Math.floor(t), true, sh);
+        else if (x.do !== 'vote' && x.do !== 'march') actAs(n, x, b, t, true, sh);
+      }
       let r = null;
-      if (op === 'live') r = ['build', 'train', 'harvest', 'muster', 'plot'].includes(o.do) ? ctx.liveAct(n, o, Math.floor(t), true) : null;
+      if (op === 'live') r = VILLAGE.includes(o.do) ? ctx.liveAct(n, o, Math.floor(t), true, sh) : null;
       else if (o.do === 'vote') r = PACT.ended ? no('Over') : PS.voteCheck(n, o.to, b);
-      else if (o.do !== 'march') r = actAs(n, o, b, t, true);
+      else if (o.do !== 'march') r = actAs(n, o, b, t, true, sh);
       return r && !r.ok ? r : null;
     },
     /**

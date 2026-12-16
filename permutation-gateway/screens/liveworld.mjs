@@ -1363,7 +1363,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   // (alliance, truce, joint attack, gift, betrayal — POST /gw/f/sample/pact; screens/pactworld.mjs attachPacts, its own
   //  bundle that the page fetches only with ?war=1 — the classic page's first load carries none of it. Off without both)
   let liveActImpl = () => ({ ok: false, code: 'NoVillage' });
-  const PACT = WAR && typeof pacts === 'function' ? pacts({ WAR, GOAL, R, hostId, provinces, castleTiles, pick, put, scriptMarch: (...a) => scriptMarch(...a), inTransit: (H, id) => inTransit(H, id), all: () => all(), me: () => ME, bellOf, rec: goalRecord, xs: exploreSend, land: territories, seats: () => humans, homeOf: n => homes.get(n) ?? null, releaseSeat: n => { humans.delete(n); }, liveAct: (n, o, t, dry = false) => liveActImpl(n, o, t, dry) }) : null;
+  const PACT = WAR && typeof pacts === 'function' ? pacts({ WAR, GOAL, R, hostId, provinces, castleTiles, pick, put, scriptMarch: (...a) => scriptMarch(...a), inTransit: (H, id) => inTransit(H, id), all: () => all(), me: () => ME, bellOf, rec: goalRecord, xs: exploreSend, land: territories, seats: () => humans, homeOf: n => homes.get(n) ?? null, releaseSeat: n => { humans.delete(n); }, liveAct: (n, o, t, dry = false, sh = null) => liveActImpl(n, o, t, dry, sh), shadowKernel: (H, sh, t) => shadowKernel(H, sh, t) }) : null;
   /** At T = guardsLeaveAt (the first npc step at or after it): every castle's starting guard that still stands on it disbands. */
   function warGuards(b) {
     if (!WAR || !GOAL || GOAL.posted === null || GOAL.result || WAR_ST.guardsLeft !== null || !DW.guardsGone(b, GOAL.posted, WAR)) return;
@@ -1529,14 +1529,19 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   const inTransit = (H, id) => H.transit.some(x => x && x.state >= 1 && x.state <= 3 && same(x.hostId, id));
   /** frontier-abi `prologue::finality_due` (prologue.rs:1160-1164): the fixture's provinces keep no open ticket cohort. */
   const finalNow = (H, pv, t) => H.state === 2 || (H.state === 1 && pv.p === H.p && pv.q === H.q && t >= H.finalTs);
-  /** The player prologue's bucket (contract §5.6 step 3), then `run(b)`; the debit, the lazy finality flip and the records stay only when the instruction succeeds. */
-  function player(H, t, pv, run) {
-    const c = { ...H.citizen };
+  /**
+   * The player prologue's bucket (contract §5.6 step 3), then `run(b)`; the debit, the lazy finality flip and the records stay only when the instruction succeeds.
+   * (room-queue-sum) `sh`: a `dry` run's scratch copy (shadowOf): the bucket as this turn's queued orders left it, and a
+   * passing dry run leaves its debit there (only there).
+   */
+  function player(H, t, pv, run, sh = null) {
+    const c = { ...(sh?.citizen ?? H.citizen) };
     if (!R.debitBucket(c, t - GENESIS_TS, SEASON.bucketRatePerH, SEASON.bucketBurst)) return no('Bucket');
     const b = bellOf(t);
     if (b >= SEASON.endBell) return no('WrongStatus');
     const flip = pv && H.state === 1 && finalNow(H, pv, t);
     const r = run(b, flip || H.state === 2);
+    if (r.ok && r.dry && sh) sh.citizen = c;
     if (!r.ok || r.dry) return r;
     Object.assign(H.citizen, { bucketMilli: c.bucketMilli, bucketT: c.bucketT, lastActionTs: t });
     if (flip) { H.state = 2; H.citizen.flags = (H.citizen.flags | 4) & ~8; st.log.splice(st.log.length - r.records, 0, { seq: 0, slot: slotNow(), kind: 16, bell: b, fields: { p: H.p, q: H.q, site: H.site, final_ts: H.finalTs }, body: null }); st.log.forEach((x, i) => { x.seq = BASE_SEQ + i; }); }
@@ -1545,6 +1550,19 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   const done = (records = 1, extra = {}) => ({ ok: true, records, ...extra });
   /** (room-order-checks) An order that passed its checks in a `dry` run: nothing was written (player() keeps nothing either). */
   const DRY = () => ({ ok: true, records: 0, dry: true });
+  /**
+   * (room-queue-sum, owner Q-ROC-1 (a)) A `dry` run's scratch copy of village H's shared budgets, `sh` (one per pre-check,
+   * made empty by pactworld check): this turn's queued orders of the nation are judged dry into it first, in the queue's
+   * order, as the turn step will apply them; each that passes leaves what it spends there, never in the world. Its fields,
+   * filled on first use: `k` the kernel (stores, the build queue), `reserve`, `citizen` (the action bucket), `musters`
+   * (roster entries taken), `walls` (wall item slots taken), `plots` + `plotNext` + `placed` (tiles taken), `taken`
+   * (troops a gift took from a host, by host id), `pact` (pactworld's copy of the pact state). The kernel, touched at `t`.
+   */
+  function shadowKernel(H, sh, t) {
+    if (!sh.k) { const k = structuredClone(pickKernel(H)); R.touchHolding(k, t); sh.k = k; }
+    return sh.k;
+  }
+  const shadowReserve = (H, sh) => (sh.reserve ??= [...H.reserve]);
 
   // ------------------------------------------------------------------ buildings on tiles (`plots`, bld-impl-1)
   /**
@@ -1702,8 +1720,10 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     }
   }
   /** The tile one Build of `d.item` goes on: `d.tile` ({p, q, tile}: tests, headless), the page's choice just made, else the best. */
-  function plotFor(H, d, t = now()) {
-    const ctx = plotCtx(H, t), pick = d.tile ?? (H.plotNext && H.plotNext.item === d.item ? H.plotNext : null);
+  function plotFor(H, d, t = now(), sh = null) {
+    // (room-queue-sum) `sh`: a dry run's scratch copy — the tiles this turn's queued Builds took, the tile a queued plot order chose
+    const ctx = sh?.plots ? { ...plotCtx(H, t), plots: sh.plots } : plotCtx(H, t), next = sh && 'plotNext' in sh ? sh.plotNext : H.plotNext;
+    const pick = d.tile ?? (next && next.item === d.item ? next : null);
     if (pick) { const j = PL.plotJudge(d.item, pick, ctx); if (j.ok || d.tile) return j; }
     return PL.bestPlot(d.item, ctx) ?? { ok: false, code: 'NoPlot' };
   }
@@ -1746,21 +1766,27 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   const ORDER = {
     /** 0x40 Harvest: the settle and the owner touch (prog/holding.rs:539-562). */
     Harvest(H, d, pv, t) {
-      return player(H, t, null, b => { if (d.dry) return DRY(); R.touchHolding(H, t); emit(20, b, { p: H.p, q: H.q, site: H.site }); return done(); });
+      return player(H, t, null, b => { if (d.dry) return DRY(); R.touchHolding(H, t); emit(20, b, { p: H.p, q: H.q, site: H.site }); return done(); }, d.sh);
     },
     /** 0x41 Build(item) (prog/holding.rs:564-618): the cost of the n-th copy, the serial queue of the tier's slots; the walls also write the Province's site mirror. */
     Build(H, d, pv, t) {
       if (!(d.item <= R.ITEM_TIER_UP)) return no('BadData');
       const walls = d.item === R.ITEM_WALLS;
       if (walls && (!pv || pv.p !== H.p || pv.q !== H.q)) return no('BadAccount');
+      const sh = d.dry ? d.sh ?? null : null;
       return player(H, t, walls ? pv : null, b => {
-        const k = structuredClone(pickKernel(H));
+        const k = structuredClone(sh?.k ?? pickKernel(H));
         R.touchHolding(k, t);
         // (`plots`, buildings on tiles — bld-impl-1: the copy stands on a tile — the one named, the one the page chose
         //  just before (POST /gw/f/sample/plot), else the best — and the tile's bonus rides on its production)
-        const spot = plots && PL.isPlotItem(d.item) ? plotFor(H, d, t) : null;
-        if (spot && !spot.ok) return no('PlotRule', spot.code);
+        const plotItem = plots && PL.isPlotItem(d.item);
+        let spot = plotItem ? plotFor(H, d, t, sh) : null;
+        // (room-queue-sum) a tile refused only after this turn's queued Builds took tiles: the scratch copy does not grow
+        // the land as the step does (autoPlot), so the clock judges it — the Build's cost is still counted below
+        if (spot && !spot.ok && sh?.placed) spot = null;
+        else if (spot && !spot.ok) return no('PlotRule', spot.code);
         if (spot) k.plots = H.plots;
+        if (sh && plotItem) k.plots = (sh.plots ??= structuredClone(H.plots ?? []));
         const o = R.buildOrder(k, d.item, H.faction);
         if (o.error) return no(o.error, o.sub);
         // (slice 2, Q-BLD-6: the copy's own adjacency is in `spot.bonus`; the lift it gives the Mints/Libraries next to it
@@ -1772,10 +1798,19 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
         if (q.error) return q.error === 'QueueFull' ? no('QueueFull') : no('Kernel', `HoldingError::${q.error}`);
         if (d.dry) {
           // (room-order-checks) the walls' free item slot, read only — the rest below writes
-          if (!walls) return DRY();
-          const m = pv.siteMirror[H.site];
-          const busy = [0, 1].every(i => m[`wallItem${i}Delta`] !== 0 && !(m[`wallItem${i}Delta`] > 0 && m[`wallItem${i}Bell`] <= pv.resolvedNext));
-          return busy ? no('QueueFull') : DRY();
+          // (room-queue-sum) less the slots this turn's queued Walls took (`sh.walls`)
+          if (walls) {
+            const m = pv.siteMirror[H.site];
+            const free = [0, 1].filter(i => !(m[`wallItem${i}Delta`] !== 0 && !(m[`wallItem${i}Delta`] > 0 && m[`wallItem${i}Bell`] <= pv.resolvedNext))).length;
+            if (free <= (sh?.walls ?? 0)) return no('QueueFull');
+          }
+          if (sh) {
+            delete k.plots;
+            sh.k = k;
+            if (walls) sh.walls = (sh.walls ?? 0) + 1;
+            if (spot) { PL.plotAdd(sh.plots, d.item, spot, q.doneAt); sh.plotNext = null; sh.placed = (sh.placed ?? 0) + 1; }
+          }
+          return DRY();
         }
         if (walls) {
           // wall_item (prog/holding.rs:650-690): items in force fold into walls_committed; a free item takes this one
@@ -1796,38 +1831,42 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
         if (spot?.land === 'edge') autoPlot(H, spot, t);
         emit(21, b, { p: H.p, q: H.q, site: H.site, item: d.item, cost_digest: sha256(...o.cost.map(c => { const x = new Uint8Array(8); new DataView(x.buffer).setBigInt64(0, BigInt(c), true); return x; })), done_at: q.doneAt });
         return done(1, { doneAt: q.doneAt });
-      });
+      }, sh);
     },
     /** 0x42 Train(unit, n) (prog/holding.rs:716-752): paid at once, into the reserve at once. */
     Train(H, d, pv, t) {
       return player(H, t, null, b => {
         const cost = R.trainCost(d.unit, d.n);
         if (!cost) return no('BadData');
-        const k = structuredClone(pickKernel(H));
+        const sh = d.dry ? d.sh ?? null : null;
+        const k = structuredClone(sh?.k ?? pickKernel(H));
         R.touchHolding(k, t);
         if (!R.pay(k, cost)) return no('Insufficient');
-        if (d.dry) return DRY();
+        // (room-queue-sum) the scratch copy keeps what it paid and the troops it put in the reserve
+        if (d.dry) { if (sh) { sh.k = k; shadowReserve(H, sh)[d.unit] += d.n; } return DRY(); }
         Object.assign(H, k);
         H.reserve[d.unit] += d.n;
         emit(22, b, { p: H.p, q: H.q, site: H.site, unit: d.unit, n: d.n, done_at: t });
         return done();
-      });
+      }, d.dry ? d.sh ?? null : null);
     },
     /** 0x43 Muster(unit, troops, tile) (prog/host.rs:188-296): onto any passable tile of the village's own province, in the roster from the next bell. */
     Muster(H, d, pv, t) {
       if (!pv || pv.p !== H.p || pv.q !== H.q) return no('BadAccount');
+      // (room-queue-sum) `sh`: the reserve and the roster entries as this turn's queued orders left them
+      const sh = d.dry ? d.sh ?? null : null, reserve = sh?.reserve ?? H.reserve, more = sh?.musters ?? 0;
       return player(H, t, pv, (b, final) => {
         if (!final) return no('NotFinal');
         if (!R.residentOk(pv.resolvedNext, b)) return no('NotResident');
         if (!(d.unit >= 0 && d.unit <= R.SCOUT)) return no('BadData');
-        if (H.reserve[d.unit] < d.troops) return no('Insufficient');
+        if (reserve[d.unit] < d.troops) return no('Insufficient');
         if (d.troops * MILLI < R.MIN_HOST_TROOPS) return no('Kernel', 'HostError::TooSmall (a host is at least 100 troops)');
         if (d.troops * MILLI > R.MAX_HOST_TROOPS) return no('Kernel', 'HostError::TooLarge (a host is at most 30,000 troops)');
         if (!passable(pv, d.tile)) return no('BadData', 'a host stands on a passable tile of the village\'s province');
         const roster = pv.entries.filter(e => e.state === ES.ROSTER || e.state === ES.MUSTER_PENDING);
         const slot = pv.entries.findIndex(e => e.state === ES.FREE);
-        if (roster.length >= R.PROVINCE_HOST_CAP || roster.filter(e => e.faction === H.faction).length >= R.FACTION_RESIDENT_CAP || slot < 0) return no('ProvinceFull');
-        if (d.dry) return DRY();
+        if (roster.length + more >= R.PROVINCE_HOST_CAP || roster.filter(e => e.faction === H.faction).length + more >= R.FACTION_RESIDENT_CAP || slot < 0 || pv.entries.filter(e => e.state === ES.FREE).length <= more) return no('ProvinceFull');
+        if (d.dry) { if (sh) { shadowReserve(H, sh)[d.unit] -= d.troops; sh.musters = more + 1; } return DRY(); }
         R.touchHolding(H, t);
         const id = hostId({ p: H.p, q: H.q, site: H.site, gen: H.gen, seq: H.hostSeq });
         pv.entries[slot] = entry({ id, faction: H.faction, unit: d.unit, tile: d.tile, state: ES.MUSTER_PENDING, troops: d.troops * MILLI, staminaValue: R.STAMINA_CAP, staminaBell: b, dealtBps: R.dealtBps(H.faction, false), readyBell: b, fromBell: b + 1 });
@@ -1836,7 +1875,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
         H.hostSeq++;
         emit(23, b, { host_id: id, unit: d.unit, troops: d.troops, tile: d.tile, entry: slot });
         return done(1, { host: id });
-      });
+      }, sh);
     },
     /** 0x44 Dissolve(host) (prog/host.rs:298-337): the host leaves after the bell's clash; its troops return to the reserve at the return settle. */
     Dissolve(H, d, pv, t) {
@@ -2286,16 +2325,18 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
 
   // A person's build, train, harvest or muster, applied to that nation's own village (the same village on every browser).
   // (room-order-checks) `dry`: the same program checks, nothing written — the order's pre-check on the asker's own world
-  liveActImpl = function (nation, order, t, dry = false) {
+  // (room-queue-sum, owner Q-ROC-1 (a)) `sh`: a dry run's scratch copy of the nation's budgets (shadowKernel): the order is
+  // judged as this turn's queued orders before it left the village, and, when it passes, leaves its own spending there
+  liveActImpl = function (nation, order, t, dry = false, sh = null) {
     const H = homes.get(nation);
     if (!H || !order) return { ok: false, code: 'NoVillage' };
     const pv = provinces.get(key(H.p, H.q));
-    const D = dry ? { dry: true } : {};
+    const D = dry ? { dry: true, ...(sh ? { sh } : {}) } : {};
     if (order.do === 'plot') {
-      const item = Number(order.item), ctx = plotCtx(H, t);
+      const item = Number(order.item), ctx = dry && sh?.plots ? { ...plotCtx(H, t), plots: sh.plots } : plotCtx(H, t);
       const j = order.best === true ? (PL.bestPlot(item, ctx) ?? { ok: false, code: 'NoPlot' }) : PL.plotJudge(item, { p: Number(order.p), q: Number(order.q), tile: Number(order.tile) }, ctx);
       if (!j.ok) return { ok: false, code: 'PlotRule', refused: j.code };
-      if (dry) return { ok: true, dry: true };
+      if (dry) { if (sh) sh.plotNext = { item, p: j.p, q: j.q, tile: j.tile }; return { ok: true, dry: true }; }
       H.plotNext = { item, p: j.p, q: j.q, tile: j.tile };
       return { ok: true, item, p: j.p, q: j.q, tile: j.tile };
     }

@@ -638,6 +638,14 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs = null }) {
     },
     /** (room-order-checks) The queue's checks of a person's / held seat's order, read-only (queueCheck). */
     queueCheck,
+    /**
+     * (room-queue-sum, owner Q-ROC-1 (a)) Nation n's orders of the turn at `bell` still in the queue (not yet applied), in
+     * the queue's order — the ones ORDER_CAP counts —: copies of the cleaned orders, for the pre-check (pactworld check).
+     */
+    queued(n, bell) {
+      const turn = GOAL.posted === null ? 0 : bell - GOAL.posted;
+      return box.filter(x => x.nation === n && x.turn === turn && !x.done).map(x => ({ ...x.body }));
+    },
     /** (room-order-checks) The exile vote's checks, read-only: the refusal, or `{ok: true, dry: true}`. */
     voteCheck: (me, to, b) => castVote(me, to, b, true),
     /**
