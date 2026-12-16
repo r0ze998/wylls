@@ -1309,7 +1309,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   //  the page loads beside the kernel — ON by default since pmc-enable, off with ?mapchanges=0; needs the goal.)
   const MC = GOAL && typeof mapChanges?.attach === 'function' ? mapChanges.attach({
     rules: mapChanges.rules, GOAL, SCI, ECO, EXP, DIP, plots, MILLI, RES: R.RES, LIBRARY: PL.LIBRARY, plotDoneAt: PL.plotDoneAt, NATIONS: D.NATIONS,
-    all: () => all(), me: () => ME, homeOf: n => homes.get(n) ?? null, bellOf: t => bellOf(t), settleHolding: (H, t) => R.settleHolding(H, t), econHosts: () => econHosts(),
+    all: () => all(), me: () => ME, homeOf: n => homes.get(n) ?? null, aiNation: n => aiNation(n), bellOf: t => bellOf(t), settleHolding: (H, t) => R.settleHolding(H, t), econHosts: () => econHosts(),
     tileOf: (q, r) => { const at = locate(q, r), pv = at && provinces.get(key(at.p, at.q)); return !pv ? null : { p: at.p, q: at.q, tile: at.idx, passable: passable(pv, at.idx), free: siteOfTile(pv, at.idx) < 0 && !(pv.camp.state === 1 && pv.camp.tile === at.idx) && !(castleTiles.get(key(at.p, at.q)) ?? []).includes(at.idx) }; },
     diploRoad: (a, c) => diploRoad(diploVillageOf(a), diploVillageOf(c)), warsOf: b => D.warsOf(DIP, b),
     favours: (n, path) => WP.favours(n, path), exploreSend: (H, troops, b, t, kind) => exploreSend(H, troops, b, t, kind),

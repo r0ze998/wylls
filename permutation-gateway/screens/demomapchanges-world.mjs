@@ -9,7 +9,7 @@ import { hexDistance, tileHex } from '../../permutation-server/web/frontier/fgeo
 
 /**
  * → `{rules, log, roadCosts(caravan), delivered(caravans, b), done(nations, b), judge(b, t), record(t), findParties(b, t, EXP)}`.
- * `env`: `{rules?, GOAL, SCI, ECO, EXP, DIP, plots, MILLI, RES, LIBRARY, plotDoneAt, NATIONS, all(), me(), bellOf(t),
+ * `env`: `{rules?, GOAL, SCI, ECO, EXP, DIP, plots, MILLI, RES, LIBRARY, plotDoneAt, NATIONS, all(), me(), homeOf(n)?, aiNation(n)?, bellOf(t),
  * settleHolding(H, t), econHosts(), tileOf(q, r), diploRoad(a, b), warsOf(b), favours(n, path), exploreSend(H, troops, b, t, kind)}`.
  */
 export function attachMapChanges(env) {
@@ -117,7 +117,10 @@ export function attachMapChanges(env) {
      */
     findParties(b, t, X) {
       if (!MC.finds.length || !X) return;
-      for (const H of env.all().filter(Y => Y.npc && Y.faction !== GOAL.player && env.favours(Y.faction, 'exploration')).sort((a, c) => a.faction - c.faction)) {
+      // (verify-pr782: an AI nation is the world's `aiNation` — in a room every person's nation is not one, whoever is
+      //  looking; GOAL.player is only the page's own "you", so a person's nation sent parties on every other browser)
+      const ai = n => (env.aiNation ? env.aiNation(n) : n !== GOAL.player);
+      for (const H of env.all().filter(Y => Y.npc && ai(Y.faction) && env.favours(Y.faction, 'exploration')).sort((a, c) => a.faction - c.faction)) {
         if ([...X.hosts.values()].some(x => x.H.faction === H.faction && x.dest)) continue;
         const last = X.sent.get(`find:${H.faction}`);
         if (last !== undefined && b - last < X.rules.aiEvery) continue;
