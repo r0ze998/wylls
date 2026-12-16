@@ -109,7 +109,7 @@ function quickJoin(seed, { ms = 3_000 } = {}) {
 
 // ------------------------------------------------------------------ the room
 /** The room of this page (?room=). `host`: this tab pressed New match for it. */
-export function startRoom(doc = globalThis.document, { lang = () => 'en', name = null, room, host = false, waitS = null } = {}) {
+export function startRoom(doc = globalThis.document, { lang = () => 'en', name = null, failText = null, room, host = false, waitS = null } = {}) {
   const demo = globalThis.__wyllsDemo, O = demo?.online;
   if (!O || !doc?.body || !validCode(room)) return null;
   const L = () => onlineCopy(lang());
@@ -175,12 +175,29 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
     paintOrders();
   }
   let picked = null;
-  /** (room-order-checks, D-online-followups-2) The last refusal of this panel's own order, `{en, ja}` words or a code; null once answered ok. */
+  /**
+   * (room-order-checks, D-online-followups-2) The last refusal of this panel's own order, `{en, ja}` words or a code; null once answered ok.
+   * (room-queue-sum, D-verify-pr774-1) and the war's turn it was said in (`turn`): a new turn takes it away, as the toast goes
+   */
   let refused = null;
+  /** The war's turn as this page sees it (the goal record's war.T), or null. */
+  const turnNow = g => (int(g?.war?.T, 0, 1e6) ? g.war.T : null);
+  const goalNow = () => { try { return readGoal ? presentGoal(readGoal(), myNation) : null; } catch { return null; } };
+  /**
+   * A refusal's words for the panel: its own `{en, ja}`, else the page's own words for the code — the toast's (fi18n
+   * failureText, handed in by the page) — and the bare code only when the page gave none (room-queue-sum, D-verify-pr774-3).
+   * (verify-pr776) The room's own answers (NoReply, NotYours, Full, NotStarted) are not in the page's words: the room's copy says them.
+   */
+  function saidText(x) {
+    if (!x.code) return lang() === 'ja' ? x.ja : x.en;
+    if (Object.hasOwn(L().said, x.code)) return L().said[x.code];
+    try { const s = typeof failText === 'function' ? failText({ code: x.code }) : null; if (typeof s === 'string' && s) return s; } catch { /* the code */ }
+    return x.code;
+  }
   /** The panel's order: asked, and a refusal said under the buttons in the solo words (an accepted order says nothing new). */
   async function panelAsk(cmd) {
     const r = await ask(cmd);
-    refused = r && !r.ok ? (r.why && typeof r.why === 'object' ? { en: String(r.why.en ?? ''), ja: String(r.why.ja ?? r.why.en ?? '') } : { code: String(r.code ?? '') }) : null;
+    refused = r && !r.ok ? { ...(r.why && typeof r.why === 'object' ? { en: String(r.why.en ?? ''), ja: String(r.why.ja ?? r.why.en ?? '') } : { code: String(r.code ?? '') }), turn: turnNow(goalNow()) } : null;
     paintOrders();
     return r;
   }
@@ -188,8 +205,8 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
     const hold = box.querySelector('[data-online="orders"]');
     if (!hold || myNation === null) return;
     const t = L();
-    let g = null;
-    try { g = readGoal ? presentGoal(readGoal(), myNation) : null; } catch { g = null; }
+    const g = goalNow();
+    if (refused && refused.turn !== turnNow(g)) refused = null;
     const offers = (g?.pact?.offers ?? []).filter(o => o.to === myNation && int(o.id, 0, 1e9) && int(o.from, 0, 5));
     const key = JSON.stringify([picked, offers.map(o => o.id), lang(), refused]);
     if (hold.dataset.key === key) return;
@@ -201,7 +218,7 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
       + offers.map(o => `<p class="on-offer">${esc(t.offer(nm(o.from)))} <button type="button" data-online-answer="accept" data-offer="${o.id}">${esc(t.accept)}</button> <button type="button" data-online-answer="decline" data-offer="${o.id}">${esc(t.decline)}</button></p>`).join('')
       + (refused ? '<p class="on-said" role="status" data-online="said"></p>' : '');
     hold.querySelector('.on-h').textContent = t.orders;
-    if (refused) hold.querySelector('[data-online="said"]').textContent = refused.code ?? (lang() === 'ja' ? refused.ja : refused.en);
+    if (refused) hold.querySelector('[data-online="said"]').textContent = saidText(refused);
   }
 
   box.addEventListener('click', async ev => {

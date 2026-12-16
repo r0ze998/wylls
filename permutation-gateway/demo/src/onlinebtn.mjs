@@ -23,8 +23,11 @@ export function onlineAllowed(search = globalThis.location?.search ?? '') {
   try { const q = new URLSearchParams(search); return q.get('film') !== '1' && q.get('online') !== '0' && q.get('classic') !== '1'; } catch { return false; }
 }
 
-/** Start the button (or the room's gate). `lang`: () => 'en' | 'ja'. `load`: the online chunk (tests pass their own). */
-export function startOnlineButton(doc = globalThis.document, { lang = () => 'en', name = null, search = globalThis.location?.search ?? '', session = globalThis.sessionStorage, load = () => import('./matchplay.mjs') } = {}) {
+/**
+ * Start the button (or the room's gate). `lang`: () => 'en' | 'ja'. `load`: the online chunk (tests pass their own).
+ * `failText`: the page's words for a refusal (fi18n failureText, the toast's), handed to the room's panel.
+ */
+export function startOnlineButton(doc = globalThis.document, { lang = () => 'en', name = null, failText = null, search = globalThis.location?.search ?? '', session = globalThis.sessionStorage, load = () => import('./matchplay.mjs') } = {}) {
   if (!doc?.body || !onlineAllowed(search)) return null;
   const room = globalThis.__wyllsDemo?.online?.room ?? null;
   const box = doc.createElement('div');
@@ -48,7 +51,7 @@ export function startOnlineButton(doc = globalThis.document, { lang = () => 'en'
   if (room) {
     let go = null;
     try { go = session?.getItem(GO_KEY(room)) ?? null; } catch { go = null; }
-    const enter = () => online().then(m => m.startRoom(doc, { lang, name, room, host: go === 'host' })).catch(e => { globalThis.__wyllsDemo?.log?.errors?.push(`online: ${e?.message ?? e}`); });
+    const enter = () => online().then(m => m.startRoom(doc, { lang, name, failText, room, host: go === 'host' })).catch(e => { globalThis.__wyllsDemo?.log?.errors?.push(`online: ${e?.message ?? e}`); });
     if (go === 'host' || go === 'go' || go === 'played') { enter(); return { box, stop: () => { stop = true; } }; }
     // a link opened from elsewhere: ask first (nothing has been sent)
     const t = T(lang()), gate = doc.createElement('div');
