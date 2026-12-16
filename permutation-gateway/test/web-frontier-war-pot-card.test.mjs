@@ -278,4 +278,8 @@ test('online-match-d: the prize lines keep the card\'s 60-character rule (EN / J
   assert.deepEqual(SC.fitLine('Wyllsが出す賞金：100 Demo USDC → 勝者3国・私の取り分 33.33・' + 'あ'.repeat(40)), ['Wyllsが出す賞金：100 Demo USDC → 勝者3国・私の取り分 33.33', 'あ'.repeat(40)]);
   assert.deepEqual(SC.fitLine('x'.repeat(70)), ['x'.repeat(70)], 'no break: one line');
   assert.ok(SC.cardText(long).split('\n').every(x => /https?:/.test(x) || [...x].length <= SC.CARD_LINE_MAX));
+  // (verify-online-match-c) the card really runs its prize row through fitLine: with a longer winner name the row is 68
+  // characters and breaks at its " · " (the JA row, 58, stays one line); without the fitLine call in cardText this fails
+  const longWin = l => M({ l, nation: 'Dunmar', pot: SC.potCard(paid([0], [{ from: 0, to: 3, pct: 35 }]), 3), rep: null, names: ['Asterhold-by-the-Sea', ...NAMES.slice(1)] });
+  assert.match(SC.cardText(longWin('en')), /\nPrize from Wylls: 100 Demo USDC → Asterhold-by-the-Sea\nmy share 35\n/);
 });
