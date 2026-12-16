@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The five victory moments' frames as pictures (victory-moments): for each path × nation, src/victorymoment.mjs
+// The five victory moments' frames — and the time-up ranking's (judge-lines-d) — as pictures (victory-moments): for each path × nation, src/victorymoment.mjs
 // drawVictoryFrame at t = 0.15 / 0.35 / 0.55 / 0.8 / 1 (the FINAL frame — the one the timelapse ends on), in headless
 // Chromium (muted), from the source modules (no build). A contact sheet per size; the single final frames as files.
 //
@@ -22,7 +22,7 @@ const srv = await serveStatic({ dir: REPO, port: Number(opt.port), prefix: '/' }
 const browser = await chromium.launch(muted({ headless: true }));
 const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
 await page.goto(`${srv.url}permutation-gateway/demo/package.json`);
-const PATHS = ['economy', 'science', 'territory', 'exploration', 'diplomacy'];
+const PATHS = ['economy', 'science', 'territory', 'exploration', 'diplomacy', 'ranking'];   // (judge-lines-d: + the time-up ranking)
 const ts = opt.ts.split(',').map(Number);
 for (const sz of opt.sizes.split(',')) {
   const [w, h] = sz.split('x').map(Number);
@@ -38,7 +38,7 @@ for (const sz of opt.sizes.split(',')) {
         const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
         const x = cv.getContext('2d');
         x.fillStyle = '#7d8a62'; x.fillRect(0, 0, w, h);   // (a map-ish ground under the veil)
-        M.drawVictoryFrame(x, p, n, { w, h }, { t, lang });
+        M.drawVictoryFrame(x, p, n, { w, h }, { t, lang, places: [[(n + 1) % 6], [(n + 2) % 6]] });   // (places: the ranking's 2nd / 3rd)
         o.drawImage(cv, c * cw, r * ch, cw, ch);
         if (t === 1) finals[p] = cv.toDataURL('image/png');
       }

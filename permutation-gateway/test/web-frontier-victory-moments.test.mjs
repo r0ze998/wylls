@@ -6,6 +6,8 @@
 //   - the overlay (playMoment): a tap, a click or a stop ends it and calls onEnd once — a tap / click / skip in its first
 //     0.3 s is ignored (vm-veil-skip, Q-V751-2 a), stop() is not; the veil's dark base is ~0.9 (Q-V751-1 a); reduced motion
 //     paints the END frame only, held, and ends without a fade; the pace stays within ~2–4 s;
+//   - (judge-lines-d, owner Q-JL-9 a) the TIME-UP RANKING moment: rankPlan (first places, then the next two ranks on the side
+//     steps), its own picture, the result screen's "Final standings" / 「最終順位」 its only words, the hud plays it on a time-up;
 //   - the wiring: fetched lazily by warresult-hud.mjs only (never the first load), once per result (the save's `vm` section),
 //     none with effects off, the result screen's parts started after it.
 import test from 'node:test';
@@ -45,7 +47,8 @@ test('momentPlan: every path maps to its own moment; time-up, no result or an un
     assert.equal(plan.mine, false);
   }
   assert.equal(VM.momentPlan(null, 0), null);
-  assert.equal(VM.momentPlan({ bell: 90, state: 'won', timeout: true, rank: 1, paths: [], nations: [0] }, 0), null, 'a time-up has no path moment');
+  assert.equal(VM.momentPlan({ bell: 90, state: 'won', timeout: true, rank: 1, paths: [], nations: [0] }, 0), null, 'a time-up without a ranking has no moment');
+  assert.deepEqual(VM.momentPlan({ bell: 90, state: 'won', timeout: true, rank: 1, paths: [{ path: 'science', nations: [0] }], nations: [0], ranks: [{ nation: 0, rank: 1 }] }, 0).segs.map(s => s.path), ['ranking'], 'a time-up never plays a path\'s moment (its paths are only the first places\' best)');
   assert.equal(VM.momentPlan({ bell: 90, state: 'won', paths: [{ path: 'cheese', nations: [0] }] }, 0), null);
   assert.equal(VM.momentPlan({ bell: 90, state: 'won', paths: [{ path: 'science', nations: [9] }] }, 0), null, 'no valid nation');
 });
@@ -344,4 +347,81 @@ test('wiring: a lazy chunk at the win (never the first load), once per result, n
   const vm = await src('victorymoment.mjs');
   assert.doesNotMatch(vm.replace(/^\s*\/\/.*$/gm, ''), /\bfetch\(|sendBeacon|XMLHttpRequest|localStorage|new Audio|AudioContext|\.play\(\)/, 'nothing sent, nothing kept, no sound');
   assert.match(vm, /^import \{ NATION_FILL, NATION_DARK, NATION_ON, NATION_LIGHT \} from '\.\.\/\.\.\/\.\.\/permutation-server\/web\/frontier\/palette\.mjs';$/m, 'one import: the palette');
+});
+
+// ------------------------------------------------------------------ (judge-lines-d, owner Q-JL-9 a) the time-up ranking's moment
+const timeUp = (ranks, o = {}) => ({ bell: 400, state: o.state ?? 'lost', timeout: true, nations: ranks.filter(r => r.rank === 1).map(r => r.nation), paths: [], ranks, rank: o.rank ?? null });
+const R = (...xs) => xs.map(([nation, rank]) => ({ nation, rank, path: 'science', frac: 0.5, tiles: 3 }));
+
+test('rankPlan: a time-up plays the ranking moment — the first place leads, the next two ranks stand on the side steps', () => {
+  const r = timeUp(R([4, 1], [1, 2], [0, 3], [2, 4], [3, 5], [5, 6]));
+  const p = VM.momentPlan(r, 0);
+  assert.deepEqual(p.segs, [{ path: 'ranking', nations: [4], places: [[1], [0]] }]);
+  assert.equal(p.nation, 4); assert.equal(p.mine, false);
+  assert.equal(VM.momentPlan({ ...r, state: 'won', rank: 1 }, 4).mine, true, 'the player first: their own win by rule');
+  assert.notEqual(VM.momentPlan(r, 0).key, VM.momentPlan({ ...r, bell: 401 }, 0).key, 'the key names the result');
+  assert.ok(p.key.includes('ranking=4'));
+  // a shared first (competition ranking 1, 1, 3, …): both crests on top, the player's first; the 3rd place on the 2nd step
+  const s = VM.momentPlan(timeUp(R([2, 1], [5, 1], [0, 3], [1, 4], [3, 4], [4, 6])), 5);
+  assert.deepEqual(s.segs[0], { path: 'ranking', nations: [5, 2], places: [[0], [1, 3]] });
+  assert.equal(s.nation, 5); assert.equal(s.mine, true);
+  // no ranks / no first place / junk rows → none
+  assert.equal(VM.momentPlan(timeUp([]), 0), null);
+  assert.equal(VM.momentPlan(timeUp(R([1, 2], [2, 3])), 0), null);
+  assert.equal(VM.momentPlan(timeUp([{ nation: 9, rank: 1 }, { nation: 'x', rank: 1 }]), 0), null);
+  // ≤ 3 crests a step
+  assert.equal(VM.momentPlan(timeUp(R([0, 1], [1, 2], [2, 2], [3, 2], [4, 2], [5, 2])), 0).segs[0].places[0].length, 3);
+});
+
+test('ranking frame: its own picture (≠ every path\'s), the first place\'s colour, the side steps\' crests, t animates', () => {
+  const places = [[1], [3]];
+  const f = frame('ranking', 4, { places });
+  assert.equal(f.ok, true); assert.ok(f.calls.length > 60, `a real picture (${f.calls.length} calls)`);
+  const sig = c => JSON.stringify(c.filter(x => x[0] !== 'fillText'));
+  for (const p of PATHS) assert.notEqual(sig(frame(p, 4).calls), sig(f.calls), `≠ ${p}`);
+  assert.ok(f.calls.some(c => c[0] === 'set' && c[1] === 'fillStyle' && c[2] === NATION_FILL[4]), 'the first place\'s colour');
+  const crestsIn = calls => calls.filter(c => c[0] === 'quadraticCurveTo').length / 2;
+  assert.equal(crestsIn(f.calls), 3, 'first + 2nd + 3rd');
+  assert.equal(crestsIn(frame('ranking', 4).calls), 1, 'no places: the first place alone');
+  assert.equal(crestsIn(frame('ranking', [4, 2], { places }).calls), 4, 'a shared first: two on top');
+  const a = JSON.stringify(frame('ranking', 4, { t: 0.2, places }).calls), b = JSON.stringify(frame('ranking', 4, { t: 0.6, places }).calls);
+  assert.notEqual(a, b); assert.notEqual(b, JSON.stringify(f.calls));
+  assert.equal(JSON.stringify(frame('ranking', 4, { t: 1, places }).calls), JSON.stringify(f.calls), 't = 1 is the default');
+  // (reduced motion is the end frame: the crest on top is there at t = 1)
+  assert.ok(crestsIn(frame('ranking', 4, { t: 0.5, places }).calls) < 3, 'the crests come in over the moment');
+  assert.equal(frame('ranking', 9).ok, false);
+});
+
+test('ranking frame: its only words are the result screen\'s "Final standings" / 「最終順位」 — no numerals, no currency or wallet word', async () => {
+  const gh = await src('goalhud.mjs');
+  assert.ok(gh.includes(`    standings: '${VM.VM_RANK_NAMES.en}',`), 'EN: goalhud TEXT.en.standings');
+  assert.ok(gh.includes(`    standings: '${VM.VM_RANK_NAMES.ja}',`), 'JA: goalhud TEXT.ja.standings');
+  const banned = /USDC|\$|POT|pot|wallet|ウォレット|token|トークン|chain|チェーン|crypto|SOL\b|ドル|\d/;
+  for (const l of ['en', 'ja']) {
+    for (const t of [0.05, 0.3, 0.6, 1]) for (const s of texts(frame('ranking', 2, { t, lang: l, places: [[0], [1]] }).calls)) { assert.equal(s, VM.VM_RANK_NAMES[l]); assert.doesNotMatch(s, banned); }
+    assert.deepEqual(texts(frame('ranking', 2, { lang: l }).calls), [VM.VM_RANK_NAMES[l]]);
+  }
+  assert.deepEqual(VM.VM_PATHS, PATHS, 'the win paths stay five: the ranking is not a path');
+  assert.equal(VM.VM_NAMES.en.ranking, undefined);
+});
+
+test('ranking: plays through playMoment like a path (skip guard 0.3 s, the same pace), the overlay names it', () => {
+  const plan = VM.momentPlan(timeUp(R([3, 1], [0, 2], [5, 3])), 0);
+  let now = 0, ended = 0;
+  const doc = fakeDoc();
+  const m = VM.playMoment(doc, plan, { now: () => now, raf: () => 1, onEnd: () => ended++ });
+  assert.equal(m.el.dataset.vmPath, 'ranking'); assert.equal(m.el.dataset.vmNation, '3'); assert.equal(m.el.dataset.vmMine, '0');
+  now = 100; assert.equal(m.skip('press', 100), false, 'ignored in the first 0.3 s');
+  now = 400; assert.equal(m.skip('key', 400), true); assert.equal(ended, 1);
+  const tm = VM.momentTiming(plan.segs.length);
+  assert.ok(tm.total >= 2000 && tm.total <= 4000, `${tm.total} ms`);
+});
+
+test('wiring (judge-lines-d): the hud plays the ranking moment on a time-up with a first place, and fetches it near the end', async () => {
+  const hud = await src('warresult-hud.mjs');
+  assert.match(hud, /const ranked = !!r\?\.timeout && \(r\.ranks \?\? \[\]\)\.some\(x => x\?\.rank === 1\);/);
+  assert.match(hud, /if \(!r \|\| \(r\.timeout \? !ranked : !paths\.length\) \|\| lvl === 'off' \|\| \(seen && seen\.v === 1 && seen\.key === key\)\) return go\(\);/);
+  assert.match(hud, /else if \(Number\.isInteger\(g\.war\?\.left\) && g\.war\.left <= 3\) loadMoment\(\);/);
+  // (the timelapse still ends with no victory frame on a time-up: D-judge-lines-11 / Q-JLD-1)
+  assert.match(hud, /if \(!ctx \|\| !result \|\| result\.timeout \|\| !paths\.length \|\| motionLevel\(\) === 'off'\) return;/);
 });

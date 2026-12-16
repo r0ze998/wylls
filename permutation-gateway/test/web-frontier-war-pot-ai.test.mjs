@@ -106,7 +106,7 @@ test('keep / break: the pot term (saved − lost) and the shown-rate cost; the O
 });
 
 // ------------------------------------------------------------------ the world
-test('world: the AIs\' alliance offers carry their persona\'s share; the Backstabber lures with 50; the Oathkeeper never breaks; breaks only T41–59; the decisions are logged', async () => {
+test('world: the AIs\' alliance offers carry their persona\'s share; the Backstabber lures with 50; the Oathkeeper never breaks; breaks only T41–59 (T30 with a nation near a win); the decisions are logged', async () => {
   const off = new Map(), toPlayer = new Set();
   let breaks = 0, weighed = 0;
   for (const seed of [3, 7, 11]) {
@@ -122,11 +122,11 @@ test('world: the AIs\' alliance offers carry their persona\'s share; the Backsta
     for (const x of log.filter(y => y.kind === 'betray')) {
       breaks++;
       assert.notEqual(ps[x.a], 'oathkeeper');
-      assert.ok(T(x.bell) >= 41 && T(x.bell) <= 59, `T${T(x.bell)}`);
+      assert.ok(T(x.bell) >= (PE.PERSONA[ps[x.a]]?.earlyFrom ?? 41) && T(x.bell) <= 59, `T${T(x.bell)}`);   // (judge-lines, Q-JL-2 (b): T30 with a nation near a win)
     }
     const weigh = w.hooks().personas().weigh;
     weighed += weigh.length;
-    for (const x of weigh) if (x.what === 'break') assert.ok(T(x.bell) >= 41 && T(x.bell) < 60);
+    for (const x of weigh) if (x.what === 'break') assert.ok(T(x.bell) >= (PE.PERSONA[ps[x.nation]]?.earlyFrom ?? 41) && T(x.bell) < 60);
   }
   const bs = off.get('backstabber');
   assert.ok(bs && bs[50] > bs[20] + bs[35], `backstabber offers ${JSON.stringify(bs)}`);
