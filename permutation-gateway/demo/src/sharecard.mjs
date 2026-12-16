@@ -197,7 +197,7 @@ export function cardText(m) {
   const t = words(m.l), lines = [t.title(m.no, clockOf(m.secs)), t.ruled(m.nation, m.rank, m.best), t.pacts(m.stats.pacts, m.stats.kept, m.stats.betrayed, m.stats.truces ?? 0)];
   // (Pot PR 6) the record, the prize row (each only when there is one)
   if (m.rep) lines.push(repLine(m));
-  lines.push(...potLines(m));
+  lines.push(...potLines(m).flatMap(fitLine));
   if (m.ally) {
     lines.push(t.ally(m.ally.name, m.ally.guess));
     if (m.ally.truth) lines.push(t.allyWas(m.ally.name, m.ally.truth));
@@ -219,6 +219,20 @@ export function repLines(m) {
   if ([...full].length <= CARD_LINE_MAX) return [full];
   const r = m.rep, cut = words(m.l).rep(r.kept, r.broke, '\u0000', '').indexOf('\u0000');
   return [full.slice(0, cut).replace(/\s*[·・]\s*$/, ''), full.slice(cut)];
+}
+
+/**
+ * (online-match-d) A prize-row line on the TEXT card: as it is when it fits CARD_LINE_MAX, else the same words on two
+ * lines, broken at the last " · " / "・" that lets the first part fit (the separator becomes the break — repLines' rule).
+ * Today's longest prize line, "Prize from Wylls: 100 Demo USDC → 3 winners · my share 33.33", is exactly 60 characters:
+ * this keeps the card's rule if a name or an amount ever grows. A line with no such break stays one line.
+ */
+export function fitLine(x) {
+  if ([...x].length <= CARD_LINE_MAX) return [x];
+  const re = / · |・/g;
+  let cut = null;
+  for (let r; (r = re.exec(x));) if ([...x.slice(0, r.index)].length <= CARD_LINE_MAX) cut = r;
+  return cut ? [x.slice(0, cut.index), x.slice(cut.index + cut[0].length)] : [x];
 }
 
 /** An SVG string an <img> can load (the page's flag SVGs carry no xmlns: an image needs it). */

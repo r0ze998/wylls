@@ -253,3 +253,29 @@ test('D-online-match-18: the record line fits the card at a 100 % rate and with 
   // the result screen's box keeps the record on one line (it wraps by width)
   assert.ok(SC.mineHtml(M({ rep: at100 })).includes('>Alliance record: kept 1, broke 0 · 0 matches → 100% · 1 match</p>'));
 });
+
+// (online-match-d) The #769 60-character rule on the PRIZE lines too: every prize line the page can make fits (the
+// longest, "Prize from Wylls: 100 Demo USDC → 3 winners · my share 33.33", is exactly 60), and a longer one (a longer
+// name) breaks at its last " · " / "・" — the same words, the separator becomes the line break; the link is exempt.
+test('online-match-d: the prize lines keep the card\'s 60-character rule (EN / JA / ?film=1)', () => {
+  const JA_NAMES = ['アステル', 'ボレアリス', 'シンダー', 'ダンマール', 'エンバー', 'フィヨルダル'];
+  let longest = 0;
+  for (const l of ['en', 'ja']) for (const film of [false, true]) for (const me of [0, 1, 2, 3, 4, 5])
+    for (const winners of [[0], [1], [0, 1], [0, 1, 2], [1, 2, 3], [0, 1, 2, 3, 4, 5]]) for (const pct of [1, 33, 35, 50, 99, 100]) {
+      const shares = [{ from: winners[0], to: me === winners[0] ? (me + 1) % 6 : me, pct }];
+      const pot = SC.potCard(paid(winners, shares), me);
+      if (!pot) continue;
+      const m = M({ l, film, pot, rep: null, nation: (l === 'ja' ? JA_NAMES : NAMES)[me], names: l === 'ja' ? JA_NAMES : NAMES });
+      for (const x of SC.potLines(m)) longest = Math.max(longest, [...x].length);
+      for (const x of SC.cardText(m).split('\n')) assert.ok(/https?:/.test(x) || [...x].length <= SC.CARD_LINE_MAX, `${l}${film ? ' film' : ''}: "${x}" (${[...x].length})`);
+    }
+  assert.equal(longest, 60, 'the longest prize line today');
+  assert.deepEqual(SC.fitLine('Prize from Wylls: 100 Demo USDC → 3 winners · my share 33.33'), ['Prize from Wylls: 100 Demo USDC → 3 winners · my share 33.33']);
+  // a longer line: broken at the separator, the same words
+  const long = M({ pot: SC.potCard(paid([0, 1, 2], [{ from: 0, to: 3, pct: 35 }]), 1), rep: null, names: ['Asterhold', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'] });
+  const over = 'Prize from Wylls: 100 Demo USDC → 3 winners · my share 33.33 · and more';
+  assert.deepEqual(SC.fitLine(over), ['Prize from Wylls: 100 Demo USDC → 3 winners · my share 33.33', 'and more']);
+  assert.deepEqual(SC.fitLine('Wyllsが出す賞金：100 Demo USDC → 勝者3国・私の取り分 33.33・' + 'あ'.repeat(40)), ['Wyllsが出す賞金：100 Demo USDC → 勝者3国・私の取り分 33.33', 'あ'.repeat(40)]);
+  assert.deepEqual(SC.fitLine('x'.repeat(70)), ['x'.repeat(70)], 'no break: one line');
+  assert.ok(SC.cardText(long).split('\n').every(x => /https?:/.test(x) || [...x].length <= SC.CARD_LINE_MAX));
+});
