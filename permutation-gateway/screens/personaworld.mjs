@@ -47,6 +47,9 @@ export const PERSONA_WAR = Object.freeze({
  * `ctx`: the world's (as attachPacts gets it, with `rec` — the goal record now); `PACT`: the pacts' state; `jointMarch`:
  * attachPacts's own (an AI partner of a joint attack marches). → the hooks attachPacts calls.
  */
+/** (seat-carve) At most this many orders of one nation a turn wait in the queue (the 13th is refused OrderCap). */
+export const ORDER_CAP = 12;
+
 export function attachPersonas(ctx, PACT, { jointMarch, actAs = null }) {
   const { WAR, GOAL, R, hostId, provinces, pick, put } = ctx, { ES, MILLI } = R;
   /** The marches' numbers: PERSONA_WAR, under a measurement's `war.persona` overrides (goal-playtest --war-json). */
@@ -453,7 +456,7 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs = null }) {
    * (queued, applied on the step). Open from allyFrom until the vote; may be changed. Every browser stores a person's vote
    * the same way, whoever is looking (`exileBy`); the viewer's own also stays `S.exile.player` (the record's `mine`).
    */
-  function castVote(me, to, b) {
+  function castVote(me, to, b, dry = false) {
     const T = b - GOAL.posted;
     if (S.exile.done || T >= (WAR.exileAt ?? 45)) return { ok: false, code: 'VoteClosed', why: { en: PA.WHY.en.VoteClosed(), ja: PA.WHY.ja.VoteClosed() } };
     if (T < PACT.allyFrom) return { ok: false, code: 'TooEarly', why: { en: PA.WHY.en.TooEarly({ from: PACT.allyFrom }), ja: PA.WHY.ja.TooEarly({ from: PACT.allyFrom }) } };
@@ -461,6 +464,8 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs = null }) {
     if (to === me) return { ok: false, code: 'Self', why: { en: PA.WHY.en.Self(), ja: PA.WHY.ja.Self() } };
     const online = seatSet().size > 0;
     if (me !== GOAL.player && !held.has(me) && !(online && isHumanNation(me))) return { ok: false, code: 'BadData', why: { en: PA.WHY.en.BadData(), ja: PA.WHY.ja.BadData() } };
+    // (room-order-checks) `dry`: the checks only — nothing is written (a person's pre-check before the order is queued)
+    if (dry) return { ok: true, vote: to, dry: true };
     if (me === GOAL.player) S.exile.player = to;
     if (me !== GOAL.player || online) exileBy.set(me, to);
     return { ok: true, vote: to, at: GOAL.posted + (WAR.exileAt ?? 45) };
@@ -476,6 +481,27 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs = null }) {
     let last = null;
     for (const x of box) if (x.nation === n && x.body.do === 'march' && (last === null || x.turn > last)) last = x.turn;
     return last === null ? PW.marchFrom : Math.max(PW.marchFrom, last + SEAT_EVERY);
+  }
+  /**
+   * (seat-carve) The queue's own checks of one order, READ-ONLY: who may order nation n, the order's shape, this turn's
+   * ORDER_CAP and a held seat's march pace. → `{ok: true, o (the cleaned order), turn}` or the refusal.
+   */
+  function queueCheck(n, body, bell, person = false) {
+    // (online-match) `person`: a person's own order in an online match (op live / for) — their nation must be a person's
+    if (!(held.has(n) || (person && seatSet().size > 0 && isHumanNation(n)))) return { ok: false, code: 'BadData' };
+    const o = seatOrder(body);
+    if (!o) return { ok: false, code: 'BadData' };
+    const turn = GOAL.posted === null ? 0 : bell - GOAL.posted;
+    // (room-order-checks, owner Q-OF-1 a: the refusal carries the cap and its words, EN + JA)
+    if (box.filter(x => x.nation === n && x.turn === turn && !x.done).length >= ORDER_CAP) return { ok: false, code: 'OrderCap', cap: ORDER_CAP, why: { en: PA.WHY.en.OrderCap({ cap: ORDER_CAP }), ja: PA.WHY.ja.OrderCap({ cap: ORDER_CAP }) } };
+    // (seat-pace) the built-in rulers' march pace: TooEarly before turn 8, Cooldown inside the 4 turns after a march
+    // (online-match merge: for a seat a ruler was brought into only — a person's own march in an online match is a
+    //  player's march, unpaced, as in the solo war)
+    if (o.do === 'march' && held.has(n)) {
+      const next = nextMarch(n);
+      if (turn < next) return { ok: false, code: turn < PW.marchFrom ? 'TooEarly' : 'Cooldown', nextMarchTurn: next };
+    }
+    return { ok: true, o, turn };
   }
   /** (seat-carve) Apply a held seat's queued orders whose bell has come, on this step, before the personas act. */
   function flush(W, b, t, T) {
@@ -604,22 +630,16 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs = null }) {
     },
     /** (seat-carve) Queue one order of a held seat. Applied on the next turn step with the other rulers, not on arrival. */
     queue(n, body, bell, person = false) {
-      // (online-match) `person`: a person's own order in an online match (op live / for) — their nation must be a person's
-      if (!(held.has(n) || (person && seatSet().size > 0 && isHumanNation(n)))) return { ok: false, code: 'BadData' };
-      const o = seatOrder(body);
-      if (!o) return { ok: false, code: 'BadData' };
-      const turn = GOAL.posted === null ? 0 : bell - GOAL.posted;
-      if (box.filter(x => x.nation === n && x.turn === turn && !x.done).length >= 12) return { ok: false, code: 'OrderCap' };
-      // (seat-pace) the built-in rulers' march pace: TooEarly before turn 8, Cooldown inside the 4 turns after a march
-      // (online-match merge: for a seat a ruler was brought into only — a person's own march in an online match is a
-      //  player's march, unpaced, as in the solo war)
-      if (o.do === 'march' && held.has(n)) {
-        const next = nextMarch(n);
-        if (turn < next) return { ok: false, code: turn < PW.marchFrom ? 'TooEarly' : 'Cooldown', nextMarchTurn: next };
-      }
+      const c = queueCheck(n, body, bell, person);
+      if (!c.ok) return c;
+      const { o, turn } = c;
       box.push({ nation: n, turn, at: bell, body: o, done: false });
       return { ok: true, queued: true, ...(o.do === 'march' && held.has(n) ? { nextMarchTurn: nextMarch(n) } : {}) };
     },
+    /** (room-order-checks) The queue's checks of a person's / held seat's order, read-only (queueCheck). */
+    queueCheck,
+    /** (room-order-checks) The exile vote's checks, read-only: the refusal, or `{ok: true, dry: true}`. */
+    voteCheck: (me, to, b) => castVote(me, to, b, true),
     /**
      * (seat-pace) The march pace of rival seat n, for that seat's own view (the bridge's get_match_state): the first turn
      * its march order is taken, and the rule's two numbers. The same shape for every rival seat, held or not (an unheld

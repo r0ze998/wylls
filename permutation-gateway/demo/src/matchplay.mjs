@@ -175,6 +175,15 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
     paintOrders();
   }
   let picked = null;
+  /** (room-order-checks, D-online-followups-2) The last refusal of this panel's own order, `{en, ja}` words or a code; null once answered ok. */
+  let refused = null;
+  /** The panel's order: asked, and a refusal said under the buttons in the solo words (an accepted order says nothing new). */
+  async function panelAsk(cmd) {
+    const r = await ask(cmd);
+    refused = r && !r.ok ? (r.why && typeof r.why === 'object' ? { en: String(r.why.en ?? ''), ja: String(r.why.ja ?? r.why.en ?? '') } : { code: String(r.code ?? '') }) : null;
+    paintOrders();
+    return r;
+  }
   function paintOrders() {
     const hold = box.querySelector('[data-online="orders"]');
     if (!hold || myNation === null) return;
@@ -182,15 +191,17 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
     let g = null;
     try { g = readGoal ? presentGoal(readGoal(), myNation) : null; } catch { g = null; }
     const offers = (g?.pact?.offers ?? []).filter(o => o.to === myNation && int(o.id, 0, 1e9) && int(o.from, 0, 5));
-    const key = JSON.stringify([picked, offers.map(o => o.id), lang()]);
+    const key = JSON.stringify([picked, offers.map(o => o.id), lang(), refused]);
     if (hold.dataset.key === key) return;
     hold.dataset.key = key;
     // (the opposite nation's castle is out of a march's reach on this map — a march there is refused — so it is not offered)
     const castle = picked === null || picked === (myNation + 3) % 6 ? null : (g?.castles ?? []).find(c => c.nation === picked);
     hold.innerHTML = `<p class="on-h"></p><div class="on-nations">${[0, 1, 2, 3, 4, 5].filter(n => n !== myNation).map(n => `<button type="button" data-online-to="${n}" aria-pressed="${picked === n}">${esc(nm(n))}</button>`).join('')}</div>`
       + (picked === null ? '' : `<div class="on-act"><button type="button" data-online-do="ally" data-share="20">${esc(t.ally)} · ${esc(t.loose)}</button><button type="button" data-online-do="ally" data-share="35">${esc(t.ally)} · ${esc(t.steady)}</button><button type="button" data-online-do="ally" data-share="50">${esc(t.ally)} · ${esc(t.close)}</button><button type="button" data-online-do="truce">${esc(t.truce)}</button><button type="button" data-online-do="betray">${esc(t.betray)}</button>${castle ? `<button type="button" data-online-march="${int(castle.p, -999, 999) ? castle.p : 0},${int(castle.q, -999, 999) ? castle.q : 0},${int(castle.tile, 0, 255) ? castle.tile : 0}">${esc(t.march)}</button>` : ''}</div>`)
-      + offers.map(o => `<p class="on-offer">${esc(t.offer(nm(o.from)))} <button type="button" data-online-answer="accept" data-offer="${o.id}">${esc(t.accept)}</button> <button type="button" data-online-answer="decline" data-offer="${o.id}">${esc(t.decline)}</button></p>`).join('');
+      + offers.map(o => `<p class="on-offer">${esc(t.offer(nm(o.from)))} <button type="button" data-online-answer="accept" data-offer="${o.id}">${esc(t.accept)}</button> <button type="button" data-online-answer="decline" data-offer="${o.id}">${esc(t.decline)}</button></p>`).join('')
+      + (refused ? '<p class="on-said" role="status" data-online="said"></p>' : '');
     hold.querySelector('.on-h').textContent = t.orders;
+    if (refused) hold.querySelector('[data-online="said"]').textContent = refused.code ?? (lang() === 'ja' ? refused.ja : refused.en);
   }
 
   box.addEventListener('click', async ev => {
@@ -204,29 +215,48 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
       try { await navigator.clipboard.writeText(link); el.textContent = L().copied; } catch { el.textContent = link; }
       return;
     }
-    if (el.dataset.onlineTo !== undefined) { const n = Number(el.dataset.onlineTo); picked = picked === n ? null : n; paintOrders(); return; }
+    if (el.dataset.onlineTo !== undefined) { const n = Number(el.dataset.onlineTo); picked = picked === n ? null : n; refused = null; paintOrders(); return; }
     if (el.dataset.onlineDo !== undefined && picked !== null) {
       const d = el.dataset.onlineDo, to = picked;
       const cmd = d === 'ally' ? { do: 'offer', to, kind: 'ally', share_pct: Number(el.dataset.share) } : d === 'truce' ? { do: 'offer', to, kind: 'truce' } : { do: 'betray', to };
-      picked = null; paintOrders();
-      await ask({ op: 'for', nation: myNation, ...cmd });
+      picked = null; refused = null; paintOrders();
+      await panelAsk({ op: 'for', nation: myNation, ...cmd });
       return;
     }
     if (el.dataset.onlineMarch !== undefined) {
       const [p, q, tile] = el.dataset.onlineMarch.split(',').map(Number);
-      picked = null; paintOrders();
-      await ask({ op: 'for', nation: myNation, do: 'march', p, q, tile });
+      picked = null; refused = null; paintOrders();
+      await panelAsk({ op: 'for', nation: myNation, do: 'march', p, q, tile });
       return;
     }
-    if (el.dataset.onlineAnswer !== undefined) await ask({ op: 'for', nation: myNation, do: el.dataset.onlineAnswer === 'accept' ? 'accept' : 'decline', offer: Number(el.dataset.offer) });
+    if (el.dataset.onlineAnswer !== undefined) await panelAsk({ op: 'for', nation: myNation, do: el.dataset.onlineAnswer === 'accept' ? 'accept' : 'decline', offer: Number(el.dataset.offer) });
   });
   function alone() { try { session()?.removeItem(GO_KEY(room)); } catch { /* fine */ } globalThis.location.assign(withParams({ room: null, wait: null, net: null })); }
 
   // ---------------------------------------------------------------- orders
   let rid = 0;
+  /**
+   * (room-order-checks, owner Q-OF-2 a) A person's own order (`live` / `for`) checked on THIS browser's copy of the world
+   * before anything is sent, read-only, as the solo door judges the same click: the solo refusal (its `why` / code), or
+   * null. An order that passes goes through the clock as before; the clock's own check (and its nack) stays the authority.
+   */
+  async function precheck(cmd) {
+    if (!cmd || (cmd.op !== 'live' && cmd.op !== 'for')) return null;
+    try { return (await demo.world()).orderCheck?.(cmd) ?? null; } catch (e) { problems.push(`precheck: ${e?.message ?? e}`); return null; }
+  }
+  /** A refusal with its words where this world has them (OrderCap's, Q-OF-1 a); anything else as it is. */
+  async function explain(r) {
+    if (!r || r.ok) return r;
+    try { return (await demo.world()).explainRefusal?.(r) ?? r; } catch { return r; }
+  }
   /** This person's order: the creator puts it in the list; a guest asks the creator and waits for it to come back. */
-  function ask(cmd) {
-    if (!started || closed || over) return Promise.resolve({ ok: false, code: 'NotStarted' });
+  async function ask(cmd) {
+    if (!started || closed || over) return { ok: false, code: 'NotStarted' };
+    const no = await precheck(cmd);
+    if (no) return no;
+    return explain(await send(cmd));
+  }
+  function send(cmd) {
     if (hostId === peer) {
       const c = orderAllowed(cmd, { peer, nationOf, humans, heldBy });
       return c ? commit(c, peer) : Promise.resolve({ ok: false, code: 'NotYours' });
@@ -367,12 +397,15 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
       const peek = live.testPlay.peekOrder?.(body);
       const cmd = peek ? cleanOrder({ op: 'live', nation: myNation, ...peek }) : null;
       if (!cmd) return J(200, { ok: false, code: 'OnlineOnly', error: onlineCopy('en').onlineOnly });
+      // (room-order-checks) the solo checks first, on this browser's world: a refused order is answered now, nothing signed or sent
+      const no = await precheck(cmd);
+      if (no) return J(200, no);
       // (B-1) the page checks that the relay's signature is the fee payer's over ITS message: the world gives it (relayAck),
       // after the order is in the shared list; the order itself runs at the next turn step on every browser
       const ack = await live.testPlay.relayAck?.(body);
       if (!ack?.ok) return J(200, { ok: false, code: ack?.code ?? 'RelayRejected' });
       const r = await ask(cmd);
-      return r?.ok ? J(200, { ok: true, signature: ack.signature, queued: true }) : J(200, { ok: false, code: r?.code ?? 'NoReply' });
+      return r?.ok ? J(200, { ok: true, signature: ack.signature, queued: true }) : J(200, { ok: false, code: r?.code ?? 'NoReply', ...(Number.isSafeInteger(r?.cap) ? { cap: r.cap } : {}) });
     }
     return J(200, { ok: false, code: 'OnlineOnly', error: onlineCopy('en').onlineOnly });
   }
@@ -538,6 +571,7 @@ function style() {
 #wylls-online.lobby button[aria-pressed="true"]{outline:2px solid #f3ead2;background:#2b5248}
 #wylls-online .on-nations{display:flex;flex-wrap:wrap;gap:6px}
 #wylls-online .on-hint{opacity:.85;font-size:14px}
+#wylls-online .on-said{color:#f6c66a}
 #wylls-online .on-row{display:flex;gap:8px;flex-wrap:wrap}
 #wylls-online .on-code b{letter-spacing:.12em;font-size:20px}
 #wylls-online.play{position:fixed;right:12px;top:170px;z-index:26;width:min(300px,92vw);background:rgba(18,38,34,.95);color:#f3ead2;border:1px solid #c9a24a;border-radius:10px;padding:6px 8px;font:13px/1.35 var(--ui,system-ui,sans-serif)}

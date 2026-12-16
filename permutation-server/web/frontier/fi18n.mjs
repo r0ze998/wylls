@@ -570,6 +570,8 @@ const CLIENT_TEXT = {
   ArriveBell: () => L`到着のターンが正しくありません。`,
   Random: () => L`封に使う乱数が正しくありません。`,
   WorkerPost: () => L`封の処理を始められませんでした。もう一度試してください。`,
+  // (room-order-checks, owner Q-OF-1 a) an online room's order past this turn's cap; `cap` comes with the refusal (the world's ORDER_CAP)
+  OrderCap: r => L`このターンの命令は上限（${r?.cap ?? '?'}）です。次のターンに送ってください。`,
 };
 /** A client-side refusal's text (falls back to the program table, then the code). */
 export const clientText = code => (CLIENT_TEXT[code] ? CLIENT_TEXT[code]() : errorText(code));
@@ -587,7 +589,7 @@ export function failureText(r) {
   if (Number.isInteger(r.programCode) && CQ_ERRORS.errors.some(e => e.code === r.programCode)) return errorText(r.programCode);
   const code = r.code ?? null;
   if (code && ERROR_TEXT[code]) return ERROR_TEXT[code]();
-  if (code && CLIENT_TEXT[code]) return CLIENT_TEXT[code]();
+  if (code && CLIENT_TEXT[code]) return CLIENT_TEXT[code](r);
   const m = /^HTTP(\d{3})$/.exec(String(code ?? ''));
   const status = m ? +m[1] : r.httpStatus;
   if (status === 429) return CLIENT_TEXT.QuotaExceeded();
