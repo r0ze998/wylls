@@ -2661,7 +2661,10 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
      * READ-ONLY on this world now as the solo door would judge it: the refusal (with the solo `why` / code), or null. Writes
      * nothing (pactworld check); the clock's own check at the turn step stays the authority.
      */
-    orderCheck: PACT ? body => PACT.check(body, settle()) : null,
+    // (room-inflight, D-verify-pr776-2) `more`: the asker's own orders still in flight, judged first (pactworld check)
+    orderCheck: PACT ? (body, more = []) => PACT.check(body, settle(), more) : null,
+    /** (room-inflight) Nation n's queued orders the turn step refused, `{i, turn, do, code, why?}` (personaworld refusals). */
+    orderRefusals: PACT ? n => { settle(); return PACT.refusals(n); } : null,
     /** (room-order-checks) A room refusal with its words (pactworld explain: OrderCap's cap and text), or as it is. */
     explainRefusal: PACT ? r => PACT.explain(r) : null,
     // (solo-war-p5) the war's territory timelapse: per-turn land diffs recorded in the world (null until the match is over)

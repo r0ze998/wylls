@@ -225,13 +225,23 @@ export function attachPacts(ctx) {
      * when it passes (it is then queued and judged again at the turn step on every browser: the room's clock decides).
      * A person's march has no solo door here (the solo page's march is a sealed relay order): only the queue's checks.
      */
-    check(body, t) {
+    // (room-inflight, D-verify-pr776-2) `more`: the asker's own orders still in flight (sent to the room's clock, not yet
+    // answered), oldest first. Each is judged after the queue, as if the clock had listed it — OrderCap with the queue,
+    // then its budget on the same scratch copy (one the step would refuse spends nothing) — and the order after them all:
+    // eight Trains pressed at once with stores for one are judged as eight clicks in a row on a solo page (1 passes, 7 refused).
+    check(body, t, more = []) {
       if (GOAL.posted === null) return null;
       const op = body?.op;
       if (op !== 'live' && op !== 'for') return null;
       sync();
       const b = ctx.bellOf(t), n = Number(body?.nation);
-      const q = PS.queueCheck(n, body, b, true);
+      const ahead = [];
+      for (const x of Array.isArray(more) ? more : []) {
+        if (x?.nation !== n || (x.op !== 'live' && x.op !== 'for')) continue;
+        const c = PS.queueCheck(n, x, b, true, ahead.length);
+        if (c.ok) ahead.push(c.o);
+      }
+      const q = PS.queueCheck(n, body, b, true, ahead.length);
       if (!q.ok) return q;
       const o = q.o;
       // (room-queue-sum, owner Q-ROC-1 (a)) this turn's orders of nation n already in the queue are judged first, dry, in
@@ -241,6 +251,10 @@ export function attachPacts(ctx) {
       // The order is then judged on that copy, as a solo page judges the same click after the earlier ones were paid.
       const sh = {};
       for (const x of PS.queued(n, b)) {
+        if (VILLAGE.includes(x.do)) ctx.liveAct(n, x, Math.floor(t), true, sh);
+        else if (x.do !== 'vote' && x.do !== 'march') actAs(n, x, b, t, true, sh);
+      }
+      for (const x of ahead) {
         if (VILLAGE.includes(x.do)) ctx.liveAct(n, x, Math.floor(t), true, sh);
         else if (x.do !== 'vote' && x.do !== 'march') actAs(n, x, b, t, true, sh);
       }
@@ -258,6 +272,8 @@ export function attachPacts(ctx) {
       if (!r || r.ok || r.code !== 'OrderCap' || r.why) return r;
       return { ...r, cap: ORDER_CAP, why: { en: PA.WHY.en.OrderCap({ cap: ORDER_CAP }), ja: PA.WHY.ja.OrderCap({ cap: ORDER_CAP }) } };
     },
+    /** (room-inflight) Nation n's queued orders the turn step refused (personaworld refusals), read-only. */
+    refusals: n => PS.refusals(n),
     /** The order's name in the world's orders ('Pact:' + a known op). */
     orderName: body => (['hold', 'release', 'seat', 'live', 'for'].includes(body?.op)
       ? `Seat:${body.op === 'seat' || body.op === 'live' || body.op === 'for' ? (typeof body.do === 'string' && /^[a-z]{1,12}$/.test(body.do) ? body.do : 'bad') : body.op}`

@@ -177,5 +177,10 @@ if (globalThis.document && WAR_PAGE) import('./nextbtn.mjs').then(m => whenParse
 if (globalThis.document && WAR_PAGE) import('./seatbridge.mjs').then(m => whenParsed(() => m.startSeatBridge(document, { lang: pageLang }))).catch(() => {});
 // (online-match) "Play online" (onlinebtn.mjs, its own small chunk, war only): it opens nothing and sends nothing until pressed;
 // the online stack itself is another chunk the button loads at that press.
-if (globalThis.document && WAR_PAGE) import('./onlinebtn.mjs').then(m => whenParsed(() => m.startOnlineButton(document, { lang: pageLang, name: factionName, failText: failureText }))).catch(() => {});
+// (room-inflight, D-verify-pr776-2) `toast`: a queued order of this person's that the turn step refused, said as one of the
+// page's notices (the map's stack and the list), in every language (words.mjs said)
+const roomNotice = (id, words) => { fstate.FS.feed = pushFeed(fstate.FS.feed ?? [], [{ id, kind: 'order', ...saidWords(words) }]); fstate.invalidate('panel'); };
+if (globalThis.document && WAR_PAGE) import('./onlinebtn.mjs').then(m => whenParsed(() => m.startOnlineButton(document, { lang: pageLang, name: factionName, failText: failureText, toast: roomNotice }))).catch(() => {});
+import { pushFeed } from '../../../permutation-server/web/frontier/hud/feed.mjs';
+import { said as saidWords } from '../../../permutation-server/web/frontier/hud/words.mjs';
 import { attentionItems as warNextItems } from '../../../permutation-server/web/frontier/hud/hud.mjs';

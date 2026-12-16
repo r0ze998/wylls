@@ -178,15 +178,15 @@ test('the checks write nothing with orders in the queue: twin worlds identical i
 
 test('wiring: the panel\'s refusal goes at the next turn, and a bare code is said in the page\'s own words (the toast\'s)', async () => {
   const play = await readFile(new URL('../demo/src/matchplay.mjs', import.meta.url), 'utf8');
-  assert.match(play, /export function startRoom\(doc = globalThis\.document, \{ lang = \(\) => 'en', name = null, failText = null, room, host = false, waitS = null \} = \{\}\) \{/);
+  assert.match(play, /export function startRoom\(doc = globalThis\.document, \{ lang = \(\) => 'en', name = null, failText = null, toast = null, room, host = false, waitS = null \} = \{\}\) \{/);
   assert.match(play, /if \(refused && refused\.turn !== turnNow\(g\)\) refused = null;/);
   assert.match(play, /turn: turnNow\(goalNow\(\)\) \} : null;/);
   assert.match(play, /if \(refused\) hold\.querySelector\('\[data-online="said"\]'\)\.textContent = saidText\(refused\);/);
   assert.match(play, /const s = typeof failText === 'function' \? failText\(\{ code: x\.code \}\) : null;/);
   const btn = await readFile(new URL('../demo/src/onlinebtn.mjs', import.meta.url), 'utf8');
-  assert.match(btn, /m\.startRoom\(doc, \{ lang, name, failText, room, host: go === 'host' \}\)/);
+  assert.match(btn, /m\.startRoom\(doc, \{ lang, name, failText, toast, room, host: go === 'host' \}\)/);
   const app = await readFile(new URL('../demo/src/page-app.mjs', import.meta.url), 'utf8');
-  assert.match(app, /m\.startOnlineButton\(document, \{ lang: pageLang, name: factionName, failText: failureText \}\)/);
+  assert.match(app, /m\.startOnlineButton\(document, \{ lang: pageLang, name: factionName, failText: failureText, toast: roomNotice \}\)/);
   // the queue's order is replayed before the order itself, on one scratch copy
   const pw = await readFile(new URL('../screens/pactworld.mjs', import.meta.url), 'utf8');
   assert.match(pw, /const sh = \{\};\n\s+for \(const x of PS\.queued\(n, b\)\) \{/);
