@@ -165,8 +165,9 @@ test('a 75-turn match over stdio only: the script agent plays to ended:true, off
   } finally { await srv.stop(); }
 });
 
-test('the turn limit over stdio (lockstep, seed 5, Cinder, commits only): tools/list takes turn up to 77, the match ends as `timeout`, then MatchEnded; turn 78 is BadRequest (F1)', async () => {
-  const srv = startServer(['--seed', '5', '--nation', '2']);
+test('the turn limit over stdio (lockstep, seed 7, Cinder, commits only): tools/list takes turn up to 77, the match ends as `timeout`, then MatchEnded; turn 78 is BadRequest (F1)', async () => {
+  // (judge-lines-d: seed 7 — seed 5 now ends by a path win at T73 under #762's war numbers; seed 7 runs to the time-up)
+  const srv = startServer(['--seed', '7', '--nation', '2']);
   try {
     await srv.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'script', version: '1' } });
     const list = (await srv.rpc('tools/list')).result.tools;

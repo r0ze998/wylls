@@ -148,6 +148,11 @@ test('betrayal: U = gain×30 + thin×20 − opinion×0.5 + bias; the Oathkeeper 
     assert.equal(PE.wantsBetray(id, { T: 41, U: 99 }), true);
     assert.equal(PE.wantsBetray(id, { T: 60, U: 999 }), false);
   }
+  // (judge-lines, owner Q-JL-2 (b): with another nation near a win, the Opportunist and the Backstabber may betray from T30)
+  for (let T = 0; T <= 75; T++) assert.equal(PE.wantsBetray('backstabber', { T, U: 51, near: true }), T >= 30 && T <= 59, `backstabber near T${T}`);
+  for (let T = 0; T <= 75; T++) assert.equal(PE.wantsBetray('opportunist', { T, U: 51, near: true }), T >= 30 && T <= 59, `opportunist near T${T}`);
+  for (const id of ['oathkeeper', 'avenger', 'expander', 'mediator']) assert.equal(PE.wantsBetray(id, { T: 40, U: 99, near: true }), false, `${id}: no early window`);
+  assert.equal(PE.wantsBetray('backstabber', { T: 35, U: 50, near: true }), false, 'U must still pass 50');
   // (an Oathkeeper's U is far below the line whatever the gain)
   assert.ok(PE.betrayalU({ gain: 1, thin: 1, opinion: -100, bias: PE.PERSONA.oathkeeper.betrayBias }) < 0);
 });
@@ -231,7 +236,7 @@ test('world: the personas are hidden during the match (persona(n) null, no perso
   assert.ok(w.live.goal().posted + DEMO_WAR.matchBells >= w.live.goal().result.bell);
 });
 
-test('world: a full match — AI↔AI pacts and set phrases; every betrayal by its persona\'s rule (no Oathkeeper; the Backstabber in T41–59; none from T60); the T45 exile vote with the second council', async () => {
+test('world: a full match — AI↔AI pacts and set phrases; every betrayal by its persona\'s rule (no Oathkeeper; the Backstabber in T41–59, or from T30 while a nation is near a win; none from T60); the T45 exile vote with the second council', async () => {
   let betrayals = 0, aiPacts = 0;
   for (const seed of [3, 7, 11]) {
     const w = await world({ nation: 1, seed });
@@ -242,7 +247,9 @@ test('world: a full match — AI↔AI pacts and set phrases; every betrayal by i
     for (const x of log.filter(y => y.kind === 'betray')) {
       betrayals++;
       assert.notEqual(ps[x.a], 'oathkeeper', `seed ${seed}: an Oathkeeper betrayed`);
-      assert.ok(T(x.bell) >= 41 && T(x.bell) < 60, `seed ${seed}: a betrayal at T${T(x.bell)}`);
+      // (judge-lines, Q-JL-2 (b): the Opportunist and the Backstabber from T30 while a nation is near a win, everyone else from T41)
+      const from = PE.PERSONA[ps[x.a]]?.earlyFrom ?? 41;
+      assert.ok(T(x.bell) >= from && T(x.bell) < 60, `seed ${seed}: a betrayal at T${T(x.bell)}`);
       if (ps[x.a] === 'backstabber') assert.ok(T(x.bell) <= 59);
     }
     assert.ok(log.some(x => x.kind === 'say' && x.a !== 1), 'the AI speaks');

@@ -258,7 +258,9 @@ test('realtime with orders (the scripted agent, a call set every turn) ends as l
 test('the turn limit: a lockstep seat that only commits reaches ended:true with `timeout`, the very result realtime gives; then MatchEnded and nothing moves; a turn above 77 is BadRequest (F1, Q-VMRE-1 (a))', async () => {
   assert.equal(TURN_MAX, MATCH_TURNS + 2);
   for (const tool of ['submit_orders', 'send_diplomacy', 'place_deduction_pin']) assert.equal(TOOL[tool].inputSchema.properties.turn.maximum, 77, `${tool}: turn goes up to 77`);
-  for (const seed of [1, 5]) {
+  // (judge-lines-d: seeds 2 and 7 — under #762's war numbers (castles 24, science 54, marker 40) an idle nation 2 runs to
+  //  the time-up there; seeds 1 and 5 now end by a path win at T65 / T73)
+  for (const seed of [2, 7]) {
     const name = `seed ${seed}, nation 2`;
     const L = await createHeadlessMatch({ seed, nation: 2 }), R = ids();
     assert.equal(L.live.goal().war.rules.matchBells, MATCH_TURNS, 'the schema\'s match length is the war\'s');
