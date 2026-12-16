@@ -9,14 +9,14 @@ import { hexDistance, tileHex } from '../../permutation-server/web/frontier/fgeo
 
 /**
  * → `{rules, log, roadCosts(caravan), delivered(caravans, b), done(nations, b), judge(b, t), record(t), findParties(b, t, EXP)}`.
- * `env`: `{rules?, GOAL, SCI, ECO, EXP, DIP, plots, MILLI, RES, LIBRARY, plotDoneAt, NATIONS, all(), me(), bellOf(t),
+ * `env`: `{rules?, GOAL, SCI, ECO, EXP, DIP, plots, MILLI, RES, LIBRARY, plotDoneAt, NATIONS, all(), me(), homeOf(n)?, aiNation(n)?, bellOf(t),
  * settleHolding(H, t), econHosts(), tileOf(q, r), diploRoad(a, b), warsOf(b), favours(n, path), exploreSend(H, troops, b, t, kind)}`.
  */
 export function attachMapChanges(env) {
   const { GOAL, SCI, ECO, EXP, DIP, MILLI, RES } = env;
   const MC = MCH.createMapChanges({ ...MCH.DEMO_MAP_CHANGES, ...(env.rules ?? {}) });
-  /** The village a nation's map income goes to: the player's own, else the nation's first AI village. */
-  const villageOf = n => (n === GOAL.player ? env.me() : env.all().filter(H => H.npc && H.faction === n && H.faction !== GOAL.player).sort((a, c) => a.p - c.p || a.q - c.q || a.site - c.site)[0]) ?? null;
+  /** The village a nation's map income goes to: a person's own (in a room: every person's, whoever is looking — room-guest-drop), else the nation's first AI village. */
+  const villageOf = n => env.homeOf?.(n) ?? (n === GOAL.player ? env.me() : env.all().filter(H => H.npc && H.faction === n && H.faction !== GOAL.player).sort((a, c) => a.p - c.p || a.q - c.q || a.site - c.site)[0]) ?? null;
   const add = (H, res, milli) => { const s = H.stores[res]; if (milli > 0) s.value = Math.min(Math.max(s.value, s.cap), s.value + milli); };
   /** The techs a nation knows at bell b (science path), else 0. */
   const known = (n, b) => (!SCI ? 0 : SCI.nations[n].learnedAt.filter(x => x !== null && x <= b).length);
@@ -25,7 +25,7 @@ export function attachMapChanges(env) {
     if (!env.plots) return [];
     const b = env.bellOf(t), out = [];
     for (const H of env.all()) {
-      if (!(H === env.me() || H.npc) || !H.plots?.length) continue;
+      if (!(H === env.me() || H.npc || env.homeOf?.(H.faction) === H) || !H.plots?.length) continue;
       const list = H.plots.map(x => ({ item: x.item, hex: tileHex(x.p, x.q, x.tile), standing: env.plotDoneAt(x, Math.floor(t)) > 0 }));
       const qx = MCH.quarterOf(MC.rules, list, { library: env.LIBRARY, known: known(H.faction, b) });
       if (qx.libraries.length) out.push({ nation: H.faction, village: H, ...qx });
@@ -117,7 +117,10 @@ export function attachMapChanges(env) {
      */
     findParties(b, t, X) {
       if (!MC.finds.length || !X) return;
-      for (const H of env.all().filter(Y => Y.npc && Y.faction !== GOAL.player && env.favours(Y.faction, 'exploration')).sort((a, c) => a.faction - c.faction)) {
+      // (verify-pr782: an AI nation is the world's `aiNation` — in a room every person's nation is not one, whoever is
+      //  looking; GOAL.player is only the page's own "you", so a person's nation sent parties on every other browser)
+      const ai = n => (env.aiNation ? env.aiNation(n) : n !== GOAL.player);
+      for (const H of env.all().filter(Y => Y.npc && ai(Y.faction) && env.favours(Y.faction, 'exploration')).sort((a, c) => a.faction - c.faction)) {
         if ([...X.hosts.values()].some(x => x.H.faction === H.faction && x.dest)) continue;
         const last = X.sent.get(`find:${H.faction}`);
         if (last !== undefined && b - last < X.rules.aiEvery) continue;

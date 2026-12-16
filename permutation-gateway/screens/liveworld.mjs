@@ -669,6 +669,14 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   const homes = new Map();
   const aiNation = n => (humans.size ? !humans.has(n) : n !== GOAL.player);
   const focusNation = () => (humans.size ? [...humans].sort((a, b) => a - b)[0] : GOAL.player);
+  // (room-guest-drop, D-verify-pr780-3) A world rule must not read which nation THIS page calls "you" (ME): in a room every
+  // browser has another ME, and a rule that walks from ME's village or counts only ME's road plays another war on each
+  // browser (seed 7, people 0/1/2: the marker was posted somewhere else on Borealis's page, and at T50 Ember took
+  // Borealis's castle there only — the guests' digest differed three times running and they reloaded). `personHome(H)`:
+  // H is a person's village (the viewer's, or in a room any person's); `ruleHome()`: the village a solo rule measured
+  // from — the viewer's in a solo war, the first person's (focusNation) in a room, the same on every browser.
+  const personHome = H => H === ME || (!!H && homes.get(H.faction) === H);
+  const ruleHome = () => (humans.size ? homes.get(focusNation()) ?? null : ME);
   function createGoal(over) {
     const rules = Object.freeze({ ...G.DEMO_GOAL, ...over });
     const castles = [];
@@ -916,7 +924,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     return { ok: true, caravan: r.caravan.id, cargo: r.cargo, arrive: r.caravan.arrive, turn: b };
   }
   /** Every nation's road: where a host stands to raid (or guard) it — its middle tile — and how long it is (the player's own also its `path`, for the page's drawing: path-economy). */
-  const econRoads = (hosts = econHosts(), b = null) => all().filter(H => H.npc ? aiNation(H.faction) : H === ME).map(H => { const r = econRoad(H); if (!r || r.length < 3) return null; const m = r[Math.floor(r.length / 2)], l = locate(m.q, m.r); return { nation: H.faction, own: H === ME, mid: { p: l.p, q: l.q, tile: l.idx }, length: r.length, turns: E.walkTurns(E.rulesFor(ECO, H.faction), r.length), blocked: econBlock(H, r, hosts).map(h => ({ nation: h.nation, troops: h.troops, ...(() => { const a = locate(h.hex.q, h.hex.r); return { p: a.p, q: a.q, tile: a.idx }; })() })), ...(H === ME && b !== null ? { risk: econRisk(H, r, hosts, b) } : {}), ...(H === ME ? { path: r.map(h => ({ q: h.q, r: h.r })) } : {}) }; }).filter(Boolean);
+  const econRoads = (hosts = econHosts(), b = null) => all().filter(H => H.npc ? aiNation(H.faction) : personHome(H)).map(H => { const r = econRoad(H); if (!r || r.length < 3) return null; const m = r[Math.floor(r.length / 2)], l = locate(m.q, m.r); return { nation: H.faction, own: H === ME, mid: { p: l.p, q: l.q, tile: l.idx }, length: r.length, turns: E.walkTurns(E.rulesFor(ECO, H.faction), r.length), blocked: econBlock(H, r, hosts).map(h => ({ nation: h.nation, troops: h.troops, ...(() => { const a = locate(h.hex.q, h.hex.r); return { p: a.p, q: a.q, tile: a.idx }; })() })), ...(H === ME && b !== null ? { risk: econRisk(H, r, hosts, b) } : {}), ...(H === ME ? { path: r.map(h => ({ q: h.q, r: h.r })) } : {}) }; }).filter(Boolean);
   /**
    * (recs-lp41-43, owner Q-LP41-3 (a): "risky" before a caravan goes — display only, no rule) The rival hosts that can
    * reach the player's road: an ambush march on its way to it (econMarch 'ambush', with its arrival turn), and the
@@ -940,13 +948,13 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     const villages = all().map(H => ({ nation: H.faction, hex: tileHex(H.p, H.q, H.tile), sight: SIGHT.village(H.tier ?? 0) }));
     // (the walk from the player's village to every tile: one search over the passable tiles)
     EXP.open ??= TV.passableSet((p, q, t) => { const pv = provinces.get(key(p, q)); return !!pv && passable(pv, t); });
-    const home = tileHex(ME.p, ME.q, ME.tile), walk = new Map([[`${home.q},${home.r}`, 0]]), queue = [home];
+    const from = ruleHome(), home = tileHex(from.p, from.q, from.tile), walk = new Map([[`${home.q},${home.r}`, 0]]), queue = [home];
     for (let i = 0; i < queue.length; i++) for (const [dq, dr] of DIRECTIONS) {
       const n = { q: queue[i].q + dq, r: queue[i].r + dr }, k = `${n.q},${n.r}`;
       if (EXP.open.has(k) && !walk.has(k)) { walk.set(k, walk.get(`${queue[i].q},${queue[i].r}`) + 1); queue.push(n); }
     }
     // (nor beside a caravan road: a host holding the marker there would be a blockade every caravan nation clears)
-    const roads = ECO ? all().filter(H => H.npc || H === ME).flatMap(H => econRoad(H) ?? []) : [];
+    const roads = ECO ? all().filter(H => H.npc || personHome(H)).flatMap(H => econRoad(H) ?? []) : [];
     const candidates = [];
     for (const { p, q } of ringProvinces(EXP.rules.ring)) {
       const pv = provinces.get(key(p, q));
@@ -968,7 +976,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   function exploreAvoid(faction) {
     if (faction === null) return () => false;
     const near = [...all().filter(H => H.faction !== faction).map(H => tileHex(H.p, H.q, H.tile)), ...GOAL.castles.filter(c => c.nation !== faction).map(c => tileHex(c.p, c.q, c.tile))];
-    const roads = !ECO ? [] : all().filter(H => H.faction !== faction && (H.npc || H === ME)).flatMap(H => econRoad(H) ?? []);
+    const roads = !ECO ? [] : all().filter(H => H.faction !== faction && (H.npc || personHome(H))).flatMap(H => econRoad(H) ?? []);
     return h => near.some(v => hexDistance(v.q, v.r, h.q, h.r) <= 3) || roads.some(x => hexDistance(x.q, x.r, h.q, h.r) <= ECO.rules.reach);
   }
   /** The hexes of the shortest passable walk from a tile to the marker (both ends included) that keeps out of the way, else the shortest; or null. */
@@ -1301,7 +1309,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   //  the page loads beside the kernel — ON by default since pmc-enable, off with ?mapchanges=0; needs the goal.)
   const MC = GOAL && typeof mapChanges?.attach === 'function' ? mapChanges.attach({
     rules: mapChanges.rules, GOAL, SCI, ECO, EXP, DIP, plots, MILLI, RES: R.RES, LIBRARY: PL.LIBRARY, plotDoneAt: PL.plotDoneAt, NATIONS: D.NATIONS,
-    all: () => all(), me: () => ME, bellOf: t => bellOf(t), settleHolding: (H, t) => R.settleHolding(H, t), econHosts: () => econHosts(),
+    all: () => all(), me: () => ME, homeOf: n => homes.get(n) ?? null, aiNation: n => aiNation(n), bellOf: t => bellOf(t), settleHolding: (H, t) => R.settleHolding(H, t), econHosts: () => econHosts(),
     tileOf: (q, r) => { const at = locate(q, r), pv = at && provinces.get(key(at.p, at.q)); return !pv ? null : { p: at.p, q: at.q, tile: at.idx, passable: passable(pv, at.idx), free: siteOfTile(pv, at.idx) < 0 && !(pv.camp.state === 1 && pv.camp.tile === at.idx) && !(castleTiles.get(key(at.p, at.q)) ?? []).includes(at.idx) }; },
     diploRoad: (a, c) => diploRoad(diploVillageOf(a), diploVillageOf(c)), warsOf: b => D.warsOf(DIP, b),
     favours: (n, path) => WP.favours(n, path), exploreSend: (H, troops, b, t, kind) => exploreSend(H, troops, b, t, kind),
