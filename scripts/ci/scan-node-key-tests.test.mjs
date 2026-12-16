@@ -83,6 +83,26 @@ test('--covers refuses a file the scan does not examine', () => {
   }
 });
 
+// (nits-1216, D-verify-pr753-750-7) a test path given first used to be overwritten with {}
+test('--closure-report refuses an output that is not a .json file and writes nothing', () => {
+  const body = 'import assert from "node:assert";\n';
+  const dir = tree({ 'workstreams/01-national-strategy/test/a.test.mjs': body, 'scripts/ci/node-key-tests.txt': '' });
+  try {
+    const t = path.join(dir, 'workstreams/01-national-strategy/test/a.test.mjs');
+    const r = run(dir, ['--closure-report', t]);
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /first argument is the output file and must end in \.json/);
+    assert.equal(readFileSync(t, 'utf8'), body, 'the test file is untouched');
+    assert.equal(run(dir, ['--closure-report']).status, 2, 'no output named');
+    const out = path.join(dir, 'r.json');
+    const ok = run(dir, ['--closure-report', out, 'workstreams/01-national-strategy/test/a.test.mjs']);
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.deepEqual(Object.keys(JSON.parse(readFileSync(out, 'utf8'))), ['workstreams/01-national-strategy/test/a.test.mjs']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('the repository list names workstream 06 roles.test.mjs and is current', () => {
   const repo = path.resolve(path.dirname(scan), '../..');
   const out = execFileSync(process.execPath, [scan, '--check'], { cwd: repo, encoding: 'utf8', env: { ...process.env, WS04_SCAN_ROOT: '' } });
