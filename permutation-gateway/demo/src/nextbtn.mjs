@@ -153,7 +153,9 @@ export function nextSteps(g, page = {}) {
   for (const r of threats) {
     if (r.nation === null || r.nation === me) continue;
     if (r.level === 'near' || r.level === 'check') near.add(r.nation);
-    if (r.level !== 'check' || out.some(s => s.sub === 'threat' && s.nation === r.nation)) continue;
+    // (leader-countdown-words, Q-V775-1 (a): a nation in check that cannot win before the war ends — warvisuals.mjs lateToWin,
+    //  the strip's "cannot win this war" — is not raised as "close to winning")
+    if (r.level !== 'check' || r.late || out.some(s => s.sub === 'threat' && s.nation === r.nation)) continue;
     add('urgent', { id: `threat:${r.nation}:${r.path}`, sub: 'threat', nation: r.nation, label: both(l => words(l).threat(name(r.nation), PATH_WORD[l][r.path] ?? r.path)), target: { camera: seatOf(g, r.nation), card: 'pact' }, open: { do: 'pact', nation: r.nation } });
   }
   for (const x of items.filter(y => ITEM_GROUP[y.kind] === 'urgent')) add('urgent', item(x));
