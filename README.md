@@ -6,15 +6,16 @@
 
 ## Play it now: <https://r0ze998.github.io/wylls/>
 
-The demo is free, single-player and runs entirely in your browser: no sign-up, no wallet, no install, and nothing is sent to a server. Your game is saved in this browser only (a reload continues it). It is the real Wylls web page playing a small sample world, deployed to GitHub Pages from `main` ([how it is built](permutation-gateway/demo/README.md)).
+The demo is free and runs entirely in your browser: no sign-up, no wallet, no install. Played alone, nothing is sent to a server. Your game is saved in this browser only (a reload continues it). **Play online** is the one exception, and only once you press it: your browser then finds the other players of the match through public WebTorrent trackers (third-party servers) and talks to them directly over WebRTC. The trackers, two public STUN servers (Google, Cloudflare) and the other players in the match can see your IP address; the trackers get the match code only as a hash and the connection offers only encrypted. Nothing else is sent, and there is still no account. It is the real Wylls web page playing a small sample world, deployed to GitHub Pages from `main` ([how it is built](permutation-gateway/demo/README.md)).
 
 ![A War in progress: your village, a captured rival flag castle with your host on it, the goal card's race of the five win paths, and the turn dial](docs/img/wylls-war-map.png)
 
 **The War** is what the plain address opens: one match against five AI rulers (scripted personas that run in the page, not the Gemma citizens of [section 3](docs/HISTORY.md#3-the-ai-citizens)), 75 turns of 12 seconds (about 15 minutes).
 
 - **Win by any one of five paths, first:** take and hold 3 rival flag castles (24 turns each), learn 3 techs, complete your great work, hold the unexplored marker, or be chosen by the world council twice in a row. If nobody has won at turn 75, the time-up ranking decides, and first place there is a win too.
-- **The pot:** each of the six seats puts in 10 Demo USDC and the table adds a bonus of 40, so the pot is 100 and the winner takes all (a shared first place splits it). Demo USDC is practice money with no value; nothing is paid and nothing leaves the browser.
-- **Alliances with a share:** from turn 10 you can offer an alliance at a 20%, 35% or 50% share. If either ally wins, it passes that share of its payout to the other; a winner whose shares add up to more than 100% pays each of them scaled down. Betrayal voids the share, and the last bell at turn 60 ends every alliance.
+- **The prize from Wylls:** Wylls puts up a prize of 100 Demo USDC for each war and the winner receives it (a shared first place splits it). There is no entry fee: nobody pays anything to play. Demo USDC is practice money with no value.
+- **Alliances with a share:** from turn 10 you can offer an alliance at a 20%, 35% or 50% share. If either ally wins, it shares the Wylls prize with the other as promised: that share of its part of the prize; a winner whose shares add up to more than 100% passes each of them on scaled down. Betrayal voids the share, and the last bell at turn 60 ends every alliance.
+- **Play online:** on the War's first screen, **Play online** → **New match** (then **Copy link** for the others), **Quick join**, or a match code. Each person plays their own nation; the seats nobody takes are the built-in rulers, and a person who leaves is taken over by one without a word. Every browser plays the same war: the room creator's browser keeps the clock and the one list of orders. Who was a person is shown only at the Mask-Off ("— Human"). The prize from Wylls is the same on every screen; nobody pays anything. Limits, plainly: the match code is a door, not a password — anyone who has it (Quick join lists open matches) can take an empty seat and see the match; the room creator's browser keeps the clock and the list of orders, so it could cheat; and a person's place is held by their one live connection — if that connection goes silent for 10 seconds, someone who knows their in-room id could take it over. Messages are not signed yet.
 - **Masked rulers:** the other five rulers wear masks; each shows only how often it kept its past alliances and how many matches it has played. The masks come off at the end.
 - **Your village** grows on the map: every building stands on a tile you choose, and the tile adds to what it makes.
 - `?classic=1` opens the older, longer demo (bandit camps, travelers, castle waves; its own save). `?seed=N` replays the same war (the result card's "Play the same war" link). The player's guide for the demo: [PLAY-DEMO.md](docs/frontier/PLAY-DEMO.md) ([日本語](docs/frontier/PLAY-DEMO.ja.md)).
@@ -22,12 +23,12 @@ The demo is free, single-player and runs entirely in your browser: no sign-up, n
 | Your village's buildings on their tiles | Diplomacy with a masked ruler |
 |---|---|
 | ![The village close up: a Farm and a Lumber camp on the tiles around it, each labelled with what it makes](docs/img/wylls-village-tiles.png) | ![The diplomacy card: an alliance at a 35% share, joint attack, gift, betray and set phrases](docs/img/wylls-diplomacy.png) |
-| **The result: won by flag castles, the pot and the final standings** | **The result card (1200×630, shareable)** |
-| ![The result screen: win path, pot settlement, where the pot went, your result and the final standings](docs/img/wylls-result.png) | ![The result card picture: War number, the nation ruled, pacts kept, the pot and a link to play the same war](docs/img/wylls-result-card.png) |
+| **The result: won by flag castles, the prize and the final standings** | **The result card (1200×630, shareable)** |
+| ![The result screen: win path, the prize from Wylls, where the prize went, your result and the final standings](docs/img/wylls-result.png) | ![The result card picture: War number, the nation ruled, pacts kept, the prize and a link to play the same war](docs/img/wylls-result-card.png) |
 
 <p>
 <img src="docs/img/wylls-phone.png" width="260" alt="The War on a phone (390×844): the goal card folded to one row above the village and its buildings">
-<img src="docs/img/wylls-phone-goal-card.png" width="260" alt="The War's goal card opened on a phone: the pot, the five win paths and the five masked rulers">
+<img src="docs/img/wylls-phone-goal-card.png" width="260" alt="The War's goal card opened on a phone: the prize, the five win paths and the five masked rulers">
 </p>
 
 *Screenshots of the demo built from `main` (2026-12-15, English, seed 1, playing Borealis; the win is a scripted player's, made with [`readme-shots.mjs`](permutation-gateway/demo/readme-shots.mjs)). The phone shots are 390×844.*

@@ -30,7 +30,7 @@ export const EVENT_KINDS = Object.freeze(['turn-resolved', 'battle', 'castle-cha
 export const PORT_CODES = Object.freeze(['StaleTurn', 'TurnClosed', 'OrderCap', 'MatchEnded', 'NotAvailable', 'NotAllowedYet', 'IdempotencyConflict', 'PinLocked', 'SelfPin', 'BadRequest']);
 /** The reveal's word for a seat played through the Port (owner r0ze 2026-12-13 18:09, D1: "MCP agent"). */
 export const AGENT_LABEL = 'MCP agent';
-/** The pot's currency word (Pot PR 1; owner 18:09 「USDCは別に出していいよ」). */
+/** The prize's currency word (owner 2026-12-13 18:09 「USDCは別に出していいよ」; the prize from Wylls since 2026-12-15). */
 export const POT_CURRENCY = 'Demo USDC';
 
 const REQUEST_ID = { type: 'string', pattern: '^[A-Za-z0-9._:-]{8,100}$' };
@@ -91,7 +91,7 @@ export const TOOLS = Object.freeze([
     inputSchema: obj({ detail: { type: 'string', enum: ['compact', 'full'] } }) },
   { name: 'submit_orders', description: 'Apply your economy / military / path orders for this turn (in order). Nothing is applied if turn is stale. commit:true ends your turn in lockstep (local) mode.',
     inputSchema: obj({ requestId: REQUEST_ID, turn: TURN, commit: { type: 'boolean' }, orders: { type: 'array', minItems: 0, maxItems: 12, items: { oneOf: ORDER_SCHEMAS } } }, ['requestId', 'turn', 'orders']) },
-  { name: 'send_diplomacy', description: "One structured diplomatic action (no free text). An alliance offer needs share_pct 20, 35 or 50: the share of the pot each ally passes the other if it wins.",
+  { name: 'send_diplomacy', description: "One structured diplomatic action (no free text). An alliance offer needs share_pct 20, 35 or 50: the share of the prize from Wylls each ally passes the other if it wins.",
     inputSchema: obj({ requestId: REQUEST_ID, turn: TURN, action: { oneOf: DIPLOMACY_SCHEMAS } }, ['requestId', 'turn', 'action']) },
   { name: 'place_deduction_pin', description: "Your private guess of a rival ruler (never shown to anyone, never a world input). Locks at turn 65.",
     inputSchema: obj({ requestId: REQUEST_ID, turn: TURN, nation: NATION, guess: { type: 'string', enum: [...PIN_GUESSES] } }, ['requestId', 'turn', 'nation', 'guess']) },

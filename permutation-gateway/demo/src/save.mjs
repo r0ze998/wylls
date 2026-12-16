@@ -95,13 +95,22 @@ export const MAX_CHARS = 2_000_000;
  */
 export function createClock(realNow = () => Date.now()) {
   const start = realNow();
-  let offset = 0, held = null, depth = 0;
-  const running = () => offset + (realNow() - start);
-  const release = () => { if (held !== null) offset = held - (realNow() - start); held = null; depth = 0; };
+  // (online-match) `pinned`: an online match's lockstep pin — a guest's clock stands exactly where the room creator's clock
+  // said, and only `pin` / `unpin` move it. freeze / thaw / release (the save recorder's holds around every POST and the
+  // first `seen`) do NOT let it run: in #761 they did, so a guest's clock ran on by itself after its first recorded POST.
+  // Null in every solo game: the clock is exactly what it was.
+  let offset = 0, held = null, depth = 0, pinned = null;
+  const running = () => (pinned !== null ? pinned : offset + (realNow() - start));
+  const release = () => { if (held !== null && pinned === null) offset = held - (realNow() - start); held = null; depth = 0; };
   return {
     wall: () => (held !== null ? held : running()),
     /** Hold the clock (nested holds: it runs again when the last one thaws). */
     freeze() { if (depth++ === 0 && held === null) held = running(); return held; },
+    /** (online-match) Pin the clock at `w` (a lockstep guest): it never moves back, and holds cannot let it run. */
+    pin(w) { if (Number.isFinite(w)) pinned = Math.max(pinned ?? -Infinity, w); return pinned; },
+    /** (online-match) Let a pinned clock run on from where it stands (the guest becomes the room's clock). */
+    unpin() { if (pinned !== null) { offset = pinned - (realNow() - start); pinned = null; } },
+    get pinned() { return pinned !== null; },
     thaw() { if (depth > 0 && --depth === 0) release(); },
     /** The replay: hold the clock at `w` (until `release`). */
     set(w) { held = w; },

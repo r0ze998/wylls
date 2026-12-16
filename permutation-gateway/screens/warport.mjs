@@ -190,7 +190,7 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
     const pacts = rec.pacts.map(p => ({ id: String(p.id), a: p.a, b: p.b, kind: p.kind, from: T(p.from), end: T(p.end), askedExtend: !!p.askedExtend, ...(p.kind === 'ally' && p.share ? { sharePct: p.share } : {}) }));
     const offer = o => ({ id: String(o.id), kind: o.kind, expires: T(o.expires), ...(o.kind === 'ally' ? { sharePct: o.share } : {}), ...(o.kind === 'joint' ? { castle: o.castle, arrive: T(o.arrive) } : {}) });
     const d = g.diplomacy;
-    const pot = g.pot;
+    const prize = g.prize;
     const out = {
       v: 1,
       match: { id: M.id, mode: M.mode, clock: lockstep ? 'lockstep' : 'realtime', parity: !lockstep, ...(M.mode === 'solo-local' && M.seed !== null ? { seed: M.seed } : {}),
@@ -217,9 +217,9 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
         allowed,
         ...(full ? { phrases: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], emoji: [...EMOJI_IDS] } : {}),
       },
-      // (compact: the paid / net rows only once the pot is paid — all zero while it is open)
-      pot: pot ? { currency: POT_CURRENCY, unit: pot.unit, seats: pot.seats, entry: pot.entry, bonus: pot.bonus, total: pot.total, state: pot.state, winners: [...pot.winners],
-        ...(full || pot.state !== 'open' ? { paid: [...pot.paid], net: [...pot.net] } : {}),
+      // (the prize from Wylls — nobody pays in: no entry, no net. compact: the paid row only once it is paid — all zero while open)
+      prize: prize ? { from: 'wylls', currency: POT_CURRENCY, unit: prize.unit, seats: prize.seats, total: prize.total, state: prize.state, winners: [...prize.winners],
+        ...(full || prize.state !== 'open' ? { paid: [...prize.paid] } : {}),
         // (the share promises standing now: each alliance with a share, one each way — demopact.mjs liveShares)
         shares: rec.pacts.filter(p => p.kind === 'ally' && p.share).flatMap(p => [{ from: p.a, to: p.b, sharePct: p.share }, { from: p.b, to: p.a, sharePct: p.share }]) } : null,
       pin: { scheme: schemeOf(guess).id, ...(full ? { options: [...schemeOf(guess).options] } : {}), pins: { ...guess.pins }, lockedAtTurn: g.war.rules.pinLock, locked: pinLocked(g) },
@@ -452,7 +452,7 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
     }
     for (const id of [...open.keys()]) end(id, 'match-end', null, r.bell);
     const record = warRecord({ world: M.world, seed: M.seed, player: seat, posted, inputs: portLog().events, result: r });
-    const pot = g.pot;
+    const prize = g.prize;
     return {
       ended: true, outcome: r.timeout ? 'timeout' : r.state, turn: T(r.bell),
       winners: [...r.nations], paths: (r.paths ?? []).map(p => p.path).filter(p => PATH_KEYS.includes(p)),
@@ -463,8 +463,8 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
       betrayals: log.filter(x => x.kind === 'betray').map(x => ({ turn: T(x.bell), by: x.a, on: x.b, what: x.what, ...(x.share ? { sharePct: x.share } : {}) })),
       pacts,
       reputation: [0, 1, 2, 3, 4, 5].map(n => { const m = seatRep(g, n); return { nation: n, fulfillment_rate: m && m.matches > 0 ? m.rate : null, matches_played: m ? m.matches : 0, kept: rec.fulfil[n].fulfilled, broke: rec.fulfil[n].broke, formed: rec.fulfil[n].formed }; }),
-      pot: pot ? { currency: POT_CURRENCY, unit: pot.unit, total: pot.total, state: pot.state, winners: [...pot.winners], paid: [...pot.paid], net: [...pot.net],
-        shares: (pot.shares ?? []).map(x => ({ from: x.from, to: x.to, sharePct: x.pct })) } : null,
+      prize: prize ? { from: 'wylls', currency: POT_CURRENCY, unit: prize.unit, total: prize.total, state: prize.state, winners: [...prize.winners], paid: [...prize.paid],
+        shares: (prize.shares ?? []).map(x => ({ from: x.from, to: x.to, sharePct: x.pct })) } : null,
       resultHash: await warHash(record),
     };
   }

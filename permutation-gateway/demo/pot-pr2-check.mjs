@@ -208,7 +208,7 @@ g = await skipUntil(x => !!x.result, 40);
 if (check(!!g.result, `the result at T${g.result ? g.result.bell - g.posted : '?'}`)) {
   const at = g.result.judgedBell ?? g.result.bell;
   const want = g.pact.pacts.filter(p => p.kind === 'ally' && at < p.end && at >= p.from).length * 2;
-  check(g.pot.shares.length === want && g.pot.paid.reduce((a, c) => a + c, 0) === g.pot.total, `the pot's shares = the alliances standing at the result (${g.pot.shares.length}); every unit paid`);
+  check(g.prize.shares.length === want && g.prize.paid.reduce((a, c) => a + c, 0) === g.prize.total, `the prize's shares = the alliances standing at the result (${g.prize.shares.length}); every unit paid`);
   await page.locator('#demo-result [data-pot="settle"]').waitFor({ state: 'attached', timeout: 30_000 }).catch(() => {});
   await sleep(1000);
   await shot('7-result');

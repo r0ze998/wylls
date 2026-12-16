@@ -75,7 +75,9 @@ export function attachPacts(ctx) {
     const e = pv.entries.filter(x => x.state === ES.ROSTER && x.faction === H.faction && x.tile === H.tile && x.pendOp === OP.NONE).sort((a, c) => c.troops - a.troops)[0];
     if (e && e.troops + n * MILLI <= R.MAX_HOST_TROOPS) { e.troops += n * MILLI; pv.rosterEpoch++; } else H.reserve[0] += n;
   }
-  const villageOf = n => { const ME = ctx.me(); return ME && ME.faction === n ? ME : ctx.all().find(H => H.npc && H.faction === n) ?? null; };
+  // (online-match) a person's village in an online match is the same village on every browser (ctx.homeOf), not "ME":
+  // the viewer differs per browser, so a gift from or to another person must not depend on who is looking
+  const villageOf = n => { const home = ctx.homeOf?.(n); if (home) return home; const ME = ctx.me(); return ME && ME.faction === n ? ME : ctx.all().find(H => H.npc && H.faction === n) ?? null; };
   /** A gift from village `from` to nation `to` of troops / goods (food): judged, then moved. */
   function giftFrom(from, to, troops, goods, b, t) {
     const why = PA.giftWhy(PACT, { from: from.faction, to, troops, goods, bell: b });
@@ -170,8 +172,13 @@ export function attachPacts(ctx) {
       // (Pot PR 2: an alliance offer names its share, `share_pct` 20 / 35 / 50 — a number; missing or any other value: BadShare)
       // (seat-carve, from #745) A rival seat claimed for a ruler someone brought (the local bridge). `hold` stops that seat's
       // persona; `seat` queues one of its orders for the next turn step. Neither names the ruler, and neither is a button.
-      if (op === 'hold') r = PS.hold(Number(body?.nation));
+      // (online-match, from #761) `release` gives a seat back to its built-in ruler (a held seat, or a person who left; no
+      // notice is written); `live` / `for` queue a person's own village order / pact order for the next turn step — the same
+      // door the built-in rulers and a held seat use, so every browser applies it at the same step.
+      if (op === 'hold') r = PS.hold(Number(body?.nation), body?.kind);
+      else if (op === 'release') r = PS.release(Number(body?.nation));
       else if (op === 'seat') r = PS.queue(Number(body?.nation), body, b);
+      else if (op === 'live' || op === 'for') r = PS.queue(Number(body?.nation), body, b, true);
       else if (op === 'offer') r = PA.offer(PACT, { from: me, to, kind: body?.kind === 'joint' ? 'bad' : body?.kind, bell: b, share: body?.share_pct ?? null });
       else if (op === 'joint') r = PA.offer(PACT, { from: me, to, kind: 'joint', bell: b, castle: num(body?.castle), arrive: num(body?.arrive), castles: GOAL.castles.map(c => c.nation) });
       else if (op === 'accept' || op === 'decline') r = PA.answer(PACT, { id: num(body?.offer), by: me, yes: op === 'accept', bell: b });
@@ -189,7 +196,9 @@ export function attachPacts(ctx) {
       return { ...r, turn: b };
     },
     /** The order's name in the world's orders ('Pact:' + a known op). */
-    orderName: body => (body?.op === 'hold' || body?.op === 'seat' ? `Seat:${body.op === 'hold' ? 'hold' : (typeof body.do === 'string' && /^[a-z]{1,12}$/.test(body.do) ? body.do : 'bad')}` : `Pact:${PA.OPS.includes(body?.op) ? body.op : 'bad'}`),
+    orderName: body => (['hold', 'release', 'seat', 'live', 'for'].includes(body?.op)
+      ? `Seat:${body.op === 'seat' || body.op === 'live' || body.op === 'for' ? (typeof body.do === 'string' && /^[a-z]{1,12}$/.test(body.do) ? body.do : 'bad') : body.op}`
+      : `Pact:${PA.OPS.includes(body?.op) ? body.op : 'bad'}`),
     /**
      * The turn's pacts (the npc step): offers lapse, pacts end (T60: all of them), the joint attacks are judged; then the
      * AI nations as their personas (screens/personaworld.mjs).

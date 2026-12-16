@@ -141,7 +141,7 @@ test('world: the same seed, the same share decisions (offers, answers, breaks an
     assert.equal(w.live.war.personas(), null);
     const g = w.toResult();
     assert.deepEqual(w.live.war.personas().weigh, w.hooks().personas().weigh);
-    return JSON.stringify({ log: w.live.pactLog(), weigh: w.hooks().personas().weigh, result: g.result, pot: g.pot });
+    return JSON.stringify({ log: w.live.pactLog(), weigh: w.hooks().personas().weigh, result: g.result, prize: g.prize });
   };
   const a = await run();
   assert.ok(JSON.parse(a).weigh.length > 0);
