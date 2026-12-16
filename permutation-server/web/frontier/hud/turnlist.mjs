@@ -18,7 +18,7 @@ import { UNIT_ORDER, buildItemOf } from '../fland.mjs';
 import { icon } from './icons.mjs';
 import { tileName } from './place.mjs';
 import { KIND_ICON, lineText } from './feed.mjs';
-import { took, exploreResultWords } from './orderparts.mjs';
+import { leftWords, exploreResultWords } from './orderparts.mjs';
 
 /** A mark per kind of order (hud/icons.mjs). */
 export const ORDER_ICON = Object.freeze({ harvest: 'grain', build: 'hammer', walls: 'wall', promote: 'tierup', train: 'helmet', muster: 'ranks', garrison: 'shield', dissolve: 'disband', explore: 'scout', march: 'march',
@@ -28,7 +28,7 @@ export const ORDER_ICON = Object.freeze({ harvest: 'grain', build: 'hammer', wal
 /** An order in one line, as the list says it: what was ordered, and what it waits for. `now`: chain seconds. */
 export function orderText(FS, o, now = FS.chain?.now?.() ?? 0) {
   const who = Number.isInteger(o.unit) && Number.isFinite(o.troops ?? o.n) ? unitCount(UNIT_ORDER[o.unit], o.troops ?? o.n) : L`この軍勢`;
-  const left = Number.isFinite(o.doneAt) && o.doneAt > now ? L`あと ${took(o.doneAt - now)}` : L`完成`;
+  const left = Number.isFinite(o.doneAt) && o.doneAt > now ? leftWords(o.doneAt - now) : L`完成`;
   switch (o.kind) {
     case 'harvest': return L`収穫を蔵に納めました`;
     case 'build': return L`${BUILDINGS[buildItemOf(o.item)?.resource] ?? ''}を建設中（${left}）`;

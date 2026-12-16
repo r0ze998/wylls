@@ -38,7 +38,7 @@ import { createHerald, nextPoll, staleness } from './herald.mjs';
 import { setTermsPace, realTail, realShort } from './seasonterms.mjs';
 import { setPin, setRelay } from './fchainio.mjs';
 import { checkBeacon } from './seal.mjs';
-import { ChainClock, bellChip, bellAt, countdown, seasonClock, bellStart, pollCap, worldContinues, setTurnTerms } from './clock.mjs';
+import { ChainClock, bellChip, bellAt, countdown, seasonClock, bellStart, pollCap, worldContinues, setTurnTerms, setWarLeft, pastWar } from './clock.mjs';
 import { effectiveStatus } from './fcodec.mjs';
 import { FrontierMap } from './map/fmap.mjs';
 import { openHint, heroZoom } from './map/opening.mjs';
@@ -256,7 +256,7 @@ import { identityOf, displayName, withProfile, tagKey } from './people/identity.
 import { lifeAt, lordLine } from './people/life.mjs';
 import { instantHomeEnabled, homeSites, homeRingsOpen, seasonPlace, homePlaceOf, homeRingsOf, sameHome } from './home.mjs';
 import * as kbfocus from './hud/kbfocus.mjs';
-import { matchChip, chipMatch } from './matchturn.mjs';
+import { matchChip, chipMatch, matchState, warTurnsLeftOf } from './matchturn.mjs';
 
 const $ = id => globalThis.document?.getElementById(id);
 const setText = (id, text) => { const el = $(id); if (el && el.textContent !== text) el.textContent = text; };
@@ -1646,7 +1646,7 @@ function constructionsNow(life = FS.life) {
     seen.add(key);
     const total = Math.max(60, doneAt - startTs);
     const name = BUILDINGS[buildItemOf(item)?.resource] ?? '';
-    out.push({ p, q, site, name, share: Math.max(0, Math.min(1, 1 - (doneAt - now) / total)), label: `${name} ${hud.span(doneAt - now)}`.trim() });
+    out.push({ p, q, site, name, share: Math.max(0, Math.min(1, 1 - (doneAt - now) / total)), label: `${name} ${pastWar(doneAt - now) ? L`この戦争では終わりません` : hud.span(doneAt - now)}`.trim() });
   };
   for (const h of FS.holdings ?? []) for (const q of h.queue ?? []) {
     if (!q) continue;
@@ -5812,6 +5812,9 @@ async function loadSeason(herald) {
   //  said "about 5 days left" in a ×60 world that lasts minutes. The launcher states the world's clock (`clockScale`; a
   //  wide world's `wideLand.scale`): while the measured pace is unknown or under half of it, the stated one is used)
   // (live-playtest-1215, owner Q-LPT-7 (a): the walletless demo's War says the numbers a player decides by in turns)
+  // (vln-followups, owner Q-VLN-4 (a): and how many turns the war has left — the page's match (matchturn.mjs, told by the
+  //  demo's goal card): a turn count longer than that says words, clock.mjs pastWar. Before the first village: the whole war)
+  setWarLeft(() => warTurnsLeftOf(matchState(), FS.nowBell));
   setTurnTerms(() => FS.sample?.demo?.war === true);
   setTermsPace(() => {
     const stated = Number(FS.localPlay?.clockScale ?? FS.localPlay?.wideLand?.scale ?? 0);
