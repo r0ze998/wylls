@@ -483,7 +483,8 @@ export function playMoment(doc, plan, { still = false, lang = 'en', onEnd = null
     ctx.clearRect(0, 0, W, H);
     const s = plan.segs[i];
     drawVictoryFrame(ctx, s.path, s.nations, { w: W, h: H }, { t, lang });
-    el.dataset.vmPhase = String(i); el.dataset.vmPath = s.path;
+    // (the segment's own lead nation: the first crest it draws — nits-1216, D-verify-pr751-5)
+    el.dataset.vmPhase = String(i); el.dataset.vmPath = s.path; el.dataset.vmNation = String(s.nations[0]);
   };
   const next = raf ?? (f => (win.requestAnimationFrame ?? (g => setTimeout(g, 16)))(f));
   if (still) {
