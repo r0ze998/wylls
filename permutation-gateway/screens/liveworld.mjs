@@ -1363,7 +1363,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   // (alliance, truce, joint attack, gift, betrayal — POST /gw/f/sample/pact; screens/pactworld.mjs attachPacts, its own
   //  bundle that the page fetches only with ?war=1 — the classic page's first load carries none of it. Off without both)
   let liveActImpl = () => ({ ok: false, code: 'NoVillage' });
-  const PACT = WAR && typeof pacts === 'function' ? pacts({ WAR, GOAL, R, hostId, provinces, castleTiles, pick, put, scriptMarch: (...a) => scriptMarch(...a), inTransit: (H, id) => inTransit(H, id), all: () => all(), me: () => ME, bellOf, rec: goalRecord, xs: exploreSend, land: territories, seats: () => humans, homeOf: n => homes.get(n) ?? null, releaseSeat: n => { humans.delete(n); }, liveAct: (n, o, t) => liveActImpl(n, o, t) }) : null;
+  const PACT = WAR && typeof pacts === 'function' ? pacts({ WAR, GOAL, R, hostId, provinces, castleTiles, pick, put, scriptMarch: (...a) => scriptMarch(...a), inTransit: (H, id) => inTransit(H, id), all: () => all(), me: () => ME, bellOf, rec: goalRecord, xs: exploreSend, land: territories, seats: () => humans, homeOf: n => homes.get(n) ?? null, releaseSeat: n => { humans.delete(n); }, liveAct: (n, o, t, dry = false) => liveActImpl(n, o, t, dry) }) : null;
   /** At T = guardsLeaveAt (the first npc step at or after it): every castle's starting guard that still stands on it disbands. */
   function warGuards(b) {
     if (!WAR || !GOAL || GOAL.posted === null || GOAL.result || WAR_ST.guardsLeft !== null || !DW.guardsGone(b, GOAL.posted, WAR)) return;
@@ -1537,12 +1537,14 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     if (b >= SEASON.endBell) return no('WrongStatus');
     const flip = pv && H.state === 1 && finalNow(H, pv, t);
     const r = run(b, flip || H.state === 2);
-    if (!r.ok) return r;
+    if (!r.ok || r.dry) return r;
     Object.assign(H.citizen, { bucketMilli: c.bucketMilli, bucketT: c.bucketT, lastActionTs: t });
     if (flip) { H.state = 2; H.citizen.flags = (H.citizen.flags | 4) & ~8; st.log.splice(st.log.length - r.records, 0, { seq: 0, slot: slotNow(), kind: 16, bell: b, fields: { p: H.p, q: H.q, site: H.site, final_ts: H.finalTs }, body: null }); st.log.forEach((x, i) => { x.seq = BASE_SEQ + i; }); }
     return r;
   }
   const done = (records = 1, extra = {}) => ({ ok: true, records, ...extra });
+  /** (room-order-checks) An order that passed its checks in a `dry` run: nothing was written (player() keeps nothing either). */
+  const DRY = () => ({ ok: true, records: 0, dry: true });
 
   // ------------------------------------------------------------------ buildings on tiles (`plots`, bld-impl-1)
   /**
@@ -1744,7 +1746,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   const ORDER = {
     /** 0x40 Harvest: the settle and the owner touch (prog/holding.rs:539-562). */
     Harvest(H, d, pv, t) {
-      return player(H, t, null, b => { R.touchHolding(H, t); emit(20, b, { p: H.p, q: H.q, site: H.site }); return done(); });
+      return player(H, t, null, b => { if (d.dry) return DRY(); R.touchHolding(H, t); emit(20, b, { p: H.p, q: H.q, site: H.site }); return done(); });
     },
     /** 0x41 Build(item) (prog/holding.rs:564-618): the cost of the n-th copy, the serial queue of the tier's slots; the walls also write the Province's site mirror. */
     Build(H, d, pv, t) {
@@ -1768,6 +1770,13 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
         const intro = opening && (H.flags & 2) && d.item < 6;
         const q = R.enqueue(k, t, intro ? 60 : o.secs, o.item);
         if (q.error) return q.error === 'QueueFull' ? no('QueueFull') : no('Kernel', `HoldingError::${q.error}`);
+        if (d.dry) {
+          // (room-order-checks) the walls' free item slot, read only — the rest below writes
+          if (!walls) return DRY();
+          const m = pv.siteMirror[H.site];
+          const busy = [0, 1].every(i => m[`wallItem${i}Delta`] !== 0 && !(m[`wallItem${i}Delta`] > 0 && m[`wallItem${i}Bell`] <= pv.resolvedNext));
+          return busy ? no('QueueFull') : DRY();
+        }
         if (walls) {
           // wall_item (prog/holding.rs:650-690): items in force fold into walls_committed; a free item takes this one
           const m = pv.siteMirror[H.site];
@@ -1797,6 +1806,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
         const k = structuredClone(pickKernel(H));
         R.touchHolding(k, t);
         if (!R.pay(k, cost)) return no('Insufficient');
+        if (d.dry) return DRY();
         Object.assign(H, k);
         H.reserve[d.unit] += d.n;
         emit(22, b, { p: H.p, q: H.q, site: H.site, unit: d.unit, n: d.n, done_at: t });
@@ -1817,6 +1827,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
         const roster = pv.entries.filter(e => e.state === ES.ROSTER || e.state === ES.MUSTER_PENDING);
         const slot = pv.entries.findIndex(e => e.state === ES.FREE);
         if (roster.length >= R.PROVINCE_HOST_CAP || roster.filter(e => e.faction === H.faction).length >= R.FACTION_RESIDENT_CAP || slot < 0) return no('ProvinceFull');
+        if (d.dry) return DRY();
         R.touchHolding(H, t);
         const id = hostId({ p: H.p, q: H.q, site: H.site, gen: H.gen, seq: H.hostSeq });
         pv.entries[slot] = entry({ id, faction: H.faction, unit: d.unit, tile: d.tile, state: ES.MUSTER_PENDING, troops: d.troops * MILLI, staminaValue: R.STAMINA_CAP, staminaBell: b, dealtBps: R.dealtBps(H.faction, false), readyBell: b, fromBell: b + 1 });
@@ -2274,21 +2285,24 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   }
 
   // A person's build, train, harvest or muster, applied to that nation's own village (the same village on every browser).
-  liveActImpl = function (nation, order, t) {
+  // (room-order-checks) `dry`: the same program checks, nothing written — the order's pre-check on the asker's own world
+  liveActImpl = function (nation, order, t, dry = false) {
     const H = homes.get(nation);
     if (!H || !order) return { ok: false, code: 'NoVillage' };
     const pv = provinces.get(key(H.p, H.q));
+    const D = dry ? { dry: true } : {};
     if (order.do === 'plot') {
       const item = Number(order.item), ctx = plotCtx(H, t);
       const j = order.best === true ? (PL.bestPlot(item, ctx) ?? { ok: false, code: 'NoPlot' }) : PL.plotJudge(item, { p: Number(order.p), q: Number(order.q), tile: Number(order.tile) }, ctx);
       if (!j.ok) return { ok: false, code: 'PlotRule', refused: j.code };
+      if (dry) return { ok: true, dry: true };
       H.plotNext = { item, p: j.p, q: j.q, tile: j.tile };
       return { ok: true, item, p: j.p, q: j.q, tile: j.tile };
     }
-    if (order.do === 'build') return ORDER.Build(H, { item: Number(order.item) }, pv, t);
-    if (order.do === 'train') return ORDER.Train(H, { unit: Number(order.unit), n: Number(order.n) }, pv, t);
-    if (order.do === 'harvest') return ORDER.Harvest(H, {}, pv, t);
-    if (order.do === 'muster') return ORDER.Muster(H, { unit: Number(order.unit), troops: Number(order.troops), tile: Number(order.tile) }, pv, t);
+    if (order.do === 'build') return ORDER.Build(H, { item: Number(order.item), ...D }, pv, t);
+    if (order.do === 'train') return ORDER.Train(H, { unit: Number(order.unit), n: Number(order.n), ...D }, pv, t);
+    if (order.do === 'harvest') return ORDER.Harvest(H, { ...D }, pv, t);
+    if (order.do === 'muster') return ORDER.Muster(H, { unit: Number(order.unit), troops: Number(order.troops), tile: Number(order.tile), ...D }, pv, t);
     return { ok: false, code: 'BadData' };
   };
   // A first-home development world uses the existing signed Join / PlaceHome
@@ -2601,6 +2615,14 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     persona: PACT?.persona ?? null,
     // (seat-pace) a rival seat's march pace for the outside ruler's view (seatview.mjs); the same shape for every rival seat
     seatPace: PACT?.seatPace ? n => { settle(); return PACT.seatPace(n); } : null,
+    /**
+     * (room-order-checks, owner Q-OF-2 a) A person's own order in an online room (`{op: live|for, nation, do, …}`), checked
+     * READ-ONLY on this world now as the solo door would judge it: the refusal (with the solo `why` / code), or null. Writes
+     * nothing (pactworld check); the clock's own check at the turn step stays the authority.
+     */
+    orderCheck: PACT ? body => PACT.check(body, settle()) : null,
+    /** (room-order-checks) A room refusal with its words (pactworld explain: OrderCap's cap and text), or as it is. */
+    explainRefusal: PACT ? r => PACT.explain(r) : null,
     // (solo-war-p5) the war's territory timelapse: per-turn land diffs recorded in the world (null until the match is over)
     // (verify-pot-pr3: `personas` — the playtest's weigh log — also only once the match is over: it names every persona)
     war: PACT && { frames: PACT.frames, personas: () => (GOAL.result ? PACT.personas() : null) },

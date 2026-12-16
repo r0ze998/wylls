@@ -227,6 +227,7 @@ export default {
   'あなたのものではありません': 'That is not yours.',
   '資源か残高が足りません': 'Not enough resources or balance.',
   '建設の列がいっぱいです': 'The build queue is full.',
+  'このターンの命令は上限（{0}）です。次のターンに送ってください。': "This turn's orders are full ({0}). Send it next turn.",
   '村がまだ確定していません': 'The village is not confirmed yet.',
   'この州の枠がいっぱいです': 'This province is full.',
   'この軍勢は別の命令を待っています': 'This host is waiting on another order.',

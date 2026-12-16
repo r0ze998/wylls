@@ -12,7 +12,7 @@
 // answers 1–2 turns later, offers and joint attacks among all six nations, extensions, betrayals, marches, the twelve set
 // phrases, the T45 exile vote; PR 2's minimal AI is gone, owner Q-SW2-7).
 import * as PA from './demopact.mjs';
-import { attachPersonas } from './personaworld.mjs';
+import { attachPersonas, ORDER_CAP } from './personaworld.mjs';
 
 const NATIONS = PA.NATIONS, key = (p, q) => `${p},${q}`;
 
@@ -79,15 +79,17 @@ export function attachPacts(ctx) {
   // the viewer differs per browser, so a gift from or to another person must not depend on who is looking
   const villageOf = n => { const home = ctx.homeOf?.(n); if (home) return home; const ME = ctx.me(); return ME && ME.faction === n ? ME : ctx.all().find(H => H.npc && H.faction === n) ?? null; };
   /** A gift from village `from` to nation `to` of troops / goods (food): judged, then moved. */
-  function giftFrom(from, to, troops, goods, b, t) {
+  function giftFrom(from, to, troops, goods, b, t, dry = false) {
     const why = PA.giftWhy(PACT, { from: from.faction, to, troops, goods, bell: b });
     if (why) return why;
     const dest = villageOf(to);
     if (!dest) return no('BadData');
     const food = from.stores[R.RES.Food];
-    R.settleAccrual(food, Math.floor(t));
-    if (goods > 0 && food.value < goods * MILLI) return no('NoGoods');
+    // (room-order-checks: `dry` reads the food as settled at t without writing the store — R.accrualAt is settleAccrual's value)
+    const foodNow = dry ? R.accrualAt(food, Math.floor(t)) : (R.settleAccrual(food, Math.floor(t)), food.value);
+    if (goods > 0 && foodNow < goods * MILLI) return no('NoGoods');
     if (troops > 0 && troopsOut(from, troops, true) < troops) return no('NoTroops');
+    if (dry) return { ok: true, dry: true };
     if (troops > 0) { troopsOut(from, troops); troopsIn(dest, troops); }
     if (goods > 0) {
       food.value -= goods * MILLI;
@@ -113,24 +115,28 @@ export function attachPacts(ctx) {
    * (seat-carve, from #745) One queued order of a rival seat a ruler was brought into (the local bridge, mcp/tab-mcp.mjs),
    * applied on the turn step (the same moment the personas act). `body` is personaworld's cleaned order (numbers and a
    * closed `do` only). The same judges as the player's own POST below.
+   * (room-order-checks) `dry`: the same judges on a COPY of the pact state, with nothing done after them (no march, no
+   * gift moved, no reply heard, no relations bits): a person's order checked on the asker's own world before it is queued.
    */
-  function actAs(nation, body, b, t) {
+  function actAs(nation, body, b, t, dry = false) {
     const op = body.do, to = Number(body.to), num = x => (x === undefined || x === null || x === '' ? NaN : Number(x));
+    const st = dry ? structuredClone(PACT) : PACT;
     let r;
-    if (op === 'offer') r = PA.offer(PACT, { from: nation, to, kind: body.kind, bell: b, share: body.share_pct ?? null });
-    else if (op === 'joint') r = PA.offer(PACT, { from: nation, to, kind: 'joint', bell: b, castle: num(body.castle), arrive: num(body.arrive), castles: GOAL.castles.map(c => c.nation) });
-    else if (op === 'accept' || op === 'decline') r = PA.answer(PACT, { id: num(body.offer), by: nation, yes: op === 'accept', bell: b });
+    if (op === 'offer') r = PA.offer(st, { from: nation, to, kind: body.kind, bell: b, share: body.share_pct ?? null });
+    else if (op === 'joint') r = PA.offer(st, { from: nation, to, kind: 'joint', bell: b, castle: num(body.castle), arrive: num(body.arrive), castles: GOAL.castles.map(c => c.nation) });
+    else if (op === 'accept' || op === 'decline') r = PA.answer(st, { id: num(body.offer), by: nation, yes: op === 'accept', bell: b });
     else if (op === 'extend' || op === 'betray') {
-      const id = Number.isInteger(num(body.pact)) ? num(body.pact) : PA.pactOf(PACT, nation, to, b)?.id ?? NaN;
-      r = op === 'extend' ? PA.extend(PACT, { id, by: nation, bell: b }) : PA.betray(PACT, { id, by: nation, bell: b });
+      const id = Number.isInteger(num(body.pact)) ? num(body.pact) : PA.pactOf(st, nation, to, b)?.id ?? NaN;
+      r = op === 'extend' ? PA.extend(st, { id, by: nation, bell: b }) : PA.betray(st, { id, by: nation, bell: b });
     } else if (op === 'gift') {
       const H = villageOf(nation);
-      r = !H || PACT.ended ? no(PACT.ended ? 'Over' : 'BadData') : giftFrom(H, to, Number(body.troops ?? 0), Number(body.goods ?? 0), b, t);
+      r = !H || PACT.ended ? no(PACT.ended ? 'Over' : 'BadData') : giftFrom(H, to, Number(body.troops ?? 0), Number(body.goods ?? 0), b, t, dry);
     } else if (op === 'say') {
       const at = body.to === undefined ? null : to;
-      r = PACT.ended ? no('Over') : PA.say(PACT, { from: nation, to: at, phrase: body.phrase, bell: b });
-      if (r.ok) PS.heard(nation, at, body.phrase, b);
+      r = PACT.ended ? no('Over') : PA.say(st, { from: nation, to: at, phrase: body.phrase, bell: b });
+      if (r.ok && !dry) PS.heard(nation, at, body.phrase, b);
     } else r = no('BadData');
+    if (dry) return r;
     if (r?.joint) jointMarch(r.joint, b, t);
     peace(b);
     return r;
@@ -194,6 +200,37 @@ export function attachPacts(ctx) {
       else r = no('BadData');
       peace(b);
       return { ...r, turn: b };
+    },
+    /**
+     * (room-order-checks, owner Q-OF-2 a) A person's own order in an online room (`op` live / for), checked READ-ONLY on
+     * this browser's copy of the world at time t, as the solo door judges the same click at once: the queue's own checks
+     * (who, shape, this turn's ORDER_CAP), then the solo judge — the pact rules on a copy of the pact state, the exile
+     * vote's checks, a village order's program checks without its effects (liveworld liveAct `dry`). → the refusal, or null
+     * when it passes (it is then queued and judged again at the turn step on every browser: the room's clock decides).
+     * A person's march has no solo door here (the solo page's march is a sealed relay order): only the queue's checks.
+     */
+    check(body, t) {
+      if (GOAL.posted === null) return null;
+      const op = body?.op;
+      if (op !== 'live' && op !== 'for') return null;
+      sync();
+      const b = ctx.bellOf(t), n = Number(body?.nation);
+      const q = PS.queueCheck(n, body, b, true);
+      if (!q.ok) return q;
+      const o = q.o;
+      let r = null;
+      if (op === 'live') r = ['build', 'train', 'harvest', 'muster', 'plot'].includes(o.do) ? ctx.liveAct(n, o, Math.floor(t), true) : null;
+      else if (o.do === 'vote') r = PACT.ended ? no('Over') : PS.voteCheck(n, o.to, b);
+      else if (o.do !== 'march') r = actAs(n, o, b, t, true);
+      return r && !r.ok ? r : null;
+    },
+    /**
+     * (room-order-checks, owner Q-OF-1 a) A room's refusal that came back as a bare code (the clock's nack carries no text,
+     * matchsync refusalOf): OrderCap gets its cap and its words here, from this world's own constant. Any other answer as it is.
+     */
+    explain(r) {
+      if (!r || r.ok || r.code !== 'OrderCap' || r.why) return r;
+      return { ...r, cap: ORDER_CAP, why: { en: PA.WHY.en.OrderCap({ cap: ORDER_CAP }), ja: PA.WHY.ja.OrderCap({ cap: ORDER_CAP }) } };
     },
     /** The order's name in the world's orders ('Pact:' + a known op). */
     orderName: body => (['hold', 'release', 'seat', 'live', 'for'].includes(body?.op)

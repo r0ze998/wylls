@@ -46,11 +46,13 @@ export function cleanOrder(cmd) {
  * (online-followups, D-verify-online-match-15) The answer to a guest's order the world refused, as the clock sends it back
  * and as the guest reads it: the world's code and — for a held seat's march — the turn its next march is taken
  * (seat-pace TooEarly / Cooldown), so the guest hears what a solo page hears instead of NoReply after the 6-second wait.
- * Nothing else crosses (no free text): a code that is not a plain word is BadData. → `{ok: false, code, nextMarchTurn?}`.
+ * Nothing else crosses (no free text): a code that is not a plain word is BadData. → `{ok: false, code, nextMarchTurn?, cap?}`.
  */
 export function refusalOf(r) {
   const code = typeof r?.code === 'string' && /^[A-Za-z]{1,32}$/.test(r.code) ? r.code : 'BadData';
-  return { ok: false, code, ...(Number.isSafeInteger(r?.nextMarchTurn) && r.nextMarchTurn >= 0 ? { nextMarchTurn: r.nextMarchTurn } : {}) };
+  return { ok: false, code, ...(Number.isSafeInteger(r?.nextMarchTurn) && r.nextMarchTurn >= 0 ? { nextMarchTurn: r.nextMarchTurn } : {}),
+    // (room-order-checks) OrderCap's cap (a small number); the asker's page puts the words to it (pactworld explain)
+    ...(code === 'OrderCap' && Number.isSafeInteger(r?.cap) && r.cap >= 1 && r.cap <= 1000 ? { cap: r.cap } : {}) };
 }
 
 /**
