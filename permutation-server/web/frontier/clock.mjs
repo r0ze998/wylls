@@ -309,6 +309,11 @@ export function pastWar(secs) {
   const left = warTurnsLeft();
   return left !== null && turnsFor(secs) > left;
 }
+/**
+ * (goal-countdown-words, owner r0ze 2026-12-16 12:40 Q-V773-1 (a)) pastWar for a count already in whole turns — a rival's
+ * "wins in 9 turns" on the War's goal card (demo/src/goalhud.mjs). False for 0, a non-whole number or null.
+ */
+export const pastWarTurns = n => Number.isInteger(n) && n > 0 && pastWar(n * BELL_SECS);
 
 /** mm:ss (or h:mm:ss) for a countdown; '0:00' when past. */
 export function countdown(secs) {

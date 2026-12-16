@@ -11,6 +11,7 @@
 //               the question) and "Keep looking".
 import { lang, inEachLang, fmtNum } from '../../../permutation-server/web/lang.mjs';
 import { setMatch, turnNo } from '../../../permutation-server/web/frontier/matchturn.mjs';
+import { pastWarTurns } from '../../../permutation-server/web/frontier/clock.mjs';
 import { decode } from '../../../permutation-server/web/frontier/fcodec.mjs';
 import { fromBase64 } from '../../../permutation-server/web/sdk/bytes.mjs';
 import { battleScene } from '../../../permutation-server/web/frontier/people/battle.mjs';
@@ -109,6 +110,8 @@ export const TEXT = {
     //  page's thousands separator — "2,308", as every other number of the page)
     // (Q-LP38-3 (a): at 0 turns left the rival's castles are all held long and its win is being judged — never "wins in 0 turns")
     rival: (n, k, need, left) => (left === 0 ? TEXT.en.rivalConfirming(n, need) : `Rival ${n}: ${k}/${need}${left !== null ? ` — wins in ${turnsEn(left)} if nothing changes` : ''}`),
+    // (goal-countdown-words, owner r0ze 2026-12-16 12:40 Q-V773-1 (a): a countdown longer than the war has left — words)
+    rivalLate: (n, k, need) => `Rival ${n}: ${k}/${need} — cannot win this way before the war ends`,
     others: 'Other nations',
     // (㉔-2 存在, owner r0ze 2026-11-30 Q-UX-2: opponents are never called "AI" during play — only the pre-join explainer
     //  may say who rules the villages; the wave is the rival nations', as the card's "Rival …" and "Other nations" lines)
@@ -296,6 +299,11 @@ export const TEXT = {
     lostExp: (who, hold) => `${who} held the unexplored marker for ${hold} turns before you did.`,
     warnExpPlanted: (n, hold) => `Warning: ${n} planted a claim on the unexplored marker. Held ${hold} turns, it wins. Take it from them.`,
     warnExpHalf: (n, left) => `Warning: ${n} has held the unexplored marker long: it wins in ${turnsEn(left)}.`,
+    // (goal-countdown-words, Q-V773-1 (a): the rival's win countdown is longer than the war has left — words, and no
+    //  "take it from them" / "unless you take one back": it cannot win this way in this war, clock.mjs pastWarTurns)
+    warnFullLate: (n, need) => `Warning: ${n} holds ${need} of ${need} flag castles, but it cannot win this way before the war ends.`,
+    warnExpPlantedLate: n => `Warning: ${n} planted a claim on the unexplored marker, but it cannot win this way before the war ends.`,
+    warnExpHalfLate: n => `Warning: ${n} has held the unexplored marker long, but it cannot win this way before the war ends.`,
     warnExpLost: (n, turn) => `Your host lost the unexplored marker to ${n} (turn ${turnNo(turn)}). Its count starts again.`,
     warnExpLeft: turn => `No host of yours holds the unexplored marker any more (turn ${turnNo(turn)}). Its count starts again.`,
     expPlantedOwn: (turn, hold) => `Your host planted your claim on the unexplored marker (turn ${turnNo(turn)}). Hold it ${hold} turns.`,
@@ -490,6 +498,7 @@ export const TEXT = {
     reinforce: n => `ここへ進軍：${n}の守りを増やす`,
     howto: '攻めるには：軍勢 → 進軍を開き、城の「ここへ進軍」を押します。',
     rival: (n, k, need, left) => (left === 0 ? TEXT.ja.rivalConfirming(n, need) : `ライバル ${n}：${k}/${need}${left !== null ? `（このままだと${left}ターン後に勝利）` : ''}`),
+    rivalLate: (n, k, need) => `ライバル ${n}：${k}/${need}（この戦争のあいだには、これでは勝てません）`,
     others: 'ほかの国',
     wave: (t, troops, lead = null) => { const size = Number.isFinite(lead) && lead !== troops ? `ほかの国の軍勢 約${num(troops)}兵・ライバル 約${num(lead)}兵` : `1軍勢 約${num(troops)}兵`; return t === 0 ? `ほかの国の次の攻撃の波：このターン（${size}）` : `ほかの国の次の攻撃の波まで ${t} ターン（${size}）`; },
     late: every => `ほかの国の波は ${every} ターンごとになり、毎回より大きくなります。`,
@@ -638,6 +647,9 @@ export const TEXT = {
     lostExp: (who, hold) => `${who}が先に、未踏の印を${hold}ターン守り切りました。`,
     warnExpPlanted: (n, hold) => `警告：${n}が未踏の印に旗を立てました。${hold}ターン守ると${n}の勝ちです。奪いに行きましょう。`,
     warnExpHalf: (n, left) => `警告：${n}が未踏の印を長く守っています。あと${left}ターンで${n}の勝ちです。`,
+    warnFullLate: (n, need) => `警告：${n}が旗の城を${need}つすべて持っています。ただ、この戦争のあいだには、これでは勝てません。`,
+    warnExpPlantedLate: n => `警告：${n}が未踏の印に旗を立てました。ただ、この戦争のあいだには、これでは勝てません。`,
+    warnExpHalfLate: n => `警告：${n}が未踏の印を長く守っています。ただ、この戦争のあいだには、これでは勝てません。`,
     warnExpLost: (n, turn) => `あなたの軍勢が未踏の印を${n}に奪われました（ターン ${turnNo(turn)}）。数え直しです。`,
     warnExpLeft: turn => `未踏の印を守るあなたの軍勢がいなくなりました（ターン ${turnNo(turn)}）。数え直しです。`,
     expPlantedOwn: (turn, hold) => `あなたの軍勢が未踏の印に旗を立てました（ターン ${turnNo(turn)}）。${hold}ターン守りましょう。`,
@@ -1725,7 +1737,7 @@ export function goalAlerts(prev, g, attacked = []) {
     const x = g.exploration, w = prev.exploration, hold = x.rules.holdBells;
     if (x.holder !== null && x.holder !== undefined && x.holder !== w.holder) {
       const bell = Number.isInteger(x.since) ? x.since : g.turn;
-      out.push(x.holder === g.player ? { key: `expP:${bell}`, kind: 'expPlanted', bell, hold, castle: null } : { key: `expR:${x.holder}:${bell}`, kind: 'expRival', nation: x.holder, bell, hold, castle: null });
+      out.push(x.holder === g.player ? { key: `expP:${bell}`, kind: 'expPlanted', bell, hold, castle: null } : { key: `expR:${x.holder}:${bell}`, kind: 'expRival', nation: x.holder, bell, hold, left: Math.max(0, hold - (x.held ?? 0)), castle: null });
     }
     // (Q-LP64-1 (a), owner r0ze 2026-12-06 00:01: the notice names the turn the RECORD says the hold ended — its own
     //  `lost` entry for the player — not the turn the page noticed it (the judge runs ~2 turns behind), so it reads, and
@@ -2013,6 +2025,12 @@ export function sinceLines(ended, g, t = T()) {
 export const ASKS = new Set(['near', 'full', 'ecoNear', 'expRival', 'ecoTaken']);
 /** The rival-race warnings that get the player's "what you can do now" line. */
 export const RACES = new Set([...ASKS, 'expHalf']);
+/**
+ * (goal-countdown-words, owner r0ze 2026-12-16 12:40 Q-V773-1 (a)) Whether a rival's win warning counts down longer than
+ * the war has left (clock.mjs pastWarTurns: = turns left stays a number, +1 is words) — said "cannot win this way before
+ * the war ends", without the push to take it back and without the "what you can do now" tail. Never outside the War.
+ */
+export const lateWin = a => !!a && (a.kind === 'full' || a.kind === 'expHalf' || a.kind === 'expRival') && pastWarTurns(a.left);
 /** Whether `can` (hud/outlook.mjs answerOf, plus `own`) has nothing to answer a race with: no host, no reserve to form one. */
 export const unanswerable = can => !!can && can.hosts === 0 && !(can.reserve >= 100);
 /**
@@ -2059,9 +2077,9 @@ export function retellFeed(feed, n) {
  * the player can answer with now (Q-LP44-3 (a), playerCan); `tail` false leaves out its line (alertsNotice adds it once).
  */
 export function alertNotice(a, can = null, { tail = true } = {}) {
-  const fact = ASKS.has(a.kind) && unanswerable(can);
+  const fact = ASKS.has(a.kind) && unanswerable(can), late = lateWin(a);
   const words = inEachLang(() => {
-    const w = alertWords(a, fact), more = tail && RACES.has(a.kind) ? canWords(can) : '';
+    const w = alertWords(a, fact), more = tail && RACES.has(a.kind) && !late ? canWords(can) : '';
     return more ? `${w}${lang() === 'ja' ? '' : ' '}${more}` : w;
   });
   const at = a.castle ? { p: a.castle.p, q: a.castle.q, tile: a.castle.tile } : {};
@@ -2073,6 +2091,7 @@ export function alertNotice(a, can = null, { tail = true } = {}) {
 /** A warning's own sentence in the current language; `fact`: the no-ask form (Q-LP44-3 (a)). */
 function alertWords(a, fact = false) {
   const t = T(), cn = a.castle ? t.castle(nationName(a.castle.nation)) : '';
+  if (lateWin(a)) return a.kind === 'full' ? t.warnFullLate(nationName(a.nation), a.need) : a.kind === 'expHalf' ? t.warnExpHalfLate(nationName(a.nation)) : t.warnExpPlantedLate(nationName(a.nation));
   if (fact) {
     if (a.kind === 'near' || (a.kind === 'full' && a.left === null)) return t.warnNearFact(nationName(a.nation), a.k, a.need);
     if (a.kind === 'full') return t.warnFullFact(nationName(a.nation), a.need, a.left);
@@ -2137,7 +2156,7 @@ export function alertsNotice(list, can = null) {
   const attAll = () => inEachLang(() => { const t = T(); return t.warnAttackedAll(att.map(x => [t.castle(nationName(x.castle.nation)), x.bell, Number.isFinite(x.left) ? x.left : null, x.by?.length ? x.by.map(nationName).join(' + ') : null])); });
   // (Q-LP44-3 (a): the player's "what you can do now" once, after all of them)
   const ns = as.filter(a => !many || a.kind !== 'attacked' || a === att[0]).map(a => (many && a === att[0] ? { ...alertNotice(a), words: attAll() } : alertNotice(a, can, { tail: false }))), words = {};
-  const more = as.some(a => RACES.has(a.kind)) ? inEachLang(() => canWords(can)) : null;
+  const more = as.some(a => RACES.has(a.kind) && !lateWin(a)) ? inEachLang(() => canWords(can)) : null;
   for (const l of Object.keys(ns[0].words)) words[l] = [...ns.map(n => n.words[l]), ...(more?.[l] ? [more[l]] : [])].join(l === 'ja' ? '' : ' ');
   return { ...ns[0], id: `dg:${as.map(a => a.key).join('+')}`, text: words[lang()] ?? words.ja, words, demoGoal: as.map(a => a.kind).join('+') };
 }
@@ -2526,7 +2545,7 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
     const items = castleRows(m, t, composing, alertAt, now, guards);
     // (Q-LP38-1 (a): after a result no rival "wins in N" line and no march advice — the result line stands instead;
     //  Q-LP38-3 (a): a rival whose castles are all held long is being judged, said as the player's own "confirming")
-    const rivals = m.result ? '' : m.rivals.slice(0, 3).map(r => `<p class="dg-rival"${r.long >= m.need ? ' data-dg-rival-confirming="1"' : ''}>${esc(r.long >= m.need ? t.rivalConfirming(nationName(r.nation), m.need, r.confirmIn ?? null) : t.rival(nationName(r.nation), r.captured, m.need, r.left))}</p>`).join('');
+    const rivals = m.result ? '' : m.rivals.slice(0, 3).map(r => `<p class="dg-rival"${r.long >= m.need ? ' data-dg-rival-confirming="1"' : ''}>${esc(r.long >= m.need ? t.rivalConfirming(nationName(r.nation), m.need, r.confirmIn ?? null) : pastWarTurns(r.left) ? t.rivalLate(nationName(r.nation), r.captured, m.need) : t.rival(nationName(r.nation), r.captured, m.need, r.left))}</p>`).join('');
     // (fix-rwp, owner Q-RWP-1 (a): once the result screen was closed, the card offers it again — `reopen`, below)
     const ended = m.result ? `<p class="dg-ended" role="status" data-dg-ended="${esc(m.result.state)}"${m.result.timeout ? ' data-dg-ended-timeout="1"' : ''}>${esc(m.result.timeout ? t.war.ended(warFirstWords(m.result, m.player, t).names, m.result.rank === 1) : t.ended(m.result.state, t.raceWith(m.result.nations.filter(n => n !== m.player).map(nationName))))}</p>` : '';
     // (fix-loop41, loop-play41 nit-1: with more than one path the result line stands above them all, not under "Flag castles")
