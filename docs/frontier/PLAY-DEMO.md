@@ -406,6 +406,17 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
     (k counts the castles it holds now). Once the last of them is held long the line says "Rival (nation) has held 3 —
     the result comes in 2 turns" ("next turn", "this turn") until the result screen, about 3 turns later (the old "in a
     few turns" only when the world does not say its judgement's turn);
+  - **In the War, a count longer than the war says words** (#773 vln-followups, #775 goal-countdown-words,
+    leader-countdown-words; owner Q-VLN-4 (a), Q-V773-1 (a), Q-V775-1 (a)): when a rival's turns to a win are more than the
+    turns the war has left (read from the same goal record, not the page's turn chip, which can run a few turns behind),
+    the card says "Rival Dunmar: 3/3 — cannot win this way before the war ends" and its warnings drop "take one back".
+    The same rule holds on the rest of the War screen: the card's "Who is close to a win" strip says "‼ Dunmar 3/3 · cannot
+    win this war" (a dimmed badge) instead of "about to win · 21 turns left"; the top banner says "Dunmar cannot win by the
+    flag castles before the war ends" with its progress ("3/3") instead of "wins by the flag castles in 21 turns / Stop the
+    leader", in the amber "near" dress, and a betrayal's banner comes before it; the next-step button does not raise
+    "Dunmar is close to winning"; the map's toothed ring over the rival's castles stays but its turns-left disc is not
+    drawn (no number, no "!"). A count equal to the turns left stays a number and keeps its push ("Stop the leader",
+    the urgent next step). Your own "You win by … in N turns" follows the same rule. Outside the War nothing changes;
   - "Next rival attack wave in N turns (rival hosts about 100; their leader about 120)" ("in 1 turn"; "this turn" when the
     wave is due now): the other nations' hosts of that wave and your rival leader's, which marches 20 % more (owner
     Q-BH7-2 (b), fix-bh7). Once both are at the 30,000 cap it reads "(about 30,000 troops a host)".
