@@ -231,7 +231,7 @@ export function render(FS) {
   const turns = [];
   for (const r of rows) { const t = turns[turns.length - 1]; if (t && t.bell === r.bell) t.rows.push(r); else turns.push({ bell: r.bell, rows: [r] }); }
   const first = turns.slice(0, TURNS_SHOWN), rest = turns.slice(TURNS_SHOWN);
-  return html`<section class="vcard chronicle-card" aria-labelledby="chronicle-title" data-filter="${filter}">${cardHead({ id: 'chronicle-title', ic: 'quill', title: L`年代記`, sub: L`この世界で起きたことの記録。行を押すとその場所へ移ります` })}
+  return html`<section class="vcard chronicle-card" aria-labelledby="chronicle-title" data-filter="${filter}">${cardHead({ id: 'chronicle-title', ic: 'quill', title: L`年代記` })}
     ${line}${seg}${rows.length ? html`<ol class="chron">${first.map(t => turnBlock(t.bell, t.rows))}</ol>
     ${rest.length ? fold('chron-old', L`それより前の記録（${fmtNum(rest.reduce((a, t) => a + t.rows.length, 0))}）`, html`<ol class="chron">${rest.map(t => turnBlock(t.bell, t.rows))}</ol>`) : ''}`
     : html`<p class="muted">${L`この絞り込みに当たる記録はまだありません`}</p>`}</section>`;

@@ -62,6 +62,7 @@ test('potCourse: before the result — the time-up ranking\'s first, its split, 
   const none = B.potCourse({ ...g, progress: [], pact: { pacts: [] } });
   assert.deepEqual(none.leaders, []);
   assert.equal(B.courseText(none, { l: 'en', name }), 'On course: nobody yet');
+  assert.equal(B.courseHtml(none, { l: 'en', name }), '', 'no line while nobody is on course (ui-trim-1217, owner r0ze 2026-12-17)');
   const tie = B.potCourse({ ...g, progress: [{ nation: 0, captured: 2, capturedLong: 2 }, { nation: 5, captured: 2, capturedLong: 2 }], pact: { pacts: [] } });
   assert.deepEqual(tie.leaders, [0, 5]);
   assert.equal(B.courseText(tie, { l: 'en', name }), 'On course: Aster and Fjord, 50 each');
@@ -245,8 +246,14 @@ test('the page: goalhud asks the box for its second line; the result screen\'s p
   const g = w.live.goal(), m = cardModel(g);
   // without the war's chunk: Pot PR 1's line exactly
   assert.match(cardHtml(m, TEXT.en), /<\/header><p class="dg-pot" data-pot="open"[^>]*>[^<]*<\/p><p class="dg-war-top"/);
-  // with it: the box's second line right under the prize line
-  m.potCourse = B.courseHtml(B.potCourse(g), { l: 'en', name, me: g.player });
+  // with it: the box's second line right under the prize line — ui-trim-1217, owner r0ze 2026-12-17: only once somebody is on course (at turn 5
+  //  nobody is: no line at all), so the line is checked with the course of a later turn
+  const c5 = B.potCourse(g);
+  if (!c5.leaders.length) { assert.equal(B.courseHtml(c5, { l: 'en', name, me: g.player }), ''); w.turns(30); }
+  const g2 = w.live.goal(), c = B.potCourse(g2);
+  assert.ok(c.leaders.length > 0, 'somebody is on course by turn 35');
+  Object.assign(m, cardModel(g2));
+  m.potCourse = B.courseHtml(c, { l: 'en', name, me: g2.player });
   assert.match(cardHtml(m, TEXT.en), /<\/header><p class="dg-pot" data-pot="open"[^>]*>[^<]*<\/p><p class="dg-pot dg-pot-course" data-pot="course"[^>]*>On course: [^<]*<\/p><p class="dg-war-top"/);
   const gh = src('goalhud.mjs');
   assert.match(gh, /const potCourseOf = t => globalThis\.__wyllsPotBox\?\.courseHtml\?\.\(t === TEXT\.en \? 'en' : 'ja'\);/);

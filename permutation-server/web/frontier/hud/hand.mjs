@@ -408,7 +408,7 @@ function trainPop(FS, model) {
       <span class="pop-total">${costChips(d.cost, model.m.have)}</span>
       <button type="button" class="btn primary pop-go" data-act="train" data-unit="${d.unit}" data-n="${d.n}" ${raw(why ? 'aria-disabled="true"' : '')}>${icon('helmet')}${L`${who} を訓練する`}</button>
     </div>
-    <p class="pop-line${why ? ' pop-why' : ''}">${why ?? L`訓練はすぐに終わり、兵は控えに入ります。`}</p>`;
+    ${why ? html`<p class="pop-line pop-why">${why}</p>` : ''}`;
 }
 
 /** The draft of a new host: `{unit, troops, max, tile (null: the village's own tile)}`: the whole reserve of the kind by default. */

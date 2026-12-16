@@ -189,15 +189,16 @@ const STATE_RANK = { full: 0, near: 1, ok: 2 };
 export function renderStrip(tokens, open = null, max = tokens.length) {
   const all = tokens.length > max;
   const shown = all ? [...tokens].sort((a, b) => STATE_RANK[a.state] - STATE_RANK[b.state] || tokens.indexOf(a) - tokens.indexOf(b)).slice(0, max) : tokens;
-  // (some are left out: the last one shown carries how many more there are, and every one opens them all; a strip
-  // never ends in half a token. 「ほか 3」, not 「+3」: beside a stock, a plus read as three more of it, 07-HUD-TEXT-FX)
+  // (some are left out: every one opens them all; a strip never ends in half a token. ui-trim-1217, owner r0ze 2026-12-17:
+  // no 「ほか 3」 count badge — a phone's one token keeps only the list mark that says a press opens the rest; the count
+  // stays in the button's name for a screen reader)
   const more = all ? tokens.length - shown.length : 0;
   return shown.map((r, i) => html`<button type="button" class="res res-${r.state}" data-act="res-open" data-r="${all ? '*' : r.resource}" data-res="${r.resource}" aria-expanded="${open === (all ? '*' : r.resource) ? 'true' : 'false'}" aria-haspopup="dialog" title="${resourceTitle(r)}" aria-label="${all ? L`${resourceTitle(r)} · ほか ${fmtNum(tokens.length - max)} 種` : resourceTitle(r)}">
     ${icon(RESOURCE_ICON[r.resource] ?? 'crate', `res-ic res-c-${r.resource}`)}
     <span class="res-val">${fmtNum(r.value)}</span><span class="res-short" aria-hidden="true">${shortNum(r.value)}</span>
     ${r.landPerHour > 0 ? html`<span class="res-rate res-rate-land">${L`${signedNet(r.perHour)}/時`}${landPart(r)}</span>` : r.perHour !== 0 ? html`<span class="res-rate">${L`${signedResourceRate(r.perHour)}/時`}</span>` : ''}
     ${r.state === 'full' ? html`<span class="res-flag">${L`満杯`}</span>` : r.state === 'near' && !pastWar(r.fullIn) ? html`<span class="res-flag">${span(r.fullIn)}</span>` : ''}
-    ${more > 0 && i === shown.length - 1 ? html`<span class="res-more-n" aria-hidden="true"><span class="res-more-w">${L`ほか ${fmtNum(more)}`}</span><span class="res-more-s">${icon('list', 'res-more-ic')}${fmtNum(more)}</span></span>` : ''}
+    ${more > 0 && i === shown.length - 1 ? html`<span class="res-more-n" aria-hidden="true"><span class="res-more-s">${icon('list', 'res-more-ic')}</span></span>` : ''}
   </button>`);
 }
 
@@ -379,7 +380,7 @@ export function renderNextRow(next) {
   if (!next) return '';
   const lead = next.short ?? next.title;
   const press = next.label && next.label !== lead ? next.label : '';
-  const more = !press && next.more > 0 ? html`<span class="todo-n">${L`ほか ${fmtNum(next.more)}`}</span>` : '';
+  const more = '';   // (ui-trim-1217: no 「ほか N」 count badge)
   // (with a kicker, the count of other things rides its line: the press keeps the row's whole width, which on a phone in
   // English was cut to 「Choose where to …」)
   return html`<div class="next-row next-${next.kind}">

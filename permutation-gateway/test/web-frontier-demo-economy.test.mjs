@@ -234,7 +234,9 @@ test('the card and the result screen say the great work in EN and JA (never "sea
     const w = typeof v === 'function' ? v('X', 1, 2) : typeof v === 'object' ? JSON.stringify(v) : v;
     assert.doesNotMatch(String(w), /\bAI\b|ＡＩ/, `no "AI" in play (Q-UX-2): ${l}.${k}`);
   }
-  for (const k of ['anyRule3', 'ecoTitle', 'ecoRule', 'ecoRaidRule', 'ecoBlocked', 'ecoSend', 'wonEco', 'lostEco', 'warnEcoNear', 'warnEcoTaken', 'tookCaravan', 'ecoNote']) assert.ok(TEXT.en[k] && TEXT.ja[k], `EN and JA for ${k}`);
+  for (const k of ['anyRule3', 'ecoTitle', 'ecoRule', 'ecoRaidRule', 'ecoBlocked', 'ecoSend', 'wonEco', 'lostEco', 'warnEcoNear', 'warnEcoTaken', 'tookCaravan', 'demoNote']) assert.ok(TEXT.en[k] && TEXT.ja[k], `EN and JA for ${k}`);
+  // (ui-trim-1217, owner r0ze 2026-12-17: "in this demo … only counts" once at the card's end, and the caravan rule once — ecoRaidRule)
+  assert.equal(TEXT.en.ecoNote, undefined); assert.equal(TEXT.en.ecoRoads, undefined);
   for (const k of Object.keys(TEXT.en.ecoRefused)) assert.ok(TEXT.ja.ecoRefused[k], k);
   // warnings: a rival crossing 75 %; the player's caravan taken (warning); a rival caravan taken by the player's host (success)
   const prev = { ...g, economy: { ...g.economy, sites: sites.map(x => ({ ...x, share: x.nation === 5 ? 0.7 : x.share })), recent: [] } };

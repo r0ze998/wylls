@@ -268,7 +268,7 @@ test('the WASM planner, the earliest bell and `reachable` feed the composer and 
   assert.match(String(incomingScreen.render({ incoming: w, holdings: [{ p: d.p, q: d.q, site: 2, tier: 1 }] })), /ターン 16 に、[^<]+の町へ最大 1 の軍勢/, 'the village by its name');
   assert.doesNotMatch(warned, /第\d+鐘|州 -?\d|秘密|わかりません/);
   assert.match(String(incomingScreen.render({ incoming: null })), /ルールを読み込めていないため、来襲の恐れを調べられません。/);
-  assert.match(String(incomingScreen.render({ incoming: [] })), /届きそうな他国の軍勢は出ていません/);
+  assert.match(String(incomingScreen.render({ incoming: [] })), /接近中の敵なし/);   // (ui-trim-1217, owner r0ze 2026-12-17: the no-threat line shortened)
   setLang('en');
   assert.match(String(incomingScreen.render({ incoming: w })), /On turn 16, up to 1 host \(5,000 troops\) may arrive (at|in|on) the [^<]+\. Where they are going is sealed\./);   // (wave 3: a place inside a sentence takes its article and its preposition)
   assert.match(String(incomingScreen.render({ incoming: [{ ...w[0], hosts: 3 }] })), /up to 3 hosts/);

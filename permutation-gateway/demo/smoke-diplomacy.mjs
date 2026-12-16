@@ -197,7 +197,7 @@ check(!/season|シーズン|\bAI\b/i.test(dipPart), 'the council part never says
 check((await page.locator(`#demo-goal [data-dg="vote"][data-n="${opt.nation}"]`).count()) === 0, 'no button to vote for one\'s own nation');
 // (fix-dip Q-VDIP-1 b: the card names the castle rival that never votes for the player)
 const voteRule = (await page.locator('#demo-goal [data-dg-dip-voterule]').textContent().catch(() => '')) ?? '';
-check(JA ? /（城のライバル）は、あなたには票を入れません。.*\+6.*\+12/.test(voteRule) : /, your castle rival, never votes for you\..*\+6.*\+12/.test(voteRule), `the card's vote rule: "${voteRule}"`);
+check(voteRule === '', `no vote-rule sentence on the card (ui-trim-1217: the council is one line with its win condition): "${voteRule}"`);
 /** fix-council-text (D-docs-diplo-2): the card's council rule line says when the council really meets — the first
  *  `firstSession` turns after the village, then every `sessionEvery` (the world's own numbers) — and fits the card. */
 async function councilRuleLine(rules) {

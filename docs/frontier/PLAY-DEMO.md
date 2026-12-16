@@ -72,7 +72,7 @@ shares and lowers the breaker's record, which the AIs also weigh.
 
 **Prize box, share lines and the prize's flow** (Pot PR 4; `demo/src/potbox.mjs`): under the prize line the goal card says
 who is on course to receive the prize if the war ended now ("On course: Aster 65 → Borealis 35 (35%)", from the time-up ranking
-and the alliances standing now). On the map an alliance line is thin at 20%, normal at 35% and thick at 50%; when it is
+and the alliances standing now; no line while nobody is on course, ui-trim-1217). On the map an alliance line is thin at 20%, normal at 35% and thick at 50%; when it is
 betrayed the share tag snaps off with the broken line. On the result screen, "Where the prize went" shows the prize going
 to the winner, then each share going to its ally (Skip shows the end; with reduced motion it shows the end at once).
 **On a phone the War's goal card starts as one row** (phone-goalcard-village, owner Q-VBOT-2 (a); `demo/src/goalhud.mjs`
@@ -87,7 +87,7 @@ War every other nation's flag wears an ivory half-mask, and its card shows only 
 alliances it kept and its matches played ("92% · 24 matches"; a seat with no matches shows "0 matches" and no rate).
 The record is a seeded past (the same war, the same numbers) plus this war's alliances as they end, so a betrayal
 lowers the betrayer's rate at once; your own seat stays at 0 matches until the war is over. At the end the masks come
-off: the nations you pinned turn first and your ally last, then "Alliance record, turn by turn" shows each seat's rate
+off: the nations you pinned turn first and your ally last, then "Alliance record, turn by turn" (folded: press it to open, ui-trim-1217) shows each seat's rate
 before and after (one match more), and the timeline tells the prize's story — each alliance's share, the shares void at
 a betrayal (with the betrayer's rate), and who won the prize from Wylls and the shares passed on.
 **Your result and the result card** (Pot PR 6; `demo/src/sharecard.mjs`): under the prize's flow a "Your result" box
@@ -107,7 +107,7 @@ scaled." (another winner's by its name) — the rule itself is unchanged: the pr
 winner may keep 0 of the prize. The diplomacy card never stands taller than the screen: it scrolls inside with Close in sight, and
 on a phone held sideways (667x375) it is wider, so an alliance can be offered there too. The War tag's tooltip reads
 "A free practice war that runs in your browser." On a phone the next-step button shows its whole label on two lines
-with the count as "+4", and when a world council decides the match its banner stands at the bottom edge, off the
+(no count of the other things waiting on any screen since ui-trim-1217: a long press lists them), and when a world council decides the match its banner stands at the bottom edge, off the
 result headline.
 Japanese: [PLAY-DEMO.ja.md](PLAY-DEMO.ja.md). How the demo is built and hosted: [permutation-gateway/demo/README.md](../../permutation-gateway/demo/README.md).
 
@@ -298,7 +298,6 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
     "Dunmar — Flag castles: 2/3 held long (3 captured)", "Aster (you) — Science: 1/3 techs", "Borealis — World council: chosen 1/2 in a row", "Ember — no progress". (The
     other forms: "Exploration: held the marker 34/65 turns". A nation's council standing at the end is its councils in
     a row only; who would vote for whom is not counted after the result.)
-  - Under it: "Keep looking: the rival nations stay stopped as they are now."
 - **After the result** (#373, #388; owner r0ze 2026-11-30 Q-LP38-1 (a), Q-V373-1 (a)):
   - "Play again" starts a new world at once. "Keep looking" closes the screen and leaves the finished world on the map.
     A reload shows the result screen again. With a keyboard, the screen opens with the focus on "Keep looking" (on a
@@ -405,7 +404,7 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   give it up: you keep it until another nation's host is the lone survivor there.
 - **The goal card** is at the top left. It is folded to one line on a phone; press "Show" to open it. Right after you
   join on a phone it is one strip (the progress and "Show"; the title comes back later) and the camera keeps your village
-  between it and the sheet, until you press "Show" or touch the map; the notices ("Your village is placed", the turn's
+  between it and the sheet, until you press "Show" or touch the map; the notices (your village's "… was founded · Show", the turn's
   summary) wait until you put the "First village" sheet away (owner r0ze 2026-12-10 Q-LP86-1 (a)). Its first part,
   "Flag castles", shows:
   - "Castles held long: k / 3 (captured now: n)": k is what the win counts (castles of other nations you hold that have
@@ -511,7 +510,8 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   are as described below. On a phone, the guide row under the village plate is unchanged (it can still show a "Looking
   ahead" button such as "Build: Mine (best tile)" while the guide says "Open the build list", owner Q-LP45-1 (a); asked
   again as Q-FLP85A-2).
-- **Looking ahead** (owner Q-LP44-1 a; in the "While you wait" panel). Between orders the panel says what
+- **Looking ahead** (owner Q-LP44-1 a; in the "While you wait" panel — which is not shown at all while nothing is
+  being waited for, ui-trim-1217). Between orders the panel says what
   limits your next 200 troops (of the kind of your first host; Spearmen without one) and when: "Next 200 Spearmen: Food 81/120 · Ore 45/40 ✓ · Gold 155/20 ✓ — ready about turn 95."
   (no line while a host can march now; "— you can train them now." when every store already covers them; "not at your
   village's output now" when a short store does not grow), the
@@ -638,18 +638,18 @@ that favour science. The header shows "Techs k/3".
   each Library adds 3)"); each **Library** (village → Build) adds 3 an hour. Each tech row has **"Contribute N"**: one
   press gives N science (what your village holds, up to what is left to pay). Contributed science does not come back.
   The card says what happened ("You contributed 7 science to Masonry. Your nation learned Masonry.").
-- **How to start** (recs-lp41-43, owner Q-LP41-2 b). Until you contribute anything, the part says "How to start: build a
-  Library (+3 science an hour), then contribute your village's science here." with a **"Build a Library (best tile)"**
-  button that builds one on the best tile at once (§5a; owner Q-BI3-1 (a)).
+- **Build a Library** (recs-lp41-43, owner Q-LP41-2 b). Until you contribute anything, the part shows a **"Build a
+  Library (best tile)"** button that builds one on the best tile at once (§5a; owner Q-BI3-1 (a)); since ui-trim-1217
+  it has no "How to start: …" sentence before it.
 - **Waiting loses nothing** (owner Q-LP44-2 c). Science grows on its own, and one press gives all your village holds, so
-  pressing every turn gains nothing; each other nation that learns a tech first makes it 20 % cheaper. From your first
-  village until the game has a result, the card says so ("Your
-  science grows on its own (+1.8 a turn). Nothing is lost by waiting: …"), and "While you wait" → **Looking ahead** says
+  pressing every turn gains nothing; each other nation that learns a tech first makes it 20 % cheaper. The card no longer
+  says so in a sentence (ui-trim-1217); "While you wait" → **Looking ahead** says
   when the next tech is in reach ("Science: 34 in your village (+1.8 a turn). Next tech (Masonry, 48 to go): about turn
   127. …"; "within reach now (one press of Contribute)" when your village already holds enough, "not at your village's
   output now" when it makes no science). Measured: one press a tech wins at turn ~85 with 3 presses, a press every turn at ~91 with 29
   (reports/paths-balance-2 §D, reports/paths-balance-4).
-- **In this demo a tech only counts toward the win**: its effect (food +10 %, build time −10 %, …) is not applied.
+- **In this demo a tech only counts toward the win** (the goal card says this once, at its end, for every path:
+  ui-trim-1217): its effect (food +10 %, build time −10 %, …) is not applied.
 - **The rivals.** **Borealis and Ember favour science.** Each starts with one extra Library and, every turn, contributes
   its village's science (5 or more at a time) to the open tech with the least left to pay. Your own nation's village
   never does. The card lists them ("Rival Borealis (science): 2/3 techs") and warns when a rival knows 2 of the 3 techs
@@ -679,9 +679,9 @@ caravans and the rivals' works. The header shows "Work N%".
   lacks most (as a share of its cost) first, never more than the work still lacks after the caravans already on the
   road — and the caravan walks the shortest road to the site, 3 tiles a turn, in plain sight (a small cart in your
   colour with a ★ and a gold rim). At most 2 of your caravans are on the road at once. On arrival its whole cargo goes into the work.
-  Lumber camps and Quarries (village → Build) make the materials. Until your first caravan, the part says "How to start:
-  build a Lumber camp and a Quarry (wood and stone), then send caravans from here." with a **"Build a Lumber camp or
-  Quarry"** button that opens your village's building cards (recs-lp41-43, owner Q-LP41-2 b).
+  Lumber camps and Quarries (village → Build) make the materials. Until your first caravan, the part shows a **"Build a Lumber camp or
+  Quarry"** button that opens your village's building cards (recs-lp41-43, owner Q-LP41-2 b; no "How to start: …"
+  sentence since ui-trim-1217).
 - **Raids.** A caravan that passes **within 1 tile of a rival host of 50 troops or more** is **taken**, unless a host
   of your own nation (50 or more) stands within 1 tile of that place too. A host on the march raids nothing. The
   raider's village keeps half of the cargo; the rest is lost. Taken cargo never counts for the work.
@@ -823,8 +823,8 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
   wins by the council: most council-50 ties are 2 real votes against 2, under the 3.) Chosen at **2 councils in a row**, it wins — so the earliest diplomacy win is turn 80, level
   with the marker's 81. A council that chooses another nation, or nobody, starts the count again.
   **Only one nation can win** by the council; the nations that voted for it win nothing.
-  - The card's own rule line says it the same way: "The world council first meets 50 turns after you found your
-    village, then every 30 turns. …" (fix-council-text, #440). The line under it counts down: "Your favour: 12. Next
+  - The card's own rule is one line since ui-trim-1217: "Chosen by the world council 2 times in a row wins (it needs
+    votes from at least 3 of the other five nations)." The line under it counts down: "Your favour: 12. Next
     council in 37 turns."
 - **Your vote.** Under "Your vote" the card has one button per other nation ("Vote Cinder") and "Abstain". You abstain
   until you press one ("You abstain at the next council." / "At the next council you vote for Cinder."); the choice
@@ -881,8 +881,7 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
   council met now — "Cinder: +7 · would vote for you", "Dunmar: -3 · would vote for nobody" — and sums it up: "If the
   council met now, 2 of 5 nations would vote for you (3 needed)."
   **Nations you attack like you less** — −1 for every 25 troops they lose to you and −12 for each flag castle you take
-  from them, counted over the last 60 turns; aid wins them back (owner Q-LP49-3 (a): the card says "Nations you attack
-  like you less: …. Aid wins them back."). An attacked nation still votes for you once it likes you enough again (loop-play49:
+  from them, counted over the last 60 turns; aid wins them back (owner Q-LP49-3 (a); the card no longer explains it in a sentence since ui-trim-1217). An attacked nation still votes for you once it likes you enough again (loop-play49:
   Aster at +20 after you took its castle), so the castles and the council pull against each other.
 - **Chosen once.** "The council chose your nation last time (1/2). Chosen once more, you win." — or, for a rival, "The
   council chose Aster last time (1/2). Chosen once more, it wins." The last councils stay listed ("Turn 80: the council
@@ -971,8 +970,9 @@ pill in the top bar; on a phone it is the row of the bottom plate. On a phone th
 hand bar (Build, Train, Form) is open; after an order you started from the guide's row (its Train, Form or Build), the
 hand bar closes by itself, so the next step shows (Q-LP38-2 a). Its six steps:
 
-1. **"Nation and village"**: press "Choose a nation", pick one and press "Join (nation)". When your first village stands, a notice says
-   "Your village is placed" (fix-lp83; before, only "Done."). The pick screen says "Pick a
+1. **"Nation and village"**: press "Choose a nation", pick one and press "Join (nation)". When your first village stands, one notice says
+   so: "… was founded · Show" (ui-trim-1217: the order's own "Confirming your village…" / "Your village is placed" no
+   longer stand above it in the demo). The pick screen says "Pick a
    nation to start. To win, hold 3 flag castles of other nations for 20 turns each, before a rival nation does.",
    followed by "Win by ONE path before any rival nation does: the flag castles, science, the great work, the
    unexplored marker, or the world council." Every screen size says both (on a 375 px phone they stand in the nations sheet; fix-loop41,
@@ -1519,7 +1519,7 @@ no nation's). In this world no nation makes a pact, so every other nation is hos
 The **"Relations"** button stands right beside "Travelers": the two move together, on open map only ("Relations · 2
 fighting you" while two nations are fighting yours; recs-lp41-43, owner Q-LP42-2 b). It opens a card: your nation and
 always your own villages, pacts (none here), every hostile nation — the ones fighting you now first — with the villages
-of theirs the map shows now ("none of their villages on screen now" when it shows none), then the neutral camps and
+of theirs the map shows now (nothing more when it shows none), then the neutral camps and
 travelers. "Fighting you" counts every province the page has read, not only the screen (owner Q-LP42-1 a). "Marks on
 the map" at its foot explains the four marks. Tapping another nation's village shows the same mark and word (Hostile /
 Ally) beside its nation in the selection sheet (owner Q-LP42-3 a). Nothing in the card is saved. On a sideways phone
@@ -1639,10 +1639,10 @@ changes (`demo/src/bgmhud.mjs`):
 
 Code: `permutation-server/web/frontier/app.mjs:5517`–`5521` (the keys), `hud/minimap.mjs:24`–`25` (the four views),
 `app.mjs:4228` (the number in the tooltip), `app.mjs:5495`–`5516` (Escape), `app.mjs:3448`–`3449` (the speaker's name),
-`app.mjs:4599` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3744`
-(`sayFeed`) and `hud/feed.mjs:468` (`said`), `app.mjs:891` (`syncMotionClass`) and `frontier.css:915`,
-`permutation-gateway/demo/src/goalhud.mjs:2793`–`2868` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2913` (`revealInCard`), `goalhud.mjs:3053` (`resultClosedFocus`), `goalhud.mjs:3092` (`resultKeys`),
+`app.mjs:4645` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3790`
+(`sayFeed`) and `hud/feed.mjs:468` (`said`), `app.mjs:918` (`syncMotionClass`) and `frontier.css:915`,
+`permutation-gateway/demo/src/goalhud.mjs:2917`–`2992` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:3037` (`revealInCard`), `goalhud.mjs:3177` (`resultClosedFocus`), `goalhud.mjs:3216` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:300` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:1039`–`1038` (the drawer
 write that calls them).

@@ -83,7 +83,7 @@ const CSS = `
 #demo-result .dw-mrep{font-weight:700}
 #demo-result .dw-mpin{opacity:.8;font-style:italic}
 #demo-result .dw-rep{font-weight:700;color:#1f4d44;font-variant-numeric:tabular-nums}
-#demo-result .dw-rnote{margin:0 0 6px;font-size:13px;opacity:.85}
+#demo-result .dw-rdet>summary{cursor:pointer;list-style:none}#demo-result .dw-rdet>summary::-webkit-details-marker{display:none}#demo-result .dw-rdet>summary::before{content:"▸ ";color:#1f4d44}#demo-result .dw-rdet[open]>summary::before{content:"▾ "}#demo-result .dw-rdet>summary h3{display:inline}#demo-result .dw-rdet[open]>summary{margin-bottom:4px}
 #demo-result .dw-rlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px;font-size:12.5px}
 #demo-result .dw-rlist li{display:grid;grid-template-columns:12px minmax(60px,1fr) 150px;grid-template-rows:auto auto;column-gap:6px;align-items:center}
 #demo-result .dw-rlist li.dw-mine b{text-decoration:underline}

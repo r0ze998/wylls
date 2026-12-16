@@ -6,7 +6,7 @@
 //             path rows with their leaders, the guards' countdown)
 //   guards    the clock moved to T41: the strip says the castle guards have left
 //   win       the clock moved on until a path decides the match: the result screen (no "real world" line in the war)
-//   timeout   `?war-rules=` with numbers no path reaches (a measurement query): the match ends at T75 — "Time's up — 1st …"
+//   timeout   `?war-rules=` with numbers no path reaches (a measurement query): the match ends at T75 — "Time's up" / "1st …"
 // Every part: no crypto words on the war's card and result screen, no request off the static host, no console/page error.
 //
 //   node solo-war-p1-check.mjs [--dir dist] [--port 0] [--lang en|ja] [--width 1440 --height 900] [--nation 2] [--shots DIR] [--only strip,guards,win,timeout]
@@ -141,7 +141,8 @@ if (PARTS.has('timeout')) {
   check(g.result?.timeout === true && g.result.bell - g.posted === 75, `over on time at T${g.result ? g.result.bell - g.posted : '?'} (rank ${g.result?.rank})`);
   await page.locator('#demo-result[data-timeout="1"]').waitFor({ state: 'visible', timeout: 30_000 }).catch(() => {});
   const line = await page.locator('#demo-result [data-dr-timeup]').innerText().catch(() => '');
-  check(opt.lang === 'ja' ? /^時間切れ — 1位 / .test(line) : /^Time's up — 1st /.test(line), `the time-up line: "${line}"`);
+  // (ui-trim-1217: the headline says "Time's up" once; the line under it is the first place only)
+  check(opt.lang === 'ja' ? /^1位 / .test(line) : /^1st /.test(line), `the time-up line: "${line}"`);
   await sleep(800);
   await shot(page, '4-timeout');
   await done(w, 'time-up match');

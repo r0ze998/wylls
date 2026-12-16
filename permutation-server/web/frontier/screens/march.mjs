@@ -187,7 +187,7 @@ export function marchTiming(FS, arriveBell) {
  */
 export function render(FS) {
   const c = FS.compose;
-  if (!c?.host) return html`<p class="muted how-line">${icon('banner')}${L`軍勢のカードか地図の軍勢で「進軍させる」を押すと、命令を書けます。`}</p>`;
+  if (!c?.host) return '';   // (ui-trim-1217, owner r0ze 2026-12-17: no how-to line while no order is being written)
   return html`<section class="vcard draft-card" aria-labelledby="march-title"><h3 id="march-title">${L`書きかけの命令：${unitCount(UNIT_ORDER[c.host.unit], c.host.troops)}`}</h3>
     <div class="actions"><button type="button" class="btn primary" data-act="sel-open">${icon('seal')}${L`命令を続ける`}</button><button type="button" class="btn quiet" data-act="compose-close">${L`やめる`}</button></div></section>`;
 }

@@ -221,8 +221,9 @@ export const moreOf = steps => (steps.length && steps[0].kind !== 'watch' ? step
 export function buttonHtml(steps, l = 'en') {
   const s = steps[0];
   if (!s) return '';
-  const k = moreOf(steps);
-  return `<span class="nb-ic" aria-hidden="true">${s.kind === 'watch' ? '⏳' : s.kind === 'urgent' ? '!' : s.kind === 'result' ? '⚑' : '➜'}</span><span class="nb-t">${esc(s.label[l] ?? s.label.en)}</span>${k > 0 ? `<span class="nb-more" aria-hidden="true">${l === 'ja' ? `<span class="nb-mw">ほか </span>${k}` : `${k}<span class="nb-mw"> more</span>`}</span>` : ''}`;
+  // (ui-trim-1217, owner r0ze 2026-12-17: no 「ほか N」 / "+N" count badge — the long press still lists everything waiting,
+  //  and the button's name for a screen reader still says the count: render's aria-label)
+  return `<span class="nb-ic" aria-hidden="true">${s.kind === 'watch' ? '⏳' : s.kind === 'urgent' ? '!' : s.kind === 'result' ? '⚑' : '➜'}</span><span class="nb-t">${esc(s.label[l] ?? s.label.en)}</span>`;
 }
 /** The list (long press): every step, the first marked. */
 export function listHtml(steps, l = 'en') {
@@ -269,20 +270,19 @@ const CSS = `
 #war-next[data-nb-kind="watch"]{border-color:rgba(201,162,74,.55);font-weight:600}
 #war-next .nb-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 #war-next.nb-compact{padding:5px 8px;gap:5px}
-#war-next.nb-compact .nb-t,#war-next.nb-compact .nb-mw{display:none}
-#war-next.nb-compact .nb-more{padding:1px 6px}
-#war-next .nb-more{flex:none;font-size:12px;font-weight:700;border-radius:9px;padding:1px 7px;background:#f6efdc;color:#2a2214}
+#war-next.nb-compact .nb-t{display:none}
+/* (ui-trim-1217, owner r0ze 2026-12-17: the top strip's guide chip and this button said the same step — while this button
+   shows the guide's step with its words, the chip stands down; the steps list beside it stays) */
+body:has(#war-next[data-nb-kind="guide"]:not([hidden]):not(.nb-compact)) #attn-pill[data-next="guide"]{display:none}
 #war-next.nb-new{animation:nb-pop .5s ease-out 1}
 @keyframes nb-pop{0%{transform:scale(1)}40%{transform:scale(1.07)}100%{transform:scale(1)}}
 @media (prefers-reduced-motion:reduce){#war-next.nb-new{animation:none}}
 #war-next.nb-still.nb-new{animation:none}
 @media (max-width:700px){#war-next{max-width:min(220px,calc(100vw - 16px));font-size:13px;padding:4px 10px 4px 6px}}
 /* (demo-polish, final-live-pass I-3 / Q-VPGV-1) a phone: the label is never cut ("Open the buil…") — it wraps to two lines in a NARROWER
-   button (184 px, was 220: less of the village under it), and the count is "+4" (the words 「ほか」/"more" stay in the list's heading) */
+   button (184 px, was 220: less of the village under it) */
 @media (max-width:700px){#war-next:not(.nb-compact){max-width:min(184px,calc(100vw - 16px))}
-#war-next:not(.nb-compact) .nb-t{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
-#war-next:not(.nb-compact) .nb-mw{display:none}
-#war-next:not(.nb-compact) .nb-more::before{content:"+"}}
+#war-next:not(.nb-compact) .nb-t{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}}
 #nb-list{position:fixed;z-index:70;min-width:220px;max-width:min(340px,calc(100vw - 16px));max-height:min(60vh,420px);overflow:auto;background:#f6efdc;color:#2a2214;border:2px solid #c9a24a;border-radius:12px;padding:6px;box-shadow:0 8px 26px rgba(0,0,0,.45);font:var(--t2,14px)/1.35 var(--ui,system-ui)}
 #nb-list .nb-lh{margin:2px 6px 6px;font-size:12px;font-weight:700;opacity:.8}
 #nb-list .nb-row{display:block;width:100%;text-align:left;font:inherit;border:1px solid transparent;border-radius:8px;padding:8px 10px;min-height:40px;background:none;color:inherit;cursor:pointer}
@@ -384,7 +384,7 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
     // (never over the result screen: while it stands, the button waits behind it)
     btn.hidden = !s || resultUp;
     if (!s) return;
-    const k = moreOf(steps), next = `${l}|${buttonHtml(steps, l)}`;
+    const k = moreOf(steps), next = `${l}|${k}|${buttonHtml(steps, l)}`;
     if (next !== key) {
       key = next;
       btn.innerHTML = buttonHtml(steps, l);

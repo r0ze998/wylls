@@ -54,7 +54,8 @@ test('Q-LP38-1 (a) after the result: the pill is "You lost — Play again" (the 
     setLang(l);
     const before = cardHtml(cardModel(goalRec({ progress: [goalRec().progress[0], { ...goalRec().progress[1], captured: 3, reachAt: 120 }] })), t);
     assert.match(before, /class="dg-rival"/, `${l}: before the result the rival line stands`);
-    assert.ok(before.includes(t.howto.replace(/"/g, '&quot;')), `${l}: and the march advice`);
+    // (ui-trim-1217, owner r0ze 2026-12-17: no "To attack: …" march how-to on the card at all — before the result either)
+    assert.doesNotMatch(before, l === 'en' ? /To attack:/ : /攻めるには/, `${l}: no march how-to`);
     for (const result of [LOST, { state: 'won', bell: 117, nations: [0] }]) {
       const g = goalRec({ result, progress: [goalRec().progress[0], { ...goalRec().progress[1], captured: 3, reachAt: 117 }] });
       const html = cardHtml(cardModel(g), t);
@@ -63,7 +64,7 @@ test('Q-LP38-1 (a) after the result: the pill is "You lost — Play again" (the 
       assert.match(html, new RegExp(`data-dg-ended="${result.state}"`));
       assert.ok(html.includes(t.ended(result.state, result.state === 'won' ? '' : (l === 'en' ? 'Dunmar' : 'ダンマール'))), `${l} ${result.state}: the result line`);
       assert.doesNotMatch(html, /class="dg-rival"/, `${l}: no rival line ("wins in 0 turns")`);
-      assert.ok(!html.includes(t.howto.replace(/"/g, '&quot;')), `${l}: no march advice`);
+      assert.doesNotMatch(html, l === 'en' ? /To attack:/ : /攻めるには/, `${l}: no march advice`);
       assert.doesNotMatch(html, l === 'en' ? /wins in/ : /後に勝利/);
       assert.doesNotMatch(html, SEASON);
     }

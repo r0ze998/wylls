@@ -81,11 +81,12 @@ test('a real war world at T0: guide → idle village → win-path actions → pi
   const html = N.buttonHtml(s, 'ja');
   assert.match(html, /Open the build list/);
   const text = h => h.replace(/<[^>]+>/g, '');
-  assert.match(text(html), /ほか 7$/);
-  assert.match(text(N.buttonHtml(s, 'en')), /7 more$/);
-  // (the compact form hides the words — the count's number stays: 「ほか」/"more" are .nb-mw)
-  assert.match(html, /<span class="nb-more" aria-hidden="true"><span class="nb-mw">ほか <\/span>7<\/span>$/);
-  assert.match(N.buttonHtml(s, 'en'), /<span class="nb-more" aria-hidden="true">7<span class="nb-mw"> more<\/span><\/span>$/);
+  // (ui-trim-1217, owner r0ze 2026-12-17: no 「ほか 7」 / "7 more" count badge on the button — the long press lists everything waiting, and the count
+  //  stays in the button's name for a screen reader: NEXT_TEXT label)
+  assert.doesNotMatch(text(html), /ほか 7|7 more/);
+  assert.doesNotMatch(N.buttonHtml(s, 'en') + html, /nb-more|nb-mw/);
+  assert.equal(N.moreOf(s), 7);
+  assert.equal(N.NEXT_TEXT.ja.label('建設をひらく', 7), '次にやること：建設をひらく（ほか 7）');
 });
 
 test('a guide step whose own press would send is shown as the guide\'s steps card; the to-do items press "attn-go" as the to-do rows do', async () => {
@@ -231,8 +232,11 @@ test('never posts: a whole match — every step\'s press is an opener or a focus
     for (const k of ['guide', 'march', 'path', 'pin', 'watch', 'result']) assert.ok(seen.has(k), `${k} seen (${[...seen].join()})`);
   } finally { globalThis.fetch = realFetch; }
   const code = src('../demo/src/nextbtn.mjs');
-  // (demo-polish, final-live-pass I-3) a phone: the label wraps to two lines in a narrower button — never cut — and the count is "+N"
-  assert.match(code, /@media \(max-width:700px\)\{#war-next:not\(\.nb-compact\)\{max-width:min\(184px,calc\(100vw - 16px\)\)\}\n#war-next:not\(\.nb-compact\) \.nb-t\{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere\}\n#war-next:not\(\.nb-compact\) \.nb-mw\{display:none\}\n#war-next:not\(\.nb-compact\) \.nb-more::before\{content:"\+"\}\}/);
+  // (demo-polish, final-live-pass I-3) a phone: the label wraps to two lines in a narrower button — never cut (ui-trim-1217, owner r0ze 2026-12-17: no "+N")
+  assert.match(code, /@media \(max-width:700px\)\{#war-next:not\(\.nb-compact\)\{max-width:min\(184px,calc\(100vw - 16px\)\)\}\n#war-next:not\(\.nb-compact\) \.nb-t\{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere\}\}/);
+  assert.doesNotMatch(code, /nb-more/);
+  // (ui-trim-1217, owner r0ze 2026-12-17: the top strip's guide chip stands down while this button shows the same guide step with its words)
+  assert.ok(code.includes('body:has(#war-next[data-nb-kind="guide"]:not([hidden]):not(.nb-compact)) #attn-pill[data-next="guide"]{display:none}'));
   assert.doesNotMatch(code, /fetch\(|XMLHttpRequest|\/gw\/|sendBeacon/, 'the module has no request of its own');
   // (the only page controls it PRESSES: the openers through a data-act button, and the TOGGLES)
   assert.deepEqual([...code.matchAll(/q\('([^']+)'\)\?\.click\(\)/g)].map(m => m[1]), ['#demo-goal [data-dg="fold"]', '#demo-goal [data-dg="result"]']);

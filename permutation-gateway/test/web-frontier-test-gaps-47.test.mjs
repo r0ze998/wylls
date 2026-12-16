@@ -268,8 +268,6 @@ test('T5: same turns but other words are not "A + B" — Borealis science 2/3 an
 
 // ---------- #474 Q-LP49-3 (a): the card's favour rule reads the record's own numbers ----------
 
-test('A1/A2: the favour rule on the card says the record\'s attack numbers (EN + JA), not the demo defaults', () => {
-  const r = { favourPerVote: 20, maxSpend: 2, lossPerOpinion: 40, castleOpinion: 8, opinionWindow: 30 };
-  assert.match(H.TEXT.en.dipFavourRule(r.favourPerVote, r.maxSpend, r), /−1 for every 40 troops they lose to you and −8 for each flag castle you take from them \(over the last 30 turns\)\. Aid wins them back\.$/);
-  assert.match(H.TEXT.ja.dipFavourRule(r.favourPerVote, r.maxSpend, r), /兵40ごとに好き度 −1、あなたが取った旗の城1つごとに −8（最近30ターンの分）。/);
+test('A1/A2 (ui-trim-1217, owner r0ze 2026-12-17): the card no longer carries the favour rule sentence, so it cannot show the demo defaults in place of the record\'s numbers', () => {
+  assert.equal(H.TEXT.en.dipFavourRule, undefined); assert.equal(H.TEXT.ja.dipFavourRule, undefined);
 });

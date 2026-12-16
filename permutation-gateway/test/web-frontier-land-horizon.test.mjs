@@ -256,7 +256,8 @@ test('the card and glossary name the term; no on-chain program files are touched
   const hud = web('frontier/hud/hud.mjs');
   assert.match(holding, /ownLandHorizonBlock/);
   assert.match(glossary, /物流の見通し/);
-  assert.match(glossary, /バックミンスター・フラー/);
+  // (ui-trim-1217, owner r0ze 2026-12-17: the term is one sentence — no Buckminster Fuller quotation)
+  assert.doesNotMatch(glossary, /バックミンスター・フラー|World Game/);
   assert.match(hud, /horizonHudLine|res-land-horizon/);
   const rust = readFileSync(new URL('../../frontier-abi/src/world_index/territory.rs', import.meta.url), 'utf8');
   assert.match(rust, /fn settle_upkeep/);
