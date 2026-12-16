@@ -679,7 +679,8 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     // t = 1 with no veil, over the last turn's map — the lead path of momentPlan (the player's own path first, else the
     // record's order), in the winner's colour and crest, the path's name its only words. A still picture: drawn whenever the
     // last turn is (the run's end, Skip, reduced motion, Replay's end, a reload, the slider back at the end). None on a time-up
-    // (momentPlan null, Q-VM-3) or with Effects off (as the moment itself); the chunk is the moment's own lazy one.
+    // (Q-VM-3: the `result.timeout` guard below — since judge-lines-d a time-up's momentPlan is the ranking's, played before the
+    // screen, not here; Q-JLD-1) or with Effects off (as the moment itself); the chunk is the moment's own lazy one.
     const finalFrame = () => {
       if (cv) delete cv.dataset.dwFinal;
       const paths = (result?.paths ?? []).filter(p => ['territory', 'science', 'economy', 'exploration', 'diplomacy'].includes(p?.path));
