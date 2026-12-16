@@ -1,7 +1,8 @@
 // THE WAR's 1×3 VARIABLE ALLIANCE SHARE (Pot PR 2, owner r0ze 2026-12-13 18:09 JST + Q-1 (a) 18:29; spec ch.3 「1×3設計：可変
 // 取り分契約外交と仮面の信用履歴」): an alliance offer carries share_pct ∈ {20, 35, 50} (the fixed 25 % is gone); the pact keeps
 // it (an extension does not change it), a betrayal voids it, the T60 last bell ends it; the alliances standing at the
-// result pass their shares through demopot.mjs applyShares; each seat's alliance fulfilment is counted (fulfilled ÷ formed)
+// result pass their shares through demopot.mjs applyShares (a share divides the PRIZE FROM WYLLS — owner 2026-12-15, r0ze 22:48 Q-OM-1 (a):
+// the winner shares the Wylls prize with its allies as promised; nobody pays in); each seat's alliance fulfilment is counted (fulfilled ÷ formed)
 // and every AI seat shows a simulated past (rate + matches, one config). Keyless: the sample world is made with the keyless
 // viewer and signs nothing; the player joins through the world's own test instruction.
 import test from 'node:test';
@@ -210,19 +211,19 @@ test('world: the player\'s betrayal voids the share (no promise of that pact at 
     return { p, g: w.live.goal(), log: w.live.pactLog() };
   };
   const kept = await run(false), broken = await run(true);
-  const other = x => (x.a === 2 ? x.b : x.a), pair = (g, p) => g.pot.shares.filter(x => (x.from === 2 && x.to === other(p)) || (x.to === 2 && x.from === other(p)));
+  const other = x => (x.a === 2 ? x.b : x.a), pair = (g, p) => g.prize.shares.filter(x => (x.from === 2 && x.to === other(p)) || (x.to === 2 && x.from === other(p)));
   // (seed 3: the player's ally Aster wins at T45 — kept, the alliance pays the player its scaled 50 %; broken, nothing)
-  assert.deepEqual(kept.g.pot.winners, [0]);
+  assert.deepEqual(kept.g.prize.winners, [0]);
   assert.equal(pair(kept.g, kept.p).length, 2, 'kept: the pact\'s two promises stand at the result');
-  assert.ok(kept.g.pot.paid[2] > 0, 'kept: the player is paid its share');
-  assert.equal(broken.g.pot.paid[2], 0, 'broken: the player gets nothing');
+  assert.ok(kept.g.prize.paid[2] > 0, 'kept: the player receives its share of the prize');
+  assert.equal(broken.g.prize.paid[2], 0, 'broken: the player gets nothing');
   const again = broken.log.some(x => x.kind === 'pact' && [x.a, x.b].includes(2) && [x.a, x.b].includes(other(broken.p)) && x.pact !== broken.p.id);
   if (!again) assert.equal(pair(broken.g, broken.p).length, 0, 'broken: void');
   assert.ok(broken.g.pact.fulfil[2].broke >= 1, 'the player broke one');
   assert.ok(broken.g.pact.fulfil[other(broken.p)].fulfilled >= 1, 'the betrayed partner kept it');
 });
 
-test('world: the last bell (T60) ends every share; a result after it pays no share (winner takes all)', async () => {
+test('world: the last bell (T60) ends every share; a result after it passes no share (the whole prize to the winner)', async () => {
   const w = await world({ seed: 1 });
   w.turns(10);
   for (const n of [0, 1, 3, 4, 5]) await w.post({ op: 'offer', to: n, kind: 'ally', share_pct: 35 });
@@ -231,8 +232,8 @@ test('world: the last bell (T60) ends every share; a result after it pays no sha
   if (!mid.result) assert.deepEqual(mid.pact.pacts, []);
   const g = w.toResult();
   if (g.result.judgedBell - g.posted >= 60) {
-    assert.deepEqual(g.pot.shares, []);
-    assert.deepEqual(g.pot.paid, DP.splitPot(g.pot.total, g.pot.winners));
+    assert.deepEqual(g.prize.shares, []);
+    assert.deepEqual(g.prize.paid, DP.splitPrize(g.prize.total, g.prize.winners));
   }
   // at the match's end, every alliance formed has been kept or broken
   for (const r of g.pact.fulfil) assert.equal(r.fulfilled + r.broke, r.formed);
@@ -248,24 +249,24 @@ test('world: the alliances standing at the result pass their shares through appl
   assert.ok(standing.length > 0, 'alliances stood at the result');
   const want = standing.flatMap(p => [{ from: p.a, to: p.b, pct: p.share }, { from: p.b, to: p.a, pct: p.share }]);
   const key = x => `${x.from}>${x.to}:${x.pct}`;
-  assert.deepEqual(g.pot.shares.map(key).sort(), want.map(key).sort());
-  assert.deepEqual(g.pot.paid, DP.applyShares(DP.splitPot(g.pot.total, g.pot.winners), g.pot.shares));
-  assert.equal(g.pot.paid.reduce((a, b) => a + b, 0), g.pot.total, 'nothing made or lost');
+  assert.deepEqual(g.prize.shares.map(key).sort(), want.map(key).sort());
+  assert.deepEqual(g.prize.paid, DP.applyShares(DP.splitPrize(g.prize.total, g.prize.winners), g.prize.shares));
+  assert.equal(g.prize.paid.reduce((a, b) => a + b, 0), g.prize.total, 'nothing made or lost');
   // this seed's match (a pinned example): Aster wins at T45, its 35 % and 20 % allies are paid
-  assert.deepEqual(g.pot.winners, [0]);
-  assert.deepEqual(g.pot.paid, [45 * U, 35 * U, 0, 20 * U, 0, 0]);
+  assert.deepEqual(g.prize.winners, [0]);
+  assert.deepEqual(g.prize.paid, [45 * U, 35 * U, 0, 20 * U, 0, 0]);
   // the match's end ends the standing alliances as kept
   for (const r of g.pact.fulfil) assert.equal(r.fulfilled + r.broke, r.formed);
 });
 
-test('world: the same seed, the same match — shares, offers, fulfilment and the pot', async () => {
+test('world: the same seed, the same match — shares, offers, fulfilment and the prize', async () => {
   const run = async () => {
     const w = await world({ seed: 5 });
     w.turns(10);
     await w.post({ op: 'offer', to: 0, kind: 'ally', share_pct: 20 });
     await w.post({ op: 'offer', to: 4, kind: 'ally', share_pct: 50 });
     const g = w.toResult();
-    return JSON.stringify({ log: w.live.pactLog(), pot: g.pot, fulfil: g.pact.fulfil, rep: g.pact.rep, result: g.result });
+    return JSON.stringify({ log: w.live.pactLog(), prize: g.prize, fulfil: g.pact.fulfil, rep: g.pact.rep, result: g.result });
   };
   assert.equal(await run(), await run());
 });
@@ -337,8 +338,8 @@ test('page: an AI\'s offer shows its share and the proposer\'s record; the pact\
   for (const l of ['en', 'ja']) assert.doesNotMatch(JSON.stringify(H.TEXT[l], (k, v) => (typeof v === 'function' ? v.toString() : v)), /wallet|token|crypto|USDC|\bSOL\b|\bgas\b|connect|sign.?up|chain|NFT|ウォレット|トークン/i);
 });
 
-test('Q-POT2-1 ★: a winner\'s promises over 100 % are scaled by 100 / their total — never a negative payout, order-free', () => {
-  const paid = DP.splitPot(DP.potTotal(), [0]);
+test('Q-POT2-1 ★: a winner\'s promises over 100 % are scaled by 100 / their total — never below zero, order-free', () => {
+  const paid = DP.splitPrize(DP.prizeTotal(), [0]);
   const sh = [{ from: 0, to: 1, pct: 35 }, { from: 0, to: 2, pct: 50 }, { from: 0, to: 3, pct: 20 }];
   const out = DP.applyShares(paid, sh);
   assert.deepEqual(out, [Math.floor(100 * U * 0 / 1) + 100 * U - Math.floor(100 * U * 35 / 105) - Math.floor(100 * U * 50 / 105) - Math.floor(100 * U * 20 / 105), Math.floor(100 * U * 35 / 105), Math.floor(100 * U * 50 / 105), Math.floor(100 * U * 20 / 105), 0, 0]);
@@ -349,19 +350,19 @@ test('Q-POT2-1 ★: a winner\'s promises over 100 % are scaled by 100 / their to
   assert.deepEqual(DP.applyShares(paid, [{ from: 0, to: 1, pct: 50 }, { from: 0, to: 2, pct: 50 }]), [0, 50 * U, 50 * U, 0, 0, 0]);
 });
 
-test('page: the pot line and settlement name the shares paid (Demo USDC only inside data-pot)', async () => {
+test('page: the prize line and the result\'s prize line name the shares passed on (Demo USDC only inside data-pot); no entry or net', async () => {
   const P = await import('../demo/src/pothud.mjs');
   const name = n => ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'][n];
-  const pot = DP.potRecord(DP.DEMO_POT, { nations: [0] }, { shares: [{ from: 0, to: 1, pct: 35 }, { from: 1, to: 0, pct: 35 }, { from: 0, to: 2, pct: 20 }, { from: 2, to: 0, pct: 20 }] });
+  const pot = DP.prizeRecord(DP.DEMO_PRIZE, { nations: [0] }, { shares: [{ from: 0, to: 1, pct: 35 }, { from: 1, to: 0, pct: 35 }, { from: 0, to: 2, pct: 20 }, { from: 2, to: 0, pct: 20 }] });
   assert.deepEqual(pot.paid, [45 * U, 35 * U, 20 * U, 0, 0, 0]);
-  assert.match(P.potLineHtml(pot, 2, 'en', { name }), /data-pot="paid"[^>]*>Pot 100 Demo USDC → Aster · your ally&#39;s share 20 \(\+10\)</);
-  assert.match(P.potLineHtml(pot, 2, 'ja', { name }), />ポット 100 Demo USDC → Aster・同盟の取り分 20（\+10）</);
-  assert.match(P.potLineHtml(pot, 3, 'en', { name }), /→ Aster · your entry −10</);
+  assert.match(P.potLineHtml(pot, 2, 'en', { name }), /data-pot="paid"[^>]*>Prize from Wylls: 100 Demo USDC → Aster · your ally&#39;s share 20</);
+  assert.match(P.potLineHtml(pot, 2, 'ja', { name }), />Wyllsが出す賞金：100 Demo USDC → Aster・同盟の取り分 20</);
+  assert.match(P.potLineHtml(pot, 3, 'en', { name }), />Prize from Wylls: 100 Demo USDC → Aster</);
   const s = P.potSettleHtml(pot, 2, 'en', { name });
   assert.match(s, /data-pot-shares="2"/);
   assert.match(s, /Alliance shares: Aster → Borealis 35% \(35\), Aster → You \(Cinder\) 20% \(20\)\./);
   assert.match(P.potSettleHtml(pot, 2, 'ja', { name }), /同盟の取り分：Aster → Borealis 35%（35）、Aster → あなた（Cinder） 20%（20）。/);
-  assert.doesNotMatch(P.potSettleHtml(DP.potRecord(DP.DEMO_POT, { nations: [0] }), 2, 'en', { name }), /Alliance shares/);
+  assert.doesNotMatch(P.potSettleHtml(DP.prizeRecord(DP.DEMO_PRIZE, { nations: [0] }), 2, 'en', { name }), /Alliance shares/);
 });
 
 test('map drawing: paintPacts writes the alliance\'s share by its handshake and a broken link\'s share struck out in ember', async () => {

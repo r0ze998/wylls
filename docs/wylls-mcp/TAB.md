@@ -1,6 +1,6 @@
 # Bring your own ruler to the demo
 
-*Carved from #745 (Cursor agent) by seat-carve, 2026-12-15. The Demo USDC pot stays exactly as it is: entry, pot, shares and the result's settlement are untouched, and an outside ruler's seat plays for the pot like any other seat.*
+*Carved from #745 (Cursor agent) by seat-carve, 2026-12-15. An outside ruler's seat plays for the war's prize from Wylls (100 Demo USDC, no entry: nobody pays in; owner 2026-12-15 22:39) like any other seat.*
 
 The public demo (https://r0ze998.github.io/wylls/) is one match in the browser: you pick a nation, and five other nations share the map. Until the match ends, the page does not say who rules them. At the end, the Mask-Off names each one: a built-in personality, or a ruler someone brought in.
 

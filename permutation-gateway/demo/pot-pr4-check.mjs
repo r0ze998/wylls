@@ -6,8 +6,8 @@
 //   2. share lines: the map's alliance links with their shares (crops of each share seen);
 //   3. a betrayal by the player: the break moment plays (the share tag snaps), the broken link carries the share;
 //   4. the result: the pot row's flow — its steps = 3 + the record's moves, it lights step by step, Skip ends it; its final
-//      amounts = the record's pot.paid; with --reduced: the end at once (pf-still);
-//   5. (--film) filming mode: "POT 100", and no "USDC" anywhere on the page (text, titles, labels) from start to the result;
+//      amounts = the record's prize.paid; with --reduced: the end at once (pf-still);
+//   5. (--film) filming mode: "PRIZE 100", and no "USDC" anywhere on the page (text, titles, labels) from start to the result;
 //   6. no crypto word outside data-pot; nothing left the static host; no console error.
 //   node pot-pr4-check.mjs [--dir dist] [--port 0] [--lang en|ja] [--width 1440 --height 900] [--phone] [--nation 2] [--seed N]
 //                          [--film] [--reduced] [--preview] [--shots DIR]
@@ -19,7 +19,7 @@ import { parseArgs } from 'node:util';
 import { serveStatic } from './serve.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 import * as B from './src/potbox.mjs';
-import { potRecord, DEMO_POT } from '../screens/demopot.mjs';
+import { prizeRecord, DEMO_PRIZE } from '../screens/demopot.mjs';
 import { showWarCard } from './phone-war-card.mjs';   // (phone-goalcard-village: a phone's folded war card — Show first)
 
 const { values: opt } = parseArgs({ options: {
@@ -132,7 +132,7 @@ await page.locator('#demo-goal [data-pact-nation]').first().waitFor({ state: 'vi
 // ------------------------------------------------------------------ 1. the pot box
 let g = await skipUntil(x => x.pact && x.pact.T >= 3, 10);
 const line1 = await page.locator('#demo-goal .dg-pot[data-pot="open"]').innerText().catch(() => '');
-check(opt.film ? /^POT 100\b/.test(line1) && !/USDC/.test(line1) : (JA ? /^ポット 100 Demo USDC/ : /^Pot 100 Demo USDC/).test(line1), `the pot line: "${line1}"`);
+check(opt.film ? /^PRIZE 100\b/.test(line1) && !/USDC/.test(line1) : (JA ? /^Wyllsが出す賞金：100 Demo USDC/ : /^Prize from Wylls: 100 Demo USDC/).test(line1), `the prize line: "${line1}"`);
 await page.locator('#demo-goal [data-pot="course"]').waitFor({ state: 'attached', timeout: 10_000 }).catch(() => {});
 await boxAgrees(`T${g.pact.T}`);
 await shot('1-pot-box');
@@ -179,10 +179,10 @@ await scan('the betrayal');
 
 // ------------------------------------------------------------------ 4. the result: the flow
 g = await skipUntil(x => !!x.result, 90);
-if (check(!!g.result, `the result at T${g.result ? g.result.bell - g.posted : '?'} (winners ${g.pot?.winners?.join(',')}, shares ${g.pot?.shares?.length})`)) {
+if (check(!!g.result, `the result at T${g.result ? g.result.bell - g.posted : '?'} (winners ${g.prize?.winners?.join(',')}, shares ${g.prize?.shares?.length})`)) {
   const flow = page.locator('#demo-result .pf[data-pot="flow"]');
   await flow.waitFor({ state: 'attached', timeout: 30_000 }).catch(() => {});
-  const m = B.flowModel(g.pot);
+  const m = B.flowModel(g.prize);
   const steps = Number(await flow.getAttribute('data-pf-steps').catch(() => null));
   check(steps === m.steps, `the pot row's flow: ${steps} steps (3 + ${m.moves.length} shares moved)`);
   const lit0 = await flow.evaluate(el => [...el.querySelectorAll('.pf-on')].length).catch(() => -1);
@@ -199,7 +199,7 @@ if (check(!!g.result, `the result at T${g.result ? g.result.bell - g.posted : '?
   }
   const fin = await flow.evaluate(el => [...el.querySelectorAll('.pf-final .pf-who')].map(x => ({ n: Number(x.dataset.pfNation), amt: x.querySelector('b').innerText }))).catch(() => []);
   const want = m.final.map(x => ({ n: x.nation, amt: String(Math.floor(x.amt / 1e6)) + (x.amt % 1e6 ? `.${String(Math.floor((x.amt % 1e6) / 1e4)).padStart(2, '0')}` : '') }));
-  check(JSON.stringify(fin) === JSON.stringify(want), `the flow's final amounts = the record's pot.paid (${fin.map(x => `${x.n}:${x.amt}`).join(' ')})`);
+  check(JSON.stringify(fin) === JSON.stringify(want), `the flow's final amounts = the record's prize.paid (${fin.map(x => `${x.n}:${x.amt}`).join(' ')})`);
   await flow.scrollIntoViewIfNeeded().catch(() => {});
   await shot('4c-flow-end');
   if (opt.shots) await flow.screenshot({ path: `${opt.shots}/${tag}-4d-flow-end-row.png` }).catch(() => {});
@@ -207,7 +207,7 @@ if (check(!!g.result, `the result at T${g.result ? g.result.bell - g.posted : '?
   await scan('the result');
   // (--preview) a still of the flow with shares, from a SYNTHETIC record (not this match's): the winner's two alliances
   if (opt.preview && opt.shots) {
-    const w = g.result.nations[0], syn = potRecord(DEMO_POT, { nations: [w] }, { shares: [{ from: w, to: (w + 1) % 6, pct: 35 }, { from: w, to: (w + 3) % 6, pct: 20 }] });
+    const w = g.result.nations[0], syn = prizeRecord(DEMO_PRIZE, { nations: [w] }, { shares: [{ from: w, to: (w + 1) % 6, pct: 35 }, { from: w, to: (w + 3) % 6, pct: 20 }] });
     await page.evaluate(([pot, l]) => {
       const box = globalThis.__wyllsPotBox, el = document.querySelector('#demo-result .pf');
       if (!box || !el) return;

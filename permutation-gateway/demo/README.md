@@ -6,6 +6,21 @@ sample world that runs inside the browser.
 **How to play it** (the goal, the guide, camps, travelers, saving — for players): [docs/frontier/PLAY-DEMO.md](../../docs/frontier/PLAY-DEMO.md)
 (日本語: [PLAY-DEMO.ja.md](../../docs/frontier/PLAY-DEMO.ja.md)). This file is for building and hosting it.
 
+**Online matches** (online-match, rebuilt from #761 by the Cursor agent): several people in one War, the built-in rulers
+in the empty seats. Nothing to install and no account; nothing to host either — the page stays static. Solo play sends
+nothing; only after a person presses **Play online** (`src/onlinebtn.mjs`, a small lazy chunk that opens nothing) is the
+online chunk (`src/matchplay.mjs`, `matchnet.mjs`, `matchroom.mjs`, `matchsync.mjs`) fetched from this host, and it then
+contacts the public trackers `wss://tracker.openwebtorrent.com` and `wss://tracker.webtorrent.dev` (offers / answers
+AES-GCM-encrypted with a key from the match code, the room as a SHA-256 hash: the trysteroJS "torrent" approach), the
+STUN servers `stun.l.google.com` and `stun.cloudflare.com`, and the other players directly (WebRTC data channels; tabs on
+one computer also hear each other through a BroadcastChannel). Lockstep: the room creator's browser keeps the clock and
+the one numbered list of orders; every browser runs the same seeded world and applies order k at the creator's clock
+reading for k (`src/save.mjs` createClock `pin`). A room's page (`?room=`) keeps its storage in memory
+(`src/onlinestore.mjs`) and has no save. Test switches: `?net=local` (BroadcastChannel only), `?ice=none` (no STUN),
+`?wait=N` (lobby seconds), `?online=0` (no button). Checks: `test/web-frontier-online-match.test.mjs` (the same war from
+every viewer, seeds × seats; orders; the clock; leave; the bridge seat) and `online-match-check.mjs` (2–3 browser contexts,
+muted; `--net relay` answers the tracker addresses inside the script, nothing leaves the computer).
+
 ```sh
 cd permutation-gateway/demo
 npm ci --ignore-scripts

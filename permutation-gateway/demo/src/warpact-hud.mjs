@@ -49,7 +49,7 @@ export const TEXT = {
     // (Pot PR 2) the proposer's alliance record: its fulfilment rate and matches played ("0 matches" and no rate without any)
     // (Pot PR 2, spec ch.3 1×3: the Ally button's row becomes the three shares — the press sends the offer)
     share: {
-      pick: 'Pick the share — if either of you wins the pot, the winner gives the other this much',
+      pick: 'Pick the share — if either of you wins the prize from Wylls, the winner gives the other this much of it',
       back: 'Back',
       what: { 20: 'Cheap: buys them cheaply', 35: 'Standard', 50: 'Real split: half and half' },
       label: p => `${p}%`,
@@ -99,7 +99,7 @@ export const TEXT = {
     yourMark: left => `あなたには裏切り者の印があと${left}ターン`,
     offerIn: (n, k, share) => `${n}が${k === 'ally' ? '同盟' : k === 'truce' ? '停戦' : '共同攻撃'}を申し込んでいます${k === 'ally' && share ? ` — 取り分${share}%` : ''}`,
     share: {
-      pick: '取り分を選ぶ — どちらかがポットを取ったら、勝った側がこの割合を相手に渡します',
+      pick: '取り分を選ぶ — どちらかがWyllsの賞金を取ったら、勝った側がその賞金のこの割合を相手に渡します',
       back: '戻る',
       what: { 20: '安く買う', 35: '標準', 50: '本気の折半' },
       label: p => `${p}%`,

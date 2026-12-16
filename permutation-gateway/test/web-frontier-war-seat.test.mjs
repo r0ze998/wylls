@@ -1,4 +1,4 @@
-// seat-carve (carved from #745 by the Cursor agent; the Demo USDC pot untouched): a rival seat held for a ruler brought in
+// seat-carve (carved from #745 by the Cursor agent; the war's prize untouched — the prize from Wylls since 2026-12-15): a rival seat held for a ruler brought in
 // through the local bridge (mcp/tab-mcp.mjs). In the world: POST /gw/f/sample/pact {op:'hold'} stops that seat's persona,
 // {op:'seat'} queues its orders for the next turn step; the record names the rulers only at the end and only when a seat
 // was held. On the result screen: the Mask-Off card says "Outside AI". A match with no hold is the match it always was.
@@ -53,7 +53,7 @@ test('a held rival seat is unnamed during the match; its persona stops; its queu
   assert.deepEqual(dbg.held, [1]);
   assert.ok(!dbg.log.some(x => x.nation === 1 && x.what !== 'seat'), 'the dealt persona did not act for the held seat');
   assert.ok(dbg.log.some(x => x.nation === 1 && x.what === 'seat'), 'the held seat\'s own march was applied on a turn step');
-  assert.ok(g.pot, 'the pot is still in the record (seat-carve keeps the Demo USDC pot)');
+  assert.ok(g.prize, 'the prize from Wylls is still in the record');
   const personas = [0, 1, 2, 3, 4, 5].map(n => w.live.persona(n));
   const m = WR.revealModel({ me: 0, personas, rulers: g.pact.rulers, guess: GP.setPin(GP.createGuess(), 1, 'opportunist', 1), log: w.live.pactLog() });
   const card = m.cards.find(c => c.nation === 1);

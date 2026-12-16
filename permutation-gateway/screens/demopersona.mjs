@@ -92,7 +92,7 @@ export const PERSONA = Object.freeze({
  *          potX × value(pct) + noise × (roll − 50) / 50; the highest wins (ties: the lower share).
  *   ACCEPT (acceptScore, kind 'ally' with a share) adds shareX × SHARE_PULL[pct] × keep(proposer) / keep(unknown) (the
  *          share as a signal, discounted by the proposer's record), rateX × (its rate − unknownRate) (the record itself)
- *          and potX × value(pct) (the pot against going alone for winner-takes-all).
+ *          and potX × value(pct) (the share against going alone for the whole prize).
  *   BREAK  (breakPot → betrayalU's `pot`) breaking voids my promise (saved = pct × pay × P(I win)) and the partner's to me
  *          (lost = pct × pay × P(partner wins) × keep(partner)), and costs my shown rate (rep = the points one more broken
  *          alliance takes off maskedRep × the turns left to T60 / repTurns — fewer offers will come): pot = breakX ×

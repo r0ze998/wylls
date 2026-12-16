@@ -1,14 +1,15 @@
-// The WAR's POT BOX and the WINNER-TAKES-ALL FLOW on the page (Pot PR 4, owner r0ze 2026-12-13 18:09 JST, spec ch.6 Pot PR 4).
-// In the war's lazy chunk only (started by warvisuals-hud.mjs; the result screen's flow by warresult-hud.mjs): the first
-// load carries only goalhud.mjs's one hook. VISUAL ONLY — reads the goal record (potbox.mjs, pure), writes nothing.
+// The WAR's PRIZE BOX and the PRIZE FLOW on the page (Pot PR 4, spec ch.6 Pot PR 4; the amount is the prize Wylls puts up,
+// owner r0ze 2026-12-15 22:39 — no entry, nobody pays in). In the war's lazy chunk only (started by warvisuals-hud.mjs; the
+// result screen's flow by warresult-hud.mjs): the first load carries only goalhud.mjs's one hook. VISUAL ONLY — reads the
+// goal record (potbox.mjs, pure), writes nothing.
 //
-//   the box     the war card's pot line (pothud.mjs, eager: the pot, the entry, "winner takes all") gets a second line from
-//               here: who is on course to take the pot and what the standing alliances' shares would move — goalhud.mjs
-//               asks `__wyllsPotBox.courseHtml(lang)` when it writes the card (so it follows each turn as the card does).
-//   the flow    the result screen's pot row: the pot → its winners → each share → its ally → everyone's final amount,
+//   the box     the war card's prize line (pothud.mjs, eager: "Prize from Wylls: 100 Demo USDC") gets a second line from
+//               here: who is on course to receive the prize and what the standing alliances' shares would move —
+//               goalhud.mjs asks `__wyllsPotBox.courseHtml(lang)` when it writes the card (so it follows each turn).
+//   the flow    the result screen's prize row: the prize → its winners → each share → its ally → everyone's final amount,
 //               one step every FLOW_STEP_MS; "Skip" (its own, and the result screen's) shows the end at once; reduced
 //               motion (the page's setting / prefers-reduced-motion) shows the end at once, without the coins' travel.
-// Filming mode (?film=1, pothud.mjs filmOn): "POT", no currency word.
+// Filming mode (?film=1, pothud.mjs filmOn): "PRIZE", no currency word.
 import { potCourse, courseHtml, flowModel, flowHtml } from './potbox.mjs';
 import { filmOn } from './pothud.mjs';
 

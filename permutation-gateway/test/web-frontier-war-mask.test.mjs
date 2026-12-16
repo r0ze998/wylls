@@ -3,7 +3,7 @@
 // alliance fulfilment rate and its matches played (0 matches: "0 matches" / 「0戦」 and NO rate); the persona and person / AI stay
 // hidden until the end. The rate shown = Pot PR 2's seeded simulated past (PERSONA_REP, one config) + this match's ENDED
 // alliances (demopact.mjs tally) — screens/demopersona.mjs maskedRep, Q-POT5-2 ★. At the end the masks come off (the pinned
-// nations first, the ally last) and the result shows every seat's rate change and the pot's story (shares made / void / paid).
+// nations first, the ally last) and the result shows every seat's rate change and the prize's story (shares made / void / passed on).
 // Keyless: the sample world is made with the keyless viewer and signs nothing; the player joins through the world's test door.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -239,12 +239,12 @@ test('Mask-Off: the pinned nations turn first, the ally last; each front is mask
   assert.match(WR.ratesHtml(hist, 'ja', { name: n => `N${n}`, me: 2 }), /履行率の変化/);
 });
 
-test('the pot\'s story on the timeline: shares made, void at a betrayal (with the betrayer\'s rate), ended by run-out / the last bell, the pot taken and the shares paid', async () => {
+test('the prize\'s story on the timeline: shares made, void at a betrayal (with the betrayer\'s rate), ended by run-out / the last bell, the prize from Wylls won and the shares paid', async () => {
   const w = await world({ seed: 6 });
   while (!w.live.goal().result) w.turn();
   const g = w.live.goal(), log = w.live.pactLog();
   const hist = PE.repHistory(g.pact.rep, log, { posted: g.posted, end: g.result.bell });
-  const ev = WR.timelineModel({ me: 2, log, frames: w.live.war.frames(), castles: g.castles, result: g.result, posted: g.posted, hist, pot: g.pot });
+  const ev = WR.timelineModel({ me: 2, log, frames: w.live.war.frames(), castles: g.castles, result: g.result, posted: g.posted, hist, pot: g.prize });
   assert.equal(ev.at(-1).kind, 'result');
   for (const e of ev.filter(x => x.kind === 'pact')) assert.ok(PA.SHARE_PCTS.includes(e.share), 'every alliance carries its share');
   const bet = ev.filter(e => e.kind === 'betray');
@@ -266,13 +266,14 @@ test('the pot\'s story on the timeline: shares made, void at a betrayal (with th
   const lb = log.find(x => x.kind === 'last-bell');
   if (lb) { const e = ev.find(x => x.kind === 'last-bell'), k = lb.ended.filter(x => x.what === 'ally').length; assert.equal(e.shares ?? 0, k); if (k) assert.match(WR.eventText(e, 'en'), new RegExp(`${k} shares? void`)); }
   const res = ev.at(-1);
-  assert.deepEqual(res.pot.winners, g.pot.winners);
+  assert.deepEqual(res.pot.winners, g.prize.winners);
   const txt = WR.eventText(res, 'en', n => `N${n}`);
-  assert.match(txt, new RegExp(` — ${g.pot.winners.map(n => `N${n}`).join(' and ')} took the pot \\(100\\)`));
+  assert.match(txt, new RegExp(` — ${g.prize.winners.map(n => `N${n}`).join(' and ')} won the prize from Wylls \\(100\\)`));
+  assert.doesNotMatch(txt, /took the pot|takes all|\bpot\b/);
   assert.ok(!/USDC/.test(WR.timelineHtml(ev, 'en', { name: n => `N${n}` }) + WR.timelineHtml(ev, 'ja', { name: n => `N${n}` })), 'no currency word on the timeline (filming mode too)');
-  assert.match(WR.timelineHtml(ev, 'ja', { name: n => `N${n}` }), /ポットの流れの年表/);
-  // a synthetic paid pot with a share: the result says the share it paid
+  assert.match(WR.timelineHtml(ev, 'ja', { name: n => `N${n}` }), /賞金の流れの年表/);
+  // a synthetic paid prize with a share: the result says the share passed on
   const e2 = { ...res, pot: { winners: [0], total: 100_000_000, moves: [{ from: 0, to: 1, pct: 35, amt: 35_000_000 }] } };
-  assert.match(WR.eventText(e2, 'en', n => `N${n}`), /N0 took the pot \(100\); shares paid: N0 → N1 35% \(35\)$/);
-  assert.match(WR.eventText(e2, 'ja', n => `N${n}`), /N0がポット（100）を総取り。取り分の支払い：N0 → N1 35% \(35\)$/);
+  assert.match(WR.eventText(e2, 'en', n => `N${n}`), /N0 won the prize from Wylls \(100\); shares paid: N0 → N1 35% \(35\)$/);
+  assert.match(WR.eventText(e2, 'ja', n => `N${n}`), /N0がWyllsの賞金（100）を獲得。取り分の支払い：N0 → N1 35% \(35\)$/);
 });
