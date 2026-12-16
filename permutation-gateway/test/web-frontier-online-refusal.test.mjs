@@ -63,5 +63,6 @@ test('wiring: the clock answers a refused guest order with the refusal; the gues
   const intent = play.slice(play.indexOf("if (m.t === 'intent'"), play.indexOf("if (m.t === 'closed'"));
   assert.match(intent, /r = await commit\(c, sender, id\)/);
   assert.match(intent, /if \(!r\?\.ok && id\) net\.send\(\{ t: 'nack', peer, rid: id, to: sender, \.\.\.refusalOf\(r\) \}, \{ to: \[sender\] \}\)/);
-  assert.match(play, /asks\.get\(m\.rid\)\(m\.code === undefined \? \{ ok: false, code: 'NotYours' \} : refusalOf\(m\)\)/);
+  // (room-polish) through matchsync roomAsks: a nack to a timed-out ask is kept and said then (D-verify-pr780-2)
+  assert.match(play, /asks\.answer\(m\.rid, m\.code === undefined \? \{ ok: false, code: 'NotYours' \} : refusalOf\(m\)\)/);
 });

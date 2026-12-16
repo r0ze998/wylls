@@ -13,7 +13,7 @@
 // the page is a fixed text or a nation's own name (textContent, or escaped).
 import { NATION_NAMES } from './seatview.mjs';
 import { roomCode, peerCode, validCode, validPeer, assignSeats, lobbyView, onlineCopy, SEATS } from './matchroom.mjs';
-import { beginMatch, applyOrder, presentGoal, asOrder, orderAllowed, cleanOrder, snapshot, worldDigest, refusalOf, inflightOrders, precheckOrder, askOrder, clockCheck } from './matchsync.mjs';
+import { beginMatch, applyOrder, presentGoal, asOrder, orderAllowed, cleanOrder, snapshot, worldDigest, refusalOf, inflightOrders, precheckOrder, askOrder, clockApply, roomAsks } from './matchsync.mjs';
 import { openTransport } from './matchnet.mjs';
 import { GO_KEY } from './onlinebtn.mjs';
 // (B-1, verify-online-match: the page's own Build / Train / Harvest / Form a host sign with the page's in-game key — FS.session.
@@ -129,7 +129,7 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
   const peers = new Map([[peer, { at: arrived, pref: null, seen: arrived }]]);
   let startsAt = arrived + waitMs;
   let seq = 0, applied = 0, lastHost = Date.now(), pendingWall = null, readGoal = null, desync = 0, catching = false;
-  const commits = [], waiting = [], heldBy = new Map(), gone = new Set(), asks = new Map(), problems = [];
+  const commits = [], waiting = [], heldBy = new Map(), gone = new Set(), problems = [];
   const nationOf = id => seats.find(s => s.id === id)?.nation ?? null;
   const net = openTransport({ room, mode: netMode(), stun: stunOn(), onMessage: (m, from) => { onMsg(m, from).catch(e => { problems.push(`${m.t}: ${e?.message ?? e} @ ${String(e?.stack ?? "").split("\n").slice(1, 4).join(" | ")}`); }); } });
   const ads = host ? openTransport({ room: 'LOBBYWYLLS', mode: netMode(), stun: stunOn(), onMessage: () => {} }) : null;
@@ -189,6 +189,9 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
    * (verify-pr776) The room's own answers (NoReply, NotYours, Full, NotStarted) are not in the page's words: the room's copy says them.
    */
   function saidText(x) {
+    // (room-polish, D-verify-pr780-2) the late answer of an order that had no answer (NoReply): arrived, or refused (its words)
+    if (x.late === 'ok') return L().lateOk;
+    if (x.late === 'no') return L().lateNo(saidText({ ...x, late: undefined }));
     if (!x.code) return lang() === 'ja' ? x.ja : x.en;
     if (Object.hasOwn(L().said, x.code)) return L().said[x.code];
     try { const s = typeof failText === 'function' ? failText({ code: x.code }) : null; if (typeof s === 'string' && s) return s; } catch { /* the code */ }
@@ -299,6 +302,18 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
     if (!started || closed || over) return { ok: false, code: 'NotStarted' };
     return explain(await askOrder(cmd, { world: () => demo.world(), inflight, send, onError: e => problems.push(`precheck: ${e?.message ?? e}`) }));
   }
+  /**
+   * (room-polish, D-verify-pr780-2) A late answer — the clock's commit applied here, or its nack — to an ask that had no
+   * answer within the 6-second wait (NoReply; matchsync roomAsks keeps those): said then, under "Your orders" and as a
+   * notice, so an order is never doubled or lost without a word.
+   */
+  function tellLate(id, r) {
+    const said = { late: r?.ok ? 'ok' : 'no', ...(r?.ok ? {} : r?.why && typeof r.why === 'object' ? { en: String(r.why.en ?? ''), ja: String(r.why.ja ?? r.why.en ?? '') } : { code: String(r?.code ?? '') }), turn: turnNow(goalNow()) };
+    refused = said;
+    try { if (typeof toast === 'function') toast(`room-late:${room}:${id}`, () => saidText(said)); } catch (e) { problems.push(`toast: ${e?.message ?? e}`); }
+    paintOrders();
+  }
+  const asks = roomAsks({ wait: 6_000, onLate: (id, r) => { Promise.resolve(r?.ok ? r : explain(r)).then(x => tellLate(id, x), () => tellLate(id, r)); } });
   /** `answered`: called the moment the answer is on this world (see inflight). */
   function send(cmd, answered = () => {}) {
     if (hostId === peer) {
@@ -306,11 +321,11 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
       return c ? commit(c, peer, null, answered) : Promise.resolve({ ok: false, code: 'NotYours' });
     }
     const id = `${peer}:${++rid}`;
-    return new Promise(res => {
-      const timer = setTimeout(() => { asks.delete(id); answered(); res({ ok: false, code: 'NoReply' }); }, 6_000);
-      asks.set(id, r => { clearTimeout(timer); asks.delete(id); answered(); res(r); });
-      net.send({ t: 'intent', peer, rid: id, cmd });
-    });
+    const answer = asks.open(id, answered);
+    // (room-polish, D-verify-pr780-4) an intent goes to the room's clock only — the other guests never read it. `hostId`
+    // is read at each send, so after a hand-over the next order goes to the new clock.
+    net.send({ t: 'intent', peer, rid: id, cmd }, { to: [hostId] });
+    return answer;
   }
   let gate = Promise.resolve();
   /** (the creator) Put order `c` in the list: applied here at this clock reading, then sent with it. One at a time. */
@@ -322,8 +337,9 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
       if (commits.length >= MAX_COMMITS) return { ok: false, code: 'Full' };
       const live = await demo.world(), w = O.hold();
       let r;
+      // (room-polish, verify-pr780 N-1) `answered` the moment the world queued it (matchsync clockApply)
       try {
-        r = clockCheck(live, c) ?? await applyOrder(live, c);
+        r = await clockApply(live, c, answered);
       } finally { O.thaw(); answered(); }
       // a refused order changed nothing (personaworld queue / hold / release refuse before they write): it is not listed,
       // so a peer that sends refused orders cannot fill the list
@@ -351,11 +367,14 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
         const m = waiting.shift();
         O.pin(m.w);
         let r;
-        try { r = await applyOrder(live, m.cmd); } catch (e) { r = { ok: false, code: 'Threw' }; problems.push(`apply ${m.seq}: ${e?.message ?? e}`); }
+        // (room-polish, verify-pr780 N-1) this page's own order leaves its in-flight list the moment it is queued here
+        const rid = typeof m.rid === 'string' ? m.rid : null;
+        try { r = await applyOrder(live, m.cmd, { onQueued: rid ? () => asks.queued(rid) : null }); } catch (e) { r = { ok: false, code: 'Threw' }; problems.push(`apply ${m.seq}: ${e?.message ?? e}`); }
         if (m.cmd.op === 'hold' && r?.ok) heldBy.set(m.cmd.nation, m.by);
         if (m.cmd.op === 'release' && m.cmd.nation === myNation) { closed = true; paint(); }
         applied = m.seq; seq = Math.max(seq, m.seq);
-        if (typeof m.rid === 'string' && asks.has(m.rid)) asks.get(m.rid)(r);
+        // (the asker's answer; after its NoReply, the late answer said then — matchsync roomAsks)
+        if (rid) asks.answer(rid, r);
       }
       if (pendingWall && pendingWall.seq <= applied) {
         const wl = pendingWall;
@@ -508,7 +527,8 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
       return;
     }
     if (m.t === 'closed' && m.to === peer && sender && sender === hostId && fromHostOrBinding(from, sender) && !started) { closed = true; paint(); return; }
-    if (m.t === 'nack' && typeof m.rid === 'string' && m.to === peer && asks.has(m.rid) && sender === hostId) { asks.get(m.rid)(m.code === undefined ? { ok: false, code: 'NotYours' } : refusalOf(m)); return; }
+    // (room-polish, D-verify-pr780-2) a nack after the 6-second wait is told then, not dropped (matchsync roomAsks onLate)
+    if (m.t === 'nack' && typeof m.rid === 'string' && m.to === peer && asks.mine(m.rid) && sender === hostId) { asks.answer(m.rid, m.code === undefined ? { ok: false, code: 'NotYours' } : refusalOf(m)); return; }
     if (m.t === 'commit' && sender === hostId && hostId !== peer && fromHostOrBinding(from, sender) && validCommit(m)) {
       if (m.seq <= applied || waiting.some(x => x.seq === m.seq) || waiting.length > MAX_COMMITS) return;
       const c = { seq: m.seq, w: m.w, cmd: cleanOrder(m.cmd), by: m.by, ...(typeof m.rid === 'string' ? { rid: m.rid } : {}) };

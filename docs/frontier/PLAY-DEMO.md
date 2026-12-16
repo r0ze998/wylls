@@ -28,8 +28,17 @@ the room creator's browser keeps the clock and the one numbered list of orders, 
 same moment. An order your own page can already tell is refused — an alliance before turn 10, an offer to your own
 nation, a building the stores cannot pay, a 13th order in one turn ("This turn's orders are full (12). Send it next
 turn.") — is answered at once in the solo words and not sent (in **Your orders** the answer stands under the buttons). Your orders already sent this turn count, as on a solo
-page that pays at the click: with stores for five Trains, the sixth is refused at once (room-queue-sum). An order that
-passes is still judged by the creator's world at the turn step (room-order-checks). The page's own doors that would change only this browser's world (a march from the map, say) answer
+page that pays at the click: with stores for five Trains, the sixth is refused at once (room-queue-sum). Orders still on
+their way to the creator count too: pressed at once, they are judged one after another, as on a solo page (eight Trains
+with stores for one: one is sent, seven are refused at once; room-inflight). The creator's browser checks each person's
+order the same way before it puts it in the list, and a refusal there comes back at once in the same solo words. A listed
+order is still judged by the creator's world at the turn step (room-order-checks); if the step still refuses an order of
+yours, your page says it once: a notice "An order of yours was refused when the turn came: …" (the solo words after the
+colon) and the same words under **Your orders**. If the creator's browser does not answer within 6 seconds, the page says
+"No answer from the match yet. The order may still arrive: Your orders will say when it does." — on a slow link the order
+can still be listed or refused after that, and the page then says "An order of yours that had no answer has arrived. It
+waits for the turn." or "An order of yours that had no answer was refused: …" (room-polish). Your orders go to the
+creator's browser only; the others get them in its list. The page's own doors that would change only this browser's world (a march from the map, say) answer
 "In an online match this order goes through "Your orders"." If someone closes their tab (unseen for 30 s), their nation goes on under a
 built-in ruler and nothing is said to the others; if the room creator's clock is silent for 20 s, the next seated person
 still there (the lowest in-room id) keeps the clock. A reload within those 30 s puts you back in your seat. Who was a person shows only at the Mask-Off ("Aster — Human"). The prize from Wylls and its settlement are
