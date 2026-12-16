@@ -37,11 +37,15 @@ yours, your page says it once: a notice "An order of yours was refused when the 
 colon) and the same words under **Your orders**. If the creator's browser does not answer within 6 seconds, the page says
 "No answer from the match yet. The order may still arrive: Your orders will say when it does." — on a slow link the order
 can still be listed or refused after that, and the page then says "An order of yours that had no answer has arrived. It
-waits for the turn." or "An order of yours that had no answer was refused: …" (room-polish). Your orders go to the
-creator's browser only; the others get them in its list. The page's own doors that would change only this browser's world (a march from the map, say) answer
+waits for the turn." or "An order of yours that had no answer was refused: …" (room-polish). Your orders go only to the
+browser that keeps the clock (the creator's; after a hand-over, the next person's); the other computers get them in its list.
+Other tabs of the same browser on your computer also hear them on that browser's own channel (BroadcastChannel) and ignore them. The page's own doors that would change only this browser's world (a march from the map, say) answer
 "In an online match this order goes through "Your orders"." If someone closes their tab (unseen for 30 s), their nation goes on under a
 built-in ruler and nothing is said to the others; if the room creator's clock is silent for 20 s, the next seated person
-still there (the lowest in-room id) keeps the clock. A reload within those 30 s puts you back in your seat. Who was a person shows only at the Mask-Off ("Aster — Human"). The prize from Wylls and its settlement are
+still there (the lowest in-room id) keeps the clock. A reload within those 30 s puts you back in your seat. A browser whose world steps differently from the clock's three readings running reloads once on its own to fetch the whole
+match again; if it is still out of step after that reload, the page stops applying the match's orders, leaves the match (your
+nation goes on under a built-in ruler, as for a closed tab) and says "This match fell out of step on this device." with
+**Play alone**, which starts a new war alone (room-outofstep). Who was a person shows only at the Mask-Off ("Aster — Human"). The prize from Wylls and its settlement are
 the same on every screen, and nobody pays anything. What it sends: the match code's hash and encrypted connection offers
 to two public WebTorrent trackers (third parties), the IP address to them and to two public STUN servers (Google,
 Cloudflare), and the game's orders to the other players directly (WebRTC) — who see your IP address. A room's page keeps

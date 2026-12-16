@@ -223,6 +223,18 @@ export function worldDigest(goal, seats = null) {
 }
 
 /**
+ * (room-outofstep, owner Q-RGD-1 a) A guest after one of the clock's readings: `same` = this page's world digest equals the
+ * clock's. Three readings out of step in a row: the page asks the room for the whole match once (a reload: `rejoin`). Out
+ * of step three times again after that one reload (`rejoined`): `outofstep` — the page stops applying the room's orders,
+ * leaves the room and says so (matchplay outOfStep). A page that cannot remember its reload counts as rejoined: it never
+ * reloads in a loop.
+ */
+export function stepCheck(desync, same, { rejoined = false } = {}) {
+  const d = same ? 0 : (Number.isInteger(desync) && desync >= 0 ? desync : 0) + 1;
+  return { desync: d, act: d < 3 ? null : rejoined ? 'outofstep' : 'rejoin' };
+}
+
+/**
  * The goal card reads `player` as "you". On a person's page that nation is theirs. The world's own record is not written.
  * Before the end, `rulers` is absent either way.
  */
