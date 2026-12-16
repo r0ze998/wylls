@@ -149,3 +149,55 @@ test('wiring: the page checks a person\'s order on its own world before it sends
   const en = await readFile(new URL('../../permutation-server/web/lang/en-frontier.mjs', import.meta.url), 'utf8');
   assert.ok(en.includes(`'このターンの命令は上限（{0}）です。次のターンに送ってください。': "This turn's orders are full ({0}). Send it next turn.",`));
 });
+
+// (verify-pr774) The read-only guard, made sharper: checks that PASS (where a write would hide) made within turns as well as
+// at their ends, and a fingerprint of every province (entries, site mirror, relations, roster epoch), every log the world
+// serves and the plots / camps / land. Each `dry` return in pactworld / personaworld / liveworld (the vote, the pact judges'
+// tail — peace bits, joint march —, the gift's food settle and move, a phrase heard, Train / Muster / Harvest / plot, and
+// the bucket debit in player()) makes this test fail when it is removed. The world's RNG is stateless (sha256 of the seed
+// and the roll's parts): there is no RNG state to move.
+function fullPrint(live) {
+  const land = live.testPlay.land();
+  const provinces = Object.keys(land).sort().map(k => { const [p, q] = k.split(',').map(Number); return [k, live.province(p, q)]; });
+  return JSON.stringify({ clock: live.clock(), goal: live.goal(), goalLog: live.goalLog?.(), pact: live.pact(), log: live.pactLog(), hits: live.pactHits?.(), records: live.records(),
+    seats: live.testPlay.seats(), land, provinces, summary: live.summary(), orders: live.orders, npc: live.npcLog, nationPlots: live.nationPlots(), plots: live.plots(), camps: live.camps?.(),
+    map: live.mapChanges?.(), sci: live.scienceLog?.(), eco: live.economyLog?.(), exp: live.explorationLog?.(), dip: live.diplomacyLog?.(), war: live.war?.frames?.() ?? null,
+    pace: [0, 1, 2, 3, 4, 5].map(n => live.seatPace?.(n) ?? null) }, big);
+}
+test('the checks write nothing anywhere: passing checks inside turns, twin worlds identical every half turn to the war\'s end', async () => {
+  const a = await room({ seed: 11, bells: 60 }), b = await room({ seed: 11, bells: 60 });
+  const seen = new Set();
+  const real = async cmd => { const x = await applyOrder(a.live, cmd), y = await applyOrder(b.live, cmd); assert.deepEqual(x, y, JSON.stringify(cmd)); };
+  const burst = () => {
+    const P = a.live.pact(), me = a.live.summary().me, [vp, vq] = me?.village ?? [0, 0];
+    const asks = [
+      { op: 'for', nation: 2, do: 'offer', to: 0, kind: 'ally', share_pct: 35 }, { op: 'for', nation: 2, do: 'offer', to: 0, kind: 'truce' }, { op: 'for', nation: 2, do: 'offer', to: 2, kind: 'truce' },
+      { op: 'for', nation: 2, do: 'gift', to: 0, goods: 5 }, { op: 'for', nation: 2, do: 'gift', to: 0, troops: 5 }, { op: 'for', nation: 2, do: 'vote', to: 4 },
+      { op: 'for', nation: 2, do: 'extend', to: 0 }, { op: 'for', nation: 2, do: 'betray', to: 0 }, { op: 'for', nation: 2, do: 'say', phrase: 1 },
+      ...[1, 3, 4, 5].flatMap(to => [0, 1, 2, 3, 4].map(phrase => ({ op: 'for', nation: 2, do: 'say', to, phrase }))),
+      ...(P.offers ?? []).filter(o => o.to === 2).flatMap(o => [{ op: 'for', nation: 2, do: 'accept', offer: o.id }, { op: 'for', nation: 2, do: 'decline', offer: o.id }]),
+      { op: 'for', nation: 2, do: 'march', p: vp, q: vq, tile: 3 },
+      { op: 'live', nation: 2, do: 'build', item: 0 }, { op: 'live', nation: 2, do: 'build', item: 6 }, { op: 'live', nation: 2, do: 'train', unit: 0, n: 1 }, { op: 'live', nation: 2, do: 'harvest' },
+      { op: 'live', nation: 2, do: 'muster', unit: 0, troops: 100, tile: me?.tile ?? 0 },
+      // last: a passing plot choice on a tile that is NOT the best (a written choice would move the next real Build)
+      ...(() => { const j = (a.live.plots()?.options?.[1] ?? []).at(-1); return j ? [{ op: 'live', nation: 2, do: 'plot', item: 1, p: j.p, q: j.q, tile: j.tile }] : []; })(),
+    ];
+    for (const cmd of asks) { const x = a.live.orderCheck(cmd); seen.add(`${cmd.do}:${x ? x.code : 'pass'}`); }
+  };
+  for (let turn = 0; turn < 64 && !a.live.goal().result; turn++) {
+    burst();
+    // the same real orders on both, so the checks have something to pass on (a reserve to muster, a pact to extend / betray)
+    if (turn === 1) { await real({ op: 'live', nation: 2, do: 'train', unit: 0, n: 300 }); await real({ op: 'live', nation: 2, do: 'build', item: 0 }); }
+    if (turn === 2 || turn === 5) await real({ op: 'live', nation: 2, do: 'build', item: 1 });
+    if (turn === 12) await real({ op: 'for', nation: 0, do: 'offer', to: 2, kind: 'ally', share_pct: 20 });
+    if (turn === 14) { const o = (a.live.pact().offers ?? []).find(x => x.from === 0 && x.to === 2 && x.kind === 'ally'); assert.ok(o, 'the ally offer stands'); await real({ op: 'for', nation: 2, do: 'accept', offer: o.id }); }
+    a.step(5_000); b.step(5_000);
+    burst();
+    assert.equal(fullPrint(a.live), fullPrint(b.live), `inside turn ${turn}`);
+    a.step(TURN * 1000 - 5_000); b.step(TURN * 1000 - 5_000);
+    assert.equal(fullPrint(a.live), fullPrint(b.live), `after turn ${turn}`);
+  }
+  assert.ok(a.live.goal().result, 'the war ended');
+  for (const k of ['offer:pass', 'gift:pass', 'vote:pass', 'extend:pass', 'betray:pass', 'say:pass', 'accept:pass', 'build:pass', 'train:pass', 'harvest:pass', 'muster:pass', 'plot:pass', 'offer:TooEarly', 'offer:Self', 'build:Insufficient'])
+    assert.ok(seen.has(k), `reached ${k}: ${[...seen].sort().join(' ')}`);
+});
