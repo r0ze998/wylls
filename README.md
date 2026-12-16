@@ -22,7 +22,7 @@ The demo is free and runs entirely in your browser: no sign-up, no wallet, no in
 
 | Your village's buildings on their tiles | Diplomacy with a masked ruler |
 |---|---|
-| ![The village close up: a Farm and a Lumber camp on the tiles around it, each labelled with what it makes](docs/img/wylls-village-tiles.png) | ![The diplomacy card: an alliance at a 35% share, joint attack, gift, betray and set phrases](docs/img/wylls-diplomacy.png) |
+| ![The village close up: a Farm and a Lumber camp on the tiles around it, and what they made this turn](docs/img/wylls-village-tiles.png) | ![The diplomacy card: an alliance at a 35% share, joint attack, gift, betray and set phrases](docs/img/wylls-diplomacy.png) |
 | **The result: won by flag castles, the prize and the final standings** | **The result card (1200×630, shareable)** |
 | ![The result screen: win path, the prize from Wylls, where the prize went, your result and the final standings](docs/img/wylls-result.png) | ![The result card picture: War number, the nation ruled, pacts kept, the prize and a link to play the same war](docs/img/wylls-result-card.png) |
 
@@ -31,7 +31,7 @@ The demo is free and runs entirely in your browser: no sign-up, no wallet, no in
 <img src="docs/img/wylls-phone-goal-card.png" width="260" alt="The War's goal card opened on a phone: the prize, the five win paths and the five masked rulers">
 </p>
 
-*Screenshots of the demo built from `main` (2026-12-15, English, seed 1, playing Borealis; the win is a scripted player's, made with [`readme-shots.mjs`](permutation-gateway/demo/readme-shots.mjs)). The phone shots are 390×844.*
+*Screenshots of the demo built from `main` (2026-12-15; the village, the result, the result card and the phone's goal card retaken 2026-12-16 with the prize from Wylls; English, seed 1, playing Borealis; the win is a scripted player's, made with [`readme-shots.mjs`](permutation-gateway/demo/readme-shots.mjs)). The phone shots are 390×844.*
 
 <a id="status"></a>
 

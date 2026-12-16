@@ -13,7 +13,7 @@
 // the page is a fixed text or a nation's own name (textContent, or escaped).
 import { NATION_NAMES } from './seatview.mjs';
 import { roomCode, peerCode, validCode, validPeer, assignSeats, lobbyView, onlineCopy, SEATS } from './matchroom.mjs';
-import { beginMatch, applyOrder, presentGoal, asOrder, orderAllowed, cleanOrder, snapshot, worldDigest } from './matchsync.mjs';
+import { beginMatch, applyOrder, presentGoal, asOrder, orderAllowed, cleanOrder, snapshot, worldDigest, refusalOf } from './matchsync.mjs';
 import { openTransport } from './matchnet.mjs';
 import { GO_KEY } from './onlinebtn.mjs';
 // (B-1, verify-online-match: the page's own Build / Train / Harvest / Form a host sign with the page's in-game key — FS.session.
@@ -418,11 +418,15 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
       const c = orderAllowed(m.cmd, { peer: sender, nationOf, humans, heldBy });
       const id = typeof m.rid === 'string' && m.rid.length <= 40 ? m.rid : null;
       if (!c || gone.has(sender)) { if (id) net.send({ t: 'nack', peer, rid: id, to: sender }, { to: [sender] }); return; }
-      await commit(c, sender, id);
+      // (online-followups, D-verify-online-match-15) an order the world refused is not listed — the guest that asked hears
+      // the refusal itself (code, and a held seat's next march turn) at once, not NoReply after the 6-second wait
+      let r;
+      try { r = await commit(c, sender, id); } catch { r = { ok: false, code: 'BadData' }; }
+      if (!r?.ok && id) net.send({ t: 'nack', peer, rid: id, to: sender, ...refusalOf(r) }, { to: [sender] });
       return;
     }
     if (m.t === 'closed' && m.to === peer && sender && sender === hostId && fromHostOrBinding(from, sender) && !started) { closed = true; paint(); return; }
-    if (m.t === 'nack' && typeof m.rid === 'string' && m.to === peer && asks.has(m.rid) && sender === hostId) { asks.get(m.rid)({ ok: false, code: 'NotYours' }); return; }
+    if (m.t === 'nack' && typeof m.rid === 'string' && m.to === peer && asks.has(m.rid) && sender === hostId) { asks.get(m.rid)(m.code === undefined ? { ok: false, code: 'NotYours' } : refusalOf(m)); return; }
     if (m.t === 'commit' && sender === hostId && hostId !== peer && fromHostOrBinding(from, sender) && validCommit(m)) {
       if (m.seq <= applied || waiting.some(x => x.seq === m.seq) || waiting.length > MAX_COMMITS) return;
       const c = { seq: m.seq, w: m.w, cmd: cleanOrder(m.cmd), by: m.by, ...(typeof m.rid === 'string' ? { rid: m.rid } : {}) };
