@@ -137,6 +137,9 @@ test('wiring: the page checks a person\'s order on its own world before it sends
   assert.match(play, /\(await demo\.world\(\)\)\.orderCheck\?\.\(cmd\)/);
   const relay = play.slice(play.indexOf("if (/\\/gw\\/f\\/relay$/.test(path))"), play.indexOf("return J(200, { ok: false, code: 'OnlineOnly', error: onlineCopy('en').onlineOnly });\n  }"));
   assert.ok(relay.indexOf('await precheck(cmd)') > 0 && relay.indexOf('await precheck(cmd)') < relay.indexOf('await live.testPlay.relayAck'), 'checked before the relay signs');
+  // the room's own "Your orders" panel says a refusal in the solo words (D-online-followups-2: it dropped every answer)
+  assert.match(play, /await panelAsk\(\{ op: 'for', nation: myNation, \.\.\.cmd \}\)/);
+  assert.match(play, /if \(refused\) hold\.querySelector\('\[data-online="said"\]'\)\.textContent = refused\.code \?\? \(lang\(\) === 'ja' \? refused\.ja : refused\.en\);/);
   // the clock's own check and #771's nack stay
   assert.match(play, /if \(!r\?\.ok && id\) net\.send\(\{ t: 'nack', peer, rid: id, to: sender, \.\.\.refusalOf\(r\) \}, \{ to: \[sender\] \}\)/);
   // the village order's words: the page's failure table has OrderCap with the cap the refusal carries

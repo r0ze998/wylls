@@ -25,7 +25,10 @@ plays their own nation — their village, top bar, guide, builds and marches —
 alliances (20/35/50 %), truces, betrayal, a march on another nation's castle (not the opposite one: out of reach) and the
 answers to offers; the War's own diplomacy card works too (Ally → share: two presses). Every browser plays the same war:
 the room creator's browser keeps the clock and the one numbered list of orders, and every browser applies them at the
-same moment; the page's own doors that would change only this browser's world (a march from the map, say) answer
+same moment. An order your own page can already tell is refused — an alliance before turn 10, an offer to your own
+nation, a building the stores cannot pay, a 13th order in one turn ("This turn's orders are full (12). Send it next
+turn.") — is answered at once in the solo words and not sent; an order that passes is still judged by the creator's
+world at the turn step (room-order-checks). The page's own doors that would change only this browser's world (a march from the map, say) answer
 "In an online match this order goes through "Your orders"." If someone closes their tab, their nation goes on under a
 built-in ruler and nothing is said; if the room creator leaves, the next person keeps the clock. A reload puts you back in
 your seat. Who was a person shows only at the Mask-Off ("Aster — Human"). The prize from Wylls and its settlement are
