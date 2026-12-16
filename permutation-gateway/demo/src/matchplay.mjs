@@ -224,9 +224,28 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
 
   // ---------------------------------------------------------------- orders
   let rid = 0;
+  /**
+   * (room-order-checks, owner Q-OF-2 a) A person's own order (`live` / `for`) checked on THIS browser's copy of the world
+   * before anything is sent, read-only, as the solo door judges the same click: the solo refusal (its `why` / code), or
+   * null. An order that passes goes through the clock as before; the clock's own check (and its nack) stays the authority.
+   */
+  async function precheck(cmd) {
+    if (!cmd || (cmd.op !== 'live' && cmd.op !== 'for')) return null;
+    try { return (await demo.world()).orderCheck?.(cmd) ?? null; } catch (e) { problems.push(`precheck: ${e?.message ?? e}`); return null; }
+  }
+  /** A refusal with its words where this world has them (OrderCap's, Q-OF-1 a); anything else as it is. */
+  async function explain(r) {
+    if (!r || r.ok) return r;
+    try { return (await demo.world()).explainRefusal?.(r) ?? r; } catch { return r; }
+  }
   /** This person's order: the creator puts it in the list; a guest asks the creator and waits for it to come back. */
-  function ask(cmd) {
-    if (!started || closed || over) return Promise.resolve({ ok: false, code: 'NotStarted' });
+  async function ask(cmd) {
+    if (!started || closed || over) return { ok: false, code: 'NotStarted' };
+    const no = await precheck(cmd);
+    if (no) return no;
+    return explain(await send(cmd));
+  }
+  function send(cmd) {
     if (hostId === peer) {
       const c = orderAllowed(cmd, { peer, nationOf, humans, heldBy });
       return c ? commit(c, peer) : Promise.resolve({ ok: false, code: 'NotYours' });
@@ -367,12 +386,15 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
       const peek = live.testPlay.peekOrder?.(body);
       const cmd = peek ? cleanOrder({ op: 'live', nation: myNation, ...peek }) : null;
       if (!cmd) return J(200, { ok: false, code: 'OnlineOnly', error: onlineCopy('en').onlineOnly });
+      // (room-order-checks) the solo checks first, on this browser's world: a refused order is answered now, nothing signed or sent
+      const no = await precheck(cmd);
+      if (no) return J(200, no);
       // (B-1) the page checks that the relay's signature is the fee payer's over ITS message: the world gives it (relayAck),
       // after the order is in the shared list; the order itself runs at the next turn step on every browser
       const ack = await live.testPlay.relayAck?.(body);
       if (!ack?.ok) return J(200, { ok: false, code: ack?.code ?? 'RelayRejected' });
       const r = await ask(cmd);
-      return r?.ok ? J(200, { ok: true, signature: ack.signature, queued: true }) : J(200, { ok: false, code: r?.code ?? 'NoReply' });
+      return r?.ok ? J(200, { ok: true, signature: ack.signature, queued: true }) : J(200, { ok: false, code: r?.code ?? 'NoReply', ...(Number.isSafeInteger(r?.cap) ? { cap: r.cap } : {}) });
     }
     return J(200, { ok: false, code: 'OnlineOnly', error: onlineCopy('en').onlineOnly });
   }

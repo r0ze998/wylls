@@ -151,6 +151,8 @@ export const WHY = {
     Over: () => 'The match is over',
     BadShare: () => 'Pick a share: 20%, 35% or 50%',
     VoteClosed: () => 'The exile vote is over',
+    // (room-order-checks, owner Q-OF-1 a) a person's order in an online room past this turn's order cap (personaworld ORDER_CAP)
+    OrderCap: a => `This turn's orders are full (${a.cap}). Send it next turn.`,
   },
   ja: {
     BadData: () => 'ここでは選べません',
@@ -181,6 +183,7 @@ export const WHY = {
     Over: () => '試合は終わりました',
     BadShare: () => '取り分を20%・35%・50%から選んでください',
     VoteClosed: () => '追放投票は終わりました',
+    OrderCap: a => `このターンの命令は上限（${a.cap}）です。次のターンに送ってください。`,
   },
 };
 /** A refusal `{ok: false, code, why: {en, ja}, ...args}`. */
