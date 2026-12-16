@@ -15,8 +15,8 @@ import { hexDistance, tileHex } from '../../permutation-server/web/frontier/fgeo
 export function attachMapChanges(env) {
   const { GOAL, SCI, ECO, EXP, DIP, MILLI, RES } = env;
   const MC = MCH.createMapChanges({ ...MCH.DEMO_MAP_CHANGES, ...(env.rules ?? {}) });
-  /** The village a nation's map income goes to: the player's own, else the nation's first AI village. */
-  const villageOf = n => (n === GOAL.player ? env.me() : env.all().filter(H => H.npc && H.faction === n && H.faction !== GOAL.player).sort((a, c) => a.p - c.p || a.q - c.q || a.site - c.site)[0]) ?? null;
+  /** The village a nation's map income goes to: a person's own (in a room: every person's, whoever is looking — room-guest-drop), else the nation's first AI village. */
+  const villageOf = n => env.homeOf?.(n) ?? (n === GOAL.player ? env.me() : env.all().filter(H => H.npc && H.faction === n && H.faction !== GOAL.player).sort((a, c) => a.p - c.p || a.q - c.q || a.site - c.site)[0]) ?? null;
   const add = (H, res, milli) => { const s = H.stores[res]; if (milli > 0) s.value = Math.min(Math.max(s.value, s.cap), s.value + milli); };
   /** The techs a nation knows at bell b (science path), else 0. */
   const known = (n, b) => (!SCI ? 0 : SCI.nations[n].learnedAt.filter(x => x !== null && x <= b).length);
@@ -25,7 +25,7 @@ export function attachMapChanges(env) {
     if (!env.plots) return [];
     const b = env.bellOf(t), out = [];
     for (const H of env.all()) {
-      if (!(H === env.me() || H.npc) || !H.plots?.length) continue;
+      if (!(H === env.me() || H.npc || env.homeOf?.(H.faction) === H) || !H.plots?.length) continue;
       const list = H.plots.map(x => ({ item: x.item, hex: tileHex(x.p, x.q, x.tile), standing: env.plotDoneAt(x, Math.floor(t)) > 0 }));
       const qx = MCH.quarterOf(MC.rules, list, { library: env.LIBRARY, known: known(H.faction, b) });
       if (qx.libraries.length) out.push({ nation: H.faction, village: H, ...qx });
