@@ -121,6 +121,30 @@ export function turnsToWin(g, n, path) {
 export const lateToWin = (g, left) => pastWarTurns(left, Number.isInteger(g?.war?.left) ? g.war.left : null);
 
 /**
+ * (ai-stamp-words, owner r0ze 2026-12-16 22:00 Q-LCW-2 (a)) Whether an AI's "Stop the leader" stamp, said by nation
+ * `speaker`, has no leader left that can win this war — DISPLAY ONLY, the AI said it as before. The stamp names no nation;
+ * "the leader" is the top of the threat levels (screens/demopersona.mjs leaderOf: 'check' above 'near'), so the stamp is
+ * late when at least one other nation is in 'check' on a path the war plays and EVERY such check cannot win before the
+ * war ends (lateToWin, the strip's own "‼ … · cannot win this war"). One check that fits, or a check with no count
+ * (science, the great work: never late), keeps "Stop the leader". 'near' rows have no count and never decide it. false
+ * while nobody is in check (as it was) and outside the War. Pure.
+ */
+export function stopLate(g, speaker, threats = null) {
+  if (!g?.war || !Number.isInteger(g.war.left)) return false;
+  const keys = (Array.isArray(g.paths) && g.paths.length ? g.paths : ['territory']).filter(p => AXES.includes(p));
+  let late = false;
+  for (const t of threats ?? threatsNow(g)) {
+    if (t.nation === speaker) continue;
+    for (const x of t.paths ?? []) {
+      if (!keys.includes(x.path) || x.level !== 'check') continue;
+      if (!lateToWin(g, turnsToWin(g, t.nation, x.path))) return false;
+      late = true;
+    }
+  }
+  return late;
+}
+
+/**
  * The war strip's level of each path (pure): the nation highest on it — the higher level, then the larger frac, then the
  * lower nation — with its level, its progress words' numbers and the turns left. → `[{path, nation, level, frac, left,
  * late, you}]` (nation null while nobody is rising; `late`: in check, but its turns left are longer than the war's — lateToWin).

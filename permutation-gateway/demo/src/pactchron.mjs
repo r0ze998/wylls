@@ -6,7 +6,7 @@
 // strip's own lines) and the threat levels warvisuals.mjs reads (demopersona.mjs pathThreat). Pure; display only.
 import { inEachLang, lang } from '../../../permutation-server/web/lang.mjs';
 import { CIV_NAMES } from '../../../permutation-server/web/i18n.mjs';
-import { logKey } from './warvisuals.mjs';
+import { logKey, WAR_TEXT } from './warvisuals.mjs';
 
 const KEYS = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
 const nationName = n => (Number.isInteger(n) && n >= 0 && n < 6 ? CIV_NAMES[KEYS[n]] : '—');
@@ -23,6 +23,9 @@ export const PACT_CHRON_TEXT = {
     exiled: n => `${n} was exiled for 10 turns`,
     near: (n, p) => `${n} came near to a win by ${p}`,
     check: (n, p) => `${n} is one step from a win by ${p}`,
+    // (ai-stamp-words, owner r0ze 2026-12-16 22:00 Q-LCW-2 (a)) a check whose turns to a win are longer than the war has left
+    // (warvisuals.mjs lateToWin, the moment's `late`): the banner's own words and the progress, not "one step from a win"
+    checkLate: (n, p, prog) => `${n} cannot win by ${p} before the war ends${prog ? ` (${prog})` : ''}`,
   },
   ja: {
     path: { territory: '旗城', science: '科学', economy: '大事業', exploration: '未踏マーカー', diplomacy: '評議会' },
@@ -34,6 +37,7 @@ export const PACT_CHRON_TEXT = {
     exiled: n => `${n}が10ターン追放された`,
     near: (n, p) => `${n}が${p}で勝利に近づいた`,
     check: (n, p) => `${n}が${p}で勝利まであと一歩になった`,
+    checkLate: (n, p, prog) => `${n}は${p}では、この戦争のあいだには勝てない${prog ? `（${prog}）` : ''}`,
   },
 };
 const words = f => inEachLang(() => f(PACT_CHRON_TEXT[lang() === 'en' ? 'en' : 'ja']));
@@ -68,7 +72,9 @@ export function pactEvents(prev, g, threat = []) {
   for (const e of threat ?? []) {
     if (e.kind !== 'near' && e.kind !== 'check') continue;
     out.push({ key: `threat:${e.key}`, bell: e.bell, kind: 'war', pact: e.kind, mine: e.nation === me, ...castleAt(e.nation),
-      words: words(t => t[e.kind](nationName(e.nation), t.path[e.path] ?? e.path)) });
+      words: words(t => (e.kind === 'check' && e.late === true
+        ? t.checkLate(nationName(e.nation), t.path[e.path] ?? e.path, WAR_TEXT[t === PACT_CHRON_TEXT.en ? 'en' : 'ja'].prog(e.prog))
+        : t[e.kind](nationName(e.nation), t.path[e.path] ?? e.path))) });
   }
   return out.sort((a, b) => a.bell - b.bell);
 }

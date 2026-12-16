@@ -429,7 +429,12 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
     leader", in the amber "near" dress, and a betrayal's banner comes before it; the next-step button does not raise
     "Dunmar is close to winning"; the map's toothed ring over the rival's castles stays but its turns-left disc is not
     drawn (no number, no "!"). A count equal to the turns left stays a number and keeps its push ("Stop the leader",
-    the urgent next step). Your own "You win by … in N turns" follows the same rule. Outside the War nothing changes;
+    the urgent next step). Your own "You win by … in N turns" follows the same rule. An AI's chat stamp "Stop the leader"
+    over its flag (and in its Diplomacy card) reads "The leader is out of time" while every other nation about to win
+    (in check) cannot win before the war ends; one that still can keeps "Stop the leader" (ai-stamp-words, owner
+    Q-LCW-2 (a): only the words — what the AI says and does is unchanged). The chronicle's "Dunmar is one step from a win
+    by the flag castles" becomes "Dunmar cannot win by the flag castles before the war ends (3/3)". Outside the War
+    nothing changes;
   - "Next rival attack wave in N turns (rival hosts about 100; their leader about 120)" ("in 1 turn"; "this turn" when the
     wave is due now): the other nations' hosts of that wave and your rival leader's, which marches 20 % more (owner
     Q-BH7-2 (b), fix-bh7). Once both are at the 30,000 cap it reads "(about 30,000 troops a host)".
