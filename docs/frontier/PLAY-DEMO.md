@@ -18,28 +18,29 @@ and who received it after the result; the result screen has a "Prize from Wylls"
 is practice money with no value, and nothing leaves the browser. The classic demo has no prize.
 **Play online** (online-match, rebuilt from #761; `demo/src/onlinebtn.mjs`, `matchplay.mjs`, `matchnet.mjs`): on the War's
 first screen a **Play online** pill stands right of **Relations** until you choose a nation. It opens nothing until you
-press **New match**, **Quick join** or **Join** (with a match code); a shared link (`?room=CODE`) first asks **Join this
-match** / **Play alone**. In the lobby each person may pick the nation they would like; the room creator can **Start
+press **New match**, **Quick join** or **Join** (with a match code); a shared link (`?room=CODE`) first shows "Online
+match CODE" and asks **Join this match** / **Play alone** ("Nothing is sent until you join."). In the lobby each person may pick the nation they would like; the room creator can **Start
 now**, otherwise the war starts after the wait (45 s), with the built-in rulers in every empty seat. Each person then
 plays their own nation — their village, top bar, guide, builds and marches — and the small **Your orders** panel offers
-alliances (20/35/50 %), truces, betrayal, a march on another nation's castle (not the opposite one: out of reach) and the
-answers to offers; the War's own diplomacy card works too (Ally → share: two presses). Every browser plays the same war:
+alliances (**Ally · Loose** / **Ally · Steady** / **Ally · Close**: the 20/35/50 % shares), truces, betrayal, **March on their castle** (not offered for the opposite nation: out of reach) and the
+answers to offers (**Accept** / **Decline**); the War's own diplomacy card works too (Ally → share: two presses). Every browser plays the same war:
 the room creator's browser keeps the clock and the one numbered list of orders, and every browser applies them at the
 same moment. An order your own page can already tell is refused — an alliance before turn 10, an offer to your own
 nation, a building the stores cannot pay, a 13th order in one turn ("This turn's orders are full (12). Send it next
-turn.") — is answered at once in the solo words and not sent. Your orders already sent this turn count, as on a solo
+turn.") — is answered at once in the solo words and not sent (in **Your orders** the answer stands under the buttons). Your orders already sent this turn count, as on a solo
 page that pays at the click: with stores for five Trains, the sixth is refused at once (room-queue-sum). An order that
 passes is still judged by the creator's world at the turn step (room-order-checks). The page's own doors that would change only this browser's world (a march from the map, say) answer
-"In an online match this order goes through "Your orders"." If someone closes their tab, their nation goes on under a
-built-in ruler and nothing is said; if the room creator leaves, the next person keeps the clock. A reload puts you back in
-your seat. Who was a person shows only at the Mask-Off ("Aster — Human"). The prize from Wylls and its settlement are
+"In an online match this order goes through "Your orders"." If someone closes their tab (unseen for 30 s), their nation goes on under a
+built-in ruler and nothing is said to the others; if the room creator's clock is silent for 20 s, the next seated person
+still there (the lowest in-room id) keeps the clock. A reload within those 30 s puts you back in your seat. Who was a person shows only at the Mask-Off ("Aster — Human"). The prize from Wylls and its settlement are
 the same on every screen, and nobody pays anything. What it sends: the match code's hash and encrypted connection offers
 to two public WebTorrent trackers (third parties), the IP address to them and to two public STUN servers (Google,
 Cloudflare), and the game's orders to the other players directly (WebRTC) — who see your IP address. A room's page keeps
 its own storage in memory: your solo war's save is never touched. There is no relay server (TURN): two computers on very
 strict networks may not find each other; the war then starts with the built-in rulers in their place. Limits, plainly:
-the match code is a door, not a password — anyone who has it (Quick join lists open matches) can take an empty seat and
-see the match; the room creator's browser keeps the clock and the list of orders, so it could cheat; and a person's
+the match code is a door, not a password — anyone who has it can take an empty seat and see the match, and while a lobby is
+open its creator's browser announces the code on a shared public lobby that every **Quick join** listens to (which waits about 3 s and enters the fullest open
+match that has not started, or opens a new one); the room creator's browser keeps the clock and the list of orders, so it could cheat; and a person's
 place is held by their one live connection — a second connection claiming it is refused, but if theirs goes silent for
 10 seconds, someone who knows their in-room id could take it over. Messages are not signed yet. The menu and the Join
 screen say: "Finds players through public servers; players in your match can see your IP address."
