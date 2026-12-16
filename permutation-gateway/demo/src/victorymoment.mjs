@@ -13,6 +13,12 @@
 //   diplomacy    the council's half-circle of six banners: the winner's crest stands on the dais, the laurel closes round
 //                it and a gold crown is set on it (「評議会の場にその国の紋章が立ち、冠が置かれる」)
 //
+// (judge-lines-d, owner Q-JL-9 a) …and a sixth, the TIME-UP RANKING moment — a war that reaches its last turn with no path
+// complete is won by the ranking's first place (README; screens/demowar.mjs timeoutResult), and that win gets its moment too:
+//   ranking      an hourglass runs out; a three-step podium rises, the 2nd and 3rd places' crests on the side steps, then the
+//                first place's crest rises onto the tall middle step with gold rays (the steps carry 1 / 2 / 3 gold pips, no
+//                numerals); its only words are the result screen's own "Final standings" / 「最終順位」 (goalhud TEXT standings)
+//
 // The only words are the path's own name, as the result screen's path line says it (goalhud.mjs TEXT pathName). No sound,
 // no currency, nothing sent. Prefers-reduced-motion (fx/motion.mjs 'reduced'): the END frame only, held, no movement.
 //
@@ -30,6 +36,12 @@
 // played once — a seen flag — then back to the settled result popup); freeciv's common/victory.c (each victory condition
 // its own ending: the space race ends at the ship's arrival). Taken: one picture per path, the winner's colour, the path's
 // name as the only words, played once per result, then the result screen as it was.
+// The ranking moment (judge-lines-d; links in the PR and reports/judge-lines-d.md): Unciv's Victory.kt milestone
+// ScoreAfterTimeOut ("Have highest score after max turns" — the time victory is a victory type of its own, with the same
+// victory screen as the others), freeciv's server/srv_main.c ("Game ended as the turn limit was exceeded." then
+// rank_users(): the end turn ranks everyone), Unciv's VictoryScreenCivRankings (the end screen's rankings tab). Taken: the
+// time-up first place is shown as a WIN, the same way as a path's, and the picture is the ranking itself (a podium), not a
+// path's — the ranking's own word on the plate, the winner's crest on top.
 import { NATION_FILL, NATION_DARK, NATION_ON, NATION_LIGHT } from '../../../permutation-server/web/frontier/palette.mjs';
 
 /** The win paths that have a moment (the goal record's `result.paths[].path`). */
@@ -39,6 +51,10 @@ export const VM_NAMES = Object.freeze({
   en: Object.freeze({ territory: 'Flag castles', science: 'Science', economy: 'Economy', exploration: 'Exploration', diplomacy: 'Diplomacy' }),
   ja: Object.freeze({ territory: '旗の城', science: '科学', economy: '経済', exploration: '探検', diplomacy: '外交' }),
 });
+/** (judge-lines-d) The time-up ranking's moment: not a win path (VM_PATHS stays the five), a segment `path` of its own. */
+export const VM_RANKING = 'ranking';
+/** Its plate: the result screen's own "Final standings" heading (goalhud.mjs TEXT.en / TEXT.ja `standings`; a test holds them equal). */
+export const VM_RANK_NAMES = Object.freeze({ en: 'Final standings', ja: '最終順位' });
 /** The pace: one path's moment, a second path's (a result won by two paths plays both), the hold at the end, the fade. */
 export const VM_PACE = Object.freeze({ one: 3000, each: 2000, hold: 450, fade: 260, still: 2200, stillEach: 1500, loadWait: 1500, skipAfter: 300, eatClick: 700 });
 /** (vm-veil-skip, owner Q-V751-1 a) The veil's dark base layer at full strength: ~0.9, so the page's words (council banner,
@@ -57,13 +73,15 @@ const easeOut = k => 1 - (1 - k) ** 3;
 const easeInOut = k => (k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2);
 
 /**
- * Which moments result `result` plays for the player of nation `player`: null for no result, a time-up (no path won) or no
- * known path; else `{key, segs: [{path, nations}], mine, nation}` — a path the player won first, then the others in the
+ * Which moments result `result` plays for the player of nation `player`: null for no result or no known path; a TIME-UP
+ * (`result.timeout`) plays the ranking's moment alone (rankPlan) — never a path's, though its `paths` name the first
+ * places' best paths; else `{key, segs: [{path, nations}], mine, nation}` — a path the player won first, then the others in the
  * record's order; `nation`: the first segment's first nation (whose colour leads); `key`: the result's own (the save
  * remembers it, so a reload does not play it again).
  */
 export function momentPlan(result, player = null) {
-  if (!result || result.timeout || !Array.isArray(result.paths)) return null;
+  if (result?.timeout) return rankPlan(result, player);
+  if (!result || !Array.isArray(result.paths)) return null;
   const segs = result.paths.filter(p => VM_PATHS.includes(p?.path) && Array.isArray(p.nations) && p.nations.some(isNation))
     .map(p => ({ path: p.path, nations: p.nations.filter(isNation) }));
   if (!segs.length) return null;
@@ -71,6 +89,20 @@ export function momentPlan(result, player = null) {
   const lead = segs[0].nations.includes(player) ? player : segs[0].nations[0];
   segs[0].nations.sort((a, b) => (b === lead) - (a === lead));
   return { key: `${result.bell ?? ''}:${result.state ?? ''}:${segs.map(s => `${s.path}=${s.nations.join('+')}`).join(',')}`, segs, mine: segs.some(s => s.nations.includes(player)), nation: lead };
+}
+
+/**
+ * (judge-lines-d) The time-up ranking's plan: null without a first place in `result.ranks` (timeoutResult's rows); else one
+ * segment `{path: 'ranking', nations: first places (the player's crest first), places: [2nd, 3rd]}` — the next two ranks'
+ * nations (competition ranking: after a shared first the next rank is 3rd, which stands on the 2nd step), ≤ 3 crests a step.
+ */
+export function rankPlan(result, player = null) {
+  const rows = (Array.isArray(result?.ranks) ? result.ranks : []).filter(r => isNation(r?.nation) && Number.isInteger(r?.rank) && r.rank >= 1);
+  const first = rows.filter(r => r.rank === 1).map(r => r.nation).sort((a, b) => (b === player) - (a === player) || a - b);
+  if (!first.length) return null;
+  const below = [...new Set(rows.filter(r => r.rank > 1).map(r => r.rank))].sort((a, b) => a - b).slice(0, 2);
+  const places = below.map(k => rows.filter(r => r.rank === k).map(r => r.nation).sort((a, b) => a - b).slice(0, 3));
+  return { key: `${result.bell ?? ''}:${result.state ?? ''}:${VM_RANKING}=${first.join('+')}`, segs: [{ path: VM_RANKING, nations: first, places }], mine: first.includes(player), nation: first[0] };
 }
 
 /** How long each segment lasts (ms) and the whole moment, for `k` segments; `still`: reduced motion (end frames only). */
@@ -172,7 +204,7 @@ function plate(ctx, text, w, h, u, a) {
 }
 
 /** The PATHS' tints (the veil's centre): gold earth, night blue, battle red-brown, fog grey-green, council purple. */
-export const VM_TINT = Object.freeze({ economy: '#4a3a12', science: '#0d1d40', territory: '#3a1712', exploration: '#2b3a36', diplomacy: '#2c1838' });
+export const VM_TINT = Object.freeze({ economy: '#4a3a12', science: '#0d1d40', territory: '#3a1712', exploration: '#2b3a36', diplomacy: '#2c1838', ranking: '#2e2a1c' });
 
 // ---- economy: the stepped monument, the crest spreading over everything
 function economy(ctx, ns, w, h, u, t) {
@@ -369,17 +401,61 @@ function diplomacy(ctx, ns, w, h, u, t) {
   }
 }
 
+// ---- ranking (judge-lines-d): the hourglass runs out, the podium rises, the first place's crest goes up on top
+function hourglass(ctx, x, y, s, k) {
+  // two glass bulbs (a frame top and bottom), the sand moving from the upper into the lower one as `k` goes 0 → 1
+  ctx.fillStyle = STONE_DK; ctx.fillRect(x - s * 0.75, y - s * 1.12, s * 1.5, s * 0.14); ctx.fillRect(x - s * 0.75, y + s * 0.98, s * 1.5, s * 0.14);
+  poly(ctx, [[x - s * 0.6, y - s * 0.98], [x + s * 0.6, y - s * 0.98], [x + s * 0.08, y], [x + s * 0.6, y + s * 0.98], [x - s * 0.6, y + s * 0.98], [x - s * 0.08, y]]);
+  ctx.fillStyle = 'rgba(220,230,225,.16)'; ctx.fill(); ctx.lineWidth = Math.max(1, s * 0.06); ctx.strokeStyle = rgba(GOLD, 0.8); ctx.stroke();
+  const up = 1 - k, lo = k;
+  if (up > 0.01) { const yy = y - s * 0.98 * up; poly(ctx, [[x - s * 0.6 * up - s * 0.08 * (1 - up), yy], [x + s * 0.6 * up + s * 0.08 * (1 - up), yy], [x + s * 0.08, y - s * 0.02], [x - s * 0.08, y - s * 0.02]]); ctx.fillStyle = GOLD; ctx.fill(); }
+  // (the lower bulb narrows to the neck: its sand, filling to ~0.8 of it, is a mound whose top is as wide as the glass there)
+  if (lo > 0.01) { const f = 0.8 * lo, yy = y + s * 0.98 * (1 - f), hw = s * (0.08 + 0.52 * (1 - f)); poly(ctx, [[x - s * 0.6, y + s * 0.98], [x + s * 0.6, y + s * 0.98], [x + hw, yy + s * 0.06], [x, yy - s * 0.04], [x - hw, yy + s * 0.06]]); ctx.fillStyle = GOLD; ctx.fill(); }
+  if (k > 0 && k < 1) { ctx.fillStyle = GOLD_HI; ctx.fillRect(x - s * 0.025, y, s * 0.05, s * 0.98 * (1 - lo * 0.9)); }
+}
+function ranking(ctx, ns, w, h, u, t, places = []) {
+  const n = ns[0], cx = w / 2, gy = h * GYK, sw = u * 0.2, gap = u * 0.012;
+  ctx.fillStyle = 'rgba(26,22,14,.75)'; ctx.fillRect(0, gy, w, h - gy);
+  // the hourglass, up and to the side: the sand runs out first (time is up), then it fades a little
+  hourglass(ctx, cx + Math.min(w * 0.36, u * 0.52), gy - u * 0.52, u * 0.06, easeInOut(seg(t, 0.03, 0.3)));
+  // the three steps (2nd left, 1st middle, 3rd right), each rising from the ground in turn; gold pips 1 / 2 / 3 on its face
+  const steps = [[0, 0.3, 1], [-1, 0.2, 2], [1, 0.14, 3]];
+  const tops = steps.map(([d, hk, pips], i) => {
+    const k = easeOut(seg(t, 0.2 + i * 0.06, 0.42 + i * 0.06)), x = cx + d * (sw + gap), sh = u * hk * k, top = gy - sh;
+    if (k > 0) {
+      ctx.beginPath(); ctx.rect(x - sw / 2, top, sw, sh);
+      ctx.fillStyle = d ? STONE_DK : STONE; ctx.fill(); ctx.lineWidth = Math.max(1, u * 0.004); ctx.strokeStyle = rgba(INK, 0.6); ctx.stroke();
+      ctx.fillStyle = rgba(GOLD, 0.9); ctx.fillRect(x - sw / 2, top, sw, Math.min(sh, u * 0.008));
+      if (sh > u * 0.06) for (let p = 0; p < pips; p++) { circle(ctx, x + (p - (pips - 1) / 2) * u * 0.028, top + u * 0.045, u * 0.009); ctx.fillStyle = GOLD_HI; ctx.fill(); }
+    }
+    return { x, top, k };
+  });
+  // the 2nd and 3rd places' crests on the side steps (smaller), as their steps stand
+  [1, 2].forEach(i => {
+    const at = tops[i], who = (places[i - 1] ?? []).filter(isNation), c = seg(t, 0.44 + i * 0.05, 0.6 + i * 0.05);
+    if (who.length && c > 0) crests(ctx, who, at.x, at.top - u * 0.07, u * (who.length > 1 ? 0.032 : 0.045), c * 0.9);
+  });
+  // the first place: a gold glow, the rays, its crest rising onto the middle step
+  const rise = easeOut(seg(t, 0.58, 0.86)), top = tops[0].top, cy = top - u * 0.1 - (1 - rise) * u * 0.06;
+  if (rise > 0) {
+    glow(ctx, cx, cy, u * 0.26, NATION_LIGHT[n], 0.45 * rise);
+    rays(ctx, cx, cy, u * 0.09, u * (0.16 + 0.08 * rise), t, rise);
+    crests(ctx, ns, cx, cy, u * (ns.length > 1 ? 0.05 : 0.075), rise);
+  }
+}
+
 /** The ground line's height share: lower in a wide frame, higher in a tall (phone) one so the picture sits mid-screen. */
 let GYK = 0.72;
-const SCENES = { economy, science, territory, exploration, diplomacy };
+const SCENES = { economy, science, territory, exploration, diplomacy, ranking };
 
 /**
  * ONE FRAME of path `path`'s moment for nation `nation` (a nation 0–5, or several: a shared win, the lead first) on 2D
  * context `ctx`, over `size` (`{w, h}` px, or one number for a square). `t` 0..1 (default 1 = the FINAL FRAME); `lang`
  * 'en' | 'ja' for the name plate, `label: false` without it, `veil: false` for a transparent background. Draws nothing and
  * returns false for an unknown path or no nation. (The timelapse — item B — ends on drawVictoryFrame(ctx, path, n, size).)
+ * `path` 'ranking' (judge-lines-d): the time-up ranking's podium — `nation` the first places, `places` [2nd, 3rd] nations.
  */
-export function drawVictoryFrame(ctx, path, nation, size, { t = 1, lang = 'en', label = true, veil: withVeil = true } = {}) {
+export function drawVictoryFrame(ctx, path, nation, size, { t = 1, lang = 'en', label = true, veil: withVeil = true, places = [] } = {}) {
   const ns = (Array.isArray(nation) ? nation : [nation]).filter(isNation);
   const scene = SCENES[path];
   if (!ctx || !scene || !ns.length) return false;
@@ -389,8 +465,9 @@ export function drawVictoryFrame(ctx, path, nation, size, { t = 1, lang = 'en', 
   GYK = h > w * 1.25 ? 0.6 : 0.72;
   ctx.save();
   if (withVeil) veil(ctx, w, h, easeOut(seg(k, 0, 0.12)), VM_TINT[path]);
-  scene(ctx, ns, w, h, u, k);
-  if (label) plate(ctx, VM_NAMES[lang === 'ja' ? 'ja' : 'en'][path], w, h, u, seg(k, 0.15, 0.3));
+  scene(ctx, ns, w, h, u, k, Array.isArray(places) ? places : []);
+  const ln = lang === 'ja' ? 'ja' : 'en';
+  if (label) plate(ctx, path === VM_RANKING ? VM_RANK_NAMES[ln] : VM_NAMES[ln][path], w, h, u, seg(k, 0.15, 0.3));
   ctx.restore();
   return true;
 }
@@ -482,7 +559,7 @@ export function playMoment(doc, plan, { still = false, lang = 'en', onEnd = null
     if (!ctx) return;
     ctx.clearRect(0, 0, W, H);
     const s = plan.segs[i];
-    drawVictoryFrame(ctx, s.path, s.nations, { w: W, h: H }, { t, lang });
+    drawVictoryFrame(ctx, s.path, s.nations, { w: W, h: H }, { t, lang, places: s.places });
     // (the segment's own lead nation: the first crest it draws — nits-1216, D-verify-pr751-5)
     el.dataset.vmPhase = String(i); el.dataset.vmPath = s.path; el.dataset.vmNation = String(s.nations[0]);
   };

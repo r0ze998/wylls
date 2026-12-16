@@ -36,7 +36,9 @@ const say = (...a) => console.log(...a);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const NAMES = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
 /** path → [worldSeed, playerNation]: idle-player matches where that path is won by an AI rival (living-idle-40.txt). */
-const SESSIONS = { territory: [1, 3], economy: [1, 0], diplomacy: [1, 2], science: [2, 3], exploration: [2, 1] };
+const SESSIONS = { territory: [1, 3], economy: [1, 0], diplomacy: [1, 2], science: [2, 3], exploration: [2, 1], ranking: [1, 0] };
+// (judge-lines-d, owner Q-JL-9 a) `ranking`: a match that ends on TIME (no path complete at the last turn) — the time-up
+// ranking's moment; --check wants the overlay's path 'ranking' and the first place's nation (the player's own when shared)
 if (opt.sessions) for (const s of opt.sessions.split(',')) { const [p, w, n] = s.split(':'); SESSIONS[p] = [Number(w), Number(n)]; }
 const VIEWS = { desktop: { viewport: { width: 1440, height: 900 } }, phone: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 } };
 const MUTE_GAME = () => { try { localStorage.setItem('ps-ffx:v1', JSON.stringify({ v: 1, muted: true })); localStorage.setItem('wylls-bgm:v1', JSON.stringify({ v: 1, on: false })); localStorage.setItem('wylls-bell:v1', JSON.stringify({ v: 1, on: false })); } catch {} };
@@ -149,8 +151,10 @@ async function one(path, lang, view) {
   if (!vm0) { const m = timeline.map(x => /vm:(\w+):(\d+):n(\d+):s(\d)/.exec(x[1])).find(Boolean); if (m) vm0 = { path: m[1], phase: m[2], nation: m[3], still: m[4], from: 'timeline' }; }
   const row = { tap: row_tap, timeline, tag, seed, player: NAMES[player], state: r.state, paths, T: res.T, moment: vm0, resultAfterMs: upAt, momentGone: !vmAfter, parts, shots };
   if (opt.check) {
-    const want = (r.paths ?? [])[0];
-    if (!r.timeout && !vm0) fail(`${tag}: no moment at the result`);
+    const firsts = (r.ranks ?? []).filter(x => x.rank === 1).map(x => x.nation).sort((a, b) => (b === res.player) - (a === res.player) || a - b);
+    const want = r.timeout ? (firsts.length ? { path: 'ranking', nations: firsts } : null) : (r.paths ?? [])[0];
+    if (path === 'ranking' && !r.timeout) fail(`${tag}: the ranking session did not end on time (${paths})`);
+    if ((!r.timeout || want) && !vm0) fail(`${tag}: no moment at the result`);
     if (vm0 && want && vm0.path !== want.path) fail(`${tag}: moment path ${vm0.path} ≠ ${want.path}`);
     if (vm0 && want && Number(vm0.nation) !== want.nations[0]) fail(`${tag}: moment nation ${vm0.nation} ≠ ${want.nations[0]}`);
     if (opt.reduced && vm0 && vm0.still !== '1') fail(`${tag}: reduced motion but the moment animates`);

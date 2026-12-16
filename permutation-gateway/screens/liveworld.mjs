@@ -701,6 +701,9 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       // (`plots`, slice 2 Q-BLD-8: the Libraries stand on the village's best tiles, with the same bonus as the player's)
       if (libs > 0 && plots) npcGrant(H, npcPlotBuild(H, 5, libs, t));
       else if (libs > 0) { H.production[R.RES.Science] += libs * R.BUILDINGS[5].perHour * MILLI; s.rate = H.production[R.RES.Science] - Math.max(0, H.upkeep[R.RES.Science]); }
+      // (judge-lines Round 3, owner Q-JL-5 (b): the war may set the AI science nations' own pace — `science.aiSciencePerHour`,
+      //  whole science an hour more for an AI that favours science; unset (the classic demo, the war before): nothing)
+      if (libs > 0 && Number.isInteger(SCI.rules.aiSciencePerHour) && SCI.rules.aiSciencePerHour > 0) npcGrant(H, { [R.RES.Science]: SCI.rules.aiSciencePerHour * MILLI });
     }
     SCI.log.push({ bell: b, kind: 'start', player: GOAL.player });
   }
