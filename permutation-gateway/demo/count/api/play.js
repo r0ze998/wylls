@@ -1,16 +1,18 @@
 // Play counts for the walletless demo. POST {event, id, ref, ts, lang};
-// GET a per-day summary. No cookies, no browser ids in the response.
+// GET a per-day summary plus the cumulative unique browsers. No cookies,
+// no browser ids in the response. `players` is the number to read for the
+// cumulative player goal: one browser counts once, on any day.
 //
 // Storage is Upstash Redis over its REST API (Vercel KV sets the same names).
 // Set either pair on the Vercel project. If neither pair is set, POST stores
-// nothing and GET returns an empty summary. The game does not depend on this.
+// nothing and GET returns players: null. The game does not depend on this.
 //
 //   KV_REST_API_URL + KV_REST_API_TOKEN
 //   UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN
 //
-// Drop this file in the wylls-site project as api/play.js, or deploy this
-// directory (permutation-gateway/demo/count) as that Vercel project. The Pages
-// build calls https://wylls-site.vercel.app/api/play
+// Add this file to the existing wylls-site project as api/play.js. Do not
+// deploy this directory in place of that project: the site is already there.
+// The Pages build calls https://wylls-site.vercel.app/api/play
 
 const DAY_SEC = 400 * 24 * 60 * 60;
 const CORS = {
@@ -77,6 +79,8 @@ export function redisStore(fetchImpl = globalThis.fetch, env = storageEnv()) {
   };
 }
 
+const ALL_KEYS = Object.freeze({ start: 'wylls:play:players', finish: 'wylls:play:finishers' });
+
 export async function record(store, ev, now = Date.now()) {
   const day = dayOf(now);
   const ref = ev.ref || '-';
@@ -85,15 +89,20 @@ export async function record(store, ev, now = Date.now()) {
     ['SADD', 'wylls:play:days', day],
     ['SADD', `wylls:play:d:${day}:refs`, ref],
     ['SADD', idKey, ev.id],
+    ['SADD', ALL_KEYS[ev.event], ev.id],
     ['EXPIRE', idKey, DAY_SEC],
     ['EXPIRE', `wylls:play:d:${day}:refs`, DAY_SEC],
   ]);
 }
 
-/** Last `n` days that have events, newest first. Counts are unique browsers. Ids are not returned. */
+/** Last `n` days that have events, newest first, plus all-time unique browsers. Ids are not returned. */
 export async function summarize(store, n = 14, now = Date.now()) {
   const want = Math.max(1, Math.min(90, Number(n) || 14));
-  const [days] = await store.pipeline([['SMEMBERS', 'wylls:play:days']]);
+  const [days, players, finishers] = await store.pipeline([
+    ['SMEMBERS', 'wylls:play:days'],
+    ['SCARD', ALL_KEYS.start],
+    ['SCARD', ALL_KEYS.finish],
+  ]);
   const today = dayOf(now);
   const cutoff = dayOf(now - (want - 1) * 86400000);
   const list = (Array.isArray(days) ? days : []).filter(d => typeof d === 'string' && d >= cutoff && d <= today).sort().reverse();
@@ -115,7 +124,7 @@ export async function summarize(store, n = 14, now = Date.now()) {
     });
     out.push({ day, start, finish, refs: byRef });
   }
-  return { ok: true, configured: true, days: out };
+  return { ok: true, configured: true, players: Number(players) || 0, finishers: Number(finishers) || 0, days: out };
 }
 
 function json(status, body) {
@@ -142,9 +151,9 @@ export async function handle(req, deps = {}) {
   if (method === 'GET') {
     let days = 14;
     try { days = Number(new URL(req.url || '/', 'https://play.local').searchParams.get('days')) || 14; } catch { days = 14; }
-    if (!store) return json(200, { ok: true, configured: false, days: [] });
+    if (!store) return json(200, { ok: true, configured: false, players: null, finishers: null, days: [] });
     try { return json(200, await summarize(store, days, deps.now?.() ?? Date.now())); }
-    catch { return json(200, { ok: true, configured: true, days: [], error: 'store' }); }
+    catch { return json(200, { ok: true, configured: true, players: null, finishers: null, days: [], error: 'store' }); }
   }
   if (method !== 'POST') return json(405, { ok: false, error: 'method' });
   const raw = await readBody(req);

@@ -217,7 +217,8 @@ The page then posts `start` (a war started) and `finish` (the result screen) wit
 first `?ref=`, a timestamp and the page language. It does not use `fetch` (the world shim still refuses other
 origins) and a failed post does not affect the game. CI builds leave `PLAY_COUNT_URL` empty, so they send nothing.
 The endpoint stores nothing until `KV_REST_API_URL` and `KV_REST_API_TOKEN` (or the Upstash pair) are set on that
-Vercel project.
+Vercel project. `GET /api/play` returns `players`, the cumulative count of distinct browsers that started a war.
+Summing the per-day `start` numbers counts a returning browser again.
 
 **Link previews (demo-ogp).** With `--site-url https://<owner>.github.io/<repo>/` (pages-demo.yml passes it; its
 path must be `--base`) every page a link can land on — each top-level page (`index.html`, `404.html`, `spectate.html`) and each
